@@ -8,7 +8,12 @@ import { useReviewStore } from '@/store/reviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToPx, mmToViewX, mmToViewY, type ViewTransform } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
+import type { ElementGeometry, Manifest } from '@/lib/api'
 import type { CanvasObject, PanelObject } from '@/types/document'
+import { geomTarget, isElementHidden, panelFullRect } from '@/lib/elementGeom'
+import { useDisplayedExactManifest } from '@/store/mountedSvgStore'
+import { elementOverlayTransform } from './elementGeometry'
+import { GeometryOutline } from './GeometryOutline'
 import { useElementRect } from './IssueOverlay'
 
 /**
@@ -50,6 +55,8 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
     [a, objects, render, latest],
   )
   // 元素意见：图内元素的框（同 `IssueOverlay` 的换算）；元素就是面板本身时用面板框
+  // 选中的描边与应用里选中元素同一套：元素有真实路径（柱组 = 每根柱各一圈、曲线沿线）就沿路径描，没有才退回框
+  const manifest = useDisplayedExactManifest((owner ?? FALLBACK) as PanelObject)
   const elRect = useElementRect((owner ?? FALLBACK) as PanelObject, a.kind === 'element' ? innerGid(a.gid) : '', t, 2)
   let rect: { x: number; y: number; width: number; height: number } | null = null
   if (a.kind === 'element' && owner) {
@@ -80,12 +87,24 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
   const at = a.kind === 'element' && a.pt && owner && owner.id !== a.gid ? pinOnElement(a.box, a.pt) : null
   const cx = at ? rect.x + at[0] * rect.width : rect.x + rect.width
   const cy = at ? rect.y + at[1] * rect.height : rect.y
+  const shape = selected && a.kind === 'element' && owner && owner.id !== a.gid ? shapeOf(owner, manifest, innerGid(a.gid), t) : null
   const label = translate('review.comment.pin', { ns: 'dialogs', n: p.n })
   const pick = () => useReviewStore.getState().select(p.comment.id)
   const done = p.comment.resolved
   return (
     <g data-review-pin={p.comment.id} data-review-pin-n={p.n}>
-      {selected && (
+      {selected && shape && (
+        // 面板被裁剪时只画可见的那一块：裁剪框（面板框，屏幕坐标、不随内容旋转）套在旋转之外，与 `PanelView` 的 overflow-hidden 同口径
+        <g data-review-outline-clip clipPath={`url(#rev-crop-${p.comment.id})`} pointerEvents="none">
+          <clipPath id={`rev-crop-${p.comment.id}`}>
+            <rect x={shape.frame.x} y={shape.frame.y} width={shape.frame.width} height={shape.frame.height} />
+          </clipPath>
+          <g data-review-outline={p.comment.id} data-review-outline-shape transform={shape.spin}>
+            <GeometryOutline id={`rev-${p.comment.id}`} geom={shape.geom} toPoint={shape.toPoint} />
+          </g>
+        </g>
+      )}
+      {selected && !shape && (
         <rect
           data-review-outline={p.comment.id}
           x={rect.x}
@@ -131,6 +150,36 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
       </g>
     </g>
   )
+}
+
+/**
+ * 元素意见选中时的真实路径（`manifest` 里该元素的 `geometry`，与应用里选中元素的描边同一份）；没有路径、元素没了 / 被隐藏时 null。
+ * 点换算与 `useElementRect` 同一套（面板满幅框 → 屏幕），再套面板内容的翻转 / 旋转。
+ */
+export function shapeOf(
+  panel: PanelObject,
+  manifest: Manifest | null | undefined,
+  gid: string,
+  t: ViewTransform,
+): {
+  geom: ElementGeometry
+  toPoint: (p: [number, number]) => { x: number; y: number }
+  spin: string | undefined
+  /** 面板的可见框（屏幕坐标）：裁剪后只露这一块 */
+  frame: { x: number; y: number; width: number; height: number }
+} | null {
+  const el = manifest?.elements.find((e) => e.gid === gid)
+  if (!manifest || !el || el.gid === 'figure' || isElementHidden(el)) return null
+  const geom = geomTarget(manifest, el).geometry
+  if (!geom || !geom.paths.length) return null
+  const full = panelFullRect(panel)
+  const pb = { x: mmToViewX(panel.x, t), y: mmToViewY(panel.y, t), w: mmToPx(panel.w, t), h: mmToPx(panel.h, t) }
+  return {
+    geom,
+    toPoint: (p) => ({ x: mmToViewX(full.x + p[0] * full.w, t), y: mmToViewY(full.y + p[1] * full.h, t) }),
+    spin: elementOverlayTransform(panel, pb),
+    frame: { x: pb.x, y: pb.y, width: pb.w, height: pb.h },
+  }
 }
 
 type ViewRect = { x: number; y: number; width: number; height: number }

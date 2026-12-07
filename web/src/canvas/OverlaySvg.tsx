@@ -5,7 +5,7 @@ import { Fragment, useLayoutEffect } from 'react'
 import { perfCount } from '@/perf/core'
 import type { ElementGeometry, ManifestElement } from '@/lib/api'
 import type { Rect4 } from '@/lib/axesLayout'
-import { geomPathD, pathOutline, translateGeom } from '@/lib/pathGeom'
+import { pathOutline, translateGeom } from '@/lib/pathGeom'
 import { outlineOf, PATH_HIT_SHAPES, shapeInset } from '@/lib/shapeGeometry'
 import { MM_PER_PT } from '@/lib/units'
 import { arrowEndpointsOf, geomTarget, linePointsOf, panelFullRect, resolveGroup } from '@/lib/elementGeom'
@@ -54,6 +54,7 @@ import { contentDirOnPage, elementOverlayTransform } from './elementGeometry'
 import { openQuickEdit } from './quickEditStore'
 import { IssueElementHighlight, IssueOverlay } from './IssueOverlay'
 import { ReviewOverlay } from './ReviewOverlay'
+import { GeometryOutline } from './GeometryOutline'
 import { AnchorEdit, AnchorMarquee, PenDraft } from './PathEditOverlay'
 import { GradientHandles } from './GradientHandles'
 import { pathTextFrame, usePathTextGlyphStore } from '@/store/pathTextGlyphStore'
@@ -776,60 +777,6 @@ interface Resolved {
   /** 真实路径（已跟随乐观位移）；没有就退回 box */
   geom: ElementGeometry | null
   box: Box
-}
-
-/**
- * 沿**真实路径**的选中 / hover 描示（曲线、fill_between、多边形、PathPatch）。
- *
- * 为什么不是矩形：这些图形的包围盒里绝大部分是空白，画成矩形用户根本认不出
- * 选中的是哪一个（两条交叉曲线的框一模一样）。**只描边、不着色**（2026-10-07 设计审计 §10.1）：
- * 此前填充类补一层 12% 的蓝，改颜色的时候用户看到的是偏蓝的色。
- *
- * `clip` 是引擎给的矩形裁剪框：曲线的数据可能伸到子图之外，matplotlib 画的
- * 时候裁掉了，轮廓不裁就会在图上多出一截根本不存在的墨迹。
- */
-function GeometryOutline({
-  id,
-  geom,
-  toPoint,
-  hover,
-}: {
-  id: string
-  geom: ElementGeometry
-  toPoint: (p: [number, number]) => { x: number; y: number }
-  hover?: boolean
-}) {
-  const d = geomPathD(geom, toPoint)
-  if (!d) return null
-  const clipId = `mmclip-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`
-  const c = geom.clip
-  const a = c ? toPoint([c[0], c[1]]) : null
-  const b = c ? toPoint([c[0] + c[2], c[1] + c[3]]) : null
-  return (
-    <>
-      {c && a && b && (
-        <clipPath id={clipId}>
-          <rect
-            x={Math.min(a.x, b.x)}
-            y={Math.min(a.y, b.y)}
-            width={Math.abs(b.x - a.x)}
-            height={Math.abs(b.y - a.y)}
-          />
-        </clipPath>
-      )}
-      <path
-        data-element-outline={hover ? 'hover' : 'selected'}
-        d={d}
-        clipPath={c ? `url(#${clipId})` : undefined}
-        fill="none"
-        stroke="var(--color-sel)"
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        style={hover ? HOVER : undefined}
-      />
-    </>
-  )
 }
 
 /**
