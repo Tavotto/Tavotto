@@ -471,6 +471,12 @@ export default interface Resources {
       "unconfirmedHint": "上一次的结果还没确认，请先在对话里查询结果。"
     },
     "dataFigureV2": {
+      "ai": {
+        "applied": "已根据 AI 的分析调整画法",
+        "confirmed": "AI 已核对，当前画法合适",
+        "scripting": "AI 正在编写并运行分析脚本，完成后将在此给出图",
+        "thinking": "AI 正在分析数据，稍后将给出更合适的画法"
+      },
       "aiChoice": {
         "auto": "自动",
         "chosen": "你选的模型",
@@ -869,12 +875,6 @@ export default interface Resources {
         "line": "按{{parts}}出图",
         "widthOne": "图宽 {{single}} mm",
         "widthTwo": "单栏 {{single}} mm、双栏 {{double}} mm"
-      },
-      "ai": {
-        "thinking": "AI 正在分析数据，稍后将给出更合适的画法",
-        "scripting": "AI 正在编写并运行分析脚本，完成后将在此给出图",
-        "applied": "已根据 AI 的分析调整画法",
-        "confirmed": "AI 已核对，当前画法合适"
       },
       "suggest": {
         "apply": "试试建议",

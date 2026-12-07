@@ -15,6 +15,7 @@ import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } f
 import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { PrivacyNote } from './PrivacyNote'
+import { requestConnectAi } from '@/store/connectAiStore'
 import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 行内「重新开始」：与大文件读取行的「取消」同一副（无框，悬停才有底） */
@@ -159,8 +160,10 @@ export function PrepareThread() {
   }, [tail])
 
   const available = usePrepareAvailable()
+  // 子开关「让 AI 整理数据」开着（后端给的 `prepare`）：没有可用连接时输入框也显示，发送改为打开「连接 AI」
+  const switchOn = useDataFigureStore((s) => s.understandingChoice?.prepare === true)
   const running = sess?.state === 'running'
-  if (!selected || group || !(available || sess)) return null
+  if (!selected || group || !(available || sess || switchOn)) return null
   // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿
   // 顶 / 底渐隐用共享的 scrollFadeStyle（24px），不另写一份 mask
   const fadeStyle = scrollFadeStyle(fade, 'y', 24)
@@ -175,10 +178,15 @@ export function PrepareThread() {
   const choiceOptions = waiting && lastRound?.outcome.kind === 'asked' ? lastRound.ai.filter((m) => m.role === 'question').at(-1)?.options : undefined
   const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t(choiceOptions?.length ? 'dataFigureV2.prepare.placeholderChoose' : 'dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
   // 还没说过：空着也能发（= 默认要求）；其余状态空着不能发
-  const canSend = available && !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
+  const canSend = !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
 
   const send = async () => {
     if (!canSend) return
+    // 没有可用连接：什么都不外发，打开「连接 AI」；输入框里的字保留，连上后可直接再发
+    if (!available) {
+      requestConnectAi()
+      return
+    }
     const sentPath = path
     const sent = text
     const ok = await usePrepareStore.getState().submit(sentPath, sent)
@@ -305,7 +313,7 @@ export function PrepareThread() {
           rows={1}
           value={text}
           maxLength={2000}
-          disabled={running || !available || drawing || budgetOut}
+          disabled={running || drawing || budgetOut}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}
