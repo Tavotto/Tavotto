@@ -283,6 +283,21 @@ class FixRunContext:
 
 
 @dataclass(frozen=True)
+class PrepareRunContext:
+    """「让 AI 整理数据」经 MCP 起订阅 CLI 的输入（ADR 0215 修订 2026-12-07 第二节）。与 `FixRunContext` 同一条纪律：**没有任何令牌**，
+    只有环境变量**名**；提示词不在这里（经 stdin 交给子进程，不进 argv）。`cwd` 是调用方新建的**空**目录——CLI 自己的工作区里什么都没有；
+    候选目录 / 数据文件 / 项目都只经 MCP 工具（父进程里的 `prepare_tools`）到达模型。型号显式给，不读用户自己的 CLI 配置。"""
+
+    argv: list[str]  # 已通过启动验证的 CLI 启动 argv
+    cwd: str
+    mcp_command: list[str]
+    mcp_name: str
+    token_env: str
+    tool_timeout_s: int
+    model: str
+
+
+@dataclass(frozen=True)
 class StructuredRunContext:
     """「无工具、单轮、只回一个 JSON」调用（`ai_structured` 的订阅登录路径，ADR 0178）起 CLI 的输入。
 
@@ -948,6 +963,11 @@ class AgentDefinition:
         """AI 修复会话里起 CLI 的命令（MCP 接法，ADR 0149 D3）。**默认 None = 不支持**。"""
         return None
 
+    def build_prepare_command(self, ctx: PrepareRunContext) -> SpawnSpec | None:
+        """「让 AI 整理数据」里起 CLI 的命令（MCP 接法，ADR 0215 修订 2026-12-07）：提示词走 stdin；除 Tavotto 的 MCP 工具外，
+        CLI 自带的读 / 写 / 命令能禁的都禁。**默认 None = 不支持**。"""
+        return None
+
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """无工具单轮结构化调用的命令（ADR 0178）。**默认 None = 不支持**；覆写了才算支持（`supports_structured`）。
 
@@ -1298,6 +1318,38 @@ class CodexAgent(AgentDefinition):
             if ctx.model:
                 cmd += ["-m", ctx.model]
         return SpawnSpec(cmd + [ctx.prompt], dict(ctx.endpoint_env))
+
+    def build_prepare_command(self, ctx: PrepareRunContext) -> SpawnSpec | None:
+        """整理数据：`--sandbox read-only`（写被沙盒拦；Codex 自带命令行的**读**不受限，这是 CLI 的行为、不是 Tavotto 的保证，ADR 0215 修订 2026-12-07）、
+        空工作目录、不落会话（`--ephemeral`：数据原文经工具结果进了模型上下文，不留在 `~/.codex/sessions`）、不读用户的 `config.toml`
+        （用户自己的 MCP 服务 / hooks 不进来；登录态仍在 `CODEX_HOME`）、型号显式；MCP 服务只在本次 `-c mcp_servers.<名>.…` 里，令牌只列变量名。
+        **不注入第三方接口**（`fix_cli_command` 会按用户给这个 Agent 选的接口改写命令，这里不会：订阅连接就是订阅，不换目的地）。提示词走 stdin（`-`）。"""
+        cmd = [
+            *ctx.argv,
+            "exec",
+            "-C",
+            ctx.cwd,
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--ignore-user-config",
+            "-c",
+            "skills.include_instructions=false",
+        ]
+        cmd += _codex_convert_mcp_args(
+            ConvertMcp(
+                command=list(ctx.mcp_command),
+                name=ctx.mcp_name,
+                token_env=ctx.token_env,
+                tool_timeout_s=ctx.tool_timeout_s,
+            )
+        )
+        cmd += ["-c", 'approval_policy="never"', "-m", ctx.model]
+        cmd += _codex_windows_sandbox_args([])
+        cmd += ["-"]
+        return SpawnSpec(cmd, {})
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """`codex exec` 的无工具单轮：只读沙盒 + 空工作目录（Codex 没法真禁工具，所以靠这两样）、不落会话、不读用户的 config.toml
@@ -1782,6 +1834,65 @@ class ClaudeAgent(AgentDefinition):
         if ctx.model and ctx.endpoint_env:
             cmd += ["--model", ctx.model]
         return SpawnSpec(cmd, env)
+
+    #: 整理数据时 Claude 自带工具的拒绝表：全部拒（读 / 搜 / 命令 / 写 / 联网）。比修复会话严——数据原文只许经 Tavotto 的 MCP 工具到达模型
+    #: （读取量、抽样、累计上限与脱敏都在那里），不许模型用自带的 `Read` / `Bash` 绕过去
+    PREPARE_DENY = (
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Edit",
+        "Write",
+        "NotebookEdit",
+        "WebFetch",
+        "WebSearch",
+    )
+
+    def build_prepare_command(self, ctx: PrepareRunContext) -> SpawnSpec | None:
+        """整理数据：`--tools ""` 不给任何自带工具、`dontAsk`（没明确允许的一律拒）、`--settings` 里 allow 只有本服务的 MCP 工具、deny 把自带的读写命令联网再拒一遍
+        （纵深）、`--strict-mcp-config` 不读别处的 MCP、`--setting-sources ""` 不读用户 / 项目 / 本地设置、不落会话、空工作目录、型号显式。
+        **不注入第三方接口**，不用 `--bare`（它不读订阅登录态）。`--tools` 是变长参数，后面必须紧跟另一个 `--` 开头的参数。提示词走 stdin。"""
+        mcp = {
+            "mcpServers": {
+                ctx.mcp_name: {
+                    "type": "stdio",
+                    "command": ctx.mcp_command[0],
+                    "args": list(ctx.mcp_command[1:]),
+                    "env": {ctx.token_env: "${" + ctx.token_env + "}"},
+                }
+            }
+        }
+        settings = {
+            "permissions": {
+                "allow": [f"mcp__{ctx.mcp_name}__*"],
+                "deny": list(self.PREPARE_DENY),
+            }
+        }
+        cmd = [
+            *ctx.argv,
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "dontAsk",
+            "--allowedTools=mcp__" + ctx.mcp_name + "__*",
+            "--settings",
+            json.dumps(settings),
+            "--mcp-config",
+            json.dumps(mcp),
+            "--strict-mcp-config",
+            "--tools",
+            "",
+            "--no-session-persistence",
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--model",
+            ctx.model,
+        ]
+        return SpawnSpec(cmd, {"MCP_TOOL_TIMEOUT": str(int(ctx.tool_timeout_s) * 1000)})
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """`claude -p` 的无工具单轮：`--tools ""` 不给任何内置工具、不落会话、不读用户 / 项目 / 本地设置（`--setting-sources ""`）、

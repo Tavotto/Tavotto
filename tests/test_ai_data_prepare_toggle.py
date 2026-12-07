@@ -222,7 +222,7 @@ def test_a_failed_write_does_not_cancel_anything(conn, monkeypatch):
 
 
 def test_understanding_reports_whether_prepare_has_a_usable_connection(conn, monkeypatch):
-    """`prepare_connection` = `pick_connection()` 有没有（Key / 账号登录 / 内置 AI；订阅与没有 = false）；GET / `/api/ai/data-files` / POST 同值。
+    """`prepare_connection` = `pick_connection()` 有没有（Key / 账号登录 / 内置 AI / 用户指定的订阅 CLI；没有 = false）；GET / `/api/ai/data-files` / POST 同值。
     界面据它决定整理输入框出不出现，不在前端另写一套规则（内置 AI 不在「读懂数据」的可选清单里，只看清单会误判）。"""
     client, _state = conn
     assert got(client)["prepare_connection"] is True
@@ -231,6 +231,13 @@ def test_understanding_reports_whether_prepare_has_a_usable_connection(conn, mon
         ps, "pick_connection", lambda: {"hosted": True, "provider_id": "tavotto-agent"}
     )
     assert got(client)["prepare_connection_kind"] == "hosted", "内置 AI：界面据此换隐私说明那一句"
+    monkeypatch.setattr(
+        ps,
+        "pick_connection",
+        lambda: {"kind": "cli", "agent": "codex", "model": "m", "conn_id": "sub:codex"},
+    )
+    assert got(client)["prepare_connection"] is True
+    assert got(client)["prepare_connection_kind"] == "cli", "订阅登录：界面据此换隐私说明那一句"
     monkeypatch.setattr(ps, "pick_connection", lambda: None)
     assert got(client)["prepare_connection_kind"] is None
     assert got(client)["prepare_connection"] is False

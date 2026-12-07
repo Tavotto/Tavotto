@@ -31,10 +31,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import (
+    ai_agents,
     ai_connections,
     ai_data_aichoice as choice_mod,
     ai_data_figure,
     ai_data_prepare as dp,
+    ai_data_prepare_cli as cli_mod,
     ai_providers,
     ai_tasks,
     config,
@@ -172,10 +174,11 @@ def _hosted_placeholder() -> dict | None:
 
 
 def resolve_connection(*, refresh: bool) -> dict | None:
-    """这次会用的连接：**内置循环能直接用的连接**——Key / 账号登录，或内置 AI「Tavotto Agent」的占位（真发请求前由 `make_model` 开网关任务）；
-    CLI 订阅连接仍不算（0215 第三期）。尊重「读懂数据」选的 AI（`ai_data_aichoice`）：关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，
-    **绝不换别家**；`auto` 与「读懂数据」同一顺序（内置 AI 可用时排第一，其次自己的 Key，ADR 0200 / 维护者 2026-11-21）。
-    `refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
+    """这次会用的连接：Key / 账号登录，内置 AI「Tavotto Agent」的占位（真发请求前由 `make_model` 开网关任务），或**用户在 AI 菜单里亲手指定的订阅登录**
+    （`sub:codex` / `sub:claude`，`kind == "cli"`，走 `ai_data_prepare_cli`；ADR 0215 修订 2026-12-07 第二节）。尊重「读懂数据」选的 AI（`ai_data_aichoice`）：
+    关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，**绝不换别家**；`auto` 与「读懂数据」同一顺序（内置 AI 可用时排第一，其次自己的 Key，
+    ADR 0200 / 维护者 2026-11-21），**`auto` 绝不顺延到订阅命令行**（维护者 2026-12-02「B2」，见 `ai_data_roles._auto_connection`）。
+    订阅连接还要它的适配器支持整理的命令（`build_prepare_command`），不支持 = 没有。`refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
     try:
         if ai_connections.builtin_forced() is False:
             return None
@@ -194,11 +197,32 @@ def resolve_connection(*, refresh: bool) -> dict | None:
         conn = choice_mod.resolve(auto)
         if refresh and pinned_mode == "connection" and conn is not None:
             conn = choice_mod.refresh_key(conn)
-        if conn is None or conn.get("kind") == "cli":
+        if conn is None:
+            return None
+        if conn.get("kind") == "cli" and not _cli_supported(conn):
             return None
         return conn
     except Exception:  # noqa: BLE001 - 探测失败 = 没有
         return None
+
+
+def _cli_supported(conn: dict) -> bool:
+    """这条订阅连接的适配器能不能起「整理」的命令（覆写了 `build_prepare_command`）。"""
+    agent = ai_agents.get_agent(str(conn.get("agent") or ""))
+    return (
+        agent is not None
+        and type(agent).build_prepare_command is not ai_agents.AgentDefinition.build_prepare_command
+        and bool(str(conn.get("model") or "").strip())
+    )
+
+
+def connection_kind(conn: dict | None) -> str | None:
+    """连接种类（界面据它选隐私说明那一句）：内置 AI `hosted`、订阅登录 `cli`、自己的 Key / 账号登录 `key`、没有 `None`。种类只有这一处判。"""
+    if conn is None:
+        return None
+    if conn.get("hosted") is True:
+        return "hosted"
+    return "cli" if conn.get("kind") == "cli" else "key"
 
 
 def pick_connection() -> dict | None:
@@ -373,9 +397,44 @@ class _SessionExecutor(dp.PrepareExecutor):
         return super().execute(run)
 
 
+#: 起订阅 CLI 的构造器；`None` = `ai_data_prepare_cli.default_launcher`。只给测试（假 CLI）替换，生产里永远是 None
+CLI_LAUNCHER = None
+
+
 def _agent(job: PrepareJob, model, redactor: Redactor, limits):
     """进程内驱动 `data_prepare` 工具集的 `agent` 回调：与 `ai_data_prepare.inprocess_agent` 同一个循环，但带这次连接的密钥过滤器
     （写进 `prepare.py` 的内容含密钥就拒写；采用会把脚本放进用户项目）和进度事件。"""
+    return _agent_via(
+        job,
+        redactor,
+        limits,
+        lambda envelope, emit, cancel: loop.run(
+            model, prepare_tools.DataPrepareToolset(), envelope, emit, cancel
+        ),
+    )
+
+
+def _cli_agent(job: PrepareJob, conn: dict, limits):
+    """订阅登录的 `agent` 回调（`ai_data_prepare_cli`）：同一套工具、同一个候选与父进程回调，只是「模型」是一个起在空目录里的 CLI。
+    没有密钥过滤器可带（登录凭据 Tavotto 不读不存），所以 `NO_REDACTION`；写进脚本的密钥形状仍由 `ConvertSession` 的 `secret_in_content` 与 `scrub` 兜。"""
+    return _agent_via(
+        job,
+        NO_REDACTION,
+        limits,
+        lambda envelope, emit, cancel: cli_mod.run_round(
+            sid=job.sid,
+            conn=conn,
+            envelope=envelope,
+            emit=emit,
+            cancel=cancel,
+            max_seconds=limits.max_seconds,
+            launcher=CLI_LAUNCHER,
+        ),
+    )
+
+
+def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
+    """两种连接共用的 `agent` 回调骨架：进度事件、用量与「AI 问了一句」的收集都在这里；`drive(envelope, emit, cancel)` 只负责「谁来做这一轮」，必须发出一条 `done`。"""
 
     def run(cand, hooks, instruction, cancel):
         done: dict = {}
@@ -422,7 +481,7 @@ def _agent(job: PrepareJob, model, redactor: Redactor, limits):
             hooks=hooks,
         )
         try:
-            loop.run(model, prepare_tools.DataPrepareToolset(), envelope, emit, cancel)
+            drive(envelope, emit, cancel)
         finally:
             usage = hooks.extras.get("usage")
             job.round_usage = usage() if callable(usage) else {}
@@ -674,8 +733,14 @@ class PrepareSessions:
         lease: hosted_ai.Lease | None = (
             None  # 内置 AI：这一轮的网关任务，下面 finally 里关（任何结局）
         )
+        cli_conn: dict | None = None
         try:
             if model is None:
+                picked = pick_connection()
+                if picked is not None and picked.get("kind") == "cli":
+                    # 订阅登录：不建模型、不开网关任务；指定的连接起不来就是失败的结局，**绝不退到内置 AI 或自己的 Key**
+                    cli_conn = picked
+            if model is None and cli_conn is None:
                 try:
                     built = make_model()
                     model, redactor = built[0], built[1]
@@ -702,9 +767,12 @@ class PrepareSessions:
             limits = _capped(limits, lease.limits() if lease is not None else None)
             dp.ensure_registered()
             resume = None if job.round == 1 else _resume_of(job)
-            executor = _SessionExecutor(
-                job, cand, _agent(job, model, redactor, limits), text, resume=resume
+            agent_fn = (
+                _cli_agent(job, cli_conn, limits)
+                if cli_conn is not None
+                else _agent(job, model, redactor, limits)
             )
+            executor = _SessionExecutor(job, cand, agent_fn, text, resume=resume)
             env = dp.envelope_for(cand, TASK_INTENT, wall_s=min(rem["seconds"], 3600.0))
             out = ai_tasks.run_task(env, executor)
             ok = out.get("outcome") == "completed" and cand.ready

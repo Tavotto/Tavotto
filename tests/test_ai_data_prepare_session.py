@@ -640,7 +640,12 @@ def test_connection_resolution_honours_the_data_ai_choice_and_never_picks_anothe
     monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: None)
     assert ps.resolve_connection(refresh=False) is None, "指定的用不了就是没有，不换别家"
     monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: CLI)
-    assert ps.resolve_connection(refresh=False) is None, "订阅 CLI 连接是第三期，本期当不可用"
+    assert ps.resolve_connection(refresh=False) == CLI, (
+        "用户亲手指定的订阅连接可用（ADR 0215 修订 2026-12-07 第二节）"
+    )
+    # 适配器不支持整理的命令 = 没有（不换别家）
+    monkeypatch.setattr(ps, "_cli_supported", lambda conn: False)
+    assert ps.resolve_connection(refresh=False) is None
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: False)
     _Choice(monkeypatch, "auto")
     assert ps.resolve_connection(refresh=False) is None
@@ -1091,10 +1096,10 @@ def test_hosted_is_a_prepare_connection_in_auto_and_the_pinned_choice_is_still_e
     assert ps.resolve_connection(refresh=False) is None, "指定的用不了 = 没有，不退到内置 AI"
     _Choice(monkeypatch, "off")
     assert ps.resolve_connection(refresh=False) is None
-    # 订阅仍不算
+    # 订阅：用户亲手指定才算（指定了订阅就是订阅，不是内置 AI）
     _Choice(monkeypatch, "connection", "sub:codex")
     monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: CLI)
-    assert ps.resolve_connection(refresh=False) is None
+    assert ps.resolve_connection(refresh=False) == CLI
 
 
 def test_make_model_opens_a_data_prepare_task_and_carries_the_lease_and_its_limits(
