@@ -30,7 +30,12 @@ async function render(ui = <LicenseRow />) {
   root = createRoot(host)
   await act(async () => root.render(<TooltipProvider>{ui}</TooltipProvider>))
 }
-const q = (sel: string) => document.querySelector<HTMLElement>(sel)
+// 单例控件：最多一个匹配，多于一个就直接失败（web/AGENTS.md 禁止取第一个匹配）；没有时返回 null，供「不出现」的断言用
+const q = (sel: string): HTMLElement | null => {
+  const all = document.querySelectorAll<HTMLElement>(sel)
+  if (all.length > 1) throw new Error(`expected at most one ${sel}, found ${all.length}`)
+  return all[0] ?? null
+}
 const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
 async function typeCode(raw: string) {
   const input = q('[data-license-input]') as HTMLInputElement
