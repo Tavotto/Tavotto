@@ -79,6 +79,8 @@ export function StageFrame({
   hidden = false,
   onProgress,
   onCopies,
+  onTarget,
+  targetLabel,
 }: {
   moment: Moment
   preview: string | null
@@ -106,6 +108,13 @@ export function StageFrame({
   onProgress?: (p: StageProgress) => void
   /** 舞台此刻开着的全部示例副本（短 id）：外层离开引导 / 页面卸载时关掉它们 */
   onCopies?: (copies: string[]) => void
+  /**
+   * 指示圈圈着的那个真控件被点了：给了就在圈的位置盖一块透明按钮，点它 = 外层左边的主按钮（指针照全站规矩是箭头，不用手形）。
+   * 圈出来的东西看着就该能点（12-07 beta 上手反馈：导出站圈着「开始导出」却点不动）；舞台本身照旧只看不点
+   */
+  onTarget?: () => void
+  /** 那块按钮的可达名（= 左边主按钮的文字） */
+  targetLabel?: string
 }) {
   const progressRef = useRef(onProgress)
   progressRef.current = onProgress
@@ -117,6 +126,8 @@ export function StageFrame({
   const [ready, setReady] = useState(false)
   // 导出对话框的真位置（舞台报上来的，虚拟坐标）：导出与收尾的镜头按它取景
   const [dialogRect, setDialogRect] = useState<Box | null>(null)
+  // 指示圈此刻的位置（舞台报上来的，虚拟坐标；圈落定之后才有）
+  const [targetRect, setTargetRect] = useState<Box | null>(null)
   // 外观跟着外面这一扇窗（深 / 浅 / 跟随系统）；只在挂载时取一次
   // 订阅语言变化（引导途中换语言时重新渲染、把新语言带进下一条命令）
   useTranslation()
@@ -156,6 +167,8 @@ export function StageFrame({
       else if (d.type === STAGE_RECTS) {
         const q = quantizeBox(d.rects.dialog)
         setDialogRect((prev) => (q && prev && prev.x === q.x && prev.y === q.y && prev.w === q.w && prev.h === q.h ? prev : q))
+        const t = d.rects.target ?? null
+        setTargetRect((prev) => (t && prev && prev.x === t.x && prev.y === t.y && prev.w === t.w && prev.h === t.h ? prev : t))
       } else if (d.type === STAGE_PROGRESS) progressRef.current?.(d)
       else if (d.type === STAGE_COPIES) copiesRef.current?.(d.copies)
     }
@@ -286,6 +299,18 @@ export function StageFrame({
             inert={!interactive}
             className={cn('block size-full border-0', !interactive && 'pointer-events-none')}
           />
+          {/* 圈着的那个真控件上盖一块透明按钮：和 iframe 同一层变换，镜头移动时跟着圈走。舞台换场（淡出 / 压住）、按下那一拍、这一站能直接操作时不出现 */}
+          {onTarget && target && targetRect && !interactive && !pressing && !hidden && swap === 'none' && !hold && (
+            <button
+              type="button"
+              data-story-target-hit=""
+              aria-label={targetLabel}
+              title={targetLabel}
+              onClick={onTarget}
+              className="absolute rounded-lg bg-transparent outline-none focus-visible:focus-ring"
+              style={{ left: targetRect.x, top: targetRect.y, width: targetRect.w, height: targetRect.h }}
+            />
+          )}
         </div>
       )}
     </div>

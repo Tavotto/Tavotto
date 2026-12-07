@@ -28,6 +28,8 @@ export const MIN_CANVAS = 620
 export const MIN_S = 0.85
 /** 对话框装不下时的缩放下限：正文 13px × 0.7 ≈ 9px、表单里的 12px ≈ 8.4px，再小就读不清；低于它就收窄真窗口（真对话框随之变窄） */
 export const FIT_MIN = 0.7
+/** 导出对话框镜头：对话框四周在屏幕上至少留这么宽（px） */
+export const DIALOG_GAP = 24
 
 /** 每一站镜头对准哪里 */
 export type StageCamera = 'overview' | 'data' | 'figure' | 'press' | 'refine' | 'topbar' | 'dialog' | 'export' | 'preview'
@@ -54,10 +56,10 @@ export function cameraFor(cam: StageCamera, clipW: number, clipH = 0, dialog?: B
   const vwR = Math.round(clipW / sR + RAIL_W)
   if (cam === 'refine') return { s: sR, x: RAIL_W, y: TOPBAR_H, vw: vwR }
   // 导出站第一拍：同一个视口，镜头稍微拉远、上移，整条顶栏（左边的品牌与项目、右上角那颗真「导出」按钮）完整入画；
-  // 窗口左上角带 24 的留白（上、左两边不切任何东西），向下出血
+  // 窗口左上角就落在画框左上角（画框自己的暖色留白已经让开了四周），向右、向下出血——不再在画框里再留一圈 24 的桌面，
+  // 那会在画框圆角里再套一个窗口圆角，看起来是两层边框（12-07 beta 上手反馈）
   if (cam === 'topbar') {
-    const m = 24
-    return { s: Math.min(sR, clipW / (vwR + m)), x: -m, y: -m, vw: vwR }
+    return { s: Math.min(sR, clipW / vwR), x: 0, y: 0, vw: vwR }
   }
   if (isDialogCamera(cam)) {
     // 导出对话框（含收尾的版面预览）：沿用精修那一组的视口（不重排、不淡出淡入），整只对话框连四周 24 的遮罩完整入画、居中；
@@ -66,11 +68,17 @@ export function cameraFor(cam: StageCamera, clipW: number, clipH = 0, dialog?: B
     const w = dialog?.w ?? Math.min(1040, vwR - 32)
     const h = dialog?.h ?? 720
     const d = dialog ?? { x: (vwR - w) / 2, y: Math.max(0, (H - h) / 2), w, h }
-    const s = Math.min(1, clipW / (d.w + 48), clipH > 0 ? clipH / (d.h + 48) : 1)
-    if (s >= FIT_MIN) return { s, x: Math.round(d.x + d.w / 2 - clipW / s / 2), y: Math.round(d.y + d.h / 2 - (clipH > 0 ? clipH / s : 0) / 2), vw: vwR }
-    // 画框太窄（约 1100 宽以下）：缩到下限仍放不下，就收窄真窗口，真对话框跟着变窄（这一拍会有一次淡出淡入的换视口）
-    const vw = Math.round(clipW / FIT_MIN)
-    return { s: FIT_MIN, x: 0, y: Math.round(Math.max(0, (H - h) / 2 + h / 2 - (clipH > 0 ? clipH / FIT_MIN : 0) / 2)), vw }
+    // 四周留白按**屏幕上**的 DIALOG_GAP 算（以前按虚拟坐标 24，缩到 0.7 时屏幕上只剩约 11px，对话框贴着画框边，12-07 beta 上手反馈）
+    const s = Math.min(1, (clipW - 2 * DIALOG_GAP) / d.w, clipH > 0 ? (clipH - 2 * DIALOG_GAP) / d.h : 1)
+    // 放不放得下按**精修那一组视口里**对话框的宽度判（真组件规则：min(1040, 视口 − 32)），不按此刻报上来的宽度：
+    // 收窄视口后对话框跟着变窄、按它判又「放得下」→ 换回宽视口 → 又放不下，镜头会在两档之间来回跳、舞台一直遮着
+    const wAtR = Math.min(1040, vwR - 32)
+    const fitsAtR = Math.min(1, (clipW - 2 * DIALOG_GAP) / wAtR, clipH > 0 ? (clipH - 2 * DIALOG_GAP) / d.h : 1) >= FIT_MIN
+    if (fitsAtR) return { s, x: Math.round(d.x + d.w / 2 - clipW / s / 2), y: Math.round(d.y + d.h / 2 - (clipH > 0 ? clipH / s : 0) / 2), vw: vwR }
+    // 画框太窄（约 1100 宽以下）：缩到下限仍放不下，就收窄真窗口，真对话框跟着变窄（这一拍会有一次淡出淡入的换视口）。
+    // 真对话框离视口左右各 16（虚拟）：视口宽让对话框在屏幕上正好占 clipW − 2 × DIALOG_GAP，镜头左移让左右留白相等
+    const vw = Math.round((clipW - 2 * DIALOG_GAP) / FIT_MIN + 32)
+    return { s: FIT_MIN, x: Math.round(16 - DIALOG_GAP / FIT_MIN), y: Math.round(Math.max(0, (H - h) / 2 + h / 2 - (clipH > 0 ? clipH / FIT_MIN : 0) / 2)), vw }
   }
   // 出图站：画面 = [左轨右边界, 右栏左边界] × [标签行下沿, …]
   if (cam === 'figure' || cam === 'press') {

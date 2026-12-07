@@ -58,36 +58,54 @@ describe('精修那一组共用同一个视口：换镜头不重排', () => {
   })
 })
 
-describe('导出第一拍：整条顶栏入画，上、左两边带留白不切东西', () => {
+describe('导出第一拍：整条顶栏入画，窗口左上角落在画框左上角（不在画框里再套一圈桌面）', () => {
   it.each(WIDTHS)('画框宽 %i', (w) => {
     const cam = cameraFor('topbar', w, HEIGHT)
-    expect(cam.x).toBeLessThan(0)
-    expect(cam.y).toBeLessThan(0)
+    expect(cam.x).toBe(0)
+    expect(cam.y).toBe(0)
     // 右缘把整扇窗（视口宽）都装进来
     expect(cam.x + w / cam.s).toBeGreaterThanOrEqual(cam.vw - 1)
   })
 })
 
 describe('对话框镜头：舞台报上来的对话框连四周留白完整入画、居中', () => {
-  it('够宽：对话框居中，四周至少 24', () => {
+  it('够宽：对话框居中，四周在屏幕上至少 24px', () => {
     const w = 1300
     const vw = cameraFor('refine', w, HEIGHT).vw
     const dialog = { x: (vw - 1000) / 2, y: 40, w: 1000, h: 560 }
     const cam = cameraFor('export', w, HEIGHT, dialog)
-    const left = dialog.x - cam.x
-    const right = cam.x + w / cam.s - (dialog.x + dialog.w)
+    // 屏幕像素 = 虚拟坐标 × 缩放
+    const left = (dialog.x - cam.x) * cam.s
+    const right = (cam.x + w / cam.s - (dialog.x + dialog.w)) * cam.s
     expect(left).toBeGreaterThanOrEqual(23)
     expect(right).toBeGreaterThanOrEqual(23)
     expect(Math.abs(left - right)).toBeLessThanOrEqual(2)
-    const top = dialog.y - cam.y
-    const bottom = cam.y + HEIGHT / cam.s - (dialog.y + dialog.h)
+    const top = (dialog.y - cam.y) * cam.s
+    const bottom = (cam.y + HEIGHT / cam.s - (dialog.y + dialog.h)) * cam.s
     expect(top).toBeGreaterThanOrEqual(23)
     expect(bottom).toBeGreaterThanOrEqual(23)
   })
   it('太窄：缩到下限仍放不下就收窄视口', () => {
     const cam = cameraFor('dialog', 560, HEIGHT, { x: 100, y: 40, w: 1040, h: 720 })
     expect(cam.s).toBe(FIT_MIN)
-    expect(cam.vw).toBe(Math.round(560 / FIT_MIN))
+    // 收窄后的真对话框离视口左右各 16（虚拟）：屏幕上左右留白相等、都是 24px 上下
+    const left = (16 - cam.x) * cam.s
+    const right = 560 - (cam.vw - 16 - cam.x) * cam.s
+    expect(left).toBeGreaterThanOrEqual(23)
+    expect(right).toBeGreaterThanOrEqual(23)
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('对话框镜头不在两档之间来回跳', () => {
+  it.each([560, 640, 720, 760, 900])('画框宽 %i：收窄视口后按收窄后的对话框再算一次，仍是同一档同一视口', (w) => {
+    const vwR = cameraFor('refine', w, HEIGHT).vw
+    // 真组件：对话框宽 = min(1040, 视口 − 32)，离视口左右各 16
+    const dialogIn = (vw: number) => ({ x: 16, y: 40, w: Math.min(1040, vw - 32), h: 560 })
+    const first = cameraFor('export', w, HEIGHT, dialogIn(vwR))
+    const second = cameraFor('export', w, HEIGHT, dialogIn(first.vw))
+    expect(second.vw).toBe(first.vw)
+    expect(second.s).toBe(first.s)
   })
 })
 

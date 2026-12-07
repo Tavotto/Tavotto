@@ -71,6 +71,7 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
   prep: '[data-prep-card]',
   // 导出对话框里的预览框（收尾时切到「版面预览」，镜头推到这里）
   preview: '[data-export-preview]',
+  target: '[data-stage-indicator]',
 }
 
 /** 精修之后、画布上仍是同一张图的几刻 */
@@ -629,7 +630,10 @@ function RectReporter() {
     const tick = () => {
       const out: StageRects = {}
       for (const [k, sel] of Object.entries(RECT_SELECTOR) as [keyof StageRects, string][]) {
-        const r = document.querySelector(sel)?.getBoundingClientRect()
+        const el = document.querySelector<HTMLElement>(sel)
+        // 指示圈落定之前是 visibility: hidden（还没量到目标），这时不报它的位置
+        if (el?.style.visibility === 'hidden') continue
+        const r = el?.getBoundingClientRect()
         if (r && r.width > 0) out[k] = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
       }
       const json = JSON.stringify(out)

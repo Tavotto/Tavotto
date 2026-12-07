@@ -494,9 +494,10 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
       {/* 左：这一步要点什么 */}
       <section
         data-story-left=""
-        // macOS 红绿灯（`overlay` 窗框，按钮 y≈15–29、x 16–76）：矮窗（≤720）的上内边距收到 16 时品牌标的上缘落在 24，
-        // 压到最小化钮下半截；这种窗框下上内边距固定 24（与高窗同一档），品牌标落在 32、让开红绿灯
-        style={chromeOverlay ? { paddingTop: 24 } : undefined}
+        // macOS 红绿灯（`overlay` 窗框，按钮 y≈15–29、x 16–76）：品牌标与站名线路在水平方向就在红绿灯下面。上内边距 24 时
+        // 品牌标上缘落在 32，离红绿灯只有 3px，看着贴在一起（12-07 beta 上手反馈）；这种窗框下上内边距固定 40（矮窗也不收），
+        // 品牌标落在 48，与红绿灯隔开约 19px
+        style={chromeOverlay ? { paddingTop: 40 } : undefined}
         className="flex w-[43%] max-w-[620px] min-w-[380px] shrink-0 flex-col pt-6 pr-12 pb-7 pl-16 max-[1366px]:w-[36%] max-[1366px]:pr-8 max-[1366px]:pl-10 max-[1100px]:pr-6 max-[1100px]:pl-8 max-[959px]:w-full max-[959px]:max-w-none max-[959px]:min-w-0 [@media(max-height:720px)]:pt-4 [@media(max-height:720px)]:pb-5 [@media(max-height:600px)]:pb-3"
         {...dragRegionProps('self')}
       >
@@ -708,6 +709,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
           reset={reset}
           onProgress={onProgress}
           onCopies={onCopies}
+          // 圈出来的真控件点得动：点它 = 点左边主按钮（精修站本来就能直接在右边动手，不接这一下；主按钮不可用时也不接）
+          onTarget={step !== 'refine' && !p.disabled && !p.quiet ? primaryAction[p.action] : undefined}
+          targetLabel={fmt(p.label)}
         />
       </section>
     </div>
