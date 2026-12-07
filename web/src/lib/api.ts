@@ -4303,6 +4303,8 @@ export interface QuickLayoutRequest {
    * 求解器原样采用，保证结果与松手前的预览一致
    */
   ratios?: { cols?: number[]; rows?: number[]; rows_mm?: number[] }
+  /** 多图排版助手的意图（ADR 0235）：面板用 `key`（画布对象 id）；后端核对，不合规整份忽略 */
+  intent?: { order?: string[]; compare?: string[][]; emphasis?: string | null; rationale?: string }
 }
 
 export type QuickLayoutFailureCode =
@@ -4325,6 +4327,16 @@ export interface QuickLayoutGrid {
   cells: Record<string, [number, number]>
   col_ratios: number[]
   row_ratios: number[]
+  /** 主图跨格（ADR 0235，组件 pro_api 2）：`{图: [占几行, 占几列]}`；没有跨格 = 缺席 */
+  spans?: Record<string, [number, number]>
+}
+
+/** 意图的处置：`applied` 排成了没有；`tier` 1 = 开源侧骨架、2 = 组件原生、0 = 核对不过；`dropped` 档 1 做不到而略去的；`reason` 没排成的原因码 */
+export interface QuickLayoutIntentResult {
+  applied: boolean
+  tier: 0 | 1 | 2
+  reason?: string
+  dropped?: ('emphasis' | 'compare')[]
 }
 
 /**
@@ -4357,6 +4369,8 @@ export type QuickLayoutResponse =
       replay_required: boolean
       /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
       mode?: 'figure'
+      /** 请求带了 `intent` 才有 */
+      intent?: QuickLayoutIntentResult
     }
   | { ok: false; code: QuickLayoutFailureCode; replay_required?: boolean }
 
@@ -4395,7 +4409,15 @@ function isQuickLayoutGrid(g: unknown): boolean {
   if (!isRec(g) || !isCount(g.rows) || !isCount(g.cols) || !isRec(g.cells)) return false
   const rows = g.rows
   const cols = g.cols
+  const spansOk =
+    g.spans === undefined ||
+    (isRec(g.spans) &&
+      Object.values(g.spans).every(
+        (rc) =>
+          Array.isArray(rc) && rc.length === 2 && Number.isInteger(rc[0]) && rc[0] >= 1 && rc[0] <= rows && Number.isInteger(rc[1]) && rc[1] >= 1 && rc[1] <= cols,
+      ))
   return (
+    spansOk &&
     isWeights(g.col_ratios, cols) &&
     isWeights(g.row_ratios, rows) &&
     Object.values(g.cells).every(
@@ -4415,6 +4437,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
+    (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(

@@ -39,7 +39,8 @@ import { CANVAS_TEXT_DEFAULT_FAMILY, effectiveCanvasFamily } from '@/lib/typogra
 import { useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { runUndoRedo } from '@/hooks/useKeyboard' // 加载它 = 把「撤销」交给一键排版的胶囊
-import { runQuickLayout, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
+import { intentLine, runQuickLayout, runQuickLayoutArrange, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
+import { useLicenseStore } from './licenseStore'
 import { setPageSize, startLayoutAutoReflow } from './actions'
 import { currentSpec } from './issueFixActions'
 
@@ -807,5 +808,70 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     })
     expect(await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })).toBe('stale')
     expect(s().past.length).toBe(depth + 1) // 只有手改那一条
+  })
+})
+
+describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
+  const grant = () =>
+    useLicenseStore.setState({ status: { enabled: true, licensed: true, features: ['quick-layout'] } as never })
+  const intent = { order: ['p2', 'p1'], compare: [['p1', 'p2']], emphasis: null, rationale: '先说结果' }
+
+  it('没有授权：不发请求、不改文档（只看建议）', async () => {
+    useLicenseStore.setState({ status: null })
+    seed(panel('p1'), panel('p2'))
+    const depth = s().past.length
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('not_licensed')
+    expect(quickLayoutPlan).not.toHaveBeenCalled()
+    expect(s().past.length).toBe(depth)
+  })
+
+  it('有授权：意图随请求发出（面板用对象 id）；一次 commit、一个自动检查点、胶囊带「撤销」，⌘Z 一步回原样', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }), panel('p3'))
+    const before = JSON.stringify(s().doc.objects)
+    const depth = s().past.length
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), intent: { applied: true, tier: 2 } })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    expect(lastRequest().intent).toEqual(intent)
+    expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2']) // 范围外的 p3 不动
+    expect(s().past.length).toBe(depth + 1)
+    expect(takeCheckpoint).toHaveBeenCalledTimes(1)
+    expect(statusText()).toBe('已排好')
+    expect(useUiStore.getState().statusAction).toBeTruthy()
+    s().undo()
+    expect(JSON.stringify(s().doc.objects)).toBe(before)
+  })
+
+  it('组件没排成意图（applied=false）：照常排好，并用一句话说原因', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), intent: { applied: false, tier: 2, reason: 'group_not_aligned' } })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    const sub = formatMessage(useUiStore.getState().statusSubline)
+    expect(sub).toBe('要比较的几张图排不到同一行或同一列，已按位置顺序排好')
+  })
+
+  it('原因按类别各一句：主图放不下 / 组件太旧 / 档 1 略去的主图跨格与比较组；意图排成了就不说', () => {
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    const line = (it: NonNullable<typeof base.intent>) => intentLine({ ...base, intent: it })
+    expect(line({ applied: false, tier: 2, reason: 'span_too_big' })).toBe('主图放不下跨格，已按普通网格排好')
+    expect(line({ applied: false, tier: 2, reason: 'pro_outdated' })).toContain('还不能按所说的方式排版')
+    expect(line({ applied: false, tier: 0, reason: 'bad_shape' })).toContain('没能按所说的顺序排版')
+    expect(line({ applied: true, tier: 1, dropped: ['emphasis'] })).toContain('主图跨格需要更新高级版组件')
+    expect(line({ applied: true, tier: 1, dropped: ['compare'] })).toContain('排不到同一行')
+    expect(line({ applied: true, tier: 2 })).toBeUndefined()
+    expect(intentLine(base)).toBeUndefined()
+  })
+
+  it('网格带主图跨格：照常落地、但不留网格记忆（分隔线还不认跨格）', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({
+      ...okPlan(),
+      grid: { rows: 1, cols: 2, cells: { p1: [0, 0], p2: [0, 1] }, col_ratios: [1, 1], row_ratios: [1], spans: { p1: [1, 2] } },
+      intent: { applied: true, tier: 2 },
+    })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    expect(s().doc.quickLayout).toBeUndefined()
   })
 })

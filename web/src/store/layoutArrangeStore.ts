@@ -16,6 +16,7 @@ import { currentLocale, t as translate } from '@/i18n'
 import { currentRunSelection, newRequestId, useAiStore } from './aiStore'
 import { POLL_TIMEOUT, useChangePlanStore, type PlanFailure, type PlanPhase, type ScriptFallback } from './changePlanStore'
 import { useDocumentStore } from './documentStore'
+import { runQuickLayoutArrange, type QuickLayoutOutcome } from './quickLayoutActions'
 import type { PanelObject } from '@/types/document'
 
 const POLL_MS = 1200
@@ -44,6 +45,20 @@ export interface ArrangeTurn {
   unchecked: Record<number, boolean>
   /** 这一回合的范围（面板 id）：选择题点选项时按同一范围再发 */
   scope: string[]
+  /** 「直接排」的结局（ADR 0235 第 3 期）：没有意图 / 没授权时不出现 */
+  arranged?: QuickLayoutOutcome
+}
+
+/** 后端回的意图（面板用 P1..）→ 一键排版请求里的意图（面板用画布对象 id）；有不认识的短号 = 不排 */
+export function intentForLayout(plan: LayoutArrangeResult): NonNullable<Parameters<typeof runQuickLayoutArrange>[1]> | null {
+  const it = plan.layout_intent
+  if (plan.intent !== 'arrange' || !it) return null
+  const id = (ref: string): string | null => plan.refs[ref] ?? null
+  const order = it.order.map(id)
+  const compare = it.compare.map((g) => g.map(id))
+  const emphasis = it.emphasis ? id(it.emphasis) : null
+  if (order.includes(null) || compare.some((g) => g.includes(null)) || (it.emphasis && emphasis === null)) return null
+  return { order: order as string[], compare: compare as string[][], emphasis, rationale: it.rationale }
 }
 
 interface ArrangeState {
@@ -174,6 +189,14 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       if (plan.edits.length > 0) {
         patch(key, { fanned: true })
         await fanOut(turn.instruction, plan.edits, key)
+        return
+      }
+      // 「直接排」（高级版）：排版意图 → 一次 commit，⌘Z 撤销，自动检查点；没有授权只看建议（回答已在回合里）
+      const intent = intentForLayout(plan)
+      const c = contextNow()
+      if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
+        const outcome = await runQuickLayoutArrange(Object.values(plan.refs), intent)
+        if (guard.still() && get().turns[key]) patch(key, { arranged: outcome })
       }
       return
     }

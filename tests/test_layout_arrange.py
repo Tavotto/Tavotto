@@ -443,6 +443,9 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
         "any panel label it already carries" in outbound["arrange"]
         and "any panel label it already carries" in policy
     )
+    direct = "The plan is computed on your computer and applied to the canvas directly; one undo puts everything back."
+    assert outbound["arrange"].endswith(direct) and "written nowhere" not in outbound["arrange"]
+    assert direct in quoted[0] and direct in policy
     zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
     zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
     a = zh_out["arrange"]
@@ -459,7 +462,8 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
         "The plan request also carries"
     )
     assert (
-        "不会写入任何地方" in zh_out["arrange"]
+        "方案在你的电脑上算出，并直接排到画布上；按一次撤销即可恢复原样。" in zh_out["arrange"]
+        and "不会写入任何地方" not in zh_out["arrange"]
         and "数据值本身不会发送" in zh_out["arrange"]
         and "不会保存或上传" in zh_out["arrangeImage"]
     )

@@ -772,7 +772,7 @@ def test_features_mismatch_with_release_rolls_back(host, srv, rel_key):
 
 def test_unsupported_pro_api_from_sidecar_rolls_back(host, srv, rel_key, monkeypatch):
     install_version(srv, rel_key, "1.0.0")
-    monkeypatch.setenv("PRO_ECHO_API", "2")  # 握手回 pro_api=2：宿主不认
+    monkeypatch.setenv("PRO_ECHO_API", "3")  # 握手回 pro_api=3：宿主不认（1、2 都认，ADR 0235）
     with pytest.raises(prohost.ProUnavailable) as exc:
         prohost.call("echo", {}, feature="quick-layout")
     assert exc.value.code == "missing"  # 唯一的版本也不兼容 → 当作没有组件
@@ -876,7 +876,7 @@ def test_positive_control_one_manifest_request(env, srv):
     assert proinstall.check_for_update()["status"] == "no_release"
     assert srv.manifest_calls() == 1
     body = srv.posts[0][1]
-    assert body["platform"] == PLAT and body["pro_api"] == [1] and body["license_id"] == LID
+    assert body["platform"] == PLAT and body["pro_api"] == [1, 2] and body["license_id"] == LID
     assert body["op"] == "pro_manifest" and set(body) >= {"device_pub", "ts", "sig"}
 
 
