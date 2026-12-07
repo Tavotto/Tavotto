@@ -9,7 +9,7 @@ import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
  *  - `send`：「让 AI 整理数据」，收在输入框下面的小入口里；这台机器上第一次看到它时自动展开（ADR 0215 2026-12-04 修订，默认开的配套条件），
  *    发送过一次整理要求或手动收起之后默认折叠（`prepareNoticeStore`，读不到按没看过算）；
  *  - `sendHosted`：走内置 AI（Tavotto Agent）时 `send` 换成这一句（`understanding.prepare_connection_kind === 'hosted'`，后端判）；
- *  - `sendCli`：走订阅登录（Codex / Claude Code）时换成这一句（`prepare_connection_kind === 'cli'`）。**待维护者批准的草稿**（ADR 0215 修订 2026-12-07 第二节），批准前不得当成已批文字发布；
+ *  - `sendCli`：走订阅登录（Codex / Claude Code）时换成这一句（`prepare_connection_kind === 'cli'`）。**用户 2026-12-07 已批，一字不改**（ADR 0215 修订 2026-12-07 第二节）；
  *  - `read`：「读懂数据」，放在选用哪个 AI 的菜单里（`DataAiChoice`，它自己做这一版，因为菜单里的入口要保持菜单开着）。
  */
 export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boolean }) {

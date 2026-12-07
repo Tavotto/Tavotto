@@ -268,19 +268,53 @@ def test_a_pinned_subscription_whose_agent_cannot_prepare_is_unavailable_not_rep
     assert ps.resolve_connection(refresh=False) is None, "有 Key 与内置 AI 也不替它"
 
 
-def test_auto_never_falls_through_to_a_subscription_cli(monkeypatch):
-    """维护者 2026-12-02「B2」：`auto` 不顺延到订阅命令行；只有用户在 AI 菜单里亲手指定才走订阅。"""
+def test_auto_order_is_hosted_then_own_key_then_the_first_supported_subscription(monkeypatch):
+    """用户 2026-12-07「用订阅」（推翻 12-02「B2」对整理的限制）：auto = Tavotto Agent → 自己的 Key → 已登录的订阅；多份订阅按现有顺序取第一个支持整理的。"""
     from tavotto.engine import ai_connections
 
+    unsupported = {**CONN, "agent": "no-such-agent", "conn_id": "sub:x"}
+    subs = [
+        ({"id": "sub:x"}, unsupported),
+        ({"id": "sub:claude"}, dict(CONN_CLAUDE)),
+        ({"id": "sub:codex"}, dict(CONN)),
+    ]
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: None)
-    monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: None)
-    monkeypatch.setattr(ps, "_hosted_placeholder", lambda: None)
     monkeypatch.setattr(ps.choice_mod, "read_choice", lambda: ("auto", None))
-    monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: dict(CONN))
-    monkeypatch.setattr(ps.choice_mod, "_cli_conns", lambda: [({"id": "sub:codex"}, dict(CONN))])
+    monkeypatch.setattr(ps.choice_mod, "cli_conns", lambda: subs)
+    key = {"kind": "key", "provider_id": "p"}
+    host = {"hosted": True}
+    monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: key)
+    monkeypatch.setattr(ps, "_hosted_placeholder", lambda: host)
+    assert ps.resolve_connection(refresh=False) == host
+    monkeypatch.setattr(ps, "_hosted_placeholder", lambda: None)
+    assert ps.resolve_connection(refresh=False) == key
+    monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: None)
+    assert ps.resolve_connection(refresh=False) == CONN_CLAUDE, "跳过不支持的，取现有顺序里的第一个"
+    assert ps.connection_kind(ps.resolve_connection(refresh=False)) == "cli", (
+        "隐私句据实际连接种类选"
+    )
+    monkeypatch.setattr(ps.choice_mod, "cli_conns", lambda: [])
     assert ps.resolve_connection(refresh=False) is None
-    monkeypatch.setattr(ps.choice_mod, "read_choice", lambda: ("connection", "sub:codex"))
-    assert ps.resolve_connection(refresh=False) == CONN
+    monkeypatch.setattr(ps.choice_mod, "cli_conns", lambda: subs)
+    monkeypatch.setattr(ps.choice_mod, "read_choice", lambda: ("off", None))
+    assert ps.resolve_connection(refresh=False) is None
+
+
+def test_the_approved_cli_privacy_sentence_is_verbatim_everywhere():
+    root_dir = Path(__file__).resolve().parents[1]
+    en = (
+        "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent "
+        "through the subscription account you are signed in with to its model provider (OpenAI or Anthropic), which handles them under its own terms."
+    )
+    zh = "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。"
+    for lang, text in (("zh-CN", zh), ("en-US", en)):
+        data = json.loads(
+            (root_dir / f"web/src/i18n/locales/{lang}/ai.json").read_text(encoding="utf-8")
+        )
+        assert data["dataFigureV2"]["privacy"]["sendCli"] == text
+    assert (
+        " ".join((root_dir / "docs/privacy.md").read_text(encoding="utf-8").split()).count(en) == 1
+    )
 
 
 # =========================================================================== MCP 服务（prepare 模式）

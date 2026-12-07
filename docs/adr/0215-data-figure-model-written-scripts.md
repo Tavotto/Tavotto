@@ -443,7 +443,7 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **起因**：用户 2026-12-07 反馈「我刚刚已经登录了 gpt。但是我打开 lammpstrj 文件的时候，它似乎还是不能用写脚本的方式来进行分析，画出来的图还是很丑」——整理的连接条件当时只认自填 Key / 账号登录 / 内置 AI，订阅登录被 `resolve_connection` 排除在外。同日维护者对上一节两件事回复「两个都同意……先做第一个」，本节做第二个。
 
 **一、连接**：`resolve_connection` 放行 `kind == "cli"`（`sub:codex` / `sub:claude`），条件有二：
-- **只有用户在 AI 菜单里亲手指定才算。** `auto` 绝不顺延到订阅命令行——维护者 2026-12-02 的决定（「B2」，`ai_data_roles._auto_connection`）：只是装了并登录了命令行的人没有对 Tavotto 表达过「用这个 AI」，不该一点开数据文件就把文件内容经他的订阅发出去。整理是比「读懂数据」外发多得多的一条路，同一条纪律更要守。用户停在 `auto` 时，装了 Codex 也不会用上它，要在菜单里选。
+- **`auto` 顺延到订阅（用户 2026-12-07 改判，推翻 2026-12-02「B2」对整理的限制）。** 协调者转述用户原话：「1.批。2.用订阅。3.可以用我的订阅」（第 2 条答的是「`auto` 要不要顺延到已登录的订阅」）。`auto` 的顺序因此是：内置 AI → 自己的 Key → 已登录的订阅。这**只对「让 AI 整理数据」**：「读懂数据」的 `ai_data_roles._auto_connection` 仍不顺延（B2 原样，另有用户决定前不动）。多份订阅同时登录时，按能力缓存里现有的连接顺序（`ai_data_aichoice.cli_conns()`，与 AI 菜单里订阅出现的顺序一致）取**第一个适配器支持整理的**；不是随机、也不是「最近用过」。用户在菜单里指定了某个连接 / 选了「不用 AI 分析」时不顺延。隐私句按**实际用到的连接**选（`prepare_connection_kind`），所以顺延到订阅时界面显示的是订阅那句。
 - 适配器支持整理的命令（覆写了 `build_prepare_command`，目前 Codex、Claude Code）且连接里有已解析的型号；不满足 = 没有。
 **指定了某个连接 = 只用那一个，绝不换成别的**：指定的订阅起不来（没装 / 进程起不来 / 退出报错）一律是失败的结局（`internal` / `auth` / `network` / `budget`），**不退到内置 AI、不退到自己的 Key**，也不重试。`prepare_connection_kind` 报 `"cli"`（`ai_data_prepare_session.connection_kind` 是种类的唯一判处，`app._understanding_view` 只转发）。
 
@@ -464,10 +464,10 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 - **`done` 的形状与结局码的闭集与内置循环相同**，所以 `_finish_round`、状态机、轨迹、对话记录、「接着说」不动：`tool` 事件由回调里的执行发出，对话里的「读了 / 写了 / 试跑 / 检查」步骤与内置循环同一份；CLI 的输出不当结论、不入日志（只读掉、不读会写满管道）；失败码来自 stderr 的内容无关分类（`cli_failure`：`auth` → `auth`、`network` → `network`，其余 `internal`）；CLI 正常退出但没调 `finish` = 与内置循环里「模型只回了文字」同一处理（`check_not_passed`，除非之前 `check` 已通过）。起不来 / 没装 = `internal`。前端除隐私那一句外无感知。
 - **管不到的（如实）**：模型的轮数与 token 在 CLI 里看不见——只有墙钟、工具层上限（试跑 / check 次数、数据原文与脚本输出累计量）和每轮 `MAX_TOOL_CALLS`（150）次工具调用有效；用量里 token 记 0（`usage_reported` 假）；订阅不按量计费，界面不显示花费。
 
-**五、隐私（待维护者批准，代码里是占位）**：整理经订阅登录发给 OpenAI / Anthropic 是一条**新的外发路径**。已批的 `dataFigureV2.privacy.send` / `sendHosted` 一字未动；新增 `dataFigureV2.privacy.sendCli`，**是待批的草稿**（`PrivacyNote` 在 `prepare_connection_kind === 'cli'` 时用它），批准前不得当成已批文字发布，`docs/privacy.md` 的正式段落本节**没有**改。草稿（zh-CN / en-US 见交付说明）：
+**五、隐私（用户 2026-12-07 已批，一字不改）**：整理经订阅登录发给 OpenAI / Anthropic 是一条**新的外发路径**。已批的 `dataFigureV2.privacy.send` / `sendHosted` 一字未动；新增 `dataFigureV2.privacy.sendCli`，**已批文字**（`PrivacyNote` 在 `prepare_connection_kind === 'cli'` 时用它；`docs/privacy.md`「Optional AI assistant」一节写了同一句英文，`tests/test_ai_data_prepare_cli.py` 逐字钉住 zh / en / privacy.md 三处）：
 > 你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。
 
-**六、1.0 豁免**：`docs/1.0-release-readiness.md` §1.8 中 0215 那一行的连接条件再扩一项（用户亲手指定的订阅登录）；是否沿用原豁免由维护者定，本节不改登记表。
+**六、1.0 豁免**：`docs/1.0-release-readiness.md` §1.8 中 0215 那一行已登记「用户 12-07 同意：订阅也用于整理，auto 顺延」。
 
 **七、第六节第 3 期的前提这次没有满足**：「在三个平台用真 CLI 实测写入行为（L-130），Claude 的钩子实测通过」。本节没有用钩子（换成了拿掉自带工具），也没有真 CLI 的实测——**这不挡本地提交，但挡合入后默认可用之前的验收**。要用真 CLI 在真机上核的：
 1. Codex：`--ephemeral` + `--ignore-user-config` + `-m <型号>` + `exec -` 读 stdin 的组合在实际版本上能起、登录态（`CODEX_HOME`）不丢；MCP 服务能被拉起、`default_tools_approval_mode="approve"` 让工具免审批；`--sandbox read-only` 下它的自带命令确实写不进去（macOS / Linux / Windows 各一次，Windows 带 `windows.sandbox="unelevated"`）。

@@ -174,10 +174,10 @@ def _hosted_placeholder() -> dict | None:
 
 
 def resolve_connection(*, refresh: bool) -> dict | None:
-    """这次会用的连接：Key / 账号登录，内置 AI「Tavotto Agent」的占位（真发请求前由 `make_model` 开网关任务），或**用户在 AI 菜单里亲手指定的订阅登录**
+    """这次会用的连接：Key / 账号登录，内置 AI「Tavotto Agent」的占位（真发请求前由 `make_model` 开网关任务），或订阅登录
     （`sub:codex` / `sub:claude`，`kind == "cli"`，走 `ai_data_prepare_cli`；ADR 0215 修订 2026-12-07 第二节）。尊重「读懂数据」选的 AI（`ai_data_aichoice`）：
     关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，**绝不换别家**；`auto` 与「读懂数据」同一顺序（内置 AI 可用时排第一，其次自己的 Key，
-    ADR 0200 / 维护者 2026-11-21），**`auto` 绝不顺延到订阅命令行**（维护者 2026-12-02「B2」，见 `ai_data_roles._auto_connection`）。
+    ADR 0200 / 维护者 2026-11-21），`auto` 的顺序是内置 AI → 自己的 Key → 已登录的订阅（用户 2026-12-07，整理专用；「读懂数据」的 `auto` 仍不顺延，`ai_data_roles._auto_connection`）。
     订阅连接还要它的适配器支持整理的命令（`build_prepare_command`），不支持 = 没有。`refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
     try:
         if ai_connections.builtin_forced() is False:
@@ -188,11 +188,12 @@ def resolve_connection(*, refresh: bool) -> dict | None:
             hosted = _hosted_placeholder()
             if hosted is not None:
                 return hosted
-            return (
+            own = (
                 fixsession.connection()
                 if refresh
                 else ai_connections.first_key_connection(refresh=False)
             )
+            return own if own is not None else _first_subscription()
 
         conn = choice_mod.resolve(auto)
         if refresh and pinned_mode == "connection" and conn is not None:
@@ -204,6 +205,15 @@ def resolve_connection(*, refresh: bool) -> dict | None:
         return conn
     except Exception:  # noqa: BLE001 - 探测失败 = 没有
         return None
+
+
+def _first_subscription() -> dict | None:
+    """`auto` 的最后一档：已登录的订阅（用户 2026-12-07「用订阅」，推翻 2026-12-02「B2」对整理的限制）。多份订阅时按连接视图 / 能力缓存里的现有顺序取第一个
+    适配器支持整理的；没有 = None。"""
+    for _cap, conn in choice_mod.cli_conns():
+        if _cli_supported(conn):
+            return conn
+    return None
 
 
 def _cli_supported(conn: dict) -> bool:

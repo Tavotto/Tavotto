@@ -84,7 +84,7 @@ def _key_conns() -> list[dict]:
         return []
 
 
-def _cli_conns() -> list[tuple[dict, dict]]:
+def cli_conns() -> list[tuple[dict, dict]]:
     if not _usable():
         return []
     try:
@@ -96,7 +96,7 @@ def _cli_conns() -> list[tuple[dict, dict]]:
 def connection_by_id(cid: str) -> dict | None:
     """指定的那一个连接此刻的样子；用不了 = None。**不看别的连接**。"""
     if cid in ai_connections.SUBSCRIPTIONS:
-        for cap, conn in _cli_conns():
+        for cap, conn in cli_conns():
             if cap.get("id") == cid:
                 return conn
         return None
@@ -110,7 +110,7 @@ def options() -> list[dict]:
     """此刻真能用于「读懂数据」的连接：`[{id, label, logo, vendor, kind: "key" | "subscription", model}]`（订阅在前，与连接视图同序）。
     label / logo / vendor 取自连接视图（`ai_connections.connections`）已有的字段；只读本地。"""
     out: list[dict] = []
-    for cap, conn in _cli_conns():
+    for cap, conn in cli_conns():
         out.append(
             {
                 "id": cap["id"],

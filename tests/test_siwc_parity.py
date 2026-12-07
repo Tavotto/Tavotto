@@ -266,7 +266,7 @@ def test_data_understanding_choice_offers_and_uses_chatgpt_login(env):
     """选项里有 ChatGPT 登录（算订阅）；选中它时真要开跑能用（不因为不是存下的记录就当成「用不了」）；关掉时一个字节都不发。"""
     from tavotto.engine import ai_data_aichoice
 
-    env.setattr(ai_data_aichoice, "_cli_conns", lambda: [])
+    env.setattr(ai_data_aichoice, "cli_conns", lambda: [])
     opts = {o["id"]: o for o in ai_data_aichoice.options()}
     assert opts["siwc:chatgpt"]["kind"] == "subscription"
     conn = ai_data_aichoice.connection_by_id("siwc:chatgpt")
