@@ -8,7 +8,7 @@
   "web/e2e/a11y.spec.ts": 9,
   "web/e2e/ai-attachments.spec.ts": 1,
   "web/e2e/ai-draft.spec.ts": 1,
-  "web/e2e/ai-model-picker.spec.ts": 2,
+  "web/e2e/ai-model-picker.spec.ts": 3,
   "web/e2e/asset-library.spec.ts": 12,
   "web/e2e/autosave-into-project.spec.ts": 1,
   "web/e2e/canvas-hint-avoid-toast.spec.ts": 1,
@@ -25,7 +25,7 @@
   "web/e2e/environment-advice.spec.ts": 2,
   "web/e2e/error-recovery-en.spec.ts": 21,
   "web/e2e/exec-trace-perf.spec.ts": 1,
-  "web/e2e/exec-trace.spec.ts": 4,
+  "web/e2e/exec-trace.spec.ts": 5,
   "web/e2e/export-preview.spec.ts": 1,
   "web/e2e/fake-realtime.spec.ts": 1,
   "web/e2e/features.spec.ts": 15,
@@ -37,7 +37,7 @@
   "web/e2e/hint-cards.spec.ts": 1,
   "web/e2e/home-drop-run.spec.ts": 3,
   "web/e2e/home-no-flash.spec.ts": 1,
-  "web/e2e/home.spec.ts": 9,
+  "web/e2e/home.spec.ts": 11,
   "web/e2e/i18n.spec.ts": 2,
   "web/e2e/import-origin.spec.ts": 4,
   "web/e2e/inspector-assets.spec.ts": 7,
@@ -91,6 +91,7 @@
   "web/e2e/workbuddy-host.spec.ts": 6,
   "web/e2e/write-back-future-props.spec.ts": 2,
   "web/e2e/writeback-records.spec.ts": 2,
+  "web/src/components/ScriptAnswersDialog.test.tsx": 2,
   "web/src/components/inspector/axesPage.test.tsx": 1
  }
 }
