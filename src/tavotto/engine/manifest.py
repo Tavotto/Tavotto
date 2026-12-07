@@ -5230,6 +5230,129 @@ def _collection_datalim(artist):
     return bb
 
 
+def _text_pin_side(t: Text) -> str:
+    """文字排版框在**字自己的坐标系**里被钉住的那条边：`top` / `bottom` / `center` / `baseline`。
+
+    厚度（垂直于阅读方向）变了，钉住的边不动。`rotation_mode="anchor"`（纵轴标题）先在字的坐标系里对齐再转，
+    看 `va`；默认模式对**转后的外接框**对齐，纵排时厚度在屏幕 x 方向，看 `ha`，且转 90° 时屏幕左 = 字的上。"""
+    rot = int(round(float(t.get_rotation() or 0.0))) % 360
+    va, ha = t.get_verticalalignment(), t.get_horizontalalignment()
+    if t.get_rotation_mode() == "anchor" or rot in (0, 180):
+        side = {"top": "top", "bottom": "bottom", "baseline": "baseline"}.get(va, "center")
+        if t.get_rotation_mode() != "anchor" and rot == 180:
+            side = {"top": "bottom", "bottom": "top"}.get(side, side)
+        return side
+    if ha == "center":
+        return "center"
+    left_is_top = rot == 90
+    return "top" if (ha == "left") == left_is_top else "bottom"
+
+
+def _math_path_metrics(s: str, prop):
+    """`MathTextParser("path")` 在 72 dpi 下的 (宽, 高, 下行)——矢量预览 / PDF / SVG 排公式用的那一份（单位 pt）。"""
+    from matplotlib.mathtext import MathTextParser
+
+    return MathTextParser("path").parse(s, 72, prop)
+
+
+def _cjk_glyph_overhang(t: Text, bb, renderer):
+    """含中日韩字的单行文字：把排版框补成**字真正画出来的那块**（ADR 0086 同一条「框跟着墨迹」）。
+
+    matplotlib 排一行字时，行的下行取 `max(这行字自己的, "lp" 的)`，`"lp"` 用的是**正文脸**（Times 这类西文字体）——
+    而汉字落在回退脸上，画的时候用的是**这串字自己**的下行（Agg 的 `draw_text` 与量字同一个 `get_descent`）。
+    于是基线按西文的下行定、字却按汉字自己的上下行画：Times 粗体 9 pt 的「背景」下行 8 px、汉字只有 3 px，
+    字比排版框整体高出 5 px——横排是上缘探出框外，纵排（旋转 90°）就是字的一侧探出框外，选中框比字窄。
+    量法：不碰 matplotlib 的私有排版，用渲染器对这串字的量法（`get_text_width_height_descent`，分段排武装时
+    也走它）得到「画出来」的基线上 / 下两段，与排版框在同一基线坐标里（转角 0、基线对齐的探针）比较，
+    上下两缘各按差值挪到字的实际范围（斜放只补不缩）。没有汉字、多行、公式、wrap 的原样不动，西文文字的框字节不变。"""
+    try:
+        s = t.get_text()
+        if (
+            not isinstance(s, str)
+            or "\n" in s
+            or t.get_usetex()
+            or t.get_wrap()
+            or not _finite_box(bb)
+        ):
+            return bb
+        is_math = bool(t.get_parse_math() and mcbook.is_math_text(s))
+        if not is_math and not mixedtext.CJK_CHAR.search(s):
+            return bb  # 西文纯文字：字都在排版框里，框字节不变
+        fig = pathgeom.root_figure(t.get_figure())
+        if fig is None:
+            return bb
+        # 排版框在基线坐标里的上下两段：转角 0、基线对齐的探针（只用公开 API，不碰私有 `_get_layout`）
+        probe = mtext.Text(
+            0,
+            0,
+            s,
+            fontproperties=t.get_fontproperties().copy(),
+            parse_math=is_math,
+            rotation=0,
+            horizontalalignment="left",
+            verticalalignment="baseline",
+        )
+        probe.set_transform(IdentityTransform())
+        probe.set_figure(fig)
+        lay = mtext.Text.get_window_extent(probe, renderer)
+        if is_math:
+            # 公式：Agg 量出的高 / 下行是**逐像素取整**的，随分辨率变（同一串 9 pt 粗体公式 72 / 300 / 600 dpi 下厚度
+            # 12.0 / 9.1 / 8.5 pt），而预览与导出（PDF / SVG 的路径解析、300 dpi 的 PNG）落笔时排的是另一个分辨率的版——
+            # 纵排标题右缘钉在轴旁，厚度多出来的那截全落在左边，字就探出框外。框改按矢量路径解析（`MathTextParser("path")`，
+            # 预览 / PDF / SVG 用的那一份）排：高 / 下行取它的，"lp" 仍取渲染器的（非公式）。
+            ratio = float(fig.dpi) / 72.0  # 排版框的单位是图的 dpi（渲染器自己的 dpi 可以不同）
+            _pw, ph, pd = (v * ratio for v in _math_path_metrics(s, t.get_fontproperties())[:3])
+            _lw, lp_h, lp_d = renderer.get_text_width_height_descent(
+                "lp", t.get_fontproperties(), False
+            )
+            true_below = max(pd, lp_d)
+            up = (max(ph, lp_h) - true_below) - float(lay.y1)
+            down = true_below + float(lay.y0)
+            # 这回是排版框**自己**的厚度变了（不是字相对框偏了）：对齐的那条边不动，多出 / 少掉的全落在另一侧
+            total = up + down
+            pin = _text_pin_side(t)
+            if pin == "top":
+                up, down = 0.0, total
+            elif pin == "bottom":
+                up, down = total, 0.0
+            elif pin == "center":
+                up = down = total / 2
+        else:
+            _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
+            up = (h - d) - float(lay.y1)  # 字在基线以上比排版框多（正）/ 少（负）的
+            down = d + float(
+                lay.y0
+            )  # 字在基线以下比排版框多（正）/ 少（负）的（lay.y0 = -排版下行）
+        theta = math.radians(t.get_rotation() or 0.0)
+        ux, uy = -math.sin(theta), math.cos(theta)  # 文字「上」方向（display，y 向上）
+        axis_aligned = min(abs(ux), abs(uy)) < 1e-6
+        if (
+            not axis_aligned
+        ):  # 斜放：外接框只会补不会缩（缩要知道转后矩形的四角）；公式的钉边规则也只给正放 / 竖放
+            if is_math:
+                return bb
+            up, down = max(up, 0.0), max(down, 0.0)
+        # 公式：框就是排版框，字都落在里面（框含一段空的下行）时不动，只在字探出框外时才校正；
+        # 汉字：框跟着字的实际范围走，与回退脸 / 西文脸的下行谁大无关（换了字体组合，框一样贴字）
+        if (max(up, down) < 0.5) if is_math else (abs(up) < 0.5 and abs(down) < 0.5):
+            return bb
+        x0, x1, y0, y1 = float(bb.x0), float(bb.x1), float(bb.y0), float(bb.y1)
+        for amount, sx, sy in ((up, ux, uy), (down, -ux, -uy)):  # 上缘沿 u、下缘沿 -u 挪
+            if sx > 0:
+                x1 += amount * sx
+            elif sx < 0:
+                x0 += amount * sx
+            if sy > 0:
+                y1 += amount * sy
+            elif sy < 0:
+                y0 += amount * sy
+        if x1 <= x0 or y1 <= y0:
+            return bb
+        return Bbox.from_extents(x0, y0, x1, y1)
+    except Exception:  # noqa: BLE001 — 量不出就交回排版框，不另作主张
+        return bb
+
+
 def _text_ink_extent(t: Text, bb, renderer):
     """文字元素的框 = **它自己画出来的那块**：字 + 它的底框（`bbox=dict(...)`），不含注释箭头。
 
@@ -5252,6 +5375,7 @@ def _text_ink_extent(t: Text, bb, renderer):
             base = Text.get_window_extent(t, renderer)
     else:
         base = bb
+    base = _cjk_glyph_overhang(t, base, renderer)
     patch = t.get_bbox_patch()
     if patch is None or not patch.get_visible() or not _finite_box(base):
         return base
