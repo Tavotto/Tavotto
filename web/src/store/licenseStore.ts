@@ -65,8 +65,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     if (get().busy) return false
     set({ busy: true, failure: null })
     try {
+      const before = licenseHas(get().status, 'hosted-ai')
       const next = await fn()
       set(next ? { status: next, busy: false } : { busy: false })
+      // 「Tavotto Agent」那一行 / 连接随授权出现或消失：授权变了就重读连接视图（动态引入，免得与 aiStore 连成环）
+      if (next && licenseHas(next, 'hosted-ai') !== before) {
+        void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
+      }
       return true
     } catch (e) {
       set({ busy: false, failure: failureOf(e) })

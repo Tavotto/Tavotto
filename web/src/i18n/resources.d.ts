@@ -3681,6 +3681,7 @@ export default interface Resources {
         "failed": "没能连上，请检查 Key 后重试。",
         "getKey": "去 {{name}} 获取 ↗",
         "hostedInUse": "使用中",
+        "hostedUnlock": "开通 Pro 以启用",
         "hostedUse": "使用",
         "keyLabel": "API Key",
         "keyMissing": "请填写密钥",

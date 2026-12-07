@@ -5709,6 +5709,8 @@ export interface AiVendorMethod {
   key_hint_key?: string
   needs_base_url?: boolean
   available: boolean
+  /** 「Tavotto Agent」没有授权时的开通入口（ADR 0200 §一 修订）：只是展示，没有对应连接、不可选 */
+  locked?: boolean
 }
 
 /** 可连接的厂商（设置页 / 连接弹窗的一行）。`connect`：key = 填 API Key；login = 订阅登录；oauth = 账号登录（设备码） */
@@ -5731,6 +5733,8 @@ export interface AiVendor {
   key_url?: string
   /** login 类：对应 CLI 已安装才 true；oauth 类：client_id 已配置才出现 */
   available: boolean
+  /** `connect: 'hosted'` 且没有授权：这一行只是「开通 Pro 以启用」的入口，不是连接（`connections` 里没有它） */
+  locked?: boolean
 }
 
 /** 已连接 / 需要重新登录的连接（模型选择器的一级）。订阅类 id = `sub:codex` / `sub:claude`；Key / OAuth 类 = provider id */

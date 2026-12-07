@@ -2265,6 +2265,7 @@
       },
       "hostedUse": "Use",
       "hostedInUse": "In use",
+      "hostedUnlock": "Get Pro to enable",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "Cancel",

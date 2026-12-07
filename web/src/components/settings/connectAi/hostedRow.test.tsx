@@ -15,6 +15,8 @@ import { canCheckConnection } from '@/lib/connectionCheck'
 import { HOSTED_AI_ID, hostedAiName } from '@/lib/hostedAi'
 import { effectiveConnection, type AiVendor } from '@/lib/api'
 import { useAiStore } from '@/store/aiStore'
+import { useConnectAiStore } from '@/store/connectAiStore'
+import { useUiStore } from '@/store/uiStore'
 import { connection, connectCapsOf, vendor } from '../testCaps'
 import { BrandLogo } from '../BrandLogo'
 import { ConnectAiDialog, CONNECT_AI_VISIBLE } from './ConnectAiDialog'
@@ -173,5 +175,119 @@ describe('连接上的杂项判据', () => {
     await render(<BrandLogo logo={HOSTED_AI_ID} size={24} />)
     expect(document.body.querySelector('[data-brand-logo="tavotto"]')).toBeTruthy()
     expect(document.body.querySelector('[data-brand-logo="generic"]')).toBeNull()
+  })
+})
+
+/** 没有授权：引擎只给一行 `locked` 的厂商、**没有**对应连接（ADR 0200 §一 修订，2026-12-07） */
+const lockedVendor = (): AiVendor =>
+  ({
+    ...hostedVendor(),
+    available: false,
+    locked: true,
+    methods: [{ id: `${HOSTED_AI_ID}:hosted`, kind: 'hosted', label_key: 'method.hosted', connection_id: HOSTED_AI_ID, available: false, locked: true }],
+  }) as AiVendor
+const withLocked = () => {
+  const base = connectCapsOf([connection('deepseek')])
+  return { ...base, vendors: [lockedVendor(), ...(base.vendors ?? [])] }
+}
+
+describe('没有授权时 Tavotto Agent 是一行「开通入口」，不是连接', () => {
+  beforeEach(() => {
+    useAiStore.setState({ caps: withLocked(), connection: null })
+    useUiStore.setState({ proOpen: false } as never)
+  })
+
+  it('出现：名字、「Pro 会员专享」、胶囊「开通 Pro 以启用」；没有「使用」按钮和 Key 表单', async () => {
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    const r = row(HOSTED_AI_ID)
+    expect(ids()[0]).toBe(HOSTED_AI_ID)
+    expect(r.textContent).toContain(`${PRODUCT_NAME} Agent`)
+    expect(r.querySelector('[data-connect-hint="hosted"]')!.textContent).toBe(cx('method.hintHosted'))
+    expect(r.querySelector('[data-connect-action="hosted-unlock"]')!.textContent).toBe(cx('hostedUnlock'))
+    expect(cx('hostedUnlock')).toBe('开通 Pro 以启用')
+    expect(r.querySelector('[data-connect-action="hosted"]')).toBeNull()
+    expect(r.querySelector('[data-connect-state="ready"]')).toBeNull()
+    expect(r.querySelector('input')).toBeNull()
+  })
+
+  it('不可选、不进路由：它不是连接，有效连接仍是别家的，也不会被自动挑中', async () => {
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    const caps = useAiStore.getState().caps
+    expect((caps?.connections ?? []).some((c) => c.id === HOSTED_AI_ID || c.hosted)).toBe(false)
+    expect(effectiveConnection(null, caps)?.id).toBe('deepseek')
+    expect(effectiveConnection(HOSTED_AI_ID, caps)?.id).toBe('deepseek')
+    await click(row(HOSTED_AI_ID).querySelector('[data-connect-action="hosted-unlock"]')!)
+    expect(useAiStore.getState().connection).toBeNull() // 点它没有选中任何连接
+    expect(effectiveConnection(useAiStore.getState().connection, caps)?.id).toBe('deepseek')
+  })
+
+  it('它是唯一的厂商行时也不让新手首屏 / 可用判断把它当成可用 AI', async () => {
+    const only = { ...connectCapsOf([]), vendors: [lockedVendor()] }
+    useAiStore.setState({ caps: only })
+    expect(effectiveConnection(null, only)).toBeNull()
+  })
+
+  it('点胶囊 = 关掉连接弹窗、打开 Pro 页（复用现有入口，不新造流程）', async () => {
+    useConnectAiStore.setState({ open: true } as never)
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    await click(row(HOSTED_AI_ID).querySelector('[data-connect-action="hosted-unlock"]')!)
+    expect(useUiStore.getState().proOpen).toBe(true)
+    expect(useConnectAiStore.getState().open).toBe(false)
+  })
+
+  it('设置页的列表里同样出现，仍单独一组放最前', async () => {
+    await render(<ConnectionsList caps={withLocked()} />)
+    expect(document.body.querySelector('[data-connect-group="hosted"]')).toBeTruthy()
+    expect(row(HOSTED_AI_ID).querySelector('[data-connect-action="hosted-unlock"]')).toBeTruthy()
+  })
+
+  it('英文界面：胶囊写 Get Pro to enable', async () => {
+    await setLocale('en-US')
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    expect(row(HOSTED_AI_ID).querySelector('[data-connect-action="hosted-unlock"]')!.textContent).toBe('Get Pro to enable')
+  })
+
+  it('收款入口关着 / 功能关着：引擎一行都不给，界面一个字都没有', async () => {
+    useAiStore.setState({ caps: connectCapsOf([connection('deepseek')]) })
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    expect(ids()).not.toContain(HOSTED_AI_ID)
+    expect(document.body.querySelector('[data-connect-action="hosted-unlock"]')).toBeNull()
+  })
+
+  it('有授权：行为不变（「使用」按钮，不出现开通胶囊）', async () => {
+    useAiStore.setState({ caps: withHosted(), connection: 'deepseek' })
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    const r = row(HOSTED_AI_ID)
+    expect(r.querySelector('[data-connect-action="hosted"]')).toBeTruthy()
+    expect(r.querySelector('[data-connect-action="hosted-unlock"]')).toBeNull()
+  })
+})
+
+describe('新手首屏（没有任何可用连接）里的 Tavotto Agent 开通入口', () => {
+  const noAi = (locked: boolean) => {
+    const base = connectCapsOf([])
+    return { ...base, vendors: [...(locked ? [lockedVendor()] : []), ...(base.vendors ?? [])] }
+  }
+  beforeEach(() => {
+    useUiStore.setState({ proOpen: false } as never)
+  })
+
+  it('未授权：首屏第一行就是它，仍是「开通 Pro 以启用」，点了打开 Pro 页', async () => {
+    useAiStore.setState({ caps: noAi(true), connection: null })
+    await render(<ConnectAiDialog open onClose={() => {}} />)
+    expect(document.body.querySelector('[data-connect-starter="subscription"]')).toBeTruthy() // 确实是首屏
+    const r = row(HOSTED_AI_ID)
+    expect(r.parentElement!.firstElementChild).toBe(r)
+    expect(r.querySelector('[data-connect-action="hosted-unlock"]')!.textContent).toBe(cx('hostedUnlock'))
+    expect(r.querySelector('[data-connect-action="hosted"]')).toBeNull()
+    await click(r.querySelector('[data-connect-action="hosted-unlock"]')!)
+    expect(useUiStore.getState().proOpen).toBe(true)
+  })
+
+  it('收款入口关着（引擎不给这一行）：首屏没有它', async () => {
+    useAiStore.setState({ caps: noAi(false), connection: null })
+    await render(<ConnectAiDialog open onClose={() => {}} />)
+    expect(document.body.querySelector('[data-connect-starter="subscription"]')).toBeTruthy()
+    expect(ids()).not.toContain(HOSTED_AI_ID)
   })
 })

@@ -71,6 +71,8 @@ export function ConnectAiBody({
   const readyCount = readyConnections(caps).length
   const chatgpt = chatgptVendorOf(vendors)
   const starter = !!caps && readyCount === 0 && !!chatgpt && route === null
+  // 没有授权的「Tavotto Agent」开通入口：新手首屏也要看得到（没有可用连接的人最需要它）；有授权时它是真连接，此时 readyCount > 0、不走首屏
+  const lockedHosted = vendors.find((v) => v.connect === 'hosted' && v.locked)
   const keyVendors = vendors.filter((v) => methodsOf(v).every((m) => m.kind === 'key'))
 
   return (
@@ -103,6 +105,9 @@ export function ConnectAiBody({
               onOther={() => setRoute('all')}
               onConnected={onConnected}
               icons={starterIcons}
+              renderHostedRow={
+                lockedHosted ? () => <VendorRow key={lockedHosted.id} vendor={lockedHosted} onConnected={onConnected} /> : undefined
+              }
               renderKeyRow={(v) => (
                 <VendorRow
                   key={v.id}
