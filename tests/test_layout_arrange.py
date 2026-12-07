@@ -441,7 +441,23 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
         assert outbound[key] == sentence.split("** ", 1)[1]
     zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
     zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
-    assert "不会写入任何地方" in zh_out["arrange"] and "数据值本身不会发送" in zh_out["arrange"] and "不会保存或上传" in zh_out["arrangeImage"]
+    a = zh_out["arrange"]
+    order = [
+        "这些图的数据值、脚本和项目文件不会发送。",
+        "方案请求还会带上每张图各条曲线背后数据的简短描述",
+        "数据值本身不会发送。",
+    ]
+    assert [a.index(x) for x in order] == sorted(a.index(x) for x in order) and a.count(
+        "不会发送"
+    ) == 2
+    assert quoted[0].index("The figures' data values, scripts") < quoted[0].index(
+        "The plan request also carries"
+    )
+    assert (
+        "不会写入任何地方" in zh_out["arrange"]
+        and "数据值本身不会发送" in zh_out["arrange"]
+        and "不会保存或上传" in zh_out["arrangeImage"]
+    )
 
 
 def _walk(node):
