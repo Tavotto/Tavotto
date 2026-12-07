@@ -230,8 +230,6 @@ def _tools() -> list[dict]:
                 "改过没导出的修改关会话（或被挤掉）时会存成草稿：再打开同一张图（同项目、同 stem、"
                 "同运行配置）会自动带回，回包 restored_draft 写明带回几条、哪些因脚本改动用不了；"
                 "不要草稿就带 discard_draft=true 打开（草稿同时删除）。导出成功即清草稿。"
-                "改完 .py 不用 close 再 open：再调 open / preflight / export 等任一工具，"
-                "会按新脚本重跑同一个会话并保留修改（回包 script_rerun，用不了的写进 dropped）。"
                 "这张图放在项目某份排版的子图里时，会话会绑定那个子图（回包 binding）：此后读到的是用户在桌面上的修改，"
                 "桌面改了会重渲染（回包 layout_sync）；在多个子图里就回 binding.state=ambiguous，问用户是哪一个，"
                 "再带 layout（排版名）+ panel（子图 id 或 tavotto_layout_scene 的短号 P1）重开。"
@@ -772,10 +770,8 @@ def _layout_story_tools() -> list[dict]:
             "name": "tavotto_layout_story",
             "title": "读多图排版摘要",
             "description": (
-                "只读、免费：读项目里一份排版的**文字摘要**（与 Tavotto 内置排版助手看到的同一份）——每张图的短号 P1…、文件名、"
-                "画布毫米框与大小、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；量不了的图（measured=false）只有外框。"
-                "用它想清楚「先讲哪张、哪几张放一起比较、哪张是主结果」再回答用户；**只给意图与理由，不要编毫米坐标**；"
-                "目的不明时先问用户，别猜。摘要里不含数据值、脚本、刻度文字、标题与画布上的文字。"
+                "只读、免费：读一份排版的文字摘要（短号、毫米框、图型、轴标题、系列名）；"
+                "只给意图与理由，不编坐标；目的不明先问用户（见 layout-annotate 参考）。"
             ),
             "inputSchema": {
                 "type": "object",

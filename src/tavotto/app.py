@@ -16624,7 +16624,12 @@ def _layout_arrange_digest(ctx, task, canvas, scope, digest):
     # 数据含义（ADR 0235 §九，维护者 2026-12-07 批准补句）：与单图助手同一份、只有变量名 / 单位 / 点数 / 是否经脚本变换
     meanings = {}
     fresh = getattr(measure, "fresh", None)
-    if fresh is not None and hasattr(fresh, "meaning_for"):
+    # 开关与单图助手是同一个（`wants_data_meaning`）：这条路径永远是助手来源；看护测试要求读取只出现在这个分支里
+    if (
+        fresh is not None
+        and hasattr(fresh, "meaning_for")
+        and engine_changeplan.wants_data_meaning("assistant")
+    ):
         for ref, entry in panels.items():
             fid = (entry.get("panel") or {}).get("fileId")
             if ref not in unmeasured and isinstance(fid, str):
