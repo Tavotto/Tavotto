@@ -54,10 +54,10 @@ export function cameraFor(cam: StageCamera, clipW: number, clipH = 0, dialog?: B
   const vwR = Math.round(clipW / sR + RAIL_W)
   if (cam === 'refine') return { s: sR, x: RAIL_W, y: TOPBAR_H, vw: vwR }
   // 导出站第一拍：同一个视口，镜头稍微拉远、上移，整条顶栏（左边的品牌与项目、右上角那颗真「导出」按钮）完整入画；
-  // 窗口左上角带 24 的留白（上、左两边不切任何东西），向下出血
+  // 窗口左上角就落在画框左上角（画框自己的暖色留白已经让开了四周），向右、向下出血——不再在画框里再留一圈 24 的桌面，
+  // 那会在画框圆角里再套一个窗口圆角，看起来是两层边框（12-07 beta 上手反馈）
   if (cam === 'topbar') {
-    const m = 24
-    return { s: Math.min(sR, clipW / (vwR + m)), x: -m, y: -m, vw: vwR }
+    return { s: Math.min(sR, clipW / vwR), x: 0, y: 0, vw: vwR }
   }
   if (isDialogCamera(cam)) {
     // 导出对话框（含收尾的版面预览）：沿用精修那一组的视口（不重排、不淡出淡入），整只对话框连四周 24 的遮罩完整入画、居中；

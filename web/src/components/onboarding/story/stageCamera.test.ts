@@ -58,11 +58,11 @@ describe('精修那一组共用同一个视口：换镜头不重排', () => {
   })
 })
 
-describe('导出第一拍：整条顶栏入画，上、左两边带留白不切东西', () => {
+describe('导出第一拍：整条顶栏入画，窗口左上角落在画框左上角（不在画框里再套一圈桌面）', () => {
   it.each(WIDTHS)('画框宽 %i', (w) => {
     const cam = cameraFor('topbar', w, HEIGHT)
-    expect(cam.x).toBeLessThan(0)
-    expect(cam.y).toBeLessThan(0)
+    expect(cam.x).toBe(0)
+    expect(cam.y).toBe(0)
     // 右缘把整扇窗（视口宽）都装进来
     expect(cam.x + w / cam.s).toBeGreaterThanOrEqual(cam.vw - 1)
   })
