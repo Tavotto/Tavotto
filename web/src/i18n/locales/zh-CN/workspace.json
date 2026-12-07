@@ -514,6 +514,7 @@
     "paletteNeutralOn": "配色：设为中性灰",
     "paletteNeutralOff": "配色：取消中性灰",
     "paletteMerge": "配色：合并同名组",
+    "paletteBackfill": "配色：补上新画好的图",
     "submissionCheck": "投稿核对"
   },
   "layerTree": {
@@ -2233,7 +2234,6 @@
     "useNeutral": "用中性灰",
     "dropNeutral": "取消中性",
     "mergeInto": "并入 {{name}}",
-    "unlabeled_other": "{{count}} 张图里的系列没有图例名，没有换色",
     "pending_other": "{{count}} 张图还没有画好，暂时没有换色",
     "raster_other": "{{count}} 张图是位图，没有可换色的系列",
     "skipped_other": "{{count}} 条系列的颜色是你手改过的，没有动",

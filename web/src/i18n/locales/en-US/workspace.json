@@ -533,6 +533,7 @@
     "paletteNeutralOn": "Colours: set neutral grey",
     "paletteNeutralOff": "Colours: clear neutral grey",
     "paletteMerge": "Colours: merge same-name groups",
+    "paletteBackfill": "Colours: colour newly drawn figures",
     "submissionCheck": "Submission check"
   },
   "layerTree": {
@@ -2325,8 +2326,6 @@
     "useNeutral": "Use neutral grey",
     "dropNeutral": "Not neutral",
     "mergeInto": "Merge into {{name}}",
-    "unlabeled_one": "Series in {{count}} figure have no legend label and were not recoloured",
-    "unlabeled_other": "Series in {{count}} figures have no legend label and were not recoloured",
     "pending_one": "{{count}} figure has not finished drawing and was not recoloured yet",
     "pending_other": "{{count}} figures have not finished drawing and were not recoloured yet",
     "raster_one": "{{count}} figure is a bitmap and has no series to recolour",

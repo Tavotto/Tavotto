@@ -14,6 +14,7 @@ import { msg, type UiMessage } from '@/i18n'
 import { aliasCovered } from '@/lib/aliasOverrides'
 import { paletteById, type CatalogPalette } from '@/lib/palette/catalog'
 import {
+  canvasSlots,
   collectSeries,
   emptyTable,
   mergeKeys,
@@ -30,7 +31,8 @@ import { ownedLive, releaseOwned } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject } from '@/types/document'
 import { writePaletteOverrides } from './actions'
 import { useDocumentStore } from './documentStore'
-import { finishActiveGesture } from './gestureCoordinator'
+import { finishActiveGesture, hasActiveGesture, hasActivePointerGesture } from './gestureCoordinator'
+import { paletteUi } from '@/lib/paletteUi'
 import type { PalettePreviewEntry } from './palettePreviewStore'
 import { requestRender } from './renderScheduler'
 import { structuralPanelManifest, useRenderStore } from './renderStore'
@@ -45,7 +47,7 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 export function canvasPaletteState(
   doc: FigureDocument,
   renders: Parameters<typeof structuralPanelManifest>[0] = useRenderStore.getState(),
-): Reconciled & { stored: boolean; unlabeledPanels: number; pendingPanels: number; rasterPanels: number } {
+): Reconciled & { stored: boolean; pendingPanels: number; rasterPanels: number } {
   const stored = readColorKeys(doc.colorKeys)
   const panels = panelsOf(doc)
   const series = collectSeries(panels, (p) => structuralPanelManifest(renders, p))
@@ -54,12 +56,11 @@ export function canvasPaletteState(
   const base = stored ?? emptyTable('')
   const rec = reconcile(base, series)
   // 还没建过表：按此刻的组挑首选方案（默认方案过得了就用它，ADR 0210 §八）
-  const scheme = stored?.scheme || initialScheme(rec.groups.map((g) => g.slot))
+  const scheme = stored?.scheme || initialScheme(canvasSlots(rec.groups, rec.unlabeled))
   return {
     ...rec,
     table: setScheme(rec.table, scheme),
     stored: !!stored,
-    unlabeledPanels: new Set(rec.unlabeled.map((x) => x.panelId)).size,
     pendingPanels: noManifest.filter((p) => p.fileKind !== 'raster').length,
     rasterPanels: noManifest.filter((p) => p.fileKind === 'raster').length,
   }
@@ -94,6 +95,7 @@ function planTable(doc: FigureDocument, edit: (t: ColorKeyTable) => ColorKeyTabl
     panels,
     (p, gid, prop) => !!ownedLive(doc, p, gid, prop),
     (p, gid, prop) => aliasCovered(structuralPanelManifest(renders, p), gid, prop),
+    rec.unlabeled,
   )
   return { rec, plan }
 }
@@ -182,3 +184,54 @@ export function setPaletteGroupNeutral(key: string, on: boolean): PaletteApplyRe
 export function mergePaletteGroups(into: string, from: string): PaletteApplyResult | null {
   return commitTable(hist('paletteMerge'), (t) => mergeKeys(t, into, from))
 }
+
+/**
+ * 方案选定之后才画好的图（manifest 刚就绪）：按当前方案补一次色，不用用户再选一次。
+ *
+ * - 只补「从没被配色碰过」的面板（`colorKeys.owned` 里没有它）；手改过的格 `planPalette` 照旧跳过。
+ * - 每张面板这一轮会话里只评估一次（`evaluated`）：补完、或评估后发现没有可写的，都不再动它——
+ *   所以每次渲染都不会重复写，用户撤销这次补色之后也不会被下一次渲染又补回来。
+ * - 补色是一次 commit、进撤销栈（标题「配色：补上新画好的图」）。拖拽 / 手势进行中不写（也不记已评估，等下次）。
+ */
+const evaluated = new Set<string>()
+
+export function backfillPalette(): void {
+  if (!paletteUi()) return
+  if (hasActiveGesture() || hasActivePointerGesture()) return
+  const doc = useDocumentStore.getState().doc
+  const stored = readColorKeys(doc.colorKeys)
+  if (!stored) return
+  const renders = useRenderStore.getState()
+  const fresh = panelsOf(doc).filter((p) => !evaluated.has(p.id) && structuralPanelManifest(renders, p))
+  if (!fresh.length) return
+  const ownedPanels = new Set(stored.owned.map((o) => o.panel))
+  const only = new Set(fresh.filter((p) => !ownedPanels.has(p.id)).map((p) => p.id))
+  for (const p of fresh) evaluated.add(p.id)
+  if (!only.size) return
+  const planned = planTable(doc, (t) => t)
+  if (!planned) return
+  const { rec, plan } = planned
+  const panels = plan.panels.filter((x) => only.has(x.panel.id))
+  if (!panels.length) return
+  useDocumentStore.getState().commit(hist('paletteBackfill'), (d) => {
+    for (const { panel, patches } of panels) {
+      const o = d.objects.find((x) => x.id === panel.id)
+      if (o?.type === 'panel') writePaletteOverrides(o, patches)
+    }
+    const mine = plan.owned.filter((k) => only.has(k.panel))
+    const byPanel = new Map<string, { gid: string; prop: string }[]>()
+    for (const k of mine) byPanel.set(k.panel, [...(byPanel.get(k.panel) ?? []), { gid: k.gid, prop: k.prop }])
+    for (const [id, keys] of byPanel) {
+      const o = d.objects.find((x) => x.id === id)
+      if (o?.type === 'panel') releaseOwned(d, o, keys)
+    }
+    d.colorKeys = { ...rec.table, owned: [...stored.owned, ...mine] }
+  })
+  for (const { panel } of panels) {
+    const next = useDocumentStore.getState().doc.objects.find((x) => x.id === panel.id)
+    if (next?.type === 'panel') requestRender(next, true)
+  }
+}
+
+// 每次渲染结果落下，看一眼有没有刚画好、还没被配色碰过的图（微任务里做，不在 store 通知的调用栈里写文档）
+useRenderStore.subscribe(() => queueMicrotask(backfillPalette))

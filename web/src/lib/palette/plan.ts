@@ -13,7 +13,7 @@
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import type { CatalogPalette } from './catalog'
-import type { ColorGroup, ColorKeyOwned, ColorKeyTable, SeriesRef } from './colorKeys'
+import { assignUnlabeledSlots, type ColorGroup, type ColorKeyOwned, type ColorKeyTable, type ColorSlot, type SeriesRef } from './colorKeys'
 import { colorForSlot } from './rank'
 
 export interface PalettePanelPlan {
@@ -45,6 +45,8 @@ export function planPalette(
   yields: (panel: PanelObject, gid: string, prop: string) => boolean = () => false,
   /** 写这一格时会被一并清掉的窄端地址（柱形系列 → 每一根柱） */
   covers: (panel: PanelObject, gid: string, prop: string) => readonly { gid: string; prop: string }[] = () => [],
+  /** 没有图例名的系列：不进组，各图按先后顺序取槽（`assignUnlabeledSlots`） */
+  unlabeled: readonly SeriesRef[] = [],
 ): PalettePlan {
   const byId = new Map(panels.map((p) => [p.id, p]))
   const prevOwned = new Map(table.owned.map((o) => [ownedKey(o), o]))
@@ -53,7 +55,15 @@ export function planPalette(
   const skipped: SeriesRef[] = []
   const uncolored: string[] = []
 
-  for (const g of groups) {
+  const entries: { key: string; slot: ColorSlot; series: SeriesRef[] }[] = [
+    ...groups.map((g) => ({ key: g.key, slot: g.slot, series: g.series })),
+    ...assignUnlabeledSlots(groups, unlabeled).map((u) => ({
+      key: `unlabeled:${u.series.panelId}:${u.series.gid}`,
+      slot: u.slot as ColorSlot,
+      series: [u.series],
+    })),
+  ]
+  for (const g of entries) {
     const color = colorForSlot(g.slot, palette)
     if (color === null) {
       uncolored.push(g.key)

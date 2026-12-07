@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
-import type { ColorGroup } from '@/lib/palette/colorKeys'
+import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
 import { VISIONS, type Vision } from '@/lib/palette/cvd'
 import { colorForSlot, evaluate, rankPalettes, type RankedPalette } from '@/lib/palette/rank'
 import { cn } from '@/lib/utils'
@@ -143,7 +143,8 @@ export function CanvasPaletteSection() {
   const byKey = useRenderStore((s) => s.byKey)
   const latest = useRenderStore((s) => s.latest)
   const state = useMemo(() => canvasPaletteState(doc, { byKey, latest }), [doc, byKey, latest])
-  const slots = useMemo(() => state.groups.map((g) => g.slot), [state.groups])
+  // 色觉判定与排序看的槽：各组的槽，加上没有图例名的系列各图内分到的槽（它们与组同样要在同一张图里分得开）
+  const slots = useMemo(() => canvasSlots(state.groups, state.unlabeled), [state.groups, state.unlabeled])
   const ranked = useMemo(() => rankPalettes(slots), [slots])
   const [active, setActive] = useState<string | null>(null)
   const [last, setLast] = useState<PaletteApplyResult | null>(null)
@@ -259,7 +260,7 @@ export function CanvasPaletteSection() {
           <Verdict r={current} groups={state.groups} />
         </div>
       )}
-      <PaletteNotes unlabeled={state.unlabeledPanels} pending={state.pendingPanels} raster={state.rasterPanels} last={last} />
+      <PaletteNotes pending={state.pendingPanels} raster={state.rasterPanels} last={last} />
       <div className="mt-2">
         <Row label={pp('vision')}>
           <Select
@@ -333,18 +334,15 @@ function GroupRow({
 }
 
 function PaletteNotes({
-  unlabeled,
   pending,
   raster,
   last,
 }: {
-  unlabeled: number
   pending: number
   raster: number
   last: PaletteApplyResult | null
 }) {
   const lines = [
-    unlabeled > 0 ? pp('unlabeled', { count: unlabeled }) : null,
     pending > 0 ? pp('pending', { count: pending }) : null,
     raster > 0 ? pp('raster', { count: raster }) : null,
     last && last.skipped > 0 ? pp('skipped', { count: last.skipped }) : null,

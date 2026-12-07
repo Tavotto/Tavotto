@@ -172,6 +172,44 @@ export function reconcile(table: ColorKeyTable, series: readonly SeriesRef[]): R
   return { table: { ...table, keys }, groups, merges, unlabeled }
 }
 
+/** 没有图例名的系列和它在本张图里分到的槽 */
+export interface UnlabeledSlot {
+  series: SeriesRef
+  slot: number
+}
+
+/**
+ * 没有显式 label 的系列（ADR 0210 §四 2026-12-07 修订）：不进跨图的组，各图各自按 manifest 里的先后顺序取槽，
+ * 从第 0 个颜色起；这张图里有名字的组已经占了的槽跳过，免得同一张图里两条线同色。槽不进色键表（不存档），
+ * 每次从此刻的 manifest 现算——图里的系列增减，颜色顺势重排，但手改过的那一格照旧不动（`planPalette` 的 owned 判断）。
+ */
+export function assignUnlabeledSlots(groups: readonly ColorGroup[], unlabeled: readonly SeriesRef[]): UnlabeledSlot[] {
+  const used = new Map<string, Set<number>>()
+  for (const g of groups) {
+    if (typeof g.slot !== 'number') continue
+    for (const s of g.series) {
+      const set = used.get(s.panelId) ?? new Set<number>()
+      set.add(g.slot)
+      used.set(s.panelId, set)
+    }
+  }
+  const next = new Map<string, number>()
+  return unlabeled.map((series) => {
+    const taken = used.get(series.panelId)
+    let n = next.get(series.panelId) ?? 0
+    while (taken?.has(n)) n += 1
+    next.set(series.panelId, n + 1)
+    return { series, slot: n }
+  })
+}
+
+/** 色觉判定与方案排序要看的槽：各组的槽，加上没有图例名的系列用到而组里没有的数字槽 */
+export function canvasSlots(groups: readonly ColorGroup[], unlabeled: readonly SeriesRef[]): ColorSlot[] {
+  const slots: ColorSlot[] = groups.map((g) => g.slot)
+  for (const u of assignUnlabeledSlots(groups, unlabeled)) if (!slots.includes(u.slot)) slots.push(u.slot)
+  return slots
+}
+
 /** 并入：`from` 的身份归到 `into`，`from` 这个键（和它的槽）不再存在 */
 export function mergeKeys(table: ColorKeyTable, into: string, from: string): ColorKeyTable {
   const src = table.keys.find((k) => k.key === from)
