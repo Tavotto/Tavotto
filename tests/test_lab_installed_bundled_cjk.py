@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 #: Lab 的布局：仓库在 `<lab>\\repo`，安装包在 `<lab>\\cache\\packages`
 PACKAGES = ROOT.parent / "cache" / "packages"
 SETUP_GLOB = "Tavotto-*-Windows-Setup.exe"
+SETUP_RE = re.compile(r"Tavotto-(\d+\.\d+\.\d+)-Windows-Setup\.exe")
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 NOTO = ("NotoSansSC-Regular", "NotoSansSC-Bold", "NotoSerifSC-Regular", "NotoSerifSC-Bold")
 
@@ -135,22 +137,36 @@ def _installs() -> list[dict]:
     return out
 
 
+def _version(setup: Path) -> tuple[int, ...] | None:
+    m = SETUP_RE.fullmatch(setup.name)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
 def _staged_setup() -> Path | None:
-    for setup in sorted(PACKAGES.glob(SETUP_GLOB)):
+    """`cache\\packages\\` 里散列对得上的发行安装包中**版本最高**的那一份（目录里还放着旧版本的包，按文件名排序会取到
+    旧的——Lab run 20261207T050939Z-413e59 装成了 0.18.0）。"""
+    staged = []
+    for setup in PACKAGES.glob(SETUP_GLOB):
         want = setup.with_name(setup.name + ".sha256")
-        if not want.is_file():
+        if _version(setup) is None or not want.is_file():
             continue
         if (
             hashlib.sha256(setup.read_bytes()).hexdigest()
             == want.read_text(encoding="ascii").strip().lower()
         ):
-            return setup
-    return None
+            staged.append(setup)
+    return max(staged, key=_version, default=None)
 
 
 def _uninstall(entries: list[dict]) -> None:
+    import winreg
+
     for ent in entries:
         u = Path(ent["InstallLocation"]) / "uninstall.exe"
+        if not u.exists():
+            # 安装目录已随 run 的临时目录删掉、只剩卸载项（本用例自己的残留才会走到这里）：删掉这个孤儿键
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, f"{UNINSTALL_KEY}\\{ent['key']}")
+            continue
         if u.exists():
             subprocess.run([str(u), "/S"], capture_output=True, timeout=600)
             for _ in range(240):  # NSIS 卸载器会从 %TEMP% 重新拉起自己：等目录真的没了
@@ -162,18 +178,20 @@ def _uninstall(entries: list[dict]) -> None:
 def test_the_installed_worker_draws_chinese_with_the_bundled_noto(tmp_path):
     setup = _staged_setup()
     if setup is None:
-        pytest.fail(f"{PACKAGES} 里没有放好的安装包（{SETUP_GLOB} + 纯散列 .sha256）")
-    # 本用例自己上一次没卸干净的（装在本用例的 tmp_path 里，目录名带用例名）先卸掉；别人的装机一律不碰
-    _uninstall([e for e in _installs() if "test_the_installed_worker" in e["InstallLocation"]])
+        pytest.skip(f"{PACKAGES} 里没有放好的安装包（{SETUP_GLOB} + 纯散列 .sha256）")
+    # 本用例自己上一次没卸干净的（装在 run 的 pytest 临时目录里）先清掉；别人的装机一律不碰
+    _uninstall([e for e in _installs() if "pytest-of-" in e["InstallLocation"]])
     others = _installs()
     if others:
-        pytest.fail(f"已装着 Tavotto（未动）：{others}")
+        pytest.skip(f"这台机器上已经装着 Tavotto：不覆盖别人的装机 {others}")
     target = tmp_path / "app"
     try:
         proc = subprocess.run([str(setup), "/S", f"/D={target}"], capture_output=True, timeout=900)
         assert proc.returncode == 0, f"安装程序退出码 {proc.returncode}"
         mine = _installs()
         assert len(mine) == 1, mine
+        want_version = ".".join(map(str, _version(setup)))
+        assert mine[0].get("DisplayVersion") == want_version, (setup.name, mine)
         inst = Path(mine[0]["InstallLocation"])
         engines = [p for p in inst.rglob("overrides.py") if p.parent.name == "engine"]
         assert len(engines) == 1, engines
