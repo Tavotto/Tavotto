@@ -44,8 +44,8 @@ test('画布目标：两张图什么都没选 → 输入框可用；发话 → �
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `layoutstory-empty-${TAG}.png`) })
   await input.fill('把这两张图的线条都加粗')
   await page.locator('[data-ai-send="send"]').click()
-  await expect(page.locator('[data-change-plan-card]').first()).toBeVisible({ timeout: 90_000 })
-  await expect(page.locator('[data-suggestion-layout-hint], [data-layout-arrange-turn]').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('[data-change-plan-card]')).toHaveCount(2, { timeout: 90_000 }) // 两张图各一张卡
+  await expect(page.locator('[data-layout-arrange-turn]')).toHaveCount(1, { timeout: 30_000 }) // 这一回合只有一个回合容器
   await expect(page.locator('[data-change-plan-card="ready"]')).toHaveCount(2, { timeout: 150_000 })
   await page.waitForTimeout(800)
   const scrollAll = (to: 'top' | 'bottom') =>
