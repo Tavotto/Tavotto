@@ -289,6 +289,9 @@ class ExportJob:
     #: 阶段轨迹（U09，ADR 0071）：prepare → source / compile / compose / raster（生产者按自己的步子记）→
     #: inspect → publish → report；坏在哪一步就停在哪一步。有界、不记内容，随 `to_payload()` 走。
     trace: tracemod.Trace = field(default_factory=tracemod.Trace, repr=False)
+    #: 这些图（面板 id）有脚本时由 worker 现画、不取磁盘上的旧产物（哪怕没有 override）。外部审阅用：用户在「图文件与脚本当前输出
+    #: 不一致」的选择卡上选了「按脚本当前输出」，那张图的画面要与同一时刻的 manifest 元素表出自同一份脚本。私有，不进 `to_payload()`。
+    rerender_sources: frozenset = field(default_factory=frozenset, repr=False)
     #: 发起这次导出的项目（T04）。任务绑定诊断与 `/api/export/state` 按它认领：别的项目拿 job_id 读不到。
     #: 私有，不进 `to_payload()`。`None` = 没有项目上下文的调用方（测试 / 内部探针）。
     project_id: str | None = field(default=None, repr=False)

@@ -47,6 +47,7 @@
     "change_plan_empty": "None of these comments could be turned into a change inside the figure. The figure wasn’t changed.",
     "change_plan_failed": "Generating the change plan failed. The figure wasn’t changed. You can try again.",
     "change_plan_figure_changed": "The figure was edited while the plan was being generated. Please generate it again.",
+    "change_plan_source_differs": "The figure file no longer matches what the script currently produces. The figure was not changed.",
     "change_plan_model_auth": "The AI connection’s key was rejected. Check it and try again.",
     "change_plan_model_failed": "The AI didn’t return a usable change plan. The figure wasn’t changed. You can try again.",
     "change_plan_model_quota": "The AI quota is used up or temporarily rate-limited. Try again later. The figure wasn’t changed.",

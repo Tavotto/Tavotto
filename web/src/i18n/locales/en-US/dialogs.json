@@ -3132,7 +3132,8 @@
       "network": "Can't reach the review service. Check your network and retry.",
       "server": "The review service had a problem. Try again later.",
       "client_error": "That didn't work. Try again.",
-      "render_failed": "The picture couldn't be generated. Try again."
+      "render_failed": "The picture couldn't be generated. Try again.",
+      "source_differs": "The figure file no longer matches the script's output."
     },
     "retry": "Retry",
     "picker": {

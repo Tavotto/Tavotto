@@ -364,6 +364,7 @@ USER_VISIBLE_CODES = {
     "change_plan_too_large": set(),
     "change_plan_render_failed": set(),
     "change_plan_figure_changed": set(),
+    "change_plan_source_differs": set(),
     "change_plan_empty": set(),
     "change_plan_failed": set(),
     "change_plan_script_no_change": set(),

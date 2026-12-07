@@ -62,6 +62,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { useReviewStore } from '@/store/reviewStore'
+import { useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -162,6 +163,7 @@ function resetStore(over: Partial<ReturnType<typeof useReviewStore.getState>> = 
     capsuleDismissedAt: 0,
     selectedId: null,
     lastOp: null,
+    sourceDiffers: null,
     ...over,
   })
 }
@@ -892,5 +894,63 @@ describe('中英键对齐', () => {
     // 失败码闭集全有文案
     for (const c of ['quota_new_exhausted', 'share_gone', 'too_large', 'rate_limited', 'network', 'server', 'client_error', 'render_failed'])
       expect(zh.has(`failure.${c}`)).toBe(true)
+  })
+})
+
+describe('图文件与脚本当前的输出不一致：引擎没发，给用户选', () => {
+  const PAIR = { file: 'a'.repeat(16), script: 'b'.repeat(16) }
+  const DIFFERS = { stage: 'failed' as const, failure: 'source_differs' as const, retryable: false, share: null, source_differs: { ...PAIR, script_name: 'fig.py' } }
+  const DONE = { stage: 'done' as const, failure: null, retryable: false, share: SHARE }
+
+  async function startAndFail() {
+    vi.mocked(shareReview).mockResolvedValue({ ok: true })
+    vi.mocked(fetchReviewStatus).mockResolvedValueOnce(DIFFERS)
+    resetStore({ dialogOpen: true })
+    await render(<ReviewDialog />)
+    await act(async () => {
+      void useReviewStore.getState().create('Figure 3', '')
+    })
+    await settle(1500)
+  }
+
+  it('不当失败显示：整块换成选择卡（两张对照图 + 两个选项），没有失败行与重试钮', async () => {
+    await startAndFail()
+    expect(useReviewStore.getState().stage).toBe('idle')
+    expect(useReviewStore.getState().sourceDiffers).toMatchObject(PAIR)
+    expect(q('[data-source-differs]')).not.toBeNull()
+    const imgs = qa('[data-source-differs] img').map((i) => i.getAttribute('src') ?? '')
+    expect(imgs).toHaveLength(2)
+    expect(imgs[0]).toContain('/api/review/drift/file.png')
+    expect(imgs[1]).toContain('/api/review/drift/script.png')
+    expect(q('[data-source-differs-use-script]')?.textContent).toBe('按脚本当前输出发送')
+    expect(q('[data-review-failure]')).toBeNull()
+    expect(q('[data-review-retry]')).toBeNull()
+  })
+
+  it('「按脚本当前输出发送」：同一次发起带着那一对摘要再来', async () => {
+    await startAndFail()
+    vi.mocked(fetchReviewStatus).mockResolvedValue(DONE)
+    vi.mocked(fetchReviewShare).mockResolvedValue(DETAIL([]))
+    vi.mocked(fetchReviewFor).mockResolvedValue({ share: SHARE })
+    await click(q('[data-source-differs-use-script]'))
+    await settle(1500)
+    expect(shareReview).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(shareReview).mock.calls[0][4]).toBeUndefined()
+    expect(vi.mocked(shareReview).mock.calls[1][4]).toEqual(PAIR)
+    expect(useReviewStore.getState().sourceDiffers).toBeNull()
+  })
+
+  it('「先运行脚本更新图文件」：跑完再发起，不带确认', async () => {
+    await startAndFail()
+    const run = vi.fn().mockResolvedValue(undefined)
+    useScriptRunStore.setState({ run: run as never })
+    vi.mocked(fetchReviewStatus).mockResolvedValue(DONE)
+    vi.mocked(fetchReviewShare).mockResolvedValue(DETAIL([]))
+    vi.mocked(fetchReviewFor).mockResolvedValue({ share: SHARE })
+    await click(q('[data-source-differs-run-script]'))
+    await settle(1500)
+    expect(run).toHaveBeenCalledWith('fig.py')
+    expect(shareReview).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(shareReview).mock.calls[1][4]).toBeUndefined()
   })
 })

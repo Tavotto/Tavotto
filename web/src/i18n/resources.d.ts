@@ -210,6 +210,17 @@ export default interface Resources {
         "open": "看意见 ›",
         "title_other": "审阅意见 · {{count}} 条"
       },
+      "sourceDiffers": {
+        "file": "图文件",
+        "runScript": "先运行脚本更新图文件",
+        "runScriptTitle": "重新运行脚本，更新图文件后再继续",
+        "running": "正在运行脚本",
+        "script": "脚本输出",
+        "title": "图文件与脚本当前的输出不一致",
+        "useScript": "按脚本当前输出修改",
+        "useScriptShare": "按脚本当前输出发送",
+        "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示"
+      },
       "todo": {
         "add": "再加一条…",
         "addFailed": "这一条没加上，再试一次",
@@ -4995,6 +5006,7 @@ export default interface Resources {
       "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复。",
       "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
       "change_plan_script_unsupported": "当前连接暂时不能用来改脚本。",
+      "change_plan_source_differs": "图文件与脚本当前的输出不一致，图没有改动。",
       "change_plan_too_large": "意见或图太长，超出了一次能处理的范围，图没有改动。",
       "change_plan_unknown": "这份修改方案不存在或已过期。",
       "change_plan_unsupported_connection": "当前的 AI 连接暂不支持生成修改方案，可以换一个连接。",

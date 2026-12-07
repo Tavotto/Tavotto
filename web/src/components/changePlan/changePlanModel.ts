@@ -529,6 +529,7 @@ export function failureAction(code: string, params?: Record<string, unknown>): F
       return 'script'
     case 'change_plan_figure_changed':
     case 'change_plan_unknown':
+    case 'change_plan_source_differs':
       return 'regenerate'
     case 'change_plan_script_check_failed':
     case 'change_plan_script_no_change':

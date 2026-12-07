@@ -88,6 +88,7 @@ ERROR_CODES = (
     "change_plan_too_large",
     "change_plan_render_failed",
     "change_plan_figure_changed",
+    "change_plan_source_differs",
     "change_plan_empty",
     "change_plan_failed",
     # 脚本修改（PR 6）
@@ -174,6 +175,7 @@ MESSAGES = {
     "change_plan_too_large": "意见或图太长，超出了一次能处理的范围",
     "change_plan_render_failed": "渲染修改后的图失败，图没有改动",
     "change_plan_figure_changed": "生成期间图被改过，请重新生成",
+    "change_plan_source_differs": "图文件与脚本当前的输出不一致",
     "change_plan_empty": "没有一条意见能落成图内修改",
     "change_plan_failed": "生成修改方案失败，图没有改动",
     "change_plan_script_no_change": "Agent 没有改动脚本",
@@ -266,6 +268,8 @@ PLAN_ID = re.compile(r"^[0-9a-f]{24}$")
 PROJECT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 IMAGE_NAMES = ("before", "after")
+#: 基线核对没过（`change_plan_source_differs`）时随失败任务存的两张图：图文件、脚本此刻的输出
+DRIFT_IMAGE_NAMES = ("file", "script")
 
 
 def _clip(text: object, limit: int) -> str:
@@ -3318,6 +3322,43 @@ def image_path(project: str, plan_id: str, which: str) -> Path | None:
         return None
     p = plan_dir(project, plan_id) / f"{which}.png"
     return p if p.is_file() and not p.is_symlink() else None
+
+
+def save_drift_images(project: str, plan_id: str, file_png: bytes, script_png: bytes) -> bool:
+    """基线核对没过：把「图文件」与「脚本输出」两张图存进这个任务的目录（失败任务没有 plan.json，`load` 读不到它，不会被当成方案）。
+    太大 / 写不进去 = False（卡上只是少两张缩略图，选择照常）。"""
+    if len(file_png) > MAX_PNG_BYTES or len(script_png) > MAX_PNG_BYTES:
+        return False
+    try:
+        d = plan_dir(project, plan_id)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, data in (("file", file_png), ("script", script_png)):
+            tmp = d / f".tmp-{name}-{secrets.token_hex(4)}"
+            tmp.write_bytes(data)
+            os.replace(tmp, d / f"drift-{name}.png")
+    except (OSError, ValueError):
+        LOG.info("修改方案基线核对: 两张对照图没存下", exc_info=True)
+        return False
+    return True
+
+
+def drift_image_path(project: str, plan_id: str, which: str) -> Path | None:
+    """基线核对没过的任务的对照图；只在该任务确实以 `change_plan_source_differs` 失败时才给。"""
+    if which not in DRIFT_IMAGE_NAMES:
+        return None
+    task = task_of(project, plan_id)
+    if task is None or task.state != "failed" or task.code != "change_plan_source_differs":
+        return None
+    try:
+        p = plan_dir(project, plan_id) / f"drift-{which}.png"
+    except ValueError:
+        return None
+    return p if p.is_file() and not p.is_symlink() else None
+
+
+def drift_dir(project: str) -> Path:
+    """「按脚本当前输出改」已确认的（文件摘要 + 脚本摘要）对的存放目录（`planbaseline.accepted / accept`）。"""
+    return _project_dir(project)
 
 
 def discard(project: str, plan_id: str) -> bool:
