@@ -151,3 +151,10 @@
 
 用户说「帮我把这几张图排成一个故事」时，先 `tavotto_layout_story`（只读、免费）读摘要：每张图的短号、毫米框、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；`measured: false` 的图只有外框，别替它编内容。
 然后用文字回答：先讲哪张、哪几张放一起比较、哪张是主结果，**以及为什么**。只给意图，不要编毫米坐标；目的不明（看不出要比较什么、哪张是主结果）就先问用户，别猜。真正排版与写入在 Tavotto 里的排版助手完成。
+
+## 直接排：`tavotto_layout_arrange_plan` / `tavotto_layout_arrange_apply`（高级版）
+
+想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange_plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange_apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate_undo`。
+- 没有高级版授权：回结构化 `pro_required`（不是错误，一个字没写），把那句话转给用户即可，不必重试。
+- 意图没排成（`intent.applied=false`）：方案是按图的位置排的，写不写问用户。
+- 桌面开着同一份排版时按字段三方合并并入：桌面碰过位置的那张图整份不并，会回到另存 / 覆盖。

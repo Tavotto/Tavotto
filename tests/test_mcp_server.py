@@ -211,6 +211,8 @@ def test_tools_list_shape():
         "tavotto_layout_annotate_apply",
         "tavotto_layout_annotate_undo",
         "tavotto_layout_story",
+        "tavotto_layout_arrange_plan",
+        "tavotto_layout_arrange_apply",
         "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
         "tavotto_layout_edit_apply",
         "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开

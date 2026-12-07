@@ -689,6 +689,8 @@ def _tools() -> list[dict]:
         tools.extend(_layout_annotate_tools())
         if bridge.layout_story_available():
             tools.extend(_layout_story_tools())
+        if bridge.layout_arrange_available():
+            tools.extend(_layout_arrange_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
     if bridge.layout_render_available():
@@ -770,8 +772,7 @@ def _layout_story_tools() -> list[dict]:
             "name": "tavotto_layout_story",
             "title": "读多图排版摘要",
             "description": (
-                "只读、免费：读一份排版的文字摘要（短号、毫米框、图型、轴标题、系列名）；"
-                "只给意图与理由，不编坐标；目的不明先问用户（见 layout-annotate 参考）。"
+                "只读、免费：读排版的文字摘要（短号、毫米框、图型、轴标题）；只给意图与理由，不编坐标。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -780,6 +781,73 @@ def _layout_story_tools() -> list[dict]:
                 "additionalProperties": False,
             },
         }
+    ]
+
+
+def _arrange_intent_schema() -> dict:
+    return {
+        "type": "object",
+        "description": "排版意图（短号 P1…，来自 tavotto_layout_story）：order 每张图恰好一次；compare 要比较的几组；emphasis 主图；rationale 必填。",
+        "properties": {
+            "order": {"type": "array", "items": {"type": "string"}},
+            "compare": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+            "emphasis": {"type": ["string", "null"]},
+            "rationale": {"type": "string"},
+        },
+        "required": ["rationale"],
+        "additionalProperties": False,
+    }
+
+
+def _layout_arrange_tools() -> list[dict]:
+    """按意图直接排多图（ADR 0235 第 4 期，高级版 `quick-layout`）：先出方案（只算不写）再写入；撤销用 `tavotto_layout_annotate_undo`。"""
+    scope = {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "只排这几张（短号）；缺省 = 全部子图。",
+    }
+    intent = _arrange_intent_schema()
+    return [
+        {
+            "name": "tavotto_layout_arrange_plan",
+            "title": "出多图直接排方案",
+            "description": "高级版：按意图出多图排版方案（只算不写），先核复述。",
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    ("intent", intent),
+                    ("scope", scope),
+                    (
+                        "base_revision",
+                        {
+                            "type": "string",
+                            "description": "tavotto_layout_story 回的 base_revision。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout", "intent", "base_revision"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_layout_arrange_apply",
+            "title": "写入多图直接排",
+            "description": "高级版：写入核过的方案；撤销用 annotate_undo。",
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    ("intent", intent),
+                    ("scope", scope),
+                    (
+                        "base_revision",
+                        {"type": "string", "description": "plan 用的 base_revision。"},
+                    ),
+                    ("echo_digest", {"type": "string", "description": "plan 回的 echo_digest。"}),
+                ),
+                "required": ["project_path", "layout", "intent", "base_revision", "echo_digest"],
+                "additionalProperties": False,
+            },
+        },
     ]
 
 
@@ -2591,6 +2659,50 @@ def _call_layout_story(args: dict) -> dict:
     return {"content": _text(*lines), "structuredContent": out}
 
 
+def _arrange_args(args: dict) -> tuple[dict, list | None]:
+    intent = args.get("intent")
+    if not isinstance(intent, dict):
+        raise bridge.BridgeError("intent 必须是对象", code="bad_arguments")
+    scope = args.get("scope")
+    return intent, scope if isinstance(scope, list) else None
+
+
+def _call_layout_arrange_plan(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    intent, scope = _arrange_args(args)
+    out = bridge.layout_arrange_plan(
+        project, layout, intent, scope, canvas_id=canvas_id,
+        base_revision=str(args.get("base_revision") or ""),
+    )  # fmt: skip
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    lines = ["直接排方案（先对照用户的原话核一遍再写入；没写任何东西）："] + list(
+        out.get("echo") or []
+    )
+    it = out.get("intent")
+    if isinstance(it, dict) and not it.get("applied"):
+        lines.append("注意：意图没排成，这份方案是按图的位置排的；要不要写，问用户。")
+    return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_layout_arrange_apply(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    intent, scope = _arrange_args(args)
+    out = bridge.layout_arrange_commit(
+        project, layout, intent, scope, canvas_id=canvas_id,
+        base_revision=str(args.get("base_revision") or ""),
+        echo_digest=str(args.get("echo_digest") or ""),
+    )  # fmt: skip
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    lines = [
+        f"已排「{layout}」：动了 {len(out.get('moved') or [])} 张图（可用 undo_token 经 tavotto_layout_annotate_undo 一步撤销）。"
+    ] + list((out.get("plan") or {}).get("echo") or [])
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _layout_items(args: dict) -> list:
     items = args.get("items")
     if not isinstance(items, list):
@@ -3946,6 +4058,8 @@ HANDLERS = {
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_layout_scene": _call_layout_scene,
     "tavotto_layout_story": _call_layout_story,
+    "tavotto_layout_arrange_plan": _call_layout_arrange_plan,
+    "tavotto_layout_arrange_apply": _call_layout_arrange_apply,
     "tavotto_layout_annotate_plan": _with_drawing(_call_layout_plan),
     "tavotto_layout_annotate_apply": _with_drawing(_call_layout_apply),
     "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),

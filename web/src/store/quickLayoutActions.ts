@@ -760,7 +760,7 @@ export function landPanelResult(
 }
 
 /** 把排版方案写进一份文档草稿（真提交与「应用之后」的预览拷贝共用这一个改写，不会各算各的） */
-function applyPlanToDoc(
+export function applyPlanToDoc(
   d: FigureDocument,
   res: Extract<QuickLayoutResponse, { ok: true }>,
   memo: QuickLayoutMemo | undefined,
