@@ -354,7 +354,7 @@ def reset_small_for_tests() -> None:
 
 # --------------------------------------------------------------------------- 订阅登录（CLI）连接
 #: CLI 路径的总时限（两次尝试共用）。CLI 冷启动（起 node / 载入、连后端）比 HTTP 慢得多。**待本机真跑（`scripts/dev/structured_cli_smoke.py`）后校准**。
-#: 前端轮询上限（30 次 × 1 秒）小于它：见 ADR 0178 与 `ai-agent-bridge.md`。
+#: 前端轮询上限（30 次 × 1 秒）小于它：见 ADR 0178 与 `ai-data-figure.md`。
 CLI_TIMEOUT_S = 60.0
 #: 同一时刻最多一个结构化 CLI 进程；排队等待的上限（超过就放弃这次，静默退回规则结果）
 CLI_QUEUE_MAX_S = 120.0

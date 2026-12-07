@@ -1258,7 +1258,7 @@ def test_an_http_exception_or_error_response_after_spawn_is_unresolved(
 def test_the_post_spawn_log_never_contains_the_request_id(
     client, tmp_path, cli, monkeypatch, caplog
 ):
-    """请求 id 不进日志（docs/rules/backend/ai-agent-bridge.md）：异常消息里带着 rid 也一样——只留类型名与栈帧。"""
+    """请求 id 不进日志（docs/rules/backend/ai-session-ledger.md）：异常消息里带着 rid 也一样——只留类型名与栈帧。"""
     import logging
 
     state, _ = cli

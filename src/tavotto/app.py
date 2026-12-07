@@ -23071,7 +23071,7 @@ def _post_spawn_unresolved(exc, status=None):
     """进程已经起来之后的任何失败（HTTPException / 任意异常 / ≥400 响应）：那条指令可能正在改脚本，**不是**明确拒绝——
     前端对除 `ai_request_unresolved` 之外的带码 5xx 一律当明确拒绝、换新 rid 重发，同一条修改就执行两次。
     一律回 503 `ai_request_unresolved`（前端保持同一个 rid、按「未知」对账），账本行绝不删。只记日志（不含提示词 / 脚本内容）。"""
-    # 日志里**没有** rid（docs/rules/backend/ai-agent-bridge.md：请求 id 不进日志 / 诊断输出）也没有异常消息（消息里可能带 rid、
+    # 日志里**没有** rid（docs/rules/backend/ai-session-ledger.md：请求 id 不进日志 / 诊断输出）也没有异常消息（消息里可能带 rid、
     # 路径或提示词）：只留异常类型名与调用栈帧（文件:行:函数），足够定位
     if exc is not None:
         frames = "".join(traceback.format_list(traceback.extract_tb(exc.__traceback__)))
