@@ -36,6 +36,7 @@ FAST_SKIPPABLE = {
     "invariants",
     "backend-fast",
     "frontend",
+    "frontend-test",
     "plugin-candidate",
     "workerd",
     "vecops",

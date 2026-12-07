@@ -188,6 +188,19 @@ def test_expression_display_names_map_back_to_the_job_id(live_workflow):
         CB.display_to_job_id("windows-exe-smoke-shard1", live_workflow)
     with pytest.raises(CB.BaselineError):
         CB.display_to_job_id("windows-exe-smoke (1) (2)", live_workflow)
+    assert live_workflow["frontend-test"]["name"] == "frontend-test (${{ matrix.shard }}/4)"
+    for shown in (
+        "frontend-test (1/4)",
+        "frontend-test (4/4)",
+        "frontend-test (/4)",
+        "frontend-test",
+    ):
+        assert CB.display_to_job_id(shown, live_workflow) == "frontend-test", shown
+    with pytest.raises(CB.BaselineError):
+        CB.display_to_job_id("frontend-test-shard1", live_workflow)
+    with pytest.raises(CB.BaselineError):
+        CB.display_to_job_id("frontend-test (1/4) (2)", live_workflow)
+    assert CB.classify_step("Run pnpm test (shard 1/4)") == "test"
 
 
 def test_every_named_step_in_the_live_workflow_has_an_execution_category(live_workflow):
