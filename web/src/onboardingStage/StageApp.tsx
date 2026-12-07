@@ -24,7 +24,7 @@ import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
 import { frameWhenSettled, holdFraming, regionOf } from './framing'
 import { fitStageNow } from '@/store/zoomToSelection'
-import { applyMoment, candidateIdFor, loadStory, preloadStory, STORY_MOMENTS } from './seed'
+import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
 import { reportedLive, useLiveOffNotice } from './liveReport'
 import {
@@ -168,11 +168,6 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       live = false
     }
   }, [story, loaded])
-  // 出图站（B）空闲时提前加载精修站要用的夹具：用户点「继续」进精修站时已在缓存里；这里不改任何状态、不报错，出图站自己的表现不受影响
-  useEffect(() => {
-    if (cmd.moment !== 'B' || !cmd.story) return
-    return preloadStory(cmd.story)
-  }, [cmd.moment, cmd.story])
   const canvasMoment = story != null && (!['S0', 'I', 'J'].includes(cmd.moment) || cmd.finale)
   // 接真引擎时（精修起直到收尾）只放一次那一站的起点快照（数据路 C / 脚本路 S1），之后几站不再放快照：
   // 文档、渲染、检查都是这份副本的真状态，换站只做真界面上的动作（`LiveStations`）
