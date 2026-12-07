@@ -13,7 +13,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
-import { CandidateStage, useDrawingLine } from './CandidateStage'
+import { AiLine, CandidateStage, useDrawingLine } from './CandidateStage'
 import { groupBasisOf, yNotAdopted } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
@@ -124,6 +124,10 @@ export function DataDraft() {
   const problem = useDataFigureStore((s) => s.problem)
   const preparedInfo = useDataFigureStore((s) => s.preparedInfo)
   const groupLevels = useDataFigureStore((s) => s.groupLevels)
+  const understanding = useDataFigureStore((s) => s.understanding)
+  const aiOutcome = useDataFigureStore((s) => s.aiOutcome)
+  // AI 此刻在不在为这份数据出力：「读懂数据」在跑 = 正在分析；刚出结论 = 已调整 / 已核对（停留几秒）。合画不显示
+  const ai = group ? null : understanding ? 'thinking' : aiOutcome
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立
@@ -320,11 +324,17 @@ export function DataDraft() {
         {large && phase === 'loading' ? (
           <LargeReadLine lead />
         ) : (
-          <p data-draft-lead className="mb-1 h-5 text-base text-ink-2" role="status">
-            {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
-          </p>
+          drawingId || waitingThumbs || !settled || !ai ? (
+            <p data-draft-lead className="mb-1 h-5 text-base text-ink-2" role="status">
+              {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
+            </p>
+          ) : (
+            <div data-draft-lead className="mb-1">
+              <AiLine state={ai} />
+            </div>
+          )
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} ai={ai} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
       </>
     )
   }

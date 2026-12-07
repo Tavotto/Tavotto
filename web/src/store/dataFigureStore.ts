@@ -201,6 +201,11 @@ interface DataFigureStore {
   fresh: FreshFigure | null
   /** 「读懂数据」后台任务还在跑（右栏标题行一行灰字）；`failed` / `off` / 超时 / 出结果都回到 false，界面与没有这个功能时一样 */
   understanding: boolean
+  /**
+   * 「读懂数据」刚给出结论（12-07 用户：AI 参与的那几秒没有任何提示）：`applied` = 按 AI 的分析改了画法；`confirmed` = AI 看过、此刻的画法不用改。
+   * 主图上方显示一行，约 5 秒后自己回到 null；换文件 / 取消 / 关掉临时标签时清掉。用户动过下拉（出「试试建议」胶囊）时不设
+   */
+  aiOutcome: 'applied' | 'confirmed' | null
   /** 这一轮里「读懂数据」真的起过（响应里的 `understanding` 不是 `off`）：数据页右栏据此把隐私说明显示一次；只由 `trackUnderstanding` 置位，换项目 / 清空时回到 false */
   understandingSent: boolean
   /** 模型建议与此刻的映射不同、但用户已经动过下拉（或正在出图）没有自动套用：右栏标题行的胶囊；点一下才套用，不点就是忽略 */
@@ -390,6 +395,7 @@ const initial = {
   problem: null as ProblemKind | null,
   fresh: null as FreshFigure | null,
   understanding: false,
+  aiOutcome: null,
   understandingSent: false,
   suggestion: null as Suggestion | null,
   autoPicks: {} as Record<string, unknown>,
@@ -434,6 +440,7 @@ const idleDraft = {
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   understanding: false,
+  aiOutcome: null,
   understandingSent: false,
   suggestion: null as Suggestion | null,
   autoPicks: {} as Record<string, unknown>,
@@ -530,6 +537,8 @@ let restoredSession: string | null = null
 /** 当前会话的出候选时刻（还原的沿用原来的，再切走时存回去） */
 let sessionLiveAt = 0
 /** 「读懂数据」此刻在轮询的任务 id（只有 pending 时才有） */
+/** 「AI 已调整 / 已核对」那一行停留多久 */
+export const AI_OUTCOME_MS = 5000
 let understandingJob: string | null = null
 
 /** 键：这张表（合画 = 有序的一组）+ 各自当前的表头行；期刊绑定在命中判断里比（取得晚，不进字符串） */
@@ -689,7 +698,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     proposeSeq += 1
     stopUnderstanding()
     commitRid = null
-    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, ...e.snap, drawingId: null, problem: null, error: null, understanding: false, readRid: null })
+    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, ...e.snap, drawingId: null, problem: null, error: null, understanding: false, aiOutcome: null, readRid: null })
     restoredSession = e.snap.session
     sessionLiveAt = e.liveAt
     sessionSizes = { ...e.sizes }
@@ -722,9 +731,25 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
   }
 
   /** 「读懂数据」出结果了：用户还没动过横轴 / 纵轴 / 分组就直接套用，动过了（或正在出图）留给胶囊，没差别什么都不做 */
-  function onUnderstood(sug: Suggestion): void {
+  /** 结论那一行显示一会儿就收起（换文件等已经清掉、或又有了新结论时不动） */
+  let outcomeTimer: ReturnType<typeof setTimeout> | null = null
+  function noteOutcome(kind: 'applied' | 'confirmed'): void {
+    if (outcomeTimer) clearTimeout(outcomeTimer)
+    set({ aiOutcome: kind })
+    const ep = epoch
+    outcomeTimer = setTimeout(() => {
+      outcomeTimer = null
+      if (ep === epoch && get().aiOutcome === kind) set({ aiOutcome: null })
+    }, AI_OUTCOME_MS)
+  }
+
+  /** `waited`：这次结论是等出来的（任务起过 `pending`）——只有那时才出「已调整 / 已核对」一行；缓存里直接带回来的结论不打扰 */
+  function onUnderstood(sug: Suggestion, waited = false): void {
     const d = diffSuggestion(sug, get().roles, get().headerRowUsed, headerFixed(), get().answers)
-    if (!d) return
+    if (!d) {
+      if (waited) noteOutcome('confirmed')
+      return
+    }
     const { answers, autoPicks } = get()
     // 自动套用写进去的键不算「动过」（值还是套用时的那个）；用户自己改过的才算
     const touched = SUGGEST_KEYS.some((k) => k in answers && !(k in autoPicks && sameValue(answers[k], autoPicks[k])))
@@ -732,8 +757,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const again = d.headerRow === null && Object.keys(d.picks).length + (d.xMeasure !== undefined ? 1 : 0) > 0 &&
       Object.entries({ ...d.picks, ...(d.xMeasure !== undefined ? { x_measure: d.xMeasure } : {}) }).every(([k, v]) => k in autoPicks && sameValue(autoPicks[k], v))
     if (again) return
-    if (!touched && !get().drawingId) applyDiff(d)
-    else set({ suggestion: sug })
+    if (!touched && !get().drawingId) {
+      applyDiff(d)
+      if (waited) noteOutcome('applied')
+    } else set({ suggestion: sug })
   }
 
   /** 起轮询（响应里 `understanding` 是 `pending`）或直接用内嵌的结果（`ready`）；`failed` / `off` / 超时全部静默 */
@@ -745,6 +772,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const mine = understandingSeq
     const ep = epoch
     const alive = () => ep === epoch && mine === understandingSeq
+    const waited = u.state === 'pending'
     /** 终态返回 true；`pending` 返回 false */
     const settle = (v: AiDataUnderstanding): boolean => {
       if (v.state === 'pending') return false
@@ -752,7 +780,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       set({ understanding: false })
       if (v.state === 'ready') {
         const sug = suggestionFrom(v, get().selected?.path ?? null, !get().group)
-        if (sug) onUnderstood(sug)
+        if (sug) onUnderstood(sug, waited)
       }
       return true
     }
@@ -954,7 +982,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         return { overviews: next }
       })
     }
-    set({ phase: 'cancelled', candidates: [], session: null, thumbs: {}, glyphGaps: {}, error: null, readRid: null, understanding: false, suggestion: null })
+    set({ phase: 'cancelled', candidates: [], session: null, thumbs: {}, glyphGaps: {}, error: null, readRid: null, understanding: false, aiOutcome: null, suggestion: null })
   }
 
   async function loadOverview(ref: TableRef, signal?: AbortSignal, rid?: string): Promise<AiDataOverview | null | 'cancelled'> {
@@ -1058,7 +1086,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       const key = keepKeyOf(get().group ?? [file], !!get().group, get().headerRows)
       for (const e of kept.filter((x) => x.key === key)) dropKept(e)
     }
-    set({ understanding: false, suggestion: null, draftOpen: false, draftActive: false, drawingId: null, problem: null, phase: 'idle', session: null, candidates: [], fresh: file && !get().group ? { file, from: host.activeCanvasId(), canvasId: null } : null })
+    set({ understanding: false, aiOutcome: null, suggestion: null, draftOpen: false, draftActive: false, drawingId: null, problem: null, phase: 'idle', session: null, candidates: [], fresh: file && !get().group ? { file, from: host.activeCanvasId(), canvasId: null } : null })
     if (ep !== epoch) return
     // 新图落的那张画布要带上同一份绑定（编辑器据此检查；不进撤销栈，见 `lib/dataFigureInherit`）
     inheritOff?.()
