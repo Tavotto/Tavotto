@@ -35,12 +35,14 @@ from . import (
     ai_data_aichoice as choice_mod,
     ai_data_figure,
     ai_data_prepare as dp,
+    ai_providers,
     ai_tasks,
     config,
     datafigfeedback as feedback_mod,
     datafigsettle as settle_mod,
     discover,
     fixsession,
+    hosted_ai,
     pool,
 )
 from .agent_runner import loop, prepare_tools
@@ -159,19 +161,39 @@ def prepare_enabled() -> bool:
     return prepare_default()
 
 
+#: 内置 AI（Tavotto Agent）里这类任务的名字（网关按它记账、下发上限；`hosted_ai.KINDS`）
+HOSTED_KIND = "data_prepare"
+
+
+def _hosted_placeholder() -> dict | None:
+    """「Tavotto Agent」占位连接（还没开网关任务、没有通行证）；此刻不可用 = None。只读本地，不联网。"""
+    virtual = hosted_ai.virtual_record()
+    return ai_providers.builtin_conn(virtual) if virtual is not None else None
+
+
 def resolve_connection(*, refresh: bool) -> dict | None:
-    """这次会用的连接：**只有内置循环能直接用的 Key / 账号登录连接**（0215 第一期；CLI 订阅连接是第三期）。尊重「读懂数据」选的 AI
-    （`ai_data_aichoice`）：关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，**绝不换别家**。`refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
+    """这次会用的连接：**内置循环能直接用的连接**——Key / 账号登录，或内置 AI「Tavotto Agent」的占位（真发请求前由 `make_model` 开网关任务）；
+    CLI 订阅连接仍不算（0215 第三期）。尊重「读懂数据」选的 AI（`ai_data_aichoice`）：关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，
+    **绝不换别家**；`auto` 与「读懂数据」同一顺序（内置 AI 可用时排第一，其次自己的 Key，ADR 0200 / 维护者 2026-11-21）。
+    `refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
     try:
         if ai_connections.builtin_forced() is False:
             return None
         pinned_mode, _cid = choice_mod.read_choice()
-        if refresh:
-            conn = choice_mod.resolve(fixsession.connection)
-            if pinned_mode == "connection" and conn is not None:
-                conn = choice_mod.refresh_key(conn)
-        else:
-            conn = choice_mod.resolve(lambda: ai_connections.first_key_connection(refresh=False))
+
+        def auto() -> dict | None:
+            hosted = _hosted_placeholder()
+            if hosted is not None:
+                return hosted
+            return (
+                fixsession.connection()
+                if refresh
+                else ai_connections.first_key_connection(refresh=False)
+            )
+
+        conn = choice_mod.resolve(auto)
+        if refresh and pinned_mode == "connection" and conn is not None:
+            conn = choice_mod.refresh_key(conn)
         if conn is None or conn.get("kind") == "cli":
             return None
         return conn
@@ -184,12 +206,61 @@ def pick_connection() -> dict | None:
     return resolve_connection(refresh=False)
 
 
+class _Built(tuple):
+    """`make_model()` 的返回：解包仍是 `(模型, Redactor)`；内置 AI 时多带这一轮的网关任务（`lease`，调用方必须在这一轮的每一条路上关）与它的上限（`limits`）。"""
+
+    lease: hosted_ai.Lease | None
+    limits: hosted_ai.TaskLimits | None
+
+    def __new__(cls, model, redactor, lease=None):
+        self = super().__new__(cls, (model, redactor))
+        self.lease = lease
+        self.limits = lease.limits() if lease is not None else None
+        return self
+
+
+def _hosted_reason(err: hosted_ai.HostedError | None) -> str:
+    """开网关任务失败码 → 整理会话的结局码（`AGENT_REASONS`，界面已有对应文案）：额度类（含服务端还没开这类任务）`quota`、未授权 `auth`、其余 `network`。
+    与 `hosted_ai.structured_reason` 同一套归类，不另起一份。"""
+    return {"quota": "quota", "auth": "auth"}.get(hosted_ai.structured_reason(err), "network")
+
+
 def make_model():
-    """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`）。拿不到连接 = `RunnerFailure("auth")`。"""
+    """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`，内置 AI 时是带 `lease` / `limits` 的 `_Built`）。拿不到连接 = `RunnerFailure("auth")`。
+
+    选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 且有自己的 Key 时静默退到它（与「读懂数据」同一做法），
+    指定了某个连接时不会走到这里（指定的不会是占位），其余 = 一个安静的失败码（额度 `quota` / 未授权 `auth` / 网络与网关故障 `network`），不卡住。"""
     conn = resolve_connection(refresh=True)
     if conn is None:
         raise RunnerFailure("auth", "no_connection")
-    return fixsession.build_model(conn)
+    if not hosted_ai.needs_task(conn):
+        return _Built(*fixsession.build_model(conn))
+    lease = hosted_ai.lease(HOSTED_KIND)
+    if not lease.ok:
+        own = fixsession.connection() if choice_mod.read_choice()[0] == "auto" else None
+        if own is None:
+            reason = _hosted_reason(lease.error)
+            raise RunnerFailure(
+                reason, "hosted_" + (lease.error.code if lease.error else "unknown")
+            )
+        return _Built(*fixsession.build_model(own))
+    try:
+        return _Built(*fixsession.build_model(lease.conn()), lease=lease)
+    except BaseException:
+        lease.close()  # 模型没建成：任务不能留着
+        raise
+
+
+def _capped(limits, lease_limits: hosted_ai.TaskLimits | None):
+    """这一轮的预算再被网关下发的上限压一次（轮数 / 总 token / 单次输出取小；墙钟不变）。自己的 Key = 原样。"""
+    if lease_limits is None:
+        return limits
+    return replace(
+        limits,
+        max_turns=min(limits.max_turns, lease_limits.max_turns),
+        max_total_tokens=min(limits.max_total_tokens, lease_limits.max_total_tokens),
+        max_output_tokens=min(limits.max_output_tokens, lease_limits.max_output_tokens),
+    )
 
 
 def default_python(project_root: Path) -> str:
@@ -600,10 +671,15 @@ class PrepareSessions:
         reason = "internal"
         ok = False
         cand: dp.PrepareCandidate | None = job.work if first else None
+        lease: hosted_ai.Lease | None = (
+            None  # 内置 AI：这一轮的网关任务，下面 finally 里关（任何结局）
+        )
         try:
             if model is None:
                 try:
-                    model, redactor = make_model()
+                    built = make_model()
+                    model, redactor = built[0], built[1]
+                    lease = getattr(built, "lease", None)
                 except RunnerFailure as exc:
                     reason = exc.reason if exc.reason in AGENT_REASONS else "internal"
                     raise _Stop from None
@@ -623,6 +699,7 @@ class PrepareSessions:
                 max_total_tokens=rem["tokens"],
                 max_seconds=rem["seconds"],
             )
+            limits = _capped(limits, lease.limits() if lease is not None else None)
             dp.ensure_registered()
             resume = None if job.round == 1 else _resume_of(job)
             executor = _SessionExecutor(
@@ -637,6 +714,9 @@ class PrepareSessions:
         except Exception as exc:  # noqa: BLE001 - 不抛出线程；日志只记异常类型（路径可能在消息里）
             LOG.warning("data prepare round crashed (%s)", type(exc).__name__)
             reason = "internal"
+        finally:
+            if lease is not None:
+                lease.close()  # 幂等、永不抛；成功 / 失败 / 取消 / 超时都关
         self._finish_round(job, first, cand, ok, reason)
 
     def _finish_round(self, job, first: bool, cand, ok: bool, reason: str) -> None:

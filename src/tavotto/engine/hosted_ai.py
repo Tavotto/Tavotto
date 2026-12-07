@@ -56,7 +56,7 @@ FEATURE = "hosted-ai"
 PROVIDER_ID = "tavotto-agent"
 MODEL = "tavotto-auto"
 #: 任务类型闭集（ADR 0200 §一 / §四之一 A1）
-KINDS: tuple[str, ...] = ("figure_edit", "fix", "data_roles", "convert")
+KINDS: tuple[str, ...] = ("figure_edit", "fix", "data_roles", "convert", "data_prepare")
 
 #: 失败码闭集：网关的错误码（§四之一 A1）+ 客户端自己判的 `network`（连不上）/ `disabled`（功能没开）。
 #: 值 = 用户**稍后**再点一次有没有可能成功（false = 要换办法：用自己的 Key）。

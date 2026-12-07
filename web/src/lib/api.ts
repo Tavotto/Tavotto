@@ -6621,6 +6621,10 @@ export interface AiDataUnderstandingChoice {
   options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
   /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
   prepare?: boolean
+  /** 此刻有没有「让 AI 整理数据」能用的连接（Key / 账号登录 / 内置 AI，订阅命令行不算）。后端判断，界面不另写规则；旧后端没有这个字段 */
+  prepare_connection?: boolean
+  /** 整理会用的连接种类：`hosted` = 内置 AI（Tavotto Agent），`key` = 自己的 Key / 账号登录，`null` = 没有；隐私说明据此选句。旧后端没有这个字段 */
+  prepare_connection_kind?: 'hosted' | 'key' | null
 }
 
 export const aiDataFilesAll = (pj?: string | null) =>

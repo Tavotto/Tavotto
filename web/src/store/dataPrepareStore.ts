@@ -316,10 +316,11 @@ export const PREPARE_REASON_KNOWN = ['max_turns', 'budget', 'tool_error_loop', '
 
 
 /**
- * 「让 AI 整理数据」此刻有 AI 可用吗：后端判「读懂数据」有没有在用 AI（`state === 'on'`），而整理只认 Key / 账号登录的连接、不认订阅 CLI——
- * 所以还要看在用的那个连接是不是 `key`。**演示版的近似**：正式版该由后端在清单 / 能力接口里直接给一个「整理可用」的字段（见汇报）。
+ * 「让 AI 整理数据」此刻有可用的连接吗：以后端为准（`understanding.prepare_connection`：Key / 账号登录 / 内置 AI 算，订阅命令行不算，
+ * 不另在界面里写一套规则）。旧后端没有这个字段时退回旧判据：在用的连接是 `key`。
  */
-export function usesKeyConnection(choice: AiDataUnderstandingChoice | null): boolean {
+export function hasPrepareConnection(choice: AiDataUnderstandingChoice | null): boolean {
+  if (typeof choice?.prepare_connection === 'boolean') return choice.prepare_connection
   if (choice?.state !== 'on' || !choice.connection) return false
   return choice.options.find((o) => o.id === choice.connection)?.kind === 'key'
 }

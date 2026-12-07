@@ -1004,3 +1004,218 @@ def test_loop_module_still_runs_one_done_event_per_round(root):
     loop.run(Counting(swap("")), prepare_tools.DataPrepareToolset(), env, events.append)
     assert [e["type"] for e in events].count("done") == 1 and events[-1]["ok"] is True
     dp.remove_dir(cand.dir)
+
+
+# --------------------------------------------------------------------------- 内置 AI（Tavotto Agent）当整理的连接（ADR 0215 修订 2026-12-07）
+_REAL_PICK = ps.pick_connection
+HOSTED_PLACEHOLDER = {
+    "wire": "anthropic",
+    "base_url": "https://ai.tavotto.cn",
+    "api_key": "",
+    "model": "tavotto-auto",
+    "auth": "key",
+    "provider_id": "tavotto-agent",
+    "hosted": True,
+}
+
+
+class _FakeLease:
+    """`hosted_ai.Lease` 的替身：只记「开过没有 / 关了几次」，上限取一个比整理自己的上限更紧的值。"""
+
+    def __init__(self, ok=True, error=None):
+        self.ok, self.error, self.closed = ok, error, 0
+        self.kind = None
+        self._limits = ps.hosted_ai.TaskLimits(
+            max_turns=3, max_total_tokens=50_000, max_output_tokens=2048
+        )
+
+    def limits(self):
+        return self._limits if self.ok else None
+
+    def conn(self):
+        return {**HOSTED_PLACEHOLDER, "api_key": "tvk_task_x"} if self.ok else None
+
+    def close(self):
+        self.closed += 1
+
+
+@pytest.fixture
+def hosted(monkeypatch):
+    """内置 AI 此刻可用：占位连接可取；`lease(kind)` 记下开过的类型并返回 `box["lease"]`。"""
+    from tavotto.engine import ai_connections
+
+    box = {"lease": _FakeLease(), "kinds": []}
+    monkeypatch.setattr(ai_connections, "builtin_forced", lambda: None)
+    monkeypatch.setattr(
+        ps.hosted_ai, "virtual_record", lambda: {"hosted": True, "id": "tavotto-agent"}
+    )
+    monkeypatch.setattr(
+        ps.ai_providers, "builtin_conn", lambda rec, model=None: dict(HOSTED_PLACEHOLDER)
+    )
+    monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: KEY)
+    monkeypatch.setattr(ps.fixsession, "connection", lambda: KEY)
+
+    def fake_lease(kind):
+        box["kinds"].append(kind)
+        box["lease"].kind = kind
+        return box["lease"]
+
+    monkeypatch.setattr(ps.hosted_ai, "lease", fake_lease)
+    monkeypatch.setattr(
+        ps.fixsession, "build_model", lambda conn: (("MODEL", conn.get("api_key", "")), "RED")
+    )
+    return box
+
+
+def test_hosted_is_a_prepare_connection_in_auto_and_the_pinned_choice_is_still_exclusive(
+    hosted, monkeypatch
+):
+    _Choice(monkeypatch, "auto")
+    for refresh in (False, True):
+        c = ps.resolve_connection(refresh=refresh)
+        assert c is not None and c["hosted"] is True and ps.hosted_ai.needs_task(c)
+    assert _REAL_PICK()["hosted"] is True, "起会话只问有没有：占位即可，不开网关任务"
+    assert hosted["kinds"] == [], "挑连接不联网：不许在这里开任务"
+    # 没有内置 AI：照旧用自己的 Key
+    monkeypatch.setattr(ps.hosted_ai, "virtual_record", lambda: None)
+    assert ps.resolve_connection(refresh=False) == KEY
+    monkeypatch.setattr(
+        ps.hosted_ai, "virtual_record", lambda: {"hosted": True, "id": "tavotto-agent"}
+    )
+    # 用户指定了自己的 Key：只用它，绝不换成内置 AI；用户关了：没有
+    _Choice(monkeypatch, "connection", "p1")
+    monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: KEY)
+    monkeypatch.setattr(ps.choice_mod, "refresh_key", lambda c: c)
+    assert ps.resolve_connection(refresh=True) == KEY
+    monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: None)
+    assert ps.resolve_connection(refresh=False) is None, "指定的用不了 = 没有，不退到内置 AI"
+    _Choice(monkeypatch, "off")
+    assert ps.resolve_connection(refresh=False) is None
+    # 订阅仍不算
+    _Choice(monkeypatch, "connection", "sub:codex")
+    monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: CLI)
+    assert ps.resolve_connection(refresh=False) is None
+
+
+def test_make_model_opens_a_data_prepare_task_and_carries_the_lease_and_its_limits(
+    hosted, monkeypatch
+):
+    _Choice(monkeypatch, "auto")
+    built = _REAL_MAKE_MODEL()
+    model, red = built  # 解包仍是两个
+    assert hosted["kinds"] == ["data_prepare"]
+    assert model == ("MODEL", "tvk_task_x"), "模型用的是任务通行证，不是占位"
+    assert built.lease is hosted["lease"] and built.limits.max_turns == 3
+    # 预算被网关下发的上限压一次，墙钟与别的不动
+    capped = ps._capped(ps.LIMITS, built.limits)
+    assert (capped.max_turns, capped.max_total_tokens, capped.max_output_tokens) == (
+        3,
+        50_000,
+        2048,
+    )
+    assert capped.max_seconds == ps.LIMITS.max_seconds
+    assert ps._capped(ps.LIMITS, None) is ps.LIMITS
+
+
+@pytest.mark.parametrize(
+    "code,reason",
+    [
+        ("quota_exhausted", "quota"),
+        ("daily_limit", "quota"),
+        ("kind_disabled", "quota"),  # 服务端还没部署这一类任务
+        ("not_entitled", "auth"),
+        ("paused", "network"),
+        ("network", "network"),
+    ],
+)
+def test_hosted_task_refusal_is_a_closed_failure_code_when_there_is_no_own_key(
+    hosted, monkeypatch, code, reason
+):
+    from tavotto.engine.agent_runner.wires import RunnerFailure
+
+    _Choice(monkeypatch, "auto")
+    monkeypatch.setattr(ps.fixsession, "connection", lambda: None)
+    hosted["lease"] = _FakeLease(ok=False, error=ps.hosted_ai.HostedError(code))
+    with pytest.raises(RunnerFailure) as f:
+        _REAL_MAKE_MODEL()
+    assert f.value.reason == reason and reason in ps.AGENT_REASONS
+
+
+def test_hosted_task_refusal_falls_back_to_the_own_key_only_in_auto(hosted, monkeypatch):
+    from tavotto.engine.agent_runner.wires import RunnerFailure
+
+    hosted["lease"] = _FakeLease(ok=False, error=ps.hosted_ai.HostedError("kind_disabled"))
+    _Choice(monkeypatch, "auto")
+    built = _REAL_MAKE_MODEL()
+    assert built.lease is None and built[0] == ("MODEL", ""), "auto：静默退到自己的 Key"
+    # 指定了连接时 resolve 不会给出占位；万一给出（不该发生），也不退到别家
+    _Choice(monkeypatch, "connection", "p1")
+    monkeypatch.setattr(ps.choice_mod, "connection_by_id", lambda cid: dict(HOSTED_PLACEHOLDER))
+    monkeypatch.setattr(ps.choice_mod, "refresh_key", lambda c: c)
+    with pytest.raises(RunnerFailure) as f:
+        _REAL_MAKE_MODEL()
+    assert f.value.reason == "quota"
+
+
+def _hosted_start(root, hosted, monkeypatch, model):
+    _Choice(monkeypatch, "auto")
+    monkeypatch.setattr(ps, "pick_connection", lambda: dict(HOSTED_PLACEHOLDER))
+    monkeypatch.setattr(
+        ps, "make_model", lambda: ps._Built(model, ps.NO_REDACTION, hosted["lease"])
+    )
+    return ps.SESSIONS.start(
+        scope=SCOPE, project_root=root, data_rel="data/run1.log", instruction="tidy it"
+    )
+
+
+def test_the_gateway_task_is_closed_after_every_round_however_it_ends(root, hosted, monkeypatch):
+    # 成功的一轮
+    job = _hosted_start(root, hosted, monkeypatch, Counting(finish_turns()))
+    assert pub(job)["state"] == "ready" and hosted["lease"].closed == 1
+    # 接着说的下一轮：再开一个任务、再关一次
+    hosted["lease"] = _FakeLease()
+    ps.SESSIONS.continue_(job.sid, SCOPE, "again", model=None)
+    assert hosted["lease"].closed == 1
+    # 失败的一轮（模型直接停下、没交结果）
+    hosted["lease"] = _FakeLease()
+    job2 = _hosted_start(root, hosted, monkeypatch, Counting([turn()]))
+    assert pub(job2)["state"] in ("failed", "asking") and hosted["lease"].closed == 1
+
+
+def test_a_cancel_before_the_round_runs_still_closes_the_gateway_task(root, hosted, monkeypatch):
+    _Choice(monkeypatch, "auto")
+    monkeypatch.setattr(ps, "pick_connection", lambda: dict(HOSTED_PLACEHOLDER))
+
+    def make():
+        job_box["job"].cancel_requested = True  # 开了任务之后、跑之前收到取消
+        return ps._Built(Counting(finish_turns()), ps.NO_REDACTION, hosted["lease"])
+
+    job_box: dict = {}
+    monkeypatch.setattr(ps, "make_model", make)
+    ps.SESSIONS.background = False
+    orig = ps.PrepareJob
+
+    def spy_job(*a, **k):
+        job_box["job"] = orig(*a, **k)
+        return job_box["job"]
+
+    monkeypatch.setattr(ps, "PrepareJob", spy_job)
+    job = ps.SESSIONS.start(scope=SCOPE, project_root=root, data_rel="data/run1.log")
+    assert pub(job)["state"] == "cancelled" and hosted["lease"].closed == 1
+
+
+def test_the_round_budget_is_clamped_by_the_gateway_limits(root, hosted, monkeypatch):
+    seen = {}
+
+    class Probe(Counting):
+        pass
+
+    real_agent = ps._agent
+
+    def spy_agent(job, model, redactor, limits):
+        seen["limits"] = limits
+        return real_agent(job, model, redactor, limits)
+
+    monkeypatch.setattr(ps, "_agent", spy_agent)
+    _hosted_start(root, hosted, monkeypatch, Probe(finish_turns()))
+    assert seen["limits"].max_turns <= 3 and seen["limits"].max_output_tokens <= 2048

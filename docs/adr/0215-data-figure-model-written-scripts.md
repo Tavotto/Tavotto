@@ -396,3 +396,23 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 **不变**：执行护栏、连接条件、两句隐私原文、遥测、其它开关的默认值、全部判据。
 看护 `tests/test_ai_data_prepare_toggle.py`、`web/src/components/datastudio/dataPrepareToggle.test.tsx`。
+
+## 修订（2026-12-07）：内置 AI（Tavotto Agent）也能当「让 AI 整理数据」的连接；订阅登录之后做
+
+**起因与决定**：维护者 2026-12-07 就两件事回复「两个都同意……先做第一个」：①「让 AI 整理数据」支持内置 AI（Tavotto Agent）；②支持订阅登录（Codex / Claude Code）。**本节只做①**；②仍是上文的第三期，本期订阅 CLI 连接继续算不可用（`resolve_connection` 排除 `kind == "cli"`，未变）。
+
+**做法**：
+- **连接**：整理的连接条件由「Key / 账号登录」扩成「Key / 账号登录 / 内置 AI」。`ai_data_prepare_session.resolve_connection` 尊重「读懂数据」选的 AI，口径与「读懂数据」一致（`ai_data_roles._auto_connection`）：`auto` = 内置 AI 可用时排第一，其次自己的 Key（维护者 2026-11-21 的顺序）；**指定了某个连接 = 只用那一个，绝不换成内置 AI**；`off` = 没有。`pick_connection`（起会话、能力接口、`understanding.prepare_connection`）只返回占位连接，不联网、不开任务。
+- **网关任务**：`hosted_ai.KINDS` 与网关 / 账本的任务类型都新增 `data_prepare`（infra 同批；额度与 `convert` 同档：放行线 30,000、上限 600,000 微元，32 轮、总 600,000 token、单次输出 16,384）。每一轮（含「接着说」的下一轮）开一个任务、这一轮结束（任何结局）关掉；这一轮的预算 = 整个任务剩余量与网关下发上限取小，整个任务的累计规则不变。
+- **开不成任务**：`auto` 且有自己的 Key = 静默退到它（与「读懂数据」同一做法）；没有退路 = 安静的失败结局，额度类与 `kind_disabled`（服务端还没部署这类任务）= `quota`、未授权 = `auth`、网络 / 熔断 = `network`，界面用已有文案（「AI 的可用额度已用完」等），不报错、不卡住。
+- **界面**：整理输入框出不出现改读后端的 `understanding.prepare_connection`（`hasPrepareConnection`，取代只看 `options` 的 `usesKeyConnection`——内置 AI 不在「读懂数据」的可选清单里，所以只看清单会把它误判成不可用）。订阅连接仍不出现。
+
+**外发**：用内置 AI 时，整理会话发给模型的内容不变（见 `prepare_tools` 的逐项清单），只是目的地换成 Tavotto 的网关 `ai.tavotto.cn`，再由网关转给上游模型商；网关不存请求与回复内容（ADR 0200 §九）。
+
+**隐私文字（待维护者批准，代码未接）**：已批的 `dataFigureV2.privacy.send` 一字未动。它说内容「会发给你连接的 AI」；走内置 AI 时内容还会经 Tavotto 的转发服务，而 `docs/privacy.md`「Tavotto Agent」一节写的是「数据摘要」、没有覆盖整理发出的整份文件内容与脚本。建议批准一句新文字（zh-CN / en-US 草稿见交付说明）与 `privacy.md` 的补句后再接线；在批准前，内置 AI 当整理连接的默认路径（`auto`）会在没有更准确说明的情况下发出文件内容——这是上线前要先定的一件事。
+
+**1.0 豁免**：`docs/1.0-release-readiness.md` §1.8 中 0215 那一行（「此外还要有 Key / 账号登录连接」）的条件随本节扩大；是否沿用原豁免由维护者定，本节不改登记表。
+
+**未验证**：真实网关上 `data_prepare` 的开任务 / 额度（infra 尚未部署，部署前开任务会得到 `kind_disabled`，已按上面的落点兜住）；真模型（DeepSeek 经网关）整理质量未评测。
+
+**测试**：`tests/test_ai_data_prepare_session.py`（内置 AI 段：auto 取内置、指定 / 关 / 订阅不换别家、开 `data_prepare` 任务、上限压预算、各失败码、auto 退自己的 Key、每轮必关）、`tests/test_ai_data_prepare_toggle.py`（`prepare_connection`）、`web/src/components/datastudio/dataPrepare.test.tsx`。
