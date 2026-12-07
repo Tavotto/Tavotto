@@ -23,6 +23,8 @@ const TIER_KEYS = new Set(['year', 'season', 'sprint', 'team', 'perpetual'])
 
 /** 80% 起给一行灰字（ADR 0200 §二）；比例是 0–1 的已用量 */
 const NEAR_END = 0.8
+/** 用量没取到时的补取间隔（毫秒），补两次就停 */
+const USAGE_RETRY_MS = [3000, 8000]
 
 /**
  * Pro 页（维护者 2026-11-24）：一页三块。
@@ -48,7 +50,23 @@ export function ProPage() {
   }, [status, load])
   useEffect(() => {
     if (state === 'active' || state === 'expired' || state === 'perpetual') void loadAccount()
-    if (state === 'active') void loadUsage()
+    if (state !== 'active') return
+    // 刚激活那一刻服务端的额度账还没就绪时，第一次会取回「暂不可用」，而这一次取完就不再有人去取（要关掉再打开才好）：
+    // 没取到的话隔几秒再取，最多两次；取到了、换了状态或离开这一页就停
+    let cancelled = false
+    const timers: number[] = []
+    const attempt = async (n: number) => {
+      await loadUsage()
+      if (cancelled || n >= USAGE_RETRY_MS.length) return
+      const u = useLicenseStore.getState().usage
+      if (u && u.agent_used !== null && u.review_new_left !== null) return
+      timers.push(window.setTimeout(() => void attempt(n + 1), USAGE_RETRY_MS[n]))
+    }
+    void attempt(0)
+    return () => {
+      cancelled = true
+      timers.forEach((id) => window.clearTimeout(id))
+    }
   }, [state, loadAccount, loadUsage])
 
   if (!licenseVisible(status)) return null

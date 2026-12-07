@@ -63,6 +63,7 @@ beforeEach(() => {
   useUiStore.setState({ proOpen: false })
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await act(async () => root?.unmount())
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
@@ -192,6 +193,44 @@ describe('Pro 页', () => {
     expect(q('[data-pro-row]')).toBeNull()
     expect(q('[role="progressbar"]')).toBeNull()
     expect(q('[data-license-action="enter"]')).not.toBeNull() // 重新输入激活码的口子
+  })
+
+  it('同一个窗口里激活成功：第一次没取到用量时隔几秒自动补取，不用关掉再打开', async () => {
+    let activated = false
+    let usageCalls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string, init?: { method?: string }) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/activate')) {
+          activated = true
+          return json({ ok: true, ...ACTIVE })
+        }
+        if (path.endsWith('/license/usage')) {
+          usageCalls += 1
+          // 刚激活那一刻服务端还没就绪：第一次取回 null，之后才有
+          return json({ agent_used: usageCalls >= 2 ? 0.2 : null })
+        }
+        if (path.endsWith('/review/quota')) return json({ new_left: 3, update_left: null })
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        void init
+        return json(activated ? ACTIVE : BASE)
+      }),
+    )
+    vi.useFakeTimers()
+    await render()
+    expect(q('[data-pro-state="none"]')).not.toBeNull()
+    await act(async () => {
+      await useLicenseStore.getState().activate('TVK-AAAA-BBBB-CCCC')
+    })
+    expect(q('[data-pro-state="active"]')).not.toBeNull()
+    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull() // 第一次没取到
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100)
+    })
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
+    expect(q('[data-pro-usage="review"]')?.textContent).toContain('3')
   })
 
   it('入口没开：对话框整个不渲染', async () => {
