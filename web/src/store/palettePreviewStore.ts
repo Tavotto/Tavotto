@@ -218,15 +218,6 @@ export function palettePreviewMissed(): number {
   return n
 }
 
-export function usePalettePreviewMissed(): number {
-  useSyncExternalStore(
-    subscribe,
-    () => version,
-    () => 0,
-  )
-  return palettePreviewMissed()
-}
-
 /** 测试用：清掉一切，不碰 DOM */
 export function resetPalettePreview(): void {
   holds.clear()

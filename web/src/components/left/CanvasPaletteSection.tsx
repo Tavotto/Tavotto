@@ -21,7 +21,6 @@ import {
   clearPalettePreview,
   holdPalettePreview,
   showPalettePreview,
-  usePalettePreviewMissed,
 } from '@/store/palettePreviewStore'
 import { useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { Badge } from '../ui/Badge'
@@ -45,7 +44,7 @@ const VISION_LABEL: Record<Vision, () => string> = {
   tritanomaly: () => pp('visionTritanomaly'),
 }
 
-/** 一套方案对这几组的结论：一句话，与弹层底部的预览说同一件事 */
+/** 一套方案对这几组的结论：一句话 */
 function verdictText(r: RankedPalette, groups: readonly ColorGroup[]): string {
   if (r.tooFew) return pp('verdictTooFew', { colors: r.palette.colors.length, count: groups.length })
   if (!r.closest) return pp('verdictSingle')
@@ -106,11 +105,10 @@ function SchemeLabel({ palette, withSource = false }: { palette: CatalogPalette;
 }
 
 /** 结论一行：前面一颗状态点（分得开 = 绿、撞色 / 色数不够 = 黄），字用说明色，不整句染色 */
-function Verdict({ r, groups, where }: { r: RankedPalette; groups: readonly ColorGroup[]; where: 'current' | 'preview' }) {
+function Verdict({ r, groups }: { r: RankedPalette; groups: readonly ColorGroup[] }) {
   const ok = r.fits || (!r.tooFew && !r.closest)
-  const attr = where === 'current' ? { 'data-palette-verdict': true } : { 'data-palette-preview-verdict': true }
   return (
-    <p {...attr} className="type-caption flex items-start gap-1.5">
+    <p data-palette-verdict className="type-caption flex items-start gap-1.5">
       <span aria-hidden className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', ok ? 'bg-ok' : 'bg-warn')} />
       <span className={cn('min-w-0', !ok && 'text-warn-content')}>{verdictText(r, groups)}</span>
     </p>
@@ -133,7 +131,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：方案下拉 + 这张画布的组。
  *
  * - 下拉打开是带搜索的弹层：「适合这张画布」（过了硬约束、按最小色差排）在前，其余与期刊风格在「更多」；
- *   ↑↓ / 悬停只改弹层底部的预览（这几组在这套方案下的颜色与一句结论），回车选用，Esc 关上什么都不变。
+ *   ↑↓ / 悬停只在画布上预览（不写文档），回车选用，Esc 关上什么都不变。
  * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
  * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
  *
@@ -158,7 +156,6 @@ export function CanvasPaletteSection() {
     else clearPalettePreview()
   }, [active])
   useEffect(() => () => clearPalettePreview(), [])
-  const missed = usePalettePreviewMissed()
 
   if (!state.groups.length && !state.unlabeled.length) return null
 
@@ -176,8 +173,6 @@ export function CanvasPaletteSection() {
   })
   // 「适合」一组排前：rankPalettes 已经是过约束的在前，期刊风格从里面挪到「更多」
   options.sort((a, b) => Number(b.group === pp('groupFits')) - Number(a.group === pp('groupFits')))
-
-  const preview = active ? ranked.find((r) => r.palette.id === active) : null
 
   const pick = async (id: string) => {
     let merges: { into: string; from: string }[] = []
@@ -201,29 +196,9 @@ export function CanvasPaletteSection() {
     if (keep) holdPalettePreview()
   }
 
-  // 弹层底部：↑↓ 到哪一套，就先看这几组在它下面的颜色与一句结论；键位提示一直在
+  // 弹层底部只留键位提示：它不随高亮项变，弹层高度固定，↑↓ 时列表不会跳（预览只在画布上看）
   const footer = (
     <div data-palette-footer className="mt-1 border-t border-border px-2 pt-1.5">
-      {preview && (
-        <div data-palette-preview className="mb-1.5">
-          <ul className="flex flex-wrap gap-x-2.5 gap-y-1">
-            {state.groups.map((g, i) => (
-              <li key={g.key} className="flex min-w-0 items-center gap-1 text-xs text-ink-2">
-                <GroupDot color={preview.colors[i] ?? null} />
-                <span className="max-w-24 truncate">{displayLabel(g.name) || pp('unnamed')}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-1">
-            <Verdict r={preview} groups={state.groups} where="preview" />
-          </div>
-        </div>
-      )}
-      {preview && missed > 0 && (
-        <p data-palette-preview-missed className="type-meta mb-1 text-ink-3">
-          {pp('canvasPreviewMissed', { count: missed })}
-        </p>
-      )}
       <p className="type-meta text-ink-3">{pp('keysHint')}</p>
     </div>
   )
@@ -281,10 +256,10 @@ export function CanvasPaletteSection() {
       )}
       {state.stored && current && (
         <div className="mt-1.5">
-          <Verdict r={current} groups={state.groups} where="current" />
+          <Verdict r={current} groups={state.groups} />
         </div>
       )}
-      <PaletteNotes unlabeled={state.unlabeled.length} last={last} />
+      <PaletteNotes unlabeled={state.unlabeledPanels} pending={state.pendingPanels} raster={state.rasterPanels} last={last} />
       <div className="mt-2">
         <Row label={pp('vision')}>
           <Select
@@ -357,9 +332,21 @@ function GroupRow({
   )
 }
 
-function PaletteNotes({ unlabeled, last }: { unlabeled: number; last: PaletteApplyResult | null }) {
+function PaletteNotes({
+  unlabeled,
+  pending,
+  raster,
+  last,
+}: {
+  unlabeled: number
+  pending: number
+  raster: number
+  last: PaletteApplyResult | null
+}) {
   const lines = [
     unlabeled > 0 ? pp('unlabeled', { count: unlabeled }) : null,
+    pending > 0 ? pp('pending', { count: pending }) : null,
+    raster > 0 ? pp('raster', { count: raster }) : null,
     last && last.skipped > 0 ? pp('skipped', { count: last.skipped }) : null,
     last && last.uncolored > 0 ? pp('uncolored', { count: last.uncolored }) : null,
   ].filter((x): x is string => !!x)

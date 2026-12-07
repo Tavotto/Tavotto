@@ -354,15 +354,19 @@ describe('弹层预览与色觉预览只改显示', () => {
     await act(async () => {
       q('[data-select-trigger]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(q('[data-palette-preview]')).not.toBeNull()
     expect(qa('[data-select-group]').map((e) => e.dataset.selectGroup)[0]).toBe('适合这张画布')
     // 每一套写出来源（右端、说明色）；键位提示一直在弹层底部
     expect(q('[data-palette-option="okabe-ito"] [data-palette-source]')?.textContent).toBeTruthy()
     expect(q('[data-palette-footer]')?.textContent).toContain('↑↓')
     const search = q<HTMLInputElement>('[data-select-search]')!
+    // 底部只有一行不随高亮项变的键位提示：↑↓ 时弹层不长不缩，列表不会跳
+    const footerBefore = q('[data-palette-footer]')!.outerHTML
     await act(async () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     })
+    expect(q('[data-palette-preview]')).toBeNull()
+    expect(q('[data-palette-footer]')!.outerHTML).toBe(footerBefore)
+    expect(q('[data-palette-footer]')!.querySelectorAll('li, [data-palette-dot]')).toHaveLength(0)
     expect(JSON.stringify(s().doc)).toBe(before)
     const activeId = q('[data-select-option][data-active]')!.getAttribute('data-select-option')!
     await act(async () => {
@@ -392,9 +396,9 @@ describe('弹层预览与色觉预览只改显示', () => {
     const plan = planPaletteSchemePreview(activeId)
     expect(plan.map((e) => e.panelId).sort()).toEqual(['A', 'B'])
     expect(plan.flatMap((e) => e.patches).every((p) => p.role === 'line' && p.prop === 'color')).toBe(true)
-    // 一张图没有可画的矢量 SVG：弹层据实说出来，不假装画上了
+    // 一张图没有可画的矢量 SVG：弹层里不再有会随之变高的说明，选用后才看得到
     await act(async () => markPalettePreviewUnavailable('B'))
-    expect(q('[data-palette-preview-missed]')?.textContent).toContain('2')
+    expect(q('[data-palette-preview-missed]')).toBeNull()
     await key('Escape')
     expect(palettePreviewGen('A')).toBe(0)
     expect(palettePreviewGen('B')).toBe(0)
@@ -430,6 +434,41 @@ describe('弹层预览与色觉预览只改显示', () => {
     expect(q('[data-palette-vision-hint]')).not.toBeNull()
     await act(async () => root.unmount())
     expect(useCvdPreviewStore.getState().vision).toBe('normal')
+  })
+})
+
+describe('多张图只换了一部分：没换的图要说出原因', () => {
+  it('系列没有图例名的图、还没画好的图、位图各说一句；有图例名的图照常换色', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    // C：线条没有显式 label（manifest 里没有 identity）；D：还没画出 manifest；E：位图
+    const noLabel = (m: Manifest): Manifest =>
+      ({
+        ...m,
+        elements: m.elements.map((e) => {
+          const { identity: _drop, ...rest } = e as ManifestElement & { identity?: string }
+          return rest as ManifestElement
+        }),
+      }) as Manifest
+    s().commit(literal('加图'), (d) => {
+      d.objects.push(
+        { ...panel('C') },
+        { ...panel('D') },
+        { ...panel('E'), fileId: 'E.png', fileKind: 'raster', script: null },
+      )
+    })
+    seedExactRender(panelOf('C'), noLabel(manifest(['x', 'y'])))
+    await mount(<CanvasPaletteSection />)
+    const st = canvasPaletteState(s().doc)
+    expect([st.unlabeledPanels, st.pendingPanels, st.rasterPanels]).toEqual([1, 1, 1])
+    const notes = q('[data-palette-notes]')?.textContent ?? ''
+    expect(notes).toContain('1 张图里的系列没有图例名')
+    expect(notes).toContain('1 张图还没有画好')
+    expect(notes).toContain('1 张图是位图')
+    applyPaletteScheme('okabe-ito')
+    expect(colorOf('A', 'axes_0.lines_0')).toBeTruthy()
+    expect(colorOf('B', 'axes_0.lines_0')).toBeTruthy()
+    expect(colorOf('C', 'axes_0.lines_0')).toBeUndefined()
   })
 })
 

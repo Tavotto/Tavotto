@@ -45,14 +45,24 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 export function canvasPaletteState(
   doc: FigureDocument,
   renders: Parameters<typeof structuralPanelManifest>[0] = useRenderStore.getState(),
-): Reconciled & { stored: boolean } {
+): Reconciled & { stored: boolean; unlabeledPanels: number; pendingPanels: number; rasterPanels: number } {
   const stored = readColorKeys(doc.colorKeys)
-  const series = collectSeries(panelsOf(doc), (p) => structuralPanelManifest(renders, p))
+  const panels = panelsOf(doc)
+  const series = collectSeries(panels, (p) => structuralPanelManifest(renders, p))
+  // 没进任何一组的图，各说一句原因：还没画好（暂时没有 manifest）、位图（本来就没有系列）、系列没有图例名
+  const noManifest = panels.filter((p) => !structuralPanelManifest(renders, p))
   const base = stored ?? emptyTable('')
   const rec = reconcile(base, series)
   // 还没建过表：按此刻的组挑首选方案（默认方案过得了就用它，ADR 0210 §八）
   const scheme = stored?.scheme || initialScheme(rec.groups.map((g) => g.slot))
-  return { ...rec, table: setScheme(rec.table, scheme), stored: !!stored }
+  return {
+    ...rec,
+    table: setScheme(rec.table, scheme),
+    stored: !!stored,
+    unlabeledPanels: new Set(rec.unlabeled.map((x) => x.panelId)).size,
+    pendingPanels: noManifest.filter((p) => p.fileKind !== 'raster').length,
+    rasterPanels: noManifest.filter((p) => p.fileKind === 'raster').length,
+  }
 }
 
 /** 应用结果：写了几条、有几条因为手改过而没动、有几组色数不够没上色 */
