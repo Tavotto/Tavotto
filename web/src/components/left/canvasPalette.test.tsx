@@ -331,6 +331,17 @@ describe('中性对照与合并只建议', () => {
   })
 })
 
+describe('组名里的数学写法', () => {
+  it('组名按图例项同一套显示（O$_2$ → O₂），不露出源码', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed({ labelsB: ['O$_2$ plasma', 'Control'] })
+    await mount(<CanvasPaletteSection />)
+    const names = qa('[data-palette-group]').map((g) => g.textContent ?? '')
+    expect(names.some((n) => n.includes('O₂ plasma'))).toBe(true)
+    expect(names.some((n) => n.includes('$'))).toBe(false)
+  })
+})
+
 describe('弹层预览与色觉预览只改显示', () => {
   it('↑↓ 只换底部预览，不写文档；回车才选用', async () => {
     localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
