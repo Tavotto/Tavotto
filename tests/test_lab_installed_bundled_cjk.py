@@ -234,5 +234,12 @@ def test_the_installed_worker_draws_chinese_with_the_bundled_noto(tmp_path):
         assert got["png_bytes"] > 1000
     finally:
         _uninstall(_installs())
+        # 卸载器从 %TEMP% 重新拉起自己、异步删卸载项：等它删完（最多 2 分钟）
+        for _ in range(240):
+            if not _installs():
+                break
+            time.sleep(0.5)
         shutil.rmtree(target, ignore_errors=True)
+        # 仍有本用例的卸载项而安装目录已不在：孤儿键，删掉（出门干净）；别人的不碰
+        _uninstall([e for e in _installs() if "pytest-of-" in e["InstallLocation"]])
     assert _installs() == [], "卸载后 HKCU 仍有 Tavotto 卸载项"
