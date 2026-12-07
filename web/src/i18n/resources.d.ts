@@ -661,7 +661,7 @@ export default interface Resources {
         "readAgain": "重新读取",
         "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
         "switchLabel": "候选画法",
-        "unreadable": "这个文件不是表格，读不了。"
+        "unreadable": "非表格文件，暂无法分析。"
       },
       "errorName": {
         "ci95": "95% 置信区间",

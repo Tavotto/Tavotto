@@ -382,7 +382,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await start()
     await open(1)
     expect(propose).not.toHaveBeenCalled()
-    expect(q('[data-studio-unreadable]')!.textContent).toBe('这个文件不是表格，读不了。')
+    expect(q('[data-studio-unreadable]')!.textContent).toBe('非表格文件，暂无法分析。')
     expect(q('[data-data-strip]')).toBeNull()
     expect(qa('[data-studio-file]')[1]!.querySelector('[data-tree-label], span')).not.toBeNull()
     overview.mockResolvedValue(ov({ fields: [{ name: 'name', kind: 'text', numeric: 0, text: 3, empty: 0, nan: 0, id_like: false }], preview_rows: [{ line: 2, cells: ['a'] }] }))
