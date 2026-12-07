@@ -4,7 +4,7 @@
 相关：[0138 TAF](0138-tavotto-ai-foundation.md)（§三 默认只改表现形式、§四 执行面不扩大、§五 1.0 登记）、
 [0147 内置执行器](0147-builtin-agent-runner.md) §一（`data_to_figure` 的工具集没有写文件工具）、
 [0143 生成可编辑版本](0143-convert-to-editable.md)。实施包：`docs/implementation/ai-foundation/02-architecture.md` §四。
-细则：`docs/rules/backend/ai-agent-bridge.md`「数据出图 v2 的画法配方」。
+细则：`docs/rules/backend/ai-data-figure.md`「数据出图 v2 的画法配方」。
 
 ## 问题
 

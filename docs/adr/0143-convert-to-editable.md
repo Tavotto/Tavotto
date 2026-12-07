@@ -407,7 +407,7 @@ savefig 收到已打开的流时再处理。已识别的构造调用同样在运
 Windows 上给 Codex 加 `windows.sandbox="unelevated"` 后命令能跑，但 Codex 自带的文件写入工具（file_change / apply_patch）在该沙盒里一律 `Failed to write file`（Lab run 20261102T055146Z-8fc66e，OpenAI 官方模型：读完源码与数据，写目标时 file_change 失败，按提示词停下，目标缺失）。
 决定：转换会话里目标文件**由 Tavotto 写**。Codex 经本次调用级 `-c mcp_servers.tavotto_convert.*`（所有平台，令牌只经环境变量名，工具免 Codex 审批，不写用户 `config.toml`）拉起 `tavotto fix-mcp --convert-id <会话>`，
 它只暴露一个工具 `write_conversion_target(content)`——**没有路径参数**，写的永远是候选工作区里那一个目标文件（`convertwrite.py`，≤ 2 MiB、原子写、会话令牌、会话结束即失效）。其余不变：写完之后的校验 / 采用流程原样；工具失败且目标缺失 = `agent_write_denied`。
-Claude Code 自带的 Write 不受该沙盒影响、内置执行器本来就由 Tavotto 写，都不加。细则与看护：`docs/rules/backend/ai-agent-bridge.md`「转换目标由 Tavotto 代写」。
+Claude Code 自带的 Write 不受该沙盒影响、内置执行器本来就由 Tavotto 写，都不加。细则与看护：`docs/rules/backend/ai-fixtools-ask-and-convert.md`「转换目标由 Tavotto 代写」。
 
 ## 修订（2026-11-08）：pathlib 布尔检查与改道读回使用同一视图
 

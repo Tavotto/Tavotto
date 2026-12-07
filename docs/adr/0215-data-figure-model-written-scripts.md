@@ -113,7 +113,7 @@ C 档不在第一期。
 
 - 0138 §四「数据出图 v1 因此不执行模型写的代码」、`docs/implementation/ai-foundation/04-security-model.md` §三的推论与 §九第 3 条「不把 safe worker 当成执行模型代码的沙盒」（本 ADR 不拿 safe worker 当沙盒，用的是候选目录 + 绊线 + 系统沙盒，但文字要对上）。
 - 0178 决定 1 与「不做：模型写 matplotlib」两处：改成「画图脚本仍出自模板；读取与整理可以由模型写（0215）」。
-- `docs/privacy.md`、`docs/1.0-release-readiness.md` §1.8、`docs/rules/backend/ai-agent-bridge.md` 数据出图一节。
+- `docs/privacy.md`、`docs/1.0-release-readiness.md` §1.8、`docs/rules/backend/ai-data-figure.md` 数据出图一节。
 - `agent_runner/__init__.py` 过时的模块说明（写着「还没有接进 ai_bridge」）。
 
 ## 维护者的裁决（2026-11-27）
