@@ -199,9 +199,10 @@ def test_the_installed_worker_draws_chinese_with_the_bundled_noto(tmp_path):
             },
         )
         # Lab 的汇总只留断言信息的开头：先放最后一行（真正的异常），再放尾巴
-        last = (run.stderr.strip().splitlines() or [""])[-1]
-        assert run.returncode == 0, f"{last} | {run.stderr[-3000:]}"
-        got = json.loads(run.stdout.strip().splitlines()[-1])
+        err, out = run.stderr or "", run.stdout or ""
+        last = (err.strip().splitlines() or [""])[-1]
+        assert run.returncode == 0, f"rc={run.returncode} {last} | out={out[-500:]} | {err[-2500:]}"
+        got = json.loads(out.strip().splitlines()[-1])
         print(json.dumps(got, ensure_ascii=False))
         fonts = Path(got["fonts_dir"])
         assert fonts.is_relative_to(inst) and fonts.parts[-2:] == ("resources", "fonts"), got
