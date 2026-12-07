@@ -3166,6 +3166,8 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
         + (f"; failed: {[s['step'] for s in bad]}" if bad else ""),
         "package": package,
         "from": frm,
+        # 只记录、不参与通过与否：PR 构建的包没有签名，发版前看这里是不是 Valid
+        "signature": authenticode(setup),
         "steps": steps,
     }
 
