@@ -1,3 +1,0 @@
-## Ranked dot plots can show several columns side by side
-
-When you ask Data to Figure for a name column and two or three value columns in the same unit, each name now gets one dot per column in a different colour, ordered by the first column you named, with a legend above the plot. With more than 30 names it is the horizontal ranked dot plot (20 highest shown by default, up to 30), and with 30 or fewer it is the vertical one. Previously only the last column was drawn and the others were silently dropped. Columns in different units, more than three columns, or tables with group or error columns keep the old behaviour.
