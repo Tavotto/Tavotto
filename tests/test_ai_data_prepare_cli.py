@@ -304,9 +304,10 @@ def test_the_approved_cli_privacy_sentence_is_verbatim_everywhere():
     root_dir = Path(__file__).resolve().parents[1]
     en = (
         "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent "
-        "through the subscription account you are signed in with to its model provider (OpenAI or Anthropic), which handles them under its own terms."
+        "through the subscription account you are signed in with to its model provider (OpenAI or Anthropic), which handles them under its own terms. "
+        "When you use a GPT subscription, it may also read other files on this computer."
     )
-    zh = "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。"
+    zh = "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。使用 GPT 订阅时，它还可能读取本机其他文件。"
     for lang, text in (("zh-CN", zh), ("en-US", en)):
         data = json.loads(
             (root_dir / f"web/src/i18n/locales/{lang}/ai.json").read_text(encoding="utf-8")

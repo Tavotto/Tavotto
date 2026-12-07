@@ -466,7 +466,9 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 - **管不到的（如实）**：模型的轮数与 token 在 CLI 里看不见——只有墙钟、工具层上限（试跑 / check 次数、数据原文与脚本输出累计量）和每轮 `MAX_TOOL_CALLS`（150）次工具调用有效；用量里 token 记 0（`usage_reported` 假）；订阅不按量计费，界面不显示花费。
 
 **五、隐私（用户 2026-12-07 已批，一字不改）**：整理经订阅登录发给 OpenAI / Anthropic 是一条**新的外发路径**。已批的 `dataFigureV2.privacy.send` / `sendHosted` 一字未动；新增 `dataFigureV2.privacy.sendCli`，**已批文字**（`PrivacyNote` 在 `prepare_connection_kind === 'cli'` 时用它；`docs/privacy.md`「Optional AI assistant」一节写了同一句英文，`tests/test_ai_data_prepare_cli.py` 逐字钉住 zh / en / privacy.md 三处）：
-> 你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。
+> 你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。使用 GPT 订阅时，它还可能读取本机其他文件。
+
+**2026-12-08 补一句（用户选 C）**：上一节「真机核对」查出 Codex 只读沙盒拦写不拦读。用户 12-08 对「怎么处理」答「2 C」：**功能保持现状**（`auto` 顺延、Codex 与 Claude Code 两种订阅都能用于整理，不加读取限制），**只改隐私说明**——在上面已批句末尾接上用户认可的半句「使用 GPT 订阅时，它还可能读取本机其他文件。」，原句一字未动。英文对应句："When you use a GPT subscription, it may also read other files on this computer." zh / en / `docs/privacy.md` 三处逐字一致，由 `tests/test_ai_data_prepare_cli.py` 钉住。
 
 **六、1.0 豁免**：`docs/1.0-release-readiness.md` §1.8 中 0215 那一行已登记「用户 12-07 同意：订阅也用于整理，auto 顺延」。
 
