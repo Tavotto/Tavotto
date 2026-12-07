@@ -740,40 +740,18 @@ function Route({ stations, station, finished, results }: { stations: readonly St
   const [bar, setBar] = useState<{ left: number; top: number; width: number } | null>(null)
   // 结果行整排出或整排不出：任一行在自己那段宽度里放不下（会被截成半个词）就整排都不出，不截字
   const [resultsFit, setResultsFit] = useState(true)
-  // 站名条是和品牌并在一行、还是另起一行：按它最宽的样子（每个站名都带对勾、都粗一档，量一份看不见的影子）定，
-  // 不按此刻这一站的样子定——窗口与语言不变时每一站排法都一样，切站时标题不跳（12-03 晚：英文 1280 下出图站一行、助手站两行）
-  const ghost = useRef<HTMLOListElement>(null)
-  const [ownLine, setOwnLine] = useState(false)
-  useLayoutEffect(() => {
-    const row = host.current?.parentElement
-    const decide = () => {
-      const brand = row?.firstElementChild as HTMLElement | null
-      const g = ghost.current
-      if (!row || !brand || !g || row.clientWidth === 0) return
-      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
-      setOwnLine(brand.offsetWidth + gap + g.scrollWidth > row.clientWidth)
-    }
-    decide()
-    const ro = typeof ResizeObserver === 'undefined' || !row ? null : new ResizeObserver(decide)
-    if (row) ro?.observe(row)
-    document.fonts?.addEventListener?.('loadingdone', decide)
-    return () => {
-      ro?.disconnect()
-      document.fonts?.removeEventListener?.('loadingdone', decide)
-    }
-  }, [stations])
   const cur = finished ? stations.length : stations.indexOf(station)
   const shown = (s: Station, i: number) => (i < cur ? (results[s] ?? null) : null)
   const key = stations.map((s, i) => shown(s, i) ?? '').join('|')
   useLayoutEffect(() => {
     const measure = () => {
       if (finished) return setBar(null)
-      const el = host.current?.querySelector<HTMLElement>(`[data-story-station="${station}"] [data-story-station-name]`)
+      const el = host.current?.querySelector<HTMLElement>(`[data-story-station="${station}"] [data-story-station-name]`)?.closest("li")
       const box = host.current?.getBoundingClientRect()
       const r = el?.getBoundingClientRect()
       // 左栏在大屏上整体放大（CSS zoom）：量到的是放大后的屏幕像素，短横和结果行用的是放大前的 CSS 像素，按比例换回去
       const z = host.current && box && host.current.offsetWidth > 0 ? box.width / host.current.offsetWidth : 1
-      if (r && box) setBar({ left: (r.left - box.left) / z, top: (r.bottom - box.top) / z + 7, width: r.width / z })
+      if (r && box) setBar({ left: (r.left - box.left) / z, top: (r.top - box.top) / z, width: r.width / z })
       // 没有布局（宽度量出来是 0）时不限宽、不藏
       if (box && box.width > 0) {
         // 结果行可以一直伸到下一处也有结果的站名之前：没有结果的站（如「打开」）把下面那段宽度让出来
@@ -802,32 +780,22 @@ function Route({ stations, station, finished, results }: { stations: readonly St
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
     <>
-    {/* 影子：每个站名都带对勾、都粗一档的样子，看不见、不占位，只用来量最宽时的天然宽度 */}
-    <ol ref={ghost} aria-hidden data-story-route-ghost="" className="pointer-events-none invisible absolute top-0 left-0 flex h-0 max-w-0 overflow-hidden text-sm whitespace-nowrap">
-      {stations.map((s, i) => (
-        <li key={s} className="flex items-center font-medium">
-          {i > 0 && <span className="mx-1.5 w-2" />}
-          <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} />
-          {t(STATION_LABEL[s])}
-        </li>
-      ))}
-    </ol>
     <ol
       ref={host}
       data-story-route={station}
-      data-story-route-own-line={ownLine || undefined}
       aria-label={t('onboarding.story.routeLabel')}
-      className={cn('relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-[1_1_auto] items-start pb-7 text-sm whitespace-nowrap', ownLine && 'basis-full')}
+      // 胶囊选项卡样式（12-07 用户定）：灰槽 + 当前站一枚白色滑块（与右栏分段页签同一套 bg-surface-hover / bg-thumb / shadow-thumb，形状全圆角）；
+      // 放得下时各格等宽（站名带不带对勾格宽都不变），放不下（英文窄左栏）时每格至少是自己站名的宽度、不压字；固定在品牌下另起一行，切站不跳。站名条只表示进度，不可点
+      className="relative mt-1 mb-6 grid max-w-[36rem] min-w-[17.5rem] basis-full auto-cols-[minmax(max-content,1fr)] grid-flow-col items-start self-start rounded-full bg-surface-hover p-0.5 text-sm whitespace-nowrap"
     >
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
         const result = shown(s, i)
         return (
-          <li key={s} className={cn('relative flex items-start', i > 0 && 'flex-1')} data-story-station={s} data-state={past ? 'done' : now ? 'current' : 'todo'} aria-current={now ? 'step' : undefined}>
-            {i > 0 && <span aria-hidden className={cn('mx-1.5 mt-[9px] h-px min-w-2 flex-1 transition-colors duration-slow', i <= cur ? 'bg-ink-3' : 'bg-border-strong')} />}
-            <span className="relative flex min-w-0 flex-col">
-              <span data-story-station-name="" className={cn('flex items-center gap-0.5 transition-colors duration-slow', now ? 'font-medium text-ink' : past ? 'text-ink-2' : 'text-(--story-todo)')}>
+          <li key={s} className="relative z-[1] flex items-start justify-center" data-story-station={s} data-state={past ? 'done' : now ? 'current' : 'todo'} aria-current={now ? 'step' : undefined}>
+            <span className="relative flex min-w-0 flex-col items-center">
+              <span data-story-station-name="" className={cn('flex h-7 items-center gap-0.5 px-2.5 transition-colors duration-slow', now ? 'font-medium text-ink' : past ? 'text-ink-2' : 'text-(--story-todo)')}>
                 {past && <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="text-ink-3" />}
                 {t(STATION_LABEL[s])}
               </span>
@@ -849,7 +817,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
           </li>
         )
       })}
-      {bar && <span aria-hidden data-story-route-bar="" className="absolute h-[1.5px] rounded-full bg-ink" style={{ left: bar.left, top: bar.top, width: bar.width }} />}
+      {bar && <span aria-hidden data-story-route-bar="" className="absolute h-7 rounded-full bg-thumb shadow-thumb" style={{ left: bar.left, top: bar.top, width: bar.width }} />}
     </ol>
     </>
   )
