@@ -1019,6 +1019,96 @@ def test_svg_lookalikes_stay_silent(tmp_path, body):
     assert rasterhint.detect(tmp_path, "make.py", "project", run_started_at=START) is None
 
 
+#: 照片当底图嵌进手写 SVG：`Image.open` → `.save` 进内存缓冲 → base64 → 拼 `<svg` 文本写成 `.svg`（反馈包 TVD-E0EH）。
+#: 存进 `io.BytesIO` 没有写出任何图片文件，不能算「别的库在存图」把手写 SVG 提示挡掉
+SVG_EMBEDS_PHOTO = """
+    import base64, io
+    from pathlib import Path
+    from PIL import Image
+
+    def encode(src):
+        img = Image.open(src).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    def make(src, dst):
+        data = encode(src)
+        parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">',
+                 f'<image href="data:image/jpeg;base64,{data}" width="10" height="10"/>', "</svg>"]
+        Path(dst).write_text("\\n".join(parts), encoding="utf-8")
+
+    make("photo.jpg", Path.home() / "out.svg")
+"""
+
+SVG_EMBEDS_PHOTO_WITH = """
+    import base64
+    from io import BytesIO
+    from PIL import Image
+
+    def encode(src):
+        with BytesIO() as buf:
+            Image.open(src).save(buf, "PNG")
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    with open("out.svg", "w", encoding="utf-8") as fh:
+        fh.write(f'<svg><image href="data:image/png;base64,{encode("a.jpg")}"/></svg>')
+"""
+
+
+@pytest.mark.parametrize(
+    "body", [SVG_EMBEDS_PHOTO, SVG_EMBEDS_PHOTO_WITH], ids=["assigned_buffer", "with_buffer"]
+)
+@pytest.mark.parametrize("mode", ["project", "sandbox"])
+def test_hand_written_svg_embedding_a_photo_through_an_in_memory_buffer_gets_the_svg_hint(
+    tmp_path, body, mode
+):
+    _write(tmp_path, "make.py", body)
+    box = tmp_path / "box"
+    box.mkdir()
+    hint = rasterhint.detect(tmp_path, "make.py", mode, run_started_at=START, sandbox_dir=str(box))
+    assert hint == {"kind": "raster_script", "library": "svg", "in_project": False, "path": None}
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "buf",  # 形参：来历不明，可能是文件路径
+        "name",  # 变量（字符串）
+        "'photo.png'",  # 字面量图片路径
+    ],
+)
+def test_pillow_saves_that_may_hit_a_file_still_block_the_svg_hint(tmp_path, target):
+    body = f"""
+    import io
+    from pathlib import Path
+    from PIL import Image
+
+    def encode(src, buf):
+        name = src + ".png"
+        Image.open(src).save({target}, "PNG")
+
+    Path("out.svg").write_text('<svg width="1"></svg>')
+    """
+    _write(tmp_path, "make.py", body)
+    assert rasterhint.detect(tmp_path, "make.py", "project", run_started_at=START) is None
+
+
+def test_saving_into_a_name_rebound_after_the_buffer_counts_as_a_save(tmp_path):
+    body = """
+    import io
+    from pathlib import Path
+    from PIL import Image
+
+    out = io.BytesIO()
+    out = "photo.png"
+    Image.open("a.jpg").save(out)
+    Path("out.svg").write_text('<svg width="1"></svg>')
+    """
+    _write(tmp_path, "make.py", body)
+    assert rasterhint.detect(tmp_path, "make.py", "project", run_started_at=START) is None
+
+
 def test_hand_written_svg_with_dynamic_imports_stays_silent(tmp_path):
     _write(
         tmp_path,

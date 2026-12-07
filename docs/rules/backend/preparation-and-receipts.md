@@ -271,7 +271,7 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
   ②的库归属只看「输出路径运行时才定」的那几处保存（字面量路径已逐个核过）、且扩展名为该库所认：候选库唯一才给，多库都可能（如未调用的 Pillow helper + plotly 都写 PNG）就不说；plotly 的 `to_image` 返回字节不写文件，不算存图调用。`path` 是能确定的输出文件（供「打开素材」定位 / 后续「生成可编辑版本」），不在项目里或判不出为 `null`。
   只是提示：不改 `outcome` / `facts`，不改捕获。界面一句话 + 主按钮「打开素材库」（现成入口），原因说明折叠在详情；库名映射 `preparationText.RASTER_LIBRARY_NAME` 与 `rasterhint.LIBRARIES` 同源。
   **Pillow 例外（ADR 0143 修订 2026-10-23）**：上面的“硬条件 / import matplotlib 即沉默”只管文件证据路径；AST 能证明是 Pillow 画图脚本（`ImageDraw.Draw` 对象上的绘制调用，或 `Image.new` 之后 `.save` / `.show`）时，没有文件证据也给 hint（`path: null`、`in_project: false`），同时 import matplotlib 只认强证据（绘制调用）。其它库不变。
-  **手写 SVG（ADR 0143 修订 2026-11-01）**：不用画图库、源码有 `<svg` 字面量且有往 `.svg`（或判不出扩展名的路径）写文本的调用，无 matplotlib / 别的库存图 / 动态 import → `library: svg`、`path: null`，不要求文件证据。
+  **手写 SVG（ADR 0143 修订 2026-11-01）**：不用画图库、源码有 `<svg` 字面量且有往 `.svg`（或判不出扩展名的路径）写文本的调用，无 matplotlib / 别的库存图 / 动态 import → `library: svg`、`path: null`，不要求文件证据。存进能证明是内存缓冲的目标（`io.BytesIO()` 直接调用，或同作用域在前最近一次绑定成它的名字 / with-as）不算存图——照片 `Image.save` 进缓冲再 base64 嵌进 SVG 的脚本照样给 svg 提示（反馈包 TVD-E0EH）；形参、来历不明的变量仍算。
   **只复制现成图片（反馈包 TVD-537W，2026-11-10）**：不画图、只把现成 PDF / PNG 复制成成品的交付脚本 → `{"kind": "copied_images", "in_project": true, "path": …}`（没有 `library`）。
   条件：无 matplotlib 家族、无任何存图 / Pillow 画图 / 写 SVG 调用、无动态 import，有 `shutil.copy*` / `copyfileobj` / `copytree` / `move` 或 `x.write_bytes(y.read_bytes())`，
   且②的素材盘点里有本次新写的图片——时间取 mtime 与复制改不回去的那个时间的较大者（POSIX `st_ctime`；Windows `st_birthtime`，3.10 / 3.11 没有它时用当时就是创建时间的 `st_ctime`；`copy2` 覆盖已有文件时看不出就不说）。

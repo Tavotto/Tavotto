@@ -34,7 +34,8 @@
   这两个库在动态 import 下仍可提示（ADR 0139 修订 2026-10-21）。
 * **手写 SVG（ADR 0143 修订 2026-11-01）**：不 import 任何画图库、源码里有 SVG 标记（字符串字面量含 `<svg`）且有往
   `.svg`（或运行时才定的路径）写文本的调用（内置 `open` / `io.open` / `codecs.open` 的写模式、`.write_text` / `.write_bytes`）
-  → `library: "svg"`，`path: null`、`in_project: false`。没有文件证据也说：safe 档项目模式下这次写入本来就被守卫拦了，
+  → `library: "svg"`，`path: null`、`in_project: false`。把照片 `Image.save` 进 `io.BytesIO` 再 base64 嵌进 SVG 的脚本同样算：
+  存进能证明是内存缓冲的目标不是「存图」（反馈包 TVD-E0EH）。没有文件证据也说：safe 档项目模式下这次写入本来就被守卫拦了，
   磁盘上不会有文件；AST 两条同时成立 + 运行事实「没捕获到 Figure」才说。有 matplotlib 家族、有别的库在存图、动态 import、
   看不全一律沉默。
 * **只复制现成图片（反馈包 TVD-537W）**：不画图、只把现成的 PDF / PNG 复制成成品的交付脚本——没有 matplotlib 家族、没有任何
@@ -383,6 +384,8 @@ class _FileScan(ast.NodeVisitor):
             full = self._resolve(func)
             if full is not None and full in _SAVE_FUNCS:
                 pos = _FUNC_FILE_POS.get(full, 0)
+                if self._into_memory(call, pos):
+                    continue
                 if _path_arg_is_image(call, _exts_of(_SAVE_FUNCS[full]), pos):
                     self.saves.append((_SAVE_FUNCS[full], _literal_path(call, pos)))
                 continue
@@ -392,9 +395,21 @@ class _FileScan(ast.NodeVisitor):
             if (
                 needs in self.imports_tops
                 and not self._receiver_is_foreign_module(func.value, tops)
+                and not self._into_memory(call)
                 and _path_arg_is_image(call, _exts_of(lib))
             ):
                 self.saves.append((lib, _literal_path(call)))
+
+    def _into_memory(self, call: ast.Call, pos: int | None = 0) -> bool:
+        """保存目标能证明是内存缓冲（`io.BytesIO()` 直接调用，或同作用域、在前、最近一次绑定成它的名字 / with-as）：
+        `im.save(buf, format="JPEG")` 再 base64 嵌进手写 SVG 的脚本没有写出任何图片文件，不算存图（反馈包 TVD-E0EH）。
+        形参、来历不明的变量照旧按「可能是图片文件」算。"""
+        node = _path_arg(call, pos)
+        if node is None:
+            return False
+        if isinstance(node, ast.Call):
+            return self._resolve(node.func) in _MEMORY_BUFFERS
+        return self._bound_to(node, call, _MEMORY_BUFFERS)
 
     def _receiver_is_foreign_module(self, value: ast.expr, own_tops: frozenset[str]) -> bool:
         """`np.save` / `torch.save` / `joblib.dump` 之类：接收者是 import 进来的、不属于该库（`own_tops`）的名字。"""
@@ -405,6 +420,9 @@ class _FileScan(ast.NodeVisitor):
             return _top(self.bound[cur.id]) not in own_tops
         return False
 
+
+#: 内存缓冲：存进它不落盘（`io.BytesIO` 是 Pillow / imageio / plotly 写字节的常见目标）
+_MEMORY_BUFFERS = frozenset({"io.BytesIO", "io.StringIO"})
 
 #: 函数形式里「输出文件」不是第一个位置参数的：`plotly.io.write_image(fig, file, ...)` 的 `file` 是第二个；
 #: `to_image` 不在表里：它返回字节、不写文件，登记它会让任何新图被安到 plotly 头上（Codex #1271）。表外一律第一个。
