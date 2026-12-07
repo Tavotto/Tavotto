@@ -30,6 +30,7 @@ import { Section } from '../ui/Field'
 import { Select, type SelectOption } from '../ui/Select'
 import { SearchSelect } from '../ui/SearchSelect'
 import { STYLE_ROW_GRID } from './styleRowParts'
+import { displayLabel } from '../inspector/roles/mathtext'
 
 const pp = (key: string, values?: Record<string, unknown>) =>
   translate(`palettePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -52,8 +53,8 @@ function verdictText(r: RankedPalette, groups: readonly ColorGroup[]): string {
   if (r.fits) return pp('verdictFits', { de })
   return pp('verdictClash', {
     vision: VISION_LABEL[r.closest.vision](),
-    a: groups[r.closest.i]?.name || pp('unnamed'),
-    b: groups[r.closest.j]?.name || pp('unnamed'),
+    a: displayLabel(groups[r.closest.i]?.name ?? '') || pp('unnamed'),
+    b: displayLabel(groups[r.closest.j]?.name ?? '') || pp('unnamed'),
     de,
   })
 }
@@ -185,7 +186,7 @@ export function CanvasPaletteSection() {
       const ok = await askConfirm({
         title: pm('mergeTitle'),
         body: pm('mergeBody', {
-          names: [...new Set(state.merges.map((m) => m.name))].join(pp('nameSep')),
+          names: [...new Set(state.merges.map((m) => displayLabel(m.name)))].join(pp('nameSep')),
           count: state.merges.length,
         }),
         confirmLabel: pm('mergeConfirm'),
@@ -209,7 +210,7 @@ export function CanvasPaletteSection() {
             {state.groups.map((g, i) => (
               <li key={g.key} className="flex min-w-0 items-center gap-1 text-xs text-ink-2">
                 <GroupDot color={preview.colors[i] ?? null} />
-                <span className="max-w-24 truncate">{g.name || pp('unnamed')}</span>
+                <span className="max-w-24 truncate">{displayLabel(g.name) || pp('unnamed')}</span>
               </li>
             ))}
           </ul>
@@ -319,7 +320,7 @@ function GroupRow({
   const neutral = group.slot === 'neutral'
   let action: { label: string; run: () => void } | null = null
   if (editable && mergeInto) {
-    action = { label: pp('mergeInto', { name: mergeInto.name }), run: () => mergePaletteGroups(mergeInto.into, mergeInto.from) }
+    action = { label: pp('mergeInto', { name: displayLabel(mergeInto.name) }), run: () => mergePaletteGroups(mergeInto.into, mergeInto.from) }
   } else if (editable && group.suggestNeutral) {
     action = { label: pp('useNeutral'), run: () => setPaletteGroupNeutral(group.key, true) }
   } else if (editable && neutral) {
@@ -328,8 +329,8 @@ function GroupRow({
   return (
     <li data-palette-group={group.key} className="group/row flex h-7 min-w-0 items-center gap-2">
       <GroupDot color={color} />
-      <span className="min-w-0 truncate text-sm" title={group.name}>
-        {group.name || <span className="text-ink-3">{pp('unnamed')}</span>}
+      <span className="min-w-0 truncate text-sm" title={displayLabel(group.name)}>
+        {displayLabel(group.name) || <span className="text-ink-3">{pp('unnamed')}</span>}
       </span>
       {neutral && (
         <span data-palette-neutral className="shrink-0 text-xs text-ink-3">
