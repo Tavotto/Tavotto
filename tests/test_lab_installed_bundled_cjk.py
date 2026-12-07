@@ -162,12 +162,12 @@ def _uninstall(entries: list[dict]) -> None:
 def test_the_installed_worker_draws_chinese_with_the_bundled_noto(tmp_path):
     setup = _staged_setup()
     if setup is None:
-        pytest.skip(f"{PACKAGES} 里没有放好的安装包（{SETUP_GLOB} + 纯散列 .sha256）")
+        pytest.fail(f"{PACKAGES} 里没有放好的安装包（{SETUP_GLOB} + 纯散列 .sha256）")
     # 本用例自己上一次没卸干净的（装在本用例的 tmp_path 里，目录名带用例名）先卸掉；别人的装机一律不碰
     _uninstall([e for e in _installs() if "test_the_installed_worker" in e["InstallLocation"]])
     others = _installs()
     if others:
-        pytest.skip(f"这台机器上已经装着 Tavotto：不覆盖别人的装机 {others}")
+        pytest.fail(f"已装着 Tavotto（未动）：{others}")
     target = tmp_path / "app"
     try:
         proc = subprocess.run([str(setup), "/S", f"/D={target}"], capture_output=True, timeout=900)
