@@ -230,7 +230,7 @@ Windows 安装包启用签名后用维护者的 Certum 代码签名证书签名�
 
 ## 参与开发
 
-欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。报 bug 时，**设置 → 隐私、诊断与 About → 下载诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
+欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。报 bug 时，**设置 → 隐私、诊断与 About → 下载诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
 
 **贡献者：从源码开发。** 这条路只用于修改 Tavotto 本身，不是普通安装失败后的退路（构建界面需要 node 和 pnpm）：
 
@@ -267,7 +267,7 @@ Tavotto 免费开源，由一个人维护。如果它帮你省了时间，可以
 
 贡献按 Tavotto 贡献者许可协议（CLA）接受：**你保留自己贡献的著作权**，同时授权项目在社区版许可证下继续分发它，并在适用时按另行约定的商业条款分发。Tavotto 的著作权人可以提供另行授权的版本。
 
-见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/legal/](docs/legal/)。
+首次提交 PR 时，CI 会提示你到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署个人 CLA（经著作权人联署后生效）。企业贡献及其他详情见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/legal/](docs/legal/)。
 
 ### 商标
 

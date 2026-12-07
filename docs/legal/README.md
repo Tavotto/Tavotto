@@ -50,12 +50,12 @@ Also: [`LICENSE`](../../LICENSE), [`TRADEMARKS.md`](../../TRADEMARKS.md) and
 | | |
 |---|---|
 | Community licence | **AGPL-3.0-only**, unchanged, and staying that way |
-| Rights baseline | **422/423** commits reachable from the audited baseline come from one rights holder; **no external human contribution**; no third-party source copied in |
+| Rights baseline | At the audited baseline: **422/423** commits reachable from that baseline come from one rights holder; **no external human contribution**; no third-party source copied in |
 | CLA model | Contributor **keeps copyright**; Tavotto gets a sublicensable licence + the right to offer separately licensed editions |
 | Rights holder | **Jiaqi Wan**, a natural person, under **Hong Kong SAR** law, contactable at <support@tavotto.com>. No company involved; none was required. |
-| CLA status | **`1.0` — final and signable.** No signature provider connected yet (deliberate: zero external contributions to date). |
-| Signature authority | **The provider.** The repository stores no signer data. |
-| CI enforcement | **Live.** `cla-check` feeds the existing `CI fast gate`; no fourth required context added |
+| CLA status | **`1.0` — final and signable.** Online signing is live at [https://cla.tavotto.com](https://cla.tavotto.com) (`tavotto-cla-v1`, [ADR 0172](../adr/0172-cla-live-eligibility.md)); Individual CLA signatures take effect once countersigned by the rights holder. Corporate CLAs are handled manually. |
+| Signature authority | **The signing service ([https://cla.tavotto.com](https://cla.tavotto.com)).** The repository stores no signer data. The exemption list in [`.github/cla-policy.json`](../../.github/cla-policy.json) (by immutable GitHub account ID) covers only the rights holder, two bots (Dependabot, GitHub Actions), and prior countersigned paper agreements ([ADR 0183](../adr/0183-cla-paper-signatures-as-exemptions.md), `countersigned_paper`); no new paper agreements are added. |
+| CI enforcement | **Live.** `cla-check` queries the signing service on every PR and merge group, and feeds the existing `CI fast gate` without adding a new required check. Fails closed if the service is unreachable; reads policy and agreement texts from the default branch. |
 | Trademark | **Tavotto™**, unregistered. ® is not used and CI fails if it appears |
 | Proprietary-edition readiness | **`READY_WITH_BLOCKERS`** at the audited baseline — the one dependency blocker (**PyMuPDF**) left the runtime closure on 2026-09-22 (ADR 0072; addendum in the audit); the status is not re-declared until the audit is re-baselined and reviewed. Governance items stand |
 
