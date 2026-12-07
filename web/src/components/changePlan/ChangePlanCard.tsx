@@ -5,6 +5,7 @@ import { DATA_DECLINED, wantsCanvasAnnotation, canUndoApplied, declinedGroups, i
 import { useDocumentStore } from '@/store/documentStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { apiUrlFor } from '@/lib/session'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../ai/Markdown'
 import { Card } from '../ui/Card'
@@ -337,6 +338,9 @@ function SourceDiffersCard({ entry }: { entry: PlanEntry }) {
           onRunScript={() => {
             if (!scriptName) return regenerate()
             setRunning(true)
+            // 发起时记下这张卡与项目：脚本跑的时候卡可能已收起、换了项目，续走只认「还是这一张卡」
+            const guard = captureProjectEpoch()
+            const planId = entry.planId
             // 跑完（成败都一样）再生成：跑失败时图文件没变，再生成会回到这张选择卡，不会卡住
             void useScriptRunStore
               .getState()
@@ -344,6 +348,8 @@ function SourceDiffersCard({ entry }: { entry: PlanEntry }) {
               .catch(() => undefined)
               .finally(() => {
                 setRunning(false)
+                const cur = useChangePlanStore.getState().entries[entry.key]
+                if (!guard.still() || !cur || cur.planId !== planId || cur.failure?.code !== 'change_plan_source_differs') return
                 regenerate()
               })
           }}

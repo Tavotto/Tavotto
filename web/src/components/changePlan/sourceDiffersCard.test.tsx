@@ -127,6 +127,28 @@ it('「先运行脚本更新图文件」：走现有重新运行（脚本名取�
   expect(run.mock.invocationCallOrder[0]).toBeLessThan(createPlan.mock.invocationCallOrder[0])
 })
 
+it('脚本还在跑时收起了卡：跑完不再生成', async () => {
+  let finish!: () => void
+  const run = vi.fn().mockReturnValue(new Promise<void>((r) => (finish = r)))
+  useScriptRunStore.setState({ run: run as never })
+  await show()
+  await act(async () => q('[data-source-differs-run-script]')!.click())
+  act(() => useChangePlanStore.getState().dismiss('r1'))
+  await act(async () => finish())
+  expect(createPlan).not.toHaveBeenCalled()
+})
+
+it('脚本还在跑时卡被另一张换掉了：跑完不再替旧卡生成', async () => {
+  let finish!: () => void
+  const run = vi.fn().mockReturnValue(new Promise<void>((r) => (finish = r)))
+  useScriptRunStore.setState({ run: run as never })
+  await show()
+  await act(async () => q('[data-source-differs-run-script]')!.click())
+  act(() => useChangePlanStore.setState((s) => ({ entries: { r1: { ...s.entries.r1, planId: 'c'.repeat(24) } } })))
+  await act(async () => finish())
+  expect(createPlan).not.toHaveBeenCalled()
+})
+
 it('收起：不发请求', async () => {
   await show()
   await act(async () => q('[data-change-plan-dismiss]')!.click())

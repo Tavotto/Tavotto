@@ -33,6 +33,7 @@ import {
 import { i18n } from '@/i18n'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { buildReviewRender } from '@/lib/reviewRender'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { sameTarget } from '@/lib/reviewTarget'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 
@@ -353,8 +354,13 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     runSourceScript: async () => {
       const d = get().sourceDiffers
       if (!d) return
+      // 发起时记下「这一次」：脚本跑的时候用户可能关了对话框、换了图或换了项目；`retry()` 读的是当前 store，
+      // 不核对就会把另一张图 / 另一个项目的内容未经确认上传（`genToken` 在关窗 / 换目标 / 换发起时都会前进）
+      const token = genToken
+      const guard = captureProjectEpoch()
       // 复用现有的重新运行入口；成败都再发起一次——跑失败时图文件没变，会回到这张选择卡，不会卡住
       await useScriptRunStore.getState().run(d.script_name).catch(() => undefined)
+      if (token !== genToken || !guard.still() || get().sourceDiffers !== d) return
       await get().retry()
     },
     dismissSourceDiffers: () => set({ sourceDiffers: null }),
