@@ -141,6 +141,12 @@ const editabilityLabel = (v: AssetEditabilityFilter) =>
           : 'editabilityAll',
   )
 
+/**
+ * 素材网格一批画多少张卡：真实文件夹里可能有上千张图（整个文件夹连成项目、里面带着打包好的程序与图片目录），
+ * 一次全画在 WebKit 里是几十秒的排版（每张缩略图载入又触发整栏重排），整个窗口卡死。一批约两屏，滚到底附近接着画。
+ */
+const CARD_BATCH = 60
+
 export function AssetBrowser() {
   const panels = useAssetStore((s) => s.panels)
   const viewScope = useAssetStore((s) => s.viewScope)
@@ -363,11 +369,48 @@ export function AssetBrowser() {
     if (activeId && !items.some((it) => itemId(it) === activeId)) setActiveId(null)
   }, [items, activeId])
 
+  // 分批画卡（几百上千张图的文件夹整栏一次画完会把主线程卡住几十秒，见 `CARD_BATCH`）：先画一批，列表底下的哨兵
+  // 进视口附近再接着画下一批；选中 / 键盘走到的那张总在已画的范围里。筛选条件变了从头画
+  const [cardLimit, setCardLimit] = useState(CARD_BATCH)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useEffect(() => setCardLimit(CARD_BATCH), [query, filters, viewScope])
+  const activeIndex = activeId ? items.findIndex((it) => itemId(it) === activeId) : -1
+  const shownCount = Math.min(items.length, Math.max(cardLimit, activeIndex + 1))
+  const shownItems = shownCount < items.length ? items.slice(0, shownCount) : items
+  const moreCards = shownCount < items.length
+  // 用滚动位置判断而不是 IntersectionObserver：网格下面还有「用不了的文件」与脚本区，一下滚到底会越过哨兵，
+  // 观察者只报「进 / 出」的变化，从视口下方直接跳到上方不报；这里哨兵在可视区底边以下 600px 之内或已在上方都接着画
+  useEffect(() => {
+    const el = sentinelRef.current
+    const scroller = scrollRef.current
+    if (!el || !scroller || !moreCards) return
+    let raf = 0
+    const check = () => {
+      raf = 0
+      if (el.getBoundingClientRect().top < scroller.getBoundingClientRect().bottom + 600)
+        setCardLimit((n) => Math.max(n, shownCount) + CARD_BATCH)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(check)
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    onScroll()
+    return () => {
+      scroller.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [moreCards, shownCount])
+
   const focusCard = (id: string) => {
     setActiveId(id)
-    gridRef.current
-      ?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)
-      ?.focus({ preventScroll: false })
+    const focusNow = () => {
+      const el = gridRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)
+      el?.focus({ preventScroll: false })
+      return !!el
+    }
+    // 走到还没画的那一批：先让它画出来（activeIndex 撑大已画范围），下一帧再聚焦
+    if (!focusNow()) requestAnimationFrame(() => void focusNow())
   }
 
   const move = (from: string, delta: number) => {
@@ -521,7 +564,7 @@ export function AssetBrowser() {
         </p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {/* ---- 图：FileAsset + RuntimeFigureAsset ---- */}
         {/* 「图」与「脚本」是同级的两个区，同一副可折叠区头（左栏审计 L06，拍板取 a）；
             图默认展开、带计数 */}
@@ -610,7 +653,7 @@ export function AssetBrowser() {
               className="grid gap-2"
               style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
             >
-              {items.map((it) =>
+              {shownItems.map((it) =>
                 it.kind === 'file' ? (
                   <AssetCard
                     key={it.panel.id}
@@ -645,6 +688,8 @@ export function AssetBrowser() {
               )}
             </ul>
           )}
+          {/* 下一批的哨兵：不占可见空间、不进读屏（listbox 里只放 option） */}
+          {moreCards && <div ref={sentinelRef} aria-hidden data-asset-more="" className="h-px" />}
 
           {/* 选中的图旁边有同名 R / MATLAB 脚本（后端报的 `foreign_source`）：一句话 + 一个主按钮，走主页那张卡的同一个转换入口。
               在 listbox 之外（option 里不许再嵌可 Tab 的控件） */}
