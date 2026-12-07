@@ -587,11 +587,11 @@ def test_too_many_tool_calls_end_the_round_as_budget(root, box, monkeypatch):
     job = run(root, box, plan)
     p = ps.SESSIONS.public(job)
     assert p["state"] == "failed" and p["reason"] == "budget"
-    assert [r["is_error"] for r in results(box) if r.get("name") == "list_dir"][3:] == [
-        True,
-        True,
-        True,
-    ]
+    errs = [r["is_error"] for r in results(box) if r.get("name") == "list_dir"]
+    # 前 3 次放行；超次数那一刻本轮就收尾、结束 CLI，之后被拒的调用 CLI 来不来得及记下是时序问题（CI 上见过一条都没记下），
+    # 所以只断言「记下来的超额调用全被拒」，不断言条数
+    assert errs[:3] == [False, False, False]
+    assert all(errs[3:])
 
 
 @pytest.mark.parametrize(
