@@ -462,6 +462,7 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 - **`finish` / `ask_user` 通过的那次调用在 `tool_lock` 里把本轮关门**，之后迟到的任何调用（含 `edit_file`）一律拒——否则迟到的写会改掉已核过的字节。取消、超时、工具调用超次数同样在同一把锁里先于执行判断。
 - 取消 / 超时 / 收尾：只结束**自己起的**那个进程（`ai_bridge._terminate`：POSIX `killpg` 自己的进程组、Windows `taskkill /T /PID`，绝不按名字杀），再等在途工具退出才返回、才删候选与 CLI 的空工作目录；`finish` 之后给 CLI 20 秒自己退出。墙钟用的是整个任务剩余的那一份（`remaining().seconds`）。
 - **`done` 的形状与结局码的闭集与内置循环相同**，所以 `_finish_round`、状态机、轨迹、对话记录、「接着说」不动：`tool` 事件由回调里的执行发出，对话里的「读了 / 写了 / 试跑 / 检查」步骤与内置循环同一份；CLI 的输出不当结论、不入日志（只读掉、不读会写满管道）；失败码来自 stderr 的内容无关分类（`cli_failure`：`auth` → `auth`、`network` → `network`，其余 `internal`）；CLI 正常退出但没调 `finish` = 与内置循环里「模型只回了文字」同一处理（`check_not_passed`，除非之前 `check` 已通过）。起不来 / 没装 = `internal`。前端除隐私那一句外无感知。
+- **真机核对（2026-12-07，Codex 0.174、Claude Code 2.1.337，隔离目录）**：Codex `--sandbox read-only` 下它自带命令行**写**被拦（`operation not permitted`），但**读不受限**（`ls ~`、`cat /etc/hosts` 都成功）——模型若不听提示词的「不用命令行」，理论上能读到本机别的文件并随对话发给 OpenAI；已批隐私句只覆盖「这份文件、脚本与结果」，这一点没有被它覆盖，要靠提示词约束、而不是 Tavotto 能保证的。Claude Code 用 `--tools ""`，没有命令行可用。
 - **管不到的（如实）**：模型的轮数与 token 在 CLI 里看不见——只有墙钟、工具层上限（试跑 / check 次数、数据原文与脚本输出累计量）和每轮 `MAX_TOOL_CALLS`（150）次工具调用有效；用量里 token 记 0（`usage_reported` 假）；订阅不按量计费，界面不显示花费。
 
 **五、隐私（用户 2026-12-07 已批，一字不改）**：整理经订阅登录发给 OpenAI / Anthropic 是一条**新的外发路径**。已批的 `dataFigureV2.privacy.send` / `sendHosted` 一字未动；新增 `dataFigureV2.privacy.sendCli`，**已批文字**（`PrivacyNote` 在 `prepare_connection_kind === 'cli'` 时用它；`docs/privacy.md`「Optional AI assistant」一节写了同一句英文，`tests/test_ai_data_prepare_cli.py` 逐字钉住 zh / en / privacy.md 三处）：
