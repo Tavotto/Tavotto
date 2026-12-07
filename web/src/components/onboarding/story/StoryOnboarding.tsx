@@ -788,12 +788,14 @@ function Route({ stations, station, finished, results }: { stations: readonly St
       // 放得下时各格等宽（站名带不带对勾格宽都不变），放不下（英文窄左栏）时每格至少是自己站名的宽度、不压字；固定在品牌下另起一行，切站不跳。站名条只表示进度，不可点
       className="relative mt-1 mb-6 grid max-w-[36rem] min-w-[17.5rem] basis-full auto-cols-[minmax(max-content,1fr)] grid-flow-col items-start self-start rounded-full bg-surface-hover p-0.5 text-sm whitespace-nowrap"
     >
+      {/* 白色滑块画在各站**之前**：各站是 relative，后画的盖在它上面，不用 z-index */}
+      {bar && <span aria-hidden data-story-route-bar="" className="absolute h-7 rounded-full bg-thumb shadow-thumb" style={{ left: bar.left, top: bar.top, width: bar.width }} />}
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
         const result = shown(s, i)
         return (
-          <li key={s} className="relative z-[1] flex items-start justify-center" data-story-station={s} data-state={past ? 'done' : now ? 'current' : 'todo'} aria-current={now ? 'step' : undefined}>
+          <li key={s} className="relative flex items-start justify-center" data-story-station={s} data-state={past ? 'done' : now ? 'current' : 'todo'} aria-current={now ? 'step' : undefined}>
             <span className="relative flex min-w-0 flex-col items-center">
               <span data-story-station-name="" className={cn('flex h-7 items-center gap-0.5 px-2.5 transition-colors duration-slow', now ? 'font-medium text-ink' : past ? 'text-ink-2' : 'text-(--story-todo)')}>
                 {past && <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="text-ink-3" />}
@@ -817,7 +819,6 @@ function Route({ stations, station, finished, results }: { stations: readonly St
           </li>
         )
       })}
-      {bar && <span aria-hidden data-story-route-bar="" className="absolute h-7 rounded-full bg-thumb shadow-thumb" style={{ left: bar.left, top: bar.top, width: bar.width }} />}
     </ol>
     </>
   )
