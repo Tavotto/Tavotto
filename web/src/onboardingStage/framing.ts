@@ -10,6 +10,7 @@
  * 精修之后几站（助手 / 连接 AI / 导出 / 收尾）沿用同一份目标。
  */
 import { useViewportStore } from '@/store/viewportStore'
+import { replaceFigureHolds } from './figureHold'
 
 export interface Box {
   left: number
@@ -186,6 +187,8 @@ export function whenLanded(zoom: number, done: () => void, maxMs = LAND_MAX_MS):
     fired = true
     cancelAnimationFrame(raf)
     window.clearTimeout(cap)
+    // 外层收到就露出舞台：先把钉住的那一帧摆到排好的外框上（rAF 在被遮着的窗口里不跑，见 `replaceFigureHolds`）
+    replaceFigureHolds()
     done()
   }
   const tick = () => {
