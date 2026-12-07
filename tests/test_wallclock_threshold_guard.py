@@ -39,7 +39,8 @@ _PY_CLOCKS = {"monotonic", "perf_counter", "time", "monotonic_ns", "perf_counter
 #: 标注必须带数字：写明实测值，而不是「够宽了」。
 EXEMPT = re.compile(r"wallclock-ok:.*\d")
 _TS_TIME = re.compile(r"Date\.now\(\)|performance\.now\(\)|elapsed|duration|took")
-_TS_LESS = re.compile(r"\s*\.\s*toBeLessThan(?:OrEqual)?\s*\(")
+# `.resolves` / `.rejects` 修饰链也认（`await expect(p).resolves.toBeLessThan(100)`）；`.not` 是下限，不算。
+_TS_LESS = re.compile(r"(?:\s*\.\s*(?:resolves|rejects))?\s*\.\s*toBeLessThan(?:OrEqual)?\s*\(")
 _TS_REGEX_PREV = set("(,=:[!&|?{};+-*%<>~^")
 
 
@@ -325,6 +326,9 @@ def test_baseline_has_no_stale_entries():
         ("web/src/a.test.ts", "expect(Date.now() - t0).toBeLessThan(2000)", 1),
         ("web/src/a.test.ts", "expect(elapsed).toBeLessThanOrEqual(100)", 1),
         ("web/src/a.test.ts", "expect(rows.length).toBeLessThan(10)", 0),
+        ("web/src/a.test.ts", "await expect(elapsed).resolves.toBeLessThan(100)", 1),
+        ("web/src/a.test.ts", "await expect(elapsed)\n  .resolves\n  .toBeLessThanOrEqual(100)", 1),
+        ("web/src/a.test.ts", "expect(elapsed).not.toBeLessThan(100)", 0),
         ("web/e2e/a.spec.ts", "expect(Date.now() - t0, 'msg').toBeLessThan(150_000)", 1),
         # 多行链式：旧正则漏报
         ("web/src/a.test.ts", "expect(Date.now() - t0)\n  .toBeLessThan(2000)", 1),
