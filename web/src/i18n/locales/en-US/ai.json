@@ -795,7 +795,8 @@
       "noGroup": "No grouping"
     },
     "connect": {
-      "pill": "Connect AI for smart analysis"
+      "pill": "Connect AI for smart analysis",
+      "useSub": "Analyze with {{name}}"
     },
     "suggest": {
       "apply": "Try suggested",
