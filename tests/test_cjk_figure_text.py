@@ -31,6 +31,7 @@ import pymupdf
 import pytest
 
 from tavotto.engine import pool, preflight, profiles
+from tavotto.rendercore import fonts as rc_fonts
 
 try:
     WORKER_PY = pool.find_worker_python()
@@ -53,6 +54,7 @@ sys.path.insert(0, sys.argv[1])
 import matplotlib
 matplotlib.use("Agg")
 from matplotlib import font_manager
+import os
 import overrides
 have = []
 for name in overrides.cjk_fallback_candidates():
@@ -61,13 +63,22 @@ for name in overrides.cjk_fallback_candidates():
         have.append(name)
     except (ValueError, RuntimeError):
         pass
+# 随包的 Noto Sans / Serif SC（ADR 0045 §8）：字体文件在不在，直接看磁盘（不经被测的注册逻辑）。
+# 系统候选排在前面——一台系统字体画得全的机器根本不注册它们，那时 `cjk_family` 是系统那一张。
+fonts_dir = sys.argv[2]
+for name, files in (
+    ("Noto Sans SC", ("NotoSansSC-Regular.otf", "NotoSansSC-Bold.otf")),
+    ("Noto Serif SC", ("NotoSerifSC-Regular.otf", "NotoSerifSC-Bold.otf")),
+):
+    if name not in have and all(os.path.isfile(os.path.join(fonts_dir, "noto", f)) for f in files):
+        have.append(name)
 print(json.dumps(have))
 """
 
 
 def _installed_cjk_candidates() -> list[str]:
     out = subprocess.run(
-        [WORKER_PY, "-c", _PROBE, str(ENGINE_DIR)],
+        [WORKER_PY, "-c", _PROBE, str(ENGINE_DIR), str(rc_fonts.fonts_dir())],
         capture_output=True,
         text=True,
         encoding="utf-8",

@@ -106,6 +106,7 @@ export function DataDraft() {
   const phase = useDataFigureStore((s) => s.phase)
   const allCandidates = useDataFigureStore((s) => s.candidates)
   const thumbs = useDataFigureStore((s) => s.thumbs)
+  const glyphGaps = useDataFigureStore((s) => s.glyphGaps)
   const session = useDataFigureStore((s) => s.session)
   const headerRowUsed = useDataFigureStore((s) => s.headerRowUsed)
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
@@ -323,7 +324,7 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
       </>
     )
   }

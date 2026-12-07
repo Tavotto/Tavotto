@@ -8,6 +8,7 @@ import {
   aiDataFigureCommit,
   aiDataFigureDiscard,
   aiDataFigurePropose,
+  aiDataThumbnailFacts,
   aiDataFilesAll,
   aiDataOverview,
   type AiDataCommitResult,
@@ -29,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   aiDataFigurePropose: vi.fn(),
   aiDataFigureCommit: vi.fn(),
   aiDataFigureDiscard: vi.fn(async () => ({ ok: true })),
+  aiDataThumbnailFacts: vi.fn(async () => ({ glyphs_missing: false })),
 }))
 const refresh = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@/store/liveSync', () => ({ refreshProjectNow: refresh }))
@@ -38,6 +40,7 @@ const overview = vi.mocked(aiDataOverview)
 const propose = vi.mocked(aiDataFigurePropose)
 const commit = vi.mocked(aiDataFigureCommit)
 const discard = vi.mocked(aiDataFigureDiscard)
+const thumbFacts = vi.mocked(aiDataThumbnailFacts)
 const prepOpen = vi.fn(async (..._a: unknown[]) => {})
 const notify = vi.fn()
 
@@ -339,6 +342,43 @@ describe('懒模式：不再自动答题，右栏改动带着 answers 重来', (
     st().thumbSettled('S2', 'i1', false)
     st().thumbSettled('S2', 'i2', false)
     expect(st().phase).toBe('failed')
+  })
+
+  it('图到了才问「还有没有画不出的字」：只有后端说有的那张进 glyphGaps；取不到事实 = 当作没有', async () => {
+    withNumbers()
+    propose.mockResolvedValueOnce(cands('S1'))
+    await run()
+    thumbFacts.mockImplementation(async (url: string) => {
+      if (url.endsWith('/i1')) return { glyphs_missing: true }
+      throw new Error('boom')
+    })
+    st().thumbSettled('S1', 'i1', true)
+    st().thumbSettled('S1', 'i2', true)
+    await flush()
+    expect(thumbFacts).toHaveBeenCalledWith('/api/ai/data-figure/thumbnail/S1/i1', expect.anything())
+    expect(st().glyphGaps).toEqual({ i1: true })
+    thumbFacts.mockReset()
+    thumbFacts.mockResolvedValue({ glyphs_missing: false })
+  })
+
+  it('取不到的图不问；重新出候选时清掉旧会话的结论', async () => {
+    withNumbers()
+    propose.mockResolvedValueOnce(cands('S1'))
+    await run()
+    thumbFacts.mockClear()
+    thumbFacts.mockResolvedValue({ glyphs_missing: true })
+    st().thumbSettled('S1', 'i1', false)
+    await flush()
+    expect(thumbFacts).not.toHaveBeenCalled()
+    st().thumbSettled('S1', 'i2', true)
+    await flush()
+    expect(st().glyphGaps).toEqual({ i2: true })
+    propose.mockResolvedValueOnce(cands('S2'))
+    st().setRole('y', 'z')
+    await flush()
+    expect(st().glyphGaps).toEqual({})
+    thumbFacts.mockReset()
+    thumbFacts.mockResolvedValue({ glyphs_missing: false })
   })
 
   it('换纵轴 / 横轴 / 分组：answers 带上、重新出候选；重新出的期间右栏的角色不清', async () => {

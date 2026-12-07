@@ -66,7 +66,8 @@ lib/typography.ts          规范属性名 · 取值语义 · 能力表 · prope
   引擎侧文字与刻度的字体族字段同一条判据（`font_installed`，画不出才标）。
 * 图内中文（ADR 0045）：引擎给每段文字接了本机的中日韩回退链，manifest 用
   `cjk_family` 报是哪张脸画的；预检 `cjk-fallback-missing` 的主语是它（不是正文
-  族名），`preflight.ts` 与 Python 侧同源，golden 向量看护。
+  族名），`preflight.ts` 与 Python 侧同源，golden 向量看护。系统中文字体画不全的机器
+  （一张都没有、或只有缺字的那几张），缺的字由随包的 Noto Sans / Serif SC 补（ADR 0045 §8，排在系统字体之后），那些字的 `cjk_family` 是这两个名字；规范 `accepted` 里没有它们就是一条 warn。
 * 看护：`lib/pagePtLens.test.ts` / `components/inspector/pagePtInspector.test.tsx` / `lib/typography.test.ts` / `components/inspector/typographyAdapter.test.tsx`
   / `lib/canvasTextFont.test.ts` / `TextSection.test.tsx` / `textStyleBar.test.tsx`
   / `canvas/TextView.test.tsx` / `canvas/contextBar.test.tsx`；Python 侧

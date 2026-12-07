@@ -24,6 +24,11 @@ order: 60
   同源）与 `lab_acceptance.py` 的结构检查（16 张脸 + 覆盖表 + 依赖闭包零 pymupdf）。运行时定位
   `TAVOTTO_FONTS_DIR` 排他覆盖 → 包内 `tavotto/resources/fonts`；下载缓存在 `build/fonts-cache/`，
   不在字体目录里（字体目录整棵进包）。
+- **批准的 Noto SC 也给 worker 的图内文字回退链用（ADR 0045 §8，2026-12-05）**：系统中文字体画不全（一张都没装、或装的缺字）时
+  `engine/overrides.py` 在 worker 里注册 `Noto Sans SC` / `Noto Serif SC`。它**不 import `rendercore`**，按自己的位置找
+  `<包>/resources/fonts` 与 `<包>/rendercore/fonts_allowlist.json`（`TAVOTTO_FONTS_DIR` 排他覆盖，与 `fonts_dir()` 同名同义）；
+  逐张核 sha256，不符不注册。打包上不新增任何文件（字体、allowlist、`overrides.py` 本来就在 datas / worker 源码清单里），
+  但**冻结产物里 worker 的相对路径能走到字体目录**是新依赖：改 `tavotto.spec` 的 datas 布局、worker 源码落点或字体目录时要核它。
 - **RenderCore 的原生闭包随冻结产物走（U10，ADR 0072）**：PDFium 的共享库住在 `pypdfium2_raw` 的包目录里、
   pikepdf 的 qpdf 库同理——PyInstaller 的依赖分析看不见，`tavotto.spec` 显式 `collect_dynamic_libs("pypdfium2_raw")`
   + `collect_all("pikepdf")`（配方与 `scripts/dev/u07_freeze_child.py` 同源，四平台验过 child 自起 / 真渲染）；

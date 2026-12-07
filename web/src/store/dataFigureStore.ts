@@ -3,6 +3,7 @@ import {
   ApiError,
   aiDataFigureCommit,
   aiDataFigureDiscard,
+  aiDataThumbnailFacts,
   aiDataProgressCancel,
   aiDataFigurePropose,
   type AiDataDropped,
@@ -175,6 +176,8 @@ interface DataFigureStore {
   unitsRow: boolean
   /** 每张候选缩略图各自的就绪状态；`failed` 的静默去掉 */
   thumbs: Record<string, ThumbState>
+  /** 画好的缩略图里还有字形画不出的文字（会显示成方框）的候选 id：图下写一句话；没查到 / 没有 = 不在里面 */
+  glyphGaps: Record<string, boolean>
   phase: DraftPhase
   /** 候选（同一个会话的一组） */
   session: string | null
@@ -373,6 +376,7 @@ const initial = {
   headerRowUsed: null as number | null,
   unitsRow: false,
   thumbs: {} as Record<string, ThumbState>,
+  glyphGaps: {} as Record<string, boolean>,
   phase: 'idle' as DraftPhase,
   session: null as string | null,
   candidates: [] as Candidate[],
@@ -417,6 +421,7 @@ const idleDraft = {
   headerRowUsed: null as number | null,
   unitsRow: false,
   thumbs: {} as Record<string, ThumbState>,
+  glyphGaps: {} as Record<string, boolean>,
   phase: 'idle' as DraftPhase,
   session: null as string | null,
   candidates: [] as Candidate[],
@@ -481,7 +486,7 @@ export function effectiveGroupOf(answers: Record<string, unknown>, roles: { grou
   return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'glyphGaps', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -818,7 +823,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const fontRange = fontRangeOf(binding)
     const group = get().group
     const prepared = group ? null : get().prepared
-    set({ phase: 'loading', error: null, candidates: [], session: null, thumbs: {} })
+    set({ phase: 'loading', error: null, candidates: [], session: null, thumbs: {}, glyphGaps: {} })
     // `answers.group_keep` 只在「分组列就是上一次响应里水平很多的那一列」时才带：换了分组列 / 不分组 / 合画都不带（后端对不成立的 `group_keep` 回 400）
     if ('group_keep' in get().answers) {
       const gl = get().groupLevels
@@ -907,6 +912,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         session: res.session,
         candidates: candidatesFromResponse(res.items, pj),
         thumbs: Object.fromEntries(res.items.map((i) => [i.id, 'pending' as ThumbState])),
+        glyphGaps: {},
         nothingReasons: [],
         nothingN: null,
         nothingMax: null,
@@ -948,7 +954,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         return { overviews: next }
       })
     }
-    set({ phase: 'cancelled', candidates: [], session: null, thumbs: {}, error: null, readRid: null, understanding: false, suggestion: null })
+    set({ phase: 'cancelled', candidates: [], session: null, thumbs: {}, glyphGaps: {}, error: null, readRid: null, understanding: false, suggestion: null })
   }
 
   async function loadOverview(ref: TableRef, signal?: AbortSignal, rid?: string): Promise<AiDataOverview | null | 'cancelled'> {
@@ -1444,6 +1450,15 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 一张都没画出来：走「这次没画出来」那一屏
       const allFailed = get().candidates.length > 0 && get().candidates.every((c) => thumbs[c.id] === 'failed')
       set(allFailed ? { thumbs, phase: 'failed', error: null } : { thumbs })
+      // 图到了才问：这张图上还有没有画不出的字（只读已登记的候选，失败 = 当作没有，不打扰）
+      const cand = ok ? get().candidates.find((c) => c.id === id) : undefined
+      if (cand) {
+        void aiDataThumbnailFacts(cand.thumbnail_url, currentProjectId())
+          .then((f) => {
+            if (f.glyphs_missing && get().session === session) set({ glyphGaps: { ...get().glyphGaps, [id]: true } })
+          })
+          .catch(() => undefined)
+      }
     },
 
     draw: async (id) => {

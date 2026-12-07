@@ -254,6 +254,8 @@ class Item:
     #: 相对当前看图目的，为什么这张不是推荐（`ai_data_purpose.why_not`：`{code, guidance, tier}`）；推荐的 / 没有适用理由 = None（响应里没有这一项）
     why_not: dict | None = None
     fallback: bool = False  # 画这张时项目解释器没画成、回退过（诊断标记）
+    #: 这张图上还有字形画不出的文字（会是方框）：随包中文字体的子集没有的字、或没有任何中文字体时。界面在图下写一句话（`thumbnail_facts`）
+    glyphs_missing: bool = False
     #: 合画且文件里原本有可再拆的分组列时，成对出现的两种画法各自的标记：`{"kind": "split", "column": 列名}`（按它再拆开）/
     #: `{"kind": "by_file"}`（不拆、只按文件比较）；没有成对的另一张（两种画法画出来一样）就是 None
     variant: dict | None = None
@@ -1130,6 +1132,17 @@ class _Rendered:
     manifest: dict | None = None
     reason: str | None = None
     fallback: bool = False  # 项目自己的解释器没画成、回退到默认链条才画成的（诊断用，不给界面文案）
+    #: 画出来的文字里还有字形画不出（manifest 元素的 `glyphs_missing` 非空）：图上会是方框，界面据此在图下写一句
+    glyphs_missing: bool = False
+
+
+def _has_missing_glyphs(manifest: dict | None) -> bool:
+    """manifest 里任何一段文字报了 `glyphs_missing`（引擎按真正解析到的字体链逐字核过的缺字，不是按字体名猜的）。"""
+    return any(
+        bool(el.get("glyphs_missing"))
+        for el in (manifest or {}).get("elements", [])
+        if isinstance(el, dict)
+    )
 
 
 def _reason_for_error(err: dict) -> str:
@@ -1279,15 +1292,15 @@ def _plan_candidates(
 
 def _render_planned(
     sdir: Path, stem: str, n: int, expected: list, pin=None
-) -> tuple[str | None, Path | None, bool]:
-    """画一个备选 → `(剔除原因 | None, 缩略图, 是否回退过解释器)`：真渲染 + 数据指纹对拍（画出来的数据与文件对不上就剔除）。"""
+) -> tuple[str | None, Path | None, bool, bool]:
+    """画一个备选 → `(剔除原因 | None, 缩略图, 是否回退过解释器, 图上是否还有画不出的字)`：真渲染 + 数据指纹对拍（画出来的数据与文件对不上就剔除）。"""
     out = _render_one(sdir, f"tavotto_figures/{stem}.py", stem, sdir / "thumbs" / f"{n}.png", pin)
     reason = out.reason
     if reason is None and out.manifest is not None:
         checks = figureverify.data_matches_expected(out.manifest, expected, stage="precommit")
         if any(c.verdict == "failed" for c in checks):
             reason = "candidate_fingerprint_mismatch"
-    return reason, out.png, out.fallback
+    return reason, out.png, out.fallback, _has_missing_glyphs(out.manifest)
 
 
 def _render_candidates(
@@ -1297,15 +1310,15 @@ def _render_candidates(
     recipes: list[recipe_mod.FigureRecipe],
     pin=None,
     style: dict | None = None,
-) -> list[tuple[recipe_mod.FigureRecipe, dict | None, str | None, Path | None, bool]]:
-    """每个备选 → `(配方, 覆盖情况, 剔除原因 | None, 缩略图, 是否回退过解释器)`。覆盖情况 = `fingerprint_coverage`；剔除原因在 `DROP_REASONS` 里。"""
+) -> list[tuple[recipe_mod.FigureRecipe, dict | None, str | None, Path | None, bool, bool]]:
+    """每个备选 → `(配方, 覆盖情况, 剔除原因 | None, 缩略图, 是否回退过解释器, 图上是否还有画不出的字)`。覆盖情况 = `fingerprint_coverage`；剔除原因在 `DROP_REASONS` 里。"""
     plan = _plan_candidates(sdir, entry, values, recipes, style)
 
     def work(p: _Planned):
         if p.bad:
-            return p.recipe, None, p.bad, None, False
-        reason, png, fb = _render_planned(sdir, p.stem, p.n, p.expected, pin)
-        return p.recipe, tpl.fingerprint_coverage(p.recipe).to_dict(), reason, png, fb
+            return p.recipe, None, p.bad, None, False, False
+        reason, png, fb, gaps = _render_planned(sdir, p.stem, p.n, p.expected, pin)
+        return p.recipe, tpl.fingerprint_coverage(p.recipe).to_dict(), reason, png, fb, gaps
 
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as ex:
         return list(ex.map(work, plan))
@@ -1374,23 +1387,30 @@ def ensure_thumbnail(project: str, session_id: str, item_id: str) -> Path:
     return thumbnail_path(project, session_id, item_id)
 
 
+def thumbnail_facts(project: str, session_id: str, item_id: str) -> dict:
+    """缩略图已画好之后才有的事实（只读，不渲染）：`{glyphs_missing}`。没画好（`pending` / `failed`）= False。"""
+    _sess, item = get_item(project, session_id, item_id)
+    return {"glyphs_missing": bool(item.state == "ready" and item.glyphs_missing)}
+
+
 def _finish_lazy_item(sess: Session, item: Item) -> None:
     with _RENDER_SLOTS(item.n):
         pin = _project_pin(sess.root) if sess.root is not None else None
-        reason, png, fb = "candidate_render_failed", None, False
+        reason, png, fb, gaps = "candidate_render_failed", None, False, False
         # 失败结果会记在项上、不再重画，所以 `candidate_render_failed` 这种可能是瞬时的（池在内存吃紧时回收了刚起的 worker）失败先重试一次；
         # 超时 / 写入被拦 / 指纹对不上是确定的结论，不重试
         for _attempt in range(2):
             try:
-                reason, png, fb = _render_planned(
+                reason, png, fb, gaps = _render_planned(
                     sess.dir, item.stem or "", item.n, item.expected, pin
                 )
             except Exception:  # noqa: BLE001 —— 任何意外都只是这一张画不出
                 LOG.info("数据出图候选懒渲染意外失败", exc_info=True)
-                reason, png, fb = "candidate_render_failed", None, False
+                reason, png, fb, gaps = "candidate_render_failed", None, False, False
             if reason != "candidate_render_failed":
                 break
     item.fallback = fb
+    item.glyphs_missing = gaps
     if reason is None and png is not None:
         item.thumb = png
         item.state = "ready"
@@ -2226,7 +2246,7 @@ def _propose(
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
     ready: list[
-        tuple[recipe_mod.Candidate, dict | None, str | None, Path | None, _Planned | None]
+        tuple[recipe_mod.Candidate, dict | None, str | None, Path | None, _Planned | None, bool]
     ] = []
     try:
         if merged is not None:
@@ -2249,14 +2269,16 @@ def _propose(
             plan = _plan_candidates(sdir, chosen, values, [c.recipe for c in res.items], style)
             for cand, p in zip(res.items, plan, strict=True):
                 cov = None if p.bad else tpl.fingerprint_coverage(p.recipe).to_dict()
-                ready.append((cand, cov, p.bad, None, p))
+                ready.append((cand, cov, p.bad, None, p, False))
         else:
             rendered = _render_candidates(
                 sdir, chosen, values, [c.recipe for c in res.items], _project_pin(root), style
             )
-            for cand, (_recipe, coverage, reason, png, fb) in zip(res.items, rendered, strict=True):
+            for cand, (_recipe, coverage, reason, png, fb, gaps) in zip(
+                res.items, rendered, strict=True
+            ):
                 fallback = fallback or fb
-                ready.append((cand, coverage, reason, png, None))
+                ready.append((cand, coverage, reason, png, None, gaps))
     except OSError as exc:
         _rmtree(sdir)
         if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
@@ -2270,7 +2292,7 @@ def _propose(
         raise
     items: dict[str, Item] = {}
     order: list[str] = []
-    for cand, coverage, reason, png, planned in ready:
+    for cand, coverage, reason, png, planned, gaps in ready:
         if reason is not None or (png is None and planned is None):
             dropped.append({"reason_code": reason or "candidate_render_failed"})
             continue
@@ -2285,6 +2307,7 @@ def _propose(
             cell_stats(values, cand.recipe) or None,
             reduced=reduced_of(values, cand.recipe),
             state="pending" if planned is not None else "ready",
+            glyphs_missing=gaps,
             variant=cand.variant.to_dict() if cand.variant is not None else None,
             why_not=(
                 None
