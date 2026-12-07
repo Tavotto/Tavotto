@@ -70,7 +70,7 @@ order: 239
 
 ### 第 2 期：画法归纳、故事线、意图核对
 
-- `layoutdigest.with_measured`（纯函数）：只吃量过的 draw_manifest 的**角色白名单**（`axes` 范围 / 刻度类型、`axis_label` 轴标题、起了名的数据元素、`legend` / `colorbar`）；系列名只认有 `identity` 的元素（显示名 `曲线 “X”` 里取引号内的名字），刻度文字 / 标题 / 自由文字 / 没起名的曲线一律不看。每图 ≤ `MAX_FIGURE_CHARS`、整份 ≤ `MAX_DIGEST_CHARS`、前 12 张完整描述其余降级并记 `elided`；量不到的如实 `measured: false`。线程在 `measure` 阶段量**范围内**的子图（范围外的抛 `out_of_scope` 不跑脚本）。`meaning`（数据含义）接入点关着，补句批准前不接。
+- `layoutdigest.with_measured`（纯函数）：只吃量过的 draw_manifest 的**角色白名单**（`axes` 范围 / 刻度类型、`axis_label` 轴标题、起了名的数据元素、`legend` / `colorbar`）；系列名只认有 `identity` 的元素（显示名 `曲线 “X”` 里取引号内的名字），刻度文字 / 标题 / 自由文字 / 没起名的曲线一律不看。每图 ≤ `MAX_FIGURE_CHARS`、整份 ≤ `MAX_DIGEST_CHARS`、前 12 张完整描述其余降级并记 `elided`；量不到的如实 `measured: false`。线程在 `measure` 阶段量**范围内**的子图（范围外的抛 `out_of_scope` 不跑脚本）。数据含义（`meaning`，复用 `figure_facts.data_meaning_facts`，从一次性 worker 旁的单独文件读，缓存命中没有 worker 就没有）2026-12-07 补句批准后已接入应用内助手；插件工具不带。
 - `layoutintent.check` 是意图规则的唯一出处：任一条不过**整份丢弃**（不部分采纳），回闭集原因码，`validate` 把它放进 `intent_dropped`；带选择题时不收意图。意图只含顺序 / 比较组 / 主图 / 理由，**没有坐标**。
 - 待办类型 `layout`（`changeplan.TODO_KINDS`）：版面建议只是一行提示——不补意见、不进 groups / unhandled、前端不可勾选（`todoChecked` 恒 false）。
 - 离线评测 `scripts/eval/layout_story/evalset.py`（`tests/test_layout_story_eval.py` 进 CI）：意图合法性 + 体积 + 哨兵隐私看护，判据是「哨兵不出现」而不是「没有数字」。

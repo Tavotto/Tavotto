@@ -109,7 +109,7 @@
      "axes?": [{"x_title?", "y_title?", "xlim?", "ylim?", "xscale?", "yscale?"}],    // 轴数、标题、范围、刻度类型
      "series?": ["≤ 8 个 × ≤ 30 字的系列名"], "legend?": true, "colorbar?": true,
      "same_as_prev?": {"x_title", "y_title", "xlim", "ylim", "series"},              // 与上一张是否一致（布尔事实，不给值）
-     "meaning?": [...],                                    // 数据含义（ADR 0219 §九），仅在「数据含义」开关打开时
+     "meaning?": [...],                                    // 数据含义（ADR 0219 §九）：只给应用内助手（插件工具不带）
      "measured": true | false, "unmeasured?": "原因码"
   }],
   "elided": 0                                              // 超过 12 张时，后面的图只给 ref / 外框 / 轴标题 / 序号
@@ -166,13 +166,13 @@
 
 - 只进「应用内多图调用」，经**一个开关**控制（与单图助手的数据含义同一个口径：关着一字不发）；
 - **不进插件工具 `tavotto_layout_story`**（0219 §九「不进插件宿主 Agent 的读图工具」仍然有效）、不进诊断包、不进审阅分享；
-- 隐私句里的补句**待维护者过目后才接进代码**（见下）；补句确认之前，第 2 期实现里 `meaning` 的接入点是**关着的**。
+- 隐私句里的补句**待维护者过目后才接进代码**（见下）；补句已于 2026-12-07 获维护者批准、逐字并进第一句（见「隐私」），`meaning` 接入点已打开。
 
 ### 十、隐私
 
 **逐字原文（维护者 2026-12-07 认可，逐字进 `docs/privacy.md`「Change plans in the assistant」，不改一个字）**：
 
-> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, and whether it has a legend or a colour bar. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan is computed on your computer and written nowhere until you apply it.
+> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, and whether it has a legend or a colour bar. It also carries the page size, the journal column width and your instruction. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The figures' data values, scripts and project files are not sent. The plan is computed on your computer and written nowhere until you apply it.
 > * **Picture of the whole canvas.** If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.
 
 要点与边界：
@@ -182,7 +182,7 @@
 - 「整张画布的图片」第 1、2 期**不发**（没有实现读图），句子先随文档登记并在应用内「连接 AI」页的外发说明里一并展示；**第 3 期接入读图（`drawingreview` 的判据：只有连接收图才发、订阅登录与确定不收图的型号不发）时才真的发**，发之前评审要核这句话与实现一致。
 - 「直接排」之后第一句末尾的「written nowhere until you apply it」不再成立（直接排是写入文档的）：**第 3 期接入前需改写这一句并再给维护者过目**；第 1、2 期只算不写，原句成立。
 - 应用内中文是新文案（维护者给的中文只是含义说明）：与英文原文**逐句对应**，放在「连接 AI」页的外发说明里，随文档的看护用例钉住（与 ADR 0223 §4.3 同一个做法）。
-- **补句草稿（数据含义，待维护者过目；确认前代码里不接）**：见本轮交回的草稿，先在 ADR 之外讨论，确认后并进第一句。
+- **补句（数据含义，维护者 2026-12-07 批准，已并入上面第一句）**：数据含义只含变量名、单位、点数与是否经脚本变换，与单图助手同一份事实（`figure_facts.data_meaning_facts`），不含数值。
 
 ### 十一、评测
 
@@ -195,7 +195,7 @@
 | 期 | 内容 | 验收 |
 | --- | --- | --- |
 | 1 | 画布级目标（`panel \| canvas`）+ `/api/layout-arrange/plan`（回答 + 待办 / 建议文字 / 逐图修改）+ 扇出成逐图卡（≤ 8） | 选中 0 / 1 / ≥ 2 张图的目标判据用例；扇出上限与超出提示；批卡同组、「全部应用」；扇出卡不自动续走改脚本；端点只算不写（断言没有任何写盘）；撤掉修复用例变红 |
-| 2 | `layoutdigest` + 故事线提示（选择题、只给意图不给坐标、必带理由）+ `layout` 待办类 + 插件只读 `tavotto_layout_story` + 隐私句进文档与应用 + 离线评测 | 摘要体积与降级用例；隐私哨兵用例；意图核对逐条红绿；插件真 stdio 用例；隐私原文逐字用例；数据含义开关关着时摘要零 `meaning` |
+| 2 | `layoutdigest` + 故事线提示（选择题、只给意图不给坐标、必带理由）+ `layout` 待办类 + 插件只读 `tavotto_layout_story` + 隐私句进文档与应用 + 离线评测 | 摘要体积与降级用例；隐私哨兵用例；意图核对逐条红绿；插件真 stdio 用例；隐私原文逐字用例；数据含义行只含变量名 / 单位 / 点数、不含数值，插件工具摘要零 `meaning` |
 | 3 | 应用内「直接排」：`layoutintent` 核对 + 档 1 摆位翻译 + 一次 commit / ⌘Z / 自动检查点（高级版）；无授权只给建议；整张画布图片（收图时） | 合成画布逐例验证；无授权不写；撤销一步；意图被丢弃时退回按位置并说明；隐私句改写后再给维护者过目 |
 | 4 | 插件 `tavotto_layout_arrange_plan` / `arrange_apply`（`echo_digest`、`base_revision`、`undo_token`，撤销复用 `annotate_undo`；无授权回 `pro_required`）；Python 版 `applyPlanToDoc` 与前端**严格同源对** + 黄金对拍；桌面 `agentMerge` 三方合并 | 同源对黄金用例；写入带 `echo_digest`；桌面开着时并进窗口一步可撤 |
 | 5 | 主图跨格：`tavotto-pro` 求解器 `order` / `groups` / `span`（≤ 2 × 2 且 ≤ 整版一半）、`pro_api` 协议次版本、旧组件退回档 1 | 求解器单测 + 协议版本协商用例；旧组件退回档 1 的用例 |

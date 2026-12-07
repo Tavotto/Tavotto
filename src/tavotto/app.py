@@ -16105,6 +16105,19 @@ class _VectorFresh:
         self._lock = threading.Lock()
         self._closed = False
 
+    def meaning_for(self, fid: str):
+        """量过这张图之后，它旁边的数据含义（ADR 0219 §九；与单图助手同一个读法）；没有 / 读不出 → None。只读、不重跑脚本。"""
+        try:
+            stem, info = _disk_panel_rel(fid)
+        except (NotFound, HTTPException):
+            return None
+        script = (info or {}).get("script")
+        with self._lock:
+            held = self._held.get(script) if isinstance(script, str) else None
+        if held is None:
+            return None
+        return engine_figcapture.read_data_meaning(getattr(held[1], "out_dir", None), stem)
+
     def worker_for(self, fid: str, digest: str | None):
         stem, info = _disk_panel_rel(fid)
         script, entry = (info or {}).get("script"), (info or {}).get("entry")
@@ -16281,6 +16294,7 @@ def _vector_measure_for(ctx):
 
     measure = engine_vectormeasure.bounded(raw, key_of=key_of)
     measure.new_pass = new_pass  # type: ignore[attr-defined]
+    measure.fresh = fresh  # type: ignore[attr-defined]  # 多图排版读数据含义用（只读）
     pool_close = measure.close  # type: ignore[attr-defined]
 
     def close() -> None:
@@ -16607,7 +16621,15 @@ def _layout_arrange_digest(ctx, task, canvas, scope, digest):
 
     panels, _refs, unmeasured = la.measure_panels(canvas, None, scoped)
     unmeasured = {k: v for k, v in unmeasured.items() if v != "out_of_scope"}
-    return engine_layoutdigest.with_measured(digest, panels, unmeasured), measure
+    # 数据含义（ADR 0235 §九，维护者 2026-12-07 批准补句）：与单图助手同一份、只有变量名 / 单位 / 点数 / 是否经脚本变换
+    meanings = {}
+    fresh = getattr(measure, "fresh", None)
+    if fresh is not None and hasattr(fresh, "meaning_for"):
+        for ref, entry in panels.items():
+            fid = (entry.get("panel") or {}).get("fileId")
+            if ref not in unmeasured and isinstance(fid, str):
+                meanings[ref] = fresh.meaning_for(fid)
+    return engine_layoutdigest.with_measured(digest, panels, unmeasured, meanings), measure
 
 
 def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, selection, locale):

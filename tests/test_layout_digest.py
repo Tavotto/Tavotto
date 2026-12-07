@@ -201,11 +201,33 @@ def test_nothing_secret_reaches_the_prompt_even_with_a_hostile_canvas():
         assert expected in sent, expected
 
 
-def test_data_meaning_is_not_in_the_digest_unless_wired():
-    """补句经维护者批准之前，摘要里没有任何 `meaning`（接入点是关着的）。"""
-    out = _measured(_canvas(3))
-    assert all("meaning" not in f for f in out["figures"])
-    assert "meaning" not in json.dumps(out)
+def test_data_meaning_rows_ride_with_the_digest_and_carry_no_values():
+    """数据含义（维护者 2026-12-07 批准补句）：与单图助手同一份事实；只有变量名 / 单位 / 点数，没有数值；摘要体积仍在上限内。"""
+    canvas = _canvas(2)
+    scope = [o["id"] for o in canvas["objects"]]
+    digest = ld.build(canvas, scope=scope)
+    panels = {
+        f"P{i}": {"panel": o, "draw_manifest": _manifest()}
+        for i, o in enumerate(canvas["objects"], 1)
+    }
+    meaning = {
+        "version": 1,
+        "series": [
+            {
+                "gid": "axes_0.lines_0",
+                "x": {"name": "time", "unit": "min"},
+                "y": {"name": "conversion"},
+            }
+        ],
+    }
+    out = ld.with_measured(digest, panels, None, {"P1": meaning})
+    rows = out["figures"][0]["meaning"]
+    assert rows and "time" in rows[0] and "min" in rows[0] and "conversion" in rows[0]
+    assert "meaning" not in out["figures"][1]  # 没有就不写
+    for fig in out["figures"]:
+        assert (
+            len(json.dumps(fig, ensure_ascii=False, separators=(",", ":"))) <= ld.MAX_FIGURE_CHARS
+        )
 
 
 # ------------------------------------------------------------------ 意图核对

@@ -313,6 +313,22 @@ def describe_manifest(manifest: object) -> dict:
     return out
 
 
+#: 数据含义每图最多几行、每行最多几字（ADR 0219 §九；与单图助手同一份事实，只有变量名、单位、点数与是否经脚本变换，没有数值）
+MAX_MEANING_ROWS = 6
+MAX_MEANING_ROW_CHARS = 140
+
+
+def _meaning_rows(manifest: object, meaning: object) -> list[str]:
+    """`figcapture.read_data_meaning` 的结果 + 这张图的 manifest → 数据含义的几行（复用 `figure_facts.data_meaning_facts`，不另写一份）。
+    它的第一行是给单图提示用的总说明，这里不要（摘要的总说明在系统提示里）。"""
+    if meaning is None:
+        return []
+    from . import figure_facts
+
+    rows = figure_facts.data_meaning_facts(manifest, meaning)[1:]
+    return [clean_text(r, MAX_MEANING_ROW_CHARS) for r in rows[:MAX_MEANING_ROWS]]
+
+
 def _chars(obj: object) -> int:
     import json
 
@@ -336,7 +352,9 @@ def _same(a: dict, b: dict) -> dict:
     return out
 
 
-def with_measured(digest: dict, panels: dict, unmeasured: dict | None = None) -> dict:
+def with_measured(
+    digest: dict, panels: dict, unmeasured: dict | None = None, meanings: dict | None = None
+) -> dict:
     """摘要 + 量过的子图（`layoutannotate.measure_panels` 的 `panels`：短号 → `{panel, draw_manifest?}`）→ 带画法归纳的新摘要。
 
     * 只描述**范围内**的图；量不了的（冻结 / 位图 / 没脚本 / 超时 / 没量到）如实写 `measured: false` 与原因码，不假装；
@@ -374,15 +392,20 @@ def with_measured(digest: dict, panels: dict, unmeasured: dict | None = None) ->
         else:
             full += 1
         fig.update(desc)
+        rows = _meaning_rows(manifest, (meanings or {}).get(ref)) if not slim else []
+        if rows:
+            fig["meaning"] = rows
         if not slim and prev is not None:
             same = _same(prev, fig)
             if same:
                 fig["same_as_prev"] = same
         # 单图体积：先省系列名，再省轴的范围
-        for drop in ("series", "ranges"):
+        for drop in ("meaning", "series", "ranges"):
             if _chars(fig) <= MAX_FIGURE_CHARS:
                 break
-            if drop == "series":
+            if drop == "meaning":
+                fig.pop("meaning", None)
+            elif drop == "series":
                 fig.pop("series", None)
                 fig.pop("series_more", None)
             else:

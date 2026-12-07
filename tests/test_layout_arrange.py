@@ -441,7 +441,7 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
         assert outbound[key] == sentence.split("** ", 1)[1]
     zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
     zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
-    assert "不会写入任何地方" in zh_out["arrange"] and "不会保存或上传" in zh_out["arrangeImage"]
+    assert "不会写入任何地方" in zh_out["arrange"] and "数据值本身不会发送" in zh_out["arrange"] and "不会保存或上传" in zh_out["arrangeImage"]
 
 
 def _walk(node):
