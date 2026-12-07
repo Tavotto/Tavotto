@@ -50,7 +50,13 @@ fm.fontManager.ttflist[:] = [e for e in fm.fontManager.ttflist if os.path.abspat
 if hasattr(fm.fontManager._findfont_cached, "cache_clear"):
     fm.fontManager._findfont_cached.cache_clear()
 
-import overrides
+# 按文件路径装**安装目录里**那份 overrides（不靠 sys.path 的顶层名字：内置 runtime 的 site-packages 里
+# 可能有同名的第三方包，worker 自己也是按路径装进私有包的，见 worker.py 顶部说明）
+import importlib.util
+_spec = importlib.util.spec_from_file_location("overrides", os.path.join(ENGINE_DIR, "overrides.py"))
+overrides = importlib.util.module_from_spec(_spec)
+sys.modules["overrides"] = overrides
+_spec.loader.exec_module(overrides)
 
 fonts_dir, allowlist = overrides._bundled_paths()
 with open(allowlist, encoding="utf-8") as fh:
@@ -180,7 +186,9 @@ def test_the_installed_worker_draws_chinese_with_the_bundled_noto(tmp_path):
                 "TMP": str(tmp_path),
             },
         )
-        assert run.returncode == 0, run.stderr[-3000:]
+        # Lab 的汇总只留断言信息的开头：先放最后一行（真正的异常），再放尾巴
+        last = (run.stderr.strip().splitlines() or [""])[-1]
+        assert run.returncode == 0, f"{last} | {run.stderr[-3000:]}"
         got = json.loads(run.stdout.strip().splitlines()[-1])
         print(json.dumps(got, ensure_ascii=False))
         fonts = Path(got["fonts_dir"])
