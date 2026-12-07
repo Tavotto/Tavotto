@@ -94,8 +94,14 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
   return (
     <g data-review-pin={p.comment.id} data-review-pin-n={p.n}>
       {selected && shape && (
-        <g data-review-outline={p.comment.id} data-review-outline-shape transform={shape.spin} pointerEvents="none">
-          <GeometryOutline id={`rev-${p.comment.id}`} geom={shape.geom} toPoint={shape.toPoint} />
+        // 面板被裁剪时只画可见的那一块：裁剪框（面板框，屏幕坐标、不随内容旋转）套在旋转之外，与 `PanelView` 的 overflow-hidden 同口径
+        <g data-review-outline-clip clipPath={`url(#rev-crop-${p.comment.id})`} pointerEvents="none">
+          <clipPath id={`rev-crop-${p.comment.id}`}>
+            <rect x={shape.frame.x} y={shape.frame.y} width={shape.frame.width} height={shape.frame.height} />
+          </clipPath>
+          <g data-review-outline={p.comment.id} data-review-outline-shape transform={shape.spin}>
+            <GeometryOutline id={`rev-${p.comment.id}`} geom={shape.geom} toPoint={shape.toPoint} />
+          </g>
         </g>
       )}
       {selected && !shape && (
@@ -155,7 +161,13 @@ export function shapeOf(
   manifest: Manifest | null | undefined,
   gid: string,
   t: ViewTransform,
-): { geom: ElementGeometry; toPoint: (p: [number, number]) => { x: number; y: number }; spin: string | undefined } | null {
+): {
+  geom: ElementGeometry
+  toPoint: (p: [number, number]) => { x: number; y: number }
+  spin: string | undefined
+  /** 面板的可见框（屏幕坐标）：裁剪后只露这一块 */
+  frame: { x: number; y: number; width: number; height: number }
+} | null {
   const el = manifest?.elements.find((e) => e.gid === gid)
   if (!manifest || !el || el.gid === 'figure' || isElementHidden(el)) return null
   const geom = geomTarget(manifest, el).geometry
@@ -166,6 +178,7 @@ export function shapeOf(
     geom,
     toPoint: (p) => ({ x: mmToViewX(full.x + p[0] * full.w, t), y: mmToViewY(full.y + p[1] * full.h, t) }),
     spin: elementOverlayTransform(panel, pb),
+    frame: { x: pb.x, y: pb.y, width: pb.w, height: pb.h },
   }
 }
 

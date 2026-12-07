@@ -37,4 +37,17 @@ describe('审阅意见选中时的描边', () => {
     expect(shapeOf(panel, manifest, 'missing', t)).toBeNull()
     expect(shapeOf(panel, null, 'axes_0.barseries_3', t)).toBeNull()
   })
+  it('面板被裁剪时给出可见框（面板框），裁掉部分的路径点落在框外、由它剪掉', () => {
+    // 只露左半边：crop 宽 0.5
+    const cropped = { ...panel, w: 50, crop: { x: 0, y: 0, w: 0.5, h: 1 } } as unknown as PanelObject
+    const s = shapeOf(cropped, manifest, 'axes_0.barseries_3', t)!
+    // 可见框就是 50 × 50 mm 的面板框（屏幕像素）：宽高相等、从原点起
+    expect(s.frame.x).toBe(0)
+    expect(s.frame.y).toBe(0)
+    expect(s.frame.width).toBeCloseTo(s.frame.height)
+    // 满幅框是它的两倍宽：x 比例 0.5 恰在可见框右缘
+    expect(s.toPoint([0.5, 0.5]).x).toBeCloseTo(s.frame.width)
+    // 第三根柱（x 比例 0.7）在被裁掉的右半边：换算后落在可见框外
+    expect(s.toPoint([0.7, 0.5]).x).toBeGreaterThan(s.frame.x + s.frame.width)
+  })
 })
