@@ -564,7 +564,7 @@ export function AssetBrowser() {
         </p>
       )}
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} data-asset-scroll="" className="min-h-0 flex-1 overflow-y-auto">
         {/* ---- 图：FileAsset + RuntimeFigureAsset ---- */}
         {/* 「图」与「脚本」是同级的两个区，同一副可折叠区头（左栏审计 L06，拍板取 a）；
             图默认展开、带计数 */}

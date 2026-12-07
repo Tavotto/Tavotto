@@ -89,8 +89,16 @@ afterEach(async () => {
 })
 
 const ids = Array.from({ length: 150 }, (_, i) => `fig${String(i).padStart(3, '0')}.png`)
-const cards = () => host.querySelectorAll('[data-asset-list] > li').length
-const scroller = () => host.querySelector<HTMLElement>('[data-asset-list]')!.closest<HTMLElement>('.overflow-y-auto')!
+const cards = () => {
+  const lists = host.querySelectorAll('[data-asset-list]')
+  expect(lists).toHaveLength(1)
+  return lists[0].querySelectorAll(':scope > li').length
+}
+const scroller = () => {
+  const all = host.querySelectorAll<HTMLElement>('[data-asset-scroll]')
+  expect(all).toHaveLength(1)
+  return all[0]
+}
 
 // jsdom 不排版（矩形全是 0）：默认把哨兵放在可视区底边下方很远（= 用户还没往下滚）
 let viewportBottom = 0
@@ -107,7 +115,7 @@ describe('素材网格分批画卡', () => {
   it('一百五十张图只先画第一批，列表底下留一个哨兵；计数仍是全部', async () => {
     await mount(ids.map((id) => panel(id)))
     expect(cards()).toBe(60)
-    expect(host.querySelector('[data-asset-more]')).not.toBeNull()
+    expect(host.querySelectorAll('[data-asset-more]')).toHaveLength(1)
     expect(host.textContent).toContain('150')
   })
 
@@ -122,7 +130,7 @@ describe('素材网格分批画卡', () => {
       })
     }
     expect(cards()).toBe(150)
-    expect(host.querySelector('[data-asset-more]')).toBeNull()
+    expect(host.querySelectorAll('[data-asset-more]')).toHaveLength(0)
   })
 
   it('方向键走到还没画的那一张：先画出来再聚焦', async () => {
