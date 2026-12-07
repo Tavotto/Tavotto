@@ -162,6 +162,7 @@ export function StageFrame({
     const onMessage = (ev: MessageEvent) => {
       const d = messageFrom(ev, frame.current?.contentWindow)
       if (!d) return
+      if (diag.current.firstAt == null) diag.current.firstAt = Date.now()
       if (d.type === STAGE_READY) setReady(true)
       else if (d.type === STAGE_SETTLED) settled.current = d.moment
       else if (d.type === STAGE_RECTS) {
@@ -194,6 +195,14 @@ export function StageFrame({
   const timers = useRef<number[]>([])
   // 舞台最近一次报「这一刻已放好」的那一刻（换视口时等它再淡入）
   const settled = useRef<Moment | null>(null)
+  // 诊断（只写进 DOM 属性、不影响行为、不发遥测）：这次露出是舞台报了落定还是兜底到点；换组起点到露出多少毫秒；舞台第一次报到（相对换组起点，负数 = 换组前就报过）
+  const diag = useRef<{ start: number | null; by: 'settled' | 'cap' | null; revealMs: number | null; firstAt: number | null }>({ start: null, by: null, revealMs: null, firstAt: null })
+  const markReveal = (by: 'settled' | 'cap') => {
+    const d = diag.current
+    if (d.start == null || d.by != null) return
+    d.by = by
+    d.revealMs = Date.now() - d.start
+  }
   const resized = prev.current != null && size != null && (prev.current.w !== size.w || prev.current.h !== size.h)
   const groupChanged = cam != null && shownVw.current != null && cam.vw !== shownVw.current && !resized && ready && swap === 'none'
   useLayoutEffect(() => {
@@ -206,12 +215,18 @@ export function StageFrame({
     // 里提前把舞台露出来（露出时还是「适应」那一档，随后取景落定再缩一下——普通动态下也看得见）
     timers.current.forEach((id) => window.clearTimeout(id))
     timers.current = []
+    diag.current = { ...diag.current, start: Date.now(), by: null, revealMs: null }
     // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 `SWAP_MAX_MS` 上限）当场露出。
     // 以前这里直接跳过遮挡，换站重排的每一帧都看得见（Lab 打包版 Windows：系统关了动画，精修站进站 177% → 142% 全程可见）
     if (prefersReducedMotion()) {
       shownVw.current = cam.vw
       setSwap('hold')
-      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), SWAP_MAX_MS))
+      timers.current.push(
+        window.setTimeout(() => {
+          markReveal('cap')
+          setSwap((v) => (v === 'hold' ? 'none' : v))
+        }, SWAP_MAX_MS),
+      )
       return
     }
     setSwap('out')
@@ -221,7 +236,10 @@ export function StageFrame({
         setSwap('hold')
       }, 130),
       // 新的一刻放好（舞台报「落定」）才淡入；最多等 `SWAP_MAX_MS`
-      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + SWAP_MAX_MS),
+      window.setTimeout(() => {
+        markReveal('cap')
+        setSwap((v) => (v === 'hold' ? 'none' : v))
+      }, 130 + SWAP_MAX_MS),
     )
   }, [groupChanged, cam?.vw]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
@@ -232,7 +250,10 @@ export function StageFrame({
     if (settled.current !== moment) settled.current = null
     const started = Date.now()
     const id = window.setInterval(() => {
-      if (settled.current === moment && Date.now() - started >= 200) setSwap('none')
+      if (settled.current === moment && Date.now() - started >= 200) {
+        markReveal('settled')
+        setSwap('none')
+      }
     }, 40)
     return () => window.clearInterval(id)
   }, [swap, moment])
@@ -285,6 +306,9 @@ export function StageFrame({
           data-story-window=""
           data-story-camera={camera}
           data-ready={ready ? '1' : '0'}
+          data-reveal-by={diag.current.by ?? undefined}
+          data-reveal-ms={diag.current.revealMs ?? undefined}
+          data-stage-first-ms={diag.current.firstAt != null && diag.current.start != null ? diag.current.firstAt - diag.current.start : undefined}
           className="absolute top-0 left-0 origin-top-left"
           // 平移与缩放同一条曲线、同时起止；视口宽高的变化不做过渡（只在换组时变一次，和换场同一拍，不出现边滑边重排）
           style={{ width: vw, height: vh, transform: `translate(${-view!.x * view!.s}px, ${-view!.y * view!.s}px) scale(${view!.s})`, transitionDuration: durations, ...(fade === 0 ? { opacity: 0 } : {}) }}

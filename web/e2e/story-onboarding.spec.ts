@@ -312,7 +312,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       expect(after.length).toBeGreaterThan(10)
       const zs = after.map(([, z]) => z)
       const ws = after.map(([, , w]) => w).filter((w) => w > 0)
-      const trail = `露出之后：缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}`
+      // 外层记下的这次露出：舞台报了落定（settled）还是兜底到点（cap）、换组起点到露出的毫秒数、舞台第一次报到（相对换组起点）——诊断用，见 StageFrame 的 data-reveal-*
+      const reveal = await page.evaluate(() => {
+        const w = document.querySelector<HTMLElement>('[data-story-window]')
+        return { by: w?.dataset.revealBy ?? '-', ms: w?.dataset.revealMs ?? '-', stageFirstMs: w?.dataset.stageFirstMs ?? '-' }
+      })
+      const trail = `露出之后：缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}；露出原因 ${reveal.by}，换组起点到露出 ${reveal.ms} ms，舞台首次报到 ${reveal.stageFirstMs} ms`
       // 发散的兜底：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
       expect([...new Set(zs.filter((z) => z < 100 || z > 200))], trail).toEqual([])
       // 露出之后不再变：缩放、图宽与最终值偏差超过 5% 的帧数为 0

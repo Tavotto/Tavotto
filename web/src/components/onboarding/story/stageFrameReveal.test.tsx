@@ -100,4 +100,24 @@ describe.each([
     wait(45)
     expect(hidden()).toBe(false)
   })
+
+  it('诊断属性：舞台报了落定 → data-reveal-by=settled；没报、兜底到点 → cap；都带换组起点到露出的毫秒数与舞台首次报到时间', () => {
+    enterRefine()
+    wait(outMs + 10)
+    fromStage({ type: STAGE_SETTLED, moment: 'C' })
+    wait(300)
+    const win = () => host.querySelector<HTMLElement>('[data-story-window]')!
+    expect(win().dataset.revealBy).toBe('settled')
+    expect(Number(win().dataset.revealMs)).toBeGreaterThanOrEqual(200)
+    expect(win().dataset.stageFirstMs).toBeDefined()
+  })
+
+  it('诊断属性：舞台一直不报这一刻的落定 → 到 SWAP_MAX_MS 兜底露出，data-reveal-by=cap', () => {
+    enterRefine()
+    wait(outMs + SWAP_MAX_MS + 20)
+    expect(hidden()).toBe(false)
+    const win = host.querySelector<HTMLElement>('[data-story-window]')!
+    expect(win.dataset.revealBy).toBe('cap')
+    expect(Number(win.dataset.revealMs)).toBeGreaterThanOrEqual(SWAP_MAX_MS)
+  })
 })
