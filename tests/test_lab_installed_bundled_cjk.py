@@ -58,6 +58,18 @@ overrides = importlib.util.module_from_spec(_spec)
 sys.modules["overrides"] = overrides
 _spec.loader.exec_module(overrides)
 
+if not hasattr(overrides, "_bundled_paths"):
+    # 诊断：安装目录里这份 overrides.py 到底是哪一版
+    with open(_spec.origin, "rb") as fh:
+        _raw = fh.read()
+    raise SystemExit("overrides 没有 _bundled_paths: " + json.dumps({
+        "file": _spec.origin,
+        "sha16": hashlib.sha256(_raw.replace(b"\r\n", b"\n")).hexdigest()[:16],
+        "bytes": len(_raw),
+        "has_cjk_fallback_tail": b"def cjk_fallback_tail" in _raw,
+        "has_BUNDLED": b"BUNDLED_CJK_FAMILIES" in _raw,
+    }))
+
 fonts_dir, allowlist = overrides._bundled_paths()
 with open(allowlist, encoding="utf-8") as fh:
     faces = json.load(fh)["faces"]
