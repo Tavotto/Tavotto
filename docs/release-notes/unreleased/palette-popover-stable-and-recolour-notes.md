@@ -1,0 +1,3 @@
+## Colour schemes now recolour every figure on the canvas, and the scheme list stays still
+
+Choosing a colour scheme now also recolours series that have no legend label: in each figure they take the scheme's colours in order, starting from the first one, and the preview and the colour-vision check cover them too. A figure that finishes drawing after you chose a scheme is coloured automatically, and you can undo that in one step. The scheme list no longer jumps while you move through it with the arrow keys: the bottom shows only the key hints, and the preview stays on the canvas. Figures that cannot be recoloured say why in the Colour section (still drawing, or a bitmap).

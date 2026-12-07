@@ -18,10 +18,12 @@ import { paletteById } from '@/lib/palette/catalog'
 import { cvdFilterValues } from '@/lib/palette/cvd'
 import { PALETTE_UI_DEV_KEY, RECOMMENDED_PALETTE_UI, paletteUi } from '@/lib/paletteUi'
 import { colorForSlot } from '@/lib/palette/rank'
+import { canvasSlots } from '@/lib/palette/colorKeys'
 import { planStyle } from '@/lib/stylePresets'
 import { useAssetStore } from '@/store/assetStore'
 import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { setWindowHold, useDocumentStore } from '@/store/documentStore'
+import { registerGesture } from '@/store/gestureCoordinator'
 import { applyPaletteScheme, canvasPaletteState, planPaletteSchemePreview, setPaletteGroupNeutral } from '@/store/paletteActions'
 import {
   markPalettePreviewUnavailable,
@@ -354,15 +356,19 @@ describe('弹层预览与色觉预览只改显示', () => {
     await act(async () => {
       q('[data-select-trigger]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(q('[data-palette-preview]')).not.toBeNull()
     expect(qa('[data-select-group]').map((e) => e.dataset.selectGroup)[0]).toBe('适合这张画布')
     // 每一套写出来源（右端、说明色）；键位提示一直在弹层底部
     expect(q('[data-palette-option="okabe-ito"] [data-palette-source]')?.textContent).toBeTruthy()
     expect(q('[data-palette-footer]')?.textContent).toContain('↑↓')
     const search = q<HTMLInputElement>('[data-select-search]')!
+    // 底部只有一行不随高亮项变的键位提示：↑↓ 时弹层不长不缩，列表不会跳
+    const footerBefore = q('[data-palette-footer]')!.outerHTML
     await act(async () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     })
+    expect(q('[data-palette-preview]')).toBeNull()
+    expect(q('[data-palette-footer]')!.outerHTML).toBe(footerBefore)
+    expect(q('[data-palette-footer]')!.querySelectorAll('li, [data-palette-dot]')).toHaveLength(0)
     expect(JSON.stringify(s().doc)).toBe(before)
     const activeId = q('[data-select-option][data-active]')!.getAttribute('data-select-option')!
     await act(async () => {
@@ -392,9 +398,9 @@ describe('弹层预览与色觉预览只改显示', () => {
     const plan = planPaletteSchemePreview(activeId)
     expect(plan.map((e) => e.panelId).sort()).toEqual(['A', 'B'])
     expect(plan.flatMap((e) => e.patches).every((p) => p.role === 'line' && p.prop === 'color')).toBe(true)
-    // 一张图没有可画的矢量 SVG：弹层据实说出来，不假装画上了
+    // 一张图没有可画的矢量 SVG：弹层里不再有会随之变高的说明，选用后才看得到
     await act(async () => markPalettePreviewUnavailable('B'))
-    expect(q('[data-palette-preview-missed]')?.textContent).toContain('2')
+    expect(q('[data-palette-preview-missed]')).toBeNull()
     await key('Escape')
     expect(palettePreviewGen('A')).toBe(0)
     expect(palettePreviewGen('B')).toBe(0)
@@ -430,6 +436,161 @@ describe('弹层预览与色觉预览只改显示', () => {
     expect(q('[data-palette-vision-hint]')).not.toBeNull()
     await act(async () => root.unmount())
     expect(useCvdPreviewStore.getState().vision).toBe('normal')
+  })
+})
+
+/** 去掉 identity：脚本没给显式图例名 */
+const noLabel = (m: Manifest): Manifest =>
+  ({
+    ...m,
+    elements: m.elements.map((e) => {
+      const { identity: _drop, ...rest } = e as ManifestElement & { identity?: string }
+      return rest as ManifestElement
+    }),
+  }) as Manifest
+
+const addPanels = (...ps: PanelObject[]) =>
+  s().commit(literal('加图'), (d) => {
+    d.objects.push(...ps)
+  })
+
+describe('没有图例名的系列也换色（ADR 0210 §四 2026-12-07 修订）', () => {
+  it('各图按 manifest 顺序、各自从第一个颜色起；有名字的组照旧跨图同色；单系列的图用第一个颜色', async () => {
+    await seed()
+    addPanels({ ...panel('C') }, { ...panel('S') })
+    seedExactRender(panelOf('C'), noLabel(manifest(['x', 'y', 'z'])))
+    seedExactRender(panelOf('S'), noLabel(manifest(['only'])))
+    const okabe = paletteById('okabe-ito')!.colors
+    const r = applyPaletteScheme('okabe-ito')
+    expect(r).toEqual({ written: 8, skipped: 0, uncolored: 0 })
+    expect([0, 1, 2].map((i) => colorOf('C', `axes_0.lines_${i}`))).toEqual([okabe[0], okabe[1], okabe[2]])
+    expect(colorOf('S', 'axes_0.lines_0')).toBe(okabe[0])
+    expect(colorOf('A', 'axes_0.lines_0')).toBe(okabe[0])
+    // 色键表里没有为它们建键（不进跨图的组），文档里也不存任何名字
+    expect(s().doc.colorKeys!.keys).toHaveLength(2)
+    // 一次撤销全部回去
+    s().undo()
+    expect(s().doc.colorKeys).toBeUndefined()
+    expect(colorOf('C', 'axes_0.lines_0')).toBeUndefined()
+  })
+
+  it('同一张图里有名字的组已占的颜色跳过，免得同图两条线同色', async () => {
+    await seed()
+    const mixed = manifest(['Control', 'u1'])
+    mixed.elements = mixed.elements.map((e) =>
+      e.gid === 'axes_0.lines_1' ? (noLabel({ ...mixed, elements: [e] } as Manifest).elements[0] as ManifestElement) : e,
+    )
+    addPanels({ ...panel('M') })
+    seedExactRender(panelOf('M'), mixed)
+    applyPaletteScheme('okabe-ito')
+    const okabe = paletteById('okabe-ito')!.colors
+    expect(colorOf('M', 'axes_0.lines_0')).toBe(okabe[0]) // Control = 槽 0
+    expect(colorOf('M', 'axes_0.lines_1')).toBe(okabe[1]) // 没名字的跳过槽 0
+  })
+
+  it('预览与色觉判定也覆盖它们；手改过的那一格不动', async () => {
+    await seed()
+    addPanels({ ...panel('C', [{ gid: 'axes_0.lines_1', prop: 'color', value: '#ff00ff' }]) })
+    seedExactRender(panelOf('C'), noLabel(manifest(['x', 'y', 'z'])))
+    expect(planPaletteSchemePreview('okabe-ito').map((e) => e.panelId).sort()).toEqual(['A', 'B', 'C'])
+    // 判定的槽 = 组的槽 + 无名系列用到的槽（C 里有三条，要 3 个不同的颜色）
+    const st = canvasPaletteState(s().doc)
+    expect(canvasSlots(st.groups, st.unlabeled)).toEqual([0, 1, 2])
+    const r = applyPaletteScheme('okabe-ito')
+    expect(r?.skipped).toBe(1)
+    expect(colorOf('C', 'axes_0.lines_1')).toBe('#ff00ff')
+    expect(colorOf('C', 'axes_0.lines_2')).toBe(paletteById('okabe-ito')!.colors[2])
+  })
+})
+
+describe('没画好的图与位图', () => {
+  it('还没画好、位图各说一句（没有图例名那句已删）', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    addPanels({ ...panel('D') }, { ...panel('E'), fileId: 'E.png', fileKind: 'raster', script: null })
+    await mount(<CanvasPaletteSection />)
+    const notes = q('[data-palette-notes]')?.textContent ?? ''
+    expect(notes).toContain('1 张图还没有画好')
+    expect(notes).toContain('1 张图是位图')
+    expect(notes).not.toContain('没有图例名')
+  })
+})
+
+describe('后来才画好的图自动补色', () => {
+  it('manifest 就绪后按当前方案补一次；不重复写、可撤销、撤销后不再补回；手改的不覆盖', async () => {
+    await seed()
+    addPanels({ ...panel('D') }, { ...panel('H', [{ gid: 'axes_0.lines_0', prop: 'color', value: '#ff00ff' }]) })
+    applyPaletteScheme('okabe-ito')
+    expect(colorOf('D', 'axes_0.lines_0')).toBeUndefined()
+    const flush = () => act(async () => void (await Promise.resolve()))
+    const okabe = paletteById('okabe-ito')!.colors
+    seedExactRender(panelOf('D'), manifest(['Control', 'Drug A']))
+    seedExactRender(panelOf('H'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('D', 'axes_0.lines_0')).toBe(okabe[0])
+    expect(colorOf('D', 'axes_0.lines_1')).toBe(okabe[1])
+    expect(colorOf('H', 'axes_0.lines_0')).toBe('#ff00ff')
+    expect(colorOf('H', 'axes_0.lines_1')).toBe(okabe[1])
+    const depth = s().past.length
+    // 再来几次渲染落账：不重复写
+    seedExactRender(panelOf('D'), manifest(['Control', 'Drug A']), { rev: 2 })
+    await flush()
+    expect(s().past.length).toBe(depth)
+    // 撤销补色：回到没颜色，之后的渲染也不再补回来
+    s().undo()
+    expect(colorOf('D', 'axes_0.lines_0')).toBeUndefined()
+    seedExactRender(panelOf('D'), manifest(['Control', 'Drug A']), { rev: 3 })
+    await flush()
+    expect(colorOf('D', 'axes_0.lines_0')).toBeUndefined()
+  })
+})
+
+describe('补色的时机：future 非空、写闸拦住、手势中都延后，条件满足后再补', () => {
+  const flush = () => act(async () => void (await Promise.resolve()))
+  const setup = async (id: string) => {
+    await seed()
+    addPanels({ ...panel(id) })
+    applyPaletteScheme('okabe-ito')
+  }
+
+  it('有可重做的历史时不补（不清掉 redo）；新编辑落下后再补', async () => {
+    await setup('F1')
+    s().commit(literal('随手改'), (d) => {
+      d.objects.find((o) => o.id === 'A')!.name = 'A2'
+    })
+    s().undo()
+    expect(s().future.length).toBe(1)
+    seedExactRender(panelOf('F1'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F1', 'axes_0.lines_0')).toBeUndefined()
+    expect(s().future.length).toBe(1) // redo 还在
+    s().commit(literal('新编辑'), (d) => {
+      d.objects.find((o) => o.id === 'A')!.name = 'A3'
+    })
+    await flush()
+    expect(colorOf('F1', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
+  })
+
+  it('写闸拦住时不记已评估；恢复可写后补上', async () => {
+    await setup('F2')
+    setWindowHold({ role: 'contested' } as never)
+    seedExactRender(panelOf('F2'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F2', 'axes_0.lines_0')).toBeUndefined()
+    setWindowHold(null)
+    await flush()
+    expect(colorOf('F2', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
+  })
+
+  it('手势进行中不补；手势结束后补上', async () => {
+    await setup('F3')
+    const off = registerGesture(() => {})
+    seedExactRender(panelOf('F3'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F3', 'axes_0.lines_0')).toBeUndefined()
+    off()
+    await flush()
+    expect(colorOf('F3', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
   })
 })
 

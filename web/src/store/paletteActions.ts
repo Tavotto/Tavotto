@@ -14,6 +14,7 @@ import { msg, type UiMessage } from '@/i18n'
 import { aliasCovered } from '@/lib/aliasOverrides'
 import { paletteById, type CatalogPalette } from '@/lib/palette/catalog'
 import {
+  canvasSlots,
   collectSeries,
   emptyTable,
   mergeKeys,
@@ -29,8 +30,14 @@ import { initialScheme } from '@/lib/palette/rank'
 import { ownedLive, releaseOwned } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject } from '@/types/document'
 import { writePaletteOverrides } from './actions'
-import { useDocumentStore } from './documentStore'
-import { finishActiveGesture } from './gestureCoordinator'
+import { useDocumentStore, writesBlocked } from './documentStore'
+import {
+  finishActiveGesture,
+  hasActiveGesture,
+  hasActivePointerGesture,
+  subscribeGestureCoordinator,
+} from './gestureCoordinator'
+import { paletteUi } from '@/lib/paletteUi'
 import type { PalettePreviewEntry } from './palettePreviewStore'
 import { requestRender } from './renderScheduler'
 import { structuralPanelManifest, useRenderStore } from './renderStore'
@@ -45,14 +52,23 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 export function canvasPaletteState(
   doc: FigureDocument,
   renders: Parameters<typeof structuralPanelManifest>[0] = useRenderStore.getState(),
-): Reconciled & { stored: boolean } {
+): Reconciled & { stored: boolean; pendingPanels: number; rasterPanels: number } {
   const stored = readColorKeys(doc.colorKeys)
-  const series = collectSeries(panelsOf(doc), (p) => structuralPanelManifest(renders, p))
+  const panels = panelsOf(doc)
+  const series = collectSeries(panels, (p) => structuralPanelManifest(renders, p))
+  // 没进任何一组的图，各说一句原因：还没画好（暂时没有 manifest）、位图（本来就没有系列）、系列没有图例名
+  const noManifest = panels.filter((p) => !structuralPanelManifest(renders, p))
   const base = stored ?? emptyTable('')
   const rec = reconcile(base, series)
   // 还没建过表：按此刻的组挑首选方案（默认方案过得了就用它，ADR 0210 §八）
-  const scheme = stored?.scheme || initialScheme(rec.groups.map((g) => g.slot))
-  return { ...rec, table: setScheme(rec.table, scheme), stored: !!stored }
+  const scheme = stored?.scheme || initialScheme(canvasSlots(rec.groups, rec.unlabeled))
+  return {
+    ...rec,
+    table: setScheme(rec.table, scheme),
+    stored: !!stored,
+    pendingPanels: noManifest.filter((p) => p.fileKind !== 'raster').length,
+    rasterPanels: noManifest.filter((p) => p.fileKind === 'raster').length,
+  }
 }
 
 /** 应用结果：写了几条、有几条因为手改过而没动、有几组色数不够没上色 */
@@ -84,6 +100,7 @@ function planTable(doc: FigureDocument, edit: (t: ColorKeyTable) => ColorKeyTabl
     panels,
     (p, gid, prop) => !!ownedLive(doc, p, gid, prop),
     (p, gid, prop) => aliasCovered(structuralPanelManifest(renders, p), gid, prop),
+    rec.unlabeled,
   )
   return { rec, plan }
 }
@@ -172,3 +189,68 @@ export function setPaletteGroupNeutral(key: string, on: boolean): PaletteApplyRe
 export function mergePaletteGroups(into: string, from: string): PaletteApplyResult | null {
   return commitTable(hist('paletteMerge'), (t) => mergeKeys(t, into, from))
 }
+
+/**
+ * 方案选定之后才画好的图（manifest 刚就绪）：按当前方案补一次色，不用用户再选一次。
+ *
+ * - 只补「从没被配色碰过」的面板（`colorKeys.owned` 里没有它）；手改过的格 `planPalette` 照旧跳过。
+ * - 「待补面板」= 有 manifest、还没评估过的面板，每次触发时现算，没有另存的队列。执行条件三个同时满足：
+ *   写闸开着（`writesBlocked`：只读窗口 / 占位文档不写）、没有手势进行中、没有可重做的历史（`future` 为空，
+ *   补色这一次 commit 会清掉 redo）。不满足就什么都不动、也不记已评估，等条件满足的下一个信号再补：
+ *   渲染落账、手势登记 / 注销、文档变化（含新编辑落下后 `future` 清空）都会重试。
+ * - 每张面板只在**评估完成**后记入 `evaluated`：评估后没有可写的，或 commit 真的落下了。commit 被写闸静默拒绝
+ *   不算（文档引用没变）——之后恢复可写还会补。所以每次渲染都不会重复写，用户撤销这次补色之后也不会被补回。
+ * - 补色是一次 commit、进撤销栈（标题「配色：补上新画好的图」）。
+ */
+const evaluated = new Set<string>()
+
+export function backfillPalette(): void {
+  if (!paletteUi()) return
+  const before = useDocumentStore.getState()
+  if (!before.doc.colorKeys) return
+  if (hasActiveGesture() || hasActivePointerGesture()) return
+  if (before.future.length > 0) return
+  if (writesBlocked(false)) return
+  const doc = before.doc
+  const stored = readColorKeys(doc.colorKeys)
+  if (!stored) return
+  const renders = useRenderStore.getState()
+  const fresh = panelsOf(doc).filter((p) => !evaluated.has(p.id) && structuralPanelManifest(renders, p))
+  if (!fresh.length) return
+  const ownedPanels = new Set(stored.owned.map((o) => o.panel))
+  const only = new Set(fresh.filter((p) => !ownedPanels.has(p.id)).map((p) => p.id))
+  const planned = only.size ? planTable(doc, (t) => t) : null
+  const panels = planned ? planned.plan.panels.filter((x) => only.has(x.panel.id)) : []
+  if (!planned || !panels.length) {
+    for (const p of fresh) evaluated.add(p.id)
+    return
+  }
+  const { rec, plan } = planned
+  useDocumentStore.getState().commit(hist('paletteBackfill'), (d) => {
+    for (const { panel, patches } of panels) {
+      const o = d.objects.find((x) => x.id === panel.id)
+      if (o?.type === 'panel') writePaletteOverrides(o, patches)
+    }
+    const mine = plan.owned.filter((k) => only.has(k.panel))
+    const byPanel = new Map<string, { gid: string; prop: string }[]>()
+    for (const k of mine) byPanel.set(k.panel, [...(byPanel.get(k.panel) ?? []), { gid: k.gid, prop: k.prop }])
+    for (const [id, keys] of byPanel) {
+      const o = d.objects.find((x) => x.id === id)
+      if (o?.type === 'panel') releaseOwned(d, o, keys)
+    }
+    d.colorKeys = { ...rec.table, owned: [...stored.owned, ...mine] }
+  })
+  // commit 被写闸拒绝时文档引用没变：不记已评估，等下次
+  if (useDocumentStore.getState().doc === doc) return
+  for (const p of fresh) evaluated.add(p.id)
+  for (const { panel } of panels) {
+    const next = useDocumentStore.getState().doc.objects.find((x) => x.id === panel.id)
+    if (next?.type === 'panel') requestRender(next, true)
+  }
+}
+
+// 触发：渲染结果落下、手势登记 / 注销、文档变化（微任务里做，不在 store 通知的调用栈里写文档）
+const kick = () => queueMicrotask(backfillPalette)
+useRenderStore.subscribe(kick)
+subscribeGestureCoordinator(kick)
+useDocumentStore.subscribe(kick)
