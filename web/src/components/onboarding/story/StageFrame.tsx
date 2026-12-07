@@ -109,7 +109,7 @@ export function StageFrame({
   /** 舞台此刻开着的全部示例副本（短 id）：外层离开引导 / 页面卸载时关掉它们 */
   onCopies?: (copies: string[]) => void
   /**
-   * 指示圈圈着的那个真控件被点了：给了就在圈的位置盖一块透明按钮（手形指针），点它 = 外层左边的主按钮。
+   * 指示圈圈着的那个真控件被点了：给了就在圈的位置盖一块透明按钮，点它 = 外层左边的主按钮（指针照全站规矩是箭头，不用手形）。
    * 圈出来的东西看着就该能点（12-07 beta 上手反馈：导出站圈着「开始导出」却点不动）；舞台本身照旧只看不点
    */
   onTarget?: () => void
@@ -307,7 +307,7 @@ export function StageFrame({
               aria-label={targetLabel}
               title={targetLabel}
               onClick={onTarget}
-              className="absolute cursor-pointer rounded-lg bg-transparent outline-none focus-visible:focus-ring"
+              className="absolute rounded-lg bg-transparent outline-none focus-visible:focus-ring"
               style={{ left: targetRect.x, top: targetRect.y, width: targetRect.w, height: targetRect.h }}
             />
           )}
