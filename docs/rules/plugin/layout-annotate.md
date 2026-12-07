@@ -43,3 +43,10 @@ order: 135
 - 六个工具同 `tavotto_share_review` 处置：**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）；引擎没有
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。
+
+## 多图排版摘要 `tavotto_layout_story`（ADR 0235 第 2 期）
+
+- 只读、免费、不写盘、不读用户数据文件：`bridge.layout_story` 读排版 → 同一个 `layoutarrange.check_canvas`（面板白名单，名字 / 组名 / 脚本 / 画布文字出不来）→ `layoutdigest.build` + 量过的 `with_measured`，与桌面内置助手发给模型的是**同一份摘要**。回包：`digest`、`panels_by_ref`、`unmeasured`、`base_revision`。
+- **不带数据含义**（那条补句没批准，也不进插件工具）、不带显示名与已有 (a)(b) 文字。**不进 `usage.TOOLS`**（走 `other` 桶，同 `tavotto_layout_scene`）；引擎没有 `layoutdigest` / `layoutarrange` / `layoutannotate` 时不出现在 tools/list，调用回 `layout_story_unavailable`。
+- 引擎模块要登记进 `bridge.OPTIONAL_ENGINE_MODULES`（`layoutarrange`、`layoutdigest`），否则 `_optional_engine` 抛「不是登记过的可选引擎模块」。
+- 看护：`tests/test_mcp_layout_annotate.py::test_layout_story_is_a_free_read_only_digest_over_real_stdio`（真 stdio）；`tests/test_mcp_server.py::test_tools_list_shape` 钉工具顺序。

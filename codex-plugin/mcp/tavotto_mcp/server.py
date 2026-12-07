@@ -689,6 +689,8 @@ def _tools() -> list[dict]:
         tools.extend(_review_feedback_tools())
     if bridge.layout_annotate_available():
         tools.extend(_layout_annotate_tools())
+        if bridge.layout_story_available():
+            tools.extend(_layout_story_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
     if bridge.layout_render_available():
@@ -761,6 +763,28 @@ def _layout_props(*extra: tuple[str, dict]) -> dict:
     props = dict(_LAYOUT_TARGET["properties"])
     props.update(dict(extra))
     return props
+
+
+def _layout_story_tools() -> list[dict]:
+    """多图排版的只读摘要（ADR 0235 第 2 期）：免费、不写盘；排好版另走 Tavotto 里的排版助手。"""
+    return [
+        {
+            "name": "tavotto_layout_story",
+            "title": "读多图排版摘要",
+            "description": (
+                "只读、免费：读项目里一份排版的**文字摘要**（与 Tavotto 内置排版助手看到的同一份）——每张图的短号 P1…、文件名、"
+                "画布毫米框与大小、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；量不了的图（measured=false）只有外框。"
+                "用它想清楚「先讲哪张、哪几张放一起比较、哪张是主结果」再回答用户；**只给意图与理由，不要编毫米坐标**；"
+                "目的不明时先问用户，别猜。摘要里不含数据值、脚本、刻度文字、标题与画布上的文字。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        }
+    ]
 
 
 def _layout_annotate_tools() -> list[dict]:
@@ -2560,6 +2584,17 @@ def _call_layout_scene(args: dict) -> dict:
     return {"content": _text(*lines), "structuredContent": out}
 
 
+def _call_layout_story(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.layout_story(project, layout, canvas_id=canvas_id)
+    figs = out["digest"].get("figures") or []
+    lines = [f"排版「{layout}」：{len(figs)} 张图的摘要（只读）。"]
+    miss = out.get("unmeasured") or {}
+    if miss:
+        lines.append("量不了（只有外框）：" + "、".join(f"{k}（{v}）" for k, v in miss.items()))
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _layout_items(args: dict) -> list:
     items = args.get("items")
     if not isinstance(items, list):
@@ -3914,6 +3949,7 @@ HANDLERS = {
     # 排版标注（ADR 0208 第 2 期）：引擎没有 `layoutannotate` 时不出现、调用回 `layout_annotate_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_layout_scene": _call_layout_scene,
+    "tavotto_layout_story": _call_layout_story,
     "tavotto_layout_annotate_plan": _with_drawing(_call_layout_plan),
     "tavotto_layout_annotate_apply": _with_drawing(_call_layout_apply),
     "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),

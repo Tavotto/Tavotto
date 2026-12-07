@@ -212,7 +212,9 @@ MAX_INSTRUCTION_CHARS = 2000
 #: 建议待办（ADR 0214）：回答、待办条数、每条一句话「做什么」与短分句「为什么」的上限；上一轮对话总预算
 MAX_REPLY_CHARS = 1200
 MAX_TODOS = 12
-TODO_KINDS = ("figure", "script")
+#: 待办的三种去处：`figure` 图内能改、`script` 要改脚本、`layout` 版面层面的建议（顺序 / 对齐 / 与别的图保持一致，ADR 0235）——
+#: `layout` 只是给用户看的提示：不进 `groups`、不进 `unhandled`、也不会被「改这 N 项」执行，卡上是不可勾选的一行
+TODO_KINDS = ("figure", "script", "layout")
 MAX_TODO_LABEL_CHARS = 60
 MAX_TODO_WHY_CHARS = 40
 MAX_PREVIOUS_TURN_CHARS = 2000
@@ -622,7 +624,8 @@ def _assistant_system_prompt() -> str:
         "2. `todos`——**笼统的修改**：「按你的建议改」「改好看一点」「第一和第三条改了」「都改」这类要改、但没说具体改哪里的话；"
         "「按期刊标准改字号」「按规范统一一下」这类**按标准把整张图规范一遍**、要你自己找出哪几处不合规的也是这一类（每处不合规列一条待办，如「刻度字号提到 8 pt」）。"
         "把要做的拆成待办：`todos` 按重要性排序，至多 12 条；每条 `{comment_id, label, why, kind}`——`label` 一个短语说做什么（**不超过 18 个字**，卡上一行要放下它和「为什么」，"
-        "如「纵轴标题加单位 (min)」「横轴放宽回 0–60」），`why` 一个短分句说为什么（**不超过 16 个字**，如「后 15 分钟的数据被裁掉」，可省），`kind` 是 `figure`（用上面的属性能改）或 `script`（要改脚本 / 数据）。"
+        "如「纵轴标题加单位 (min)」「横轴放宽回 0–60」），`why` 一个短分句说为什么（**不超过 16 个字**，如「后 15 分钟的数据被裁掉」，可省），`kind` 是 `figure`（用上面的属性能改）或 `script`（要改脚本 / 数据），"
+        "或 `layout`（只是提示用户的版面层面的建议：这张图在多张图里的顺序、与别的图对齐 / 保持一致；**没有**对应的修改，不要为它在 `groups` 或 `unhandled` 里放东西）。"
         "每条待办用自己的 `comment_id`：第一条用 `a1`，之后依次 `a2`、`a3`……不重复。`figure` 待办在 `groups` 里放同一个 `comment_id` 的那组修改"
         "（一条待办对应一组，只含这一条的改动）；`script` 待办在 `unhandled` 里放同一个 `comment_id`、`reason` 为 `needs_script`，`groups` 里不放它。"
         "`label` / `why` 同样用读图的人看得懂的话，不写代码参数名。可另给一句 `reply`（不超过 1200 字），只说要做什么，**不要**写 `a1` 这类编号、不要说「已改好」"
@@ -1947,6 +1950,8 @@ def with_todo_comments(comments: list[dict], todos: object) -> list[dict]:
     """建议待办的每条建议自己的意见 id（`a2`..）在 `comments` 里没有原文：补一条（`text` = 待办的 `label`、锚在整张图），
     方案里的组标签、存档的意见（脚本待办日后按它取）都靠它。返回新列表，不改入参。"""
     rows = todos if isinstance(todos, list) else []
+    # `layout` 待办不是任何一条意见的落点（没有组、没有未处理），不补意见——否则它会被结算成 `not_addressed`
+    rows = [t for t in rows if t.get("kind") != "layout"]
     label = {t["comment_id"]: t["label"] for t in rows}
     have = {c["id"] for c in comments}
     # 已有的那条（`a1` = 用户原话 / 内部的「写成待办」指令）也按待办自己的 label 标组：内部指令不该出现在卡上
@@ -1988,6 +1993,8 @@ def build_todos(
             claimed.add(cid)
         elif t["kind"] == "script" and cid in scripts:
             row = {"label": t["label"], "kind": "script", "comment_id": cid}
+        elif t["kind"] == "layout":
+            row = {"label": t["label"], "kind": "layout", "comment_id": cid}
         else:
             continue
         if t.get("why"):
@@ -2092,6 +2099,8 @@ def host_proposal(
         obj["todos"].append({"comment_id": cid, **item})
         if t.get("kind") == "script":
             obj["unhandled"].append({"comment_id": cid, "reason": "needs_script"})
+        elif t.get("kind") == "layout":
+            continue  # 版面建议：只是一行提示，没有修改可校验
         else:
             changes = t.get("changes")
             obj["groups"].append(

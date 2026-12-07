@@ -16591,11 +16591,32 @@ def api_vector_edit_plan_get(plan_id: str):
 _LAYOUT_ARRANGE_FIGURE = "__layout_arrange__"
 
 
-def _layout_arrange_thread(ctx, task, instruction, digest, refs, selection, locale) -> None:
-    """后台线程：问模型 → 放进内存；任何结局都落成终态并放掉互斥。"""
+def _layout_arrange_digest(ctx, task, canvas, scope, digest):
+    """范围内的子图量一遍（桌面量法，带缓存与时限；量不了的退外框并如实标注）→ 带画法归纳的摘要。返回 `(摘要, measure)`，`measure` 由调用方收掉。"""
+    la = engine_layoutannotate
+    if not _has_measurable_panel(canvas):
+        return digest, None
+    task.phase = "measure"
+    measure = _vector_measure_for(ctx)
+    wanted = set(scope)
+
+    def scoped(panel: dict, requests: list) -> dict:
+        if panel.get("id") not in wanted:  # 范围外的图只要外框：不为它们多跑一次脚本
+            raise la.PanelUnavailable("out_of_scope")
+        return measure(panel, requests)
+
+    panels, _refs, unmeasured = la.measure_panels(canvas, None, scoped)
+    unmeasured = {k: v for k, v in unmeasured.items() if v != "out_of_scope"}
+    return engine_layoutdigest.with_measured(digest, panels, unmeasured), measure
+
+
+def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, selection, locale):
+    """后台线程：量范围内的子图 → 问模型 → 放进内存；任何结局都落成终态并放掉互斥。"""
     code, detail = "", ""
+    measure = None
     try:
         with bound_project(ctx):
+            digest, measure = _layout_arrange_digest(ctx, task, canvas, scope, digest)
             task.phase = "model"
             result = engine_changeplan.ask_layout_arrange(
                 instruction, digest, refs, selection, locale
@@ -16610,6 +16631,7 @@ def _layout_arrange_thread(ctx, task, instruction, digest, refs, selection, loca
         code = "change_plan_failed"
         LOG.exception("多图排版方案任务异常")
     finally:
+        engine_vectormeasure.close(measure)  # 一次性 worker 收掉
         engine_changeplan.finish(task, code=code, detail=detail)
         if task.cancelled:
             engine_changeplan.forget_task(task)
@@ -16650,10 +16672,10 @@ def api_layout_arrange_plan():
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
     if created:
-        task.phase = "model"
+        task.phase = "measure" if _has_measurable_panel(canvas) else "model"
         threading.Thread(
             target=_layout_arrange_thread,
-            args=(ctx, task, instruction, digest, refs, selection, locale),
+            args=(ctx, task, instruction, canvas, scope, digest, refs, selection, locale),
             name=f"layout-arrange-{task.id[:8]}",
             daemon=True,
         ).start()

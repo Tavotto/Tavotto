@@ -101,7 +101,7 @@ describe('版式：宽矩形 + 左侧品牌画', () => {
     expect(q('[data-connect-ai-dialog]')!.textContent).toContain(cx('subtitle'))
   })
 
-  it('外发说明：两句批准原文逐字都在（复刻那句在前、画图截图那句在后），在随列表滚动的区里（不占固定高度），二级页里也在', async () => {
+  it('外发说明：四句批准原文逐字都在（复刻、画图截图、多图排版、整张画布图片，按此顺序），在随列表滚动的区里（不占固定高度），二级页里也在', async () => {
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
     const note = q('[data-connect-outbound]')!
     expect(q('[data-connect-scroll]')!.contains(note)).toBe(true)
@@ -109,6 +109,8 @@ describe('版式：宽矩形 + 左侧品牌画', () => {
     expect(paras).toEqual([
       '「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。',
       '画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。',
+      '在助手里请它排布或调整画布上的几张图时，发给你所连接 AI 的方案请求里，每张涉及的图都带有：它在画布上的位置与大小、项目内的相对文件名，以及在你电脑上根据它的画法归纳出的简短描述——图的类型、坐标轴标题与范围、曲线与图例的名称、有没有图例或色条；另外还有页面尺寸、期刊的栏宽和你的要求。这些图的数据值、脚本和项目文件不会发送。排布方案在你的电脑上计算，在你采用之前不会写入任何地方。',
+      '若你所连接的 AI 能读图，会把这张画布此刻的样子作为一张图片随请求发出，供它判断版面；这张图片只用于这一次请求，Tavotto 不会保存或上传它。',
     ])
     await click(q('[data-connect-vendor="openai"] [data-connect-action="methods"]'))
     expect(q('[data-connect-step="openai"]')).toBeTruthy()

@@ -416,3 +416,36 @@ def test_endpoints_deny_without_a_session():
             assert json.loads(body)["code"] == "session_auth_required"
     finally:
         srv.stop()
+
+
+def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_connect_dialog():
+    """维护者 2026-12-07 认可的两句英文原文（ADR 0235 §十）：逐字在隐私页与应用内「连接 AI」页的外发说明里；改一个字就红。"""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    adr = (root / "docs/adr/0235-multi-figure-layout-assistant.md").read_text(encoding="utf-8")
+    quoted = [ln[4:] for ln in adr.splitlines() if ln.startswith("> * **")]
+    assert len(quoted) == 2
+    policy = (root / "docs/privacy.md").read_text(encoding="utf-8")
+    dialogs = json.loads(
+        (root / "web/src/i18n/locales/en-US/dialogs.json").read_text(encoding="utf-8")
+    )
+    outbound = next(
+        v
+        for v in _walk(dialogs)
+        if isinstance(v, dict) and "drawing" in v and "arrange" in v and "arrangeImage" in v
+    )
+    for sentence, key in zip(quoted, ("arrange", "arrangeImage")):
+        assert "* " + sentence in policy
+        assert outbound[key] == sentence.split("** ", 1)[1]
+    zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
+    zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
+    assert "不会写入任何地方" in zh_out["arrange"] and "不会保存或上传" in zh_out["arrangeImage"]
+
+
+def _walk(node):
+    yield node
+    if isinstance(node, dict):
+        for v in node.values():
+            yield from _walk(v)

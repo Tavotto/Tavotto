@@ -190,3 +190,240 @@ def build(
     if memo:
         out["grid"] = {"rows": memo["rows"], "cols": memo["cols"]}
     return out
+
+
+# ------------------------------------------------------------------ 画法的归纳（第 2 期：量过的子图）
+
+#: 每图最多列多少个系列名、每个系列名最多多少字（ADR 0235 §四）
+MAX_SERIES = 8
+MAX_SERIES_CHARS = 30
+MAX_AXES = 4
+MAX_TITLE_CHARS = 60
+#: 一张图的摘要字符数上限（约 600–900 字，ADR 0235 §四）；超了先省系列名，再省轴的范围
+MAX_FIGURE_CHARS = 900
+#: 整份摘要的字符数上限；超了从最后一张完整描述的图开始降级成「只给外框 / 轴标题」
+MAX_DIGEST_CHARS = 12_000
+
+#: 数据角色 → 图型归纳用的家族
+_KIND_OF_ROLE = {
+    "line": "line",
+    "errorbar": "line",
+    "scatter": "scatter",
+    "bar": "bar",
+    "bar_series": "bar",
+    "stem_series": "line",
+    "image": "image",
+}
+
+
+def _field(el: dict, prop: str):
+    for f in el.get("editable") or []:
+        if isinstance(f, dict) and f.get("prop") == prop:
+            return f.get("value")
+    return None
+
+
+def _round_lim(value: object) -> list | None:
+    if isinstance(value, (list, tuple)) and len(value) == 2 and all(_num(v) for v in value):
+        return [float(f"{float(v):.4g}") for v in value]
+    return None
+
+
+def _scale(value: object) -> str | None:
+    return value if value in ("linear", "log", "symlog", "logit") else None
+
+
+def _quoted_name(label: object) -> object:
+    """界面显示名（`曲线 “Sample B”`，名字在引号里、最长 18 字）→ 脚本里起的名字；没有引号的原样返回。"""
+    if isinstance(label, str):
+        m = re.search(r"“(.*)”\s*$", label)
+        if m:
+            return m.group(1)
+    return label
+
+
+def _series_name(label: object) -> str:
+    text = clean_text(label, MAX_SERIES_CHARS)
+    return "" if not text or text.startswith("_") else text
+
+
+def describe_manifest(manifest: object) -> dict:
+    """一张子图量出来的 draw_manifest → 画法的归纳（只取隐私说明列出的几类：图型、轴标题与范围、系列名、有无图例与色条）。
+
+    只读元素的**角色白名单**：`axes`（范围、刻度类型）、`axis_label`（轴标题）、数据角色（系列名）、`legend`、`colorbar`。
+    刻度文字、图内自由文字、标题、批注一律不看。认不出的写法给不出的字段就不给，不猜。"""
+    elements = (
+        [e for e in (manifest or {}).get("elements") or [] if isinstance(e, dict)]
+        if isinstance(manifest, dict)
+        else []
+    )
+    titles: dict[str, dict[str, str]] = {}
+    for el in elements:
+        gid = el.get("gid")
+        if el.get("role") == "axis_label" and isinstance(gid, str) and "." in gid:
+            owner, _, tail = gid.rpartition(".")
+            which = tail[:1]
+            text = clean_text(_field(el, "text"), MAX_TITLE_CHARS)
+            if which in ("x", "y") and text:
+                titles.setdefault(owner, {})[which] = text
+    axes: list[dict] = []
+    for el in elements:
+        if el.get("role") != "axes" or len(axes) >= MAX_AXES:
+            continue
+        ax: dict = {}
+        owner = el.get("gid")
+        for which in ("x", "y"):
+            title = titles.get(owner, {}).get(which) if isinstance(owner, str) else None
+            if title:
+                ax[f"{which}_title"] = title
+            lim = _round_lim(_field(el, f"{which}lim"))
+            if lim:
+                ax[f"{which}lim"] = lim
+            sc = _scale(_field(el, f"{which}scale"))
+            if sc and sc != "linear":
+                ax[f"{which}scale"] = sc
+        axes.append(ax)
+    series: list[str] = []
+    families: set[str] = set()
+    legend = colorbar = False
+    for el in elements:
+        role = el.get("role")
+        if role in _KIND_OF_ROLE:
+            families.add(_KIND_OF_ROLE[role])
+            # 只收脚本里**起了名字**的系列（`identity` 为 `label:…`）：没起名的界面显示名（「柱子 1」）不是曲线 / 图例名
+            named = isinstance(el.get("identity"), str)
+            name = _series_name(_quoted_name(el.get("label"))) if named else ""
+            if name and name not in series and role != "image":
+                series.append(name)
+        elif role == "legend":
+            legend = True
+        elif role == "colorbar":
+            colorbar = True
+    out: dict = {}
+    if families:
+        out["kind"] = next(iter(families)) if len(families) == 1 else "mixed"
+    if axes:
+        out["axes"] = axes
+    if series:
+        out["series"] = series[:MAX_SERIES]
+        if len(series) > MAX_SERIES:
+            out["series_more"] = len(series) - MAX_SERIES
+    out["legend"] = legend
+    out["colorbar"] = colorbar
+    return out
+
+
+def _chars(obj: object) -> int:
+    import json
+
+    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+
+
+def _first_axis(fig: dict) -> dict:
+    axes = fig.get("axes") or []
+    return axes[0] if axes else {}
+
+
+def _same(a: dict, b: dict) -> dict:
+    """与上一张是否一致：只给布尔事实（不给值）；两张都有这项才比。"""
+    out: dict = {}
+    pa, pb = _first_axis(a), _first_axis(b)
+    for key in ("x_title", "y_title", "xlim", "ylim"):
+        if key in pa and key in pb:
+            out[key] = pa[key] == pb[key]
+    if a.get("series") and b.get("series"):
+        out["series"] = a["series"] == b["series"]
+    return out
+
+
+def with_measured(digest: dict, panels: dict, unmeasured: dict | None = None) -> dict:
+    """摘要 + 量过的子图（`layoutannotate.measure_panels` 的 `panels`：短号 → `{panel, draw_manifest?}`）→ 带画法归纳的新摘要。
+
+    * 只描述**范围内**的图；量不了的（冻结 / 位图 / 没脚本 / 超时 / 没量到）如实写 `measured: false` 与原因码，不假装；
+    * 前 `MAX_FULL_FIGURES` 张完整描述，其余只给外框与轴标题（`elided` 记个数）；每图 ≤ `MAX_FIGURE_CHARS`、整份 ≤ `MAX_DIGEST_CHARS`；
+    * 不改入参。"""
+    unmeasured = unmeasured or {}
+    figures: list[dict] = []
+    prev: dict | None = None
+    full = 0
+    elided = 0
+    for fig in digest.get("figures") or []:
+        fig = dict(fig)
+        if not fig.get("in_scope"):
+            figures.append(fig)
+            continue
+        ref = fig["ref"]
+        entry = panels.get(ref) or {}
+        manifest = entry.get("draw_manifest")
+        if fig.get("raster") or fig.get("frozen") or manifest is None:
+            fig["measured"] = False
+            if ref in unmeasured:
+                fig["unmeasured"] = str(unmeasured[ref])[:40]
+            figures.append(fig)
+            continue
+        fig["measured"] = True
+        desc = describe_manifest(manifest)
+        slim = full >= MAX_FULL_FIGURES
+        if slim:
+            elided += 1
+            axes = [
+                {k: v for k, v in a.items() if k in ("x_title", "y_title")}
+                for a in desc.get("axes") or []
+            ]
+            desc = {"axes": [a for a in axes if a]} if any(axes) else {}
+        else:
+            full += 1
+        fig.update(desc)
+        if not slim and prev is not None:
+            same = _same(prev, fig)
+            if same:
+                fig["same_as_prev"] = same
+        # 单图体积：先省系列名，再省轴的范围
+        for drop in ("series", "ranges"):
+            if _chars(fig) <= MAX_FIGURE_CHARS:
+                break
+            if drop == "series":
+                fig.pop("series", None)
+                fig.pop("series_more", None)
+            else:
+                for a in fig.get("axes") or []:
+                    for k in ("xlim", "ylim"):
+                        a.pop(k, None)
+        figures.append(fig)
+        if not slim:
+            prev = fig
+    out = {**digest, "figures": figures}
+    if elided:
+        out["elided"] = elided
+    # 整份超了：从后往前把完整描述降成外框 + 轴标题
+    i = len(figures) - 1
+    while _chars(out) > MAX_DIGEST_CHARS and i >= 0:
+        f = figures[i]
+        if "legend" in f:
+            keep = {
+                k: v
+                for k, v in f.items()
+                if k
+                in (
+                    "ref",
+                    "file",
+                    "box_mm",
+                    "size_mm",
+                    "in_scope",
+                    "measured",
+                    "cell",
+                    "rotated",
+                    "raster",
+                    "frozen",
+                )
+            }
+            titles = [
+                {k: v for k, v in a.items() if k.endswith("_title")} for a in f.get("axes") or []
+            ]
+            if any(titles):
+                keep["axes"] = [t for t in titles if t]
+            figures[i] = keep
+            elided += 1
+            out["elided"] = elided
+        i -= 1
+    return out

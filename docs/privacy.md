@@ -817,6 +817,8 @@ the plan step has said so.
   elements' roles, labels (curve names, axis titles, legend entries, tick labels), boxes
   and the main colours. The figure's data values, scripts and project files are not sent.
   The plan is computed on your computer and written nowhere until you apply it.
+* **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, and whether it has a legend or a colour bar. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan is computed on your computer and written nowhere until you apply it.
+* **Picture of the whole canvas.** If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.
 * **One-click layout.** The comparison pictures are drawn on your computer by the
   export engine; nothing about them is sent anywhere.
 * **Turning it off.** Settings → Assistant → Advanced → *Show a change plan before
