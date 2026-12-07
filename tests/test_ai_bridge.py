@@ -68,7 +68,8 @@ def test_capabilities_shape(client, monkeypatch):
     assert body["ai_fix_available"] is True  # 上面装了（假的）Codex / Claude Code：D3 起 CLI 也能修
     assert body["taf_enabled"] is False
     assert body["data_figure_enabled"] is True  # 1.0 起缺省打开（与 taf_enabled 互相独立）
-    assert body["data_prepare_available"] is False
+    # 上面装了（假的）已登录 Codex / Claude Code：整理经订阅 CLI 也能跑（ADR 0215 修订 2026-12-07）→ 可用
+    assert body["data_prepare_available"] is True
     assert body["data_feedback_available"] is False  # 默认关
     assert body["change_plan_enabled"] is True
     assert isinstance(body["checked_at_ms"], int) and body["checked_at_ms"] > 0
