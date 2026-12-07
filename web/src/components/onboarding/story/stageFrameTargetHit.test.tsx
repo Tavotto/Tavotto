@@ -19,14 +19,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 let host: HTMLDivElement
 let root: Root
 
-const reduce = (on: boolean) =>
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('prefers-reduced-motion') ? on : false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }))
-
 beforeEach(() => {
   vi.useFakeTimers()
   host = document.createElement('div')
