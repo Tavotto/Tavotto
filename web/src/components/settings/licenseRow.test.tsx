@@ -113,6 +113,45 @@ describe('授权行', () => {
     }
   })
 
+  it('输入框里已有几个字时再粘贴整串 TVK-XXXX-XXXX-XXXX：整串替换并自动提交，不用先删字 / 删 TVK', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn((u: string, _init?: RequestInit) => (u.includes('/activate') ? json(ACTIVE) : json(NONE)))
+      vi.stubGlobal('fetch', fetchMock)
+      await render()
+      await act(async () => q('[data-license-action="enter"]')!.click())
+      await typeCode('AB')
+      // 浏览器的粘贴 = 把剪贴板文字接在已有内容后面再触发 input
+      await typeCode('AB' + 'TVK-7Q2M-K9XD-4HRT')
+      expect((q('[data-license-input]') as HTMLInputElement).value).toBe('7Q2MK9XD4HRT')
+      await act(async () => vi.advanceTimersByTime(1000))
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/activate'))!
+      expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ code: 'TVK-7Q2M-K9XD-4HRT' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('已输入一半后补粘后半截（无前缀）仍接在后面', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json(NONE)))
+    await render()
+    await act(async () => q('[data-license-action="enter"]')!.click())
+    await typeCode('7Q2M')
+    await typeCode('7Q2M' + 'K9XD-4HRT')
+    expect((q('[data-license-input]') as HTMLInputElement).value).toBe('7Q2MK9XD4HRT')
+  })
+
+  it('胶囊上直接 ⌘V（还没展开）：带 TVK、换行、前后空白的整串一次填满', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json(NONE)))
+    await render()
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: { getData: () => '\n 激活码：TVK-7Q2M-K9XD-4HRT \n' } })
+    await act(async () => {
+      q('[data-license-action="enter"]')!.dispatchEvent(ev)
+    })
+    expect((q('[data-license-input]') as HTMLInputElement).value).toBe('7Q2MK9XD4HRT')
+  })
+
   it('autoEnter（从 Pro 入口进来）：没激活就直接展开格子；已激活不展开', async () => {
     vi.useFakeTimers()
     try {

@@ -16,6 +16,14 @@ describe('normalizeCode', () => {
     expect(normalizeCode('AAAABBBBCCCCDDDD')).toBe('AAAABBBBCCCC')
     expect(normalizeCode('TVK-')).toBe('')
   })
+  it('邮件 / 收据里常见的杂质：英文标签、换行、全角冒号与短横、不换行连字符、前后空白', () => {
+    expect(normalizeCode('Activation code: TVK-7Q2M-K9XD-4HRT')).toBe('7Q2MK9XD4HRT')
+    expect(normalizeCode('Your code:\nTVK-7Q2M-K9XD-4HRT\n')).toBe('7Q2MK9XD4HRT')
+    expect(normalizeCode('激活码：TVK-7Q2M-K9XD-4HRT')).toBe('7Q2MK9XD4HRT')
+    expect(normalizeCode('TVK－7Q2M－K9XD－4HRT')).toBe('7Q2MK9XD4HRT')
+    expect(normalizeCode('TVK\u20117Q2M\u2011K9XD\u20114HRT')).toBe('7Q2MK9XD4HRT')
+    expect(normalizeCode('Code TVK-7Q2M')).toBe('7Q2M')
+  })
   it('formatCode 给出 TVK-XXXX-XXXX-XXXX', () => {
     expect(formatCode('7Q2MK9XD4HRT')).toBe('TVK-7Q2M-K9XD-4HRT')
   })
