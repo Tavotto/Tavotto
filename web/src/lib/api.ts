@@ -4796,8 +4796,8 @@ export interface ChangePlanTodo {
   label: string
   /** 一个短分句「为什么」（≤ 40 字） */
   why?: string
-  /** `figure` = 图内修改（`group_key` 指 `groups` 里的那一组）；`script` = 要改脚本（`comment_id` 指 `unhandled` 里 `needs_script` 的那条） */
-  kind: 'figure' | 'script'
+  /** `figure` = 图内修改（`group_key` 指 `groups` 里的那一组）；`script` = 要改脚本（`comment_id` 指 `unhandled` 里 `needs_script` 的那条）；`layout` = 版面层面的建议（ADR 0235），只是一行提示：不可勾选、不会被执行 */
+  kind: 'figure' | 'script' | 'layout'
   group_key?: string
   comment_id?: string
   /** 「再加一条」新加的（直到下一次改完）：行尾标「新加」 */
@@ -5070,6 +5070,79 @@ export async function getVectorEditPlan(planId: string, signal?: AbortSignal): P
     throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
   }
   return out as unknown as VectorEditView
+}
+
+/** `/api/layout-arrange/plan` 的待办（ADR 0235）：`figure` 带 `panel_id` 与可直接发给那张图的 `instruction`；`layout` 是版面层面的，只列出来 */
+export interface LayoutArrangeTodo {
+  label: string
+  why?: string
+  kind: 'layout' | 'figure'
+  ref?: string
+  panel_id?: string
+  instruction?: string
+}
+
+export interface LayoutArrangeIntent {
+  order: string[]
+  compare: string[][]
+  emphasis: string | null
+  rationale: string
+}
+
+/** 画布级方案（后端 `layoutarrange`）：回答 / 排版建议文字、待办、选择题、逐图修改；全部是后端核对过的 */
+export interface LayoutArrangeResult {
+  intent: 'question' | 'arrange' | 'edit'
+  reply: string
+  choices?: { question: string; options: string[] }[]
+  todos: LayoutArrangeTodo[]
+  layout_intent?: LayoutArrangeIntent | null
+  edits: { ref: string; panel_id: string; instruction: string }[]
+  /** 超出上限没出卡的图数；0 = 没超 */
+  over_limit: number
+  unhandled: { reason: string }[]
+  refs: Record<string, string>
+}
+
+export interface LayoutArrangeBody {
+  canvas: { id: string; page: unknown; objects: unknown[] }
+  instruction: string
+  scope: string[]
+  standard?: unknown
+  grid?: { rows: number; cols: number; cells: Record<string, [number, number]> }
+  connection?: string
+  model?: string
+  effort?: string
+  locale?: string
+  client_request_id: string
+}
+
+export async function createLayoutArrangePlan(body: LayoutArrangeBody & Record<string, unknown>, signal?: AbortSignal): Promise<{ plan_id: string; state: string; phase?: string }> {
+  const out = await changePlanFetch('/api/layout-arrange/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as { plan_id: string; state: string; phase?: string }
+}
+
+export type LayoutArrangeView =
+  | { plan_id: string; state: 'running'; phase?: string }
+  | { plan_id: string; state: 'failed'; code: string; error?: string; detail?: string }
+  | { plan_id: string; state: 'ready'; plan: LayoutArrangeResult }
+
+export async function getLayoutArrangePlan(planId: string, signal?: AbortSignal): Promise<LayoutArrangeView> {
+  const out = await changePlanFetch(`/api/layout-arrange/plan/${encodeURIComponent(planId)}`, { signal })
+  if (
+    !isStr(out.plan_id) ||
+    (out.state === 'ready' ? !isRec(out.plan) || !Array.isArray((out.plan as Record<string, unknown>).edits) : out.state !== 'running' && !(out.state === 'failed' && isStr(out.code)))
+  ) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as LayoutArrangeView
 }
 
 /** 批注重改的一条批注（高级版 `change-plan-rerun`）：锚点与审阅意见同形，元素锚带画面框 */

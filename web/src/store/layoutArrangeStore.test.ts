@@ -1,0 +1,186 @@
+/**
+ * 画布回合（ADR 0235 第 1 期）：一句话 → 画布级方案（后端桩）→ 逐图修改扇出成单图方案请求（同一批次号、一张图一张）。
+ * 后端不在这里（`tests/test_layout_arrange.py`），只桩 api。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { literal } from '@/i18n'
+import type { LayoutArrangeResult } from '@/lib/api'
+import { emptyProject, type PanelObject } from '@/types/document'
+
+const createLayoutArrangePlan = vi.fn()
+const getLayoutArrangePlan = vi.fn()
+const createChangePlan = vi.fn()
+const getChangePlan = vi.fn()
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  createLayoutArrangePlan: (...a: unknown[]) => createLayoutArrangePlan(...a),
+  getLayoutArrangePlan: (...a: unknown[]) => getLayoutArrangePlan(...a),
+  createChangePlan: (...a: unknown[]) => createChangePlan(...a),
+  getChangePlan: (...a: unknown[]) => getChangePlan(...a),
+  discardChangePlan: vi.fn(async () => ({ discarded: true })),
+}))
+vi.mock('@/store/renderScheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
+  requestRender: vi.fn(),
+}))
+
+import { setCurrentProjectId } from '@/lib/session'
+import { useDocumentStore } from './documentStore'
+import { useChangePlanStore } from './changePlanStore'
+import { useLayoutArrangeStore } from './layoutArrangeStore'
+
+const ds = () => useDocumentStore.getState()
+const las = () => useLayoutArrangeStore.getState()
+const cps = () => useChangePlanStore.getState()
+const tick = (ms = 1300) => vi.advanceTimersByTimeAsync(ms)
+
+const fig = (id: string): PanelObject =>
+  ({ id, type: 'panel', x: 0, y: 0, w: 50, h: 40, fileId: `${id}.pdf`, fileKind: 'pdf', nativeW: 50, nativeH: 40, script: `${id}.py`, overrides: [] }) as unknown as PanelObject
+const result = (over: Partial<LayoutArrangeResult> = {}): LayoutArrangeResult => ({
+  intent: 'edit', reply: '', todos: [], edits: [], over_limit: 0, unhandled: [], refs: { P1: 'a', P2: 'b', P3: 'c' }, ...over,
+})
+const ready = (plan: LayoutArrangeResult) => ({ plan_id: 'L1', state: 'ready', plan })
+const scope = () => ds().doc.objects.filter((o): o is PanelObject => o.type === 'panel')
+const batches = () => [...new Set(Object.values(cps().entries).map((e) => e.request.batch))]
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  createLayoutArrangePlan.mockReset().mockResolvedValue({ plan_id: 'L1', state: 'running' })
+  getLayoutArrangePlan.mockReset()
+  createChangePlan.mockReset().mockResolvedValue({ plan_id: 'p1', state: 'running' })
+  getChangePlan.mockReset().mockResolvedValue({ plan_id: 'p1', state: 'running' })
+  setCurrentProjectId('pj_a')
+  cps().clear()
+  las().clear()
+  await ds().switchDocument(emptyProject(), 'd_arrange')
+  ds().commit(literal('放入'), (d) => {
+    d.objects.push(fig('a'), fig('b'), fig('c'))
+  })
+})
+afterEach(() => vi.useRealTimers())
+
+describe('请求', () => {
+  it('载荷：只有子图外框 + 范围；同一时刻只允许一个在生成', async () => {
+    getLayoutArrangePlan.mockResolvedValue({ plan_id: 'L1', state: 'running' })
+    const key = las().run('把结果图放第一个', scope())
+    expect(key).toBeTruthy()
+    expect(las().run('再来一句', scope())).toBeNull()
+    await tick(10)
+    const body = createLayoutArrangePlan.mock.calls[0][0]
+    expect(body.scope).toEqual(['a', 'b', 'c'])
+    expect(body.instruction).toBe('把结果图放第一个')
+    expect(body.canvas.objects.map((o: { id: string }) => o.id)).toEqual(['a', 'b', 'c'])
+    expect(body.client_request_id).toBe(key)
+  })
+
+  it('少于 2 张图 / 空话不发', () => {
+    expect(las().run('排一下', [fig('a')])).toBeNull()
+    expect(las().run('   ', scope())).toBeNull()
+  })
+})
+
+describe('扇出', () => {
+  it('每条逐图修改一份单图方案请求，共用同一个批次号；over_limit 带进回合', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ edits: [
+      { ref: 'P1', panel_id: 'a', instruction: '把图例挪到右上角' },
+      { ref: 'P2', panel_id: 'b', instruction: '把字号统一成 8' },
+    ], over_limit: 3 })))
+    const key = las().run('统一这几张图', scope()) as string
+    await tick()
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(2)
+    const sent = createChangePlan.mock.calls.map(([b]) => b as { id: string; instruction: string; source: string })
+    expect(sent.map((b) => b.id).sort()).toEqual(['a.pdf', 'b.pdf'])
+    expect(sent.every((b) => b.source === 'assistant')).toBe(true)
+    expect(sent.find((b) => b.id === 'a.pdf')?.instruction).toBe('把图例挪到右上角')
+    const entries = Object.values(cps().entries)
+    expect(entries).toHaveLength(2)
+    expect(batches()).toHaveLength(1)
+    expect(typeof batches()[0]).toBe('string')
+    expect(entries.every((e) => e.request.canvasInstruction === '统一这几张图')).toBe(true)
+    expect(las().turns[key]).toMatchObject({ status: 'ready', fanned: true })
+    expect(las().turns[key].plan?.over_limit).toBe(3)
+  })
+
+  it('扇出时面板已被删掉：跳过那一张，其余照发', async () => {
+    getLayoutArrangePlan.mockImplementation(async () => {
+      ds().commit(literal('删'), (d) => {
+        d.objects = d.objects.filter((o) => o.id !== 'a')
+      })
+      return ready(result({ edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }, { ref: 'P2', panel_id: 'b', instruction: 'y' }] }))
+    })
+    las().run('统一', scope())
+    await tick()
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+    expect(createChangePlan.mock.calls[0][0].id).toBe('b.pdf')
+  })
+
+  it('只有回答与建议（没有逐图修改）：不发任何单图请求', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'question', reply: '建议把 B 放最前', edits: [] })))
+    const key = las().run('怎么排比较好', scope()) as string
+    await tick()
+    expect(createChangePlan).not.toHaveBeenCalled()
+    expect(las().turns[key]).toMatchObject({ status: 'ready', fanned: false })
+  })
+})
+
+describe('待办', () => {
+  const withTodos = () =>
+    result({
+      intent: 'question',
+      reply: '有两处可改',
+      todos: [
+        { label: '统一 A 的字号', kind: 'figure', panel_id: 'a', instruction: '字号改 8' },
+        { label: 'B 放到第一行', kind: 'layout' },
+        { label: '统一 C 的线宽', kind: 'figure', panel_id: 'c', instruction: '线宽改 1' },
+      ],
+    })
+
+  it('「按勾选的修改」：只扇出勾着的 figure 待办；版面类待办不发；只做一次', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(withTodos()))
+    const key = las().run('哪里不一致', scope()) as string
+    await tick()
+    las().toggleTodo(key, 2) // 取消 C
+    expect(await las().applyTodos(key)).toBe(1)
+    await tick(10)
+    expect(createChangePlan.mock.calls.map(([b]) => b.id)).toEqual(['a.pdf'])
+    expect(await las().applyTodos(key)).toBe(0)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('选择题', () => {
+  it('点一个选项：原话 + 选项再发一次，范围不变，点过的不再给选', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', choices: [{ question: '这几张图谁是主结果？', options: ['第一张', '按位置顺序排就好'] }] })))
+    const key = las().run('排一下', scope()) as string
+    await tick()
+    expect(las().choose(key, '按位置顺序排就好')).toBeTruthy()
+    await tick(10)
+    expect(createLayoutArrangePlan.mock.calls[1][0].instruction).toBe('排一下；按位置顺序排就好')
+    expect(createLayoutArrangePlan.mock.calls[1][0].scope).toEqual(['a', 'b', 'c'])
+    expect(las().turns[key].chosen).toBe('按位置顺序排就好')
+  })
+})
+
+describe('失败与项目代际', () => {
+  it('失败：回合落成失败态带稳定码', async () => {
+    getLayoutArrangePlan.mockResolvedValue({ plan_id: 'L1', state: 'failed', code: 'change_plan_no_connection' })
+    const key = las().run('排一下', scope()) as string
+    await tick()
+    expect(las().turns[key]).toMatchObject({ status: 'failed', failure: { code: 'change_plan_no_connection' } })
+  })
+
+  it('切项目：回合清空，旧项目的响应回来也不落进新项目', async () => {
+    let release: (v: unknown) => void = () => {}
+    getLayoutArrangePlan.mockImplementation(() => new Promise((r) => (release = r)))
+    las().run('统一', scope())
+    await tick()
+    setCurrentProjectId('pj_b')
+    expect(las().order).toEqual([])
+    release(ready(result({ edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }] })))
+    await tick()
+    expect(las().order).toEqual([])
+    expect(createChangePlan).not.toHaveBeenCalled()
+  })
+})

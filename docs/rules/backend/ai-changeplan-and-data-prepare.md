@@ -2,7 +2,7 @@
 
 > 本细则由 `ai-agent-bridge.md` 拆出（该文件原出自 `src/tavotto/AGENTS.md`「编码 Agent 桥」）（2026-12-07，原文件 278 KB 超过单次读取上限，按主题拆成多份各自一次读完；正文逐字未改）。
 > 出处、完整看护用例清单与「必守要点」压缩前原文见 `ai-agent-bridge.md` 头部。
-> 看护用例：`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_ai_figure_edit.py`、`tests/test_ai_data_prepare.py`
+> 看护用例：`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_ai_figure_edit.py`、`tests/test_ai_data_prepare.py`、`tests/test_layout_arrange.py`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -59,6 +59,14 @@ order: 239
   豁免要比对象、检查项与位置，补丁落地后重算余量。为什么：求解只量中心线、多行按一行、旋转不换算锚点，「改前就有」只比检查项，
   另一侧出页也被放过（#2201、#2220、#2254，六条 P1）；2026-11-28 「框住子图的外框」只比外框就豁免子图文字遮挡，评审报 P1（#2336）。
   看护 `tests/test_vectorcheck.py`、`tests/test_vector_edit_style_check.py`。
+
+## 多图排版助手（ADR 0235，只算不写、不读盘）
+
+- **端点**：`POST /api/layout-arrange/plan` + `GET /api/layout-arrange/plan/<id>`（形状同 `/api/vector-edit/plan` 的指令模式：202 + 轮询，结果只放 `vectorplan.keep_result` 的进程内存，互斥键 `__layout_arrange__`，失败码沿用 `change_plan_*`、不新增）。
+  入口 `app._layout_arrange_thread` → `changeplan.ask_layout_arrange`（与 `ask_vector_edits` 并列，复用 `_structured`、kind `figure_edit`；**不新增调用 `ai_structured` 的模块**）。
+- **输入只认子图**（`layoutarrange.check_canvas`）：矢量对象 / 文字一律丢，面板收窄到 `layoutdigest.PANEL_KEYS`（名字、组名、脚本、画布文字都进不了摘要与提示）；`scope` 是要排 / 要改的子图 id（≥ 2、≤ 40，不在画布上或隐藏的丢）。短号 P1… 按**不隐藏**的子图文档顺序编，与插件 `layoutannotate._figure_panels` 同一套（`test_refs_number_the_non_hidden_panels_in_canvas_order`）。
+- **输出**（`layoutarrange.validate`）：`intent / reply / choices / todos / layout_intent / edits / over_limit / unhandled`；逐条不合格的丢那一条；`edits` 每图至多一条、**上限 `MAX_FAN_OUT = 8`（唯一出处，前端只读回包 `over_limit`）**；一样有用的都没有 = `invalid_output` → `change_plan_model_failed`。扇出（每条 edit 一份现有的单图方案请求、共用 `request.batch`）全在前端。
+- **摘要**（`engine/layoutdigest.py`，纯函数，桌面 / 插件 / 评测共用）：只含隐私句列出的几类事实；改字段先对 `docs/privacy.md`「Arranging several figures」。看护 `tests/test_layout_arrange.py`。
 
 ## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口；子开关 2026-12-04 起默认开、显式 `false` 才关）
 

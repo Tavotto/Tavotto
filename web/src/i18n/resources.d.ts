@@ -10,6 +10,10 @@ export default interface Resources {
         "title_other": "{{count}} 张图的修改方案",
         "waiting": "所有图的方案生成完毕后才能一并应用"
       },
+      "canvas": {
+        "applyTodos_other": "按勾选的 {{count}} 项修改",
+        "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
+      },
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
         "appliedScript": "已应用 · 脚本已修改",
@@ -1041,6 +1045,8 @@ export default interface Resources {
       "attachRemove": "去掉这个文件",
       "attachSwitch": "换成 {{model}}",
       "attachTip": "附文件 · 最多 6 个，也可粘贴或拖入",
+      "canvasPlaceholder_other": "说明要如何整理这 {{count}} 张图",
+      "canvasTitle": "说明整张画布的要求，或选中一张图",
       "checkResult": "查询结果",
       "checkUnreachable": "暂时联系不上本机服务，请稍后再查。",
       "cli": "CLI：{{version}}",

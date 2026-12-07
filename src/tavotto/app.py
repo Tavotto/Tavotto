@@ -155,6 +155,8 @@ from .engine import (
     launchctx as engine_launchctx,
     launcher as engine_launcher,
     layoutannotate as engine_layoutannotate,
+    layoutarrange as engine_layoutarrange,
+    layoutdigest as engine_layoutdigest,
     layoutdir as engine_layoutdir,
     layoutsession as engine_layoutsession,
     license as engine_license,
@@ -16559,6 +16561,112 @@ def _vector_edit_thread(
 @app.get("/api/vector-edit/plan/<plan_id>")
 def api_vector_edit_plan_get(plan_id: str):
     """轮询指令模式的方案：`running`（带阶段）/ `failed`（稳定 code）/ `ready`（方案 + 模型给的 `ops` 与 `unhandled`）。"""
+    project = current_ctx().id
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("change_plan_unknown")
+    task = engine_changeplan.task_of(project, plan_id)
+    if task is not None and task.state == "running":
+        out: dict = {"plan_id": plan_id, "state": "running", "phase": task.phase}
+    elif task is not None and task.state == "failed":
+        out = {
+            "plan_id": plan_id,
+            "state": "failed",
+            "code": task.code,
+            "error": engine_changeplan.MESSAGES.get(task.code, task.code),
+            "detail": task.detail,
+        }
+    else:
+        result = engine_vectorplan.load_result(project, plan_id)
+        if result is None:
+            return _change_plan_error("change_plan_unknown")
+        out = {"plan_id": plan_id, "state": "ready", "plan": result}
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# ---- 多图排版助手（ADR 0235，**只算不写、不读盘**）------------------------------------------------------
+# 与 `/api/vector-edit/plan` 同形：POST 回 202 + 任务号，GET 轮询。画布由前端给（只含子图外框与它们的文件名），
+# 回答 / 待办 / 排版建议 / 逐图修改（`edits`，每条由前端扇成一份单图方案请求）都在结果里；结果只放进程内存。
+_LAYOUT_ARRANGE_FIGURE = "__layout_arrange__"
+
+
+def _layout_arrange_thread(ctx, task, instruction, digest, refs, selection, locale) -> None:
+    """后台线程：问模型 → 放进内存；任何结局都落成终态并放掉互斥。"""
+    code, detail = "", ""
+    try:
+        with bound_project(ctx):
+            task.phase = "model"
+            result = engine_changeplan.ask_layout_arrange(
+                instruction, digest, refs, selection, locale
+            )
+            result["refs"] = refs
+            if not task.cancelled:
+                engine_vectorplan.keep_result(ctx.id, task.id, result)
+    except engine_changeplan.PlanFailure as exc:
+        code, detail = exc.code, exc.detail
+        LOG.info("多图排版方案没有生成: %s %s", exc.code, exc.detail)
+    except BaseException:  # noqa: BLE001 - 线程里不许丢结局
+        code = "change_plan_failed"
+        LOG.exception("多图排版方案任务异常")
+    finally:
+        engine_changeplan.finish(task, code=code, detail=detail)
+        if task.cancelled:
+            engine_changeplan.forget_task(task)
+
+
+@app.post("/api/layout-arrange/plan")
+def api_layout_arrange_plan():
+    """出多图排版方案（**不写盘**）：`{canvas, instruction, scope, standard?, grid?, connection?, model?, effort?, locale?, client_request_id?}`
+    → 202 `{plan_id, state: "running", phase}`，用 `GET /api/layout-arrange/plan/<plan_id>` 轮询。`canvas` 只收子图（其余对象丢弃），
+    `scope` 是要排 / 要改的子图 id（≥ 2 张）。模型连接与 `/api/change-plans` 助手出卡同一条路。"""
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        return _change_plan_error("invalid_change_plan")
+    try:
+        canvas = engine_layoutarrange.check_canvas(body.get("canvas"))
+        scope = engine_layoutarrange.check_scope(body.get("scope"), canvas)
+        instruction = engine_layoutarrange.check_instruction(body.get("instruction"))
+        standard = engine_changeplan.clean_standard(body.get("standard"))
+    except (engine_layoutarrange.ArrangeInputError, ValueError):
+        return _change_plan_error("invalid_change_plan")
+    rid = body.get("client_request_id")
+    if rid is not None and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid)):
+        return _change_plan_error("invalid_change_plan")
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    selection = engine_changeplan.clean_selection(body)
+    if selection is None:
+        return _change_plan_error("invalid_change_plan")
+    failure = engine_changeplan.connection_failure(selection)
+    if failure is not None:
+        return _change_plan_error(failure)
+    digest = engine_layoutdigest.build(
+        canvas, scope=scope, standard=standard, grid=body.get("grid")
+    )
+    refs = engine_layoutarrange.scope_refs(canvas, scope)
+    ctx = current_ctx()
+    try:
+        task, created = engine_changeplan.begin(ctx.id, _LAYOUT_ARRANGE_FIGURE, rid)
+    except engine_changeplan.PlanFailure as exc:
+        return _change_plan_error(exc.code)
+    if created:
+        task.phase = "model"
+        threading.Thread(
+            target=_layout_arrange_thread,
+            args=(ctx, task, instruction, digest, refs, selection, locale),
+            name=f"layout-arrange-{task.id[:8]}",
+            daemon=True,
+        ).start()
+    state = "running" if created else task.state
+    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
+    resp.status_code = 202 if state == "running" else 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/layout-arrange/plan/<plan_id>")
+def api_layout_arrange_plan_get(plan_id: str):
+    """轮询多图排版方案：`running`（带阶段）/ `failed`（稳定 code）/ `ready`（方案）。"""
     project = current_ctx().id
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
         return _change_plan_error("change_plan_unknown")

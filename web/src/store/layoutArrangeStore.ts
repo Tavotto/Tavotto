@@ -1,0 +1,225 @@
+/**
+ * 改图助手的「画布回合」（ADR 0235 第 1 期）：目标是整张画布时，一句话 → 后端算一份**只读**的画布级方案
+ * （回答 / 排版建议文字 / 待办 / 选择题 / 逐图修改）→ 逐图修改**扇出**成现有的单图方案请求，一张图一张卡，共用一个批次号
+ * （`PlanRequest.batch`，复用排版审阅那一套 `BatchGroup` / `BatchApplyBar`）。
+ *
+ * 不写文档；扇出的每一份请求照旧是各自的方案卡（应用 / 撤销都在卡上）。上限（≤ 8 张）只在后端，这里读回包的 `over_limit`。
+ * 项目代际：每个 await 之后核 `guard.still()` 与回合还在；切项目整表清空，A 的方案绝不落进 B。
+ */
+import { create } from 'zustand'
+import { EngineError, createLayoutArrangePlan, getLayoutArrangePlan, type LayoutArrangeResult } from '@/lib/api'
+import { arrangeCanvasOf, arrangeGridOf } from '@/lib/layoutArrange'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
+import { currentStandard } from '@/lib/changePlanStandard'
+import { currentLocale, t as translate } from '@/i18n'
+import { currentRunSelection, newRequestId, useAiStore } from './aiStore'
+import { POLL_TIMEOUT, useChangePlanStore, type PlanFailure, type PlanPhase, type ScriptFallback } from './changePlanStore'
+import { useDocumentStore } from './documentStore'
+import type { PanelObject } from '@/types/document'
+
+const POLL_MS = 1200
+const POLL_MAX_MS = 4 * 60 * 1000
+const POLL_ERRORS_MAX = 3
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+export interface ArrangeTurn {
+  key: string
+  instruction: string
+  createdAt: number
+  documentId: string
+  loadSeq: number
+  canvasId: string
+  status: 'generating' | 'ready' | 'failed'
+  phase?: PlanPhase | string
+  plan?: LayoutArrangeResult
+  failure?: PlanFailure
+  /** 逐图修改 / 勾选的待办已经扇出过了（不再重复） */
+  fanned: boolean
+  /** 选择题点过的选项（点过就不再给选） */
+  chosen?: string
+  /** 待办是否勾着（按待办在 `plan.todos` 里的序号；没有的键按勾着算） */
+  unchecked: Record<number, boolean>
+  /** 这一回合的范围（面板 id）：选择题点选项时按同一范围再发 */
+  scope: string[]
+}
+
+interface ArrangeState {
+  turns: Record<string, ArrangeTurn>
+  order: string[]
+  /** 在途的画布级请求数：同一时刻只允许一个 */
+  run: (instruction: string, scope: readonly PanelObject[]) => string | null
+  /** 待办卡上「按勾选的修改」：勾着的 `figure` 待办扇出（只做一次） */
+  applyTodos: (key: string) => Promise<number>
+  toggleTodo: (key: string, index: number) => void
+  /** 选择题点了一个选项：原话 + 选项再发一次，范围不变 */
+  choose: (key: string, option: string) => string | null
+  clear: () => void
+}
+
+const contextNow = () => {
+  const s = useDocumentStore.getState()
+  return { documentId: s.documentId, loadSeq: s.loadSeq, canvasId: s.activeCanvasId }
+}
+
+const scriptFallbackOf = (panel: PanelObject, prompt: string): ScriptFallback => ({
+  project: currentProjectId(),
+  generation: useAiStore.getState().generation,
+  prompt,
+  fileId: panel.fileId,
+  panelId: panel.id,
+  gid: null,
+  label: null,
+  scope: 'figure',
+  target: translate('scope.figure', { ns: 'ai' }),
+  canvas: useDocumentStore.getState().activeCanvasId,
+  script: panel.script ?? null,
+})
+
+export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
+  const patch = (key: string, p: Partial<ArrangeTurn>) =>
+    set((s) => (s.turns[key] ? { turns: { ...s.turns, [key]: { ...s.turns[key], ...p } } } : s))
+
+  /** 扇出：每条一份单图方案请求，共用一个批次号；面板已不在画布上的跳过。→ 实际发出的张数 */
+  const fanOut = async (canvasInstruction: string, edits: { panel_id: string; instruction: string }[]): Promise<number> => {
+    const batch = newRequestId()
+    let sent = 0
+    for (const e of edits) {
+      const panel = useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.id === e.panel_id && o.type === 'panel')
+      if (!panel) continue
+      const key = await useChangePlanStore.getState().requestFromCanvas(
+        panel.id,
+        { instruction: e.instruction, canvasInstruction, batch },
+        scriptFallbackOf(panel, e.instruction),
+      )
+      if (key) sent += 1
+    }
+    return sent
+  }
+
+  const drive = async (key: string, guard: ReturnType<typeof captureProjectEpoch>, ctx: ReturnType<typeof contextNow>, scope: readonly PanelObject[]) => {
+    const alive = () => {
+      const c = contextNow()
+      return guard.still() && get().turns[key]?.status === 'generating' && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId
+    }
+    const fail = (code: string, params?: Record<string, unknown>) => {
+      if (get().turns[key]) patch(key, { status: 'failed', failure: { code, params } })
+    }
+    const turn = get().turns[key]
+    const ds = useDocumentStore.getState()
+    let planId: string
+    try {
+      const standard = currentStandard(null)
+      const grid = arrangeGridOf(ds.doc)
+      const task = await createLayoutArrangePlan({
+        canvas: arrangeCanvasOf(ds.doc, ctx.canvasId),
+        instruction: turn.instruction,
+        scope: scope.map((p) => p.id),
+        ...(standard ? { standard: { name: standard.name, chosen: standard.chosen, ...(standard.journal_id ? { journal_id: standard.journal_id } : {}), rules: standard.rules, issues: [] } } : {}),
+        ...(grid ? { grid } : {}),
+        locale: currentLocale(),
+        ...currentRunSelection(),
+        client_request_id: key,
+      })
+      planId = task.plan_id
+      if (task.phase && get().turns[key]) patch(key, { phase: task.phase })
+    } catch (err) {
+      if (guard.still() && get().turns[key]) fail(err instanceof EngineError && err.code ? err.code : 'change_plan_failed', err instanceof EngineError ? err.params : undefined)
+      return
+    }
+    const t0 = Date.now()
+    let errors = 0
+    while (alive()) {
+      await sleep(POLL_MS)
+      if (!alive()) break
+      if (Date.now() - t0 > POLL_MAX_MS) return fail(POLL_TIMEOUT)
+      let view
+      try {
+        view = await getLayoutArrangePlan(planId)
+      } catch (err) {
+        if (++errors >= POLL_ERRORS_MAX && alive()) fail(err instanceof EngineError && err.code ? err.code : 'change_plan_failed', err instanceof EngineError ? err.params : undefined)
+        continue
+      }
+      errors = 0
+      if (!alive()) break
+      if (view.state === 'failed') return fail(view.code)
+      if (view.state === 'running') {
+        if (view.phase) patch(key, { phase: view.phase })
+        continue
+      }
+      const plan = view.plan
+      // 待办默认全勾；逐图修改自动扇出（这就是用户要的「逐图修改」）
+      patch(key, { status: 'ready', plan, phase: undefined })
+      if (plan.edits.length > 0) {
+        patch(key, { fanned: true })
+        await fanOut(turn.instruction, plan.edits)
+      }
+      return
+    }
+    // 途中换了项目 / 文档 / 画布：这份方案属于别处，丢掉
+    if (guard.still() && get().turns[key]?.status === 'generating') {
+      set((s) => {
+        const { [key]: _gone, ...rest } = s.turns
+        return { turns: rest, order: s.order.filter((k) => k !== key) }
+      })
+    }
+  }
+
+  const busy = (): boolean => {
+    const c = contextNow()
+    return Object.values(get().turns).some((t) => t.status === 'generating' && t.documentId === c.documentId && t.loadSeq === c.loadSeq && t.canvasId === c.canvasId)
+  }
+
+  return {
+    turns: {},
+    order: [],
+
+    run: (instruction, scope) => {
+      const text = instruction.trim()
+      if (!text || scope.length < 2 || busy()) return null
+      const ctx = contextNow()
+      const key = newRequestId()
+      const guard = captureProjectEpoch()
+      const turn: ArrangeTurn = {
+        key,
+        instruction: text,
+        createdAt: Date.now(),
+        ...ctx,
+        status: 'generating',
+        fanned: false,
+        unchecked: {},
+        scope: scope.map((p) => p.id),
+      }
+      set((s) => ({ turns: { ...s.turns, [key]: turn }, order: [...s.order, key] }))
+      void drive(key, guard, ctx, scope)
+      return key
+    },
+
+    toggleTodo: (key, index) => {
+      const t = get().turns[key]
+      if (!t || t.fanned) return
+      patch(key, { unchecked: { ...t.unchecked, [index]: !t.unchecked[index] } })
+    },
+
+    applyTodos: async (key) => {
+      const t = get().turns[key]
+      if (!t?.plan || t.fanned) return 0
+      const picked = t.plan.todos.flatMap((x, i) => (x.kind === 'figure' && x.panel_id && x.instruction && !t.unchecked[i] ? [{ panel_id: x.panel_id, instruction: x.instruction }] : []))
+      if (!picked.length) return 0
+      patch(key, { fanned: true })
+      return fanOut(t.instruction, picked)
+    },
+
+    choose: (key, option) => {
+      const t = get().turns[key]
+      if (!t || busy()) return null
+      const panels = useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel' && t.scope.includes(o.id))
+      patch(key, { chosen: option })
+      return get().run(`${t.instruction}；${option}`, panels)
+    },
+
+    clear: () => set({ turns: {}, order: [] }),
+  }
+})
+
+onCurrentProjectChange(() => useLayoutArrangeStore.getState().clear())

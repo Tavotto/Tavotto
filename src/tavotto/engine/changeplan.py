@@ -44,6 +44,7 @@ from . import (
     figure_facts as facts_mod,
     figureverify,
     interference,
+    layoutarrange,
     license as engine_license,
     mechanism,
     normalize,
@@ -3078,6 +3079,27 @@ def ask_vector_edits(
         images_unseen=images_unseen,
     )
     return out
+
+
+def ask_layout_arrange(
+    instruction: str,
+    digest: dict,
+    refs: dict[str, str],
+    selection: dict | None = None,
+    locale: str | None = None,
+) -> dict:
+    """多图排版助手（ADR 0235）：问一次模型 → 已过 `layoutarrange.validate` 的方案（`intent / reply / choices / todos / edits / over_limit`）；
+    失败抛 `PlanFailure(稳定码)`。`digest` 是 `layoutdigest.build` 的摘要，`refs` 是范围内的 短号 → 子图对象 id。只算不写。"""
+    system, user = layoutarrange.build_prompt(
+        instruction, digest, locale=locale, max_chars=MODEL_MAX_INPUT_CHARS
+    )
+    return _structured(
+        system,
+        user,
+        lambda obj: layoutarrange.validate(obj, refs),
+        selection,
+        max_output_tokens=MODEL_MAX_OUTPUT_TOKENS_ASSISTANT,
+    )
 
 
 # --------------------------------------------------------------------------- 任务登记（进程内）

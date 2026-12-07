@@ -331,6 +331,12 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
                     {entry.agent ? cp(`todo.agentScriptTag.${hostOf(entry)}`) : cp('todo.scriptTag')}
                   </li>
                 )}
+                {t.kind === 'layout' ? (
+                  <li className="-mx-1.5 flex h-7 items-center gap-2.5 px-1.5" data-suggestion-todo={t.key} data-suggestion-layout-hint>
+                    <span className="size-[15px] shrink-0" aria-hidden />
+                    <TodoText t={t} dim={false} fresh={false} />
+                  </li>
+                ) : (
                 <li>
                   <label
                     data-suggestion-todo={t.key}
@@ -345,6 +351,7 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
                     <TodoText t={t} dim={!checked} fresh={!!t.added && !entry.todoRun} />
                   </label>
                 </li>
+                )}
               </Fragment>
             )
           })}
