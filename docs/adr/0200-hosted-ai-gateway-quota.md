@@ -263,6 +263,18 @@ Haiku 5.5 约 $0.0007、gpt-5-mini 约 $0.0024、gpt-5 约 $0.012、Sonnet 5.5 �
 
 - 豁免已确认并登记 §1.8；§九的隐私说明草稿维护者同日认可（「可以的」），随网关上线的那个 PR 改进 `docs/privacy.md`（功能没上线前不写进去）。
 
+## 修订（2026-12-07）：没有授权时，Tavotto Agent 以「开通入口」出现，不算连接
+
+**起因**：维护者 2026-12-07 的原话——「我们的连接卡这里，默认居然是没有 Tavotto Agent 的。我们之前不是说好了，应该要有一个 Tavotto Agent，但是右侧的胶囊按钮显示的是『开通 Pro 以启用』」。§一原写「只有 `license.has("hosted-ai")` 时出现」，没有授权的人根本看不到它，也就不知道有这条路（与 2026-12-02 引导里「没有 AI：用 Tavotto Agent（高级版）」的约定不一致）。
+
+**新规则**（取代 §一那一句「只有 `license.has("hosted-ai")` 时出现」；其余不变）：
+
+- **「是不是连接」与「画不画这一行」分开**。连接（`connections()` 里的 `tavotto-agent`、`ai_providers.lookup`、`virtual_record()`）仍然**只有** `license.has("hosted-ai")` 时才存在，路由、数据出图 auto、AI 修复 auto、改图助手默认选择都只看连接，所以没有授权时它们**碰不到** Tavotto Agent。
+- 没有授权、但网关与授权入口都开着（`hosted_ai.upsell()`：`resolve_target()` 非空、`license.enabled()`、没有 `hosted-ai`）时，**厂商列表**（`vendors()`）多一行只读的展示：`connect: "hosted"`、`available: false`、`locked: true`，没有对应连接。界面画成：同一个 logo 与名字、副标题「Pro 会员专享」、右侧胶囊「开通 Pro 以启用」（英文 "Get Pro to enable"）；点胶囊收起连接弹窗 / 设置、打开 Pro 页（与设置里的 Pro 入口同一个动作）。激活 / 解绑使 `hosted-ai` 变化后，授权 store 重读连接视图，这一行自动变成「使用」或「使用中」。
+- 收款入口关着（`license.enabled()` 为假）、`TAVOTTO_NO_HOSTED_AI=1`、`TAVOTTO_AI_BUILTIN=0`、网关没开：**完全不出现**，同原样。有授权：行为不变。
+- 仍是本机判断、不联网；功能代码里依旧没有 `has()` 判断——`upsell()` 只决定画不画这一行。
+- 看护：`tests/test_hosted_ai.py` 的 `test_without_a_license_the_row_is_an_upsell_not_a_connection` 与 `test_the_upsell_row_is_gone_when_licensed_hard_off_or_payments_not_live`；前端 `hostedRow.test.tsx`「没有授权时 Tavotto Agent 是一行『开通入口』」一组。
+
 ## 后果
 
 - 引擎改动集中在三处：`ai_providers` 多一种内置连接、`wires.post_json` 逐请求签名、引擎处理两个新的结局码；功能代码零权益判断。

@@ -455,6 +455,8 @@ def _hosted_vendor() -> dict | None:
     """连接弹窗里的一行：没有 Key 表单、一句话说明，点它 = 选用这条连接。"""
     conn = _hosted_connection()
     if conn is None:
+        if hosted_ai.upsell() and builtin_forced() is not False:
+            return _hosted_upsell_vendor()
         return None
     return {
         "id": hosted_ai.PROVIDER_ID,
@@ -471,6 +473,31 @@ def _hosted_vendor() -> dict | None:
                 "label_key": "method.hosted",
                 "connection_id": hosted_ai.PROVIDER_ID,
                 "available": True,
+            }
+        ],
+    }
+
+
+def _hosted_upsell_vendor() -> dict:
+    """没有授权时的「开通入口」（ADR 0200 §一 修订，2026-12-07）：只是一行展示——`locked`、`available: False`，**没有对应的连接**
+    （`connections()` 里不会有它），所以执行器路由 / 数据出图 auto / 修复 auto 都碰不到；点它只是打开 Pro 页。"""
+    return {
+        "id": hosted_ai.PROVIDER_ID,
+        "label": hosted_ai.label(),
+        "label_key": None,
+        "logo": hosted_ai.PROVIDER_ID,
+        "region": "global",
+        "connect": "hosted",
+        "available": False,
+        "locked": True,
+        "methods": [
+            {
+                "id": HOSTED_METHOD_ID,
+                "kind": "hosted",
+                "label_key": "method.hosted",
+                "connection_id": hosted_ai.PROVIDER_ID,
+                "available": False,
+                "locked": True,
             }
         ],
     }

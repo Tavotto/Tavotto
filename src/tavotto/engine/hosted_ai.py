@@ -260,6 +260,15 @@ def available() -> bool:
         return False
 
 
+def upsell() -> bool:
+    """连接列表里要不要给一行「开通 Pro 以启用」（本机判断、不联网、永不抛）：网关与授权入口都开着、但本机没有 `hosted-ai` 授权。
+    它**不是连接**：只给界面画一行，没有连接记录、不进路由、不参与任何自动挑选（ADR 0200 §一 修订）。"""
+    try:
+        return bool(_impl is not None and _impl.upsell())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def virtual_record() -> dict | None:
     """尚未开任务的虚拟连接记录；不可用 = None。"""
     return _impl.virtual_record() if _impl is not None else None

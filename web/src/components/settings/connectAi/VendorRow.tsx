@@ -6,7 +6,8 @@ import { effectiveConnection, type AiAgentId, type AiConnection, type AiVendor }
 import { actionForReason, canCheckConnection, connActionLabel, isCheckableError, probeReasonText, type ConnAction } from '@/lib/connectionCheck'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
-import { requestConnectAi, requestEditConnection, runConnectionCheck } from '@/store/connectAiStore'
+import { requestConnectAi, requestEditConnection, runConnectionCheck, useConnectAiStore } from '@/store/connectAiStore'
+import { useUiStore } from '@/store/uiStore'
 import { Button } from '../../ui/Button'
 import { StatusPill } from '../../ui/StatusPill'
 import { BrandLogo } from '../BrandLogo'
@@ -139,6 +140,24 @@ export function VendorRow({
           )}
         </Button>
       </span>
+    )
+  } else if (hosted && vendor.locked) {
+    // 没有授权：这一行只是开通入口（不是连接、不可选）；点它 = 收起本弹窗 / 设置、打开 Pro 页（与设置里的 Pro 入口同一个动作）
+    action = (
+      <Button
+        variant="secondary"
+        size="sm"
+        data-connect-action="hosted-unlock"
+        onClick={() => {
+          const ui = useUiStore.getState()
+          useConnectAiStore.getState().close()
+          ui.setSettingsOpen(false)
+          ui.setProOpen(true)
+        }}
+      >
+        {cx('hostedUnlock')}
+        <ChevronRight size={ICON_SIZE.xs} aria-hidden />
+      </Button>
     )
   } else if (hosted) {
     action = !connection || !ready ? null : hostedActive ? (

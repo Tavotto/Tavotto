@@ -2234,6 +2234,7 @@
       },
       "hostedUse": "使用",
       "hostedInUse": "使用中",
+      "hostedUnlock": "开通 Pro 以启用",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "取消",

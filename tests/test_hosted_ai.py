@@ -239,6 +239,38 @@ def test_without_a_valid_license_there_is_no_connection_and_no_request(gw, monke
     assert e.value.code == "not_entitled" and gw.calls == []
 
 
+def test_without_a_license_the_row_is_an_upsell_not_a_connection(gw, monkeypatch):
+    """没有授权：厂商列表里有一行 `locked` 的开通入口，但**不是连接**——连接视图、路由、自动挑选都碰不到它（2026-12-07）。"""
+    lic._clear()
+    assert hosted_ai.available() is False and hosted_ai.upsell() is True
+    (row,) = [v for v in ai_connections.vendors({}) if v["id"] == hosted_ai.PROVIDER_ID]
+    assert row["locked"] is True and row["available"] is False and row["connect"] == "hosted"
+    assert row["methods"][0]["locked"] is True and row["methods"][0]["available"] is False
+    assert all(c["id"] != hosted_ai.PROVIDER_ID for c in ai_connections.connections({}))
+    assert ai_providers.lookup(hosted_ai.PROVIDER_ID) is None or not hosted_ai.is_hosted(
+        ai_providers.lookup(hosted_ai.PROVIDER_ID)
+    )
+    assert not ai_connections.builtin_usable() or hosted_ai.virtual_record() is None
+    assert gw.calls == []  # 画这一行零网络
+
+
+def test_the_upsell_row_is_gone_when_licensed_hard_off_or_payments_not_live(gw, monkeypatch):
+    # 有授权：是真连接，不是开通入口
+    assert hosted_ai.upsell() is False
+    (row,) = [v for v in ai_connections.vendors({}) if v["id"] == hosted_ai.PROVIDER_ID]
+    assert "locked" not in row and row["available"] is True
+    # 没授权但硬关 / 收款入口（授权服务）关着 / 网关没开：一个字都没有
+    lic._clear()
+    monkeypatch.setenv(hosted_ai.ENV_HARD_OFF, "1")
+    assert hosted_ai.upsell() is False
+    assert all(v["id"] != hosted_ai.PROVIDER_ID for v in ai_connections.vendors({}))
+    monkeypatch.delenv(hosted_ai.ENV_HARD_OFF)
+    monkeypatch.setattr(lic, "PRODUCTION_LIVE", False)
+    monkeypatch.delenv(lic.ENV_ENDPOINT)
+    assert hosted_ai.upsell() is False
+    assert all(v["id"] != hosted_ai.PROVIDER_ID for v in ai_connections.vendors({}))
+
+
 def test_a_license_without_the_feature_does_not_unlock_it(gw, monkeypatch):
     signing = gw.license_signing
     key = lic._signing_key(create=True)
