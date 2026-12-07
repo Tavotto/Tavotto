@@ -184,7 +184,7 @@ names the symptom a user would have seen.
 
 ## Licence and contributor agreement
 
-**Tavotto is licensed under [AGPL-3.0-only](LICENSE), and that is not changing.**
+Tavotto is licensed under [AGPL-3.0-only](LICENSE), and that is not changing.
 
 **You keep the copyright in your contribution.** The Tavotto Contributor License
 Agreement gives Tavotto the additional rights needed to keep the community
@@ -196,7 +196,7 @@ editions.
 You grant Tavotto a perpetual, worldwide, non-exclusive, royalty-free,
 irrevocable licence to use, modify and distribute your contribution, including
 the right to sublicense it. In return Tavotto is bound to keep licensing your
-contribution under the licence in force when you submitted it — so the community
+contribution under the licence in force when you submitted it, so the community
 edition cannot be closed behind your back.
 
 You keep every right you had before signing, including using and licensing your
@@ -205,7 +205,7 @@ own code anywhere else.
 ### Why it exists
 
 Without it, a contribution accepted only under AGPL-3.0-only can be
-redistributed by the project only under AGPL-3.0-only — the maintainers cannot
+redistributed by the project only under AGPL-3.0-only. The maintainers cannot
 unilaterally offer it under other terms, because it is your copyright, not
 theirs. The CLA lets them continue distributing the same contribution in the
 AGPL community edition while retaining the ability to offer separately licensed
@@ -219,7 +219,7 @@ paid, or that any contribution will be merged.
 | | CLA needed? |
 |---|---|
 | Issues, bug reports, feature requests, discussion | **No** |
-| Pull requests — code, documentation, design, anything | **Yes** |
+| Pull requests (code, documentation, design, anything) | **Yes** |
 
 Every pull request goes through the CLA process. There is deliberately no
 "trivial change" exemption: whether a given diff attracts copyright is a legal
@@ -227,45 +227,69 @@ question, and a CI check that tried to guess would be both unreliable and a
 constant source of argument. One rule is easier to follow than a boundary
 nobody can locate.
 
-A `Contributor licence (CLA)` check enforces this in CI. It qualifies
-**everyone in the PR** — the author, every commit author, and every
-`Co-authored-by` trailer — not just whoever opened it, and it reports through the
-existing `CI fast gate` rather than adding a new required check.
+The `Contributor licence (CLA)` check (`cla-check` job) enforces this in CI on
+every pull request and merge-queue merge group. It reports through the existing
+`CI fast gate` rather than adding a new required check. The check queries the
+signing service live for everyone in the PR: the PR author, every commit
+author, and every `Co-authored-by` trailer. Every person listed must have a
+valid signature or appear on the exemption list.
+
+If the signing service is unreachable (due to a timeout, rate limit, or error),
+the check fails rather than assuming anyone has signed. Once the service
+recovers, re-run the check. PRs where everyone is on the exemption list are
+unaffected.
 
 The check reads its policy and agreement texts from the default branch on
-purpose — a pull request must not be able to supply the rules that judge it.
+purpose, so a pull request cannot supply the rules that judge it.
+
+### How to sign
+
+Individual contributors sign the Individual CLA (`1.0`) online:
+
+1. Sign in with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com)
+   and sign the Individual CLA. If you open a PR first, the failing
+   `Contributor licence (CLA)` check includes this link.
+2. Wait for the rights holder (Jiaqi Wan) to countersign. Your signature takes
+   effect only after countersigning; there is no automatic countersigning.
+3. Push a new commit to the PR or ask a maintainer to re-run the check. The
+   check does not turn green automatically after countersigning.
+
+The repository stores no signature records; the signing service is the sole
+authority for online signatures. The exemption list in `.github/cla-policy.json`
+matches by immutable GitHub account ID and covers only the rights holder, two
+bots (Dependabot and GitHub Actions), and contributors who countersigned a paper agreement
+before the online service launched
+([ADR 0183](docs/adr/0183-cla-paper-signatures-as-exemptions.md),
+`countersigned_paper`). New contributors sign online; no new paper agreements
+are added.
 
 ### If your employer owns the work
 
 If you are contributing work created in the course of employment, your employer
 probably owns the copyright, and you cannot grant these rights on your own. Use
-the [Corporate CLA](docs/legal/CLA_CORPORATE.md) instead, which is signed by
-someone authorised to bind the company. Corporate agreements are reviewed by a
-person, not by CI.
+the [Corporate CLA](docs/legal/CLA_CORPORATE.md) instead, signed by someone
+authorised to bind the company.
+
+Corporate agreements are reviewed manually and are not handled through the
+online signing page or automated CI. Open an issue or email
+<contact@tavotto.com> to arrange one with the maintainers.
 
 ### The agreements
 
 - [Individual CLA](docs/legal/CLA_INDIVIDUAL.md)
 - [Corporate CLA](docs/legal/CLA_CORPORATE.md)
 - [Why it is versioned and hashed](docs/legal/CLA_VERSIONING.md)
+- [CI check and security model](docs/legal/CLA_AUTOMATION_SETUP.md)
 - [The full picture](docs/legal/LICENSING.md)
 
-Both are derived from the [Harmony Agreements](https://www.harmonyagreements.org/)
-1.0 templates rather than written from scratch.
-The counterparty is **Jiaqi Wan**, a natural person; the governing law is that
-of the Hong Kong SAR.
-
-**Current status: the agreements are final at version `1.0`, but no signature
-service is connected yet.** That is a deliberate deferral rather than an
-omission — there have been no external contributions so far, so there is nothing
-for one to collect. Until one is connected, the check qualifies only the rights
-holder and two named bots, and blocks everyone else **with an explanation**
-rather than pretending they signed. See
-[docs/legal/CLA_AUTOMATION_SETUP.md](docs/legal/CLA_AUTOMATION_SETUP.md).
-
-**So if you want to contribute, please open an issue first** — this is a door
-that opens by hand at the moment, not a closed one, and it will be sorted out
-with you.
+Both agreements are derived from the
+[Harmony Agreements](https://www.harmonyagreements.org/) 1.0 templates rather
+than written from scratch. The counterparty is Jiaqi Wan, a natural person,
+and the governing law is that of the Hong Kong SAR. Both are at version `1.0`
+with SHA-256 hash binding; any change to the agreement texts follows the
+versioning process in [docs/legal/CLA_VERSIONING.md](docs/legal/CLA_VERSIONING.md).
+See [ADR 0172](docs/adr/0172-cla-live-eligibility.md) for the live eligibility
+check design.
 
 ### Not a DCO
 

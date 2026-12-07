@@ -232,7 +232,7 @@ Windows installers are signed with the maintainer's Certum code signing certific
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change and which boundaries the codebase keeps. When reporting a bug, **Settings → Privacy, diagnostics and About → Download diagnostics bundle** collects what is usually needed, with keys and personal paths redacted.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change, which boundaries the codebase keeps, and how the Contributor License Agreement works. When you open your first PR, CI will prompt you to sign online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). When reporting a bug, **Settings → Privacy, diagnostics and About → Download diagnostics bundle** collects what is usually needed, with keys and personal paths redacted.
 
 **Contributors: developing from source.** This is for changing Tavotto itself, never a fallback for a failed regular install (needs node and pnpm to build the interface):
 
@@ -269,7 +269,7 @@ Using Tavotto, modifying it and running it inside your lab are all unrestricted,
 
 Contributions are accepted under the Tavotto Contributor License Agreement, which lets you **keep the copyright in your contribution** while allowing the project to distribute it under the community licence and, where applicable, under separate commercial terms. The Tavotto copyright holder(s) may offer separately licensed editions.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/legal/](docs/legal/).
+When you open your first pull request, CI will prompt you to sign the Individual CLA online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). The agreement takes effect once countersigned by the rights holder. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/legal/](docs/legal/) for details, including corporate contributions.
 
 ### Trademark
 
