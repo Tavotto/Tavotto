@@ -264,6 +264,22 @@ describe('Pro 页', () => {
     expect(calls.usage).toBe(6)
   })
 
+  it('退避重试还排着时窗口回到前台：额外取一次，后面排着的重试照常进行', async () => {
+    const calls = mockActivation(3)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    expect(calls.usage).toBe(1)
+    await act(async () => void window.dispatchEvent(new Event('focus'))) // 第一次重试（3 s）还没到
+    expect(calls.usage).toBe(2)
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3100)))
+    expect(calls.usage).toBe(3)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(8100)))
+    expect(calls.usage).toBe(4)
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
+  })
+
   it('入口没开：对话框整个不渲染', async () => {
     mockApi({ enabled: false }, null)
     useUiStore.setState({ proOpen: true })

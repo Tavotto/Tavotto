@@ -68,7 +68,8 @@ export function ProPage() {
     }
     const onBack = () => {
       if (document.visibilityState === 'hidden' || known()) return
-      void attempt(USAGE_RETRY_MS.length) // 只取这一次，不再续排
+      // 额外取一次，不动已排着的退避重试（取消它会让剩下的自动重试全丢）
+      void loadUsage()
     }
     void attempt(0)
     document.addEventListener('visibilitychange', onBack)
