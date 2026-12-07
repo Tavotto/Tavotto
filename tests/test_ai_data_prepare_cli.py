@@ -40,6 +40,7 @@ from test_ai_data_prepare_session import (  # noqa: F401 — 夹具复用（auto
 )
 from test_fixmcp import Served
 
+REAL_MAKE_MODEL = ps.make_model
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 CONN = {"kind": "cli", "agent": "codex", "model": "gpt-test", "conn_id": "sub:codex"}
 CONN_CLAUDE = {"kind": "cli", "agent": "claude", "model": "claude-test", "conn_id": "sub:claude"}
@@ -457,6 +458,23 @@ def test_a_round_through_the_cli_ends_ready_and_the_project_is_untouched_until_a
         t["code"] for t in ps.SESSIONS.transcript(job.sid, SCOPE)["items"] if t["kind"] == "step"
     ]
     assert "reading" in steps and "writing" in steps and "checking" in steps
+
+
+def test_auto_key_that_cannot_refresh_falls_through_to_the_subscription_and_dispatches_it(
+    root, box, monkeypatch
+):
+    """`auto` 下存着的账号登录本地看得见、刷不出令牌，又有已登录的订阅（Codex #2652）：起会话时看到的是那条 Key，
+    工作线程刷新后解析到订阅——这一轮按刷新后的订阅派发给 CLI，不拿订阅去建模型、不失败。"""
+    key = {"kind": "key", "conn_id": "acct:stale"}
+    monkeypatch.setattr(ps, "pick_connection", lambda: dict(key))
+    monkeypatch.setattr(
+        ps, "resolve_connection", lambda *, refresh: dict(CONN) if refresh else dict(key)
+    )
+    monkeypatch.setattr(ps, "make_model", REAL_MAKE_MODEL)
+    job = run(root, box, happy_plan())
+    p = ps.SESSIONS.public(job)
+    assert p["state"] == "ready" and p["reason"] == ""
+    assert [launch["conn"]["conn_id"] for launch in box.launches] == ["sub:codex"]
 
 
 def test_a_call_that_arrives_after_finish_is_refused_and_cannot_change_the_checked_bytes(root, box):

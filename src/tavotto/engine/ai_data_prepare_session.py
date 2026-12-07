@@ -240,6 +240,15 @@ def pick_connection() -> dict | None:
     return resolve_connection(refresh=False)
 
 
+class UseSubscription(Exception):
+    """`make_model()` 刷新令牌后解析到的是订阅登录（`auto` 下存着的账号登录刷不出令牌、顺延到了订阅）：不建模型，调用方改走 `_cli_agent`
+    并用这里带回的那条连接——派发与建模型看的是同一次解析的结果（Codex #2652）。"""
+
+    def __init__(self, conn: dict):
+        super().__init__("subscription")
+        self.conn = conn
+
+
 class _Built(tuple):
     """`make_model()` 的返回：解包仍是 `(模型, Redactor)`；内置 AI 时多带这一轮的网关任务（`lease`，调用方必须在这一轮的每一条路上关）与它的上限（`limits`）。"""
 
@@ -267,6 +276,8 @@ def make_model():
     conn = resolve_connection(refresh=True)
     if conn is None:
         raise RunnerFailure("auth", "no_connection")
+    if conn.get("kind") == "cli":
+        raise UseSubscription(conn)
     if not hosted_ai.needs_task(conn):
         return _Built(*fixsession.build_model(conn))
     lease = hosted_ai.lease(HOSTED_KIND)
@@ -755,6 +766,8 @@ class PrepareSessions:
                     built = make_model()
                     model, redactor = built[0], built[1]
                     lease = getattr(built, "lease", None)
+                except UseSubscription as sub:
+                    cli_conn = sub.conn  # 刷新后才知道要走订阅：按刷新后的这条派发，不拿它去建模型
                 except RunnerFailure as exc:
                     reason = exc.reason if exc.reason in AGENT_REASONS else "internal"
                     raise _Stop from None
