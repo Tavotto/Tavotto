@@ -160,6 +160,27 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
+  it('站名条是胶囊样式的进度：一条灰槽里各站等宽，当前站标 aria-current，站名条里没有能点的东西；切站时排法不变（固定另起一行）', async () => {
+    await mount()
+    // 单例：页面上只有一条站名条，下面的断言才是在说「这一条」（L-078）
+    const routes = () => host.querySelectorAll<HTMLElement>('[data-story-route]')
+    expect(routes()).toHaveLength(1)
+    const route = routes()[0]!
+    expect(route.tagName).toBe('OL')
+    expect(route.className).toContain('rounded-full')
+    expect(route.className).toContain('grid-flow-col')
+    expect(route.className).toContain('basis-full')
+    expect(route.querySelectorAll('button, a, [role="tab"], [tabindex]')).toHaveLength(0)
+    expect(route.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+    const before = route.className
+    await dataToRefineDone()
+    expect(routes()).toHaveLength(1)
+    expect(routes()[0]!.className).toBe(before)
+    const current = routes()[0]!.querySelectorAll('[aria-current="step"]')
+    expect(current).toHaveLength(1)
+    expect(current[0]!.getAttribute('data-story-station')).toBe('refine')
+  })
+
   it('助手站不留结果：站名下没有结果行，收尾回顾只列做过的几件（没有连 AI 时不出连接那一行）', async () => {
     await mount()
     await dataToRefineDone()
