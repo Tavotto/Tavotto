@@ -494,6 +494,7 @@ class TestPullRequestEventTypes:
         "invariants",
         "backend-fast",
         "frontend",
+        "frontend-test",
         "workerd",
         "compat-smoke",
     )
@@ -997,6 +998,7 @@ class TestGates:
             "python-lint",
             "invariants",
             "frontend",
+            "frontend-test",
             "workerd",
             "desktop-shell",
             "compat-smoke",
@@ -1190,6 +1192,7 @@ class TestGates:
             "invariants",
             "backend-fast",
             "frontend",
+            "frontend-test",
             "workerd",
             "compat-smoke",
         ):
@@ -1995,6 +1998,70 @@ class TestPlaywrightShards:
         assert "posix-e2e" in _needs_of(gate) and "posix-e2e" in _required_of(gate)
 
 
+# ============================================================ Vitest 按片并行（frontend-test）
+class TestFrontendTestShards:
+    """`frontend-test` 将 Vitest 单测从 `frontend` 拆出并按 4 片并行（#2633）。
+
+    `frontend` 保持不分片（短预筛与 `codex-plugin-candidate` 产物生产方），`frontend-test`
+    以原生 `pnpm test --shard=K/4` 跑全量 Vitest 并接入 `ci-fast-gate` 闭集。
+    """
+
+    JOB = "frontend-test"
+    SHARDS = 4
+
+    def test_matrix_strategy_and_display_name_pin_four_shards_without_fail_fast(self):
+        block = _job(CI, self.JOB)
+        code = _code(block)
+        axes = _matrix_axes(block)
+        assert axes == {"shard": [str(i) for i in range(1, self.SHARDS + 1)]}, axes
+        assert re.search(
+            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n"
+            r"        shard: \[1, 2, 3, 4\]\s*$",
+            code,
+        ), "frontend-test 必须关闭 fail-fast 并固定 1..4 矩阵"
+        assert re.search(
+            rf"(?m)^    name: frontend-test \(\$\{{\{{ matrix\.shard \}}\}}/{self.SHARDS}\)\s*$",
+            code,
+        ), "frontend-test 显示名必须带 (${{ matrix.shard }}/4)"
+
+    def test_exactly_one_unconditional_sharded_vitest_step_matches_matrix_count(self):
+        block = _job(CI, self.JOB)
+        n = len(_matrix_axes(block)["shard"])
+        steps = _steps(block)
+        vitest_steps = [s for s in steps if re.search(r"\bpnpm test\b", s)]
+        assert len(vitest_steps) == 1, [_step_name(s) or s.splitlines()[0] for s in steps]
+        step = vitest_steps[0]
+        assert not re.search(r"(?m)^\s*(if|continue-on-error):", step), step
+        m = re.search(r"(?m)^\s*run: pnpm test --shard=\$\{\{ matrix\.shard \}\}/(\d+)\s*$", step)
+        assert m, f"frontend-test 缺少 `pnpm test --shard=${{{{ matrix.shard }}}}/N`：\n{step}"
+        assert int(m.group(1)) == n, (
+            f"frontend-test 分母 {m.group(1)} 与 matrix.shard 片数 {n} 不一致"
+        )
+
+    def test_step_timeout_is_strictly_less_than_job_timeout(self):
+        block = _job(CI, self.JOB)
+        vitest_steps = [s for s in _steps(block) if re.search(r"\bpnpm test\b", s)]
+        assert len(vitest_steps) == 1
+        sm = re.search(r"(?m)^        timeout-minutes: (\d+)\s*$", vitest_steps[0])
+        assert sm, "frontend-test 的 Vitest 步骤缺少 step 级 timeout-minutes"
+        jm = re.search(r"(?m)^    timeout-minutes: (\d+)\s*$", _code(block))
+        assert jm, "frontend-test 缺少 job 级 timeout-minutes"
+        step_minutes, job_minutes = int(sm.group(1)), int(jm.group(1))
+        assert step_minutes == 10 and job_minutes == 15, (step_minutes, job_minutes)
+        assert step_minutes < job_minutes
+
+    def test_frontend_job_no_longer_runs_pnpm_test(self):
+        block = _code(_job(CI, "frontend"))
+        assert "pnpm build" in block, "前提：frontend 仍执行构建"
+        assert not re.search(r"\bpnpm test\b", block), (
+            "frontend 仍在运行 pnpm test——会与 frontend-test 重复跑全量单测"
+        )
+
+    def test_frontend_test_is_wired_into_fast_gate_closed_set(self):
+        gate = _job(CI, "ci-fast-gate")
+        assert self.JOB in _needs_of(gate) and self.JOB in _required_of(gate)
+
+
 # ============================================================ package 冒烟的实例隔离（CI03b）
 class TestPackageSmokeIsolation:
     """`package` job 的冒烟按实例隔离（CI03b，2026-09-16）。
@@ -2379,6 +2446,7 @@ class TestBuildReuseAndCaches:
     #: 真跑一次 `pnpm install`），消费者与种子的 os 集合对拍在 `TestCacheSeed`。
     PNPM_CACHED = {
         "frontend",
+        "frontend-test",
         "plugin-candidate",
         "windows-exe-smoke",
         "macos-app-smoke",
