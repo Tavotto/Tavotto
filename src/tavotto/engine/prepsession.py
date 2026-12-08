@@ -3149,10 +3149,7 @@ class SessionService:
                     "dependency": dep_progress,
                 },
                 # 环境（ADR 0114 §六）：只是一个可展示的事实——用的是哪一类、谁定的、这次检查有没有自动换；不要求用户动作
-                # 读**这次运行实际用的**那份计划：运行途中采用了项目环境时，条目里的计划已被就地重算
-                # （`preparation._replan_in_place`），会话建出来时那份还停在运行前（QA 1207 P2-13b）
-                "environment": dict(((plan or sess.plan).environment or {}).get("adoption") or {})
-                or None,
+                "environment": dict((sess.plan.environment or {}).get("adoption") or {}) or None,
                 # 上一次依赖准备之后按新环境重新算出的差额；None = 没有
                 "dependency_delta": dict(sess.dependency_delta) if sess.dependency_delta else None,
                 # 正在等的那一问（T08）：`inputbroker.Pending.public()`——id / 序号 / 读取方式 / 要不要掩码，
