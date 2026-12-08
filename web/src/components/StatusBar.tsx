@@ -29,6 +29,7 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
+import { useRailClearance } from './railClearance'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { restartEngineFromCard } from '@/lib/exitNotices'
 import { useContactStore } from '@/store/contactStore'
@@ -406,6 +407,15 @@ export function NotificationRail({
     besideInspector && s.rightOpen && isRightOverlay(s) ? s.rightWidth : 0,
   )
 
+  // 右下角的准备引导卡 / 角标在场时通知轨让开它（QA 1207 P2-1）：右边界收到卡的左边，放不下就整条抬到卡上方
+  const clearance = useRailClearance(!overModal, railRef)
+  const railRight = Math.max(coveredRight, clearance && 'right' in clearance ? clearance.right : 0)
+  const railBottom = clearance && 'bottom' in clearance ? clearance.bottom : undefined
+  const railStyle =
+    railRight || railBottom !== undefined
+      ? { ...(railRight ? { right: railRight } : {}), ...(railBottom !== undefined ? { bottom: railBottom } : {}) }
+      : undefined
+
   // 「编辑原图」这一次把图加进了文档（此前不在）：说出口，并给撤销；回排版 / 撤销即消失
   // 刚用「数据」画出来的图：说明与「撤销」都并进画布上的那枚「换个画法」胶囊（`RedrawPill`），这里不再弹
   const fromData = useDataFigureStore((s) => s.fresh !== null)
@@ -683,7 +693,7 @@ export function NotificationRail({
         // 刚用「数据」画出图时工具条上方多一枚「换个画法」胶囊：通知再往上让一格，不压在它上面
         toolbarUp ? (fromData ? 'bottom-24' : 'bottom-16') : 'bottom-3',
       )}
-      style={coveredRight ? { right: coveredRight } : undefined}
+      style={railStyle}
     >
       {/* aria-live 常驻在 DOM 里，读屏器才能捕捉内容变化。
           `data-status-live` 是这块播报区的**稳定机器标识**：`role="status"` 全产品有十几个
