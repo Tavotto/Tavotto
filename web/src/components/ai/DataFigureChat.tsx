@@ -102,7 +102,7 @@ export function DataFigureChat({ onClose }: { onClose: () => void }) {
           {lastAi && lastAi.kind === 'ai' && lastAi.options.length > 0 && (
             <div data-ai-data-chat-options role="group" aria-label={lastAi.text} className="flex flex-wrap gap-1.5">
               {lastAi.options.map((o) => (
-                <Button key={o} data-ai-data-chat-option size="sm" disabled={running} onClick={() => send(o)}>
+                <Button key={o} data-ai-data-chat-option variant="secondary" size="sm" disabled={running} onClick={() => send(o)}>
                   {o}
                 </Button>
               ))}
