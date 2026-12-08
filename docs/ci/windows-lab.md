@@ -400,6 +400,7 @@ python3 scripts/winlab/winlab.py admin snapshot --name tavotto-winlab-golden-YYY
 - 重启：sshd、Tailscale、`TavottoLab-SingBox` 计划任务都开机自启；`doctor` 复核。
 - 卡住的任务：`winlab.py stop`（结束持锁进程，Job Object 带走整棵子孙树）。
 - 磁盘：`clean --keep N`；缓存（`cache\`）保留以免重复下载。
+- **`.gitattributes` 改了换行规则之后**：Lab 的 `repo\` 是复用工作区，git 不会重写内容没变的已检出文件，所以早先按 autocrlf 检出成 CRLF 的文件仍是 CRLF（例：#2668 把引导模板钉成 `-text` 后，`test_onboarding_stage_snapshot_blobs_match_their_records` 在 Lab 上仍红，全新检出的 CI 是绿的）。看到这类「只在 Lab 红、大小 / 散列对不上」，先在 Lab 上重新检出受影响的路径（管理员：`git rm --cached -r -q <路径> && git checkout -- <路径>`），别当成产品回归。
 - **每月**：`doctor`；Windows 更新（管理员，直连）后重启并复核；`network --mode all` 看 DMIT 两条
   通路；清 `runs\`；核对 `bootstrap-admin.ps1` 的版本钉子是否需要随 CI 升级（Python 小版本、Node、pnpm）。
 - **快照**：初始化稳定后可在腾讯云控制台建一份系统快照作黄金镜像；回滚 / 重装要用户另行授权。
