@@ -163,12 +163,25 @@ Claude Desktop 的聊天界面和 claude.ai 不会从插件启动本地 MCP 服�
 [下面的配置生成器路径](#在其他-ai-编辑器--客户端中使用实验)，选择 `--host dsh`。
 这条既有路径仍属实验，无需为 Tavotto 另装 Node.js 或 pnpm。
 
-已有 pnpm 时，把 bundle 加进实际使用的 profile（这里的 `web` 是 `dsh web` 启动的那一份）：
+刚装好 pnpm 的话，先重开终端（和 DSH 桌面版）再继续。已有 pnpm 时，把 bundle 加进实际使用的 profile
+（这里的 `web` 是 `dsh web` 启动的那一份）：
 
 ```sh
 dsh plugin --profile web add "git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"
 pipx install "tavotto[worker]"
 ```
+
+Windows 的命令提示符（cmd）照上面原样执行。在 PowerShell 里，第一行的规格要外加一层单引号，
+否则 `&` 后面那段会被截掉、安装失败：
+
+```powershell
+dsh plugin --profile web add '"git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"'
+```
+
+安装失败时命令可能仍然正常退出，请看输出里有没有 `dsh: plugin command failed`；改好引号后在同一个
+profile 重新执行即可。`dsh --profile web --dump-config` 的输出里有 `serverName: tavotto` 就说明装好了。
+如果 pipx 提示无法创建虚拟环境（Microsoft Store 版 Python 常见），改用
+`uv tool install --python 3.12 "tavotto[worker]"`。
 
 装好后新开会话（`dsh web`）；发现完成后会出现 `mcp__tavotto__*` 工具，技能目录中会有
 `tavotto-figure`。授权范围是启动 `dsh` 的目录，所以请在项目目录里启动，不要在主目录启动。
