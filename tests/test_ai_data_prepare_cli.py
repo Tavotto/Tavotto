@@ -30,6 +30,7 @@ from tavotto.engine import (
     ai_data_prepare_cli as cli_mod,
     ai_data_prepare_session as ps,
     ai_providers,
+    config,
     fixmcp,
 )
 from test_ai_data_prepare import GOOD, tree
@@ -521,6 +522,11 @@ def test_the_cli_cannot_write_outside_the_candidate_even_through_the_tools(root,
     assert tree(root) == before_tree
     new_files = {p for p in tmp_path.rglob("*") if p.is_file()} - before_all
     stray = {p.relative_to(tmp_path).as_posix() for p in new_files if "ai_prepare" not in p.parts}
+    # 应用数据目录（夹具把 TAVOTTO_DATA_DIR 放在 tmp_path/data）里是 Tavotto 进程自己的状态：执行记录缓存
+    # （data/cache/exec-trace/…）、Windows 启动时的 MSIX 迁移锁（data/state/msix-migration.lock）等，不是 CLI 经工具的写。
+    # 这里只看应用数据目录之外；CLI 想写的两个越界目标（相对 / 绝对）下面单独断言不存在
+    app_data = config.data_dir().relative_to(tmp_path).as_posix() + "/"
+    stray = {name for name in stray if not name.startswith(app_data)}
     assert all(name.startswith("cli_out") or name.startswith("hist") for name in stray), stray
     assert not (tmp_path / "escape.py").exists() and not (tmp_path / "abs_escape.py").exists()
     assert (root / "data" / "run1.log").read_text(encoding="utf-8").startswith("# Instrument")
