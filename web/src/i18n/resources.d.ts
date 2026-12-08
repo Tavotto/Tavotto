@@ -12,6 +12,7 @@ export default interface Resources {
       },
       "canvas": {
         "applyTodos_other": "按勾选的 {{count}} 项修改",
+        "arrangeStale": "排版在生成期间有变动，请再发一次",
         "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
       },
       "card": {
