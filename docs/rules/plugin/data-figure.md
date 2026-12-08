@@ -1,5 +1,6 @@
 # 从数据到图的 MCP 工具（ADR 0236）
 
+> 2026-12-08 新建（ADR 0236 第 2 期），不是从 `codex-plugin/AGENTS.md` 迁出的；速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里，这里是这一主题的唯一全文。
 > 看护用例：`tests/test_mcp_data_figure.py`（真桥、真引擎服务、真 worker）、`tests/test_ai_data_commit_inflight.py`（提交的在途占位，服务层）、
 > `tests/test_mcp_error_next.py`（`propose_session_expired` / `propose_candidate_unknown` 指回 `tavotto_data_propose`）。
 
