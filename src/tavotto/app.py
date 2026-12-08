@@ -76,6 +76,7 @@ from .engine import (
     ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
+    ai_data_prepare_cli as engine_ai_data_prepare_cli,
     ai_data_prepare_figure as engine_ai_data_prepare_figure,
     ai_data_prepare_session as engine_ai_data_prepare_session,
     ai_data_progress as engine_ai_data_progress,
@@ -19257,6 +19258,36 @@ def api_ai_convert_target(sid):
     return resp
 
 
+# ---- 「让 AI 整理数据」经订阅 CLI 的 MCP 回调（ADR 0215 修订 2026-12-07，`engine/ai_data_prepare_cli.py`）----
+# Codex / Claude Code 拉起的 `tavotto fix-mcp --prepare-id` 子进程打回来的两个端点。认证：scoped token（`X-Tavotto-Prepare-Token`，
+# 一轮一枚，只对该会话的这两个路径有效，这一轮结束即失效），见 security.py。工具在本进程里现成的 `prepare_tools` 工具集上执行：
+# 读 / 写 / 试跑的边界与内置循环是同一份，这里不做第二套。
+@app.get("/api/ai/data-prepare/<sid>/mcp/tools")
+def api_ai_data_prepare_mcp_tools(sid):
+    token = request.headers.get(security.PREPARE_TOKEN_HEADER)
+    try:
+        return jsonify({"tools": engine_ai_data_prepare_cli.tool_list(sid, token)})
+    except engine_ai_data_prepare_cli.Forbidden:
+        return jsonify({"error": "prepare_tool_forbidden", "code": "prepare_tool_forbidden"}), 403
+
+
+@app.post("/api/ai/data-prepare/<sid>/mcp/tool")
+def api_ai_data_prepare_mcp_tool(sid):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+        abort(400)
+    token = request.headers.get(security.PREPARE_TOKEN_HEADER)
+    try:
+        out = engine_ai_data_prepare_cli.call_tool(
+            sid, token, body["name"], body.get("arguments", {})
+        )
+    except engine_ai_data_prepare_cli.Forbidden:
+        return jsonify({"error": "prepare_tool_forbidden", "code": "prepare_tool_forbidden"}), 403
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def _publish_fix_hint(scope: str, fix_id: str) -> None:
     sse_publish("ai.fix", {"pj": scope, "fix_id": fix_id})
 
@@ -24099,14 +24130,15 @@ _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
 def _understanding_view() -> dict:
     """界面要的「分析用的 AI」对象：`ai_data_roles.understanding_state()` 再带上 `prepare`（子开关 `ai.data_figure.prepare` 此刻是否开着，
     只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它），以及 `prepare_connection`（此刻有没有整理能用的连接：
-    Key / 账号登录 / 内置 AI，订阅 CLI 不算；`pick_connection`，与 `data_prepare_available` 的连接条件同一处判断，不联网。界面据它决定整理输入框出不出现，不另写一套规则）。"""
+    Key / 账号登录 / 内置 AI / 用户指定的订阅 CLI；`pick_connection`，与 `data_prepare_available` 的连接条件同一处判断，不联网。界面据它决定整理输入框出不出现，不另写一套规则）。"""
     try:
         picked = engine_ai_data_prepare_session.pick_connection()
     except Exception:  # noqa: BLE001 - 探测失败 = 不可用
         picked = None
     usable = picked is not None
-    # 种类以后端为准（界面据它选隐私说明那一句，不猜）：内置 AI = "hosted"，自己的 Key / 账号登录 = "key"，没有 = None
-    kind = None if picked is None else ("hosted" if picked.get("hosted") is True else "key")
+    # 种类以后端为准（界面据它选隐私说明那一句，不猜）：内置 AI = "hosted"，订阅登录（Codex / Claude Code，用户在 AI 菜单里亲手指定的）= "cli"，
+    # 自己的 Key / 账号登录 = "key"，没有 = None
+    kind = engine_ai_data_prepare_session.connection_kind(picked)
     return {
         **engine_ai_data_roles.understanding_state(),
         "prepare": engine_ai_data_prepare_session.prepare_enabled(),
@@ -24482,6 +24514,9 @@ def api_ai_data_prepare_start():
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         abort(400)
+    engine_convertwrite.note_port(
+        request.environ.get("SERVER_PORT")
+    )  # 订阅 CLI 的 MCP 回调要打回这个端口
     try:
         job = engine_ai_data_prepare_session.SESSIONS.start(
             scope=ctx.id,
@@ -24588,6 +24623,7 @@ def api_ai_data_prepare_continue(sid):
     if not isinstance(body, dict) or not isinstance(body.get("instruction"), str):
         abort(400)
     ctx = current_ctx()
+    engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
     try:
         job = engine_ai_data_prepare_session.SESSIONS.continue_(
             sid, ctx.id, body["instruction"], body.get("client_request_id")

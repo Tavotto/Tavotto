@@ -437,3 +437,45 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **看护**：后端 `tests/test_ai_data_roles.py`（`script` 的解析 / 缺省 / 降级 / 随提示进缓存键 / 旧缓存文件）、`tests/test_ai_data_prepare.py`（提示含分析方法要点且有篇幅上限）、`tests/test_ai_data_prepare_trajectory_eval.py`（轨迹 → 派生量离线评测）；前端 `web/src/components/datastudio/prepareAutoStart.test.tsx`、`prepareAutoStartList.test.tsx`（后缀触发、`script.recommended` 触发、合画 / 多选 / 方向键漫游 / 已有会话 / 只一次 / 不可用不触发，`scripting` 提示行，自动会话的外发说明展开）。
 
 **评测**：新增一个只用合成数据的离线用例（`tests/test_ai_data_prepare_trajectory_eval.py`）：合成 LAMMPS dump（6 帧 × 144 原子，表面起伏随帧增大），判据是「每帧一行、含 Ra / Rq / Rz 类派生量、数值与独立算法一致」，金样脚本过、只搬运原始列的脚本能过契约但过不了判据（行数 = 原子数 × 帧数）。**没有跑真模型**。建议要跑一次真模型评测（本地，用本次提示 vs 旧提示各跑同一批「原始列只是中间量」的文件，如合成轨迹、谱图、多块日志，对比「是否算了派生量、行数是否合理、口径有没有写进总结」），与读懂数据的 `script` 判断在 `data_figure_bench.py --suite roles` 上的命中率；每次跑真模型前先问维护者。
+
+## 修订（2026-12-07）：订阅登录（Codex / Claude Code）也能当「让 AI 整理数据」的连接（第六节第 3 期，叠在上一节内置 AI 之上）
+
+**起因**：用户 2026-12-07 反馈「我刚刚已经登录了 gpt。但是我打开 lammpstrj 文件的时候，它似乎还是不能用写脚本的方式来进行分析，画出来的图还是很丑」——整理的连接条件当时只认自填 Key / 账号登录 / 内置 AI，订阅登录被 `resolve_connection` 排除在外。同日维护者对上一节两件事回复「两个都同意……先做第一个」，本节做第二个。
+
+**一、连接**：`resolve_connection` 放行 `kind == "cli"`（`sub:codex` / `sub:claude`），条件有二：
+- **`auto` 顺延到订阅（用户 2026-12-07 改判，推翻 2026-12-02「B2」对整理的限制）。** 协调者转述用户原话：「1.批。2.用订阅。3.可以用我的订阅」（第 2 条答的是「`auto` 要不要顺延到已登录的订阅」）。`auto` 的顺序因此是：内置 AI → 自己的 Key → 已登录的订阅。这**只对「让 AI 整理数据」**：「读懂数据」的 `ai_data_roles._auto_connection` 仍不顺延（B2 原样，另有用户决定前不动）。多份订阅同时登录时，按能力缓存里现有的连接顺序（`ai_data_aichoice.cli_conns()`，与 AI 菜单里订阅出现的顺序一致）取**第一个适配器支持整理的**；不是随机、也不是「最近用过」。用户在菜单里指定了某个连接 / 选了「不用 AI 分析」时不顺延。隐私句按**实际用到的连接**选（`prepare_connection_kind`），所以顺延到订阅时界面显示的是订阅那句。
+- 适配器支持整理的命令（覆写了 `build_prepare_command`，目前 Codex、Claude Code）且连接里有已解析的型号；不满足 = 没有。
+**指定了某个连接 = 只用那一个，绝不换成别的**：指定的订阅起不来（没装 / 进程起不来 / 退出报错）一律是失败的结局（`internal` / `auth` / `network` / `budget`），**不退到内置 AI、不退到自己的 Key**，也不重试。`prepare_connection_kind` 报 `"cli"`（`ai_data_prepare_session.connection_kind` 是种类的唯一判处，`app._understanding_view` 只转发）。
+
+**二、方案：CLI 经 MCP 回调本进程，不让 CLI 自己在候选目录里干活。** 备选是改图助手（0147 / 0206 / 0212）那一种：CLI 起在候选副本里自己读、自己写、自己跑命令，收尾靠起跑快照 + 项目指纹事后核。整理不走它，理由三条（都来自本 ADR 已有的约束）：
+1. `run_python` / `check` 只有由父进程经 `fixtools/trial.run_python`（写入绊线 + 禁起进程 + 系统沙盒 + 断网 + 读白名单）跑，`cand.checked` 的账（输入 / 输出 sha256、同一输入两次字节相同）才可信；CLI 自己跑出来的表无从核对。
+2. `source/` 的窗口读、抽样与整任务累计上限（`SOURCE_WINDOW_MAX` / `SOURCE_TOTAL_MAX`，加密钥形状脱敏）**就是外发范围**（第四节）；几个 GB 的轨迹不能让 CLI 自带的 `Read` / `cat` 整份读进去。
+3. 写入拦不拦得住（第三节）：Claude 没有系统沙盒、Codex 在 Windows 的沙盒有已知故障；只有「写入只发生在父进程、判据只有 `_resolve` 一处」三个平台都拦得住——这也是这一格能从「事后发现 / 不保证」升成「拦得住」的唯一办法。
+所以走「AI 修复」「转换」已有的先例（`fixmcp.py` 的 `fix-mcp` 子命令，新增第三种模式 `--prepare-id`；回调端点 `GET /api/ai/data-prepare/<sid>/mcp/tools`、`POST …/mcp/tool`；一轮一枚 scoped token，`X-Tavotto-Prepare-Token`，只对这两个路径与这个会话有效，这一轮结束即失效，令牌只在子进程环境里、不进 argv、不进轮询）。**工具是 `DataPrepareToolset` 现成的那一套**，在本进程里、同一个候选目录、同一批父进程回调上执行（`engine/ai_data_prepare_cli.py`）；接缝是 `PrepareExecutor` 的 `agent` 回调，状态机、候选、预算累计、`ready` 的判据、接着说、采用都是原来的一份。
+
+**三、第三节那张表里订阅两列的新写法**（本节之后以此为准；内置循环那一列不变）：
+- **工具层的写**：拦得住，三个平台一样（写入只发生在父进程，判据 `_resolve`）。CLI 自己：Codex `--sandbox read-only`（macOS / Linux 是系统沙盒、Windows 沿用 `windows.sandbox="unelevated"`，写被拦，仍是 CLI 的行为）；Claude `--tools ""` 不给任何自带工具、`dontAsk`、`--settings` 的 allow 只有本服务的 MCP 工具、deny 把读 / 搜 / 命令 / 写 / 联网再拒一遍（纵深）。**CLI 自带命令行也被拿掉，没有「跑命令」那一格**；模型写的 Python 由 Tavotto 在 `trial.run_python` 里代跑（同内置列）。
+- **读**：Claude 没有读的手段（连 `Read` 都没有）；**Codex 自带命令行的读不受只读沙盒限制**（它是 CLI 的行为、不是 Tavotto 的保证，与 0149 D3 修复会话同一条已接受的风险）。所以隐私句不承诺「只发这份文件」，见第六节。CLI 的工作目录是每轮新建的**空**目录，不是项目、不是候选。
+- **会话不落历史**：Codex `--ephemeral`、Claude `--no-session-persistence`——数据原文经工具结果进了模型上下文，不留在 `~/.codex/sessions` / `~/.claude`。`--ignore-user-config` / `--setting-sources ""` 不读用户自己的配置，用户自己的 MCP 服务与 hooks 不会被拉进来；**不注入第三方接口**（`fix_cli_command` 会按用户给这个 Agent 选的接口改写命令，整理不走它：订阅连接就是订阅，不换目的地）。型号显式给。登录态仍在 `CODEX_HOME` / Claude 自己的位置，Tavotto 不读不存。
+
+**四、收尾纪律**：
+- **`finish` / `ask_user` 通过的那次调用在 `tool_lock` 里把本轮关门**，之后迟到的任何调用（含 `edit_file`）一律拒——否则迟到的写会改掉已核过的字节。取消、超时、工具调用超次数同样在同一把锁里先于执行判断。
+- 取消 / 超时 / 收尾：只结束**自己起的**那个进程（`ai_bridge._terminate`：POSIX `killpg` 自己的进程组、Windows `taskkill /T /PID`，绝不按名字杀），再等在途工具退出才返回、才删候选与 CLI 的空工作目录；`finish` 之后给 CLI 20 秒自己退出。墙钟用的是整个任务剩余的那一份（`remaining().seconds`）。
+- **`done` 的形状与结局码的闭集与内置循环相同**，所以 `_finish_round`、状态机、轨迹、对话记录、「接着说」不动：`tool` 事件由回调里的执行发出，对话里的「读了 / 写了 / 试跑 / 检查」步骤与内置循环同一份；CLI 的输出不当结论、不入日志（只读掉、不读会写满管道）；失败码来自 stderr 的内容无关分类（`cli_failure`：`auth` → `auth`、`network` → `network`，其余 `internal`）；CLI 正常退出但没调 `finish` = 与内置循环里「模型只回了文字」同一处理（`check_not_passed`，除非之前 `check` 已通过）。起不来 / 没装 = `internal`。前端除隐私那一句外无感知。
+- **真机核对（2026-12-07，Codex 0.174、Claude Code 2.1.337，隔离目录）**：Codex `--sandbox read-only` 下它自带命令行**写**被拦（`operation not permitted`），但**读不受限**（`ls ~`、`cat /etc/hosts` 都成功）——模型若不听提示词的「不用命令行」，理论上能读到本机别的文件并随对话发给 OpenAI；已批隐私句只覆盖「这份文件、脚本与结果」，这一点没有被它覆盖，要靠提示词约束、而不是 Tavotto 能保证的。Claude Code 用 `--tools ""`，没有命令行可用。
+- **管不到的（如实）**：模型的轮数与 token 在 CLI 里看不见——只有墙钟、工具层上限（试跑 / check 次数、数据原文与脚本输出累计量）和每轮 `MAX_TOOL_CALLS`（150）次工具调用有效；用量里 token 记 0（`usage_reported` 假）；订阅不按量计费，界面不显示花费。
+
+**五、隐私（用户 2026-12-07 已批，一字不改）**：整理经订阅登录发给 OpenAI / Anthropic 是一条**新的外发路径**。已批的 `dataFigureV2.privacy.send` / `sendHosted` 一字未动；新增 `dataFigureV2.privacy.sendCli`，**已批文字**（`PrivacyNote` 在 `prepare_connection_kind === 'cli'` 时用它；`docs/privacy.md`「Optional AI assistant」一节写了同一句英文，`tests/test_ai_data_prepare_cli.py` 逐字钉住 zh / en / privacy.md 三处）：
+> 你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。使用 GPT 订阅时，它还可能读取本机其他文件。
+
+**2026-12-08 补一句（用户选 C）**：上一节「真机核对」查出 Codex 只读沙盒拦写不拦读。用户 12-08 对「怎么处理」答「2 C」：**功能保持现状**（`auto` 顺延、Codex 与 Claude Code 两种订阅都能用于整理，不加读取限制），**只改隐私说明**——在上面已批句末尾接上用户认可的半句「使用 GPT 订阅时，它还可能读取本机其他文件。」，原句一字未动。英文对应句："When you use a GPT subscription, it may also read other files on this computer." zh / en / `docs/privacy.md` 三处逐字一致，由 `tests/test_ai_data_prepare_cli.py` 钉住。
+
+**六、1.0 豁免**：`docs/1.0-release-readiness.md` §1.8 中 0215 那一行已登记「用户 12-07 同意：订阅也用于整理，auto 顺延」。
+
+**七、第六节第 3 期的前提这次没有满足**：「在三个平台用真 CLI 实测写入行为（L-130），Claude 的钩子实测通过」。本节没有用钩子（换成了拿掉自带工具），也没有真 CLI 的实测——**这不挡本地提交，但挡合入后默认可用之前的验收**。要用真 CLI 在真机上核的：
+1. Codex：`--ephemeral` + `--ignore-user-config` + `-m <型号>` + `exec -` 读 stdin 的组合在实际版本上能起、登录态（`CODEX_HOME`）不丢；MCP 服务能被拉起、`default_tools_approval_mode="approve"` 让工具免审批；`--sandbox read-only` 下它的自带命令确实写不进去（macOS / Linux / Windows 各一次，Windows 带 `windows.sandbox="unelevated"`）。
+2. Claude Code：`--tools ""` 不影响 MCP 工具；`--setting-sources ""` 与 `--settings` 同用时 allow / deny 仍生效（即使不生效，`dontAsk` + `--allowedTools` 也只放行 MCP 工具）；`--no-session-persistence` 在 `-p` + stdin 下可用；订阅登录态在 `--setting-sources ""` 下不丢（结构化路径已在用，整理多了 MCP）。
+3. 一次真实整理（一份 `.lammpstrj`）：整轮能到 `ready`，超时 / 取消真的收掉整个进程组（Windows 的 `taskkill /T`）。
+4. Codex 自带命令行的读：确认隐私句措辞据实（它可能读到工作目录之外的文件，但本轮的工作目录是空的、提示词只让它用 Tavotto 的工具）。
+
+**测试**：`tests/test_ai_data_prepare_cli.py`（命令行契约：两个适配器的 argv / 权限 / 令牌与提示词不进 argv / 不注入第三方接口；回调认证：错令牌 / 别的会话 / 轮结束 / 路径与方法；一整轮端到端：假 CLI 进程用真的 `fixmcp.Callback` 打真 server 走完 `ready`、迟到调用被拒且核过的字节不变、越界写被工具拒绝且工作区外零新增、`ask_user`、取消只杀自己的进程、墙钟与调用次数 = `budget`、非零退出的闭集失败码、起不来 / 退出都不换别家、接着说累计不归零、`auto` 不顺延到订阅）、`tests/test_ai_data_prepare_session.py` / `tests/test_ai_data_prepare_toggle.py`（连接解析、`prepare_connection_kind == "cli"`）、`web/src/components/datastudio/prepareNotice.test.tsx`。

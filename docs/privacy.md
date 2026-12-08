@@ -207,7 +207,11 @@ official link or command to run yourself.
 The optional assistant is invoked only by the user, and only with an AI the user
 has connected in the "Connect an AI" dialog, except that for paid-edition users
 "Understand data" and "Prepare data with AI" left on "Automatic" use Tavotto Agent by default (see
-[Tavotto Agent](#tavotto-agent)). Except for Tavotto Agent (see
+[Tavotto Agent](#tavotto-agent)). "Prepare data with AI" left on "Automatic" with neither Tavotto Agent nor
+an API key of your own available uses the Codex or Claude Code subscription sign-in you are already signed
+in with, and then: What you write, this file (its path, size and contents), and the scripts the AI writes
+and their results are sent through the subscription account you are signed in with to its model provider
+(OpenAI or Anthropic), which handles them under its own terms. When you use a GPT subscription, it may also read other files on this computer. Except for Tavotto Agent (see
 [Tavotto Agent](#tavotto-agent) below), Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:

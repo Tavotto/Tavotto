@@ -68,6 +68,10 @@ _FIX_CALLBACK_RE = re.compile(r"^/api/ai/fix/([^/]+)/(tools|tool)$")
 #: 转换会话代写目标文件的 MCP 回调头（`engine/convertwrite.py`）：每个转换会话一枚 scoped token，只对该会话的 `target` 路径有效
 CONVERT_TOKEN_HEADER = "X-Tavotto-Convert-Token"
 _CONVERT_CALLBACK_RE = re.compile(r"^/api/ai/convert/([^/]+)/target$")
+#: 「让 AI 整理数据」经订阅 CLI 的 MCP 回调头（`engine/ai_data_prepare_cli.py`，ADR 0215 修订 2026-12-07）：每一轮一枚 scoped token，只对该会话的
+#: `mcp/tools`（GET）/ `mcp/tool`（POST）两个路径有效，这一轮结束即失效
+PREPARE_TOKEN_HEADER = "X-Tavotto-Prepare-Token"
+_PREPARE_CALLBACK_RE = re.compile(r"^/api/ai/data-prepare/([^/]+)/mcp/(tools|tool)$")
 
 # 浏览器模式 cookie 的 Max-Age：服务器进程常驻、浏览器会整个重开，
 # 会话级 cookie 会让「第二天再打开标签页」全是 401。token 只在进程内存里，
@@ -262,6 +266,14 @@ def install(flask_app) -> None:
             from .engine import convertwrite
 
             if convertwrite.token_valid(m.group(1), request.headers.get(CONVERT_TOKEN_HEADER)):
+                return None
+        m = _PREPARE_CALLBACK_RE.match(p)
+        if m and request.method == ("GET" if m.group(2) == "tools" else "POST"):
+            from .engine import ai_data_prepare_cli
+
+            if ai_data_prepare_cli.token_valid(
+                m.group(1), request.headers.get(PREPARE_TOKEN_HEADER)
+            ):
                 return None
         return jsonify({"error": "会话未建立或已失效", "code": "session_auth_required"}), 401
 

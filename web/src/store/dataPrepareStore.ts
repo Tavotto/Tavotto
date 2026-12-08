@@ -361,7 +361,7 @@ export const PREPARE_REASON_KNOWN = ['max_turns', 'budget', 'tool_error_loop', '
 
 
 /**
- * 「让 AI 整理数据」此刻有可用的连接吗：以后端为准（`understanding.prepare_connection`：Key / 账号登录 / 内置 AI 算，订阅命令行不算，
+ * 「让 AI 整理数据」此刻有可用的连接吗：以后端为准（`understanding.prepare_connection`：Key / 账号登录 / 内置 AI / 用户指定的订阅命令行都算，
  * 不另在界面里写一套规则）。旧后端没有这个字段时退回旧判据：在用的连接是 `key`。
  */
 export function hasPrepareConnection(choice: AiDataUnderstandingChoice | null): boolean {

@@ -913,7 +913,8 @@
       "entry": "What is sent to AI",
       "read": "“Understand data” sends the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column to the AI you connected. When the header row is unclear, it also sends up to 8 raw lines near the header (at most 120 characters each), which may contain data values.",
       "send": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected.",
-      "sendHosted": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent through the Tavotto Agent relay to the model provider; the relay does not store them."
+      "sendHosted": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent through the Tavotto Agent relay to the model provider; the relay does not store them.",
+      "sendCli": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent through the subscription account you are signed in with to its model provider (OpenAI or Anthropic), which handles them under its own terms. When you use a GPT subscription, it may also read other files on this computer."
     },
     "prepare": {
       "placeholder": "Enter an analysis request (optional)",

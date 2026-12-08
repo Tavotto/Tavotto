@@ -11,6 +11,10 @@
 `tools/list` 是本模块里写死的一条（不回调），`tools/call` → `POST /api/ai/convert/<id>/target`，由应用进程（`convertwrite`）把内容写进候选工作区
 里**Tavotto 决定的**那一个目标文件（参数里没有路径）。令牌是另一枚（`TAVOTTO_CONVERT_TOKEN` / `X-Tavotto-Convert-Token`），其余纪律同下。
 
+**整理数据模式**（`--prepare-id <整理会话 id>`，ADR 0215 修订 2026-12-07）：与修复模式同一个形状（`tools/list` 与 `tools/call` 都回调），工具集是应用进程里
+`agent_runner.prepare_tools.DataPrepareToolset` 现建的那一份（读数据窗口 / 抽样、写 `prepare.py`、试跑、检查、问用户、完成）；回调路径
+`/api/ai/data-prepare/<id>/mcp/tools|tool`，令牌是另一枚（`TAVOTTO_PREPARE_TOKEN` / `X-Tavotto-Prepare-Token`，一轮一枚，这一轮结束即失效）。同样是纯翻译。
+
 令牌（本次会话的 scoped token）只经环境变量 `TAVOTTO_FIX_TOKEN` 传入，**不进 argv**、不进日志；请求头 `X-Tavotto-Fix-Token`。
 回环请求走字面量 `http.client.HTTPConnection("127.0.0.1", 端口)`（与 `session_client.loopback_request` 同一条纪律，#1132）：不读任何代理设置、不跟随重定向，令牌不会被带给代理。**纯标准库**：stdout 归协议独占，别的一律写 stderr，且不写任何内容。
 """
@@ -50,6 +54,10 @@ CONVERT_TOOL = {
         "additionalProperties": False,
     },
 }
+# ---- 整理数据模式（见模块说明）
+PREPARE_SERVER_NAME = "tavotto_prepare"
+PREPARE_TOKEN_ENV = "TAVOTTO_PREPARE_TOKEN"
+PREPARE_TOKEN_HEADER = "X-Tavotto-Prepare-Token"
 #: 一次工具调用最长等多久（秒）：比卡片超时（`fixsession.ASK_TIMEOUT`）长，让「用户没点」先由应用端报 timeout；
 #: 还要容得下卡片等待 + 最长的一次装包（R 修复会话装 R 包 1920 s，`fixsession.R_INSTALL_BUDGET_S`；源码构建 1200 s）：
 #: = ASK_TIMEOUT + 1920 + 60，
@@ -94,22 +102,33 @@ class Callback:
     """对应用修复端点的两个回环请求。`transport` 可注入（测试用），形状同 `_loopback_transport`。"""
 
     def __init__(
-        self, base_url: str, fix_id: str, token: str, transport=None, *, convert: bool = False
+        self,
+        base_url: str,
+        fix_id: str,
+        token: str,
+        transport=None,
+        *,
+        convert: bool = False,
+        prepare: bool = False,
     ) -> None:
         self.port = _loopback_port(base_url)
         self.fix_id = fix_id
         self.token = token
         self.transport = transport or _loopback_transport
         self.convert = convert
+        self.prepare = prepare
 
     def _request(self, method: str, suffix: str, body: dict | None, timeout: float) -> dict:
         data = None if body is None else json.dumps(body).encode("utf-8")
         base = "convert" if self.convert else "fix"
-        path = f"/api/ai/{base}/{urllib.parse.quote(self.fix_id, safe='')}/{suffix}"
-        headers = {
-            CONVERT_TOKEN_HEADER if self.convert else TOKEN_HEADER: self.token,
-            "Content-Type": "application/json",
-        }
+        quoted = urllib.parse.quote(self.fix_id, safe="")
+        if self.prepare:
+            path = f"/api/ai/data-prepare/{quoted}/mcp/{suffix}"
+            header = PREPARE_TOKEN_HEADER
+        else:
+            path = f"/api/ai/{base}/{quoted}/{suffix}"
+            header = CONVERT_TOKEN_HEADER if self.convert else TOKEN_HEADER
+        headers = {header: self.token, "Content-Type": "application/json"}
         try:
             status, raw = self.transport(self.port, method, path, data, headers, timeout)
         except (http.client.HTTPException, OSError, TimeoutError, ValueError):
@@ -125,6 +144,16 @@ class Callback:
         if not isinstance(out, dict):
             raise FixMcpError("bad_response")
         return out
+
+    @property
+    def server_name(self) -> str:
+        return (
+            CONVERT_SERVER_NAME
+            if self.convert
+            else PREPARE_SERVER_NAME
+            if self.prepare
+            else SERVER_NAME
+        )
 
     def tools(self) -> list[dict]:
         if self.convert:  # 转换模式只有一个写死的工具，不回调
@@ -199,7 +228,7 @@ class FixMcpServer:
                         "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
                         "capabilities": {"tools": {"listChanged": False}},
                         "serverInfo": {
-                            "name": CONVERT_SERVER_NAME if self.cb.convert else SERVER_NAME,
+                            "name": self.cb.server_name,
                             "version": "1",
                         },
                     },
@@ -255,15 +284,20 @@ def cli(argv: list[str]) -> int:
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--fix-id")
     group.add_argument("--convert-id")
+    group.add_argument("--prepare-id")
     try:
         args = ap.parse_args(argv)
     except SystemExit:
         return 2
     convert = args.convert_id is not None
-    token = os.environ.get(CONVERT_TOKEN_ENV if convert else ENV_TOKEN, "")
+    prepare = args.prepare_id is not None
+    token = os.environ.get(
+        CONVERT_TOKEN_ENV if convert else PREPARE_TOKEN_ENV if prepare else ENV_TOKEN, ""
+    )
+    session_id = args.convert_id if convert else args.prepare_id if prepare else args.fix_id
     try:
         callback = (
-            Callback(args.url, args.convert_id if convert else args.fix_id, token, convert=convert)
+            Callback(args.url, session_id, token, convert=convert, prepare=prepare)
             if token
             else None
         )

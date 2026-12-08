@@ -48,6 +48,11 @@ order: 247
   快照多存 `managed = {generation}`；`rollback` 先核旧代解释器真的在（不在 = `rollback_target_gone`，**一个字不改**），再恢复设置、`managedenv.activate` 指回旧代并让池 / 缓存放弃新一代，恢复后核设置里记着的解释器在不在（不在同样 `rollback_target_gone`，不报成功）。
   `FixContext.cancel`（= 会话的 `s.cancel`）同样传给 pip 安装/卸载执行器（含逐项执行前复查），并传给缺省换 Python 执行器 `_default_python_changer(req, cancel)`，规划完、动手前先看一眼（与 #1381 同一件事）。看护 `tests/test_fixrollback_managed.py`。
 
+### 整理数据的 MCP 模式（ADR 0215 2026-12-07 第二节修订）
+
+`tavotto fix-mcp` 的第三种模式 `--prepare-id <整理会话 id>`（`fixmcp.Callback(prepare=True)`）：同修复模式的形状（`tools/list` 与 `tools/call` 都回调），路径 `/api/ai/data-prepare/<sid>/mcp/tools|tool`，令牌 `TAVOTTO_PREPARE_TOKEN` / `X-Tavotto-Prepare-Token`（`security.PREPARE_TOKEN_HEADER` 与 `fixmcp.PREPARE_TOKEN_HEADER` 两处各写一份，`tests/test_ai_data_prepare_cli.py` 钉同源）。
+适配器入口 `AgentDefinition.build_prepare_command(PrepareRunContext)`（默认 None = 不支持）：与修复命令的区别是**整理不走 `fix_cli_command`**（不注入第三方接口）、提示词走 stdin、Claude 用 `--tools ""` 而不是只读白名单（数据只许经 MCP 工具到达模型）。全文与取舍见 ADR 0215 该节、`ai-changeplan-and-data-prepare.md`。看护 `tests/test_ai_data_prepare_cli.py`。
+
 ### 2026-10-25 补充参考与会话期限
 
 转换缺少输入时，用户在原因卡补充项目相对路径，显式重试提交 `reference_files`；原因中的多行代码完整保留在卡片正文，超限不截断命令；全流程见 ADR 0143。

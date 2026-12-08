@@ -171,6 +171,12 @@ describe('隐私说明按连接种类选句（后端给种类，前端不猜）'
     expect(t).toContain(HOSTED)
     expect(t).not.toContain(ORIGINAL)
   })
+  it('订阅登录：换成订阅那一句（待批草稿）、不含原句', async () => {
+    const t = await text({ ...choice, connection: 'sub:codex', prepare_connection: true, prepare_connection_kind: 'cli' })
+    expect(t).toContain('通过你已登录的订阅账号发给对应的模型服务商')
+    expect(t).not.toContain(ORIGINAL)
+    expect(t).not.toContain(HOSTED)
+  })
   it('自己的 Key：原句（一字不改）；旧后端没有字段：也是原句', async () => {
     expect(await text({ ...choice, prepare_connection: true, prepare_connection_kind: 'key' })).toContain(ORIGINAL)
     const old = await text(choice)
