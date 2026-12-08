@@ -532,6 +532,10 @@ def admin_stage_e2e_package(run_id: str, src_dir: str | None) -> int:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         print("run has no head sha", file=sys.stderr)
         return 1
+    # 包里是这个提交编出来的可执行文件，Lab 会照跑：与 prepare 同一道可信度检查（已在 main 上，或全是本机维护者的提交），
+    # 别人的 PR / 未合入的合并组提交一律不送进常驻 Lab
+    subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "origin", commit], capture_output=True)
+    resolve_trusted(commit)
     with tempfile.TemporaryDirectory() as td:
         tdp = Path(td)
         if src_dir:

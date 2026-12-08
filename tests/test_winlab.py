@@ -5312,6 +5312,28 @@ def test_stager_zip_roundtrips_through_the_agent_extractor(tmp_path):
         W.build_e2e_package(tmp_path / "empty", "ab" * 20, "1", tmp_path)
 
 
+def test_stage_e2e_package_refuses_an_untrusted_run_before_downloading(monkeypatch):
+    """包是这个提交编出的可执行文件、Lab 会照跑：送包前与 prepare 同一道可信度检查，不可信就拒、不下载不送。"""
+    calls = []
+
+    def fake_run(argv, **_k):
+        calls.append(argv)
+        if argv[:3] == ["gh", "run", "view"]:
+            out = json.dumps({"headSha": "cd" * 20, "conclusion": "success"})
+            return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    def refuse(_ref):
+        raise SystemExit("refused: 1 commit(s) not authored+committed by maintainer")
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    monkeypatch.setattr(W, "resolve_trusted", refuse)
+    with pytest.raises(SystemExit, match="refused"):
+        W.admin_stage_e2e_package("4242424", None)
+    assert not any(a[:3] == ["gh", "run", "download"] for a in calls)
+    assert not any(a and a[0] in ("scp", "ssh") for a in calls)
+
+
 def test_e2e_extract_refuses_path_traversal(tmp_path):
     import zipfile
 
