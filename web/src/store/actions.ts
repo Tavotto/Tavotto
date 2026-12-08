@@ -3,6 +3,7 @@ import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACK
 import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
+import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
@@ -23,7 +24,7 @@ import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geomet
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
-import { bindingFor, builtinEntryById, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
+import { bindingFor, builtinEntryById, resolveDocumentSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
 import { DEFAULT_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
@@ -54,7 +55,7 @@ import { detachPlan, legendPlacementPlan, restoreFollowPlan, type LegendPlacemen
 import type { SidePlan } from '@/lib/tickSides'
 import type { StylePlan, StylePreset, StyleTextEntry } from '@/lib/stylePresets'
 import { TEXT_EFFECTS } from '@/lib/textEffects'
-import { canvasTextDefaults, writeCanvasText } from '@/lib/typography'
+import { CANVAS_TEXT_DEFAULT_FAMILY, canvasTextDefaults, writeCanvasText } from '@/lib/typography'
 import { reflowPatches, sizeSignature } from '@/lib/layoutGroups'
 import { releaseOwned } from '@/lib/styleOwned'
 import {
@@ -404,10 +405,25 @@ export function makeSubLabel(index: number, x: number, y: number): TextObject {
     color: def.color,
     align: def.halign,
     // 子图序号约定是无衬线加粗的（Nature / Cell / Science 都这么要求，matplotlib 图里的字默认也是无衬线）——
-    // 这是这一个入口自己的取舍，不是另一套默认值，所以它叠在共用默认值**之上**；别的画布文字仍跟文档默认族
-    fontFamily: 'sans-serif',
+    // 这是这一个入口自己的取舍，不是另一套默认值，所以它叠在共用默认值**之上**；别的画布文字仍跟文档默认族。
+    // 但当前规范限定了拉丁字体且不收无衬线（课题组规范只收衬线族）时，跟规范走，别一建出来就被预检判「字体被替换」
+    ...subLabelFamily(),
     bold: true,
   }
+}
+
+/**
+ * 子图标签的字体族取舍：当前规范（`resolveDocumentSpec`，与预检同一份）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
+ * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
+ * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveDocumentSpec` 退到内置清单，与预检一致。
+ */
+function subLabelFamily(): { fontFamily?: 'sans-serif' } {
+  const ps = useProfileStore.getState()
+  const fam = resolveDocumentSpec(doc().profile, toCatalog(ps.specs)).profile.font_family
+  const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
+  if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
+  if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}
+  return { fontFamily: 'sans-serif' }
 }
 
 /** 按阅读顺序给所有面板添加 (a)(b)(c) 标签 */
