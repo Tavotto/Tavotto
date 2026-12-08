@@ -5036,6 +5036,9 @@ def _export_produce_chart_original(job, src, req, tmp_dir: Path):
                     else fmt in (engine_exportreq.FORMAT_PDF, engine_exportreq.FORMAT_EPS),
                     basis=basis,
                     manifest=manifest,
+                    background=_honoured_background(req, fmt)
+                    if fmt in engine_exportreq.RASTER_FORMATS
+                    else None,
                 )
             )
         except (_SceneEPSError, engine_pool.WorkerError) as exc:
@@ -5162,6 +5165,9 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
                         vector=fmt == engine_exportreq.FORMAT_PDF,
                         basis=convert,
                         manifest=manifest,
+                        background=_honoured_background(req, fmt)
+                        if fmt != engine_exportreq.FORMAT_PDF
+                        else None,
                     )
                 )
             except Exception as exc:  # noqa: BLE001 -- other formats remain deliverable
@@ -5508,6 +5514,10 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         height_mm=page_mm_override[1] if page_mm_override else src.h_mm,
                         vector=False,
                         manifest=disk_source,
+                        # 位图源出来的就是那张图本身（PNG 逐字节复制、其它只转码）：透明请求没有生效
+                        background=engine_exportjob.BG_AS_SOURCE
+                        if raster_source
+                        else _honoured_background(req, fmt),
                     )
                 )
         except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
@@ -5916,6 +5926,11 @@ def _export_produce_rendercore(
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
+    # 页面底整体由 RenderPlan 的 background 决定：PDF / PNG / TIFF / SVG 一致
+    transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
+    for item in produced:
+        if transparent and item.tmp_path is not None and item.error_code is None:
+            item.background = engine_exportjob.BG_PAGE_TRANSPARENT
     return _note_scripted_raster(produced, _scripted_raster_panels(job.request))
 
 
@@ -6376,6 +6391,15 @@ def _verified_windows_r_source(
     return replay if archive is None else replace(replay, pdf=archive["pdf"])
 
 
+def _honoured_background(req, fmt: str) -> str | None:
+    """栅格化真的带了 `transparent=` 的那几处：请求透明时记 `page_transparent`，否则不声明。"""
+    if req.background == engine_exportreq.BACKGROUND_TRANSPARENT and fmt in (
+        engine_exportreq.RASTER_FORMATS
+    ):
+        return engine_exportjob.BG_PAGE_TRANSPARENT
+    return None
+
+
 def _style_check_delivery(request, files: list[dict]) -> dict:
     """报告里「实际交付了什么」那几项：只认真正落盘的文件，不照抄请求。
 
@@ -6391,7 +6415,7 @@ def _style_check_delivery(request, files: list[dict]) -> dict:
     requested = request.background
     if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
         effective = requested
-    elif request.scope == "canvas" or delivered & set(engine_exportreq.RASTER_FORMATS):
+    elif any(f.get("background") == engine_exportjob.BG_PAGE_TRANSPARENT for f in files):
         effective = "page_transparent"
     else:
         effective = "as_source"
@@ -6425,6 +6449,12 @@ def _style_check_report(spec: dict):
                 "px": [o.width_px, o.height_px] if o.width_px and o.height_px else None,
                 "mm": [o.width_mm, o.height_mm] if o.width_mm and o.height_mm else None,
                 "vector": o.vector,
+                "background": o.background
+                or (
+                    engine_exportreq.BACKGROUND_WHITE
+                    if job.request.background != engine_exportreq.BACKGROUND_TRANSPARENT
+                    else engine_exportjob.BG_AS_SOURCE
+                ),
             }
             for o in outputs
             if o.status == engine_exportjob.STATUS_DONE
