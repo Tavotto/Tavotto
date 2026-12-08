@@ -19,4 +19,12 @@ describe('railClearance：通知轨让开准备卡 / 角标', () => {
   it('卡不在这一列里：不让', () => {
     expect(railClearance(column, { left: 10, top: 10, right: 100, bottom: 50 })).toBeNull()
   })
+  it('卡几乎占满列高、上方放不下整条轨：不抬（会被裁掉），退回收右边界（Codex #2664）', () => {
+    const tall = { left: 600, top: 60, right: 1060, bottom: 840 }
+    expect(railClearance(column, tall, 120)).toEqual({ right: 1072 - 600 + 8 })
+  })
+  it('上方放得下整条轨：照旧抬到卡上方', () => {
+    const card = { left: 600, top: 400, right: 1060, bottom: 790 }
+    expect(railClearance(column, card, 120)).toEqual({ bottom: 854 - 400 + 8 })
+  })
 })

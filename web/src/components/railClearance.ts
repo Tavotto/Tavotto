@@ -21,14 +21,19 @@ export const RAIL_MIN_WIDTH_PX = 280
 const GAP_PX = 8
 
 /** 纯函数：列的盒 + 准备卡的盒（没有 = null）→ 轨要让的那一边。 */
-export function railClearance(column: Box, prep: Box | null): RailClearance {
+export function railClearance(column: Box, prep: Box | null, railHeight = 0): RailClearance {
   if (!prep) return null
   // 卡不在这一列里 / 没有占到右下角：不用让
   if (prep.right <= column.left || prep.left >= column.right) return null
-  if (prep.left - GAP_PX - column.left >= RAIL_MIN_WIDTH_PX) {
-    return { right: Math.round(column.right - prep.left + GAP_PX) }
+  const sideWidth = prep.left - GAP_PX - column.left
+  const toRight = { right: Math.round(column.right - prep.left + GAP_PX) }
+  if (sideWidth >= RAIL_MIN_WIDTH_PX) return toRight
+  // 抬到卡上方之前先量上方放不放得下整条轨：卡展开后几乎占满列高时，抬上去会被列的 overflow 裁到看不见
+  // （Codex #2664）——放不下就退回「收右边界」（窄一点的通知也比看不见好），连这点宽度都没有才不让
+  if (prep.top - GAP_PX - column.top >= railHeight) {
+    return { bottom: Math.round(column.bottom - prep.top + GAP_PX) }
   }
-  return { bottom: Math.round(column.bottom - prep.top + GAP_PX) }
+  return sideWidth > 0 ? toRight : null
 }
 
 const union = (rects: DOMRect[]): Box | null => {
@@ -65,7 +70,11 @@ export function useRailClearance(active: boolean, rail: RefObject<HTMLElement | 
       watch(column)
       const colRect = column?.getBoundingClientRect()
       const next = colRect
-        ? railClearance(colRect, union(preps.map((el) => el.getBoundingClientRect())))
+        ? railClearance(
+            colRect,
+            union(preps.map((el) => el.getBoundingClientRect())),
+            rail.current?.getBoundingClientRect().height ?? 0,
+          )
         : null
       setClearance((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
     }
