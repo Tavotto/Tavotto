@@ -278,6 +278,8 @@ def test_the_wire_protocol_only_accepts_a_strict_boolean_for_pdf_without_svg(tmp
         [sys.executable, "-c", WIRE_PROBE, str(engine), str(tmp_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
     )
     assert done.returncode == 0, done.stderr
