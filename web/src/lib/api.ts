@@ -11447,6 +11447,55 @@ export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
 
 /** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
+// ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`/api/ai/data-chat/*`）----
+export interface AiDataChatAvailability {
+  available: boolean
+  /** 这次会用哪种连接（隐私说明那一句按它选）；不可用 = null */
+  connection: 'hosted' | 'key' | 'cli' | null
+  reason: 'disabled' | 'no_connection' | null
+}
+
+export type AiDataChatItem =
+  | { kind: 'user'; text: string }
+  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
+
+export interface AiDataChatHandoff {
+  file: { path: string; sheet: string | null }
+  /** 只有 `x` / `y` / `group`（列名或 `none`）；确认题不在这里 */
+  picks: Record<string, string | string[]>
+  candidates: number
+  recommended: string | null
+}
+
+export interface AiDataChat {
+  id: string
+  state: 'running' | 'handoff' | 'asking' | 'answered' | 'failed' | 'cancelled'
+  /** 失败的闭集码：auth / quota / network / budget / internal / no_options */
+  reason: string | null
+  connection: 'hosted' | 'key' | 'cli' | null
+  rounds: number
+  max_rounds: number
+  rev: number
+  items: AiDataChatItem[]
+  handoff: AiDataChatHandoff | null
+}
+
+export const aiDataChatAvailability = (pj?: string | null) =>
+  jsonFetch<AiDataChatAvailability>('/api/ai/data-chat/availability', undefined, pj)
+
+export const aiDataChatStart = (body: { text: string; folder?: string | null; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>('/api/ai/data-chat/start', prepareInit(body), pj)
+
+export const aiDataChatGet = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataChatReply = (sid: string, body: { text: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/reply`, prepareInit(body), pj)
+
+export const aiDataChatCancel = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
+
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
   try {
     await aiDataPrepareGet('000000000000', pj)

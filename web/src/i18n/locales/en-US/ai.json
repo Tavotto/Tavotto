@@ -315,18 +315,46 @@
   },
   "tabLabel": "AI",
   "dataFigure": {
-    "open": "Plot from data",
-    "title": "Plot from data",
-    "empty": "There are no CSV data files in this project",
-    "loadFailed": "Couldn’t load the data file list",
-    "truncated": "Too many files; only the first part is listed",
-    "fileLabel": "Data file",
-    "filePlaceholder": "Choose a CSV file",
-    "instructionLabel": "What to plot",
-    "instructionPlaceholder": "For example: plot y against x",
-    "generate": "Generate",
-    "cancel": "Cancel",
-    "unconfirmedHint": "The last result isn’t confirmed yet. Check it in the conversation first."
+    "open": "Plot from data"
+  },
+  "dataChat": {
+    "title": "Figure from data",
+    "intro": "Say what you want to see in your data, for example \"compare the voltage of the three drug groups\". The AI picks the table and columns, then the Data page shows the figure options.",
+    "placeholder": "What do you want to see?",
+    "replyPlaceholder": "Reply…",
+    "inputLabel": "What do you want to see in your data",
+    "send": "Send",
+    "close": "Close",
+    "new": "New chat",
+    "cancel": "Stop",
+    "running": "Looking at the data…",
+    "cancelled": "Stopped.",
+    "open": "Open in Data page",
+    "fileSheet": "{{path}} (sheet {{sheet}})",
+    "recommended": "Suggested: {{kind}} ({{count}} options)",
+    "role": {
+      "x": "x: {{column}}",
+      "y": "y: {{column}}",
+      "group": "grouped by {{column}}"
+    },
+    "privacy": "The AI sees file names, column names and column types only, not the values in your tables.",
+    "privacyHosted": "The AI sees file names, column names and column types only, not the values in your tables. These go to the model provider through the Tavotto Agent relay, which does not keep them.",
+    "privacyCli": "The AI sees file names, column names and column types only, not the values in your tables. These go to the model provider through your signed-in subscription. A GPT subscription can also read other files on this computer.",
+    "reason": {
+      "auth": "The AI connection is signed out. Reconnect it in Settings.",
+      "quota": "The AI quota is used up. Try again later or use another connection.",
+      "network": "Could not reach the AI. Check your network and try again.",
+      "budget": "This took too long and was stopped. Try saying it another way.",
+      "internal": "That did not work. Try again.",
+      "no_options": "No table could be drawn this way. Try other words, or name the file and columns."
+    },
+    "error": {
+      "data_chat_no_connection": "No AI is available. Connect one in Settings, or turn on AI analysis on the Data page.",
+      "data_chat_busy": "Too many requests at once. Try again in a moment.",
+      "data_chat_rounds_exhausted": "This chat is long. Start a new chat.",
+      "data_chat_input_invalid": "That is too long. Please shorten it.",
+      "other": "Could not send. Try again."
+    }
   },
   "trace": {
     "ui": {

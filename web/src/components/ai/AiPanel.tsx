@@ -69,6 +69,7 @@ import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './Mode
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
 import { deleteAiDraftIf } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
+import { useDataChatStore } from '@/store/dataChatStore'
 import { holdAssistantTabForNextSelection } from '@/hooks/useSelectionRouting'
 import { useAiDraft } from './useAiDraft'
 import { Turn } from './Transcript'
@@ -85,7 +86,7 @@ import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { previousTurnOf } from '@/lib/previousTurn'
 import { engineTransport } from '@/lib/engineTransport'
 import { isFallthrough, useChangePlanStore } from '@/store/changePlanStore'
-import { DataFigureForm } from './DataFigureForm'
+import { DataFigureChat } from './DataFigureChat'
 import { useElasticComposerEdge } from './ElasticComposerEdge'
 
 export { TaskHistory }
@@ -561,7 +562,13 @@ function AssistantPanelBody() {
     ...planEntries.map((plan): Item => ({ at: plan.createdAt, plan })),
     ...canvasTurns.map((canvas): Item => ({ at: canvas.createdAt, canvas })),
   ].sort((a, b) => a.at - b.at)
-  const tafEnabled = !!caps?.taf_enabled
+  // 「从数据出图」（ADR 0236 第 3b 期）：跟随 `ai.data_figure.enabled`，且此刻有能用的 AI（数据页选了「不用 AI」/ 没连 AI = 不出现）
+  const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
+  const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
+  const aiGeneration = useAiStore((s) => s.generation)
+  useEffect(() => {
+    if (caps?.data_figure_enabled) void useDataChatStore.getState().probe()
+  }, [caps?.data_figure_enabled, aiGeneration])
   const [dataFormOpen, setDataFormOpen] = useState(false)
   // 只有「同一个脚本正在被改」才该挡住发送——别的面板在跑与这里无关
   const runningHere = mine.some((s) => s.status === 'running')
@@ -904,9 +911,9 @@ function AssistantPanelBody() {
     <div className="flex min-h-0 flex-1 flex-col">
       <ChangePlanDialog />
       {/* 面板顶部只剩历史：作用目标挪到了输入框上方的上下文带（§6.5） */}
-      <div className={cn('flex shrink-0 items-center px-3 pb-1', tafEnabled ? 'justify-between' : 'justify-end')}>
-        {/* 「从数据出图」（TAF 实验开关后面）：开关关着时整个不渲染，这一行与以前逐字相同（只剩右侧的历史钮） */}
-        {tafEnabled && (
+      <div className={cn('flex shrink-0 items-center px-3 pb-1', dataEntry ? 'justify-between' : 'justify-end')}>
+        {/* 「从数据出图」：不可用时整个不渲染，这一行只剩右侧的历史钮 */}
+        {dataEntry && (
           <Button
             data-ai-data-figure-open
             size="sm"
@@ -1026,9 +1033,9 @@ function AssistantPanelBody() {
 
         {/* 输入区浮在对话流的底部（absolute），内容从它底下滚过；玻璃在下面那个框上 */}
         <div ref={composerRef} data-ai-composer-dock className="absolute inset-x-0 bottom-0 z-drawer px-3 pb-3 pt-1">
-          {/* 从数据出图的小表单：就地展开（Reveal 跟着内容长高，转录的底边距随 --composer-h 跟着走），不是弹窗也不是横条 */}
-          <Reveal open={tafEnabled && dataFormOpen}>
-            <DataFigureForm onClose={() => setDataFormOpen(false)} />
+          {/* 从数据出图的小对话：就地展开（Reveal 跟着内容长高，转录的底边距随 --composer-h 跟着走），不是弹窗也不是横条 */}
+          <Reveal open={dataEntry && dataFormOpen}>
+            <DataFigureChat onClose={() => setDataFormOpen(false)} />
           </Reveal>
           {/* 起手式（有对话之后的快捷追问）：一开始打字 / 正在跑就收起——收起是跟着内容合上（Reveal）。
               空态时它们以「示例提示」的形态在正中，这里不重复摆 */}

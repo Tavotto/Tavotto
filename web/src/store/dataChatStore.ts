@@ -1,0 +1,126 @@
+import { create } from 'zustand'
+import {
+  aiDataChatAvailability,
+  aiDataChatCancel,
+  aiDataChatGet,
+  aiDataChatReply,
+  aiDataChatStart,
+  ApiError,
+  type AiDataChat,
+  type AiDataChatAvailability,
+} from '@/lib/api'
+import { armDataChatTimer, cancelDataChatTimer } from '@/lib/dataChatTimer'
+import { currentProjectId } from '@/lib/session'
+import { newRequestId } from '@/store/aiStore'
+
+/** 轮询间隔（测试可改） */
+export const DATA_CHAT_POLL_MS = 700
+
+/**
+ * 助手面板「从数据出图」的会话（ADR 0236 第 3b 期）：一次只有一段对话，界面只翻译后端的 `state` / `items` / `handoff`，不判断。
+ * 会话按项目隔离（后端也是）：换了项目，这里的会话与在飞的轮询一律作废。
+ */
+interface DataChatState {
+  /** 此刻能不能用（探测结果，按项目记）；还没探测 = null */
+  availability: (AiDataChatAvailability & { pj: string | null }) | null
+  session: AiDataChat | null
+  pj: string | null
+  /** 正在发一句话（请求还没回来） */
+  sending: boolean
+  /** 发不出去的稳定码（`data_chat_no_connection` / `data_chat_busy` / …）；没有 = null */
+  error: string | null
+  probe: () => Promise<void>
+  send: (text: string) => Promise<void>
+  cancel: () => Promise<void>
+  /** 新对话：放下当前这段（后端会话按保留时间自己过期） */
+  reset: () => void
+}
+
+let seq = 0
+
+const stopPoll = cancelDataChatTimer
+
+export const useDataChatStore = create<DataChatState>()((set, get) => {
+  const fresh = (pj: string | null) => get().pj === pj && currentProjectId() === pj
+
+  function poll(sid: string, pj: string | null, mine: number): void {
+    armDataChatTimer(async () => {
+      if (mine !== seq || !fresh(pj)) return
+      try {
+        const s = await aiDataChatGet(sid, pj)
+        if (mine !== seq || !fresh(pj)) return
+        set({ session: s })
+        if (s.state === 'running') poll(sid, pj, mine)
+      } catch {
+        if (mine === seq && fresh(pj)) poll(sid, pj, mine) // 一次没取到：下一拍再来
+      }
+    }, DATA_CHAT_POLL_MS)
+  }
+
+  return {
+    availability: null,
+    session: null,
+    pj: null,
+    sending: false,
+    error: null,
+
+    probe: async () => {
+      const pj = currentProjectId()
+      try {
+        const a = await aiDataChatAvailability(pj)
+        if (currentProjectId() === pj) set({ availability: { ...a, pj } })
+      } catch {
+        if (currentProjectId() === pj) set({ availability: { available: false, connection: null, reason: null, pj } })
+      }
+    },
+
+    send: async (text) => {
+      const said = text.trim()
+      if (!said || get().sending || get().session?.state === 'running') return
+      const pj = currentProjectId()
+      if (get().pj !== pj) {
+        stopPoll()
+        seq += 1
+        set({ session: null, pj })
+      }
+      const mine = ++seq
+      set({ sending: true, error: null })
+      const cur = get().session
+      try {
+        const rid = newRequestId()
+        const s = cur ? await aiDataChatReply(cur.id, { text: said, client_request_id: rid }, pj) : await aiDataChatStart({ text: said, client_request_id: rid }, pj)
+        if (mine !== seq || !fresh(pj)) return
+        set({ session: s, sending: false })
+        if (s.state === 'running') poll(s.id, pj, mine)
+      } catch (e) {
+        if (mine !== seq || !fresh(pj)) return
+        const code = e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : 'data_chat_failed'
+        // 会话在后端已经不在（过期 / 后端重启）：这句话当新对话的第一句再发一次
+        if (cur && code === 'data_chat_not_found') {
+          set({ session: null, sending: false })
+          await get().send(said)
+          return
+        }
+        set({ sending: false, error: code })
+      }
+    },
+
+    cancel: async () => {
+      const s = get().session
+      if (!s || s.state !== 'running') return
+      const pj = get().pj
+      try {
+        const out = await aiDataChatCancel(s.id, pj)
+        if (fresh(pj)) set({ session: out })
+      } catch {
+        /* 轮询会带回结局 */
+      }
+    },
+
+    reset: () => {
+      stopPoll()
+      seq += 1
+      set({ session: null, sending: false, error: null, pj: currentProjectId() })
+    },
+  }
+})

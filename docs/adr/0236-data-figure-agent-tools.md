@@ -31,7 +31,7 @@
 | `inspect(root, folder?)` | 列出范围内数据文件 + 每张表的列名、类型、行数分档（`walk_data_files` / `inspect_data_source` / `profile_folder`） | 否 |
 | `propose(root, *, folder/table/sheet/tables, hint, answers, spec, font_range, understand, render)` | 原 `ai_data_propose.propose()`，返回 `ask` / `candidates` / `nothing` | 否（候选缓存在 `data_dir()`） |
 | `agent_view(out)` / `build_manifests(...)` | 给 Agent 的精简视图；MCP 一次性 worker 渲染后读清单（缩略图仍直接用 `ai_data_propose.ensure_thumbnail`） | 否 |
-| `AgentState` / `agent_hooks(...)` | 内置执行器的父进程一侧（§三）：确认题答案与点选只由界面写入 | 只经 `commit` |
+| `AgentState` / `Handoff` / `agent_hooks(...)` / `listing_text(...)` | 内置执行器的父进程一侧（§三）：懒模式出画法、记下交给数据页的表与列 | 否 |
 | `commit(root, session, item, *, rid, hooks)` | 原 `_data_figure_commit_run` 全部语义；`hooks` = `refresh(script)` / `render(sha)` 两个回调 | 只新建 `tavotto_figures/<stem>.py` 与公共模块 |
 
 `hooks` 是唯一的宿主差异：Flask 传 `_after_ai_change` / `_ai_task_hooks`；MCP 桥传已有的 `_local_refresh_ctx` / `_remote_refresh` 两路
@@ -59,23 +59,34 @@
     先要定会话放在哪：MCP 进程里的会话桌面版看不见，订阅登录的 CLI 回调又只认 Flask 路由；倾向委托给运行中的 Tavotto（同 `_remote_refresh`），没开着时退回进程内且只支持非订阅连接。
   - `journal`：按期刊出备选（数据页由前端解析好 `spec` 传入；MCP 要复用 `tavotto_open_figure` 的期刊解析）。
 
-### 三、内置改图助手：`data_to_figure` 工具集
+### 三、内置助手：`data_figure_chat` 工具集与助手面板入口（已实现，第 3a / 3b 期）
 
-兑现 ADR 0147 §一的预留：`inspect_data` / `propose_figures` / `create_figure` / `ask_user`（**已实现，第 3a 期**）。
-缩略图不另设 `read_image`：`propose_figures` 出备选时把前两张缩略图随工具结果带给模型（`ToolResult.images`）。
-没有 `write_file` / `edit_file` / `run_python`——落盘只经 `create_figure`，内容出自模板。
+**用户 2026-12-08 拍板（看过方案页后）**：入口放助手面板；替换旧的 v1「从数据出图」表单；助手选好表和列之后**交给数据页**，用户在数据页的草稿标签里看缩略图、选图、新建；
+引擎的确认题不在对话里问，留在数据页右栏；订阅登录这一期一起做。
 
-- `TOOL_NAMES` 闭集与 `tests/test_exectrace_pipelines.py` 一起改；
-**尚未实现（第 3b 期，入口待用户拍板）**：
-- 订阅登录（Codex / Claude Code CLI）走 `fixmcp` 新增 `data` 模式，与 `prepare` 模式同一套作用域令牌回调；
-- 入口：数据页对话、改图助手识别「画数据」意图后切到这一工具集，或两者；界面负责把 `ask` / 备选画成可点的选项并写进 `AgentState`。
+- **工具集**（`agent_runner/data_figure_tools.py`，兑现 ADR 0147 §一的预留）：`inspect_data` / `propose_figures` / `ask_user`。**没有**写文件、执行、网络工具，
+  也**没有「新建」**（3a 曾有 `create_figure`，交接方案定下后删掉：新建只有数据页一处）。名字是 `data_figure_chat`，不是 `data_to_figure`——那是 v1 的任务名
+  （`ai_data_task.TASK_TYPE`、历史行的 `task_type`、前端 `isDataFigureSession` 都按它认 v1 的轮次）。
+- **模型只给话，列由引擎选**：`propose_figures(table, hint)`，父进程用懒模式出画法（不渲染、每个问题先用默认、不起「读懂数据」），`hint` 里按词点名的列由
+  `ai_data_recipe` 的既有规则选定。有画法 = 父进程记下交接（表 + `x` / `y` / `group`），放掉候选会话，这一轮结束。模型看到的只有表名、工作表、行数、列名、列类型
+  和画法的名字：**没有单元格的值、没有缩略图**（3a 设想的随结果带缩略图不做）。数据清单由父进程放进第一条消息。
+- **会话**（`engine/ai_data_chat.py`）：一句话一轮，结局是 `handoff` / `asking`（模型 `ask_user`，选项可点）/ `answered`（只回了话）/ `failed` / `cancelled`；
+  只在内存里、按项目隔离、不写文件、不进 Task Core 与历史库。路由 `/api/ai/data-chat/{availability,start,<sid>,<sid>/reply,<sid>/cancel}`。
+- **连接**与「让 AI 整理数据」同一套解析（`ai_data_prepare_session.pick_connection` / `make_model(kind)`，含数据页「用哪个 AI / 不用 AI」的选择；「不用 AI」= 入口不出现）。
+  内置 AI 的网关任务记在 **`data_roles`** 档（`hosted_ai.KINDS` 是网关认的闭集，新增要网关一起改；这类任务与「读懂数据」同性质：读列名、给列映射）。
+  **订阅登录不另开 `fix-mcp data` 模式**：`ai_data_prepare_cli.run_round(toolset=…, addendum=…, mcp_name="tavotto_data")` 借整理数据的 CLI 通道——同一对回调端点
+  `/api/ai/data-prepare/<sid>/mcp/*`、一轮一枚的令牌、适配器的 `build_prepare_command`（不给 CLI 自带工具，只放行这一个 MCP 服务）；整理数据的调用逐字不变。
+- **界面**（`web/src/components/ai/DataFigureChat.tsx`、`store/dataChatStore.ts`）：入口跟随 `ai.data_figure.enabled` 且此刻有能用的 AI（不再看 `ai.taf.enabled`）；
+  交接卡片「在数据页打开」调 `dataFigureStore.openFromAssistant(表, picks)`：打开数据抽屉与草稿标签，`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），
+  确认键（`ConfirmKey`）不经这里。旧表单 `DataFigureForm.tsx` 删除；v1 后端路由 `POST /api/ai/data-figure` 与历史里 v1 轮次的显示不动。
+- 不做：在普通改图对话里自动识别「画数据」意图切工具集（另行拍板）。
 
 ### 四、「需要确认」的结构性保证
 
 `unit` / `paired` 只认用户确认过的 `Confirmed`（ADR 0178）。Agent 不许替用户填 `answers`：
 
-- 内置：`propose_figures` 没有 `answers` 参数；返回 `ask` 时这一轮结束，界面把题摆给用户，用户的点选经 `AgentState.user_answered` 记下、下一轮由父进程并进去；
-  `create_figure` 只认 `AgentState.user_picked` 记下的备选。模型的任何输出都写不到这两处。
+- 内置：`propose_figures` 没有 `answers` 参数（模型硬塞的在工具层就丢掉）；懒模式不问确认题；交接只带 `x` / `y` / `group`，
+  确认题（数据设计 / 样本编号 / 误差类型 / 看图目的）只在数据页右栏由用户点。
 - MCP：宿主声明了 `elicitation` 能力时，`tavotto_data_propose` 遇到确认题由 server 直接 `elicitation/create` 弹选择题，用户的选择即确认；
   宿主替用户作答（`_meta` 标了自动审查，或快于 `HUMAN_RESPONSE_FLOOR_S`）不算确认；宿主不支持（或用户取消）时返回 `ask`，工具说明要求 Agent 原样转问用户，回传的 `answers` 视为用户答案。
 
@@ -90,8 +101,8 @@
 1. 服务抽取：`ai_data_service.py` + `app.py` 改薄壳，零行为变化。
 2. MCP 三个工具 + `docs/rules/plugin/data-figure.md`（带 `agents-route` 块）+ 技能 `SKILL.md` / `guide.py` / `nextstep.py` 提一句。
    2b. MCP 的「读懂数据」与「整理」（见 §二「已拍板、尚未实现」）。
-3. 内置 `data_to_figure` 工具集：3a 后端（`agent_runner/data_figure_tools.py`，父进程经 `RunEnvelope.hooks` 注入查看 / 出备选 / 新建三个回调，
-   确认题只经 `ask_user`、新建要等用户点选）；3b 入口（数据页对话 / 改图助手意图 / 两者，待定）+ 订阅登录的 `fixmcp data` 模式。
+3. 内置 `data_figure_chat` 工具集：3a 后端（`agent_runner/data_figure_tools.py`，父进程经 `RunEnvelope.hooks` 注入回调）；
+   3b 助手面板入口 + 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
 4. （可选，另行拍板）让 Agent 自己交 `FigureRecipe`（闭集，`validate_recipe` 把关）而不只是在 Tavotto 给的备选里挑。
 
 ## 不做的事
