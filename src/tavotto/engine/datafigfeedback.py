@@ -8,7 +8,7 @@
 **绝不记**：单元格内容与文字样本、文件名 / 工作表名 / 路径（表标识只是一个哈希，只作内存里的键、不出内存）、大表预览行、对话记录、
 AI 写的脚本、用户的话、「读懂数据」的解读、`sha256`。看护 `tests/test_data_figure_feedback.py`（哨兵字符串全文搜）。
 
-记录由三处写入（都不抛）：`ai_data_propose._propose` 的返回处（nothing / ask / candidates）、`app._data_figure_commit_run`（采用的结局）、
+记录由三处写入（都不抛）：`ai_data_propose._propose` 的返回处（nothing / ask / candidates）、`ai_data_service.commit`（采用的结局）、
 `ai_data_prepare_session._finish_round`（整理失败 / 取消）。开关 `ai.data_figure.feedback` 关着时一律不记。
 """
 

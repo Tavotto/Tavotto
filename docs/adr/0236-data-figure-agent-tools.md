@@ -1,0 +1,95 @@
+# ADR 0236：「从数据到图」做成 Agent 工具——Codex 插件与内置改图助手共用一份服务
+
+日期：2026-12-08 · 状态：**Accepted（维护者 2026-12-08 拍板三条，见「已拍板事项」）**
+**1.0 收敛纪律：新增产品能力（新的调用入口）。维护者 2026-12-08 给豁免（选「进 1.0」），登记在 `docs/1.0-release-readiness.md` §1.8。**
+相关：[0178 数据出图 v2](0178-data-to-figure-v2.md)（配方闭集、只新建、`tavotto_figures/`）、[0215 模型写整理脚本](0215-data-figure-model-written-scripts.md)
+（:379 / :433「codex-plugin 没有发起整理的路径」）、[0231 反馈闭环](0231-data-figure-feedback-loop.md)、[0147 内置执行器](0147-builtin-agent-runner.md) §一
+（`data_to_figure` 工具集没有写文件工具）、[0138 TAF](0138-tavotto-ai-foundation.md) §四（不执行模型写的画图代码）、
+[0005](0005-external-handoff-and-codex-plugin.md) / [0009](0009-codex-workspace-root-authority.md)（插件只翻译、`RootAuthority`）。
+
+本文 `文件:行号` 取自 `origin/main` 5bebb1e706（2026-12-08），以符号名为准。
+
+## 问题
+
+数据出图 v2 目前**只有 HTTP 路由 + 前端数据页**一个入口（`app.py` `/api/ai/data-figure/propose` :24322、`/commit` :24673 等）：
+
+- Codex 插件的 MCP 工具（`codex-plugin/mcp/tavotto_mcp/server.py` `_tools()` :183）里没有任何数据出图工具。用户在 Codex 里说「用 data/ 里的表画一张图」，
+  Codex 只能自己手写 matplotlib——绕开了配方闭集、选图准则、数据指纹核对，出来的图也不带 Tavotto 的保证。
+- 内置执行器只有 `figure_edit` / `convert_to_editable` / `data_prepare` 三套工具（`agent_runner/tools.py` `TOOLSETS` :1267）；ADR 0147 §一预留的
+  `data_to_figure` 工具集从没实现。改图助手在对话里接到「把这个表画出来」也无路可走。
+- 提交逻辑（会话取项、懒渲染补画、`prepare_v2` → `run_task`、指纹判定、去重、反馈与遥测记录）约 200 行写在 `app.py` 的路由函数里
+  （`_data_figure_commit_run` :24757），并依赖 Flask 的 `ProjectCtx`。再加两个入口若各抄一份，就破了单一权威。
+
+## 决定（草案）
+
+### 一、一份引擎服务，三个消费者
+
+新模块 `engine/ai_data_service.py`，把 `app.py` 里 propose / commit 的编排**原样搬进来**，对外只有：
+
+| 函数 | 作用 | 写文件 |
+| --- | --- | --- |
+| `inspect(root, folder?)` | 列出范围内数据文件 + 每张表的列名、类型、行数分档（`walk_data_files` / `inspect_data_source` / `profile_folder`） | 否 |
+| `propose(root, *, folder/table/sheet/tables, hint, answers, spec, font_range, understand, render)` | 原 `ai_data_propose.propose()`，返回 `ask` / `candidates` / `nothing` | 否（候选缓存在 `data_dir()`） |
+| `thumbnail(root, session, item)` | 原 `ensure_thumbnail` | 否 |
+| `commit(root, session, item, *, rid, hooks)` | 原 `_data_figure_commit_run` 全部语义；`hooks` = `refresh(script)` / `render(sha)` 两个回调 | 只新建 `tavotto_figures/<stem>.py` 与公共模块 |
+
+`hooks` 是唯一的宿主差异：Flask 传 `_after_ai_change` / `_ai_task_hooks`；MCP 桥传已有的 `_local_refresh_ctx` / `_remote_refresh` 两路
+（与 `tavotto_refresh_project` 同一个先例）；内置执行器跑在应用进程里，直接拿 Flask 那一对。
+`app.py` 的路由变成薄壳，**行为与响应逐字节不变**（第 1 期唯一的验收标准，现有 `tests/test_ai_data_*` 全绿）。
+
+### 二、Codex 插件：三个 MCP 工具（只翻译）
+
+| 工具 | 参数 | 结果（紧凑文本，符合 `result-budget-and-session-state.md` 预算） |
+| --- | --- | --- |
+| `tavotto_data_inspect` | `folder?` | 数据文件清单 + 列摘要；不含单元格样本 |
+| `tavotto_data_propose` | `folder?` / `table?` / `sheet?` / `hint?` / `answers?` / `journal?` | `ask`：问题码 + 选项（**要求 Agent 原样问用户**）；`candidates`：每个备选的标题、一句「让读者看出什么」、是否推荐、覆盖哪些列；缩略图只给推荐的前 2 张（image content，超预算就省略） |
+| `tavotto_data_commit` | `session` / `id` / `client_request_id?` | 新脚本的项目相对路径、`stem`、`data_check`、未画行数；随后可直接 `tavotto_open_figure` |
+
+- 路径一律经 `RootAuthority`，结果不含绝对路径；新引擎模块经 `_optional_engine`，桥 import 三处同源一起改。
+- 只在 `ai_data_gate.enabled()` 为真时出现在 `tools/list`（条件组，同 journals / review）。
+- `usage.TOOLS` 不加（放进例外集，归「other」），**不升 `CONSENT_VERSION`**。
+- `understand` 参数默认 `False`，Agent 显式传 `true` 才用 Tavotto 已配置的连接「读懂数据」（与数据页同一条 `ai_data_roles` 路径、同一个连接解析）。
+- 「整理」（ADR 0215 的准备脚本）经 `tavotto_data_prepare_*` 一组工具开放（start / status / continue / adopt / discard），只在两道开关
+  （`ai.data_figure.enabled` + `ai.data_figure.prepare`）都开时出现；会话状态机与数据页同一份 `ai_data_prepare_session.SESSIONS`。
+  这修订了 0215:379 / :433 「codex-plugin 没有发起整理的路径」的表述（见 0215 文末 2026-12-08 修订）：发起仍需 Agent 显式调用，没有自动 / 后台路径。
+
+### 三、内置改图助手：`data_to_figure` 工具集
+
+兑现 ADR 0147 §一的预留：`inspect_data` / `propose_figures` / `create_figure` / `read_image`（看缩略图）/ `ask_user`。
+没有 `write_file` / `edit_file` / `run_python`——落盘只经 `create_figure`，内容出自模板。
+
+- `TOOL_NAMES` 闭集与 `tests/test_exectrace_pipelines.py` 一起改；
+- 订阅登录（Codex / Claude Code CLI）走 `fixmcp` 新增 `data` 模式，与 `prepare` 模式同一套作用域令牌回调；
+- 改图助手在 `figure_edit` 对话里识别到「画数据」意图时切到这一工具集（入口与现有任务路由同一处）。
+
+### 四、「需要确认」的结构性保证
+
+`unit` / `paired` 只认用户确认过的 `Confirmed`（ADR 0178）。Agent 不许替用户填 `answers`：
+
+- 内置：`propose_figures` 返回 `ask` 时，助手只能调 `ask_user`，答案来自用户在界面上的点选，结构上就是确认过的。
+- MCP：宿主声明了 `elicitation` 能力时，`tavotto_data_propose` 遇到确认题由 server 直接 `elicitation/create` 弹选择题，用户的选择即确认；
+  宿主不支持（或用户取消）时返回 `ask`，工具说明要求 Agent 原样转问用户，回传的 `answers` 视为用户答案。
+
+### 五、遥测与反馈
+
+经新入口的提交照样走 `engine_datafigsettle.commit` 与 `datafigfeedback.note_commit`（搬进服务后三个入口自动一致），
+另加一个闭集字段 `entry ∈ {app, mcp, assistant}`——**是否需要重新征求同意**按 `telemetry.md` 判，若需要则本字段推迟。
+
+## 分期
+
+1. 服务抽取：`ai_data_service.py` + `app.py` 改薄壳，零行为变化。
+2. MCP 三个工具 + `docs/rules/plugin/data-figure.md`（带 `agents-route` 块）+ 技能 `SKILL.md` / `guide.py` / `nextstep.py` 提一句。
+3. 内置 `data_to_figure` 工具集 + `fixmcp data` 模式 + 改图助手切换入口。
+4. （可选，另行拍板）让 Agent 自己交 `FigureRecipe`（闭集，`validate_recipe` 把关）而不只是在 Tavotto 给的备选里挑。
+
+## 不做的事
+
+- 不执行模型写的画图代码（0138 §四原样）；不改写、不移动、不复制用户数据文件。
+- MCP 侧没有自动 / 后台发起的「读懂数据」与「整理」：都要 Agent 显式调用。
+- 不新增 HTTP 端点（内置路径在进程内，订阅 CLI 回调复用 `fixmcp` 已有的作用域令牌通道）。
+
+## 已拍板事项（维护者 2026-12-08）
+
+1. **进 1.0**，登记 §1.8 豁免；按第 1 → 2 → 3 期顺序落。
+2. **外部 Codex 可以触发「读懂数据」与「整理」**（都需显式调用）；同步修订 ADR 0215 的隐私表述。
+3. **确认题：弹框（elicitation）优先，宿主不支持就让 Agent 转问**，回传答案视为用户确认。
