@@ -497,6 +497,8 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
 
 #: 显式的「没有可行下一步」：每项一句理由（为什么 Agent 手里没有可抄的动作）。
 NO_NEXT: dict[str, str] = {
+    # 从数据到图（ADR 0236）
+    "data_figure_unavailable": "这个 Tavotto 关着「从数据到图」或版本太旧：请用户在设置里打开或升级，不要自己写 matplotlib 代替。",
     # 插件会话绑定排版子图（ADR 0217）
     "layout_binding_mismatch": "layout / panel 对不上这张图（reason 说了为什么）；不带它们让 Tavotto 自动找。",
     # 建议待办（ADR 0214 第 3 期）

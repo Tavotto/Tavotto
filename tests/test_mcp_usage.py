@@ -78,6 +78,9 @@ def test_tool_names_mirror_handlers_and_engine_enum():
         "tavotto_run_settings_plan",  # ADR 0221 §十三-6：同上
         "tavotto_run_settings_apply",
         "tavotto_run_settings_undo",
+        "tavotto_data_inspect",  # ADR 0236 §二：从数据到图三个工具同上，走 `other` 桶，不升同意版本
+        "tavotto_data_propose",
+        "tavotto_data_commit",
     }
     assert set(tel.EVENTS["mcp_tool_call"]["tool"]["values"]) == set(usage.TOOLS) | {"other"}
     assert usage.properties("tavotto_guide", "ok", seconds=0.1, client_name=None)["tool"] == "other"

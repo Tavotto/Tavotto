@@ -154,6 +154,8 @@ WRITE_OUTSIDE_ROOTS = "write_outside_roots"
 #: `_optional_engine()` 取；用到它们的路径先过能力协商（`_require_feature`），或在缺席时退回旧行为。
 #: `tests/test_mcp_compat.py` 钉住：可选集与必需集不相交、桥里取可选模块只有这一个入口。
 OPTIONAL_ENGINE_MODULES = (
+    "ai_data_gate",
+    "ai_data_service",
     "capabilities",
     "changeplan",
     "contactsend",
@@ -1087,6 +1089,10 @@ def observe_mcp_client(protocol_version: str | None, capabilities, client_info) 
 
 def protocol_roots_needed() -> bool:
     return _ROOT_AUTHORITY.protocol_request_needed()
+
+
+def client_supports_elicitation() -> bool:
+    return _ROOT_AUTHORITY.client_elicitation()
 
 
 def user_binding_candidate(target) -> str | None:
@@ -9026,3 +9032,216 @@ def run_settings_undo(undo_token: object) -> dict:
         "script": script,
         "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }
+
+
+# ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------
+# 只翻译：编排的唯一出处是 `engine/ai_data_service.py`（数据页、内置改图助手同一份）。项目只来自授权（`check_scope`），
+# 结果里没有绝对路径；读不了 / 不合法的请求一律带引擎的稳定码。
+#: 给 Agent 的缩略图最多几张、合计多少字节（base64 前）：只带排在前面的，超出就省略并在结果里说明
+DATA_THUMBNAILS_MAX = 2
+DATA_THUMBNAILS_BYTES = 400 * 1024
+
+
+def data_figure_available() -> bool:
+    """三个 `tavotto_data_*` 工具出现在 tools/list 的条件：引擎有这份服务、且数据出图开关开着（与数据页同一个 `ai.data_figure.enabled`）。"""
+    gate, svc = _optional_engine("ai_data_gate"), _optional_engine("ai_data_service")
+    if gate is None or svc is None:
+        return False
+    try:
+        return bool(gate.enabled())
+    except Exception:  # noqa: BLE001 — 读不了开关 = 关
+        return False
+
+
+def _data_service():
+    if not data_figure_available():
+        raise BridgeError(
+            "这个 Tavotto 版本没有开启「从数据到图」（设置里的数据出图开关，或需要升级 Tavotto）。",
+            code="data_figure_unavailable",
+        )
+    return _optional_engine("ai_data_service")
+
+
+def _data_project(target: object) -> str:
+    if not isinstance(target, str) or not target:
+        raise BridgeError("project_path 必须是项目目录（数据所在的工作区）。", code="bad_arguments")
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个目录: {project}", code="not_found")
+    return project
+
+
+def _data_error(exc: Exception) -> BridgeError:
+    """引擎的稳定码原样带出（`DataSourceError` / `ProposeError` / `SessionError` / `PrepareError` / 服务自己的两类）。"""
+    code = str(getattr(exc, "code", "") or "data_figure_failed")
+    params = getattr(exc, "params", None)
+    extra = {"params": dict(params)} if isinstance(params, dict) and params else {}
+    return BridgeError(f"从数据到图失败：{code}", code=code, **extra)
+
+
+def _data_engine_errors(svc) -> tuple:
+    """服务会抛出的带码异常（唯一出处 `ai_data_service.errors()`）。"""
+    return svc.errors()
+
+
+def _data_request_id(svc, value: object) -> None:
+    """幂等键与数据页同一口径（`ai_data_progress.RID`：8–64 位字母数字 / `_` / `-`）。"""
+    if value is not None and not (
+        isinstance(value, str) and svc.ai_data_progress.RID.fullmatch(value)
+    ):
+        raise BridgeError("client_request_id 要 8–64 位字母、数字、_ 或 -。", code="bad_arguments")
+
+
+def data_inspect(target: object, folder: object = None) -> dict:
+    svc = _data_service()
+    project = _data_project(target)
+    if folder is not None and not isinstance(folder, str):
+        raise BridgeError("folder 必须是项目相对路径字符串。", code="bad_arguments")
+    try:
+        out = svc.inspect(Path(project), folder)
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    return {"ok": True, "project_id": project_id(project), **out}
+
+
+def data_propose(
+    target: object,
+    *,
+    folder: object = None,
+    table: object = None,
+    sheet: object = None,
+    hint: object = None,
+    answers: object = None,
+    understand: object = None,
+    client_request_id: object = None,
+    include_thumbnails: bool = True,
+) -> dict:
+    """出备选（`ai_data_service.propose` → `agent_view`）。`understand` 缺省 False：调用方本身是模型，只有 Agent 显式要求才让 Tavotto
+    用自己配好的连接「读懂数据」（ADR 0236 已拍板事项 2）。"""
+    svc = _data_service()
+    project = _data_project(target)
+    for name, value in (("folder", folder), ("table", table), ("sheet", sheet), ("hint", hint)):
+        if value is not None and not isinstance(value, str):
+            raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
+    _data_request_id(svc, client_request_id)
+    if answers is not None and not isinstance(answers, dict):
+        raise BridgeError(
+            "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
+        )
+    try:
+        out = svc.propose(
+            Path(project),
+            folder=folder,
+            table=table,
+            sheet=sheet,
+            hint=hint,
+            answers=answers,
+            understand=bool(understand) if understand is not None else False,
+            client_request_id=client_request_id,
+        )
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    view = svc.agent_view(out)
+    view["project_id"] = project_id(project)
+    thumbs: list[dict] = []
+    if include_thumbnails and view.get("kind") == "candidates":
+        total = 0
+        for item in view.get("items", [])[:DATA_THUMBNAILS_MAX]:
+            try:
+                path = svc.ai_data_propose.ensure_thumbnail(
+                    str(Path(project).resolve()), view["session"], item["id"]
+                )
+                data = Path(path).read_bytes()
+            except Exception:  # noqa: BLE001 — 缩略图只是辅助，取不到就不带
+                continue
+            if total + len(data) > DATA_THUMBNAILS_BYTES:
+                view["thumbnails_elided"] = True
+                break
+            total += len(data)
+            thumbs.append({"id": item["id"], "png_base64": base64.b64encode(data).decode("ascii")})
+    return {"view": view, "thumbnails": thumbs}
+
+
+def _data_refresh_hook(project: str):
+    def refresh(_script: str) -> dict:
+        try:
+            port = engine_handoff.DEFAULT_PORT
+            http_status = engine_handoff.http_json_status
+            if _app_reachable(port, http_status):
+                _remote_refresh(port, project, http_status)
+            else:
+                _REFRESH_CTX.pop(project, None)  # 提交刚建 / 改了注册表：本地刷新按磁盘重读
+                _local_refresh(project)
+        except BridgeError as exc:
+            return {"status": "failed", "code": exc.code}
+        except Exception as exc:  # noqa: BLE001 — 刷新失败不许弄丢已落盘的结局
+            return {"status": "failed", "code": type(exc).__name__}
+        return {"status": "ok"}
+
+    return refresh
+
+
+class _DataRun:
+    """提交后那次渲染要的最小会话形状（`_spawn_worker` 只读这四个属性）：新脚本、无运行配置。"""
+
+    def __init__(self, project: str, script: str):
+        self.project, self.script, self.entry, self.run = project, script, "main", None
+
+
+def _data_render_hook(project: str, svc):
+    def render(script_rel: str):
+        def after(expected_sha256: str) -> dict:
+            stems = engine_registry.open_registry(project).stems_of(script_rel)
+            worker = _spawn_worker(_DataRun(project, script_rel), one_shot=True)  # type: ignore[arg-type]
+            try:
+                return svc.build_manifests(worker, list(stems), expected_sha256)
+            finally:
+                engine_pool.discard(worker)
+
+        return after
+
+    return render
+
+
+def data_commit(
+    target: object, session: object, item: object, client_request_id: object = None
+) -> dict:
+    """新建脚本（`ai_data_service.commit`）：只新建 `<数据文件夹>/tavotto_figures/<stem>.py` 与公共模块，不改用户任何文件。"""
+    svc = _data_service()
+    project = _data_project(target)
+    if not isinstance(session, str) or not isinstance(item, str):
+        raise BridgeError(
+            "session / id 取自上一次 tavotto_data_propose 的结果。", code="bad_arguments"
+        )
+    _data_request_id(svc, client_request_id)
+    hooks = svc.CommitHooks(
+        refresh=_data_refresh_hook(project), render=_data_render_hook(project, svc)
+    )
+    try:
+        out = svc.commit(
+            Path(project),
+            session,
+            item,
+            client_request_id,
+            project_id=project_id(project),
+            hooks=hooks,
+        )
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    task = out.get("task") or {}
+    result = {
+        "ok": bool(out.get("script")),
+        "project_id": project_id(project),
+        "script": out.get("script"),
+        "stem": out.get("stem"),
+        "module": out.get("module"),
+        "data_check": out.get("data_check"),
+        "reason_code": out.get("reason_code"),
+        "deduped": bool(task.get("deduped")),
+        "final": task.get("final"),
+        "unplotted": (out.get("unplotted") or {}).get("count", 0),
+    }
+    for key in ("fits", "reduced", "prepared", "cells"):
+        if key in out:
+            result[key] = out[key]
+    return result

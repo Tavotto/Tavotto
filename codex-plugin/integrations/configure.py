@@ -78,6 +78,7 @@ RUNTIME_FILES = tuple(
         "widget.py",
         "sessionjournal.py",
         "nextstep.py",
+        "dataask.py",
     )
 )
 

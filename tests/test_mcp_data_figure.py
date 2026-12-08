@@ -1,0 +1,245 @@
+"""「从数据到图」的 MCP 工具（ADR 0236 §二 / §四）：查看数据 → 出备选 → 新建图，选择题弹框优先、否则交给 Agent 转问。
+
+真 MCP 桥、真引擎服务（`engine/ai_data_service.py`）；出备选与提交要真 worker（没有带科学栈的解释器就跳过那几条）。"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
+
+from tavotto.engine import (  # noqa: E402
+    ai_data_propose as P,
+    ai_data_recipe,
+    ai_data_task,
+    ai_figure_edit,
+    ai_history,
+    ai_tasks,
+    config,
+    pool as engine_pool,
+)
+from tavotto_mcp import bridge, dataask, rpc, server  # noqa: E402
+from tests.test_ai_data_template import _csv  # noqa: E402
+
+try:
+    _HAS_WORKER = engine_pool.find_worker_python() is not None
+except engine_pool.WorkerError:
+    _HAS_WORKER = False
+needs_worker = pytest.mark.skipif(not _HAS_WORKER, reason="没有带科学栈的解释器")
+
+
+def simple_rows():
+    rows = [["group", "value_mV"]]
+    for gi, g in enumerate(("ctrl", "drugA", "drugB")):
+        for k in range(6):
+            rows.append([g, round(2 + gi * 1.5 + k * 0.3 + (k % 3) * 0.1, 3)])
+    return rows
+
+
+@pytest.fixture
+def gate():
+    return {"on": True}
+
+
+@pytest.fixture(autouse=True)
+def _env(tmp_path, monkeypatch, gate):
+    monkeypatch.setenv(bridge.ROOTS_ENV, str(tmp_path / "work"))
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "appdata"))
+    monkeypatch.setenv("TAVOTTO_NO_TELEMETRY", "1")
+    monkeypatch.setenv("TAVOTTO_USER_ENV_DISCOVERY", "0")
+    monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
+    monkeypatch.setattr(ai_figure_edit, "CANDIDATE_DIR", tmp_path / "cand")
+    monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "propose")
+    monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "hist.sqlite3")
+    monkeypatch.setattr(
+        config, "ai_settings", lambda: {"data_figure": {"enabled": bool(gate["on"])}}
+    )
+    # 刷新只走本地（测试里绝不去探 5089 上的真应用）
+    monkeypatch.setattr(bridge, "_app_reachable", lambda port, http: False)
+    (tmp_path / "work").mkdir()
+    bridge.reset_root_authority()
+    yield
+    P.reset_for_tests()
+    bridge.shutdown_all()
+    bridge.reset_root_authority()
+    ai_tasks.unregister(ai_data_task.V2_TASK_TYPE)
+
+
+def _project(tmp_path: Path, files: dict[str, list]) -> Path:
+    proj = tmp_path / "work" / "proj"
+    for rel, rows in files.items():
+        p = proj / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(_csv(rows), encoding="utf-8")
+    return proj
+
+
+def _srv() -> server.Server:
+    return server.Server(rpc.StdioConnection(io.BytesIO(), io.BytesIO()))
+
+
+def _call(srv: server.Server, name: str, args: dict) -> dict:
+    return srv.dispatch("tools/call", {"name": name, "arguments": args})
+
+
+# --------------------------------------------------------------------------- 工具清单与措辞表
+def test_tools_follow_the_data_figure_switch(gate):
+    names = {t["name"] for t in _srv().dispatch("tools/list", {})["tools"]}
+    assert set(server.DATA_FIGURE_TOOLS) <= names
+    gate["on"] = False
+    names = {t["name"] for t in _srv().dispatch("tools/list", {})["tools"]}
+    assert not set(server.DATA_FIGURE_TOOLS) & names
+    out = _call(_srv(), "tavotto_data_inspect", {"project_path": "proj"})
+    assert out["isError"] and out["structuredContent"]["code"] == "data_figure_unavailable"
+
+
+def test_wording_tables_cover_the_engine_closed_sets():
+    assert set(dataask.QUESTIONS) == set(ai_data_recipe.QUESTION_CODES)
+    assert set(ai_data_recipe.CANDIDATE_CODES) <= set(dataask.CANDIDATES)
+
+
+# --------------------------------------------------------------------------- 查看数据
+def test_inspect_lists_tables_with_project_relative_paths(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    out = _call(_srv(), "tavotto_data_inspect", {"project_path": str(proj)})
+    assert not out.get("isError"), out
+    sc = out["structuredContent"]
+    assert [f["path"] for f in sc["files"]] == ["data/a.csv"]
+    assert [c["name"] for c in sc["files"][0]["columns"]] == ["group", "value_mV"]
+    assert str(tmp_path) not in json.dumps(out, ensure_ascii=False)
+
+
+def test_project_outside_the_authorized_root_is_refused(tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "a.csv").write_text(_csv(simple_rows()), encoding="utf-8")
+    out = _call(_srv(), "tavotto_data_inspect", {"project_path": str(outside)})
+    assert out["isError"]
+
+
+def test_folder_escaping_the_project_is_refused(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    out = _call(_srv(), "tavotto_data_inspect", {"project_path": str(proj), "folder": "../.."})
+    assert out["isError"]
+    assert out["structuredContent"]["code"] == "data_path_outside_project"
+
+
+# --------------------------------------------------------------------------- 出备选 → 新建图
+@needs_worker
+def test_propose_then_commit_creates_only_new_files(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    before = (proj / "data" / "a.csv").read_bytes()
+    srv = _srv()
+    res = _call(srv, "tavotto_data_propose", {"project_path": str(proj), "folder": "data"})
+    assert not res.get("isError"), res
+    view = res["structuredContent"]
+    assert view["kind"] == "candidates"
+    assert view["items"] and all("thumbnail_url" not in i for i in view["items"])
+    assert any(c["type"] == "image" for c in res["content"]), "排在前面的备选带缩略图"
+    first = view["items"][0]
+    done = _call(
+        srv,
+        "tavotto_data_commit",
+        {"project_path": str(proj), "session": view["session"], "id": first["id"]},
+    )
+    assert not done.get("isError"), done
+    out = done["structuredContent"]
+    assert out["ok"] and out["script"].startswith("data/tavotto_figures/")
+    assert (proj / out["script"]).is_file()
+    assert out["data_check"] in ("verified", "unverifiable")
+    assert (proj / "data" / "a.csv").read_bytes() == before, "用户数据一个字节不动"
+    assert str(tmp_path) not in json.dumps(done, ensure_ascii=False)
+    # 新脚本已登记：随后能直接打开
+    reg = json.loads((proj / "tavotto_registry.json").read_text(encoding="utf-8"))
+    assert out["script"] in reg["scripts"]
+
+
+@needs_worker
+def test_commit_is_idempotent_by_client_request_id(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    srv = _srv()
+    view = _call(srv, "tavotto_data_propose", {"project_path": str(proj), "folder": "data"})[
+        "structuredContent"
+    ]
+    args = {
+        "project_path": str(proj),
+        "session": view["session"],
+        "id": view["items"][0]["id"],
+        "client_request_id": "rq-commit-1",
+    }
+    first = _call(srv, "tavotto_data_commit", args)["structuredContent"]
+    again = _call(srv, "tavotto_data_commit", args)["structuredContent"]
+    assert again["deduped"] and again["script"] == first["script"]
+    assert (
+        len(list((proj / "data" / "tavotto_figures").glob("*.py"))) == 2
+    )  # 脚本 + 公共模块，没有第二份
+
+
+# --------------------------------------------------------------------------- 选择题：弹框优先、否则转问
+def _two_tables(tmp_path):
+    return _project(tmp_path, {"data/a.csv": simple_rows(), "data/b.csv": simple_rows()})
+
+
+@needs_worker
+def test_ask_without_elicitation_is_returned_for_the_agent_to_relay(tmp_path, monkeypatch):
+    proj = _two_tables(tmp_path)
+    monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: False)
+    srv = _srv()
+    res = srv._ask_data_questions(
+        {
+            "name": "tavotto_data_propose",
+            "arguments": {"project_path": str(proj), "folder": "data"},
+        },
+        _call(srv, "tavotto_data_propose", {"project_path": str(proj), "folder": "data"}),
+    )
+    view = res["structuredContent"]
+    assert view["kind"] == "ask" and view["question_code"] == "pick_table"
+    assert "不要替用户选" in res["content"][0]["text"]
+
+
+@needs_worker
+def test_ask_with_elicitation_uses_the_users_choice(tmp_path, monkeypatch):
+    proj = _two_tables(tmp_path)
+    monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: True)
+    srv = _srv()
+    asked: list[dict] = []
+
+    def fake_request(label, method, params, timeout):
+        asked.append(params)
+        enum = params["requestedSchema"]["properties"]["choice"]["enum"]
+        pick = next(e for e in enum if e.startswith("b.csv"))
+        return {"result": {"action": "accept", "content": {"choice": pick}}}, None
+
+    monkeypatch.setattr(srv, "_client_request", fake_request)
+    params = {
+        "name": "tavotto_data_propose",
+        "arguments": {"project_path": str(proj), "folder": "data"},
+    }
+    res = srv._ask_data_questions(params, srv.dispatch("tools/call", params))
+    view = res["structuredContent"]
+    assert asked and "要用哪一份数据" in asked[0]["message"]
+    assert view["kind"] == "candidates"
+    assert view["user_answers"] == {"table": "b.csv"}
+    assert {i["values"]["table"] for i in view["items"]} == {"b.csv"}
+
+
+@needs_worker
+def test_declined_elicitation_falls_back_to_the_ask(tmp_path, monkeypatch):
+    proj = _two_tables(tmp_path)
+    monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: True)
+    srv = _srv()
+    monkeypatch.setattr(
+        srv, "_client_request", lambda *a: ({"result": {"action": "decline"}}, None)
+    )
+    params = {
+        "name": "tavotto_data_propose",
+        "arguments": {"project_path": str(proj), "folder": "data"},
+    }
+    res = srv._ask_data_questions(params, srv.dispatch("tools/call", params))
+    assert res["structuredContent"]["kind"] == "ask"

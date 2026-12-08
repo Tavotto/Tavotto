@@ -224,6 +224,9 @@ def test_tools_list_shape():
         "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
         "tavotto_run_settings_apply",
         "tavotto_run_settings_undo",
+        "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
+        "tavotto_data_propose",
+        "tavotto_data_commit",
     ]
     for t in tools:
         assert t["description"] and t["inputSchema"]["type"] == "object"
