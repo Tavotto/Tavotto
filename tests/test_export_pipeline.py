@@ -495,6 +495,123 @@ def test_style_check_report_carries_the_server_side_facts(env):
     assert str(_dir(body)) not in json.dumps(data, ensure_ascii=False)
 
 
+def test_style_check_report_lists_delivered_formats_and_effective_background():
+    """QA 1207 P1-2c / P1-5：background 取自各文件生产路径的声明，不由请求 + 格式推断。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+
+    def req(scope, formats, background):
+        return SimpleNamespace(scope=scope, formats=tuple(formats), background=background)
+
+    def delivered(*fmts, bg=None):
+        return [{"format": f, **({"background": bg} if bg else {})} for f in fmts]
+
+    got = m._style_check_delivery(req("original", ["pdf", "svg"], "transparent"), delivered("pdf"))
+    assert got["formats"] == ["pdf"] and got["failed_formats"] == ["svg"]
+    # 只交付了原样复制的 PDF：透明没有任何地方生效，不能报 transparent
+    assert got["background"] == "as_source" and got["background_requested"] == "transparent"
+
+    files = delivered("pdf") + delivered("png", bg="page_transparent")
+    got = m._style_check_delivery(req("original", ["pdf", "png"], "transparent"), files)
+    assert got["formats"] == ["pdf", "png"] and got["failed_formats"] == []
+    # 位图只去掉了页面底，图里脚本自己的底色还在：不报 transparent
+    assert got["background"] == "page_transparent"
+
+    # 交付了 PNG，但生产路径声明没有应用（位图源逐字节复制）
+    got = m._style_check_delivery(
+        req("original", ["png"], "transparent"), delivered("png", bg="as_source")
+    )
+    assert got["background"] == "as_source"
+
+    # 画布也不再凭 scope 推断：没有文件声明过就是 as_source
+    got = m._style_check_delivery(req("canvas", ["pdf"], "transparent"), delivered("pdf"))
+    assert got["background"] == "as_source"
+
+    got = m._style_check_delivery(req("canvas", ["pdf"], "white"), delivered("pdf"))
+    assert got["background"] == "white"
+
+
+def test_output_payload_carries_background_only_when_declared():
+    plain = exportjob.Output(format="pdf").to_payload()
+    assert "background" not in plain
+    declared = exportjob.Output(format="png", background="page_transparent").to_payload()
+    assert declared["background"] == "page_transparent"
+
+
+def _report_for(client, spec):
+    _, body = _post(
+        client, {**spec, "include_style_check_report": True, "style_check_report": {"checks": []}}
+    )
+    assert body["status"] == "done", body
+    report = next(o for o in body["outputs"] if o["format"] == "report")
+    return json.loads((_dir(body) / report["name"]).read_text(encoding="utf-8"))
+
+
+def test_report_background_for_a_png_source_is_as_source(env):
+    """Codex P2 (a)：原图 PNG 是逐字节复制，透明请求没有应用，不能因为交付了 PNG 就报 page_transparent。"""
+    client, _ = env
+    spec = {
+        "scope": "original",
+        "filename": "R",
+        "formats": ["png"],
+        "background": "transparent",
+        "original": {
+            "figure_id": "r1.png",
+            "w_mm": 10.16,
+            "h_mm": 6.77,
+            "px_w": 120,
+            "px_h": 80,
+            "source_kind": "raster",
+        },
+    }
+    data = _report_for(client, spec)
+    assert data["background_requested"] == "transparent"
+    assert data["background"] == "as_source"
+    assert [f["background"] for f in data["files"]] == ["as_source"]
+
+
+def test_report_background_for_a_padded_pdf_is_page_transparent(env):
+    """Codex P2 (b)：带留白的原图 PDF 走合成路径，页面底确实被去掉，只交付 PDF 也要如实报。"""
+    client, _ = env
+    spec = _original(
+        formats=["pdf"],
+        background="transparent",
+        original={
+            "figure_id": "p1.pdf",
+            "w_mm": 70.6,
+            "h_mm": 52.9,
+            "source_kind": "vector",
+            "pad_mm": [2, 2, 2, 2],
+        },
+    )
+    data = _report_for(client, spec)
+    assert data["background"] == "page_transparent"
+    assert [f["background"] for f in data["files"]] == ["page_transparent"]
+
+
+def test_report_background_for_a_plain_original_pdf_is_as_source(env):
+    client, _ = env
+    data = _report_for(client, _original(formats=["pdf"], background="transparent"))
+    assert data["background"] == "as_source"
+
+
+def test_report_background_for_a_vector_source_png_is_page_transparent(env):
+    client, _ = env
+    data = _report_for(client, _original(formats=["pdf", "png"], background="transparent"))
+    assert data["background"] == "page_transparent"
+    assert {f["format"]: f["background"] for f in data["files"]} == {
+        "pdf": "as_source",
+        "png": "page_transparent",
+    }
+
+
+def test_report_background_for_a_canvas_png_is_page_transparent(env):
+    client, _ = env
+    data = _report_for(client, _canvas(formats=["pdf"], background="transparent"))
+    assert data["background"] == "page_transparent"
+
+
 def test_a_failing_report_does_not_take_the_images_down(env, monkeypatch):
     """§七：报告生成失败不该让图文件全部失败，但必须清楚说明部分失败。"""
     client, _ = env

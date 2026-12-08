@@ -5041,6 +5041,9 @@ def _export_produce_chart_original(job, src, req, tmp_dir: Path):
                     else fmt in (engine_exportreq.FORMAT_PDF, engine_exportreq.FORMAT_EPS),
                     basis=basis,
                     manifest=manifest,
+                    background=_honoured_background(req, fmt)
+                    if fmt in engine_exportreq.RASTER_FORMATS
+                    else None,
                 )
             )
         except (_SceneEPSError, engine_pool.WorkerError) as exc:
@@ -5167,6 +5170,9 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
                         vector=fmt == engine_exportreq.FORMAT_PDF,
                         basis=convert,
                         manifest=manifest,
+                        background=_honoured_background(req, fmt)
+                        if fmt != engine_exportreq.FORMAT_PDF
+                        else None,
                     )
                 )
             except Exception as exc:  # noqa: BLE001 -- other formats remain deliverable
@@ -5456,7 +5462,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
-                            error_code="svg_source_unsupported",
+                            # 有可重新运行的脚本、只是本次会话还没跑出快照：让人先运行脚本；
+                            # 「请改用 PDF」的 svg_source_unsupported 只属于真正没有脚本的来源
+                            error_code="svg_snapshot_missing"
+                            if _has_runnable_script(src.figure_id)
+                            else "svg_source_unsupported",
                             error_params={"id": src.figure_id},
                         )
                     )
@@ -5510,6 +5520,10 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         height_mm=page_mm_override[1] if page_mm_override else src.h_mm,
                         vector=False,
                         manifest=disk_source,
+                        # 位图源出来的就是那张图本身（PNG 逐字节复制、其它只转码）：透明请求没有生效
+                        background=engine_exportjob.BG_AS_SOURCE
+                        if raster_source
+                        else _honoured_background(req, fmt),
                     )
                 )
         except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
@@ -5929,6 +5943,11 @@ def _export_produce_rendercore(
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
+    # 页面底整体由 RenderPlan 的 background 决定：PDF / PNG / TIFF / SVG 一致
+    transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
+    for item in produced:
+        if transparent and item.tmp_path is not None and item.error_code is None:
+            item.background = engine_exportjob.BG_PAGE_TRANSPARENT
     return _note_scripted_raster(produced, _scripted_raster_panels(job.request))
 
 
@@ -6389,6 +6408,42 @@ def _verified_windows_r_source(
     return replay if archive is None else replace(replay, pdf=archive["pdf"])
 
 
+def _honoured_background(req, fmt: str) -> str | None:
+    """栅格化真的带了 `transparent=` 的那几处：请求透明时记 `page_transparent`，否则不声明。"""
+    if req.background == engine_exportreq.BACKGROUND_TRANSPARENT and fmt in (
+        engine_exportreq.RASTER_FORMATS
+    ):
+        return engine_exportjob.BG_PAGE_TRANSPARENT
+    return None
+
+
+def _style_check_delivery(request, files: list[dict]) -> dict:
+    """报告里「实际交付了什么」那几项：只认真正落盘的文件，不照抄请求。
+
+    * `formats`：实际交付的格式（按请求顺序）；`failed_formats`：请求了但没交付的。
+    * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
+      （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
+      图内容透明；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
+      PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
+    """
+    delivered = {f["format"] for f in files}
+    formats = [f for f in request.formats if f in delivered]
+    failed = [f for f in request.formats if f not in delivered]
+    requested = request.background
+    if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
+        effective = requested
+    elif any(f.get("background") == engine_exportjob.BG_PAGE_TRANSPARENT for f in files):
+        effective = "page_transparent"
+    else:
+        effective = "as_source"
+    return {
+        "formats": formats,
+        "failed_formats": failed,
+        "background": effective,
+        "background_requested": requested,
+    }
+
+
 def _style_check_report(spec: dict):
     """样式检查报告的生成器（`include_style_check_report` 打开时才被调用）。
 
@@ -6411,6 +6466,12 @@ def _style_check_report(spec: dict):
                 "px": [o.width_px, o.height_px] if o.width_px and o.height_px else None,
                 "mm": [o.width_mm, o.height_mm] if o.width_mm and o.height_mm else None,
                 "vector": o.vector,
+                "background": o.background
+                or (
+                    engine_exportreq.BACKGROUND_WHITE
+                    if job.request.background != engine_exportreq.BACKGROUND_TRANSPARENT
+                    else engine_exportjob.BG_AS_SOURCE
+                ),
             }
             for o in outputs
             if o.status == engine_exportjob.STATUS_DONE
@@ -6419,9 +6480,8 @@ def _style_check_report(spec: dict):
             **payload,
             "version": 3,
             "scope": job.request.scope,
-            "formats": list(job.request.formats),
+            **_style_check_delivery(job.request, files),
             "ppi": job.request.ppi,
-            "background": job.request.background,
             "files": files,
             "ignored_transforms": (
                 list(job.request.original.ignored) if job.request.original else []

@@ -1710,7 +1710,9 @@ export default interface Resources {
       "epsUnavailable": {
         "canvas_scope": "EPS 只支持导出单张图：在单图编辑里导出，或选「每张图单独导出」。",
         "figure_not_ready": "这张图现在还不能导出 EPS：它需要由脚本重新画一遍。请先运行这张图的脚本，再回来导出。",
-        "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。"
+        "no_figure": "请先选中要导出的图。EPS 只能由脚本生成。",
+        "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。",
+        "unavailable": "这张图现在无法导出 EPS。"
       },
       "exportAgain": "再次导出",
       "exportAsCanvas": "改按画布导出",
@@ -1872,6 +1874,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
+      "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "targetNoFigure": "当前没有图",
       "tiffHint": "位图 · 无损压缩",
@@ -5098,7 +5101,7 @@ export default interface Resources {
       "eps_needs_live_figure": "要导出 {{figure}} 的 EPS，请先在画布上打开并运行这张图。其余格式已照常导出。",
       "eps_needs_script": "{{figure}} 没有可重新运行的脚本，无法生成 EPS。其余格式已照常导出。",
       "eps_not_for_canvas": "无法按画布导出 EPS。要 EPS，请按「原图尺寸」导出单张有脚本的图；其余格式已照常导出。",
-      "eps_source_unverified": "{{figure}} 的 EPS 无法确认与这份 SVG 文件是同一张图（脚本可能已改动，或还没运行过），所以没有导出。要 EPS，请先运行这张图的脚本再导出；SVG 已按原文件导出。",
+      "eps_source_unverified": "{{figure}} 的 EPS 无法确认与当前文件是同一张图（脚本可能已改动，或还没运行过），所以没有导出。要 EPS，请先运行这张图的脚本再导出。",
       "error_cells_not_unique": "每个位置只能有一行，才能用表里现成的误差列画误差棒。",
       "error_values_negative": "误差列里有负数，误差不能是负的。",
       "execution_cancelled": "试运行已中断。",
@@ -5414,7 +5417,7 @@ export default interface Resources {
       "svg_figure_unavailable": "{{figure}} 暂时无法导出为 SVG：这张图用了会影响绘制过程的自定义代码，为保证 SVG 与 PDF 是同一张图，这次没有导出 SVG。其余格式已照常导出，也可用 PDF 在矢量软件里转换。",
       "svg_resource_limit": "SVG 或计算图表超过资源预算，无法完成本次操作。",
       "svg_scene_invalid": "无法读取这份 SVG 的图形内容。请检查文件是否为有效的独立 SVG。",
-      "svg_snapshot_missing": "{{id}} 暂时无法导出为 SVG：请先重新运行这张图的脚本，或改用 PDF 导出。",
+      "svg_snapshot_missing": "{{id}} 暂时无法导出为 SVG：请先运行这张图的脚本，再导出 SVG，或改用 PDF 导出。",
       "svg_source_unavailable": "保存的图形导出快照不可用。请打开当前图形，再保存一次排版。",
       "svg_source_unsupported": "{{id}} 的当前来源无法安全转换为 SVG。请改用 PDF 格式导出。",
       "sync_different_scripts": "两张图不属于同一个脚本，无法同步",
