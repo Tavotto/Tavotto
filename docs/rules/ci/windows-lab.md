@@ -75,7 +75,7 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   `--shard N/M`、`--repeat-each 1..20`，没有任何自由选项 / 路径的透传。执行器只做：解包（解到 `cache\e2e-exe\<散列前 10 位>\`，同包只解一次、只留最近 2 份；路径要短，`LongPathsEnabled=0`）→
   `pnpm install --frozen-lockfile`（检出里没有 node_modules 才装）→ `playwright install <chromium|webkit>`（装进 `cache\ms-playwright`，**直连 npmmirror 镜像**，Lab 取不到 cdn.playwright.dev 的大文件）→
   用被验提交的 `web/e2e` 对 `TAVOTTO_EXE` / `TAVOTTO_PYTHON`（包内 runtime）跑 `playwright test`。**与 CI 的两处有意不同**：`--retries=0`（CI 有 1 次重试；这里要看抖动，抖动按失败报）、
-  不设 `CI`（不写 html 报告）。`TAVOTTO_WORKER_PYTHON` 不设，不设任何模型 key——e2e 只用产品里的假数据；`SOURCE_ONLY` 的 spec（要源码形态的假模型入口）与 CI 一样不列入。
+  reporter 显式 `list,json`（不写 html 报告）。`TAVOTTO_WORKER_PYTHON` 不设，不设任何模型 key——e2e 只用产品里的假数据；`SOURCE_ONLY` 的 spec（要源码形态的假模型入口）与 CI 一样不列入。
   结果：`counts`（expected / unexpected / flaky / skipped）、`failures`（project、文件、标题、去 ANSI 的错误信息、附件路径）；有失败或抖动 = `failed`，一条没跑 / 没报告 / 超时 = `error`，
   有 skip = `skipped`，全过才是 `passed`。失败用例的 trace / 截图 / error-context（不含 video，≤ 48 MB）打成证据里的 `e2e-failures.zip`，`winlab shot --id <run> --name e2e-failures.zip --out <本机路径>` 取回
   （`shot` 只认 PNG 与这一个固定文件名）。**包与 spec 要同源**：`--ref` 指向包的构建提交（报告的 `package_commit` 与 `commit` 不同会写进 `notes`）。

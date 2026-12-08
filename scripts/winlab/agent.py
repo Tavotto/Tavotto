@@ -7369,7 +7369,10 @@ def run_e2e_exe_task(
                 "package": meta,
             }
     pnpm = Path(NODE_DIR) / "pnpm.cmd"
-    benv = dict(env, CI="true")
+    # base_env 不带 TEMP / TMP，落到 C:\\Windows\\Temp，tavotto-lab 写不了（playwright 下载的 mkdtemp EPERM）：放进 run 目录
+    tmp = run_dir / "work" / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    benv = dict(env, CI="true", TEMP=str(tmp), TMP=str(tmp))
     if not (web / "node_modules" / ".bin").is_dir():
         steps["pnpm_install"] = _run_logged(
             [
@@ -7388,6 +7391,9 @@ def run_e2e_exe_task(
             return {
                 "result": "environment_unavailable",
                 "summary": f"pnpm install failed (exit={steps['pnpm_install'].get('exit_code')})",
+                "log_tail": e2e_strip_ansi(_tail_text(ev / "pnpm-install.stderr.log", 1500))[
+                    -1500:
+                ],
                 "package": meta,
                 "steps": steps,
             }
@@ -7409,6 +7415,11 @@ def run_e2e_exe_task(
         return {
             "result": "environment_unavailable",
             "summary": f"playwright install {engine} failed (exit={steps['browser_install'].get('exit_code')})",
+            "log_head": e2e_strip_ansi(
+                _tail_text(ev / "playwright-install.stderr.log", 100000)
+                + _tail_text(ev / "playwright-install.stdout.log", 100000)
+            )[:1200],
+            "log_tail": e2e_strip_ansi(_tail_text(ev / "playwright-install.stdout.log", 600)),
             "package": meta,
             "steps": steps,
         }
@@ -7436,7 +7447,7 @@ def run_e2e_exe_task(
         TAVOTTO_PYTHON=str(runtime_py),
         PLAYWRIGHT_JSON_OUTPUT_NAME=str(report_json),
     )
-    renv.pop("CI", None)  # CI=1 会把 retries 抬到 1 并多写 html 报告；这里要看抖动
+    # CI=true 留着（没有它 pnpm exec 的依赖检查会因无 TTY 中止）；retries 与 reporter 都由命令行显式覆盖，不吃 CI 的默认值
     renv.pop("TAVOTTO_WORKER_PYTHON", None)
     steps["playwright"] = _run_logged(argv, web, renv, ev / "playwright", 3 * 3600)
     if steps["playwright"].get("spawn_error"):
@@ -7465,6 +7476,12 @@ def run_e2e_exe_task(
         bool(steps["playwright"].get("timed_out")),
         bool(report),
     )
+    log_head = None
+    if not report:
+        log_head = e2e_strip_ansi(
+            _tail_text(ev / "playwright.stderr.log", 100000)
+            + _tail_text(ev / "playwright.stdout.log", 100000)
+        )[:1500]
     zinfo = (
         e2e_failures_zip(ev, results_dir, collected["failures"])
         if results_dir.is_dir()
@@ -7490,6 +7507,7 @@ def run_e2e_exe_task(
         "package_commit": meta.get("commit"),
         "package": meta,
         "notes": notes,
+        "log_head": log_head,
         "steps": steps,
         "duration_s": steps["playwright"].get("duration_s"),
     }
