@@ -14,7 +14,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { paletteById } from '@/lib/palette/catalog'
+import { PALETTES, paletteById, paletteSource } from '@/lib/palette/catalog'
 import { cvdFilterValues } from '@/lib/palette/cvd'
 import { PALETTE_UI_DEV_KEY, RECOMMENDED_PALETTE_UI, paletteUi } from '@/lib/paletteUi'
 import { colorForSlot } from '@/lib/palette/rank'
@@ -35,7 +35,7 @@ import { useProfileStore } from '@/store/profileStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
-import { CanvasPaletteSection } from './CanvasPaletteSection'
+import { CanvasPaletteSection, SchemeLabel } from './CanvasPaletteSection'
 import { CanvasStyleLayer } from './CanvasStyleLayer'
 
 // 这里只看写回与界面；真去渲染会拿桩出来的空回复覆盖掉种好的 manifest
@@ -604,5 +604,19 @@ describe('样式的配色循环让位', () => {
     applyPaletteScheme('okabe-ito')
     const after = planStyle(preset, [panelOf('A')], manifestOf, s().doc, false)
     expect(after.panels[0].patches).toEqual([])
+  })
+})
+
+describe('下拉里的方案名优先于来源', () => {
+  it('名称留最小宽度、来源可截断且悬停给全名（QA 05：长来源名把方案名挤成 0 宽）', async () => {
+    const crameri = PALETTES.find((p) => paletteSource(p.source)?.name && paletteSource(p.source)!.name.length > 30)
+    expect(crameri).toBeTruthy()
+    await mount(<SchemeLabel palette={crameri!} withSource />)
+    const name = q('[data-palette-name]')!
+    const src = q('[data-palette-source]')!
+    expect(name.className).toMatch(/min-w-(12|16|20|24)/)
+    expect(src.className).toContain('truncate')
+    expect(src.className).not.toContain('shrink-0')
+    expect(src.getAttribute('title')).toBe(paletteSource(crameri!.source)!.name)
   })
 })
