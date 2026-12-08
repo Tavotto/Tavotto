@@ -72,6 +72,7 @@ from .engine import (
     ai_connections as engine_ai_connections,
     ai_convert as engine_ai_convert,
     ai_data_aichoice as engine_ai_data_aichoice,
+    ai_data_chat as engine_ai_data_chat,
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
@@ -24648,6 +24649,89 @@ def api_ai_data_prepare_discard(sid):
     ) as exc:
         return _data_prepare_error(exc)
     return _data_prepare_reply(out)
+
+
+# ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`engine/ai_data_chat.py`）----
+# 一次会话 = 用户说的几句话；每轮的结局是「交给数据页」（表 + 横轴 / 纵轴 / 分组）、AI 问了一句、或 AI 回了一句话。不写文件、不进历史库，只在内存里。
+# 订阅登录的 CLI 回调走整理数据那两个端点（`/api/ai/data-prepare/<sid>/mcp/*`：同一份按会话、按轮的令牌）。
+def _data_chat_gate():
+    if not engine_ai_data_chat.enabled():
+        return _data_prepare_error(engine_ai_data_chat.ChatError("data_chat_disabled", 404))
+    return None
+
+
+@app.get("/api/ai/data-chat/availability")
+def api_ai_data_chat_availability():
+    """`{available, connection: hosted|key|cli|null, reason: disabled|no_connection|null}`：此刻能不能用（不联网、不刷新令牌）。"""
+    return _data_prepare_reply(engine_ai_data_chat.availability())
+
+
+@app.post("/api/ai/data-chat/start")
+def api_ai_data_chat_start():
+    """body：`{text: 用户的话（≤ 1000 字）, folder?: 项目相对文件夹, client_request_id?}`。回会话的当前样子，之后轮询 `GET /api/ai/data-chat/<sid>`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(
+        request.environ.get("SERVER_PORT")
+    )  # 订阅 CLI 的 MCP 回调要打回这个端口
+    try:
+        job = engine_ai_data_chat.SESSIONS.start(
+            scope=ctx.id,
+            project_root=ctx.path,
+            text=body.get("text"),
+            folder=body.get("folder"),
+            client_request_id=body.get("client_request_id"),
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.get("/api/ai/data-chat/<sid>")
+def api_ai_data_chat_state(sid):
+    """轮询：`{id, state: running|handoff|asking|answered|failed|cancelled, reason, connection, rounds, max_rounds, rev, items, handoff}`。别的项目 / 不存在 404。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.get(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+
+
+@app.post("/api/ai/data-chat/<sid>/reply")
+def api_ai_data_chat_reply(sid):
+    """接着说：body `{text, client_request_id?}`。在跑的会话 409 `data_chat_not_waiting`；轮数用完 409 `data_chat_rounds_exhausted`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
+    try:
+        job = engine_ai_data_chat.SESSIONS.reply(
+            sid, current_ctx().id, body.get("text"), body.get("client_request_id")
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.post("/api/ai/data-chat/<sid>/cancel")
+def api_ai_data_chat_cancel(sid):
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.cancel(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
 
 
 @app.post("/api/ai/data-figure/commit")

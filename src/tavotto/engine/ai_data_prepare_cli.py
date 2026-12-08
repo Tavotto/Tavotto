@@ -193,7 +193,9 @@ def call_tool(sid: object, token: object, name: object, args: object) -> dict:
 
 
 # --------------------------------------------------------------------------- 起 CLI
-def default_launcher(conn: dict, *, sid: str, token: str, cwd: str, prompt: str) -> Launch:
+def default_launcher(
+    conn: dict, *, sid: str, token: str, cwd: str, prompt: str, mcp_name: str = SERVER_NAME
+) -> Launch:
     """订阅连接 `conn`（`{"kind": "cli", "agent", "model", "conn_id"}`）→ 起 CLI 的命令。**不经 `fix_cli_command`**：它会按用户给这个 Agent 选的第三方接口改写命令，
     订阅连接就是订阅，不换目的地。"""
     agent = ai_agents.get_agent(str(conn.get("agent") or ""))
@@ -211,7 +213,7 @@ def default_launcher(conn: dict, *, sid: str, token: str, cwd: str, prompt: str)
             argv=list(res.argv),
             cwd=cwd,
             mcp_command=[*fixsession.mcp_launcher(), "--url", callback_url(), "--prepare-id", sid],
-            mcp_name=SERVER_NAME,
+            mcp_name=mcp_name,
             token_env=ENV_TOKEN,
             tool_timeout_s=fixsession.CLI_TOOL_TIMEOUT_S,
             model=model,
@@ -250,8 +252,15 @@ def run_round(
     cancel: threading.Event,
     max_seconds: float,
     launcher: Launcher | None = None,
+    toolset=None,
+    addendum: str = CLI_ADDENDUM,
+    mcp_name: str = SERVER_NAME,
 ) -> dict:
-    """跑一轮；**必发恰好一条 `done`（也作为返回值），从不抛**。`envelope.hooks` 是 `PrepareHooks`（父进程回调与来源登记）。"""
+    """跑一轮；**必发恰好一条 `done`（也作为返回值），从不抛**。`envelope.hooks` 是 `PrepareHooks`（父进程回调与来源登记）。
+
+    `toolset` / `addendum` / `mcp_name`：助手的「从数据出图」（`ai_data_chat`，ADR 0236 §三）借同一条订阅 CLI 通道跑它自己的工具集——
+    回调端点、令牌、`fix-mcp --prepare-id` 模式、适配器的 `build_prepare_command`（不给 CLI 自带工具、只放行这一个 MCP 服务）都是这一份，
+    只换工具集、提示词与 MCP 服务在 CLI 里的名字。不给 = 整理数据（逐字不变）。"""
     from . import ai_bridge
 
     def finish(event: dict) -> dict:
@@ -261,15 +270,16 @@ def run_round(
             pass
         return event
 
-    toolset = prepare_tools.DataPrepareToolset()
+    toolset = toolset if toolset is not None else prepare_tools.DataPrepareToolset()
     try:
         tools = toolset.tools(envelope)
         first = toolset.first_message(envelope)
+        system = toolset.system_prompt(envelope)
     except BadEnvelope as exc:
         return finish(_done(False, "internal", detail=exc.code))
     except Exception:  # noqa: BLE001
         return finish(_done(False, "internal"))
-    prompt = prepare_tools.PREPARE_SYSTEM_PROMPT + CLI_ADDENDUM + "\n" + first
+    prompt = system + addendum + "\n" + first
 
     token = secrets.token_urlsafe(32)
     t0 = time.monotonic()
@@ -291,7 +301,13 @@ def run_round(
     try:
         try:
             launch = (launcher or default_launcher)(
-                conn, sid=sid, token=token, cwd=workdir, prompt=prompt
+                conn,
+                sid=sid,
+                token=token,
+                cwd=workdir,
+                prompt=prompt,
+                # 整理数据的调用逐字不变（只有换了名字的工具集才带这一项）
+                **({} if mcp_name == SERVER_NAME else {"mcp_name": mcp_name}),
             )
             with _LOCK:
                 _RUNS[sid] = run

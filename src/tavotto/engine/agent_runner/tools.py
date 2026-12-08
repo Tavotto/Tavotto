@@ -699,7 +699,6 @@ TOOL_NAMES = (
     "append_file",
     "ask_user",
     "check",
-    "create_figure",
     "create_file",
     "edit_file",
     "finish",
