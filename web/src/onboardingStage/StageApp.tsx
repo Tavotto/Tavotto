@@ -363,6 +363,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       live.arming = false
       live.onLost = null
       live.pj = null
+      // 离开这份副本 = 换项目：副本上在途 / 排着的渲染一并作废（换代 + abort），晚到的回包不落进之后放回的快照。
+      // 舞台换源不走 `openProject`（没有 `clear()` 换代）；不作废的话，外层退回离线（6 s 退路先到点）之后那次 200 才回来，
+      // 写进快照的渲染态，画布上那张图变成「双击即可编辑」的占位白框、一直不恢复（#2667）
+      useRenderStore.getState().invalidateInflight()
       restoreTransport?.()
       setCurrentProjectId(null)
     }
