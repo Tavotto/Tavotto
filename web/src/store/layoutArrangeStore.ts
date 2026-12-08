@@ -16,6 +16,7 @@ import { currentLocale, t as translate } from '@/i18n'
 import { currentRunSelection, newRequestId, useAiStore } from './aiStore'
 import { POLL_TIMEOUT, useChangePlanStore, type PlanFailure, type PlanPhase, type ScriptFallback } from './changePlanStore'
 import { useDocumentStore } from './documentStore'
+import { runQuickLayoutArrange, type QuickLayoutOutcome } from './quickLayoutActions'
 import type { PanelObject } from '@/types/document'
 
 const POLL_MS = 1200
@@ -44,6 +45,20 @@ export interface ArrangeTurn {
   unchecked: Record<number, boolean>
   /** 这一回合的范围（面板 id）：选择题点选项时按同一范围再发 */
   scope: string[]
+  /** 「直接排」的结局（ADR 0235 第 3 期）：没有意图 / 没授权时不出现 */
+  arranged?: QuickLayoutOutcome
+}
+
+/** 后端回的意图（面板用 P1..）→ 一键排版请求里的意图（面板用画布对象 id）；有不认识的短号 = 不排 */
+export function intentForLayout(plan: LayoutArrangeResult): NonNullable<Parameters<typeof runQuickLayoutArrange>[1]> | null {
+  const it = plan.layout_intent
+  if (plan.intent !== 'arrange' || !it) return null
+  const id = (ref: string): string | null => plan.refs[ref] ?? null
+  const order = it.order.map(id)
+  const compare = it.compare.map((g) => g.map(id))
+  const emphasis = it.emphasis ? id(it.emphasis) : null
+  if (order.includes(null) || compare.some((g) => g.includes(null)) || (it.emphasis && emphasis === null)) return null
+  return { order: order as string[], compare: compare as string[][], emphasis, rationale: it.rationale }
 }
 
 interface ArrangeState {
@@ -62,6 +77,16 @@ interface ArrangeState {
 const contextNow = () => {
   const s = useDocumentStore.getState()
   return { documentId: s.documentId, loadSeq: s.loadSeq, canvasId: s.activeCanvasId }
+}
+
+/** 发请求那一刻的排版基线：参与面板的位置 / 大小 / 裁剪 + 页面尺寸。回来时对不上 = 用户在等待期间动过排法，模型结果已过期 */
+const layoutBaselineOf = (scope: readonly PanelObject[]): string => {
+  const doc = useDocumentStore.getState().doc
+  const ids = new Set(scope.map((p) => p.id))
+  return JSON.stringify([
+    doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)).map((p) => [p.id, p.x, p.y, p.w, p.h, p.crop ?? null]),
+    doc.page,
+  ])
 }
 
 const scriptFallbackOf = (panel: PanelObject, prompt: string): ScriptFallback => ({
@@ -128,6 +153,7 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
     }
     const turn = get().turns[key]
     const ds = useDocumentStore.getState()
+    const baseline = layoutBaselineOf(scope)
     let planId: string
     try {
       const standard = currentStandard(null)
@@ -171,9 +197,19 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       const plan = view.plan
       // 待办默认全勾；逐图修改自动扇出（这就是用户要的「逐图修改」）
       patch(key, { status: 'ready', plan, phase: undefined })
+      // 两路输出各管各的：逐图修改照出卡，排版意图照样交给「直接排」（回复可以同时带两样）
       if (plan.edits.length > 0) {
         patch(key, { fanned: true })
         await fanOut(turn.instruction, plan.edits, key)
+      }
+      // 「直接排」（高级版）：排版意图 → 一次 commit，⌘Z 撤销，自动检查点；没有授权只看建议（回答已在回合里）
+      const intent = intentForLayout(plan)
+      const c = contextNow()
+      if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
+        // 等模型的这段时间里用户自己挪过面板 / 改过页面：结果已过期，不排（不覆盖用户的排法），回合记「排版已变」
+        const outcome: QuickLayoutOutcome =
+          layoutBaselineOf(scope) !== baseline ? 'stale' : await runQuickLayoutArrange(Object.values(plan.refs), intent)
+        if (guard.still() && get().turns[key]) patch(key, { arranged: outcome })
       }
       return
     }

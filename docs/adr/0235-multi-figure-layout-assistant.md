@@ -160,6 +160,14 @@
 
 有授权时：模型意图 → 核对 → 档 1/2 求解 → 「图还是出发时那样」核对 → **一次 commit**（一次排版一条历史）、⌘Z 一步撤回、自动检查点（ADR 0101）、「已排好 · 撤销」胶囊——与 2026-11-30 一键排版同一套，**不出方案卡、不出预览出图**。排完后一句书面语交代：按什么顺序、哪几张放一起、谁是主图、理由（`rationale`）。
 
+### 第 3 期实施记录（2026-12-07）
+
+- 宿主 `SUPPORTED_PRO_API = {1, 2}`（`proinstall`），`prohost` 记下握手的 `pro_api` 并以 `prohost.pro_api(feature)` 暴露；组件回 ≥ 2 才带 `order` / `groups` / `span`（档 2），否则一个新字段都不发（档 1：`layoutintent.tier1` 把每张图的外框改写成目标骨架，再按位置排）。
+- `/api/pro/quick-layout/plan` 多一个可选 `intent`（面板用 key = 画布对象 id）；回包多 `intent: {applied, tier, reason?, dropped?}`，`grid.spans` 多一个可选的 `{图: [行数, 列数]}`。意图核对不过（含范围外的 key）整份忽略，`tier` 记 0。
+- 档 1 不做主图跨格（`dropped: ["emphasis"]`）、放不下的比较组放弃分组（`dropped: ["compare"]`），界面各用一句话说明；组件回 `applied: false` 或旧的 `pro_api` 2 组件不认意图（`pro_outdated`）同样一句话。带跨格的网格不留网格记忆（分隔线与「拖分隔线重排」还不认跨格），这一轮结果照常落地。
+- 前端 `runQuickLayoutArrange(scope, intent)` = 一键排版同一条链路（一次 commit、自动检查点、「已排好 · 撤销」胶囊）；没有 `quick-layout` 授权时不发请求，回合只留建议。
+- **未做**：排完后一句交代顺序 / 理由（`rationale` 目前只在回答文字里）、整张画布图片（读图）——留给下一轮，见交回的待办。
+
 ### 九、数据含义
 
 维护者 2026-12-07「数据含义给模型」：多图调用带上 ADR 0219 §九 的那份数据含义（变量名、单位、点数、是否经脚本缩放），作为每张图 `meaning`。**出口仍只有这一个**：
@@ -172,7 +180,7 @@
 
 **逐字原文（维护者 2026-12-07 认可，逐字进 `docs/privacy.md`「Change plans in the assistant」，不改一个字）**：
 
-> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and written nowhere until you apply it.
+> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and applied to the canvas directly; one undo puts everything back.
 > * **Picture of the whole canvas.** If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.
 
 要点与边界：
@@ -180,7 +188,7 @@
 - 摘要字段与句子的对应：位置与大小 = `box_mm` / `size_mm` / `cell`；项目相对文件名 = `file`；图型 / 轴标题与范围 / 曲线与图例名 / 有无图例与色条 = `kind` / `axes` / `series` / `legend` / `colorbar`；各图已有的序号标签 = `label`（只取「(a)」形的文字本身、每图至多一个、最多 8 个字，维护者 2026-12-08 批准，句子已并入）；页面尺寸、期刊栏宽、你的要求 = `page` / `column_mm` / `instruction`。**句子没列的一律不发**：显示名、画布上的文字、刻度文字、网格记忆之外的版式记忆、数据含义（补句之前）。
   `gap_mm`（图间距）与 `same_as_prev`（与上一张是否一致，布尔）是由上面这些字段**在本机算出来**的派生量，不含新的信息；`grid` 是位置的一种表示。若维护者认为它们要单独写进句子，再改（见交回的待确认清单）。
 - 「整张画布的图片」第 1、2 期**不发**（没有实现读图），句子先随文档登记并在应用内「连接 AI」页的外发说明里一并展示；**第 3 期接入读图（`drawingreview` 的判据：只有连接收图才发、订阅登录与确定不收图的型号不发）时才真的发**，发之前评审要核这句话与实现一致。
-- 「直接排」之后第一句末尾的「written nowhere until you apply it」不再成立（直接排是写入文档的）：**第 3 期接入前需改写这一句并再给维护者过目**；第 1、2 期只算不写，原句成立。
+- **改写（第 3 期，维护者 2026-12-07 批准）**：「直接排」写入文档，原句末尾的「written nowhere until you apply it」不再成立，已改成 “The plan is computed on your computer and applied to the canvas directly; one undo puts everything back.”（中文 「方案在你的电脑上算出，并直接排到画布上；按一次撤销即可恢复原样。」）；这一句与「连接 AI」页、隐私政策逐字对应，由看护用例钉住。
 - 应用内中文是新文案（维护者给的中文只是含义说明）：与英文原文**逐句对应**，放在「连接 AI」页的外发说明里，随文档的看护用例钉住（与 ADR 0223 §4.3 同一个做法）。
 - **补句（数据含义，维护者 2026-12-07 批准，已并入上面第一句）**：数据含义只含变量名、单位、点数与是否经脚本变换，与单图助手同一份事实（`figure_facts.data_meaning_facts`），不含数值。
 

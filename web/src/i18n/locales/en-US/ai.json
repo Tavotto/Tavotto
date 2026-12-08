@@ -1018,7 +1018,7 @@
   },
   "changePlan": {
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },
-    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches." },
+    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again." },
     "vector": {
       "kind": { "text": "Text", "arrow": "Arrow", "shape": "Shape", "path": "Path", "object": "Object" },
       "named": "{{kind}} “{{name}}”",

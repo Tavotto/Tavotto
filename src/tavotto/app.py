@@ -14342,7 +14342,7 @@ def api_engine_specfix():
 def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
-    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}}`。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
+    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
     只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
     `patches` 是每张图此刻的全量 override 列表（B0），`box` 是画布上的摆放（mm）。
     成功回 `{ok: true, panels: [{key, patches, box}], labels: [{key, x, y}], notes}`，由前端一次 commit；
@@ -14473,6 +14473,7 @@ def api_pro_quick_layout_plan():
                 canvas=str(body.get("canvas") or "fit"),
                 ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
+                intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
             )
         for st in states:
             _require_route_unchanged(st["id"])

@@ -139,6 +139,7 @@ class _Sidecar:
             else frozenset()
         )
         self.version = str(hello.get("pro_version") or "")
+        self.pro_api = int(api)
 
     def _drain_stderr(self) -> None:
         assert self.proc.stderr is not None
@@ -329,26 +330,39 @@ proinstall.register_running_root(_running_root)
 _crashes = 0
 
 
+def _ensure(feature: str) -> "_Sidecar":
+    """（已持 `_LOCK`）拉起 / 复用组件并核对功能键；返回当前的 sidecar。"""
+    global _current, _crashes
+    if _crashes >= MAX_CRASHES:
+        raise ProUnavailable("crashed", "disabled for this session")
+    if _current is not None and (
+        not _current.alive() or time.monotonic() - _current.last_used > IDLE_EXIT_S
+    ):
+        _current.close()
+        _current = None
+    if _current is None:
+        try:
+            _current = _start()
+        except ProUnavailable as exc:
+            if exc.code in ("crashed", "timeout", "internal"):
+                _crashes += 1
+            raise
+    if feature not in _current.features:
+        raise ProUnavailable("unsupported", feature)
+    return _current
+
+
+def pro_api(feature: str) -> int:
+    """组件握手报的协议版本（必要时拉起）；多图排版据此决定带不带 `order` / `groups` / `span`（ADR 0235）。"""
+    with _LOCK:
+        return _ensure(feature).pro_api
+
+
 def call(cmd: str, payload: dict, *, feature: str, timeout: float = REQUEST_TIMEOUT_S) -> dict:
     """向组件发一条命令（必要时拉起）。调用方必须**已经**用 `license.has(feature)` 判过。"""
     global _current, _crashes
     with _LOCK:
-        if _crashes >= MAX_CRASHES:
-            raise ProUnavailable("crashed", "disabled for this session")
-        if _current is not None and (
-            not _current.alive() or time.monotonic() - _current.last_used > IDLE_EXIT_S
-        ):
-            _current.close()
-            _current = None
-        if _current is None:
-            try:
-                _current = _start()
-            except ProUnavailable as exc:
-                if exc.code in ("crashed", "timeout", "internal"):
-                    _crashes += 1
-                raise
-        if feature not in _current.features:
-            raise ProUnavailable("unsupported", feature)
+        _ensure(feature)
         try:
             return _current.request(cmd, payload, timeout=timeout)
         except ProUnavailable as exc:

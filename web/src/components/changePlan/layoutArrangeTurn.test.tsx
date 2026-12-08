@@ -60,4 +60,10 @@ describe('画布回合', () => {
     await show(turn({ status: 'generating', plan: undefined }))
     expect(q('[data-layout-arrange-thinking]')).toBeTruthy()
   })
+  it('生成期间排版变动（arranged = stale）：给一句再发一次；没有时不出现', async () => {
+    await show(turn({ arranged: 'stale' }))
+    expect(q('[data-layout-arrange-stale]')!.textContent).toBe(cp('canvas.arrangeStale'))
+    await show(turn({ arranged: 'applied' }))
+    expect(q('[data-layout-arrange-stale]')).toBeNull()
+  })
 })

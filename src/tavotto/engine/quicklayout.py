@@ -18,7 +18,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import license as engine_license, prohost, quicklayoutfig, specfix
+from . import layoutintent, license as engine_license, prohost, quicklayoutfig, specfix
 
 LOG = logging.getLogger("tavotto.quicklayout")
 
@@ -450,7 +450,34 @@ def _grid_out(grid: dict | None, by_ref: dict[str, str]) -> dict | None:
         return None
     if len(col_r) != cols or len(row_r) != rows:
         return None
-    return {"rows": rows, "cols": cols, "cells": cells, "col_ratios": col_r, "row_ratios": row_r}
+    out = {"rows": rows, "cols": cols, "cells": cells, "col_ratios": col_r, "row_ratios": row_r}
+    # 主图跨格（pro_api 2，ADR 0235）：`{图: [占几行, 占几列]}`；形状不对整份网格不回（前端不画分隔线、也不留网格记忆）
+    if grid.get("spans"):
+        try:
+            spans = {by_ref[ref]: [int(rc[0]), int(rc[1])] for ref, rc in grid["spans"].items()}
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None
+        if any(a < 1 or b < 1 or a > rows or b > cols for a, b in spans.values()):
+            return None
+        out["spans"] = spans
+    return out
+
+
+def _intent_refs(intent: dict, by_key: dict[str, str]) -> dict | None:
+    """意图里的面板 key（画布对象 id）→ 组件短号；有不在这次排版里的 key（固定的图、不存在的）= 不合规（None）。"""
+    try:
+        order = [by_key[k] for k in intent.get("order") or []]
+        compare = [[by_key[k] for k in g] for g in intent.get("compare") or []]
+        emph = intent.get("emphasis")
+        emphasis = by_key[emph] if emph else None
+    except (KeyError, TypeError):
+        return None
+    return {
+        "order": order,
+        "compare": compare,
+        "emphasis": emphasis,
+        "rationale": str(intent.get("rationale") or "按助手的意图"),
+    }
 
 
 def _each(
@@ -492,9 +519,15 @@ def plan(
     ratios: dict | None = None,
     solver: Callable[[dict], dict] | None = None,
     bind: Callable[[], AbstractContextManager] | None = None,
+    intent: dict | None = None,
+    pro_api: int | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
-    失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。"""
+    失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
+
+    `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
+    组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
+    `layoutintent.tier1`）。意图不合规（`layoutintent.check`）或组件排不下 = 退回按位置排，结果里 `intent: {applied, tier, reason?, dropped?}` 如实说。"""
     if not licensed():
         raise QuickLayoutError("not_licensed")
     if len(panels) < 2:
@@ -512,6 +545,48 @@ def plan(
     spec_changed: set[str] = set()
     ask = solver or (lambda payload: prohost.call("quick_layout.plan", payload, feature=FEATURE))
     refs = {f"p{i + 1}": p for i, p in enumerate(panels)}
+    intent_info: dict | None = None
+    intent_fields: dict = {}
+    api = 1
+    if intent:
+        by_key = {p.key: ref for ref, p in refs.items()}
+        asked = _intent_refs(intent, by_key)
+        clean, why = (
+            layoutintent.check(asked, list(refs))
+            if asked is not None
+            else (None, "intent_bad_shape")
+        )
+        if clean is None:
+            intent_info = {
+                "applied": False,
+                "tier": 0,
+                "reason": "bad_shape" if why is None else why,
+            }
+        else:
+            try:
+                api = (
+                    pro_api
+                    if pro_api is not None
+                    else (1 if solver is not None else prohost.pro_api(FEATURE))
+                )
+            except prohost.ProUnavailable as exc:
+                raise QuickLayoutError("unavailable", exc.code) from None
+            if api >= 2:
+                intent_fields = layoutintent.sidecar_fields(clean, len(refs))
+                intent_info = {"applied": True, "tier": 2}
+            else:
+                t1 = layoutintent.tier1(
+                    clean,
+                    list(refs),
+                    {ref: (float(p.box[2]), float(p.box[3])) for ref, p in refs.items()},
+                    tw,
+                )
+                for ref, box in t1["boxes"].items():
+                    refs[ref].box = list(box)
+                columns = t1["columns"]
+                intent_info = {"applied": True, "tier": 1}
+                if t1["dropped"]:
+                    intent_info["dropped"] = t1["dropped"]
     # 计时：每个阶段的渲染次数与耗时（只写本地日志）
     stats: dict[str, list[float]] = {}
     stats_lock = threading.Lock()
@@ -550,6 +625,7 @@ def plan(
                 {"ref": f"f{i + 1}", "box": [float(v) for v in f["box"]]}
                 for i, f in enumerate(fixed)
             ],
+            **intent_fields,
         }
         t_s = time.perf_counter()
         try:
@@ -560,6 +636,17 @@ def plan(
         if result.get("error") == "page_too_small":
             raise QuickLayoutError("page_too_small")
         grid = result.get("grid") if isinstance(result.get("grid"), dict) else None
+        if intent_info is not None and api >= 2:
+            said = result.get("intent")
+            if isinstance(said, dict) and said.get("applied") is True:
+                intent_info = {"applied": True, "tier": 2}
+            else:  # 组件说没排成（或这个组件根本不认）：退回按位置排，原因照实带上
+                reason = said.get("reason") if isinstance(said, dict) else "pro_outdated"
+                intent_info = {
+                    "applied": False,
+                    "tier": 2,
+                    "reason": reason if isinstance(reason, str) else "bad_shape",
+                }
         out = _apply_ops(result.get("ops"), refs, page)
         labels = out["labels"] or labels
 
@@ -623,6 +710,7 @@ def plan(
         "grid": _grid_out(grid, by_ref),
         # 按规范修了哪几类（`fix_spec` 关着时为空）
         "spec_changes": sorted(spec_changed),
+        **({"intent": intent_info} if intent_info is not None else {}),
     }
 
 

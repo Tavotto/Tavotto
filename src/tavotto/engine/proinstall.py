@@ -140,7 +140,9 @@ _LOG_CODES = FAILURES | frozenset(engine_license.FAILURES) | {""}
 
 #: 宿主认得的 pro 协议版本（ADR 0198 §三）。唯一出处在这里，`SUPPORTED_PRO_API` 引用它
 #: （依赖只朝一个方向：prohost → proinstall，本模块不 import prohost）。
-SUPPORTED_PRO_API = frozenset({1})
+#: 2 = `quick_layout.plan` 认可选的 `order` / `groups` / `span` 并回 `intent`（ADR 0235 第 3 期；组件侧 tavotto-pro PR #14）。宿主两个版本都认，
+#: 但只在组件握手回 ≥ 2 时才带那三个字段（1 的组件会静默忽略它们）。
+SUPPORTED_PRO_API = frozenset({1, 2})
 
 #: 「此刻在跑的 sidecar 根目录」的查询函数，由 prohost 在导入时登记（`register_running_root`）；没登记 = 当作没在跑
 _running_root = None

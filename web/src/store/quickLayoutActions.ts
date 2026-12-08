@@ -31,7 +31,7 @@ import { panelRotation } from '@/types/document'
 import { makeSubLabel, movableTargets } from './actions'
 import { useDocumentStore } from './documentStore'
 import { finishActiveGesture } from './gestureCoordinator'
-import { useLicenseStore } from './licenseStore'
+import { licenseHas, useLicenseStore } from './licenseStore'
 import { currentSpec } from './issueFixActions'
 import { exactPanelManifest, useRenderStore } from './renderStore'
 import { requestRender } from './renderScheduler'
@@ -209,9 +209,31 @@ function specLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
   return translate('status.quickLayoutSpecDone', { ns: 'workspace', spec, what })
 }
 
+/** 助手的意图没完全排成时说一句（ADR 0235）：组件说没排成 = 按原因类别各一句；档 1 做不到的主图跨格 / 比较组也各一句 */
+export function intentLine(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
+  const it = res.intent
+  if (!it) return undefined
+  let kind: 'Group' | 'Span' | 'Shape' | 'Outdated' | 'Emphasis' | undefined
+  if (!it.applied) {
+    const r = it.reason ?? ''
+    kind =
+      r === 'pro_outdated'
+        ? 'Outdated'
+        : r === 'group_not_aligned'
+          ? 'Group'
+          : r === 'span_unknown_ref' || r === 'span_bad' || r === 'span_too_big' || r === 'no_fit'
+            ? 'Span'
+            : 'Shape'
+  } else if (it.dropped?.includes('compare')) kind = 'Group'
+  else if (it.dropped?.includes('emphasis')) kind = 'Emphasis'
+  return kind ? translate(`status.quickLayoutIntent${kind}`, { ns: 'workspace' }) : undefined
+}
+
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
   const seen = new Set<string>()
   const lines: string[] = []
+  const intent = intentLine(res)
+  if (intent) lines.push(intent)
   const spec = specLine(res, specName)
   if (spec) lines.push(spec)
   const inFigure = res.mode === 'figure'
@@ -330,6 +352,51 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
 }
 
 /**
+ * 多图排版助手的「直接排」（ADR 0235 第 3 期，高级功能 `quick-layout`）：按助手给的意图把**范围内的图**排好——
+ * 与工具条一键排版同一条链路（同一个后端、同一次 commit、⌘Z 一步撤回、自动检查点、「已排好 · 撤销」胶囊），
+ * 区别只在范围（调用方给的那几张）与意图（`intent`，面板用画布对象 id）。没有授权 = 不发请求（只看建议）。
+ */
+export async function runQuickLayoutArrange(
+  scopeIds: readonly string[],
+  intent: NonNullable<QuickLayoutRequest['intent']>,
+): Promise<QuickLayoutOutcome> {
+  if (!quickLayoutLicensed()) return 'not_licensed'
+  if (useQuickLayoutStore.getState().busy) return 'busy'
+  finishActiveGesture()
+  const ctx = contextNow()
+  useQuickLayoutStore.setState({ busy: true })
+  let settled = false
+  try {
+    settled = await settleNewFigures(ctx)
+  } finally {
+    useQuickLayoutStore.setState({ busy: false })
+  }
+  if (!settled) return 'stale'
+  const prefs = readQuickLayoutPrefs()
+  const doc = useDocumentStore.getState().doc
+  const ids = new Set(scopeIds)
+  return runPlan({
+    involved: doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)),
+    target: prefs.target,
+    gapMm: prefs.gapMm,
+    columns: null,
+    canvas: resolveCanvasMode(prefs.canvas, doc.page.userSized),
+    fixSpec: prefs.fixSpec,
+    memoFixSpec: prefs.fixSpec,
+    label: 'quickLayout',
+    checkpoint: true,
+    announce: true,
+    ctx,
+    intent,
+  })
+}
+
+/** 有 `quick-layout` 授权（与工具条一键排版同一判据） */
+export function quickLayoutLicensed(): boolean {
+  return licenseHas(useLicenseStore.getState().status, 'quick-layout')
+}
+
+/**
  * 把**当前画布**上的图排到给定页宽（投稿核对，ADR 0216：一块画布上有几张图时改宽度是一键排版的事）。
  * 与工具条一键排版同一条链路（同一个后端、同一次 commit、⌘Z 一步撤回），区别只在：页宽是给定的、不按画布规范修字（期刊可能不是画布绑的那本）、
  * 不出修改方案卡也不说话（调用方自己的对话框里有结果）。排的是画布上全部的图（不看选区）。
@@ -428,6 +495,8 @@ interface PlanRun {
   ctx?: OpContext
   /** 排到这个页宽（mm，配 `target: 'page'` + `canvas: 'fit'`）：投稿核对「排到 121 mm」用；没给 = 当前页宽 */
   pageW?: number
+  /** 多图排版助手的意图（ADR 0235；面板用画布对象 id）：随请求发，后端核对 */
+  intent?: NonNullable<QuickLayoutRequest['intent']>
 }
 
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
@@ -471,6 +540,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     columns,
     canvas: canvasMode,
     ...(run.ratios ? { ratios: run.ratios } : {}),
+    ...(run.intent ? { intent: run.intent } : {}),
   }
 
   // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照在任何 await 之前取，失败不打扰
@@ -615,6 +685,8 @@ function memoOf(
 ): QuickLayoutMemo | undefined {
   const g = res.grid
   if (!g) return undefined
+  // 主图跨格的网格：分隔线与「拖分隔线重排」还不认跨格（格子不是一图一格），不留网格记忆——这一轮结果照常落，只是没有分隔线
+  if (g.spans && Object.keys(g.spans).length) return undefined
   const ids = Object.keys(g.cells)
   if (!ids.length || ids.some((id) => !sentKeys.has(id))) return undefined
   const boxes: QuickLayoutMemo['boxes'] = {}

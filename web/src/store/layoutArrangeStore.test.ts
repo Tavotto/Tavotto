@@ -19,6 +19,11 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
   discardChangePlan: vi.fn(async () => ({ discarded: true })),
 }))
+const runQuickLayoutArrange = vi.fn()
+vi.mock('@/store/quickLayoutActions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/quickLayoutActions')>()),
+  runQuickLayoutArrange: (...a: unknown[]) => runQuickLayoutArrange(...a),
+}))
 vi.mock('@/store/renderScheduler', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
   requestRender: vi.fn(),
@@ -27,7 +32,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useChangePlanStore } from './changePlanStore'
-import { useLayoutArrangeStore } from './layoutArrangeStore'
+import { intentForLayout, useLayoutArrangeStore } from './layoutArrangeStore'
 
 const ds = () => useDocumentStore.getState()
 const las = () => useLayoutArrangeStore.getState()
@@ -47,6 +52,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   createLayoutArrangePlan.mockReset().mockResolvedValue({ plan_id: 'L1', state: 'running' })
   getLayoutArrangePlan.mockReset()
+  runQuickLayoutArrange.mockReset().mockResolvedValue('applied')
   createChangePlan.mockReset().mockResolvedValue({ plan_id: 'p1', state: 'running' })
   getChangePlan.mockReset().mockResolvedValue({ plan_id: 'p1', state: 'running' })
   setCurrentProjectId('pj_a')
@@ -238,5 +244,75 @@ describe('失败与项目代际', () => {
     await tick()
     expect(las().order).toEqual([])
     expect(createChangePlan).not.toHaveBeenCalled()
+  })
+})
+
+describe('直接排（第 3 期）', () => {
+  const arrangeResult = () =>
+    result({
+      intent: 'arrange',
+      reply: '把结果图放最前',
+      layout_intent: { order: ['P2', 'P1', 'P3'], compare: [['P1', 'P3']], emphasis: 'P2', rationale: '先说结果' },
+    })
+
+  it('意图里的短号换成画布对象 id 再交给一键排版；结局记进回合', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(arrangeResult()))
+    const key = las().run('把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).toHaveBeenCalledTimes(1)
+    const [ids, intent] = runQuickLayoutArrange.mock.calls[0]
+    expect(ids).toEqual(['a', 'b', 'c'])
+    expect(intent).toEqual({ order: ['b', 'a', 'c'], compare: [['a', 'c']], emphasis: 'b', rationale: '先说结果' })
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied' })
+  })
+
+  it('没有意图（回答 / 逐图修改 / 意图被丢弃）：不排', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'question', reply: '建议如下' })))
+    las().run('怎么排', scope())
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).not.toHaveBeenCalled()
+    expect(intentForLayout(result({ intent: 'arrange', layout_intent: null }))).toBeNull()
+  })
+
+  it('意图里有不认识的短号：整份不排', () => {
+    const bad = result({ intent: 'arrange', layout_intent: { order: ['P1', 'P9'], compare: [], emphasis: null, rationale: 'x' } })
+    expect(intentForLayout(bad)).toBeNull()
+  })
+
+  it('没有授权：一键排版回 not_licensed，回合只留建议（不报错）', async () => {
+    runQuickLayoutArrange.mockResolvedValue('not_licensed')
+    getLayoutArrangePlan.mockResolvedValue(ready(arrangeResult()))
+    const key = las().run('排一下', scope()) as string
+    await tick()
+    await tick(10)
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'not_licensed' })
+  })
+
+  it('生成期间用户挪了一张图：结果过期，不排，用户的位置原样；回合记「排版已变」', async () => {
+    getLayoutArrangePlan.mockImplementation(async () => {
+      ds().commit(literal('手挪'), (d) => {
+        const p = d.objects.find((o) => o.id === 'b') as PanelObject
+        p.x = 77
+      })
+      return ready(arrangeResult())
+    })
+    const key = las().run('把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).not.toHaveBeenCalled()
+    expect((ds().doc.objects.find((o) => o.id === 'b') as PanelObject).x).toBe(77)
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'stale' })
+  })
+
+  it('回复同时带逐图修改和排版意图：卡照出，直接排也照做', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready({ ...arrangeResult(), edits: [{ ref: 'P1', panel_id: 'a', instruction: '字号改 8' }] }))
+    const key = las().run('统一字号并把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+    expect(runQuickLayoutArrange).toHaveBeenCalledTimes(1)
+    expect(las().turns[key]).toMatchObject({ fanned: true, arranged: 'applied' })
   })
 })

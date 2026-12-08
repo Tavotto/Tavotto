@@ -86,6 +86,11 @@ export function LayoutArrangeTurn({ turn }: { turn: ArrangeTurn }) {
               {cp('canvas.overLimit', { count: plan.over_limit })}
             </p>
           )}
+          {turn.arranged === 'stale' && (
+            <p className="text-xs text-ink-3" data-layout-arrange-stale>
+              {cp('canvas.arrangeStale')}
+            </p>
+          )}
         </div>
       )}
     </div>
