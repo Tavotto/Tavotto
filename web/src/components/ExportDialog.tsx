@@ -1461,13 +1461,9 @@ export function ExportDialog() {
           setRerunAfterRedraw(overwrite);
           return;
         }
-        // 一张也没换成（文档没变）：接着用本次渲染的表单发——前提是等的时候什么都没变
-        if (
-          !owner.still() ||
-          owner.pj !== currentProjectId() ||
-          sourceScope !== currentSourceScope.current ||
-          !currentSourceScope.current.open
-        ) return;
+        // 一张也没换成：接着发——前提是等的时候没关对话框、没换项目 / 文档。
+        // 不比表单整体（`sourceScope`）：等待期间预检 / 素材状态本来就会刷新，比它会把正常导出静默吞掉（posix-e2e 实测）
+        if (!owner.still() || owner.pj !== currentProjectId() || !currentSourceScope.current.open) return;
       }
       // 这一回在对话框里起的作业：它跑完就该给完成态脚部（不论 job_id 是否与上一回重号）
       setSettledJobId(null);
