@@ -1439,6 +1439,9 @@ export function ExportDialog() {
       if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
         const pdfIds = pendingPdfRedraw.map((p) => p.id);
+        // 试画 / 等字体事实可能要好几秒：期间关了对话框、换了项目或改了表单，这次就不再往下发——
+        // 否则会拿旧的 input 发到此刻的项目里（`startExport` 在发的那一刻才取 `currentProjectId()`）
+        const owner = captureDocumentPreviewOwner();
         setRedrawAttempted((prev) => new Set([...prev, ...ids, ...pdfIds]));
         setRedrawBusy(true);
         let outcomes: Awaited<ReturnType<typeof prepareScriptedBitmapsForRedraw>> = {};
@@ -1458,6 +1461,13 @@ export function ExportDialog() {
           setRerunAfterRedraw(overwrite);
           return;
         }
+        // 一张也没换成（文档没变）：接着用本次渲染的表单发——前提是等的时候什么都没变
+        if (
+          !owner.still() ||
+          owner.pj !== currentProjectId() ||
+          sourceScope !== currentSourceScope.current ||
+          !currentSourceScope.current.open
+        ) return;
       }
       // 这一回在对话框里起的作业：它跑完就该给完成态脚部（不论 job_id 是否与上一回重号）
       setSettledJobId(null);

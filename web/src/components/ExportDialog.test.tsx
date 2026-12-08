@@ -1933,6 +1933,20 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       expect(document.body.querySelector('[data-export-redraw-pdf-kept]')?.textContent).toContain('无法用脚本重画，这次照原文件导出')
     })
 
+    it('试画期间关了对话框：等完不再拿旧表单发导出（Codex #2674 P1：会发到此刻的项目里）', async () => {
+      fontFacts = { readable: true, type3: true }
+      let fail!: (e: Error) => void
+      vi.mocked(engineRender).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      await withScript()
+      await until(() => redrawRow() !== null)
+      await click(button('开始导出')!)
+      await until(() => vi.mocked(engineRender).mock.calls.length === 1)
+      await act(async () => useUiStore.getState().setExportOpen(false))
+      await act(async () => { fail(new Error('script failed')); await new Promise((r) => setTimeout(r, 20)) })
+      expect(exportBodies).toHaveLength(0)
+      expect(P1().overrides).toEqual([])
+    })
+
     it('字体没问题：没有勾选项，导出原样、不试画', async () => {
       fontFacts = { readable: true, type3: false }
       await withScript()
