@@ -1018,6 +1018,7 @@
     "fallbackQuotaSub": "Your quota is used up. Switched to your {{name}} subscription."
   },
   "changePlan": {
+    "sourceDiffers": { "title": "Figure file differs from script output", "titleHint": "The saved figure file and what the script draws now are not the same picture", "file": "Figure file", "script": "Script output", "useScript": "Edit from script output", "useScriptShare": "Send script output", "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again", "recheck": "I’ve run the script — check again", "recheckTitle": "Run the script again to update the figure file, then compare" },
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },
     "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again." },
     "vector": {

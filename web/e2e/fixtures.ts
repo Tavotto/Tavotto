@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -109,6 +109,19 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
   if (!figures && !opts.noProject) {
     figures = path.join(workdir, 'figures')
     cpSync(path.join(REPO, 'examples', 'figures'), figures, { recursive: true })
+    // 改图方案 / 审阅会先核「图文件 = 脚本此刻的输出」（engine/planbaseline.py，对不上就停下出选择卡）。仓库里提交的示例 PDF 是在有 Times
+    // 的机器上出的，Linux CI 上脚本回落到别的字体，比对占比 11%–14%（阈值 2%）；用假模型的用例要走方案流程，所以在这台机器上用同一套脚本重出一遍
+    if (opts.planModel) {
+      // 跑脚本的解释器要有 matplotlib + numpy：依次试 TAVOTTO_PYTHON、python3、python；都不行就保留提交的 PDF（比对在有 Times 的机器上本来就一致）
+      const candidates = [process.env.TAVOTTO_PYTHON, 'python3', 'python', path.join(REPO, '.venv', 'bin', 'python')].filter((c): c is string => !!c)
+      const py = candidates.find((c) => spawnSync(c, ['-c', 'import numpy, matplotlib'], { timeout: 60_000 }).status === 0)
+      if (py) {
+        for (const script of ['fig1_kinetics.py', 'fig2_comparison.py']) {
+          const r = spawnSync(py, [script], { cwd: figures, env: { ...process.env, MPLBACKEND: 'Agg' }, timeout: 120_000 })
+          if (r.status !== 0) throw new Error(`重出示例图失败 ${script}: ${r.stderr?.toString().slice(-500)}`)
+        }
+      }
+    }
   }
 
   // A fresh test user must not fetch a newer release and cover unrelated controls.

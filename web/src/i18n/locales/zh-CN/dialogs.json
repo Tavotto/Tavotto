@@ -3096,7 +3096,8 @@
       "network": "连不上审阅服务，检查网络后重试。",
       "server": "审阅服务暂时出错了，稍后再试。",
       "client_error": "没有成功，再试一次。",
-      "render_failed": "画面没生成出来，再试一次。"
+      "render_failed": "画面没生成出来，再试一次。",
+      "source_differs": "图文件与脚本当前的输出不一致。"
     },
     "retry": "重试",
     "picker": {

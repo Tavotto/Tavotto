@@ -4902,6 +4902,8 @@ export interface CreateChangePlanBody {
   previous_turn?: { user: string; assistant: string }
   /** `source: 'assistant'`：这份排版当前的出版标准（选了期刊 = 期刊名）、关键规则与「问题」里的发现；审阅来源不带 */
   standard?: ChangePlanStandard
+  /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
+  accept_source_differs?: { file: string; script: string }
   client_request_id?: string
 }
 
@@ -11178,6 +11180,7 @@ export type ReviewFailureCode =
   | 'server'
   | 'client_error'
   | 'render_failed'
+  | 'source_differs'
 
 export type ReviewBox = [number, number, number, number]
 
@@ -11242,6 +11245,8 @@ export interface ReviewStatus {
   failure: ReviewFailureCode | null
   retryable: boolean
   share: ReviewShareSummary | null
+  /** `failure === 'source_differs'`：图文件与脚本当前的输出不一致——两个短摘要与脚本名（选「按脚本当前输出」时摘要原样带回；脚本名用于「先运行脚本」） */
+  source_differs?: SourceDiffersPair & { script_name: string }
 }
 
 export interface ReviewQuota {
@@ -11275,14 +11280,36 @@ export const fetchReviewFor = (t: ReviewTarget) =>
   )
 /** `render` = 导出请求里的 `original` / `canvas` 段原样（`lib/reviewRender`）；缺它引擎回 `client_error` */
 export type ReviewRender = Pick<ExportRequest, 'original' | 'canvas'>
-export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender) =>
-  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render, line: currentReviewLine() }))
+export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender, accept?: SourceDiffersPair) =>
+  jsonFetch<{ ok: boolean }>(
+    '/api/review/share',
+    reviewPost({ target, title, note, render, line: currentReviewLine(), ...(accept ? { accept_source_differs: accept } : {}) }),
+  )
+/** 「图文件与脚本当前的输出不一致」的两个短摘要（引擎失败时回的 `source_differs`，选「按脚本当前输出」时原样带回） */
+export interface SourceDiffersPair {
+  file: string
+  script: string
+}
 /** `target` 只在「额度用满 → 把这张图的画面更新到别的链接上」时给；缺省 = 更新那个链接自己的画面 */
-export const updateReview = (shareId: string, note: string | undefined, render: ReviewRender, target?: ReviewTarget) =>
+export const updateReview = (
+  shareId: string,
+  note: string | undefined,
+  render: ReviewRender,
+  target?: ReviewTarget,
+  accept?: SourceDiffersPair,
+) =>
   jsonFetch<{ ok: boolean }>(
     '/api/review/update',
-    reviewPost({ share_id: shareId, ...(note ? { note } : {}), render, ...(target ? { target } : {}) }),
+    reviewPost({
+      share_id: shareId,
+      ...(note ? { note } : {}),
+      render,
+      ...(target ? { target } : {}),
+      ...(accept ? { accept_source_differs: accept } : {}),
+    }),
   )
+/** 选择卡的两张对照图（最近一次因「图文件与脚本当前的输出不一致」失败的那次，只在引擎内存里） */
+export const reviewDriftImageUrl = (which: 'file' | 'script') => apiUrl(`/api/review/drift/${which}.png`)
 /** 本机所有分享记录（额度用满选择卡列「更新已有的链接」用；local-api.md 之外的补充端点） */
 export const fetchReviewShares = () => jsonFetch<{ shares: ReviewShareSummary[] }>('/api/review/shares')
 export const fetchReviewStatus = () => jsonFetch<ReviewStatus>('/api/review/status')

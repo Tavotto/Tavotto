@@ -92,6 +92,8 @@ export interface PlanRequest {
   canvasInstruction?: string
   /** 卡上 / 气泡里显示的原话（发给后端的 `instruction` 可能带了「图内已改好的部分」交接说明；缺省 = `instruction`） */
   display?: string
+  /** 用户在「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」的那一对（后端回的 `file` / `script` 摘要）；只随重新生成发一次 */
+  acceptSourceDiffers?: { file: string; script: string }
 }
 
 /** 高级版：在某一版「修改后」的图上写的一条批注（只存本机，不上传审阅服务）；`label` 是元素名 / 「框选」/ 「整体」的显示名 */
@@ -467,7 +469,8 @@ interface ChangePlanState {
   runCanvasAnnotate: (key: string) => boolean
   runScript: (key: string, opts?: { legacyOnly?: boolean }) => Promise<boolean>
   /** 失败后「重试」/ 图改过后「重新生成」：用同一份请求再来一份，旧卡换成新卡 */
-  regenerate: (key: string) => Promise<string | null>
+  /** `acceptSourceDiffers`：按脚本当前输出继续（带上后端回的那一对摘要）；缺省 = 原请求再来一次 */
+  regenerate: (key: string, opts?: { acceptSourceDiffers?: { file: string; script: string } }) => Promise<string | null>
   /** 画布级方案（矢量编辑，`vectorPlanActions` 调）：条目已带方案与两张预览图的 blob 地址，直接是待确认 */
   addLayoutEntry: (e: PlanEntry) => void
   openDialog: (key: string, opts?: { view?: 'compare' | 'annotate' }) => void
@@ -949,6 +952,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           : req.scriptFrom
             ? { source: 'review' as const, mode: 'script' as const, from_plan: req.scriptFrom.plan_id, comment_ids: req.scriptFrom.comment_ids }
             : { source: 'review' as const, ...(req.comments ? { comments: req.comments } : { share_id: req.share_id }) }),
+        ...(req.acceptSourceDiffers && !req.scriptFrom ? { accept_source_differs: req.acceptSourceDiffers } : {}),
         // 输入框选的那条连接与型号：结构化调用用同一条，不顺延到别的（审阅来源同理）
         ...currentRunSelection(),
         client_request_id: key,
@@ -1166,7 +1170,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return true
     },
 
-    regenerate: async (key) => {
+    regenerate: async (key, opts) => {
       const e = get().entries[key]
       if (!e) return null
       if (isCanvasPlan(e)) {
@@ -1178,7 +1182,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       drop(key)
       for (const id of ids) void discardChangePlan(id).catch(() => undefined)
       // 助手来源：「重新生成」不再悄悄绕去旧路径——这条路不适用时留一张带「改脚本做」的失败卡
-      const out = await start(e.panelId, e.request, e.fallback, e.from === 'assistant')
+      const request = opts?.acceptSourceDiffers ? { ...e.request, acceptSourceDiffers: opts.acceptSourceDiffers } : e.request
+      const out = await start(e.panelId, request, e.fallback, e.from === 'assistant')
       return isFallthrough(out) ? null : out
     },
 

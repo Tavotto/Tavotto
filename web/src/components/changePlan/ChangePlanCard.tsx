@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { DATA_DECLINED, wantsCanvasAnnotation, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { apiUrlFor } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../ai/Markdown'
 import { Card } from '../ui/Card'
@@ -17,6 +18,7 @@ import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
 import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
+import { SourceDiffersChoice } from './SourceDiffersChoice'
 import { SuggestionCard } from './SuggestionCard'
 import { GraphPaper, PlotSketch } from './PlotSketch'
 import { useImageAspect, usePanelThumbSrc, usePlanPanel, usePlanSource, useSelectionPreview } from './usePlanFigure'
@@ -309,11 +311,42 @@ function ReviseLock({ children }: { children: React.ReactElement }) {
 }
 
 /**
+ * 基线核对没过（图文件与脚本当前的输出不一致）：不出方案，卡上给两张并排缩略图与两个选项。
+ * 按脚本当前输出修改 = 同一份请求带着后端回的那一对摘要再来一次；我已运行脚本，重新检查 = 用户自己运行脚本后同一份请求（不带确认）再来一次，重走基线核对，仍对不上会再出这张卡；Tavotto 不代跑脚本。
+ */
+function SourceDiffersCard({ entry }: { entry: PlanEntry }) {
+  const params = entry.failure?.params
+  const file = typeof params?.file === 'string' ? params.file : ''
+  const script = typeof params?.script === 'string' ? params.script : ''
+  const url = (name: 'file' | 'script') => apiUrlFor(`/api/change-plans/${entry.planId}/${name}.png`, entry.pj)
+  const regenerate = () => void useChangePlanStore.getState().regenerate(entry.key)
+  return (
+    <Card appearance="subtle" padding="sm" data-change-plan-card="failed" data-change-plan-code="change_plan_source_differs">
+      <div className="flex flex-col gap-2 px-1.5 py-1">
+        <span className="text-base font-medium text-ink">{cp('card.title')}</span>
+        <SourceDiffersChoice
+          fileSrc={url('file')}
+          scriptSrc={url('script')}
+          onUseScript={() => void useChangePlanStore.getState().regenerate(entry.key, file && script ? { acceptSourceDiffers: { file, script } } : undefined)}
+          onRecheck={regenerate}
+        />
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" className="-ml-3" onClick={() => useChangePlanStore.getState().dismiss(entry.key)} data-change-plan-dismiss>
+            {cp('card.dismiss')}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+/**
  * 失败的卡：一句灰字（稳定码 → `errors:backend.*`）+ 一个可走的下一步——连接 AI / 重试 / 重新生成 / 收起，绝不报错卡住、图一个字没动。
  * 「没有一条意见能落成图内修改」（`change_plan_empty`）把没处理的几条并列在下面。
  */
 function FailedCard({ entry }: { entry: PlanEntry }) {
   const code = entry.failure?.code ?? 'change_plan_failed'
+  if (code === 'change_plan_source_differs') return <SourceDiffersCard entry={entry} />
   // 转画布发不出去（画布变了 / 另一份在生成）：主动作就是重新发送这条指令
   const action = entry.notice === 'canvas_unavailable' ? 'retry' : failureAction(code, entry.failure?.params)
   const store = useChangePlanStore.getState

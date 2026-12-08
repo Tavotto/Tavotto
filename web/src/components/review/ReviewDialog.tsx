@@ -17,7 +17,9 @@ import { useReviewStore } from '@/store/reviewStore'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
-import type { ReviewShareSummary } from '@/lib/api'
+import { reviewDriftImageUrl, type ReviewShareSummary } from '@/lib/api'
+import { SourceDiffersChoice } from '../changePlan/SourceDiffersChoice'
+import { cp } from '../changePlan/changePlanModel'
 import type { PanelObject } from '@/types/document'
 import { expiryShort, failureText, rs, versionWhen } from './reviewText'
 
@@ -219,6 +221,17 @@ export function ReviewDialog() {
     )
   } else if (s.picker) {
     body = <Picker onClose={close} />
+  } else if (s.sourceDiffers) {
+    // 图文件与脚本当前的输出对不上：没发，给用户选（与改图方案同一张选择卡）
+    body = (
+      <SourceDiffersChoice
+        fileSrc={reviewDriftImageUrl('file')}
+        scriptSrc={reviewDriftImageUrl('script')}
+        useLabel={cp('sourceDiffers.useScriptShare')}
+        onUseScript={() => void s.useSourceScript()}
+        onRecheck={() => void s.recheckSource()}
+      />
+    )
   } else if (share) {
     body = (
       <div className="flex flex-col gap-3">
