@@ -259,17 +259,17 @@ describe('关掉时本地的整理会话', () => {
     expect(q('[data-data-prepare]')).toBeNull()
   })
 
-  it('第二道保险：整理不可用时即使本地还留着会话，发送钮、输入框与点选项都是禁用的', async () => {
+  it('第二道保险：整理不可用时即使本地还留着会话，没写字时发送钮禁用；输入框仍可输入（发送会打开「连接 AI」，见 prepareNoConnection）', async () => {
     await mount(true)
     seedSession({ state: 'ready', has_result: true })
     usePrepareStore.setState({ probed: { pj: 'pa', ok: false } })
     await flush()
     expect(q('[data-data-prepare]')).not.toBeNull()
     expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(true)
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.disabled).toBe(true)
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.disabled).toBe(false)
   })
 
-  it('第二道保险：已经敲了字、随后整理变得不可用：发送钮禁用、提交也发不出', async () => {
+  it('第二道保险：已经敲了字、随后整理变得不可用：提交什么也发不出去（改为打开「连接 AI」），字保留', async () => {
     await mount(true)
     seedSession({ state: 'ready', has_result: true })
     await flush()
@@ -281,10 +281,10 @@ describe('关掉时本地的整理会话', () => {
     expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(false)
     usePrepareStore.setState({ probed: { pj: 'pa', ok: false } })
     await flush()
-    expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(true)
     await act(async () => { q<HTMLTextAreaElement>('[data-prepare-input]')!.form!.requestSubmit() })
     await flush()
     expect(start).not.toHaveBeenCalled()
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.value).toBe('再改一下')
   })
 
   it('第二道保险：在等回复且带选项时，选项按钮也是禁用的、点了不发', async () => {

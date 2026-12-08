@@ -16,6 +16,7 @@ import '@/lib/dataFigureHost' // 注册宿主（开抽屉 / 刷新 / 打开并�
 import { overviewKeyOf, useDataFigureStore } from '@/store/dataFigureStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useDataBatchStore } from '@/store/dataBatchStore'
+import { usePrepareStore } from '@/store/dataPrepareStore'
 import { DrawerHeaderActions } from '../left/DrawerHeader'
 import { withOverview } from '@/lib/dataFigure'
 import { DataBatchActions } from './DataBatchActions'
@@ -143,6 +144,8 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
           b.clearSelection()
           b.setAnchor(ref)
           useDataFigureStore.getState().select(ref)
+          // 文件名属于「原始内容只是中间量」的格式（轨迹、日志……）：整理可用时直接让 AI 写分析脚本（ADR 0215 修订 2026-12-07）
+          void usePrepareStore.getState().autoStart(ref.path, 'pick')
         }}
         onFocusRow={(ref) => {
           // 临时标签激活着：方向键走到哪个文件，标签就换成哪个（像访达的快速查看）；出图中不动

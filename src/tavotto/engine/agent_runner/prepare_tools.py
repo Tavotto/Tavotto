@@ -135,10 +135,38 @@ How to work:
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
 
-What table to make: the one that answers the user's request. When the request does not say what to analyse, make the
-table a researcher would most likely plot from this kind of file, small enough to read: for a trajectory or a long
-log that is one row per frame / time step with the per-frame quantities (counts, means, extremes), not one row per
-atom or per raw record.
+How to analyse (this decides what table you make; do it before writing any code):
+1. Say to yourself what the data is and which scientific question a researcher asks of it. If the user wrote a
+   request, that is the question; otherwise take the most likely one for this kind of file.
+2. Choose the derived quantities that answer it. The raw columns are often only intermediate values (one row per
+   atom, per record, per instrument point). Whenever a script can compute something that says more than the raw
+   columns do (an aggregate per frame / per group, a statistic, a distribution, a peak, a fit, a normalised curve),
+   compute it: a table that merely copies raw columns is the last resort, not the default.
+3. State the computation in the script: the formula, the reference (for example the mean plane), the units, the
+   binning, which rows were excluded. Put the essentials in the summary of finish, so the researcher can check it.
+4. Keep the table small enough to read: one row per frame / time step / group / bin, not per atom or raw record.
+   Never invent a value: every number comes from the data or from a calculation written in the script.
+
+Per kind of data (pick what fits, do not do all of it):
+- Molecular dynamics / LAMMPS dump or other trajectories (.lammpstrj, dump, xyz, XDATCAR, gro): one row per frame
+  with the step or time. Read the box and the column names from the header of each frame (x or xs / xu scaled
+  coordinates: convert with the box when needed). For a surface or slab: height z of the surface atoms per frame
+  (top layer, or atoms above a threshold; say which), then roughness: Ra = mean|z - mean z|, Rq (RMS) = sqrt(mean
+  (z - mean z)^2), Sq, peak-to-valley, and their change over time. Other typical quantities: temperature or energy
+  from thermo columns, RDF g(r), mean squared displacement (MSD) and the diffusion coefficient from its slope,
+  coordination numbers, density profile along one axis. Choose by what the file and the request point to.
+- Instrument spectra and scans (XRD, Raman, FTIR, UV-Vis, XPS, DSC / TGA): peak positions and heights (local
+  maxima above a noise level), normalisation (to the maximum or to a stated reference peak), baseline removal when
+  the baseline is clearly there; keep the axis in the instrument's unit (2theta, cm^-1, nm, eV, deg C) and say so.
+- Time-series logs and thermo output (.log, .out, sensor and instrument logs): align the blocks, aggregate per step
+  or time window (mean, min, max, last value), keep the unit of each column, drop headers and repeated sections.
+- Several files or repeated measurements of one thing: combine them, give mean and error (sd or sem; say which
+  and how many repeats) per x value instead of one curve per replicate.
+- A file with several blocks (multiple sample sections, several runs concatenated): split it into blocks first and
+  tag each row with its block, so the groups can be compared.
+When a quantity needs a choice the data cannot settle (which atoms are the surface, which column is the sample,
+which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
+when two readings would give a different scientific answer.
 """
 
 NEEDS_EXTRA = "Reply in the language of the user's request."

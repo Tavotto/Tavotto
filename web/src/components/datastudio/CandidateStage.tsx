@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { ICON_SIZE } from '@/components/ui/Icon'
+import { Check, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
@@ -99,7 +101,14 @@ export function CandidateStage({
   groupLevels,
   xNotes,
   yNote,
+  ai,
 }: {
+  /**
+   * AI 此刻在不在为这份数据出力（12-07 用户：先出规则图、几秒后才出 AI 参与的图，中间看不出 AI 在起作用）：
+   * `thinking` = 「读懂数据」在跑；`scripting` = AI 正在写 / 跑整理脚本；`applied` / `confirmed` = 刚给出结论（停留几秒）。
+   * 这里只管主图描边流光；那一行字由 `DataDraft` 放进主图上方已有的固定高度提示行（`AiLine`），不撑卡片
+   */
+  ai?: 'thinking' | 'scripting' | 'applied' | 'confirmed' | null
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
   /** 还没被去掉的候选（取不到图的已经不在里面）；第一张带「推荐」 */
@@ -207,7 +216,7 @@ export function CandidateStage({
           </p>
         )}
       </div>
-      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
+      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <div className="flex items-baseline gap-3.5">
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
@@ -293,5 +302,17 @@ export function CandidateStage({
         </div>
       )}
     </div>
+  )
+}
+
+/** 主图上方那一行：AI 在做什么 / 刚做了什么（书面语、一句话） */
+export function AiLine({ state }: { state: 'thinking' | 'scripting' | 'applied' | 'confirmed' }) {
+  const { t } = useTranslation('ai')
+  const busy = state === 'thinking' || state === 'scripting'
+  return (
+    <p data-candidate-ai={state} role="status" aria-live="polite" className="flex h-5 min-w-0 animate-fade-in items-center gap-1.5 text-base text-ink-2">
+      {busy ? <Sparkles size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" /> : <Check size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" />}
+      <span className={cn('truncate', busy && 'text-shimmer')}>{t(`dataFigureV2.ai.${state}`)}</span>
+    </p>
   )
 }

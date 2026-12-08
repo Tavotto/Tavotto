@@ -6910,6 +6910,8 @@ export interface AiDataUnderstanding {
   header_rows?: Record<string, number>
   roles?: { column: string; role: string }[]
   dropped?: number
+  /** 模型判「写脚本能得到更深结果」（ADR 0215 修订 2026-12-07）；没有这个键 = 不建议（旧缓存 / 旧后端同） */
+  script?: { recommended: boolean; reason_code: string }
   reason?: string
 }
 
