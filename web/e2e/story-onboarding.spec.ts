@@ -318,8 +318,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
         return { by: w?.dataset.revealBy ?? '-', ms: w?.dataset.revealMs ?? '-', stageFirstMs: w?.dataset.stageFirstMs ?? '-' }
       })
       const trail = `露出之后：缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}；露出原因 ${reveal.by}，换组起点到露出 ${reveal.ms} ms，舞台首次报到 ${reveal.stageFirstMs} ms`
-      // 发散的兜底：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
-      expect([...new Set(zs.filter((z) => z < 100 || z > 200))], trail).toEqual([])
+      // 露出原因只能是两种：舞台报了落定（settled）或外层兜底到点（cap）。读到别的值或缺失 = 诊断属性坏了，看护失效，判失败
+      expect(['settled', 'cap'], `露出原因读不到或不认识：${trail}`).toContain(reveal.by)
       // 露出之后不再变：缩放、图宽与最终值偏差超过 5% 的帧数为 0
       const lastZ = zs.at(-1)!
       const lastW = ws.at(-1)!
@@ -333,6 +333,17 @@ for (const motion of ['no-preference', 'reduce'] as const) {
         for (const s of shots) await testInfo.attach(`露出后 ${s.at}ms.png`, { body: s.png, contentType: 'image/png' })
         console.log(`[精修站露出之后取景] ${trail}\n` + detail.slice(-80).map((l) => { const t = Number(l.split(' ')[0]); return `  ${t - vis!}ms ${l.slice(l.indexOf(' ') + 1)}` }).join('\n'))
       }
+      // 取舍（用户 2026-12-08 选「乙」，#2614）：外层换组的兜底露出（`SWAP_MAX_MS` = 4 s）保留。很慢的机器（共享 CI、降速）上舞台来不及落定、
+      // 兜底先到点时，露出之后取景再缩一次是已接受的结果——露出原因是 cap 时只记不判（annotation + `[reveal-cap]` 行，可 grep 统计频率）；
+      // 露出原因是 settled 时仍严格：露出之后缩放与图宽都不再变
+      if (reveal.by === 'cap') {
+        const description = `起点到露出 ${reveal.ms} ms；舞台首次报到 ${reveal.stageFirstMs} ms；缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}${drift ? '（露出后又变了）' : ''}`
+        testInfo.annotations.push({ type: 'reveal-cap', description })
+        console.log(`[reveal-cap] ${description}`)
+        return
+      }
+      // 发散的兜底（只对 settled 判；cap 露出时舞台可能还在更早的 303% 档）：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
+      expect([...new Set(zs.filter((z) => z < 100 || z > 200))], trail).toEqual([])
       expect(zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length, trail).toBe(0)
       expect(ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length, trail).toBe(0)
     })
