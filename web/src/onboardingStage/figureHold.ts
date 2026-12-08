@@ -19,6 +19,21 @@ export const HOLD_MAX_MS = 20_000
  */
 export const HOLD_QUIET_MS = 800
 
+/** 此刻还钉着的那几份的「按原图当前位置重摆」；`replaceFigureHolds` 逐个调 */
+const activePlacers = new Set<() => void>()
+
+/**
+ * 现在就把所有钉住的那一帧按原图此刻的外框重摆一次（同步）。外层据「取景放好了」露出舞台之前调：钉住那一帧平时只在 rAF 里
+ * 跟位置，舞台窗口被遮着 / 刷新慢时（Windows 打包版 WebKit 上约 300ms）rAF 不跑，露出的头几帧盖着的还是换源那一刻的外框
+ * （图宽 916 → 430，issue #2614），用户看到旧大小的一张图缩一下。
+ */
+export function replaceFigureHolds(): void {
+  for (const place of [...activePlacers]) place()
+}
+
+/** rAF 之外的兜底：钉住期间每隔这么久（毫秒）用计时器再摆一次（计时器不受 rAF 节流 / 暂停影响） */
+export const HOLD_PLACE_INTERVAL_MS = 50
+
 function displayOf(panelId: string): HTMLElement | null {
   const obj = document.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(panelId)}"]`)
   return obj?.querySelector<HTMLElement>('[data-display]') ?? null
@@ -68,6 +83,8 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
     Object.assign(clone.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${w ? r.width / w : 1})` })
   }
   place()
+  activePlacers.add(place)
+  const placeTimer = window.setInterval(place, HOLD_PLACE_INTERVAL_MS)
 
   let done = false
   const started = Date.now()
@@ -77,6 +94,8 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
     if (done) return
     done = true
     cancelAnimationFrame(raf)
+    window.clearInterval(placeTimer)
+    activePlacers.delete(place)
     overlay.remove()
   }
   const tick = () => {

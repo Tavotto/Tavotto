@@ -10,6 +10,7 @@
  * 精修之后几站（助手 / 连接 AI / 导出 / 收尾）沿用同一份目标。
  */
 import { useViewportStore } from '@/store/viewportStore'
+import { replaceFigureHolds } from './figureHold'
 
 export interface Box {
   left: number
@@ -170,7 +171,7 @@ export function frameWhenSettled(
   }
 }
 
-/** 写下的取景最多等这么久排进画面（毫秒）：到点照常回调（宁可露出，也不一直遮着；外层换组的遮挡上限 1.6 s 另算） */
+/** 写下的取景最多等这么久排进画面（毫秒）：到点照常回调（宁可露出，也不一直遮着；外层换组的遮挡上限 `SWAP_MAX_MS` 另算） */
 export const LAND_MAX_MS = 1000
 
 /**
@@ -186,6 +187,8 @@ export function whenLanded(zoom: number, done: () => void, maxMs = LAND_MAX_MS):
     fired = true
     cancelAnimationFrame(raf)
     window.clearTimeout(cap)
+    // 外层收到就露出舞台：先把钉住的那一帧摆到排好的外框上（rAF 在被遮着的窗口里不跑，见 `replaceFigureHolds`）
+    replaceFigureHolds()
     done()
   }
   const tick = () => {

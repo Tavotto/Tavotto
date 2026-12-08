@@ -3,7 +3,7 @@
  * 停一两秒再变回图。钉住期间盖着上一帧；新图源画出来（连着两帧）才撤；没有可钉的图时什么都不做；等太久照样撤。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { figureShown, HOLD_ATTR, HOLD_MAX_MS, HOLD_QUIET_MS, holdFigure } from './figureHold'
+import { figureShown, HOLD_ATTR, HOLD_MAX_MS, HOLD_QUIET_MS, holdFigure, replaceFigureHolds } from './figureHold'
 
 const overlay = () => document.querySelector(`[${HOLD_ATTR}]`)
 
@@ -121,5 +121,21 @@ describe('figureHold', () => {
     expect(figureShown('p1')).toBe(true)
     ;(document.querySelector('[data-display]')!.firstElementChild as HTMLElement).style.opacity = '0'
     expect(figureShown('p1')).toBe(false)
+  })
+
+  it('rAF 不跑的时候（舞台窗口被遮着）也能同步重摆：外层露出舞台之前调 replaceFigureHolds，钉住那一帧就在原图此刻的外框上（issue #2614）', () => {
+    panel('p1', 'svg', 'snapshot')
+    const display = document.querySelector<HTMLElement>('[data-object-id="p1"] [data-display]')!
+    let width = 916
+    display.getBoundingClientRect = () => ({ left: 100, top: 195, width, height: width * 0.75, right: 100 + width, bottom: 195 + width * 0.75, x: 100, y: 195, toJSON: () => ({}) })
+    const release = holdFigure('p1')
+    expect((overlay() as HTMLElement).style.width).toBe('916px')
+    width = 430 // 原图排版换了；没有任何 rAF 推进
+    replaceFigureHolds()
+    expect((overlay() as HTMLElement).style.width).toBe('430px')
+    release()
+    width = 300
+    replaceFigureHolds() // 撤掉之后不再摆
+    expect(overlay()).toBeNull()
   })
 })
