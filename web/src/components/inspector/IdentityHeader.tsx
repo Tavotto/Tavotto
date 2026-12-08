@@ -289,7 +289,7 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
   const groupTitle =
     units.length === 1 && isGroupKey(units[0])
       ? groupNameOf(allObjects, gidOfKey(units[0])) ||
-        translate('groupLabel', { ns: 'workspace', count: objs.length })
+        translate('layerTree.groupLabel', { ns: 'workspace', count: objs.length })
       : null
   const title = one
     ? oneKind && !one.name

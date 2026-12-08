@@ -231,7 +231,7 @@ describe('选区恰好是一个组（QA 1207 P2-3）', () => {
       ['t1', 'a1'],
     )
     await mount()
-    expect(title()).toBe(t('groupLabel', { ns: 'workspace', count: 2 }))
+    expect(title()).toBe('组 · 2 个对象')
     expect(title()).not.toContain('已选')
     await act(async () => {
       useDocumentStore.getState().commit(literal('命名'), (d) => {
