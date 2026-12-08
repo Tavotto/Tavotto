@@ -213,7 +213,7 @@ export default interface Resources {
       "sourceDiffers": {
         "file": "图文件",
         "recheck": "我已运行脚本，重新检查",
-        "recheckTitle": "在你自己的环境里运行脚本更新图文件后，再比对一次",
+        "recheckTitle": "再次运行脚本以更新图文件比对",
         "script": "脚本输出",
         "title": "图文件与脚本当前的输出不一致",
         "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张",
