@@ -117,3 +117,12 @@ codex-plugin/mcp/launch.cmd text eol=lf
 
 # 评测集外来风格参考图：provenance 里记了 svg 原始字节的 sha256，Windows 检出转 CRLF 会让哈希对不上（#2427 合并组 windows-latest 14）
 scripts/eval/harness/foreign/*.svg -text
+
+# 引导舞台模板（src/tavotto/resources/onboarding_stage/）随包发出，旁边的记录逐字节核对它们：
+#   · figure_snapshots/ 里 svg / pdf 快照 blob 的 size_bytes 与 bytes_sha256（svgstore._durable_bytes
+#     量的是磁盘字节，对不上就抛 ValueError「unsafe or changed durable Figure snapshot blob」）；
+#   · 各模板 tavotto_registry.json 里脚本的 sha256。
+# Windows 检出时 autocrlf 把 svg 换成 CRLF、个别 pdf 也被换（比记录多 1 字节），打出来的模板就对不上，
+# 引导副本拿不到导出级 SVG 快照（#2667）。整棵树都不许被换行转换。
+# 看护：tests/test_windows_regressions.py 的 test_shipped_resources_with_recorded_bytes_are_not_text_converted
+src/tavotto/resources/onboarding_stage/** -text
