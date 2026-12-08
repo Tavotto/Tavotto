@@ -10040,11 +10040,9 @@ def _review_off():
     return _review_error(engine_reviewshare.ReviewError("disabled", 404))
 
 
-def _review_render(target: dict, render: dict, long_edge: int):
-    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
-
-    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
-    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, list]:
+    """分享要出的那张图的导出请求：`(kind, seg, spec, long_mm, panels)`。出图回调与分享对话框的预览共用这一处。
+    `panels` = 要做基线核对的面板 `(图 id, overrides)`。"""
     pdfbackend.selected()
     kind = target["kind"]
     if kind == "figure":
@@ -10067,8 +10065,6 @@ def _review_render(target: dict, render: dict, long_edge: int):
             ],
         }
         spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": export_seg}
-    # 基线核对（画面 = 磁盘上的静态图文件，元素表 = 脚本热会话；脚本改过没重跑时两者是两张图，网页上的框就对不上）：
-    # 对不上就让用户选，选「按脚本当前输出」的面板由脚本现画——画面与元素表同一份；比不了的照旧发
     if kind == "figure":
         panels = [(str(seg.get("figure_id") or ""), seg.get("overrides") or [])]
     else:
@@ -10080,6 +10076,17 @@ def _review_render(target: dict, render: dict, long_edge: int):
             and not o.get("hidden")
             and isinstance(o.get("id"), str)
         ]
+    return kind, seg, spec, long_mm, panels
+
+
+def _review_render(target: dict, render: dict, long_edge: int):
+    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
+
+    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
+    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+    kind, seg, spec, long_mm, panels = _review_spec(target, render)
+    # 基线核对（画面 = 磁盘上的静态图文件，元素表 = 脚本热会话；脚本改过没重跑时两者是两张图，网页上的框就对不上）：
+    # 对不上就让用户选，选「按脚本当前输出」的面板由脚本现画——画面与元素表同一份；比不了的照旧发
     rerender = _review_source_check([p for p in panels if p[0]])
     # 元素表先取（它把热会话建起来），随后现画的面板由**同一个热会话**出图
     held: dict = {}
@@ -10305,6 +10312,40 @@ def api_review_drift_image(which: str):
     data = engine_reviewshare.drift_image(which) if which in ("file", "script") else None
     if data is None:
         return _review_off()
+    resp = send_file(io.BytesIO(data), mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+#: 分享对话框预览图的长边（px）：只是给人看的缩略大图，不是上传的那张
+_REVIEW_PREVIEW_EDGE = 960
+
+
+@app.post("/api/review/preview")
+def api_review_preview():
+    """分享对话框的预览：**用户在对话框里看到的必须是实际发出去的那张**。
+
+    面板是静态图文件 + 挂着脚本、且这一对已被用户确认过「按脚本当前输出」时，分享会由脚本现画（见 `_review_render`），
+    而对话框默认画的是画布里那张旧图文件——两者就不一样了。这时回脚本现画的 PNG（与分享同一条出图路径）；
+    没有这种面板（或没确认过——真发时会先给选择卡）回 204，前端照旧画画布里的那张。只看「已确认」的，不渲脚本、不比像素。"""
+    if not engine_reviewshare.enabled():
+        return _review_off()
+    body = _review_body()
+    try:
+        target = engine_reviewshare._clean_target(body.get("target"))
+        render = body.get("render")
+        if not isinstance(render, dict):
+            return _review_json({"ok": False, "error": "render_required"}, 422)
+        kind, _seg, spec, long_mm, panels = _review_spec(target, render)
+        rerender = _review_source_check([p for p in panels if p[0]], accepted_only=True)
+        if not rerender:
+            return ("", 204, {"Cache-Control": "no-store"})
+        data, _job = _export_png_bytes(spec, long_mm, _REVIEW_PREVIEW_EDGE, rerender=rerender)
+    except engine_reviewshare.ReviewError as exc:
+        return _review_error(exc)
+    except Exception:  # noqa: BLE001 —— 预览只是辅助：出不来就让前端画画布里那张，不挡分享
+        LOG.info("分享预览: 出图失败", exc_info=True)
+        return ("", 204, {"Cache-Control": "no-store"})
     resp = send_file(io.BytesIO(data), mimetype="image/png")
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -15852,7 +15893,11 @@ def _baseline_probe(
         if key in engine_planbaseline.accepted(drift_dir):
             return {"state": "accepted"}
         script_png = render_script()
-        file_png = engine_planbaseline.file_png(path, pdfbackend.render_preview_png)
+        file_png = (
+            engine_planbaseline.file_png(path, pdfbackend.render_preview_png)
+            if script_png is not None
+            else None
+        )
         if script_png is None or file_png is None:
             LOG.info("修改方案基线核对: baseline_skip=render_failed")
             return None
@@ -15889,10 +15934,13 @@ def _change_plan_baseline_check(
     raise engine_changeplan.PlanFailure("change_plan_source_differs", params=probe["params"])
 
 
-def _review_source_check(panels: list[tuple[str, list]]) -> frozenset:
+def _review_source_check(
+    panels: list[tuple[str, list]], *, accepted_only: bool = False
+) -> frozenset:
     """审阅分享出图前的基线核对（同一个判据）：`panels` = 要出的面板 `(图 id, overrides)`。有编辑的面板不比（用户看到的是脚本重放）。
     → 用户已选「按脚本当前输出」的面板 id 集合（出图时这些图由脚本现画，画面与元素表同一份）；
-    有对不上又没确认过的 → `reviewshare.SourceDiffers`（界面给选择卡，选了再发）。比不了的照旧发（日志码 `baseline_skip`）。"""
+    有对不上又没确认过的 → `reviewshare.SourceDiffers`（界面给选择卡，选了再发）。比不了的照旧发（日志码 `baseline_skip`）。
+    `accepted_only`（分享对话框的预览用）：只回「已确认」的面板 id，不渲脚本、不比像素、不抛——没确认过的当作比不了。"""
     accept = engine_reviewshare.ACCEPT_SOURCE.get() or None
     rerender: set[str] = set()
     for fid, overrides in panels:
@@ -15916,7 +15964,9 @@ def _review_source_check(panels: list[tuple[str, list]]) -> frozenset:
             continue
         script_name = getattr(worker, "script_name", None)
         rev = engine_changeplan.script_revision(str(require_project()), script_name)
-        probe = _baseline_probe(fid, script_name, rev, render_script, accept)
+        probe = _baseline_probe(
+            fid, script_name, rev, (lambda: None) if accepted_only else render_script, accept
+        )
         if probe is None or probe["state"] == "ok":
             continue
         if probe["state"] == "accepted":

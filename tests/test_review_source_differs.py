@@ -180,3 +180,54 @@ def test_a_figure_whose_script_was_rerun_is_shared_as_before(stale_original):
     )  # 重跑：文件追上脚本
     out = m._review_render(TARGET, RENDER, 800)  # 不抛
     assert out.png and out.elements
+
+
+# --------------------------------------------------------------------------- 分享对话框的预览要和实际发出去的那张一致
+def _preview(m, render=RENDER):
+    return m.app.test_client().post(
+        "/api/review/preview", json={"target": TARGET, "render": render}
+    )
+
+
+@pytest.fixture
+def review_on(monkeypatch):
+    monkeypatch.setattr(reviewshare, "enabled", lambda: True)
+
+
+@real
+def test_dialog_preview_follows_the_accepted_script_output_not_the_stale_file(
+    stale_original, review_on
+):
+    """beta 实测：这一对已选过「按脚本当前输出」后，对话框里仍画旧图文件、上传的却是脚本现画的那张。"""
+    m, _figs = stale_original
+    # 没确认过：真发时会先给选择卡，预览不替它做主（204 = 前端照旧画画布里的那张），也不渲脚本
+    assert _preview(m).status_code == 204
+    with pytest.raises(reviewshare.SourceDiffers) as e:
+        m._review_render(TARGET, RENDER, 800)
+    key = planbaseline.pair_key(e.value.params["file"], e.value.params["script"])
+    token = reviewshare.ACCEPT_SOURCE.set(key)
+    try:
+        sent = m._review_render(TARGET, RENDER, 800)
+    finally:
+        reviewshare.ACCEPT_SOURCE.reset(token)
+    res = _preview(m)
+    assert res.status_code == 200 and res.mimetype == "image/png"
+    # 预览与实际上传的是同一幅画（脚本当前的版面：坐标轴底边 0.70），不是旧文件的
+    assert _axis_row(res.data) == pytest.approx(_axis_row(sent.png), abs=0.01)
+    assert _axis_row(res.data) == pytest.approx(0.70, abs=0.01)
+
+
+@real
+def test_dialog_preview_leaves_the_canvas_picture_alone_when_the_file_is_current(
+    stale_original, review_on
+):
+    m, figs = stale_original
+    subprocess.run([WORKER_PY, "fig.py"], cwd=figs, check=True, capture_output=True, timeout=300)
+    assert _preview(m).status_code == 204
+
+
+def test_dialog_preview_is_off_with_the_feature(monkeypatch):
+    from tavotto import app as m
+
+    monkeypatch.setattr(reviewshare, "enabled", lambda: False)
+    assert _preview(m).status_code == 404

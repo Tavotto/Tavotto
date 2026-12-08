@@ -11287,6 +11287,17 @@ export const shareReview = (target: ReviewTarget, title: string, note: string, r
     '/api/review/share',
     reviewPost({ target, title, note, render, line: currentReviewLine(), ...(accept ? { accept_source_differs: accept } : {}) }),
   )
+/**
+ * 分享对话框的预览：这一对（图文件 / 脚本）已被用户确认「按脚本当前输出」时，分享会由脚本现画——引擎回那张 PNG，
+ * 对话框就画它（用户看到的 = 实际发出去的）；没有这种面板、或出不来回 `null`，调用方照旧画画布里那张。
+ */
+export async function fetchReviewPreview(target: ReviewTarget, render: ReviewRender, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(
+    apiUrl('/api/review/preview'),
+    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, render }), signal }),
+  )
+  return res.status === 200 ? res.blob() : null
+}
 /** 「图文件与脚本当前的输出不一致」的两个短摘要（引擎失败时回的 `source_differs`，选「按脚本当前输出」时原样带回） */
 export interface SourceDiffersPair {
   file: string

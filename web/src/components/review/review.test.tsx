@@ -30,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   markReviewRead: vi.fn(),
   fetchReviewUnread: vi.fn(),
   fetchReviewChanged: vi.fn(),
+  fetchReviewPreview: vi.fn(),
   fetchPanels: vi.fn().mockResolvedValue({ figures_dir: '', panels: [] }),
   fetchReadiness: vi.fn().mockResolvedValue(null),
 }))
@@ -39,6 +40,7 @@ import {
   dismissReview,
   fetchReviewChanged,
   fetchReviewFor,
+  fetchReviewPreview,
   fetchReviewShare,
   fetchReviewStatus,
   markReviewRead,
@@ -175,6 +177,7 @@ beforeEach(async () => {
   vi.mocked(markReviewRead).mockResolvedValue({})
   vi.mocked(refreshReview).mockResolvedValue({ ok: true, unread: 0 })
   vi.mocked(fetchReviewChanged).mockResolvedValue({ changed: false })
+  vi.mocked(fetchReviewPreview).mockResolvedValue(null)
   useUiStore.setState({ rightTab: 'properties', rightOpen: true, status: null })
   resetStore()
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_review')
@@ -221,6 +224,31 @@ describe('分享弹窗三态', () => {
     expect(shareReview).not.toHaveBeenCalled()
     await click(q('[data-review-create]'))
     expect(shareReview).toHaveBeenCalledTimes(1)
+  })
+  it('预览 = 实际发出去的那张：引擎回了脚本现画的图（这一对已确认按脚本当前输出）就画它，没有（204）才画画布里那张', async () => {
+    const created = vi.fn(() => 'blob:sent-preview')
+    const revoked = vi.fn()
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked })
+    resetStore({ dialogOpen: true })
+    vi.mocked(fetchReviewPreview).mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+    await render(<ReviewDialog />)
+    expect(fetchReviewPreview).toHaveBeenCalledTimes(1)
+    expect(q<HTMLImageElement>('[data-review-thumb-sent]')?.getAttribute('src')).toBe('blob:sent-preview')
+    // 引擎说没有（204 → null）：回到画布里那张，并放掉上一个 object URL
+    vi.mocked(fetchReviewPreview).mockResolvedValue(null)
+    await act(async () => {
+      useDocumentStore.setState({ doc: { ...useDocumentStore.getState().doc } })
+    })
+    expect(q('[data-review-thumb-sent]')).toBeNull()
+    expect(q('[data-review-thumb]')).not.toBeNull()
+    expect(revoked).toHaveBeenCalledWith('blob:sent-preview')
+  })
+  it('预览请求失败不影响弹窗：照旧画画布里那张', async () => {
+    resetStore({ dialogOpen: true })
+    vi.mocked(fetchReviewPreview).mockRejectedValue(new Error('offline'))
+    await render(<ReviewDialog />)
+    expect(q('[data-review-thumb-sent]')).toBeNull()
+    expect(q('[data-review-create]')).not.toBeNull()
   })
   it('Pro 在线期内（令牌带 review-plus）页脚写每天 20 个；过了在线期（perpetual）照免费写 1 个', async () => {
     const { useLicenseStore } = await import('@/store/licenseStore')
