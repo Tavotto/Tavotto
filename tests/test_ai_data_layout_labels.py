@@ -192,9 +192,9 @@ NO_COMMON = [  # 同一个单位（ns），但没有共同的量名：退到逐�
     [(UNITLESS, False), (UNITLESS, True), (NO_COMMON, False)],
     ids=["unitless", "unitless-with-journal-spec", "same-unit-no-common-name"],
 )
-def test_listed_axis_titles_are_wrapped_or_shrunk_never_cut(tmp_path, cols, spec):
-    """② 找不到共同量名（没有单位、或同单位但没有共同的词；不同单位的列画不到一根轴上，`multi_y_ok`）：还是逐列罗列，
-    但放不下就折行、再退字号，整个在画布里，三个列名一个不少。"""
+def test_unshared_multi_y_axis_title_is_left_empty(tmp_path, cols, spec):
+    """② 找不到共同量名（没有单位、或同单位但没有共同的词；不同单位的列画不到一根轴上，`multi_y_ok`）：纵轴标题留空，
+    不再把列名罗列在竖着的标题上；各系列由图例命名。"""
     kw = {}
     if spec:
         from tests.test_ai_data_spec import NATURE_LIKE, journal_spec
@@ -208,13 +208,9 @@ def test_listed_axis_titles_are_wrapped_or_shrunk_never_cut(tmp_path, cols, spec
         **kw,
     )
     m = _measure(scripts["line_points"], tmp_path)
-    text = m["ylabel"]
-    flat = text.replace("\n", "")
-    assert all(adf.axis_label(c) in flat for c in cols), text
-    assert _ylabel_fits(m), m
-    assert "\n" in text or m["ylabel_size"] < 9.0  # 一行放不下才动：折了行或退了字号
-    if "\n" in text:
-        assert m["ylabel_spacing"] == 1.18  # 多行竖排标题的行距
+    # 2026-12-08：找不到共同量名时纵轴标题留空（每个系列叫什么在图例里），不再逐列罗列；图例里三个列名一个不少
+    assert m["ylabel"] == "", m
+    assert _ylabel_inside(m), m
 
 
 def test_a_single_very_long_column_name_is_wrapped_not_cut(tmp_path):
@@ -244,8 +240,8 @@ def test_wrapping_keeps_the_spaces_between_words_on_the_same_line(tmp_path):
     assert any(" " in line for line in m["ylabel"].split("\n"))  # 确实有一行放了不止一个词
 
 
-def test_wrapping_a_list_of_columns_keeps_the_comma_and_space_between_them(tmp_path):
-    """几列罗列的标题在逗号处折：两列落在同一行时仍是「a, b」，不是「a,b」。"""
+def test_several_unshared_columns_leave_the_axis_title_empty_and_name_them_in_the_legend(tmp_path):
+    """几列没有共同量名：纵轴标题留空（2026-12-08），列名全部写在图例里。"""
     cols = ["alpha_signal", "beta_signal", "gamma_signal", "delta_signal", "epsilon_signal"]
     scripts = _scripts(
         tmp_path,
@@ -253,9 +249,11 @@ def test_wrapping_a_list_of_columns_keeps_the_comma_and_space_between_them(tmp_p
         _trend_rows(len(cols)),
         answers={"y": cols, "x": "time_fs"},
     )
-    m = _measure(scripts["line_points"], tmp_path)
-    assert " ".join(m["ylabel"].split()) == ", ".join(cols), m
-    assert ",\n" in m["ylabel"] or "\n" not in m["ylabel"]  # 折在逗号之后
+    script = scripts["line_points"]
+    assert "YLABEL = ''" in script.read_text(encoding="utf-8")
+    text = script.read_text(encoding="utf-8")
+    assert all(adf.axis_label(c) in text for c in cols)  # 列名在 YLABELS（图例）里
+    assert _measure(script, tmp_path)["ylabel"] == ""
 
 
 def test_a_label_that_fits_is_left_alone(tmp_path):
@@ -518,9 +516,9 @@ def test_numeric_axes_are_never_turned():
 def test_counter_proof_disabling_the_fitters_makes_the_overflow_visible(tmp_path, monkeypatch):
     """反证：同样的数据，公共模块里这两个函数不做事时，纵轴标题伸出画布、类别名相碰——所以上面几条用例量的东西是真的。
     做法：把这两个函数在**子进程跑的公共模块源码**里换成 `return False`（改父进程里的函数没用，脚本 import 的是落盘的那份）。"""
-    cols = UNITLESS
+    name = "potential_energy_per_atom_in_the_titanium_carbide_slab_kcal_per_mol"
     scripts = _scripts(
-        tmp_path, ["time_fs", *cols], _trend_rows(3), answers={"y": cols, "x": "time_fs"}
+        tmp_path, ["time_fs", name], _trend_rows(1), answers={"y": name, "x": "time_fs"}
     )
     script = scripts["line_points"]
     assert _ylabel_inside(_measure(script, tmp_path))

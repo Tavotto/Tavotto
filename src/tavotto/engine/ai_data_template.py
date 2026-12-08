@@ -2423,10 +2423,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     )
     multi = len(recipe.y) > 1
     ylabel = (
-        (
-            adf.shared_axis_label(recipe.y)
-            or ", ".join(adf.axis_label(c, entry.summary) for c in recipe.y)
-        )
+        # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
+        (adf.shared_axis_label(recipe.y) or "")
         if multi
         else adf.axis_label(recipe.y[0], entry.summary)
     )
@@ -2685,9 +2683,11 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     large = entry.summary.large is not None
     if large:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
-    # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则逐列罗列，放不下时脚本里的 `fit_fonts` 折行 / 退字号
-    ylabel = adf.shared_axis_label(recipe.y) or ", ".join(
-        adf.axis_label(y, entry.summary) for y in recipe.y
+    # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则轴标题留空（2026-12-08：不再逐列罗列）
+    ylabel = (
+        (adf.shared_axis_label(recipe.y) or "")
+        if len(recipe.y) > 1
+        else adf.axis_label(recipe.y[0], entry.summary)
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]

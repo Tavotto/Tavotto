@@ -3873,8 +3873,10 @@ def render_script(summary: DataSummary, mapping: Mapping, *, data_rel: str, stem
         ensure_ascii=True,
         sort_keys=True,
     )
-    # 多系列：y 轴标题列出各列（单位各自取自列名），图例给每条线的 label；不编一个「value」出来
-    ylabel = ", ".join(axis_label(y) for y in mapping.ys)
+    # 多系列：y 轴标题只在有共同量名 + 单位时写，否则留空（图例给每条线的 label）；不编一个「value」出来
+    ylabel = (
+        (shared_axis_label(mapping.ys) or "") if len(mapping.ys) > 1 else axis_label(mapping.ys[0])
+    )
     return _TEMPLATE.format(
         source=source,
         data_rel=data_rel,
