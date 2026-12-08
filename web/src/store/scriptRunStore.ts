@@ -116,7 +116,19 @@ export const isBusyPhase = (phase: ScriptRunPhase): boolean =>
  * 实际入口，此前只给文案与「复制诊断」。
  */
 export const needsNative = (state: ScriptRunState | undefined): boolean =>
-  !!state && state.error?.install_route !== 'unsupported_platform' && ['missing_dependency', 'timeout', 'failed'].includes(state.phase)
+  !!state &&
+  state.error?.install_route !== 'unsupported_platform' &&
+  !isScriptCodeError(state) &&
+  ['missing_dependency', 'timeout', 'failed'].includes(state.phase)
+
+/**
+ * 用户代码自己抛的异常（后端 `worker_code === 'script_error'`，`engine/probe.py`）：问题在脚本里，不在环境里——
+ * 出路是改脚本（「需要修复」），不是换渲染环境。其它底层码（写入绊线、会话崩溃……）与缺失该码的老后端不算。
+ */
+export const isScriptCodeError = (state: ScriptRunState | undefined): boolean =>
+  state?.phase === 'failed' &&
+  state.error?.code === 'script_probe_failed' &&
+  state.error.params?.worker_code === 'script_error'
 
 const PHASE_BY_CODE: Record<string, ScriptRunPhase> = {
   missing_dependency: 'missing_dependency',
