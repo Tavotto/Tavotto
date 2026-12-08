@@ -154,10 +154,12 @@ export function ConnectAiBody({
           </>
           )
         )}
-        {/* 外发说明（ADR 0223 §4.3，维护者批准原文，两句都放）：随列表滚动的两段灰字，不占固定高度 */}
+        {/* 外发说明（ADR 0223 §4.3 两句 + ADR 0235 §十 两句，维护者批准原文，都放）：随列表滚动的两段灰字，不占固定高度 */}
         <div data-connect-outbound className="mt-[18px] space-y-2 border-t border-border pb-5 pt-3.5 text-xs leading-[1.6] text-ink-3">
           <p>{cx('outbound.reference')}</p>
           <p>{cx('outbound.drawing')}</p>
+          <p>{cx('outbound.arrange')}</p>
+          <p>{cx('outbound.arrangeImage')}</p>
         </div>
       </div>
     </>

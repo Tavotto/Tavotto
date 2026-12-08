@@ -88,6 +88,8 @@ export interface PlanRequest {
   previousTurn?: PreviousTurn
   /** `todos`：回答下方的按钮「把这些建议写成待办」——不带用户的话，用 `previousTurn`（那段回答）让模型整理成待办（ADR 0214） */
   intent?: 'todos'
+  /** 画布级请求（ADR 0235）扇出来的卡：用户在整张画布上说的原话（一批卡顶上的气泡用它；`instruction` 是发给这张图的那条） */
+  canvasInstruction?: string
   /** 卡上 / 气泡里显示的原话（发给后端的 `instruction` 可能带了「图内已改好的部分」交接说明；缺省 = `instruction`） */
   display?: string
 }
@@ -336,6 +338,7 @@ export const isTodoPlan = (e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): boolea
 
 /** 这条待办现在是不是勾着（图内待办 = 它那一组没被取消勾选；脚本待办看 `todoOff`） */
 export function todoChecked(e: Pick<PlanEntry, 'unchecked' | 'todoOff'>, t: ChangePlanTodo): boolean {
+  if (t.kind === 'layout') return false // 版面建议只是提示，不参与勾选与执行（ADR 0235）
   return t.kind === 'figure' ? !(t.group_key && e.unchecked[t.group_key]) : !e.todoOff?.[t.key]
 }
 
@@ -452,6 +455,11 @@ interface ChangePlanState {
     req: { instruction: string; target?: string; previousTurn?: PreviousTurn },
     fallback: ScriptFallback,
   ) => Promise<string | null | Fallthrough>
+  /**
+   * 画布级请求（ADR 0235）扇出的一张图：同样是助手来源的单图方案请求，但**只发这一份**——不落回「脚本方案」那条路
+   * （一次最多几张图，不能同时起一串改脚本的 Agent）；这条路不适用时留一张失败卡（`fallback` 给「改脚本」的后路，用户逐张点）。→ 卡的键 / 没发出去 null
+   */
+  requestFromCanvas: (panelId: string, req: PlanRequest, fallback?: ScriptFallback) => Promise<string | null>
   /** 发现的 Agent 建议卡入列（同一份方案只入一次；用户收起过的不再入）。→ 是否入了 */
   addAgentEntry: (e: PlanEntry) => boolean
   /** 把这条助手指令交给现有的改脚本路径（`aiStore.start`）：「改脚本做剩下的」/ 全部都要改脚本时自动续走 / 失败后的「改脚本做」 */
@@ -788,13 +796,15 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       // 助手来源：整条指令都要改脚本（没有一处图内修改、没有别的原因）= 不算失败，接着走现有的改脚本路径
       // 助手来源：整条都不是改图的要求（聊天 / 提问）= 不出卡，悄悄交给普通助手对话（不走脚本方案、不加交接句）
       // 有建议待办的方案（哪怕只有脚本待办、组为空）不走这两条：它就是一张待办卡（ADR 0214）
-      if (!todoPlan && e.from === 'assistant' && view.code === 'change_plan_empty' && allOutOfScope(plan)) {
+      // 画布级请求扇出来的卡（`request.canvasInstruction`）不自动续走：一次最多几张图，不能同时起一串改脚本的 Agent；落成「交给改脚本」的灰字，由用户逐张点
+      const fanned = !!e.request.batch && !!e.request.canvasInstruction
+      if (!todoPlan && !fanned && e.from === 'assistant' && view.code === 'change_plan_empty' && allOutOfScope(plan)) {
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         patch(key, { plan })
         void get().runScript(key)
         return
       }
-      if (!todoPlan && e.from === 'assistant' && view.code === 'change_plan_empty' && allNeedScript(plan)) {
+      if (!todoPlan && !fanned && e.from === 'assistant' && view.code === 'change_plan_empty' && allNeedScript(plan)) {
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         patch(key, { plan })
         void get().runScript(key)
@@ -1035,6 +1045,17 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         if (CONNECTION_UNUSABLE_CODES.has(out.code)) return out
         // 图内方案这条路不适用：先试脚本方案（Agent 在副本里改、看过再应用）；它也不适用才落回现有的直接改脚本（调用方发）
         return await start(panelId, { instruction: req.instruction, ...(req.target ? { target: req.target } : {}), mode: 'script' }, fallback, false)
+      } finally {
+        pending.delete(panelId)
+      }
+    },
+
+    requestFromCanvas: async (panelId, req, fallback) => {
+      if (panelBusy(panelId)) return null
+      pending.add(panelId)
+      try {
+        const out = await start(panelId, req, fallback, true)
+        return isFallthrough(out) ? null : out
       } finally {
         pending.delete(panelId)
       }

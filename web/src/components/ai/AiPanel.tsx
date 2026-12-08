@@ -77,6 +77,9 @@ import { ChangePlanTurn, useLatestReadyKey, usePanelPlanEntries } from '../chang
 import { useHasChangePlans } from '../changePlan/usePlanFigure'
 import { assistantUsesPlan, MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
 import { vectorSelectionOf } from '@/lib/vectorEdit'
+import { canvasTargetOf } from '@/lib/layoutArrange'
+import { useLayoutArrangeStore } from '@/store/layoutArrangeStore'
+import { LayoutArrangeTurn } from '../changePlan/LayoutArrangeTurn'
 import { runVectorEdit, setVectorAssistantHold } from '@/store/vectorPlanActions'
 import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { previousTurnOf } from '@/lib/previousTurn'
@@ -307,14 +310,15 @@ export function AssistantPanel() {
 }
 
 /** 没有目标时的空态；画布上有多张可编辑的图就列出名字，点一下选中那张 */
-function NoPanelState() {
+function NoPanelState({ canvas = false }: { canvas?: boolean }) {
   useTranslation('ai')
   const editable = useEditablePanels()
   if (editable.length < 2) return <EmptyState art="select" title={ai('panel.noPanelTitle')} />
   return (
     <div data-ai-no-panel className="flex min-h-full flex-col items-center justify-center pb-4">
       <div className="w-full">
-        <EmptyState art="select" title={ai('panel.noPanelTitle')} />
+        {/* 目标是整张画布时（输入框已可用）：同一个空态，标题多说一句整张画布也可以直接说；按名字点选单张图照旧 */}
+        <EmptyState art="select" title={ai(canvas ? 'panel.canvasTitle' : 'panel.noPanelTitle')} />
       </div>
       <div className="-mt-4 flex w-full max-w-[17rem] flex-col gap-1.5">
         {editable.map((p) => (
@@ -447,6 +451,34 @@ function AssistantPanelBody() {
   const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
   // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
   const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
+  // 整张画布（ADR 0235）：没有目标图、没选矢量对象、没附参考图，选中 ≥ 2 张可编辑的图（或没选而画布上有 ≥ 2 张）——判据在 `lib/layoutArrange.canvasTargetOf`
+  const elementPanelId = useUiStore((s) => s.elementPanelId)
+  const canvasTarget = useMemo(
+    () =>
+      canvasTargetOf({
+        objects: docObjects,
+        selectedIds,
+        elementPanelId,
+        vectorSelCount: vectorSel.length,
+        panelResolved: !!panel,
+        embedded: !!engineTransport(),
+        enabled: changePlanEnabled(caps),
+        hasRef: !!vref,
+      }),
+    [docObjects, selectedIds, elementPanelId, vectorSel.length, panel, caps, vref],
+  )
+  const cmode = !panel && !!canvasTarget
+  const [cprompt, setCprompt] = useState('')
+  const arrangeTurns = useLayoutArrangeStore((s) => s.turns)
+  const arrangeOrder = useLayoutArrangeStore((s) => s.order)
+  const arrangeDocId = useDocumentStore((s) => s.documentId)
+  const arrangeLoadSeq = useDocumentStore((s) => s.loadSeq)
+  const arrangeCanvasId = useDocumentStore((s) => s.activeCanvasId)
+  const canvasTurns = useMemo(
+    () => (panel ? [] : arrangeOrder.map((k) => arrangeTurns[k]).filter((t) => t && t.documentId === arrangeDocId && t.loadSeq === arrangeLoadSeq && t.canvasId === arrangeCanvasId)),
+    [panel, arrangeOrder, arrangeTurns, arrangeDocId, arrangeLoadSeq, arrangeCanvasId],
+  )
+  const arrangeBusy = canvasTurns.some((t) => t.status === 'generating')
   // 发起这条请求的图已不在画布上（删了 / 换了图）：仍要显示、仍能查询结果，只是说明一句来源不在了
   const sourceGone =
     !!submission && !docObjects.some((o) => o.type === 'panel' && (o as PanelObject).fileId === submission.fileId)
@@ -523,10 +555,11 @@ function AssistantPanelBody() {
     ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)
     : mine
   // 方案卡与改脚本的会话按发起时间穿插（先出卡再续走改脚本时，次序就是用户看到的次序）
-  type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] }
+  type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] } | { at: number; canvas: (typeof canvasTurns)[number] }
   const items: Item[] = [
     ...turns.map((turn): Item => ({ at: turn.startedAt, turn })),
     ...planEntries.map((plan): Item => ({ at: plan.createdAt, plan })),
+    ...canvasTurns.map((canvas): Item => ({ at: canvas.createdAt, canvas })),
   ].sort((a, b) => a.at - b.at)
   const tafEnabled = !!caps?.taf_enabled
   const [dataFormOpen, setDataFormOpen] = useState(false)
@@ -599,6 +632,14 @@ function AssistantPanelBody() {
     }
   }
 
+  /** 整张画布的发送（ADR 0235）：不进脚本提交账本与草稿；回合自己管失败与重来 */
+  const sendCanvas = () => {
+    const text = cprompt.trim()
+    if (!text || noAgent || arrangeBusy || !canvasTarget || text.length > MAX_ASSISTANT_INSTRUCTION) return
+    jumpToBottom()
+    if (useLayoutArrangeStore.getState().run(text, canvasTarget.scope)) setCprompt('')
+  }
+
   /**
    * 发一条：默认发输入框里的；「重新发送」传入那一轮的原话（不动输入框里正在写的草稿）。
    * 「重试」再带上**那一次的目标**（`pinned`）：失败之后用户可能已经选了别的元素 / 换了范围，
@@ -606,6 +647,7 @@ function AssistantPanelBody() {
    */
   const send = async (req: SendRequest = { source: 'composer' }) => {
     if (!panel && vmode) return sendVector()
+    if (!panel && cmode) return sendCanvas()
     const source = req.source
     const pinned = req.pinned
     const text = (req.source === 'history' ? req.text : prompt).trim()
@@ -901,10 +943,10 @@ function AssistantPanelBody() {
           ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans ? (
             // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
             <div data-ai-vector-ref-blank className="min-h-full" />
-          ) : !panel && dataTurns.length === 0 && !hasPlans ? (
+          ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间 */
-            <NoPanelState />
-          ) : turns.length > 0 || hasPlans ? (
+            <NoPanelState canvas={cmode} />
+          ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 ? (
             // 节奏由列表容器统一管（§6.1）：轮与轮 16、轮内各块 8；子组件不带外边距
             <div
               ref={contentRef}
@@ -912,7 +954,9 @@ function AssistantPanelBody() {
               className="flex flex-col gap-(--turn-gap) [--item-gap:8px] [--turn-gap:16px]"
             >
               {items.map((it) =>
-                'turn' in it ? (
+                'canvas' in it ? (
+                  <LayoutArrangeTurn key={it.canvas.key} turn={it.canvas} />
+                ) : 'turn' in it ? (
                   <Turn
                     key={it.turn.id}
                     session={it.turn}
@@ -1201,7 +1245,7 @@ function AssistantPanelBody() {
             data-ai-composer
             data-elastic={elastic.active || undefined}
             onDragOver={(e) => {
-              if ((!panel && !vectorAssistantOn) || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
+              if ((!panel && (!vectorAssistantOn || cmode)) || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
               e.preventDefault()
               e.stopPropagation() // 拖进输入框的图只归输入框，不让外层的拖放处理接走
               setDropping(true)
@@ -1210,7 +1254,7 @@ function AssistantPanelBody() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
             }}
             onDrop={(e) => {
-              if ((!panel && !vectorAssistantOn) || noAgent) return
+              if ((!panel && (!vectorAssistantOn || cmode)) || noAgent) return
               const files = Array.from(e.dataTransfer?.files ?? [])
               if (files.length === 0) return
               e.preventDefault()
@@ -1226,24 +1270,26 @@ function AssistantPanelBody() {
               "min-h-24 gap-y-2 rounded-panel pb-2 pl-3.5 pr-2 pt-2.5 [grid-template-areas:'content_content'_'start_end']",
               // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
               elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
-              ((!panel && !vmode) || noAgent) && 'opacity-40',
+              ((!panel && !vmode && !cmode) || noAgent) && 'opacity-40',
             )}
           >
             {elastic.layer}
             <textarea
               ref={inputRef}
               data-ai-input
-              value={vmode ? vprompt : prompt}
+              value={cmode ? cprompt : vmode ? vprompt : prompt}
               rows={1}
-              disabled={(!panel && !vmode) || noAgent}
-              readOnly={!vmode && draftLoading}
-              placeholder={vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
+              disabled={(!panel && !vmode && !cmode) || noAgent}
+              readOnly={!vmode && !cmode && draftLoading}
+              placeholder={cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
               aria-label={ai('panel.inputAria')}
               onChange={(e) => {
-                if (vmode) setVprompt(e.target.value)
+                if (cmode) setCprompt(e.target.value)
+                else if (vmode) setVprompt(e.target.value)
                 else if (!draftLoading) setPrompt(e.target.value) // 草稿还没载入：输入框只读，程序化的变更也不收（两层）
               }}
               onPaste={(e) => {
+                if (cmode) return // 整张画布的输入框不收附件
                 // 粘贴截图 / 复制的文件：当附件收；粘的是文字就照常（不拦）
                 const files = Array.from(e.clipboardData?.files ?? [])
                 if (files.length === 0) return
@@ -1269,7 +1315,7 @@ function AssistantPanelBody() {
               )}
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
-              <AttachButton disabled={(!panel && !vectorAssistantOn) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
+              <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
               <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
@@ -1283,7 +1329,9 @@ function AssistantPanelBody() {
                   // 运行中时按钮是「中止」：未确认的提交 / 账本恢复状态 / 指令超限都不该把中止也禁掉（任务就在跑，用户要能停它）
                   // `noAgent`（最后一个可用 agent 被停用 / 可执行文件消失）只影响「发送」：任务还在跑时「中止」是唯一的停止入口，不能被它禁掉
                   disabled={
-                    vmode
+                    cmode
+                      ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION
+                      : vmode
                       ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : !panel ||
                     (runningHere

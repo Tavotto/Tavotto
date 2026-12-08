@@ -2,7 +2,7 @@
 
 > 本细则由 `ai-agent-bridge.md` 拆出（该文件原出自 `src/tavotto/AGENTS.md`「编码 Agent 桥」）（2026-12-07，原文件 278 KB 超过单次读取上限，按主题拆成多份各自一次读完；正文逐字未改）。
 > 出处、完整看护用例清单与「必守要点」压缩前原文见 `ai-agent-bridge.md` 头部。
-> 看护用例：`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_ai_figure_edit.py`、`tests/test_ai_data_prepare.py`
+> 看护用例：`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_ai_figure_edit.py`、`tests/test_ai_data_prepare.py`、`tests/test_layout_arrange.py`、`tests/test_layout_digest.py`、`tests/test_layout_story_eval.py`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -59,6 +59,21 @@ order: 239
   豁免要比对象、检查项与位置，补丁落地后重算余量。为什么：求解只量中心线、多行按一行、旋转不换算锚点，「改前就有」只比检查项，
   另一侧出页也被放过（#2201、#2220、#2254，六条 P1）；2026-11-28 「框住子图的外框」只比外框就豁免子图文字遮挡，评审报 P1（#2336）。
   看护 `tests/test_vectorcheck.py`、`tests/test_vector_edit_style_check.py`。
+
+## 多图排版助手（ADR 0235，只算不写、不读盘）
+
+- **端点**：`POST /api/layout-arrange/plan` + `GET /api/layout-arrange/plan/<id>`（形状同 `/api/vector-edit/plan` 的指令模式：202 + 轮询，结果只放 `vectorplan.keep_result` 的进程内存，互斥键 `__layout_arrange__`，失败码沿用 `change_plan_*`、不新增）。
+  入口 `app._layout_arrange_thread` → `changeplan.ask_layout_arrange`（与 `ask_vector_edits` 并列，复用 `_structured`、kind `figure_edit`；**不新增调用 `ai_structured` 的模块**）。
+- **输入只认子图**（`layoutarrange.check_canvas`）：矢量对象 / 文字一律丢，面板收窄到 `layoutdigest.PANEL_KEYS`（名字、组名、脚本、画布文字都进不了摘要与提示）；`scope` 是要排 / 要改的子图 id（≥ 2、≤ 40，不在画布上或隐藏的丢）。短号 P1… 按**不隐藏**的子图文档顺序编，与插件 `layoutannotate._figure_panels` 同一套（`test_refs_number_the_non_hidden_panels_in_canvas_order`）。
+- **输出**（`layoutarrange.validate`）：`intent / reply / choices / todos / layout_intent / edits / over_limit / unhandled`；逐条不合格的丢那一条；`edits` 每图至多一条、**上限 `MAX_FAN_OUT = 8`（唯一出处，前端只读回包 `over_limit`）**；一样有用的都没有 = `invalid_output` → `change_plan_model_failed`。扇出（每条 edit 一份现有的单图方案请求、共用 `request.batch`）全在前端。
+- **摘要**（`engine/layoutdigest.py`，纯函数，桌面 / 插件 / 评测共用）：只含隐私句列出的几类事实；改字段先对 `docs/privacy.md`「Arranging several figures」。看护 `tests/test_layout_arrange.py`、`tests/test_layout_digest.py`、`tests/test_layout_story_eval.py`。
+
+### 第 2 期：画法归纳、故事线、意图核对
+
+- `layoutdigest.with_measured`（纯函数）：只吃量过的 draw_manifest 的**角色白名单**（`axes` 范围 / 刻度类型、`axis_label` 轴标题、起了名的数据元素、`legend` / `colorbar`）；系列名只认有 `identity` 的元素（显示名 `曲线 “X”` 里取引号内的名字），刻度文字 / 标题 / 自由文字 / 没起名的曲线一律不看。每图 ≤ `MAX_FIGURE_CHARS`、整份 ≤ `MAX_DIGEST_CHARS`、前 12 张完整描述其余降级并记 `elided`；量不到的如实 `measured: false`。线程在 `measure` 阶段量**范围内**的子图（范围外的抛 `out_of_scope` 不跑脚本）。数据含义（`meaning`，复用 `figure_facts.data_meaning_facts`，从一次性 worker 旁的单独文件读，缓存命中没有 worker 就没有）2026-12-07 补句批准后已接入应用内助手；插件工具不带。
+- `layoutintent.check` 是意图规则的唯一出处：任一条不过**整份丢弃**（不部分采纳），回闭集原因码，`validate` 把它放进 `intent_dropped`；带选择题时不收意图。意图只含顺序 / 比较组 / 主图 / 理由，**没有坐标**。
+- 待办类型 `layout`（`changeplan.TODO_KINDS`）：版面建议只是一行提示——不补意见、不进 groups / unhandled、前端不可勾选（`todoChecked` 恒 false）。
+- 离线评测 `scripts/eval/layout_story/evalset.py`（`tests/test_layout_story_eval.py` 进 CI）：意图合法性 + 体积 + 哨兵隐私看护，判据是「哨兵不出现」而不是「没有数字」。
 
 ## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口；子开关 2026-12-04 起默认开、显式 `false` 才关）
 

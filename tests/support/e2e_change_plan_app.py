@@ -9,6 +9,8 @@
   * `log`：模型只把第一个带 `yscale` 的坐标轴的纵轴改成对数（不带下限）——方案卡要先问「下限一起改吗」；
   * `unsupported_sync`：同步预检就判「当前连接不支持结构化调用」（409，前端落回改脚本路径）；
   * `unsupported_thread`：预检放行，后台线程里解析连接才判出不支持（轮询得到 failed，前端同样落回改脚本路径）；
+  * `arrange`（多图排版助手，ADR 0235）：整张画布的调用（提示里有 `<digest>`）回一份固定方案——对前两张图各出一条逐图修改（线宽）、一条版面建议；
+    逐图的单图调用走 `ok` 的假件；
   * `review`：审阅意见交给 Agent（ADR 0206 修订 2026-12-04）。进程内另起一个**回环假审阅服务**（`review_fakes.FakeReviewServer`，
     走 http + `TAVOTTO_DIAG_DEV_LOOPBACK`，绝不连线上），分享一建好就按上传的元素表放两条意见：一条整体意见，一条落在
     第一张图的图例上（单图分享落在图例上）。模型对每条意见各回一处改动：第 k 条意见把元素表里第 k 个带 `linewidth` 的元素线宽改成 4。
@@ -65,6 +67,24 @@ def _fake_call(**kw):
             }
             return ai_structured.StructuredResult(True, value=kw["validate"](proposal))
     return ai_structured.StructuredResult(False, reason="refused")
+
+
+def _fake_arrange_call(**kw):
+    """`arrange` 模式：画布级调用（有 `<digest>`）回固定方案；逐图调用走 `_fake_call`。"""
+    user = kw["user"]
+    m = re.search(r"<digest>\n(.*?)\n</digest>", user, re.S)
+    if not m:
+        return _fake_call(**kw)
+    digest = json.loads(m.group(1))
+    refs = [f["ref"] for f in digest.get("figures", []) if f.get("in_scope")]
+    obj = {
+        "intent": "edit",
+        "reply": "两张图的线条都偏细，先统一加粗；图例位置建议保持一致。",
+        "todos": [{"label": "两张图的图例保持同一位置", "kind": "layout"}],
+        "edits": [{"ref": r, "instruction": "把线条加粗"} for r in refs[:2]],
+        "unhandled": [],
+    }
+    return ai_structured.StructuredResult(True, value=kw["validate"](obj))
 
 
 def _fake_review_call(**kw):
@@ -156,7 +176,13 @@ def apply() -> None:
         changeplan._RESOLVE = lambda budget=None, **kw: (None, "unsupported_connection", "e2e")
     else:
         changeplan._RESOLVE = lambda budget=None, **kw: ({"kind": "e2e"}, "", "")
-    changeplan._CALL = _fake_review_call if MODE == "review" else _fake_call
+    changeplan._CALL = (
+        _fake_review_call
+        if MODE == "review"
+        else _fake_arrange_call
+        if MODE == "arrange"
+        else _fake_call
+    )
     if MODE == "review":
         _start_fake_review()
 

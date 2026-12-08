@@ -223,3 +223,33 @@ def _legacy_layout_file_form(monkeypatch):
 
     monkeypatch.setattr(layoutdir, "WRITER_ENABLED", False)
     monkeypatch.setenv(layoutdir.WRITER_ENV, "0")
+
+
+def test_layout_story_is_a_free_read_only_digest_over_real_stdio(client, project):  # noqa: F811
+    """多图排版摘要（ADR 0235 第 2 期）：真 stdio、真 worker；只读、与桌面同一份摘要、不含画布文字 / 用户起的名字 / 刻度与标题。"""
+    path = _layout(project, {"name": "SECRET-DISPLAY-NAME", "script": "/Users/x/SECRET.py"})
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["canvases"][0]["objects"].append(
+        {"id": "t1", "type": "text", "x": 1, "y": 1, "w": 20, "h": 5, "text": "SECRET-CANVAS-TEXT"}
+    )
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = path.read_bytes()
+    raw_list = client.call("tools/list")
+    listed = {t["name"] for t in raw_list["result"]["tools"]}
+    assert "tavotto_layout_story" in listed
+    out = client.tool("tavotto_layout_story", {"project_path": str(project), "layout": "组图"})
+    fig = out["digest"]["figures"][0]
+    assert fig["ref"] == "P1" and fig["file"] == "FigM.pdf" and fig["in_scope"] is True
+    assert fig["measured"] is True and fig["axes"][0]["x_title"] and "Sample B" in fig["series"]
+    blob = json.dumps(out, ensure_ascii=False)
+    for secret in ("SECRET-DISPLAY-NAME", "SECRET.py", "SECRET-CANVAS-TEXT"):
+        assert secret not in blob, secret
+    assert path.read_bytes() == before  # 只读
+    bad = client.call(
+        "tools/call",
+        {
+            "name": "tavotto_layout_story",
+            "arguments": {"project_path": str(project), "layout": "没有"},
+        },
+    )["result"]
+    assert bad.get("isError")

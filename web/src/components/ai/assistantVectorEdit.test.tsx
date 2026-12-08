@@ -150,10 +150,10 @@ describe('改图助手的矢量编辑入口', () => {
     expect(q('[data-ai-empty="vector"]')).toBeNull()
   })
 
-  it('什么都没选：照旧是「选一张图」的空态，输入框禁用', async () => {
+  it('什么都没选：画布上有两张可编辑的图 = 目标是整张画布（ADR 0235），输入框可用；还是那份「选一张图」的空态（按名字点选照旧）', async () => {
     useSelectionStore.setState({ ids: [] } as never)
     await mount()
-    // 画布上有两张可编辑的图，没有单一目标
-    expect(input().disabled).toBe(true)
+    expect(input().disabled).toBe(false)
+    expect(q('[data-ai-no-panel]')).not.toBeNull()
   })
 })

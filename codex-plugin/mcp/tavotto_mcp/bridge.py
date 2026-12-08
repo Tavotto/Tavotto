@@ -168,6 +168,8 @@ OPTIONAL_ENGINE_MODULES = (
     "journals",
     "launchscript",
     "layoutannotate",
+    "layoutarrange",
+    "layoutdigest",
     "mechanism",
     "nativeedit",
     "nativefallback",
@@ -7561,6 +7563,58 @@ def layout_scene(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
     return out
+
+
+def layout_story_available() -> bool:
+    """引擎里有多图排版助手的摘要与核对（旧引擎没有就不出这个工具）。"""
+    ld = _optional_engine("layoutdigest")
+    lr = _optional_engine("layoutarrange")
+    return (
+        layout_annotate_available()
+        and ld is not None
+        and lr is not None
+        and hasattr(ld, "with_measured")
+        and hasattr(lr, "check_canvas")
+    )
+
+
+def layout_story(target: str, layout: str, *, canvas_id: str | None = None) -> dict:
+    """多图排版的只读摘要（ADR 0235 §四）：画布上每张图的位置 / 大小与画法归纳，给 Agent 读完去想「先讲谁、谁和谁比」。
+
+    与桌面内置助手发给模型的是**同一份摘要**（同一个 `layoutdigest`）：只含短号、文件名、毫米框、图型、轴标题与范围、系列名、
+    有无图例与色条；不含数据值、脚本、刻度文字、标题、画布上的文字与用户起的名字。**不写盘、不读用户数据、免费**。"""
+    la = require_layout_annotate()
+    if not layout_story_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能读多图排版摘要；升级 Tavotto 后新开会话再试。",
+            code="layout_story_unavailable",
+        )
+    ld = _optional_engine("layoutdigest")
+    lr = _optional_engine("layoutarrange")
+    project, registry = _layout_project(target)
+    opened: list = []
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = lr.check_canvas(la._canvas(lay.doc, canvas_id))  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        raw = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
+        panels, refs, unmeasured = la.measure_panels(
+            raw, None, _layout_measure(project, registry, la, opened, {})
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except lr.ArrangeInputError as exc:
+        raise BridgeError(str(exc), code="bad_arguments") from exc
+    scope = [o["id"] for o in canvas["objects"]]
+    digest = ld.with_measured(ld.build(canvas, scope=scope), panels, unmeasured)
+    return {
+        "layout": layout,
+        "canvas_id": raw.get("id"),
+        "base_revision": lay.revision,
+        "digest": digest,
+        "panels_by_ref": refs,
+        "unmeasured": unmeasured,
+        "opened_sessions": opened,
+    }
 
 
 def _layout_profile(profile_id, journal, journal_id) -> dict | None:

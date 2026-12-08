@@ -10,6 +10,10 @@ export default interface Resources {
         "title_other": "{{count}} 张图的修改方案",
         "waiting": "所有图的方案生成完毕后才能一并应用"
       },
+      "canvas": {
+        "applyTodos_other": "按勾选的 {{count}} 项修改",
+        "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
+      },
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
         "appliedScript": "已应用 · 脚本已修改",
@@ -1050,6 +1054,8 @@ export default interface Resources {
       "attachRemove": "去掉这个文件",
       "attachSwitch": "换成 {{model}}",
       "attachTip": "附文件 · 最多 6 个，也可粘贴或拖入",
+      "canvasPlaceholder_other": "说明要如何整理这 {{count}} 张图",
+      "canvasTitle": "说明整张画布的要求，或选中一张图",
       "checkResult": "查询结果",
       "checkUnreachable": "暂时联系不上本机服务，请稍后再查。",
       "cli": "CLI：{{version}}",
@@ -3716,6 +3722,8 @@ export default interface Resources {
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
         "outbound": {
+          "arrange": "在助手里请它排布或调整画布上的几张图时，发给你所连接 AI 的方案请求里，每张涉及的图都带有：它在画布上的位置与大小、项目内的相对文件名，以及在你电脑上根据它的画法归纳出的简短描述——图的类型、坐标轴标题与范围、曲线与图例的名称、有没有图例或色条、各图已有的序号标签；另外还有页面尺寸、期刊的栏宽和你的要求。这些图的数据值、脚本和项目文件不会发送。方案请求还会带上每张图各条曲线背后数据的简短描述，由你的电脑根据这张图的脚本和它读取的数据文件归纳得出：列名或变量名、表头给出的单位、每条曲线的点数，以及脚本是否对数值做了缩放。数据值本身不会发送。排布方案在你的电脑上计算，在你采用之前不会写入任何地方。",
+          "arrangeImage": "若你所连接的 AI 能读图，会把这张画布此刻的样子作为一张图片随请求发出，供它判断版面；这张图片只用于这一次请求，Tavotto 不会保存或上传它。",
           "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
           "reference": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
         },

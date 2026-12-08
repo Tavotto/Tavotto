@@ -260,3 +260,12 @@
   - 截图稿；
   - 真机性能；
   - 位图子图与旋转子图混排的实际效果。
+
+## 修订（2026-12-07，ADR 0235）：Agent 侧多图排版由 0235 接手
+
+维护者 2026-12-07 拍板做多图排版助手（[0235](0235-multi-figure-layout-assistant.md)）。对 §十三 的改动：
+
+- 「排多张图要等 MCP 能读写排版文档再说」不再等：应用内由 0235 第 3 期（「直接排」）、插件由第 4 期（`tavotto_layout_arrange_plan` / `_apply`）实现，第 2 期先出只读 `tavotto_layout_story`。
+- `intent`（`order` / `compare` / `emphasis`）加**必填**的 `rationale`（一句话理由）；开源侧核对规则落在 `engine/layoutintent.py`，任一条不过整份丢弃、退回按位置排并说明原因码（闭集见 0235 §五）。
+- 求解分两档：档 1 把意图翻译成目标骨架再调现有 `quicklayout.plan(columns)`（不改组件）；档 2 的 sidecar 字段 `order` / `groups` / `span` 在第 5 期加，旧组件退回档 1（0235 §六）。
+- 「直接排」不出卡、一次 commit、⌘Z（与 §十一的一键排版同一口径）；求解 + 写入仍是 `quick-layout` 授权，无授权只给建议。
