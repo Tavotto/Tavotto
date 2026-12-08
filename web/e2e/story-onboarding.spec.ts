@@ -238,6 +238,66 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
+test('精修站接引擎后又退回离线：退回之前发出的那次渲染晚到，不落进快照（画布上仍是快照那张图，不变成白框占位）（#2667）', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  // 舞台页记下外层最后一条命令要不要接引擎（`live`）：退回离线 = 外层发来 live 为空的命令
+  await page.addInitScript(() => {
+    if (!location.search.includes('stage=1')) return
+    const w = window as unknown as { __live: unknown }
+    w.__live = undefined
+    window.addEventListener('message', (e) => {
+      const d = e.data as { type?: unknown; live?: unknown } | null
+      if (d?.type === 'tavotto-stage') w.__live = d.live ?? null
+    })
+  })
+  const a = await app({ noProject: true })
+  // 副本的第一次渲染扣住不回；扣住期间副本被回收（其余副本请求回 409 no_project → 舞台静默退回离线，外层换成快照版的精修）。
+  // 退回之后再放那次渲染回来：CI 上 CPU 降速 12 倍时外层 6 s 的退路先到点、在途的那次 200 晚到，就是这个顺序
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  let renderSeen!: () => void
+  const seen = new Promise<void>((r) => (renderSeen = r))
+  await page.route('**/api/engine/render**', async (r) => {
+    renderSeen()
+    await held
+    await r.continue().catch(() => undefined)
+  })
+  await page.route('**/api/runtime/preview**', async (r) => {
+    await seen
+    await r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'no_project' }) }).catch(() => undefined)
+  })
+  await page.goto(a.baseURL)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  await advance(page) // → 出图
+  // 那次渲染落定（回来了，或舞台作废它时被 abort 掉）
+  const renderSettled = new Promise<void>((resolve) => {
+    const done = (q: Request) => {
+      if (q.url().includes('/api/engine/render')) resolve()
+    }
+    page.on('requestfinished', done)
+    page.on('requestfailed', done)
+  })
+  await advance(page) // → 精修
+  await seen
+  const stageFrame = () => page.frames().find((f) => f.url().includes('stage=1'))!
+  const stage = page.frameLocator('iframe[src*="stage=1"]')
+  await expect.poll(() => stageFrame().evaluate(() => (window as unknown as { __live: unknown }).__live), { timeout: 30_000 }).toBeNull()
+  // 退回离线：快照那张图在（纵轴标题是快照里的那一份）
+  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 30_000 })
+  release()
+  await renderSettled
+  // 晚到的那次回包落地之后再看一段：快照那张图一直在，占位框没有出现
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(250)
+    const scene = await stageFrame().evaluate(() => {
+      const q = (s: string) => document.querySelectorAll(s).length
+      return { svg: q('[data-canvas-stage] [data-element-svg]'), placeholder: q('[data-runtime-placeholder]'), ylabel: q('[data-canvas-stage] g[id="axes_0.ylabel"]') }
+    })
+    expect(scene, `回包落地后 ${(i + 1) * 250} ms`).toEqual({ svg: 1, placeholder: 0, ylabel: 1 })
+  }
+})
+
 for (const motion of ['no-preference', 'reduce'] as const) {
   test.describe(`精修站露出之后取景不再变（${motion === 'reduce' ? '减少动态效果' : '普通动态'}）`, () => {
     test.use({ contextOptions: { reducedMotion: motion } })
@@ -287,9 +347,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
       await page.locator('[data-story-option="data"]').click()
       await advance(page) // → 出图
-      // 慢机器：进精修站那一段 CPU 降速 12 倍（只有 chromium 有 CDP 降速；4 倍时舞台赶得上外层 1.6 s 的兜底露出，12 倍才复现 CI 共享机上「184% → 142%」）。出图站不停留（副本还没备好就进精修）
+      // 慢机器：进精修站那一段 CPU 降速（只有 chromium 有 CDP 降速；4 倍时舞台赶得上外层 1.6 s 的兜底露出，12 倍才复现 CI 共享机上「184% → 142%」）。出图站不停留（副本还没备好就进精修）。
+      // 减少动态效果这一档降到 4 倍（2026-12-08 用户定，#2667 方案甲）：12 倍下外层 6 s 的接引擎退路会先到点，这条用例看的是取景，
+      // 却会撞上「退回离线 + 在途渲染晚到」那条路（windows-exe-smoke 偶发白框，Lab 打包版 12 倍约 1/11、4 倍及以下 0/21）。
+      // 那条路本身由上面「接引擎后又退回离线」的用例确定性地看护
       const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
-      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 12 })
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: motion === 'reduce' ? 4 : 12 })
       await advance(page) // → 精修
       // 露出之后约 2 s 内每 150 ms 截一张整页（只在失败时附上，分清「真的看得见的变化」与「量到了别的东西」）
       const shots: { at: number; png: Buffer }[] = []
