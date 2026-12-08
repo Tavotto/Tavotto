@@ -574,6 +574,7 @@ NO_NEXT: dict[str, str] = {
     "review_too_large": "画面压缩后仍超过上传上限，重试也不会变。",
     "review_render_failed": "这张图出图失败，原因在 error；回脚本修好再发。",
     "review_client_error": "客户端或签名出错，重试也不会变，请用户在桌面里试。",
+    "review_signing_unavailable": "引擎的 Python 缺 PyNaCl，重试也不会变：把 error 里的办法转告用户。",
     "workdir_mode_invalid": "workdir 取值不对，error 列出了可选值，按需改即可。",
 }
 

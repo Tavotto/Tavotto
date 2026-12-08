@@ -314,6 +314,33 @@ def test_a_render_failure_is_reported_with_the_adr_failure_code(on, project, wor
     assert body["next"]["tool"] == TOOL and body["next"]["args"]["explicit_confirm"] is True
 
 
+def test_missing_pynacl_is_named_before_any_network_not_a_generic_client_error(
+    on, project, worker, monkeypatch
+):
+    """beta 实测：MCP 由没装依赖的 Python 启动时，设备签名 import 失败 → 过去只回「客户端错误」，Agent 无从下手。
+    现在在预览与确认两步都先于联网给出专门的码与可行动的下一步。"""
+    monkeypatch.setattr(reviewshare, "signing_available", lambda: False)
+    sid = _open(project)
+    for over in ({}, {"explicit_confirm": True}):
+        res = _share(sid, title="t", **over)
+        body = _body(res)
+        assert res["isError"] is True and body["code"] == "review_signing_unavailable"
+        assert body["failure"] == "client_error" and body["retryable"] is False
+        assert "PyNaCl" in body["error"] and "pip install pynacl" in body["error"]
+        assert (
+            "启动命令" in body["error"]
+        )  # 只设 TAVOTTO_MCP_PYTHON 不会换解释器（server.main 先用当前解释器）
+    assert on.calls == [] and reviewshare.status()["stage"] == "idle"
+
+
+def test_a_client_error_from_the_engine_is_reclassified_when_pynacl_is_the_cause(monkeypatch):
+    monkeypatch.setattr(reviewshare, "signing_available", lambda: False)
+    err = bridge._review_failure("client_error", mode="reply")
+    assert err.code == "review_signing_unavailable" and err.extra["mode"] == "reply"
+    monkeypatch.setattr(reviewshare, "signing_available", lambda: True)
+    assert bridge._review_failure("client_error", mode="reply").code == "review_client_error"
+
+
 def test_a_retry_after_a_failure_never_uploads_the_previous_cached_frame(
     on, project, worker, monkeypatch
 ):
