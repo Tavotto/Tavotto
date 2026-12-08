@@ -798,7 +798,7 @@ export function applyPlanToDoc(
     if (obj?.type === 'panel') landPanelResult(d, obj, p.patches, p.box)
   }
   res.labels.forEach((l, i) => {
-    d.objects.push(makeSubLabel(i, l.x, l.y))
+    d.objects.push(makeSubLabel(i, l.x, l.y, d.profile))
   })
   // 页面跟着内容收紧（同一条历史，⌘Z 一次撤回）
   // 注意：这里**不**置 `page.userSized`——那是「用户自己定过画布大小」的记号，排版自己写的不算

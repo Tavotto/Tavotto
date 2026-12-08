@@ -21,7 +21,16 @@ import re
 import string
 from collections.abc import Callable
 
-from . import brand, doclock, layoutannotate as la, layoutdigest, layoutintent, quicklayout
+from . import (
+    brand,
+    doclock,
+    layoutannotate as la,
+    layoutdigest,
+    layoutintent,
+    profiles as profiles_mod,
+    profilestore,
+    quicklayout,
+)
 
 #: 外扩多少 mm 内的旧序号标签算「这张图的」（与前端 `applyPlanToDoc` 同一个数）
 LABEL_NEAR_MM = 5.0
@@ -154,8 +163,59 @@ def new_id(prefix: str, taken: set[str]) -> str:
             return cand
 
 
-def make_sub_label(index: int, x: float, y: float, ident: str) -> dict:
-    """新的序号标签对象（`makeSubLabel`：画布文字默认值 + 无衬线加粗）。"""
+#: 画布文字的默认族（前端 `CANVAS_TEXT_DEFAULT_FAMILY`）：规范只收衬线时，序号标签不写 `fontFamily`，跟这一族
+CANVAS_TEXT_DEFAULT_FAMILY = "serif"
+
+
+def _spec_of_binding(binding: object) -> dict:
+    """画布上的出版规范绑定 → 实际生效的规范（前端 `specBinding.resolveDocumentSpec` 的同序实现，预检同一份）。
+
+    快照（没选「跟着全局走」）> 全局现值（内置 + 用户自建，`profilestore.resolve_spec`）> 选了跟随但全局没了时的快照 >
+    默认内置规范。期刊覆盖一律经 `profiles.merge_journal`（唯一合并实现）。"""
+    b = binding if isinstance(binding, dict) else {}
+    pid = b.get("id") if isinstance(b.get("id"), str) and b.get("id") else None
+    journal = b.get("journal") if isinstance(b.get("journal"), dict) else None
+    snapshot = b.get("snapshot") if isinstance(b.get("snapshot"), dict) else None
+
+    def from_snapshot() -> dict:
+        return profiles_mod.merge_journal(snapshot, journal) if journal else snapshot  # type: ignore[arg-type]
+
+    if snapshot is not None and b.get("follow") is not True:
+        return from_snapshot()
+    if pid:
+        try:
+            return profilestore.resolve_spec(pid, journal)
+        except (profilestore.ProfileStoreError, profiles_mod.ProfileError):
+            pass
+    if snapshot is not None:
+        return from_snapshot()
+    try:
+        return profiles_mod.load(pid if pid in _builtin_ids() else None, journal)
+    except profiles_mod.ProfileError:
+        return profiles_mod.load()
+
+
+def _builtin_ids() -> list[str]:
+    try:
+        return profiles_mod.all_profile_ids()
+    except profiles_mod.ProfileError:
+        return []
+
+
+def sub_label_family(canvas: dict) -> dict:
+    """序号标签的字体族取舍（前端 `actions.subLabelFamily`）：当前规范没限定拉丁字体、或收 `sans-serif` = 写无衬线；
+    只收衬线 = 不写 `fontFamily`（跟文档默认族）；其余（都不收）= 仍写无衬线，留给预检提示。"""
+    fam = _spec_of_binding(canvas.get("profile")).get("font_family") or {}
+    accepted = {str(x).lower() for x in (fam.get("latin_accepted") or [])}
+    if not accepted or "sans-serif" in accepted:
+        return {"fontFamily": "sans-serif"}
+    if CANVAS_TEXT_DEFAULT_FAMILY in accepted:
+        return {}
+    return {"fontFamily": "sans-serif"}
+
+
+def make_sub_label(index: int, x: float, y: float, ident: str, family: dict | None = None) -> dict:
+    """新的序号标签对象（`makeSubLabel`：画布文字默认值 + 无衬线加粗；族跟当前规范，见 `sub_label_family`）。"""
     return {
         "id": ident,
         "type": "text",
@@ -167,7 +227,7 @@ def make_sub_label(index: int, x: float, y: float, ident: str) -> dict:
         "sizePt": 10,
         "color": "#000000",
         "align": "left",
-        "fontFamily": "sans-serif",
+        **(family if family is not None else {"fontFamily": "sans-serif"}),
         "bold": True,
     }
 
@@ -228,8 +288,9 @@ def apply_plan_to_canvas(
             land_panel_result(obj, p["patches"], p["box"])
     taken = {str(o.get("id")) for o in objects if isinstance(o, dict)}
     make_id = id_for or (lambda t: new_id("t", t))
+    family = sub_label_family(canvas) if res.get("labels") else None
     for i, lab in enumerate(res.get("labels") or []):
-        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken)))
+        objects.append(make_sub_label(i, lab["x"], lab["y"], make_id(taken), family))
     page = canvas.setdefault("page", {})
     margin = page.get("margin") or 0
     need_w, need_h = float(res["page"]["w"]), float(res["page"]["h"])
