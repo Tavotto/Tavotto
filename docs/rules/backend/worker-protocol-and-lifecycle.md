@@ -63,6 +63,11 @@ order: 60
 - **export 的两个可选「保留文字」字段（ADR 0144，加字段协议）**：`svg_fonttype`（`"none"`，仅 `format=svg`）与 `svg_text_path`
   （要带 `svg_path`、不与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
   旧 worker 静默忽略，父进程只对签名里有这两个参数的 worker 带上，回退为 path 版。看护 `tests/test_worker_svg_pair.py`、`tests/test_export_svg.py`。
+- **export 的 `transparent`（QA 1207 P1-5，加字段协议，2026-12-08）**：严格布尔、只给 `format=pdf`、不与 `svg_path` 同用（否则 `bad_request`）；
+  `do_export` 里 `savefig(transparent=True, facecolor="none", edgecolor="none")`——figure / axes 底色画这一次时去掉、画完还原；应答多 `transparent: true`，
+  旧 worker 不认字段、应答里没有，调用方（`app._serialize_figure_with_worker`）据此退回「只去页面底」并记 warning。给位图用的中间 PDF；矢量成品不走它
+  （`app._export_produce_transparent_pass` 分两遍）。Python 池、workerd、bridge、native 四处 `export(..., transparent=)` 只在传了时带上，workerd 原样透传。
+  看护 `tests/test_export_transparent_figure.py`。
 - **export 的 `data_points`（ADR 0208 §二，加字段协议，2026-11-24）**：`[{axes: gid, x, y}]`（数或串，至多
   `wireproto.MAX_DATA_POINTS` = 256 个；不与 `snapshot_only`、`svg_path` / `svg_text_path` 同用——配对 SVG 的单次绘制与测量钩子叠用没验证过），回包多 `data_points` 与 `draw_manifest`（**这次导出绘制**
   量出的 manifest，锚点的元素框也取它）。逐点 `{status: "ok", xy: [x, y], in_view}`（图幅分数、top-origin）或

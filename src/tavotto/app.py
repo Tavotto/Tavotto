@@ -2906,6 +2906,7 @@ def _serialize_figure_with_worker(
     source_path_required: bool = True,
     figure_origin=None,
     execution_profile: str | None = None,
+    transparent: bool = False,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -3003,18 +3004,46 @@ def _serialize_figure_with_worker(
             _execution_receipt(worker, script) if engine_enginesession.is_native(worker) else None
         )
     )
-    if origin_session is not None:
-        resp = origin_session.call("export", overrides, str(tmp), fmt, dpi, **companion_args)
-    elif artifact_source is None or include_svg or existing_only:
-        resp = worker.export(stem, overrides, str(tmp), fmt, dpi, **companion_args)
-    else:
-        worker, stem, resp = _engine_attempt(
+
+    def dispatch(args: dict) -> dict:
+        nonlocal worker, stem
+        if origin_session is not None:
+            return origin_session.call("export", overrides, str(tmp), fmt, dpi, **args)
+        if artifact_source is None or include_svg or existing_only:
+            return worker.export(stem, overrides, str(tmp), fmt, dpi, **args)
+        worker, stem, resp_ = _engine_attempt(
             rel_id,
             worker,
             stem,
-            lambda wk, st: wk.export(st, overrides, str(tmp), fmt, dpi, **companion_args),
+            lambda wk, st: wk.export(st, overrides, str(tmp), fmt, dpi, **args),
             artifact_source=artifact_source,
         )
+        return resp_
+
+    # 位图用的透明中间 PDF（QA 1207 P1-5）：figure / axes 底色一并去掉。只给 PDF 序列化、不与配对 SVG 同用；
+    # 旧 worker（签名里没有 `transparent`）静默不带，下面按应答里有没有 `transparent` 如实退回「只去页面底」。
+    transparent_args = (
+        _supported_export_kwargs(worker, transparent=True)
+        if (transparent or _TRANSPARENT_FIGURE.get())
+        and fmt == engine_exportreq.FORMAT_PDF
+        and svg_path is None
+        else {}
+    )
+    resp = None
+    if transparent_args:
+        try:
+            resp = dispatch({**companion_args, **transparent_args})
+        except engine_pool.WorkerError:
+            # 透明那一遍没画成：不让它拖垮本来能成的导出，退回普通那一遍（真有错它自己会再抛）
+            resp = None
+        if resp is None or resp.get("transparent") is not True:
+            if sink is not None:
+                sink.append(f"{rel_id}: transparent figure background unavailable")
+            if resp is not None:
+                tmp.unlink(missing_ok=True)
+            resp = None
+    if resp is None:
+        resp = dispatch(companion_args)
     assert_expected_execution()
     if (
         native_receipt is not None
@@ -4530,6 +4559,7 @@ def _export_produce_original_annotated(
             (
                 engine_exportroute.original_rerender(req.formats)
                 or src.figure_id in job.rerender_sources
+                or _TRANSPARENT_FIGURE.get()
             )
             and Path(src.figure_id).suffix.lower() not in SVG_EXT
             and _has_runnable_script(src.figure_id)
@@ -5302,7 +5332,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     )
     frozen = None
     try_live = execution_source or (
-        (_original_rerender(req.formats) or src.figure_id in job.rerender_sources)
+        (
+            _original_rerender(req.formats)
+            or src.figure_id in job.rerender_sources
+            or _TRANSPARENT_FIGURE.get()
+        )
         and _has_runnable_script(src.figure_id)
     )
     if try_live:
@@ -5323,9 +5357,18 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 with_text_svg=wants_svg,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
-                existing_only=wants_svg or not execution_source,
+                existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
             )
+        except engine_exportreq.ExportRequestError as exc:
+            # 「透明那一遍」里没有编辑的磁盘图：现画不成就退回磁盘原件（只去页面底），说一声
+            if (
+                execution_source
+                or not _TRANSPARENT_FIGURE.get()
+                or exc.code != "export_render_failed"
+            ):
+                raise
+            job.warnings.append(f"{src.figure_id}: transparent figure background unavailable")
         except rc_sources.SourceError as exc:
             if execution_source or exc.code != "source_needs_execution":
                 raise engine_exportreq.ExportRequestError(
@@ -5695,6 +5738,73 @@ def _produce_original_eps(
     )
 
 
+#: 这一遍导出是不是「位图用的透明那一遍」（QA 1207 P1-5）：真的在脚本里把 figure / axes 底色去掉再出中间 PDF。
+#: 只由 `_export_produce_transparent_pass` 在作业线程里设置；`_serialize_figure_with_worker` 是唯一读它的地方。
+_TRANSPARENT_FIGURE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "tavotto_transparent_figure", default=False
+)
+
+
+@contextlib.contextmanager
+def _transparent_figure_pass():
+    token = _TRANSPARENT_FIGURE.set(True)
+    try:
+        yield
+    finally:
+        _TRANSPARENT_FIGURE.reset(token)
+
+
+def _wants_transparent_figure(req) -> bool:
+    """勾了透明背景、且有 PNG / TIFF：脚本画的图要连底色一起去掉（没有脚本的图仍只去页面底）。"""
+    return req.background == engine_exportreq.BACKGROUND_TRANSPARENT and req.has_raster
+
+
+def _transparent_panel_ids(objects) -> frozenset:
+    """画布上哪些面板在「透明那一遍」里要由脚本现画：有可运行脚本、不是图表 / 历史快照、没隐藏。"""
+    ids = set()
+    for o in objects or ():
+        if o.get("type") != "panel" or o.get("hidden") or o.get("chart") is not None:
+            continue
+        rel_id = str(o.get("id", ""))
+        if (
+            o.get("figure_snapshot") is not None
+            or o.get("figure_origin") is not None
+            or Path(rel_id).suffix.lower() in SVG_EXT
+        ):
+            continue
+        if _has_runnable_script(rel_id):
+            ids.add(rel_id)
+    return frozenset(ids)
+
+
+def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+    """透明背景 + 位图格式：位图那一份由脚本带着透明的 figure / axes 重画，矢量格式照旧（QA 1207 P1-5）。
+
+    PNG / TIFF 都是从 worker 序列化的**中间 PDF** 栅格化来的，而同一次作业的 PDF / SVG / EPS 共用另一份：
+    中间 PDF 一旦透明，矢量成品里的白底也会没掉（用户没要这个）。所以分两遍——矢量格式（及修改后的 .py）走原路、
+    请求原样；位图格式在 `_transparent_figure_pass` 里用同一个 worker、同一回执再序列化一份透明的。
+    没有脚本的图（磁盘 PDF / 位图）这一遍与原来一样只去页面底。
+    """
+    req = job.request
+    raster = tuple(f for f in req.formats if f in engine_exportreq.RASTER_FORMATS)
+    rest = tuple(f for f in req.formats if f not in engine_exportreq.RASTER_FORMATS)
+    produced: list = []
+    kw = {"artifact_sources": artifact_sources} if artifact_sources else {}
+    if rest or req.include_script:
+        sub_req = dataclasses.replace(req, formats=rest)
+        vector_dir = tmp_dir / "vector_pass"
+        vector_dir.mkdir(parents=True, exist_ok=True)
+        produced += _export_produce_plain(_PageJob(job, sub_req), vector_dir, **kw)
+    job.check_cancelled()
+    raster_req = dataclasses.replace(req, formats=raster, include_script=False)
+    raster_dir = tmp_dir / "transparent_pass"
+    raster_dir.mkdir(parents=True, exist_ok=True)
+    with _transparent_figure_pass():
+        produced += _export_produce_plain(_PageJob(job, raster_req), raster_dir, **kw)
+    order = {f: i for i, f in enumerate(req.formats)}
+    return sorted(produced, key=lambda item: order.get(item.format, len(order)))
+
+
 def _has_runnable_script(rel_id: str) -> bool:
     """这张图有没有可重新运行的脚本（runtime 素材天生有；磁盘图看注册表按 stem 的映射）。"""
     if engine_runtimeasset.is_runtime_id(rel_id):
@@ -5877,6 +5987,20 @@ def _export_produce_rendercore(
             if str(obj.get("id", "")) in rerender_ids:
                 try:
                     fs = self.execute(obj)
+                except engine_exportreq.ExportRequestError as exc:
+                    # 「透明那一遍」里没有编辑的磁盘图：脚本现画不成不该让本来能成的导出失败——
+                    # 退回磁盘原件（只去页面底），说一声
+                    if (
+                        not _TRANSPARENT_FIGURE.get()
+                        or exc.code != "export_render_failed"
+                        or obj.get("overrides")
+                        or engine_runtimeasset.is_runtime_id(str(obj.get("id", "")))
+                    ):
+                        raise
+                    job.warnings.append(
+                        f"{obj.get('id', '')}: transparent figure background unavailable"
+                    )
+                    return super().resolve(obj)
                 except rc_sources.SourceError as exc:
                     if (
                         exc.code != "source_needs_execution"
@@ -5907,9 +6031,12 @@ def _export_produce_rendercore(
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
             with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
-            or not engine_exportroute.wants_execution(
-                runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
-                overrides=obj.get("overrides"),
+            or (
+                not _TRANSPARENT_FIGURE.get()
+                and not engine_exportroute.wants_execution(
+                    runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
+                    overrides=obj.get("overrides"),
+                )
             ),
             **(
                 {"artifact_source": artifact_sources[obj["id"]]}
@@ -6054,6 +6181,31 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
     for context in (artifact_sources or {}).values():
         _assert_artifact_current(context)
     pdfbackend.selected()  # 退役 / 写错的后端名在这里就报错（BackendSelectionError），不进作业再说
+    if (
+        job.request.merge_pdf is None
+        and not _TRANSPARENT_FIGURE.get()
+        and _wants_transparent_figure(job.request)
+        and _transparent_figure_applies(job.request)
+    ):
+        return _export_produce_transparent_pass(job, tmp_dir, artifact_sources=artifact_sources)
+    return _export_produce_plain(job, tmp_dir, artifact_sources=artifact_sources)
+
+
+def _transparent_figure_applies(req) -> bool:
+    """这次导出里有没有哪张图要靠脚本才去得掉底色（没有就不必分两遍，与原来逐字节相同）。"""
+    if req.scope == engine_exportreq.SCOPE_CANVAS:
+        return bool(_transparent_panel_ids(req.canvas.objects if req.canvas else ()))
+    src = req.original
+    if src is None or src.chart is not None or Path(src.figure_id).suffix.lower() in SVG_EXT:
+        return False
+    return (
+        src.figure_snapshot is None
+        and src.figure_origin is None
+        and _has_runnable_script(src.figure_id)
+    )
+
+
+def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
     if job.request.merge_pdf is not None:
         return _export_produce_merged_pdf(job, tmp_dir, artifact_sources=artifact_sources)
     if job.request.scope == engine_exportreq.SCOPE_ORIGINAL:
@@ -6069,7 +6221,15 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
             produced.append(_produce_edited_script(job, tmp_dir))
         return produced
     return _export_produce_rendercore(
-        job, tmp_dir, **({"artifact_sources": artifact_sources} if artifact_sources else {})
+        job,
+        tmp_dir,
+        **({"artifact_sources": artifact_sources} if artifact_sources else {}),
+        # 「透明那一遍」：有脚本的面板即使没有编辑也由 worker 现画（磁盘文件里的底色是脚本画死的）
+        **(
+            {"rerender_ids": _transparent_panel_ids(job.request.canvas.objects)}
+            if _TRANSPARENT_FIGURE.get() and job.request.canvas is not None
+            else {}
+        ),
     )
 
 

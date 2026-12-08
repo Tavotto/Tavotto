@@ -62,6 +62,10 @@ order: 210
     SHA-256。核对范围为页面、其内容流及资源，目录级的书签、附件和图层开关默认值在范围之外。更换 qpdf 版本时
     读取器报告指纹格式不受支持。PDF 编辑器重编码专用图像流或重写页面对象也可能使旧指纹失效。导出器在发布前用同一读取器
     重开产物并核对计划中的文字。看护 `tests/test_export_endpoint.py` 与 `web/e2e/chart-document.spec.ts`。
+  * **透明背景（QA 1207 P1-5）**：`background=transparent` 且有 PNG / TIFF 且有带可运行脚本的图时，作业分两遍（`_export_produce_transparent_pass`）：矢量格式与修改后的 .py 走原路，
+    位图格式在 `_transparent_figure_pass` 里让 worker 序列化带透明 figure / axes 底色的中间 PDF（有脚本的面板零编辑也现画）。PDF / SVG / EPS 与不透明路径逐字节不变；
+    没有脚本的图仍只去页面底；现画不成退回页面底 + warning `transparent figure background unavailable`。worker 侧字段见 `worker-protocol-and-lifecycle.md`。
+    看护 `tests/test_export_transparent_figure.py`。
   * **PPI 只在有位图格式时是数字**，否则 `None`；`partial` 是独立一档
     （成功的照常交付，失败的带自己的 `error.code`）；覆盖策略闭集
     `ask`/`replace`/`rename`，`ask` 撞名时**不渲染不写盘**。

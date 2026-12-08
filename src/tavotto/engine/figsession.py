@@ -2177,6 +2177,7 @@ class LiveFigureSession:
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
         data_points: list | None = None,
+        transparent: bool = False,
     ) -> dict:
         """全质量导出（供画布合成 / 按原图导出）。
 
@@ -2205,6 +2206,8 @@ class LiveFigureSession:
                 != 3
             ):
                 raise ValueError("PDF, SVG and text SVG export paths must be different")
+        if transparent and (str(fmt).lower() != "pdf" or svg_path is not None):
+            raise ValueError("transparent only applies to a PDF export without an SVG companion")
         if snapshot_only and svg_path is None:
             raise ValueError("snapshot_only requires an SVG companion path")
         if svg_path is not None:
@@ -2220,6 +2223,9 @@ class LiveFigureSession:
         out = Path(path)
         companion = Path(svg_path) if svg_path is not None else None
         result = {"path": str(out)}
+        if transparent:
+            # 应答里点名：旧 worker 没有这个键，调用方据此如实退回「只去页面底」
+            result["transparent"] = True
         # `try` 从 apply 之前起（见 do_preview_png 的同款说明）：apply 与
         # mkdir 都会抛——目标目录不可写、路径过长、Windows 上被占用——而它们
         # 恰恰是最需要还原的那两步。画布合成导出用的是**热会话**，一次没还原
@@ -2303,6 +2309,17 @@ class LiveFigureSession:
                                     fh,
                                     format=fmt,
                                     dpi=int(dpi),
+                                    # 位图用的中间 PDF：figure / axes 底色一并去掉（matplotlib 自己的 transparent，
+                                    # 画完原样还原）；显式给 none，不让用户的 savefig.facecolor 抢先
+                                    **(
+                                        {
+                                            "transparent": True,
+                                            "facecolor": "none",
+                                            "edgecolor": "none",
+                                        }
+                                        if transparent
+                                        else {}
+                                    ),
                                     **export_format_kwargs(fmt),
                                     **pathgeom.output_kwargs(state.fig),
                                 )
