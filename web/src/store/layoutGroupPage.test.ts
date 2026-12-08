@@ -45,4 +45,32 @@ describe('createLayoutGroup(grid) 感知页面', () => {
     createLayoutGroup('grid')
     expect(useDocumentStore.getState().doc.layoutGroups![0].cols).toBe(2)
   })
+
+  it('减列后仍装不进页面：面板按同一系数等比缩小，整张网格落进页内；一条历史', async () => {
+    const panel = (id: string, x: number, y: number) =>
+      ({ id, type: 'panel', fileId: id + '.pdf', fileKind: 'pdf', nativeW: 100, nativeH: 80, overrides: [], x, y, w: 100, h: 80, script: id + '.py' }) as unknown as CanvasObject
+    await seed([panel('a', 0, 0), panel('b', 10, 10), panel('c', 20, 20), panel('d', 30, 30)])
+    useDocumentStore.setState({ past: [], future: [] })
+    createLayoutGroup('grid')
+    expect(useDocumentStore.getState().past).toHaveLength(1)
+    const os = objs()
+    const k = os[0].w / 100
+    expect(k).toBeLessThan(1)
+    for (const o of os) {
+      expect(o.w / 100).toBeCloseTo(k)
+      expect(o.h / 80).toBeCloseTo(k)
+      expect(o.x).toBeGreaterThanOrEqual(-1e-6)
+      expect(o.y).toBeGreaterThanOrEqual(-1e-6)
+      expect(o.x + o.w).toBeLessThanOrEqual(150 + 1e-6)
+      expect(o.y + o.h).toBeLessThanOrEqual(100 + 1e-6)
+    }
+  })
+
+  it('放得下时不缩', async () => {
+    const panel = (id: string, x: number) =>
+      ({ id, type: 'panel', fileId: id + '.pdf', fileKind: 'pdf', nativeW: 20, nativeH: 20, overrides: [], x, y: 0, w: 20, h: 20, script: id + '.py' }) as unknown as CanvasObject
+    await seed([panel('a', 0), panel('b', 30)])
+    createLayoutGroup('grid')
+    for (const o of objs()) expect(o.w).toBe(20)
+  })
 })

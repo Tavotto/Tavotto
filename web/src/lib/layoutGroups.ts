@@ -143,14 +143,44 @@ export function reflowPatches(
   } else {
     // grid：列宽 = 该列最宽成员，行高 = 该行最高成员
     const cols = Math.max(1, Math.min(g.cols ?? 2, sized.length))
-    const colW: number[] = Array(cols).fill(0)
-    const rowH: number[] = []
-    sized.forEach((s, i) => {
-      const c = i % cols
-      const r = Math.floor(i / cols)
-      colW[c] = Math.max(colW[c], s.w)
-      rowH[r] = Math.max(rowH[r] ?? 0, s.h)
-    })
+    const measure = (f: number) => {
+      const colW: number[] = Array(cols).fill(0)
+      const rowH: number[] = []
+      sized.forEach((s, i) => {
+        const c = i % cols
+        const r = Math.floor(i / cols)
+        const k = s.o.type === 'panel' ? f : 1
+        colW[c] = Math.max(colW[c], s.w * k)
+        rowH[r] = Math.max(rowH[r] ?? 0, s.h * k)
+      })
+      const totalW = colW.reduce((a, b) => a + b, 0) + g.gap * (cols - 1)
+      const totalH = rowH.reduce((a, b) => a + b, 0) + g.gap * (rowH.length - 1)
+      return { colW, rowH, totalW, totalH }
+    }
+    // 仅创建时：减列后仍装不进页面可用区域，就把面板按同一个系数等比缩小（只缩不放），整张网格落进页内
+    if (fitPage) {
+      const area = pageArea(fitPage)
+      const fits = (f: number) => {
+        const m = measure(f)
+        return m.totalW <= area.w + 1e-6 && m.totalH <= area.h + 1e-6
+      }
+      if (!fits(1)) {
+        let lo = 0.02
+        let hi = 1
+        for (let n = 0; n < 40; n++) {
+          const mid = (lo + hi) / 2
+          if (fits(mid)) lo = mid
+          else hi = mid
+        }
+        for (const s of sized) {
+          if (s.o.type === 'panel') {
+            s.w *= lo
+            s.h *= lo
+          }
+        }
+      }
+    }
+    const { colW, rowH } = measure(1)
     if (fitPage) {
       const area = pageArea(fitPage)
       const totalW = colW.reduce((a, b) => a + b, 0) + g.gap * (cols - 1)
