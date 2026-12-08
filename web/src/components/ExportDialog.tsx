@@ -963,7 +963,7 @@ export function ExportDialog() {
   const transparentPageOnly =
     transparentApplies &&
     transparent &&
-    (scope === "original" ? (panel ? [panel] : []) : exportDoc.objects.filter((o): o is PanelObject => o.type === "panel" && !o.hidden)).some(
+    (scope === "original" && single ? (panel ? [panel] : []) : exportDoc.objects.filter((o): o is PanelObject => o.type === "panel" && !o.hidden)).some(
       (p) => !transparentFillRedrawable(p, assets),
     );
 
@@ -1113,10 +1113,10 @@ export function ExportDialog() {
   /**
    * 有脚本、零编辑的 PDF 原件（画布 / 原图范围）：打开对话框就只读地问一次它们的字体事实（记忆、不跑脚本）；
    * 事实说用了 Type 3 或有缺字的，导出前与上面的位图一起默认用脚本重画（`prepareScriptedPdfOriginalsForRedraw`，
-   * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。成批「每张图单独导出」不在此列。
+   * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。「每张图单独导出」同样覆盖（画布上的全部面板）。
    */
   const pdfCandidates = useMemo(
-    () => (batchMode ? [] : pdfRedrawPanels(scope === "original" ? (panel ? [panel] : []) : exportDoc.objects)),
+    () => pdfRedrawPanels(scope === "original" && !batchMode ? (panel ? [panel] : []) : exportDoc.objects),
     [batchMode, scope, panel, exportDoc.objects],
   );
   const pdfFactsByKey = usePdfFontFacts((s) => s.byKey);
@@ -1126,7 +1126,6 @@ export function ExportDialog() {
     for (const fileId of new Set(pdfCandidateFiles.split("\0"))) usePdfFontFacts.getState().request(fileId);
   }, [open, pdfCandidateFiles]);
   const pdfProblemPanels = pdfCandidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId, pdfFactsByKey)));
-  const pendingPdfRedraw = pdfCandidates.filter((p) => !redrawAttempted.has(p.id));
   /**
    * 「合成一个多页 PDF」（#1370）：多图档 + 勾着 PDF + 这几张图都出自脚本的同一份 `PdfPages` 才提供；
    * 页序跟脚本走、界面上不能改；SVG 没有多页，所以只在 PDF 格式下出现。默认勾上，不勾 = 照旧每张图一个单页文件。
@@ -1149,7 +1148,7 @@ export function ExportDialog() {
   const [mergePdfChoice, setMergePdfChoice] = useState(true);
   const mergeOn = mergePlan !== null && mergePdfChoice;
   const canStartBatch =
-    batchMode && canvasFigures.length > 0 && (formats.length > 0 || withScript) && !busy && !locationUpdating &&
+    batchMode && canvasFigures.length > 0 && (formats.length > 0 || withScript) && !busy && !locationUpdating && !redrawBusy &&
     newerObjects === 0;
   /**
    * 「每张图单独导出」的**冻结**：点「导出」之后分两步，且两步之间没有任何交错——
@@ -1160,9 +1159,37 @@ export function ExportDialog() {
    *    等价于快照，不会混进两个文档版本。route 超时（1.5 s）按退路（无 route）构建，仍在那个同步块里。
    * 之后的发送只读冻结好的输入。表单在冻结段里整块禁用（`fieldset`）。
    */
+  /**
+   * 「每张图单独导出」也先把字体有问题的 PDF 原件换成脚本重画（与整版 / 单张同一个勾选项、同一套试画）：
+   * 提交落进文档后再回到 `startBatch`，批里每张图读的是换过的面板。试过的不再试，所以只绕一圈。
+   */
+  const [rerunBatch, setRerunBatch] = useState(false);
+  const redrawThenBatch = async (ids: string[]) => {
+    setRedrawAttempted((prev) => new Set([...prev, ...ids]));
+    setRedrawBusy(true);
+    let outcomes: Awaited<ReturnType<typeof prepareScriptedPdfOriginalsForRedraw>> = {};
+    try {
+      outcomes = await prepareScriptedPdfOriginalsForRedraw(ids);
+    } finally {
+      setRedrawBusy(false);
+    }
+    setRedrawPdfKept(pdfCandidates.filter((p) => outcomes[p.id] === "kept").map(objectLabel));
+    setRerunBatch(true);
+  };
+  useEffect(() => {
+    if (!rerunBatch) return;
+    setRerunBatch(false);
+    startBatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerunBatch]);
   const startBatch = () => {
     // 所有会发起导出的入口共用「位置写入在飞」这一个前置条件（canStart / 冲突按钮 / Esc / 批的逐张发送都读它）
-    if (locationUpdating) return;
+    if (locationUpdating || redrawBusy) return;
+    const pendingPdf = redrawBitmaps ? pdfCandidates.filter((p) => !redrawAttempted.has(p.id)) : [];
+    if (pendingPdf.length > 0) {
+      void redrawThenBatch(pendingPdf.map((p) => p.id));
+      return;
+    }
     writeExportDefaults({ formats, dpi: String(ppi), withProof: withReport, strictInspection: strict });
     const figs = canvasFigures;
     // 合成多页 PDF：每张图的单页 PDF 不再单独出（并进那一个文件），其余格式照旧逐张导；只勾了 PDF 时批里只剩那一项
@@ -1407,6 +1434,7 @@ export function ExportDialog() {
       }
       // 有脚本的整张位图：先转成脚本重画（会改文档，是可撤销的提交），转成了就等文档落进表单再走同一个入口重来——
       // 检查、proof report、请求读的都是渲染时的 `doc`，同一个事件处理里接着发还是旧文档（与 `rerunAtPpi` 同一手法）
+      const pendingPdfRedraw = pdfCandidates.filter((p) => !redrawAttempted.has(p.id));
       if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
         const pdfIds = pendingPdfRedraw.map((p) => p.id);
@@ -1477,7 +1505,7 @@ export function ExportDialog() {
       originalHeightMm,
       redrawBitmaps,
       scriptedBitmaps,
-      pendingPdfRedraw,
+      pdfCandidates,
       redrawAttempted,
       sourceScope,
     ],
@@ -1507,7 +1535,7 @@ export function ExportDialog() {
   const resultHasType3 = !!job?.outputs?.some((o) =>
     knownAdvisories(o.manifest).some((a) => a.code === "type3_fonts"),
   );
-  const pdfRedrawable = resultHasType3 ? pdfProblemPanels.map((p) => p.id) : [];
+  const pdfRedrawable = resultHasType3 && !batchMode ? pdfProblemPanels.map((p) => p.id) : [];
   const redrawFontsAndExport =
     pdfRedrawable.length > 0 && !busy && !redrawBusy
       ? () => {

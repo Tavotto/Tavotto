@@ -115,6 +115,12 @@ def _alpha_share(path: Path) -> float:
     return sum(1 for a in alphas if a < 255) / len(alphas)
 
 
+def _alpha_at(path: Path, fx: float, fy: float) -> int:
+    pix = pymupdf.Pixmap(str(path))
+    x, y = int(pix.width * fx), int(pix.height * fy)
+    return pix.samples[y * pix.stride + x * pix.n + pix.n - 1]
+
+
 @pytest.mark.parametrize("scope", ["original", "canvas"])
 def test_transparent_png_of_a_scripted_figure_drops_the_figure_and_axes_fills(project, scope):
     client, _ = project
@@ -276,3 +282,54 @@ def test_the_wire_protocol_only_accepts_a_strict_boolean_for_pdf_without_svg(tmp
     )
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.strip().splitlines()[-1]) == ["bad_request"] * 4
+
+
+def _write_disk_figure(root):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0], color="black")
+    fig.savefig(root / "F.pdf")
+    fig.savefig(root / "F.png", dpi=100)
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_zero_edit_scripted_bitmap_is_never_swapped_for_a_redraw(project, scope, monkeypatch):
+    """磁盘位图能不能换成脚本重画归 ADR 0139 的采用闸管，导出不绕过它：这里只去页面底，不跑脚本。"""
+    client, root = project
+    _write_disk_figure(root)
+    _run_script(client)
+
+    def deny(*args, **kwargs):
+        pytest.fail("a zero-edit bitmap must not be re-executed by the transparent pass")
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", deny)
+    spec = _spec("F.png", scope, ["png"], "transparent")
+    if scope == "original":
+        spec["original"]["source_kind"] = "raster"
+    out, items = _export(client, spec)
+    assert items["png"]["status"] == "done"
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_failing_script_falls_back_to_page_only_transparency_with_a_warning(project, scope):
+    """脚本现在跑不通：本来能成的导出不能因此失败——退回磁盘原件、只去页面底，并在 warnings 里留一条。"""
+    client, root = project
+    _write_disk_figure(root)
+    _run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)  # 冷：下一次导出要现跑脚本
+    (root / "plot.py").write_text("def main():\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    response = client.post("/api/export", json=_spec("F.pdf", scope, ["png"], "transparent"))
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert body["status"] == "done", body
+    item = next(o for o in body["outputs"] if o["format"] == "png")
+    assert item["status"] == "done"
+    # 退回的是磁盘原件：只有页面底透明，图自己的白底还在——图中心那个像素仍是不透明的
+    centre = (0.5, 0.5) if scope == "original" else (43.0 / 120, 30.5 / 90)
+    assert _alpha_at(Path(body["export_dir"]) / item["name"], *centre) == 255
+    assert any("transparent figure background unavailable" in w for w in body["warnings"]), body

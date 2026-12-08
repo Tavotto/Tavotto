@@ -3037,14 +3037,19 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
   const rendered: string[] = []
+  // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
+  const tried = new Map<string, boolean>()
   for (const p of problem) {
     if (!current()) break
-    try {
-      await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
-      rendered.push(p.id)
-    } catch {
-      out[p.id] = 'kept'
+    if (!tried.has(p.fileId)) {
+      try {
+        await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        tried.set(p.fileId, true)
+      } catch {
+        tried.set(p.fileId, false)
+      }
     }
+    if (tried.get(p.fileId)) rendered.push(p.id)
   }
   const redrawn = current() ? redrawPdfOriginalsWithScript(rendered) : []
   for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'

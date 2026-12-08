@@ -76,10 +76,12 @@ export function pdfFontProblem(facts?: PanelFontFacts): 'pdfMissingGlyphs' | 'pd
  * 透明背景（QA 1207 P1-5）：这张图的底色能不能一并去掉——后端 `_transparent_panel_ids` 的镜像：
  * 有可运行脚本（runtime 素材天生有；磁盘图看素材清单里的 `script`，与 `embedsDiskBitmap` 同源）、
  * 不是计算图表 / 静态 SVG 素材、没有历史版本 / 保存快照引用（那些走各自固定的来源）。
- * 满足的由脚本带着透明的 figure / axes 重画；不满足的只去掉画布背景。
+ * 满足的由脚本带着透明的 figure / axes 重画；不满足的（含没动过的位图原件）只去掉画布背景。
  */
 export function transparentFillRedrawable(o: PanelObject, assets: Record<string, PanelInfo>): boolean {
   if (o.hidden || o.chart || o.fileKind === 'svg') return false
   if (figureOriginFor(o) !== undefined || figureSnapshotFor(o) !== undefined) return false
+  // 零编辑的位图原件不算：它换不换成脚本重画归 ADR 0139 的采用闸管，导出不绕过；采用过的位图带着编辑，由脚本现画
+  if (o.fileKind === 'raster' && o.overrides.length === 0) return false
   return o.fileKind === 'runtime' || !!assets[o.fileId]?.script
 }

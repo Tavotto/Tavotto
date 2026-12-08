@@ -1904,6 +1904,23 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       expect(P1().overrides).toEqual([])
     })
 
+    it('「每张图单独导出」同样先重画（QA 报告：整版与每张图都一样）：先提交、再发这一批', async () => {
+      fontFacts = { readable: true, type3: true }
+      await withScript()
+      useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
+      await act(async () => useUiStore.getState().setExportOpen(false))
+      await act(async () => useUiStore.getState().setExportOpen(true))
+      await click(originalRadio())
+      await until(() => redrawRow() !== null)
+      await click(button('开始导出')!)
+      await batchDone()
+      expect(vi.mocked(engineRender)).toHaveBeenCalledTimes(1)
+      expect(P1().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+      expect(exportBodies).toHaveLength(1)
+      expect((exportBodies[0].original as { overrides: unknown[] }).overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+      expect(useDocumentStore.getState().past).toHaveLength(1)
+    })
+
     it('试画失败：保留原件照常导出，并说一句；不把整个导出拖垮', async () => {
       fontFacts = { readable: true, type3: true }
       vi.mocked(engineRender).mockRejectedValueOnce(new Error('script failed'))

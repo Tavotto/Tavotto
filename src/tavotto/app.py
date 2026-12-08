@@ -3033,8 +3033,11 @@ def _serialize_figure_with_worker(
     if transparent_args:
         try:
             resp = dispatch({**companion_args, **transparent_args})
-        except engine_pool.WorkerError:
-            # 透明那一遍没画成：不让它拖垮本来能成的导出，退回普通那一遍（真有错它自己会再抛）
+        except engine_pool.WorkerError as exc:
+            # 只有 worker 拒了这个字段本身（协议层 `bad_request`）才退回普通那一遍重来；
+            # 脚本报错 / 超时之类原样抛——重试只会把失败的脚本再跑一遍，普通那一遍也一样会失败
+            if getattr(exc, "code", "") != "bad_request":
+                raise
             resp = None
         if resp is None or resp.get("transparent") is not True:
             if sink is not None:
@@ -4556,13 +4559,17 @@ def _export_produce_original_annotated(
         {src.figure_id}
         if src.figure_origin is not None
         or (
-            (
-                engine_exportroute.original_rerender(req.formats)
-                or src.figure_id in job.rerender_sources
-                or _TRANSPARENT_FIGURE.get()
+            Path(src.figure_id).suffix.lower() not in SVG_EXT
+            and (
+                (
+                    (
+                        engine_exportroute.original_rerender(req.formats)
+                        or src.figure_id in job.rerender_sources
+                    )
+                    and _has_runnable_script(src.figure_id)
+                )
+                or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
             )
-            and Path(src.figure_id).suffix.lower() not in SVG_EXT
-            and _has_runnable_script(src.figure_id)
         )
         else ()
     )
@@ -5331,13 +5338,13 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         or origin is not None
     )
     frozen = None
-    try_live = execution_source or (
-        (
-            _original_rerender(req.formats)
-            or src.figure_id in job.rerender_sources
-            or _TRANSPARENT_FIGURE.get()
+    try_live = (
+        execution_source
+        or (
+            (_original_rerender(req.formats) or src.figure_id in job.rerender_sources)
+            and _has_runnable_script(src.figure_id)
         )
-        and _has_runnable_script(src.figure_id)
+        or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
     )
     if try_live:
         from .rendercore import sources as rc_sources
@@ -5759,20 +5766,28 @@ def _wants_transparent_figure(req) -> bool:
     return req.background == engine_exportreq.BACKGROUND_TRANSPARENT and req.has_raster
 
 
+def _transparent_redraws_zero_edit(rel_id: str) -> bool:
+    """零编辑的这张图，「透明那一遍」要不要硬让脚本现画：磁盘 PDF 原件与 runtime 素材要（底色是脚本画死在里面的）。
+
+    磁盘**位图**不在此列：它能不能换成脚本重画归 ADR 0139 的采用闸（精确 / 来源驱动 + 用户对照）管，
+    导出不绕过它——采用过的位图带着编辑，本来就由脚本现画，透明标志照样跟着。静态 SVG 素材是字节基准，同样不碰。
+    """
+    if not _has_runnable_script(rel_id):
+        return False
+    return engine_runtimeasset.is_runtime_id(rel_id) or Path(rel_id).suffix.lower() in PDF_EXT
+
+
 def _transparent_panel_ids(objects) -> frozenset:
-    """画布上哪些面板在「透明那一遍」里要由脚本现画：有可运行脚本、不是图表 / 历史快照、没隐藏。"""
+    """画布上哪些零编辑面板在「透明那一遍」里要由脚本现画（`_transparent_redraws_zero_edit`）：
+    不是图表 / 历史快照 / 保存快照、没隐藏。带编辑的面板本来就由脚本现画，不用这里点名。"""
     ids = set()
     for o in objects or ():
         if o.get("type") != "panel" or o.get("hidden") or o.get("chart") is not None:
             continue
         rel_id = str(o.get("id", ""))
-        if (
-            o.get("figure_snapshot") is not None
-            or o.get("figure_origin") is not None
-            or Path(rel_id).suffix.lower() in SVG_EXT
-        ):
+        if o.get("figure_snapshot") is not None or o.get("figure_origin") is not None:
             continue
-        if _has_runnable_script(rel_id):
+        if _transparent_redraws_zero_edit(rel_id):
             ids.add(rel_id)
     return frozenset(ids)
 
@@ -6194,15 +6209,23 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
 def _transparent_figure_applies(req) -> bool:
     """这次导出里有没有哪张图要靠脚本才去得掉底色（没有就不必分两遍，与原来逐字节相同）。"""
     if req.scope == engine_exportreq.SCOPE_CANVAS:
-        return bool(_transparent_panel_ids(req.canvas.objects if req.canvas else ()))
+        objects = req.canvas.objects if req.canvas else ()
+        return bool(_transparent_panel_ids(objects)) or any(
+            o.get("type") == "panel"
+            and o.get("overrides")
+            and not o.get("hidden")
+            and o.get("chart") is None
+            and _has_runnable_script(str(o.get("id", "")))
+            for o in objects
+        )
     src = req.original
     if src is None or src.chart is not None or Path(src.figure_id).suffix.lower() in SVG_EXT:
         return False
-    return (
-        src.figure_snapshot is None
-        and src.figure_origin is None
-        and _has_runnable_script(src.figure_id)
-    )
+    if src.figure_snapshot is not None or src.figure_origin is not None:
+        return False
+    if src.overrides:
+        return _has_runnable_script(src.figure_id)
+    return _transparent_redraws_zero_edit(src.figure_id)
 
 
 def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
