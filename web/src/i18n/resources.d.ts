@@ -464,7 +464,8 @@ export default interface Resources {
     "dataChat": {
       "cancel": "停止",
       "cancelled": "已停止。",
-      "close": "收起",
+      "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
+      "end": "结束",
       "error": {
         "data_chat_busy": "同时进行的太多了，等一会儿再试。",
         "data_chat_input_invalid": "这句话太长了，请缩短一些。",
@@ -474,10 +475,11 @@ export default interface Resources {
       },
       "fileSheet": "{{path}}（工作表 {{sheet}}）",
       "inputLabel": "想从数据里看到什么",
-      "intro": "说说想从数据里看到什么，例如「比较三个药物组的电压」。AI 选好表和列，再交给数据页让你挑图。",
-      "new": "新对话",
+      "mentionEmpty": "没有匹配的数据文件",
+      "mentionLabel": "数据文件",
+      "mentionLoading": "正在读取数据文件…",
       "open": "在数据页打开",
-      "placeholder": "想看什么？",
+      "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
       "privacy": "AI 只看到文件名、列名和列的类型，看不到表里的数值。",
       "privacyCli": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容通过你已登录的订阅账号发给对应的模型服务商。使用 GPT 订阅时，它还可能读取本机其他文件。",
       "privacyHosted": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容经 Tavotto Agent 的转发服务发给模型服务商，转发服务不保存。",
@@ -490,18 +492,13 @@ export default interface Resources {
         "quota": "AI 额度用完了，稍后再试或换一个连接。"
       },
       "recommended": "推荐：{{kind}}（共 {{count}} 种画法）",
-      "replyPlaceholder": "接着说…",
       "role": {
         "group": "按 {{column}} 分组",
         "x": "横轴 {{column}}",
         "y": "纵轴 {{column}}"
       },
       "running": "正在看数据…",
-      "send": "发送",
       "title": "从数据出图"
-    },
-    "dataFigure": {
-      "open": "从数据出图"
     },
     "dataFigureV2": {
       "ai": {

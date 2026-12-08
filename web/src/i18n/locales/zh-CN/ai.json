@@ -304,18 +304,15 @@
     "timeout": "超时"
   },
   "tabLabel": "助手",
-  "dataFigure": {
-    "open": "从数据出图"
-  },
   "dataChat": {
+    "end": "结束",
+    "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
+    "mentionLabel": "数据文件",
+    "mentionLoading": "正在读取数据文件…",
+    "mentionEmpty": "没有匹配的数据文件",
     "title": "从数据出图",
-    "intro": "说说想从数据里看到什么，例如「比较三个药物组的电压」。AI 选好表和列，再交给数据页让你挑图。",
-    "placeholder": "想看什么？",
-    "replyPlaceholder": "接着说…",
+    "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
     "inputLabel": "想从数据里看到什么",
-    "send": "发送",
-    "close": "收起",
-    "new": "新对话",
     "cancel": "停止",
     "running": "正在看数据…",
     "cancelled": "已停止。",

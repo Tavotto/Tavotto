@@ -314,18 +314,15 @@
     "timeout": "Timed out"
   },
   "tabLabel": "AI",
-  "dataFigure": {
-    "open": "Plot from data"
-  },
   "dataChat": {
+    "end": "Done",
+    "emptyHint": "Or say below what you want to see in your data. Type @ to pick a data file.",
+    "mentionLabel": "Data files",
+    "mentionLoading": "Reading data files…",
+    "mentionEmpty": "No matching data files",
     "title": "Figure from data",
-    "intro": "Say what you want to see in your data, for example \"compare the voltage of the three drug groups\". The AI picks the table and columns, then the Data page shows the figure options.",
-    "placeholder": "What do you want to see?",
-    "replyPlaceholder": "Reply…",
+    "placeholder": "What do you want to see in your data? Type @ to pick a data file",
     "inputLabel": "What do you want to see in your data",
-    "send": "Send",
-    "close": "Close",
-    "new": "New chat",
     "cancel": "Stop",
     "running": "Looking at the data…",
     "cancelled": "Stopped.",
