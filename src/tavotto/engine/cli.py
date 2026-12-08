@@ -19,18 +19,28 @@ import argparse
 import json
 import sys
 
+#: 面向用户的子命令及一行说明（`tavotto --help` 的 epilog 从这里生成，新增子命令在此登记才会被列出）
+USER_COMMANDS: dict[str, str] = {
+    "open": "把一张刚画好的图交给 Tavotto 打开",
+    "run": "用你自己的 Python 运行原脚本，把其中的 Matplotlib 图交给 Tavotto（Beta）",
+    "doctor": "检查本机安装并维护交接用的安装清单",
+    "codex": "安装、诊断或移除 Codex 集成",
+    "hosts": "接入或断开 AI 编辑器（Cursor、VS Code 等）",
+    "mcp": "运行 Tavotto 的 MCP 服务（供 AI 编辑器的配置调用）",
+}
+
+#: 内部子命令：由 Tavotto 自己或宿主程序拉起，不在 `--help` 里列出
+INTERNAL_COMMANDS: tuple[str, ...] = ("fix-mcp", "agent-run", "skill-script")
+
 #: 认得的子命令。放在这里是为了让「它是不是子命令」这个判断只有一处。
-COMMANDS = (
-    "open",
-    "run",
-    "doctor",
-    "codex",
-    "fix-mcp",
-    "agent-run",
-    "mcp",
-    "hosts",
-    "skill-script",
-)
+COMMANDS = (*USER_COMMANDS, *INTERNAL_COMMANDS)
+
+
+def commands_epilog() -> str:
+    """`tavotto --help` 末尾的子命令清单（只列面向用户的）。"""
+    width = max(len(name) for name in USER_COMMANDS)
+    lines = [f"  tavotto {name.ljust(width)}  {text}" for name, text in USER_COMMANDS.items()]
+    return "另有子命令（详见各自的 --help）:\n" + "\n".join(lines)
 
 
 def use_utf8_streams() -> None:

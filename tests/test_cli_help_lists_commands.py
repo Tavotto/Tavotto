@@ -1,0 +1,42 @@
+"""`tavotto --help` 要列出面向用户的全部子命令，并把内部子命令藏起来（QA 1.0 P2-20）。"""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from tavotto import app
+from tavotto.engine import cli as engine_cli
+
+
+def _help_text(monkeypatch, capsys) -> str:
+    monkeypatch.setattr(sys, "argv", ["tavotto", "--help"])
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    assert exc.value.code == 0
+    return capsys.readouterr().out
+
+
+def test_every_command_is_classified_exactly_once():
+    # 新增子命令必须在 USER_COMMANDS 或 INTERNAL_COMMANDS 里登记，否则 --help 会悄悄漏掉
+    assert set(engine_cli.COMMANDS) == set(engine_cli.USER_COMMANDS) | set(
+        engine_cli.INTERNAL_COMMANDS
+    )
+    assert not set(engine_cli.USER_COMMANDS) & set(engine_cli.INTERNAL_COMMANDS)
+    assert len(engine_cli.COMMANDS) == len(set(engine_cli.COMMANDS))
+
+
+def test_help_lists_user_commands_and_hides_internal(monkeypatch, capsys):
+    out = _help_text(monkeypatch, capsys)
+    for name in engine_cli.USER_COMMANDS:
+        assert f"tavotto {name}" in out, name
+    for name in engine_cli.INTERNAL_COMMANDS:
+        assert name not in out, name
+
+
+def test_help_documents_port_and_no_browser_and_not_dev_runner(monkeypatch, capsys):
+    out = _help_text(monkeypatch, capsys)
+    assert "本地服务端口" in out
+    assert "启动后不自动打开浏览器" in out
+    assert "run.sh" not in out

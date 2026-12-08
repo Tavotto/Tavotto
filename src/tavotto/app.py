@@ -6,8 +6,7 @@ Tavotto — 论文多面板图可视化排版工具
 拖拽 / 缩放 / 对齐 / 加标注，最终导出出版级 PNG（可选 DPI）和真矢量 PDF。
 
 用法:
-    tavotto [--figures 图目录] [--port 5089]      # 装成包后
-    ./run.sh [同上]                                # 源码树
+    tavotto [--figures 图目录] [--port 5089] [--no-browser]
 """
 
 from __future__ import annotations
@@ -28830,14 +28829,12 @@ def main():
         description=__doc__,
         # 子命令在上面就分派掉了，argparse 看不见它——不在这儿写一句，
         # `tavotto --help` 里就查无此命令
-        epilog="另有子命令（详见各自的 --help）:\n"
-        "  tavotto open <图|脚本|目录>  把一张刚画好的图交给 Tavotto 打开\n"
-        "  tavotto doctor               检查本机安装并维护交接用的安装清单",
+        epilog=engine_cli.commands_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--figures", default=None, help="面板图所在目录（缺省恢复最近打开的项目）")
-    ap.add_argument("--port", type=int, default=5089)
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--port", type=int, default=5089, help="本地服务端口（默认 5089）")
+    ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     ap.add_argument(
         "--open-stem",
         default=None,
