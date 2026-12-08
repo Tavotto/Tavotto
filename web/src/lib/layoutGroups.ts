@@ -164,7 +164,8 @@ export function reflowPatches(
         const m = measure(f)
         return m.totalW <= area.w + 1e-6 && m.totalH <= area.h + 1e-6
       }
-      if (!fits(1)) {
+      // 只有缩面板真能装下时才缩：非面板成员（不缩）自己就比页面大时，缩到最小也装不下，别把面板缩成一个点
+      if (!fits(1) && fits(0.02)) {
         let lo = 0.02
         let hi = 1
         for (let n = 0; n < 40; n++) {

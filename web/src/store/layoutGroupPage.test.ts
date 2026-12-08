@@ -73,4 +73,13 @@ describe('createLayoutGroup(grid) 感知页面', () => {
     createLayoutGroup('grid')
     for (const o of objs()) expect(o.w).toBe(20)
   })
+
+  it('非面板成员本身就比页面宽：缩面板也装不下时不缩面板（Codex #2661）', async () => {
+    const panel = { id: 'p', type: 'panel', fileId: 'p.pdf', fileKind: 'pdf', nativeW: 80, nativeH: 60, overrides: [], x: 0, y: 0, w: 80, h: 60, script: 'p.py' } as unknown as CanvasObject
+    await seed([panel, rect('wide', 0, 70, 160, 10)])
+    createLayoutGroup('grid')
+    const p = objs().find((o) => o.id === 'p')!
+    expect(p.w).toBe(80)
+    expect(p.h).toBe(60)
+  })
 })
