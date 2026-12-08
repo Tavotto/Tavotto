@@ -312,7 +312,7 @@ export function WriteBackDialog({
   const [result, setResult] = useState<WriteBackResult | null>(null)
   const [error, setError] = useState<WriteBackFailure | null>(null)
   const [withAnnotations, setWithAnnotations] = useState(false)
-  const backupDir = useProjectStore((s) => s.project?.backup_dir) ?? 'cache/original_backups'
+  const backupDir = useProjectStore((s) => s.project?.backup_dir) ?? 'tavottofile/original_backups'
   const objects = useDocumentStore((s) => s.doc.objects)
   const stems = panels.map((p) => stemOf(p.fileId))
   const readOnly = useProjectStore((s) => s.project?.settings?.allow_write_back === false)

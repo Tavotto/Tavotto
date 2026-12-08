@@ -285,12 +285,12 @@ describe('恢复仍是原来那条路', () => {
     expect(text()).not.toContain('cache/original_backups')
   })
 
-  it('项目没给备份目录：回落到默认 cache/original_backups', async () => {
+  it('项目没给备份目录：回落到默认 tavottofile/original_backups', async () => {
     vi.mocked(fetchHistory).mockResolvedValue({ versions: [version(0), version(1)] } as never)
     await mount(<WriteBackDialog panels={[panel()]} open initialPage="records" onOpenChange={() => {}} />)
     const restoreBtns = [...document.body.querySelectorAll<HTMLElement>('[data-write-back="restore"]')]
     await click(restoreBtns[1])
-    expect(text()).toContain('cache/original_backups')
+    expect(text()).toContain('tavottofile/original_backups')
   })
 })
 

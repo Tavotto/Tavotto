@@ -8862,14 +8862,30 @@ def project_export_dir(ctx: "ProjectCtx | None" = None) -> Path:
     return engine_config.project_export_dir(None if ctx is None else ctx.path, fallback=EXPORT_DIR)
 
 
+#: 写回备份根目录在项目 `tavottofile/` 里的目录名（2026-12-08 起的默认位置）
+BACKUP_DIRNAME = "original_backups"
+
+
+def legacy_backup_dir() -> Path:
+    """2026-12-08 之前的默认备份根（数据目录 `cache/original_backups/`）。
+
+    只读保留：已有备份原地不动、不迁移、不删（用户靠它「从备份目录拷回」），新备份不再写这里；
+    没有打开项目（没有 `tavottofile/` 可放）时仍是这里。"""
+    return CACHE_DIR / BACKUP_DIRNAME
+
+
 def project_backup_dir(ctx: "ProjectCtx | None" = None) -> Path:
-    """「写回原始文件」的备份根目录（项目设置可覆盖）。"""
-    default = CACHE_DIR / "original_backups"
+    """「写回原始文件」的备份根目录。
+
+    项目设置 `backup_dir` 覆盖一切；没设置时是项目自己的 `tavottofile/original_backups/`
+    （备份跟着项目走、用户在自己的项目目录里就找得到）；没有项目时退回 `legacy_backup_dir()`。"""
     ctx = ctx if ctx is not None else _request_ctx()
     if ctx is None:
-        return default
+        return legacy_backup_dir()
     d = engine_config.project_settings(str(ctx.path)).get("backup_dir")
-    return Path(d).expanduser() if d else default
+    if d:
+        return Path(d).expanduser()
+    return engine_config.project_store_dir(ctx.path) / BACKUP_DIRNAME
 
 
 #: `/api/diagnostics` 的探测预算（#512）。两项探测彼此独立、**并行**跑，
@@ -17035,7 +17051,7 @@ def api_engine_png():
 def api_engine_update_source():
     """把当前图内修改**写回原始单图文件**（figures 目录里的 stem.pdf / stem.png）。
 
-    原文件先备份到 cache/original_backups/<时间戳>/；替换为原子操作。
+    原文件先备份到 <项目>/tavottofile/original_backups/<时间戳>/；替换为原子操作。
     只覆盖图片文件，脚本不动——脚本与文件从此不再一一对应，但 override
     仍是文档里的真相（工具内渲染始终走脚本 + overrides）。
     """
