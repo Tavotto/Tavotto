@@ -1,0 +1,3 @@
+## Codex can turn your data into a figure the same way the data page does
+
+When you ask Codex (with the Tavotto plugin) to plot a CSV, TSV or XLSX file, it can now use Tavotto instead of writing matplotlib by hand: it lists your data files and columns, asks Tavotto for 2–4 suitable ways to draw them (with small previews), lets you pick one, and then creates an ordinary editable Tavotto figure script next to your data under `tavotto_figures/`. Your data files are never changed. When a choice only you can make comes up, such as whether the same sample was measured more than once, Tavotto asks you directly if your editor supports confirmation dialogs; otherwise Codex is told to ask you rather than guess. The tools follow the existing "data to figure" switch in Settings.

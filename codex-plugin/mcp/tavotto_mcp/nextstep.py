@@ -378,8 +378,21 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
 
 _WORKSPACE_ASK = "需要用户给出可用的工作区目录：请用户确认要用的目录（或在宿主里授权）后再试。"
 
+
 #: 码 → 构造器。构造器返回 None 表示「这次拿不到足够的上下文，不给 next」（比给错的好）。
+def _repropose(ctx: Ctx) -> dict:
+    args = {k: ctx.args[k] for k in ("project_path", "folder", "table", "sheet") if ctx.args.get(k)}
+    return tool_step(
+        "tavotto_data_propose",
+        args or {"project_path": "<项目目录>"},
+        "这批备选已过期或不在了（进程换过 / 已超时）：重新出一次备选，让用户再选。",
+    )
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
+    # 从数据到图（ADR 0236）：备选会话只在进程内存里
+    "propose_session_expired": _repropose,
+    "propose_candidate_unknown": _repropose,
     # 会话没了 / 没法用
     "unknown_session": _reopen,
     "no_manifest": _reopen,

@@ -950,13 +950,6 @@ def _data_figure_tools() -> list[dict]:
                         "type": "object",
                         "description": "用户对之前 ask 的回答：把用户所选选项的 answer 对象原样合并进来（多次回答累加）。",
                     },
-                    "understand": {
-                        "type": "boolean",
-                        "description": (
-                            "true = 让 Tavotto 用它已配置的 AI 连接「读懂数据」（列的含义与角色），会把列名与统计摘要发给那个连接。"
-                            "缺省 false：只用本机确定性规则。"
-                        ),
-                    },
                     "include_thumbnails": {
                         "type": "boolean",
                         "description": "带排在前面的备选缩略图（缺省 true）。",
@@ -3213,9 +3206,11 @@ def _data_inspect_lines(out: dict) -> list[str]:
     ]
     for f in files:
         if f.get("status") != "ok":
-            lines.append(f"- {f['path']}：读不了（{f.get('code')}）")
+            lines.append(f"- {f['path']}：读不了")
             continue
         cols = "、".join(f"{c['name']}<{c['kind']}>" for c in f.get("columns") or [])
+        if f.get("more_columns"):
+            cols += f" …另 {f['more_columns']} 列"
         sheet = f"（工作表 {f['sheet']}）" if f.get("sheet") else ""
         lines.append(f"- {f['path']}{sheet}：{f.get('rows')} 行；列 {cols}")
     if out.get("more"):
@@ -3223,9 +3218,41 @@ def _data_inspect_lines(out: dict) -> list[str]:
     return lines
 
 
+#: 「从数据到图」工具结果的预算（整个 CallToolResult，紧凑 UTF-8）：远低于宿主事件副本的 1 MiB，`session` / `id` 这些把手永远留得下
+DATA_RESULT_BUDGET_BYTES = 256 * 1024
+
+
+def _fit_data_budget(result: dict) -> dict:
+    """超预算时按序省：缩略图 → 每份数据的开头几行 → 只列路径的文件清单 → 文字截断。把手（`session` / `items[].id` / `script`）不省。"""
+    if _inspection_result_size(result) <= DATA_RESULT_BUDGET_BYTES:
+        return result
+    body = result.get("structuredContent") or {}
+    elided: list[str] = []
+    images = [c for c in result["content"] if c.get("type") == "image"]
+    if images:
+        result["content"] = [c for c in result["content"] if c.get("type") != "image"]
+        body["thumbnails"] = []
+        elided.append("thumbnails")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES:
+        for f in body.get("files") or []:
+            f.pop("preview_rows", None)
+        if body.get("files"):
+            elided.append("preview_rows")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES and body.get("more"):
+        body["more"] = []
+        elided.append("more")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES:
+        for c in result["content"]:
+            if c.get("type") == "text":
+                c["text"] = c["text"][: DATA_RESULT_BUDGET_BYTES // 8] + "…（已截断）"
+        elided.append("content")
+    body["elided"] = elided
+    return result
+
+
 def _call_data_inspect(args: dict) -> dict:
     out = bridge.data_inspect(args.get("project_path"), args.get("folder"))
-    return {"content": _text(*_data_inspect_lines(out)), "structuredContent": out}
+    return _fit_data_budget({"content": _text(*_data_inspect_lines(out)), "structuredContent": out})
 
 
 def _data_ask_lines(view: dict) -> list[str]:
@@ -3264,7 +3291,6 @@ def _call_data_propose(args: dict) -> dict:
         sheet=args.get("sheet"),
         hint=args.get("hint"),
         answers=args.get("answers"),
-        understand=args.get("understand"),
         client_request_id=args.get("client_request_id"),
         include_thumbnails=args.get("include_thumbnails") is not False,
     )
@@ -3275,12 +3301,12 @@ def _call_data_propose(args: dict) -> dict:
     elif kind == "candidates":
         lines = _data_candidate_lines(view)
     else:
-        lines = ["这份数据画不出合适的图：" + "、".join(str(r) for r in view.get("reasons") or [])]
+        lines = ["这份数据画不出合适的图（原因见 structuredContent.reasons）。"]
     content = _text(*lines)
     for thumb in res["thumbnails"]:
         content.append({"type": "image", "data": thumb["png_base64"], "mimeType": "image/png"})
     view["thumbnails"] = [t["id"] for t in res["thumbnails"]]
-    return {"content": content, "structuredContent": view}
+    return _fit_data_budget({"content": content, "structuredContent": view})
 
 
 def _call_data_commit(args: dict) -> dict:
@@ -3295,7 +3321,7 @@ def _call_data_commit(args: dict) -> dict:
             "verified": "图上的数据已与文件逐项核对一致",
             "unverifiable": "这种图没法逐项核对数据（如箱线 / 误差线），没有写成已核对",
             "mismatch": "画出来的数据与文件对不上——请告诉用户，可以删掉这份新脚本",
-        }.get(str(out.get("data_check")), f"数据核对：{out.get('data_check')}")
+        }.get(str(out.get("data_check")), "数据核对结果见 structuredContent.data_check")
         lines = [
             f"已新建 {out['script']}（图 {out.get('stem')}）。{check}。",
             "下一步：tavotto_open_figure 打开这个脚本。",
@@ -3305,7 +3331,7 @@ def _call_data_commit(args: dict) -> dict:
     elif out.get("deduped") and not out.get("final"):
         lines = ["同一请求还在处理中：稍后用同一个 client_request_id 再调一次。"]
     else:
-        lines = [f"没有建成（{out.get('reason_code') or '未知原因'}），用户的文件没有改动。"]
+        lines = ["没有建成（原因见 structuredContent.reason_code），用户的文件没有改动。"]
     return {"content": _text(*lines), "structuredContent": out}
 
 

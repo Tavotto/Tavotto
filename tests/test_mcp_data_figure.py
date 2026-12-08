@@ -243,3 +243,60 @@ def test_declined_elicitation_falls_back_to_the_ask(tmp_path, monkeypatch):
     }
     res = srv._ask_data_questions(params, srv.dispatch("tools/call", params))
     assert res["structuredContent"]["kind"] == "ask"
+
+
+# --------------------------------------------------------------------------- 恢复、项目根、预算
+def test_commit_on_a_lost_session_points_back_to_propose(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    out = _call(
+        _srv(),
+        "tavotto_data_commit",
+        {"project_path": str(proj), "session": "0" * 24, "id": "c0"},
+    )
+    assert out["isError"]
+    sc = out["structuredContent"]
+    assert sc["code"] == "propose_session_expired"
+    assert sc["next"]["tool"] == "tavotto_data_propose"
+    assert sc["next"]["args"]["project_path"] == str(proj)
+    assert "propose_session_expired" not in out["content"][0]["text"], "码不进念给用户的文字"
+
+
+@needs_worker
+def test_project_path_inside_a_gallery_registers_into_that_gallery(tmp_path):
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    (proj / "tavotto_registry.json").write_text(
+        json.dumps({"version": 1, "scripts": {}}), encoding="utf-8"
+    )
+    srv = _srv()
+    view = _call(srv, "tavotto_data_propose", {"project_path": str(proj / "data")})[
+        "structuredContent"
+    ]
+    assert view["kind"] == "candidates", view
+    done = _call(
+        srv,
+        "tavotto_data_commit",
+        {
+            "project_path": str(proj / "data"),
+            "session": view["session"],
+            "id": view["items"][0]["id"],
+        },
+    )["structuredContent"]
+    assert done["script"].startswith("data/tavotto_figures/")
+    assert not (proj / "data" / "tavotto_registry.json").exists(), "不在子目录里另建第二个注册表"
+    reg = json.loads((proj / "tavotto_registry.json").read_text(encoding="utf-8"))
+    assert done["script"] in reg["scripts"]
+
+
+def test_oversized_result_keeps_its_handles():
+    big = {
+        "content": [
+            {"type": "text", "text": "x" * 10},
+            {"type": "image", "data": "A" * (300 * 1024), "mimeType": "image/png"},
+        ],
+        "structuredContent": {"kind": "candidates", "session": "s" * 24, "items": [{"id": "c1"}]},
+    }
+    out = server._fit_data_budget(big)
+    assert server._inspection_result_size(out) <= server.DATA_RESULT_BUDGET_BYTES
+    assert out["structuredContent"]["session"] == "s" * 24
+    assert out["structuredContent"]["items"] == [{"id": "c1"}]
+    assert "thumbnails" in out["structuredContent"]["elided"]

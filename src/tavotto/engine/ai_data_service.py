@@ -311,9 +311,10 @@ def _note_feedback_commit(project: str, sess, item, out: dict, committed: bool) 
 
 
 # --------------------------------------------------------------------------- Agent 入口共用的只读部分（ADR 0236 §二 / §三）
-#: `inspect` 最多列几份数据文件的概览、每份带几行原文（Agent 用来认列，不是看全表）
+#: `inspect` 最多列几份数据文件的概览、每份带几行原文、几列（Agent 用来认列，不是看全表）
 INSPECT_MAX_FILES = 20
 INSPECT_PREVIEW_ROWS = 3
+INSPECT_MAX_COLUMNS = 60
 
 
 def inspect(root: Path, folder: str | None = None) -> dict:
@@ -351,10 +352,13 @@ def inspect(root: Path, folder: str | None = None) -> dict:
                 "status": ov["status"],
                 "code": ov.get("code"),
                 "rows": ov.get("rows"),
-                "columns": [{"name": f["name"], "kind": f["kind"]} for f in ov.get("fields") or []],
-                "preview_rows": [r["cells"] for r in (ov.get("preview_rows") or [])][
-                    :INSPECT_PREVIEW_ROWS
+                "columns": [{"name": f["name"], "kind": f["kind"]} for f in ov.get("fields") or []][
+                    :INSPECT_MAX_COLUMNS
                 ],
+                "more_columns": max(0, len(ov.get("fields") or []) - INSPECT_MAX_COLUMNS),
+                "preview_rows": [
+                    r["cells"][:INSPECT_MAX_COLUMNS] for r in (ov.get("preview_rows") or [])
+                ][:INSPECT_PREVIEW_ROWS],
             }
         )
     return {

@@ -9039,7 +9039,7 @@ def run_settings_undo(undo_token: object) -> dict:
 # 结果里没有绝对路径；读不了 / 不合法的请求一律带引擎的稳定码。
 #: 给 Agent 的缩略图最多几张、合计多少字节（base64 前）：只带排在前面的，超出就省略并在结果里说明
 DATA_THUMBNAILS_MAX = 2
-DATA_THUMBNAILS_BYTES = 400 * 1024
+DATA_THUMBNAILS_BYTES = 96 * 1024
 
 
 def data_figure_available() -> bool:
@@ -9062,21 +9062,57 @@ def _data_service():
     return _optional_engine("ai_data_service")
 
 
-def _data_project(target: object) -> str:
+def _data_project(target: object, folder: object = None) -> tuple[str, str | None]:
+    """`project_path` → (图库项目根, 相对它的数据文件夹)。与 `tavotto_open_figure` / 刷新同一套：`check_scope` →
+    `handoff.resolve_target` 沿目录向上找已有图库 → 再 `check_scope`。`project_path` 指到图库里的子目录时，数据文件夹按它重新算，
+    新脚本登记进**那一个**已有的注册表，不在子目录里另建第二个。"""
     if not isinstance(target, str) or not target:
         raise BridgeError("project_path 必须是项目目录（数据所在的工作区）。", code="bad_arguments")
-    project = check_scope(target)
-    if not os.path.isdir(project):
-        raise BridgeError(f"不是一个目录: {project}", code="not_found")
-    return project
+    if folder is not None and not isinstance(folder, str):
+        raise BridgeError("folder 必须是项目相对路径字符串。", code="bad_arguments")
+    real = check_scope(target)
+    if not os.path.isdir(real):
+        raise BridgeError(f"不是一个目录: {real}", code="not_found")
+    try:
+        found = engine_handoff.resolve_target(real)
+    except engine_handoff.HandoffError as exc:
+        raise BridgeError(str(exc), code="handoff_failed") from exc
+    project = check_scope(found.project)
+    below = os.path.relpath(real, project).replace(os.sep, "/")
+    if below in (".", ""):
+        return project, folder
+    return project, f"{below}/{folder}" if folder else below
+
+
+#: 备选会话不在了的两个引擎码（`nextstep` 据此指回 `tavotto_data_propose`）
+DATA_SESSION_EXPIRED = "propose_session_expired"
+DATA_CANDIDATE_UNKNOWN = "propose_candidate_unknown"
+
+#: 给人看的那句话（码只进 structuredContent）：按码的前缀归类，不逐码写文案
+_DATA_ERROR_TEXT = (
+    ("prepare_", "整理数据的会话状态不对，重新出一次备选再试。"),
+    ("data_path_outside", "数据路径不在项目里。"),
+    ("data_not_found", "找不到这份数据（路径要相对项目，或先用 tavotto_data_inspect 看有哪些）。"),
+    ("data_", "这份数据读不了。"),
+    ("propose_", "出备选的参数不对或数据不适合这么画。"),
+    ("ai_request_superseded", "同一请求号已被更新的请求取代。"),
+    ("data_figure_recipe_invalid", "这个备选在落盘前没通过检查，什么都没写。"),
+)
 
 
 def _data_error(exc: Exception) -> BridgeError:
-    """引擎的稳定码原样带出（`DataSourceError` / `ProposeError` / `SessionError` / `PrepareError` / 服务自己的两类）。"""
+    """引擎的稳定码原样带出（`DataSourceError` / `ProposeError` / `SessionError` / `PrepareError` / 服务自己的两类），码只进结构化字段。"""
     code = str(getattr(exc, "code", "") or "data_figure_failed")
     params = getattr(exc, "params", None)
     extra = {"params": dict(params)} if isinstance(params, dict) and params else {}
-    return BridgeError(f"从数据到图失败：{code}", code=code, **extra)
+    if code in (DATA_SESSION_EXPIRED, DATA_CANDIDATE_UNKNOWN):
+        text = "这批备选已经过期或不在了：重新出一次备选再选。"
+    else:
+        text = next(
+            (t for prefix, t in _DATA_ERROR_TEXT if code.startswith(prefix)),
+            "从数据到图没有成功。",
+        )
+    return BridgeError(text, code=code, **extra)
 
 
 def _data_engine_errors(svc) -> tuple:
@@ -9094,9 +9130,7 @@ def _data_request_id(svc, value: object) -> None:
 
 def data_inspect(target: object, folder: object = None) -> dict:
     svc = _data_service()
-    project = _data_project(target)
-    if folder is not None and not isinstance(folder, str):
-        raise BridgeError("folder 必须是项目相对路径字符串。", code="bad_arguments")
+    project, folder = _data_project(target, folder)
     try:
         out = svc.inspect(Path(project), folder)
     except _data_engine_errors(svc) as exc:
@@ -9112,15 +9146,14 @@ def data_propose(
     sheet: object = None,
     hint: object = None,
     answers: object = None,
-    understand: object = None,
     client_request_id: object = None,
     include_thumbnails: bool = True,
 ) -> dict:
-    """出备选（`ai_data_service.propose` → `agent_view`）。`understand` 缺省 False：调用方本身是模型，只有 Agent 显式要求才让 Tavotto
-    用自己配好的连接「读懂数据」（ADR 0236 已拍板事项 2）。"""
+    """出备选（`ai_data_service.propose` → `agent_view`）。不起「读懂数据」（`understand=False`）：那条路只在懒渲染里起、靠轮询取，
+    且读出的列角色要用户在数据页上确认；MCP 入口另行接线（ADR 0236 后续）。"""
     svc = _data_service()
-    project = _data_project(target)
-    for name, value in (("folder", folder), ("table", table), ("sheet", sheet), ("hint", hint)):
+    project, folder = _data_project(target, folder)
+    for name, value in (("table", table), ("sheet", sheet), ("hint", hint)):
         if value is not None and not isinstance(value, str):
             raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
     _data_request_id(svc, client_request_id)
@@ -9136,7 +9169,7 @@ def data_propose(
             sheet=sheet,
             hint=hint,
             answers=answers,
-            understand=bool(understand) if understand is not None else False,
+            understand=False,
             client_request_id=client_request_id,
         )
     except _data_engine_errors(svc) as exc:
@@ -9208,7 +9241,7 @@ def data_commit(
 ) -> dict:
     """新建脚本（`ai_data_service.commit`）：只新建 `<数据文件夹>/tavotto_figures/<stem>.py` 与公共模块，不改用户任何文件。"""
     svc = _data_service()
-    project = _data_project(target)
+    project, _ = _data_project(target)
     if not isinstance(session, str) or not isinstance(item, str):
         raise BridgeError(
             "session / id 取自上一次 tavotto_data_propose 的结果。", code="bad_arguments"

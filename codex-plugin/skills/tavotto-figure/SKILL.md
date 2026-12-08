@@ -30,6 +30,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
 5. 发现更新（回包带 `update`，或交接 JSON 带 `update`）：当前任务照常完成，只在收尾提醒一次，按
    `update.message` 转述（Codex：`codex plugin marketplace upgrade tavotto`），不自动升级、不反复提醒。
 6. 检查或恢复失败：报告结构化错误与下一步，不循环重试，不退回源码构建。
+7. 用户给了数据文件要新画图：有 `tavotto_data_propose` 就用它出备选、让用户选，再 `tavotto_data_commit`。
 
 ## 什么情况下读哪份 reference
 
