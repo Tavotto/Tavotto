@@ -1,11 +1,8 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { DATA_DECLINED, wantsCanvasAnnotation, canUndoApplied, declinedGroups, isCanvasPlan, isTodoPlan, pendingConfirm, reviewScriptIds, useChangePlanStore, versionNumber, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { apiUrlFor } from '@/lib/session'
-import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../ai/Markdown'
 import { Card } from '../ui/Card'
@@ -315,15 +312,12 @@ function ReviseLock({ children }: { children: React.ReactElement }) {
 
 /**
  * 基线核对没过（图文件与脚本当前的输出不一致）：不出方案，卡上给两张并排缩略图与两个选项。
- * 按脚本当前输出修改 = 同一份请求带着后端回的那一对摘要再来一次；先运行脚本 = 走现有的重新运行（`scriptRunStore.run`），跑完再生成。
+ * 按脚本当前输出修改 = 同一份请求带着后端回的那一对摘要再来一次；我已运行脚本，重新检查 = 用户自己运行脚本后同一份请求（不带确认）再来一次，重走基线核对，仍对不上会再出这张卡；Tavotto 不代跑脚本。
  */
 function SourceDiffersCard({ entry }: { entry: PlanEntry }) {
   const params = entry.failure?.params
   const file = typeof params?.file === 'string' ? params.file : ''
   const script = typeof params?.script === 'string' ? params.script : ''
-  const scriptName = typeof params?.script_name === 'string' ? params.script_name : ''
-  const run = useScriptRunStore((s) => (scriptName ? s.byScript[scriptName] : undefined))
-  const [running, setRunning] = useState(false)
   const url = (name: 'file' | 'script') => apiUrlFor(`/api/change-plans/${entry.planId}/${name}.png`, entry.pj)
   const regenerate = () => void useChangePlanStore.getState().regenerate(entry.key)
   return (
@@ -333,26 +327,8 @@ function SourceDiffersCard({ entry }: { entry: PlanEntry }) {
         <SourceDiffersChoice
           fileSrc={url('file')}
           scriptSrc={url('script')}
-          busy={running || (!!run && isBusyPhase(run.phase))}
           onUseScript={() => void useChangePlanStore.getState().regenerate(entry.key, file && script ? { acceptSourceDiffers: { file, script } } : undefined)}
-          onRunScript={() => {
-            if (!scriptName) return regenerate()
-            setRunning(true)
-            // 发起时记下这张卡与项目：脚本跑的时候卡可能已收起、换了项目，续走只认「还是这一张卡」
-            const guard = captureProjectEpoch()
-            const planId = entry.planId
-            // 跑完（成败都一样）再生成：跑失败时图文件没变，再生成会回到这张选择卡，不会卡住
-            void useScriptRunStore
-              .getState()
-              .run(scriptName)
-              .catch(() => undefined)
-              .finally(() => {
-                setRunning(false)
-                const cur = useChangePlanStore.getState().entries[entry.key]
-                if (!guard.still() || !cur || cur.planId !== planId || cur.failure?.code !== 'change_plan_source_differs') return
-                regenerate()
-              })
-          }}
+          onRecheck={regenerate}
         />
         <div className="flex items-center gap-1">
           <Button variant="ghost" className="-ml-3" onClick={() => useChangePlanStore.getState().dismiss(entry.key)} data-change-plan-dismiss>

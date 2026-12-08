@@ -229,7 +229,7 @@ export function ReviewDialog() {
         scriptSrc={reviewDriftImageUrl('script')}
         useLabel={cp('sourceDiffers.useScriptShare')}
         onUseScript={() => void s.useSourceScript()}
-        onRunScript={() => void s.runSourceScript()}
+        onRecheck={() => void s.recheckSource()}
       />
     )
   } else if (share) {

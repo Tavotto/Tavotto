@@ -940,51 +940,37 @@ describe('图文件与脚本当前的输出不一致：引擎没发，给用户�
     expect(useReviewStore.getState().sourceDiffers).toBeNull()
   })
 
-  it('「先运行脚本更新图文件」：跑完再发起，不带确认', async () => {
+  it('「我已运行脚本，重新检查」：不代跑脚本，再发起一次、不带确认', async () => {
     await startAndFail()
     const run = vi.fn().mockResolvedValue(undefined)
     useScriptRunStore.setState({ run: run as never })
     vi.mocked(fetchReviewStatus).mockResolvedValue(DONE)
     vi.mocked(fetchReviewShare).mockResolvedValue(DETAIL([]))
     vi.mocked(fetchReviewFor).mockResolvedValue({ share: SHARE })
-    await click(q('[data-source-differs-run-script]'))
+    expect(q('[data-source-differs-recheck]')?.textContent).toBe('我已运行脚本，重新检查')
+    await click(q('[data-source-differs-recheck]'))
     await settle(1500)
-    expect(run).toHaveBeenCalledWith('fig.py')
+    expect(run).not.toHaveBeenCalled()
     expect(shareReview).toHaveBeenCalledTimes(2)
     expect(vi.mocked(shareReview).mock.calls[1][4]).toBeUndefined()
   })
 
-  async function runThenChange(change: () => void | Promise<void>) {
+  it('重新检查后仍对不上：照常再出选择卡', async () => {
     await startAndFail()
-    let finish!: () => void
-    const run = vi.fn().mockReturnValue(new Promise<void>((r) => (finish = r)))
-    useScriptRunStore.setState({ run: run as never })
-    vi.mocked(fetchReviewStatus).mockResolvedValue(DONE)
-    vi.mocked(fetchReviewShare).mockResolvedValue(DETAIL([]))
-    vi.mocked(fetchReviewFor).mockResolvedValue({ share: SHARE })
-    let pending!: Promise<void>
-    await act(async () => {
-      pending = useReviewStore.getState().runSourceScript()
-    })
-    await change()
-    await act(async () => {
-      finish()
-      await pending
-    })
+    vi.mocked(fetchReviewStatus).mockResolvedValue(DIFFERS)
+    await click(q('[data-source-differs-recheck]'))
     await settle(1500)
-  }
-
-  it('脚本还在跑时关掉对话框：跑完不再发起（不把当前内容未经确认上传）', async () => {
-    await runThenChange(() => {
-      act(() => useReviewStore.getState().closeDialog())
-    })
-    expect(shareReview).toHaveBeenCalledTimes(1)
+    expect(shareReview).toHaveBeenCalledTimes(2)
+    expect(q('[data-source-differs]')).not.toBeNull()
   })
 
-  it('脚本还在跑时换了图（目标变了）：跑完不再发起', async () => {
-    await runThenChange(async () => {
-      await act(async () => useReviewStore.getState().setTarget({ kind: 'figure', id: 'other.pdf' }))
-    })
-    expect(shareReview).toHaveBeenCalledTimes(1)
+  it('重新检查比对期间换了目标：这一轮作废，选择卡不会落到新目标上', async () => {
+    await startAndFail()
+    vi.mocked(fetchReviewStatus).mockResolvedValue(DIFFERS)
+    await click(q('[data-source-differs-recheck]'))
+    await act(async () => useReviewStore.getState().setTarget({ kind: 'figure', id: 'other.pdf' }))
+    await settle(1500)
+    expect(useReviewStore.getState().sourceDiffers).toBeNull()
+    expect(shareReview).toHaveBeenCalledTimes(2)
   })
 })

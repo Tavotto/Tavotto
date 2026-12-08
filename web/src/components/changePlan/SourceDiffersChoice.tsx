@@ -7,25 +7,22 @@ import { cp } from './changePlanModel'
  * 一句话 + 并排两张缩略图（图文件 / 脚本输出）+ 两个选项。不撑大卡片、不堆文案（解释放 `title`），
  * 不带底色的状态块、不画左侧竖线。两个选项的含义：
  * - 按脚本当前输出：本次以脚本此刻的输出为基础，之后不再就同一对（文件摘要 + 脚本摘要）提示；
- * - 先运行脚本：重跑脚本更新图文件，跑完再继续。
+ * - 我已运行脚本，重新检查：Tavotto 不代跑脚本（用户 2026-12-08 选甲），由用户在自己的环境里运行后再比对一次，仍对不上就照常再出这张卡。
  */
 export function SourceDiffersChoice({
   fileSrc,
   scriptSrc,
   useLabel,
-  busy,
   onUseScript,
-  onRunScript,
+  onRecheck,
   className,
 }: {
   fileSrc: string
   scriptSrc: string
   /** 第一个选项的字：改图方案「按脚本当前输出修改」/ 审阅分享「按脚本当前输出发送」 */
   useLabel?: string
-  /** 正在运行脚本：两个选项都停用，第二个换成进行中的字 */
-  busy?: boolean
   onUseScript: () => void
-  onRunScript: () => void
+  onRecheck: () => void
   className?: string
 }) {
   return (
@@ -50,10 +47,10 @@ export function SourceDiffersChoice({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Button variant="primary" size="sm" className="rounded-full" disabled={busy} title={cp('sourceDiffers.runScriptTitle')} onClick={onRunScript} data-source-differs-run-script>
-          {busy ? cp('sourceDiffers.running') : cp('sourceDiffers.runScript')}
+        <Button variant="primary" size="sm" className="rounded-full" title={cp('sourceDiffers.recheckTitle')} onClick={onRecheck} data-source-differs-recheck>
+          {cp('sourceDiffers.recheck')}
         </Button>
-        <Button variant="secondary" size="sm" className="rounded-full" disabled={busy} title={cp('sourceDiffers.useScriptTitle')} onClick={onUseScript} data-source-differs-use-script>
+        <Button variant="secondary" size="sm" className="rounded-full" title={cp('sourceDiffers.useScriptTitle')} onClick={onUseScript} data-source-differs-use-script>
           {useLabel ?? cp('sourceDiffers.useScript')}
         </Button>
       </div>

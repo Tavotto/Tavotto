@@ -212,9 +212,8 @@ export default interface Resources {
       },
       "sourceDiffers": {
         "file": "图文件",
-        "runScript": "先运行脚本更新图文件",
-        "runScriptTitle": "重新运行脚本，更新图文件后再继续",
-        "running": "正在运行脚本",
+        "recheck": "我已运行脚本，重新检查",
+        "recheckTitle": "在你自己的环境里运行脚本更新图文件后，再比对一次",
         "script": "脚本输出",
         "title": "图文件与脚本当前的输出不一致",
         "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张",

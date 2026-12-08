@@ -31,9 +31,7 @@ import {
   type ReviewUnread,
 } from '@/lib/api'
 import { i18n } from '@/i18n'
-import { useScriptRunStore } from '@/store/scriptRunStore'
 import { buildReviewRender } from '@/lib/reviewRender'
-import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { sameTarget } from '@/lib/reviewTarget'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 
@@ -75,7 +73,7 @@ interface ReviewState {
   /** 通知轨胶囊：用户 × 掉时的未读总数；未读数再增加才会重新出现 */
   capsuleDismissedAt: number
   selectedId: string | null
-  /** 图文件与脚本当前的输出不一致：引擎没发，给用户选（按脚本当前输出 / 先运行脚本）；null = 没有这回事 */
+  /** 图文件与脚本当前的输出不一致：引擎没发，给用户选（按脚本当前输出 / 我已运行脚本，重新检查）；null = 没有这回事 */
   sourceDiffers: (SourceDiffersPair & { script_name: string }) | null
   /** 最近一次发起的是更新还是新建（失败重试用） */
   lastOp: { kind: 'new'; title: string; note: string } | { kind: 'update'; shareId: string; note: string; other?: ReviewTarget } | null
@@ -97,9 +95,9 @@ interface ReviewState {
   update: (note?: string, accept?: SourceDiffersPair) => Promise<void>
   updateOther: (shareId: string, note?: string, accept?: SourceDiffersPair) => Promise<void>
   retry: (accept?: SourceDiffersPair) => Promise<void>
-  /** 选择卡「按脚本当前输出」：同一次发起带着那一对摘要再来；「先运行脚本」：跑完再发起一次（不带确认，跑完两者就一致了） */
+  /** 选择卡「按脚本当前输出」：同一次发起带着那一对摘要再来；「我已运行脚本，重新检查」：再发起一次（不带确认） */
   useSourceScript: () => Promise<void>
-  runSourceScript: () => Promise<void>
+  recheckSource: () => Promise<void>
   /** 收起选择卡（不发） */
   dismissSourceDiffers: () => void
   revoke: () => Promise<void>
@@ -351,16 +349,10 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       if (!d) return
       await get().retry({ file: d.file, script: d.script })
     },
-    runSourceScript: async () => {
-      const d = get().sourceDiffers
-      if (!d) return
-      // 发起时记下「这一次」：脚本跑的时候用户可能关了对话框、换了图或换了项目；`retry()` 读的是当前 store，
-      // 不核对就会把另一张图 / 另一个项目的内容未经确认上传（`genToken` 在关窗 / 换目标 / 换发起时都会前进）
-      const token = genToken
-      const guard = captureProjectEpoch()
-      // 复用现有的重新运行入口；成败都再发起一次——跑失败时图文件没变，会回到这张选择卡，不会卡住
-      await useScriptRunStore.getState().run(d.script_name).catch(() => undefined)
-      if (token !== genToken || !guard.still() || get().sourceDiffers !== d) return
+    recheckSource: async () => {
+      // 不代跑脚本：用户自己运行后再发起一次（不带确认），引擎重走基线核对；仍对不上会回到这张选择卡。
+      // 发起（`run`）同步先换 `genToken`，中途关窗 / 换目标都会让这一轮的盯梢作废，没有「await 之后读当前 store」的续走
+      if (!get().sourceDiffers) return
       await get().retry()
     },
     dismissSourceDiffers: () => set({ sourceDiffers: null }),

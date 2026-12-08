@@ -1,7 +1,7 @@
 /**
  * 基线核对没过（`change_plan_source_differs`）：方案卡位置给选择卡，而不是一行报错。
  * 一句话 + 并排两张图 + 两个选项；「按脚本当前输出修改」= 同一份请求带着后端回的那一对摘要再发（只发一次）；
- * 「先运行脚本更新图文件」= 走现有的重新运行，跑完再生成（不带确认）。图片在 jsdom 里不加载，只看结构与地址。
+ * 「我已运行脚本，重新检查」= 不代跑脚本，同一份请求（不带确认）再发一次重走基线核对。图片在 jsdom 里不加载，只看结构与地址。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -99,7 +99,7 @@ it('选择卡：一句话、并排两张图（图文件 / 脚本输出）、两�
   expect(imgs[0]).toContain(`/api/change-plans/${'f'.repeat(24)}/file.png`)
   expect(imgs[1]).toContain(`/api/change-plans/${'f'.repeat(24)}/script.png`)
   expect(q('[data-source-differs-use-script]')?.textContent).toBe('按脚本当前输出修改')
-  expect(q('[data-source-differs-run-script]')?.textContent).toBe('先运行脚本更新图文件')
+  expect(q('[data-source-differs-recheck]')?.textContent).toBe('我已运行脚本，重新检查')
   // 解释放 title，不在卡面上堆字
   expect(q('[data-source-differs-use-script]')?.getAttribute('title')).toBeTruthy()
   expect(card.querySelector('[data-change-plan-failed-action]')).toBeNull()
@@ -116,37 +116,27 @@ it('「按脚本当前输出修改」：同一份请求带着那一对摘要再�
   expect(q('[data-change-plan-code="change_plan_source_differs"]')).toBeNull()
 })
 
-it('「先运行脚本更新图文件」：走现有重新运行（脚本名取后端给的），跑完再生成，且不带确认', async () => {
+it('「我已运行脚本，重新检查」：不代跑脚本，同一份请求（不带确认）再发一次', async () => {
   const run = vi.fn().mockResolvedValue(undefined)
   useScriptRunStore.setState({ run: run as never })
   await show()
-  await act(async () => q('[data-source-differs-run-script]')!.click())
-  expect(run).toHaveBeenCalledWith('fig.py')
+  await act(async () => q('[data-source-differs-recheck]')!.click())
+  expect(run).not.toHaveBeenCalled()
   expect(createPlan).toHaveBeenCalledTimes(1)
+  expect(createPlan.mock.calls[0][0]).toMatchObject({ source: 'review', id: 'f_p1' })
   expect(createPlan.mock.calls[0][0]).not.toHaveProperty('accept_source_differs')
-  expect(run.mock.invocationCallOrder[0]).toBeLessThan(createPlan.mock.invocationCallOrder[0])
 })
 
-it('脚本还在跑时收起了卡：跑完不再生成', async () => {
-  let finish!: () => void
-  const run = vi.fn().mockReturnValue(new Promise<void>((r) => (finish = r)))
-  useScriptRunStore.setState({ run: run as never })
+it('重新检查后仍对不上：照常再出选择卡', async () => {
   await show()
-  await act(async () => q('[data-source-differs-run-script]')!.click())
-  act(() => useChangePlanStore.getState().dismiss('r1'))
-  await act(async () => finish())
-  expect(createPlan).not.toHaveBeenCalled()
-})
-
-it('脚本还在跑时卡被另一张换掉了：跑完不再替旧卡生成', async () => {
-  let finish!: () => void
-  const run = vi.fn().mockReturnValue(new Promise<void>((r) => (finish = r)))
-  useScriptRunStore.setState({ run: run as never })
-  await show()
-  await act(async () => q('[data-source-differs-run-script]')!.click())
-  act(() => useChangePlanStore.setState((s) => ({ entries: { r1: { ...s.entries.r1, planId: 'c'.repeat(24) } } })))
-  await act(async () => finish())
-  expect(createPlan).not.toHaveBeenCalled()
+  await act(async () => q('[data-source-differs-recheck]')!.click())
+  act(() =>
+    useChangePlanStore.setState((s) => {
+      const key = Object.keys(s.entries)[0]
+      return { entries: { ...s.entries, [key]: { ...s.entries[key], status: 'failed', failure: { code: 'change_plan_source_differs', params: { file: 'a'.repeat(16), script: 'b'.repeat(16), script_name: 'fig.py' } } } } }
+    }),
+  )
+  expect(q('[data-change-plan-code="change_plan_source_differs"]')).toBeTruthy()
 })
 
 it('收起：不发请求', async () => {
