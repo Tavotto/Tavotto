@@ -326,7 +326,10 @@ def test_missing_pynacl_is_named_before_any_network_not_a_generic_client_error(
         body = _body(res)
         assert res["isError"] is True and body["code"] == "review_signing_unavailable"
         assert body["failure"] == "client_error" and body["retryable"] is False
-        assert "PyNaCl" in body["error"] and "TAVOTTO_MCP_PYTHON" in body["error"]
+        assert "PyNaCl" in body["error"] and "pip install pynacl" in body["error"]
+        assert (
+            "启动命令" in body["error"]
+        )  # 只设 TAVOTTO_MCP_PYTHON 不会换解释器（server.main 先用当前解释器）
     assert on.calls == [] and reviewshare.status()["stage"] == "idle"
 
 

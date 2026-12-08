@@ -6401,7 +6401,7 @@ def _review_signing_error(mode: str | None = None) -> BridgeError:
     return BridgeError(
         "这台机器上跑 Tavotto 引擎的 Python 缺少 PyNaCl（审阅签名要用），没有发出，也没有联网。"
         "它是 Tavotto 的必备依赖：装在 pip 环境里会自带；这里多半是用 PYTHONPATH 指到源码、"
-        "又由一个没装依赖的 Python 启动了 MCP。请用户给 MCP 指定装全依赖的 Python（环境变量 TAVOTTO_MCP_PYTHON）或在该 Python 里 pip install pynacl，然后新开会话；重试不会变。",
+        "又由一个没装依赖的 Python 启动了 MCP。请用户在启动 MCP 的那个 Python 里 pip install pynacl，或把 MCP 的启动命令直接改成装全依赖的 Python（当前解释器能 import 引擎时不会再交棒给 TAVOTTO_MCP_PYTHON），然后新开会话；重试不会变。",
         code=REVIEW_SIGNING_UNAVAILABLE,
         retryable=False,
         failure="client_error",
