@@ -218,6 +218,26 @@ def test_dialog_preview_follows_the_accepted_script_output_not_the_stale_file(
 
 
 @real
+def test_dialog_preview_uses_the_script_output_even_when_the_worker_is_cold(
+    stale_original, review_on
+):
+    """重启 / worker 被回收后，已确认的配对还在磁盘上、脚本会话却是冷的：预览仍要画脚本现在的输出，不是旧文件。"""
+    m, figs = stale_original
+    with pytest.raises(reviewshare.SourceDiffers) as e:
+        m._review_render(TARGET, RENDER, 800)
+    key = planbaseline.pair_key(e.value.params["file"], e.value.params["script"])
+    token = reviewshare.ACCEPT_SOURCE.set(key)
+    try:
+        m._review_render(TARGET, RENDER, 800)  # 只为把确认写进磁盘
+    finally:
+        reviewshare.ACCEPT_SOURCE.reset(token)
+    pool.shutdown_all(figures_dir=str(figs), wait=True)  # 冷会话
+    res = _preview(m)
+    assert res.status_code == 200
+    assert _axis_row(res.data) == pytest.approx(0.70, abs=0.01)  # 旧文件是 0.88
+
+
+@real
 def test_dialog_preview_leaves_the_canvas_picture_alone_when_the_file_is_current(
     stale_original, review_on
 ):

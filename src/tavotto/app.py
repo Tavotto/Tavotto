@@ -10340,7 +10340,14 @@ def api_review_preview():
         rerender = _review_source_check([p for p in panels if p[0]], accepted_only=True)
         if not rerender:
             return ("", 204, {"Cache-Control": "no-store"})
-        data, _job = _export_png_bytes(spec, long_mm, _REVIEW_PREVIEW_EDGE, rerender=rerender)
+
+        # 与真发同一条初始化：先取元素表把热会话建起来（冷会话——重启 / worker 被回收后——否则退回旧图文件）
+        def elements_first(job) -> None:
+            _review_elements(kind, job.request, _seg)
+
+        data, _job = _export_png_bytes(
+            spec, long_mm, _REVIEW_PREVIEW_EDGE, rerender=rerender, before_produce=elements_first
+        )
     except engine_reviewshare.ReviewError as exc:
         return _review_error(exc)
     except Exception:  # noqa: BLE001 —— 预览只是辅助：出不来就让前端画画布里那张，不挡分享
