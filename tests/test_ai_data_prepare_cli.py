@@ -60,7 +60,10 @@ open(out + ".prompt", "w", encoding="utf-8").write(sys.stdin.read())
 cb = fixmcp.Callback(os.environ["CB_URL"], os.environ["SID"], os.environ[fixmcp.PREPARE_TOKEN_ENV], prepare=True)
 results = []
 def save():
-    open(out, "w", encoding="utf-8").write(json.dumps(results))
+    # 原子写：超次数时本轮会收尾并结束 CLI，写到一半被杀会留下空文件（CI 上见过 JSONDecodeError）
+    with open(out + ".tmp", "w", encoding="utf-8") as f:
+        f.write(json.dumps(results))
+    os.replace(out + ".tmp", out)
 for step in plan:
     if "list" in step:
         results.append({"tools": [t["name"] for t in cb.tools()]})
