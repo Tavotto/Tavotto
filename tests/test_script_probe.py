@@ -557,6 +557,29 @@ class TestErrorModel:
         assert err["code"] == engine_probe.ERROR_MISSING_DEPENDENCY
         assert err["params"]["module"] == "tavotto_definitely_missing_pkg"
 
+    def test_user_exception_message_names_type_and_script_line(self, figs):
+        """QA 1207 P1-4：用户代码里的异常——消息带异常类型与脚本里的行号；完整 traceback 仍原样在 traceback 里。"""
+        write(
+            figs,
+            "fig8_broken.py",
+            "import matplotlib.pyplot as plt\nplt.plot([1])\n\ny = undefined_variable + 1\n",
+        )
+        err = engine_probe.probe(figs, "fig8_broken.py")["error"]
+        assert err["code"] == engine_probe.ERROR_PROBE_FAILED
+        assert err["params"]["worker_code"] == "script_error"
+        first = err["params"]["reason"].splitlines()[0]
+        assert "NameError" in first and "undefined_variable" in first and "第 4 行" in first
+        # 完整原文不被展示层的需要改写：引擎自己的帧仍在，分类 / 诊断读的就是这份
+        assert "NameError" in err["traceback"]
+        assert "worker.py" in err["traceback"]
+
+    def test_missing_dependency_still_classified_from_full_traceback(self, figs):
+        """消息改写不影响父进程按完整 traceback 做的缺依赖分类。"""
+        write(figs, "needy2.py", "import tavotto_definitely_missing_pkg2\n")
+        err = engine_probe.probe(figs, "needy2.py")["error"]
+        assert err["code"] == engine_probe.ERROR_MISSING_DEPENDENCY
+        assert err["params"]["module"] == "tavotto_definitely_missing_pkg2"
+
     def test_timeout_maps_to_execution_timeout(self, figs, monkeypatch):
         # 静默看门狗（ADR 0050）：sleepy.py 什么都不打印，落在静默那一档
         monkeypatch.setattr(engine_pool, "BUILD_IDLE_TIMEOUT", 8)

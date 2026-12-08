@@ -1977,7 +1977,9 @@ def test_the_project_venv_target_is_pinned_inside_the_project(project, tmp_path,
     ("import_name", "distribution"),
     [("umap", "umap-learn"), ("skbio", "scikit-bio"), ("pywt", "PyWavelets")],
 )
-def test_import_name_differs_from_pypi_name_resolves_via_curated(tmp_path, import_name, distribution):
+def test_import_name_differs_from_pypi_name_resolves_via_curated(
+    tmp_path, import_name, distribution
+):
     """`import umap` 不能落在「未知」或按同名装（PyPI 上的 `umap` 是无关的包）。"""
     req = depresolve.resolve(tmp_path, import_name)
     assert req is not None
