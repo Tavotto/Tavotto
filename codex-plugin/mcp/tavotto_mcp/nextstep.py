@@ -532,6 +532,7 @@ NO_NEXT: dict[str, str] = {
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",
     "layout_story_unavailable": "装着的 Tavotto 还没有多图排版摘要，要用户升级后新开会话。",
+    "layout_arrange_unavailable": "装着的 Tavotto 还不能直接排多图版面，要用户升级后新开会话。",
     # 参数 / 协议形状：error 文案已指出哪项不对，没有一个固定的正确值可抄
     "bad_arguments": "参数组合或取值不对，error 已指出是哪一项；没有固定的正确值可抄。",
     "bad_format": "导出格式名不在支持集合里，error 列出了支持的格式；由调用方按需选。",

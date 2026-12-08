@@ -245,6 +245,20 @@ describe('ADR 0212：Agent 改 / 删 / 重排过——按字段三方合并，�
     expect(out.objects[0]).toMatchObject({ x: 40, strokePt: 1 })
   })
 
+  it('ADR 0235 第 4 期：Agent 直接排了两张图——桌面没碰位置就并（连标签），碰过哪张的位置哪张整份不并', () => {
+    const panel = (id: string, x: number, y: number) => ({ id, type: 'panel', x, y, w: 80, h: 60, fileId: `${id}.pdf`, fileKind: 'pdf', nativeW: 80, nativeH: 60, overrides: [] }) as unknown as CanvasObject
+    const [b1, b2] = [panel('a', 10, 10), panel('b', 10, 80)]
+    const [a1, a2] = [panel('a', 95, 5), panel('b', 10, 5)]
+    const label = { id: 't_new', type: 'text', text: '(a)', x: 96, y: 6, w: 10, h: 5 } as unknown as CanvasObject
+    const d = diff({ changed: [{ before: b1, after: a1 }, { before: b2, after: a2 }], added: [label], base_order: ['a', 'b'], order: ['a', 'b', 't_new'] })
+    const out = planAgentMerge([b1, b2], null, d)!
+    expect(out.objects.map((o) => [o.id, o.x, o.y])).toEqual([['a', 95, 5], ['b', 10, 5], ['t_new', 96, 6]])
+    // 桌面把 a 拖到别处：同一字段两边都改了，整份不并（回到「另存 / 覆盖」的老路）
+    expect(planAgentMerge([{ ...b1, x: 50 } as CanvasObject, b2], null, d)).toBeNull()
+    // 桌面只改了别的字段（线宽之类）不算碰位置
+    expect(planAgentMerge([{ ...b1, name: '改了名' } as CanvasObject, b2], null, d)).not.toBeNull()
+  })
+
   it('两边改了同一个字段：不并', () => {
     const memory = [edited({ strokePt: 0.5 })]
     expect(planAgentMerge(memory, null, diff({ changed: [{ before: mine(), after: edited({ strokePt: 1 }) }] }))).toBeNull()
