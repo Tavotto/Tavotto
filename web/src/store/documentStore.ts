@@ -1439,10 +1439,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
 let canvasSeq = 0
 
-/** 默认画布名：`defaultCanvasName(N)`（与空文档的第一张同一个格式），跳过已占用的名字 */
+/** 默认画布名：`defaultCanvasName(N)`（与空文档的第一张同一个格式），取最小的未占用 N */
 function nextCanvasName(canvases: CanvasData[]): string {
   const used = new Set(canvases.map((c) => c.name))
-  for (let n = canvases.length + 1; ; n++) {
+  for (let n = 1; ; n++) {
     const name = defaultCanvasName(n)
     if (!used.has(name)) return name
     if (n > canvases.length + 1000) return defaultCanvasName(++canvasSeq)
