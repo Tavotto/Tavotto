@@ -11477,12 +11477,13 @@ export const aiDataPrepareContinue = (sid: string, body: { instruction: string; 
 export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
 
-/** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
+/** 这个后端有没有开「让 AI 整理数据」：读「读懂数据」的选择（只读、不联网，回 `prepare` = 子开关）——总开关关着回 404 `taf_disabled`，子开关关着 `prepare` 为 false。
+ * 不再对一个编出来的会话号发 GET 探测（那会在每次打开项目时让控制台出一条红色 404 `prepare_not_found`）。 */
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
   try {
-    await aiDataPrepareGet('000000000000', pj)
-    return true
-  } catch (e) {
-    return e instanceof ApiError && e.body?.code === 'prepare_not_found'
+    const { understanding } = await aiDataChoiceGet(pj)
+    return understanding.prepare !== false
+  } catch {
+    return false
   }
 }
