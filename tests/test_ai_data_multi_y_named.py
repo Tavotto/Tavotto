@@ -169,14 +169,14 @@ if conditions:
         styles = [dashes(line) for line in curves]
         assert len(set(styles)) == len(ys), (condition, styles)
         assert [dashes(keys[y]) for y in ys] == styles
-        assert all(to_rgba(line.get_color()) == keys[condition].get_facecolor() for line in curves)
+        assert all(to_rgba(line.get_color()) == to_rgba(keys[condition].get_color()) for line in curves)
         assert [line.get_linestyle() for line in curves[:3]] == ["-", "--", ":"]
         if len(curves) >= 4:
             p1, p4 = curves[0].get_ydata(), curves[3].get_ydata()
             assert p1[0] < p4[0] and p1[-1] > p4[-1]
 else:
     assert len({{line.get_color() for line in ax.lines}}) == len(ys)
-    assert all(keys[y].get_facecolor() == to_rgba(by_label[f"line | {{y}}"].get_color()) for y in ys)
+    assert all(to_rgba(keys[y].get_color()) == to_rgba(by_label[f"line | {{y}}"].get_color()) for y in ys)
 """
     run = subprocess.run(
         [worker_python, "-c", code],

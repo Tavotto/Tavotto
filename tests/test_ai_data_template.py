@@ -2337,6 +2337,38 @@ def test_legend_explains_linestyle_per_y_column_when_grouped(tmp_path):
     assert probe(work, rendered, _LEGEND)["texts"] == []
 
 
+@needs_worker
+@pytest.mark.parametrize(
+    ("layers", "kind", "marker_on"),
+    [
+        ([("line", "mean_sd")], "Line2D", False),
+        ([("line", "mean_sd"), "points"], "Line2D", True),
+        (["points"], "Line2D", True),
+        ([("line", "mean_sd"), ("band", "mean_sd")], "Line2D", False),
+    ],
+)
+@pytest.mark.parametrize("grouped", [True, False])
+def test_trend_legend_handles_mirror_the_drawn_marks(tmp_path, layers, kind, marker_on, grouped):
+    """折线 / 散点的趋势图，图例示意是线（带记号）而不是色块（QA 1.0 P2-6）；只画带的图仍用色块。"""
+    work = _multi_y_folder(tmp_path / "w")
+    r = mk("my.csv", "trend", layers, ["sig_mV", "cur_mV"], x="x", group="arm" if grouped else None)
+    rendered, _ = _render_in(work, "my.csv", r)
+    body = (
+        "lg = fig.axes[0].get_legend()\n"
+        "result = [{'kind': type(h).__name__, 'marker': getattr(h, 'get_marker', lambda: None)(),\n"
+        "           'ls': getattr(h, 'get_linestyle', lambda: None)(), 'text': t.get_text()}\n"
+        "          for h, t in zip(lg.legend_handles, lg.get_texts())]\n"
+    )
+    got = probe(work, rendered, body)
+    assert got, got
+    assert {h["kind"] for h in got} == {kind}, got
+    if kind == "Line2D":
+        keys = got[:2]  # 分组 / y 列的颜色示意（分组时后面还有「线型 ↔ y 列」的黑线，不在此判）
+        assert all((h["marker"] not in ("None", "", None)) == marker_on for h in keys), got
+        if layers == ["points"]:
+            assert all(h["ls"] in ("None", "", " ") for h in keys), got
+
+
 # =========================================================================== relationship / distribution 同样的纪律
 def _rel_folder(tmp: Path, seps=False) -> Path:
     """x、y 两列；分组 arm、分面 site；含缺失 / NaN / 文字行（不画、不计 n）。各格点数不同。"""
