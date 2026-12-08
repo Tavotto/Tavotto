@@ -76,10 +76,16 @@
   内置 AI 的网关任务记在 **`data_roles`** 档（`hosted_ai.KINDS` 是网关认的闭集，新增要网关一起改；这类任务与「读懂数据」同性质：读列名、给列映射）。
   **订阅登录不另开 `fix-mcp data` 模式**：`ai_data_prepare_cli.run_round(toolset=…, addendum=…, mcp_name="tavotto_data")` 借整理数据的 CLI 通道——同一对回调端点
   `/api/ai/data-prepare/<sid>/mcp/*`、一轮一枚的令牌、适配器的 `build_prepare_command`（不给 CLI 自带工具，只放行这一个 MCP 服务）；整理数据的调用逐字不变。
-- **界面**（`web/src/components/ai/DataFigureChat.tsx`、`store/dataChatStore.ts`）：入口跟随 `ai.data_figure.enabled` 且此刻有能用的 AI（不再看 `ai.taf.enabled`）；
-  交接卡片「在数据页打开」调 `dataFigureStore.openFromAssistant(表, picks)`：打开数据抽屉与草稿标签，`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），
+- **入口没有单独的按钮，就是助手平时那个输入框**（用户 2026-12-08 看过带按钮的版本后改：「不要这个按钮」，选「按文件名判断 + `@` 选数据文件」，不用模型判意图）。
+  判据在 `AiPanel.tsx` 的 `routesToData`，跟随 `ai.data_figure.enabled` 且此刻有能用的 AI（不再看 `ai.taf.enabled`）：
+  - 没有目标（没选图、没选矢量对象、不是整张画布）：输入框可用，说的话都进从数据出图；空态多一句提示；
+  - 有目标时：只有这句话点名了项目里的数据文件（`@路径`，或正文里带扩展名的文件名 / 路径，按词边界）才走它，其余照旧改图。
+    不认去掉扩展名的名字（图的脚本常与数据同名，「把 growth 的线加粗」不能被拉去出新图）。判据是纯函数 `lib/dataMention.ts`；
+  - 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件出新图；改图的话发送钮照旧禁用）；
+  - `@` 弹出数据页同一份文件清单（`dataFigureStore.files`），上下键 / 回车 / Tab / Esc；焦点留在输入框（`aria-activedescendant`）。
+  对话是对话流末尾的一段（`DataChatThread.tsx`，「结束」收起），不是第二个输入框；会话 store `dataChatStore.ts`。交接卡片「在数据页打开」调 `dataFigureStore.openFromAssistant(表, picks)`：打开数据抽屉与草稿标签，`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），
   确认键（`ConfirmKey`）不经这里。旧表单 `DataFigureForm.tsx` 删除；v1 后端路由 `POST /api/ai/data-figure` 与历史里 v1 轮次的显示不动。
-- 不做：在普通改图对话里自动识别「画数据」意图切工具集（另行拍板）。
+- 不做：用模型判断一句话是不是「从数据出图」（多一次调用、会判错；用户选了文件名判据）。
 
 ### 四、「需要确认」的结构性保证
 
@@ -102,7 +108,7 @@
 2. MCP 三个工具 + `docs/rules/plugin/data-figure.md`（带 `agents-route` 块）+ 技能 `SKILL.md` / `guide.py` / `nextstep.py` 提一句。
    2b. MCP 的「读懂数据」与「整理」（见 §二「已拍板、尚未实现」）。
 3. 内置 `data_figure_chat` 工具集：3a 后端（`agent_runner/data_figure_tools.py`，父进程经 `RunEnvelope.hooks` 注入回调）；
-   3b 助手面板入口 + 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
+   3b 助手输入框入口（文件名 / `@` 判据）+ 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
 4. （可选，另行拍板）让 Agent 自己交 `FigureRecipe`（闭集，`validate_recipe` 把关）而不只是在 Tavotto 给的备选里挑。
 
 ## 不做的事
