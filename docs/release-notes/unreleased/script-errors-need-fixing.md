@@ -1,0 +1,5 @@
+## A mistake in your own script is now reported as something to fix, not as an environment problem
+
+When a script stopped with an error in its own code (for example a `NameError` on line 7), running it from the figure card in Assets showed nothing at all, and the script was moved to "May need the original environment" with a button to choose a render environment. Running from the figure card now goes through the same path as the script list and shows the same "run failed" card; errors raised by your own code are listed under "Needs fixing", and the status line starts with the error type and line number. Tavotto's own frames are no longer shown at the top of the traceback (copying the details and diagnostic bundles still include the full text). A script with a syntax error is now listed under "Needs fixing" with the line number before it is run, instead of "Outputs unknown until run".
+
+Also fixed: `umap`, `skbio` and `pywt` are now recognised and offered as `umap-learn`, `scikit-bio` and `PyWavelets`; and notifications at the bottom of the canvas move out of the way of the preparation card instead of being hidden behind it.

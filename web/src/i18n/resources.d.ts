@@ -9795,7 +9795,10 @@ export default interface Resources {
       "runShort": "运行",
       "running": "正在运行脚本…",
       "runtimeNamesNote": "输出名称只能在运行后确定",
+      "scriptErrorAt": "{{error}}（第 {{line}} 行）",
       "starting": "正在启动渲染环境…",
+      "syntaxError": "脚本有语法错误",
+      "syntaxErrorAt": "脚本有语法错误（第 {{line}} 行）",
       "viewResults": "查看捕获结果"
     },
     "spineZone": {

@@ -9886,6 +9886,8 @@ export interface ScriptInventoryEntry {
   entry_candidates: string[]
   reason: ScriptReason
   can_probe: boolean
+  /** 静态解析不了时是哪一种问题（`engine/discover.py`）；`syntax_error` 带行号（可能为 null）。老后端没有 */
+  problem?: { kind: 'io_error' | 'decode_error' | 'syntax_error'; lineno?: number | null } | null
 }
 
 export interface RegistryView {

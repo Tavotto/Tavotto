@@ -7,6 +7,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// 默认钉旧的同步试运行路径（与 ScriptLibrary.test 同）；准备面板路径在文末单独一组
+let panelOn = false
+vi.mock('@/lib/preparationFlag', () => ({
+  PREPARATION_PANEL_KEY: 'tavotto.preparationPanel',
+  preparationPanelEnabled: () => panelOn,
+}))
+
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   fetchPanels: vi.fn().mockResolvedValue({ figures_dir: '/p', panels: [] }),
@@ -38,6 +45,7 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
+import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -104,6 +112,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  panelOn = false
   localStorage.clear()
   useAssetStore.setState({ panels: [], byId: {}, loaded: true, loading: false, error: null })
   useRuntimeAssetStore.getState().clear()
@@ -302,5 +311,27 @@ describe('RuntimeAssetCard', () => {
       })
       expect(removeItem()).toBeNull()
     })
+  })
+
+  it('准备面板开着：卡片 ▷ 与脚本列表同一入口——打开准备面板，不走旧试运行，并丢掉旧失败行（QA 1207 P1-4）', async () => {
+    panelOn = true
+    const open = vi.fn().mockResolvedValue(undefined)
+    useProjectPreparationStore.setState({ open } as never)
+    useRuntimeAssetStore.setState({
+      assets: [asset({ cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+    })
+    useScriptRunStore.setState({
+      byScript: {
+        'show.py': { phase: 'failed', descriptors: [], droppedFigures: 0, error: null, cancelRequested: false, gen: 1 },
+      },
+    })
+    await mount()
+    const card = host.querySelector<HTMLElement>('[data-card="runtime:show.py#show"]')!
+    await act(async () => {
+      card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ script: 'show.py' }), { run: true })
+    expect(mockProbe).not.toHaveBeenCalled()
+    expect(useScriptRunStore.getState().byScript['show.py']).toBeUndefined()
   })
 })

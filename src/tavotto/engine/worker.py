@@ -1242,6 +1242,18 @@ def _script_frame_line(exc: BaseException, script) -> int | None:
     return lines[-1] if lines else None
 
 
+def _script_error_message(exc: BaseException, script) -> str:
+    """用户脚本抛异常的一句话：`脚本执行失败: <类型>: <文字>（第 N 行）`。
+
+    只丢类型会让两个入口的第一行都读不出是哪一种错；行号是用户脚本文件里最内层那一帧的
+    （找不到就不写，不拿库里的行号冒充）。前缀不变——下游只认前缀之后是「用户自己的字」。
+    """
+    detail = str(exc)
+    text = f"脚本执行失败: {type(exc).__name__}" + (f": {detail}" if detail else "")
+    line = _script_frame_line(exc, script)
+    return f"{text}（第 {line} 行）" if line else text
+
+
 def _argv_failure_site(exc: BaseException, script, supplied: list[str], expected_argv: list[str]):
     """The failing instruction of the entry script, while this run's argv is untouched.
 
@@ -3024,7 +3036,7 @@ class Worker(wireproto.V1Handler):
             facts.update(self._missing_command_fact(exc))
             raise ProtocolError(
                 "script_error",
-                f"脚本执行失败: {exc}",
+                _script_error_message(exc, self.script),
                 retryable=False,
                 traceback_text=traceback.format_exc(),
                 extra=facts or None,

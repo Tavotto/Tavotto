@@ -100,6 +100,10 @@ CURATED: dict[str, str] = {
     "wx": "wxPython",
     # 生成 / 读写文档（import 名 ≠ 包名）
     "odf": "odfpy",
+    # 降维 / 生信 / 小波（import 名 ≠ PyPI 名：`pip install umap` 装到的是无关的包）
+    "umap": "umap-learn",
+    "skbio": "scikit-bio",
+    "pywt": "PyWavelets",
 }
 
 #: import 名与发行包名相同、且确认过的高频科研包。
