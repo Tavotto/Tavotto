@@ -49,36 +49,36 @@ describe('placePanelInPage', () => {
     expect(r).toEqual({ x: (89 - 40) / 2, y: (60 - 30) / 2, w: 40, h: 30 })
   })
 
-  it('很大的图等比缩到约 1.15 倍页面，伸出的部分在页面上居中', () => {
+  it('很大的图等比缩到刚好装进页面（2026-12-08 起不再伸出），页面居中', () => {
     const r = placePanelInPage(356, 178, PAGE) // 宽是瓶颈：356/89 = 4 倍
-    expect(r.w / 89).toBeCloseTo(softCap(4))
+    expect(r.w).toBeCloseTo(89)
     expect(r.w / r.h).toBeCloseTo(2)
-    expect(r.x).toBeCloseTo((89 - r.w) / 2)
+    expect(r.x).toBeCloseTo(0)
     expect(r.y).toBeCloseTo((60 - r.h) / 2)
   })
 
   it('按更吃紧的那一边缩', () => {
     const r = placePanelInPage(50, 240, PAGE) // 高 4 倍、宽 0.56 倍
-    expect(r.h / 60).toBeCloseTo(softCap(4))
+    expect(r.h).toBeCloseTo(60)
     expect(r.w / r.h).toBeCloseTo(50 / 240)
   })
 
-  it('稍大一点的图：原图越大放上去越大，尺寸连续', () => {
-    const a = placePanelInPage(100, 30, PAGE).w
-    const b = placePanelInPage(101, 30, PAGE).w
-    expect(b).toBeGreaterThan(a)
-    expect(b - a).toBeLessThan(1)
-    expect(a).toBeGreaterThan(95) // 100 mm（112%）几乎不缩
+  it('稍大一点的图也缩进页面：从不放大、从不伸出', () => {
+    for (const w of [90, 100, 101, 152]) {
+      const r = placePanelInPage(w, 30, PAGE)
+      expect(r.w).toBeLessThanOrEqual(89 + 1e-9)
+      expect(r.w).toBeLessThanOrEqual(w + 1e-9)
+    }
   })
 
   it('有安全边距时按扣掉边距后的可用区域算', () => {
     const r = placePanelInPage(356, 30, { ...PAGE, margin: 5 })
-    expect(r.w / 79).toBeCloseTo(softCap(356 / 79))
+    expect(r.w).toBeCloseTo(79)
   })
 
   it('边距挤没了可用区域时退回整页，不缩成 0', () => {
     const r = placePanelInPage(356, 30, { ...PAGE, margin: 50 })
-    expect(r.w / 89).toBeCloseTo(softCap(4))
+    expect(r.w).toBeCloseTo(89)
   })
 
   it('拖放落点靠边时整张钳进页面', () => {
@@ -93,9 +93,9 @@ describe('placePanelInPage', () => {
     expect(r.y).toBeCloseTo(20)
   })
 
-  it('比页面宽的那一维拖放时不跟落点跑，仍在页面上居中', () => {
+  it('刚好占满页面宽的图拖放时不跟落点跑', () => {
     const r = placePanelInPage(100, 30, PAGE, { x: 80, y: 30 })
-    expect(r.x).toBeCloseTo((89 - r.w) / 2)
+    expect(r.x).toBeCloseTo(0)
     expect(r.y).toBeCloseTo(30 - r.h / 2) // 高度装得下：以落点为中心
   })
 })
@@ -201,6 +201,26 @@ describe('placePanelInPage 避开已有对象', () => {
     const r = placePanelInPage(40, 30, P, undefined, [rotated])
     expect(overlaps(r, rotated)).toBe(false)
     expect(r.x).toBeCloseTo(90 + 20 + PLACE_GAP)
+  })
+})
+
+describe('placePanelInPage 超大图连续加入', () => {
+  it('152×127 加进 150×100：缩进页面内（不上采样）', () => {
+    const r = placePanelInPage(152, 127, { w: 150, h: 100 })
+    expect(r.x).toBeGreaterThanOrEqual(-1e-9)
+    expect(r.y).toBeGreaterThanOrEqual(-1e-9)
+    expect(r.x + r.w).toBeLessThanOrEqual(150 + 1e-9)
+    expect(r.y + r.h).toBeLessThanOrEqual(100 + 1e-9)
+    expect(r.w / r.h).toBeCloseTo(152 / 127)
+  })
+
+  it('152×127 连续加进 150×100 页面：互不落在同一位置', () => {
+    const page = { w: 150, h: 100 }
+    const placed: { x: number; y: number; w: number; h: number }[] = []
+    for (let i = 0; i < 4; i++) placed.push(placePanelInPage(152, 127, page, undefined, [...placed]))
+    for (let i = 0; i < placed.length; i++)
+      for (let j = i + 1; j < placed.length; j++)
+        expect(placed[i].x === placed[j].x && placed[i].y === placed[j].y).toBe(false)
   })
 })
 

@@ -40,7 +40,7 @@ const draw = (tool: DrawTool, to: [number, number] | null, init: MouseEventInit 
   })
 
 describe('三角形 / 菱形 / 多边形 / 大括号：拖画', () => {
-  it.each(['triangle', 'diamond', 'polygon', 'brace', 'star', 'arc'] as const)('%s：拖出来的框就是形状的框，一条历史，选中它', (tool) => {
+  it.each(['triangle', 'diamond', 'polygon', 'star', 'arc'] as const)('%s：拖出来的框就是形状的框，一条历史，选中它', (tool) => {
     draw(tool, [40, 35])
     const o = last()
     expect(o).toMatchObject({ type: 'shape', shape: tool, x: 10, y: 20, w: 30, h: 15 })
@@ -59,6 +59,34 @@ describe('三角形 / 菱形 / 多边形 / 大括号：拖画', () => {
   ] as const)('%s：单击不拖 = 默认尺寸', (tool, w, h) => {
     draw(tool, null)
     expect(last()).toMatchObject({ shape: tool, x: 10, y: 20, w, h })
+  })
+
+  it('大括号竖向拖：框就是拖出来的框，不转', () => {
+    draw('brace', [18, 50])
+    expect(last()).toMatchObject({ shape: 'brace', x: 10, y: 20 })
+    expect(last().w).toBeCloseTo(8)
+    expect(last().h).toBeCloseTo(30)
+    expect(last().rotationDeg).toBeUndefined()
+  })
+
+  it('大括号横向拖：转 90°，拖出的长度是跨度，深度取默认 6，视觉范围就是拖的范围', () => {
+    draw('brace', [40, 20.2])
+    const o = last()
+    expect(o.rotationDeg).toBe(90)
+    expect(o.h).toBeCloseTo(30) // 跨度 = 横向拖的长度
+    expect(o.w).toBeCloseTo(6) // 深度
+    // 绕中心转 90° 后的视觉框：横 30、竖 6，左端在起点
+    expect(o.x + o.w / 2 - o.h / 2).toBeCloseTo(10)
+    expect(o.x + o.w / 2 + o.h / 2).toBeCloseTo(40)
+    expect(o.y + o.h / 2 - o.w / 2).toBeCloseTo(20)
+  })
+
+  it('大括号横向拖且竖向位移大于默认深度：深度取竖向位移', () => {
+    draw('brace', [50, 30])
+    const o = last()
+    expect(o.rotationDeg).toBe(90)
+    expect(o.h).toBeCloseTo(40)
+    expect(o.w).toBeCloseTo(10)
   })
 
   it('多边形默认六边（与原来「插入形状」相同）；星形默认五角、内径比不写（用缺省）', () => {

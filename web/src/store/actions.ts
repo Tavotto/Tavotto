@@ -56,7 +56,7 @@ import type { SidePlan } from '@/lib/tickSides'
 import type { StylePlan, StylePreset, StyleTextEntry } from '@/lib/stylePresets'
 import { TEXT_EFFECTS } from '@/lib/textEffects'
 import { CANVAS_TEXT_DEFAULT_FAMILY, canvasTextDefaults, writeCanvasText } from '@/lib/typography'
-import { reflowPatches, sizeSignature } from '@/lib/layoutGroups'
+import { pageFitCols, reflowPatches, sizeSignature } from '@/lib/layoutGroups'
 import { releaseOwned } from '@/lib/styleOwned'
 import {
   switchKindLabel,
@@ -3265,21 +3265,32 @@ export function createLayoutGroup(kind: LayoutGroup['kind']) {
     kind,
     order: ordered.map((o) => o.id),
     gap: 4,
-    cols: kind === 'grid' ? Math.ceil(Math.sqrt(ordered.length)) : undefined,
+    cols:
+      kind === 'grid'
+        ? pageFitCols(
+            ordered.map((o) => o.w),
+            4,
+            useDocumentStore.getState().doc.page,
+          )
+        : undefined,
     align: 'start',
     uniform: null,
   }
   commit(hist('createLayoutGroup', { kind: layoutKindMsg(kind) }), (d) => {
     for (const o of d.objects) if (ids.includes(o.id)) o.groupId = gid
     d.layoutGroups = [...(d.layoutGroups ?? []), group]
-    applyReflowDraft(d, group)
+    applyReflowDraft(d, group, d.page)
   })
   status(note('layoutGroupCreated', { kind: layoutKindLabel(kind), count: objs.length }), 'done')
 }
 
 /** 在 immer draft 里就地重排（创建 / 参数修改 / 自动触发共用） */
-function applyReflowDraft(d: FigureDocument, group: LayoutGroup): number {
-  const patches = reflowPatches(d, group)
+function applyReflowDraft(
+  d: FigureDocument,
+  group: LayoutGroup,
+  fitPage?: FigureDocument['page'],
+): number {
+  const patches = reflowPatches(d, group, fitPage)
   for (const p of patches) {
     const o = d.objects.find((x) => x.id === p.id)
     if (!o) continue

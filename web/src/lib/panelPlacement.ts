@@ -47,6 +47,7 @@ export function findFreeSlot(
 }
 
 /**
+ * （2026-12-08 起 `placePanelInPage` 不再用它：用户裁决新图缩进页面内。常量与 `softCap` 保留作历史曲线。）
  * 新加的图最多比页面可用区域大多少倍（2026-09-28 用户拍板 1.15）。这是**软上限**：
  * 放上去的尺寸随原图增大平滑逼近它，而不是超过某个阈值就一刀缩到页面大小——
  * 阈值方案（先试的是「130% 以内不缩」）在阈值处必然跳变：129% 的图原样放、131% 的
@@ -74,8 +75,7 @@ export function softCap(r: number, cap = OVERSIZE_CAP): number {
 /**
  * 新加进画布的图摆多大、摆在哪（纯函数，`addPanel` / `addRuntimePanel` 共用）。
  *
- * **只缩不放、没有跳变**：原图相对页面可用区域（扣掉安全边距）的倍数经 `softCap`
- * 压到最多 `OVERSIZE_CAP` 倍，等比缩放；比页面小的图保持原始尺寸（100%）。改造前一律
+ * **只缩不放**：比页面可用区域（扣掉安全边距）大的原图等比缩到刚好装进可用区域 （2026-12-08 起；此前经 `softCap` 压到最多 `OVERSIZE_CAP` 倍、允许伸出）；比页面小的图保持原始尺寸（100%）。改造前一律
  * 按原始尺寸放——科研脚本出的图常常比单栏页面宽得多，加进来就把整张页面盖住，用户
  * 看不到画布在哪（2026-09-28 用户反馈）。伸出页面的那一截由舞台上的页面外遮罩
  * （`canvas/PageOutsideMask`）画淡，导出时本来就会被页框裁掉。缩了之后等效字号变小，
@@ -109,17 +109,20 @@ function cascadeFrom(
   page: Pick<PageSetup, 'w' | 'h'>,
   occupied: Box[],
 ): { x: number; y: number; w: number; h: number } {
-  const place = (size: number, pageSize: number, center: number) =>
-    size <= pageSize ? clamp(center - size / 2, 0, pageSize - size) : (pageSize - size) / 2
+  // 比页面大的那一维没有可钳的范围：照样按步长偏移（伸出页面由页外遮罩画淡），否则连加的超大图会落在同一点
+  const place = (size: number, pageSize: number, center: number, off: number) =>
+    size <= pageSize ? clamp(center - size / 2, 0, pageSize - size) : (pageSize - size) / 2 + off
   let best = { x: 0, y: 0, w, h }
-  for (let i = 0; i <= 64; i++) {
-    const x = place(w, page.w, page.w / 2 + i * CASCADE_STEP)
-    const y = place(h, page.h, page.h / 2 + i * CASCADE_STEP)
-    best = { x, y, w, h }
-    const clear = occupied.every(
-      (o) => Math.abs(o.x - x) >= CASCADE_STEP - 1e-6 || Math.abs(o.y - y) >= CASCADE_STEP - 1e-6,
-    )
-    if (clear) break
+  // 步长逐档放松：钳进页面后活动范围很小时（图几乎占满页面），8 mm 的错开放不下，退到更小的步长，
+  // 仍保证不与任何已有对象左上角完全重合
+  for (const step of [CASCADE_STEP, 2, 0.5]) {
+    for (let i = 0; i <= 64; i++) {
+      const x = place(w, page.w, page.w / 2 + i * step, i * step)
+      const y = place(h, page.h, page.h / 2 + i * step, i * step)
+      best = { x, y, w, h }
+      const clear = occupied.every((o) => Math.abs(o.x - x) >= step - 1e-6 || Math.abs(o.y - y) >= step - 1e-6)
+      if (clear) return best
+    }
   }
   return best
 }
@@ -137,7 +140,8 @@ export function placePanelInPage(
   const boxH = page.h - 2 * inset > 0 ? page.h - 2 * inset : page.h
   // 更吃紧的那一边决定缩放；原图尺寸不合法就原样放（不除以 0）
   const r = nativeW > 0 && nativeH > 0 ? Math.max(nativeW / boxW, nativeH / boxH) : 0
-  const k = r > 1 ? softCap(r) / r : 1
+  // 2026-12-08 用户裁决：新加的图缩进页面可用区域内，不再允许伸出（取代 softCap 的 OVERSIZE_CAP 溢出）；只缩不放
+  const k = r > 1 ? 1 / r : 1
   const w = nativeW * k
   const h = nativeH * k
   if (!at && occupied.length > 0) {
