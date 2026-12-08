@@ -81,6 +81,9 @@ order: 210
     `items[]`+`texts[]`）抬成同一个作业，文件名照旧带时间戳，回执照旧有
     `files[]`/`export_dir`/`warnings`，报告照旧叫 `_proof.json`。
     新路径的报告叫 `<基名>_style-check.json`（v3，`kind` 不变）。
+    报告里「交付了什么」只认真正落盘的文件（`app._style_check_delivery`）：`formats` = 实际交付的格式、`failed_formats` = 请求了没交付的；
+    `background` = 实际生效的背景（`white` / `page_transparent` 只去掉页面底、图里脚本自己画的底色保留 / `as_source` 请求了透明但交付的格式都没法应用），
+    `background_requested` 才是请求值。前端不读这份报告。
   * 文件名规则是**严格同源对**（`web/src/lib/exportName.ts`），
     `tests/golden/filename_vectors.json` 两侧各跑一遍；**首尾空白的字符集
     写死一份**，不许退回 `str.strip()`/`String.trim()`（两者认的集合不同）。

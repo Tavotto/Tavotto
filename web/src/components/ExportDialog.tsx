@@ -122,7 +122,7 @@ import {
   type ExportScope,
   type ExportRequestInput,
 } from "@/lib/exportRequest";
-import { copiesSourceVerbatim as copiesVerbatimFromRoute, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
+import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels } from "@/lib/scriptedBitmaps";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
@@ -997,10 +997,29 @@ export function ExportDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [scope, route, formats, doc.objects],
   );
-  const eps = useMemo(
-    () => offers ? epsAvailability(scope, figureId, route, single, offers, panel) : epsAvailability(scope, figureId, route, single, undefined, panel),
+  // 有脚本的 PDF 图导 SVG 要核同一次运行的快照：点导出之前就说哪几张要先运行（不自动运行）
+  const svgNeedsRun = useMemo(
+    () => [...new Set(svgNeedsRunPanels(route, formats, (id) => id.startsWith("runtime:") || !!assets[id]?.script))].filter((id) => {
+      // 带保存快照引用 / 历史出处的面板按它自己的存档导，不要求现在运行
+      const owner = doc.objects.find((o) => o.type === "panel" && o.fileId === id)
+      return !(owner && owner.type === "panel" && (owner.figureOrigin !== undefined || figureSnapshotFor(owner) !== undefined))
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scope, figureId, assets, runtimeAssets, route, offers, single, panel],
+    [route, formats, assets, doc.objects],
+  );
+  const eps = useMemo(
+    () => {
+      const own = offers ? epsAvailability(scope, figureId, route, single, offers, panel) : epsAvailability(scope, figureId, route, single, undefined, panel);
+      // 「每张图单独导出」：EPS 逐张图判，当前预览的那一张没有脚本不该让整批都说「没有脚本」；
+      // 只要有一张给得出就放开，给不出的那几张由各自的请求去掉 EPS / 后端逐项说原因
+      if (!single && scope === "original" && !own.ok && canvasFigures.length > 1) {
+        const any = canvasFigures.some((f) => f.figureId !== figureId && epsAvailability("original", f.figureId, null, false, undefined, f.panel ?? null).ok);
+        if (any) return { ok: true, reason: "none" as const };
+      }
+      return own;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scope, figureId, assets, runtimeAssets, route, offers, single, panel, canvasFigures],
   );
 
   function inputOf(over?: Partial<ExportRequestInput>): ExportRequestInput {
@@ -2260,6 +2279,14 @@ export function ExportDialog() {
                   </div>
                 </FormRow>
               )}
+              {/* 导出 SVG：有脚本的图要先运行过（取同一次运行的快照）；只提示，不自动运行 */}
+              {svgNeedsRun.length > 0 && (
+                <FormRow>
+                  <p data-export-svg-needs-run className="type-caption">
+                    {ex("svgNeedsRun", { files: svgNeedsRun.join("、") })}
+                  </p>
+                </FormRow>
+              )}
               {/* 画布范围：带编辑的图找不到脚本，后端画不出它——导出必然失败，点之前就说 */}
               {unreachable.length > 0 && (
                 <FormRow>
@@ -2698,7 +2725,24 @@ function ExportPreviewPane({
   const { fade } = useScrollFade(strip, "x");
   const fitted = stageRatio !== null && stageRatio > 0 && Number.isFinite(stageRatio);
   const hasTabs = !single && figures.length > 0;
-  const maxStageHeight = hasTabs ? "calc(86vh - 15.5rem)" : "calc(86vh - 13rem)";
+  // 预览舞台的最大高度跟**正文区实际高度**走：结果提示展开「详情」时状态槽变高、正文变矮，
+  // 只按视口算会让预览比正文还高、下半截被裁掉。量不到（正文区高度为 0）退回按视口估算
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [bodyH, setBodyH] = useState(0);
+  useEffect(() => {
+    const body = rootRef.current?.closest<HTMLElement>("[data-dialog-body]");
+    if (!body) return;
+    const measure = () => setBodyH(body.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, []);
+  const viewportMax = hasTabs ? "calc(86vh - 15.5rem)" : "calc(86vh - 13rem)";
+  // 正文区上下内边距 24px + 预览框内边距 24px + 缩略卡一排 40px（有的话）
+  const maxStageHeight =
+    bodyH > 0 ? `min(${viewportMax}, ${Math.max(0, bodyH - 48 - (hasTabs ? 40 : 0))}px)` : viewportMax;
   const sizeLabel = (() => {
     if (!sizeMm) return ex("sizeUnknownShort");
     const w = round1(sizeMm[0]);
@@ -2722,7 +2766,7 @@ function ExportPreviewPane({
   })();
   return (
     // 预览框：画布灰（bg-canvas）+ md 圆角 + 12px 内边距，纸面（白）在里面按图幅比例 contain；缩略卡一排与尺寸标签都在框外
-    <div data-export-preview className="relative min-h-[320px] min-w-0 md:min-h-0">
+    <div ref={rootRef} data-export-preview className="relative min-h-[320px] min-w-0 md:min-h-0">
      <div className="md:sticky md:top-0">
       {/* 缩略卡直接放在对话框白面上（无底带、无分隔线），与下方预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
         {hasTabs && (

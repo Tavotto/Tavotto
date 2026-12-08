@@ -5450,7 +5450,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
-                            error_code="svg_source_unsupported",
+                            # 有可重新运行的脚本、只是本次会话还没跑出快照：让人先运行脚本；
+                            # 「请改用 PDF」的 svg_source_unsupported 只属于真正没有脚本的来源
+                            error_code="svg_snapshot_missing"
+                            if _has_runnable_script(src.figure_id)
+                            else "svg_source_unsupported",
                             error_params={"id": src.figure_id},
                         )
                     )
@@ -6372,6 +6376,33 @@ def _verified_windows_r_source(
     return replay if archive is None else replace(replay, pdf=archive["pdf"])
 
 
+def _style_check_delivery(request, files: list[dict]) -> dict:
+    """报告里「实际交付了什么」那几项：只认真正落盘的文件，不照抄请求。
+
+    * `formats`：实际交付的格式（按请求顺序）；`failed_formats`：请求了但没交付的。
+    * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
+      （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
+      图内容透明；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
+      PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
+    """
+    delivered = {f["format"] for f in files}
+    formats = [f for f in request.formats if f in delivered]
+    failed = [f for f in request.formats if f not in delivered]
+    requested = request.background
+    if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
+        effective = requested
+    elif request.scope == "canvas" or delivered & set(engine_exportreq.RASTER_FORMATS):
+        effective = "page_transparent"
+    else:
+        effective = "as_source"
+    return {
+        "formats": formats,
+        "failed_formats": failed,
+        "background": effective,
+        "background_requested": requested,
+    }
+
+
 def _style_check_report(spec: dict):
     """样式检查报告的生成器（`include_style_check_report` 打开时才被调用）。
 
@@ -6402,9 +6433,8 @@ def _style_check_report(spec: dict):
             **payload,
             "version": 3,
             "scope": job.request.scope,
-            "formats": list(job.request.formats),
+            **_style_check_delivery(job.request, files),
             "ppi": job.request.ppi,
-            "background": job.request.background,
             "files": files,
             "ignored_transforms": (
                 list(job.request.original.ignored) if job.request.original else []

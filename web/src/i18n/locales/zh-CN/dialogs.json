@@ -224,6 +224,7 @@
     "redrawBitmapsKept": "{{files}} 重画后和原件对不上，这次照原文件导出。",
     "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
+    "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
     "cancelExport": "取消导出",
@@ -249,7 +250,9 @@
     "epsUnavailable": {
       "canvas_scope": "EPS 只支持导出单张图：在单图编辑里导出，或选「每张图单独导出」。",
       "figure_not_ready": "这张图现在还不能导出 EPS：它需要由脚本重新画一遍。请先运行这张图的脚本，再回来导出。",
-      "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。"
+      "no_figure": "请先选中要导出的图。EPS 只能由脚本生成。",
+      "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。",
+      "unavailable": "这张图现在无法导出 EPS。"
     },
     "exported": "导出完成：{{files}}",
     "signoffReady": "已导出 · {{formats}}",

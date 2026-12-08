@@ -495,6 +495,33 @@ def test_style_check_report_carries_the_server_side_facts(env):
     assert str(_dir(body)) not in json.dumps(data, ensure_ascii=False)
 
 
+def test_style_check_report_lists_delivered_formats_and_effective_background():
+    """QA 1207 P1-2c / P1-5：报告的 formats 是实际交付的，background 是实际生效的，不照抄请求。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+
+    def req(scope, formats, background):
+        return SimpleNamespace(scope=scope, formats=tuple(formats), background=background)
+
+    delivered = lambda *fmts: [{"format": f} for f in fmts]  # noqa: E731
+
+    got = m._style_check_delivery(req("original", ["pdf", "svg"], "transparent"), delivered("pdf"))
+    assert got["formats"] == ["pdf"] and got["failed_formats"] == ["svg"]
+    # 只交付了原样复制的 PDF：透明没有任何地方生效，不能报 transparent
+    assert got["background"] == "as_source" and got["background_requested"] == "transparent"
+
+    got = m._style_check_delivery(
+        req("original", ["pdf", "png"], "transparent"), delivered("pdf", "png")
+    )
+    assert got["formats"] == ["pdf", "png"] and got["failed_formats"] == []
+    # 位图只去掉了页面底，图里脚本自己的底色还在：不报 transparent
+    assert got["background"] == "page_transparent"
+
+    got = m._style_check_delivery(req("canvas", ["pdf"], "white"), delivered("pdf"))
+    assert got["background"] == "white"
+
+
 def test_a_failing_report_does_not_take_the_images_down(env, monkeypatch):
     """§七：报告生成失败不该让图文件全部失败，但必须清楚说明部分失败。"""
     client, _ = env
