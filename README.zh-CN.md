@@ -224,13 +224,13 @@ python3 <插件目录>/skills/tavotto-figure/scripts/handoff.py path/to/figure.p
 
 ## 隐私
 
-渲染、排版和导出都在本机进行，Tavotto 不会上传你的图、脚本、项目或数据。它自己只发两类请求：每天一次检查 GitHub Releases 有没有新版本（按时区和语言，也可能先问项目的国内镜像 `dl.tavotto.cn`；在**设置 → 检查更新**里可以关），以及默认**关闭**、由你同意才开启的匿名使用统计，其中绝不会出现图、脚本、路径或文字内容。诊断包只保存在本地、已脱敏，确认后才会发送。详见 [docs/privacy.md](docs/privacy.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
+渲染、排版和导出都在本机进行，Tavotto 不会上传你的图、脚本、项目或数据。它自己只发两类请求：每天一次检查 GitHub Releases 有没有新版本（按时区和语言，也可能先问项目的国内镜像 `dl.tavotto.cn`；在**设置 → 关于与更新**里可以关），以及默认**关闭**、由你同意才开启的匿名使用统计，其中绝不会出现图、脚本、路径或文字内容。诊断包只保存在本地、已脱敏，确认后才会发送。详见 [docs/privacy.md](docs/privacy.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
 
 Windows 安装包启用签名后用维护者的 Certum 代码签名证书签名（每一版的发布说明会写明这一版签没签）。完整内容见[签名政策](docs/code-signing-policy.md)。安全问题请走[私密报告](https://github.com/Tavotto/Tavotto/security/advisories/new)，不要开公开 issue。
 
 ## 参与开发
 
-欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。报 bug 时，**设置 → 隐私、诊断与 About → 下载诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
+欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。报 bug 时，**设置 → 帮助与诊断 → 导出诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
 
 **贡献者：从源码开发。** 这条路只用于修改 Tavotto 本身，不是普通安装失败后的退路（构建界面需要 node 和 pnpm）：
 
