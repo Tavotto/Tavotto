@@ -82,8 +82,8 @@ order: 270
   `engine/fixtelemetry.py`，由 `tests/test_fixtelemetry.py` 与 `fixtools.REGISTRY`、工具错误码字面量（AST 扫）、`ai_catalog` 厂商 id 对拍；
   **计数摊平成 `calls_<工具>` / `fails_<工具>` / `code_<码>` 独立整数属性，不放宽「没有 dict / list」**。工具结果只在 `run_tool` 里折成
   （工具, 闭集码）计数进内存，结果文字一个字不进来；码表外 = `other`。加工具 / 加稳定错误码要同步 `fixtelemetry` 与代理契约。
-- **`data_figure_result`（CONSENT_VERSION 6，ADR 0231 三期）出处只有三个，都在服务端**：A 采用提交的结局（`app._data_figure_commit_run`
-  在 `run_task` 返回之后，**跳过 `deduped`**）、B 整理会话第一轮落到 `failed` / `cancelled`（`ai_data_prepare_session._finish_round` →
+- **`data_figure_result`（CONSENT_VERSION 6，ADR 0231 三期）出处只有三个，都在服务端**：A 采用提交的结局（`ai_data_service.commit`，ADR 0236 起数据页 / MCP / 内置助手共用
+  这一处；在 `run_task` 返回之后，**跳过 `deduped`**）、B 整理会话第一轮落到 `failed` / `cancelled`（`ai_data_prepare_session._finish_round` →
   `_note_feedback`，同一会话同一状态只发一次）、C 同一进程里同一张表**第一次**得到 `nothing`（`ai_data_propose._note_feedback`）；
   `ask` / `candidates` 不发；**不新增 `data_figure_started`**（没有可联结的尝试标识）。三处都只调 `engine/datafigsettle.py`（先问
   `telemetry.enabled()`、再判引导舞台副本 `onboardingstage.is_stage_path`，没同意连属性都不算；`try/except` 不抛不阻塞），

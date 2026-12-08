@@ -88,6 +88,22 @@ def _call(srv: server.Server, name: str, args: dict) -> dict:
     return srv.dispatch("tools/call", {"name": name, "arguments": args})
 
 
+def _handle(srv: server.Server, params: dict) -> dict:
+    """经协议入口 `Server.handle` 走一次 tools/call（确认框的钩子挂在那里），读回写出的响应。"""
+    out = io.BytesIO()
+    srv.conn._out = out
+    srv.handle({"jsonrpc": "2.0", "id": 41, "method": "tools/call", "params": params})
+    replies = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+    return next(r for r in replies if r.get("id") == 41)["result"]
+
+
+@pytest.fixture
+def human_clock(monkeypatch):
+    """作答耗时按「有人读完再点」计：每读一次钟前进 5 s（真人下限是 `HUMAN_RESPONSE_FLOOR_S`）。"""
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(server, "_confirmation_clock", lambda: next(ticks) * 5.0)
+
+
 # --------------------------------------------------------------------------- 工具清单与措辞表
 def test_tools_follow_the_data_figure_switch(gate):
     names = {t["name"] for t in _srv().dispatch("tools/list", {})["tools"]}
@@ -204,7 +220,7 @@ def test_ask_without_elicitation_is_returned_for_the_agent_to_relay(tmp_path, mo
 
 
 @needs_worker
-def test_ask_with_elicitation_uses_the_users_choice(tmp_path, monkeypatch):
+def test_ask_with_elicitation_uses_the_users_choice(tmp_path, monkeypatch, human_clock):
     proj = _two_tables(tmp_path)
     monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: True)
     srv = _srv()
@@ -221,7 +237,7 @@ def test_ask_with_elicitation_uses_the_users_choice(tmp_path, monkeypatch):
         "name": "tavotto_data_propose",
         "arguments": {"project_path": str(proj), "folder": "data"},
     }
-    res = srv._ask_data_questions(params, srv.dispatch("tools/call", params))
+    res = _handle(srv, params)
     view = res["structuredContent"]
     assert asked and "要用哪一份数据" in asked[0]["message"]
     assert view["kind"] == "candidates"
@@ -241,8 +257,38 @@ def test_declined_elicitation_falls_back_to_the_ask(tmp_path, monkeypatch):
         "name": "tavotto_data_propose",
         "arguments": {"project_path": str(proj), "folder": "data"},
     }
-    res = srv._ask_data_questions(params, srv.dispatch("tools/call", params))
+    res = _handle(srv, params)
     assert res["structuredContent"]["kind"] == "ask"
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["auto_review_meta", "too_fast"])
+def test_an_accept_the_host_gave_for_the_user_is_not_a_confirmation(tmp_path, monkeypatch, how):
+    """宿主自动审查替用户点的 accept 不是用户确认：不并进答案，原样交回 Agent 转问。"""
+    proj = _two_tables(tmp_path)
+    monkeypatch.setattr(bridge, "client_supports_elicitation", lambda: True)
+    if how == "auto_review_meta":
+        ticks = iter(range(10_000))
+        monkeypatch.setattr(server, "_confirmation_clock", lambda: next(ticks) * 5.0)
+    else:
+        monkeypatch.setattr(server, "_confirmation_clock", lambda: 0.0)
+    srv = _srv()
+
+    def fake_request(label, method, params, timeout):
+        enum = params["requestedSchema"]["properties"]["choice"]["enum"]
+        body = {"action": "accept", "content": {"choice": enum[0]}}
+        if how == "auto_review_meta":
+            key, value = server.AUTO_REVIEWER_META
+            body["_meta"] = {key: value}
+        return {"result": body}, None
+
+    monkeypatch.setattr(srv, "_client_request", fake_request)
+    params = {
+        "name": "tavotto_data_propose",
+        "arguments": {"project_path": str(proj), "folder": "data"},
+    }
+    view = _handle(srv, params)["structuredContent"]
+    assert view["kind"] == "ask" and "user_answers" not in view
 
 
 # --------------------------------------------------------------------------- 恢复、项目根、预算

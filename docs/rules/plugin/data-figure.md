@@ -13,7 +13,7 @@ order: 165
 -->
 
 - **只翻译**：查看 / 出备选 / 提交的编排唯一出处是 `engine/ai_data_service.py`（`inspect` / `propose` / `agent_view` / `commit` / `errors`），
-  数据页（`app.py` 的 `/api/ai/data-figure/commit`）与将来的内置 `data_to_figure` 工具集是同一份的另外两个消费者。桥只给 `commit` 注入宿主差异
+  数据页（`app.py` 的 `/api/ai/data-figure/commit`）与内置 `data_to_figure` 工具集（`agent_runner/data_figure_tools.py`，父进程一侧 `ai_data_service.agent_hooks`）是同一份的另外两个消费者。桥只给 `commit` 注入宿主差异
   `CommitHooks`：刷新 = 运行中的 Tavotto 可达就委托（`_remote_refresh`），否则本地同一份刷新服务；提交后的渲染 = 经 `_spawn_worker(one_shot=True)`
   起的一次性 safe worker + `ai_data_service.build_manifests`（判据与数据页一致：执行的源码 sha256 必须等于刚写下的字节）。
 - **开关**：三个工具只在 `bridge.data_figure_available()`（引擎有服务模块且 `ai.data_figure.enabled`）时出现；关着直接调用回 `data_figure_unavailable`。

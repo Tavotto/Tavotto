@@ -30,7 +30,8 @@
 | --- | --- | --- |
 | `inspect(root, folder?)` | 列出范围内数据文件 + 每张表的列名、类型、行数分档（`walk_data_files` / `inspect_data_source` / `profile_folder`） | 否 |
 | `propose(root, *, folder/table/sheet/tables, hint, answers, spec, font_range, understand, render)` | 原 `ai_data_propose.propose()`，返回 `ask` / `candidates` / `nothing` | 否（候选缓存在 `data_dir()`） |
-| `thumbnail(root, session, item)` | 原 `ensure_thumbnail` | 否 |
+| `agent_view(out)` / `build_manifests(...)` | 给 Agent 的精简视图；MCP 一次性 worker 渲染后读清单（缩略图仍直接用 `ai_data_propose.ensure_thumbnail`） | 否 |
+| `AgentState` / `agent_hooks(...)` | 内置执行器的父进程一侧（§三）：确认题答案与点选只由界面写入 | 只经 `commit` |
 | `commit(root, session, item, *, rid, hooks)` | 原 `_data_figure_commit_run` 全部语义；`hooks` = `refresh(script)` / `render(sha)` 两个回调 | 只新建 `tavotto_figures/<stem>.py` 与公共模块 |
 
 `hooks` 是唯一的宿主差异：Flask 传 `_after_ai_change` / `_ai_task_hooks`；MCP 桥传已有的 `_local_refresh_ctx` / `_remote_refresh` 两路
@@ -60,25 +61,29 @@
 
 ### 三、内置改图助手：`data_to_figure` 工具集
 
-兑现 ADR 0147 §一的预留：`inspect_data` / `propose_figures` / `create_figure` / `read_image`（看缩略图）/ `ask_user`。
+兑现 ADR 0147 §一的预留：`inspect_data` / `propose_figures` / `create_figure` / `ask_user`（**已实现，第 3a 期**）。
+缩略图不另设 `read_image`：`propose_figures` 出备选时把前两张缩略图随工具结果带给模型（`ToolResult.images`）。
 没有 `write_file` / `edit_file` / `run_python`——落盘只经 `create_figure`，内容出自模板。
 
 - `TOOL_NAMES` 闭集与 `tests/test_exectrace_pipelines.py` 一起改；
+**尚未实现（第 3b 期，入口待用户拍板）**：
 - 订阅登录（Codex / Claude Code CLI）走 `fixmcp` 新增 `data` 模式，与 `prepare` 模式同一套作用域令牌回调；
-- 改图助手在 `figure_edit` 对话里识别到「画数据」意图时切到这一工具集（入口与现有任务路由同一处）。
+- 入口：数据页对话、改图助手识别「画数据」意图后切到这一工具集，或两者；界面负责把 `ask` / 备选画成可点的选项并写进 `AgentState`。
 
 ### 四、「需要确认」的结构性保证
 
 `unit` / `paired` 只认用户确认过的 `Confirmed`（ADR 0178）。Agent 不许替用户填 `answers`：
 
-- 内置：`propose_figures` 返回 `ask` 时，助手只能调 `ask_user`，答案来自用户在界面上的点选，结构上就是确认过的。
+- 内置：`propose_figures` 没有 `answers` 参数；返回 `ask` 时这一轮结束，界面把题摆给用户，用户的点选经 `AgentState.user_answered` 记下、下一轮由父进程并进去；
+  `create_figure` 只认 `AgentState.user_picked` 记下的备选。模型的任何输出都写不到这两处。
 - MCP：宿主声明了 `elicitation` 能力时，`tavotto_data_propose` 遇到确认题由 server 直接 `elicitation/create` 弹选择题，用户的选择即确认；
-  宿主不支持（或用户取消）时返回 `ask`，工具说明要求 Agent 原样转问用户，回传的 `answers` 视为用户答案。
+  宿主替用户作答（`_meta` 标了自动审查，或快于 `HUMAN_RESPONSE_FLOOR_S`）不算确认；宿主不支持（或用户取消）时返回 `ask`，工具说明要求 Agent 原样转问用户，回传的 `answers` 视为用户答案。
 
 ### 五、遥测与反馈
 
 经新入口的提交照样走 `engine_datafigsettle.commit` 与 `datafigfeedback.note_commit`（搬进服务后三个入口自动一致），
-另加一个闭集字段 `entry ∈ {app, mcp, assistant}`——**是否需要重新征求同意**按 `telemetry.md` 判，若需要则本字段推迟。
+事件内容与同意范围不变（MCP 进程读同一份同意状态），所以不需要重新征求同意。
+闭集字段 `entry ∈ {app, mcp, assistant}` **推迟**：加属性要升 `CONSENT_VERSION`，另行拍板。
 
 ## 分期
 

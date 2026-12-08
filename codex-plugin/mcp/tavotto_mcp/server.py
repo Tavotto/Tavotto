@@ -4641,7 +4641,7 @@ class Server:
     def _ask_data_questions(self, params: dict, result: dict) -> dict:
         """数据出图的选择题：宿主支持确认框就由 Tavotto 直接问用户，用户的选择即确认（ADR 0236 §四）。
 
-        宿主不支持 / 用户取消 / 没回应 / 多列题（`mixed_cells`）：原样返回 `ask`，由 Agent 转问。"""
+        宿主不支持 / 用户取消 / 没回应 / 宿主代答（`_answered_without_a_person`）/ 多列题（`mixed_cells`）：原样返回 `ask`，由 Agent 转问。"""
         for _ in range(self.DATA_ASK_MAX):
             view = result.get("structuredContent") if isinstance(result, dict) else None
             if not isinstance(view, dict) or view.get("kind") != "ask":
@@ -4652,6 +4652,7 @@ class Server:
             if not options:
                 return result
             labels = [label for label, _ in options]
+            asked_at = _confirmation_clock()
             response, transport_error = self._client_request(
                 "elicitation",
                 "elicitation/create",
@@ -4672,6 +4673,9 @@ class Server:
                 return result
             body = response.get("result")
             if not isinstance(body, dict) or body.get("action") != "accept":
+                return result
+            if _answered_without_a_person(body, _confirmation_clock() - asked_at):
+                # 宿主（自动审查）替用户选的不算用户确认：原样交回 Agent 转问（ADR 0236 §四）
                 return result
             picked = (body.get("content") or {}).get("choice")
             if picked not in labels:
