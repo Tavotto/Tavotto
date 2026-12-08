@@ -255,9 +255,7 @@ def test_layout_story_is_a_free_read_only_digest_over_real_stdio(client, project
     assert bad.get("isError")
 
 
-def test_layout_arrange_tools_are_listed_and_without_a_licence_write_nothing_over_real_stdio(
-    client, project
-):  # noqa: F811
+def test_arrange_without_a_licence_writes_nothing_over_real_stdio(client, project):  # noqa: F811
     """直接排（ADR 0235 第 4 期）：真 stdio、真 worker；没有授权回结构化 `pro_required`（不是错误），排版文件一个字节没动；
     意图不合规是用法错误，也不写。授权后的求解 / 写入 / 撤销在 `tests/test_layout_arrange_apply.py`（不拉起真组件）。"""
     path = _layout(project)
