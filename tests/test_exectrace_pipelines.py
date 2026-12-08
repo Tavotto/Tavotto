@@ -260,7 +260,7 @@ def test_the_runner_tool_vocabulary_matches_every_tool_the_runner_defines():
 
     # 工具集分在两个文件里（`data_prepare` 在 prepare_tools.py）：两处的 `Tool("…")` 合起来 == `TOOL_NAMES`
     defined = set()
-    for rel in ("tools.py", "prepare_tools.py"):
+    for rel in ("tools.py", "prepare_tools.py", "data_figure_tools.py"):
         tree = ast.parse(
             (ROOT / "src/tavotto/engine/agent_runner" / rel).read_text(encoding="utf-8")
         )

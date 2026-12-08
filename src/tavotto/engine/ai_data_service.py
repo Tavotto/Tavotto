@@ -417,3 +417,154 @@ def build_manifests(worker, stems: list[str], expected_sha256: str) -> dict:
         except (OSError, ValueError):
             continue
     return out
+
+
+# --------------------------------------------------------------------------- 内置执行器的父进程一侧（ADR 0236 §三）
+#: 给模型看的备选 / 数据摘要的字符上限（列名与单元格是不可信输入，只做数据）
+AGENT_TEXT_MAX = 6000
+#: 随备选给模型看的缩略图张数
+AGENT_THUMBNAILS = 2
+
+
+@dataclass
+class AgentState:
+    """一个 `data_to_figure` 任务跨轮的父进程状态。`answers` 与 `picked` **只由界面写**（用户点选）：模型的任何输出都碰不到它们——
+    这就是「确认题只有用户能答」「新建要等用户选」的结构性保证（ADR 0236 §四）。"""
+
+    folder: str | None = None
+    #: 用户在界面上对确认题的回答（并进每次出备选）
+    answers: dict = None  # type: ignore[assignment]
+    #: 用户点选的备选 id（只认最近一批里的）
+    picked: str | None = None
+    #: 最近一次出备选的会话与结果（界面据此画卡片 / 问题）
+    session: str | None = None
+    last: dict | None = None
+    created: dict | None = None
+
+    def __post_init__(self):
+        if self.answers is None:
+            self.answers = {}
+
+    def user_answered(self, answer: dict) -> None:
+        """界面：用户点了确认题的一个选项（选项的 `answer` 原样并入）。"""
+        self.answers.update(dict(answer))
+        self.picked = None
+
+    def user_picked(self, candidate_id: str) -> bool:
+        """界面：用户点了一个备选。只认最近一批里有的 id。"""
+        items = (self.last or {}).get("items") or []
+        if not any(i.get("id") == candidate_id for i in items):
+            return False
+        self.picked = candidate_id
+        return True
+
+
+def _clip_text(text: str) -> str:
+    return text if len(text) <= AGENT_TEXT_MAX else text[: AGENT_TEXT_MAX - 1] + "…"
+
+
+def agent_hooks(root: Path, *, project_id: str, commit_hooks: CommitHooks, state: AgentState):
+    """给内置执行器的 `DataFigureHooks`（`agent_runner/data_figure_tools.py`）。三个回调都不抛：失败 = `ok=False` + 稳定码。"""
+    import json
+
+    from .agent_runner import data_figure_tools as dft
+
+    project = str(Path(root).resolve())
+
+    def inspect_cb(folder):
+        try:
+            out = inspect(root, folder if folder is not None else state.folder)
+        except errors() as exc:
+            return dft.HookReply(False, "The data could not be listed.", exc.code)
+        files = [
+            {
+                k: f.get(k)
+                for k in ("path", "sheet", "status", "rows", "columns")
+                if f.get(k) is not None
+            }
+            for f in out["files"]
+        ]
+        return dft.HookReply(
+            True,
+            _clip_text(json.dumps({"files": files, "more": len(out["more"])}, ensure_ascii=False)),
+        )
+
+    def propose_cb(args: dict):
+        kwargs = {k: args[k] for k in ("table", "sheet", "hint") if k in args}
+        folder = args.get("folder", state.folder)
+        try:
+            out = propose(
+                root,
+                folder=folder,
+                answers=dict(state.answers) or None,
+                understand=False,
+                **kwargs,
+            )
+        except errors() as exc:
+            return dft.ProposeReply(
+                False, text="Tavotto could not propose figures for this data.", code=exc.code
+            )
+        view = agent_view(out)
+        state.last, state.picked = view, None
+        kind = view.get("kind")
+        if kind == "candidates":
+            state.session = view.get("session")
+            listing = [
+                {
+                    "id": i["id"],
+                    "kind": i.get("title_code"),
+                    "recommended": i.get("recommended"),
+                    "values": i.get("values"),
+                }
+                for i in view.get("items") or []
+            ]
+            images = []
+            for item in (view.get("items") or [])[:AGENT_THUMBNAILS]:
+                try:
+                    images.append(
+                        Path(
+                            ai_data_propose.ensure_thumbnail(project, view["session"], item["id"])
+                        ).read_bytes()
+                    )
+                except Exception:  # noqa: BLE001 — 缩略图只是辅助
+                    continue
+            text = "The user now sees these options in the app and will pick one:\n" + json.dumps(
+                listing, ensure_ascii=False
+            )
+            return dft.ProposeReply(True, "candidates", _clip_text(text), images)
+        if kind == "ask":
+            text = (
+                f"Tavotto needs the user to answer a question ({view.get('question_code')}). "
+                "The app shows it with its options; the user's click is the answer."
+            )
+            return dft.ProposeReply(True, "ask", text)
+        return dft.ProposeReply(
+            True,
+            "nothing",
+            "This data cannot be drawn this way: " + ", ".join(map(str, view.get("reasons") or [])),
+        )
+
+    def create_cb(candidate_id: str):
+        if state.session is None or state.picked != candidate_id:
+            return dft.HookReply(
+                False, "The user has not picked this option in the app.", "not_picked"
+            )
+        try:
+            out = commit(
+                root, state.session, candidate_id, None, project_id=project_id, hooks=commit_hooks
+            )
+        except errors() as exc:
+            return dft.HookReply(False, "The figure was not created.", exc.code)
+        if not out.get("script"):
+            return dft.HookReply(
+                False,
+                "The figure was not created; nothing was written.",
+                str(out.get("reason_code") or "not_created"),
+            )
+        state.created = out
+        return dft.HookReply(
+            True,
+            f"Created {out['script']} (data check: {out.get('data_check')}). The user can open it now.",
+        )
+
+    return dft.DataFigureHooks(inspect=inspect_cb, propose=propose_cb, create=create_cb)
