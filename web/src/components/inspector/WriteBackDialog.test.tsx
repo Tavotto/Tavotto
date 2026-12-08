@@ -582,12 +582,13 @@ describe('确认页的信息结构', () => {
     expect(text()).toContain('把 1 项修改写回「Fig1」的原始文件')
   })
 
-  it('目标文件成清单列出，一眼能数出覆盖的是哪几个', async () => {
+  it('目标文件成清单列出，一眼能数出覆盖的是哪几个（同名 PNG 在素材清单里才列）', async () => {
+    useAssetStore.setState({ byId: { 'Fig1.pdf': { mtime: 1755000000 }, 'Fig1.png': { mtime: 1755000000 } }, figuresDir: '/p/figures' } as never)
     render()
     const items = [...document.body.querySelectorAll('li')].map((li) => li.textContent)
     expect(items).toContain('Fig1.pdf')
     expect(items).toContain('Fig1.png')
-    expect(text()).toContain('将覆盖 figures 目录里的这些文件')
+    expect(text()).toContain('将覆盖「figures」里的这些文件')
   })
 
   it('多个面板时摘要报「几张图」，清单把每张图的两个后缀都列出来', async () => {
@@ -595,6 +596,9 @@ describe('确认页的信息结构', () => {
       { gid: 'axes_0', prop: 'facecolor', value: '#fff' },
       { gid: 'axes_0.title', prop: 'text', value: 'x' },
     ] }
+    useAssetStore.setState({
+      byId: { 'Fig1.pdf': { mtime: 1 }, 'Fig1.png': { mtime: 1 }, 'Fig2.pdf': { mtime: 1 }, 'Fig2.png': { mtime: 1 } },
+    } as never)
     act(() =>
       root.render(
         <TooltipProvider>

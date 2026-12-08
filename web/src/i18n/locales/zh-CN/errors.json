@@ -1220,6 +1220,7 @@
     "subjectElement": "图内元素",
     "subjectObject": "对象",
     "subjectPage": "整张画布",
+    "subjectPageOf": "整张画布 · {{name}}",
     "subjectPanel": "图",
     "subjectShape": "形状",
     "subjectText": "标注文字",

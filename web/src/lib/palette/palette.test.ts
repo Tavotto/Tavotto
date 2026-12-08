@@ -154,6 +154,37 @@ describe('色键表', () => {
   })
 })
 
+describe('近乎单色的方案降权（ADR 0210 §五 修订 2026-12-08）', () => {
+  it('turku S 前三色近乎单色：三组时不排第一，也排在所有不单色且过约束的方案之后', () => {
+    const ranked = rankPalettes([0, 1, 2])
+    const turku = ranked.findIndex((r) => r.palette.id === 'crameri.turkuS')
+    expect(ranked[turku].mono).toBe(true)
+    expect(ranked[0].palette.id).not.toBe('crameri.turkuS')
+    const firstMono = ranked.findIndex((r) => r.fits && r.mono)
+    const lastOkFit = ranked.findLastIndex((r) => r.fits && !r.mono)
+    expect(lastOkFit).toBeLessThan(firstMono)
+  })
+
+  it('常见分类色板不受影响：不被判成单色，彼此的相对顺序与只看最小色差时一致', () => {
+    const slots = [0, 1, 2]
+    for (const id of ['okabe-ito', 'tol.bright', 'colorbrewer.set1', 'colorbrewer.dark2', 'ggsci.npg']) {
+      expect(evaluate(paletteById(id)!, slots).mono, id).toBe(false)
+    }
+    const ranked = rankPalettes(slots).filter((r) => !r.mono)
+    const byScoreOnly = [...ranked].sort(
+      (a, b) =>
+        Number(b.fits) - Number(a.fits) ||
+        (b.tooFew ? -1 : (b.closest?.deltaE ?? Infinity)) - (a.tooFew ? -1 : (a.closest?.deltaE ?? Infinity)),
+    )
+    expect(ranked.map((r) => r.palette.id)).toEqual(byScoreOnly.map((r) => r.palette.id))
+  })
+
+  it('一两组或只有中性灰时不判单色', () => {
+    expect(evaluate(paletteById('crameri.turkuS')!, [0, 1]).mono).toBe(false)
+    expect(evaluate(paletteById('crameri.turkuS')!, [0]).mono).toBe(false)
+  })
+})
+
 describe('推荐排序', () => {
   it('色数不够的排后，且不循环复用颜色', () => {
     const tol = paletteById('tol.high-contrast')!
@@ -170,7 +201,9 @@ describe('推荐排序', () => {
     const ranked = rankPalettes([0, 1, 2, 'neutral'])
     const fit = ranked.filter((r) => r.fits)
     expect(fit.length).toBeGreaterThan(3)
-    for (let i = 1; i < fit.length; i++) expect(fit[i - 1].closest!.deltaE).toBeGreaterThanOrEqual(fit[i].closest!.deltaE)
+    // 近乎单色的方案另排在后面（次级降权），两段各自按最小色差从大到小
+    for (const part of [fit.filter((r) => !r.mono), fit.filter((r) => r.mono)])
+      for (let i = 1; i < part.length; i++) expect(part[i - 1].closest!.deltaE).toBeGreaterThanOrEqual(part[i].closest!.deltaE)
     for (const r of ranked.filter((x) => !x.fits && !x.tooFew)) expect(r.closest!.deltaE).toBeLessThan(10)
     // ColorBrewer Set2 前 3 色加灰：灰和 Set2 的浅色在红弱下撞
     expect(ranked.find((r) => r.palette.id === 'colorbrewer.set2')!.fits).toBe(false)

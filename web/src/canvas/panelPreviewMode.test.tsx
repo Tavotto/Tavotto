@@ -560,6 +560,22 @@ describe('非编辑态：画布不许静默挂磁盘原图', () => {
     expect(container.textContent).toContain('近似预览')
   })
 
+  it('素材清单已加载、这张图的原文件不在其中：角标说「原文件缺失」，不是「近似预览」（QA 10）', async () => {
+    useAssetStore.setState({ byId: {}, panels: [], loaded: true })
+    await mount()
+
+    expect(container.textContent).toContain('原文件缺失')
+    expect(container.textContent).not.toContain('近似预览')
+  })
+
+  it('素材清单还没加载过：不能断言文件缺失，仍是「近似预览」', async () => {
+    useAssetStore.setState({ byId: {}, panels: [], loaded: false })
+    await mount()
+
+    expect(container.textContent).not.toContain('原文件缺失')
+    expect(container.textContent).toContain('近似预览')
+  })
+
   it('正在渲染时轮不到「近似预览」说话：busy 角标压过它', async () => {
     useRenderStore.getState().patch(renderKeyOf(PANEL), {
       fileId: PANEL.fileId,

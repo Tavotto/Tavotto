@@ -6,8 +6,8 @@ body:
     attributes:
       value: |
         Thanks for reporting. The single most useful attachment is the
-        **diagnostics bundle** — in the app, **Settings → Privacy, diagnostics
-        and About → Download diagnostics bundle**. It carries the version, your
+        **diagnostics bundle** — in the app, **Settings → Help &
+        diagnostics → Export diagnostics**. It carries the version, your
         platform and encoding, which Python is rendering and what matplotlib it
         has, and the recent log. Keys and personal paths are redacted before it
         is written, so it is safe to attach here.
@@ -45,7 +45,7 @@ body:
     id: version
     attributes:
       label: Tavotto version
-      description: Settings → Privacy, diagnostics and About, or `tavotto --version`.
+      description: Settings → About & updates, or `tavotto --version`.
       placeholder: "0.7.0"
     validations:
       required: true

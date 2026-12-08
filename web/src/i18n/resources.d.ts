@@ -6126,6 +6126,7 @@ export default interface Resources {
       "subjectElement": "图内元素",
       "subjectObject": "对象",
       "subjectPage": "整张画布",
+      "subjectPageOf": "整张画布 · {{name}}",
       "subjectPanel": "图",
       "subjectShape": "形状",
       "subjectText": "标注文字",
@@ -7706,7 +7707,8 @@ export default interface Resources {
       "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
       "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
       "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-      "targetsLabel": "将覆盖 figures 目录里的这些文件",
+      "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
+      "targetsLabelNoDir": "将覆盖这些文件",
       "title": "写回原始文件",
       "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
       "updateFailed": "无法更新：{{error}}",
@@ -8796,6 +8798,8 @@ export default interface Resources {
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
       "runtimePossiblyStale": "脚本或环境可能有变，重新运行即可更新。",
       "runtimeRerunFailed": "重新运行失败",
+      "sourceMissing": "原文件缺失",
+      "sourceMissingHint": "项目中已找不到这张图的素材文件。",
       "stale": "脚本已更新"
     },
     "pathfinder": {

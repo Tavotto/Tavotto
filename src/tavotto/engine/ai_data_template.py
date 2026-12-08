@@ -2423,10 +2423,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     )
     multi = len(recipe.y) > 1
     ylabel = (
-        (
-            adf.shared_axis_label(recipe.y)
-            or ", ".join(adf.axis_label(c, entry.summary) for c in recipe.y)
-        )
+        # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
+        (adf.shared_axis_label(recipe.y) or "")
         if multi
         else adf.axis_label(recipe.y[0], entry.summary)
     )
@@ -2645,6 +2643,36 @@ def _trend_layer_lines(
     raise TemplateError("template_mark_unsupported", m)
 
 
+def _trend_marker_kwargs(with_line: bool, with_points: bool, width: float) -> str:
+    """图例示意要与图上的画法同形：折线带线宽，圆点带记号（只画点的图线型留空）。"""
+    if with_line and with_points:
+        return f", linewidth={width!r}, marker='o', markersize=3, markeredgewidth=0"
+    if with_line:
+        return f", linewidth={width!r}"
+    return ""
+
+
+def _trend_legend_handle_lines(with_line: bool, with_points: bool, width: float) -> list[str]:
+    """趋势图图例里每个分组 / y 列的示意：有折线或散点时用 Line2D（颜色、线型、记号与画出来的线一致），
+    只有带 / 误差线 / 拟合线之类时才退回色块（柱形、箱线图的 Patch 图例不在这里）。"""
+    if not (with_line or with_points):
+        return [
+            "    handles = [Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(keys)]"
+        ]
+    kw = _trend_marker_kwargs(with_line, with_points, width)
+    ls = "LINESTYLES[0]" if with_line else "''"
+    # 只画点：线型留空；记号照图上的散点（圆点）
+    if not with_line:
+        kw = ", marker='o', markersize=3, markeredgewidth=0"
+    # 线型：分组时图上每个 y 列有自己的线型（图例再补「线型 ↔ y 列」），分组示意取第一档；不分组多 y 时全是实线
+    return [
+        "    handles = [",
+        f"        plt.Line2D([], [], color=PALETTE[i % len(PALETTE)], linestyle={ls}{kw}, label=name)",
+        "        for i, name in enumerate(keys)",
+        "    ]",
+    ]
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
@@ -2655,9 +2683,11 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     large = entry.summary.large is not None
     if large:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
-    # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则逐列罗列，放不下时脚本里的 `fit_fonts` 折行 / 退字号
-    ylabel = adf.shared_axis_label(recipe.y) or ", ".join(
-        adf.axis_label(y, entry.summary) for y in recipe.y
+    # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则轴标题留空（2026-12-08：不再逐列罗列）
+    ylabel = (
+        (adf.shared_axis_label(recipe.y) or "")
+        if len(recipe.y) > 1
+        else adf.axis_label(recipe.y[0], entry.summary)
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
@@ -2716,6 +2746,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     logs = (recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy"))
     with_line = any(layer.mark in ("line", "step") for layer in recipe.layers)
     with_points = any(layer.mark == "points" for layer in recipe.layers)
+    mid_lw = lw[min(1, len(lw) - 1)]
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         for line in _trend_layer_lines(layer, tag, lw, logs, with_line, with_points):
             L.append("                " + line)
@@ -2743,10 +2774,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L.append('        ax.set_xscale("log")')
     L += [
         "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])",
-        "    handles = [Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(keys)]",
+        *_trend_legend_handle_lines(with_line, with_points, mid_lw),
         "    if GROUP and len(YS) > 1:  # 线型按 y 列区分：图例里补「线型 ↔ y 列」",
         "        handles += [",
-        '            plt.Line2D([], [], color="#000000", linestyle=LINESTYLES[i % len(LINESTYLES)], label=name)',
+        f'            plt.Line2D([], [], color="#000000", linestyle=LINESTYLES[i % len(LINESTYLES)]{_trend_marker_kwargs(with_line, with_points, mid_lw)}, label=name)',
         "            for i, name in enumerate(YLABELS)",
         "        ]",
         "    if handles:",

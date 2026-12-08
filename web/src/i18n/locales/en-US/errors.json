@@ -1230,6 +1230,7 @@
     "subjectElement": "Figure element",
     "subjectObject": "Object",
     "subjectPage": "The whole canvas",
+    "subjectPageOf": "The whole canvas · {{name}}",
     "subjectPanel": "Figure",
     "subjectShape": "Shape",
     "subjectText": "Annotation text",

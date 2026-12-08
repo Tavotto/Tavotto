@@ -6,8 +6,7 @@ Tavotto — 论文多面板图可视化排版工具
 拖拽 / 缩放 / 对齐 / 加标注，最终导出出版级 PNG（可选 DPI）和真矢量 PDF。
 
 用法:
-    tavotto [--figures 图目录] [--port 5089]      # 装成包后
-    ./run.sh [同上]                                # 源码树
+    tavotto [--figures 图目录] [--port 5089] [--no-browser]
 """
 
 from __future__ import annotations
@@ -816,6 +815,16 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
                 entry["stem"] = panel_stem
             if info is not None:  # 可参数化面板：有产出它的 matplotlib 脚本
                 entry.update(script=info["script"], cost=info["cost"])
+            # 写回会一并覆盖的同名另一后缀（`_write_source_files` 按磁盘选 `WRITE_BACK_EXT`）：被同名 PDF 让位
+            # 隐藏的 PNG 不进素材清单，前端的确认框只能靠这一项知道它在（Codex #2665）。只在确有时才发
+            if p.suffix.lower() in WRITE_BACK_EXT:
+                twins = [
+                    t.name
+                    for t in (p.with_suffix(ext) for ext in WRITE_BACK_EXT)
+                    if t != p and t.exists()
+                ]
+                if twins:
+                    entry["write_back_twins"] = twins
                 baseline_v = _baseline_version(panel_stem, baked)
                 if baseline_v and baseline_v["patches"]:
                     entry["baked_overrides"] = baseline_v["patches"]
@@ -8940,14 +8949,30 @@ def project_export_dir(ctx: "ProjectCtx | None" = None) -> Path:
     return engine_config.project_export_dir(None if ctx is None else ctx.path, fallback=EXPORT_DIR)
 
 
+#: 写回备份根目录在项目 `tavottofile/` 里的目录名（2026-12-08 起的默认位置）
+BACKUP_DIRNAME = "original_backups"
+
+
+def legacy_backup_dir() -> Path:
+    """2026-12-08 之前的默认备份根（数据目录 `cache/original_backups/`）。
+
+    只读保留：已有备份原地不动、不迁移、不删（用户靠它「从备份目录拷回」），新备份不再写这里；
+    没有打开项目（没有 `tavottofile/` 可放）时仍是这里。"""
+    return CACHE_DIR / BACKUP_DIRNAME
+
+
 def project_backup_dir(ctx: "ProjectCtx | None" = None) -> Path:
-    """「写回原始文件」的备份根目录（项目设置可覆盖）。"""
-    default = CACHE_DIR / "original_backups"
+    """「写回原始文件」的备份根目录。
+
+    项目设置 `backup_dir` 覆盖一切；没设置时是项目自己的 `tavottofile/original_backups/`
+    （备份跟着项目走、用户在自己的项目目录里就找得到）；没有项目时退回 `legacy_backup_dir()`。"""
     ctx = ctx if ctx is not None else _request_ctx()
     if ctx is None:
-        return default
+        return legacy_backup_dir()
     d = engine_config.project_settings(str(ctx.path)).get("backup_dir")
-    return Path(d).expanduser() if d else default
+    if d:
+        return Path(d).expanduser()
+    return engine_config.project_store_dir(ctx.path) / BACKUP_DIRNAME
 
 
 #: `/api/diagnostics` 的探测预算（#512）。两项探测彼此独立、**并行**跑，
@@ -17296,7 +17321,7 @@ def api_engine_png():
 def api_engine_update_source():
     """把当前图内修改**写回原始单图文件**（figures 目录里的 stem.pdf / stem.png）。
 
-    原文件先备份到 cache/original_backups/<时间戳>/；替换为原子操作。
+    原文件先备份到 <项目>/tavottofile/original_backups/<时间戳>/；替换为原子操作。
     只覆盖图片文件，脚本不动——脚本与文件从此不再一一对应，但 override
     仍是文档里的真相（工具内渲染始终走脚本 + overrides）。
     """
@@ -29125,14 +29150,12 @@ def main():
         description=__doc__,
         # 子命令在上面就分派掉了，argparse 看不见它——不在这儿写一句，
         # `tavotto --help` 里就查无此命令
-        epilog="另有子命令（详见各自的 --help）:\n"
-        "  tavotto open <图|脚本|目录>  把一张刚画好的图交给 Tavotto 打开\n"
-        "  tavotto doctor               检查本机安装并维护交接用的安装清单",
+        epilog=engine_cli.commands_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--figures", default=None, help="面板图所在目录（缺省恢复最近打开的项目）")
-    ap.add_argument("--port", type=int, default=5089)
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--port", type=int, default=5089, help="本地服务端口（默认 5089）")
+    ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     ap.add_argument(
         "--open-stem",
         default=None,

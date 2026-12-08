@@ -647,6 +647,8 @@
     "hintLabel": "About this badge",
     "nativeRunning": "Script is running — editing resumes when it stops",
     "rendering": "Rendering…",
+    "sourceMissing": "Source file missing",
+    "sourceMissingHint": "The source file of this figure can no longer be found in the project.",
     "runtimeMissingEnvironment": "No rendering environment available",
     "runtimeMissingSource": "The script is no longer on disk",
     "runtimeNeedsRerun": "Not run on this machine yet — enter editing to regenerate",
