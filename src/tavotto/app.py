@@ -813,6 +813,16 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
                 entry["stem"] = panel_stem
             if info is not None:  # 可参数化面板：有产出它的 matplotlib 脚本
                 entry.update(script=info["script"], cost=info["cost"])
+            # 写回会一并覆盖的同名另一后缀（`_write_source_files` 按磁盘选 `WRITE_BACK_EXT`）：被同名 PDF 让位
+            # 隐藏的 PNG 不进素材清单，前端的确认框只能靠这一项知道它在（Codex #2665）。只在确有时才发
+            if p.suffix.lower() in WRITE_BACK_EXT:
+                twins = [
+                    t.name
+                    for t in (p.with_suffix(ext) for ext in WRITE_BACK_EXT)
+                    if t != p and t.exists()
+                ]
+                if twins:
+                    entry["write_back_twins"] = twins
                 baseline_v = _baseline_version(panel_stem, baked)
                 if baseline_v and baseline_v["patches"]:
                     entry["baked_overrides"] = baseline_v["patches"]

@@ -42,6 +42,8 @@ export interface PanelInfo {
   px_h?: number
   /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
   raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
+  /** 写回会一并覆盖的同名另一后缀文件名（磁盘上确有的；被同名 PDF 让位隐藏的 PNG 只能从这里知道）。没有就不发 */
+  write_back_twins?: string[]
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string

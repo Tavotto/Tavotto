@@ -38,7 +38,12 @@ const WRITE_BACK_EXTS = ['.pdf', '.png'] as const
 export function writeBackTargetNames(fileId: string, byId: Record<string, unknown>): string[] {
   const base = fileId.replace(/\.[^./\\]+$/, '')
   const name = (id: string) => id.split('/').pop() ?? id
-  return WRITE_BACK_EXTS.map((ext) => base + ext).filter((id) => id === fileId || id in byId).map(name)
+  // 被同名 PDF 让位隐藏的 PNG 不在素材清单里，但写回照样覆盖它：后端在本图条目上报 `write_back_twins`（Codex #2665）
+  const own = byId[fileId] as { write_back_twins?: string[] } | undefined
+  const twins = new Set(own?.write_back_twins ?? [])
+  return WRITE_BACK_EXTS.map((ext) => base + ext)
+    .filter((id) => id === fileId || id in byId || twins.has(name(id)))
+    .map(name)
 }
 
 const stemOf = (fileId: string) => fileId.split('/').pop()?.replace(/\.[^.]+$/, '') ?? fileId
