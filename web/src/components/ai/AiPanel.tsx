@@ -566,9 +566,10 @@ function AssistantPanelBody() {
   const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
   const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
   const aiGeneration = useAiStore((s) => s.generation)
+  // 换项目（generation）与能力 / 连接变化（caps 整个对象换新）都重新探测：设置里刚连上 AI，入口就出现
   useEffect(() => {
     if (caps?.data_figure_enabled) void useDataChatStore.getState().probe()
-  }, [caps?.data_figure_enabled, aiGeneration])
+  }, [caps, aiGeneration])
   const [dataFormOpen, setDataFormOpen] = useState(false)
   // 只有「同一个脚本正在被改」才该挡住发送——别的面板在跑与这里无关
   const runningHere = mine.some((s) => s.status === 'running')

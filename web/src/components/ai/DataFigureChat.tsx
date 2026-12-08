@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import type { AiDataChatItem } from '@/lib/api'
+import { currentProjectId } from '@/lib/session'
 import { useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { Button } from '../ui/Button'
@@ -36,8 +37,9 @@ function picksLine(picks: Record<string, string | string[]>): string {
  */
 export function DataFigureChat({ onClose }: { onClose: () => void }) {
   useTranslation('ai')
-  const session = useDataChatStore((s) => s.session)
-  const sending = useDataChatStore((s) => s.sending)
+  // 只显示本项目的会话（换项目后、重新探测之前的那一下也不露出上一个项目的表）
+  const session = useDataChatStore((s) => (s.pj === currentProjectId() ? s.session : null))
+  const sending = useDataChatStore((s) => s.pj === currentProjectId() && s.sending)
   const error = useDataChatStore((s) => s.error)
   const availability = useDataChatStore((s) => s.availability)
   const [text, setText] = useState('')
@@ -72,7 +74,7 @@ export function DataFigureChat({ onClose }: { onClose: () => void }) {
       {!session && <p className="text-sm text-ink-2">{ai('dataChat.intro')}</p>}
 
       {session && (
-        <div data-ai-data-chat-thread className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+        <div data-ai-data-chat-thread aria-live="polite" className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
           {session.items.map((item, i) =>
             item.kind === 'user' ? (
               <p key={i} data-ai-data-chat-item="user" className="self-end rounded-lg bg-surface px-2.5 py-1.5 text-sm text-ink">
@@ -98,7 +100,7 @@ export function DataFigureChat({ onClose }: { onClose: () => void }) {
             ),
           )}
           {lastAi && lastAi.kind === 'ai' && lastAi.options.length > 0 && (
-            <div data-ai-data-chat-options className="flex flex-wrap gap-1.5">
+            <div data-ai-data-chat-options role="group" aria-label={lastAi.text} className="flex flex-wrap gap-1.5">
               {lastAi.options.map((o) => (
                 <Button key={o} data-ai-data-chat-option size="sm" disabled={running} onClick={() => send(o)}>
                   {o}

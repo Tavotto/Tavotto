@@ -20,7 +20,7 @@ order: 249
   规则 `canonical_digest`（形状 + 小端 float64、掩码 = NaN）与基准探针 / 标准库镜像逐字同一份；每张图 `FINGERPRINT_BUDGET`
   个数值，超出的元素记 `over_budget`（不截断、不扣配额）。指纹不进 `editable`、不参与 gid / identity（ADR 0083）、不进文档。
   L3 新版式问题只复用 `interference.detect` + `preflight.run`，只算改后新出现的。看护 `tests/test_figure_verifier.py`。
-- **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；旧表单 `POST /api/ai/data-figure` 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
+- **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；v1 路由 `POST /api/ai/data-figure`（前端旧表单已由助手面板的「从数据出图」对话替换，ADR 0236 §三） 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
   **闭集配方**（`FigureRecipe.from_dict` 严格：未知键 / 未知取值 / 层数 / `why` 不合格一律拒收，码是 `RecipeError.code`）；纯标准库、不执行、不写文件、
   不渲染（模板是后续 PR）。**唯一权威是三张表**：`MARK_RULES`（图元、汇总要求、是否露原始点、一句含义）、`REJECTIONS`（每个拒绝条件一个稳定码 + 一句话，
   `ERROR_CODES` 就是它的键，前端中英文文案与 `test_error_codes.py` 同步）、`FAMILIES`（十二类科学问题：列角色与类型、允许的图元、批次、专属拒绝码、「何时用 / 何时不用」）。

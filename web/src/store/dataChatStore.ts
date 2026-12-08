@@ -51,8 +51,15 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
         if (mine !== seq || !fresh(pj)) return
         set({ session: s })
         if (s.state === 'running') poll(sid, pj, mine)
-      } catch {
-        if (mine === seq && fresh(pj)) poll(sid, pj, mine) // 一次没取到：下一拍再来
+      } catch (e) {
+        if (mine !== seq || !fresh(pj)) return
+        // 会话在后端已经不在（过期 / 后端重启）：不再轮询，这一轮按失败收场（用户可以「新对话」或接着说——接着说会自动开新会话）
+        if (e instanceof ApiError && e.body?.code === 'data_chat_not_found') {
+          const cur = get().session
+          if (cur && cur.id === sid) set({ session: { ...cur, state: 'failed', reason: 'internal' } })
+          return
+        }
+        poll(sid, pj, mine) // 一次没取到（网络抖动）：下一拍再来
       }
     }, DATA_CHAT_POLL_MS)
   }
@@ -66,6 +73,12 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
 
     probe: async () => {
       const pj = currentProjectId()
+      // 换了项目：上一个项目的会话、在飞的请求与轮询一律作废（不留卡住的「发送中 / 进行中」，也不把 A 项目的表交给 B 项目）
+      if (get().pj !== pj) {
+        stopPoll()
+        seq += 1
+        set({ session: null, sending: false, error: null, pj })
+      }
       try {
         const a = await aiDataChatAvailability(pj)
         if (currentProjectId() === pj) set({ availability: { ...a, pj } })

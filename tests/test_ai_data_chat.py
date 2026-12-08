@@ -312,3 +312,38 @@ def test_http_start_poll_and_errors(api):
     assert api.get("/api/ai/data-chat/000000000000").status_code == 404
     r = api.post("/api/ai/data-chat/start", json={"text": "  "})
     assert r.status_code == 400 and r.get_json()["code"] == "data_chat_input_invalid"
+
+
+@pytest.mark.parametrize(
+    "picks",
+    [
+        "from_handoff",
+        {"y": "value_mV", "x": "none", "group": "batch"},
+        {"y": "value_mV", "x": "none", "group": "none"},
+    ],
+)
+def test_handoff_picks_are_answers_the_data_page_propose_accepts(proj, picks):
+    """交接的 `picks` 原样当数据页出候选的 `answers`（项目相对表名、不给文件夹，与数据页同一种写法）：认得、出得了画法、列角色就是交过去的那几列。"""
+    from tavotto.engine import ai_data_service as svc
+
+    if picks == "from_handoff":
+        picks = chat.SESSIONS.public(start(proj, Recording([PROPOSE_B])))["handoff"]["picks"]
+    out = svc.propose(
+        proj, folder=None, table="data/b.csv", answers=dict(picks), render="lazy", understand=False
+    )
+    assert out["kind"] == "candidates", out
+    roles = out["roles"]
+    # 数据页按这几列出画法；再从结果读回 picks 是同一份（多列纵轴的列表写法见下一条）
+    assert svc._picks_of(roles) == picks
+
+
+def test_picks_of_writes_several_y_columns_as_a_list():
+    from tavotto.engine import ai_data_service as svc
+
+    assert svc._picks_of({"x": None, "y": ["a", "b"], "group": None}) == {
+        "y": ["a", "b"],
+        "x": "none",
+        "group": "none",
+    }
+    assert svc._picks_of({"x": "t", "y": ["a"], "group": "g"}) == {"y": "a", "x": "t", "group": "g"}
+    assert svc._picks_of({"y": ["a"], "stack": True}) == {}
