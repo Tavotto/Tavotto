@@ -7295,6 +7295,8 @@ def e2e_failures_zip(out_dir: Path, test_results: Path, failures: list[dict]) ->
     zpath = out_dir / E2E_FAILURES_ZIP_NAME
     root = test_results.resolve()
     added: list[str] = []
+    index: list[str] = []
+    seen: dict[Path, str] = {}
     total = 0
     skipped = 0
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as zf:
@@ -7308,6 +7310,13 @@ def e2e_failures_zip(out_dir: Path, test_results: Path, failures: list[dict]) ->
                 if root in ap.parents:
                     dirs.add(ap.parent)
             for d in sorted(dirs):
+                if d in seen:
+                    continue
+                # 用例目录名是中文标题（GB2312 机器上的压缩包文件名在 Mac 上解不开）：包里只放 NN/ASCII 文件名，对照写进 index.txt
+                seen[d] = f"{len(seen) + 1:02d}"
+                index.append(
+                    f"{seen[d]}\t{f.get('project')}\t{f.get('title')}\t{d.relative_to(root).as_posix()}"
+                )
                 for p in sorted(d.iterdir()):
                     if not p.is_file() or p.suffix.lower() in (".webm", ".mp4"):
                         continue
@@ -7315,10 +7324,12 @@ def e2e_failures_zip(out_dir: Path, test_results: Path, failures: list[dict]) ->
                     if total + size > E2E_FAILURES_ZIP_MAX:
                         skipped += 1
                         continue
-                    arc = str(p.relative_to(root)).replace("\\", "/")
+                    arc = f"{seen[d]}/{p.name}"
                     zf.write(p, arc)
                     total += size
                     added.append(arc)
+        if added:
+            zf.writestr("index.txt", "\n".join(index) + "\n")
     if not added:
         zpath.unlink(missing_ok=True)
         return {"zip": None, "files": 0, "skipped_over_cap": skipped}
@@ -7397,6 +7408,26 @@ def run_e2e_exe_task(
                 "package": meta,
                 "steps": steps,
             }
+    # mcp-canvas 等 spec 读构建产物 codex-plugin/mcp/widget/canvas.html（不进版本库；CI 在 e2e 前跑 build_mcp_widget.py）。
+    # prepare 的 git clean 每次都清掉它，所以每次现构建
+    steps["mcp_widget"] = _run_logged(
+        [str(lab.venv_python()), "scripts/build_mcp_widget.py"],
+        lab.repo,
+        benv,
+        ev / "mcp-widget",
+        900,
+    )
+    if steps["mcp_widget"].get("exit_code") != 0:
+        return {
+            "result": "environment_unavailable",
+            "summary": f"build_mcp_widget.py failed (exit={steps['mcp_widget'].get('exit_code')})",
+            "log_head": e2e_strip_ansi(
+                _tail_text(ev / "mcp-widget.stderr.log", 100000)
+                + _tail_text(ev / "mcp-widget.stdout.log", 100000)
+            )[:1200],
+            "package": meta,
+            "steps": steps,
+        }
     browsers = lab.cache / E2E_BROWSERS_DIR
     pw_env = dict(
         benv,

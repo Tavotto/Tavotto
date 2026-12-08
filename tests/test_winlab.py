@@ -5338,7 +5338,7 @@ def test_e2e_failures_zip_only_takes_files_under_test_results(tmp_path):
     fails = [{"attachments": [str(tr / "b" / "trace.zip"), str(outside)]}]
     info = A.e2e_failures_zip(tmp_path, tr, fails)
     names = sorted(zipfile.ZipFile(tmp_path / A.E2E_FAILURES_ZIP_NAME).namelist())
-    assert names == ["b/shot.png", "b/trace.zip"] and info["files"] == 2
+    assert names == ["01/shot.png", "01/trace.zip", "index.txt"] and info["files"] == 2
     assert A.e2e_failures_zip(tmp_path, tr, [])["zip"] is None
 
 

@@ -73,7 +73,7 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   `tavotto-e2e-<提交>-r<run>.zip`（根上带 `tavotto-e2e-meta.json` 记构建提交）、核散列后经管理员 scp 进 `cache\packages\`（与安装包同一条通道，Lab 端执行前再核）。
   参数全是闭集：`--package`（只收 `E2E_PACKAGE_RE`）、`--mode` = Playwright project（`E2E_PROJECTS`，与 `web/playwright.config.ts` 对拍）、`--tests` = `<name>.spec.ts`（最多 12 个、不含路径）、
   `--shard N/M`、`--repeat-each 1..20`，没有任何自由选项 / 路径的透传。执行器只做：解包（解到 `cache\e2e-exe\<散列前 10 位>\`，同包只解一次、只留最近 2 份；路径要短，`LongPathsEnabled=0`）→
-  `pnpm install --frozen-lockfile`（检出里没有 node_modules 才装）→ `playwright install <chromium|webkit>`（装进 `cache\ms-playwright`，**直连 npmmirror 镜像**，Lab 取不到 cdn.playwright.dev 的大文件）→
+  `pnpm install --frozen-lockfile`（检出里没有 node_modules 才装）→ `scripts/build_mcp_widget.py`（mcp-canvas 要读的画布产物，CI 同样在 e2e 前构建）→ `playwright install <chromium|webkit>`（装进 `cache\ms-playwright`，**直连 npmmirror 镜像**，Lab 取不到 cdn.playwright.dev 的大文件）→
   用被验提交的 `web/e2e` 对 `TAVOTTO_EXE` / `TAVOTTO_PYTHON`（包内 runtime）跑 `playwright test`。**与 CI 的两处有意不同**：`--retries=0`（CI 有 1 次重试；这里要看抖动，抖动按失败报）、
   reporter 显式 `list,json`（不写 html 报告）。`TAVOTTO_WORKER_PYTHON` 不设，不设任何模型 key——e2e 只用产品里的假数据；`SOURCE_ONLY` 的 spec（要源码形态的假模型入口）与 CI 一样不列入。
   结果：`counts`（expected / unexpected / flaky / skipped）、`failures`（project、文件、标题、去 ANSI 的错误信息、附件路径）；有失败或抖动 = `failed`，一条没跑 / 没报告 / 超时 = `error`，
