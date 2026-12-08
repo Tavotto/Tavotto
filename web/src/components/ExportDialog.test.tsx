@@ -27,6 +27,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchRuntimeAssets: vi.fn(),
   // runtime 图按此刻的 overrides 取 cache 预览（QA-WIN-21 / 30）；默认「没有」
   fetchRuntimePreviewForState: vi.fn(() => Promise.resolve(null)),
+  // 导出前默认重画 PDF 原件会先试画一次（QA 1207 P1-1）；默认画得成，个别用例改成抛错
+  engineRender: vi.fn(() => Promise.resolve({ rev: 1, svg: '<svg/>', manifest: { size_mm: [80, 60], elements: [] } })),
 }))
 
 // 「在文件夹中显示」走桌面壳的 IPC；只有个别用例把 `__TAURI_INTERNALS__` 装上
@@ -43,7 +45,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke }))
 import { ExportDialog, diskSizeDiffSignificant } from '@/components/ExportDialog'
 import { pixelPreview } from '@/lib/exportRequest'
 import { hydrateExportDefaults, readExportDefaults, writeExportDefaults } from '@/lib/exportDefaults'
-import { createPreparationSession, enginePreviewPng, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
+import { createPreparationSession, enginePreviewPng, engineRender, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { clearVariantPngCache } from '@/hooks/useVariantPng'
 import { setTelemetryEnabled } from '@/lib/telemetry'
@@ -406,6 +408,7 @@ beforeEach(() => {
   jobWarnings = []
   fontFacts = null
   usePdfFontFacts.getState().clear()
+  vi.mocked(engineRender).mockClear()
   resetExportState()
   useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
   useSelectionStore.getState().clear()
@@ -1853,10 +1856,36 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       jobOutputs = [type3Output()]
     })
 
-    it('原件用了 Type 3：留意下面给按钮；点了落一次可撤销的重画，再导一次；导完按钮就没了', async () => {
+    const redrawRow = () => document.body.querySelector<HTMLElement>('[data-export-redraw-bitmaps]')
+    const canvasOverrides = (i: number) =>
+      (exportBodies[i].canvas as { objects: Array<{ overrides?: unknown[] }> }).objects[0].overrides ?? []
+
+    it('导出前默认重画（QA 1207 P1-1）：字体有问题的脚本 PDF 原件，第一次导出就是重画的；一次可撤销的提交；导完没有「重新导出」按钮', async () => {
       fontFacts = { readable: true, type3: true }
       await withScript()
+      await until(() => redrawRow() !== null)
+      expect(redrawRow()?.textContent).toBe('导出前用脚本重画 1 张位图或字体不规范的原件')
       await click(button('开始导出')!)
+      await until(() => exportBodies.length >= 1)
+      expect(vi.mocked(engineRender)).toHaveBeenCalledWith('Fig1.pdf', [REDRAW_FRAME_OVERRIDE])
+      await until(() => exportBodies.length === 1 && canvasOverrides(0).length === 1)
+      expect(canvasOverrides(0)).toEqual([REDRAW_FRAME_OVERRIDE])
+      expect(P1().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+      expect(useDocumentStore.getState().past).toHaveLength(1)
+      await openResultDetail()
+      expect(redrawButton(), '已经是重画的，不再是原件').toBeNull()
+      act(() => useDocumentStore.getState().undo())
+      expect(P1().overrides).toEqual([])
+    })
+
+    it('取消勾选 = 用原文件：导出原样，留意下面仍给「用脚本重画并重新导出」；点了落一次可撤销的重画，再导一次；导完按钮就没了', async () => {
+      fontFacts = { readable: true, type3: true }
+      await withScript()
+      await until(() => redrawRow() !== null)
+      await click(redrawRow()!.querySelector<HTMLElement>('input, [role="checkbox"], button')!)
+      await click(button('开始导出')!)
+      expect(vi.mocked(engineRender)).not.toHaveBeenCalled()
+      expect(canvasOverrides(0)).toEqual([])
       await openResultDetail()
       await until(() => redrawButton() !== null)
       const btn = redrawButton()
@@ -1873,6 +1902,28 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       expect(redrawButton(), '换成重画之后这张图不再是原件').toBeNull()
       act(() => useDocumentStore.getState().undo())
       expect(P1().overrides).toEqual([])
+    })
+
+    it('试画失败：保留原件照常导出，并说一句；不把整个导出拖垮', async () => {
+      fontFacts = { readable: true, type3: true }
+      vi.mocked(engineRender).mockRejectedValueOnce(new Error('script failed'))
+      await withScript()
+      await until(() => redrawRow() !== null)
+      await click(button('开始导出')!)
+      await until(() => exportBodies.length === 1)
+      expect(canvasOverrides(0)).toEqual([])
+      expect(P1().overrides).toEqual([])
+      expect(document.body.querySelector('[data-export-redraw-pdf-kept]')?.textContent).toContain('无法用脚本重画，这次照原文件导出')
+    })
+
+    it('字体没问题：没有勾选项，导出原样、不试画', async () => {
+      fontFacts = { readable: true, type3: false }
+      await withScript()
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      expect(redrawRow()).toBeNull()
+      await click(button('开始导出')!)
+      expect(vi.mocked(engineRender)).not.toHaveBeenCalled()
+      expect(canvasOverrides(0)).toEqual([])
     })
 
     it.each<[string, () => void]>([
@@ -4059,6 +4110,20 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     await click(toggle)
     expect(stage().querySelector('[data-thumb-transparent]')).toBeNull()
     expect(stage().querySelector('[data-thumb-page]')!.getAttribute('fill')).toBe('var(--color-paper)')
+  })
+
+  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
+    await setup(9)
+    const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
+    const caption = () => document.body.querySelector('[data-export-transparent-page-only]')
+    expect(caption(), '没勾透明背景时不说').toBeNull()
+    await click(toggle)
+    expect(caption()?.textContent).toBe('没有脚本的图仅去掉画布背景，图自身的底色保留。')
+    // 这张图有可运行脚本：底色由脚本重画去掉，不再有这句
+    await act(async () => {
+      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+    })
+    expect(caption()).toBeNull()
   })
 
   it('原图范围：左栏大预览取编辑后的那一份图——有图内修改就都是引擎 SVG（导出的正是重渲那一版）', async () => {

@@ -1825,6 +1825,8 @@ export default interface Resources {
       "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
       "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
       "redrawFontsExport": "用脚本重画并重新导出",
+      "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
+      "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
       "redrawingBitmaps": "正在重画位图…",
       "reportTitle": "随导出生成一份 JSON 报告，供投稿留档。",
       "reportToggle": "生成投稿前检查报告",
@@ -1887,6 +1889,7 @@ export default interface Resources {
       },
       "transparent": "透明背景（仅 PNG / TIFF）",
       "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
+      "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
       "viewResult": "查看",
       "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致："
     },

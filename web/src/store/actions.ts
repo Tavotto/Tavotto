@@ -13,7 +13,7 @@ import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
-import { pdfFontFactsOf } from '@/store/pdfFontFacts'
+import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { rescueFocus } from '@/lib/focusRescue'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
@@ -2988,6 +2988,67 @@ export function redrawPdfOriginalsWithScript(panelIds: readonly string[]): strin
   })
   status(msg(missing ? 'artifact.redrawnMissing' : 'artifact.redrawnType3', undefined, 'errors'), 'done')
   return ids
+}
+
+/** 一张有脚本的 PDF 原件在导出前的处置（`prepareScriptedPdfOriginalsForRedraw`） */
+export type PdfRedrawOutcome =
+  /** 已换成脚本重画（一次可撤销的提交，画布与导出都是这一份） */
+  | 'redrawn'
+  /** 保留原件：先试画失败 / 读不出字体事实 / 文档在等待期间变了。读得出且没问题的 PDF 不进结果（本来就不重画） */
+  | 'kept'
+
+/**
+ * 画布 / 原图导出前，把「有脚本、零编辑、字体事实说用了 Type 3 或有缺字」的 PDF 原件默认换成脚本重画
+ * （ADR 0139 修订 2026-12-08）：与画布角标「用脚本重画」是同一步（`redrawPdfOriginalsWithScript`，提交一条
+ * `figure.frame = "savefig"`），所以是**可撤销的文档提交**、画布显示 == 导出，而不是只在导出请求里夹带的路由标志。
+ *
+ * 顺序：① 等这几张的字体事实（只读文件、记忆；超时 / 读不出 = 不重画）；② 对有问题的先**试画一次**
+ * （`engineRender` 带同一条 override）——脚本跑不通的保留原件，不让一个必败的重画拖垮本来能成的导出
+ * （与位图那条 `adoptBitmapForRedraw` 同一纪律）；③ 全部成功的并进**一次**提交。
+ * 由用户按下导出触发（ADR 0013 §6），打开项目 / 打开对话框不执行脚本。
+ */
+export async function prepareScriptedPdfOriginalsForRedraw(
+  panelIds: readonly string[],
+): Promise<Record<string, PdfRedrawOutcome>> {
+  const out: Record<string, PdfRedrawOutcome> = {}
+  finishActiveGesture()
+  if (engineTransport()) return out
+  const candidates = panelIds.flatMap((id) => {
+    const p = findObject(id)
+    return p?.type === 'panel' && pdfRedrawCandidate(p) ? [p] : []
+  })
+  if (candidates.length === 0) return out
+  const initial = useDocumentStore.getState()
+  const epoch = renderEpoch()
+  const pj = currentProjectId()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, ENSURE_TIMEOUT_MS) }),
+  ])
+  clearTimeout(timer)
+  // 与进图内编辑 / 位图导出前重画同一套「这次结果还算数」：项目、渲染纪元、文档、撤销栈都没变
+  const current = () => {
+    const now = useDocumentStore.getState()
+    return renderEpoch() === epoch && currentProjectId() === pj &&
+      now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
+      now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
+      now.past === initial.past && now.future === initial.future && !now.txn
+  }
+  const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
+  const rendered: string[] = []
+  for (const p of problem) {
+    if (!current()) break
+    try {
+      await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+      rendered.push(p.id)
+    } catch {
+      out[p.id] = 'kept'
+    }
+  }
+  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered) : []
+  for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
+  return out
 }
 
 export function enterElementEdit(

@@ -123,7 +123,7 @@ import {
   type ExportRequestInput,
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
-import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels } from "@/lib/scriptedBitmaps";
+import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
 import { mergePdfPlan } from "@/lib/pdfPagesMerge";
@@ -156,7 +156,7 @@ import { hasFigureSnapshotPreview } from "@/lib/figureSnapshotPreview";
 import { useFigureSnapshotPreview } from "@/hooks/useFigureSnapshotPreview";
 import { useDocumentPreviewOwner } from "@/hooks/useDocumentPreviewOwner";
 import { useVariantPng } from "@/hooks/useVariantPng";
-import { isJustBakedBaseline, prepareScriptedBitmapsForRedraw, redrawPdfOriginalsWithScript } from "@/store/actions";
+import { isJustBakedBaseline, prepareScriptedBitmapsForRedraw, prepareScriptedPdfOriginalsForRedraw, redrawPdfOriginalsWithScript } from "@/store/actions";
 import { pdfFontFactsOf, usePdfFontFacts } from "@/store/pdfFontFacts";
 import { useAssetStore } from "@/store/assetStore";
 import { previewRenderForProject, renderKeyOf, useExactPanelManifest, usePanelRender, useRenderStore } from "@/store/renderStore";
@@ -337,6 +337,8 @@ export function ExportDialog() {
   const [redrawAttempted, setRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
   /** 试过但保留了原件的那几张（名字），导出前那一行如实说 */
   const [redrawKept, setRedrawKept] = useState<string[]>([]);
+  /** 同上，PDF 原件：字体有问题、想重画却试画失败而保留了原件的那几张 */
+  const [redrawPdfKept, setRedrawPdfKept] = useState<string[]>([]);
   const [rerunAfterRedraw, setRerunAfterRedraw] = useState<OverwritePolicy | null>(null);
   const mode = useWorkspaceStore((s) => s.mode);
   const activePanelId = useWorkspaceStore((s) => s.activePanelId);
@@ -954,6 +956,16 @@ export function ExportDialog() {
 
   /** 透明背景这次起不起作用：要有位图格式，且不是「照抄源位图」那条路 */
   const transparentApplies = raster && !copiesSourceVerbatim;
+  /**
+   * 透明背景对「没有脚本」的图只去掉画布背景（图自己画的底色在文件里，去不掉）：这次范围里有这样的图时
+   * 在开关下面补一句。有脚本的图由脚本带着透明的 figure / axes 重画（后端 `_transparent_panel_ids`）。
+   */
+  const transparentPageOnly =
+    transparentApplies &&
+    transparent &&
+    (scope === "original" ? (panel ? [panel] : []) : exportDoc.objects.filter((o): o is PanelObject => o.type === "panel" && !o.hidden)).some(
+      (p) => !transparentFillRedrawable(p, assets),
+    );
 
   /**
    * 位图产物的像素数，显示在对象头部那一行里。**只在选了位图格式时算**（§五）。
@@ -1098,6 +1110,23 @@ export function ExportDialog() {
     [scope, batchMode, exportDoc.objects, assets, formats, route],
   );
   const pendingRedraw = scriptedBitmaps.filter((p) => !redrawAttempted.has(p.id));
+  /**
+   * 有脚本、零编辑的 PDF 原件（画布 / 原图范围）：打开对话框就只读地问一次它们的字体事实（记忆、不跑脚本）；
+   * 事实说用了 Type 3 或有缺字的，导出前与上面的位图一起默认用脚本重画（`prepareScriptedPdfOriginalsForRedraw`，
+   * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。成批「每张图单独导出」不在此列。
+   */
+  const pdfCandidates = useMemo(
+    () => (batchMode ? [] : pdfRedrawPanels(scope === "original" ? (panel ? [panel] : []) : exportDoc.objects)),
+    [batchMode, scope, panel, exportDoc.objects],
+  );
+  const pdfFactsByKey = usePdfFontFacts((s) => s.byKey);
+  const pdfCandidateFiles = pdfCandidates.map((p) => p.fileId).join("\0");
+  useEffect(() => {
+    if (!open || !pdfCandidateFiles) return;
+    for (const fileId of new Set(pdfCandidateFiles.split("\0"))) usePdfFontFacts.getState().request(fileId);
+  }, [open, pdfCandidateFiles]);
+  const pdfProblemPanels = pdfCandidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId, pdfFactsByKey)));
+  const pendingPdfRedraw = pdfCandidates.filter((p) => !redrawAttempted.has(p.id));
   /**
    * 「合成一个多页 PDF」（#1370）：多图档 + 勾着 PDF + 这几张图都出自脚本的同一份 `PdfPages` 才提供；
    * 页序跟脚本走、界面上不能改；SVG 没有多页，所以只在 PDF 格式下出现。默认勾上，不勾 = 照旧每张图一个单页文件。
@@ -1378,18 +1407,25 @@ export function ExportDialog() {
       }
       // 有脚本的整张位图：先转成脚本重画（会改文档，是可撤销的提交），转成了就等文档落进表单再走同一个入口重来——
       // 检查、proof report、请求读的都是渲染时的 `doc`，同一个事件处理里接着发还是旧文档（与 `rerunAtPpi` 同一手法）
-      if (redrawBitmaps && pendingRedraw.length > 0) {
+      if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
-        setRedrawAttempted((prev) => new Set([...prev, ...ids]));
+        const pdfIds = pendingPdfRedraw.map((p) => p.id);
+        setRedrawAttempted((prev) => new Set([...prev, ...ids, ...pdfIds]));
         setRedrawBusy(true);
         let outcomes: Awaited<ReturnType<typeof prepareScriptedBitmapsForRedraw>> = {};
+        let pdfOutcomes: Awaited<ReturnType<typeof prepareScriptedPdfOriginalsForRedraw>> = {};
         try {
-          outcomes = await prepareScriptedBitmapsForRedraw(ids);
+          if (ids.length > 0) outcomes = await prepareScriptedBitmapsForRedraw(ids);
+          if (pdfIds.length > 0) pdfOutcomes = await prepareScriptedPdfOriginalsForRedraw(pdfIds);
         } finally {
           setRedrawBusy(false);
         }
         setRedrawKept(pendingRedraw.filter((p) => (outcomes[p.id] ?? "kept") === "kept").map(objectLabel));
-        if (ids.some((id) => outcomes[id] === "vector" || outcomes[id] === "adopted")) {
+        setRedrawPdfKept(pendingPdfRedraw.filter((p) => pdfOutcomes[p.id] === "kept").map(objectLabel));
+        if (
+          ids.some((id) => outcomes[id] === "vector" || outcomes[id] === "adopted") ||
+          pdfIds.some((id) => pdfOutcomes[id] === "redrawn")
+        ) {
           setRerunAfterRedraw(overwrite);
           return;
         }
@@ -1441,6 +1477,7 @@ export function ExportDialog() {
       originalHeightMm,
       redrawBitmaps,
       scriptedBitmaps,
+      pendingPdfRedraw,
       redrawAttempted,
       sourceScope,
     ],
@@ -1459,30 +1496,18 @@ export function ExportDialog() {
     if (!open) return;
     setRedrawAttempted(new Set());
     setRedrawKept([]);
+    setRedrawPdfKept([]);
   }, [open]);
 
   /**
    * 导出结果说用了 Type 3 字体（`type3_fonts` 留意，T-004）时的「用脚本重画并重新导出」（T-005 补充）：
-   * 只是把画布角标那一步搬到这里——这次导出里有脚本、零编辑、字体事实说有问题的 PDF 原件，一次可撤销的提交
-   * 换成脚本重画（`redrawPdfOriginalsWithScript`），再走同一个入口重新导出。导出本身的默认行为不变：
-   * 不点就照旧嵌原件（ADR 0139）。字体事实只在结果里真有这条留意时才问（只读文件，不跑脚本）。
+   * 导出前默认重画（ADR 0139 修订 2026-12-08，上面的 `pdfProblemPanels`）之后，这里只剩用户取消了勾选、
+   * 照原文件导出的那些——一次可撤销的提交换成脚本重画（`redrawPdfOriginalsWithScript`），再走同一个入口重新导出。
    */
-  const pdfCandidates = useMemo(
-    () => (batchMode ? [] : pdfRedrawPanels(scope === "original" ? (panel ? [panel] : []) : exportDoc.objects)),
-    [batchMode, scope, panel, exportDoc.objects],
-  );
   const resultHasType3 = !!job?.outputs?.some((o) =>
     knownAdvisories(o.manifest).some((a) => a.code === "type3_fonts"),
   );
-  const pdfFactsByKey = usePdfFontFacts((s) => s.byKey);
-  const pdfCandidateFiles = pdfCandidates.map((p) => p.fileId).join("\0");
-  useEffect(() => {
-    if (!open || !resultHasType3 || !pdfCandidateFiles) return;
-    for (const fileId of new Set(pdfCandidateFiles.split("\0"))) usePdfFontFacts.getState().request(fileId);
-  }, [open, resultHasType3, pdfCandidateFiles]);
-  const pdfRedrawable = resultHasType3
-    ? pdfCandidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId, pdfFactsByKey))).map((p) => p.id)
-    : [];
+  const pdfRedrawable = resultHasType3 ? pdfProblemPanels.map((p) => p.id) : [];
   const redrawFontsAndExport =
     pdfRedrawable.length > 0 && !busy && !redrawBusy
       ? () => {
@@ -2257,14 +2282,23 @@ export function ExportDialog() {
                 </FormRow>
               )}
               {/* 画布范围：有脚本的整张位图默认先转成脚本重画；取消 = 用原文件 */}
-              {(scriptedBitmaps.length > 0 || redrawKept.length > 0) && (
+              {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0 || redrawKept.length > 0 || redrawPdfKept.length > 0) && (
                 <FormRow>
                   <div className="flex w-full min-w-0 flex-col gap-1">
-                    {scriptedBitmaps.length > 0 && (
+                    {(scriptedBitmaps.length > 0 || pdfProblemPanels.length > 0) && (
                       <label data-export-redraw-bitmaps className="flex min-h-7 items-center gap-2 text-ink">
                         <Checkbox checked={redrawBitmaps} onChange={() => setRedrawBitmaps((v) => !v)} />
-                        <span>{ex("redrawBitmaps", { count: scriptedBitmaps.length })}</span>
+                        <span>
+                          {pdfProblemPanels.length > 0
+                            ? ex("redrawOriginals", { count: scriptedBitmaps.length + pdfProblemPanels.length })
+                            : ex("redrawBitmaps", { count: scriptedBitmaps.length })}
+                        </span>
                       </label>
+                    )}
+                    {redrawPdfKept.length > 0 && (
+                      <p data-export-redraw-pdf-kept className="type-caption">
+                        {ex("redrawPdfKept", { files: redrawPdfKept.join("、") })}
+                      </p>
                     )}
                     {redrawKept.length > 0 && (
                       // 说明放在勾选项下面、占满整行；一句话，改用重画的做法放 title
@@ -2345,6 +2379,9 @@ export function ExportDialog() {
               </label>
               {raster && !transparentApplies && (
                 <p className="type-caption">{ex("transparentNotForRaster")}</p>
+              )}
+              {transparentPageOnly && (
+                <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
               )}
             </div>
           </FieldGroup>
