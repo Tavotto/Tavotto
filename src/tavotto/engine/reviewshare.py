@@ -780,11 +780,21 @@ def _b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+def signing_available() -> bool:
+    """设备签名要用的 PyNaCl 在当前解释器里能不能 import（插件 / 脚本调用方据此在联网前给出明确原因，不让它混进「客户端错误」）。"""
+    try:
+        import nacl.signing  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _signing_key():
     """本机设备密钥（首次使用时生成；32 字节种子，0600）。PyNaCl 缺失 / 写不下去 → `client_error`（不用一次性密钥：那等于每次新设备）。"""
     try:
         from nacl.signing import SigningKey
     except ImportError:
+        LOG.warning("外部审阅: PyNaCl 缺失，无法签名")
         raise _Failure("client_error") from None
     p = config.data_path(reviewinbox.DIR_NAME, KEY_FILE)
     with _KEY_LOCK:

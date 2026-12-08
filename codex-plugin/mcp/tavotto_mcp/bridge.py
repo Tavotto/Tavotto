@@ -6393,9 +6393,33 @@ def _review_clean_title(rs, title: object, *, required: bool) -> str:
     return text
 
 
+REVIEW_SIGNING_UNAVAILABLE = "review_signing_unavailable"
+
+
+def _review_signing_error(mode: str | None = None) -> BridgeError:
+    extra = {"mode": mode} if mode else {}
+    return BridgeError(
+        "这台机器上跑 Tavotto 引擎的 Python 缺少 PyNaCl（审阅签名要用），没有发出，也没有联网。"
+        "它是 Tavotto 的必备依赖：装在 pip 环境里会自带；这里多半是用 PYTHONPATH 指到源码、"
+        "又由一个没装依赖的 Python 启动了 MCP。请用户给 MCP 指定装全依赖的 Python（环境变量 TAVOTTO_MCP_PYTHON）或在该 Python 里 pip install pynacl，然后新开会话；重试不会变。",
+        code=REVIEW_SIGNING_UNAVAILABLE,
+        retryable=False,
+        failure="client_error",
+        **extra,
+    )
+
+
+def _review_signing_missing(rs) -> bool:
+    """旧引擎没有 `signing_available` 时当可用（保持原行为）。"""
+    check = getattr(rs, "signing_available", None)
+    return callable(check) and not check()
+
+
 def _review_failure(fail: str, *, mode: str) -> BridgeError:
     """ADR 0187 的失败码闭集 → 带稳定 code 的 BridgeError（`failure` / `retryable` 原样带上，nextstep 按 code 给下一步）。"""
     extra = {"failure": fail, "mode": mode}
+    if fail == "client_error" and _review_signing_missing(_optional_engine("reviewshare")):
+        return _review_signing_error(mode)  # 客户端错误里「缺 PyNaCl」是能说清、能修的一种
     if fail == "quota_new_exhausted":
         return BridgeError(
             "今天新建审阅链接的额度用完了；已有的链接仍可以更新，明天额度恢复。",
@@ -6501,6 +6525,8 @@ def share_review(
     带了才走 `reviewshare.start_share` / `start_update`（与桌面同一条流程、同一份收件箱），同步等到结束。"""
     global _REVIEW_PENDING
     rs, ri = require_review_engine()
+    if _review_signing_missing(rs):
+        raise _review_signing_error()
     if update not in REVIEW_UPDATE_MODES:
         raise BridgeError(
             f"update 只能是 {' / '.join(REVIEW_UPDATE_MODES)}。", code="bad_arguments"
