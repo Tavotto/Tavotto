@@ -6108,6 +6108,7 @@ export default interface Resources {
       "subjectElement": "图内元素",
       "subjectObject": "对象",
       "subjectPage": "整张画布",
+      "subjectPageOf": "整张画布 · {{name}}",
       "subjectPanel": "图",
       "subjectShape": "形状",
       "subjectText": "标注文字",
@@ -8778,6 +8779,8 @@ export default interface Resources {
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
       "runtimePossiblyStale": "脚本或环境可能有变，重新运行即可更新。",
       "runtimeRerunFailed": "重新运行失败",
+      "sourceMissing": "原文件缺失",
+      "sourceMissingHint": "项目中已找不到这张图的素材文件。",
       "stale": "脚本已更新"
     },
     "pathfinder": {

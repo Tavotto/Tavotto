@@ -622,6 +622,8 @@
     "hintLabel": "角标说明",
     "nativeRunning": "脚本正在运行，停下来才能编辑",
     "rendering": "渲染中…",
+    "sourceMissing": "原文件缺失",
+    "sourceMissingHint": "项目中已找不到这张图的素材文件。",
     "runtimeMissingEnvironment": "找不到可用的渲染环境",
     "runtimeMissingSource": "脚本已不在磁盘上",
     "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
