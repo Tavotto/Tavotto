@@ -1888,6 +1888,7 @@ export default interface Resources {
         "unknown": "找不到这次导出的作业，文件可能已写出。"
       },
       "transparent": "透明背景（仅 PNG / TIFF）",
+      "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
       "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
       "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
       "viewResult": "查看",

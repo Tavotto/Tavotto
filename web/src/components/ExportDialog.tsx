@@ -124,6 +124,7 @@ import {
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { exportWarningText } from "@/lib/exportWarnings";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
 import { mergePdfPlan } from "@/lib/pdfPagesMerge";
@@ -3722,7 +3723,7 @@ export function ResultBlock({
               <p className="text-ink-2">{ex("warningsIntro")}</p>
               {job.warnings.map((w) => (
                 <p key={w} className="break-all text-ink-3">
-                  {w}
+                  {exportWarningText(w)}
                 </p>
               ))}
             </div>

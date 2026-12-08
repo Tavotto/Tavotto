@@ -333,3 +333,37 @@ def test_a_failing_script_falls_back_to_page_only_transparency_with_a_warning(pr
     centre = (0.5, 0.5) if scope == "original" else (43.0 / 120, 30.5 / 90)
     assert _alpha_at(Path(body["export_dir"]) / item["name"], *centre) == 255
     assert any("transparent figure background unavailable" in w for w in body["warnings"]), body
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_outputs_say_whether_the_figure_fill_or_only_the_page_was_dropped(project, scope):
+    """输出与报告如实说背景（#2663 的 `background`）：有脚本、真重画透明 → `figure_transparent`；
+    同一作业的 PDF 不变；没有脚本 / 脚本跑不通 → 仍是 `page_transparent`。"""
+    client, root = project
+    source = _run_script(client)
+    _, items = _export(client, _spec(source, scope, ["png", "pdf"], "transparent"))
+    assert items["png"]["background"] == "figure_transparent", items["png"]
+    assert items["pdf"].get("background") != "figure_transparent", items["pdf"]
+
+    _write_disk_figure(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    (root / "plot.py").write_text("def main():\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    _, items = _export(client, _spec("F.pdf", scope, ["png"], "transparent"))
+    assert items["png"]["background"] == "page_transparent", items["png"]
+
+
+def test_the_report_names_figure_transparency_only_when_a_file_carries_it():
+    from tavotto import app as m
+    from tavotto.engine import exportjob
+
+    class Req:
+        formats = ("png", "pdf")
+        background = "transparent"
+
+    both = [
+        {"format": "png", "background": exportjob.BG_FIGURE_TRANSPARENT},
+        {"format": "pdf", "background": exportjob.BG_AS_SOURCE},
+    ]
+    assert m._style_check_delivery(Req, both)["background"] == "figure_transparent"
+    page = [{"format": "png", "background": exportjob.BG_PAGE_TRANSPARENT}]
+    assert m._style_check_delivery(Req, page)["background"] == "page_transparent"

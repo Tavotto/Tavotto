@@ -3045,6 +3045,8 @@ def _serialize_figure_with_worker(
             if resp is not None:
                 tmp.unlink(missing_ok=True)
             resp = None
+        elif (done := _TRANSPARENT_FIGURE_DONE.get()) is not None:
+            done.add(rel_id)
     if resp is None:
         resp = dispatch(companion_args)
     assert_expected_execution()
@@ -5752,12 +5754,21 @@ _TRANSPARENT_FIGURE: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 
+#: 「透明那一遍」里 worker 真的回了 `transparent: True` 的图（rel_id）：报告按它说图内底色是否也去掉了。
+_TRANSPARENT_FIGURE_DONE: contextvars.ContextVar[set | None] = contextvars.ContextVar(
+    "tavotto_transparent_figure_done", default=None
+)
+
+
 @contextlib.contextmanager
 def _transparent_figure_pass():
+    done: set = set()
     token = _TRANSPARENT_FIGURE.set(True)
+    done_token = _TRANSPARENT_FIGURE_DONE.set(done)
     try:
-        yield
+        yield done
     finally:
+        _TRANSPARENT_FIGURE_DONE.reset(done_token)
         _TRANSPARENT_FIGURE.reset(token)
 
 
@@ -5814,8 +5825,14 @@ def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=Non
     raster_req = dataclasses.replace(req, formats=raster, include_script=False)
     raster_dir = tmp_dir / "transparent_pass"
     raster_dir.mkdir(parents=True, exist_ok=True)
-    with _transparent_figure_pass():
-        produced += _export_produce_plain(_PageJob(job, raster_req), raster_dir, **kw)
+    with _transparent_figure_pass() as redrawn:
+        raster_items = _export_produce_plain(_PageJob(job, raster_req), raster_dir, **kw)
+    if redrawn:
+        # 报告如实说：这几张位图里，有脚本的图连自己的底色也去掉了（不只是页面底）
+        for item in raster_items:
+            if item.background == engine_exportjob.BG_PAGE_TRANSPARENT:
+                item.background = engine_exportjob.BG_FIGURE_TRANSPARENT
+    produced += raster_items
     order = {f: i for i, f in enumerate(req.formats)}
     return sorted(produced, key=lambda item: order.get(item.format, len(order)))
 
@@ -6606,7 +6623,8 @@ def _style_check_delivery(request, files: list[dict]) -> dict:
     * `formats`：实际交付的格式（按请求顺序）；`failed_formats`：请求了但没交付的。
     * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
       （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
-      图内容透明；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
+      图内容透明；`figure_transparent` = 位图里有脚本的图由脚本连 figure / axes 底色一起去掉了（没能去掉的
+      图另有警告）；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
       PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
     """
     delivered = {f["format"] for f in files}
@@ -6615,6 +6633,8 @@ def _style_check_delivery(request, files: list[dict]) -> dict:
     requested = request.background
     if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
         effective = requested
+    elif any(f.get("background") == engine_exportjob.BG_FIGURE_TRANSPARENT for f in files):
+        effective = engine_exportjob.BG_FIGURE_TRANSPARENT
     elif any(f.get("background") == engine_exportjob.BG_PAGE_TRANSPARENT for f in files):
         effective = "page_transparent"
     else:
