@@ -20,6 +20,7 @@ import {
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { WorkdirChooseButton } from '@/components/WorkdirRow'
+import { displayTraceback } from '@/lib/tracebackText'
 import { InputDeclarationControls, type InputDeclarationDraftCheckpoint } from '@/components/InputDeclarationControls'
 import {
   backendCodeMsg,
@@ -2376,7 +2377,7 @@ function SessionDetails({ entry, view, draftRef }: {
           <Summary className="type-meta">{pt('detail.errorFull')}</Summary>
           <div className="mt-1.5 flex flex-col gap-1.5">
             <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs text-ink-2">
-              {traceback}
+              {displayTraceback(traceback)}
             </pre>
             {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
             <div>

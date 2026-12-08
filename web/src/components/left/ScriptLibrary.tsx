@@ -27,6 +27,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import type { PanelObject } from '@/types/document'
 import { preparationPanelEnabled } from '@/lib/preparationFlag'
 import { runScriptFromEntry } from '@/lib/runScriptEntry'
+import { displayTraceback, scriptErrorSummary } from '@/lib/tracebackText'
 import { prepRowKey } from '@/lib/preparationText'
 import {
   scriptTarget,
@@ -771,8 +772,16 @@ function StatusLine({
       ? translate('prep.line.depsPlatform', { ns: 'workspace', module: String(run.error.params?.module ?? '') })
       : formatMessage(backendCodeMsg(run.error.code, run.error.params, run.error.message))
     title = text
+    // 单行状态只露第一句有内容的话（试运行失败的原因后面常跟几行 traceback 尾巴，截断后什么都看不清）；完整原文在气泡里。
+    // 用户脚本自己抛的异常：异常类型 + 文字 + 脚本里出错的行号，比「入口 __main__ 试运行失败：」有用得多（QA 1207 P1-4）
+    const summary = isScriptCodeError(run) ? scriptErrorSummary(run.error.traceback ?? '', entry.script) : null
+    const line = summary
+      ? summary.line
+        ? sc('scriptErrorAt', { error: summary.error, line: summary.line })
+        : summary.error
+      : (text.split('\n').find((l) => l.trim()) ?? text)
     // 门上的那句是「还差一个决定」，不是错误：不用危险色
-    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{text}</span>
+    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{line}</span>
   } else if (isLinked(entry)) {
     body = sc('linkedCount', { count: stems.length })
   } else if (entry.problem?.kind === 'syntax_error') {
@@ -917,7 +926,7 @@ function FailureRecovery({ script, run }: { script: string; run: ScriptRunState 
         )}
         {error?.traceback && (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs leading-snug text-ink-2">
-            {error.traceback}
+            {displayTraceback(error.traceback)}
           </pre>
         )}
       </div>
