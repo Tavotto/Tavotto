@@ -196,12 +196,25 @@ use the [config-generator route below](#using-tavotto-from-other-ai-editors-and-
 with `--host dsh` instead. That existing route remains experimental and needs no additional Node.js or
 pnpm installation for Tavotto.
 
-With pnpm available, add the bundle to the profile you use (`web` here, the one `dsh web` starts):
+If you have just installed pnpm, reopen your terminal (and the DSH desktop app) first. With pnpm available, add
+the bundle to the profile you use (`web` here, the one `dsh web` starts):
 
 ```sh
 dsh plugin --profile web add "git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"
 pipx install "tavotto[worker]"
 ```
+
+On Windows, Command Prompt (cmd) runs these lines as they are. In PowerShell, wrap the spec on the first line in an
+extra pair of single quotes, or the part after `&` is cut off and the install fails:
+
+```powershell
+dsh plugin --profile web add '"git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"'
+```
+
+A failed install may still exit normally, so look for `dsh: plugin command failed` in the output; after fixing the
+quotes, run it again for the same profile. The bundle is in place when the output of
+`dsh --profile web --dump-config` contains `serverName: tavotto`. If pipx cannot create a virtual environment
+(common with the Microsoft Store Python), use `uv tool install --python 3.12 "tavotto[worker]"` instead.
 
 Start a new session (`dsh web`). The tools show up as `mcp__tavotto__*` once discovery finishes, and the
 `tavotto-figure` skill is in the skill catalog. Tavotto may only open and write inside the folder you started
