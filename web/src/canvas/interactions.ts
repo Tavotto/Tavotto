@@ -970,10 +970,20 @@ export function startDraw(e: ReactPointerEvent, tool: DrawTool) {
         }
       }
       const fallback = DEFAULT_DRAW[tool]
+      // 大括号竖直方向的拖动 w 可以很小（几乎垂直拖）：只要拖出了长度就认，不退回默认尺寸
+      const dragged = moved && !!draft && (draft.w > 0.5 || (tool === 'brace' && draft.h > 0.5))
       const rect: Rect =
-        moved && draft && draft.w > 0.5
-          ? draft
-          : { x: start.x, y: start.y, w: fallback.w, h: fallback.h }
+        dragged && draft ? draft : { x: start.x, y: start.y, w: fallback.w, h: fallback.h }
+      // 大括号的几何永远朝竖直方向开口（「{」）：横向拖动 = 转 90° 摆，拖出的长度是括号的跨度、
+      // 深度取默认深度与竖向位移里大的一个（否则拖成 1 mm 厚的细条）。包围盒仍是未旋转的，绕中心转。
+      const horizontalBrace = tool === 'brace' && dragged && rect.w > rect.h
+      let braceBox: Rect | null = null
+      if (horizontalBrace) {
+        const depth = Math.max(rect.h, DEFAULT_DRAW.brace.w)
+        const cx = rect.x + rect.w / 2
+        const cy = rect.y + depth / 2
+        braceBox = { x: cx - depth / 2, y: cy - rect.w / 2, w: depth, h: rect.w }
+      }
 
       const id = newId(tool[0])
       let created: CanvasObject
@@ -1040,13 +1050,14 @@ export function startDraw(e: ReactPointerEvent, tool: DrawTool) {
           id,
           type: 'shape',
           shape: tool,
-          x: rect.x,
-          y: rect.y,
-          w: Math.max(rect.w, 1),
-          h: Math.max(rect.h, 1),
+          x: braceBox ? braceBox.x : rect.x,
+          y: braceBox ? braceBox.y : rect.y,
+          w: Math.max(braceBox ? braceBox.w : rect.w, 1),
+          h: Math.max(braceBox ? braceBox.h : rect.h, 1),
           strokePt: 1,
           color: DRAW_COLOR,
           fill: null,
+          ...(braceBox ? { rotationDeg: 90 } : {}),
           ...(tool === 'polygon' ? { sides: 6 } : {}),
           ...(tool === 'star' ? { sides: DEFAULT_STAR_POINTS } : {}),
         }
