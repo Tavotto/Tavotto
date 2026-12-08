@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import type { ProblemCategory, ValidationIssue } from '@/lib/validation'
 import { SEVERITY_ICON, SEVERITY_INK } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
+import { useShallow } from 'zustand/react/shallow'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import type { PanelObject } from '@/types/document'
@@ -76,8 +77,12 @@ const CATEGORY_ICON: Record<ProblemCategory, ComponentType<{ size?: number; clas
 export const categoryLabel = (c: ProblemCategory) => CATEGORY_LABEL[c]()
 
 /** 一张图叫什么：面板名 / 文件名主干（`subject.objectName`）；页面级问题是「整张画布」 */
-export const figureName = (f: Pick<FigureBucket, 'objectId' | 'issues'>): string =>
-  f.objectId ? (f.issues[0].subject.objectName ?? pr('subjectPanel')) : pr('subjectPage')
+export const figureName = (f: Pick<FigureBucket, 'objectId' | 'issues'>, canvasName?: string | null): string =>
+  f.objectId
+    ? (f.issues[0].subject.objectName ?? pr('subjectPanel'))
+    : canvasName
+      ? pr('subjectPageOf', { name: canvasName })
+      : pr('subjectPage')
 
 /** 子图叫什么：图里写着「(a)」就用它，否则引擎的「子图 N」；整图那份是「整张图」 */
 export const partName = (part: SubplotPart | null): string =>
@@ -328,10 +333,19 @@ export function SeverityGlyph({ severity, size = 'xs' }: { severity: Severity; s
  * 一张图时那颗就是顶上的「全部修复」，不再摆第二颗。拆不出子图的图就是一支。
  */
 export function FigureCards({ figures, withHeaders }: { figures: FigureBucket[]; withHeaders: boolean }) {
+  // 清单里不止一张画布时，页面级那几份都叫「整张画布」分不出来：带上画布名（当前画布的名字在 doc.name）
+  const canvasNames = useDocumentStore(
+    useShallow((s) => {
+      const out: Record<string, string> = {}
+      for (const c of s.canvases) out[c.id] = c.id === s.activeCanvasId ? s.doc.name : c.name
+      return out
+    }),
+  )
+  const multiCanvas = new Set(figures.map((f) => f.canvasId)).size > 1
   return (
     <>
       {figures.map((f) => {
-        const name = figureName(f)
+        const name = figureName(f, multiCanvas ? canvasNames[f.canvasId] : null)
         if (!isSplit(f)) {
           return (
             <BucketNode
