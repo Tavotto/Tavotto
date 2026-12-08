@@ -86,12 +86,20 @@ const panelObj = (): PanelObject =>
 let root: Root
 let host: HTMLDivElement
 
-async function mount(enabled: boolean, opts: { panel?: boolean } = {}) {
+const textObj = () => ({ id: 't1', type: 'text', x: 10, y: 80, w: 20, h: 6, text: 'A', sizePt: 8 }) as unknown as PanelObject
+
+async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean } = {}) {
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_data_chat')
-  if (opts.panel) useDocumentStore.setState((s) => ({ doc: { ...s.doc, objects: [panelObj()] } }) as never)
-  useSelectionStore.setState({ ids: opts.panel ? ['p1'] : [] } as never)
+  const objects = [...(opts.panel ? [panelObj()] : []), ...(opts.vector ? [textObj()] : [])]
+  if (objects.length) useDocumentStore.setState((s) => ({ doc: { ...s.doc, objects } }) as never)
+  useSelectionStore.setState({ ids: opts.panel ? ['p1'] : opts.vector ? ['t1'] : [] } as never)
   useUiStore.setState({ elementPanelId: null, selectedGids: [] } as never)
-  useAiStore.setState({ sessions: [], caps: capsOf([agentCaps()], { data_figure_enabled: enabled }), agent: 'codex', start: editStart } as never)
+  useAiStore.setState({
+    sessions: [],
+    caps: capsOf([agentCaps()], { data_figure_enabled: enabled, ...(opts.vector ? { change_plan_enabled: true } : {}) }),
+    agent: 'codex',
+    start: editStart,
+  } as never)
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -284,6 +292,33 @@ describe('选着图时：只有点名数据文件才走从数据出图', () => {
     await send()
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ text: '用 @data/patch_clamp.csv 比较三组' }), 'pa')
     expect(editStart).not.toHaveBeenCalled()
+    expect(q('[data-ai-data-chat]')).not.toBeNull()
+  })
+})
+
+describe('有目标时的两条边', () => {
+  it('AI 问了个不带选项的问题：选着图时打的回答回到这一段，不当成改图指令', async () => {
+    start.mockResolvedValue(session({ state: 'asking', items: [{ kind: 'user', text: '用 patch_clamp.csv 画' }, { kind: 'ai', text: '想比较哪几组？', options: [] }] }))
+    reply.mockResolvedValue(HANDOFF)
+    await mount(true, { panel: true })
+    await type('用 patch_clamp.csv 画')
+    await send()
+    expect(input().placeholder).toBe(ai('dataChat.answerPlaceholder'))
+    await type('三组都要')
+    await send()
+    expect(reply).toHaveBeenCalledWith('abcdef123456', expect.objectContaining({ text: '三组都要' }), 'pa')
+    expect(editStart).not.toHaveBeenCalled()
+  })
+
+  it('选着矢量对象时 @ 了数据文件：对话这一段照样出现在对话流里（不被矢量空态盖住）', async () => {
+    start.mockResolvedValue(session({}))
+    await mount(true, { vector: true })
+    expect(q('[data-ai-empty="vector"]')).not.toBeNull()
+    await type('@')
+    await type('用 @data/growth.csv 看趋势')
+    await send()
+    expect(start).toHaveBeenCalled()
+    expect(q('[data-ai-empty="vector"]')).toBeNull()
     expect(q('[data-ai-data-chat]')).not.toBeNull()
   })
 })

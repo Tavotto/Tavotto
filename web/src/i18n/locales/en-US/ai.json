@@ -315,6 +315,7 @@
   },
   "tabLabel": "AI",
   "dataChat": {
+    "answerPlaceholder": "Answer the question above, or choose Done to go back to editing",
     "end": "Done",
     "emptyHint": "Or say below what you want to see in your data. Type @ to pick a data file.",
     "mentionLabel": "Data files",

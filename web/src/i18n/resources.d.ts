@@ -462,6 +462,7 @@ export default interface Resources {
       "plain": "代码"
     },
     "dataChat": {
+      "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
       "cancel": "停止",
       "cancelled": "已停止。",
       "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",

@@ -578,6 +578,8 @@ function AssistantPanelBody() {
   const [dprompt, setDprompt] = useState('')
   const hasDataChat = useHasDataChat()
   const dataBusy = useDataChatStore((s) => s.pj === currentProjectId() && (s.sending || s.session?.state === 'running'))
+  // AI 在问（问题可能不带选项）：输入框里打的回答回到这一段，不当成改图指令；点「结束」回到改图
+  const dataAsking = useDataChatStore((s) => s.pj === currentProjectId() && s.session?.state === 'asking')
   // 项目里的数据文件（数据页同一份清单）：`@` 列表与「这句话点名了数据文件」都按它
   const dataFiles = useDataFigureStore((s) => s.files)
   const dataPaths = useMemo(() => ('entries' in dataFiles && dataFiles.entries ? dataFiles.entries.map((e) => e.path) : []), [dataFiles])
@@ -599,7 +601,7 @@ function AssistantPanelBody() {
       if (!draftLoading) setPrompt(v) // 草稿还没载入：输入框只读，程序化的变更也不收（两层）
     } else setDprompt(v)
   }
-  const routesToData = dataEntry && (dmode || mentionsDataFile(composerText, dataPaths))
+  const routesToData = dataEntry && (dmode || dataAsking || mentionsDataFile(composerText, dataPaths))
   const syncMention = (el: HTMLTextAreaElement) => {
     if (!dataEntry) return
     const m = mentionAt(el.value, el.selectionStart ?? el.value.length)
@@ -988,7 +990,7 @@ function AssistantPanelBody() {
           className="h-full overflow-y-auto px-3 pt-2"
           style={{ paddingBottom: 'calc(var(--composer-h, 0px) + 8px)' }}
         >
-          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans ? (
+          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans && !hasDataChat ? (
             <div data-ai-empty="vector" className="flex min-h-full flex-col items-center justify-center pb-4">
               <div className="w-full">
                 <EmptyState
@@ -999,7 +1001,7 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
-          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans ? (
+          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans && !hasDataChat ? (
             // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
             <div data-ai-vector-ref-blank className="min-h-full" />
           ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat ? (
@@ -1372,7 +1374,7 @@ function AssistantPanelBody() {
               rows={1}
               disabled={dataEntry ? false : (!panel && !vmode && !cmode) || noAgent}
               readOnly={!!panel && !vmode && !cmode && draftLoading}
-              placeholder={cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
+              placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
               aria-label={dmode ? ai('dataChat.inputLabel') : ai('panel.inputAria')}
               {...(dataEntry
                 ? {
