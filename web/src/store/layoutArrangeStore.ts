@@ -79,6 +79,16 @@ const contextNow = () => {
   return { documentId: s.documentId, loadSeq: s.loadSeq, canvasId: s.activeCanvasId }
 }
 
+/** 发请求那一刻的排版基线：参与面板的位置 / 大小 / 裁剪 + 页面尺寸。回来时对不上 = 用户在等待期间动过排法，模型结果已过期 */
+const layoutBaselineOf = (scope: readonly PanelObject[]): string => {
+  const doc = useDocumentStore.getState().doc
+  const ids = new Set(scope.map((p) => p.id))
+  return JSON.stringify([
+    doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)).map((p) => [p.id, p.x, p.y, p.w, p.h, p.crop ?? null]),
+    doc.page,
+  ])
+}
+
 const scriptFallbackOf = (panel: PanelObject, prompt: string): ScriptFallback => ({
   project: currentProjectId(),
   generation: useAiStore.getState().generation,
@@ -143,6 +153,7 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
     }
     const turn = get().turns[key]
     const ds = useDocumentStore.getState()
+    const baseline = layoutBaselineOf(scope)
     let planId: string
     try {
       const standard = currentStandard(null)
@@ -186,16 +197,18 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       const plan = view.plan
       // 待办默认全勾；逐图修改自动扇出（这就是用户要的「逐图修改」）
       patch(key, { status: 'ready', plan, phase: undefined })
+      // 两路输出各管各的：逐图修改照出卡，排版意图照样交给「直接排」（回复可以同时带两样）
       if (plan.edits.length > 0) {
         patch(key, { fanned: true })
         await fanOut(turn.instruction, plan.edits, key)
-        return
       }
       // 「直接排」（高级版）：排版意图 → 一次 commit，⌘Z 撤销，自动检查点；没有授权只看建议（回答已在回合里）
       const intent = intentForLayout(plan)
       const c = contextNow()
       if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
-        const outcome = await runQuickLayoutArrange(Object.values(plan.refs), intent)
+        // 等模型的这段时间里用户自己挪过面板 / 改过页面：结果已过期，不排（不覆盖用户的排法），回合记「排版已变」
+        const outcome: QuickLayoutOutcome =
+          layoutBaselineOf(scope) !== baseline ? 'stale' : await runQuickLayoutArrange(Object.values(plan.refs), intent)
         if (guard.still() && get().turns[key]) patch(key, { arranged: outcome })
       }
       return

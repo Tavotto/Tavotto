@@ -289,4 +289,30 @@ describe('直接排（第 3 期）', () => {
     await tick(10)
     expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'not_licensed' })
   })
+
+  it('生成期间用户挪了一张图：结果过期，不排，用户的位置原样；回合记「排版已变」', async () => {
+    getLayoutArrangePlan.mockImplementation(async () => {
+      ds().commit(literal('手挪'), (d) => {
+        const p = d.objects.find((o) => o.id === 'b') as PanelObject
+        p.x = 77
+      })
+      return ready(arrangeResult())
+    })
+    const key = las().run('把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).not.toHaveBeenCalled()
+    expect((ds().doc.objects.find((o) => o.id === 'b') as PanelObject).x).toBe(77)
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'stale' })
+  })
+
+  it('回复同时带逐图修改和排版意图：卡照出，直接排也照做', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready({ ...arrangeResult(), edits: [{ ref: 'P1', panel_id: 'a', instruction: '字号改 8' }] }))
+    const key = las().run('统一字号并把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+    expect(runQuickLayoutArrange).toHaveBeenCalledTimes(1)
+    expect(las().turns[key]).toMatchObject({ fanned: true, arranged: 'applied' })
+  })
 })
