@@ -204,6 +204,17 @@ describe('placePanelInPage 避开已有对象', () => {
   })
 })
 
+describe('placePanelInPage 超大图连续加入', () => {
+  it('152×127 连续加进 150×100 页面：互不落在同一位置', () => {
+    const page = { w: 150, h: 100 }
+    const placed: { x: number; y: number; w: number; h: number }[] = []
+    for (let i = 0; i < 4; i++) placed.push(placePanelInPage(152, 127, page, undefined, [...placed]))
+    for (let i = 0; i < placed.length; i++)
+      for (let j = i + 1; j < placed.length; j++)
+        expect(placed[i].x === placed[j].x && placed[i].y === placed[j].y).toBe(false)
+  })
+})
+
 describe('visualBounds', () => {
   const o = (rotationDeg: number, type: 'shape' | 'panel' = 'shape') =>
     ({ type, x: 10, y: 10, w: 40, h: 10, rotationDeg }) as unknown as CanvasObject

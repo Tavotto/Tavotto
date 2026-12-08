@@ -109,12 +109,15 @@ function cascadeFrom(
   page: Pick<PageSetup, 'w' | 'h'>,
   occupied: Box[],
 ): { x: number; y: number; w: number; h: number } {
-  const place = (size: number, pageSize: number, center: number) =>
-    size <= pageSize ? clamp(center - size / 2, 0, pageSize - size) : (pageSize - size) / 2
+  // 比页面大的那一维没有可钳的范围：照样按步长偏移（伸出页面由页外遮罩画淡），否则连加的超大图会落在同一点
+  const place = (size: number, pageSize: number, center: number, i: number) =>
+    size <= pageSize
+      ? clamp(center - size / 2, 0, pageSize - size)
+      : (pageSize - size) / 2 + i * CASCADE_STEP
   let best = { x: 0, y: 0, w, h }
   for (let i = 0; i <= 64; i++) {
-    const x = place(w, page.w, page.w / 2 + i * CASCADE_STEP)
-    const y = place(h, page.h, page.h / 2 + i * CASCADE_STEP)
+    const x = place(w, page.w, page.w / 2 + i * CASCADE_STEP, i)
+    const y = place(h, page.h, page.h / 2 + i * CASCADE_STEP, i)
     best = { x, y, w, h }
     const clear = occupied.every(
       (o) => Math.abs(o.x - x) >= CASCADE_STEP - 1e-6 || Math.abs(o.y - y) >= CASCADE_STEP - 1e-6,
