@@ -1,6 +1,6 @@
 import { ListChecks } from '../ui/icons'
 import { PRO_NAME } from '@/lib/brand'
-import { intentForLayout, useLayoutArrangeStore, type ArrangeTurn } from '@/store/layoutArrangeStore'
+import { useLayoutArrangeStore, type ArrangeTurn } from '@/store/layoutArrangeStore'
 import type { ArrangedLayout } from '@/store/quickLayoutActions'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
@@ -40,11 +40,8 @@ export function outcomeKey(turn: ArrangeTurn): string | null {
   }
   if (turn.chosen) return null
   if (plan.choices?.length) return 'choices'
-  if (plan.intent === 'arrange') {
-    if (!plan.layout_intent) return plan.intent_dropped ? 'intentInvalid' : 'noIntent'
-    return intentForLayout(plan) ? null : 'intentInvalid' // 能排的正在排（`arranged` 还没回来）
-  }
-  return plan.intent === 'edit' ? 'edit' : 'question'
+  // 排版意图缺失 / 不合规时也会按当前位置排（`arranged` 随后回来），这里不说话；真正的提问不另说
+  return plan.intent === 'edit' ? 'edit' : null
 }
 
 /**

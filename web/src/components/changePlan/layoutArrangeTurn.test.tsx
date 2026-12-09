@@ -91,16 +91,12 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
   const refs = { P1: 'a', P2: 'b' }
   const note = () => q('[data-layout-arrange-outcome]')?.textContent ?? null
   const cases: [string, Partial<ArrangeTurn>, string | null, string | null][] = [
-    ['出了选择题', { plan: plan({ intent: 'arrange', refs, choices: [{ question: '谁是主图？', options: ['P1', '按位置排'] }] }) }, 'choices', '尚未排版：请先选择下面的一项，随后按所选排好。'],
-    ['判成了修改', { plan: plan({ intent: 'edit', refs, edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }] }) }, 'edit', '这句话按修改图的内容处理，没有调整版面。'],
-    ['判成了提问', { plan: plan({ intent: 'question', refs }) }, 'question', '这句话按提问处理，没有调整版面。'],
-    ['意图被丢弃', { plan: plan({ intent: 'arrange', refs, intent_dropped: 'intent_no_rationale' }) }, 'intentInvalid', '助手给出的排版意图不合规，没有调整版面。'],
-    ['意图里有不认识的短号', { plan: plan({ intent: 'arrange', refs, layout_intent: { ...intent, order: ['P1', 'P9'] } }) }, 'intentInvalid', '助手给出的排版意图不合规，没有调整版面。'],
-    ['模型没给意图', { plan: plan({ intent: 'arrange', refs }) }, 'noIntent', '助手没有给出排法，没有调整版面。'],
-    ['没有授权', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'not_licensed' }, 'notLicensed', '排版需要 Pro，这次只给出了建议。'],
-    ['另一次排版在进行', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'busy' }, 'busy', '另一次排版正在进行，这次没有排。'],
-    ['没排成', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'failed' }, 'failed', '没有排好，请再试一次。'],
-    ['排了但没变', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'applied', unchanged: true, layout: { rows: 1, cols: 2 } }, 'unchanged', '各图的位置与大小与原来相同，没有变化。'],
+    ['出了选择题', { plan: plan({ intent: 'arrange', refs, choices: [{ question: '谁是主图？', options: ['P1', '按位置排'] }] }) }, 'choices', '请从以下选项中选择一种排列方式，确认后将按所选方式完成排版。'],
+    ['判成了修改', { plan: plan({ intent: 'edit', refs, edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }] }) }, 'edit', '本次请求已作为图内容修改处理，版面保持不变。'],
+    ['没有授权', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'not_licensed' }, 'notLicensed', '排版功能需开通 Pro，本次仅提供排版建议。'],
+    ['另一次排版在进行', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'busy' }, 'busy', '当前已有排版任务正在进行，请稍候再试。'],
+    ['没排成', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'failed' }, 'failed', '排版未能完成，请稍后重试。'],
+    ['排了但没变', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'applied', unchanged: true, layout: { rows: 1, cols: 2 } }, 'unchanged', '排版已完成，各图的位置与大小均与原先一致。'],
   ]
   for (const [name, over, key, text] of cases) {
     it(`${name}：说一句`, async () => {
@@ -111,6 +107,13 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
       expect(q('[data-layout-arrange-layout]')).toBeNull() // 与「实际版面」那句不同时出现
     })
   }
+  it('真正的提问、意图缺失 / 被丢弃（会按位置排）：不出结果句', async () => {
+    expect(outcomeKey(turn({ plan: plan({ intent: 'question', refs }) }))).toBeNull()
+    expect(outcomeKey(turn({ plan: plan({ intent: 'arrange', refs, intent_dropped: 'intent_no_rationale' }) }))).toBeNull()
+    expect(outcomeKey(turn({ plan: plan({ intent: 'arrange', refs }) }))).toBeNull()
+    await show(turn({ plan: plan({ intent: 'question', refs }) }))
+    expect(note()).toBeNull()
+  })
   it('排好了且位置变了 / 正在排 / 版面已变 / 选择题点过：不另说（已有「实际版面」或别的句子）', async () => {
     const ok = plan({ intent: 'arrange', refs, layout_intent: intent })
     expect(outcomeKey(turn({ plan: ok, arranged: 'applied', layout: { rows: 1, cols: 2 } }))).toBeNull()

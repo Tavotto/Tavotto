@@ -382,7 +382,8 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
  */
 export async function runQuickLayoutArrange(
   scopeIds: readonly string[],
-  intent: NonNullable<QuickLayoutRequest['intent']>,
+  /** 不给 = 按当前位置排（与工具条按钮同） */
+  intent: QuickLayoutRequest['intent'] | undefined,
   /** 落地之后（已 commit）拿到按求解结果算的版面：画布回合据它说一句，不用模型事先写的话 */
   onLanded?: (layout: ArrangedLayout | undefined) => void,
 ): Promise<QuickLayoutOutcome> {

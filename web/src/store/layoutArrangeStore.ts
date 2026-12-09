@@ -217,9 +217,11 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
         await fanOut(turn.instruction, plan.edits, key)
       }
       // 「直接排」（高级版）：排版意图 → 一次 commit，⌘Z 撤销，自动检查点；没有授权只看建议（回答已在回合里）
-      const intent = intentForLayout(plan)
+      // 判成排版、没有在等选择题：意图缺失 / 不合规 / 有不认识的短号时不带意图，按当前位置排（回到 ADR 0235 原设计「退回按位置排」）
+      const wantsArrange = plan.intent === 'arrange' && !(plan.choices?.length ?? 0)
+      const intent = wantsArrange ? (intentForLayout(plan) ?? undefined) : null
       const c = contextNow()
-      if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
+      if (intent !== null && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
         // 等模型的这段时间里用户自己挪过面板 / 改过页面：结果已过期，不排（不覆盖用户的排法），回合记「排版已变」
         const stale = layoutBaselineOf(scope) !== baseline
         const before = layoutBaselineOf(scope, true)

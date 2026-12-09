@@ -322,16 +322,42 @@ describe('直接排（第 3 期）', () => {
     expect(it0).not.toHaveProperty('placement')
   })
 
-  it('没有意图（回答 / 逐图修改 / 意图被丢弃）：不排', async () => {
+  it('提问 / 纯逐图修改：不排', async () => {
     getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'question', reply: '建议如下' })))
     las().run('怎么排', scope())
     await tick()
     await tick(10)
     expect(runQuickLayoutArrange).not.toHaveBeenCalled()
-    expect(intentForLayout(result({ intent: 'arrange', layout_intent: null }))).toBeNull()
   })
 
-  it('意图里有不认识的短号：整份不排', () => {
+  it('判成排版但意图被丢弃 / 没给意图 / 短号不认识：不带意图、按当前位置排', async () => {
+    for (const over of [
+      { intent_dropped: 'intent_no_rationale' },
+      {},
+      { layout_intent: { order: ['P1', 'P9'], compare: [], emphasis: null, rationale: 'x' } },
+    ]) {
+      runQuickLayoutArrange.mockClear()
+      getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', reply: '按位置排', ...over })))
+      const key = las().run('一键排版', scope()) as string
+      await tick()
+      await tick(10)
+      expect(runQuickLayoutArrange).toHaveBeenCalledTimes(1)
+      expect(runQuickLayoutArrange.mock.calls[0][0]).toEqual(['a', 'b', 'c'])
+      expect(runQuickLayoutArrange.mock.calls[0][1]).toBeUndefined()
+      expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied' })
+      las().clear()
+    }
+  })
+
+  it('有选择题在等：不排', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', choices: [{ question: '谁是主图？', options: ['P1', 'P2'] }] })))
+    las().run('排一下，把重点图突出', scope())
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).not.toHaveBeenCalled()
+  })
+
+  it('意图里有不认识的短号：intentForLayout 给 null（上层改按位置排）', () => {
     const bad = result({ intent: 'arrange', layout_intent: { order: ['P1', 'P9'], compare: [], emphasis: null, rationale: 'x' } })
     expect(intentForLayout(bad)).toBeNull()
   })
