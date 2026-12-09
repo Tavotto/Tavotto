@@ -8,7 +8,7 @@
 
     {"intent": "question" | "arrange" | "edit", "reply": "…", "choices": [{"question", "options"}],
      "todos": [{"label", "why?", "kind": "layout" | "figure", "ref?", "instruction?"}],
-     "layout_intent": {"order", "compare", "emphasis", "rationale"} | null,
+     "layout_intent": {"order", "compare", "emphasis", "span?", "placement?", "rationale"} | null,
      "edits": [{"ref", "instruction"}], "unhandled": [{"reason"}]}
 
 `edits` 每条扇成一份现有的单图方案请求（前端做），上限 `MAX_FAN_OUT`；超出的只报个数（`over_limit`），不出卡。
@@ -124,14 +124,17 @@ def system_prompt(locale: str | None = None) -> str:
         '{"intent": "question|arrange|edit", "reply": "…", '
         '"choices": [{"question": "…", "options": ["…", "…"]}], '
         '"todos": [{"label": "…", "why": "…", "kind": "layout|figure", "ref": "P1", "instruction": "…"}], '
-        '"layout_intent": {"order": ["P2", "P1"], "compare": [["P1", "P2"]], "emphasis": "P1", "rationale": "…"}, '
+        '"layout_intent": {"order": ["P2", "P1"], "compare": [["P1", "P2"]], "emphasis": "P1", "span": [2, 2], "placement": "left", "rationale": "…"}, '
         '"edits": [{"ref": "P1", "instruction": "…"}], "unhandled": [{"reason": "…"}]}。\n'
         "规则：\n"
         "1. intent=question：用户在提问，只在 reply 里回答；可再给 todos（建议用户去做的事）。\n"
         "2. intent=arrange：用户要排版 / 调整顺序 / 放在一起比较。reply 里用几句话说清：先讲哪张、哪几张放一起比较、哪张是主图，以及为什么；"
+        "**reply 里不写主图或其他图的位置、所在的边、行列数与大小，也不说已经排好**——排好后程序按实际结果另说一句版面。"
         "同时在 layout_intent 里给出**意图**——order：范围内每张图恰好出现一次的叙事顺序；compare：要互相比较的几组（每组至少两张，组与组不相交）；"
-        "emphasis：主结果那一张（没有就 null）；rationale：必填，一句话说明依据（图型、轴标题、用户的话）。"
-        "**只给意图，不要写任何毫米坐标、行列数或具体位置**，也不要承诺已经排好；位置由程序另行求解。\n"
+        "emphasis：主结果那一张（没有就 null）；span：仅当用户说了主图占几行几列时给出 [行数, 列数]（如「占两行两列」为 [2, 2]），未说明则省略；"
+        "placement：仅当用户说了主图放在哪一侧时给出 left、top、right、bottom 之一（「其余放右边」即主图在左，为 left），未说明则省略；"
+        "span 与 placement 都要同时给 emphasis；rationale：必填，一句话说明依据（图型、轴标题、用户的话）。"
+        "**只给意图，不要写任何毫米坐标**，也不要自行决定整版的行列数；位置由程序另行求解。\n"
         "3. intent=edit：用户要改某几张图的内容（颜色、字号、图例位置、轴范围……）。每张要改的图在 edits 里给一条：ref 取自 <digest> 里 in_scope 为 true 的图，"
         "instruction 是一句能直接交给**那一张图的单图助手**执行的话（只说这一张图里的改动，不要提别的图）。没有把握的改动写进 unhandled，不要硬编。\n"
         "4. 只能引用 in_scope 为 true 的图；不要编造 ref。todos 里 kind=figure 的条目必须带 ref 与 instruction；kind=layout 是版面层面的建议，不带 ref。\n"

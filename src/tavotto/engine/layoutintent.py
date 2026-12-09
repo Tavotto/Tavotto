@@ -6,6 +6,10 @@
 * `order`：范围内每张图**恰好出现一次**（给了就必须给全）；
 * `compare`：每组 ≥ 2 张、各组**不相交**、成员都在范围内；
 * `emphasis`：范围内的一张（可缺省 / null）；
+* `span`（可选，ADR 0235 2026-12-09 修订）：主图占几行几列 `[rows, cols]`，正整数、各 ≤ `MAX_SPAN_TRACKS`；上限（≤ 2 × 2、
+  不超过整版一半）**由组件判**，超了组件回 `span_too_big` / `no_fit`，这里只核形状；
+* `placement`（可选，同上）：主图贴着哪一边，闭集 `PLACEMENTS`；
+* `span` / `placement` 都要有 `emphasis`（说的是主图的大小与方位）；
 * `rationale`：必填、非空字符串（≤ `MAX_RATIONALE_CHARS`）；
 * 引用必须在范围内，形状不对的一律不收。
 
@@ -16,6 +20,12 @@ from __future__ import annotations
 
 MAX_RATIONALE_CHARS = 200
 MAX_COMPARE_GROUPS = 8
+#: 主图跨格的形状核对只拦明显不对的数；真正的上限（≤ 2 × 2、不超过整版一半）在组件里，超了回 `span_too_big`
+MAX_SPAN_TRACKS = 8
+#: 主图方位（闭集；与组件 `quicklayout.SIDES` 同一组词）
+PLACEMENTS = ("left", "top", "right", "bottom")
+#: 组件 hello 的 `caps` 里有它，才认 `span.side`（同一 `pro_api` 2 内的可选能力；旧组件静默忽略 side，所以不发）
+CAP_PLACEMENT = "layout_placement"
 
 #: 丢弃原因（闭集；前端 / 插件据此说一句话，不回显模型的原文）
 REASONS = (
@@ -44,7 +54,7 @@ def check(intent: object, scope: list[str] | tuple[str, ...]) -> tuple[dict | No
     if not isinstance(intent, dict):
         return None, "intent_bad_shape"
     known = set(scope)
-    allowed = {"order", "compare", "emphasis", "rationale"}
+    allowed = {"order", "compare", "emphasis", "rationale", "span", "placement"}
     if set(intent) - allowed:
         return None, "intent_bad_shape"
     rationale = _clean_text(intent.get("rationale"), MAX_RATIONALE_CHARS)
@@ -61,6 +71,21 @@ def check(intent: object, scope: list[str] | tuple[str, ...]) -> tuple[dict | No
         return None, "intent_bad_shape"
     if emphasis is not None and not isinstance(emphasis, str):
         return None, "intent_bad_shape"
+    span = intent.get("span")
+    placement = intent.get("placement")
+    if span is not None and not (
+        isinstance(span, list)
+        and len(span) == 2
+        and all(
+            isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= MAX_SPAN_TRACKS
+            for v in span
+        )
+    ):
+        return None, "intent_bad_shape"
+    if placement is not None and placement not in PLACEMENTS:
+        return None, "intent_bad_shape"
+    if (span is not None or placement is not None) and emphasis is None:
+        return None, "intent_emphasis_invalid"  # 大小与方位说的是主图：没有主图就无从落实
     if any(r not in known for r in [*order, *(x for g in compare for x in g)]):
         return None, "intent_unknown_ref"
     if emphasis is not None and emphasis not in known:
@@ -76,15 +101,18 @@ def check(intent: object, scope: list[str] | tuple[str, ...]) -> tuple[dict | No
         return None, "intent_compare_invalid"
     if not rationale:
         return None, "intent_no_rationale"
-    return (
-        {
-            "order": list(order),
-            "compare": [list(g) for g in compare],
-            "emphasis": emphasis,
-            "rationale": rationale,
-        },
-        None,
-    )
+    out = {
+        "order": list(order),
+        "compare": [list(g) for g in compare],
+        "emphasis": emphasis,
+        "rationale": rationale,
+    }
+    # 用户没说大小 / 方位时不出这两个键：没说 = 沿用自动规则（`sidecar_fields`）
+    if span is not None:
+        out["span"] = list(span)
+    if placement is not None:
+        out["placement"] = placement
+    return out, None
 
 
 # ------------------------------------------------------------------ 第 3 期：意图 → 求解器的输入
@@ -181,9 +209,12 @@ def tier1(
     return {"order": seq, "columns": cols, "boxes": boxes, "dropped": dropped}
 
 
-def sidecar_fields(intent: dict | None, n: int) -> dict:
+def sidecar_fields(intent: dict | None, n: int, *, placement_ok: bool = False) -> dict:
     """档 2（组件 pro_api ≥ 2）：原样带 `order` / `groups` / `span`（面板用组件的短号 p1..pn，调用方已换好）。
-    主图跨格只在 ≥ 3 张时给（两张没有「主次格」可言）：≤ 6 张占 1 × 2，更多占 2 × 2；放不下由组件回 `span_too_big` 等原因。"""
+
+    主图跨格：用户说了大小（`span`）就照用户的给，放不下由组件回 `span_too_big` / `no_fit`；没说时沿用自动规则——只在 ≥ 3 张时给
+    （两张没有「主次格」可言）：≤ 6 张占 1 × 2，更多占 2 × 2。方位（`placement`）只在组件报了 `CAP_PLACEMENT`（`placement_ok`）时
+    作为 `span.side` 发；没说大小、自动规则又不给跨格时，按 1 × 1 带着方位发。"""
     if not intent:
         return {}
     out: dict = {}
@@ -191,7 +222,71 @@ def sidecar_fields(intent: dict | None, n: int) -> dict:
         out["order"] = list(intent["order"])
     if intent.get("compare"):
         out["groups"] = [list(g) for g in intent["compare"]]
-    if intent.get("emphasis") and n >= 3:
+    main = intent.get("emphasis")
+    side = intent.get("placement") if placement_ok else None
+    if main and intent.get("span"):
+        rows, cols = intent["span"]
+        out["span"] = {"ref": main, "rows": int(rows), "cols": int(cols)}
+    elif main and n >= 3:
         rows, cols = (1, 2) if n <= 6 else (2, 2)
-        out["span"] = {"ref": intent["emphasis"], "rows": rows, "cols": cols}
+        out["span"] = {"ref": main, "rows": rows, "cols": cols}
+    elif main and side:
+        out["span"] = {"ref": main, "rows": 1, "cols": 1}
+    if side and "span" in out:
+        out["span"]["side"] = side
+    return out
+
+
+# ------------------------------------------------------------------ 排完之后：按求解结果说版面（不按模型的话）
+
+
+def sides_of(grid: dict, main: str) -> list[str]:
+    """主图实际贴着哪几边（按 `PLACEMENTS` 的先后）：贴左 = 主图在第 0 列、其余各图都在它右边；其余三边同理。
+
+    只看求解结果的 `grid`（`rows` / `cols` / `cells` / `spans`），与组件版本、模型说了什么都无关。主图不在网格里 / 只有它一张 → 空。"""
+    cells = grid.get("cells") or {}
+    if main not in cells:
+        return []
+    spans = grid.get("spans") or {}
+
+    def box(key: str) -> tuple[int, int, int, int]:
+        r, c = cells[key]
+        sr, sc = spans.get(key) or (1, 1)
+        return int(r), int(c), int(r) + int(sr), int(c) + int(sc)  # [r0, c0, r1, c1)
+
+    r0, c0, r1, c1 = box(main)
+    others = [box(k) for k in cells if k != main]
+    if not others:
+        return []
+    rows, cols = int(grid["rows"]), int(grid["cols"])
+    test = {
+        "left": c0 == 0 and all(o[1] >= c1 for o in others),
+        "top": r0 == 0 and all(o[0] >= r1 for o in others),
+        "right": c1 == cols and all(o[3] <= c0 for o in others),
+        "bottom": r1 == rows and all(o[2] <= r0 for o in others),
+    }
+    return [s for s in PLACEMENTS if test[s]]
+
+
+def describe(grid: dict | None, main: str | None, prefer: str | None = None) -> dict | None:
+    """求解结果 → 版面事实（给界面 / 插件按固定句式说一句，**不经模型**）：
+
+    `{"rows", "cols", "main"?: {"key", "span": [行, 列], "side": 方位 | None}}`。`main` 只在有主图且它在网格里时给；`side` 取
+    `sides_of` 里的一个（用户要的那一边在里面就取它，否则按 `PLACEMENTS` 的先后取第一个），一个都不贴 = None（不说方位）。
+    网格说不出（None / 形状不对）→ None（不说版面）。"""
+    if not isinstance(grid, dict):
+        return None
+    try:
+        out: dict = {"rows": int(grid["rows"]), "cols": int(grid["cols"])}
+    except (KeyError, TypeError, ValueError):
+        return None
+    cells = grid.get("cells") or {}
+    if main and main in cells:
+        try:
+            sides = sides_of(grid, main)
+        except (KeyError, TypeError, ValueError):
+            return out
+        sr, sc = (grid.get("spans") or {}).get(main) or (1, 1)
+        side = prefer if prefer in sides else (sides[0] if sides else None)
+        out["main"] = {"key": main, "span": [int(sr), int(sc)], "side": side}
     return out

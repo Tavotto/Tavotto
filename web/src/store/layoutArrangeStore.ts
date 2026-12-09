@@ -16,7 +16,7 @@ import { currentLocale, t as translate } from '@/i18n'
 import { currentRunSelection, newRequestId, useAiStore } from './aiStore'
 import { POLL_TIMEOUT, useChangePlanStore, type PlanFailure, type PlanPhase, type ScriptFallback } from './changePlanStore'
 import { useDocumentStore } from './documentStore'
-import { runQuickLayoutArrange, type QuickLayoutOutcome } from './quickLayoutActions'
+import { runQuickLayoutArrange, type ArrangedLayout, type QuickLayoutOutcome } from './quickLayoutActions'
 import type { PanelObject } from '@/types/document'
 
 const POLL_MS = 1200
@@ -47,6 +47,8 @@ export interface ArrangeTurn {
   scope: string[]
   /** 「直接排」的结局（ADR 0235 第 3 期）：没有意图 / 没授权时不出现 */
   arranged?: QuickLayoutOutcome
+  /** 「直接排」落地后按求解结果算的版面（回合里据它说一句；模型的 `reply` 不描述位置） */
+  layout?: ArrangedLayout
 }
 
 /** 后端回的意图（面板用 P1..）→ 一键排版请求里的意图（面板用画布对象 id）；有不认识的短号 = 不排 */
@@ -58,7 +60,15 @@ export function intentForLayout(plan: LayoutArrangeResult): NonNullable<Paramete
   const compare = it.compare.map((g) => g.map(id))
   const emphasis = it.emphasis ? id(it.emphasis) : null
   if (order.includes(null) || compare.some((g) => g.includes(null)) || (it.emphasis && emphasis === null)) return null
-  return { order: order as string[], compare: compare as string[][], emphasis, rationale: it.rationale }
+  return {
+    order: order as string[],
+    compare: compare as string[][],
+    emphasis,
+    // 主图的大小与方位（ADR 0235 2026-12-09 修订）：用户说了才带，没说按自动规则
+    ...(it.span ? { span: [it.span[0], it.span[1]] as [number, number] } : {}),
+    ...(it.placement ? { placement: it.placement } : {}),
+    rationale: it.rationale,
+  }
 }
 
 interface ArrangeState {
@@ -208,7 +218,9 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
         // 等模型的这段时间里用户自己挪过面板 / 改过页面：结果已过期，不排（不覆盖用户的排法），回合记「排版已变」
         const outcome: QuickLayoutOutcome =
-          layoutBaselineOf(scope) !== baseline ? 'stale' : await runQuickLayoutArrange(Object.values(plan.refs), intent)
+          layoutBaselineOf(scope) !== baseline ? 'stale' : await runQuickLayoutArrange(Object.values(plan.refs), intent, (layout) => {
+                if (layout && guard.still() && get().turns[key]) patch(key, { layout })
+              })
         if (guard.still() && get().turns[key]) patch(key, { arranged: outcome })
       }
       return

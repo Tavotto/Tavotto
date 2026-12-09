@@ -49,6 +49,7 @@ license.py          has(feature)（0193，已合入）
 - 传输：sidecar 的 stdin / stdout，一行一个 JSON；stderr 只是日志，宿主截断后写进本地日志，不进诊断包正文。
 - 信封与 worker 协议 v1 同形：`{"protocol_version": 1, "request_id", "cmd", "payload"}`；响应原样回显 `request_id`，`{"ok": true, "result"}` 或 `{"ok": false, "code", "message"}`。
 - 握手：宿主启动 sidecar 后第一条必须是 `hello`，回 `{pro_version, pro_api, features: [...], platform}`。`pro_api` 是整数；宿主内置 `prohost.SUPPORTED_PRO_API`（集合），不在集合里 = 不兼容，按 §七 处理。
+  （2026-12-09 修订，ADR 0235）`hello` 可再带 `caps: [...]`：同一 `pro_api` 内的可选能力，宿主只在列了才发对应的可选字段；不报 = 空集。目前只有 `layout_placement`（`quick_layout.plan` 的 `span.side`）。
 - 失败码闭集：`bad_request`、`unsupported`、`license`（sidecar 自己核令牌没过）、`timeout`、`internal`。宿主把任何失败都折成「这个高级功能暂时不可用」，不把 sidecar 的原话给用户看。
 - 生命周期：第一次用到高级功能时由引擎拉起（不随应用启动）；单请求超时 30 秒（命令可在协议里声明更长）；空闲 10 分钟退出；崩溃后下次请求再拉起，同一会话连续崩 3 次就停用到下次启动。只按自己拉起的 PID 结束。
 - **sidecar 不联网**：所有网络都由开源宿主做（§五），sidecar 的代码里不许有出站请求（私有仓库 CI 用 AST 扫描 `socket` / `urllib` / `http` / `requests` 的 import）。sidecar 只收到宿主给它的数字与结构：**不给脚本、数据文件、路径、图内文字的原文**（真需要文字时只给长度与字号，由各功能 ADR 逐条登记）。

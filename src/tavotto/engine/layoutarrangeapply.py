@@ -323,12 +323,16 @@ def intent_by_id(intent: dict | None, refs: dict[str, str]) -> dict | None:
     clean, why = layoutintent.check(intent, list(refs))
     if clean is None:
         raise ArrangeApplyError("bad_intent", why or "")
-    return {
+    out = {
         "order": [refs[r] for r in clean.get("order") or []],
         "compare": [[refs[r] for r in g] for g in clean.get("compare") or []],
         "emphasis": refs[clean["emphasis"]] if clean.get("emphasis") else None,
         "rationale": clean.get("rationale"),
     }
+    for k in ("span", "placement"):  # 主图的大小与方位（ADR 0235 2026-12-09 修订）：没说就不带
+        if k in clean:
+            out[k] = clean[k]
+    return out
 
 
 def solve(
@@ -339,6 +343,7 @@ def solve(
     render_for: Callable[[dict], tuple[str, Callable[[list], dict]] | None],
     solver: Callable[[dict], dict] | None = None,
     pro_api: int | None = None,
+    pro_caps: frozenset[str] | None = None,
 ) -> dict:
     """在画布副本上跑一次一键排版的求解，回 `quicklayout.plan` 的成功结果（只算不写）。
 
@@ -386,9 +391,33 @@ def solve(
             solver=solver,
             intent=intent,
             pro_api=pro_api,
+            pro_caps=pro_caps,
         )
     except quicklayout.QuickLayoutError as exc:
         raise ArrangeApplyError(exc.code, str(exc)) from exc
+
+
+#: 主图方位 → 复述里的说法（插件 Agent 读；界面那句在前端 i18n）
+SIDE_TEXT = {"left": "左侧", "top": "上方", "right": "右侧", "bottom": "下方"}
+
+
+def layout_line(facts: object, by_id: dict[str, str]) -> str | None:
+    """按**求解结果**说版面的那一行（`quicklayout.plan` 回的 `intent.layout`，ADR 0235 2026-12-09 修订）；说不出 = None。
+
+    Agent 向用户描述版面时只能转述这一行（工具结果的提示里写明），不能凭意图或自己的推断说位置。"""
+    if not isinstance(facts, dict):
+        return None
+    try:
+        text = f"实际版面：{int(facts['rows'])} 行 {int(facts['cols'])} 列"
+    except (KeyError, TypeError, ValueError):
+        return None
+    main = facts.get("main")
+    if isinstance(main, dict) and main.get("key") in by_id:
+        sr, sc = main.get("span") or (1, 1)
+        text += f"；主图 {by_id[main['key']]} 占 {int(sr)} 行 {int(sc)} 列"
+        if main.get("side") in SIDE_TEXT:
+            text += f"，位于{SIDE_TEXT[main['side']]}"
+    return text + "。"
 
 
 def echo_lines(before: dict, after: dict, res: dict, refs: dict[str, str]) -> list[str]:
@@ -423,6 +452,10 @@ def echo_lines(before: dict, after: dict, res: dict, refs: dict[str, str]) -> li
     )
     if res.get("labels"):
         lines.append(f"序号标签 {len(res['labels'])} 个（旧的同位置标签换新，净增 {n_new}）")
+    # 实际版面放第一行（体积截断时不丢它）：Agent 只按这一行向用户描述版面
+    layout = layout_line(it.get("layout") if isinstance(it, dict) else None, by_id)
+    if layout:
+        lines.insert(0, layout)
     return lines[:MAX_ECHO_LINES]
 
 
@@ -453,6 +486,7 @@ def propose(
     scope: list[str] | None = None,
     solver: Callable[[dict], dict] | None = None,
     pro_api: int | None = None,
+    pro_caps: frozenset[str] | None = None,
     id_for: Callable[[set[str]], str] | None = None,
 ) -> dict:
     """出方案：只算不写。回 `{ok, echo, echo_digest, intent, revision, canvas, _res}`（`canvas` 是排好之后的画布副本，写入时重算）。"""
@@ -462,7 +496,10 @@ def propose(
     canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
     refs = layoutdigest.refs_of(canvas)
     ids = scope or list(refs.values())
-    res = solve(canvas, ids, intent, render_for=render_for, solver=solver, pro_api=pro_api)
+    res = solve(
+        canvas, ids, intent, render_for=render_for, solver=solver, pro_api=pro_api,
+        pro_caps=pro_caps,
+    )  # fmt: skip
     after = copy.deepcopy(canvas)
     apply_plan_to_canvas(after, res, id_for=id_for)
     lines = echo_lines(canvas, after, res, refs)
@@ -490,6 +527,7 @@ def commit(
     scope: list[str] | None = None,
     solver: Callable[[dict], dict] | None = None,
     pro_api: int | None = None,
+    pro_caps: frozenset[str] | None = None,
     id_for: Callable[[set[str]], str] | None = None,
 ) -> dict:
     """服务端重新求解、重新核对，复述摘要对得上才写；一次写入 = 一个 `undo_token`（`layoutannotate.undo` 撤销）。
@@ -505,7 +543,8 @@ def commit(
 
     first = propose(
         project, name, intent, render_for=render_for, base_revision=base_revision,
-        canvas_id=canvas_id, scope=scope, solver=solver, pro_api=pro_api, id_for=stable,
+        canvas_id=canvas_id, scope=scope, solver=solver, pro_api=pro_api, pro_caps=pro_caps,
+        id_for=stable,
     )  # fmt: skip
     if first["echo_digest"] != echo_digest_seen:
         raise la.LayoutError("echo_mismatch")

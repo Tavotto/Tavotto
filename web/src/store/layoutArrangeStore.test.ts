@@ -267,6 +267,34 @@ describe('直接排（第 3 期）', () => {
     expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied' })
   })
 
+  it('用户说了主图大小与方位：原样带给一键排版；落地后的版面记进回合（模型的话不算数）', async () => {
+    runQuickLayoutArrange.mockImplementation(async (_ids: unknown, _intent: unknown, onLanded?: (l: unknown) => void) => {
+      onLanded?.({ rows: 2, cols: 4, main: { label: 'a', span: [2, 2], side: 'left' } })
+      return 'applied'
+    })
+    getLayoutArrangePlan.mockResolvedValue(
+      ready(
+        result({
+          intent: 'arrange',
+          reply: '把 P2 当主图',
+          layout_intent: { order: ['P2', 'P1', 'P3'], compare: [], emphasis: 'P2', span: [2, 2], placement: 'left', rationale: '用户指定' },
+        }),
+      ),
+    )
+    const key = las().run('P2 当主图，占两行两列，其余放右边', scope()) as string
+    await tick()
+    await tick(10)
+    const [, intent] = runQuickLayoutArrange.mock.calls[0]
+    expect(intent).toMatchObject({ emphasis: 'b', span: [2, 2], placement: 'left' })
+    expect(las().turns[key].layout).toEqual({ rows: 2, cols: 4, main: { label: 'a', span: [2, 2], side: 'left' } })
+  })
+
+  it('没说大小与方位：意图里不出这两个键', () => {
+    const it0 = intentForLayout(result({ intent: 'arrange', layout_intent: { order: ['P1', 'P2', 'P3'], compare: [], emphasis: 'P1', rationale: 'x' } }))
+    expect(it0).not.toHaveProperty('span')
+    expect(it0).not.toHaveProperty('placement')
+  })
+
   it('没有意图（回答 / 逐图修改 / 意图被丢弃）：不排', async () => {
     getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'question', reply: '建议如下' })))
     las().run('怎么排', scope())

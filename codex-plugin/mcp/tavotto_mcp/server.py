@@ -787,11 +787,19 @@ def _layout_story_tools() -> list[dict]:
 def _arrange_intent_schema() -> dict:
     return {
         "type": "object",
-        "description": "排版意图（短号 P1…，来自 tavotto_layout_story）：order 每张图恰好一次；compare 要比较的几组；emphasis 主图；rationale 必填。",
+        "description": "排版意图（短号 P1…，来自 tavotto_layout_story）：order 每张图恰好一次；compare 要比较的几组；emphasis 主图；span / placement 仅在用户说了主图大小 / 方位时给；rationale 必填。",
         "properties": {
             "order": {"type": "array", "items": {"type": "string"}},
             "compare": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
             "emphasis": {"type": ["string", "null"]},
+            "span": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": 1},
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "主图占 [行数, 列数]；最多 2×2 且不超过整版一半。",
+            },
+            "placement": {"type": "string", "enum": ["left", "top", "right", "bottom"]},
             "rationale": {"type": "string"},
         },
         "required": ["rationale"],
@@ -2680,6 +2688,7 @@ def _call_layout_arrange_plan(args: dict) -> dict:
     lines = ["直接排方案（先对照用户的原话核一遍再写入；没写任何东西）："] + list(
         out.get("echo") or []
     )
+    lines.append("向用户描述版面时只转述「实际版面」这一行，不要按意图或自行推断说位置。")
     it = out.get("intent")
     if isinstance(it, dict) and not it.get("applied"):
         lines.append("注意：意图没排成，这份方案是按图的位置排的；要不要写，问用户。")

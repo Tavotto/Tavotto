@@ -2,7 +2,9 @@
 `submission_check.plan`（每条要求都回 confirm、不给操作）；加上机理图（ADR 0220）的假图元
 `mechanism.catalog` / `mechanism.glyph`：**不含任何真图元几何**，只是形状固定的替身，让开源侧能端到端测协议。
 `PRO_ECHO_FEATURES`（逗号分隔，缺省 quick-layout）控制握手里报的功能键；`PRO_ECHO_GLYPH_MODE` = `echo_payload`（把收到的 payload 原样塞进回包的
-`seen`，测「只发数字与结构」）。"""
+`seen`，测「只发数字与结构」）。
+`PRO_ECHO_CAPS`（逗号分隔，缺省空）控制握手里报的可选能力 `caps`；`quick_layout.plan` 是一个**假的**网格排法（不含真求解逻辑）：
+给了 `span.side` 就按那一边摆主图（主图占满那一边、其余行优先填另一侧），否则全部排成一行，测宿主的方位协商与「实际版面」一句。"""
 
 import json
 import os
@@ -89,10 +91,16 @@ for raw in sys.stdin:
                     f for f in os.environ.get("PRO_ECHO_FEATURES", "quick-layout").split(",") if f
                 ],
                 "platform": sys.platform,
+                "caps": [c for c in os.environ.get("PRO_ECHO_CAPS", "").split(",") if c],
             },
         )
         if os.environ.get("PRO_ECHO_NO_READ"):
             time.sleep(120)  # 握手后不再读 stdin（测宿主写入也受超时约束）
+    elif cmd == "quick_layout.plan":
+        # 用到才导入：安装测试只把本文件打进 zip（tests/test_proinstall.py），握手不能依赖兄弟模块
+        from .fake_layout import fake_quick_layout
+
+        reply(rid, True, result=fake_quick_layout(payload))
     elif cmd == "mechanism.catalog":
         reply(rid, True, result={"kinds": FAKE_KINDS})
     elif cmd == "mechanism.glyph":

@@ -19,7 +19,7 @@ import { emitActivity } from '@/lib/activity'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { releaseOwned } from '@/lib/styleOwned'
 import { literal, msg, t as translate, type UiMessage } from '@/i18n'
-import { quickLayoutPlan, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
+import { quickLayoutPlan, type LayoutPlacement, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
 import { ArtifactValidationError, refuseArtifactOperation } from '@/lib/artifactValidation'
 import { engineTransport } from '@/lib/engineTransport'
 import { takeCheckpoint } from '@/lib/timelineCheckpoint'
@@ -225,8 +225,32 @@ export function intentLine(res: Extract<QuickLayoutResponse, { ok: true }>): str
             ? 'Span'
             : 'Shape'
   } else if (it.dropped?.includes('compare')) kind = 'Group'
-  else if (it.dropped?.includes('emphasis')) kind = 'Emphasis'
+  // 方位没落实（旧组件不认 side）与档 1 做不到主图跨格同一句：都是要更新组件、已按顺序排好
+  else if (it.dropped?.includes('emphasis') || it.dropped?.includes('placement')) kind = 'Emphasis'
   return kind ? translate(`status.quickLayoutIntent${kind}`, { ns: 'workspace' }) : undefined
+}
+
+/** 画布回合里那一句「实际版面」要的数（ADR 0235 2026-12-09 修订）：后端按求解结果算的事实 + 主图此刻的序号字母 */
+export interface ArrangedLayout {
+  rows: number
+  cols: number
+  main?: { label: string; span: [number, number]; side: LayoutPlacement | null }
+}
+
+const SIDES: ReadonlySet<unknown> = new Set(['left', 'top', 'right', 'bottom'])
+
+export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>): ArrangedLayout | undefined {
+  const f = res.intent?.layout
+  const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
+  // 形状不对 = 说不出版面（不说比说错强），不是「版面为空」
+  if (!f || !count(f.rows) || !count(f.cols)) return undefined
+  const m = f.main
+  if (m && !(typeof m.key === 'string' && Array.isArray(m.span) && m.span.length === 2 && m.span.every(count) && (m.side === null || SIDES.has(m.side)))) return undefined
+  return {
+    rows: f.rows,
+    cols: f.cols,
+    ...(f.main ? { main: { label: letterOf(f.main.key, res), span: f.main.span, side: f.main.side } } : {}),
+  }
 }
 
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
@@ -359,6 +383,8 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
 export async function runQuickLayoutArrange(
   scopeIds: readonly string[],
   intent: NonNullable<QuickLayoutRequest['intent']>,
+  /** 落地之后（已 commit）拿到按求解结果算的版面：画布回合据它说一句，不用模型事先写的话 */
+  onLanded?: (layout: ArrangedLayout | undefined) => void,
 ): Promise<QuickLayoutOutcome> {
   if (!quickLayoutLicensed()) return 'not_licensed'
   if (useQuickLayoutStore.getState().busy) return 'busy'
@@ -388,6 +414,7 @@ export async function runQuickLayoutArrange(
     announce: true,
     ctx,
     intent,
+    ...(onLanded ? { onLanded: (res: Extract<QuickLayoutResponse, { ok: true }>) => onLanded(arrangedLayoutOf(res)) } : {}),
   })
 }
 
@@ -497,6 +524,8 @@ interface PlanRun {
   pageW?: number
   /** 多图排版助手的意图（ADR 0235；面板用画布对象 id）：随请求发，后端核对 */
   intent?: NonNullable<QuickLayoutRequest['intent']>
+  /** commit 之后回调（多图排版助手拿版面事实用） */
+  onLanded?: (res: Extract<QuickLayoutResponse, { ok: true }>) => void
 }
 
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
@@ -631,6 +660,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     /** 写文档（一次 commit）+ 重渲染 + 胶囊。直接落地与「应用」共用这一处 */
     const land = (): QuickLayoutOutcome => {
       commitPlan(okRes, run.label, memo)
+      run.onLanded?.(okRes)
       run.observer?.onCommitted(Object.fromEntries(okRes.panels.map((p) => [p.key, shown(p.key, p.box)])))
       // 重渲染：返回的每张图；后端说热态不干净时，其余发出去的也按全量列表重放一次
       const rendered = new Set(okRes.panels.map((p) => p.key))
