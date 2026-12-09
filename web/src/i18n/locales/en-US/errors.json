@@ -1361,6 +1361,25 @@
     "projectEnvSwitched": "Now using this project’s Python environment ({{path}})",
     "timeout": "No response after {{minutes}} minutes, so the request was dropped. The service may still be running — try again later."
   },
+  "scriptError": {
+    "nameError": "Line {{line}} refers to a name that has not been defined.",
+    "nameError_noLine": "The script refers to a name that has not been defined.",
+    "syntaxError": "Line {{line}} contains a syntax error.",
+    "syntaxError_noLine": "The script contains a syntax error.",
+    "moduleError": "The module imported on line {{line}} could not be loaded.",
+    "moduleError_noLine": "A module imported by the script could not be loaded.",
+    "fileError": "The file read on line {{line}} could not be found.",
+    "fileError_noLine": "A file read by the script could not be found.",
+    "itemError": "Line {{line}} accesses an item that does not exist in the data.",
+    "itemError_noLine": "The script accesses an item that does not exist in the data.",
+    "valueError": "Line {{line}} received data of an unexpected type or value.",
+    "valueError_noLine": "The script received data of an unexpected type or value.",
+    "attributeError": "Line {{line}} uses an attribute the object does not have.",
+    "attributeError_noLine": "The script uses an attribute the object does not have.",
+    "zeroDivisionError": "Line {{line}} divides by zero.",
+    "zeroDivisionError_noLine": "The script divides by zero.",
+    "other": "The script stopped because of an error."
+  },
   "update": {
     "applyFailed": "Upgrade failed",
     "busy": "An update operation is already in progress. Try again in a moment.",

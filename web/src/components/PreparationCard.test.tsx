@@ -125,6 +125,7 @@ import { useConvertStore, POLL_MS } from '@/store/convertStore'
 import { useForeignScriptStore } from '@/store/foreignScriptStore'
 import { useAiStore } from '@/store/aiStore'
 import { requestAiFix } from '@/lib/api'
+import { useFixPromptStore } from '@/store/fixPromptStore'
 import { useAiFixStore } from '@/store/aiFixStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { adoptConvert, aiCancel, realignConvert, discardConvert, fetchAiSession, fetchConvert, replanConvertDependencies, resolveConvertDependencies, setConvertUnsandboxedWindows, startConvert } from '@/lib/api'
@@ -230,6 +231,8 @@ const HIST_BLOCKED = (over: Partial<PreparationAttempt>): PreparationAttempt => 
 })
 
 /** 面板要面对的每一种状态（报告形状来自后端合同 `prepsession.report`） */
+const ATTEMPT = { plan_id: 'prep-plan', attempt_id: 'att-1', attempts: 1, dependency: null }
+
 const STATES: Record<string, Partial<PreparationReport>> = {
   ready: {},
   errPlain: fromBackend('plain_exception'),
@@ -516,6 +519,14 @@ const STATES: Record<string, Partial<PreparationReport>> = {
   errRemedyAi: { ...fromBackend('plain_exception'), remedy: { kind: 'ai_fix' } },
   errRemedyConnect: { ...fromBackend('plain_exception'), remedy: { kind: 'connect_ai' } },
   errRemedyFeedback: { ...fromBackend('plain_exception'), remedy: { kind: 'feedback', tried: ['switch_native'] } },
+  // 其余通用失败码（不是 script_error）：失败卡原有的版式与按钮不变（UX 3.1 验收 4 的回归）
+  errOtherAi: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'ai_fix' } },
+  errOtherConnect: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'connect_ai' } },
+  errOtherFeedback: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'feedback', tried: ['switch_native'] } },
+  // 脚本出错卡（UX 3.1）：真实序列化的 script_error（NameError，第 6 行，带前后各 2 行代码）+ 各种 remedy
+  scriptAi: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'ai_fix' } },
+  scriptConnect: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'connect_ai' } },
+  scriptFeedback: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'feedback', tried: ['switch_native'] } },
 }
 
 let host: HTMLElement
@@ -4097,22 +4108,27 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(brokeByAi())
       expect(panel().dataset.prepState).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('AI 改过之后运行出错了')
+      // 脚本出错卡（UX 3.1）：标题「{{script}} 未能生成」，原因句仍说清是 AI 改过之后坏的
+      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot 未能生成')
+      expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('AI 改过之后运行出错了')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('revert_ai_edit')
       expect(primary()?.textContent).toBe('回滚 AI 的修改')
-      expect(visibleSentenceCount(panel(), 'zh-CN')).toBeLessThanOrEqual(1)
-      expect(panel().querySelector('[data-prep-ai-fix]')).not.toBeNull()
+      // 次按钮「交给 AI 修复」（蓝色内描边）、第三项「复制修复说明」；不再有正文里那颗 AI 次按钮
+      expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+      expect(panel().querySelector('[data-prep-alt="ai_fix"]')?.textContent).toBe('交给 AI 修复')
+      expect(panel().querySelector('[data-prep-alt="copy_fix"]')?.textContent).toBe('复制修复说明')
     })
 
     it('英文界面同样一句话、没有泄漏中文', async () => {
       await i18n.changeLanguage('en-US')
       await mount()
       await openWith(brokeByAi())
-      const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
+      const line = panel().querySelector('[data-prep-script-error-reason]')!.textContent ?? ''
       expect(line).toBe("The run failed after the AI's change")
+      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot could not be generated')
       expect(primary()?.textContent).toBe("Revert the AI's change")
-      expect(line + primary()?.textContent).not.toMatch(/[一-鿿]/)
+      expect(panel().textContent).not.toMatch(/[一-鿿]/)
     })
 
     it('点一次：回滚那一次 AI 会话 → 认领 recheck 换新计划 → 认领新修订的运行；不认领冻结着 AI 版本的旧 run（Codex #1608 P2）', async () => {
@@ -4489,13 +4505,13 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修
   })
 
   it('失败卡都有这颗按钮（蓝色描边用语义 token，不是主按钮）；ready / 运行中 / 成功没有', async () => {
-    const withBtn = ['errPlain', 'errRemedyAi', 'errRemedyConnect', 'errRemedyFeedback', 'depsRuntime', 'depsUnknown', 'depsUnresolvable', 'depsStdlib', 'fileOpsBlocked']
+    const withBtn = ['errPlain', 'errOtherAi', 'errOtherConnect', 'errOtherFeedback', 'depsRuntime', 'depsUnknown', 'depsUnresolvable', 'depsStdlib', 'fileOpsBlocked']
     const without = ['ready', 'running', 'completedMany', 'cancelled', 'workdir']
     for (const name of [...withBtn, ...without]) {
       await mount()
       await openWith(report(STATES[name]))
       if (withBtn.includes(name)) {
-        // 主按钮就是 AI 修复时不重复摆次按钮（errRemedyAi / errRemedyConnect）
+        // 主按钮就是 AI 修复时不重复摆次按钮（errOtherAi / errOtherConnect）
         const primaryIsAi = primary()?.dataset.prepPrimary === 'ai_fix'
         expect(aiBtn() !== null || primaryIsAi, name).toBe(true)
         if (aiBtn()) {
@@ -4517,7 +4533,7 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await mount()
-    await openWith(report(STATES.errRemedyAi))
+    await openWith(report(STATES.errOtherAi))
     expect(panel().querySelector('[data-prep-details-toggle]')).toBeNull()
     expect(panel().querySelector('[data-prep-later]')).toBeNull()
     expect(panel().querySelector('[data-prep-args]')).toBeNull()
@@ -4540,14 +4556,14 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修
 
   it('remedy 为 ai_fix / connect_ai：主按钮就是它；feedback：一句话 +「发送」', async () => {
     await mount()
-    await openWith(report(STATES.errRemedyAi))
+    await openWith(report(STATES.errOtherAi))
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
     expect(primary()?.textContent).toBe('交给 AI 修复')
     expect(aiBtn()).toBeNull()
     await act(async () => root.unmount())
     host.remove()
     await mount()
-    await openWith(report(STATES.errRemedyFeedback))
+    await openWith(report(STATES.errOtherFeedback))
     expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('此脚本暂时无法运行，可将问题报告发送给我们。')
     expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送')
     expect(primary()).toBeNull() // 反馈卡的主按钮是 SendReportButton（打开发送对话框，源码默认不勾）
@@ -4556,7 +4572,7 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修
 
   it('没连 AI（connect_ai）：发送入口开着时主按钮是「发送问题报告」，AI 降为次按钮；入口关着维持原样', async () => {
     await mount()
-    await openWith(report(STATES.errRemedyConnect))
+    await openWith(report(STATES.errOtherConnect))
     expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
     expect(primary()).toBeNull() // 主按钮是 SendReportButton，不是普通主按钮
     expect(aiBtn()?.textContent).toBe('交给 AI 修复')
@@ -4564,7 +4580,7 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修
     host.remove()
     useDiagSendStore.setState({ capability: null })
     await mount()
-    await openWith(report(STATES.errRemedyConnect))
+    await openWith(report(STATES.errOtherConnect))
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
     expect(panel().querySelector('[data-send-report]')).toBeNull()
   })
@@ -4880,5 +4896,169 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       }))
     })
     expect(details()!.querySelector('[data-prep-rejection]')?.textContent).toContain('渲染超时')
+  })
+})
+
+describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技术详情」，按钮按 remedy 排', () => {
+  const mockFix = vi.mocked(requestAiFix)
+  const usable = (on: boolean) =>
+    ({ agents: [{ id: 'claude', usable: on }], endpoints: [], presets: [], checked_at_ms: 0 }) as never
+  const alt = (id: string) => panel().querySelector<HTMLButtonElement>(`[data-prep-alt="${id}"]`)
+  const writeText = vi.fn()
+  const clipboard = (impl: () => Promise<void>) => {
+    writeText.mockReset()
+    writeText.mockImplementation(impl)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  }
+
+  beforeEach(() => {
+    mockFix.mockReset()
+    mockAct.mockClear()
+    useAiFixStore.getState().reset()
+    useAiStore.setState({ caps: usable(false), loadCaps: vi.fn(async () => {}) })
+    useUiStore.setState({ settingsOpen: false, settingsSection: null })
+    useDiagSendStore.setState({ capability: { enabled: true } as never })
+    useOnboardingStore.setState({ status: 'idle' } as never)
+    useFixPromptStore.setState({ copied: {} })
+    clipboard(async () => {})
+  })
+  afterEach(() => {
+    useDiagSendStore.setState({ capability: null })
+    useAiFixStore.getState().reset()
+    useAiStore.setState({ caps: null })
+    useFixPromptStore.setState({ copied: {} })
+  })
+
+  it('未连接 AI 的 NameError：标题、原因句、主按钮「复制修复说明」；卡片正文没有英文、没有红色错误块', async () => {
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    expect(panel().dataset.prepState).toBe('failed')
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot 未能生成')
+    expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('脚本第 6 行引用了尚未定义的名称。')
+    expect(primary()?.dataset.prepPrimary).toBe('copy_fix')
+    expect(primary()?.textContent).toBe('复制修复说明')
+    expect(visiblePrimaryButtons(panel())).toBe(1)
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
+    expect(alt('run')?.textContent).toBe('重新运行')
+    expect(alt('run')?.dataset.variant).toBe('ghost')
+    expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+    // 正文没有英文 traceback、没有红色错误块；它们默认收在「技术详情」里
+    expect(panel().querySelector('[data-prep-error]')).toBeNull()
+    expect(panel().querySelector('[data-prep-details]')).toBeNull()
+    expect(panel().textContent).not.toMatch(/Traceback|NameError|ax\.plot/)
+    expect(panel().querySelector('[data-prep-details-toggle]')!.textContent).toBe('技术详情')
+  })
+
+  it('点开「技术详情」：出错代码（出错行加重、无底色）、错误类型、位置、红色错误原文与完整 traceback 都在折叠区内', async () => {
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    expect(panel().querySelector('[data-prep-error]')).toBeNull() // 默认不渲染
+    await act(async () => panel().querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
+    const folded = panel().querySelector('[data-prep-details]')!
+    expect(folded).not.toBeNull()
+    expect(folded.querySelector('[data-prep-error]')).not.toBeNull()
+    expect(folded.querySelector('[data-prep-traceback]')).not.toBeNull()
+    const lines = [...folded.querySelectorAll('[data-prep-excerpt] > span')].map((n) => n.textContent)
+    expect(lines).toEqual(['4 | import matplotlib.pyplot as plt', '5 | fig, ax = plt.subplots()', '6 | ax.plot(x, y)', '7 | plt.savefig("fig8.pdf")'])
+    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.textContent).toBe('6 | ax.plot(x, y)')
+    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.className).not.toMatch(/bg-/)
+    expect(folded.textContent).toContain('NameError')
+    expect(folded.textContent).toContain('plot.py 第 6 行')
+    // 「下载这一次的诊断」与发送问题反馈入口仍在折叠区内的原位（TaskDiagnostic）
+    expect(folded.querySelector('[data-task-diagnostic-body]')).not.toBeNull()
+    expect(folded.querySelector('[data-send-report]')).not.toBeNull()
+  })
+
+  it('已连接 AI：主按钮「交给 AI 修复」，点击进入现有 AI 修复流程；次按钮「复制修复说明」，没有第三项', async () => {
+    useAiStore.setState({ caps: usable(true) })
+    mockFix.mockResolvedValue({ ok: false, reason: 'ai_fix_unavailable' })
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(primary()?.textContent).toBe('交给 AI 修复')
+    expect(alt('copy_fix')?.textContent).toBe('复制修复说明')
+    expect(panel().querySelectorAll('[data-prep-alt]')).toHaveLength(1)
+    // AI 专用色只做小面积的蓝色内描边，不填色（宪法第一节）
+    await act(async () => primary()!.click())
+    expect(mockFix).toHaveBeenCalledTimes(1)
+  })
+
+  it('复制：写进剪贴板（脚本名、错误、行号、出错代码），主按钮变「重新运行」，卡内提示去哪里粘贴；复制按钮让位', async () => {
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    await act(async () => primary()!.click())
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const text = writeText.mock.calls[0][0] as string
+    expect(text).toContain('脚本：plot.py')
+    expect(text).toContain("NameError")
+    expect(text).toContain('位置：第 6 行')
+    expect(text).toContain('6 | ax.plot(x, y)')
+    expect(panel().querySelector('[data-prep-fix-copied]')!.textContent).toBe(
+      '修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按“重新运行”。',
+    )
+    expect(primary()?.textContent).toBe('重新运行')
+    expect(primary()?.dataset.prepPrimary).toBe('run')
+    expect(alt('copy_fix')).toBeNull()
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
+    // 点「重新运行」就是认领后端的运行动作
+    mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'running', config_revision: 2, observation_seq: 2, actions: [action('cancel')] }) })
+    await act(async () => primary()!.click())
+    expect(mockAct.mock.calls.map((c) => (c[1] as { action_id: string }).action_id)).toEqual(['act-run'])
+  })
+
+  it('已连接 AI 时复制：次按钮就地变成「已复制」，主按钮仍是「交给 AI 修复」', async () => {
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    await act(async () => alt('copy_fix')!.click())
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(alt('copy_fix')?.textContent).toBe('已复制')
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(panel().querySelector('[data-prep-fix-copied]')).not.toBeNull()
+  })
+
+  it('剪贴板写不进去：如实说，不装作已复制，也不换主按钮', async () => {
+    clipboard(async () => {
+      throw new Error('denied')
+    })
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    await act(async () => primary()!.click())
+    expect(panel().dataset.prepState).toBe('action_failed')
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('未能复制修复说明，请稍后重试。')
+    expect(panel().querySelector('[data-prep-fix-copied]')).toBeNull()
+    expect(primary()?.dataset.prepPrimary).toBe('copy_fix')
+  })
+
+  it('feedback：主按钮「复制修复说明」，次按钮「发送问题报告」，第三项「重新运行」', async () => {
+    await mount()
+    await openWith(report(STATES.scriptFeedback))
+    expect(panel().dataset.prepState).toBe('feedback')
+    expect(primary()?.textContent).toBe('复制修复说明')
+    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
+    expect(alt('run')?.textContent).toBe('重新运行')
+  })
+
+  it('英文界面：标题、原因句、按钮与复制提示都是英文，没有泄漏中文', async () => {
+    await i18n.changeLanguage('en-US')
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot could not be generated')
+    expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('Line 6 refers to a name that has not been defined.')
+    expect(primary()?.textContent).toBe('Copy fix instructions')
+    expect(alt('ai_fix')?.textContent).toBe('Connect AI…')
+    expect(alt('run')?.textContent).toBe('Run again')
+    await act(async () => primary()!.click())
+    expect(writeText.mock.calls[0][0]).toContain('Please fix the following Python plotting script')
+    expect(writeText.mock.calls[0][0]).not.toMatch(/[一-鿿]/)
+    expect(panel().textContent).not.toMatch(/[一-鿿]/)
+    expect(panel().querySelector('[data-prep-details-toggle]')!.textContent).toBe('Technical details')
+  })
+
+  it('其余失败码（非 script_error）的失败卡不变：仍是原来的一句话与按钮', async () => {
+    await mount()
+    await openWith(report(STATES.errOtherAi))
+    expect(panel().querySelector('[data-prep-script-error-reason]')).toBeNull()
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(primary()?.textContent).toBe('使用你的 AI 来修复')
   })
 })

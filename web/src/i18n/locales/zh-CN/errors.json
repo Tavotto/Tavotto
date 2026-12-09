@@ -1339,6 +1339,25 @@
     "projectEnvSwitched": "已自动使用项目的 Python 环境（{{path}}）",
     "timeout": "渲染超过 {{minutes}} 分钟无响应，已断开请求。服务可能仍在后台运行，可稍后重试。"
   },
+  "scriptError": {
+    "nameError": "脚本第 {{line}} 行引用了尚未定义的名称。",
+    "nameError_noLine": "脚本引用了尚未定义的名称。",
+    "syntaxError": "脚本第 {{line}} 行存在语法错误。",
+    "syntaxError_noLine": "脚本存在语法错误。",
+    "moduleError": "脚本第 {{line}} 行导入的模块无法加载。",
+    "moduleError_noLine": "脚本导入的模块无法加载。",
+    "fileError": "脚本第 {{line}} 行要读取的文件不存在。",
+    "fileError_noLine": "脚本要读取的文件不存在。",
+    "itemError": "脚本第 {{line}} 行访问的数据项不存在。",
+    "itemError_noLine": "脚本访问的数据项不存在。",
+    "valueError": "脚本第 {{line}} 行收到了不符合要求的数据。",
+    "valueError_noLine": "脚本收到了不符合要求的数据。",
+    "attributeError": "脚本第 {{line}} 行使用了对象不具备的属性。",
+    "attributeError_noLine": "脚本使用了对象不具备的属性。",
+    "zeroDivisionError": "脚本第 {{line}} 行出现了除以零的运算。",
+    "zeroDivisionError_noLine": "脚本出现了除以零的运算。",
+    "other": "脚本在运行过程中出现错误。"
+  },
   "update": {
     "applyFailed": "升级失败",
     "busy": "当前正在更新或操作中，请稍候再试",

@@ -78,6 +78,33 @@ SCENARIOS = {
         ),
         False,
     ),
+    # 脚本自己报错 + worker 认出的现场（`script_site`）：失败卡的原因句与「复制修复说明」读它（UX 3.1）。
+    # 出错行 `ax.plot(x, y)` 的前后行是源码（excerpt），只在本机报告里（隐私看护见 test_script_error_site.py）
+    "script_error_site": (
+        lambda: _error(
+            "脚本执行失败: NameError: name 'x' is not defined（第 6 行）",
+            "script_error",
+            traceback_text=(
+                "Traceback (most recent call last):\n"
+                '  File "/work/proj/fig8_broken.py", line 6, in <module>\n'
+                "    ax.plot(x, y)\n"
+                "NameError: name 'x' is not defined\n"
+            ),
+            extra={
+                "script_site": {
+                    "exception": "NameError",
+                    "line": 6,
+                    "excerpt": [
+                        {"n": 4, "text": "import matplotlib.pyplot as plt"},
+                        {"n": 5, "text": "fig, ax = plt.subplots()"},
+                        {"n": 6, "text": "ax.plot(x, y)"},
+                        {"n": 7, "text": 'plt.savefig("fig8.pdf")'},
+                    ],
+                }
+            },
+        ),
+        False,
+    ),
     "invalid_argv": (
         lambda: _error(
             "脚本要求命令行参数",
@@ -162,6 +189,16 @@ def test_a_plain_exception_keeps_the_full_local_traceback(client, tmp_path, fake
     assert err["traceback"] == SCENARIOS["plain_exception"][0]().traceback_text.strip()
     assert "params" not in err  # 没有恢复字段的码不捏造
     assert "traceback_truncated" not in err
+
+
+def test_a_script_error_keeps_the_site_the_worker_recognised(client, tmp_path, fake_pool, sessions):
+    _root, _pj, report = _run(client, tmp_path, fake_pool, "script_error_site")
+    err = report["result"]["error"]
+    assert err["code"] == "script_error"
+    assert err["params"]["exception"] == "NameError"
+    assert err["params"]["line"] == "6"  # 线格式一律字符串
+    assert [r["n"] for r in err["params"]["excerpt"]] == [4, 5, 6, 7]
+    assert err["traceback"].endswith("NameError: name 'x' is not defined")
 
 
 def test_invalid_argv_keeps_the_count_and_parse_kind_but_never_the_values(

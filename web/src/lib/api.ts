@@ -10565,7 +10565,15 @@ export interface PreparationResultError {
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string
     file?: string
+    /** `tex_*`：LaTeX 的 `! …` 那一行文字；`script_error`：出错行号（字符串，线格式一律字符串） */
     line?: string
+    /** `script_error` 的出错现场（`pool.recovery_params`）：异常类型名（`NameError`…） */
+    exception?: string
+    /**
+     * `script_error`：出错行前后各 2 行（至多 5 行）。**这是用户源码**：只给本机界面与「复制修复说明」，
+     * 遥测与诊断包不读 `error.params`（ADR 0134 白名单不含它）；敏感运行没有。
+     */
+    excerpt?: { n: number; text: string }[]
   }
   /** 脚本的完整 traceback（保尾部）；敏感运行没有 */
   traceback?: string
