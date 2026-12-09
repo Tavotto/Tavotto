@@ -46,6 +46,7 @@ import {
   type QuickLayoutTarget,
 } from '@/lib/quickLayoutPrefs'
 import { quickLayoutValid } from '@/lib/quickLayoutGrid'
+import { nearPanelBox } from '@/lib/subLabelPlacement'
 import type { QuickLayoutSpecChange } from '@/lib/api'
 import type { QuickLayoutMemo } from '@/types/document'
 
@@ -293,16 +294,16 @@ function say(message: UiMessage, tone: 'info' | 'done', opts?: { subline?: UiMes
 /** 等参与排版、还没出过图的那几张出第一张图（最多 SETTLE_MS），再让画布样式对齐新图（ADR 0081，免费能力）。 */
 const SETTLE_MS = 30_000
 /** 一次操作出发时所在的文档 / 载入 / 画布：每个 await 回来都对着它核，换了就放弃 */
-interface OpContext {
+export interface OpContext {
   documentId: string
   loadSeq: number
   canvasId: string
 }
-const contextNow = (): OpContext => {
+export const contextNow = (): OpContext => {
   const s = useDocumentStore.getState()
   return { documentId: s.documentId, loadSeq: s.loadSeq, canvasId: s.activeCanvasId }
 }
-const sameContext = (a: OpContext): boolean => {
+export const sameContext = (a: OpContext): boolean => {
   const b = contextNow()
   return a.documentId === b.documentId && a.loadSeq === b.loadSeq && a.canvasId === b.canvasId
 }
@@ -798,14 +799,14 @@ export function applyPlanToDoc(
   memo: QuickLayoutMemo | undefined,
 ): void {
   // 旧的子图标签（「(a)」这类，与样式系统同一判据 `isSubLabel`）落在**这次真拿到新标签的那几张图**
-  // 原来的范围里（被裁剪的图按整图框，求解器的标签相对整图摆；外扩 5 mm）的，换成这次算好位置的新标签：重复点不叠标签，手加的 (a)(b) 也跟着落到对的地方。
+  // 原来的范围里（被裁剪的图按整图框，求解器的标签相对整图摆；外扩 `SUB_LABEL_CLEAR_MM`，与「序号」按钮同一个判据）的，换成这次算好位置的新标签：重复点不叠标签，手加的 (a)(b) 也跟着落到对的地方。
   // 固定的图（位图 / 旋转…）后端不回标签，它的旧标签原样留着
   const labelled = new Set(res.labels.map((l) => l.key))
   const before = d.objects
     .filter((o): o is PanelObject => o.type === 'panel' && labelled.has(o.id))
     .map(fullBoxOf)
   const near = (x: number, y: number) =>
-    before.some(([bx, by, bw, bh]) => x >= bx - 5 && x <= bx + bw + 5 && y >= by - 5 && y <= by + bh + 5)
+    before.some(([bx, by, bw, bh]) => nearPanelBox(x, y, { x: bx, y: by, w: bw, h: bh }))
   d.objects = d.objects.filter((o) => !(o.type === 'text' && isSubLabel(o) && near(o.x, o.y)))
   // 参与排版的图离开它们原来的布局组：否则尺寸一变，自动重排（`startLayoutAutoReflow`）120 ms 后
   // 会按旧组的排布把方案盖掉。与「取消成组」同写法：成员少于 2 个的布局组连同约束一起移除；同一次 commit，⌘Z 一并回去

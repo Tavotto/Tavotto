@@ -1154,6 +1154,8 @@
     "stylePasteNoTarget": "Nothing in the selection can take a {{kind}} style",
     "stylePasted_one": "Pasted style onto {{count}} object",
     "stylePasted_other": "Pasted style onto {{count}} objects",
+    "subLabelsNoExtent": "For some figures the content area could not be determined, so their labels stay at the top left inside the figure frame.",
+    "subLabelsOverlap": "Some panel labels overlap text inside the figures. Increase the spacing between figures, or use Auto layout.",
     "subLabelsAdded_one": "Added {{count}} panel label",
     "subLabelsAdded_other": "Added {{count}} panel labels",
     "undone": "Undone: {{label}}",
