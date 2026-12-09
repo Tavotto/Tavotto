@@ -2892,12 +2892,16 @@ class SessionService:
         reason = classify_transition(
             old_plan, sess.plan, stale=old_stale, dep_done=intent.dep_done_pending
         )
+        auto = (old_stale or {}).get("reason") == preparation.STALE_ENVIRONMENT_AUTO
+        if not reason and auto and preparation.environment_decided_by_user(sess.plan):
+            # 标记「自动换用」到重检完成之间，用户又手选 / 确认了别的环境：新环境是他的决定，意图没经过他的确认，不能跟过去
+            reason = "environment_changed"
         if reason:
             self._revoke_intent(sess, INTENT_REVOKED, reason)
             return
         intent.config_revision = sess.config_revision
         intent.dep_done_pending = False
-        if (old_stale or {}).get("reason") == preparation.STALE_ENVIRONMENT_AUTO:
+        if auto:
             self._note_env_replaced(sess, continued=True)
 
     def _claim_arm(

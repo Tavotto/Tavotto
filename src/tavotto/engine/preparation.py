@@ -2118,6 +2118,16 @@ def environment_auto_replaced(plan: PreparationPlan) -> bool:
         return False
 
 
+def environment_decided_by_user(plan: PreparationPlan) -> bool:
+    """这份计划的环境是用户定的（手选 / 确认过的项目记录）或被全局设置锁定——不是后端自己的选择。
+    意图在「自动换用」之后重检时用它再确认一次：重检出来的环境若已是用户的决定，就不再是预期变化。"""
+    adoption = (plan.environment or {}).get("adoption")
+    return isinstance(adoption, dict) and adoption.get("decided_by") in (
+        envadvice.DECIDED_USER,
+        envadvice.DECIDED_LOCKED,
+    )
+
+
 def stale_reason(plan: PreparationPlan, *, source: bool = True) -> tuple[str, dict] | None:
     """计划此刻还成不成立（授权 / 解释器决策 / 数据绑定 / 脚本源码修订各比一次）；`None` = 成立。准备会话在认领动作之前
     用它核「检查那一刻的世界」还在不在——与执行线程起会话之前是同一份判据。`source=False`：不执行脚本的认领

@@ -191,6 +191,29 @@ def test_a_second_automatic_swap_in_one_intent_is_revoked(
     assert fake_pool["build_calls"] == 0
 
 
+def test_a_user_pick_during_the_replan_window_revokes_the_intent_instead_of_following_it(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    """Codex #2714 P2：后端自动换用把意图标为 stale 之后、重新检查完成之前，用户又手选了环境——
+    重检后的计划不再是「自动换用」，不能照预期变化放行，否则意图会在用户新选的环境里不经确认地启动。"""
+    root = _workdir_project(tmp_path)
+    _open(client, root)
+    report = _create(client, {"script": "scripts/fig2.py"}).get_json()
+    sid = report["session_id"]
+    assert _arm(client, report).status_code == 202
+    sess = prepsession.SESSIONS._by_id[sid]
+    _swap(monkeypatch)
+    sess.stale = {"reason": preparation.STALE_ENVIRONMENT_AUTO}  # 后端自动换用已标记
+    # 此时用户手选了另一个环境（项目记录 = 用户确认过）：重检出来的计划，环境是用户定的
+    monkeypatch.setattr(projectenv, "consent_of", lambda record: projectenv.CONSENT_CONFIRMED)
+    prepsession.SESSIONS.check(
+        project_id=sess.project_id, project_root=sess.project_root, target=sess.target, force=True
+    )
+    assert sess.intent.status == "revoked"
+    assert sess.intent.reason == "environment_changed"
+    assert fake_pool["build_calls"] == 0
+
+
 def test_classify_transition_allows_env_parts_only_for_the_automatic_reason():
     from tavotto.engine import prepsession
 
