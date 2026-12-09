@@ -62,7 +62,8 @@ describe('layoutSketch：期刊组图的几何', () => {
     ['row4', 4],
     ['oneThree', 4],
   ]
-  for (const [tpl, n] of cases) {
+  const justified = cases.filter(([t]) => t === 'side' || t === 'stack' || t === 'row3' || t === 'row4')
+  for (const [tpl, n] of justified) {
     it(`${tpl}：纸面 = 栏宽；每行填满栏宽、同行等高、保持各图宽高比、不越界`, () => {
       const inputs = four.slice(0, n)
       const s = sketchLayout(tpl, inputs, W)
@@ -87,14 +88,77 @@ describe('layoutSketch：期刊组图的几何', () => {
   it('整体高度由内容决定：最后一行贴底，没有多余空白', () => {
     for (const [tpl, n] of cases) {
       const s = sketchLayout(tpl, four.slice(0, n), W)
-      expect(Math.max(...s.items.map(bottom))).toBeCloseTo(s.page.h, 6)
+      expect(Math.max(...s.items.map(bottom))).toBeLessThanOrEqual(s.page.h + 1e-6)
+      expect(s.page.h - Math.max(...s.items.map(bottom))).toBeLessThan(1e-6 + (tpl === 'oneTwo' || tpl === 'oneThree' ? 30 : 0))
     }
   })
 
-  it('行与行之间只隔一个统一间距加标签带', () => {
+  it('每种模板的图都不越出纸面、保持宽高比', () => {
+    for (const [tpl, n] of cases) {
+      const s = sketchLayout(tpl, four.slice(0, n), W)
+      s.items.forEach((it, i) => {
+        expect(it.image.w / it.image.h).toBeCloseTo(four[i].aspect, 6)
+        expect(it.image.x).toBeGreaterThanOrEqual(-1e-9)
+        expect(right(it)).toBeLessThanOrEqual(W + 1e-6)
+        expect(bottom(it)).toBeLessThanOrEqual(s.page.h + 1e-6)
+      })
+    }
+  })
+
+  it('2 × 2：两列等宽、列缝上下对齐；每格图按列宽放入、左上对齐；行高取该行最高者', () => {
     const s = sketchLayout('grid22', four, W)
-    const [r1, r2] = rowsOf(s.items)
-    expect(r2[0].image.y - (r1[0].image.y + r1[0].image.h)).toBeCloseTo(SKETCH_GAP_MM + sketchLabelStrip(W), 6)
+    const cw = (W - SKETCH_GAP_MM) / 2
+    const [a, b, c, d] = s.items
+    for (const it of s.items) expect(it.image.w).toBeCloseTo(cw, 6)
+    expect(a.image.x).toBeCloseTo(c.image.x, 6)
+    expect(b.image.x).toBeCloseTo(d.image.x, 6)
+    expect(b.image.x - right(a)).toBeCloseTo(SKETCH_GAP_MM, 6)
+    expect(right(b)).toBeCloseTo(W, 6)
+    // 同行左上对齐（同一 y），行高 = 该行最高者
+    expect(a.image.y).toBeCloseTo(b.image.y, 6)
+    const row1H = Math.max(a.image.h, b.image.h)
+    expect(c.image.y - (a.image.y + row1H)).toBeCloseTo(SKETCH_GAP_MM + sketchLabelStrip(W), 6)
+    expect(s.page.h).toBeCloseTo(c.image.y + Math.max(c.image.h, d.image.h), 6)
+  })
+
+  for (const [tpl, n] of [['oneTwo', 3], ['oneThree', 4]] as const) {
+    it(`${tpl}：左大右小，右侧小图竖排等宽，大图高度等于右列总高`, () => {
+      const same: SketchInput[] = Array.from({ length: n }, (_, i) => ({ id: 'i' + i, aspect: 1.5 }))
+      const s = sketchLayout(tpl, same, W)
+      const [big, ...small] = s.items
+      // 大图在左、占约 2/3 栏宽
+      expect(big.image.x).toBeCloseTo(0, 6)
+      expect(big.image.w / W).toBeGreaterThan(0.58)
+      expect(big.image.w / W).toBeLessThan(0.72)
+      // 小图在右、同一列、等宽、竖排、间距统一
+      for (const it of small) {
+        expect(it.image.x).toBeCloseTo(small[0].image.x, 6)
+        expect(it.image.w).toBeCloseTo(small[0].image.w, 6)
+        expect(it.image.x).toBeGreaterThanOrEqual(right(big) + SKETCH_GAP_MM - 1e-6)
+      }
+      expect(right(small[0])).toBeCloseTo(W, 6)
+      small.slice(1).forEach((it, i) => {
+        expect(it.image.y - bottom(small[i])).toBeCloseTo(SKETCH_GAP_MM + sketchLabelStrip(W), 6)
+      })
+      // 纸面高 = 右列总高；大图不超出它（宽高比合适时底边正好相等，否则在框里等比缩小、顶端对齐）
+      expect(s.page.h).toBeCloseTo(bottom(small.at(-1)!), 6)
+      expect(bottom(big)).toBeLessThanOrEqual(s.page.h + 1e-6)
+    })
+  }
+
+  it('一大两小：宽高比合适时大图底边正好与右列底边对齐', () => {
+    const s = sketchLayout('oneTwo', [{ id: 'a', aspect: 1.5 }, { id: 'b', aspect: 1.5 }, { id: 'c', aspect: 1.5 }], W)
+    expect(bottom(s.items[0])).toBeCloseTo(bottom(s.items[2]), 6)
+  })
+
+  it('一大几小：宽高比悬殊时右列宽度被夹在 28%–40% 之内，大图等比缩进框里、不越界', () => {
+    const odd: SketchInput[] = [{ id: 'a', aspect: 0.4 }, { id: 'b', aspect: 3 }, { id: 'c', aspect: 3 }]
+    const s = sketchLayout('oneTwo', odd, W)
+    const [big, b] = s.items
+    expect(b.image.w / (W - SKETCH_GAP_MM)).toBeGreaterThanOrEqual(0.28 - 1e-9)
+    expect(b.image.w / (W - SKETCH_GAP_MM)).toBeLessThanOrEqual(0.4 + 1e-9)
+    expect(big.image.w / big.image.h).toBeCloseTo(0.4, 6)
+    expect(bottom(big)).toBeLessThanOrEqual(s.page.h + 1e-6)
   })
 
   it('标签在各图左上角外侧：同一条带里、与图左缘对齐、不压图', () => {
@@ -103,13 +167,6 @@ describe('layoutSketch：期刊组图的几何', () => {
       expect(it.labelAt.x).toBeCloseTo(it.image.x, 6)
       expect(it.labelAt.y + sketchLabelStrip(W)).toBeCloseTo(it.image.y, 6)
     }
-  })
-
-  it('一大几小：大图占满栏宽在上，其余在下一行', () => {
-    const s = sketchLayout('oneThree', four, W)
-    expect(s.items[0].image.w).toBeCloseTo(W, 6)
-    expect(new Set(s.items.slice(1).map((i) => i.image.y)).size).toBe(1)
-    expect(s.items[1].image.y).toBeGreaterThan(bottom(s.items[0]))
   })
 
   it('栏宽跟着走：单栏 85 与双栏 180 的行高按比例', () => {

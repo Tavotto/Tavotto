@@ -2,8 +2,8 @@
  * 「一键排版」示意图的几何（ADR 0199 修订「示意预览」）：纯函数，只算示意，**不写文档、不调用 `/api/pro/*`**。
  *
  * 免费用户点没解锁的「一键排版」时，原位浮层里用他自己画布上的图，按期刊组图的真实做法画一张静态示意：
- * 纸面就是目标栏宽（读画布页面宽度：单栏约 85 mm、双栏约 180 mm），各图**填满栏宽**、同一行等高（按各图原始宽高比
- * 求行高：行高 = (栏宽 − 间距总和) / Σ宽高比）、图间距统一 2 mm、整体高度由内容决定；子图序号在各图左上角外侧一条固定高的标签带里。
+ * 纸面就是目标栏宽（读画布页面宽度：单栏约 85 mm、双栏约 180 mm），各图**填满栏宽**；一行排完的模板同一行等高
+ * （行高 = (栏宽 − 间距总和) / Σ宽高比）；「一大几小」左大右小、大图高度等于右侧一列小图总高；「2 × 2」两列等宽、列缝对齐；图间距统一 2 mm、整体高度由内容决定；子图序号在各图左上角外侧一条固定高的标签带里。
  * 这不是 Pro 的求解：没有跨图对齐轴线、没有按规范改字号。授权判断仍只在后端两处（ADR 0199 §九），
  * 这个文件里没有、也不许出现任何权益判断。
  */
@@ -117,16 +117,48 @@ export function sketchLayout(
       for (const i of all) y += full(i, y) + (i < n - 1 ? g : 0)
       break
     case 'oneTwo':
-    case 'oneThree':
-      y += full(0, y) + g
-      y += row(all.slice(1), y)
+    case 'oneThree': {
+      // 左大右小：大图约占栏宽 2/3，右侧小图竖排、等宽；大图高度 = 右侧一列的总高（含标签带与间距）
+      const k = n - 1
+      const rest = all.slice(1)
+      const inv = rest.reduce((acc, i) => acc + 1 / safeAspect(list[i].aspect), 0)
+      const a0 = safeAspect(list[0].aspect)
+      const avail = W - g
+      // 令大图（宽 avail − ws，高 = 宽 / a0）正好与右列等高解出 ws；落在 [28%, 40%] 之外就夹回去（大图在框里等比缩放）
+      const solved = (avail / a0 - (k - 1) * (s + g)) / (1 / a0 + inv)
+      const ws = Math.min(Math.max(solved, 0.28 * avail), 0.4 * avail)
+      const wb = avail - ws
+      let yy = y
+      for (const i of rest) {
+        const h = ws / safeAspect(list[i].aspect)
+        put(i, wb + g, yy, ws, h)
+        yy += s + h + g
+      }
+      const right = yy - g - y
+      const boxH = Math.max(right - s, 1)
+      const bw = Math.min(wb, boxH * a0)
+      put(0, 0, y, bw, bw / a0)
+      y += Math.max(right, s + bw / a0)
       break
-    case 'grid22':
-      y += row([0, 1], y) + g
-      y += row([2, 3], y)
+    }
+    case 'grid22': {
+      // 等列宽：两列同宽、列缝上下对齐；每格图按自身比例放入列宽、左上对齐，同一行取最高者为行高
+      const cw = (W - g) / 2
+      for (const r of [[0, 1], [2, 3]]) {
+        let rowH = 0
+        r.forEach((i, c) => {
+          const h = cw / safeAspect(list[i].aspect)
+          put(i, c * (cw + g), y, cw, h)
+          rowH = Math.max(rowH, h)
+        })
+        y += s + rowH + (r[0] === 0 ? g : 0)
+      }
       break
+    }
     default: // side / row3 / row4：一行排完
       y += row(all, y)
   }
+  // 一大几小是先排右列、后排大图：按图的顺序（= 序号顺序）还原
+  items.sort((p, q) => p.label.localeCompare(q.label))
   return { page: { w: W, h: y }, template: tpl, labelStrip: s, items }
 }
