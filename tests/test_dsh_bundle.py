@@ -315,6 +315,11 @@ def test_install_line_is_published_where_the_matrix_says():
     还没带 bundle，指南与插件（技能）里一行都不许有，
     规格只在待发说明里。"""
     expected = f'dsh plugin --profile {brand.DSH_DEFAULT_PROFILE} add "{brand.DSH_PLUGIN_SPEC}"'
+    # PowerShell 把不带空格的参数不加引号交给 dsh.cmd，`&` 在 cmd 里被截断（#1537，Lab 实测）：
+    # 指南另给一行外单引号、内双引号的写法，同样整行由品牌常量拼出
+    expected_pwsh = (
+        f"dsh plugin --profile {brand.DSH_DEFAULT_PROFILE} add '\"{brand.DSH_PLUGIN_SPEC}\"'"
+    )
     matrix = json.loads((ROOT / "docs" / "support-matrix.json").read_text(encoding="utf-8"))
     (host,) = [h for h in matrix["mcp_hosts"]["hosts"] if h["id"] == "dsh"]
     lines = [
@@ -323,7 +328,7 @@ def test_install_line_is_published_where_the_matrix_says():
     ]
     found = [ln for ln in lines if ln.startswith("dsh plugin ")]
     if host["status"] == "beta":
-        assert found == [expected]
+        assert found == [expected, expected_pwsh]
     else:
         assert found == []
         pending = _pending_notes_text()

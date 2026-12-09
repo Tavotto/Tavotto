@@ -326,6 +326,31 @@ describe('运行 / 取消 / 结果', () => {
     ).toBe(false)
   })
 
+  it('用户代码异常（QA 1207 P1-4）：归「需要修复」、不出换环境的恢复建议，状态行第一句是异常 + 行号，详情里没有引擎帧', async () => {
+    mockRegistry.mockResolvedValue(view([entry({ script: 'fig8_broken.py' })]))
+    mockProbe.mockResolvedValue({
+      ...ok([]),
+      registered: false,
+      error: {
+        code: 'script_probe_failed',
+        message: '入口 __main__ 试运行失败：脚本执行失败: NameError: x（第 7 行）',
+        params: { entry: '__main__', reason: '脚本执行失败: NameError: x（第 7 行）\nTraceback', worker_code: 'script_error' },
+        traceback:
+          'Traceback (most recent call last):\n  File "/home/u/tavotto/src/tavotto/engine/worker.py", line 2961, in ensure_built\n    self.build(timings)\n' +
+          '  File "/proj/fig8_broken.py", line 7, in <module>\n    y = undefined_variable + 1\nNameError: name \'undefined_variable\' is not defined\n',
+      },
+    })
+    await mount()
+    await act(async () => runButton().click())
+    await flush()
+    expect(host.querySelector('[data-script-group="needsFix"]')).toBeTruthy()
+    expect(host.querySelector('[data-script-group="needsEnv"]')).toBeNull()
+    expect(host.querySelector('[data-script-recovery]')).toBeNull()
+    const note = host.querySelector<HTMLElement>('[data-script-note]')!
+    expect(note.textContent).toBe("NameError: name 'undefined_variable' is not defined（第 7 行）")
+    expect(host.textContent).not.toContain('worker.py')
+  })
+
   it('系统专属模块缺失：旧试运行入口也不给换环境的恢复建议', async () => {
     mockRegistry.mockResolvedValue(view([entry({ script: 'show.py' })]))
     mockProbe.mockResolvedValue({

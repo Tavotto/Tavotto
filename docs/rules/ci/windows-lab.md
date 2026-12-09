@@ -68,6 +68,17 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   有就 `failed`（量的是出站连接，不是日志里的路由名）。结果：每个场景 `captured`（每张图是存在的 PNG）/ `unavailable`（被验提交没有这个功能，例如还没合入的 `ranking_dots`，如实写缺什么）/ `failed`（停在哪一步）；
   全部 captured 才是 `passed`，有失败是 `failed`，没失败但有 `unavailable` 是 `skipped`，驱动没出报告是 `error`。浅 / 深色靠浏览器的 `prefers-color-scheme` 仿真，不是系统主题切换。
   它**不是**真窗口验收：Edge 无头页面不是 WebView2 / 桌面壳，真窗口行为仍走 `desktop-window` / `desktop-native`。
+- `e2e-exe`（打包产物上的 Playwright）：在 Lab 上复现「只在 Windows 安装包里才有」的界面问题。对象是 CI `windows-exe-smoke` **第 1 片**上传的 artifact `windows-exe-dist-shard1`
+  （冻结的 `dist/Tavotto`，含内置 runtime；merge_group / `full-ci` 的 run 才有，保留 5 天），Mac 端 `winlab admin stage-e2e-package --run <CI run id>` 取下、打成
+  `tavotto-e2e-<提交>-r<run>.zip`（根上带 `tavotto-e2e-meta.json` 记构建提交）、核散列后经管理员 scp 进 `cache\packages\`（与安装包同一条通道，Lab 端执行前再核）。
+  参数全是闭集：`--package`（只收 `E2E_PACKAGE_RE`）、`--mode` = Playwright project（`E2E_PROJECTS`，与 `web/playwright.config.ts` 对拍）、`--tests` = `<name>.spec.ts`（最多 12 个、不含路径）、
+  `--shard N/M`、`--repeat-each 1..20`，没有任何自由选项 / 路径的透传。执行器只做：解包（解到 `cache\e2e-exe\<散列前 10 位>\`，同包只解一次、只留最近 2 份；路径要短，`LongPathsEnabled=0`）→
+  `pnpm install --frozen-lockfile`（检出里没有 node_modules 才装）→ `scripts/build_mcp_widget.py`（mcp-canvas 要读的画布产物，CI 同样在 e2e 前构建）→ `playwright install <chromium|webkit>`（装进 `cache\ms-playwright`，**直连 npmmirror 镜像**，Lab 取不到 cdn.playwright.dev 的大文件）→
+  用被验提交的 `web/e2e` 对 `TAVOTTO_EXE` / `TAVOTTO_PYTHON`（包内 runtime）跑 `playwright test`。**与 CI 的两处有意不同**：`--retries=0`（CI 有 1 次重试；这里要看抖动，抖动按失败报）、
+  reporter 显式 `list,json`（不写 html 报告）。`TAVOTTO_WORKER_PYTHON` 不设，不设任何模型 key——e2e 只用产品里的假数据；`SOURCE_ONLY` 的 spec（要源码形态的假模型入口）与 CI 一样不列入。
+  结果：`counts`（expected / unexpected / flaky / skipped）、`failures`（project、文件、标题、去 ANSI 的错误信息、附件路径）；有失败或抖动 = `failed`，一条没跑 / 没报告 / 超时 = `error`，
+  有 skip = `skipped`，全过才是 `passed`。失败用例的 trace / 截图 / error-context（不含 video，≤ 48 MB）打成证据里的 `e2e-failures.zip`，`winlab shot --id <run> --name e2e-failures.zip --out <本机路径>` 取回
+  （`shot` 只认 PNG 与这一个固定文件名）。**包与 spec 要同源**：`--ref` 指向包的构建提交（报告的 `package_commit` 与 `commit` 不同会写进 `notes`）。
 - 结果用 ADR 0131 的闭集，**任何非 passed 都不聚合成 passed**：skip 让结论降为 `skipped`；
   前置不满足（venv 缺、代理入口不在、宿主未登录）是 `environment_unavailable`。
   对外的验收表映射为：passed → PASS、failed / error → FAIL、environment_unavailable → BLOCKED、

@@ -15,7 +15,7 @@ order: 10
 
 CI 按**发生时机**分工（`.github/workflows/ci.yml` 抬头有全图，2026-08-25
 Merge Queue 定版）：PR = 快速反馈（python-lint / invariants / backend-fast /
-frontend / workerd / vecops / **desktop-shell** / compat-smoke / CodeQL）；merge_group = 完整合并资格的唯一常规执行
+frontend / frontend-test / workerd / vecops / **desktop-shell** / compat-smoke / CodeQL）；merge_group = 完整合并资格的唯一常规执行
 点（backend-platforms / package ×3 / 两个真产物冒烟，Merge Queue 对「最新
 main + 前序 PR + 当前 PR」的组合提交验证）；`full-ci` 标签 = 在 PR 自己的
 SHA 上提前跑全套；push main = 轻量落地审计（main-landing-audit，不重复打
@@ -37,7 +37,7 @@ codeql.yml 的 `cancel-in-progress` **只对 PR 开**：merge_group 候选与 ma
 
 **docs-only 快车道（`docs-scope` job，2026-10-31）。** 只改 `docs/release-notes/**.md`（**不含**
 `UNRELEASED.md` 与 `unreleased/` 片段目录：`test_claude_plugin.py` / `test_dsh_bundle.py` / `test_install_commands_from_brand.py` 读它们；只此一条，不扩到整个
-`docs/`）的 PR 与队列候选不再跑 invariants / backend-fast / frontend / plugin-candidate / workerd / vecops /
+`docs/`）的 PR 与队列候选不再跑 invariants / backend-fast / frontend / frontend-test / plugin-candidate / workerd / vecops /
 desktop-shell / compat-smoke 和五个重型资格；python-lint / cla-check / release-note-gate / `docs-scope`
 照跑，`docs-scope` 在 docs-only 时另跑 `tests/test_docs_references.py`（发行说明相对链接）。
 **Gate 怎么有据地接受这些 skipped**（CI01 §4 ① 说的「前置 filter + 短路会让 Gate 判红」的解法）：
@@ -195,6 +195,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 只在 integration gate 里（2026-11-17，#1991）；2026-11-23 `invariants` 跑到 30 分 17 秒被取消（上限 30 分钟），
 把无关的 #2130 踢出队列，前后几轮绿的合并组里它也跑了 29 分 41 秒、29 分 56 秒。看护：只靠人记。
 2026-12-05 再犯：打开海外审阅线路的 PR 在合并组只看了 job 列表——失败的那条腿自己也显示 cancelled，当成「整轮被取消、原因不明」重排一次，同一条 posix-e2e 真红又踢一次（#2609）；integration gate 的 `root_failures` 一直写着 `posix-e2e (5/5)`。
+2026-12-07 再犯：纯文档 PR 的合并组按 job 结论数成「72 成功、16 取消、0 失败」，报成整组被取消；integration gate 的 `root_failures` 写着 Windows 后端分片 pytest 真红（读到空 pidfile 的竞态），其余是快速失败连带（#2622）。
 - **平台故障残局三步：gate 卡住整轮 rerun，PR 无检查推空提交，超时或分支保护踢出而自身 CI 绿、head 未变的按原 head 重排一次，同因再踢才查（错题本 L-159 升级，2026-11-27）。**
   合并组单独 rerun 带 needs 的 gate job 会 startup_failure；PR 上「no checks reported」是事件被吞。为什么：照这三步把一批 14 个 PR 一夜合完（#1857、#1864、#1866）；
   11-21 CLA 判定按合并前缀控预算报 budget_deferred 整组红，等前序合入后原样重排（#2064）；2026-11-25 组 CI 全绿、5 秒后合入被分支保护拒，同秒四个组一起被重建，原样重排一次过（#2207）。看护：只靠人记。

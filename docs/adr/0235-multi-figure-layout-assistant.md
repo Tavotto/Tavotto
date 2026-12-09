@@ -168,6 +168,15 @@
 - 前端 `runQuickLayoutArrange(scope, intent)` = 一键排版同一条链路（一次 commit、自动检查点、「已排好 · 撤销」胶囊）；没有 `quick-layout` 授权时不发请求，回合只留建议。
 - **未做**：排完后一句交代顺序 / 理由（`rationale` 目前只在回答文字里）、整张画布图片（读图）——留给下一轮，见交回的待办。
 
+### 第 4 期实施记录（2026-12-08）
+
+- 插件工具 `tavotto_layout_arrange_plan`（只算不写，回复述 `echo` 与 `echo_digest`）/ `tavotto_layout_arrange_apply`（带回 `intent`、`base_revision`、`echo_digest` 才写，回 `undo_token`，撤销就是 `tavotto_layout_annotate_undo`）。没有 `quick-layout` 授权在求解之前就回结构化 `pro_required`（不是错误、不起 worker、一个字不写）；意图先经 `layoutintent.check`，不合规整份不用（`bad_intent`）。
+- 引擎 `layoutarrangeapply`：意图（短号 → 对象 id）随请求交给一键排版的同一个 `quicklayout.plan`（档 1 / 档 2 由组件版本决定）；`apply_plan_to_canvas` 与前端 `applyPlanToDoc` 是**严格同源对**，共用黄金向量 `tests/golden/layout_arrange_apply_vectors.json`（已登记 `docs/rules/repo/same-origin-pairs.md`）。写入走 `layoutannotate.write_canvas`（同一把文档锁、修订号闸、撤销留存）。
+- 与桌面的差别（有意）：插件写的是单张画布，所以不注销 `style.owned`、不写网格记忆（都在画布之外，桌面打开后按位置自行核对）；固定 `canvas: keep`、`fix_spec: false`（只排版，不顺手改字体字号）；页面只在放不下时才变，**变了桌面就不能三方合并**（画布其余键必须不变），那时回到另存 / 覆盖的老路。
+- 桌面开着同一份排版：`agent_additions` 把这次写入当一次 Agent 写入报出（图的位置 / 尺寸 / 覆盖是 `changed`，新标签是 `added`），前端 `agentMerge` 按字段三方合并，桌面碰过位置的那张图整份不并。
+- 工具描述预算没动（9000），细则在 `references/layout-annotate.md`；遥测走 `other` 桶，不升同意版本。
+- **未做**：真组件联调（授权后的求解 / 写入 / 撤销只用桩验证，真 stdio 测试覆盖列表、无授权与用法错误）；tavotto-pro 的 `golden_quicklayout.json` 在私有仓库，本仓库没有拷贝，黄金向量是自己造的；整张画布读图。
+
 ### 九、数据含义
 
 维护者 2026-12-07「数据含义给模型」：多图调用带上 ADR 0219 §九 的那份数据含义（变量名、单位、点数、是否经脚本缩放），作为每张图 `meaning`。**出口仍只有这一个**：

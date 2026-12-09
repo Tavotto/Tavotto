@@ -547,6 +547,7 @@ NO_NEXT: dict[str, str] = {
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",
     "layout_story_unavailable": "装着的 Tavotto 还没有多图排版摘要，要用户升级后新开会话。",
+    "layout_arrange_unavailable": "装着的 Tavotto 还不能直接排多图版面，要用户升级后新开会话。",
     # 参数 / 协议形状：error 文案已指出哪项不对，没有一个固定的正确值可抄
     "bad_arguments": "参数组合或取值不对，error 已指出是哪一项；没有固定的正确值可抄。",
     "bad_format": "导出格式名不在支持集合里，error 列出了支持的格式；由调用方按需选。",
@@ -588,6 +589,7 @@ NO_NEXT: dict[str, str] = {
     "review_too_large": "画面压缩后仍超过上传上限，重试也不会变。",
     "review_render_failed": "这张图出图失败，原因在 error；回脚本修好再发。",
     "review_client_error": "客户端或签名出错，重试也不会变，请用户在桌面里试。",
+    "review_signing_unavailable": "引擎的 Python 缺 PyNaCl，重试也不会变：把 error 里的办法转告用户。",
     "workdir_mode_invalid": "workdir 取值不对，error 列出了可选值，按需改即可。",
 }
 

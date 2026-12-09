@@ -18,6 +18,7 @@
     python3 scripts/winlab/winlab.py admin bootstrap [--with-build-tools]
     python3 scripts/winlab/winlab.py admin deploy-agent
     python3 scripts/winlab/winlab.py admin proxy-install
+    python3 scripts/winlab/winlab.py admin stage-e2e-package --run CI_RUN_ID   # e2e-exe 要的打包产物（CI 的 windows-exe-dist）
 
 连接参数只在 `~/.ssh/config`；代理凭据只在 `~/.config/tavotto-winlab/proxy.json`（0600），
 渲染出的配置直接进服务器的 `C:\\TavottoLab\\secrets\\`，本机不留副本，也不打印。
@@ -488,15 +489,104 @@ def _stored_key(path: Path) -> str | None:
         return None
 
 
+#: e2e-exe 的打包产物：CI windows-exe-smoke 第 1 片上传的 artifact 名（ci.yml 与 tests/test_winlab.py 对拍）
+E2E_ARTIFACT_NAME = "windows-exe-dist-shard1"
+E2E_STAGE_DIR_ENV = "TAVOTTO_WINLAB_E2E_DIR"
+
+
+def build_e2e_package(src: Path, commit: str, run_id: str, out_dir: Path) -> Path:
+    """把 `dist/Tavotto` 的内容打成 `tavotto-e2e-<提交前 12 位>-r<run>.zip`：顶层目录 `Tavotto/`，另在根上放
+    `tavotto-e2e-meta.json`（构建提交、CI run id）。压缩级别 1：链路窄（约 12 Mbps），体积比速度重要。"""
+    import zipfile
+
+    if not (src / "Tavotto.exe").is_file():
+        raise SystemExit(f"{src} has no Tavotto.exe (not a dist/Tavotto tree)")
+    name = f"tavotto-e2e-{commit[:12]}-r{run_id}.zip"
+    if not lab_agent.E2E_PACKAGE_RE.fullmatch(name):
+        raise SystemExit(f"bad package name {name!r}")
+    zpath = out_dir / name
+    meta = json.dumps({"commit": commit, "run_id": run_id}, ensure_ascii=False)
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+        zf.writestr("tavotto-e2e-meta.json", meta)
+        for f in sorted(p for p in src.rglob("*") if p.is_file() and not p.is_symlink()):
+            zf.write(f, "Tavotto/" + f.relative_to(src).as_posix())
+    return zpath
+
+
+def admin_stage_e2e_package(run_id: str, src_dir: str | None) -> int:
+    """Mac 端：取 CI run 的 `windows-exe-dist` artifact（或 --dir 给本机已有的 dist/Tavotto）→ 打 zip → 核散列 →
+    管理员 scp 进 Lab 的 cache\\packages\\（连同 .sha256；Lab 端执行前再核一次）。只送包，不改 Lab 的任何配置。"""
+    if not re.fullmatch(r"\d{6,14}", run_id):
+        print("bad --run (a numeric GitHub Actions run id)", file=sys.stderr)
+        return 2
+    info = subprocess.run(
+        ["gh", "run", "view", run_id, "--json", "headSha,conclusion,event,status"],
+        capture_output=True,
+        text=True,
+    )
+    if info.returncode != 0:
+        print(f"gh run view failed: {info.stderr.strip()[-300:]}", file=sys.stderr)
+        return 1
+    meta = json.loads(info.stdout)
+    commit = meta.get("headSha") or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        print("run has no head sha", file=sys.stderr)
+        return 1
+    # 包里是这个提交编出来的可执行文件，Lab 会照跑：与 prepare 同一道可信度检查（已在 main 上，或全是本机维护者的提交），
+    # 别人的 PR / 未合入的合并组提交一律不送进常驻 Lab
+    subprocess.run(["git", "-C", str(ROOT), "fetch", "-q", "origin", commit], capture_output=True)
+    resolve_trusted(commit)
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        if src_dir:
+            src = Path(src_dir).expanduser()
+        else:
+            src = tdp / "dist"
+            dl = subprocess.run(
+                ["gh", "run", "download", run_id, "-n", E2E_ARTIFACT_NAME, "-D", str(src)],
+                capture_output=True,
+                text=True,
+            )
+            if dl.returncode != 0:
+                print(
+                    f"no {E2E_ARTIFACT_NAME} artifact on run {run_id} (only windows-exe-smoke shard 1 "
+                    f"of merge_group / full-ci runs uploads it): {dl.stderr.strip()[-300:]}",
+                    file=sys.stderr,
+                )
+                return 1
+        zpath = build_e2e_package(src, commit, run_id, tdp)
+        digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
+        shaf = tdp / (zpath.name + ".sha256")
+        shaf.write_text(digest + "\n", encoding="ascii")
+        size = zpath.stat().st_size
+        print(
+            json.dumps(
+                {"package": zpath.name, "bytes": size, "sha256": digest, "commit": commit},
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
+        remote = "C:\\TavottoLab\\cache\\packages\\"
+        t0 = time.monotonic()
+        admin_scp(zpath, remote + zpath.name)
+        admin_scp(shaf, remote + shaf.name)
+        print(
+            json.dumps({"staged": zpath.name, "upload_s": round(time.monotonic() - t0, 1)}),
+            flush=True,
+        )
+    return 0
+
+
 def cmd_shot(run_id: str, name: str, out: Path) -> int:
-    """`agent shot` 的 Mac 端：解 base64、核散列后写到本机文件（0600），只打印路径与散列。"""
+    """`agent shot` 的 Mac 端：解 base64、核散列后写到本机文件（0600），只打印路径与散列。
+    名字是截图 PNG，或 e2e-exe 的 `e2e-failures.zip`（失败用例的 trace / 截图）。"""
     import base64
 
     rc, rep = remote_json(["shot", "--id", run_id, "--name", name])
     if rep.get("result") != "passed":
         print(json.dumps({k: rep.get(k) for k in ("result", "summary")}), file=sys.stderr)
         return rc or 1
-    data = base64.b64decode(rep["png_b64"])
+    data = base64.b64decode(rep["png_b64"])  # 字段名沿用；zip 也走这里
     if hashlib.sha256(data).hexdigest() != rep["sha256"]:
         print("sha256 mismatch", file=sys.stderr)
         return 1
@@ -1003,6 +1093,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosted-smoke：keygen | run；hosts-live：claude-code | codex-cli | …；fix-compat：baseline | A；desktop-live：vscode-claude | cursor-claude | trae-claude",
     )
+    t.add_argument(
+        "--repeat-each", dest="repeat_each", type=int, help="e2e-exe：每条用例重复 N 次（1..20）"
+    )
     t.add_argument("--ref", help="先 prepare 到这个提交（经可信度检查）")
     n = sub.add_parser("network")
     n.add_argument("--mode", default="all", choices=["all", *lab_agent.NETWORK_MODES])
@@ -1037,6 +1130,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--with-build-tools", action="store_true")
     asub.add_parser("deploy-agent")
     asub.add_parser("proxy-install")
+    se = asub.add_parser(
+        "stage-e2e-package",
+        help="e2e-exe 用：取 CI run 的 windows-exe-dist 打 zip、核散列、送进 cache\\packages\\",
+    )
+    se.add_argument(
+        "--run", required=True, help="GitHub Actions run id（windows-exe-smoke 第 1 片上传）"
+    )
+    se.add_argument("--dir", help="改用本机已有的 dist/Tavotto 目录（不下载 artifact）")
     asub.add_parser(
         "gui-setup",
         help="交互会话：tavotto-lab 自动登录 + 不锁屏 + WebView2 调试端口策略（之后需重启）",
@@ -1087,7 +1188,7 @@ def main(argv: list[str] | None = None) -> int:
         task = lab_agent.TASKS[ns.task]
         network = ns.network or task.networks[0]
         err = lab_agent.validate_test_args(
-            task, ns.tests, ns.shard, network, ns.package, ns.frm, ns.mode
+            task, ns.tests, ns.shard, network, ns.package, ns.frm, ns.mode, ns.repeat_each
         )
         if err:
             print(err, file=sys.stderr)
@@ -1112,6 +1213,8 @@ def main(argv: list[str] | None = None) -> int:
             argv += ["--from", ns.frm]
         if ns.mode:
             argv += ["--mode", ns.mode]
+        if ns.repeat_each is not None:
+            argv += ["--repeat-each", str(ns.repeat_each)]
         return show(*remote_json(argv, stdin=stdin))
     if ns.verb == "secret-init":
         return secret_init(ns.provider, ns.ondisk)
@@ -1120,6 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
             return admin_bootstrap(ns.with_build_tools)
         if ns.admin_verb == "deploy-agent":
             return admin_deploy_agent()
+        if ns.admin_verb == "stage-e2e-package":
+            return admin_stage_e2e_package(ns.run, ns.dir)
         if ns.admin_verb == "gui-setup":
             return admin_gui_setup()
         if ns.admin_verb == "snapshot":

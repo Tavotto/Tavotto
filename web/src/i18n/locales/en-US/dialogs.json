@@ -232,6 +232,7 @@
     "redrawBitmapsKept": "{{files}} didn't redraw to match the original, so the original files are exported this time.",
     "redrawBitmapsKeptHint": "{{files}} didn't redraw to match the original, so the original files are exported this time. To switch, select one on the canvas and choose Redraw with script on its badge to compare.",
     "routeNeedsScript": "These figures carry edits but their scripts can’t be found, so a canvas export can’t draw them: {{files}}. Restore the scripts or undo the edits first.",
+    "svgNeedsRun": "Before exporting SVG, make sure the scripts of these figures have been run: {{files}}.",
     "showInFolder": "Show in folder",
     "finish": "Done",
     "cancelExport": "Cancel export",
@@ -262,7 +263,9 @@
     "epsUnavailable": {
       "canvas_scope": "EPS only supports exporting a single figure: export from single-figure editing, or choose “Each figure separately”.",
       "figure_not_ready": "EPS isn’t available for this figure yet: it has to be redrawn by its script. Run the figure’s script first, then export again.",
-      "no_script": "This figure has no script to re-run. EPS can only come from the script."
+      "no_figure": "Select a figure to export first. EPS can only come from the script.",
+      "no_script": "This figure has no script to re-run. EPS can only come from the script.",
+      "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
     "signoffReady": "Exported · {{formats}}",
@@ -3132,7 +3135,8 @@
       "network": "Can't reach the review service. Check your network and retry.",
       "server": "The review service had a problem. Try again later.",
       "client_error": "That didn't work. Try again.",
-      "render_failed": "The picture couldn't be generated. Try again."
+      "render_failed": "The picture couldn't be generated. Try again.",
+      "source_differs": "The figure file no longer matches the script's output."
     },
     "retry": "Retry",
     "picker": {

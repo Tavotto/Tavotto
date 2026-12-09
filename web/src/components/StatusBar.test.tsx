@@ -151,3 +151,41 @@ describe('NotificationRail 让开覆盖层的属性栏', () => {
     expect(railRight(true)).toBe('')
   })
 })
+
+describe('NotificationRail 让开右下角的准备卡 / 角标（QA 1207 P2-1）', () => {
+  it('角标在场：轨的右边界收到角标左边；角标消失后恢复', async () => {
+    const orig = Element.prototype.getBoundingClientRect
+    const rect = (l: number, t: number, r: number, b: number) =>
+      ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t, toJSON: () => ({}) }) as DOMRect
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute('data-prep-pill')) return rect(825, 755, 1060, 790)
+      if (this.hasAttribute('data-notification-rail')) return rect(364, 700, 1072, 850)
+      return orig.call(this)
+    }
+    // jsdom 没有布局：offsetParent 恒为 null，这里让轨的「所在列」就是 body 里这个 wrapper
+    const col = document.createElement('div')
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => col })
+    col.getBoundingClientRect = () => rect(364, 44, 1072, 854)
+    document.body.appendChild(col)
+    const pill = document.createElement('div')
+    pill.setAttribute('data-prep-pill', '')
+    document.body.appendChild(pill)
+    try {
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      act(() => root.render(<TooltipProvider><NotificationRail besideInspector /></TooltipProvider>))
+      const rail = container.querySelector<HTMLElement>('[data-notification-rail]')!
+      expect(rail.style.right).toBe(`${1072 - 825 + 8}px`)
+      await act(async () => pill.remove())
+      expect(rail.style.right).toBe('')
+    } finally {
+      Element.prototype.getBoundingClientRect = orig
+      // @ts-expect-error 还原 jsdom 的原型属性
+      delete HTMLElement.prototype.offsetParent
+      pill.remove()
+      col.remove()
+    }
+  })
+})
+

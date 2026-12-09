@@ -6,8 +6,7 @@ Tavotto — 论文多面板图可视化排版工具
 拖拽 / 缩放 / 对齐 / 加标注，最终导出出版级 PNG（可选 DPI）和真矢量 PDF。
 
 用法:
-    tavotto [--figures 图目录] [--port 5089]      # 装成包后
-    ./run.sh [同上]                                # 源码树
+    tavotto [--figures 图目录] [--port 5089] [--no-browser]
 """
 
 from __future__ import annotations
@@ -182,6 +181,7 @@ from .engine import (
     patchspec as engine_patchspec,
     pathignore as engine_pathignore,
     perfprobe as engine_perfprobe,
+    planbaseline as engine_planbaseline,
     pool as engine_pool,
     preparation as engine_preparation,
     prepsession as engine_prepsession,
@@ -817,6 +817,16 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
                 entry["stem"] = panel_stem
             if info is not None:  # 可参数化面板：有产出它的 matplotlib 脚本
                 entry.update(script=info["script"], cost=info["cost"])
+            # 写回会一并覆盖的同名另一后缀（`_write_source_files` 按磁盘选 `WRITE_BACK_EXT`）：被同名 PDF 让位
+            # 隐藏的 PNG 不进素材清单，前端的确认框只能靠这一项知道它在（Codex #2665）。只在确有时才发
+            if p.suffix.lower() in WRITE_BACK_EXT:
+                twins = [
+                    t.name
+                    for t in (p.with_suffix(ext) for ext in WRITE_BACK_EXT)
+                    if t != p and t.exists()
+                ]
+                if twins:
+                    entry["write_back_twins"] = twins
                 baseline_v = _baseline_version(panel_stem, baked)
                 if baseline_v and baseline_v["patches"]:
                     entry["baked_overrides"] = baseline_v["patches"]
@@ -4528,7 +4538,10 @@ def _export_produce_original_annotated(
         {src.figure_id}
         if src.figure_origin is not None
         or (
-            engine_exportroute.original_rerender(req.formats)
+            (
+                engine_exportroute.original_rerender(req.formats)
+                or src.figure_id in job.rerender_sources
+            )
             and Path(src.figure_id).suffix.lower() not in SVG_EXT
             and _has_runnable_script(src.figure_id)
         )
@@ -5039,6 +5052,9 @@ def _export_produce_chart_original(job, src, req, tmp_dir: Path):
                     else fmt in (engine_exportreq.FORMAT_PDF, engine_exportreq.FORMAT_EPS),
                     basis=basis,
                     manifest=manifest,
+                    background=_honoured_background(req, fmt)
+                    if fmt in engine_exportreq.RASTER_FORMATS
+                    else None,
                 )
             )
         except (_SceneEPSError, engine_pool.WorkerError) as exc:
@@ -5165,6 +5181,9 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
                         vector=fmt == engine_exportreq.FORMAT_PDF,
                         basis=convert,
                         manifest=manifest,
+                        background=_honoured_background(req, fmt)
+                        if fmt != engine_exportreq.FORMAT_PDF
+                        else None,
                     )
                 )
             except Exception as exc:  # noqa: BLE001 -- other formats remain deliverable
@@ -5294,7 +5313,8 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     )
     frozen = None
     try_live = execution_source or (
-        _original_rerender(req.formats) and _has_runnable_script(src.figure_id)
+        (_original_rerender(req.formats) or src.figure_id in job.rerender_sources)
+        and _has_runnable_script(src.figure_id)
     )
     if try_live:
         from .rendercore import sources as rc_sources
@@ -5453,7 +5473,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
-                            error_code="svg_source_unsupported",
+                            # 有可重新运行的脚本、只是本次会话还没跑出快照：让人先运行脚本；
+                            # 「请改用 PDF」的 svg_source_unsupported 只属于真正没有脚本的来源
+                            error_code="svg_snapshot_missing"
+                            if _has_runnable_script(src.figure_id)
+                            else "svg_source_unsupported",
                             error_params={"id": src.figure_id},
                         )
                     )
@@ -5507,6 +5531,10 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         height_mm=page_mm_override[1] if page_mm_override else src.h_mm,
                         vector=False,
                         manifest=disk_source,
+                        # 位图源出来的就是那张图本身（PNG 逐字节复制、其它只转码）：透明请求没有生效
+                        background=engine_exportjob.BG_AS_SOURCE
+                        if raster_source
+                        else _honoured_background(req, fmt),
                     )
                 )
         except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
@@ -5771,6 +5799,17 @@ def _export_produce_rendercore(
     from .rendercore import facade as rc_facade, job as rc_job, sources as rc_sources
 
     dpi = job.request.ppi or engine_exportreq.PPI_DEFAULT
+    if job.rerender_sources and job.request.canvas is not None:
+        # 外部审阅出排版图、用户选了「按脚本当前输出」的面板：现画、不取磁盘上的旧图（见 `ExportJob.rerender_sources`）
+        rerender_ids = frozenset(rerender_ids) | frozenset(
+            str(o["id"])
+            for o in job.request.canvas.objects
+            if o.get("type") == "panel"
+            and isinstance(o.get("id"), str)
+            and o["id"] in job.rerender_sources
+            and Path(o["id"]).suffix.lower() not in SVG_EXT
+            and _has_runnable_script(o["id"])
+        )
 
     class _StaticInProject:
         """项目根在**第一个面板**要解析时才问（`require_project()`）：只有文字 / 形状的画布不需要
@@ -5915,6 +5954,11 @@ def _export_produce_rendercore(
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
+    # 页面底整体由 RenderPlan 的 background 决定：PDF / PNG / TIFF / SVG 一致
+    transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
+    for item in produced:
+        if transparent and item.tmp_path is not None and item.error_code is None:
+            item.background = engine_exportjob.BG_PAGE_TRANSPARENT
     return _note_scripted_raster(produced, _scripted_raster_panels(job.request))
 
 
@@ -6375,6 +6419,42 @@ def _verified_windows_r_source(
     return replay if archive is None else replace(replay, pdf=archive["pdf"])
 
 
+def _honoured_background(req, fmt: str) -> str | None:
+    """栅格化真的带了 `transparent=` 的那几处：请求透明时记 `page_transparent`，否则不声明。"""
+    if req.background == engine_exportreq.BACKGROUND_TRANSPARENT and fmt in (
+        engine_exportreq.RASTER_FORMATS
+    ):
+        return engine_exportjob.BG_PAGE_TRANSPARENT
+    return None
+
+
+def _style_check_delivery(request, files: list[dict]) -> dict:
+    """报告里「实际交付了什么」那几项：只认真正落盘的文件，不照抄请求。
+
+    * `formats`：实际交付的格式（按请求顺序）；`failed_formats`：请求了但没交付的。
+    * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
+      （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
+      图内容透明；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
+      PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
+    """
+    delivered = {f["format"] for f in files}
+    formats = [f for f in request.formats if f in delivered]
+    failed = [f for f in request.formats if f not in delivered]
+    requested = request.background
+    if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
+        effective = requested
+    elif any(f.get("background") == engine_exportjob.BG_PAGE_TRANSPARENT for f in files):
+        effective = "page_transparent"
+    else:
+        effective = "as_source"
+    return {
+        "formats": formats,
+        "failed_formats": failed,
+        "background": effective,
+        "background_requested": requested,
+    }
+
+
 def _style_check_report(spec: dict):
     """样式检查报告的生成器（`include_style_check_report` 打开时才被调用）。
 
@@ -6397,6 +6477,12 @@ def _style_check_report(spec: dict):
                 "px": [o.width_px, o.height_px] if o.width_px and o.height_px else None,
                 "mm": [o.width_mm, o.height_mm] if o.width_mm and o.height_mm else None,
                 "vector": o.vector,
+                "background": o.background
+                or (
+                    engine_exportreq.BACKGROUND_WHITE
+                    if job.request.background != engine_exportreq.BACKGROUND_TRANSPARENT
+                    else engine_exportjob.BG_AS_SOURCE
+                ),
             }
             for o in outputs
             if o.status == engine_exportjob.STATUS_DONE
@@ -6405,9 +6491,8 @@ def _style_check_report(spec: dict):
             **payload,
             "version": 3,
             "scope": job.request.scope,
-            "formats": list(job.request.formats),
+            **_style_check_delivery(job.request, files),
             "ppi": job.request.ppi,
-            "background": job.request.background,
             "files": files,
             "ignored_transforms": (
                 list(job.request.original.ignored) if job.request.original else []
@@ -8866,14 +8951,30 @@ def project_export_dir(ctx: "ProjectCtx | None" = None) -> Path:
     return engine_config.project_export_dir(None if ctx is None else ctx.path, fallback=EXPORT_DIR)
 
 
+#: 写回备份根目录在项目 `tavottofile/` 里的目录名（2026-12-08 起的默认位置）
+BACKUP_DIRNAME = "original_backups"
+
+
+def legacy_backup_dir() -> Path:
+    """2026-12-08 之前的默认备份根（数据目录 `cache/original_backups/`）。
+
+    只读保留：已有备份原地不动、不迁移、不删（用户靠它「从备份目录拷回」），新备份不再写这里；
+    没有打开项目（没有 `tavottofile/` 可放）时仍是这里。"""
+    return CACHE_DIR / BACKUP_DIRNAME
+
+
 def project_backup_dir(ctx: "ProjectCtx | None" = None) -> Path:
-    """「写回原始文件」的备份根目录（项目设置可覆盖）。"""
-    default = CACHE_DIR / "original_backups"
+    """「写回原始文件」的备份根目录。
+
+    项目设置 `backup_dir` 覆盖一切；没设置时是项目自己的 `tavottofile/original_backups/`
+    （备份跟着项目走、用户在自己的项目目录里就找得到）；没有项目时退回 `legacy_backup_dir()`。"""
     ctx = ctx if ctx is not None else _request_ctx()
     if ctx is None:
-        return default
+        return legacy_backup_dir()
     d = engine_config.project_settings(str(ctx.path)).get("backup_dir")
-    return Path(d).expanduser() if d else default
+    if d:
+        return Path(d).expanduser()
+    return engine_config.project_store_dir(ctx.path) / BACKUP_DIRNAME
 
 
 #: `/api/diagnostics` 的探测预算（#512）。两项探测彼此独立、**并行**跑，
@@ -9941,11 +10042,9 @@ def _review_off():
     return _review_error(engine_reviewshare.ReviewError("disabled", 404))
 
 
-def _review_render(target: dict, render: dict, long_edge: int):
-    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
-
-    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
-    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, list]:
+    """分享要出的那张图的导出请求：`(kind, seg, spec, long_mm, panels)`。出图回调与分享对话框的预览共用这一处。
+    `panels` = 要做基线核对的面板 `(图 id, overrides)`。"""
     pdfbackend.selected()
     kind = target["kind"]
     if kind == "figure":
@@ -9968,14 +10067,57 @@ def _review_render(target: dict, render: dict, long_edge: int):
             ],
         }
         spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": export_seg}
-    data, job = _export_png_bytes(spec, long_mm, long_edge)
-    elements, size_mm = _review_elements(kind, job.request, seg)
+    if kind == "figure":
+        panels = [(str(seg.get("figure_id") or ""), seg.get("overrides") or [])]
+    else:
+        panels = [
+            (o["id"], o.get("overrides") or [])
+            for o in seg.get("objects") or []
+            if isinstance(o, dict)
+            and o.get("type") == "panel"
+            and not o.get("hidden")
+            and isinstance(o.get("id"), str)
+        ]
+    return kind, seg, spec, long_mm, panels
+
+
+def _review_render(target: dict, render: dict, long_edge: int):
+    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
+
+    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
+    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+    kind, seg, spec, long_mm, panels = _review_spec(target, render)
+    # 基线核对（画面 = 磁盘上的静态图文件，元素表 = 脚本热会话；脚本改过没重跑时两者是两张图，网页上的框就对不上）：
+    # 对不上就让用户选，选「按脚本当前输出」的面板由脚本现画——画面与元素表同一份；比不了的照旧发
+    rerender = _review_source_check([p for p in panels if p[0]])
+    # 元素表先取（它把热会话建起来），随后现画的面板由**同一个热会话**出图
+    held: dict = {}
+
+    def elements_first(job) -> None:
+        held["out"] = _review_elements(kind, job.request, seg)
+
+    data, job = _export_png_bytes(
+        spec,
+        long_mm,
+        long_edge,
+        rerender=rerender,
+        before_produce=elements_first if rerender else None,
+    )
+    elements, size_mm = held["out"] if rerender else _review_elements(kind, job.request, seg)
     return engine_reviewshare.Rendered(data, elements, size_mm)
 
 
-def _export_png_bytes(spec: dict, long_mm: float, long_edge: int):
+def _export_png_bytes(
+    spec: dict,
+    long_mm: float,
+    long_edge: int,
+    *,
+    rerender: frozenset = frozenset(),
+    before_produce=None,
+):
     """导出管线出一张 PNG（长边约 `long_edge` px），**不写项目导出目录**：中间文件全在私有临时目录。→ `(PNG 字节, job)`。
-    外部审阅的出图回调与修改方案的整版预览（`/api/change-plans/layout-preview`）共用这一处。"""
+    外部审阅的出图回调与修改方案的整版预览（`/api/change-plans/layout-preview`）共用这一处。
+    `rerender`：这些图（面板 id）有脚本就由 worker 现画、不取磁盘旧产物（`ExportJob.rerender_sources`）；`before_produce(job)` 在出图之前调一次。"""
     ppi = round(long_edge / (long_mm / 25.4)) if long_mm > 0 else round(long_edge / 12)
     spec.update(
         {
@@ -9988,6 +10130,9 @@ def _export_png_bytes(spec: dict, long_mm: float, long_edge: int):
     tmp = Path(tempfile.mkdtemp(prefix="render-", dir=_review_tmp_root()))
     try:
         job = engine_exportjob.prepare(spec, tmp / "out")
+        job.rerender_sources = frozenset(rerender)
+        if before_produce is not None:
+            before_produce(job)
         artifact_sources = _export_artifact_sources(job.request)
         produced = _export_produce(
             job, tmp, **({"artifact_sources": artifact_sources} if artifact_sources else {})
@@ -10161,6 +10306,58 @@ def api_review_status():
     if not engine_reviewshare.enabled():
         return _review_off()
     return _review_json(engine_reviewshare.status())
+
+
+@app.get("/api/review/drift/<which>.png")
+def api_review_drift_image(which: str):
+    """「图文件与脚本当前输出不一致」选择卡的两张对照图（`file` / `script`；最近一次分享失败时的，只在内存里）。"""
+    data = engine_reviewshare.drift_image(which) if which in ("file", "script") else None
+    if data is None:
+        return _review_off()
+    resp = send_file(io.BytesIO(data), mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+#: 分享对话框预览图的长边（px）：只是给人看的缩略大图，不是上传的那张
+_REVIEW_PREVIEW_EDGE = 960
+
+
+@app.post("/api/review/preview")
+def api_review_preview():
+    """分享对话框的预览：**用户在对话框里看到的必须是实际发出去的那张**。
+
+    面板是静态图文件 + 挂着脚本、且这一对已被用户确认过「按脚本当前输出」时，分享会由脚本现画（见 `_review_render`），
+    而对话框默认画的是画布里那张旧图文件——两者就不一样了。这时回脚本现画的 PNG（与分享同一条出图路径）；
+    没有这种面板（或没确认过——真发时会先给选择卡）回 204，前端照旧画画布里的那张。只看「已确认」的，不渲脚本、不比像素。"""
+    if not engine_reviewshare.enabled():
+        return _review_off()
+    body = _review_body()
+    try:
+        target = engine_reviewshare._clean_target(body.get("target"))
+        render = body.get("render")
+        if not isinstance(render, dict):
+            return _review_json({"ok": False, "error": "render_required"}, 422)
+        kind, _seg, spec, long_mm, panels = _review_spec(target, render)
+        rerender = _review_source_check([p for p in panels if p[0]], accepted_only=True)
+        if not rerender:
+            return ("", 204, {"Cache-Control": "no-store"})
+
+        # 与真发同一条初始化：先取元素表把热会话建起来（冷会话——重启 / worker 被回收后——否则退回旧图文件）
+        def elements_first(job) -> None:
+            _review_elements(kind, job.request, _seg)
+
+        data, _job = _export_png_bytes(
+            spec, long_mm, _REVIEW_PREVIEW_EDGE, rerender=rerender, before_produce=elements_first
+        )
+    except engine_reviewshare.ReviewError as exc:
+        return _review_error(exc)
+    except Exception:  # noqa: BLE001 —— 预览只是辅助：出不来就让前端画画布里那张，不挡分享
+        LOG.info("分享预览: 出图失败", exc_info=True)
+        return ("", 204, {"Cache-Control": "no-store"})
+    resp = send_file(io.BytesIO(data), mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/review/dismiss")
@@ -14901,6 +15098,20 @@ def api_change_plans_create():
     if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
         return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
     script_mode = body.get("mode") == "script"
+    # 「按脚本当前输出修改」：用户在基线核对的选择卡上看过两张图后选的；只认 `{file, script}` 两个短摘要拼成的一对
+    accept_drift = None
+    if "accept_source_differs" in body:
+        pair = body.get("accept_source_differs")
+        if (
+            script_mode
+            or not isinstance(pair, dict)
+            or not all(
+                isinstance(pair.get(k), str) and re.fullmatch(r"[0-9a-f]{16}", pair[k])
+                for k in ("file", "script")
+            )
+        ):
+            return _change_plan_error("invalid_change_plan")
+        accept_drift = engine_planbaseline.pair_key(pair["file"], pair["script"])
     previous_turn = None
     plan_intent = None
     add_prev, add_start = None, None
@@ -15035,6 +15246,7 @@ def api_change_plans_create():
                     plan_intent,
                     add_start,
                     plan_standard,
+                    accept_drift,
                 )
             ),
             name=f"change-plan-{task.id[:8]}",
@@ -15179,9 +15391,10 @@ def _change_plan_thread(
     intent=None,
     add_start=None,
     standard=None,
+    accept_drift=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
-    code, detail = "", ""
+    code, detail, params = "", "", None
     try:
         with bound_project(ctx):
             plan, before_png, after_png = _change_plan_compute(
@@ -15196,16 +15409,17 @@ def _change_plan_thread(
                 intent,
                 add_start,
                 standard,
+                accept_drift,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
-        code, detail = exc.code, exc.detail
+        code, detail, params = exc.code, exc.detail, exc.params
         LOG.info("修改方案没有生成: %s %s", exc.code, exc.detail)
     except BaseException:  # noqa: BLE001 - 线程里不许丢结局：落成 change_plan_failed
         code = "change_plan_failed"
         LOG.exception("修改方案任务异常")
     finally:
-        engine_changeplan.finish(task, code=code, detail=detail)
+        engine_changeplan.finish(task, code=code, detail=detail, params=params)
         if task.cancelled:
             engine_changeplan.forget_task(task)
 
@@ -15658,6 +15872,119 @@ def _change_plan_snapshot(resp) -> tuple[bytes, dict]:
     return engine_changeplan.snapshot_of(resp)
 
 
+def _baseline_probe(
+    rel_id: str, script_name, rev: str, render_script, accept: str | None
+) -> dict | None:
+    """基线核对（beta 实测：图文件是旧的、脚本改过没重跑，方案的「改前」与审阅分享的元素表都对不上用户看到的那张图）。
+
+    面板是「静态图文件（PDF / PNG）+ 挂着脚本」时，比文件渲染与脚本此刻的输出（`planbaseline.drift_ratio`，阈值与取值依据见该模块）。
+    → `None` = 不适用 / 比不了（放过，日志码 `baseline_skip=<原因>`）；`{"state": "ok"}` = 一致；
+    `{"state": "accepted"}` = 差异超阈值、但这一对（文件摘要 + 脚本摘要）用户已确认「按脚本当前输出」；
+    `{"state": "drift", params, images}` = 差异超阈值且没确认过。`render_script()` 懒取脚本输出的 PNG 字节（已确认的一对不用渲染）。
+    `accept` = 这次请求带来的「按脚本当前输出」的那一对：先记下再按已确认处理。"""
+    if not script_name:
+        return None
+    try:
+        project = current_ctx().id
+        path = engine_planbaseline.static_file_of(require_project(), rel_id)
+        if path is None:
+            LOG.info("修改方案基线核对: baseline_skip=no_static_file")
+            return None
+        file_sha = engine_planbaseline.file_digest(path)
+        if file_sha is None:
+            LOG.info("修改方案基线核对: baseline_skip=file_unreadable")
+            return None
+        script_sha = hashlib.sha256(str(rev).encode("utf-8")).hexdigest()[:16]
+        key = engine_planbaseline.pair_key(file_sha, script_sha)
+        drift_dir = engine_changeplan.drift_dir(project)
+        if accept == key:
+            engine_planbaseline.accept(drift_dir, key)
+        if key in engine_planbaseline.accepted(drift_dir):
+            return {"state": "accepted"}
+        script_png = render_script()
+        file_png = (
+            engine_planbaseline.file_png(path, pdfbackend.render_preview_png)
+            if script_png is not None
+            else None
+        )
+        if script_png is None or file_png is None:
+            LOG.info("修改方案基线核对: baseline_skip=render_failed")
+            return None
+        ratio = engine_planbaseline.drift_ratio(file_png, script_png)
+        if ratio is None:
+            LOG.info("修改方案基线核对: baseline_skip=compare_failed")
+            return None
+        if ratio <= engine_planbaseline.DRIFT_RATIO_MAX:
+            return {"state": "ok"}
+        LOG.info("修改方案基线核对: 图文件与脚本输出不一致 ratio=%.4f", ratio)
+        return {
+            "state": "drift",
+            "params": {"file": file_sha, "script": script_sha, "script_name": str(script_name)},
+            "images": {"file": file_png, "script": script_png},
+        }
+    except Exception:  # noqa: BLE001 —— 核对本身出任何问题都不拦（宁可放过）
+        LOG.info("修改方案基线核对: baseline_skip=error", exc_info=True)
+        return None
+
+
+def _change_plan_baseline_check(
+    task, rel_id: str, base: list, before_png: bytes, script_name, rev0: str, accept: str | None
+) -> None:
+    """改图方案出 B0 时的基线核对：只在 B0 无编辑（`base == []`，用户此刻看到的就是静态文件）时比；对不上 → 不出方案，
+    两张对照图随任务存着（`change_plan_source_differs`）。"""
+    if base:
+        return
+    probe = _baseline_probe(rel_id, script_name, rev0, lambda: before_png, accept)
+    if probe is None or probe["state"] != "drift":
+        return
+    engine_changeplan.save_drift_images(
+        task.project, task.id, probe["images"]["file"], probe["images"]["script"]
+    )
+    raise engine_changeplan.PlanFailure("change_plan_source_differs", params=probe["params"])
+
+
+def _review_source_check(
+    panels: list[tuple[str, list]], *, accepted_only: bool = False
+) -> frozenset:
+    """审阅分享出图前的基线核对（同一个判据）：`panels` = 要出的面板 `(图 id, overrides)`。有编辑的面板不比（用户看到的是脚本重放）。
+    → 用户已选「按脚本当前输出」的面板 id 集合（出图时这些图由脚本现画，画面与元素表同一份）；
+    有对不上又没确认过的 → `reviewshare.SourceDiffers`（界面给选择卡，选了再发）。比不了的照旧发（日志码 `baseline_skip`）。
+    `accepted_only`（分享对话框的预览用）：只回「已确认」的面板 id，不渲脚本、不比像素、不抛——没确认过的当作比不了。"""
+    accept = engine_reviewshare.ACCEPT_SOURCE.get() or None
+    rerender: set[str] = set()
+    for fid, overrides in panels:
+        if overrides or engine_runtimeasset.is_runtime_id(fid):
+            continue
+
+        def render_script(fid=fid):
+            worker, stem = _engine_worker(fid, safe_only=True)
+            _wk, _st, resp = _engine_attempt(
+                fid,
+                worker,
+                stem,
+                lambda w, s: w.preview_png_snapshot(s, [], _CHANGE_PLAN_WIDTH),
+                safe_only=True,
+            )
+            return _change_plan_snapshot(resp)[0]
+
+        try:
+            worker, _stem = _engine_worker(fid, safe_only=True)
+        except Exception:  # noqa: BLE001 —— 没有脚本 / native：不比
+            continue
+        script_name = getattr(worker, "script_name", None)
+        rev = engine_changeplan.script_revision(str(require_project()), script_name)
+        probe = _baseline_probe(
+            fid, script_name, rev, (lambda: None) if accepted_only else render_script, accept
+        )
+        if probe is None or probe["state"] == "ok":
+            continue
+        if probe["state"] == "accepted":
+            rerender.add(fid)
+            continue
+        raise engine_reviewshare.SourceDiffers(probe["params"], probe["images"])
+    return frozenset(rerender)
+
+
 def _change_plan_compute(
     task,
     rel_id: str,
@@ -15670,6 +15997,7 @@ def _change_plan_compute(
     intent: str | None = None,
     add_start: int | None = None,
     standard: dict | None = None,
+    accept_drift: str | None = None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
 
@@ -15722,6 +16050,15 @@ def _change_plan_compute(
         task.phase = "render_before"
         before_png, before_man = snapshot(base)
         if prev is None:
+            _change_plan_baseline_check(
+                task,
+                rel_id,
+                base,
+                before_png,
+                getattr(state["worker"], "script_name", None),
+                rev0,
+                accept_drift,
+            )
             start, start_png, start_man, previous = base, before_png, before_man, None
         else:
             start = prev["candidate_patches"]
@@ -15943,11 +16280,14 @@ def api_change_plans_get(plan_id: str):
 
 @app.get("/api/change-plans/<plan_id>/<which>.png")
 def api_change_plans_image(plan_id: str, which: str):
-    path = (
-        engine_changeplan.image_path(current_ctx().id, plan_id, which)
-        if engine_changeplan.PLAN_ID.match(plan_id)
-        else None
-    )
+    path = None
+    if engine_changeplan.PLAN_ID.match(plan_id):
+        # `file` / `script`：基线核对没过（change_plan_source_differs）的任务随失败存的两张对照图
+        path = (
+            engine_changeplan.drift_image_path(current_ctx().id, plan_id, which)
+            if which in engine_changeplan.DRIFT_IMAGE_NAMES
+            else engine_changeplan.image_path(current_ctx().id, plan_id, which)
+        )
     if path is None:
         return _change_plan_error("change_plan_unknown")
     resp = send_file(path, mimetype="image/png")
@@ -17040,7 +17380,7 @@ def api_engine_png():
 def api_engine_update_source():
     """把当前图内修改**写回原始单图文件**（figures 目录里的 stem.pdf / stem.png）。
 
-    原文件先备份到 cache/original_backups/<时间戳>/；替换为原子操作。
+    原文件先备份到 <项目>/tavottofile/original_backups/<时间戳>/；替换为原子操作。
     只覆盖图片文件，脚本不动——脚本与文件从此不再一一对应，但 override
     仍是文档里的真相（工具内渲染始终走脚本 + overrides）。
     """
@@ -28770,14 +29110,12 @@ def main():
         description=__doc__,
         # 子命令在上面就分派掉了，argparse 看不见它——不在这儿写一句，
         # `tavotto --help` 里就查无此命令
-        epilog="另有子命令（详见各自的 --help）:\n"
-        "  tavotto open <图|脚本|目录>  把一张刚画好的图交给 Tavotto 打开\n"
-        "  tavotto doctor               检查本机安装并维护交接用的安装清单",
+        epilog=engine_cli.commands_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--figures", default=None, help="面板图所在目录（缺省恢复最近打开的项目）")
-    ap.add_argument("--port", type=int, default=5089)
-    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--port", type=int, default=5089, help="本地服务端口（默认 5089）")
+    ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     ap.add_argument(
         "--open-stem",
         default=None,

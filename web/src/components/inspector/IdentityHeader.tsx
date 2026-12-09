@@ -24,7 +24,9 @@ import { isCopyGid } from '@/lib/figureElementCopy'
 import { overrideCounts } from '@/lib/overrideCounts'
 import { switchKindOf } from '@/lib/shapeSwitch'
 import { MOD } from '@/lib/utils'
-import { deleteSelected, duplicateSelected, hideElement, updateObjects } from '@/store/actions'
+import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
+import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
+import { useDocumentStore } from '@/store/documentStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import { objectLabel, type CanvasObject, type PanelObject } from '@/types/document'
@@ -281,11 +283,19 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
    * 而类型徽标已经在说它了——两格并排写着同一个词看起来像个 bug。这一格没有新话要说时
    * 类型直接当大标题，路径行只剩状态 chip（行高照旧，不跳）。
    */
+  // 选区恰好是一整个组（与变换面板同一判据）：标题写组名，没起名就写「组 · N 个对象」
+  const allObjects = useDocumentStore((s) => s.doc.objects)
+  const units = objs.length > 1 ? selectedUnits(objs.map((o) => o.id)) : []
+  const groupTitle =
+    units.length === 1 && isGroupKey(units[0])
+      ? groupNameOf(allObjects, gidOfKey(units[0])) ||
+        translate('layerTree.groupLabel', { ns: 'workspace', count: objs.length })
+      : null
   const title = one
     ? oneKind && !one.name
       ? null
       : objectLabel(one)
-    : translate('count.selectedObjects', { count: objs.length })
+    : groupTitle ?? translate('count.selectedObjects', { count: objs.length })
   const locked = objs.length > 0 && objs.every((o) => o.locked)
   const hidden = objs.length > 0 && objs.every((o) => o.hidden)
   const ids = objs.map((o) => o.id)

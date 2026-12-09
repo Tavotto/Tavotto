@@ -6,7 +6,7 @@ bug report is worth as much as a patch.
 ## Reporting a bug
 
 The most useful thing you can attach is the **diagnostics bundle**: in the app,
-**Settings → Privacy, diagnostics and About → Download diagnostics bundle**. It
+**Settings → Help & diagnostics → Export diagnostics**. It
 collects the version, your platform and encoding, how Tavotto was installed,
 which Python interpreter is doing the rendering and what matplotlib it has, the
 last errors and the log. Keys and personal paths are redacted before it is

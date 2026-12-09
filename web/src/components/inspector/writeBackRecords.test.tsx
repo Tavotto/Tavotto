@@ -40,7 +40,7 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const vh = (k: string, v?: Record<string, unknown>) => t(`versionHistory.${k}`, { ns: 'inspector', ...v })
-const wb = (k: string) => t(`writeBack.${k}`, { ns: 'inspector' })
+const wb = (k: string, o?: Record<string, unknown>) => t(`writeBack.${k}`, { ns: 'inspector', ...o })
 
 const panel = (over: Partial<PanelObject> = {}): PanelObject =>
   ({
@@ -90,7 +90,7 @@ beforeEach(async () => {
   vi.mocked(restoreHistory).mockReset()
   vi.mocked(updateSourceFiles).mockReset()
   useProjectStore.setState({ project: null } as never)
-  useAssetStore.setState({ byId: { 'A.pdf': { mtime: 1 } } } as never)
+  useAssetStore.setState({ byId: { 'A.pdf': { mtime: 1 } }, figuresDir: '' } as never)
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_wb_records')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panel())
@@ -107,8 +107,26 @@ describe('写回记录页什么时候出现', () => {
     vi.mocked(fetchHistory).mockResolvedValue({ versions: [] } as never)
     await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
     expect(document.body.querySelector('[role="tablist"]')).toBeNull()
-    expect(text()).toContain(wb('targetsLabel'))
+    expect(text()).toContain(wb('targetsLabelNoDir'))
     expect(text()).not.toContain(vh('origin'))
+  })
+
+  it('目标文件只列真实存在的：同名 PNG 不在素材清单里就不列；目录名用真实的（QA 12）', async () => {
+    vi.mocked(fetchHistory).mockResolvedValue({ versions: [] } as never)
+    useAssetStore.setState({ byId: { 'A.pdf': { mtime: 1 } }, figuresDir: '/work/proj/plots' } as never)
+    await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
+    expect(text()).toContain('A.pdf')
+    expect(text()).not.toContain('A.png')
+    expect(text()).toContain(wb('targetsLabel', { dir: 'plots' }))
+    expect(text()).not.toContain('figures')
+  })
+
+  it('同名 PNG 也在素材清单里：两个都列', async () => {
+    vi.mocked(fetchHistory).mockResolvedValue({ versions: [] } as never)
+    useAssetStore.setState({ byId: { 'A.pdf': { mtime: 1 }, 'A.png': { mtime: 1 } } } as never)
+    await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
+    expect(text()).toContain('A.pdf')
+    expect(text()).toContain('A.png')
   })
 
   it('有记录：两个页签，默认落在「写回」页；点「写回记录」才看到起点 + 各版本', async () => {
@@ -116,7 +134,7 @@ describe('写回记录页什么时候出现', () => {
     await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
     expect(tab('write')).toBeTruthy()
     expect(tab('records')).toBeTruthy()
-    expect(text()).toContain(wb('targetsLabel'))
+    expect(text()).toContain(wb('targetsLabelNoDir'))
     await click(tab('records'))
     expect(text()).toContain(vh('origin'))
     expect(text()).toContain('09-06 14:59')
@@ -267,12 +285,12 @@ describe('恢复仍是原来那条路', () => {
     expect(text()).not.toContain('cache/original_backups')
   })
 
-  it('项目没给备份目录：回落到默认 cache/original_backups', async () => {
+  it('项目没给备份目录：回落到默认 tavottofile/original_backups', async () => {
     vi.mocked(fetchHistory).mockResolvedValue({ versions: [version(0), version(1)] } as never)
     await mount(<WriteBackDialog panels={[panel()]} open initialPage="records" onOpenChange={() => {}} />)
     const restoreBtns = [...document.body.querySelectorAll<HTMLElement>('[data-write-back="restore"]')]
     await click(restoreBtns[1])
-    expect(text()).toContain('cache/original_backups')
+    expect(text()).toContain('tavottofile/original_backups')
   })
 })
 

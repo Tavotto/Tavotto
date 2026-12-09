@@ -12,6 +12,7 @@ import { useDecodedSvg } from '@/lib/useDecodedSvg'
 import { useHtmlMarkup } from '@/lib/useHtmlMarkup'
 import { useRetryingSrc } from '@/lib/imgRetry'
 import { engineTransport } from '@/lib/engineTransport'
+import { needsFigureArchiveSource } from '@/lib/panelSourceEvidence'
 import {
   alignEntries,
   blockedGroupsIn,
@@ -1381,6 +1382,18 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     panelKind(obj) === 'runtime' ? s.byId[obj.fileId]?.status : undefined,
   )
   const nativeState = useNativePanelState(obj)
+  // 原文件已不在素材清单里（清单加载过、预检的「素材缺失」同一判据）：近似预览的真正原因，要直说
+  const sourceMissing = useAssetStore(
+    (s) =>
+      s.loaded &&
+      !engineTransport() &&
+      obj.fileKind !== 'runtime' &&
+      !obj.chart &&
+      obj.chartSource === undefined &&
+      !needsFigureArchiveSource(obj) &&
+      !s.byId[obj.fileId] &&
+      s.originalSources[obj.fileId]?.id !== obj.fileId,
+  )
   const rerunScript = obj.source?.runConfig ? '' : (obj.source?.script ?? '')
   const zoom = useViewportStore((s) => s.zoom)
   // 升级前按 figsize 放上排版的 tight 图（ADR 0098 §三）：信息级，一句话 + 提示去属性里切换
@@ -1415,6 +1428,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     !!nativeState ||
     rasterEditing ||
     approx ||
+    sourceMissing ||
     offerRedraw
   // 一次普通的重渲染（松手、改一个值）画布上已经是用户要的样子了（预览平面 / 上一版
   // 留着），这时立刻亮「渲染中」只会让每次松手都闪一下角标（2026-09-25 用户反馈）。
@@ -1451,6 +1465,10 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
             : 'rendering',
         ),
       }
+    }
+    // 原文件没了是渲染失败 / 近似预览的根因：先说它
+    if (sourceMissing) {
+      return { tone: 'info', cold: false, text: badge('sourceMissing'), hint: badge('sourceMissingHint') }
     }
     if (failure) return failure
     // **阻塞性的压过信息性的。** native 的两句说的是「现在不能编辑」，而
@@ -1517,7 +1535,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
         : { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfProblem])
+  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfProblem])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

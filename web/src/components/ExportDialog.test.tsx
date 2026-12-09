@@ -1614,6 +1614,61 @@ describe('来源读后端 route（#1209）', () => {
     expect(validates, '输入没变的重开也重取（脚本登记可能变了）').toBeGreaterThan(again)
   })
 
+  it('勾了 SVG 而图有脚本、SVG 要先运行脚本：点导出之前就列出这几张图（只提示，不自动运行）', async () => {
+    routeOf = (req) => ({
+      scope: req.scope,
+      formats: req.formats,
+      panels: {
+        'Fig1.pdf': panelRoute({
+          source: 'disk',
+          embeds_disk_bitmap: false,
+          formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } },
+        }),
+      },
+    })
+    await setup(9)
+    await act(async () => {
+      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+    })
+    await click(formatBox('SVG'))
+    await settle()
+    const note = document.body.querySelector('[data-export-svg-needs-run]')
+    expect(note?.textContent).toContain('Fig1.pdf')
+    expect(note?.textContent).toContain('脚本')
+    // 没脚本的图：运行脚本没用，不提示
+    await act(async () => {
+      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 } } } as never)
+    })
+    await settle()
+    expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
+  })
+
+  it('预览舞台的最大高度跟正文区实际高度走：状态槽展开「详情」后正文变矮，预览跟着变矮', async () => {
+    const heights = { body: 0 }
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-dialog-body') ? heights.body : 0
+    })
+    const observers: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { observers.push(cb) }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    })
+    try {
+      heights.body = 640
+      await setup(9)
+      await settle()
+      const stage = () => document.body.querySelector<HTMLElement>('[data-export-preview-stage]')!
+      expect(stage().style.maxHeight).toContain('552px')
+      heights.body = 400 // 结果提示展开：状态槽变高，正文区变矮
+      await act(async () => { observers.forEach((cb) => cb()) })
+      expect(stage().style.maxHeight).toContain('312px')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('route 缺席（旧后端）：没有那条提示，行为与引入 route 前一致', async () => {
     routeOf = null
     await setup(9)

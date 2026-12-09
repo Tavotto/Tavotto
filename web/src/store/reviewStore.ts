@@ -27,6 +27,7 @@ import {
   type ReviewShareSummary,
   type ReviewStage,
   type ReviewTarget,
+  type SourceDiffersPair,
   type ReviewUnread,
 } from '@/lib/api'
 import { i18n } from '@/i18n'
@@ -72,6 +73,8 @@ interface ReviewState {
   /** 通知轨胶囊：用户 × 掉时的未读总数；未读数再增加才会重新出现 */
   capsuleDismissedAt: number
   selectedId: string | null
+  /** 图文件与脚本当前的输出不一致：引擎没发，给用户选（按脚本当前输出 / 我已运行脚本，重新检查）；null = 没有这回事 */
+  sourceDiffers: (SourceDiffersPair & { script_name: string }) | null
   /** 最近一次发起的是更新还是新建（失败重试用） */
   lastOp: { kind: 'new'; title: string; note: string } | { kind: 'update'; shareId: string; note: string; other?: ReviewTarget } | null
 
@@ -88,10 +91,15 @@ interface ReviewState {
   loadDetail: () => Promise<void>
   openDialog: () => void
   closeDialog: () => void
-  create: (title: string, note: string) => Promise<void>
-  update: (note?: string) => Promise<void>
-  updateOther: (shareId: string, note?: string) => Promise<void>
-  retry: () => Promise<void>
+  create: (title: string, note: string, accept?: SourceDiffersPair) => Promise<void>
+  update: (note?: string, accept?: SourceDiffersPair) => Promise<void>
+  updateOther: (shareId: string, note?: string, accept?: SourceDiffersPair) => Promise<void>
+  retry: (accept?: SourceDiffersPair) => Promise<void>
+  /** 选择卡「按脚本当前输出」：同一次发起带着那一对摘要再来；「我已运行脚本，重新检查」：再发起一次（不带确认） */
+  useSourceScript: () => Promise<void>
+  recheckSource: () => Promise<void>
+  /** 收起选择卡（不发） */
+  dismissSourceDiffers: () => void
   revoke: () => Promise<void>
   removeRecord: () => Promise<void>
   select: (id: string | null) => void
@@ -140,7 +148,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       set({ stage: 'failed', failure: { code: 'render_failed', retryable: true }, picker: null })
       return
     }
-    set({ stage: 'rendering', failure: null, picker: null })
+    set({ stage: 'rendering', failure: null, picker: null, sourceDiffers: null })
     try {
       await start(render)
     } catch (e) {
@@ -173,6 +181,9 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         if (code === 'quota_new_exhausted') {
           set({ stage: 'idle', failure: null, picker: 'new' })
           await get().loadQuota()
+        } else if (code === 'source_differs' && st.source_differs) {
+          // 不是失败：图文件与脚本当前的输出对不上，发什么要用户选
+          set({ stage: 'idle', failure: null, sourceDiffers: st.source_differs })
         } else {
           set({ stage: 'failed', failure: { code, retryable: st.retryable } })
         }
@@ -191,6 +202,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     dialogOpen: false,
     stage: 'idle',
     failure: null,
+    sourceDiffers: null,
     picker: null,
     quota: { new_left: null },
     others: [],
@@ -305,33 +317,45 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       if (stage === 'rendering' || stage === 'uploading') return // 进行中不许随手关
       genToken++
       void dismissReview().catch(() => {})
-      set({ dialogOpen: false, stage: 'idle', failure: null, picker: null })
+      set({ dialogOpen: false, stage: 'idle', failure: null, picker: null, sourceDiffers: null })
     },
 
-    create: async (title, note) => {
+    create: async (title, note, accept) => {
       const t = get().target
       if (!t) return
       set({ lastOp: { kind: 'new', title, note } })
-      await run((render) => shareReview(t, title, note, render))
+      await run((render) => (accept ? shareReview(t, title, note, render, accept) : shareReview(t, title, note, render)))
     },
-    update: async (note) => {
+    update: async (note, accept) => {
       const id = get().share?.share_id
       if (!id) return
       set({ lastOp: { kind: 'update', shareId: id, note: note ?? '' } })
-      await run((render) => updateReview(id, note, render))
+      await run((render) => (accept ? updateReview(id, note, render, undefined, accept) : updateReview(id, note, render)))
     },
-    updateOther: async (shareId, note) => {
+    updateOther: async (shareId, note, accept) => {
       const t = get().target
       set({ lastOp: { kind: 'update', shareId, note: note ?? '', other: t ?? undefined } })
-      await run((render) => updateReview(shareId, note, render, t ?? undefined))
+      await run((render) => (accept ? updateReview(shareId, note, render, t ?? undefined, accept) : updateReview(shareId, note, render, t ?? undefined)))
     },
-    retry: async () => {
+    retry: async (accept) => {
       const op = get().lastOp
       if (!op) return
-      if (op.kind === 'new') await get().create(op.title, op.note)
-      else if (op.other) await get().updateOther(op.shareId, op.note)
-      else await get().update(op.note)
+      if (op.kind === 'new') await get().create(op.title, op.note, accept)
+      else if (op.other) await get().updateOther(op.shareId, op.note, accept)
+      else await get().update(op.note, accept)
     },
+    useSourceScript: async () => {
+      const d = get().sourceDiffers
+      if (!d) return
+      await get().retry({ file: d.file, script: d.script })
+    },
+    recheckSource: async () => {
+      // 不代跑脚本：用户自己运行后再发起一次（不带确认），引擎重走基线核对；仍对不上会回到这张选择卡。
+      // 发起（`run`）同步先换 `genToken`，中途关窗 / 换目标都会让这一轮的盯梢作废，没有「await 之后读当前 store」的续走
+      if (!get().sourceDiffers) return
+      await get().retry()
+    },
+    dismissSourceDiffers: () => set({ sourceDiffers: null }),
 
     revoke: async () => {
       const id = get().share?.share_id

@@ -88,15 +88,15 @@ function GroupDot({ color }: { color: string | null }) {
   )
 }
 
-function SchemeLabel({ palette, withSource = false }: { palette: CatalogPalette; withSource?: boolean }) {
+export function SchemeLabel({ palette, withSource = false }: { palette: CatalogPalette; withSource?: boolean }) {
   const src = withSource ? paletteSource(palette.source)?.name : null
   return (
     <span data-palette-option={palette.id} className="flex min-w-0 flex-1 items-center gap-2">
       <Swatches colors={palette.colors} />
-      <span className="min-w-0 truncate">{palette.name}</span>
+      <span data-palette-name className="min-w-16 truncate">{palette.name}</span>
       {palette.styleOf && <Badge data-palette-style-of>{pp('styleBadge')}</Badge>}
       {src && (
-        <span data-palette-source className="ml-auto shrink-0 pl-2 text-xs font-normal text-ink-3">
+        <span data-palette-source title={src} className="ml-auto min-w-0 shrink truncate pl-2 text-xs font-normal text-ink-3">
           {src}
         </span>
       )}

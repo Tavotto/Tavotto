@@ -26,6 +26,8 @@ import { activateCanvas } from '@/store/canvasSession'
 import { useDocumentStore } from '@/store/documentStore'
 import type { PanelObject } from '@/types/document'
 import { preparationPanelEnabled } from '@/lib/preparationFlag'
+import { runScriptFromEntry } from '@/lib/runScriptEntry'
+import { displayTraceback, scriptErrorSummary } from '@/lib/tracebackText'
 import { prepRowKey } from '@/lib/preparationText'
 import {
   scriptTarget,
@@ -37,6 +39,7 @@ import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import {
   isBusyPhase,
   isGatePhase,
+  isScriptCodeError,
   needsNative,
   useScriptRunStore,
   type ScriptRunState,
@@ -104,6 +107,8 @@ export function groupOf(
   // 用户是术语）。超时与一般失败仍在下面那组——它们真的可能与原来的环境 / 运行方式有关
   // 「开跑前要先准备依赖」（联合准备的授权）同样能一键修好：与缺包同一组
   if (run?.phase === 'missing_dependency' || run?.phase === 'needs_preparation') return 'needsFix'
+  // 用户代码自己抛的异常：改脚本才能好，与环境无关（QA 1207 P1-4）——同样归「需要修复」
+  if (isScriptCodeError(run)) return 'needsFix'
   // 本会话 safe 运行失败且形状像环境问题的，收进「可能需要原环境」——
   // 恢复路径文案（总纲 §四）挂在组上，一眼看全
   if (needsNative(run)) return 'needsEnv'
@@ -118,6 +123,8 @@ export function groupOf(
   if (outcome?.kind === 'succeeded' && (prep?.report?.captured ?? []).length > 0) return 'linked'
   if (isLinked(entry)) return 'linked'
   if (entry.reason === 'infrastructure') return 'infra'
+  // 确认的语法错误：脚本需要改，不是「运行后才知道输出」（QA 1207 P2-11）
+  if (entry.problem?.kind === 'syntax_error') return 'needsFix'
   if (entry.reason === 'dynamic_stems' || entry.reason === 'unparseable') return 'runtimeNames'
   return 'notRun' // static_candidate / no_static_output
 }
@@ -408,14 +415,9 @@ function ScriptRow({
   const menu = useRowMenu()
 
   const onRunOrCancel = () => {
-    if (viaPanel) {
-      // 这颗钮就是「打开并运行」：检查完接着认领后端的 run_when_ready，准备完成后自动进入编辑
-      void useProjectPreparationStore.getState().open(scriptTarget(entry.script, { reuse: true }), { run: true })
-      return
-    }
-    const store = useScriptRunStore.getState()
-    if (busy) store.cancel(entry.script)
-    else void store.run(entry.script)
+    // 不忙：这颗钮就是「打开并运行」（与素材卡 ▷ 同一个入口，见 `runScriptFromEntry`）；忙：取消
+    if (busy) useScriptRunStore.getState().cancel(entry.script)
+    else runScriptFromEntry(entry.script)
   }
   const path = root ? joinProjectPath(root, entry.script) : null
   const copyPath = () => {
@@ -770,10 +772,21 @@ function StatusLine({
       ? translate('prep.line.depsPlatform', { ns: 'workspace', module: String(run.error.params?.module ?? '') })
       : formatMessage(backendCodeMsg(run.error.code, run.error.params, run.error.message))
     title = text
+    // 单行状态只露第一句有内容的话（试运行失败的原因后面常跟几行 traceback 尾巴，截断后什么都看不清）；完整原文在气泡里。
+    // 用户脚本自己抛的异常：异常类型 + 文字 + 脚本里出错的行号，比「入口 __main__ 试运行失败：」有用得多（QA 1207 P1-4）
+    const summary = isScriptCodeError(run) ? scriptErrorSummary(run.error.traceback ?? '', entry.script) : null
+    const line = summary
+      ? summary.line
+        ? sc('scriptErrorAt', { error: summary.error, line: summary.line })
+        : summary.error
+      : (text.split('\n').find((l) => l.trim()) ?? text)
     // 门上的那句是「还差一个决定」，不是错误：不用危险色
-    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{text}</span>
+    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{line}</span>
   } else if (isLinked(entry)) {
     body = sc('linkedCount', { count: stems.length })
+  } else if (entry.problem?.kind === 'syntax_error') {
+    const line = entry.problem.lineno
+    body = <span className="text-danger">{line ? sc('syntaxErrorAt', { line }) : sc('syntaxError')}</span>
   } else if (entry.reason === 'dynamic_stems' || entry.reason === 'unparseable') {
     body = sc('runtimeNamesNote')
   } else {
@@ -913,7 +926,7 @@ function FailureRecovery({ script, run }: { script: string; run: ScriptRunState 
         )}
         {error?.traceback && (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs leading-snug text-ink-2">
-            {error.traceback}
+            {displayTraceback(error.traceback)}
           </pre>
         )}
       </div>

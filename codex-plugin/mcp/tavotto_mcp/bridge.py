@@ -171,6 +171,7 @@ OPTIONAL_ENGINE_MODULES = (
     "launchscript",
     "layoutannotate",
     "layoutarrange",
+    "layoutarrangeapply",
     "layoutdigest",
     "mechanism",
     "nativeedit",
@@ -6398,9 +6399,33 @@ def _review_clean_title(rs, title: object, *, required: bool) -> str:
     return text
 
 
+REVIEW_SIGNING_UNAVAILABLE = "review_signing_unavailable"
+
+
+def _review_signing_error(mode: str | None = None) -> BridgeError:
+    extra = {"mode": mode} if mode else {}
+    return BridgeError(
+        "这台机器上跑 Tavotto 引擎的 Python 缺少 PyNaCl（审阅签名要用），没有发出，也没有联网。"
+        "它是 Tavotto 的必备依赖：装在 pip 环境里会自带；这里多半是用 PYTHONPATH 指到源码、"
+        "又由一个没装依赖的 Python 启动了 MCP。请用户在启动 MCP 的那个 Python 里 pip install pynacl，或把 MCP 的启动命令直接改成装全依赖的 Python（当前解释器能 import 引擎时不会再交棒给 TAVOTTO_MCP_PYTHON），然后新开会话；重试不会变。",
+        code=REVIEW_SIGNING_UNAVAILABLE,
+        retryable=False,
+        failure="client_error",
+        **extra,
+    )
+
+
+def _review_signing_missing(rs) -> bool:
+    """旧引擎没有 `signing_available` 时当可用（保持原行为）。"""
+    check = getattr(rs, "signing_available", None)
+    return callable(check) and not check()
+
+
 def _review_failure(fail: str, *, mode: str) -> BridgeError:
     """ADR 0187 的失败码闭集 → 带稳定 code 的 BridgeError（`failure` / `retryable` 原样带上，nextstep 按 code 给下一步）。"""
     extra = {"failure": fail, "mode": mode}
+    if fail == "client_error" and _review_signing_missing(_optional_engine("reviewshare")):
+        return _review_signing_error(mode)  # 客户端错误里「缺 PyNaCl」是能说清、能修的一种
     if fail == "quota_new_exhausted":
         return BridgeError(
             "今天新建审阅链接的额度用完了；已有的链接仍可以更新，明天额度恢复。",
@@ -6506,6 +6531,8 @@ def share_review(
     带了才走 `reviewshare.start_share` / `start_update`（与桌面同一条流程、同一份收件箱），同步等到结束。"""
     global _REVIEW_PENDING
     rs, ri = require_review_engine()
+    if _review_signing_missing(rs):
+        raise _review_signing_error()
     if update not in REVIEW_UPDATE_MODES:
         raise BridgeError(
             f"update 只能是 {' / '.join(REVIEW_UPDATE_MODES)}。", code="bad_arguments"
@@ -7621,6 +7648,107 @@ def layout_story(target: str, layout: str, *, canvas_id: str | None = None) -> d
         "unmeasured": unmeasured,
         "opened_sessions": opened,
     }
+
+
+def layout_arrange_available() -> bool:
+    """引擎里有「按意图直接排」（ADR 0235 第 4 期）：旧引擎没有就不出这两个工具。"""
+    aa = _optional_engine("layoutarrangeapply")
+    return layout_story_available() and aa is not None and hasattr(aa, "commit")
+
+
+def require_layout_arrange():
+    if not layout_arrange_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能直接排多图版面；升级 Tavotto 后新开会话再试。",
+            code="layout_arrange_unavailable",
+        )
+    return require_layout_annotate(), _optional_engine("layoutarrangeapply")
+
+
+def _layout_render_for(project: str, registry, la, opened: list):
+    """`render_for(面板)`：这张子图带当前改动渲一次（一键排版的求解要反复渲）；渲不了（没脚本、冻结、打不开）= None，当固定盒子。"""
+
+    def render_for(panel: dict):
+        info, why = _panel_script(panel, registry)
+        if why is not None:
+            return None
+        fid = str(panel.get("fileId") or panel.get("id") or "")
+        try:
+            sid = open_figure(os.path.join(project, fid), stem=info["stem"], bind=False)[
+                "session_id"
+            ]
+            session = get_session(sid)
+        except BridgeError:
+            return None
+        if sid not in opened:
+            opened.append(sid)
+
+        def render(patches: list) -> dict:
+            return session.acquire().override(session.stem, patches, None)
+
+        return fid, render
+
+    return render_for
+
+
+def _arrange_scope(canvas: dict, scope: object, ld) -> tuple[dict, list[str] | None]:
+    """工具给的范围（短号列表，可空 = 画布上全部子图）→ 对象 id；短号不存在 = `bad_arguments`。回 `(refs, 范围 id | None)`。"""
+    refs = ld.refs_of(canvas)
+    if scope in (None, []):
+        return refs, None
+    if not isinstance(scope, list) or any(r not in refs for r in scope):
+        raise BridgeError(
+            "scope 里有画布上没有的短号（先 tavotto_layout_story 看 P1…）", code="bad_arguments"
+        )
+    return refs, [refs[r] for r in scope]
+
+
+def _arrange_run(fn, target, layout, intent, scope, *, canvas_id, base_revision, extra=None):
+    la, aa = require_layout_arrange()
+    ld = _optional_engine("layoutdigest")
+    project, registry = _layout_project(target)
+    opened: list = []
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        refs, ids = _arrange_scope(canvas, scope, ld)
+        by_id = aa.intent_by_id(intent, refs) if intent else None
+        out = fn(
+            project, layout, by_id,
+            render_for=_layout_render_for(project, registry, la, opened),
+            base_revision=base_revision, canvas_id=canvas_id, scope=ids, **(extra or {}),
+        )  # fmt: skip
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except aa.ArrangeApplyError as exc:
+        if exc.code == "not_licensed":
+            return {**aa.pro_required_result(), "opened_sessions": opened}
+        raise BridgeError(aa.failure_text(exc.code), code=f"arrange_{exc.code}") from exc
+    out["opened_sessions"] = opened
+    out["panels_by_ref"] = refs
+    return out
+
+
+def layout_arrange_plan(target, layout, intent, scope=None, *, canvas_id=None, base_revision=""):
+    """按意图出一份直接排的方案（只算不写，高级版 `quick-layout`）：回复述 `echo` 与 `echo_digest`；没有授权回 `pro_required`（不是错误）。"""
+    _la, aa = require_layout_arrange()
+    out = _arrange_run(
+        aa.propose, target, layout, intent, scope, canvas_id=canvas_id, base_revision=base_revision
+    )
+    out.pop("canvas", None)
+    out.pop("res", None)
+    return out
+
+
+def layout_arrange_commit(
+    target, layout, intent, scope=None, *, canvas_id=None, base_revision, echo_digest
+):
+    """写入：重算 + 对 `echo_digest` + 基线修订号都对得上才写；回 `undo_token`（`tavotto_layout_annotate_undo` 撤销）。"""
+    _la, aa = require_layout_arrange()
+    return _arrange_run(
+        aa.commit, target, layout, intent, scope, canvas_id=canvas_id, base_revision=base_revision,
+        extra={"echo_digest_seen": echo_digest},
+    )  # fmt: skip
 
 
 def _layout_profile(profile_id, journal, journal_id) -> dict | None:

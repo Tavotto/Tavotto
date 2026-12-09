@@ -56,7 +56,7 @@ import type { SidePlan } from '@/lib/tickSides'
 import type { StylePlan, StylePreset, StyleTextEntry } from '@/lib/stylePresets'
 import { TEXT_EFFECTS } from '@/lib/textEffects'
 import { CANVAS_TEXT_DEFAULT_FAMILY, canvasTextDefaults, writeCanvasText } from '@/lib/typography'
-import { reflowPatches, sizeSignature } from '@/lib/layoutGroups'
+import { pageFitCols, reflowPatches, sizeSignature } from '@/lib/layoutGroups'
 import { releaseOwned } from '@/lib/styleOwned'
 import {
   switchKindLabel,
@@ -134,7 +134,7 @@ import { askConfirm, isTimelineOpen, useUiStore, type StatusAction, type StatusT
 import { feedbackStatusAction, retryOrFeedback, tooNewAction } from './failureExit'
 import { useViewportStore } from './viewportStore'
 import { alignOneVisual, visualBounds, type Rect } from '@/lib/geometry'
-import type { CropRect, PanelDataOrigin, PanelRotation } from '@/types/document'
+import type { CropRect, DocumentProfile, PanelDataOrigin, PanelRotation } from '@/types/document'
 import {
   panelAspectLocked,
   panelContentSize,
@@ -391,7 +391,7 @@ export function addShape(shape: ShapeObject['shape'], partial: Partial<ShapeObje
  * `addSubLabels` 与一键排版（ADR 0199 §二，`quickLayoutActions`）共用这一处，两条路出来的标签长得一样；
  * 位置由调用方给（`addSubLabels` 自己加 x+1.5、y+1 的偏移）。**免费能力的模块，不放任何权益判断。**
  */
-export function makeSubLabel(index: number, x: number, y: number): TextObject {
+export function makeSubLabel(index: number, x: number, y: number, binding: DocumentProfile | undefined = doc().profile): TextObject {
   const def = canvasTextDefaults()
   return {
     id: newId('t'),
@@ -407,7 +407,7 @@ export function makeSubLabel(index: number, x: number, y: number): TextObject {
     // 子图序号约定是无衬线加粗的（Nature / Cell / Science 都这么要求，matplotlib 图里的字默认也是无衬线）——
     // 这是这一个入口自己的取舍，不是另一套默认值，所以它叠在共用默认值**之上**；别的画布文字仍跟文档默认族。
     // 但当前规范限定了拉丁字体且不收无衬线（课题组规范只收衬线族）时，跟规范走，别一建出来就被预检判「字体被替换」
-    ...subLabelFamily(),
+    ...subLabelFamily(binding),
     bold: true,
   }
 }
@@ -417,9 +417,9 @@ export function makeSubLabel(index: number, x: number, y: number): TextObject {
  * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
  * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveDocumentSpec` 退到内置清单，与预检一致。
  */
-function subLabelFamily(): { fontFamily?: 'sans-serif' } {
+function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 'sans-serif' } {
   const ps = useProfileStore.getState()
-  const fam = resolveDocumentSpec(doc().profile, toCatalog(ps.specs)).profile.font_family
+  const fam = resolveDocumentSpec(binding, toCatalog(ps.specs)).profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
   if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}
@@ -3265,21 +3265,32 @@ export function createLayoutGroup(kind: LayoutGroup['kind']) {
     kind,
     order: ordered.map((o) => o.id),
     gap: 4,
-    cols: kind === 'grid' ? Math.ceil(Math.sqrt(ordered.length)) : undefined,
+    cols:
+      kind === 'grid'
+        ? pageFitCols(
+            ordered.map((o) => o.w),
+            4,
+            useDocumentStore.getState().doc.page,
+          )
+        : undefined,
     align: 'start',
     uniform: null,
   }
   commit(hist('createLayoutGroup', { kind: layoutKindMsg(kind) }), (d) => {
     for (const o of d.objects) if (ids.includes(o.id)) o.groupId = gid
     d.layoutGroups = [...(d.layoutGroups ?? []), group]
-    applyReflowDraft(d, group)
+    applyReflowDraft(d, group, d.page)
   })
   status(note('layoutGroupCreated', { kind: layoutKindLabel(kind), count: objs.length }), 'done')
 }
 
 /** 在 immer draft 里就地重排（创建 / 参数修改 / 自动触发共用） */
-function applyReflowDraft(d: FigureDocument, group: LayoutGroup): number {
-  const patches = reflowPatches(d, group)
+function applyReflowDraft(
+  d: FigureDocument,
+  group: LayoutGroup,
+  fitPage?: FigureDocument['page'],
+): number {
+  const patches = reflowPatches(d, group, fitPage)
   for (const p of patches) {
     const o = d.objects.find((x) => x.id === p.id)
     if (!o) continue

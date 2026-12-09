@@ -492,6 +492,7 @@ export function Dialog({
           {hasBody && (
             <div
               ref={bodyRef}
+              data-dialog-body
               onScroll={shell ? undefined : measure}
               className={cn(
                 'min-h-0 flex-1',

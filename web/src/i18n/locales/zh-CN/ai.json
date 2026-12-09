@@ -1038,6 +1038,7 @@
     "fallbackQuotaSub": "额度已用尽，已经切换到您的 {{name}} 订阅"
   },
   "changePlan": {
+    "sourceDiffers": { "title": "图文件与脚本当前的输出不一致", "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张", "file": "图文件", "script": "脚本输出", "useScript": "按脚本当前输出修改", "useScriptShare": "按脚本当前输出发送", "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示", "recheck": "我已运行脚本，重新检查", "recheckTitle": "再次运行脚本以更新图文件比对" },
     "batch": { "show": "看第 {{n}} 张图的方案", "prev": "上一张", "next": "下一张", "title_other": "{{count}} 张图的修改方案", "applyAll": "全部应用", "waiting": "所有图的方案生成完毕后才能一并应用" },
     "canvas": { "applyTodos_other": "按勾选的 {{count}} 项修改", "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。", "arrangeStale": "排版在生成期间有变动，请再发一次" },
     "vector": {

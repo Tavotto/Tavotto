@@ -375,7 +375,7 @@ test(
 )
 
 test(
-  '功能：换画布尺寸后页面重新取景居中；比页面大的图加进来等比缩到约 1.15 倍页面，伸出部分画淡',
+  '功能：换画布尺寸后页面重新取景居中；比页面大的图加进来等比缩进页面内',
   { tag: ['@feature:canvas.page-fit-and-placement'] },
   async ({ app, page }) => {
     const a = await app()
@@ -440,8 +440,8 @@ test(
         const o = (await obj.boundingBox())!
         const p = (await outline.boundingBox())!
         return Math.max(o.width / p.width, o.height / p.height)
-      }, { message: '图应当缩到约 1.15 倍页面（稍大于页面，但远小于原图的 1.9 倍）' })
-      .toBeGreaterThan(1.1)
+      }, { message: '图应当等比缩进页面（原图约 1.9 倍页面；2026-12-08 起不再允许伸出）' })
+      .toBeGreaterThan(0.8)
     // 取景是一段补间：等页面轮廓连续两次读数一样再量，否则图与色带是在不同帧量的
     let last = ''
     await expect
@@ -454,30 +454,17 @@ test(
       .toBe(true)
     const o = (await obj.boundingBox())!
     const p = (await outline.boundingBox())!
-    expect(Math.max(o.width / p.width, o.height / p.height)).toBeLessThanOrEqual(1.151)
+    expect(Math.max(o.width / p.width, o.height / p.height), '图不伸出页面').toBeLessThanOrEqual(1.005)
     expect(o.width / o.height, '等比缩放').toBeCloseTo(73.33 / 57.77, 1)
     // 取景「页面 ∪ 这张图」：图和页面轮廓都整张在视口里
     await expectInViewport(page, obj, '新加的图')
     await expectInViewport(page, outline, '页面轮廓')
 
-    // 伸出页面的那截被画淡：那一点上有一条不透明度 > 0 的遮罩色带
-    const overflowPt =
-      o.y < p.y - 1
-        ? { x: o.x + o.width / 2, y: (o.y + p.y) / 2 }
-        : { x: (o.x + p.x) / 2, y: o.y + o.height / 2 }
-    const dimmed = await page.evaluate(({ x, y }) => {
-      const mask = document.querySelector('[data-page-outside-mask]')
-      if (!mask) return false
-      return [...mask.children].some((el) => {
-        if (el.hasAttribute('data-page-outline')) return false
-        const r = el.getBoundingClientRect()
-        const inside = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-        const bg = getComputedStyle(el).backgroundColor
-        const alpha = /rgba?\(([^)]+)\)/.exec(bg)?.[1].split(/[ ,/]+/).filter(Boolean)[3]
-        return inside && bg !== 'transparent' && (alpha == null || Number(alpha) > 0)
-      })
-    }, overflowPt)
-    expect(dimmed, '伸出页面的部分应当被遮罩画淡').toBe(true)
+    // 整张图落在页面轮廓里（1 px 容差）：新加的图不再伸出页面
+    expect(o.x, '图左边不出页面').toBeGreaterThanOrEqual(p.x - 1)
+    expect(o.y, '图上边不出页面').toBeGreaterThanOrEqual(p.y - 1)
+    expect(o.x + o.width, '图右边不出页面').toBeLessThanOrEqual(p.x + p.width + 1)
+    expect(o.y + o.height, '图下边不出页面').toBeLessThanOrEqual(p.y + p.height + 1)
 
     // 取景矩形跟着画布会话走（#706 评审 P2）：切到新画布再切回，图仍整张在舞台里；
     // 之后窗口缩放按同一块矩形重算，图也仍整张在舞台里。只记「在适应模式」的话切回来

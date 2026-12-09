@@ -211,6 +211,17 @@ export default interface Resources {
         "open": "看意见 ›",
         "title_other": "审阅意见 · {{count}} 条"
       },
+      "sourceDiffers": {
+        "file": "图文件",
+        "recheck": "我已运行脚本，重新检查",
+        "recheckTitle": "再次运行脚本以更新图文件比对",
+        "script": "脚本输出",
+        "title": "图文件与脚本当前的输出不一致",
+        "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张",
+        "useScript": "按脚本当前输出修改",
+        "useScriptShare": "按脚本当前输出发送",
+        "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示"
+      },
       "todo": {
         "add": "再加一条…",
         "addFailed": "这一条没加上，再试一次",
@@ -1739,7 +1750,9 @@ export default interface Resources {
       "epsUnavailable": {
         "canvas_scope": "EPS 只支持导出单张图：在单图编辑里导出，或选「每张图单独导出」。",
         "figure_not_ready": "这张图现在还不能导出 EPS：它需要由脚本重新画一遍。请先运行这张图的脚本，再回来导出。",
-        "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。"
+        "no_figure": "请先选中要导出的图。EPS 只能由脚本生成。",
+        "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。",
+        "unavailable": "这张图现在无法导出 EPS。"
       },
       "exportAgain": "再次导出",
       "exportAsCanvas": "改按画布导出",
@@ -1901,6 +1914,7 @@ export default interface Resources {
       "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
       "strictToggle": "导出后逐项复核成稿",
       "svgHint": "矢量 · 文字默认保留为文字",
+      "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
       "svgTextOutlined": "SVG 里的文字已转成路径，不能再当文字编辑。",
       "targetNoFigure": "当前没有图",
       "tiffHint": "位图 · 无损压缩",
@@ -3230,6 +3244,7 @@ export default interface Resources {
         "render_failed": "画面没生成出来，再试一次。",
         "server": "审阅服务暂时出错了，稍后再试。",
         "share_gone": "这个链接已经失效了，本机留着当时的意见。",
+        "source_differs": "图文件与脚本当前的输出不一致。",
         "too_large": "画面太大了，缩小图幅后再试。"
       },
       "linkCopied": "链接已复制",
@@ -5037,6 +5052,7 @@ export default interface Resources {
       "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复。",
       "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
       "change_plan_script_unsupported": "当前连接暂时不能用来改脚本。",
+      "change_plan_source_differs": "图文件与脚本当前的输出不一致，图没有改动。",
       "change_plan_too_large": "意见或图太长，超出了一次能处理的范围，图没有改动。",
       "change_plan_unknown": "这份修改方案不存在或已过期。",
       "change_plan_unsupported_connection": "当前的 AI 连接暂不支持生成修改方案，可以换一个连接。",
@@ -5125,7 +5141,7 @@ export default interface Resources {
       "eps_needs_live_figure": "要导出 {{figure}} 的 EPS，请先在画布上打开并运行这张图。其余格式已照常导出。",
       "eps_needs_script": "{{figure}} 没有可重新运行的脚本，无法生成 EPS。其余格式已照常导出。",
       "eps_not_for_canvas": "无法按画布导出 EPS。要 EPS，请按「原图尺寸」导出单张有脚本的图；其余格式已照常导出。",
-      "eps_source_unverified": "{{figure}} 的 EPS 无法确认与这份 SVG 文件是同一张图（脚本可能已改动，或还没运行过），所以没有导出。要 EPS，请先运行这张图的脚本再导出；SVG 已按原文件导出。",
+      "eps_source_unverified": "{{figure}} 的 EPS 无法确认与当前文件是同一张图（脚本可能已改动，或还没运行过），所以没有导出。要 EPS，请先运行这张图的脚本再导出。",
       "error_cells_not_unique": "每个位置只能有一行，才能用表里现成的误差列画误差棒。",
       "error_values_negative": "误差列里有负数，误差不能是负的。",
       "execution_cancelled": "试运行已中断。",
@@ -5441,7 +5457,7 @@ export default interface Resources {
       "svg_figure_unavailable": "{{figure}} 暂时无法导出为 SVG：这张图用了会影响绘制过程的自定义代码，为保证 SVG 与 PDF 是同一张图，这次没有导出 SVG。其余格式已照常导出，也可用 PDF 在矢量软件里转换。",
       "svg_resource_limit": "SVG 或计算图表超过资源预算，无法完成本次操作。",
       "svg_scene_invalid": "无法读取这份 SVG 的图形内容。请检查文件是否为有效的独立 SVG。",
-      "svg_snapshot_missing": "{{id}} 暂时无法导出为 SVG：请先重新运行这张图的脚本，或改用 PDF 导出。",
+      "svg_snapshot_missing": "{{id}} 暂时无法导出为 SVG：请先运行这张图的脚本，再导出 SVG，或改用 PDF 导出。",
       "svg_source_unavailable": "保存的图形导出快照不可用。请打开当前图形，再保存一次排版。",
       "svg_source_unsupported": "{{id}} 的当前来源无法安全转换为 SVG。请改用 PDF 格式导出。",
       "sync_different_scripts": "两张图不属于同一个脚本，无法同步",
@@ -6150,6 +6166,7 @@ export default interface Resources {
       "subjectElement": "图内元素",
       "subjectObject": "对象",
       "subjectPage": "整张画布",
+      "subjectPageOf": "整张画布 · {{name}}",
       "subjectPanel": "图",
       "subjectShape": "形状",
       "subjectText": "标注文字",
@@ -7730,7 +7747,8 @@ export default interface Resources {
       "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
       "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
       "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-      "targetsLabel": "将覆盖 figures 目录里的这些文件",
+      "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
+      "targetsLabelNoDir": "将覆盖这些文件",
       "title": "写回原始文件",
       "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
       "updateFailed": "无法更新：{{error}}",
@@ -8820,6 +8838,8 @@ export default interface Resources {
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
       "runtimePossiblyStale": "脚本或环境可能有变，重新运行即可更新。",
       "runtimeRerunFailed": "重新运行失败",
+      "sourceMissing": "原文件缺失",
+      "sourceMissingHint": "项目中已找不到这张图的素材文件。",
       "stale": "脚本已更新"
     },
     "pathfinder": {
@@ -9835,7 +9855,10 @@ export default interface Resources {
       "runShort": "运行",
       "running": "正在运行脚本…",
       "runtimeNamesNote": "输出名称只能在运行后确定",
+      "scriptErrorAt": "{{error}}（第 {{line}} 行）",
       "starting": "正在启动渲染环境…",
+      "syntaxError": "脚本有语法错误",
+      "syntaxErrorAt": "脚本有语法错误（第 {{line}} 行）",
       "viewResults": "查看捕获结果"
     },
     "spineZone": {

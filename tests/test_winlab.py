@@ -5146,3 +5146,240 @@ def test_hosted_smoke_a_failed_close_is_not_a_pass(monkeypatch, close_failure):
     by = {c["check"]: c["result"] for c in checks}
     assert by["message"] == "passed" and by["close_task"] == "failed"
     assert hs._overall(checks) == "failed"
+
+
+# --------------------------------------------------------------------------- e2e-exe（打包产物上的 Playwright）
+E2E_PKG = "tavotto-e2e-0123456789ab-r4242424.zip"
+
+
+def test_e2e_exe_projects_match_the_playwright_config_and_ci_matrix():
+    """mode 闭集 = playwright.config.ts 的 project 名 = ci.yml windows-exe-smoke 实际跑的 project；少一处就是跑不到或没人能选。"""
+    cfg = (ROOT / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    assert set(re.findall(r"^\s{6}name: '([a-z-]+)'", cfg, re.M)) == set(A.E2E_PROJECTS)
+    task = A.TASKS["e2e-exe"]
+    assert task.modes == A.E2E_PROJECTS and task.networks == ("direct",)
+    assert task.accepts_package and task.accepts_specs and task.accepts_repeat
+    assert not (task.accepts_tests or task.needs_model_conf)  # 假模型入口之外不给任何模型凭据
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for project in A.E2E_PROJECTS:
+        assert f"--project={project}" in ci, project
+
+
+def test_ci_uploads_the_artifact_the_stager_downloads():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    i = ci.index("name: windows-exe-dist-shard${{ matrix.shard }}")
+    assert W.E2E_ARTIFACT_NAME == "windows-exe-dist-shard1"
+    block = ci[ci.rindex("- name:", 0, i) : i + 200]
+    assert "matrix.shard == 1" in block and "path: dist/Tavotto" in block
+    assert "continue-on-error: true" in block  # 传不上去不能把这条腿判红
+
+
+def test_e2e_exe_argument_validation():
+    t = A.TASKS["e2e-exe"]
+    ok = A.validate_test_args(
+        t, ["story-onboarding.spec.ts"], None, "direct", E2E_PKG, None, "webkit", 5
+    )
+    assert ok is None
+    assert A.validate_test_args(t, [], "2/4", "direct", E2E_PKG, None, "chromium") is None
+    assert "requires --package" in A.validate_test_args(t, [], None, "direct", None, None, "webkit")
+    for bad in ("../a.spec.ts", "a/b.spec.ts", "--ui", "a.spec.ts;x", "x.py", "a b.spec.ts"):
+        assert A.validate_test_args(t, [bad], None, "direct", E2E_PKG), bad
+    for bad_pkg in ("Tavotto-1.0-Windows-Setup.exe", "tavotto-e2e-x.exe", "../tavotto-e2e-x.zip"):
+        assert A.validate_test_args(t, [], None, "direct", bad_pkg), bad_pkg
+    assert A.validate_test_args(t, [], None, "direct", E2E_PKG, None, "firefox")
+    assert A.validate_test_args(t, [], None, "direct", E2E_PKG, "old.zip")  # --from 不收
+    assert A.validate_test_args(t, [], "0/4", "direct", E2E_PKG)
+    for rep in (0, -1, A.E2E_MAX_REPEAT + 1):
+        assert A.validate_test_args(t, [], None, "direct", E2E_PKG, None, None, rep), rep
+    assert (
+        A.validate_test_args(t, [], None, "direct", E2E_PKG, None, None, A.E2E_MAX_REPEAT) is None
+    )
+    assert A.validate_test_args(t, [], None, "trojan", E2E_PKG)  # 构建 / 依赖 / 浏览器一律直连
+    many = [f"s{i}.spec.ts" for i in range(A.E2E_MAX_SPECS + 1)]
+    assert A.validate_test_args(t, many, None, "direct", E2E_PKG)
+
+
+def test_other_tasks_refuse_e2e_only_arguments():
+    assert "repeat-each" in A.validate_test_args(
+        A.TASKS["pytest"], ["tests/test_a.py"], None, "direct", repeat=3
+    )
+    assert A.validate_test_args(
+        A.TASKS["installer"], [], None, "direct", E2E_PKG
+    )  # 安装包不收 e2e 包
+    assert A.validate_test_args(A.TASKS["pytest-shard"], [], "1/4", "direct") is None
+
+
+def _pw_report():
+    def test(project, status, error=None, atts=()):
+        res = {"status": "passed" if status == "expected" else "failed", "duration": 12}
+        if error:
+            res["error"] = {"message": error}
+        res["attachments"] = [{"name": "trace", "path": p} for p in atts]
+        return {"projectName": project, "status": status, "results": [res]}
+
+    return {
+        "suites": [
+            {
+                "file": "story-onboarding.spec.ts",
+                "suites": [
+                    {
+                        "specs": [
+                            {
+                                "title": "a",
+                                "file": "story-onboarding.spec.ts",
+                                "tests": [test("webkit", "expected")],
+                            },
+                            {
+                                "title": "b",
+                                "file": "story-onboarding.spec.ts",
+                                "tests": [
+                                    test(
+                                        "webkit",
+                                        "unexpected",
+                                        "\x1b[31mExpected: 1\x1b[39m\nReceived: 2",
+                                        ["/x/test-results/b/trace.zip"],
+                                    ),
+                                    test("webkit", "flaky", "boom"),
+                                    test("webkit", "skipped"),
+                                ],
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def test_e2e_collect_counts_failures_and_strips_ansi():
+    got = A.e2e_collect(_pw_report())
+    assert got["counts"] == {"expected": 1, "unexpected": 1, "flaky": 1, "skipped": 1}
+    assert [f["status"] for f in got["failures"]] == ["unexpected", "flaky"]
+    first = got["failures"][0]
+    assert first["error"] == "Expected: 1\nReceived: 2" and first["project"] == "webkit"
+    assert first["attachments"] == ["/x/test-results/b/trace.zip"]
+
+
+@pytest.mark.parametrize(
+    ("counts", "rc", "timed_out", "has_report", "want"),
+    [
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, 0, False, True, "passed"),
+        ({"expected": 4, "unexpected": 1, "flaky": 0, "skipped": 0}, 1, False, True, "failed"),
+        ({"expected": 5, "unexpected": 0, "flaky": 1, "skipped": 0}, 0, False, True, "failed"),
+        ({"expected": 4, "unexpected": 0, "flaky": 0, "skipped": 1}, 0, False, True, "skipped"),
+        ({"expected": 0, "unexpected": 0, "flaky": 0, "skipped": 0}, 0, False, True, "error"),
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, 1, False, True, "error"),
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, None, True, True, "error"),
+        ({"expected": 0, "unexpected": 0, "flaky": 0, "skipped": 0}, 1, False, False, "error"),
+    ],
+)
+def test_e2e_result_never_aggregates_non_passed_into_passed(
+    counts, rc, timed_out, has_report, want
+):
+    assert A.e2e_result(counts, rc, timed_out, has_report)[0] == want
+
+
+def test_e2e_package_names_resolve_through_package_path(tmp_path):
+    lab = A.Lab(tmp_path)
+    pk = tmp_path / "cache" / "packages"
+    pk.mkdir(parents=True)
+    (pk / E2E_PKG).write_bytes(b"PK-not-really")
+    import hashlib
+
+    (pk / f"{E2E_PKG}.sha256").write_text(hashlib.sha256(b"PK-not-really").hexdigest())
+    assert A.package_path(lab, E2E_PKG)[0] == pk / E2E_PKG
+    (pk / f"{E2E_PKG}.sha256").write_text("0" * 64)
+    assert "mismatch" in A.package_path(lab, E2E_PKG)[1]
+
+
+def test_stager_zip_roundtrips_through_the_agent_extractor(tmp_path):
+    src = tmp_path / "dist"
+    (src / "_internal" / "runtime").mkdir(parents=True)
+    (src / "Tavotto.exe").write_bytes(b"MZ")
+    (src / "_internal" / "runtime" / "python.exe").write_bytes(b"MZ")
+    z = W.build_e2e_package(src, "ab" * 20, "4242424", tmp_path)
+    assert A.E2E_PACKAGE_RE.fullmatch(z.name) and z.name.startswith("tavotto-e2e-abababababab-r")
+    lab = A.Lab(tmp_path / "lab")
+    (lab.cache).mkdir(parents=True)
+    shell, meta, err = A.e2e_extract_package(lab, z)
+    assert err is None and (shell / "Tavotto.exe").is_file()
+    assert (shell / "_internal" / "runtime" / "python.exe").is_file()
+    assert meta["commit"] == "ab" * 20 and meta["run_id"] == "4242424"
+    # 第二次不再解压（标记文件在）
+    shell2, _, _ = A.e2e_extract_package(lab, z)
+    assert shell2 == shell
+    with pytest.raises(SystemExit):
+        W.build_e2e_package(tmp_path / "empty", "ab" * 20, "1", tmp_path)
+
+
+def test_stage_e2e_package_refuses_an_untrusted_run_before_downloading(monkeypatch):
+    """包是这个提交编出的可执行文件、Lab 会照跑：送包前与 prepare 同一道可信度检查，不可信就拒、不下载不送。"""
+    calls = []
+
+    def fake_run(argv, **_k):
+        calls.append(argv)
+        if argv[:3] == ["gh", "run", "view"]:
+            out = json.dumps({"headSha": "cd" * 20, "conclusion": "success"})
+            return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    def refuse(_ref):
+        raise SystemExit("refused: 1 commit(s) not authored+committed by maintainer")
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    monkeypatch.setattr(W, "resolve_trusted", refuse)
+    with pytest.raises(SystemExit, match="refused"):
+        W.admin_stage_e2e_package("4242424", None)
+    assert not any(a[:3] == ["gh", "run", "download"] for a in calls)
+    assert not any(a and a[0] in ("scp", "ssh") for a in calls)
+
+
+def test_e2e_extract_refuses_path_traversal(tmp_path):
+    import zipfile
+
+    z = tmp_path / "tavotto-e2e-evil-r1.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("../escape.txt", "x")
+    lab = A.Lab(tmp_path / "lab")
+    lab.cache.mkdir(parents=True)
+    shell, _, err = A.e2e_extract_package(lab, z)
+    assert shell is None and "unsafe" in err
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_e2e_failures_zip_only_takes_files_under_test_results(tmp_path):
+    import zipfile
+
+    tr = tmp_path / "test-results"
+    (tr / "b").mkdir(parents=True)
+    (tr / "b" / "trace.zip").write_bytes(b"t")
+    (tr / "b" / "shot.png").write_bytes(b"p")
+    (tr / "b" / "video.webm").write_bytes(b"v")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("no")
+    fails = [{"attachments": [str(tr / "b" / "trace.zip"), str(outside)]}]
+    info = A.e2e_failures_zip(tmp_path, tr, fails)
+    names = sorted(zipfile.ZipFile(tmp_path / A.E2E_FAILURES_ZIP_NAME).namelist())
+    assert names == ["01/shot.png", "01/trace.zip", "index.txt"] and info["files"] == 2
+    assert A.e2e_failures_zip(tmp_path, tr, [])["zip"] is None
+
+
+def test_shot_command_serves_the_failures_zip_only_by_its_fixed_name(tmp_path):
+    lab = A.Lab(tmp_path)
+    ev = lab.runs / RUN / "evidence"
+    ev.mkdir(parents=True)
+    (ev / A.E2E_FAILURES_ZIP_NAME).write_bytes(b"PK\x03\x04zip")
+    assert A.cmd_shot(lab, RUN, A.E2E_FAILURES_ZIP_NAME)["result"] == "passed"
+    (ev / "other.zip").write_bytes(b"PK\x03\x04")
+    assert A.cmd_shot(lab, RUN, "other.zip")["result"] == "error"
+    (ev / A.E2E_FAILURES_ZIP_NAME).write_bytes(b"not a zip")
+    assert A.cmd_shot(lab, RUN, A.E2E_FAILURES_ZIP_NAME)["result"] == "error"
+
+
+def test_e2e_exe_task_fails_closed_without_its_pieces(tmp_path):
+    lab = A.Lab(tmp_path)
+    body = A.run_e2e_exe_task(lab, tmp_path, {}, E2E_PKG, "chromium", [], None, 1)
+    assert body["result"] == "environment_unavailable" and "not staged" in body["summary"]
+    assert (
+        A.run_e2e_exe_task(lab, tmp_path, {}, E2E_PKG, "firefox", [], None, 1)["result"] == "error"
+    )

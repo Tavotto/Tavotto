@@ -42,6 +42,8 @@ export interface PanelInfo {
   px_h?: number
   /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
   raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
+  /** 写回会一并覆盖的同名另一后缀文件名（磁盘上确有的；被同名 PDF 让位隐藏的 PNG 只能从这里知道）。没有就不发 */
+  write_back_twins?: string[]
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string
@@ -4902,6 +4904,8 @@ export interface CreateChangePlanBody {
   previous_turn?: { user: string; assistant: string }
   /** `source: 'assistant'`：这份排版当前的出版标准（选了期刊 = 期刊名）、关键规则与「问题」里的发现；审阅来源不带 */
   standard?: ChangePlanStandard
+  /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
+  accept_source_differs?: { file: string; script: string }
   client_request_id?: string
 }
 
@@ -9886,6 +9890,8 @@ export interface ScriptInventoryEntry {
   entry_candidates: string[]
   reason: ScriptReason
   can_probe: boolean
+  /** 静态解析不了时是哪一种问题（`engine/discover.py`）；`syntax_error` 带行号（可能为 null）。老后端没有 */
+  problem?: { kind: 'io_error' | 'decode_error' | 'syntax_error'; lineno?: number | null } | null
 }
 
 export interface RegistryView {
@@ -11176,6 +11182,7 @@ export type ReviewFailureCode =
   | 'server'
   | 'client_error'
   | 'render_failed'
+  | 'source_differs'
 
 export type ReviewBox = [number, number, number, number]
 
@@ -11240,6 +11247,8 @@ export interface ReviewStatus {
   failure: ReviewFailureCode | null
   retryable: boolean
   share: ReviewShareSummary | null
+  /** `failure === 'source_differs'`：图文件与脚本当前的输出不一致——两个短摘要与脚本名（选「按脚本当前输出」时摘要原样带回；脚本名用于「先运行脚本」） */
+  source_differs?: SourceDiffersPair & { script_name: string }
 }
 
 export interface ReviewQuota {
@@ -11273,14 +11282,47 @@ export const fetchReviewFor = (t: ReviewTarget) =>
   )
 /** `render` = 导出请求里的 `original` / `canvas` 段原样（`lib/reviewRender`）；缺它引擎回 `client_error` */
 export type ReviewRender = Pick<ExportRequest, 'original' | 'canvas'>
-export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender) =>
-  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render, line: currentReviewLine() }))
+export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender, accept?: SourceDiffersPair) =>
+  jsonFetch<{ ok: boolean }>(
+    '/api/review/share',
+    reviewPost({ target, title, note, render, line: currentReviewLine(), ...(accept ? { accept_source_differs: accept } : {}) }),
+  )
+/**
+ * 分享对话框的预览：这一对（图文件 / 脚本）已被用户确认「按脚本当前输出」时，分享会由脚本现画——引擎回那张 PNG，
+ * 对话框就画它（用户看到的 = 实际发出去的）；没有这种面板、或出不来回 `null`，调用方照旧画画布里那张。
+ */
+export async function fetchReviewPreview(target: ReviewTarget, render: ReviewRender, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(
+    apiUrl('/api/review/preview'),
+    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, render }), signal }),
+  )
+  return res.status === 200 ? res.blob() : null
+}
+/** 「图文件与脚本当前的输出不一致」的两个短摘要（引擎失败时回的 `source_differs`，选「按脚本当前输出」时原样带回） */
+export interface SourceDiffersPair {
+  file: string
+  script: string
+}
 /** `target` 只在「额度用满 → 把这张图的画面更新到别的链接上」时给；缺省 = 更新那个链接自己的画面 */
-export const updateReview = (shareId: string, note: string | undefined, render: ReviewRender, target?: ReviewTarget) =>
+export const updateReview = (
+  shareId: string,
+  note: string | undefined,
+  render: ReviewRender,
+  target?: ReviewTarget,
+  accept?: SourceDiffersPair,
+) =>
   jsonFetch<{ ok: boolean }>(
     '/api/review/update',
-    reviewPost({ share_id: shareId, ...(note ? { note } : {}), render, ...(target ? { target } : {}) }),
+    reviewPost({
+      share_id: shareId,
+      ...(note ? { note } : {}),
+      render,
+      ...(target ? { target } : {}),
+      ...(accept ? { accept_source_differs: accept } : {}),
+    }),
   )
+/** 选择卡的两张对照图（最近一次因「图文件与脚本当前的输出不一致」失败的那次，只在引擎内存里） */
+export const reviewDriftImageUrl = (which: 'file' | 'script') => apiUrl(`/api/review/drift/${which}.png`)
 /** 本机所有分享记录（额度用满选择卡列「更新已有的链接」用；local-api.md 之外的补充端点） */
 export const fetchReviewShares = () => jsonFetch<{ shares: ReviewShareSummary[] }>('/api/review/shares')
 export const fetchReviewStatus = () => jsonFetch<ReviewStatus>('/api/review/status')
@@ -11446,7 +11488,6 @@ export const aiDataPrepareContinue = (sid: string, body: { instruction: string; 
 export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
 
-/** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
 // ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`/api/ai/data-chat/*`）----
 export interface AiDataChatAvailability {
   available: boolean
@@ -11518,11 +11559,13 @@ export interface AiDataRoute {
 export const aiDataChatRoute = (body: AiDataRouteRequest, pj?: string | null, signal?: AbortSignal) =>
   jsonFetch<AiDataRoute>('/api/ai/data-chat/route', { ...prepareInit(body), signal }, pj)
 
+/** 这个后端有没有开「让 AI 整理数据」：读「读懂数据」的选择（只读、不联网，回 `prepare` = 子开关）——总开关关着回 404 `taf_disabled`，子开关关着 `prepare` 为 false。
+ * 不再对一个编出来的会话号发 GET 探测（那会在每次打开项目时让控制台出一条红色 404 `prepare_not_found`）。 */
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
   try {
-    await aiDataPrepareGet('000000000000', pj)
-    return true
-  } catch (e) {
-    return e instanceof ApiError && e.body?.code === 'prepare_not_found'
+    const { understanding } = await aiDataChoiceGet(pj)
+    return understanding.prepare !== false
+  } catch {
+    return false
   }
 }

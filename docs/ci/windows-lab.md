@@ -304,6 +304,25 @@ python3 scripts/winlab/winlab.py test managed-cli --mode mirror --ref HEAD   # �
 
 升托管锁（`docs/RELEASING.md`「发一个新版本」第 2 步）的 PR 入队前跑一次 `--mode all`。
 
+### 打包产物上的 e2e（e2e-exe）
+
+复现只在 Windows 打包产物里才有的界面问题（例如新手引导取景）。包来自 CI 的 `windows-exe-dist-shard1`（`windows-exe-smoke` 第 1 片，merge_group / `full-ci` 才跑、保留 5 天）。
+
+```sh
+# 1) Mac：取某个成功的 merge_group / full-ci run 的产物，打 zip、核散列、送进 Lab（首次约 1 GB，链路窄，要等一阵；后台跑）
+gh run list --workflow ci.yml --branch 'gh-readonly-queue/main/...' ...    # 或在 PR 上挂 full-ci 标签
+python3 scripts/winlab/winlab.py admin stage-e2e-package --run <CI run id>   # 打印 tavotto-e2e-<提交12位>-r<run>.zip
+# 2) 跑：--ref 要与包同源（包名里的提交）；project / spec / 分片 / 重复次数都是闭集参数
+python3 scripts/winlab/winlab.py test e2e-exe --package tavotto-e2e-<提交12位>-r<run>.zip --ref <提交> \
+  --mode webkit --tests story-onboarding.spec.ts --repeat-each 5
+python3 scripts/winlab/winlab.py test e2e-exe --package ... --ref <提交> --mode chromium --shard 1/4      # 按 CI 的分片口径
+# 3) 取回失败用例的 trace / 截图（zip：每个失败用例一个目录，trace.zip 用 `pnpm exec playwright show-trace` 看）
+python3 scripts/winlab/winlab.py shot --id <run id> --name e2e-failures.zip --out ~/Downloads/e2e-failures.zip
+```
+
+首次会装 Playwright 浏览器（镜像直连）与 `web/node_modules`，慢；之后缓存在 `cache\ms-playwright` 与 pnpm 仓库。`retries=0`：CI 上靠重试变绿的用例在这里会报失败，
+这是有意的。改了 `agent.py` 要先 `admin deploy-agent`。规则全文见 `docs/rules/ci/windows-lab.md`「任务闭集与结果」的 `e2e-exe` 条。
+
 ### 应用截图（app-shot）
 
 要看「某个界面在 Windows 上长什么样」（数据页、反馈窗口、AI 菜单……）而不想上桌面壳时用：Lab 上从指定提交起**真实引擎**（Lab venv 源码态）+ **真实前端**，用 Lab 自带的 Edge 无头打开，
@@ -400,6 +419,7 @@ python3 scripts/winlab/winlab.py admin snapshot --name tavotto-winlab-golden-YYY
 - 重启：sshd、Tailscale、`TavottoLab-SingBox` 计划任务都开机自启；`doctor` 复核。
 - 卡住的任务：`winlab.py stop`（结束持锁进程，Job Object 带走整棵子孙树）。
 - 磁盘：`clean --keep N`；缓存（`cache\`）保留以免重复下载。
+- **`.gitattributes` 改了换行规则之后**：Lab 的 `repo\` 是复用工作区，git 不会重写内容没变的已检出文件，所以早先按 autocrlf 检出成 CRLF 的文件仍是 CRLF（例：#2668 把引导模板钉成 `-text` 后，`test_onboarding_stage_snapshot_blobs_match_their_records` 在 Lab 上仍红，全新检出的 CI 是绿的）。看到这类「只在 Lab 红、大小 / 散列对不上」，先在 Lab 上重新检出受影响的路径（管理员：删掉这些已检出的文件 `Remove-Item -Recurse <路径>`，再 `git checkout -- <路径>`），别当成产品回归。
 - **每月**：`doctor`；Windows 更新（管理员，直连）后重启并复核；`network --mode all` 看 DMIT 两条
   通路；清 `runs\`；核对 `bootstrap-admin.ps1` 的版本钉子是否需要随 CI 升级（Python 小版本、Node、pnpm）。
 - **快照**：初始化稳定后可在腾讯云控制台建一份系统快照作黄金镜像；回滚 / 重装要用户另行授权。

@@ -252,7 +252,7 @@ function RestoreDialog({
   const [error, setError] = useState<string | null>(null)
   // 与后端同一目录：历史恢复复用写回函数，按项目设置的备份根目录选择（project_backup_dir）
   const projectBackupDir = useProjectStore((s) => s.project?.backup_dir)
-  const backupDirShown = projectBackupDir ? dirTail(projectBackupDir) : 'cache/original_backups'
+  const backupDirShown = projectBackupDir ? dirTail(projectBackupDir) : 'tavottofile/original_backups'
 
   const run = async () => {
     if (!version) return

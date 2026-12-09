@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import base64
+import contextvars
 import hashlib
 import json
 import logging
@@ -41,7 +42,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 
 from ..rendercore.geometry import clip_polyline
-from . import atomicio, config, diagsend, logsafe, reviewinbox
+from . import atomicio, config, diagsend, logsafe, planbaseline, reviewinbox
 
 LOG = logging.getLogger("tavotto.reviewshare")
 
@@ -119,6 +120,8 @@ FAILURES: dict[str, bool] = {
     "server": True,
     "client_error": False,
     "render_failed": True,
+    #: 图文件与脚本当前的输出不一致（`SourceDiffers`）：不是「再点一次」能好的，界面给两个选择（按脚本当前输出 / 先运行脚本更新图文件）
+    "source_differs": False,
 }
 LOG_RESULTS = frozenset(FAILURES) | {"ok", "cancelled"}
 #: 服务端 code 直通的
@@ -777,11 +780,21 @@ def _b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+def signing_available() -> bool:
+    """设备签名要用的 PyNaCl 在当前解释器里能不能 import（插件 / 脚本调用方据此在联网前给出明确原因，不让它混进「客户端错误」）。"""
+    try:
+        import nacl.signing  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _signing_key():
     """本机设备密钥（首次使用时生成；32 字节种子，0600）。PyNaCl 缺失 / 写不下去 → `client_error`（不用一次性密钥：那等于每次新设备）。"""
     try:
         from nacl.signing import SigningKey
     except ImportError:
+        LOG.warning("外部审阅: PyNaCl 缺失，无法签名")
         raise _Failure("client_error") from None
     p = config.data_path(reviewinbox.DIR_NAME, KEY_FILE)
     with _KEY_LOCK:
@@ -1082,6 +1095,30 @@ def shrink_png(data: bytes, factor: float) -> bytes | None:
     return None
 
 
+class SourceDiffers(Exception):
+    """出图回调发现「图文件与挂着的脚本此刻的输出对不上」（`planbaseline`）：不发、让用户选。
+
+    `params`：`{file, script, script_name}`（两个短摘要 + 脚本名，界面按它再发一次时回传）；`images`：`{"file": PNG, "script": PNG}` 两张对照图。"""
+
+    def __init__(self, params: dict, images: dict[str, bytes]) -> None:
+        super().__init__("source_differs")
+        self.params = params
+        self.images = images
+
+
+#: 这一次出图里用户已确认的「（文件摘要:脚本摘要）」一对（`planbaseline.pair_key`）；出图回调读它，只在 `_render` 的这一段里有值
+ACCEPT_SOURCE: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "review_accept_source_differs", default=""
+)
+_DRIFT_IMAGES: dict[str, bytes] = {}
+
+
+def drift_image(which: str) -> bytes | None:
+    """最近一次「图文件与脚本输出不一致」的对照图（`file` / `script`）；只在内存里、随下一次发起即换。"""
+    with _LOCK:
+        return _DRIFT_IMAGES.get(which)
+
+
 def _size_mm(res: Rendered) -> list[float] | None:
     return manifest_size_mm({"size_mm": getattr(res, "size_mm", None)})
 
@@ -1094,16 +1131,23 @@ def _render(spec: "_Spec") -> _Artifact:
     edge = LONG_EDGE_PX
     prev: tuple[int, int] | None = None
     for _ in range(RENDER_ATTEMPTS):
+        token = ACCEPT_SOURCE.set(spec.accept)
         try:
             with spec.scope():
                 res = fn(dict(spec.target), spec.render, edge)
         except _Failure:
             raise
+        except SourceDiffers as exc:
+            fail = _Failure("source_differs")
+            fail.drift = (exc.params, exc.images)  # type: ignore[attr-defined]
+            raise fail from None
         except Exception as exc:  # noqa: BLE001 — 渲染回调里的任何意外都收成 render_failed
             LOG.warning(
                 "外部审阅: 出图失败 类型=%s", type(exc).__name__
             )  # 不带异常文本：里面可能有路径
             raise _Failure("render_failed") from None
+        finally:
+            ACCEPT_SOURCE.reset(token)
         dims = png_size(res.png) if isinstance(res, Rendered) else None
         if dims is None:
             raise _Failure("render_failed")
@@ -1158,6 +1202,8 @@ class _Spec:
     )
     #: 只管这一次分享的出图回调（ADR 0205：MCP 进程里的会话出图）；None = 用模块级 `set_renderer` 注册的（桌面）
     renderer: Callable | None = field(default=None, repr=False, compare=False)
+    #: 用户在「图文件与脚本当前输出不一致」的选择卡上选了「按脚本当前输出」的那一对（`planbaseline.pair_key`）；空 = 没选过
+    accept: str = field(default="", compare=False)
 
     def fingerprint(self) -> str:
         blob = json.dumps(
@@ -1184,6 +1230,8 @@ class Session:
     state: str = "running"  # running | done | failed | cancelled
     stage: str = "rendering"  # rendering | uploading
     failure: str = ""
+    #: `failure == "source_differs"` 时的 `{file, script, script_name}`（界面回传、并按它取对照图）
+    drift: dict | None = None
     share_id: str = ""
     gen: int = 0
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
@@ -1203,6 +1251,11 @@ class Session:
             "failure": self.failure or None,
             "retryable": FAILURES.get(self.failure, False) if self.state == "failed" else False,
             "share": share,
+            **(
+                {"source_differs": self.drift}
+                if self.failure == "source_differs" and self.drift
+                else {}
+            ),
         }
 
 
@@ -1244,6 +1297,18 @@ def _clean_target(raw: object) -> dict:
     return {"kind": kind, "id": tid}
 
 
+def _clean_accept(raw: object) -> str:
+    """请求里「按脚本当前输出」的那一对：`{file, script}` 两个 16 位十六进制摘要；没带 = 空串；形状不对 422。"""
+    if raw is None:
+        return ""
+    if not isinstance(raw, dict) or not all(
+        isinstance(raw.get(k), str) and re.fullmatch(r"[0-9a-f]{16}", raw[k])
+        for k in ("file", "script")
+    ):
+        raise ReviewError("body_invalid", 422)
+    return planbaseline.pair_key(raw["file"], raw["script"])
+
+
 def _clean_render(raw: object) -> dict:
     if not isinstance(raw, dict) or not raw:
         raise ReviewError("render_required", 422)
@@ -1274,6 +1339,7 @@ def start_share(
         line=line,
         scope=scope,
         renderer=renderer,
+        accept=_clean_accept(body.get("accept_source_differs")),
     )
     return _begin(spec)
 
@@ -1342,6 +1408,7 @@ def start_update(
         line=line,
         scope=scope,
         renderer=renderer,
+        accept=_clean_accept(body.get("accept_source_differs")),
     )
     return _begin(spec)
 
@@ -1390,13 +1457,14 @@ def reset_for_tests() -> None:
 
 
 def _run(sess: Session) -> None:
-    code, cancelled = "", False
+    code, cancelled, drift = "", False, None
     try:
         _flow(sess)
     except _Cancelled:
         cancelled = True
     except _Failure as fail:
         code = fail.code if fail.code in FAILURES else "client_error"
+        drift = getattr(fail, "drift", None)
     except Exception as exc:  # noqa: BLE001 — 线程里的任何意外都收成 client_error
         LOG.error("外部审阅: 内部错误 类型=%s", type(exc).__name__)
         code = "client_error"
@@ -1406,6 +1474,10 @@ def _run(sess: Session) -> None:
             sess.state = "cancelled"
         elif code:
             sess.state, sess.failure = "failed", code
+            if code == "source_differs" and drift is not None:
+                sess.drift = drift[0]
+                _DRIFT_IMAGES.clear()
+                _DRIFT_IMAGES.update(drift[1])
             if code == "share_gone" and sess.spec.mode == "update":
                 reviewinbox.mark_revoked(sess.spec.share_id)
         else:

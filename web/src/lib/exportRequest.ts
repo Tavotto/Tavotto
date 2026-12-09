@@ -172,6 +172,8 @@ function canValidateOriginalSource(figureId: string, panel?: PanelObject | null)
  *
  * * `canvas_scope`：画布合成走 RenderCore（PDF / PNG / TIFF），给不出 EPS；
  * * `no_script`：这张图在注册表里没有脚本（runtime 素材天生有），引擎没法重画；
+ * * `no_figure`：没有选中任何一张图，谈不上有没有脚本；
+ * * `unavailable`：后端说给不出但原因码不是上面两种（不替它编一个「没有脚本」）；
  * * `figure_not_ready`：单图档（没有范围选择）里这张图此刻按原图导不出（还没运行过 / 源文件不在），
  *   于是静默按画布导，而画布没有 EPS——此时再说「选每张图单独导出」是指向一个不存在的选项，改说「先运行这张图」。
  *
@@ -205,7 +207,7 @@ export function scriptAvailability(
   return { ok: false, reason: 'no_script' }
 }
 
-export type EpsBlockReason = 'none' | 'canvas_scope' | 'no_script' | 'figure_not_ready'
+export type EpsBlockReason = 'none' | 'canvas_scope' | 'no_script' | 'figure_not_ready' | 'no_figure' | 'unavailable'
 
 export function epsAvailability(
   scope: ExportScope,
@@ -228,12 +230,13 @@ export function epsAvailability(
   if (scope !== 'original') {
     if (!single) return { ok: false, reason: 'canvas_scope' }
     // 单图档静默退到画布：先说「这张图没有脚本」（静态文件 / 原文件已删），只有 runtime 图才说「先运行它」
-    if (!figureId || (!figureId.startsWith('runtime:') && !useAssetStore.getState().byId[figureId]?.script)) {
+    if (!figureId) return { ok: false, reason: 'no_figure' }
+    if (!figureId.startsWith('runtime:') && !useAssetStore.getState().byId[figureId]?.script) {
       return { ok: false, reason: 'no_script' }
     }
     return { ok: false, reason: 'figure_not_ready' }
   }
-  if (!figureId) return { ok: false, reason: 'no_script' }
+  if (!figureId) return { ok: false, reason: 'no_figure' }
   const fromRoute = epsFromRoute(route, scope, figureId) ?? epsFromOffers(offers, scope, figureId)
   if (fromRoute) return fromRoute
   if (figureId.startsWith('runtime:')) return { ok: true, reason: 'none' }

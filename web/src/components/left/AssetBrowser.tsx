@@ -30,6 +30,7 @@ import {
 import { runtimeSiblingOf } from '@/lib/assetSibling'
 import { figureMembers, inViewScope, isFigureCard, sourceScriptOf, visibleFigureCards } from '@/lib/figureGroup'
 import { formatCm } from '@/lib/units'
+import { runScriptFromEntry } from '@/lib/runScriptEntry'
 import { formatOf } from '@/lib/assetCardText'
 import { cn } from '@/lib/utils'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
@@ -1149,7 +1150,7 @@ function RuntimeAssetCard({
     // 跑过的运行时图与磁盘素材同一条路：编辑原图 → 快速编辑。还没跑过的那一档
     // 主动作仍然是"运行并发现图"——尺寸与内容只有运行后才知道。
     if (asset.descriptor) openFastEdit(asset.id)
-    else if (!busy) void useScriptRunStore.getState().run(asset.script)
+    else if (!busy) runScriptFromEntry(asset.script)
   }
   const add = () => {
     // 没有描述符就没有可添加的东西（尺寸未知）——Shift+Enter 落到这里时安静地不做
@@ -1408,7 +1409,7 @@ function AssetCardMenu({
   const busy = !!run && isBusyPhase(run.phase)
   const stale = item.kind === 'runtime' && actionable && !!runtimeStaleKey(item.asset)
   const runScript = () => {
-    if (item.kind === 'runtime' && !busy) void useScriptRunStore.getState().run(item.asset.script)
+    if (item.kind === 'runtime' && !busy) runScriptFromEntry(item.asset.script)
   }
   // 「从素材中移除」只给脚本已不在磁盘上的运行时图；画布在用就置灰（同一张图的运行配置变体也算在用）
   const orphan = item.kind === 'runtime' && item.asset.status === 'missing_source'

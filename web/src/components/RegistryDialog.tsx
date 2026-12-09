@@ -54,6 +54,7 @@ import { Dialog } from './ui/Dialog'
 import { EmptyState } from './ui/EmptyState'
 import { Menu, MenuItem, MenuSub } from './ui/Menu'
 import { Notice, NoticeReveal } from './ui/Notice'
+import { displayTraceback } from '@/lib/tracebackText'
 import { Select } from './ui/Select'
 import { TextInput } from './ui/Input'
 
@@ -1156,7 +1157,7 @@ function ProbeNoteView({ note }: { note?: ProbeNote }) {
             {translate('registry.probeTraceback', { ns: 'dialogs' })}
           </Summary>
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs leading-snug text-ink-3">
-            {note.traceback}
+            {displayTraceback(note.traceback)}
           </pre>
         </Details>
       )}

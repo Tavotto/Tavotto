@@ -144,6 +144,23 @@ export function unavailablePanels(route: ExportRoute | null | undefined, formats
 }
 
 /**
+ * 导出 SVG 前要先运行过脚本的图：route 说它的 SVG 要核「同一次运行的快照」（`figure_snapshot`），
+ * 而它有可重新运行的脚本。没有脚本的来源不在此列（它们走 `svg_source_unsupported`，运行脚本也没用）。
+ * 面板自带保存的快照引用 / 历史出处时由调用方排除。route 是按所选格式算的，格式对不上就不是这次的答案。
+ */
+export function svgNeedsRunPanels(
+  route: ExportRoute | null | undefined,
+  formats: readonly string[],
+  hasScript: (id: string) => boolean,
+): string[] {
+  if (!route || !formats.includes('svg') || !sameSet(route.formats, formats)) return []
+  return Object.entries(route.panels)
+    .filter(([, p]) => p.formats.svg?.conditions?.includes('figure_snapshot'))
+    .map(([id]) => id.replace(/#\d+$/, ''))
+    .filter((id) => hasScript(id))
+}
+
+/**
  * 「原图范围这次会不会照抄源位图」（对话框的像素预览 / 透明背景开关读它）。
  * route 在手：读它；没有 route：`embedsDiskBitmap` 的退路——它把「要 EPS 且不要 SVG 时有脚本的图会被重画」也算进去
  * （旧的对话框内联判据漏了这一条，会对着一张即将被重画的图报源像素网格）。
@@ -190,7 +207,7 @@ export function epsFromRoute(
   route: ExportRoute | null | undefined,
   scope: ExportRouteScope,
   id: string,
-): { ok: boolean; reason: 'none' | 'canvas_scope' | 'no_script' } | null {
+): { ok: boolean; reason: 'none' | 'canvas_scope' | 'no_script' | 'unavailable' } | null {
   return route ? epsFromOffers(exportOffersOf(route), scope, id) : null
 }
 
@@ -198,7 +215,7 @@ export function epsFromOffers(
   offers: ExportOffers | null | undefined,
   scope: ExportRouteScope,
   id: string,
-): { ok: boolean; reason: 'none' | 'canvas_scope' | 'no_script' } | null {
+): { ok: boolean; reason: 'none' | 'canvas_scope' | 'no_script' | 'unavailable' } | null {
   if (!offers || offers.scope !== scope) return null
   // 同文件的多个实例可能有不同模型/绑定与来源；不借第一份 offer 授权另一份实例。
   if (Object.keys(offers.eps).some((key) => key.startsWith(`${id}#`))) return null
@@ -206,5 +223,6 @@ export function epsFromOffers(
   if (!offer) return null
   if (offer.how !== 'unavailable') return { ok: true, reason: 'none' }
   if (offer.reason === 'eps_not_for_canvas') return { ok: false, reason: 'canvas_scope' }
-  return { ok: false, reason: 'no_script' }
+  if (offer.reason === 'eps_needs_script') return { ok: false, reason: 'no_script' }
+  return { ok: false, reason: 'unavailable' }
 }

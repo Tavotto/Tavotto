@@ -903,6 +903,23 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     expect(page?.textContent).toContain('整张画布')
   })
 
+  it('整份排版里不止一张画布时，页面级那几份带上画布名，不都叫「整张画布」（QA 08）', async () => {
+    await seedThree()
+    const second = useDocumentStore.getState().addCanvas('第二页')
+    // addCanvas 沿用 page 尺寸（同样不合规范）；回到第一张画布，两张画布各有一条页面级问题
+    useDocumentStore.getState().switchCanvas(useDocumentStore.getState().canvases[0].id)
+    runValidation()
+    expect(useValidationStore.getState().issues.some((i) => i.objectRef.canvasId === second && !i.objectRef.objectId)).toBe(true)
+    useUiStore.setState({ elementPanelId: 'p1' })
+    await mount(<ProblemPanel />)
+    await chooseScope('document')
+    const titles = [...container.querySelectorAll('li[data-problem-card]')].map((li) => li.textContent ?? '')
+    const pages = titles.filter((t) => t.includes('整张画布'))
+    expect(pages.length).toBe(2)
+    expect(pages.some((t) => t.includes('第二页'))).toBe(true)
+    expect(pages[0]).not.toBe(pages[1])
+  })
+
   it('快速编辑中的那张图也算「当前图」（没有进图内编辑也一样）', async () => {
     await seedThree()
     useWorkspaceStore.getState().enterFastEdit('p2')

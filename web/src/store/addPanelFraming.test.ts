@@ -129,7 +129,7 @@ describe('多图排版上加图', () => {
   it('addPanelToCanvas（选图对话框 / 接入状态对话框）：超页图取景「页面 ∪ 图」，留在适应模式', () => {
     vp().setView({ zoom: 3, panX: -500, panY: -400 })
     const obj = addPanelToCanvas(bigInfo())!
-    expect(obj.w).toBeGreaterThan(page().w) // 软上限下确实伸出页面
+    expect(obj.w).toBeLessThanOrEqual(page().w + 1e-6) // 2026-12-08 起超页图缩进页面，不再伸出
     expect(vp().fitted).toBe(true)
     expect(vp().fitFrame()).toMatchObject(unionOf(obj))
   })

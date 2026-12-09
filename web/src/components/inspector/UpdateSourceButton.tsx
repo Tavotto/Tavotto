@@ -33,6 +33,19 @@ import { MenuItem } from '../ui/Menu'
 import { captureMoment, markMoment, momentWithDoc } from '@/lib/timelineCheckpoint'
 import { fileIdsWithRecords, useWriteBackRecords, WriteBackRecordsPage } from './WriteBackRecords'
 
+/** 后端写回只覆盖这两个后缀（`WRITE_BACK_EXT`）；只列实际存在的 */
+const WRITE_BACK_EXTS = ['.pdf', '.png'] as const
+export function writeBackTargetNames(fileId: string, byId: Record<string, unknown>): string[] {
+  const base = fileId.replace(/\.[^./\\]+$/, '')
+  const name = (id: string) => id.split('/').pop() ?? id
+  // 被同名 PDF 让位隐藏的 PNG 不在素材清单里，但写回照样覆盖它：后端在本图条目上报 `write_back_twins`（Codex #2665）
+  const own = byId[fileId] as { write_back_twins?: string[] } | undefined
+  const twins = new Set(own?.write_back_twins ?? [])
+  return WRITE_BACK_EXTS.map((ext) => base + ext)
+    .filter((id) => id === fileId || id in byId || twins.has(name(id)))
+    .map(name)
+}
+
 const stemOf = (fileId: string) => fileId.split('/').pop()?.replace(/\.[^.]+$/, '') ?? fileId
 
 /** 写回记录那一页的文案在 inspector:versionHistory.* 下 */
@@ -304,7 +317,7 @@ export function WriteBackDialog({
   const [result, setResult] = useState<WriteBackResult | null>(null)
   const [error, setError] = useState<WriteBackFailure | null>(null)
   const [withAnnotations, setWithAnnotations] = useState(false)
-  const backupDir = useProjectStore((s) => s.project?.backup_dir) ?? 'cache/original_backups'
+  const backupDir = useProjectStore((s) => s.project?.backup_dir) ?? 'tavottofile/original_backups'
   const objects = useDocumentStore((s) => s.doc.objects)
   const stems = panels.map((p) => stemOf(p.fileId))
   const readOnly = useProjectStore((s) => s.project?.settings?.allow_write_back === false)
@@ -334,9 +347,11 @@ export function WriteBackDialog({
   // 真实存在的那些（`_write_source_files` 的 targets），而前端拿不到「同名
   // PNG 在不在」；报一个可能不对的精确文件数，比报一个诚实的粗略数更坏。
   const editCount = panels.reduce((n, p) => n + p.overrides.length, 0)
-  // 会被覆盖的候选文件；两个后缀都列出来（多列一个的方向是保守的，
-  // 少列一个才会让用户以为某个文件不会被动）
-  const targetFiles = stems.flatMap((stem) => [`${stem}.pdf`, `${stem}.png`])
+  // 会被覆盖的文件：与后端 `_write_source_files` 同一判据——`<stem>.pdf` / `<stem>.png` 里**真实存在**的那些
+  // （同名文件在素材清单里就是存在；写回的这张图本身必然在）
+  const assetsById = useAssetStore((st) => st.byId)
+  const figuresDir = useAssetStore((st) => st.figuresDir)
+  const targetFiles = [...new Set(panels.flatMap((p) => writeBackTargetNames(p.fileId, assetsById)))]
 
   // 与写回目标重叠的画布标注（按重叠面积归属，一条只进一张图）
   const annMap = useMemo(
@@ -483,7 +498,7 @@ result ? (
           <div className="flex flex-col gap-2 rounded-lg bg-group p-3">
             <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
               <TriangleAlert size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
-              {wb('targetsLabel')}
+              {figuresDir ? wb('targetsLabel', { dir: dirTail(figuresDir) }) : wb('targetsLabelNoDir')}
             </p>
             <ul className="flex flex-col gap-1">
               {targetFiles.map((f) => (

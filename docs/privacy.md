@@ -293,7 +293,7 @@ before using it with sensitive material.
 
 Tavotto can send anonymous product usage statistics. This is **off until the user
 explicitly opts in**, either in the one-time first-run prompt or under
-*Settings → Privacy, diagnostics & About*.
+*Settings → About & updates*.
 
 * **Disabled until consent.** Consent is stored as one of three states — unset,
   enabled, disabled. A missing setting is never treated as consent. While consent
@@ -368,8 +368,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
 * **Consent version 6 (2026-12-04).** One item was added: the data-to-figure result record above (the `data_figure_result` event).
   Consent given for version 5 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
-* **How to turn it off.** The toggle under *Settings → Privacy, diagnostics &
-  About* takes effect immediately; already-queued events are dropped. Setting
+* **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved
   setting, and suppresses the first-run prompt. This is a separate control from
   `TAVOTTO_NO_UPDATE_CHECK`; neither one governs the other.
