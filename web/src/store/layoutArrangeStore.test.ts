@@ -289,6 +289,33 @@ describe('直接排（第 3 期）', () => {
     expect(las().turns[key].layout).toEqual({ rows: 2, cols: 4, main: { label: 'a', span: [2, 2], side: 'left' } })
   })
 
+  it('只说「一键排版」：模型给按位置排的意图，就直接排（不设主图）；位置没变记 unchanged', async () => {
+    const byPosition = result({ intent: 'arrange', reply: '按现在的顺序排。', layout_intent: { order: [], compare: [], emphasis: null, rationale: '按现在的位置顺序排，未设主图' } })
+    getLayoutArrangePlan.mockResolvedValue(ready(byPosition))
+    const key = las().run('一键排版', scope()) as string
+    await tick()
+    await tick(10)
+    const [ids, intent] = runQuickLayoutArrange.mock.calls[0]
+    expect(ids).toEqual(['a', 'b', 'c'])
+    expect(intent).toEqual({ order: [], compare: [], emphasis: null, rationale: '按现在的位置顺序排，未设主图' })
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied', unchanged: true })
+  })
+
+  it('排完各图位置变了：不记 unchanged', async () => {
+    runQuickLayoutArrange.mockImplementation(async () => {
+      ds().commit(literal('排版'), (d) => {
+        ;(d.objects.find((o) => o.id === 'b') as PanelObject).x = 60
+      })
+      return 'applied'
+    })
+    getLayoutArrangePlan.mockResolvedValue(ready(arrangeResult()))
+    const key = las().run('把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(las().turns[key].arranged).toBe('applied')
+    expect(las().turns[key].unchanged).toBeUndefined()
+  })
+
   it('没说大小与方位：意图里不出这两个键', () => {
     const it0 = intentForLayout(result({ intent: 'arrange', layout_intent: { order: ['P1', 'P2', 'P3'], compare: [], emphasis: 'P1', rationale: 'x' } }))
     expect(it0).not.toHaveProperty('span')

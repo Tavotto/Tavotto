@@ -21,6 +21,17 @@ export default interface Resources {
           "right": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。",
           "top": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。"
         },
+        "outcome": {
+          "busy": "另一次排版正在进行，这次没有排。",
+          "choices": "尚未排版：请先选择下面的一项，随后按所选排好。",
+          "edit": "这句话按修改图的内容处理，没有调整版面。",
+          "failed": "没有排好，请再试一次。",
+          "intentInvalid": "助手给出的排版意图不合规，没有调整版面。",
+          "noIntent": "助手没有给出排法，没有调整版面。",
+          "notLicensed": "排版需要 {{pro}}，这次只给出了建议。",
+          "question": "这句话按提问处理，没有调整版面。",
+          "unchanged": "各图的位置与大小与原来相同，没有变化。"
+        },
         "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
       },
       "card": {

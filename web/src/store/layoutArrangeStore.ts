@@ -49,6 +49,8 @@ export interface ArrangeTurn {
   arranged?: QuickLayoutOutcome
   /** 「直接排」落地后按求解结果算的版面（回合里据它说一句；模型的 `reply` 不描述位置） */
   layout?: ArrangedLayout
+  /** 排好了，但参与各图的位置与大小与排之前相同（回合里说一句，不再说「实际版面」） */
+  unchanged?: boolean
 }
 
 /** 后端回的意图（面板用 P1..）→ 一键排版请求里的意图（面板用画布对象 id）；有不认识的短号 = 不排 */
@@ -90,12 +92,14 @@ const contextNow = () => {
 }
 
 /** 发请求那一刻的排版基线：参与面板的位置 / 大小 / 裁剪 + 页面尺寸。回来时对不上 = 用户在等待期间动过排法，模型结果已过期 */
-const layoutBaselineOf = (scope: readonly PanelObject[]): string => {
+const layoutBaselineOf = (scope: readonly PanelObject[], round = false): string => {
   const doc = useDocumentStore.getState().doc
   const ids = new Set(scope.map((p) => p.id))
+  // `round`：判「排完与排之前是否一样」时抹掉浮点噪声（0.01 mm）；判「等待期间用户是否动过」仍用原值
+  const r = (v: number): number => (round ? Math.round(v * 100) / 100 : v)
   return JSON.stringify([
-    doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)).map((p) => [p.id, p.x, p.y, p.w, p.h, p.crop ?? null]),
-    doc.page,
+    doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)).map((p) => [p.id, r(p.x), r(p.y), r(p.w), r(p.h), p.crop ?? null]),
+    round ? [r(doc.page.w), r(doc.page.h)] : doc.page,
   ])
 }
 
@@ -217,11 +221,14 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       const c = contextNow()
       if (intent && guard.still() && get().turns[key] && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId) {
         // 等模型的这段时间里用户自己挪过面板 / 改过页面：结果已过期，不排（不覆盖用户的排法），回合记「排版已变」
-        const outcome: QuickLayoutOutcome =
-          layoutBaselineOf(scope) !== baseline ? 'stale' : await runQuickLayoutArrange(Object.values(plan.refs), intent, (layout) => {
-                if (layout && guard.still() && get().turns[key]) patch(key, { layout })
-              })
-        if (guard.still() && get().turns[key]) patch(key, { arranged: outcome })
+        const stale = layoutBaselineOf(scope) !== baseline
+        const before = layoutBaselineOf(scope, true)
+        const outcome: QuickLayoutOutcome = stale
+          ? 'stale'
+          : await runQuickLayoutArrange(Object.values(plan.refs), intent, (layout) => {
+              if (layout && guard.still() && get().turns[key]) patch(key, { layout })
+            })
+        if (guard.still() && get().turns[key]) patch(key, { arranged: outcome, ...(outcome === 'applied' && layoutBaselineOf(scope, true) === before ? { unchanged: true } : {}) })
       }
       return
     }

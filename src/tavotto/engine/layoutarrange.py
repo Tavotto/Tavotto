@@ -138,8 +138,10 @@ def system_prompt(locale: str | None = None) -> str:
         "3. intent=edit：用户要改某几张图的内容（颜色、字号、图例位置、轴范围……）。每张要改的图在 edits 里给一条：ref 取自 <digest> 里 in_scope 为 true 的图，"
         "instruction 是一句能直接交给**那一张图的单图助手**执行的话（只说这一张图里的改动，不要提别的图）。没有把握的改动写进 unhandled，不要硬编。\n"
         "4. 只能引用 in_scope 为 true 的图；不要编造 ref。todos 里 kind=figure 的条目必须带 ref 与 instruction；kind=layout 是版面层面的建议，不带 ref。\n"
-        "5. **目的不明就问，不要猜**：用户只说「排一下」，而轴标题、图型也看不出哪几张要比较、哪张是主结果、先讲哪张时，用 choices 问一道选择题"
-        "（2–4 个选项，其中一项是「按现在的位置顺序排就好」）；有选择题时 layout_intent 留空、其余输出可以留空。用户或期刊已经指定了顺序 / 版式就照做。\n"
+        "5. **只说「一键排版」「排一下」就直接排，不要追问**：用户没有交代比较的目的或主次时，intent=arrange，layout_intent 里 order、compare 留空，"
+        "emphasis 为 null（按现在的位置顺序排，不设主图），rationale 写一句「按现在的位置顺序排，未设主图」这类的话；**不要为此出选择题，也不要自己猜出主次**。"
+        "只有用户**明确说了**要比较或分主次、而摘要又确实看不出是哪几张或哪一张时，才用 choices 问一道选择题"
+        "（2–4 个选项，其中一项是「按现在的位置顺序排就好」），此时 layout_intent 留空、其余输出可以留空。用户或期刊已经指定了顺序 / 版式就照做。\n"
         "6. 排版的依据（只在适用时用，并写进 rationale）：阅读顺序（从左到右、从上到下）要与要讲的先后一致，拿不准就问（G-059、G-062）；"
         "要互相比较的图放在同一行或同一列、轴线对齐，同一种量并排时轴范围应一致，但**不替用户改数据范围**，范围不一致只在 reply 里提示（G-060、G-027）；"
         "同一个对象在各图里颜色 / 符号 / 先后一致、图例只留一份（G-061）；主次只通过大小与位置体现，不为了醒目去改数据范围（G-062）；"
@@ -260,13 +262,17 @@ def validate(obj: object, refs: dict[str, str]) -> dict:
         )
         if r
     ][:MAX_UNHANDLED]
-    # 意图只在「排版」时才收（选择题出来时也不收：目的还没问清）；整份核对，任一条不过整份丢弃（`layoutintent.check`）
+    # 意图只在「排版」时才收；整份核对，任一条不过整份丢弃（`layoutintent.check`）。
+    # 选择题与合规的意图同时出现（提示词要求二选一）：用户只说「排一下」时直接排才是要的结果（ADR 0235 2026-12-09 修订），以意图为准、丢掉选择题；
+    # 意图缺失或不合规时选择题照留（那时还需要用户说明目的）
     intent = obj.get("intent")
     if intent not in INTENTS:
         intent = "edit" if edits_all else "question"
     layout_intent, dropped = None, None
-    if intent == "arrange" and not choices:
+    if intent == "arrange":
         layout_intent, dropped = layoutintent.check(obj.get("layout_intent"), list(refs))
+        if layout_intent:
+            choices = []
     if not (reply or choices or todos or edits_all or layout_intent):
         raise ValueError("layout arrange empty")
     out = {
@@ -282,3 +288,15 @@ def validate(obj: object, refs: dict[str, str]) -> dict:
     if dropped:
         out["intent_dropped"] = dropped  # 意图不合格被整份丢弃：退回按位置排，原因码给界面说一句
     return out
+
+
+def outcome_log_line(result: dict) -> str:
+    """本地日志一行：只含枚举值（意图类别 / 有没有选择题 / 意图被丢的原因码 / 有没有可排的意图），不含用户的话与模型的回答。"""
+    intent = result.get("intent")
+    dropped = result.get("intent_dropped")
+    return "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s" % (
+        intent if intent in INTENTS else "unknown",
+        "yes" if result.get("choices") else "no",
+        "yes" if result.get("layout_intent") else "no",
+        dropped if dropped in layoutintent.REASONS else ("none" if not dropped else "other"),
+    )
