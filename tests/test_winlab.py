@@ -5426,6 +5426,36 @@ def test_pro_license_smoke_scrubs_user_name_in_process_facts():
     assert "data_canon" in facts and "processes" not in facts  # 非 Windows 只记目录
 
 
+def test_pro_license_smoke_component_images_use_win32_listing_not_powershell(tmp_path, monkeypatch):
+    """进程清单走 `_list_processes`（不经 PowerShell / WMI）；中文 + 空格的数据目录能认出，其他进程名与路径为空的不算。"""
+    mod = _load_pro_license_smoke()
+    data = tmp_path / "授权 验收" / "data"
+    exe = data / "pro" / "1.0.0" / "tavotto-pro" / "tavotto-pro.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    rows = [
+        (1, "tavotto-pro.exe", str(exe)),
+        (2, "tavotto-pro.exe", ""),
+        (3, "tavotto-pro-helper.exe", str(exe)),
+    ]
+    monkeypatch.setattr(mod, "_list_processes", lambda: rows)
+    assert mod._component_images(data) == [str(exe)]
+    assert mod._process_facts(data)["processes"][1]["path_empty"] is True
+    monkeypatch.setattr(mod, "_list_processes", lambda: None)
+    assert mod._component_images(data) is None
+
+
+def test_pro_license_smoke_process_facts_records_query_error(tmp_path, monkeypatch):
+    mod = _load_pro_license_smoke()
+
+    def boom():
+        raise OSError("access denied " + "x" * 400)
+
+    monkeypatch.setattr(mod, "_list_processes", boom)
+    err = mod._process_facts(tmp_path)["query_error"]
+    assert err.startswith("OSError: access denied") and len(err) == 200
+
+
 def test_pro_license_smoke_args_are_a_closed_set():
     t = A.TASKS["pro-license-smoke"]
     assert t.modes == ("copy", "seed-refresh") and t.networks == ("direct",)

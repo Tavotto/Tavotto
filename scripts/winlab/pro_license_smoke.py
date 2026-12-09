@@ -143,25 +143,76 @@ def _tree_digest(root: Path) -> str:
     return h.hexdigest()
 
 
-def _component_images(data: Path) -> list[str] | None:
-    """映像在本次数据目录下的 `tavotto-pro.exe` 进程路径；非 Windows / 查不了 = None。"""
+def _list_processes() -> list[tuple[int, str, str]] | None:
+    """(pid, 映像名, 完整路径)；Win32 API 直查（Toolhelp32 + QueryFullProcessImageNameW），不经 PowerShell / WMI
+    （非管理员的 ssh 会话里 `Get-CimInstance` 会被拒，退出码 1）。非 Windows = None。路径取不到 = 空串。"""
     if os.name != "nt":
         return None
-    ps = (
-        "Get-CimInstance Win32_Process -Filter \"Name='tavotto-pro.exe'\" "
-        "| ForEach-Object { $_.ExecutablePath }"
-    )
-    try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=60,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    for fn in (k32.Process32FirstW, k32.Process32NextW):
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+        fn.restype = wintypes.BOOL
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
         return None
-    return _images_under(out.splitlines(), data)
+    rows: list[tuple[int, str, str]] = []
+    try:
+        e = ENTRY()
+        e.dwSize = ctypes.sizeof(ENTRY)
+        ok = k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            name = e.szExeFile
+            if name.lower().startswith("tavotto-pro"):
+                path = ""
+                h = k32.OpenProcess(0x1000, False, e.th32ProcessID)  # QUERY_LIMITED_INFORMATION
+                if h:
+                    buf = ctypes.create_unicode_buffer(32768)
+                    n = wintypes.DWORD(len(buf))
+                    if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                        path = buf.value
+                    k32.CloseHandle(h)
+                rows.append((int(e.th32ProcessID), name, path))
+            ok = k32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k32.CloseHandle(snap)
+    return rows
+
+
+def _component_images(data: Path) -> list[str] | None:
+    """映像在本次数据目录下的 `tavotto-pro.exe` 进程路径；非 Windows / 查不了 = None。"""
+    rows = _list_processes()
+    if rows is None:
+        return None
+    return _images_under([p for _, n, p in rows if n.lower() == "tavotto-pro.exe" and p], data)
 
 
 def _scrub_user(text: str) -> str:
@@ -170,34 +221,17 @@ def _scrub_user(text: str) -> str:
 
 
 def _process_facts(data: Path) -> dict:
-    """诊断（只记事实、不判成败）：所有 `tavotto-pro*` 进程的原始 Name / ExecutablePath（脱敏）与数据目录规范化结果。"""
+    """诊断（只记事实、不判成败）：`tavotto-pro*` 进程的原始 Name / 路径（脱敏）与数据目录规范化结果。"""
     facts: dict = {"data_canon": _scrub_user(_canon_path(data)), "data_raw": _scrub_user(str(data))}
-    if os.name != "nt":
-        return facts
-    ps = (
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'tavotto-pro*' } "
-        '| ForEach-Object { "$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)" }'
-    )
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=60,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        facts["query_error"] = type(exc).__name__
+        rows = _list_processes()
+    except (OSError, AttributeError, ValueError) as exc:
+        facts["query_error"] = f"{type(exc).__name__}: {exc}"[:200]
         return facts
-    rows = []
-    for ln in out.stdout.splitlines():
-        parts = ln.strip().split("|", 2)
-        if len(parts) == 3:
-            rows.append(
-                {"name": parts[1], "path": _scrub_user(parts[2]), "path_empty": not parts[2]}
-            )
-    facts["processes"] = rows
-    facts["ps_exit"] = out.returncode
+    if rows is not None:
+        facts["processes"] = [
+            {"name": n, "path": _scrub_user(p), "path_empty": not p} for _, n, p in rows
+        ]
     return facts
 
 
