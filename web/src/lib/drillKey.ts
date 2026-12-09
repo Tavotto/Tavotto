@@ -11,6 +11,8 @@ export function drillKey(drill: ProblemDrill): string {
   switch (drill.kind) {
     case 'unverifiable':
       return 'unverifiable'
+    case 'tier':
+      return `tier:${drill.key}`
     case 'part':
       return `part:${drill.figure}:${drill.key}`
     default:

@@ -18,6 +18,9 @@ import {
   issuesInScope,
   isSplit,
   problemContextKey,
+  singleDrill,
+  splitByTier,
+  tierOf,
   WHOLE,
 } from './problemList'
 import type { SubplotPart } from './subplotParts'
@@ -185,9 +188,44 @@ const G3 = inPart(issue('g3', 'line-width-off-preset', 'warn', 'p1', 'axes_0'), 
 const G4 = issue('g4', 'raster-dpi', 'warn', 'p1')
 const NV = issue('nv', 'panel-text-not-verifiable', 'not_verifiable', 'p3')
 
+/** 分桶只装「需要处理」（error）：本组用例的夹具里 warn 的那些按 error 用 */
+const needs = (i: ValidationIssue): ValidationIssue =>
+  i.severity === 'not_verifiable' ? i : { ...i, severity: 'error' }
+
+describe('分级（检查面板第 1 期）', () => {
+  it('error → 需要处理；warn + suggestion → 建议；not_verifiable → 无法自动检查', () => {
+    expect(tierOf(B1)).toBe('needs')
+    expect(tierOf(A1)).toBe('suggest')
+    expect(tierOf(SUGG)).toBe('suggest')
+    expect(tierOf(NV)).toBe('unverifiable')
+    const t = splitByTier([A1, B1, SUGG, NV, PAGE])
+    expect(t.needs.map((i) => i.issueId)).toEqual(['b1'])
+    expect(t.suggest.map((i) => i.issueId)).toEqual(['a1', 's1', 'pg'])
+    expect(t.unverifiable.map((i) => i.issueId)).toEqual(['nv'])
+  })
+
+  it('分桶与卡片清单只装 error；建议是自己的一支（tier:suggest），它的清单就是 warn + suggestion', () => {
+    const all = [A1, B1, SUGG, NV, G1]
+    expect(bucketsByFigure(all).map((f) => f.key)).toEqual(['p2'])
+    expect(bucketsByCategory(all).map((c) => c.key)).toEqual(['text'])
+    expect(drillIssues(all, { kind: 'figure', key: 'p1' })).toEqual([])
+    expect(drillIssues(all, { kind: 'tier', key: 'suggest' }).map((i) => i.issueId)).toEqual(['a1', 's1', 'g1'])
+    expect(drillOf(A1, 'figure', [])).toEqual({ kind: 'tier', key: 'suggest' })
+    expect(drillOf(SUGG, 'category', [])).toEqual({ kind: 'tier', key: 'suggest' })
+    expect(drillKeysOf(A1)).toEqual(['tier:suggest'])
+    expect(drillKey({ kind: 'tier', key: 'suggest' })).toBe('tier:suggest')
+  })
+
+  it('「需要处理」只有一张拆不出子图的图时直接列它，不看建议与无法核验有没有', () => {
+    const figs = bucketsByFigure([B1, A1, NV])
+    expect(singleDrill('figure', figs)).toEqual({ kind: 'figure', key: 'p2' })
+    expect(singleDrill('category', figs)).toBeNull()
+  })
+})
+
 describe('卡片：按图', () => {
   it('一张图一桶（文档顺序），组图按子图再分：整图级在前、子图按阅读顺序；无法核验不进卡片', () => {
-    const figs = bucketsByFigure([G1, G3, A3, G2, G4, PAGE, NV])
+    const figs = bucketsByFigure([G1, G3, A3, G2, G4, PAGE, NV].map(needs))
     expect(figs.map((f) => f.key)).toEqual(['p1', 'p2', 'page:c1'])
     const [p1, p2, page] = figs
     expect(isSplit(p1)).toBe(true)
@@ -199,13 +237,13 @@ describe('卡片：按图', () => {
   })
 
   it('只有一个子图有问题也拆：「子图 (c)」比笼统的整图卡说得多', () => {
-    const [f] = bucketsByFigure([G1])
+    const [f] = bucketsByFigure([needs(G1)])
     expect(isSplit(f)).toBe(true)
-    expect(drillOf(G1, 'figure', [f])).toEqual({ kind: 'part', figure: 'p1', key: 'axes_2' })
+    expect(drillOf(needs(G1), 'figure', [f])).toEqual({ kind: 'part', figure: 'p1', key: 'axes_2' })
   })
 
   it('卡片里装的 = 点进去列出来的：同一个 drillIssues', () => {
-    const all = [G1, G2, G3, G4, A3, NV]
+    const all = [G1, G2, G3, G4, A3, NV].map(needs)
     expect(drillIssues(all, { kind: 'part', figure: 'p1', key: 'axes_2' }).map((i) => i.issueId)).toEqual([
       'g1',
       'g2',
@@ -218,27 +256,27 @@ describe('卡片：按图', () => {
 
 describe('卡片：按类别', () => {
   it('类别来自规则目录；阻断在前，同级项数多的在前', () => {
-    const cats = bucketsByCategory([G1, G3, G4, A1, A2, NV])
+    const cats = bucketsByCategory([G1, G3, G4, A1, A2, NV].map(needs))
     // 文字：g1 a1 a2（warn ×3）；线条：g3；文件：g4（raster-dpi）
     expect(cats.map((c) => [c.key, c.issues.length])).toEqual([
       ['text', 3],
       ['lines', 1],
       ['file', 1],
     ])
-    expect(bucketsByCategory([G1, G2])[0].severity).toBe('error')
-    expect(drillOf(G3, 'category', [])).toEqual({ kind: 'category', key: 'lines' })
+    expect(bucketsByCategory([needs(G1), G2])[0].severity).toBe('error')
+    expect(drillOf(needs(G3), 'category', [])).toEqual({ kind: 'category', key: 'lines' })
   })
 
   it('目录里没有的规则落「其他」，不按名字猜', () => {
-    const odd = issue('z', 'font-something-new', 'warn', 'p1')
+    const odd = issue('z', 'font-something-new', 'error', 'p1')
     expect(bucketsByCategory([odd]).map((c) => c.key)).toEqual(['other'])
   })
 })
 
 describe('卡片的机器标识', () => {
   it('drillKeysOf 覆盖这条问题可能在的每一张卡片，其中就有 drillOf 给的那张', () => {
-    const figs = bucketsByFigure([G1, A3])
-    for (const i of [G1, A3, NV]) {
+    const figs = bucketsByFigure([G1, A3].map(needs))
+    for (const i of [G1, A3, NV].map(needs)) {
       for (const view of ['figure', 'category'] as const) {
         expect(drillKeysOf(i)).toContain(drillKey(drillOf(i, view, figs)))
       }

@@ -126,10 +126,8 @@ test(
         },
       )
       .toBe(true);
-    // 画布对象的问题在「图」那张卡里（按对象分卡）：卡与卡里的规则组可能折叠着，按状态展开
-    const card = page.locator(
-      'li[data-problem-card-rules~="line-width-below-min"]',
-    );
+    // 这条是 warn：归「建议」那一行摘要（默认收起，规则组平铺在它里面）；按状态展开它与里面折叠着的规则组
+    const card = page.locator('li[data-problem-tier="suggest"]');
     await expect(card).toHaveCount(1, { timeout: 30_000 });
     const cardToggle = card.locator(":scope > button").first();
     if ((await cardToggle.getAttribute("aria-expanded")) !== "true")

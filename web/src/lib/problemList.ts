@@ -191,6 +191,8 @@ export type ProblemDrill =
   | { kind: 'part'; figure: string; key: string }
   /** 「无法自动检查」那一段 */
   | { kind: 'unverifiable' }
+  /** 「建议」那一段（warn + suggestion 合并；不分图、不分类，直接列规则组） */
+  | { kind: 'tier'; key: 'suggest' }
 
 /** 子图分组里「不属于任何一个子图」的那份（渲染失败、位图分辨率、suptitle…） */
 export const WHOLE = ''
@@ -223,6 +225,25 @@ export interface CategoryBucket extends Bucket {
 /** 「无法核验」不是要处理的问题：卡片只装需要处理的，它们另起一段（审计 B06 同一个理由） */
 export const isUnverifiable = (i: ValidationIssue) => i.severity === 'not_verifiable'
 
+/**
+ * 问题面板的分级（检查面板第 1 期，附录 C §2）：`error` →「需要处理」；`warn` + `suggestion` →「建议」；
+ * `not_verifiable` →「无法自动检查」。只改呈现、不改判据：严重度仍由求值器给，左轨红点仍只看 `error`。
+ */
+export type ProblemTier = 'needs' | 'suggest' | 'unverifiable'
+
+export const tierOf = (i: Pick<ValidationIssue, 'severity'>): ProblemTier =>
+  i.severity === 'error' ? 'needs' : i.severity === 'not_verifiable' ? 'unverifiable' : 'suggest'
+
+export const isNeeds = (i: ValidationIssue) => tierOf(i) === 'needs'
+export const isSuggest = (i: ValidationIssue) => tierOf(i) === 'suggest'
+
+/** 按分级分三堆，各堆内保持原顺序 */
+export function splitByTier(issues: readonly ValidationIssue[]): Record<ProblemTier, ValidationIssue[]> {
+  const out: Record<ProblemTier, ValidationIssue[]> = { needs: [], suggest: [], unverifiable: [] }
+  for (const i of issues) out[tierOf(i)].push(i)
+  return out
+}
+
 export const figureKeyOf = (i: ValidationIssue): string =>
   i.objectRef.objectId ?? `page:${i.objectRef.canvasId}`
 
@@ -250,7 +271,7 @@ function bucket<K>(issues: readonly ValidationIssue[], keyOf: (i: ValidationIssu
  * 「图还没重建」这种一改全变的事），子图按 `part.order`。
  */
 export function bucketsByFigure(issues: readonly ValidationIssue[]): FigureBucket[] {
-  const actionable = issues.filter((i) => !isUnverifiable(i))
+  const actionable = issues.filter(isNeeds)
   return [...bucket(actionable, figureKeyOf).entries()].map(([key, list]) => {
     const parts = [...bucket(list, partKeyOf).entries()]
       .map(([pk, pl]): PartBucket => ({
@@ -275,7 +296,7 @@ const CATEGORY_ORDER: ProblemCategory[] = ['text', 'lines', 'layout', 'color', '
 
 /** 按类别：阻断在前；同级项数多的在前；再同就按固定次序（排序稳定，卡片不跳） */
 export function bucketsByCategory(issues: readonly ValidationIssue[]): CategoryBucket[] {
-  const actionable = issues.filter((i) => !isUnverifiable(i))
+  const actionable = issues.filter(isNeeds)
   return [...bucket(actionable, categoryOf).entries()]
     .map(([key, list]) => ({ key, issues: list, severity: worst(list) }))
     .sort(
@@ -291,14 +312,14 @@ export function drillIssues(issues: readonly ValidationIssue[], drill: ProblemDr
   switch (drill.kind) {
     case 'unverifiable':
       return issues.filter(isUnverifiable)
+    case 'tier':
+      return issues.filter(isSuggest)
     case 'category':
-      return issues.filter((i) => !isUnverifiable(i) && categoryOf(i) === drill.key)
+      return issues.filter((i) => isNeeds(i) && categoryOf(i) === drill.key)
     case 'figure':
-      return issues.filter((i) => !isUnverifiable(i) && figureKeyOf(i) === drill.key)
+      return issues.filter((i) => isNeeds(i) && figureKeyOf(i) === drill.key)
     case 'part':
-      return issues.filter(
-        (i) => !isUnverifiable(i) && figureKeyOf(i) === drill.figure && partKeyOf(i) === drill.key,
-      )
+      return issues.filter((i) => isNeeds(i) && figureKeyOf(i) === drill.figure && partKeyOf(i) === drill.key)
   }
 }
 
@@ -313,6 +334,7 @@ export function drillOf(
   figures: readonly FigureBucket[],
 ): ProblemDrill {
   if (isUnverifiable(issue)) return { kind: 'unverifiable' }
+  if (isSuggest(issue)) return { kind: 'tier', key: 'suggest' }
   if (view === 'category') return { kind: 'category', key: categoryOf(issue) }
   const figure = figureKeyOf(issue)
   const bucket = figures.find((f) => f.key === figure)
@@ -337,6 +359,7 @@ export { drillKey } from './drillKey'
  */
 export function drillKeysOf(issue: ValidationIssue): string[] {
   if (isUnverifiable(issue)) return [drillKey({ kind: 'unverifiable' })]
+  if (isSuggest(issue)) return [drillKey({ kind: 'tier', key: 'suggest' })]
   const figure = figureKeyOf(issue)
   return [
     drillKey({ kind: 'part', figure, key: partKeyOf(issue) }),
@@ -346,16 +369,16 @@ export function drillKeysOf(issue: ValidationIssue): string[] {
 }
 
 /**
- * 按图看、清单里只有一张拆不出子图的图、又没有「无法核验」：卡片层只会有一张卡片，
+ * 按图看、「需要处理」里只有一张拆不出子图的图：卡片层只会有一张卡片，
  * 多点一下什么也没多看到——直接列它的清单（面板把它当作点开了这张卡，但不给返回）。
  * 面板与 `openProblemAt` 共用这一个判据。
  */
 export function singleDrill(
   view: ProblemView,
   figures: readonly FigureBucket[],
-  unverifiableCount: number,
 ): ProblemDrill | null {
-  return view === 'figure' && figures.length === 1 && !isSplit(figures[0]) && unverifiableCount === 0
+  // 「建议」与「无法自动检查」各有自己的段（分级，附录 C），不再与「需要处理」的分桶并排，所以不影响这里
+  return view === 'figure' && figures.length === 1 && !isSplit(figures[0])
     ? { kind: 'figure', key: figures[0].key }
     : null
 }
