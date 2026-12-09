@@ -349,6 +349,25 @@ describe('直接排（第 3 期）', () => {
     }
   })
 
+  it('手动换过位置后只说「排一下」：不带意图（与点按钮同），落地的版面照记；位置没变记 unchanged', async () => {
+    ds().commit(literal('手动换位'), (d) => {
+      const a = d.objects.find((o) => o.id === 'a') as PanelObject
+      const c = d.objects.find((o) => o.id === 'c') as PanelObject
+      a.x = 100
+      c.x = 0
+    })
+    runQuickLayoutArrange.mockImplementation(async (_ids: unknown, _intent: unknown, onLanded?: (l: unknown) => void) => {
+      onLanded?.({ rows: 1, cols: 3 })
+      return 'applied'
+    })
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', reply: '按位置排' })))
+    const key = las().run('排一下', scope()) as string
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange.mock.calls[0][1]).toBeUndefined()
+    expect(las().turns[key]).toMatchObject({ arranged: 'applied', layout: { rows: 1, cols: 3 }, unchanged: true })
+  })
+
   it('有选择题在等：不排', async () => {
     getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', choices: [{ question: '谁是主图？', options: ['P1', 'P2'] }] })))
     las().run('排一下，把重点图突出', scope())

@@ -907,6 +907,19 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: null } })).toEqual({ rows: 1, cols: 2, main: { label: 'a', span: [1, 1], side: null } })
   })
 
+  it('不带意图（按当前位置排）：回包没有 intent.layout，版面行列取自回包的网格，不点主图', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], undefined, landed)).toBe('applied')
+    expect(lastRequest()).not.toHaveProperty('intent')
+    expect(landed.mock.calls[0][0]).toEqual({ rows: 1, cols: 2 })
+    // 网格说不出（后端没回网格）= 说不出版面，不说错
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    expect(arrangedLayoutOf({ ...base, grid: null })).toBeUndefined()
+  })
+
   it('没排成（求解失败）：不回调版面', async () => {
     grant()
     seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))

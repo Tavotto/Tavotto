@@ -107,6 +107,15 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
       expect(q('[data-layout-arrange-layout]')).toBeNull() // 与「实际版面」那句不同时出现
     })
   }
+  it('按位置兜底排好：版面变了说「实际版面为 …」（无主图），没变说 unchanged', async () => {
+    const t = turn({ plan: plan({ intent: 'arrange', refs }), arranged: 'applied', layout: { rows: 1, cols: 2 } })
+    await show(t)
+    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际版面为 1 行 2 列。')
+    expect(note()).toBeNull()
+    await show({ ...t, unchanged: true })
+    expect(q('[data-layout-arrange-layout]')).toBeNull()
+    expect(note()).toBe('排版已完成，各图的位置与大小均与原先一致。')
+  })
   it('真正的提问、意图缺失 / 被丢弃（会按位置排）：不出结果句', async () => {
     expect(outcomeKey(turn({ plan: plan({ intent: 'question', refs }) }))).toBeNull()
     expect(outcomeKey(turn({ plan: plan({ intent: 'arrange', refs, intent_dropped: 'intent_no_rationale' }) }))).toBeNull()

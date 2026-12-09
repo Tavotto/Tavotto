@@ -243,6 +243,17 @@ def _edits(raw: object, refs: dict[str, str]) -> list[dict]:
     return out
 
 
+def _is_bare(intent: dict) -> bool:
+    """核对过的意图什么都没要求（order / compare 空、没有主图、没有大小与方位）：只有一句理由。"""
+    return not (
+        intent.get("order")
+        or intent.get("compare")
+        or intent.get("emphasis")
+        or intent.get("span")
+        or intent.get("placement")
+    )
+
+
 def validate(obj: object, refs: dict[str, str]) -> dict:
     """模型的 JSON → 规整后的方案；整体形状不对 / 一样有用的都没有抛 `ValueError`（`call_structured` 当「没过校验」重试 / 失败）。
 
@@ -268,12 +279,17 @@ def validate(obj: object, refs: dict[str, str]) -> dict:
     intent = obj.get("intent")
     if intent not in INTENTS:
         intent = "edit" if edits_all else "question"
-    layout_intent, dropped = None, None
+    layout_intent, dropped, bare = None, None, False
     if intent == "arrange":
         layout_intent, dropped = layoutintent.check(obj.get("layout_intent"), list(refs))
-        if layout_intent:
+        if layout_intent and _is_bare(layout_intent):
+            # 「按当前位置排」的空意图 = 没有意图：交给一键排版不带意图地排，与点按钮一致
+            # （带着空 order 走档 1 会被换成文档顺序，用户手动挪过图后再说「排一下」会被恢复原顺序）
+            layout_intent = None
+            bare = True
+        if layout_intent or bare:
             choices = []
-    if not (reply or choices or todos or edits_all or layout_intent):
+    if not (reply or choices or todos or edits_all or layout_intent or bare):
         raise ValueError("layout arrange empty")
     out = {
         "intent": intent,

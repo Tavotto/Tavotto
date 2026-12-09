@@ -218,15 +218,26 @@ def test_bare_arrange_request_keeps_the_by_position_intent():
     out = la.validate(
         {"intent": "arrange", "reply": "按现在的顺序排。", "layout_intent": BY_POSITION}, REFS
     )
+    # 空意图归一成「没有意图」：一键排版不带意图按当前位置排（带着空 order 走档 1 会被换回文档顺序）
     assert out["intent"] == "arrange" and out["choices"] == []
-    assert out["layout_intent"] == BY_POSITION and "intent_dropped" not in out
+    assert out["layout_intent"] is None and "intent_dropped" not in out
+    # 带了主图 / 比较组 / 顺序的意图照收
+    keep = la.validate(
+        {"intent": "arrange", "layout_intent": {**BY_POSITION, "emphasis": "P1"}}, REFS
+    )
+    assert keep["layout_intent"]["emphasis"] == "P1"
+    # 只有空意图、没有回答也不算「空回包」
+    only = la.validate({"intent": "arrange", "layout_intent": BY_POSITION}, REFS)
+    assert only["layout_intent"] is None and only["reply"] == ""
 
 
 def test_choices_never_swallow_a_valid_arrange_intent():
     """选择题与合规意图同时出现：以意图为准（直接排），丢掉选择题；没有意图时选择题照留。"""
     q = [{"question": "谁是主图？", "options": ["P1", "按现在的位置顺序排就好"]}]
     both = la.validate({"intent": "arrange", "choices": q, "layout_intent": BY_POSITION}, REFS)
-    assert both["choices"] == [] and both["layout_intent"] == BY_POSITION
+    assert (
+        both["choices"] == [] and both["layout_intent"] is None
+    )  # 空意图 = 直接按位置排，选择题不再要
     only = la.validate({"intent": "arrange", "choices": q}, REFS)
     assert only["choices"] and only["layout_intent"] is None and "intent_dropped" not in only
     bad = la.validate(
@@ -386,11 +397,11 @@ def test_bare_arrange_through_the_endpoint_returns_a_usable_intent_and_logs_enum
         )
         got = _poll(client, r.get_json()["plan_id"])
     plan = got["plan"]
-    assert plan["intent"] == "arrange" and plan["layout_intent"]["emphasis"] is None
+    assert plan["intent"] == "arrange" and plan["layout_intent"] is None
     assert plan["choices"] == [] and plan["refs"]["P1"] == _ids(canvas)[0]
     logged = [r.getMessage() for r in caplog.records if "多图排版回合" in r.getMessage()]
     assert logged == [
-        "多图排版回合: intent=arrange has_choices=no layout_intent=yes intent_dropped=none"
+        "多图排版回合: intent=arrange has_choices=no layout_intent=no intent_dropped=none"
     ]
     assert not any(
         "一键排版" in r.getMessage() or "按现在的顺序排" in r.getMessage() for r in caplog.records
