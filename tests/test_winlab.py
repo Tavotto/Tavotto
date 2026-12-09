@@ -5416,8 +5416,11 @@ def test_pro_license_smoke_component_images_match_through_aliased_data_path(tmp_
     assert got == [str(exe)]
 
 
-def test_pro_license_smoke_scrubs_user_name_in_process_facts():
+def test_pro_license_smoke_scrubs_user_name_in_process_facts(monkeypatch):
     mod = _load_pro_license_smoke()
+    monkeypatch.setattr(
+        mod, "_list_processes", lambda: None
+    )  # 与平台无关：Windows 上真实清单会带 processes
     assert (
         mod._scrub_user("C:\\Users\\Alice\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe")
         == "C:\\Users\\<user>\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe"
