@@ -306,6 +306,7 @@ def test_the_four_issue_buckets_map_to_four_different_dispositions():
         ("available", "workspace_confirmation_required", "send_absolute_path"),
         ("declined", "workspace_confirmation_declined", "ask_user_again"),
         ("cancelled", "workspace_confirmation_cancelled", "ask_user_again"),
+        ("unchecked", "workspace_confirmation_unchecked", "ask_user_again"),
         ("no_response", "workspace_confirmation_no_response", "fix_host_wiring"),
         ("auto_declined", "workspace_confirmation_auto_declined", "fix_host_wiring"),
         ("error", "workspace_confirmation_error", "fix_host_wiring"),
