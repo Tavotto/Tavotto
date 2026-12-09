@@ -12,7 +12,7 @@ import { create } from 'zustand'
 import type { PanelObject } from '@/types/document'
 import { addSubLabels } from './actions'
 import { useDocumentStore } from './documentStore'
-import { deferUserEntry } from './documentRestore'
+import { deferUserEntry, takeDeferredEntryOutcome } from './documentRestore'
 import { contextNow, resizable, sameContext } from './quickLayoutActions'
 import { requestRender } from './renderScheduler'
 import { exactPanelManifest, useRenderStore } from './renderStore'
@@ -26,6 +26,10 @@ export const useSubLabelStore = create<{ busy: boolean }>(() => ({ busy: false }
 /** `deferred`：恢复门 / 只读窗口关着，动作已交给恢复流程记着（门开后重新执行，界面由那边说明）；`blocked`：写入口仍被挡（它自己会说原因） */
 export type SubLabelOutcome = 'added' | 'busy' | 'stale' | 'blocked' | 'deferred'
 
+/** 恢复门关着时已记下的那一次点按（同一时刻最多一条） */
+let deferredToken: number | null = null
+let deferredSeq = 0
+
 const panelsNow = (): PanelObject[] =>
   useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel')
 
@@ -34,7 +38,22 @@ export async function addSubLabelsWhenReady(): Promise<SubLabelOutcome> {
   finishActiveGesture()
   // 文档还在恢复（占位文档不许写）/ 恢复没成等用户选：这次点按交给恢复流程记着，文档定下来后重新走一遍本入口——
   // 绑着排队那一刻的恢复代际；被更新的显式意图取代、换了项目就丢并说一句；needs_user 按失败原因走和其它入口一样的出口
-  if (deferUserEntry(() => void addSubLabelsWhenReady()) !== 'run') return 'deferred'
+  // 已经记着一次就不再排第二条：门开后逐条执行会多出撤销步骤（序号撤一次还在）
+  if (deferredToken !== null) return 'deferred'
+  const token = ++deferredSeq
+  const clear = () => {
+    if (deferredToken === token) deferredToken = null
+  }
+  deferredToken = token
+  const gate = deferUserEntry(() => {
+    clear()
+    void addSubLabelsWhenReady()
+  })
+  if (gate !== 'run') {
+    void takeDeferredEntryOutcome()?.then(clear)
+    return 'deferred'
+  }
+  clear()
   // 等图出第一张图期间同一份文档被重新载入（项目文件落地，loadSeq 前进、文档 / 画布没换）：对着新载入的那份重来一次，
   // 而不是静默放弃——用户在加图之后立刻点，正好会撞上这次重载
   for (let attempt = 0; attempt < 2; attempt++) {

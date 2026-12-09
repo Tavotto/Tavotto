@@ -114,6 +114,21 @@ describe('addSubLabelsWhenReady', () => {
     await vi.waitFor(() => expect(useDocumentStore.getState().restoreGate.state).toBe('ready'))
   })
 
+  it('门关着时连点 3 次：门开后只提交一次，一次撤销就清掉序号', async () => {
+    seed(panel('p1', 100, 40))
+    arrive('p1')
+    const token = beginRestore(null)
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
+    settleRestore(token, { state: 'ready', reason: 'restored' })
+    await vi.waitFor(() => expect(texts()).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(texts()).toHaveLength(1)
+    s().undo()
+    expect(texts()).toHaveLength(0)
+  })
+
   it('恢复期间换了排版：记着的点按不加到新排版上', async () => {
     seed(panel('p1', 100, 40))
     arrive('p1')
