@@ -713,6 +713,15 @@ def _local_trial_payload() -> dict | None:
     return payload if payload is not None and _is_trial(payload) else None
 
 
+def _real_token_present() -> bool:
+    """本机有一张签名有效的**正式**令牌（任何状态）。在 `_OP_LOCK` 里用来复核：激活可能刚好在资格判断之后、拿锁之前落盘。"""
+    env, _ = _load()
+    if env is None:
+        return False
+    payload = _open_token(env)
+    return payload is not None and not _is_trial(payload)
+
+
 def _trial_open(feature: str) -> bool:
     """这台设备此刻还能不能用「免费试用一次」：功能开着、功能键能试用、本机没有真正的授权令牌（任何状态：过期 / 吊销的老用户不再给试用）、
     本机没记过「用掉了」。**不联网**；服务端那边的记录在 `trial_begin` 时才知道。永不抛。"""
@@ -753,6 +762,9 @@ def trial_begin(feature: str) -> None:
     if feature not in TRIAL_FEATURES or not _trial_open(feature):
         raise LicenseError("trial_used", 403)
     with _OP_LOCK:
+        # 资格判断在锁外：这之间激活成功、正式令牌已落盘的，就不再要试用、更不能拿试用令牌盖掉它（Codex #2713）
+        if _real_token_present():
+            return
         p = _local_trial_payload()
         if p is not None and _now() < p["exp"] and p["device"] == _device_hash():
             return

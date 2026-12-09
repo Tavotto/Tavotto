@@ -471,3 +471,14 @@ def test_used_trial_always_removes_its_token_but_only_its_own(tserver):
     lic.trial_consume("quick-layout")
     assert not lic._token_path().exists()
     assert lic.trial_token_present() is False
+
+
+def test_activation_racing_past_the_eligibility_check_is_not_overwritten(tserver, monkeypatch):
+    """资格判断在锁外：判完之后、拿锁之前激活落了盘（这里用「资格判断看的是旧状态」模拟），
+    试用不能再要令牌、更不能盖掉正式令牌（Codex #2713）。"""
+    tserver.features = ["quick-layout"]
+    lic.activate("TVK-ABCD-EFGH-JKMN")
+    monkeypatch.setattr(lic, "_trial_open", lambda feature: True)  # 锁外那次判断发生在激活之前
+    lic.trial_begin("quick-layout")
+    assert "trial" not in _token_payload()
+    assert lic.has("quick-layout") is True and lic.status()["licensed"] is True
