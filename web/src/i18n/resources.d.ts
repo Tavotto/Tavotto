@@ -9308,11 +9308,11 @@ export default interface Resources {
       },
       "install": {
         "download": "需要先下载约 {{mb}} MB。",
-        "managedPlace": "Tavotto 目录",
+        "managedPlace": "{{product}} 管理的环境",
         "many_other": "{{list}} 等 {{count}} 个",
         "runtime": "运行组件",
         "toConfigured": "把 {{module}} 装到你为这个项目选的 Python 里",
-        "toManaged": "装到 Tavotto 目录",
+        "toManaged": "安装到 {{product}} 管理的环境",
         "toUser": "装到你电脑上已有的那套",
         "toUserLong": "你电脑上已有的那套，装坏了不能完整回滚"
       },
@@ -9491,6 +9491,7 @@ export default interface Resources {
         "originUnknown": "来源待定",
         "preparing": "准备依赖中",
         "ready": "待运行",
+        "readyProject": "待运行",
         "running": "运行中",
         "static": "没有脚本"
       },
