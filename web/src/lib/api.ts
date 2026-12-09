@@ -10468,6 +10468,12 @@ export interface PreparationReport {
     } | null
   }
   dependency_delta?: Record<string, unknown> | null
+  /**
+   * 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：环境在检查与认领之间被后端自己换了（用户没选、没锁）。
+   * `count` 发生了几次；`revision` 最近一次发生时的配置修订；`continued` 运行意图是不是随之继续。
+   * 只给本地界面用（据此不再把它当「设置变了」说）；没发生过 / 老后端 = null 或缺省
+   */
+  environment_auto_replaced?: { count: number; revision: number; continued: boolean } | null
   /** 运行意图（P05b）；老后端没有这个键 */
   intent?: PreparationRunIntent | null
   /** 这个会话里每次真实执行尝试的账本（V2，ADR 0127，有界）；老后端没有这个键 */

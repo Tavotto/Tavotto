@@ -271,10 +271,12 @@ def test_a_replaced_environment_after_arming_does_not_ride_the_old_intent(
     report = _create(client, {"script": "scripts/fig2.py"}).get_json()
     sid = report["session_id"]
     assert _arm(client, report).status_code == 202
+    # 全局设置里指定的解释器压过一切（`configured`）：这是用户 / 外部造成的换环境，不是后端自动换用（那一类见
+    # `test_preparation_env_auto_replaced.py`，ADR 0124 修订 2026-12-10）
     monkeypatch.setattr(
         engine_pool,
         "resolve_worker_python",
-        lambda root=None, **kw: ("/envs/other/bin/python", "system"),
+        lambda root=None, **kw: ("/envs/other/bin/python", "configured"),
     )
     _answer_workdir(client)
     after = _recheck(client, sid)
@@ -790,3 +792,54 @@ class TestRealRoundTrip:
         assert final["intent"]["status"] == "launched" and final["provider"]["attempts"] == 1
         old = _dep_get(client, one["session_id"])
         assert old["intent"]["status"] == "transferred" and old["provider"]["attempts"] == 0
+
+
+# ===========================================================================
+# 批量认领（ADR 0124 修订 2026-12-10）：一次明确点击 = 对清单里每个脚本各认领一次；各会话各自恰执行一次、互不牵连
+# ===========================================================================
+def test_several_sessions_in_one_project_each_claim_once_and_run_exactly_once(
+    client, tmp_path, fake_pool, sessions
+):
+    root = _project(tmp_path, "p")
+    (root / "fig_b.py").write_text((root / "fig.py").read_text("utf-8"), encoding="utf-8")
+    _open(client, root)
+    reports = [_create(client, {"script": s}).get_json() for s in ("fig.py", "fig_b.py")]
+    assert len({r["session_id"] for r in reports}) == 2
+    for r in reports:
+        resp = _arm(client, r)  # 同一份回显的授权摘要：合同对每个脚本都是同一份
+        assert resp.status_code == 202, resp.get_json()
+    for r in reports:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if _get(client, r["session_id"]).get_json()["intent"]["status"] == "launched":
+                break
+            time.sleep(0.05)
+    deadline = time.time() + 10
+    while time.time() < deadline and fake_pool["build_calls"] < 2:
+        time.sleep(0.05)
+    finals = [_get(client, r["session_id"]).get_json() for r in reports]
+    assert [f["intent"]["status"] for f in finals] == ["launched", "launched"]
+    assert [f["provider"]["attempts"] for f in finals] == [1, 1]
+    assert fake_pool["build_calls"] == 2  # 恰各一次，没有多跑
+    # 每个意图各自带自己的预算与合同：互不共用步数
+    assert all(f["intent"]["steps"] == 1 for f in finals)
+
+
+def test_one_session_needing_an_answer_does_not_stall_the_others(
+    client, tmp_path, fake_pool, sessions
+):
+    root = _workdir_project(tmp_path)  # scripts/fig2.py 首开要问运行目录
+    (root / "fig_b.py").write_text(
+        "import matplotlib.pyplot as plt\nplt.plot([1])\nplt.savefig('b.pdf')\n", encoding="utf-8"
+    )
+    _open(client, root)
+    asks = _create(client, {"script": "scripts/fig2.py"}).get_json()
+    free = _create(client, {"script": "fig_b.py"}).get_json()
+    assert _arm(client, asks).status_code == 202
+    assert _arm(client, free).status_code == 202
+    deadline = time.time() + 10
+    while time.time() < deadline and fake_pool["build_calls"] < 1:
+        time.sleep(0.05)
+    waiting = _get(client, asks["session_id"]).get_json()
+    assert waiting["intent"]["status"] == "active" and waiting["intent"]["waiting_on"] == "workdir"
+    assert fake_pool["build_calls"] == 1  # 另一个脚本照常跑完，等回答的那个不挡路

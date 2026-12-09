@@ -73,3 +73,65 @@ ADR 0116 把「准备」与「执行」拆成两次用户确认：依赖装好�
 * 界面的「打开并运行」入口与 argv 换了时的 `transfer_from` 接线已由 V2 PR4（[0127](0127-execution-policy-and-unified-retry-guard.md)）完成：素材库 ▶、接入中心、引导卡「打开并运行」`open(..., { run: true })` 在检查后代用户认领报告里的
   `run_when_ready`（回显授权摘要，只有这条路径；没有有效意图的入口仍不认领）；旧会话里意图仍 `active` 时带 `transfer_from`；完成后恰好一张图时自动进入编辑。
 * 未做（剩余项）：桌面 / Windows 真机；意图的跨重启持久化（有意不做）。
+
+## 修订（2026-12-10）：后端自动换用环境，以及批量认领
+
+起因：体验报告 v3.1 第 4、1 条（维护者 2026-12-09 裁决：第 4 条「同意」，第 1 条「甲：欢迎态 + 批量生成」）。两件事共用本 ADR，所以放在同一节。
+
+### 七、后端自动换用环境（第 4 条）
+
+**问题。** 原环境不可用时，后端自己改用内置环境（ADR 0079 / 0107 / 0114 §六，Tavotto 内部动作）。这发生在「检查」与「认领」之间时，`preparation.stale_reason` 报 `environment_changed`，`run_when_ready` 认领 409；用户依次看到「设置变了，要重新检查」→「可以运行了（已自动换好）」→「要先安装缺少的组件」三张卡，才走到执行。§三 只批准两类预期变化，后端自己的换环境落在「外部变化」里，意图被撤销。
+
+**条件（`preparation.environment_auto_replaced(plan)`，纯读，永不抛）。** 计划里的解释器与此刻解析出的不是同一个，**并且**全部成立才算「完全由后端自动采用造成」：
+
+1. 计划那一刻的环境不是用户选的：`environment.adoption.decided_by ∈ {auto, default}`（`user` / `locked` 不算；缺这个事实 = 认不出，按外部变化）；
+2. 此刻不被环境变量 `TAVOTTO_WORKER_PYTHON` / 设置里的全局解释器压着（`SOURCE_ENV` / `SOURCE_CONFIGURED`）；
+3. 项目的记住记录不是用户确认过的（`consent != confirmed`）；
+4. 此刻确实解析得出一个解释器（解析不出来是别的问题，不是「换了一个」）。
+
+任何一条不成立 = 外部变化，**行为与修订前逐字相同**（意图撤销、409 `environment_changed`）。「用户手动选过环境、该环境被删」因此仍是外部变化。Conda 环境原地变了、叠加环境（ROOT）换了、环境换代这类「解释器路径没变」的变化也不在内（条件的第一句只比解释器本身）。
+
+**记账。** `preparation.stale_reason` 的返回值与执行线程里「就地吸收」认的 `STALE_ENVIRONMENT` 不动；会话在**记失效理由时**细分（`prepsession._stale_mark`）：满足上面条件的记成新理由 `environment_auto_replaced`（加入 `preparation.STALE_REASONS` 与 `_STALE_MESSAGES`，也是 409 `preparation_plan_stale` 的 `params.reason`、报告 `outcome.reason`）。它进 `prepsession._INTERNAL_STALE`，`classify_transition` 对它放行 `_ENV_PARTS | _DEP_PARTS`（解释器 / 环境代 / 依赖结论随之变是预期；授权、数据绑定、运行配置、脚本字节仍不许变）。§三 的预期来源由两类变三类：本意图批准的安装终局、本意图等的用户回答、**后端自动换用环境**。
+
+**三处行为。**
+
+1. **意图期间**（`advance`）：发现环境被自动换了，不撤销；在会话锁外重新检查一次（`check(force=True)`，规划有解释器体检的副作用面），预期变化让意图跟着前进，再推进一步。一个意图里至多 `RUN_INTENT_MAX_ENV_REPLANS = 1` 次，再来一次说明环境在抖：撤销，理由 `environment_replaced_again`。重新检查不计 `RUN_INTENT_MAX_STEPS`（不是安装也不是执行），安装合同（`InstallGrant`：只进受管环境、只装项目声明的联合计划、至多一次安装）一字不改——换了环境之后缺包照旧走「授权范围内的一次安装」，超出合同照旧撤销。用户答目录期间发生的换用（没人标过失效，只是重新检查时解释器变了）同一规则（`_follow_intent`）。
+2. **认领 `run_when_ready` 时**（`SessionService.act`）：用户明确点了「打开并运行」，不该为后端的内部动作再多点两次。认领遇到 `environment_auto_replaced` 时，后端替他重新检查一次，再用**用户当初回显的同一份授权摘要**认领新一版的 `run_when_ready`；摘要对不上（合同变了）、或动作不是 `run_when_ready`，原样 409 + `reason=environment_auto_replaced`，**不替用户确认任何他没看过的东西**。至多重试一次。
+3. **手点 `run` / 安装认领**：不替用户静默重试（安装的影响摘要随环境变，必须让他再确认），409 带 `reason=environment_auto_replaced`；界面（后续 PR）据此静默发 `recheck`（不创建意图、不执行），不再出现「设置变了」那张卡。
+
+**可撤销。** 本修订不新增任何写入：自动换用写的仍是 ADR 0114 已有的项目「记住的解释器」记录（Tavotto 自己的数据目录），从不动用户自己的环境；换掉的那条记录原因仍在报告 `environment.replaced`。用户随时可以在环境选择里选回去——那是「用户明确的决定」（`decided_by=user`），此后任何环境变化都是外部变化。运行意图本身随时可 `cancel`。
+
+**事实的形状与去向。** 会话报告新增顶层键 `environment_auto_replaced`（与 `environment` 并列；没发生过 = `null`）：
+
+```json
+{ "count": 1, "revision": 3, "continued": true }
+```
+
+`count`：这个会话里发生过几次；`revision`：最近一次发生时的配置修订；`continued`：运行意图是不是随之继续（没有意图 = `false`）。**不带路径、不带原因文字**（原因在 `environment.replaced.reason`，那是已有事实）。去向：**只到本地前端**，供界面不再把它说成「设置变了」。不进匿名统计（`activityTelemetry` 是白名单映射，本修订不加映射）、不进诊断包（诊断包读的是 `fix_journeys` 的结局码，不读会话报告）。唯一的外溢是失效理由码 `environment_auto_replaced` 作为 `STALE_REASONS` 闭集成员，与其余失效理由同样出现在任务诊断的 `error.reason` 里（闭集码，不含路径与名称）。
+
+**不做的。** 不改 `_stale_reason` 的判据与返回值（执行线程的就地吸收照旧）；不在意图之外静默执行；不为「自动换用」放宽安装合同；不把用户选的 / 全局锁定的环境变化当自动换用。
+
+### 八、批量认领（第 1 条）
+
+**场景。** 欢迎态里一次点击「全部添加到画布」，对清单里的每个未生成的脚本各自「打开并运行」。§二 的「用户逐个明确认领」没有批量先例。
+
+**语义。** 批量认领 = **一次明确点击，对清单中每个脚本各认领一次 `run_when_ready`**，不是一个新的、更大的意图：
+
+* 每个脚本各有自己的会话（`target_key` 不同）、自己的 `RunIntent`、自己的 `InstallGrant`（≤16 包、至多一次安装）、自己的步数与墙钟预算；一个意图的失败、撤销、等回答都**不牵连**别的意图。
+* 每次认领**仍回显** `impact_digest`（授权合同的摘要，对所有脚本是同一份常量；合同本身也在每个动作的 `impact.run_intent` 里，界面在欢迎态点击处就地展示同一份摘要）。回显不放宽、不省略；对不上照旧 409。
+* 「一次点击授权多次安装」的扩大面被三道界限卡住：每个意图至多一次安装；安装只进 Tavotto 自己的受管环境（不动用户的环境）；同一影响摘要的安装由 `deprepair` 合并为同一个作业（`joined`，不重复装）。批量的总量由**批次大小上限**与**同项目活动意图数上限**（见下）约束。
+* 需要用户回答的项（目录、环境选择、超出合同的安装、确认原样运行）**不被批量自动处理**：该意图停在 `active` + `waiting_on`（报告 `intent.waiting_on` 已有），其余意图照常推进；界面据此在状态行汇总「需要处理」，不弹卡片。意图等回答的墙钟预算（`RUN_INTENT_TTL_S`）照旧，到点撤销。
+* 失败**不卡住**：某个意图 `revoked` / 脚本失败 / 缺包，只影响它自己的会话；后端没有「批」这个对象，没有需要清理的批级状态。
+
+**后端是否需要新接口。** 不需要新的认领路径：现有的「建会话 + 认领 `run_when_ready`」逐个调用即可（本修订已有用例钉住：同项目多个会话各自认领一次、各自恰执行一次；一个等回答的不挡别人，`tests/test_preparation_run_intent.py`）。**需要新增的只有服务端界限**（实现留到下一步 PR，本节先定规则）：
+
+1. **同项目同时活动的意图数上限** `RUN_INTENT_MAX_ACTIVE_PER_PROJECT = 32`：再认领 → 409 `preparation_run_intent_limit`（零副作用）。批量大小因此在服务端有界，不靠前端自觉；超出的脚本由界面按「以及另外 N 个」显示、分批或让用户用「选择要添加的图…」。
+2. **并发上限**仍在前端队列（并发 2，对齐 ADR 0159 的自适应 worker 池上限）；服务端的执行并发由 `pool` 的上限与排队决定，不新增。
+3. 状态汇总（「正在生成 N 张图…」「已添加 M 张，K 张未能生成」）来自前端对各会话报告的聚合，**不新增后端汇总接口**；每条意图的 `status` / `reason` / `waiting_on` 已足够。
+
+**与其他合同的关系。** ADR 0013 §6（打开项目零执行）不变：欢迎态本身不触发任何运行，只有点击才认领；§二「GET、刷新、SSE 重放、组件挂载都不创建意图」不变；`run_when_ready` 的创建仍只来自用户的明确点击，批量只是一次点击里的 N 次，每次各自带回显。1.0 登记见 `docs/1.0-release-readiness.md` §1.8。
+
+### 后果（本修订）
+
+* 新失效理由 `environment_auto_replaced`；新意图撤销理由 `environment_replaced_again`；新报告键 `environment_auto_replaced`；`preparation.environment_auto_replaced(plan)`。看护：`tests/test_preparation_env_auto_replaced.py`、`tests/test_preparation_run_intent.py`（批量与外部变化对照）。
+* 未做：批量认领的服务端界限（`preparation_run_intent_limit`，下一步）；前端合并单卡、静默 `recheck`、欢迎态与批量队列（后续 PR）；第 3 条脚本出错卡不在本修订。

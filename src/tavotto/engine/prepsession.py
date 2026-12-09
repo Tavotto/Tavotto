@@ -201,7 +201,10 @@ RUN_INTENT_TTL_S = 60 * 60
 RUN_INTENT_MAX_STEPS = 2
 _MAX_INTENT_LEDGER = 16
 #: 依赖准备完成后会话自己为重新检查置的失效理由：它是本意图批准的安装造成的，不是外部变化
-_INTERNAL_STALE = frozenset({"dependencies_prepared"})
+#: ADR 0124 修订（2026-12-10）：`environment_auto_replaced`（环境变化完全是后端自动换用造成的）也是内部失效
+_INTERNAL_STALE = frozenset({"dependencies_prepared", preparation.STALE_ENVIRONMENT_AUTO})
+#: 一个意图里后端自动换用环境后「重新检查再继续」至多这么多次：再换一次说明环境在抖，撤销、让用户看到
+RUN_INTENT_MAX_ENV_REPLANS = 1
 
 #: 「跑完了但没有图」的两个 code（`pool.NO_FIGURES_CODE` / `_SILENT_CODE` 的值；这里不 import pool 的常量
 #: 名，闭集字面量由 `tests/test_preparation_session.py` 钉着与 pool 一致）。
@@ -1013,6 +1016,10 @@ class RunIntent:
     owned_deps: set[str] = dataclasses.field(default_factory=set)
     #: 本意图批准的安装已经装好、尚未被一次重新检查吸收（吸收时预期变化的范围包含环境 / 依赖）
     dep_done_pending: bool = False
+    #: 后端自动换用环境之后，本意图已经「重新检查再继续」的次数（ADR 0124 修订 2026-12-10；至多 `RUN_INTENT_MAX_ENV_REPLANS`）
+    env_replans: int = 0
+    #: `_advance_locked` 发现环境被自动换了：请调用方（锁外）重新检查之后再推进一次；`advance` 取走即清
+    replan_env: bool = False
     waiting_on: str = ""
     launched_attempt: str | None = None
     #: 本意图名下的真实执行尝试（plan_id，有界）：首次执行之后若按执行证据回退（ADR 0127），第二次尝试也记在这里。
@@ -1078,6 +1085,9 @@ class Session:
     last_ai_edit_key: tuple | None = None
     #: 最近一次「打开并运行」意图（P05b）；None = 从没有过。终结后保留到被新的取代，供报告说明发生了什么
     intent: RunIntent | None = None
+    #: 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：`{count, revision, continued}`；None = 没发生过。
+    #: 只进本地会话报告的 `environment_auto_replaced`，不进遥测 / 诊断包
+    env_auto_replaced: dict | None = None
     #: 这个会话里每次真实执行尝试的账本（V2，ADR 0127）：原因码 · 与上次相比变了什么 · 结局
     ledger: execpolicy.AttemptLedger = dataclasses.field(default_factory=execpolicy.AttemptLedger)
     #: 用户在本次运行里点过取消：之后到的失败不再触发任何额外执行（回退也不）
@@ -1287,14 +1297,17 @@ def classify_transition(
     """意图期间的一次修订变化是不是预期的。回 `""`（预期，意图跟着前进）或撤销理由码（外部变化）。
 
     纯函数：只比较两份计划的指纹分量与脚本字节修订，吃「本意图批准的安装是否刚完成」与「会话失效理由」。"""
-    if stale is not None and str(stale.get("reason") or "") not in _INTERNAL_STALE:
+    stale_code = str(stale.get("reason") or "") if stale is not None else ""
+    if stale is not None and stale_code not in _INTERNAL_STALE:
         return "external_change"
     if old.script_revision != new.script_revision:
         return "source_changed"
     before, after = _fingerprint_parts(old), _fingerprint_parts(new)
     changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     allowed: set[str] = set()
-    if dep_done:
+    if dep_done or stale_code == preparation.STALE_ENVIRONMENT_AUTO:
+        # 后端自动换用环境：解释器 / 环境代 / 依赖结论随之变是预期的（换了环境，缺什么包要重算）；
+        # 授权、数据绑定、运行配置、脚本字节仍不许变
         allowed |= _ENV_PARTS | _DEP_PARTS
     answering = {
         c["id"] for c in checks_of(old) if c["status"] == CHECK_NEEDS_ACTION
@@ -1473,6 +1486,8 @@ class SessionService:
                     if force and not sess.stale and fingerprint == sess.fingerprint
                     else None
                 )
+                if forced is not None and forced[0] == preparation.STALE_ENVIRONMENT:
+                    forced = (self._stale_kind(sess.plan, forced[0]),)
                 # 缺的那个包现在已在当前解释器的环境里（失败那一刻还不在）：缺包待办不再成立，换新修订，`run` 回来。
                 # 还缺 / 量不出 / 失败时它就在（装着但导入不了，再跑只会撞同一个错）→ 维持原样
                 if forced is None and provided is True and awaited is not None:
@@ -1530,6 +1545,49 @@ class SessionService:
 
     # ---- 动作 ----
     def act(
+        self,
+        session_id: str,
+        project_id: str,
+        action_id: str,
+        expected_config_revision: int | None,
+        **kw,
+    ) -> tuple[Session, bool, str]:
+        """认领一个动作（合同见 `_act_once`）。唯一的补充（ADR 0124 修订 2026-12-10）：「打开并运行」认领时发现环境被后端自己
+        自动换用了（`environment_auto_replaced`）——用户明确点的是「打开并运行」，不该为后端的内部动作再多点两次：
+        这里替他重新检查一次，再用**同一份回显的授权摘要**认领新一版的 `run_when_ready`（摘要对不上就照旧 409、不替他确认）。
+        至多重试一次；别的动作（手点 Run、安装）与别的失效理由一律原样 409。"""
+        first = self.session(session_id, project_id).actions.get(action_id)
+        was_arm = first is not None and first.kind == ACTION_ARM  # 失效时旧动作会被清掉，先记下
+        try:
+            return self._act_once(session_id, project_id, action_id, expected_config_revision, **kw)
+        except SessionError as exc:
+            if (
+                exc.code != preparation.ERROR_PLAN_STALE
+                or exc.params.get("reason") != preparation.STALE_ENVIRONMENT_AUTO
+                or not kw.get("impact_digest")
+            ):
+                raise
+            if not was_arm:
+                raise
+            sess = self.session(session_id, project_id)
+            self.check(
+                project_id=sess.project_id,
+                project_root=sess.project_root,
+                target=sess.target,
+                force=True,
+            )
+            with sess.lock:
+                self._observe_locked(sess)  # 新修订的动作在这里补发
+                fresh = next(
+                    (a for a in sess.actions.values() if a.kind == ACTION_ARM and self._open(a)),
+                    None,
+                )
+                revision = sess.config_revision
+            if fresh is None or fresh.impact_digest != kw.get("impact_digest"):
+                raise
+            return self._act_once(session_id, project_id, fresh.id, revision, **kw)
+
+    def _act_once(
         self,
         session_id: str,
         project_id: str,
@@ -1726,13 +1784,13 @@ class SessionService:
             raise SessionError(ERROR_NOT_RUNNABLE, "这个会话不能起依赖准备", 409)
         stale = preparation.stale_reason(sess.plan, source=False)
         if stale is not None:
-            sess.stale = {"reason": stale[0]}
+            reason = self._stale_mark(sess, stale)
             sess.actions = {k: v for k, v in sess.actions.items() if v.attempt_id}
             raise SessionError(
                 preparation.ERROR_PLAN_STALE,
                 "检查之后环境 / 授权 / 数据变了，请重新检查",
                 409,
-                {"reason": stale[0], "executed": False},
+                {"reason": reason, "executed": False},
             )
         attempt = _DepAttempt(
             plan_id="",
@@ -2075,13 +2133,13 @@ class SessionService:
         stale = preparation.stale_reason(sess.plan)
         if stale is not None:
             # 检查那一刻的世界变了：一行用户代码都不跑；会话标失效，等 recheck
-            sess.stale = {"reason": stale[0]}
+            reason = self._stale_mark(sess, stale)
             sess.actions = {k: v for k, v in sess.actions.items() if v.attempt_id}
             raise SessionError(
                 preparation.ERROR_PLAN_STALE,
                 "检查之后环境 / 授权 / 数据变了，请重新检查",
                 409,
-                {"reason": stale[0], "executed": False},
+                {"reason": reason, "executed": False},
             )
         base = sess.plan
         if base.execution == execspec.PROFILE_NATIVE and not base.route and not desktop:
@@ -2785,6 +2843,35 @@ class SessionService:
         intent.attempts.append(attempt_id)
         intent.note("launch", attempt_id, intent.ended_at)
 
+    @staticmethod
+    def _stale_kind(plan: preparation.PreparationPlan, reason: str) -> str:
+        """会话记失效理由时的细分：环境变了而且完全是后端自动换用造成的 → `environment_auto_replaced`（ADR 0124 修订 2026-12-10）。"""
+        if reason == preparation.STALE_ENVIRONMENT and preparation.environment_auto_replaced(plan):
+            return preparation.STALE_ENVIRONMENT_AUTO
+        return reason
+
+    def _stale_mark(self, sess: Session, stale: tuple[str, dict]) -> str:
+        """会话锁内：把 `preparation.stale_reason` 的结果记成会话的失效理由（细分后），返回记下的理由码。"""
+        reason = self._stale_kind(sess.plan, stale[0])
+        sess.stale = {"reason": reason}
+        if reason == preparation.STALE_ENVIRONMENT_AUTO:
+            self._note_env_replaced(sess)
+        return reason
+
+    @staticmethod
+    def _note_env_replaced(sess: Session, *, continued: bool | None = None) -> None:
+        """会话锁内：记（或更新）「后端自动换用了环境」这一事实。`continued` = 运行意图是不是随之继续（默认不改）。"""
+        prev = sess.env_auto_replaced or {
+            "count": 0,
+            "revision": sess.config_revision,
+            "continued": False,
+        }
+        if continued is None:
+            prev = {**prev, "count": int(prev["count"]) + 1, "revision": sess.config_revision}
+        else:
+            prev = {**prev, "continued": bool(continued)}
+        sess.env_auto_replaced = prev
+
     def _follow_intent(
         self, sess: Session, old_plan: preparation.PreparationPlan, old_stale: dict | None
     ) -> None:
@@ -2793,6 +2880,10 @@ class SessionService:
         intent = self._intent_live(sess)
         if intent is None:
             return
+        if old_stale is None and preparation.environment_auto_replaced(old_plan):
+            # 没人标过失效、但这次重新检查发现解释器被后端自动换了（例如用户答目录之前环境已被回退）：同一类预期变化
+            old_stale = {"reason": preparation.STALE_ENVIRONMENT_AUTO}
+            self._note_env_replaced(sess)
         reason = classify_transition(
             old_plan, sess.plan, stale=old_stale, dep_done=intent.dep_done_pending
         )
@@ -2801,6 +2892,8 @@ class SessionService:
             return
         intent.config_revision = sess.config_revision
         intent.dep_done_pending = False
+        if (old_stale or {}).get("reason") == preparation.STALE_ENVIRONMENT_AUTO:
+            self._note_env_replaced(sess, continued=True)
 
     def _claim_arm(
         self,
@@ -2833,13 +2926,13 @@ class SessionService:
             raise SessionError(ERROR_NOT_RUNNABLE, "这个会话已经有一次尝试或意图在进行", 409)
         stale = preparation.stale_reason(sess.plan)
         if stale is not None:
-            sess.stale = {"reason": stale[0]}
+            reason = self._stale_mark(sess, stale)
             sess.actions = {k: v for k, v in sess.actions.items() if v.attempt_id}
             raise SessionError(
                 preparation.ERROR_PLAN_STALE,
                 "检查之后环境 / 授权 / 数据变了，请重新检查",
                 409,
-                {"reason": stale[0], "executed": False},
+                {"reason": reason, "executed": False},
             )
         # 冲突检查与意图赋值必须在同一个临界区：两个标签页对同一脚本、不同运行配置并发武装时，各自只持有自己会话的锁，
         # 都能通过检查（Codex r4254020393）。所有意图都只在这把锁里创建，转移路径同守这条不变量
@@ -2932,11 +3025,41 @@ class SessionService:
     def advance(self, sess: Session) -> None:
         """推进**已有**的运行意图一步（没有意图什么都不做——它不创建意图）。由明确的驱动者调：创建意图的认领、
         意图自己批准的安装终局之后的重新检查、用户答完目录 / 环境之后的 `recheck`。GET / 刷新 / SSE 不调它。"""
-        with sess.lock:
-            late = self._advance_locked(sess)
-        if late is not None:
-            self._dependency_event(sess, late[0], late[1])
+        for _ in range(RUN_INTENT_MAX_ENV_REPLANS + 1):
+            with sess.lock:
+                late = self._advance_locked(sess)
+                intent = sess.intent
+                replan = bool(intent is not None and intent.replan_env)
+                if intent is not None:
+                    intent.replan_env = False
+            if late is not None:
+                self._dependency_event(sess, late[0], late[1])
+            if not replan:
+                break
+            # 后端自己把环境换了：计划要按新环境重算。重新检查有副作用面（解释器体检），不在会话锁里做；
+            # 预期的变化让意图跟着前进（`classify_transition`），然后再推进一步
+            try:
+                self.check(
+                    project_id=sess.project_id,
+                    project_root=sess.project_root,
+                    target=sess.target,
+                    force=True,
+                )
+            except Exception:  # noqa: BLE001 — 重新检查失败：保持失效标记，意图随后按「失效」撤销
+                LOG.exception("自动换用环境后的重新检查失败")
         self._notify(sess)
+
+    def _request_env_replan(self, sess: Session, intent: RunIntent) -> None:
+        """会话锁内：环境被后端自动换用 → 请 `advance`（锁外）重新检查之后继续；一个意图里至多一次，再来就是环境在抖，撤销。"""
+        if sess.stale is None:
+            sess.stale = {"reason": preparation.STALE_ENVIRONMENT_AUTO}
+        if intent.env_replans >= RUN_INTENT_MAX_ENV_REPLANS:
+            self._revoke_intent(sess, INTENT_REVOKED, "environment_replaced_again")
+            return None
+        intent.env_replans += 1
+        intent.replan_env = True
+        intent.note("env_replan", preparation.STALE_ENVIRONMENT_AUTO, self._clock())
+        return None
 
     def _advance_locked(self, sess: Session) -> tuple[_DepAttempt, dict] | None:
         intent = self._intent_live(sess)
@@ -2947,6 +3070,8 @@ class SessionService:
             return None
         if self._has_active_attempt(sess):
             return None  # 安装 / 执行在途：它的终局自己会再来推进
+        if sess.stale and sess.stale.get("reason") == preparation.STALE_ENVIRONMENT_AUTO:
+            return self._request_env_replan(sess, intent)
         if sess.stale:
             self._revoke_intent(sess, INTENT_REVOKED, str(sess.stale.get("reason") or "stale"))
             return None
@@ -2954,6 +3079,15 @@ class SessionService:
         if sess.stale:
             self._revoke_intent(sess, INTENT_REVOKED, str(sess.stale.get("reason") or "stale"))
             return None
+        # 后端自动换用环境（原环境不可用 → 改用别的）发生在检查之后、认领之前：不让它把意图撤销成「外部变化」，
+        # 而是重新检查一次再继续；换了不止一次、或者变化不是后端自己造成的（用户选的 / 全局锁定的），照旧撤销
+        env_stale = preparation.stale_reason(sess.plan, source=False)
+        if (
+            env_stale is not None
+            and self._stale_kind(sess.plan, env_stale[0]) == preparation.STALE_ENVIRONMENT_AUTO
+        ):
+            self._stale_mark(sess, env_stale)
+            return self._request_env_replan(sess, intent)
         ob = self._observe_locked(sess)
         checks = ob.checks
         by_id = {c["id"]: c for c in checks}
@@ -3150,6 +3284,11 @@ class SessionService:
                 },
                 # 环境（ADR 0114 §六）：只是一个可展示的事实——用的是哪一类、谁定的、这次检查有没有自动换；不要求用户动作
                 "environment": dict((sess.plan.environment or {}).get("adoption") or {}) or None,
+                # 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：`{count, revision, continued}`；None = 没发生过。
+                # 只给本地前端用（据此不再把它当「设置变了」说）；不进遥测与诊断包
+                "environment_auto_replaced": (
+                    dict(sess.env_auto_replaced) if sess.env_auto_replaced else None
+                ),
                 # 上一次依赖准备之后按新环境重新算出的差额；None = 没有
                 "dependency_delta": dict(sess.dependency_delta) if sess.dependency_delta else None,
                 # 正在等的那一问（T08）：`inputbroker.Pending.public()`——id / 序号 / 读取方式 / 要不要掩码，
