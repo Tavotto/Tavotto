@@ -2098,7 +2098,7 @@ function InstallLine({ report }: { report: PreparationReport | null }) {
   }
   return (
     <p className="text-sm text-ink-2" data-prep-install>
-      {what} · {pt(impact.modifies_user_environment ? 'install.toUser' : 'install.toManaged')}
+      {what} · {pt(impact.modifies_user_environment ? 'install.toUser' : 'install.toManaged', { product: PRODUCT_NAME })}
     </p>
   )
 }
@@ -2505,7 +2505,7 @@ function SessionDetails({ entry, view, draftRef }: {
       {prepare && (
         <Row
           k={pt('detail.installTo')}
-          v={pt(prepare.impact.modifies_user_environment ? 'install.toUserLong' : 'install.managedPlace')}
+          v={pt(prepare.impact.modifies_user_environment ? 'install.toUserLong' : 'install.managedPlace', { product: PRODUCT_NAME })}
           attr="install-to"
         />
       )}

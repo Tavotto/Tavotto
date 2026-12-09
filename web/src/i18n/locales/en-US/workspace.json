@@ -1550,12 +1550,12 @@
       "runtime": "Runtime",
       "many_one": "{{list}}",
       "many_other": "{{list}} and {{count}} total",
-      "toManaged": "into Tavotto's folder",
+      "toManaged": "into the environment managed by {{product}}",
       "toUser": "into the one already on your computer",
       "toUserLong": "The one already on your computer; a failed install can't be fully undone",
       "toConfigured": "Install {{module}} into the Python you chose for this project",
       "download": "Needs a download of about {{mb}} MB.",
-      "managedPlace": "Tavotto's folder"
+      "managedPlace": "The environment managed by {{product}}"
     },
     "env": {
       "builtin": "Tavotto's own",
@@ -1657,6 +1657,7 @@
       "input": "Waiting for you",
       "preparing": "Preparing packages",
       "ready": "Waiting to run",
+      "readyProject": "Waiting to run",
       "captured_one": "Captured 1 figure",
       "captured_other": "Captured {{count}} figures",
       "capturedPartial": "Captured {{done}} of {{total}} figures",
