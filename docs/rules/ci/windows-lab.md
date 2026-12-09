@@ -114,6 +114,15 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   （扫描器不在 / 非 0/2 退出码记 `environment_unavailable`，不算通过）。
 - 令牌与设备种子只写进本次数据目录，**不进 report、日志与 PR**；不在 MSIX 包身份下运行（见任务的 `unverified`）。
 
+## 高级版真实授权验收（`pro-license-smoke`）
+- 一次性验收（用户 2026-12-09 同意，补测 1.0 beta 的 Pro 功能）：装 `cache\packages\` 里正式签名的安装包，把 Lab 上**已有的真实 Pro 授权**拷成副本放进本次一次性数据目录，用**包里的 sidecar** 起实例，只经 HTTP 判断。`--package` 必给、`--mode copy | seed-refresh`、只收直连，没有 `--from`。
+- 授权来源是写死的闭集（`pro_license_candidates`：`state\hosted-smoke\license`、tavotto-lab 的 `%LOCALAPPDATA%` / `%APPDATA%` 下 `Tavotto\license`），**只拷 `device.key` 与 `token.json`**；`copy` 要成对（种子恰 32 字节 + 非空令牌），缺了是 `environment_unavailable` 并只报各候选的布尔事实。`seed-refresh` 只拷设备种子，令牌由驱动用产品自己的 `license` 模块向正式服务换（同 `hosted-smoke run` 的第一步，不花钱）。
+- **副本三层删**：副本在**装包之前**由执行器拷出（装 / 卸可能动应用数据目录）；驱动把它放进一次性数据目录后立刻删执行器那一份；驱动收尾删整个一次性目录并核对（`cleaned`）；执行器 `finally` 再删一遍并核对（`agent_cleaned`）。令牌与种子**不进** report、日志、证据与 PR；证据白名单只有 `licensed` / `state` / 功能键 / `new_left` / 状态码 / 组件版本与平台 / 布尔事实。
+- 判据（驱动 `scripts/winlab/pro_license_smoke.py`）：`/api/license/status` 为 active 且功能键 ⊇ 产品闭集 `license.FEATURES`（读源码，不手列）；组件由**产品自己**的安装链装出（正式发布公钥验签、`dl.tavotto.cn` 下载，不设测试公钥与回环端点），`pro/current.json` 指向 `<版本>-windows-x64` 且 `bad.json` 为空；`/api/pro/quick-layout/plan` 经组件算出两张图的方案、项目文件前后摘要不变，且映像在数据目录下的 `tavotto-pro.exe` 在跑；`/api/review/quota` 的 `new_left == 20`（**只读额度，不生成链接**）。
+- **一键排版的「撤销能复原」在前端（⌘Z），这个任务不驱动界面：该项记 `skipped`（NOT TESTED），整次结论因此不会是 `passed`。** 要补这一项需要界面驱动（交互会话 / CDP），另行立项。
+- **不碰**：`activate` / `release`（会解绑 Lab 上原来的设备）/ `checkout` / `usage` 与任何内置 AI（`TAVOTTO_NO_HOSTED_AI=1`；Lab 不调官方模型，授权不改变）。不打开数据文件。
+- **新任务要先 `admin deploy-agent`（用户在场时执行）才生效**；驱动 `pro_license_smoke.py` 随被验提交走、不需要部署。
+
 ## 内置 AI 真跑（`hosted-smoke`）
 - 一次性验收：用维护者同意的**临时正式 Pro 授权**（无激活码，只认预登记的设备公钥）在 Lab 上真开一个内置 AI 任务（ADR 0200）。两阶段 `--mode keygen | run`，驱动 `scripts/winlab/hosted_smoke.py`。
 - `keygen`：在 `state\hosted-smoke\`（`tavotto-lab` 可写；**不放 `secrets\`**，那里只有 SYSTEM / Administrators 读得到）生成或复用一把设备种子，结果只有 `device_pub` 与它的 sha256；种子不进证据、日志与返回。只依赖 `license.py`，`--ref` 用自己的分支即可。
