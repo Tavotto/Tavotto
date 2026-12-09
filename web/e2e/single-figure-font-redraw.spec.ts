@@ -1,0 +1,170 @@
+/**
+ * 单图编辑里 Type 3 的 PDF 原件：进入后后台用脚本重画；引擎环境缺中文字体时保留原件（体验报告 v3.1 2A）。
+ *
+ * 夹具：脚本在「作者机器」（`TV_ORIGINAL_AUTHOR=1`，随包 Noto 中文字体）上存出 Type 3 的 PDF 原件，字形全对；
+ * 被测应用里的引擎环境两种——正常（有中文回退链）与 `TAVOTTO_CJK_FALLBACK=0`（一张中文字体都没有）。
+ * 真浏览器、真后端、真 matplotlib。截图存 TAVOTTO_E2E_SHOTS（给了才存）。
+ */
+import { expect, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startApp, test, waitForDocumentReady, type RunningApp } from './fixtures'
+
+const REPO = path.resolve(import.meta.dirname, '..', '..')
+const NOTO = path.join(REPO, 'src', 'tavotto', 'resources', 'fonts', 'noto', 'NotoSansSC-Regular.otf')
+const SHOTS = process.env.TAVOTTO_E2E_SHOTS
+
+const SCRIPT = `import os
+import matplotlib.pyplot as plt
+from matplotlib import font_manager as fm
+
+
+def main():
+    if os.environ.get("TV_ORIGINAL_AUTHOR"):
+        fm.fontManager.addfont(${JSON.stringify(NOTO)})
+        plt.rcParams.update({"font.family": "Noto Sans SC"})
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    ax.set_xlabel("时间 (h)")
+    ax.set_ylabel("浓度")
+    ax.set_title("动力学")
+    fig.savefig("Kin.pdf")
+`
+
+function library(): string {
+  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'tavotto-e2e-font-')), 'figures')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, 'kin.py'), SCRIPT, 'utf8')
+  writeFileSync(
+    path.join(dir, 'tavotto_registry.json'),
+    JSON.stringify({ version: 1, scripts: { 'kin.py': { entry: 'main', cost: 'light', notes: '', stems: ['Kin'] } } }),
+    'utf8',
+  )
+  const py = process.env.TAVOTTO_WORKER_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+  execFileSync(py, ['-c', 'import kin; kin.main()'], {
+    cwd: dir,
+    env: { ...process.env, MPLBACKEND: 'Agg', TV_ORIGINAL_AUTHOR: '1' },
+    timeout: 120_000,
+  })
+  return dir
+}
+
+const CARD = '[data-card^="Kin."]'
+const OBJECT = '[data-canvas-stage] [data-object-id]'
+const REDRAWN = '已使用脚本重新生成此图，字体已符合出版要求。'
+/** 状态行（可见的那一份；屏幕阅读器的 sr-only 播报是另一个节点） */
+
+async function shot(page: Page, name: string) {
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true })
+    await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
+  }
+}
+
+interface Trial { frame: boolean; missing: string[]; cjk: string[] }
+
+/** 记下每一次 /api/engine/render 的回答：是不是那条「按脚本图幅重画」的试画、manifest 里的缺字与汉字由谁画 */
+function watchRenders(page: Page): Trial[] {
+  const seen: Trial[] = []
+  page.on('response', async (res) => {
+    if (!res.url().includes('/api/engine/render')) return
+    const body = (res.request().postData() ?? '')
+    const json = await res.json().catch(() => null)
+    const els: Array<{ glyphs_missing?: string[]; cjk_family?: string }> = json?.manifest?.elements ?? []
+    seen.push({
+      frame: body.includes('savefig'),
+      missing: els.flatMap((e) => e.glyphs_missing ?? []),
+      cjk: [...new Set(els.map((e) => e.cjk_family).filter((f): f is string => !!f))],
+    })
+  })
+  return seen
+}
+
+/** 面板此刻在画布上用什么显示：磁盘原件（/api/render 的 <img>）还是引擎产物（内联 SVG / blob 位图） */
+async function displaySource(page: Page) {
+  return page.evaluate(() => {
+    const host = document.querySelector('[data-canvas-stage] [data-object-id]')
+    const img = host?.querySelector('img')
+    return {
+      img: img ? (img.getAttribute('src') ?? '').replace(/\?.*$/, '').replace(/^blob:.*/, 'blob:') : null,
+      svg: !!host?.querySelector('svg'),
+    }
+  })
+}
+
+async function openProject(app: RunningApp, page: Page) {
+  await page.goto(app.baseURL)
+  await waitForDocumentReady(page)
+  await expect(page.locator(CARD)).toHaveCount(1, { timeout: 30_000 })
+}
+
+test.describe('正常环境（有中文回退链）', () => {
+  let app: RunningApp
+  test.beforeAll(async () => {
+    app = await startApp({ figures: library() })
+  })
+  test.afterAll(async () => app?.stop())
+
+  test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 一步回原件', async ({ page }) => {
+    const trials = watchRenders(page)
+    const renders: string[] = []
+    page.on('request', (r) => {
+      if (r.url().includes('/api/engine/render')) renders.push(r.postData() ?? '')
+    })
+    await openProject(app, page)
+    expect(renders, '打开项目零执行').toHaveLength(0)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT).first()).toBeAttached({ timeout: 30_000 })
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await shot(page, 'normal-redrawn')
+    const trial = trials.find((t) => t.frame)
+    console.log('[2a] normal trial', JSON.stringify(trial), 'display', JSON.stringify(await displaySource(page)))
+    expect(trial?.missing, '正常环境：重画的 manifest 不缺字').toEqual([])
+    // 重画的那一次试画带着 figure.frame = savefig
+    expect(renders.some((b) => b.includes('"prop":"frame"') && b.includes('savefig'))).toBe(true)
+    // 退出图内编辑：已经是脚本重画的图，角标消失、没有重画按钮
+    await page.keyboard.press('Escape')
+    await page.locator(OBJECT).first().click()
+    await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
+    await shot(page, 'normal-after-exit')
+    // ⌘Z 一步回原件：原件仍是 Type 3，角标与「用脚本重画」回来（画布此刻显示的就是原件）
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator('[data-panel-badge]')).toContainText('原件字体不兼容', { timeout: 30_000 })
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(1)
+    console.log('[2a] normal after undo display', JSON.stringify(await displaySource(page)))
+    await shot(page, 'normal-undone')
+  })
+})
+
+test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
+  let app: RunningApp
+  test.beforeAll(async () => {
+    app = await startApp({ figures: library(), env: { TAVOTTO_CJK_FALLBACK: '0' } })
+  })
+  test.afterAll(async () => app?.stop())
+
+  test('进单图编辑不提交重画，保留原件；退出后角标说明原因', async ({ page }) => {
+    const trials = watchRenders(page)
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT).first()).toBeAttached({ timeout: 30_000 })
+    // 试画是后台跑的：等到它的回答（manifest 报缺字）再下结论
+    await expect.poll(() => trials.find((t) => t.frame), { timeout: 120_000 }).toBeTruthy()
+    const trial = trials.find((t) => t.frame)!
+    console.log('[2a] missing trial', JSON.stringify(trial))
+    expect(trial.missing.length, '缺字环境：重画的 manifest 报缺字').toBeGreaterThan(0)
+    await page.waitForTimeout(1_500)
+    await expect(page.getByText(REDRAWN)).toHaveCount(0)
+    await shot(page, 'missing-editing')
+    // 退出图内编辑：画布显示的是磁盘原件，角标说明为什么没有重画
+    await page.keyboard.press('Escape')
+    await page.locator(OBJECT).first().click()
+    console.log('[2a] missing display', JSON.stringify(await displaySource(page)))
+    await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
+    await shot(page, 'missing-badge')
+  })
+})
