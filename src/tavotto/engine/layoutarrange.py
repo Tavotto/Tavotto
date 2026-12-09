@@ -290,13 +290,21 @@ def validate(obj: object, refs: dict[str, str]) -> dict:
     return out
 
 
-def outcome_log_line(result: dict) -> str:
-    """本地日志一行：只含枚举值（意图类别 / 有没有选择题 / 意图被丢的原因码 / 有没有可排的意图），不含用户的话与模型的回答。"""
+OUTCOME_LOG_TEMPLATE = "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s"
+
+
+def outcome_log_fields(result: dict) -> tuple[str, str, str, str]:
+    """本地日志的四个枚举值（意图类别 / 有没有选择题 / 有没有可排的意图 / 意图被丢的原因码），不含用户的话与模型的回答。"""
     intent = result.get("intent")
     dropped = result.get("intent_dropped")
-    return "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s" % (
+    return (
         intent if intent in INTENTS else "unknown",
         "yes" if result.get("choices") else "no",
         "yes" if result.get("layout_intent") else "no",
         dropped if dropped in layoutintent.REASONS else ("none" if not dropped else "other"),
     )
+
+
+def outcome_log_line(result: dict) -> str:
+    """同 :data:`OUTCOME_LOG_TEMPLATE` 填好后的一行（测试用；写日志请用字面量模板加 :func:`outcome_log_fields`）。"""
+    return OUTCOME_LOG_TEMPLATE % outcome_log_fields(result)

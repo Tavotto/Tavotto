@@ -562,3 +562,14 @@ def _walk(node):
     if isinstance(node, dict):
         for v in node.values():
             yield from _walk(v)
+
+
+def test_app_logs_the_outcome_with_the_same_literal_template():
+    # 日志隐私守卫要求模板是字面量，所以 app.py 里写死了一份；它必须与 OUTCOME_LOG_TEMPLATE 一致
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "src/tavotto/app.py").read_text(encoding="utf-8")
+    assert (
+        f'"{la.OUTCOME_LOG_TEMPLATE}",\n                *engine_layoutarrange.outcome_log_fields(result)'
+        in src
+    )

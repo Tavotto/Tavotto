@@ -17197,7 +17197,10 @@ def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, 
             )
             result["refs"] = refs
             # 本地日志只记枚举值（意图类别、有没有选择题、意图被丢的原因码），不记用户的话与模型的回答
-            LOG.info(engine_layoutarrange.outcome_log_line(result))
+            LOG.info(
+                "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s",
+                *engine_layoutarrange.outcome_log_fields(result),
+            )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:
