@@ -2961,6 +2961,12 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
   return admitPngEntry(panel, 'keep', true)
 }
 
+/** 状态行「撤销」要走的唯一撤销入口（`runUndoRedo`）；它的模块反过来 import 本模块，由 `useKeyboard` 交进来 */
+let redrawUndoRunner: (() => void) | null = null
+export function setRedrawUndoRunner(run: () => void): void {
+  redrawUndoRunner = run
+}
+
 /**
  * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
  *
@@ -2987,14 +2993,18 @@ export function redrawPdfOriginalsWithScript(panelIds: readonly string[], opts?:
     }
   })
   if (opts?.auto) {
-    // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销
-    const depth = useDocumentStore.getState().past.length
+    // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
+    // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
+    // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
+    const at = useDocumentStore.getState()
+    const sourceDoc = at.documentId
+    const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
       action: {
         label: msg('artifact.undoRedraw', undefined, 'errors'),
-        // 只撤我们那一步：用户已经又改了别的，就不替他撤
         run: () => {
-          if (useDocumentStore.getState().past.length === depth) useDocumentStore.getState().undo()
+          const now = useDocumentStore.getState()
+          if (now.documentId === sourceDoc && entry !== undefined && now.past.at(-1) === entry) redrawUndoRunner?.()
         },
       },
     })
@@ -3062,7 +3072,8 @@ export async function prepareScriptedPdfOriginalsForRedraw(
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {
-          usePdfFontFacts.getState().hold(p.fileId)
+          // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
+          if (current()) usePdfFontFacts.getState().hold(p.fileId)
           tried.set(p.fileId, false)
         } else tried.set(p.fileId, true)
       } catch {
