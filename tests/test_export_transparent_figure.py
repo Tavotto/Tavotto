@@ -369,3 +369,40 @@ def test_the_report_names_figure_transparency_only_when_a_file_carries_it():
     assert m._style_check_delivery(Req, both)["background"] == "figure_transparent"
     page = [{"format": "png", "background": exportjob.BG_PAGE_TRANSPARENT}]
     assert m._style_check_delivery(Req, page)["background"] == "page_transparent"
+
+
+def test_an_edited_panel_and_an_opaque_bitmap_on_one_canvas(project):
+    """体验报告 v3.1 E2 的原场景：同一张画布上，带编辑的有脚本图透明（alpha = 0 的像素占大头），
+    没有脚本的不透明 PNG 原件按既有设计只去页面底、整块仍不透明（界面另有一行说明）。"""
+    client, root = project
+    _write_disk_figure(root)
+    _run_script(client)
+    import pymupdf
+
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 40), False)
+    pix.set_rect(pix.irect, (200, 30, 30))
+    pix.save(str(root / "opaque.png"))
+    spec = _spec("F.pdf", "canvas", ["png"], "transparent")
+    edited = spec["canvas"]["objects"][0]
+    edited["overrides"] = [{"gid": "figure", "prop": "frame", "value": "savefig"}]
+    spec["canvas"]["page_w_mm"] = 200
+    spec["canvas"]["objects"].append(
+        {
+            "type": "panel",
+            "id": "opaque.png",
+            "x_mm": 100,
+            "y_mm": 5,
+            "w_mm": 60,
+            "h_mm": 40,
+            "overrides": [],
+        }
+    )
+    out, items = _export(client, spec)
+    path = out / items["png"]["name"]
+    # 编辑过的图所在区域（左上，x 5–81 mm / y 5–56 mm）：背景透明
+    assert _alpha_at(path, 0.12, 0.2) == 0
+    # 不透明的 PNG 原件所在区域（x 100–160 mm / y 5–45 mm）：保持不透明
+    assert _alpha_at(path, 0.65, 0.3) == 255
+    assert "transparent figure background unavailable" not in " ".join(
+        items["png"].get("warnings", [])
+    )
