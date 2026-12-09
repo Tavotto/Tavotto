@@ -219,12 +219,18 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
     listRowClass({ size: 'md', selected }),
     'mx-0 h-12 min-h-12 w-full gap-2.5 rounded-none py-0 pr-2 text-left',
     PAD[level],
-    acts && showActs && 'pr-28',
   )
+  // 按钮出现时，文字在按钮左侧渐隐（按钮压在渐隐的文字上），行首的标题与图名始终读得到
+  const wide = single ? issue.fixKind !== 'none' : fixable.length > 0
+  const [from, to] = wide ? [6.5, 4.5] : [3.5, 2]
+  const fade =
+    acts && showActs
+      ? { maskImage: `linear-gradient(to right, var(--color-ink) calc(100% - ${from}rem), transparent calc(100% - ${to}rem))` }
+      : undefined
   const body = (
     <>
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
-      <span className="flex min-w-0 flex-1 flex-col justify-center">
+      <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
         <span className="truncate text-base leading-[18px]">{title}</span>
         <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
           {meta}
@@ -305,14 +311,16 @@ function ItemObjects({ item, level }: { item: IssueItem; level: 'needs' | 'sugge
   const folded = !expanded && currentAt < PREVIEW_ROWS && item.issues.length >= PREVIEW_ROWS + MIN_HIDDEN_ROWS
   const visible = folded ? item.issues.slice(0, PREVIEW_ROWS) : item.issues
   const shared = sharedTarget(item.issues) != null
-  const depth = level === 'needs' ? 1 : 2
+  // 版式基准线（附录 C §3）：子问题行文字起点比父行文字再缩 24——需要处理 82、建议 106（卡内 74 / 98）
+  const inset = level === 'needs' ? 74 : 98
   return (
     <ul data-problem-item-objects>
       {visible.map((i) => (
         <IssueRow
           key={i.issueId}
           issue={i}
-          depth={depth}
+          depth={0}
+          inset={inset}
           current={i.issueId === tree.currentId}
           targetShared={shared}
           onLocate={() => tree.onLocate(i)}
