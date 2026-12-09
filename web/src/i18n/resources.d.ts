@@ -8766,7 +8766,7 @@ export default interface Resources {
       "styleBadge": "风格",
       "title": "配色",
       "uncolored_other": "{{count}} 组超出这套方案的色数，没有上色",
-      "unidentified_other": "有 {{count}} 张图无法确定数据系列，配色未应用于这些图。",
+      "unidentified_other": "有 {{count}} 张图无法确定数据系列，未应用配色。",
       "unnamed": "（无名）",
       "useNeutral": "用中性灰",
       "verdictClash": "{{vision}}下「{{a}}」和「{{b}}」只差 {{de}}，容易看混",

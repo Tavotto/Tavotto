@@ -534,7 +534,7 @@ describe('认不出数据系列的图：整张不上色并说明（ADR 0210 修�
     expect(panelOf('V').overrides).toEqual([])
     expect(canvasPaletteState(s().doc).unidentifiedPanels).toBe(1)
     await mount(<CanvasPaletteSection />)
-    expect(q('[data-palette-notes]')?.textContent ?? '').toContain('有 1 张图无法确定数据系列，配色未应用于这些图。')
+    expect(q('[data-palette-notes]')?.textContent ?? '').toContain('有 1 张图无法确定数据系列，未应用配色。')
   })
 
   it('预览与写入走同一份计划：小提琴面板不进预览；样式的配色循环也不碰它', async () => {

@@ -142,7 +142,7 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
   - 元素字段 `palette_series: false`：这条 `line` 是装饰线。**只在判成装饰线时写、缺席 = 系列**（与旧后端同义，也让没有装饰线的图 manifest 逐字节不变；引擎不写 `true`）。
   - manifest 顶层 `palette_unclaimed`：数据型的 `fill`（`PolyCollection`，可见、没做颜色映射、数据坐标）的个数，只在 > 0 时出现（小提琴主体、`fill_between` 的带都算）。
   - 装饰线的判据（须同时满足，阈值是建议值，待 CompatBench 校准）：没有显式 label（`_` 开头不算）；点数不多于 5，且不同顶点不多于 2 个或为首尾重合的闭合小多边形（`boxplot` 的箱体）；同一 axes 内与它同色同线型的这类短线至少 2 条、落在至少 2 个不同位置，并且至少 3 条或形状一致。容器（误差棒 / 茎）的成员、3D 轴的线不参与。同一 axes 已认出成群的零件时，没有数据的无名线（`boxplot` 无离群点时的空 flier 线）一并算装饰。
-- 前端：`collectSeries` 与 `planStyle` 的配色循环跳过 `palette_series === false`（装饰线不占循环里的颜色，也不进 `extractPalette`）。剔除之后一条系列都不剩、而 `palette_unclaimed > 0` 的面板整张不上色——这个结果不用另写判据，是剔除的自然结果；`canvasPaletteState` 另给 `unidentifiedPanels`（这类面板的张数），`PaletteNotes` 多说一句：「有 N 张图无法确定数据系列，配色未应用于这些图。」画布预览（§六）与写入走同一份计划，自动一致；写入路径不变（仍是一次 commit、一步撤销）。
+- 前端：`collectSeries` 与 `planStyle` 的配色循环跳过 `palette_series === false`（装饰线不占循环里的颜色，也不进 `extractPalette`）。剔除之后一条系列都不剩、而 `palette_unclaimed > 0` 的面板整张不上色——这个结果不用另写判据，是剔除的自然结果；`canvasPaletteState` 另给 `unidentifiedPanels`（这类面板的张数），`PaletteNotes` 多说一句：「有 N 张图无法确定数据系列，未应用配色。」画布预览（§六）与写入走同一份计划，自动一致；写入路径不变（仍是一次 commit、一步撤销）。
 - 已知边界：单个箱线图（`k=1`）的中位数线与须 / 箱不同色、组内只有一条，仍按系列处理；两条同色、同形、位置不同的无名 2 点线会被当成零件。这是阈值取向，由 CompatBench 校准后再议。
 
 ## 不做（留给后续期）
