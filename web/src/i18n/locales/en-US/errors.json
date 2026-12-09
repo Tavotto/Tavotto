@@ -30,7 +30,9 @@
     "showRedrawType3": "Use standard fonts",
     "showRedrawMissing": "Fill in missing fonts",
     "redrawnType3": "Now using standard fonts, on the canvas and in exports. Undo to go back.",
-    "redrawnMissing": "Fonts filled in, on the canvas and in exports. Undo to go back."
+    "redrawnMissing": "Fonts filled in, on the canvas and in exports. Undo to go back.",
+    "redrawnAuto": "This figure was regenerated from its script; fonts now meet publication requirements.",
+    "undoRedraw": "Undo"
   },
   "backend": {
     "chart_engine_unavailable": "The chart rendering engine is busy; try again shortly.",

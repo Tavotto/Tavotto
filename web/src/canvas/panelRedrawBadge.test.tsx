@@ -20,7 +20,7 @@ vi.mock('@/store/actions', async (orig) => ({
 import { t } from '@/i18n'
 import { engineRender } from '@/lib/api'
 import { PanelView } from '@/canvas/PanelView'
-import { useRenderStore } from '@/store/renderStore'
+import { renderKey, useRenderStore } from '@/store/renderStore'
 import { useAssetStore } from '@/store/assetStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
 import { setCurrentProjectId } from '@/lib/session'
@@ -143,5 +143,34 @@ describe('PDF 原件角标（Type 3 / 缺字）', () => {
     await flush()
     expect(fetchFacts).not.toHaveBeenCalled()
     expect(button()).toBeNull()
+  })
+
+  it('画布此刻显示的是引擎产物（脚本被标记为已变更）：不再说「原件字体不兼容」（体验报告 v3.1 2A）', async () => {
+    const key = renderKey('plot.pdf', [])
+    useRenderStore.setState({
+      byKey: { [key]: { fileId: 'plot.pdf', rev: 1, manifest: { size_mm: [80, 60], elements: [] }, svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', status: 'ready', error: null, stale: false, lastPatches: '[]', wantPatches: '[]', warnings: [], timings: {}, code: '', module: '', traceback: '', previewDpi: null } },
+      latest: { 'plot.pdf': key },
+      tracked: { 'plot.pdf': true },
+      building: {},
+    } as never)
+    select('p1')
+    show(pdf())
+    await flush()
+    // 画布显示的是引擎 SVG：没有「原件」角标，也没有重画按钮
+    expect(host.querySelector('svg')).not.toBeNull()
+    expect(host.querySelector('[data-panel-badge]')?.textContent ?? '').not.toContain(label('pdfType3'))
+    expect(button()).toBeNull()
+  })
+
+  it('引擎环境缺字、保留了原件：角标改说「原文件使用 Type 3 字体」，没有重画按钮', async () => {
+    select('p1')
+    show(pdf())
+    await flush()
+    expect(button()).not.toBeNull()
+    act(() => usePdfFontFacts.getState().hold('plot.pdf'))
+    await flush()
+    expect(button()).toBeNull()
+    expect(host.querySelector('[data-panel-badge]')?.textContent).toContain(label('pdfHeld'))
+    expect(host.querySelector('[data-badge-hint]')?.getAttribute('title')).toBe(label('pdfHeldHint'))
   })
 })

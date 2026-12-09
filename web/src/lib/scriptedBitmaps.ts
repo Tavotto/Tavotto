@@ -85,3 +85,11 @@ export function transparentFillRedrawable(o: PanelObject, assets: Record<string,
   if (o.fileKind === 'raster' && o.overrides.length === 0) return false
   return o.fileKind === 'runtime' || !!assets[o.fileId]?.script
 }
+
+/**
+ * 引擎这一次画出来的图里有没有「当前字体画不出」的字（会显示成方框）。字段只有后端 `manifest._glyph_scan()` 一处产生，
+ * 预检的 `glyph-missing` 读的也是它（`lib/preflight.ts`）——这里不另造判据。
+ */
+export function manifestLosesGlyphs(manifest: { elements?: ReadonlyArray<{ glyphs_missing?: string[] }> } | null | undefined): boolean {
+  return !!manifest?.elements?.some((e) => (e.glyphs_missing?.length ?? 0) > 0)
+}

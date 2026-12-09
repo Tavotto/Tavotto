@@ -639,7 +639,9 @@
     "pdfType3": "原件字体不兼容",
     "pdfMissingGlyphs": "原件有缺字",
     "pdfType3Hint": "此图由脚本存为 PDF，文字是 Type 3 字体，IEEE、Elsevier 等期刊会退回。点「用脚本重画」可重跑脚本改用标准字体，版面不动，支持撤销。",
-    "pdfMissingGlyphsHint": "此图由脚本存为 PDF，有些字显示成了方框。点「用脚本重画」可重跑脚本补齐字体，版面不动，支持撤销。"
+    "pdfMissingGlyphsHint": "此图由脚本存为 PDF，有些字显示成了方框。点「用脚本重画」可重跑脚本补齐字体，版面不动，支持撤销。",
+    "pdfHeld": "原文件使用 Type 3 字体",
+    "pdfHeldHint": "当前环境缺少脚本所需的中文字体，已保留原文件。安装相应字体后可重新生成。"
   },
   "quickEdit": {
     "aria": "快捷编辑",
