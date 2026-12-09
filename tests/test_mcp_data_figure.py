@@ -148,6 +148,26 @@ def test_folder_escaping_the_project_is_refused(tmp_path):
 
 # --------------------------------------------------------------------------- 出备选 → 新建图
 @needs_worker
+def test_inspected_path_works_with_the_same_folder(tmp_path):
+    """查看数据回的是相对项目的路径；照文档连同同一个 folder 传给出备选也要找得到（Codex #2676 P2）"""
+    proj = _project(tmp_path, {"data/a.csv": simple_rows()})
+    srv = _srv()
+    seen = _call(srv, "tavotto_data_inspect", {"project_path": str(proj), "folder": "data"})
+    path = seen["structuredContent"]["files"][0]["path"]
+    assert path == "data/a.csv"
+    res = _call(
+        srv, "tavotto_data_propose", {"project_path": str(proj), "folder": "data", "table": path}
+    )
+    assert not res.get("isError"), res
+    assert res["structuredContent"]["kind"] == "candidates", res["structuredContent"]
+    # 相对 folder 的写法照旧
+    res = _call(
+        srv, "tavotto_data_propose", {"project_path": str(proj), "folder": "data", "table": "a.csv"}
+    )
+    assert res["structuredContent"]["kind"] == "candidates"
+
+
+@needs_worker
 def test_propose_then_commit_creates_only_new_files(tmp_path):
     proj = _project(tmp_path, {"data/a.csv": simple_rows()})
     before = (proj / "data" / "a.csv").read_bytes()

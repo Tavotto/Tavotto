@@ -312,6 +312,10 @@ def test_http_start_poll_and_errors(api):
     assert api.get("/api/ai/data-chat/000000000000").status_code == 404
     r = api.post("/api/ai/data-chat/start", json={"text": "  "})
     assert r.status_code == 400 and r.get_json()["code"] == "data_chat_input_invalid"
+    # 上限与助手输入框同一个数（前端 MAX_ASSISTANT_INSTRUCTION = 2000）：输入框收得下的都收，多一个字才拒
+    assert chat.TEXT_MAX_CHARS == 2000
+    r = api.post("/api/ai/data-chat/start", json={"text": "x" * 2001})
+    assert r.status_code == 400 and r.get_json()["code"] == "data_chat_input_invalid"
 
 
 @pytest.mark.parametrize(

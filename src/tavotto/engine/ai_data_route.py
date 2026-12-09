@@ -27,7 +27,8 @@ ROUTES = ("edit", "data")
 #: 判断的总时限：自己的 Key / 内置 AI 一次小请求够了；订阅登录要起一个 CLI 进程，给宽一些。超时 = 规则结果
 TIMEOUT_S = 12.0
 CLI_TIMEOUT_S = 40.0
-TEXT_MAX_CHARS = 1000
+#: 与助手输入框 / 数据对话同一个上限（`ai_data_chat.TEXT_MAX_CHARS`）
+TEXT_MAX_CHARS = 2000
 QUESTION_MAX_CHARS = 600
 MAX_FILES = 8
 PATH_MAX_CHARS = 300
@@ -38,10 +39,10 @@ MAX_READS = 8
 HOSTED_KIND = "data_roles"
 
 LIMITS = ai_structured.Limits(
-    max_input_chars=6_000, max_output_tokens=800, timeout_s=TIMEOUT_S, max_retries=1
+    max_input_chars=8_000, max_output_tokens=800, timeout_s=TIMEOUT_S, max_retries=1
 )
 CLI_LIMITS = ai_structured.Limits(
-    max_input_chars=6_000, max_output_tokens=800, timeout_s=CLI_TIMEOUT_S, max_retries=1
+    max_input_chars=8_000, max_output_tokens=800, timeout_s=CLI_TIMEOUT_S, max_retries=1
 )
 
 SYSTEM = """\

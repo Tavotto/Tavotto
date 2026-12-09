@@ -15,7 +15,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { aiDataChatAvailability, aiDataChatGet, aiDataChatReply, aiDataChatRoute, aiDataChatStart, aiDataFilesAll, type AiDataChat } from '@/lib/api'
+import { ApiError, aiDataChatAvailability, aiDataChatGet, aiDataChatReply, aiDataChatRoute, aiDataChatStart, aiDataFilesAll, type AiDataChat } from '@/lib/api'
 import { t } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { agentCaps, capsOf } from '@/components/settings/testCaps'
@@ -31,6 +31,12 @@ import { useUiStore } from '@/store/uiStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { AssistantPanel } from './AiPanel'
 
+/** 图内元素清单（`usePanelDisplayManifest`）：默认没有；要测「同一张图里换了元素」的用例自己摆 */
+const manifest = vi.hoisted(() => ({ current: null as null | { elements: { gid: string; label: string }[] } }))
+vi.mock('@/store/renderStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/renderStore')>()),
+  usePanelDisplayManifest: () => manifest.current,
+}))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   aiDataChatAvailability: vi.fn(),
@@ -144,6 +150,7 @@ const send = () => key('Enter', { metaKey: true })
 
 beforeEach(() => {
   localStorage.clear()
+  manifest.current = null
   setCurrentProjectId('pa')
   document.body.innerHTML = ''
   useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null, hint: null })
@@ -195,6 +202,25 @@ describe('入口：没有单独的按钮，就在输入框里', () => {
 })
 
 describe('没选图时说的话：进从数据出图', () => {
+  it('后端没收下（网络 / 被拒）：这句话放回输入框；用户已经接着打了字就不盖', async () => {
+    start.mockRejectedValueOnce(new ApiError('bad', 400, { code: 'data_chat_input_invalid' }))
+    await mount(true)
+    await type('比较各组')
+    await send()
+    await flush()
+    expect(input().value).toBe('比较各组')
+    expect(q('[data-ai-data-chat-note="error"]')).not.toBeNull()
+    // 第二次：发出之后、失败回来之前用户又打了别的字
+    let fail!: (e: unknown) => void
+    start.mockImplementationOnce(() => new Promise((_, rej) => (fail = rej)))
+    await send()
+    expect(input().value).toBe('')
+    await type('另一句')
+    await act(async () => fail(new ApiError('x', 500, { code: 'data_chat_failed' })))
+    await flush()
+    expect(input().value).toBe('另一句')
+  })
+
   it('说一句 → 对话流里出现这一段 → 轮询到交接 → 「在数据页打开」只交表与 x / y / group', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const openFromAssistant = vi.fn()
@@ -492,6 +518,28 @@ describe('去处说不清时由 AI 判断，界面上不多任何控件', () => 
     await flush()
     expect(start).not.toHaveBeenCalled()
     expect(editStart).not.toHaveBeenCalled()
+    expect(q('[data-ai-pending]')).toBeNull()
+  })
+
+  it('判的途中在同一张图里换了选中的元素：判成改图也作废（不改到另一个元素上）', async () => {
+    manifest.current = { elements: [{ gid: 'axes_0', label: '子图 1' }, { gid: 'axes_0.line_1', label: '曲线 A' }, { gid: 'axes_0.line_2', label: '曲线 B' }] } as never
+    let resolve!: (v: { route: 'edit' | 'data'; via: 'model'; reason: null }) => void
+    judge.mockImplementation(() => new Promise((r) => (resolve = r)))
+    await mount(true, { panel: true })
+    await act(async () => {
+      useUiStore.setState({ selectedGids: ['axes_0.line_1'] } as never)
+      useAiStore.setState({ scope: 'element' } as never)
+    })
+    await flush()
+    await type('改成读 growth.csv')
+    await send()
+    expect(judge).toHaveBeenCalled()
+    await act(async () => useUiStore.setState({ selectedGids: ['axes_0.line_2'] } as never))
+    await flush()
+    await act(async () => resolve({ route: 'edit', via: 'model', reason: null }))
+    await flush()
+    expect(editStart).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
     expect(q('[data-ai-pending]')).toBeNull()
   })
 

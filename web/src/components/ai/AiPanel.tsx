@@ -677,8 +677,15 @@ function AssistantPanelBody() {
             : 'data'
   const routesToData = route === 'data'
   useEffect(() => () => judgeAbort.current?.abort(), [])
-  // 此刻输入框对着的目标（判去处的那段等待里换了目标 = 作废；结果后面那一句只在同一个目标下出现）
-  const targetKey = panel ? `p:${panel.id}` : vmode ? `v:${vectorSel.join(',')}` : cmode ? 'c' : '-'
+  // 此刻输入框对着的目标（判去处的那段等待里换了目标 = 作废；结果后面那一句只在同一个目标下出现）。
+  // 改图的目标是整份 `SendTarget`：同一张图里换了选中的元素 / 子图、或换了范围（整张图 / 子图 / 元素），也算换了目标——判成改图时 `send` 按**此刻**的选择取目标，不作废就会改到另一个元素上
+  const targetKey = panel
+    ? `p:${panel.id}|${scope}|${scope === 'element' ? (element?.gid ?? '') : ''}|${scope === 'axes' ? (axes?.gid ?? '') : ''}`
+    : vmode
+      ? `v:${vectorSel.join(',')}`
+      : cmode
+        ? `c:${(canvasTarget?.scope ?? []).map((o) => o.id).join(',')}`
+        : '-'
   const targetRef = useRef(targetKey)
   targetRef.current = targetKey
   // 最近一次由 AI 判的去处（结果旁边那一句）
@@ -742,9 +749,19 @@ function AssistantPanelBody() {
     const text = (said ?? composerText).trim()
     if (!text || dataBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
     jumpToBottom()
-    void useDataChatStore.getState().send(text)
     setComposerText('')
     setMention(null)
+    // 像平常的发送一样先清掉输入框；后端没收下（网络 / 被拒）就把这句话放回去——只在输入框还空着时放，不盖掉用户接着打的字（Codex #2676 P2）
+    // 放回发出时那一份输入框（换了项目 / 目标就不放：那份字属于别处）
+    const pj = currentProjectId()
+    const target = targetRef.current
+    const onPanel = !!panel
+    void useDataChatStore.getState().send(text).then((ok) => {
+      if (ok || currentProjectId() !== pj || targetRef.current !== target) return
+      const put = (now: string) => (now.trim() ? now : text)
+      if (onPanel) setPrompt(put)
+      else setDprompt(put)
+    })
   }
 
   /** 整张画布的发送（ADR 0235）：不进脚本提交账本与草稿；回合自己管失败与重来 */
