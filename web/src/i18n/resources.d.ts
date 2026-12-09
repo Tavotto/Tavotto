@@ -7116,6 +7116,7 @@ export default interface Resources {
       "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
       "frameLegacyTitle": "与脚本保存的原图大小不同",
       "geometry": "位置与尺寸",
+      "geometrySizeOnly": "尺寸",
       "image": "图片",
       "loading": "加载中…",
       "lockAspect": "锁定宽高比",
