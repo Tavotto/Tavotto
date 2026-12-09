@@ -19,7 +19,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 }))
 
 import { addSubLabelsWhenReady, useSubLabelStore } from './subLabelActions'
-import { beginRestore, releaseRestoreGate, useDocumentStore } from './documentStore'
+import { beginRestore, settleRestore, useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { useSelectionStore } from './selectionStore'
 import { registerGesture } from './gestureCoordinator'
@@ -93,18 +93,37 @@ describe('addSubLabelsWhenReady', () => {
     expect(useSubLabelStore.getState().busy).toBe(false)
   })
 
-  it('文档还在恢复（占位文档不许写）时点按：等门开了再落位，不静默吞掉', async () => {
+  it('文档还在恢复（占位文档不许写）时点按：交给恢复流程记着，门开后再落位，不静默吞掉', async () => {
     seed(panel('p1', 100, 40))
     arrive('p1')
-    beginRestore(null)
-    const run = addSubLabelsWhenReady()
-    await Promise.resolve()
-    expect(useSubLabelStore.getState().busy).toBe(true)
+    const token = beginRestore(null)
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
     expect(texts()).toHaveLength(0)
-    releaseRestoreGate()
-    expect(await run).toBe('added')
-    expect(texts()).toHaveLength(1)
-    expect(useSubLabelStore.getState().busy).toBe(false)
+    settleRestore(token, { state: 'ready', reason: 'restored' })
+    await vi.waitFor(() => expect(texts()).toHaveLength(1))
+  })
+
+  it('恢复没成（needs_user）时点按：和其它入口一样由恢复流程接手，不静默丢弃', async () => {
+    seed(panel('p1', 100, 40))
+    arrive('p1')
+    const token = beginRestore(null)
+    expect(settleRestore(token, { state: 'needs_user', issue: {
+      pj: null, gen: token.gen, kind: 'missing', ref: { id: 'x', name: 'X' }, alternatives: [],
+    } })).toBe(true)
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
+    await vi.waitFor(() => expect(useDocumentStore.getState().restoreGate.state).toBe('ready'))
+  })
+
+  it('恢复期间换了排版：记着的点按不加到新排版上', async () => {
+    seed(panel('p1', 100, 40))
+    arrive('p1')
+    const token = beginRestore(null)
+    expect(await addSubLabelsWhenReady()).toBe('deferred')
+    await s().switchDocument(emptyProject(), 'd_other_layout')
+    seed(panel('p1', 100, 40))
+    settleRestore(token, { state: 'ready', reason: 'restored' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(texts()).toHaveLength(0)
   })
 
   it('等出图期间同一份文档被重新载入（文档 / 画布没换）：对新载入的那份重来，不静默放弃', async () => {

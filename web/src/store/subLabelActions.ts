@@ -11,8 +11,8 @@
 import { create } from 'zustand'
 import type { PanelObject } from '@/types/document'
 import { addSubLabels } from './actions'
-import { useDocumentStore, whenDocumentReady, writesBlocked } from './documentStore'
-import { currentProjectId } from '@/lib/session'
+import { useDocumentStore } from './documentStore'
+import { deferUserEntry } from './documentRestore'
 import { contextNow, resizable, sameContext } from './quickLayoutActions'
 import { requestRender } from './renderScheduler'
 import { exactPanelManifest, useRenderStore } from './renderStore'
@@ -23,8 +23,8 @@ export const SUB_LABEL_SETTLE_MS = 15_000
 
 export const useSubLabelStore = create<{ busy: boolean }>(() => ({ busy: false }))
 
-/** `blocked`：文档还在恢复 / 另一个窗口占着编辑权，等了一阵仍写不进去（界面已按各自的门说过原因，不会是静默的） */
-export type SubLabelOutcome = 'added' | 'busy' | 'stale' | 'blocked'
+/** `deferred`：恢复门 / 只读窗口关着，动作已交给恢复流程记着（门开后重新执行，界面由那边说明）；`blocked`：写入口仍被挡（它自己会说原因） */
+export type SubLabelOutcome = 'added' | 'busy' | 'stale' | 'blocked' | 'deferred'
 
 const panelsNow = (): PanelObject[] =>
   useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel')
@@ -32,19 +32,9 @@ const panelsNow = (): PanelObject[] =>
 export async function addSubLabelsWhenReady(): Promise<SubLabelOutcome> {
   if (useSubLabelStore.getState().busy) return 'busy'
   finishActiveGesture()
-  // 刚加图 / 刚切项目时文档可能还在恢复（占位文档不许写）：先等它落定，别让这一下点按被静默吞掉。
-  // 等待期间按钮忙碌；门一直不开（等用户裁决 / 另一个窗口占着）就如实回 `blocked`，由写入口那一道门说原因
-  if (writesBlocked(false)) {
-    useSubLabelStore.setState({ busy: true })
-    let verdict: Awaited<ReturnType<typeof whenDocumentReady>>
-    try {
-      verdict = await whenDocumentReady(currentProjectId(), { timeoutMs: SUB_LABEL_SETTLE_MS })
-    } finally {
-      useSubLabelStore.setState({ busy: false })
-    }
-    if (verdict !== 'ready') return 'stale'
-    if (writesBlocked()) return 'blocked'
-  }
+  // 文档还在恢复（占位文档不许写）/ 恢复没成等用户选：这次点按交给恢复流程记着，文档定下来后重新走一遍本入口——
+  // 绑着排队那一刻的恢复代际；被更新的显式意图取代、换了项目就丢并说一句；needs_user 按失败原因走和其它入口一样的出口
+  if (deferUserEntry(() => void addSubLabelsWhenReady()) !== 'run') return 'deferred'
   // 等图出第一张图期间同一份文档被重新载入（项目文件落地，loadSeq 前进、文档 / 画布没换）：对着新载入的那份重来一次，
   // 而不是静默放弃——用户在加图之后立刻点，正好会撞上这次重载
   for (let attempt = 0; attempt < 2; attempt++) {
