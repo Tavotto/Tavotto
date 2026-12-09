@@ -157,5 +157,5 @@
 想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange_plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange_apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate_undo`。
 - 没有高级版授权：回结构化 `pro_required`（不是错误，一个字没写），把那句话转给用户即可，不必重试。
 - 意图没排成（`intent.applied=false`）：方案是按图的位置排的，写不写问用户。
-- 向用户说版面只转述 `echo` 里「实际版面」那一行（按求解结果算的），不要按意图或自己的推断说位置；主图超过 2×2 或整版一半时排不成，照实说。
+- 向用户说版面只转述 `echo` 里「实际版面」那一行（按求解结果算的），不要按意图或自己的推断说位置；主图超过 2×2 或整版三分之二时排不成，照实说。
 - 桌面开着同一份排版时按字段三方合并并入：桌面碰过位置的那张图整份不并，会回到另存 / 覆盖。

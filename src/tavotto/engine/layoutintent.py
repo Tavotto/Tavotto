@@ -7,7 +7,7 @@
 * `compare`：每组 ≥ 2 张、各组**不相交**、成员都在范围内；
 * `emphasis`：范围内的一张（可缺省 / null）；
 * `span`（可选，ADR 0235 2026-12-09 修订）：主图占几行几列 `[rows, cols]`，正整数、各 ≤ `MAX_SPAN_TRACKS`；上限（≤ 2 × 2、
-  不超过整版一半）**由组件判**，超了组件回 `span_too_big` / `no_fit`，这里只核形状；
+  用户给了大小时不超过整版三分之二，自动规则不超过一半）**由组件判**，超了组件回 `span_too_big` / `no_fit`，这里只核形状；
 * `placement`（可选，同上）：主图贴着哪一边，闭集 `PLACEMENTS`；
 * `span` / `placement` 都要有 `emphasis`（说的是主图的大小与方位）；
 * `rationale`：必填、非空字符串（≤ `MAX_RATIONALE_CHARS`）；
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 MAX_RATIONALE_CHARS = 200
 MAX_COMPARE_GROUPS = 8
-#: 主图跨格的形状核对只拦明显不对的数；真正的上限（≤ 2 × 2、不超过整版一半）在组件里，超了回 `span_too_big`
+#: 主图跨格的形状核对只拦明显不对的数；真正的上限（≤ 2 × 2；用户给了大小不超过整版三分之二，否则一半）在组件里，超了回 `span_too_big`
 MAX_SPAN_TRACKS = 8
 #: 主图方位（闭集；与组件 `quicklayout.SIDES` 同一组词）
 PLACEMENTS = ("left", "top", "right", "bottom")
@@ -212,7 +212,8 @@ def tier1(
 def sidecar_fields(intent: dict | None, n: int, *, placement_ok: bool = False) -> dict:
     """档 2（组件 pro_api ≥ 2）：原样带 `order` / `groups` / `span`（面板用组件的短号 p1..pn，调用方已换好）。
 
-    主图跨格：用户说了大小（`span`）就照用户的给，放不下由组件回 `span_too_big` / `no_fit`；没说时沿用自动规则——只在 ≥ 3 张时给
+    主图跨格：用户说了大小（`span`）就照用户的给，并在组件认（`placement_ok`）时标 `explicit`，上限放宽到不超过三分之二；
+    放不下由组件回 `span_too_big` / `no_fit`；没说时沿用自动规则——只在 ≥ 3 张时给
     （两张没有「主次格」可言）：≤ 6 张占 1 × 2，更多占 2 × 2。方位（`placement`）只在组件报了 `CAP_PLACEMENT`（`placement_ok`）时
     作为 `span.side` 发；没说大小、自动规则又不给跨格时，按 1 × 1 带着方位发。"""
     if not intent:
@@ -227,6 +228,9 @@ def sidecar_fields(intent: dict | None, n: int, *, placement_ok: bool = False) -
     if main and intent.get("span"):
         rows, cols = intent["span"]
         out["span"] = {"ref": main, "rows": int(rows), "cols": int(cols)}
+        if placement_ok:
+            # 用户明确给了大小：组件把主图上限从一半放宽到三分之二（用户 2026-12-09 裁决）；自动规则给的跨格不带
+            out["span"]["explicit"] = True
     elif main and n >= 3:
         rows, cols = (1, 2) if n <= 6 else (2, 2)
         out["span"] = {"ref": main, "rows": rows, "cols": cols}

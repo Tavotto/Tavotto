@@ -70,14 +70,22 @@ def test_user_span_2x2_left_is_sent_as_span_with_side():
         "placement": "left",
     }
     got = li.sidecar_fields(intent, 3, placement_ok=True)
-    assert got["span"] == {"ref": "p1", "rows": 2, "cols": 2, "side": "left"}
+    assert got["span"] == {"ref": "p1", "rows": 2, "cols": 2, "side": "left", "explicit": True}
 
 
 def test_user_span_1x2_top_overrides_the_automatic_size():
     intent = {"emphasis": "p2", "span": [1, 2], "placement": "top"}
     assert li.sidecar_fields(intent, 8, placement_ok=True)["span"] == {
-        "ref": "p2", "rows": 1, "cols": 2, "side": "top",
+        "ref": "p2", "rows": 1, "cols": 2, "side": "top", "explicit": True,
     }  # fmt: skip
+
+
+def test_explicit_is_only_marked_when_the_user_gave_the_size():
+    """用户 2026-12-09 裁决：只有用户明确给了 span 才放宽到三分之二；自动规则给的跨格不带 explicit（上限仍是一半）。"""
+    auto = li.sidecar_fields({"emphasis": "p1", "placement": "left"}, 3, placement_ok=True)
+    assert auto["span"] == {"ref": "p1", "rows": 1, "cols": 2, "side": "left"}
+    said = li.sidecar_fields({"emphasis": "p1", "span": [2, 2]}, 3, placement_ok=True)
+    assert said["span"]["explicit"] is True
 
 
 def test_side_is_not_sent_to_a_component_without_the_capability():
@@ -205,7 +213,7 @@ def test_plan_2x2_left_reaches_the_component_and_the_layout_says_left(licensed):
     seen: list = []
     out = _plan(5, _keys(5, span=[2, 2], placement="left"), solver=_fake_solver(seen), pro_api=2,
                 pro_caps=frozenset({li.CAP_PLACEMENT}))  # fmt: skip
-    assert seen[0]["span"] == {"ref": "p1", "rows": 2, "cols": 2, "side": "left"}
+    assert seen[0]["span"] == {"ref": "p1", "rows": 2, "cols": 2, "side": "left", "explicit": True}
     it = out["intent"]
     assert it["applied"] and "dropped" not in it
     assert it["layout"] == {
@@ -219,7 +227,7 @@ def test_plan_1x2_top_and_the_layout_says_top(licensed):
     seen: list = []
     out = _plan(3, _keys(3, span=[1, 2], placement="top"), solver=_fake_solver(seen), pro_api=2,
                 pro_caps=frozenset({li.CAP_PLACEMENT}))  # fmt: skip
-    assert seen[0]["span"] == {"ref": "p1", "rows": 1, "cols": 2, "side": "top"}
+    assert seen[0]["span"] == {"ref": "p1", "rows": 1, "cols": 2, "side": "top", "explicit": True}
     assert out["intent"]["layout"]["main"] == {"key": "k1", "span": [1, 2], "side": "top"}
 
 

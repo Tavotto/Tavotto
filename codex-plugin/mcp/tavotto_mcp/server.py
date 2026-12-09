@@ -797,7 +797,7 @@ def _arrange_intent_schema() -> dict:
                 "items": {"type": "integer", "minimum": 1},
                 "minItems": 2,
                 "maxItems": 2,
-                "description": "主图占 [行数, 列数]；最多 2×2 且不超过整版一半。",
+                "description": "主图占 [行数, 列数]；最多 2×2 且不超过整版三分之二。",
             },
             "placement": {"type": "string", "enum": ["left", "top", "right", "bottom"]},
             "rationale": {"type": "string"},
