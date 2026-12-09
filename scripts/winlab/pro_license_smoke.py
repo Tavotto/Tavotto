@@ -30,6 +30,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -142,26 +143,117 @@ def _tree_digest(root: Path) -> str:
     return h.hexdigest()
 
 
-def _component_images(data: Path) -> list[str] | None:
-    """映像在本次数据目录下的 `tavotto-pro.exe` 进程路径；非 Windows / 查不了 = None。"""
+def _list_processes() -> list[tuple[int, str, str]] | None:
+    """(pid, 映像名, 完整路径)；Win32 API 直查（Toolhelp32 + QueryFullProcessImageNameW），不经 PowerShell / WMI
+    （非管理员的 ssh 会话里 `Get-CimInstance` 会被拒，退出码 1）。非 Windows = None。路径取不到 = 空串。"""
     if os.name != "nt":
         return None
-    ps = (
-        "Get-CimInstance Win32_Process -Filter \"Name='tavotto-pro.exe'\" "
-        "| ForEach-Object { $_.ExecutablePath }"
-    )
-    try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=60,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    for fn in (k32.Process32FirstW, k32.Process32NextW):
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+        fn.restype = wintypes.BOOL
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
         return None
-    root = str(data).lower()
-    return [ln.strip() for ln in out.splitlines() if ln.strip().lower().startswith(root)]
+    rows: list[tuple[int, str, str]] = []
+    try:
+        e = ENTRY()
+        e.dwSize = ctypes.sizeof(ENTRY)
+        ok = k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            name = e.szExeFile
+            if name.lower().startswith("tavotto-pro"):
+                path = ""
+                h = k32.OpenProcess(0x1000, False, e.th32ProcessID)  # QUERY_LIMITED_INFORMATION
+                if h:
+                    buf = ctypes.create_unicode_buffer(32768)
+                    n = wintypes.DWORD(len(buf))
+                    if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                        path = buf.value
+                    k32.CloseHandle(h)
+                rows.append((int(e.th32ProcessID), name, path))
+            ok = k32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k32.CloseHandle(snap)
+    return rows
+
+
+def _component_images(data: Path) -> list[str] | None:
+    """映像在本次数据目录下的 `tavotto-pro.exe` 进程路径；非 Windows / 查不了 = None。"""
+    rows = _list_processes()
+    if rows is None:
+        return None
+    return _images_under([p for _, n, p in rows if n.lower() == "tavotto-pro.exe" and p], data)
+
+
+def _scrub_user(text: str) -> str:
+    """路径里的用户名换成 <user>（只记事实、不外泄账号名）。"""
+    return re.sub(r"(?i)([\\/]users[\\/])[^\\/]+", r"\1<user>", text)
+
+
+def _process_facts(data: Path) -> dict:
+    """诊断（只记事实、不判成败）：`tavotto-pro*` 进程的原始 Name / 路径（脱敏）与数据目录规范化结果。"""
+    facts: dict = {"data_canon": _scrub_user(_canon_path(data)), "data_raw": _scrub_user(str(data))}
+    try:
+        rows = _list_processes()
+    except (OSError, AttributeError, ValueError) as exc:
+        facts["query_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return facts
+    if rows is not None:
+        facts["processes"] = [
+            {"name": n, "path": _scrub_user(p), "path_empty": not p} for _, n, p in rows
+        ]
+    return facts
+
+
+def _canon_path(p: str | Path) -> str:
+    """长路径 + 解符号链接 + 大小写 / 分隔符归一：`C:\\Users\\TAVOTT~1\\...` 与长路径要比得上。"""
+    text = str(p)
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(32768)
+            if ctypes.windll.kernel32.GetLongPathNameW(text, buf, len(buf)):  # type: ignore[attr-defined]
+                text = buf.value
+        except (OSError, AttributeError):
+            pass
+    return os.path.normcase(os.path.realpath(text))
+
+
+def _images_under(lines: list[str], data: Path) -> list[str]:
+    """`lines` 里落在 `data` 目录之下的映像路径（两边先规范化，按目录边界比，不是裸前缀）。"""
+    root = _canon_path(data).rstrip("\\/") + os.sep
+    return [ln.strip() for ln in lines if ln.strip() and _canon_path(ln.strip()).startswith(root)]
 
 
 def _bootstrap_token(repo: Path, data: Path, checks: list) -> bool:
@@ -435,6 +527,17 @@ def _plan_check(api: Api, figures: Path, data: Path, checks: list) -> None:
         )
     )
     images = _component_images(data)
+    checks.append(
+        {
+            "check": "component_process_facts",
+            "result": "passed",
+            "note": "diagnostic only",
+            **_process_facts(data),
+            "plan_keys": sorted(out) if isinstance(out, dict) else [],
+            "plan_has_grid": isinstance(out, dict) and isinstance(out.get("grid"), dict),
+            "plan_intent": out.get("intent") if isinstance(out, dict) else None,
+        }
+    )
     _check(
         checks,
         "quick_layout_plan",
