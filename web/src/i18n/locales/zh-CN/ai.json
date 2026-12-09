@@ -1131,6 +1131,7 @@
       "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
       "appliedAssistant": "已应用 · 改了 {{places}}",
       "emptyAssistant": "这条没法直接改图，图没有改动",
+      "emptyVector": "助手没有给出可以画到画布上的内容，也没有说明原因，画布没有改动",
       "handoff": "这条要改脚本，交给 Agent 改。",
       "runScriptRest": "剩下的改脚本来做 ›",
       "restJoin": "，",
@@ -1289,6 +1290,7 @@
       "log_limit_declined": "对数轴下限没改，这次没动",
       "vector": {
         "bad_op": "这一条的写法不对，这次没动",
+        "no_reason": "助手没有说明这一条为什么做不了，这次没动",
         "unknown_object": "找不到对应的对象，这次没动",
         "not_vector": "这个不是能直接改的对象，这次没动",
         "bad_field": "这类对象没有这一项，这次没动",

@@ -80,13 +80,16 @@ def is_stat_text(text: object) -> bool:
 ITEMS_DOC = (
     "条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / "
     "bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ "
-    "connector {from, to, route?} / shape {shape, at, size_mm}；name 是本批内的局部名字。"
+    "connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。"
     "位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、"
     "item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；"
     "data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、"
     "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
     "标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），"
     '放不下整批回 label_no_room 并点名「标签>被压的对象」；place: "fixed" 关掉让位（位置原样），place: ["e","n","s","w","in"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: ["e","n"] 之类；写了 offset_mm / attach 的位置不动。'
+    "shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；"
+    "fill 写 #RRGGBB（缺省不填充）、stroke: false = 无描边（只填色的色块用它）、rotationDeg 顺时针度数 −360–360、绕形状中心转，size_mm 是转之前的外框。"
+    "旗帜、徽标这类简单图形用 shape 逐个摆（位置写锚点加 offset_mm），不要用 text 凑。"
     "box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。"
     "显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。"
     "例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；"
@@ -481,6 +484,7 @@ def _shape(it: dict, ctx: _Ctx, name: str) -> dict:
         raise SceneError("bad_point", name, attach)
     ax_, ay_ = POINTS[attach]
     w, h = float(size[0]), float(size[1])
+    kind = it.get("shape", "ellipse")
     obj = {
         "id": name,
         "type": "shape",
@@ -488,12 +492,48 @@ def _shape(it: dict, ctx: _Ctx, name: str) -> dict:
         "y": py - ay_ * h,
         "w": w,
         "h": h,
-        "shape": it.get("shape", "ellipse"),
+        "shape": kind,
         "strokePt": float(it.get("strokePt", 0.75)),
         "color": it.get("color", "#000000"),
         "fill": it.get("fill"),
     }
+    # 多边形 / 星形的角数、星形内径比、旋转、无描边：范围与字段表 `profiles/agent_objects.json` 同一组（越界整批拒）
+    if "sides" in it:
+        if kind not in ("polygon", "star"):
+            raise SceneError("bad_item", name, "sides")
+        obj["sides"] = _range_arg(it["sides"], name, "sides", *SIDES_RANGE, integer=True)
+    if "starRatio" in it:
+        if kind != "star":
+            raise SceneError("bad_item", name, "starRatio")
+        obj["starRatio"] = _range_arg(it["starRatio"], name, "starRatio", *STAR_RATIO_RANGE)
+    if "rotationDeg" in it:
+        deg = _range_arg(it["rotationDeg"], name, "rotationDeg", *ROTATION_RANGE)
+        if deg:
+            obj["rotationDeg"] = deg
+    if "stroke" in it:
+        if not isinstance(it["stroke"], bool):
+            raise SceneError("bad_item", name, "stroke")
+        if it["stroke"] is False:
+            obj["stroke"] = False
     return obj
+
+
+#: 与 `profiles/agent_objects.json` 的 shape.sides / shape.starRatio / common.rotationDeg 同一组范围（这里先拒，字段表再兜底）
+SIDES_RANGE = (3, 12)
+STAR_RATIO_RANGE = (0.05, 0.95)
+ROTATION_RANGE = (-360.0, 360.0)
+
+
+def _range_arg(v: object, name: str, key: str, lo: float, hi: float, *, integer: bool = False):
+    if (
+        not isinstance(v, (int, float))
+        or isinstance(v, bool)
+        or not math.isfinite(v)
+        or not lo <= v <= hi
+        or (integer and v != int(v))
+    ):
+        raise SceneError("bad_item", name, key)
+    return int(v) if integer else float(v)
 
 
 def _measure_text_mm(text: str, size_pt: float, bold: bool, italic: bool, family: str) -> float:
@@ -673,7 +713,21 @@ ITEM_KEYS = {
         "over_data",
         "place",  # 标签让位（ADR 0223 第 2 期先决 ②）：`fixed` / `auto` / [方向…]；这里不看它，`vectoredit._op_add` 先按它把位置算好再交给求解
     },
-    "shape": {"kind", "name", "shape", "at", "size_mm", "attach", "fill", "over_data"} | _STYLE,
+    "shape": {
+        "kind",
+        "name",
+        "shape",
+        "at",
+        "size_mm",
+        "attach",
+        "fill",
+        "over_data",
+        "sides",
+        "starRatio",
+        "rotationDeg",
+        "stroke",
+    }
+    | _STYLE,
     "bracket": {"kind", "name", "between", "side", "gap_mm", "tick_mm", "over_data"} | _STYLE,
     "connector": {"kind", "name", "from", "to", "route", "headEnd", "over_data"} | _STYLE,
     "box": {"kind", "name", "fit", "padding_mm", "dash", "cornerRadius"} | _STYLE,
