@@ -86,7 +86,7 @@ for (const L of LOCALES) {
       const exportBtn = page.getByRole('button', { name: L.export, exact: true })
       await expect(exportBtn).toBeVisible({ timeout: 30_000 })
 
-      // 空画布的空状态：项目里有图时是选图卡（B5），标题是「把图放到这张画布上」
+      // 空画布的空状态：项目里有图时是选图卡（B5），标题是「将图添加到画布」
       await expect(page.getByText(L.emptyCanvas)).toBeVisible()
 
       // 设置：语言项就在「通用」里

@@ -429,7 +429,7 @@ test('捕获结果弹层：每一行都有真实缩略图（非空），添加�
  * 门的那一次响应用 `page.route` 造（真后端要触发它得先让受管环境缺一个可装的包、授权后还要联网装），其余全走
  * 真后端：依赖门直接弹一键修复框（用户 2026-10-03 的决定，#793）；「稍后」后从脚本行重开，
  * 框内「详情」里的「不准备，直接运行」（真 `POST /api/engine/dependencies/skip`）
- * 放行后自动重跑 → 真 worker → 发现图、运行时图卡片出现。授权准备成功后的重跑由 `ScriptLibrary.test.tsx` 与
+ * 放行后自动重跑 → 真 worker → 发现图、由脚本生成卡片出现。授权准备成功后的重跑由 `ScriptLibrary.test.tsx` 与
  * `dependency-one-click.spec.ts` 看护（SSE 在这里造不了）。
  */
 test('试运行撞上依赖门：直接弹一键修复框，稍后可重开；明确跳过后自动跑出图', async ({
@@ -528,12 +528,12 @@ test('窄视口：脚本行的「运行并发现图」仍可见可点', async ({
 })
 
 /**
- * 「能不能编辑」胶囊筛选（`data-testid="asset-editability"`）：可编辑与仅版面的图混在网格里时，
+ * 「能不能编辑」胶囊筛选（`data-testid="asset-editability"`）：可编辑与仅可排版的图混在网格里时，
  * 一点就只剩那一类。项目 = 示例图（3 张有脚本的 PDF）+ 一张没有脚本的 PNG（后端判 `layout_only`）。
  * 判的是真界面上卡片集合真的变了，不只是胶囊在 DOM 里。
  */
 test(
-  '能不能编辑的胶囊：可编辑 / 仅版面一点就分开，回到全部恢复',
+  '能不能编辑的胶囊：可编辑 / 仅可排版一点就分开，回到全部恢复',
   { tag: '@feature:assets.editability-filter' },
   async ({ app, page }) => {
     const repo = path.resolve(import.meta.dirname, '..', '..')
@@ -566,7 +566,7 @@ test(
     await expect(plain).toHaveCount(0)
     await expect(kinetics).toBeVisible()
 
-    // 仅版面：只剩没有脚本的那张
+    // 仅可排版：只剩没有脚本的那张
     await group.locator('[role="radio"][data-value="layout"]').click()
     await expect(kinetics).toHaveCount(0)
     await expect(plain).toBeVisible()
@@ -581,9 +581,9 @@ test(
 
 /**
  * 英文四档在 280px 最窄抽屉里放得下（Codex #1027 r4267757501）：抽屉扣掉 `px-3` 只剩 256px，
- * "All / Editable / Pending / Layout" 四档的固有宽度不能超出它，否则右边被 LeftPanel 的 overflow-hidden 裁掉。
+ * "All / Editable / Unlinked / Layout only" 四档的固有宽度不能超出它，否则右边被 LeftPanel 的 overflow-hidden 裁掉。
  * 语言用 localStorage 偏好切（不依赖 project locale，chromium 下同样执行），宽度用抽屉自己的键盘把手收到下限；
- * 量的是**抽屉**不是视口。「待连接」那一档靠 `writeRuntimeNamedProject`：图名来自运行期、静态解不出，那张图的状态是 needs_probe。
+ * 量的是**抽屉**不是视口。「待关联脚本」那一档靠 `writeRuntimeNamedProject`：图名来自运行期、静态解不出，那张图的状态是 needs_probe。
  */
 test(
   '能不能编辑的胶囊：英文四档在 280px 最窄抽屉里不溢出',
@@ -594,13 +594,13 @@ test(
     const dir = mkdtempSync(path.join(os.tmpdir(), 'tavotto-e2e-editability-en-'))
     cpSync(path.join(repo, 'examples', 'figures'), dir, { recursive: true })
     copyFileSync(path.join(repo, 'tests', 'compat', 'assets', 'sample.png'), path.join(dir, 'Photo_plain.png'))
-    writeRuntimeNamedProject(dir) // Runtime_map.pdf 的图名静态解不出 → needs_probe（待连接）
+    writeRuntimeNamedProject(dir) // Runtime_map.pdf 的图名静态解不出 → needs_probe（待关联脚本）
     const a = await app({ figures: dir })
     await page.goto(a.baseURL)
 
     const group = page.locator('[data-testid="asset-editability"]')
     await expect(group).toBeVisible({ timeout: 30_000 })
-    // 四档都出现：All / Editable / Pending / Layout
+    // 四档都出现：All / Editable / Unlinked / Layout only
     await expect(group.locator('[role="radio"]')).toHaveCount(4, { timeout: 30_000 })
     await expect(group.locator('[role="radio"]')).toHaveText(['All', 'Editable', 'Unlinked', 'Layout only'])
 

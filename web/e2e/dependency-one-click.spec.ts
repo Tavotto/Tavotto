@@ -222,7 +222,7 @@ test(
     // ① 脚本行上一张卡：画出来的只有一句话、一个主按钮、「详情」折叠标题
     const card = page.locator('[data-script-dependency-repair] [data-one-click-repair="tavotto_managed"]')
     await expect(card).toBeVisible({ timeout: 30_000 })
-    // 缺包的脚本归在直白的「需要修复」组下，不叫「可能需要原环境」
+    // 缺包的脚本归在直白的「需要处理」组下，不叫「可能需要原环境」
     await expect(page.getByRole('list', { name: '需要处理' })).toContainText(SCRIPT)
     await expect(page.getByText('可能需要原环境')).toHaveCount(0)
     const button = card.locator('[data-one-click-repair-button]')
