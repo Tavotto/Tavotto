@@ -1,4 +1,5 @@
 import { useState, type FocusEvent, type ReactNode } from 'react'
+import { ROW_DIVIDER } from './ProblemGroups'
 import { TRAIL_PAD, TRAIL_W, useHot, useIssueHover } from './problemTree'
 import { Info } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -118,6 +119,7 @@ export function FixCountButton({ issues, variant = 'ghost' }: { issues: Validati
 export function IssueRow({
   issue,
   depth,
+  inset,
   current,
   targetShared = false,
   onLocate,
@@ -125,6 +127,8 @@ export function IssueRow({
 }: {
   issue: ValidationIssue
   depth: number
+  /** 给了就用它当文字起点（行内左缘起、px），不画折叠箭头位：条目行展开后的子问题行用它对齐版式基准线 */
+  inset?: number
   current: boolean
   /** 同组要求一致、已在组头说过：这一行只写当前值 */
   targetShared?: boolean
@@ -176,7 +180,8 @@ export function IssueRow({
       : values.current
     : null
   return (
-    <li className="relative">
+    // 条目行下的子问题行：分隔线从文字起点起（需要处理 82、建议 106，附录 C §3）
+    <li className={cn('relative', inset != null && [ROW_DIVIDER, inset === 74 ? 'before:left-[4.625rem]' : 'before:left-[6.125rem]'])}>
       <button
         type="button"
         {...rowBind}
@@ -188,10 +193,10 @@ export function IssueRow({
         onClick={onLocate}
         aria-label={`${issueAriaLabel(issue)}${attribution ? `；${attribution}` : ''}`}
         title={`${issueDetailText(issue)}${attribution ? `；${attribution}` : ''}`}
-        style={treeIndent(depth)}
+        style={inset != null ? { paddingLeft: inset } : treeIndent(depth)}
         className={cn(listRowClass({ size: 'sm', selected: current }), TRAIL_PAD, 'w-[calc(100%-0.5rem)] text-left')}
       >
-        <TreeChevron />
+        {inset == null && <TreeChevron />}
         <TruncateMiddle text={subjectName(issue)} className="min-w-0 shrink" />
         {dpiSourceUnknown && <span data-journal-dpi-source-unverified className="min-w-0 flex-1 truncate text-xs text-ink-2">{attribution}</span>}
         {/* 没有「当前 → 要求」的规则（出界、缺字体……）：说明跟在名字后面，一行截断，全文在 title 与 ⓘ 里 */}

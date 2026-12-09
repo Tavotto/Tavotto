@@ -184,7 +184,8 @@ export function SummaryTierRow({
       data-problem-card-key={drillKey(drill)}
       data-problem-card-count={issues.length}
       data-problem-tier={tier}
-      className={cn('relative', ROW_DIVIDER)}
+      // 摘要行之间的分隔线从文字起点 44 起（附录 C §3）
+      className={cn('relative', ROW_DIVIDER, 'before:left-11')}
     >
       <button
         type="button"
