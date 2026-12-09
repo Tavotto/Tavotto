@@ -2155,6 +2155,93 @@ def cases() -> list[dict]:
         }
     )
 
+    # 15. 通用可读性 readability-v1（未选目标期刊时的检查依据，ADR 0029 / 0030 修订 2026-12-10）。
+    #     只**新增**向量，不改任何既有判据：同一套求值器、不同的规范数据。每条盯一个具体的错法——
+    #     ① 课题组式版式偏好（图例带框、线宽不在档位、刻度朝外、非预设宽高比）在它这里一条问题都不报（栏宽 / 宽高比 / 字体族 / 线宽档位 / 坐标轴策略都是空，等级只剩 suggestion 也无从触发）；
+    #        同一份输入在 lab-publication-v1 下是 error / warn（既有 `layout-violations`-类向量），这里证明「默认安静」；
+    #     ② 字号下限 6 pt：5.9 报 font-below-absolute-floor（warn，不拦导出），正好 6.0 通过（含等号）；
+    #     ③ 越界是 error（out-of-page）；④ 位图 DPI 不足是 error；⑤ 缺素材 / 渲染失败 / 未生效覆盖是 error；
+    #     ⑥ 缺字形是 error（维护者 2026-12-09 定，lab 同级）；⑦ 干净的图一条问题都没有。
+    m = _clean_manifest()
+    m["elements"][5]["editable"][0]["value"] = True  # legend frameon
+    m["elements"][6]["editable"][0]["value"] = 1.2  # 线宽不在 0.5/0.75/1.0/1.5 档
+    m["elements"][1]["editable"][0]["value"] = "out"  # 刻度朝外
+    out.append(
+        {
+            "name": "readability-style-preferences-are-not-judged",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=m)], page=(123.0, 60.0)),
+        }
+    )
+    m = _clean_manifest()
+    m["elements"][1]["editable"][1]["value"] = 6.0  # xticks：正好 6pt 通过
+    m["elements"][2]["editable"][1]["value"] = 5.9  # yticks：低于下限
+    out.append(
+        {
+            "name": "readability-font-floor-6pt",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=m)]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-clean",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=_clean_manifest())]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-out-of-page-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest(), rect_mm=[40.0, 0.0, 120.0, 60.0])]
+            ),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-low-dpi-raster-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", kind="raster", px_w=600, manifest=None)]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-asset-problems-are-errors",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [
+                    _panel("p1", missing=True),
+                    _panel("p2", render_error="boom", rect_mm=[0, 0, 80.0, 60.0]),
+                    _panel("p3", manifest=_clean_manifest(), unapplied_overrides=2),
+                ]
+            ),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-canvas-text-glyph-missing-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest())],
+                texts=[_text("t-arabic", 9.0, "T\u061f = 5")],
+            ),
+        }
+    )
+    # 期刊覆盖叠在 journal-base-v1 上、不叠在 readability-v1 上（ADR 0155 §2）：同一个覆盖在两个底上结论一致——
+    # 守「检查依据的回退」不改期刊路径
+    out.append(
+        {
+            "name": "readability-journal-base-font-override-unchanged",
+            "profile_id": "journal-base-v1",
+            "journal": {"min_effective_font_size_pt": 7.0, "absolute_min_font_size_pt": 5.0},
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest(), scale=0.7, rect_mm=[0, 0, 56.0, 42.0])]
+            ),
+        }
+    )
+
     return out
 
 

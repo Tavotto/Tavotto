@@ -362,6 +362,22 @@ def default_profile_id() -> str:
     return pid
 
 
+def check_profile_id() -> str:
+    """**检查依据**的内置回退（ADR 0029 修订 2026-12-10）：画布没绑规范、也没选期刊时按它检查。
+
+    与「样式默认」`default_profile_id()`（新画布的字体 / 页宽 / 导出默认）是两件事：后者仍是 `lab-publication-v1`，
+    前者是 `readability-v1`（通用可读性）。同源对：`web/src/lib/profile.ts` 的 `CHECK_PROFILE_ID`
+    ↔ `web/src/lib/specBinding.resolveCheckSpec`；JSON 里没写 `check_default_profile` 的旧文件退回样式默认（行为与从前相同）。
+    """
+    doc = _load_document()
+    pid = doc.get("check_default_profile")
+    if pid is None:
+        return default_profile_id()
+    if pid not in doc["profiles"]:
+        raise ProfileError(f"check_default_profile 指向不存在的 profile: {pid!r}")
+    return pid
+
+
 def _deep_merge(base: dict, patch: dict) -> dict:
     out = copy.deepcopy(base)
     for key, value in patch.items():

@@ -60,6 +60,9 @@ test('导出检查：计数芯片只在圆点上有色，没有逐条阻断清�
   await page.locator('[data-onboarding-anchor="export"]').click()
 
   const dialog = page.getByRole('dialog')
+  // 没绑规范的图按「通用可读性」查，字号偏小只是建议、不是阻断（ADR 0029 §6e）；这条要的是阻断芯片，所以先选「严格检查」
+  await dialog.locator('[data-select-trigger][aria-label="出版规范"], [data-select-trigger][aria-label="Publication profile"]').click()
+  await page.locator('[data-select-option="lab-publication-v1"]').click()
   const danger = dialog.locator('[data-count-chip="danger"]')
   await expect(danger).toHaveCount(1, { timeout: 60_000 })
   const lang = await page.locator('html').getAttribute('lang')

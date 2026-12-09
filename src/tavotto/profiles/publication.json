@@ -2,6 +2,7 @@
   "schema": 1,
   "comment": "出版规范 profile —— Python 与 TypeScript 的唯一权威来源。改这里，两侧同时生效；绝不在任一侧硬编码同一条规则。加期刊 = 在 profiles 里加一条，或在调用时给 journal overrides。",
   "default_profile": "lab-publication-v1",
+  "check_default_profile": "readability-v1",
   "profiles": {
     "lab-publication-v1": {
       "profile_id": "lab-publication-v1",
@@ -329,6 +330,135 @@
         "text-over-axes": "warn",
         "text-overlap": "warn",
         "unapplied-override": "warn",
+        "font-size-recommended": "suggestion",
+        "raster-dpi-kind-hint": "suggestion"
+      }
+    },
+    "readability-v1": {
+      "profile_id": "readability-v1",
+      "version": "1.0.0",
+      "label": "通用可读性",
+      "source": "未选目标期刊时的检查依据（体验报告 v3.1 第 6 条方案 C，维护者 2026-12-09 裁决；ADR 0029 / 0030 修订 2026-12-10）：只做「读者读不读得出来」的通用检查，不替任何课题组或期刊说话，因此叠在中性底 journal-base-v1 的字段上（不限宽高比、不限拉丁字体、不要求中日韩回退、线宽无档位、坐标轴与图例策略为空）。有数值的只有四处，出处如下：① 字号下限 6 pt（有效字号，两个下限同值：低于它只报 font-below-absolute-floor）——取值由维护者 2026-12-09 定；对照期刊库已逐条核对过原文的出处：Nature「minimum text size should be 5 pt」、Science「not smaller than 5 points」、Elsevier「no smaller than 6 pt for subscript and superscript characters」（journals.json，取回 2026-10-31 / 11-03），头部出版社对最小字号的要求落在 5–7 pt，6 pt 是读者可读的底线，不是某本期刊的投稿要求，选了期刊后按期刊自己写的数判；② 位图分辨率下限 300 dpi（沿用 journal-base-v1 与各规范同一个数）；③ 字号上限 72 pt（与 journal-base-v1 同值，只是兜底）；④ 图例字号下限同为 6 pt。等级：越界（element-outside-figure / out-of-page）、缺素材、渲染失败、未生效覆盖、缺字形（glyph-missing，维护者 2026-12-09 定为 error）、位图分辨率不足为 error；字号过小 / 公式排不出 / 文字重叠等为 warn（不拦导出）；其余版式偏好（栏宽、宽高比、字体族、线宽档位、刻度朝向、封闭轴框、图例边框……）一律只是 suggestion。与 lab-publication-v1（界面名「严格检查」）并列，由用户选用；未绑定任何规范的画布以它为检查依据（`check_default_profile`），样式默认仍是 default_profile。",
+      "widths_mm": {
+        "single": null,
+        "double": null,
+        "tolerance_mm": 0.5,
+        "allow_custom": true
+      },
+      "page_columns": [],
+      "allowed_aspect_ratios": [],
+      "aspect_tolerance": 0.04,
+      "font_family": {
+        "latin": "",
+        "latin_accepted": [],
+        "latin_substitutes_flagged": []
+      },
+      "cjk_fallback": {
+        "required": false,
+        "preferred": [],
+        "accepted": []
+      },
+      "default_font_size_pt": 9.0,
+      "min_effective_font_size_pt": 6.0,
+      "absolute_min_font_size_pt": 6.0,
+      "min_script_font_size_pt": null,
+      "advisories": [],
+      "max_font_size_pt": 72.0,
+      "min_raster_dpi": 300,
+      "min_line_width_pt": 0,
+      "min_raster_dpi_line_art": 0,
+      "min_raster_dpi_photo": 0,
+      "min_raster_dpi_combination": 0,
+      "preferred_formats": {
+        "vector": [
+          "pdf",
+          "svg"
+        ],
+        "raster": [
+          "png",
+          "tif",
+          "tiff",
+          "jpg"
+        ],
+        "export_default": [
+          "pdf",
+          "png"
+        ],
+        "export_dpi_default": 600
+      },
+      "line_widths_pt": [],
+      "line_width_tolerance_pt": 0.08,
+      "axis_policy": {
+        "tick_direction": null,
+        "enclosed_spines": false,
+        "minor_ticks": "any",
+        "label_format": null,
+        "label_format_regex": null,
+        "frame_linewidth_pt": [],
+        "max_tick_labels": 0
+      },
+      "legend_policy": {
+        "frame": null,
+        "min_font_size_pt": 6.0,
+        "max_font_size_pt": 72.0
+      },
+      "palette_policy": {
+        "recommended": "",
+        "url": "",
+        "by_semantic": {},
+        "discouraged_colormaps": [],
+        "auto_recolor": false
+      },
+      "text_weight_policy": {},
+      "severity": {
+        "page-width": "suggestion",
+        "page-aspect": "suggestion",
+        "font-too-small": "warn",
+        "font-below-absolute-floor": "warn",
+        "legend-frame": "suggestion",
+        "tick-direction": "suggestion",
+        "spines-not-enclosed": "suggestion",
+        "line-width-off-preset": "suggestion",
+        "line-width-below-min": "suggestion",
+        "log-axis-nonpositive": "warn",
+        "bar-baseline-truncated": "warn",
+        "legend-style-mismatch": "warn",
+        "errorbar-color-mismatch": "suggestion",
+        "condition-style-mismatch": "suggestion",
+        "colorbar-range-clipped": "suggestion",
+        "twin-axis-color-mismatch": "suggestion",
+        "annotation-target-outside": "suggestion",
+        "font-family-substituted": "suggestion",
+        "cjk-fallback-missing": "suggestion",
+        "glyph-missing": "error",
+        "glyph-substituted": "suggestion",
+        "math-unrenderable": "warn",
+        "source-font-unavailable": "warn",
+        "element-outside-figure": "error",
+        "palette-line-markers": "suggestion",
+        "axis-label-format": "suggestion",
+        "tick-label-count": "suggestion",
+        "text-weight-policy": "suggestion",
+        "palette-semantic": "suggestion",
+        "bar-without-errorbar": "suggestion",
+        "discouraged-colormap": "suggestion",
+        "fit-without-ci": "suggestion",
+        "font-too-large": "warn",
+        "hidden": "warn",
+        "legend-font-size": "warn",
+        "legend-over-data": "warn",
+        "missing-asset": "error",
+        "out-of-page": "error",
+        "outside-margin": "warn",
+        "overlap": "warn",
+        "panel-text-not-verifiable": "not_verifiable",
+        "raster-dpi": "error",
+        "raster-text-not-verifiable": "not_verifiable",
+        "render-error": "error",
+        "stale-render": "warn",
+        "text-over-axes": "warn",
+        "text-overlap": "warn",
+        "unapplied-override": "error",
         "font-size-recommended": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }

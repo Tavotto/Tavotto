@@ -187,6 +187,15 @@ order: 260
 - 导出目录规则收在 `engine/config.project_export_dir(project, fallback)` —— Flask 与
   MCP server 都调它（`fallback` 是参数不是常量：app 的 `EXPORT_DIR` 会被测试 monkeypatch）。
 
+## 检查依据与样式默认（ADR 0029 §6e，2026-12-10）
+
+- `publication.json` 有两个「默认」：`default_profile`（**样式默认**，`lab-publication-v1`，界面名「严格检查」）与 `check_default_profile`（**检查依据**，`readability-v1`，界面名「通用可读性」）。
+  画布没绑规范时：新画布的字体 / 页宽 / 导出默认走前者（TS `resolveStyleSpec()` / `DEFAULT_PROFILE_ID`），**问题清单、导出摘要、一键修复、MCP / Codex 插件的体检**走后者
+  （TS `resolveCheckSpec()` / `CHECK_PROFILE_ID`；Python `profiles.check_profile_id()` / `profilestore.resolve_spec(None)`）。新增检查点用哪一条按用途选，别再调旧名 `resolveDocumentSpec`（已是样式默认的别名，待清理）。
+- `readability-v1` 叠在 `journal-base-v1` 的字段上，只在字号下限 6 pt（有效字号，两个下限同值）、图例字号下限 6 pt、等级表上与它不同；`source` 里写明每个数的出处（Nature / Science 5 pt、Elsevier 上下标 6 pt 来自 `journals.json` 已核对条目；6 pt 取值由维护者 2026-12-09 定）。
+  error 只有越界 / 缺素材 / 渲染失败 / 未生效覆盖 / 缺字形 / 位图 DPI 不足；字号过小等 warn；其余 suggestion。判据代码一字不动，只新增规范数据；golden `readability-*` 向量（只新增）。
+- 唯一例外：后端只给了手写 `journal` 覆盖、没给 id 时覆盖叠在样式默认上（保持此前的等级表）。「严格检查」只改界面名（`builtin.spec.lab-publication-v1`）；JSON 里的 `label` / `version` 不动（改了会让所有已绑定项目报「有新版可同步」）。
+
 ## 内置期刊标准库（ADR 0155）
 
 - **期刊 = 对中性底 `journal-base-v1` 的一份覆盖 + 每条规则的原文出处**，数据唯一权威是

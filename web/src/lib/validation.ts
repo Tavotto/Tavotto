@@ -14,7 +14,7 @@
  *   命中、认出该跳到哪个对象/哪个字段、算出稳定指纹。它回答「谁没过、
  *   点一下去哪」。
  *
- * **阈值一个字都不在这里。** 规范来自 `lib/specBinding.resolveDocumentSpec()`
+ * **阈值一个字都不在这里。** 规范来自 `lib/specBinding.resolveCheckSpec()`（检查依据）；样式默认走 `resolveStyleSpec()`
  * ——「这个项目按哪套规范检查」的唯一判据（ADR 0029）。
  *
  * ### 三类规则（不混在一起）

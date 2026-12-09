@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import displayVectors from '../../../tests/golden/profile_display_vectors.json'
 import {
   columnOf,
+  CHECK_PROFILE_ID,
   DEFAULT_PROFILE_ID,
   hasProfile,
   listProfiles,
@@ -87,11 +88,11 @@ describe('旧文档兼容', () => {
     expect(loadProfile(project.canvases[0].profile?.id).profile_id).toBe(DEFAULT_PROFILE_ID)
   })
 
-  it('存着一个已经删掉的 profile id 时退回默认，而不是让对话框卡死', () => {
+  it('存着一个已经删掉的 profile id 时退回默认（取用退样式默认，导出对话框的初值退检查依据），而不是让对话框卡死', () => {
     expect(hasProfile('journal-that-was-removed')).toBe(false)
     expect(loadProfile('journal-that-was-removed').profile_id).toBe(DEFAULT_PROFILE_ID)
     writeExportDefaults({ profileId: 'journal-that-was-removed' })
-    expect(readExportDefaults().profileId).toBe(DEFAULT_PROFILE_ID)
+    expect(readExportDefaults().profileId).toBe(CHECK_PROFILE_ID)
   })
 
   it('文档带 profile 时，schema 3 迁移原样带过去', () => {

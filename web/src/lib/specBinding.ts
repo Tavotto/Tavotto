@@ -23,6 +23,7 @@
 import doc from '@profiles'
 import { JOURNAL_BASE_PROFILE_ID, type JournalFieldSource } from './journals'
 import {
+  CHECK_PROFILE_ID,
   DEFAULT_PROFILE_ID,
   loadProfile,
   mergeJournalInto,
@@ -129,7 +130,7 @@ const entryOf = (p: PublicationProfile): SpecCatalogEntry => ({
 
 /** 内置规范的清单（没有后端时也拿得到——浏览器演练场 / MCP 内嵌画布都靠它）。
  *  `listed: false` 的底（如期刊底 journal-base-v1）不在清单里——与后端 `list_profiles` /
- *  `builtins` 同判据；它们按 id 仍可解析（`isHiddenBuiltin`），见 `resolveDocumentSpec`。 */
+ *  `builtins` 同判据；它们按 id 仍可解析（`isHiddenBuiltin`），见 `resolveStyleSpec` / `resolveCheckSpec`。 */
 export function builtinCatalog(): SpecCatalogEntry[] {
   const d = doc as unknown as ProfileDoc
   return Object.values(d.profiles)
@@ -178,9 +179,10 @@ function withJournal(
  * | 没快照（老文档 / 从没绑过） | 全局现值 | `global` |
  * | 上面都不成立 | 默认内置规范 | `builtin` |
  */
-export function resolveDocumentSpec(
+function resolveWithFallback(
   binding: SpecBinding | null | undefined,
   catalog: SpecCatalogEntry[],
+  fallbackId: string,
 ): ResolvedSpec {
   const journal = binding?.journal as JournalOverride | undefined
   const global = binding?.id
@@ -229,15 +231,44 @@ export function resolveDocumentSpec(
     }
   }
   return {
-    profile: loadProfile(binding?.id ?? DEFAULT_PROFILE_ID, journal),
+    profile: loadProfile(binding?.id ?? fallbackId, journal, fallbackId),
     source: 'builtin',
-    profileId: binding?.id ?? DEFAULT_PROFILE_ID,
+    profileId: binding?.id ?? fallbackId,
     updateAvailable: false,
     globalMissing,
     globalVersion,
     snapshotVersion,
   }
 }
+
+/**
+ * **样式默认**那一路（ADR 0029 修订 2026-12-10）：新画布的字体 / 页宽 / 导出默认、候选图的栏宽与字号、
+ * 序号标签的字体族——没绑规范时仍回退 `DEFAULT_PROFILE_ID`（`lab-publication-v1`），行为与从前相同。
+ * 解析规则（快照 > 跟随全局 > 全局现值 > 内置回退）与 `resolveCheckSpec` 完全相同，只有最后的回退不同。
+ */
+export function resolveStyleSpec(
+  binding: SpecBinding | null | undefined,
+  catalog: SpecCatalogEntry[],
+): ResolvedSpec {
+  return resolveWithFallback(binding, catalog, DEFAULT_PROFILE_ID)
+}
+
+/**
+ * **检查依据**那一路（ADR 0029 / 0030 修订 2026-12-10）：回答「这个项目按什么检查」——
+ * 画布绑定 → （选了期刊就是期刊绑定，也是一种画布绑定）→ `readability-v1`（`CHECK_PROFILE_ID`，通用可读性）。
+ * 问题清单（`lib/validation`）、导出摘要与导出前检查、一键修复、改图助手的检查口径、桌面端「修到期刊合规」都走它；
+ * 后端同一口径是 `profilestore.resolve_spec(None)`（MCP / Codex 插件的 `fix_to_journal` / `make_journal_ready` 用同一个）。
+ * 已绑定 `lab-publication-v1` 的画布行为不变；只有从未绑过规范的画布从「课题组规范」改为「通用可读性」。
+ */
+export function resolveCheckSpec(
+  binding: SpecBinding | null | undefined,
+  catalog: SpecCatalogEntry[],
+): ResolvedSpec {
+  return resolveWithFallback(binding, catalog, CHECK_PROFILE_ID)
+}
+
+/** @deprecated 旧名：语义是样式默认。新代码按用途选 `resolveStyleSpec` / `resolveCheckSpec`，别再用它。 */
+export const resolveDocumentSpec = resolveStyleSpec
 
 /**
  * 组装一条要写进文档的绑定。**快照在这里生成，别处不许现造**。

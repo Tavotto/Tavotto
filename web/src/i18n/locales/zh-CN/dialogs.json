@@ -938,7 +938,7 @@
     "useForCanvas": "用于当前画布",
     "useForCanvasSaveFirst": "先保存这份样式的改动，再用于画布",
     "binding": {
-      "builtinDefault": "默认规范",
+      "builtinDefault": "通用可读性",
       "current": "当前项目使用",
       "globalMissing": "全局清单里已没有此配置。项目的快照仍然有效。",
       "source": {
@@ -951,7 +951,8 @@
     },
     "builtin": "内置",
     "builtin.spec.free-form-v1": "自由排版",
-    "builtin.spec.lab-publication-v1": "默认规范",
+    "builtin.spec.lab-publication-v1": "严格检查",
+    "builtin.spec.readability-v1": "通用可读性",
     "builtin.style.default": "默认样式",
     "clearField": "清除{{field}}",
     "conflict": "「{{name}}」已在别处被修改。请重新打开后再编辑。",
