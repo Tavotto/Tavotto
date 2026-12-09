@@ -183,6 +183,26 @@ def test_check_passes_aligned_grid():
     assert quicklayout.check([a, b], 150, 3, 2, LABELS, 9) == []
 
 
+def test_check_accepts_a_main_figure_spanning_two_rows():
+    """主图跨两行（ADR 0235 2026-12-09 修订）：上沿与第一行对齐、下沿与第二行对齐即为对齐；以前按上沿分组，
+    主图与第一行的图同组，下沿必然差一整行 → 一律 not_converged，跨行主图从来排不成。"""
+    ax = [0.2, 0.15, 0.75, 0.7]
+    gap, h = 3.0, 40.0
+    main = _placed("m", [1.5, 1.5, 72.5, 2 * h + gap], ax)
+    # 小图的轴相对位置按各自图框算到与主图同一条上 / 下线（固定 mm 装饰）
+    top_mm, bot_mm = 0.15 * main.box[3], (1 - 0.85) * main.box[3]
+    small_ax = [0.2, top_mm / h, 0.75, (h - top_mm - bot_mm) / h]
+    a = _placed("a", [76.0, 1.5, 72.5, h], small_ax)
+    b = _placed("b", [76.0, 1.5 + h + gap, 72.5, h], small_ax)
+    labels = [
+        {"ref": "m", "x": 2, "y": 2},
+        {"ref": "a", "x": 76.5, "y": 2},
+        {"ref": "b", "x": 76.5, "y": 2 + h + gap},
+    ]
+    metrics = {m_["metric"] for m_ in quicklayout.check([main, a, b], 150, gap, 1.0, labels, 9)}
+    assert not {"align_top", "align_bottom"} & metrics
+
+
 def test_check_catches_misaligned_bottom_and_ink_gap():
     a = _placed("a", A_BOX, [0.2, 0.15, 0.75, 0.7])
     b = _placed("b", [75.0, 1.5, 72.5, 50], [0.2, 0.15, 0.75, 0.68])  # 文字外沿只空 2 mm

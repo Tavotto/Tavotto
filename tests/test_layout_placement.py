@@ -242,6 +242,7 @@ def test_plan_over_the_cap_falls_back_with_the_components_reason(licensed):
     assert it["applied"] is False and it["reason"] == "span_too_big"
     assert li.reason_class(it["reason"]) == "span"
     assert "dropped" not in it  # 整份没排成时不另记方位
+    assert "main" not in it["layout"]  # 没按主图排：只说行列，不点主图
 
 
 def test_plan_unsaid_size_and_side_is_unchanged(licensed):
@@ -331,3 +332,28 @@ def test_plugin_tool_schema_accepts_span_and_placement():
     props = server._arrange_intent_schema()["properties"]
     assert props["placement"]["enum"] == list(li.PLACEMENTS)
     assert props["span"]["minItems"] == props["span"]["maxItems"] == 2
+
+
+def test_plugin_path_carries_span_and_placement_down_to_the_solver(tmp_path, monkeypatch, licensed):
+    """插件：短号意图 → `intent_by_id` → `propose` → `quicklayout.plan`，大小与方位一路带到求解，能力集也透传。"""
+    import test_layout_arrange_apply as tla
+
+    refs = {"P1": "o_p1", "P2": "o_p2"}
+    got = aa.intent_by_id(
+        {
+            "order": ["P1", "P2"],
+            "emphasis": "P1",
+            "span": [1, 2],
+            "placement": "top",
+            "rationale": "x",
+        },
+        refs,
+    )
+    assert got["span"] == [1, 2] and got["placement"] == "top" and got["emphasis"] == "o_p1"
+    project = tla._layout(tmp_path)
+    seen: list = []
+    monkeypatch.setattr(quicklayout, "plan", tla._fake_plan_factory(seen))
+    aa.propose(project, "组图", got, render_for=tla._render_for, base_revision=tla._revision(project),
+               pro_caps=frozenset({li.CAP_PLACEMENT}))  # fmt: skip
+    assert seen[0]["intent"]["span"] == [1, 2] and seen[0]["intent"]["placement"] == "top"
+    assert seen[0]["pro_caps"] == frozenset({li.CAP_PLACEMENT})
