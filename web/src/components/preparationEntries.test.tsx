@@ -325,7 +325,7 @@ describe('引导卡：扫描发现绘图脚本', () => {
     await mount(<PreparationCard />)
     expect(card()).not.toBeNull()
     expect(card()!.dataset.prepState).toBe('discover')
-    expect(card()!.querySelector('[data-prep-line]')!.textContent).toBe('发现绘图脚本 plot.py')
+    expect(card()!.querySelector('[data-prep-line]')!.textContent).toBe('找到绘图脚本 plot.py')
     expect(mockCreate).not.toHaveBeenCalled() // 弹出 ≠ 检查
     const btn = card()!.querySelector<HTMLButtonElement>('[data-prep-primary="start"]')!
     expect(btn.textContent).toBe('打开并运行')

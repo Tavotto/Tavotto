@@ -755,7 +755,7 @@
   "scan": {
     "line": {
       "scanning": "正在检查项目…",
-      "target_found": "发现绘图脚本 {{script}}",
+      "target_found": "找到绘图脚本 {{script}}",
       "already_connected": "绘图脚本都已连接",
       "choose_target_other": "找到 {{count}} 个绘图脚本",
       "static_source": "没有发现脚本，图可以直接排版",

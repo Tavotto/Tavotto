@@ -9774,7 +9774,7 @@ export default interface Resources {
         "nothing_found": "项目里还没有图和脚本",
         "scanning": "正在检查项目…",
         "static_source": "没有发现脚本，图可以直接排版",
-        "target_found": "发现绘图脚本 {{script}}",
+        "target_found": "找到绘图脚本 {{script}}",
         "unchecked": "项目没能检查完"
       },
       "role": {

@@ -787,7 +787,7 @@
   "scan": {
     "line": {
       "scanning": "Checking the project…",
-      "target_found": "Found plot script {{script}}",
+      "target_found": "Found plotting script {{script}}",
       "already_connected": "Plot scripts are all connected",
       "choose_target_one": "Found 1 plotting script",
       "choose_target_other": "Found {{count}} plotting scripts",
