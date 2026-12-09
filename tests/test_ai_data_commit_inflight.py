@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import threading
 
-from tavotto.engine import ai_data_figure as adf, ai_data_propose as P, ai_data_task
+from tavotto.engine import (
+    ai_data_figure as adf,
+    ai_data_propose as P,
+    ai_data_service as svc,
+    ai_data_task,
+)
 from tests.test_ai_data_propose import (
     commit,
     needs_worker,
@@ -99,7 +104,7 @@ def test_a_retry_during_prepare_gets_not_finished_instead_of_session_expired(pro
         json={"session": session, "id": item, "client_request_id": "rid-commit-0002"},
     )
     assert other.status_code == 404 and other.get_json()["code"] == "propose_session_expired"
-    assert m._COMMIT_INFLIGHT == {(next(iter(m._COMMIT_INFLIGHT))[0], RID)}
+    assert svc._COMMIT_INFLIGHT == {(next(iter(svc._COMMIT_INFLIGHT))[0], RID)}
     gate.release.set()
     t.join(120)
     assert first["resp"].status_code == 200
@@ -113,7 +118,7 @@ def test_a_retry_during_prepare_gets_not_finished_instead_of_session_expired(pro
     assert again["task"]["deduped"] is True and again["task"]["outcome"] == "completed"
     assert again["script"] == out["script"]
     assert count_scripts(figs) == ["g_figure.py"]
-    assert m._COMMIT_INFLIGHT == set(), "占位已清"
+    assert svc._COMMIT_INFLIGHT == set(), "占位已清"
 
 
 @needs_worker
@@ -152,7 +157,7 @@ def test_a_failed_prepare_clears_the_claim_and_the_same_id_gets_a_definite_answe
     gate.release.set()
     t.join(60)
     assert first["resp"].status_code == 400 and first["resp"].get_json()["code"] == "data_not_found"
-    assert m._COMMIT_INFLIGHT == set(), "失败也清占位：不会留下永远在途"
+    assert svc._COMMIT_INFLIGHT == set(), "失败也清占位：不会留下永远在途"
     assert count_scripts(figs) == [] if (figs / "data" / "tavotto_figures").exists() else True
     # 同一请求号再来：这是一次确定的新提交（会话还在），得到确定的完成结果，不是「未完成」
     ok = commit(client, session, item, rid=RID).get_json()
@@ -169,16 +174,16 @@ def test_an_unexpected_exception_in_prepare_also_clears_the_claim(project, monke
     gate.release.set()
     r = commit(client, session, item, rid=RID)  # 未处理的异常由全局错误处理转成 500
     assert r.status_code == 500
-    assert m._COMMIT_INFLIGHT == set()
+    assert svc._COMMIT_INFLIGHT == set()
     ok = commit(client, session, item, rid=RID).get_json()
     assert ok["task"]["outcome"] == "completed"
 
 
 def test_commit_without_a_request_id_does_not_use_the_table(project, monkeypatch):
     m, client, figs, _ = project
-    assert m._claim_commit_rid("p", "r") is True
-    assert m._claim_commit_rid("p", "r") is False
-    assert m._claim_commit_rid("q", "r") is True, "不同项目互不影响"
-    m._release_commit_rid("p", "r")
-    m._release_commit_rid("q", "r")
-    assert m._COMMIT_INFLIGHT == set()
+    assert svc._claim("p", "r") is True
+    assert svc._claim("p", "r") is False
+    assert svc._claim("q", "r") is True, "不同项目互不影响"
+    svc._release("p", "r")
+    svc._release("q", "r")
+    assert svc._COMMIT_INFLIGHT == set()

@@ -240,6 +240,11 @@ interface DataFigureStore {
   invalidateFiles: () => void
   /** 点一个数据文件：开（或复用）临时标签，读表并出候选 */
   select: (ref: TableRef) => void
+  /**
+   * 助手面板「在数据页打开」（ADR 0236 第 3b 期）：打开左栏数据抽屉，按助手交来的表开草稿，横轴 / 纵轴 / 分组按用户在助手里说的话
+   * （引擎按词选定的列）先填好再出候选——等同用户自己在右栏选了这几列。**只认 `x` / `y` / `group`**：确认题（`ConfirmKey`）不经这里，只由用户在右栏点。
+   */
+  openFromAssistant: (ref: TableRef, picks: Record<string, unknown>) => void
   /** 「合画一张」：开临时标签、把这几份（≥ 2）一起交给后端出候选 */
   selectGroup: (refs: TableRef[]) => void
   /** 合画数据条切到某个文件：这份的概览还没读（或表头行换了、键变了）才读，读过的不重读 */
@@ -1339,6 +1344,23 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       commitRid = null
       set({ selected: ref, group: null, sources: null, draftOpen: true, draftActive: true, fresh: null })
       void run()
+    },
+
+    openFromAssistant: (ref, picks) => {
+      host.openDrawer()
+      if (get().files.status === 'idle') void get().loadFiles()
+      if (get().drawingId) {
+        set({ draftOpen: true, draftActive: true })
+        return
+      }
+      const seeded: Record<string, unknown> = {}
+      for (const k of SUGGEST_KEYS) if (k in picks) seeded[k] = picks[k]
+      ensureBinding()
+      const stashed = stashCurrent()
+      if (!stashed) discardSession()
+      commitRid = null
+      set({ selected: ref, group: null, sources: null, draftOpen: true, draftActive: true, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null })
+      void run({ keepChoices: true })
     },
 
     ensureOverview: (ref) => {

@@ -1,6 +1,6 @@
 """「从数据到图」结果的匿名统计出口（ADR 0231 三期）：三个出处各发一条 `data_figure_result`，别处不发。
 
-* A 采用提交的结局（`app._data_figure_commit_run`，跳过 `deduped` 的重发）→ `commit`；
+* A 采用提交的结局（`ai_data_service.commit`，跳过 `deduped` 的重发）→ `commit`；
 * B 整理会话第一轮落到 `failed` / `cancelled`（`ai_data_prepare_session._finish_round`）→ `prepare`，同一会话同一状态只发一次；
 * C 这张表落定为画不出（`ai_data_propose._note_feedback` 的 `nothing`）→ `nothing`，同一进程里同一张表只发**第一次**；`ask` 与 `candidates` 不发。
 

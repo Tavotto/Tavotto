@@ -479,3 +479,9 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 4. Codex 自带命令行的读：确认隐私句措辞据实（它可能读到工作目录之外的文件，但本轮的工作目录是空的、提示词只让它用 Tavotto 的工具）。
 
 **测试**：`tests/test_ai_data_prepare_cli.py`（命令行契约：两个适配器的 argv / 权限 / 令牌与提示词不进 argv / 不注入第三方接口；回调认证：错令牌 / 别的会话 / 轮结束 / 路径与方法；一整轮端到端：假 CLI 进程用真的 `fixmcp.Callback` 打真 server 走完 `ready`、迟到调用被拒且核过的字节不变、越界写被工具拒绝且工作区外零新增、`ask_user`、取消只杀自己的进程、墙钟与调用次数 = `budget`、非零退出的闭集失败码、起不来 / 退出都不换别家、接着说累计不归零、`auto` 不顺延到订阅）、`tests/test_ai_data_prepare_session.py` / `tests/test_ai_data_prepare_toggle.py`（连接解析、`prepare_connection_kind == "cli"`）、`web/src/components/datastudio/prepareNotice.test.tsx`。
+
+## 修订（2026-12-08）：Codex 插件可以显式发起整理（ADR 0236）
+
+维护者 2026-12-08 拍板：外部 Agent（Codex 插件的 MCP 工具）**可以**显式发起整理与「读懂数据」。**截至本修订尚未实现**（ADR 0236 第 2b 期），
+所以上文 :379 与 :433 「codex-plugin 没有这条路径」此刻仍是事实；实现之后改为：没有自动、后台的发起路径，插件只在 Agent 显式调用工具时发起，
+会话、开关（两道都开）、连接解析、试跑沙盒与数据页同一份，不另起一套。详见 [0236](0236-data-figure-agent-tools.md)。

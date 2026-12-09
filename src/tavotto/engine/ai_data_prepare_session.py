@@ -268,7 +268,7 @@ def _hosted_reason(err: hosted_ai.HostedError | None) -> str:
     return {"quota": "quota", "auth": "auth"}.get(hosted_ai.structured_reason(err), "network")
 
 
-def make_model():
+def make_model(kind: str = HOSTED_KIND):
     """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`，内置 AI 时是带 `lease` / `limits` 的 `_Built`）。拿不到连接 = `RunnerFailure("auth")`。
 
     选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 且有自己的 Key 时静默退到它（与「读懂数据」同一做法），
@@ -280,7 +280,7 @@ def make_model():
         raise UseSubscription(conn)
     if not hosted_ai.needs_task(conn):
         return _Built(*fixsession.build_model(conn))
-    lease = hosted_ai.lease(HOSTED_KIND)
+    lease = hosted_ai.lease(kind)
     if not lease.ok:
         own = fixsession.connection() if choice_mod.read_choice()[0] == "auto" else None
         if own is None:

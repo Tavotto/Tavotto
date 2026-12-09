@@ -23,7 +23,7 @@ import time
 import traceback
 from collections import deque
 
-from . import bridge, guide, nextstep, updatenotice, usage, widget
+from . import bridge, dataask, guide, nextstep, updatenotice, usage, widget
 from .rpc import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -701,6 +701,8 @@ def _tools() -> list[dict]:
         tools.extend(_suggest_tools())
     if bridge.run_settings_available():
         tools.extend(_run_settings_tools())
+    if bridge.data_figure_available():
+        tools.extend(_data_figure_tools())
     return tools
 
 
@@ -960,6 +962,104 @@ def _layout_annotate_tools() -> list[dict]:
                     ),
                 ),
                 "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+_DATA_PROJECT = {
+    "type": "string",
+    "description": "项目目录（数据所在的工作区，绝对路径或已授权根下的相对路径）。",
+}
+
+#: 「从数据到图」三个工具（ADR 0236 §二）：受 `bridge.data_figure_available()` 管；**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+DATA_FIGURE_TOOLS = ("tavotto_data_inspect", "tavotto_data_propose", "tavotto_data_commit")
+
+
+def _data_figure_tools() -> list[dict]:
+    return [
+        {
+            "name": "tavotto_data_inspect",
+            "title": "查看数据文件",
+            "description": (
+                "列出数据文件（CSV / TSV / XLSX…）及每份的列名、类型、行数。只读。用户要拿数据画图时用它认表认列。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": _DATA_PROJECT,
+                    "folder": {
+                        "type": "string",
+                        "description": "项目相对的文件夹；不给 = 项目根。",
+                    },
+                },
+                "required": ["project_path"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_data_propose",
+            "title": "从数据出画法备选",
+            "description": (
+                "从数据出 2–4 个画法备选（Tavotto 配方 + 选图准则，真数据渲染）。别自己写 matplotlib 画用户数据。"
+                "kind=ask 时把问题与选项原样转问用户、不替用户选，所选 answer 并进 answers 再调。只读。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": _DATA_PROJECT,
+                    "folder": {
+                        "type": "string",
+                        "description": "数据所在的项目相对文件夹；不给 = 项目根。",
+                    },
+                    "table": {
+                        "type": "string",
+                        "description": "指定用哪份数据（相对 folder 的路径，取自 tavotto_data_inspect）；不给 = Tavotto 判断，多份时会问。",
+                    },
+                    "sheet": {"type": "string", "description": "XLSX 的工作表名。"},
+                    "hint": {
+                        "type": "string",
+                        "description": "用户想表达的科学问题（一句话，例如「比较三组处理的产率」）；只用于排序与选列，不进脚本。",
+                    },
+                    "answers": {
+                        "type": "object",
+                        "description": "用户对之前 ask 的回答：把用户所选选项的 answer 对象原样合并进来（多次回答累加）。",
+                    },
+                    "include_thumbnails": {
+                        "type": "boolean",
+                        "description": "带排在前面的备选缩略图（缺省 true）。",
+                    },
+                    "client_request_id": {
+                        "type": "string",
+                        "description": "幂等键：同一个 id 重发回同一份结果。",
+                    },
+                },
+                "required": ["project_path"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_data_commit",
+            "title": "用选中的备选新建图",
+            "description": (
+                "用户选定备选后，新建 tavotto_figures/<名字>.py（Tavotto 模板，不改数据文件）并核对图上数据；之后 tavotto_open_figure 打开。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": _DATA_PROJECT,
+                    "session": {
+                        "type": "string",
+                        "description": "tavotto_data_propose 结果里的 session。",
+                    },
+                    "id": {"type": "string", "description": "用户选中的备选 id。"},
+                    "client_request_id": {
+                        "type": "string",
+                        "description": "幂等键：网络中断后用同一个 id 重试，不会建出第二份脚本。",
+                    },
+                },
+                "required": ["project_path", "session", "id"],
                 "additionalProperties": False,
             },
         },
@@ -3218,6 +3318,144 @@ def _fmt_run_value(v) -> str:
     return " ".join(repr(t) for t in v) if v else "（无）"
 
 
+def _data_inspect_lines(out: dict) -> list[str]:
+    files = out.get("files") or []
+    lines = [
+        f"找到 {len(files) + len(out.get('more') or [])} 份数据文件"
+        + ("（没扫完）" if out.get("truncated") else "")
+        + "："
+    ]
+    for f in files:
+        if f.get("status") != "ok":
+            lines.append(f"- {f['path']}：读不了")
+            continue
+        cols = "、".join(f"{c['name']}<{c['kind']}>" for c in f.get("columns") or [])
+        if f.get("more_columns"):
+            cols += f" …另 {f['more_columns']} 列"
+        sheet = f"（工作表 {f['sheet']}）" if f.get("sheet") else ""
+        lines.append(f"- {f['path']}{sheet}：{f.get('rows')} 行；列 {cols}")
+    if out.get("more"):
+        lines.append(f"另有 {len(out['more'])} 份只列了路径（见 structuredContent.more）。")
+    return lines
+
+
+#: 「从数据到图」工具结果的预算（整个 CallToolResult，紧凑 UTF-8）：远低于宿主事件副本的 1 MiB，`session` / `id` 这些把手永远留得下
+DATA_RESULT_BUDGET_BYTES = 256 * 1024
+
+
+def _fit_data_budget(result: dict) -> dict:
+    """超预算时按序省：缩略图 → 每份数据的开头几行 → 只列路径的文件清单 → 文字截断。把手（`session` / `items[].id` / `script`）不省。"""
+    if _inspection_result_size(result) <= DATA_RESULT_BUDGET_BYTES:
+        return result
+    body = result.get("structuredContent") or {}
+    elided: list[str] = []
+    images = [c for c in result["content"] if c.get("type") == "image"]
+    if images:
+        result["content"] = [c for c in result["content"] if c.get("type") != "image"]
+        body["thumbnails"] = []
+        elided.append("thumbnails")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES:
+        for f in body.get("files") or []:
+            f.pop("preview_rows", None)
+        if body.get("files"):
+            elided.append("preview_rows")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES and body.get("more"):
+        body["more"] = []
+        elided.append("more")
+    if _inspection_result_size(result) > DATA_RESULT_BUDGET_BYTES:
+        for c in result["content"]:
+            if c.get("type") == "text":
+                c["text"] = c["text"][: DATA_RESULT_BUDGET_BYTES // 8] + "…（已截断）"
+        elided.append("content")
+    body["elided"] = elided
+    return result
+
+
+def _call_data_inspect(args: dict) -> dict:
+    out = bridge.data_inspect(args.get("project_path"), args.get("folder"))
+    return _fit_data_budget({"content": _text(*_data_inspect_lines(out)), "structuredContent": out})
+
+
+def _data_ask_lines(view: dict) -> list[str]:
+    lines = [
+        "需要用户回答（不要替用户选）：" + dataask.question_text(str(view.get("question_code")))
+    ]
+    for i, (label, answer) in enumerate(dataask.choices(view), 1):
+        lines.append(f"{i}. {label}  → answers 合并 {json.dumps(answer, ensure_ascii=False)}")
+    if view.get("columns"):
+        lines.append(
+            "（逐列的情况与选项见 structuredContent.columns；每列选一个 answer 合并进 answers.cells）"
+        )
+    return lines
+
+
+def _data_candidate_lines(view: dict) -> list[str]:
+    items = view.get("items") or []
+    lines = [f"{len(items)} 个画法备选（session {view.get('session')}），请让用户挑一个："]
+    for i, item in enumerate(items, 1):
+        star = "【推荐】" if item.get("recommended") else ""
+        vals = item.get("values") or {}
+        cols = "、".join(
+            str(c) for c in ([vals.get("x")] + list(vals.get("y") or []) + [vals.get("group")]) if c
+        )
+        lines.append(
+            f"{i}. {star}{dataask.candidate_text(str(item.get('title_code')))}（id {item.get('id')}；列 {cols}）"
+        )
+    return lines
+
+
+def _call_data_propose(args: dict) -> dict:
+    res = bridge.data_propose(
+        args.get("project_path"),
+        folder=args.get("folder"),
+        table=args.get("table"),
+        sheet=args.get("sheet"),
+        hint=args.get("hint"),
+        answers=args.get("answers"),
+        client_request_id=args.get("client_request_id"),
+        include_thumbnails=args.get("include_thumbnails") is not False,
+    )
+    view = res["view"]
+    kind = view.get("kind")
+    if kind == "ask":
+        lines = _data_ask_lines(view)
+    elif kind == "candidates":
+        lines = _data_candidate_lines(view)
+    else:
+        lines = ["这份数据画不出合适的图（原因见 structuredContent.reasons）。"]
+    content = _text(*lines)
+    for thumb in res["thumbnails"]:
+        content.append({"type": "image", "data": thumb["png_base64"], "mimeType": "image/png"})
+    view["thumbnails"] = [t["id"] for t in res["thumbnails"]]
+    return _fit_data_budget({"content": content, "structuredContent": view})
+
+
+def _call_data_commit(args: dict) -> dict:
+    out = bridge.data_commit(
+        args.get("project_path"),
+        args.get("session"),
+        args.get("id"),
+        args.get("client_request_id"),
+    )
+    if out.get("script"):
+        check = {
+            "verified": "图上的数据已与文件逐项核对一致",
+            "unverifiable": "这种图没法逐项核对数据（如箱线 / 误差线），没有写成已核对",
+            "mismatch": "画出来的数据与文件对不上——请告诉用户，可以删掉这份新脚本",
+        }.get(str(out.get("data_check")), "数据核对结果见 structuredContent.data_check")
+        lines = [
+            f"已新建 {out['script']}（图 {out.get('stem')}）。{check}。",
+            "下一步：tavotto_open_figure 打开这个脚本。",
+        ]
+        if out.get("unplotted"):
+            lines.append(f"有 {out['unplotted']} 行没有画进图（见 structuredContent）。")
+    elif out.get("deduped") and not out.get("final"):
+        lines = ["同一请求还在处理中：稍后用同一个 client_request_id 再调一次。"]
+    else:
+        lines = ["没有建成（原因见 structuredContent.reason_code），用户的文件没有改动。"]
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _call_run_settings_plan(args: dict) -> dict:
     out = bridge.run_settings_plan(
         str(args.get("project_path") or ""),
@@ -4090,6 +4328,11 @@ HANDLERS = {
     "tavotto_run_settings_plan": _call_run_settings_plan,
     "tavotto_run_settings_apply": _call_run_settings_apply,
     "tavotto_run_settings_undo": _call_run_settings_undo,
+    # 从数据到图（ADR 0236 §二）：受 `bridge.data_figure_available()` 管（关着时不出现、调用回 `data_figure_unavailable`）；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_data_inspect": _call_data_inspect,
+    "tavotto_data_propose": _call_data_propose,
+    "tavotto_data_commit": _call_data_commit,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）
@@ -4492,6 +4735,8 @@ class Server:
                 if isinstance(arguments, dict):
                     self._confirm_workspace_for_open(arguments)
             result = self.dispatch(method, params)
+            if method == "tools/call" and params.get("name") == "tavotto_data_propose":
+                result = self._ask_data_questions(params, result)
             call_args = params.get("arguments")
             if (
                 method == "tools/call"
@@ -4512,6 +4757,65 @@ class Server:
         except Exception as exc:  # noqa: BLE001 — 任何异常都不许打死连接
             print("tavotto-mcp: 未处理异常\n" + traceback.format_exc(), file=sys.stderr)
             self.conn.error(rid, RpcError(INTERNAL_ERROR, f"内部错误: {exc}"))
+
+    #: 一次 `tavotto_data_propose` 里最多连着弹几道选择题（每道答完重出一次备选）
+    DATA_ASK_MAX = 4
+
+    def _ask_data_questions(self, params: dict, result: dict) -> dict:
+        """数据出图的选择题：宿主支持确认框就由 Tavotto 直接问用户，用户的选择即确认（ADR 0236 §四）。
+
+        宿主不支持 / 用户取消 / 没回应 / 宿主代答（`_answered_without_a_person`）/ 多列题（`mixed_cells`）：原样返回 `ask`，由 Agent 转问。"""
+        for _ in range(self.DATA_ASK_MAX):
+            view = result.get("structuredContent") if isinstance(result, dict) else None
+            if not isinstance(view, dict) or view.get("kind") != "ask":
+                return result
+            if not bridge.client_supports_elicitation():
+                return result
+            options = dataask.choices(view)
+            if not options:
+                return result
+            labels = [label for label, _ in options]
+            asked_at = _confirmation_clock()
+            response, transport_error = self._client_request(
+                "elicitation",
+                "elicitation/create",
+                {
+                    "message": "Tavotto 从数据出图需要你确认一件事：\n\n"
+                    + dataask.question_text(str(view.get("question_code"))),
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": {
+                            "choice": {"type": "string", "title": "你的选择", "enum": labels}
+                        },
+                        "required": ["choice"],
+                    },
+                },
+                ELICITATION_REQUEST_TIMEOUT_S,
+            )
+            if transport_error or response is None or self._response_error(response):
+                return result
+            body = response.get("result")
+            if not isinstance(body, dict) or body.get("action") != "accept":
+                return result
+            if _answered_without_a_person(body, _confirmation_clock() - asked_at):
+                # 宿主（自动审查）替用户选的不算用户确认：原样交回 Agent 转问（ADR 0236 §四）
+                return result
+            picked = (body.get("content") or {}).get("choice")
+            if picked not in labels:
+                return result
+            arguments = dict(params.get("arguments") or {})
+            answers = dict(arguments.get("answers") or {})
+            answers.update(options[labels.index(picked)][1])
+            arguments["answers"] = answers
+            # 换了答案就不是同一个请求：幂等键不能沿用，否则拿回的是上一道题
+            arguments.pop("client_request_id", None)
+            params = {**params, "arguments": arguments}
+            result = self.dispatch("tools/call", params)
+            sc = result.get("structuredContent") if isinstance(result, dict) else None
+            if isinstance(sc, dict):
+                # 用户在确认框里给的全部回答（累计）：Agent 之后重出备选时原样放进 answers
+                sc["user_answers"] = answers
+        return result
 
     def _handle_notification(self, method: str) -> None:
         if method == "notifications/initialized":

@@ -16,7 +16,7 @@ import { defineConfig, devices } from '@playwright/test'
  * 打包产物（`TAVOTTO_EXE`，windows-exe-smoke）里没有这个入口。只在给了 `TAVOTTO_EXE` 时不列它们——不是跳过：
  * 功能登记表核的是 posix-e2e 的真跑报告（源码形态），那里照常执行（ADR 0097）。
  */
-const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts', 'layout-arrange.spec.ts'] : []
+const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts', 'layout-arrange.spec.ts', 'assistant-data-chat.spec.ts'] : []
 
 export default defineConfig({
   testDir: './e2e',

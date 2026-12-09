@@ -71,6 +71,7 @@ from .engine import (
     ai_connections as engine_ai_connections,
     ai_convert as engine_ai_convert,
     ai_data_aichoice as engine_ai_data_aichoice,
+    ai_data_chat as engine_ai_data_chat,
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
@@ -81,6 +82,8 @@ from .engine import (
     ai_data_progress as engine_ai_data_progress,
     ai_data_propose as engine_ai_data_propose,
     ai_data_roles as engine_ai_data_roles,
+    ai_data_route as engine_ai_data_route,
+    ai_data_service as engine_ai_data_service,
     ai_data_task as engine_ai_data_task,
     ai_figure_edit as engine_ai_figure_edit,
     ai_history as engine_ai_history,
@@ -105,7 +108,6 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
-    datafigsettle as engine_datafigsettle,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -24539,27 +24541,8 @@ def api_ai_data_figure():
 
 
 def _deduped_data_script(root: Path, task_id) -> tuple[str, str] | None:
-    """去重响应里补上首次执行写下的脚本（项目相对路径, 文件主干）；没有 / 文件已不在 → None。"""
-    if not isinstance(task_id, str) or not task_id:
-        return None
-    row = engine_ai_history.get(task_id)
-    try:
-        rel = row["envelope"]["output_contract"]["allowed_writes"][0]
-    except (TypeError, KeyError, IndexError):
-        return None
-    if not isinstance(rel, str) or not rel:
-        return None
-    full = root / rel
-    try:
-        if (
-            full.is_symlink()
-            or not full.is_file()
-            or not full.resolve().is_relative_to(root.resolve())
-        ):
-            return None
-    except OSError:
-        return None
-    return rel, full.stem
+    """去重响应里补上首次执行写下的脚本；唯一出处 `ai_data_service.deduped_script`。"""
+    return engine_ai_data_service.deduped_script(root, task_id)
 
 
 _DATA_FILES_MAX = 500
@@ -25212,6 +25195,107 @@ def api_ai_data_prepare_discard(sid):
     return _data_prepare_reply(out)
 
 
+# ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`engine/ai_data_chat.py`）----
+# 一次会话 = 用户说的几句话；每轮的结局是「交给数据页」（表 + 横轴 / 纵轴 / 分组）、AI 问了一句、或 AI 回了一句话。不写文件、不进历史库，只在内存里。
+# 订阅登录的 CLI 回调走整理数据那两个端点（`/api/ai/data-prepare/<sid>/mcp/*`：同一份按会话、按轮的令牌）。
+def _data_chat_gate():
+    if not engine_ai_data_chat.enabled():
+        return _data_prepare_error(engine_ai_data_chat.ChatError("data_chat_disabled", 404))
+    return None
+
+
+@app.get("/api/ai/data-chat/availability")
+def api_ai_data_chat_availability():
+    """`{available, connection: hosted|key|cli|null, reason: disabled|no_connection|null}`：此刻能不能用（不联网、不刷新令牌）。"""
+    return _data_prepare_reply(engine_ai_data_chat.availability())
+
+
+@app.post("/api/ai/data-chat/start")
+def api_ai_data_chat_start():
+    """body：`{text: 用户的话（≤ 1000 字）, folder?: 项目相对文件夹, client_request_id?}`。回会话的当前样子，之后轮询 `GET /api/ai/data-chat/<sid>`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(
+        request.environ.get("SERVER_PORT")
+    )  # 订阅 CLI 的 MCP 回调要打回这个端口
+    try:
+        job = engine_ai_data_chat.SESSIONS.start(
+            scope=ctx.id,
+            project_root=ctx.path,
+            text=body.get("text"),
+            folder=body.get("folder"),
+            client_request_id=body.get("client_request_id"),
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.get("/api/ai/data-chat/<sid>")
+def api_ai_data_chat_state(sid):
+    """轮询：`{id, state: running|handoff|asking|answered|failed|cancelled, reason, connection, rounds, max_rounds, rev, items, handoff}`。别的项目 / 不存在 404。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.get(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+
+
+@app.post("/api/ai/data-chat/<sid>/reply")
+def api_ai_data_chat_reply(sid):
+    """接着说：body `{text, client_request_id?}`。在跑的会话 409 `data_chat_not_waiting`；轮数用完 409 `data_chat_rounds_exhausted`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
+    try:
+        job = engine_ai_data_chat.SESSIONS.reply(
+            sid, current_ctx().id, body.get("text"), body.get("client_request_id")
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.post("/api/ai/data-chat/route")
+def api_ai_data_chat_route():
+    """输入框这句话去哪（规则说不清时才调，`engine/ai_data_route.py`）。body：`{text, files: [点到的数据文件], script?: 当前图的脚本,
+    question?: 数据 AI 正在问的那句, target: figure|selection, fallback: edit|data}`。回 `{route: edit|data, via: model|rule, reason}`：
+    模型判不成（没有连接 / 超时 / 不支持）就是 `fallback`，从不因为判不成而报错。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        args = engine_ai_data_route.parse_body(body)
+    except engine_ai_data_route.RouteError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_route.judge(Path(current_ctx().path), args).public())
+
+
+@app.post("/api/ai/data-chat/<sid>/cancel")
+def api_ai_data_chat_cancel(sid):
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.cancel(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+
+
 @app.post("/api/ai/data-figure/commit")
 def api_ai_data_figure_commit():
     """选中一个备选，只**新建**脚本落盘：`{session, id, client_request_id?}`——只回传 id，配方在服务端的候选会话里。
@@ -25232,212 +25316,31 @@ def api_ai_data_figure_commit():
         abort(400)
     if rid is not None and not _valid_client_request_id(rid):
         abort(400)
-    project = str(ctx.path.resolve())
-    if rid and not _claim_commit_rid(project, rid):
-        # 同一请求号的首次提交还在进行中（可能还在 `prepare_v2` 里、任务尚未登记）：不取会话、不另起一份，回「任务未完成」，客户端保留请求号继续查
-        return jsonify(
-            {"task": {"task_id": None, "outcome": None, "final": False, "deduped": True}}
+    hooks = engine_ai_data_service.CommitHooks(
+        refresh=lambda script: engine_ai.refresh_outcome(
+            lambda s: _after_ai_change(ctx, s), script, True
+        ),
+        render=lambda script: _ai_task_hooks(ctx, script, "main")["after"],
+    )
+    # 编排的唯一出处在 `engine/ai_data_service.py`（ADR 0236）：这里只翻译异常为 HTTP
+    try:
+        out = engine_ai_data_service.commit(
+            ctx.path, session_id, item_id, rid, project_id=ctx.id, hooks=hooks
         )
-    try:
-        with engine_ai_data_progress.track(project, rid, "commit"):
-            return _data_figure_commit(ctx, project, session_id, item_id, rid)
-    finally:
-        if rid:
-            _release_commit_rid(project, rid)
-
-
-#: 数据出图提交的「请求号已受理」在途表（进程内）：`(项目, 请求号)`。**占位发生在任何可能耗时的步骤之前**（取会话、`ensure_thumbnail`、`prepare_v2`、
-#: `run_task`），所以客户端在 prepare 期间断线后用同一请求号重试，查得到「已受理、未完成」，不会掉进「会话已放弃 → `propose_session_expired` →
-#: 客户端以为什么都没写、换号重画」而与原 handler 随后写出的脚本重复。`finally` 里一定清（成功登记 / 失败 / 抛异常都清），所以不会有「永远在途」；
-#: 进程重启占位随之消失——此时原 handler 线程也没了、不会再写，同一请求号重来是一次全新的提交（任务若已登记，`find_request` 查得到，照旧去重）。
-_COMMIT_INFLIGHT: set[tuple[str, str]] = set()
-_COMMIT_INFLIGHT_LOCK = threading.Lock()
-
-
-def _claim_commit_rid(project: str, rid: str) -> bool:
-    with _COMMIT_INFLIGHT_LOCK:
-        if (project, rid) in _COMMIT_INFLIGHT:
-            return False
-        _COMMIT_INFLIGHT.add((project, rid))
-        return True
-
-
-def _release_commit_rid(project: str, rid: str) -> None:
-    with _COMMIT_INFLIGHT_LOCK:
-        _COMMIT_INFLIGHT.discard((project, rid))
-
-
-def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
-    """读整理好的表的候选会话（ADR 0215 接线第 2 期）的提交把「采用」门（`SESSIONS.begin_use`）带过整个任务：文件落盘了才标 `adopted`，
-    其余任何出口（含抛异常）一律放回 `ready`——会话仍可重试。普通会话与从前逐字相同。"""
-    held: dict = {}
-    try:
-        return _data_figure_commit_run(ctx, project, session_id, item_id, rid, held)
+    except engine_ai_data_service.Superseded:
+        return _agent_error(engine_ai.AgentError("ai_request_superseded"))
+    except engine_ai_data_service.RecipeInvalid as exc:
+        return jsonify({"error": str(exc), "code": "data_figure_recipe_invalid"}), 409
+    except engine_ai_data_propose.ProposeError as exc:
+        return _propose_error(exc)
+    except engine_ai_data_figure.DataSourceError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), 400
     except (
         engine_ai_data_prepare_session.SessionError,
         engine_ai_data_prepare.PrepareError,
     ) as exc:
         return _data_prepare_error(exc)
-    finally:
-        _release_prepared_hold(held)
-
-
-def _release_prepared_hold(held: dict) -> None:
-    """放下采用门（正常返回与抛异常的出口都走这里）：**按文件实际有没有落盘**收尾，不看 `run_task()` 有没有正常返回——
-    文件与注册表已提交、而终态登记（`record_end`）抛错时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
-    job = held.get("job")
-    if job is None:
-        return
-    executor = held.get("executor")
-    cand = getattr(executor, "candidate", None)
-    committed = bool(cand is not None and cand.committed)
-    prep = getattr(cand, "prepared", None)
-    engine_ai_data_prepare_session.SESSIONS.end_use(
-        job, committed, getattr(prep, "adopt_record", None) if committed else None
-    )
-
-
-def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, rid, held: dict):
-    if rid:
-        # 先去重、后取会话（同 v1）：首次请求已提交、响应丢了（或会话已过期 / 被放弃），同 id 重发只回既有任务的结局，不再取会话
-        known = engine_ai.find_request(str(ctx.path.resolve()), rid)
-        if known is not None and known["status"] == engine_ai.REQUEST_SUPERSEDED:
-            return _agent_error(engine_ai.AgentError("ai_request_superseded"))
-        if known is not None:
-            sid = known["session"]
-            found = engine_ai_tasks.load(sid) or {"task_id": sid, "outcome": None, "final": None}
-            out = {"task": {**found, "deduped": True}}
-            recorded = _deduped_data_script(ctx.path, found.get("task_id"))
-            if recorded is not None:
-                out.update(script=recorded[0], stem=recorded[1])
-            return jsonify(out)
-    try:
-        sess, item = engine_ai_data_propose.get_item(project, session_id, item_id)
-        if sess.prepared is not None:
-            gate = _data_prepare_gate()  # 两道开关都开
-            if gate is not None:
-                return gate
-            if sess.prepared.adopted_table is None:
-                job, cand_now = engine_ai_data_prepare_session.SESSIONS.begin_use(
-                    sess.prepared.session, ctx.id, ctx.path
-                )
-                held["job"] = job
-                if (
-                    cand_now != sess.prepared.cand_sid
-                ):  # 出备选之后又「接着说」换了候选：这批备选读的表已不是它了
-                    raise engine_ai_data_prepare.PrepareError("prepare_candidate_changed", 409)
-            # 已采用之后出的备选（`adopted_table`）：表已在项目里，提交只新建画图脚本；不碰会话的状态
-        if item.state == "pending":
-            # 懒渲染里还没画的备选：提交前先同步走一遍取图同一条路径（`ensure_thumbnail`：同一个渲染 + 指纹核对、同一把单项锁与并发上限），
-            # 不能绕过它——否则指纹对不上的备选会先落盘（脚本 + 注册表条目）、随后缩略图才 422
-            try:
-                engine_ai_data_propose.ensure_thumbnail(project, session_id, item_id)
-            except engine_ai_data_propose.ProposeError as exc:
-                if exc.code != "propose_thumbnail_failed":
-                    raise
-        if (
-            item.state == "failed"
-        ):  # 懒渲染里画不出来 / 数据对不上的备选：与旧模式「不进列表」同一保证，不许提交（此时什么都没写）
-            raise engine_ai_data_propose.ProposeError("propose_candidate_unknown")
-        sel = engine_ai_data_task.Selection(
-            folder_rel=sess.folder_rel,
-            table=sess.table,
-            sheet=sess.sheet,
-            data_sha256=sess.data_sha256,
-            confirmed=sess.confirmed,
-            recipe=item.recipe,
-            title_code=item.code,
-            header_line=sess.header_line,
-            merge=sess.merge,
-            style=sess.style,
-            prepared=sess.prepared,
-        )
-        prepared = engine_ai_data_task.prepare_v2(ctx.path, sel)
-        env = engine_ai_data_task.envelope_for_v2(project_key=project, prepared=prepared, rid=rid)
-    except engine_ai_data_propose.ProposeError as exc:
-        return _propose_error(exc)
-    except engine_ai_data_figure.DataSourceError as exc:
-        return jsonify({"error": str(exc), "code": exc.code}), 400
-    except engine_ai_tasks.TaskError as exc:
-        return jsonify({"error": str(exc), "code": "data_figure_recipe_invalid"}), 409
-    engine_ai_data_task.ensure_registered_v2()
-    pl = prepared.placement
-    executor = engine_ai_data_task.TemplateExecutorV2(
-        ctx.path,
-        sel,
-        refresh=lambda script: engine_ai.refresh_outcome(
-            lambda s: _after_ai_change(ctx, s), script, True
-        ),
-        render=lambda sha: _ai_task_hooks(ctx, pl.script_rel, "main")["after"](sha),
-    )
-    held["executor"] = (
-        executor  # 采用门按它的 `candidate.committed` 收尾（见 `_release_prepared_hold`）
-    )
-    if prepared.values.large is not None:
-        engine_ai_data_progress.enter(
-            "render"
-        )  # 落盘后 worker 里读原件 + 缩减 + 画图 + 核对：没有字节进度；提交不可取消
-    res = engine_ai_tasks.run_task(env, executor)
-    cand = executor.candidate
-    out = {"task": res}
-    committed = bool(cand is not None and cand.committed)
-    if res.get("deduped"):
-        recorded = _deduped_data_script(ctx.path, res.get("task_id"))
-        if recorded is not None:
-            out.update(script=recorded[0], stem=recorded[1])
-    elif committed:
-        out.update(script=pl.script_rel, stem=pl.stem, module=pl.module_rel)
-        verdict = engine_ai_data_task.data_verdict(engine_ai_history.get(res.get("task_id")))
-        out["data_check"] = verdict
-        out["can_delete_script"] = verdict == "mismatch"
-        # 候选会话留到 TTL：用户可以接着把同一批里的另一个备选也出成图
-        out["cells"] = prepared.cell_stats  # 处理规则实际作用的计数（与图下方说明同一份）
-        if prepared.values.large is not None:  # 大表：画出的是缩减后的点（小表的响应没有这一项）
-            out["reduced"] = engine_ai_data_propose.reduced_of(
-                prepared.values, prepared.selection.recipe
-            )
-        out["unplotted"] = {
-            "count": engine_ai_data_propose.unplotted_total(prepared.not_plotted),
-            "rows": prepared.not_plotted[:50],
-            "code": engine_ai_data_propose.UNPLOTTED_CODE if prepared.not_plotted else None,
-        }
-        fits = engine_ai_data_propose.tpl.fit_report(prepared.values, prepared.selection.recipe)
-        if fits:  # 有拟合线才有这一项（与候选卡上的 `fits` 同一个来源）
-            out["fits"] = fits
-        if prepared.prepared_info is not None:
-            # 三样东西都新建好了（准备脚本、整理好的表、画图脚本）：档位 B + 来源证明事实 + 各自的项目相对路径
-            out["prepared"] = {**prepared.prepared_info, "script": pl.script_rel}
-    else:
-        unmet = ((res.get("verification") or {}).get("unmet")) or []
-        if unmet:
-            out["reason_code"] = unmet[0].get("reason_code")
-        if prepared.prepared_info is not None and res.get("error"):
-            # 读整理好的表的提交失败 = 三样都没建（原子）；稳定码取任务的 `error`（`prepare_target_exists` / `disk_full` / `data_changed` …）
-            out["reason_code"] = res.get("error")
-    if not res.get("deduped"):
-        _note_data_feedback_commit(project, sess, item, out, committed)
-        # 匿名统计（ADR 0231 三期出处 A）：与上一行那份内存记录互相独立——只受遥测同意管，不读 `ai.data_figure.feedback`
-        engine_datafigsettle.commit(project, sess, item, out, committed, prepared.values)
     return jsonify(out)
-
-
-def _note_data_feedback_commit(project: str, sess, item, out: dict, committed: bool) -> None:
-    """把采用的结局记进「最近一次出图尝试」（ADR 0231；开关关着 / 任何意外都当没发生）。去重的重发不记。"""
-    try:
-        if not engine_datafigfeedback.enabled():
-            return
-        order = list(sess.items)
-        engine_datafigfeedback.note_commit(
-            project,
-            engine_ai_data_propose.feedback_key(sess),
-            committed=committed,
-            data_check=str(out.get("data_check") or ""),
-            reason=str(out.get("reason_code") or ""),
-            recipe=item.recipe,
-            chosen_rank=order.index(item.id) if item.id in order else 0,
-        )
-    except Exception:  # noqa: BLE001 - 记不下不影响采用的结果
-        LOG.debug("data feedback commit record failed", exc_info=True)
 
 
 # --- 助手草稿与待确认账本（ADR 0132）：存后端（data_dir 的 ai_history 库），不存浏览器 -----------------

@@ -49,7 +49,10 @@ order: 242
   文本替换取值与 schema 共用 `_EDIT_TEXT_ARGUMENTS`：`old` / `old_string`、`new` / `new_string` 是明确声明的两组名称；同组重复提供时值必须相同。
   schema 使用平铺属性（Anthropic 拒绝顶层 anyOf / oneOf / allOf），名称组必填与重复值一致性由共同 handler 验证，不复制另一套参数判据。
   不猜测未知名称，不回显模型给出的键名或参数内容；冲突值或类型错误在写入前拒绝。figure_edit 与转换共用这条契约，原有路径与内容验证不变。
-  将来 `data_to_figure` 的工具集**没有写文件工具**（只出结构化列映射，ADR 0138 §四）。
+  `data_figure_chat` 工具集（ADR 0236 §三，`agent_runner/data_figure_tools.py`，自己登记进 `TOOLSETS`；**不叫 `data_to_figure`**，那是 v1 的任务名）
+  **没有写文件、执行、网络、新建工具**：`inspect_data` / `propose_figures` / `ask_user`，能力全由父进程经 `RunEnvelope.hooks`（`DataFigureHooks`，父进程一侧是
+  `ai_data_service.agent_hooks`，会话在 `ai_data_chat.py`）注入，没有 hooks = `no_hooks`。`propose_figures` 没有 `answers` 参数；有画法 = 这一轮结束、交给数据页
+  （新建只在数据页）。模型看不到单元格的值与缩略图。看护 `tests/test_agent_data_figure.py`、`tests/test_ai_data_chat.py`。
 - **事件**（stdout 每行一条 JSON，ASCII 转义）：`thinking`（只有字符数）、`tool`（工具名、成败、一句话摘要，**不带文件内容 / 提示词 / 密钥**）、
   `text`（模型对用户说的话）、`usage`（每轮用量；另带 `ms` 这一轮的时长与 `reported` 用量是否服务端报的，失败轮带 `ok:false`——父进程的执行追踪据此记模型请求，ADR 0151）、`done`（最后一条，恰好一条）。stderr 只写诊断级错误码。
   `tool` 事件的工具名只出自 `agent_runner/tools.TOOL_NAMES`（闭集，新加工具同步它）。

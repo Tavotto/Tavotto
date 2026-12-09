@@ -2110,6 +2110,22 @@
       ]
     },
     {
+      "id": "assistant.figure-from-data",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "在助手输入框里说想从数据里看到什么（没选图时直接说，选着图时 @ 数据文件）→ 交接卡片写出表和列 → 在数据页打开（列已选好）→ 新建出可编辑图",
+        "en-US": "Say in the assistant box what you want to see in your data (just type when no figure is selected; @ a data file otherwise) → a hand-off card names the table and columns → open it on the Data page (columns already picked) → create an editable figure"
+      },
+      "entry": "右栏「助手」› 输入框（`@` 选数据文件）",
+      "e2e": [
+        {
+          "spec": "assistant-data-chat.spec.ts",
+          "title": "从数据出图：没选图时在助手输入框里说 → @ 选数据文件 → 交接卡片 → 在数据页打开（表与列已选好）→ 新建出可编辑图"
+        }
+      ]
+    },
+    {
       "id": "review.figure-hand-to-agent",
       "status": "active",
       "platform": "both",

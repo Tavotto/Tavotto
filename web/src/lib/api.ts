@@ -11514,6 +11514,77 @@ export const aiDataPrepareContinue = (sid: string, body: { instruction: string; 
 export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
 
+// ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`/api/ai/data-chat/*`）----
+export interface AiDataChatAvailability {
+  available: boolean
+  /** 这次会用哪种连接（隐私说明那一句按它选）；不可用 = null */
+  connection: 'hosted' | 'key' | 'cli' | null
+  reason: 'disabled' | 'no_connection' | null
+}
+
+export type AiDataChatItem =
+  | { kind: 'user'; text: string }
+  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
+
+export interface AiDataChatHandoff {
+  file: { path: string; sheet: string | null }
+  /** 只有 `x` / `y` / `group`（列名或 `none`）；确认题不在这里 */
+  picks: Record<string, string | string[]>
+  candidates: number
+  recommended: string | null
+}
+
+export interface AiDataChat {
+  id: string
+  state: 'running' | 'handoff' | 'asking' | 'answered' | 'failed' | 'cancelled'
+  /** 失败的闭集码：auth / quota / network / budget / internal / no_options */
+  reason: string | null
+  connection: 'hosted' | 'key' | 'cli' | null
+  rounds: number
+  max_rounds: number
+  rev: number
+  items: AiDataChatItem[]
+  handoff: AiDataChatHandoff | null
+}
+
+export const aiDataChatAvailability = (pj?: string | null) =>
+  jsonFetch<AiDataChatAvailability>('/api/ai/data-chat/availability', undefined, pj)
+
+export const aiDataChatStart = (body: { text: string; folder?: string | null; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>('/api/ai/data-chat/start', prepareInit(body), pj)
+
+export const aiDataChatGet = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataChatReply = (sid: string, body: { text: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/reply`, prepareInit(body), pj)
+
+export const aiDataChatCancel = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
+
+/** 输入框这句话去哪（规则说不清时才问，`engine/ai_data_route.py`）：模型判不成就回 `fallback`（`via: 'rule'`），从不因判不成报错 */
+export interface AiDataRouteRequest {
+  text: string
+  /** 这句话里点到的数据文件（项目相对路径） */
+  files: string[]
+  /** 当前图的脚本（选着图时）；选着画布对象时不给 */
+  script?: string | null
+  /** 「从数据出图」的 AI 正在问的那句 */
+  question?: string | null
+  target: 'figure' | 'selection'
+  fallback: 'edit' | 'data'
+}
+
+export interface AiDataRoute {
+  route: 'edit' | 'data'
+  via: 'model' | 'rule'
+  reason: string | null
+}
+
+export const aiDataChatRoute = (body: AiDataRouteRequest, pj?: string | null, signal?: AbortSignal) =>
+  jsonFetch<AiDataRoute>('/api/ai/data-chat/route', { ...prepareInit(body), signal }, pj)
+
 /** 这个后端有没有开「让 AI 整理数据」：读「读懂数据」的选择（只读、不联网，回 `prepare` = 子开关）——总开关关着回 404 `taf_disabled`，子开关关着 `prepare` 为 false。
  * 不再对一个编出来的会话号发 GET 探测（那会在每次打开项目时让控制台出一条红色 404 `prepare_not_found`）。 */
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {

@@ -378,8 +378,21 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
 
 _WORKSPACE_ASK = "需要用户给出可用的工作区目录：请用户确认要用的目录（或在宿主里授权）后再试。"
 
+
 #: 码 → 构造器。构造器返回 None 表示「这次拿不到足够的上下文，不给 next」（比给错的好）。
+def _repropose(ctx: Ctx) -> dict:
+    args = {k: ctx.args[k] for k in ("project_path", "folder", "table", "sheet") if ctx.args.get(k)}
+    return tool_step(
+        "tavotto_data_propose",
+        args or {"project_path": "<项目目录>"},
+        "这批备选已过期或不在了（进程换过 / 已超时）：重新出一次备选，让用户再选。",
+    )
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
+    # 从数据到图（ADR 0236）：备选会话只在进程内存里
+    "propose_session_expired": _repropose,
+    "propose_candidate_unknown": _repropose,
     # 会话没了 / 没法用
     "unknown_session": _reopen,
     "no_manifest": _reopen,
@@ -497,6 +510,8 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
 
 #: 显式的「没有可行下一步」：每项一句理由（为什么 Agent 手里没有可抄的动作）。
 NO_NEXT: dict[str, str] = {
+    # 从数据到图（ADR 0236）
+    "data_figure_unavailable": "这个 Tavotto 关着「从数据到图」或版本太旧：请用户在设置里打开或升级，不要自己写 matplotlib 代替。",
     # 插件会话绑定排版子图（ADR 0217）
     "layout_binding_mismatch": "layout / panel 对不上这张图（reason 说了为什么）；不带它们让 Tavotto 自动找。",
     # 建议待办（ADR 0214 第 3 期）

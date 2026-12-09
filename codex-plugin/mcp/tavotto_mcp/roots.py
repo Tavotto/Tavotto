@@ -452,6 +452,11 @@ class RootAuthority:
                 "no_response",
             }
 
+    def client_elicitation(self) -> bool:
+        """宿主在 initialize 里声明了 ``elicitation`` 能力（数据出图的选择题据此决定弹框还是交给 Agent 转问，ADR 0236 §四）。"""
+        with self._lock:
+            return self._client_elicitation
+
     def user_binding_candidate(self, target: Any) -> str | None:
         """返回可展示给用户确认的精确目录；不能安全确认就返回 ``None``。
 

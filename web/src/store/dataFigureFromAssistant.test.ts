@@ -1,0 +1,54 @@
+/**
+ * `openFromAssistant`（ADR 0236 第 3b 期）：助手面板「在数据页打开」。判据的主语是**发出去的出候选请求**：
+ * 表是交来的那张、`answers` 里只有 `x` / `y` / `group`（用户在助手里说的话、由引擎按词选定的列）；确认题（`design` / `error` / `purpose`）
+ * 塞进来也一个字都不发；同时打开左栏数据抽屉、开草稿标签。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { aiDataFigureDiscard, aiDataFigurePropose, aiDataOverview, aiDataUnderstanding, type AiDataProposeResponse } from '@/lib/api'
+import { resetCommitQueue } from '@/lib/dataCommitQueue'
+import { setCurrentProjectId } from '@/lib/session'
+import { configureDataFigureHost, useDataFigureStore } from './dataFigureStore'
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  aiDataFilesAll: vi.fn(async () => ({ entries: [], truncated: false })),
+  aiDataOverview: vi.fn(),
+  aiDataFigurePropose: vi.fn(),
+  aiDataFigureCommit: vi.fn(),
+  aiDataFigureDiscard: vi.fn(async () => ({ ok: true })),
+  aiDataUnderstanding: vi.fn(),
+}))
+const propose = vi.mocked(aiDataFigurePropose)
+const overview = vi.mocked(aiDataOverview)
+const st = () => useDataFigureStore.getState()
+const flush = () => new Promise((r) => setTimeout(r, 0))
+const cands = { kind: 'candidates', session: 'S1', dropped: [], render: 'lazy', header_row: 1, defaults: [], mixed_cells: [], items: [],
+  roles: { x: null, y: ['value_mV'], group: 'group', facet: null, unit: null, options: {} } } as unknown as AiDataProposeResponse
+
+beforeEach(() => {
+  resetCommitQueue()
+  propose.mockReset()
+  propose.mockResolvedValue(cands)
+  overview.mockReset()
+  overview.mockResolvedValue({ path: 'data/b.csv', sheet: null, status: 'ok', code: null, delimiter: 'comma', header_row: 1, rows: 3, columns: 2, layout: null, fields: [{ name: 'value_mV', kind: 'numeric', numeric: 3, text: 0, empty: 0, nan: 0, id_like: false }], preview_rows: [], truncated: false, lead_lines: [], raw_lines: [] } as never)
+  vi.mocked(aiDataFigureDiscard).mockResolvedValue({ ok: true } as never)
+  vi.mocked(aiDataUnderstanding).mockReset()
+  setCurrentProjectId('pa')
+  st().clear()
+})
+
+describe('openFromAssistant', () => {
+  it('按交来的表出候选；answers 只有 x / y / group，确认题塞进来也不发；打开数据抽屉与草稿标签', async () => {
+    const openDrawer = vi.fn()
+    configureDataFigureHost({ openDrawer, openScript: async () => {}, projectWritable: () => true, activeCanvasId: () => null, notify: () => {}, dismissAddedNote: () => {} })
+    st().openFromAssistant({ path: 'data/b.csv', sheet: null }, { y: 'value_mV', group: 'group', x: 'none', design: 'paired', error: 'sem', purpose: 'compare' })
+    for (let i = 0; i < 4; i++) await flush()
+    expect(openDrawer).toHaveBeenCalled()
+    expect(st().draftOpen && st().draftActive).toBe(true)
+    expect(st().selected).toEqual({ path: 'data/b.csv', sheet: null })
+    expect(propose).toHaveBeenCalled()
+    const body = propose.mock.calls.at(-1)![0]
+    expect(body.table).toBe('data/b.csv')
+    expect(body.answers).toEqual({ y: 'value_mV', group: 'group', x: 'none' })
+  })
+})

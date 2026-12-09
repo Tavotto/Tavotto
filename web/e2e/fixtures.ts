@@ -17,11 +17,11 @@ const REPO = path.resolve(import.meta.dirname, '..', '..')
  * 本地跑之前记得 `python scripts/build_frontend.py`：包内 `src/tavotto/web/`
  * 优先于 `web/dist`，只跑 `pnpm build` 的话测的还是上一次的界面。
  */
-function launchCommand(offline = false, planModel?: string): { cmd: string; args: string[] } {
+function launchCommand(offline = false, planModel?: string, dataChatModel = false): { cmd: string; args: string[] } {
   const exe = process.env.TAVOTTO_EXE
   // 离线入口是 Python 脚本：打包产物（.exe）没有它，调用方必须自己 skip（见 import-origin.spec.ts）
   // 假模型入口是 Python 脚本：打包产物（.exe）没有它，用到的用例只在源码形态下跑
-  if (exe && !offline && !planModel) return { cmd: exe, args: [] }
+  if (exe && !offline && !planModel && !dataChatModel) return { cmd: exe, args: [] }
   const py = process.env.TAVOTTO_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python')
   return {
     cmd: py,
@@ -29,7 +29,9 @@ function launchCommand(offline = false, planModel?: string): { cmd: string; args
       ? [path.join(REPO, 'tests', 'support', 'e2e_offline_app.py')]
       : planModel
         ? [path.join(REPO, 'tests', 'support', 'e2e_change_plan_app.py')]
-        : ['-m', 'tavotto'],
+        : dataChatModel
+          ? [path.join(REPO, 'tests', 'support', 'e2e_data_chat_app.py')]
+          : ['-m', 'tavotto'],
   }
 }
 
@@ -69,6 +71,11 @@ export interface AppOptions {
    * 的补丁，见该文件）。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
   offline?: boolean
+  /**
+   * 用 `tests/support/e2e_data_chat_app.py` 起：助手「从数据出图」的会话换成按规则回话的假模型（e2e 绝不真调模型），规则见该文件。
+   * 只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
+   */
+  dataChatModel?: boolean
   /**
    * 开着会话认证起（默认关，见下面 `TAVOTTO_INSECURE_NO_AUTH`）：用例用 `RunningApp.loginURL`（带 `#dnonce=`）进页面换 cookie。
    * 只有「要页面 cookie 才给」的能力需要它（浏览器模式下的「允许并运行」= 用户点一次才换 native，ADR 0127 修订 2026-10-30）。
@@ -146,7 +153,7 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
   }
 
   const port = opts.port ?? (await freePort())
-  const { cmd, args } = launchCommand(opts.offline, opts.planModel)
+  const { cmd, args } = launchCommand(opts.offline, opts.planModel, opts.dataChatModel)
   const proc = spawn(
     cmd,
     [...args, '--port', String(port), '--no-browser',

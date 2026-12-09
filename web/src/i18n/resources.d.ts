@@ -480,19 +480,50 @@ export default interface Resources {
       "copy": "复制代码",
       "plain": "代码"
     },
-    "dataFigure": {
-      "cancel": "取消",
-      "empty": "项目里没有 CSV 数据文件",
-      "fileLabel": "数据文件",
-      "filePlaceholder": "选择 CSV 文件",
-      "generate": "生成",
-      "instructionLabel": "想画什么",
-      "instructionPlaceholder": "例如：画 y 随 x 的变化",
-      "loadFailed": "没能读取数据文件列表",
-      "open": "从数据出图",
-      "title": "从数据出图",
-      "truncated": "文件太多，只列出前一部分",
-      "unconfirmedHint": "上一次的结果还没确认，请先在对话里查询结果。"
+    "dataChat": {
+      "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
+      "cancel": "停止",
+      "cancelled": "已停止。",
+      "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
+      "end": "结束",
+      "error": {
+        "data_chat_busy": "同时进行的太多了，等一会儿再试。",
+        "data_chat_input_invalid": "这句话太长了，请缩短一些。",
+        "data_chat_no_connection": "还没有可用的 AI：在设置里连接一个，或在数据页打开「用 AI 分析」。",
+        "data_chat_rounds_exhausted": "这段对话已经很长了，点「新对话」重新开始。",
+        "other": "没发出去，再试一次。"
+      },
+      "fileSheet": "{{path}}（工作表 {{sheet}}）",
+      "inputLabel": "想从数据里看到什么",
+      "mentionEmpty": "没有匹配的数据文件",
+      "mentionLabel": "数据文件",
+      "mentionLoading": "正在读取数据文件…",
+      "open": "在数据页打开",
+      "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
+      "privacy": "AI 只看到文件名、列名和列的类型，看不到表里的数值。",
+      "privacyCli": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容通过你已登录的订阅账号发给对应的模型服务商。使用 GPT 订阅时，它还可能读取本机其他文件。",
+      "privacyHosted": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容经 Tavotto Agent 的转发服务发给模型服务商，转发服务不保存。",
+      "reason": {
+        "auth": "连接的 AI 登录已失效，请在设置里重新连接。",
+        "budget": "这一轮用时太长，已停下。换个说法再试。",
+        "internal": "没能完成，再试一次。",
+        "network": "连不上 AI，检查网络后再试一次。",
+        "no_options": "没找到能画的表，换个说法或点名文件和列。",
+        "quota": "AI 额度用完了，稍后再试或换一个连接。"
+      },
+      "recommended": "推荐：{{kind}}（共 {{count}} 种画法）",
+      "reroute": {
+        "toData": "想从数据出新图？",
+        "toEdit": "想改当前这张图？",
+        "toEditSelection": "想改选中的对象？"
+      },
+      "role": {
+        "group": "按 {{column}} 分组",
+        "x": "横轴 {{column}}",
+        "y": "纵轴 {{column}}"
+      },
+      "running": "正在看数据…",
+      "title": "从数据出图"
     },
     "dataFigureV2": {
       "ai": {
