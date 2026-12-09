@@ -1188,3 +1188,25 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
    （本机 matplotlib 字体清单实测有）；Windows `Microsoft JhengHei` / `Yu Gothic` / `Malgun Gothic`（Microsoft 的 Windows 10 / 11 字体清单都有，
    learn.microsoft.com/typography/fonts/windows_11_font_list；个别版本放在按需安装包里，没装就不进链）；Linux `Noto Sans SC` / `Noto Serif SC`（用户自己装了 Google 的版本，系统字体优先于随包的）。
    这让日文、韩文、繁体在装了系统字体的机器上也能被回退链接住（随包子集没有韩文）。看护 `tests/test_cjk_bundled_fonts.py`、`web` 的 `dataGlyphGap.test.tsx` / `dataFigureStore.test.ts`。
+
+## 修订（2026-12-09）：宽表不被「个体 × 时间」误判；几乎每个 x 只有一个值时不画误差带（`ai_data_figure.DESIGN_BLOCK_SHARED` / `_blocks_share_values`、`ai_data_recipe.band_n_small` / `MIN_BAND_REPLICATED_SHARE`）
+
+**起因**：评审时一份宽表 `time_h, ctrl, drugA, drugB`（13 行）导入后，自动推荐成 `x=drugA, y=drugB` 的「均值线 + 误差带」，依据句是「横轴有 12 个不同取值；11 处只有 1 个数值，算不出误差带」。
+根因两处：① drugA 中途回落一次（2.00 → 1.00）、1.00 恰好出现两次，2026-11-27 修订里 `block` 的「整列不同取值个数 < 行数」被这一个巧合重复满足，整列被判 `block`（个体 × 时间），宽表约定因此让位、
+横轴落到 drugA；② 没有任何规则拒绝「几乎每个 x 只有一个值」的均值 ± SD 带。本次只**收紧**判据，不加「不单调就是测量值」一类启发式（2026-11-22 修订）、不看列名（2026-11-27 修订 §1）。
+
+1. **`block` 要求块间共享同一套取值**（`adf._blocks_share_values`，只在 `_ordered_kind` 里调，大表与小表同一处）：除第一块外，每个够长（≥ `DESIGN_BLOCK_MIN_LEN`）的块里，**至少 `DESIGN_BLOCK_SHARED` = 0.5 的不同取值在别的块里也出现过**
+   （「别的块」= 其余各块取值的并集）。比例**恰好等于**阈值算过，低于不算。这一条取代原来的「整列不同取值个数 < 行数」（共享 ≥ 一半蕴含有重复）。
+   各个个体测同一套时间点（ChickWeight 的 `Time`，个别个体少测几次）共享 100%，仍是 `block`；测量列回落后只重复起点那一个值（共享 1 / n，n ≥ 3）不再是。
+   阈值取 0.5 的理由：真实的个体 × 时间设计共享接近 100%，巧合重复在 n ≥ 3 个不同取值的块里最多撞上一两个值；0.5 在两者之间留足余量，也不需要按数据集调。
+   **已知局限**：只在三个值之间循环的测量列（`1.00 / 1.01 / 1.02` 反复）每一块共享 100%，取值结构与「每个个体同一套时间点」完全相同，单列上分不开，仍判 `block`——与 11-27 §1 第 6 点同一类局限，
+   不靠列名 / 单调去分（那是被明文禁止的启发式）。
+2. **新拒绝码 `band_n_small`**（`REJECTIONS` / `ERROR_CODES`，通用、属 `VALUE_RULES`；前端 `errors.json` 中英各一句；`ai_prompt_pack` 由表渲染，不另抄）：配方里有带汇总方式（`summary` ≠ none）的 `band` / `errorbar` 层时，
+   按（类别 / 数值横轴取值 × 分组 × 分面）数每个横轴位置里纵轴有值的个数，**有 `MIN_N_BAND` = 2 个以上值的位置占比低于 `MIN_BAND_REPLICATED_SHARE` = 0.5 就拒**（恰好 0.5 算过；没有横轴时整张图算一个位置）。
+   理由：n = 1 的位置没有误差，一条几乎处处 n = 1 的「均值 ± SD 带」读者会当成有统计意义。拒绝后同组 `line_band` 不合格，趋势组回到 `line_points` 或关系图 `scatter_fit`。
+   没给 `values` 时列在 `unchecked`（`_relevant_value_rules`），不假装判过。现成误差列（`err`）的路径不受影响（它另有 `error_cells_not_unique`）。
+3. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 前后逐字相同（规则单臂 52 条 63%）；`--suite recommend` 规则第一名对 30 → 32 / 41，
+   由错变对 RC-P04B、RC-N03（都是「两个数值列、无序」被 `line_band` 抢首位），没有一条由对变错；forbidden 被标推荐 3 → 1 条。
+4. **看护**：`tests/test_ai_data_design_measure.py`（回落重复不是 `block`、ChickWeight 式 `Time` 仍是、阈值边界 0.5）、`tests/test_ai_data_recipe.py`（`band_n_small` 正常 / 边界 / 错误 / 判不了四类）、
+   `tests/test_ai_data_wide_series.py`（干净宽表与巧合重复宽表结果相同、每条线 13 个点、带被拒后首选回到散点加拟合线）、`tests/test_ai_data_propose.py`（真 app 懒模式 `roles.x == 'time_h'`）、`tests/test_error_codes.py`。
+5. **没做**（评审另列、需另行裁决）：「读懂数据」不推翻宽表约定（F3）、宽表多于 3 列的默认（F4）、等距网格 / 列名加分的横轴打分与 `x_basis`（F5，会改变 11-22 / 11-27 的既定原则）。

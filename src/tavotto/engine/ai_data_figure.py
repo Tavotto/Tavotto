@@ -3383,6 +3383,9 @@ DESIGN_BLOCK_LONG_SHARE = 0.9
 DESIGN_BLOCK_MIN_DISTINCT = 3
 #: `block`：够长的块里，从同一个值起头的块要占这个比例以上（每个个体都从时间 0 起；一个测量值（体重）逐个体随时间增长，起点各不相同）
 DESIGN_BLOCK_SAME_START = 0.8
+#: `block`：除第一块外，每个够长的块里至少这个比例的不同取值也在别的块里出现过（各个个体测的是同一套时间点；一个测量值只会巧合地撞上一两个值，起点那个 1.00 回落后再出现一次不算）。
+#: 比例恰好等于它算过（边界归 block），低于它不是（ADR 0178 修订 2026-12-09）
+DESIGN_BLOCK_SHARED = 0.5
 
 
 def _same_start(blocks: list[list[float]]) -> bool:
@@ -3397,7 +3400,7 @@ def design_kind(values: list[float]) -> str | None:
 
     * `block`：把整列按「下降处」切成块（相邻两行后一个更小就另起一块，所以块内按行不减、允许同一个取值重复几行）：至少 2 块、够长的块（`DESIGN_BLOCK_MIN_LEN` 行以上）里的行占整列
       `DESIGN_BLOCK_LONG_SHARE` 以上、每个够长的块至少 `DESIGN_BLOCK_MIN_DISTINCT` 个不同取值、**同一个起点值**的块占够长的块的 `DESIGN_BLOCK_SAME_START` 以上
-      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数（块与块之间取值重复出现——各个个体的同一套时间点）。
+      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数、**且除第一块外每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值在别的块里也出现**（块与块之间共享同一套取值——各个个体的同一套时间点；只有起点那一个值重复不算）。
     * `levels`：不同取值 2–`DESIGN_MAX_LEVELS` 个、平均每个取值至少对应 `DESIGN_LEVEL_AVG_REPEATS` 行、每个取值至少出现 `DESIGN_LEVEL_MIN_REPEATS` 次（几个剂量 / 时间点各做若干次）。
     * `monotone_levels`：满足 `levels` 且整列按行不减（按组排好序的编号 / 剂量）。
 
@@ -3437,9 +3440,26 @@ def _ordered_kind(values: list[float]) -> str | None:
         and sum(len(b) for b in long_blocks) >= DESIGN_BLOCK_LONG_SHARE * n
         and all(len(set(b)) >= DESIGN_BLOCK_MIN_DISTINCT for b in long_blocks)
         and _same_start(long_blocks)
+        and _blocks_share_values(blocks)
     ):
         return "block"
     return None
+
+
+def _blocks_share_values(blocks: list[list[float]]) -> bool:
+    """`block` 的「块间共享同一套取值」：除第一块外，每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值，在**别的块**里也出现过。
+    只有一个值重复（回落后又从同一个起点值起头）不够——那是测量值的巧合，不是各个个体的同一套时间点。"""
+    for i, b in enumerate(blocks):
+        if i == 0 or len(b) < DESIGN_BLOCK_MIN_LEN:
+            continue
+        mine = set(b)
+        others: set[float] = set()
+        for j, o in enumerate(blocks):
+            if j != i:
+                others.update(o)
+        if len(mine & others) < DESIGN_BLOCK_SHARED * len(mine):
+            return False
+    return True
 
 
 def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:

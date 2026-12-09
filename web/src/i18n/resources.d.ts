@@ -5020,6 +5020,7 @@ export default interface Resources {
       "bad_request": "导出请求格式有误，请刷新页面后重试。",
       "bad_scope": "无法识别导出范围：{{value}}。",
       "bad_validation": "检查设置格式有误，请刷新页面后重试。",
+      "band_n_small": "误差带和误差线要求至少一半的位置有 2 个以上的值；几乎每个位置只有一个值，算不出误差，不画。",
       "bar_baseline_invalid": "柱状图的数值不能为负，坐标轴也必须从 0 开始、不能用对数轴。",
       "bar_before_raw_points": "能画出原始点的时候，只有柱和误差棒的图不排在前面。",
       "bar_needs_summary": "柱的每个位置只能对应一个值，有多行数据时要选均值或中位数。",

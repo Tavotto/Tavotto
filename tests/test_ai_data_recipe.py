@@ -527,6 +527,70 @@ def test_values_mismatching_the_profile_table_are_a_programming_error(profile, f
         R.validate_recipe(profile, r, confirmed=NONE, values=vals(folder, "small.csv"))
 
 
+def _band_recipe(table: str, mark: str = "band") -> R.FigureRecipe:
+    return rec(table, "trend", [("line", "mean_sd"), (mark, "mean_sd", "overlay")], ["y"], x="x")
+
+
+def _x_counts(tmp: Path, counts: list[int]) -> tuple[adf.FolderProfile, Path]:
+    """第 i 个横轴位置有 counts[i] 个值。"""
+    rows = [["x", "y"]]
+    for i, c in enumerate(counts, 1):
+        rows += [[i, i + 0.1 * j] for j in range(c)]
+    _write(tmp, "bands.csv", rows)
+    return adf.profile_folder(tmp), tmp
+
+
+def test_band_n_small_passes_when_every_x_has_replicates(tmp_path):
+    p, f = _x_counts(tmp_path, [3, 3, 3, 3])
+    assert "band_n_small" not in codes(check(p, f, _band_recipe("bands.csv")))
+    assert "band_n_small" not in codes(check(p, f, _band_recipe("bands.csv", "errorbar")))
+
+
+def test_band_n_small_boundary_is_half_of_the_positions(tmp_path):
+    """恰好一半的位置有 `MIN_N_BAND` 个以上的值 = 不拒；再少一个位置就拒。"""
+    assert R.MIN_BAND_REPLICATED_SHARE == 0.5 and R.MIN_N_BAND == 2
+    p, f = _x_counts(tmp_path, [2, 2, 1, 1])
+    assert "band_n_small" not in codes(check(p, f, _band_recipe("bands.csv")))
+    p, f = _x_counts(tmp_path, [2, 1, 1, 1])
+    assert "band_n_small" in codes(check(p, f, _band_recipe("bands.csv")))
+
+
+def test_band_n_small_rejects_a_band_drawn_over_single_values(profile, folder):
+    r = rec(
+        "wide.csv",
+        "trend",
+        [("line", "mean_sd"), ("band", "mean_sd", "overlay")],
+        ["flow"],
+        x="time_s",
+    )
+    assert "band_n_small" in codes(check(profile, folder, r))  # 每个时间点只有 1 个值
+    r = rec("wide.csv", "trend", [("errorbar", "mean_sem")], ["flow"], x="time_s")
+    assert "band_n_small" in codes(check(profile, folder, r))
+    # 不带汇总的折线 / 点不判它
+    r = rec("wide.csv", "trend", ["line", "points"], ["flow"], x="time_s")
+    assert "band_n_small" not in codes(check(profile, folder, r))
+
+
+def test_band_n_small_is_unchecked_without_values(profile, folder):
+    r = rec(
+        "rep.csv", "trend", [("line", "mean_sd"), ("band", "mean_sd", "overlay")], ["y"], x="time"
+    )
+    assert "band_n_small" not in codes(
+        R.validate_recipe(profile, r, confirmed=NONE)
+    )  # 没给取值：不判
+    c = fam(R.eligible(entry(profile, "rep.csv"), R.Confirmed("repeated", "subject")), "trend")
+    assert "band_n_small" in c.unchecked  # 列在「没判」里，不假装判过
+    c = fam(
+        R.eligible(
+            entry(profile, "rep.csv"),
+            R.Confirmed("repeated", "subject"),
+            values=vals(folder, "rep.csv"),
+        ),
+        "trend",
+    )
+    assert "band_n_small" not in c.unchecked
+
+
 def test_hist_density_and_fit_line_need_enough_points(profile, folder):
     r = rec("long.csv", "distribution", ["hist"], ["response"], group="condition")
     assert "hist_density_n_small" in codes(check(profile, folder, r))  # 每组 6 < 10

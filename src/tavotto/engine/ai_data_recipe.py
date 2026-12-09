@@ -35,6 +35,11 @@ MIN_N_HIST = 10
 MIN_N_FIT = 6
 #: 趋势至少要有几个不同的 x
 MIN_X_TREND = 3
+#: 误差带 / 误差线按「均值 ± 误差」汇总时，一个横轴位置至少几个值才算得出误差（n=1 的位置没有误差）
+MIN_N_BAND = 2
+#: 误差带 / 误差线：横轴位置里有 `MIN_N_BAND` 个值以上的比例至少这么多；低于它（几乎每个 x 只有一个值）就拒——那条「带」多半是对一条没有重复的线硬画的。
+#: 比例恰好等于它算过（ADR 0178 修订 2026-12-09）
+MIN_BAND_REPLICATED_SHARE = 0.5
 #: 整张表至少要有几行数据才直接出备选（G-068：少于 3 个点先建议文字 / 表格）；用户确认「仍要画」（`picks.few_points == "draw"`）就不拦
 MIN_POINTS = 3
 #: 分面最多几格
@@ -178,6 +183,8 @@ MARKS = tuple(MARK_RULES)
 RAW_MARKS = frozenset(m for m, r in MARK_RULES.items() if r.raw)
 #: 汇总线型图元：`summary` 为 none 就是逐点连线（要确认个体才许）
 POINTWISE_LINES = frozenset({"line", "step"})
+#: 带汇总方式的「误差」类图元（`band_n_small` 判它们）
+BAND_MARKS = frozenset({"band", "errorbar"})
 BAR_MARKS = frozenset({"bar", "stacked_bar"})
 BOX_MARKS = frozenset({"box", "violin"})
 HIST_MARKS = frozenset({"hist", "density"})
@@ -204,6 +211,7 @@ REJECTIONS: dict[str, str] = {
     "box_violin_n_small": f"每组少于 {MIN_N_BOX} 个值时不画箱线和小提琴，改画原始点。",
     "hist_density_n_small": f"每组少于 {MIN_N_HIST} 个值时不画直方图和核密度，改画原始点或 ECDF。",
     "fit_line_n_small": f"每组点少于 {MIN_N_FIT} 个时不画拟合线。",
+    "band_n_small": f"误差带和误差线要求至少一半的横轴位置有 {MIN_N_BAND} 个以上的值；几乎每个位置只有一个值时算不出误差，改画原始点或折线。",
     "bar_baseline_invalid": "柱和堆叠柱要求数值不为负、坐标轴含 0，不许用对数轴。",
     "bar_needs_summary": "柱的每个位置只能对应一个值；一个位置有多行数据时要写明按均值还是中位数汇总。",
     "line_duplicate_x_unconfirmed": "同一个 x 有多个值、又没有确认的个体编号时，不许逐点连线，只许画汇总线加误差带。",
@@ -259,6 +267,7 @@ VALUE_RULES = frozenset(
         "box_violin_n_small",
         "hist_density_n_small",
         "fit_line_n_small",
+        "band_n_small",
         "bar_baseline_invalid",
         "bar_needs_summary",
         "line_duplicate_x_unconfirmed",
@@ -1279,6 +1288,24 @@ def _value_problems(
         n = _count_by(v, v.keys([r.group, r.facet]), y0)
         if n and min(n.values()) < MIN_N_HIST:
             P.append(Problem("hist_density_n_small", "layers", f"min_n={min(n.values())}"))
+    if any(layer.mark in BAND_MARKS and layer.summary != SUMMARY_NONE for layer in r.layers):
+        # 每个横轴位置（类别 / 数值横轴取值 × 分组 × 分面）里纵轴有值的个数；没有横轴时整张图算一个位置
+        if xcat is not None or r.x is None:
+            pos = list(zip(cell_keys, v.nums(y0)))
+        else:
+            pos = [
+                ((g, xv), yv)
+                for g, xv, yv in zip(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(y0))
+                if xv is not None
+            ]
+        per_pos: dict[tuple, int] = {}
+        for k, yv in pos:
+            if yv is not None:
+                per_pos[k] = per_pos.get(k, 0) + 1
+        if per_pos:
+            share = sum(1 for c in per_pos.values() if c >= MIN_N_BAND) / len(per_pos)
+            if share < MIN_BAND_REPLICATED_SHARE:
+                P.append(Problem("band_n_small", "layers", f"replicated={share:.2f}"))
     if "fit_line" in marks and r.x is not None:
         xs = v.nums(r.x)
         gk = v.keys([r.group, r.facet])
@@ -1960,6 +1987,8 @@ def _relevant_value_rules(spec: FamilySpec) -> set[str]:
         rel |= {"bar_baseline_invalid", "bar_needs_summary"}
     if m & POINTWISE_LINES:
         rel.add("line_duplicate_x_unconfirmed")
+    if m & BAND_MARKS:
+        rel.add("band_n_small")
     return rel
 
 
