@@ -516,6 +516,45 @@ describe('没画好的图与位图', () => {
   })
 })
 
+describe('认不出数据系列的图：整张不上色并说明（ADR 0210 修订 2026-12-09）', () => {
+  /** seaborn 小提琴：主体 fill 没人认领，内部三条线被引擎判成装饰线 */
+  const violin = (): Manifest => {
+    const m = noLabel(manifest(['x', 'y', 'z']))
+    m.elements = m.elements.map((e) => (e.role === 'line' ? ({ ...e, palette_series: false } as ManifestElement) : e))
+    return { ...m, palette_unclaimed: 3 } as Manifest
+  }
+
+  it('小提琴面板一格颜色都不写；别的图照常上色；界面说一句', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    addPanels({ ...panel('V') })
+    seedExactRender(panelOf('V'), violin())
+    const r = applyPaletteScheme('okabe-ito')
+    expect(r?.written).toBe(4) // A、B 各两条有名字的系列；V 一条都不写
+    expect(panelOf('V').overrides).toEqual([])
+    expect(canvasPaletteState(s().doc).unidentifiedPanels).toBe(1)
+    await mount(<CanvasPaletteSection />)
+    expect(q('[data-palette-notes]')?.textContent ?? '').toContain('有 1 张图无法确定数据系列，配色未应用于这些图。')
+  })
+
+  it('预览与写入走同一份计划：小提琴面板不进预览；样式的配色循环也不碰它', async () => {
+    await seed()
+    addPanels({ ...panel('V') })
+    seedExactRender(panelOf('V'), violin())
+    expect(planPaletteSchemePreview('okabe-ito').map((e) => e.panelId).sort()).toEqual(['A', 'B'])
+    const preset = { name: 'p', element: {}, palette: ['#111111', '#222222'] }
+    expect(planStyle(preset, [panelOf('V')], () => violin(), s().doc, false).panels[0].patches).toEqual([])
+  })
+
+  it('旧后端（没有两个字段）的图照旧：每条线都是系列', async () => {
+    await seed()
+    addPanels({ ...panel('V') })
+    seedExactRender(panelOf('V'), noLabel(manifest(['x', 'y', 'z'])))
+    expect(canvasPaletteState(s().doc).unidentifiedPanels).toBe(0)
+    expect(applyPaletteScheme('okabe-ito')?.written).toBe(7)
+  })
+})
+
 describe('后来才画好的图自动补色', () => {
   it('manifest 就绪后按当前方案补一次；不重复写、可撤销、撤销后不再补回；手改的不覆盖', async () => {
     await seed()

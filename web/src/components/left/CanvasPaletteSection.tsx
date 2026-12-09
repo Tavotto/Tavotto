@@ -260,7 +260,12 @@ export function CanvasPaletteSection() {
           <Verdict r={current} groups={state.groups} />
         </div>
       )}
-      <PaletteNotes pending={state.pendingPanels} raster={state.rasterPanels} last={last} />
+      <PaletteNotes
+        pending={state.pendingPanels}
+        raster={state.rasterPanels}
+        unidentified={state.unidentifiedPanels}
+        last={last}
+      />
       <div className="mt-2">
         <Row label={pp('vision')}>
           <Select
@@ -336,15 +341,18 @@ function GroupRow({
 function PaletteNotes({
   pending,
   raster,
+  unidentified,
   last,
 }: {
   pending: number
   raster: number
+  unidentified: number
   last: PaletteApplyResult | null
 }) {
   const lines = [
     pending > 0 ? pp('pending', { count: pending }) : null,
     raster > 0 ? pp('raster', { count: raster }) : null,
+    unidentified > 0 ? pp('unidentified', { count: unidentified }) : null,
     last && last.skipped > 0 ? pp('skipped', { count: last.skipped }) : null,
     last && last.uncolored > 0 ? pp('uncolored', { count: last.uncolored }) : null,
   ].filter((x): x is string => !!x)

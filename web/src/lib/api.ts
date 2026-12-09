@@ -3718,6 +3718,11 @@ export interface ManifestElement {
    * 就是同一面板里这条已画系列）。不是 `legend_entry.source_gid`（0034 的编辑绑定，可能按样式 / 标签猜出来）。
    */
   legend_style_source?: string
+  /**
+   * `false` = 装饰线（小提琴 / 箱线图里没有名字、成群出现的须线 / 箱体 / 中位数点），不是数据系列：配色与样式的配色循环跳过它
+   * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
+   */
+  palette_series?: boolean
 }
 
 export interface LegendStyleMismatch {
@@ -3813,6 +3818,11 @@ export interface Manifest {
    * `TAVOTTO_NO_FIGURE_RELATIONS=1` 下也不发——缺席 = 不判。
    */
   relations?: FigureRelations
+  /**
+   * 有面、没做颜色映射、又不在配色名单里的数据型 `fill` 的个数（小提琴主体、`fill_between` 的带）。只在 > 0 时出现，老引擎不发。
+   * 配色据此判断「认不出数据系列」：有它、而剩下的系列候选全是装饰线或为空时，整张面板不上色并说明。
+   */
+  palette_unclaimed?: number
   /**
    * 这台机器上 matplotlib 认得的全部字体族（引擎 `installed_font_families()`），
    * 排好序、每一个都画得出来。**整份 manifest 只发一次**——逐条塞进每个文字

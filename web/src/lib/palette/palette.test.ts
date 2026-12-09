@@ -19,6 +19,7 @@ import {
   reconcile,
   setNeutral,
   setScheme,
+  unidentifiedPanelIds,
 } from './colorKeys'
 import { planPalette } from './plan'
 import { colorForSlot, evaluate, initialScheme, rankPalettes } from './rank'
@@ -151,6 +152,51 @@ describe('色键表', () => {
     const t2 = setScheme(t, 'okabe-ito')
     expect(t2.keys).toBe(t.keys)
     expect(t2.scheme).toBe('okabe-ito')
+  })
+})
+
+/** 复刻 seaborn 小提琴：主体是 `fill`（不在配色名单里），内部须线 / 箱体 / 中位数点是无名 `line`，引擎判成装饰线 */
+const decor = (gid: string): ManifestElement => ({ ...series(gid, null), palette_series: false }) as ManifestElement
+const violinManifest = (unclaimed = 3): Manifest => ({
+  ...manifestOf([
+    { gid: 'axes_0.fill_0', role: 'fill', label: 'f', bbox: [0, 0, 1, 1], editable: [], draggable: false } as unknown as ManifestElement,
+    decor('axes_0.lines_0'),
+    decor('axes_0.lines_1'),
+    decor('axes_0.lines_2'),
+  ]),
+  ...(unclaimed ? { palette_unclaimed: unclaimed } : {}),
+})
+
+describe('装饰线不是系列（ADR 0210 修订 2026-12-09：小提琴不被改坏）', () => {
+  it('collectSeries 跳过 palette_series=false；字段缺席或为 true 的照旧是系列', () => {
+    const m = manifestOf([series('axes_0.lines_0', 'A'), decor('axes_0.lines_1'), { ...series('axes_0.lines_2', 'B'), palette_series: true } as ManifestElement])
+    const got = collectSeries([panel('A')], () => m)
+    expect(got.map((s) => s.gid)).toEqual(['axes_0.lines_0', 'axes_0.lines_2'])
+  })
+
+  it('字段缺席（旧后端）时与过去逐字相同：每一条 line 都是系列', () => {
+    const m = manifestOf([series('axes_0.lines_0', null), series('axes_0.lines_1', null), series('axes_0.lines_2', null)])
+    expect(collectSeries([panel('A')], () => m).map((s) => s.gid)).toEqual(['axes_0.lines_0', 'axes_0.lines_1', 'axes_0.lines_2'])
+  })
+
+  it('整张小提琴面板不写任何颜色，并被计入「认不出数据系列」', () => {
+    const pV = panel('V')
+    const pL = panel('L')
+    const ms: Record<string, Manifest> = { V: violinManifest(), L: manifestOf([series('axes_0.lines_0', 'Control')]) }
+    const m = (p: PanelObject) => ms[p.id]
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([pV, pL], m))
+    const plan = planPalette(rec.table, paletteById(DEFAULT_SCHEME)!, rec.groups, [pV, pL], undefined, undefined, rec.unlabeled)
+    expect(plan.panels.map((p) => p.panel.id)).toEqual(['L'])
+    expect(unidentifiedPanelIds([pV, pL], m)).toEqual(['V'])
+  })
+
+  it('有数据型的面、却还有真系列的面板不算「认不出」（误差带 + 有名曲线）', () => {
+    const m = { ...manifestOf([series('axes_0.lines_0', 'mean')]), palette_unclaimed: 1 } as Manifest
+    expect(unidentifiedPanelIds([panel('A')], () => m)).toEqual([])
+  })
+
+  it('没有 palette_unclaimed（旧后端或没有数据型的面）永远不报', () => {
+    expect(unidentifiedPanelIds([panel('A')], () => violinManifest(0))).toEqual([])
   })
 })
 
