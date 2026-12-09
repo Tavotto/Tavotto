@@ -57,13 +57,6 @@ Decide from the meaning of the message. Naming a data file alone does not mean "
 If a question from the data assistant is pending and the message reads like an answer to it, choose "data".
 Reply with one JSON object only: {"route": "edit"} or {"route": "data"}."""
 
-SCHEMA = {
-    "type": "object",
-    "properties": {"route": {"type": "string", "enum": list(ROUTES)}},
-    "required": ["route"],
-    "additionalProperties": False,
-}
-
 
 class RouteError(Exception):
     def __init__(self, code: str, status: int = 400):
@@ -173,7 +166,8 @@ def judge(project_root: Path, args: dict, *, call=None, conn_resolver=None) -> V
     """问一次模型这句话去哪。**永不抛**：失败回 `Verdict(args["fallback"], "rule", 原因)`。`call` / `conn_resolver` 只给测试注入。"""
     fallback = args["fallback"]
     try:
-        conn = (conn_resolver or (lambda: prep.resolve_connection(refresh=True)))()
+        # 不联网刷新（与「读懂数据」的 `auto` 一样）：这是请求线程里的同步调用，刷新不在时限里；令牌真过期了请求得到 `auth`，按规则发
+        conn = (conn_resolver or (lambda: prep.resolve_connection(refresh=False)))()
         if conn is None:
             return Verdict(fallback, "rule", "no_connection")
         user = build_user(
@@ -192,7 +186,7 @@ def judge(project_root: Path, args: dict, *, call=None, conn_resolver=None) -> V
             limits=CLI_LIMITS if cli else LIMITS,
             conn=conn,
             effort="low",
-            schema=SCHEMA,
+            # 不带 `schema`：订阅 CLI 路径上严格 schema 未实测（`call_structured` 文档），闭集由 `validate` 把关
             kind=HOSTED_KIND,
         )
         if not res.ok or not res.value:

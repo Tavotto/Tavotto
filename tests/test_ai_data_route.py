@@ -71,10 +71,9 @@ def test_model_verdict_is_used(with_script, answer):
     v = route.judge(with_script, _args(), call=call, conn_resolver=lambda: {"kind": "key"})
     assert (v.route, v.via, v.reason) == (answer, "model", "")
     kw = call.calls[0]
-    assert kw["kind"] == "data_roles" and kw["schema"]["properties"]["route"]["enum"] == [
-        "edit",
-        "data",
-    ]
+    assert kw["kind"] == "data_roles" and kw["effort"] == "low"
+    assert "schema" not in kw, "订阅 CLI 上严格 schema 未实测：闭集只靠 validate"
+    assert kw["validate"] is route.validate
     assert kw["limits"] is route.LIMITS
 
 
