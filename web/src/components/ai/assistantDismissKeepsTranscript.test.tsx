@@ -51,7 +51,13 @@ const session = (): AiSession => ({
 
 let root: Root
 let host: HTMLDivElement
-const q = (sel: string) => host.querySelector<HTMLElement>(sel)
+/** 单例目标：恰好一个才返回（0 个或多个都直接红），不「取第一个匹配」 */
+const one = (sel: string, within: ParentNode = host): HTMLElement => {
+  const all = within.querySelectorAll<HTMLElement>(sel)
+  expect(all, sel).toHaveLength(1)
+  return all[0]
+}
+const none = (sel: string) => expect(host.querySelectorAll(sel), sel).toHaveLength(0)
 const qa = (sel: string) => Array.from(host.querySelectorAll<HTMLElement>(sel))
 
 function entry(key: string, over: Partial<PlanEntry>): PlanEntry {
@@ -115,9 +121,8 @@ describe('没选图的排版回合里，批里的卡点「收起」', () => {
     useChangePlanStore.setState({ entries: Object.fromEntries(cards.map((c) => [c.key, c])), order: cards.map((c) => c.key), dialogKey: null })
     await mount()
     const users = () => qa('[data-change-plan-user]').map((n) => n.textContent)
-    const btn = q('[data-change-plan-batch-card="c1"] [data-change-plan-dismiss], [data-change-plan-batch-card="c1"] [data-change-plan-failed-action="dismiss"]')
-    expect(btn).not.toBeNull()
-    await act(async () => btn!.click())
+    const btn = one('[data-change-plan-dismiss], [data-change-plan-failed-action="dismiss"]', one('[data-change-plan-batch-card="c1"]'))
+    await act(async () => btn.click())
     for (const t of texts) expect(users()).toContain(t)
     expect(useLayoutArrangeStore.getState().order).toHaveLength(5)
   })
@@ -135,15 +140,14 @@ describe('方案卡「收起」只去掉那一张卡', () => {
     useChangePlanStore.setState({ entries: { e1: earlier, a: handoff, v: vec }, order: ['e1', 'a', 'v'], dialogKey: null })
     await mount()
     const before = qa('[data-change-plan-turn]').length
-    expect(q('[data-ai-user]')!.textContent).toContain('更早的一句话')
+    expect(one('[data-ai-user]').textContent).toContain('更早的一句话')
     // 转交中：这一轮的用户原话只由矢量卡画（原卡不画）
     expect(qa('[data-change-plan-user]').map((n) => n.textContent)).not.toContain('指令 a')
-    const btn = q('[data-change-plan-dismiss]') ?? q('[data-change-plan-failed-action="dismiss"]')
-    expect(btn).not.toBeNull()
-    await act(async () => btn!.click())
+    const btn = one('[data-change-plan-dismiss], [data-change-plan-failed-action="dismiss"]', one('[data-change-plan-card="failed"]', one('[data-change-plan-turn="v"]')))
+    await act(async () => btn.click())
     expect(useChangePlanStore.getState().entries.v).toBeUndefined()
-    expect(q('[data-ai-empty]')).toBeNull()
-    expect(q('[data-ai-user]')!.textContent).toContain('更早的一句话')
+    none('[data-ai-empty]')
+    expect(one('[data-ai-user]').textContent).toContain('更早的一句话')
     // 转交那一轮的用户原话：收起矢量卡之后由原卡画回来，且只画一次
     const bubbles = qa('[data-change-plan-user]').map((n) => n.textContent)
     expect(bubbles.filter((t) => t === '指令 a')).toHaveLength(1)
