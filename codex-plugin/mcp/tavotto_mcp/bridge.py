@@ -9289,6 +9289,12 @@ def data_propose(
         raise BridgeError(
             "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
         )
+    # `tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
+    # 引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）
+    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
+        prefix = folder.strip("/") + "/"
+        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
+            folder = None
     try:
         out = svc.propose(
             Path(project),

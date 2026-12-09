@@ -72,7 +72,8 @@ MAX_LIVE = 8
 MAX_ROUNDS = 6
 #: 等回复 / 交接之后会话留多久
 RETAIN_S = 30 * 60
-TEXT_MAX_CHARS = 1000
+#: 一句话的上限：与助手输入框同一个数（前端 `MAX_ASSISTANT_INSTRUCTION`），输入框收得下的这里都收（Codex #2676 P2）
+TEXT_MAX_CHARS = 2000
 AI_TEXT_MAX = 600
 #: 拼进第一条消息的之前几轮问答（条数）
 EARLIER_KEEP = 6

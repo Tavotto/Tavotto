@@ -170,7 +170,7 @@ def test_selection_target_sends_no_script(with_script):
     "body",
     [
         {"text": "", "fallback": "data"},
-        {"text": "x" * 1001, "fallback": "data"},
+        {"text": "x" * 2001, "fallback": "data"},
         {"text": "a", "fallback": "maybe"},
         {"text": "a", "fallback": "data", "files": ["x"] * 9},
         {"text": "a", "fallback": "data", "target": "canvas"},

@@ -30,7 +30,8 @@ interface DataChatState {
   /** 发不出去的稳定码（`data_chat_no_connection` / `data_chat_busy` / …）；没有 = null */
   error: string | null
   probe: () => Promise<void>
-  send: (text: string) => Promise<void>
+  /** 发一句；返回后端收没收下（没发出去 / 被拒 = false：调用方把这句话放回输入框，见 `AiPanel.sendData`） */
+  send: (text: string) => Promise<boolean>
   cancel: () => Promise<void>
   /** 新对话：放下当前这段（后端会话按保留时间自己过期） */
   reset: () => void
@@ -103,7 +104,7 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
 
     send: async (text) => {
       const said = text.trim()
-      if (!said || get().sending || get().session?.state === 'running') return
+      if (!said || get().sending || get().session?.state === 'running') return false
       const pj = currentProjectId()
       if (get().pj !== pj) {
         stopPoll()
@@ -116,19 +117,20 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
       try {
         const rid = newRequestId()
         const s = cur ? await aiDataChatReply(cur.id, { text: said, client_request_id: rid }, pj) : await aiDataChatStart({ text: said, client_request_id: rid }, pj)
-        if (mine !== seq || !fresh(pj)) return
+        if (mine !== seq || !fresh(pj)) return true
         set({ session: s, sending: false })
         if (s.state === 'running') poll(s.id, pj, mine)
+        return true
       } catch (e) {
-        if (mine !== seq || !fresh(pj)) return
+        if (mine !== seq || !fresh(pj)) return false
         const code = e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : 'data_chat_failed'
         // 会话在后端已经不在（过期 / 后端重启）：这句话当新对话的第一句再发一次
         if (cur && code === 'data_chat_not_found') {
           set({ session: null, sending: false })
-          await get().send(said)
-          return
+          return get().send(said)
         }
         set({ sending: false, error: code })
+        return false
       }
     },
 
