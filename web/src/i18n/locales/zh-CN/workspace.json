@@ -1470,6 +1470,7 @@
       "connectAi": "连接 AI…",
       "sendReport": "发送问题报告",
       "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按“重新运行”。",
+      "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按“交给 AI 修复”。",
       "copyFailed": "未能复制修复说明，请稍后重试。",
       "errorType": "错误类型",
       "location": "位置",

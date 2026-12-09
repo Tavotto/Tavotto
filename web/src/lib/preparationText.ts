@@ -160,6 +160,8 @@ export interface ScriptErrorCard {
   reason: { ns: 'errors' | 'workspace'; key: string; values: Record<string, unknown> }
   /** 这一次尝试里「复制修复说明」已经点过（`useFixPromptStore`） */
   copied: boolean
+  /** 主按钮是「交给 AI 修复」（已连 AI）：复制后的提示不再叫用户去点「重新运行」（这一档没有该按钮） */
+  primaryIsHandOff: boolean
 }
 
 export interface PrepContext {
@@ -188,6 +190,8 @@ export interface PrepContext {
   canSendReport?: boolean
   /** 脚本出错卡：这一次尝试里「复制修复说明」已经点过（前端自己的一小段进行中状态，不是业务判据） */
   fixCopied?: boolean
+  /** 用户已连接可用的 AI（`hasUsableAi(caps)`，前端自己的事实）：脚本出错卡在 remedy 是 `feedback`（修法走满）时据此决定 AI 入口是「交给 AI 修复」还是「复制修复说明」 */
+  aiConnected?: boolean
 }
 
 /** 复制没成功时的落点（后端 `input-copy` 的结果）；成功会直接重跑，不留在这里 */
@@ -470,9 +474,14 @@ function scriptErrorCard(view: PrepView, report: PreparationReport | null | unde
       reason = { ns: 'workspace', key: 'prep.line.aiEditBroke', values: {} }
       break
     default: {
-      // feedback：修法走满，AI 也帮不上——复制说明给用户自己的 AI 工具，发送入口是次选
-      const send: PrepPrimary = { kind: 'feedback', label: 'sendUs' }
-      ;[primary, secondary, third] = copied && rerun ? [rerun, null, send] : [copy, send, rerun]
+      // feedback（修法走满）：「每次失败都出 AI 入口」的裁决照旧（ADR 0148）——按用户有没有连 AI 排，与 ai_fix / connect_ai 两支一致；
+      // 发送入口留在技术详情（卡上不再摆），所以状态仍是 feedback，但不抢主位
+      const slots: [PrepPrimary | null, PrepPrimary | null, PrepPrimary | null] = ctx.aiConnected
+        ? [handOff, copy, rerun]
+        : copied && rerun
+          ? [rerun, null, connect]
+          : [copy, connect, rerun]
+      ;[primary, secondary, third] = slots
       state = 'feedback'
     }
   }
@@ -487,7 +496,7 @@ function scriptErrorCard(view: PrepView, report: PreparationReport | null | unde
     ghost: null,
     slot: null,
     aiFix: false,
-    scriptError: { exception, line, reason, copied },
+    scriptError: { exception, line, reason, copied, primaryIsHandOff: primary?.kind === 'ai_fix' && primary.label === 'handOff' },
   }
 }
 

@@ -730,15 +730,18 @@ describe('脚本出错卡（UX 3.1）：script_error 的通用失败卡按 remed
     expect(v.scriptError?.reason).toEqual({ ns: 'workspace', key: 'prep.line.aiEditBroke', values: {} })
   })
 
-  it('feedback：主按钮「复制修复说明」，次按钮「发送问题报告」，第三项「重新运行」；data-prep-state 仍是 feedback', () => {
-    const v = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }))
-    expect(v.state).toBe('feedback')
-    expect(slots(v)).toEqual([copy, { kind: 'feedback', label: 'sendUs' }, retry])
+  it('feedback：AI 入口照旧在（ADR 0148）——未连 AI 同 connect_ai，已连 AI 同 ai_fix；发送入口留在技术详情；data-prep-state 仍是 feedback', () => {
+    const off = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: false })
+    expect(off.state).toBe('feedback')
+    expect(slots(off)).toEqual([copy, connect, retry])
+    const on = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: true })
+    expect(on.state).toBe('feedback')
+    expect(slots(on)).toEqual([handOff, copy, retry])
   })
 
   it('复制之后：主位是「复制修复说明」的两种换成「重新运行」，原次按钮退到第三项；ai_fix / revert_ai_edit 的主按钮不动', () => {
     expect(slots(view(scriptError({ kind: 'connect_ai' }), { fixCopied: true }))).toEqual([retry, null, connect])
-    expect(slots(view(scriptError({ kind: 'feedback', tried: [] }), { fixCopied: true }))).toEqual([retry, null, { kind: 'feedback', label: 'sendUs' }])
+    expect(slots(view(scriptError({ kind: 'feedback', tried: [] }), { fixCopied: true }))).toEqual([retry, null, connect])
     expect(slots(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }))).toEqual([handOff, copy, null])
     expect(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }).scriptError?.copied).toBe(true)
     // 没有「重新运行」可认领时不把主位换空：复制按钮留着（就地显示「已复制」）

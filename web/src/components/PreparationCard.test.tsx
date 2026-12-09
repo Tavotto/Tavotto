@@ -5029,13 +5029,18 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     expect(primary()?.dataset.prepPrimary).toBe('copy_fix')
   })
 
-  it('feedback：主按钮「复制修复说明」，次按钮「发送问题报告」，第三项「重新运行」', async () => {
+  it('feedback：仍有 AI 入口——未连 AI：主「复制修复说明」、次「连接 AI…」、第三项「重新运行」；发送问题反馈在技术详情里', async () => {
+    useDiagSendStore.setState({ capability: { enabled: true } })
     await mount()
     await openWith(report(STATES.scriptFeedback))
     expect(panel().dataset.prepState).toBe('feedback')
     expect(primary()?.textContent).toBe('复制修复说明')
-    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
     expect(alt('run')?.textContent).toBe('重新运行')
+    expect(panel().querySelector('[data-send-report]')).toBeNull()
+    await toggleDetails()
+    expect(panel().querySelector('[data-send-report]')?.closest('[data-prep-details]')).not.toBeNull()
+    useDiagSendStore.setState({ capability: null })
   })
 
   it('英文界面：标题、原因句、按钮与复制提示都是英文，没有泄漏中文', async () => {

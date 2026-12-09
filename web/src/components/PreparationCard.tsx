@@ -59,7 +59,7 @@ import { useCanvasToolbarVisible } from '@/components/CanvasToolbar'
 import { refreshProjectNow } from '@/store/liveSync'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { isDesktop, pickAnyFile } from '@/lib/desktop'
-import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, effectiveAgent, setConvertUnsandboxedWindows } from '@/lib/api'
+import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, effectiveAgent, hasUsableAi, setConvertUnsandboxedWindows } from '@/lib/api'
 import { parseRenames } from '@/lib/overrideIdentity'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -181,6 +181,7 @@ export function PreparationCard() {
   const engineExited = useExitNoticeStore((s) => s.engineExit !== null)
   const copyOverrides = useInputCopyStore((s) => s.overrides)
   const canSendReport = useDiagSendStore((s) => s.capability !== null)
+  const aiConnected = useAiStore((s) => hasUsableAi(s.caps))
   const fixCopied = useFixPromptStore((s) => { const k = fixCopyKey(entry?.report); return k !== null && !!s.copied[k] })
   const scanned = !entry && !hidden ? scanCard(scan, { slow, forced, lost }) : null
 
@@ -203,6 +204,7 @@ export function PreparationCard() {
       copyOverrides,
       canSendReport,
       fixCopied,
+      aiConnected,
     })
   }
 
@@ -382,7 +384,7 @@ function Shell({ label, step, icon, title, attrs, slot, details, detailsLabel, m
             data-prep-details-toggle
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="flex items-center gap-0.5 rounded-sm text-base text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
+            className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-sm text-base text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
           >
             {detailsLabel ?? pt('card.details')}
             {open ? <ChevronUp size={ICON_SIZE.sm} /> : <ChevronDown size={ICON_SIZE.sm} />}
@@ -1756,7 +1758,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     if (scriptError.copied) {
       slot.push(
         <Notice key="fix-copied" data-prep-fix-copied icon={Copy}>
-          {pt('scriptError.copiedNotice')}
+          {pt(scriptError.primaryIsHandOff ? 'scriptError.copiedNoticeAi' : 'scriptError.copiedNotice')}
         </Notice>,
       )
     }
@@ -1870,11 +1872,15 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     }
     const copiedHere = slot.kind === 'copy_fix' && scriptError?.copied
     const aiSecondary = slot.kind === 'ai_fix' && variant === 'secondary'
+    // 底栏一行放不下四项（技术详情 + 重新运行 + 次按钮 + 主按钮）：次按钮在场时「重新运行」只留图标（文字给读屏，悬停有提示），不换行也不撑宽卡片
+    const iconOnly = slot.kind === 'action' && variant === 'ghost' && view.secondary !== null
+    const label = copiedHere ? pt('scriptError.copiedFix') : primaryLabel(slot, workdir)
     return (
       <Button
         variant={variant}
         size="md"
         data-prep-alt={primaryId(slot)}
+        title={iconOnly ? label : undefined}
         className={cn(variant === 'ghost' && 'text-ink-2', aiSecondary && 'text-accent inset-ring inset-ring-accent hover:bg-accent-subtle')}
         loading={slot.kind === 'ai_fix' && fixBusy}
         disabled={pending}
@@ -1884,7 +1890,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
           (copiedHere ? <Check size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />)}
         {slot.kind === 'ai_fix' && <Sparkles size={ICON_SIZE.sm} />}
         {slot.kind === 'action' && <RotateCcw size={ICON_SIZE.sm} aria-hidden />}
-        {copiedHere ? pt('scriptError.copiedFix') : primaryLabel(slot, workdir)}
+        {iconOnly ? <span className="sr-only">{label}</span> : label}
       </Button>
     )
   }

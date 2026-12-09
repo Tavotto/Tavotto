@@ -1546,6 +1546,7 @@
       "connectAi": "Connect AI…",
       "sendReport": "Send problem report",
       "copiedNotice": "The fix instructions have been copied. Paste them into the AI tool that wrote this script, such as ChatGPT, Claude or Codex, then select “Run again”.",
+      "copiedNoticeAi": "The fix instructions have been copied. Paste them into the AI tool that wrote this script, or select “Fix with AI”.",
       "copyFailed": "The fix instructions could not be copied. Please try again.",
       "errorType": "Error type",
       "location": "Location",
