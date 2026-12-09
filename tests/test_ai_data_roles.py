@@ -1213,7 +1213,9 @@ def test_multi_y_is_not_adopted_when_the_model_also_says_there_is_no_x(tmp_path)
     run, _ = with_model(
         case, tmp_path, reach_answer(roles, y=["r1", "r2", "r3"], x="none", group="none")
     )
-    assert len(run.model["y"]) == 1 and run.model["x"] is None
+    # 多列纵轴不采纳（只剩一列）。横轴：`dose` 是等距网格、名字在闭集里（ADR 0178 修订 2026-12-09），规则自己就落定了它、不再问 `pick_x`，
+    # 模型的 `x: none` 没有可换的对象（`dose` 没被否决）——所以不再是「没有横轴」
+    assert len(run.model["y"]) == 1 and run.model["x"] in (None, "dose")
     assert run.payload["dropped"] >= 1
     resp = candidates_of(tmp_path, case, run.payload["answers"])
     assert resp["roles"]["y"] == run.model["y"]

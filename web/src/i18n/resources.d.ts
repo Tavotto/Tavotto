@@ -577,9 +577,20 @@ export default interface Resources {
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "xAlso": "横轴有 {{x}} 个不同取值",
+        "xBasis": {
+          "date": "横轴采用「{{column}}」：该列是日期。",
+          "design_block": "横轴采用「{{column}}」：该列在各个个体内依次递增、个体之间重新开始。",
+          "design_levels": "横轴采用「{{column}}」：该列只有少数几个取值且各自重复出现，适合作为条件。",
+          "grid": "横轴采用「{{column}}」：该列按固定间隔递增。",
+          "grid_named": "横轴采用「{{column}}」：该列按固定间隔递增，适合作为时间或条件。",
+          "picked_ai": "横轴依据 AI 对数据的解读选定；可在「横轴」中更改。",
+          "picked_user": "横轴采用所选的「{{column}}」。",
+          "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。"
+        },
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
         "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
         "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
+        "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在“纵轴”中添加。",
         "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
       },
       "batch": {

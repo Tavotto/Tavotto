@@ -49,3 +49,67 @@ def test_with_a_group_left_to_compare_the_replicate_unit_x_is_dropped_as_before(
     case = BY_ID["RC-01"]
     run, _ = final(case, tmp_path, case["model_answer"])
     assert run.model == {"x": None, "y": ["expression"], "group": "condition"}
+
+
+# --------------------------------------------------------------------------- 宽表约定不被「读懂数据」推翻（ADR 0178 修订 2026-12-09，F3）
+WIDE = "time_h,ctrl,drugA,drugB\n" + "".join(
+    f"{t},{1 + 0.1 * t:.2f},{1 + 0.15 * t:.2f},{1 + 0.2 * t:.2f}\n" for t in range(13)
+)
+WIDE_ROWNAMES = "rownames,ctrl,drugA,drugB\n" + "".join(
+    f"{t + 1},{1 + 0.1 * t:.2f},{1 + 0.15 * t:.2f},{1 + 0.2 * t:.2f}\n" for t in range(13)
+)
+
+
+def wide_answer(first: str, first_role: str, **roles: str) -> dict:
+    cols = [{"name": first, "role": first_role}]
+    cols += [{"name": c, "role": r} for c, r in roles.items()]
+    return {"columns": cols, "picks": {"y": ["drugB"], "x": "drugA", "group": "none"}}
+
+
+def test_a_first_column_judged_row_id_is_kept_as_x_when_it_is_not_objectively_a_row_number(
+    tmp_path,
+):
+    """路径 B：0..12 步长 1 的 `time_h` 被模型当成行号。名字不像行号、取值也不是每行 +1 的整数计数——宽表约定保留，横轴仍是 `time_h`、三条线都在。"""
+    case = case_of("wide", WIDE)
+    rules = run_case(case, tmp_path, conn=None).rules
+    assert rules["x"] == "time_h" and rules["y"] == ["ctrl", "drugA", "drugB"]
+    ans = wide_answer("time_h", "row_id", ctrl="measure", drugA="ordered_x", drugB="measure")
+    run, _ = final(case, tmp_path, ans)
+    assert run.state == "ready"
+    assert run.model["x"] == "time_h"
+    assert "drugA" not in run.model["y"] or run.model["y"] == ["ctrl", "drugB"]
+    assert run.model["x"] != "drugA"
+
+
+def test_a_real_row_number_first_column_is_still_vetoed(tmp_path):
+    """对照：名字就是行号（`rownames`）的首列，模型说 `row_id` 照常采纳（那才是「流水号被当成了轴」）。"""
+    case = case_of("rownames", WIDE_ROWNAMES)
+    ans = {
+        "columns": [
+            {"name": "rownames", "role": "row_id"},
+            {"name": "ctrl", "role": "measure"},
+            {"name": "drugA", "role": "measure"},
+            {"name": "drugB", "role": "measure"},
+        ],
+        "picks": {"y": ["ctrl", "drugA", "drugB"], "x": "none", "group": "none"},
+    }
+    run, _ = final(case, tmp_path, ans)
+    assert run.state == "ready" and run.model["x"] != "rownames"
+
+
+def test_when_the_model_vetoes_one_of_several_series_only_that_one_is_dropped(tmp_path):
+    """规则定出 `y = [ctrl, drugA, drugB]`，模型只否决 `ctrl`（判成备注）：只去掉 ctrl，横轴不动，不整体换成模型给的单列。"""
+    case = case_of("wide2", WIDE)
+    ans = {
+        "columns": [
+            {"name": "time_h", "role": "time"},
+            {"name": "ctrl", "role": "note"},
+            {"name": "drugA", "role": "measure"},
+            {"name": "drugB", "role": "measure"},
+        ],
+        "picks": {"y": ["drugB"], "x": "time_h", "group": "none"},
+    }
+    run, _ = final(case, tmp_path, ans)
+    assert run.state == "ready"
+    assert run.model["x"] == "time_h"
+    assert run.model["y"] == ["drugA", "drugB"]
