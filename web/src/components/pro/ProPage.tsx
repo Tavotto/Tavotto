@@ -35,6 +35,15 @@ const USAGE_RETRY_MS = [3000, 8000, 20_000, 45_000]
  *   3. 用量：内置 AI 一根细进度条（只显示比例，不显示 token 与钱），外部审阅一行字。
  * 未激活时用量两行都写「激活后可用」、不画空进度条；过期写「已到期」。入口没开（`PRODUCTION_LIVE = False`）时整页不存在。
  */
+/** 用量还在取：一条静态占位短横（与脚本库 / 问题面板的骨架同一种写法），不出文字 */
+function UsageSkeleton() {
+  return (
+    <span aria-hidden data-pro-usage-loading className="flex w-full items-center justify-end" aria-busy="true">
+      <span className="h-2.5 w-24 rounded-xs bg-surface-hover opacity-65" />
+    </span>
+  )
+}
+
 export function ProPage() {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
@@ -118,6 +127,8 @@ export function ProPage() {
   const agentName = `${PRODUCT_NAME} Agent`
   const used = usage?.agent_used ?? null
   const reviewLeft = usage?.review_new_left ?? null
+  // 还没取回来（usage 为 null）≠ 取不到：前者画占位短横，只有请求真的结束且没有值才写「暂不可用」
+  const loadingUsage = usage === null
 
   return (
     <div className="flex flex-col gap-6" data-pro-page data-pro-state={state}>
@@ -157,7 +168,7 @@ export function ProPage() {
             description={
               !active ? (
                 <span data-pro-usage-note>{ps('usage.expired')}</span>
-              ) : used === null ? (
+              ) : loadingUsage ? undefined : used === null ? (
                 <span data-pro-usage-note>{ps('usage.unknown')}</span>
               ) : used >= NEAR_END ? (
                 <span data-pro-usage-note>{ps('usage.nearEnd')}</span>
@@ -166,6 +177,7 @@ export function ProPage() {
             data-pro-usage="agent"
             control="auto"
           >
+            {active && loadingUsage && <UsageSkeleton />}
             {active && used !== null && (
               <div className="flex w-full items-center justify-end gap-3">
                 <ProgressBar className="w-36 shrink-0" pct={Math.round(used * 100)} label={ps('usage.agentBar', { name: agentName })} />
@@ -180,7 +192,8 @@ export function ProPage() {
             description={!active ? <span data-pro-usage-note>{ps('usage.expired')}</span> : undefined}
             data-pro-usage="review"
           >
-            {active && (
+            {active && loadingUsage && <UsageSkeleton />}
+            {active && !loadingUsage && (
               <span className="block w-full text-right text-sm tabular-nums text-ink-2" data-pro-usage-note>
                 {reviewLeft !== null ? ps('review.left', { count: reviewLeft }) : ps('usage.unknown')}
               </span>
