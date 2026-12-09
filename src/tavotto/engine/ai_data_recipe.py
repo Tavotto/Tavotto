@@ -1289,23 +1289,28 @@ def _value_problems(
         if n and min(n.values()) < MIN_N_HIST:
             P.append(Problem("hist_density_n_small", "layers", f"min_n={min(n.values())}"))
     if any(layer.mark in BAND_MARKS and layer.summary != SUMMARY_NONE for layer in r.layers):
-        # 每个横轴位置（类别 / 数值横轴取值 × 分组 × 分面）里纵轴有值的个数；没有横轴时整张图算一个位置
-        if xcat is not None or r.x is None:
-            pos = list(zip(cell_keys, v.nums(y0)))
-        else:
-            pos = [
-                ((g, xv), yv)
-                for g, xv, yv in zip(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(y0))
-                if xv is not None
-            ]
-        per_pos: dict[tuple, int] = {}
-        for k, yv in pos:
-            if yv is not None:
-                per_pos[k] = per_pos.get(k, 0) + 1
-        if per_pos:
-            share = sum(1 for c in per_pos.values() if c >= MIN_N_BAND) / len(per_pos)
-            if share < MIN_BAND_REPLICATED_SHARE:
-                P.append(Problem("band_n_small", "layers", f"replicated={share:.2f}"))
+        # 每个横轴位置（类别 / 数值横轴取值 × 分组 × 分面）里纵轴有值的个数；没有横轴时整张图算一个位置。
+        # 多条纵轴时**逐条**判：渲染器对每条纵轴各算一条带，任何一条几乎全是单值就会画出零宽带 / 假误差，
+        # 只看第一条会让后面单值为主的那条混过去；报最差那条的占比
+        worst: float | None = None
+        for yc in r.y:
+            if xcat is not None or r.x is None:
+                pos = list(zip(cell_keys, v.nums(yc)))
+            else:
+                pos = [
+                    ((g, xv), yv)
+                    for g, xv, yv in zip(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(yc))
+                    if xv is not None
+                ]
+            per_pos: dict[tuple, int] = {}
+            for k, yv in pos:
+                if yv is not None:
+                    per_pos[k] = per_pos.get(k, 0) + 1
+            if per_pos:
+                share = sum(1 for c in per_pos.values() if c >= MIN_N_BAND) / len(per_pos)
+                worst = share if worst is None else min(worst, share)
+        if worst is not None and worst < MIN_BAND_REPLICATED_SHARE:
+            P.append(Problem("band_n_small", "layers", f"replicated={worst:.2f}"))
     if "fit_line" in marks and r.x is not None:
         xs = v.nums(r.x)
         gk = v.keys([r.group, r.facet])

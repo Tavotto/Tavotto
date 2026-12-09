@@ -555,6 +555,28 @@ def test_band_n_small_boundary_is_half_of_the_positions(tmp_path):
     assert "band_n_small" in codes(check(p, f, _band_recipe("bands.csv")))
 
 
+def test_band_n_small_checks_every_y_series_not_just_the_first(tmp_path):
+    """多条纵轴各算一条带：第一条每个位置都有重复值，第二条几乎全是单值（其余缺失）——仍要拒（Codex #2706）。"""
+    rows = [["x", "y1", "y2"]]
+    for i in range(1, 5):
+        for j in range(3):
+            rows.append([i, i + 0.1 * j, (i if j == 0 else "")])
+    _write(tmp_path, "two.csv", rows)
+    p = adf.profile_folder(tmp_path)
+    r = rec(
+        "two.csv",
+        "trend",
+        [("line", "mean_sd"), ("band", "mean_sd", "overlay")],
+        ["y1", "y2"],
+        x="x",
+    )
+    assert "band_n_small" in codes(check(p, tmp_path, r))
+    only_first = rec(
+        "two.csv", "trend", [("line", "mean_sd"), ("band", "mean_sd", "overlay")], ["y1"], x="x"
+    )
+    assert "band_n_small" not in codes(check(p, tmp_path, only_first))
+
+
 def test_band_n_small_rejects_a_band_drawn_over_single_values(profile, folder):
     r = rec(
         "wide.csv",
