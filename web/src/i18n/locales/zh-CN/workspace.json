@@ -1120,10 +1120,10 @@
     "skewSkipped_other": "有 {{count}} 个文字或图没有倾斜",
     "rotatePanelUnsupported": "图只能按 90° 旋转",
     "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
-    "quickLayoutDone": "已排好",
+    "quickLayoutDone": "已完成排版",
     "quickLayoutUndo": "撤销",
     "quickLayoutTooFew": "至少要两张图",
-    "quickLayoutStale": "图刚刚变了，再点一次一键排版",
+    "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
     "quickLayoutFailed": "这次没排好，再试一次",
     "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
     "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
@@ -2187,7 +2187,22 @@
       "fit": "跟着内容调整"
     },
     "widthLockedTip": "保持画布大小时用画布的宽度",
-    "gutterTip": "拖动调整比例"
+    "gutterTip": "拖动调整比例",
+    "previewTitle": "一键排版",
+    "previewBody": "按页面比例自动排列、对齐并统一字号。此功能属于 {{pro}}。",
+    "previewNote": "示意图，实际效果以排版结果为准。",
+    "template": {
+      "side": "左右并排",
+      "stack": "上下排列",
+      "row3": "一行三张",
+      "oneTwo": "一大两小",
+      "grid22": "2 × 2",
+      "row4": "一行四张",
+      "oneThree": "一大三小"
+    },
+    "tryOnce": "免费试用一次",
+    "learnPro": "了解 {{pro}}",
+    "needTwo": "请先在画布上放入至少两张图。"
   },
   "svgImport": {
     "reason": {

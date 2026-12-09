@@ -9614,12 +9614,27 @@ export default interface Resources {
       "gap": "{{mm}} mm",
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
+      "learnPro": "了解 {{pro}}",
+      "needTwo": "请先在画布上放入至少两张图。",
+      "previewBody": "按页面比例自动排列、对齐并统一字号。此功能属于 {{pro}}。",
+      "previewNote": "示意图，实际效果以排版结果为准。",
+      "previewTitle": "一键排版",
       "target": {
         "double": "双栏",
         "page": "整页",
         "single": "单栏"
       },
       "targetLabel": "宽度",
+      "template": {
+        "grid22": "2 × 2",
+        "oneThree": "一大三小",
+        "oneTwo": "一大两小",
+        "row3": "一行三张",
+        "row4": "一行四张",
+        "side": "左右并排",
+        "stack": "上下排列"
+      },
+      "tryOnce": "免费试用一次",
       "widthLockedTip": "保持画布大小时用画布的宽度"
     },
     "rail": {
@@ -9993,7 +10008,7 @@ export default interface Resources {
       "pathfinderEmpty": "算出来是空的，没有改动",
       "pathfinderUnavailable": "这里用不了路径查找器",
       "projectBackgroundError": "后台检查项目文件时出错。已打开的内容不受影响，修好文件后会自动重试。",
-      "quickLayoutDone": "已排好",
+      "quickLayoutDone": "已完成排版",
       "quickLayoutFailed": "这次没排好，再试一次",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
       "quickLayoutIntentEmphasis": "主图跨格需要更新高级版组件，已按顺序排好",
@@ -10019,7 +10034,7 @@ export default interface Resources {
       "quickLayoutSpecDone": "已按「{{spec}}」改了{{what}}",
       "quickLayoutSpecFallback": "当前规范",
       "quickLayoutSpecSep": "、",
-      "quickLayoutStale": "图刚刚变了，再点一次一键排版",
+      "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",

@@ -29,6 +29,13 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+/** jsdom 没有 ResizeObserver（Radix Popover / Arrow 量尺寸靠它） */
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver
 
 let root: Root
 let host: HTMLDivElement
@@ -79,7 +86,7 @@ describe('一键排版按钮', () => {
     expect(q('[data-premium-lock]')).toBeNull()
   })
 
-  it('入口出现但没解锁：置灰（PremiumLock），里面的按钮 inert，点外层去「关于与更新」、不发起', async () => {
+  it('入口出现但没解锁：置灰（PremiumLock），里面的按钮 inert，点外层原位弹出预览浮层、不跳设置、不发起', async () => {
     useLicenseStore.setState({ status: licensed([]) })
     await mount()
     const lock = q('[data-premium-lock="quick-layout"]')
@@ -89,7 +96,114 @@ describe('一键排版按钮', () => {
     expect(q('[data-quick-layout-run]')!.closest('[inert]')).toBeTruthy()
     await act(async () => lock!.click())
     expect(runQuickLayout).not.toHaveBeenCalled()
-    expect(useUiStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().settingsOpen).toBe(false)
+    expect(document.querySelector('[data-quick-layout-preview]'), '点了要弹出预览').toBeTruthy()
+  })
+
+  describe('没解锁时的预览浮层（ADR 0199 修订「示意预览」）', () => {
+    const panel = (id: string, w: number, h: number) =>
+      ({ id, type: 'panel', fileId: id + '.pdf', fileKind: 'pdf', nativeW: w, nativeH: h, overrides: [], x: 0, y: 0, w, h, script: id + '.py' }) as unknown as PanelObject
+    const seed = (n: number) =>
+      useDocumentStore.getState().commit(literal('放图'), (d) => {
+        d.objects.push(...Array.from({ length: n }, (_, i) => panel('p' + i, 60 + i * 10, 40)))
+      })
+    const calls: string[] = []
+    const open = async () => {
+      useLicenseStore.setState({ status: licensed([]) })
+      await mount()
+      await act(async () => q('[data-premium-lock="quick-layout"]')!.click())
+    }
+    beforeEach(() => {
+      calls.length = 0
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        calls.push(String(input))
+        return new Response('{}', { status: 200 })
+      }) as typeof fetch
+    })
+    afterEach(() => {
+      globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+    })
+
+    const sketch = () => document.querySelector('[data-quick-layout-sketch]')!
+    const radios = () => [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].map((r) => r.textContent)
+
+    it('四张图：默认 2 × 2，示意里是用户自己的图；三种模板可切换；整个过程不请求 /api/pro', async () => {
+      seed(4)
+      await open()
+      expect(radios()).toEqual(['2 × 2', '一行四张', '一大三小'])
+      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
+      expect([...sketch().querySelectorAll('[data-sketch-item]')].map((g) => g.getAttribute('data-sketch-item'))).toEqual(['p0', 'p1', 'p2', 'p3'])
+      expect(sketch().querySelector('image')!.getAttribute('href')).toContain('p0.pdf')
+      for (const [label, tpl] of [['一行四张', 'row4'], ['一大三小', 'oneThree'], ['2 × 2', 'grid22']] as const) {
+        const radio = [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].find((r) => r.textContent === label)
+        expect(radio, label).toBeTruthy()
+        await act(async () => radio!.click())
+        expect(sketch().getAttribute('data-quick-layout-sketch')).toBe(tpl)
+      }
+      expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('示意图，实际效果以排版结果为准。')
+      expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('此功能属于 Pro。')
+      expect(calls.filter((u) => /\/api\/pro(\/|\?|$)/.test(u))).toEqual([])
+      expect(runQuickLayout).not.toHaveBeenCalled()
+    })
+
+    it('模板按图数给：2 张「左右并排 / 上下排列」，3 张「一行三张 / 一大两小」，多于 4 张照 4 张', async () => {
+      seed(2)
+      await open()
+      expect(radios()).toEqual(['左右并排', '上下排列'])
+      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('side')
+    })
+
+    it('3 张图的模板', async () => {
+      seed(3)
+      await open()
+      expect(radios()).toEqual(['一行三张', '一大两小'])
+    })
+
+    it('六张图：只取前 4 张，模板同 4 张', async () => {
+      seed(6)
+      await open()
+      expect(radios()).toEqual(['2 × 2', '一行四张', '一大三小'])
+      expect(document.querySelectorAll('[data-sketch-item]')).toHaveLength(4)
+    })
+
+    it('纸面宽就是画布页面宽（栏宽）', async () => {
+      seed(2)
+      useDocumentStore.getState().commit(literal('单栏'), (d) => {
+        d.page.w = 85
+      })
+      await open()
+      expect(sketch().getAttribute('viewBox')!.split(' ')[2]).toBe('85')
+    })
+
+    it('少于两张图：示意区换成一句提示，没有示意图', async () => {
+      seed(1)
+      await open()
+      expect(document.querySelector('[data-quick-layout-sketch]')).toBeNull()
+      expect(document.querySelector('[data-quick-layout-need-two]')!.textContent).toBe('请先在画布上放入至少两张图。')
+    })
+
+    it('只有一个按钮「了解 Pro」且是主按钮；本期没有「免费试用一次」；点它才打开 Pro 页（不是设置）', async () => {
+      seed(2)
+      await open()
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-quick-layout-preview] button')]
+      expect(buttons.map((b) => b.textContent)).not.toContain('免费试用一次')
+      const learn = document.querySelector<HTMLButtonElement>('[data-quick-layout-learn]')!
+      expect(learn.textContent).toBe('了解 Pro')
+      expect(learn.getAttribute('data-variant')).toBe('primary')
+      expect(useUiStore.getState().proOpen).toBe(false)
+      await act(async () => learn.click())
+      expect(useUiStore.getState().proOpen).toBe(true)
+      expect(useUiStore.getState().settingsOpen).toBe(false)
+    })
+
+    it('隐藏的图不进示意', async () => {
+      seed(3)
+      useDocumentStore.getState().commit(literal('藏'), (d) => {
+        d.objects[0].hidden = true
+      })
+      await open()
+      expect(document.querySelectorAll('[data-sketch-item]')).toHaveLength(2)
+    })
   })
 
   it('解锁：紧跟在「序号」之后，点了按默认「双栏 / 3 mm」发起', async () => {

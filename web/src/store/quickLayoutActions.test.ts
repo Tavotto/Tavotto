@@ -212,7 +212,7 @@ describe('应用', () => {
     // 每张返回的图都重渲染
     expect(requestRender.mock.calls.map((c) => (c[0] as PanelObject).id).sort()).toEqual(['p1', 'p2'])
     expect(takeCheckpoint).toHaveBeenCalledTimes(1)
-    expect(statusText()).toBe('已排好')
+    expect(statusText()).toBe('已完成排版')
     expect(useUiStore.getState().statusAction).toBeTruthy()
     // 开关开着（beforeEach）也不出修改方案卡
     expect(useChangePlanStore.getState().order).toEqual([])
@@ -481,7 +481,7 @@ describe('等待期间与失败', () => {
     expect(await runQuickLayout('double', 3)).toBe('stale')
     expect(s().past.length).toBe(depth + 1) // 只有用户自己那一条
     expect(texts()).toHaveLength(0)
-    expect(statusText()).toBe('图刚刚变了，再点一次一键排版')
+    expect(statusText()).toBe('图形已发生变化，请重新执行一键排版。')
     expect(requestRender).toHaveBeenCalled()
   })
 
@@ -858,7 +858,7 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2']) // 范围外的 p3 不动
     expect(s().past.length).toBe(depth + 1)
     expect(takeCheckpoint).toHaveBeenCalledTimes(1)
-    expect(statusText()).toBe('已排好')
+    expect(statusText()).toBe('已完成排版')
     expect(useUiStore.getState().statusAction).toBeTruthy()
     s().undo()
     expect(JSON.stringify(s().doc.objects)).toBe(before)
