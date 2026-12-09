@@ -1272,7 +1272,7 @@ def test_stdlib_mode_runs_the_ordinary_stdlib_that_full_mode_breaks():
     allow = dp.read_allow_for(sys.executable, [])
     r = _trial(STDLIB_NEEDS, allow=allow, tamper="stdlib")
     assert r["returncode"] == 0 and r["stdout"].strip() == "ok", r["stderr"][-400:]
-    assert r["blocked_reads"] == 0 and r["blocked_read_paths"] == []
+    assert r["blocked_reads"] == 0 and r["blocked_read_paths"] == [], r["blocked_read_paths"]
     full = _trial(STDLIB_NEEDS, allow=allow, tamper="full")
     assert full["returncode"] != 0, "full（实验的现状）不变：同一段在 full 下起不来"
 
