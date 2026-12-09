@@ -581,7 +581,7 @@ test(
 
 /**
  * 英文四档在 280px 最窄抽屉里放得下（Codex #1027 r4267757501）：抽屉扣掉 `px-3` 只剩 256px，
- * "All / Editable / Unlinked / Layout only" 四档的固有宽度不能超出它，否则右边被 LeftPanel 的 overflow-hidden 裁掉。
+ * "All / Editable / Unlinked / Layout" 四档的固有宽度不能超出它，否则右边被 LeftPanel 的 overflow-hidden 裁掉。
  * 语言用 localStorage 偏好切（不依赖 project locale，chromium 下同样执行），宽度用抽屉自己的键盘把手收到下限；
  * 量的是**抽屉**不是视口。「待关联脚本」那一档靠 `writeRuntimeNamedProject`：图名来自运行期、静态解不出，那张图的状态是 needs_probe。
  */
@@ -600,9 +600,9 @@ test(
 
     const group = page.locator('[data-testid="asset-editability"]')
     await expect(group).toBeVisible({ timeout: 30_000 })
-    // 四档都出现：All / Editable / Unlinked / Layout only
+    // 四档都出现：All / Editable / Unlinked / Layout
     await expect(group.locator('[role="radio"]')).toHaveCount(4, { timeout: 30_000 })
-    await expect(group.locator('[role="radio"]')).toHaveText(['All', 'Editable', 'Unlinked', 'Layout only'])
+    await expect(group.locator('[role="radio"]')).toHaveText(['All', 'Editable', 'Unlinked', 'Layout'])
 
     // 把抽屉收到下限 280（键盘把手每次 16px）
     const handle = page.locator('[role="separator"][aria-valuemin="280"]')

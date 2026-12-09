@@ -18,7 +18,7 @@
     "editabilityAll": "All",
     "editabilityAria": "Filter by editability",
     "editabilityEditable": "Editable",
-    "editabilityLayout": "Layout only",
+    "editabilityLayout": "Layout",
     "editabilityPending": "Unlinked",
     "emptyHint": "Put PDF/PNG files in the project folder and they show up here.",
     "emptyTitle": "No figures in this project yet",
