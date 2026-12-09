@@ -70,6 +70,9 @@ export function ChangePlanTurn({
     const prev = entry.followsKey ? s.entries[entry.followsKey] : undefined
     return !!prev && prev.status !== 'handoff'
   })
+  // 已转给画布矢量方案的原卡（handoff + canvasStarted）自己不画用户气泡，由接在后面的矢量卡代画；那张卡被收起 / 放弃之后，
+  // 这一轮的用户原话由原卡自己画回来（否则收起一张卡，连带这一轮的话也从对话里消失）
+  const canvasFollowerGone = useChangePlanStore((s) => entry.status === 'handoff' && !!entry.canvasStarted && !Object.values(s.entries).some((x) => x.followsKey === entry.key))
   const noJournal = useDocumentStore((s) => !s.doc.profile?.journalRef)
   // 审阅来源的脚本方案卡接在原审阅卡后面：那几条意见已经在上面的审阅意见卡里，不再画第二张
   const prevExists = useChangePlanStore((s) => !!entry.followsKey && !!s.entries[entry.followsKey])
@@ -87,7 +90,7 @@ export function ChangePlanTurn({
   const reply = entry.from === 'assistant' ? entry.plan?.reply : undefined
   return (
     <div className="flex flex-col gap-(--item-gap)" data-change-plan-turn={entry.key}>
-      {entry.from === 'assistant' ? entry.status !== 'handoff' && !prevShowsBubble && <AssistantNoteBubble entry={entry} /> : !(entry.followsKey && prevExists) && <ReviewNoteCard entry={entry} />}
+      {entry.from === 'assistant' ? (entry.status !== 'handoff' || canvasFollowerGone) && !prevShowsBubble && <AssistantNoteBubble entry={entry} /> : !(entry.followsKey && prevExists) && <ReviewNoteCard entry={entry} />}
       {planUndecided(entry) ? (
         <p className="flex items-center gap-1 text-sm text-ink-3" data-change-plan-thinking>
           <IconSlot className="mr-1">
