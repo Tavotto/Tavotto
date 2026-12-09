@@ -1878,6 +1878,40 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       expect(P1().overrides).toEqual([])
     })
 
+    it('E1（体验报告 v3.1）：有脚本的位图先换成同脚本的矢量主文件，换来的 PDF 字体有问题时同一次导出里接着重画（不能被「这张位图试过了」挡掉）', async () => {
+      fontFacts = { readable: true, type3: true }
+      await setup(9)
+      useDocumentStore.getState().commit(literal('位图'), (d) => {
+        d.objects = [
+          { ...(d.objects[0] as PanelObject), fileId: 'r1.png', fileKind: 'raster', script: 'fig1.py', pxW: 120, pxH: 80 } as never,
+        ]
+      })
+      useDocumentStore.setState({ past: [], future: [] })
+      useAssetStore.setState({
+        byId: {
+          'r1.png': { id: 'r1.png', kind: 'raster', mtime: 1, script: 'fig1.py', figure_key: 'script:fig1.py', primary: false },
+          'r1.pdf': {
+            id: 'r1.pdf', kind: 'pdf', mtime: 1, script: 'fig1.py', figure_key: 'script:fig1.py', primary: true,
+            native_w_mm: 80, native_h_mm: 60,
+          },
+        },
+        panels: [
+          { id: 'r1.png', kind: 'raster', figure_key: 'script:fig1.py', primary: false },
+          { id: 'r1.pdf', kind: 'pdf', figure_key: 'script:fig1.py', primary: true, native_w_mm: 80, native_h_mm: 60, script: 'fig1.py' },
+        ],
+      } as never)
+      await act(async () => useUiStore.getState().setExportOpen(false))
+      await act(async () => useUiStore.getState().setExportOpen(true))
+      await until(() => redrawRow() !== null)
+      await click(button('开始导出')!)
+      await until(() => exportBodies.length >= 1)
+      expect(P1().fileId).toBe('r1.pdf')
+      expect(vi.mocked(engineRender)).toHaveBeenCalledWith('r1.pdf', [REDRAW_FRAME_OVERRIDE])
+      expect(P1().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+      expect(canvasOverrides(exportBodies.length - 1)).toEqual([REDRAW_FRAME_OVERRIDE])
+      useAssetStore.setState({ panels: [] } as never)
+    })
+
     it('取消勾选 = 用原文件：导出原样，留意下面仍给「用脚本重画并重新导出」；点了落一次可撤销的重画，再导一次；导完按钮就没了', async () => {
       fontFacts = { readable: true, type3: true }
       await withScript()
