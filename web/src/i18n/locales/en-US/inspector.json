@@ -785,6 +785,7 @@
     "flipVertical": "Vertical",
     "flipped": "Flipped",
     "geometry": "Position and size",
+    "geometrySizeOnly": "Size",
     "image": "Image",
     "loading": "Loading…",
     "lockAspect": "Lock aspect ratio",
