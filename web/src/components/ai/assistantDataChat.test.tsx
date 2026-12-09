@@ -61,6 +61,9 @@ const reply = vi.mocked(aiDataChatReply)
 const filesAll = vi.mocked(aiDataFilesAll)
 const judge = vi.mocked(aiDataChatRoute)
 const editStart = vi.fn(async () => {})
+const previewSpy = vi.fn((..._a: unknown[]) => false)
+/** 用例里会替换掉的数据页动作：每条开始前放回真的 */
+const realFigureActions = (({ setConfirm, draw, showChatDraft, openFromAssistant }) => ({ setConfirm, draw, showChatDraft, openFromAssistant }))(useDataFigureStore.getState())
 
 const session = (over: Partial<AiDataChat>): AiDataChat => ({
   id: 'abcdef123456',
@@ -146,9 +149,13 @@ beforeEach(() => {
   localStorage.clear()
   setCurrentProjectId('pa')
   document.body.innerHTML = ''
-  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null, hint: null })
+  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null, hint: null, made: {} })
   useAiAttachStore.setState({ byTarget: {} } as never)
   useDataFigureStore.getState().clear()
+  // 对话里的备选卡片接数据页状态：默认接不上（退成静态摘要），要测活卡片的用例自己摆状态
+  previewSpy.mockReset()
+  previewSpy.mockReturnValue(false)
+  useDataFigureStore.setState({ ...realFigureActions, previewFromAssistant: previewSpy } as never)
   availability.mockReset()
   availability.mockResolvedValue({ available: true, connection: 'key', reason: null })
   filesAll.mockReset()
@@ -212,6 +219,9 @@ describe('没选图时说的话：进从数据出图', () => {
       await vi.advanceTimersByTimeAsync(DATA_CHAT_POLL_MS + 10)
     })
     await flush()
+    // 交接一到就在对话里出备选（与数据页同一份状态），key = 会话 id + 第几项
+    expect(previewSpy).toHaveBeenCalledWith({ path: 'data/b.csv', sheet: null }, { y: 'value_mV', group: 'group', x: 'none' }, 'abcdef123456:1')
+    // 接不上（数据页正在出图）：退成静态摘要 +「在数据页打开」
     const card = q('[data-ai-data-chat-item="handoff"]')!
     expect(card.textContent).toContain('data/b.csv')
     expect(card.textContent).toContain(ai('dataChat.role.y', { column: 'value_mV' }))
@@ -523,5 +533,87 @@ describe('去处说不清时由 AI 判断，界面上不多任何控件', () => 
     await flush()
     expect(start).not.toHaveBeenCalled()
     expect(editStart).not.toHaveBeenCalled()
+  })
+})
+
+describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话里展示，确认题也在这里点）', () => {
+  const ref = { path: 'data/b.csv', sheet: null }
+  const live = (over: Record<string, unknown> = {}) =>
+    useDataFigureStore.setState({
+      chatKey: 'abcdef123456:1',
+      selected: ref,
+      group: null,
+      phase: 'ready',
+      session: 'S1',
+      candidates: [{ id: 'c1', title_code: 'points_err', why_code: 'points_err', recommended: true, unplotted: { count: 0, code: null }, thumbnail_url: '/t/c1', thumb: '/t/c1', error: 'unknown', error_source: 'column', error_column: 'err' }],
+      thumbs: { c1: 'ready' },
+      previewKey: null,
+      answers: { y: 'value_mV' },
+      errorConfirmed: false,
+      designAsked: true,
+      drawingId: null,
+      problem: null,
+      ...over,
+    } as never)
+  const mountHandoff = async () => {
+    start.mockResolvedValue(HANDOFF)
+    await mount(true)
+    await type('比较各组')
+    await send()
+    await flush()
+  }
+
+  it('活的卡片：确认题是用户点出来的，点击直接进 setConfirm；对话 AI 的请求里没有确认答案', async () => {
+    const setConfirm = vi.fn()
+    useDataFigureStore.setState({ setConfirm } as never)
+    live()
+    await mountHandoff()
+    expect(q('[data-ai-data-chat-cards]')).not.toBeNull()
+    expect(q('[data-ai-data-chat-open]')).toBeNull()
+    // 误差棒三种、重复测量只给明确的两种（没有「不确定」）；没有任何一项是预选的
+    const opts = [...host.querySelectorAll<HTMLButtonElement>('[data-chat-confirm-option]')].map((b) => b.dataset.chatConfirmOption)
+    expect(opts).toEqual(['error:sd', 'error:sem', 'error:ci95', 'design:independent', 'design:repeated'])
+    await act(async () => q<HTMLButtonElement>('[data-chat-confirm-option="design:repeated"]')!.click())
+    expect(setConfirm).toHaveBeenCalledWith('design', 'repeated')
+    for (const call of [...start.mock.calls, ...reply.mock.calls]) expect(JSON.stringify(call)).not.toMatch(/"(design|error|purpose)"/)
+  })
+
+  it('确认过的题收起；没有待确认的就没有这一块', async () => {
+    live({ answers: { y: 'value_mV', error: 'sem', design: 'independent' } })
+    await mountHandoff()
+    expect(q('[data-chat-confirm]')).toBeNull()
+  })
+
+  it('新建：走数据页的 draw；成了收成「已新建」，右栏留在助手页', async () => {
+    const draw = vi.fn(async () => {
+      useDataFigureStore.setState({ phase: 'idle', session: null, candidates: [], problem: null })
+    })
+    useDataFigureStore.setState({ draw } as never)
+    const hold = vi.spyOn(useUiStore.getState(), 'holdAssistant')
+    live()
+    await mountHandoff()
+    await act(async () => q<HTMLButtonElement>('[data-ai-data-chat-cards] [data-candidate-create]')!.click())
+    await flush()
+    expect(draw).toHaveBeenCalledWith('c1')
+    expect(hold).toHaveBeenCalledWith(expect.any(Number))
+    expect(hold.mock.calls.at(-1)![0]).toBeGreaterThan(0)
+    expect(q('[data-ai-data-chat-made]')).not.toBeNull()
+    expect(q('[data-ai-data-chat-cards]')).toBeNull()
+  })
+
+  it('数据页换了文件：卡片退成静态摘要', async () => {
+    live({ selected: { path: 'data/other.csv', sheet: null } })
+    await mountHandoff()
+    expect(q('[data-ai-data-chat-cards]')).toBeNull()
+    expect(q('[data-ai-data-chat-open]')).not.toBeNull()
+  })
+
+  it('「在数据页调整」翻到数据页', async () => {
+    const showChatDraft = vi.fn()
+    useDataFigureStore.setState({ showChatDraft } as never)
+    live()
+    await mountHandoff()
+    await act(async () => q<HTMLButtonElement>('[data-chat-cards-adjust]')!.click())
+    expect(showChatDraft).toHaveBeenCalled()
   })
 })

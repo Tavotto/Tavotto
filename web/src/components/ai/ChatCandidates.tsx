@@ -8,6 +8,7 @@ import { previewOf } from '@/lib/dataFigureAdapter'
 import { sameTable } from '@/lib/dataFigure'
 import { useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore, type ConfirmKey } from '@/store/dataFigureStore'
+import { useUiStore } from '@/store/uiStore'
 
 type Handoff = Extract<AiDataChatItem, { kind: 'handoff' }>
 
@@ -66,10 +67,18 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
   const c = confirmStateOf(shown, answers, errorConfirmed, designAsked)
   const confirm = (key: ConfirmKey, v: string) => st().setConfirm(key, v)
   const create = async (id: string) => {
-    await st().draw(id)
-    const s = st()
-    // 画成了：数据页的状态回到空（`goEditor`），新图已在画布上打开
-    if (!s.problem && s.session == null && s.phase === 'idle') useDataChatStore.getState().markMade(chatKey)
+    // 新建出的图会被选中：右栏留在助手页（用户 2026-12-09 拍板），不按平常那样切到属性页。出图期间一直留着，打开之后再留一小会儿（选中是在图放上画布之后）
+    const ui = useUiStore.getState()
+    ui.holdAssistant(10 * 60_000)
+    try {
+      await st().draw(id)
+    } finally {
+      const s = st()
+      // 画成了：数据页的状态回到空（`goEditor`），新图已在画布上打开
+      const ok = !s.problem && s.session == null && s.phase === 'idle'
+      if (ok) useDataChatStore.getState().markMade(chatKey)
+      ui.holdAssistant(ok ? 5000 : 0)
+    }
   }
   const option = (key: ConfirmKey, v: string) => (
     <Button key={v} data-chat-confirm-option={`${key}:${v}`} variant="secondary" size="sm" disabled={busy || phase === 'loading'} onClick={() => confirm(key, v)}>
@@ -127,7 +136,7 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
           )}
         </div>
       )}
-      <button type="button" data-chat-cards-adjust className="self-start text-sm text-ink-3 hover:underline disabled:opacity-60" disabled={busy} onClick={() => st().showChatDraft()}>
+      <button type="button" data-chat-cards-adjust className="self-start text-sm text-ink-3 hover:underline disabled:opacity-40" disabled={busy} onClick={() => st().showChatDraft()}>
         {t('dataChat.cards.adjust')}
       </button>
     </div>

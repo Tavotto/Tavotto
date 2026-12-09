@@ -64,8 +64,11 @@
 **用户 2026-12-08 拍板（看过方案页后）**：入口放助手面板；替换旧的 v1「从数据出图」表单；助手选好表和列之后**交给数据页**，用户在数据页的草稿标签里看缩略图、选图、新建；
 引擎的确认题不在对话里问，留在数据页右栏；订阅登录这一期一起做。
 
+**用户 2026-12-09 改（看过交接版之后）**：「能不能把结果的几个备选直接在对话框内用卡片的形式展示出来呢」；确认题选「也搬进对话里，作为卡片上的选项直接点」；
+「从对话里新建图之后，右边面板留在助手页」。上一段的「交给数据页」「确认题留在数据页右栏」由下面的「对话里的备选卡片」取代。
+
 - **工具集**（`agent_runner/data_figure_tools.py`，兑现 ADR 0147 §一的预留）：`inspect_data` / `propose_figures` / `ask_user`。**没有**写文件、执行、网络工具，
-  也**没有「新建」**（3a 曾有 `create_figure`，交接方案定下后删掉：新建只有数据页一处）。名字是 `data_figure_chat`，不是 `data_to_figure`——那是 v1 的任务名
+  也**没有「新建」**（3a 曾有 `create_figure`，交接方案定下后删掉：新建只有用户点的那一处——数据页与对话里的备选卡片走同一条路）。名字是 `data_figure_chat`，不是 `data_to_figure`——那是 v1 的任务名
   （`ai_data_task.TASK_TYPE`、历史行的 `task_type`、前端 `isDataFigureSession` 都按它认 v1 的轮次）。
 - **模型只给话，列由引擎选**：`propose_figures(table, hint)`，父进程用懒模式出画法（不渲染、每个问题先用默认、不起「读懂数据」），`hint` 里按词点名的列由
   `ai_data_recipe` 的既有规则选定。有画法 = 父进程记下交接（表 + `x` / `y` / `group`），放掉候选会话，这一轮结束。模型看到的只有表名、工作表、行数、列名、列类型
@@ -96,8 +99,19 @@
     下一次从输入框发送、结束对话、换项目都清掉；规则定的去处不显示；
   - 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件出新图；改图的话发送钮照旧禁用）；
   - `@` 弹出数据页同一份文件清单（`dataFigureStore.files`），上下键 / 回车 / Tab / Esc；焦点留在输入框（`aria-activedescendant`）。
-  对话是对话流末尾的一段（`DataChatThread.tsx`，「结束」收起），不是第二个输入框；会话 store `dataChatStore.ts`。交接卡片「在数据页打开」调 `dataFigureStore.openFromAssistant(表, picks)`：打开数据抽屉与草稿标签，`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），
-  确认键（`ConfirmKey`）不经这里。旧表单 `DataFigureForm.tsx` 删除；v1 后端路由 `POST /api/ai/data-figure` 与历史里 v1 轮次的显示不动。
+  对话是对话流末尾的一段（`DataChatThread.tsx`，「结束」收起），不是第二个输入框；会话 store `dataChatStore.ts`。
+- **对话里的备选卡片**（`ChatCandidates.tsx`，用户 2026-12-09）：交接一到，最近那一次交接调 `dataFigureStore.previewFromAssistant(表, picks, 会话 id:第几项)`——与数据页**同一份状态**，
+  只是不开抽屉、不翻临时标签（「安静的草稿」，`chatKey`）。卡片就是数据页的 `CandidateStage`（`compact`：主图矮、切换格窄、「创建可编辑图」放在说明下面），
+  预览 / 确认 / 新建调数据页同一组动作（`selectPreview` / `setConfirm` / `draw`），**没有第二套出图**，新建仍只有一处代码路径。
+  - 确认题（误差线种类 / 是否重复测量）的判据抽成 `lib/dataConfirm.ts`，数据页右栏与卡片共用；卡片上是一排按钮，不预选，只给明确的答案（「不确定」不放：点它什么都不变）；
+    点了 = `setConfirm`，重出备选，这一题收起。「目的」、点数太少、混合单元格、换列都走卡片底部的「在数据页调整」（`showChatDraft`：翻出同一份，不重出）。
+  - 安静的草稿**不起「读懂数据」**（`understand: false`，含确认后的重出；连上 AI 后的补跑也不做）：它外发文字样本与数值范围，超出对话里「AI 只看到文件名、列名和列的类型」那句话。
+    翻到数据页之后按数据页的规矩。没成的结局（新建失败等）留在卡片里一句话，不把画布换成草稿页。
+  - 只有最近一次交接是活的（`chatKey` 等于自己、表还是这一份）；更早的交接、或数据页上换了文件之后，退成静态摘要 +「在数据页打开」（`openFromAssistant`，同上）。
+    数据页原来开着的草稿照常存起来（切回去原样放回）；数据页正在出图时不接（返回 false，退成静态摘要）。
+  - 新建成了：新图在画布上打开，卡片收成一行「已新建」（`dataChatStore.made`）；右栏**留在助手页**（`uiStore.holdAssistant`：出图期间与打开后 5 s 内，
+    新图被选中不触发「回到属性页」，只在此刻停在助手页时生效）。
+  交接的 `answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），确认键（`ConfirmKey`）不经交接。旧表单 `DataFigureForm.tsx` 删除；v1 后端路由 `POST /api/ai/data-figure` 与历史里 v1 轮次的显示不动。
 - 不做：每句话都让模型判去处（多一次调用；只在规则说不清时判）；发出前的去处标签 / 「正在判断」状态（打扰，用户否掉）；把从数据出图的工具直接并进改图的执行器（改图走外部编码 CLI、方案卡与草稿账本，合并的波及面太大，改为发出前判一次去处）。
 
 ### 四、「需要确认」的结构性保证
@@ -105,7 +119,8 @@
 `unit` / `paired` 只认用户确认过的 `Confirmed`（ADR 0178）。Agent 不许替用户填 `answers`：
 
 - 内置：`propose_figures` 没有 `answers` 参数（模型硬塞的在工具层就丢掉）；懒模式不问确认题；交接只带 `x` / `y` / `group`，
-  确认题（数据设计 / 样本编号 / 误差类型 / 看图目的）只在数据页右栏由用户点。
+  确认题（数据设计 / 样本编号 / 误差类型 / 看图目的）只由用户点：对话里备选卡片上的按钮或数据页右栏，两处都直接进 `setConfirm`，
+  对话 AI 的请求（start / reply）里永远没有这些答案，模型也看不到这些题（`assistantDataChat.test.tsx` 钉住）。
 - MCP：宿主声明了 `elicitation` 能力时，`tavotto_data_propose` 遇到确认题由 server 直接 `elicitation/create` 弹选择题，用户的选择即确认；
   宿主替用户作答（`_meta` 标了自动审查，或快于 `HUMAN_RESPONSE_FLOOR_S`）不算确认；宿主不支持（或用户取消）时返回 `ask`，工具说明要求 Agent 原样转问用户，回传的 `answers` 视为用户答案。
 
@@ -122,6 +137,7 @@
    2b. MCP 的「读懂数据」与「整理」（见 §二「已拍板、尚未实现」）。
 3. 内置 `data_figure_chat` 工具集：3a 后端（`agent_runner/data_figure_tools.py`，父进程经 `RunEnvelope.hooks` 注入回调）；
    3b 助手输入框入口（`@` / 文件名判据，说不清时模型判去处、事后一句可纠正）+ 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
+   3c 对话里的备选卡片（与数据页同一份状态，确认题就地点、在对话里新建）——见 §三。
 4. （可选，另行拍板）让 Agent 自己交 `FigureRecipe`（闭集，`validate_recipe` 把关）而不只是在 Tavotto 给的备选里挑。
 
 ## 不做的事
