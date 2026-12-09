@@ -178,6 +178,8 @@ ERROR_CONFIRM_INVALID = "native_confirm_invalid"
 ERROR_INTENT_CONFLICT = "preparation_run_intent_conflict"
 #: 想转移的旧意图不在「还没认领任何执行」的状态（已执行 / 在执行 / 已取消 / 已撤销 / 不存在）：零副作用
 ERROR_INTENT_NOT_TRANSFERABLE = "preparation_run_intent_not_transferable"
+#: 同项目同时活动的运行意图已到上限（`RUN_INTENT_MAX_ACTIVE_PER_PROJECT`）：新的认领被拒，零副作用
+ERROR_INTENT_LIMIT = "preparation_run_intent_limit"
 
 #: 持续意图的状态（吸收态一旦进入不再回到 active）
 INTENT_ACTIVE = "active"
@@ -205,6 +207,9 @@ _MAX_INTENT_LEDGER = 16
 _INTERNAL_STALE = frozenset({"dependencies_prepared", preparation.STALE_ENVIRONMENT_AUTO})
 #: 一个意图里后端自动换用环境后「重新检查再继续」至多这么多次：再换一次说明环境在抖，撤销、让用户看到
 RUN_INTENT_MAX_ENV_REPLANS = 1
+#: 同一项目同时「活动」（active 且未过期）的运行意图上限（ADR 0124 修订 §八）。批量认领 = N 次独立认领，
+#: 服务端靠这条界限让批量大小有界；超出 → 409 `preparation_run_intent_limit`，零副作用，已认领的不受影响
+RUN_INTENT_MAX_ACTIVE_PER_PROJECT = 32
 
 #: 「跑完了但没有图」的两个 code（`pool.NO_FIGURES_CODE` / `_SILENT_CODE` 的值；这里不 import pool 的常量
 #: 名，闭集字面量由 `tests/test_preparation_session.py` 钉着与 pool 一致）。
@@ -2957,6 +2962,7 @@ class SessionService:
                 )
             else:
                 self._reject_conflict(sess)
+                self._reject_over_limit(sess)
             run = getattr(sess.plan, "run", None)
             intent = RunIntent(
                 intent_id=f"intent-{uuid.uuid4().hex}",
@@ -3000,6 +3006,29 @@ class SessionService:
         if oi.launched_attempt is not None or self._exec_active(old):
             raise refuse("already_claimed")
         return oi
+
+    def _reject_over_limit(self, sess: Session) -> None:
+        """同项目活动意图已满 `RUN_INTENT_MAX_ACTIVE_PER_PROJECT`：拒绝新的认领（转移不增加数量，不走这里）。
+        在 `_arm_lock` 内、创建意图之前调用，所以拒绝时没有任何状态被改动。"""
+        with self._lock:
+            peers = [
+                s for s in self._by_id.values() if s is not sess and s.project_id == sess.project_id
+            ]
+        now = self._clock()
+        active = sum(
+            1
+            for other in peers
+            if other.intent is not None
+            and other.intent.status == INTENT_ACTIVE
+            and now < other.intent.deadline
+        )
+        if active >= RUN_INTENT_MAX_ACTIVE_PER_PROJECT:
+            raise SessionError(
+                ERROR_INTENT_LIMIT,
+                f"这个项目同时等待运行的「打开并运行」已达 {RUN_INTENT_MAX_ACTIVE_PER_PROJECT} 个上限，请待其中一些完成后再添加",
+                409,
+                {"executed": False, "limit": RUN_INTENT_MAX_ACTIVE_PER_PROJECT, "active": active},
+            )
 
     def _reject_conflict(self, sess: Session) -> None:
         """同项目同脚本已有别的运行配置的 active 意图：并存会让合计多跑一次，必须显式转移（或先取消）。"""

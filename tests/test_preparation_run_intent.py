@@ -843,3 +843,84 @@ def test_one_session_needing_an_answer_does_not_stall_the_others(
     waiting = _get(client, asks["session_id"]).get_json()
     assert waiting["intent"]["status"] == "active" and waiting["intent"]["waiting_on"] == "workdir"
     assert fake_pool["build_calls"] == 1  # 另一个脚本照常跑完，等回答的那个不挡路
+
+
+# ---------------------------------------------------------------------------
+# 批量认领的服务端界限：同项目同时活动的意图数有上限（ADR 0124 修订 §八）
+# ---------------------------------------------------------------------------
+def _waiting_scripts(root: Path, n: int) -> list[str]:
+    """n 个都会停在「问运行目录」上的脚本：认领后意图保持 active，不会执行、不会占用 worker。"""
+    (root / "data").mkdir(exist_ok=True)
+    (root / "data" / "points.csv").write_text("1,2\n", encoding="utf-8")
+    (root / "scripts").mkdir(exist_ok=True)
+    names = []
+    for i in range(n):
+        name = f"scripts/w{i}.py"
+        (root / name).write_text(WORKDIR_SCRIPT, encoding="utf-8")
+        names.append(name)
+    return names
+
+
+def test_active_intent_limit_is_32_per_project():
+    assert prepsession.RUN_INTENT_MAX_ACTIVE_PER_PROJECT == 32
+
+
+def test_claim_over_the_project_limit_is_rejected_with_zero_side_effects(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    monkeypatch.setattr(prepsession, "RUN_INTENT_MAX_ACTIVE_PER_PROJECT", 2)
+    root = _project(tmp_path, "p")
+    scripts = _waiting_scripts(root, 3)
+    _open(client, root)
+    reports = [_create(client, {"script": s}).get_json() for s in scripts]
+    for r in reports[:2]:
+        assert _arm(client, r).status_code == 202
+    before = [_get(client, r["session_id"]).get_json() for r in reports[:2]]
+    third = _arm(client, reports[2])
+    assert third.status_code == 409, third.get_json()
+    body = third.get_json()
+    assert body["code"] == "preparation_run_intent_limit"
+    assert body["params"] == {"executed": False, "limit": 2, "active": 2}
+    # 零副作用：被拒的会话没有意图、动作还在、没有执行；已认领的两个原样不动
+    rejected = _get(client, reports[2]["session_id"]).get_json()
+    assert rejected["intent"] is None or rejected["intent"]["status"] != "active"
+    assert "run_when_ready" in [a["kind"] for a in rejected["actions"]]
+    assert fake_pool["build_calls"] == 0
+    after = [_get(client, r["session_id"]).get_json() for r in reports[:2]]
+    assert [a["intent"]["status"] for a in after] == ["active", "active"]
+    assert [a["intent"] for a in after] == [b["intent"] for b in before]
+
+
+def test_cancelling_an_intent_frees_a_slot_for_the_next_claim(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    monkeypatch.setattr(prepsession, "RUN_INTENT_MAX_ACTIVE_PER_PROJECT", 2)
+    root = _project(tmp_path, "p")
+    scripts = _waiting_scripts(root, 3)
+    _open(client, root)
+    reports = [_create(client, {"script": s}).get_json() for s in scripts]
+    armed = [_arm(client, r) for r in reports[:2]]
+    assert [a.status_code for a in armed] == [202, 202]
+    assert _arm(client, reports[2]).status_code == 409
+    first = _get(client, reports[0]["session_id"]).get_json()
+    done = _act(
+        client, first["session_id"], _action(first, "cancel")["id"], first["config_revision"]
+    )
+    assert done.status_code == 200, done.get_json()
+    again = _arm(client, _get(client, reports[2]["session_id"]).get_json())
+    assert again.status_code == 202, again.get_json()
+
+
+def test_claim_that_transfers_an_intent_does_not_count_against_the_limit(
+    client, tmp_path, fake_pool, argv_pool, sessions, monkeypatch
+):
+    """转移是「旧意图终局 + 新意图」，活动数不变：满额时同脚本换运行配置仍可转移。"""
+    monkeypatch.setattr(prepsession, "RUN_INTENT_MAX_ACTIVE_PER_PROJECT", 1)
+    root = _workdir_project(tmp_path)
+    _open(client, root)
+    one, two = _two_sessions(client, "scripts/fig2.py")
+    assert _arm(client, one).status_code == 202
+    moved = _arm(client, two, transfer_from=one["session_id"])
+    assert moved.status_code == 202, moved.get_json()
+    assert _get(client, one["session_id"]).get_json()["intent"]["status"] == "transferred"
+    assert _get(client, two["session_id"]).get_json()["intent"]["status"] == "active"

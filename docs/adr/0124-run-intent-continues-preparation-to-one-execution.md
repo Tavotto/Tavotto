@@ -123,9 +123,9 @@ ADR 0116 把「准备」与「执行」拆成两次用户确认：依赖装好�
 * 需要用户回答的项（目录、环境选择、超出合同的安装、确认原样运行）**不被批量自动处理**：该意图停在 `active` + `waiting_on`（报告 `intent.waiting_on` 已有），其余意图照常推进；界面据此在状态行汇总「需要处理」，不弹卡片。意图等回答的墙钟预算（`RUN_INTENT_TTL_S`）照旧，到点撤销。
 * 失败**不卡住**：某个意图 `revoked` / 脚本失败 / 缺包，只影响它自己的会话；后端没有「批」这个对象，没有需要清理的批级状态。
 
-**后端是否需要新接口。** 不需要新的认领路径：现有的「建会话 + 认领 `run_when_ready`」逐个调用即可（本修订已有用例钉住：同项目多个会话各自认领一次、各自恰执行一次；一个等回答的不挡别人，`tests/test_preparation_run_intent.py`）。**需要新增的只有服务端界限**（实现留到下一步 PR，本节先定规则）：
+**后端是否需要新接口。** 不需要新的认领路径：现有的「建会话 + 认领 `run_when_ready`」逐个调用即可（本修订已有用例钉住：同项目多个会话各自认领一次、各自恰执行一次；一个等回答的不挡别人，`tests/test_preparation_run_intent.py`）。**需要新增的只有服务端界限**（已实现，`prepsession.RUN_INTENT_MAX_ACTIVE_PER_PROJECT`）：
 
-1. **同项目同时活动的意图数上限** `RUN_INTENT_MAX_ACTIVE_PER_PROJECT = 32`：再认领 → 409 `preparation_run_intent_limit`（零副作用）。批量大小因此在服务端有界，不靠前端自觉；超出的脚本由界面按「以及另外 N 个」显示、分批或让用户用「选择要添加的图…」。
+1. **同项目同时活动的意图数上限** `RUN_INTENT_MAX_ACTIVE_PER_PROJECT = 32`：再认领 → 409 `preparation_run_intent_limit`（零副作用，`params` = `{executed: false, limit, active}`；已认领的不受影响；意图终局、取消、过期即释放名额；`transfer_from` 转移不增加活动数，不受此限）。批量大小因此在服务端有界，不靠前端自觉；超出的脚本由界面按「以及另外 N 个」显示、分批或让用户用「选择要添加的图…」。
 2. **并发上限**仍在前端队列（并发 2，对齐 ADR 0159 的自适应 worker 池上限）；服务端的执行并发由 `pool` 的上限与排队决定，不新增。
 3. 状态汇总（「正在生成 N 张图…」「已添加 M 张，K 张未能生成」）来自前端对各会话报告的聚合，**不新增后端汇总接口**；每条意图的 `status` / `reason` / `waiting_on` 已足够。
 
@@ -134,4 +134,4 @@ ADR 0116 把「准备」与「执行」拆成两次用户确认：依赖装好�
 ### 后果（本修订）
 
 * 新失效理由 `environment_auto_replaced`；新意图撤销理由 `environment_replaced_again`；新报告键 `environment_auto_replaced`；`preparation.environment_auto_replaced(plan)`。看护：`tests/test_preparation_env_auto_replaced.py`、`tests/test_preparation_run_intent.py`（批量与外部变化对照）。
-* 未做：批量认领的服务端界限（`preparation_run_intent_limit`，下一步）；前端合并单卡、静默 `recheck`、欢迎态与批量队列（后续 PR）；第 3 条脚本出错卡不在本修订。
+* 未做：前端合并单卡、静默 `recheck`、欢迎态与批量队列（后续 PR）；第 3 条脚本出错卡不在本修订。

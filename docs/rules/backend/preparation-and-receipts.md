@@ -384,7 +384,7 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
   影响扩大 / 超出合同 → 撤销，不循环。
 - 修订变化只有「本意图批准的安装终局」「本意图正在等的目录 / 环境回答」与（2026-12-10）「后端自动换用环境」三类是预期（`classify_transition`，纯函数）；脚本字节、解释器（用户选的 / 全局锁定的）、授权、数据绑定、已评估依赖变了 → `revoked`。
 - **后端自动换用环境**（ADR 0124 修订 2026-12-10）：`preparation.environment_auto_replaced(plan)`（计划时不是用户选的、此刻不被全局锁、项目记录非用户确认、解释器确实换了）为真时，会话记失效理由 `environment_auto_replaced`（`prepsession._stale_mark`；`_stale_reason` 本身的返回值不动，执行线程的就地吸收认的仍是 `environment_changed`）；意图期间锁外重新检查一次再继续（`RUN_INTENT_MAX_ENV_REPLANS=1`，再来撤销 `environment_replaced_again`），认领 `run_when_ready` 时替用户重新检查并用同一份回显摘要重认一次（`SessionService.act`；摘要对不上 / 别的动作照旧 409）。报告 `environment_auto_replaced: {count, revision, continued}` 只到本地前端，不进遥测与诊断包。看护：`tests/test_preparation_env_auto_replaced.py`。
-- **批量认领**（同一修订）：一次点击 = 对每个脚本各认领一次 `run_when_ready`（各自会话 / 意图 / 合同 / 预算、各自回显摘要，互不牵连）；服务端界限 `RUN_INTENT_MAX_ACTIVE_PER_PROJECT` 与 `preparation_run_intent_limit` 已在 ADR 定、尚未实现。
+- **批量认领**（同一修订）：一次点击 = 对每个脚本各认领一次 `run_when_ready`（各自会话 / 意图 / 合同 / 预算、各自回显摘要，互不牵连）；服务端界限已实现：同项目活动意图至多 `RUN_INTENT_MAX_ACTIVE_PER_PROJECT`（32），超出 → 409 `preparation_run_intent_limit`（零副作用；转移不计数；`_arm_lock` 内、建意图之前判）。
 - argv 换了：`run_when_ready` + `transfer_from`，在新旧两把会话锁内原子转移**未认领执行**的意图并退役旧会话未认领动作；旧意图已执行 / 在执行 / 不 active → 409
   `preparation_run_intent_not_transferable`；未转移而并存 → 409 `preparation_run_intent_conflict`（`params.session_id` = 旧意图所在会话，前端状态丢了也能据此转移，前端自动带 `transfer_from` 重试一次）。
 - 已执行之后才缺包（EX13）仍是 `needs_dependencies` + 新一次尝试，意图不复活；运行时 `input()` 复用原 `Pending`。
