@@ -30,6 +30,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -161,6 +162,43 @@ def _component_images(data: Path) -> list[str] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return _images_under(out.splitlines(), data)
+
+
+def _scrub_user(text: str) -> str:
+    """路径里的用户名换成 <user>（只记事实、不外泄账号名）。"""
+    return re.sub(r"(?i)([\\/]users[\\/])[^\\/]+", r"\1<user>", text)
+
+
+def _process_facts(data: Path) -> dict:
+    """诊断（只记事实、不判成败）：所有 `tavotto-pro*` 进程的原始 Name / ExecutablePath（脱敏）与数据目录规范化结果。"""
+    facts: dict = {"data_canon": _scrub_user(_canon_path(data)), "data_raw": _scrub_user(str(data))}
+    if os.name != "nt":
+        return facts
+    ps = (
+        "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'tavotto-pro*' } "
+        '| ForEach-Object { "$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)" }'
+    )
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        facts["query_error"] = type(exc).__name__
+        return facts
+    rows = []
+    for ln in out.stdout.splitlines():
+        parts = ln.strip().split("|", 2)
+        if len(parts) == 3:
+            rows.append(
+                {"name": parts[1], "path": _scrub_user(parts[2]), "path_empty": not parts[2]}
+            )
+    facts["processes"] = rows
+    facts["ps_exit"] = out.returncode
+    return facts
 
 
 def _canon_path(p: str | Path) -> str:
@@ -455,6 +493,17 @@ def _plan_check(api: Api, figures: Path, data: Path, checks: list) -> None:
         )
     )
     images = _component_images(data)
+    checks.append(
+        {
+            "check": "component_process_facts",
+            "result": "passed",
+            "note": "diagnostic only",
+            **_process_facts(data),
+            "plan_keys": sorted(out) if isinstance(out, dict) else [],
+            "plan_has_grid": isinstance(out, dict) and isinstance(out.get("grid"), dict),
+            "plan_intent": out.get("intent") if isinstance(out, dict) else None,
+        }
+    )
     _check(
         checks,
         "quick_layout_plan",

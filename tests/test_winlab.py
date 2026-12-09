@@ -5416,6 +5416,16 @@ def test_pro_license_smoke_component_images_match_through_aliased_data_path(tmp_
     assert got == [str(exe)]
 
 
+def test_pro_license_smoke_scrubs_user_name_in_process_facts():
+    mod = _load_pro_license_smoke()
+    assert (
+        mod._scrub_user("C:\\Users\\Alice\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe")
+        == "C:\\Users\\<user>\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe"
+    )
+    facts = mod._process_facts(Path("/tmp"))
+    assert "data_canon" in facts and "processes" not in facts  # 非 Windows 只记目录
+
+
 def test_pro_license_smoke_args_are_a_closed_set():
     t = A.TASKS["pro-license-smoke"]
     assert t.modes == ("copy", "seed-refresh") and t.networks == ("direct",)
