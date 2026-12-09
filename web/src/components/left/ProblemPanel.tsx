@@ -34,7 +34,7 @@ import {
   type ProblemScope,
   type ProblemView,
 } from '@/lib/problemList'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
 import { subjectName } from '@/lib/validationText'
 import type { ValidationIssue } from '@/lib/validation'
@@ -775,7 +775,7 @@ function NoneEvidence() {
   const { figures, names } = useMemo(() => {
     const catalog = toCatalog(specs)
     const nameOf = (binding: typeof activeBinding) => {
-      const resolved = resolveDocumentSpec(binding, catalog)
+      const resolved = resolveCheckSpec(binding, catalog)
       const record = resolved.profileId ? specs.find((r) => r.id === resolved.profileId) : undefined
       return profileOutputName(resolved.profile, record)
     }

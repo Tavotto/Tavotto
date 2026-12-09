@@ -90,7 +90,7 @@ describe('问题栏顶部「期刊」一行', () => {
     expect(row.textContent).toContain('检查依据')
     expect(q('[data-problem-basis-hint]')?.textContent).toContain('选择目标期刊')
     const trigger = q('[data-issues-journal-picker]')!
-    expect(trigger.textContent).toContain('默认规范')
+    expect(trigger.textContent).toContain('严格检查')
     expect(trigger.id).toBe('')
     expect(q('#journal-picker')).toBeNull()
     expect(q('[data-journal-picker]')).toBeNull()
