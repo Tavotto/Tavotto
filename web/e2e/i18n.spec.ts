@@ -47,7 +47,7 @@ const LOCALES = [
     export: 'Export',
     settings: 'Settings',
     language: 'Language',
-    emptyCanvas: 'Add Figures to the Canvas',
+    emptyCanvas: 'Add figures to the canvas',
     text: 'Text',
     undo: 'Undo',
     foreign: '选择项目',
