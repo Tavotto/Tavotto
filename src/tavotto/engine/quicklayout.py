@@ -618,7 +618,9 @@ def plan(
                 raise QuickLayoutError("unavailable", exc.code) from None
             if api >= 2:
                 placement_ok = False
-                if clean.get("placement"):
+                # 用户给了大小或方位都要问组件：大小要带 `explicit`（上限三分之二），方位要带 `side`；
+                # 只给大小时 `sidecar_fields` 不发 side，旧组件没这项能力时也不记 dropped（没丢什么）
+                if clean.get("placement") or clean.get("span"):
                     try:
                         got_caps = (
                             pro_caps

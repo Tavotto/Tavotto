@@ -8,6 +8,9 @@ def fake_quick_layout(payload):
     seq = list(payload.get("order") or refs)
     span = payload.get("span") or {}
     main, side = span.get("ref"), span.get("side")
+    if main and not side and span.get("explicit"):
+        # 用户明确给了大小（上限三分之二）：像真组件 3 张图 2 × 2 那样排成主图在左、其余在右一列（2 × 3）
+        side = "left"
     sr, sc = int(span.get("rows", 1)), int(span.get("cols", 1))
     cells, spans = {}, {}
     if main and side:

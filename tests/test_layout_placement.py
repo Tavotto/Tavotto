@@ -231,6 +231,24 @@ def test_plan_1x2_top_and_the_layout_says_top(licensed):
     assert out["intent"]["layout"]["main"] == {"key": "k1", "span": [1, 2], "side": "top"}
 
 
+def test_plan_size_only_negotiates_and_sends_explicit(licensed):
+    """只给大小、不给方位（「P1 占两行两列」）：也问组件能力，认就带 explicit（上限三分之二），不发 side。"""
+    seen: list = []
+    out = _plan(3, _keys(3, span=[2, 2]), solver=_fake_solver(seen), pro_api=2,
+                pro_caps=frozenset({li.CAP_PLACEMENT}))  # fmt: skip
+    assert seen[0]["span"] == {"ref": "p1", "rows": 2, "cols": 2, "explicit": True}
+    assert out["intent"]["applied"] and "dropped" not in out["intent"]
+    assert (out["intent"]["layout"]["rows"], out["intent"]["layout"]["cols"]) == (2, 3)
+
+
+def test_plan_size_only_on_an_old_component_sends_no_explicit_and_drops_nothing(licensed):
+    seen: list = []
+    out = _plan(3, _keys(3, span=[2, 2]), solver=_fake_solver(seen), pro_api=2,
+                pro_caps=frozenset())  # fmt: skip
+    assert seen[0]["span"] == {"ref": "p1", "rows": 2, "cols": 2}
+    assert out["intent"]["applied"] and "dropped" not in out["intent"]
+
+
 def test_plan_without_the_capability_drops_placement_and_says_what_was_really_done(licensed):
     """旧组件（1.0.1-t1，pro_api 2 不报 caps）：side 不发；结果里主图没贴左边 = dropped 记 placement，版面照实说。"""
     seen: list = []
@@ -308,6 +326,23 @@ def test_e2e_old_component_without_caps_gets_no_side_and_the_card_is_told(echo_s
     out = _plan(5, _keys(5, span=[2, 2], placement="left"))
     assert out["intent"]["dropped"] == ["placement"]
     assert out["intent"]["layout"]["main"]["side"] == "top"  # 桩不认 side：主图跨上面一整行
+
+
+def test_e2e_size_only_asks_the_component_and_gets_2x3(echo_sidecar):
+    """只给大小不给方位：宿主也去问组件能力（经真 sidecar 握手），带 explicit，3 张图 2 × 2 = 2 × 3。"""
+    echo_sidecar.setenv("PRO_ECHO_CAPS", "layout_placement")
+    out = _plan(3, _keys(3, span=[2, 2]))
+    it = out["intent"]
+    assert (it["layout"]["rows"], it["layout"]["cols"]) == (2, 3) and "dropped" not in it
+    assert it["layout"]["main"]["span"] == [2, 2]
+
+
+def test_e2e_size_only_on_an_old_component_drops_nothing(echo_sidecar):
+    echo_sidecar.delenv("PRO_ECHO_CAPS", raising=False)
+    out = _plan(3, _keys(3, span=[2, 2]))
+    it = out["intent"]
+    assert it["applied"] and "dropped" not in it
+    assert (it["layout"]["rows"], it["layout"]["cols"]) != (2, 3)  # 没 explicit：桩按旧样子排
 
 
 # ------------------------------------------------------------------ 两个入口：应用内助手的提示 / 校验，插件工具的 schema
