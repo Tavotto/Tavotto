@@ -140,6 +140,13 @@ class _Sidecar:
         )
         self.version = str(hello.get("pro_version") or "")
         self.pro_api = int(api)
+        # 同一 pro_api 内的可选能力（ADR 0235 2026-12-09 修订）：旧组件不报 = 空集，宿主就不发对应的可选字段
+        caps = hello.get("caps")
+        self.caps = (
+            frozenset(c for c in caps if isinstance(c, str))
+            if isinstance(caps, list)
+            else frozenset()
+        )
 
     def _drain_stderr(self) -> None:
         assert self.proc.stderr is not None
@@ -356,6 +363,12 @@ def pro_api(feature: str) -> int:
     """组件握手报的协议版本（必要时拉起）；多图排版据此决定带不带 `order` / `groups` / `span`（ADR 0235）。"""
     with _LOCK:
         return _ensure(feature).pro_api
+
+
+def caps(feature: str) -> frozenset[str]:
+    """组件握手报的可选能力（必要时拉起）；多图排版据此决定带不带主图方位 `span.side`（ADR 0235 2026-12-09 修订）。"""
+    with _LOCK:
+        return _ensure(feature).caps
 
 
 def call(cmd: str, payload: dict, *, feature: str, timeout: float = REQUEST_TIMEOUT_S) -> dict:

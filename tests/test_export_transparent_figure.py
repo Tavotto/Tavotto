@@ -1,0 +1,371 @@
+"""透明背景（PNG / TIFF）对有脚本的图：连 matplotlib 的图 / 坐标轴底色一起去掉（QA 1207 P1-5）。
+
+以前「透明背景」只让页面不铺白，而脚本画的 figure / axes patch 仍是白色矩形，导出的 PNG 实际满是不透明白。
+判据看**成品位图里 alpha < 255 的像素占比**，不看「文件有 alpha 通道」。PDF 等矢量格式不受影响。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pymupdf
+import pytest
+
+from tavotto import app as m
+from tavotto.engine import exportjob, figcapture, pool, project_watch
+
+SCRIPT = """import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0], color="black")
+    ax.set_title("Source title")
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    m.reset_projects()
+    m.app.config["TESTING"] = True
+    monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", sys.executable)
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    monkeypatch.setattr(m, "EXPORT_DIR", tmp_path / "exports")
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "plot.py").write_text(SCRIPT, encoding="utf-8")
+    (root / "tavotto_registry.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scripts": {
+                    "plot.py": {"entry": "main", "cost": "light", "notes": "", "stems": ["F"]}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    m.open_project(str(root))
+    exportjob.reset_for_tests()
+    yield m.app.test_client(), root
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    project_watch.stop()
+    exportjob.reset_for_tests()
+    from tavotto.rendercore import renderhost
+
+    renderhost.shutdown_shared()
+
+
+def _run_script(client) -> str:
+    response = client.post("/api/registry/probe", json={"script": "plot.py"})
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json().get("registered"), response.get_json()
+    return figcapture.runtime_asset_id("plot.py", "F")
+
+
+def _spec(source, scope, formats, background):
+    common = {
+        "scope": scope,
+        "filename": "result",
+        "formats": list(formats),
+        "ppi": 100,
+        "background": background,
+        "overwrite": "replace",
+    }
+    if scope == "original":
+        common["original"] = {"figure_id": source, "overrides": [], "source_kind": "vector"}
+    else:
+        common["canvas"] = {
+            "page_w_mm": 120,
+            "page_h_mm": 90,
+            "objects": [
+                {
+                    "type": "panel",
+                    "id": source,
+                    "x_mm": 5,
+                    "y_mm": 5,
+                    "w_mm": 76.2,
+                    "h_mm": 50.8,
+                    "overrides": [],
+                }
+            ],
+        }
+    return common
+
+
+def _export(client, spec):
+    response = client.post("/api/export", json=spec)
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert body["status"] == "done", body
+    return Path(body["export_dir"]), {o["format"]: o for o in body["outputs"]}
+
+
+def _alpha_share(path: Path) -> float:
+    """alpha < 255 的像素占比（没有 alpha 通道 = 0）"""
+    pix = pymupdf.Pixmap(str(path))
+    if not pix.alpha:
+        return 0.0
+    n, samples = pix.n, pix.samples
+    alphas = samples[n - 1 :: n]
+    return sum(1 for a in alphas if a < 255) / len(alphas)
+
+
+def _alpha_at(path: Path, fx: float, fy: float) -> int:
+    pix = pymupdf.Pixmap(str(path))
+    x, y = int(pix.width * fx), int(pix.height * fy)
+    return pix.samples[y * pix.stride + x * pix.n + pix.n - 1]
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_transparent_png_of_a_scripted_figure_drops_the_figure_and_axes_fills(project, scope):
+    client, _ = project
+    source = _run_script(client)
+    out, items = _export(client, _spec(source, scope, ["png"], "transparent"))
+    share = _alpha_share(out / items["png"]["name"])
+    # 绝大部分像素是 figure / axes 的底色：去掉后应当大面积透明（线与文字很小）
+    assert share > 0.5, share
+
+
+def test_transparent_tiff_of_a_scripted_figure_carries_real_alpha(project):
+    client, _ = project
+    source = _run_script(client)
+    out, items = _export(client, _spec(source, "original", ["tiff"], "transparent"))
+    assert items["tiff"]["status"] == "done"
+    assert _alpha_share(out / items["tiff"]["name"]) > 0.5
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_the_opaque_png_of_a_scripted_figure_stays_opaque(project, scope):
+    client, _ = project
+    source = _run_script(client)
+    out, items = _export(client, _spec(source, scope, ["png"], "white"))
+    assert _alpha_share(out / items["png"]["name"]) == 0.0
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_transparent_png_does_not_change_the_pdf_of_the_same_job(project, scope):
+    """同一个作业里的 PDF 不受影响：figure / axes 的白底仍在矢量里，只有位图那份去掉。"""
+    client, _ = project
+    source = _run_script(client)
+    out_pdf, only_pdf = _export(client, _spec(source, scope, ["pdf"], "transparent"))
+    out_both, both = _export(client, _spec(source, scope, ["pdf", "png"], "transparent"))
+    assert _alpha_share(out_both / both["png"]["name"]) > 0.5
+
+    def fill_count(path):
+        doc = pymupdf.open(str(path))
+        try:
+            return len([d for d in doc[0].get_drawings() if d.get("fill") == (1.0, 1.0, 1.0)])
+        finally:
+            doc.close()
+
+    assert fill_count(out_both / both["pdf"]["name"]) == fill_count(
+        out_pdf / only_pdf["pdf"]["name"]
+    )
+
+
+def test_a_zero_edit_disk_panel_with_a_script_is_redrawn_transparent(project):
+    """磁盘上的图（脚本存出来的 F.pdf）没有任何编辑，也要由脚本现画才去得掉底色。"""
+    client, root = project
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0], color="black")
+    fig.savefig(root / "F.pdf")
+    plt.close(fig)
+    _run_script(client)  # 注册表里 stem F -> plot.py：磁盘图有可运行脚本
+    for scope in ("original", "canvas"):
+        out, items = _export(client, _spec("F.pdf", scope, ["png"], "transparent"))
+        assert _alpha_share(out / items["png"]["name"]) > 0.5, scope
+        out, items = _export(client, _spec("F.pdf", scope, ["png"], "white"))
+        assert _alpha_share(out / items["png"]["name"]) == 0.0, scope
+
+
+def test_a_figure_without_a_script_keeps_page_only_transparency(project):
+    """没有脚本的图（磁盘 PDF）保持原样：只去页面底，不碰它自己画的底色。"""
+    client, root = project
+    doc = pymupdf.open()
+    page = doc.new_page(width=200, height=150)
+    page.draw_rect(pymupdf.Rect(0, 0, 200, 150), color=None, fill=(1, 1, 1))
+    page.draw_rect(pymupdf.Rect(10, 10, 90, 90), color=None, fill=(0.1, 0.2, 0.8))
+    doc.save(root / "plain.pdf")
+    doc.close()
+    out, items = _export(client, _spec("plain.pdf", "original", ["png"], "transparent"))
+    assert _alpha_share(out / items["png"]["name"]) == 0.0
+
+
+def test_the_transparent_flag_reaches_every_control_plane_only_when_asked():
+    """pool / workerd / bridge / native 四个 `export` 只在传了 `transparent` 时才带它（旧调用逐字节不变）。"""
+    import threading
+
+    from tavotto.engine import bridge, nativesession, pool
+
+    for worker_type in (
+        pool.EngineWorker,
+        pool.WorkerdWorker,
+        nativesession.NativeSession,
+        bridge.BridgeSession,
+    ):
+        if worker_type is nativesession.NativeSession:
+            worker = nativesession.NativeSession(session_id="transparent", descriptor={})
+        else:
+            worker = object.__new__(worker_type)
+            worker._figure_lock = threading.RLock()
+            worker._require_consistent = lambda stem: None
+            worker._note_temporary = lambda stem, response: None
+        worker.built = True
+        sent = []
+
+        def request(payload, timeout, sent=sent):
+            sent.append(payload)
+            return {"path": "out.pdf"}
+
+        def call(cmd, timeout, *, stem, payload, sent=sent):
+            sent.append({"cmd": cmd, "stem": stem, **payload})
+            return {"path": "out.pdf"}
+
+        worker.request = worker._request = request
+        worker._call = call
+        worker.export("F", [], "out.pdf", dpi=300)
+        worker.export("F", [], "out.pdf", dpi=300, transparent=True)
+        assert "transparent" not in sent[0], worker_type
+        assert sent[1]["transparent"] is True, worker_type
+
+
+WIRE_PROBE = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import matplotlib
+matplotlib.use("Agg")
+from pathlib import Path
+import figcapture, figsession, wireproto
+import matplotlib.pyplot as plt
+
+out = Path(sys.argv[2])
+fig, ax = plt.subplots(figsize=(3, 2))
+ax.plot([0, 1], [0, 1])
+session = figsession.LiveFigureSession(out / "preview", preview_dpi=40)
+session.add_figure("F", fig, figcapture.SOURCE_PYPLOT)
+session.instrument_all()
+handler = wireproto.V1Handler(session)
+pdf, svg = out / "o.pdf", out / "o.svg"
+codes = []
+for i, bad in enumerate([
+    {"format": "pdf", "transparent": "yes"},
+    {"format": "pdf", "transparent": 1},
+    {"format": "png", "transparent": True},
+    {"format": "pdf", "svg_path": str(svg), "transparent": True},
+]):
+    response = wireproto.respond(handler, {"protocol_version": 1, "request_id": f"t{i}",
+        "cmd": "export", "stem": "F", "payload": {"path": str(pdf), **bad}})
+    codes.append(response["error"]["code"] if not response["ok"] else "ok")
+print(json.dumps(codes))
+"""
+
+
+def test_the_wire_protocol_only_accepts_a_strict_boolean_for_pdf_without_svg(tmp_path):
+    import subprocess
+
+    engine = Path(m.__file__).parent / "engine"
+    done = subprocess.run(
+        [sys.executable, "-c", WIRE_PROBE, str(engine), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == ["bad_request"] * 4
+
+
+def _write_disk_figure(root):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0], color="black")
+    fig.savefig(root / "F.pdf")
+    fig.savefig(root / "F.png", dpi=100)
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_zero_edit_scripted_bitmap_is_never_swapped_for_a_redraw(project, scope, monkeypatch):
+    """磁盘位图能不能换成脚本重画归 ADR 0139 的采用闸管，导出不绕过它：这里只去页面底，不跑脚本。"""
+    client, root = project
+    _write_disk_figure(root)
+    _run_script(client)
+
+    def deny(*args, **kwargs):
+        pytest.fail("a zero-edit bitmap must not be re-executed by the transparent pass")
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", deny)
+    spec = _spec("F.png", scope, ["png"], "transparent")
+    if scope == "original":
+        spec["original"]["source_kind"] = "raster"
+    out, items = _export(client, spec)
+    assert items["png"]["status"] == "done"
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_failing_script_falls_back_to_page_only_transparency_with_a_warning(project, scope):
+    """脚本现在跑不通：本来能成的导出不能因此失败——退回磁盘原件、只去页面底，并在 warnings 里留一条。"""
+    client, root = project
+    _write_disk_figure(root)
+    _run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)  # 冷：下一次导出要现跑脚本
+    (root / "plot.py").write_text("def main():\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    response = client.post("/api/export", json=_spec("F.pdf", scope, ["png"], "transparent"))
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert body["status"] == "done", body
+    item = next(o for o in body["outputs"] if o["format"] == "png")
+    assert item["status"] == "done"
+    # 退回的是磁盘原件：只有页面底透明，图自己的白底还在——图中心那个像素仍是不透明的
+    centre = (0.5, 0.5) if scope == "original" else (43.0 / 120, 30.5 / 90)
+    assert _alpha_at(Path(body["export_dir"]) / item["name"], *centre) == 255
+    assert any("transparent figure background unavailable" in w for w in body["warnings"]), body
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_outputs_say_whether_the_figure_fill_or_only_the_page_was_dropped(project, scope):
+    """输出与报告如实说背景（#2663 的 `background`）：有脚本、真重画透明 → `figure_transparent`；
+    同一作业的 PDF 不变；没有脚本 / 脚本跑不通 → 仍是 `page_transparent`。"""
+    client, root = project
+    source = _run_script(client)
+    _, items = _export(client, _spec(source, scope, ["png", "pdf"], "transparent"))
+    assert items["png"]["background"] == "figure_transparent", items["png"]
+    assert items["pdf"].get("background") != "figure_transparent", items["pdf"]
+
+    _write_disk_figure(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    (root / "plot.py").write_text("def main():\n    raise RuntimeError('boom')\n", encoding="utf-8")
+    _, items = _export(client, _spec("F.pdf", scope, ["png"], "transparent"))
+    assert items["png"]["background"] == "page_transparent", items["png"]
+
+
+def test_the_report_names_figure_transparency_only_when_a_file_carries_it():
+    from tavotto import app as m
+    from tavotto.engine import exportjob
+
+    class Req:
+        formats = ("png", "pdf")
+        background = "transparent"
+
+    both = [
+        {"format": "png", "background": exportjob.BG_FIGURE_TRANSPARENT},
+        {"format": "pdf", "background": exportjob.BG_AS_SOURCE},
+    ]
+    assert m._style_check_delivery(Req, both)["background"] == "figure_transparent"
+    page = [{"format": "png", "background": exportjob.BG_PAGE_TRANSPARENT}]
+    assert m._style_check_delivery(Req, page)["background"] == "page_transparent"

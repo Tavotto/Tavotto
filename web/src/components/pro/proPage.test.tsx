@@ -111,6 +111,29 @@ describe('Pro 页', () => {
     expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull()
   })
 
+  it('用量请求还没回来：画占位短横、不写「暂不可用」；请求结束仍没有值才写', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/usage')) return gate.then(() => json({ agent_used: null }))
+        if (path.endsWith('/review/quota')) return gate.then(() => json({ new_left: null, update_left: null }))
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        return json(ACTIVE)
+      }),
+    )
+    await render()
+    expect(document.querySelectorAll('[data-pro-usage-loading]').length).toBe(2)
+    expect(q('[data-pro-usage-note]')).toBeNull()
+    await act(async () => release())
+    expect(q('[data-pro-usage-loading]')).toBeNull()
+    expect(document.querySelectorAll('[data-pro-usage-note]').length).toBe(2)
+  })
+
   it('创始会员：页顶一枚铭牌（只有一枚，授权那一行里不再重复）', async () => {
     mockApi({ ...ACTIVE, founding: FOUNDING }, { agent_used: 0.1, review_new_left: 1 })
     await render()

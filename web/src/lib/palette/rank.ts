@@ -22,8 +22,8 @@ export const MONO_CHROMA_FLOOR = 5
 export const MONO_MEAN_CHROMA = 12
 /** 有色相的颜色挤在不到这个角度的一段里：近乎单色 */
 export const MONO_HUE_ARC = 45
-/** 少于这么多个数字槽谈不上「单色」（一两组本来就只要分得开） */
-export const MONO_MIN_SLOTS = 3
+/** 少于这么多个数字槽谈不上「单色」（只有一组时没有可比的颜色；两组起就判，否则两组的画布上 turku S 的黑 / 橄榄灰仍排第一） */
+export const MONO_MIN_SLOTS = 2
 
 /** 某个槽在某套方案下的颜色；数字槽超出方案的色数就是 null（色数不够，不循环复用） */
 export function colorForSlot(slot: ColorSlot, palette: CatalogPalette): string | null {

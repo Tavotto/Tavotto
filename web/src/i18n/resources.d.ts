@@ -13,6 +13,14 @@ export default interface Resources {
       "canvas": {
         "applyTodos_other": "按勾选的 {{count}} 项修改",
         "arrangeStale": "排版在生成期间有变动，请再发一次",
+        "layoutGrid": "实际版面为 {{rows}} 行 {{cols}} 列。",
+        "layoutMain": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列。",
+        "layoutMainSide": {
+          "bottom": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于下方。",
+          "left": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于左侧。",
+          "right": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。",
+          "top": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。"
+        },
         "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
       },
       "card": {
@@ -1863,6 +1871,8 @@ export default interface Resources {
       "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
       "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
       "redrawFontsExport": "用脚本重画并重新导出",
+      "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
+      "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
       "redrawingBitmaps": "正在重画位图…",
       "reportTitle": "随导出生成一份 JSON 报告，供投稿留档。",
       "reportToggle": "生成投稿前检查报告",
@@ -1924,7 +1934,9 @@ export default interface Resources {
         "unknown": "找不到这次导出的作业，文件可能已写出。"
       },
       "transparent": "透明背景（仅 PNG / TIFF）",
+      "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
       "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
+      "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
       "viewResult": "查看",
       "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致："
     },

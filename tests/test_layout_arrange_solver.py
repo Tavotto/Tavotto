@@ -96,6 +96,11 @@ def _ok_solver(seen, *, intent=None, spans=None):
     return solver
 
 
+def _bare(info):
+    """意图的处置去掉 `layout`（版面事实另有用例核）。"""
+    return {k: v for k, v in info.items() if k != "layout"}
+
+
 # ------------------------------------------------------------------ 档 1：目标骨架
 
 
@@ -157,7 +162,7 @@ def test_api1_component_never_sees_the_new_fields_and_gets_a_skeleton():
     # 骨架：k2 排第一（左），k1 第二（右）——求解器按位置认行列就会照这个顺序
     box = {p["ref"]: p["box"] for p in payload["panels"]}
     assert box["p2"][0] < box["p1"][0] and payload["arrange"]["columns"] == 2
-    assert out["intent"] == {"applied": True, "tier": 1}
+    assert _bare(out["intent"]) == {"applied": True, "tier": 1}
 
 
 def test_api2_component_gets_order_groups_span_in_its_own_refs():
@@ -172,7 +177,7 @@ def test_api2_component_gets_order_groups_span_in_its_own_refs():
     payload = seen[0]
     assert payload["order"] == ["p2", "p1"] and payload["groups"] == [["p1", "p2"]]
     assert "span" not in payload  # 没有主图
-    assert out["intent"] == {"applied": True, "tier": 2}
+    assert _bare(out["intent"]) == {"applied": True, "tier": 2}
     # 位置没有被动过：档 2 不改骨架
     assert [p["box"][1] for p in payload["panels"]] == [0.0, 55.0]
 
@@ -184,7 +189,8 @@ def test_component_declining_the_intent_is_reported_with_its_reason():
         pro_api=2,
         solver=_ok_solver([], intent={"applied": False, "reason": "group_not_aligned"}),
     )
-    assert out["intent"] == {"applied": False, "tier": 2, "reason": "group_not_aligned"}
+    assert _bare(out["intent"]) == {"applied": False, "tier": 2, "reason": "group_not_aligned"}
+    assert out["intent"]["layout"] == {"rows": 1, "cols": 2}  # 没排成也照实说排成的样子
     assert li.reason_class("group_not_aligned") == "group" and li.reason_class("no_fit") == "span"
 
 

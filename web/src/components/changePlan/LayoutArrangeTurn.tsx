@@ -1,11 +1,19 @@
 import { ListChecks } from '../ui/icons'
 import { useLayoutArrangeStore, type ArrangeTurn } from '@/store/layoutArrangeStore'
+import type { ArrangedLayout } from '@/store/quickLayoutActions'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb'
 import { Markdown } from '../ai/Markdown'
 import { cp, failureText } from './changePlanModel'
+
+/** 「实际版面」一句：只按求解结果（`turn.layout`）说，不经模型（ADR 0235 2026-12-09 修订） */
+export function layoutText(l: ArrangedLayout): string {
+  if (!l.main) return cp('canvas.layoutGrid', { rows: l.rows, cols: l.cols })
+  const v = { rows: l.rows, cols: l.cols, label: l.main.label, spanRows: l.main.span[0], spanCols: l.main.span[1] }
+  return l.main.side ? cp(`canvas.layoutMainSide.${l.main.side}`, v) : cp('canvas.layoutMain', v)
+}
 
 /**
  * 画布回合（ADR 0235）：用户在整张画布上说的一句话 + 助手的回答 / 排版建议 / 待办 / 选择题。
@@ -84,6 +92,11 @@ export function LayoutArrangeTurn({ turn }: { turn: ArrangeTurn }) {
           {plan && plan.over_limit > 0 && (
             <p className="text-xs text-ink-3" data-layout-arrange-over-limit>
               {cp('canvas.overLimit', { count: plan.over_limit })}
+            </p>
+          )}
+          {turn.arranged === 'applied' && turn.layout && (
+            <p className="text-sm text-ink-2" data-layout-arrange-layout>
+              {layoutText(turn.layout)}
             </p>
           )}
           {turn.arranged === 'stale' && (

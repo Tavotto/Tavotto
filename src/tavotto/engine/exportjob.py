@@ -150,7 +150,8 @@ class Output:
     manifest: dict | None = None
     #: 修改后的脚本（ADR 0171）写进去了什么、哪些没写进去；别的产物没有这个键。
     script_report: dict | None = None
-    #: 生产路径自己说的「透明背景实际怎么处理」：`BG_PAGE_TRANSPARENT` / `BG_AS_SOURCE`；没说 = None（按原样）。
+    #: 生产路径自己说的「透明背景实际怎么处理」：`BG_FIGURE_TRANSPARENT` / `BG_PAGE_TRANSPARENT` /
+    #: `BG_AS_SOURCE`；没说 = None（按原样）。
     background: str | None = None
 
     def to_payload(self) -> dict:
@@ -179,6 +180,9 @@ class Output:
 
 #: `Produced.background` / `Output.background` 的取值：页面底被去掉（图内脚本自己的底色保留）/ 请求被忽略、保持来源原样。
 BG_PAGE_TRANSPARENT, BG_AS_SOURCE = "page_transparent", "as_source"
+#: 位图「透明那一遍」里至少一张有脚本的图由脚本连 figure / axes 底色一起去掉了（QA 1207 P1-5）；
+#: 没能去掉的图各自有一条警告，仍只去了页面底。
+BG_FIGURE_TRANSPARENT = "figure_transparent"
 
 #: 一项产物相对「基准」的做法：原件字节拷贝 / 同一基准转换 / 由活 Figure 重画。
 BASIS_COPY, BASIS_CONVERT, BASIS_REDRAW = "copy", "convert", "redraw"

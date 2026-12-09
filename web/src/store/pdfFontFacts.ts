@@ -21,8 +21,18 @@ interface PdfFontFactsStore {
   epoch: number
   byKey: Record<string, Entry>
   request: (fileId: string) => void
+  /**
+   * 同 `request`，但返回的 Promise 在这份事实落地（或失败）后兑现——导出前默认重画要等它，
+   * 不能让「重不重画」取决于点导出的快慢。最多等 `ENSURE_TIMEOUT_MS`，超时按「读不出」处理（不重画）。
+   */
+  ensure: (fileId: string) => Promise<void>
   clear: () => void
 }
+
+/** 导出前等字体事实的上限：读文件很快，等不到就当读不出，不卡住导出 */
+export const ENSURE_TIMEOUT_MS = 8000
+
+const inflight = new Map<string, Promise<void>>()
 
 /** 这份 PDF 此刻的身份键（清单里没有它时为 null：不问） */
 export function pdfFactsKey(fileId: string): string | null {
@@ -34,9 +44,15 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
   epoch: 0,
   byKey: {},
   request: (fileId) => {
+    void get().ensure(fileId)
+  },
+  ensure: (fileId) => {
     const key = pdfFactsKey(fileId)
     // MCP App 画布没有 HTTP 服务可问（`engineTransport`）：不给角标，照旧显示原件
-    if (key === null || engineTransport() || Object.hasOwn(get().byKey, key)) return
+    if (key === null || engineTransport()) return Promise.resolve()
+    const known = inflight.get(key)
+    if (known) return known
+    if (Object.hasOwn(get().byKey, key)) return Promise.resolve()
     const born = get().epoch
     const pj = currentProjectId()
     set((s) => ({ byKey: { ...s.byKey, [key]: 'pending' } }))
@@ -44,12 +60,17 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
       if (get().epoch !== born || pj !== currentProjectId()) return
       set((s) => ({ byKey: { ...s.byKey, [key]: entry } }))
     }
-    fetchPanelFontFacts(fileId, pj).then(
+    const settled = fetchPanelFontFacts(fileId, pj).then(
       (facts) => land(facts.id === fileId ? facts : 'failed'),
       () => land('failed'),
-    )
+    ).finally(() => inflight.delete(key))
+    inflight.set(key, settled)
+    return settled
   },
-  clear: () => set((s) => ({ epoch: s.epoch + 1, byKey: {} })),
+  clear: () => {
+    inflight.clear()
+    set((s) => ({ epoch: s.epoch + 1, byKey: {} }))
+  },
 }))
 
 /** 这份 PDF 已知的字体事实；还没问 / 在问 / 读不出时为 undefined */

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LayoutArrangeResult } from '@/lib/api'
 import { useLayoutArrangeStore, type ArrangeTurn } from '@/store/layoutArrangeStore'
 import { cp } from './changePlanModel'
-import { LayoutArrangeTurn } from './LayoutArrangeTurn'
+import { LayoutArrangeTurn, layoutText } from './LayoutArrangeTurn'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 declare global {
@@ -31,6 +31,24 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
+})
+
+describe('实际版面一句（按求解结果，不按模型的话）', () => {
+  it('排好后在回答下面说一句；主图贴哪边、占几格、没有主图各一种说法', async () => {
+    const layout = { rows: 2, cols: 4, main: { label: 'a', span: [2, 2] as [number, number], side: 'left' as const } }
+    await show(turn({ arranged: 'applied', layout }))
+    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际版面为 2 行 4 列，主图（图 a）占 2 行 2 列，位于左侧。')
+    expect(layoutText({ rows: 2, cols: 2, main: { label: 'a', span: [1, 2], side: 'top' } })).toBe('实际版面为 2 行 2 列，主图（图 a）占 1 行 2 列，位于上方。')
+    expect(layoutText({ rows: 3, cols: 3, main: { label: 'b', span: [1, 1], side: null } })).toBe('实际版面为 3 行 3 列，主图（图 b）占 1 行 1 列。')
+    expect(layoutText({ rows: 1, cols: 3 })).toBe('实际版面为 1 行 3 列。')
+  })
+  it('没排（没授权 / 过期）：不说版面', async () => {
+    const layout = { rows: 1, cols: 2 }
+    await show(turn({ arranged: 'not_licensed', layout }))
+    expect(q('[data-layout-arrange-layout]')).toBeNull()
+    await show(turn({}))
+    expect(q('[data-layout-arrange-layout]')).toBeNull()
+  })
 })
 
 describe('画布回合', () => {

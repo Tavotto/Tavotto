@@ -222,18 +222,20 @@ try:
                       _str=str, _bytes=bytes, _isinst=isinstance, _any=any):
                 if event != "open" or not args or not _isinst(args[0], (_str, _bytes, _pathlike)):
                     return
+                raw = None
                 try:
                     raw = _fsdecode(args[0])
                     if raw in _nulls:
                         return
                     rp = _fold(_realpath(raw))
-                except Exception:
+                except Exception as _e:
                     rp = None
+                    raw = "?" if raw is None else raw + " !" + _e.__class__.__name__ + str(getattr(_e, "winerror", ""))
                 if rp is not None and (rp in _files or _any(rp == d or rp.startswith(d.rstrip(_sep) + _sep) for d in _roots)):
                     return
                 _log.append(event)
                 if len(_paths) < 10:
-                    _paths.append(rp if rp is not None else "?")
+                    _paths.append(rp if rp is not None else raw)
                 raise PermissionError("Tavotto data preparation: this location is not readable here")
             return _hook
         _fold2 = (lambda p, _n=os.path.normcase: _n(p).casefold()) if sys.platform in ("darwin", "win32") else os.path.normcase

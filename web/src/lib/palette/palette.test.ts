@@ -179,9 +179,13 @@ describe('近乎单色的方案降权（ADR 0210 §五 修订 2026-12-08）', ()
     expect(ranked.map((r) => r.palette.id)).toEqual(byScoreOnly.map((r) => r.palette.id))
   })
 
-  it('一两组或只有中性灰时不判单色', () => {
-    expect(evaluate(paletteById('crameri.turkuS')!, [0, 1]).mono).toBe(false)
+  it('一组或只有中性灰时不判单色；两组起就判（两组的画布上 turku S 也不排第一）', () => {
     expect(evaluate(paletteById('crameri.turkuS')!, [0]).mono).toBe(false)
+    expect(evaluate(paletteById('crameri.turkuS')!, ['neutral', 0]).mono).toBe(false)
+    expect(evaluate(paletteById('crameri.turkuS')!, [0, 1]).mono).toBe(true)
+    const ranked = rankPalettes([0, 1])
+    expect(ranked[0].palette.id).not.toBe('crameri.turkuS')
+    for (const id of ['okabe-ito', 'tol.vibrant', 'ggsci.jco']) expect(evaluate(paletteById(id)!, [0, 1]).mono, id).toBe(false)
   })
 })
 

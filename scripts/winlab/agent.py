@@ -275,6 +275,9 @@ APP_SHOT_DRIVER_TIMEOUT_S = 2400
 MANAGED_CLI_MODES = ("all", "npmjs", "mirror")
 #: hosted-smoke 的 --mode：keygen = 生成 / 复用设备种子、只回公钥；run = 真开一个内置 AI 任务（≤ 2 个请求，花钱）
 HOSTED_SMOKE_MODES = ("keygen", "run")
+#: pro-license-smoke 的 --mode：copy = 把 Lab 上已有的**成对授权**（device.key + token.json）拷进隔离数据目录；
+#: seed-refresh = 只拷设备种子（hosted-smoke 的那一把），令牌由驱动用产品自己的 refresh 向正式授权服务换（同 hosted-smoke run 的第一步，不花钱）
+PRO_LICENSE_MODES = ("copy", "seed-refresh")
 
 
 TASKS: dict[str, Task] = {
@@ -390,6 +393,30 @@ TASKS: dict[str, Task] = {
                 "不在 MSIX 包身份下运行：桌面版启动时脱离包身份（#1574），包身份下（脱离失败 / 将来 MCP 侧直接调用）的执行位置未验",
                 "SSH 会话在 session 0，组件没有界面，不涉及真窗口",
                 "Server 2025 不是 Windows 10 / 11 客户端；SmartScreen 不在内（组件不经浏览器下载）",
+            ),
+        ),
+        Task(
+            id="pro-license-smoke",
+            kind="pro-license-smoke",
+            summary=(
+                "高级版（真实 Pro 授权）验收：装正式 beta 包，把 Lab 上已有的授权副本放进隔离数据目录，"
+                "起 sidecar 查授权状态、组件按清单下载验签安装并拉起、一键排版方案调用组件、审阅额度（不生成链接），跑完删副本"
+            ),
+            timeout_s=2700,
+            accepts_package=True,
+            modes=PRO_LICENSE_MODES,
+            claim=(
+                "这个具体安装包（正式签名的 beta）在 Lab 上，用 Lab 已有的真实 Pro 授权：`/api/license/status` 为 active 且功能键齐全；"
+                "产品自己的安装链按 Windows 版清单（正式发布公钥验签、dl.tavotto.cn 下载）装出组件、`current.json` 指向它、组件进程拉得起；"
+                "`/api/pro/quick-layout/plan` 经组件算出方案且不改项目文件；`/api/review/quota` 回 `new_left`（不生成链接）；"
+                "授权副本与数据目录跑完删除并核对"
+            ),
+            unverified=(
+                "一键排版的『撤销能复原』在前端（⌘Z），这个任务没有驱动界面：该项记 skipped（NOT TESTED），整次结论不会是 passed",
+                "不测内置 AI（Lab 不调官方模型）；不触碰 activate / release / checkout / usage 端点，不解绑设备",
+                "授权的来源是 Lab 上登记的目录（报告 `license_source` 只写标签）；seed-refresh 模式下令牌是本次向正式服务现换的，不是 Lab 上原有的令牌",
+                "sidecar 在 SSH 会话（session 0）里起，不是桌面壳；不涉及真窗口与 MSIX 包身份",
+                "Server 2025 不是 Windows 10 / 11 客户端",
             ),
         ),
         Task(
@@ -725,7 +752,7 @@ def validate_test_args(
         return f"task {task.id} does not accept --package / --from"
     if task.accepts_package and not package:
         return f"task {task.id} requires --package"
-    if frm and task.kind == "pro-smoke":
+    if frm and task.kind in ("pro-smoke", "pro-license-smoke"):
         return f"task {task.id} does not accept --from"
     pattern = (
         PRO_PACKAGE_RE
@@ -6862,6 +6889,133 @@ def run_pro_smoke_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dict
     }
 
 
+# ----------------------------------------------------------------------------- 高级版真实授权验收
+#: 授权目录里只许拷这两个文件（令牌绑设备种子）；别的（plate.json 等）一律不拷
+PRO_LICENSE_FILES = ("device.key", "token.json")
+
+
+def pro_license_candidates(lab: Lab, environ: dict | None = None) -> list[tuple[str, Path]]:
+    """Lab 上可能放着已激活授权的目录：写死的闭集，没有自由路径。标签进报告，路径不进。"""
+    environ = os.environ if environ is None else environ
+    out = [("hosted-smoke-state", hosted_smoke_state(lab) / "license")]
+    for label, var in (("local-appdata", "LOCALAPPDATA"), ("roaming-appdata", "APPDATA")):
+        base = environ.get(var)
+        if base:
+            out.append((label, Path(base) / "Tavotto" / "license"))
+    return out
+
+
+def stage_pro_license(lab: Lab, dest: Path, mode: str, environ: dict | None = None) -> dict:
+    """在装包**之前**把授权副本拷进 `dest`（安装 / 卸载可能动应用数据目录）。只看文件在不在与字节数，不读内容。
+    copy 要成对（device.key 恰 32 字节 + 非空 token.json）；seed-refresh 只要种子。回 `{"ok", "source", "candidates"}`。"""
+    facts = []
+    chosen: tuple[str, Path] | None = None
+    for label, d in pro_license_candidates(lab, environ):
+        key, tok = d / "device.key", d / "token.json"
+        fact = {
+            "source": label,
+            "device_key": key.is_file() and key.stat().st_size == 32,
+            "token": tok.is_file() and tok.stat().st_size > 0,
+        }
+        facts.append(fact)
+        want = fact["device_key"] and (fact["token"] or mode == "seed-refresh")
+        if want and chosen is None:
+            chosen = (label, d)
+    if chosen is None:
+        return {"ok": False, "source": None, "candidates": facts}
+    label, d = chosen
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in PRO_LICENSE_FILES:
+        if name == "token.json" and mode == "seed-refresh":
+            continue
+        if (d / name).is_file():
+            shutil.copyfile(d / name, dest / name)
+    return {"ok": True, "source": label, "candidates": facts}
+
+
+def run_pro_license_task(lab: Lab, run_dir: Path, env: dict, package: str, mode: str) -> dict:
+    if mode not in PRO_LICENSE_MODES:
+        return {"result": "error", "summary": f"bad mode {mode!r}"}
+    setup, err = package_path(lab, package)
+    if err:
+        return {"result": "environment_unavailable", "summary": err}
+    if not lab.venv_python().exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    staged = run_dir / "work" / "license-src"
+    got_lic = stage_pro_license(lab, staged, mode)
+    if not got_lic["ok"]:
+        shutil.rmtree(staged, ignore_errors=True)
+        return {
+            "result": "environment_unavailable",
+            "summary": f"no usable license directory for mode {mode} (see license_candidates)",
+            "license_candidates": got_lic["candidates"],
+        }
+    out = run_dir / "evidence" / "pro-license-smoke.json"
+    inst: dict = {}
+    step: dict = {}
+    try:
+        uninstall_all()
+        inst = install_package(setup)
+        side = _find_sidecar(Path(inst["shell"])) if inst.get("ok") else None
+        if side is None:
+            return {
+                "result": "error",
+                "summary": "install produced no sidecar",
+                "install": inst,
+                "license_source": got_lic["source"],
+            }
+        argv = [
+            str(lab.venv_python()),
+            str(lab.repo / "scripts" / "winlab" / "pro_license_smoke.py"),
+            "--sidecar",
+            str(side),
+            "--license-src",
+            str(staged),
+            "--mode",
+            mode,
+            "--repo",
+            str(lab.repo),
+            "--work",
+            str(run_dir / "work" / "pro-license"),
+            "--out",
+            str(out),
+        ]
+        step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "pro-license-smoke", 2400)
+    finally:
+        # 授权副本一律删：驱动里的数据目录自己也删一遍，这里再核对一次
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.rmtree(run_dir / "work" / "pro-license", ignore_errors=True)
+        uninstall_all()
+    residual = staged.exists() or (run_dir / "work" / "pro-license").exists()
+    try:
+        got = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {
+            "result": "error",
+            "summary": "pro_license_smoke.py wrote no result"
+            + (" (timed out)" if step.get("timed_out") else ""),
+            "step": step,
+            "license_source": got_lic["source"],
+        }
+    checks = got.get("checks") or []
+    clean_ok = not residual
+    checks.append({"check": "agent_cleaned", "result": "passed" if clean_ok else "failed"})
+    result = got.get("result", "error")
+    if not clean_ok:
+        result = "failed"
+    return {
+        "result": result,
+        "summary": ", ".join(f"{c.get('check')}={c.get('result')}" for c in checks),
+        "pro_license_smoke": {**got, "checks": checks},
+        "license_source": got_lic["source"],
+        "package": {"name": package, "version": inst.get("version")},
+        "step": step,
+    }
+
+
 # ----------------------------------------------------------------------------- 脚本语料
 def corpus_venv(lab: Lab) -> Path:
     return lab.cache / "venvs" / "py313-corpus" / "Scripts" / "python.exe"
@@ -7669,6 +7823,11 @@ def _run_body(
         return run_managed_cli_task(lab, run_dir, env, (pkg or {}).get("mode") or "all")
     if task.kind == "pro-smoke":
         return run_pro_smoke_task(lab, run_dir, env, (pkg or {}).get("package", ""))
+    if task.kind == "pro-license-smoke":
+        p = pkg or {}
+        return run_pro_license_task(
+            lab, run_dir, env, p.get("package", ""), p.get("mode") or PRO_LICENSE_MODES[0]
+        )
     if task.kind == "hosted-smoke":
         return run_hosted_smoke_task(
             lab, run_dir, env, (pkg or {}).get("mode") or HOSTED_SMOKE_MODES[0]
