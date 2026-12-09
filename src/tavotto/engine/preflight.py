@@ -39,6 +39,8 @@ figure spec（两侧同源的规范化输入）：
      "px_w": int|null,               # 位图源的像素宽
      "raster_kind": {"status": "line_art"|"photo"|"combination"|"unknown",
                      "basis": "user"|"auto"}|null,  # 位图的图类（ADR 0227；缺席 / 形状不对 = unknown，按今天判）
+     "figure_rect_mm": [x, y, w, h], # 整张图（未裁剪）在页面上的矩形；缺席 = 与 rect_mm 相同（没有裁剪）
+     "transformed": bool,            # 面板旋转 / 翻转过：分数坐标落不到页面上，缺席 = false
      "missing": bool, "stale": bool,
      "render_error": str|null,
      "unapplied_overrides": int,
@@ -1940,6 +1942,112 @@ def _check_panel_interference(panel: dict, profile: dict, sink: _Sink) -> None:
             )
 
 
+#: 画布文字压住图内文字（ux31 第 8 条）：主语是**画布上的文字对象的框**（含序号）与**面板内由精确 manifest 给出的
+#: 文字元素在页面上的框**。两个方向上都至少咬进这么多 mm 才算（吸收文字对象框比字形大一圈的余量）。
+#: 与 `web/src/lib/preflight.ts` 的 `CANVAS_TEXT_MIN_OVERLAP_MM` / `CANVAS_TEXT_OVER_ROLES` 同值（golden `canvas-text-*`）。
+CANVAS_TEXT_MIN_OVERLAP_MM = 0.5
+CANVAS_TEXT_OVER_ROLES = ("ticklabel", "axis_label", "legend_text", "title", "text")
+
+
+def _rect4(value: object) -> tuple[float, float, float, float] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    try:
+        x, y, w, h = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (x, y, w, h)):
+        return None
+    return x, y, w, h
+
+
+def _overlap_mm(a: tuple[float, float, float, float], b: tuple[float, float, float, float]):
+    """两个 [x, y, w, h] 的重叠宽高（mm）；不相交回 (0, 0)。"""
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return (w, h) if w > 0 and h > 0 else (0.0, 0.0)
+
+
+def _panel_text_boxes(panel: dict) -> list[tuple[str, tuple[float, float, float, float]]] | None:
+    """面板里画出来的文字元素在页面上的框 `(gid, [x, y, w, h])`；**判不了回 None**（调用方报「无法核验」，不假装判过）。
+
+    能判的条件：矢量面板、有这张面板自己那份精确 manifest（不是显示回退借来的，ADR 0017）、没有旋转 / 翻转。
+    分数坐标摊在「整张图」的页面矩形上（`figure_rect_mm`，缺席 = `rect_mm`），再与可见框求交（裁剪窗外的字画布上看不见）。
+    """
+    if panel.get("kind") == "raster" or panel.get("transformed") or panel.get("manifest_borrowed"):
+        return None
+    manifest = panel.get("manifest")
+    if not isinstance(manifest, dict):
+        return None
+    visible = _rect4(panel.get("rect_mm"))
+    full = _rect4(panel.get("figure_rect_mm")) or visible
+    if visible is None or full is None or full[2] <= 0 or full[3] <= 0:
+        return None
+    hidden = _hidden_legends(manifest)
+    out: list[tuple[str, tuple[float, float, float, float]]] = []
+    for el in manifest.get("elements") or []:
+        if el.get("role") not in CANVAS_TEXT_OVER_ROLES or not _is_drawn(el, hidden):
+            continue
+        b = _rect4(el.get("bbox"))
+        if b is None:
+            continue
+        page = (full[0] + b[0] * full[2], full[1] + b[1] * full[3], b[2] * full[2], b[3] * full[3])
+        x0, y0 = max(page[0], visible[0]), max(page[1], visible[1])
+        x1 = min(page[0] + page[2], visible[0] + visible[2])
+        y1 = min(page[1] + page[3], visible[1] + visible[3])
+        if x1 > x0 and y1 > y0:
+            out.append((str(el.get("gid", "")), (x0, y0, x1 - x0, y1 - y0)))
+    return out
+
+
+def _check_canvas_text_over_figure(spec: dict, sink: _Sink) -> None:
+    """画布文字（含序号）压住图内文字：框与图内文字框在两个方向上都咬进 `CANVAS_TEXT_MIN_OVERLAP_MM` 以上。
+
+    只有精确 manifest 才判；落在这张面板上却判不了的文字，报 `canvas-text-not-verifiable`（not_verifiable），
+    不是通过。严格同源对：`web/src/lib/preflight.ts` `checkCanvasTextOverFigure`。
+    """
+    texts = []
+    for t in spec.get("texts") or []:
+        r = _rect4(t.get("rect_mm"))
+        if not t.get("hidden") and r is not None:
+            texts.append((t.get("id", ""), r))
+    if not texts:
+        return
+    for panel in spec.get("panels") or []:
+        if panel.get("hidden"):
+            continue
+        visible = _rect4(panel.get("rect_mm"))
+        if visible is None:
+            continue
+        near = [(tid, r) for tid, r in texts if _overlap_mm(r, visible)[0] > 0]
+        if not near:
+            continue
+        pid = panel.get("id", "")
+        boxes = _panel_text_boxes(panel)
+        if boxes is None:
+            sink.add(
+                "canvas-text-not-verifiable",
+                "画布文字压在没有精确内容范围的图上，是否压住图内文字无法自动检查",
+                message=("canvasTextNotVerifiable", {}),
+                object_ids=[tid for tid, _r in near] + [pid],
+            )
+            continue
+        for tid, r in near:
+            for gid, box in boxes:
+                w, h = _overlap_mm(r, box)
+                if w < CANVAS_TEXT_MIN_OVERLAP_MM or h < CANVAS_TEXT_MIN_OVERLAP_MM:
+                    continue
+                sink.add(
+                    "canvas-text-over-figure-text",
+                    f"画布文字压住了图内文字 {w:.1f} × {h:.1f} mm",
+                    message=("canvasTextOverFigureText", {"w": f"{w:.1f}", "h": f"{h:.1f}"}),
+                    object_ids=[tid, pid],
+                    gids=[gid],
+                    detail={"overlap_mm2": _r2(w * h), "against": pid},
+                    worse=w * h,
+                )
+
+
 def _check_missing_manifest(panel: dict, sink: _Sink) -> None:
     sink.add(
         "panel-text-not-verifiable",
@@ -1976,6 +2084,7 @@ def run(spec: dict, profile: dict, *, with_interference: bool = False) -> list[d
                 _check_panel_interference(panel, profile, sink)
     _check_texts(spec, profile, sink)
     _check_canvas_strokes(spec, profile, sink)
+    _check_canvas_text_over_figure(spec, sink)
     _check_geometry(spec, sink)
     return sink.result()
 

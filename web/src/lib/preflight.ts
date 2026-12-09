@@ -25,9 +25,11 @@ import {
   CHECK_TEXT_OVER_AXES,
   CHECK_TEXT_OVERLAP,
   detectInterference,
+  pyFixed,
 } from './interference'
 import type { CanvasObject, FigureDocument, FramePad, PanelObject, TextObject } from '@/types/document'
-import { panelFullSize, readPath, shapeStrokeOn } from '@/types/document'
+import { panelFullSize, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
+import { panelFullRect } from './elementGeom'
 import { strokeOpacityOf } from './shapeGeometry'
 import { effectiveStrokeGradient } from './gradient'
 import type { Manifest, ManifestElement } from './api'
@@ -184,6 +186,13 @@ export interface PreflightPanelSpec {
    * 目前只有关系发现（`checkFigureRelations`）读它；同源对：`engine/preflight.py` 的 `_check_figure_relations`。
    */
   manifest_borrowed?: boolean
+  /**
+   * 整张图（未裁剪）在页面上的矩形 [x, y, w, h]（mm）：manifest 的分数坐标摊在它上面。只有裁剪过的面板才写（缺席 = 与 `rect_mm` 相同）。
+   * 同源对：`engine/preflight.py` 的 `_panel_text_boxes`。
+   */
+  figure_rect_mm?: [number, number, number, number]
+  /** 面板旋转 / 翻转过：分数坐标落不到页面上，「画布文字压住图内文字」判不了。缺席 = false */
+  transformed?: boolean
   hidden: boolean
 }
 
@@ -1748,6 +1757,85 @@ function checkPanelInterference(panel: PreflightPanelSpec, profile: PublicationP
   }
 }
 
+/**
+ * 画布文字（含序号）压住图内文字（ux31 第 8 条）：主语是**画布上文字对象的框**与**面板内由精确 manifest 给出的文字元素
+ * 在页面上的框**。两个方向上都至少咬进 `CANVAS_TEXT_MIN_OVERLAP_MM` 才算（吸收文字对象框比字形大一圈的余量）。
+ * 只有精确 manifest 才判（矢量、不是借来的、没旋转翻转）；落在这张面板上却判不了的文字，报 `canvas-text-not-verifiable`，不是通过。
+ * 严格同源对：`engine/preflight.py` 的 `CANVAS_TEXT_MIN_OVERLAP_MM` / `CANVAS_TEXT_OVER_ROLES` / `_check_canvas_text_over_figure`。
+ */
+export const CANVAS_TEXT_MIN_OVERLAP_MM = 0.5
+export const CANVAS_TEXT_OVER_ROLES = ['ticklabel', 'axis_label', 'legend_text', 'title', 'text']
+
+type Rect4 = [number, number, number, number]
+
+function rect4(v: unknown): Rect4 | null {
+  if (!Array.isArray(v) || v.length !== 4) return null
+  const out = v.map((x) => (typeof x === 'number' && Number.isFinite(x) ? x : Number.NaN))
+  return out.some(Number.isNaN) ? null : (out as Rect4)
+}
+
+function overlapMm(a: Rect4, b: Rect4): [number, number] {
+  const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])
+  const h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1])
+  return w > 0 && h > 0 ? [w, h] : [0, 0]
+}
+
+function panelTextBoxes(panel: PreflightPanelSpec): { gid: string; box: Rect4 }[] | null {
+  if (panel.kind === 'raster' || panel.transformed || panel.manifest_borrowed || !panel.manifest) return null
+  const visible = rect4(panel.rect_mm)
+  const full = rect4(panel.figure_rect_mm) ?? visible
+  if (!visible || !full || full[2] <= 0 || full[3] <= 0) return null
+  const hidden = hiddenLegends(panel.manifest)
+  const out: { gid: string; box: Rect4 }[] = []
+  for (const el of panel.manifest.elements ?? []) {
+    if (!CANVAS_TEXT_OVER_ROLES.includes(el.role) || !isDrawn(el, hidden)) continue
+    const b = rect4(el.bbox)
+    if (!b) continue
+    const page: Rect4 = [full[0] + b[0] * full[2], full[1] + b[1] * full[3], b[2] * full[2], b[3] * full[3]]
+    const x0 = Math.max(page[0], visible[0])
+    const y0 = Math.max(page[1], visible[1])
+    const x1 = Math.min(page[0] + page[2], visible[0] + visible[2])
+    const y1 = Math.min(page[1] + page[3], visible[1] + visible[3])
+    if (x1 > x0 && y1 > y0) out.push({ gid: String(el.gid ?? ''), box: [x0, y0, x1 - x0, y1 - y0] })
+  }
+  return out
+}
+
+function checkCanvasTextOverFigure(spec: PreflightSpec, sink: Sink): void {
+  const texts: { id: string; r: Rect4 }[] = []
+  for (const t of spec.texts) {
+    const r = rect4(t.rect_mm)
+    if (!t.hidden && r) texts.push({ id: t.id, r })
+  }
+  if (!texts.length) return
+  for (const panel of spec.panels) {
+    if (panel.hidden) continue
+    const visible = rect4(panel.rect_mm)
+    if (!visible) continue
+    const near = texts.filter((t) => overlapMm(t.r, visible)[0] > 0)
+    if (!near.length) continue
+    const boxes = panelTextBoxes(panel)
+    if (!boxes) {
+      sink.add('canvas-text-not-verifiable', pf('canvasTextNotVerifiable'), {
+        objectIds: [...near.map((t) => t.id), panel.id],
+      })
+      continue
+    }
+    for (const t of near) {
+      for (const { gid, box } of boxes) {
+        const [w, h] = overlapMm(t.r, box)
+        if (w < CANVAS_TEXT_MIN_OVERLAP_MM || h < CANVAS_TEXT_MIN_OVERLAP_MM) continue
+        sink.add('canvas-text-over-figure-text', pf('canvasTextOverFigureText', { w: pyFixed(w, 1), h: pyFixed(h, 1) }), {
+          objectIds: [t.id, panel.id],
+          gids: [gid],
+          detail: { overlap_mm2: r2(w * h), against: panel.id },
+          worse: w * h,
+        })
+      }
+    }
+  }
+}
+
 function checkMissingManifest(panel: PreflightPanelSpec, sink: Sink): void {
   sink.add(
     'panel-text-not-verifiable',
@@ -1774,6 +1862,7 @@ export function runSpec(spec: PreflightSpec, profile: PublicationProfile): Prefl
   }
   checkTexts(spec, profile, sink)
   checkCanvasStrokes(spec, profile, sink)
+  checkCanvasTextOverFigure(spec, sink)
   checkGeometry(spec, sink)
   return sink.result()
 }
@@ -1859,6 +1948,12 @@ function rasterKindFact(
  * **共用这一份**：两者只在「落位」与「缩放」上不同，面板自己的状态（缺失 / 过期 /
  * 渲染失败 / 未应用的 override）是同一件事，不许各写一份。
  */
+/** 整张图（未裁剪）在页面上的矩形；`rect_mm` 是可见框，裁剪过的面板两者不同（`lib/elementGeom.panelFullRect`） */
+function figureRectOnPage(o: PanelObject): [number, number, number, number] {
+  const f = panelFullRect(o)
+  return [f.x, f.y, f.w, f.h]
+}
+
 function panelSpec(
   o: PanelObject,
   assets: Record<string, PanelInfo>,
@@ -1908,6 +2003,9 @@ function panelSpec(
         : 0,
     // 只在为真时写键：旧输入 / golden 形状不变
     ...(manifest_borrowed ? { manifest_borrowed } : {}),
+    // 裁剪过才写整图矩形（缺席 = 与 rect_mm 相同，既有 golden 形状不变）；旋转 / 翻转写 transformed
+    ...(o.crop ? { figure_rect_mm: figureRectOnPage(o) } : {}),
+    ...(panelRotation(o) !== 0 || o.flipH || o.flipV ? { transformed: true as const } : {}),
     hidden: !!o.hidden,
   }
 }
