@@ -63,6 +63,7 @@ class QuickLayoutError(Exception):
     def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        self.detail = detail
 
 
 Render = Callable[[list], dict]
@@ -85,6 +86,38 @@ class Panel:
 
 def licensed() -> bool:
     return engine_license.has(FEATURE)
+
+
+def trial_available() -> bool:
+    """「免费试用一次」还没用掉（本机判断、不联网；ADR 0199「试用」）。**不是授权**：放行要走 `authorize()`。"""
+    return engine_license.has_trial(FEATURE)
+
+
+def authorize() -> str:
+    """一键排版入口的放行：有授权 → `"licensed"`；没授权但试用还在 → 向服务端要试用令牌（已有没过期的就不联网）→ `"trial"`；
+    否则 `not_licensed`。试用拿不到令牌：服务端说已试用过 = `not_licensed`（detail `trial_used`）；断网 / 服务端出错 / 被限流 =
+    `unavailable`（detail `trial_offline`）；功能关闭等其余 = `unavailable`（detail `trial_refused`）。都发生在动文档之前，调用方什么都不用回滚。
+    试用成功的那一次要在**方案成功后**调 `settle("trial")`（只有这时才记「用掉了」）。"""
+    if licensed():
+        return "licensed"
+    if not trial_available():
+        raise QuickLayoutError("not_licensed")
+    try:
+        engine_license.trial_begin(FEATURE)
+    except engine_license.LicenseError as exc:
+        if exc.code == "trial_used":
+            raise QuickLayoutError("not_licensed", "trial_used") from None
+        offline = exc.code in ("network", "server", "rate_limited")
+        raise QuickLayoutError(
+            "unavailable", "trial_offline" if offline else "trial_refused"
+        ) from None
+    return "trial"
+
+
+def settle(mode: str) -> None:
+    """方案成功之后记账：试用这一次才扣（本机先记、再后台告诉服务端）；有授权时什么都不做。永不抛。"""
+    if mode == "trial":
+        engine_license.trial_consume(FEATURE)
 
 
 # ---------------------------------------------------------------------------
@@ -559,8 +592,9 @@ def plan(
     intent: dict | None = None,
     pro_api: int | None = None,
     pro_caps: frozenset[str] | None = None,
+    trial: bool = False,
 ) -> dict:
-    """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
+    """一键排版事务本体。`trial`：调用方已经用 `authorize()` 拿到试用放行（本函数不联网、不记账；成功后由调用方 `settle`）。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
 
     `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
@@ -571,7 +605,7 @@ def plan(
     （`pro_caps`，没给就问组件）时作为 `span.side` 发，否则不发、`dropped` 记 `placement`。排完后 `intent.layout` 是按**求解结果**
     算的版面事实（`layoutintent.describe`），界面 / 插件据它说一句版面，不用模型事先写的话；要的方位没落实（结果里主图不贴那一边）
     同样记进 `dropped`。"""
-    if not licensed():
+    if not (trial or licensed()):
         raise QuickLayoutError("not_licensed")
     if len(panels) < 2:
         raise QuickLayoutError("too_few")
@@ -868,6 +902,7 @@ def plan_figure(
     fixed: list[dict] | None = None,
     outer_gap_mm: float = 3.0,
     solver: Callable[[dict], dict] | None = None,
+    trial: bool = False,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
 
@@ -875,7 +910,7 @@ def plan_figure(
     脚本里画了就挪（`pos_frac`），没画或认不出就在画布上加（`labels`）；`fixed`：范围里固定不动的盒子（页面 mm），
     排好的图不许盖住它们（`outer_gap_mm`：放到它们下方时空出的图间距）。第 1 轮只改图幅（随后按规范修：
     `position` 在 specfix 里算受保护的值），从第 2 轮起才写轴位置。失败抛 `QuickLayoutError`（调用方渲回 B0）。"""
-    if not licensed():
+    if not (trial or licensed()):
         raise QuickLayoutError("not_licensed")
     if (
         target not in TARGETS

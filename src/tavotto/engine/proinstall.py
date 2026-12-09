@@ -872,7 +872,10 @@ def _check() -> dict:
     plat = platform_key()
     if plat is None:
         return _result("no_platform")
-    if not any(engine_license.has(k) for k in sorted(engine_license.FEATURES)):
+    if not (
+        any(engine_license.has(k) for k in sorted(engine_license.FEATURES))
+        or engine_license.trial_token_present()  # 一键排版的「免费试用一次」也要能下到组件（ADR 0198 §五修订）
+    ):
         return _result("unlicensed")
     try:
         got = engine_license.pro_manifest(plat, sorted(SUPPORTED_PRO_API))
