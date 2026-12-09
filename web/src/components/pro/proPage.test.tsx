@@ -6,6 +6,10 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// licenseStore 在授权变化时会 fire-and-forget `import('./aiStore')`（整张 svgStyle / pathGeom 依赖图），
+// 用例结束后才加载就撞上环境拆除（EnvironmentTeardownError）。本文件只测 Pro 页，不关心连接视图：换成桩。
+vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps: vi.fn() }) } }))
+
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
