@@ -8104,6 +8104,7 @@ export default interface Resources {
       "staleOtherWindow": "另一个窗口保存了更新的版本。"
     },
     "boot": {
+      "browserLinkSpent": "此链接中的启动凭据已经使用过，无法再次打开。请在终端再次运行 {{product}}，它将在浏览器中打开新的链接。",
       "desktopSessionFailed": "无法建立 Tavotto 桌面会话。请关闭窗口后重新打开应用。",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },
