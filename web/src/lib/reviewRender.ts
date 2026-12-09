@@ -55,7 +55,9 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
     const visible = doc.objects.filter((o) => !o.hidden && isKnownObject(o))
     const objects = request.canvas.objects.map((e, i) => {
       const o = visible[i]
-      if (!o || o.type !== 'panel' || !OBJECT_ID.test(o.id)) return e
+      if (!o || !OBJECT_ID.test(o.id)) return e
+      // 画布标注（文字 / 箭头 / 形状 / 路径）也带不透明 id，引擎据此生成可点选的元素；显示名只给面板（标注的标签由引擎按类型起）
+      if (o.type !== 'panel') return { ...e, object_id: o.id }
       const label = o.name && !/[\\/]/.test(o.name) ? { label: o.name } : {}
       return { ...e, object_id: o.id, ...label }
     })

@@ -981,7 +981,8 @@ def test_two_panel_layout_conversion():
         "pB",
         "pA::ax0.title",
         "pB::ax0.left",
-    ]  # 外框在前、隐藏 / 文字 / 被裁掉的元素都不在
+        "a1",
+    ]  # 外框在前、画布标注（文字 t1）殿后；隐藏的 / 被裁掉的元素不在
     assert by["pA"] == {"gid": "pA", "label": "A 图", "bbox": [0.0, 0.0, 0.5, 1.0]}
     assert "figs" not in json.dumps(out) and ".pdf" not in json.dumps(out)  # 路径不出机
     assert by["pB"]["label"] == "#2" and by["pB"]["bbox"] == [0.5, 0.0, 0.5, 1.0]
@@ -1856,3 +1857,61 @@ def test_a_cn_response_handing_back_a_com_review_url_fails_the_share(monkeypatch
     st = share_ok(line="cn")
     assert st["stage"] == "failed" and st["failure"] == "server"
     assert reviewinbox.listed() == [] and reviewinbox.get(sid) is None
+
+
+def test_layout_elements_include_canvas_annotations_as_pick_targets():
+    """画布层标注（文字 / 箭头 / 形状 / 路径）画在快照上，审阅页就得点得中；标签只用结构性名字，不带文字内容。"""
+    objects = [
+        {"id": "a.pdf", "type": "panel", "x_mm": 0, "y_mm": 0, "w_mm": 100, "h_mm": 100},
+        {
+            "type": "text",
+            "object_id": "t_1",
+            "x_mm": 120,
+            "y_mm": 10,
+            "w_mm": 40,
+            "h_mm": 10,
+            "text": "SECRET-NOTE",
+        },
+        {"type": "text", "x_mm": 0, "y_mm": 0, "w_mm": 5, "h_mm": 5, "hidden": True},
+        {
+            "type": "arrow",
+            "x_mm": 110,
+            "y_mm": 50,
+            "w_mm": 50,
+            "h_mm": 20,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 1},
+        },
+        {"type": "shape", "shape": "rect", "x_mm": 150, "y_mm": 80, "w_mm": 40, "h_mm": 10},
+        {"type": "shape", "shape": "line", "x_mm": 110, "y_mm": 90, "w_mm": 40, "h_mm": 0},
+    ]
+    out = reviewshare.layout_elements(200, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert list(by) == ["p1", "t_1", "a2", "a3", "a4"]  # 隐藏的不要；缺 object_id 的按第几个标注
+    assert by["t_1"]["bbox"] == pytest.approx([0.6, 0.1, 0.2, 0.1], abs=1e-5)
+    assert by["t_1"]["label"] == "文字 1" and by["t_1"]["role"] == "text"
+    assert "SECRET-NOTE" not in json.dumps(out)  # 文字内容不进标签
+    assert by["a2"]["arrow_endpoints"] == [[0.55, 0.5], [0.8, 0.7]]
+    assert by["a3"]["label"] == "形状 1"
+    assert len(by["a4"]["arrow_endpoints"]) == 2 and by["a4"]["bbox"][3] > 0  # 水平直线也有可点的框
+
+
+def test_annotation_rotation_and_keys_dodge_panel_keys():
+    objects = [
+        {
+            "type": "panel",
+            "object_id": "a1",
+            "id": "x.pdf",
+            "x_mm": 0,
+            "y_mm": 0,
+            "w_mm": 10,
+            "h_mm": 10,
+        },
+        {"type": "text", "x_mm": 40, "y_mm": 40, "w_mm": 20, "h_mm": 10, "rotation_deg": 90},
+    ]
+    out = reviewshare.layout_elements(100, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert "a1" in by and len(by) == 2 and len(out) == 2  # 键不与面板键撞
+    ann = next(e for e in out if e.get("role") == "text")
+    # 20x10 绕中心 (50,45) 转 90° → 10x20，框 [45,35]-[55,55]
+    assert ann["bbox"] == pytest.approx([0.45, 0.35, 0.1, 0.2], abs=1e-5)

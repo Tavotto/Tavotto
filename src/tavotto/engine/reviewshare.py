@@ -629,7 +629,7 @@ def layout_elements(
 ) -> list[dict]:
     """排版 → 元素表：每个面板一个框（gid = `panel_keys` 给的不透明键）+ 面板内元素按面板在页面上的位置换算后的框
     （gid = `<键>::<manifest gid>`）。`manifests` 以面板键为键，缺 / 空 = 该面板只有外框。
-    隐藏对象不要；文字 / 形状不是「元素」。裁剪 / 90° 旋转 / 翻转都计入换算；**不认任意角旋转**（面板本就限 90° 倍数）。"""
+    隐藏对象不要；画布标注（文字 / 箭头 / 形状 / 路径）排在最后，见 `annotation_elements`。裁剪 / 90° 旋转 / 翻转都计入换算；**不认任意角旋转**（面板本就限 90° 倍数）。"""
     try:
         pw, ph = float(page_w_mm), float(page_h_mm)  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -728,7 +728,107 @@ def layout_elements(
             if "paint_order" in item:
                 item["paint_order"] += n * 100000
             inner.append(item)
-    return boxes + inner
+    taken = {b["gid"] for b in boxes} | set(keys.values())
+    return boxes + inner + annotation_elements(pw, ph, objects, taken)
+
+
+#: 画布标注类型 → 元素表里的结构性名字（用户写的文字不进标签）
+_ANNOTATION_NAMES = {
+    "text": "文字",
+    "arrow": "箭头",
+    "shape": "形状",
+    "path": "路径",
+    "pathText": "路径文字",
+}
+#: 标注排在所有面板内元素之上（面板数 ≤ 60、每面板 `n * 100000`）
+_ANNOTATION_ORDER_BASE = 10_000_000
+#: 水平 / 垂直直线、箭头的 bbox 单边为 0：垫出的最小厚度（画面比例）
+_ANNOTATION_MIN_THICK = 0.002
+
+
+def _ann_point(v: object, default: float) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return default
+    return float(v)
+
+
+def annotation_elements(
+    page_w_mm: float, page_h_mm: float, objects: object, taken: set[str] | None = None
+) -> list[dict]:
+    """画布层标注（text / arrow / shape / path / pathText，页面 mm 坐标）→ 元素表项，让审阅页点得中它们。
+
+    只上传画面上已经画出来的位置：bbox（含 `rotation_deg`，绕框中心顺时针）、箭头 / 直线的端点；标签是结构性名字 + 序号，
+    **不带文字内容**。gid = 前端给的 `object_id`（合规且不重复）否则 `a<第几个标注>`，不与 `taken` 里的键撞。隐藏对象不要。
+    """
+    if not (math.isfinite(page_w_mm) and math.isfinite(page_h_mm)):
+        return []
+    if page_w_mm <= 0 or page_h_mm <= 0:
+        return []
+    used = set(taken or ())
+    counts: dict[str, int] = {}
+    out: list[dict] = []
+    n = 0
+    for o in objects if isinstance(objects, list) else []:
+        if not isinstance(o, dict) or o.get("type") not in _ANNOTATION_NAMES or o.get("hidden"):
+            continue
+        try:
+            x, y, w, h = (float(o[k]) for k in ("x_mm", "y_mm", "w_mm", "h_mm"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(map(math.isfinite, (x, y, w, h))) or w < 0 or h < 0:
+            continue
+        n += 1
+        rot = math.radians(_ann_point(o.get("rotation_deg"), 0.0))
+        cx, cy = x + w / 2, y + h / 2
+        cos, sin = math.cos(rot), math.sin(rot)
+
+        def to_frac(px: float, py: float) -> tuple[float, float]:
+            dx, dy = px - cx, py - cy
+            return ((cx + dx * cos - dy * sin) / page_w_mm, (cy + dx * sin + dy * cos) / page_h_mm)
+
+        kind = o["type"]
+        is_line = kind == "shape" and o.get("shape") == "line"
+        word = "直线" if is_line else _ANNOTATION_NAMES[kind]
+        ends = None
+        if kind == "arrow" or is_line:
+            s0, e0 = o.get("start"), o.get("end")
+            if kind == "arrow" and not (isinstance(s0, dict) and isinstance(e0, dict)):
+                s0 = e0 = None
+            s0 = s0 if isinstance(s0, dict) else {}
+            e0 = e0 if isinstance(e0, dict) else {}
+            sx, sy = _ann_point(s0.get("rx"), 0.0), _ann_point(s0.get("ry"), 0.5)
+            ex, ey = _ann_point(e0.get("rx"), 1.0), _ann_point(e0.get("ry"), 0.5)
+            ends = (to_frac(x + sx * w, y + sy * h), to_frac(x + ex * w, y + ey * h))
+            xs, ys = [p[0] for p in ends], [p[1] for p in ends]
+            pad = _ANNOTATION_MIN_THICK / 2
+            box = _clamp_box(min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
+        else:
+            pts = [to_frac(px, py) for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = _clamp_box(min(xs), min(ys), max(xs), max(ys))
+        if box is None:
+            continue
+        key = o.get("object_id")
+        if not isinstance(key, str) or not _PANEL_KEY.match(key) or key in used:
+            key = f"a{n}"
+            while key in used:
+                key += "_"
+        used.add(key)
+        counts[word] = counts.get(word, 0) + 1
+        item: dict = {
+            "gid": key,
+            "label": f"{word} {counts[word]}",
+            "bbox": box,
+            "role": "text" if kind == "text" else "annotation",
+            "paint_order": _ANNOTATION_ORDER_BASE + n,
+        }
+        if ends is not None:
+            seg = _clip_segment(ends[0], ends[1], (0.0, 0.0, 1.0, 1.0))
+            if seg is None:
+                continue
+            item["arrow_endpoints"] = seg
+        out.append(item)
+    return out
 
 
 def trim_elements(elements: list[dict]) -> tuple[list[dict], int]:
