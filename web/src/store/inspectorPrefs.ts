@@ -11,6 +11,9 @@ import { create } from 'zustand'
  * 画布页的折叠行（`canvas:*`）互不排斥、**跨会话记住**（2026-10-07 设计审计 §9.3）：那几组是
  * 「我习惯把吸附开着看」这种个人偏好，不是高风险动作；其余摘要行仍只在会话内记。
  *
+ * 问题面板的分级折叠（`problems:suggest`，检查面板第 1 期）同样跨会话记住，存在 `problemFolds`；
+ * 未记录 = 默认收起（「建议」不占首屏）。
+ *
  * 这是 UI 偏好，存 localStorage（`tavotto.inspector`），不进文档 schema。
  */
 
@@ -31,6 +34,7 @@ interface InspectorPrefsState {
 interface Persisted {
   moreOpen?: Record<string, boolean>
   canvasFolds?: Record<string, boolean>
+  problemFolds?: Record<string, boolean>
 }
 
 function readAll(): Persisted {
@@ -57,10 +61,22 @@ function readCanvasFolds(): Record<string, boolean> {
   return Object.fromEntries(Object.entries(record(readAll().canvasFolds)).filter(([k]) => k.startsWith(CANVAS_FOLD)))
 }
 
+/** 问题面板分级折叠的跨会话记忆（只认 `problems:` 前缀的键） */
+const PROBLEM_FOLD = 'problems:'
+function readProblemFolds(): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(record(readAll().problemFolds)).filter(([k]) => k.startsWith(PROBLEM_FOLD)))
+}
+
+const KEPT_PREFIXES = [CANVAS_FOLD, PROBLEM_FOLD]
+
 function persist(state: Pick<InspectorPrefsState, 'moreOpen' | 'foldOpen'>): void {
   try {
-    const canvasFolds = Object.fromEntries(Object.entries(state.foldOpen).filter(([k]) => k.startsWith(CANVAS_FOLD)))
-    localStorage.setItem(LS_KEY, JSON.stringify({ moreOpen: state.moreOpen, canvasFolds }))
+    const pick = (prefix: string) =>
+      Object.fromEntries(Object.entries(state.foldOpen).filter(([k]) => k.startsWith(prefix)))
+    localStorage.setItem(
+      LS_KEY,
+      JSON.stringify({ moreOpen: state.moreOpen, canvasFolds: pick(CANVAS_FOLD), problemFolds: pick(PROBLEM_FOLD) }),
+    )
   } catch {
     /* 存储失败就只活在本会话 */
   }
@@ -69,10 +85,10 @@ function persist(state: Pick<InspectorPrefsState, 'moreOpen' | 'foldOpen'>): voi
 export const useInspectorPrefs = create<InspectorPrefsState>((set, get) => ({
   moreOpen: readPersisted(),
   advancedOpen: {},
-  foldOpen: readCanvasFolds(),
+  foldOpen: { ...readCanvasFolds(), ...readProblemFolds() },
   setFoldOpen: (key, open) => {
     set((s) => ({ foldOpen: { ...s.foldOpen, [key]: open } }))
-    if (key.startsWith(CANVAS_FOLD)) persist(get())
+    if (KEPT_PREFIXES.some((p) => key.startsWith(p))) persist(get())
   },
   setMoreOpen: (role, open) => {
     set((s) => ({ moreOpen: { ...s.moreOpen, [role]: open } }))

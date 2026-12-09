@@ -38,7 +38,6 @@ import {
   drillOf,
   groupIssues,
   issuesInScope,
-  isUnverifiable,
   singleDrill,
 } from './problemList'
 import type { Severity } from './profile'
@@ -372,7 +371,7 @@ export function openProblemAt(
   // 与面板里点一行时 `cursorFor(groups)` 的 groups 是同一份，修好之后「顶上来的那条」才找得对
   const scoped = issuesInScope(all, scope, figureId, useDocumentStore.getState().activeCanvasId)
   const figures = bucketsByFigure(scoped)
-  const single = singleDrill(ui.problemView, figures, scoped.filter(isUnverifiable).length)
+  const single = singleDrill(ui.problemView, figures)
   const drill = single && drillIssues(scoped, single).some((i) => i.issueId === issue.issueId)
     ? null
     : drillOf(issue, ui.problemView, figures)

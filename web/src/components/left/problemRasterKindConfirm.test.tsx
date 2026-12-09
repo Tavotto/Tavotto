@@ -14,6 +14,7 @@ import { selectJournal } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -72,6 +73,8 @@ beforeEach(async () => {
   await setLocale('zh-CN')
   localStorage.clear()
   localStorage.setItem(JOURNAL_UI_DEV_KEY, '1')
+  // 位图图类提示是「建议」档：分级之后默认收起，这里按用户展开过算
+  useInspectorPrefs.setState({ foldOpen: { 'problems:suggest': true } })
   useJournalCatalogStore.setState({ catalog: catalog() })
   useUiStore.setState({ problemFilter: null, problemScope: null, problemCursor: null, problemView: 'figure', problemDrill: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
   useValidationStore.setState({ results: [], issues: [], ready: false } as never)

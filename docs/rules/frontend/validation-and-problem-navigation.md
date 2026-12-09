@@ -180,6 +180,10 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   按图看、清单里只有一张拆不出子图的图时跳过卡片层（只有一张卡，多点一下什么也没多看到；
   判据 `singleDrill()`，面板与直达共用）。卡片缩略图走 `/api/render` 时按共享退避表重取
   （`lib/imgRetry`），真取不到才退回图标。
+* **分级呈现（2026-12-09，检查面板第 1 期，视觉规格 `ux-review-1.0-v3.1/appendix-C`）**：只改呈现、不改判据与同源对。`problemList.tierOf`：`error` →「需要处理」；`warn` + `suggestion` →「建议」；`not_verifiable` →「无法自动检查」。
+  面板自上而下：「检查依据」一行（`BasisGroup`，点按 = 期刊选择器，第 1 期显示的仍是此刻实际生效的规范名，默认规范的改动在第 2 期）→「需要处理 N」组外小标题（6px 红点是面板里唯一的彩色；右侧「全部修复」= `batchable()`、不含建议档）+ 一张卡片（分桶 / 规则组照旧，**只装 error**：`bucketsByFigure` / `bucketsByCategory` / `drillIssues` 都按 `isNeeds` 裁）→ 一组两行摘要「建议」「无法自动检查」（`SummaryTierRow`，就地展开）+ 脚注。
+  「建议」是自己的一支 `{ kind: 'tier', key: 'suggest' }`（`drillKey` = `tier:suggest`，不分图、不分类，直接列规则组；`drillOf` / `drillKeysOf` 认它），F8 走完需要处理的一支支之后接着走它；它的开合记进 `inspectorPrefs.foldOpen['problems:suggest']`（跨会话、默认收起，`problems:` 前缀的键才持久化），「无法自动检查」的开合仍归现场。范围胶囊的数字只计「需要处理」；等级筛选芯片已移除，`uiStore.problemFilter` 与别的入口（导出对话框的计数芯片）保留。轨道红点规则不变（只为 `error` 亮）。
+  **没有「已通过」一行**：`preflight.runSpec` 只回问题、不回「查了哪些项」，要列已通过的检查名得先扩求值器的返回（同源对，第 2 期一并看），在那之前不编数字。分组卡片读 `LeftPanel` 给的 `DrawerModeContext`（`data-drawer-mode`）：停靠 `raised`、覆盖 `subtle`。已知取舍：建议组是平铺的规则组，多画布时页面级建议行不带画布名（需要处理里的页面级问题仍在带画布名的分桶卡片里）。看护 `components/left/problemTiers.test.tsx`、`lib/problemList.test.ts`。
 * 看护：`lib/validation.test.ts` / `lib/validationText.test.ts` /
   `lib/issueFocus.test.ts` / `lib/issueFix.test.ts` / `lib/problemList.test.ts` / `lib/subplotParts.test.ts` /
   `store/validationStore.test.ts` / `components/left/problemPanel.test.tsx` / `canvas/issueOverlay.test.tsx`；

@@ -416,20 +416,3 @@ export function CategoryCards({ categories }: { categories: CategoryBucket[] }) 
     </>
   )
 }
-
-/**
- * 「无法自动检查」在树底只占一行（它们要的是人眼确认，不是修复）：虚线圆 + 项数，展开是它自己的清单。
- */
-export function UnverifiableEntry({ issues }: { issues: ValidationIssue[] }) {
-  return (
-    <BucketNode
-      drill={{ kind: 'unverifiable' }}
-      title={pr('tierUnverifiable')}
-      issues={issues}
-      depth={0}
-      muted
-      withFix={false}
-      glyph={<SeverityGlyph severity="not_verifiable" size="sm" />}
-    />
-  )
-}
