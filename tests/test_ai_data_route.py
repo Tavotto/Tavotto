@@ -142,6 +142,14 @@ def test_figure_reads_stays_inside_the_project(tmp_path, with_script):
     assert route.figure_reads(with_script, "../outside.py") == []
     assert route.figure_reads(with_script, str(outside)) == []
     assert route.figure_reads(with_script, "missing.py") == []
+    # 项目里的符号链接指到项目外：也不读
+    link = with_script / "escape.py"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pass
+    else:
+        assert route.figure_reads(with_script, "escape.py") == []
     assert route.figure_reads(with_script, None) == []
 
 

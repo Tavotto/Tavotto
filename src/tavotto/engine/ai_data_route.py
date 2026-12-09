@@ -117,9 +117,10 @@ def figure_reads(project_root: Path, script: str | None) -> list[str]:
         return []
     try:
         rel = figcapture.normalize_relative_script(script)
-        root = project_root.resolve()
-        path = (root / rel).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
+        # 先解析到真实路径、再要求它在项目根之内（`..`、符号链接跳出去的一律不读）
+        root = os.path.realpath(str(project_root))
+        path = os.path.realpath(os.path.join(root, rel))
+        if not path.startswith(root + os.sep) or not os.path.isfile(path):
             return []
         with open(path, "rb") as fh:
             source = fh.read(SCRIPT_READ_MAX).decode("utf-8", errors="replace")

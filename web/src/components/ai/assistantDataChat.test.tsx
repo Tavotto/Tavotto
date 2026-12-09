@@ -354,6 +354,14 @@ describe('旧的 v1 数据出图会话仍是对话里的一轮', () => {
 })
 
 const reroute = (to: 'edit' | 'data') => q<HTMLButtonElement>(`[data-ai-reroute="${to}"]`)
+/** 换选另一张图（只有一张可编辑的图时，取消选中仍对着它，所以要真有第二张） */
+const selectOther = async () => {
+  await act(async () => {
+    useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [...st.doc.objects, { ...panelObj(), id: 'p2', fileId: 'Fig2.pdf', name: 'Fig2', script: '/tmp/figs/fig2.py' }] } }) as never)
+    useSelectionStore.setState({ ids: ['p2'] } as never)
+  })
+  await flush()
+}
 
 describe('去处说不清时由 AI 判断，界面上不多任何控件', () => {
   it('普通改图指令：不问模型，也没有那一句纠正', async () => {
@@ -468,6 +476,37 @@ describe('去处说不清时由 AI 判断，界面上不多任何控件', () => 
     expect(input().value).toBe('用 growth.csv 看趋势')
     expect(start).not.toHaveBeenCalled()
     expect(editStart).not.toHaveBeenCalled()
+  })
+
+  it.each(['data', 'edit'] as const)('判的途中换了选中的目标：判成 %s 也作废，什么都不发', async (out) => {
+    start.mockResolvedValue(session({}))
+    let resolve!: (v: { route: 'edit' | 'data'; via: 'model'; reason: null }) => void
+    judge.mockImplementation(() => new Promise((r) => (resolve = r)))
+    await mount(true, { panel: true })
+    await type('@')
+    await type('用 growth.csv 看趋势')
+    await send()
+    expect(judge).toHaveBeenCalled()
+    await selectOther()
+    await act(async () => resolve({ route: out, via: 'model', reason: null }))
+    await flush()
+    expect(start).not.toHaveBeenCalled()
+    expect(editStart).not.toHaveBeenCalled()
+    expect(q('[data-ai-pending]')).toBeNull()
+  })
+
+  it('那一句跟着目标：换选别的 / 取消选中就不显示，选回来又在', async () => {
+    start.mockResolvedValue(session({ state: 'answered', items: [{ kind: 'user', text: '用 growth.csv 看趋势' }, { kind: 'ai', text: '好的' }] as never }))
+    await mount(true, { panel: true })
+    await type('@')
+    await type('用 growth.csv 看趋势')
+    await send()
+    expect(reroute('edit')).not.toBeNull()
+    await selectOther()
+    expect(q('[data-ai-reroute]')).toBeNull()
+    await act(async () => useSelectionStore.setState({ ids: ['p1'] } as never))
+    await flush()
+    expect(reroute('edit')).not.toBeNull()
   })
 
   it('判的途中换了项目：结果作废，什么都不发', async () => {

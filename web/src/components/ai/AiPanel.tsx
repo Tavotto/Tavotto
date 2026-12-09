@@ -656,7 +656,7 @@ function AssistantPanelBody() {
   // 判完落到哪边，那边结果旁边一句很淡的「想改当前这张图？/ 想从数据出新图？」（只留最近一次，`dataChatStore.hint`），点了就转过去
   const [judgingText, setJudgingText] = useState<string | null>(null)
   const judgeAbort = useRef<AbortController | null>(null)
-  const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: () => void }>({ send: async () => {}, sendData: () => {} })
+  const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: (said?: string) => void }>({ send: async () => {}, sendData: () => {} })
   const named = useMemo(() => (dataEntry && !dmode ? namedDataFiles(composerText, dataPaths) : []), [dataEntry, dmode, composerText, dataPaths])
   const hasText = !!composerText.trim()
   // 改当前的此刻发得出去：发不出去时说不清的也不必问模型（只剩从数据出图一处能去）；从数据出图忙着时反过来
@@ -677,8 +677,12 @@ function AssistantPanelBody() {
             : 'data'
   const routesToData = route === 'data'
   useEffect(() => () => judgeAbort.current?.abort(), [])
+  // 此刻输入框对着的目标（判去处的那段等待里换了目标 = 作废；结果后面那一句只在同一个目标下出现）
+  const targetKey = panel ? `p:${panel.id}` : vmode ? `v:${vectorSel.join(',')}` : cmode ? 'c' : '-'
+  const targetRef = useRef(targetKey)
+  targetRef.current = targetKey
   // 最近一次由 AI 判的去处（结果旁边那一句）
-  const hint = useDataChatStore((s) => (s.hint && s.hint.pj === currentProjectId() ? s.hint : null))
+  const hint = useDataChatStore((s) => (s.hint && s.hint.pj === currentProjectId() && s.hint.target === targetKey ? s.hint : null))
   // 发送钮显示「中止」：这张图的任务在跑，且这句话是发给它的
   const stopShown = (runningHere && route === 'edit') || !!judgingText
 
@@ -734,8 +738,8 @@ function AssistantPanelBody() {
   }
 
   /** 从数据出图（ADR 0236 第 3b 期）：这句话进对话流末尾的「从数据出图」一段；不进脚本提交账本与草稿 */
-  const sendData = () => {
-    const text = composerText.trim()
+  const sendData = (said?: string) => {
+    const text = (said ?? composerText).trim()
     if (!text || dataBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
     jumpToBottom()
     void useDataChatStore.getState().send(text)
@@ -767,7 +771,8 @@ function AssistantPanelBody() {
     judgeAbort.current = ctl
     setJudgingText(text)
     jumpToBottom()
-    // 判的途中换了项目：结果作废，这句话留在输入框里
+    // 判的途中换了项目 / 换了选中的目标：结果作废，这句话留在原来那份输入框里（判断最长要十几秒，期间画布照样能点）
+    const target = targetKey
     const pj = currentProjectId()
     const gen = useAiStore.getState().generation
     let out: 'edit' | 'data' = 'data'
@@ -788,17 +793,16 @@ function AssistantPanelBody() {
     } catch {
       /* 判不成：按规则 */
     }
-    judgeAbort.current = null
-    if (ctl.signal.aborted || currentProjectId() !== pj || useAiStore.getState().generation !== gen) {
-      setJudgingText(null)
-      return
-    }
-    const fns = latestSend.current
-    useDataChatStore.getState().setHint({ to: out, text })
     try {
-      if (out === 'data') fns.sendData()
+      if (ctl.signal.aborted || currentProjectId() !== pj || useAiStore.getState().generation !== gen || targetRef.current !== target) return
+      const fns = latestSend.current
+      useDataChatStore.getState().setHint({ to: out, text, target })
+      // 发给从数据出图的是点发送那一刻的原话（不重读输入框）
+      if (out === 'data') fns.sendData(text)
       else await fns.send({ source: 'composer', decided: 'edit' })
     } finally {
+      // 派发完才放开：派发途中再按 ⌘↵ 不会再判一次、也不会清掉刚记下的那一句
+      judgeAbort.current = null
       setJudgingText(null)
     }
   }

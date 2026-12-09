@@ -35,7 +35,7 @@ const HANDOFF = session({
 beforeEach(() => {
   vi.useRealTimers()
   setCurrentProjectId('pa')
-  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null })
+  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null, hint: null })
   for (const f of [availability, start, get]) f.mockReset()
   availability.mockResolvedValue({ available: true, connection: 'key', reason: null })
 })
@@ -93,5 +93,23 @@ describe('轮询：会话不在了就停', () => {
     expect(st().session?.state).toBe('handoff')
     await vi.advanceTimersByTimeAsync(DATA_CHAT_POLL_MS * 3)
     expect(get).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('去处由 AI 判过的那一句（hint）', () => {
+  it('结束对话清掉发到从数据出图的那一句（发到改图的留着）；换项目全清', async () => {
+    setCurrentProjectId('pa')
+    const st = useDataChatStore.getState()
+    st.setHint({ to: 'data', text: '用 b.csv 画', target: 'p:p1' })
+    expect(useDataChatStore.getState().hint).toEqual({ to: 'data', text: '用 b.csv 画', target: 'p:p1', pj: 'pa' })
+    st.reset()
+    expect(useDataChatStore.getState().hint).toBeNull()
+    st.setHint({ to: 'edit', text: '改成读 b.csv', target: 'p:p1' })
+    st.reset()
+    expect(useDataChatStore.getState().hint?.to).toBe('edit')
+    useDataChatStore.setState({ pj: 'pa' })
+    setCurrentProjectId('pb')
+    await useDataChatStore.getState().probe()
+    expect(useDataChatStore.getState().hint).toBeNull()
   })
 })
