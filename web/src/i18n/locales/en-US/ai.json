@@ -315,6 +315,13 @@
   },
   "tabLabel": "AI",
   "dataChat": {
+    "cards": {
+      "made": "Created and opened on the canvas.",
+      "elsewhere": "This table needs a look on the data page before it can be drawn.",
+      "problem": "The figure was not created. See the data page for why.",
+      "now": "{{label}}: drawn as “{{value}}” for now",
+      "adjust": "Adjust on the data page"
+    },
     "answerPlaceholder": "Answer the question above, or choose Done to go back to editing",
     "reroute": {
       "toEdit": "Meant to edit this figure?",
