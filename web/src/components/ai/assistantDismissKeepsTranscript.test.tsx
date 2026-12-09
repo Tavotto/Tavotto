@@ -128,6 +128,30 @@ describe('没选图的排版回合里，批里的卡点「收起」', () => {
   })
 })
 
+describe('文档从磁盘重新载入（按规范修图后会这样）之后，没选图的转录不丢', () => {
+  it('载入代（loadSeq）变了：排版回合、成批的单图卡、画布级矢量卡的用户原话都还在', async () => {
+    const s0 = useDocumentStore.getState()
+    const mkPanel = (id: string) => ({ ...panel(), id, fileId: `${id}.pdf`, script: `${id}.py` }) as PanelObject
+    useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [mkPanel('p1'), mkPanel('p2')] } }) as never)
+    useSelectionStore.setState({ ids: [] } as never)
+    const ctx = { documentId: s0.documentId, loadSeq: s0.loadSeq, canvasId: s0.activeCanvasId }
+    const turns = {
+      t0: { key: 't0', instruction: '排版甲', createdAt: 10_000, ...ctx, status: 'ready', fanned: true, unchecked: {}, scope: ['p1', 'p2'], plan: { reply: '回答甲', todos: [], intent: 'advise', refs: {}, edits: [], over_limit: 0 } },
+    }
+    useLayoutArrangeStore.setState({ turns: turns as never, order: ['t0'] })
+    const batch = (k: string, panelId: string) => entry(k, { panelId, fileId: `${panelId}.pdf`, createdAt: 10_001, status: 'applied', request: { instruction: `改 ${k}`, canvasInstruction: '排版甲', batch: 'b1' } as never })
+    const vec = entry('v', { createdAt: 20_000, kind: 'vector', panelId: '', fileId: '', status: 'applied', instruction: '画布乙', request: { instruction: '画布乙' }, vector: { count: 0, apply: () => 'failed', regenerate: () => null } as never })
+    useChangePlanStore.setState({ entries: { c1: batch('c1', 'p1'), c2: batch('c2', 'p2'), v: vec }, order: ['c1', 'c2', 'v'], dialogKey: null })
+    await mount()
+    const users = () => qa('[data-change-plan-user]').map((n) => n.textContent)
+    expect(users()).toEqual(expect.arrayContaining(['排版甲', '画布乙']))
+    // 同一份文档从磁盘重新载入：documentId 不变、loadSeq +1（`reloadFromDisk` / `reloadEditedProjectLayout`）
+    await act(async () => useDocumentStore.setState((st) => ({ loadSeq: st.loadSeq + 1 })))
+    expect(users()).toEqual(expect.arrayContaining(['排版甲', '画布乙']))
+    expect(qa('[data-ai-empty], [data-ai-no-panel]')).toHaveLength(0)
+  })
+})
+
 describe('方案卡「收起」只去掉那一张卡', () => {
   it('转交画布标注后得到空结果的矢量卡：收起之后更早的消息和别的方案卡都还在', async () => {
     const earlier = entry('e1', { createdAt: 3_000, status: 'applied' })

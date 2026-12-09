@@ -472,11 +472,10 @@ function AssistantPanelBody() {
   const arrangeTurns = useLayoutArrangeStore((s) => s.turns)
   const arrangeOrder = useLayoutArrangeStore((s) => s.order)
   const arrangeDocId = useDocumentStore((s) => s.documentId)
-  const arrangeLoadSeq = useDocumentStore((s) => s.loadSeq)
   const arrangeCanvasId = useDocumentStore((s) => s.activeCanvasId)
   const canvasTurns = useMemo(
-    () => (panel ? [] : arrangeOrder.map((k) => arrangeTurns[k]).filter((t) => t && t.documentId === arrangeDocId && t.loadSeq === arrangeLoadSeq && t.canvasId === arrangeCanvasId)),
-    [panel, arrangeOrder, arrangeTurns, arrangeDocId, arrangeLoadSeq, arrangeCanvasId],
+    () => (panel ? [] : arrangeOrder.map((k) => arrangeTurns[k]).filter((t) => t && t.documentId === arrangeDocId && t.canvasId === arrangeCanvasId)),
+    [panel, arrangeOrder, arrangeTurns, arrangeDocId, arrangeCanvasId],
   )
   const arrangeBusy = canvasTurns.some((t) => t.status === 'generating')
   // 发起这条请求的图已不在画布上（删了 / 换了图）：仍要显示、仍能查询结果，只是说明一句来源不在了
