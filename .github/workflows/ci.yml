@@ -2501,6 +2501,19 @@ jobs:
           Write-Host "内置 runtime: Python $($m.python.version)，$($m.packages.PSObject.Properties.Count) 个锁定包"
           "{0:N0} MiB" -f ((Get-ChildItem $rt -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 
+      # 给 Windows Lab 的 `e2e-exe` 任务留一份打包产物（docs/rules/ci/windows-lab.md「打包产物 e2e」）：只第 1 片传一份，
+      # 放在冒烟与 e2e 之前——后面红了也要有产物可复现。不阻塞：上传失败不影响本腿结论；保留 5 天；压缩级别 1（_internal 里多是已压缩的二进制）。
+      - name: 上传打包产物（Windows Lab e2e-exe 复现用）
+        if: matrix.shard == 1
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-exe-dist-shard${{ matrix.shard }}   # 只有第 1 片传：windows-exe-dist-shard1
+          path: dist/Tavotto
+          compression-level: 1
+          retention-days: 5
+          if-no-files-found: warn
+
       - name: 冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）
         # **本次改动的核心验收**。--expect-source bundled 断言渲染真的走了内置
         # runtime：少了它，一台碰巧装着 matplotlib 的 CI 机器会让「runtime 根本
