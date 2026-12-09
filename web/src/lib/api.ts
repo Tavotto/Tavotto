@@ -4306,7 +4306,27 @@ export interface QuickLayoutRequest {
    */
   ratios?: { cols?: number[]; rows?: number[]; rows_mm?: number[] }
   /** 多图排版助手的意图（ADR 0235）：面板用 `key`（画布对象 id）；后端核对，不合规整份忽略 */
-  intent?: { order?: string[]; compare?: string[][]; emphasis?: string | null; rationale?: string }
+  intent?: {
+    order?: string[]
+    compare?: string[][]
+    emphasis?: string | null
+    /** 主图占几行几列（用户说了才有；上限由组件判，超了回 `span_too_big`）——ADR 0235 2026-12-09 修订 */
+    span?: [number, number]
+    /** 主图贴着哪一边（用户说了才有） */
+    placement?: LayoutPlacement
+    rationale?: string
+  }
+}
+
+/** 主图方位（闭集，与后端 `layoutintent.PLACEMENTS` 同一组词） */
+export type LayoutPlacement = 'left' | 'top' | 'right' | 'bottom'
+
+/** 按求解结果算的版面事实（后端 `layoutintent.describe`）：界面据它说一句版面，不用模型事先写的话 */
+export interface QuickLayoutFacts {
+  rows: number
+  cols: number
+  /** 有主图且它在网格里才有；`side` = 主图实际贴着的那一边，哪边都不贴 = null */
+  main?: { key: string; span: [number, number]; side: LayoutPlacement | null }
 }
 
 export type QuickLayoutFailureCode =
@@ -4338,7 +4358,10 @@ export interface QuickLayoutIntentResult {
   applied: boolean
   tier: 0 | 1 | 2
   reason?: string
-  dropped?: ('emphasis' | 'compare')[]
+  /** `placement`：要的方位没落实（组件不认方位，或结果里主图不贴那一边） */
+  dropped?: ('emphasis' | 'compare' | 'placement')[]
+  /** 按求解结果算的版面事实；网格说不出时缺席 */
+  layout?: QuickLayoutFacts
 }
 
 /**
@@ -5113,6 +5136,9 @@ export interface LayoutArrangeIntent {
   order: string[]
   compare: string[][]
   emphasis: string | null
+  /** 用户说了主图大小 / 方位才有（ADR 0235 2026-12-09 修订） */
+  span?: [number, number]
+  placement?: LayoutPlacement
   rationale: string
 }
 

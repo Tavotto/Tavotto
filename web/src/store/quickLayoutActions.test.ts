@@ -40,7 +40,7 @@ import { CANVAS_TEXT_DEFAULT_FAMILY, effectiveCanvasFamily } from '@/lib/typogra
 import { useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { runUndoRedo } from '@/hooks/useKeyboard' // 加载它 = 把「撤销」交给一键排版的胶囊
-import { intentLine, runQuickLayout, runQuickLayoutArrange, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
+import { arrangedLayoutOf, intentLine, runQuickLayout, runQuickLayoutArrange, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
 import { useLicenseStore } from './licenseStore'
 import { setPageSize, startLayoutAutoReflow } from './actions'
 import { currentSpec } from './issueFixActions'
@@ -865,6 +865,8 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     expect(line({ applied: false, tier: 0, reason: 'bad_shape' })).toContain('没能按所说的顺序排版')
     expect(line({ applied: true, tier: 1, dropped: ['emphasis'] })).toContain('主图跨格需要更新高级版组件')
     expect(line({ applied: true, tier: 1, dropped: ['compare'] })).toContain('排不到同一行')
+    // 方位没落实（旧组件不认 side）：沿用「需要更新高级版组件」那一句，不新增文案
+    expect(line({ applied: true, tier: 2, dropped: ['placement'] })).toContain('主图跨格需要更新高级版组件')
     expect(line({ applied: true, tier: 2 })).toBeUndefined()
     expect(intentLine(base)).toBeUndefined()
   })
@@ -879,5 +881,38 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     })
     expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
     expect(s().doc.quickLayout).toBeUndefined()
+  })
+
+  it('主图大小与方位随意图发出；落地后按求解结果回调版面（主图用此刻的序号字母）', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({
+      ...okPlan(),
+      intent: { applied: true, tier: 2, layout: { rows: 1, cols: 2, main: { key: 'p2', span: [1, 1], side: 'right' } } },
+    })
+    const withSide = { ...intent, emphasis: 'p2', span: [1, 1] as [number, number], placement: 'right' as const }
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], withSide, landed)).toBe('applied')
+    expect(lastRequest().intent).toEqual(withSide)
+    expect(landed).toHaveBeenCalledTimes(1)
+    expect(landed.mock.calls[0][0]).toEqual({ rows: 1, cols: 2, main: { label: 'b', span: [1, 1], side: 'right' } })
+  })
+
+  it('版面事实形状不对：说不出版面（undefined），不说错', () => {
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    const bad = (layout: unknown) => arrangedLayoutOf({ ...base, intent: { applied: true, tier: 2, layout } as never })
+    expect(bad({ rows: 0, cols: 2 })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: 'middle' } })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1], side: null } })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: null } })).toEqual({ rows: 1, cols: 2, main: { label: 'a', span: [1, 1], side: null } })
+  })
+
+  it('没排成（求解失败）：不回调版面', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent, landed)).toBe('failed')
+    expect(landed).not.toHaveBeenCalled()
   })
 })

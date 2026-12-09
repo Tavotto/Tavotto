@@ -286,6 +286,17 @@ def _groups(panels: list[Panel], idx: int) -> list[list[Panel]]:
     return out
 
 
+def _groups_by_bottom(panels: list[Panel]) -> list[list[Panel]]:
+    """按图框下沿（y + h）分组，容差与 `_groups` 相同。"""
+    out: list[list[Panel]] = []
+    for p in sorted(panels, key=lambda q: q.box[1] + q.box[3]):
+        if out and abs(out[-1][0].box[1] + out[-1][0].box[3] - p.box[1] - p.box[3]) < 0.05:
+            out[-1].append(p)
+        else:
+            out.append([p])
+    return out
+
+
 def check(
     panels: list[Panel],
     page_w: float,
@@ -312,15 +323,18 @@ def check(
         lefts = [_page_rect(p, _box_rect(p))[0] for p in col]
         if max(lefts) - min(lefts) > ALIGN_TOL_MM:
             bad.append({"metric": "align_left", "delta_mm": round(max(lefts) - min(lefts), 4)})
+    # 上沿按「图框上沿同高」分组、下沿按「图框下沿同高」分组（ADR 0235 2026-12-09 修订）：跨两行的主图上沿与第一行对齐、
+    # 下沿与最后一行对齐；普通网格同一行的图框等高，两种分组与原来按上沿分的组完全相同
     for row in _groups(aligned, 1):
-        bottoms = [_page_rect(p, _box_rect(p))[3] for p in row]
         tops = [_page_rect(p, _box_rect(p))[1] for p in row]
+        if max(tops) - min(tops) > ALIGN_TOL_MM:
+            bad.append({"metric": "align_top", "delta_mm": round(max(tops) - min(tops), 4)})
+    for row in _groups_by_bottom(aligned):
+        bottoms = [_page_rect(p, _box_rect(p))[3] for p in row]
         if max(bottoms) - min(bottoms) > ALIGN_TOL_MM:
             bad.append(
                 {"metric": "align_bottom", "delta_mm": round(max(bottoms) - min(bottoms), 4)}
             )
-        if max(tops) - min(tops) > ALIGN_TOL_MM:
-            bad.append({"metric": "align_top", "delta_mm": round(max(tops) - min(tops), 4)})
     ink_of = {id(p): r for p, r in inks}
     # 相邻两张图文字外沿之间至少空出「图间距」（同一行看左右，同一列看上下）
     for row in _groups(panels, 1):
@@ -472,12 +486,35 @@ def _intent_refs(intent: dict, by_key: dict[str, str]) -> dict | None:
         emphasis = by_key[emph] if emph else None
     except (KeyError, TypeError):
         return None
-    return {
+    out = {
         "order": order,
         "compare": compare,
         "emphasis": emphasis,
         "rationale": str(intent.get("rationale") or "按助手的意图"),
     }
+    # 主图的大小与方位（ADR 0235 2026-12-09 修订）：原样带下去，由 `layoutintent.check` 核形状
+    for k in ("span", "placement"):
+        if intent.get(k) is not None:
+            out[k] = intent[k]
+    return out
+
+
+def _with_layout(info: dict, clean: dict, grid: dict | None, by_ref: dict[str, str]) -> dict:
+    """意图的处置 + 按求解结果说的版面事实（`layout`）；要的方位在结果里没落实 = `dropped` 记 `placement`。
+
+    `layout` 只在网格说得出时给；意图整份没排成（`applied: false`）时也给行列——界面说的是实际排成的样子。"""
+    # 意图整份没排成（退回按位置排）：只说行列，不点主图——没有按主图排，说「主图占 1 行 1 列」反倒像排成了
+    main = by_ref.get(clean["emphasis"]) if clean.get("emphasis") and info.get("applied") else None
+    want = clean.get("placement")
+    facts = layoutintent.describe(grid, main, want)
+    out = dict(info)
+    if facts is not None:
+        out["layout"] = facts
+    if want and info.get("applied") and info.get("tier") == 2:
+        got = (facts or {}).get("main") or {}
+        if got.get("side") != want:
+            out["dropped"] = [*out.get("dropped", []), "placement"]
+    return out
 
 
 def _each(
@@ -521,13 +558,19 @@ def plan(
     bind: Callable[[], AbstractContextManager] | None = None,
     intent: dict | None = None,
     pro_api: int | None = None,
+    pro_caps: frozenset[str] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
 
     `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
     组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
-    `layoutintent.tier1`）。意图不合规（`layoutintent.check`）或组件排不下 = 退回按位置排，结果里 `intent: {applied, tier, reason?, dropped?}` 如实说。"""
+    `layoutintent.tier1`）。意图不合规（`layoutintent.check`）或组件排不下 = 退回按位置排，结果里 `intent: {applied, tier, reason?, dropped?}` 如实说。
+
+    主图的大小 `span` 与方位 `placement`（ADR 0235 2026-12-09 修订）：大小照用户的发；方位只在组件报了 `layout_placement`
+    （`pro_caps`，没给就问组件）时作为 `span.side` 发，否则不发、`dropped` 记 `placement`。排完后 `intent.layout` 是按**求解结果**
+    算的版面事实（`layoutintent.describe`），界面 / 插件据它说一句版面，不用模型事先写的话；要的方位没落实（结果里主图不贴那一边）
+    同样记进 `dropped`。"""
     if not licensed():
         raise QuickLayoutError("not_licensed")
     if len(panels) < 2:
@@ -547,6 +590,7 @@ def plan(
     refs = {f"p{i + 1}": p for i, p in enumerate(panels)}
     intent_info: dict | None = None
     intent_fields: dict = {}
+    clean_intent: dict | None = None  # 核对过的意图（短号）：排完按它说版面
     api = 1
     if intent:
         by_key = {p.key: ref for ref, p in refs.items()}
@@ -556,6 +600,7 @@ def plan(
             if asked is not None
             else (None, "intent_bad_shape")
         )
+        clean_intent = clean
         if clean is None:
             intent_info = {
                 "applied": False,
@@ -572,7 +617,22 @@ def plan(
             except prohost.ProUnavailable as exc:
                 raise QuickLayoutError("unavailable", exc.code) from None
             if api >= 2:
-                intent_fields = layoutintent.sidecar_fields(clean, len(refs))
+                placement_ok = False
+                # 用户给了大小或方位都要问组件：大小要带 `explicit`（上限三分之二），方位要带 `side`；
+                # 只给大小时 `sidecar_fields` 不发 side，旧组件没这项能力时也不记 dropped（没丢什么）
+                if clean.get("placement") or clean.get("span"):
+                    try:
+                        got_caps = (
+                            pro_caps
+                            if pro_caps is not None
+                            else (frozenset() if solver is not None else prohost.caps(FEATURE))
+                        )
+                    except prohost.ProUnavailable as exc:
+                        raise QuickLayoutError("unavailable", exc.code) from None
+                    placement_ok = layoutintent.CAP_PLACEMENT in got_caps
+                intent_fields = layoutintent.sidecar_fields(
+                    clean, len(refs), placement_ok=placement_ok
+                )
                 intent_info = {"applied": True, "tier": 2}
             else:
                 t1 = layoutintent.tier1(
@@ -698,6 +758,9 @@ def plan(
         if canvas == "keep"
         else {"w": round(tw, 3), "h": round(max(bottoms) + padding, 3)}
     )
+    grid_out = _grid_out(grid, by_ref)
+    if intent_info is not None and clean_intent is not None:
+        intent_info = _with_layout(intent_info, clean_intent, grid_out, by_ref)
     return {
         "ok": True,
         "page": page_out,
@@ -707,7 +770,7 @@ def plan(
         ],
         "labels": [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels],
         "notes": notes,
-        "grid": _grid_out(grid, by_ref),
+        "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
         "spec_changes": sorted(spec_changed),
         **({"intent": intent_info} if intent_info is not None else {}),
