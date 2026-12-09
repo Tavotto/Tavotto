@@ -435,6 +435,8 @@ function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 's
  * 重复点按先移除靠近面板的旧序号再放新的——移除与新增同一次 commit，⌘Z 一次回去。
  */
 export function addSubLabels() {
+  // 离散动作：先收掉还开着的手势（异步入口等渲染期间用户可能又开了新手势），否则 commit 会并进它的事务，取消手势连序号一起撤掉
+  finishActiveGesture()
   const panels = readingOrder(doc().objects.filter((o): o is PanelObject => o.type === 'panel'))
   if (!panels.length) {
     status(note('noPanels'), 'info')

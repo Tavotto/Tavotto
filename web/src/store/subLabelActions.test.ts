@@ -22,6 +22,7 @@ import { addSubLabelsWhenReady, useSubLabelStore } from './subLabelActions'
 import { useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { useSelectionStore } from './selectionStore'
+import { registerGesture } from './gestureCoordinator'
 
 const s = () => useDocumentStore.getState()
 const panel = (id: string, x: number, y: number, partial: Partial<PanelObject> = {}): PanelObject =>
@@ -105,5 +106,32 @@ describe('addSubLabelsWhenReady', () => {
     arrive('p1')
     expect(await addSubLabelsWhenReady()).toBe('added')
     expect(requestRender).not.toHaveBeenCalled()
+  })
+
+  it('等待中用户开始了新的手势：落位前先收掉它，序号不并进手势的事务，撤销各自一步', async () => {
+    seed(panel('p1', 100, 40))
+    s().commit(literal('备注'), (d) => {
+      d.objects.push({ id: 'note', type: 'text', text: 'note', x: 150, y: 120, w: 20, h: 5 } as TextObject)
+    })
+    const run = addSubLabelsWhenReady()
+    await Promise.resolve()
+    // 等渲染期间开始拖动那段文字：事务开着，手势登记自己的收尾
+    s().beginTxn(literal('拖动'))
+    s().txnUpdate((d) => {
+      const n = d.objects.find((o) => o.id === 'note')!
+      n.x = 160
+    })
+    registerGesture(() => s().endTxn())
+    arrive('p1')
+    expect(await run).toBe('added')
+    const note = () => s().doc.objects.find((o) => o.id === 'note')!
+    expect(texts().filter((t) => t.id !== 'note')).toHaveLength(1)
+    expect(note().x).toBe(160)
+    // 手势先落成自己的一步；序号是后一步：撤销一次只拿走序号，手势的移动还在
+    s().undo()
+    expect(texts().filter((t) => t.id !== 'note')).toHaveLength(0)
+    expect(note().x).toBe(160)
+    s().undo()
+    expect(note().x).toBe(150)
   })
 })
