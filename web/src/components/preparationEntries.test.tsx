@@ -260,7 +260,7 @@ describe('素材库脚本行的「已关联」与分组（T13b）', () => {
   })
 
   it.each([
-    ['failed', { phase: 'action_required', outcome: { kind: 'failed', code: 'script_error' } }, '需要修复'],
+    ['failed', { phase: 'action_required', outcome: { kind: 'failed', code: 'script_error' } }, '需要处理'],
     ['no figure', { phase: 'partial', outcome: { kind: 'execution_finished_no_figure' } }, '跑完没有图'],
   ] as const)('这一次的会话结局是 %s：脚本行离开「尚未运行」组', async (_name, over, group) => {
     vi.mocked(fetchRegistry).mockResolvedValue(inventory([{ script: 'plot.py' }]))

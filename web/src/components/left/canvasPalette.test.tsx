@@ -511,7 +511,7 @@ describe('没画好的图与位图', () => {
     await mount(<CanvasPaletteSection />)
     const notes = q('[data-palette-notes]')?.textContent ?? ''
     expect(notes).toContain('1 张图还没有画好')
-    expect(notes).toContain('1 张图是位图')
+    expect(notes).toContain('1 张图为位图')
     expect(notes).not.toContain('没有图例名')
   })
 })

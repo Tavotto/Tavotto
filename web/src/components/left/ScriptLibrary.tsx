@@ -786,11 +786,14 @@ function StatusLine({
     body = sc('linkedCount', { count: stems.length })
   } else if (entry.problem?.kind === 'syntax_error') {
     const line = entry.problem.lineno
-    body = <span className="text-danger">{line ? sc('syntaxErrorAt', { line }) : sc('syntaxError')}</span>
+    // 行号不占行内位置：移入悬停（正文只说「存在语法错误」）
+    if (line) title = sc('syntaxErrorLine', { line })
+    body = <span className="text-danger">{sc('syntaxError')}</span>
   } else if (entry.reason === 'dynamic_stems' || entry.reason === 'unparseable') {
     body = sc('runtimeNamesNote')
   } else {
-    body = sc('notRunNote')
+    // 「尚未运行」已是分组标题，行内不再重复
+    body = null
   }
 
   // aria-live 挂在常驻容器上（内容只随相位变化）：loading / 完成 / 失败

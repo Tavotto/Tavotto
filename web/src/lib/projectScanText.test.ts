@@ -86,7 +86,7 @@ describe('句子', () => {
       }),
       flags,
     )!
-    expect(scanLine(many)).toBe('发现 2 个绘图脚本')
+    expect(scanLine(many)).toBe('找到 2 个绘图脚本')
     expect(scanLine(scanCard(scan({ state: 'running', phase: 'scanning', outcome: { kind: 'scanning' } }), { ...flags, slow: true })!)).not.toMatch(/%|％/)
   })
 

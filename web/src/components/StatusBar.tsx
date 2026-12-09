@@ -460,7 +460,6 @@ export function NotificationRail({
     ? translate('engine.userEnvAdopted', {
         ns: 'errors',
         name: userEnvironmentName(adoptedShown),
-        version: adoptedShown.python_version,
       })
     : ''
   const revertAdopted = () => {

@@ -137,7 +137,7 @@ describe('RuntimeAssetCard', () => {
     await mount()
     const card = host.querySelector<HTMLElement>('[data-card="runtime:show.py#show"]')!
     expect(card).toBeTruthy()
-    expect(card.textContent).toContain('运行时图')
+    expect(card.textContent).toContain('由脚本生成')
     // 预览来自 runtime preview 端点，不是任何磁盘文件 URL
     const img = card.querySelector('img')!
     expect(img.getAttribute('src')).toContain('/api/runtime/preview')
@@ -157,7 +157,7 @@ describe('RuntimeAssetCard', () => {
     mockProbe.mockImplementation(() => new Promise(() => {}))
     await mount()
     const card = host.querySelector<HTMLElement>('[data-card="runtime:show.py#show"]')!
-    expect(card.textContent).toContain('尚未运行')
+    expect(card.textContent).toContain('运行脚本后即可预览')
     expect(card.querySelector('img')).toBeNull()
     await act(async () => {
       card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -214,7 +214,7 @@ describe('RuntimeAssetCard', () => {
     expect(document.querySelector('[data-asset-rerun]')).toBeNull()
     expect(card.querySelector('[data-runtime-stale]')).toBeNull()
   })
-  describe('从素材中移除（脚本已不在磁盘上的运行时图）', () => {
+  describe('从素材中移除（脚本已不在磁盘上的由脚本生成）', () => {
     const ID = 'runtime:show.py#show'
     const openMenu = async () => {
       const card = host.querySelector<HTMLElement>(`[data-card="${ID}"]`)!

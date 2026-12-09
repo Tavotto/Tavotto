@@ -91,7 +91,7 @@ test('show-only 项目：素材库普通入口 → Runtime Figure → 画布 →
   // Runtime Figure 立即出现在「图」区：badge + 预览，身份是 runtime: 资产 id
   const card = page.locator('[data-card="runtime:show_only.py#show_only"]')
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByText('运行时图')).toBeVisible()
+  await expect(card.getByText('由脚本生成')).toBeVisible()
 
   // 编辑原图（双击卡片 = 主动作；T06 起与「添加到画布」分开）。Prompt 09 起它落在快速编辑工作区，
   // **当场就在图内编辑态**——不再需要先加入画布再点一次「编辑图内元素」。
@@ -487,7 +487,7 @@ test('试运行撞上依赖门：直接弹一键修复框，稍后可重开；�
   expect(probes).toBe(1)
   await dialog.locator('[data-dependency-prepare-later]').click()
   await expect(dialog).toHaveCount(0)
-  await expect(row.locator('..')).toHaveAttribute('aria-label', '需要修复')
+  await expect(row.locator('..')).toHaveAttribute('aria-label', '需要处理')
   const reopen = row.locator('[data-script-preparation-fix]')
   await expect(reopen).toBeVisible()
   await reopen.click()
@@ -602,7 +602,7 @@ test(
     await expect(group).toBeVisible({ timeout: 30_000 })
     // 四档都出现：All / Editable / Pending / Layout
     await expect(group.locator('[role="radio"]')).toHaveCount(4, { timeout: 30_000 })
-    await expect(group.locator('[role="radio"]')).toHaveText(['All', 'Editable', 'Pending', 'Layout'])
+    await expect(group.locator('[role="radio"]')).toHaveText(['All', 'Editable', 'Unlinked', 'Layout only'])
 
     // 把抽屉收到下限 280（键盘把手每次 16px）
     const handle = page.locator('[role="separator"][aria-valuemin="280"]')

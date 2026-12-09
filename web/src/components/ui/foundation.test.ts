@@ -506,7 +506,7 @@ describe('纸上的东西用纸上的墨（宪法第二十八节）', () => {
 
   /*
    * paper-ink 是纸上的**墨**，不是底：`bg-paper-ink/N` 这种半透明的「纸色」只在它下面恰好是白纸时才是纸——
-   * 东西被拖到页面外（运行时图的占位框）就透出画布，暗色里画布近黑，paper-ink 的字成了深字压深底。
+   * 东西被拖到页面外（由脚本生成的占位框）就透出画布，暗色里画布近黑，paper-ink 的字成了深字压深底。
    * 纸上的记号要坐在**不透明**的纸底上：bg-paper / bg-paper-tint / bg-paper-checker（2026-10-07 owner 拍板方案 A）。
    */
   const PAPER_INK_GROUND = /(?<![\w-])(?:[\w-]+:)*bg-paper-ink(?:-[23])?(?:\/[\w.[\]]+)?(?![\w-])/g
@@ -534,7 +534,7 @@ describe('纸上的东西用纸上的墨（宪法第二十八节）', () => {
     expect(paperInkGrounds('x.tsx', '<div className="bg-paper-tint text-paper-ink-2 border-paper-ink/25" />')).toEqual([])
   })
 
-  it('运行时图的占位框是一张不透明的小纸片：底 bg-paper-tint，里面的字只用 paper-ink 一族、且都在这张纸片里', () => {
+  it('由脚本生成的占位框是一张不透明的小纸片：底 bg-paper-tint，里面的字只用 paper-ink 一族、且都在这张纸片里', () => {
     const [, src] = sources().find(([p]) => p === '/src/canvas/PanelView.tsx')!
     const sf = ts.createSourceFile('PanelView.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     let root: ts.JsxElement | undefined
