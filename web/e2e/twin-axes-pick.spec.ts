@@ -77,7 +77,13 @@ test('twinx：⌥ 点击在宿主与孪生轴之间轮换，并说出换到了�
   page.on('request', (req) => {
     if (new URL(req.url()).pathname !== '/api/engine/render' || req.method() !== 'POST') return
     const body = req.postDataJSON() as { patches?: unknown[] }
-    if (body.patches?.length) patchedRenders.push(body.patches)
+    // 夹具脚本按 matplotlib 默认存出 Type 3 的 PDF：进单图编辑时会自动用脚本重画（体验报告 v3.1 2A），
+    // 那条 `figure.frame = "savefig"`（gid figure / prop frame）是进入编辑带来的、与点选无关，此后每次渲染都带着它——不算点选写的 patch
+    const own = (body.patches ?? []).filter((p) => {
+      const o = p as { gid?: unknown; prop?: unknown }
+      return !(o.gid === 'figure' && o.prop === 'frame')
+    })
+    if (own.length) patchedRenders.push(own)
   })
   await page.goto(a.baseURL)
 
