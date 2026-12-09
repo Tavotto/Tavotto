@@ -99,7 +99,7 @@
 
 | `disposition` | 何时 | `code` |
 | --- | --- | --- |
-| `ask_user_again` | 用户看着确认框作了选择，或批准的目录在授权落地前变了 | `workspace_confirmation_declined` / `_cancelled` / `_stale` |
+| `ask_user_again` | 用户看着确认框作了选择，或批准的目录在授权落地前变了 | `workspace_confirmation_declined` / `_unchecked` / `_cancelled` / `_stale` |
 | `fix_host_wiring` | 宿主声明了 `elicitation`/`roots`，却超时、断开、回错误，或不弹框就替用户回了拒绝（§2c） | `workspace_confirmation_no_response` / `_error` / `_auto_declined`、`workspace_roots_no_response` / `workspace_roots_error` |
 | `narrow_the_path` | 路径不在允许的根之内（错误里列出允许的根） | `path_out_of_scope` |
 | `configure_roots` | 宿主既没给工作区目录，也不支持确认 | `no_workspace_root` |

@@ -4952,7 +4952,9 @@ class Server:
             return
         content = result.get("content")
         if not isinstance(content, dict) or content.get("approve") is not True:
-            bridge.fail_user_binding("用户没有勾选目录授权", state="declined")
+            # accept 却没勾复选框：用户点了「确认」，不是拒绝。单列一档，
+            # 恢复话术才能告诉他「先勾选再确认」（issue #959）；仍然 fail-closed。
+            bridge.fail_user_binding("用户没有勾选目录授权", state="unchecked")
             return
         bridge.accept_user_binding(candidate)
 

@@ -484,6 +484,10 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "workspace_confirmation_declined": _ask(
         "用户拒绝了这个目录：要换一个目录再试吗？", ["换一个目录", "放弃"]
     ),
+    "workspace_confirmation_unchecked": _ask(
+        "用户点了确认但没有勾选目录授权：请用户确认是否要批准这个目录，若是请先勾选再确认；不要自动重试。",
+        ["重新打开并勾选授权", "换一个目录", "放弃"],
+    ),
     "workspace_confirmation_cancelled": _ask(
         "工作区确认框被关掉了：要重新发起一次吗？", ["重新发起", "放弃"]
     ),

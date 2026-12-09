@@ -148,6 +148,7 @@ clone 源码或本地构建**。已经画好的图和脚本都在磁盘上，联
 | `code` | `disposition` | 下一步 |
 | --- | --- | --- |
 | `workspace_confirmation_declined` | `ask_user_again` | 用户看着框拒绝了：换个目录再问一次 |
+| `workspace_confirmation_unchecked` | `ask_user_again` | 用户点了确认却**没勾选**「允许 Tavotto 访问这个目录」（不是拒绝）：请用户确认是否批准，若是就重新打开并先勾选再确认；不要自动重试 |
 | `workspace_confirmation_cancelled` | `ask_user_again` | 框被关掉：可交互会话里请用户重新发起；`codex exec` 拿不到确认 |
 | `workspace_confirmation_no_response` | `fix_host_wiring` | **框从没到过用户面前**（超时/断开）：查宿主接线，别再让用户点 |
 | `workspace_confirmation_auto_declined` | `fix_host_wiring` | **宿主当场替用户回了拒绝**（Codex「完全访问」/ `codex exec`）：请用户把权限切到「请求批准」再开，别再让用户点 |
