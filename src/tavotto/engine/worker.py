@@ -2947,6 +2947,7 @@ class Worker(wireproto.V1Handler):
                         if req.get("svg_text_path") is not None
                         else {}
                     ),
+                    **({"transparent": True} if req.get("transparent") is True else {}),
                 ),
             }
 
