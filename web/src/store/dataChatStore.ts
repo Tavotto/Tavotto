@@ -34,6 +34,12 @@ interface DataChatState {
   cancel: () => Promise<void>
   /** 新对话：放下当前这段（后端会话按保留时间自己过期） */
   reset: () => void
+  /**
+   * 最近一次「去处由 AI 判断」的结果（只留最近一次）：结果旁边一句很淡的「想改当前这张图？/ 想从数据出新图？」，点了就把这句话转过去。
+   * 规则说得清的不记；下一次从输入框发送、结束对话、换项目都清掉。`to` = 这句话被送去了哪
+   */
+  hint: { to: 'edit' | 'data'; text: string; pj: string | null } | null
+  setHint: (hint: { to: 'edit' | 'data'; text: string } | null) => void
 }
 
 let seq = 0
@@ -70,6 +76,9 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
     pj: null,
     sending: false,
     error: null,
+    hint: null,
+
+    setHint: (hint) => set({ hint: hint ? { ...hint, pj: currentProjectId() } : null }),
 
     probe: async () => {
       const pj = currentProjectId()
@@ -77,7 +86,7 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
       if (get().pj !== pj) {
         stopPoll()
         seq += 1
-        set({ session: null, sending: false, error: null, pj })
+        set({ session: null, sending: false, error: null, hint: null, pj })
       }
       try {
         const a = await aiDataChatAvailability(pj)
@@ -133,7 +142,7 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
     reset: () => {
       stopPoll()
       seq += 1
-      set({ session: null, sending: false, error: null, pj: currentProjectId() })
+      set({ session: null, sending: false, error: null, pj: currentProjectId(), hint: get().hint?.to === 'data' ? null : get().hint })
     },
   }
 })

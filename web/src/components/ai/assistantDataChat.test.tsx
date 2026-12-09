@@ -3,7 +3,8 @@
  *
  * - 没有目标（没选图、不是整张画布）而从数据出图可用：输入框可用，说的话直接进从数据出图；空态多一句提示；
  * - 选着图时：`@` 了数据文件 = 从数据出图；没点名数据文件 = 改这张图；只写出文件名 / AI 在等回答时打的话 = 说不清，发出时问一次模型
- *   （`aiDataChatRoute`，判不成按规则 = 从数据出图）；底栏的去处标签可以自己定（定了不问模型）；
+ *   （`aiDataChatRoute`，判不成按规则 = 从数据出图）。没有去处控件：判的时候这句话像平常一样先出现在对话里；判完结果旁边一句很淡的
+ *   「想改当前这张图？/ 想从数据出新图？」，点了就转过去（只留最近一次）；
  * - `@` 弹出数据文件列表：上下键移动、回车选中写进输入框、Esc 收起；
  * - 对话在对话流里：交接卡片「在数据页打开」把表和 `x` / `y` / `group` 交给 `dataFigureStore.openFromAssistant`；AI 的选项点了就是回答；
  *   失败按闭集码出一句话；订阅登录时隐私说明换成订阅那一句。
@@ -21,6 +22,7 @@ import { agentCaps, capsOf } from '@/components/settings/testCaps'
 import { setCurrentProjectId } from '@/lib/session'
 import { createDraftBackend } from '@/test/aiDraftBackend'
 import { useAiStore } from '@/store/aiStore'
+import { attachTargetKey, useAiAttachStore } from '@/store/aiAttachStore'
 import { DATA_CHAT_POLL_MS, useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -144,7 +146,8 @@ beforeEach(() => {
   localStorage.clear()
   setCurrentProjectId('pa')
   document.body.innerHTML = ''
-  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null })
+  useDataChatStore.setState({ availability: null, session: null, pj: null, sending: false, error: null, hint: null })
+  useAiAttachStore.setState({ byTarget: {} } as never)
   useDataFigureStore.getState().clear()
   availability.mockReset()
   availability.mockResolvedValue({ available: true, connection: 'key', reason: null })
@@ -310,8 +313,7 @@ describe('有目标时的两条边', () => {
     await send()
     expect(input().placeholder).toBe(ai('dataChat.answerPlaceholder'))
     await type('三组都要')
-    // 选着图、AI 在等回答：说不清是回答还是改图，去处标签说「AI 判断」，发出时把那句问题一起给模型
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('judge')
+    // 选着图、AI 在等回答：说不清是回答还是改图，发出时把那句问题一起给模型（界面上没有任何去处控件）
     await send()
     expect(judge).toHaveBeenCalledWith(expect.objectContaining({ text: '三组都要', question: '想比较哪几组？', target: 'figure', fallback: 'data' }), 'pa', expect.any(AbortSignal))
     expect(reply).toHaveBeenCalledWith('abcdef123456', expect.objectContaining({ text: '三组都要' }), 'pa')
@@ -351,49 +353,35 @@ describe('旧的 v1 数据出图会话仍是对话里的一轮', () => {
   })
 })
 
-/** Radix 触发器在 pointerdown 上开菜单（不是 click） */
-const openRouteMenu = async () => {
-  await act(async () => {
-    q('[data-ai-route]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }))
-  })
-  await flush()
-}
-const pickRoute = async (v: 'auto' | 'edit' | 'data') => {
-  await openRouteMenu()
-  const item = document.body.querySelector<HTMLElement>(`[data-ai-route-option="${v}"]`)
-  expect(item).not.toBeNull()
-  await act(async () => item!.click())
-  await flush()
-}
+const reroute = (to: 'edit' | 'data') => q<HTMLButtonElement>(`[data-ai-reroute="${to}"]`)
 
-describe('去处说不清时由 AI 判断（方案一不明确时用方案二）', () => {
-  it('普通改图指令：没有去处标签，不问模型', async () => {
+describe('去处说不清时由 AI 判断，界面上不多任何控件', () => {
+  it('普通改图指令：不问模型，也没有那一句纠正', async () => {
     await mount(true, { panel: true })
     await type('把图例移到左上角')
-    expect(q('[data-ai-route]')).toBeNull()
     await send()
     expect(judge).not.toHaveBeenCalled()
     expect(editStart).toHaveBeenCalled()
+    expect(q('[data-ai-reroute]')).toBeNull()
   })
 
-  it('@ 了数据文件：标签直接是「从数据出图」，不问模型', async () => {
+  it('@ 了数据文件：规则说得清，不问模型，也没有那一句纠正', async () => {
     start.mockResolvedValue(session({}))
     await mount(true, { panel: true })
     await type('@')
     await type('用 @data/growth.csv 看趋势')
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('data')
     await send()
     expect(judge).not.toHaveBeenCalled()
     expect(start).toHaveBeenCalled()
+    expect(q('[data-ai-reroute]')).toBeNull()
   })
 
-  it('只写出文件名、模型判是改图：交给改图，不进从数据出图；模型拿到文件名与脚本', async () => {
+  it('只写出文件名、模型判是改图：交给改图；模型拿到文件名与脚本；改图那一轮后面一句「想从数据出新图？」，点了转去从数据出图', async () => {
     judge.mockResolvedValue({ route: 'edit', via: 'model', reason: null })
+    start.mockResolvedValue(session({}))
     await mount(true, { panel: true })
     await type('@')
     await type('改成读 data/patch_clamp.csv')
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('judge')
-    expect(q('[data-ai-route]')!.textContent).toBe(ai('dataChat.route.judge'))
     await send()
     expect(judge).toHaveBeenCalledWith(
       { text: '改成读 data/patch_clamp.csv', files: ['data/patch_clamp.csv'], script: '/tmp/figs/fig1.py', question: null, target: 'figure', fallback: 'data' },
@@ -402,17 +390,38 @@ describe('去处说不清时由 AI 判断（方案一不明确时用方案二）
     )
     expect(editStart).toHaveBeenCalledWith(expect.objectContaining({ prompt: '改成读 data/patch_clamp.csv' }))
     expect(start).not.toHaveBeenCalled()
+    expect(reroute('data')!.textContent).toBe(ai('dataChat.reroute.toData'))
+    await act(async () => reroute('data')!.click())
+    await flush()
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ text: '改成读 data/patch_clamp.csv' }), 'pa')
+    expect(q('[data-ai-reroute]')).toBeNull()
   })
 
-  it('只写出文件名、模型判是出新图：进从数据出图', async () => {
+  it('只写出文件名、模型判是出新图：进从数据出图；那一段后面一句「想改当前这张图？」，点了按原话改这张图', async () => {
     start.mockResolvedValue(session({}))
     await mount(true, { panel: true })
     await type('@')
     await type('用 growth.csv 看趋势')
     await send()
-    expect(judge).toHaveBeenCalled()
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ text: '用 growth.csv 看趋势' }), 'pa')
     expect(editStart).not.toHaveBeenCalled()
+    expect(reroute('edit')!.textContent).toBe(ai('dataChat.reroute.toEdit'))
+    await act(async () => reroute('edit')!.click())
+    await flush()
+    expect(editStart).toHaveBeenCalledWith(expect.objectContaining({ prompt: '用 growth.csv 看趋势' }))
+    expect(q('[data-ai-reroute]')).toBeNull()
+  })
+
+  it('那一句只留最近一次：下一次从输入框发送就消失', async () => {
+    start.mockResolvedValue(session({ state: 'answered', items: [{ kind: 'user', text: '用 growth.csv 看趋势' }, { kind: 'ai', text: '好的' }] as never }))
+    await mount(true, { panel: true })
+    await type('@')
+    await type('用 growth.csv 看趋势')
+    await send()
+    expect(reroute('edit')).not.toBeNull()
+    await type('把图例移到左上角')
+    await send()
+    expect(q('[data-ai-reroute]')).toBeNull()
   })
 
   it('判不成（请求失败）：按规则进从数据出图', async () => {
@@ -426,44 +435,35 @@ describe('去处说不清时由 AI 判断（方案一不明确时用方案二）
     expect(editStart).not.toHaveBeenCalled()
   })
 
-  it('在去处标签上定了「改这张图」：不问模型，直接改图；字清空后回到自动', async () => {
+  it('附了参考文件：说不清时按改图，不问模型', async () => {
     await mount(true, { panel: true })
     await type('@')
-    await type('用 growth.csv 看趋势')
-    await pickRoute('edit')
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('edit')
+    await act(async () =>
+      useAiAttachStore.setState({
+        byTarget: { [attachTargetKey('pa', 'Fig1.pdf')]: [{ key: 'k1', kind: 'image', name: 'ref.png', ext: 'png', size: 10, thumb: '', status: 'ready', serverId: 's1' }] },
+      } as never),
+    )
+    await flush()
+    await type('照着附图改，数据用 growth.csv')
     await send()
     expect(judge).not.toHaveBeenCalled()
-    expect(editStart).toHaveBeenCalled()
-    await type('')
-    await type('用 growth.csv 看趋势')
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('judge')
   })
 
-  it('在去处标签上定了「从数据出图」：没点名文件的话也进从数据出图', async () => {
-    start.mockResolvedValue(session({}))
-    await mount(true, { panel: true })
-    await type('@')
-    await type('看 growth.csv')
-    await pickRoute('data')
-    await type('比较三组')
-    await send()
-    expect(judge).not.toHaveBeenCalled()
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ text: '比较三组' }), 'pa')
-  })
-
-  it('判的时候：输入框只读，发送钮变成「停止判断」；停下 = 什么都不发，字还在', async () => {
+  it('判的时候：这句话先出现在对话里、输入框看上去是空的，发送钮是平常的「中止」；中止 = 什么都不发，字回到输入框', async () => {
     judge.mockImplementation((_b, _pj, signal) => new Promise((_res, rej) => signal!.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))))
     await mount(true, { panel: true })
     await type('@')
     await type('用 growth.csv 看趋势')
     await send()
+    expect(q('[data-ai-pending]')!.textContent).toContain('用 growth.csv 看趋势')
+    expect(input().value).toBe('')
     expect(input().readOnly).toBe(true)
-    expect(q('[data-ai-route]')!.getAttribute('data-ai-route')).toBe('judging')
     const btn = q<HTMLButtonElement>('[data-ai-send]')!
     expect(btn.getAttribute('data-ai-send')).toBe('stop')
+    expect(btn.getAttribute('aria-label')).toBe(ai('panel.abort'))
     await act(async () => btn.click())
     await flush()
+    expect(q('[data-ai-pending]')).toBeNull()
     expect(input().readOnly).toBe(false)
     expect(input().value).toBe('用 growth.csv 看趋势')
     expect(start).not.toHaveBeenCalled()
@@ -479,9 +479,7 @@ describe('去处说不清时由 AI 判断（方案一不明确时用方案二）
     await type('用 growth.csv 看趋势')
     await send()
     expect(judge).toHaveBeenCalled()
-    expect(input().readOnly).toBe(true)
     setCurrentProjectId('pb')
-    // 判成「从数据出图」：那条路自己不核项目，结果若不作废就会在 pb 里开一段对话
     await act(async () => resolve({ route: 'data', via: 'model', reason: null }))
     await flush()
     expect(start).not.toHaveBeenCalled()

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import type { AiDataChatItem } from '@/lib/api'
@@ -37,7 +38,7 @@ export const useHasDataChat = () => useDataChatStore((s) => s.pj === currentProj
  * 交接卡片「在数据页打开」：数据页按这张表、这几列开草稿，缩略图、选图、新建都在数据页。AI 的问题带选项时，点选项就是回答。
  * 确认题（数据设计 / 样本编号 / 误差类型）不在这里出现，只在数据页右栏由用户点。
  */
-export function DataChatThread() {
+export function DataChatThread({ after }: { after?: ReactNode } = {}) {
   useTranslation('ai')
   const session = useDataChatStore((s) => (s.pj === currentProjectId() ? s.session : null))
   const sending = useDataChatStore((s) => s.pj === currentProjectId() && s.sending)
@@ -124,6 +125,8 @@ export function DataChatThread() {
             {ai('dataChat.error.data_chat_rounds_exhausted')}
           </p>
         )}
+        {/* 去处由 AI 判到这里时，紧跟在这一轮结果后面的那一句（`AiPanel` 给） */}
+        {after}
       </div>
       <p data-ai-data-chat-privacy className="text-sm text-ink-3">
         {ai(connection === 'cli' ? 'dataChat.privacyCli' : connection === 'hosted' ? 'dataChat.privacyHosted' : 'dataChat.privacy')}

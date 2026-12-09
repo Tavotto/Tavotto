@@ -504,24 +504,15 @@ export default interface Resources {
         "quota": "AI 额度用完了，稍后再试或换一个连接。"
       },
       "recommended": "推荐：{{kind}}（共 {{count}} 种画法）",
+      "reroute": {
+        "toData": "想从数据出新图？",
+        "toEdit": "想改当前这张图？",
+        "toEditSelection": "想改选中的对象？"
+      },
       "role": {
         "group": "按 {{column}} 分组",
         "x": "横轴 {{column}}",
         "y": "纵轴 {{column}}"
-      },
-      "route": {
-        "auto": "自动",
-        "autoJudgeHint": "发出时由 AI 看这句话决定",
-        "autoRuleHint": "按规则：{{where}}",
-        "data": "从数据出图",
-        "dataHint": "用提到的数据文件出新图，或回答数据的提问",
-        "editFigure": "改这张图",
-        "editHint": "当成改当前内容的指令",
-        "editSelection": "改选中的对象",
-        "judge": "AI 判断",
-        "judging": "正在判断…",
-        "label": "这句话发给：{{where}}，点开可以改",
-        "stopJudging": "停止判断"
       },
       "running": "正在看数据…",
       "title": "从数据出图"

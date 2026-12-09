@@ -9,7 +9,8 @@ import { fakeCodexDir } from './fakeCodex'
  *
  * 没有单独的按钮：没选图时就在助手平时那个输入框里说，`@` 弹出项目里的数据文件。会话的模型由 `tests/support/e2e_data_chat_app.py`
  * 换成按规则回话的假件（`AppOptions.dataChatModel`），绝不真调模型；出画法、交接、数据页草稿、缩略图渲染、新建落盘全是真的。
- * 最后一段：选着新建出的图、只写出文件名（没用 `@`）时，去处说不清——底栏标签是「AI 判断」，发出后由假的去处判断（`ai_data_route.judge` 的假件）判成从数据出图。
+ * 最后一段：选着新建出的图、只写出文件名（没用 `@`）时，去处说不清——界面上不多任何控件，发出后由假的去处判断（`ai_data_route.judge` 的假件）判成从数据出图，
+ * 交接卡片后面一句「想改当前这张图？」。
  *
  * 只在源码形态下列出（`playwright.config.ts` 的 `SOURCE_ONLY`）。定位一律走 `data-*`。
  */
@@ -79,14 +80,15 @@ test(
     const made = readdirSync(path.join(figures, 'tavotto_figures'), { recursive: true }).map(String).filter((f) => f.endsWith('.py'))
     expect(made.length).toBeGreaterThan(0)
 
-    // 选着这张新图时只写出文件名（没用 @）：去处说不清，底栏标签显示「AI 判断」；发出后由（假）模型判成从数据出图，出第二张交接卡片
+    // 选着这张新图时只写出文件名（没用 @）：去处说不清，界面上没有任何去处控件；发出后由（假）模型判成从数据出图 → 第二张交接卡片，
+    // 后面一句很淡的「想改当前这张图？」（只在 AI 替用户定了去处时出现）
     await page.locator('[data-inspector-tab="assistant"]').click()
     await box.click()
     await page.keyboard.type('再看看 growth.csv 的趋势')
-    const chip = page.locator('[data-ai-route]')
-    await expect(chip).toHaveAttribute('data-ai-route', 'judge')
+    await expect(page.locator('[data-ai-route]')).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect(box).toHaveValue('', { timeout: 30_000 })
     await expect(page.locator('[data-ai-transcript] [data-ai-data-chat-item="handoff"]').last()).toContainText('data/growth.csv', { timeout: 30_000 })
+    await expect(page.locator('[data-ai-reroute="edit"]')).toBeVisible()
   },
 )
