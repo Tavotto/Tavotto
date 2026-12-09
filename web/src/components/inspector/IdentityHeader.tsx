@@ -215,7 +215,7 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
     ? 0
     : el
       ? overrideCounts(panel.overrides, el.gid).element
-      : panel.overrides.length
+      : overrideCounts(panel.overrides, null).figure
   const RoleIcon = roleIcon(el?.role ?? (selGroup ? 'group' : 'figure'))
   const name = crumbs.at(-1) ?? t('elementFallback')
 

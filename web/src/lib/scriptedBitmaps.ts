@@ -52,6 +52,14 @@ export function redrawOffered(o: PanelObject, facts?: PanelFontFacts): boolean {
 export const REDRAW_FRAME_OVERRIDE: Readonly<PanelOverride> = Object.freeze({ gid: 'figure', prop: 'frame', value: 'savefig' })
 
 /**
+ * 这一条是不是「用脚本重画」那条记号（`REDRAW_FRAME_OVERRIDE`）。它不是用户改的东西：属性页「N 项已修改」、
+ * 恢复菜单的数字都不数它——进单图编辑后后台自动重画也会写它，用户没动过任何属性时页面上不该冒出「1 项已修改」
+ * 并把旁边的控件挤窄。撤销 / 导出走重画的判据仍看 `overrides.length`，不受影响。
+ */
+export const isRedrawFrameOverride = (o: Pick<PanelOverride, 'gid' | 'prop' | 'value'>): boolean =>
+  o.gid === REDRAW_FRAME_OVERRIDE.gid && o.prop === REDRAW_FRAME_OVERRIDE.prop && o.value === REDRAW_FRAME_OVERRIDE.value
+
+/**
  * 有脚本、零编辑的 PDF 原件（T-005 补充）：画布显示的是磁盘上那份 PDF 本身。
  * 只看文档；给不给角标还要看原件的字体事实（`pdfFontProblem`）——好好的 PDF 原件不打扰。
  */

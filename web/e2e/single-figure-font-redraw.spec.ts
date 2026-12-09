@@ -116,7 +116,7 @@ test.describe('正常环境（有中文回退链）', () => {
     await openProject(app, page)
     expect(renders, '打开项目零执行').toHaveLength(0)
     await page.locator(CARD).dblclick()
-    await expect(page.locator(OBJECT).first()).toBeAttached({ timeout: 30_000 })
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
     await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
     await shot(page, 'normal-redrawn')
     const trial = trials.find((t) => t.frame)
@@ -124,9 +124,13 @@ test.describe('正常环境（有中文回退链）', () => {
     expect(trial?.missing, '正常环境：重画的 manifest 不缺字').toEqual([])
     // 重画的那一次试画带着 figure.frame = savefig
     expect(renders.some((b) => b.includes('"prop":"frame"') && b.includes('savefig'))).toBe(true)
+    // 重画那条 figure.frame 覆盖不是用户改的：属性页不出现「N 项已修改」，也没有恢复胶囊（否则「改图里的内容」那一行被挤窄、
+    // 用户什么都没动却看到「已修改」；layout-timeline 里「控件不挪动」的两条用例原先就是这样红的）
+    await expect(page.locator('[data-inspector-panel] [data-override-badge], [data-inspector-panel] [data-restore-menu]')).toHaveCount(0)
     // 退出图内编辑：已经是脚本重画的图，角标消失、没有重画按钮
     await page.keyboard.press('Escape')
-    await page.locator(OBJECT).first().click()
+    await page.locator(OBJECT).click()
+    await expect(page.locator('[data-inspector-panel] [data-override-badge], [data-inspector-panel] [data-restore-menu]')).toHaveCount(0)
     await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
     await shot(page, 'normal-after-exit')
@@ -150,7 +154,7 @@ test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
     const trials = watchRenders(page)
     await openProject(app, page)
     await page.locator(CARD).dblclick()
-    await expect(page.locator(OBJECT).first()).toBeAttached({ timeout: 30_000 })
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
     // 试画是后台跑的：等到它的回答（manifest 报缺字）再下结论
     await expect.poll(() => trials.find((t) => t.frame), { timeout: 120_000 }).toBeTruthy()
     const trial = trials.find((t) => t.frame)!
@@ -161,7 +165,7 @@ test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
     await shot(page, 'missing-editing')
     // 退出图内编辑：画布显示的是磁盘原件，角标说明为什么没有重画
     await page.keyboard.press('Escape')
-    await page.locator(OBJECT).first().click()
+    await page.locator(OBJECT).click()
     console.log('[2a] missing display', JSON.stringify(await displaySource(page)))
     await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
