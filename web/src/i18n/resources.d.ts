@@ -13,6 +13,14 @@ export default interface Resources {
       "canvas": {
         "applyTodos_other": "按勾选的 {{count}} 项修改",
         "arrangeStale": "排版在生成期间有变动，请再发一次",
+        "layoutGrid": "实际版面为 {{rows}} 行 {{cols}} 列。",
+        "layoutMain": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列。",
+        "layoutMainSide": {
+          "bottom": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于下方。",
+          "left": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于左侧。",
+          "right": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。",
+          "top": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。"
+        },
         "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
       },
       "card": {
