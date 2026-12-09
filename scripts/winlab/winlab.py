@@ -1091,7 +1091,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--from", dest="frm", help="installer：先装这个旧包再升级")
     t.add_argument(
         "--mode",
-        help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosted-smoke：keygen | run；hosts-live：claude-code | codex-cli | …；fix-compat：baseline | A；desktop-live：vscode-claude | cursor-claude | trae-claude",
+        help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosted-smoke：keygen | run；pro-license-smoke：copy | seed-refresh；hosts-live：claude-code | codex-cli | …；fix-compat：baseline | A；desktop-live：vscode-claude | cursor-claude | trae-claude",
     )
     t.add_argument(
         "--repeat-each", dest="repeat_each", type=int, help="e2e-exe：每条用例重复 N 次（1..20）"

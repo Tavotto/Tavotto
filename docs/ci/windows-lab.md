@@ -392,6 +392,18 @@ python3 scripts/winlab/winlab.py admin perf-fixtures --remove   # 撤销
 
 撤销：`admin perf-fixtures --remove` 删两个计划任务、卸载并删除 VHDX、移除预置包与全部用户的包；`tavotto-lab` 的 `%LOCALAPPDATA%\Python\` 是用户目录，手动删。
 
+### 高级版真实授权验收（pro-license-smoke）
+
+```sh
+# 前提：cache\packages\ 里有带 .sha256 的正式安装包；admin deploy-agent 已部署含本任务的执行器（用户在场时）
+python3 scripts/winlab/winlab.py test pro-license-smoke --package Tavotto-1.0.0-Windows-Setup.exe --mode copy --ref HEAD
+python3 scripts/winlab/winlab.py test pro-license-smoke --package Tavotto-1.0.0-Windows-Setup.exe --mode seed-refresh --ref HEAD
+```
+
+`copy` 用 Lab 上成对的 `device.key` + `token.json`；只有设备种子（`hosted-smoke keygen` 的那一把）时用 `seed-refresh`。报告 `license_source` 只写标签，
+`pro_license_smoke.checks` 是每项检查；`quick_layout_undo` 恒为 `skipped`（撤销在前端，本任务不驱动界面），所以整次结论是 `skipped` 而非 `passed`。
+规则见 `docs/rules/ci/windows-lab.md`「高级版真实授权验收」。
+
 ### 黄金快照
 
 腾讯云 CAM 子账号只授 `lighthouse:DescribeInstances` / `DescribeSnapshots` / `CreateInstanceSnapshot`
