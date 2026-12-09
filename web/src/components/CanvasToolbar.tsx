@@ -332,6 +332,7 @@ function Bar() {
         <Button
           size="md"
           data-toolbar-item
+          data-sub-labels
           onMouseDown={noFocusOnPointer}
           onClick={addSubLabels}
           aria-label={t('workspace:topbar.addSubLabels')}

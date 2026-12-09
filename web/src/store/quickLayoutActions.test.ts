@@ -570,14 +570,14 @@ describe('等待期间与失败', () => {
   })
 })
 
-describe('addSubLabels 没变', () => {
-  it('位置是 x+1.5 / y+1、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
+describe('addSubLabels 样式没变', () => {
+  it('没有精确内容外框时放在可见框外侧左上（不猜图内几何）、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
     seed(panel('p1', { x: 100, y: 10 }), panel('p2', { x: 10, y: 10 }))
     addSubLabels()
     const labels = texts()
     expect(labels.map((l) => ({ ...l, id: '' }))).toEqual([
-      { id: '', type: 'text', text: '(a)', x: 11.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
-      { id: '', type: 'text', text: '(b)', x: 101.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
+      { id: '', type: 'text', text: '(a)', x: 10, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
+      { id: '', type: 'text', text: '(b)', x: 100, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
     ])
     expect(useSelectionStore.getState().ids).toEqual(labels.map((l) => l.id))
   })
