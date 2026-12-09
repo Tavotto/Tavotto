@@ -31,10 +31,11 @@ export interface MmRect {
 }
 
 /**
- * 旧序号算「靠近面板」的外扩距离（mm）：新序号落在内容外侧，最远约一个序号宽 + 空隙。
- * 一键排版（`applyPlanToDoc`）清理旧序号认的是 5 mm（同源对 layout_arrange 的 golden 钉着它），两者故意不同。
+ * 序号锚点（左上角）离面板可见框最远多少 mm：一键排版（`applyPlanToDoc`）清理旧序号认的就是这个半径
+ * （同源对 layout_arrange 的 golden 钉着 5 mm）。「序号」按钮的候选位置、对齐结果、旧序号清理都受它约束——
+ * 否则按钮放的序号离图太远，之后再一键排版就清不掉、叠出两套。**不要在别处另抄这个数。**
  */
-export const SUB_LABEL_NEAR_MM = 10
+export const SUB_LABEL_CLEAR_MM = 5
 /** 序号与内容之间的空隙（mm） */
 export const SUB_LABEL_GAP_MM = 0.5
 /** 同一行 / 同一列的判定容差（mm，按面板可见框的上沿 / 左沿比） */
@@ -225,7 +226,8 @@ export function placeSubLabels(input: PlacementInput): SubLabelPlacement[] {
 
   subjects.forEach((s, i) => {
     const cands = candidates(i)
-    const ok = cands.find((c) => qualifies(c.r, page, [...baseObstacles(i), ...placed()]))
+    const box = panelBoxMm(panels[i].panel)
+    const ok = cands.find((c) => nearPanelBox(c.r.x, c.r.y, box) && qualifies(c.r, page, [...baseObstacles(i), ...placed()]))
     if (ok) {
       chosen.push({ x: ok.r.x, y: ok.r.y, kind: ok.kind, conflict: false, r: ok.r })
       return
@@ -259,6 +261,8 @@ export function placeSubLabels(input: PlacementInput): SubLabelPlacement[] {
   const tryMove = (i: number, nx: number, ny: number) => {
     if (nx === chosen[i].x && ny === chosen[i].y) return
     const r = rect(nx, ny)
+    // 对齐也不许把序号带出一键排版清理得掉的范围
+    if (!nearPanelBox(nx, ny, panelBoxMm(panels[i].panel))) return
     // 对齐不许把序号推到它自己那张图的内容上：外侧候选不压自己的内容外框，坐标轴内候选仍在轴框里且不压轴内元素
     const s = subjects[i]
     if (chosen[i].kind === 'inside') {
@@ -290,12 +294,13 @@ export function placeSubLabels(input: PlacementInput): SubLabelPlacement[] {
   return chosen.map(({ x, y, kind, conflict }) => ({ x, y, kind, conflict }))
 }
 
-/**
- * 旧序号是否「靠近」某张面板：序号左上角落在面板可见框外扩 `near` mm 之内。
- * 重复点「序号」先移除这些旧序号再放新的（与一键排版的清理同一思路，口径更宽，因为新序号落在内容外侧）。
- */
-export function nearAnyPanel(label: MmRect, panels: readonly PanelObject[], near = SUB_LABEL_NEAR_MM): boolean {
-  return panels.some(
-    (p) => label.x >= p.x - near && label.x <= p.x + p.w + near && label.y >= p.y - near && label.y <= p.y + p.h + near,
-  )
+/** 序号左上角 (x, y) 是否在面板可见框外扩 `SUB_LABEL_CLEAR_MM` 之内（一键排版清理旧序号与「序号」按钮共用这一个判据） */
+export function nearPanelBox(x: number, y: number, box: MmRect): boolean {
+  const n = SUB_LABEL_CLEAR_MM
+  return x >= box.x - n && x <= box.x + box.w + n && y >= box.y - n && y <= box.y + box.h + n
+}
+
+/** 旧序号是否靠近某张面板（重复点「序号」先移除这些旧序号再放新的） */
+export function nearAnyPanel(label: MmRect, panels: readonly PanelObject[]): boolean {
+  return panels.some((p) => nearPanelBox(label.x, label.y, panelBoxMm(p)))
 }

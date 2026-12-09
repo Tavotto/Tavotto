@@ -38,18 +38,11 @@ test('点「序号」：序号不压任何一张图的刻度标签；再点一�
   await card.dblclick()
   await addSecondFigure(page)
 
-  // 进第一张图的图内编辑再退出：引擎会把两张图都渲染一遍（权威 manifest），序号才有图内几何可读
-  const objs = page.locator('[data-object-id]')
-  const first = (await objs.first().boundingBox())!
-  await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 60_000 })
-  await expect.poll(() => byStem.size, { timeout: 60_000, message: '两张图都应被引擎渲染过' }).toBe(2)
-  await page.keyboard.press('Escape')
-
   const btn = page.locator('[data-canvas-toolbar] [data-sub-labels]')
   await expect(btn).toHaveCount(1)
+  // 排版模式下图还没被引擎渲染过：按钮先出图（忙碌）再落位，不需要先进图内编辑
   await btn.click()
+  await expect.poll(() => byStem.size, { timeout: 60_000, message: '两张图都应被引擎渲染过' }).toBe(2)
 
   const measure = (renders: Render[]) =>
     page.evaluate((rs) => {

@@ -85,6 +85,18 @@ describe('addSubLabels 落位', () => {
     const [a] = texts()
     expect(a.x).toBeCloseTo(2.5)
     expect(a.y).toBeCloseTo(2)
+    expect(statusText()).toBe('部分图尚无法确定内容范围，序号保持在图框内左上角。')
+  })
+})
+
+describe('addSubLabels 全部候选都不合格', () => {
+  it('有精确内容外框却放不下：放在候选 1，状态栏说「与图中文字重叠」', () => {
+    seed(panel('p1', 1, 1))
+    withInk('p1', [0, 0, 1, 1])
+    s().commit(literal('页边'), (d) => {
+      d.page.margin = 3
+    })
+    addSubLabels()
     expect(statusText()).toBe('部分序号与图中文字重叠。可增大图间距，或使用一键排版。')
   })
 })

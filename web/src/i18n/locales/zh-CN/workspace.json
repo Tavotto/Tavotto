@@ -1093,6 +1093,7 @@
     "styleCopyNeedSelection": "先选中要复制样式的对象",
     "stylePasteNoTarget": "选区里没有可粘贴的{{kind}}",
     "stylePasted_other": "已粘贴样式到 {{count}} 个对象",
+    "subLabelsNoExtent": "部分图尚无法确定内容范围，序号保持在图框内左上角。",
     "subLabelsOverlap": "部分序号与图中文字重叠。可增大图间距，或使用一键排版。",
     "subLabelsAdded_other": "已添加 {{count}} 个序号标签",
     "undone": "撤销：{{label}}",

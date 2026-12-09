@@ -7,6 +7,8 @@ import type { PanelObject } from '@/types/document'
 import {
   inkRectMm,
   nearAnyPanel,
+  nearPanelBox,
+  SUB_LABEL_CLEAR_MM,
   placeSubLabels,
   SUB_LABEL_GAP_MM,
   subLabelSizeMm,
@@ -285,11 +287,27 @@ describe('placeSubLabels 没有权威几何', () => {
   })
 })
 
-describe('nearAnyPanel', () => {
-  it('靠近面板可见框（外扩 10 mm）算旧序号落点', () => {
+describe('nearAnyPanel / nearPanelBox', () => {
+  it('靠近面板可见框（外扩 SUB_LABEL_CLEAR_MM）算旧序号落点', () => {
     const a = panel('a', 20, 40)
+    const n = SUB_LABEL_CLEAR_MM
     expect(nearAnyPanel({ x: 21.5, y: 41, w: 10, h: 5 }, [a])).toBe(true)
-    expect(nearAnyPanel({ x: 20, y: 31, w: 6, h: 4 }, [a])).toBe(true)
+    expect(nearAnyPanel({ x: 20, y: 40 - n + 0.1, w: 6, h: 4 }, [a])).toBe(true)
+    expect(nearAnyPanel({ x: 20, y: 40 - n - 0.1, w: 6, h: 4 }, [a])).toBe(false)
     expect(nearAnyPanel({ x: 200, y: 150, w: 10, h: 5 }, [a])).toBe(false)
+  })
+
+  it('候选与对齐结果都不超出这个半径（否则一键排版清不掉）', () => {
+    const grid = [
+      { panel: panel('a', 20, 20), manifest: manifest([0.0, 0.0, 1, 1]) },
+      { panel: panel('b', 110, 20), manifest: manifest([0.06, 0.0, 1, 1]) },
+    ]
+    // 内容贴着可见框左缘：左侧外侧候选离框 ≈ 6.9 mm，超出半径，必须不被选
+    const r = place(grid, { w: 220, h: 170, margin: 0 }, [{ x: 0, y: 0, w: 220, h: 19 }])
+    for (const [i, x] of r.entries()) {
+      const box = { x: grid[i].panel.x, y: grid[i].panel.y, w: 80, h: 60 }
+      expect(nearPanelBox(x.x, x.y, box) || x.conflict).toBe(true)
+    }
+    expect(r.some((x) => x.kind === 'left' && x.x < 20 - SUB_LABEL_CLEAR_MM)).toBe(false)
   })
 })

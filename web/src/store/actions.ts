@@ -463,7 +463,8 @@ export function addSubLabels() {
     })
   })
   select(created)
-  if (places.some((p) => p.conflict)) status(note('subLabelsOverlap'), 'info')
+  if (places.some((p) => p.kind === 'conflict')) status(note('subLabelsOverlap'), 'info')
+  else if (places.some((p) => p.kind === 'fallback')) status(note('subLabelsNoExtent'), 'info')
   else status(note('subLabelsAdded', { count: panels.length }), 'done')
 }
 

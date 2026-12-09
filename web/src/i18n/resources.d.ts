@@ -10039,6 +10039,7 @@ export default interface Resources {
       "stylePasteNoTarget": "选区里没有可粘贴的{{kind}}",
       "stylePasted_other": "已粘贴样式到 {{count}} 个对象",
       "subLabelsAdded_other": "已添加 {{count}} 个序号标签",
+      "subLabelsNoExtent": "部分图尚无法确定内容范围，序号保持在图框内左上角。",
       "subLabelsOverlap": "部分序号与图中文字重叠。可增大图间距，或使用一键排版。",
       "svgAsImage": "这个 SVG {{reason}}，已整体当图片放进来",
       "svgAsRaster": "这个 SVG {{reason}}，已整体当位图（{{dpi}} dpi）放进来",
