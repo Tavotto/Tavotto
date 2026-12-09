@@ -1293,6 +1293,8 @@
     "tierNeedsAria_other": "需要处理，{{count}} 项",
     "tierSuggest": "建议",
     "tierRowAria_other": "{{name}}，{{count}} 项",
+    "itemObjects_other": "{{count}} 个对象",
+    "itemAria_other": "{{title}}，{{subject}}，{{count}} 个对象",
     "tierFootnote": "建议与无法自动检查的项目不影响导出。",
     "fixAllShort": "全部修复",
     "noneNeeds": "未发现需要处理的问题",

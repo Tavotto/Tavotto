@@ -32,13 +32,11 @@ import { cancelArtifactEntry } from '@/lib/artifactValidation'
 import { useWorkspaceStore } from '@/store/workspace'
 import { problemContextNow } from './problemContext'
 import {
-  bucketsByFigure,
   cursorFor,
   drillIssues,
   drillOf,
   groupIssues,
   issuesInScope,
-  singleDrill,
 } from './problemList'
 import type { Severity } from './profile'
 import type { ObjectRef, ValidationIssue } from './validation'
@@ -364,21 +362,15 @@ export function openProblemAt(
   const scope = figureId && issue.objectRef.objectId === figureId ? 'figure' : 'document'
   ui.setProblemFilter(null)
   ui.setProblemScope(scope)
-  // 问题面板是卡片层（2026-09-28）：直达的这一条所在的那张卡片**由这里点开**，卡片与
-  // 游标盖同一个现场章（定位之后现取，`problemContextNow`）——面板被卸载着也成立，
-  // 面板里不再有「看到游标在卡片外就钻进去」的第二套机制。只有一张卡片的单图没有
-  // 卡片层（`singleDrill`），那时不点开，面板直接列它的清单。游标按那张卡片的清单算——
+  // 直达的这一条所在的那一行条目**由这里点名**：条目与游标盖同一个现场章（定位之后现取，`problemContextNow`）——
+  // 面板被卸载着也成立，面板里不再有「看到游标在行外就钻进去」的第二套机制。游标按那一行的清单算，
   // 与面板里点一行时 `cursorFor(groups)` 的 groups 是同一份，修好之后「顶上来的那条」才找得对
   const scoped = issuesInScope(all, scope, figureId, useDocumentStore.getState().activeCanvasId)
-  const figures = bucketsByFigure(scoped)
-  const single = singleDrill(ui.problemView, figures)
-  const drill = single && drillIssues(scoped, single).some((i) => i.issueId === issue.issueId)
-    ? null
-    : drillOf(issue, ui.problemView, figures)
+  const drill = drillOf(issue)
   const context = problemContextNow()
   ui.setLeftTab('problems')
-  if (drill) ui.setProblemDrill(drill, context)
-  const cursor = cursorFor(groupIssues(drillIssues(scoped, drill ?? single!)), issue.issueId)
+  ui.setProblemDrill(drill, context)
+  const cursor = cursorFor(groupIssues(drillIssues(scoped, drill)), issue.issueId)
   if (cursor) ui.setProblemCursor(cursor, context)
   return outcome
 }
