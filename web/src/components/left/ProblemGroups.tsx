@@ -9,7 +9,7 @@ import { JournalPicker } from '@/components/journal/JournalPicker'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { drillKey, type ProblemDrill } from '@/lib/problemList'
 import { profileOutputName } from '@/lib/profileText'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
@@ -67,7 +67,7 @@ export function useBasisName(): { name: string; journal: string | null } {
   const locale = useLocale()
   return useMemo(() => {
     const journal = binding?.journalRef?.label ?? null
-    const resolved = resolveDocumentSpec(binding, toCatalog(specs))
+    const resolved = resolveCheckSpec(binding, toCatalog(specs))
     const record = resolved.profileId ? specs.find((r) => r.id === resolved.profileId) : undefined
     return { name: journal ?? profileOutputName(resolved.profile, record), journal }
     // 内置规范的名字按调用时的语言成文：换语言要重算
@@ -147,9 +147,9 @@ export function NeedsHeader({
 /** 「需要处理」里没有问题（只有建议 / 无法自动检查）时的一行 */
 export function NeedsNone() {
   return (
-    <p data-problem-needs-none className="mt-5 px-5 pb-2 text-xs text-ink-3">
+    <li data-problem-needs-none className="mt-5 px-5 pb-2 text-xs text-ink-3">
       {pr('noneNeeds')}
-    </p>
+    </li>
   )
 }
 

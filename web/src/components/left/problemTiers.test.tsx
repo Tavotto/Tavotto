@@ -19,6 +19,7 @@ import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { LeftPanel } from './LeftPanel'
 import { ProblemPanel } from './ProblemPanel'
 
@@ -69,7 +70,7 @@ beforeEach(async () => {
   useInspectorPrefs.setState({ foldOpen: {} })
   useJournalCatalogStore.setState({ catalog: loadCatalog(vectors.catalog) })
   useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemCursor: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
-  await doc().switchDocument(emptyProject(), 'd_tiers')
+  await doc().switchDocument(strictProject(), 'd_tiers')
   doc().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]
@@ -88,7 +89,7 @@ afterEach(async () => {
 const issueTiers = () => useValidationStore.getState().issues.map((i) => i.severity)
 
 describe('分级呈现', () => {
-  it('默认规范下 4 pt 是 error：只有「需要处理」，没有建议行；小标题带红点与项数，「全部修复」在右侧', async () => {
+  it('严格检查下 4 pt 是 error：只有「需要处理」，没有建议行；小标题带红点与项数，「全部修复」在右侧', async () => {
     await mount(<ProblemPanel />)
     expect(issueTiers()).toEqual(['error'])
     expect(tiers()).toEqual(['needs'])
@@ -160,11 +161,17 @@ describe('分级呈现', () => {
 })
 
 describe('检查依据', () => {
+  it('没绑过规范的项目：检查依据写「通用可读性」（resolveCheckSpec 的回退，不是样式默认）', async () => {
+    await doc().switchDocument(emptyProject(), 'd_tiers_unbound')
+    await mount(<ProblemPanel />)
+    expect(q<HTMLButtonElement>('[data-issues-journal-picker]')!.textContent).toContain('通用可读性')
+  })
+
   it('一行：标签 + 此刻实际生效的规范名；选刊后换成刊名与对应脚注；点按打开期刊选择器', async () => {
     await mount(<ProblemPanel />)
     const trigger = q<HTMLButtonElement>('[data-issues-journal-picker]')!
     expect(trigger.textContent).toContain('检查依据')
-    expect(trigger.textContent).toContain('默认规范')
+    expect(trigger.textContent).toContain('严格检查')
     expect(q('[data-problem-basis-hint]')?.textContent).toBe('选择目标期刊后，将按其投稿要求逐项检查。')
     await click(trigger)
     await click(document.body.querySelector('[data-journal-option="fx-zeta"]'))

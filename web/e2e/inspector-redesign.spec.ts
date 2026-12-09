@@ -161,10 +161,10 @@ test('流程 C2：图例放到子图外面（外侧锚点），检查随即报�
   await expect(problems).toBeVisible()
   // **只认图例那一行**：清单是全文档的，别的元素（这台机器的 matplotlib 排出来的
   // x 轴标题就差 1.87 mm 出界）也可能在同一行里，按规则判会把它们的问题算成图例的。
-  // 行的锚点是 `data-issue-row` + `data-issue-rule`；主语（「图例」）写在行的第二行文字里。
+  // 行的锚点是 `data-issue-row` + `data-issue-rule`；主语（「图例」）写在行的第二行文字里；「图例项」是它的子对象，行首的字不同，别算进去。
   const legendOutside = problems
     .locator('[data-issue-row][data-issue-rule="element-outside-figure"]')
-    .filter({ hasText: '图例' })
+    .filter({ hasText: /^图例(?!项)/ })
   // 同一张图上不止一个对象出界时是一行「N 个对象」的条目行，要先点开；只有一个对象时行本身就在
   const collapsed = problems.locator(
     'li[data-problem-card][data-problem-card-rules~="element-outside-figure"] > button[aria-expanded="false"]',
