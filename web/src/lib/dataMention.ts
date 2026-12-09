@@ -34,16 +34,27 @@ export function matchFiles(paths: readonly string[], query: string, limit = 8): 
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** 这句话有没有点名项目里的数据文件（`@路径`、路径、或带扩展名的文件名） */
-export function mentionsDataFile(text: string, paths: readonly string[]): boolean {
+/**
+ * 这句话点到了哪些项目里的数据文件，每个记「是不是用 `@` 点的」（`@路径` / `@文件名`；同一个文件既 `@` 了又写了，算 `@`）。
+ * 用 `@` 是用户明确要从数据出图；只写出文件名的，在选着图时说不清（「改成读 b.csv」是改图），交给模型判（`engine/ai_data_route.py`）。
+ */
+export function namedDataFiles(text: string, paths: readonly string[]): { path: string; at: boolean }[] {
+  const out: { path: string; at: boolean }[] = []
   for (const p of paths) {
     const name = p.slice(p.lastIndexOf('/') + 1)
+    let hit: boolean | null = null
     for (const needle of new Set([p, name])) {
       if (!needle) continue
       // 词边界：前后不是字母、数字、下划线、点、斜杠、连字符（中文与标点都算边界）
-      const re = new RegExp(`(^|[^\\w./-])@?${escape(needle)}(?![\\w/-]|\\.\\w)`, 'i')
-      if (re.test(text)) return true
+      const re = new RegExp(`(^|[^\\w./-])(@?)${escape(needle)}(?![\\w/-]|\\.\\w)`, 'gi')
+      for (const m of text.matchAll(re)) hit = hit || m[2] === '@'
     }
+    if (hit !== null) out.push({ path: p, at: hit })
   }
-  return false
+  return out
+}
+
+/** 这句话有没有点名项目里的数据文件（`@路径`、路径、或带扩展名的文件名） */
+export function mentionsDataFile(text: string, paths: readonly string[]): boolean {
+  return namedDataFiles(text, paths).length > 0
 }

@@ -498,6 +498,20 @@ export default interface Resources {
         "x": "横轴 {{column}}",
         "y": "纵轴 {{column}}"
       },
+      "route": {
+        "auto": "自动",
+        "autoJudgeHint": "发出时由 AI 看这句话决定",
+        "autoRuleHint": "按规则：{{where}}",
+        "data": "从数据出图",
+        "dataHint": "用提到的数据文件出新图，或回答数据的提问",
+        "editFigure": "改这张图",
+        "editHint": "当成改当前内容的指令",
+        "editSelection": "改选中的对象",
+        "judge": "AI 判断",
+        "judging": "正在判断…",
+        "label": "这句话发给：{{where}}，点开可以改",
+        "stopJudging": "停止判断"
+      },
       "running": "正在看数据…",
       "title": "从数据出图"
     },

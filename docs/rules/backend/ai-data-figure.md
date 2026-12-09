@@ -85,6 +85,7 @@ order: 249
 - **不记录**：不写日志、不发遥测、不进诊断包；`StructuredResult` 里没有提示词与回复原文。新增遥测事件要等下次 `CONSENT_VERSION` 升版，且仍不收列名、路径、指令、图里文字。
 - **数据出图调用点 `ai_data_model.propose_recipes`**：受控摘要只含 路径 / 工作表 / 行数 / 布局 / 分组 / 编号线索 / 每列名字、类型、计数、≤ 20 条文字样本（不含行数据、哈希、大小）；表里的文字当数据：JSON 字符串放进 `<data>`、`<` 转义，提示词明说不是指令。模型交的每份配方先过 `FigureRecipe.from_dict` 再 `enforce_order`（`validate_recipe` 的闭集校验），丢弃只记原序号 + 拒绝码。`confirmed` 默认什么都没确认：模型不能凭列名当个体编号 / 配对。
 - **配方调用点仍没有调用方**：`test_nothing_in_the_product_calls_propose_recipes_yet`（AST）要求产品里没有任何对 `propose_recipes` 的引用（第 2 步才接）。`ai_structured` / `ai_data_model` 的 import 关系由 `tests/test_ai_data_roles.py::test_only_propose_and_the_model_pair_reach_the_model_modules` 钉住。
+- **助手输入框的去处判断 `ai_data_route.judge`**（ADR 0236 §三）：只在规则说不清时由前端调（`POST /api/ai/data-chat/route`）；只回闭集 `{"route": "edit"|"data"}`（`validate` + 严格 schema），连接与从数据出图同一套解析（`ai_data_prepare_session.resolve_connection`），网关档 `data_roles`，`effort="low"`，总时限 Key 12 s / 订阅 CLI 40 s。给模型的只有这句话、点到的文件名、脚本文件名与 `databinding.relative_path_literals` 取出的读取路径（脚本按项目相对路径解析、越界 / 不存在 = 空表）、等回答的那句问题；**没有单元格、列名、脚本正文**。永不抛：判不成一律回请求里的 `fallback`（`via="rule"`）。看护 `tests/test_ai_data_route.py`。
 - **固定用例集**：`tests/fixtures/data_figure_cases/cases.json`（格式与判定器见 `tests/support/data_figure_cases.py` 文档串）；每条自带 `reference`（好回答）与 `trap`（踩坑），用例自证。手动入口 `scripts/dev/data_figure_bench.py`：默认假回答；`--real` 才连真模型，必须 `--max-calls` ≥ 用例数 × 2，**真实跑分花额度，开跑前先报预算**。
 
 ### 读懂数据（`engine/ai_data_roles.py`，ADR 0178 修订 2026-11-19，第 1 步）

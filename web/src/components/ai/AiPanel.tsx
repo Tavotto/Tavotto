@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CaseSensitive,
   ChartLine,
@@ -67,9 +68,9 @@ import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
-import { deleteAiDraftIf } from '@/lib/api'
+import { aiDataChatRoute, deleteAiDraftIf } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
-import { insertMention, matchFiles, mentionAt, mentionsDataFile } from '@/lib/dataMention'
+import { insertMention, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
 import { useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { holdAssistantTabForNextSelection } from '@/hooks/useSelectionRouting'
@@ -122,7 +123,8 @@ const STICK_SLACK = 24
  */
 type SendSource = 'composer' | 'history'
 type SendRequest =
-  | { source: 'composer'; pinned?: SendTarget }
+  // `decided`：去处已经定了是改当前的（模型判过 / 用户在去处标签上定的），不再按规则分流
+  | { source: 'composer'; pinned?: SendTarget; decided?: 'edit' }
   | { source: 'history'; text: string; pinned?: SendTarget }
 
 /** 一次发送钉住的目标：作用范围 + 元素上下文（整张图时 gid / label 为空） */
@@ -580,6 +582,15 @@ function AssistantPanelBody() {
   const dataBusy = useDataChatStore((s) => s.pj === currentProjectId() && (s.sending || s.session?.state === 'running'))
   // AI 在问（问题可能不带选项）：输入框里打的回答回到这一段，不当成改图指令；点「结束」回到改图
   const dataAsking = useDataChatStore((s) => s.pj === currentProjectId() && s.session?.state === 'asking')
+  // AI 在问的那一句（判去处时给模型看：这句话是不是在回答它）
+  const dataQuestion = useDataChatStore((s) => {
+    const items = s.session?.items ?? []
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]!
+      if (it.kind === 'ai') return it.text
+    }
+    return null
+  })
   // 项目里的数据文件（数据页同一份清单）：`@` 列表与「这句话点名了数据文件」都按它
   const dataFiles = useDataFigureStore((s) => s.files)
   const dataPaths = useMemo(() => ('entries' in dataFiles && dataFiles.entries ? dataFiles.entries.map((e) => e.path) : []), [dataFiles])
@@ -601,7 +612,6 @@ function AssistantPanelBody() {
       if (!draftLoading) setPrompt(v) // 草稿还没载入：输入框只读，程序化的变更也不收（两层）
     } else setDprompt(v)
   }
-  const routesToData = dataEntry && (dmode || dataAsking || mentionsDataFile(composerText, dataPaths))
   const syncMention = (el: HTMLTextAreaElement) => {
     if (!dataEntry) return
     const m = mentionAt(el.value, el.selectionStart ?? el.value.length)
@@ -625,8 +635,6 @@ function AssistantPanelBody() {
   const mentionOpen = !!mention && dataEntry
   // 只有「同一个脚本正在被改」才该挡住发送——别的面板在跑与这里无关
   const runningHere = mine.some((s) => s.status === 'running')
-  // 发送钮显示「中止」：这张图的任务在跑，且这句话不是发给从数据出图的
-  const stopShown = runningHere && !routesToData
   // 已取消、但后端还没给出最终结果（`cancelled` 且未 finalize，含刷新后恢复出来的）：任务还没真正结束、脚本仍被占着——
   // 发送继续锁（共用 `isOpenSession` 谓词，直到 final 才释放），否则再记一条提交就会撞上 ai_script_busy。
   // 已经取消了，不再显示「中止」，而是禁用的发送 + 一句「正在结束上一次修改」
@@ -642,6 +650,41 @@ function AssistantPanelBody() {
   // 有一条提交还没落定（在路上 / 未确认 / 没收到待重发）= 不许再发新的：未确认时后端可能已经在执行它
   // 账本恢复没成功之前（读着 / 读失败）不许发：原任务可能已结束，放行会用新 id 把同一条修改再执行一遍
   const canSend = !!panel && !noAgent && !submission && !runningHere && !finishingHere && !planBusy && ledgerState === 'ok'
+
+  // 这句话去哪（ADR 0236 §三；用户 2026-12-09「方案一不明确的时候就用方案二」）：规则说得清的直接定——没有目标 = 从数据出图、
+  // `@` 选了数据文件 = 从数据出图、没点名数据文件 = 改当前的；说不清的（选着目标而只写出了文件名 / AI 在等回答时打的话）发出时问一次模型
+  // （`engine/ai_data_route.py`，判不成按规则 = 从数据出图）。底栏的去处标签让用户自己定，定了就不问模型
+  const [routePin, setRoutePin] = useState<'auto' | 'edit' | 'data'>('auto')
+  const [judging, setJudging] = useState(false)
+  const judgeAbort = useRef<AbortController | null>(null)
+  const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: () => void }>({ send: async () => {}, sendData: () => {} })
+  const named = useMemo(() => (dataEntry && !dmode ? namedDataFiles(composerText, dataPaths) : []), [dataEntry, dmode, composerText, dataPaths])
+  const hasText = !!composerText.trim()
+  // 改当前的此刻发得出去：发不出去时说不清的也不必问模型（只剩从数据出图一处能去）；从数据出图忙着时反过来
+  const editReady = cmode ? !noAgent && !arrangeBusy && !!canvasTarget : vmode ? !noAgent && !planBusy : canSend && !tooLarge
+  const unclear = named.length > 0 || (dataAsking && hasText)
+  const autoRoute: 'edit' | 'data' | 'judge' = !dataEntry
+    ? 'edit'
+    : dmode || named.some((f) => f.at)
+      ? 'data'
+      : !unclear
+        ? 'edit'
+        : editReady && !dataBusy
+          ? 'judge'
+          : editReady
+            ? 'edit'
+            : 'data'
+  const route: 'edit' | 'data' | 'judge' = dataEntry && !dmode && routePin !== 'auto' ? routePin : autoRoute
+  const routesToData = route === 'data'
+  // 去处标签：选着目标、这句话牵涉数据（点了文件 / AI 在等回答）或用户已经定了去处时才出现；平时什么都不多
+  const routeChip = dataEntry && !dmode && hasText && (unclear || routePin !== 'auto')
+  // 字清空（发出去了 / 删光了）或换了目标：去处回到自动
+  useEffect(() => {
+    setRoutePin('auto')
+  }, [hasText, panel?.id, vmode, cmode])
+  useEffect(() => () => judgeAbort.current?.abort(), [])
+  // 发送钮显示「中止」：这张图的任务在跑，且这句话是发给它的
+  const stopShown = runningHere && route === 'edit'
 
   // 原先每个 delta 都把视口拽回底部——往上翻看旧回答时等于不让人看。
   // 换了目标面板视作重新贴底。jsdom 里 scrollHeight 恒 0，gap 恒 0，一律贴底。
@@ -717,9 +760,49 @@ function AssistantPanelBody() {
    * 「重试」再带上**那一次的目标**（`pinned`）：失败之后用户可能已经选了别的元素 / 换了范围，
    * 重试必须改原来那处，不能悄悄改到此刻选中的东西上（Codex #827 P1）
    */
-  const send = async (req: SendRequest = { source: 'composer' }) => {
-    // 从数据出图：没有目标时说的都是它；有目标时只有点名了项目里的数据文件（`@` 或带扩展名的文件名）才是它
-    if (req.source === 'composer' && routesToData) return sendData()
+  /** 说不清去处的一句：问一次模型（判的时候输入框只读、发送钮可以停），判完按结果发；判不成按规则（从数据出图） */
+  const judgeThenSend = async () => {
+    const text = composerText.trim()
+    if (!text || judgeAbort.current || text.length > MAX_ASSISTANT_INSTRUCTION) return
+    const ctl = new AbortController()
+    judgeAbort.current = ctl
+    setJudging(true)
+    // 判的途中换了项目：结果作废，这句话留在输入框里
+    const pj = currentProjectId()
+    const gen = useAiStore.getState().generation
+    let out: 'edit' | 'data' = 'data'
+    try {
+      const r = await aiDataChatRoute(
+        {
+          text,
+          files: named.map((f) => f.path),
+          script: panel ? (panel.script ?? null) : null,
+          question: dataAsking ? dataQuestion : null,
+          target: panel ? 'figure' : 'selection',
+          fallback: 'data',
+        },
+        pj,
+        ctl.signal,
+      )
+      out = r.route
+    } catch {
+      /* 判不成：按规则 */
+    } finally {
+      judgeAbort.current = null
+      setJudging(false)
+    }
+    if (ctl.signal.aborted || currentProjectId() !== pj || useAiStore.getState().generation !== gen) return
+    const fns = latestSend.current
+    if (out === 'data') fns.sendData()
+    else void fns.send({ source: 'composer', decided: 'edit' })
+  }
+
+  const send = async (req: SendRequest = { source: 'composer' }): Promise<void> => {
+    // 去处（见上面 `route`）：从数据出图的直接发过去；说不清的先问模型；模型判过 / 用户定了改当前的（`decided`）就照常往下
+    if (req.source === 'composer' && !req.decided) {
+      if (route === 'data') return sendData()
+      if (route === 'judge') return judgeThenSend()
+    }
     if (!panel && vmode) return sendVector()
     if (!panel && cmode) return sendCanvas()
     const source = req.source
@@ -963,7 +1046,7 @@ function AssistantPanelBody() {
 
   const retryFailed = () => {
     if (!error) return
-    if (error.source === 'composer' && draftSeq() === error.draftSeq) void send({ source: 'composer', pinned: error.target })
+    if (error.source === 'composer' && draftSeq() === error.draftSeq) void send({ source: 'composer', pinned: error.target, decided: 'edit' }) // 重试的是一次改图：不再分流
     else void send({ source: 'history', text: error.prompt, pinned: error.target })
   }
 
@@ -974,6 +1057,9 @@ function AssistantPanelBody() {
   }
 
   const suggestions = panel ? chipsFor(scope, element, !!axes) : []
+  // 判完去处再发时用此刻的 `send` / `sendData`（判的那一下拿到的是旧闭包）
+  latestSend.current = { send, sendData }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ChangePlanDialog />
@@ -1373,7 +1459,7 @@ function AssistantPanelBody() {
               value={composerText}
               rows={1}
               disabled={dataEntry ? false : (!panel && !vmode && !cmode) || noAgent}
-              readOnly={!!panel && !vmode && !cmode && draftLoading}
+              readOnly={judging || (!!panel && !vmode && !cmode && draftLoading)}
               placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
               aria-label={dmode ? ai('dataChat.inputLabel') : ai('panel.inputAria')}
               {...(dataEntry
@@ -1439,20 +1525,34 @@ function AssistantPanelBody() {
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
               <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
               <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
+              {routeChip && (
+                <RouteMenu
+                  value={routePin}
+                  onChange={setRoutePin}
+                  shown={route}
+                  auto={autoRoute}
+                  judging={judging}
+                  editLabel={panel ? ai('dataChat.route.editFigure') : ai('dataChat.route.editSelection')}
+                />
+              )}
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
               {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
-              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
+              <Tip label={judging ? ai('dataChat.route.stopJudging') : stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
                 <Button
                   variant="primary"
                   size="icon-sm"
-                  data-ai-send={stopShown ? 'stop' : 'send'}
+                  data-ai-send={judging || stopShown ? 'stop' : 'send'}
                   className="relative h-[26px] w-[26px]"
                   // 运行中时按钮是「中止」：未确认的提交 / 账本恢复状态 / 指令超限都不该把中止也禁掉（任务就在跑，用户要能停它）
                   // `noAgent`（最后一个可用 agent 被停用 / 可执行文件消失）只影响「发送」：任务还在跑时「中止」是唯一的停止入口，不能被它禁掉
                   disabled={
-                    routesToData
+                    judging
+                      ? false
+                      : routesToData
                       ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION
+                      : route === 'judge'
+                      ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION
                       : cmode
                       ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : vmode
@@ -1462,11 +1562,11 @@ function AssistantPanelBody() {
                       ? false
                       : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)
                   }
-                  aria-busy={sending || stopShown || undefined}
-                  onClick={stopShown ? stopRunning : () => send({ source: 'composer' })}
-                  aria-label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.sendAria')}
+                  aria-busy={sending || stopShown || judging || undefined}
+                  onClick={judging ? () => judgeAbort.current?.abort() : stopShown ? stopRunning : () => send({ source: 'composer' })}
+                  aria-label={judging ? ai('dataChat.route.stopJudging') : stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.sendAria')}
                 >
-                  <SendStopGlyph stop={stopShown} busy={sending || stopShown} />
+                  <SendStopGlyph stop={stopShown || judging} busy={sending || stopShown || judging} />
                 </Button>
               </Tip>
             </div>
@@ -1658,6 +1758,54 @@ function ContextBand(props: TargetProps) {
  * ink 4% 底，不带彩色点，尾部一枚 12px 向下的小箭头。
  * 写的是**这一刻真的会派给谁**，不是用户存着的首选值。探测中 / 没有可用 Agent 时不摆（上下文带与说明条说）。
  */
+/**
+ * 输入框底栏的去处标签（ADR 0236 §三）：这句话发给「改当前的」还是「从数据出图」。只在这句话牵涉数据时出现；
+ * 「自动」= 规则说得清就按规则，说不清的发出时由 AI 判断（`engine/ai_data_route.py`）；选另外两项 = 用户自己定、不问模型。
+ */
+function RouteMenu({
+  value,
+  onChange,
+  shown,
+  auto,
+  judging,
+  editLabel,
+}: {
+  value: 'auto' | 'edit' | 'data'
+  onChange: (v: 'auto' | 'edit' | 'data') => void
+  shown: 'edit' | 'data' | 'judge'
+  auto: 'edit' | 'data' | 'judge'
+  judging: boolean
+  editLabel: string
+}) {
+  const where = shown === 'judge' ? ai('dataChat.route.judge') : shown === 'data' ? ai('dataChat.route.data') : editLabel
+  return (
+    <Menu
+      side="top"
+      width={264}
+      fixedWidth
+      trigger={
+        <button type="button" data-ai-route={judging ? 'judging' : shown} disabled={judging} aria-label={ai('dataChat.route.label', { where })} className={cn(COMPOSER_PILL_CLASS, 'shrink-0')}>
+          <ArrowRight size={ICON_SIZE.sm} aria-hidden className="shrink-0 opacity-70" />
+          <span className="whitespace-nowrap">{judging ? ai('dataChat.route.judging') : where}</span>
+          <ChevronDown size={ICON_SIZE.xs} aria-hidden className="shrink-0 opacity-70" />
+        </button>
+      }
+    >
+      <MenuRadioGroup value={value} onValueChange={(v) => onChange(v as 'auto' | 'edit' | 'data')} data-ai-route-menu>
+        <MenuRadioItem value="auto" data-ai-route-option="auto" description={ai(auto === 'judge' ? 'dataChat.route.autoJudgeHint' : 'dataChat.route.autoRuleHint', { where: auto === 'data' ? ai('dataChat.route.data') : editLabel })}>
+          {ai('dataChat.route.auto')}
+        </MenuRadioItem>
+        <MenuRadioItem value="edit" data-ai-route-option="edit" description={ai('dataChat.route.editHint')}>
+          {editLabel}
+        </MenuRadioItem>
+        <MenuRadioItem value="data" data-ai-route-option="data" description={ai('dataChat.route.dataHint')}>
+          {ai('dataChat.route.data')}
+        </MenuRadioItem>
+      </MenuRadioGroup>
+    </Menu>
+  )
+}
+
 const COMPOSER_PILL_CLASS = cn(
   'inline-flex h-[26px] min-w-0 items-center gap-1 rounded-sm border-0 bg-transparent px-2 text-sm text-ink-2',
   'outline-none transition-colors duration-fast hover:bg-surface-hover hover:text-ink',

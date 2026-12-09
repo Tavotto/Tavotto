@@ -8,6 +8,9 @@
   * 话里有「随便」：`ask_user`「用哪张表？」，选项是清单里的表；
   * 否则：`propose_figures`，表 = 话里点名的那张（路径或文件名），没点名就取清单第一张；`hint` = 用户的话。
 
+输入框「这句话去哪」的模型判断（`ai_data_route.judge`）也换成假件：话里有「改成读」= 改当前的（`edit`），否则 = 从数据出图（`data`），
+`via="model"`——同样绝不真调模型（e2e 机器上的假 CLI 不是一个能回结构化结果的模型）。
+
 纯标准库 + tavotto；**不 import pytest**（CI 的 posix-e2e 没装）。
 """
 
@@ -22,7 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tavotto.cli_entry import main  # noqa: E402
-from tavotto.engine import ai_data_chat  # noqa: E402
+from tavotto.engine import ai_data_chat, ai_data_route  # noqa: E402
 from tavotto.engine.agent_runner.loop import ToolCall, Turn, Usage  # noqa: E402
 
 LISTING_MARK = "(names and column kinds only):\n"
@@ -59,6 +62,9 @@ def apply() -> None:
 
     sessions.start = start
     sessions.reply = reply
+    ai_data_route.judge = lambda project_root, args, **_kw: ai_data_route.Verdict(
+        "edit" if "改成读" in args["text"] else "data", "model"
+    )
     ai_data_chat.availability = lambda: (
         {"available": True, "connection": "key", "reason": None}
         if ai_data_chat.enabled()

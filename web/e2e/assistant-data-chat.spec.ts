@@ -2,12 +2,14 @@ import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test, waitForFigureEdit } from './fixtures'
+import { fakeCodexDir } from './fakeCodex'
 
 /**
  * 助手里的「从数据出图」端到端（ADR 0236 第 3b 期；真浏览器 + 真后端 + **假模型**）。
  *
  * 没有单独的按钮：没选图时就在助手平时那个输入框里说，`@` 弹出项目里的数据文件。会话的模型由 `tests/support/e2e_data_chat_app.py`
  * 换成按规则回话的假件（`AppOptions.dataChatModel`），绝不真调模型；出画法、交接、数据页草稿、缩略图渲染、新建落盘全是真的。
+ * 最后一段：选着新建出的图、只写出文件名（没用 `@`）时，去处说不清——底栏标签是「AI 判断」，发出后由假的去处判断（`ai_data_route.judge` 的假件）判成从数据出图。
  *
  * 只在源码形态下列出（`playwright.config.ts` 的 `SOURCE_ONLY`）。定位一律走 `data-*`。
  */
@@ -30,7 +32,13 @@ test(
   { tag: '@feature:assistant.figure-from-data' },
   async ({ app, page }) => {
     const figures = dataProject()
-    const a = await app({ dataChatModel: true, dataFigure: true, figures })
+    // 假 `codex` 放进 PATH：改图助手算「已连上」，选着图时只写文件名才是「说不清」（没有改图用的 AI 时直接从数据出图，不问模型）。它从不被真调
+    const a = await app({
+      dataChatModel: true,
+      dataFigure: true,
+      figures,
+      env: { PATH: `${fakeCodexDir()}${path.delimiter}${process.env.PATH ?? ''}`, TAVOTTO_EXPERIMENTAL_SIWC: '0' },
+    })
     await page.goto(a.baseURL)
     await page.locator('[data-inspector-tab="assistant"]').click()
 
@@ -70,5 +78,15 @@ test(
     await waitForFigureEdit(page)
     const made = readdirSync(path.join(figures, 'tavotto_figures'), { recursive: true }).map(String).filter((f) => f.endsWith('.py'))
     expect(made.length).toBeGreaterThan(0)
+
+    // 选着这张新图时只写出文件名（没用 @）：去处说不清，底栏标签显示「AI 判断」；发出后由（假）模型判成从数据出图，出第二张交接卡片
+    await page.locator('[data-inspector-tab="assistant"]').click()
+    await box.click()
+    await page.keyboard.type('再看看 growth.csv 的趋势')
+    const chip = page.locator('[data-ai-route]')
+    await expect(chip).toHaveAttribute('data-ai-route', 'judge')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(box).toHaveValue('', { timeout: 30_000 })
+    await expect(page.locator('[data-ai-transcript] [data-ai-data-chat-item="handoff"]').last()).toContainText('data/growth.csv', { timeout: 30_000 })
   },
 )

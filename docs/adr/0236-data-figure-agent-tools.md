@@ -76,16 +76,25 @@
   内置 AI 的网关任务记在 **`data_roles`** 档（`hosted_ai.KINDS` 是网关认的闭集，新增要网关一起改；这类任务与「读懂数据」同性质：读列名、给列映射）。
   **订阅登录不另开 `fix-mcp data` 模式**：`ai_data_prepare_cli.run_round(toolset=…, addendum=…, mcp_name="tavotto_data")` 借整理数据的 CLI 通道——同一对回调端点
   `/api/ai/data-prepare/<sid>/mcp/*`、一轮一枚的令牌、适配器的 `build_prepare_command`（不给 CLI 自带工具，只放行这一个 MCP 服务）；整理数据的调用逐字不变。
-- **入口没有单独的按钮，就是助手平时那个输入框**（用户 2026-12-08 看过带按钮的版本后改：「不要这个按钮」，选「按文件名判断 + `@` 选数据文件」，不用模型判意图）。
-  判据在 `AiPanel.tsx` 的 `routesToData`，跟随 `ai.data_figure.enabled` 且此刻有能用的 AI（不再看 `ai.taf.enabled`）：
+- **入口没有单独的按钮，就是助手平时那个输入框**（用户 2026-12-08 看过带按钮的版本后改：「不要这个按钮」，选「按文件名判断 + `@` 选数据文件」）。
+  **规则说不清的交给模型判**（用户 2026-12-09：「方案一和方案二都做吧，方案一不明确的时候就用方案二」）。去处在 `AiPanel.tsx` 的 `route`，
+  跟随 `ai.data_figure.enabled` 且此刻有能用的 AI（不再看 `ai.taf.enabled`）：
   - 没有目标（没选图、没选矢量对象、不是整张画布）：输入框可用，说的话都进从数据出图；空态多一句提示；
-  - 有目标时：只有这句话点名了项目里的数据文件（`@路径`，或正文里带扩展名的文件名 / 路径，按词边界）才走它，其余照旧改图。
-    不认去掉扩展名的名字（图的脚本常与数据同名，「把 growth 的线加粗」不能被拉去出新图）。判据是纯函数 `lib/dataMention.ts`；
+  - 有目标时，规则说得清的直接定：`@` 了项目里的数据文件 = 从数据出图；没点名数据文件（且 AI 没在等回答）= 改当前的。
+    不认去掉扩展名的名字（图的脚本常与数据同名，「把 growth 的线加粗」不能被拉去出新图）。判据是纯函数 `lib/dataMention.ts`（`namedDataFiles` 分出是不是 `@` 点的）；
+  - **说不清的两种**——有目标而正文只写出了数据文件名（没用 `@`，「改成读 data/b.csv」与「用 b.csv 比较三组」），或从数据出图的 AI 在等回答时打的话——
+    发出时问一次模型（`engine/ai_data_route.py`，`POST /api/ai/data-chat/route`）：单轮、无工具、只回 `{"route": "edit"|"data"}`
+    （`ai_structured.call_structured`，连接与从数据出图同一套解析，网关档 `data_roles`）。给模型的只有这句话、点到的文件名、当前图的脚本文件名与它读的数据路径
+    （`databinding.relative_path_literals`）、等回答的那句问题——没有单元格、没有脚本正文。判不成（没有连接 / 超时 / 订阅 CLI 不支持单轮调用 / 回复不合格）
+    按规则 = 从数据出图（与之前的文件名判据一致），从不因此报错。判的时候输入框只读、发送钮是「停止判断」；判的途中换了项目结果作废。
+    改当前的此刻发不出去（没有改图用的 AI / 这张图在改）就不问，直接从数据出图；从数据出图忙着就不问，直接改当前的；
+  - **去处标签**：这句话牵涉数据（点了文件 / AI 在等回答）时，输入框底栏多一个「发给：…」的标签（`RouteMenu`），可选「自动 / 改这张图（改选中的对象）/ 从数据出图」，
+    选了后两项就不问模型；字清空或换了目标回到自动。平时（没牵涉数据）什么都不多；
   - 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件出新图；改图的话发送钮照旧禁用）；
   - `@` 弹出数据页同一份文件清单（`dataFigureStore.files`），上下键 / 回车 / Tab / Esc；焦点留在输入框（`aria-activedescendant`）。
   对话是对话流末尾的一段（`DataChatThread.tsx`，「结束」收起），不是第二个输入框；会话 store `dataChatStore.ts`。交接卡片「在数据页打开」调 `dataFigureStore.openFromAssistant(表, picks)`：打开数据抽屉与草稿标签，`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），
   确认键（`ConfirmKey`）不经这里。旧表单 `DataFigureForm.tsx` 删除；v1 后端路由 `POST /api/ai/data-figure` 与历史里 v1 轮次的显示不动。
-- 不做：用模型判断一句话是不是「从数据出图」（多一次调用、会判错；用户选了文件名判据）。
+- 不做：每句话都让模型判去处（多一次调用；只在规则说不清时判）；把从数据出图的工具直接并进改图的执行器（改图走外部编码 CLI、方案卡与草稿账本，合并的波及面太大，改为发出前判一次去处）。
 
 ### 四、「需要确认」的结构性保证
 
@@ -108,7 +117,7 @@
 2. MCP 三个工具 + `docs/rules/plugin/data-figure.md`（带 `agents-route` 块）+ 技能 `SKILL.md` / `guide.py` / `nextstep.py` 提一句。
    2b. MCP 的「读懂数据」与「整理」（见 §二「已拍板、尚未实现」）。
 3. 内置 `data_figure_chat` 工具集：3a 后端（`agent_runner/data_figure_tools.py`，父进程经 `RunEnvelope.hooks` 注入回调）；
-   3b 助手输入框入口（文件名 / `@` 判据）+ 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
+   3b 助手输入框入口（`@` / 文件名判据，说不清时模型判去处 + 去处标签）+ 会话（`ai_data_chat.py`）+ 交给数据页 + 订阅登录（借整理数据的 CLI 通道）——见 §三。
 4. （可选，另行拍板）让 Agent 自己交 `FigureRecipe`（闭集，`validate_recipe` 把关）而不只是在 Tavotto 给的备选里挑。
 
 ## 不做的事

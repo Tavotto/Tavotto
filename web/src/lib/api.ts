@@ -11496,6 +11496,28 @@ export const aiDataChatReply = (sid: string, body: { text: string; client_reques
 export const aiDataChatCancel = (sid: string, pj?: string | null) =>
   jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
 
+/** 输入框这句话去哪（规则说不清时才问，`engine/ai_data_route.py`）：模型判不成就回 `fallback`（`via: 'rule'`），从不因判不成报错 */
+export interface AiDataRouteRequest {
+  text: string
+  /** 这句话里点到的数据文件（项目相对路径） */
+  files: string[]
+  /** 当前图的脚本（选着图时）；选着画布对象时不给 */
+  script?: string | null
+  /** 「从数据出图」的 AI 正在问的那句 */
+  question?: string | null
+  target: 'figure' | 'selection'
+  fallback: 'edit' | 'data'
+}
+
+export interface AiDataRoute {
+  route: 'edit' | 'data'
+  via: 'model' | 'rule'
+  reason: string | null
+}
+
+export const aiDataChatRoute = (body: AiDataRouteRequest, pj?: string | null, signal?: AbortSignal) =>
+  jsonFetch<AiDataRoute>('/api/ai/data-chat/route', { ...prepareInit(body), signal }, pj)
+
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
   try {
     await aiDataPrepareGet('000000000000', pj)

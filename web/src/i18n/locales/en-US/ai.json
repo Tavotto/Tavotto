@@ -316,6 +316,20 @@
   "tabLabel": "AI",
   "dataChat": {
     "answerPlaceholder": "Answer the question above, or choose Done to go back to editing",
+    "route": {
+      "label": "Sends to: {{where}}. Open to change",
+      "judge": "AI decides",
+      "judging": "Deciding…",
+      "stopJudging": "Stop deciding",
+      "data": "Figure from data",
+      "editFigure": "Edit this figure",
+      "editSelection": "Edit the selection",
+      "auto": "Automatic",
+      "autoRuleHint": "By rule: {{where}}",
+      "autoJudgeHint": "When you send, AI reads the message and decides",
+      "editHint": "Treat it as an instruction for what is selected",
+      "dataHint": "Make a new figure from the named data, or answer the data question"
+    },
     "end": "Done",
     "emptyHint": "Or say below what you want to see in your data. Type @ to pick a data file.",
     "mentionLabel": "Data files",

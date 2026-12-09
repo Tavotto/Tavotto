@@ -83,6 +83,7 @@ from .engine import (
     ai_data_progress as engine_ai_data_progress,
     ai_data_propose as engine_ai_data_propose,
     ai_data_roles as engine_ai_data_roles,
+    ai_data_route as engine_ai_data_route,
     ai_data_service as engine_ai_data_service,
     ai_data_task as engine_ai_data_task,
     ai_figure_edit as engine_ai_figure_edit,
@@ -24721,6 +24722,24 @@ def api_ai_data_chat_reply(sid):
     except engine_ai_data_chat.ChatError as exc:
         return _data_prepare_error(exc)
     return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.post("/api/ai/data-chat/route")
+def api_ai_data_chat_route():
+    """输入框这句话去哪（规则说不清时才调，`engine/ai_data_route.py`）。body：`{text, files: [点到的数据文件], script?: 当前图的脚本,
+    question?: 数据 AI 正在问的那句, target: figure|selection, fallback: edit|data}`。回 `{route: edit|data, via: model|rule, reason}`：
+    模型判不成（没有连接 / 超时 / 不支持）就是 `fallback`，从不因为判不成而报错。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        args = engine_ai_data_route.parse_body(body)
+    except engine_ai_data_route.RouteError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_route.judge(Path(current_ctx().path), args).public())
 
 
 @app.post("/api/ai/data-chat/<sid>/cancel")
