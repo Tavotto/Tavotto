@@ -339,10 +339,11 @@ export function ExportDialog() {
   /**
    * PDF 原件那一遍试过的面板，**与上面位图那一遍分开记**：同一块面板会先以位图被换成同脚本的矢量主文件（id 不变），
    * 换来的 PDF 才是 Type 3 的那一份——共用一个集合，这张图就被「位图试过了」挡掉，Type 3 原样导出
-   * （体验报告 v3.1 E1）。键带着当时的文件，换了文件就是新的一次。
+   * （体验报告 v3.1 E1）。键带着当时的文件**与它的版本**（素材 mtime）：换了文件、或脚本 / 外部改写了同一路径的 PDF，
+   * 都是新的一次——否则上回试画失败的标记会挡住改写后仍是 Type 3 的那一份（Codex #2710）。
    */
   const [pdfRedrawAttempted, setPdfRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
-  const pdfAttemptKey = (p: PanelObject) => `${p.id}\0${p.fileId}`;
+  const pdfAttemptKey = (p: PanelObject) => `${p.id}\0${p.fileId}\0${assets[p.fileId]?.mtime ?? ""}`;
   /** 试过但保留了原件的那几张（名字），导出前那一行如实说 */
   const [redrawKept, setRedrawKept] = useState<string[]>([]);
   /** 同上，PDF 原件：字体有问题、想重画却试画失败而保留了原件的那几张 */

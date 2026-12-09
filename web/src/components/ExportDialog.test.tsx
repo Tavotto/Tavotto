@@ -1967,6 +1967,25 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       expect(document.body.querySelector('[data-export-redraw-pdf-kept]')?.textContent).toContain('无法用脚本重画，这次照原文件导出')
     })
 
+    it('试画失败后同一路径的 PDF 被改写（mtime 变了）：对话框没关也要重新算作没试过（Codex #2710）', async () => {
+      fontFacts = { readable: true, type3: true }
+      vi.mocked(engineRender).mockRejectedValueOnce(new Error('script failed'))
+      await withScript()
+      await until(() => redrawRow() !== null)
+      await click(button('开始导出')!)
+      await until(() => exportBodies.length === 1)
+      expect(vi.mocked(engineRender)).toHaveBeenCalledTimes(1)
+      // 同一份文件：试过了，再次导出不再试画
+      await click(button('再次导出')!)
+      await until(() => exportBodies.length === 2)
+      expect(vi.mocked(engineRender)).toHaveBeenCalledTimes(1)
+      // 脚本 / 外部把同一路径的 PDF 改写了：是新的一次
+      act(() => useAssetStore.setState((st) => ({ byId: { ...st.byId, 'Fig1.pdf': { ...st.byId['Fig1.pdf'], mtime: 2 } } }) as never))
+      await click(button('再次导出')!)
+      await until(() => exportBodies.length === 3)
+      expect(vi.mocked(engineRender)).toHaveBeenCalledTimes(2)
+    })
+
     it('试画期间关了对话框：等完不再拿旧表单发导出（Codex #2674 P1：会发到此刻的项目里）', async () => {
       fontFacts = { readable: true, type3: true }
       let fail!: (e: Error) => void
