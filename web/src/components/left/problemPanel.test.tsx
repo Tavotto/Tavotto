@@ -386,6 +386,18 @@ describe('空态、筛选与「查不了」', () => {
   }
   const evidence = () => container.querySelector('[data-problem-evidence]')?.textContent ?? ''
 
+  it('没绑规范的画布：证据说的是检查依据「通用可读性」，不是样式默认「严格检查」（Codex #2717）', async () => {
+    await seedTwoCanvases('lab-publication-v1', 'lab-publication-v1', 'free-form-v1')
+    const s = useDocumentStore.getState()
+    useDocumentStore.setState({
+      doc: { ...s.doc, profile: undefined },
+      canvases: s.canvases.map((c) => (c.id === 'c3' ? c : { ...c, profile: undefined })),
+    } as never)
+    await mount(<ProblemPanel />)
+    expect(evidence()).toContain('通用可读性')
+    expect(evidence()).not.toContain('严格检查')
+  })
+
   it('旧期刊底快照的检查证据显示中性名称，不改项目绑定', async () => {
     await seedTwoCanvases('journal-base-v1' as never, 'journal-base-v1' as never, 'free-form-v1')
     const before = structuredClone(useDocumentStore.getState().doc.profile)

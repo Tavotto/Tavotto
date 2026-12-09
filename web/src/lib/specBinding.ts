@@ -267,9 +267,6 @@ export function resolveCheckSpec(
   return resolveWithFallback(binding, catalog, CHECK_PROFILE_ID)
 }
 
-/** @deprecated 旧名：语义是样式默认。新代码按用途选 `resolveStyleSpec` / `resolveCheckSpec`，别再用它。 */
-export const resolveDocumentSpec = resolveStyleSpec
-
 /**
  * 组装一条要写进文档的绑定。**快照在这里生成，别处不许现造**。
  *
