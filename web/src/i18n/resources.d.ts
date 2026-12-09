@@ -6128,6 +6128,8 @@ export default interface Resources {
       },
       "groupAria_other": "{{title}} · {{severity}} · {{count}} 个对象",
       "groupObjects_other": "{{count}} 个对象",
+      "itemAria_other": "{{title}}，{{subject}}，{{count}} 个对象",
+      "itemObjects_other": "{{count}} 个对象",
       "justNow": "刚刚",
       "listLabel": "问题列表",
       "menuLabel": "问题面板选项",

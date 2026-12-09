@@ -37,12 +37,7 @@ export function TierCard({ children, className, ...rest }: { children: ReactNode
     <Card
       appearance={mode === 'overlay' ? 'subtle' : 'raised'}
       padding="none"
-      // 卡里的吸顶组头读 `--drawer-bg`：在卡片里它要与卡面同色，不是抽屉底色
-      className={cn(
-        'mx-2 overflow-hidden',
-        mode === 'overlay' ? '[--drawer-bg:var(--color-surface-2)]' : '[--drawer-bg:var(--color-surface)]',
-        className,
-      )}
+      className={cn('mx-2 overflow-hidden', className)}
       {...rest}
     >
       {children}
@@ -213,7 +208,7 @@ export function SummaryTierRow({
           />
         </IconSlot>
       </button>
-      {open && <ul data-problem-tier-body={tier}>{children ?? tree.body(drill, 0)}</ul>}
+      {open && <ul data-problem-tier-body={tier}>{children}</ul>}
     </li>
   )
 }

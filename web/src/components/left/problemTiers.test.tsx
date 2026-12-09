@@ -133,13 +133,14 @@ describe('分级呈现', () => {
     expect(JSON.parse(localStorage.getItem('tavotto.inspector')!).problemFolds).toEqual({ 'problems:suggest': false })
   })
 
-  it('建议行的点按同时点名这一支（F8 从这里走），收起时放下', async () => {
+  it('建议行的点按只开合这一段（记进偏好），不点名任何一条；F8 走进来时才由它撑开', async () => {
     selectJournal('fx-zeta')
     await act(async () => runValidation())
     await mount(<ProblemPanel />)
-    await click(suggestRow().querySelector(':scope > button'))
-    expect(useUiStore.getState().problemDrill).toEqual({ kind: 'tier', key: 'suggest' })
-    await click(suggestRow().querySelector(':scope > button'))
+    const head = () => suggestRow().querySelector<HTMLElement>(':scope > button')!
+    const was = head().getAttribute('aria-expanded')
+    await click(head())
+    expect(head().getAttribute('aria-expanded')).not.toBe(was)
     expect(useUiStore.getState().problemDrill).toBeNull()
   })
 

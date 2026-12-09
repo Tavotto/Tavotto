@@ -141,15 +141,16 @@ const click = async (el: Element) =>
  * 或装着指定对象的那张。
  */
 async function openCard(objectId?: string) {
-  // 按图看、只有一张拆不出子图的图时没有卡片层，清单直接就在（ProblemPanel 的 `single`）
+  // 条目行（一行 = 一条规则在一张图上的问题组）：只有一个对象的条目，行本身就是 `[data-issue-row]`；
+  // 有多个对象的要点开才见对象行。点第一行 / 装着指定对象的那一行，已展开的不再点
   const needs = 'li[data-problem-tier="needs"]'
-  if (!objectId && container.querySelector(`${needs} [data-issue-row]`) && !container.querySelector('[data-problem-back]')) return
   const cards = [...container.querySelectorAll<HTMLElement>(`${needs} li[data-problem-card]`)]
   const card = objectId
     ? cards.find((c) => (c.dataset.problemCardObjects ?? '').split(' ').includes(objectId))
     : cards[0]
-  expect(card, '卡片层上没有这张卡片').toBeTruthy()
-  await click(card!.querySelector('button')!)
+  expect(card, '面板上没有这一行条目').toBeTruthy()
+  const head = card!.querySelector<HTMLElement>(':scope > button')!
+  if (head.getAttribute('aria-expanded') === 'false') await click(head)
 }
 /** 此刻真正生效的那张卡片：store 里记着的、且盖的是此刻的现场章（与面板读的是同一个派生） */
 const liveDrill = () => {
@@ -160,9 +161,7 @@ const liveDrill = () => {
 /** 「需要处理」那一段里的分桶（建议与无法自动检查在自己的摘要行里，不是分桶） */
 const NEEDS_CARDS = 'li[data-problem-tier="needs"] li[data-problem-card]'
 const cardTotal = () =>
-  [...container.querySelectorAll<HTMLElement>(NEEDS_CARDS)]
-    .filter((c) => !c.querySelector('li[data-problem-card]'))
-    .reduce((n, c) => n + Number(c.dataset.problemCardCount), 0)
+  [...container.querySelectorAll<HTMLElement>(NEEDS_CARDS)].reduce((n, c) => n + Number(c.dataset.problemCardCount), 0)
 /** Radix 的 DropdownMenu 开在 pointerdown 上，jsdom 里 .click() 打不开它 */
 async function openMenu(trigger: Element) {
   await act(async () => {
@@ -312,7 +311,7 @@ describe('普通界面不出现内部标识', () => {
     await openCard()
     expect(text()).toContain('字号低于绝对下限')
     // 同组要求一致：要求在组头说一次（「→ ≥ 8 pt」），对象行只剩当前值
-    expect(container.querySelector('[data-issue-group-target]')!.textContent).toMatch(/→\s*≥ 8 pt/)
+    expect(container.querySelector('[data-problem-item-meta]')!.textContent).toMatch(/≥ 8 pt/)
     expect(text()).toContain('6.00 pt')
     // 行内只留要求本身：「显示已四舍五入」这类补一句的整句不在行里（在 title / ⓘ），否则 112px 的尾随格又要截断
     const values = container.querySelector<HTMLElement>('[data-issue-values]')!
@@ -337,24 +336,23 @@ describe('普通界面不出现内部标识', () => {
       ),
     })
     await mount(<ProblemPanel />)
-    await openCard()
-    const el = [...container.querySelectorAll<HTMLElement>('[data-issue-values]')].find((e) => e.textContent?.includes(long))!
-    expect(el, '长当前值应出现在行尾').toBeTruthy()
+    // 单对象的条目行：第二行「图名 · 当前值 → 要求」超出宽度就在行内省略，完整值在整行的 title 里
+    const el = [...container.querySelectorAll<HTMLElement>('[data-problem-item-meta]')].find((e) => e.textContent?.includes(long))!
+    expect(el, '长当前值应出现在第二行').toBeTruthy()
     expect(el.className).toContain('truncate')
-    expect(el.className).toContain('min-w-0')
-    expect(el.className).not.toContain('shrink-0')
-    expect(el.closest('[data-problem-trail-rest]'), '值在 112px 尾随格之内').toBeTruthy()
-    expect(el.title).toContain(long)
+    expect(el.closest('[data-issue-row]')!.getAttribute('title')).toContain(long)
   })
 
-  it('组头只有一颗 6px 圆点带色，图标与数字不染红 / 琥珀；等级字留给读屏', async () => {
+  it('只有「需要处理」小标题上一颗 6px 红点带色；条目行里的图标与数字不染红 / 琥珀，等级字留给读屏', async () => {
     await seed()
     await mount(<ProblemPanel />)
-    const head = container.querySelector<HTMLElement>('[data-issue-group-head]')!
-    expect(head.querySelector('svg.text-danger, svg.text-warn, .text-danger, .text-warn')).toBeNull()
+    const head = container.querySelector<HTMLElement>('[data-problem-tier-head="needs"]')!
     const dot = head.querySelector<HTMLElement>('span.size-1\\.5')!
-    expect(dot.className).toMatch(/bg-(danger|warn|ink-faint)/)
-    expect(head.querySelector('.sr-only')!.textContent).toMatch(/要改|需留意|建议|无法核验/)
+    expect(dot.className).toContain('bg-danger')
+    const row = container.querySelector<HTMLElement>('li[data-problem-card]')!
+    expect(row.querySelector('svg.text-danger, svg.text-warn, .text-danger, .text-warn')).toBeNull()
+    // 等级在可达名之外还有分组本身表达（「需要处理」小标题的 aria-label）
+    expect(head.querySelector('h3')!.getAttribute('aria-label')).toBeTruthy()
   })
 })
 
@@ -585,6 +583,7 @@ describe('安全修复', () => {
   it('修复在跑的那几秒：按钮置灰、说「正在修复…」，回来之后恢复', async () => {
     await seed()
     await mount(<ProblemPanel />)
+    await openCard()
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => (release = r))
     engineSpecfix.mockImplementationOnce(async (_id, patches) => {
@@ -805,8 +804,6 @@ async function seedThree() {
 }
 
 const rows = () => [...container.querySelectorAll<HTMLElement>('[data-issue-row]')]
-/** 「需要处理」那一段里的行（建议那一段按用户展开过算，行也在页面上） */
-const needsRows = () => [...container.querySelectorAll<HTMLElement>('[data-problem-tier="needs"] [data-issue-row]')]
 const cursorBar = () => container.querySelector('[data-problem-cursor]')
 /** 全文档的问题数（三张图的 + 页面级那条：80×200 的页面比例不合规范） */
 const total = () => useValidationStore.getState().issues.length
@@ -814,30 +811,31 @@ const total = () => useValidationStore.getState().issues.length
 const needsTotal = () => useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
 
 describe('按规则聚合（审计 T09）', () => {
-  it('同一条规则合成一组：标题只在组头说一遍，组头给受影响对象数，行里各说各的数字', async () => {
+  it('同一条规则在一张图上合成一行：标题只说一遍，行上写对象数与要求，点开后各对象说各的数字', async () => {
     await seed() // 两条 font-below-absolute-floor：xticks 6 pt、xlabel 7 pt
     await mount(<ProblemPanel />)
+    const items = container.querySelectorAll('li[data-problem-tier="needs"] li[data-problem-card]')
+    expect(items.length).toBe(1)
+    expect(items[0].getAttribute('data-issue-group')).toBe('font-below-absolute-floor')
+    // 收着时：标题一行、第二行「图名 · 2 个对象 · ≥ 8 pt」
+    const meta = items[0].querySelector('[data-problem-item-meta]')!.textContent
+    expect(meta).toContain('2 个对象')
+    expect(meta).toContain('≥ 8 pt')
+    expect(rows().length).toBe(0)
     await openCard()
-    const groups = container.querySelectorAll('[data-issue-group]')
-    expect(groups.length).toBe(1)
-    expect(groups[0].getAttribute('data-issue-group')).toBe('font-below-absolute-floor')
     expect(text().split('字号低于绝对下限').length - 1, '标题逐行重复').toBe(1)
-    expect(text()).toContain('2 个对象')
     expect(rows().length).toBe(2)
-    // 要求（≥ 8 pt）只在组头说一次，两行各说各的当前值
-    expect(groups[0].querySelectorAll('[data-issue-group-target]').length).toBe(1)
+    // 要求（≥ 8 pt）只在条目行上说一次，两个对象各说各的当前值
     expect(text().split('≥ 8 pt').length - 1, '要求逐行重复').toBe(1)
     expect(text()).toContain('6.00 pt')
     expect(text()).toContain('7.00 pt')
-    // 等级不只靠颜色：组头写着等级文字
-    expect(groups[0].textContent).toContain('要改')
   })
 
-  it('组头可折叠：折起来行就不在，展开又回来', async () => {
+  it('条目行可折叠：折起来对象行就不在，展开又回来', async () => {
     await seed()
     await mount(<ProblemPanel />)
     await openCard()
-    const head = container.querySelector('[data-issue-group] button[aria-expanded]')!
+    const head = container.querySelector<HTMLElement>('li[data-problem-card] > button')!
     expect(head.getAttribute('aria-expanded')).toBe('true')
     await click(head)
     expect(rows().length).toBe(0)
@@ -846,13 +844,12 @@ describe('按规则聚合（审计 T09）', () => {
     expect(rows().length).toBe(2)
   })
 
-  it('组头的「修复 N 项」一次修完这一组能安全修的，一条历史可撤销', async () => {
+  it('条目行的「修复 N」一次修完这一行能安全修的，一条历史可撤销', async () => {
     await seed()
     await mount(<ProblemPanel />)
-    await openCard()
     const past = useDocumentStore.getState().past.length
-    // 组的「修复 N」在组头的尾随格里（一个动词：修复 / 修复… / 修复 N）
-    const fix = container.querySelector<HTMLButtonElement>('[data-issue-group-head] [data-problem-fix-count]')!
+    // 多对象的条目行：悬停出「修复 N」（静止时留在 DOM 里、只是不画）
+    const fix = container.querySelector<HTMLButtonElement>('li[data-problem-card] [data-problem-fix-count]')!
     expect(fix.textContent).toBe('修复 2')
     await click(fix)
     expect(useDocumentStore.getState().past.length).toBe(past + 1)
@@ -863,11 +860,11 @@ describe('按规则聚合（审计 T09）', () => {
   })
 })
 
-describe('分桶行的悬停轮廓也认键盘焦点（Codex #832）', () => {
+describe('条目行的悬停轮廓也认键盘焦点（Codex #832）', () => {
   const head = (objectId: string) =>
-    container.querySelector<HTMLElement>(`li[data-problem-card="figure"][data-problem-card-objects~="${objectId}"] > button:first-child`)!
+    container.querySelector<HTMLElement>(`li[data-problem-card="item"][data-problem-card-objects~="${objectId}"] > button:first-child`)!
 
-  it('方向键走到一张图的分桶钮：画布轮廓跟到那张图；走开只撤自己那一份；离开清单就撤', async () => {
+  it('方向键走到一张图的条目行：画布轮廓跟到那张图；走开只撤自己那一份；离开清单就撤', async () => {
     await seedThree()
     await mount(<ProblemPanel />)
     const p1 = head('p1')
@@ -876,12 +873,12 @@ describe('分桶行的悬停轮廓也认键盘焦点（Codex #832）', () => {
     expect(p2).toBeTruthy()
     await act(async () => p1.focus())
     expect(useUiStore.getState().issueHover).toEqual({ objectId: 'p1', gid: null })
-    // 方向键漫游到下一张图：p1 的那份撤掉、换成 p2
+    // 方向键漫游到下一行：p1 的那份撤掉、换成 p2（p1 与 p2 之间没有别的需要处理的行）
     await act(async () => {
       p1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     })
     expect(document.activeElement).toBe(p2)
-    expect(useUiStore.getState().issueHover).toEqual({ objectId: 'p2', gid: null })
+    expect(useUiStore.getState().issueHover).toMatchObject({ objectId: 'p2' })
     // 别处（另一行 / 指针）后写下的不被这一支的失焦撤掉
     const newer = { objectId: 'p9', gid: null }
     await act(async () => useUiStore.getState().setIssueHover(newer))
@@ -889,7 +886,7 @@ describe('分桶行的悬停轮廓也认键盘焦点（Codex #832）', () => {
     expect(useUiStore.getState().issueHover).toBe(newer)
     // 自己写下的那份，失焦就撤
     await act(async () => p2.focus())
-    expect(useUiStore.getState().issueHover).toEqual({ objectId: 'p2', gid: null })
+    expect(useUiStore.getState().issueHover).toMatchObject({ objectId: 'p2' })
     await act(async () => p2.blur())
     expect(useUiStore.getState().issueHover).toBeNull()
   })
@@ -944,8 +941,8 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     await openCard()
     expect(text()).toContain('Y 轴刻度')
     expect(text()).not.toContain('X 轴刻度')
-    // 图名写在范围胶囊的 title 里，不在面板上另挂一行
-    expect(text()).not.toContain('Fig2.pdf')
+    // 图名同时写在范围胶囊的 title 里
+    expect(text()).toContain('Fig2.pdf') // 图名在条目行的第二行里
     expect(scopePill().getAttribute('title')).toContain('Fig2.pdf')
   })
 
@@ -991,23 +988,25 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
   })
 })
 
-describe('吸顶组头与抽屉同色', () => {
-  it('停靠抽屉（灰桌面）里组头读抽屉底色，不写死白底', async () => {
+describe('分组卡片与抽屉同一副皮', () => {
+  it('停靠抽屉（灰桌面）里分组卡片是浮起的白卡（raised）', async () => {
     await seed()
     await mount(<LeftPanel />)
-    await openCard()
     const aside = container.querySelector<HTMLElement>('[data-left-drawer]')!
-    expect(aside.className).toContain('[--drawer-bg:var(--color-bg)]')
-    const head = container.querySelector<HTMLElement>('[data-issue-group-head]')!
-    expect(head.className).toContain('bg-[var(--drawer-bg')
-    expect(head.className).not.toMatch(/(^|\s)bg-surface(\s|$)/)
+    expect(aside.dataset.drawerMode).toBe('docked')
+    const card = container.querySelector<HTMLElement>('li[data-problem-tier="needs"] li[data-problem-card]')!.parentElement!.parentElement!
+    expect(card.className).toContain('shadow-card')
+    expect(card.className).toContain('bg-surface')
   })
 
-  it('覆盖式抽屉（白底浮层）的底色变量跟着换', async () => {
+  it('覆盖式抽屉（白底浮层）里分组卡片改成浅灰底（subtle），不再浮起', async () => {
     await seed()
     await mount(<LeftPanel overlay />)
     const aside = container.querySelector<HTMLElement>('[data-left-drawer]')!
-    expect(aside.className).toContain('[--drawer-bg:var(--color-surface)]')
+    expect(aside.dataset.drawerMode).toBe('overlay')
+    const card = container.querySelector<HTMLElement>('li[data-problem-tier="needs"] li[data-problem-card]')!.parentElement!.parentElement!
+    expect(card.className).toContain('bg-surface-2')
+    expect(card.className).not.toContain('shadow-card')
   })
 })
 
@@ -1115,6 +1114,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
   it('指着一行：画布上那个对象描一道悬停轮廓（issueHover），指针离开就撤', async () => {
     await seed()
     await mount(<ProblemPanel />)
+    await openCard()
     const row = rows()[0]
     await act(async () => {
       row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
@@ -1129,6 +1129,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
   it('指着的那一行被修好消失（不发 pointerleave）：画布上的悬停轮廓跟着撤，面板还挂着（Codex #832）', async () => {
     await seed()
     await mount(<ProblemPanel />)
+    await openCard()
     await act(async () => {
       rows()[0].dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
     })
@@ -1154,6 +1155,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
       }
       await seed()
       await mount(<ProblemPanel />)
+    await openCard()
       await act(async () => {
         rows()[0].dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
       })
@@ -1171,7 +1173,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
     await openCard()
     const [first, second] = useValidationStore.getState().issues
     // 两条落在同一组里（同一规则），折起它
-    const toggle = () => container.querySelector<HTMLElement>(`[data-issue-group="${second.ruleCode}"] [data-issue-group-toggle]`)!
+    const toggle = () => container.querySelector<HTMLElement>(`li[data-issue-group="${second.ruleCode}"] > button`)!
     await click(toggle())
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
     expect(rows().length).toBe(0)
@@ -1201,7 +1203,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
       await openCard()
       const [first, second] = useValidationStore.getState().issues
       // 先折起那一组：当前行要等「打开被折起的组」那一轮渲染后才挂出来
-      await click(container.querySelector<HTMLElement>(`[data-issue-group="${second.ruleCode}"] [data-issue-group-toggle]`)!)
+      await click(container.querySelector<HTMLElement>(`li[data-issue-group="${second.ruleCode}"] > button`)!)
       calls.length = 0
       const before = document.activeElement
       const { openProblemAt } = await import('@/lib/issueFocus')
@@ -1235,7 +1237,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
     await mount(<ProblemPanel />)
     await openCard()
     const [first] = useValidationStore.getState().issues
-    const toggle = () => container.querySelector<HTMLElement>(`[data-issue-group="${first.ruleCode}"] [data-issue-group-toggle]`)!
+    const toggle = () => container.querySelector<HTMLElement>(`li[data-issue-group="${first.ruleCode}"] > button`)!
     await click(toggle())
     expect(rows().length).toBe(0)
     await act(async () => {
@@ -1280,11 +1282,9 @@ describe('定位后清单留在原地（审计 T09）', () => {
     act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8', shiftKey, bubbles: true }))
     })
-  /** 树上各支（不含图头）从上到下的机器标识，即 F8 的走法 */
+  /** 「需要处理」里各条目行从上到下所在的图（对象 id），即 F8 的走法 */
   const branchKeys = () =>
-    [...container.querySelectorAll<HTMLElement>(NEEDS_CARDS)]
-      .filter((c) => !c.querySelector('li[data-problem-card]'))
-      .map((c) => c.dataset.problemCardKey!)
+    [...container.querySelectorAll<HTMLElement>(NEEDS_CARDS)].map((c) => c.dataset.problemCardObjects!)
   const cursorObject = () => {
     const id = useUiStore.getState().problemCursor?.issueId
     return useValidationStore.getState().issues.find((i) => i.issueId === id)?.objectRef.objectId ?? null
@@ -1298,7 +1298,7 @@ describe('定位后清单留在原地（审计 T09）', () => {
     const [page, ...rest] = useValidationStore.getState().issues
     expect(page.objectRef.objectId, '夹具：页面级那条在第一位').toBeNull()
     expect(page.severity, '夹具：页面级那条是建议档').not.toBe('error')
-    expect(branchKeys()).toEqual(['figure:p1', 'figure:p2'])
+    expect(branchKeys()).toEqual(['p1', 'p2'])
     const onP1 = rest.filter((i) => i.objectRef.objectId === 'p1')
     const onP2 = rest.filter((i) => i.objectRef.objectId === 'p2')
     const fixP1 = () => act(async () => useValidationStore.setState({ issues: [page, ...onP2] }))
@@ -1333,24 +1333,25 @@ describe('定位后清单留在原地（审计 T09）', () => {
     await pressF8()
     const at = useValidationStore.getState().issues.find((i) => i.issueId === useUiStore.getState().problemCursor?.issueId)
     expect(at?.severity).not.toBe('error')
-    expect(liveDrill()).toEqual({ kind: 'tier', key: 'suggest' })
+    // 点名的是「建议」里那一行，「建议」那一段因此展开
+    expect(liveDrill()).toMatchObject({ kind: 'item', key: expect.stringMatching(/^suggest\|/) })
     expect(container.querySelector('[data-problem-card-key="tier:suggest"] [data-issue-row][aria-current="true"]')).not.toBeNull()
   })
 
-  it('多支修到只剩一支（直接列规则组）时，点那一支里的行：游标落下且留着，不被旧的那一支吞掉', async () => {
+  it('点名的那一行修光（别的行还在）后，点另一行里的对象：游标落下且留着，不被旧的那一行吞掉', async () => {
     await seedThree()
     useUiStore.setState({ problemScope: 'document' })
     await mount(<ProblemPanel />)
     const issues = useValidationStore.getState().issues
     const onP1 = issues.filter((i) => i.objectRef.objectId === 'p1')
-    // 在 p2 那一支里落游标
-    await click(container.querySelector('li[data-problem-card-key="figure:p2"] > button')!)
-    await click(rows()[0])
+    // p2 的那一行只有一个对象：行本身就是定位，点下去游标落在 p2
+    await click(container.querySelector('li[data-problem-card-objects~="p2"] > button')!)
     expect(cursorObject()).toBe('p2')
-    expect(liveDrill()).toEqual({ kind: 'figure', key: 'p2' })
-    // 其余都修好了，只剩 p1：没有分桶层，规则直接在顶层
+    expect(liveDrill()).toMatchObject({ kind: 'item', key: expect.stringContaining('|p2|') })
+    // 其余都修好了，只剩 p1：旧的那一行没了，游标随之放下
     await act(async () => useValidationStore.setState({ issues: onP1 }))
-    expect(container.querySelector('li[data-problem-card]')).toBeNull()
+    expect(useUiStore.getState().problemCursor).toBeNull()
+    await openCard('p1')
     expect(rows()).toHaveLength(onP1.length)
     await click(rows()[0])
     expect(useUiStore.getState().problemCursor?.issueId).toBe(onP1[0].issueId)
@@ -1358,30 +1359,28 @@ describe('定位后清单留在原地（审计 T09）', () => {
     expect(cursorBar()?.textContent).toContain(`第 1 / ${onP1.length} 项`)
   })
 
-  it('游标在 A 支里，再手动展开另一支 B：游标不带过去，页脚不说「已处理」，F8 从 B 的第一条起步（Codex #832）', async () => {
+  it('游标在 A 行里，再把 A 收起：游标一并放下，页脚不再说「已处理」，F8 从头一行的第一条起步（Codex #832）', async () => {
     await seedThree()
     useUiStore.setState({ problemScope: 'document' })
     await mount(<ProblemPanel />)
-    const branch = (key: string) => container.querySelector<HTMLElement>(`li[data-problem-card-key="${key}"]`)!
-    const branchRows = (key: string) => [...branch(key).querySelectorAll<HTMLElement>('[data-issue-row]')]
-    // A = p1：展开、在它的最后一条上落游标（下标 > 0，旧游标的 ruleCode / index 套到 B 上才会跳过 B 的头几条）
-    await click(branch('figure:p1').querySelector(':scope > button')!)
-    const inA = branchRows('figure:p1')
+    const branch = (obj: string) => container.querySelector<HTMLElement>(`li[data-problem-card-objects~="${obj}"]`)!
+    const branchRows = (obj: string) => [...branch(obj).querySelectorAll<HTMLElement>('[data-issue-row]')]
+    // A = p1：展开、在它的最后一条上落游标
+    await click(branch('p1').querySelector(':scope > button')!)
+    const inA = branchRows('p1')
     expect(inA.length, '夹具：A 至少两条').toBeGreaterThan(1)
     await click(inA.at(-1)!)
     expect(cursorObject()).toBe('p1')
-    // B = p2：收着的一支，用户点开它
-    expect(branch('figure:p2').querySelector(':scope > button')!.getAttribute('aria-expanded')).toBe('false')
-    await click(branch('figure:p2').querySelector(':scope > button')!)
-    expect(liveDrill()).toEqual({ kind: 'figure', key: 'p2' })
-    expect(useUiStore.getState().problemCursor, 'A 的游标不该带进 B').toBeNull()
-    expect(cursorBar(), '页脚不该拿 A 的游标在 B 里说「已处理」').toBeNull()
-    // F8：从 B 的第一条起步，不是按 A 的旧下标跳到 B 的后面
+    expect(cursorBar()).not.toBeNull()
+    // 收起 A：它是被游标撑开的那一行，收起就是放下它（连同游标）
+    await click(branch('p1').querySelector(':scope > button')!)
+    expect(useUiStore.getState().problemCursor, 'A 的游标不该留着').toBeNull()
+    expect(cursorBar(), '页脚不该拿 A 的游标说「已处理」').toBeNull()
+    // F8：从头一行的第一条起步
     await pressF8()
-    expect(cursorObject()).toBe('p2')
-    const inB = branchRows('figure:p2')
-    expect(inB[0].getAttribute('aria-current'), 'F8 该落在 B 的第一条').toBe('true')
-    expect(cursorBar()?.textContent).toContain(`第 1 / ${inB.length} 项`)
+    expect(cursorObject()).toBe('p1')
+    expect(useUiStore.getState().problemCursor?.index).toBe(0)
+    expect(branchRows('p1')[0].getAttribute('aria-current'), 'F8 该落在第一条').toBe('true')
   })
 
   it('叶子行保留稳定机器标识（教程与 e2e 靠它选行）', async () => {
@@ -1536,13 +1535,13 @@ describe('页签计数与「无法自动检查」分段', () => {
     })
     await mount(<ProblemPanel />)
     // 卡片只装需要处理的：那条无法核验的不算在任何一张卡片里
-    const entry = container.querySelector<HTMLElement>('li[data-problem-card="unverifiable"]')!
+    const entry = container.querySelector<HTMLElement>('li[data-problem-card="tier"][data-problem-tier="unverifiable"]')!
     // 「其余」组里的一行摘要（问号圆 + 名字 + 项数），在「需要处理」之后
     expect(container.querySelector('[data-problem-tier="needs"]')!.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(entry.textContent).toContain('无法自动检查')
     expect(entry.dataset.problemCardCount).toBe('1')
     expect(entry.getAttribute('aria-label') ?? entry.querySelector('button')!.getAttribute('aria-label')).toContain('1 项')
-    // 「需要处理」只有一张图，直接列它的规则组；那里看不到无法核验的组
+    // 「需要处理」里列的是它自己的条目行；那里看不到无法核验的行
     const needsSection = container.querySelector('[data-problem-tier="needs"]')!
     expect(needsSection.querySelector('[data-issue-group="panel-text-not-verifiable"]')).toBeNull()
     expect(needsSection.querySelector('[data-issue-group="font-below-absolute-floor"]')).not.toBeNull()
@@ -1603,10 +1602,14 @@ async function seedTriptych(withSecond = false) {
   runValidation()
 }
 
+/** 条目行（一行 = 一条规则在一张图一个子图上的问题组）：子图 (x) 上字号低于下限的那一行 */
 const partCard = (tag: string) =>
-  [...container.querySelectorAll<HTMLElement>('li[data-problem-card="part"]')].find((c) =>
+  [...container.querySelectorAll<HTMLElement>('li[data-problem-card="item"]')].find((c) =>
     c.textContent?.includes(`子图 ${tag}`),
   )
+/** 条目行就地展开之后的对象行（单对象的条目行本身也是 `[data-issue-row]`，不算在内） */
+const subRows = () => [...container.querySelectorAll<HTMLElement>('[data-problem-item-objects] [data-issue-row]')]
+const floorItemKey = (part: string) => `needs|font-below-absolute-floor|p1|${part}`
 const floorIssues = (gidPrefix: string) =>
   useValidationStore
     .getState()
@@ -1616,31 +1619,28 @@ const floorIssues = (gidPrefix: string) =>
         i.objectRef.objectId === 'p1' &&
         i.objectRef.gid?.startsWith(gidPrefix),
     )
-/** 这张组图（p1）上的问题数：「当前图」范围里卡片装的就是这些（页面级那条不在） */
+/** 这张组图（p1）上的问题数：「当前图」范围里条目行装的就是这些（页面级那条不在） */
 const onP1 = () => useValidationStore.getState().issues.filter((i) => i.objectRef.objectId === 'p1').length
 
-describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
-  it('当前图下按子图列卡片：名字取图里的「(a)」、色条轴的问题归 (a)，干净的 (b) 没有卡片', async () => {
+describe('条目行：一张组图按子图拆成几行（2026-09-28）', () => {
+  it('当前图下按子图列条目行：名字取图里的「(a)」、色条轴的问题归 (a)，干净的 (b) 没有行', async () => {
     await seedTriptych()
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     expect(floorIssues('axes_').length, '夹具没产出预期的四条字号问题').toBe(4)
-    expect(rows(), '分桶默认收着，不铺逐条清单').toHaveLength(0)
-    const names = [...container.querySelectorAll('li[data-problem-card] > button')].map((b) =>
+    expect(subRows(), '条目行默认收着，不铺逐条清单').toHaveLength(0)
+    const names = [...container.querySelectorAll('li[data-problem-card="item"] > button')].map((b) =>
       b.getAttribute('aria-label'),
     )
-    expect(names.some((n) => n?.startsWith('子图 (a)：2 项'))).toBe(true)
-    expect(names.some((n) => n?.startsWith('子图 (c)：2 项'))).toBe(true)
+    expect(names.some((n) => n?.includes('子图 (a)') && n.endsWith('2 个对象'))).toBe(true)
+    expect(names.some((n) => n?.includes('子图 (c)') && n.endsWith('2 个对象'))).toBe(true)
     expect(partCard('(b)')).toBeUndefined()
     expect(cardTotal()).toBe(onP1())
-    // 尾随格静止时说阻断数与总数；各等级几项在可达名里，不列对象
-    const c = partCard('(c)')!
-    expect(c.querySelector(':scope > button')!.getAttribute('aria-label')).toContain('要改 2')
-    expect(c.querySelector('[data-problem-trail-rest]')!.textContent).toBe('2·2')
-    expect(c.textContent).not.toContain('Theory')
+    // 对象不列在收着的行上
+    expect(partCard('(c)')!.textContent).not.toContain('Theory')
   })
 
-  it('子图卡片上的「修复 N」只修这一个子图，一次历史', async () => {
+  it('条目行上的「修复 N」只修这一个子图，一次历史', async () => {
     await seedTriptych()
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
@@ -1655,56 +1655,50 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     expect(useDocumentStore.getState().past.length).toBe(past + 1)
   })
 
-  it('就地展开子图只列它的行（不整页钻入）；再点一下收起', async () => {
+  it('就地展开只列这一行的对象（不整页钻入）；再点一下收起', async () => {
     await seedTriptych()
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     const toggle = partCard('(a)')!.querySelector<HTMLButtonElement>(':scope > button')!
     await click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(liveDrill()).toEqual({ kind: 'part', figure: 'p1', key: 'axes_0' })
-    expect(rows()).toHaveLength(2)
-    expect(rows().every((r) => partCard('(a)')!.contains(r))).toBe(true)
-    // 别的子图还在原地（同一屏，不是换了一页）
+    expect(liveDrill()).toEqual({ kind: 'item', key: floorItemKey('axes_0') })
+    expect(subRows()).toHaveLength(2)
+    expect(subRows().every((r) => partCard('(a)')!.contains(r))).toBe(true)
+    // 别的行还在原地（同一屏，不是换了一页）
     expect(partCard('(c)')).toBeTruthy()
     await click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(liveDrill()).toBeNull()
-    expect(rows()).toHaveLength(0)
+    expect(subRows()).toHaveLength(0)
   })
 
-  it('按类别：一类一张卡，项数加起来是全部；换分组方式退回总览', async () => {
+  it('按类别：条目行换了次序，项数加起来仍是全部；换分组方式时放下点开的那一行', async () => {
     await seedTriptych()
     useUiStore.setState({ elementPanelId: 'p1' })
-    useUiStore.getState().setProblemDrill({ kind: 'part', figure: 'p1', key: 'axes_0' }, problemContextNow())
+    useUiStore.getState().setProblemDrill({ kind: 'item', key: floorItemKey('axes_0') }, problemContextNow())
     await mount(<ProblemPanel />)
-    expect(rows().length).toBeGreaterThan(0)
+    expect(subRows().length).toBeGreaterThan(0)
     await chooseView('category')
     expect(useUiStore.getState().problemView).toBe('category')
     expect(liveDrill()).toBeNull()
-    expect(rows()).toHaveLength(0)
-    const cats = [...container.querySelectorAll<HTMLElement>('li[data-problem-card="category"]')]
-    expect(cats.length).toBeGreaterThan(0)
-    expect(cats[0].textContent).toContain('文字')
+    expect(subRows()).toHaveLength(0)
+    expect(container.querySelectorAll('li[data-problem-card="item"]').length).toBeGreaterThan(0)
     expect(cardTotal()).toBe(onP1())
   })
 
-  it('整份排版：组图是一行 32px 的图头（默认展开、带「修复 N」），子图挂在它下面；普通图仍是一支', async () => {
+  it('整份排版：每张图各有自己的条目行，图名写在第二行；项数加起来是全部', async () => {
     await seedTriptych(true)
     useUiStore.setState({ problemScope: 'document' })
     await mount(<ProblemPanel />)
-    const head = container.querySelector<HTMLElement>('li[data-problem-card="figure"][data-problem-card-objects~="p1"]')!
-    expect(head).toBeTruthy()
-    expect(head.querySelector(':scope > button')!.className).toContain('h-8')
-    expect(head.querySelector(':scope > button')!.getAttribute('aria-expanded')).toBe('true')
-    expect(head.querySelectorAll('li[data-problem-card="part"]').length).toBeGreaterThanOrEqual(2)
-    const fixFigure = head.querySelector(':scope > [data-problem-trail] [data-problem-fix-count]')
-    expect(fixFigure?.textContent).toBe(`修复 ${floorIssues('axes_').length}`)
-    expect(container.querySelector('li[data-problem-card="figure"][data-problem-card-objects~="p2"]')).toBeTruthy()
+    const p1 = container.querySelectorAll('li[data-problem-card="item"][data-problem-card-objects="p1"]')
+    expect(p1.length).toBeGreaterThanOrEqual(2)
+    expect(container.querySelector('li[data-problem-card="item"][data-problem-card-objects="p2"]')).toBeTruthy()
+    expect(p1[0].querySelector('[data-problem-item-meta]')!.textContent).toContain('Fig1.pdf')
     expect(cardTotal()).toBe(needsTotal())
   })
 
-  it('从别处直达一条问题（openProblemAt）：进它所在的子图卡片，那一行是「当前」', async () => {
+  it('从别处直达一条问题（openProblemAt）：点名它所在的那一行并展开，那一条是「当前」', async () => {
     await seedTriptych()
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
@@ -1713,25 +1707,25 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await act(async () => {
       openProblemAt(target, useValidationStore.getState().issues, 'p1')
     })
-    expect(liveDrill()).toEqual({ kind: 'part', figure: 'p1', key: 'axes_3' })
+    expect(liveDrill()).toEqual({ kind: 'item', key: floorItemKey('axes_3') })
     const current = rows().find((r) => r.getAttribute('aria-current') === 'true')
     expect(current, '「当前」那一行不在页面上').toBeTruthy()
     expect(cursorBar()?.textContent).toContain('第 2 / 2 项')
   })
 
-  /** 从别处直达 (c) 里的一条：面板钻进 (c)、游标落在那一行 */
+  /** 从别处直达 (c) 里的一条：面板点名 (c) 那一行、游标落在那一条 */
   const reachC = async (figureId = 'p1') => {
     const { openProblemAt } = await import('@/lib/issueFocus')
     await act(async () => {
       openProblemAt(floorIssues('axes_3')[1], useValidationStore.getState().issues, figureId)
     })
-    expect(liveDrill()).toEqual({ kind: 'part', figure: 'p1', key: 'axes_3' })
+    expect(liveDrill()).toEqual({ kind: 'item', key: floorItemKey('axes_3') })
   }
   /** 范围（胶囊菜单）与分组方式（「⋯」菜单）都算：用户显式换视图 */
   const pick = (label: '整份排版' | '当前图' | '按类别') =>
     label === '按类别' ? chooseView('category') : chooseScope(label === '整份排版' ? 'document' : 'figure')
 
-  it('直达过一条之后，用户切范围：留在新范围的总览，不被游标钻回那张卡片', async () => {
+  it('直达过一条之后，用户切范围：留在新范围的总览，不被游标钻回那一行', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
@@ -1739,15 +1733,14 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await pick('整份排版')
     expect(useUiStore.getState().problemScope).toBe('document')
     expect(liveDrill()).toBeNull()
-    expect(needsRows(), '总览不展开任何一支').toHaveLength(0)
+    expect(subRows(), '总览不展开任何一行').toHaveLength(0)
     expect(cardTotal()).toBe(needsTotal())
     await pick('当前图')
     expect(liveDrill()).toBeNull()
     expect(partCard('(c)')).toBeTruthy()
   })
 
-  it('单图详情里直达过一条之后，用户换分组方式：留在「按类别」的总览', async () => {
-    // 单子图的普通图没有分桶层（规则直接在顶层）——游标还指着那一条
+  it('单图详情里直达过一条之后，用户换分组方式：条目行换次序，不留着逐条清单', async () => {
     await seedThree()
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
@@ -1760,8 +1753,8 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await pick('按类别')
     expect(useUiStore.getState().problemView).toBe('category')
     expect(liveDrill()).toBeNull()
-    expect(rows(), '总览不列逐条清单').toHaveLength(0)
-    expect(container.querySelectorAll('li[data-problem-card="category"]').length).toBeGreaterThan(0)
+    expect(subRows(), '总览不列逐条清单').toHaveLength(0)
+    expect(container.querySelectorAll('li[data-problem-card="item"]').length).toBeGreaterThan(0)
   })
 
   it('面板里点过一行（游标来自面板自己）再切范围：同样回到总览', async () => {
@@ -1769,11 +1762,11 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     await click(partCard('(c)')!.querySelector(':scope > button')!)
-    await click(rows()[0])
+    await click(subRows()[0])
     expect(useUiStore.getState().problemCursor).not.toBeNull()
     await pick('整份排版')
     expect(liveDrill()).toBeNull()
-    expect(needsRows()).toHaveLength(0)
+    expect(subRows()).toHaveLength(0)
   })
 
   it('直达过一条之后，导出对话框把用户交回问题面板（openProblems）：交回的是总览', async () => {
@@ -1786,15 +1779,15 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
       openProblems({ severities: ['error'] })
     })
     expect(liveDrill()).toBeNull()
-    expect(rows(), '总览不列逐条清单').toHaveLength(0)
+    expect(subRows(), '总览不列逐条清单').toHaveLength(0)
   })
 
-  it('抽屉开着换了「当前图」（快编另一张）：退回那张图的总览，不留着上一张图的卡片冒充「都处理完了」', async () => {
+  it('抽屉开着换了「当前图」（快编另一张）：退回那张图的总览，不留着上一张图的行冒充「都处理完了」', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     await click(partCard('(a)')!.querySelector(':scope > button')!)
-    await click(rows()[0])
+    await click(subRows()[0])
     expect(useUiStore.getState().problemCursor).not.toBeNull()
     // 点过一行，定位已把 p1 设成快编中的图（它压过 elementPanelId）：换图就换这一个
     await act(async () => {
@@ -1804,9 +1797,9 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     expect(cursorBar(), '上一张图的游标不该跟过来').toBeNull()
     const onP2 = useValidationStore.getState().issues.filter((i) => i.objectRef.objectId === 'p2').length
     expect(onP2, '夹具里 p2 得有问题').toBeGreaterThan(0)
-    // p2 是拆不出子图的普通图：它的总览就是它自己的清单
+    // p2 只有一个对象的一行：行本身就是定位，不用再点开
     expect(rows()).toHaveLength(onP2)
-    // 换回组图：回到它的子图卡片层，不是刚才那张 (a)
+    // 换回组图：回到它的条目行，不是刚才那行 (a)
     await act(async () => {
       useWorkspaceStore.getState().enterFastEdit('p1')
     })
@@ -1814,41 +1807,22 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     expect(partCard('(a)')).toBeTruthy()
   })
 
-  it('离开一张图再回来（A → B → A）：用户在 A 上展开的子图、折起的规则组都回到默认，不复活（Codex #832）', async () => {
+  it('离开一张图再回来（A → B → A）：用户在 A 上展开的行回到默认，不复活（Codex #832）', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
-    const partToggle = () => partCard('(a)')!.querySelector<HTMLButtonElement>(':scope > button')!
-    const ruleToggle = () =>
-      partCard('(a)')!.querySelector<HTMLElement>('[data-issue-group] [data-issue-group-toggle]')!
-    expect(partToggle().getAttribute('aria-expanded'), '子图默认收着').toBe('false')
-    // A 上：展开 (a)，再折起它里面的规则组
-    await click(partToggle())
-    expect(partToggle().getAttribute('aria-expanded')).toBe('true')
-    await click(ruleToggle())
-    expect(ruleToggle().getAttribute('aria-expanded')).toBe('false')
-    // B 上：p2 是拆不出子图的普通图，规则组直接列着；折起它
+    const toggle = () => partCard('(a)')!.querySelector<HTMLButtonElement>(':scope > button')!
+    expect(toggle().getAttribute('aria-expanded'), '行默认收着').toBe('false')
+    await click(toggle())
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
     await act(async () => {
       useWorkspaceStore.getState().enterFastEdit('p2')
     })
-    const p2Rule = () => container.querySelector<HTMLElement>('[data-issue-group] [data-issue-group-toggle]')!
-    expect(p2Rule().getAttribute('aria-expanded')).toBe('true')
-    await click(p2Rule())
-    expect(p2Rule().getAttribute('aria-expanded')).toBe('false')
-    // 回到 A：(a) 收着（默认），不是刚才离开时的展开态
     await act(async () => {
       useWorkspaceStore.getState().enterFastEdit('p1')
     })
     expect(liveDrill()).toBeNull()
-    expect(partToggle().getAttribute('aria-expanded'), '离开过的那一支不该复活').toBe('false')
-    // 手动再展开 (a)：里面的规则组是默认的展开态，不是离开前折起的样子
-    await click(partToggle())
-    expect(ruleToggle().getAttribute('aria-expanded'), '离开过的折叠不该复活').toBe('true')
-    // 再回到 B：它的规则组同样回到默认
-    await act(async () => {
-      useWorkspaceStore.getState().enterFastEdit('p2')
-    })
-    expect(p2Rule().getAttribute('aria-expanded'), 'B 上的折叠不该复活').toBe('true')
+    expect(toggle().getAttribute('aria-expanded'), '离开过的那一行不该复活').toBe('false')
   })
 
   it('直达另一张图上的一条（定位进了那张图的快编）：进那张图，那一行是「当前」', async () => {
@@ -1866,12 +1840,12 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     expect(rows().find((r) => r.getAttribute('aria-current') === 'true')).toBeTruthy()
   })
 
-  it('离开「问题」页签期间换了项目，回来是新项目的总览，不带着上一个项目点进的卡片', async () => {
+  it('离开「问题」页签期间换了项目，回来是新项目的总览，不带着上一个项目点开的行', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     await click(partCard('(c)')!.querySelector(':scope > button')!)
-    expect(liveDrill()).toEqual({ kind: 'part', figure: 'p1', key: 'axes_3' })
+    expect(liveDrill()).toEqual({ kind: 'item', key: floorItemKey('axes_3') })
     // 切到别的页签：面板被卸载，它的 effect 看不见接下来的换项目
     await act(async () => {
       root.render(<TooltipProvider><div /></TooltipProvider>)
@@ -1881,11 +1855,11 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await act(async () => {
       root.render(<TooltipProvider><ProblemPanel /></TooltipProvider>)
     })
-    expect(rows(), '不该还在上一个项目的 (c) 里').toHaveLength(0)
+    expect(subRows(), '不该还在上一个项目的 (c) 里').toHaveLength(0)
     expect(partCard('(a)')).toBeTruthy()
   })
 
-  it('展开的那一支被等级筛选筛光：它从树上暂时消失、人不被踢回总览；取消筛选它带着展开态回来', async () => {
+  it('展开的那一行被等级筛选筛光：它从列表上暂时消失、人不被踢回总览；取消筛选它带着展开态回来', async () => {
     await seedTriptych(true)
     useUiStore.setState({ problemScope: 'document' })
     await mount(<ProblemPanel />)
@@ -1901,16 +1875,16 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await act(async () => {
       useUiStore.getState().setProblemFilter([other!.severity])
     })
-    expect(liveDrill(), '在一支里筛选不把人踢回总览').toEqual({ kind: 'part', figure: 'p1', key: 'axes_3' })
-    expect(partCard('(c)'), '筛掉的那一支不画空壳').toBeUndefined()
+    expect(liveDrill(), '在一行里筛选不把人踢回总览').toEqual({ kind: 'item', key: floorItemKey('axes_3') })
+    expect(partCard('(c)'), '筛掉的那一行不画空壳').toBeUndefined()
     await act(async () => {
       useUiStore.getState().setProblemFilter(null)
     })
     expect(partCard('(c)')!.querySelector(':scope > button')!.getAttribute('aria-expanded')).toBe('true')
-    expect(rows().length).toBeGreaterThan(0)
+    expect(subRows().length).toBeGreaterThan(0)
   })
 
-  it('卡片与游标是派生的：现场换了，读出来就是 null（不靠面板里的 effect，别处读也一样）', async () => {
+  it('点开的行与游标是派生的：现场换了，读出来就是 null（不靠面板里的 effect，别处读也一样）', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1' })
     function Probe() {
@@ -1920,9 +1894,9 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     await mount(<Probe />)
     const probe = () => container.querySelector('i')!.getAttribute('data-drill')
     await act(async () => {
-      useUiStore.getState().setProblemDrill({ kind: 'part', figure: 'p1', key: 'axes_3' }, problemContextNow())
+      useUiStore.getState().setProblemDrill({ kind: 'item', key: floorItemKey('axes_3') }, problemContextNow())
     })
-    expect(probe()).toBe('part:p1:axes_3')
+    expect(probe()).toBe(`item:${floorItemKey('axes_3')}`)
     await act(async () => {
       useWorkspaceStore.getState().enterFastEdit('p2')
     })
@@ -1957,12 +1931,12 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     }
   })
 
-  it('native 图（tavotto run）的问题不进任何批量修：子图、图头、组头、「全部修复」口径一致（#690 评审）', async () => {
+  it('native 图（tavotto run）的问题不进任何批量修：条目行、「全部修复」口径一致（#690 评审）', async () => {
     await seedTriptych(true)
     useUiStore.setState({ problemScope: 'document' })
     await mount(<ProblemPanel />)
     const fixOf = (el: Element | null | undefined) => el?.querySelector(':scope > [data-problem-trail] [data-problem-fix-count]')
-    expect(fixOf(partCard('(c)')), '对照：普通图的子图有「修复 N」').toBeTruthy()
+    expect(fixOf(partCard('(c)')), '对照：普通图的条目行有「修复 N」').toBeTruthy()
     const autofix = () => container.querySelector('[data-problem-autofix]')?.getAttribute('aria-label') ?? ''
     const before = autofix()
     try {
@@ -1972,11 +1946,9 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
           byId: { 'Fig1.pdf': { status: 'fresh', cached: true, registered: true, profile: 'native', checked: true } },
         } as never)
       })
-      expect(fixOf(partCard('(c)')), '子图不给「修复 N」').toBeFalsy()
-      expect(fixOf(container.querySelector('li[data-problem-card="figure"][data-problem-card-objects~="p1"]'))).toBeFalsy()
+      expect(fixOf(partCard('(c)')), '条目行不给「修复 N」').toBeFalsy()
       expect(autofix(), '「全部修复」的计数不含 native 图上的').not.toBe(before)
       await click(partCard('(c)')!.querySelector(':scope > button')!)
-      expect(partCard('(c)')!.querySelector('[data-issue-group-head] [data-problem-fix-count]'), '组头也不给').toBeNull()
       // 逐行按钮仍是禁用的那颗（口径与批量一致）
       expect(container.querySelectorAll('[data-fix-native-unsupported]').length).toBeGreaterThan(0)
     } finally {
@@ -1984,7 +1956,7 @@ describe('卡片层：一张组图拆成子图（2026-09-28）', () => {
     }
   })
 
-  it('外部直达仍会先换范围再钻进卡片：从「整份排版」的总览出发也落到 (c) 的那一行', async () => {
+  it('外部直达仍会先换范围再点名那一行：从「整份排版」的总览出发也落到 (c) 的那一条', async () => {
     await seedTriptych(true)
     useUiStore.setState({ elementPanelId: 'p1', problemScope: 'document' })
     await mount(<ProblemPanel />)
