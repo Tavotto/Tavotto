@@ -1915,3 +1915,50 @@ def test_annotation_rotation_and_keys_dodge_panel_keys():
     ann = next(e for e in out if e.get("role") == "text")
     # 20x10 绕中心 (50,45) 转 90° → 10x20，框 [45,35]-[55,55]
     assert ann["bbox"] == pytest.approx([0.45, 0.35, 0.1, 0.2], abs=1e-5)
+
+
+def _rect_mask(x, y, w, h):
+    nodes = [{"p": p} for p in ([0, 0], [1, 0], [1, 1], [0, 1])]
+    return {
+        "type": "path",
+        "x_mm": x,
+        "y_mm": y,
+        "w_mm": w,
+        "h_mm": h,
+        "subpaths": [{"closed": True, "nodes": nodes}],
+    }
+
+
+def test_annotations_in_clip_groups_are_intersected_with_the_mask():
+    """剪切组里的标注：完全在遮罩外的不出现，部分被裁的框裁小（与导出 `plan.clip_outline` 同一条轮廓）。"""
+    mask = _rect_mask(20, 20, 40, 40)  # 页面 100x100 mm 里的 [20,60]²
+    objects = [
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10, "clip": [mask]},  # 全在外
+        {"type": "text", "x_mm": 10, "y_mm": 30, "w_mm": 30, "h_mm": 10, "clip": [mask]},  # 部分
+        {"type": "text", "x_mm": 30, "y_mm": 30, "w_mm": 10, "h_mm": 10, "clip": [mask]},  # 全在内
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10},  # 不在剪切组：不受影响
+        {
+            "type": "arrow",
+            "x_mm": 0,
+            "y_mm": 40,
+            "w_mm": 100,
+            "h_mm": 0,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 0},
+            "clip": [mask],
+        },
+    ]
+    out = reviewshare.annotation_elements(100, 100, objects)
+    assert [e["gid"] for e in out] == ["a2", "a3", "a4", "a5"]  # 第 1 个被整个裁掉
+    by = {e["gid"]: e for e in out}
+    assert by["a2"]["bbox"] == pytest.approx([0.2, 0.3, 0.2, 0.1], abs=1e-4)  # x 从 10 裁到 20
+    assert by["a3"]["bbox"] == pytest.approx([0.3, 0.3, 0.1, 0.1], abs=1e-4)
+    assert by["a4"]["bbox"] == pytest.approx([0.7, 0.3, 0.2, 0.1], abs=1e-4)
+    (sx, sy), (ex, ey) = by["a5"]["arrow_endpoints"]
+    assert [sx, sy, ex, ey] == pytest.approx([0.2, 0.4, 0.6, 0.4], abs=1e-4)  # 线段裁到遮罩内
+
+
+def test_annotation_with_unrenderable_clip_mask_is_dropped():
+    empty = {"type": "path", "x_mm": 0, "y_mm": 0, "w_mm": 10, "h_mm": 10, "subpaths": []}
+    objs = [{"type": "text", "x_mm": 1, "y_mm": 1, "w_mm": 5, "h_mm": 5, "clip": [empty]}]
+    assert reviewshare.annotation_elements(100, 100, objs) == []

@@ -10253,7 +10253,25 @@ def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, li
         if not isinstance(seg, dict):
             raise ValueError("render_original_missing")
         long_mm = max(float(seg.get("w_mm") or 0), float(seg.get("h_mm") or 0))
-        spec = {"scope": engine_exportreq.SCOPE_ORIGINAL, "original": seg}
+        # `object_id`（标注的不透明 id）只给元素表用，不进导出请求
+        spec = {
+            "scope": engine_exportreq.SCOPE_ORIGINAL,
+            "original": {
+                **seg,
+                **(
+                    {
+                        "objects": [
+                            {k: v for k, v in o.items() if k != "object_id"}
+                            if isinstance(o, dict)
+                            else o
+                            for o in seg["objects"]
+                        ]
+                    }
+                    if isinstance(seg.get("objects"), list)
+                    else {}
+                ),
+            },
+        }
     else:
         seg = render.get("canvas")
         if not isinstance(seg, dict):
@@ -10389,7 +10407,7 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
         page = req.original.page_mm
         if page and req.original.objects:
             els += engine_reviewshare.annotation_elements(
-                page[0], page[1], list(req.original.objects), {e["gid"] for e in els}
+                page[0], page[1], seg.get("objects"), {e["gid"] for e in els}
             )
         return els, engine_reviewshare.manifest_size_mm(man)
     # 前端原样的对象（带 `object_id`）与规范化后的请求对象一一对齐；面板键（`panel_keys`）是不透明的：

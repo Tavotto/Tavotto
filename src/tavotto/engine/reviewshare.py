@@ -746,6 +746,40 @@ _ANNOTATION_ORDER_BASE = 10_000_000
 _ANNOTATION_MIN_THICK = 0.002
 
 
+def _clip_limit(o: dict, page_w_mm: float, page_h_mm: float) -> Rect | None:
+    """标注所在剪切组的可见范围（画面比例 `(x0, y0, x1, y1)`）：画面与各层蒙版轮廓外接框的交集（外 → 内全部要过）。
+    轮廓取 `rendercore.plan.clip_outline`（与导出同一条规则；曲线用控制点外接框，只会偏大不会偏小）。
+    没有蒙版 = 整个画面；任一层蒙版画不出轮廓 = 对象整个被裁掉（与 `plan._clipped` 同一条）→ `None`。"""
+    lim: Rect = (0.0, 0.0, 1.0, 1.0)
+    clips = o.get("clip")
+    if not isinstance(clips, list) or not clips:
+        return lim
+    from ..rendercore import plan
+
+    page_h_pt = page_h_mm * 72.0 / 25.4
+    for m in clips:
+        try:
+            outline = plan.clip_outline(m, page_h_pt)
+        except Exception:  # noqa: BLE001 — 蒙版读不懂：导出自己会报，这里不因它丢掉可点选的标注
+            continue
+        if outline is None:
+            return None
+        xs: list[float] = []
+        ys: list[float] = []
+        for seg in outline[0]:
+            xs += [v for v in seg[1::2]]
+            ys += [v for v in seg[2::2]]
+        if not xs:
+            return None
+        k = 25.4 / 72.0  # pt → mm；页面 y 向上 → 向下
+        x0, x1 = min(xs) * k / page_w_mm, max(xs) * k / page_w_mm
+        y0, y1 = (page_h_mm - max(ys) * k) / page_h_mm, (page_h_mm - min(ys) * k) / page_h_mm
+        lim = (max(lim[0], x0), max(lim[1], y0), min(lim[2], x1), min(lim[3], y1))
+        if lim[2] <= lim[0] or lim[3] <= lim[1]:
+            return None
+    return lim
+
+
 def _ann_point(v: object, default: float) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         return default
@@ -786,6 +820,9 @@ def annotation_elements(
             dx, dy = px - cx, py - cy
             return ((cx + dx * cos - dy * sin) / page_w_mm, (cy + dx * sin + dy * cos) / page_h_mm)
 
+        lim = _clip_limit(o, page_w_mm, page_h_mm)
+        if lim is None:
+            continue  # 被剪切组完全裁掉：画面上没有，不进元素表
         kind = o["type"]
         is_line = kind == "shape" and o.get("shape") == "line"
         word = "直线" if is_line else _ANNOTATION_NAMES[kind]
@@ -801,11 +838,21 @@ def annotation_elements(
             ends = (to_frac(x + sx * w, y + sy * h), to_frac(x + ex * w, y + ey * h))
             xs, ys = [p[0] for p in ends], [p[1] for p in ends]
             pad = _ANNOTATION_MIN_THICK / 2
-            box = _clamp_box(min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
+            box = _clamp_box(
+                max(min(xs) - pad, lim[0]),
+                max(min(ys) - pad, lim[1]),
+                min(max(xs) + pad, lim[2]),
+                min(max(ys) + pad, lim[3]),
+            )
         else:
             pts = [to_frac(px, py) for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            box = _clamp_box(min(xs), min(ys), max(xs), max(ys))
+            box = _clamp_box(
+                max(min(xs), lim[0]),
+                max(min(ys), lim[1]),
+                min(max(xs), lim[2]),
+                min(max(ys), lim[3]),
+            )
         if box is None:
             continue
         key = o.get("object_id")
@@ -823,7 +870,7 @@ def annotation_elements(
             "paint_order": _ANNOTATION_ORDER_BASE + n,
         }
         if ends is not None:
-            seg = _clip_segment(ends[0], ends[1], (0.0, 0.0, 1.0, 1.0))
+            seg = _clip_segment(ends[0], ends[1], lim)
             if seg is None:
                 continue
             item["arrow_endpoints"] = seg
