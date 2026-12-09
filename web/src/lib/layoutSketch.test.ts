@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   SKETCH_GAP_MM,
-  SKETCH_LABEL_STRIP_MM,
+  sketchLabelStrip,
   sketchLayout,
   templatesFor,
   type SketchInput,
@@ -94,14 +94,14 @@ describe('layoutSketch：期刊组图的几何', () => {
   it('行与行之间只隔一个统一间距加标签带', () => {
     const s = sketchLayout('grid22', four, W)
     const [r1, r2] = rowsOf(s.items)
-    expect(r2[0].image.y - (r1[0].image.y + r1[0].image.h)).toBeCloseTo(SKETCH_GAP_MM + SKETCH_LABEL_STRIP_MM, 6)
+    expect(r2[0].image.y - (r1[0].image.y + r1[0].image.h)).toBeCloseTo(SKETCH_GAP_MM + sketchLabelStrip(W), 6)
   })
 
   it('标签在各图左上角外侧：同一条带里、与图左缘对齐、不压图', () => {
     const s = sketchLayout('oneThree', four, W)
     for (const it of s.items) {
       expect(it.labelAt.x).toBeCloseTo(it.image.x, 6)
-      expect(it.labelAt.y + SKETCH_LABEL_STRIP_MM).toBeCloseTo(it.image.y, 6)
+      expect(it.labelAt.y + sketchLabelStrip(W)).toBeCloseTo(it.image.y, 6)
     }
   })
 

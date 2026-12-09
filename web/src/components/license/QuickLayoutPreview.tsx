@@ -6,11 +6,14 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { panelSrc } from '@/lib/api'
 import { PRO_NAME } from '@/lib/brand'
-import { SKETCH_LABEL_STRIP_MM, sketchLayout, templatesFor, type SketchTemplate } from '@/lib/layoutSketch'
+import { sketchLayout, templatesFor, type SketchTemplate } from '@/lib/layoutSketch'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, PanelObject } from '@/types/document'
 import { TitaniumStar } from './ProRailMark'
+
+/** 预览纸面最高多少 px */
+const PREVIEW_MAX_H = 400
 
 const isPanel = (o: CanvasObject): o is PanelObject => o.type === 'panel' && !o.hidden
 
@@ -51,7 +54,7 @@ export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
     ui.setSettingsOpen(false)
     ui.setProOpen(true)
   }
-  const strip = SKETCH_LABEL_STRIP_MM
+  const strip = sketch.labelStrip
 
   return (
     <div className="flex flex-col gap-3 p-1" data-quick-layout-preview>
@@ -86,11 +89,12 @@ export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
           />
           <div className="flex flex-col gap-1.5">
             {/* 预览框：灰衬底只留一圈薄边；纸面 = 栏宽，高度由内容决定，放不下时整体等比缩小 */}
-            <div className="flex max-h-72 items-center justify-center overflow-hidden rounded-md bg-canvas p-1.5">
+            <div className="flex items-center justify-center overflow-hidden rounded-md bg-canvas p-2">
               <svg
                 viewBox={`0 0 ${sketch.page.w} ${sketch.page.h}`}
-                className="max-h-full max-w-full bg-paper shadow-page"
-                style={{ aspectRatio: `${sketch.page.w} / ${sketch.page.h}`, width: '100%' }}
+                className="bg-paper shadow-page ring-1 ring-border"
+                // 宽 = 框宽；太高时按最大高度反推宽度，整体等比缩小居中（不让纸面被裁）
+                style={{ aspectRatio: `${sketch.page.w} / ${sketch.page.h}`, width: `min(100%, ${Math.round((PREVIEW_MAX_H * sketch.page.w) / sketch.page.h)}px)` }}
                 role="img"
                 aria-label={t('quickLayout.previewNote')}
                 data-quick-layout-sketch={sketch.template ?? undefined}
@@ -122,8 +126,8 @@ export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
                       {/* 子图序号：粗体无衬线、各图同一字号，在图左上角外侧的标签带里（与画布「序号」同一约定） */}
                       <text
                         x={it.labelAt.x}
-                        y={it.labelAt.y + strip * 0.78}
-                        fontSize={strip * 0.9}
+                        y={it.labelAt.y + strip * 0.8}
+                        fontSize={strip * 0.86}
                         fontWeight={700}
                         className="fill-paper-ink"
                         fontFamily="Arial, Helvetica, sans-serif"
@@ -135,15 +139,17 @@ export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
                 })}
               </svg>
             </div>
-            <p className="type-caption">{t('quickLayout.previewNote')}</p>
           </div>
         </>
       )}
-      <div className="flex items-center justify-end gap-2">
-        {tryOnce}
-        <Button variant={tryOnce ? 'secondary' : 'primary'} size="md" onClick={learn} data-quick-layout-learn>
-          {t('quickLayout.learnPro', { pro: PRO_NAME })}
-        </Button>
+      <div className="flex items-center justify-between gap-3">
+        <p className="type-caption min-w-0">{sketch.items.length > 0 ? t('quickLayout.previewNote') : null}</p>
+        <div className="flex shrink-0 items-center gap-2">
+          {tryOnce}
+          <Button variant={tryOnce ? 'secondary' : 'primary'} size="md" onClick={learn} data-quick-layout-learn>
+            {t('quickLayout.learnPro', { pro: PRO_NAME })}
+          </Button>
+        </div>
       </div>
     </div>
   )

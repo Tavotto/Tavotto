@@ -14,8 +14,11 @@ export type SketchTemplate = 'side' | 'stack' | 'row3' | 'oneTwo' | 'grid22' | '
 export const SKETCH_MAX_ITEMS = 4
 /** 图间距（mm，示意坐标就是栏宽毫米） */
 export const SKETCH_GAP_MM = 2
-/** 每张图上方放子图序号的标签带高度（mm）；序号字号 = 带高 × 0.9 左右，各图统一 */
-export const SKETCH_LABEL_STRIP_MM = 3.6
+/**
+ * 每张图上方放子图序号的标签带高度（mm）：随栏宽走（栏宽的 4.7%，85 mm 单栏约 4 mm），各图统一；
+ * 示意缩小后序号仍读得清，单栏 / 双栏预览里序号的屏幕大小相近
+ */
+export const sketchLabelStrip = (width: number): number => Math.max(0.047 * width, 1)
 
 /** 按图数给的模板（2 张两种、3 张两种、4 张三种）；少于 2 张没有示意 */
 export function templatesFor(count: number): readonly SketchTemplate[] {
@@ -54,6 +57,8 @@ export interface LayoutSketch {
   page: { w: number; h: number }
   /** 实际采用的模板（传入的模板与图数不符时退回该图数的第一个） */
   template: SketchTemplate | null
+  /** 标签带高度（mm）；序号字号取它的约 0.86 倍 */
+  labelStrip: number
   items: SketchItem[]
 }
 
@@ -70,11 +75,11 @@ export function sketchLayout(
 ): LayoutSketch {
   const list = inputs.slice(0, SKETCH_MAX_ITEMS)
   const allowed = templatesFor(list.length)
-  if (!allowed.length || !(width > 0)) return { page: { w: Math.max(width, 0), h: 0 }, template: null, items: [] }
+  if (!allowed.length || !(width > 0)) return { page: { w: Math.max(width, 0), h: 0 }, template: null, labelStrip: sketchLabelStrip(width), items: [] }
   const tpl = allowed.includes(template) ? template : allowed[0]
   const W = width
   const g = SKETCH_GAP_MM
-  const s = SKETCH_LABEL_STRIP_MM
+  const s = sketchLabelStrip(W)
   const items: SketchItem[] = []
 
   const put = (idx: number, x: number, y: number, w: number, h: number) => {
@@ -123,5 +128,5 @@ export function sketchLayout(
     default: // side / row3 / row4：一行排完
       y += row(all, y)
   }
-  return { page: { w: W, h: y }, template: tpl, items }
+  return { page: { w: W, h: y }, template: tpl, labelStrip: s, items }
 }
