@@ -2037,13 +2037,24 @@ def _check_canvas_text_over_figure(spec: dict, sink: _Sink) -> None:
                 w, h = _overlap_mm(r, box)
                 if w < CANVAS_TEXT_MIN_OVERLAP_MM or h < CANVAS_TEXT_MIN_OVERLAP_MM:
                     continue
+                # `_Sink` 把 gids 与 object_ids[0] 配对（与 web `Sink.record` 同源）：图内文字（有 gid）
+                # 必须与面板成一条命中，画布文字（没有 gid）另成一条，两条都能在问题面板里点开定位（Codex #2709 P2）
+                text = f"画布文字压住了图内文字 {w:.1f} × {h:.1f} mm"
+                message = ("canvasTextOverFigureText", {"w": f"{w:.1f}", "h": f"{h:.1f}"})
                 sink.add(
                     "canvas-text-over-figure-text",
-                    f"画布文字压住了图内文字 {w:.1f} × {h:.1f} mm",
-                    message=("canvasTextOverFigureText", {"w": f"{w:.1f}", "h": f"{h:.1f}"}),
-                    object_ids=[tid, pid],
+                    text,
+                    message=message,
+                    object_ids=[pid],
                     gids=[gid],
                     detail={"overlap_mm2": _r2(w * h), "against": pid},
+                    worse=w * h,
+                )
+                sink.add(
+                    "canvas-text-over-figure-text",
+                    text,
+                    message=message,
+                    object_ids=[tid],
                     worse=w * h,
                 )
 

@@ -38,6 +38,17 @@ describe('画布文字压住图内文字', () => {
     expect(ids(panel(), label(3, 20)).ids).not.toContain('canvas-text-over-figure-text')
   })
 
+  it('命中分两条：图内文字 = 面板 id + gid（点问题能进图内编辑定位），画布文字只带自己的 id（Codex #2709 P2）', () => {
+    const { spec } = ids(panel(), label(3, 29))
+    const issue = runSpec(spec, profile).find((i) => i.id === 'canvas-text-over-figure-text')!
+    const hits = issue.occurrences.map((o) => ({ objectId: o.objectId, gid: o.gid }))
+    expect(hits).toContainEqual({ objectId: 'p1', gid: 'axes_0.yticks.label_0' })
+    expect(hits).toContainEqual({ objectId: 't1', gid: null })
+    // 带 gid 的命中必须落在面板上：`focusObject` 只允许对面板（且有脚本）按 gid 定位，落在文字上就是 not_editable
+    for (const o of issue.occurrences) if (o.gid) expect(o.objectId).toBe('p1')
+    expect(issue.objectIds.sort()).toEqual(['p1', 't1'])
+  })
+
   it('裁剪过的面板：整图矩形随 figure_rect_mm 写进 spec，被裁掉那半边的字不算', () => {
     // 可见的是右半张图（x 0..40），整图 x -40..40；刻度标签在整图的 x 0.05..0.15 → 页面 -36..-28：被裁掉
     const p = panel({ w: 40, crop: { x: 0.5, y: 0, w: 0.5, h: 1 } } as Partial<PanelObject>)

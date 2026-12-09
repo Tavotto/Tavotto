@@ -1825,12 +1825,16 @@ function checkCanvasTextOverFigure(spec: PreflightSpec, sink: Sink): void {
       for (const { gid, box } of boxes) {
         const [w, h] = overlapMm(t.r, box)
         if (w < CANVAS_TEXT_MIN_OVERLAP_MM || h < CANVAS_TEXT_MIN_OVERLAP_MM) continue
-        sink.add('canvas-text-over-figure-text', pf('canvasTextOverFigureText', { w: pyFixed(w, 1), h: pyFixed(h, 1) }), {
-          objectIds: [t.id, panel.id],
+        // `Sink.record` 把 gids 与 objectIds[0] 配对，所以图内文字（有 gid）必须与**面板**成一条命中、
+        // 画布文字（没有 gid）另成一条：两条都能在问题面板里点开、分别定位到各自的那一段（Codex #2709 P2）
+        const message = pf('canvasTextOverFigureText', { w: pyFixed(w, 1), h: pyFixed(h, 1) })
+        sink.add('canvas-text-over-figure-text', message, {
+          objectIds: [panel.id],
           gids: [gid],
           detail: { overlap_mm2: r2(w * h), against: panel.id },
           worse: w * h,
         })
+        sink.add('canvas-text-over-figure-text', message, { objectIds: [t.id], worse: w * h })
       }
     }
   }
