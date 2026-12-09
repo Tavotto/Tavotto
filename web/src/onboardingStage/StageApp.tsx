@@ -724,7 +724,6 @@ function ProgressReporter({ live, copy }: { live: StageLiveState; copy: string |
   return null
 }
 
-/** 示例副本里那张图（舞台只有一张） */
 /**
  * 换图源之后重报「落定」：等换源这一拍的渲染提交（两帧）、把钉住的那一帧同步摆到原图此刻的外框上，再隔一帧报。
  * 兜底：`RESETTLE_MAX_MS` 内一定会报（宁可早露出，也不让外层一直遮着；外层自己另有 `SWAP_MAX_MS` 上限）
@@ -747,6 +746,7 @@ function resettleAfterSwap(moment: Moment): void {
   )
 }
 
+/** 示例副本里那张图（舞台只有一张） */
 function stagePanel(): PanelObject | null {
   return useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel') ?? null
 }
