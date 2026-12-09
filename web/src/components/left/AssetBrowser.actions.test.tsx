@@ -27,6 +27,10 @@ vi.mock('@/store/workspace', async (importOriginal) => ({
   openFastEdit: vi.fn(() => 'editing'),
   addFigureToLayout: vi.fn(() => 'added'),
 }))
+vi.mock('@/lib/runScriptEntry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/runScriptEntry')>()),
+  runScriptFromEntry: vi.fn(),
+}))
 
 import type { CapturedFigureDescriptor, PanelInfo, RuntimeAssetInfo } from '@/lib/api'
 import { AssetBrowser } from '@/components/left/AssetBrowser'
@@ -38,6 +42,7 @@ import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
+import { runScriptFromEntry } from '@/lib/runScriptEntry'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -52,6 +57,7 @@ globalThis.ResizeObserver ??= class {
 
 const mockOpen = vi.mocked(openFastEdit)
 const mockAdd = vi.mocked(addFigureToLayout)
+const mockRun = vi.mocked(runScriptFromEntry)
 
 const panel = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
   id,
@@ -164,6 +170,7 @@ beforeEach(() => {
   useUiStore.setState({ status: null })
   mockOpen.mockClear()
   mockAdd.mockClear()
+  mockRun.mockClear()
 })
 
 afterEach(unmount)
@@ -306,6 +313,18 @@ describe('运行时图卡', () => {
     expect(mockAdd).not.toHaveBeenCalled()
     await rightClick(card)
     expect(menuItems()).toEqual(['运行并发现图'])
+  })
+
+  it('没跑过的：点按占位区中央的 ▶ 与右上角「运行」同一动作（不只是选中）', async () => {
+    useRuntimeAssetStore.setState({
+      assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+    })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    const placeholder = card.querySelector<HTMLElement>('[data-card-run-placeholder]')!
+    expect(placeholder).not.toBeNull()
+    await act(async () => placeholder.click())
+    expect(mockRun).toHaveBeenCalledWith('fig.py')
   })
 })
 
