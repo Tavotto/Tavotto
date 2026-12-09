@@ -68,6 +68,8 @@ describe('舞台 → 外层', () => {
   it('形状校验：未知种类、坏矩形、坏时刻、坏进展一律丢', () => {
     expect(isStageMessage({ type: 'tavotto-stage-ready' })).toBe(true)
     expect(isStageMessage({ type: STAGE_SETTLED, moment: 'J' })).toBe(true)
+    expect(isStageMessage({ type: STAGE_SETTLED, moment: 'J', settled: false })).toBe(true)
+    expect(isStageMessage({ type: STAGE_SETTLED, moment: 'J', settled: 'no' })).toBe(false)
     expect(isStageMessage({ type: STAGE_SETTLED, moment: 'K' })).toBe(false)
     expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(true)
     expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3 } } })).toBe(false)

@@ -164,7 +164,12 @@ export function StageFrame({
       if (!d) return
       if (diag.current.firstAt == null) diag.current.firstAt = Date.now()
       if (d.type === STAGE_READY) setReady(true)
-      else if (d.type === STAGE_SETTLED) settled.current = d.moment
+      else if (d.type === STAGE_SETTLED) {
+        // 舞台收回落定（刚换了图源，钉住那一帧还没摆好）：此前报的不算数，等它重新报
+        if (d.settled === false) {
+          if (settled.current === d.moment) settled.current = null
+        } else settled.current = d.moment
+      }
       else if (d.type === STAGE_RECTS) {
         const q = quantizeBox(d.rects.dialog)
         setDialogRect((prev) => (q && prev && prev.x === q.x && prev.y === q.y && prev.w === q.w && prev.h === q.h ? prev : q))

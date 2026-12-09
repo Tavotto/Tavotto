@@ -19,7 +19,7 @@ import { applyLocale, currentLocale } from '@/i18n'
 import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
-import { holdFigure } from './figureHold'
+import { holdFigure, replaceFigureHolds } from './figureHold'
 import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
 import { frameWhenSettled, holdFraming, regionOf } from './framing'
@@ -258,6 +258,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const liveCopy = useRef<string | null>(null)
   // 换图源时钉住的那一帧（`figureHold.ts`）：撤销函数；舞台卸载时一并撤
   const holdRelease = useRef<(() => void) | null>(null)
+  // 最新的一刻（异步回调里读）
+  const momentRef = useRef(cmd.moment)
+  momentRef.current = cmd.moment
   useEffect(() => () => holdRelease.current?.(), [])
   const [copyId, setCopyId] = useState<string | null>(null)
   const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
@@ -350,9 +353,14 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         // 换成副本的真引擎：副本的图画出来之前，画布上留着快照里那一张（不露「双击即可编辑」的占位）
         holdRelease.current?.()
         holdRelease.current = holdFigure(stagePanel()?.id, () => stagePanel()?.id)
+        // 换图源这一拍舞台在慢机器上会被占住几百毫秒（Windows 打包版 WebKit：钉住那一帧到摆好之间已经露出，头几帧是旧外框，#2712）：
+        // 先收回外层此前收到的落定，等换源这一拍的活做完、钉住那一帧摆到新外框上，再重报一次，外层才露出
+        const settledMoment = momentRef.current
+        postToParent({ type: STAGE_SETTLED, moment: settledMoment, settled: false })
         useProjectStore.setState({ project: project as never, phase: 'open' })
         restoreTransport = setEngineTransport(null)
         setLiveState('ready')
+        resettleAfterSwap(settledMoment)
       })
       .catch(() => {
         live.arming = false
@@ -717,6 +725,28 @@ function ProgressReporter({ live, copy }: { live: StageLiveState; copy: string |
 }
 
 /** 示例副本里那张图（舞台只有一张） */
+/**
+ * 换图源之后重报「落定」：等换源这一拍的渲染提交（两帧）、把钉住的那一帧同步摆到原图此刻的外框上，再隔一帧报。
+ * 兜底：`RESETTLE_MAX_MS` 内一定会报（宁可早露出，也不让外层一直遮着；外层自己另有 `SWAP_MAX_MS` 上限）
+ */
+export const RESETTLE_MAX_MS = 1200
+function resettleAfterSwap(moment: Moment): void {
+  let done = false
+  const post = () => {
+    if (done) return
+    done = true
+    replaceFigureHolds()
+    postToParent({ type: STAGE_SETTLED, moment })
+  }
+  window.setTimeout(post, RESETTLE_MAX_MS)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      replaceFigureHolds()
+      requestAnimationFrame(post)
+    }),
+  )
+}
+
 function stagePanel(): PanelObject | null {
   return useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel') ?? null
 }
