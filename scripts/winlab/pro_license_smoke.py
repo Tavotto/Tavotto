@@ -440,7 +440,7 @@ def _plan_check(api: Api, figures: Path, data: Path, checks: list) -> None:
         "quick_layout_plan",
         ok and shaped and before == after,
         http=status,
-        ok=ok,
+        response_ok=ok,
         code=str((out or {}).get("code", ""))[:32] if isinstance(out, dict) else "",
         panels=len(placed) if isinstance(placed, list) else 0,
         project_files_unchanged=before == after,

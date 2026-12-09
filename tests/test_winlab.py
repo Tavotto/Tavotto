@@ -5585,3 +5585,18 @@ def test_pro_license_driver_cleans_license_copies_even_when_the_sidecar_never_st
     assert got["result"] == "failed"
     assert any(c["check"] == "cleaned" and c["result"] == "passed" for c in got["checks"])
     assert not src.exists() and not (tmp_path / "work" / "授权 验收").exists()
+
+
+def test_pro_license_smoke_check_calls_never_repeat_the_ok_parameter():
+    """`_check(checks, name, ok, **facts)`：事实名再叫 `ok` 会 TypeError，驱动在记下排版结果前就退出（#2686 Codex）。"""
+    import ast
+
+    tree = ast.parse((WINLAB / "pro_license_smoke.py").read_text(encoding="utf-8"))
+    calls = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_check"
+    ]
+    assert calls
+    for c in calls:
+        assert "ok" not in {k.arg for k in c.keywords}, ast.unparse(c)[:120]
