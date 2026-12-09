@@ -711,16 +711,10 @@ def _adopt(project: Path) -> None:
 
 
 def _in_place_venv(project: Path) -> None:
-    # 仍复用公共夹具的宿主科学栈与 Tavotto 遮蔽，但不处理机器基站的任意 .pth。
-    # 本组量的是明确缺失的表外名；基站的未建模钩子会正确阻止该安装前提成立。
+    # 复用公共夹具的宿主科学栈与 Tavotto 遮蔽。夹具建的 venv 本就不带
+    # `--system-site-packages`（#1935），不会执行机器基站的任意 .pth 启动钩子——
+    # 本组量的是明确缺失的表外名；基站的未建模钩子会正确阻止该安装前提成立，所以不能让它们进来。
     venv = real_venv(project)
-    config = venv / "pyvenv.cfg"
-    original = config.read_text(encoding="utf-8")
-    inherited = "include-system-site-packages = true"
-    assert inherited in original
-    config.write_text(
-        original.replace(inherited, "include-system-site-packages = false"), encoding="utf-8"
-    )
     verify_venv(venv, engine_pool.find_worker_python())
 
 
