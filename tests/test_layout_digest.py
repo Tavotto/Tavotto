@@ -300,9 +300,10 @@ def test_validate_drops_a_bad_intent_whole_and_keeps_the_rest():
     }
     out = la.validate(good, refs)
     assert out["layout_intent"]["order"] == ["P3", "P1", "P2"] and "intent_dropped" not in out
-    # 带选择题时目的还没问清：不收意图
+    # 选择题与合规意图同时出现：以意图为准、丢掉选择题（ADR 0235 2026-12-09 修订（二），用户拍板「直接排」）
     asking = {**good, "choices": [{"question": "先讲什么？", "options": ["结果", "方法"]}]}
-    assert la.validate(asking, refs)["layout_intent"] is None
+    kept = la.validate(asking, refs)
+    assert kept["layout_intent"]["order"] == ["P3", "P1", "P2"] and not kept.get("choices")
 
 
 def test_the_story_prompt_cites_only_guidance_that_exists_and_asks_for_intent_not_coordinates():
