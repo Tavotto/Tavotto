@@ -101,6 +101,23 @@ describe('addSubLabels 全部候选都不合格', () => {
   })
 })
 
+describe('addSubLabels 障碍', () => {
+  it('旋转过的文字框按旋转后的可见范围当障碍，序号不与它相交', () => {
+    seed(panel('p1', 100, 40))
+    withInk('p1', [0.1, 0.1, 0.98, 0.97])
+    // 一条 40×4 的文字，中心在 (111, 30)，转 90° 后可见范围是 4 宽 × 40 高（x 109..113、y 10..50），
+    // 未旋转的盒（x 91..131、y 28..32）碰不到内容上方的序号位置，转过去才碰得到
+    s().commit(literal('旋转的文字'), (d) => {
+      d.objects.push({ id: 'rot', type: 'text', text: 'note', x: 91, y: 28, w: 40, h: 4, rotationDeg: 90 } as TextObject)
+    })
+    addSubLabels()
+    const label = texts().find((t) => t.id !== 'rot')!
+    const r = { x: 109, y: 10, w: 4, h: 40 }
+    const hit = label.x < r.x + r.w && label.x + 6.3 > r.x && label.y < r.y + r.h && label.y + 4.2 > r.y
+    expect(hit).toBe(false)
+  })
+})
+
 describe('addSubLabels 重复点按', () => {
   it('不叠加：第二次点按先移除旧序号，数量不变；别的文字不动', () => {
     seed(panel('p1', 100, 40), panel('p2', 10, 40))

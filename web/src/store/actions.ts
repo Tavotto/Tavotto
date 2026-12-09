@@ -447,7 +447,8 @@ export function addSubLabels() {
     o.type === 'text' && isSubLabel(o) && !o.hidden && nearAnyPanel(o, panels)
   const others = doc()
     .objects.filter((o) => o.type !== 'panel' && !o.hidden && !isStale(o))
-    .map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h }))
+    // 旋转过的文字 / 形状 / 箭头：x/y/w/h 是未旋转的盒，障碍要取旋转后的可见范围
+    .map((o) => visualBounds(o))
   const sizePt = canvasTextDefaults().sizePt
   const places = placeSubLabels({
     panels: panels.map((panel) => ({ panel, manifest: exactPanelManifest(render, panel) })),
