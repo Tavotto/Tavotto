@@ -21,6 +21,14 @@ export default interface Resources {
           "right": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。",
           "top": "实际版面为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。"
         },
+        "outcome": {
+          "busy": "当前已有排版任务正在进行，请稍候再试。",
+          "choices": "请从以下选项中选择一种排列方式，确认后将按所选方式完成排版。",
+          "edit": "本次请求已作为图内容修改处理，版面保持不变。",
+          "failed": "排版未能完成，请稍后重试。",
+          "notLicensed": "排版功能需开通 {{pro}}，本次仅提供排版建议。",
+          "unchanged": "排版已完成，各图的位置与大小均与原先一致。"
+        },
         "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。"
       },
       "card": {

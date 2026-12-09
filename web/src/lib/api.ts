@@ -5153,6 +5153,8 @@ export interface LayoutArrangeResult {
   /** 超出上限没出卡的图数；0 = 没超 */
   over_limit: number
   unhandled: { reason: string }[]
+  /** 排版意图不合规被整份丢弃时的原因码（闭集，不回显模型原文） */
+  intent_dropped?: string
   refs: Record<string, string>
 }
 
