@@ -11,7 +11,8 @@
 import { create } from 'zustand'
 import type { PanelObject } from '@/types/document'
 import { addSubLabels } from './actions'
-import { useDocumentStore } from './documentStore'
+import { useDocumentStore, whenDocumentReady, writesBlocked } from './documentStore'
+import { currentProjectId } from '@/lib/session'
 import { contextNow, resizable, sameContext } from './quickLayoutActions'
 import { requestRender } from './renderScheduler'
 import { exactPanelManifest, useRenderStore } from './renderStore'
@@ -22,7 +23,8 @@ export const SUB_LABEL_SETTLE_MS = 15_000
 
 export const useSubLabelStore = create<{ busy: boolean }>(() => ({ busy: false }))
 
-export type SubLabelOutcome = 'added' | 'busy' | 'stale'
+/** `blocked`：文档还在恢复 / 另一个窗口占着编辑权，等了一阵仍写不进去（界面已按各自的门说过原因，不会是静默的） */
+export type SubLabelOutcome = 'added' | 'busy' | 'stale' | 'blocked'
 
 const panelsNow = (): PanelObject[] =>
   useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel')
@@ -30,6 +32,29 @@ const panelsNow = (): PanelObject[] =>
 export async function addSubLabelsWhenReady(): Promise<SubLabelOutcome> {
   if (useSubLabelStore.getState().busy) return 'busy'
   finishActiveGesture()
+  // 刚加图 / 刚切项目时文档可能还在恢复（占位文档不许写）：先等它落定，别让这一下点按被静默吞掉。
+  // 等待期间按钮忙碌；门一直不开（等用户裁决 / 另一个窗口占着）就如实回 `blocked`，由写入口那一道门说原因
+  if (writesBlocked(false)) {
+    useSubLabelStore.setState({ busy: true })
+    let verdict: Awaited<ReturnType<typeof whenDocumentReady>>
+    try {
+      verdict = await whenDocumentReady(currentProjectId(), { timeoutMs: SUB_LABEL_SETTLE_MS })
+    } finally {
+      useSubLabelStore.setState({ busy: false })
+    }
+    if (verdict !== 'ready') return 'stale'
+    if (writesBlocked()) return 'blocked'
+  }
+  // 等图出第一张图期间同一份文档被重新载入（项目文件落地，loadSeq 前进、文档 / 画布没换）：对着新载入的那份重来一次，
+  // 而不是静默放弃——用户在加图之后立刻点，正好会撞上这次重载
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const outcome = await settleThenPlace()
+    if (outcome !== 'reloaded') return outcome
+  }
+  return 'stale'
+}
+
+async function settleThenPlace(): Promise<SubLabelOutcome | 'reloaded'> {
   const ctx = contextNow()
   const ready = (id: string) => {
     const cur = useDocumentStore.getState().doc.objects.find((o) => o.id === id)
@@ -57,9 +82,11 @@ export async function addSubLabelsWhenReady(): Promise<SubLabelOutcome> {
     } finally {
       useSubLabelStore.setState({ busy: false })
     }
-    // 等待期间切了文档 / 画布 / 项目：放弃
-    if (!sameContext(ctx)) return 'stale'
+    if (!sameContext(ctx)) {
+      const now = contextNow()
+      // 文档 / 画布没换、只是被重新载入：重来；换了文档 / 画布 / 项目：放弃，不对新活动的那份做任何事
+      return now.documentId === ctx.documentId && now.canvasId === ctx.canvasId ? 'reloaded' : 'stale'
+    }
   }
-  addSubLabels()
-  return 'added'
+  return addSubLabels() ? 'added' : 'blocked'
 }

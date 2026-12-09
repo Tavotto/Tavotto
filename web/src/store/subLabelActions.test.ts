@@ -19,7 +19,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 }))
 
 import { addSubLabelsWhenReady, useSubLabelStore } from './subLabelActions'
-import { useDocumentStore } from './documentStore'
+import { beginRestore, releaseRestoreGate, useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { useSelectionStore } from './selectionStore'
 import { registerGesture } from './gestureCoordinator'
@@ -91,6 +91,30 @@ describe('addSubLabelsWhenReady', () => {
     expect(await run).toBe('stale')
     expect(texts()).toHaveLength(0)
     expect(useSubLabelStore.getState().busy).toBe(false)
+  })
+
+  it('文档还在恢复（占位文档不许写）时点按：等门开了再落位，不静默吞掉', async () => {
+    seed(panel('p1', 100, 40))
+    arrive('p1')
+    beginRestore(null)
+    const run = addSubLabelsWhenReady()
+    await Promise.resolve()
+    expect(useSubLabelStore.getState().busy).toBe(true)
+    expect(texts()).toHaveLength(0)
+    releaseRestoreGate()
+    expect(await run).toBe('added')
+    expect(texts()).toHaveLength(1)
+    expect(useSubLabelStore.getState().busy).toBe(false)
+  })
+
+  it('等出图期间同一份文档被重新载入（文档 / 画布没换）：对新载入的那份重来，不静默放弃', async () => {
+    seed(panel('p1', 100, 40))
+    const run = addSubLabelsWhenReady()
+    await Promise.resolve()
+    useDocumentStore.setState({ loadSeq: s().loadSeq + 1 })
+    arrive('p1')
+    expect(await run).toBe('added')
+    expect(texts()).toHaveLength(1)
   })
 
   it('位图永远没有 manifest：不请求渲染、不等待，直接走兜底', async () => {
