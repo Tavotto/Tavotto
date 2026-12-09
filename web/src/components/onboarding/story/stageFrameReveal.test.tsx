@@ -109,7 +109,7 @@ describe.each([
     const win = () => host.querySelector<HTMLElement>('[data-story-window]')!
     expect(win().dataset.revealBy).toBe('settled')
     expect(Number(win().dataset.revealMs)).toBeGreaterThanOrEqual(200)
-    expect(win().dataset.stageFirstMs).toBeDefined()
+    expect(Number(win().dataset.stageFirstMs)).toBeGreaterThanOrEqual(0) // 换组起点之后第一次报到，不再是换组前那条 READY 的负数（issue #2712）
   })
 
   it('诊断属性：舞台一直不报这一刻的落定 → 到 SWAP_MAX_MS 兜底露出，data-reveal-by=cap', () => {
