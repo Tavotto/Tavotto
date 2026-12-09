@@ -31,7 +31,7 @@ from typing import Any
 PT_TO_MM = 25.4 / 72.0
 
 #: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
-from .vectorgeom import AMBIGUOUS  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
+from .vectorgeom import AMBIGUOUS, rotated_box  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
 
 #: 方位点 → 框内比例（x 向右、y 向下）
 POINTS = {
@@ -810,7 +810,8 @@ def solve(
                 records = []
             else:
                 raise SceneError("bad_item", name, "kind")
-            ctx.items[name] = (obj["x"], obj["y"], obj["w"], obj["h"])
+            # 同批登记旋转后的外接框：与后续批次（`canvas_name_table` 用 `rotated_box`）同一口径，锚在旋转形状边上不差一截
+            ctx.items[name] = rotated_box(obj)
             objects.append(obj)
             if records is not None:
                 anchors += records

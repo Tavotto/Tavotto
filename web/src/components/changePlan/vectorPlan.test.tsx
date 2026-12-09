@@ -434,20 +434,20 @@ it('模型什么都改不了：空方案卡，没能照做的各一行，码翻�
   expect(q('[data-change-plan-run-script]')).toBeNull()
 })
 
-it('模型一条能画的都没有、也没写原因：卡上一句话说清是助手没给出内容，不是用户的指令不行', async () => {
+it('模型一条能画的都没有、也没写原因：卡上一句话说清没有生成内容、画布不变', async () => {
   const key = await runToReady({ ok: true, errors: [], objects: [], deleted: [], echo: [], changes: [], ops: [], unhandled: [] })
   render(<Live k={key} />)
   const card = q('[data-change-plan-card]')!
   expect(card.dataset.changePlanCode).toBe('change_plan_empty')
-  expect(card.textContent).toContain('助手没有给出可以画到画布上的内容，也没有说明原因，画布没有改动')
+  expect(card.textContent).toContain('未能生成可添加到画布的内容，画布保持不变，您可补充描述后重试。')
   expect(qa('[data-change-plan-unhandled]')).toHaveLength(0)
 })
 
-it('某一条没有原因文字：说助手没说明原因，不说成「写法不对」', async () => {
+it('某一条没有原因文字：说此项暂无法完成，不说成「写法不对」', async () => {
   const key = await runToReady({ ok: true, errors: [], objects: [], deleted: [], echo: [], changes: [], ops: [], unhandled: [{ reason: '' }] })
   render(<Live k={key} />)
   const rows = qa('[data-change-plan-unhandled]').map((x) => x.textContent)
-  expect(rows).toEqual([expect.stringContaining('助手没有说明这一条为什么做不了')])
+  expect(rows).toEqual([expect.stringContaining('此项暂无法完成，画布未作改动。')])
   expect(rows[0]).not.toContain('写法不对')
 })
 

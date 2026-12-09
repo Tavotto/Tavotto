@@ -279,3 +279,41 @@ def test_model_nulls_for_absent_optional_keys_are_ignored():
         _canvas(), [{"op": "add", "frame": None, "items": ops["ops"][0]["items"]}]
     )
     assert not strict["ok"] and strict["errors"][0]["code"] == "bad_op"
+
+
+def test_rotated_shape_anchors_agree_between_one_batch_and_two():
+    """Codex P1：同批里的旋转形状，别的条目锚在它边上用的是旋转后的外接框（与分两批、锚到画布已有对象同一口径）。"""
+    rect = {
+        "kind": "shape",
+        "name": "bar",
+        "shape": "rect",
+        "at": _at(30, 30),
+        "size_mm": [20, 4],
+        "rotationDeg": 90,
+        "fill": "#DE2910",
+    }
+    arrow = {
+        "kind": "arrow",
+        "name": "pt",
+        "from": {"anchor": {"item": {"name": "bar", "point": "e"}}, "offset_mm": [6, 0]},
+        "to": {"anchor": {"item": {"name": "bar", "point": "e"}}},
+    }
+    one = ve.propose_memory(_canvas(), [{"op": "add", "items": [rect, arrow]}])
+    assert one["ok"], one
+    first = ve.propose_memory(_canvas(), [{"op": "add", "items": [rect]}])
+    shown = {
+        **next(o for o in first["changed"] if o["type"] == "shape"),
+        "name": "bar",
+    }  # 落地后按显示名引用
+    canvas2 = _canvas()
+    canvas2["objects"] = [*canvas2["objects"], shown]
+    two = ve.propose_memory(canvas2, [{"op": "add", "items": [arrow]}])
+    assert two["ok"], two
+    tip = lambda r: next(o for o in r["changed"] if o["type"] == "arrow")  # noqa: E731
+    a1, a2 = tip(one), tip(two)
+    assert (a1["x"], a1["y"], a1["w"], a1["h"]) == pytest.approx(
+        (a2["x"], a2["y"], a2["w"], a2["h"]), abs=1e-6
+    )
+    # 旋转 90° 后 20×4 变成 4×20：e 点在中心右边 2 mm（不是未旋转时的 10 mm）
+    cx = shown["x"] + shown["w"] / 2
+    assert a1["x"] + a1["w"] >= cx + 2 - 1e-6 and a1["x"] <= cx + 2 + 6 + 1e-6
