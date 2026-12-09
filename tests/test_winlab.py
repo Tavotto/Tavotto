@@ -5397,6 +5397,25 @@ def _load_pro_license_smoke():
     return mod
 
 
+def test_pro_license_smoke_component_images_match_through_aliased_data_path(tmp_path):
+    """数据目录以别名（8.3 短路径的同类：符号链接）给出、进程映像是真实路径时仍要认出；同前缀的兄弟目录不算。"""
+    mod = _load_pro_license_smoke()
+    real = tmp_path / "real-data"
+    exe = real / "pro" / "1.0.0" / "tavotto-pro" / "tavotto-pro.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    sibling = tmp_path / "real-data2" / "tavotto-pro.exe"
+    sibling.parent.mkdir()
+    sibling.write_bytes(b"")
+    alias = tmp_path / "alias-data"
+    try:
+        alias.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink unavailable")
+    got = mod._images_under([str(exe), str(sibling), "", "  "], alias)
+    assert got == [str(exe)]
+
+
 def test_pro_license_smoke_args_are_a_closed_set():
     t = A.TASKS["pro-license-smoke"]
     assert t.modes == ("copy", "seed-refresh") and t.networks == ("direct",)

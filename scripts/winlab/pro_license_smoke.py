@@ -160,8 +160,28 @@ def _component_images(data: Path) -> list[str] | None:
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
-    root = str(data).lower()
-    return [ln.strip() for ln in out.splitlines() if ln.strip().lower().startswith(root)]
+    return _images_under(out.splitlines(), data)
+
+
+def _canon_path(p: str | Path) -> str:
+    """长路径 + 解符号链接 + 大小写 / 分隔符归一：`C:\\Users\\TAVOTT~1\\...` 与长路径要比得上。"""
+    text = str(p)
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(32768)
+            if ctypes.windll.kernel32.GetLongPathNameW(text, buf, len(buf)):  # type: ignore[attr-defined]
+                text = buf.value
+        except (OSError, AttributeError):
+            pass
+    return os.path.normcase(os.path.realpath(text))
+
+
+def _images_under(lines: list[str], data: Path) -> list[str]:
+    """`lines` 里落在 `data` 目录之下的映像路径（两边先规范化，按目录边界比，不是裸前缀）。"""
+    root = _canon_path(data).rstrip("\\/") + os.sep
+    return [ln.strip() for ln in lines if ln.strip() and _canon_path(ln.strip()).startswith(root)]
 
 
 def _bootstrap_token(repo: Path, data: Path, checks: list) -> bool:
