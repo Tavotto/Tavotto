@@ -195,7 +195,7 @@ export function StageFrame({
   const timers = useRef<number[]>([])
   // 舞台最近一次报「这一刻已放好」的那一刻（换视口时等它再淡入）
   const settled = useRef<Moment | null>(null)
-  // 诊断（只写进 DOM 属性、不影响行为、不发遥测）：这次露出是舞台报了落定还是兜底到点；换组起点到露出多少毫秒；舞台第一次报到（相对换组起点，负数 = 换组前就报过）
+  // 诊断（只写进 DOM 属性、不影响行为、不发遥测）：这次露出是舞台报了落定还是兜底到点；换组起点到露出多少毫秒；换组起点之后舞台第一次报到的时间（相对换组起点，不会是负数）
   const diag = useRef<{ start: number | null; by: 'settled' | 'cap' | null; revealMs: number | null; firstAt: number | null }>({ start: null, by: null, revealMs: null, firstAt: null })
   const markReveal = (by: 'settled' | 'cap') => {
     const d = diag.current
@@ -215,7 +215,7 @@ export function StageFrame({
     // 里提前把舞台露出来（露出时还是「适应」那一档，随后取景落定再缩一下——普通动态下也看得见）
     timers.current.forEach((id) => window.clearTimeout(id))
     timers.current = []
-    diag.current = { ...diag.current, start: Date.now(), by: null, revealMs: null }
+    diag.current = { start: Date.now(), by: null, revealMs: null, firstAt: null }
     // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 `SWAP_MAX_MS` 上限）当场露出。
     // 以前这里直接跳过遮挡，换站重排的每一帧都看得见（Lab 打包版 Windows：系统关了动画，精修站进站 177% → 142% 全程可见）
     if (prefersReducedMotion()) {
