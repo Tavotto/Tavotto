@@ -940,6 +940,9 @@ export function ExportDialog() {
    * 每次渲染按 `strict || hasUnhandled` 现算；关上对话框就忘掉用户的选择。
    */
   const [advancedUser, setAdvancedUser] = useState<boolean | null>(null);
+  // 右栏是固定高度里的滚动区：上下沿有内容被遮住时画一小段渐隐（共享件 `ui/scrollFade`），滚到头就收
+  const settingsRef = useRef<HTMLFieldSetElement>(null);
+  const { fade: settingsFade } = useScrollFade(settingsRef, "y");
   const advancedOpen = advancedUser ?? (strict || hasUnhandled);
   useEffect(() => {
     if (!open) setAdvancedUser(null);
@@ -2108,6 +2111,9 @@ export function ExportDialog() {
       }
       // 左栏预览 + 右栏表单两列；比 `xl` 再宽一点，右栏的标签 + 下拉才排得下
       width="min(1040px, calc(100vw - 32px))"
+      // 固定高度（用户实测：点缩略图 / 切预览模式 / 展开「高级」卡片高度都在跳）：高度只由视口决定，
+      // 左栏预览在剩余空间里等比缩放，右栏在自己里面滚；窄屏（单栏）由正文区整体滚
+      height={EXPORT_DIALOG_HEIGHT}
       covered={covered}
       anchor="export"
       status={statusBlock}
@@ -2116,7 +2122,10 @@ export function ExportDialog() {
       {/* 三组（2026-10-07 设计审计 §10.2）：输出（范围 · 文件名 · 位置）/ 格式（格式 · 分辨率 · 透明背景）/
           检查（规范 · 摘要 + 阻断项 + 一句提示 · 严格核验 · 报告）。「高级选项」拆散进各自所属的组——
           折起来的开关没人看得见，而它们决定的是交出去的文件 */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,500px)]">
+      <div
+        data-export-layout
+        className="grid grid-cols-1 gap-6 md:h-full md:grid-cols-[minmax(0,1fr)_minmax(0,500px)] md:grid-rows-[minmax(0,1fr)]"
+      >
       <ExportPreviewPane
         single={single}
         fallbackPage={singleFallback || annotatedDoc !== null}
@@ -2140,8 +2149,11 @@ export function ExportDialog() {
       />
       {/* 点「导出」之后的冻结阶段（逐张摆好、生成请求输入）里表单整块禁用：这几百毫秒里改动不会只落进一部分图 */}
       <fieldset
+        ref={settingsRef}
+        style={scrollFadeStyle(settingsFade, "y")}
         disabled={batchActive && batch?.phase === "prepare"}
-        className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0"
+        data-export-settings
+        className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pb-4 md:pr-1 md:[scrollbar-gutter:stable]"
       >
         <FormSection title={ex("groupOutput")} data-export-group="output">
           <FieldGroup plain>
@@ -2517,6 +2529,16 @@ export function ExportDialog() {
                 // 程序改 open 属性也会触发 toggle：与当下有效值相同的不是用户操作，不记
                 const next = e.currentTarget.open;
                 if (next !== advancedOpen) setAdvancedUser(next);
+                // 展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
+                if (next) {
+                  const el = e.currentTarget;
+                  // 滚到「检查」整张卡片的下边缘完整可见（含圆角），再留一段间距
+                  const card = (el.closest("[data-export-group]") as HTMLElement | null) ?? el;
+                  card.style.scrollMarginBottom = "16px";
+                  const reveal = () => card.scrollIntoView?.({ block: "nearest" });
+                  requestAnimationFrame(() => requestAnimationFrame(reveal));
+                  window.setTimeout(reveal, 120);
+                }
               }}
             >
               <Summary className="min-h-7 text-sm text-ink-2 hover:text-ink">
@@ -2557,6 +2579,9 @@ export function ExportDialog() {
 }
 
 /* --------------------------------- 子组件 ---------------------------------- */
+
+/** 导出对话框的固定高度：卡片高度只由视口决定，与预览内容 / 预览模式 / 「高级」是否展开无关（Dialog 另有 86vh 上限） */
+const EXPORT_DIALOG_HEIGHT = "min(760px, 86vh)";
 
 /** `useFigureThumbSource` 的结果：清单行与对象头共用，取图只有这一处 */
 interface FigureThumbSource {
@@ -2810,24 +2835,6 @@ function ExportPreviewPane({
   const { fade } = useScrollFade(strip, "x");
   const fitted = stageRatio !== null && stageRatio > 0 && Number.isFinite(stageRatio);
   const hasTabs = !single && figures.length > 0;
-  // 预览舞台的最大高度跟**正文区实际高度**走：结果提示展开「详情」时状态槽变高、正文变矮，
-  // 只按视口算会让预览比正文还高、下半截被裁掉。量不到（正文区高度为 0）退回按视口估算
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [bodyH, setBodyH] = useState(0);
-  useEffect(() => {
-    const body = rootRef.current?.closest<HTMLElement>("[data-dialog-body]");
-    if (!body) return;
-    const measure = () => setBodyH(body.clientHeight);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(body);
-    return () => ro.disconnect();
-  }, []);
-  const viewportMax = hasTabs ? "calc(86vh - 15.5rem)" : "calc(86vh - 13rem)";
-  // 正文区上下内边距 24px + 预览框内边距 24px + 缩略卡一排 40px（有的话）
-  const maxStageHeight =
-    bodyH > 0 ? `min(${viewportMax}, ${Math.max(0, bodyH - 48 - (hasTabs ? 40 : 0))}px)` : viewportMax;
   const sizeLabel = (() => {
     if (!sizeMm) return ex("sizeUnknownShort");
     const w = round1(sizeMm[0]);
@@ -2851,8 +2858,8 @@ function ExportPreviewPane({
   })();
   return (
     // 预览框：画布灰（bg-canvas）+ md 圆角 + 12px 内边距，纸面（白）在里面按图幅比例 contain；缩略卡一排与尺寸标签都在框外
-    <div ref={rootRef} data-export-preview className="relative min-h-[320px] min-w-0 md:min-h-0">
-     <div className="md:sticky md:top-0">
+    <div data-export-preview className="relative min-w-0 md:h-full md:min-h-0">
+     <div className="flex min-h-0 flex-col md:h-full">
       {/* 缩略卡直接放在对话框白面上（无底带、无分隔线），与下方预览左缘对齐；只有存在单张图可切换时才画（零张图时整版已在下方大预览中，不重复画一张空卡片） */}
         {hasTabs && (
           <div
@@ -2898,7 +2905,7 @@ function ExportPreviewPane({
       <div
         data-export-preview-toolbar
         data-export-preview-mode={effectiveMode}
-        className="relative mb-2.5 flex items-center justify-center"
+        className="relative mb-2.5 flex shrink-0 items-center justify-center"
       >
         <Segmented<ExportPreviewMode>
           value={effectiveMode}
@@ -2930,18 +2937,21 @@ function ExportPreviewPane({
           </Button>
         )}
       </div>
+      {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，
+          不再由图的高度反过来决定卡片多高。单栏（窄屏）给一个固定高度 */}
       <div
-        className={cn(
-          "flex flex-col overflow-hidden rounded-md bg-canvas p-3",
-          !fitted && "h-full max-h-[calc(86vh-13rem)] min-h-[320px]",
-        )}
+        data-export-preview-box
+        className="flex h-[min(320px,45vh)] flex-col overflow-hidden rounded-md bg-canvas p-3 [container-type:size] md:h-auto md:min-h-0 md:flex-1"
       >
         <div
           data-export-preview-stage
-          className={cn("relative min-h-0", !fitted && "flex-1")}
+          className={cn("relative min-h-0", fitted ? "m-auto" : "h-full w-full")}
           style={
             fitted
-              ? { aspectRatio: String(stageRatio), maxHeight: maxStageHeight, minHeight: 160 }
+              ? {
+                  aspectRatio: String(stageRatio),
+                  width: `min(100cqw, calc(100cqh * ${stageRatio}))`,
+                }
               : undefined
           }
         >
@@ -3010,7 +3020,7 @@ function ExportPreviewPane({
         </div>
       </div>
       {/* 尺寸标在预览框外、左对齐的灰色小字；干净导完时右侧并排亮出中性墨色导出印记（遵守 ADR 0068 未核验不画绿、不叠图、不推挤） */}
-      <p data-export-preview-size className="type-meta mt-1.5 flex items-center justify-between gap-2 tabular-nums text-ink-3">
+      <p data-export-preview-size className="type-meta mt-1.5 flex shrink-0 items-center justify-between gap-2 tabular-nums text-ink-3">
         <span className="min-w-0 truncate">
           {sizeLabel}
         </span>
