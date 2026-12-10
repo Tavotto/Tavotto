@@ -5295,6 +5295,7 @@ export default interface Resources {
       "ppi_out_of_range": "分辨率 {{value}} 超出范围，应在 {{min}} 到 {{max}} 之间。",
       "preparation_not_found": "没有这个准备任务（或它属于别的项目）：{{id}}",
       "preparation_plan_stale": "工作目录的授权在计划之后变了，这份准备计划已作废；请重新准备。",
+      "preparation_run_intent_limit": "这个项目同时等待运行的「打开并运行」已达 {{limit}} 个上限，请待其中一些完成后再添加。",
       "prepare_budget_exhausted": "本次整理可用的次数已用完，当前表格仍可直接使用。",
       "prepare_busy": "该数据正在整理，或同时进行的整理任务过多，请稍后重试。",
       "prepare_candidate_changed": "整理后的表格已被改动，请重新整理。",

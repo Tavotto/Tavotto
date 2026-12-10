@@ -249,6 +249,7 @@
     "ppi_out_of_range": "Resolution {{value}} is out of range — use a value between {{min}} and {{max}}.",
     "preparation_not_found": "No such preparation task (or it belongs to another project): {{id}}",
     "preparation_plan_stale": "The working-directory grant changed after this plan was made; the plan is void. Prepare again.",
+    "preparation_run_intent_limit": "This project already has {{limit}} requests waiting to open and run. Add more once some of them finish.",
     "probe_in_progress": "A run of this script is already in progress: {{script}}",
     "profile_bad_data": "Profile content needs to be an object.",
     "profile_bad_format": "This is not a profile file exported by Tavotto.",
