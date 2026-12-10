@@ -7,8 +7,7 @@
 - 用户要求安装/运行/试用 Tavotto 而未要求改源码：按 AGENTS.md 的任务路由，
   只读 README 的「在 Codex 里用 Tavotto（插件）」，绝不构建仓库。
 - 修改任何子系统之前：按根 `AGENTS.md` 的子系统索引 Read 最近目录的
-  `AGENTS.md`（`src/tavotto/` / `web/` / `src-tauri/` / `workerd/` /
-  `packaging/` / `codex-plugin/` / `.github/`）。后端与前端那两份是**速查表**：
+  `AGENTS.md`。带生成路由表的那几份是**速查表**：
   按改动路径找到主题，再 Read 它指向的 `docs/rules/<层>/<主题>.md` 细则与
   `docs/adr/` 里对应的架构决策——全文在细则里（进程边界、协议、写回事务、
   同源对……），跳过它们直接改代码等于蒙着眼改。

@@ -284,7 +284,7 @@ test(
       }
     await expect.poll(async () => (await scanned()).outcome?.kind, { timeout: 60_000 }).toBe('target_found')
     expect((await scanned()).default_target).toBe(SCRIPT)
-    await expect(card(page).locator('[data-prep-line]')).toHaveText(`发现绘图脚本 ${SCRIPT}`)
+    await expect(card(page).locator('[data-prep-line]')).toHaveText(`找到绘图脚本 ${SCRIPT}`)
     // 页面不下移：卡片出现前后工作面板的位置与高度不变，顶栏贴顶、没有横条
     expect(await workPanelRect(page)).toEqual(layoutBefore)
     await expectPageNotShifted(page)
@@ -316,7 +316,7 @@ test(
     await expect(primary(page)).toBeEnabled()
     expect(execs(project)).toHaveLength(0)
     // 继续 = 按新参数重新检查，并接着「打开并运行」（V2 PR4：这个条目是从「打开并运行」入口打开的，不让用户为同一个目的点两次；
-    // 检查完卡片会说「可以运行了」才代认领）：直接运行；运行时 input 在卡里答（原对话框不出现）
+    // 检查完卡片会说「可以运行」才代认领）：直接运行；运行时 input 在卡里答（原对话框不出现）
     await primary(page).click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'input', { timeout: 120_000 })
     await expectPageNotShifted(page)

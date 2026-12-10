@@ -7,7 +7,14 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { WindowControls } from './components/WindowControls'
 import { IconProvider } from './components/ui/Icon'
 import { installIconMotion } from './components/ui/iconMotion'
-import { bootstrapDesktopSession, dragRegionProps, setDesktopMenuLocale, windowChrome } from './lib/desktop'
+import {
+  bootFailureView,
+  bootstrapDesktopSession,
+  dragRegionProps,
+  hasDesktopShell,
+  setDesktopMenuLocale,
+  windowChrome,
+} from './lib/desktop'
 import { currentLocale, i18n, initI18n, t } from './i18n'
 import { installInputModality } from './lib/inputModality'
 import { applyTheme } from './lib/theme'
@@ -83,10 +90,8 @@ void bootstrapDesktopSession().then((r) => {
     )
     const body = document.createElement('p')
     body.setAttribute('style', 'margin:0;font-size:13px;line-height:1.6;color:var(--color-ink-2)')
-    body.textContent =
-      r === 'unauthenticated'
-        ? t('boot.sessionUnauthenticated', { ns: 'workspace' })
-        : t('boot.desktopSessionFailed', { ns: 'workspace' })
+    const view = bootFailureView(r, hasDesktopShell())
+    body.textContent = t(view.key, { ns: 'workspace' })
     const reload = document.createElement('button')
     reload.type = 'button'
     reload.setAttribute('data-boot-reload', '')
@@ -97,7 +102,8 @@ void bootstrapDesktopSession().then((r) => {
         'font:13px var(--font-sans);background:var(--color-ink);color:var(--color-surface)',
     )
     reload.addEventListener('click', () => location.reload())
-    card.append(body, reload)
+    if (view.reload) card.append(body, reload)
+    else card.append(body)
     div.append(card)
     rootEl.replaceChildren(div)
     return

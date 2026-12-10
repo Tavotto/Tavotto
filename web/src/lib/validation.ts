@@ -193,6 +193,9 @@ const RULES: Record<
   'annotation-target-outside': { category: 'layout', context: 'document', fix: 'none' },
   // V-011 干涉（真实渲染几何上撞上了）：修法是挪图例 / 重排外边距，要真实渲染裁决、可能放不下
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
+  // ux31 第 8 条：画布文字（含序号）压住图内文字——挪文字或调图间距，目标位置不唯一；判不了的另给一条「无法核验」
+  'canvas-text-over-figure-text': { category: 'layout', context: 'document', fix: 'none' },
+  'canvas-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'text-overlap': { category: 'layout', context: 'document', fix: 'none' },
   'text-over-axes': { category: 'layout', context: 'document', fix: 'none' },
   'legend-over-data': { category: 'layout', context: 'document', fix: 'none' },

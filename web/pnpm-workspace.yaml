@@ -5,3 +5,9 @@
 # i18n:lint / i18n:types 在不跑它的情况下都正常工作。
 allowBuilds:
   '@swc/core': false
+
+# minimatch 11.0.6–11.0.9 有 GHSA（共享匹配缓存键被 __proto__ 绕过，Dependabot #268），
+# glob 14 / i18next-cli 的范围都容得下 11.0.10，但 pnpm update 不肯挪传递依赖，
+# 这里只把落在受影响区间的版本抬上去；上游锁到新版后这条可删。
+overrides:
+  'minimatch@>=11.0.6 <11.0.10': ^11.0.10

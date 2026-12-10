@@ -39,7 +39,10 @@ SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
 #: 后加的检查项在**旧规范快照里没有登记**时的等级（不走 DEFAULT_SEVERITY）。
 #: 旧项目重新打开时保留存下的规范快照，新检查项缺席会被当成 warn；只是提示的项必须在这里钉住。
 #: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
-UNREGISTERED_SEVERITY = {"raster-dpi-kind-hint": "suggestion"}
+UNREGISTERED_SEVERITY = {
+    "raster-dpi-kind-hint": "suggestion",
+    "canvas-text-not-verifiable": "not_verifiable",
+}
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
 #: 全仓库只有这一处 —— 两个求值器都从这里取，界面一个字都不许自己写。

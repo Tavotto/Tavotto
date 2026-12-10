@@ -336,6 +336,14 @@ export function ExportDialog() {
   const [redrawBitmaps, setRedrawBitmaps] = useState(true);
   const [redrawBusy, setRedrawBusy] = useState(false);
   const [redrawAttempted, setRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
+  /**
+   * PDF 原件那一遍试过的面板，**与上面位图那一遍分开记**：同一块面板会先以位图被换成同脚本的矢量主文件（id 不变），
+   * 换来的 PDF 才是 Type 3 的那一份——共用一个集合，这张图就被「位图试过了」挡掉，Type 3 原样导出
+   * （体验报告 v3.1 E1）。键带着当时的文件**与它的版本**（素材 mtime）：换了文件、或脚本 / 外部改写了同一路径的 PDF，
+   * 都是新的一次——否则上回试画失败的标记会挡住改写后仍是 Type 3 的那一份（Codex #2710）。
+   */
+  const [pdfRedrawAttempted, setPdfRedrawAttempted] = useState<ReadonlySet<string>>(() => new Set());
+  const pdfAttemptKey = (p: PanelObject) => `${p.id}\0${p.fileId}\0${assets[p.fileId]?.mtime ?? ""}`;
   /** 试过但保留了原件的那几张（名字），导出前那一行如实说 */
   const [redrawKept, setRedrawKept] = useState<string[]>([]);
   /** 同上，PDF 原件：字体有问题、想重画却试画失败而保留了原件的那几张 */
@@ -1167,7 +1175,8 @@ export function ExportDialog() {
    */
   const [rerunBatch, setRerunBatch] = useState(false);
   const redrawThenBatch = async (ids: string[]) => {
-    setRedrawAttempted((prev) => new Set([...prev, ...ids]));
+    const keys = pdfCandidates.filter((p) => ids.includes(p.id)).map(pdfAttemptKey);
+    setPdfRedrawAttempted((prev) => new Set([...prev, ...keys]));
     setRedrawBusy(true);
     let outcomes: Awaited<ReturnType<typeof prepareScriptedPdfOriginalsForRedraw>> = {};
     try {
@@ -1187,7 +1196,7 @@ export function ExportDialog() {
   const startBatch = () => {
     // 所有会发起导出的入口共用「位置写入在飞」这一个前置条件（canStart / 冲突按钮 / Esc / 批的逐张发送都读它）
     if (locationUpdating || redrawBusy) return;
-    const pendingPdf = redrawBitmaps ? pdfCandidates.filter((p) => !redrawAttempted.has(p.id)) : [];
+    const pendingPdf = redrawBitmaps ? pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p))) : [];
     if (pendingPdf.length > 0) {
       void redrawThenBatch(pendingPdf.map((p) => p.id));
       return;
@@ -1436,14 +1445,15 @@ export function ExportDialog() {
       }
       // 有脚本的整张位图：先转成脚本重画（会改文档，是可撤销的提交），转成了就等文档落进表单再走同一个入口重来——
       // 检查、proof report、请求读的都是渲染时的 `doc`，同一个事件处理里接着发还是旧文档（与 `rerunAtPpi` 同一手法）
-      const pendingPdfRedraw = pdfCandidates.filter((p) => !redrawAttempted.has(p.id));
+      const pendingPdfRedraw = pdfCandidates.filter((p) => !pdfRedrawAttempted.has(pdfAttemptKey(p)));
       if (redrawBitmaps && (pendingRedraw.length > 0 || pendingPdfRedraw.length > 0)) {
         const ids = pendingRedraw.map((p) => p.id);
         const pdfIds = pendingPdfRedraw.map((p) => p.id);
         // 试画 / 等字体事实可能要好几秒：期间关了对话框、换了项目或改了表单，这次就不再往下发——
         // 否则会拿旧的 input 发到此刻的项目里（`startExport` 在发的那一刻才取 `currentProjectId()`）
         const owner = captureDocumentPreviewOwner();
-        setRedrawAttempted((prev) => new Set([...prev, ...ids, ...pdfIds]));
+        setRedrawAttempted((prev) => new Set([...prev, ...ids]));
+        setPdfRedrawAttempted((prev) => new Set([...prev, ...pendingPdfRedraw.map(pdfAttemptKey)]));
         setRedrawBusy(true);
         let outcomes: Awaited<ReturnType<typeof prepareScriptedBitmapsForRedraw>> = {};
         let pdfOutcomes: Awaited<ReturnType<typeof prepareScriptedPdfOriginalsForRedraw>> = {};
@@ -1515,6 +1525,7 @@ export function ExportDialog() {
       scriptedBitmaps,
       pdfCandidates,
       redrawAttempted,
+      pdfRedrawAttempted,
       sourceScope,
     ],
   );
@@ -1531,6 +1542,7 @@ export function ExportDialog() {
   useEffect(() => {
     if (!open) return;
     setRedrawAttempted(new Set());
+    setPdfRedrawAttempted(new Set());
     setRedrawKept([]);
     setRedrawPdfKept([]);
   }, [open]);

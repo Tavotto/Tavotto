@@ -230,7 +230,7 @@
     "redrawBitmaps_other": "Redraw {{count}} scripted bitmaps as vectors before export",
     "redrawingBitmaps": "Redrawing bitmaps…",
     "redrawBitmapsKept": "{{files}} didn't redraw to match the original, so the original files are exported this time.",
-    "redrawBitmapsKeptHint": "{{files}} didn't redraw to match the original, so the original files are exported this time. To switch, select one on the canvas and choose Redraw with script on its badge to compare.",
+    "redrawBitmapsKeptHint": "{{files}} didn't redraw to match the original, so the original files are exported this time. To switch, select one on the canvas and choose Regenerate on its badge to compare.",
     "redrawOriginals_one": "Redraw the bitmap or non-standard-font original from its script before export",
     "redrawOriginals_other": "Redraw {{count}} bitmap or non-standard-font originals from their scripts before export",
     "redrawPdfKept": "{{files}} could not be redrawn from the script, so the original files are exported this time.",
@@ -666,7 +666,7 @@
       },
       "readiness": {
         "label": "Show project readiness",
-        "keywords": "readiness status editable layout only why not editable"
+        "keywords": "readiness status editable layout only script not linked why not editable"
       },
       "project-scan": {
         "label": "Show project check",
@@ -1147,7 +1147,7 @@
     "summary": {
       "editable": "Editable",
       "layoutOnly": "Layout only",
-      "pending": "Waiting"
+      "pending": "Script not linked"
     },
     "title": "Project readiness",
     "useScript": "Use {{script}}",
@@ -1227,7 +1227,7 @@
   },
   "registry": {
     "addToCanvas": "Add {{stem}} to the canvas",
-    "addedToCanvas": "Added {{stem}} to the canvas as a runtime figure",
+    "addedToCanvas": "{{stem}} has been added to the canvas.",
     "probeTraceback": "Diagnostics",
     "reason_dynamic_stems": "runtime file names",
     "reason_infrastructure": "tooling/test script",

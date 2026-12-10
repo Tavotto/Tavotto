@@ -20,7 +20,10 @@ export const SEVERITIES: Severity[] = ['error', 'warn', 'not_verifiable', 'sugge
  *  刻意不是 suggestion：新加的检查忘了登记，用户会以为它通过了。 */
 export const DEFAULT_SEVERITY: Severity = 'warn'
 /** 后加的检查项在旧规范快照里没有登记时的等级（不走 DEFAULT_SEVERITY）；与 profiles.py 的 UNREGISTERED_SEVERITY 同源（Codex #2461）。 */
-export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = { 'raster-dpi-kind-hint': 'suggestion' }
+export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
+  'raster-dpi-kind-hint': 'suggestion',
+  'canvas-text-not-verifiable': 'not_verifiable',
+}
 
 /**
  * profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且

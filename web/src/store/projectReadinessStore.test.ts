@@ -278,7 +278,7 @@ describe('横幅的显示条件', () => {
     expect(bannerReport({ report: null, dismissed: null })).toBeNull()
   })
 
-  it('「待连接」是四个非终态的合计，不含 layout_only', () => {
+  it('「待关联脚本」是四个非终态的合计，不含 layout_only', () => {
     const r = report({
       panels: [
         panel({ id: 'a.pdf', stem: 'a', status: 'auto_linkable' }),
