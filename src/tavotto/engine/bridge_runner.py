@@ -123,6 +123,7 @@ _PHASE2 = (
     "mixedtext",
     "overrides",
     "figrelations",
+    "seriesrole",
     "manifest",
     "previewbudget",
     "preview_complexity",

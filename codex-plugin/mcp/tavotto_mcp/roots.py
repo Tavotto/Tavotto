@@ -89,6 +89,7 @@ RESTART_HOST = "重启 MCP 宿主（Codex，或你配置 Tavotto 的那个编辑
 
 CODE_CONFIRMATION_DECLINED = "workspace_confirmation_declined"
 CODE_CONFIRMATION_CANCELLED = "workspace_confirmation_cancelled"
+CODE_CONFIRMATION_UNCHECKED = "workspace_confirmation_unchecked"
 CODE_CONFIRMATION_NO_RESPONSE = "workspace_confirmation_no_response"
 CODE_CONFIRMATION_AUTO_DECLINED = "workspace_confirmation_auto_declined"
 CODE_CONFIRMATION_ERROR = "workspace_confirmation_error"
@@ -134,6 +135,14 @@ WORKSPACE_FAILURES: dict[str, WorkspaceFailure] = {
             "用户在工作区确认框里拒绝了这个目录。",
             "换一个目录再问一次，或请用户把 "
             f"{ROOTS_ENV} 设成工作目录后{RESTART_HOST}；不要自动循环重试。",
+        ),
+        _failure(
+            CODE_CONFIRMATION_UNCHECKED,
+            ASK_USER_AGAIN,
+            "用户点了确认，但没有勾选「允许 Tavotto 访问这个目录」，所以没有授权。",
+            "请用户确认是否要批准这个目录：若是，请重新打开并先勾选「允许 Tavotto 访问这个目录」"
+            f"再确认；若否，换一个目录，或把 {ROOTS_ENV} 设成工作目录后{RESTART_HOST}；"
+            "不要自动重试。",
         ),
         _failure(
             CODE_CONFIRMATION_CANCELLED,
@@ -233,6 +242,7 @@ _CONFIRMATION_FAILURE_CODES = {
     "available": CODE_CONFIRMATION_REQUIRED,
     "declined": CODE_CONFIRMATION_DECLINED,
     "cancelled": CODE_CONFIRMATION_CANCELLED,
+    "unchecked": CODE_CONFIRMATION_UNCHECKED,
     "no_response": CODE_CONFIRMATION_NO_RESPONSE,
     "auto_declined": CODE_CONFIRMATION_AUTO_DECLINED,
     # 调用方明确给了绝对路径，只是它是主目录（或上级）：不是「还没确认」，重试同一个路径没用

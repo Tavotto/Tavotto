@@ -205,6 +205,75 @@ def test_validate_choices_and_intent_fallback_and_empty():
         la.validate([], REFS)
 
 
+BY_POSITION = {
+    "order": [],
+    "compare": [],
+    "emphasis": None,
+    "rationale": "按现在的位置顺序排，未设主图",
+}
+
+
+def test_bare_arrange_request_keeps_the_by_position_intent():
+    """只说「一键排版」：模型给的「按位置排」意图（order / compare 空、无主图）合规，原样收下（ADR 0235 2026-12-09 修订（二））。"""
+    out = la.validate(
+        {"intent": "arrange", "reply": "按现在的顺序排。", "layout_intent": BY_POSITION}, REFS
+    )
+    # 空意图归一成「没有意图」：一键排版不带意图按当前位置排（带着空 order 走档 1 会被换回文档顺序）
+    assert out["intent"] == "arrange" and out["choices"] == []
+    assert out["layout_intent"] is None and "intent_dropped" not in out
+    # 带了主图 / 比较组 / 顺序的意图照收
+    keep = la.validate(
+        {"intent": "arrange", "layout_intent": {**BY_POSITION, "emphasis": "P1"}}, REFS
+    )
+    assert keep["layout_intent"]["emphasis"] == "P1"
+    # 只有空意图、没有回答也不算「空回包」
+    only = la.validate({"intent": "arrange", "layout_intent": BY_POSITION}, REFS)
+    assert only["layout_intent"] is None and only["reply"] == ""
+
+
+def test_choices_never_swallow_a_valid_arrange_intent():
+    """选择题与合规意图同时出现：以意图为准（直接排），丢掉选择题；没有意图时选择题照留。"""
+    q = [{"question": "谁是主图？", "options": ["P1", "按现在的位置顺序排就好"]}]
+    both = la.validate({"intent": "arrange", "choices": q, "layout_intent": BY_POSITION}, REFS)
+    assert (
+        both["choices"] == [] and both["layout_intent"] is None
+    )  # 空意图 = 直接按位置排，选择题不再要
+    only = la.validate({"intent": "arrange", "choices": q}, REFS)
+    assert only["choices"] and only["layout_intent"] is None and "intent_dropped" not in only
+    bad = la.validate(
+        {"intent": "arrange", "choices": q, "layout_intent": {**BY_POSITION, "emphasis": "P9"}},
+        REFS,
+    )
+    assert bad["choices"] and bad["layout_intent"] is None
+    assert bad["intent_dropped"] == "intent_emphasis_invalid"
+
+
+def test_prompt_rule_five_arranges_a_bare_request_instead_of_asking():
+    system = la.system_prompt("zh-CN")
+    assert "不要追问" in system and "不要为此出选择题" in system
+    assert "目的不明就问" not in system
+
+
+def test_outcome_log_line_has_enum_values_only():
+    line = la.outcome_log_line(
+        {
+            "intent": "arrange",
+            "choices": [{"question": "私密提问", "options": ["a", "b"]}],
+            "layout_intent": None,
+            "intent_dropped": "intent_no_rationale",
+            "reply": "私密回答",
+        }
+    )
+    assert (
+        line
+        == "多图排版回合: intent=arrange has_choices=yes layout_intent=no intent_dropped=intent_no_rationale"
+    )
+    weird = la.outcome_log_line(
+        {"intent": "私密", "layout_intent": BY_POSITION, "intent_dropped": "私密原文"}
+    )
+    assert "私密" not in weird and "intent=unknown" in weird and "intent_dropped=other" in weird
+
+
 def test_prompt_carries_the_digest_and_escapes_markup():
     canvas = _canvas(3)
     d = ld.build(canvas, scope=_ids(canvas))
@@ -307,6 +376,36 @@ def test_plan_runs_the_model_and_writes_nothing(env, monkeypatch):
     assert model.calls[0]["kind"] == "figure_edit"
     assert _tree(proj) == snap
     assert not list((tmp / "data").rglob("*")) if (tmp / "data").exists() else True
+
+
+def test_bare_arrange_through_the_endpoint_returns_a_usable_intent_and_logs_enums(env, caplog):
+    """端到端（假模型）：只说「一键排版」→ 模型给按位置排的意图 → 回包带可排的意图，本地日志只有枚举值。"""
+    import logging
+
+    _m, client, _proj, model, _tmp = env
+    model.result = {
+        "intent": "arrange",
+        "reply": "按现在的顺序排。",
+        "choices": [{"question": "谁是主图？", "options": ["P1", "按现在的位置顺序排就好"]}],
+        "layout_intent": BY_POSITION,
+    }
+    canvas = _canvas(3)
+    with caplog.at_level(logging.INFO):
+        r = client.post(
+            "/api/layout-arrange/plan",
+            json={"canvas": canvas, "instruction": "一键排版", "scope": _ids(canvas)},
+        )
+        got = _poll(client, r.get_json()["plan_id"])
+    plan = got["plan"]
+    assert plan["intent"] == "arrange" and plan["layout_intent"] is None
+    assert plan["choices"] == [] and plan["refs"]["P1"] == _ids(canvas)[0]
+    logged = [r.getMessage() for r in caplog.records if "多图排版回合" in r.getMessage()]
+    assert logged == [
+        "多图排版回合: intent=arrange has_choices=no layout_intent=no intent_dropped=none"
+    ]
+    assert not any(
+        "一键排版" in r.getMessage() or "按现在的顺序排" in r.getMessage() for r in caplog.records
+    )
 
 
 def test_what_the_model_receives_has_no_secrets_from_the_canvas(env):
@@ -474,3 +573,14 @@ def _walk(node):
     if isinstance(node, dict):
         for v in node.values():
             yield from _walk(v)
+
+
+def test_app_logs_the_outcome_with_the_same_literal_template():
+    # 日志隐私守卫要求模板是字面量，所以 app.py 里写死了一份；它必须与 OUTCOME_LOG_TEMPLATE 一致
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "src/tavotto/app.py").read_text(encoding="utf-8")
+    assert (
+        f'"{la.OUTCOME_LOG_TEMPLATE}",\n                *engine_layoutarrange.outcome_log_fields(result)'
+        in src
+    )

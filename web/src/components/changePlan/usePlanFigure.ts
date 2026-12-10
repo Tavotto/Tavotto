@@ -71,7 +71,9 @@ export function planShownFor(
   panelId: string | undefined,
   at: { documentId: string | null; loadSeq: number; canvasId: string | null },
 ): boolean {
-  const here = e.documentId === at.documentId && e.loadSeq === at.loadSeq && e.canvasId === at.canvasId
+  // 只认「同一份文档 + 同一张画布」，不认载入代（`loadSeq`）：同一份文档从磁盘重新载入（按规范修图 / 外部改过排版）只让 `loadSeq` 加一，
+  // 对话里已经发生的回合不该因此整批藏起来；载入代只用于「这张卡还能不能落地」（`panelOf` / `usePlanPanel`），不用于「列不列出来」
+  const here = e.documentId === at.documentId && e.canvasId === at.canvasId
   if (isCanvasPlan(e)) return here
   if (panelId) return e.panelId === panelId
   return here && !!e.request.batch

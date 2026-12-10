@@ -158,6 +158,11 @@ export interface StageReady {
 export interface StageSettled {
   type: typeof STAGE_SETTLED
   moment: Moment
+  /**
+   * `false` = 收回这一刻的落定：舞台刚换图源（钉住那一帧刚建好），外层此前收到的「放好了」不再算数，等舞台摆好之后再报一次。
+   * 外层在遮着舞台等落定时据此多等；没有这个字段 / 为 `true` 就是普通的落定
+   */
+  settled?: boolean
 }
 export interface StageRectsMessage {
   type: typeof STAGE_RECTS
@@ -233,7 +238,7 @@ export function isStageMessage(d: unknown): d is StageMessage {
     case STAGE_READY:
       return true
     case STAGE_SETTLED:
-      return oneOf(MOMENTS, d.moment)
+      return oneOf(MOMENTS, d.moment) && (d.settled === undefined || typeof d.settled === 'boolean')
     case STAGE_RECTS:
       return isObj(d.rects) && Object.entries(d.rects).every(([k, v]) => oneOf(RECT_KEYS, k) && isBox(v))
     case STAGE_COPIES:

@@ -46,6 +46,7 @@ import { folderLabel, useAssetStore } from '@/store/assetStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
+import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
 import { overrideCounts } from '@/lib/overrideCounts'
 import { isVectorFileKind, type PanelObject, type PanelRotation } from '@/types/document'
 import {
@@ -206,6 +207,10 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
   // 原始大小是尺寸的锚点：W/H 是当前值，缩放 % 一律相对它，不相对上一次
   const native = sharedPanel(objs, (o) => `${formatMm(o.nativeW)} × ${formatMm(o.nativeH)}`)
   const scale = sharedPanel(objs, (o) => Math.round((panelFullSize(o).w / o.nativeW) * 100))
+  // 单图编辑：页面、网格与参考线都已让开（workflows-and-original-spec.md），X / Y 是这张图在隐藏页面上的坐标，
+  // 对用户没有意义——只在选中的正是单图编辑中那张图时不显示；加入第二张图（回到排版）后原样恢复。只读模式判据，不改文档
+  const fastEditId = useWorkspaceStore(fastEditPanelOf)
+  const hidePosition = one !== null && fastEditId === one.id
 
   const setEach = (label: UiMessage, fn: (o: PanelObject) => void) =>
     updateObjects(ids, label, (o) => {
@@ -228,24 +233,30 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
   }
 
   return (
-    <Section title={pn('geometry')}>
+    <Section title={pn(hidePosition ? 'geometrySizeOnly' : 'geometry')}>
       {/* X / Y 与 W / H 各占一列、单位坐在框里，中间一格只放宽高比锁
           （第一行占位）——两行的数字和单位各排成一条竖线；列宽 minmax(0,1fr)，
           窄栏里一起收窄而不是溢出（Session 2） */}
       <GeometryGrid>
-        <MmField
-          label="X"
-          historyLabel={hist('setX')}
-          value={sharedPanel(objs, (o) => o.x)}
-          onChange={(v) => setAxis('x', v)}
-        />
-        <GeometrySpacer />
-        <MmField
-          label="Y"
-          historyLabel={hist('setY')}
-          value={sharedPanel(objs, (o) => o.y)}
-          onChange={(v) => setAxis('y', v)}
-        />
+        {!hidePosition && (
+          <>
+            <MmField
+              label="X"
+              historyLabel={hist('setX')}
+              dataProp="panel.x"
+              value={sharedPanel(objs, (o) => o.x)}
+              onChange={(v) => setAxis('x', v)}
+            />
+            <GeometrySpacer />
+            <MmField
+              label="Y"
+              historyLabel={hist('setY')}
+              dataProp="panel.y"
+              value={sharedPanel(objs, (o) => o.y)}
+              onChange={(v) => setAxis('y', v)}
+            />
+          </>
+        )}
         <MmField
           label="W"
           historyLabel={hist('setWidth')}

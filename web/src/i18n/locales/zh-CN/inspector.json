@@ -764,6 +764,7 @@
     "flipVertical": "垂直",
     "flipped": "已翻转",
     "geometry": "位置与尺寸",
+    "geometrySizeOnly": "尺寸",
     "image": "图片",
     "loading": "加载中…",
     "lockAspect": "锁定宽高比",

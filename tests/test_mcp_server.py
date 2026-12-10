@@ -924,6 +924,46 @@ def test_a_host_marked_auto_review_is_not_the_user_even_when_slow(tmp_path, monk
     assert payload["code"] == "workspace_confirmation_declined"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [{"approve": False}, {}, None, {"approve": "true"}],
+)
+def test_accepting_without_ticking_the_box_says_to_tick_it_and_a_refusal_does_not(
+    tmp_path, monkeypatch, content
+):
+    """issue #959：点了「确认」却没勾选复选框 ≠ 拒绝。
+
+    两条路都 fail-closed、都不授权；但只有前者的 recovery 该告诉用户「先勾选再确认」，
+    真拒绝（decline）绝不能被说成「没勾选」。
+    """
+    _answer_after(monkeypatch, A_PERSON_READING_THE_PROMPT_S)
+    monkeypatch.delenv(bridge.ROOTS_ENV, raising=False)
+    for name in bridge.WORKSPACE_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(PLUGIN / "mcp")
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    result = {"action": "accept"} if content is None else {"action": "accept", "content": content}
+    unchecked = _open_over_stdio(
+        {"elicitation": {}},
+        str(inside),
+        [{"jsonrpc": "2.0", "id": "tavotto-elicitation-1", "result": result}],
+    )
+    declined = _open_over_stdio(
+        {"elicitation": {}},
+        str(inside),
+        [{"jsonrpc": "2.0", "id": "tavotto-elicitation-1", "result": {"action": "decline"}}],
+    )
+    assert unchecked["code"] == "workspace_confirmation_unchecked"
+    assert unchecked["disposition"] == "ask_user_again"
+    assert "先勾选" in unchecked["recovery"]
+    assert "不要自动重试" in unchecked["recovery"]
+    assert unchecked["workspace_confirmation"]["state"] == "unchecked"
+    assert declined["code"] == "workspace_confirmation_declined"
+    assert "勾选" not in declined["recovery"]
+    assert "勾选" not in declined["error"]
+
+
 def test_a_host_that_never_answers_the_prompt_is_not_a_user_refusal(tmp_path, monkeypatch):
     """超时那条腿：EOF 之外，真的等满超时也必须落在「宿主没回应」这一档。
 

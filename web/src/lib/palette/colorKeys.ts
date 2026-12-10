@@ -70,6 +70,8 @@ export function collectSeries(
     for (const el of manifest.elements) {
       const prop = PALETTE_PROP[el.role]
       if (!prop || !el.editable.some((f) => f.prop === prop)) continue
+      // 装饰线（小提琴 / 箱线的内部零件）不是系列；字段缺席 = 系列（旧后端行为不变）
+      if (el.palette_series === false) continue
       out.push({
         panelId: panel.id,
         gid: el.gid,
@@ -79,6 +81,27 @@ export function collectSeries(
         name: labelOf(el),
       })
     }
+  }
+  return out
+}
+
+/**
+ * 「认不出数据系列」的面板：有数据型的面没人认领（`palette_unclaimed > 0`，小提琴主体之类），而剔掉装饰线之后
+ * 一条系列也不剩——这些面板整张不上色（`collectSeries` 已经把装饰线剔了，所以它们自然没有任何一格被写），界面据此说明。
+ */
+export function unidentifiedPanelIds(
+  panels: readonly PanelObject[],
+  manifestOf: (panel: PanelObject) => Manifest | null | undefined,
+): string[] {
+  const out: string[] = []
+  for (const panel of panels) {
+    const manifest = manifestOf(panel)
+    if (!manifest || !(manifest.palette_unclaimed && manifest.palette_unclaimed > 0)) continue
+    const hasSeries = manifest.elements.some((el) => {
+      const prop = PALETTE_PROP[el.role]
+      return !!prop && el.palette_series !== false && el.editable.some((f) => f.prop === prop)
+    })
+    if (!hasSeries) out.push(panel.id)
   }
   return out
 }

@@ -46,7 +46,15 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
         annotationsBelow: annotated ? annotationsBelow(annotated) : 0,
         framePad,
       })
-      return request.original ? { original: request.original } : null
+      if (!request.original) return null
+      // 单图上的标注也带不透明 object_id（与 `toExportObjects` 同一条过滤，按下标对应；对不上就一个都不带）
+      const visible = (annotated ? annotationsOf(annotated) : []).filter((o) => !o.hidden && isKnownObject(o))
+      const objs = request.original.objects
+      if (objs && objs.length === visible.length) {
+        const objects = objs.map((e, i) => (OBJECT_ID.test(visible[i].id) ? { ...e, object_id: visible[i].id } : e))
+        return { original: { ...request.original, objects } }
+      }
+      return { original: request.original }
     }
     const { request } = buildExportRequest({ ...base, scope: 'canvas' })
     if (!request.canvas) return null
@@ -55,7 +63,9 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
     const visible = doc.objects.filter((o) => !o.hidden && isKnownObject(o))
     const objects = request.canvas.objects.map((e, i) => {
       const o = visible[i]
-      if (!o || o.type !== 'panel' || !OBJECT_ID.test(o.id)) return e
+      if (!o || !OBJECT_ID.test(o.id)) return e
+      // 画布标注（文字 / 箭头 / 形状 / 路径）也带不透明 id，引擎据此生成可点选的元素；显示名只给面板（标注的标签由引擎按类型起）
+      if (o.type !== 'panel') return { ...e, object_id: o.id }
       const label = o.name && !/[\\/]/.test(o.name) ? { label: o.name } : {}
       return { ...e, object_id: o.id, ...label }
     })

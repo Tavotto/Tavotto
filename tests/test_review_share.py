@@ -981,7 +981,8 @@ def test_two_panel_layout_conversion():
         "pB",
         "pA::ax0.title",
         "pB::ax0.left",
-    ]  # 外框在前、隐藏 / 文字 / 被裁掉的元素都不在
+        "a1",
+    ]  # 外框在前、画布标注（文字 t1）殿后；隐藏的 / 被裁掉的元素不在
     assert by["pA"] == {"gid": "pA", "label": "A 图", "bbox": [0.0, 0.0, 0.5, 1.0]}
     assert "figs" not in json.dumps(out) and ".pdf" not in json.dumps(out)  # 路径不出机
     assert by["pB"]["label"] == "#2" and by["pB"]["bbox"] == [0.5, 0.0, 0.5, 1.0]
@@ -1856,3 +1857,108 @@ def test_a_cn_response_handing_back_a_com_review_url_fails_the_share(monkeypatch
     st = share_ok(line="cn")
     assert st["stage"] == "failed" and st["failure"] == "server"
     assert reviewinbox.listed() == [] and reviewinbox.get(sid) is None
+
+
+def test_layout_elements_include_canvas_annotations_as_pick_targets():
+    """画布层标注（文字 / 箭头 / 形状 / 路径）画在快照上，审阅页就得点得中；标签只用结构性名字，不带文字内容。"""
+    objects = [
+        {"id": "a.pdf", "type": "panel", "x_mm": 0, "y_mm": 0, "w_mm": 100, "h_mm": 100},
+        {
+            "type": "text",
+            "object_id": "t_1",
+            "x_mm": 120,
+            "y_mm": 10,
+            "w_mm": 40,
+            "h_mm": 10,
+            "text": "SECRET-NOTE",
+        },
+        {"type": "text", "x_mm": 0, "y_mm": 0, "w_mm": 5, "h_mm": 5, "hidden": True},
+        {
+            "type": "arrow",
+            "x_mm": 110,
+            "y_mm": 50,
+            "w_mm": 50,
+            "h_mm": 20,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 1},
+        },
+        {"type": "shape", "shape": "rect", "x_mm": 150, "y_mm": 80, "w_mm": 40, "h_mm": 10},
+        {"type": "shape", "shape": "line", "x_mm": 110, "y_mm": 90, "w_mm": 40, "h_mm": 0},
+    ]
+    out = reviewshare.layout_elements(200, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert list(by) == ["p1", "t_1", "a2", "a3", "a4"]  # 隐藏的不要；缺 object_id 的按第几个标注
+    assert by["t_1"]["bbox"] == pytest.approx([0.6, 0.1, 0.2, 0.1], abs=1e-5)
+    assert by["t_1"]["label"] == "文字 1" and by["t_1"]["role"] == "text"
+    assert "SECRET-NOTE" not in json.dumps(out)  # 文字内容不进标签
+    assert by["a2"]["arrow_endpoints"] == [[0.55, 0.5], [0.8, 0.7]]
+    assert by["a3"]["label"] == "形状 1"
+    assert len(by["a4"]["arrow_endpoints"]) == 2 and by["a4"]["bbox"][3] > 0  # 水平直线也有可点的框
+
+
+def test_annotation_rotation_and_keys_dodge_panel_keys():
+    objects = [
+        {
+            "type": "panel",
+            "object_id": "a1",
+            "id": "x.pdf",
+            "x_mm": 0,
+            "y_mm": 0,
+            "w_mm": 10,
+            "h_mm": 10,
+        },
+        {"type": "text", "x_mm": 40, "y_mm": 40, "w_mm": 20, "h_mm": 10, "rotation_deg": 90},
+    ]
+    out = reviewshare.layout_elements(100, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert "a1" in by and len(by) == 2 and len(out) == 2  # 键不与面板键撞
+    ann = next(e for e in out if e.get("role") == "text")
+    # 20x10 绕中心 (50,45) 转 90° → 10x20，框 [45,35]-[55,55]
+    assert ann["bbox"] == pytest.approx([0.45, 0.35, 0.1, 0.2], abs=1e-5)
+
+
+def _rect_mask(x, y, w, h):
+    nodes = [{"p": p} for p in ([0, 0], [1, 0], [1, 1], [0, 1])]
+    return {
+        "type": "path",
+        "x_mm": x,
+        "y_mm": y,
+        "w_mm": w,
+        "h_mm": h,
+        "subpaths": [{"closed": True, "nodes": nodes}],
+    }
+
+
+def test_annotations_in_clip_groups_are_intersected_with_the_mask():
+    """剪切组里的标注：完全在遮罩外的不出现，部分被裁的框裁小（与导出 `plan.clip_outline` 同一条轮廓）。"""
+    mask = _rect_mask(20, 20, 40, 40)  # 页面 100x100 mm 里的 [20,60]²
+    objects = [
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10, "clip": [mask]},  # 全在外
+        {"type": "text", "x_mm": 10, "y_mm": 30, "w_mm": 30, "h_mm": 10, "clip": [mask]},  # 部分
+        {"type": "text", "x_mm": 30, "y_mm": 30, "w_mm": 10, "h_mm": 10, "clip": [mask]},  # 全在内
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10},  # 不在剪切组：不受影响
+        {
+            "type": "arrow",
+            "x_mm": 0,
+            "y_mm": 40,
+            "w_mm": 100,
+            "h_mm": 0,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 0},
+            "clip": [mask],
+        },
+    ]
+    out = reviewshare.annotation_elements(100, 100, objects)
+    assert [e["gid"] for e in out] == ["a2", "a3", "a4", "a5"]  # 第 1 个被整个裁掉
+    by = {e["gid"]: e for e in out}
+    assert by["a2"]["bbox"] == pytest.approx([0.2, 0.3, 0.2, 0.1], abs=1e-4)  # x 从 10 裁到 20
+    assert by["a3"]["bbox"] == pytest.approx([0.3, 0.3, 0.1, 0.1], abs=1e-4)
+    assert by["a4"]["bbox"] == pytest.approx([0.7, 0.3, 0.2, 0.1], abs=1e-4)
+    (sx, sy), (ex, ey) = by["a5"]["arrow_endpoints"]
+    assert [sx, sy, ex, ey] == pytest.approx([0.2, 0.4, 0.6, 0.4], abs=1e-4)  # 线段裁到遮罩内
+
+
+def test_annotation_with_unrenderable_clip_mask_is_dropped():
+    empty = {"type": "path", "x_mm": 0, "y_mm": 0, "w_mm": 10, "h_mm": 10, "subpaths": []}
+    objs = [{"type": "text", "x_mm": 1, "y_mm": 1, "w_mm": 5, "h_mm": 5, "clip": [empty]}]
+    assert reviewshare.annotation_elements(100, 100, objs) == []

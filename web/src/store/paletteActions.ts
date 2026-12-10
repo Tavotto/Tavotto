@@ -17,6 +17,7 @@ import {
   canvasSlots,
   collectSeries,
   emptyTable,
+  unidentifiedPanelIds,
   mergeKeys,
   readColorKeys,
   reconcile,
@@ -52,7 +53,7 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 export function canvasPaletteState(
   doc: FigureDocument,
   renders: Parameters<typeof structuralPanelManifest>[0] = useRenderStore.getState(),
-): Reconciled & { stored: boolean; pendingPanels: number; rasterPanels: number } {
+): Reconciled & { stored: boolean; pendingPanels: number; rasterPanels: number; unidentifiedPanels: number } {
   const stored = readColorKeys(doc.colorKeys)
   const panels = panelsOf(doc)
   const series = collectSeries(panels, (p) => structuralPanelManifest(renders, p))
@@ -68,6 +69,8 @@ export function canvasPaletteState(
     stored: !!stored,
     pendingPanels: noManifest.filter((p) => p.fileKind !== 'raster').length,
     rasterPanels: noManifest.filter((p) => p.fileKind === 'raster').length,
+    // 有数据型的面没人认领、又认不出数据系列的图：整张不上色（ADR 0210 修订 2026-12-09）
+    unidentifiedPanels: unidentifiedPanelIds(panels, (p) => structuralPanelManifest(renders, p)).length,
   }
 }
 

@@ -148,8 +148,14 @@ def test_kind_hint_stays_suggestion_in_old_profile_snapshots():
         )
         == "warn"
     )
-    # 只钉这一项：别的没登记的检查项照旧 warn
-    assert set(profiles.UNREGISTERED_SEVERITY) == {"raster-dpi-kind-hint"}
+    # 只钉这两项：别的没登记的检查项照旧 warn
+    assert profiles.UNREGISTERED_SEVERITY == {
+        "raster-dpi-kind-hint": "suggestion",
+        "canvas-text-not-verifiable": "not_verifiable",
+    }
+    # 「画布文字压住图内文字判不了」在旧快照里也不能被当成 warn 兜底：判不了不是有问题，也不是通过
+    old2 = {**p, "severity": {}}
+    assert profiles.severity_of(old2, "canvas-text-not-verifiable") == "not_verifiable"
 
 
 # ------------------------------- 预检本体 -----------------------------------

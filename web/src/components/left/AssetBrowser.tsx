@@ -1226,7 +1226,18 @@ function RuntimeAssetCard({
             className="h-full w-full object-contain p-1"
           />
         ) : (
-          <span className="flex flex-col items-center gap-1 p-2 text-center type-meta">
+          // 占位区中央的 ▶ 看起来就是「运行」：点它与右上角就近入口同一动作（体验报告 v3.1 缺陷清单 P3）。
+          // 与 CardAdd 同款非嵌套控件（span + stopPropagation），不可 Tab；键盘仍走 Enter
+          <span
+            data-card-run-placeholder
+            title={ab('runtimeRunAria', { script: asset.script })}
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelect()
+              primary()
+            }}
+            className="flex cursor-default select-none flex-col items-center gap-1 p-2 text-center type-meta"
+          >
             <Play size={ICON_SIZE.md} className="text-ink-faint" />
             {ab('runtimeNeedsRun')}
           </span>
