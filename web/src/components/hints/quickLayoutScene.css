@@ -7,14 +7,12 @@
 }
 .ql-fig {
   position: absolute;
-  transform-origin: 50% 50%;
   background: #fff;
   transition:
     left var(--ql-move),
     top var(--ql-move),
     width var(--ql-move),
-    height var(--ql-move),
-    transform var(--ql-move);
+    height var(--ql-move);
 }
 /* 乱放时每张图自带一圈淡边，看得出是「各自出自不同脚本的单张图」；排好后边收掉 */
 .ql-fig::after {
@@ -39,7 +37,9 @@
 }
 .ql-letter {
   position: absolute;
-  font: 700 7.5px/1 Arial, Helvetica, sans-serif;
+  font-weight: 700;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1;
   color: var(--color-paper-ink);
   opacity: 0;
   transition: opacity 220ms ease-out;
@@ -50,7 +50,7 @@
 .ql-btn {
   position: absolute;
   left: 104px;
-  top: 170px;
+  top: 216px;
   width: 112px;
   height: 22px;
   box-sizing: border-box;
@@ -80,7 +80,7 @@
   .hint-work[data-ql-scene] > .hint-page,
   .hint-work[data-ql-scene] > .ql-fig,
   .hint-work[data-ql-scene] > .ql-letter {
-    margin-top: 15px;
+    margin-top: 12px;
   }
   .ql-fig,
   .ql-fig::after,

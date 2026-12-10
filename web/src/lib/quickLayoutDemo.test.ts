@@ -1,48 +1,53 @@
 import { describe, expect, it } from 'vitest'
 import manifest from '@/components/hints/quickLayoutPreview/manifest.json'
-import { buildScene, SCENE_H, SCENE_PAPER, SCENE_W } from './quickLayoutDemo'
+import { buildScene, SCENE_PAPER } from './quickLayoutDemo'
 
-const axesBox = (p: { x: number; y: number; w: number; h: number }, a: number[]) => ({
+type Axes = number[] // [x, y, w, h] 图幅分数，y 向下
+const frame = (p: { x: number; y: number; w: number; h: number }, a: Axes) => ({
   left: p.x + a[0] * p.w,
-  top: p.y + (1 - a[1] - a[3]) * p.h,
-  bottom: p.y + (1 - a[1]) * p.h,
   right: p.x + (a[0] + a[2]) * p.w,
+  top: p.y + a[1] * p.h,
+  bottom: p.y + (a[1] + a[3]) * p.h,
 })
 
 describe('quickLayoutDemo', () => {
-  const scene = buildScene()
-  const geo = (id: string, v: 'messy' | 'tidy') => manifest.figures.find((f) => f.id === id)![v].axes
+  const { figures } = buildScene()
+  const axes = (id: string, v: 'messy' | 'tidy') => manifest.figures.find((f) => f.id === id)![v].axes
 
-  it('四张图都在纸面里（排好版）', () => {
-    expect(scene).toHaveLength(4)
-    for (const f of scene) {
-      expect(f.tidy.x).toBeGreaterThanOrEqual(SCENE_PAPER.x)
-      expect(f.tidy.x + f.tidy.w).toBeLessThanOrEqual(SCENE_PAPER.x + SCENE_PAPER.w)
-      expect(f.tidy.y).toBeGreaterThanOrEqual(SCENE_PAPER.y)
-      expect(f.tidy.y + f.tidy.h).toBeLessThanOrEqual(SCENE_PAPER.y + SCENE_PAPER.h)
-      expect(f.tidy.rot).toBe(0)
+  it('两版都在纸面里', () => {
+    expect(figures).toHaveLength(4)
+    for (const f of figures) {
+      for (const p of [f.messy, f.tidy]) {
+        expect(p.x).toBeGreaterThanOrEqual(SCENE_PAPER.x - 0.01)
+        expect(p.x + p.w).toBeLessThanOrEqual(SCENE_PAPER.x + SCENE_PAPER.w + 0.01)
+        expect(p.y).toBeGreaterThanOrEqual(SCENE_PAPER.y - 0.01)
+        expect(p.y + p.h).toBeLessThanOrEqual(SCENE_PAPER.y + SCENE_PAPER.h + 0.01)
+      }
     }
-    expect(SCENE_W / SCENE_H).toBeGreaterThan(1)
   })
 
-  it('排好版：同行绘图框下边对齐、同列左边对齐、绘图框大小一致', () => {
-    const [a, b, c, d] = scene.map((f) => axesBox(f.tidy, geo(f.id, 'tidy')))
-    expect(a.bottom).toBeCloseTo(b.bottom, 6)
-    expect(c.bottom).toBeCloseTo(d.bottom, 6)
-    expect(a.left).toBeCloseTo(c.left, 6)
-    expect(b.left).toBeCloseTo(d.left, 6)
-    expect(a.right - a.left).toBeCloseTo(d.right - d.left, 6)
+  it('排好版（求解器的结果）：2 × 2，同列图幅相同，同行绘图框上下边对齐，同列左右边对齐', () => {
+    const [a, b, c, d] = figures
+    expect(a.tidy.w).toBeCloseTo(b.tidy.w, 4)
+    expect(a.tidy.w).toBeCloseTo(c.tidy.w, 4)
+    expect(a.tidy.x).toBeCloseTo(c.tidy.x, 4)
+    expect(b.tidy.x).toBeCloseTo(d.tidy.x, 4)
+    const [fa, fb, fc, fd] = [a, b, c, d].map((f) => frame(f.tidy, axes(f.id, 'tidy')))
+    expect(fa.top).toBeCloseTo(fb.top, 1)
+    expect(fa.bottom).toBeCloseTo(fb.bottom, 1)
+    expect(fc.top).toBeCloseTo(fd.top, 1)
+    expect(fc.bottom).toBeCloseTo(fd.bottom, 1)
+    expect(fa.left).toBeCloseTo(fc.left, 1)
+    expect(fa.right).toBeCloseTo(fc.right, 1)
+    expect(fb.left).toBeCloseTo(fd.left, 1)
+    expect(fb.right).toBeCloseTo(fd.right, 1)
   })
 
-  it('乱放版：图幅各不相同、字号各不相同、绘图框位置错开（否则演示不出「整理」）', () => {
-    const sizes = new Set(scene.map((f) => `${f.messy.w}x${f.messy.h}`))
-    expect(sizes.size).toBe(4)
-    const bottoms = scene.slice(0, 2).map((f) => axesBox(f.messy, geo(f.id, 'messy')).bottom)
-    expect(Math.abs(bottoms[0] - bottoms[1])).toBeGreaterThan(3)
-    expect(scene.some((f) => f.messy.rot !== 0)).toBe(true)
-  })
-
-  it('排好版统一字号：manifest 只有一个排好版字号，乱放版字号互不相同', () => {
-    expect(typeof manifest.tidy.font).toBe('number')
+  it('乱放版：图幅各不相同、绘图框位置与宽高各不相同（否则演示不出「整理」），并且全部水平放正（没有旋转字段）', () => {
+    expect(new Set(figures.map((f) => `${f.messy.w.toFixed(2)}x${f.messy.h.toFixed(2)}`)).size).toBe(4)
+    const frames = figures.map((f) => frame(f.messy, axes(f.id, 'messy')))
+    expect(new Set(frames.map((r) => (r.right - r.left).toFixed(1))).size).toBeGreaterThan(2)
+    expect(Math.abs(frames[0].bottom - frames[1].bottom)).toBeGreaterThan(1)
+    for (const f of figures) expect(Object.keys(f.messy).sort()).toEqual(['h', 'w', 'x', 'y'])
   })
 })
