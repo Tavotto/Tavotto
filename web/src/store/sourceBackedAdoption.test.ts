@@ -421,7 +421,7 @@ describe('失败出口：红色提示带按钮（失败出口三种结局）', (
       expect(preview.mock.calls.length).toBe(before)
     })
 
-    it('重试又失败：换成「发给我们看看」', async () => {
+    it('重试又失败：换成「发送问题报告」', async () => {
       await stale()
       preview.mockRejectedValue(new Error('preview down'))
       reviewButton().run()
@@ -447,7 +447,7 @@ describe('失败出口：红色提示带按钮（失败出口三种结局）', (
       await vi.waitFor(() => expect(ui().elementPanelId).toBe('p'))
     })
 
-    it('后端明说重试没用（retryable=false）：直接「发给我们看看」', async () => {
+    it('后端明说重试没用（retryable=false）：直接「发送问题报告」', async () => {
       render.mockRejectedValueOnce(scriptFailure(false))
       await enterElementEdit('p')
       expect(label()).toBe('发送问题反馈')
@@ -465,7 +465,7 @@ describe('失败出口：红色提示带按钮（失败出口三种结局）', (
       expect(ui().elementPanelId).toBeNull()
     })
 
-    it('重试又失败：换成「发给我们看看」', async () => {
+    it('重试又失败：换成「发送问题报告」', async () => {
       render.mockRejectedValue(scriptFailure())
       await enterElementEdit('p')
       ui().statusAction!.run()
@@ -473,14 +473,14 @@ describe('失败出口：红色提示带按钮（失败出口三种结局）', (
     })
   })
 
-  it('采用记录对不上（重试必然还是同一句）：进编辑给「发给我们看看」', async () => {
+  it('采用记录对不上（重试必然还是同一句）：进编辑给「发送问题报告」', async () => {
     await seed({ ...panel(), overrides: [FRAME], artifactValidation: { version: 1, requiredFrame: 'figsize', sourceId: 'other.png', bytesSha256: BYTES, sizeBytes: 10 } })
     expect(await enterElementEdit('p')).toBe(false)
     expect(ui().statusTone).toBe('error')
     expect(label()).toBe('发送问题反馈')
   })
 
-  it('已采用的图点「重新构建」被拒（不写原件）：给「发给我们看看」，不给重试', async () => {
+  it('已采用的图点「重新构建」被拒（不写原件）：给「发送问题报告」，不给重试', async () => {
     world.status = 'exact'
     expect(await enterElementEdit('p')).toBe(true)
     ui().setStatus(null)

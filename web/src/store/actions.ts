@@ -22,6 +22,8 @@ import { effectiveOverride, effectiveOverrideIndex } from '@/lib/effectiveOverri
 import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
 import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geometry'
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
+import { isSubLabel } from '@/lib/stylePresets'
+import { nearAnyPanel, placeSubLabels } from '@/lib/subLabelPlacement'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
 import { bindingFor, builtinEntryById, resolveDocumentSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
@@ -389,7 +391,7 @@ export function addShape(shape: ShapeObject['shape'], partial: Partial<ShapeObje
 /**
  * 一个子图标签（小写字母 + 括号，无衬线加粗，字号 / 颜色 / 对齐取画布文字默认值，10 × 5 mm）。
  * `addSubLabels` 与一键排版（ADR 0199 §二，`quickLayoutActions`）共用这一处，两条路出来的标签长得一样；
- * 位置由调用方给（`addSubLabels` 自己加 x+1.5、y+1 的偏移）。**免费能力的模块，不放任何权益判断。**
+ * 位置由调用方给（`addSubLabels` 按图的内容外框落位，见 `lib/subLabelPlacement`）。**免费能力的模块，不放任何权益判断。**
  */
 export function makeSubLabel(index: number, x: number, y: number, binding: DocumentProfile | undefined = doc().profile): TextObject {
   const def = canvasTextDefaults()
@@ -426,23 +428,47 @@ function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 's
   return { fontFamily: 'sans-serif' }
 }
 
-/** 按阅读顺序给所有面板添加 (a)(b)(c) 标签 */
+/**
+ * 按阅读顺序给所有面板添加 (a)(b)(c) 标签。
+ * 落位只读精确 manifest 的内容外框（`lib/subLabelPlacement`，ADR 0017）：放在图的外侧，压不到刻度数字；
+ * 没有权威几何的面板不猜，放可见框外侧左上，放不下就保持原位置并提示。
+ * 重复点按先移除靠近面板的旧序号再放新的——移除与新增同一次 commit，⌘Z 一次回去。
+ */
 export function addSubLabels() {
-  const panels = readingOrder(doc().objects.filter((o) => o.type === 'panel'))
+  // 离散动作：先收掉还开着的手势（异步入口等渲染期间用户可能又开了新手势），否则 commit 会并进它的事务，取消手势连序号一起撤掉
+  finishActiveGesture()
+  const panels = readingOrder(doc().objects.filter((o): o is PanelObject => o.type === 'panel'))
   if (!panels.length) {
     status(note('noPanels'), 'info')
     return
   }
+  const render = useRenderStore.getState()
+  const isStale = (o: CanvasObject): boolean =>
+    o.type === 'text' && isSubLabel(o) && !o.hidden && nearAnyPanel(o, panels)
+  const others = doc()
+    .objects.filter((o) => o.type !== 'panel' && !o.hidden && !isStale(o))
+    // 旋转过的文字 / 形状 / 箭头：x/y/w/h 是未旋转的盒，障碍要取旋转后的可见范围
+    .map((o) => visualBounds(o))
+  const sizePt = canvasTextDefaults().sizePt
+  const places = placeSubLabels({
+    panels: panels.map((panel) => ({ panel, manifest: exactPanelManifest(render, panel) })),
+    page: doc().page,
+    others,
+    sizePt,
+  })
   const created: string[] = []
   commit(hist('addSubLabels'), (d) => {
-    panels.forEach((p, i) => {
-      const label = makeSubLabel(i, p.x + 1.5, p.y + 1)
+    d.objects = d.objects.filter((o) => !isStale(o))
+    places.forEach((at, i) => {
+      const label = makeSubLabel(i, at.x, at.y)
       created.push(label.id)
       d.objects.push(label)
     })
   })
   select(created)
-  status(note('subLabelsAdded', { count: panels.length }), 'done')
+  if (places.some((p) => p.kind === 'conflict')) status(note('subLabelsOverlap'), 'info')
+  else if (places.some((p) => p.kind === 'fallback')) status(note('subLabelsNoExtent'), 'info')
+  else status(note('subLabelsAdded', { count: panels.length }), 'done')
 }
 
 /* ------------------------------- 编辑操作 --------------------------------- */

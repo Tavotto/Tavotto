@@ -45,7 +45,7 @@ test('English guide card: one sentence, one primary button, through to editing',
     const before = await workPanelRect(page)
 
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
-    await expect(card(page).locator('[data-prep-line]')).toHaveText('Found plot script plot.py')
+    await expect(card(page).locator('[data-prep-line]')).toHaveText('Found plotting script plot.py')
     await expect(primary(page)).toHaveText('Open and run')
     await expect(card(page).locator('[data-prep-later]')).toHaveText('Later')
     expect(await workPanelRect(page)).toEqual(before)

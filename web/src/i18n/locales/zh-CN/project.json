@@ -34,7 +34,7 @@
     "empty": "此脚本尚未登记任何图。在素材库的「脚本」区运行它以捕获图。",
     "listAria": "脚本产出的图",
     "needsRun": "先运行一次",
-    "runtimeBadge": "运行时图",
+    "runtimeBadge": "由脚本生成",
     "title": "{{script}} 的图",
     "addAll": "全部添加（{{count}}）",
     "done": "完成",

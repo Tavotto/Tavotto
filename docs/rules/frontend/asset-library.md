@@ -401,7 +401,7 @@ BooleanOptional 仅在有长名反向选项时提供三态，短名只有「用�
 - **选中之后只有一条页脚**（`data-asset-footer`）：上一行名字 + 动作（`data-selected-asset-actions`，真按钮、在 listbox 外），
   需要说话时下面跟接入说明（`data-capability-notice`，同一个容器）。
 - 「筛选」「刷新」在抽屉标题行的动作槽里（`left/DrawerHeader`）；筛选 chip 是胶囊；
-  **能不能编辑**是搜索框下面一排常驻的 `ui/Segmented` 胶囊（`data-testid="asset-editability"`；全部 / 可编辑 / 待连接 / 仅版面，
+  **能不能编辑**是搜索框下面一排常驻的 `ui/Segmented` 胶囊（`data-testid="asset-editability"`；全部 / 可编辑 / 待关联 / 仅排版（2026-12-09 起的界面词；旧称待连接 / 仅版面），
   2026-10-14 起替代标题行那颗「只看可编辑的图」图标钮与类型筛选里的「可编辑」一项——藏在图标里没人找得到）。归组唯一一处
   `editabilityOf()`，只翻译后端 `capability.status`：`editable` / `layout_only` 各成一组，`PENDING_STATUSES` 四档是「待连接」
   （不许并进「仅版面」，卡上写着「需试运行」时下一步是跑一下）；`capability` 缺席时有 `script` 算可编辑、没有就不归组（不补
