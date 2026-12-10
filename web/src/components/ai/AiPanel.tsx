@@ -1593,7 +1593,7 @@ function AssistantPanelBody() {
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
               <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
-              <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
+              <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
               {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
@@ -1840,10 +1840,11 @@ const COMPOSER_PILL_CLASS = cn(
   'focus-visible:focus-ring data-[state=open]:bg-surface-hover data-[state=open]:text-ink',
 )
 
-function AgentPills({ panel, ...rest }: Omit<TargetProps, 'panel'> & { panel: PanelObject | null }) {
+function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & { panel: PanelObject | null; modelOnly: boolean }) {
   useTranslation('ai')
   const { active, cur, model, activeConn } = useAgentChoice()
-  if (!panel || !active || !cur) return null
+  // 整张画布（ADR 0235）与矢量选区的回合也用输入框里选的 AI 与模型：弹层里只有「AI 与模型」，没有作用范围
+  if ((!panel && !modelOnly) || !active || !cur) return null
   return (
     <>
       <Popover
@@ -1865,7 +1866,7 @@ function AgentPills({ panel, ...rest }: Omit<TargetProps, 'panel'> & { panel: Pa
           </button>
         }
       >
-        <ScopeAgentContent panel={panel} {...rest} />
+        {panel ? <ScopeAgentContent panel={panel} {...rest} /> : <AgentModelSection />}
       </Popover>
       <EffortPill />
     </>
@@ -1923,15 +1924,6 @@ const modelText = (info: AiAgentCaps, model: string) =>
 
 export function ScopeAgentContent({ panel, element, axes, scope, scopes }: TargetProps) {
   useTranslation('ai')
-  const { caps, usable, conns, activeConn, active, cur, model } = useAgentChoice()
-  const view = hasConnectionView(caps)
-
-  // 候选总数：每个执行器的型号数（清单为空 = 跟随 CLI 默认，算一项），记忆里已下架的当前值再算一项。
-  // 只有一项可选时不摆一个选不动的选择器（见下）。
-  const optionCount = (view ? conns : usable).reduce((n, a) => {
-    const stale = a.id === active && model && !a.models.includes(model) ? 1 : 0
-    return n + Math.max(1, a.models.length) + stale
-  }, 0)
 
   return (
     <div className="flex flex-col gap-2">
@@ -1952,6 +1944,26 @@ export function ScopeAgentContent({ panel, element, axes, scope, scopes }: Targe
           items={scopeItems().filter((i) => scopes.includes(i.value))}
         />
       </div>
+      <AgentModelSection />
+    </div>
+  )
+}
+
+/** 「AI 与模型」选择（候选列表 / 静态一行 / 缺件的恢复路径）：作用范围弹层与整张画布回合的弹层共用 */
+function AgentModelSection() {
+  useTranslation('ai')
+  const { caps, usable, conns, activeConn, active, cur, model } = useAgentChoice()
+  const view = hasConnectionView(caps)
+
+  // 候选总数：每个执行器的型号数（清单为空 = 跟随 CLI 默认，算一项），记忆里已下架的当前值再算一项。
+  // 只有一项可选时不摆一个选不动的选择器（见下）。
+  const optionCount = (view ? conns : usable).reduce((n, a) => {
+    const stale = a.id === active && model && !a.models.includes(model) ? 1 : 0
+    return n + Math.max(1, a.models.length) + stale
+  }, 0)
+
+  return (
+    <>
       {caps == null ? (
         <p className="text-xs text-ink-3">{ai('panel.probing')}</p>
       ) : (view ? conns.length === 0 : usable.length === 0) ? (
@@ -2007,7 +2019,7 @@ export function ScopeAgentContent({ panel, element, axes, scope, scopes }: Targe
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }
 

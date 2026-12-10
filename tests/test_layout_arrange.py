@@ -584,3 +584,21 @@ def test_app_logs_the_outcome_with_the_same_literal_template():
         f'"{la.OUTCOME_LOG_TEMPLATE}",\n                *engine_layoutarrange.outcome_log_fields(result)'
         in src
     )
+
+
+def test_the_arrange_turn_uses_the_connection_and_model_picked_in_the_composer(env, monkeypatch):
+    """输入框里选的连接 / 型号 / 推理强度必须真的用于排版回合（不是退回默认挑法）。"""
+    _m, client, _proj, model, tmp = env
+    monkeypatch.chdir(tmp)
+    seen = []
+
+    def resolve(budget=None, **kw):
+        seen.append(kw)
+        return {"kind": "fake", "model": kw.get("model")}, "", ""
+
+    monkeypatch.setattr(cp, "_RESOLVE", resolve)
+    r = _post(client, _canvas(3), connection="key:abc", model="m-pick", effort="high")
+    assert r.status_code == 202
+    assert _poll(client, r.get_json()["plan_id"])["state"] == "ready"
+    assert seen == [{"conn_id": "key:abc", "model": "m-pick"}]
+    assert model.calls[0]["conn"]["model"] == "m-pick" and model.calls[0]["effort"] == "high"
