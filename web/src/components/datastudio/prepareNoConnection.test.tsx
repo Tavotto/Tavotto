@@ -34,8 +34,8 @@ const none: AiDataUnderstandingChoice = { state: 'none', mode: 'auto', connectio
 let root: Root
 let host: HTMLDivElement
 const input = () => document.querySelector<HTMLTextAreaElement>('[data-prepare-input]')
-const mount = async (choice: AiDataUnderstandingChoice) => {
-  useDataFigureStore.setState({ selected: { path: 'data/a.csv', sheet: null }, group: null, understandingChoice: choice })
+const mount = async (choice: AiDataUnderstandingChoice, path = 'data/a.csv') => {
+  useDataFigureStore.setState({ selected: { path, sheet: null }, group: null, understandingChoice: choice })
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -106,6 +106,21 @@ describe('有可用连接', () => {
     await type('hello')
     await act(async () => document.querySelector<HTMLFormElement>('[data-prepare-form]')!.requestSubmit())
     expect(start).toHaveBeenCalledTimes(1)
+    expect(connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('关联的外部数据文件夹里的文件', () => {
+  it('和项目里的文件一样：显示整理输入框，发送就发起整理（请求里带 @data/ 路径，不带任何绝对路径）', async () => {
+    avail.mockResolvedValue(true)
+    start.mockResolvedValue({ sid: 'bbbbbbbbbbbb', state: 'running', round: 1, phase: 'reading', reason: '', last_round: null, has_result: false, budget: { turns: [1, 32], tokens: [0, 1], seconds: [1, 900], checks: [0, 3] } } as never)
+    await mount({ ...none, state: 'on', connection: 'k', prepare_connection: true, options: [{ id: 'k', label: 'K', logo: 'openai', vendor: 'v', kind: 'key', model: 'm' }] }, '@data/run1.log')
+    expect(input()).not.toBeNull()
+    expect(document.querySelector('[data-prepare-linked-note]')).toBeNull()
+    await type('hello')
+    await act(async () => document.querySelector<HTMLFormElement>('[data-prepare-form]')!.requestSubmit())
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.calls[0][0]).toMatchObject({ data: '@data/run1.log' })
     expect(connect).not.toHaveBeenCalled()
   })
 })

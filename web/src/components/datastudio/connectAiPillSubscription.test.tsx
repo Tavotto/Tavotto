@@ -43,7 +43,7 @@ const pills = () => document.querySelectorAll<HTMLButtonElement>('[data-data-con
 const dialogOpen = () => !!useConnectAiStore.getState().open
 
 const start = async (understanding: AiDataUnderstandingChoice) => {
-  files.mockImplementation(async () => ({ files: [], truncated: false, understanding }))
+  files.mockImplementation(async () => ({ files: [{ path: 'a.csv', size: 12 }], truncated: false, understanding }))
   useAiStore.setState({ caps })
   await act(async () => { root.render(<TooltipProvider><DataDrawer /></TooltipProvider>) })
   await settle()

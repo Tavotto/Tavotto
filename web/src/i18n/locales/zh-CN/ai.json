@@ -732,6 +732,15 @@
       "mismatch": "画出来的图和你的数据对不上，所以没有打开它。",
       "unknown": "图画好了，数据核对没能完成。"
     },
+    "link": {
+      "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
+      "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+      "reconnect": "重新连接",
+      "change": "更换数据文件夹",
+      "disconnect": "断开数据文件夹",
+      "pickTitle": "选择数据文件夹",
+      "menu": "数据文件夹"
+    },
     "list": {
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -739,7 +748,8 @@
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
-      "empty": "这个文件夹里没找到数据文件。",
+      "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+      "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
       "unsureTitle": "没认准，先不用"

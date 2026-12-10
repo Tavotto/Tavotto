@@ -42,6 +42,8 @@ _SOURCE_FILES = (
     "engine/ai_bridge.py",
     # 「连接 AI」：`ConnectionRefused("<code>")` 由 app 的 `_connection_error` 漏斗转成 JSON
     "engine/ai_connections.py",
+    # 项目关联外部数据文件夹：`LinkError("<code>")` 由 app 的 `/api/ai/data-link` 转成 JSON
+    "engine/datalink.py",
     # 「生成可编辑版本」（ADR 0143）：`ConvertError("<code>")` 由 app 的 `_convert_error` 漏斗转成 JSON
     "engine/ai_convert.py",
     "engine/project_refresh.py",
@@ -113,6 +115,7 @@ def _registry_codes() -> set[str]:
 _ERROR_CLASSES = frozenset(
     {
         "AgentError",
+        "LinkError",
         "ConnectionRefused",
         "RefreshError",
         "AtomicWriteError",
@@ -501,6 +504,11 @@ USER_VISIBLE_CODES = {
     "tables_labels_collide": set(),
     "data_figure_recipe_invalid": set(),
     "data_path_outside_project": set(),
+    # 项目关联外部数据文件夹（ADR 0178 修订 2026-12-10）
+    "data_link_invalid": set(),
+    "data_link_not_found": set(),
+    "data_link_overlaps_project": set(),
+    "data_link_unwritable": set(),
     "data_not_found": set(),
     "data_not_csv": set(),
     "data_too_large": set(),

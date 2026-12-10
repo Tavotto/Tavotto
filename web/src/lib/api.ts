@@ -6788,8 +6788,27 @@ export interface AiDataUnderstandingChoice {
   prepare_connection_kind?: 'hosted' | 'cli' | 'key' | null
 }
 
+/** 项目关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：`valid=false` = 记着、但此刻找不到；`name` 只是文件夹名。关联文件夹里的文件在清单里以 `@data/` 开头 */
+export interface DataLinkStatus {
+  linked: boolean
+  valid: boolean
+  name: string | null
+  path: string | null
+}
+
+/** 清单里关联文件夹里的文件的路径前缀（与后端 `datalink.MOUNT` 同一个字面量） */
+export const DATA_LINK_MOUNT = '@data'
+export const isLinkedDataPath = (path: string): boolean => path === DATA_LINK_MOUNT || path.startsWith(`${DATA_LINK_MOUNT}/`)
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; link?: DataLinkStatus; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 关联（或更换）外部数据文件夹：路径来自界面的选文件夹对话框；只写项目自己的 `tavottofile/`，关联文件夹只读 */
+export const aiDataLinkSet = (path: string, pj?: string | null) =>
+  jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }, pj)
+
+/** 断开：只删记录，关联文件夹里的东西一概不碰 */
+export const aiDataLinkDelete = (pj?: string | null) => jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'DELETE' }, pj)
 
 /** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
 export const aiDataChoiceGet = (pj?: string | null) =>

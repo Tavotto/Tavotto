@@ -128,6 +128,12 @@
       "reason": "回滚会话没成功，原因写在句子里；回滚入口仍在，再点一次就是原动作（换过项目则不说，#589）。"
     },
     {
+      "file": "components/datastudio/DataDrawer.tsx",
+      "key": "backendErrorMsg()",
+      "count": 2,
+      "reason": "连接 / 断开数据文件夹没成功，原因写在句子里（如所选文件夹在项目之内）；「连接 / 更换 / 断开」入口仍在原处，换个文件夹或再点一次就是原动作。"
+    },
+    {
       "file": "components/inspector/ElementInspector.tsx",
       "key": "alignInvalid",
       "count": 1,
