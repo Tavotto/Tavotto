@@ -26,6 +26,11 @@ export interface SeriesRef {
   identity?: string
   /** manifest 里 `label` 字段此刻的文字（只拿来显示和比对，不进文档） */
   name: string
+  /**
+   * 主体（小提琴的面 / 箱线的箱体，ADR 0210 修订 2026-12-10）才有：脚本原来的填充色（小写）。同一张图里原色相同的主体是一类、共用一个槽。
+   * 缺席 = 不是主体（系列）。
+   */
+  bodyClass?: string
 }
 
 /** 给界面看的一组 */
@@ -58,6 +63,30 @@ function labelOf(el: ManifestElement): string {
   return typeof v === 'string' ? v : ''
 }
 
+/** 主体（`palette_body`）承接颜色的属性 */
+const BODY_PROP = 'facecolor'
+
+/**
+ * 这个元素在配色里承接颜色的那一格：系列（装饰线除外）看 `PALETTE_PROP`；小提琴 / 箱线的主体
+ * （引擎写了 `palette_body: true` 的 `fill` / `patch`）看 `facecolor`；其余没有。
+ */
+function paletteTarget(el: ManifestElement): { prop: string; body: boolean } | null {
+  if ((el.role === 'fill' || el.role === 'patch') && el.palette_body === true) {
+    return el.editable.some((f) => f.prop === BODY_PROP) ? { prop: BODY_PROP, body: true } : null
+  }
+  const prop = PALETTE_PROP[el.role]
+  // 装饰线（小提琴 / 箱线的内部零件）不是系列；字段缺席 = 系列（旧后端行为不变）
+  if (!prop || el.palette_series === false || !el.editable.some((f) => f.prop === prop)) return null
+  return { prop, body: false }
+}
+
+/** 主体的原色：脚本原来的填充色（有 override 时取 `value_original`），小写 */
+function bodyClassOf(el: ManifestElement): string {
+  const f = el.editable.find((x) => x.prop === BODY_PROP)
+  const v = f?.value_original ?? f?.value
+  return typeof v === 'string' ? v.toLowerCase() : JSON.stringify(v ?? null)
+}
+
 /** 按面板顺序、面板内按 manifest 顺序，列出所有参与配色的系列 */
 export function collectSeries(
   panels: readonly PanelObject[],
@@ -68,15 +97,14 @@ export function collectSeries(
     const manifest = manifestOf(panel)
     if (!manifest) continue
     for (const el of manifest.elements) {
-      const prop = PALETTE_PROP[el.role]
-      if (!prop || !el.editable.some((f) => f.prop === prop)) continue
-      // 装饰线（小提琴 / 箱线的内部零件）不是系列；字段缺席 = 系列（旧后端行为不变）
-      if (el.palette_series === false) continue
+      const target = paletteTarget(el)
+      if (!target) continue
       out.push({
         panelId: panel.id,
         gid: el.gid,
         role: el.role,
-        prop,
+        prop: target.prop,
+        ...(target.body ? { bodyClass: bodyClassOf(el) } : {}),
         ...(el.identity ? { identity: el.identity } : {}),
         name: labelOf(el),
       })
@@ -97,11 +125,7 @@ export function unidentifiedPanelIds(
   for (const panel of panels) {
     const manifest = manifestOf(panel)
     if (!manifest || !(manifest.palette_unclaimed && manifest.palette_unclaimed > 0)) continue
-    const hasSeries = manifest.elements.some((el) => {
-      const prop = PALETTE_PROP[el.role]
-      return !!prop && el.palette_series !== false && el.editable.some((f) => f.prop === prop)
-    })
-    if (!hasSeries) out.push(panel.id)
+    if (!manifest.elements.some((el) => paletteTarget(el) !== null)) out.push(panel.id)
   }
   return out
 }
@@ -217,11 +241,17 @@ export function assignUnlabeledSlots(groups: readonly ColorGroup[], unlabeled: r
     }
   }
   const next = new Map<string, number>()
+  // 主体：同一张图里原色相同的是一类，共用一个槽（ADR 0210 修订 2026-12-10）
+  const bodySlot = new Map<string, number>()
   return unlabeled.map((series) => {
+    const bodyKey = series.bodyClass !== undefined ? `${series.panelId}\u0000${series.bodyClass}` : null
+    const known = bodyKey !== null ? bodySlot.get(bodyKey) : undefined
+    if (known !== undefined) return { series, slot: known }
     const taken = used.get(series.panelId)
     let n = next.get(series.panelId) ?? 0
     while (taken?.has(n)) n += 1
     next.set(series.panelId, n + 1)
+    if (bodyKey !== null) bodySlot.set(bodyKey, n)
     return { series, slot: n }
   })
 }

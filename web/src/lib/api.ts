@@ -3723,6 +3723,11 @@ export interface ManifestElement {
    * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
    */
   palette_series?: boolean
+  /**
+   * `true` = 小提琴的面（`fill`）/ 箱线的箱体（`patch`）这类**主体**：配色按脚本原来的填充色分类、一类一色（ADR 0210 修订 2026-12-10）。
+   * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
+   */
+  palette_body?: boolean
 }
 
 export interface LegendStyleMismatch {

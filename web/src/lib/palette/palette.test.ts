@@ -10,6 +10,7 @@ import type { Manifest, ManifestElement } from '@/lib/api'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { DEFAULT_SCHEME, PALETTES, paletteById } from './catalog'
 import {
+  assignUnlabeledSlots,
   collectSeries,
   emptyTable,
   looksNeutral,
@@ -197,6 +198,100 @@ describe('装饰线不是系列（ADR 0210 修订 2026-12-09：小提琴不被�
 
   it('没有 palette_unclaimed（旧后端或没有数据型的面）永远不报', () => {
     expect(unidentifiedPanelIds([panel('A')], () => violinManifest(0))).toEqual([])
+  })
+})
+
+/** 小提琴 / 箱线的主体：引擎写 `palette_body: true`，原色在 `facecolor`（被配色改过时 `value_original` 才是脚本原来的） */
+const body = (gid: string, orig: string, now = orig, role = 'fill'): ManifestElement =>
+  ({
+    gid,
+    role,
+    label: gid,
+    bbox: [0, 0, 1, 1],
+    draggable: false,
+    palette_body: true,
+    editable: [{ prop: 'facecolor', type: 'color', value: now, ...(now !== orig ? { value_original: orig } : {}) }],
+  }) as unknown as ManifestElement
+
+describe('主体按原色分类取色（ADR 0210 修订 2026-12-10）', () => {
+  const hueViolin = (): Manifest =>
+    manifestOf([
+      body('axes_0.fill_0', '#3274a1'),
+      body('axes_0.fill_1', '#e1812c'),
+      body('axes_0.fill_2', '#3274a1'),
+      body('axes_0.fill_3', '#e1812c'),
+      decor('axes_0.lines_0'),
+    ])
+
+  it('只有 palette_body 为真的 fill / patch 才参与；伴随带、缺字段的不参与', () => {
+    const band = { ...body('axes_0.fill_9', '#1f77b4'), palette_body: undefined } as ManifestElement
+    const box = body('axes_0.patches_0', '#3274a1', '#3274a1', 'patch')
+    const m = manifestOf([body('axes_0.fill_0', '#3274a1'), band, box])
+    const got = collectSeries([panel('A')], () => m)
+    expect(got.map((s) => [s.gid, s.prop, s.bodyClass])).toEqual([
+      ['axes_0.fill_0', 'facecolor', '#3274a1'],
+      ['axes_0.patches_0', 'facecolor', '#3274a1'],
+    ])
+  })
+
+  it('同一张图里原色相同的主体共用一个槽，按第一次出现的先后；换图各自从头', () => {
+    const ms: Record<string, Manifest> = { A: hueViolin(), B: manifestOf([body('axes_0.fill_0', '#e1812c'), body('axes_0.fill_1', '#3274a1')]) }
+    const panels = [panel('A'), panel('B')]
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries(panels, (p) => ms[p.id]))
+    expect(rec.groups).toEqual([])
+    expect(assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => [u.series.panelId, u.series.gid, u.slot])).toEqual([
+      ['A', 'axes_0.fill_0', 0],
+      ['A', 'axes_0.fill_1', 1],
+      ['A', 'axes_0.fill_2', 0],
+      ['A', 'axes_0.fill_3', 1],
+      ['B', 'axes_0.fill_0', 0],
+      ['B', 'axes_0.fill_1', 1],
+    ])
+  })
+
+  it('分类看脚本原色（value_original），不看此刻的颜色：被改过的主体不会因此换类', () => {
+    const m = manifestOf([
+      body('axes_0.fill_0', '#3274a1', '#ff0000'),
+      body('axes_0.fill_1', '#e1812c', '#ff0000'),
+      body('axes_0.fill_2', '#3274a1', '#009e73'),
+    ])
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([panel('A')], () => m))
+    expect(assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => u.slot)).toEqual([0, 1, 0])
+  })
+
+  it('有名字的组已占的槽跳过；系列（非主体）仍一条一槽', () => {
+    const m = manifestOf([series('axes_0.lines_0', 'Control'), body('axes_0.fill_0', '#3274a1'), body('axes_0.fill_1', '#e1812c'), series('axes_0.lines_1', null)])
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([panel('A')], () => m))
+    expect(assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => [u.series.gid, u.slot])).toEqual([
+      ['axes_0.fill_0', 1],
+      ['axes_0.fill_1', 2],
+      ['axes_0.lines_1', 3],
+    ])
+  })
+
+  it('写入计划写 facecolor，同类主体同色；装饰线不写；整张面板因此不再算「认不出」', () => {
+    const p = panel('A')
+    const m = { ...hueViolin(), palette_unclaimed: 2 } as Manifest
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([p], () => m))
+    const palette = paletteById(DEFAULT_SCHEME)!
+    const plan = planPalette(rec.table, palette, rec.groups, [p], undefined, undefined, rec.unlabeled)
+    const patches = plan.panels[0].patches
+    expect(patches.map((x) => [x.gid, x.prop])).toEqual([
+      ['axes_0.fill_0', 'facecolor'],
+      ['axes_0.fill_1', 'facecolor'],
+      ['axes_0.fill_2', 'facecolor'],
+      ['axes_0.fill_3', 'facecolor'],
+    ])
+    expect(patches[0].value).toBe(patches[2].value)
+    expect(patches[1].value).toBe(patches[3].value)
+    expect(patches[0].value).not.toBe(patches[1].value)
+    expect(unidentifiedPanelIds([p], () => m)).toEqual([])
+  })
+
+  it('旧后端（没有 palette_body）：小提琴仍然一格都不写，并算「认不出」', () => {
+    const m = violinManifest()
+    expect(collectSeries([panel('V')], () => m)).toEqual([])
+    expect(unidentifiedPanelIds([panel('V')], () => m)).toEqual(['V'])
   })
 })
 
