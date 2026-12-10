@@ -14,7 +14,7 @@ import { __resetWriteStampForTests } from '@/lib/aiDraft'
 import { createDraftBackend } from '@/test/aiDraftBackend'
 import { setCurrentProjectId } from '@/lib/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { agentCaps, capsOf } from '@/components/settings/testCaps'
+import { agentCaps, capsOf, connectCapsOf, connection } from '@/components/settings/testCaps'
 import { useAiStore } from '@/store/aiStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -157,3 +157,30 @@ describe('改图助手的矢量编辑入口', () => {
     expect(q('[data-ai-no-panel]')).not.toBeNull()
   })
 })
+
+describe('矢量选区回合也能选 AI 与模型', () => {
+  const caps = () =>
+    connectCapsOf(
+      [
+        connection('deepseek', { label: 'DeepSeek', models: ['ds-a', 'ds-b'], default_model: 'ds-a' }),
+        connection('kimi', { label: 'Kimi', models: ['km-a', 'km-b'], default_model: 'km-a' }),
+      ],
+      { change_plan_enabled: true },
+    )
+
+  it('选中矢量对象时输入框里有模型胶囊，弹层里没有作用范围；选的连接与型号随矢量编辑请求发出', async () => {
+    useAiStore.setState({ caps: caps(), connection: 'deepseek' } as never)
+    await mount()
+    const pill = q<HTMLButtonElement>('[data-ai-pill="model"]')
+    expect(pill).toBeTruthy()
+    await act(async () => pill!.click())
+    expect(document.body.textContent).not.toContain('作用范围')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-ai-connection="kimi"]')!.click())
+    await act(async () => document.querySelector<HTMLInputElement>('[data-ai-model-item="km-b"] input')!.click())
+    await typeText('把注释字放大')
+    await send()
+    expect(createVectorEditPlan).toHaveBeenCalledOnce()
+    expect(vi.mocked(createVectorEditPlan).mock.calls[0]![0]).toMatchObject({ connection: 'kimi', model: 'km-b' })
+  })
+})
+

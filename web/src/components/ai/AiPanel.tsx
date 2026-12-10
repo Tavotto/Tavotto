@@ -1593,7 +1593,7 @@ function AssistantPanelBody() {
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
               <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
-              <AgentPills panel={panel} canvas={cmode} element={element} axes={axes} scope={scope} scopes={scopes} />
+              <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
               {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
@@ -1840,11 +1840,11 @@ const COMPOSER_PILL_CLASS = cn(
   'focus-visible:focus-ring data-[state=open]:bg-surface-hover data-[state=open]:text-ink',
 )
 
-function AgentPills({ panel, canvas, ...rest }: Omit<TargetProps, 'panel'> & { panel: PanelObject | null; canvas: boolean }) {
+function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & { panel: PanelObject | null; modelOnly: boolean }) {
   useTranslation('ai')
   const { active, cur, model, activeConn } = useAgentChoice()
-  // 整张画布的回合（ADR 0235）也用输入框里选的 AI 与模型：弹层里只有「AI 与模型」，没有作用范围
-  if ((!panel && !canvas) || !active || !cur) return null
+  // 整张画布（ADR 0235）与矢量选区的回合也用输入框里选的 AI 与模型：弹层里只有「AI 与模型」，没有作用范围
+  if ((!panel && !modelOnly) || !active || !cur) return null
   return (
     <>
       <Popover
@@ -1964,61 +1964,61 @@ function AgentModelSection() {
 
   return (
     <>
-    {caps == null ? (
-      <p className="text-xs text-ink-3">{ai('panel.probing')}</p>
-    ) : (view ? conns.length === 0 : usable.length === 0) ? (
-      /* 缺件是**错误恢复路径**，不能因为「减负」被折叠掉 */
-      <div className="flex flex-col gap-1">
-        <p className="text-xs leading-relaxed text-ink-3">{view ? ai('panel.noAi') : ai('panel.noCli')}</p>
-        <div>
-          <Button
-            data-ai-open-settings
-            data-ai-connect-open={view ? '' : undefined}
-            variant="secondary"
-            size="sm"
-            onClick={() => requestConnectAi()}
-          >
-            {view ? ai('panel.connectAi') : ai('panel.openAiSettings')}
-          </Button>
+      {caps == null ? (
+        <p className="text-xs text-ink-3">{ai('panel.probing')}</p>
+      ) : (view ? conns.length === 0 : usable.length === 0) ? (
+        /* 缺件是**错误恢复路径**，不能因为「减负」被折叠掉 */
+        <div className="flex flex-col gap-1">
+          <p className="text-xs leading-relaxed text-ink-3">{view ? ai('panel.noAi') : ai('panel.noCli')}</p>
+          <div>
+            <Button
+              data-ai-open-settings
+              data-ai-connect-open={view ? '' : undefined}
+              variant="secondary"
+              size="sm"
+              onClick={() => requestConnectAi()}
+            >
+              {view ? ai('panel.connectAi') : ai('panel.openAiSettings')}
+            </Button>
+          </div>
         </div>
-      </div>
-    ) : (
-      <div className="flex flex-col gap-2">
-        {/* 执行器与模型：两级选择器（第一级执行器家族，第二级型号；`ModelPicker`）。
-            **只是呈现**：底下仍是 aiStore 的两个字段（agent / models[agent]），选中一项时
-            各写各的，切回另一个 Agent 时它自己的模型记忆还在。
-            只有一项可选时不摆一个选不动的选择器（旧执行器视图；连接视图的选择器底部有「连接更多 AI…」，要常驻）：**但那一项写的是什么仍要看得见**，
-            退成一行静态文字。连模型名都没有（跟随 CLI 默认）时整块不出现——执行器是谁，
-            工具行的胶囊上已经写着了 */}
-        {view ? (
-          // 连接视图：「AI 与模型」是一个列表（与设置里的连接列表同一种样子），不再「下拉里套二级菜单」
-          <div data-ai-agent-model="select" className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-ink-2">{ai('panel.aiModel')}</span>
-            <ConnectionModelList connections={conns} active={active ?? ''} model={model} />
-          </div>
-        ) : optionCount > 1 ? (
-          <div data-ai-agent-model="select" className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 text-xs text-ink-2">{ai('panel.agentModel')}</span>
-            <ModelPicker usable={usable} active={active ?? ''} model={model} />
-          </div>
-        ) : (
-          cur &&
-          model && (
-            <div data-ai-agent-model="static" className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 text-xs text-ink-2">{view ? ai('panel.aiModel') : ai('panel.agentModel')}</span>
-              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink" title={model}>
-                {activeConn ? (
-                  <BrandLogo logo={activeConn.logo} size={16} />
-                ) : (
-                  <FamilyIcon iconKey={cur.icon_key} />
-                )}
-                <span className="truncate">{`${cur.display_name} · ${modelLabel(cur, model)}`}</span>
-              </span>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {/* 执行器与模型：两级选择器（第一级执行器家族，第二级型号；`ModelPicker`）。
+              **只是呈现**：底下仍是 aiStore 的两个字段（agent / models[agent]），选中一项时
+              各写各的，切回另一个 Agent 时它自己的模型记忆还在。
+              只有一项可选时不摆一个选不动的选择器（旧执行器视图；连接视图的选择器底部有「连接更多 AI…」，要常驻）：**但那一项写的是什么仍要看得见**，
+              退成一行静态文字。连模型名都没有（跟随 CLI 默认）时整块不出现——执行器是谁，
+              工具行的胶囊上已经写着了 */}
+          {view ? (
+            // 连接视图：「AI 与模型」是一个列表（与设置里的连接列表同一种样子），不再「下拉里套二级菜单」
+            <div data-ai-agent-model="select" className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs text-ink-2">{ai('panel.aiModel')}</span>
+              <ConnectionModelList connections={conns} active={active ?? ''} model={model} />
             </div>
-          )
-        )}
-      </div>
-    )}
+          ) : optionCount > 1 ? (
+            <div data-ai-agent-model="select" className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-xs text-ink-2">{ai('panel.agentModel')}</span>
+              <ModelPicker usable={usable} active={active ?? ''} model={model} />
+            </div>
+          ) : (
+            cur &&
+            model && (
+              <div data-ai-agent-model="static" className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 text-xs text-ink-2">{view ? ai('panel.aiModel') : ai('panel.agentModel')}</span>
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink" title={model}>
+                  {activeConn ? (
+                    <BrandLogo logo={activeConn.logo} size={16} />
+                  ) : (
+                    <FamilyIcon iconKey={cur.icon_key} />
+                  )}
+                  <span className="truncate">{`${cur.display_name} · ${modelLabel(cur, model)}`}</span>
+                </span>
+              </div>
+            )
+          )}
+        </div>
+      )}
     </>
   )
 }
