@@ -10255,7 +10255,25 @@ def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, li
         if not isinstance(seg, dict):
             raise ValueError("render_original_missing")
         long_mm = max(float(seg.get("w_mm") or 0), float(seg.get("h_mm") or 0))
-        spec = {"scope": engine_exportreq.SCOPE_ORIGINAL, "original": seg}
+        # `object_id`（标注的不透明 id）只给元素表用，不进导出请求
+        spec = {
+            "scope": engine_exportreq.SCOPE_ORIGINAL,
+            "original": {
+                **seg,
+                **(
+                    {
+                        "objects": [
+                            {k: v for k, v in o.items() if k != "object_id"}
+                            if isinstance(o, dict)
+                            else o
+                            for o in seg["objects"]
+                        ]
+                    }
+                    if isinstance(seg.get("objects"), list)
+                    else {}
+                ),
+            },
+        }
     else:
         seg = render.get("canvas")
         if not isinstance(seg, dict):
@@ -10386,7 +10404,14 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
     """(元素表, 图幅 mm)；图幅给审阅页按 mm 算点选容差（与画布同一口径），拿不到 None。"""
     if kind == "figure":
         man = _review_manifest(req.original.figure_id, req.original.overrides)
-        return engine_reviewshare.manifest_elements(man), engine_reviewshare.manifest_size_mm(man)
+        els = engine_reviewshare.manifest_elements(man)
+        # 单图上的画布标注（`original.objects`，页面 mm 坐标）：画在快照上，也要点得中
+        page = req.original.page_mm
+        if page and req.original.objects:
+            els += engine_reviewshare.annotation_elements(
+                page[0], page[1], seg.get("objects"), {e["gid"] for e in els}
+            )
+        return els, engine_reviewshare.manifest_size_mm(man)
     # 前端原样的对象（带 `object_id`）与规范化后的请求对象一一对齐；面板键（`panel_keys`）是不透明的：
     # 导出请求里对象的 `id` 是图的项目内路径，不许进元素表
     src = [o for o in (seg.get("objects") or []) if isinstance(o, dict)]
@@ -17196,6 +17221,11 @@ def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, 
                 instruction, digest, refs, selection, locale
             )
             result["refs"] = refs
+            # 本地日志只记枚举值（意图类别、有没有选择题、意图被丢的原因码），不记用户的话与模型的回答
+            LOG.info(
+                "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s",
+                *engine_layoutarrange.outcome_log_fields(result),
+            )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:

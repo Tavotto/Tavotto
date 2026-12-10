@@ -918,7 +918,7 @@ describe('AI 修改之后（ADR 0041）', () => {
       expect(useUiStore.getState().status).toBeNull()
     })
 
-    it('重试又失败：换成「发给我们看看」，不再给一个多半还会失败的刷新', async () => {
+    it('重试又失败：换成「发送问题报告」，不再给一个多半还会失败的刷新', async () => {
       useDiagSendStore.setState({ capability: { enabled: true } as never })
       refreshFailedDone()
       mockRefresh.mockRejectedValueOnce(new Error('还是不行'))

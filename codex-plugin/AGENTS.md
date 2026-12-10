@@ -7,8 +7,8 @@
 `docs/adr/0069-canvas-payload-under-host-event-cap.md`、
 `docs/adr/0078-mcp-session-survives-server-process.md`。改动前先读。
 交接的引擎侧（`engine/locate.py` / `engine/handoff.py` / `engine/cli.py`）在
-`docs/rules/backend/external-handoff.md`。本层规则的**全文按主题**在 `docs/rules/plugin/`
-（2026-09-25 从本文件逐字迁出，#608）：先在下表按改动路径找到主题，读那一份细则与它点名的
+`docs/rules/backend/external-handoff.md`。本层规则的**全文按主题**在 `docs/rules/plugin/`：
+先在下表按改动路径找到主题，读那一份细则与它点名的
 ADR，再动手。看护用例在细则头部。下表是生成的：改细则头部的 `agents-route` 块，再
 `python scripts/dev/gen_agents_sheets.py --write`，别手改；这里不放第二份全文。
 

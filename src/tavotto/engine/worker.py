@@ -435,6 +435,7 @@ _ENGINE_MODULES = (
     "manifest_fields",
     "mixedtext",
     "overrides",
+    "seriesrole",
     "manifest",
     "previewbudget",
     "preview_complexity",

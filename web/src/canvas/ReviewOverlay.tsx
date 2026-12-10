@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { t as translate } from '@/i18n'
-import { innerGid, owningPanel } from '@/lib/reviewGids'
+import { annotationObject, innerGid, owningPanel } from '@/lib/reviewGids'
 import { useReviewPlacements, type PlacedComment } from '@/components/review/useReviewPlacements'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
@@ -50,16 +50,20 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
   const activePanelId = useWorkspaceStore((s) => s.activePanelId)
   const page = useDocumentStore((s) => s.doc.page)
   const detail = useReviewStore((s) => s.detail)
+  // 画布标注：位置就是它自己的框（没有图内元素表）；其余按面板 / 图内元素找
+  const ann = useMemo(() => (a.kind === 'element' ? annotationObject(objects, a.gid) : null), [a, objects])
   const owner = useMemo(
-    () => (a.kind === 'element' ? owningPanel(objects, { byKey: render, latest }, a.gid) : null),
-    [a, objects, render, latest],
+    () => (a.kind === 'element' && !ann ? owningPanel(objects, { byKey: render, latest }, a.gid) : null),
+    [a, ann, objects, render, latest],
   )
   // 元素意见：图内元素的框（同 `IssueOverlay` 的换算）；元素就是面板本身时用面板框
   // 选中的描边与应用里选中元素同一套：元素有真实路径（柱组 = 每根柱各一圈、曲线沿线）就沿路径描，没有才退回框
   const manifest = useDisplayedExactManifest((owner ?? FALLBACK) as PanelObject)
   const elRect = useElementRect((owner ?? FALLBACK) as PanelObject, a.kind === 'element' ? innerGid(a.gid) : '', t, 2)
   let rect: { x: number; y: number; width: number; height: number } | null = null
-  if (a.kind === 'element' && owner) {
+  if (a.kind === 'element' && ann) {
+    rect = { x: mmToViewX(ann.x, t), y: mmToViewY(ann.y, t), width: mmToPx(ann.w, t), height: mmToPx(ann.h, t) }
+  } else if (a.kind === 'element' && owner) {
     const panelRect = { x: mmToViewX(owner.x, t), y: mmToViewY(owner.y, t), width: mmToPx(owner.w, t), height: mmToPx(owner.h, t) }
     // 上传的元素框已夹进画面，而 `useElementRect` 用的是当前 manifest 的未裁剪框（可能远大于图幅）：
     // 先与面板的可见框求交，圆点的相对位置才和上传时的框对得上；交集为空就退回面板框

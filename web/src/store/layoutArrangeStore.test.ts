@@ -289,22 +289,94 @@ describe('直接排（第 3 期）', () => {
     expect(las().turns[key].layout).toEqual({ rows: 2, cols: 4, main: { label: 'a', span: [2, 2], side: 'left' } })
   })
 
+  it('只说「一键排版」：模型给按位置排的意图，就直接排（不设主图）；位置没变记 unchanged', async () => {
+    const byPosition = result({ intent: 'arrange', reply: '按现在的顺序排。', layout_intent: { order: [], compare: [], emphasis: null, rationale: '按现在的位置顺序排，未设主图' } })
+    getLayoutArrangePlan.mockResolvedValue(ready(byPosition))
+    const key = las().run('一键排版', scope()) as string
+    await tick()
+    await tick(10)
+    const [ids, intent] = runQuickLayoutArrange.mock.calls[0]
+    expect(ids).toEqual(['a', 'b', 'c'])
+    expect(intent).toEqual({ order: [], compare: [], emphasis: null, rationale: '按现在的位置顺序排，未设主图' })
+    expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied', unchanged: true })
+  })
+
+  it('排完各图位置变了：不记 unchanged', async () => {
+    runQuickLayoutArrange.mockImplementation(async () => {
+      ds().commit(literal('排版'), (d) => {
+        ;(d.objects.find((o) => o.id === 'b') as PanelObject).x = 60
+      })
+      return 'applied'
+    })
+    getLayoutArrangePlan.mockResolvedValue(ready(arrangeResult()))
+    const key = las().run('把结果图放前面', scope()) as string
+    await tick()
+    await tick(10)
+    expect(las().turns[key].arranged).toBe('applied')
+    expect(las().turns[key].unchanged).toBeUndefined()
+  })
+
   it('没说大小与方位：意图里不出这两个键', () => {
     const it0 = intentForLayout(result({ intent: 'arrange', layout_intent: { order: ['P1', 'P2', 'P3'], compare: [], emphasis: 'P1', rationale: 'x' } }))
     expect(it0).not.toHaveProperty('span')
     expect(it0).not.toHaveProperty('placement')
   })
 
-  it('没有意图（回答 / 逐图修改 / 意图被丢弃）：不排', async () => {
+  it('提问 / 纯逐图修改：不排', async () => {
     getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'question', reply: '建议如下' })))
     las().run('怎么排', scope())
     await tick()
     await tick(10)
     expect(runQuickLayoutArrange).not.toHaveBeenCalled()
-    expect(intentForLayout(result({ intent: 'arrange', layout_intent: null }))).toBeNull()
   })
 
-  it('意图里有不认识的短号：整份不排', () => {
+  it('判成排版但意图被丢弃 / 没给意图 / 短号不认识：不带意图、按当前位置排', async () => {
+    for (const over of [
+      { intent_dropped: 'intent_no_rationale' },
+      {},
+      { layout_intent: { order: ['P1', 'P9'], compare: [], emphasis: null, rationale: 'x' } },
+    ]) {
+      runQuickLayoutArrange.mockClear()
+      getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', reply: '按位置排', ...over })))
+      const key = las().run('一键排版', scope()) as string
+      await tick()
+      await tick(10)
+      expect(runQuickLayoutArrange).toHaveBeenCalledTimes(1)
+      expect(runQuickLayoutArrange.mock.calls[0][0]).toEqual(['a', 'b', 'c'])
+      expect(runQuickLayoutArrange.mock.calls[0][1]).toBeUndefined()
+      expect(las().turns[key]).toMatchObject({ status: 'ready', arranged: 'applied' })
+      las().clear()
+    }
+  })
+
+  it('手动换过位置后只说「排一下」：不带意图（与点按钮同），落地的版面照记；位置没变记 unchanged', async () => {
+    ds().commit(literal('手动换位'), (d) => {
+      const a = d.objects.find((o) => o.id === 'a') as PanelObject
+      const c = d.objects.find((o) => o.id === 'c') as PanelObject
+      a.x = 100
+      c.x = 0
+    })
+    runQuickLayoutArrange.mockImplementation(async (_ids: unknown, _intent: unknown, onLanded?: (l: unknown) => void) => {
+      onLanded?.({ rows: 1, cols: 3 })
+      return 'applied'
+    })
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', reply: '按位置排' })))
+    const key = las().run('排一下', scope()) as string
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange.mock.calls[0][1]).toBeUndefined()
+    expect(las().turns[key]).toMatchObject({ arranged: 'applied', layout: { rows: 1, cols: 3 }, unchanged: true })
+  })
+
+  it('有选择题在等：不排', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ intent: 'arrange', choices: [{ question: '谁是主图？', options: ['P1', 'P2'] }] })))
+    las().run('排一下，把重点图突出', scope())
+    await tick()
+    await tick(10)
+    expect(runQuickLayoutArrange).not.toHaveBeenCalled()
+  })
+
+  it('意图里有不认识的短号：intentForLayout 给 null（上层改按位置排）', () => {
     const bad = result({ intent: 'arrange', layout_intent: { order: ['P1', 'P9'], compare: [], emphasis: null, rationale: 'x' } })
     expect(intentForLayout(bad)).toBeNull()
   })

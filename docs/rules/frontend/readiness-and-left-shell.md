@@ -18,7 +18,7 @@ order: 240
 （六个 status + 十个 reason code 的闭集，ADR 0027）。前端只翻译不判断——
 界面里**一个 `!!script` 的状态分支都没有**。
 
-- **句子与「待连接」只有一份实现**：`lib/readinessText.ts` 的 `statusLabel()`
+- **句子与「待关联脚本」（旧称「待连接」）只有一份实现**：`lib/readinessText.ts` 的 `statusLabel()`
   （读 `status`）、`reasonText()`（读 **`reason_code`**，不读 `status`），
   以及 `PENDING_STATUSES` / `pendingCount(summary)` / `allEditable(summary)`
   ——顶栏的项目锚点（`TopBar.ProjectStatusPill`，2026-10 设计审计第二轮起取代工作面板里的那条横幅）与接入中心顶部说的是同一个数，

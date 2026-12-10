@@ -56202,6 +56202,1836 @@
     ]
    },
    "expected": []
+  },
+  {
+   "name": "canvas-text-over-figure-tick-label",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "canvas-text-over-figure-text",
+     "severity": "warn",
+     "message": {
+      "key": "canvasTextOverFigureText",
+      "params": {
+       "w": "8.0",
+       "h": "3.0"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "t1"
+     ],
+     "gids": [
+      "axes_0.yticks.label_0"
+     ],
+     "detail": {
+      "overlap_mm2": 24.0,
+      "against": "p1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-clear-of-figure-text",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       40.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       40.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "canvas-text-sliver-overlap-ignored",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       27.8,
+       10.0,
+       2.5
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       27.8,
+       10.0,
+       2.5
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "canvas-text-worst-overlap-wins",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.3,
+          0.9,
+          0.4,
+          0.06
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "x"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.5,
+       6.0,
+       4.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "text": "(b)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       20.0,
+       54.0,
+       20.0,
+       4.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.5,
+       6.0,
+       4.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "rect_mm": [
+       20.0,
+       54.0,
+       20.0,
+       4.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "axis-label-format",
+     "severity": "suggestion",
+     "message": {
+      "key": "axisLabelFormat",
+      "params": {
+       "label": "x",
+       "want": "Title (unit)"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.xlabel"
+     ],
+     "detail": {
+      "text": "x"
+     }
+    },
+    {
+     "id": "canvas-text-over-figure-text",
+     "severity": "warn",
+     "message": {
+      "key": "canvasTextOverFigureText",
+      "params": {
+       "w": "16.0",
+       "h": "3.6"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "t1",
+      "t2"
+     ],
+     "gids": [
+      "axes_0.yticks.label_0",
+      "axes_0.xlabel"
+     ],
+     "detail": {
+      "overlap_mm2": 57.6,
+      "against": "p1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-ignores-hidden-and-nontext",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "visible",
+           "type": "bool",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "text": "(b)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": true
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": true
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "hidden",
+     "severity": "warn",
+     "message": {
+      "key": "hidden",
+      "params": {}
+     },
+     "object_ids": [
+      "t2"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-cropped-figure",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       40.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.title",
+         "role": "title",
+         "label": "axes_0.title",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "L"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.6,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "R"
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "figure_rect_mm": [
+       -40.0,
+       0.0,
+       80.0,
+       60.0
+      ]
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       1.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "text": "(b)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       -35.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       40.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       1.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "rect_mm": [
+       -35.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "axis-label-format",
+     "severity": "suggestion",
+     "message": {
+      "key": "axisLabelFormat",
+      "params": {
+       "label": "R",
+       "want": "Title (unit)"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.ylabel"
+     ],
+     "detail": {
+      "text": "R"
+     }
+    },
+    {
+     "id": "canvas-text-over-figure-text",
+     "severity": "warn",
+     "message": {
+      "key": "canvasTextOverFigureText",
+      "params": {
+       "w": "3.0",
+       "h": "3.0"
+      }
+     },
+     "object_ids": [
+      "p1",
+      "t1"
+     ],
+     "gids": [
+      "axes_0.ylabel"
+     ],
+     "detail": {
+      "overlap_mm2": 9.0,
+      "against": "p1"
+     }
+    },
+    {
+     "id": "out-of-page",
+     "severity": "error",
+     "message": {
+      "key": "outOfPage",
+      "params": {}
+     },
+     "object_ids": [
+      "t2"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-no-manifest-not-verifiable",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "panel-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "panelTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    },
+    {
+     "id": "canvas-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "canvasTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "t1",
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-borrowed-manifest-not-verifiable",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "manifest_borrowed": true
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "canvas-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "canvasTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "t1",
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-rotated-panel-not-verifiable",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks.label_0",
+         "role": "ticklabel",
+         "label": "axes_0.yticks.label_0",
+         "draggable": false,
+         "bbox": [
+          0.05,
+          0.5,
+          0.1,
+          0.05
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "transformed": true
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "canvas-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "canvasTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "t1",
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-on-raster-not-verifiable",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 2400,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       3.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    },
+    {
+     "id": "canvas-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "canvasTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "t1",
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "canvas-text-off-panel-no-claim",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 200.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [
+     {
+      "id": "t1",
+      "text": "(a)",
+      "size_pt": 9.0,
+      "bold": false,
+      "font_family": "serif",
+      "rect_mm": [
+       120.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "rect_mm": [
+       120.0,
+       29.0,
+       10.0,
+       5.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "page-width",
+     "severity": "error",
+     "message": {
+      "key": "pageWidth",
+      "params": {
+       "actual": "200",
+       "want": "80/150",
+       "columns": "单栏 (Single column) 80 / 双栏 (Double column) 150"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "page_w_mm": 200.0,
+      "single_mm": 80.0,
+      "double_mm": 150.0,
+      "column": null,
+      "columns": [
+       {
+        "id": "single",
+        "width_mm": 80.0
+       },
+       {
+        "id": "double",
+        "width_mm": 150.0
+       }
+      ]
+     }
+    },
+    {
+     "id": "page-aspect",
+     "severity": "warn",
+     "message": {
+      "key": "pageAspect",
+      "params": {
+       "ratio": "3.333",
+       "w": "200",
+       "h": "60",
+       "allowed": "16:9、4:3、1:1"
+      }
+     },
+     "object_ids": [],
+     "gids": [],
+     "detail": {
+      "aspect": 3.33,
+      "closest": "16:9"
+     }
+    },
+    {
+     "id": "panel-text-not-verifiable",
+     "severity": "not_verifiable",
+     "message": {
+      "key": "panelTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
   }
  ]
 }
