@@ -97,3 +97,6 @@ export const useInspectorPrefs = create<InspectorPrefsState>((set, get) => ({
   setAdvancedOpen: (role, open) =>
     set((s) => ({ advancedOpen: { ...s.advancedOpen, [role]: open } })),
 }))
+
+/** 问题面板「建议」那一段的开合键（`problems:` 前缀的键跨会话保存）；导出对话框的「建议 / 警告」芯片打开面板时用它把这一段展开 */
+export const PROBLEMS_SUGGEST_FOLD = 'problems:suggest'

@@ -38,6 +38,7 @@ import {
   groupIssues,
   issuesInScope,
 } from './problemList'
+import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import type { Severity } from './profile'
 import type { ObjectRef, ValidationIssue } from './validation'
 import type { CanvasObject } from '@/types/document'
@@ -334,7 +335,10 @@ export function openProblems(filter?: { severities?: Severity[]; target?: Proble
   // 导出对话框的摘要是按**导出目标**算的（可能是别的画布上、也不是工作区当前选中的那张图）：
   // 只带等级过去，面板的「当前图」仍取工作区现状，非零芯片会打开另一张图的清单。先把目标落成现场
   if (filter?.target) aimProblemsAt(filter.target)
-  useUiStore.getState().setProblemFilter(filter?.severities ?? null)
+  // 不再留一个面板里看不见、也清不掉的等级筛选：芯片指向的那一档直接展开（阻断项始终在最上面，不会被藏掉）
+  useUiStore.getState().setProblemFilter(null)
+  if (filter?.severities?.some((v) => v === 'warn' || v === 'suggestion'))
+    useInspectorPrefs.getState().setFoldOpen(PROBLEMS_SUGGEST_FOLD, true)
   // 交回的是**总览**：带着筛选点进去的那张卡片不一定还装着这些等级
   useUiStore.getState().setProblemDrill(null)
   useUiStore.getState().setLeftTab('problems')

@@ -154,6 +154,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const selected = single && currentAt === 0
   const fixable = useBatchable(item.issues, tree.activeCanvasId, { includeSuggestions: true })
   const { hot, bind } = useHot()
+  // 单条问题的「技术详情」弹层：本行自己的开合；开着时行尾的操作保持可见
+  const [techOpen, setTechOpen] = useState(false)
   const hover = useIssueHover()
   const canvasName = useDocumentStore((s) =>
     s.canvases.length > 1 && !item.objectId
@@ -213,7 +215,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const meta = [subject, detail].filter(Boolean).join(' · ')
   const title = issueTitle(issue)
   const acts = single || fixable.length > 0
-  const showActs = hot || selected
+  const showActs = hot || selected || techOpen
 
   const rowClass = cn(
     listRowClass({ size: 'md', selected }),
@@ -291,7 +293,7 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
               <IssueJournalSource issue={issue} />
               <RasterKindConfirm issue={issue} activeCanvasId={tree.activeCanvasId} />
               <FixButton issue={issue} variant="secondary" />
-              <TechPopover issue={issue} open={false} onOpenChange={() => {}} />
+              <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
             </>
           ) : (
             <FixCountButton issues={fixable} variant="secondary" />

@@ -61,7 +61,7 @@ import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
 import { IssueItemRow } from './ProblemCards'
 import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard, TierFootnote } from './ProblemGroups'
-import { useInspectorPrefs } from '@/store/inspectorPrefs'
+import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
 import { ConfirmEntry } from './ProblemTreeRows'
 import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
@@ -92,7 +92,7 @@ const pr = (key: string, values?: Record<string, unknown>) =>
  *   画布标记开关、重新检查。轨道上不挂数字：有阻断项时一颗红点，数字在可达名里。
  * * **分级**（检查面板第 1 期，附录 C）：「检查依据」一行（点按 = 期刊选择器）→「需要处理 N」（`error`，组外小标题右侧「全部修复」，
  *   `batchable()`，不含建议档）→ 其余一组两行摘要「建议」（`warn` + `suggestion`，默认收起、开合跨会话记在 `inspectorPrefs`）
- *   与「无法自动检查」，各自就地展开。等级筛选芯片已移除（等级由分组表达）；`uiStore.problemFilter` 与它的其他入口（导出对话框的计数芯片）保留。
+ *   与「无法自动检查」，各自就地展开。等级筛选芯片已移除（等级由分组表达）；`uiStore.problemFilter` 保留但不再由导出对话框的计数芯片设置：芯片只展开「建议」一段（`openProblems`），阻断项始终在最上面。
  *   轨道红点规则不变（只为 `error` 亮）。「已通过」一行第 1 期没有：求值器只回问题、不回「查了哪些项」，不编数字。
  * * **树**：图（32）→ 子图（28）→ 规则（28）→ 对象（28），全部建在 `listRowClass` 上、**就地展开**；
  *   「按类别」是 类别 → 规则 → 对象。只有一张拆不出子图的图时跳过分桶层，规则直接在顶层。
@@ -538,8 +538,7 @@ function adjacentBranch(
   return undefined
 }
 
-/** 「建议」那一段的开合在 `inspectorPrefs.foldOpen` 里的键（`problems:` 前缀的键跨会话保存） */
-const SUGGEST_FOLD = 'problems:suggest'
+const SUGGEST_FOLD = PROBLEMS_SUGGEST_FOLD
 
 /** 直达 / 定位写下的那一行强制开着；它若落在「建议」里，「建议」那一段也跟着开 */
 function forcedOpen(d: ProblemDrill, drill: ProblemDrill | null): boolean {

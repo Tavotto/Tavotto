@@ -20,6 +20,7 @@ import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { strictProject } from '@/test/strictProject'
+import { openProblems } from '@/lib/issueFocus'
 import { LeftPanel } from './LeftPanel'
 import { ProblemPanel } from './ProblemPanel'
 
@@ -87,6 +88,30 @@ afterEach(async () => {
 })
 
 const issueTiers = () => useValidationStore.getState().issues.map((i) => i.severity)
+
+describe('单条问题的条目行与导出对话框的芯片入口', () => {
+  it('单条问题的「技术详情」点得开：点 ⓘ 后弹层出现，行尾操作在开着期间保持可见', async () => {
+    await mount(<ProblemPanel />)
+    const item = q('li[data-problem-card="item"][data-problem-card-count="1"]')!
+    expect(item).not.toBeNull()
+    expect(document.querySelector('[data-issue-tech]')).toBeNull()
+    const toggle = item.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await click(toggle)
+    expect(document.querySelector('[data-issue-tech]')).not.toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(item.querySelector('[data-problem-trail]')!.className).toContain('opacity-100')
+  })
+
+  it('从警告芯片打开面板：不留看不见的等级筛选，阻断项仍然可见，「建议」一段展开', async () => {
+    await mount(<ProblemPanel />)
+    expect(q('li[data-problem-card="item"]')).not.toBeNull()
+    await act(async () => openProblems({ severities: ['warn'] }))
+    expect(useUiStore.getState().problemFilter).toBeNull()
+    expect(q('li[data-problem-tier="needs"] li[data-problem-card="item"]')).not.toBeNull()
+    expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
+  })
+})
 
 describe('分级呈现', () => {
   it('严格检查下 4 pt 是 error：只有「需要处理」，没有建议行；小标题带红点与项数，「全部修复」在右侧', async () => {
