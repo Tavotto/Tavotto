@@ -44,7 +44,7 @@ import {
 import { diagnosticHash } from '@/diagnostics'
 import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/store/actions'
 import { pdfFontProblem, pdfRedrawCandidate, redrawOffered } from '@/lib/scriptedBitmaps'
-import { pdfFontFactsOf, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { pdfFontFactsOf, pdfRedrawHeld, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -487,7 +487,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
         {editing && <ElementHitLayer obj={obj} layout={layout} rot={rot} contentStyle={contentStyle} />}
       </div>
 
-      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} />
+      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archiveDisplay} />
     </div>
   )
 }
@@ -1372,7 +1372,7 @@ function useElapsed(on: boolean, ms: number): boolean {
   return on && elapsed
 }
 
-function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean }) {
+function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
   const render = usePanelRender(obj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
   // 「这一份变体正在渲染」才是变体级的
@@ -1411,7 +1411,12 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   useEffect(() => {
     if (pdfCandidate && pdfMtime !== undefined) usePdfFontFacts.getState().request(obj.fileId)
   }, [pdfCandidate, pdfMtime, obj.fileId])
-  const offerRedraw = soleSelected && !editing && redrawOffered(obj, pdfFacts)
+  // 角标描述的是**原件**，所以只在画布此刻真的显示着原件时才出（体验报告 v3.1 2A；`showsDiskOriginal` 由
+  // 面板按它自己的显示源算好传进来）：画布已经是引擎产物（位图 / SVG）而角标还说「原件字体不兼容 · 用脚本重画」，就是自相矛盾
+  // 试画时引擎环境缺字、保留了原件（`prepareScriptedPdfOriginalsForRedraw` 的缺字闸）：不再给重画按钮，改说原因
+  const pdfHeld = usePdfFontFacts((s) => (pdfCandidate ? pdfRedrawHeld(obj.fileId, s.held) : false))
+  const pdfOffered = soleSelected && !editing && showsDiskOriginal && redrawOffered(obj, pdfFacts)
+  const offerRedraw = pdfOffered && !pdfHeld
   const pdfProblem = obj.fileKind === 'pdf' ? pdfFontProblem(pdfFacts) : null
 
   // 角标画在世界层里，反向缩放保持屏幕上恒定大小
@@ -1429,7 +1434,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     rasterEditing ||
     approx ||
     sourceMissing ||
-    offerRedraw
+    pdfOffered
   // 一次普通的重渲染（松手、改一个值）画布上已经是用户要的样子了（预览平面 / 上一版
   // 留着），这时立刻亮「渲染中」只会让每次松手都闪一下角标（2026-09-25 用户反馈）。
   // 所以这一档**过了 BUSY_BADGE_DELAY_MS 还没画完**才说；冷启动本来就慢，挂着的是
@@ -1529,13 +1534,21 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
         hint: badge(frameBlocked ? 'frameLegacyBlockedHint' : 'frameLegacyHint'),
       }
     }
+    if (pdfOffered && pdfHeld) {
+      return {
+        tone: 'info',
+        cold: false,
+        text: badge(pdfProblem === 'pdfMissingGlyphs' ? 'pdfMissingGlyphs' : 'pdfHeld'),
+        hint: badge('pdfHeldHint'),
+      }
+    }
     if (offerRedraw) {
       return pdfProblem
         ? { tone: 'info', cold: false, text: badge(pdfProblem), hint: badge(pdfProblem === 'pdfType3' ? 'pdfType3Hint' : 'pdfMissingGlyphsHint'), redraw: true }
         : { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfProblem])
+  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfOffered, pdfHeld, pdfProblem])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

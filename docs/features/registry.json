@@ -802,6 +802,26 @@
       ]
     },
     {
+      "id": "figure.pdf-font-redraw-on-edit",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "打开单图编辑时，Type 3 字体的 PDF 原件自动用脚本重画；缺中文字体时保留原件",
+        "en-US": "Opening a figure for editing regenerates Type 3 PDF originals from the script; the original is kept when fonts are missing"
+      },
+      "entry": "双击素材 → 单图编辑",
+      "e2e": [
+        {
+          "spec": "single-figure-font-redraw.spec.ts",
+          "title": "正常环境（有中文回退链） › 打开项目不重画；双击进单图编辑后自动重画，⌘Z 一步回原件"
+        },
+        {
+          "spec": "single-figure-font-redraw.spec.ts",
+          "title": "缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0） › 进单图编辑不提交重画，保留原件；退出后角标说明原因"
+        }
+      ]
+    },
+    {
       "id": "figure.large-figure-edit",
       "status": "active",
       "platform": "both",
