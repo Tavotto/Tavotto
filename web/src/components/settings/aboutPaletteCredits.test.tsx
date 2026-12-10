@@ -47,18 +47,25 @@ const render = () =>
     )
   })
 
+/** 单例：恰好一个才往下用（重复渲染要红，不许默默取第一个） */
+const only = <T extends HTMLElement>(selector: string, scope: ParentNode = host): T => {
+  const all = [...scope.querySelectorAll<T>(selector)]
+  expect(all, selector).toHaveLength(1)
+  return all.at(0)!
+}
+
 const openCredits = async () => {
-  const btn = host.querySelector<HTMLButtonElement>('[data-about-credits] button')!
+  const btn = only<HTMLButtonElement>('[data-about-credits] button')
   await act(async () => btn.click())
 }
 
 it('入口默认开着：不设开发键，关于页最底部有默认收起的「致谢」', async () => {
   await render()
   expect(localStorage.getItem(PALETTE_UI_DEV_KEY)).toBeNull()
-  const fold = host.querySelector('[data-about-credits]')!
-  expect(fold).not.toBeNull()
-  expect(fold.querySelector('button')!.textContent).toContain('致谢')
-  expect(fold.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
+  const fold = only('[data-about-credits]')
+  const trigger = only('button', fold)
+  expect(trigger.textContent).toContain('致谢')
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
   // 在页面最底部：它后面没有别的分区
   expect(fold.closest('.contents')!.lastElementChild).toBe(fold.parentElement)
   // 版本那一块里不再有这一大段
@@ -68,10 +75,10 @@ it('入口默认开着：不设开发键，关于页最底部有默认收起的�
 it('展开「致谢」：来源说明 + Crameri 的引用与 doi 一个字不少', async () => {
   await render()
   await openCredits()
-  const credits = host.querySelector('[data-about-palette-credits]')!
+  const credits = only('[data-about-palette-credits]')
   expect(credits.textContent).toContain('Okabe–Ito')
   expect(credits.textContent).toContain('THIRD_PARTY_NOTICES.md')
-  const cite = host.querySelector('[data-about-palette-cite]')!.textContent!
+  const cite = only('[data-about-palette-cite]').textContent!
   const crameri = paletteSource('crameri')!
   expect(cite).toContain(crameri.cite!)
   expect(cite).toContain(`doi:${crameri.doi}`)

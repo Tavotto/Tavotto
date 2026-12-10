@@ -103,15 +103,9 @@ for (const size of CASES) {
     const footer = await dialog.locator('[data-dialog-footer]').boundingBox()
     expect(footer!.y + footer!.height).toBeLessThanOrEqual(vp.height)
     // 不出现双滚动条：正文区自己不滚（md 起由右栏滚）
-    const overflow = await page.evaluate(() => {
-      const body = document.querySelector<HTMLElement>('[data-dialog="export"] [data-dialog-body]')!
-      const right = document.querySelector<HTMLElement>('[data-export-settings]')!
-      return {
-        body: body.scrollHeight - body.clientHeight,
-        right: right.scrollHeight - right.clientHeight,
-      }
-    })
-    expect(overflow.body, '正文区不滚').toBeLessThanOrEqual(1)
+    const body = dialog.locator('[data-dialog-body]')
+    await expect(body).toHaveCount(1)
+    expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight), '正文区不滚').toBeLessThanOrEqual(1)
   })
 }
 
@@ -127,6 +121,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(shell).toBeVisible()
     await shell.locator('[data-section="about"]').click()
     const fold = shell.locator('[data-about-credits]')
+    await expect(fold).toHaveCount(1)
+    await expect(fold.locator('button')).toHaveCount(1)
     await fold.scrollIntoViewIfNeeded()
     await expect(fold).toBeVisible()
     await expect(shell.locator('[data-about-palette-credits]')).toBeHidden()
