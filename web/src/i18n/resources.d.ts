@@ -768,6 +768,15 @@ export default interface Resources {
         "tooLong": "名称过长，无法选择",
         "value": "数值"
       },
+      "link": {
+        "change": "更换数据文件夹",
+        "disconnect": "断开数据文件夹",
+        "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
+        "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+        "menu": "数据文件夹",
+        "pickTitle": "选择数据文件夹",
+        "reconnect": "重新连接"
+      },
       "list": {
         "connect": "连接数据文件夹",
         "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
@@ -5121,6 +5130,10 @@ export default interface Resources {
       "data_format_unsupported": "只能读取 CSV、TSV、TXT / DAT 和 XLSX 数据文件。",
       "data_header_invalid": "数据的表头有空列名或重复列名。",
       "data_header_row_invalid": "指定的那一行不能当列名，换一行试试。",
+      "data_link_invalid": "所选路径不可用，请重新选择。",
+      "data_link_not_found": "未能找到所选文件夹，请重新选择。",
+      "data_link_overlaps_project": "所选文件夹位于项目之内或包含当前项目，请选择项目之外的文件夹。",
+      "data_link_unwritable": "暂时无法保存数据文件夹的连接，请检查项目文件夹是否可写。",
       "data_malformed": "这份文本表格的格式有误，读不出来。",
       "data_not_csv": "目前只支持 CSV 数据文件。",
       "data_not_found": "找不到这份数据文件。",

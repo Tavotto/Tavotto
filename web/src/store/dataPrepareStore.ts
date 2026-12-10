@@ -12,6 +12,7 @@ import {
   type AiDataUnderstandingChoice,
   type AiPrepareSession,
   type AiPrepareTranscriptItem,
+  isLinkedDataPath,
 } from '@/lib/api'
 import { needsScriptByName } from '@/lib/prepareAuto'
 import { armPrepareTimer, cancelPrepareTimer } from '@/lib/prepareTimer'
@@ -236,6 +237,8 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
     },
 
     autoStart: async (path, via) => {
+      // 关联的外部数据文件夹是只读的：「让 AI 整理数据」要把整理结果写进数据旁，本期不对它自动发起（后端也拒收）
+      if (isLinkedDataPath(path)) return
       if (via === 'pick') pickedPath = path
       else if (pickedPath !== path) return
       if (via === 'pick' && !needsScriptByName(path)) return

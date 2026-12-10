@@ -745,6 +745,15 @@
       "mismatch": "The figure doesn’t match your data, so it wasn’t opened.",
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
+    "link": {
+      "emptyLinked": "No usable data files were found in this data folder yet.",
+      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "reconnect": "Reconnect",
+      "change": "Change data folder",
+      "disconnect": "Disconnect data folder",
+      "pickTitle": "Select data folder",
+      "menu": "Data folder"
+    },
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",

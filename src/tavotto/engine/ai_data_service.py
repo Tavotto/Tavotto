@@ -321,7 +321,7 @@ def inspect(root: Path, folder: str | None = None) -> dict:
     """数据文件清单 + 每份的列名 / 类型 / 行数（读表就是 propose 那一份，`ai_data_overview.overview`）。只读、不调模型、不写文件。
 
     ``folder``：项目相对的文件夹，缺省项目根。返回里的路径都是**项目相对**的；超出 `INSPECT_MAX_FILES` 的只列路径（`more`）。"""
-    from . import ai_data_overview, projectenv
+    from . import ai_data_overview, datalink
 
     adf = ai_data_figure
 
@@ -329,7 +329,7 @@ def inspect(root: Path, folder: str | None = None) -> dict:
         rel = ai_data_propose.normalize_rel(folder) if folder else ""
     except ValueError:
         raise adf.DataSourceError("data_path_outside_project") from None
-    base = projectenv.contained_path(root, rel)
+    base = datalink.resolve(root, rel)  # `@data/…` = 关联的外部数据文件夹（只读）
     if base is None or not Path(base).is_dir():
         raise adf.DataSourceError("data_path_outside_project" if base is None else "data_not_found")
     found, truncated = adf.walk_data_files(Path(base), scan_max=adf.PROFILE_SCAN_MAX)

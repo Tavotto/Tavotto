@@ -5,17 +5,17 @@ import { DataAiChoice } from './DataAiChoice'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Sparkles } from '@/components/ui/icons'
+import { Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Menu, MenuItem } from '@/components/ui/Menu'
 import { Notice } from '@/components/ui/Notice'
 import { ProgressBar } from '@/components/ui/ProgressBar'
-import type { AiDataOverview } from '@/lib/api'
+import { backendErrorMsg, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
 import { fileRows, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
 import '@/lib/dataFigureHost' // 注册宿主（开抽屉 / 刷新 / 打开并运行 / 项目可写性），见该文件头
 import { overviewKeyOf, useDataFigureStore } from '@/store/dataFigureStore'
-import { useProjectStore } from '@/store/projectStore'
-import { reportProjectOpenFailure } from '@/store/projectOpenFailure'
+import { useUiStore } from '@/store/uiStore'
 import { useProjectEntry } from '../ProjectPicker'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import { usePrepareStore } from '@/store/dataPrepareStore'
@@ -25,31 +25,88 @@ import { DataBatchActions } from './DataBatchActions'
 import { DataList } from './DataList'
 
 /**
- * 「数据」抽屉的空态（项目里还没有数据文件，例如从脚本入口进来的项目）：一句话 + 一个主按钮「连接数据文件夹」。
- * 选文件夹的流程与主页「只有数据，还没有图」同一份（`useProjectEntry`：桌面壳系统选择器 / 浏览器目录浏览器），
- * 按「整个文件夹」打开，成功后进数据页（`enter`）；失败走统一的打开失败提示。
+ * 选一个数据文件夹并**关联到当前项目**（留在当前项目，不切换项目）：选文件夹的流程与主页「只有数据，还没有图」同一份
+ * （`useProjectEntry`：桌面壳系统选择器 / 浏览器目录浏览器）；选定后只把它记进项目、重读清单。关联文件夹只读，Tavotto 不往里写任何东西。
+ * 失败（在项目里 / 包住项目 / 找不到）把原因说出口，抽屉不动。
  */
-function NoDataFiles() {
+function useLinkFolder() {
   const { t } = useTranslation('ai')
-  const switching = useProjectStore((s) => s.switching)
-  const go = (path: string, attempt = 0): void => {
-    void useProjectStore
-      .getState()
-      .open(path, false, { entry: 'folder' })
-      .then(() => useDataFigureStore.getState().enter())
-      .catch((error: unknown) =>
-        reportProjectOpenFailure({ path, error, create: false, attempt, retry: (n) => go(path, n), reselect: () => entry.startOpen() }),
-      )
-  }
-  const entry = useProjectEntry((path) => go(path))
+  return useProjectEntry(
+    (path) => {
+      void useDataFigureStore
+        .getState()
+        .linkFolder(path)
+        .catch((error: unknown) => useUiStore.getState().setStatus(backendErrorMsg(error), 'error'))
+    },
+    undefined,
+    t('dataFigureV2.link.pickTitle'),
+  )
+}
+
+/** 抽屉里没有任何数据文件时的空态：一句话 + 一个主按钮（没关联：连接；关联了但里面没有数据文件：更换） */
+function NoDataFiles({ link }: { link: DataLinkStatus | null }) {
+  const { t } = useTranslation('ai')
+  const entry = useLinkFolder()
+  const linked = link?.linked === true
   return (
     <div className="flex flex-col items-start gap-3 p-3" data-studio-data data-studio-no-files>
-      <p className="text-base text-ink-2">{t('dataFigureV2.list.empty')}</p>
-      <Button variant="primary" size="md" disabled={switching} data-studio-connect-folder onClick={entry.startOpen}>
-        {t('dataFigureV2.list.connect')}
+      <p className="text-base text-ink-2">{t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}</p>
+      <Button variant="primary" size="md" data-studio-connect-folder onClick={entry.startOpen}>
+        {t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect')}
       </Button>
       {entry.dialogs}
     </div>
+  )
+}
+
+/** 关联的文件夹此刻找不到（挪走了 / 盘没挂上 / 换了机器）：一句话 + 一个主按钮「重新连接」；断开在标题行的菜单里。不拦着项目自己的数据 */
+function LinkInvalid() {
+  const { t } = useTranslation('ai')
+  const entry = useLinkFolder()
+  return (
+    <div className="flex flex-col items-start gap-3 p-3" data-studio-link-invalid>
+      <p className="text-base text-ink-2">{t('dataFigureV2.link.invalid')}</p>
+      <Button variant="primary" size="md" data-studio-reconnect-folder onClick={entry.startOpen}>
+        {t('dataFigureV2.link.reconnect')}
+      </Button>
+      {entry.dialogs}
+    </div>
+  )
+}
+
+/** 标题行的「⋯」：更换 / 断开关联的数据文件夹（关联了才出现；用现有菜单样式，不加新界面） */
+function LinkMenu() {
+  const { t } = useTranslation('ai')
+  const entry = useLinkFolder()
+  return (
+    <>
+      <Menu
+        align="end"
+        width={200}
+        trigger={
+          <IconButton label={t('dataFigureV2.link.menu')} data-studio-link-menu>
+            <Ellipsis size={ICON_SIZE.md} className="text-ink-2" />
+          </IconButton>
+        }
+      >
+        <MenuItem icon={FolderOpen} data-studio-link-change onSelect={entry.startOpen}>
+          {t('dataFigureV2.link.change')}
+        </MenuItem>
+        <MenuItem
+          icon={Unplug}
+          data-studio-link-disconnect
+          onSelect={() =>
+            void useDataFigureStore
+              .getState()
+              .unlinkFolder()
+              .catch((error: unknown) => useUiStore.getState().setStatus(backendErrorMsg(error), 'error'))
+          }
+        >
+          {t('dataFigureV2.link.disconnect')}
+        </MenuItem>
+      </Menu>
+      {entry.dialogs}
+    </>
   )
 }
 
@@ -65,6 +122,7 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
   const group = useDataFigureStore((s) => s.group)
   const overviews = useDataFigureStore((s) => s.overviews)
   const headerRows = useDataFigureStore((s) => s.headerRows)
+  const link = useDataFigureStore((s) => s.link)
 
   // 抽屉开着时清单没读过就读一次（`LeftRail` 为了决定「数据」项出不出现已经读过的话这里什么都不做）
   useEffect(() => {
@@ -123,10 +181,12 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
         />
       </div>
     )
-  if (files.status === 'ready' && rows.length === 0) return <NoDataFiles />
+  const linkInvalid = link?.linked === true && !link.valid
+  if (files.status === 'ready' && rows.length === 0) return linkInvalid ? <LinkInvalid /> : <NoDataFiles link={link} />
   if (!entries) return <ProgressBar pct={null} label={t('dataFigureV2.working.reading')} className="m-3 w-40" />
   return (
     <div data-studio-data className="relative flex min-h-0 flex-1 flex-col">
+      {linkInvalid && <LinkInvalid />}
       {tableCount >= 2 && (
         <DrawerHeaderActions>
           {/* 与右侧图钉同高（28px）的次按钮：进入多选态后文字换成「取消」（点它退出并清掉选择，Esc 同） */}
@@ -197,6 +257,7 @@ export function DataDrawer() {
   const { t } = useTranslation('ai')
   const caps = useAiStore((s) => s.caps)
   const unconnected = useUnderstandingUnavailable() === true
+  const linked = useDataFigureStore((s) => s.link?.linked === true)
   // 后端说有可用的 AI 或用户做过选择（`on` / `off` / `unavailable`）：左下角出「分析用的 AI」小图标；`none` 是胶囊
   const choice = useDataFigureStore((s) => s.understandingChoice)
   const showChoice = choice !== null && choice.state !== 'none'
@@ -218,6 +279,11 @@ export function DataDrawer() {
   useCapsWatch(unconnected, { poll: false })
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {linked && (
+        <DrawerHeaderActions>
+          <LinkMenu />
+        </DrawerHeaderActions>
+      )}
       <DataDrawerBody floatInset={unconnected || showChoice} />
       {showChoice && (
         <div className="pointer-events-none absolute bottom-4 left-3">

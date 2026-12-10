@@ -108,6 +108,7 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
+    datalink as engine_datalink,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -24635,8 +24636,32 @@ def api_ai_data_files():
             root, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
         )
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
+    # 关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：以 `@data/` 前缀并进同一份清单，只读；失效时清单只有项目自己的，`link.valid` 说明
+    link = engine_datalink.status(root)
+    linked_base = engine_datalink.linked_root(root) if link["linked"] else None
+    if linked_base is not None:
+        if every:
+            extra, extra_trunc = engine_ai_data_figure.walk_data_files(
+                linked_base, legacy=False, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        else:
+            extra, extra_trunc = engine_discover.walk_files(
+                linked_base, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        truncated = truncated or extra_trunc
+        found += sorted(
+            (f"{engine_datalink.MOUNT}/{rel}", size)
+            for rel, size in extra
+            if not Path(rel).name.startswith("~$")
+        )
     if len(found) > _DATA_FILES_MAX:
         found, truncated = found[:_DATA_FILES_MAX], True
+
+    def abs_of(rel: str) -> Path:
+        # `@data/…` 在关联文件夹里读，其它在项目里读（清单是我们自己刚遍历出来的，不是用户给的串）
+        got = engine_datalink.split(root, rel)
+        return (got[0] / got[1]) if got is not None else (root / rel)
+
     files = []
     sheets_read = 0
     tables_read = 0
@@ -24646,7 +24671,7 @@ def api_ai_data_files():
     for rel, size in found:
         row = {"path": rel, "size": size}
         # 工作簿与否由 `table_kind` 说了算（后缀在名单里看后缀；不在名单里是按内容认出来的）；默认只列 CSV 的分支一律是文本
-        is_book = every and engine_ai_data_figure.table_kind(root / rel) == "xlsx"
+        is_book = every and engine_ai_data_figure.table_kind(abs_of(rel)) == "xlsx"
         if every and not is_book:
             if (
                 tables_read < _DATA_FILES_TABLE_MAX
@@ -24656,7 +24681,7 @@ def api_ai_data_files():
                 table_bytes += size
                 try:
                     row["table"] = engine_ai_data_figure.read_text_table(
-                        root / rel, keep_rows=False
+                        abs_of(rel), keep_rows=False
                     ).to_dict()
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
@@ -24677,7 +24702,7 @@ def api_ai_data_files():
                 if counted:
                     counted_books += 1
                     counted_bytes += size
-                row["sheets"] = engine_ai_data_figure.xlsx_sheets(root / rel, counts=counted)
+                row["sheets"] = engine_ai_data_figure.xlsx_sheets(abs_of(rel), counts=counted)
             else:
                 row["sheets"] = None
         files.append(row)
@@ -24687,6 +24712,7 @@ def api_ai_data_files():
         {
             "files": files,
             "truncated": truncated,
+            "link": link,
             # 语义 = 此刻会用 AI（用户关了 / 指定的用不了 / 没有连接都是 False）；完整状态与可选清单在 `understanding`
             "understanding_available": understanding["state"] == "on",
             "understanding": understanding,
@@ -24694,6 +24720,49 @@ def api_ai_data_files():
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.get("/api/ai/data-link")
+def api_ai_data_link_get():
+    """项目关联的外部数据文件夹的状态 `{linked, valid, name, path}`（只读；`valid=false` = 记着但此刻找不到，界面给「重新选择 / 断开」）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    resp = jsonify(engine_datalink.status(root))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/ai/data-link")
+def api_ai_data_link_set():
+    """关联（或更换）外部数据文件夹：body `{path: 绝对路径}`，路径只来自界面的选文件夹对话框；只写项目自己的 `tavottofile/data_link.json`，
+    关联文件夹本身**只读**（ADR 0178 修订 2026-12-10）。不在 MCP / 插件工具里。码：`data_link_invalid` / `data_link_not_found` /
+    `data_link_overlaps_project`（在项目里或包住项目）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    body = request.get_json(silent=True)
+    path = body.get("path") if isinstance(body, dict) else None
+    try:
+        status = engine_datalink.link(root, path)
+    except engine_datalink.LinkError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), 400
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    return jsonify(status)
+
+
+@app.delete("/api/ai/data-link")
+def api_ai_data_link_delete():
+    """断开：只删记录，关联文件夹里的东西一概不碰。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    try:
+        status = engine_datalink.unlink(root)
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    return jsonify(status)
 
 
 _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})

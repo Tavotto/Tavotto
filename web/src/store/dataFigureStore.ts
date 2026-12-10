@@ -11,6 +11,9 @@ import {
   aiDataChoiceGet,
   aiDataChoiceSet,
   aiDataFilesAll,
+  aiDataLinkDelete,
+  aiDataLinkSet,
+  type DataLinkStatus,
   aiDataUnderstanding,
   aiDataOverview,
   backendErrorMsg,
@@ -148,6 +151,12 @@ interface DataFigureStore {
   /** 临时标签此刻是激活的（画布内容区显示的是这份数据，不是画布） */
   draftActive: boolean
   files: FilesState
+  /** 项目关联的外部数据文件夹的状态（随清单一起读到；没读过 / 老后端 = null） */
+  link: DataLinkStatus | null
+  /** 关联（或更换）外部数据文件夹，留在当前项目；成功后重读清单。失败抛 `ApiError`（调用方把它说出口） */
+  linkFolder: (path: string) => Promise<void>
+  /** 断开关联（只删记录）并重读清单 */
+  unlinkFolder: () => Promise<void>
   /** 用户点中的那一张表 */
   selected: TableRef | null
   /** 「合画一张」：几份表合进同一张图（`selected` 是其中第一份，数据条 / 概览认它）；单份流程是 null。只由 `selectGroup` 设，`select` / `closeDraft` / `clear` 复位 */
@@ -377,6 +386,7 @@ const initial = {
   draftOpen: false,
   draftActive: false,
   files: { status: 'idle' } as FilesState,
+  link: null as DataLinkStatus | null,
   selected: null as TableRef | null,
   group: null as TableRef[] | null,
   overviewGen: 0,
@@ -1288,7 +1298,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         // 「读懂数据」用哪个 AI：清单里带着的对象；发出时有写在途、或这期间有写开始 / 结束（`choiceStamp` 变了）、或现在还有写在途、或这期间又发出了更晚的读（轻量 GET / 另一次清单，`readSeq` 变了），这份就可能是旧的，不拿它盖掉
         const fresh = !writeBusy && askedStamp === choiceStamp && writesInFlight === 0 && askedRead === readSeq
         const choice = r.understanding && typeof r.understanding === 'object' ? r.understanding : undefined
-        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true } })
+        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true }, link: r.link && typeof r.link === 'object' ? r.link : null })
         if (fresh) {
           if (choice) applyChoice(choice)
           else set({ understandingChoice: null, understandingAvailable: typeof r.understanding_available === 'boolean' ? r.understanding_available : null })
@@ -1303,6 +1313,27 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         filesDirty = false
         void get().loadFiles()
       }
+    },
+
+    linkFolder: async (path) => {
+      const pj = currentProjectId()
+      const ep = epoch
+      const status = await aiDataLinkSet(path, pj)
+      if (ep !== epoch) return
+      // 换了文件夹：旧文件夹里的文件不再存在，选中 / 草稿作废（与换项目同一条清理）；清单随后重读
+      get().closeDraft()
+      set({ link: status, selected: null, group: null })
+      await get().loadFiles()
+    },
+
+    unlinkFolder: async () => {
+      const pj = currentProjectId()
+      const ep = epoch
+      const status = await aiDataLinkDelete(pj)
+      if (ep !== epoch) return
+      get().closeDraft()
+      set({ link: status, selected: null, group: null })
+      await get().loadFiles()
     },
 
     invalidateFiles: () => {
