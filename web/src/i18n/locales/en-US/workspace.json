@@ -2285,7 +2285,7 @@
       "oneThree": "One large, three small"
     },
     "tryOnce": "Try Once for Free",
-    "learnPro": "Learn About {{pro}}",
+    "learnPro": "Learn about {{pro}}",
     "needTwo": "Add at least two figures to the canvas first.",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"
