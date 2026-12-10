@@ -127,13 +127,13 @@ describe('一键排版按钮', () => {
     const sketch = () => document.querySelector('[data-quick-layout-sketch]')!
     const radios = () => [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].map((r) => r.textContent)
 
-    it('四张图：默认 2 × 2，示意里是用户自己的图；三种模板可切换；整个过程不请求 /api/pro', async () => {
+    it('四张图：默认 2 × 2，示意里每张图都画出绘图框；三种模板可切换；整个过程不请求 /api/pro', async () => {
       seed(4)
       await open()
       expect(radios()).toEqual(['2 × 2', '一行四张', '一大三小'])
       expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
       expect([...sketch().querySelectorAll('[data-sketch-item]')].map((g) => g.getAttribute('data-sketch-item'))).toEqual(['p0', 'p1', 'p2', 'p3'])
-      expect(sketch().querySelector('image')!.getAttribute('href')).toContain('p0.pdf')
+      expect(sketch().querySelectorAll('[data-sketch-axes]')).toHaveLength(4)
       for (const [label, tpl] of [['一行四张', 'row4'], ['一大三小', 'oneThree'], ['2 × 2', 'grid22']] as const) {
         const radio = [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].find((r) => r.textContent === label)
         expect(radio, label).toBeTruthy()
@@ -172,7 +172,9 @@ describe('一键排版按钮', () => {
         d.page.w = 85
       })
       await open()
-      expect(sketch().getAttribute('viewBox')!.split(' ')[2]).toBe('85')
+      // viewBox 宽 = 栏宽 + 两侧各留的纸边（示意坐标 mm）
+      const [x, , w] = sketch().getAttribute('viewBox')!.split(' ').map(Number)
+      expect(w + 2 * x).toBe(85)
     })
 
     it('少于两张图：示意区换成一句提示，没有示意图', async () => {

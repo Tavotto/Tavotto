@@ -40,7 +40,7 @@ test('免费用户：点「一键排版」弹出示意预览，不跳设置、�
   await expect(page.locator('[data-settings-shell]')).toHaveCount(0)
   // 两张图：示意里就是这两张
   await expect(preview.locator('[data-sketch-item]')).toHaveCount(2)
-  await expect(preview.locator('[data-quick-layout-sketch="side"] image')).toHaveCount(2)
+  await expect(preview.locator('[data-quick-layout-sketch="side"] [data-sketch-axes]')).toHaveCount(2)
   await expect(preview).toContainText(/Pro/)
   // 本期没有「免费试用一次」，只有「了解 Pro」
   await expect(preview.locator('button')).toHaveCount(3) // 两个模板 + 了解 Pro

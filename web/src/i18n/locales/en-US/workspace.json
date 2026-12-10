@@ -2273,7 +2273,7 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Quick Layout",
-    "previewBody": "Automatically arranges, aligns, and unifies font sizes to fit the page. Available with {{pro}}.",
+    "previewBody": "Automatically arranges figures, aligns their axes, and unifies font sizes. Available with {{pro}}.",
     "previewNote": "Preview only. The final layout may differ.",
     "template": {
       "side": "Side by side",

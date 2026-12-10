@@ -4,7 +4,9 @@
  * 免费用户点没解锁的「一键排版」时，原位浮层里用他自己画布上的图，按期刊组图的真实做法画一张静态示意：
  * 纸面就是目标栏宽（读画布页面宽度：单栏约 85 mm、双栏约 180 mm），各图**填满栏宽**；一行排完的模板同一行等高
  * （行高 = (栏宽 − 间距总和) / Σ宽高比）；「一大几小」左大右小、大图高度等于右侧一列小图总高；「2 × 2」两列等宽、列缝对齐；图间距统一 2 mm、整体高度由内容决定；子图序号在各图左上角外侧一条固定高的标签带里。
- * 这不是 Pro 的求解：没有跨图对齐轴线、没有按规范改字号。授权判断仍只在后端两处（ADR 0199 §九），
+ * 示意只画 Pro 一键排版真会做的事（ADR 0199 §三、§六）：**对齐的是绘图框（坐标轴框），不是图片外框**——同一行的绘图框下边对齐、
+ * 同一列的绘图框左边对齐；刻度标签宽度不同造成的错位由绘图框外侧的留白吸收（留白在每张图里固定，所以框线对得齐）；各图的图幅由求解器按行列调整
+ * （同行等高、「一大几小」的大图高度等于右列总高、2 × 2 同行等高）。这里不求解、不按规范改字号。授权判断仍只在后端两处（ADR 0199 §九），
  * 这个文件里没有、也不许出现任何权益判断。
  */
 
@@ -42,6 +44,20 @@ export interface SketchRect {
   h: number
 }
 
+/** 绘图框外侧给刻度标签 / 轴标题的留白（mm，随栏宽走）：每张图都一样，绘图框才对得齐 */
+export interface SketchMargins {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+export const sketchMargins = (width: number): SketchMargins => ({
+  left: 0.1 * width,
+  right: 0.02 * width,
+  top: 0.02 * width,
+  bottom: 0.075 * width,
+})
+
 export interface SketchItem {
   id: string
   /** 子图标签，如「(a)」 */
@@ -50,6 +66,8 @@ export interface SketchItem {
   labelAt: { x: number; y: number }
   /** 图在纸面里的矩形（等比、不拉伸、不裁剪） */
   image: SketchRect
+  /** 绘图框（坐标轴框）：图幅内侧、留白之内 */
+  axes: SketchRect
 }
 
 export interface LayoutSketch {
@@ -60,6 +78,8 @@ export interface LayoutSketch {
   /** 标签带高度（mm）；序号字号取它的约 0.86 倍 */
   labelStrip: number
   items: SketchItem[]
+  /** 对齐参考线：各行绘图框下边的 y、各列绘图框左边的 x（每个值至少两张图共用；去重） */
+  guides: { rows: number[]; cols: number[] }
 }
 
 const safeAspect = (a: number): number => (a > 0 && Number.isFinite(a) ? a : 1)
@@ -75,7 +95,7 @@ export function sketchLayout(
 ): LayoutSketch {
   const list = inputs.slice(0, SKETCH_MAX_ITEMS)
   const allowed = templatesFor(list.length)
-  if (!allowed.length || !(width > 0)) return { page: { w: Math.max(width, 0), h: 0 }, template: null, labelStrip: sketchLabelStrip(width), items: [] }
+  if (!allowed.length || !(width > 0)) return { page: { w: Math.max(width, 0), h: 0 }, template: null, labelStrip: sketchLabelStrip(width), items: [], guides: { rows: [], cols: [] } }
   const tpl = allowed.includes(template) ? template : allowed[0]
   const W = width
   const g = SKETCH_GAP_MM
@@ -88,6 +108,7 @@ export function sketchLayout(
       label: `(${String.fromCharCode(97 + idx)})`,
       labelAt: { x, y },
       image: { x, y: y + s, w, h },
+      axes: { x, y: y + s, w, h }, // 占位：排完后统一按留白收进去（见下）
     })
   }
   /** 一行：同一行等高、填满栏宽；返回这一行占的高（含标签带） */
@@ -136,21 +157,17 @@ export function sketchLayout(
       }
       const right = yy - g - y
       const boxH = Math.max(right - s, 1)
-      const bw = Math.min(wb, boxH * a0)
-      put(0, 0, y, bw, bw / a0)
-      y += Math.max(right, s + bw / a0)
+      // 大图的图幅由求解器按右列总高调整：整格填满（不再按原比例缩小），绘图框上下沿才与右列首尾对齐
+      put(0, 0, y, wb, boxH)
+      y += right
       break
     }
     case 'grid22': {
-      // 等列宽：两列同宽、列缝上下对齐；每格图按自身比例放入列宽、左上对齐，同一行取最高者为行高
+      // 等列宽：两列同宽；同一行两张图幅等高（取较高者为行高），绘图框下边才对得齐
       const cw = (W - g) / 2
       for (const r of [[0, 1], [2, 3]]) {
-        let rowH = 0
-        r.forEach((i, c) => {
-          const h = cw / safeAspect(list[i].aspect)
-          put(i, c * (cw + g), y, cw, h)
-          rowH = Math.max(rowH, h)
-        })
+        const rowH = Math.max(...r.map((i) => cw / safeAspect(list[i].aspect)))
+        r.forEach((i, c) => put(i, c * (cw + g), y, cw, rowH))
         y += s + rowH + (r[0] === 0 ? g : 0)
       }
       break
@@ -160,5 +177,34 @@ export function sketchLayout(
   }
   // 一大几小是先排右列、后排大图：按图的顺序（= 序号顺序）还原
   items.sort((p, q) => p.label.localeCompare(q.label))
-  return { page: { w: W, h: y }, template: tpl, labelStrip: s, items }
+  // 留白全版统一（绘图框才对得齐）；最窄 / 最矮的那张放不下时整体按比例收小，保证每张的框都有可见面积
+  const m = sketchMargins(W)
+  const kx = Math.min(1, (0.55 * Math.min(...items.map((i) => i.image.w))) / (m.left + m.right))
+  const ky = Math.min(1, (0.55 * Math.min(...items.map((i) => i.image.h))) / (m.top + m.bottom))
+  for (const it of items) {
+    it.axes = {
+      x: it.image.x + m.left * kx,
+      y: it.image.y + m.top * ky,
+      w: it.image.w - (m.left + m.right) * kx,
+      h: it.image.h - (m.top + m.bottom) * ky,
+    }
+  }
+  return { page: { w: W, h: y }, template: tpl, labelStrip: s, items, guides: alignGuides(items) }
+}
+
+const EPS = 1e-6
+/** 至少两张图共用的绘图框下边（行）/ 左边（列）；按值去重 */
+function alignGuides(items: readonly SketchItem[]): { rows: number[]; cols: number[] } {
+  const shared = (vals: number[]): number[] => {
+    const out: number[] = []
+    for (const v of vals) {
+      if (out.some((o) => Math.abs(o - v) < EPS)) continue
+      if (vals.filter((u) => Math.abs(u - v) < EPS).length >= 2) out.push(v)
+    }
+    return out.sort((a, b) => a - b)
+  }
+  return {
+    rows: shared(items.map((i) => i.axes.y + i.axes.h)),
+    cols: shared(items.map((i) => i.axes.x)),
+  }
 }

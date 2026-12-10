@@ -97,12 +97,50 @@ describe('layoutSketch：期刊组图的几何', () => {
     for (const [tpl, n] of cases) {
       const s = sketchLayout(tpl, four.slice(0, n), W)
       s.items.forEach((it, i) => {
-        expect(it.image.w / it.image.h).toBeCloseTo(four[i].aspect, 6)
+        // 2 × 2 / 一大几小的图幅由求解器按行列调整（同行等高、大图填满右列总高），不保持原比例
+        if (!['grid22', 'oneTwo', 'oneThree'].includes(tpl)) expect(it.image.w / it.image.h).toBeCloseTo(four[i].aspect, 6)
         expect(it.image.x).toBeGreaterThanOrEqual(-1e-9)
         expect(right(it)).toBeLessThanOrEqual(W + 1e-6)
         expect(bottom(it)).toBeLessThanOrEqual(s.page.h + 1e-6)
       })
     }
+  })
+
+  it('绘图框对齐（真会做的事）：同一行绘图框下边对齐、同一列绘图框左边对齐；框都在图幅内、没有被留白吃掉', () => {
+    for (const [tpl, n] of cases) {
+      const s = sketchLayout(tpl, four.slice(0, n), W)
+      const axBottom = (i: SketchItem) => i.axes.y + i.axes.h
+      // 一大几小的右列是竖排、不是「行」，由下一条用例专门验
+      if (tpl !== 'oneTwo' && tpl !== 'oneThree') for (const r of rowsOf(s.items)) for (const it of r) expect(axBottom(it)).toBeCloseTo(axBottom(r[0]), 6)
+      const cols = new Map<number, SketchItem[]>()
+      for (const it of s.items) cols.set(Math.round(it.image.x * 1e4), [...(cols.get(Math.round(it.image.x * 1e4)) ?? []), it])
+      for (const c of cols.values()) for (const it of c) expect(it.axes.x).toBeCloseTo(c[0].axes.x, 6)
+      for (const it of s.items) {
+        expect(it.axes.x).toBeGreaterThan(it.image.x)
+        expect(it.axes.x + it.axes.w).toBeLessThanOrEqual(right(it) + 1e-6)
+        expect(it.axes.y).toBeGreaterThanOrEqual(it.image.y)
+        expect(axBottom(it)).toBeLessThan(bottom(it))
+        expect(it.axes.w).toBeGreaterThan(2)
+        expect(it.axes.h).toBeGreaterThan(2)
+      }
+    }
+  })
+
+  it('一大几小：大图的绘图框上下沿与右列首尾的绘图框对齐', () => {
+    for (const [tpl, n] of [['oneTwo', 3], ['oneThree', 4]] as const) {
+      const s = sketchLayout(tpl, four.slice(0, n), W)
+      const [big, ...small] = s.items
+      expect(big.axes.y).toBeCloseTo(small[0].axes.y, 6)
+      expect(big.axes.y + big.axes.h).toBeCloseTo(small.at(-1)!.axes.y + small.at(-1)!.axes.h, 6)
+    }
+  })
+
+  it('对齐参考线：只画至少两张图共用的行下边 / 列左边', () => {
+    const g = sketchLayout('grid22', four, W).guides
+    expect(g.rows).toHaveLength(2)
+    expect(g.cols).toHaveLength(2)
+    expect(sketchLayout('stack', four.slice(0, 2), W).guides.cols).toHaveLength(1)
+    expect(sketchLayout('stack', four.slice(0, 2), W).guides.rows).toHaveLength(0)
   })
 
   it('2 × 2：两列等宽、列缝上下对齐；每格图按列宽放入、左上对齐；行高取该行最高者', () => {
@@ -140,7 +178,7 @@ describe('layoutSketch：期刊组图的几何', () => {
       small.slice(1).forEach((it, i) => {
         expect(it.image.y - bottom(small[i])).toBeCloseTo(SKETCH_GAP_MM + sketchLabelStrip(W), 6)
       })
-      // 纸面高 = 右列总高；大图不超出它（宽高比合适时底边正好相等，否则在框里等比缩小、顶端对齐）
+      // 纸面高 = 右列总高；大图填满左列、底边与右列底边相等
       expect(s.page.h).toBeCloseTo(bottom(small.at(-1)!), 6)
       expect(bottom(big)).toBeLessThanOrEqual(s.page.h + 1e-6)
     })
@@ -151,14 +189,14 @@ describe('layoutSketch：期刊组图的几何', () => {
     expect(bottom(s.items[0])).toBeCloseTo(bottom(s.items[2]), 6)
   })
 
-  it('一大几小：宽高比悬殊时右列宽度被夹在 28%–40% 之内，大图等比缩进框里、不越界', () => {
+  it('一大几小：宽高比悬殊时右列宽度仍夹在 28%–40% 之内；大图填满左列、不越界', () => {
     const odd: SketchInput[] = [{ id: 'a', aspect: 0.4 }, { id: 'b', aspect: 3 }, { id: 'c', aspect: 3 }]
     const s = sketchLayout('oneTwo', odd, W)
     const [big, b] = s.items
     expect(b.image.w / (W - SKETCH_GAP_MM)).toBeGreaterThanOrEqual(0.28 - 1e-9)
     expect(b.image.w / (W - SKETCH_GAP_MM)).toBeLessThanOrEqual(0.4 + 1e-9)
-    expect(big.image.w / big.image.h).toBeCloseTo(0.4, 6)
     expect(bottom(big)).toBeLessThanOrEqual(s.page.h + 1e-6)
+    expect(right(big) + SKETCH_GAP_MM).toBeCloseTo(b.image.x, 6)
   })
 
   it('标签在各图左上角外侧：同一条带里、与图左缘对齐、不压图', () => {

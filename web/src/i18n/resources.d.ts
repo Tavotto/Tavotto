@@ -9616,7 +9616,7 @@ export default interface Resources {
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
       "needTwo": "请先在画布上放入至少两张图。",
-      "previewBody": "按页面比例自动排列、对齐并统一字号。此功能属于 {{pro}}。",
+      "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
       "previewNote": "示意图，实际效果以排版结果为准。",
       "previewTitle": "一键排版",
       "target": {
