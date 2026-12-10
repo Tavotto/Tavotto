@@ -7001,6 +7001,8 @@ export interface AiDataRoles {
   unit: string | null
   /** 真 = 「把列当分组」（宽表每列一个条件 / 一次重复）：`y` 是被当分组的那几列，`x` / `group` 为 null；后端没给 = 不是 */
   stack?: boolean
+  /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
+  x_basis?: string
   options: { x?: string[]; y?: string[]; group?: string[] }
 }
 

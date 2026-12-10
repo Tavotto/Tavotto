@@ -38,7 +38,7 @@ import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 /**
  * 「外部审阅」的前端状态（ADR 0187）：能力镜像、当前 target 的分享记录（决定「审阅」页签出不出现）、分享弹窗、
  * 进度、剩余次数、意见详情与未读。**前端不碰远程**：生成 / 更新 / 停止 / 拉意见都是本机引擎做，这里只遥控；
- * 会引出远程请求的只有用户点的那几下与「审阅」页签开着时每 60 秒一次的 `refresh`。
+ * 会引出远程请求的只有用户点的那几下与「审阅」页签开着、窗口有人在用时每 60 秒一次的 `refresh`（`lib/activeInterval.ts`）。
  */
 /** 额度用满的选择卡只有「今天新建用完」这一种（更新同一链接不限次数） */
 export type ReviewPicker = 'new' | null

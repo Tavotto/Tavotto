@@ -1211,6 +1211,33 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
    `tests/test_ai_data_wide_series.py`（干净宽表与巧合重复宽表结果相同、每条线 13 个点、带被拒后首选回到散点加拟合线）、`tests/test_ai_data_propose.py`（真 app 懒模式 `roles.x == 'time_h'`）、`tests/test_error_codes.py`。
 5. **没做**（评审另列、需另行裁决）：「读懂数据」不推翻宽表约定（F3）、宽表多于 3 列的默认（F4）、等距网格 / 列名加分的横轴打分与 `x_basis`（F5，会改变 11-22 / 11-27 的既定原则）。
 
+## 修订（2026-12-09，维护者裁决）：宽表约定不被「读懂数据」推翻、宽表多于 3 列、等距网格选横轴、横轴依据（F3–F5 + `x_basis`；`ai_data_roles.suggest`、`ai_data_figure.grid_values` / `grid_columns`、`ai_data_recipe._grid_pick` / `_x_basis` / `GRID_NAMES`）
+
+**背景**：上一条修订（F1 + F2）修了规则臂自身把宽表选反的路径 A；本条补路径 B（模型侧）、「Y 只能画一列」与完整的横轴打分。维护者 2026-12-09 裁决：F3、F4 按规格做；F5 允许（等距网格 + 列名只做加分、单凭列名不认）；`x_basis` 文案用规格原文；「纯周期循环仍判 `block`」那条已知局限只在 ADR 里记录、不额外处理。
+
+1. **F3 · 宽表约定不被推翻**（`ai_data_roles.suggest`，沿用「模型明确判断、且列在客观上满足条件」的写法）：
+   * 宽表（`layout == "wide"`）的**首列**被模型判 `row_id`：只在它客观上是行号（`row_index` 里，或名字满足 `adf._row_index_name`）时才采纳否决；`time_h`（0..12 步长 1）两者都不满足，保留为横轴。
+   * 规则已经定出多列 `ys`，模型只否决其中某几列：只去掉被否决的那几列（剩余 ≥ 1 列；剩一列时写成单个列名），不再整体换成模型给的单列。全部被否决才走从前的换法。
+2. **F4 · 宽表多于 `DEFAULT_MULTI_Y` = 3 列**：规则默认只画前 3 条系列（`_resolve_roles_raw` 里 `picks.y == "unsure"` 的默认，条件：宽表第一列当横轴、没有分组列、系列列间没有 `block`、前 3 列过 `multi_y_ok`）；
+   从前懒模式代答「不确定」只画最后一列。`DEFAULT_MULTI_Y` / `MULTI_Y_MAX`（8，2026-11-28）都不改：用户在右栏「纵轴」多选里可以加到 8 列（控件本来就有，`MAX_Y_COLUMNS = 8`）。
+   响应里已有的 `defaults` 记着 `{question_code: "pick_value", answer: {y: "unsure"}}`；界面据此（且还有没画的列）在依据行写「共有 N 个数值列，已绘制前 3 列。其余列可在“纵轴”中添加。」（用户自己点过纵轴后不再说）。
+3. **F5 · 等距网格 + 列名加分选横轴**：
+   * 新事实 `DataSummary.grid`（`adf.grid_columns` / `grid_values`）：数值列按行严格单调（所以每个取值只出现一次）、至少 `GRID_MIN_ROWS` = 3 行、相邻差值与首个差值的相对误差不超过 `GRID_REL_TOL` = 1e-9。
+     口径同 `design`：小表 v2 才算、缺格不参与、大表 / 合画 / `stack_view` 为空、不进 `to_dict`。日期列不进 `grid`（日期本来就排在最前）。
+   * 列名闭集 `GRID_NAMES`（`time / t / hour / h / min / s / day / week / date / dose / conc / concentration / temp / temperature / wavelength / wavenumber / x`，规范化后逐字相等或带单位后缀 `time_h` / `conc_uM`，后缀至多 8 个字符）。
+     **只给等距网格列加分**，单凭列名什么都不认（名字在闭集里但取值不是等距 = 不加分）。
+   * 横轴打分（只在规则原本按位置猜的地方：候选 `xs` 不止一个、没点名、没有分组列、候选里没有日期）：日期 > 网格 + 名字（`grid_named`，多个取最左）> 网格（`grid`，**必须恰好一列**等距）> `block` > `monotone_levels` > `levels` > 宽表第一列；没有一项成立时保持现行为。
+     **判不了的反例**：两列以上等距、名字都不在闭集里（等距的测量值也满足网格）= 不加分，仍问 `pick_x`。点名（`picks.x` / 话里点名）永远优先；`design` 线索不被推翻，只是排在网格之后。有分组列时不拿网格去换横轴。
+   * 宽表判定放宽（`adf._structure_from`）：首列是数值 / 日期、其余列里数值列 ≥ 2、其余的非数值列都是文字（备注列，取值不重复所以不是分组）也是 `wide`；从前「其余列全是数」才是，带备注列的表落到 `unknown`。
+   * **没做**：键列不是首列时的宽表约定（网格选横轴对任何位置的列都生效，但「其余数值列当系列」的宽表分支仍只认首列）；日期网格；`xs` 之外的候选。
+4. **`x_basis`**（`_Roles.x_basis`，响应 `roles.x_basis`，只在有有序横轴且说得出依据时才有这一项；码发布后不得改名）：`wide_first` / `grid` / `grid_named` / `design_block` / `design_levels` / `date` / `picked_user` / `picked_ai`。
+   后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的），界面按自己记的 `autoPicks`（`autoPicks.x === answers.x`）改成 `picked_ai`；用户自己点的横轴不写句子。句子在依据行末尾（`dataFigureV2.basis.xBasis.*`，只拼码与列名）；
+   规格原文：zh-CN「横轴采用「time_h」：该列按固定间隔递增，适合作为时间或条件。」「横轴依据 AI 对数据的解读选定；可在「横轴」中更改。」，en-US「"time_h" is used as the horizontal axis because it increases at a fixed interval…」。
+5. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 与 `--suite recommend` 相对上一条修订（F1 + F2）的输出**逐字相同**（题库里没有这几类形状，没有任何用例变化，更没有由对变错）；
+   `tests/test_ai_data_roles.py` 里一条用例的期望随之改了（`MULTI_Y_WITH_X` 的 `dose` 现在是等距 + 名字在闭集里，规则自己落定，不再问 `pick_x`）。
+6. **看护**：`tests/test_ai_data_grid_axis.py`（网格事实与边界、名字闭集、横轴加分各分支含判不了反例、`x_basis` 各码、宽表 > 3 列与上限、宽表带备注列）、`tests/test_ai_data_roles_keep_x.py`（F3 三条）、`tests/test_ai_data_propose.py`（真 app 懒模式 5 列宽表）、
+   `web/src/components/datastudio/dataAxisBasis.test.tsx`（依据句、默认列数句、多选加到 5 列）。
+
 ## 修订（2026-12-10）：左栏「数据」常驻 + 项目可关联一个外部数据文件夹
 
 **起因**（1.0 beta 上手反馈）：从「已有画图脚本，想精修」进来的项目，左栏没有「数据」，用户没有地方去连接数据文件夹。此前左轨的「数据」项要「开关开着、且项目里读到数据文件（或此刻就在数据页）」才出现；而数据出图整条链又假定数据都在项目文件夹里。维护者选 A：点「连接数据文件夹」**留在当前项目**，把所选文件夹挂到这个项目上，左侧直接列出里面的数据，出图也能用，不再切换项目。

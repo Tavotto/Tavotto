@@ -889,6 +889,18 @@
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
+      "xBasis": {
+        "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
+        "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",
+        "grid_named": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval, as a time or a condition would.",
+        "design_block": "“{{column}}” is used as the horizontal axis because it increases within each subject and restarts for the next one.",
+        "design_levels": "“{{column}}” is used as the horizontal axis because it has only a few values, each repeated, like a condition.",
+        "date": "“{{column}}” is used as the horizontal axis because it is a date.",
+        "picked_user": "“{{column}}” is used as the horizontal axis, as selected.",
+        "picked_ai": "The horizontal axis was chosen from the AI's reading of the data; it can be changed under “X axis”."
+      },
+      "yDefault_one": "There is {{count}} numeric column; it is drawn.",
+      "yDefault_other": "There are {{count}} numeric columns; the first {{shown}} are drawn. The other columns can be added under “Y axis”.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
