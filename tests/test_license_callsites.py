@@ -23,15 +23,6 @@ REGISTERED_CALLERS: frozenset[str] = frozenset(
         "src/tavotto/engine/hosted_gateway.py",
     }
 )
-#: 「免费试用一次」的入口（ADR 0193 §四之二）：`has_trial` / `trial_begin` / `trial_consume` 只许一键排版调（权益之外的第二条放行路径，
-#: 越少人调越好）；`trial_token_present`（不是权益判断，只问「本机有没有一张没过期的试用令牌」）另给组件安装 `proinstall.py`。
-#: 加试用入口要同步改 ADR 0193 §四之二与 ADR 0199「试用」。
-TRIAL_NAMES: frozenset[str] = frozenset(
-    {"has_trial", "trial_begin", "trial_consume", "trial_token_present"}
-)
-TRIAL_CALLERS: frozenset[str] = frozenset(
-    {"src/tavotto/engine/quicklayout.py", "src/tavotto/engine/proinstall.py"}
-)
 LICENSE_MODULE = "src/tavotto/engine/license.py"
 SKIP_DIRS = {".venv", "node_modules", ".git", "target", "target-wincheck", ".pnpm-store", "dist"}
 
@@ -45,9 +36,7 @@ def _python_files():
                 yield p
 
 
-def _license_names(
-    tree: ast.AST, names: frozenset[str] = frozenset({"has"})
-) -> tuple[set[str], set[str]]:
+def _license_names(tree: ast.AST) -> tuple[set[str], set[str]]:
     """文件里指向授权模块的名字：`(模块别名集合, 直接 import 的 has 别名集合)`。"""
     modules: set[str] = set()
     funcs: set[str] = set()
@@ -59,7 +48,7 @@ def _license_names(
                     mod.endswith("engine") or mod == "" or mod == "tavotto.engine"
                 ):
                     modules.add(a.asname or a.name)
-                if a.name in names and mod.split(".")[-1] == "license":
+                if a.name == "has" and mod.split(".")[-1] == "license":
                     funcs.add(a.asname or a.name)
         elif isinstance(node, ast.Import):
             for a in node.names:
@@ -68,18 +57,16 @@ def _license_names(
     return modules, funcs
 
 
-def call_sites(
-    source: str, filename: str = "<src>", names: frozenset[str] = frozenset({"has"})
-) -> list[int]:
-    """源码里对授权 `has`（或 `names` 里别的入口）的调用行号（`license.has(…)` / `engine_license.has(…)` / `from … import has`）。"""
+def call_sites(source: str, filename: str = "<src>") -> list[int]:
+    """源码里对授权 `has` 的调用行号（`license.has(…)` / `engine_license.has(…)` / `from … import has`）。"""
     tree = ast.parse(source, filename)
-    modules, funcs = _license_names(tree, names)
+    modules, funcs = _license_names(tree)
     lines = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         f = node.func
-        if isinstance(f, ast.Attribute) and f.attr in names:
+        if isinstance(f, ast.Attribute) and f.attr == "has":
             base = f.value
             dotted = base.id if isinstance(base, ast.Name) else ast.unparse(base)
             if (
@@ -141,50 +128,3 @@ def test_the_scanner_actually_finds_call_sites():
     for src in ("d = {}\nd.has('x')\n", "from tavotto.engine import license\nlicense.status()\n"):
         assert not call_sites(src), src
     assert Path(ROOT / LICENSE_MODULE).exists()
-
-
-def test_trial_entrances_are_called_only_from_registered_modules():
-    offenders = []
-    for p in _python_files():
-        rel = p.relative_to(ROOT).as_posix()
-        if rel == LICENSE_MODULE or rel.startswith("tests/test_license"):
-            continue
-        lines = call_sites(p.read_text(encoding="utf-8"), rel, TRIAL_NAMES)
-        if lines and rel not in TRIAL_CALLERS:
-            offenders.append(f"{rel}:{lines}")
-    assert not offenders, (
-        "has_trial / trial_begin / trial_consume / trial_token_present 只许一键排版与组件安装调用，"
-        f"并同步 ADR 0193 §四之二（试用是权益之外的第二条放行路径）：{offenders}"
-    )
-
-
-def test_trial_registry_is_exactly_quicklayout_and_proinstall():
-    assert TRIAL_CALLERS == frozenset(
-        {"src/tavotto/engine/quicklayout.py", "src/tavotto/engine/proinstall.py"}
-    )
-    # 具体到每个入口：只有一键排版碰试用的开始 / 记账 / 判断，组件安装只问「有没有令牌」
-    for rel, want in (
-        ("src/tavotto/engine/quicklayout.py", {"has_trial", "trial_begin", "trial_consume"}),
-        ("src/tavotto/engine/proinstall.py", {"trial_token_present"}),
-    ):
-        src = (ROOT / rel).read_text(encoding="utf-8")
-        for name in want:
-            assert call_sites(src, rel, frozenset({name})), (rel, name)
-        for name in TRIAL_NAMES - want:
-            assert not call_sites(src, rel, frozenset({name})), (rel, name)
-
-
-def test_the_scanner_finds_trial_call_sites_too():
-    for src in (
-        "from tavotto.engine import license as engine_license\nengine_license.has_trial('x')\n",
-        "from . import license as lic\nlic.trial_begin('x')\n",
-        "from tavotto.engine.license import trial_consume\ntrial_consume('x')\n",
-        "import tavotto.engine.license as L\nL.trial_token_present()\n",
-    ):
-        assert call_sites(src, "<t>", TRIAL_NAMES), src
-        assert not call_sites(src), src  # 默认只查 `has`
-    for src in (
-        "d = {}\nd.has_trial('x')\n",
-        "from tavotto.engine import license\nlicense.status()\n",
-    ):
-        assert not call_sites(src, "<t>", TRIAL_NAMES), src

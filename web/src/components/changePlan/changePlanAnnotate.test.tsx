@@ -151,11 +151,11 @@ it('免费用户：切换项与「写批注」都带锁，点了不进入批注�
   expect(ask.textContent).toContain('在改好的图上点元素写批注，再改一版')
   expect(ask.textContent).toContain('了解高级版')
   expect(view()).toBe('compare')
-  // 点「了解高级版 ›」才去「关于与更新」，浮层收起
+  // 点「了解高级版 ›」才去 Pro 页，浮层收起
   act(() => q('[data-premium-lock-learn]')!.click())
-  expect(useUiStore.getState().settingsOpen).toBe(true)
+  expect(useUiStore.getState().proOpen).toBe(true)
   expect(q('[data-premium-lock-ask]')).toBeNull()
-  act(() => useUiStore.getState().setSettingsOpen(false))
+  act(() => { useUiStore.getState().setSettingsOpen(false); useUiStore.getState().setProOpen(false) })
   act(() => q('[data-change-plan-write-note]')!.click())
   const annotateTab = qa('[role="radio"]').find((b) => b.textContent?.includes('批注'))!
   act(() => annotateTab.click())

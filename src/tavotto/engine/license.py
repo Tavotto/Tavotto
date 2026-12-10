@@ -110,13 +110,8 @@ OPS = frozenset(
         "ai_usage",
         "review_pass",
         "ai_task",
-        "trial",
-        "trial_consume",
     }
 )
-#: 能用试用令牌开的功能键（ADR 0193 §四之二；服务端 `trial.ts` 同一份闭集）。只有一键排版
-TRIAL_FEATURES: frozenset[str] = frozenset({"quick-layout"})
-TRIAL_FILE = "trial.json"
 #: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
 LOG_RESULTS = frozenset(FAILURES) | {"ok", "remaining_unknown"}
 
@@ -503,7 +498,7 @@ def has(feature: str) -> bool:
         if env is None:
             return False
         payload = _open_token(env)
-        if payload is None or _is_trial(payload):  # 试用令牌只走 has_trial，不是授权
+        if payload is None:
             return False
         perp = _perpetual_usable(payload, state)
         if perp is not None and feature in perp["features"]:
@@ -525,7 +520,7 @@ def token_envelope() -> dict | None:
         if env is None:
             return None
         payload = _open_token(env)
-        if payload is None or _is_trial(payload) or not _usable(payload, state, _now()):
+        if payload is None or not _usable(payload, state, _now()):
             return None
         return {k: env[k] for k in ("payload", "sig", "kid") if k in env}
     except Exception:  # noqa: BLE001 — 同 `has`：授权判断永远不许把调用方带下水
@@ -603,14 +598,6 @@ def set_plate_name(name: object) -> dict:
 
 
 def status() -> dict:
-    """`_status_core` 加上 `trial_available`（一键排版的「免费试用一次」还能不能用，本机判断、不联网；功能关闭时没有这个键）。"""
-    out = _status_core()
-    if out.get("enabled"):
-        out["trial_available"] = _trial_open("quick-layout")
-    return out
-
-
-def _status_core() -> dict:
     """给前端的摘要（**不联网**）；不含令牌原文与设备密钥。`state`：none / active / expired / revoked / lapsed（过了断网宽限或
     令牌对不上，需要联网刷新）/ perpetual（买断：在线服务已到期，本地功能永久可用）。创始会员另带 `founding: {no, since}`
     （吊销时没有）；买断另带 `perpetual: {features, maint_until}`，这些键并进 `features`，`licensed` 为真（吊销时没有）。"""
@@ -628,7 +615,7 @@ def _status_core() -> dict:
     try:
         env, state = _load()
         payload = _open_token(env) if env is not None else None
-        if payload is None or _is_trial(payload):  # 试用令牌不算授权：界面上仍是「没有」
+        if payload is None:
             return out
         now = _now()
         out["exp"] = payload["exp"]
@@ -660,184 +647,6 @@ def _status_core() -> dict:
     except Exception:  # noqa: BLE001 — 摘要出错就当没有授权
         pass
     return out
-
-
-# ---------------------------------------------------------------------------
-# 一键排版「免费试用一次」（ADR 0193 §四之二）
-#
-# 服务端按设备记次数（`POST /v1/trial` 签发限时试用令牌，`POST /v1/trial/consume` 记「用掉了」）。试用令牌与付费令牌同一把密钥、同一信封，
-# 负载多 `trial: true`；它**占 `token.json` 的位置**（组件 sidecar 读同一份文件自核，所以组件不用改），但 `has()` / `status()` /
-# `token_envelope()` / `refresh()` 一律不认它——它不是授权。本机另有 `trial.json` 记「这台已经用过」，与服务端的记录互相印证。
-# 只有 `quicklayout.py` 调 `has_trial` / `trial_begin` / `trial_consume`、`proinstall.py` 调 `trial_token_present`
-# （`tests/test_license_callsites.py` 看护）。
-# ---------------------------------------------------------------------------
-def _is_trial(payload: dict) -> bool:
-    return payload.get("trial") is True and payload.get("uses") == 1
-
-
-def _trial_path():
-    return config.data_path(DIR_NAME, TRIAL_FILE)
-
-
-def _trial_record() -> dict:
-    """本机试用记录 `{used, at, reported}`；没有 / 坏了 = 没用过。"""
-    with _STORE_LOCK:
-        try:
-            rec = json.loads(_trial_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-    return rec if isinstance(rec, dict) else {}
-
-
-def _trial_write(rec: dict) -> None:
-    p = _trial_path()
-    with _STORE_LOCK:
-        try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            atomicio.write_bytes(
-                p, json.dumps({"v": 1, **rec}, separators=(",", ":")).encode("utf-8"), mode=0o600
-            )
-        except OSError:
-            LOG.warning("高级版授权: 试用记录写入失败")
-            raise _Failure("server") from None
-
-
-def _trial_used() -> bool:
-    return _trial_record().get("used") is True
-
-
-def _local_trial_payload() -> dict | None:
-    """`token.json` 里的试用令牌负载（签名有效、是试用令牌）；别的情况 = None。"""
-    env, _ = _load()
-    payload = _open_token(env) if env is not None else None
-    return payload if payload is not None and _is_trial(payload) else None
-
-
-def _real_token_present() -> bool:
-    """本机有一张签名有效的**正式**令牌（任何状态）。在 `_OP_LOCK` 里用来复核：激活可能刚好在资格判断之后、拿锁之前落盘。"""
-    env, _ = _load()
-    if env is None:
-        return False
-    payload = _open_token(env)
-    return payload is not None and not _is_trial(payload)
-
-
-def _trial_open(feature: str) -> bool:
-    """这台设备此刻还能不能用「免费试用一次」：功能开着、功能键能试用、本机没有真正的授权令牌（任何状态：过期 / 吊销的老用户不再给试用）、
-    本机没记过「用掉了」。**不联网**；服务端那边的记录在 `trial_begin` 时才知道。永不抛。"""
-    try:
-        if feature not in TRIAL_FEATURES or not enabled():
-            return False
-        env, _ = _load()
-        if env is not None:
-            payload = _open_token(env)
-            if payload is not None and not _is_trial(payload):
-                return False
-        return not _trial_used()
-    except Exception:  # noqa: BLE001 — 同 `has`
-        return False
-
-
-def has_trial(feature: str) -> bool:
-    """「免费试用一次」还没用掉（`_trial_open`）。**不是授权**：只有登记过的试用入口（`quicklayout.py`）调用，调用点由
-    `tests/test_license_callsites.py` 看护；真正放行还要 `trial_begin` 拿到令牌、成功后 `trial_consume`。"""
-    return _trial_open(feature)
-
-
-def trial_token_present() -> bool:
-    """本机有一张签名有效、没过期的试用令牌（给 `proinstall` 决定要不要查组件更新；**不是权益判断**）。永不抛。"""
-    try:
-        p = _local_trial_payload()
-        return p is not None and _now() < p["exp"] and p["device"] == _device_hash()
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def trial_begin(feature: str) -> None:
-    """确保本机有一张能用的试用令牌：已有没过期的就直接用（零网络）；没有 / 过期了就向服务端要一张（`POST /v1/trial`，设备签名，
-    不发项目 / 脚本 / 路径），拿到后落进 `token.json` 并触发一次组件检查（后台线程，与激活同口径）。签发不扣次数。
-    失败抛 `LicenseError`：`trial_used`（服务端说这台设备已经试用过，本机记下、不再给）、`network` / `server` / `rate_limited` / `client_error`（沿用 `FAILURES`）、
-    `disabled`。调用方负责在失败时不改文档。"""
-    target = _target()
-    if feature not in TRIAL_FEATURES or not _trial_open(feature):
-        raise LicenseError("trial_used", 403)
-    with _OP_LOCK:
-        # 资格判断在锁外：这之间激活成功、正式令牌已落盘的，就不再要试用、更不能拿试用令牌盖掉它（Codex #2713）
-        if _real_token_present():
-            return
-        p = _local_trial_payload()
-        if p is not None and _now() < p["exp"] and p["device"] == _device_hash():
-            return
-        try:
-            got = _call(target, "/v1/trial", _signed("trial", {}))
-            if got.get("state") == "used":
-                _trial_write({"used": True, "at": int(_now()), "reported": True})
-                _clear_trial_token()
-                _log("trial", "ok")
-                raise LicenseError("trial_used", 403)
-            payload = _open_token(got.get("token"))
-            mine = _device_hash()
-            if (
-                payload is None
-                or not _is_trial(payload)
-                or mine is None
-                or payload["device"] != mine
-                or _now() >= payload["exp"]
-                or payload["features"] != sorted(TRIAL_FEATURES)
-            ):
-                raise _Failure("server")
-            raw = got["token"]
-            _save({k: raw[k] for k in ("payload", "sig", "kid")}, "ok")
-        except _Failure as fail:
-            raise _fail("trial", fail) from None
-        _log("trial", "ok")
-    _notify_after_license()  # 拿到试用令牌后查一次组件（没装就后台下载；后台线程，不阻塞）
-
-
-def _clear_trial_token() -> None:
-    if _local_trial_payload() is not None:
-        _clear()
-
-
-def trial_consume(feature: str) -> None:
-    """一次成功的试用：先在本机记下「用掉了」并删掉试用令牌（之后任何情况都不会再有第二次），再**后台**告诉服务端（`POST /v1/trial/consume`，
-    幂等）；告诉不成（断网）就留着标记，之后每天的后台刷新再补报。永不抛。"""
-    try:
-        if feature not in TRIAL_FEATURES:
-            return
-        with _OP_LOCK:
-            if _trial_used():
-                return
-            _trial_write({"used": True, "at": int(_now()), "reported": False})
-            _clear_trial_token()
-        _log("trial", "ok")
-        threading.Thread(target=_retry_trial_report, name="trial-report", daemon=True).start()
-    except Exception:  # noqa: BLE001 — 记账不许把已经成功的方案带下水
-        LOG.warning("高级版授权: 试用记账失败")
-
-
-def _retry_trial_report() -> None:
-    """本机记了「用掉了」但服务端还没收到 → 补报一次。永不抛。"""
-    try:
-        rec = _trial_record()
-        if rec.get("used") is not True or rec.get("reported") is True:
-            return
-        target = resolve_target()
-        if target is None:
-            return
-        with _OP_LOCK:
-            rec = _trial_record()
-            if rec.get("used") is not True or rec.get("reported") is True:
-                return
-            try:
-                _call(target, "/v1/trial/consume", _signed("trial_consume", {}))
-            except _Failure:
-                _log("trial_consume", "network")
-                return
-            _trial_write({**{k: v for k, v in rec.items() if k != "v"}, "reported": True})
-            _log("trial_consume", "ok")
-    except Exception:  # noqa: BLE001
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -960,14 +769,11 @@ def activate(code: object) -> dict:
     return {"ok": True, **status()}
 
 
-def _lid_of_local_token(*, allow_trial: bool = False) -> str | None:
-    """本机令牌的授权号（只要签名有效；过期 / 作废也行——续费、解绑恰恰发生在那时）。
-    试用令牌（`trl_…`）默认当作没有令牌——解绑 / 续费 / 账户这些接口不认它；只有取高级版组件清单（`allow_trial=True`）要用。"""
+def _lid_of_local_token() -> str | None:
+    """本机令牌的授权号（只要签名有效；过期 / 作废也行——续费、解绑恰恰发生在那时）。"""
     env, _ = _load()
     payload = _open_token(env) if env is not None else None
-    if payload is None or (_is_trial(payload) and not allow_trial):
-        return None
-    return payload["lid"]
+    return payload["lid"] if payload is not None else None
 
 
 _LAST: dict[str, float] = {"attempt": 0.0}
@@ -982,7 +788,7 @@ def refresh(*, force: bool = False) -> dict:
     with _OP_LOCK:
         env, state = _load()
         payload = _open_token(env) if env is not None else None
-        if payload is None or _is_trial(payload) or state not in ("ok", "expired"):
+        if payload is None or state not in ("ok", "expired"):
             return {"ok": True, "refreshed": False, **status()}
         now = _now()
         due = state == "expired" or force or now >= payload["refresh_after"]
@@ -1048,7 +854,7 @@ def pro_manifest(platform: str, pro_api: list[int]) -> dict:
     ):
         raise LicenseError("client_error")
     with _OP_LOCK:
-        lid = _lid_of_local_token(allow_trial=True)
+        lid = _lid_of_local_token()
         if lid is None:
             raise LicenseError("client_error")
         try:
@@ -1081,7 +887,6 @@ def maybe_refresh() -> None:
     try:
         if not enabled():
             return
-        _retry_trial_report()
         env, state = _load()
         if env is None or state not in ("ok", "expired"):
             return
