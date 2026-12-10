@@ -62,7 +62,8 @@ export function MiddleEllipsis({
       data-middle-ellipsis={kind}
       title={title && cut ? text : undefined}
       className={cn(
-        'grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] overflow-hidden',
+        // `relative`：`sr-only` 是绝对定位，没有它会以外层对话框为基准、逃出滚动区把对话框撑出滚动
+        'relative grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] overflow-hidden',
         className,
       )}
     >
