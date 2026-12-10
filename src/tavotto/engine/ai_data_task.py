@@ -24,7 +24,7 @@ import errno
 import hashlib
 import json
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from . import (
@@ -35,6 +35,7 @@ from . import (
     ai_data_template,
     ai_figure_edit,
     ai_tasks,
+    datalink,
     discover,
     figureverify,
     inputremap,
@@ -499,20 +500,34 @@ def place_v2(
         table_norm = ai_data_propose.normalize_rel(table_rel)
     except ValueError:
         raise ai_data_figure.DataSourceError("data_path_outside_project") from None
-    real = projectenv.contained_path(root, folder_norm)
+    mounted = datalink.is_mounted(folder_norm)
+    real = datalink.resolve(
+        root, folder_norm
+    )  # `@data/…` 钉在关联的外部数据文件夹（只读）里，其它钉在项目里
     if real is None:
-        raise ai_data_figure.DataSourceError("data_path_outside_project")
+        raise ai_data_figure.DataSourceError(
+            "data_not_found" if mounted else "data_path_outside_project"
+        )
     folder = Path(real)
     if not folder.is_dir():
         raise ai_data_figure.DataSourceError("data_not_found")
     root_real = Path(os.path.realpath(root))
-    data_real = projectenv.contained_path(root, (folder / PurePosixPath(table_norm)).as_posix())
+    # 数据文件所在的根：关联的外部文件夹 或 项目。外部文件夹**只读**——脚本与公共模块永远落在项目的 `tavotto_figures/`，不落数据旁
+    data_base = Path(os.path.realpath(datalink.linked_root(root))) if mounted else root_real
+    data_real = projectenv.contained_path(
+        data_base, (folder / PurePosixPath(table_norm)).as_posix()
+    )
     if data_real is None:
         raise ai_data_figure.DataSourceError("data_path_outside_project")
     data_path = Path(data_real)
     if data_exists and not data_path.is_file():
         raise ai_data_figure.DataSourceError("data_not_found")
-    figures_dir = folder / FIGURES_DIR
+    figures_dir = (root_real if mounted else folder) / FIGURES_DIR
+    data_rel_shown = (
+        f"{datalink.MOUNT}/{data_path.relative_to(data_base).as_posix()}"
+        if mounted
+        else data_path.relative_to(root_real).as_posix()
+    )
     base = stem_base or ai_data_figure.stem_for(Path(table_norm).name)
     taken = _registered_stems(root)
     for n in range(1, MAX_SUFFIX + 1):
@@ -523,7 +538,7 @@ def place_v2(
             return PlacementV2(
                 folder=folder,
                 data_path=data_path,
-                data_rel=data_path.relative_to(root_real).as_posix(),
+                data_rel=data_rel_shown,
                 figures_dir=figures_dir,
                 script_path=script_path,
                 script_rel=script_path.relative_to(root_real).as_posix(),
@@ -533,6 +548,16 @@ def place_v2(
                 module_rel=module_path.relative_to(root_real).as_posix(),
             )
     raise ai_data_figure.DataSourceError("figure_name_exhausted")
+
+
+def _script_data_ref(pl: PlacementV2, table: str, *, merged: bool = False) -> str:
+    """脚本里的数据路径。项目内的数据：`../<相对路径>`（脚本在 `<数据文件夹>/tavotto_figures/`）；关联的外部数据文件夹里的：绝对 POSIX 路径
+    （脚本在项目的 `tavotto_figures/`，不在数据旁；`Path(__file__).parent / 绝对路径` 就是那条绝对路径）。"""
+    if not datalink.is_mounted(pl.data_rel):
+        return ai_data_propose.script_data_rel(table)
+    if merged:
+        return (pl.folder / PurePosixPath(ai_data_propose.normalize_rel(table))).as_posix()
+    return pl.data_path.as_posix()
 
 
 def common_module_state(path: Path, data: bytes) -> str:
@@ -638,7 +663,7 @@ def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
     rendered = ai_data_template.render_recipe_script(
         entry,
         sel.recipe,
-        data_rel=ai_data_propose.script_data_rel(sel.table),
+        data_rel=_script_data_ref(pl, sel.table),
         stem=pl.stem,
         style=sel.style,
         fits=ai_data_template.fit_report(values, sel.recipe),
@@ -681,7 +706,9 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
     refs: list[dict] = []
     paths: list[Path] = []
     for src in spec.sources:
-        real = projectenv.contained_path(root, (pl.folder / PurePosixPath(src.rel)).as_posix())
+        mounted_src = datalink.is_mounted(pl.data_rel)
+        src_base = Path(os.path.realpath(datalink.linked_root(root))) if mounted_src else root_real
+        real = projectenv.contained_path(src_base, (pl.folder / PurePosixPath(src.rel)).as_posix())
         if real is None:
             raise ai_data_figure.DataSourceError("data_path_outside_project")
         if not Path(real).is_file():
@@ -690,10 +717,17 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         refs.append(
             {
                 "kind": "data_file",
-                "path_rel": Path(real).relative_to(root_real).as_posix(),
+                "path_rel": (f"{datalink.MOUNT}/" if mounted_src else "")
+                + Path(real).relative_to(src_base).as_posix(),
                 "sha256": src.sha256,
                 "size": src.size,
             }
+        )
+    if datalink.is_mounted(pl.data_rel):
+        # 外部数据文件夹里的几份：脚本落在项目里，读它们只能写绝对路径（见 `_script_data_ref`）
+        spec = replace(
+            spec,
+            sources=tuple(replace(s, base_abs=pl.folder.as_posix()) for s in spec.sources),
         )
     try:
         entry, values = ai_data_merge.load(pl.folder, spec)
@@ -711,7 +745,7 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
     rendered = ai_data_template.render_recipe_script(
         entry,
         sel.recipe,
-        data_rel=ai_data_propose.script_data_rel(first.rel),
+        data_rel=_script_data_ref(pl, first.rel, merged=True),
         stem=pl.stem,
         style=sel.style,
         fits=ai_data_template.fit_report(values, sel.recipe),
@@ -953,7 +987,7 @@ class DataFigureV2Adapter:
 
 def projectenv_path(root: Path, rel: str) -> Path:
     """契约里的项目相对路径 → 项目内的真实路径（`contained_path`）；逃出去按数据问题抛 `DataSourceError`。"""
-    real = projectenv.contained_path(root, rel)
+    real = datalink.resolve(root, rel)  # `@data/…` 读关联的外部数据文件夹（只读）
     if real is None:
         raise ai_data_figure.DataSourceError("data_path_outside_project")
     return Path(real)

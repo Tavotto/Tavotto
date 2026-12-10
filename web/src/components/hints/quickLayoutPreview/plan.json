@@ -1,0 +1,700 @@
+{
+ "version": 1,
+ "rounds": [
+  {
+   "request": {
+    "round": 1,
+    "page": {
+     "w": 190.0,
+     "h": 124.0,
+     "margin": 4.0
+    },
+    "target": {
+     "width_mm": 174.0,
+     "gap_mm": 6.0,
+     "padding_mm": 2.0
+    },
+    "label": {
+     "pt": 8.0
+    },
+    "panels": [
+     {
+      "ref": "p1",
+      "kind": "figure",
+      "box": [
+       4.0,
+       3.0,
+       80.0,
+       56.0
+      ],
+      "size_mm": [
+       80.0,
+       56.0
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.033113,
+       0.08,
+       0.972049,
+       0.951455
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.17,
+         0.08,
+         0.78,
+         0.72
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p2",
+      "kind": "figure",
+      "box": [
+       90.0,
+       0.0,
+       62.0,
+       62.0
+      ],
+      "size_mm": [
+       62.0,
+       62.0
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.133689,
+       0.09,
+       0.94158,
+       0.932086
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.25,
+         0.09,
+         0.68,
+         0.74
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p3",
+      "kind": "figure",
+      "box": [
+       5.0,
+       58.0,
+       92.0,
+       50.0
+      ],
+      "size_mm": [
+       92.0,
+       50.0
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.032199,
+       0.08,
+       0.97,
+       0.81242
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.1,
+         0.08,
+         0.87,
+         0.65
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p4",
+      "kind": "figure",
+      "box": [
+       99.0,
+       60.0,
+       70.0,
+       60.0
+      ],
+      "size_mm": [
+       70.0,
+       60.0
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.080047,
+       0.094365,
+       0.844508,
+       0.922307
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.2,
+         0.11,
+         0.5,
+         0.69
+        ]
+       },
+       {
+        "ref": "e2",
+        "role": "colorbar",
+        "main": false,
+        "bbox": [
+         0.74,
+         0.11,
+         0.04,
+         0.69
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "result": {
+    "ops": [
+     {
+      "op": "panel.place",
+      "ref": "p1",
+      "x": 1.5,
+      "y": 1.5,
+      "w": 83.0,
+      "h": 70.1974
+     },
+     {
+      "op": "figure.size",
+      "ref": "p1",
+      "w": 83.0,
+      "h": 70.1974
+     },
+     {
+      "op": "label.place",
+      "ref": "p1",
+      "x": 2.0,
+      "y": 2.0
+     },
+     {
+      "op": "panel.place",
+      "ref": "p2",
+      "x": 89.5,
+      "y": 1.5,
+      "w": 83.0,
+      "h": 70.1974
+     },
+     {
+      "op": "figure.size",
+      "ref": "p2",
+      "w": 83.0,
+      "h": 70.1974
+     },
+     {
+      "op": "label.place",
+      "ref": "p2",
+      "x": 90.0,
+      "y": 2.0
+     },
+     {
+      "op": "panel.place",
+      "ref": "p3",
+      "x": 1.5,
+      "y": 76.6974,
+      "w": 83.0,
+      "h": 64.6782
+     },
+     {
+      "op": "figure.size",
+      "ref": "p3",
+      "w": 83.0,
+      "h": 64.6782
+     },
+     {
+      "op": "label.place",
+      "ref": "p3",
+      "x": 2.0,
+      "y": 77.1974
+     },
+     {
+      "op": "panel.place",
+      "ref": "p4",
+      "x": 89.5,
+      "y": 76.6974,
+      "w": 83.0,
+      "h": 64.6782
+     },
+     {
+      "op": "figure.size",
+      "ref": "p4",
+      "w": 83.0,
+      "h": 64.6782
+     },
+     {
+      "op": "label.place",
+      "ref": "p4",
+      "x": 90.0,
+      "y": 77.1974
+     }
+    ],
+    "grid": {
+     "rows": 2,
+     "cols": 2,
+     "cells": {
+      "p1": [
+       0,
+       0
+      ],
+      "p2": [
+       0,
+       1
+      ],
+      "p3": [
+       1,
+       0
+      ],
+      "p4": [
+       1,
+       1
+      ]
+     },
+     "col_ratios": [
+      0.5,
+      0.5
+     ],
+     "row_ratios": [
+      0.52046,
+      0.47954
+     ]
+    }
+   }
+  },
+  {
+   "request": {
+    "round": 2,
+    "page": {
+     "w": 190.0,
+     "h": 124.0,
+     "margin": 4.0
+    },
+    "target": {
+     "width_mm": 174.0,
+     "gap_mm": 6.0,
+     "padding_mm": 2.0
+    },
+    "label": {
+     "pt": 8.0
+    },
+    "panels": [
+     {
+      "ref": "p1",
+      "kind": "figure",
+      "box": [
+       4.0,
+       3.0,
+       83.0,
+       70.1974
+      ],
+      "size_mm": [
+       83.0,
+       70.1974
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.060844,
+       0.08,
+       0.967001,
+       0.901732
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.17,
+         0.08,
+         0.78,
+         0.72
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p2",
+      "kind": "figure",
+      "box": [
+       90.0,
+       0.0,
+       83.0,
+       70.1974
+      ],
+      "size_mm": [
+       83.0,
+       70.1974
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.157846,
+       0.09,
+       0.935821,
+       0.931732
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.25,
+         0.09,
+         0.68,
+         0.74
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p3",
+      "kind": "figure",
+      "box": [
+       5.0,
+       58.0,
+       83.0,
+       64.6782
+      ],
+      "size_mm": [
+       83.0,
+       64.6782
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.024847,
+       0.08,
+       0.97,
+       0.793061
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.1,
+         0.08,
+         0.87,
+         0.65
+        ]
+       }
+      ]
+     },
+     {
+      "ref": "p4",
+      "kind": "figure",
+      "box": [
+       99.0,
+       60.0,
+       83.0,
+       64.6782
+      ],
+      "size_mm": [
+       83.0,
+       64.6782
+      ],
+      "size_limits_mm": [
+       [
+        30.0,
+        25.0
+       ],
+       [
+        200.0,
+        160.0
+       ]
+      ],
+      "aspect_locked": false,
+      "equal_aspect": false,
+      "ink_bbox": [
+       0.106493,
+       0.096364,
+       0.834404,
+       0.906695
+      ],
+      "elements": [
+       {
+        "ref": "e1",
+        "role": "axes",
+        "main": true,
+        "bbox": [
+         0.2,
+         0.11,
+         0.5,
+         0.69
+        ]
+       },
+       {
+        "ref": "e2",
+        "role": "colorbar",
+        "main": false,
+        "bbox": [
+         0.74,
+         0.11,
+         0.04,
+         0.69
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "result": {
+    "ops": [
+     {
+      "op": "panel.place",
+      "ref": "p1",
+      "x": 1.5,
+      "y": 1.5,
+      "w": 83.0,
+      "h": 68.8794
+     },
+     {
+      "op": "figure.size",
+      "ref": "p1",
+      "w": 83.0,
+      "h": 68.8794
+     },
+     {
+      "op": "label.place",
+      "ref": "p1",
+      "x": 2.0,
+      "y": 2.0
+     },
+     {
+      "op": "axes.position",
+      "ref": "p1",
+      "element_ref": "e1",
+      "x": 0.11518,
+      "y": 0.062234,
+      "w": 0.861795,
+      "h": 0.826828
+     },
+     {
+      "op": "panel.place",
+      "ref": "p2",
+      "x": 89.5,
+      "y": 1.5,
+      "w": 83.0,
+      "h": 68.8794
+     },
+     {
+      "op": "figure.size",
+      "ref": "p2",
+      "w": 83.0,
+      "h": 68.8794
+     },
+     {
+      "op": "label.place",
+      "ref": "p2",
+      "x": 90.0,
+      "y": 2.0
+     },
+     {
+      "op": "axes.position",
+      "ref": "p2",
+      "element_ref": "e1",
+      "x": 0.099531,
+      "y": 0.062234,
+      "w": 0.760041,
+      "h": 0.826828
+     },
+     {
+      "op": "panel.place",
+      "ref": "p3",
+      "x": 1.5,
+      "y": 75.3794,
+      "w": 83.0,
+      "h": 67.3107
+     },
+     {
+      "op": "figure.size",
+      "ref": "p3",
+      "w": 83.0,
+      "h": 67.3107
+     },
+     {
+      "op": "label.place",
+      "ref": "p3",
+      "x": 2.0,
+      "y": 75.8794
+     },
+     {
+      "op": "axes.position",
+      "ref": "p3",
+      "element_ref": "e1",
+      "x": 0.11518,
+      "y": 0.076787,
+      "w": 0.861795,
+      "h": 0.813262
+     },
+     {
+      "op": "panel.place",
+      "ref": "p4",
+      "x": 89.5,
+      "y": 75.3794,
+      "w": 83.0,
+      "h": 67.3107
+     },
+     {
+      "op": "figure.size",
+      "ref": "p4",
+      "w": 83.0,
+      "h": 67.3107
+     },
+     {
+      "op": "label.place",
+      "ref": "p4",
+      "x": 90.0,
+      "y": 75.8794
+     },
+     {
+      "op": "axes.position",
+      "ref": "p4",
+      "element_ref": "e1",
+      "x": 0.099531,
+      "y": 0.076787,
+      "w": 0.760041,
+      "h": 0.813262
+     },
+     {
+      "op": "axes.position",
+      "ref": "p4",
+      "element_ref": "e2",
+      "x": 0.899572,
+      "y": 0.076787,
+      "w": 0.04,
+      "h": 0.813262
+     }
+    ],
+    "grid": {
+     "rows": 2,
+     "cols": 2,
+     "cells": {
+      "p1": [
+       0,
+       0
+      ],
+      "p2": [
+       0,
+       1
+      ],
+      "p3": [
+       1,
+       0
+      ],
+      "p4": [
+       1,
+       1
+      ]
+     },
+     "col_ratios": [
+      0.5,
+      0.5
+     ],
+     "row_ratios": [
+      0.505759,
+      0.494241
+     ]
+    }
+   }
+  }
+ ]
+}

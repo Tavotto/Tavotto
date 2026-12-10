@@ -745,6 +745,15 @@
       "mismatch": "The figure doesn’t match your data, so it wasn’t opened.",
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
+    "link": {
+      "emptyLinked": "No usable data files were found in this data folder yet.",
+      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "reconnect": "Reconnect",
+      "change": "Change data folder",
+      "disconnect": "Disconnect data folder",
+      "pickTitle": "Select data folder",
+      "menu": "Data folder"
+    },
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
@@ -753,7 +762,8 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "No data files found in this folder.",
+      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
       "unsureTitle": "Not sure about this one, skipped for now"

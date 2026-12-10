@@ -813,7 +813,7 @@
       "e2e": [
         {
           "spec": "single-figure-font-redraw.spec.ts",
-          "title": "正常环境（有中文回退链） › 打开项目不重画；双击进单图编辑后自动重画，⌘Z 一步回原件"
+          "title": "正常环境（有中文回退链） › 打开项目不重画；双击进单图编辑后自动重画，⌘Z 撤掉加图、重做一起回来"
         },
         {
           "spec": "single-figure-font-redraw.spec.ts",

@@ -111,7 +111,7 @@ license.py          has(feature)（0193，已合入）
 ### 八、授权、过期与开关
 
 - 宿主只在 `license.has(<该功能键>)` 成立时为这个功能拉起 sidecar；sidecar 自己再核一遍令牌签名、`exp` / `offline_until`、本机设备公钥（读 `data_dir()/license/`，与主程序同一个用户），不过就回 `license`。目的是让拷走的程序在别的电脑上跑不起来，不是绝对防破解。
-- **修订（2026-12-09，一键排版试用）**：没有授权的设备在「免费试用一次」期间持有一张试用令牌（ADR 0193 §四之二，`trial: true`、只含 `quick-layout`、两小时内有效），它占 `token.json` 的位置，sidecar 自核照常通过（签名、`kid`、设备、`exp`、功能键），所以组件不用改；`pro/manifest` 对试用授权号（`trl_…`）只按功能键 `quick-layout` 挑组件，试用用掉后回 `revoked`。试用令牌在主程序侧不是授权（`license.has` 不认），组件安装的「要不要查更新」另问 `license.trial_token_present()`。
+- **修订（2026-12-09，一键排版试用；2026-12-10 已撤销，见 ADR 0193 §四之二）**：没有授权的设备在「免费试用一次」期间持有一张试用令牌（ADR 0193 §四之二，`trial: true`、只含 `quick-layout`、两小时内有效），它占 `token.json` 的位置，sidecar 自核照常通过（签名、`kid`、设备、`exp`、功能键），所以组件不用改；`pro/manifest` 对试用授权号（`trl_…`）只按功能键 `quick-layout` 挑组件，试用用掉后回 `revoked`。试用令牌在主程序侧不是授权（`license.has` 不认），组件安装的「要不要查更新」另问 `license.trial_token_present()`。
 - **过期或被撤销**：本机文件保留、不删，sidecar 不拉起，功能置灰（#2071 的 `PremiumLock`）；续费后立刻可用，然后照常检查更新。
 - **修订（2026-12-03，买断）**：上一条的「过期」以 `license.has(键)` 为准——买断授权的永久本地键在 `exp` 之后仍成立，sidecar 照常拉起；sidecar 的自核照同一条规则认令牌的 `perpetual` 字段。维护期满后清单挑 `released_at ≤ maint_until` 的最新一版，组件协议只加不删。全文见 [ADR 0230](0230-pro-perpetual-license.md) §四 / §七。
 - 0193 §一 的调用点看护：`license.has(` 只许出现在 `engine/prohost.py` 与各高级功能登记过的入口模块里；`tests/test_license_callsites.py` 的 `REGISTERED_CALLERS` 随实现 PR 加上 `prohost.py`。功能键仍是 0193 §一 的闭集，**每个高级功能在自己的 ADR 里登记一个键**（一键排版 = `quick-layout`），并同步改 0193 §一。

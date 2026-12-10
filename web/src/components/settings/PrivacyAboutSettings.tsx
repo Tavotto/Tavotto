@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentLocale, t as translate } from '@/i18n'
 import { fetchBuildVersion, type TelemetrySettings } from '@/lib/api'
@@ -67,6 +67,8 @@ export function PrivacyAboutSettings() {
       {/* 「更新」并进这一页（2026-09-30）：版本在上、检查更新紧随其后，再是隐私 */}
       <UpdateSettings />
       <PrivacyBlock />
+      {/* 第三方致谢：页面最底部、默认收起（用户实测：一大段挤在版本下面太乱）；内容原样保留 */}
+      {paletteUi() && <CreditsFold />}
     </div>
   )
 }
@@ -101,8 +103,6 @@ function ProductBlock({ version }: { version?: string }) {
             </a>
             {st('about.licenseAfter')}
           </p>
-          {/* 推荐配色的来源致谢（ADR 0210 §三：Crameri 要求引用）；入口没开时不出现 */}
-          {paletteUi() && <PaletteCredits />}
         </div>
       </div>
       {/* 只是一条去官网的链接：点了才出网，由系统浏览器打开；页内不嵌任何捐赠服务 */}
@@ -122,22 +122,39 @@ function ProductBlock({ version }: { version?: string }) {
   )
 }
 
-/** 推荐配色收录的方案来源：一句话 + Crameri 要求的引用（引文是出版物原文，不翻译） */
-function PaletteCredits() {
+/**
+ * 推荐配色收录的方案来源：一句话 + Crameri 要求的引用（引文是出版物原文，不翻译）。
+ * 放在页面最底部的「致谢」折叠里（默认收起）；入口没开时整块不出现（ADR 0210 §三）。
+ */
+function CreditsFold() {
   const crameri = paletteSource('crameri')
+  const ref = useRef<HTMLDivElement>(null)
+  // 展开后把整段滚进视野，并与页边距同样留出底部间距（不让最后一行贴着弹窗底边）
+  const reveal = () => {
+    const el = ref.current
+    if (!el) return
+    el.style.scrollMarginBottom = '28px'
+    const go = () => el.scrollIntoView?.({ block: 'nearest' })
+    requestAnimationFrame(() => requestAnimationFrame(go))
+    window.setTimeout(go, 120)
+  }
   return (
-    <p className="type-meta" data-about-palette-credits>
-      {st('about.paletteCredits')}
-      {crameri?.cite && (
-        <>
-          {' '}
-          <span data-about-palette-cite>
-            {crameri.cite}
-            {crameri.doi ? ` doi:${crameri.doi}` : ''}
-          </span>
-        </>
-      )}
-    </p>
+    <div ref={ref} onClick={reveal}>
+    <DiagnosticDisclosure variant="row" data-about-credits title={st('about.creditsTitle')}>
+      <p className="type-caption" data-about-palette-credits>
+        {st('about.paletteCredits')}
+        {crameri?.cite && (
+          <>
+            {' '}
+            <span data-about-palette-cite>
+              {crameri.cite}
+              {crameri.doi ? ` doi:${crameri.doi}` : ''}
+            </span>
+          </>
+        )}
+      </p>
+    </DiagnosticDisclosure>
+    </div>
   )
 }
 

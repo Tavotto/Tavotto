@@ -213,6 +213,13 @@ test.afterAll(async () => {
 // 共用后端时先正常恢复，再通过应用新建空白排版。只删会话索引、留下正文会进入 ADR 0120 的
 // 找回判决，既不是空白起点，也不能证明「撤销这次加图」。不在测试之间制造损坏的恢复状态。
 test.beforeEach(async ({ page }) => {
+  // 这份图库的 PDF 原件是 Type 3 字体：进单图编辑后会在后台自动重画，成功后**单独记一步撤销**
+  //（体验报告 v3.1 2A）。它落在「撤销」之前还是之后看机器快慢：落在前面时，撤销一次撤掉的是重画、
+  // 不是「双击加面板」。这里量的不是它，让试画失败（= 保留原件、不写文档）；自动重画由
+  // `single-figure-font-redraw.spec.ts` 看护。与 `layout-timeline.spec.ts` 同一处理。
+  await page.route("**/api/engine/render*", (route) =>
+    (route.request().postData() ?? "").includes('"savefig"') ? route.abort() : route.fallback(),
+  );
   await page.goto(app.baseURL);
   await waitForDocumentReady(page);
   await page.locator('[data-document-menu]').click();

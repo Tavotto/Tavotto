@@ -107,7 +107,7 @@ test.describe('正常环境（有中文回退链）', () => {
   })
   test.afterAll(async () => app?.stop())
 
-  test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 一步回原件', async ({ page }) => {
+  test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 撤掉加图、重做一起回来', async ({ page }) => {
     const trials = watchRenders(page)
     const renders: string[] = []
     page.on('request', (r) => {
@@ -134,12 +134,77 @@ test.describe('正常环境（有中文回退链）', () => {
     await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
     await shot(page, 'normal-after-exit')
-    // ⌘Z 一步回原件：原件仍是 Type 3，角标与「重新生成」回来（画布此刻显示的就是原件）
+    // 重画并在「双击加图」那一步里（#2736，维护者 2026-12-10 选 A）：⌘Z 一次撤掉的是加图（连重画一起），不是先撤重画
     await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator(OBJECT)).toHaveCount(0, { timeout: 30_000 })
+    // 重做：图和重画一起回来，仍是脚本重画的图（没有原件角标）
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await expect(page.locator(OBJECT)).toHaveCount(1, { timeout: 30_000 })
+    await page.locator(OBJECT).click()
+    await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
+    await shot(page, 'normal-undo-redo')
+  })
+
+  test('状态行「撤销」回原件：只去掉重画，图留在画布上', async ({ page }) => {
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await page.getByRole('button', { name: '撤销', exact: true }).last().click()
+    await page.keyboard.press('Escape')
+    await page.locator(OBJECT).click()
+    await expect(page.locator(OBJECT)).toHaveCount(1)
     await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(1)
-    console.log('[2a] normal after undo display', JSON.stringify(await displaySource(page)))
-    await shot(page, 'normal-undone')
+  })
+})
+
+test.describe('自动重画落地前后的点击（#2736）', () => {
+  let app: RunningApp
+  test.beforeAll(async () => {
+    app = await startApp({ figures: library() })
+  })
+  test.afterAll(async () => app?.stop())
+
+  test('重画写入 figure.frame 之后那次渲染在飞时点曲线：不落空，渲染落定后选中它', async ({ page }) => {
+    // 把带 savefig 的渲染都拖慢 2.5 s：试画一次、写入文档后的再渲染一次，后一次在飞的那段就是命中层的 syncing 空档，
+    // 这样空档的长短不看机器快慢（真实空档约 170 ms）。不是把重画关掉——重画照常落地
+    await page.route('**/api/engine/render*', async (route) => {
+      if ((route.request().postData() ?? '').includes('"savefig"')) await new Promise((r) => setTimeout(r, 2_500))
+      await route.fallback()
+    })
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
+    // 重画已写进文档（状态行出现），随后再渲染一次：命中层进入 syncing
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await expect(page.locator('[data-authority="syncing"]')).toHaveCount(1)
+    // 点击目标从画面上的 SVG 里算（旧图仍挂在画布上）：曲线中点
+    const hit = await page.evaluate(() => {
+      const svg = document.querySelector('[data-element-svg] svg')
+      const g = [...(svg?.querySelectorAll('g[id]') ?? [])].find((n) => /\.lines_\d+$/.test(n.id))
+      const path = g?.querySelector('path') as SVGPathElement | null
+      const ctm = path?.getScreenCTM()
+      if (!g || !path || !ctm) return null
+      const p = path.getPointAtLength(path.getTotalLength() / 2)
+      return { gid: g.id, x: p.x * ctm.a + p.y * ctm.c + ctm.e, y: p.x * ctm.b + p.y * ctm.d + ctm.f }
+    })
+    expect(hit, 'syncing 期间画布上仍挂着旧图，应能算出曲线上的点').not.toBeNull()
+    await page.mouse.click(hit!.x, hit!.y)
+    // 渲染落定：命中层就绪，之前落空的那一下补做选中——属性页里有这条曲线自己的属性行
+    await expect(page.locator('[data-authority="ready"]')).toHaveCount(1, { timeout: 30_000 })
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll('[data-inspector-panel] [data-prop][data-gid]')].map((n) => n.getAttribute('data-gid')),
+            ),
+          ]),
+        { timeout: 15_000, message: '渲染落定后，syncing 期间点的那条曲线应被选中（属性页出现它的属性行）' },
+      )
+      .toContain(hit!.gid)
   })
 })
 

@@ -700,6 +700,29 @@ export interface RecentProject {
   tutorial?: boolean
 }
 
+/**
+ * 主页最近项目一张卡的缩略图事实（后端 `/api/projects/thumb`，只认最近 / 收藏列表里的路径）：
+ * `sketch` = 最近一份排版的草图（画 `CanvasThumb`）；`image` = 没有排版，退到项目里第一张图（`recentThumbImageUrl`）；
+ * `none` = 什么都没有（保留斜线占位）。
+ */
+export type RecentThumb =
+  | { kind: 'sketch'; rev: string; sketch: { page: ThumbPage; objects: ThumbObject[] } }
+  | { kind: 'image'; mtime: number }
+  | { kind: 'none' }
+
+export const fetchRecentThumb = (path: string) =>
+  jsonFetch<RecentThumb>(`/api/projects/thumb?path=${encodeURIComponent(path)}`)
+
+export const recentThumbImageUrl = (path: string, mtime: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&m=${mtime}`
+
+/** 一张卡每次最多给几个图面板取真实的图（后端 `RECENT_THUMB_MAX_PANELS` 同值，其余保留空框） */
+export const RECENT_THUMB_MAX_PANELS = 6
+
+/** 草图里第 `index` 个图面板的小缩略图；`rev` 是草图响应带的排版修订标识，排版变了后端回 404（保留空框） */
+export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
+
 export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
@@ -6765,8 +6788,27 @@ export interface AiDataUnderstandingChoice {
   prepare_connection_kind?: 'hosted' | 'cli' | 'key' | null
 }
 
+/** 项目关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：`valid=false` = 记着、但此刻找不到；`name` 只是文件夹名。关联文件夹里的文件在清单里以 `@data/` 开头 */
+export interface DataLinkStatus {
+  linked: boolean
+  valid: boolean
+  name: string | null
+  path: string | null
+}
+
+/** 清单里关联文件夹里的文件的路径前缀（与后端 `datalink.MOUNT` 同一个字面量） */
+export const DATA_LINK_MOUNT = '@data'
+export const isLinkedDataPath = (path: string): boolean => path === DATA_LINK_MOUNT || path.startsWith(`${DATA_LINK_MOUNT}/`)
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; link?: DataLinkStatus; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 关联（或更换）外部数据文件夹：路径来自界面的选文件夹对话框；只写项目自己的 `tavottofile/`，关联文件夹只读 */
+export const aiDataLinkSet = (path: string, pj?: string | null) =>
+  jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }, pj)
+
+/** 断开：只删记录，关联文件夹里的东西一概不碰 */
+export const aiDataLinkDelete = (pj?: string | null) => jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'DELETE' }, pj)
 
 /** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
 export const aiDataChoiceGet = (pj?: string | null) =>
@@ -11436,8 +11478,6 @@ export type LicenseStatus =
       /** 打码后的邮箱（`m***@gmail.com`），只用于显示 */
       email_hint: string
       needs_refresh: boolean
-      /** 一键排版「免费试用一次」还没用掉（本机判断；有授权时为 false；老后端没有这个键） */
-      trial_available?: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
       founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
       /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */

@@ -146,13 +146,21 @@ describe('胶囊出现与否', () => {
     expect(q('[data-studio-data] ul[role=tree]')!.className).not.toContain('pb-16')
   })
 
-  it('抽屉里没有数据文件（空态）也显示', async () => {
+  it('抽屉里没有数据文件（空态）不显示：没有数据可分析，「连接数据文件夹」独占主按钮', async () => {
     files.mockResolvedValue({ files: [], truncated: false })
     await act(async () => store().loadFiles())
     await setCaps(capsNone)
     await settle()
     await settle()
     expect(q('[data-studio-no-files]')).not.toBeNull()
+    expect(q('[data-data-connect]')).toBeNull()
+  })
+
+  it('关联文件夹失效、项目自己有数据：照常显示', async () => {
+    useDataFigureStore.setState({ link: { linked: true, valid: false, path: '/x/y', name: 'y' } as never })
+    await setCaps(capsNone)
+    await settle()
+    await settle()
     expect(q('[data-data-connect]')).not.toBeNull()
   })
 

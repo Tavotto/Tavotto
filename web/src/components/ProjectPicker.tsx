@@ -506,6 +506,8 @@ function ProjectDetail({
 export function useProjectEntry(
   openPath: (path: string, create?: boolean) => void,
   initialPath?: string,
+  /** 浏览器模式目录浏览器的标题（缺省「打开项目目录」）；桌面壳用系统选择器，不用它 */
+  browserTitle?: string,
 ) {
   const { t } = useTranslation('project')
   const [browse, setBrowse] = useState<null | 'open' | 'create'>(null)
@@ -533,6 +535,7 @@ export function useProjectEntry(
         <DirBrowser
           mode={browse}
           initialPath={initialPath}
+          title={browserTitle}
           onClose={() => setBrowse(null)}
           onPick={(path, create) => {
             setBrowse(null)
