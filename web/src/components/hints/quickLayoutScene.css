@@ -1,69 +1,58 @@
 /*
- * 一键排版预览动画（ADR 0199 修订「示意预览」）：纸面与图里的墨色两套主题同值（--color-paper*），浅 / 深色自动跟；
- * 位置、大小、旋转、字号的过渡只在这里用 --ease-snap 与既有的 slow 档时长；减少动态效果时舞台直接显示排好的终态，过渡一并关掉。
+ * 一键排版预览动画（ADR 0199 修订「示意预览」）：纸面与图里的墨色两套主题同值（--color-paper*，图是白底 SVG），浅 / 深色自动跟；
+ * 位置、大小、旋转的过渡与两版图的交叉淡入只在这里，用 --ease-snap；减少动态效果时舞台直接显示排好的终态，过渡一并关掉。
  */
 .hint-work[data-ql-scene] {
-  --ql-ease: 900ms var(--ease-snap);
+  --ql-move: 850ms var(--ease-snap);
 }
-.ql-axes {
+.ql-fig {
   position: absolute;
-  box-sizing: border-box;
-  border: 1px solid var(--color-paper-ink);
+  transform-origin: 50% 50%;
+  background: #fff;
   transition:
-    left var(--ql-ease),
-    top var(--ql-ease),
-    width var(--ql-ease),
-    height var(--ql-ease),
-    transform var(--ql-ease);
+    left var(--ql-move),
+    top var(--ql-move),
+    width var(--ql-move),
+    height var(--ql-move),
+    transform var(--ql-move);
 }
-.ql-tick {
+/* 乱放时每张图自带一圈淡边，看得出是「各自出自不同脚本的单张图」；排好后边收掉 */
+.ql-fig::after {
+  content: '';
   position: absolute;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--color-paper-ink) 28%, transparent);
-  transition:
-    width var(--ql-ease),
-    height var(--ql-ease),
-    margin-top var(--ql-ease);
+  inset: 0;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--color-paper-ink) 22%, transparent);
+  transition: opacity 200ms ease 60ms;
 }
-.ql-curve {
+[data-state='tidy'] .ql-fig::after {
+  opacity: 0;
+}
+.ql-img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  display: block;
+  user-select: none;
+  /* 两版先退后进（乱放版先快速退掉，排好版在接近目标时接管），中段不出现两套坐标框叠在一起的发灰重影 */
+  transition: opacity 200ms ease-in;
 }
-.ql-label {
+.ql-letter {
   position: absolute;
-  font: 700 8.5px/1 Arial, Helvetica, sans-serif;
+  font: 700 7.5px/1 Arial, Helvetica, sans-serif;
   color: var(--color-paper-ink);
-  white-space: nowrap;
-  transition:
-    left var(--ql-ease),
-    top var(--ql-ease),
-    font-size var(--ql-ease);
-}
-.ql-guide {
-  position: absolute;
   opacity: 0;
-  transition: opacity 400ms ease 500ms;
+  transition: opacity 220ms ease-out;
 }
-.ql-guide[data-show] {
-  opacity: 0.6;
-}
-.ql-guide[data-dir='row'] {
-  height: 0;
-  border-top: 1px dashed var(--color-accent);
-}
-.ql-guide[data-dir='col'] {
-  width: 0;
-  border-left: 1px dashed var(--color-accent);
+.ql-letter[data-show] {
+  opacity: 1;
 }
 .ql-btn {
   position: absolute;
   left: 104px;
-  top: 172px;
+  top: 170px;
   width: 112px;
-  height: 26px;
+  height: 22px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -87,14 +76,16 @@
   .ql-btn {
     display: none;
   }
-  /* 少了按钮那一条，把纸面整体往下挪一点，上下留白匀称 */
-  .hint-work[data-ql-scene] > * {
-    transform: translateY(12px);
+  /* 没有演示按钮时，把纸面整体往下挪一点，上下留白匀称 */
+  .hint-work[data-ql-scene] > .hint-page,
+  .hint-work[data-ql-scene] > .ql-fig,
+  .hint-work[data-ql-scene] > .ql-letter {
+    margin-top: 15px;
   }
-  .ql-axes,
-  .ql-tick,
-  .ql-label,
-  .ql-guide,
+  .ql-fig,
+  .ql-fig::after,
+  .ql-img,
+  .ql-letter,
   .ql-btn {
     transition: none;
   }

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const runQuickLayout = vi.fn(async () => 'applied')
 // 小动画本身（vendor/stageshow）在 jsdom 里没有盒子，换成一个桩；真浏览器里看它的是 e2e/quick-layout-preview.spec.ts
 vi.mock('@/components/hints/QuickLayoutScene', () => ({
-  default: ({ template }: { template: string }) => <i data-scene-stub={template} />,
+  default: () => <i data-scene-stub />,
 }))
 vi.mock('@/store/quickLayoutActions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/quickLayoutActions')>()),
@@ -129,30 +129,23 @@ describe('一键排版按钮', () => {
     })
 
     const sketch = () => document.querySelector('[data-quick-layout-sketch]')!
-    const radios = () => [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].map((r) => r.textContent)
-
-    it('模板与画布上有几张图无关：四个模板、默认 2 × 2，点哪个就切到哪个；整个过程不请求 /api/pro', async () => {
+    it('只有一个场景：没有模板胶囊、没有说明脚注；与画布上有几张图无关；整个过程不请求 /api/pro', async () => {
       await open() // 画布上一张图都没有也能点（2026-12-10 维护者定：示意图，不用真图）
-      expect(radios()).toEqual(['左右并排', '一行三张', '2 × 2', '一大三小'])
-      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
-      for (const [label, tpl] of [['左右并排', 'side'], ['一大三小', 'oneThree'], ['一行三张', 'row3'], ['2 × 2', 'grid22']] as const) {
-        const radio = [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].find((r) => r.textContent === label)
-        expect(radio, label).toBeTruthy()
-        await act(async () => radio!.click())
-        expect(sketch().getAttribute('data-quick-layout-sketch')).toBe(tpl)
-      }
-      expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('示意图，实际效果以排版结果为准。')
-      expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('此功能属于 Pro。')
+      expect(sketch()).toBeTruthy()
+      expect(document.querySelectorAll('[data-quick-layout-preview] [role="radio"]')).toHaveLength(0)
+      const text = document.querySelector('[data-quick-layout-preview]')!.textContent!
+      expect(text).toContain('此功能属于 Pro。')
+      expect(text).not.toContain('示意图')
       expect(document.querySelector('[data-quick-layout-need-two]')).toBeNull()
       expect(calls.filter((u) => /\/api\/pro(\/|\?|$)/.test(u))).toEqual([])
       expect(runQuickLayout).not.toHaveBeenCalled()
     })
 
-    it('预览不读画布：有图、有几张都不影响模板与舞台', async () => {
+    it('预览不读画布：有图、有几张都不影响舞台', async () => {
       seed(6)
       await open()
-      expect(radios()).toEqual(['左右并排', '一行三张', '2 × 2', '一大三小'])
-      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
+      expect(sketch()).toBeTruthy()
+      expect(document.querySelectorAll('[data-quick-layout-preview] [role="radio"]')).toHaveLength(0)
     })
 
     it('只有一个按钮「了解 Pro」且是主按钮；本期没有「免费试用一次」；点它才打开 Pro 页（不是设置）', async () => {

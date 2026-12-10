@@ -9625,7 +9625,6 @@ export default interface Resources {
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
-      "previewNote": "示意图，实际效果以排版结果为准。",
       "previewTitle": "一键排版",
       "target": {
         "double": "双栏",
@@ -9633,12 +9632,6 @@ export default interface Resources {
         "single": "单栏"
       },
       "targetLabel": "宽度",
-      "template": {
-        "grid22": "2 × 2",
-        "oneThree": "一大三小",
-        "row3": "一行三张",
-        "side": "左右并排"
-      },
       "tryOnce": "免费试用一次",
       "widthLockedTip": "保持画布大小时用画布的宽度"
     },
