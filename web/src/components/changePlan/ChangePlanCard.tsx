@@ -374,7 +374,7 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
             <Markdown text={entry.failure.params.agent_reply} />
           </div>
         ) : (
-          <p className="text-sm text-ink-3">{failureText(code, entry.failure?.params, assistant)}</p>
+          <p className="text-sm text-ink-3">{failureText(code, entry.failure?.params, assistant, entry.kind === 'vector' && un.length === 0)}</p>
         )}
         {entry.notice === 'canvas_unavailable' && (
           <p className="text-xs text-ink-3" data-change-plan-notice="canvas_unavailable">

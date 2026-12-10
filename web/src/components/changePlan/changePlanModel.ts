@@ -371,7 +371,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
     }
     return {
       id: `u${i}`,
-      text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.bad_op'),
+      text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason'),
       reviewer: '',
       reason: '',
       ...(u.code === 'pro_required' ? { learn: true } : {}),
@@ -556,7 +556,9 @@ export function failureAction(code: string, params?: Record<string, unknown>): F
 }
 
 /** 卡片上那一句灰字：稳定码 → `errors:backend.<code>`（后端的 `error` 原文只在没有文案时露出） */
-export function failureText(code: string, params?: Record<string, unknown>, assistant = false): string {
+export function failureText(code: string, params?: Record<string, unknown>, assistant = false, vectorNoReason = false): string {
+  // 矢量编辑方案一条能画的都没有、模型也没写原因：说清是「助手没给出内容」，不是用户的指令不行
+  if (code === 'change_plan_empty' && vectorNoReason) return cp('card.emptyVector')
   if (code === 'change_plan_empty') return cp(assistant ? 'card.emptyAssistant' : 'card.empty')
   if (code === 'change_plan_script_failed') return cp('card.scriptFailed')
   // 矢量编辑：布尔 / 偏移这类要几何内核，这台电脑上没装好——其余编辑照常（一句话，图没有改动）

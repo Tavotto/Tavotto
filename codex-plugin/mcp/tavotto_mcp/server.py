@@ -726,6 +726,8 @@ _LAYOUT_ITEMS = {
         "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
         "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
         "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
+        'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
+        "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
         "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
         "全文见 tavotto_guide section=layout-annotate。"
     ),

@@ -32,7 +32,7 @@
 | --- | --- |
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
 | `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
-| `shape` | `shape`（`ellipse` / `rect`，缺省 `ellipse`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color` |
+| `shape` | `shape`（`ellipse`〔缺省〕/ `rect` / `triangle` / `diamond` / `polygon` / `star`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color`、`stroke`（`false` = 无描边）、`rotationDeg`（−360–360，绕中心顺时针）、`sides`（`polygon` 缺省 6、`star` 缺省 5；3–12）、`starRatio`（只 `star`，0.05–0.95，缺省 0.382 = 正五角星） |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
 | `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |
 | `box` | `fit`（本批里要框住的元素名）、`padding_mm`、`dash`、`cornerRadius` |
