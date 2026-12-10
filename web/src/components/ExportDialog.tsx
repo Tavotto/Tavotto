@@ -940,6 +940,9 @@ export function ExportDialog() {
    * 每次渲染按 `strict || hasUnhandled` 现算；关上对话框就忘掉用户的选择。
    */
   const [advancedUser, setAdvancedUser] = useState<boolean | null>(null);
+  // 右栏是固定高度里的滚动区：上下沿有内容被遮住时画一小段渐隐（共享件 `ui/scrollFade`），滚到头就收
+  const settingsRef = useRef<HTMLFieldSetElement>(null);
+  const { fade: settingsFade } = useScrollFade(settingsRef, "y");
   const advancedOpen = advancedUser ?? (strict || hasUnhandled);
   useEffect(() => {
     if (!open) setAdvancedUser(null);
@@ -2146,9 +2149,11 @@ export function ExportDialog() {
       />
       {/* 点「导出」之后的冻结阶段（逐张摆好、生成请求输入）里表单整块禁用：这几百毫秒里改动不会只落进一部分图 */}
       <fieldset
+        ref={settingsRef}
+        style={scrollFadeStyle(settingsFade, "y")}
         disabled={batchActive && batch?.phase === "prepare"}
         data-export-settings
-        className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pr-1 md:[scrollbar-gutter:stable]"
+        className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 md:h-full md:min-h-0 md:overflow-y-auto md:pb-4 md:pr-1 md:[scrollbar-gutter:stable]"
       >
         <FormSection title={ex("groupOutput")} data-export-group="output">
           <FieldGroup plain>
@@ -2527,7 +2532,10 @@ export function ExportDialog() {
                 // 展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
                 if (next) {
                   const el = e.currentTarget;
-                  const reveal = () => (el.lastElementChild ?? el).scrollIntoView({ block: "nearest" });
+                  // 滚到「检查」整张卡片的下边缘完整可见（含圆角），再留一段间距
+                  const card = (el.closest("[data-export-group]") as HTMLElement | null) ?? el;
+                  card.style.scrollMarginBottom = "16px";
+                  const reveal = () => card.scrollIntoView({ block: "nearest" });
                   requestAnimationFrame(() => requestAnimationFrame(reveal));
                   window.setTimeout(reveal, 120);
                 }

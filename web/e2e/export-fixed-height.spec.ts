@@ -72,11 +72,12 @@ for (const size of CASES) {
     const adv = advBox.locator('summary')
     const col = dialog.locator('[data-export-settings]')
     const isOpen = () => advBox.evaluate((el) => (el as HTMLDetailsElement).open)
+    // 「检查」整张卡片（含下边缘圆角）完整可见，且离右栏底边留出间距
     const inColumnView = async () => {
-      const toggleRow = advBox.locator('label').last()
+      const group = dialog.locator('[data-export-group="checks"]')
       const c = (await col.boundingBox())!
-      const r = (await toggleRow.boundingBox())!
-      return r.y >= c.y - 1 && r.y + r.height <= c.y + c.height + 1
+      const r = (await group.boundingBox())!
+      return r.y + r.height <= c.y + c.height - 8
     }
     await adv.scrollIntoViewIfNeeded()
     if (await isOpen()) await adv.click()
@@ -85,6 +86,11 @@ for (const size of CASES) {
     await adv.click()
     expect(await isOpen()).toBe(true)
     await expect.poll(inColumnView, { message: '展开后高级内容在右栏可视区内' }).toBe(true)
+    // 上沿有被遮住的内容：右栏画渐隐（共享件 scrollFade 的 mask），滚到头的那一侧不画
+    const scrolledTop = await col.evaluate((e) => e.scrollTop)
+    if (scrolledTop > 1) {
+      expect(await col.evaluate((e) => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).not.toBe('none')
+    }
     await mark('advanced-open')
     await adv.click()
     expect(await isOpen()).toBe(false)
@@ -127,7 +133,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await shot(page, `about-${scheme}-collapsed.png`)
     await fold.locator('button').click()
     await expect(shell.locator('[data-about-palette-credits]')).toBeVisible()
-    await fold.scrollIntoViewIfNeeded()
+    // 展开后最后一行离滚动区底边留够间距（与页边距相当）
+    await expect
+      .poll(async () => {
+        const c = (await shell.locator('[data-settings-content]').boundingBox())!
+        const t = (await shell.locator('[data-about-palette-credits]').boundingBox())!
+        return c.y + c.height - (t.y + t.height)
+      })
+      .toBeGreaterThanOrEqual(20)
     await shot(page, `about-${scheme}-expanded.png`)
   })
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentLocale, t as translate } from '@/i18n'
 import { fetchBuildVersion, type TelemetrySettings } from '@/lib/api'
@@ -128,7 +128,18 @@ function ProductBlock({ version }: { version?: string }) {
  */
 function CreditsFold() {
   const crameri = paletteSource('crameri')
+  const ref = useRef<HTMLDivElement>(null)
+  // 展开后把整段滚进视野，并与页边距同样留出底部间距（不让最后一行贴着弹窗底边）
+  const reveal = () => {
+    const el = ref.current
+    if (!el) return
+    el.style.scrollMarginBottom = '28px'
+    const go = () => el.scrollIntoView({ block: 'nearest' })
+    requestAnimationFrame(() => requestAnimationFrame(go))
+    window.setTimeout(go, 120)
+  }
   return (
+    <div ref={ref} onClick={reveal}>
     <DiagnosticDisclosure variant="row" data-about-credits title={st('about.creditsTitle')}>
       <p className="type-caption" data-about-palette-credits>
         {st('about.paletteCredits')}
@@ -143,6 +154,7 @@ function CreditsFold() {
         )}
       </p>
     </DiagnosticDisclosure>
+    </div>
   )
 }
 

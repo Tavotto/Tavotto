@@ -60,7 +60,7 @@ it('入口默认开着：不设开发键，关于页最底部有默认收起的�
   expect(fold.querySelector('button')!.textContent).toContain('致谢')
   expect(fold.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
   // 在页面最底部：它后面没有别的分区
-  expect(fold.closest('.contents')!.lastElementChild).toBe(fold)
+  expect(fold.closest('.contents')!.lastElementChild).toBe(fold.parentElement)
   // 版本那一块里不再有这一大段
   expect(host.querySelector('[data-about-product] [data-about-palette-credits]')).toBeNull()
 })
