@@ -2919,7 +2919,7 @@ export default interface Resources {
     "profiles": {
       "adviceHint": "建议 {{pt}} pt",
       "binding": {
-        "builtinDefault": "默认规范",
+        "builtinDefault": "通用可读性",
         "current": "当前项目使用",
         "globalMissing": "全局清单里已没有此配置。项目的快照仍然有效。",
         "source": {
@@ -2932,7 +2932,8 @@ export default interface Resources {
       },
       "builtin": "内置",
       "builtin.spec.free-form-v1": "自由排版",
-      "builtin.spec.lab-publication-v1": "默认规范",
+      "builtin.spec.lab-publication-v1": "严格检查",
+      "builtin.spec.readability-v1": "通用可读性",
       "builtin.style.default": "默认样式",
       "clearField": "清除{{field}}",
       "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",
@@ -4949,6 +4950,7 @@ export default interface Resources {
       "rebuilt": "已用脚本重画出一张可编辑的图，原 PNG 保持不变。",
       "reconstructionChanged": "脚本、数据或环境变了，重画出的图和你确认过的不同。你的修改已保留。",
       "redrawn": "已改用脚本重画的图，画布和导出都是这一份。不想要可以撤销。",
+      "redrawnAuto": "已使用脚本重新生成此图，字体已符合出版要求。",
       "redrawnMissing": "已补齐字体，画布和导出都是这一份。不想要可以撤销。",
       "redrawnType3": "已改用标准字体，画布和导出都是这一份。不想要可以撤销。",
       "refreshReconstruction": "更新重画对照",
@@ -4960,6 +4962,7 @@ export default interface Resources {
       "showRedrawType3": "改用标准字体",
       "sourceChanged": "源文件已变化，已保留你的修改。请恢复匹配的源文件或选择兼容的历史版本。",
       "sourceMismatch": "当前环境重画出的图与这张 PNG 不完全一致（多半是 matplotlib 版本不同），已保留原图。",
+      "undoRedraw": "撤销",
       "unsupported": "这张 PNG 暂时不能安全进入编辑，已保留原图。",
       "unsupportedRenderState": "这张 PNG 的绘图里有暂时无法安全重画的内容（比如自定义绘制或回调），已保留原图。",
       "writebackUnsupported": "这张图暂不支持重新构建、写回或同步源图。可以继续编辑并导出新文件。"
@@ -5030,6 +5033,7 @@ export default interface Resources {
       "bad_request": "导出请求格式有误，请刷新页面后重试。",
       "bad_scope": "无法识别导出范围：{{value}}。",
       "bad_validation": "检查设置格式有误，请刷新页面后重试。",
+      "band_n_small": "误差带和误差线要求至少一半的位置有 2 个以上的值；当前缺少有效值，无法计算误差，因此未绘制。",
       "bar_baseline_invalid": "柱状图的数值不能为负，坐标轴也必须从 0 开始、不能用对数轴。",
       "bar_before_raw_points": "能画出原始点的时候，只有柱和误差棒的图不排在前面。",
       "bar_needs_summary": "柱的每个位置只能对应一个值，有多行数据时要选均值或中位数。",
@@ -8848,6 +8852,8 @@ export default interface Resources {
       "nativeRerun": "重新运行",
       "nativeRerunHint": "重新运行这个脚本，之后就能继续编辑这张图",
       "nativeRunning": "脚本正在运行，停下来才能编辑",
+      "pdfHeld": "原文件使用 Type 3 字体",
+      "pdfHeldHint": "当前环境缺少脚本所需的中文字体，已保留原文件。安装相应字体后可重新生成。",
       "pdfMissingGlyphs": "原文件中有字符无法显示",
       "pdfMissingGlyphsHint": "此图由脚本存为 PDF，有些字显示成了方框。点「重新生成」可重跑脚本补齐字体，版面不动，支持撤销。",
       "pdfType3": "原文件使用 Type 3 字体",

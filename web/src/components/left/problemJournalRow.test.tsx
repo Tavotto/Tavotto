@@ -15,7 +15,8 @@ import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { ProblemPanel } from './ProblemPanel'
 
 declare global {
@@ -65,7 +66,7 @@ beforeEach(async () => {
   localStorage.clear()
   useJournalCatalogStore.setState({ catalog: loadCatalog(vectors.catalog) })
   useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
-  await doc().switchDocument(emptyProject(), 'd_issues_journal')
+  await doc().switchDocument(strictProject(), 'd_issues_journal')
   doc().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]

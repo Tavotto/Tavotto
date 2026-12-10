@@ -211,6 +211,14 @@ gid、对象 id、属性名、量化字段只出现在每行**默认收起**的�
    （`vite.mcp.config.ts` → `canvas.html`，尺寸敏感）。图标一致的看护覆盖
    应用内的两处（问题面板 + 导出摘要）。
 
+## 3a. 修订（2026-12-10）：问题清单按「检查依据」算，不再按「样式默认」
+
+体验报告 v3.1 第 6 条（维护者 2026-12-09 裁决：方案 C）。统一检查服务的规范来源由 `resolveDocumentSpec` 拆为 `resolveCheckSpec`（检查依据）与 `resolveStyleSpec`（样式默认）两条路，详见
+[0029 §6e](0029-style-spec-profiles.md)。本 ADR 的合同不变：阈值只从规范来，`lib/validation.ts` 一个数字都不写；导出对话框的摘要（`summaryFor`）、问题面板、一键修复、
+MCP / Codex 插件（`tavotto_preflight` / `fix_to_journal` / `make_journal_ready`）必须用**同一个**检查依据口径，否则会出现「面板说没问题、插件说有问题」。
+未选目标期刊时的检查依据是 `readability-v1`（通用可读性）：「需要处理」只剩越界、缺素材 / 渲染失败 / 未生效覆盖、缺字形、位图 DPI 不足这一类真正会出错的问题，
+字号过小等 warn 进「建议」，版式偏好只是 suggestion；左轨红点规则不变（只为 `error` 亮）。
+
 ## 4. 看护
 
 | 判据 | 用例 |

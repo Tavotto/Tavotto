@@ -47,7 +47,7 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
-import { overrideCounts } from '@/lib/overrideCounts'
+import { overrideCounts, userEditCount } from '@/lib/overrideCounts'
 import { isVectorFileKind, type PanelObject, type PanelRotation } from '@/types/document'
 import {
   panelAspectLocked,
@@ -882,7 +882,7 @@ export function SourceSection({
   useTranslation('inspector')
   const open = useInspectorPrefs((s) => s.advancedOpen['panel'] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
-  const overrides = panel?.overrides.length ?? 0
+  const overrides = panel ? userEditCount(panel.overrides) : 0
   const runtime = panel?.fileKind === 'runtime'
   if (!panel?.script && !objs.length) return null
   // 收起时右边写当前值：脚本文件名（mono、ink-3；被截断时 title 给完整路径）——「属性 = 值」的一张表，

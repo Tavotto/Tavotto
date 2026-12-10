@@ -242,6 +242,16 @@
   - 桌面按钮的下拉**不加**这些选项（只给 Agent）；以后要不要加，看 Agent 侧用下来的效果再定。
 - 时机：桌面版一键排版真机走通之后。
 
+### 十四、免费试用一次（修订，2026-12-09；维护者同意，服务端发令牌）
+
+- 没有授权、也没有过授权令牌的设备，第一次点一键排版时可以**免费排一次**；用掉之后回到「需要高级版」。令牌形状、服务端计数、局限全文见 [ADR 0193](0193-paid-edition-license.md) §四之二。
+- **放行**（`quicklayout.authorize()`，在路由动文档之前调；`licensed()` 为真时与原来完全一样、零试用代码路径）：`licensed()` → 通过；否则本机试用还在 → `license.trial_begin`（本机已有没过期的试用令牌就零网络，否则 `POST /v1/trial`）→ 通过；否则 `not_licensed`。`plan` / `plan_figure` 多一个 `trial` 参数（调用方已放行），默认 `False` 时闸门与原来一字不差——Agent 侧的多图排版（`layoutarrangeapply`，§十三）仍只认 `licensed()`，**试用不覆盖它**（它只算不写，会白烧这一次）。
+- **记账**：方案成功返回之后（`quicklayout.settle("trial")`，路由里最后一步）才扣这一次：本机先记并删掉试用令牌，再后台告诉服务端。方案失败（`not_converged` / `render_failed` / 组件出错）、断网、拿不到令牌都**不扣**，文档一个字不改（沿用 §八：每张图渲回 B0）。「成功」= 引擎的方案通过 §六 验收并返回；前端随后的一次提交与撤销（§七）不再影响计数——撤销了也不退这一次（否则撤销再点即无限试）。
+- **组件没下好**：试用令牌一到手就触发与激活同一条下载流程（ADR 0198 §五，`pro/manifest` 认试用授权号）；组件没装好时路由回 `unavailable`，入口按 0198 §九 保持「正在准备」，不弹窗；下好后再点即用（令牌 120 分钟内仍有效，过期了再要一张，不扣次数）。
+- **断网 / 服务端拒绝**：路由回 `{ok: false, code: "unavailable", reason: "trial_offline" | "trial_refused"}`（断网、服务端出错、被限流 = `trial_offline`；其余 = `trial_refused`），文档不改、这一次不扣；服务端明说这台设备已试用过 = `not_licensed`（`reason` 不带，与没授权同一个灰态）。前端据 `reason` 说一句正式的话（文案由「免费试用一次」入口那一个 PR 定，本 ADR 不含界面）。
+- **前端接线**：`/api/license/status` 的 `trial_available`（只读、本机判断）供按钮判断显示「免费试用一次」；`QuickLayoutPreview` / `PremiumLock` 不在本修订范围内。
+- 看护：`tests/test_license_trial.py`（令牌签名 / 设备绑定 / 过期 / 用掉 / 放行 / 路由记账）、`tests/test_license_callsites.py`（试用入口只许登记的模块）、服务端 `serverless/license/test/trial.test.ts`。
+
 ## 后果
 
 - 正面：

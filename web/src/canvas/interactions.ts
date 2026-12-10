@@ -101,7 +101,7 @@ import {
   withFollowers,
 } from '@/lib/annotationScale'
 import { drawnMinFontPt, panelScale, scaledFontPt } from '@/lib/preflight'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import { FONT_FLOOR_TOL_PT } from '@/lib/profile'
 import { clamp } from '@/lib/units'
 import { svgPreviewTargets } from '@/lib/svgPreviewTargets'
@@ -487,7 +487,7 @@ const isCornerDir = (dir: ResizeDir) =>
 function minEffectiveFontPt(): number | null {
   const ps = useProfileStore.getState()
   if (!ps.loaded) return null
-  const { profile } = resolveDocumentSpec(doc().profile, toCatalog(ps.specs))
+  const { profile } = resolveCheckSpec(doc().profile, toCatalog(ps.specs))
   const v = profile.min_effective_font_size_pt
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }

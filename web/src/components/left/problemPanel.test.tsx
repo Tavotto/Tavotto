@@ -26,7 +26,8 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { leukosSourceFixture } from '@/test/leukosSource.fixture'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 
 /**
  * 面板内部的修复走后端事务（`/api/engine/specfix`）。这里替它回一份「通过」：
@@ -112,10 +113,12 @@ async function mount(node: React.ReactNode) {
 }
 
 async function seed() {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_panel')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_panel')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]
+    // 本文件的夹具按课题组规范（「严格检查」）造问题；没绑规范的画布按「通用可读性」查，几乎一条问题都没有（ADR 0029 §6e）
+    d.profile = { id: 'lab-publication-v1' }
   })
   useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 } } } as never)
   seedExactRender(panel, manifest as never)
@@ -362,7 +365,7 @@ describe('空态、筛选与「查不了」', () => {
    */
   type SpecId = 'lab-publication-v1' | 'free-form-v1'
   async function seedTwoCanvases(active: SpecId, second: SpecId, unused: SpecId) {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_evidence')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_evidence')
     const s = useDocumentStore.getState()
     const page = { w: 80, h: 60 }
     const a = { ...panel, id: 'pa' }
@@ -383,6 +386,18 @@ describe('空态、筛选与「查不了」', () => {
   }
   const evidence = () => container.querySelector('[data-problem-evidence]')?.textContent ?? ''
 
+  it('没绑规范的画布：证据说的是检查依据「通用可读性」，不是样式默认「严格检查」（Codex #2717）', async () => {
+    await seedTwoCanvases('lab-publication-v1', 'lab-publication-v1', 'free-form-v1')
+    const s = useDocumentStore.getState()
+    useDocumentStore.setState({
+      doc: { ...s.doc, profile: undefined },
+      canvases: s.canvases.map((c) => (c.id === 'c3' ? c : { ...c, profile: undefined })),
+    } as never)
+    await mount(<ProblemPanel />)
+    expect(evidence()).toContain('通用可读性')
+    expect(evidence()).not.toContain('严格检查')
+  })
+
   it('旧期刊底快照的检查证据显示中性名称，不改项目绑定', async () => {
     await seedTwoCanvases('journal-base-v1' as never, 'journal-base-v1' as never, 'free-form-v1')
     const before = structuredClone(useDocumentStore.getState().doc.profile)
@@ -399,7 +414,7 @@ describe('空态、筛选与「查不了」', () => {
     await mount(<ProblemPanel />)
     expect(text()).toContain('未发现问题')
     expect(evidence()).toContain('按 2 套规范')
-    expect(evidence()).toContain('默认规范')
+    expect(evidence()).toContain('严格检查')
     expect(evidence()).toContain('自由排版')
     expect(evidence()).toContain('检查了 3 张图')
   })
@@ -419,7 +434,7 @@ describe('空态、筛选与「查不了」', () => {
     await seedTwoCanvases('free-form-v1', 'free-form-v1', 'lab-publication-v1')
     await mount(<ProblemPanel />)
     expect(evidence()).toContain('按「自由排版」检查了 3 张图')
-    expect(evidence()).not.toContain('默认规范')
+    expect(evidence()).not.toContain('严格检查')
   })
 
   it('抽屉一直开着、没有别的重渲染：「刚刚」到点自己变成「N 分钟前」（Codex #832）', async () => {
@@ -776,7 +791,7 @@ const manifest3 = {
 
 /** 三张图：p1 两条问题、p2 一条、p3 没有 */
 async function seedThree() {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_three')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_three')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 200 }
     d.objects = [{ ...panel }, { ...panel2 }, { ...panel3 }]
@@ -906,6 +921,10 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
   it('整份排版里不止一张画布时，页面级那几份带上画布名，不都叫「整张画布」（QA 08）', async () => {
     await seedThree()
     const second = useDocumentStore.getState().addCanvas('第二页')
+    // 新画布没绑规范（按「通用可读性」查，不报页面比例）：照第一张画布绑到严格检查，页面级问题才会出现
+    useDocumentStore.getState().commit(literal('绑规范'), (d) => {
+      d.profile = { id: 'lab-publication-v1' }
+    })
     // addCanvas 沿用 page 尺寸（同样不合规范）；回到第一张画布，两张画布各有一条页面级问题
     useDocumentStore.getState().switchCanvas(useDocumentStore.getState().canvases[0].id)
     runValidation()
@@ -1380,7 +1399,7 @@ const manifestMany = {
 }
 
 async function seedMany() {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_many')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_many')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]
@@ -1432,7 +1451,7 @@ describe('长列表：一组默认只展开前几行', () => {
 
   it('只多出一条也折：每组最多露 3 行，其余收成「还有 1 个」', async () => {
     const four = { ...manifestMany, elements: manifestMany.elements.slice(0, PREVIEW_ROWS + 1) }
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_four')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_four')
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.page = { w: 80, h: 60 }
       d.objects = [{ ...panel }]
@@ -1558,7 +1577,7 @@ const manifestTriptych = {
 }
 
 async function seedTriptych(withSecond = false) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_tri')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_tri')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 140 }
     d.objects = withSecond ? [{ ...panel }, { ...panel2 }] : [{ ...panel }]

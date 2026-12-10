@@ -17,8 +17,8 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
+import { strictProject } from '@/test/strictProject'
 import {
-  emptyProject,
   type ArrowObject,
   type CanvasObject,
   type PanelObject,
@@ -105,7 +105,7 @@ async function setup(extras: CanvasObject[] = [text(), arrow(), shape()]) {
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
   useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_corner_follow')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_corner_follow')
   useDocumentStore.getState().commit(literal('摆放'), (d) => {
     d.objects.push(panel(), ...extras)
   })

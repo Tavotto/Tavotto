@@ -665,7 +665,9 @@
     "pdfType3": "Original file uses Type 3 fonts",
     "pdfMissingGlyphs": "Some characters in the original cannot be displayed",
     "pdfType3Hint": "This PDF uses Type 3 fonts, which some journals do not accept. Regenerating switches to standard fonts without changing the layout, and can be undone.",
-    "pdfMissingGlyphsHint": "The script saved this figure as a PDF where some characters show as boxes. Choose Regenerate to rerun it with the fonts filled in; nothing moves on the page, and you can undo it."
+    "pdfMissingGlyphsHint": "The script saved this figure as a PDF where some characters show as boxes. Choose Regenerate to rerun it with the fonts filled in; nothing moves on the page, and you can undo it.",
+    "pdfHeld": "Original file uses Type 3 fonts",
+    "pdfHeldHint": "This environment lacks the CJK fonts the script needs, so the original file was kept. Install the fonts to regenerate it."
   },
   "quickEdit": {
     "aria": "Quick edit",

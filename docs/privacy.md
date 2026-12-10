@@ -831,7 +831,8 @@ the plan step has said so.
 ## Paid edition components
 
 These requests exist only on a computer where a paid-edition license has been
-activated; without a license the app makes none of them.
+activated, or where the one free trial of one-click layout (below) is being used;
+without either, the app makes none of them.
 
 * **Fetching the component release list.** The app sends the license number,
   this device's public key, a signature, a timestamp, the system platform and
@@ -842,8 +843,21 @@ activated; without a license the app makes none of them.
   download server, which records the IP address and time, as it does for in-app
   updates. The component runs on this computer as a separate program and does
   not connect to the network.
-* **Turning it off.** `TAVOTTO_NO_LICENSE=1` removes the paid edition and all of
-  its network requests.
+* **One free trial of one-click layout.** Without a license, the first time you
+  press one-click layout the app asks Tavotto's license service for a trial pass. It
+  sends this device's public key, a signature and a timestamp, and nothing else: no
+  license number, projects, scripts, data, file paths or computer details. The
+  service returns a pass that works only for one-click layout, only on this computer
+  and for about two hours. To give each computer one trial, the service keeps, for as
+  long as the service runs, a keyed one-way hash of the device key together with the
+  times the pass was issued and used; it keeps no public key, IP address or email
+  address for this. Once a layout has been worked out, the app tells the service the
+  trial is used, with the same kind of signed request. To fetch the component for the
+  trial, the app sends the request described above with a trial identifier in place
+  of a license number. If you are offline or the service cannot be reached, the
+  document is left unchanged and the trial is not used up.
+* **Turning it off.** `TAVOTTO_NO_LICENSE=1` removes the paid edition, the free
+  trial and all of their network requests.
 
 ## Local service
 

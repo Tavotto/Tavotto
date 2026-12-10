@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import vectors from '../../../tests/golden/journal_vectors.json'
 import { literal } from '@/i18n'
 import { loadCatalog } from '@/lib/journals'
-import { DEFAULT_PROFILE_ID } from '@/lib/profile'
+import { CHECK_PROFILE_ID, DEFAULT_PROFILE_ID } from '@/lib/profile'
 import { bindingFor, builtinEntryById } from '@/lib/specBinding'
 import { emptyProject } from '@/types/document'
 import { clearJournal, selectJournal } from './actions'
@@ -116,11 +116,11 @@ describe('不按期刊', () => {
     expect(s().doc.page.w).toBe(120)
   })
 
-  it('选期刊之前没有绑定：退回默认规范', () => {
+  it('选期刊之前没有绑定：退回检查依据（通用可读性），与没选期刊时同一份检查', () => {
     expect(s().doc.profile).toBeUndefined()
     selectJournal('fx-beta')
     clearJournal()
-    expect(s().doc.profile?.id).toBe(DEFAULT_PROFILE_ID)
+    expect(s().doc.profile?.id).toBe(CHECK_PROFILE_ID)
     expect(s().doc.page.w).toBe(120)
   })
 
@@ -130,7 +130,7 @@ describe('不按期刊', () => {
       delete d.profile!.journalPrev
     })
     clearJournal()
-    expect(s().doc.profile?.id).toBe(DEFAULT_PROFILE_ID)
+    expect(s().doc.profile?.id).toBe(CHECK_PROFILE_ID)
     expect(s().doc.page.w).toBe(121)
   })
 
@@ -141,7 +141,7 @@ describe('不按期刊', () => {
     })
     const depth = s().past.length
     clearJournal()
-    expect(s().doc.profile?.id).toBe(DEFAULT_PROFILE_ID)
+    expect(s().doc.profile?.id).toBe(CHECK_PROFILE_ID)
     expect(s().doc.profile?.journalRef).toBeUndefined()
     expect(s().doc.page.w).toBe(133)
     expect(s().past.length).toBe(depth + 1)
@@ -158,7 +158,7 @@ describe('不按期刊', () => {
     selectJournal('fx-delta') // 没规定栏宽：页宽不动
     expect(s().doc.page.w).toBe(133)
     clearJournal()
-    expect(s().doc.profile?.id).toBe(DEFAULT_PROFILE_ID)
+    expect(s().doc.profile?.id).toBe(CHECK_PROFILE_ID)
     expect(s().doc.page.w).toBe(133)
   })
 

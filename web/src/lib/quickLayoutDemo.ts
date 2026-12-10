@@ -32,7 +32,7 @@ export function buildScene(): SceneFigure[] {
   const ch = cell[1] * K
   const x0 = SCENE_PAPER.x + (SCENE_PAPER.w - (COLS * cw + (COLS - 1) * GAP_X)) / 2
   const rows = Math.ceil(manifest.figures.length / COLS)
-  const y0 = SCENE_PAPER.y + (SCENE_PAPER.h - (rows * ch + (rows - 1) * GAP_Y)) / 2
+  const y0 = SCENE_PAPER.y + (SCENE_PAPER.h - (rows * ch + (rows - 1) * GAP_Y)) / 2 + 3 // 序号占在格子上方，整体略下移，纸面上下留白才匀
   return manifest.figures.map((f, i) => {
     const m = MESSY_PLACE[f.id]
     const tidy: Pose = { x: x0 + (i % COLS) * (cw + GAP_X), y: y0 + Math.floor(i / COLS) * (ch + GAP_Y), w: cw, h: ch, rot: 0 }

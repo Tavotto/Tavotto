@@ -195,3 +195,42 @@ test(
     await expect.poll(() => list.evaluate((el) => el.scrollTop), { message: '滚轮在期刊下拉上不起作用' }).toBeGreaterThan(0)
   },
 )
+
+test(
+  '检查依据：没选期刊时是「通用可读性」，选了期刊换成期刊，「不按期刊」后回到「通用可读性」（课题组规范叫「严格检查」，要自己选）',
+  { tag: '@feature:settings.journal-picker' },
+  async ({ app, page }) => {
+    const a = await app()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(a.baseURL)
+    await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
+    await waitForDocumentReady(page)
+
+    await page.locator('[data-rail="settings"]').click()
+    const shell = page.locator('[data-settings-shell]')
+    await expect(shell).toBeVisible()
+    await shell.locator('[data-section="spec"]').click()
+
+    // 没选过任何期刊 / 规范：本项目在用的是「通用可读性」，不是课题组规范
+    const inUse = page.locator('[data-spec-binding]')
+    await expect(inUse).toContainText('通用可读性')
+    await expect(inUse).not.toContainText('严格检查')
+    // 课题组规范仍在内置清单里，只是改叫「严格检查」
+    await expect(page.locator('[data-profile-library]')).toContainText('严格检查')
+
+    // 选期刊：检查依据换成该期刊（本项目在用那一行让位给「期刊」行）
+    await page.locator('[data-journal-picker]').click()
+    await page.locator('[data-journal-search]').fill('fixture beta')
+    await page.locator('[data-journal-option="fx-beta"]').click()
+    await expect(page.locator('[data-profile-journal]')).toContainText('Fixture Beta')
+    await expect(inUse).not.toContainText('通用可读性')
+
+    // 不按期刊：回到「通用可读性」，不是回到「严格检查」
+    await page.locator('[data-journal-picker]').click()
+    await page.locator('[data-journal-none]').click()
+    await expect(page.locator('[data-journal-requirements]')).toHaveCount(0)
+    await expect(inUse).toContainText('通用可读性')
+    await expect(inUse).not.toContainText('严格检查')
+    await closeSettings(page)
+  },
+)

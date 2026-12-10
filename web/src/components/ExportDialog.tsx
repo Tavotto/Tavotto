@@ -131,7 +131,7 @@ import { mergePdfPlan } from "@/lib/pdfPagesMerge";
 import { useScriptRunStore } from "@/store/scriptRunStore";
 import type { OverwritePolicy } from "@/lib/exportRequest";
 import { newerObjectCount } from "@/lib/exportPayload";
-import { DEFAULT_PROFILE_ID, type PublicationProfile } from "@/lib/profile";
+import { CHECK_PROFILE_ID, type PublicationProfile } from "@/lib/profile";
 import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { journalCatalogUi } from "@/lib/journalUi";
@@ -140,7 +140,7 @@ import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
   journalCarry,
-  resolveDocumentSpec,
+  resolveCheckSpec,
   type SpecCatalogEntry,
 } from "@/lib/specBinding";
 import { apiUrl, currentProjectId } from "@/lib/session";
@@ -634,24 +634,25 @@ export function ExportDialog() {
    * 「预检说合规、导出按另一套规矩」的来源。
    *
    * - 当前画布：绑定读现值 `doc.profile`（`canvases[]` 那份要等切画布才回写），
-   *   没绑过时按对话框里挑的那套；
+   *   没绑过时按检查依据（`resolveCheckSpec` 的回退：通用可读性，与问题面板同一份；ADR 0029 §6e）——
+   *   不再看「上次导出用过哪套」的本机偏好，否则面板与导出会按两套规矩说话；
    * - 别的画布：**只按它自己的绑定**，与 `collectCanvases()` 给那张画布跑检查时的
    *   输入逐字相同——摘要是按那一份算出来的，报告与严格核验就不能盖另一份的戳。
    */
   const resolved = useMemo(
     () =>
-      resolveDocumentSpec(
+      resolveCheckSpec(
         checkOnActive
-          ? (doc.profile ?? { id: profileId })
+          ? doc.profile
           : canvases.find((c) => c.id === checkCanvasId)?.profile,
         catalog,
       ),
-    [checkOnActive, checkCanvasId, doc.profile, profileId, canvases, catalog],
+    [checkOnActive, checkCanvasId, doc.profile, canvases, catalog],
   );
   const profile: PublicationProfile = resolved.profile;
   /** 这次生效的那套规范的 id：规范下拉的显示值、严格核验的 `profile_id` 都认它 */
   const checkProfileId =
-    resolved.profileId ?? (checkOnActive ? profileId : DEFAULT_PROFILE_ID);
+    resolved.profileId ?? (checkOnActive ? profileId : CHECK_PROFILE_ID);
   /** 这次检查的那张画布是不是按期刊选的（规范下拉据此多出期刊那一项） */
   const checkJournal =
     journalCatalogUi() &&
