@@ -109,3 +109,22 @@ describe('有可用连接', () => {
     expect(connect).not.toHaveBeenCalled()
   })
 })
+
+describe('关联的外部数据文件夹里的文件', () => {
+  it('不摆输入框、也不外发：一句话说清「请复制到项目文件夹后重试」，点之前就看得到', async () => {
+    await mount({ ...none, state: 'on', connection: 'c', prepare_connection: true } as AiDataUnderstandingChoice)
+    await act(async () => root.unmount())
+    host.remove()
+    useDataFigureStore.setState({ selected: { path: '@data/a.csv', sheet: null } })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    await act(async () => root.render(<TooltipProvider><PrepareThread /></TooltipProvider>))
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(input()).toBeNull()
+    expect(document.querySelector('[data-prepare-linked-note]')!.textContent).toBe(
+      '暂不支持直接整理已连接文件夹中的文件，请将文件复制到项目文件夹后重试。',
+    )
+    expect(start).not.toHaveBeenCalled()
+  })
+})

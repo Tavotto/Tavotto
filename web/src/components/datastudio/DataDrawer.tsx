@@ -256,7 +256,9 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
 export function DataDrawer() {
   const { t } = useTranslation('ai')
   const caps = useAiStore((s) => s.caps)
-  const unconnected = useUnderstandingUnavailable() === true
+  // 没有任何可用数据文件（空状态、关联文件夹失效且项目自己也没有数据）：没有数据可分析，胶囊不出现，让「连接数据文件夹」/「重新连接」独占主按钮
+  const noData = useDataFigureStore((s) => s.files.status === 'ready' && s.files.entries.length === 0)
+  const unconnected = useUnderstandingUnavailable() === true && !noData
   const linked = useDataFigureStore((s) => s.link?.linked === true)
   // 后端说有可用的 AI 或用户做过选择（`on` / `off` / `unavailable`）：左下角出「分析用的 AI」小图标；`none` 是胶囊
   const choice = useDataFigureStore((s) => s.understandingChoice)

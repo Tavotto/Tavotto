@@ -775,6 +775,7 @@ export default interface Resources {
         "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
         "menu": "数据文件夹",
         "pickTitle": "选择数据文件夹",
+        "prepareUnsupported": "暂不支持直接整理已连接文件夹中的文件，请将文件复制到项目文件夹后重试。",
         "reconnect": "重新连接"
       },
       "list": {

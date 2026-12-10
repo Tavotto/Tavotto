@@ -322,5 +322,7 @@ def test_mixed_inside_and_outside_tables_are_not_folded(project, ext):
 
 def test_frontend_mount_constant_matches_the_backend():
     """严格同源对：前端 `DATA_LINK_MOUNT` 与后端 `datalink.MOUNT` 是同一个字面量。"""
-    api = (Path(__file__).resolve().parents[1] / "web" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
+    api = (Path(__file__).resolve().parents[1] / "web" / "src" / "lib" / "api.ts").read_text(
+        encoding="utf-8"
+    )
     assert f"export const DATA_LINK_MOUNT = '{datalink.MOUNT}'" in api

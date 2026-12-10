@@ -19,6 +19,7 @@ import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
+import { isLinkedDataPath } from '@/lib/api'
 import { usePrepareAvailable } from './usePrepareAvailable'
 import { prepareKey, usePrepareStore } from '@/store/dataPrepareStore'
 
@@ -274,7 +275,7 @@ export function DataDraft() {
     top = userPicked ? (
       <div data-studio-pickrow-failed={picked} className="flex flex-col items-center gap-1.5">
         <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickFailed', { n: picked })}</Line>
-        {prepareAvailable && <p data-studio-pickrow-prepare className="text-sm text-ink-2">{t('dataFigureV2.preview.pickFailedPrepare')}</p>}
+        {prepareAvailable && !isLinkedDataPath(shown.path) && <p data-studio-pickrow-prepare className="text-sm text-ink-2">{t('dataFigureV2.preview.pickFailedPrepare')}</p>}
       </div>
     ) : (
       <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickHint')}</Line>
