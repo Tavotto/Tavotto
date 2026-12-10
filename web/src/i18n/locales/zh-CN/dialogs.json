@@ -222,7 +222,7 @@
     "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
     "redrawingBitmaps": "正在重画位图…",
     "redrawBitmapsKept": "{{files}} 重画后和原件对不上，这次照原文件导出。",
-    "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
+    "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「重新生成」对照确认。",
     "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
     "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
@@ -648,7 +648,7 @@
       },
       "readiness": {
         "label": "显示项目接入状态",
-        "keywords": "readiness status editable jr jieru 接入 可编辑 仅版面 仅排版 为什么不能编辑"
+        "keywords": "readiness status editable jr jieru 接入 可编辑 仅版面 仅排版 仅可排版 待连接 待关联脚本 为什么不能编辑"
       },
       "project-scan": {
         "label": "显示项目检查结果",
@@ -1076,7 +1076,7 @@
     "emptyTitle": "项目里还没有图",
     "group": {
       "editable": "可编辑",
-      "layout_only": "仅版面",
+      "layout_only": "仅可排版",
       "pending": "需要处理"
     },
     "link": "连接",
@@ -1123,8 +1123,8 @@
     "staleReport": "显示上次成功取回的状态，可能已过期。",
     "summary": {
       "editable": "可编辑",
-      "layoutOnly": "仅版面",
-      "pending": "待连接"
+      "layoutOnly": "仅可排版",
+      "pending": "待关联脚本"
     },
     "title": "项目接入状态",
     "useScript": "用 {{script}}",
@@ -1204,7 +1204,7 @@
   },
   "registry": {
     "addToCanvas": "把 {{stem}} 添加到画布",
-    "addedToCanvas": "已把 {{stem}} 作为运行时图添加到画布",
+    "addedToCanvas": "已将 {{stem}} 添加到画布。",
     "probeTraceback": "诊断详情",
     "reason_dynamic_stems": "文件名来自运行期",
     "reason_infrastructure": "工具/测试脚本",

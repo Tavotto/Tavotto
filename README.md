@@ -244,6 +244,21 @@ python scripts/build_frontend.py
 .venv/bin/tavotto
 ```
 
+## Built on Tavotto
+
+These projects build on Tavotto's open-source code. They are maintained by their own authors, not by the Tavotto project. To list yours, open a pull request.
+
+| Project | What it is |
+| --- | --- |
+| [omicverse/tavotto-omicos](https://github.com/omicverse/tavotto-omicos) | The Figure Studio runtime of OmicOS, a modified version of Tavotto |
+| [eveque-dev/fig-weave](https://github.com/eveque-dev/fig-weave) | Scientific figure editing for Python and R |
+| [hongzhongDaLv/r-tavotto-web](https://github.com/hongzhongDaLv/r-tavotto-web) | A ggplot2 editor that runs R in the browser through WebR |
+| [pawafa666-eng/plot-workbench](https://github.com/pawafa666-eng/plot-workbench) | A local Windows workbench for research plots, with templates and Excel/CSV import |
+| [ljpyztd-cyber/BatFig-Public](https://github.com/ljpyztd-cyber/BatFig-Public) | A local Matplotlib figure editor for battery and materials research |
+| [w1-23/WORKBENCH](https://github.com/w1-23/WORKBENCH) | A standalone figure workbench that reuses Tavotto's editing modules |
+
+Thanks also to everyone who has contributed code, especially [kingside33](https://github.com/kingside33) for the computational SVG charts, and to everyone who has reported an issue.
+
 ## Support the project
 
 Tavotto is free and open source, and maintained by one person. If it saves you time, you can support its development: one-off or monthly on **Ko-fi**, or with Alipay / WeChat Pay on **爱发电** (afdian). Support is voluntary and unlocks no features; what it pays for, and the supporters wall, are on [tavotto.com/support](https://www.tavotto.com/support/).

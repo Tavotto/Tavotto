@@ -1,4 +1,5 @@
 import { ListChecks } from '../ui/icons'
+import { PRO_NAME } from '@/lib/brand'
 import { useLayoutArrangeStore, type ArrangeTurn } from '@/store/layoutArrangeStore'
 import type { ArrangedLayout } from '@/store/quickLayoutActions'
 import { Button } from '@/components/ui/Button'
@@ -16,6 +17,34 @@ export function layoutText(l: ArrangedLayout): string {
 }
 
 /**
+ * 「这一轮的结果」一句（ADR 0235 2026-12-09 修订（二））：没排的原因、或排了但位置与大小没变。只按程序已知的事实说，不经模型；
+ * 排好了的情形由「实际版面为 …」那一句说，这里不重复。→ `canvas.outcome.*` 的键；不需要说话时 `null`。
+ */
+export function outcomeKey(turn: ArrangeTurn): string | null {
+  const plan = turn.plan
+  if (turn.status !== 'ready' || !plan) return null
+  switch (turn.arranged) {
+    case 'applied':
+      return turn.unchanged ? 'unchanged' : null
+    case 'stale': // 「排版在生成期间有变动」那一句另有
+      return null
+    case 'not_licensed':
+      return 'notLicensed'
+    case 'busy':
+      return 'busy'
+    case 'too_few':
+    case 'failed':
+      return 'failed'
+    default:
+      break
+  }
+  if (turn.chosen) return null
+  if (plan.choices?.length) return 'choices'
+  // 排版意图缺失 / 不合规时也会按当前位置排（`arranged` 随后回来），这里不说话；真正的提问不另说
+  return plan.intent === 'edit' ? 'edit' : null
+}
+
+/**
  * 画布回合（ADR 0235）：用户在整张画布上说的一句话 + 助手的回答 / 排版建议 / 待办 / 选择题。
  * 逐图修改不画在这里——它们是各自的方案卡（同一批、由 `BatchGroup` 叠起来画）；这里只在超出上限时说一句。
  */
@@ -25,6 +54,7 @@ export function LayoutArrangeTurn({ turn }: { turn: ArrangeTurn }) {
   const figureTodos = plan?.todos.filter((t) => t.kind === 'figure' && t.panel_id && t.instruction) ?? []
   const picked = plan ? plan.todos.filter((t, i) => t.kind === 'figure' && t.panel_id && t.instruction && !turn.unchecked[i]).length : 0
   const choice = !turn.chosen ? plan?.choices?.[0] : undefined
+  const note = outcomeKey(turn)
   return (
     <div className="flex flex-col gap-(--item-gap)" data-layout-arrange-turn={turn.key}>
       <div data-change-plan-user className="flex flex-col items-end">
@@ -94,9 +124,14 @@ export function LayoutArrangeTurn({ turn }: { turn: ArrangeTurn }) {
               {cp('canvas.overLimit', { count: plan.over_limit })}
             </p>
           )}
-          {turn.arranged === 'applied' && turn.layout && (
+          {turn.arranged === 'applied' && turn.layout && !turn.unchanged && (
             <p className="text-sm text-ink-2" data-layout-arrange-layout>
               {layoutText(turn.layout)}
+            </p>
+          )}
+          {note && (
+            <p className="text-xs text-ink-3" data-layout-arrange-outcome={note}>
+              {cp(`canvas.outcome.${note}`, { pro: PRO_NAME })}
             </p>
           )}
           {turn.arranged === 'stale' && (

@@ -249,3 +249,4 @@ order: 260
   引擎侧显式 `catalog(include_copyleft=False)`；`TAVOTTO_NO_COPYLEFT_PALETTES=1` 时引擎与前端构建都不收 copyleft 那份。
 - 新增来源先在 `THIRD_PARTY_NOTICES.md` 加一节（网址、许可、要求的致谢 / 引用），再改 `scripts/dev/gen_palettes.py` 重新生成；
   手改 JSON 不行——下次重新生成就丢。
+- **画布文字压住图内文字（ux31 第 8 条，用户 2026-12-09 同意）**：`canvas-text-over-figure-text`（warn）。主语是**画布上文字对象的框（含序号）**与**面板内由精确 manifest 给出的文字元素（ticklabel / axis_label / legend_text / title / text）在页面上的框**，两个方向都咬进 `CANVAS_TEXT_MIN_OVERLAP_MM`（0.5 mm，吸收文字对象框比字形大一圈的余量）才算。只有精确 manifest 才判（矢量、不是显示回退借来的、没旋转 / 翻转）；文字落在一张判不了的图上报 `canvas-text-not-verifiable`（not_verifiable，旧规范快照里同样），不是通过。裁剪过的面板按整图矩形 `figure_rect_mm` 摊开再与可见框求交。不判 `clip_bbox`（被数据裁掉的注释文字仍按布局框算）、不判斜排文字字形、不修复（`fix: none`，位置由作者定）。MCP / Codex 插件走同一个 `preflight.run`（`spec_from_manifest` 单图没有画布文字，天然不触发）；画布与导出对话框走 `preflight.ts` 的 `runSpec`。

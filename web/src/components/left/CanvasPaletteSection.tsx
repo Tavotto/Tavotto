@@ -110,7 +110,12 @@ function Verdict({ r, groups }: { r: RankedPalette; groups: readonly ColorGroup[
   return (
     <p data-palette-verdict className="type-caption flex items-start gap-1.5">
       <span aria-hidden className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', ok ? 'bg-ok' : 'bg-warn')} />
-      <span className={cn('min-w-0', !ok && 'text-warn-content')}>{verdictText(r, groups)}</span>
+      <span
+        className={cn('min-w-0', !ok && 'text-warn-content')}
+        title={r.fits && r.closest ? pp('verdictFitsDetail', { de: Math.round(r.closest.deltaE) }) : undefined}
+      >
+        {verdictText(r, groups)}
+      </span>
     </p>
   )
 }
@@ -260,7 +265,12 @@ export function CanvasPaletteSection() {
           <Verdict r={current} groups={state.groups} />
         </div>
       )}
-      <PaletteNotes pending={state.pendingPanels} raster={state.rasterPanels} last={last} />
+      <PaletteNotes
+        pending={state.pendingPanels}
+        raster={state.rasterPanels}
+        unidentified={state.unidentifiedPanels}
+        last={last}
+      />
       <div className="mt-2">
         <Row label={pp('vision')}>
           <Select
@@ -336,15 +346,18 @@ function GroupRow({
 function PaletteNotes({
   pending,
   raster,
+  unidentified,
   last,
 }: {
   pending: number
   raster: number
+  unidentified: number
   last: PaletteApplyResult | null
 }) {
   const lines = [
     pending > 0 ? pp('pending', { count: pending }) : null,
     raster > 0 ? pp('raster', { count: raster }) : null,
+    unidentified > 0 ? pp('unidentified', { count: unidentified }) : null,
     last && last.skipped > 0 ? pp('skipped', { count: last.skipped }) : null,
     last && last.uncolored > 0 ? pp('uncolored', { count: last.uncolored }) : null,
   ].filter((x): x is string => !!x)

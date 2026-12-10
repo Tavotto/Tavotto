@@ -21,7 +21,7 @@ import {
   Arc,
 } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { addSubLabels } from '@/store/actions'
+import { addSubLabelsWhenReady, useSubLabelStore } from '@/store/subLabelActions'
 import { keyOf, type KeyId } from '@/lib/keymap'
 import { cn } from '@/lib/utils'
 import { isRightOverlay, useUiStore } from '@/store/uiStore'
@@ -101,6 +101,7 @@ export function CanvasToolbar() {
 
 function Bar() {
   const { t } = useTranslation(['workspace', 'common'])
+  const subLabelBusy = useSubLabelStore((s) => s.busy)
   const tool = useUiStore((s) => s.tool)
   const setTool = useUiStore((s) => s.setTool)
   const [presetsOpen, setPresetsOpen] = useState(false)
@@ -332,8 +333,11 @@ function Bar() {
         <Button
           size="md"
           data-toolbar-item
+          data-sub-labels
           onMouseDown={noFocusOnPointer}
-          onClick={addSubLabels}
+          loading={subLabelBusy}
+          disabled={subLabelBusy}
+          onClick={() => void addSubLabelsWhenReady()}
           aria-label={t('workspace:topbar.addSubLabels')}
         >
           <Tags size={ICON_SIZE.sm} />

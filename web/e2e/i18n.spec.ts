@@ -32,7 +32,7 @@ const LOCALES = [
     export: '导出',
     settings: '设置',
     language: '界面语言',
-    emptyCanvas: '把图放到这张画布上',
+    emptyCanvas: '将图添加到画布',
     text: '文字',
     undo: '撤销',
     /** 另一门语言的标志词，用来证明「没混着显示」 */
@@ -47,7 +47,7 @@ const LOCALES = [
     export: 'Export',
     settings: 'Settings',
     language: 'Language',
-    emptyCanvas: 'Put a figure on this canvas',
+    emptyCanvas: 'Add figures to the canvas',
     text: 'Text',
     undo: 'Undo',
     foreign: '选择项目',
@@ -86,7 +86,7 @@ for (const L of LOCALES) {
       const exportBtn = page.getByRole('button', { name: L.export, exact: true })
       await expect(exportBtn).toBeVisible({ timeout: 30_000 })
 
-      // 空画布的空状态：项目里有图时是选图卡（B5），标题是「把图放到这张画布上」
+      // 空画布的空状态：项目里有图时是选图卡（B5），标题是「将图添加到画布」
       await expect(page.getByText(L.emptyCanvas)).toBeVisible()
 
       // 设置：语言项就在「通用」里

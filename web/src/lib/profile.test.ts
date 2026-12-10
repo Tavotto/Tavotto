@@ -123,7 +123,10 @@ describe('等级', () => {
     const old = { ...p, severity: rest }
     expect(severityOf(old, 'raster-dpi-kind-hint')).toBe('suggestion')
     expect(severityOf({ ...old, severity: { ...rest, 'raster-dpi-kind-hint': 'warn' } }, 'raster-dpi-kind-hint')).toBe('warn')
-    expect(Object.keys(UNREGISTERED_SEVERITY)).toEqual(['raster-dpi-kind-hint'])
+    expect(UNREGISTERED_SEVERITY).toEqual({
+      'raster-dpi-kind-hint': 'suggestion',
+      'canvas-text-not-verifiable': 'not_verifiable',
+    })
   })
 
   it('free-form 把版式类降级，技术性检查照旧', () => {

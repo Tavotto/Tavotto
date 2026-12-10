@@ -2242,6 +2242,141 @@ def cases() -> list[dict]:
         }
     )
 
+    # 画布文字（含序号）压住图内文字（ux31 第 8 条）。判据：画布文字框与精确 manifest 里的文字元素框
+    # （ticklabel / axis_label / legend_text / title / text）在页面上两个方向都咬进 0.5 mm 以上。
+    # 面板铺满页面 [0,0,80,60]，manifest 的分数 bbox 直接 ×(80, 60) 得页面 mm。
+    def _txt_el(gid: str, role: str, bbox: list[float], **props) -> dict:
+        el = _el(gid, role, fontsize=9.0, **props)
+        el["bbox"] = bbox
+        return el
+
+    def _over_case(name: str, elements: list[dict], texts: list[dict], **panel_kw) -> dict:
+        m = _clean_manifest()
+        m["elements"] = [m["elements"][0], *elements]
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, **panel_kw)], texts=texts),
+        }
+
+    tick = _txt_el(
+        "axes_0.yticks.label_0", "ticklabel", [0.05, 0.5, 0.1, 0.05]
+    )  # 页面 x 4..12, y 30..33
+    out.append(
+        _over_case(
+            "canvas-text-over-figure-tick-label",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0])],
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-clear-of-figure-text",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 40.0, 10.0, 5.0])],
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-sliver-overlap-ignored",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 27.8, 10.0, 2.5])],  # 只咬进 0.3 mm
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-worst-overlap-wins",
+            [
+                tick,
+                _txt_el("axes_0.xlabel", "axis_label", [0.3, 0.9, 0.4, 0.06], text="x"),
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[3.0, 29.5, 6.0, 4.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[20.0, 54.0, 20.0, 4.0]),
+            ],
+        )
+    )
+    hidden_legend = _txt_el("axes_0.legend.texts_0", "legend_text", [0.05, 0.5, 0.1, 0.05])
+    out.append(
+        _over_case(
+            "canvas-text-ignores-hidden-and-nontext",
+            [
+                {**tick, "editable": [{"prop": "visible", "type": "bool", "value": False}]},
+                _txt_el("axes_0.lines_0", "line", [0.05, 0.5, 0.1, 0.05]),
+                _txt_el("axes_0.xticks", "ticks", [0.05, 0.5, 0.1, 0.05]),
+                _el("axes_0.legend", "legend", visible=False),
+                hidden_legend,
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[3.0, 29.0, 10.0, 5.0], hidden=True),
+            ],
+        )
+    )
+    # 裁剪：整图矩形 [-40,0,80,60]，可见框 [0,0,40,60]；左半边的字被裁掉，画布上看不见
+    out.append(
+        _over_case(
+            "canvas-text-cropped-figure",
+            [
+                _txt_el(
+                    "axes_0.title", "title", [0.1, 0.5, 0.1, 0.05], text="L"
+                ),  # 页面 x -32..-24：被裁掉
+                _txt_el(
+                    "axes_0.ylabel", "axis_label", [0.6, 0.5, 0.1, 0.05], text="R"
+                ),  # 页面 x 8..16
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[1.0, 29.0, 10.0, 5.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[-35.0, 29.0, 10.0, 5.0]),
+            ],
+            rect_mm=[0, 0, 40.0, 60.0],
+            figure_rect_mm=[-40.0, 0.0, 80.0, 60.0],
+        )
+    )
+    # 判不了：没有精确 manifest 就报「无法核验」，不假装判过
+    over_text = [_text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0])]
+    out.append(
+        {
+            "name": "canvas-text-no-manifest-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1")], texts=over_text),
+        }
+    )
+    m = _clean_manifest()
+    m["elements"] = [m["elements"][0], tick]
+    out.append(
+        {
+            "name": "canvas-text-borrowed-manifest-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, manifest_borrowed=True)], texts=over_text),
+        }
+    )
+    out.append(
+        {
+            "name": "canvas-text-rotated-panel-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, transformed=True)], texts=over_text),
+        }
+    )
+    out.append(
+        {
+            "name": "canvas-text-on-raster-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", kind="raster", px_w=2400, manifest=None)], texts=over_text),
+        }
+    )
+    # 文字根本没落在这张图上：判不了也与它无关，什么都不报
+    out.append(
+        {
+            "name": "canvas-text-off-panel-no-claim",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec(
+                [_panel("p1")],
+                page=(200.0, 60.0),
+                texts=[_text("t1", 9.0, "(a)", rect_mm=[120.0, 29.0, 10.0, 5.0])],
+            ),
+        }
+    )
     return out
 
 

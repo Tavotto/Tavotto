@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConnectAiHost } from '@/components/ConnectAiHost'
 import { refreshCaps } from '@/components/settings/connectAi/useCapsWatch'
 import { useAiStore } from '@/store/aiStore'
@@ -19,7 +19,7 @@ import { applyLocale, currentLocale } from '@/i18n'
 import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
-import { holdFigure } from './figureHold'
+import { holdFigure, replaceFigureHolds } from './figureHold'
 import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
 import { frameWhenSettled, holdFraming, regionOf } from './framing'
@@ -203,7 +203,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     if (settledFor.current !== cmd.moment && (!canvasMoment || cmd.refineLeft == null)) {
       settledFor.current = cmd.moment
       const m = cmd.moment
-      requestAnimationFrame(() => requestAnimationFrame(() => postToParent({ type: STAGE_SETTLED, moment: m })))
+      requestAnimationFrame(() => requestAnimationFrame(() => reportSettled(m)))
     }
     if (cmd.moment === 'B') {
       const id = candidateIdFor(cmd.preview)
@@ -229,7 +229,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     const left = cmd.refineLeft
     const moment = cmd.moment
     // 精修那几刻 `stable`；「放好了」在写下的取景真的排进画面之后才报（`frameWhenSettled` → `whenLanded`），外层收到就露出
-    return frameWhenSettled(() => regionOf(left), () => postToParent({ type: STAGE_SETTLED, moment }), 150, {
+    return frameWhenSettled(() => regionOf(left), () => reportSettled(moment), 150, {
       stable: REFINE_MOMENTS.has(liveBase ?? moment),
     })
     // 不跟着 liveState 重来：换成副本的真引擎时画布上是同一张图、同一个世界外框，取景不用变（产品打开项目时的「适应」由
@@ -258,6 +258,21 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const liveCopy = useRef<string | null>(null)
   // 换图源时钉住的那一帧（`figureHold.ts`）：撤销函数；舞台卸载时一并撤
   const holdRelease = useRef<(() => void) | null>(null)
+  // 最新的一刻（异步回调里读）
+  const momentRef = useRef(cmd.moment)
+  momentRef.current = cmd.moment
+  // 「落定」的唯一出口：换图源那一拍（`swapping`）到钉住那一帧摆好之间不报，期间该报的记下（`pending`），摆好后再报；
+  // `last` 是最近报出去的那一刻——换源时只有它就是此刻，才需要先收回、再重报（还没报过的由取景那段照常报，#2721 的回归）
+  const settleGate = useRef<{ swapping: boolean; pending: Moment | null; last: Moment | null }>({ swapping: false, pending: null, last: null })
+  const reportSettled = useCallback((moment: Moment) => {
+    const g = settleGate.current
+    if (g.swapping) {
+      g.pending = moment
+      return
+    }
+    g.last = moment
+    postToParent({ type: STAGE_SETTLED, moment })
+  }, [])
   useEffect(() => () => holdRelease.current?.(), [])
   const [copyId, setCopyId] = useState<string | null>(null)
   const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
@@ -350,9 +365,24 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         // 换成副本的真引擎：副本的图画出来之前，画布上留着快照里那一张（不露「双击即可编辑」的占位）
         holdRelease.current?.()
         holdRelease.current = holdFigure(stagePanel()?.id, () => stagePanel()?.id)
+        // 换图源这一拍舞台在慢机器上会被占住几百毫秒（Windows 打包版 WebKit：钉住那一帧到摆好之间已经露出，头几帧是旧外框，#2712）：
+        // 先收回外层此前收到的落定，等换源这一拍的活做完、钉住那一帧摆到新外框上，再重报一次，外层才露出
+        const g = settleGate.current
+        const settledMoment = momentRef.current
+        const wasSettled = g.last === settledMoment
+        g.swapping = true
+        g.pending = null
+        if (wasSettled) postToParent({ type: STAGE_SETTLED, moment: settledMoment, settled: false })
         useProjectStore.setState({ project: project as never, phase: 'open' })
         restoreTransport = setEngineTransport(null)
         setLiveState('ready')
+        afterSwapPlaced(() => {
+          g.swapping = false
+          const due = wasSettled ? settledMoment : g.pending
+          g.pending = null
+          // 换源期间换了站：只报此刻的那一站；旧的那一刻外层已不再等
+          if (due != null && due === momentRef.current) reportSettled(due)
+        })
       })
       .catch(() => {
         live.arming = false
@@ -714,6 +744,28 @@ function ProgressReporter({ live, copy }: { live: StageLiveState; copy: string |
     }
   }, [live, copy])
   return null
+}
+
+/**
+ * 换图源之后：等换源这一拍的渲染提交（两帧）、把钉住的那一帧同步摆到原图此刻的外框上，再隔一帧回调（由它决定要不要重报「落定」）。
+ * 兜底：`RESETTLE_MAX_MS` 内一定会回调（宁可早露出，也不让外层一直遮着；外层自己另有 `SWAP_MAX_MS` 上限）
+ */
+export const RESETTLE_MAX_MS = 1200
+function afterSwapPlaced(then: () => void): void {
+  let done = false
+  const post = () => {
+    if (done) return
+    done = true
+    replaceFigureHolds()
+    then()
+  }
+  window.setTimeout(post, RESETTLE_MAX_MS)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      replaceFigureHolds()
+      requestAnimationFrame(post)
+    }),
+  )
 }
 
 /** 示例副本里那张图（舞台只有一张） */

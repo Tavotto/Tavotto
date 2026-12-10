@@ -570,14 +570,30 @@ describe('等待期间与失败', () => {
   })
 })
 
-describe('addSubLabels 没变', () => {
-  it('位置是 x+1.5 / y+1、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
+describe('「序号」之后再一键排版', () => {
+  it('不残留旧序号：按钮放的序号全在一键排版的清理半径之内，被这次排版的新标签换掉', async () => {
+    seed(panel('p1', { x: 100, y: 10 }), panel('p2', { x: 10, y: 10 }))
+    // 上方被一段文字占着：序号退到下一个候选
+    s().commit(literal('备注'), (d) => {
+      d.objects.push({ ...makeSubLabel(0, 8, 3), id: 'note', text: 'note', w: 40, h: 6 })
+    })
+    addSubLabels()
+    const mine = () => texts().filter((t) => t.text !== 'note')
+    expect(mine()).toHaveLength(2)
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(mine().map((t) => t.text).sort()).toEqual(['(a)', '(b)'])
+  })
+})
+
+describe('addSubLabels 样式没变', () => {
+  it('没有精确内容外框时放在可见框外侧左上（不猜图内几何）、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
     seed(panel('p1', { x: 100, y: 10 }), panel('p2', { x: 10, y: 10 }))
     addSubLabels()
     const labels = texts()
     expect(labels.map((l) => ({ ...l, id: '' }))).toEqual([
-      { id: '', type: 'text', text: '(a)', x: 11.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
-      { id: '', type: 'text', text: '(b)', x: 101.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
+      { id: '', type: 'text', text: '(a)', x: 10, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
+      { id: '', type: 'text', text: '(b)', x: 100, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
     ])
     expect(useSelectionStore.getState().ids).toEqual(labels.map((l) => l.id))
   })
@@ -905,6 +921,19 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: 'middle' } })).toBeUndefined()
     expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1], side: null } })).toBeUndefined()
     expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: null } })).toEqual({ rows: 1, cols: 2, main: { label: 'a', span: [1, 1], side: null } })
+  })
+
+  it('不带意图（按当前位置排）：回包没有 intent.layout，版面行列取自回包的网格，不点主图', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], undefined, landed)).toBe('applied')
+    expect(lastRequest()).not.toHaveProperty('intent')
+    expect(landed.mock.calls[0][0]).toEqual({ rows: 1, cols: 2 })
+    // 网格说不出（后端没回网格）= 说不出版面，不说错
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    expect(arrangedLayoutOf({ ...base, grid: null })).toBeUndefined()
   })
 
   it('没排成（求解失败）：不回调版面', async () => {
