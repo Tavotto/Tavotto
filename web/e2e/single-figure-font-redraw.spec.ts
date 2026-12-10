@@ -107,7 +107,7 @@ test.describe('正常环境（有中文回退链）', () => {
   })
   test.afterAll(async () => app?.stop())
 
-  test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 一步回原件', async ({ page }) => {
+  test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 撤掉加图、重做一起回来', async ({ page }) => {
     const trials = watchRenders(page)
     const renders: string[] = []
     page.on('request', (r) => {
@@ -134,12 +134,29 @@ test.describe('正常环境（有中文回退链）', () => {
     await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
     await shot(page, 'normal-after-exit')
-    // ⌘Z 一步回原件：原件仍是 Type 3，角标与「重新生成」回来（画布此刻显示的就是原件）
+    // 重画并在「双击加图」那一步里（#2736，维护者 2026-12-10 选 A）：⌘Z 一次撤掉的是加图（连重画一起），不是先撤重画
     await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator(OBJECT)).toHaveCount(0, { timeout: 30_000 })
+    // 重做：图和重画一起回来，仍是脚本重画的图（没有原件角标）
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await expect(page.locator(OBJECT)).toHaveCount(1, { timeout: 30_000 })
+    await page.locator(OBJECT).click()
+    await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
+    await shot(page, 'normal-undo-redo')
+  })
+
+  test('状态行「撤销」回原件：只去掉重画，图留在画布上', async ({ page }) => {
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await page.getByRole('button', { name: '撤销', exact: true }).last().click()
+    await page.keyboard.press('Escape')
+    await page.locator(OBJECT).click()
+    await expect(page.locator(OBJECT)).toHaveCount(1)
     await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(1)
-    console.log('[2a] normal after undo display', JSON.stringify(await displaySource(page)))
-    await shot(page, 'normal-undone')
   })
 })
 

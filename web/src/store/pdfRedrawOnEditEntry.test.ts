@@ -104,6 +104,35 @@ describe('进单图编辑后的后台重画', () => {
   })
 })
 
+describe('撤销顺序（#2736）：新建面板时重画并进「加图」那一条历史', () => {
+  it('重画不新增撤销步；撤销一次撤掉加图（连重画），重做一起回来', async () => {
+    openFastEdit('a.pdf')
+    const depth = s().past.length
+    await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    expect(s().past.length).toBe(depth)
+    s().undo()
+    expect(panel()).toBeUndefined()
+    s().redo()
+    expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+
+  it('图已在画布上、用户点「编辑」进入：重画仍单独一步，撤销回原件', async () => {
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    s().undo() // 先回到加图之前再重放：这里直接清掉重画记号模拟「图已在文档里」
+    s().redo()
+    s().commit(msg('清掉记号'), (d) => { (d.objects.find((o) => o.type === 'panel') as PanelObject).overrides = [] })
+    useUiStore.setState({ status: null, statusAction: null } as never)
+    openFastEdit('a.pdf')
+    const depth = s().past.length
+    await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    expect(s().past.length).toBe(depth + 1)
+    s().undo()
+    expect(panel()?.overrides).toEqual([])
+    expect(panel()).toBeDefined()
+  })
+})
+
 describe('状态行「撤销」的守卫', () => {
   const entered = async () => {
     openFastEdit('a.pdf')
@@ -132,13 +161,24 @@ describe('状态行「撤销」的守卫', () => {
     expect(s().doc.objects.some((o) => o.id === 'x0')).toBe(true)
   })
 
-  it('同一文档里用户又改了别的：不替他撤', async () => {
+  it('同一文档里用户又改了别的：只去掉重画记号，不碰他后来的编辑', async () => {
     await entered()
     const run = useUiStore.getState().statusAction?.run
     s().commit(msg('又改了别的'), (d) => { d.objects.push({ ...(panel() as PanelObject), id: 'x2' }) })
     run?.()
-    expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    expect(panel()?.overrides).toEqual([])
     expect(s().doc.objects.some((o) => o.id === 'x2')).toBe(true)
+  })
+
+  it('用户已在这张图上改过 override：状态行「撤销」不去掉他的改动', async () => {
+    await entered()
+    const run = useUiStore.getState().statusAction?.run
+    s().commit(msg('改了点别的'), (d) => {
+      const o = d.objects.find((x) => x.type === 'panel') as PanelObject
+      o.overrides.push({ gid: 'axes_0', prop: 'xlabel', value: 'x' } as never)
+    })
+    run?.()
+    expect(panel()?.overrides).toHaveLength(2)
   })
 
   it('缺字试画回来前换了项目：旧结果不记到新项目上（不 hold）', async () => {
