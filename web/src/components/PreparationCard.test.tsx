@@ -4994,7 +4994,7 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     expect(text).toContain('位置：第 6 行')
     expect(text).toContain('6 | ax.plot(x, y)')
     expect(panel().querySelector('[data-prep-fix-copied]')!.textContent).toBe(
-      '修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按“重新运行”。',
+      '修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。',
     )
     expect(primary()?.textContent).toBe('重新运行')
     expect(primary()?.dataset.prepPrimary).toBe('run')

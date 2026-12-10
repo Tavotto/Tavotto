@@ -106,7 +106,6 @@ import { SendReportButton } from './SendReportButton'
 import { FailureMenu, errorTextOf } from './PreparationFailureMenu'
 import { CopyButton } from './settings/CopyButton'
 import { Button, IconButton } from './ui/Button'
-import { Notice } from './ui/Notice'
 import { Details, Summary } from './ui/Details'
 import { TextArea, TextInput } from './ui/Input'
 import { Menu, MenuItem } from './ui/Menu'
@@ -1757,9 +1756,10 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     )
     if (scriptError.copied) {
       slot.push(
-        <Notice key="fix-copied" data-prep-fix-copied icon={Copy}>
+        // 无底色的一行灰字：维护者「不要带底色的状态文字块」的规则优先，此处有意偏离附录 B 3.2 的 Notice 原语（ADR 0148 修订记了一笔）
+        <p key="fix-copied" data-prep-fix-copied className="text-sm text-ink-3">
           {pt(scriptError.primaryIsHandOff ? 'scriptError.copiedNoticeAi' : 'scriptError.copiedNotice')}
-        </Notice>,
+        </p>,
       )
     }
   }
