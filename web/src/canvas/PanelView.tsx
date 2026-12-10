@@ -790,6 +790,10 @@ function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout 
  * 锚点起算。权威没就位时不 hover、不按旧清单命中或框选；刚拖过的同一元素
  * 可以继续收相对位移意图，等当前权威到达才重算并提交。
  */
+/** 权威缺席期间记下的单击多久内还算数：渲染一般几百毫秒，超过这个说明用户早已去做别的 */
+const PENDING_CLICK_TTL_MS = 4000
+const sameGids = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((g, i) => g === b[i])
+
 function ElementHitLayer({
   obj,
   layout,
@@ -815,6 +819,8 @@ function ElementHitLayer({
   useEffect(() => {
     if (interacting) setSpineHover(null)
   }, [interacting])
+  /** 权威缺席期间落空的单击（#2736）：分数坐标 + 按下时的选区，权威就位时补做 */
+  const pendingClick = useRef<{ fx: number; fy: number; at: number; selected: readonly string[] } | null>(null)
 
   /** 一个分数单位对应的屏幕像素：命中带按屏幕像素定宽，zoom 变了带不变 */
   const zoneScale = { pxPerFracX: layout.width * zoom, pxPerFracY: layout.height * zoom }
@@ -861,8 +867,8 @@ function ElementHitLayer({
    * 屏幕点 → 内容分数坐标。旋转后 getBoundingClientRect 给的是轴对齐外框，
    * 90/270 时它的长宽正是内容长宽的互换，所以绕中心反向旋转即可还原。
    */
-  const frac = (e: { clientX: number; clientY: number }) => {
-    const r = ref.current!.getBoundingClientRect()
+  const frac = (e: { clientX: number; clientY: number }, host: HTMLElement | null = ref.current) => {
+    const r = host!.getBoundingClientRect()
     const w = rotationSwaps(rot) ? r.height : r.width
     const h = rotationSwaps(rot) ? r.width : r.height
     // 画这张图的变换（先翻转再旋转）整个反过来：翻转面板上点哪儿就命中画面上那儿的元素，不是它的镜像
@@ -1034,6 +1040,21 @@ function ElementHitLayer({
     if (hit) startInFigureDrag(e, obj, manifest, hit, layout)
   })
 
+  // 权威没就位的这段（换图源 / 自动重画后那一次渲染在飞，约 100–500 ms）里落下的单击：记下点的位置，权威一到就按新几何补做一次选中（#2736）。
+  // 只补做**没有修饰键的单击**；期间用户自己改了选区、或超过 `PENDING_CLICK_TTL_MS` 都不补，不替他做过期的决定
+  useEffect(() => {
+    const p = pendingClick.current
+    if (!manifest || !p) return
+    pendingClick.current = null
+    if (Date.now() - p.at > PENDING_CLICK_TTL_MS) return
+    if (!sameGids(useUiStore.getState().selectedGids, p.selected)) return
+    const hit = pickElement(manifest, p.fx, p.fy, obj.lockedGids)
+    // 与就绪态的按下处理同一条：点在已在多选里的成员上不收敛选区
+    const sel = useUiStore.getState().selectedGids
+    if (hit && hit.gid !== 'figure' && !(sel.length > 1 && sel.includes(hit.gid))) useUiStore.getState().setSelectedGid(hit.gid)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在权威就位那一刻补做
+  }, [manifest])
+
   // 权威没就位：绝不透传到整图。已选元素的连续拖动只记意图，落笔等精确几何。
   if (!manifest) {
     return (
@@ -1045,6 +1066,10 @@ function ElementHitLayer({
           if (e.button !== 0) return
           e.stopPropagation()
           if (!startDeferredInFigureDrag(e, obj, layout)) {
+            if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+              const { fx, fy } = frac(e, e.currentTarget)
+              pendingClick.current = { fx, fy, at: Date.now(), selected: useUiStore.getState().selectedGids }
+            }
             useUiStore.getState().setStatus(msg('stylePanel.waitingRender', undefined, 'workspace'), 'progress')
           }
         }}

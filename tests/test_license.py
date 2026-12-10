@@ -711,8 +711,6 @@ def test_failure_codes_are_the_adr_closed_set():
         "ai_usage",  # Pro 页的两个只读接口
         "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
         "ai_task",  # 内置 AI 网关开任务（ADR 0200 §四之一 A1）
-        "trial",  # 一键排版「免费试用一次」：要试用令牌 / 记「用掉了」（ADR 0193 §四之二）
-        "trial_consume",
     }
     assert (
         lic.FEATURES

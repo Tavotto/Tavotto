@@ -55,11 +55,11 @@ from . import (
     datafigattach as attach_mod,
     datafigfeedback as feedback_mod,
     datafigsettle as settle_mod,
+    datalink,
     figcapture,
     figureverify,
     pool,
     probe,
-    projectenv,
 )
 
 LOG = logging.getLogger(__name__)
@@ -414,7 +414,7 @@ def data_digest(root: Path, table: str | None) -> str | None:
         rel = normalize_rel(table)
     except ValueError:
         return None
-    real = projectenv.contained_path(root, rel) if rel else None
+    real = datalink.resolve(root, rel) if rel else None  # `@data/…` 钉在关联文件夹里（只读）
     if real is None:
         return None
     try:
@@ -1592,7 +1592,7 @@ def _read_merged(
     except merge_mod.MergeError as exc:
         raise ProposeError(exc.code, params=exc.params) from None
     landing_rel = "/".join(p for p in (folder_rel, landing) if p)
-    real = projectenv.contained_path(root, landing_rel)
+    real = datalink.resolve(root, landing_rel)
     if real is None or not Path(real).is_dir():
         raise adf.DataSourceError("data_path_outside_project")
     return entry, values, Path(real), landing_rel
@@ -1811,7 +1811,76 @@ def _group_levels_of(
     return recipe_mod.group_rejection(values, values, col, merged=merged)
 
 
+def _fold_mount(kwargs: dict) -> tuple[dict, set[str]]:
+    """关联的外部数据文件夹（`datalink`）：前端发的是清单里的路径（`@data/…`，folder 缺省 = 项目根）。出备选按「文件夹 + 相对文件夹的表」读，
+    所以这里把「所有表都在 `@data/` 下、没给 folder」折成 `folder="@data"` + 去掉前缀的表路径（`header_rows` 的键同理）；返回折掉的相对路径集合，
+    `_unfold` 在响应里把它们写回带前缀的样子，前端拿到的路径与它发出去的一致。混着项目内外的合画不折（按「找不到这张表」收场）。"""
+    if kwargs.get("folder") or kwargs.get("prepared") is not None:
+        return kwargs, set()
+    table, tables = kwargs.get("table"), kwargs.get("tables")
+    paths: list[str] = []
+    if isinstance(table, str) and table:
+        paths.append(table)
+    elif isinstance(tables, list):
+        for t in tables:
+            if not isinstance(t, dict) or not isinstance(t.get("path"), str):
+                return kwargs, set()
+            paths.append(t["path"])
+    if not paths:
+        return kwargs, set()
+    try:
+        norm = [normalize_rel(x) for x in paths]
+    except ValueError:
+        return kwargs, set()
+    if not all(datalink.is_mounted(n) and n != datalink.MOUNT for n in norm):
+        return kwargs, set()
+    cut = len(datalink.MOUNT) + 1
+    out = dict(kwargs, folder=datalink.MOUNT)
+    if isinstance(table, str) and table:
+        out["table"] = normalize_rel(table)[cut:]
+    elif isinstance(tables, list):
+        out["tables"] = [dict(t, path=normalize_rel(t["path"])[cut:]) for t in tables]
+    hr = kwargs.get("header_rows")
+    if isinstance(hr, dict):
+        folded = {}
+        for k, v in hr.items():
+            try:
+                nk = normalize_rel(k) if isinstance(k, str) else k
+            except ValueError:
+                nk = k
+            folded[
+                nk[cut:]
+                if isinstance(nk, str) and datalink.is_mounted(nk) and nk != datalink.MOUNT
+                else k
+            ] = v
+        out["header_rows"] = folded
+    return out, {n[cut:] for n in norm}
+
+
+def _unfold(node, rels: set[str]):
+    """响应里 `table` / `path` 恰好等于折掉的相对路径的字符串，写回 `@data/` 前缀（新结构，不动缓存里的那份）。"""
+    if isinstance(node, dict):
+        return {
+            k: (
+                f"{datalink.MOUNT}/{v}"
+                if k in ("table", "path") and isinstance(v, str) and v in rels
+                else _unfold(v, rels)
+            )
+            for k, v in node.items()
+        }
+    if isinstance(node, list):
+        return [_unfold(v, rels) for v in node]
+    return node
+
+
 def propose(*args, **kwargs) -> dict:
+    """出备选。关联的外部数据文件夹里的表：先折成「`@data` 文件夹 + 相对表路径」（`_fold_mount`），响应里路径再写回前缀；其余见 `_propose_folded`。"""
+    kwargs, rels = _fold_mount(kwargs)
+    out = _propose_folded(*args, **kwargs)
+    return _unfold(out, rels) if rels else out
+
+
+def _propose_folded(*args, **kwargs) -> dict:
     """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
     出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
     prepared = kwargs.get("prepared")
@@ -1944,14 +2013,25 @@ def _propose(
         folder_rel = normalize_rel(folder)
     except ValueError:
         raise adf.DataSourceError("data_path_outside_project") from None
-    real = projectenv.contained_path(root, folder_rel)
+    real = datalink.resolve(
+        root, folder_rel
+    )  # `@data/…` 钉在关联的外部数据文件夹里（只读），其它钉在项目里
     if real is None:
-        raise adf.DataSourceError("data_path_outside_project")
+        raise adf.DataSourceError(
+            "data_not_found" if datalink.is_mounted(folder_rel) else "data_path_outside_project"
+        )
     folder_path = Path(real)
     if not folder_path.is_dir():
         raise adf.DataSourceError("data_not_found")
-    root_real = Path(os.path.realpath(root))
-    folder_rel = folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+    if datalink.is_mounted(folder_rel):
+        link_real = datalink.linked_root(root)
+        inner = folder_path.relative_to(link_real).as_posix() if folder_path != link_real else ""
+        folder_rel = f"{datalink.MOUNT}/{inner}" if inner else datalink.MOUNT
+    else:
+        root_real = Path(os.path.realpath(root))
+        folder_rel = (
+            folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+        )
     seen["folder_rel"] = folder_rel
     merged: merge_mod.MergedEntry | None = None
     merged_values: adf.DataSummary | None = None

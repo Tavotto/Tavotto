@@ -57,8 +57,8 @@ from . import (
     ai_tasks,
     atomicio,
     config,
+    datalink,
     inputremap,
-    projectenv,
     scriptlock,
 )
 from .agent_runner import loop, prepare_tools
@@ -298,10 +298,11 @@ def _check_sid(sid: object) -> str:
 def create_candidate(
     project_root: str | Path, source_rel: str, python: str, *, sid: str | None = None
 ) -> PrepareCandidate:
-    """建候选目录并登记**一份**原始数据文件（项目内、普通文件、非符号链接出界；不拷贝）。失败不留目录。"""
+    """建候选目录并登记**一份**原始数据文件（项目内、或关联的外部数据文件夹 `@data/…` 里；普通文件、非符号链接出界；不拷贝）。
+    外部文件夹只读：登记的只是这一个文件的真实路径（读白名单只放它自己，不放它所在的文件夹），整理脚本与整理后的表采用时都写进**项目**。失败不留目录。"""
     root = Path(project_root)
     label = normalize_label(source_rel)
-    real = projectenv.contained_path(root, label) if label else None
+    real = datalink.resolve(root, label) if label else None
     if real is None:
         raise PrepareError("prepare_source_invalid", 400)
     try:
@@ -314,8 +315,9 @@ def create_candidate(
     # 也不能登记成数据源——登记了 `read_file` / `sample_file` 就会把原文发给模型，而 `scrub_secret_shapes` 认不出没有固定形状的口令（Codex #2356 P1）。
     # 要的名字与链接指到的名字都看（`check` 词法与解析后各判一次）；「在主目录 / 项目之外」不是这里的事（项目可以在别的盘上）
     scope = readscope.ReadScope(home=os.path.expanduser("~"), project_root=root)
+    lexical_base, lexical_rel = datalink.split(root, label) or (root, label)
     if scope.check(
-        os.path.join(str(root), *label.split("/"))
+        os.path.join(str(lexical_base), *lexical_rel.split("/"))
     ).reason == readscope.REASON_DENIED or scope.is_denied(str(real)):
         raise PrepareError("prepare_source_invalid", 400)
     prune_expired()
@@ -799,6 +801,11 @@ class Checker:
     def _mapping(self) -> list[tuple[str, str]]:
         m: list[tuple[str, str]] = [
             (self.cand.source.path, f"source/{self.cand.source.label}"),
+            *(
+                [(str(linked), "<linked-data>")]
+                if (linked := datalink.linked_root(self.cand.project_root)) is not None
+                else []
+            ),
             (str(self.cand.project_root), "<project>"),
             (str(self.cand.dir), "<candidate>"),
             (str(trial.trial_root()), "<trial>"),
@@ -1499,14 +1506,17 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
     except OSError:
         raise PrepareError("prepare_candidate_changed", 409) from None
     src = meta["source"]
-    real_src = projectenv.contained_path(root, src["label"])
+    real_src = datalink.resolve(root, src["label"])
     try:
         if real_src is None or identity_of(real_src) != tuple(src["identity"]):
             raise PrepareError("data_changed", 409)
     except OSError:
         raise PrepareError("data_changed", 409) from None
     src_path = Path(real_src)
-    figures_dir = src_path.parent / FIGURES_DIR
+    # 关联的外部数据文件夹只读：整理脚本与整理后的表落在项目自己的 `tavotto_figures/`，不落数据旁
+    figures_dir = (
+        Path(os.path.realpath(root)) if datalink.is_mounted(src["label"]) else src_path.parent
+    ) / FIGURES_DIR
     stem = _STEM_SAFE.sub("_", src_path.stem).strip("_") or "data"
     if figures_dir.is_symlink() or (os.path.lexists(figures_dir) and not figures_dir.is_dir()):
         raise PrepareError("figures_dir_unusable", 409)

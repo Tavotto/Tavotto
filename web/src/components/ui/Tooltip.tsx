@@ -22,13 +22,16 @@ interface TipProps {
   alignOffset?: number
   /** 带指向触发器的小尖角（`light` 气泡） */
   arrow?: boolean
+  /** 为真时不画气泡（触发器照常）：它指着的东西已经在别处展开了（点开的浮层盖住了它的悬停说明） */
+  suppress?: boolean
   children: ReactElement
 }
 
-export function Tip({ label, shortcut, side = 'bottom', tone = 'dark', align, alignOffset, arrow, children }: TipProps) {
+export function Tip({ label, shortcut, side = 'bottom', tone = 'dark', align, alignOffset, arrow, suppress, children }: TipProps) {
   return (
     <RT.Root>
       <RT.Trigger asChild>{children}</RT.Trigger>
+      {!suppress && (
       <RT.Portal>
         <RT.Content
           data-tooltip
@@ -61,6 +64,7 @@ export function Tip({ label, shortcut, side = 'bottom', tone = 'dark', align, al
           )}
         </RT.Content>
       </RT.Portal>
+      )}
     </RT.Root>
   )
 }

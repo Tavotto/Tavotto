@@ -1237,3 +1237,31 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
    `tests/test_ai_data_roles.py` 里一条用例的期望随之改了（`MULTI_Y_WITH_X` 的 `dose` 现在是等距 + 名字在闭集里，规则自己落定，不再问 `pick_x`）。
 6. **看护**：`tests/test_ai_data_grid_axis.py`（网格事实与边界、名字闭集、横轴加分各分支含判不了反例、`x_basis` 各码、宽表 > 3 列与上限、宽表带备注列）、`tests/test_ai_data_roles_keep_x.py`（F3 三条）、`tests/test_ai_data_propose.py`（真 app 懒模式 5 列宽表）、
    `web/src/components/datastudio/dataAxisBasis.test.tsx`（依据句、默认列数句、多选加到 5 列）。
+
+## 修订（2026-12-10）：左栏「数据」常驻 + 项目可关联一个外部数据文件夹
+
+**起因**（1.0 beta 上手反馈）：从「已有画图脚本，想精修」进来的项目，左栏没有「数据」，用户没有地方去连接数据文件夹。此前左轨的「数据」项要「开关开着、且项目里读到数据文件（或此刻就在数据页）」才出现；而数据出图整条链又假定数据都在项目文件夹里。维护者选 A：点「连接数据文件夹」**留在当前项目**，把所选文件夹挂到这个项目上，左侧直接列出里面的数据，出图也能用，不再切换项目。
+
+**界面**：「数据」只看开关——开着就常驻（挨在「素材」后面）。没有数据文件时点开是空态：一句话加一个主按钮「连接数据文件夹」，走与主页「只有数据，还没有图」同一条选文件夹流程（`useProjectEntry`，桌面壳系统选择器 / 浏览器目录浏览器），选定后只调 `POST /api/ai/data-link`、重读清单，不开项目。关联之后标题行多一个「⋯」（现有菜单样式）：更换 / 断开；关联的文件夹里的文件在清单里挂在它的真名文件夹下；关联的文件夹找不到时（挪走、盘没挂上、换了机器）是一句话加「重新连接」，不拦着项目自己的数据。开关关着时左轨逐字不变、不发请求。
+
+**一个名字空间、一个解析入口**（`engine/datalink.py`）：关联文件夹在「项目相对路径」里以固定虚拟前缀 `@data/` 出现（前端同名常量 `DATA_LINK_MOUNT`，严格同源对）。所有读数据的地方把相对路径交给 `datalink.resolve()` / `split()`：前缀是 `@data` 就钉在关联文件夹里，否则钉在项目根里，两边都走同一个 `projectenv.contained_path`（先 realpath 再按前缀判，`..` 与指出去的符号链接都在这一步现形；清单与概览的遍历不跟随链接）。落到的读点：`/api/ai/data-files`（清单并入，带 `link` 状态）、`/api/ai/data-overview`（`resolve_file`）、`data-digest`、出备选（`_propose` 的文件夹解析，合画落点）、提交（`place_v2` / `_prepare_merged` / `projectenv_path`）、「图的来历」核对（`datafigattach._stat_ok`）、内置 Agent 的 `inspect`。前端出备选时不给 `folder`、`table` 是清单里的路径：`_fold_mount` 折成 `folder="@data"` + 去前缀的表，响应里路径再写回带前缀的样子（混着项目内外的合画不折，按「找不到这张表」收场）。
+
+**存哪**：项目 `tavottofile/data_link.json`（`{path, relative?}`），不放本机配置。理由：项目的 Tavotto 文件统一收纳在 `tavottofile/`，随项目备份 / 同步 / 挪动，这条关联应当同行；解析先试绝对路径、再试相对项目根的路径，所以项目与数据一起挪走（或换机器后目录结构相同）能自己恢复，都找不到才算失效。代价：路径是本机的，项目发给别人时对方那里是「失效」——给的是「重新连接」入口，不报错、不卡住；这份文件 Tavotto 自己不发出去（不进遥测 / 诊断包 / 项目包的数据文件）。
+
+**只读与写在哪**：外部数据文件夹**只读**（用户既有裁决：工作区内可写，外部只读）。Tavotto 不往里写任何东西——出备选的候选目录在数据目录、缩略图在数据目录、脚本与公共模块写进**项目**的 `tavotto_figures/`（项目内数据则仍写在数据旁的 `tavotto_figures/`，行为不变），脚本里的数据路径是指回外部文件的绝对 POSIX 路径（合画的每一份同理，`Source.base_abs`）。「让 AI 整理数据」对关联文件夹里的文件**和项目里的文件一样能用**（2026-12-10 补，见下一节与 [0215](0215-data-figure-model-written-scripts.md) 同日修订）：整理脚本与整理后的表采用时写进**项目**的 `tavotto_figures/`，关联文件夹零写入。v1 旧表单（`POST /api/ai/data-figure`，只认 CSV）不认 `@data/`。
+
+**只由用户触发**：关联只有 `POST /api/ai/data-link`（会话认证之后；路径来自界面的选文件夹对话框；绝对路径、必须是已存在的目录、不能在项目里也不能包住项目，realpath 一次定下来）。它不在 MCP / 插件 / Agent 工具里（`tests/test_data_link.py` 扫描钉住）。断开只删记录。
+
+**隐私**：不新增外发内容，不改隐私文案。关联文件夹里的数据走与项目内数据同一套「读懂数据」授权与外发说明（同一个入口、同一份摘要）；路径不进外发内容。
+
+**看护**：`tests/test_data_link.py`（关联 / 列出 / 读取 / `..` 与符号链接越界 / 失效与相对路径恢复 / 坏记录 / 不暴露给代理 / 脚本在项目里、外部目录前后快照零变化）、`web/src/components/left/dataDrawerConnect.test.tsx`、`LeftRail.data.test.tsx`。
+
+### 补：「让 AI 整理数据」支持 `@data/` 下的文件（2026-12-10）
+
+维护者看预览时问「连接数据文件不能整理吗？」，于是把第一版留下的「暂不支持」做掉，界面上那行说明与对应文案键一并去掉。
+
+* **源文件解析走同一个入口**：`ai_data_prepare.create_candidate` 用 `datalink.resolve()` 钉真实路径、凭据形状的词法检查用 `datalink.split()` 给出的根；`ai_data_prepare_session._source_label` 在关联文件夹自己的根下做发现遍历（同一套隐藏项 / 剪枝 / 链接 / 非普通文件 / `~$` 规则），标签带回 `@data/` 前缀；`plan_adopt` 重核身份时同样走 `resolve()`。普通文件、遍历能列出、非凭据形状这几道一道不少；越界、符号链接逃逸、没有关联、关联失效一律 400 `prepare_source_invalid`。
+* **外部只读、写在项目里**：`plan_adopt` 对 `@data/` 源把落点定在**项目根**的 `tavotto_figures/`（项目内源仍在数据旁）；与出图合并采用时 `ai_data_prepare_figure.prepare` 对 `@data/` 源把落点目录改成项目根，于是整理脚本、整理后的表、画图脚本、公共模块都在项目的同一个 `tavotto_figures/` 里，画图脚本读的是**项目里那张整理后的表**（`../tavotto_figures/<名>_prepared.csv`），后续出图 / 重新运行 / sha256 核对 / 来源注释与项目内整理完全同一条路径。「图的来历」里的原始文件引用是 `@data/…`（`source_refs.path_rel`），提交前核对原件 sha256 时按真实路径只读。
+* **沙箱读取范围不放宽**：交给受限子进程的 `read_allow` 本来就是**文件级**白名单——`files` 只有被整理的那一个文件的 realpath，`roots` 只有解释器前缀与系统只读位置；对关联文件夹没有新增任何一项，既不放开它所在的文件夹、也不放开它的上级（脚本读同文件夹里的别的文件 = 被拦、判失败，有用例）。OS 沙盒的凭据拒读与断网照旧叠着，`tamper` 等其它限制一概不动。
+* **隐私**：沿用同一套「读懂数据」授权与整理授权，发给 AI 的内容种类不变，不改任何隐私文案。模型看得到的试跑输出经 `sanitize_output` 把绝对路径换成标签：源文件 → `source/@data/<名>`，关联文件夹 → `<linked-data>`（新增映射，兜住同文件夹的其它路径），项目 → `<project>`；脚本里 `print(sys.argv[1])` 这类把真实路径打出来的写法，模型只会看到占位后的标签。
+* **看护**：`tests/test_data_link_prepare.py`（发起 → 试跑 → 采用 → 出图 → 提交整条链、外部目录整棵树前后字节与 mtime 一致、读白名单只放一个文件、旁边文件被拦、符号链接逃逸 / `..` / 无关联 / 失效 / 凭据名都 400、模型看到的全部内容与候选里找不到金丝雀用户名）、`web/src/components/datastudio/prepareNoConnection.test.tsx`。

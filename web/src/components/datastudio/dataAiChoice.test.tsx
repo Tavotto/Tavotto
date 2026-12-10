@@ -48,7 +48,7 @@ const choice = (o: Partial<AiDataUnderstandingChoice> = {}): AiDataUnderstanding
 const capsWith = (conns: { id: string; label: string; logo: string }[]) => ({ agents: [], vendors: [], connections: conns.map((c) => ({ ...c, kind: 'key', state: 'ready', models: [] })) }) as unknown as AiCapabilities
 const icon = () => q('[data-data-ai-choice]')
 const mount = async (c: AiDataUnderstandingChoice, caps = capsWith([{ id: 'a', label: 'A', logo: 'openai' }])) => {
-  files.mockResolvedValue({ files: [], truncated: false, understanding: c })
+  files.mockResolvedValue({ files: [{ path: 'a.csv', size: 12 }], truncated: false, understanding: c })
   useAiStore.setState({ caps })
   await act(async () => root.render(<TooltipProvider><DataDrawer /><DataDraft /></TooltipProvider>))
   await flush()

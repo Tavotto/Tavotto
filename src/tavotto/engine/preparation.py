@@ -1950,7 +1950,10 @@ def _attach_local_detail(error: dict, exc: BaseException, *, sensitive: bool) ->
     只走本地报告（`result.error` → `/api/engine/preparation*`）：`diagnostic_projection` 逐字段挑，不读这两项，
     共享诊断与遥测不会带出。敏感运行（argv 含口令 / token）worker 已把脚本输出换成一句占位——这里**再**不带
     traceback，防止上游任何一环漏了也不会落进报告；个数与类别不含值，照常保留。"""
-    params = pool.recovery_params(exc)
+    params = dict(pool.recovery_params(exc))
+    if sensitive:
+        # `excerpt` 是用户源码：敏感运行里 worker 本来就不给，这里再兜一道（与 traceback 同一条纪律）
+        params.pop("excerpt", None)
     if params:
         error["params"] = params
     if sensitive:

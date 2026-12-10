@@ -6788,8 +6788,27 @@ export interface AiDataUnderstandingChoice {
   prepare_connection_kind?: 'hosted' | 'cli' | 'key' | null
 }
 
+/** 项目关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：`valid=false` = 记着、但此刻找不到；`name` 只是文件夹名。关联文件夹里的文件在清单里以 `@data/` 开头 */
+export interface DataLinkStatus {
+  linked: boolean
+  valid: boolean
+  name: string | null
+  path: string | null
+}
+
+/** 清单里关联文件夹里的文件的路径前缀（与后端 `datalink.MOUNT` 同一个字面量） */
+export const DATA_LINK_MOUNT = '@data'
+export const isLinkedDataPath = (path: string): boolean => path === DATA_LINK_MOUNT || path.startsWith(`${DATA_LINK_MOUNT}/`)
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; link?: DataLinkStatus; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 关联（或更换）外部数据文件夹：路径来自界面的选文件夹对话框；只写项目自己的 `tavottofile/`，关联文件夹只读 */
+export const aiDataLinkSet = (path: string, pj?: string | null) =>
+  jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }, pj)
+
+/** 断开：只删记录，关联文件夹里的东西一概不碰 */
+export const aiDataLinkDelete = (pj?: string | null) => jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'DELETE' }, pj)
 
 /** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
 export const aiDataChoiceGet = (pj?: string | null) =>
@@ -10588,7 +10607,15 @@ export interface PreparationResultError {
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string
     file?: string
+    /** `tex_*`：LaTeX 的 `! …` 那一行文字；`script_error`：出错行号（字符串，线格式一律字符串） */
     line?: string
+    /** `script_error` 的出错现场（`pool.recovery_params`）：异常类型名（`NameError`…） */
+    exception?: string
+    /**
+     * `script_error`：出错行前后各 2 行（至多 5 行）。**这是用户源码**：只给本机界面与「复制修复说明」，
+     * 遥测与诊断包不读 `error.params`（ADR 0134 白名单不含它）；敏感运行没有。
+     */
+    excerpt?: { n: number; text: string }[]
   }
   /** 脚本的完整 traceback（保尾部）；敏感运行没有 */
   traceback?: string
@@ -11451,8 +11478,6 @@ export type LicenseStatus =
       /** 打码后的邮箱（`m***@gmail.com`），只用于显示 */
       email_hint: string
       needs_refresh: boolean
-      /** 一键排版「免费试用一次」还没用掉（本机判断；有授权时为 false；老后端没有这个键） */
-      trial_available?: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
       founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
       /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */

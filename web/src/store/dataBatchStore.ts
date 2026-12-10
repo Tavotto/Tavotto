@@ -6,6 +6,7 @@ import {
   aiDataFigurePropose,
   backendErrorMsg,
   isDefiniteRunFailure,
+  isLinkedDataPath,
   type AiDataCommitResult,
   type AiDataProposeResponse,
 } from '@/lib/api'
@@ -298,15 +299,22 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
         ...Object.fromEntries([...keys].map((k) => [k, { state: 'queued' } as RowState])),
       },
     }))
+    // 这一批是照着此刻的清单点的：关联文件夹换了之后，`@data/…` 的同名文件已是另一份数据，不画也不写结果
+    const gen = useDataFigureStore.getState().linkGen
+    const stale = (ref: TableRef) => isLinkedDataPath(ref.path) && useDataFigureStore.getState().linkGen !== gen
+    let drawn = 0
     let stopped: BatchStop = null
     for (let i = 0; i < todo.length; i++) {
       const ref = todo[i]!
       if (!guard.still() || ep !== epoch) return // 换了项目：静默中止，已写出的就是普通脚本
       if (get().stopRequested) break // 「停下」：后面的不画
       const key = tableKey(ref)
+      if (stale(ref)) continue
       set((s) => ({ rows: { ...s.rows, [key]: { state: 'running' } } }))
-      const r = await runExclusive(() => drawOne(ref, guard.still, guard.pj, specBody))
+      // 更换文件夹排在同一条队里：出队时再核一次，排在更换后面的不画
+      const r = await runExclusive(async () => (stale(ref) ? null : drawOne(ref, guard.still, guard.pj, specBody)))
       if (!guard.still() || ep !== epoch) return
+      if (!r) continue
       if (r.ok) {
         await host.refreshProject().catch(() => undefined) // 图卡出现；不打开
         if (!guard.still() || ep !== epoch) return
@@ -317,12 +325,15 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
           await host.runScript(r.script).catch(() => undefined)
         })
         if (!guard.still() || ep !== epoch) return
+        drawn += 1
+        if (stale(ref)) continue // 图已画成；标记不写到同名的新文件上
         set((s) => ({
           rows: { ...s.rows, [key]: { state: 'done' } },
           selection: s.selection.filter((x) => !sameTable(x, ref)),
           progress: { done: i + 1, total: todo.length },
         }))
       } else {
+        if (stale(ref)) continue
         set((s) => ({ rows: { ...s.rows, [key]: { state: 'failed', reason: r.reason } }, progress: { done: i + 1, total: todo.length } }))
         if (r.unwritable) {
           stopped = 'unwritable'
@@ -337,7 +348,7 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
     if (!failed && !stopped && get().selection.length === 0) {
       // 全部画成：清多选，左栏切到素材抽屉（图卡在那里）；不弹任何通知
       set({ selection: [], rows: {}, anchor: null, pickMode: false })
-      host.showAssets()
+      if (drawn > 0) host.showAssets() // 全因换了文件夹没画：不切走
     }
   },
 
@@ -366,3 +377,15 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
     set({ ...initial })
   },
 }))
+
+// 关联文件夹换了：选中的、等着画的、等重试的 `@data/…` 都作废（同名文件已是另一份数据）；项目自己的数据照旧
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.linkGen === prev.linkGen || st.linkGen === 0) return
+  const linkedKey = (k: string) => isLinkedDataPath((JSON.parse(k) as [string, string | null])[0])
+  for (const k of [...pendingCommits.keys()]) if (linkedKey(k)) pendingCommits.delete(k)
+  useDataBatchStore.setState((s) => ({
+    selection: s.selection.filter((r) => !isLinkedDataPath(r.path)),
+    anchor: s.anchor && isLinkedDataPath(s.anchor.path) ? null : s.anchor,
+    rows: Object.fromEntries(Object.entries(s.rows).filter(([k]) => !linkedKey(k))),
+  }))
+})

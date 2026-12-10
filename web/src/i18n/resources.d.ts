@@ -779,8 +779,18 @@ export default interface Resources {
         "tooLong": "名称过长，无法选择",
         "value": "数值"
       },
+      "link": {
+        "change": "更换数据文件夹",
+        "disconnect": "断开数据文件夹",
+        "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
+        "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+        "menu": "数据文件夹",
+        "pickTitle": "选择数据文件夹",
+        "reconnect": "重新连接"
+      },
       "list": {
-        "empty": "这个文件夹里没找到数据文件。",
+        "connect": "连接数据文件夹",
+        "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
@@ -5132,6 +5142,10 @@ export default interface Resources {
       "data_format_unsupported": "只能读取 CSV、TSV、TXT / DAT 和 XLSX 数据文件。",
       "data_header_invalid": "数据的表头有空列名或重复列名。",
       "data_header_row_invalid": "指定的那一行不能当列名，换一行试试。",
+      "data_link_invalid": "所选路径不可用，请重新选择。",
+      "data_link_not_found": "未能找到所选文件夹，请重新选择。",
+      "data_link_overlaps_project": "所选文件夹位于项目之内或包含当前项目，请选择项目之外的文件夹。",
+      "data_link_unwritable": "暂时无法保存数据文件夹的连接，请检查项目文件夹是否可写。",
       "data_malformed": "这份文本表格的格式有误，读不出来。",
       "data_not_csv": "目前只支持 CSV 数据文件。",
       "data_not_found": "找不到这份数据文件。",
@@ -6283,6 +6297,25 @@ export default interface Resources {
       "previewPngFailed": "无法获取预览位图（HTTP {{status}}）",
       "projectEnvSwitched": "已自动使用项目的 Python 环境（{{path}}）",
       "timeout": "渲染超过 {{minutes}} 分钟无响应，已断开请求。服务可能仍在后台运行，可稍后重试。"
+    },
+    "scriptError": {
+      "attributeError": "脚本第 {{line}} 行使用了对象不具备的属性。",
+      "attributeError_noLine": "脚本使用了对象不具备的属性。",
+      "fileError": "脚本第 {{line}} 行要读取的文件不存在。",
+      "fileError_noLine": "脚本要读取的文件不存在。",
+      "itemError": "脚本第 {{line}} 行访问的数据项不存在。",
+      "itemError_noLine": "脚本访问的数据项不存在。",
+      "moduleError": "脚本第 {{line}} 行导入的模块无法加载。",
+      "moduleError_noLine": "脚本导入的模块无法加载。",
+      "nameError": "脚本第 {{line}} 行引用了尚未定义的名称。",
+      "nameError_noLine": "脚本引用了尚未定义的名称。",
+      "other": "脚本在运行过程中出现错误。",
+      "syntaxError": "脚本第 {{line}} 行存在语法错误。",
+      "syntaxError_noLine": "脚本存在语法错误。",
+      "valueError": "脚本第 {{line}} 行收到了不符合要求的数据。",
+      "valueError_noLine": "脚本收到了不符合要求的数据。",
+      "zeroDivisionError": "脚本第 {{line}} 行出现了除以零的运算。",
+      "zeroDivisionError_noLine": "脚本出现了除以零的运算。"
     },
     "update": {
       "applyFailed": "升级失败",
@@ -9054,6 +9087,7 @@ export default interface Resources {
         "pointAtData": "指认数据",
         "recheck": "重新检查",
         "repairFolder": "修复权限",
+        "rerun": "重新运行",
         "retry": "再试一次",
         "revertAiEdit": "回滚 AI 的修改",
         "rewritePath": "改脚本里的路径",
@@ -9342,6 +9376,15 @@ export default interface Resources {
         "notCaptured": "未生成图形",
         "notFinished": "脚本没有执行完"
       },
+      "fixPrompt": {
+        "code": "出错代码：",
+        "env": "运行环境：{{env}}",
+        "error": "错误：{{error}}",
+        "full": "完整错误信息：",
+        "intro": "请修复下面这个 Python 绘图脚本，使它能够运行并生成图形。只修改必要的代码，并保留原有的绘图样式。",
+        "location": "位置：第 {{line}} 行",
+        "script": "脚本：{{script}}"
+      },
       "folder": {
         "desktop": "桌面",
         "documents": "文稿",
@@ -9571,6 +9614,22 @@ export default interface Resources {
         "running": "运行中",
         "static": "没有脚本"
       },
+      "scriptError": {
+        "codeAria": "出错代码",
+        "connectAi": "连接 AI…",
+        "copiedFix": "已复制",
+        "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。",
+        "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按「交给 AI 修复」。",
+        "copyFailed": "未能复制修复说明，请稍后重试。",
+        "copyFix": "复制修复说明",
+        "details": "技术详情",
+        "errorType": "错误类型",
+        "handOff": "交给 AI 修复",
+        "location": "位置",
+        "locationValue": "{{script}} 第 {{line}} 行",
+        "sendReport": "发送问题报告",
+        "title": "{{script}} 未能生成"
+      },
       "workdir": {
         "conflicts": "两处内容不同：{{files}}",
         "found": "找得到 {{files}}",
@@ -9649,6 +9708,9 @@ export default interface Resources {
       "gap": "{{mm}} mm",
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
+      "learnPro": "了解 {{pro}}",
+      "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+      "previewTitle": "一键排版",
       "target": {
         "double": "双栏",
         "page": "整页",
@@ -10029,7 +10091,7 @@ export default interface Resources {
       "pathfinderEmpty": "算出来是空的，没有改动",
       "pathfinderUnavailable": "这里用不了路径查找器",
       "projectBackgroundError": "后台检查项目文件时出错。已打开的内容不受影响，修好文件后会自动重试。",
-      "quickLayoutDone": "已排好",
+      "quickLayoutDone": "已完成排版",
       "quickLayoutFailed": "这次没排好，再试一次",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
       "quickLayoutIntentEmphasis": "主图跨格需要更新高级版组件，已按顺序排好",
@@ -10055,7 +10117,7 @@ export default interface Resources {
       "quickLayoutSpecDone": "已按「{{spec}}」改了{{what}}",
       "quickLayoutSpecFallback": "当前规范",
       "quickLayoutSpecSep": "、",
-      "quickLayoutStale": "图刚刚变了，再点一次一键排版",
+      "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",

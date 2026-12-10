@@ -25,7 +25,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
-from . import ai_data_figure as adf, ai_data_gate, projectenv
+from . import ai_data_figure as adf, ai_data_gate, datalink
 
 MiB = 1024 * 1024
 #: 数据文件合计上限（维护者 2026-12-04）：超过则选项显示为不可选，不截取
@@ -153,11 +153,14 @@ def _kind_of(rel: str) -> str:
 def _stat_ok(root: Path, rel: str, size: int) -> str | None:
     """路径是项目内的普通文件、路径上（含上级目录）没有链接、体积与登记一致 → 返回真实路径；否则 None。只 `lstat`，不读内容。"""
     try:
-        real = projectenv.contained_path(root, rel)
+        real = datalink.resolve(root, rel)  # `@data/…` 在关联的外部数据文件夹里（只读，只 lstat）
         if real is None:
             return None
-        root_real = os.path.realpath(root)
-        joined = os.path.normpath(os.path.join(root_real, *rel.split("/")))
+        split = datalink.split(root, rel)
+        if split is None:
+            return None
+        root_real = os.path.realpath(split[0])
+        joined = os.path.normpath(os.path.join(root_real, *split[1].split("/")))
         if os.path.normpath(real) != joined:  # 路径上有链接（含上级目录）
             return None
         st = os.lstat(joined)
