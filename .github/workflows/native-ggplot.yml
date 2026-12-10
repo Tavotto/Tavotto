@@ -72,7 +72,20 @@ jobs:
         with:
           python-version: "3.13"
           architecture: x64
-      - uses: r-lib/actions/setup-r@6f6e5bc62fba3a704f74e7ad7ef7676c5c6a2590 # v2.11.4
+      # Intel Mac 上 setup-r 里的 `brew install qpdf` 会无输出地挂死（#2738）：正常整步 1–3 分钟，挂住就占满整个任务的
+      # 75 分钟、测试一行没跑。给第一次单设上限，没装成再装一次；第二次照常失败即红，不放宽任何检查。
+      - name: Set up R
+        id: setup_r
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: r-lib/actions/setup-r@6f6e5bc62fba3a704f74e7ad7ef7676c5c6a2590 # v2.11.4
+        with:
+          r-version: "4.5.3"
+          rtools-version: none
+      - name: Set up R (retry)
+        if: steps.setup_r.outcome != 'success'
+        timeout-minutes: 15
+        uses: r-lib/actions/setup-r@6f6e5bc62fba3a704f74e7ad7ef7676c5c6a2590 # v2.11.4
         with:
           r-version: "4.5.3"
           rtools-version: none
