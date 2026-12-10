@@ -305,9 +305,9 @@ test("降档之后：选中图内元素、属性面板打得开、撤销回得�
   });
   // 命中层就绪 = 当前这份 SVG 与它的几何已经落定，这时点下去才算数。
   await expect(
-    page.locator('[data-authority="ready"]').first(),
+    page.locator('[data-authority="ready"]'),
     "命中层一直没就绪（渲染没落定）——还没走到 hybrid 契约那一步",
-  ).toBeAttached({ timeout: 60_000 });
+  ).toHaveCount(1, { timeout: 60_000 });
   let hit = null as Awaited<ReturnType<typeof findCurvePoint>>;
   await expect
     .poll(async () => (hit = await findCurvePoint()), {
