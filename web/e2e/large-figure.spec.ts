@@ -284,7 +284,11 @@ test("降档之后：选中图内元素、属性面板打得开、撤销回得�
   // 的是「整张图」回退；而旧判据只断言「面板可见」，对此完全没有反应。
   // 现在拿第四格那条真实曲线上的一点（`getPointAtLength` 取中点，与
   // `element-path-selection.spec.ts` 同一套办法），点在曲线**本身**上。
-  const hit = await page.evaluate(() => {
+  //
+  // **要等，不能只读一次**：打开面板会发不止一次渲染（Type 3 原件默认重画会补一条
+  // `frame` 改动，前一条响应随之作废），第一个 200 落地时画布上可能还是位图垫底、
+  // 图内 SVG 没挂上。读一次就判 null，会把「还在画」报成「hybrid 契约破了」。
+  const findCurvePoint = () => page.evaluate(() => {
     const svg = document.querySelector("[data-element-svg] svg");
     const group = [...(svg?.querySelectorAll("g[id]") ?? [])].find((g) =>
       /\.lines_\d+$/.test(g.id),
@@ -299,12 +303,21 @@ test("降档之后：选中图内元素、属性面板打得开、撤销回得�
       y: p.x * ctm.b + p.y * ctm.d + ctm.f,
     };
   });
-  expect(
-    hit,
-    "图内 SVG 里应当有一条没被 rasterize 的普通曲线（`*.lines_N`）可点——" +
-      "找不到的话说明 hybrid 的契约破了（该保矢量的那部分也被栅格化了），" +
-      "不是性能问题",
-  ).not.toBeNull();
+  // 命中层就绪 = 当前这份 SVG 与它的几何已经落定，这时点下去才算数。
+  await expect(
+    page.locator('[data-authority="ready"]').first(),
+    "命中层一直没就绪（渲染没落定）——还没走到 hybrid 契约那一步",
+  ).toBeAttached({ timeout: 60_000 });
+  let hit = null as Awaited<ReturnType<typeof findCurvePoint>>;
+  await expect
+    .poll(async () => (hit = await findCurvePoint()), {
+      timeout: 60_000,
+      message:
+        "图内 SVG 里应当有一条没被 rasterize 的普通曲线（`*.lines_N`）可点——" +
+        "渲染落定后仍找不到，说明 hybrid 的契约破了（该保矢量的那部分也被栅格化了），" +
+        "不是性能问题",
+    })
+    .not.toBeNull();
   console.log(`[e2e-large] 点击目标 ${hit!.gid} @ ${hit!.x.toFixed(0)},${hit!.y.toFixed(0)}`);
   await page.mouse.click(hit!.x, hit!.y);
 
