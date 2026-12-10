@@ -353,7 +353,7 @@ export function DirBrowser({
                 ) : (
                   <Folder size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
                 )}
-                <span className="truncate">{d.name}</span>
+                <MiddleEllipsis text={d.name} className="flex-1" />
               </button>
             </li>
           ))}

@@ -302,7 +302,7 @@ export function DataList({
             >
               <TreeChevron expanded={open} />
               <TreeIcon icon={Folder} />
-              <span className="min-w-0 flex-1 truncate text-ink">{label}</span>
+              <MiddleEllipsis text={label} title={false} className="flex-1 text-ink" />
               <TreeCount>{n.count}</TreeCount>
             </li>
           <TreeBranch open={open}>

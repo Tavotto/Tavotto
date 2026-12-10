@@ -589,7 +589,7 @@ function Saved() {
         {written.map((f) => (
           <li key={f.canvasId} className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
             <File size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden />
-            <span className="truncate">{f.name}</span>
+            <MiddleEllipsis text={f.name} className="flex-1" />
           </li>
         ))}
         <li className="col-span-2 mt-2 flex min-w-0 items-center gap-2 border-t border-border pt-3 text-sm text-ink">
