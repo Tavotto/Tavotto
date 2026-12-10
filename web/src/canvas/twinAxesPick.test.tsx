@@ -463,6 +463,56 @@ describe('⌥ 点击：画布上换得到孪生轴，并且说得出换到了谁
     expect(selected()).toEqual(['axes_2'])
   })
 
+  describe('权威缺席（渲染在飞）时落下的单击：就绪后补做选中（#2736）', () => {
+    const syncing = () => container.querySelector('[data-authority="syncing"]') as HTMLDivElement
+    async function enterSyncing() {
+      await mount()
+      await act(async () => {
+        useRenderStore.getState().patch(renderKeyOf(livePanel()), { stale: true })
+      })
+      const layer = syncing()
+      expect(layer).not.toBeNull()
+      layer.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: LAYOUT.width, height: LAYOUT.height, right: LAYOUT.width, bottom: LAYOUT.height, x: 0, y: 0, toJSON() {} }) as DOMRect
+    }
+    async function pressSyncing([fx, fy]: [number, number], init: MouseEventInit = {}) {
+      const ev = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, ...clientAt(fx, fy), ...init })
+      Object.assign(ev, { pointerType: 'mouse', pointerId: 1 })
+      await act(async () => { syncing().dispatchEvent(ev) })
+    }
+    const settle = () => act(async () => { seedExactRender(livePanel(), manifest()) })
+
+    it('同步期间点曲线：当下没有选中，权威回来后选中那条曲线', async () => {
+      await enterSyncing()
+      await pressSyncing(ON_LINE)
+      expect(selected()).toEqual([])
+      await settle()
+      expect(selected()).toEqual(['axes_1.lines_0'])
+      expect(useDocumentStore.getState().past).toEqual([])
+    })
+
+    it('期间用户自己改了选区：不替他补做过期的那一下', async () => {
+      await enterSyncing()
+      await pressSyncing(ON_LINE)
+      act(() => useUiStore.getState().setSelectedGid('axes_2'))
+      await settle()
+      expect(selected()).toEqual(['axes_2'])
+    })
+
+    it('带修饰键的点击不记；点在空白（落回 figure）不改选区', async () => {
+      await enterSyncing()
+      await pressSyncing(ON_LINE, { shiftKey: true })
+      await settle()
+      expect(selected()).toEqual([])
+      await act(async () => { useRenderStore.getState().patch(renderKeyOf(livePanel()), { stale: true }) })
+      syncing().getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: LAYOUT.width, height: LAYOUT.height, right: LAYOUT.width, bottom: LAYOUT.height, x: 0, y: 0, toJSON() {} }) as DOMRect
+      await pressSyncing([0.98, 0.98])
+      await settle()
+      expect(selected()).toEqual([])
+    })
+  })
+
   it('⇧⌥ 仍然是加选，不轮换（两个修饰键各管一件事）', async () => {
     await mount()
     await press(ON_LINE)

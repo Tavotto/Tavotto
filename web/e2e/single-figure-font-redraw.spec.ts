@@ -143,6 +143,54 @@ test.describe('正常环境（有中文回退链）', () => {
   })
 })
 
+test.describe('自动重画落地前后的点击（#2736）', () => {
+  let app: RunningApp
+  test.beforeAll(async () => {
+    app = await startApp({ figures: library() })
+  })
+  test.afterAll(async () => app?.stop())
+
+  test('重画写入 figure.frame 之后那次渲染在飞时点曲线：不落空，渲染落定后选中它', async ({ page }) => {
+    // 把带 savefig 的渲染都拖慢 2.5 s：试画一次、写入文档后的再渲染一次，后一次在飞的那段就是命中层的 syncing 空档，
+    // 这样空档的长短不看机器快慢（真实空档约 170 ms）。不是把重画关掉——重画照常落地
+    await page.route('**/api/engine/render*', async (route) => {
+      if ((route.request().postData() ?? '').includes('"savefig"')) await new Promise((r) => setTimeout(r, 2_500))
+      await route.fallback()
+    })
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
+    // 重画已写进文档（状态行出现），随后再渲染一次：命中层进入 syncing
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await expect(page.locator('[data-authority="syncing"]')).toHaveCount(1)
+    // 点击目标从画面上的 SVG 里算（旧图仍挂在画布上）：曲线中点
+    const hit = await page.evaluate(() => {
+      const svg = document.querySelector('[data-element-svg] svg')
+      const g = [...(svg?.querySelectorAll('g[id]') ?? [])].find((n) => /\.lines_\d+$/.test(n.id))
+      const path = g?.querySelector('path') as SVGPathElement | null
+      const ctm = path?.getScreenCTM()
+      if (!g || !path || !ctm) return null
+      const p = path.getPointAtLength(path.getTotalLength() / 2)
+      return { gid: g.id, x: p.x * ctm.a + p.y * ctm.c + ctm.e, y: p.x * ctm.b + p.y * ctm.d + ctm.f }
+    })
+    expect(hit, 'syncing 期间画布上仍挂着旧图，应能算出曲线上的点').not.toBeNull()
+    await page.mouse.click(hit!.x, hit!.y)
+    // 渲染落定：命中层就绪，之前落空的那一下补做选中——属性页里有这条曲线自己的属性行
+    await expect(page.locator('[data-authority="ready"]')).toHaveCount(1, { timeout: 30_000 })
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll('[data-inspector-panel] [data-prop][data-gid]')].map((n) => n.getAttribute('data-gid')),
+            ),
+          ]),
+        { timeout: 15_000, message: '渲染落定后，syncing 期间点的那条曲线应被选中（属性页出现它的属性行）' },
+      )
+      .toContain(hit!.gid)
+  })
+})
+
 test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
   let app: RunningApp
   test.beforeAll(async () => {
