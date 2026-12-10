@@ -539,6 +539,7 @@ USER_VISIBLE_CODES = {
     "box_violin_n_small": set(),
     "hist_density_n_small": set(),
     "fit_line_n_small": set(),
+    "band_n_small": set(),
     "bar_baseline_invalid": set(),
     "bar_needs_summary": set(),
     "line_duplicate_x_unconfirmed": set(),
