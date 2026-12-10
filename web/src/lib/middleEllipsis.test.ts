@@ -119,12 +119,22 @@ describe('ellipsizePath：末尾的上级目录优先、宽度用满', () => {
     expect(s).toMatch(/第.*….*验\/figures$/)
     expect(cjk(s)).toBeGreaterThanOrEqual(34 - 2)
   })
-  it('宽度用得足够满：宽度每放大一点，结果都不留大段空白', () => {
-    for (const w of [20, 26, 30, 34, 38, 44, 52, 60]) {
+  it('紧挨着的上级整段放不下时对它头尾保留，宽度用满（不留大段空白）', () => {
+    for (const w of [20, 24, 28, 32]) {
       const s = ellipsizePath(b, mono, w)
       expect(mono(s)).toBeLessThanOrEqual(w)
       expect(mono(s)).toBeGreaterThanOrEqual(w - 4)
     }
+  })
+  it('紧挨着的上级已完整时：更上面的级别只加整段，不出现残片', () => {
+    const p = '/private/tmp/ui-preview-long-name-xyz/示例图/figures'
+    for (let w = 14; w < mono(p); w++) {
+      const s = ellipsizePath(p, cjk, w)
+      expect(cjk(s)).toBeLessThanOrEqual(w)
+      // 已含「/示例图/figures」整段时，中间只能是整段或单个 `/…`，不能有 `ui-…ew` 这种半段
+      if (s.includes('/示例图/figures')) expect(s).not.toMatch(/\/[^/…]+…[^/…]*\/示例图/)
+    }
+    expect(ellipsizePath(p, cjk, 30)).toBe('/private/tmp/…/示例图/figures') // 右边留一点空，不加半段 `ui-…yz`
   })
   it('剩余宽度不到 4 个有意义的字时不显示那一段', () => {
     const s = ellipsizePath('/Users/me/abcdefghijkl/figures', mono, 19)

@@ -93,6 +93,7 @@ function sepOf(unit: string): string {
  * 路径的中间省略。至少保住「开头一级 + 最后一级」；剩余宽度**优先给靠近末尾的上级目录**
  * （末尾的上级最能区分项目），一级一级往上加整段；放不下的那一段对它做头尾保留来填满剩余宽度
  * （`/private/…/第三章…实验/figures`），剩余宽度连 4 个有意义的字都放不下才不显示这一段；
+ * 紧挨着的上级已完整显示时，更上面的级别只加整段、不留残片（右边允许留一点空）；
  * 还有空就把开头多留一级。
  */
 export function ellipsizePath(path: string, measure: Measure, width: number): string {
@@ -117,9 +118,10 @@ export function ellipsizePath(path: string, measure: Measure, width: number): st
     let t = 1
     // 1. 尾部整段往上加，能加几级加几级
     while (h + t + 1 < n && fits(h, t + 1)) t++
-    // 2. 紧挨着的上一级放不下整段：对它做头尾保留，填满剩余宽度（至少 4 个有意义的字）
+    // 2. 只有紧挨最后一段的那一级上级整段放不下（t === 1）时，才对它做头尾保留、填满剩余宽度（至少 4 个有意义的字）；
+    //    这一级已完整时，更上面的级别只加整段，放不下就停，不显示残片
     const idx = n - t - 1
-    if (idx >= h) {
+    if (t === 1 && idx >= h) {
       const overhead = measure(render(h, t, ''))
       const budget = width - overhead
       if (budget >= measure('0000…')) {
