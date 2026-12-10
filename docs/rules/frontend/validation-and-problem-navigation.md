@@ -180,6 +180,11 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   按图看、清单里只有一张拆不出子图的图时跳过卡片层（只有一张卡，多点一下什么也没多看到；
   判据 `singleDrill()`，面板与直达共用）。卡片缩略图走 `/api/render` 时按共享退避表重取
   （`lib/imgRetry`），真取不到才退回图标。
+* **分级呈现 + 条目行（2026-12-09，检查面板第 1 期，视觉规格 `ux-review-1.0-v3.1/appendix-C`；取代上面「规则组头 / 分桶层 / 吸顶组头」的呈现）**：只改呈现、不改判据与同源对。`problemList.tierOf`：`error` →「需要处理」；`warn` + `suggestion` →「建议」；`not_verifiable` →「无法自动检查」。
+  面板自上而下：「检查依据」一行（`BasisGroup`，点按 = 期刊选择器，显示的是 `resolveCheckSpec` 解出的检查依据：绑了规范 / 期刊写它的名字，从未绑过写「通用可读性」，`lab-publication-v1` 的界面名是「严格检查」）→「需要处理 N」组外小标题（6px 红点是面板里唯一的彩色；右侧「全部修复」= `batchable()`、不含建议档）+ 一张卡片 → 一组两行摘要「建议」「无法自动检查」（`SummaryTierRow`，就地展开）+ 脚注。
+  **一行 = 一条规则在一张图（或一个子图）上的问题组**（`problemList.itemsOf` → `IssueItem`，键 `分级|规则|图|子图`，`ProblemCards.IssueItemRow`）：48px 高，左 28px 所在图缩略图，右两行字——行标题（13/18）与「图名 子图 · 当前值 → 要求」（11/15，末尾省略，全文在可达名 / title）；悬停 / 聚焦 / 当前项时右侧出「修复」（`Button size=sm variant=secondary`，静止时只是不画、仍在 Tab 顺序里）；当前项 `bg-selected` + 600（走 `listRowClass`，不写 `font-semibold`）。只有一个对象的行，行本身就是定位（`[data-issue-row]`）；多个对象的行点按 = 就地展开，对象层仍是原有的 `IssueRow`（缩进一级、「显示其余 N 项」照旧）。「按图 / 按类别」只改条目的排列次序，不再有图头 / 子图 / 类别分桶层。
+  点名的单位因此是条目行：`ProblemDrill = { kind: 'item', key } | { kind: 'tier', key: 'suggest' | 'unverifiable' }`（`drillKey` = `item:<键>` / `tier:*`；`drillOf(issue)` 给它所在的行；游标在该行的清单里走，F8 按「需要处理的各行 → 建议的各行」走，无法核验不在里面）。`tier:*` 只表示摘要行的开合：「建议」记进 `inspectorPrefs.foldOpen['problems:suggest']`（跨会话、默认收起），「无法自动检查」归现场；F8 / 直达落进「建议」里的一行时那一段被撑开。机器标识：`li[data-problem-card="item|tier"][data-problem-card-key]`，条目行另有 `data-issue-group`（规则码）/ `-rules` / `-objects` / `-count`，第二行文字 `data-problem-item-meta`。范围胶囊的数字只计「需要处理」；等级筛选芯片已移除，`uiStore.problemFilter` 保留，但导出对话框的计数芯片不再设置它（面板里没有可见的清除入口）：芯片经 `openProblems` 只把「建议」一段展开，阻断项始终在最上面。轨道红点规则不变（只为 `error` 亮）。
+  **没有「已通过」一行**：`preflight.runSpec` 只回问题、不回「查了哪些项」，要列已通过的检查名得先扩求值器的返回（同源对，第 2 期一并看），在那之前不编数字。分组卡片读 `LeftPanel` 给的 `DrawerModeContext`（`data-drawer-mode`）：停靠 `raised`、覆盖 `subtle`。已知取舍：多画布时页面级建议行不带画布名（需要处理里的页面级行带）。看护 `components/left/problemTiers.test.tsx`、`problemPanel.test.tsx`、`lib/problemList.test.ts`。
 * 看护：`lib/validation.test.ts` / `lib/validationText.test.ts` /
   `lib/issueFocus.test.ts` / `lib/issueFix.test.ts` / `lib/problemList.test.ts` / `lib/subplotParts.test.ts` /
   `store/validationStore.test.ts` / `components/left/problemPanel.test.tsx` / `canvas/issueOverlay.test.tsx`；

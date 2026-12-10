@@ -211,6 +211,11 @@ async function mount(gids: string[]) {
       </TooltipProvider>,
     )
   })
+  // 条目行（一条规则在一张图上的问题组）默认收着：把它们点开，才有对象行与行尾的当前值可读
+  await act(async () => {
+    for (const b of host.querySelectorAll<HTMLElement>('[data-test="problems"] li[data-problem-card] > button[aria-expanded="false"]'))
+      b.click()
+  })
 }
 
 const region = (name: string) => host.querySelector(`[data-test="${name}"]`)!
@@ -220,11 +225,11 @@ const fieldInput = (prop: string) =>
   region('inspector').querySelector<HTMLInputElement>(`[data-prop="${prop}"] input`)!
 const styleInput = (label: string) =>
   region('style').querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
-/** 问题面板这一行说的「当前 X pt」（问题树的尾随格里，`data-issue-values`） */
+/** 问题面板这一行说的「当前 X pt」（对象行的尾随格 `data-issue-values`；只有一个对象的条目行写在第二行 `data-problem-item-meta`） */
 const problemCurrent = () => {
   const values = [...region('problems').querySelectorAll<HTMLElement>('[data-issue-row]')]
     .filter((r) => r.getAttribute('data-issue-object') === 'p1')
-    .map((r) => r.closest('li')?.querySelector<HTMLElement>('[data-issue-values]')?.textContent ?? '')
+    .map((r) => (r.closest('li')?.querySelector<HTMLElement>('[data-issue-values]') ?? r.querySelector<HTMLElement>('[data-problem-item-meta]'))?.textContent ?? '')
     .find((v) => v.includes('pt'))
   return values ? Number(/([\d.]+) pt/.exec(values)?.[1]) : null
 }

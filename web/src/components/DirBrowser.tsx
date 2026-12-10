@@ -89,29 +89,52 @@ export function DirBrowser({
    */
   const focusFirstOnLand = useRef(false)
 
-  const nav = async (path?: string, opts?: { focusFirst?: boolean }): Promise<boolean> => {
+  /**
+   * 去往新目录的请求还没回来：这期间 `state` 仍是**上一个**目录，「确认」不可点——否则输入路径、回车、
+   * 立刻点确认，选走的是旧目录且没有任何提示。序号同时挡住乱序：后发的先回时，先发的那条响应作废。
+   */
+  const [navigating, setNavigating] = useState(false)
+  const navSeq = useRef(0)
+
+  /** 走到 `path`；成功回新目录，失败 / 被更晚的一次顶替回 null */
+  const nav = async (path?: string, opts?: { focusFirst?: boolean }): Promise<BrowseResult | null> => {
+    const seq = ++navSeq.current
+    setNavigating(true)
     try {
       const next = await browseDirs(path)
+      if (seq !== navSeq.current) return null
       if (opts?.focusFirst) focusFirstOnLand.current = true
       setState(next)
       setActive(0)
       setError(null)
       setNearest(null)
       if (!editingPath.current) setPathText(next.is_roots ? '' : next.path)
-      return true
+      return next
     } catch (e) {
+      if (seq !== navSeq.current) return null
       setError(backendErrorText(e))
       // 后端在「路径不存在」时附带最近的存在祖先，给一个一键跳转——
       // 手输路径打错一个字符不该只换来一句死报错
       const hint = e instanceof ApiError ? e.body.nearest : null
       setNearest(typeof hint === 'string' ? hint : null)
-      return false
+      return null
+    } finally {
+      if (seq === navSeq.current) setNavigating(false)
     }
   }
 
+  // 框关掉（取消 / Esc）之后，在飞的那次跳转一律作废：等着它的「确认」不许再去选目录
+  useEffect(
+    () => () => {
+      navSeq.current++
+    },
+    [],
+  )
+
   useEffect(() => {
-    void nav(initialPath).then((ok) => {
-      if (!ok && fallbackPath) void nav(fallbackPath)
+    void nav(initialPath).then((landed) => {
+      // 期间用户已经自己走去别处（序号变了）就不拉回起点
+      if (!landed && fallbackPath && navSeq.current === 1) void nav(fallbackPath)
     })
     // 只在打开时定位一次：之后的位置由用户的导航决定，不该被 props 拉回去
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,6 +145,19 @@ export function DirBrowser({
   const nameProblem = mode === 'create' ? checkProjectName(name) : null
   const createDisabled = mode === 'create' && nameProblem !== null
   const target = state?.is_roots ? '' : (state?.path ?? '')
+  /** 确认选的是**地址栏里写的**那个目录：改了路径没按回车就点确认时，先走过去，到了才选；走不到就留在框里报错 */
+  const confirm = async () => {
+    if (!target) return
+    const typed = pathText.trim()
+    let dir = target
+    if (typed && typed !== target) {
+      editingPath.current = false
+      const landed = await nav(typed)
+      if (!landed || landed.is_roots) return
+      dir = landed.path
+    }
+    onPick(mode === 'create' ? `${dir}/${name}` : dir, mode === 'create')
+  }
   const dirs = state?.dirs ?? []
   const isCurrent = (d: DirEntry) => {
     if (!highlight || state?.is_roots) return false
@@ -197,11 +233,8 @@ export function DirBrowser({
             variant="primary"
             size="lg"
             data-dir-browser-confirm
-            disabled={!target || createDisabled}
-            onClick={() => {
-              if (!target) return
-              onPick(mode === 'create' ? `${target}/${name}` : target, mode === 'create')
-            }}
+            disabled={!target || createDisabled || navigating}
+            onClick={() => void confirm()}
           >
             {t(mode === 'create' ? 'browser.confirmCreate' : 'browser.confirmOpen')}
           </Button>

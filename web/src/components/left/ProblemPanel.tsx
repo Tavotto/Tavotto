@@ -17,8 +17,6 @@ import { focusFailureMessage, focusIssue } from '@/lib/issueFocus'
 import { problemContextNow } from '@/lib/problemContext'
 import { profileOutputName } from '@/lib/profileText'
 import {
-  bucketsByCategory,
-  bucketsByFigure,
   cursorFor,
   cursorView,
   drillIssues,
@@ -26,19 +24,19 @@ import {
   drillOf,
   flattenGroups,
   groupIssues,
-  isSplit,
-  isUnverifiable,
+  itemsOf,
+  tierOfItemKey,
+  isNeeds,
   issuesInScope,
-  singleDrill,
-  type FigureBucket,
+  splitByTier,
+  type IssueItem,
   type ProblemDrill,
   type ProblemScope,
   type ProblemView,
 } from '@/lib/problemList'
 import { resolveCheckSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
-import { SEVERITIES, type Severity } from '@/lib/profile'
-import { severityLabel, subjectName } from '@/lib/validationText'
+import { subjectName } from '@/lib/validationText'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
 import { yieldsCanvasShortcuts } from '@/store/gestureCoordinator'
@@ -46,12 +44,7 @@ import { toCatalog, useProfileStore } from '@/store/profileStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useUiStore } from '@/store/uiStore'
 import { schedule, useValidationStore } from '@/store/validationStore'
-import { JournalPicker } from '@/components/journal/JournalPicker'
-import { journalCatalogUi } from '@/lib/journalUi'
-import { fieldBoxTrigger } from '@/components/ui/fieldBox'
-import { Row } from '@/components/ui/Field'
 import { Button, IconButton } from '../ui/Button'
-import { CountChip } from '../ui/CountChip'
 import { EmptyState } from '../ui/EmptyState'
 import {
   Menu,
@@ -66,9 +59,11 @@ import { Notice, NoticeReveal } from '../ui/Notice'
 import { Tip } from '../ui/Tooltip'
 import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
-import { CategoryCards, FigureCards, UnverifiableEntry } from './ProblemCards'
+import { IssueItemRow } from './ProblemCards'
+import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard, TierFootnote } from './ProblemGroups'
+import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
-import { ConfirmEntry, GroupNode } from './ProblemTreeRows'
+import { ConfirmEntry } from './ProblemTreeRows'
 import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { tipForEditor } from '@/lib/journalTip'
 import { journalTipsAvailable, useContactStore } from '@/store/contactStore'
@@ -95,8 +90,10 @@ const pr = (key: string, values?: Record<string, unknown>) =>
  * * **标题行**（`LeftPanel` 的 36px 头）：「问题」+ 范围胶囊「当前图 13 ▾」（两档各带自己的数，
  *   判据 `lib/problemList`，与清单同一份）+ 正在重新检查的 shimmer；「⋯」里是分组方式（按图 / 按类别）、
  *   画布标记开关、重新检查。轨道上不挂数字：有阻断项时一颗红点，数字在可达名里。
- * * **摘要条**（32px）：等级开关（计数芯片，颜色只在圆点上）+ ghost 的「全部修复 N」（`batchable()`，不含建议档）。
- *   总数与等级比例条删掉了——数字在开关上各说一遍。
+ * * **分级**（检查面板第 1 期，附录 C）：「检查依据」一行（点按 = 期刊选择器）→「需要处理 N」（`error`，组外小标题右侧「全部修复」，
+ *   `batchable()`，不含建议档）→ 其余一组两行摘要「建议」（`warn` + `suggestion`，默认收起、开合跨会话记在 `inspectorPrefs`）
+ *   与「无法自动检查」，各自就地展开。等级筛选芯片已移除（等级由分组表达）；`uiStore.problemFilter` 保留但不再由导出对话框的计数芯片设置：芯片只展开「建议」一段（`openProblems`），阻断项始终在最上面。
+ *   轨道红点规则不变（只为 `error` 亮）。「已通过」一行第 1 期没有：求值器只回问题、不回「查了哪些项」，不编数字。
  * * **树**：图（32）→ 子图（28）→ 规则（28）→ 对象（28），全部建在 `listRowClass` 上、**就地展开**；
  *   「按类别」是 类别 → 规则 → 对象。只有一张拆不出子图的图时跳过分桶层，规则直接在顶层。
  *   每行一个 112px 尾随格：静止时是值，指到 / 聚焦 / 当前时同一格换成「修复」（一个动词：修复 / 修复… / 修复 N）。
@@ -125,7 +122,7 @@ export function ProblemPanel() {
   const { figureId, figureName, scope, issues, context, drill, cursor } = useScopedProblems()
   const listRef = useRef<HTMLUListElement>(null)
   /**
-   * 用户的开合（展开 / 收起的支、折起的规则组、点过「显示其余 N 项」的组）**整份归现场所有**：
+   * 用户的开合（展开 / 收起的行、点过「显示其余 N 项」的行）**整份归现场所有**：
    * 现场一换就整份丢掉、从默认重来——不是暂时藏起来，否则换回原来那张图（A → B → A）时
    * 离开过的开合会复活（Codex #832）。在渲染期间对账（不等 effect），换现场的那一帧就不会闪出旧状态
    */
@@ -134,19 +131,13 @@ export function ProblemPanel() {
   const live = disclosure.context === context ? disclosure : freshDisclosure(context)
   /** 键 = drillKey */
   const openMap = live.opened
-  /** 用户折起的规则组（键 = 支 | 规则） */
-  const collapsed = live.collapsed
   /** 用户点过「显示其余 N 项」的组 */
   const expanded = live.expanded
   /** 只改此刻这个现场的那份；排进来时现场已经换了（旧现场的回调晚到）就从默认起算 */
   const updateDisclosure = (fn: (d: Disclosure) => Disclosure) =>
     setDisclosure((prev) => fn(prev.context === context ? prev : freshDisclosure(context)))
-  const setCollapsed = (fn: (prev: ReadonlySet<string>) => ReadonlySet<string>) =>
-    updateDisclosure((d) => {
-      const next = fn(d.collapsed)
-      return next === d.collapsed ? d : { ...d, collapsed: next }
-    })
   const rechecking = useDelayed(ready && queued, 300)
+  const basisBlocked = useDocumentStore((s) => s.restoreGate.state !== 'ready' || s.windowHold != null)
 
   /**
    * 这一轮检查失败了，**但上一轮的结果被留着**（`validationStore` 刻意保留，
@@ -155,43 +146,35 @@ export function ProblemPanel() {
    */
   const retained = failed && ready && all.length > 0
 
-  const counts = useMemo(() => {
-    const out: Record<Severity, number> = { error: 0, warn: 0, not_verifiable: 0, suggestion: 0 }
-    for (const i of issues) out[i.severity] += 1
-    return out
-  }, [issues])
-
   const shown = useMemo(() => {
     const keep = filter?.length ? new Set(filter) : null
     return issues.filter((i) => !keep || keep.has(i.severity))
   }, [issues, filter])
 
-  // 分桶：同一份 `shown` 的两种切法；展开一支列的、尾随格「修复 N」修的都是 `drillIssues` 那一份
-  const figures = useMemo(() => bucketsByFigure(shown), [shown])
-  const categories = useMemo(() => bucketsByCategory(shown), [shown])
-  const unverifiable = useMemo(() => shown.filter(isUnverifiable), [shown])
-  // 按图看、清单里只有一张拆不出子图的图（单子图的普通图）：分桶层只会有一支，
-  // 多点一下什么也没多看到——直接列它的规则组
-  const single = useMemo<ProblemDrill | null>(
-    () => singleDrill(view, figures, unverifiable.length),
-    [view, figures, unverifiable.length],
-  )
-  /** 游标在哪一支里走：直达 / 定位写下的那一支，或唯一的那一支 */
-  const open = drill ?? single
+  // 分级（附录 C §2）：error →「需要处理」；warn + suggestion →「建议」；not_verifiable →「无法自动检查」。
+  // 每一段排成条目行（一行 = 一条规则在一张图 / 一个子图上的问题组），「按图 / 按类别」只决定条目的次序
+  const tiers = useMemo(() => splitByTier(shown), [shown])
+  const unverifiable = tiers.unverifiable
+  const suggestions = tiers.suggest
+  const needs = tiers.needs
+  const needsItems = useMemo(() => itemsOf(needs, view), [needs, view])
+  const suggestItems = useMemo(() => itemsOf(suggestions, view), [suggestions, view])
+  const unverifiableItems = useMemo(() => itemsOf(unverifiable, view), [unverifiable, view])
+  const suggestDrill: ProblemDrill = { kind: 'tier', key: 'suggest' }
+  const unverifiableDrill: ProblemDrill = { kind: 'tier', key: 'unverifiable' }
+  // 「建议」的开合跨会话记住（默认收起，不占首屏）
+  const suggestOpen = useInspectorPrefs((s) => s.foldOpen[SUGGEST_FOLD] ?? false)
+  /** 游标在哪一行里走：直达 / 定位写下的那一行 */
+  const open = drill?.kind === 'item' ? drill : null
   const listed = useMemo(() => (open ? drillIssues(shown, open) : []), [shown, open])
   const groups = useMemo(() => groupIssues(listed), [listed])
   const cursorAt = useMemo(() => cursorView(groups, cursor), [groups, cursor])
 
   /** F8 的走法：树里各支从上到下（无法核验不在里面——它们要的是人眼确认，不是逐条处理） */
-  const walk = useMemo<ProblemDrill[]>(() => {
-    if (single) return [single]
-    if (view === 'category') return categories.map((c) => ({ kind: 'category', key: c.key }))
-    return figures.flatMap<ProblemDrill>((f) =>
-      isSplit(f)
-        ? f.parts.map((p) => ({ kind: 'part', figure: f.key, key: p.key }))
-        : [{ kind: 'figure', key: f.key }],
-    )
-  }, [single, view, categories, figures])
+  const walk = useMemo<ProblemDrill[]>(
+    () => [...needsItems, ...suggestItems].map((it) => ({ kind: 'item', key: it.key })),
+    [needsItems, suggestItems],
+  )
   /**
    * 最近一次「点开的那一支还在树上」时的走法（各支的 drillKey）。那一支最后一条修好、整支从树上
    * 消失之后，F8 靠它认出相邻的那一支——否则「下一项」会回到树头 / 树尾（Codex #832）
@@ -218,15 +201,6 @@ export function ProblemPanel() {
     const ui = useUiStore.getState()
     if (ui.problemContext !== context && (ui.problemDrill || ui.problemCursor)) ui.setProblemDrill(null)
   }, [context])
-
-  // 每落下一次游标（直达 / 画布标记 / 定位 / F8），它所在的那一组若被用户折着就打开：否则游标条说「第 N 项」，
-  // aria-current 那一行却没挂出来，跳了等于没跳（Codex #832）。只在游标换的那一刻打开，之后用户照样能再折起它
-  useEffect(() => {
-    if (!cursor || !open) return
-    const key = `${drillKey(open)}|${cursor.ruleCode}`
-    setCollapsed((prev) => (prev.has(key) ? toggled(prev, key) : prev))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cursor])
 
   // 游标换了之后把那一行滚进清单的可视区（F8 走进视口外的一支、画布标记指到长树深处）。它可能要等上面那次
   // 「打开被折起的组」再渲染一轮才挂出来，所以记成待办、每轮渲染后看一眼：挂出来就滚一次、销账；只看不抢焦点
@@ -257,13 +231,9 @@ export function ProblemPanel() {
     // 会进它的快速编辑）。这一支一起盖到新现场上——人还在这一支里
     const ui = useUiStore.getState()
     const now = problemContextNow()
-    const inSingle = single && drillIssues(shown, single).some((i) => i.issueId === issue.issueId)
-    const target = inSingle ? null : drillOf(issue, view, figures)
-    if (target) ui.setProblemDrill(target, now)
-    // 多支修到只剩直接列出的一支：之前点开的那一支已经不在了，放下它，否则 `open` 仍指着它、
-    // 清单是空的、刚落下的游标下一帧就被撤掉（Codex #832）。放下点开的那一支会连游标一起清，所以在落游标之前
-    else if (ui.problemDrill) ui.setProblemDrill(null)
-    const next = cursorFor(groupIssues(drillIssues(shown, target ?? single!)), issue.issueId)
+    const target = drillOf(issue)
+    ui.setProblemDrill(target, now)
+    const next = cursorFor(groupIssues(drillIssues(shown, target)), issue.issueId)
     if (next) ui.setProblemCursor(next, now)
     else ui.setProblemCursor(null)
   }
@@ -341,44 +311,36 @@ export function ProblemPanel() {
 
   const tree: ProblemTreeCtx = {
     activeCanvasId,
-    isOpen: (d, dflt) => forcedOpen(d, drill) || (openMap.get(drillKey(d)) ?? dflt),
+    currentId: cursorAt.current?.issueId ?? null,
+    onLocate: locate,
+    expandedRest: expanded,
+    expandRest: (key) => updateDisclosure((prev) => ({ ...prev, expanded: new Set(prev.expanded).add(key) })),
+    // 「建议」的开合是跨会话的偏好（`inspectorPrefs`），其余各行的开合归现场
+    isOpen: (d, dflt) => isDisclosed(d, dflt, drill, openMap, suggestOpen),
     toggle: (d, dflt) => {
-      const now = forcedOpen(d, drill) || (openMap.get(drillKey(d)) ?? dflt)
-      updateDisclosure((prev) => ({ ...prev, opened: new Map(prev.opened).set(drillKey(d), !now) }))
+      const now = isDisclosed(d, dflt, drill, openMap, suggestOpen)
+      if (d.kind === 'tier' && d.key === 'suggest') useInspectorPrefs.getState().setFoldOpen(SUGGEST_FOLD, !now)
+      else updateDisclosure((prev) => ({ ...prev, opened: new Map(prev.opened).set(drillKey(d), !now) }))
       const ui = useUiStore.getState()
       if (now) {
-        // 收起直达 / 定位撑开的那一支：放下它（连同游标），否则它下一帧又被撑开
+        // 收起直达 / 定位撑开的那一块：放下它（连同游标），否则它下一帧又被撑开
         if (forcedOpen(d, drill)) ui.setProblemDrill(null)
-      } else if (!isHeader(d, figures)) {
-        // 展开一支 = 点名它（与卡片层「点进一张卡片」同一份状态）：F8 从这里走、教程认得出人在哪一支。
-        // 拆成子图的图头只是分组头，不点名
+      } else if (d.kind === 'item') {
+        // 展开一行 = 点名它（与「点进一行」同一份状态）：F8 从这里走、教程认得出人在哪一行
         ui.setProblemDrill(d, problemContextNow())
       }
     },
-    body: (d, depth) =>
-      groupIssues(drillIssues(shown, d)).map((g) => {
-        const key = `${drillKey(d)}|${g.ruleCode}`
-        return (
-          <GroupNode
-            key={key}
-            group={g}
-            depth={depth}
-            open={!collapsed.has(key)}
-            expanded={expanded.has(key)}
-            onToggle={() => setCollapsed((prev) => toggled(prev, key))}
-            onExpand={() => updateDisclosure((prev) => ({ ...prev, expanded: new Set(prev.expanded).add(key) }))}
-            currentId={cursorAt.current?.issueId ?? null}
-            activeCanvasId={activeCanvasId}
-            onLocate={locate}
-          />
-        )
-      }),
   }
 
+  const itemRows = (items: readonly IssueItem[], level: 'needs' | 'suggest') =>
+    items.map((it) => <IssueItemRow key={it.key} item={it} level={level} />)
+
   // 范围胶囊的两个数（审计 B55：两个数得同时看得见，用户才知道切过去会多出几条）
-  const figureCount = figureId ? issuesInScope(all, 'figure', figureId).length : 0
-  const canvasCount = issuesInScope(all, 'canvas', figureId, activeCanvasId).length
-  const documentCount = all.length
+  // 数字只计「需要处理」（附录 C §2）；建议与无法自动检查在各自的行里有自己的数
+  const needsOf = (list: readonly ValidationIssue[]) => list.filter(isNeeds).length
+  const figureCount = figureId ? needsOf(issuesInScope(all, 'figure', figureId)) : 0
+  const canvasCount = needsOf(issuesInScope(all, 'canvas', figureId, activeCanvasId))
+  const documentCount = needsOf(all)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -401,36 +363,7 @@ export function ProblemPanel() {
         <PanelMenu view={view} />
       </DrawerHeaderActions>
 
-      <JournalRow />
-
-      {/* 摘要条只在这一轮结果就绪后出现：还在检查时挂着一条计数，与下面的骨架是两句打架的话 */}
-      {ready && issues.length > 0 && (
-        <section
-          data-problem-summary
-          aria-label={pr('severityLabel')}
-          className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 px-2 py-1"
-        >
-          <div role="group" aria-label={pr('severityLabel')} className="flex flex-wrap items-center gap-1">
-            {SEVERITIES.filter((s) => counts[s] > 0).map((s) => (
-              <SeverityToggle key={s} severity={s} count={counts[s]} active={!!filter?.includes(s)} />
-            ))}
-          </div>
-          <span className="flex-1" />
-          {fixableHere.length > 0 && (
-            <Button
-              size="md"
-              variant="ghost"
-              data-problem-autofix
-              className="shrink-0 tabular-nums"
-              disabled={fixing}
-              title={pr('fixAllTip', { count: fixableHere.length })}
-              onClick={() => void runBatchFix(fixableHere)}
-            >
-              {fixing ? pr('fixing') : pr('fixAll', { count: fixableHere.length })}
-            </Button>
-          )}
-        </section>
-      )}
+      <BasisGroup blocked={basisBlocked} />
 
       {/*
         这一轮查砸了、但上一轮的结果**留着**（`ready && issues.length`）：
@@ -515,16 +448,57 @@ export function ProblemPanel() {
             <JperProblemStageNotice issues={shown} />
             <LeukosProblemScopeNotice issues={shown} />
             <NanophotonicsProblemNotice scope={scope === 'document' ? 'document' : 'active'} inTree />
-            {single ? (
-              <li data-problem-tier="actionable">
-                <ul>{tree.body(single, 0)}</ul>
+            {needs.length > 0 ? (
+              <li data-problem-tier="needs" data-problem-tier-count={needs.length}>
+                <NeedsHeader
+                  count={needs.length}
+                  fixAll={
+                    fixableHere.length > 0 ? (
+                      <button
+                        type="button"
+                        data-problem-autofix
+                        disabled={fixing}
+                        aria-label={pr('fixAll', { count: fixableHere.length })}
+                        title={pr('fixAllTip', { count: fixableHere.length })}
+                        onClick={() => void runBatchFix(fixableHere)}
+                        className="shrink-0 rounded-sm text-xs font-medium text-ink-2 outline-none transition-colors duration-fast hover:text-ink focus-visible:focus-ring disabled:opacity-40"
+                      >
+                        {fixing ? pr('fixing') : pr('fixAllShort')}
+                      </button>
+                    ) : null
+                  }
+                />
+                <TierCard>
+                  <ul>{itemRows(needsItems, 'needs')}</ul>
+                </TierCard>
               </li>
-            ) : view === 'figure' ? (
-              <FigureCards figures={figures} withHeaders={scope !== 'figure' || figures.length > 1} />
             ) : (
-              <CategoryCards categories={categories} />
+              <NeedsNone />
             )}
-            {unverifiable.length > 0 && <UnverifiableEntry issues={unverifiable} />}
+            {(suggestions.length > 0 || unverifiable.length > 0) && (
+              <li className="mt-5">
+                <TierCard>
+                  <ul>
+                    {suggestions.length > 0 && (
+                      <SummaryTierRow drill={suggestDrill} tier="suggest" title={pr('tierSuggest')} issues={suggestions}>
+                        {itemRows(suggestItems, 'suggest')}
+                      </SummaryTierRow>
+                    )}
+                    {unverifiable.length > 0 && (
+                      <SummaryTierRow
+                        drill={unverifiableDrill}
+                        tier="unverifiable"
+                        title={pr('tierUnverifiable')}
+                        issues={unverifiable}
+                      >
+                        {itemRows(unverifiableItems, 'suggest')}
+                      </SummaryTierRow>
+                    )}
+                  </ul>
+                </TierCard>
+                <TierFootnote />
+              </li>
+            )}
             <ConfirmEntry />
           </ul>
         </ProblemTreeContext.Provider>
@@ -537,37 +511,16 @@ export function ProblemPanel() {
   )
 }
 
-/**
- * 顶部一行「期刊」：问题清单按哪套规范判，就在这一行看、这一行换（与设置里同一个选择器、同一条路：写当前画布的绑定，
- * 一次提交、可撤销）。不是筛选——同一时刻只按一份规范判。固定在清单上方、不随清单滚动；任何状态（检查中 / 没问题 / 失败）下都在原位，
- * 不跟着内容出没。占位文档（恢复门没开）与被另一窗口接管的只读排版：禁用。入口关着（`journalCatalogUi()` 假）整行不出现。
- */
-function JournalRow() {
-  const { t } = useTranslation('dialogs')
-  const blocked = useDocumentStore((s) => s.restoreGate.state !== 'ready' || s.windowHold != null)
-  if (!journalCatalogUi()) return null
-  return (
-    <div data-issues-journal className="shrink-0 pl-3 pr-2 pt-1">
-      {/* 标签按文字宽：「期刊」与上一行的「问题」左对齐，下拉框的左缘落在上一行范围胶囊的左缘上 */}
-      <Row label={t('journal.title')} labelWidth="auto">
-        <JournalPicker anchor="data-issues-journal-picker" triggerClassName={fieldBoxTrigger} disabled={blocked} />
-      </Row>
-    </div>
-  )
-}
-
 /** 树的开合，连同写下它的现场（`problemContextKey`） */
 interface Disclosure {
   context: string
   opened: ReadonlyMap<string, boolean>
-  collapsed: ReadonlySet<string>
   expanded: ReadonlySet<string>
 }
 
 const freshDisclosure = (context: string): Disclosure => ({
   context,
   opened: new Map(),
-  collapsed: new Set(),
   expanded: new Set(),
 })
 
@@ -585,27 +538,31 @@ function adjacentBranch(
   return undefined
 }
 
-const toggled = (prev: ReadonlySet<string>, key: string) => {
-  const next = new Set(prev)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  return next
+const SUGGEST_FOLD = PROBLEMS_SUGGEST_FOLD
+
+/** 直达 / 定位写下的那一行强制开着；它若落在「建议」里，「建议」那一段也跟着开 */
+function forcedOpen(d: ProblemDrill, drill: ProblemDrill | null): boolean {
+  if (!drill || drill.kind !== 'item') return false
+  if (d.kind === 'item') return drillKey(d) === drillKey(drill)
+  return d.key === 'suggest' && tierOfItemKey(drill.key) === 'suggest'
 }
 
-/** 拆成子图的图头：分组头，不是一支 */
-const isHeader = (d: ProblemDrill, figures: readonly FigureBucket[]) =>
-  d.kind === 'figure' && figures.some((f) => f.key === d.key && isSplit(f))
-
-/** 直达 / 定位写下的那一支（与它的图头）强制开着 */
-function forcedOpen(d: ProblemDrill, drill: ProblemDrill | null): boolean {
-  if (!drill) return false
-  if (drillKey(d) === drillKey(drill)) return true
-  return d.kind === 'figure' && drill.kind === 'part' && d.key === drill.figure
+/** 一块此刻是不是展开着：强制开着 > 「建议」的偏好 > 现场里用户的开合 > 默认 */
+function isDisclosed(
+  d: ProblemDrill,
+  dflt: boolean,
+  drill: ProblemDrill | null,
+  openMap: ReadonlyMap<string, boolean>,
+  suggestOpen: boolean,
+): boolean {
+  if (forcedOpen(d, drill)) return true
+  if (d.kind === 'tier' && d.key === 'suggest') return suggestOpen
+  return openMap.get(drillKey(d)) ?? dflt
 }
 
 /** 方向键漫游的落点：每一行的主按钮（分桶的展开钮、组头、对象行、「显示其余」） */
 const ROAM_TARGETS =
-  '[data-problem-card] > button:first-child, [data-issue-group-toggle], [data-issue-row], [data-issue-show-rest]'
+  '[data-problem-card] > button:first-child, [data-issue-row], [data-issue-show-rest]'
 
 /** 指示物晚一点再出：防抖 250ms 的一轮常常一闪就过，那一闪不该变成一道闪烁的 shimmer */
 function useDelayed(on: boolean, ms: number): boolean {
@@ -754,33 +711,6 @@ function PanelMenu({ view }: { view: ProblemView }) {
 
 /* ------------------------------- 摘要条 ----------------------------------- */
 
-/**
- * 等级开关：圆点 + 数，可切换（aria-pressed）。与导出对话框的检查摘要同一个小组件（`ui/CountChip`）：
- * 底与数字一律中性，颜色只在 6px 圆点上（要改 = danger、留意 = warn，其余灰）；等级名在可达名里。
- */
-function SeverityToggle({ severity, count, active }: { severity: Severity; count: number; active: boolean }) {
-  const label = severityLabel(severity)
-  const toggle = () => {
-    const cur = useUiStore.getState().problemFilter ?? []
-    const next = cur.includes(severity) ? cur.filter((s) => s !== severity) : [...cur, severity]
-    useUiStore.getState().setProblemFilter(next.length ? next : null)
-  }
-  return (
-    <Tip label={pr('filterAria', { label, count })} side="bottom">
-      <CountChip
-        onClick={toggle}
-        data-problem-severity={severity}
-        pressed={active}
-        aria-label={pr('filterAria', { label, count })}
-        tone={severity === 'error' ? 'danger' : severity === 'warn' ? 'warn' : 'quiet'}
-        count={count}
-        label={label}
-        hideLabel
-        size="sm"
-      />
-    </Tip>
-  )
-}
 
 /* --------------------------------- 状态 ----------------------------------- */
 
