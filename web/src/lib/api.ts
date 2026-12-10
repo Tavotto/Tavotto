@@ -3728,6 +3728,11 @@ export interface ManifestElement {
    * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
    */
   palette_body?: boolean
+  /**
+   * `true` = 小提琴的伴随线组（matplotlib `violinplot` 的须 / 帽 / 均值 / 中位数，`linecoll`）：原色与同 axes 里某类主体相同时，
+   * 配色让它跟着那一类一起改。缺席 = 不是。产生者 `engine/seriesrole.palette_body_part`。
+   */
+  palette_body_part?: boolean
 }
 
 export interface LegendStyleMismatch {

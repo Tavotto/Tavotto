@@ -31,6 +31,11 @@ export interface SeriesRef {
    * 缺席 = 不是主体（系列）。
    */
   bodyClass?: string
+  /**
+   * 跟着主体一起改的格子（伴随线组、原色相同的装饰线、图例色块）才有：它们的脚本原色（小写）。
+   * 不占自己的槽，取同一张图里原色相同的那一类主体的槽。
+   */
+  followClass?: string
 }
 
 /** 给界面看的一组 */
@@ -80,11 +85,76 @@ function paletteTarget(el: ManifestElement): { prop: string; body: boolean } | n
   return { prop, body: false }
 }
 
-/** 主体的原色：脚本原来的填充色（有 override 时取 `value_original`），小写 */
-function bodyClassOf(el: ManifestElement): string {
-  const f = el.editable.find((x) => x.prop === BODY_PROP)
+/** 一个颜色字段的脚本原色（有 override 时取 `value_original`），小写；不是字符串的不当作颜色 */
+function originalColor(el: ManifestElement, prop: string): string | null {
+  const f = el.editable.find((x) => x.prop === prop)
   const v = f?.value_original ?? f?.value
-  return typeof v === 'string' ? v.toLowerCase() : JSON.stringify(v ?? null)
+  return typeof v === 'string' ? v.toLowerCase() : null
+}
+
+const axesOf = (gid: string): string => gid.split('.')[0]
+
+type PanelRef = Omit<SeriesRef, 'panelId'>
+
+/**
+ * 一张面板里参与配色的格子，以及这张图有没有因为「图例对不上」而放弃给主体上色（`blocked`）。
+ *
+ * 主体按脚本原色分类；跟着主体一起改的还有三种（`followClass` = 它们的原色，必须与**同一个 axes** 里某一类主体的原色相同）：
+ * 小提琴的伴随线组（`palette_body_part`）、装饰线（`palette_series === false`，原色相同才跟）、图例色块（`handle_color`）。
+ * 原色不同的（seaborn 的深灰内箱）保持不动。
+ *
+ * 安全做法（科研图里图例与图里颜色对不上就是错图）：一个 axes 里有两类以上的主体、也有图例项，却没有任何一个图例色块
+ * 与哪一类主体同色（关联不上）时，这个 axes 的主体不改色，面板记 `blocked`。
+ */
+function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
+  const bodiesByAxes = new Map<string, Set<string>>()
+  const legendByAxes = new Map<string, ManifestElement[]>()
+  for (const el of manifest.elements) {
+    if (paletteTarget(el)?.body) {
+      const set = bodiesByAxes.get(axesOf(el.gid)) ?? new Set<string>()
+      set.add(originalColor(el, BODY_PROP) ?? JSON.stringify(null))
+      bodiesByAxes.set(axesOf(el.gid), set)
+    } else if (el.role === 'legend_text' && el.legend_entry) {
+      const list = legendByAxes.get(axesOf(el.gid)) ?? []
+      list.push(el)
+      legendByAxes.set(axesOf(el.gid), list)
+    }
+  }
+  const blockedAxes = new Set<string>()
+  for (const [ax, classes] of bodiesByAxes) {
+    const entries = legendByAxes.get(ax) ?? []
+    const matched = entries.some((e) => {
+      const c = originalColor(e, 'handle_color')
+      return c !== null && classes.has(c)
+    })
+    if (classes.size >= 2 && entries.length > 0 && !matched) blockedAxes.add(ax)
+  }
+  const classesOf = (ax: string): Set<string> | undefined => (blockedAxes.has(ax) ? undefined : bodiesByAxes.get(ax))
+
+  const refs: PanelRef[] = []
+  for (const el of manifest.elements) {
+    const target = paletteTarget(el)
+    if (!target || (target.body && blockedAxes.has(axesOf(el.gid)))) continue
+    refs.push({
+      gid: el.gid,
+      role: el.role,
+      prop: target.prop,
+      ...(target.body ? { bodyClass: originalColor(el, BODY_PROP) ?? JSON.stringify(null) } : {}),
+      ...(el.identity ? { identity: el.identity } : {}),
+      name: labelOf(el),
+    })
+  }
+  for (const el of manifest.elements) {
+    let prop: string | null = null
+    if (el.role === 'linecoll' && el.palette_body_part === true) prop = 'color'
+    else if (el.role === 'line' && el.palette_series === false) prop = 'color'
+    else if (el.role === 'legend_text' && el.legend_entry) prop = 'handle_color'
+    if (!prop || !el.editable.some((f) => f.prop === prop)) continue
+    const color = originalColor(el, prop)
+    if (color === null || !classesOf(axesOf(el.gid))?.has(color)) continue
+    refs.push({ gid: el.gid, role: el.role, prop, followClass: color, name: '' })
+  }
+  return { refs, blocked: blockedAxes.size > 0 }
 }
 
 /** 按面板顺序、面板内按 manifest 顺序，列出所有参与配色的系列 */
@@ -96,26 +166,15 @@ export function collectSeries(
   for (const panel of panels) {
     const manifest = manifestOf(panel)
     if (!manifest) continue
-    for (const el of manifest.elements) {
-      const target = paletteTarget(el)
-      if (!target) continue
-      out.push({
-        panelId: panel.id,
-        gid: el.gid,
-        role: el.role,
-        prop: target.prop,
-        ...(target.body ? { bodyClass: bodyClassOf(el) } : {}),
-        ...(el.identity ? { identity: el.identity } : {}),
-        name: labelOf(el),
-      })
-    }
+    for (const r of panelRefs(manifest).refs) out.push({ panelId: panel.id, ...r })
   }
   return out
 }
 
 /**
- * 「认不出数据系列」的面板：有数据型的面没人认领（`palette_unclaimed > 0`，小提琴主体之类），而剔掉装饰线之后
- * 一条系列也不剩——这些面板整张不上色（`collectSeries` 已经把装饰线剔了，所以它们自然没有任何一格被写），界面据此说明。
+ * 「认不出数据系列」的面板：剔掉装饰线之后一条系列 / 主体也不剩，而这张图有数据型的面没人认领
+ * （`palette_unclaimed > 0`：半小提琴、面积图、`fill_between` 的带），或主体因为图例对不上而放弃上色（`blocked`）——
+ * 这些面板整张不上色（`collectSeries` 本来就没有给它们任何一格），界面据此说明。
  */
 export function unidentifiedPanelIds(
   panels: readonly PanelObject[],
@@ -124,8 +183,10 @@ export function unidentifiedPanelIds(
   const out: string[] = []
   for (const panel of panels) {
     const manifest = manifestOf(panel)
-    if (!manifest || !(manifest.palette_unclaimed && manifest.palette_unclaimed > 0)) continue
-    if (!manifest.elements.some((el) => paletteTarget(el) !== null)) out.push(panel.id)
+    if (!manifest) continue
+    const { refs, blocked } = panelRefs(manifest)
+    const unclaimed = !!manifest.palette_unclaimed && manifest.palette_unclaimed > 0
+    if ((unclaimed || blocked) && !refs.some((r) => r.followClass === undefined)) out.push(panel.id)
   }
   return out
 }
@@ -243,17 +304,31 @@ export function assignUnlabeledSlots(groups: readonly ColorGroup[], unlabeled: r
   const next = new Map<string, number>()
   // 主体：同一张图里原色相同的是一类，共用一个槽（ADR 0210 修订 2026-12-10）
   const bodySlot = new Map<string, number>()
-  return unlabeled.map((series) => {
-    const bodyKey = series.bodyClass !== undefined ? `${series.panelId}\u0000${series.bodyClass}` : null
+  const classKey = (panelId: string, cls: string) => `${panelId}\u0000${cls}`
+  const own: UnlabeledSlot[] = []
+  for (const series of unlabeled) {
+    if (series.followClass !== undefined) continue
+    const bodyKey = series.bodyClass !== undefined ? classKey(series.panelId, series.bodyClass) : null
     const known = bodyKey !== null ? bodySlot.get(bodyKey) : undefined
-    if (known !== undefined) return { series, slot: known }
+    if (known !== undefined) {
+      own.push({ series, slot: known })
+      continue
+    }
     const taken = used.get(series.panelId)
     let n = next.get(series.panelId) ?? 0
     while (taken?.has(n)) n += 1
     next.set(series.panelId, n + 1)
     if (bodyKey !== null) bodySlot.set(bodyKey, n)
-    return { series, slot: n }
-  })
+    own.push({ series, slot: n })
+  }
+  // 跟随的格子取它那一类主体的槽（找不到那一类就不写：`collectSeries` 已保证同一个 axes 里有）
+  const followers: UnlabeledSlot[] = []
+  for (const series of unlabeled) {
+    if (series.followClass === undefined) continue
+    const slot = bodySlot.get(classKey(series.panelId, series.followClass))
+    if (slot !== undefined) followers.push({ series, slot })
+  }
+  return [...own, ...followers]
 }
 
 /** 色觉判定与方案排序要看的槽：各组的槽，加上没有图例名的系列用到而组里没有的数字槽 */

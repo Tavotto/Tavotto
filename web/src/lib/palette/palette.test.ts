@@ -288,6 +288,89 @@ describe('主体按原色分类取色（ADR 0210 修订 2026-12-10）', () => {
     expect(unidentifiedPanelIds([p], () => m)).toEqual([])
   })
 
+  const coll = (gid: string, color: string, part = true): ManifestElement =>
+    ({
+      gid,
+      role: 'linecoll',
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      ...(part ? { palette_body_part: true } : {}),
+      editable: [{ prop: 'color', type: 'color', value: color }],
+    }) as unknown as ManifestElement
+  const legendEntry = (gid: string, color: string): ManifestElement =>
+    ({
+      gid,
+      role: 'legend_text',
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      legend_entry: { index: 0 },
+      editable: [
+        { prop: 'text', type: 'text', value: 'x' },
+        { prop: 'handle_color', type: 'color', value: color },
+      ],
+    }) as unknown as ManifestElement
+
+  it('伴随线组与装饰线：原色与同一个 axes 里某类主体相同就跟着改，不同的保持不动', () => {
+    const m = manifestOf([
+      body('axes_0.fill_0', '#1f77b4'),
+      body('axes_0.fill_1', '#ff7f0e'),
+      coll('axes_0.linecoll_2', '#1f77b4'), // matplotlib violinplot 的 cbars：与第一类同色
+      coll('axes_0.linecoll_3', '#ff7f0e'),
+      coll('axes_0.linecoll_4', '#404040'), // 原色不同：不动
+      { ...series('axes_0.lines_0', null), palette_series: false, editable: [{ prop: 'color', type: 'color', value: '#ff7f0e' }] } as ManifestElement, // 同色装饰线跟
+      { ...series('axes_0.lines_1', null), palette_series: false, editable: [{ prop: 'color', type: 'color', value: '#404040' }] } as ManifestElement, // 深灰内箱：不动
+      coll('axes_1.linecoll_0', '#1f77b4'), // 别的 axes 里没有这类主体：不跟
+    ])
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([panel('A')], () => m))
+    const got = assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => [u.series.gid, u.slot])
+    expect(got).toEqual([
+      ['axes_0.fill_0', 0],
+      ['axes_0.fill_1', 1],
+      ['axes_0.linecoll_2', 0],
+      ['axes_0.linecoll_3', 1],
+      ['axes_0.lines_0', 1],
+    ])
+  })
+
+  it('图例色块（handle_color）与主体同原色：跟着同槽改', () => {
+    const m = manifestOf([
+      body('axes_0.fill_0', '#3274a1'),
+      body('axes_0.fill_1', '#e1812c'),
+      legendEntry('axes_0.legend.texts_0', '#3274a1'),
+      legendEntry('axes_0.legend.texts_1', '#e1812c'),
+    ])
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([panel('A')], () => m))
+    const got = assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => [u.series.gid, u.series.prop, u.slot])
+    expect(got).toEqual([
+      ['axes_0.fill_0', 'facecolor', 0],
+      ['axes_0.fill_1', 'facecolor', 1],
+      ['axes_0.legend.texts_0', 'handle_color', 0],
+      ['axes_0.legend.texts_1', 'handle_color', 1],
+    ])
+  })
+
+  it('图例关联不上（两类以上主体、有图例项、没有一个色块同色）：这个 axes 的主体不改色，并计入「认不出」', () => {
+    const m = {
+      ...manifestOf([
+        body('axes_0.fill_0', '#3274a1'),
+        body('axes_0.fill_1', '#e1812c'),
+        legendEntry('axes_0.legend.texts_0', '#123456'),
+      ]),
+      palette_unclaimed: 0,
+    } as Manifest
+    expect(collectSeries([panel('A')], () => m)).toEqual([])
+    expect(unidentifiedPanelIds([panel('A')], () => m)).toEqual(['A'])
+  })
+
+  it('只有一类主体、或没有图例：不受图例影响，照常上色', () => {
+    const one = manifestOf([body('axes_0.fill_0', '#3274a1'), legendEntry('axes_0.legend.texts_0', '#123456')])
+    expect(collectSeries([panel('A')], () => one).map((s) => s.gid)).toEqual(['axes_0.fill_0'])
+    const noLegend = manifestOf([body('axes_0.fill_0', '#3274a1'), body('axes_0.fill_1', '#e1812c')])
+    expect(collectSeries([panel('A')], () => noLegend)).toHaveLength(2)
+  })
+
   it('旧后端（没有 palette_body）：小提琴仍然一格都不写，并算「认不出」', () => {
     const m = violinManifest()
     expect(collectSeries([panel('V')], () => m)).toEqual([])

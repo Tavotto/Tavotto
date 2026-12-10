@@ -37,7 +37,7 @@ def violins(ax, colors):
 
 
 def main():
-    fig, axs = plt.subplots(2, 4, figsize=(11, 5))
+    fig, axs = plt.subplots(3, 4, figsize=(11, 7))
     a = axs.ravel()
     a[0].set_title("violin hue")  # 两种原色交替：4 个主体
     violins(a[0], ["#4c72b0", "#dd8452", "#4c72b0", "#dd8452"])
@@ -61,6 +61,12 @@ def main():
     a[6].fill_betweenx(ys, 0, h)
     a[7].set_title("bar patch")  # 普通矩形 + 一条同宽的线：容器之外的单个矩形不是箱
     a[7].bar([0, 1, 2], [1, 2, 3])
+    a[8].set_title("violinplot")  # matplotlib 的 violinplot：主体 + cbars / cmins / cmaxes / cmeans 四组伴随线
+    a[8].violinplot([np.arange(20) + 3 * i for i in range(3)], showmeans=True)
+    a[9].set_title("stray lines")  # 小提琴旁边自己画的参考线：线段中点不在任何一把的对称轴上，不是伴随线
+    violins(a[9], ["#4c72b0", "#4c72b0"])
+    a[9].vlines([0.5], -1, 1, color="#4c72b0")
+    a[9].hlines([0.3], 0.2, 2.9, color="#4c72b0")
     fig.savefig("Fig.pdf")
 
 
@@ -157,6 +163,26 @@ def test_half_violins_are_not_bodies(mpl):
 @needs_worker
 def test_bars_are_never_bodies(mpl):
     assert not any(_bodies(mpl, 7, "patch"))
+
+
+def _parts(man, axes_i):
+    pre = f"axes_{axes_i}."
+    return [
+        e.get("palette_body_part", False)
+        for e in man["elements"]
+        if e["gid"].startswith(pre) and e["role"] == "linecoll"
+    ]
+
+
+@needs_worker
+def test_matplotlib_violinplot_companion_line_collections_are_parts(mpl):
+    assert _bodies(mpl, 8, "fill") == [True] * 3
+    assert _parts(mpl, 8) == [True] * 4  # cbars / cmins / cmaxes / cmeans
+
+
+@needs_worker
+def test_stray_reference_lines_are_not_parts(mpl):
+    assert _parts(mpl, 9) == [False, False]
 
 
 @needs_worker

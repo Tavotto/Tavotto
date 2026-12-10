@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.collections import PolyCollection
+from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer, ErrorbarContainer, StemContainer
 from matplotlib.lines import Line2D
@@ -229,18 +229,23 @@ def _line_along(ax, d: int, c: float, tol: float, skip: frozenset[int]) -> bool:
     return False
 
 
-def _fill_is_body(coll, ax, decor: frozenset[int]) -> bool:
+def _fill_body_geom(coll, ax, decor: frozenset[int]) -> tuple[int, float, float, float] | None:
+    """小提琴的面的几何 (对称轴所在维 d, 对称轴位置 c, 另一维的下沿, 上沿)；不是主体返回 None。"""
     if not _is_unclaimed_fill(coll) or not _has_visible_face(coll):
-        return False
+        return None
     paths = coll.get_paths()
     if len(paths) != 1:
-        return False
+        return None
     verts = np.asarray(paths[0].vertices, dtype=float)
     d = _mirror_axis(verts)
     if d is None:
-        return False
+        return None
     lo, hi = float(verts[:, d].min()), float(verts[:, d].max())
-    return not _line_along(ax, d, (lo + hi) / 2, 1e-6 * (hi - lo), decor)
+    c = (lo + hi) / 2
+    if _line_along(ax, d, c, 1e-6 * (hi - lo), decor):
+        return None
+    o = 1 - d
+    return d, c, float(verts[:, o].min()), float(verts[:, o].max())
 
 
 def _patch_extent(p, ax):
@@ -286,14 +291,20 @@ def _median_spans(box, lines) -> bool:
     return False
 
 
-def body_ids(ax, decor: frozenset[int]) -> frozenset[int]:
-    """这个 axes 上的主体（`id(artist)`）：小提琴的面（`fill`）与箱线的箱体（`patch`）。3D 轴一律没有。"""
+def body_ids(
+    ax, decor: frozenset[int]
+) -> tuple[frozenset[int], list[tuple[int, float, float, float]]]:
+    """这个 axes 上的主体（`id(artist)`）：小提琴的面（`fill`）与箱线的箱体（`patch`）；另给小提琴的面的几何（找它的伴随线用）。3D 轴一律没有。"""
     if hasattr(ax, "get_zlim"):
-        return frozenset()
+        return frozenset(), []
     out: set[int] = set()
+    geoms: list[tuple[int, float, float, float]] = []
     for coll in ax.collections:
-        if isinstance(coll, PolyCollection) and _fill_is_body(coll, ax, decor):
-            out.add(id(coll))
+        if isinstance(coll, PolyCollection):
+            g = _fill_body_geom(coll, ax, decor)
+            if g is not None:
+                out.add(id(coll))
+                geoms.append(g)
     decor_lines = [ln for ln in ax.lines if id(ln) in decor]
     if decor_lines:
         bar_ids = {
@@ -309,11 +320,45 @@ def body_ids(ax, decor: frozenset[int]) -> frozenset[int]:
             box = _patch_extent(p, ax)
             if box is not None and _median_spans(box, decor_lines):
                 out.add(id(p))
+    return frozenset(out), geoms
+
+
+def body_part_ids(ax, geoms: list[tuple[int, float, float, float]]) -> frozenset[int]:
+    """小提琴的伴随线组（`LineCollection`）：matplotlib `violinplot` 的 cbars / cmins / cmaxes / cmeans / cmedians。
+
+    判据：无名、数据坐标，且**每一条线段**都以某个小提琴的对称轴为中心（线段中点落在那条轴上），
+    两端都在这把小提琴的范围内。围着别处画的 `hlines` / `vlines` 过不了这一关。
+    """
+    if not geoms:
+        return frozenset()
+    out: set[int] = set()
+    for coll in ax.collections:
+        if not isinstance(coll, LineCollection) or _is_named(coll) or not _data_transform(coll, ax):
+            continue
+        segs = coll.get_segments()
+        if not segs:
+            continue
+        ok = True
+        for seg in segs:
+            seg = np.asarray(seg, dtype=float)
+            if seg.shape != (2, 2) or not np.all(np.isfinite(seg)):
+                ok = False
+                break
+            ok = any(
+                abs(float(seg[:, d].mean()) - c) <= 1e-6 * max(1.0, abs(c))
+                and float(seg[:, 1 - d].min()) >= lo - 1e-6 * max(1.0, hi - lo)
+                and float(seg[:, 1 - d].max()) <= hi + 1e-6 * max(1.0, hi - lo)
+                for d, c, lo, hi in geoms
+            )
+            if not ok:
+                break
+        if ok:
+            out.add(id(coll))
     return frozenset(out)
 
 
-#: 一个 axes 的事实：(装饰线 id, 主体 id)
-AxesFacts = tuple[frozenset[int], frozenset[int]]
+#: 一个 axes 的事实：(装饰线 id, 主体 id, 主体的伴随线组 id)
+AxesFacts = tuple[frozenset[int], frozenset[int], frozenset[int]]
 
 
 def _facts(ax, cache: dict[int, AxesFacts]) -> AxesFacts:
@@ -321,9 +366,10 @@ def _facts(ax, cache: dict[int, AxesFacts]) -> AxesFacts:
     if facts is None:
         try:
             decor = decorative_line_ids(ax)
-            facts = (decor, body_ids(ax, decor))
+            bodies, geoms = body_ids(ax, decor)
+            facts = (decor, bodies, body_part_ids(ax, geoms))
         except Exception:  # noqa: BLE001 — 事实只是提示：判不了就当系列、没有主体，绝不拖垮 manifest
-            facts = (frozenset(), frozenset())
+            facts = (frozenset(), frozenset(), frozenset())
         cache[id(ax)] = facts
     return facts
 
@@ -336,6 +382,14 @@ def palette_series(artist, cache: dict[int, AxesFacts]) -> bool:
     if ax is None:
         return True
     return id(artist) not in _facts(ax, cache)[0]
+
+
+def palette_body_part(artist, cache: dict[int, AxesFacts]) -> bool:
+    """这条线组是不是小提琴的伴随线（须 / 帽 / 均值 / 中位数）：配色让它跟着主体一起改（原色与主体相同时）。"""
+    ax = getattr(artist, "axes", None)
+    if ax is None:
+        return False
+    return id(artist) in _facts(ax, cache)[2]
 
 
 def palette_body(artist, cache: dict[int, AxesFacts]) -> bool:

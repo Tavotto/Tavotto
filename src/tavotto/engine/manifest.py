@@ -6278,6 +6278,9 @@ def _measure_manifest(
         # 主体（小提琴的面 / 箱线的箱体）：配色按脚本原来的填充色分类上色（第二期）；只写 True，缺席 = 不是主体
         if el["role"] in ("fill", "patch") and seriesrole.palette_body(artist, series_role_cache):
             entry["palette_body"] = True
+        # 小提琴的伴随线组（matplotlib `violinplot` 的须 / 帽 / 均值 / 中位数）：原色与主体相同时配色让它跟着主体改
+        if el["role"] == "linecoll" and seriesrole.palette_body_part(artist, series_role_cache):
+            entry["palette_body_part"] = True
         if host_box is not None:
             # 框里的文字自己不可拖（落位归打包器）：按住它拖起来时，前端改拖的是这个外框
             # （`inFigureMoveOf` 认 `drag_host`；点一下仍是选中这段字）
