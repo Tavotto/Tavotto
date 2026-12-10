@@ -140,10 +140,10 @@ export function DirBrowser({
   const nameProblem = mode === 'create' ? checkProjectName(name) : null
   const createDisabled = mode === 'create' && nameProblem !== null
   const target = state?.is_roots ? '' : (state?.path ?? '')
-  const typed = pathText.trim()
   /** 确认选的是**地址栏里写的**那个目录：改了路径没按回车就点确认时，先走过去，到了才选；走不到就留在框里报错 */
   const confirm = async () => {
     if (!target) return
+    const typed = pathText.trim()
     let dir = target
     if (typed && typed !== target) {
       editingPath.current = false
