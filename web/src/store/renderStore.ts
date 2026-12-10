@@ -380,6 +380,8 @@ export interface RenderState {
    */
   building: Record<string, BuildingInfo>
   noteBuilding: (fileId: string, info: BuildingInfo | null) => void
+  /** 响应落定的兜底：这个文件没有变体还在渲染 / 在途时撤掉文件级「构建中」（SSE 终局事件丢了也不会一直挂着） */
+  settleBuilding: (fileId: string) => void
   /** 渲染并取回 SVG（与 manifest 同一响应）；同键渲染中重复调用只保留最后一次待办。
    *  `policy` 只进诊断事件，**不影响任何渲染行为**——它是「这次是定稿还是防抖」
    *  的说明，缺省按 immediate 记。
@@ -739,6 +741,13 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       } } }
     }),
 
+  settleBuilding: (fileId) => {
+    const live = Object.entries(get().byKey).some(
+      ([key, r]) => r.fileId === fileId && (r.status === 'rendering' || inflight.get(key)?.busy === true),
+    )
+    if (!live) get().noteBuilding(fileId, null)
+  },
+
   render: async (fileId, patches, previewDpi, policy, epoch, artifactValidation, purpose = 'foreground', chart, chartSource, figureOrigin, renderProfile) => {
     // 排渲染时的项目已经不是当前项目：连请求都不发（发出去 pj 是新项目的，
     // 渲染的却是旧项目的 fileId 与 patches）
@@ -1094,7 +1103,14 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       // 这个变体落定了（busy 已松开）：若这个文件已没有变体还坏着 / 还在渲染，撤掉它先前那条
       // 「无法渲染」。**必须在松手之后**问：busy 还是 true 时本变体自己就被算成「在途」，而 SSE 的
       // render.done 可能早于响应到达、那一次也撤不掉——这里就是最后一次机会（Codex #710 第四轮）
-      if (epochAtStart === projectEpoch) settleRenderFailureToast(projectAtStart, fileId)
+      if (epochAtStart === projectEpoch) {
+        settleRenderFailureToast(projectAtStart, fileId)
+        // 文件级「构建中」只靠 SSE 的 render.done / render.failed 撤是单通道：事件流被代理 / 安全软件缓冲、
+        // 断线重连、队列满丢事件时，响应早已回来，画布角标还挂着「首次构建中…」。SSE 是加速器不是唯一通道——
+        // 这个文件没有变体还在渲染时，响应落定这一刻也撤一次（与上面 settle 同一个「无在途」判据；
+        // 撤的是文件级提示，后到的 render.done 再撤是空操作）
+        get().settleBuilding(fileId)
+      }
     }
   },
 
