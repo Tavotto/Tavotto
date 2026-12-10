@@ -1871,7 +1871,6 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
       return <SendReportButton variant={variant} size="md" label={pt('scriptError.sendReport')} />
     }
     const copiedHere = slot.kind === 'copy_fix' && scriptError?.copied
-    const aiSecondary = slot.kind === 'ai_fix' && variant === 'secondary'
     // 底栏一行放不下四项（技术详情 + 重新运行 + 次按钮 + 主按钮）：次按钮在场时「重新运行」只留图标（文字给读屏，悬停有提示），不换行也不撑宽卡片
     const iconOnly = slot.kind === 'action' && variant === 'ghost' && view.secondary !== null
     const label = copiedHere ? pt('scriptError.copiedFix') : primaryLabel(slot, workdir)
@@ -1881,7 +1880,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         size="md"
         data-prep-alt={primaryId(slot)}
         title={iconOnly ? label : undefined}
-        className={cn(variant === 'ghost' && 'text-ink-2', aiSecondary && 'text-accent inset-ring inset-ring-accent hover:bg-accent-subtle')}
+        className={cn(variant === 'ghost' && 'text-ink-2')}
         loading={slot.kind === 'ai_fix' && fixBusy}
         disabled={pending}
         onClick={() => void runSlot(slot)}
