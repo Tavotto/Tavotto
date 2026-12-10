@@ -134,9 +134,9 @@ test.describe('正常环境（有中文回退链）', () => {
     await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
     await shot(page, 'normal-after-exit')
-    // ⌘Z 一步回原件：原件仍是 Type 3，角标与「用脚本重画」回来（画布此刻显示的就是原件）
+    // ⌘Z 一步回原件：原件仍是 Type 3，角标与「重新生成」回来（画布此刻显示的就是原件）
     await page.keyboard.press('ControlOrMeta+z')
-    await expect(page.locator('[data-panel-badge]')).toContainText('原件字体不兼容', { timeout: 30_000 })
+    await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(1)
     console.log('[2a] normal after undo display', JSON.stringify(await displaySource(page)))
     await shot(page, 'normal-undone')

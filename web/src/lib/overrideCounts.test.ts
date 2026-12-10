@@ -28,7 +28,7 @@ describe('overrideCounts：恢复动作的对象与数量', () => {
   })
 })
 
-describe('「用脚本重画」那条记号不算用户改的', () => {
+describe('「重新生成」那条记号不算用户改的', () => {
   const redraw = { gid: 'figure', prop: 'frame', value: 'savefig' }
   const edit = { gid: 'axes_0.legend', prop: 'fontsize', value: 9 }
   it('整张图的数不数它；单独一条时是 0', () => {

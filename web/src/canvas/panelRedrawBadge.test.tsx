@@ -1,5 +1,5 @@
 /**
- * 画布角标「位图原件 · 用脚本重画」（T-005）：单选一张有脚本、没动过的位图原件时才出；
+ * 画布角标「位图原件 · 重新生成」（T-005）：单选一张有脚本、没动过的位图原件时才出；
  * 按钮交给 `redrawWithScript`（点了才跑脚本，打开项目 / 渲染画布都不跑）。
  */
 import { act } from 'react'
@@ -60,7 +60,7 @@ const select = (...ids: string[]) => act(() => useSelectionStore.getState().set(
 const button = () => host.querySelector<HTMLButtonElement>('[data-badge-redraw]')
 
 describe('位图原件角标', () => {
-  it('没选中不说；单选时说「位图原件」并给「用脚本重画」', () => {
+  it('没选中不说；单选时说「位图原件」并给「重新生成」', () => {
     show(png())
     expect(button()).toBeNull()
     select('p1')
@@ -145,7 +145,7 @@ describe('PDF 原件角标（Type 3 / 缺字）', () => {
     expect(button()).toBeNull()
   })
 
-  it('画布此刻显示的是引擎产物（脚本被标记为已变更）：不再说「原件字体不兼容」（体验报告 v3.1 2A）', async () => {
+  it('画布此刻显示的是引擎产物（脚本被标记为已变更）：不再说「原文件使用 Type 3 字体」（体验报告 v3.1 2A）', async () => {
     const key = renderKey('plot.pdf', [])
     useRenderStore.setState({
       byKey: { [key]: { fileId: 'plot.pdf', rev: 1, manifest: { size_mm: [80, 60], elements: [] }, svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', status: 'ready', error: null, stale: false, lastPatches: '[]', wantPatches: '[]', warnings: [], timings: {}, code: '', module: '', traceback: '', previewDpi: null } },
