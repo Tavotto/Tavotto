@@ -26,8 +26,8 @@ import { isSubLabel } from '@/lib/stylePresets'
 import { nearAnyPanel, placeSubLabels } from '@/lib/subLabelPlacement'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
-import { bindingFor, builtinEntryById, resolveDocumentSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
-import { DEFAULT_PROFILE_ID } from '@/lib/profile'
+import { bindingFor, builtinEntryById, resolveStyleSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
+import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { placePanelInPage } from '@/lib/panelPlacement'
@@ -415,13 +415,13 @@ export function makeSubLabel(index: number, x: number, y: number, binding: Docum
 }
 
 /**
- * 子图标签的字体族取舍：当前规范（`resolveDocumentSpec`，与预检同一份）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
+ * 子图标签的字体族取舍：当前规范（`resolveStyleSpec`，样式默认；没绑规范时预检按「通用可读性」查，不限定字体族，两边都放行）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
  * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
- * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveDocumentSpec` 退到内置清单，与预检一致。
+ * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveStyleSpec` 退到内置清单，与预检一致。
  */
 function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 'sans-serif' } {
   const ps = useProfileStore.getState()
-  const fam = resolveDocumentSpec(binding, toCatalog(ps.specs)).profile.font_family
+  const fam = resolveStyleSpec(binding, toCatalog(ps.specs)).profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
   if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}
@@ -1370,7 +1370,7 @@ export function clearJournal(): void {
   const p = doc().profile
   if (!p?.journalRef) return
   const prev = p.journalPrev
-  const fallback = builtinEntryById(DEFAULT_PROFILE_ID)
+  const fallback = builtinEntryById(CHECK_PROFILE_ID)
   commit(hist('clearJournal'), (d) => {
     if (prev?.profile) d.profile = structuredClone(prev.profile)
     else if (fallback) d.profile = bindingFor(fallback)

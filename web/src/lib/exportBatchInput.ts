@@ -3,7 +3,7 @@
  *
  * 为什么是个独立函数：单张导出的输入由对话框渲染时的 memo 链算（`ExportDialog` 里 `target` → `availability` →
  * `resolved` → `original` → `summary` → `buildRequestInput`），那条链只能「摆到一张图、等一次渲染」，对一批图没法在
- * 同一时刻算完。这里把**同一条链**按同一批库函数（`findExportPanel` / `originalAvailability` / `resolveDocumentSpec` /
+ * 同一时刻算完。这里把**同一条链**按同一批库函数（`findExportPanel` / `originalAvailability` / `resolveCheckSpec` /
  * `originalValidationFor` / `summaryFor` / `buildProofPayload`）写成一次同步调用——调用方对整批图在**同一个同步块**里
  * 连着调它（中间没有任何 await / then / 定时器），所以整批读的是同一个时刻的 store，等价于快照；
  * 与单张导出的一致性由 `ExportDialog.test.tsx` 的「批的请求体 == 单张导出的请求体」钉着。
@@ -23,8 +23,8 @@ import type { ExportableFigure } from '@/lib/exportFigures'
 import { findExportPanel } from '@/lib/exportFigures'
 import { copiesSourceVerbatim, type ExportRoute } from '@/lib/exportRoute'
 import { buildProofPayload } from '@/lib/preflight'
-import { DEFAULT_PROFILE_ID } from '@/lib/profile'
-import { resolveDocumentSpec, type SpecCatalogEntry } from '@/lib/specBinding'
+import { CHECK_PROFILE_ID } from '@/lib/profile'
+import { resolveCheckSpec, type SpecCatalogEntry } from '@/lib/specBinding'
 import { exportContextIssues, exportContextRaw, rawIssuesForObject, summaryFor } from '@/lib/validation'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -69,12 +69,12 @@ export function buildBatchInput(
 
   const checkCanvasId = target ? target.canvasId : activeCanvasId
   const checkOnActive = checkCanvasId === activeCanvasId
-  const resolved = resolveDocumentSpec(
-    checkOnActive ? (doc.profile ?? { id: shared.profileId }) : canvases.find((c) => c.id === checkCanvasId)?.profile,
+  const resolved = resolveCheckSpec(
+    checkOnActive ? doc.profile : canvases.find((c) => c.id === checkCanvasId)?.profile,
     shared.catalog,
   )
   const profile = resolved.profile
-  const checkProfileId = resolved.profileId ?? (checkOnActive ? shared.profileId : DEFAULT_PROFILE_ID)
+  const checkProfileId = resolved.profileId ?? (checkOnActive ? shared.profileId : CHECK_PROFILE_ID)
 
   const exportIssues = exportContextIssues({ formats, dpi: ppiNum }, profile, { documentId, canvasId: checkCanvasId })
   const targetObjectId = panel ? panel.id : undefined

@@ -28,7 +28,8 @@ import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { ElementQuickActions } from '@/canvas/context-bar/ElementBar'
 import { QuickEdit } from '@/canvas/QuickEdit'
 import { useQuickEdit } from '@/canvas/quickEditStore'
@@ -162,7 +163,7 @@ const overrideOf = (gid: string, prop: string) =>
   current().overrides.find((o) => o.gid === gid && o.prop === prop)?.value
 
 async function seed(k = 0.6, m = manifest()) {
-  await s().switchDocument(emptyProject(), 'd_page_pt')
+  await s().switchDocument(strictProject(), 'd_page_pt')
   s().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [panelAt(k)]
@@ -601,7 +602,7 @@ describe('事务里连续写线宽，收尾修正改了图幅：缩放比前后�
   it('73.3 mm 的图摆成 60%，改线宽的手势中途渲染回来 80 mm 图幅：override 按 0.6 换算，收尾后缩放比仍 0.6，一条历史', async () => {
     const p: PanelObject = { ...panelAt(0.6), nativeW: 73.3, nativeH: 55, w: 73.3 * 0.6, h: 55 * 0.6 }
     const disk = { ...manifest(), size_mm: [73.3, 55] }
-    await s().switchDocument(emptyProject(), 'd_page_pt_txn')
+    await s().switchDocument(strictProject(), 'd_page_pt_txn')
     s().commit(literal('准备'), (d) => {
       d.page = { w: 80, h: 60 }
       d.objects = [{ ...p }]

@@ -23,7 +23,7 @@ import { engineTransport } from '@/lib/engineTransport'
 import { fixOptions, fixRoute, planFix, type FixChoice, type FixPlan } from '@/lib/issueFix'
 import { panelScale } from '@/lib/preflight'
 import type { PublicationProfile } from '@/lib/profile'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import type { ValidationIssue } from '@/lib/validation'
 import { requestRender } from '@/store/renderScheduler'
 import type { FigureDocument, PanelObject, PanelOverride } from '@/types/document'
@@ -88,7 +88,7 @@ const same = (v: unknown): string => JSON.stringify(v ?? null)
  */
 export function currentSpec(): PublicationProfile {
   const doc = useDocumentStore.getState().doc
-  return resolveDocumentSpec(doc.profile, useProfileStore.getState().catalog()).profile
+  return resolveCheckSpec(doc.profile, useProfileStore.getState().catalog()).profile
 }
 
 function resolvedSpec(): string {

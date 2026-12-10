@@ -2919,7 +2919,7 @@ export default interface Resources {
     "profiles": {
       "adviceHint": "建议 {{pt}} pt",
       "binding": {
-        "builtinDefault": "默认规范",
+        "builtinDefault": "通用可读性",
         "current": "当前项目使用",
         "globalMissing": "全局清单里已没有此配置。项目的快照仍然有效。",
         "source": {
@@ -2932,7 +2932,8 @@ export default interface Resources {
       },
       "builtin": "内置",
       "builtin.spec.free-form-v1": "自由排版",
-      "builtin.spec.lab-publication-v1": "默认规范",
+      "builtin.spec.lab-publication-v1": "严格检查",
+      "builtin.spec.readability-v1": "通用可读性",
       "builtin.style.default": "默认样式",
       "clearField": "清除{{field}}",
       "clearRow": "清除整行（{{row}}）：这一行的每一格都回到未设置",

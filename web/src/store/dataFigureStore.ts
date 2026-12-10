@@ -131,7 +131,7 @@ export interface DataFigureHost {
   dismissAddedNote: () => void
   /** 此刻激活画布的规范绑定（`doc.profile` 的深拷贝；没绑定 = null）。草稿第一次出候选时取一次，之后草稿自己持有。没注册 = null */
   canvasBinding?: () => DocumentProfile | null
-  /** 绑定 → 随请求发给后端的那份已解析规范（`resolveDocumentSpec(binding, 清单).profile`）。没注册 = 不带规范 */
+  /** 绑定 → 随请求发给后端的那份已解析规范（`resolveStyleSpec(binding, 清单).profile`）。没注册 = 不带规范 */
   resolveSpec?: (binding: DocumentProfile) => Record<string, unknown> | null
   /** 图画好、要进编辑器那一刻：让新图落的那张画布带上同一份绑定（见 `lib/dataFigureInherit`）；返回收手函数。没注册 = 什么都不做 */
   armInherit?: (binding: DocumentProfile, still: () => boolean) => () => void

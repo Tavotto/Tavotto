@@ -13,6 +13,18 @@ test('问题列表的组头被关在抽屉的层叠上下文里，右缘不越�
   await page.goto(a.baseURL)
   await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
   await page.locator('[data-element-svg] > svg').waitFor({ timeout: 120_000 })
+  // 没绑规范的图按「通用可读性」查，这张图不报问题（ADR 0029 §6e）；本条要的是有组头的清单，先在导出对话框里选「严格检查」
+  await page.locator('[data-onboarding-anchor="export"]').click()
+  const dialog = page.getByRole('dialog')
+  await dialog
+    .locator('[data-select-trigger][aria-label="出版规范"], [data-select-trigger][aria-label="Publication profile"]')
+    .click()
+  await page.locator('[data-select-option="lab-publication-v1"]').click()
+  // 对话框关掉为止（下拉收起与对话框各吃一次 Esc）；它的遮罩不在了才点得到左轨
+  await expect(async () => {
+    if (await page.locator('[data-dialog-scrim]').count()) await page.keyboard.press('Escape')
+    await expect(page.locator('[data-dialog-scrim]')).toHaveCount(0, { timeout: 1_500 })
+  }).toPass({ timeout: 15_000 })
   const rail = page.locator('[data-rail="problems"]')
   if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
   const heads = page.locator('[data-issue-group-head]')
