@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RecentThumb, resetRecentThumbCache } from './RecentThumb'
+import { RENDER_RETRY_DELAYS_MS } from '@/lib/imgRetry'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -121,20 +122,60 @@ describe('RecentThumb', () => {
     expect(host.querySelector('[data-home-thumb-placeholder]')).not.toBeNull()
   })
 
-  it('图加载失败：静默退回斜线', async () => {
+  it('图加载失败：先按背压退避重试同一地址，用完才静默退回斜线', async () => {
     api.fetchRecentThumb.mockResolvedValue({ kind: 'image', mtime: 1 })
     await mount('/p/e')
-    await act(async () => {
-      host.querySelector('img')!.dispatchEvent(new Event('error'))
-    })
+    vi.useFakeTimers()
+    try {
+      const fail = () => act(async () => void host.querySelector('img')!.dispatchEvent(new Event('error')))
+      for (const [i, delay] of RENDER_RETRY_DELAYS_MS.entries()) {
+        await fail()
+        await act(async () => void vi.advanceTimersByTime(delay))
+        expect(host.querySelector('img')!.getAttribute('src')).toContain(`&r=${i + 1}`)
+      }
+      await fail()
+    } finally {
+      vi.useRealTimers()
+    }
     expect(host.querySelector('img')).toBeNull()
     expect(host.querySelector('[data-home-thumb-placeholder]')).not.toBeNull()
   })
 
-  it('同一项目同一次「上次打开」只问一次', async () => {
-    api.fetchRecentThumb.mockResolvedValue({ kind: 'none' })
+  it('草图里的面板图遇到背压也重试', async () => {
+    api.fetchRecentThumb.mockResolvedValue({
+      kind: 'sketch',
+      rev: 'r1',
+      sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'panel', fileId: 'a.pdf', x: 1, y: 1, w: 5, h: 5 }] },
+    })
+    await mount('/p/q')
+    vi.useFakeTimers()
+    try {
+      await act(async () => void host.querySelector('image')!.dispatchEvent(new Event('error')))
+      await act(async () => void vi.advanceTimersByTime(1000))
+      expect(host.querySelector('image')!.getAttribute('href')).toContain('&r=1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('再进主页（last_opened 没变）：先画上次的，同时重问，排版变了就换成新的', async () => {
+    const sketch = (rev: string) => ({
+      kind: 'sketch',
+      rev,
+      sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'panel', fileId: 'a.pdf', x: 1, y: 1, w: 5, h: 5 }] },
+    })
+    const href = () => host.querySelector('image')!.getAttribute('href')
+    api.fetchRecentThumb.mockResolvedValueOnce(sketch('old'))
     await mount('/p/f', 3)
+    expect(href()).toContain('rev=old')
+    act(() => root.unmount())
+    root = createRoot(host)
+    let answer!: (v: unknown) => void
+    api.fetchRecentThumb.mockReturnValueOnce(new Promise((r) => (answer = r)))
     await mount('/p/f', 3)
-    expect(api.fetchRecentThumb).toHaveBeenCalledTimes(1)
+    expect(api.fetchRecentThumb).toHaveBeenCalledTimes(2)
+    expect(href()).toContain('rev=old') // 回来之前不闪回斜线
+    await act(async () => answer(sketch('new')))
+    expect(href()).toContain('rev=new')
   })
 })

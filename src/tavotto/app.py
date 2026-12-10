@@ -10910,8 +10910,32 @@ def _recent_thumb_panel_file(root: Path, sketch: dict, index: int) -> Path | Non
 
 #: 图快照的 PDF 副本最大多大（再大就不为一张缩略图读它，退到磁盘上的图）
 RECENT_THUMB_SNAPSHOT_PDF_MAX = 16 * 1024 * 1024
+#: 这些副本在盘上合计最多占多少；超了从最旧的删起（删掉的下次要用时从快照库重写）
+RECENT_THUMB_SNAPSHOT_CACHE_MAX = 128 * 1024 * 1024
 #: (项目身份, 快照 id, 编辑哈希, 改指指纹) → 已写好的 PDF 副本路径；命中且文件还在就不重读快照库
 _RECENT_THUMB_SNAPSHOT_FILES: dict[tuple, str] = {}
+
+
+def _prune_recent_snapshots(keep: Path) -> None:
+    """图快照 PDF 副本按 mtime 从旧到新删至预算内；刚写好的 `keep` 不删（调用方马上要用）。"""
+    entries = []
+    for p in keep.parent.glob("*.pdf"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        entries.append((st.st_mtime_ns, st.st_size, p))
+    total = sum(size for _, size, _ in entries)
+    for _, size, p in sorted(entries, key=lambda e: e[0]):
+        if total <= RECENT_THUMB_SNAPSHOT_CACHE_MAX:
+            break
+        if p == keep:
+            continue
+        try:
+            p.unlink()
+        except OSError:  # 别的请求正读着（Windows）：留到下次
+            continue
+        total -= size
 
 
 def _recent_thumb_panel_snapshot_pdf(root: Path, layout: tuple, index: int) -> Path | None:
@@ -10967,6 +10991,7 @@ def _recent_thumb_panel_snapshot_pdf(root: Path, layout: tuple, index: int) -> P
         if not target.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
             engine_atomicio.write_bytes(target, pdf)
+            _prune_recent_snapshots(target)
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         return None
     _recent_thumb_remember(_RECENT_THUMB_SNAPSHOT_FILES, key, str(target))

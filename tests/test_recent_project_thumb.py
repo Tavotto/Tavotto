@@ -356,3 +356,27 @@ def test_broken_snapshot_falls_back_to_disk_then_404(client, tmp_path):
     rev = _thumb(client, p)["rev"]
     w, h = _png_size(_img(client, p, 0, rev).data)
     assert w > h
+
+
+def test_snapshot_copies_are_bounded_on_disk(client, tmp_path, monkeypatch):
+    """每存一版快照就多一份 PDF 副本：合计超预算从最旧的删起，刚写的那份留着、照样出图。"""
+    import os
+
+    folder = m.CACHE_DIR / "recent-snapshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    stale = [folder / f"{c * 64}.pdf" for c in "ab"]
+    for i, f in enumerate(stale):
+        f.write_bytes(b"x" * 4096)
+        os.utime(f, (1000 + i, 1000 + i))
+    p = _layout_project(tmp_path, [], make=())
+    pdf = _tall_pdf(tmp_path / "snap.pdf")
+    panel = {**_panel(RUNTIME), "fileKind": "runtime", "overrides": []}
+    panel["figureSnapshot"] = _snapshot(p, RUNTIME, pdf)
+    doc = _doc()
+    doc["canvases"][0]["objects"] = [panel]
+    (p / "tavottofile" / "排版一.json").write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(m, "RECENT_THUMB_SNAPSHOT_CACHE_MAX", 1)
+    m._RECENT_THUMB_SNAPSHOT_FILES.clear()
+    assert _img(client, p, 0, _thumb(client, p)["rev"]).status_code == 200
+    assert not any(f.exists() for f in stale)
+    assert len(list(folder.glob("*.pdf"))) == 1
