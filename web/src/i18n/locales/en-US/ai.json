@@ -752,7 +752,6 @@
       "change": "Change data folder",
       "disconnect": "Disconnect data folder",
       "pickTitle": "Select data folder",
-      "prepareUnsupported": "Files in a connected folder cannot be prepared directly yet. Please copy the file into the project folder and try again.",
       "menu": "Data folder"
     },
     "list": {

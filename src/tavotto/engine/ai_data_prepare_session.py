@@ -42,6 +42,7 @@ from . import (
     config,
     datafigfeedback as feedback_mod,
     datafigsettle as settle_mod,
+    datalink,
     discover,
     fixsession,
     hosted_ai,
@@ -1265,15 +1266,21 @@ def _source_label(root: Path, data_rel: object) -> str:
     label = normalize_label(data_rel) if isinstance(data_rel, str) else None
     if not label:
         raise dp.PrepareError("prepare_source_invalid", 400)
+    # 关联的外部数据文件夹（`@data/…`）：在它自己的根下遍历（同一套隐藏项 / 剪枝 / 链接 / 非普通文件规则），标签带回虚拟前缀
+    walked = datalink.split(root, label)
+    if walked is None:
+        raise dp.PrepareError("prepare_source_invalid", 400)
+    base, inner = walked
+    prefix = f"{datalink.MOUNT}/" if datalink.is_mounted(label) else ""
     found, _truncated = discover.walk_files(
-        root, SOURCE_SUFFIXES, scan_max=ai_data_figure.PROFILE_SCAN_MAX
+        base, SOURCE_SUFFIXES, scan_max=ai_data_figure.PROFILE_SCAN_MAX
     )
     rel = next(
-        (f[0] for f in found if f[0] == label and not Path(f[0]).name.startswith("~$")), None
+        (f[0] for f in found if f[0] == inner and not Path(f[0]).name.startswith("~$")), None
     )
     if rel is None:
         raise dp.PrepareError("prepare_source_invalid", 400)
-    return rel
+    return prefix + rel
 
 
 SESSIONS = PrepareSessions()

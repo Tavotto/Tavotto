@@ -8,7 +8,7 @@ import { fitTextAreaHeight } from '@/components/ui/Input'
 import { scrollFadeStyle, useScrollFade } from '@/components/ui/scrollFade'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { useFormatMessage } from '@/i18n/react'
-import { isLinkedDataPath, type AiPrepareStepCode, type AiPrepareTranscriptItem } from '@/lib/api'
+import type { AiPrepareStepCode, AiPrepareTranscriptItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } from '@/store/dataPrepareStore'
@@ -164,14 +164,6 @@ export function PrepareThread() {
   const switchOn = useDataFigureStore((s) => s.understandingChoice?.prepare === true)
   const running = sess?.state === 'running'
   if (!selected || group || !(available || sess || switchOn)) return null
-  // 关联的外部数据文件夹是只读的、整理要把结果写进数据旁：不摆输入框，直接说清楚、给出可走的下一步（复制进项目文件夹）
-  if (isLinkedDataPath(path)) {
-    return (
-      <p data-prepare-linked-note className="type-reading mb-5 px-0.5 leading-5 text-ink-2">
-        {t('dataFigureV2.link.prepareUnsupported')}
-      </p>
-    )
-  }
   // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿
   // 顶 / 底渐隐用共享的 scrollFadeStyle（24px），不另写一份 mask
   const fadeStyle = scrollFadeStyle(fade, 'y', 24)
