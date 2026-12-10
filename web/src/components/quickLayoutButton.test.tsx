@@ -137,7 +137,7 @@ describe('一键排版按钮', () => {
       expect(text).toContain('此功能属于 Pro。')
       expect(text).not.toContain('示意图')
       expect(document.querySelector('[data-quick-layout-need-two]')).toBeNull()
-      expect(calls.filter((u) => /\/api\/pro(\/|\?|$)/.test(u))).toEqual([])
+      expect(calls.filter((u) => /\/api\/pro(\/|\?|$)|\/v1\/trial|trial/i.test(u))).toEqual([]) // 没有试用入口，也不请求试用接口
       expect(runQuickLayout).not.toHaveBeenCalled()
     })
 
@@ -148,11 +148,12 @@ describe('一键排版按钮', () => {
       expect(document.querySelectorAll('[data-quick-layout-preview] [role="radio"]')).toHaveLength(0)
     })
 
-    it('只有一个按钮「了解 Pro」且是主按钮；本期没有「免费试用一次」；点它才打开 Pro 页（不是设置）', async () => {
+    it('只有一个按钮「了解 Pro」且是主按钮；1.0 不提供免费试用；点它才打开 Pro 页（不是设置）', async () => {
       seed(2)
       await open()
       const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-quick-layout-preview] button')]
-      expect(buttons.map((b) => b.textContent)).not.toContain('免费试用一次')
+      expect(buttons).toHaveLength(1)
+      expect(buttons.map((b) => b.textContent).join('')).not.toMatch(/试用/)
       const learn = document.querySelector<HTMLButtonElement>('[data-quick-layout-learn]')!
       expect(learn.textContent).toBe('了解 Pro')
       expect(learn.getAttribute('data-variant')).toBe('primary')

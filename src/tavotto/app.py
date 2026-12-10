@@ -14791,13 +14791,8 @@ def api_pro_quick_layout_plan():
         gap_mm = float(body.get("gap_mm") if body.get("gap_mm") is not None else 3.0)
     except (KeyError, TypeError, ValueError):
         return jsonify({"error": "page / label_pt / gap_mm 不合规", "code": "invalid_options"}), 400
-    # 没有授权但「免费试用一次」还在：向服务端要一张试用令牌（发生在动文档之前；失败什么都不用回滚）。方案成功后才扣这一次
-    try:
-        ql_mode = engine_quicklayout.authorize()
-    except engine_quicklayout.QuickLayoutError as exc:
-        return jsonify(
-            {"ok": False, "code": exc.code, **({"reason": exc.detail} if exc.detail else {})}
-        )
+    if not engine_quicklayout.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
 
     states: list[dict] = []
     panels: list = []
@@ -14888,7 +14883,6 @@ def api_pro_quick_layout_plan():
                 label_pt=label_pt,
                 fix_spec=body.get("fix_spec") is not False,
                 canvas=str(body.get("canvas") or "fit"),
-                trial=ql_mode == "trial",
             )
         else:
             out = engine_quicklayout.plan(
@@ -14908,22 +14902,13 @@ def api_pro_quick_layout_plan():
                 ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
                 intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
-                trial=ql_mode == "trial",
             )
         for st in states:
             _require_route_unchanged(st["id"])
     except engine_quicklayout.QuickLayoutError as exc:
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
-        return jsonify(
-            {
-                "ok": False,
-                "code": exc.code,
-                "replay_required": retired,
-                # 试用没走成的原因（`trial_offline` / `trial_refused`）；组件还没下好等其余 `unavailable` 不带
-                **({"reason": exc.detail} if exc.detail.startswith("trial_") else {}),
-            }
-        )
+        return jsonify({"ok": False, "code": exc.code, "replay_required": retired})
     except (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError) as exc:
         LOG.warning("一键排版途中渲染失败: %s", exc)
         retired = rollback()
@@ -14936,7 +14921,6 @@ def api_pro_quick_layout_plan():
         if not st["clean"]:
             retired = _retire_hot_worker(st["worker"]) or retired
     out["replay_required"] = retired
-    engine_quicklayout.settle(ql_mode)  # 试用这一次到此才记「用掉了」
     return jsonify(out)
 
 

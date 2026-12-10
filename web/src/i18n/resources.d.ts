@@ -9649,7 +9649,6 @@ export default interface Resources {
         "single": "单栏"
       },
       "targetLabel": "宽度",
-      "tryOnce": "免费试用一次",
       "widthLockedTip": "保持画布大小时用画布的宽度"
     },
     "rail": {

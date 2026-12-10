@@ -20,7 +20,8 @@ test('免费用户：点「一键排版」弹出示意预览，不跳设置、�
   }, THEME)
   const proCalls: string[] = []
   page.on('request', (r) => {
-    if (/^\/api\/pro(\/|$)/.test(new URL(r.url()).pathname)) proCalls.push(r.url())
+    // 示意预览不请求 /api/pro，1.0 也没有试用：任何带 trial 的请求都不该出现
+    if (/^\/api\/pro(\/|$)/.test(new URL(r.url()).pathname) || /trial/i.test(new URL(r.url()).pathname)) proCalls.push(r.url())
   })
   await page.goto(a.baseURL)
   await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })

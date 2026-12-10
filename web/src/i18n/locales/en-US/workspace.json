@@ -2277,7 +2277,6 @@
     },
     "previewTitle": "Quick Layout",
     "previewBody": "Aligns axes, unifies fonts. Available with {{pro}}.",
-    "tryOnce": "Try Once for Free",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -20,10 +20,9 @@ const QuickLayoutScene = lazy(() => import('@/components/hints/QuickLayoutScene'
  *   过渡到 Pro 真会做的结果：2 × 2 网格、绘图框对齐、字号统一、序号 (a)(b)… 落位。点一下舞台可重播；减少动态效果时直接显示排好的终态。
  *   与画布上有几张图无关（2026-12-10 维护者定）；没有模板胶囊，也没有说明文字——「示意图」脚注去掉了（图是真渲染的示例，不是线条示意）。
  *   不写文档、不求解、**不请求 `/api/pro/*`**（授权判断只在后端，ADR 0199 §九）。
- * - 按钮一主一次：本期只有「了解 Pro」（打开左轨「Pro」那一页），所以它是主按钮；
- *   以后接「免费试用一次」（服务端发放，见 ADR 0199 修订）从 `tryOnce` 插槽进来，那时「了解 Pro」自动退成次按钮。
+ * - 只有一个按钮「了解 Pro」（打开左轨「Pro」那一页）。1.0 不提供免费试用（2026-12-10 维护者定，见 ADR 0199 §十四），浮层里没有试用入口，也不请求任何试用接口。
  */
-export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
+export function QuickLayoutPreview() {
   const { t } = useTranslation('workspace')
   const theme = useEffectiveTheme()
     // 点一下舞台重播（动画只演一遍，看漏了可以再看）
@@ -64,8 +63,7 @@ export function QuickLayoutPreview({ tryOnce }: { tryOnce?: ReactNode }) {
       </div>
       <div className="flex items-center justify-end gap-3">
         <div className="flex shrink-0 items-center gap-2">
-          {tryOnce}
-          <Button variant={tryOnce ? 'secondary' : 'primary'} size="md" onClick={learn} data-quick-layout-learn>
+          <Button variant="primary" size="md" onClick={learn} data-quick-layout-learn>
             {t('quickLayout.learnPro', { pro: PRO_NAME })}
           </Button>
         </div>

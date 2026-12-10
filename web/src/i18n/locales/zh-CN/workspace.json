@@ -2193,7 +2193,6 @@
     "gutterTip": "拖动调整比例",
     "previewTitle": "一键排版",
     "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
-    "tryOnce": "免费试用一次",
     "learnPro": "了解 {{pro}}"
   },
   "svgImport": {
