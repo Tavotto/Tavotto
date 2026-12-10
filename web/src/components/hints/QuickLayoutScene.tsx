@@ -39,7 +39,7 @@ const url = (file: string) => URLS[file]
 type S = { tidy: boolean; pressed: boolean }
 const MESSY: S = { tidy: false, pressed: false }
 const TIDY: S = { tidy: true, pressed: false }
-const REST = { x: 296, y: 230 }
+const REST = { x: 296, y: 232 }
 const LETTERS = ['a', 'b', 'c', 'd']
 
 const script = async (a: Act<S>) => {
@@ -87,11 +87,11 @@ export default function QuickLayoutScene({ theme }: { theme: 'light' | 'dark' })
           {scene.map((f, i) => (
             <div key={f.id} className="ql-fig" data-ql-item={f.id} style={boxStyle(s.tidy ? f.tidy : f.messy, i)}>
               <img className="ql-img" src={url(f.messyFile)} alt="" draggable={false} style={{ opacity: s.tidy ? 0 : 1, transitionDelay: `${60 + i * 55}ms` }} />
-              <img className="ql-img" src={url(f.tidyFile)} alt="" draggable={false} style={{ opacity: s.tidy ? 1 : 0, transitionDelay: `${150 + i * 55}ms` }} data-ql-tidy />
+              <img className="ql-img" src={url(f.tidyFile)} alt="" draggable={false} style={{ opacity: s.tidy ? 1 : 0, transitionDelay: `${220 + i * 55}ms` }} data-ql-tidy data-late />
             </div>
           ))}
           {scene.map((f, i) => (
-            <span key={f.id} className="ql-letter" data-show={s.tidy || undefined} style={{ left: px(f.letter.x), top: px(f.letter.y), fontSize: px(letterPx), transitionDelay: s.tidy ? `${450 + i * 65}ms` : '0ms' }}>
+            <span key={f.id} className="ql-letter" data-show={s.tidy || undefined} style={{ left: px(f.letter.x), top: px(f.letter.y), fontSize: px(letterPx), transitionDelay: s.tidy ? `${470 + i * 60}ms` : '0ms' }}>
               ({LETTERS[i]})
             </span>
           ))}

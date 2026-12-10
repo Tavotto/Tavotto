@@ -33,7 +33,15 @@
   display: block;
   user-select: none;
   /* 两版先退后进（乱放版先快速退掉，排好版在接近目标时接管），中段不出现两套坐标框叠在一起的发灰重影 */
-  transition: opacity 200ms ease-in;
+  transition: opacity 140ms ease-in;
+}
+.ql-img[data-late] {
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+}
+/* 纸面四周一圈随主题的细边：深色底上白纸不至于硬切（纸本身仍是白，两套主题同值） */
+.hint-work[data-ql-scene] > .hint-page {
+  outline: 1px solid var(--color-border);
 }
 .ql-letter {
   position: absolute;
@@ -50,7 +58,7 @@
 .ql-btn {
   position: absolute;
   left: 104px;
-  top: 216px;
+  top: 220px;
   width: 112px;
   height: 22px;
   box-sizing: border-box;
