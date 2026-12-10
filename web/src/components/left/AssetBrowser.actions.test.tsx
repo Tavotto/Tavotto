@@ -270,7 +270,7 @@ describe('文件卡：两个动作', () => {
     expect(mockAdd).toHaveBeenCalledWith('Fig1.pdf')
   })
 
-  it('没有描述符的运行时图选中后两颗钮仍置灰（没有可编辑 / 可添加的东西）', async () => {
+  it('没有描述符的由脚本生成选中后两颗钮仍置灰（没有可编辑 / 可添加的东西）', async () => {
     await act(async () => root?.unmount())
     host.remove()
     seedPanels([])
@@ -288,7 +288,7 @@ describe('文件卡：两个动作', () => {
   })
 })
 
-describe('运行时图卡', () => {
+describe('由脚本生成卡', () => {
   it('跑过的：同一对动作（Shift+Enter 添加到画布走 addFigureToLayout，不复制）', async () => {
     useRuntimeAssetStore.setState({ assets: [runtime('show')] })
     await mount()
@@ -344,7 +344,7 @@ describe('看大图弹窗的主按钮', () => {
     expect(mockAdd).toHaveBeenCalledWith('Fig1.pdf')
   })
 
-  it('跑过的运行时图：同一条路（按 id 走 addFigureToLayout，已在文档里就只是聚焦，绝不叠第二份）', async () => {
+  it('跑过的由脚本生成：同一条路（按 id 走 addFigureToLayout，已在文档里就只是聚焦，绝不叠第二份）', async () => {
     useRuntimeAssetStore.setState({ assets: [runtime('show')] })
     await mount()
     await key(cardOf('runtime:fig.py#show'), ' ')
@@ -354,7 +354,7 @@ describe('看大图弹窗的主按钮', () => {
     expect(mockAdd).toHaveBeenCalledWith('runtime:fig.py#show')
   })
 
-  it('没跑过的运行时图：主按钮禁用（没有描述符就没有可添加的东西）', async () => {
+  it('没跑过的由脚本生成：主按钮禁用（没有描述符就没有可添加的东西）', async () => {
     useRuntimeAssetStore.setState({
       assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
     })
@@ -364,7 +364,7 @@ describe('看大图弹窗的主按钮', () => {
   })
 })
 
-describe('同源的运行时图与磁盘图', () => {
+describe('同源的由脚本生成与磁盘图', () => {
   it('runtimeSiblingOf：同一脚本 + 同一 stem 才算同源', () => {
     const a = panel('sub/Fig1.pdf', { folder: 'sub' })
     expect(runtimeSiblingOf(runtime('Fig1'), [a])).toBe(a)

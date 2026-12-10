@@ -142,7 +142,7 @@ function useEditReady(renders: Record<string, EditRender>): boolean {
  *
  * ```text
  * 准备 ▬▭▭                                  —  ×
- * 发现绘图脚本 spectrum.py
+ * 找到绘图脚本 spectrum.py
  * 详情 ▾                       稍后  [打开并运行]
  * ```
  *

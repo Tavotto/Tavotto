@@ -54,6 +54,7 @@ from matplotlib.transforms import Bbox, IdentityTransform
 import figrelations
 import mixedtext
 import pathgeom
+import seriesrole
 from axestraversal import axis_drawn, frame_drawn, ordered_axes
 from colorbarmodel import (
     ColorbarProxy,
@@ -6184,6 +6185,8 @@ def _measure_manifest(
     paint_ranks = pathgeom.paint_ranks(fig)
 
     elements = []
+    #: `seriesrole.palette_series` 的按轴缓存（一次 manifest 里每个 axes 只判一遍装饰线）
+    series_role_cache: dict[int, frozenset[int]] = {}
     #: 登记了、却在这一轮 build 里被丢掉的元素（量不出几何 / 文字空了 / 刻度
     #: 没了）。**必须报出去**：`census` 判「已知」用的是登记表，所以这些元素
     #: 既不在 `elements` 里、也不会被普查报成漏掉——两头都不出现，正是普查
@@ -6268,6 +6271,10 @@ def _measure_manifest(
         ident = state.identity.get(el["gid"])
         if ident is not None:
             entry["identity"] = ident
+        # 「是不是数据系列」（ADR 0210 修订 2026-12-09）：只在判成**装饰线**（小提琴 / 箱线的内部零件）时写 False，
+        # 缺席 = 系列（与旧后端同义，前端保持现行为）；判不了也当系列
+        if el["role"] == "line" and not seriesrole.palette_series(artist, series_role_cache):
+            entry["palette_series"] = False
         if host_box is not None:
             # 框里的文字自己不可拖（落位归打包器）：按住它拖起来时，前端改拖的是这个外框
             # （`inFigureMoveOf` 认 `drag_host`；点一下仍是选中这段字）
@@ -6950,6 +6957,13 @@ def _measure_manifest(
     ]
     if rows:
         out["unsupported"] = rows
+    # 有面、没做颜色映射、又不在配色名单里的数据型 `fill`（小提琴主体、`fill_between` 的带）个数：可选、只在 > 0 时出现。
+    # 加字段协议：老前端忽略；配色据此在「剩下的候选全是装饰线」时整张面板不上色并说明（ADR 0210 修订 2026-12-09）
+    unclaimed = seriesrole.unclaimed_count(
+        state.index.get(e["gid"]) for e in elements if e["role"] == "fill"
+    )
+    if unclaimed:
+        out["palette_unclaimed"] = unclaimed
     return out
 
 

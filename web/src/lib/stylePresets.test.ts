@@ -11,10 +11,11 @@
  * （刻度组有 `fontfamily`、图例容器没有、图例项有；图例有 `title` 字段）。
  */
 import { describe, expect, it } from 'vitest'
-import type { Manifest } from './api'
+import type { Manifest, ManifestElement } from './api'
 import { panelScale } from './preflight'
 import {
   extractFromManifest,
+  extractPalette,
   planStyle,
   presetDelta,
   STYLE_ROLE_PROPS,
@@ -199,5 +200,34 @@ describe('Codex #547 评审', () => {
     expect(presetDelta(prev, next).annotation).toEqual({ sizePt: 10 })
     expect(presetDelta(prev, prev).annotation, '没变就不出现').toBeUndefined()
     expect(presetDelta(null, next).annotation, '刚绑定时是整份').toEqual(next.annotation)
+  })
+})
+
+describe('配色循环跳过装饰线（ADR 0210 修订 2026-12-09）', () => {
+  const lineEl = (gid: string, extra: Record<string, unknown> = {}) =>
+    ({ ...el(gid, 'line', [field('color', '#000000', 'color')]), ...extra }) as unknown as ManifestElement
+  const preset: StylePreset = { name: 'p', element: {}, palette: ['#111111', '#222222'] }
+  const m = (els: ManifestElement[]) => ({ stem: 'f', size_mm: [80, 57.6], elements: els }) as unknown as Manifest
+
+  it('装饰线不写颜色也不占循环里的位置；字段缺席的线照旧', () => {
+    const els = [lineEl('axes_0.lines_0', { palette_series: false }), lineEl('axes_0.lines_1'), lineEl('axes_0.lines_2')]
+    const p = plan(preset, panelAt(80), m(els))
+    expect(p.patches.filter((x) => x.prop === 'color').map((x) => [x.gid, x.value])).toEqual([
+      ['axes_0.lines_1', '#111111'],
+      ['axes_0.lines_2', '#222222'],
+    ])
+  })
+
+  it('整张小提琴面板（线全是装饰）一格颜色都不写', () => {
+    const els = [lineEl('axes_0.lines_0', { palette_series: false }), lineEl('axes_0.lines_1', { palette_series: false })]
+    expect(plan(preset, panelAt(80), m(els)).patches.filter((x) => x.prop === 'color')).toEqual([])
+  })
+
+  it('从面板提取配色也不收装饰线的颜色', () => {
+    const els = [
+      { ...lineEl('axes_0.lines_0', { palette_series: false }), editable: [field('color', '#ffffff', 'color')] },
+      { ...lineEl('axes_0.lines_1'), editable: [field('color', '#ff0000', 'color')] },
+    ] as unknown as ManifestElement[]
+    expect(extractPalette(m(els))).toEqual(['#ff0000'])
   })
 })
