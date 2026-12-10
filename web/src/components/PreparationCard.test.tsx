@@ -5064,6 +5064,6 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     await openWith(report(STATES.errOtherAi))
     expect(panel().querySelector('[data-prep-script-error-reason]')).toBeNull()
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
-    expect(primary()?.textContent).toBe('使用你的 AI 来修复')
+    expect(primary()?.textContent).toBe('交给 AI 修复')
   })
 })
