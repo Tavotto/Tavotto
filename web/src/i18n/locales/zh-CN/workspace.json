@@ -2193,16 +2193,12 @@
     "previewNote": "示意图，实际效果以排版结果为准。",
     "template": {
       "side": "左右并排",
-      "stack": "上下排列",
       "row3": "一行三张",
-      "oneTwo": "一大两小",
       "grid22": "2 × 2",
-      "row4": "一行四张",
       "oneThree": "一大三小"
     },
     "tryOnce": "免费试用一次",
-    "learnPro": "了解 {{pro}}",
-    "needTwo": "请先在画布上放入至少两张图。"
+    "learnPro": "了解 {{pro}}"
   },
   "svgImport": {
     "reason": {

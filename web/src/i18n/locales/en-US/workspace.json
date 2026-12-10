@@ -2273,20 +2273,16 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Quick Layout",
-    "previewBody": "Automatically arranges figures, aligns their axes, and unifies font sizes. Available with {{pro}}.",
-    "previewNote": "Preview only. The final layout may differ.",
+    "previewBody": "Aligns axes, unifies fonts. Available with {{pro}}.",
+    "previewNote": "Illustration; results may differ.",
     "template": {
       "side": "Side by side",
-      "stack": "Stacked",
-      "row3": "Row of three",
-      "oneTwo": "One large, two small",
+      "row3": "Three across",
       "grid22": "2 × 2",
-      "row4": "Row of four",
-      "oneThree": "One large, three small"
+      "oneThree": "Large + three"
     },
     "tryOnce": "Try Once for Free",
     "learnPro": "Learn about {{pro}}",
-    "needTwo": "Add at least two figures to the canvas first.",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"
   },

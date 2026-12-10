@@ -1,0 +1,101 @@
+/*
+ * 一键排版预览动画（ADR 0199 修订「示意预览」）：纸面与图里的墨色两套主题同值（--color-paper*），浅 / 深色自动跟；
+ * 位置、大小、旋转、字号的过渡只在这里用 --ease-snap 与既有的 slow 档时长；减少动态效果时舞台直接显示排好的终态，过渡一并关掉。
+ */
+.hint-work[data-ql-scene] {
+  --ql-ease: 900ms var(--ease-snap);
+}
+.ql-axes {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--color-paper-ink);
+  transition:
+    left var(--ql-ease),
+    top var(--ql-ease),
+    width var(--ql-ease),
+    height var(--ql-ease),
+    transform var(--ql-ease);
+}
+.ql-tick {
+  position: absolute;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-paper-ink) 28%, transparent);
+  transition:
+    width var(--ql-ease),
+    height var(--ql-ease),
+    margin-top var(--ql-ease);
+}
+.ql-curve {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ql-label {
+  position: absolute;
+  font: 700 8.5px/1 Arial, Helvetica, sans-serif;
+  color: var(--color-paper-ink);
+  white-space: nowrap;
+  transition:
+    left var(--ql-ease),
+    top var(--ql-ease),
+    font-size var(--ql-ease);
+}
+.ql-guide {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 400ms ease 500ms;
+}
+.ql-guide[data-show] {
+  opacity: 0.6;
+}
+.ql-guide[data-dir='row'] {
+  height: 0;
+  border-top: 1px dashed var(--color-accent);
+}
+.ql-guide[data-dir='col'] {
+  width: 0;
+  border-left: 1px dashed var(--color-accent);
+}
+.ql-btn {
+  position: absolute;
+  left: 104px;
+  top: 172px;
+  width: 112px;
+  height: 26px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 11px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: 500 10px/1 system-ui, sans-serif;
+  box-shadow: 0 0 0 1px var(--color-border);
+  transition:
+    transform 120ms var(--ease-snap),
+    background-color 120ms;
+}
+[data-ql-scene] .ql-btn[data-pressed] {
+  transform: scale(0.96);
+  background: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 没有动画和光标时，演示用的按钮只会变成一颗点不动的冗余按钮：直接不画 */
+  .ql-btn {
+    display: none;
+  }
+  /* 少了按钮那一条，把纸面整体往下挪一点，上下留白匀称 */
+  .hint-work[data-ql-scene] > * {
+    transform: translateY(12px);
+  }
+  .ql-axes,
+  .ql-tick,
+  .ql-label,
+  .ql-guide,
+  .ql-btn {
+    transition: none;
+  }
+}

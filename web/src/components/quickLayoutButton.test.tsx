@@ -7,6 +7,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runQuickLayout = vi.fn(async () => 'applied')
+// 小动画本身（vendor/stageshow）在 jsdom 里没有盒子，换成一个桩；真浏览器里看它的是 e2e/quick-layout-preview.spec.ts
+vi.mock('@/components/hints/QuickLayoutScene', () => ({
+  default: ({ template }: { template: string }) => <i data-scene-stub={template} />,
+}))
 vi.mock('@/store/quickLayoutActions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/quickLayoutActions')>()),
   runQuickLayout: (...a: unknown[]) => runQuickLayout(...(a as [])),
@@ -127,14 +131,11 @@ describe('一键排版按钮', () => {
     const sketch = () => document.querySelector('[data-quick-layout-sketch]')!
     const radios = () => [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].map((r) => r.textContent)
 
-    it('四张图：默认 2 × 2，示意里每张图都画出绘图框；三种模板可切换；整个过程不请求 /api/pro', async () => {
-      seed(4)
-      await open()
-      expect(radios()).toEqual(['2 × 2', '一行四张', '一大三小'])
+    it('模板与画布上有几张图无关：四个模板、默认 2 × 2，点哪个就切到哪个；整个过程不请求 /api/pro', async () => {
+      await open() // 画布上一张图都没有也能点（2026-12-10 维护者定：示意图，不用真图）
+      expect(radios()).toEqual(['左右并排', '一行三张', '2 × 2', '一大三小'])
       expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
-      expect([...sketch().querySelectorAll('[data-sketch-item]')].map((g) => g.getAttribute('data-sketch-item'))).toEqual(['p0', 'p1', 'p2', 'p3'])
-      expect(sketch().querySelectorAll('[data-sketch-axes]')).toHaveLength(4)
-      for (const [label, tpl] of [['一行四张', 'row4'], ['一大三小', 'oneThree'], ['2 × 2', 'grid22']] as const) {
+      for (const [label, tpl] of [['左右并排', 'side'], ['一大三小', 'oneThree'], ['一行三张', 'row3'], ['2 × 2', 'grid22']] as const) {
         const radio = [...document.querySelectorAll<HTMLElement>('[data-quick-layout-preview] [role="radio"]')].find((r) => r.textContent === label)
         expect(radio, label).toBeTruthy()
         await act(async () => radio!.click())
@@ -142,46 +143,16 @@ describe('一键排版按钮', () => {
       }
       expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('示意图，实际效果以排版结果为准。')
       expect(document.querySelector('[data-quick-layout-preview]')!.textContent).toContain('此功能属于 Pro。')
+      expect(document.querySelector('[data-quick-layout-need-two]')).toBeNull()
       expect(calls.filter((u) => /\/api\/pro(\/|\?|$)/.test(u))).toEqual([])
       expect(runQuickLayout).not.toHaveBeenCalled()
     })
 
-    it('模板按图数给：2 张「左右并排 / 上下排列」，3 张「一行三张 / 一大两小」，多于 4 张照 4 张', async () => {
-      seed(2)
-      await open()
-      expect(radios()).toEqual(['左右并排', '上下排列'])
-      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('side')
-    })
-
-    it('3 张图的模板', async () => {
-      seed(3)
-      await open()
-      expect(radios()).toEqual(['一行三张', '一大两小'])
-    })
-
-    it('六张图：只取前 4 张，模板同 4 张', async () => {
+    it('预览不读画布：有图、有几张都不影响模板与舞台', async () => {
       seed(6)
       await open()
-      expect(radios()).toEqual(['2 × 2', '一行四张', '一大三小'])
-      expect(document.querySelectorAll('[data-sketch-item]')).toHaveLength(4)
-    })
-
-    it('纸面宽就是画布页面宽（栏宽）', async () => {
-      seed(2)
-      useDocumentStore.getState().commit(literal('单栏'), (d) => {
-        d.page.w = 85
-      })
-      await open()
-      // viewBox 宽 = 栏宽 + 两侧各留的纸边（示意坐标 mm）
-      const [x, , w] = sketch().getAttribute('viewBox')!.split(' ').map(Number)
-      expect(w + 2 * x).toBe(85)
-    })
-
-    it('少于两张图：示意区换成一句提示，没有示意图', async () => {
-      seed(1)
-      await open()
-      expect(document.querySelector('[data-quick-layout-sketch]')).toBeNull()
-      expect(document.querySelector('[data-quick-layout-need-two]')!.textContent).toBe('请先在画布上放入至少两张图。')
+      expect(radios()).toEqual(['左右并排', '一行三张', '2 × 2', '一大三小'])
+      expect(sketch().getAttribute('data-quick-layout-sketch')).toBe('grid22')
     })
 
     it('只有一个按钮「了解 Pro」且是主按钮；本期没有「免费试用一次」；点它才打开 Pro 页（不是设置）', async () => {
@@ -196,15 +167,6 @@ describe('一键排版按钮', () => {
       await act(async () => learn.click())
       expect(useUiStore.getState().proOpen).toBe(true)
       expect(useUiStore.getState().settingsOpen).toBe(false)
-    })
-
-    it('隐藏的图不进示意', async () => {
-      seed(3)
-      useDocumentStore.getState().commit(literal('藏'), (d) => {
-        d.objects[0].hidden = true
-      })
-      await open()
-      expect(document.querySelectorAll('[data-sketch-item]')).toHaveLength(2)
     })
   })
 

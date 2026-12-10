@@ -9615,7 +9615,6 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "needTwo": "请先在画布上放入至少两张图。",
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
       "previewNote": "示意图，实际效果以排版结果为准。",
       "previewTitle": "一键排版",
@@ -9628,11 +9627,8 @@ export default interface Resources {
       "template": {
         "grid22": "2 × 2",
         "oneThree": "一大三小",
-        "oneTwo": "一大两小",
         "row3": "一行三张",
-        "row4": "一行四张",
-        "side": "左右并排",
-        "stack": "上下排列"
+        "side": "左右并排"
       },
       "tryOnce": "免费试用一次",
       "widthLockedTip": "保持画布大小时用画布的宽度"

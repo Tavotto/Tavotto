@@ -88,6 +88,7 @@ cursor-not-allowed`；未选中复选框 / 单选边框与关态开关轨道 `bo
 第二处登记豁免：改图助手的附件预览卡（`components/ai/AttachCards.tsx`，用户 2026-11-11 裁决，ADR 0175）：静止时略微倾斜（确定性角度序列）、悬停 / 聚焦摆正并 translateY(-2px)、`prefers-reduced-motion` 下不位移；只此一处，门禁按文件登记次数。
 第三处登记豁免：改图助手输入框的弹性边（`components/ai/ElasticComposerEdge.tsx`，用户 2026-11-30，ADR 0175 修订）：拖着文件靠近时外框朝光标鼓起（≤ 6px、画在输入框外留白里、不碰布局），进框收拢，松手在落点轻陷回弹；手写弹簧（`elasticEdge.ts`），只在拖拽 / 回弹期间挂一层 SVG，静止时 DOM 不变；减少动态效果时整套不启动。内联 svg 豁免表登记 1 个。
 第四处登记豁免：主页拖放区的点阵聚拢（`components/home/DotDropField.tsx` + `lib/dotField.ts`，用户 2026-11-30，ADR 0168 修订）：拖着文件时卡上铺稀点、光标附近按噪声阈值变密、松手一圈密点扩散；手写 canvas 动画、按物理像素画，只在拖动与波纹期间挂画布，静止时 DOM 不变；减少动态效果时整套不启动。
+第五处登记豁免：一键排版预览浮层里的 stage view 小动画（`components/hints/QuickLayoutScene.tsx` + `quickLayoutScene.css`，用户 2026-12-10，ADR 0199 修订「示意预览」）：先摆一组随意乱放的示例示意图，光标点一下「一键排版」，示意图在 900 ms（`--ease-snap`，超出 motion token 的时长只在这个 css 里）里过渡到排好的状态，之后停住不循环（换模板、点舞台才重播）；沿用动画卡的舞台（`vendor/stageshow`，只许从 `components/hints/` 引用，浮层按需加载）。减少动态效果时舞台直接显示排好的终态，演示用的「一键排版」按钮与光标都不画、过渡全关。内联 svg 豁免表登记 1 个（示意曲线）。
 reduced-motion 下只换阴影 / 描边，disabled / selected 不浮起；静止态写恒等变换（`translate-y-0 scale-100`）以免 none↔非 none 引发重排。只许首页项目卡（品牌位置）用，别处不开。
 门禁 `foundation.test`（交互态位移 / 缩放仅 Card.tsx 一处）+ `foundationPrimitives.test`（≤2px 整数、缩放 ≤1.02）。
 **键盘契约在原语里**（2026-09-14 apple-design 审计批次 1）：Dialog 打开后焦点
