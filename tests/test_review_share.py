@@ -728,7 +728,7 @@ def test_new_comment_and_manual_refresh_are_not_held_back_by_the_slowdown(on, re
     sid = share_ok()["share"]["share_id"]
     now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
     monkeypatch.setattr(reviewinbox, "_now", lambda: now)
-    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1  # 启动那次照旧问
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
     assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
     # 点开「审阅」页签：立刻问，不受放慢影响；收到新意见后后台恢复每 30 分钟
     on.reviewer_comment(sid, "c1", "字太小")
@@ -737,6 +737,30 @@ def test_new_comment_and_manual_refresh_are_not_held_back_by_the_slowdown(on, re
     later = now + reviewshare.POLL_INTERVAL_S
     monkeypatch.setattr(reviewinbox, "_now", lambda: later)
     assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+
+
+def test_processes_sharing_the_data_dir_do_not_poll_twice(on, renders, monkeypatch):
+    """2026-12-09 实测：安装版与一个开发实例共用数据目录，各自每 30 分钟问一遍、错开 20 分钟。
+    上次问到的时刻在记录文件里：另一个进程（这里用清掉进程内状态模拟）看得见，不再各问各的。"""
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"]
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
+    reviewshare.reset_for_tests()
+    later = now + 20 * 60
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 0
+
+
+def test_startup_round_asks_quiet_shares_too(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True)["polled"] == 1
+    later = now + 3600
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
 
 
 def test_a_failed_background_poll_is_retried_next_round(on, renders, monkeypatch):

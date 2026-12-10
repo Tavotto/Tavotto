@@ -3,16 +3,13 @@ import { startActiveInterval } from './activeInterval'
 
 const EVERY = 60_000
 const IDLE = 5 * 60_000
-let focused = true
 let visibility: DocumentVisibilityState = 'visible'
 let run: ReturnType<typeof vi.fn<() => void>>
 let stop: () => void
 
 beforeEach(() => {
   vi.useFakeTimers()
-  focused = true
   visibility = 'visible'
-  vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
   run = vi.fn<() => void>()
   stop = startActiveInterval(run, EVERY, IDLE)
@@ -34,15 +31,20 @@ describe('startActiveInterval', () => {
     }
   })
 
-  it('窗口没有焦点时一次都不跑，回来立刻补一次（只补一次）再恢复节奏', () => {
-    focused = false
+  it('切走的窗口（收不到输入）过了空闲时限就停，回来立刻补一次（只补一次）再恢复节奏', () => {
     vi.advanceTimersByTime(EVERY * 600)
-    expect(run).not.toHaveBeenCalled()
-    focused = true
+    const n = run.mock.calls.length
+    expect(n).toBeLessThanOrEqual(IDLE / EVERY)
     window.dispatchEvent(new Event('focus'))
-    expect(run).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(n + 1)
     vi.advanceTimersByTime(EVERY)
-    expect(run).toHaveBeenCalledTimes(2)
+    expect(run).toHaveBeenCalledTimes(n + 2)
+  })
+
+  it('hasFocus 恒为假的环境里照样刷新', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    vi.advanceTimersByTime(EVERY)
+    expect(run).toHaveBeenCalledTimes(1)
   })
 
   it('页面不可见时不跑，变可见立刻补一次', () => {
@@ -72,10 +74,10 @@ describe('startActiveInterval', () => {
   })
 
   it('停掉之后不再跑', () => {
-    focused = false
+    visibility = 'hidden'
     vi.advanceTimersByTime(EVERY * 2)
     stop()
-    focused = true
+    visibility = 'visible'
     window.dispatchEvent(new Event('focus'))
     vi.advanceTimersByTime(EVERY * 2)
     expect(run).not.toHaveBeenCalled()

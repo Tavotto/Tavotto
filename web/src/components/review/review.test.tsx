@@ -498,20 +498,17 @@ describe('「审阅」页签内容', () => {
     expect(qa('[data-review-comment]').map((e) => e.dataset.reviewComment)).toEqual(['c1'])
   })
 
-  it('窗口没有焦点时不再每 60 秒问远程，回来立刻补一次', async () => {
+  it('页签整夜开着没人动：过了空闲时限就不再问远程，回来立刻补一次', async () => {
     vi.useFakeTimers()
-    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     try {
       useReviewStore.setState({ enabled: true, share: SHARE })
       await render(<ReviewPanel />)
-      expect(refreshReview).toHaveBeenCalledTimes(1)
-      await act(async () => void (await vi.advanceTimersByTimeAsync(3600_000)))
-      expect(refreshReview).toHaveBeenCalledTimes(1)
-      focus.mockReturnValue(true)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(8 * 3600_000)))
+      const n = vi.mocked(refreshReview).mock.calls.length
+      expect(n).toBeLessThanOrEqual(1 + 5) // 打开时 1 次 + 空闲时限（5 分钟）内的几次
       await act(async () => void window.dispatchEvent(new Event('focus')))
-      expect(refreshReview).toHaveBeenCalledTimes(2)
+      expect(refreshReview).toHaveBeenCalledTimes(n + 1)
     } finally {
-      focus.mockRestore()
       vi.useRealTimers()
     }
   })

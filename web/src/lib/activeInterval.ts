@@ -1,9 +1,10 @@
 /**
  * 只在「有人在用这个窗口」时走的定时器：会引出远程请求的周期刷新用它，别用裸 `setInterval`。
  *
- * 窗口不可见、没有焦点，或 `idleMs` 内没有任何输入 = 没人在用：到点不跑，只记「欠一次」；
+ * 窗口不可见，或 `idleMs` 内没有任何输入 = 没人在用：到点不跑，只记「欠一次」；
  * 人一回来（焦点 / 可见 / 动一下鼠标键盘）立刻补上这一次，再恢复原节奏。
  * 没到点的切走再切回不会多跑——来回切窗口不许变成一串请求。
+ * 不看 `document.hasFocus()`：它在某个壳里恒为假时刷新会静默地永远停住，而切走的窗口收不到输入，空闲时限已经管住它。
  */
 export const ACTIVE_IDLE_MS = 5 * 60 * 1000
 
@@ -15,7 +16,7 @@ export function startActiveInterval(run: () => void, everyMs: number, idleMs = A
   let timer = 0
 
   const inUse = () =>
-    document.visibilityState !== 'hidden' && document.hasFocus() && Date.now() - lastInput < idleMs
+    document.visibilityState !== 'hidden' && Date.now() - lastInput < idleMs
 
   const arm = () => {
     timer = window.setTimeout(() => {
