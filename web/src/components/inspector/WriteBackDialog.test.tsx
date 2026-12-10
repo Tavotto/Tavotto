@@ -588,7 +588,7 @@ describe('确认页的信息结构', () => {
     const items = [...document.body.querySelectorAll('li')].map((li) => li.textContent)
     expect(items).toContain('Fig1.pdf')
     expect(items).toContain('Fig1.png')
-    expect(text()).toContain('将覆盖「figures」里的这些文件')
+    expect(text()).toContain('将覆盖「/p/figures」里的这些文件')
   })
 
   it('多个面板时摘要报「几张图」，清单把每张图的两个后缀都列出来', async () => {
@@ -614,7 +614,7 @@ describe('确认页的信息结构', () => {
     )
   })
 
-  it('备份位置就在这个对话框里：收起时写着末级目录，不是只藏在设置页的问号后面', () => {
+  it('备份位置就在这个对话框里：摘要行给整条路径（放不下中间省略、头尾都在），不是只藏在设置页的问号后面', () => {
     useProjectStore.setState({
       project: {
         backup_dir: '/Users/somebody/Library/Application Support/Tavotto/cache/original_backups',
@@ -624,8 +624,8 @@ describe('确认页的信息结构', () => {
     const summary = backupDetails()?.querySelector('summary')
     expect(summary, '确认页里找不到备份折叠项').toBeTruthy()
     expect(summary!.textContent).toContain('original_backups')
-    // 摘要行上不铺全路径——读完那条才看得见「备份」两个字的正是原来的毛病
-    expect(summary!.textContent).not.toContain('/Users/somebody')
+    // 句子里的路径交给 ui/MiddleEllipsis(path)：放不下就中间省略，不再只剩末级目录
+    expect(summary!.querySelector('[data-middle-ellipsis="path"]')).toBeTruthy()
   })
 
   it('展开项里是全路径 + 复制入口 + 恢复办法', () => {
@@ -672,14 +672,14 @@ describe('确认页的信息结构', () => {
     expect(anchored!.textContent).toContain('写回原始文件')
   })
 
-  it('成功回执里的备份位置同样是「末级目录 + 展开看全路径」', async () => {
+  it('成功回执里的备份位置同样是整条路径（中间省略）+ 展开看全路径', async () => {
     stubFetch(200, OK_BODY)
     render()
     await confirm()
     const d = backupDetails()
     expect(d, '回执里找不到备份折叠项').toBeTruthy()
     expect(d!.querySelector('summary')!.textContent).toContain('0818_101010')
-    expect(d!.querySelector('summary')!.textContent).not.toContain('/data/original_backups')
+    expect(d!.querySelector('summary [data-middle-ellipsis="path"]')).toBeTruthy()
     expect(d!.textContent).toContain(OK_BODY.backup_dir)
   })
 })

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pymupdf
@@ -73,6 +74,31 @@ def test_layout_gives_sketch(client, tmp_path):
     assert got["kind"] == "sketch"
     assert got["sketch"]["page"] == {"w": 80, "h": 60}
     assert [o["type"] for o in got["sketch"]["objects"]] == ["rect"]
+
+
+def test_legacy_canvases_layout_gives_sketch(client, tmp_path):
+    """旧项目的排版还在 `canvases/`、没有 `tavottofile/`：照样显示排版，不退到第一张图。"""
+    p = _listed(tmp_path)
+    (p / "canvases").mkdir()
+    (p / "canvases" / "旧排版.json").write_text(json.dumps(_doc()), encoding="utf-8")
+    _pdf(p / "a.pdf")
+    assert _thumb(client, p)["kind"] == "sketch"
+    assert not (p / "tavottofile").exists()
+
+
+def test_same_name_prefers_primary_layout_even_if_older(client, tmp_path):
+    """重名以 `tavottofile/` 为准（与「打开」列表同一条），哪怕 `canvases/` 里那份更新。"""
+    p = _listed(tmp_path)
+    for sub, width, mtime in (("tavottofile", 80, 1_000), ("canvases", 120, 2_000)):
+        doc = _doc()
+        doc["canvases"][0]["page"]["w"] = width
+        (p / sub).mkdir()
+        f = p / sub / "排版一.json"
+        f.write_text(json.dumps(doc), encoding="utf-8")
+        os.utime(f, (mtime, mtime))
+    got = _thumb(client, p)
+    assert got["kind"] == "sketch"
+    assert json.dumps(got).count("120") == 0 and "80" in json.dumps(got["sketch"]["page"])
 
 
 def test_without_layout_falls_back_to_first_figure_and_renders(client, tmp_path):

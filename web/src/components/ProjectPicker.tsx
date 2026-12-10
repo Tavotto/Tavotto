@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { DirBrowser, NewProjectNameDialog, TailPath } from './DirBrowser'
+import { DirBrowser, NewProjectNameDialog, PathText } from './DirBrowser'
 import { ProjectPackageImportButton } from './ProjectPackageImportButton'
 import { HomeView } from './home/HomeView'
 import { Button } from './ui/Button'
@@ -45,7 +45,7 @@ import { EmptyState } from './ui/EmptyState'
 import { FIELD_BOX, FIELD_FOCUS_WITHIN } from './ui/fieldBox'
 import { TooltipProvider } from './ui/Tooltip'
 
-export { DirBrowser, TailPath }
+export { DirBrowser, PathText }
 
 /**
  * Project Picker：没有打开的项目时替代整个工作台。

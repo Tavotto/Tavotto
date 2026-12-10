@@ -61,6 +61,7 @@ import { Menu, MenuRadioGroup, MenuRadioItem } from '../ui/Menu'
 import { Notice } from '../ui/Notice'
 import { Popover } from '../ui/Popover'
 import { Segmented } from '../ui/Segmented'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { Tip } from '../ui/Tooltip'
 import { TaskHistory, TaskHistoryPopover } from './TaskHistory'
 import { BrandLogo } from '@/components/settings/BrandLogo'
@@ -341,7 +342,7 @@ function NoPanelState({ canvas = false, data = false }: { canvas?: boolean; data
               'hover:bg-surface-hover hover:text-ink focus-visible:focus-ring',
             )}
           >
-            <span className="min-w-0 truncate">{p.name ?? p.fileId}</span>
+            <MiddleEllipsis text={p.name ?? p.fileId} className="min-w-0" />
           </button>
         ))}
       </div>

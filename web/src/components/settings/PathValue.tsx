@@ -3,7 +3,7 @@ import { Reveal } from '../ui/Field'
 import { ChevronRight } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
-import { dirTail } from '@/lib/pathDisplay'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
 import { CopyButton } from './CopyButton'
 
@@ -13,14 +13,14 @@ const st = (key: string, values?: Record<string, unknown>) =>
 /**
  * 设置页里显示一个目录（审计 T40）。
  *
- * 末级目录的判据用 `lib/pathDisplay.dirTail`——写回确认框（T34）显示备份目录
- * 用的是同一句话，两处不许各写各的。
+ * 显示走 `ui/MiddleEllipsis(path)`——全应用显示路径的唯一一份实现，不许各写各的。
  *
  * 改动前是一行 `truncate` 的绝对路径：末尾被截掉，而末尾正是能认出「这是
  * 哪个目录」的那一段（`…/Application Support/Tavotto/tuto…`）。用户既看不出
  * 是哪儿，也没法核实。
  *
- * 现在：**默认只给末级目录**（人认得出的那一级），完整路径按需展开，旁边
+ * 现在：一行放得下就给整条，放不下**在中间省略、保开头与结尾**（2026-12-10 用户裁决，取代 T40 的
+ * 「只给末级目录」：同名文件夹只看最后一截分不清）；完整路径按需展开，旁边
  * 一个复制按钮。展开是真的展开——`break-all` 全文可见，不再有第二次截断。
  *
  * 复制是**图标钮、且要指到这一行才浮出**（全面打磨 D09）：项目页一屏三行，
@@ -58,7 +58,7 @@ export function PathValue({
             aria-hidden
             className={cn('shrink-0 text-ink-3 transition-transform', open && 'rotate-90')}
           />
-          <span className="min-w-0 truncate font-mono">{dirTail(path)}</span>
+          <MiddleEllipsis text={path} kind="path" title={false} className="flex-1 text-left" />
         </button>
         <CopyButton
           text={path}

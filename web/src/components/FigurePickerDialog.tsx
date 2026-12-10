@@ -18,6 +18,7 @@ import { useUiStore } from '@/store/uiStore'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { listRowClass } from './ui/listRow'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 
 const fp = (key: string, values?: Record<string, unknown>) =>
   translate(`figurePicker.${key}`, { ns: 'project', ...(values ?? {}) })
@@ -139,8 +140,8 @@ export function FigurePickerDialog() {
                 <FigureThumb entry={e} nonce={nonce} />
                 <div className="min-w-0 flex-1">
                   <p className="flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate font-mono text-sm text-ink" title={e.stem}>
-                      {e.stem}
+                    <span className="min-w-0 flex-1 font-mono text-sm text-ink" title={e.stem}>
+                      <MiddleEllipsis text={e.stem} title={false} />
                     </span>
                     {e.kind === 'runtime' && <Badge>{fp('runtimeBadge')}</Badge>}
                   </p>
