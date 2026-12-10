@@ -62,10 +62,10 @@ for (const size of CASES) {
       await tabs.nth(i).click()
       await mark(`tab${i}`)
     }
-    const mode = dialog.locator('[data-export-preview-toolbar] [role="radio"], [data-export-preview-toolbar] button').filter({ hasText: /版面|Layout/i }).first()
-    await mode.click()
+    const mode = (value: 'manuscript' | 'figure') => dialog.locator(`[data-testid="export-preview-mode"] [data-value="${value}"]`)
+    await mode('manuscript').click()
     await mark('layout-mode')
-    await dialog.locator('[data-export-preview-toolbar] [role="radio"], [data-export-preview-toolbar] button').filter({ hasText: /原图|Figure|Original/i }).first().click()
+    await mode('figure').click()
     await mark('figure-mode')
     // 「高级」在有未处理项 / 严格核验时默认就是展开的：先收起得到确定的起点，再展开
     const advBox = dialog.locator('[data-export-advanced]')
