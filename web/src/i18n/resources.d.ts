@@ -769,7 +769,8 @@ export default interface Resources {
         "value": "数值"
       },
       "list": {
-        "empty": "这个文件夹里没找到数据文件。",
+        "connect": "连接数据文件夹",
+        "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",

@@ -1210,3 +1210,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **看护**：`tests/test_ai_data_design_measure.py`（回落重复不是 `block`、ChickWeight 式 `Time` 仍是、阈值边界 0.5）、`tests/test_ai_data_recipe.py`（`band_n_small` 正常 / 边界 / 错误 / 判不了四类）、
    `tests/test_ai_data_wide_series.py`（干净宽表与巧合重复宽表结果相同、每条线 13 个点、带被拒后首选回到散点加拟合线）、`tests/test_ai_data_propose.py`（真 app 懒模式 `roles.x == 'time_h'`）、`tests/test_error_codes.py`。
 5. **没做**（评审另列、需另行裁决）：「读懂数据」不推翻宽表约定（F3）、宽表多于 3 列的默认（F4）、等距网格 / 列名加分的横轴打分与 `x_basis`（F5，会改变 11-22 / 11-27 的既定原则）。
+
+## 修订（2026-12-10）：左栏「数据」常驻
+
+1.0 beta 上手反馈：从「已有画图脚本，想精修」进来的项目，左栏没有「数据」，用户没有地方去连接数据文件夹。此前左轨的「数据」项要「开关开着、且项目里读到数据文件（或此刻就在数据页）」才出现。现在**只看开关**：开着就常驻（挨在「素材」后面）；项目里还没有数据文件时点开是空态——一句话加一个主按钮「连接数据文件夹」，走与主页「只有数据，还没有图」同一条选文件夹流程（`useProjectEntry`，按「整个文件夹」打开，成功后 `enter()` 进数据页）。开关关着时左轨逐字不变，不发请求。看护：`web/src/components/left/dataDrawerConnect.test.tsx`、`LeftRail.data.test.tsx`。

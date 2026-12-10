@@ -15,12 +15,43 @@ import { fileRows, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
 import '@/lib/dataFigureHost' // 注册宿主（开抽屉 / 刷新 / 打开并运行 / 项目可写性），见该文件头
 import { overviewKeyOf, useDataFigureStore } from '@/store/dataFigureStore'
 import { useProjectStore } from '@/store/projectStore'
+import { reportProjectOpenFailure } from '@/store/projectOpenFailure'
+import { useProjectEntry } from '../ProjectPicker'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import { usePrepareStore } from '@/store/dataPrepareStore'
 import { DrawerHeaderActions } from '../left/DrawerHeader'
 import { withOverview } from '@/lib/dataFigure'
 import { DataBatchActions } from './DataBatchActions'
 import { DataList } from './DataList'
+
+/**
+ * 「数据」抽屉的空态（项目里还没有数据文件，例如从脚本入口进来的项目）：一句话 + 一个主按钮「连接数据文件夹」。
+ * 选文件夹的流程与主页「只有数据，还没有图」同一份（`useProjectEntry`：桌面壳系统选择器 / 浏览器目录浏览器），
+ * 按「整个文件夹」打开，成功后进数据页（`enter`）；失败走统一的打开失败提示。
+ */
+function NoDataFiles() {
+  const { t } = useTranslation('ai')
+  const switching = useProjectStore((s) => s.switching)
+  const go = (path: string, attempt = 0): void => {
+    void useProjectStore
+      .getState()
+      .open(path, false, { entry: 'folder' })
+      .then(() => useDataFigureStore.getState().enter())
+      .catch((error: unknown) =>
+        reportProjectOpenFailure({ path, error, create: false, attempt, retry: (n) => go(path, n), reselect: () => entry.startOpen() }),
+      )
+  }
+  const entry = useProjectEntry((path) => go(path))
+  return (
+    <div className="flex flex-col items-start gap-3 p-3" data-studio-data data-studio-no-files>
+      <p className="text-base text-ink-2">{t('dataFigureV2.list.empty')}</p>
+      <Button variant="primary" size="md" disabled={switching} data-studio-connect-folder onClick={entry.startOpen}>
+        {t('dataFigureV2.list.connect')}
+      </Button>
+      {entry.dialogs}
+    </div>
+  )
+}
 
 /**
  * 左栏「数据」抽屉（`LeftTab` 'data'，和「素材」「大纲」一样走 `railClick`）：这个文件夹里的数据文件树。
@@ -92,15 +123,7 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
         />
       </div>
     )
-  if (files.status === 'ready' && rows.length === 0)
-    return (
-      <div className="flex flex-col items-start gap-3 p-3" data-studio-data data-studio-no-files>
-        <p className="text-base text-ink-2">{t('dataFigureV2.list.empty')}</p>
-        <Button variant="primary" size="md" onClick={() => useProjectStore.getState().showPicker()}>
-          {t('dataFigureV2.problem.otherFolder')}
-        </Button>
-      </div>
-    )
+  if (files.status === 'ready' && rows.length === 0) return <NoDataFiles />
   if (!entries) return <ProgressBar pct={null} label={t('dataFigureV2.working.reading')} className="m-3 w-40" />
   return (
     <div data-studio-data className="relative flex min-h-0 flex-1 flex-col">

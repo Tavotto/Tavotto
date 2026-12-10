@@ -753,7 +753,8 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "No data files found in this folder.",
+      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
       "unsureTitle": "Not sure about this one, skipped for now"
