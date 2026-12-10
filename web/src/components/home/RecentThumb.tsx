@@ -49,7 +49,7 @@ function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
 /**
  * 最近项目卡片上的缩略图格（高 20、满宽）。先是斜线占位；卡片滚进视口后取事实，换成
  * 最近一份排版的草图（`CanvasThumb`：图面板按位置与大小摆上各自的小缩略图，最多 `RECENT_THUMB_MAX_PANELS` 个，
- * 其余、取不到或排版已变的保留空框）或项目里第一张图（`<img>`，object-contain，底色与卡片一致）。
+ * 其余、取不到或排版已变的保留空框）或项目里第一张图（`<img>`，object-contain，细描边与排版草图的页面同款，底色与卡片一致；左右留出 ⋯ 按钮的安全边距）。
  * 取不到 / 没内容 / 图加载失败 → 一直是斜线，不报错、不加文案。
  */
 export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: number }) {
@@ -75,7 +75,7 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
   if (facts?.kind === 'sketch') {
     const rev = facts.rev
     body = (
-      <span aria-hidden data-home-thumb="sketch" className="flex h-20 w-full shrink-0 items-center justify-center">
+      <span aria-hidden data-home-thumb="sketch" className="flex h-20 w-full shrink-0 items-center justify-center px-9">
         <CanvasThumb
           page={facts.sketch.page}
           objects={facts.sketch.objects}
@@ -89,13 +89,13 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
     )
   } else if (facts?.kind === 'image' && !imgFailed) {
     body = (
-      <span aria-hidden data-home-thumb="image" className="flex h-20 w-full shrink-0 items-center justify-center">
+      <span aria-hidden data-home-thumb="image" className="flex h-20 w-full shrink-0 items-center justify-center px-9 py-1">
         <img
           src={recentThumbImageUrl(path, facts.mtime)}
           alt=""
           draggable={false}
           onError={() => setImgFailed(true)}
-          className="h-full w-full rounded-md object-contain p-1"
+          className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
         />
       </span>
     )

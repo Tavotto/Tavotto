@@ -47,6 +47,7 @@ describe('RecentThumb', () => {
     })
     await mount()
     expect(host.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
+    expect(host.querySelector('[data-home-thumb="sketch"]')!.className).toContain('px-9')
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
   })
 
@@ -101,6 +102,9 @@ describe('RecentThumb', () => {
     const img = host.querySelector('img')!
     expect(img.getAttribute('src')).toBe('/api/projects/thumb/image?path=%2Fp%2Fb&m=7')
     expect(img.className).toContain('object-contain')
+    expect(img.className).toContain('border-border-strong') // 与排版草图页面同款细描边
+    // 左右留出 ⋯ 按钮的安全边距
+    expect(host.querySelector('[data-home-thumb="image"]')!.className).toContain('px-9')
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
   })
 
