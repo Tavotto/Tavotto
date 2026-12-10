@@ -2535,7 +2535,7 @@ export function ExportDialog() {
                   // 滚到「检查」整张卡片的下边缘完整可见（含圆角），再留一段间距
                   const card = (el.closest("[data-export-group]") as HTMLElement | null) ?? el;
                   card.style.scrollMarginBottom = "16px";
-                  const reveal = () => card.scrollIntoView({ block: "nearest" });
+                  const reveal = () => card.scrollIntoView?.({ block: "nearest" });
                   requestAnimationFrame(() => requestAnimationFrame(reveal));
                   window.setTimeout(reveal, 120);
                 }

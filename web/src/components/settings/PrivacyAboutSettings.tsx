@@ -134,7 +134,7 @@ function CreditsFold() {
     const el = ref.current
     if (!el) return
     el.style.scrollMarginBottom = '28px'
-    const go = () => el.scrollIntoView({ block: 'nearest' })
+    const go = () => el.scrollIntoView?.({ block: 'nearest' })
     requestAnimationFrame(() => requestAnimationFrame(go))
     window.setTimeout(go, 120)
   }
