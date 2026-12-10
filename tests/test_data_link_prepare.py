@@ -296,3 +296,46 @@ def test_nothing_sent_to_the_model_or_kept_in_the_candidate_carries_an_absolute_
         if p.is_file() and p.name in ("prepare.py", "meta.json"):
             text = p.read_text(encoding="utf-8", errors="replace")
             assert CANARY not in text.replace('"project"', ""), p
+
+
+# =========================================================================== 换文件夹：同名文件是另一份数据
+def test_sessions_of_the_old_folder_are_not_picked_up_by_a_same_named_file(
+    api, ext, tmp_path, monkeypatch
+):
+    """换了关联文件夹，`@data/run1.log` 指向另一份数据：旧会话不能再被接回 / 读到，新文件能重新起；重选同一个文件夹不作废。"""
+    m, client, figs, _state = api
+    sessions = m.engine_ai_data_prepare_session.SESSIONS
+    sid = start(client, monkeypatch, Recording(script_of())).get_json()["sid"]
+    scope = sessions._by_id[sid].scope
+    assert state_of(client, sid) == "ready"
+    assert client.post("/api/ai/data-link", json={"path": str(ext)}).status_code == 200
+    assert sessions.find_live(scope, LABEL)["sid"] == sid, "同一个文件夹再选一次：会话还在"
+
+    other = tmp_path / "run2"
+    other.mkdir()
+    (other / "run1.log").write_text(RAW + "9,9\n", encoding="utf-8", newline="")
+    assert client.post("/api/ai/data-link", json={"path": str(other)}).status_code == 200
+    assert sessions.find_live(scope, LABEL) is None
+    assert client.get(f"/api/ai/data-prepare/{sid}").status_code == 404
+    assert start(client, monkeypatch, Recording(script_of())).get_json()["sid"] != sid
+
+
+def test_unlinking_detaches_running_sessions_and_leaves_project_ones(api, ext):
+    m, client, figs, _state = api
+    ps = m.engine_ai_data_prepare_session
+    scope = client.get("/api/project").get_json()["id"]
+    py = sys.executable
+    linked = ps.PrepareJob(
+        sid="a" * 12, scope=scope, project_root=figs, source_rel=LABEL, python=py
+    )
+    own = ps.PrepareJob(
+        sid="b" * 12, scope=scope, project_root=figs, source_rel="mine.log", python=py
+    )
+    ps.SESSIONS._by_id.update({linked.sid: linked, own.sid: own})
+    assert client.delete("/api/ai/data-link").status_code == 200
+    assert linked.detached and linked.cancel_requested, "在跑的旧会话：请求取消、对外不可见"
+    assert not own.detached and not own.cancel_requested, "项目自己的数据不受影响"
+    linked.state = own.state = ps.STATE_CANCELLED  # 收场后由清理摘掉，不占名额
+    with ps.SESSIONS._lock:
+        ps.SESSIONS._sweep_locked()
+    assert linked.sid not in ps.SESSIONS._by_id and own.sid in ps.SESSIONS._by_id

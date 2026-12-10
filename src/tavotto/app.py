@@ -24743,12 +24743,16 @@ def api_ai_data_link_set():
     root = require_project()
     body = request.get_json(silent=True)
     path = body.get("path") if isinstance(body, dict) else None
+    before = engine_datalink.status(root)["path"]
     try:
         status = engine_datalink.link(root, path)
     except engine_datalink.LinkError as exc:
         return jsonify({"error": exc.code, "code": exc.code}), 400
     except OSError:
         return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    if status["path"] != before:
+        # `@data/x` 现在指向另一份数据：旧文件夹里那些文件的整理会话作废，不许接回到同名的新文件上
+        engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
     return jsonify(status)
 
 
@@ -24762,6 +24766,7 @@ def api_ai_data_link_delete():
         status = engine_datalink.unlink(root)
     except OSError:
         return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
     return jsonify(status)
 
 

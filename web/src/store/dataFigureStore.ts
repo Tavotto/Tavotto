@@ -13,6 +13,8 @@ import {
   aiDataFilesAll,
   aiDataLinkDelete,
   aiDataLinkSet,
+  DATA_LINK_MOUNT,
+  isLinkedDataPath,
   type DataLinkStatus,
   aiDataUnderstanding,
   aiDataOverview,
@@ -153,6 +155,8 @@ interface DataFigureStore {
   files: FilesState
   /** 项目关联的外部数据文件夹的状态（随清单一起读到；没读过 / 老后端 = null） */
   link: DataLinkStatus | null
+  /** 关联文件夹每换一次（更换 / 断开）换一个新值：别的数据 store 据此丢掉按 `@data/…` 路径记着的东西（同名文件已经是另一份数据） */
+  linkGen: number
   /** 关联（或更换）外部数据文件夹，留在当前项目；成功后重读清单。失败抛 `ApiError`（调用方把它说出口） */
   linkFolder: (path: string) => Promise<void>
   /** 断开关联（只删记录）并重读清单 */
@@ -337,6 +341,8 @@ export const dataFigureEpoch = (): number => epoch
 let filesSeq = 0
 /** 清单在途时又来了磁盘变化：只记一个标记，在途那次结束后恰好补一次尾随重读（保证最后一个事件之后的磁盘状态一定被读到） */
 let filesDirty = false
+/** `linkGen` 的发号器（只增；`clear()` 把状态里的值归 0，但不重用旧号） */
+let linkGenSeq = 0
 let proposeSeq = 0
 let runSeq = 0
 /**
@@ -387,6 +393,7 @@ const initial = {
   draftActive: false,
   files: { status: 'idle' } as FilesState,
   link: null as DataLinkStatus | null,
+  linkGen: 0,
   selected: null as TableRef | null,
   group: null as TableRef[] | null,
   overviewGen: 0,
@@ -725,6 +732,45 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     sessionSizes = { ...e.sizes }
     if (e.group) for (const r of e.group) if (get().overviews[overviewKeyOf(r, get().headerRows)]) groupFresh.add(overviewKeyOf(r, get().headerRows))
     if (e.job) trackUnderstanding({ id: e.job, state: 'pending' }, currentProjectId())
+  }
+
+  /**
+   * 关联文件夹换了：`@data/…` 下的同名文件已经是**另一份数据**，按路径记着的表头行、概览、留存草稿、在飞的读表都不能再用
+   * （旧的表头行套到新文件上会把第一行数据当表头，且没有任何报错）。项目自己的数据不动。
+   */
+  function forgetLinkedFolder(): void {
+    const touches = (refs: readonly TableRef[]) => refs.some((r) => isLinkedDataPath(r.path))
+    const own = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([p]) => !isLinkedDataPath(p)))
+    /** `overviewKey` = `[path, sheet]` 的 JSON + 表头行：按 JSON 里的路径前缀认 */
+    const linkedKey = (k: string) => k.startsWith(`["${DATA_LINK_MOUNT}/`)
+    for (const e of [...kept]) if (touches(e.refs)) dropKept(e)
+    for (const [k, n] of [...overviewSeq]) if (linkedKey(k)) overviewSeq.set(k, n + 1)
+    for (const k of [...groupFresh]) if (linkedKey(k)) groupFresh.delete(k)
+    const { selected, group, scriptHint } = get()
+    if (touches(group ?? (selected ? [selected] : []))) get().closeDraft()
+    set((s) => ({
+      headerRows: own(s.headerRows),
+      autoHeaderRows: own(s.autoHeaderRows),
+      overviews: Object.fromEntries(Object.entries(s.overviews).filter(([k]) => !linkedKey(k))),
+      scriptHint: scriptHint && isLinkedDataPath(scriptHint) ? null : scriptHint,
+      linkGen: ++linkGenSeq,
+    }))
+    useFigureOriginStore.setState((s) => ({ digests: own(s.digests) }))
+  }
+
+  /** 更换 / 断开关联文件夹。和提交排同一条队：正在画的那一张先画完，不会画到一半文件夹换掉 */
+  function changeLink(send: (pj: string | null) => Promise<DataLinkStatus>): Promise<void> {
+    const pj = currentProjectId()
+    const ep = epoch
+    return runExclusive(async () => {
+      if (ep !== epoch) return
+      const status = await send(pj)
+      if (ep !== epoch) return
+      forgetLinkedFolder()
+      set({ link: status })
+    }).then(async () => {
+      if (ep === epoch) await get().loadFiles()
+    })
   }
 
   const headerFixed = (): boolean => {
@@ -1298,7 +1344,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         // 「读懂数据」用哪个 AI：清单里带着的对象；发出时有写在途、或这期间有写开始 / 结束（`choiceStamp` 变了）、或现在还有写在途、或这期间又发出了更晚的读（轻量 GET / 另一次清单，`readSeq` 变了），这份就可能是旧的，不拿它盖掉
         const fresh = !writeBusy && askedStamp === choiceStamp && writesInFlight === 0 && askedRead === readSeq
         const choice = r.understanding && typeof r.understanding === 'object' ? r.understanding : undefined
-        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true }, link: r.link && typeof r.link === 'object' ? r.link : null })
+        const link = r.link && typeof r.link === 'object' ? r.link : null
+        const was = get().link
+        // 别的标签页换过文件夹：这里是从清单里才知道的，同样先作废旧文件夹留下的东西
+        if (was && link && was.path !== link.path) forgetLinkedFolder()
+        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true }, link })
         if (fresh) {
           if (choice) applyChoice(choice)
           else set({ understandingChoice: null, understandingAvailable: typeof r.understanding_available === 'boolean' ? r.understanding_available : null })
@@ -1315,26 +1365,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
     },
 
-    linkFolder: async (path) => {
-      const pj = currentProjectId()
-      const ep = epoch
-      const status = await aiDataLinkSet(path, pj)
-      if (ep !== epoch) return
-      // 换了文件夹：旧文件夹里的文件不再存在，选中 / 草稿作废（与换项目同一条清理）；清单随后重读
-      get().closeDraft()
-      set({ link: status, selected: null, group: null })
-      await get().loadFiles()
-    },
-
-    unlinkFolder: async () => {
-      const pj = currentProjectId()
-      const ep = epoch
-      const status = await aiDataLinkDelete(pj)
-      if (ep !== epoch) return
-      get().closeDraft()
-      set({ link: status, selected: null, group: null })
-      await get().loadFiles()
-    },
+    linkFolder: (path) => changeLink((pj) => aiDataLinkSet(path, pj)),
+    unlinkFolder: () => changeLink((pj) => aiDataLinkDelete(pj)),
 
     invalidateFiles: () => {
       const st = get().files.status

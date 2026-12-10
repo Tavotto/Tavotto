@@ -355,6 +355,8 @@ class PrepareJob:
     live_t0: float | None = None
     cancel_requested: bool = False
     adopting: bool = False
+    #: 源文件所在的关联文件夹已经换掉 / 断开：`source_rel` 这个名字现在指向别的数据，会话对外当作不存在，收场后清掉
+    detached: bool = False
     #: 采用之后（进程内、会话还在时）记下的「已落在项目里的那张表」：`{table, sha256, size, script, source_rel, roles, meta}`；
     #: 之后出备选直接读它（`ai_data_prepare_figure.resolve`），不必再跑一次 AI 整理。进程重启后没有（会话不在 = `prepare_not_found`）
     adopted_table: dict | None = None
@@ -553,7 +555,7 @@ class PrepareSessions:
             self._sweep_locked()
             if isinstance(sid, str) and _SID.fullmatch(sid):
                 for job in self._by_id.values():
-                    if _same(job.sid, sid) and job.scope == scope:
+                    if _same(job.sid, sid) and job.scope == scope and not job.detached:
                         return job
         raise SessionError("prepare_not_found", 404)
 
@@ -561,7 +563,9 @@ class PrepareSessions:
         """待采用超过保留时间（同候选）或候选目录没了的会话：摘掉；终态的只留最近 `KEEP_TERMINAL` 个。"""
         now = time.time()
         for sid, job in list(self._by_id.items()):
-            if job.state == STATE_READY and not job.adopting:
+            if job.detached and job.state != STATE_RUNNING and not job.adopting:
+                self._drop_locked(sid)
+            elif job.state == STATE_READY and not job.adopting:
                 gone = job.cand is None or dp.candidate_table(job.cand.sid) is None
                 if gone or (job.ready_at is not None and now - job.ready_at > dp.RETAIN_S):
                     self._drop_locked(sid)
@@ -598,7 +602,7 @@ class PrepareSessions:
             mine = [
                 j
                 for j in self._by_id.values()
-                if j.scope == scope and j.source_rel == label and j.state in live
+                if j.scope == scope and j.source_rel == label and j.state in live and not j.detached
             ]
             return (
                 self.public(max(enumerate(mine), key=lambda t: (t[1].created, t[0]))[1])
@@ -659,7 +663,7 @@ class PrepareSessions:
             running = [j for j in live if j.state == STATE_RUNNING]
             if len(running) >= MAX_RUNNING or len(live) >= MAX_LIVE:
                 raise SessionError("prepare_busy", 409)
-            if any(j.scope == scope and j.source_rel == label for j in running):
+            if any(j.scope == scope and j.source_rel == label and not j.detached for j in running):
                 raise SessionError("prepare_busy", 409)  # 同一份数据已经有一次在整理
             job.live_t0 = time.monotonic()
             self._by_id[job.sid] = job
@@ -716,7 +720,8 @@ class PrepareSessions:
             if len(running) >= MAX_RUNNING:
                 raise SessionError("prepare_busy", 409)
             if fresh and any(
-                j.scope == job.scope and j.source_rel == job.source_rel for j in running
+                j.scope == job.scope and j.source_rel == job.source_rel and not j.detached
+                for j in running
             ):
                 raise SessionError("prepare_busy", 409)  # 同一份数据已经有另一次在整理
             before = (job.state, job.reason, job.question)
@@ -999,6 +1004,22 @@ class PrepareSessions:
         with self._lock:
             jobs = [j for j in self._by_id.values() if scope is None or j.scope == scope]
         return sum(1 for j in jobs if self._request_cancel(j))
+
+    def detach_linked(self, scope: str) -> None:
+        """这个项目的关联文件夹换了 / 断开了：源文件在 `@data/` 下的会话全部作废——同一个名字现在指向另一份数据，
+        不能再被 `find_live` 接回、接着说或采用。在跑的请求取消，收场后由 `_sweep_locked` 清掉；已落进项目的文件不动。"""
+        with self._lock:
+            jobs = [
+                j
+                for j in self._by_id.values()
+                if j.scope == scope and datalink.is_mounted(j.source_rel)
+            ]
+            for job in jobs:
+                job.detached = True
+        for job in jobs:
+            self._request_cancel(job)
+        with self._lock:
+            self._sweep_locked()
 
     def discard(self, sid: object, scope: str) -> dict:
         job = self._find(sid, scope)

@@ -6,6 +6,7 @@ import {
   aiDataFigurePropose,
   backendErrorMsg,
   isDefiniteRunFailure,
+  isLinkedDataPath,
   type AiDataCommitResult,
   type AiDataProposeResponse,
 } from '@/lib/api'
@@ -304,6 +305,7 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
       if (!guard.still() || ep !== epoch) return // 换了项目：静默中止，已写出的就是普通脚本
       if (get().stopRequested) break // 「停下」：后面的不画
       const key = tableKey(ref)
+      if (!get().selection.some((x) => sameTable(x, ref))) continue // 中途换了关联文件夹：旧文件夹里还没画的不画（同名文件已是另一份数据）
       set((s) => ({ rows: { ...s.rows, [key]: { state: 'running' } } }))
       const r = await runExclusive(() => drawOne(ref, guard.still, guard.pj, specBody))
       if (!guard.still() || ep !== epoch) return
@@ -366,3 +368,15 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
     set({ ...initial })
   },
 }))
+
+// 关联文件夹换了：选中的、等着画的、等重试的 `@data/…` 都作废（同名文件已是另一份数据）；项目自己的数据照旧
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.linkGen === prev.linkGen || st.linkGen === 0) return
+  const linkedKey = (k: string) => isLinkedDataPath((JSON.parse(k) as [string, string | null])[0])
+  for (const k of [...pendingCommits.keys()]) if (linkedKey(k)) pendingCommits.delete(k)
+  useDataBatchStore.setState((s) => ({
+    selection: s.selection.filter((r) => !isLinkedDataPath(r.path)),
+    anchor: s.anchor && isLinkedDataPath(s.anchor.path) ? null : s.anchor,
+    rows: Object.fromEntries(Object.entries(s.rows).filter(([k]) => !linkedKey(k))),
+  }))
+})
