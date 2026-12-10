@@ -97,7 +97,7 @@ export type PrepPrimary =
   | { kind: 'revert_ai_edit'; session: string }
 
 /** 主按钮的文案键（`workspace:prep.btn.*`）：按钮说的就是它真正做的那件事 */
-export type PrepButton = 'run' | 'openRun' | 'allowRun' | 'runAnyway' | 'runAgain' | 'retry' | 'rerun' | 'stop' | 'install' | 'switchScope' | 'recheck'
+export type PrepButton = 'run' | 'openRun' | 'allowRun' | 'runAnyway' | 'runAgain' | 'retry' | 'rerun' | 'stop' | 'cancel' | 'install' | 'installRun' | 'switchScope' | 'recheck'
 
 /** 卡片的视觉语气：标题左边那个小图标（`busy` 转圈、`ok` 勾、`bad` 叹号、`mute` 灰） */
 export type PrepTone = 'busy' | 'ok' | 'bad' | 'mute' | null
@@ -108,6 +108,7 @@ export type PrepSlot =
   | 'args'
   | 'install'
   | 'progress'
+  | 'installing'
   | 'python_change'
   | 'input'
   | 'figures'
@@ -124,8 +125,8 @@ export interface PrepView {
   secondary: PrepPrimary | null
   /** 主按钮在但还不能按（必填参数没填齐 / 运行目录还没选） */
   primaryDisabled: boolean
-  /** 主按钮旁边那颗：`later` = 稍后（缩成角标）、`stop` = 停止（会话的 cancel，文字按钮） */
-  ghost: 'later' | 'stop' | null
+  /** 主按钮旁边那颗：`later` = 稍后（缩成角标）、`stop` = 停止运行、`cancel` = 取消（安装中）；后两者都是会话的 cancel，文字按钮 */
+  ghost: 'later' | 'stop' | 'cancel' | null
   /** 准备 · 运行 · 编辑 走到哪一步 */
   step: 0 | 1 | 2
   tone: PrepTone
@@ -225,6 +226,34 @@ const find = <K extends PreparationRequirement['kind']>(
   kind: K,
 ): Extract<PreparationRequirement, { kind: K }> | undefined =>
   report.requirements.find((r) => r.kind === kind) as Extract<PreparationRequirement, { kind: K }> | undefined
+
+/**
+ * 这次要安装的包名（后端授权里的 `impact.installs`，去掉版本限定；没有机器路径）。缺组件卡的标题与安装中那一行都按它说「装什么」，
+ * 前端不替后端猜：没有（只装运行组件 / 老后端）= 空数组，卡片退回不带包名的一句。
+ */
+export function installPackageNames(report: PreparationReport): string[] {
+  // 等确认时影响摘要在动作上；安装已经开始后动作只剩「取消」，同一份摘要仍在依赖授权的载荷里
+  const payload = find(report, 'dependency_authorization')?.payload as { impact?: { installs?: unknown } } | undefined
+  const fromAction = report.actions.find((a) => a.kind === 'prepare_dependencies')?.impact.installs
+  const installs = Array.isArray(fromAction) ? fromAction : Array.isArray(payload?.impact?.installs) ? payload.impact.installs : []
+  const names: string[] = []
+  for (const raw of installs) {
+    const name = typeof raw === 'string' ? (/^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(raw.trim())?.[0] ?? '') : ''
+    if (name && !names.includes(name)) names.push(name)
+  }
+  return names
+}
+
+/** 缺组件卡 / 安装中那一句的键与插值：一个包点名，多个包「X 等 N 个组件」；没有包名时用 `bare` */
+function installSentence(
+  names: string[],
+  keys: { one: string; many: string; bare: string },
+  values: Record<string, unknown>,
+): { key: string; values: Record<string, unknown> } {
+  if (names.length === 0) return { key: keys.bare, values }
+  const v = { ...values, package: names[0], count: names.length }
+  return { key: names.length === 1 ? keys.one : keys.many, values: v }
+}
 
 /** 账本里的执行尝试（去掉「自动换 Python」那种非执行条目） */
 export const runAttempts = (report: PreparationReport | null | undefined): PreparationAttempt[] =>
@@ -597,6 +626,9 @@ const userAwaitsAnswer = (report: PreparationReport): boolean =>
   report.outcome.kind === 'needs_dependencies' ||
   report.requirements.some((r) => 'origin' in r && (r.origin === 'runtime_missing' || r.origin === 'last_attempt'))
 
+/** 脚本名去掉目录与扩展名（`tools/fig6_umap.py` → `fig6_umap`），与素材卡、脚本出错卡的标题同一写法 */
+const scriptStem = (name: string): string => name.slice(name.lastIndexOf('/') + 1).replace(/\.[^./\\]+$/, '')
+
 const baseNameOf = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1)
 
 function fromReport(report: PreparationReport, entry: PrepEntry, ctx: PrepContext, script: string): PrepView {
@@ -631,6 +663,17 @@ function fromReport(report: PreparationReport, entry: PrepEntry, ctx: PrepContex
           { kind: 'background' },
           { ghost: has(report, 'cancel') ? 'stop' : null, tone: 'busy', slot: 'python_change' },
         )
+      }
+      // 正在装缺的组件（授权里有包名）：「正在安装 umap-learn…」+ 进度条 + 装完自动运行的一句 + 「取消」（UX 4）
+      const installing = installPackageNames(report)
+      if (installing.length > 0) {
+        const named = installSentence(installing, { one: 'installingOne', many: 'installingMany', bare: 'preparing' }, v)
+        // 只留「取消」：收起由右上角的「—」承担，等待态不再摆一颗显眼的「放到后台」（UX 4 设计稿）
+        return view('preparing', named.key, named.values, null, {
+          ghost: has(report, 'cancel') ? 'cancel' : null,
+          tone: 'busy',
+          slot: 'installing',
+        })
       }
       return view('preparing', 'preparing', v, { kind: 'background' }, {
         ghost: has(report, 'cancel') ? 'stop' : null,
@@ -862,7 +905,7 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
       installAction === undefined
         ? null
         : has(report, 'run_when_ready') && deps.origin !== 'runtime_missing' && !installAction.impact.modifies_user_environment
-          ? act('run_when_ready', 'openRun')
+          ? act('run_when_ready', 'installRun')
           : act('prepare_dependencies', 'install')
     if (deps.origin === 'runtime_missing') {
       const p = (deps.payload ?? {}) as { module?: string; installable?: boolean; route?: string }
@@ -881,7 +924,10 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
       }
       return view('deps_runtime', 'depsRuntime', { script, module: p.module ?? '' }, prepare, { slot: 'install' })
     }
-    return view('deps', 'install', v, prepare, { slot: 'install' })
+    // 缺组件（UX 4）：与环境自动换用之后的那张卡是同一张——标题点名「哪个脚本需要装什么」，主按钮「安装并运行」
+    const named = installSentence(installPackageNames(report), { one: 'installOne', many: 'installMany', bare: 'install' }, { ...v, name: scriptStem(script) })
+    const card = view('deps', named.key, named.values, prepare, { slot: 'install' })
+    return card
   }
   const missing = find(report, 'input_location')
   const code = report.outcome.code ?? ''
