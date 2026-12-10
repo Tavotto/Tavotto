@@ -701,6 +701,82 @@ def test_poll_is_throttled_unless_forced(on, renders):
     assert reviewshare.poll_once(force=True)["polled"] == 1
 
 
+def _background_rounds(monkeypatch, start: float, hours: float) -> int:
+    """从 `start` 起按后台轮询的节奏走 `hours` 小时，返回真正问到 feed 的次数。"""
+    n = 0
+    for i in range(int(hours * 3600 / reviewshare.POLL_INTERVAL_S)):
+        # 每轮实际间隔会带一点抖动，判到点不许因此整轮整轮地漏
+        at = start + i * reviewshare.POLL_INTERVAL_S + (i % 2) * 5
+        monkeypatch.setattr(reviewinbox, "_now", lambda at=at: at)
+        n += reviewshare.poll_once(force=True, background=True)["polled"]
+    return n
+
+
+@pytest.mark.parametrize(
+    ("quiet_days", "expected_per_day"),
+    [(0, 48), (2, 12), (10, 4)],
+)
+def test_background_polling_slows_down_for_quiet_shares(
+    on, renders, monkeypatch, quiet_days, expected_per_day
+):
+    sid = share_ok()["share"]["share_id"]
+    start = reviewinbox.get(sid)["updated_ts"] + quiet_days * 86400
+    assert _background_rounds(monkeypatch, start, 24) == expected_per_day
+
+
+def test_new_comment_and_manual_refresh_are_not_held_back_by_the_slowdown(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
+    # 点开「审阅」页签：立刻问，不受放慢影响；收到新意见后后台恢复每 30 分钟
+    on.reviewer_comment(sid, "c1", "字太小")
+    assert reviewshare.poll_once(force=True, share_id=sid)["polled"] == 1
+    assert reviewinbox.summary(reviewinbox.get(sid))["unread"] == 1
+    later = now + reviewshare.POLL_INTERVAL_S
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+
+
+def test_processes_sharing_the_data_dir_do_not_poll_twice(on, renders, monkeypatch):
+    """2026-12-09 实测：安装版与一个开发实例共用数据目录，各自每 30 分钟问一遍、错开 20 分钟。
+    上次问到的时刻在记录文件里：另一个进程（这里用清掉进程内状态模拟）看得见，不再各问各的。"""
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"]
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
+    reviewshare.reset_for_tests()
+    later = now + 20 * 60
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 0
+
+
+def test_startup_round_asks_quiet_shares_too(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True)["polled"] == 1
+    later = now + 3600
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
+
+
+def test_a_failed_background_poll_is_retried_next_round(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    with monkeypatch.context() as m:
+        m.setattr(
+            reviewshare,
+            "_call",
+            lambda *a, **k: (_ for _ in ()).throw(reviewshare._Failure("network")),
+        )
+        assert reviewshare.poll_once(force=True, background=True) == {"polled": 0, "ok": False}
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+
+
 # --------------------------------------------------------------------------- feed 合并
 def test_feed_merges_comments_replies_deletions_verdicts_resolved_and_counts_unread(on, renders):
     sid = share_ok()["share"]["share_id"]

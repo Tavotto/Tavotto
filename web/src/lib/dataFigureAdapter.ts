@@ -55,12 +55,20 @@ export interface ColumnRoles {
   stack: boolean
   /** 分组；null = 不分组 */
   group: string | null
+  /** 有序横轴的依据码（后端 `x_basis`）；没有 = null */
+  xBasis?: string | null
+  /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
+  yDefault?: { shown: number; total: number } | null
   options: { x: string[]; y: string[]; group: string[] }
 }
 export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | null {
   if (res.kind === 'ask') return null
   const r = res.roles
   if (!r) return null
+  const optsY = r.options?.y ?? []
+  const total = optsY.filter((c) => c !== r.x).length
+  const shown = r.y?.length ?? 0
+  const defaulted = (res.defaults ?? []).some((d) => d.question_code === 'pick_value' && d.answer?.y === 'unsure')
   return {
     x: r.x ?? null,
     y: r.y?.[0] ?? null,
@@ -68,6 +76,8 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     stack: r.stack === true,
     yExtra: Math.max(0, (r.y?.length ?? 0) - 1),
     group: r.group ?? null,
+    xBasis: typeof r.x_basis === 'string' ? r.x_basis : null,
+    yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [] },
   }
 }

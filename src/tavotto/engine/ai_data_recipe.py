@@ -1126,6 +1126,7 @@ def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
         groups={cname: len(cols)},
         numcat={},
         design={},
+        grid=[],
         row_index=[],
         constant=[],
         id_like=[],
@@ -2437,6 +2438,9 @@ class _Roles:
     #: 点名的文字横轴（`x_text_pick`）不在可当分组 / 类别的列里（取值太多、名字像编号，或是「每行一个名字」的标签列）：先不挑别的横轴，
     #: 出完备选后若没有任何一个备选真用到它（做横轴 / 分组），`default_candidates` 如实说画不出（`x_not_categorical`）。没有 = None
     x_text_unplaced: str | None = None
+    #: 有序横轴是凭什么定下的（`X_BASIS` 里的码；界面按码说一句「横轴采用……」）。没有有序横轴、或说不出来 = None。
+    #: 点名一律记 `picked_user`（后端分不出用户还是读懂数据点的，界面用自己记的 `autoPicks` 把 AI 套用的改成 `picked_ai`）
+    x_basis: str | None = None
 
 
 def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles | None:
@@ -2596,6 +2600,62 @@ def error_kind_of(s: adf.DataSummary, err: str) -> str:
 
 #: 默认横轴的偏好次序（越小越先）：日期 > 块内严格递增、块间重置 > 整列按行不减 > 少量重复水平
 _DESIGN_RANK = {"date": 0, "block": 1, "monotone_levels": 2, "levels": 3}
+
+#: 横轴依据码（`_Roles.x_basis` / 响应 `roles.x_basis`，发布后不得改名；前端 `dataBasis` 按码翻译）
+X_BASIS = (
+    "wide_first",
+    "grid",
+    "grid_named",
+    "design_block",
+    "design_levels",
+    "date",
+    "picked_user",
+    "picked_ai",
+)
+#: 等距网格列的名字闭集（规范化后逐字相等，或后面接单位后缀：`time_h`、`conc_uM`）。**只给等距网格列加分**，单凭名字什么都不认（ADR 0178 修订 2026-12-09，维护者裁决：允许）
+GRID_NAMES = frozenset(
+    {
+        "time",
+        "t",
+        "hour",
+        "h",
+        "min",
+        "s",
+        "day",
+        "week",
+        "date",
+        "dose",
+        "conc",
+        "concentration",
+        "temp",
+        "temperature",
+        "wavelength",
+        "wavenumber",
+        "x",
+    }
+)
+_GRID_NAME_SPLIT = re.compile(r"[\s_(\[（/]+")
+
+
+def grid_named(col: str) -> bool:
+    """列名是不是 `GRID_NAMES` 里的词（不分大小写；词后可接 `_h` / ` (min)` / `[uM]` 一类单位后缀，后缀至多 8 个字符）。"""
+    parts = _GRID_NAME_SPLIT.split(col.strip().lower(), maxsplit=1)
+    return parts[0] in GRID_NAMES and (len(parts) == 1 or len(parts[1]) <= 8)
+
+
+def _grid_pick(s: adf.DataSummary, xs: list[str], dz: dict[str, str]) -> tuple[str, str] | None:
+    """有序横轴的「等距网格」加分（只在规则原本按位置猜的地方用，永不推翻点名）→ `(列, 'grid_named' | 'grid')` 或 None：
+    候选 = 横轴候选 `xs` 里的等距网格列（`DataSummary.grid`）；名字在闭集里的优先（多个取最左）；没有名字佐证时只有**恰好一列**等距才认——
+    两列以上都等距（等距的测量值也满足）说不出谁是横轴，不加分（判不了）；名字像横轴的列自己不是网格时（线索打架）同样不加分。"""
+    cands = [c for c in xs if c in s.grid and c not in dz]
+    named = [c for c in cands if grid_named(c)]
+    if named:
+        return named[0], "grid_named"
+    if any(grid_named(c) for c in xs if c not in s.grid):
+        return None  # 线索打架：名字像横轴的列（`time_s`）取值不是等距网格，而另一列恰好等距——等距的测量值，不加分
+    if len(cands) == 1:
+        return cands[0], "grid"
+    return None
 
 
 #: 列名在说「我是第几次重复」（规范化后逐字相等的闭集）：重复号 1..k 在每个处理里各出现一遍，取值结构与「每个个体各自的时间点」一模一样，只看取值分不开
@@ -2767,6 +2827,15 @@ def _resolve_roles_raw(
         ynums = nums
     # --- y
     ys: list[str]
+    wide_many: list[str] | None = None
+    if wide_first is not None and not cats:
+        wide_rest = [c for c in nums if c != wide_first]
+        if (
+            len(wide_rest) > DEFAULT_MULTI_Y
+            and not any(dz.get(c) == "block" for c in wide_rest)
+            and multi_y_ok(s, wide_rest[:DEFAULT_MULTI_Y])
+        ):
+            wide_many = wide_rest[:DEFAULT_MULTI_Y]
     p = picks.get("y")
     multi: list[str] | None = None
     if isinstance(p, list):  # 点名多列纵轴（只在列客观上合格时采纳，否则当没给）
@@ -2781,7 +2850,8 @@ def _resolve_roles_raw(
     elif p in nums:
         ys = [p]
     elif p == "unsure":
-        ys = [ynums[-1]]
+        # 宽表的系列多于 `DEFAULT_MULTI_Y` 列：默认画前 `DEFAULT_MULTI_Y` 列，而不是只画最后一列（用户可在右栏「纵轴」里加到 `MULTI_Y_MAX` 列；ADR 0178 修订 2026-12-09）
+        ys = list(wide_many) if wide_many else [ynums[-1]]
     elif named_y:
         ys = [named_y[0]]
     elif len(nums) == 1:
@@ -2855,8 +2925,15 @@ def _resolve_roles_raw(
         key=lambda c: (_design_rank(s, c, dz), xs.index(c)),
     )
     x_ord: str | None = None
+    x_basis: str | None = None
     px = picks.get("x")
     named_x = [c for c in named if c in xs]
+    # 等距网格加分：没有分组列（有分组列时分组比较是主图，不拿网格去换横轴）、没有点名、日期不在候选里时才用（日期排在最前，网格次之，其后才是 `design` 线索）
+    gx = (
+        _grid_pick(s, xs, dz)
+        if not cats and not any(s.per_column[c].kind == "date" for c in xs)
+        else None
+    )
     if (
         px == "none" or text_x is not None
     ):  # 用户明确不要有序横轴 / 点名的横轴是文字列（类别轴）：不出 trend / relationship，也不问
@@ -2868,11 +2945,15 @@ def _resolve_roles_raw(
             x_ord = c
         elif not (_levels_code(s, c, dz) or (cats and rowidx and not numeric_like_date(s, c, dz))):
             x_ord = c
+        if x_ord is not None:
+            x_basis = _x_basis(s, c, dz, px, named_x, wide_x, gx)
     elif len(xs) > 1:
         if px in xs:
             x_ord = px
         elif named_x:
             x_ord = named_x[0]
+        elif gx is not None:
+            x_ord = gx[0]
         elif dx:
             # 只从像条件 / 顺序的列里挑：日期 > 块内递增块间重置 > 按组排好序的少量取值 > 无序的少量重复水平，再按最左（宽表的第一列若也像条件，自然在里面）
             x_ord = dx[0]
@@ -2883,6 +2964,8 @@ def _resolve_roles_raw(
                 x_ord = (dates or xs)[0]
             else:
                 return NeedsChoice("pick_x", _col_options("x", xs, s), _unsure("x"))
+        if x_ord is not None:
+            x_basis = _x_basis(s, x_ord, dz, px, named_x, wide_x, gx)
     # 下拉里的分组：文字分组列，再加上客观上能当整数编码分组的列（不含此刻的测量值）。没有模型时默认选择不变，只是多一个可选项
     options = {
         "y": nums_all,
@@ -2905,7 +2988,34 @@ def _resolve_roles_raw(
         subset=sub if sub in cats else None,
         x_rejected=tuple(x_rejected),
         x_text_unplaced=text_x if text_x is not None and text_x not in cats_all else None,
+        x_basis=x_basis,
     )
+
+
+def _x_basis(
+    s: adf.DataSummary,
+    c: str,
+    dz: dict[str, str],
+    px,
+    named_x: list[str],
+    wide_x: str | None,
+    gx: tuple[str, str] | None,
+) -> str | None:
+    """有序横轴 `c` 是凭什么定下的（`X_BASIS`）：点名（`picks.x` / 话里点名）> 日期 > 等距网格 > `design` 线索 > 宽表第一列；说不出来 = None（其余情形，如问了用户之后的默认）。"""
+    if px == c or c in named_x:
+        return "picked_user"
+    if s.per_column[c].kind == "date":
+        return "date"
+    if gx is not None and gx[0] == c:
+        return gx[1]
+    kind = dz.get(c)
+    if kind == "block":
+        return "design_block"
+    if kind in ("monotone_levels", "levels"):
+        return "design_levels"
+    if c == wide_x:
+        return "wide_first"
+    return None
 
 
 #: 列角色挑选的公开入口（`ai_data_roles` 用：问「规则此刻会怎么选 / 问什么」，不绕开它）；返回值同 `_resolve_roles`
@@ -3413,6 +3523,8 @@ def default_candidates(
         else (roles.cats[1] if len(roles.cats) == 2 else None),
         "unit": unit,
         "options": {k: list(v) for k, v in roles.options.items()},
+        # 有序横轴的依据码（`X_BASIS`）；没有有序横轴 / 说不出依据时不出这一项（其余响应逐字不变）
+        **({"x_basis": roles.x_basis} if roles.x_ord is not None and roles.x_basis else {}),
         # 「把列当分组」：`y` 就是被当分组的那几列（与每个备选实际画的列一致），没有横轴、没有分组；只有这时才多这一项（其余响应逐字不变）
         **({"stack": True} if roles.stack else {}),
     }
