@@ -6075,10 +6075,7 @@ export default interface Resources {
       "basisHintDefault": "选择目标期刊后，将按其投稿要求逐项检查。",
       "basisHintJournal": "按《{{journal}}》投稿要求检查，每项均注明要求出处。",
       "basisLabel": "检查依据",
-      "cardBlocking_other": "要改 {{count}}",
       "cardFixTip_other": "修复这里能自动修的 {{count}} 项（含建议），可撤销",
-      "cardSuggestion_other": "建议 {{count}}",
-      "cardWarn_other": "需留意 {{count}}",
       "category": {
         "color": "配色与数据",
         "file": "文件与渲染",
@@ -6150,7 +6147,6 @@ export default interface Resources {
       "listLabel": "问题列表",
       "menuLabel": "问题面板选项",
       "next": "下一项",
-      "nodeLabel_other": "{{name}}：{{count}} 项问题。{{detail}}",
       "none": "未发现问题",
       "noneEvidenceMulti_other": "按 {{specCount}} 套规范（{{specs}}）检查了 {{count}} 张图 · {{when}}",
       "noneEvidence_other": "按「{{spec}}」检查了 {{count}} 张图 · {{when}}",
@@ -6188,7 +6184,6 @@ export default interface Resources {
         "suggestion": "建议",
         "warn": "需留意"
       },
-      "severityLabel": "问题严重程度",
       "showRest_other": "还有 {{count}} 个",
       "subjectArrow": "箭头",
       "subjectElement": "图内元素",
