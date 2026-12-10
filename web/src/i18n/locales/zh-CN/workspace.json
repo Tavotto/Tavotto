@@ -2253,6 +2253,7 @@
     "raster_other": "{{count}} 张图为位图，无法更换配色。",
     "skipped_other": "{{count}} 条系列的颜色是你手改过的，没有动",
     "uncolored_other": "{{count}} 组超出这套方案的色数，没有上色",
+    "unidentified_other": "有 {{count}} 张图无法确定数据系列，未应用配色。",
     "mergeTitle": "要把同名的组当成同一组吗？",
     "mergeBody_other": "「{{names}}」在不同的图里写法略有不同（大小写、空格），当成同一组就用同一个颜色。",
     "mergeConfirm": "并成一组",

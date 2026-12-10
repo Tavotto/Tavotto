@@ -2349,6 +2349,8 @@
     "skipped_other": "{{count}} series have colours you set by hand and were left as is",
     "uncolored_one": "{{count}} group is beyond this scheme's colours and was not coloured",
     "uncolored_other": "{{count}} groups are beyond this scheme's colours and were not coloured",
+    "unidentified_one": "The palette was not applied to {{count}} figure because its data series could not be identified.",
+    "unidentified_other": "The palette was not applied to {{count}} figures because their data series could not be identified.",
     "mergeTitle": "Treat groups with the same name as one?",
     "mergeBody_one": "“{{names}}” is written slightly differently in different figures (case, spaces). As one group it gets one colour.",
     "mergeBody_other": "“{{names}}” are written slightly differently in different figures (case, spaces). As one group each gets one colour.",

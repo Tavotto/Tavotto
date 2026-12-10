@@ -71,6 +71,7 @@ ENGINE_FILES = [
     "preview_complexity.py",
     "preview_hybrid.py",
     "previewbudget.py",
+    "seriesrole.py",
     "spinemodel.py",
     "tickmodel.py",
 ]
