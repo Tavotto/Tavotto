@@ -700,6 +700,29 @@ export interface RecentProject {
   tutorial?: boolean
 }
 
+/**
+ * 主页最近项目一张卡的缩略图事实（后端 `/api/projects/thumb`，只认最近 / 收藏列表里的路径）：
+ * `sketch` = 最近一份排版的草图（画 `CanvasThumb`）；`image` = 没有排版，退到项目里第一张图（`recentThumbImageUrl`）；
+ * `none` = 什么都没有（保留斜线占位）。
+ */
+export type RecentThumb =
+  | { kind: 'sketch'; rev: string; sketch: { page: ThumbPage; objects: ThumbObject[] } }
+  | { kind: 'image'; mtime: number }
+  | { kind: 'none' }
+
+export const fetchRecentThumb = (path: string) =>
+  jsonFetch<RecentThumb>(`/api/projects/thumb?path=${encodeURIComponent(path)}`)
+
+export const recentThumbImageUrl = (path: string, mtime: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&m=${mtime}`
+
+/** 一张卡每次最多给几个图面板取真实的图（后端 `RECENT_THUMB_MAX_PANELS` 同值，其余保留空框） */
+export const RECENT_THUMB_MAX_PANELS = 6
+
+/** 草图里第 `index` 个图面板的小缩略图；`rev` 是草图响应带的排版修订标识，排版变了后端回 404（保留空框） */
+export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
+
 export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
