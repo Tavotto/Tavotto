@@ -3,7 +3,7 @@ import { Reveal } from '../ui/Field'
 import { ChevronRight } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
-import { dirTail } from '@/lib/pathDisplay'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
 import { CopyButton } from './CopyButton'
 
@@ -58,7 +58,7 @@ export function PathValue({
             aria-hidden
             className={cn('shrink-0 text-ink-3 transition-transform', open && 'rotate-90')}
           />
-          <span className="min-w-0 truncate font-mono">{dirTail(path)}</span>
+          <MiddleEllipsis text={path} kind="path" title={false} className="flex-1 text-left" />
         </button>
         <CopyButton
           text={path}

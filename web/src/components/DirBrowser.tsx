@@ -11,6 +11,7 @@ import { Button, IconButton } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { TextInput } from './ui/Input'
 import { listRowClass } from './ui/listRow'
+import { MiddleEllipsis, PathSentence } from './ui/MiddleEllipsis'
 import { Notice } from './ui/Notice'
 
 /*
@@ -28,16 +29,12 @@ const nameErrorText = (reason: ProjectNameProblem) =>
   translate(`browser.nameError.${reason}`, { ns: 'project' })
 
 /**
- * 放不下时**留尾巴**的路径：`/Users/…/pytest-12/figs` 里能认出项目的是尾部，
- * 默认的省略号却切掉的正是尾部。`dir="rtl"` 让溢出从左边裁；两端的 U+200E
- * 把路径钉在从左到右，免得末尾的 `/` 或 `.` 被双向算法搬到另一头。
+ * 显示一条磁盘路径：放不下时保开头（盘符 / 用户目录）与结尾（文件夹 / 文件名）、中间省略
+ * （`ui/MiddleEllipsis kind="path"`，算法在 `lib/middleEllipsis`）；全路径放进 title。
+ * 旧做法是 `dir="rtl"` 左截断，只剩最后一截，认不出是哪个盘 / 哪个目录。
  */
-export function TailPath({ path, className }: { path: string; className?: string }) {
-  return (
-    <span dir="rtl" className={cn('block min-w-0 max-w-full truncate text-left font-mono text-xs text-ink-3', className)}>
-      {'\u200E' + path + '\u200E'}
-    </span>
-  )
+export function PathText({ path, className }: { path: string; className?: string }) {
+  return <MiddleEllipsis text={path} kind="path" className={cn('text-left font-mono text-xs text-ink-3', className)} />
 }
 
 /**
@@ -402,8 +399,8 @@ export function NewProjectNameDialog({
             {nameErrorText(problem)}
           </p>
         )}
-        <p className="truncate font-mono text-sm text-ink-3" title={parent}>
-          {t('picker.createIn', { dir: parent })}
+        <p className="font-mono text-sm text-ink-3" title={parent}>
+          <PathSentence sentence={(slot) => t('picker.createIn', { dir: slot })} path={parent} />
         </p>
       </form>
     </Dialog>

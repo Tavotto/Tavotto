@@ -68,6 +68,7 @@ import { INSPECTOR_LABEL_W } from './layout'
 import { OriginalFileActions } from './OriginalFileActions'
 import { GeometryGrid, GeometrySpacer, MmField } from './MmField'
 import { shared } from './common'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案：inspector:panel.*，历史标签 inspector:history.* */
 const pn = (key: string, values?: Record<string, unknown>) =>
@@ -895,8 +896,8 @@ export function SourceSection({
       onToggle={() => setOpen('panel', !open)}
       value={
         script ? (
-          <span data-source-script title={script} className="font-mono text-xs">
-            {script.split(/[\\/]/).pop()}
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script} kind="path" title={false} />
           </span>
         ) : undefined
       }

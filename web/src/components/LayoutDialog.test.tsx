@@ -272,7 +272,7 @@ describe('另存 / 打开是两屏', () => {
       (el) => el.getAttribute('title') === '/figs/a/tavottofile',
     )
     expect(into, '完整路径不在 title 里').toBeTruthy()
-    expect(into!.textContent).toBe('tavottofile')
+    expect(into!.textContent).toBe('/figs/a/tavottofile') // 整条路径（放不下才中间省略），不再只给末级目录
     expect(buttonByText('另存为')).toBeTruthy()
     // 一份都载入不了：那是另一屏的事
     expect(loadRow()).toBeUndefined()

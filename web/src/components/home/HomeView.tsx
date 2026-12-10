@@ -60,7 +60,7 @@ import { MenuItem } from '../ui/Menu'
 import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
-import { DirBrowser, TailPath } from '../DirBrowser'
+import { DirBrowser, PathText } from '../DirBrowser'
 import { ProjectPackageImportButton } from '../ProjectPackageImportButton'
 import { DotDropField } from './DotDropField'
 
@@ -987,7 +987,7 @@ function RecentItem({
   const sub = entry.tutorial ? (
     <span className="block text-sm text-ink-3">{t('picker.tutorialBadge')}</span>
   ) : detail === 'path' ? (
-    <TailPath path={entry.path} />
+    <PathText path={entry.path} />
   ) : when ? (
     <span className="block text-sm text-ink-3">{t('home.openedAgo', { when })}</span>
   ) : null

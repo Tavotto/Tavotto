@@ -4,13 +4,13 @@ import { msg, t as translate } from '@/i18n'
 import { backendErrorText } from '@/lib/api'
 import { applyProjectSettingsPatch } from '@/lib/projectSettingsPatch'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
-import { dirTail } from '@/lib/pathDisplay'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { EngineEnvironmentCard } from '../EngineEnvironmentCard'
 import { Copy, Ellipsis, Eye, FolderOpen, RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Button, IconButton } from '../ui/Button'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { FieldGroup, FormSection } from '../ui/FormSection'
 import { TextInput } from '../ui/Input'
 import { Menu, MenuItem } from '../ui/Menu'
@@ -196,7 +196,6 @@ function PathRow({
   below?: ReactNode
 }) {
   const [showFull, setShowFull] = useState(false)
-  const tail = path ? dirTail(path) : '—'
   return (
     <SettingRow
       label={label}
@@ -204,8 +203,8 @@ function PathRow({
       status={
         <span className="flex min-w-0 items-center gap-1.5">
           {status}
-          <span data-path-tail className="min-w-0 truncate font-mono" title={path ?? undefined}>
-            {tail}
+          <span data-path-tail className="min-w-0 flex-1 font-mono" title={path ?? undefined}>
+            {path ? <MiddleEllipsis text={path} kind="path" title={false} /> : '—'}
           </span>
         </span>
       }

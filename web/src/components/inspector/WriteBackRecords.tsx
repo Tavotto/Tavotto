@@ -12,7 +12,6 @@ import {
   restoreHistory,
   type HistoryVersion,
 } from '@/lib/api'
-import { dirTail } from '@/lib/pathDisplay'
 import { cn } from '@/lib/utils'
 import { restorePanelOverrides } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
@@ -252,7 +251,7 @@ function RestoreDialog({
   const [error, setError] = useState<string | null>(null)
   // 与后端同一目录：历史恢复复用写回函数，按项目设置的备份根目录选择（project_backup_dir）
   const projectBackupDir = useProjectStore((s) => s.project?.backup_dir)
-  const backupDirShown = projectBackupDir ? dirTail(projectBackupDir) : 'tavottofile/original_backups'
+  const backupDirShown = projectBackupDir || 'tavottofile/original_backups'
 
   const run = async () => {
     if (!version) return
@@ -319,7 +318,8 @@ function RestoreDialog({
         <div className="flex items-start gap-2 rounded-md bg-surface-hover p-3">
           <IconSlot className="text-xs leading-relaxed"><TriangleAlert size={ICON_SIZE.sm} className="shrink-0 text-ink-3" /></IconSlot>
           <p className="text-xs leading-relaxed text-ink-2">
-            {vh('warnBody', { dir: backupDirShown })}
+            {/* 句子会折行：完整路径随句折行（break-all），不再只给末级目录 */}
+            <span className="break-all">{vh('warnBody', { dir: backupDirShown })}</span>
             <span className="mt-1 block text-ink-3">{vh('warnForward')}</span>
           </p>
         </div>

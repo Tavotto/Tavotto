@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
@@ -209,8 +210,8 @@ export function DataDraft() {
       <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.result.mismatch')}</Line>
         <p className="text-sm text-ink-2">{t('dataFigureV2.problem.mismatchNext')}</p>
-        <p className="max-w-full truncate font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
-          {problem.script}
+        <p className="w-full min-w-0 font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
+          <MiddleEllipsis text={problem.script} kind="path" title={false} />
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <Button variant="primary" size="lg" data-studio-primary onClick={() => st().dismissProblem()}>

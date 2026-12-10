@@ -108,6 +108,7 @@ import { Info } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 
 /**
  * 面板显示：
@@ -770,8 +771,8 @@ function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout 
     >
       <span className="text-xs text-paper-ink-2">{rp('placeholder')}</span>
       {script && (
-        <span className="max-w-full truncate font-mono text-xs text-paper-ink-3" title={script}>
-          {script}
+        <span className="w-full min-w-0 font-mono text-xs text-paper-ink-3" title={script}>
+          <MiddleEllipsis text={script} kind="path" title={false} className="text-center" />
         </span>
       )}
       <span className="text-xs text-paper-ink-3">{rp('placeholderHint', { script })}</span>

@@ -18,7 +18,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { DirBrowser } from './DirBrowser'
 import { FormRow } from './FormRow'
 import { Button } from './ui/Button'
-import { TruncateMiddle } from './ui/TruncateMiddle'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 
 /** 目录的上一级（去掉末级）；根 / 盘符根 / 没有上一级时 undefined */
 export function parentDir(dir: string): string | undefined {
@@ -122,7 +122,7 @@ export function ExportLocationRow({ disabled = false }: { disabled?: boolean }) 
           {updating ? (
             <span className="block truncate">{ex('locationUpdating')}</span>
           ) : exportDir ? (
-            <TruncateMiddle text={shown!} tail={18} />
+            <MiddleEllipsis text={shown!} kind="path" title={false} />
           ) : (
             <span className="block truncate">{ex('locationDefault')}</span>
           )}

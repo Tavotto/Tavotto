@@ -8,7 +8,7 @@ import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 import { openPackageWithRetry } from '@/store/packageActions'
 import { useProjectPackageInstallStore } from '@/store/projectPackageInstallStore'
 import { useUiStore } from '@/store/uiStore'
-import { DirBrowser, NewProjectNameDialog, TailPath } from './DirBrowser'
+import { DirBrowser, NewProjectNameDialog, PathText } from './DirBrowser'
 import { Button } from './ui/Button'
 import { Details, Summary } from './ui/Details'
 import { Dialog } from './ui/Dialog'
@@ -145,7 +145,7 @@ export function ProjectPackageInstallDialog() {
           {published && (
             <>
               <p>{t('packageInstall.installedAt')}</p>
-              <TailPath path={published.path} />
+              <PathText path={published.path} />
               {!flow.saved && <p className="type-caption">{t('packageInstall.documentPending')}</p>}
               {publishedRemapWarnings.length > 0 && (
                 <Notice
@@ -161,7 +161,7 @@ export function ProjectPackageInstallDialog() {
           {unknown && !published && (
             <div data-project-package-unconfirmed>
               <p>{t('packageInstall.attemptedAt')}</p>
-              <TailPath path={unknown.destination} />
+              <PathText path={unknown.destination} />
             </div>
           )}
           {(otherReceipts.length > 0 || otherAttempts.length > 0) && (
@@ -170,13 +170,13 @@ export function ProjectPackageInstallDialog() {
               <ul className="mt-2 flex flex-col gap-2">
                 {otherReceipts.map(row => (
                   <li key={row.attemptId}>
-                    <Button className="max-w-full" data-project-package-reopen={row.attemptId} onClick={() => flow.reopen(row.attemptId)} disabled={busy}><TailPath path={row.installation.path} /></Button>
+                    <Button className="max-w-full" data-project-package-reopen={row.attemptId} onClick={() => flow.reopen(row.attemptId)} disabled={busy}><PathText path={row.installation.path} /></Button>
                   </li>
                 ))}
                 {otherAttempts.map(row => (
                   <li key={'attempt-' + row.attemptId}>
                     <Button className="max-w-full" data-project-package-attempt={row.attemptId} onClick={() => flow.reopen(row.attemptId)} disabled={busy}>
-                      <TailPath path={row.destination} /> · {t('packageInstall.resultPending')}
+                      <PathText path={row.destination} /> · {t('packageInstall.resultPending')}
                     </Button>
                   </li>
                 ))}

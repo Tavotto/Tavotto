@@ -201,7 +201,7 @@ import {
   useValidationStore,
 } from "@/store/validationStore";
 import { Button, IconButton } from "./ui/Button";
-import { TruncateMiddle } from "./ui/TruncateMiddle";
+import { MiddleEllipsis, PathSentence } from "./ui/MiddleEllipsis";
 import { scrollFadeStyle, useScrollFade } from "./ui/scrollFade";
 import { Details, Summary } from "./ui/Details";
 import { FormRow } from "./FormRow";
@@ -3062,10 +3062,8 @@ function PreviewTab({
       <span className="flex h-12 w-full items-center justify-center overflow-hidden rounded-xs bg-paper">
         {children}
       </span>
-      <TruncateMiddle
+      <MiddleEllipsis
         text={label}
-        tail={5}
-        measure
         className={cn("px-0.5 text-xs", selected ? "font-medium text-ink" : "text-ink-2")}
       />
       {flagged && (
@@ -3728,8 +3726,8 @@ export function ResultBlock({
               />
             ))}
           </div>
-          <p className="truncate text-xs text-ink-3" title={rawDir}>
-            {ex("savedTo", { dir: displayDir })}
+          <p className="text-xs text-ink-3" title={rawDir}>
+            <PathSentence sentence={(slot) => ex("savedTo", { dir: slot })} path={displayDir} />
           </p>
           {/* 部分失败 / 每一件产物都失败（此时 outputs 非空，进不了上面的无产物分支）：同一个折叠入口（T04）；全部成功时不出现 */}
           {(job.status === "partial" || job.status === "failed") && job.job_id && (
@@ -3869,9 +3867,9 @@ function OutputRow({
                   );
               });
             }}
-            className="min-w-0 truncate rounded-md font-mono text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
+            className="min-w-0 flex-1 rounded-md text-left font-mono text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
           >
-            {out.name}
+            <MiddleEllipsis text={out.name!} />
           </button>
         ) : (
           // 后端回的是裸路径 /exports/<name>，必须过 apiUrl() 补 pj：`<a>` 加不了
@@ -3880,9 +3878,9 @@ function OutputRow({
             href={apiUrl(out.url ?? "")}
             target="_blank"
             rel="noreferrer"
-            className="min-w-0 truncate font-mono text-sm text-ink hover:underline"
+            className="min-w-0 flex-1 font-mono text-sm text-ink hover:underline"
           >
-            {out.name}
+            <MiddleEllipsis text={out.name ?? ""} />
           </a>
         )}
         {meta && (

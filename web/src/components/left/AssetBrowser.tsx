@@ -66,7 +66,7 @@ import { SearchInput } from '../ui/SearchInput'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
-import { TruncateMiddle } from '../ui/TruncateMiddle'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { CardMeta, CardPreview } from './assetCardParts'
 import { DrawerHeaderActions } from './DrawerHeader'
 import { ScriptLibrary } from './ScriptLibrary'
@@ -915,7 +915,7 @@ function FilterButton({
             完整路径在 title */}
         {figuresDir && (
           <p className="mt-0.5 font-mono type-meta" title={figuresDir}>
-            <TruncateMiddle text={figuresDir} />
+            <MiddleEllipsis text={figuresDir} kind="path" title={false} />
           </p>
         )}
       </div>
