@@ -491,6 +491,14 @@ describe('⌥ 点击：画布上换得到孪生轴，并且说得出换到了谁
       expect(useDocumentStore.getState().past).toEqual([])
     })
 
+    it('点在已在多选里的成员上：补做时保留多选，不收敛成一个', async () => {
+      act(() => useUiStore.getState().setSelectedGids(['axes_1.lines_0', 'axes_2']))
+      await enterSyncing()
+      await pressSyncing(ON_LINE)
+      await settle()
+      expect(selected()).toEqual(['axes_1.lines_0', 'axes_2'])
+    })
+
     it('期间用户自己改了选区：不替他补做过期的那一下', async () => {
       await enterSyncing()
       await pressSyncing(ON_LINE)

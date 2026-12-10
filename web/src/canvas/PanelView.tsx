@@ -1048,7 +1048,9 @@ function ElementHitLayer({
     if (Date.now() - p.at > PENDING_CLICK_TTL_MS) return
     if (!sameGids(useUiStore.getState().selectedGids, p.selected)) return
     const hit = pickElement(manifest, p.fx, p.fy, obj.lockedGids)
-    if (hit && hit.gid !== 'figure') useUiStore.getState().setSelectedGid(hit.gid)
+    // 与就绪态的按下处理同一条：点在已在多选里的成员上不收敛选区
+    const sel = useUiStore.getState().selectedGids
+    if (hit && hit.gid !== 'figure' && !(sel.length > 1 && sel.includes(hit.gid))) useUiStore.getState().setSelectedGid(hit.gid)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在权威就位那一刻补做
   }, [manifest])
 
