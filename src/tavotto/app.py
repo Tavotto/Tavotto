@@ -10757,6 +10757,158 @@ def api_projects_recent():
     return resp
 
 
+#: 主页最近项目缩略图：读排版正文的字节上限（超过就当没有，退到第一张图）
+RECENT_THUMB_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _listed_project_dir(raw: str) -> Path | None:
+    """`raw` 是最近 / 收藏列表里记着的项目路径、且目录还在 → 它的目录；否则 `None`。
+
+    缩略图接口的**唯一入口守卫**：客户端给的路径只用来在这两份列表里查，绝不当文件路径直接读
+    （不是任意路径读取）。比较走 `normalize_path_identity`（大小写不敏感的卷上两边写法不同也认得）。"""
+    if not raw:
+        return None
+    want = engine_config.normalize_path_identity(raw)
+    for e in [*engine_config.recent_projects(), *engine_config.pinned_projects()]:
+        p = e.get("path")
+        if isinstance(p, str) and engine_config.normalize_path_identity(p) == want:
+            d = Path(p)
+            return d if d.is_dir() else None
+    return None
+
+
+def _recent_thumb_sketch(root: Path) -> dict | None:
+    """项目 `tavottofile/` 里**最近改过**的一份排版的草图（只读）；没有 / 读不了 / 太大 → `None`。"""
+    store = engine_config.project_store_dir(root)
+    real_store = engine_projectenv.contained_path(root, store.absolute())
+    if real_store is None or not Path(real_store).is_dir():
+        return None
+    best: tuple[int, Path] | None = None
+    for located in engine_layoutdir.list_layouts(Path(real_store)):
+        path = _contained_read_path(located, root)
+        if path is None:
+            continue
+        try:
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            continue
+        if best is None or mtime > best[0]:
+            best = (mtime, path)
+    if best is None:
+        return None
+    _mtime, path = best
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None
+    if size > RECENT_THUMB_MAX_BYTES:
+        return None
+    try:
+        loaded = engine_documents.loads_document(path.read_bytes())
+        doc = engine_documents.validate_document(loaded, require_sources=False)
+        return _version_sketch(
+            {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
+        )
+    except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
+        return None
+
+
+#: 草图最多画多少个对象（与前端 `THUMB_OBJECT_LIMIT` 同值；小卡片用不着更多）
+THUMB_SKETCH_OBJECTS = 40
+
+
+def _recent_thumb_first_asset(root: Path) -> Path | None:
+    """项目里「第一张图」：与素材栏同一份盘点判据（`iter_assets`），按层级浅、路径字典序取第一个能渲染的
+    （PDF / 位图；SVG 与超出支持范围的 TIFF 不算）。"""
+    try:
+        assets = engine_refresh.iter_assets(root)
+    except OSError:
+        return None
+    real_root = root.resolve()
+    ranked = []
+    for p, _kind in assets:
+        if p.suffix.lower() in SVG_EXT:
+            continue
+        try:
+            rel = p.resolve().relative_to(real_root)
+        except (OSError, ValueError):
+            continue
+        ranked.append((len(rel.parts), rel.as_posix().lower(), p))
+    for _depth, _key, p in sorted(ranked, key=lambda r: r[:2]):
+        if p.suffix.lower() in TIFF_EXT:
+            try:
+                tiffprobe.check(p)
+            except tiffprobe.UnsupportedTiff:
+                continue
+        return p
+    return None
+
+
+@app.get("/api/projects/thumb")
+def api_projects_thumb():
+    """主页「最近项目」一张卡的缩略图事实（懒取：卡片出现才问，`/api/projects/recent` 本身不带）。
+
+    `path` 必须是最近 / 收藏列表里的项目（`_listed_project_dir`），不是任意路径。回
+    `{kind: "sketch", sketch: {page, objects}}`（最近一份排版）｜`{kind: "image", mtime}`（没有排版，退到项目里第一张图，
+    图本体走 `/api/projects/thumb/image`）｜`{kind: "none"}`（什么都没有，前端保留斜线占位）。
+    只读，不写项目目录。"""
+    raw = request.args.get("path", "")
+    root = _listed_project_dir(raw)
+    resp_none = jsonify({"kind": "none"})
+    resp_none.headers["Cache-Control"] = "no-store"
+    if root is None:
+        return resp_none
+    sketch = _recent_thumb_sketch(root)
+    if sketch is not None:
+        out = {"kind": "sketch", "sketch": sketch}
+    else:
+        asset = _recent_thumb_first_asset(root)
+        if asset is None:
+            return resp_none
+        try:
+            out = {"kind": "image", "mtime": int(asset.stat().st_mtime)}
+        except OSError:
+            return resp_none
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/projects/thumb/image")
+def api_projects_thumb_image():
+    """`/api/projects/thumb` 判为 `image` 的那张图的小缩略图（宽 200 档，与素材栏同一条渲染缓存）。
+    图由服务端按同一判据现取（客户端不能指名文件）；渲染失败 / 没有图 → 404，前端静默退回斜线。"""
+    from .rendercore import facade as rc_facade, preview as rc_preview
+
+    root = _listed_project_dir(request.args.get("path", ""))
+    asset = _recent_thumb_first_asset(root) if root is not None else None
+    if asset is None:
+        abort(404)
+    real = engine_projectenv.contained_path(root, asset.absolute())
+    if real is None:
+        abort(404)
+    cache = rc_facade.preview_cache(CACHE_DIR, max_bytes=RENDER_CACHE_MAX_BYTES)
+    try:
+        cached = cache.get(f"recent:{real}", Path(real), RENDER_BUCKETS[0], hold=True)
+    except rc_preview.PreviewError as exc:
+        if exc.code == "render_queue_full":
+            resp = jsonify({"error": str(exc), "code": exc.code})
+            resp.status_code = 503
+            resp.headers["Retry-After"] = "1"
+            return resp
+        abort(404)
+    try:
+        fh = open(cached, "rb")  # noqa: SIM115 —— 交给 send_file
+        st = os.fstat(fh.fileno())
+    finally:
+        cache.release(cached)
+    resp = send_file(
+        fh, mimetype="image/png", conditional=True, etag=cached.stem, last_modified=st.st_mtime
+    )
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.post("/api/projects/pinned")
 def api_projects_pinned():
     """对收藏列表做一个操作（add / remove / move），回新列表；只改配置，不碰磁盘内容。

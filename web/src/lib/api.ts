@@ -700,6 +700,22 @@ export interface RecentProject {
   tutorial?: boolean
 }
 
+/**
+ * 主页最近项目一张卡的缩略图事实（后端 `/api/projects/thumb`，只认最近 / 收藏列表里的路径）：
+ * `sketch` = 最近一份排版的草图（画 `CanvasThumb`）；`image` = 没有排版，退到项目里第一张图（`recentThumbImageUrl`）；
+ * `none` = 什么都没有（保留斜线占位）。
+ */
+export type RecentThumb =
+  | { kind: 'sketch'; sketch: { page: ThumbPage; objects: ThumbObject[] } }
+  | { kind: 'image'; mtime: number }
+  | { kind: 'none' }
+
+export const fetchRecentThumb = (path: string) =>
+  jsonFetch<RecentThumb>(`/api/projects/thumb?path=${encodeURIComponent(path)}`)
+
+export const recentThumbImageUrl = (path: string, mtime: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&m=${mtime}`
+
 export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
