@@ -95,7 +95,7 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
           alt=""
           draggable={false}
           onError={() => setImgFailed(true)}
-          className="h-full w-full rounded-md object-contain"
+          className="h-full w-full rounded-md object-contain p-1"
         />
       </span>
     )

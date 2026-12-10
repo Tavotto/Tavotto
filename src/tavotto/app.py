@@ -10783,7 +10783,7 @@ RECENT_THUMB_MAX_PANELS = 6
 RECENT_THUMB_ASSET_TTL = 30.0
 _RECENT_THUMB_LOCK = threading.Lock()
 #: 项目身份 → (排版指纹, 修订标识, 草图)；只在内存，不落盘
-_RECENT_THUMB_SKETCHES: dict[str, tuple[tuple, str, dict | None]] = {}
+_RECENT_THUMB_SKETCHES: dict[str, tuple[tuple, str, dict | None, list]] = {}
 #: 项目身份 → (根目录 mtime_ns, 记下的时刻, 第一张图的真实路径或 None)
 _RECENT_THUMB_ASSETS: dict[str, tuple[int, float, str | None]] = {}
 _RECENT_THUMB_CACHE_MAX = 64
@@ -10796,8 +10796,9 @@ def _recent_thumb_remember(table: dict, key: str, value) -> None:
         table[key] = value
 
 
-def _recent_thumb_layout(root: Path) -> tuple[str, dict] | None:
-    """项目 `tavottofile/` 里**最近改过**的一份排版 → `(修订标识, 草图)`；没有 / 读不了 / 太大 → `None`。
+def _recent_thumb_layout(root: Path) -> tuple[str, dict, list] | None:
+    """项目 `tavottofile/` 里**最近改过**的一份排版 → `(修订标识, 草图, 面板来源表)`；没有 / 读不了 / 太大 → `None`。
+    面板来源表与「草图里要取图的面板」一一对应（同序），每项是 `{figureSnapshot, overrides}`——取图时据此找图快照。
 
     修订标识 = 文件 `mtime_ns-大小`：草图响应带上它、取面板图时原样带回，排版在两次请求之间变了就对不上（404），
     图与框不会错位。解析结果按「项目 + 文件指纹」缓存在内存，同一张卡的多次取图不重复解析。"""
@@ -10829,8 +10830,9 @@ def _recent_thumb_layout(root: Path) -> tuple[str, dict] | None:
     with _RECENT_THUMB_LOCK:
         hit = _RECENT_THUMB_SKETCHES.get(ident)
     if hit is not None and hit[0] == stamp:
-        return (hit[1], hit[2]) if hit[2] is not None else None
+        return (hit[1], hit[2], hit[3]) if hit[2] is not None else None
     sketch: dict | None = None
+    sources: list = []
     if st.st_size <= RECENT_THUMB_MAX_BYTES:
         try:
             loaded = engine_documents.loads_document(path.read_bytes())
@@ -10838,10 +10840,32 @@ def _recent_thumb_layout(root: Path) -> tuple[str, dict] | None:
             sketch = _version_sketch(
                 {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
             )
+            sources = _recent_thumb_panel_sources(doc, sketch)
         except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
-            sketch = None
-    _recent_thumb_remember(_RECENT_THUMB_SKETCHES, ident, (stamp, rev, sketch))
-    return (rev, sketch) if sketch is not None else None
+            sketch, sources = None, []
+    _recent_thumb_remember(_RECENT_THUMB_SKETCHES, ident, (stamp, rev, sketch, sources))
+    return (rev, sketch, sources) if sketch is not None else None
+
+
+def _recent_thumb_panel_sources(doc: dict, sketch: dict | None) -> list[dict]:
+    """与 `_recent_thumb_panels(sketch)` 同序的面板来源：对 `_version_sketch` 取对象的筛法（跳过隐藏 / 无类型、最多
+    `THUMB_SKETCH_OBJECTS` 个）逐字照做，再留下带 `fileId` 的面板——序号才对得上。"""
+    if sketch is None:
+        return []
+    resolved = _sketch_canvas(doc, doc.get("activeCanvasId"))
+    if resolved is None:
+        return []
+    out: list[dict] = []
+    taken = 0
+    for o in resolved[1]:
+        if taken >= THUMB_SKETCH_OBJECTS:
+            break
+        if not isinstance(o, dict) or o.get("hidden") or not isinstance(o.get("type"), str):
+            continue
+        taken += 1
+        if o["type"] == "panel" and isinstance(o.get("fileId"), str):
+            out.append({"figureSnapshot": o.get("figureSnapshot"), "overrides": o.get("overrides")})
+    return out
 
 
 #: 草图最多画多少个对象（与前端 `THUMB_OBJECT_LIMIT` 同值；小卡片用不着更多）
@@ -10882,6 +10906,71 @@ def _recent_thumb_panel_file(root: Path, sketch: dict, index: int) -> Path | Non
         except tiffprobe.UnsupportedTiff:
             return None
     return path
+
+
+#: 图快照的 PDF 副本最大多大（再大就不为一张缩略图读它，退到磁盘上的图）
+RECENT_THUMB_SNAPSHOT_PDF_MAX = 16 * 1024 * 1024
+#: (项目身份, 快照 id, 编辑哈希, 改指指纹) → 已写好的 PDF 副本路径；命中且文件还在就不重读快照库
+_RECENT_THUMB_SNAPSHOT_FILES: dict[tuple, str] = {}
+
+
+def _recent_thumb_panel_snapshot_pdf(root: Path, layout: tuple, index: int) -> Path | None:
+    """第 `index` 个图面板在项目图快照库里的 PDF 副本（应用数据目录下、内容寻址）；没有 / 对不上 / 坏 → `None`。
+
+    **只读已存在的快照**：不跑用户脚本、不起 worker。快照带用户的图内修改，runtime 图（项目里没有文件）也靠它显示。
+    读取走 `svgstore.load_document_snapshot`——与画布打开排版时读历史快照同一条路：引用的闭合 schema、来源 /
+    编辑哈希 / 改指指纹三者对得上、PDF 与 SVG 配对的字节核验都在里面，坏快照一律 `None`，退到下一档（磁盘上的图）。"""
+    from .engine import svgstore
+
+    _rev, sketch, sources = layout
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS) or index >= len(sources):
+        return None
+    fid, src = panels[index]["fileId"], sources[index]
+    overrides = src.get("overrides")
+    if not isinstance(overrides, list) or src.get("figureSnapshot") is None:
+        return None
+    try:
+        reference = svgstore.validate_reference(src["figureSnapshot"])
+        _canonical, dropped = engine_patchspec.canonicalize_with_diagnostics(overrides)
+        if dropped:
+            return None
+        if not engine_runtimeasset.is_runtime_id(fid) and (
+            not fid or engine_projectenv.contained_path(root, root / fid) is None
+        ):
+            return None
+        patch_hash = engine_patchspec.patch_hash(overrides)
+        remap = engine_inputremap.fingerprint(root)
+        key = (
+            engine_config.normalize_path_identity(root),
+            reference["snapshotId"],
+            patch_hash,
+            remap,
+            fid,
+        )
+        with _RECENT_THUMB_LOCK:
+            known = _RECENT_THUMB_SNAPSHOT_FILES.get(key)
+        if known is not None and Path(known).is_file():
+            return Path(known)
+        record = svgstore.load_document_snapshot(
+            root,
+            reference,
+            source_id=fid,
+            patch_hash=patch_hash,
+            remap_fingerprint=remap,
+            storage_root=_svg_storage_root(root),
+        )
+        pdf = record.get("pdf") if isinstance(record, dict) else None
+        if not isinstance(pdf, bytes) or not pdf or len(pdf) > RECENT_THUMB_SNAPSHOT_PDF_MAX:
+            return None
+        target = CACHE_DIR / "recent-snapshots" / f"{hashlib.sha256(pdf).hexdigest()}.pdf"
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            engine_atomicio.write_bytes(target, pdf)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+    _recent_thumb_remember(_RECENT_THUMB_SNAPSHOT_FILES, key, str(target))
+    return target
 
 
 def _recent_thumb_first_asset(root: Path) -> Path | None:
@@ -10972,6 +11061,7 @@ def api_projects_thumb_image():
     root = _listed_project_dir(request.args.get("path", ""))
     if root is None:
         abort(404)
+    source_id: str | None = None
     if "panel" in request.args:
         layout = _recent_thumb_layout(root)
         if layout is None or request.args.get("rev", "") != layout[0]:
@@ -10980,17 +11070,24 @@ def api_projects_thumb_image():
             index = int(request.args["panel"])
         except ValueError:
             abort(404)
-        asset = _recent_thumb_panel_file(root, layout[1], index)
+        asset = _recent_thumb_panel_snapshot_pdf(root, layout, index)
+        source_id = f"recent-snapshot:{asset}" if asset is not None else None
+        if asset is None:
+            asset = _recent_thumb_panel_file(root, layout[1], index)
     else:
         asset = _recent_thumb_first_asset(root)
     if asset is None:
         abort(404)
-    real = engine_projectenv.contained_path(root, asset.absolute())
-    if real is None:
-        abort(404)
+    if source_id is None:
+        real = engine_projectenv.contained_path(root, asset.absolute())
+        if real is None:
+            abort(404)
+        source_id = f"recent:{real}"
+    else:
+        real = str(asset)  # 图快照的 PDF 副本在应用数据目录里（内容寻址），不在项目内
     cache = rc_facade.preview_cache(CACHE_DIR, max_bytes=RENDER_CACHE_MAX_BYTES)
     try:
-        cached = cache.get(f"recent:{real}", Path(real), RENDER_BUCKETS[0], hold=True)
+        cached = cache.get(source_id, Path(real), RENDER_BUCKETS[0], hold=True)
     except rc_preview.PreviewError as exc:
         if exc.code == "render_queue_full":
             resp = jsonify({"error": str(exc), "code": exc.code})
