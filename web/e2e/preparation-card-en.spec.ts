@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
-import { card, expectPageNotShifted, pill, primary, workPanelRect } from './prepCard'
+import { card, expectPageNotShifted, openDetails, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 准备引导卡（T13b）的英文一遍：en-US 文案同样极简（一句话、一个主按钮），可达名与布局在英文下照样成立。
@@ -76,5 +76,54 @@ test('English guide card: one sentence, one primary button, through to editing',
         rmSync(root, { recursive: true, force: true })
       }
     }
+  }
+})
+
+/** English twin of the script error card (UX 3.1): same broken script, English title, reason and clipboard text. */
+test('English script error card: title, reason, copied fix instructions', async ({ app, page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavotto-prep-err-en-'))
+  const project = path.join(root, 'proj')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(
+    path.join(project, 'fig8_broken.py'),
+    [
+      'import matplotlib',
+      'matplotlib.use("Agg")',
+      'import matplotlib.pyplot as plt',
+      '',
+      'fig, ax = plt.subplots()',
+      'ax.plot(x, y)',
+      'fig.savefig("fig8.pdf")',
+      '',
+    ].join('\n'),
+    'utf-8',
+  )
+  let a: Awaited<ReturnType<typeof app>> | undefined
+  try {
+    a = await app({ figures: project })
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await page.goto(a.baseURL)
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
+    await primary(page).click() // Open and run
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
+    await expect(card(page).locator('[data-prep-line]')).toHaveText('fig8_broken could not be generated')
+    await expect(card(page).locator('[data-prep-script-error-reason]')).toHaveText('Line 6 refers to a name that has not been defined.')
+    await expect(primary(page)).toHaveText('Copy fix instructions')
+    await expect(card(page).locator('[data-prep-error]')).toHaveCount(0)
+    const details = await openDetails(page)
+    await expect(details.locator('[data-prep-error]')).toContainText("NameError: name 'x' is not defined")
+
+    await primary(page).click()
+    await expect(card(page).locator('[data-prep-fix-copied]')).toBeVisible()
+    await expect(primary(page)).toHaveText('Run again')
+    const clip = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clip).toContain('Script: fig8_broken.py')
+    expect(clip).toContain('Location: line 6')
+    expect(clip).toContain('6 | ax.plot(x, y)')
+    expect(clip).not.toMatch(/[\u4e00-\u9fff]/)
+  } finally {
+    await a?.stop().catch(() => undefined)
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

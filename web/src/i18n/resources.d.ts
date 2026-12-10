@@ -6284,6 +6284,25 @@ export default interface Resources {
       "projectEnvSwitched": "已自动使用项目的 Python 环境（{{path}}）",
       "timeout": "渲染超过 {{minutes}} 分钟无响应，已断开请求。服务可能仍在后台运行，可稍后重试。"
     },
+    "scriptError": {
+      "attributeError": "脚本第 {{line}} 行使用了对象不具备的属性。",
+      "attributeError_noLine": "脚本使用了对象不具备的属性。",
+      "fileError": "脚本第 {{line}} 行要读取的文件不存在。",
+      "fileError_noLine": "脚本要读取的文件不存在。",
+      "itemError": "脚本第 {{line}} 行访问的数据项不存在。",
+      "itemError_noLine": "脚本访问的数据项不存在。",
+      "moduleError": "脚本第 {{line}} 行导入的模块无法加载。",
+      "moduleError_noLine": "脚本导入的模块无法加载。",
+      "nameError": "脚本第 {{line}} 行引用了尚未定义的名称。",
+      "nameError_noLine": "脚本引用了尚未定义的名称。",
+      "other": "脚本在运行过程中出现错误。",
+      "syntaxError": "脚本第 {{line}} 行存在语法错误。",
+      "syntaxError_noLine": "脚本存在语法错误。",
+      "valueError": "脚本第 {{line}} 行收到了不符合要求的数据。",
+      "valueError_noLine": "脚本收到了不符合要求的数据。",
+      "zeroDivisionError": "脚本第 {{line}} 行出现了除以零的运算。",
+      "zeroDivisionError_noLine": "脚本出现了除以零的运算。"
+    },
     "update": {
       "applyFailed": "升级失败",
       "busy": "当前正在更新或操作中，请稍候再试",
@@ -9054,6 +9073,7 @@ export default interface Resources {
         "pointAtData": "指认数据",
         "recheck": "重新检查",
         "repairFolder": "修复权限",
+        "rerun": "重新运行",
         "retry": "再试一次",
         "revertAiEdit": "回滚 AI 的修改",
         "rewritePath": "改脚本里的路径",
@@ -9342,6 +9362,15 @@ export default interface Resources {
         "notCaptured": "未生成图形",
         "notFinished": "脚本没有执行完"
       },
+      "fixPrompt": {
+        "code": "出错代码：",
+        "env": "运行环境：{{env}}",
+        "error": "错误：{{error}}",
+        "full": "完整错误信息：",
+        "intro": "请修复下面这个 Python 绘图脚本，使它能够运行并生成图形。只修改必要的代码，并保留原有的绘图样式。",
+        "location": "位置：第 {{line}} 行",
+        "script": "脚本：{{script}}"
+      },
       "folder": {
         "desktop": "桌面",
         "documents": "文稿",
@@ -9570,6 +9599,22 @@ export default interface Resources {
         "readyProject": "可以运行",
         "running": "运行中",
         "static": "没有脚本"
+      },
+      "scriptError": {
+        "codeAria": "出错代码",
+        "connectAi": "连接 AI…",
+        "copiedFix": "已复制",
+        "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。",
+        "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按「交给 AI 修复」。",
+        "copyFailed": "未能复制修复说明，请稍后重试。",
+        "copyFix": "复制修复说明",
+        "details": "技术详情",
+        "errorType": "错误类型",
+        "handOff": "交给 AI 修复",
+        "location": "位置",
+        "locationValue": "{{script}} 第 {{line}} 行",
+        "sendReport": "发送问题报告",
+        "title": "{{script}} 未能生成"
       },
       "workdir": {
         "conflicts": "两处内容不同：{{files}}",

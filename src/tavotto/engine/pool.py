@@ -1173,6 +1173,9 @@ def recovery_params(exc: "WorkerError") -> dict:
       实际证据才有）。数值一律是字符串——那是已发布的线格式。
     * TeX 工具链（`texdiag.ERROR_CODES`）：`command` / `file` / `line`，有才带。
     * `script_source_missing`：`script`（脚本文件名，不是路径）。
+    * `script_error`：出错现场 `exception`（异常类型名）、`line`（用户脚本里的行号，字符串）与 `excerpt`
+      （`[{n, text}]`，出错行前后各 2 行，至多 5 行）；worker 认不出的键不带。**`excerpt` 是用户源码，只进本机
+      界面**：遥测与诊断包逐字段挑选、从不读 `params`；敏感运行 worker 就不给它（`_attach_local_detail` 再兜一道）。
     * 其余码：空（不为凑形状捏造字段）。
     """
     extra = getattr(exc, "extra", None) or {}
@@ -1228,6 +1231,8 @@ def recovery_params(exc: "WorkerError") -> dict:
         raw = str(extra.get("script") or getattr(exc, "script_name", "") or "")
         name = raw.replace("\\", "/").rsplit("/", 1)[-1]
         return {"script": name} if name else {}
+    if exc.code == SCRIPT_ERROR_CODE:
+        return _script_site_params(extra.get("script_site"))
     if exc.code == ARGUMENTS_ERROR_CODE:
         params = {}
         if extra.get("argv_count"):
@@ -1236,6 +1241,38 @@ def recovery_params(exc: "WorkerError") -> dict:
             params["parse_kind"] = str(extra["parse_kind"])
         return params
     return {}
+
+
+#: `script_error` 现场里 `excerpt` 的形状上限（worker 已按同一组数字截过；这里是父进程再核一次，不信线上的任何东西）
+SCRIPT_SITE_EXCERPT_LINES = 5
+SCRIPT_SITE_LINE_CHARS = 200
+_SCRIPT_SITE_EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+
+def _script_site_params(fact: object) -> dict:
+    """worker 的 `script_site` 事实 → `script_error` 的恢复字段（形状关；缺了 / 不合形状的键不带）。"""
+    if not isinstance(fact, dict):
+        return {}
+    params: dict = {}
+    name = fact.get("exception")
+    if isinstance(name, str) and _SCRIPT_SITE_EXCEPTION.fullmatch(name):
+        params["exception"] = name
+    line = fact.get("line")
+    if isinstance(line, int) and not isinstance(line, bool) and line > 0:
+        params["line"] = str(line)
+        rows = fact.get("excerpt")
+        if isinstance(rows, list):
+            excerpt = [
+                {"n": row["n"], "text": row["text"][:SCRIPT_SITE_LINE_CHARS]}
+                for row in rows[:SCRIPT_SITE_EXCERPT_LINES]
+                if isinstance(row, dict)
+                and isinstance(row.get("n"), int)
+                and not isinstance(row.get("n"), bool)
+                and isinstance(row.get("text"), str)
+            ]
+            if excerpt:
+                params["excerpt"] = excerpt
+    return params
 
 
 def traceback_tail(text: str | None, limit: int = LOCAL_TRACEBACK_LIMIT) -> tuple[str, bool]:

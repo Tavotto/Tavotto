@@ -1399,6 +1399,7 @@
       "runAnyway": "仍然运行",
       "runAgain": "再运行",
       "retry": "再试一次",
+      "rerun": "重新运行",
       "stop": "停止运行",
       "install": "安装",
       "switchScope": "用本项目的版本",
@@ -1459,6 +1460,31 @@
       "secretAria": "口令",
       "rememberNote": "答案会记住",
       "secretNote": "不保存，不写日志"
+    },
+    "scriptError": {
+      "title": "{{script}} 未能生成",
+      "details": "技术详情",
+      "copyFix": "复制修复说明",
+      "copiedFix": "已复制",
+      "handOff": "交给 AI 修复",
+      "connectAi": "连接 AI…",
+      "sendReport": "发送问题报告",
+      "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。",
+      "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按「交给 AI 修复」。",
+      "copyFailed": "未能复制修复说明，请稍后重试。",
+      "errorType": "错误类型",
+      "location": "位置",
+      "locationValue": "{{script}} 第 {{line}} 行",
+      "codeAria": "出错代码"
+    },
+    "fixPrompt": {
+      "intro": "请修复下面这个 Python 绘图脚本，使它能够运行并生成图形。只修改必要的代码，并保留原有的绘图样式。",
+      "script": "脚本：{{script}}",
+      "error": "错误：{{error}}",
+      "location": "位置：第 {{line}} 行",
+      "code": "出错代码：",
+      "env": "运行环境：{{env}}",
+      "full": "完整错误信息："
     },
     "pill": {
       "pending": "待准备",
