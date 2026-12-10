@@ -104,6 +104,12 @@ FEED_MAX_BYTES = 8 * 1024 * 1024
 API_MAX_BYTES = diagsend.MAX_RESPONSE_BYTES
 POLL_INTERVAL_S = 30 * 60
 POLL_STARTUP_DELAY_S = 30
+#: 后台轮询按「这份分享安静了多久」放慢：(安静不到多少秒, 间隔)，都不满足用 `POLL_QUIET_MAX_S`。
+#: 安静 = 距最近一次分享 / 更新 / 收到意见。点开「审阅」页签照旧立刻刷新，不受这里影响。
+POLL_QUIET_STEPS = ((24 * 3600, POLL_INTERVAL_S), (7 * 24 * 3600, 2 * 3600))
+POLL_QUIET_MAX_S = 6 * 3600
+#: 轮次之间的抖动：差这么点就算到点，免得拖到下一轮
+POLL_SLACK_S = 60
 REFRESH_MIN_S = 20
 
 STAGES = frozenset(
@@ -2095,6 +2101,17 @@ _LAST_POLL = 0.0
 _POLL_LOCK = threading.Lock()
 
 
+def _background_due(rec: dict, now: float, startup: bool) -> bool:
+    """后台轮询这一轮要不要问这份记录。没成功问过 / 时钟倒退 = 要问。
+    应用刚启动那一轮不按安静程度放慢（人刚打开应用，想看有没有新意见），只跳过半小时内问过的。"""
+    last = rec["polled_ts"]
+    if not last or now < last:
+        return True
+    quiet = now - max(rec["updated_ts"], rec["last_unread_ts"])
+    every = next((i for limit, i in POLL_QUIET_STEPS if quiet < limit), POLL_QUIET_MAX_S)
+    return now - last >= (POLL_INTERVAL_S if startup else every) - POLL_SLACK_S
+
+
 def _pull_feed(target: diagsend.Target, rec: dict) -> str:
     """问一份记录的 feed 并合并。返回 `ok` 或失败码（`network` / `server` / `share_gone` …）。"""
     path = f"/v1/shares/{rec['share_id']}/feed"
@@ -2127,13 +2144,23 @@ def _pull_feed(target: diagsend.Target, rec: dict) -> str:
     return "ok"
 
 
-def poll_once(force: bool = False, share_id: str | None = None) -> dict:
+def poll_once(
+    force: bool = False,
+    share_id: str | None = None,
+    *,
+    background: bool = False,
+    startup: bool = False,
+) -> dict:
     """问所有（或指定一份）仍有效记录的 feed。**没有未到期且未 revoked 的记录 = 一次网络都不发。**
-    `force` 以外最少隔 `REFRESH_MIN_S`。返回 `{"polled": n, "ok": bool}`。"""
+    `force` 以外最少隔 `REFRESH_MIN_S`。`background` = 后台那一轮（`startup` = 启动后的头一轮）：只问 `_background_due` 的。
+    返回 `{"polled": n, "ok": bool}`。"""
     global _LAST_POLL
     recs = reviewinbox.pollable()
     if share_id:
         recs = [r for r in recs if r["share_id"] == share_id]
+    if background:
+        now_wall = reviewinbox._now()
+        recs = [r for r in recs if _background_due(r, now_wall, startup)]
     if not recs:
         return {"polled": 0, "ok": enabled()}
     # 按记录上的线路分组：每组问自己那条线路，哪条线路关着就跳过那一组；没有记录的线路一次请求都不发
@@ -2174,19 +2201,21 @@ poll_wake = threading.Event()
 
 
 def start_poller() -> None:
-    """启动时一次 + 每 30 分钟一次的后台轮询（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
+    """启动时一次 + 每 30 分钟一轮的后台轮询，安静的分享隔几轮才问（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
     if _poller_started.is_set() or _flag(ENV_HARD_OFF):
         return
     _poller_started.set()
 
     def loop() -> None:
         poll_wake.wait(POLL_STARTUP_DELAY_S)
+        startup = True
         while True:
             poll_wake.clear()
             try:
-                poll_once(force=True)
+                poll_once(force=True, background=True, startup=startup)
             except Exception:  # noqa: BLE001 — 后台探测不允许把主进程带下水
                 pass
+            startup = False
             poll_wake.wait(POLL_INTERVAL_S)
 
     threading.Thread(target=loop, name="tavotto-review-poll", daemon=True).start()
