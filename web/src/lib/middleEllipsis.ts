@@ -90,46 +90,56 @@ function sepOf(unit: string): string {
 }
 
 /**
- * 路径的中间省略。至少保住「开头一级 + 最后一级」；有余量时头尾交替多留一级（先尾后头）。
+ * 路径的中间省略。至少保住「开头一级 + 最后一级」；剩余宽度**优先给靠近末尾的上级目录**
+ * （末尾的上级最能区分项目），一级一级往上加整段；放不下的那一段对它做头尾保留来填满剩余宽度
+ * （`/private/…/第三章…实验/figures`），剩余宽度连 4 个有意义的字都放不下才不显示这一段；
+ * 还有空就把开头多留一级。
  */
 export function ellipsizePath(path: string, measure: Measure, width: number): string {
   if (measure(path) <= width) return path
   const units = pathUnits(path)
-  if (units.length < 3) return ellipsizeName(path, measure, width)
-  const last = units[units.length - 1]!
-  const dropSep = (idx: number) => sepOf(units[idx]!)
-  // 头 h 级 + 尾 t 级（尾含最后一级）
-  const render = (h: number, t: number): string =>
-    units.slice(0, h).join('') + dropSep(h) + ELLIPSIS + units.slice(units.length - t).join('')
-  const fits = (h: number, t: number) => measure(render(h, t)) <= width
-  const maxTotal = units.length - 1 // 至少丢一级，否则就是原文
+  const n = units.length
+  if (n < 3) return ellipsizeName(path, measure, width)
+  const last = units[n - 1]!
+  const bare = (u: string) => u.replace(/^[\\/]+/, '')
+  /** 头 h 级 + 丢弃的中间 + （可选）上一级的片段 + 尾 t 级（尾含最后一级） */
+  const render = (h: number, t: number, partial: string | null): string => {
+    const idx = n - t - 1 // 尾部之前紧挨着的那一级
+    const head = units.slice(0, h).join('')
+    const tails = units.slice(n - t).join('')
+    if (partial === null) return head + sepOf(units[h]!) + ELLIPSIS + tails
+    const gap = idx > h ? sepOf(units[h]!) + ELLIPSIS : ''
+    return head + gap + sepOf(units[idx]!) + partial + tails
+  }
+  const fits = (h: number, t: number) => measure(render(h, t, null)) <= width
   if (fits(1, 1)) {
     let h = 1
     let t = 1
-    // 交替加一级，先尾后头；放不下就停
-    for (;;) {
-      if (h + t >= maxTotal) break
-      if (fits(h, t + 1)) {
-        t++
-        if (h + t >= maxTotal) break
-        if (fits(h + 1, t)) h++
-        else break
-      } else if (fits(h + 1, t)) h++
-      else break
+    // 1. 尾部整段往上加，能加几级加几级
+    while (h + t + 1 < n && fits(h, t + 1)) t++
+    // 2. 紧挨着的上一级放不下整段：对它做头尾保留，填满剩余宽度（至少 4 个有意义的字）
+    const idx = n - t - 1
+    if (idx >= h) {
+      const overhead = measure(render(h, t, ''))
+      const budget = width - overhead
+      if (budget >= measure('0000…')) {
+        const p = ellipsizeName(bare(units[idx]!), measure, budget, 2)
+        if (splitChars(p).length >= 5 && measure(render(h, t, p)) <= width) return render(h, t, p)
+      }
     }
-    return render(h, t)
+    // 3. 还有空：开头多留一级
+    while (h + t + 1 < n && fits(h + 1, t)) h++
+    return render(h, t, null)
   }
   // 「开头一级 + … + 最后一级」都放不下：最后一级本身太长，对它做头尾保留，开头一级能留就留
   const first = units[0]!
   const room = (head: string) => width - measure(head + sepOf(units[1]!) + ELLIPSIS + sepOf(last))
-  const lastBare = last.replace(/^[\\/]+/, '')
-  // 开头一级留下后，最后一级至少要有 ~ 10 个字宽的空间才值得
   const sample = measure('0'.repeat(10))
   if (room(first) >= sample) {
-    return first + sepOf(units[1]!) + ELLIPSIS + sepOf(last) + ellipsizeName(lastBare, measure, room(first))
+    return first + sepOf(units[1]!) + ELLIPSIS + sepOf(last) + ellipsizeName(bare(last), measure, room(first))
   }
   const prefix = ELLIPSIS + sepOf(last)
-  return prefix + ellipsizeName(lastBare, measure, width - measure(prefix))
+  return prefix + ellipsizeName(bare(last), measure, width - measure(prefix))
 }
 
 export function ellipsize(text: string, kind: EllipsisKind, measure: Measure, width: number, minTail?: number): string {

@@ -99,3 +99,41 @@ describe('ellipsizePath', () => {
     expect(ellipsize('abcdefghijklmno.png', 'name', mono, 10)).toBe(ellipsizeName('abcdefghijklmno.png', mono, 10))
   })
 })
+
+describe('ellipsizePath：末尾的上级目录优先、宽度用满', () => {
+  const a = '/private/tmp/claude-501/scratch/home/Library/科研数据/第三章-等离子体放电实验/figures'
+  const b = '/private/tmp/claude-501/scratch/home/Documents/Nature/Extended-Data-Figure-5/figures'
+  it('只有上级目录不同的两条路径：省略结果不相同', () => {
+    for (const w of [24, 28, 32, 36, 40, 50]) {
+      const x = ellipsizePath(a, cjk, w)
+      const y = ellipsizePath(b, cjk, w)
+      expect(x, `w=${w}`).not.toBe(y)
+      expect(cjk(x)).toBeLessThanOrEqual(w)
+      expect(cjk(y)).toBeLessThanOrEqual(w)
+    }
+  })
+  it('上级整段放不下时对它头尾保留，填满剩余宽度', () => {
+    const s = ellipsizePath(a, cjk, 34)
+    expect(s.startsWith('/private/…/')).toBe(true)
+    expect(s.endsWith('/figures')).toBe(true)
+    expect(s).toMatch(/第.*….*验\/figures$/)
+    expect(cjk(s)).toBeGreaterThanOrEqual(34 - 2)
+  })
+  it('宽度用得足够满：宽度每放大一点，结果都不留大段空白', () => {
+    for (const w of [20, 26, 30, 34, 38, 44, 52, 60]) {
+      const s = ellipsizePath(b, mono, w)
+      expect(mono(s)).toBeLessThanOrEqual(w)
+      expect(mono(s)).toBeGreaterThanOrEqual(w - 4)
+    }
+  })
+  it('剩余宽度不到 4 个有意义的字时不显示那一段', () => {
+    const s = ellipsizePath('/Users/me/abcdefghijkl/figures', mono, 19)
+    expect(s).toBe('/Users/me/…/figures') // 没有残缺的上级片段；多出来的空给开头第二级
+  })
+  it('用户目录开头：末尾的上级优先于开头第二级', () => {
+    const s = ellipsizePath('/Users/jiaqi/Library/Mobile/论文数据/图/figures', mono, 24)
+    expect(s.startsWith('/Users/…')).toBe(true)
+    expect(s.endsWith('/figures')).toBe(true)
+    expect(s).toContain('/图/figures')
+  })
+})

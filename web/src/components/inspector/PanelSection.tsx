@@ -897,7 +897,7 @@ export function SourceSection({
       value={
         script ? (
           <span data-source-script title={script} className="min-w-0 font-mono text-xs">
-            <MiddleEllipsis text={script} kind="path" title={false} />
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
           </span>
         ) : undefined
       }

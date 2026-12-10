@@ -180,9 +180,8 @@ describe('首屏', () => {
     await mount()
     expect(text()).toContain(st('diagnostics.summaryFailing', { count: 1 }))
     expect(text()).toContain(st('about.check.project_writable'))
-    // 目录走 `PathValue`：默认只给末级目录，全路径展开可见（与项目设置同一份实现）
-    expect(text()).toContain('figs')
-    expect(text()).not.toContain('/tmp/figs')
+    // 目录走 `PathValue`：默认显示整条路径（放不下中间省略，头尾都在），展开后是完整全文（与项目设置同一份实现）
+    expect(text()).toContain('/tmp/figs')
     await act(async () =>
       document.body
         .querySelector<HTMLElement>(
