@@ -1647,30 +1647,19 @@ describe('来源读后端 route（#1209）', () => {
     expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
   })
 
-  it('预览舞台的最大高度跟正文区实际高度走：状态槽展开「详情」后正文变矮，预览跟着变矮', async () => {
-    const heights = { body: 0 }
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute('data-dialog-body') ? heights.body : 0
-    })
-    const observers: Array<() => void> = []
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { observers.push(cb) }
-      observe() {}
-      disconnect() {}
-      unobserve() {}
-    })
-    try {
-      heights.body = 640
-      await setup(9)
-      await settle()
-      const stage = () => document.body.querySelector<HTMLElement>('[data-export-preview-stage]')!
-      expect(stage().style.maxHeight).toContain('552px')
-      heights.body = 400 // 结果提示展开：状态槽变高，正文区变矮
-      await act(async () => { observers.forEach((cb) => cb()) })
-      expect(stage().style.maxHeight).toContain('312px')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+  it('卡片高度固定：对话框给固定高度，预览舞台按尺寸容器等比放大，不再按正文高度算 maxHeight', async () => {
+    await setup(9)
+    await settle()
+    const dlg = () => document.body.querySelector<HTMLElement>('[data-dialog="export"]')!
+    expect(dlg().style.height).toBe('min(760px, 86vh)')
+    const stage = document.body.querySelector<HTMLElement>('[data-export-preview-stage]')!
+    expect(stage.style.maxHeight).toBe('')
+    expect(stage.parentElement?.hasAttribute('data-export-preview-box')).toBe(true)
+    // 展开「高级」：高度声明不变，右栏自己滚
+    const adv = document.body.querySelector<HTMLDetailsElement>('[data-export-advanced]')!
+    await act(async () => { adv.open = !adv.open; adv.dispatchEvent(new Event('toggle')) })
+    expect(dlg().style.height).toBe('min(760px, 86vh)')
+    expect(document.body.querySelector('[data-export-settings]')?.className).toContain('overflow-y-auto')
   })
 
   it('route 缺席（旧后端）：没有那条提示，行为与引入 route 前一致', async () => {

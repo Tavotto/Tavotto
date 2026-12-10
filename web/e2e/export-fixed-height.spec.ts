@@ -1,0 +1,114 @@
+/**
+ * 导出对话框整张卡片高度固定（用户实测）：点预览缩略图、切「原图预览 / 版面预览」、展开「高级」，
+ * 卡片的外框（宽高）一像素都不动；各种窗口尺寸下按钮留在可视区内、不出现正文与右栏的双滚动条。
+ * 同时设置 →「关于与更新」的「致谢」折叠（默认收起，展开后显示原内容）。
+ * 截图目录由 SHOTS_DIR 给（不给就不截）。
+ */
+import type { Locator, Page } from '@playwright/test'
+import path from 'node:path'
+import { addSecondFigure, expect, test } from './fixtures'
+
+const CARD = '[data-card="Fig1_kinetics.pdf"]'
+const SHOTS = process.env.SHOTS_DIR
+
+async function shot(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name) })
+}
+
+async function openExport(page: Page, baseURL: string, size: { width: number; height: number }) {
+  await page.setViewportSize(size)
+  await page.goto(baseURL)
+  await page.locator(CARD).dblclick({ timeout: 30_000 })
+  await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+  await addSecondFigure(page)
+  await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(2)
+  await page.keyboard.press('ControlOrMeta+e')
+  const dialog = page.locator('[data-dialog="export"]')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-export-preview-tabs]')).toBeVisible({ timeout: 30_000 })
+  return dialog
+}
+
+async function box(dialog: Locator) {
+  const b = (await dialog.boundingBox())!
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+}
+
+const SIZES = [
+  { width: 1440, height: 900 },
+  { width: 1180, height: 720 },
+  { width: 1000, height: 600 },
+]
+
+for (const size of SIZES) {
+  test(`导出对话框高度固定 ${size.width}x${size.height}`, async ({ app, page }) => {
+    test.setTimeout(180_000)
+    const a = await app()
+    const dialog = await openExport(page, a.baseURL, size)
+    const tag = `${size.width}x${size.height}`
+    const seen: Array<{ step: string; b: Awaited<ReturnType<typeof box>> }> = []
+    const mark = async (step: string) => {
+      await page.waitForTimeout(250)
+      seen.push({ step, b: await box(dialog) })
+      await shot(page, `export-${tag}-${String(seen.length).padStart(2, '0')}-${step}.png`)
+    }
+    await mark('initial')
+    const tabs = dialog.locator('[data-export-preview-tab]')
+    const n = await tabs.count()
+    for (let i = 0; i < n; i++) {
+      await tabs.nth(i).click()
+      await mark(`tab${i}`)
+    }
+    const mode = dialog.locator('[data-export-preview-toolbar] [role="radio"], [data-export-preview-toolbar] button').filter({ hasText: /版面|Layout/i }).first()
+    await mode.click()
+    await mark('layout-mode')
+    await dialog.locator('[data-export-preview-toolbar] [role="radio"], [data-export-preview-toolbar] button').filter({ hasText: /原图|Figure|Original/i }).first().click()
+    await mark('figure-mode')
+    const adv = dialog.locator('[data-export-advanced] summary')
+    await adv.scrollIntoViewIfNeeded()
+    await adv.click()
+    await mark('advanced-open')
+    await adv.click()
+    await mark('advanced-closed')
+
+    for (const s of seen) expect(s.b, s.step).toEqual(seen[0].b)
+    // 卡片落在视口内、页脚按钮没被挤出去
+    const vp = page.viewportSize()!
+    expect(seen[0].b.h).toBeLessThanOrEqual(Math.ceil(vp.height * 0.86) + 1)
+    const footer = await dialog.locator('[data-dialog-footer]').boundingBox()
+    expect(footer!.y + footer!.height).toBeLessThanOrEqual(vp.height)
+    // 不出现双滚动条：正文区自己不滚（md 起由右栏滚）
+    const overflow = await page.evaluate(() => {
+      const body = document.querySelector<HTMLElement>('[data-dialog="export"] [data-dialog-body]')!
+      const right = document.querySelector<HTMLElement>('[data-export-settings]')!
+      return {
+        body: body.scrollHeight - body.clientHeight,
+        right: right.scrollHeight - right.clientHeight,
+      }
+    })
+    expect(overflow.body, '正文区不滚').toBeLessThanOrEqual(1)
+  })
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`关于页「致谢」折叠 ${scheme}`, async ({ app, page }) => {
+    test.setTimeout(120_000)
+    const a = await app()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto(a.baseURL)
+    await page.locator('[data-rail="settings"]').click()
+    const shell = page.locator('[data-settings-shell]')
+    await expect(shell).toBeVisible()
+    await shell.locator('[data-section="about"]').click()
+    const fold = shell.locator('[data-about-credits]')
+    await fold.scrollIntoViewIfNeeded()
+    await expect(fold).toBeVisible()
+    await expect(shell.locator('[data-about-palette-credits]')).toBeHidden()
+    await shot(page, `about-${scheme}-collapsed.png`)
+    await fold.locator('button').click()
+    await expect(shell.locator('[data-about-palette-credits]')).toBeVisible()
+    await fold.scrollIntoViewIfNeeded()
+    await shot(page, `about-${scheme}-expanded.png`)
+  })
+}

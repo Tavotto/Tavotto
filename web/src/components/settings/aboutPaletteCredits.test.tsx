@@ -47,16 +47,30 @@ const render = () =>
     )
   })
 
-it('入口默认开着：不设开发键，关于页就有配色致谢', async () => {
+const openCredits = async () => {
+  const btn = host.querySelector<HTMLButtonElement>('[data-about-credits] button')!
+  await act(async () => btn.click())
+}
+
+it('入口默认开着：不设开发键，关于页最底部有默认收起的「致谢」', async () => {
   await render()
   expect(localStorage.getItem(PALETTE_UI_DEV_KEY)).toBeNull()
-  expect(host.querySelector('[data-about-palette-credits]')).not.toBeNull()
+  const fold = host.querySelector('[data-about-credits]')!
+  expect(fold).not.toBeNull()
+  expect(fold.querySelector('button')!.textContent).toContain('致谢')
+  expect(fold.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
+  // 在页面最底部：它后面没有别的分区
+  expect(fold.closest('.contents')!.lastElementChild).toBe(fold)
+  // 版本那一块里不再有这一大段
+  expect(host.querySelector('[data-about-product] [data-about-palette-credits]')).toBeNull()
 })
 
-it('配色致谢：一句来源说明 + Crameri 的引用与 doi', async () => {
+it('展开「致谢」：来源说明 + Crameri 的引用与 doi 一个字不少', async () => {
   await render()
-  const credits = host.querySelector('[data-about-palette-credits]')
-  expect(credits).not.toBeNull()
+  await openCredits()
+  const credits = host.querySelector('[data-about-palette-credits]')!
+  expect(credits.textContent).toContain('Okabe–Ito')
+  expect(credits.textContent).toContain('THIRD_PARTY_NOTICES.md')
   const cite = host.querySelector('[data-about-palette-cite]')!.textContent!
   const crameri = paletteSource('crameri')!
   expect(cite).toContain(crameri.cite!)
