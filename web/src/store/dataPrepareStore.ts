@@ -267,6 +267,9 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       // 关联文件夹中途换了：这个请求说的是旧文件夹里的那份，回来不再登记
       const gen = useDataFigureStore.getState().linkGen
       const moved = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkGen !== gen
+      // 更换的请求已发出、还没回来：后端可能已经换了，不再为旧清单上的文件起新的整理
+      const changing = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkChanging
+      if (changing()) return false
       let cur: PrepareSess | undefined = get().sessions[key]
       const instruction = text.trim()
       if (cur?.state === 'running') return false
@@ -280,6 +283,8 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           } catch (e) {
             // 会话已经被后端清掉了：当没有过，退回重新起（旧记录一并丢）
             if (codeOfError(e) !== 'prepare_not_found') throw e
+            // 找不到是因为换了文件夹（后端把旧会话作废了）：不重新起——那会在同名的新文件上开一个没人要的整理，还会删掉新文件的本地会话
+            if (ep !== dataFigureEpoch() || moved() || changing()) return false
             patch(key, () => null)
             cur = undefined
             s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
@@ -288,7 +293,12 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           cur = undefined
           s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
         }
-        if (ep !== dataFigureEpoch() || moved()) return false
+        if (ep !== dataFigureEpoch()) return false
+        if (moved()) {
+          // 后端在更换之后才处理到它：这个会话没人要。新文件上已经登记的同一个会话不动
+          if (!Object.values(get().sessions).some((x) => x.sid === s.sid)) void aiDataPrepareCancel(s.sid, pj).catch(() => undefined)
+          return false
+        }
         set((st) => ({
           sessions: {
             ...st.sessions,

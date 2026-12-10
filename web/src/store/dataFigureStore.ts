@@ -157,6 +157,8 @@ interface DataFigureStore {
   link: DataLinkStatus | null
   /** 关联文件夹每换一次（更换 / 断开）换一个新值：别的数据 store 据此丢掉按 `@data/…` 路径记着的东西（同名文件已经是另一份数据） */
   linkGen: number
+  /** 更换 / 断开的请求已经发出、还没回来：后端可能已经换了，`linkGen` 还没变。这段时间里旧清单上的 `@data/…` 不能再起新动作 */
+  linkChanging: boolean
   /** 关联（或更换）外部数据文件夹，留在当前项目；成功后重读清单。失败抛 `ApiError`（调用方把它说出口） */
   linkFolder: (path: string) => Promise<void>
   /** 断开关联（只删记录）并重读清单 */
@@ -394,6 +396,7 @@ const initial = {
   files: { status: 'idle' } as FilesState,
   link: null as DataLinkStatus | null,
   linkGen: 0,
+  linkChanging: false,
   selected: null as TableRef | null,
   group: null as TableRef[] | null,
   overviewGen: 0,
@@ -738,7 +741,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
    * 关联文件夹换了：`@data/…` 下的同名文件已经是**另一份数据**，按路径记着的表头行、概览、留存草稿、在飞的读表都不能再用
    * （旧的表头行套到新文件上会把第一行数据当表头，且没有任何报错）。项目自己的数据不动。
    */
-  function forgetLinkedFolder(): void {
+  function forgetLinkedFolder(queued = false): void {
     const touches = (refs: readonly TableRef[]) => refs.some((r) => isLinkedDataPath(r.path))
     const own = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([p]) => !isLinkedDataPath(p)))
     /** `overviewKey` = `[path, sheet]` 的 JSON + 表头行：按 JSON 里的路径前缀认 */
@@ -747,7 +750,13 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     for (const [k, n] of [...overviewSeq]) if (linkedKey(k)) overviewSeq.set(k, n + 1)
     for (const k of [...groupFresh]) if (linkedKey(k)) groupFresh.delete(k)
     const { selected, group, scriptHint } = get()
-    if (touches(group ?? (selected ? [selected] : []))) get().closeDraft()
+    if (touches(group ?? (selected ? [selected] : []))) {
+      // 在共用队列里换的：此刻没有图真的在画，`drawingId` 只可能是排在后面、轮到时会作废的那一张——不清掉，`closeDraft` 只会收起标签
+      if (queued) set({ drawingId: null })
+      get().closeDraft()
+    }
+    // 先作废来历核对、再换 `linkGen`：属性栏凭 `linkGen` 变化重新核，反过来那次新核对会被一并作废
+    useFigureOriginStore.getState().forgetLinked()
     set((s) => ({
       headerRows: own(s.headerRows),
       autoHeaderRows: own(s.autoHeaderRows),
@@ -755,7 +764,6 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       scriptHint: scriptHint && isLinkedDataPath(scriptHint) ? null : scriptHint,
       linkGen: ++linkGenSeq,
     }))
-    useFigureOriginStore.setState((s) => ({ digests: own(s.digests) }))
   }
 
   /** 更换 / 断开关联文件夹。和提交排同一条队：正在画的那一张先画完，不会画到一半文件夹换掉 */
@@ -764,10 +772,15 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const ep = epoch
     return runExclusive(async () => {
       if (ep !== epoch) return
-      const status = await send(pj)
-      if (ep !== epoch) return
-      forgetLinkedFolder()
-      set({ link: status })
+      set({ linkChanging: true })
+      try {
+        const status = await send(pj)
+        if (ep !== epoch) return
+        forgetLinkedFolder(true)
+        set({ link: status })
+      } finally {
+        if (ep === epoch) set({ linkChanging: false })
+      }
     }).then(async () => {
       if (ep === epoch) await get().loadFiles()
     })
@@ -1197,6 +1210,18 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     if (origin) useFigureOriginStore.getState().register(origin)
   }
 
+  /** 点「画这一张」那一刻的归属：项目、代际，以及读的是不是关联文件夹里的表（是的话连同那一刻的 `linkGen`） */
+  interface DrawOwner {
+    ep: number
+    pj: string | null
+    linkGen: number | null
+  }
+  const drawOwner = (): DrawOwner => {
+    const { group, selected, linkGen } = get()
+    const linked = (group ?? (selected ? [selected] : [])).some((r) => isLinkedDataPath(r.path))
+    return { ep: epoch, pj: currentProjectId(), linkGen: linked ? linkGen : null }
+  }
+
   /** 没成 / 要说话的结局：把临时标签翻出来（出图期间用户可能已经把它收起了） */
   const showOutcome = (patch: Partial<typeof initial>) => set({ draftOpen: true, draftActive: true, drawingId: null, ...patch })
 
@@ -1204,8 +1229,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
    * `owner`：点「画这一张」/「再试一次」那一刻的项目与代际。提交排在共用串行队列里，轮到时可能已换了项目：
    * 此时 `capture` 抓到的是**现在**的项目（B），拿 A 的会话去发等于串了项目——所以快照必须在排队之前取，轮到时先核，对不上就什么都不发。
    */
-  async function commit(sessionId: string, items: Candidate[], itemId: string, retried: boolean, owner?: { ep: number; pj: string | null }): Promise<void> {
+  async function commit(sessionId: string, items: Candidate[], itemId: string, retried: boolean, owner?: DrawOwner): Promise<void> {
     if (owner && (owner.ep !== epoch || owner.pj !== currentProjectId())) return
+    // 排队期间换过关联文件夹：点的是旧文件夹里的那份，不拿同名的新文件去画
+    if (owner && owner.linkGen !== null && owner.linkGen !== get().linkGen) return
     const seq = { current: () => commitSeq }
     commitSeq += 1
     const cap = capture(seq)
@@ -1587,7 +1614,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (!sid || get().drawingId || get().phase !== 'ready') return // 没有候选 / 正在画：不重复提交
       // 先把「正在画」摆出来（可能要排在批量出图的一份后面）；真正的提交在串行锁里做
       set({ drawingId: id, problem: null })
-      const owner = { ep: epoch, pj: currentProjectId() }
+      const owner = drawOwner()
       await runExclusive(() => commit(sid, get().candidates, id, false, owner))
     },
 
@@ -1599,7 +1626,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         if (last) {
           const [session, id] = last.for.split('/')
           set({ drawingId: id!, problem: null })
-          const owner = { ep: epoch, pj: currentProjectId() }
+          const owner = drawOwner()
           await runExclusive(() => commit(session!, [], id!, false, owner))
           return
         }

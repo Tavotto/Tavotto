@@ -4,11 +4,12 @@
  * 项目自己的数据（不在 `@data/` 下）一样不动。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { aiDataFigureDiscard, aiDataFigurePropose, aiDataFilesAll, aiDataLinkDelete, aiDataLinkSet, aiDataOverview, aiDataPrepareStart, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
+import { ApiError, aiDataFigureCommit, aiDataFigureDigest, aiDataFigureDiscard, aiDataFigurePropose, aiDataFilesAll, aiDataLinkDelete, aiDataLinkSet, aiDataOverview, aiDataPrepareCancel, aiDataPrepareContinue, aiDataPrepareStart, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
 import { resetCommitQueue, runExclusive } from '@/lib/dataCommitQueue'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataBatchStore } from './dataBatchStore'
 import { configureDataFigureHost, useDataFigureStore } from './dataFigureStore'
+import { useFigureOriginStore } from './figureOriginStore'
 import { prepareKey, usePrepareStore, type PrepareSess } from './dataPrepareStore'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -20,6 +21,10 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   aiDataLinkSet: vi.fn(),
   aiDataLinkDelete: vi.fn(),
   aiDataPrepareStart: vi.fn(),
+  aiDataPrepareContinue: vi.fn(),
+  aiDataPrepareCancel: vi.fn(async () => ({})),
+  aiDataFigureCommit: vi.fn(),
+  aiDataFigureDigest: vi.fn(),
 }))
 const files = vi.mocked(aiDataFilesAll)
 const overview = vi.mocked(aiDataOverview)
@@ -172,5 +177,91 @@ describe('换关联文件夹', () => {
     finish()
     await p
     expect(setLink).toHaveBeenCalledTimes(1)
+  })
+
+  /** 更换的请求已发出、后端还没回：返回「让它回来」 */
+  const changing = async () => {
+    let answer!: () => void
+    setLink.mockImplementationOnce((p) => new Promise((r) => (answer = () => {
+      files.mockResolvedValue(listing(at(p)))
+      r(at(p))
+    })))
+    const done = st().linkFolder('/b')
+    await flush()
+    expect(st().linkChanging).toBe(true)
+    return async () => {
+      answer()
+      await done
+      await flush()
+    }
+  }
+
+  it('更换途中点的批量：关联的那份轮到时不画、不留标记；项目自己的照画', async () => {
+    vi.mocked(aiDataFigureCommit).mockRejectedValue(new ApiError('x', 400, { code: 'nope' }))
+    const finish = await changing()
+    useDataBatchStore.setState({ selection: [ref(LINKED), ref(OWN)] })
+    const run = useDataBatchStore.getState().run()
+    await finish()
+    await run
+    expect(propose.mock.calls.map((c) => (c[0] as { table?: string }).table)).toEqual([OWN])
+    expect(Object.keys(useDataBatchStore.getState().rows)).toEqual([JSON.stringify([OWN, null])])
+    expect(useDataBatchStore.getState().running).toBe(false)
+  })
+
+  it('更换途中点的「画这一张」：轮到时不提交，草稿收掉、不卡在「正在画」', async () => {
+    await open(LINKED)
+    const finish = await changing()
+    const drawing = st().draw('c0')
+    await finish()
+    await drawing
+    expect(aiDataFigureCommit).not.toHaveBeenCalled()
+    expect(st().drawingId).toBeNull()
+    expect(st().selected).toBeNull()
+  })
+
+  it.each(['回来之前', '回来之后'])('接着整理时后端说会话没了（更换%s）：不在同名的新文件上重新起', async (when) => {
+    usePrepareStore.setState({ sessions: { [prepareKey(LINKED)]: sess(LINKED) } })
+    let gone!: (e: unknown) => void
+    vi.mocked(aiDataPrepareContinue).mockImplementationOnce(() => new Promise((_, no) => (gone = no)))
+    const done = usePrepareStore.getState().submit(LINKED, 'again')
+    const finish = await changing()
+    const reject = () => gone(new ApiError('x', 404, { code: 'prepare_not_found' }))
+    if (when === '回来之前') {
+      reject()
+      await flush()
+      await finish()
+    } else {
+      await finish()
+      usePrepareStore.setState({ sessions: { [prepareKey(LINKED)]: { ...sess(LINKED), sid: 'new' } } })
+      reject()
+    }
+    expect(await done).toBe(false)
+    expect(aiDataPrepareStart).not.toHaveBeenCalled()
+    if (when === '回来之后') expect(usePrepareStore.getState().sessions[prepareKey(LINKED)]?.sid).toBe('new')
+  })
+
+  it('更换途中不为旧清单上的文件起整理；晚到的新会话取消掉', async () => {
+    let late!: (v: never) => void
+    vi.mocked(aiDataPrepareStart).mockImplementationOnce(() => new Promise((r) => (late = r)))
+    const early = usePrepareStore.getState().submit(LINKED, '')
+    const finish = await changing()
+    expect(await usePrepareStore.getState().submit(LINKED, '')).toBe(false)
+    expect(aiDataPrepareStart).toHaveBeenCalledTimes(1)
+    await finish()
+    late({ sid: 'orphan', state: 'running', round: 1 } as never)
+    expect(await early).toBe(false)
+    expect(vi.mocked(aiDataPrepareCancel).mock.calls.map((c) => c[0])).toEqual(['orphan'])
+  })
+
+  it('换之前发出的来历核对晚到：不写回；项目自己的照写', async () => {
+    const late: Record<string, () => void> = {}
+    vi.mocked(aiDataFigureDigest).mockImplementation((p) => new Promise((r) => (late[p] = () => r({ sha256: 'old' } as never))))
+    const origin = useFigureOriginStore.getState()
+    const all = [origin.checkData(LINKED), origin.checkData(OWN)]
+    await st().linkFolder('/b')
+    late[LINKED]!()
+    late[OWN]!()
+    await Promise.all(all)
+    expect(useFigureOriginStore.getState().digests).toEqual({ [OWN]: 'old' })
   })
 })
