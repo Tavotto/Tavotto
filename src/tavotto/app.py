@@ -10797,33 +10797,17 @@ def _recent_thumb_remember(table: dict, key: str, value) -> None:
 
 
 def _recent_thumb_layout(root: Path) -> tuple[str, dict, list] | None:
-    """项目 `tavottofile/` 里**最近改过**的一份排版 → `(修订标识, 草图, 面板来源表)`；没有 / 读不了 / 太大 → `None`。
+    """项目里**最近改过**的一份排版 → `(修订标识, 草图, 面板来源表)`；没有 / 读不了 / 太大 → `None`。
     面板来源表与「草图里要取图的面板」一一对应（同序），每项是 `{figureSnapshot, overrides}`——取图时据此找图快照。
 
     修订标识 = 文件 `mtime_ns-大小`：草图响应带上它、取面板图时原样带回，排版在两次请求之间变了就对不上（404），
     图与框不会错位。解析结果按「项目 + 文件指纹」缓存在内存，同一张卡的多次取图不重复解析。"""
+    # 与「打开」列表同一套发现规则：`tavottofile/` 优先、旧项目 `canvases/` 其次；数据目录里的排版不属于某个项目，不看
     store = engine_config.project_store_dir(root)
-    real_store = engine_projectenv.contained_path(root, store.absolute())
-    if real_store is None or not Path(real_store).is_dir():
+    found = _discover_layouts([store, root / "canvases"], store)
+    if not found:
         return None
-    best: tuple[int, Path] | None = None
-    for located in engine_layoutdir.list_layouts(Path(real_store)):
-        path = _contained_read_path(located, root)
-        if path is None:
-            continue
-        try:
-            mtime = path.stat().st_mtime_ns
-        except OSError:
-            continue
-        if best is None or mtime > best[0]:
-            best = (mtime, path)
-    if best is None:
-        return None
-    _mtime, path = best
-    try:
-        st = path.stat()
-    except OSError:
-        return None
+    path, st = max(found.values(), key=lambda v: v[1].st_mtime_ns)
     rev = f"{st.st_mtime_ns}-{st.st_size}"
     ident = engine_config.normalize_path_identity(root)
     stamp = (str(path), rev)
@@ -26200,16 +26184,14 @@ def _locate_project_layout(name: str, directory: Path) -> "engine_layoutdir.Loca
     return located
 
 
-@app.get("/api/layouts")
-def api_layouts():
-    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
-    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
-    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
-    # 点开是一份读不成画布的样式表。
-    seen: dict[str, float] = {}
-    ctx = _request_ctx()
-    main_dir = project_layout_dir(ctx) if ctx is not None else None
-    for directory in _layout_read_dirs():
+def _discover_layouts(
+    directories: list[Path], main_dir: Path | None
+) -> dict[str, tuple[Path, os.stat_result]]:
+    """按查找顺序列出排版：名字 → `(当前正文的真实文件, stat)`。重名以先出现的目录为准。只读。
+
+    `/api/layouts`（「打开」列表）与主页缩略图共用这一份：哪些文件算排版、哪个位置优先，两边不许各写各的。"""
+    found: dict[str, tuple[Path, os.stat_result]] = {}
+    for directory in directories:
         root = directory.parent
         real = engine_projectenv.contained_path(root, directory.absolute())
         if real is None or not Path(real).is_dir():
@@ -26217,29 +26199,42 @@ def api_layouts():
         if main_dir is not None and directory == main_dir:
             # 主位置：目录形态的排版按 `<名>.tavotto/` 列，占位不算排版（ADR 0211 第二期）
             for located in engine_layoutdir.list_layouts(Path(real)):
-                if located.stem in seen:
+                if located.stem in found:
                     continue
                 path = _contained_read_path(located, root)
                 if path is None:
                     continue
                 try:
-                    seen[located.stem] = path.stat().st_mtime
+                    found[located.stem] = (path, path.stat())
                 except OSError:
                     continue
             continue
         for candidate in Path(real).glob("*.json"):
             if not engine_documents.is_user_document_stem(candidate.stem):
                 continue
-            if candidate.stem in seen:
+            if candidate.stem in found:
                 continue
             path = _contained_layout_path(candidate, root)
             if path is None or engine_layoutdir.is_placeholder(path):
                 continue
             # 断链或 glob 后消失的条目不占名字，同名的合法后备文件仍可用。
             try:
-                seen[candidate.stem] = path.stat().st_mtime
+                found[candidate.stem] = (path, path.stat())
             except OSError:
                 continue
+    return found
+
+
+@app.get("/api/layouts")
+def api_layouts():
+    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
+    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
+    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
+    # 点开是一份读不成画布的样式表。
+    ctx = _request_ctx()
+    main_dir = project_layout_dir(ctx) if ctx is not None else None
+    found = _discover_layouts(_layout_read_dirs(), main_dir)
+    seen = {stem: st.st_mtime for stem, (_path, st) in found.items()}
     names = sorted(seen, key=lambda n: seen[n], reverse=True)
     # `modified`（加字段，老前端不认也无妨）：每份文档的修改时间（epoch 秒），
     # 「打开」列表在名字旁写「几分钟前」——只是展示，排序仍以 `layouts` 的顺序为准
