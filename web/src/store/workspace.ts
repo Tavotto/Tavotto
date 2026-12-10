@@ -286,7 +286,7 @@ export function openFastEdit(
     enterElementEdit(panel.id)
     // 字体有问题的 PDF 原件：用户这一下「打开」就是授权，后台换成脚本重画（缺字时保留原件）。
     // 自动进入（带 guard：恢复会话等）不触发——打开项目零执行
-    if (!opts?.guard) void redrawPdfOriginalOnEditEntry(panel.id)
+    if (!opts?.guard) void redrawPdfOriginalOnEditEntry(panel.id, created ? useDocumentStore.getState().past.at(-1) : undefined)
     emitActivity({ kind: 'figure.opened_fast_edit', outcome: 'editing' })
     return 'editing'
   }
