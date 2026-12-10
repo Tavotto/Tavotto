@@ -263,7 +263,18 @@ def test_x_is_deduplicated_by_the_parsed_value(tmp_path):
         + [[t, float(t), 2.0 * t] for t in range(2, 7)]
     )
     profile, values, _ = read(tmp_path, rows)
-    rec = R.default_candidates(profile, confirmed=R.Confirmed(), values=values).items[0].recipe
+    # 这里只量两条线的点数与不同横轴取值数，不看「首选是什么」：直接写一份折线加点的多纵轴配方
+    # （首选带 `band_n_small` 之后不再是这一张，见 ADR 0178 修订 2026-12-09）
+    rec = R.FigureRecipe.from_dict(
+        {
+            "table": profile.tables[0].path,
+            "family": "trend",
+            "layers": [{"mark": "points"}, {"mark": "line"}],
+            "y": ["a", "b"],
+            "x": "time",
+            "why": "两条线",
+        }
+    )
     got = P.series_facts(values, rec)
     assert [s["n"] for s in got["series"]] == [8, 8]
     assert [s["x_values"] for s in got["series"]] == [6, 6]  # 1、1.0、1e0 是同一个坐标

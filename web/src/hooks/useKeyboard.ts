@@ -20,6 +20,7 @@ import {
   startNamedNode,
   toggleTimeline,
   closeTimeline,
+  setRedrawUndoRunner,
 } from '@/store/actions'
 import { finishNudge, nudgeKeyDown, nudgeKeyUp } from '@/canvas/nudge'
 import { penFinish } from '@/canvas/penController'
@@ -197,6 +198,8 @@ setQuickLayoutUndoRunner(() => runUndoRedo(false))
 setChangePlanUndoRunner(() => runUndoRedo(false))
 // 并进来含删除时状态栏上的「撤销」（ADR 0212 第 5 期 ②，维护者 2026-11-26 选 2）：同一个入口
 setAgentMergeUndoRunner(() => runUndoRedo(false))
+// 进单图编辑后 PDF 自动重画的状态行「撤销」（体验报告 v3.1 2A）：同一个入口
+setRedrawUndoRunner(() => runUndoRedo(false))
 
 export function useKeyboard() {
   useEffect(() => {

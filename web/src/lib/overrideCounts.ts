@@ -1,4 +1,5 @@
 import { COPY_PROP, isCopyGid } from '@/lib/figureElementCopy'
+import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
 import type { PanelOverride } from '@/types/document'
 
 /**
@@ -16,13 +17,18 @@ export interface OverrideCounts {
   figure: number
 }
 
+/** 用户改了几项（不数「用脚本重画」那条记号，见 `isRedrawFrameOverride`） */
+export function userEditCount(overrides: readonly PanelOverride[]): number {
+  return overrides.filter((o) => !isRedrawFrameOverride(o)).length
+}
+
 export function overrideCounts(
   overrides: readonly PanelOverride[],
   gid: string | null | undefined,
 ): OverrideCounts {
-  const figure = overrides.length
+  const figure = userEditCount(overrides)
   const element = gid
-    ? overrides.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid))).length
+    ? overrides.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid)) && !isRedrawFrameOverride(o)).length
     : 0
   return { element, figure }
 }
