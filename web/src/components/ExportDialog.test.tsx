@@ -54,6 +54,7 @@ import { useAssetStore } from '@/store/assetStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKey, useRenderStore } from '@/store/renderStore'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { statusDismissTimer, useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { bindingFor } from '@/lib/specBinding'
@@ -906,7 +907,7 @@ describe('SVG 导出（X03）', () => {
     expect(chip, 'the real font-floor issue must produce a blocking count chip').not.toBeNull()
     await click(chip)
     expect(useUiStore.getState().leftTab).toBe('problems')
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => { useUiStore.getState().setExportOpen(true) })
     expect(formatBox('SVG').checked).toBe(true)
@@ -3011,7 +3012,8 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(chip('danger')!.className).not.toMatch(/text-danger|bg-danger|text-warn|bg-warn/)
     await click(chip('warn')!)
     expect(useUiStore.getState().leftTab).toBe('problems')
-    expect(useUiStore.getState().problemFilter).toEqual(['warn'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
+    expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
     expect(useUiStore.getState().exportOpen).toBe(false)
   })
   it('「在问题面板中查看」同样让开而不丢状态；换了文档才重置', async () => {
@@ -3122,7 +3124,7 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     await click(danger()!)
     expect(panelCurrentFigure(), '芯片只带了等级，面板仍看工作区原来的图').toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
   })
 
   it('按画布导出：从画布 A 的芯片进去只列 A 的问题，B 画布的不跟进来（#1106 P2）', async () => {
