@@ -104,6 +104,10 @@ FEED_MAX_BYTES = 8 * 1024 * 1024
 API_MAX_BYTES = diagsend.MAX_RESPONSE_BYTES
 POLL_INTERVAL_S = 30 * 60
 POLL_STARTUP_DELAY_S = 30
+#: 后台轮询按「这份分享安静了多久」放慢：(安静不到多少秒, 间隔)，都不满足用 `POLL_QUIET_MAX_S`。
+#: 安静 = 距最近一次分享 / 更新 / 收到意见。点开「审阅」页签照旧立刻刷新，不受这里影响。
+POLL_QUIET_STEPS = ((24 * 3600, POLL_INTERVAL_S), (7 * 24 * 3600, 2 * 3600))
+POLL_QUIET_MAX_S = 6 * 3600
 REFRESH_MIN_S = 20
 
 STAGES = frozenset(
@@ -1601,6 +1605,7 @@ def reset_for_tests() -> None:
     _RENDERER = None
     _time, _sleep = time.time, _interruptible_sleep
     _LAST_POLL = 0.0
+    _LAST_OK.clear()
 
 
 def _run(sess: Session) -> None:
@@ -2093,6 +2098,18 @@ def resolve(share_id: str, comment_id: str, resolved: object) -> dict:
 # ---------------------------------------------------------------------------
 _LAST_POLL = 0.0
 _POLL_LOCK = threading.Lock()
+#: share_id → 最近一次成功问到 feed 的时刻（墙钟，睡眠的时间也算）；只给后台轮询放慢用，进程重启从头问一遍
+_LAST_OK: dict[str, float] = {}
+
+
+def _background_due(rec: dict, now: float) -> bool:
+    """后台轮询这一轮要不要问这份记录。没成功问过 / 时钟倒退 = 要问；差不到半轮就算到点，免得拖到下一轮。"""
+    last = _LAST_OK.get(rec["share_id"])
+    if last is None or now < last:
+        return True
+    quiet = now - max(rec["updated_ts"], rec["last_unread_ts"])
+    every = next((i for limit, i in POLL_QUIET_STEPS if quiet < limit), POLL_QUIET_MAX_S)
+    return now - last >= every - POLL_INTERVAL_S / 2
 
 
 def _pull_feed(target: diagsend.Target, rec: dict) -> str:
@@ -2123,17 +2140,24 @@ def _pull_feed(target: diagsend.Target, rec: dict) -> str:
         _log(fail.code, "feed")
         return fail.code
     reviewinbox.merge_feed(rec["share_id"], obj)
+    _LAST_OK[rec["share_id"]] = reviewinbox._now()
     _log("ok", "feed")
     return "ok"
 
 
-def poll_once(force: bool = False, share_id: str | None = None) -> dict:
+def poll_once(
+    force: bool = False, share_id: str | None = None, *, background: bool = False
+) -> dict:
     """问所有（或指定一份）仍有效记录的 feed。**没有未到期且未 revoked 的记录 = 一次网络都不发。**
-    `force` 以外最少隔 `REFRESH_MIN_S`。返回 `{"polled": n, "ok": bool}`。"""
+    `force` 以外最少隔 `REFRESH_MIN_S`。`background` = 后台那一轮：只问 `_background_due` 的。
+    返回 `{"polled": n, "ok": bool}`。"""
     global _LAST_POLL
     recs = reviewinbox.pollable()
     if share_id:
         recs = [r for r in recs if r["share_id"] == share_id]
+    if background:
+        now_wall = reviewinbox._now()
+        recs = [r for r in recs if _background_due(r, now_wall)]
     if not recs:
         return {"polled": 0, "ok": enabled()}
     # 按记录上的线路分组：每组问自己那条线路，哪条线路关着就跳过那一组；没有记录的线路一次请求都不发
@@ -2174,7 +2198,7 @@ poll_wake = threading.Event()
 
 
 def start_poller() -> None:
-    """启动时一次 + 每 30 分钟一次的后台轮询（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
+    """启动时一次 + 每 30 分钟一轮的后台轮询，安静的分享隔几轮才问（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
     if _poller_started.is_set() or _flag(ENV_HARD_OFF):
         return
     _poller_started.set()
@@ -2184,7 +2208,7 @@ def start_poller() -> None:
         while True:
             poll_wake.clear()
             try:
-                poll_once(force=True)
+                poll_once(force=True, background=True)
             except Exception:  # noqa: BLE001 — 后台探测不允许把主进程带下水
                 pass
             poll_wake.wait(POLL_INTERVAL_S)

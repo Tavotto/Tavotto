@@ -497,6 +497,24 @@ describe('「审阅」页签内容', () => {
     await click(seg ?? null)
     expect(qa('[data-review-comment]').map((e) => e.dataset.reviewComment)).toEqual(['c1'])
   })
+
+  it('窗口没有焦点时不再每 60 秒问远程，回来立刻补一次', async () => {
+    vi.useFakeTimers()
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    try {
+      useReviewStore.setState({ enabled: true, share: SHARE })
+      await render(<ReviewPanel />)
+      expect(refreshReview).toHaveBeenCalledTimes(1)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3600_000)))
+      expect(refreshReview).toHaveBeenCalledTimes(1)
+      focus.mockReturnValue(true)
+      await act(async () => void window.dispatchEvent(new Event('focus')))
+      expect(refreshReview).toHaveBeenCalledTimes(2)
+    } finally {
+      focus.mockRestore()
+      vi.useRealTimers()
+    }
+  })
   it('点意见 = 选中；回复走 replyReviewComment；已停止的记录只剩「删除这份记录」', async () => {
     seed([cm('c1')])
     vi.mocked(replyReviewComment).mockResolvedValue({ ok: true, comment: cm('c1', { replies: [{ id: 'r1', from: 'owner', author: '我', text: '好的', created_at: '2026-11-15T07:00:00Z' }] }) })
