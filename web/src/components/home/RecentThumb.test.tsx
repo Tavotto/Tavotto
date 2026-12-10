@@ -42,11 +42,57 @@ describe('RecentThumb', () => {
   it('有排版：画草图，不再是斜线', async () => {
     api.fetchRecentThumb.mockResolvedValue({
       kind: 'sketch',
+      rev: 'r1',
       sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'rect', x: 1, y: 1, w: 5, h: 5 }] },
     })
     await mount()
     expect(host.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
+  })
+
+  it('图面板：按序号取真实的图（带修订标识），超过上限的保留空框，图缺失时空框仍在', async () => {
+    const panels = Array.from({ length: 8 }, (_, i) => ({
+      id: `p${i}`,
+      type: 'panel',
+      fileId: `f${i}.pdf`,
+      x: i * 10,
+      y: 0,
+      w: 9,
+      h: 9,
+    }))
+    api.fetchRecentThumb.mockResolvedValue({
+      kind: 'sketch',
+      rev: 'a b',
+      sketch: { page: { w: 100, h: 20 }, objects: [{ type: 'text', x: 0, y: 12, w: 5, h: 3, text: 'x' }, ...panels] },
+    })
+    await mount('/p/g')
+    const imgs = [...host.querySelectorAll('image')]
+    expect(imgs).toHaveLength(6)
+    expect(imgs[0].getAttribute('href')).toBe('/api/projects/thumb/image?path=%2Fp%2Fg&panel=0&rev=a%20b')
+    expect(imgs[5].getAttribute('href')).toContain('panel=5')
+    // 每个面板（含没取图的 2 个）都有一个结构矩形垫底
+    expect(host.querySelectorAll('[data-canvas-thumb] g > rect, [data-canvas-thumb] g > g > rect').length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('进入视口才取：没相交时不请求，相交后才取', async () => {
+    const calls: Array<(e: unknown[]) => void> = []
+    class IO {
+      constructor(cb: (e: unknown[]) => void) {
+        calls.push(cb)
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', IO)
+    try {
+      api.fetchRecentThumb.mockResolvedValue({ kind: 'none' })
+      await mount('/p/h')
+      expect(api.fetchRecentThumb).not.toHaveBeenCalled()
+      await act(async () => calls[0]([{ isIntersecting: true }]))
+      expect(api.fetchRecentThumb).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('只有图：<img> 指向后端缩略图，object-contain', async () => {

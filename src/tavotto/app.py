@@ -10777,8 +10777,30 @@ def _listed_project_dir(raw: str) -> Path | None:
     return None
 
 
-def _recent_thumb_sketch(root: Path) -> dict | None:
-    """项目 `tavottofile/` 里**最近改过**的一份排版的草图（只读）；没有 / 读不了 / 太大 → `None`。"""
+#: 一张卡最多给几个面板取真实的图（其余面板保留空框）
+RECENT_THUMB_MAX_PANELS = 6
+#: 「第一张图」内存缓存的最长寿命（秒）：目录 mtime 只反映项目根这一层，深层新增靠它兜底
+RECENT_THUMB_ASSET_TTL = 30.0
+_RECENT_THUMB_LOCK = threading.Lock()
+#: 项目身份 → (排版指纹, 修订标识, 草图)；只在内存，不落盘
+_RECENT_THUMB_SKETCHES: dict[str, tuple[tuple, str, dict | None]] = {}
+#: 项目身份 → (根目录 mtime_ns, 记下的时刻, 第一张图的真实路径或 None)
+_RECENT_THUMB_ASSETS: dict[str, tuple[int, float, str | None]] = {}
+_RECENT_THUMB_CACHE_MAX = 64
+
+
+def _recent_thumb_remember(table: dict, key: str, value) -> None:
+    with _RECENT_THUMB_LOCK:
+        if key not in table and len(table) >= _RECENT_THUMB_CACHE_MAX:
+            table.pop(next(iter(table)))
+        table[key] = value
+
+
+def _recent_thumb_layout(root: Path) -> tuple[str, dict] | None:
+    """项目 `tavottofile/` 里**最近改过**的一份排版 → `(修订标识, 草图)`；没有 / 读不了 / 太大 → `None`。
+
+    修订标识 = 文件 `mtime_ns-大小`：草图响应带上它、取面板图时原样带回，排版在两次请求之间变了就对不上（404），
+    图与框不会错位。解析结果按「项目 + 文件指纹」缓存在内存，同一张卡的多次取图不重复解析。"""
     store = engine_config.project_store_dir(root)
     real_store = engine_projectenv.contained_path(root, store.absolute())
     if real_store is None or not Path(real_store).is_dir():
@@ -10798,28 +10820,95 @@ def _recent_thumb_sketch(root: Path) -> dict | None:
         return None
     _mtime, path = best
     try:
-        size = path.stat().st_size
+        st = path.stat()
     except OSError:
         return None
-    if size > RECENT_THUMB_MAX_BYTES:
-        return None
-    try:
-        loaded = engine_documents.loads_document(path.read_bytes())
-        doc = engine_documents.validate_document(loaded, require_sources=False)
-        return _version_sketch(
-            {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
-        )
-    except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
-        return None
+    rev = f"{st.st_mtime_ns}-{st.st_size}"
+    ident = engine_config.normalize_path_identity(root)
+    stamp = (str(path), rev)
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_SKETCHES.get(ident)
+    if hit is not None and hit[0] == stamp:
+        return (hit[1], hit[2]) if hit[2] is not None else None
+    sketch: dict | None = None
+    if st.st_size <= RECENT_THUMB_MAX_BYTES:
+        try:
+            loaded = engine_documents.loads_document(path.read_bytes())
+            doc = engine_documents.validate_document(loaded, require_sources=False)
+            sketch = _version_sketch(
+                {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
+            )
+        except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
+            sketch = None
+    _recent_thumb_remember(_RECENT_THUMB_SKETCHES, ident, (stamp, rev, sketch))
+    return (rev, sketch) if sketch is not None else None
 
 
 #: 草图最多画多少个对象（与前端 `THUMB_OBJECT_LIMIT` 同值；小卡片用不着更多）
 THUMB_SKETCH_OBJECTS = 40
 
 
+def _recent_thumb_panels(sketch: dict) -> list[dict]:
+    """草图里**要取图的面板**，按画面顺序：序号就是 `panel=<序号>` 的主语。
+    与前端 `CanvasThumb` 的画法同一判据（先滤隐藏、再截 40、只算带 `fileId` 的面板）。"""
+    objs = [o for o in sketch.get("objects", []) if not o.get("hidden")][:THUMB_SKETCH_OBJECTS]
+    return [o for o in objs if o.get("type") == "panel" and isinstance(o.get("fileId"), str)]
+
+
+def _recent_thumb_panel_file(root: Path, sketch: dict, index: int) -> Path | None:
+    """第 `index` 个面板引用的图在项目里的真实文件；越界 / runtime 图 / 不在项目内 / 缺失 / 不算素材 → `None`。"""
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS):
+        return None
+    o = panels[index]
+    fid = o["fileId"]
+    if o.get("fileKind") == "runtime" or fid.startswith("runtime:") or not fid:
+        return None
+    real = engine_projectenv.contained_path(root, root / fid)
+    if real is None:
+        return None
+    path = Path(real)
+    if not path.is_file() or path.suffix.lower() not in PDF_EXT | IMG_EXT:
+        return None
+    try:
+        rel = path.relative_to(Path(os.path.realpath(root)))
+    except ValueError:
+        return None
+    if not engine_refresh.is_inventoried(rel.as_posix()):
+        return None
+    if path.suffix.lower() in TIFF_EXT:
+        try:
+            tiffprobe.check(path)
+        except tiffprobe.UnsupportedTiff:
+            return None
+    return path
+
+
 def _recent_thumb_first_asset(root: Path) -> Path | None:
     """项目里「第一张图」：与素材栏同一份盘点判据（`iter_assets`），按层级浅、路径字典序取第一个能渲染的
-    （PDF / 位图；SVG 与超出支持范围的 TIFF 不算）。"""
+    （PDF / 位图；SVG 与超出支持范围的 TIFF 不算）。结果缓存在内存：按项目身份 + 根目录 mtime 失效，
+    另有 `RECENT_THUMB_ASSET_TTL` 兜底；命中时只核文件还在。"""
+    ident = engine_config.normalize_path_identity(root)
+    try:
+        root_mtime = root.stat().st_mtime_ns
+    except OSError:
+        return None
+    now = time.monotonic()
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_ASSETS.get(ident)
+    if hit is not None and hit[0] == root_mtime and now - hit[1] < RECENT_THUMB_ASSET_TTL:
+        if hit[2] is None:
+            return None
+        if Path(hit[2]).is_file():
+            return Path(hit[2])
+    found = _recent_thumb_scan_first_asset(root)
+    _recent_thumb_remember(
+        _RECENT_THUMB_ASSETS, ident, (root_mtime, now, None if found is None else str(found))
+    )
+    return found
+
+
+def _recent_thumb_scan_first_asset(root: Path) -> Path | None:
     try:
         assets = engine_refresh.iter_assets(root)
     except OSError:
@@ -10849,26 +10938,23 @@ def api_projects_thumb():
     """主页「最近项目」一张卡的缩略图事实（懒取：卡片出现才问，`/api/projects/recent` 本身不带）。
 
     `path` 必须是最近 / 收藏列表里的项目（`_listed_project_dir`），不是任意路径。回
-    `{kind: "sketch", sketch: {page, objects}}`（最近一份排版）｜`{kind: "image", mtime}`（没有排版，退到项目里第一张图，
-    图本体走 `/api/projects/thumb/image`）｜`{kind: "none"}`（什么都没有，前端保留斜线占位）。
-    只读，不写项目目录。"""
+    `{kind: "sketch", rev, sketch: {page, objects}}`（最近一份排版；`rev` 是它的修订标识，取面板图时带回）｜
+    `{kind: "image", mtime}`（没有排版，退到项目里第一张图，图本体走 `/api/projects/thumb/image`）｜
+    `{kind: "none"}`（什么都没有，前端保留斜线占位）。只读，不写项目目录。"""
     raw = request.args.get("path", "")
     root = _listed_project_dir(raw)
-    resp_none = jsonify({"kind": "none"})
-    resp_none.headers["Cache-Control"] = "no-store"
-    if root is None:
-        return resp_none
-    sketch = _recent_thumb_sketch(root)
-    if sketch is not None:
-        out = {"kind": "sketch", "sketch": sketch}
-    else:
-        asset = _recent_thumb_first_asset(root)
-        if asset is None:
-            return resp_none
-        try:
-            out = {"kind": "image", "mtime": int(asset.stat().st_mtime)}
-        except OSError:
-            return resp_none
+    out: dict = {"kind": "none"}
+    if root is not None:
+        layout = _recent_thumb_layout(root)
+        if layout is not None:
+            out = {"kind": "sketch", "rev": layout[0], "sketch": layout[1]}
+        else:
+            asset = _recent_thumb_first_asset(root)
+            if asset is not None:
+                try:
+                    out = {"kind": "image", "mtime": int(asset.stat().st_mtime)}
+                except OSError:
+                    pass
     resp = jsonify(out)
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -10876,12 +10962,27 @@ def api_projects_thumb():
 
 @app.get("/api/projects/thumb/image")
 def api_projects_thumb_image():
-    """`/api/projects/thumb` 判为 `image` 的那张图的小缩略图（宽 200 档，与素材栏同一条渲染缓存）。
-    图由服务端按同一判据现取（客户端不能指名文件）；渲染失败 / 没有图 → 404，前端静默退回斜线。"""
+    """主页最近项目的小缩略图 PNG（宽 200 档，与素材栏同一条渲染缓存）。客户端永远不指名文件：
+    * 不带 `panel`：项目里「第一张图」（`/api/projects/thumb` 判为 `image` 时用）；
+    * 带 `panel=<序号>&rev=<修订标识>`：最近一份排版草图里第 N 个图面板引用的图。服务端从同一份排版重新解析；
+      `rev` 对不上（排版在两次请求之间变了）/ 序号越界（上限 `RECENT_THUMB_MAX_PANELS`）/ 图不在项目内 / 缺失 → 404。
+    没有图或渲染失败一律 404，前端静默保留空框 / 斜线。"""
     from .rendercore import facade as rc_facade, preview as rc_preview
 
     root = _listed_project_dir(request.args.get("path", ""))
-    asset = _recent_thumb_first_asset(root) if root is not None else None
+    if root is None:
+        abort(404)
+    if "panel" in request.args:
+        layout = _recent_thumb_layout(root)
+        if layout is None or request.args.get("rev", "") != layout[0]:
+            abort(404)
+        try:
+            index = int(request.args["panel"])
+        except ValueError:
+            abort(404)
+        asset = _recent_thumb_panel_file(root, layout[1], index)
+    else:
+        asset = _recent_thumb_first_asset(root)
     if asset is None:
         abort(404)
     real = engine_projectenv.contained_path(root, asset.absolute())
