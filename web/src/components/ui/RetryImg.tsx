@@ -6,7 +6,15 @@ import type { ImgHTMLAttributes } from 'react'
 
 import { useRetryingSrc } from '@/lib/imgRetry'
 
-export function RetryImg({ src, ...rest }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
-  const retry = useRetryingSrc(src)
+export function RetryImg({
+  src,
+  onGiveUp,
+  ...rest
+}: ImgHTMLAttributes<HTMLImageElement> & {
+  src: string
+  /** 重试用完仍取不到（换占位图标挂这里，不要挂 `onError`） */
+  onGiveUp?: () => void
+}) {
+  const retry = useRetryingSrc(src, onGiveUp)
   return <img {...rest} src={retry.src} onError={retry.onError} />
 }

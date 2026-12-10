@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CanvasThumb } from '@/components/CanvasThumb'
+import { RetryImg } from '@/components/ui/RetryImg'
 import {
   fetchRecentThumb,
   RECENT_THUMB_MAX_PANELS,
@@ -8,24 +9,33 @@ import {
   type RecentThumb as ThumbFacts,
 } from '@/lib/api'
 
-/** 同一个项目在同一次「上次打开」之内只问一次：主页来回切换不重复请求 */
-const FACTS = new Map<string, Promise<ThumbFacts>>()
+/**
+ * 每个项目上一次取到的事实：再进主页先画它（不闪回斜线），同时**总是重问一次**——「返回当前编辑」不改 `last_opened`，
+ * 只按它缓存的话，改完再回主页画的是旧排版，旧 `rev` 的面板图还会全部 404。内容没变就沿用同一个对象，不重画。
+ */
+const LAST = new Map<string, ThumbFacts>()
+/** 在途的请求：同一时刻同一项目只发一个 */
+const INFLIGHT = new Map<string, Promise<ThumbFacts>>()
 
-function factsOf(path: string, lastOpened: number): Promise<ThumbFacts> {
-  const key = `${path}|${lastOpened}`
-  let hit = FACTS.get(key)
-  if (!hit) {
-    hit = fetchRecentThumb(path)
-    FACTS.set(key, hit)
-    // 失败不留：下次再问；成功 / 空的留着
-    hit.catch(() => FACTS.delete(key))
-  }
-  return hit
+function refreshFacts(path: string): Promise<ThumbFacts> {
+  const pending = INFLIGHT.get(path)
+  if (pending) return pending
+  const req = fetchRecentThumb(path)
+    .then((f) => {
+      const prev = LAST.get(path)
+      const next = prev && JSON.stringify(prev) === JSON.stringify(f) ? prev : f
+      LAST.set(path, next)
+      return next
+    })
+    .finally(() => INFLIGHT.delete(path))
+  INFLIGHT.set(path, req)
+  return req
 }
 
 /** 测试用：清掉按项目缓存的缩略图事实 */
 export function resetRecentThumbCache() {
-  FACTS.clear()
+  LAST.clear()
+  INFLIGHT.clear()
 }
 
 /** 卡片进入视口才开始取（事实与图都一样）；没有 IntersectionObserver 的环境（测试）当作一直可见 */
@@ -60,10 +70,14 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
   useEffect(() => {
     if (!visible) return
     let alive = true
-    setFacts(null)
+    setFacts(LAST.get(path) ?? null)
     setImgFailed(false)
-    factsOf(path, lastOpened).then(
-      (f) => alive && setFacts(f),
+    refreshFacts(path).then(
+      (f) => {
+        if (!alive) return
+        setImgFailed(false)
+        setFacts(f)
+      },
       () => undefined,
     )
     return () => {
@@ -90,11 +104,11 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
   } else if (facts?.kind === 'image' && !imgFailed) {
     body = (
       <span aria-hidden data-home-thumb="image" className="flex h-20 w-full shrink-0 items-center justify-center px-9 py-1">
-        <img
+        <RetryImg
           src={recentThumbImageUrl(path, facts.mtime)}
           alt=""
           draggable={false}
-          onError={() => setImgFailed(true)}
+          onGiveUp={() => setImgFailed(true)}
           className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
         />
       </span>
