@@ -5200,6 +5200,28 @@ for (index in seq_len(64L)) {
     )
 
 
+def test_guides_are_tagged_without_reading_the_svg_while_it_draws(tmp_path):
+    """色条在图例的组里面；svglite 2.3.0 起组画完之前读不到里面的内容，所以整张画完才能读。"""
+    _assert_r_probe(
+        tmp_path,
+        r"""
+drawn <- adapter$with_svg_frame
+adapter$with_svg_frame <- function(frame_pt, draw, capture_svg = TRUE) {
+  drawn(frame_pt, function(capture) {
+    draw(function() stop("The SVG was read before drawing finished."))
+  }, capture_svg)
+}
+plot <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, colour = hp, shape = factor(cyl))) +
+  ggplot2::geom_point() + ggplot2::theme(legend.position = "bottom")
+captured <- adapter$capture_ggplot(plot, c(320, 240))
+tagged <- regmatches(captured$svg, gregexpr("<use id='[^']+'", captured$svg))[[1L]]
+stopifnot(all(c("legend.bottom", "legend.bottom.2") %in% names(captured$state$legend_targets)),
+          sum(grepl("colourbar", tagged)) == 1L,
+          !grepl("tavotto-guide-mark", captured$svg, fixed = TRUE))
+""",
+    )
+
+
 def test_ggplot_secondary_axes_follow_native_ranges_and_scales(tmp_path):
     _assert_r_probe(tmp_path, SECONDARY_AXIS_PROBE)
 

@@ -38,6 +38,8 @@ BOXED_R_PLOT = R_PLOT.replace("geom_text(", "geom_label(").replace(
     'text.colour = "#55A0A8", border.colour = "#194567", fill = "#F8E3D3", show.legend',
 )
 GID = "layer.1.panel.2.text.2"
+# svglite 2.3.0 起角度带两位小数（37.00），更早写整数
+TURNED = re.compile(rb"rotate\(37(\.0+)?\)")
 ROUTE = "/api/layouts/Labels"
 EDITS = {"text": "Reviewed", "fontsize": 24, "color": "#C83155", "weight": "bold", "rotation": -37}
 
@@ -88,7 +90,7 @@ def test_data_label_style_and_text_cold_mixed_export(tmp_path, program):
         assert not rotated["warnings"]
         assert _element(rotated, GID)["bbox"] != picked["bbox"]
         assert any(
-            b"rotate(37)" in item and b"fifth" in item
+            TURNED.search(item) and b"fifth" in item
             for item in _device_text(rotated["svg"], "#55A0A8")
         )
         edits = [
@@ -108,7 +110,7 @@ def test_data_label_style_and_text_cold_mixed_export(tmp_path, program):
         ]
         (reviewed,) = _device_text(changed["svg"], "#C83155")
         assert b"Reviewed" in reviewed and b"font-weight: bold" in reviewed
-        assert b"rotate(37)" in reviewed
+        assert TURNED.search(reviewed)
         if program == BOXED_R_PLOT:
 
             def boxes(svg):
@@ -267,7 +269,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
         )
         assert _element(changed, GID)["label"] == "Again"
         (retouched,) = _device_text(changed["svg"], "#C83155")
-        assert b"rotate(37)" in retouched
+        assert TURNED.search(retouched)
 
 
 NEW = "#CB345F"
