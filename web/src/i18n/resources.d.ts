@@ -3363,7 +3363,7 @@ export default interface Resources {
         "exporting": "正在生成…",
         "licenseAfter": "。",
         "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-        "paletteCredits": "Tavotto 的推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见 THIRD_PARTY_NOTICES.md。引用 Crameri 色图时，请使用如下文献：",
+        "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见 THIRD_PARTY_NOTICES.md。引用 Crameri 色图时，请使用如下文献：",
         "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。若你另外允许，AI 也可能用你接入的模型自带的联网搜索。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
         "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
         "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",

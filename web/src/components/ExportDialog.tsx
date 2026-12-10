@@ -2524,6 +2524,13 @@ export function ExportDialog() {
                 // 程序改 open 属性也会触发 toggle：与当下有效值相同的不是用户操作，不记
                 const next = e.currentTarget.open;
                 if (next !== advancedOpen) setAdvancedUser(next);
+                // 展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
+                if (next) {
+                  const el = e.currentTarget;
+                  const reveal = () => (el.lastElementChild ?? el).scrollIntoView({ block: "nearest" });
+                  requestAnimationFrame(() => requestAnimationFrame(reveal));
+                  window.setTimeout(reveal, 120);
+                }
               }}
             >
               <Summary className="min-h-7 text-sm text-ink-2 hover:text-ink">

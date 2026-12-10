@@ -34,18 +34,21 @@ async function box(dialog: Locator) {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
 }
 
-const SIZES = [
-  { width: 1440, height: 900 },
-  { width: 1180, height: 720 },
-  { width: 1000, height: 600 },
-]
+const CASES = [
+  { width: 1440, height: 900, scheme: 'light' },
+  { width: 1440, height: 900, scheme: 'dark' },
+  { width: 1180, height: 720, scheme: 'light' },
+  { width: 1000, height: 600, scheme: 'light' },
+  { width: 1000, height: 600, scheme: 'dark' },
+] as const
 
-for (const size of SIZES) {
-  test(`导出对话框高度固定 ${size.width}x${size.height}`, async ({ app, page }) => {
+for (const size of CASES) {
+  test(`导出对话框高度固定 ${size.width}x${size.height} ${size.scheme}`, async ({ app, page }) => {
     test.setTimeout(180_000)
     const a = await app()
+    await page.emulateMedia({ colorScheme: size.scheme })
     const dialog = await openExport(page, a.baseURL, size)
-    const tag = `${size.width}x${size.height}`
+    const tag = `${size.width}x${size.height}-${size.scheme}`
     const seen: Array<{ step: string; b: Awaited<ReturnType<typeof box>> }> = []
     const mark = async (step: string) => {
       await page.waitForTimeout(250)
@@ -64,12 +67,28 @@ for (const size of SIZES) {
     await mark('layout-mode')
     await dialog.locator('[data-export-preview-toolbar] [role="radio"], [data-export-preview-toolbar] button').filter({ hasText: /原图|Figure|Original/i }).first().click()
     await mark('figure-mode')
-    const adv = dialog.locator('[data-export-advanced] summary')
+    // 「高级」在有未处理项 / 严格核验时默认就是展开的：先收起得到确定的起点，再展开
+    const advBox = dialog.locator('[data-export-advanced]')
+    const adv = advBox.locator('summary')
+    const col = dialog.locator('[data-export-settings]')
+    const isOpen = () => advBox.evaluate((el) => (el as HTMLDetailsElement).open)
+    const inColumnView = async () => {
+      const toggleRow = advBox.locator('label').last()
+      const c = (await col.boundingBox())!
+      const r = (await toggleRow.boundingBox())!
+      return r.y >= c.y - 1 && r.y + r.height <= c.y + c.height + 1
+    }
     await adv.scrollIntoViewIfNeeded()
+    if (await isOpen()) await adv.click()
+    expect(await isOpen()).toBe(false)
+    await mark('advanced-closed')
     await adv.click()
+    expect(await isOpen()).toBe(true)
+    await expect.poll(inColumnView, { message: '展开后高级内容在右栏可视区内' }).toBe(true)
     await mark('advanced-open')
     await adv.click()
-    await mark('advanced-closed')
+    expect(await isOpen()).toBe(false)
+    await mark('advanced-closed-again')
 
     for (const s of seen) expect(s.b, s.step).toEqual(seen[0].b)
     // 卡片落在视口内、页脚按钮没被挤出去
