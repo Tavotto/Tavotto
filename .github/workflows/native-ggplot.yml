@@ -78,7 +78,7 @@ jobs:
           r-version: "4.5.3"
           rtools-version: none
       # Intel Mac 不走 setup-r：它会先用 brew 装 qpdf / ghostscript 等 `R CMD check --as-cran` 才要的工具，没有开关可关，
-      # 而这一步反复无输出地挂死、占满 75 分钟，测试一行没跑（#2738）。这里只要 R 本身：CRAN 官方安装包，钉 SHA256。
+      # 而这一步反复无输出地挂死、占满 75 分钟，测试一行没跑（#2738）。这里装 CRAN 官方安装包，钉 SHA256。
       # 其余（库目录、环境变量、默认镜像）与 setup-r 设的一致；包都装二进制，不需要 gfortran。
       - name: Install R from CRAN on Intel macOS
         if: runner.os == 'macOS'
@@ -134,7 +134,9 @@ jobs:
           NATIVE_R_SUITE: ${{ matrix.suite.id }}
           TAVOTTO_TEST_HANG_SECONDS: "900"
         run: |
-          python -m pip install -e ".[dev,worker]"
+          # pikepdf 10.14 起没有 Intel Mac 的 wheel：不限定就会现场编译，要靠 brew 装的 qpdf（#2738）。只用 wheel 时 Intel Mac
+          # 解析到 10.13.0.post1，正是 requirements.txt 钉死、随桌面版发出去的那一版；Windows 仍取最新。
+          python -m pip install --only-binary pikepdf -e ".[dev,worker]"
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
           TAVOTTO_TEST_RSCRIPT="$(python -c 'import shutil; print(shutil.which("Rscript") or "")')"
