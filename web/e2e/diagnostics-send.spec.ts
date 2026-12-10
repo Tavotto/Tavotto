@@ -107,7 +107,7 @@ test('打开后：确认之前零连接，点发送才连；失败说人话并�
 
 const SHOTS = process.env.TAVOTTO_E2E_SHOTS
 
-test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，主按钮就是「发给我们看看」；打开只备包，点发送才连', async ({
+test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，主按钮就是「发送问题报告」；打开只备包，点发送才连', async ({
   app,
   page,
 }) => {
@@ -142,8 +142,8 @@ test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，主
     await card.locator('[data-prep-primary]').click() // 打开并运行：点一次就检查并认领（V2 PR4）
     await expect(card).toHaveAttribute('data-prep-state', /failed|error/, { timeout: 120_000 })
 
-    // 没连 AI、发送入口开着（ADR 0148 修订 2026-11-10）：点「使用你的 AI 来修复」只会被带去连 AI，原来想做的事没成——
-    // 卡片的主按钮就是「发给我们看看」（`SendReportButton`，不是普通主按钮），AI 降为次按钮；不用先翻进折叠详情
+    // 没连 AI、发送入口开着（ADR 0148 修订 2026-11-10）：点「交给 AI 修复」只会被带去连 AI，原来想做的事没成——
+    // 卡片的主按钮就是「发送问题报告」（`SendReportButton`，不是普通主按钮），AI 降为次按钮；不用先翻进折叠详情
     await expect(card.locator('[data-prep-primary]')).toHaveCount(0)
     const entry = card.locator('[data-send-report]').first()
     await expect(entry).toBeVisible()

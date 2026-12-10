@@ -2,7 +2,7 @@
  * 顶栏的两个锚点（2026-10 设计审计第二轮）：提示条撤出工作面板，状态回到它说的那个对象旁边。
  *
  *   - **项目锚点** `ProjectStatusPill`：接入状态贴在项目名后面。判据与此前的提示条同一份（`bannerReport`）：
- *     该说的时候说清楚（几张能编辑、几张待连接、几张仅版面），不该说的时候一个字不说
+ *     该说的时候说清楚（几张能编辑、几张待关联脚本、几张仅可排版），不该说的时候一个字不说
  *     （全部可编辑、空项目、报告还没到、这一版已经关过、接入中心开着）。
  *   - **文档锚点** `SaveStateLabel` 的说明块：会丢编辑的两件（冲突 / 保存失败）进入时自动展开一次、不搬焦点；
  *     不打断编辑的几件不自动展开。
@@ -90,25 +90,25 @@ describe('项目锚点：显示条件', () => {
     useUiStore.setState({ registryOpen: false })
   })
 
-  it('有待连接的图：warn 胶囊说待连接的数；点开是带四个数的全句', async () => {
+  it('有待关联脚本的图：warn 胶囊说待关联脚本的数；点开是带四个数的全句', async () => {
     useProjectReadinessStore.setState({ report: reportOf(['editable', 'editable', 'needs_probe', 'layout_only']) })
     await mount(<ProjectStatusPill />)
     expect(pill()!.dataset.projectStatusPill).toBe('warn')
-    expect(pill()!.textContent).toContain('1 张待连接')
+    expect(pill()!.textContent).toContain('1 张图待关联脚本')
     await openPill()
     const text = popover()!.textContent ?? ''
-    // 四个数字都在，而且分得开：待连接与仅版面不是同一件事
+    // 四个数字都在，而且分得开：待关联脚本与仅可排版不是同一件事
     expect(text).toContain('4')
     expect(text).toContain('2 张可编辑')
-    expect(text).toContain('1 张待连接')
-    expect(text).toContain('1 张仅版面')
+    expect(text).toContain('1 张待关联脚本')
+    expect(text).toContain('1 张仅可排版')
   })
 
-  it('只剩仅版面的图：中性胶囊——没有源脚本不是错误，不画成警告', async () => {
+  it('只剩仅可排版的图：中性胶囊——没有源脚本不是错误，不画成警告', async () => {
     useProjectReadinessStore.setState({ report: reportOf(['editable', 'layout_only', 'layout_only']) })
     await mount(<ProjectStatusPill />)
     expect(pill()!.dataset.projectStatusPill).toBe('neutral')
-    expect(pill()!.textContent).toContain('2 张仅版面')
+    expect(pill()!.textContent).toContain('2 张图仅可排版')
   })
 
   it('文案里不出现实现术语', async () => {

@@ -110,7 +110,12 @@ function Verdict({ r, groups }: { r: RankedPalette; groups: readonly ColorGroup[
   return (
     <p data-palette-verdict className="type-caption flex items-start gap-1.5">
       <span aria-hidden className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', ok ? 'bg-ok' : 'bg-warn')} />
-      <span className={cn('min-w-0', !ok && 'text-warn-content')}>{verdictText(r, groups)}</span>
+      <span
+        className={cn('min-w-0', !ok && 'text-warn-content')}
+        title={r.fits && r.closest ? pp('verdictFitsDetail', { de: Math.round(r.closest.deltaE) }) : undefined}
+      >
+        {verdictText(r, groups)}
+      </span>
     </p>
   )
 }

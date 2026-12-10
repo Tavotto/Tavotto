@@ -372,7 +372,7 @@ function paperMixIn(theme: Theme, name: string): string {
   return mixOver(tokenIn(theme, 'paper-ink'), Number(m[1]) / 100, tokenIn(theme, 'paper'))
 }
 const PANEL_VIEW = readFileSync(path.resolve(HERE, 'canvas/PanelView.tsx'), 'utf8')
-/** 运行时图占位框（`data-runtime-placeholder`）那一段源码：根元素的底与里面每一档字 */
+/** 由脚本生成占位框（`data-runtime-placeholder`）那一段源码：根元素的底与里面每一档字 */
 const RUNTIME_PLACEHOLDER = (() => {
   const i = PANEL_VIEW.indexOf('data-runtime-placeholder')
   if (i < 0) throw new Error('PanelView 里找不到 data-runtime-placeholder')
@@ -418,7 +418,7 @@ describe('暗色主题的值表（宪法第二十八节）', () => {
     expect(paperCheckerIn('light')).toBe(mixOver(tokenIn('light', 'paper-ink'), 0.06, tokenIn('light', 'paper')))
   })
 
-  it('运行时图的占位框是不透明的小纸片（owner 方案 A）：底 --color-paper-tint 是 paper-ink 混进纸、两套同值、浅色观感不变', () => {
+  it('由脚本生成的占位框是不透明的小纸片（owner 方案 A）：底 --color-paper-tint 是 paper-ink 混进纸、两套同值、浅色观感不变', () => {
     expect(RUNTIME_PLACEHOLDER).toMatch(/className="[^"]*(?<![\w-])bg-paper-tint(?![\w-])[^"]*"/)
     expect(RUNTIME_PLACEHOLDER).not.toMatch(/bg-paper-ink/)
     expect(DARK_VARS['color-paper-tint']).toBeUndefined()
@@ -445,7 +445,7 @@ for (const theme of THEMES) {
       }
     })
 
-    it('运行时图占位框里的字（要读的说明 + 脚本名 + 提示）落在它不透明的纸底上 ≥4.5:1；底不随下面是纸还是画布而变', () => {
+    it('由脚本生成占位框里的字（要读的说明 + 脚本名 + 提示）落在它不透明的纸底上 ≥4.5:1；底不随下面是纸还是画布而变', () => {
       const ground = paperMixIn(theme, 'paper-tint')
       const inks = [...RUNTIME_PLACEHOLDER.matchAll(/(?<![\w-])text-(paper-ink(?:-[23])?)(?:\/(\d+))?(?![\w-])/g)]
       expect(inks.length).toBeGreaterThanOrEqual(3)

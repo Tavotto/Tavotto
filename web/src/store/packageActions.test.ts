@@ -1,7 +1,7 @@
 /**
  * 导出 / 打开项目包失败的红色提示带出口（docs/rules/frontend/ui-visual-discipline.md「失败出口三种结局」）：
  * 提示带「再试一次」，点下去重做**同一次**原动作；对象变了（换了排版 / 项目）只收提示、不重放；
- * 重试又失败换成「发给我们看看」。
+ * 重试又失败换成「发送问题报告」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -102,7 +102,7 @@ describe('导出项目包失败', () => {
     expect(createPackage).toHaveBeenCalledTimes(1)
   })
 
-  it('重试又失败：换成「发给我们看看」', async () => {
+  it('重试又失败：换成「发送问题报告」', async () => {
     createPackage.mockRejectedValue(new Error('还是不行'))
     await exportPackage()
     ui().statusAction!.run()
@@ -177,7 +177,7 @@ describe('打开项目包失败', () => {
     expect(openPackageFile).toHaveBeenCalledTimes(1)
   })
 
-  it('重试又失败：换成「发给我们看看」', async () => {
+  it('重试又失败：换成「发送问题报告」', async () => {
     openPackageFile.mockRejectedValue(new Error('坏包'))
     await openPackageWithRetry(file, 0)
     ui().statusAction!.run()

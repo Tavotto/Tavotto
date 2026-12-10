@@ -863,7 +863,7 @@
     "userEnvNone": "这台电脑上没有装齐这些包的 Python 环境。",
     "userEnvLegend": "用哪个 Python",
     "userEnvUse": "改用这个环境",
-    "userEnvAdopted": "已改用「{{name}}」（Python {{version}}），需要的包它都装好了",
+    "userEnvAdopted": "已改用「{{name}}」运行此脚本，所需组件均已安装。",
     "userEnvRevert": "改回",
     "userEnvReverted": "已改回原来的渲染环境",
     "userEnvBody": "{{script}} 一开始就要用到的包，渲染环境里没有；这台电脑上已有装好它们的 Python 环境。",
