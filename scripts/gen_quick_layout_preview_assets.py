@@ -28,7 +28,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-OUT = Path(__file__).resolve().parent.parent / "web" / "src" / "components" / "hints" / "quickLayoutPreview"
+OUT = (
+    Path(__file__).resolve().parent.parent
+    / "web"
+    / "src"
+    / "components"
+    / "hints"
+    / "quickLayoutPreview"
+)
 PX = 72.0  # 1 个设计像素 = 1 pt：字号（pt）≈ 舞台里的屏幕像素
 
 # 排好版：统一图幅（设计 px）、统一字号、统一的绘图框位置（图幅分数 left, bottom, width, height）。
@@ -75,6 +82,7 @@ def _base(font: str, size: float) -> None:
 
 # ---------------------------------------------------------------- 四张图的内容（两版共用同一份数据）
 
+
 def _data():
     rng = np.random.default_rng(20261210)
     t = np.linspace(0, 60, 13)
@@ -87,13 +95,19 @@ def _data():
     cats = ["Ctrl", "A", "B", "C"]
     b1 = np.array([1.0, 2.4, 3.3, 2.1])
     b2 = np.array([1.1, 1.8, 2.5, 3.6])
-    heat = np.corrcoef(rng.normal(size=(5, 40)) + np.linspace(0, 1.2, 5)[:, None] * rng.normal(size=40))
+    heat = np.corrcoef(
+        rng.normal(size=(5, 40)) + np.linspace(0, 1.2, 5)[:, None] * rng.normal(size=40)
+    )
     # 相关矩阵带正负：用发散色板，色条的对称范围才名副其实
     n = heat.shape[0]
-    sign = np.array([[-1.0 if (i != j and (i + j) % 3 == 0) else 1.0 for j in range(n)] for i in range(n)])
+    sign = np.array(
+        [[-1.0 if (i != j and (i + j) % 3 == 0) else 1.0 for j in range(n)] for i in range(n)]
+    )
     heat = np.clip(heat * sign * 1.4 + (sign < 0) * -0.1, -1, 1)
     np.fill_diagonal(heat, 1.0)
-    return dict(t=t, a1=a1, a2=a2, e1=e1, x=x, y=y, fit=(slope, icpt), cats=cats, b1=b1, b2=b2, heat=heat)
+    return dict(
+        t=t, a1=a1, a2=a2, e1=e1, x=x, y=y, fit=(slope, icpt), cats=cats, b1=b1, b2=b2, heat=heat
+    )
 
 
 D = _data()
@@ -126,12 +140,30 @@ def fig_b(ax, small: bool):
 def fig_c(ax, small: bool):
     x = np.arange(len(D["cats"]))
     w = 0.36
-    ax.bar(x - w / 2, D["b1"], w, yerr=0.25, error_kw={"lw": 0.6, "capsize": 1.2, "capthick": 0.6}, color=BLUE, label="2024")
-    ax.bar(x + w / 2, D["b2"], w, yerr=0.3, error_kw={"lw": 0.6, "capsize": 1.2, "capthick": 0.6}, color=ORANGE, label="2025")
+    ax.bar(
+        x - w / 2,
+        D["b1"],
+        w,
+        yerr=0.25,
+        error_kw={"lw": 0.6, "capsize": 1.2, "capthick": 0.6},
+        color=BLUE,
+        label="2024",
+    )
+    ax.bar(
+        x + w / 2,
+        D["b2"],
+        w,
+        yerr=0.3,
+        error_kw={"lw": 0.6, "capsize": 1.2, "capthick": 0.6},
+        color=ORANGE,
+        label="2025",
+    )
     ax.set_xticks(x, D["cats"])
     ax.set_ylabel("Yield (g)")
     ax.set_ylim(0, 5.2)
-    ax.legend(frameon=False, loc="upper left", ncol=2, handlelength=1.0, columnspacing=0.8, borderpad=0.2)
+    ax.legend(
+        frameon=False, loc="upper left", ncol=2, handlelength=1.0, columnspacing=0.8, borderpad=0.2
+    )
 
 
 def fig_d(ax, small: bool):
@@ -148,10 +180,18 @@ def _heat_axes(ax):
 
 MESSY = {
     # id: (宽, 高 设计 px, 字体, 字号, 绘图框 [l, b, w, h]（图幅分数）, 花样)
-    "a": dict(size=(118.0, 84.0), font="DejaVu Sans", pt=6.9, axes=(0.25, 0.25, 0.69, 0.66), grid=True),
-    "b": dict(size=(96.0, 96.0), font="DejaVu Serif", pt=5.2, axes=(0.28, 0.2, 0.66, 0.66), box=True),
-    "c": dict(size=(150.0, 78.0), font="DejaVu Sans", pt=6.8, axes=(0.12, 0.3, 0.8, 0.58), grid=False),
-    "d": dict(size=(100.0, 84.0), font="DejaVu Serif", pt=6.0, axes=(0.24, 0.26, 0.5, 0.62), cbar=True),
+    "a": dict(
+        size=(118.0, 84.0), font="DejaVu Sans", pt=6.9, axes=(0.25, 0.25, 0.69, 0.66), grid=True
+    ),
+    "b": dict(
+        size=(96.0, 96.0), font="DejaVu Serif", pt=5.2, axes=(0.28, 0.2, 0.66, 0.66), box=True
+    ),
+    "c": dict(
+        size=(150.0, 78.0), font="DejaVu Sans", pt=6.8, axes=(0.12, 0.3, 0.8, 0.58), grid=False
+    ),
+    "d": dict(
+        size=(100.0, 84.0), font="DejaVu Serif", pt=6.0, axes=(0.24, 0.26, 0.5, 0.62), cbar=True
+    ),
 }
 FUNCS = {"a": fig_a, "b": fig_b, "c": fig_c, "d": fig_d}
 
@@ -179,20 +219,26 @@ def _render(fid: str, version: str) -> tuple[str, dict]:
         ax.set_xlabel("Gene")
         ax.set_ylabel("Gene")
         # 色条：乱放版贴在自己绘图框右边（各有各的位置）；排好版让在右侧统一的留白里
-        l, b, aw, ah = axes
-        cax = fig.add_axes([l + aw + (0.06 if tidy else 0.05), b, 0.035 if tidy else 0.05, ah])
+        left, b, aw, ah = axes
+        cax = fig.add_axes([left + aw + (0.06 if tidy else 0.05), b, 0.035 if tidy else 0.05, ah])
         cb = fig.colorbar(out, cax=cax, ticks=[-1, 0, 1])
         cb.outline.set_linewidth(0.4)
         cb.ax.tick_params(length=1.5, width=0.4, pad=1)
     buf = io.StringIO()
-    fig.savefig(buf, format="svg", metadata={"Date": None, "Creator": "tavotto-quick-layout-preview"})
+    fig.savefig(
+        buf, format="svg", metadata={"Date": None, "Creator": "tavotto-quick-layout-preview"}
+    )
     plt.close(fig)
     return buf.getvalue(), {"w": w, "h": h, "axes": list(axes)}
 
 
 def build() -> dict[str, str]:
     files: dict[str, str] = {}
-    manifest: dict = {"version": 1, "tidy": {"cell": list(TIDY_CELL), "font": TIDY_FONT, "axes": list(TIDY_AXES)}, "figures": []}
+    manifest: dict = {
+        "version": 1,
+        "tidy": {"cell": list(TIDY_CELL), "font": TIDY_FONT, "axes": list(TIDY_AXES)},
+        "figures": [],
+    }
     for fid in ("a", "b", "c", "d"):
         entry: dict = {"id": fid}
         for version in ("messy", "tidy"):
@@ -209,7 +255,11 @@ def build() -> dict[str, str]:
 def main(argv: list[str]) -> int:
     files = build()
     if "--check" in argv:
-        bad = [n for n, c in files.items() if not (OUT / n).exists() or (OUT / n).read_text(encoding="utf-8") != c]
+        bad = [
+            n
+            for n, c in files.items()
+            if not (OUT / n).exists() or (OUT / n).read_text(encoding="utf-8") != c
+        ]
         if bad:
             print("资源与重新生成的不一致：", ", ".join(bad), file=sys.stderr)
             return 1
