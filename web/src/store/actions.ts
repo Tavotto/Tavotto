@@ -434,14 +434,17 @@ function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 's
  * 没有权威几何的面板不猜，放可见框外侧左上，放不下就保持原位置并提示。
  * 重复点按先移除靠近面板的旧序号再放新的——移除与新增同一次 commit，⌘Z 一次回去。
  */
-export function addSubLabels() {
+export function addSubLabels(): boolean {
   // 离散动作：先收掉还开着的手势（异步入口等渲染期间用户可能又开了新手势），否则 commit 会并进它的事务，取消手势连序号一起撤掉
   finishActiveGesture()
   const panels = readingOrder(doc().objects.filter((o): o is PanelObject => o.type === 'panel'))
   if (!panels.length) {
     status(note('noPanels'), 'info')
-    return
+    return true
   }
+  // 写入口的门关着（文档在恢复 / 另一个窗口占着）：`commit` 会静默丢掉这一笔，不能接着报「已添加」。
+  // 用户动作被拒就让门自己说一句（`writesBlocked` 的通知）
+  if (writesBlocked()) return false
   const render = useRenderStore.getState()
   const isStale = (o: CanvasObject): boolean =>
     o.type === 'text' && isSubLabel(o) && !o.hidden && nearAnyPanel(o, panels)
@@ -469,6 +472,7 @@ export function addSubLabels() {
   if (places.some((p) => p.kind === 'conflict')) status(note('subLabelsOverlap'), 'info')
   else if (places.some((p) => p.kind === 'fallback')) status(note('subLabelsNoExtent'), 'info')
   else status(note('subLabelsAdded', { count: panels.length }), 'done')
+  return true
 }
 
 /* ------------------------------- 编辑操作 --------------------------------- */
