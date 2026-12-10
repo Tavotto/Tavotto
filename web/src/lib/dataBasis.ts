@@ -179,3 +179,22 @@ export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined
   const want = new Set(asked as string[])
   return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
 }
+
+/** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */
+const X_BASIS_CODES = ['wide_first', 'grid', 'grid_named', 'design_block', 'design_levels', 'date', 'picked_user', 'picked_ai'] as const
+export type XBasisCode = (typeof X_BASIS_CODES)[number]
+
+/**
+ * 横轴依据那一句的翻译键与参数。后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的）：横轴恰是 AI 套用的那一个（`autoPicks.x` 与 `answers.x` 同值）时改成 `picked_ai`。
+ * 用户自己点的横轴不写句子（`picked_user` = null：他自己选的，不必再说一遍）；没有横轴 / 码不认得 = null。
+ */
+export function xBasisOf(
+  roles: { x: string | null; xBasis?: string | null } | null | undefined,
+  answers: Record<string, unknown>,
+  autoPicks: Record<string, unknown>,
+): { key: `dataFigureV2.basis.xBasis.${XBasisCode}`; column: string } | null {
+  if (!roles || !roles.x || !roles.xBasis) return null
+  let code = (X_BASIS_CODES as readonly string[]).includes(roles.xBasis) ? (roles.xBasis as XBasisCode) : null
+  if (code === 'picked_user') code = autoPicks.x !== undefined && autoPicks.x === answers.x ? 'picked_ai' : null
+  return code ? { key: `dataFigureV2.basis.xBasis.${code}`, column: roles.x } : null
+}

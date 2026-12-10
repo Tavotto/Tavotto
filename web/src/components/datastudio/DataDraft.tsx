@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { AiLine, CandidateStage, useDrawingLine } from './CandidateStage'
-import { groupBasisOf, yNotAdopted } from '@/lib/dataBasis'
+import { groupBasisOf, xBasisOf, yNotAdopted } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
@@ -117,6 +117,9 @@ export function DataDraft() {
   const xNotes = useDataFigureStore((s) => s.xNotes)
   const askedY = useDataFigureStore((s) => s.answers.y)
   const adoptedY = useDataFigureStore((s) => s.roles?.yAll ?? null)
+  const rolesNow = useDataFigureStore((s) => s.roles)
+  const answersNow = useDataFigureStore((s) => s.answers)
+  const autoPicksNow = useDataFigureStore((s) => s.autoPicks)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -322,6 +325,12 @@ export function DataDraft() {
   } else {
     centered = false
     const pending = phase === 'loading' || phase === 'idle'
+    // 依据行末尾的两句（只拼后端给的码与数，不另作判断）：横轴凭什么定下；宽表系列多于默认列数时只画了前几列
+    const xb = xBasisOf(rolesNow, answersNow, autoPicksNow)
+    const roleNotes = [
+      xb ? t(xb.key, { column: xb.column }) : null,
+      rolesNow?.yDefault && !('y' in answersNow) ? t('dataFigureV2.basis.yDefault', { count: rolesNow.yDefault.total, shown: rolesNow.yDefault.shown }) : null,
+    ].filter((x): x is string => x != null)
     top = (
       <>
         {large && phase === 'loading' ? (
@@ -337,7 +346,7 @@ export function DataDraft() {
             </div>
           )
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} ai={ai} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} ai={ai} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} roleNotes={roleNotes} groupLevels={groupLevels} />
       </>
     )
   }
