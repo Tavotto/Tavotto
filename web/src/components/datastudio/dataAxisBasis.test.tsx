@@ -125,7 +125,7 @@ describe('依据行末尾的两句（文案：维护者 2026-12-09 给定）', (
     seed()
     await mount(<DataDraft />)
     expect(basis()).toContain('横轴采用「time_h」：该列按固定间隔递增，适合作为时间或条件。')
-    expect(basis()).toContain('共有 5 个数值列，已绘制前 3 列。其余列可在“纵轴”中添加。')
+    expect(basis()).toContain('共有 5 个数值列，已绘制前 3 列。其余列可在「纵轴」中添加。')
   })
 
   it('没有码、没有默认列数：这两句都不出现', async () => {

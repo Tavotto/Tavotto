@@ -872,7 +872,7 @@
         "picked_user": "横轴采用所选的「{{column}}」。",
         "picked_ai": "横轴依据 AI 对数据的解读选定；可在「横轴」中更改。"
       },
-      "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在“纵轴”中添加。",
+      "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
       "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
       "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",
