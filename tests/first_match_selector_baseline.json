@@ -64,7 +64,6 @@
   "web/e2e/playground.spec.ts": 5,
   "web/e2e/preparation-card-en.spec.ts": 1,
   "web/e2e/preparation-card.spec.ts": 1,
-  "web/e2e/problem-list-edge.spec.ts": 1,
   "web/e2e/project-history-restore.spec.ts": 1,
   "web/e2e/quick-menu.spec.ts": 4,
   "web/e2e/savefig-frame-migration.spec.ts": 1,
