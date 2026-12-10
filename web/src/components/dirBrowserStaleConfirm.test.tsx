@@ -47,8 +47,14 @@ afterEach(() => {
   host.remove()
 })
 
-const confirm = () => document.querySelector<HTMLButtonElement>('[data-dir-browser-confirm]')!
-const input = () => document.querySelector<HTMLInputElement>('[data-dir-browser-path]')!
+/** 唯一的控件：恰好一个才交出来（L-078） */
+const only = <T extends HTMLElement>(selector: string) => {
+  const found = [...document.querySelectorAll<T>(selector)]
+  expect(found, selector).toHaveLength(1)
+  return found[0]
+}
+const confirm = () => only<HTMLButtonElement>('[data-dir-browser-confirm]')
+const input = () => only<HTMLInputElement>('[data-dir-browser-path]')
 const type = (v: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), v)
@@ -88,7 +94,7 @@ describe('DirBrowser 的确认不会选走旧目录', () => {
     await click()
     await flying[1].fail()
     expect(onPick).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-dir-browser-path]')).not.toBeNull()
+    expect(input().value).toBe('/nowhere')
     expect(confirm().disabled).toBe(false)
   })
 
@@ -101,5 +107,13 @@ describe('DirBrowser 的确认不会选走旧目录', () => {
     await flying[1].land()
     await click()
     expect(onPick).toHaveBeenCalledExactlyOnceWith('/second', false)
+  })
+
+  it('点了确认、列表没回来就关掉框：之后回来也不选', async () => {
+    await type('/new')
+    await click()
+    await act(async () => root.render(null))
+    await flying[1].land()
+    expect(onPick).not.toHaveBeenCalled()
   })
 })

@@ -126,6 +126,14 @@ export function DirBrowser({
     }
   }
 
+  // 框关掉（取消 / Esc）之后，在飞的那次跳转一律作废：等着它的「确认」不许再去选目录
+  useEffect(
+    () => () => {
+      navSeq.current++
+    },
+    [],
+  )
+
   useEffect(() => {
     void nav(initialPath).then((landed) => {
       // 期间用户已经自己走去别处（序号变了）就不拉回起点
