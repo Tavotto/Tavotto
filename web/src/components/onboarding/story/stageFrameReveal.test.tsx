@@ -92,6 +92,18 @@ describe.each([
     expect(hidden()).toBe(false)
   })
 
+  it('舞台收回落定（刚换图源、钉住那一帧还没摆好）：已报的落定不算数，一直遮着，重新报了才露出（issue #2712）', () => {
+    enterRefine()
+    wait(outMs + 10)
+    fromStage({ type: STAGE_SETTLED, moment: 'C' })
+    fromStage({ type: STAGE_SETTLED, moment: 'C', settled: false })
+    wait(500)
+    expect(hidden()).toBe(true)
+    fromStage({ type: STAGE_SETTLED, moment: 'C' })
+    wait(45)
+    expect(hidden()).toBe(false)
+  })
+
   it('落定消息晚到（600ms）：此前一直遮着，收到后一个轮询内露出', () => {
     enterRefine()
     wait(outMs + 600)
