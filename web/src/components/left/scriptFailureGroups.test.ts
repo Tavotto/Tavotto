@@ -1,5 +1,5 @@
 /**
- * QA 1207 P1-4 / P2-11：用户代码里的异常与语法错误归「需要修复」，不进「可能需要原环境」。
+ * QA 1207 P1-4 / P2-11：用户代码里的异常与语法错误归「需要处理」，不进「可能需要原环境」。
  * 缺依赖 / 超时 / 受控环境里跑不起来（非 script_error 的底层码）仍留在原环境那一组。
  */
 import { describe, expect, it } from 'vitest'
@@ -33,7 +33,7 @@ const probeFailed = (worker_code: string): ProbeError => ({
 })
 
 describe('运行失败的分组', () => {
-  it('用户代码异常（worker_code=script_error）进「需要修复」，不算原环境问题', () => {
+  it('用户代码异常（worker_code=script_error）进「需要处理」，不算原环境问题', () => {
     const run = failedRun(probeFailed('script_error'))
     expect(needsNative(run)).toBe(false)
     expect(groupOf(entry(), run)).toBe('needsFix')
@@ -57,7 +57,7 @@ describe('运行失败的分组', () => {
 })
 
 describe('语法错误的分组（P2-11）', () => {
-  it('problem.kind=syntax_error 进「需要修复」', () => {
+  it('problem.kind=syntax_error 进「需要处理」', () => {
     const e = entry({ reason: 'unparseable', problem: { kind: 'syntax_error', lineno: 7 } })
     expect(groupOf(e, undefined)).toBe('needsFix')
   })

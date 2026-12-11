@@ -435,6 +435,7 @@ _ENGINE_MODULES = (
     "manifest_fields",
     "mixedtext",
     "overrides",
+    "seriesrole",
     "manifest",
     "previewbudget",
     "preview_complexity",
@@ -1240,6 +1241,80 @@ def _script_frame_line(exc: BaseException, script) -> int | None:
     """异常回溯里**最内层**属于用户脚本文件的那一帧的行号（退出在脚本哪一行）；找不到是 None。"""
     lines = _script_frame_lines(exc, script)
     return lines[-1] if lines else None
+
+
+#: 出错位置的代码片段：行号前后各取几行、每行最多几个字符、最多读多少字节（脚本里内嵌几十 MB 数据表也是常见写法，
+#: 不能为了摘五行把整份脚本读进内存）。
+_SITE_RADIUS = 2
+_SITE_LINE_CHARS = 200
+_SITE_READ_BYTES = 4_000_000
+_SITE_EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+
+def _script_site_line(exc: BaseException, script) -> int | None:
+    """出错行号：用户脚本文件里最内层那一帧；`SyntaxError` / `IndentationError` 没有脚本帧（解析阶段就出错），
+    行号在异常自己的 `lineno`，且只在 `filename` 就是这份脚本时才认。找不到是 None。"""
+    line = _script_frame_line(exc, script)
+    if line:
+        return line
+    if isinstance(exc, SyntaxError) and isinstance(exc.lineno, int) and exc.lineno > 0:
+        try:
+            name = exc.filename
+            same = bool(name) and os.path.normcase(os.path.realpath(str(name))) == os.path.normcase(
+                os.path.realpath(str(script))
+            )
+        except (OSError, ValueError):
+            same = False
+        return exc.lineno if same else None
+    return None
+
+
+def _script_site_excerpt(script, line: int) -> list[dict]:
+    """脚本第 `line` 行前后各 `_SITE_RADIUS` 行：`[{"n": 行号, "text": 文字}]`。有界读取（字节与每行字符都封顶），
+    读不到 / 行号落在读取范围之外是空列表，从不抛。"""
+    first = max(1, line - _SITE_RADIUS)
+    last = line + _SITE_RADIUS
+    out: list[dict] = []
+    try:
+        with open(script, "rb") as fh:
+            consumed = 0
+            for n in range(1, last + 1):
+                raw = fh.readline(_SITE_READ_BYTES - consumed + 1)
+                consumed += len(raw)
+                if not raw or consumed > _SITE_READ_BYTES:
+                    break
+                if n < first:
+                    continue
+                text = raw.decode("utf-8", errors="replace").rstrip("\r\n").rstrip()
+                if len(text) > _SITE_LINE_CHARS:
+                    text = text[:_SITE_LINE_CHARS] + "…"
+                out.append({"n": n, "text": text})
+    except (OSError, ValueError):
+        return []
+    return out if out and out[-1]["n"] >= line >= out[0]["n"] else []
+
+
+def _script_site_fact(exc: BaseException, script, *, sensitive: bool) -> dict:
+    """脚本出错现场：`{"script_site": {"exception": 类型名, "line": 行号, "excerpt": [{n, text}]}}`，认不出的键不带。
+
+    只给本机界面（`pool.recovery_params` → 失败卡与「复制修复说明」）。`excerpt` 是**用户源码**，所以敏感运行
+    （argv 含口令）一律不带；它也不进遥测、诊断包（白名单逐字段挑，不读 `error.params`）。任何意外都当没有，
+    绝不盖掉原来的脚本错误。"""
+    try:
+        site: dict = {}
+        name = type(exc).__name__
+        if _SITE_EXCEPTION.fullmatch(name):
+            site["exception"] = name
+        line = _script_site_line(exc, script)
+        if line:
+            site["line"] = line
+            if not sensitive:
+                excerpt = _script_site_excerpt(script, line)
+                if excerpt:
+                    site["excerpt"] = excerpt
+        return {"script_site": site} if site else {}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _script_error_message(exc: BaseException, script) -> str:
@@ -3035,6 +3110,7 @@ class Worker(wireproto.V1Handler):
             facts.update(self._os_policy_fact(exc))
             facts.update(self._image_format_fact(exc))
             facts.update(self._missing_command_fact(exc))
+            facts.update(_script_site_fact(exc, self.script, sensitive=bool(self.sensitive_argv)))
             raise ProtocolError(
                 "script_error",
                 _script_error_message(exc, self.script),

@@ -102,7 +102,8 @@ def test_three_rows_draw_as_before(tmp_path):
     out = _propose(_put(tmp_path, 3))
     assert out["kind"] == "candidates"
     assert "few_points" not in out and "params" not in out
-    assert out["items"][0]["facts"]["rows"] == 3
+    # 宽表有 6 列：默认画前 3 条系列（ADR 0178 修订 2026-12-09），点数在每条线的 `series_facts` 里
+    assert out["items"][0]["series_facts"]["rows"] == 3
 
 
 def test_the_question_is_not_asked_first(tmp_path):

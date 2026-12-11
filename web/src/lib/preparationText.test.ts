@@ -84,12 +84,13 @@ describe('部分捕获（#1134）：partial + succeeded 不是 completed', () =>
   })
 })
 
-describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都有「使用你的 AI 来修复」', () => {
+describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都有「交给 AI 修复」', () => {
   const action = (kind: string) => ({ id: `a-${kind}`, kind, config_revision: 1, impact: {} })
   const failed = (remedy?: unknown, over: Record<string, unknown> = {}) =>
     ({
       phase: 'action_required',
-      outcome: { kind: 'failed', code: 'script_error' },
+      // 通用失败码（不是 script_error）：脚本自己报错的出错卡有自己的一组按钮（见下面「脚本出错卡」），这里钉的是其余通用失败卡的原行为
+      outcome: { kind: 'failed', code: 'worker_error' },
       target: { kind: 'script', script: 'a.py' },
       checks: [],
       requirements: [],
@@ -101,7 +102,7 @@ describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都�
   const view = (r: PreparationReport, c: Partial<PrepContext> = {}) =>
     prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
 
-  it('ai_fix / connect_ai：主按钮就是「使用你的 AI 来修复」（不再重复摆次按钮）', () => {
+  it('ai_fix / connect_ai：主按钮就是「交给 AI 修复」（不再重复摆次按钮）', () => {
     for (const kind of ['ai_fix', 'connect_ai'] as const) {
       const v = view(failed({ kind }))
       expect(v.state).toBe('failed')
@@ -109,7 +110,7 @@ describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都�
       expect(v.aiFix).toBe(false)
       expect(v.remedy?.kind).toBe(kind)
     }
-    expect(t('prep.btn.aiFix', { ns: 'workspace' })).toBe('使用你的 AI 来修复')
+    expect(t('prep.btn.aiFix', { ns: 'workspace' })).toBe('交给 AI 修复')
   })
 
   it('revert_ai_edit：一句话说是 AI 改过之后坏的 + 主按钮「回滚 AI 的修改」；AI 次按钮仍在（TVD-H1M5）', () => {
@@ -128,7 +129,7 @@ describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都�
     expect(v.sentence.key).toBe('feedback')
     expect(v.primary).toEqual({ kind: 'feedback' })
     expect(v.aiFix).toBe(true)
-    expect(t('prep.line.feedback', { ns: 'workspace' })).toBe('这个脚本暂时用不了，发给我们看看？')
+    expect(t('prep.line.feedback', { ns: 'workspace' })).toBe('此脚本暂时无法运行，可将问题报告发送给我们。')
   })
 
   it('装进「你为这个项目选的 Python」：改用户环境，主按钮是逐次确认的「安装」，不走「打开并运行」的自动授权', () => {
@@ -319,7 +320,8 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
   const base = (over: Record<string, unknown> = {}) =>
     ({
       phase: 'action_required',
-      outcome: { kind: 'failed', code: 'script_error' },
+      // 通用失败码（不是 script_error）：脚本自己报错的出错卡有自己的一组按钮（见下面「脚本出错卡」），这里钉的是其余通用失败卡的原行为
+      outcome: { kind: 'failed', code: 'worker_error' },
       target: { kind: 'script', script: 'a.py' },
       checks: [],
       requirements: [],
@@ -331,14 +333,14 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
     prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
   const send = { canSendReport: true }
 
-  describe('1. 没连 AI（connect_ai）：主按钮是「发给我们看看」，AI 降为次按钮', () => {
+  describe('1. 没连 AI（connect_ai）：主按钮是「发送问题报告」，AI 降为次按钮', () => {
     it('发送入口开着：主按钮 feedback / sendUs，AI 次按钮在，remedy 仍是 connect_ai', () => {
       const v = view(base({ remedy: { kind: 'connect_ai' } }), send)
       expect(v.state).toBe('failed')
       expect(v.primary).toEqual({ kind: 'feedback', label: 'sendUs' })
       expect(v.aiFix).toBe(true)
       expect(v.remedy?.kind).toBe('connect_ai')
-      expect(t('prep.btn.sendUs', { ns: 'workspace' })).toBe('发给我们看看')
+      expect(t('prep.btn.sendUs', { ns: 'workspace' })).toBe('发送问题报告')
     })
     it('发送入口关着（或没传）：维持原样，主按钮仍是 AI', () => {
       expect(view(base({ remedy: { kind: 'connect_ai' } }), { canSendReport: false }).primary).toEqual({ kind: 'ai_fix' })
@@ -358,7 +360,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
         checks: [{ id: 'dependencies', status: 'blocked', code, detail: { reasons } }],
         actions: [action('recheck')],
       })
-    it('冲突类原因：句子是 dependencyBlocked_*，发送入口开着主按钮退到发给我们看看，不是必败的重新检查', () => {
+    it('冲突类原因：句子是 dependencyBlocked_*，发送入口开着主按钮退到发送问题报告，不是必败的重新检查', () => {
       const v = view(blocked('dependency_blocked', ['dependency_conflict']), send)
       expect(v.state).toBe('blocked')
       expect(v.sentence.key).toBe('errorText')
@@ -423,14 +425,14 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
     })
   })
 
-  describe('5. 必败的「再试一次」改成发给我们看看', () => {
+  describe('5. 必败的「再试一次」改成发送问题报告', () => {
     const cacheDenied = (switchTo?: string) =>
       base({
         outcome: { kind: 'failed', code: 'interpreter_cache_denied' },
         result: { error: { code: 'interpreter_cache_denied', params: switchTo ? { switch: switchTo } : {} } },
         remedy: { kind: 'change_python', from: '3.9', to: null, env: null },
       })
-    it('interpreter_cache_denied 后端没给 switch：发送入口开着 -> 发给我们看看', () => {
+    it('interpreter_cache_denied 后端没给 switch：发送入口开着 -> 发送问题报告', () => {
       expect(view(cacheDenied(), send).primary).toEqual({ kind: 'feedback', label: 'sendUs' })
       expect(view(cacheDenied()).primary).toMatchObject({ kind: 'action', action: 'run' })
     })
@@ -455,7 +457,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       expect(line).toContain('pandas')
       expect(line).not.toContain('{{')
     })
-    it('module_blocked_by_os_policy 失败的就是自带解释器（没有 switch）：发给我们看看；组策略、没有模块名各用自己那句', () => {
+    it('module_blocked_by_os_policy 失败的就是自带解释器（没有 switch）：发送问题报告；组策略、没有模块名各用自己那句', () => {
       const v = view(policyBlocked({ policy: 'group_policy', winerror: '1260' }), send)
       expect(v.primary).toEqual({ kind: 'feedback', label: 'sendUs' })
       expect(v.sentence.values.textKey).toBe('backend.module_blocked_by_os_policy_group')
@@ -465,7 +467,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       expect(fb.sentence.values.textKey).toBe('backend.module_blocked_by_os_policy')
       expect(fb.aiFix).toBe(false)
     })
-    it('change_python 但没有目标版本：发给我们看看；没有入口时不动', () => {
+    it('change_python 但没有目标版本：发送问题报告；没有入口时不动', () => {
       const r = base({ outcome: { kind: 'failed', code: 'python_out_of_range' }, remedy: { kind: 'change_python', from: '3.14', to: null, env: null } })
       expect(view(r, send).primary).toEqual({ kind: 'feedback', label: 'sendUs' })
       expect(view(r).primary).toMatchObject({ kind: 'action', action: 'run' })
@@ -486,7 +488,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       expect(v.sentence.values.textKey).toBe(`backend.${code}`)
       expect(t(`backend.${code}`, { ns: 'errors', product: 'T', error: 'SystemExit: 1', folder: 'D' })).not.toMatch(/^backend\./)
     })
-    it('输出文件夹没写权限：重试没用，发送入口开着主按钮是发给我们看看', () => {
+    it('输出文件夹没写权限：重试没用，发送入口开着主按钮是发送问题报告', () => {
       expect(view(withCode('output_folder_read_only'), send).primary).toEqual({ kind: 'feedback', label: 'sendUs' })
       expect(view(withCode('output_folder_read_only')).primary).toMatchObject({ action: 'run' })
     })
@@ -678,6 +680,109 @@ describe('只定义了画图函数的库模块（TVD-Y5JF）：指向调用它�
       const s = t(`prep.line.${key}`, { ns: 'workspace', script: 'a.py', entry: 'b.py' })
       expect(s).not.toMatch(/[。.]$/)
       expect(s).not.toMatch(/library|import|__main__/)
+    }
+  })
+})
+
+describe('脚本出错卡（UX 3.1）：script_error 的通用失败卡按 remedy 重排按钮，只翻译 remedy', () => {
+  const action = (kind: string) => ({ id: `a-${kind}`, kind, config_revision: 1, impact: {} })
+  const scriptError = (remedy: unknown, params?: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+    ({
+      phase: 'action_required',
+      outcome: { kind: 'failed', code: 'script_error' },
+      target: { kind: 'script', script: 'scripts/fig8_broken.py' },
+      checks: [],
+      requirements: [],
+      actions: [action('run_when_ready'), action('recheck')],
+      provider: { plan_id: 'p', attempt_id: 'att-1', attempts: 1, dependency: null },
+      result: { status: 'failed', error: { code: 'script_error', message: 'NameError', ...(params ? { params } : {}) } },
+      remedy,
+      ...over,
+    }) as unknown as PreparationReport
+  const view = (r: PreparationReport, c: Partial<PrepContext> = {}) =>
+    prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
+  const retry = { kind: 'action', action: 'run_when_ready', label: 'rerun' }
+  const copy = { kind: 'copy_fix' }
+  const handOff = { kind: 'ai_fix', label: 'handOff' }
+  const connect = { kind: 'ai_fix', label: 'connect' }
+  const slots = (v: ReturnType<typeof view>) => [v.primary, v.secondary, v.third]
+
+  it('ai_fix：主按钮「交给 AI 修复」，次按钮「复制修复说明」，没有第三项', () => {
+    const v = view(scriptError({ kind: 'ai_fix' }))
+    expect(v.state).toBe('failed')
+    expect(slots(v)).toEqual([handOff, copy, null])
+    expect(v.aiFix).toBe(false)
+    expect(v.ghost).toBeNull()
+    expect(v.remedy?.kind).toBe('ai_fix')
+  })
+
+  it('connect_ai：主按钮「复制修复说明」，次按钮「连接 AI…」，第三项「重新运行」（不再是「发给我们看看」）', () => {
+    for (const canSendReport of [true, false]) {
+      const v = view(scriptError({ kind: 'connect_ai' }), { canSendReport })
+      expect(slots(v)).toEqual([copy, connect, retry])
+      expect(v.remedy?.kind).toBe('connect_ai')
+    }
+  })
+
+  it('revert_ai_edit：主按钮仍是「回滚 AI 的修改」，次按钮「交给 AI 修复」，第三项「复制修复说明」；原因句是 AI 改过之后', () => {
+    const v = view(scriptError({ kind: 'revert_ai_edit', session: 'ai-s1' }))
+    expect(slots(v)).toEqual([{ kind: 'revert_ai_edit', session: 'ai-s1' }, handOff, copy])
+    expect(v.scriptError?.reason).toEqual({ ns: 'workspace', key: 'prep.line.aiEditBroke', values: {} })
+  })
+
+  it('feedback：AI 入口照旧在（ADR 0148）——未连 AI 同 connect_ai，已连 AI 同 ai_fix；发送入口留在技术详情；data-prep-state 仍是 feedback', () => {
+    const off = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: false })
+    expect(off.state).toBe('feedback')
+    expect(slots(off)).toEqual([copy, connect, retry])
+    const on = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: true })
+    expect(on.state).toBe('feedback')
+    expect(slots(on)).toEqual([handOff, copy, retry])
+  })
+
+  it('复制之后：主位是「复制修复说明」的两种换成「重新运行」，原次按钮退到第三项；ai_fix / revert_ai_edit 的主按钮不动', () => {
+    expect(slots(view(scriptError({ kind: 'connect_ai' }), { fixCopied: true }))).toEqual([retry, null, connect])
+    expect(slots(view(scriptError({ kind: 'feedback', tried: [] }), { fixCopied: true }))).toEqual([retry, null, connect])
+    expect(slots(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }))).toEqual([handOff, copy, null])
+    expect(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }).scriptError?.copied).toBe(true)
+    // 没有「重新运行」可认领时不把主位换空：复制按钮留着（就地显示「已复制」）
+    const noRun = scriptError({ kind: 'connect_ai' }, undefined, { actions: [] })
+    expect(slots(view(noRun, { fixCopied: true }))).toEqual([copy, connect, null])
+  })
+
+  it('原因句按异常类型 + 行号查表；缺行号用无行号变体，不会出现「第 null 行」；未知类型 / 无字段用通用句', () => {
+    const reason = (params?: Record<string, unknown>) => view(scriptError({ kind: 'ai_fix' }, params)).scriptError!.reason
+    expect(reason({ exception: 'NameError', line: '6' })).toEqual({ ns: 'errors', key: 'scriptError.nameError', values: { line: 6 } })
+    expect(reason({ exception: 'IndentationError', line: '3' }).key).toBe('scriptError.syntaxError')
+    expect(reason({ exception: 'KeyError', line: '3' }).key).toBe('scriptError.itemError')
+    expect(reason({ exception: 'NameError' })).toEqual({ ns: 'errors', key: 'scriptError.nameError_noLine', values: {} })
+    expect(reason({ exception: 'NameError', line: 'null' }).key).toBe('scriptError.nameError_noLine')
+    expect(reason({ exception: 'MyOwnError', line: '9' })).toEqual({ ns: 'errors', key: 'scriptError.other', values: {} })
+    expect(reason(undefined)).toEqual({ ns: 'errors', key: 'scriptError.other', values: {} })
+    expect(t('scriptError.nameError', { ns: 'errors', line: 6 })).toBe('脚本第 6 行引用了尚未定义的名称。')
+    expect(t('scriptError.nameError_noLine', { ns: 'errors' })).not.toMatch(/null|undefined|\{\{/)
+  })
+
+  it('范围：只有 script_error；其余失败码与其余 remedy 的卡片行为不变，教程层不动', () => {
+    const other = scriptError({ kind: 'ai_fix' }, undefined, { outcome: { kind: 'failed', code: 'worker_error' }, result: { status: 'failed', error: { code: 'worker_error' } } })
+    expect(view(other).scriptError).toBeNull()
+    expect(view(other).primary).toEqual({ kind: 'ai_fix' })
+    for (const remedy of [
+      { kind: 'install_packages', packages: ['x'] },
+      { kind: 'change_python', from: '3.9', to: null, env: null },
+      { kind: 'switch_native' },
+    ]) {
+      expect(view(scriptError(remedy)).scriptError, JSON.stringify(remedy)).toBeNull()
+    }
+    expect(view(scriptError({ kind: 'ai_fix' }), { tutorial: true }).scriptError).toBeNull()
+    // 没有 remedy（老后端）：保持原来的通用失败卡
+    expect(view(scriptError(undefined)).scriptError).toBeNull()
+  })
+
+  it('golden 里每种后端产出的 remedy 前端都能画出一张脚本出错卡（不抛；闭集外的 remedy 不套新排布）', () => {
+    for (const vec of golden.vectors as { name: string; remedy: Remedy | null }[]) {
+      const v = view(scriptError(vec.remedy))
+      expect(v.remedy?.kind ?? null, vec.name).toBe(vec.remedy?.kind ?? null)
+      if (v.scriptError) expect(['ai_fix', 'connect_ai', 'revert_ai_edit', 'feedback'], vec.name).toContain(vec.remedy?.kind)
     }
   })
 })

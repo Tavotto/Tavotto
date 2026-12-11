@@ -242,6 +242,21 @@ python scripts/build_frontend.py
 .venv/bin/tavotto
 ```
 
+## 基于 Tavotto 的项目
+
+以下项目基于 Tavotto 的开源代码开发，由各自的作者维护，并非 Tavotto 官方项目。如需收录您的项目，欢迎提交 PR。
+
+| 项目 | 简介 |
+| --- | --- |
+| [omicverse/tavotto-omicos](https://github.com/omicverse/tavotto-omicos) | OmicOS 的 Figure Studio 运行时，基于 Tavotto 修改 |
+| [eveque-dev/fig-weave](https://github.com/eveque-dev/fig-weave) | 面向 Python 与 R 的科研图表编辑 |
+| [hongzhongDaLv/r-tavotto-web](https://github.com/hongzhongDaLv/r-tavotto-web) | 通过 WebR 在浏览器中运行 R 的 ggplot2 编辑器 |
+| [pawafa666-eng/plot-workbench](https://github.com/pawafa666-eng/plot-workbench) | Windows 本地科研绘图工作台，支持模板与 Excel/CSV 导入 |
+| [ljpyztd-cyber/BatFig-Public](https://github.com/ljpyztd-cyber/BatFig-Public) | 面向电池与材料研究的本地 Matplotlib 图表编辑器 |
+| [w1-23/WORKBENCH](https://github.com/w1-23/WORKBENCH) | 复用 Tavotto 编辑模块的独立图件工作台 |
+
+同时感谢所有贡献代码的朋友，特别是为计算图表（SVG）付出大量心血的 [kingside33](https://github.com/kingside33)，以及每一位提交问题反馈的用户。
+
 ## 支持项目
 
 Tavotto 免费开源，由一个人维护。如果它帮你省了时间，可以支持它的持续开发：在 **爱发电** 用支付宝或微信支付，或在 **Ko-fi** 一次性或按月支持。支持完全自愿，不解锁任何功能；钱用在哪里、支持者墙，见 [tavotto.com/zh/support](https://www.tavotto.com/zh/support/)。

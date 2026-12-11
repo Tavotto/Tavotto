@@ -20,6 +20,12 @@ type Entry = PanelFontFacts | 'pending' | 'failed'
 interface PdfFontFactsStore {
   epoch: number
   byKey: Record<string, Entry>
+  /**
+   * 试画时引擎环境缺这张图要的字（manifest 的 `glyphs_missing` 非空）、因此保留了原件的 PDF（同一个身份键）：
+   * 画布角标据此改说「保留原件」的原因，而不再给「用脚本重画」（重画只会换成带方框的图）。文件一变身份键就变。
+   */
+  held: Record<string, true>
+  hold: (fileId: string) => void
   request: (fileId: string) => void
   /**
    * 同 `request`，但返回的 Promise 在这份事实落地（或失败）后兑现——导出前默认重画要等它，
@@ -43,6 +49,11 @@ export function pdfFactsKey(fileId: string): string | null {
 export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
   epoch: 0,
   byKey: {},
+  held: {},
+  hold: (fileId) => {
+    const key = pdfFactsKey(fileId)
+    if (key !== null) set((s) => ({ held: { ...s.held, [key]: true } }))
+  },
   request: (fileId) => {
     void get().ensure(fileId)
   },
@@ -69,7 +80,7 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
   },
   clear: () => {
     inflight.clear()
-    set((s) => ({ epoch: s.epoch + 1, byKey: {} }))
+    set((s) => ({ epoch: s.epoch + 1, byKey: {}, held: {} }))
   },
 }))
 
@@ -78,4 +89,10 @@ export function pdfFontFactsOf(fileId: string, byKey = usePdfFontFacts.getState(
   const key = pdfFactsKey(fileId)
   const e = key === null ? undefined : byKey[key]
   return typeof e === 'object' && e.readable ? e : undefined
+}
+
+/** 这份 PDF 试画时因引擎环境缺字而保留了原件（见 `held`） */
+export function pdfRedrawHeld(fileId: string, held = usePdfFontFacts.getState().held): boolean {
+  const key = pdfFactsKey(fileId)
+  return key !== null && held[key] === true
 }

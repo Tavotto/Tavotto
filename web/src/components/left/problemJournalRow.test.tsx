@@ -15,7 +15,8 @@ import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { ProblemPanel } from './ProblemPanel'
 
 declare global {
@@ -65,7 +66,7 @@ beforeEach(async () => {
   localStorage.clear()
   useJournalCatalogStore.setState({ catalog: loadCatalog(vectors.catalog) })
   useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
-  await doc().switchDocument(emptyProject(), 'd_issues_journal')
+  await doc().switchDocument(strictProject(), 'd_issues_journal')
   doc().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]
@@ -82,18 +83,20 @@ afterEach(async () => {
 })
 
 describe('问题栏顶部「期刊」一行', () => {
-  it('在摘要条 / 清单之上，标签是已有的「期刊」；没选期刊时写「选择期刊」，用自己的锚点、不占设置里的 id', async () => {
+  it('在清单之上，是「检查依据」一行；没选期刊时写此刻实际生效的规范名，用自己的锚点、不占设置里的 id', async () => {
     await mount()
     const row = q('[data-issues-journal]')!
     expect(row).not.toBeNull()
-    expect(row.textContent).toContain('期刊')
+    expect(row.textContent).toContain('检查依据')
+    expect(q('[data-problem-basis-hint]')?.textContent).toContain('选择目标期刊')
     const trigger = q('[data-issues-journal-picker]')!
-    expect(trigger.textContent).toContain('选择期刊')
+    expect(trigger.textContent).toContain('严格检查')
     expect(trigger.id).toBe('')
     expect(q('#journal-picker')).toBeNull()
     expect(q('[data-journal-picker]')).toBeNull()
-    const summary = q('[data-problem-summary]')
-    if (summary) expect(row.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const list = q('[data-problem-tree]')
+    if (list) expect(row.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(q('[data-problem-summary]')).toBeNull()
     expect(row.className).toContain('shrink-0')
   })
 
@@ -102,6 +105,7 @@ describe('问题栏顶部「期刊」一行', () => {
     await click(q('[data-issues-journal-picker]'))
     await click(q('[data-journal-option="fx-zeta"]'))
     expect(q('[data-issues-journal-picker]')!.textContent).toContain('Fixture Zeta')
+    expect(q('[data-problem-basis-hint]')?.textContent).toContain('按《Fixture Zeta》投稿要求检查')
   })
 
   it('点选 = 改当前画布的绑定（一次提交、可撤销）；问题清单按新规范重判', async () => {

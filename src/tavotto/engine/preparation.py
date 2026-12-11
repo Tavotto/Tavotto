@@ -136,9 +136,14 @@ STALE_ENVIRONMENT = "environment_changed"
 STALE_DATA_BINDING = "data_binding_changed"
 STALE_SOURCE = "script_changed"
 STALE_INPUT_DECLARATION = "input_declaration_changed"
+#: 会话层的失效理由（ADR 0124 修订 2026-12-10）：环境变了、而且完全是后端自己的自动采用 / 回退造成的（用户没选、没锁）。
+#: **不由 `_stale_reason` 直接返回**——执行线程里的「就地吸收」认的仍是 `STALE_ENVIRONMENT`；只有会话在记失效理由时
+#: 用 `environment_auto_replaced(plan)` 把它改记成这个值（`prepsession._stale_mark`）。
+STALE_ENVIRONMENT_AUTO = "environment_auto_replaced"
 STALE_REASONS = (
     STALE_GRANT,
     STALE_ENVIRONMENT,
+    STALE_ENVIRONMENT_AUTO,
     STALE_DATA_BINDING,
     STALE_SOURCE,
     STALE_INPUT_DECLARATION,
@@ -146,6 +151,7 @@ STALE_REASONS = (
 _STALE_MESSAGES = {
     STALE_GRANT: "工作目录的授权在计划之后变了，这份计划作废；请重新准备",
     STALE_ENVIRONMENT: "这个项目选中的解释器在计划之后变了，这份计划作废；请重新准备",
+    STALE_ENVIRONMENT_AUTO: "原来的环境不能用了，已自动换用另一个；这份计划作废，会按新环境重新检查",
     STALE_DATA_BINDING: "脚本要读的数据在预检之后变了，这份计划作废；请重新准备",
     STALE_SOURCE: "脚本在检查之后被改了（参数声明 / 输出文件可能不同），这份计划作废；请重新检查",
     STALE_INPUT_DECLARATION: "输入声明在检查之后变了，这份计划作废；请重新检查",
@@ -1944,7 +1950,10 @@ def _attach_local_detail(error: dict, exc: BaseException, *, sensitive: bool) ->
     只走本地报告（`result.error` → `/api/engine/preparation*`）：`diagnostic_projection` 逐字段挑，不读这两项，
     共享诊断与遥测不会带出。敏感运行（argv 含口令 / token）worker 已把脚本输出换成一句占位——这里**再**不带
     traceback，防止上游任何一环漏了也不会落进报告；个数与类别不含值，照常保留。"""
-    params = pool.recovery_params(exc)
+    params = dict(pool.recovery_params(exc))
+    if sensitive:
+        # `excerpt` 是用户源码：敏感运行里 worker 本来就不给，这里再兜一道（与 traceback 同一条纪律）
+        params.pop("excerpt", None)
     if params:
         error["params"] = params
     if sensitive:
@@ -2079,6 +2088,46 @@ def diagnostic_projection(plan: PreparationPlan, result: PreparationResult) -> d
                 "elapsed_ms": _elapsed_ms(result.started_at, result.finished_at),
             },
         }
+    )
+
+
+def environment_auto_replaced(plan: PreparationPlan) -> bool:
+    """计划里的解释器与此刻解析出的不是同一个，**并且**这个变化完全是后端自己造成的（ADR 0124 修订 2026-12-10）：
+
+    * 计划那一刻的环境不是用户明确选的（`adoption.decided_by` 是 `auto` / `default`，不是 `user` / `locked`；缺这个事实 = 认不出，按外部变化）；
+    * 此刻也不是被环境变量 / 设置里的全局解释器压着，项目记录也不是用户确认过的；
+    * 此刻真的能解析出一个解释器（解析不出来是别的问题，不是「换了一个」）。
+
+    纯读（与 `_stale_reason` 同样调一次 `resolve_worker_python`），永不抛。回 False = 保持外部变化的老处理。"""
+    try:
+        if not plan.interpreter:
+            return False
+        adoption = (plan.environment or {}).get("adoption")
+        if not isinstance(adoption, dict) or adoption.get("decided_by") not in (
+            envadvice.DECIDED_AUTO,
+            envadvice.DECIDED_DEFAULT,
+        ):
+            return False
+        python_now, source_now = pool.resolve_worker_python(plan.project_root, script=plan.script)
+        if not python_now or source_now in (pool.SOURCE_ENV, pool.SOURCE_CONFIGURED):
+            return False
+        if python_now == plan.interpreter or pool.same_python(python_now, plan.interpreter):
+            return False
+        return (
+            projectenv.consent_of(projectenv.remembered_record(plan.project_root))
+            != projectenv.CONSENT_CONFIRMED
+        )
+    except Exception:  # noqa: BLE001 — 判不出就当外部变化
+        return False
+
+
+def environment_decided_by_user(plan: PreparationPlan) -> bool:
+    """这份计划的环境是用户定的（手选 / 确认过的项目记录）或被全局设置锁定——不是后端自己的选择。
+    意图在「自动换用」之后重检时用它再确认一次：重检出来的环境若已是用户的决定，就不再是预期变化。"""
+    adoption = (plan.environment or {}).get("adoption")
+    return isinstance(adoption, dict) and adoption.get("decided_by") in (
+        envadvice.DECIDED_USER,
+        envadvice.DECIDED_LOCKED,
     )
 
 

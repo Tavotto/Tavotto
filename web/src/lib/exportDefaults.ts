@@ -8,7 +8,7 @@
  * 即改造前的行为。字段的语义只在本文件（后端只守「是个不大的 JSON 对象」）。
  */
 import { ApiError, fetchExportDefaultsRemote, putExportDefaultsRemote } from './api'
-import { DEFAULT_PROFILE_ID, hasProfile } from './profile'
+import { CHECK_PROFILE_ID, hasProfile } from './profile'
 
 const KEY = 'tavotto.export.defaults'
 
@@ -29,7 +29,7 @@ const DEFAULTS: ExportDefaults = {
   dpi: '600',
   formats: ['pdf', 'png'],
   withProof: false,
-  profileId: DEFAULT_PROFILE_ID,
+  profileId: CHECK_PROFILE_ID,
   strictInspection: false,
 }
 

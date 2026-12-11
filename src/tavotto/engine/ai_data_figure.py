@@ -395,6 +395,9 @@ class DataSummary:
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
     design: dict[str, str] = field(default_factory=dict)
+    #: 等距网格列（`grid_columns`）：数值列按行严格单调、相邻差值恒定（相对误差 < `GRID_REL_TOL`）、不少于 `GRID_MIN_ROWS` 行（0, 0.5, 1.0, …）。**只是结构事实**：
+    #: 等距的测量值也满足，单凭它不认横轴（规则只在「唯一一列等距」或「等距且名字在闭集里」时才用，见 `ai_data_recipe._grid_pick`）。小表 v2 才算；大表 / 合画 / v1 / `stack_view` 是空；不进 `to_dict`（ADR 0178 修订 2026-12-09）。
+    grid: list[str] = field(default_factory=list)
     #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
     #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
     row_index: list[str] = field(default_factory=list)
@@ -2446,6 +2449,7 @@ def _summarize(
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
+        grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
         row_numbers=list(row_numbers[1:]) if row_numbers and keep_rows else [],
@@ -2888,6 +2892,14 @@ def _structure_from(header, per, levels, n, facts: _Facts):
             and all(kinds[h] == "numeric" for h in rest)
             and (kinds[first] in ("numeric", "date") or first_labels is not None)
         ):
+            layout = "wide"
+        elif (
+            not groups
+            and kinds[first] in ("numeric", "date")
+            and sum(1 for h in rest if kinds[h] == "numeric") >= 2
+            and all(kinds[h] in ("numeric", "text") for h in rest)
+        ):
+            # 宽表带文字备注列（取值每格不同的文字，不是分组）：备注列不参与「其余列全是数」的判断（ADR 0178 修订 2026-12-09）
             layout = "wide"
     return layout, groups, id_like, repeats
 
@@ -3383,6 +3395,9 @@ DESIGN_BLOCK_LONG_SHARE = 0.9
 DESIGN_BLOCK_MIN_DISTINCT = 3
 #: `block`：够长的块里，从同一个值起头的块要占这个比例以上（每个个体都从时间 0 起；一个测量值（体重）逐个体随时间增长，起点各不相同）
 DESIGN_BLOCK_SAME_START = 0.8
+#: `block`：除第一块外，每个够长的块里至少这个比例的不同取值也在别的块里出现过（各个个体测的是同一套时间点；一个测量值只会巧合地撞上一两个值，起点那个 1.00 回落后再出现一次不算）。
+#: 比例恰好等于它算过（边界归 block），低于它不是（ADR 0178 修订 2026-12-09）
+DESIGN_BLOCK_SHARED = 0.5
 
 
 def _same_start(blocks: list[list[float]]) -> bool:
@@ -3397,7 +3412,7 @@ def design_kind(values: list[float]) -> str | None:
 
     * `block`：把整列按「下降处」切成块（相邻两行后一个更小就另起一块，所以块内按行不减、允许同一个取值重复几行）：至少 2 块、够长的块（`DESIGN_BLOCK_MIN_LEN` 行以上）里的行占整列
       `DESIGN_BLOCK_LONG_SHARE` 以上、每个够长的块至少 `DESIGN_BLOCK_MIN_DISTINCT` 个不同取值、**同一个起点值**的块占够长的块的 `DESIGN_BLOCK_SAME_START` 以上
-      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数（块与块之间取值重复出现——各个个体的同一套时间点）。
+      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数、**且除第一块外每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值在别的块里也出现**（块与块之间共享同一套取值——各个个体的同一套时间点；只有起点那一个值重复不算）。
     * `levels`：不同取值 2–`DESIGN_MAX_LEVELS` 个、平均每个取值至少对应 `DESIGN_LEVEL_AVG_REPEATS` 行、每个取值至少出现 `DESIGN_LEVEL_MIN_REPEATS` 次（几个剂量 / 时间点各做若干次）。
     * `monotone_levels`：满足 `levels` 且整列按行不减（按组排好序的编号 / 剂量）。
 
@@ -3437,9 +3452,26 @@ def _ordered_kind(values: list[float]) -> str | None:
         and sum(len(b) for b in long_blocks) >= DESIGN_BLOCK_LONG_SHARE * n
         and all(len(set(b)) >= DESIGN_BLOCK_MIN_DISTINCT for b in long_blocks)
         and _same_start(long_blocks)
+        and _blocks_share_values(blocks)
     ):
         return "block"
     return None
+
+
+def _blocks_share_values(blocks: list[list[float]]) -> bool:
+    """`block` 的「块间共享同一套取值」：除第一块外，每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值，在**别的块**里也出现过。
+    只有一个值重复（回落后又从同一个起点值起头）不够——那是测量值的巧合，不是各个个体的同一套时间点。"""
+    for i, b in enumerate(blocks):
+        if i == 0 or len(b) < DESIGN_BLOCK_MIN_LEN:
+            continue
+        mine = set(b)
+        others: set[float] = set()
+        for j, o in enumerate(blocks):
+            if j != i:
+                others.update(o)
+        if len(mine & others) < DESIGN_BLOCK_SHARED * len(mine):
+            return False
+    return True
 
 
 def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
@@ -3458,6 +3490,47 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
         k = design_kind(vals)
         if k is not None:
             out[h] = k
+    return out
+
+
+#: 等距网格：至少这么多行（与趋势至少要有的不同 x 个数 `ai_data_recipe.MIN_X_TREND` 同一个数）；相邻差值与首个差值的相对误差上限
+GRID_MIN_ROWS = 3
+GRID_REL_TOL = 1e-9
+
+
+def grid_values(values: list[float]) -> bool:
+    """一列数值（按行序、全部有限）是不是等距网格：严格单调（升或降，所以每个取值只出现一次）、至少 `GRID_MIN_ROWS` 个、相邻差值恒定（与首个差值的差不超过 `GRID_REL_TOL` × |首个差值|）。
+    **只看取值，不看列名**；等距的测量值（按固定步长排好的读数）同样满足——所以它只是证据，不单独成立。"""
+    n = len(values)
+    if n < GRID_MIN_ROWS:
+        return False
+    d0 = values[1] - values[0]
+    if d0 == 0:
+        return False
+    up = d0 > 0
+    tol = GRID_REL_TOL * abs(d0)
+    for i in range(1, n):
+        d = values[i] - values[i - 1]
+        if (d > 0) != up or abs(d - d0) > tol:
+            return False
+    return True
+
+
+def grid_columns(header, rows, per, id_like, row_index) -> list[str]:
+    """每个「纯数值、不是编号 / 行号」的列里满足 `grid_values` 的（表里的列顺序）。缺格 / `nan` 不参与，缺得多（超过 `DESIGN_MAX_MISSING`）的列不判（与 `design_kinds` 同口径）；
+    没有行数据得到空。"""
+    out: list[str] = []
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        s = per[h]
+        if s.kind != "numeric" or h in id_like or h in row_index:
+            continue
+        if (s.empty + s.nan) > DESIGN_MAX_MISSING * len(rows):
+            continue
+        vals = [v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric"]
+        if grid_values(vals):
+            out.append(h)
     return out
 
 

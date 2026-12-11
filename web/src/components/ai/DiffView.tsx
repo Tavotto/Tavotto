@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { ChevronRight, Maximize2, RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { TruncateMiddle } from '@/components/ui/TruncateMiddle'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
 import { scriptName } from '@/store/aiStore'
 import { Button, IconButton } from '../ui/Button'
@@ -127,7 +127,7 @@ export function DiffView({
       >
         {panel ? (
           <div className="flex h-10 shrink-0 items-center gap-2 pl-3 pr-2">
-            <TruncateMiddle text={name} tail={8} className="min-w-0 flex-1 font-mono text-sm text-ink-2" />
+            <MiddleEllipsis text={name} className="min-w-0 flex-1 font-mono text-sm text-ink-2" />
             <span data-ai-diff-counts className="flex shrink-0 items-center gap-1.5">
               {counts}
             </span>
@@ -152,7 +152,7 @@ export function DiffView({
                 className={cn('shrink-0 text-ink-3 transition-transform duration-fast', open && 'rotate-90')}
               />
               <span className="shrink-0 text-base font-semibold text-ink">{ai('diff.edited')}</span>
-              <TruncateMiddle text={name} tail={8} className="min-w-0 font-mono text-sm text-ink-2" />
+              <MiddleEllipsis text={name} className="min-w-0 font-mono text-sm text-ink-2" />
             </button>
             {/* 计数与操作叠在同一格：常态是计数，hover / 键盘进入时换成操作（操作始终可 Tab 到）。计数只是展示，不接指针，免得盖住下面的按钮 */}
             <span className="grid shrink-0 items-center justify-items-end" onClick={(e) => e.stopPropagation()}>

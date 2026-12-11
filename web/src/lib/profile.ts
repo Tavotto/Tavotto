@@ -20,7 +20,10 @@ export const SEVERITIES: Severity[] = ['error', 'warn', 'not_verifiable', 'sugge
  *  刻意不是 suggestion：新加的检查忘了登记，用户会以为它通过了。 */
 export const DEFAULT_SEVERITY: Severity = 'warn'
 /** 后加的检查项在旧规范快照里没有登记时的等级（不走 DEFAULT_SEVERITY）；与 profiles.py 的 UNREGISTERED_SEVERITY 同源（Codex #2461）。 */
-export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = { 'raster-dpi-kind-hint': 'suggestion' }
+export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
+  'raster-dpi-kind-hint': 'suggestion',
+  'canvas-text-not-verifiable': 'not_verifiable',
+}
 
 /**
  * profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -159,6 +162,8 @@ export interface JournalOverride {
 interface ProfileDocument {
   schema: number
   default_profile: string
+  /** 检查依据的内置回退（ADR 0029 修订 2026-12-10）；旧文件没写 = 退回 default_profile */
+  check_default_profile?: string
   profiles: Record<string, PublicationProfile>
 }
 
@@ -175,7 +180,14 @@ export const DEEP_KEYS = [
   'preferred_formats',
 ] as const
 
+/** 样式默认：新画布的字体 / 页宽 / 导出默认来自它。 */
 export const DEFAULT_PROFILE_ID = DOC.default_profile
+
+/**
+ * 检查依据的内置回退：画布没绑规范、也没选期刊时按它检查（`readability-v1`，通用可读性）。
+ * 与 `DEFAULT_PROFILE_ID`（样式默认）是两件事——同源对：Python `engine/profiles.check_profile_id()`。
+ */
+export const CHECK_PROFILE_ID = DOC.check_default_profile ?? DOC.default_profile
 
 export interface ProfileSummary {
   profile_id: string
@@ -212,8 +224,10 @@ export function hasProfile(id: string | null | undefined): boolean {
 export function loadProfile(
   profileId?: string | null,
   journal?: JournalOverride | null,
+  /** 不认识 / 没给 id 时退回哪一条：检查依据传 `CHECK_PROFILE_ID`；缺省 = 样式默认 */
+  fallbackId: string = DEFAULT_PROFILE_ID,
 ): PublicationProfile {
-  const base = (profileId && DOC.profiles[profileId]) || DOC.profiles[DEFAULT_PROFILE_ID]
+  const base = (profileId && DOC.profiles[profileId]) || DOC.profiles[fallbackId]
   return mergeJournalInto(base as PublicationProfile, journal)
 }
 

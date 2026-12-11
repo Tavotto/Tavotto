@@ -1266,6 +1266,21 @@ function writeTwoPanelProject(): string {
   return dir
 }
 
+/** 没绑规范的图按「通用可读性」查，字号偏小只是建议（ADR 0029 §6e）；这两条要的是阻断，先在导出对话框里选「严格检查」 */
+async function bindStrictCheck(page: Page) {
+  await page.locator('[data-onboarding-anchor="export"]').click()
+  await page
+    .getByRole('dialog')
+    .locator('[data-select-trigger][aria-label="出版规范"], [data-select-trigger][aria-label="Publication profile"]')
+    .click()
+  await page.locator('[data-select-option="lab-publication-v1"]').click()
+  // 下拉收起与对话框各吃一次 Esc；遮罩不在了才点得到左轨
+  await expect(async () => {
+    if (await page.locator('[data-dialog-scrim]').count()) await page.keyboard.press('Escape')
+    await expect(page.locator('[data-dialog-scrim]')).toHaveCount(0, { timeout: 1_500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 test(
   '功能：问题面板把组图拆成子图卡片，卡片上的「修复」只改那一个子图',
   { tag: ['@feature:problems.subplot-cards'] },
@@ -1275,6 +1290,7 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-card="Fig_two.pdf"]').dblclick({ timeout: 30_000 })
     await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await bindStrictCheck(page)
     const key0 = await waitExact(page)
     const tinyA0 = (await gidBox(page, 'axes_0.texts_1'))!
     const tinyB0 = (await gidBox(page, 'axes_1.texts_1'))!
@@ -1285,16 +1301,16 @@ test(
     if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
     // 卡片的主语是图里写着的面板标签（lib/subplotParts.ts），不是「子图 1」
     const card = (tag: string) =>
-      page.locator('li[data-problem-card="part"]').filter({ hasText: `子图 ${tag}` })
+      page.locator('li[data-problem-card="item"]').filter({ hasText: `子图 ${tag}` })
     for (const tag of ['(a)', '(b)']) {
       await expect(card(tag), `应当有「子图 ${tag}」这张卡片`).toHaveCount(1, { timeout: 60_000 })
       await expect(card(tag)).toHaveAttribute('data-problem-card-rules', /font-below-absolute-floor/)
       await expectInViewport(page, card(tag), `「子图 ${tag}」卡片`)
     }
-    // 卡片层不铺逐条清单
-    await expect(page.locator('[data-issue-row]')).toHaveCount(0)
+    // 条目行默认收着，不铺对象行
+    await expect(page.locator('[data-problem-item-objects] [data-issue-row]')).toHaveCount(0)
 
-    const fixB = card('(b)').getByRole('button', { name: /^修复 \d+$/ })
+    const fixB = card('(b)').getByRole('button', { name: /^修复( \d+)?$/ })
     await expectInViewport(page, fixB, '「子图 (b)」的修复按钮')
     await expectHittable(fixB, '「子图 (b)」的修复按钮')
     await fixB.click()
@@ -1316,7 +1332,7 @@ test(
     // 用一个原子的定位器断言：「带字号阻断的 (b) 卡片」数到 0，卡片不在或不再带这条规则都算过。
     await expect(
       page
-        .locator('li[data-problem-card="part"][data-problem-card-rules~="font-below-absolute-floor"]')
+        .locator('li[data-problem-card="item"][data-problem-card-rules~="font-below-absolute-floor"]')
         .filter({ hasText: '子图 (b)' }),
       '(b) 修复之后，不应再有带字号阻断的 (b) 卡片',
     ).toHaveCount(0, { timeout: 60_000 })
@@ -1332,13 +1348,14 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-card="Fig_two.pdf"]').dblclick({ timeout: 30_000 })
     await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await bindStrictCheck(page)
     await waitExact(page)
 
     const rail = page.locator('[data-rail="problems"]')
     if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
-    await expect(page.locator('li[data-problem-card="part"]').first()).toBeVisible({ timeout: 60_000 })
-    // 起点：卡片层，没有逐条清单、没有游标
-    await expect(page.locator('[data-issue-row]')).toHaveCount(0)
+    await expect(page.locator('li[data-problem-card="item"]').first()).toBeVisible({ timeout: 60_000 })
+    // 起点：条目行收着，没有对象行、没有游标
+    await expect(page.locator('[data-problem-item-objects] [data-issue-row]')).toHaveCount(0)
     await expect(page.locator('[data-problem-cursor]')).toHaveCount(0)
 
     const pins = page.locator('[data-issue-pin]')

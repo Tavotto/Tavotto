@@ -29,7 +29,7 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
    MCP 能做的动作是闭集：`render`（预览 SVG）、`preview_png`、`export`、`layout_target`、`commit_layout`（把这张图的修改连同导出快照写进项目里已有的排版，
    带 revision，冲突即拒）。不能起 R、不能改写 R 脚本、不能结束用户的 R 会话。
 6. **状态仍是实验级**：`docs/support-matrix.json` 的 `native_figure_sources.ggplot2.status = "experimental"`，
-   实测组合为 R 4.5.3 + ggplot2 4.0.3（另测 4.0.4）、svglite 2.2.2、jsonlite 2.0.0，需要能打开 Cairo PDF 设备。可编辑的操作清单（现 73 项）以支持矩阵为准，本文不复制。
+   实测组合为 R 4.5.3 + ggplot2 4.0.3（另测 4.0.4）、svglite 2.2.2（另测 2.3.0）、jsonlite 2.0.0，需要能打开 Cairo PDF 设备。可编辑的操作清单（现 73 项）以支持矩阵为准，本文不复制。
 
 ## 边界
 

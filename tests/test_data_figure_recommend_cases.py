@@ -64,7 +64,8 @@ def test_classify_maps_default_candidates_back_to_their_codes(tmp_path):
 
 def test_ideal_column_roles_remove_every_recommended_forbidden_trend_line(tmp_path):
     """G-018（第 2 步之一）：把用例标准答案里每列的角色当「理想模型」回放（真的 `interpret`，不调模型）——被标推荐的 forbidden 折线类降到 0，且只动这几条。
-    规则臂（没有模型）不变：这四条仍是折线类排第一（规则单凭数据事实分不出有序横轴与独立测量值）。"""
+        规则臂（没有模型）：RC-P03B 仍是折线类排第一（规则单凭数据事实分不出有序横轴与独立测量值）；另外三条的折线带因 `band_n_small`
+    （几乎每个 x 只有一个值，ADR 0178 修订 2026-12-09）被拒，规则臂首选已回到散点加拟合线，不再是折线类。"""
     lines = {"line_points", "line_band", "line_points_logx", "line_band_logx", "line_units"}
     g018 = ("RC-P03B", "RC-P04B", "RC-N03", "RC-H01")
     changed = []
@@ -79,7 +80,8 @@ def test_ideal_column_roles_remove_every_recommended_forbidden_trend_line(tmp_pa
     assert changed == list(g018) or sorted(changed) == sorted(g018), changed
     for cid in g018:
         case = next(c for c in CASES if c["id"] == cid)
-        assert RC.rules_run(case, tmp_path / "c" / cid)["recommended"] in lines  # 规则臂不变
+        top = RC.rules_run(case, tmp_path / "c" / cid)["recommended"]
+        assert (top in lines) == (cid == "RC-P03B"), (cid, top)  # 规则臂：只有 P03B 仍是折线类第一
         ideal = RC.rules_run(case, tmp_path / "d" / cid, ideal_roles=True)
         assert ideal["recommended"] == "scatter_fit" and not set(ideal["methods"]) & lines
 

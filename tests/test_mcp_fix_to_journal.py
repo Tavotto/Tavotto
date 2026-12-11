@@ -140,7 +140,9 @@ def sid(tmp_path) -> str:
         cwd=str(figures),
     )
     assert proc.returncode == 0, proc.stderr
-    return bridge.open_figure(str(figures), stem="Kin")["session_id"]
+    return bridge.open_figure(str(figures), stem="Kin", profile_id="lab-publication-v1")[
+        "session_id"
+    ]
 
 
 def _png_long_edge(b64: str) -> int:
@@ -698,7 +700,9 @@ def inset_sid(tmp_path) -> str:
         cwd=str(figures),
     )
     assert proc.returncode == 0, proc.stderr
-    return bridge.open_figure(str(figures), stem="Ins")["session_id"]
+    return bridge.open_figure(str(figures), stem="Ins", profile_id="lab-publication-v1")[
+        "session_id"
+    ]
 
 
 def test_a_size_step_that_cannot_fit_names_the_blocking_elements_and_the_way_out(inset_sid):

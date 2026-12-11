@@ -57,10 +57,12 @@ class Source:
     size: int
     header_line: int | None
     entry: adf.TableEntry | None = None
+    #: 关联的外部数据文件夹里的一份：落点目录的绝对 POSIX 路径（脚本落在项目里、读它只能写绝对路径）；项目内的数据是 None（写 `../<rel>`）
+    base_abs: str | None = None
 
     @property
     def data_rel(self) -> str:
-        return "../" + self.rel
+        return f"{self.base_abs}/{self.rel}" if self.base_abs else "../" + self.rel
 
 
 @dataclass(frozen=True)

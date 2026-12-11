@@ -10,7 +10,8 @@ import { TreeChevron, TreeCount, TreeIcon } from '@/components/ui/TreeRow'
 import { isTreeNavKey, treeKeyAction } from '@/components/ui/treeKeys'
 import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
-import type { AiDataOverview } from '@/lib/api'
+import { DATA_LINK_MOUNT, type AiDataOverview } from '@/lib/api'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useFormatMessage } from '@/i18n/react'
 import type { UiMessage } from '@/i18n'
 
@@ -104,6 +105,7 @@ export function DataList({
 }) {
   const { t } = useTranslation('ai')
   const fm = useFormatMessage()
+  const linkName = useDataFigureStore((s) => s.link?.name ?? null)
   const tree = useMemo(() => buildTree(rows), [rows])
   /** 纯平铺（没有文件夹也没有工作簿）：文件行不留树形箭头的空占位，图标左沿与标题文字左沿对齐 */
   const flat = useMemo(() => tree.every((n) => n.kind === 'file' && !n.file.workbook), [tree])
@@ -279,6 +281,8 @@ export function DataList({
     if (n.kind === 'dir') {
       const open = isOpen(n)
       const key = `d:${n.key}`
+      // 关联的外部数据文件夹在清单里是虚拟的 `@data` 目录：界面写它真实的文件夹名
+      const label = n.key === DATA_LINK_MOUNT && linkName ? linkName : n.name
       return (
         <Fragment key={key}>
             <li
@@ -290,7 +294,7 @@ export function DataList({
               data-studio-nav
               data-studio-level={n.depth}
               data-studio-expanded={open}
-              title={n.name}
+              title={label}
               onClick={() => toggle(key, open)}
               onKeyDown={(e) => onKeyDown(e, () => toggle(key, open), (o) => toggle(key, o))}
               className={cn(rowShell(false), st.className)}
@@ -298,7 +302,7 @@ export function DataList({
             >
               <TreeChevron expanded={open} />
               <TreeIcon icon={Folder} />
-              <span className="min-w-0 flex-1 truncate text-ink">{n.name}</span>
+              <MiddleEllipsis text={label} title={false} className="flex-1 text-ink" />
               <TreeCount>{n.count}</TreeCount>
             </li>
           <TreeBranch open={open}>

@@ -40,7 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
-import { addPanel, addRuntimePanel, enterElementEdit } from '@/store/actions'
+import { addPanel, addRuntimePanel, enterElementEdit, redrawPdfOriginalOnEditEntry } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { activateCanvas, createCanvasAndActivate } from '@/store/canvasSession'
 import { deferUserEntry } from '@/store/documentRestore'
@@ -284,6 +284,9 @@ export function openFastEdit(
   if (panel.script) {
     useWorkspaceStore.getState().setPendingElementEdit(null)
     enterElementEdit(panel.id)
+    // 字体有问题的 PDF 原件：用户这一下「打开」就是授权，后台换成脚本重画（缺字时保留原件）。
+    // 自动进入（带 guard：恢复会话等）不触发——打开项目零执行
+    if (!opts?.guard) void redrawPdfOriginalOnEditEntry(panel.id, created ? useDocumentStore.getState().past.at(-1) : undefined)
     emitActivity({ kind: 'figure.opened_fast_edit', outcome: 'editing' })
     return 'editing'
   }

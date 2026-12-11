@@ -211,7 +211,7 @@ describe('脚本区列表', () => {
     expect(text).toContain('linked.py')
     expect(text).toContain('conftest.py')
     // 分组文案：尚未运行 vs 输出名称只能在运行后确定 vs 已关联数
-    expect(text).toContain('没跑过')
+    expect(text).toContain('尚未运行')
     expect(text).toContain('输出名称只能在运行后确定')
     expect(text).toContain('2 张图')
   })
@@ -326,7 +326,7 @@ describe('运行 / 取消 / 结果', () => {
     ).toBe(false)
   })
 
-  it('用户代码异常（QA 1207 P1-4）：归「需要修复」、不出换环境的恢复建议，状态行第一句是异常 + 行号，详情里没有引擎帧', async () => {
+  it('用户代码异常（QA 1207 P1-4）：归「需要处理」、不出换环境的恢复建议，状态行第一句是异常 + 行号，详情里没有引擎帧', async () => {
     mockRegistry.mockResolvedValue(view([entry({ script: 'fig8_broken.py' })]))
     mockProbe.mockResolvedValue({
       ...ok([]),
@@ -479,7 +479,7 @@ describe('运行 / 取消 / 结果', () => {
     useDepRepairStore.getState().reset()
   })
 
-  it('缺包的脚本单独归「需要修复」组（排最前）；超时与一般失败仍在「可能需要原环境」', async () => {
+  it('缺包的脚本单独归「需要处理」组（排最前）；超时与一般失败仍在「可能需要原环境」', async () => {
     mockRegistry.mockResolvedValue(view([entry({ script: 'a.py' }), entry({ script: 'b.py' }), entry({ script: 'c.py' })]))
     mockProbe.mockImplementation(async (script: string) => ({
       ...ok([]),
@@ -499,9 +499,9 @@ describe('运行 / 取消 / 结果', () => {
     }
     const groups = [...host.querySelectorAll('section ul[aria-label]')].map((ul) => ({
       name: ul.getAttribute('aria-label'),
-      scripts: [...ul.querySelectorAll('li > div span.items-baseline > span.truncate')].map((s) => s.getAttribute('title')),
+      scripts: [...ul.querySelectorAll('li > div span.items-baseline > span[title]:has([data-middle-ellipsis])')].map((s) => s.getAttribute('title')),
     }))
-    expect(groups[0]).toEqual({ name: '需要修复', scripts: ['a.py'] })
+    expect(groups[0]).toEqual({ name: '需要处理', scripts: ['a.py'] })
     expect(groups.find((g) => g.name === '可能需要原环境')?.scripts).toEqual(['b.py', 'c.py'])
   })
 

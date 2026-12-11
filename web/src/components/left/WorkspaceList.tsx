@@ -10,7 +10,7 @@ import { disambiguateRecent, matchesRecent, splitRecent } from '@/lib/recentProj
 import { useProjectStore } from '@/store/projectStore'
 import { reportProjectOpenFailure } from '@/store/projectOpenFailure'
 import { useUiStore } from '@/store/uiStore'
-import { TailPath, useProjectEntry } from '../ProjectPicker'
+import { PathText, useProjectEntry } from '../ProjectPicker'
 import { BookmarkFilled, ProjectRow, RevealItem } from '../ProjectPickerRow'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -299,7 +299,7 @@ function CurrentProject({ project, pinned }: { project: ProjectStatus; pinned: b
           {project.tutorial ? (
             <span className="block type-meta text-ink-2">{translate('picker.tutorialBadge', { ns: 'project' })}</span>
           ) : (
-            project.figures_dir && <TailPath path={project.figures_dir} className="text-ink-3" />
+            project.figures_dir && <PathText path={project.figures_dir} className="text-ink-3" />
           )}
           <span className="block type-meta">
             {ws('scriptCount', { count: project.scripts ?? 0 })}

@@ -700,6 +700,29 @@ export interface RecentProject {
   tutorial?: boolean
 }
 
+/**
+ * 主页最近项目一张卡的缩略图事实（后端 `/api/projects/thumb`，只认最近 / 收藏列表里的路径）：
+ * `sketch` = 最近一份排版的草图（画 `CanvasThumb`）；`image` = 没有排版，退到项目里第一张图（`recentThumbImageUrl`）；
+ * `none` = 什么都没有（保留斜线占位）。
+ */
+export type RecentThumb =
+  | { kind: 'sketch'; rev: string; sketch: { page: ThumbPage; objects: ThumbObject[] } }
+  | { kind: 'image'; mtime: number }
+  | { kind: 'none' }
+
+export const fetchRecentThumb = (path: string) =>
+  jsonFetch<RecentThumb>(`/api/projects/thumb?path=${encodeURIComponent(path)}`)
+
+export const recentThumbImageUrl = (path: string, mtime: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&m=${mtime}`
+
+/** 一张卡每次最多给几个图面板取真实的图（后端 `RECENT_THUMB_MAX_PANELS` 同值，其余保留空框） */
+export const RECENT_THUMB_MAX_PANELS = 6
+
+/** 草图里第 `index` 个图面板的小缩略图；`rev` 是草图响应带的排版修订标识，排版变了后端回 404（保留空框） */
+export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
+
 export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
@@ -3718,6 +3741,11 @@ export interface ManifestElement {
    * 就是同一面板里这条已画系列）。不是 `legend_entry.source_gid`（0034 的编辑绑定，可能按样式 / 标签猜出来）。
    */
   legend_style_source?: string
+  /**
+   * `false` = 装饰线（小提琴 / 箱线图里没有名字、成群出现的须线 / 箱体 / 中位数点），不是数据系列：配色与样式的配色循环跳过它
+   * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
+   */
+  palette_series?: boolean
 }
 
 export interface LegendStyleMismatch {
@@ -3813,6 +3841,11 @@ export interface Manifest {
    * `TAVOTTO_NO_FIGURE_RELATIONS=1` 下也不发——缺席 = 不判。
    */
   relations?: FigureRelations
+  /**
+   * 有面、没做颜色映射、又不在配色名单里的数据型 `fill` 的个数（小提琴主体、`fill_between` 的带）。只在 > 0 时出现，老引擎不发。
+   * 配色据此判断「认不出数据系列」：有它、而剩下的系列候选全是装饰线或为空时，整张面板不上色并说明。
+   */
+  palette_unclaimed?: number
   /**
    * 这台机器上 matplotlib 认得的全部字体族（引擎 `installed_font_families()`），
    * 排好序、每一个都画得出来。**整份 manifest 只发一次**——逐条塞进每个文字
@@ -5153,6 +5186,8 @@ export interface LayoutArrangeResult {
   /** 超出上限没出卡的图数；0 = 没超 */
   over_limit: number
   unhandled: { reason: string }[]
+  /** 排版意图不合规被整份丢弃时的原因码（闭集，不回显模型原文） */
+  intent_dropped?: string
   refs: Record<string, string>
 }
 
@@ -6753,8 +6788,27 @@ export interface AiDataUnderstandingChoice {
   prepare_connection_kind?: 'hosted' | 'cli' | 'key' | null
 }
 
+/** 项目关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：`valid=false` = 记着、但此刻找不到；`name` 只是文件夹名。关联文件夹里的文件在清单里以 `@data/` 开头 */
+export interface DataLinkStatus {
+  linked: boolean
+  valid: boolean
+  name: string | null
+  path: string | null
+}
+
+/** 清单里关联文件夹里的文件的路径前缀（与后端 `datalink.MOUNT` 同一个字面量） */
+export const DATA_LINK_MOUNT = '@data'
+export const isLinkedDataPath = (path: string): boolean => path === DATA_LINK_MOUNT || path.startsWith(`${DATA_LINK_MOUNT}/`)
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; link?: DataLinkStatus; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 关联（或更换）外部数据文件夹：路径来自界面的选文件夹对话框；只写项目自己的 `tavottofile/`，关联文件夹只读 */
+export const aiDataLinkSet = (path: string, pj?: string | null) =>
+  jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }, pj)
+
+/** 断开：只删记录，关联文件夹里的东西一概不碰 */
+export const aiDataLinkDelete = (pj?: string | null) => jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'DELETE' }, pj)
 
 /** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
 export const aiDataChoiceGet = (pj?: string | null) =>
@@ -6970,6 +7024,8 @@ export interface AiDataRoles {
   unit: string | null
   /** 真 = 「把列当分组」（宽表每列一个条件 / 一次重复）：`y` 是被当分组的那几列，`x` / `group` 为 null；后端没给 = 不是 */
   stack?: boolean
+  /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
+  x_basis?: string
   options: { x?: string[]; y?: string[]; group?: string[] }
 }
 
@@ -7092,7 +7148,7 @@ export interface AiDataProposeBody {
   client_request_id?: string
   /** `lazy` = 文字先到、缩略图取图时才画、不返回选择题（列角色用 `answers.y / x / group`，`none` = 不要） */
   render?: 'lazy'
-  /** 已按画布绑定解析好的出版规范全文（`resolveDocumentSpec(...).profile`，期刊覆盖已并入）：候选与落盘的图按它的栏宽与字号画；不给 = 默认规范，响应与从前逐字相同。规范不合法后端退回默认并回 `spec_fallback: true` */
+  /** 已按画布绑定解析好的出版规范全文（`resolveStyleSpec(...).profile`，期刊覆盖已并入）：候选与落盘的图按它的栏宽与字号画；不给 = 默认规范，响应与从前逐字相同。规范不合法后端退回默认并回 `spec_fallback: true` */
   spec?: Record<string, unknown>
   /** 期刊自己规定的字号上下限（pt，只放规定了的那一端；都没规定 / 没有期刊绑定就不带这个键） */
   font_range?: { min_pt?: number; max_pt?: number }
@@ -10468,6 +10524,12 @@ export interface PreparationReport {
     } | null
   }
   dependency_delta?: Record<string, unknown> | null
+  /**
+   * 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：环境在检查与认领之间被后端自己换了（用户没选、没锁）。
+   * `count` 发生了几次；`revision` 最近一次发生时的配置修订；`continued` 运行意图是不是随之继续。
+   * 只给本地界面用（据此不再把它当「设置变了」说）；没发生过 / 老后端 = null 或缺省
+   */
+  environment_auto_replaced?: { count: number; revision: number; continued: boolean } | null
   /** 运行意图（P05b）；老后端没有这个键 */
   intent?: PreparationRunIntent | null
   /** 这个会话里每次真实执行尝试的账本（V2，ADR 0127，有界）；老后端没有这个键 */
@@ -10545,7 +10607,15 @@ export interface PreparationResultError {
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string
     file?: string
+    /** `tex_*`：LaTeX 的 `! …` 那一行文字；`script_error`：出错行号（字符串，线格式一律字符串） */
     line?: string
+    /** `script_error` 的出错现场（`pool.recovery_params`）：异常类型名（`NameError`…） */
+    exception?: string
+    /**
+     * `script_error`：出错行前后各 2 行（至多 5 行）。**这是用户源码**：只给本机界面与「复制修复说明」，
+     * 遥测与诊断包不读 `error.params`（ADR 0134 白名单不含它）；敏感运行没有。
+     */
+    excerpt?: { n: number; text: string }[]
   }
   /** 脚本的完整 traceback（保尾部）；敏感运行没有 */
   traceback?: string

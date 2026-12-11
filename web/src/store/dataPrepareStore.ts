@@ -9,6 +9,7 @@ import {
   aiDataPrepareStart,
   aiDataPrepareTranscript,
   backendErrorMsg,
+  isLinkedDataPath,
   type AiDataUnderstandingChoice,
   type AiPrepareSession,
   type AiPrepareTranscriptItem,
@@ -164,7 +165,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       running.map(async ([key, cur]) => {
         try {
           const s = await aiDataPrepareGet(cur.sid, cur.pj)
-          if (cur.epoch !== dataFigureEpoch()) return
+          if (cur.epoch !== dataFigureEpoch() || get().sessions[key]?.sid !== cur.sid) return
           patch(key, (c) => fromServer(c, s))
           const next = get().sessions[key]
           // 已经采用：本地不留。第一轮被取消的会话留着——还能在同一个会话里接着说
@@ -174,7 +175,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
             void loadTranscript(key)
           }
         } catch (e) {
-          if (cur.epoch !== dataFigureEpoch()) return
+          if (cur.epoch !== dataFigureEpoch() || get().sessions[key]?.sid !== cur.sid) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
           const code = codeOfError(e)
           if (code === 'prepare_not_found') patch(key, () => null)
@@ -263,6 +264,12 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       const pj = currentProjectId()
       const ep = dataFigureEpoch()
       const key = prepareKey(path, pj)
+      // 关联文件夹中途换了：这个请求说的是旧文件夹里的那份，回来不再登记
+      const gen = useDataFigureStore.getState().linkGen
+      const moved = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkGen !== gen
+      // 更换的请求已发出、还没回来：后端可能已经换了，不再为旧清单上的文件起新的整理
+      const changing = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkChanging
+      if (changing()) return false
       let cur: PrepareSess | undefined = get().sessions[key]
       const instruction = text.trim()
       if (cur?.state === 'running') return false
@@ -276,6 +283,8 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           } catch (e) {
             // 会话已经被后端清掉了：当没有过，退回重新起（旧记录一并丢）
             if (codeOfError(e) !== 'prepare_not_found') throw e
+            // 找不到是因为换了文件夹（后端把旧会话作废了）：不重新起——那会在同名的新文件上开一个没人要的整理，还会删掉新文件的本地会话
+            if (ep !== dataFigureEpoch() || moved() || changing()) return false
             patch(key, () => null)
             cur = undefined
             s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
@@ -285,6 +294,11 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
         }
         if (ep !== dataFigureEpoch()) return false
+        if (moved()) {
+          // 后端在更换之后才处理到它：这个会话没人要。新文件上已经登记的同一个会话不动
+          if (!Object.values(get().sessions).some((x) => x.sid === s.sid)) void aiDataPrepareCancel(s.sid, pj).catch(() => undefined)
+          return false
+        }
         set((st) => ({
           sessions: {
             ...st.sessions,
@@ -311,7 +325,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         void loadTranscript(key)
         return true
       } catch (e) {
-        if (ep !== dataFigureEpoch()) return false
+        if (ep !== dataFigureEpoch() || moved()) return false
         refuse(key, e)
         return false
       }
@@ -325,7 +339,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         const s = await aiDataPrepareCancel(cur.sid, cur.pj)
         if (cur.epoch !== dataFigureEpoch()) return
         // 取消的会话留着：第一轮取消 = 没有结果、可以在同一个会话里接着说；接着说的那一轮取消 = 回到 ready（上一张表还在）
-        patch(key, (c) => fromServer(c, s))
+        patch(key, (c) => (c.sid === cur.sid ? fromServer(c, s) : c))
         void loadTranscript(key)
       } catch {
         // 没取消成：轮询会照常反映真实状态
@@ -386,4 +400,16 @@ useDataFigureStore.subscribe((st, prev) => {
   if (!e || e === prev.preparedEnded) return
   const sessions = Object.fromEntries(Object.entries(usePrepareStore.getState().sessions).filter(([, s]) => s.sid !== e.sid))
   usePrepareStore.setState({ sessions })
+})
+
+// 关联文件夹换了：旧文件夹里那些文件的整理会话、报错、「自动起过」「点选过」的记录都作废（同名文件已是另一份数据；后端那头由 `POST / DELETE /api/ai/data-link` 一并收掉）
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.linkGen === prev.linkGen || st.linkGen === 0) return
+  const linked = (key: string) => isLinkedDataPath(key.slice(key.indexOf('\u0000') + 1))
+  for (const k of [...autoStarted]) if (linked(k)) autoStarted.delete(k)
+  if (pickedPath && isLinkedDataPath(pickedPath)) pickedPath = null
+  usePrepareStore.setState((s) => ({
+    sessions: Object.fromEntries(Object.entries(s.sessions).filter(([k]) => !linked(k))),
+    errors: Object.fromEntries(Object.entries(s.errors).filter(([k]) => !linked(k))),
+  }))
 })

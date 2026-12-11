@@ -107,3 +107,11 @@ export function guideBox(
   if (y1 - y0 < GUIDE_MIN_THICK) [y0, y1] = [y0 - GUIDE_MIN_THICK / 2, y1 + GUIDE_MIN_THICK / 2]
   return [x0, y0, x1 - x0, y1 - y0]
 }
+
+/** 画布层标注（文字 / 箭头 / 形状 / 路径 / 路径文字）：引擎上传时 gid = 标注对象 id（`reviewshare.annotation_elements`），与面板同一份不透明 id */
+const ANNOTATION_TYPES: ReadonlySet<string> = new Set(['text', 'arrow', 'shape', 'path', 'pathText'])
+
+/** 审阅意见的 `gid` 指向的画布标注；不是标注（或已删 / 已隐藏）= null */
+export function annotationObject(objects: readonly CanvasObject[], gid: string): CanvasObject | null {
+  return objects.find((o) => o.id === gid && ANNOTATION_TYPES.has(o.type) && !o.hidden) ?? null
+}

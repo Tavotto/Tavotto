@@ -24,7 +24,8 @@ import { runValidation, useValidationStore } from '@/store/validationStore'
 import { mmToPx, mmToViewX, mmToViewY, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { OverlaySvg } from './OverlaySvg'
 import { PanelView } from './PanelView'
 
@@ -101,7 +102,7 @@ async function setup(over: Partial<PanelObject>) {
   useRenderStore.getState().clear()
   useRenderStore.setState({ render: async () => {} })
   useValidationStore.setState({ results: [], issues: [], ready: false, failed: false, running: false })
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_issue_hover_display')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_issue_hover_display')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]

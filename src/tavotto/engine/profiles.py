@@ -39,7 +39,10 @@ SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
 #: 后加的检查项在**旧规范快照里没有登记**时的等级（不走 DEFAULT_SEVERITY）。
 #: 旧项目重新打开时保留存下的规范快照，新检查项缺席会被当成 warn；只是提示的项必须在这里钉住。
 #: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
-UNREGISTERED_SEVERITY = {"raster-dpi-kind-hint": "suggestion"}
+UNREGISTERED_SEVERITY = {
+    "raster-dpi-kind-hint": "suggestion",
+    "canvas-text-not-verifiable": "not_verifiable",
+}
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
 #: 全仓库只有这一处 —— 两个求值器都从这里取，界面一个字都不许自己写。
@@ -359,6 +362,22 @@ def default_profile_id() -> str:
     pid = doc.get("default_profile")
     if pid not in doc["profiles"]:
         raise ProfileError(f"default_profile 指向不存在的 profile: {pid!r}")
+    return pid
+
+
+def check_profile_id() -> str:
+    """**检查依据**的内置回退（ADR 0029 修订 2026-12-10）：画布没绑规范、也没选期刊时按它检查。
+
+    与「样式默认」`default_profile_id()`（新画布的字体 / 页宽 / 导出默认）是两件事：后者仍是 `lab-publication-v1`，
+    前者是 `readability-v1`（通用可读性）。同源对：`web/src/lib/profile.ts` 的 `CHECK_PROFILE_ID`
+    ↔ `web/src/lib/specBinding.resolveCheckSpec`；JSON 里没写 `check_default_profile` 的旧文件退回样式默认（行为与从前相同）。
+    """
+    doc = _load_document()
+    pid = doc.get("check_default_profile")
+    if pid is None:
+        return default_profile_id()
+    if pid not in doc["profiles"]:
+        raise ProfileError(f"check_default_profile 指向不存在的 profile: {pid!r}")
     return pid
 
 

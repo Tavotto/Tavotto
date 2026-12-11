@@ -44,7 +44,7 @@ import {
 import { diagnosticHash } from '@/diagnostics'
 import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/store/actions'
 import { pdfFontProblem, pdfRedrawCandidate, redrawOffered } from '@/lib/scriptedBitmaps'
-import { pdfFontFactsOf, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { pdfFontFactsOf, pdfRedrawHeld, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -108,6 +108,7 @@ import { Info } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 
 /**
  * 面板显示：
@@ -487,7 +488,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
         {editing && <ElementHitLayer obj={obj} layout={layout} rot={rot} contentStyle={contentStyle} />}
       </div>
 
-      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} />
+      <RenderStatusBadge obj={obj} approx={approxPreview} framePending={figureFramePending} retainedAfterFailure={imageLoadFailed} showsDiskOriginal={!showSvg && !(useEnginePng && enginePng) && !!fileSrc && !archiveDisplay} />
     </div>
   )
 }
@@ -770,8 +771,8 @@ function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout 
     >
       <span className="text-xs text-paper-ink-2">{rp('placeholder')}</span>
       {script && (
-        <span className="max-w-full truncate font-mono text-xs text-paper-ink-3" title={script}>
-          {script}
+        <span className="w-full min-w-0 font-mono text-xs text-paper-ink-3" title={script}>
+          <MiddleEllipsis text={script} kind="path" title={false} className="text-center" />
         </span>
       )}
       <span className="text-xs text-paper-ink-3">{rp('placeholderHint', { script })}</span>
@@ -789,6 +790,10 @@ function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout 
  * 锚点起算。权威没就位时不 hover、不按旧清单命中或框选；刚拖过的同一元素
  * 可以继续收相对位移意图，等当前权威到达才重算并提交。
  */
+/** 权威缺席期间记下的单击多久内还算数：渲染一般几百毫秒，超过这个说明用户早已去做别的 */
+const PENDING_CLICK_TTL_MS = 4000
+const sameGids = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((g, i) => g === b[i])
+
 function ElementHitLayer({
   obj,
   layout,
@@ -814,6 +819,8 @@ function ElementHitLayer({
   useEffect(() => {
     if (interacting) setSpineHover(null)
   }, [interacting])
+  /** 权威缺席期间落空的单击（#2736）：分数坐标 + 按下时的选区，权威就位时补做 */
+  const pendingClick = useRef<{ fx: number; fy: number; at: number; selected: readonly string[] } | null>(null)
 
   /** 一个分数单位对应的屏幕像素：命中带按屏幕像素定宽，zoom 变了带不变 */
   const zoneScale = { pxPerFracX: layout.width * zoom, pxPerFracY: layout.height * zoom }
@@ -860,8 +867,8 @@ function ElementHitLayer({
    * 屏幕点 → 内容分数坐标。旋转后 getBoundingClientRect 给的是轴对齐外框，
    * 90/270 时它的长宽正是内容长宽的互换，所以绕中心反向旋转即可还原。
    */
-  const frac = (e: { clientX: number; clientY: number }) => {
-    const r = ref.current!.getBoundingClientRect()
+  const frac = (e: { clientX: number; clientY: number }, host: HTMLElement | null = ref.current) => {
+    const r = host!.getBoundingClientRect()
     const w = rotationSwaps(rot) ? r.height : r.width
     const h = rotationSwaps(rot) ? r.width : r.height
     // 画这张图的变换（先翻转再旋转）整个反过来：翻转面板上点哪儿就命中画面上那儿的元素，不是它的镜像
@@ -1033,6 +1040,21 @@ function ElementHitLayer({
     if (hit) startInFigureDrag(e, obj, manifest, hit, layout)
   })
 
+  // 权威没就位的这段（换图源 / 自动重画后那一次渲染在飞，约 100–500 ms）里落下的单击：记下点的位置，权威一到就按新几何补做一次选中（#2736）。
+  // 只补做**没有修饰键的单击**；期间用户自己改了选区、或超过 `PENDING_CLICK_TTL_MS` 都不补，不替他做过期的决定
+  useEffect(() => {
+    const p = pendingClick.current
+    if (!manifest || !p) return
+    pendingClick.current = null
+    if (Date.now() - p.at > PENDING_CLICK_TTL_MS) return
+    if (!sameGids(useUiStore.getState().selectedGids, p.selected)) return
+    const hit = pickElement(manifest, p.fx, p.fy, obj.lockedGids)
+    // 与就绪态的按下处理同一条：点在已在多选里的成员上不收敛选区
+    const sel = useUiStore.getState().selectedGids
+    if (hit && hit.gid !== 'figure' && !(sel.length > 1 && sel.includes(hit.gid))) useUiStore.getState().setSelectedGid(hit.gid)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在权威就位那一刻补做
+  }, [manifest])
+
   // 权威没就位：绝不透传到整图。已选元素的连续拖动只记意图，落笔等精确几何。
   if (!manifest) {
     return (
@@ -1044,6 +1066,10 @@ function ElementHitLayer({
           if (e.button !== 0) return
           e.stopPropagation()
           if (!startDeferredInFigureDrag(e, obj, layout)) {
+            if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+              const { fx, fy } = frac(e, e.currentTarget)
+              pendingClick.current = { fx, fy, at: Date.now(), selected: useUiStore.getState().selectedGids }
+            }
             useUiStore.getState().setStatus(msg('stylePanel.waitingRender', undefined, 'workspace'), 'progress')
           }
         }}
@@ -1372,7 +1398,7 @@ function useElapsed(on: boolean, ms: number): boolean {
   return on && elapsed
 }
 
-function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean }) {
+function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
   const render = usePanelRender(obj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
   // 「这一份变体正在渲染」才是变体级的
@@ -1411,7 +1437,12 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   useEffect(() => {
     if (pdfCandidate && pdfMtime !== undefined) usePdfFontFacts.getState().request(obj.fileId)
   }, [pdfCandidate, pdfMtime, obj.fileId])
-  const offerRedraw = soleSelected && !editing && redrawOffered(obj, pdfFacts)
+  // 角标描述的是**原件**，所以只在画布此刻真的显示着原件时才出（体验报告 v3.1 2A；`showsDiskOriginal` 由
+  // 面板按它自己的显示源算好传进来）：画布已经是引擎产物（位图 / SVG）而角标还说「原件字体不兼容 · 用脚本重画」，就是自相矛盾
+  // 试画时引擎环境缺字、保留了原件（`prepareScriptedPdfOriginalsForRedraw` 的缺字闸）：不再给重画按钮，改说原因
+  const pdfHeld = usePdfFontFacts((s) => (pdfCandidate ? pdfRedrawHeld(obj.fileId, s.held) : false))
+  const pdfOffered = soleSelected && !editing && showsDiskOriginal && redrawOffered(obj, pdfFacts)
+  const offerRedraw = pdfOffered && !pdfHeld
   const pdfProblem = obj.fileKind === 'pdf' ? pdfFontProblem(pdfFacts) : null
 
   // 角标画在世界层里，反向缩放保持屏幕上恒定大小
@@ -1429,7 +1460,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     rasterEditing ||
     approx ||
     sourceMissing ||
-    offerRedraw
+    pdfOffered
   // 一次普通的重渲染（松手、改一个值）画布上已经是用户要的样子了（预览平面 / 上一版
   // 留着），这时立刻亮「渲染中」只会让每次松手都闪一下角标（2026-09-25 用户反馈）。
   // 所以这一档**过了 BUSY_BADGE_DELAY_MS 还没画完**才说；冷启动本来就慢，挂着的是
@@ -1529,13 +1560,21 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
         hint: badge(frameBlocked ? 'frameLegacyBlockedHint' : 'frameLegacyHint'),
       }
     }
+    if (pdfOffered && pdfHeld) {
+      return {
+        tone: 'info',
+        cold: false,
+        text: badge(pdfProblem === 'pdfMissingGlyphs' ? 'pdfMissingGlyphs' : 'pdfHeld'),
+        hint: badge('pdfHeldHint'),
+      }
+    }
     if (offerRedraw) {
       return pdfProblem
         ? { tone: 'info', cold: false, text: badge(pdfProblem), hint: badge(pdfProblem === 'pdfType3' ? 'pdfType3Hint' : 'pdfMissingGlyphsHint'), redraw: true }
         : { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfProblem])
+  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfOffered, pdfHeld, pdfProblem])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

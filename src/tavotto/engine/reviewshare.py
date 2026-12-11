@@ -104,6 +104,12 @@ FEED_MAX_BYTES = 8 * 1024 * 1024
 API_MAX_BYTES = diagsend.MAX_RESPONSE_BYTES
 POLL_INTERVAL_S = 30 * 60
 POLL_STARTUP_DELAY_S = 30
+#: 后台轮询按「这份分享安静了多久」放慢：(安静不到多少秒, 间隔)，都不满足用 `POLL_QUIET_MAX_S`。
+#: 安静 = 距最近一次分享 / 更新 / 收到意见。点开「审阅」页签照旧立刻刷新，不受这里影响。
+POLL_QUIET_STEPS = ((24 * 3600, POLL_INTERVAL_S), (7 * 24 * 3600, 2 * 3600))
+POLL_QUIET_MAX_S = 6 * 3600
+#: 轮次之间的抖动：差这么点就算到点，免得拖到下一轮
+POLL_SLACK_S = 60
 REFRESH_MIN_S = 20
 
 STAGES = frozenset(
@@ -629,7 +635,7 @@ def layout_elements(
 ) -> list[dict]:
     """排版 → 元素表：每个面板一个框（gid = `panel_keys` 给的不透明键）+ 面板内元素按面板在页面上的位置换算后的框
     （gid = `<键>::<manifest gid>`）。`manifests` 以面板键为键，缺 / 空 = 该面板只有外框。
-    隐藏对象不要；文字 / 形状不是「元素」。裁剪 / 90° 旋转 / 翻转都计入换算；**不认任意角旋转**（面板本就限 90° 倍数）。"""
+    隐藏对象不要；画布标注（文字 / 箭头 / 形状 / 路径）排在最后，见 `annotation_elements`。裁剪 / 90° 旋转 / 翻转都计入换算；**不认任意角旋转**（面板本就限 90° 倍数）。"""
     try:
         pw, ph = float(page_w_mm), float(page_h_mm)  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -728,7 +734,154 @@ def layout_elements(
             if "paint_order" in item:
                 item["paint_order"] += n * 100000
             inner.append(item)
-    return boxes + inner
+    taken = {b["gid"] for b in boxes} | set(keys.values())
+    return boxes + inner + annotation_elements(pw, ph, objects, taken)
+
+
+#: 画布标注类型 → 元素表里的结构性名字（用户写的文字不进标签）
+_ANNOTATION_NAMES = {
+    "text": "文字",
+    "arrow": "箭头",
+    "shape": "形状",
+    "path": "路径",
+    "pathText": "路径文字",
+}
+#: 标注排在所有面板内元素之上（面板数 ≤ 60、每面板 `n * 100000`）
+_ANNOTATION_ORDER_BASE = 10_000_000
+#: 水平 / 垂直直线、箭头的 bbox 单边为 0：垫出的最小厚度（画面比例）
+_ANNOTATION_MIN_THICK = 0.002
+
+
+def _clip_limit(o: dict, page_w_mm: float, page_h_mm: float) -> Rect | None:
+    """标注所在剪切组的可见范围（画面比例 `(x0, y0, x1, y1)`）：画面与各层蒙版轮廓外接框的交集（外 → 内全部要过）。
+    轮廓取 `rendercore.plan.clip_outline`（与导出同一条规则；曲线用控制点外接框，只会偏大不会偏小）。
+    没有蒙版 = 整个画面；任一层蒙版画不出轮廓 = 对象整个被裁掉（与 `plan._clipped` 同一条）→ `None`。"""
+    lim: Rect = (0.0, 0.0, 1.0, 1.0)
+    clips = o.get("clip")
+    if not isinstance(clips, list) or not clips:
+        return lim
+    from ..rendercore import plan
+
+    page_h_pt = page_h_mm * 72.0 / 25.4
+    for m in clips:
+        try:
+            outline = plan.clip_outline(m, page_h_pt)
+        except Exception:  # noqa: BLE001 — 蒙版读不懂：导出自己会报，这里不因它丢掉可点选的标注
+            continue
+        if outline is None:
+            return None
+        xs: list[float] = []
+        ys: list[float] = []
+        for seg in outline[0]:
+            xs += [v for v in seg[1::2]]
+            ys += [v for v in seg[2::2]]
+        if not xs:
+            return None
+        k = 25.4 / 72.0  # pt → mm；页面 y 向上 → 向下
+        x0, x1 = min(xs) * k / page_w_mm, max(xs) * k / page_w_mm
+        y0, y1 = (page_h_mm - max(ys) * k) / page_h_mm, (page_h_mm - min(ys) * k) / page_h_mm
+        lim = (max(lim[0], x0), max(lim[1], y0), min(lim[2], x1), min(lim[3], y1))
+        if lim[2] <= lim[0] or lim[3] <= lim[1]:
+            return None
+    return lim
+
+
+def _ann_point(v: object, default: float) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return default
+    return float(v)
+
+
+def annotation_elements(
+    page_w_mm: float, page_h_mm: float, objects: object, taken: set[str] | None = None
+) -> list[dict]:
+    """画布层标注（text / arrow / shape / path / pathText，页面 mm 坐标）→ 元素表项，让审阅页点得中它们。
+
+    只上传画面上已经画出来的位置：bbox（含 `rotation_deg`，绕框中心顺时针）、箭头 / 直线的端点；标签是结构性名字 + 序号，
+    **不带文字内容**。gid = 前端给的 `object_id`（合规且不重复）否则 `a<第几个标注>`，不与 `taken` 里的键撞。隐藏对象不要。
+    """
+    if not (math.isfinite(page_w_mm) and math.isfinite(page_h_mm)):
+        return []
+    if page_w_mm <= 0 or page_h_mm <= 0:
+        return []
+    used = set(taken or ())
+    counts: dict[str, int] = {}
+    out: list[dict] = []
+    n = 0
+    for o in objects if isinstance(objects, list) else []:
+        if not isinstance(o, dict) or o.get("type") not in _ANNOTATION_NAMES or o.get("hidden"):
+            continue
+        try:
+            x, y, w, h = (float(o[k]) for k in ("x_mm", "y_mm", "w_mm", "h_mm"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(map(math.isfinite, (x, y, w, h))) or w < 0 or h < 0:
+            continue
+        n += 1
+        rot = math.radians(_ann_point(o.get("rotation_deg"), 0.0))
+        cx, cy = x + w / 2, y + h / 2
+        cos, sin = math.cos(rot), math.sin(rot)
+
+        def to_frac(px: float, py: float) -> tuple[float, float]:
+            dx, dy = px - cx, py - cy
+            return ((cx + dx * cos - dy * sin) / page_w_mm, (cy + dx * sin + dy * cos) / page_h_mm)
+
+        lim = _clip_limit(o, page_w_mm, page_h_mm)
+        if lim is None:
+            continue  # 被剪切组完全裁掉：画面上没有，不进元素表
+        kind = o["type"]
+        is_line = kind == "shape" and o.get("shape") == "line"
+        word = "直线" if is_line else _ANNOTATION_NAMES[kind]
+        ends = None
+        if kind == "arrow" or is_line:
+            s0, e0 = o.get("start"), o.get("end")
+            if kind == "arrow" and not (isinstance(s0, dict) and isinstance(e0, dict)):
+                s0 = e0 = None
+            s0 = s0 if isinstance(s0, dict) else {}
+            e0 = e0 if isinstance(e0, dict) else {}
+            sx, sy = _ann_point(s0.get("rx"), 0.0), _ann_point(s0.get("ry"), 0.5)
+            ex, ey = _ann_point(e0.get("rx"), 1.0), _ann_point(e0.get("ry"), 0.5)
+            ends = (to_frac(x + sx * w, y + sy * h), to_frac(x + ex * w, y + ey * h))
+            xs, ys = [p[0] for p in ends], [p[1] for p in ends]
+            pad = _ANNOTATION_MIN_THICK / 2
+            box = _clamp_box(
+                max(min(xs) - pad, lim[0]),
+                max(min(ys) - pad, lim[1]),
+                min(max(xs) + pad, lim[2]),
+                min(max(ys) + pad, lim[3]),
+            )
+        else:
+            pts = [to_frac(px, py) for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = _clamp_box(
+                max(min(xs), lim[0]),
+                max(min(ys), lim[1]),
+                min(max(xs), lim[2]),
+                min(max(ys), lim[3]),
+            )
+        if box is None:
+            continue
+        key = o.get("object_id")
+        if not isinstance(key, str) or not _PANEL_KEY.match(key) or key in used:
+            key = f"a{n}"
+            while key in used:
+                key += "_"
+        used.add(key)
+        counts[word] = counts.get(word, 0) + 1
+        item: dict = {
+            "gid": key,
+            "label": f"{word} {counts[word]}",
+            "bbox": box,
+            "role": "text" if kind == "text" else "annotation",
+            "paint_order": _ANNOTATION_ORDER_BASE + n,
+        }
+        if ends is not None:
+            seg = _clip_segment(ends[0], ends[1], lim)
+            if seg is None:
+                continue
+            item["arrow_endpoints"] = seg
+        out.append(item)
+    return out
 
 
 def trim_elements(elements: list[dict]) -> tuple[list[dict], int]:
@@ -1948,6 +2101,17 @@ _LAST_POLL = 0.0
 _POLL_LOCK = threading.Lock()
 
 
+def _background_due(rec: dict, now: float, startup: bool) -> bool:
+    """后台轮询这一轮要不要问这份记录。没成功问过 / 时钟倒退 = 要问。
+    应用刚启动那一轮不按安静程度放慢（人刚打开应用，想看有没有新意见），只跳过半小时内问过的。"""
+    last = rec["polled_ts"]
+    if not last or now < last:
+        return True
+    quiet = now - max(rec["updated_ts"], rec["last_unread_ts"])
+    every = next((i for limit, i in POLL_QUIET_STEPS if quiet < limit), POLL_QUIET_MAX_S)
+    return now - last >= (POLL_INTERVAL_S if startup else every) - POLL_SLACK_S
+
+
 def _pull_feed(target: diagsend.Target, rec: dict) -> str:
     """问一份记录的 feed 并合并。返回 `ok` 或失败码（`network` / `server` / `share_gone` …）。"""
     path = f"/v1/shares/{rec['share_id']}/feed"
@@ -1980,13 +2144,23 @@ def _pull_feed(target: diagsend.Target, rec: dict) -> str:
     return "ok"
 
 
-def poll_once(force: bool = False, share_id: str | None = None) -> dict:
+def poll_once(
+    force: bool = False,
+    share_id: str | None = None,
+    *,
+    background: bool = False,
+    startup: bool = False,
+) -> dict:
     """问所有（或指定一份）仍有效记录的 feed。**没有未到期且未 revoked 的记录 = 一次网络都不发。**
-    `force` 以外最少隔 `REFRESH_MIN_S`。返回 `{"polled": n, "ok": bool}`。"""
+    `force` 以外最少隔 `REFRESH_MIN_S`。`background` = 后台那一轮（`startup` = 启动后的头一轮）：只问 `_background_due` 的。
+    返回 `{"polled": n, "ok": bool}`。"""
     global _LAST_POLL
     recs = reviewinbox.pollable()
     if share_id:
         recs = [r for r in recs if r["share_id"] == share_id]
+    if background:
+        now_wall = reviewinbox._now()
+        recs = [r for r in recs if _background_due(r, now_wall, startup)]
     if not recs:
         return {"polled": 0, "ok": enabled()}
     # 按记录上的线路分组：每组问自己那条线路，哪条线路关着就跳过那一组；没有记录的线路一次请求都不发
@@ -2027,19 +2201,21 @@ poll_wake = threading.Event()
 
 
 def start_poller() -> None:
-    """启动时一次 + 每 30 分钟一次的后台轮询（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
+    """启动时一次 + 每 30 分钟一轮的后台轮询，安静的分享隔几轮才问（守护线程；功能关闭 / 没有记录时什么网络都不发）。幂等。"""
     if _poller_started.is_set() or _flag(ENV_HARD_OFF):
         return
     _poller_started.set()
 
     def loop() -> None:
         poll_wake.wait(POLL_STARTUP_DELAY_S)
+        startup = True
         while True:
             poll_wake.clear()
             try:
-                poll_once(force=True)
+                poll_once(force=True, background=True, startup=startup)
             except Exception:  # noqa: BLE001 — 后台探测不允许把主进程带下水
                 pass
+            startup = False
             poll_wake.wait(POLL_INTERVAL_S)
 
     threading.Thread(target=loop, name="tavotto-review-poll", daemon=True).start()

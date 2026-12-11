@@ -838,7 +838,14 @@ def resolve_spec(profile_id: str | None = None, journal: dict | None = None) -> 
     （旧文档里可能存着已删掉的 id，导出对话框不能整个崩掉），差别写在
     ADR 0029 里——**两边的取舍不同是有意的，不是漂移**。
     """
-    pid = profile_id or profiles_mod.default_profile_id()
+    # 没指定 = 「按什么检查」的回退，不是「新画布长什么样」：取**检查依据**（`readability-v1`，ADR 0029 修订 2026-12-10），
+    # 与前端 `specBinding.resolveCheckSpec` 同一口径；样式默认（`default_profile_id()`）不在这条路上
+    # 例外：只给了手写的 `journal` 覆盖、没给 id —— 调用方已经亮出了自己的投稿要求，覆盖仍叠在样式默认（课题组规范）上，
+    # 与引入检查依据之前逐字相同（等级表要用它的：page-width 等在课题组规范里是 error，在通用可读性里只是建议）。
+    # 前端的绑定一定带 id，没有这种情形；按期刊选（`journal_id`）已在上游折成 `journal-base-v1` + 覆盖，不走这里
+    pid = profile_id or (
+        profiles_mod.default_profile_id() if journal else profiles_mod.check_profile_id()
+    )
     # **先按 id 分流，不靠捕获异常分流。** `load()` 抛 ProfileError 有两个成因
     # （id 不认识 / journal 覆盖不合法），吞掉它去查用户清单会把后者也说成
     # 「没有这个出版规范」——用户改了一个字段，收到的是一句指错方向的话。

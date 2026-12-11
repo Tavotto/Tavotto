@@ -1,6 +1,6 @@
 import type { RasterKind } from '@/lib/rasterKind'
 import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
-import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
+import { isRedrawFrameOverride, manifestLosesGlyphs, pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
@@ -22,10 +22,12 @@ import { effectiveOverride, effectiveOverrideIndex } from '@/lib/effectiveOverri
 import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
 import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geometry'
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
+import { isSubLabel } from '@/lib/stylePresets'
+import { nearAnyPanel, placeSubLabels } from '@/lib/subLabelPlacement'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
-import { bindingFor, builtinEntryById, resolveDocumentSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
-import { DEFAULT_PROFILE_ID } from '@/lib/profile'
+import { bindingFor, builtinEntryById, resolveStyleSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
+import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { placePanelInPage } from '@/lib/panelPlacement'
@@ -389,7 +391,7 @@ export function addShape(shape: ShapeObject['shape'], partial: Partial<ShapeObje
 /**
  * 一个子图标签（小写字母 + 括号，无衬线加粗，字号 / 颜色 / 对齐取画布文字默认值，10 × 5 mm）。
  * `addSubLabels` 与一键排版（ADR 0199 §二，`quickLayoutActions`）共用这一处，两条路出来的标签长得一样；
- * 位置由调用方给（`addSubLabels` 自己加 x+1.5、y+1 的偏移）。**免费能力的模块，不放任何权益判断。**
+ * 位置由调用方给（`addSubLabels` 按图的内容外框落位，见 `lib/subLabelPlacement`）。**免费能力的模块，不放任何权益判断。**
  */
 export function makeSubLabel(index: number, x: number, y: number, binding: DocumentProfile | undefined = doc().profile): TextObject {
   const def = canvasTextDefaults()
@@ -413,36 +415,64 @@ export function makeSubLabel(index: number, x: number, y: number, binding: Docum
 }
 
 /**
- * 子图标签的字体族取舍：当前规范（`resolveDocumentSpec`，与预检同一份）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
+ * 子图标签的字体族取舍：当前规范（`resolveStyleSpec`，样式默认；没绑规范时预检按「通用可读性」查，不限定字体族，两边都放行）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
  * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
- * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveDocumentSpec` 退到内置清单，与预检一致。
+ * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveStyleSpec` 退到内置清单，与预检一致。
  */
 function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 'sans-serif' } {
   const ps = useProfileStore.getState()
-  const fam = resolveDocumentSpec(binding, toCatalog(ps.specs)).profile.font_family
+  const fam = resolveStyleSpec(binding, toCatalog(ps.specs)).profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
   if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}
   return { fontFamily: 'sans-serif' }
 }
 
-/** 按阅读顺序给所有面板添加 (a)(b)(c) 标签 */
-export function addSubLabels() {
-  const panels = readingOrder(doc().objects.filter((o) => o.type === 'panel'))
+/**
+ * 按阅读顺序给所有面板添加 (a)(b)(c) 标签。
+ * 落位只读精确 manifest 的内容外框（`lib/subLabelPlacement`，ADR 0017）：放在图的外侧，压不到刻度数字；
+ * 没有权威几何的面板不猜，放可见框外侧左上，放不下就保持原位置并提示。
+ * 重复点按先移除靠近面板的旧序号再放新的——移除与新增同一次 commit，⌘Z 一次回去。
+ */
+export function addSubLabels(): boolean {
+  // 离散动作：先收掉还开着的手势（异步入口等渲染期间用户可能又开了新手势），否则 commit 会并进它的事务，取消手势连序号一起撤掉
+  finishActiveGesture()
+  const panels = readingOrder(doc().objects.filter((o): o is PanelObject => o.type === 'panel'))
   if (!panels.length) {
     status(note('noPanels'), 'info')
-    return
+    return true
   }
+  // 写入口的门关着（文档在恢复 / 另一个窗口占着）：`commit` 会静默丢掉这一笔，不能接着报「已添加」。
+  // 用户动作被拒就让门自己说一句（`writesBlocked` 的通知）
+  if (writesBlocked()) return false
+  const render = useRenderStore.getState()
+  const isStale = (o: CanvasObject): boolean =>
+    o.type === 'text' && isSubLabel(o) && !o.hidden && nearAnyPanel(o, panels)
+  const others = doc()
+    .objects.filter((o) => o.type !== 'panel' && !o.hidden && !isStale(o))
+    // 旋转过的文字 / 形状 / 箭头：x/y/w/h 是未旋转的盒，障碍要取旋转后的可见范围
+    .map((o) => visualBounds(o))
+  const sizePt = canvasTextDefaults().sizePt
+  const places = placeSubLabels({
+    panels: panels.map((panel) => ({ panel, manifest: exactPanelManifest(render, panel) })),
+    page: doc().page,
+    others,
+    sizePt,
+  })
   const created: string[] = []
   commit(hist('addSubLabels'), (d) => {
-    panels.forEach((p, i) => {
-      const label = makeSubLabel(i, p.x + 1.5, p.y + 1)
+    d.objects = d.objects.filter((o) => !isStale(o))
+    places.forEach((at, i) => {
+      const label = makeSubLabel(i, at.x, at.y)
       created.push(label.id)
       d.objects.push(label)
     })
   })
   select(created)
-  status(note('subLabelsAdded', { count: panels.length }), 'done')
+  if (places.some((p) => p.kind === 'conflict')) status(note('subLabelsOverlap'), 'info')
+  else if (places.some((p) => p.kind === 'fallback')) status(note('subLabelsNoExtent'), 'info')
+  else status(note('subLabelsAdded', { count: panels.length }), 'done')
+  return true
 }
 
 /* ------------------------------- 编辑操作 --------------------------------- */
@@ -1340,7 +1370,7 @@ export function clearJournal(): void {
   const p = doc().profile
   if (!p?.journalRef) return
   const prev = p.journalPrev
-  const fallback = builtinEntryById(DEFAULT_PROFILE_ID)
+  const fallback = builtinEntryById(CHECK_PROFILE_ID)
   commit(hist('clearJournal'), (d) => {
     if (prev?.profile) d.profile = structuredClone(prev.profile)
     else if (fallback) d.profile = bindingFor(fallback)
@@ -2961,6 +2991,12 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
   return admitPngEntry(panel, 'keep', true)
 }
 
+/** 状态行「撤销」要走的唯一撤销入口（`runUndoRedo`）；它的模块反过来 import 本模块，由 `useKeyboard` 交进来 */
+let redrawUndoRunner: (() => void) | null = null
+export function setRedrawUndoRunner(run: () => void): void {
+  redrawUndoRunner = run
+}
+
 /**
  * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
  *
@@ -2968,7 +3004,10 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
  * `figure.frame = "savefig"`，全部在**一次**可撤销的提交里——撤销一下就都回到原件。不跑脚本、不改导出默认行为：
  * 用户点了才换。回换了的面板 id（一张都没换就不提交、不出提示）。
  */
-export function redrawPdfOriginalsWithScript(panelIds: readonly string[]): string[] {
+export function redrawPdfOriginalsWithScript(
+  panelIds: readonly string[],
+  opts?: { auto?: boolean; openedEntry?: HistoryEntry },
+): string[] {
   finishActiveGesture()
   const ids = panelIds.filter((id) => {
     const p = findObject(id)
@@ -2980,13 +3019,55 @@ export function redrawPdfOriginalsWithScript(panelIds: readonly string[]): strin
     const p = findObject(id)
     return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
   })
-  commit(msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors'), (d) => {
+  const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
+  const recipe = (d: FigureDocument) => {
     for (const id of ids) {
       const o = d.objects.find((x) => x.id === id)
       if (o?.type === 'panel' && o.overrides.length === 0) o.overrides.push({ ...REDRAW_FRAME_OVERRIDE })
     }
-  })
-  status(msg(missing ? 'artifact.redrawnMissing' : 'artifact.redrawnType3', undefined, 'errors'), 'done')
+  }
+  // 自动重画落在「进单图编辑时新建面板」那一步之上：并进那一条历史（⌘Z 一次撤掉加图 + 重画，不先撤重画；#2736）。
+  // 只在那一条仍是栈顶时成立；不成立（或图本来就在画布上）就照旧单独一步
+  const amended = !!(opts?.auto && opts.openedEntry && useDocumentStore.getState().amendLast(opts.openedEntry, recipe))
+  if (!amended) commit(label, recipe)
+  if (opts?.auto) {
+    // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
+    // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
+    // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
+    const at = useDocumentStore.getState()
+    const sourceDoc = at.documentId
+    const entry = at.past.at(-1)
+    status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
+      action: {
+        label: msg('artifact.undoRedraw', undefined, 'errors'),
+        run: () => {
+          const now = useDocumentStore.getState()
+          if (now.documentId !== sourceDoc) return
+          if (amended) {
+            // 与 `runUndoRedo` 同一条让位：手势进行中不动文档
+            if (useInteractionStore.getState().kind !== 'none') return
+            // 重画并在加图那一步里，不能 pop 栈顶（会连图一起撤）：显式提交一步去掉那条记号。
+            // 只去掉面板上仍是「原样那一条重画记号」的，用户之后改过 override 的不动
+            const still = ids.filter((id) => {
+              const o = now.doc.objects.find((x) => x.id === id)
+              return o?.type === 'panel' && o.overrides.length === 1 && isRedrawFrameOverride(o.overrides[0])
+            })
+            if (still.length === 0) return
+            commit(msg('artifact.undoRedraw', undefined, 'errors'), (d) => {
+              for (const id of still) {
+                const o = d.objects.find((x) => x.id === id)
+                if (o?.type === 'panel') o.overrides = []
+              }
+            })
+            return
+          }
+          if (entry !== undefined && now.past.at(-1) === entry) redrawUndoRunner?.()
+        },
+      },
+    })
+  } else {
+    status(msg(missing ? 'artifact.redrawnMissing' : 'artifact.redrawnType3', undefined, 'errors'), 'done')
+  }
   return ids
 }
 
@@ -3009,6 +3090,7 @@ export type PdfRedrawOutcome =
  */
 export async function prepareScriptedPdfOriginalsForRedraw(
   panelIds: readonly string[],
+  opts?: { auto?: boolean; openedEntry?: HistoryEntry },
 ): Promise<Record<string, PdfRedrawOutcome>> {
   const out: Record<string, PdfRedrawOutcome> = {}
   finishActiveGesture()
@@ -3043,17 +3125,35 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
-        tried.set(p.fileId, true)
+        const res = await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
+        // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
+        if (manifestLosesGlyphs(res.manifest)) {
+          // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
+          if (current()) usePdfFontFacts.getState().hold(p.fileId)
+          tried.set(p.fileId, false)
+        } else tried.set(p.fileId, true)
       } catch {
         tried.set(p.fileId, false)
       }
     }
     if (tried.get(p.fileId)) rendered.push(p.id)
   }
-  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered) : []
+  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
   for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
   return out
+}
+
+/**
+ * 进单图编辑（用户动作触发）之后，原件是 Type 3 / 缺字的 PDF 就在后台换成脚本重画（体验报告 v3.1 2A）。
+ *
+ * 只由 `openFastEdit` 的手动入口调用：打开项目、切换画布、恢复会话都不经这里（ADR 0013 §6 打开零执行）。
+ * 与导出前默认重画是同一个函数（含缺字闸）：缺字时不提交、保留原件，角标说明原因。
+ */
+export function redrawPdfOriginalOnEditEntry(panelId: string, openedEntry?: HistoryEntry): Promise<unknown> {
+  const p = findObject(panelId)
+  if (p?.type !== 'panel' || !pdfRedrawCandidate(p)) return Promise.resolve()
+  return prepareScriptedPdfOriginalsForRedraw([panelId], { auto: true, openedEntry })
 }
 
 export function enterElementEdit(

@@ -1,13 +1,12 @@
 import { useState, type FocusEvent, type ReactNode } from 'react'
-import { MIN_HIDDEN_ROWS, PREVIEW_ROWS, TRAIL_PAD, TRAIL_W, useHot, useIssueHover } from './problemTree'
-import { ChevronDown, Info } from '@/components/ui/icons'
+import { ROW_DIVIDER } from './ProblemGroups'
+import { TRAIL_PAD, TRAIL_W, useHot, useIssueHover } from './problemTree'
+import { Info } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import { TreeChevron, treeIndent } from '@/components/ui/TreeRow'
 import { TruncateMiddle } from '@/components/ui/TruncateMiddle'
 import { t as translate } from '@/i18n'
-import type { IssueGroup } from '@/lib/problemList'
-import type { Severity } from '@/lib/profile'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
 import {
@@ -15,8 +14,6 @@ import {
   issueDetailText,
   issueTitle,
   issueValues,
-  severityLabel,
-  sharedTarget,
   subjectName,
   technicalDetailLines,
 } from '@/lib/validationText'
@@ -25,23 +22,12 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Popover } from '../ui/Popover'
-import { FixButton, runBatchFix, useBatchable } from './IssueFixButton'
+import { FixButton, runBatchFix } from './IssueFixButton'
 import { SourceButton, SourceCardBody } from '../journal/SourceButton'
 import { dpiRulePath, dpiSourceMatches, dpiThresholdHasSource, fieldLabel, sourcesForCheck, valueText } from '@/lib/journalPick'
 import { confirmEntries, v2StrengthNote, type V2ConfirmRow } from '@/lib/journalV2'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import { journalCatalogUi } from '@/lib/journalUi'
-
-/** 组头的 6px 等级记号：要改 / 留意 = 带色实心圆，建议 / 无法核验 = 灰色空心方块——形状也说出等级（与导出检查的计数芯片同一语言） */
-const isHollow = (s: Severity) => s === 'suggestion' || s === 'not_verifiable'
-const markClass = (s: Severity) =>
-  isHollow(s)
-    ? 'box-border size-1.5 rounded-xs border-[1.5px] border-ink-3'
-    : cn('size-1.5 rounded-full', s === 'error' ? 'bg-danger' : 'bg-warn')
-
-/** 组头的尾随格只放一个数字 / 「修复 N」，比对象行的窄，名字多得 48px */
-const GROUP_TRAIL_W = 'w-16'
-const GROUP_TRAIL_PAD = 'pr-[4.75rem]'
 
 /** 本组文案在 errors:problems.* 下 */
 const pr = (key: string, values?: Record<string, unknown>) =>
@@ -108,12 +94,12 @@ export function TrailCell({
 }
 
 /** 「修复 N」：一个动词，三种形态（修复 / 修复… / 修复 N）里的批量那一种 */
-export function FixCountButton({ issues }: { issues: ValidationIssue[] }) {
+export function FixCountButton({ issues, variant = 'ghost' }: { issues: ValidationIssue[]; variant?: 'ghost' | 'secondary' }) {
   const fixing = useUiStore((s) => s.fixing)
   return (
     <Button
       size="sm"
-      variant="ghost"
+      variant={variant}
       data-problem-fix-count={issues.length}
       className="tabular-nums"
       disabled={fixing}
@@ -126,147 +112,6 @@ export function FixCountButton({ issues }: { issues: ValidationIssue[] }) {
 }
 
 /**
- * 一条规则一组。组头把「这是什么问题」说一遍并钉在滚动区顶上（底色读 `--drawer-bg`）；
- * 组内每行只说「谁、现在多少 → 要多少」。
- *
- * 行数达到 {@link PREVIEW_ROWS} + {@link MIN_HIDDEN_ROWS} 时只展开前几行，其余收进「显示其余 N 项」；
- * 「当前」那条落在被折起的部分时整组自动展开——逐项处理的「下一项」不能把用户带到一条看不见的行上。
- */
-export function GroupNode({
-  group,
-  depth,
-  open,
-  expanded,
-  onToggle,
-  onExpand,
-  currentId,
-  activeCanvasId,
-  onLocate,
-}: {
-  group: IssueGroup
-  depth: number
-  open: boolean
-  expanded: boolean
-  onToggle: () => void
-  onExpand: () => void
-  currentId: string | null
-  activeCanvasId: string
-  onLocate: (issue: ValidationIssue) => void
-}) {
-  const title = issueTitle(group.issues[0])
-  // 同组要求一致：组头说一次，对象行只剩当前值
-  const sharedHead = sharedTarget(group.issues)
-  // 「位图可能是线条图」组：副标题写「线条图需 ≥ 600 dpi」（不是「→ ≥ 600 dpi」：这条只是提示，要求只对线条图成立）
-  const kindHint = group.ruleCode === 'raster-dpi-kind-hint'
-  const target = sharedHead != null && kindHint ? pr('rasterKindNeeds', { target: sharedHead }) : sharedHead
-  // 组的「修复 N」是用户点名这一组：建议档的组也照修（顶上的「全部修复」才不带建议档）
-  const fixable = useBatchable(group.issues, activeCanvasId, { includeSuggestions: true })
-  const { hot, bind } = useHot()
-  const currentAt = currentId ? group.issues.findIndex((i) => i.issueId === currentId) : -1
-  const folded =
-    !expanded && currentAt < PREVIEW_ROWS && group.issues.length >= PREVIEW_ROWS + MIN_HIDDEN_ROWS
-  const visible = folded ? group.issues.slice(0, PREVIEW_ROWS) : group.issues
-  return (
-    <li data-issue-group={group.ruleCode}>
-      {/* 吸顶组头的底色必须与抽屉同色：停靠时抽屉坐在灰色桌面（bg）上，覆盖式才是白底（surface）。
-          读 `LeftPanel` 按模式设的 `--drawer-bg`，抽屉外（测试 / 别处借用）退回 surface */}
-      <div
-        data-issue-group-head
-        className="sticky top-0 z-sticky relative bg-[var(--drawer-bg,var(--color-surface))]"
-      >
-        <button
-          type="button"
-          {...bind}
-          data-issue-group-toggle
-          onClick={onToggle}
-          aria-expanded={open}
-          aria-label={pr('groupAria', {
-            title,
-            severity: severityLabel(group.severity),
-            count: group.objects,
-          })}
-          style={treeIndent(depth)}
-          className={cn(
-            listRowClass({ size: 'sm' }),
-            GROUP_TRAIL_PAD,
-            'h-auto min-h-7 w-[calc(100%-0.5rem)] items-start py-1 text-left',
-          )}
-        >
-          <span className="flex h-5 shrink-0 items-center">
-            <TreeChevron expanded={open} />
-          </span>
-          {/* 等级记号：要改 / 留意 = 实心圆（danger / warn），建议 / 无法核验 = 空心方块（灰）；等级字在 title、可达名与下面的 sr-only 里 */}
-          <span aria-hidden title={severityLabel(group.severity)} className="flex h-5 w-4 shrink-0 items-center justify-center">
-            <span data-issue-group-mark={isHollow(group.severity) ? 'hollow' : 'solid'} className={markClass(group.severity)} />
-          </span>
-          {/* 标题优先：放得下一行就一行，放不下折成两行，绝不截断；「→ 要求」跟在标题后面，一行里放不下就整段换到下一行 */}
-          <span className="min-w-0 flex-1 break-words text-left leading-5">
-            <span className="font-medium">{title}</span>
-            {target && (
-              <>
-                {' '}
-                <span data-issue-group-target className="inline-block max-w-full whitespace-nowrap align-bottom font-normal tabular-nums text-ink-2">
-                  {!kindHint && (
-                    <span aria-hidden className="text-ink-faint">
-                      {'→ '}
-                    </span>
-                  )}
-                  {target}
-                </span>
-              </>
-            )}
-          </span>
-        </button>
-        <TrailCell
-          hot={hot}
-          bind={bind}
-          width={GROUP_TRAIL_W}
-          rest={
-            /* 受影响对象数只写数字（「N 个对象」留给读屏）+ 等级字（等级不只靠颜色与形状，problemPanel.test 钉着） */
-            <span className={rowMetaClass()}>
-              <span aria-hidden>{group.objects}</span>
-              <span className="sr-only">{`${pr('groupObjects', { count: group.objects })} · ${severityLabel(group.severity)}`}</span>
-            </span>
-          }
-          action={fixable.length > 0 ? <FixCountButton issues={fixable} /> : undefined}
-        />
-      </div>
-      {open && (
-        <ul>
-          {visible.map((issue) => (
-            <IssueRow
-              key={issue.issueId}
-              issue={issue}
-              depth={depth + 1}
-              current={issue.issueId === currentId}
-              targetShared={target != null}
-              onLocate={() => onLocate(issue)}
-              activeCanvasId={activeCanvasId}
-            />
-          ))}
-          {folded && (
-            <li>
-              <button
-                type="button"
-                data-issue-show-rest
-                onClick={onExpand}
-                style={treeIndent(depth + 1)}
-                className={cn(listRowClass({ size: 'sm', muted: true }), 'w-[calc(100%-0.5rem)] text-left')}
-              >
-                <span className="flex w-4 shrink-0 justify-center text-ink-3" aria-hidden>
-                  <ChevronDown size={ICON_SIZE.xs} />
-                </span>
-                {pr('showRest', { count: group.issues.length - PREVIEW_ROWS })}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-    </li>
-  )
-}
-
-/**
  * 一个真实对象的一行：名字在左，尾随格静止时是「当前 → 要求」，热的时候换成「修复」+ ⓘ（技术详情）。
  * 整行点击 = 定位；修复与 ⓘ 是它的兄弟节点（按钮套按钮读不出来）。
  * 指着这一行时画布上那个对象描一道悬停轮廓（`uiStore.issueHover`）。
@@ -274,6 +119,7 @@ export function GroupNode({
 export function IssueRow({
   issue,
   depth,
+  inset,
   current,
   targetShared = false,
   onLocate,
@@ -281,6 +127,8 @@ export function IssueRow({
 }: {
   issue: ValidationIssue
   depth: number
+  /** 给了就用它当文字起点（行内左缘起、px），不画折叠箭头位：条目行展开后的子问题行用它对齐版式基准线 */
+  inset?: number
   current: boolean
   /** 同组要求一致、已在组头说过：这一行只写当前值 */
   targetShared?: boolean
@@ -332,7 +180,8 @@ export function IssueRow({
       : values.current
     : null
   return (
-    <li className="relative">
+    // 条目行下的子问题行：分隔线从文字起点起（需要处理 82、建议 106，附录 C §3）
+    <li className={cn('relative', inset != null && [ROW_DIVIDER, inset === 74 ? 'before:left-[4.625rem]' : 'before:left-[6.125rem]'])}>
       <button
         type="button"
         {...rowBind}
@@ -344,10 +193,10 @@ export function IssueRow({
         onClick={onLocate}
         aria-label={`${issueAriaLabel(issue)}${attribution ? `；${attribution}` : ''}`}
         title={`${issueDetailText(issue)}${attribution ? `；${attribution}` : ''}`}
-        style={treeIndent(depth)}
+        style={inset != null ? { paddingLeft: inset } : treeIndent(depth)}
         className={cn(listRowClass({ size: 'sm', selected: current }), TRAIL_PAD, 'w-[calc(100%-0.5rem)] text-left')}
       >
-        <TreeChevron />
+        {inset == null && <TreeChevron />}
         <TruncateMiddle text={subjectName(issue)} className="min-w-0 shrink" />
         {dpiSourceUnknown && <span data-journal-dpi-source-unverified className="min-w-0 flex-1 truncate text-xs text-ink-2">{attribution}</span>}
         {/* 没有「当前 → 要求」的规则（出界、缺字体……）：说明跟在名字后面，一行截断，全文在 title 与 ⓘ 里 */}
@@ -410,7 +259,7 @@ export function IssueRow({
  * 提示是自动识别的结论，确认后它自己重算：线条图 → 变成位图分辨率偏低的警告；照片 → 提示消失。
  * 只在这条问题所在的就是当前活动画布时出现（动作作用于活动画布的面板）。
  */
-function RasterKindConfirm({ issue, activeCanvasId }: { issue: ValidationIssue; activeCanvasId: string }) {
+export function RasterKindConfirm({ issue, activeCanvasId }: { issue: ValidationIssue; activeCanvasId: string }) {
   const id = issue.objectRef.objectId
   if (issue.ruleCode !== 'raster-dpi-kind-hint' || !id || issue.objectRef.canvasId !== activeCanvasId) return null
   return (
@@ -449,7 +298,7 @@ export function IssueJournalSource({ issue }: { issue: ValidationIssue }) {
  * 技术详情（gid、属性、检查项码）：普通用户一辈子不用打开它，排障的人一定找得到——尾随格里的 ⓘ，
  * 一个 popover（2026-10-07 设计审计 §9.4：此前在行下展开，逐行扫视时每行涨约 20px）。
  */
-function TechPopover({
+export function TechPopover({
   issue,
   open,
   onOpenChange,

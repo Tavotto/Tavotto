@@ -2155,6 +2155,228 @@ def cases() -> list[dict]:
         }
     )
 
+    # 15. 通用可读性 readability-v1（未选目标期刊时的检查依据，ADR 0029 / 0030 修订 2026-12-10）。
+    #     只**新增**向量，不改任何既有判据：同一套求值器、不同的规范数据。每条盯一个具体的错法——
+    #     ① 课题组式版式偏好（图例带框、线宽不在档位、刻度朝外、非预设宽高比）在它这里一条问题都不报（栏宽 / 宽高比 / 字体族 / 线宽档位 / 坐标轴策略都是空，等级只剩 suggestion 也无从触发）；
+    #        同一份输入在 lab-publication-v1 下是 error / warn（既有 `layout-violations`-类向量），这里证明「默认安静」；
+    #     ② 字号下限 6 pt：5.9 报 font-below-absolute-floor（warn，不拦导出），正好 6.0 通过（含等号）；
+    #     ③ 越界是 error（out-of-page）；④ 位图 DPI 不足是 error；⑤ 缺素材 / 渲染失败 / 未生效覆盖是 error；
+    #     ⑥ 缺字形是 error（维护者 2026-12-09 定，lab 同级）；⑦ 干净的图一条问题都没有。
+    m = _clean_manifest()
+    m["elements"][5]["editable"][0]["value"] = True  # legend frameon
+    m["elements"][6]["editable"][0]["value"] = 1.2  # 线宽不在 0.5/0.75/1.0/1.5 档
+    m["elements"][1]["editable"][0]["value"] = "out"  # 刻度朝外
+    out.append(
+        {
+            "name": "readability-style-preferences-are-not-judged",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=m)], page=(123.0, 60.0)),
+        }
+    )
+    m = _clean_manifest()
+    m["elements"][1]["editable"][1]["value"] = 6.0  # xticks：正好 6pt 通过
+    m["elements"][2]["editable"][1]["value"] = 5.9  # yticks：低于下限
+    out.append(
+        {
+            "name": "readability-font-floor-6pt",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=m)]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-clean",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", manifest=_clean_manifest())]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-out-of-page-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest(), rect_mm=[40.0, 0.0, 120.0, 60.0])]
+            ),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-low-dpi-raster-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec([_panel("p1", kind="raster", px_w=600, manifest=None)]),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-asset-problems-are-errors",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [
+                    _panel("p1", missing=True),
+                    _panel("p2", render_error="boom", rect_mm=[0, 0, 80.0, 60.0]),
+                    _panel("p3", manifest=_clean_manifest(), unapplied_overrides=2),
+                ]
+            ),
+        }
+    )
+    out.append(
+        {
+            "name": "readability-canvas-text-glyph-missing-is-error",
+            "profile_id": "readability-v1",
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest())],
+                texts=[_text("t-arabic", 9.0, "T\u061f = 5")],
+            ),
+        }
+    )
+    # 期刊覆盖叠在 journal-base-v1 上、不叠在 readability-v1 上（ADR 0155 §2）：同一个覆盖在两个底上结论一致——
+    # 守「检查依据的回退」不改期刊路径
+    out.append(
+        {
+            "name": "readability-journal-base-font-override-unchanged",
+            "profile_id": "journal-base-v1",
+            "journal": {"min_effective_font_size_pt": 7.0, "absolute_min_font_size_pt": 5.0},
+            "spec": _spec(
+                [_panel("p1", manifest=_clean_manifest(), scale=0.7, rect_mm=[0, 0, 56.0, 42.0])]
+            ),
+        }
+    )
+
+    # 画布文字（含序号）压住图内文字（ux31 第 8 条）。判据：画布文字框与精确 manifest 里的文字元素框
+    # （ticklabel / axis_label / legend_text / title / text）在页面上两个方向都咬进 0.5 mm 以上。
+    # 面板铺满页面 [0,0,80,60]，manifest 的分数 bbox 直接 ×(80, 60) 得页面 mm。
+    def _txt_el(gid: str, role: str, bbox: list[float], **props) -> dict:
+        el = _el(gid, role, fontsize=9.0, **props)
+        el["bbox"] = bbox
+        return el
+
+    def _over_case(name: str, elements: list[dict], texts: list[dict], **panel_kw) -> dict:
+        m = _clean_manifest()
+        m["elements"] = [m["elements"][0], *elements]
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, **panel_kw)], texts=texts),
+        }
+
+    tick = _txt_el(
+        "axes_0.yticks.label_0", "ticklabel", [0.05, 0.5, 0.1, 0.05]
+    )  # 页面 x 4..12, y 30..33
+    out.append(
+        _over_case(
+            "canvas-text-over-figure-tick-label",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0])],
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-clear-of-figure-text",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 40.0, 10.0, 5.0])],
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-sliver-overlap-ignored",
+            [tick],
+            [_text("t1", 9.0, "(a)", rect_mm=[3.0, 27.8, 10.0, 2.5])],  # 只咬进 0.3 mm
+        )
+    )
+    out.append(
+        _over_case(
+            "canvas-text-worst-overlap-wins",
+            [
+                tick,
+                _txt_el("axes_0.xlabel", "axis_label", [0.3, 0.9, 0.4, 0.06], text="x"),
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[3.0, 29.5, 6.0, 4.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[20.0, 54.0, 20.0, 4.0]),
+            ],
+        )
+    )
+    hidden_legend = _txt_el("axes_0.legend.texts_0", "legend_text", [0.05, 0.5, 0.1, 0.05])
+    out.append(
+        _over_case(
+            "canvas-text-ignores-hidden-and-nontext",
+            [
+                {**tick, "editable": [{"prop": "visible", "type": "bool", "value": False}]},
+                _txt_el("axes_0.lines_0", "line", [0.05, 0.5, 0.1, 0.05]),
+                _txt_el("axes_0.xticks", "ticks", [0.05, 0.5, 0.1, 0.05]),
+                _el("axes_0.legend", "legend", visible=False),
+                hidden_legend,
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[3.0, 29.0, 10.0, 5.0], hidden=True),
+            ],
+        )
+    )
+    # 裁剪：整图矩形 [-40,0,80,60]，可见框 [0,0,40,60]；左半边的字被裁掉，画布上看不见
+    out.append(
+        _over_case(
+            "canvas-text-cropped-figure",
+            [
+                _txt_el(
+                    "axes_0.title", "title", [0.1, 0.5, 0.1, 0.05], text="L"
+                ),  # 页面 x -32..-24：被裁掉
+                _txt_el(
+                    "axes_0.ylabel", "axis_label", [0.6, 0.5, 0.1, 0.05], text="R"
+                ),  # 页面 x 8..16
+            ],
+            [
+                _text("t1", 9.0, "(a)", rect_mm=[1.0, 29.0, 10.0, 5.0]),
+                _text("t2", 9.0, "(b)", rect_mm=[-35.0, 29.0, 10.0, 5.0]),
+            ],
+            rect_mm=[0, 0, 40.0, 60.0],
+            figure_rect_mm=[-40.0, 0.0, 80.0, 60.0],
+        )
+    )
+    # 判不了：没有精确 manifest 就报「无法核验」，不假装判过
+    over_text = [_text("t1", 9.0, "(a)", rect_mm=[3.0, 29.0, 10.0, 5.0])]
+    out.append(
+        {
+            "name": "canvas-text-no-manifest-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1")], texts=over_text),
+        }
+    )
+    m = _clean_manifest()
+    m["elements"] = [m["elements"][0], tick]
+    out.append(
+        {
+            "name": "canvas-text-borrowed-manifest-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, manifest_borrowed=True)], texts=over_text),
+        }
+    )
+    out.append(
+        {
+            "name": "canvas-text-rotated-panel-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m, transformed=True)], texts=over_text),
+        }
+    )
+    out.append(
+        {
+            "name": "canvas-text-on-raster-not-verifiable",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", kind="raster", px_w=2400, manifest=None)], texts=over_text),
+        }
+    )
+    # 文字根本没落在这张图上：判不了也与它无关，什么都不报
+    out.append(
+        {
+            "name": "canvas-text-off-panel-no-claim",
+            "profile_id": "lab-publication-v1",
+            "spec": _spec(
+                [_panel("p1")],
+                page=(200.0, 60.0),
+                texts=[_text("t1", 9.0, "(a)", rect_mm=[120.0, 29.0, 10.0, 5.0])],
+            ),
+        }
+    )
     return out
 
 

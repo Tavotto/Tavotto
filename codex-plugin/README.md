@@ -349,7 +349,7 @@ python3 skills/tavotto-figure/scripts/handoff.py figures/fig_removal_rate.py
 规范是一份**版本化的 JSON**，Python 与 TypeScript 读的是同一个文件：
 `src/tavotto/profiles/publication.json`（随 Tavotto 的 wheel 分发）。
 
-默认 `lab-publication-v1`：
+出图默认值（样式默认）与严格检查用 `lab-publication-v1`；**没给 `profile_id` / `journal_id` 的体检按 `readability-v1`（通用可读性）**——只查越界、缺素材、缺字形、位图 DPI 300 与 6 pt 字号下限，版式偏好只是建议（ADR 0029 §6e）。`lab-publication-v1`：
 
 | 项 | 值 |
 | --- | --- |
@@ -454,6 +454,8 @@ cwd 正是插件目录，拿它当边界会把每张用户图判成越界。一�
 
 **失败分档**（每档一个稳定 `code` + 一个 `disposition` + 一句 `recovery`）：
 用户看着确认框拒绝是 `workspace_confirmation_declined`（`ask_user_again`）；
+点了确认却**没勾选**目录授权复选框是 `workspace_confirmation_unchecked`（同为 `ask_user_again`，
+`recovery` 提示「若本意是批准当前目录，请重新打开并先勾选再确认」，仍不授权、不自动重试）；
 宿主声明了 `elicitation`/`roots` 却**没把框送到用户面前**（超时、断开）是
 `workspace_confirmation_no_response` / `workspace_roots_no_response`
 （`fix_host_wiring`——这不是用户拒绝，再点也不会有提示，去查宿主接线）；

@@ -353,6 +353,7 @@ def test_worker_knows_nothing_about_telemetry():
         "tickmodel.py",
         "colorbarmodel.py",
         "legendmodel.py",
+        "seriesrole.py",
     ):
         text = (engine / name).read_text(encoding="utf-8")
         assert "telemetry" not in text, f"{name} 里出现了遥测"

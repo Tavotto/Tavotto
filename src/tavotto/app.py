@@ -108,6 +108,7 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
+    datalink as engine_datalink,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -10255,7 +10256,25 @@ def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, li
         if not isinstance(seg, dict):
             raise ValueError("render_original_missing")
         long_mm = max(float(seg.get("w_mm") or 0), float(seg.get("h_mm") or 0))
-        spec = {"scope": engine_exportreq.SCOPE_ORIGINAL, "original": seg}
+        # `object_id`（标注的不透明 id）只给元素表用，不进导出请求
+        spec = {
+            "scope": engine_exportreq.SCOPE_ORIGINAL,
+            "original": {
+                **seg,
+                **(
+                    {
+                        "objects": [
+                            {k: v for k, v in o.items() if k != "object_id"}
+                            if isinstance(o, dict)
+                            else o
+                            for o in seg["objects"]
+                        ]
+                    }
+                    if isinstance(seg.get("objects"), list)
+                    else {}
+                ),
+            },
+        }
     else:
         seg = render.get("canvas")
         if not isinstance(seg, dict):
@@ -10386,7 +10405,14 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
     """(元素表, 图幅 mm)；图幅给审阅页按 mm 算点选容差（与画布同一口径），拿不到 None。"""
     if kind == "figure":
         man = _review_manifest(req.original.figure_id, req.original.overrides)
-        return engine_reviewshare.manifest_elements(man), engine_reviewshare.manifest_size_mm(man)
+        els = engine_reviewshare.manifest_elements(man)
+        # 单图上的画布标注（`original.objects`，页面 mm 坐标）：画在快照上，也要点得中
+        page = req.original.page_mm
+        if page and req.original.objects:
+            els += engine_reviewshare.annotation_elements(
+                page[0], page[1], seg.get("objects"), {e["gid"] for e in els}
+            )
+        return els, engine_reviewshare.manifest_size_mm(man)
     # 前端原样的对象（带 `object_id`）与规范化后的请求对象一一对齐；面板键（`panel_keys`）是不透明的：
     # 导出请求里对象的 `id` 是图的项目内路径，不许进元素表
     src = [o for o in (seg.get("objects") or []) if isinstance(o, dict)]
@@ -10729,6 +10755,365 @@ def api_projects_recent():
         }
     )
     resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+#: 主页最近项目缩略图：读排版正文的字节上限（超过就当没有，退到第一张图）
+RECENT_THUMB_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _listed_project_dir(raw: str) -> Path | None:
+    """`raw` 是最近 / 收藏列表里记着的项目路径、且目录还在 → 它的目录；否则 `None`。
+
+    缩略图接口的**唯一入口守卫**：客户端给的路径只用来在这两份列表里查，绝不当文件路径直接读
+    （不是任意路径读取）。比较走 `normalize_path_identity`（大小写不敏感的卷上两边写法不同也认得）。"""
+    if not raw:
+        return None
+    want = engine_config.normalize_path_identity(raw)
+    for e in [*engine_config.recent_projects(), *engine_config.pinned_projects()]:
+        p = e.get("path")
+        if isinstance(p, str) and engine_config.normalize_path_identity(p) == want:
+            d = Path(p)
+            return d if d.is_dir() else None
+    return None
+
+
+#: 一张卡最多给几个面板取真实的图（其余面板保留空框）
+RECENT_THUMB_MAX_PANELS = 6
+#: 「第一张图」内存缓存的最长寿命（秒）：目录 mtime 只反映项目根这一层，深层新增靠它兜底
+RECENT_THUMB_ASSET_TTL = 30.0
+_RECENT_THUMB_LOCK = threading.Lock()
+#: 项目身份 → (排版指纹, 修订标识, 草图)；只在内存，不落盘
+_RECENT_THUMB_SKETCHES: dict[str, tuple[tuple, str, dict | None, list]] = {}
+#: 项目身份 → (根目录 mtime_ns, 记下的时刻, 第一张图的真实路径或 None)
+_RECENT_THUMB_ASSETS: dict[str, tuple[int, float, str | None]] = {}
+_RECENT_THUMB_CACHE_MAX = 64
+
+
+def _recent_thumb_remember(table: dict, key: str, value) -> None:
+    with _RECENT_THUMB_LOCK:
+        if key not in table and len(table) >= _RECENT_THUMB_CACHE_MAX:
+            table.pop(next(iter(table)))
+        table[key] = value
+
+
+def _recent_thumb_layout(root: Path) -> tuple[str, dict, list] | None:
+    """项目里**最近改过**的一份排版 → `(修订标识, 草图, 面板来源表)`；没有 / 读不了 / 太大 → `None`。
+    面板来源表与「草图里要取图的面板」一一对应（同序），每项是 `{figureSnapshot, overrides}`——取图时据此找图快照。
+
+    修订标识 = 文件 `mtime_ns-大小`：草图响应带上它、取面板图时原样带回，排版在两次请求之间变了就对不上（404），
+    图与框不会错位。解析结果按「项目 + 文件指纹」缓存在内存，同一张卡的多次取图不重复解析。"""
+    # 与「打开」列表同一套发现规则：`tavottofile/` 优先、旧项目 `canvases/` 其次；数据目录里的排版不属于某个项目，不看
+    store = engine_config.project_store_dir(root)
+    found = _discover_layouts([store, root / "canvases"], store)
+    if not found:
+        return None
+    path, st = max(found.values(), key=lambda v: v[1].st_mtime_ns)
+    rev = f"{st.st_mtime_ns}-{st.st_size}"
+    ident = engine_config.normalize_path_identity(root)
+    stamp = (str(path), rev)
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_SKETCHES.get(ident)
+    if hit is not None and hit[0] == stamp:
+        return (hit[1], hit[2], hit[3]) if hit[2] is not None else None
+    sketch: dict | None = None
+    sources: list = []
+    if st.st_size <= RECENT_THUMB_MAX_BYTES:
+        try:
+            loaded = engine_documents.loads_document(path.read_bytes())
+            doc = engine_documents.validate_document(loaded, require_sources=False)
+            sketch = _version_sketch(
+                {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
+            )
+            sources = _recent_thumb_panel_sources(doc, sketch)
+        except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
+            sketch, sources = None, []
+    _recent_thumb_remember(_RECENT_THUMB_SKETCHES, ident, (stamp, rev, sketch, sources))
+    return (rev, sketch, sources) if sketch is not None else None
+
+
+def _recent_thumb_panel_sources(doc: dict, sketch: dict | None) -> list[dict]:
+    """与 `_recent_thumb_panels(sketch)` 同序的面板来源：对 `_version_sketch` 取对象的筛法（跳过隐藏 / 无类型、最多
+    `THUMB_SKETCH_OBJECTS` 个）逐字照做，再留下带 `fileId` 的面板——序号才对得上。"""
+    if sketch is None:
+        return []
+    resolved = _sketch_canvas(doc, doc.get("activeCanvasId"))
+    if resolved is None:
+        return []
+    out: list[dict] = []
+    taken = 0
+    for o in resolved[1]:
+        if taken >= THUMB_SKETCH_OBJECTS:
+            break
+        if not isinstance(o, dict) or o.get("hidden") or not isinstance(o.get("type"), str):
+            continue
+        taken += 1
+        if o["type"] == "panel" and isinstance(o.get("fileId"), str):
+            out.append({"figureSnapshot": o.get("figureSnapshot"), "overrides": o.get("overrides")})
+    return out
+
+
+#: 草图最多画多少个对象（与前端 `THUMB_OBJECT_LIMIT` 同值；小卡片用不着更多）
+THUMB_SKETCH_OBJECTS = 40
+
+
+def _recent_thumb_panels(sketch: dict) -> list[dict]:
+    """草图里**要取图的面板**，按画面顺序：序号就是 `panel=<序号>` 的主语。
+    与前端 `CanvasThumb` 的画法同一判据（先滤隐藏、再截 40、只算带 `fileId` 的面板）。"""
+    objs = [o for o in sketch.get("objects", []) if not o.get("hidden")][:THUMB_SKETCH_OBJECTS]
+    return [o for o in objs if o.get("type") == "panel" and isinstance(o.get("fileId"), str)]
+
+
+def _recent_thumb_panel_file(root: Path, sketch: dict, index: int) -> Path | None:
+    """第 `index` 个面板引用的图在项目里的真实文件；越界 / runtime 图 / 不在项目内 / 缺失 / 不算素材 → `None`。"""
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS):
+        return None
+    o = panels[index]
+    fid = o["fileId"]
+    if o.get("fileKind") == "runtime" or fid.startswith("runtime:") or not fid:
+        return None
+    real = engine_projectenv.contained_path(root, root / fid)
+    if real is None:
+        return None
+    path = Path(real)
+    if not path.is_file() or path.suffix.lower() not in PDF_EXT | IMG_EXT:
+        return None
+    try:
+        rel = path.relative_to(Path(os.path.realpath(root)))
+    except ValueError:
+        return None
+    if not engine_refresh.is_inventoried(rel.as_posix()):
+        return None
+    if path.suffix.lower() in TIFF_EXT:
+        try:
+            tiffprobe.check(path)
+        except tiffprobe.UnsupportedTiff:
+            return None
+    return path
+
+
+#: 图快照的 PDF 副本最大多大（再大就不为一张缩略图读它，退到磁盘上的图）
+RECENT_THUMB_SNAPSHOT_PDF_MAX = 16 * 1024 * 1024
+#: 这些副本在盘上合计最多占多少；超了从最旧的删起（删掉的下次要用时从快照库重写）
+RECENT_THUMB_SNAPSHOT_CACHE_MAX = 128 * 1024 * 1024
+#: (项目身份, 快照 id, 编辑哈希, 改指指纹) → 已写好的 PDF 副本路径；命中且文件还在就不重读快照库
+_RECENT_THUMB_SNAPSHOT_FILES: dict[tuple, str] = {}
+
+
+def _prune_recent_snapshots(keep: Path) -> None:
+    """图快照 PDF 副本按 mtime 从旧到新删至预算内；刚写好的 `keep` 不删（调用方马上要用）。"""
+    entries = []
+    for p in keep.parent.glob("*.pdf"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        entries.append((st.st_mtime_ns, st.st_size, p))
+    total = sum(size for _, size, _ in entries)
+    for _, size, p in sorted(entries, key=lambda e: e[0]):
+        if total <= RECENT_THUMB_SNAPSHOT_CACHE_MAX:
+            break
+        if p == keep:
+            continue
+        try:
+            p.unlink()
+        except OSError:  # 别的请求正读着（Windows）：留到下次
+            continue
+        total -= size
+
+
+def _recent_thumb_panel_snapshot_pdf(root: Path, layout: tuple, index: int) -> Path | None:
+    """第 `index` 个图面板在项目图快照库里的 PDF 副本（应用数据目录下、内容寻址）；没有 / 对不上 / 坏 → `None`。
+
+    **只读已存在的快照**：不跑用户脚本、不起 worker。快照带用户的图内修改，runtime 图（项目里没有文件）也靠它显示。
+    读取走 `svgstore.load_document_snapshot`——与画布打开排版时读历史快照同一条路：引用的闭合 schema、来源 /
+    编辑哈希 / 改指指纹三者对得上、PDF 与 SVG 配对的字节核验都在里面，坏快照一律 `None`，退到下一档（磁盘上的图）。"""
+    from .engine import svgstore
+
+    _rev, sketch, sources = layout
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS) or index >= len(sources):
+        return None
+    fid, src = panels[index]["fileId"], sources[index]
+    overrides = src.get("overrides")
+    if not isinstance(overrides, list) or src.get("figureSnapshot") is None:
+        return None
+    try:
+        reference = svgstore.validate_reference(src["figureSnapshot"])
+        _canonical, dropped = engine_patchspec.canonicalize_with_diagnostics(overrides)
+        if dropped:
+            return None
+        if not engine_runtimeasset.is_runtime_id(fid) and (
+            not fid or engine_projectenv.contained_path(root, root / fid) is None
+        ):
+            return None
+        patch_hash = engine_patchspec.patch_hash(overrides)
+        remap = engine_inputremap.fingerprint(root)
+        key = (
+            engine_config.normalize_path_identity(root),
+            reference["snapshotId"],
+            patch_hash,
+            remap,
+            fid,
+        )
+        with _RECENT_THUMB_LOCK:
+            known = _RECENT_THUMB_SNAPSHOT_FILES.get(key)
+        if known is not None and Path(known).is_file():
+            return Path(known)
+        record = svgstore.load_document_snapshot(
+            root,
+            reference,
+            source_id=fid,
+            patch_hash=patch_hash,
+            remap_fingerprint=remap,
+            storage_root=_svg_storage_root(root),
+        )
+        pdf = record.get("pdf") if isinstance(record, dict) else None
+        if not isinstance(pdf, bytes) or not pdf or len(pdf) > RECENT_THUMB_SNAPSHOT_PDF_MAX:
+            return None
+        target = CACHE_DIR / "recent-snapshots" / f"{hashlib.sha256(pdf).hexdigest()}.pdf"
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            engine_atomicio.write_bytes(target, pdf)
+            _prune_recent_snapshots(target)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+    _recent_thumb_remember(_RECENT_THUMB_SNAPSHOT_FILES, key, str(target))
+    return target
+
+
+def _recent_thumb_first_asset(root: Path) -> Path | None:
+    """项目里「第一张图」：与素材栏同一份盘点判据（`iter_assets`），按层级浅、路径字典序取第一个能渲染的
+    （PDF / 位图；SVG 与超出支持范围的 TIFF 不算）。结果缓存在内存：按项目身份 + 根目录 mtime 失效，
+    另有 `RECENT_THUMB_ASSET_TTL` 兜底；命中时只核文件还在。"""
+    ident = engine_config.normalize_path_identity(root)
+    try:
+        root_mtime = root.stat().st_mtime_ns
+    except OSError:
+        return None
+    now = time.monotonic()
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_ASSETS.get(ident)
+    if hit is not None and hit[0] == root_mtime and now - hit[1] < RECENT_THUMB_ASSET_TTL:
+        if hit[2] is None:
+            return None
+        if Path(hit[2]).is_file():
+            return Path(hit[2])
+    found = _recent_thumb_scan_first_asset(root)
+    _recent_thumb_remember(
+        _RECENT_THUMB_ASSETS, ident, (root_mtime, now, None if found is None else str(found))
+    )
+    return found
+
+
+def _recent_thumb_scan_first_asset(root: Path) -> Path | None:
+    try:
+        assets = engine_refresh.iter_assets(root)
+    except OSError:
+        return None
+    real_root = root.resolve()
+    ranked = []
+    for p, _kind in assets:
+        if p.suffix.lower() in SVG_EXT:
+            continue
+        try:
+            rel = p.resolve().relative_to(real_root)
+        except (OSError, ValueError):
+            continue
+        ranked.append((len(rel.parts), rel.as_posix().lower(), p))
+    for _depth, _key, p in sorted(ranked, key=lambda r: r[:2]):
+        if p.suffix.lower() in TIFF_EXT:
+            try:
+                tiffprobe.check(p)
+            except tiffprobe.UnsupportedTiff:
+                continue
+        return p
+    return None
+
+
+@app.get("/api/projects/thumb")
+def api_projects_thumb():
+    """主页「最近项目」一张卡的缩略图事实（懒取：卡片出现才问，`/api/projects/recent` 本身不带）。
+
+    `path` 必须是最近 / 收藏列表里的项目（`_listed_project_dir`），不是任意路径。回
+    `{kind: "sketch", rev, sketch: {page, objects}}`（最近一份排版；`rev` 是它的修订标识，取面板图时带回）｜
+    `{kind: "image", mtime}`（没有排版，退到项目里第一张图，图本体走 `/api/projects/thumb/image`）｜
+    `{kind: "none"}`（什么都没有，前端保留斜线占位）。只读，不写项目目录。"""
+    raw = request.args.get("path", "")
+    root = _listed_project_dir(raw)
+    out: dict = {"kind": "none"}
+    if root is not None:
+        layout = _recent_thumb_layout(root)
+        if layout is not None:
+            out = {"kind": "sketch", "rev": layout[0], "sketch": layout[1]}
+        else:
+            asset = _recent_thumb_first_asset(root)
+            if asset is not None:
+                try:
+                    out = {"kind": "image", "mtime": int(asset.stat().st_mtime)}
+                except OSError:
+                    pass
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/projects/thumb/image")
+def api_projects_thumb_image():
+    """主页最近项目的小缩略图 PNG（宽 200 档，与素材栏同一条渲染缓存）。客户端永远不指名文件：
+    * 不带 `panel`：项目里「第一张图」（`/api/projects/thumb` 判为 `image` 时用）；
+    * 带 `panel=<序号>&rev=<修订标识>`：最近一份排版草图里第 N 个图面板引用的图。服务端从同一份排版重新解析；
+      `rev` 对不上（排版在两次请求之间变了）/ 序号越界（上限 `RECENT_THUMB_MAX_PANELS`）/ 图不在项目内 / 缺失 → 404。
+    没有图或渲染失败一律 404，前端静默保留空框 / 斜线。"""
+    from .rendercore import facade as rc_facade, preview as rc_preview
+
+    root = _listed_project_dir(request.args.get("path", ""))
+    if root is None:
+        abort(404)
+    source_id: str | None = None
+    if "panel" in request.args:
+        layout = _recent_thumb_layout(root)
+        if layout is None or request.args.get("rev", "") != layout[0]:
+            abort(404)
+        try:
+            index = int(request.args["panel"])
+        except ValueError:
+            abort(404)
+        asset = _recent_thumb_panel_snapshot_pdf(root, layout, index)
+        source_id = f"recent-snapshot:{asset}" if asset is not None else None
+        if asset is None:
+            asset = _recent_thumb_panel_file(root, layout[1], index)
+    else:
+        asset = _recent_thumb_first_asset(root)
+    if asset is None:
+        abort(404)
+    if source_id is None:
+        real = engine_projectenv.contained_path(root, asset.absolute())
+        if real is None:
+            abort(404)
+        source_id = f"recent:{real}"
+    else:
+        real = str(asset)  # 图快照的 PDF 副本在应用数据目录里（内容寻址），不在项目内
+    cache = rc_facade.preview_cache(CACHE_DIR, max_bytes=RENDER_CACHE_MAX_BYTES)
+    try:
+        cached = cache.get(source_id, Path(real), RENDER_BUCKETS[0], hold=True)
+    except rc_preview.PreviewError as exc:
+        if exc.code == "render_queue_full":
+            resp = jsonify({"error": str(exc), "code": exc.code})
+            resp.status_code = 503
+            resp.headers["Retry-After"] = "1"
+            return resp
+        abort(404)
+    try:
+        fh = open(cached, "rb")  # noqa: SIM115 —— 交给 send_file
+        st = os.fstat(fh.fileno())
+    finally:
+        cache.release(cached)
+    resp = send_file(
+        fh, mimetype="image/png", conditional=True, etag=cached.stem, last_modified=st.st_mtime
+    )
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -17196,6 +17581,11 @@ def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, 
                 instruction, digest, refs, selection, locale
             )
             result["refs"] = refs
+            # 本地日志只记枚举值（意图类别、有没有选择题、意图被丢的原因码），不记用户的话与模型的回答
+            LOG.info(
+                "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s",
+                *engine_layoutarrange.outcome_log_fields(result),
+            )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:
@@ -24589,8 +24979,32 @@ def api_ai_data_files():
             root, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
         )
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
+    # 关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：以 `@data/` 前缀并进同一份清单，只读；失效时清单只有项目自己的，`link.valid` 说明
+    link = engine_datalink.status(root)
+    linked_base = engine_datalink.linked_root(root) if link["linked"] else None
+    if linked_base is not None:
+        if every:
+            extra, extra_trunc = engine_ai_data_figure.walk_data_files(
+                linked_base, legacy=False, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        else:
+            extra, extra_trunc = engine_discover.walk_files(
+                linked_base, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        truncated = truncated or extra_trunc
+        found += sorted(
+            (f"{engine_datalink.MOUNT}/{rel}", size)
+            for rel, size in extra
+            if not Path(rel).name.startswith("~$")
+        )
     if len(found) > _DATA_FILES_MAX:
         found, truncated = found[:_DATA_FILES_MAX], True
+
+    def abs_of(rel: str) -> Path:
+        # `@data/…` 在关联文件夹里读，其它在项目里读（清单是我们自己刚遍历出来的，不是用户给的串）
+        got = engine_datalink.split(root, rel)
+        return (got[0] / got[1]) if got is not None else (root / rel)
+
     files = []
     sheets_read = 0
     tables_read = 0
@@ -24600,7 +25014,7 @@ def api_ai_data_files():
     for rel, size in found:
         row = {"path": rel, "size": size}
         # 工作簿与否由 `table_kind` 说了算（后缀在名单里看后缀；不在名单里是按内容认出来的）；默认只列 CSV 的分支一律是文本
-        is_book = every and engine_ai_data_figure.table_kind(root / rel) == "xlsx"
+        is_book = every and engine_ai_data_figure.table_kind(abs_of(rel)) == "xlsx"
         if every and not is_book:
             if (
                 tables_read < _DATA_FILES_TABLE_MAX
@@ -24610,7 +25024,7 @@ def api_ai_data_files():
                 table_bytes += size
                 try:
                     row["table"] = engine_ai_data_figure.read_text_table(
-                        root / rel, keep_rows=False
+                        abs_of(rel), keep_rows=False
                     ).to_dict()
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
@@ -24631,7 +25045,7 @@ def api_ai_data_files():
                 if counted:
                     counted_books += 1
                     counted_bytes += size
-                row["sheets"] = engine_ai_data_figure.xlsx_sheets(root / rel, counts=counted)
+                row["sheets"] = engine_ai_data_figure.xlsx_sheets(abs_of(rel), counts=counted)
             else:
                 row["sheets"] = None
         files.append(row)
@@ -24641,6 +25055,7 @@ def api_ai_data_files():
         {
             "files": files,
             "truncated": truncated,
+            "link": link,
             # 语义 = 此刻会用 AI（用户关了 / 指定的用不了 / 没有连接都是 False）；完整状态与可选清单在 `understanding`
             "understanding_available": understanding["state"] == "on",
             "understanding": understanding,
@@ -24648,6 +25063,54 @@ def api_ai_data_files():
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.get("/api/ai/data-link")
+def api_ai_data_link_get():
+    """项目关联的外部数据文件夹的状态 `{linked, valid, name, path}`（只读；`valid=false` = 记着但此刻找不到，界面给「重新选择 / 断开」）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    resp = jsonify(engine_datalink.status(root))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/ai/data-link")
+def api_ai_data_link_set():
+    """关联（或更换）外部数据文件夹：body `{path: 绝对路径}`，路径只来自界面的选文件夹对话框；只写项目自己的 `tavottofile/data_link.json`，
+    关联文件夹本身**只读**（ADR 0178 修订 2026-12-10）。不在 MCP / 插件工具里。码：`data_link_invalid` / `data_link_not_found` /
+    `data_link_overlaps_project`（在项目里或包住项目）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    body = request.get_json(silent=True)
+    path = body.get("path") if isinstance(body, dict) else None
+    before = engine_datalink.status(root)["path"]
+    try:
+        status = engine_datalink.link(root, path)
+    except engine_datalink.LinkError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), 400
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    if status["path"] != before:
+        # `@data/x` 现在指向另一份数据：旧文件夹里那些文件的整理会话作废，不许接回到同名的新文件上
+        engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
+    return jsonify(status)
+
+
+@app.delete("/api/ai/data-link")
+def api_ai_data_link_delete():
+    """断开：只删记录，关联文件夹里的东西一概不碰。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    try:
+        status = engine_datalink.unlink(root)
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
+    return jsonify(status)
 
 
 _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
@@ -25779,16 +26242,14 @@ def _locate_project_layout(name: str, directory: Path) -> "engine_layoutdir.Loca
     return located
 
 
-@app.get("/api/layouts")
-def api_layouts():
-    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
-    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
-    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
-    # 点开是一份读不成画布的样式表。
-    seen: dict[str, float] = {}
-    ctx = _request_ctx()
-    main_dir = project_layout_dir(ctx) if ctx is not None else None
-    for directory in _layout_read_dirs():
+def _discover_layouts(
+    directories: list[Path], main_dir: Path | None
+) -> dict[str, tuple[Path, os.stat_result]]:
+    """按查找顺序列出排版：名字 → `(当前正文的真实文件, stat)`。重名以先出现的目录为准。只读。
+
+    `/api/layouts`（「打开」列表）与主页缩略图共用这一份：哪些文件算排版、哪个位置优先，两边不许各写各的。"""
+    found: dict[str, tuple[Path, os.stat_result]] = {}
+    for directory in directories:
         root = directory.parent
         real = engine_projectenv.contained_path(root, directory.absolute())
         if real is None or not Path(real).is_dir():
@@ -25796,29 +26257,42 @@ def api_layouts():
         if main_dir is not None and directory == main_dir:
             # 主位置：目录形态的排版按 `<名>.tavotto/` 列，占位不算排版（ADR 0211 第二期）
             for located in engine_layoutdir.list_layouts(Path(real)):
-                if located.stem in seen:
+                if located.stem in found:
                     continue
                 path = _contained_read_path(located, root)
                 if path is None:
                     continue
                 try:
-                    seen[located.stem] = path.stat().st_mtime
+                    found[located.stem] = (path, path.stat())
                 except OSError:
                     continue
             continue
         for candidate in Path(real).glob("*.json"):
             if not engine_documents.is_user_document_stem(candidate.stem):
                 continue
-            if candidate.stem in seen:
+            if candidate.stem in found:
                 continue
             path = _contained_layout_path(candidate, root)
             if path is None or engine_layoutdir.is_placeholder(path):
                 continue
             # 断链或 glob 后消失的条目不占名字，同名的合法后备文件仍可用。
             try:
-                seen[candidate.stem] = path.stat().st_mtime
+                found[candidate.stem] = (path, path.stat())
             except OSError:
                 continue
+    return found
+
+
+@app.get("/api/layouts")
+def api_layouts():
+    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
+    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
+    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
+    # 点开是一份读不成画布的样式表。
+    ctx = _request_ctx()
+    main_dir = project_layout_dir(ctx) if ctx is not None else None
+    found = _discover_layouts(_layout_read_dirs(), main_dir)
+    seen = {stem: st.st_mtime for stem, (_path, st) in found.items()}
     names = sorted(seen, key=lambda n: seen[n], reverse=True)
     # `modified`（加字段，老前端不认也无妨）：每份文档的修改时间（epoch 秒），
     # 「打开」列表在名字旁写「几分钟前」——只是展示，排序仍以 `layouts` 的顺序为准

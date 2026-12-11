@@ -752,6 +752,15 @@
       "mismatch": "The figure doesn’t match your data, so it wasn’t opened.",
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
+    "link": {
+      "emptyLinked": "No usable data files were found in this data folder yet.",
+      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "reconnect": "Reconnect",
+      "change": "Change data folder",
+      "disconnect": "Disconnect data folder",
+      "pickTitle": "Select data folder",
+      "menu": "Data folder"
+    },
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
@@ -760,7 +769,8 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "No data files found in this folder.",
+      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
       "unsureTitle": "Not sure about this one, skipped for now"
@@ -886,6 +896,18 @@
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
+      "xBasis": {
+        "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
+        "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",
+        "grid_named": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval, as a time or a condition would.",
+        "design_block": "“{{column}}” is used as the horizontal axis because it increases within each subject and restarts for the next one.",
+        "design_levels": "“{{column}}” is used as the horizontal axis because it has only a few values, each repeated, like a condition.",
+        "date": "“{{column}}” is used as the horizontal axis because it is a date.",
+        "picked_user": "“{{column}}” is used as the horizontal axis, as selected.",
+        "picked_ai": "The horizontal axis was chosen from the AI's reading of the data; it can be changed under “X axis”."
+      },
+      "yDefault_one": "There is {{count}} numeric column; it is drawn.",
+      "yDefault_other": "There are {{count}} numeric columns; the first {{shown}} are drawn. The other columns can be added under “Y axis”.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
@@ -1058,7 +1080,7 @@
   "changePlan": {
     "sourceDiffers": { "title": "Figure file differs from script output", "titleHint": "The saved figure file and what the script draws now are not the same picture", "file": "Figure file", "script": "Script output", "useScript": "Edit from script output", "useScriptShare": "Send script output", "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again", "recheck": "I’ve run the script — check again", "recheckTitle": "Run the script again to update the figure file, then compare" },
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },
-    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again.", "layoutGrid": "The figures were arranged in a {{rows}} × {{cols}} grid.", "layoutMain": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells.", "layoutMainSide": { "left": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the left.", "top": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the top.", "right": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the right.", "bottom": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the bottom." } },
+    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again.", "outcome": { "choices": "Please choose one of the arrangements below; the figures will be arranged as selected once you confirm.", "edit": "This request was handled as a change to the figure content; the layout remains unchanged.", "notLicensed": "Arranging requires {{pro}}; only layout suggestions are provided this time.", "busy": "Another arrangement is currently in progress. Please try again shortly.", "failed": "The arrangement could not be completed. Please try again later.", "unchanged": "Arrangement complete; the position and size of each figure are unchanged." }, "layoutGrid": "The figures were arranged in a {{rows}} × {{cols}} grid.", "layoutMain": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells.", "layoutMainSide": { "left": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the left.", "top": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the top.", "right": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the right.", "bottom": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the bottom." } },
     "vector": {
       "kind": { "text": "Text", "arrow": "Arrow", "shape": "Shape", "path": "Path", "object": "Object" },
       "named": "{{kind}} “{{name}}”",
@@ -1162,6 +1184,7 @@
       "summaryAssistantOther": "Changed {{places}}; the rest couldn't be changed directly",
       "appliedAssistant": "Applied · changed {{places}}",
       "emptyAssistant": "This can't be done directly in the figure, so nothing changed",
+      "emptyVector": "No content could be generated for the canvas, and the canvas remains unchanged. Please add more detail and try again.",
       "handoff": "This one needs the script, so it's going to the Agent.",
       "runScriptRest": "edit the script for the rest ›",
       "restJoin": ", ",
@@ -1341,6 +1364,7 @@
       "log_limit_declined": "Log axis limit left as it was; this one wasn't changed",
       "vector": {
         "bad_op": "This one wasn’t written correctly, so nothing changed",
+        "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object, so nothing changed",
         "not_vector": "That isn’t an object that can be edited here, so nothing changed",
         "bad_field": "This kind of object doesn’t have that setting, so nothing changed",

@@ -797,10 +797,14 @@ def test_tool_errors_never_read_the_machine_code_out_loud(tmp_path, monkeypatch)
     outside.mkdir()
 
     seen = []
-    res = _call("tavotto_open_figure", {"project_path": str(inside)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(inside), "profile_id": "lab-publication-v1"}
+    )
     seen.append((res, "no_workspace_root", True))
     monkeypatch.setenv(bridge.ROOTS_ENV, str(inside))
-    res = _call("tavotto_open_figure", {"project_path": str(outside)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(outside), "profile_id": "lab-publication-v1"}
+    )
     seen.append((res, "path_out_of_scope", True))
     # 没有 recovery 的普通失败也不许把 code 念出来
     res = _call("tavotto_apply_overrides", {"session_id": "nope", "patches": []})
@@ -922,6 +926,46 @@ def test_a_host_marked_auto_review_is_not_the_user_even_when_slow(tmp_path, monk
         ],
     )
     assert payload["code"] == "workspace_confirmation_declined"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [{"approve": False}, {}, None, {"approve": "true"}],
+)
+def test_accepting_without_ticking_the_box_says_to_tick_it_and_a_refusal_does_not(
+    tmp_path, monkeypatch, content
+):
+    """issue #959：点了「确认」却没勾选复选框 ≠ 拒绝。
+
+    两条路都 fail-closed、都不授权；但只有前者的 recovery 该告诉用户「先勾选再确认」，
+    真拒绝（decline）绝不能被说成「没勾选」。
+    """
+    _answer_after(monkeypatch, A_PERSON_READING_THE_PROMPT_S)
+    monkeypatch.delenv(bridge.ROOTS_ENV, raising=False)
+    for name in bridge.WORKSPACE_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(PLUGIN / "mcp")
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    result = {"action": "accept"} if content is None else {"action": "accept", "content": content}
+    unchecked = _open_over_stdio(
+        {"elicitation": {}},
+        str(inside),
+        [{"jsonrpc": "2.0", "id": "tavotto-elicitation-1", "result": result}],
+    )
+    declined = _open_over_stdio(
+        {"elicitation": {}},
+        str(inside),
+        [{"jsonrpc": "2.0", "id": "tavotto-elicitation-1", "result": {"action": "decline"}}],
+    )
+    assert unchecked["code"] == "workspace_confirmation_unchecked"
+    assert unchecked["disposition"] == "ask_user_again"
+    assert "先勾选" in unchecked["recovery"]
+    assert "不要自动重试" in unchecked["recovery"]
+    assert unchecked["workspace_confirmation"]["state"] == "unchecked"
+    assert declined["code"] == "workspace_confirmation_declined"
+    assert "勾选" not in declined["recovery"]
+    assert "勾选" not in declined["error"]
 
 
 def test_a_host_that_never_answers_the_prompt_is_not_a_user_refusal(tmp_path, monkeypatch):
@@ -1098,10 +1142,27 @@ def test_open_refuses_out_of_scope(project, fake_pool):
     assert res["isError"] and _body(res)["code"] == "path_out_of_scope"
 
 
+def test_open_without_a_profile_checks_against_readability(project, fake_pool):
+    """没给 `profile_id` / `journal_id`：会话按检查依据 `readability-v1`（通用可读性）体检（ADR 0029 §6e，MCP 与画布同一口径）；
+    要课题组的严格版式必须点名 `profile_id: lab-publication-v1`，点名后行为与此前相同。"""
+    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    assert opened["profile"]["profile_id"] == "readability-v1"
+    assert opened["profile"]["label"] == "通用可读性"
+    strict = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1", "stem": "Fig1"},
+        )
+    )
+    assert strict["profile"]["profile_id"] == "lab-publication-v1"
+
+
 # ------------------------------ 会话生命周期 ---------------------------------
 def test_open_apply_preflight_export_close_without_any_ui(project, fake_pool, tmp_path):
     """**没有 UI 的 host 里这条链必须完整**——这就是 fallback 的验收。"""
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     assert not res.get("isError"), _body(res)
     opened = _body(res)
     sid = opened["session_id"]
@@ -1156,11 +1217,21 @@ def test_open_apply_preflight_export_close_without_any_ui(project, fake_pool, tm
 
 def test_closing_a_session_with_unexported_changes_says_they_are_gone(project, fake_pool, tmp_path):
     """改过没导出就关：照关（不卡住），结果与文字都要说修改已存为草稿、用户文件没变。"""
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     plain = _body(_call("tavotto_close_session", {"session_id": sid}))
     assert plain["closed"] is True and "unexported_changes" not in plain  # 没改过不提醒
 
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     first = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 9.0}]
     _call("tavotto_apply_overrides", {"session_id": sid, "patches": first})
     out_dir = tmp_path / "out"
@@ -1188,7 +1259,12 @@ def test_closing_a_session_with_unexported_changes_says_they_are_gone(project, f
 
 def test_closing_after_a_process_switch_still_reports_unexported_changes(project, fake_pool):
     """进程换过、会话只在落盘记录里时关：照样要说修改丢了（Codex #1903 P2）。"""
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 9.0}]
     _call("tavotto_apply_overrides", {"session_id": sid, "patches": patches})
     bridge.sessions().pop(sid)  # 模拟 server 换了进程：内存里没有，只剩记录
@@ -1217,7 +1293,12 @@ def test_unknown_session_says_which_ones_exist(project, fake_pool):
 
 
 def test_patches_are_a_full_list_and_dirty_entries_are_reported(project, fake_pool):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     patches = [
         {"gid": "axes_0.xticks", "prop": "fontsize", "value": 9.0},
         {"gid": "", "prop": "x", "value": 1},  # 坏 gid
@@ -1233,7 +1314,12 @@ def test_patches_are_a_full_list_and_dirty_entries_are_reported(project, fake_po
 def test_patch_hash_is_the_canonical_one(project, fake_pool):
     from tavotto.engine import patchspec
 
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     a = [{"gid": "g2", "prop": "p", "value": 1}, {"gid": "g1", "prop": "p", "value": 2}]
     b = [{"gid": "g1", "prop": "p", "value": 2}, {"gid": "g2", "prop": "p", "value": 1}]
     ha = _body(_call("tavotto_apply_overrides", {"session_id": sid, "patches": a}))["patch_hash"]
@@ -1246,7 +1332,12 @@ def test_export_defaults_to_the_project_export_dir(project, fake_pool, monkeypat
     """与画布导出同一条规则（engine/config.project_export_dir），不另写一份。"""
     from tavotto.engine import config as engine_config
 
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     _call("tavotto_apply_overrides", {"session_id": sid, "patches": []})
     done = _body(
         _call("tavotto_export", {"session_id": sid, "formats": ["pdf"], "explicit_confirm": True})
@@ -1258,7 +1349,12 @@ def test_export_defaults_to_the_project_export_dir(project, fake_pool, monkeypat
 def test_export_writes_a_proof_report(project, fake_pool, tmp_path):
     from tavotto.engine.brand import PROOF_KIND
 
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     _call(
         "tavotto_apply_overrides",
         {
@@ -1289,7 +1385,12 @@ def test_export_writes_a_proof_report(project, fake_pool, tmp_path):
 
 
 def test_journal_override_reaches_preflight(project, fake_pool):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     base = _body(_call("tavotto_preflight", {"session_id": sid}))
     assert not any(i["id"] == "page-width" for i in base["errors"])
     tight = _body(
@@ -1303,7 +1404,12 @@ def test_journal_override_reaches_preflight(project, fake_pool):
 
 
 def test_bad_format_and_dpi_are_refused(project, fake_pool):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     assert (
         _body(_call("tavotto_export", {"session_id": sid, "formats": ["docx"]}))["code"]
         == "bad_format"
@@ -1315,7 +1421,9 @@ def test_a_directory_without_a_registry_is_a_clear_error(tmp_path, monkeypatch, 
     monkeypatch.setenv(bridge.ROOTS_ENV, str(tmp_path))
     empty = tmp_path / "empty"
     empty.mkdir()
-    res = _call("tavotto_open_figure", {"project_path": str(empty)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(empty), "profile_id": "lab-publication-v1"}
+    )
     assert res["isError"]
     assert _body(res)["code"] in ("no_registry", "no_figure")
 
@@ -1329,9 +1437,16 @@ def test_session_eviction_keeps_the_lid_on(batch_project, batch_pool, monkeypatc
     batch_pool()
     monkeypatch.setattr(bridge, "MAX_SESSIONS", 2)
     ids = [
-        _body(_call("tavotto_open_figure", {"project_path": str(batch_project), "stem": stem}))[
-            "session_id"
-        ]
+        _body(
+            _call(
+                "tavotto_open_figure",
+                {
+                    "project_path": str(batch_project),
+                    "stem": stem,
+                    "profile_id": "lab-publication-v1",
+                },
+            )
+        )["session_id"]
         for stem in BATCH_STEMS
     ]
     assert len(set(ids)) == 4
@@ -1344,10 +1459,20 @@ def test_eviction_says_out_loud_who_it_dropped(batch_project, batch_pool, monkey
     batch_pool()
     monkeypatch.setattr(bridge, "MAX_SESSIONS", 2)
     first = _body(
-        _call("tavotto_open_figure", {"project_path": str(batch_project), "stem": BATCH_STEMS[0]})
+        _call(
+            "tavotto_open_figure",
+            {
+                "project_path": str(batch_project),
+                "stem": BATCH_STEMS[0],
+                "profile_id": "lab-publication-v1",
+            },
+        )
     )["session_id"]
     for stem in BATCH_STEMS[1:3]:
-        res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stem": stem})
+        res = _call(
+            "tavotto_open_figure",
+            {"project_path": str(batch_project), "stem": stem, "profile_id": "lab-publication-v1"},
+        )
     body, text = _body(res), res["content"][0]["text"]
     assert body["evicted_sessions"] == [first]
     assert first in text and "挤掉" in text
@@ -1357,7 +1482,11 @@ def test_eviction_says_out_loud_who_it_dropped(batch_project, batch_pool, monkey
 def test_reopening_the_same_figure_reuses_its_session(batch_project, batch_pool):
     """同一张图不开第二个会话——多占一格的代价是别人被挤掉。"""
     batch_pool()
-    args = {"project_path": str(batch_project), "stem": BATCH_STEMS[0]}
+    args = {
+        "project_path": str(batch_project),
+        "stem": BATCH_STEMS[0],
+        "profile_id": "lab-publication-v1",
+    }
     first = _body(_call("tavotto_open_figure", args))
     again = _call("tavotto_open_figure", args)
     body = _body(again)
@@ -1372,7 +1501,11 @@ def test_reopening_the_same_figure_reuses_its_session(batch_project, batch_pool)
 def test_an_edited_figure_is_reopened_as_a_new_session(batch_project, batch_pool):
     """改过的会话不许沿用：画布 seed 的是 overrides=[]，账本会与引擎对不上。"""
     batch_pool()
-    args = {"project_path": str(batch_project), "stem": BATCH_STEMS[0]}
+    args = {
+        "project_path": str(batch_project),
+        "stem": BATCH_STEMS[0],
+        "profile_id": "lab-publication-v1",
+    }
     first = _body(_call("tavotto_open_figure", args))["session_id"]
     _call(
         "tavotto_apply_overrides",
@@ -1399,7 +1532,14 @@ def test_opening_one_for_the_canvas_after_a_full_batch_keeps_the_batch(
     batch_pool()
     monkeypatch.setattr(bridge, "MAX_SESSIONS", 4)
     batch = _body(
-        _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+        _call(
+            "tavotto_open_figure",
+            {
+                "project_path": str(batch_project),
+                "stems": BATCH_STEMS,
+                "profile_id": "lab-publication-v1",
+            },
+        )
     )
     assert batch["counts"]["opened"] == 4
     before = dict(bridge.sessions())
@@ -1569,7 +1709,9 @@ def test_missing_widget_is_said_out_loud_on_open(project, fake_pool, monkeypatch
     """产物缺失时 open 照常干活，但**必须把「这次没有画布、为什么」说出口**
     ——不说的话用户看到的是「说好的画布呢」，零线索（C5 假成功修复）。"""
     monkeypatch.setattr(widget, "available", lambda: False)
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert body["ok"] is True  # 工具本身没坏
     assert body["canvas_ui"]["available"] is False
@@ -1648,7 +1790,9 @@ def test_deleted_plugin_cwd_is_a_structured_missing_root(monkeypatch, tmp_path):
     assert not health.get("isError")
     assert _body(health)["roots"] == []
 
-    opened = _call("tavotto_open_figure", {"project_path": str(tmp_path)})
+    opened = _call(
+        "tavotto_open_figure", {"project_path": str(tmp_path), "profile_id": "lab-publication-v1"}
+    )
     assert opened["isError"] is True
     assert _body(opened)["code"] == "no_workspace_root"
 
@@ -1685,7 +1829,12 @@ def test_protocol_root_survives_a_deleted_plugin_cwd(monkeypatch, tmp_path):
 def test_open_session_is_revoked_when_host_switches_workspace(
     project, fake_pool, monkeypatch, tmp_path
 ):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     sid = opened["session_id"]
     other = tmp_path / "other-workspace"
     other.mkdir()
@@ -1703,7 +1852,12 @@ def test_open_session_is_revoked_when_project_retargets_outside_workspace(
     project, fake_pool, tmp_path, tmp_path_factory
 ):
     """会话不能在项目目录被换成越界 symlink 后继续复用旧的词法路径。"""
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     sid = opened["session_id"]
     worker_calls = len(fake_pool.calls)
 
@@ -1726,7 +1880,12 @@ def test_session_project_is_recanonicalized_before_worker_access(
     project, fake_pool, monkeypatch, tmp_path_factory
 ):
     """Windows 无 symlink 权限时也要确定会话检查真的重新解析当前目标。"""
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     sid = opened["session_id"]
     worker_calls = len(fake_pool.calls)
     stored_project = os.path.normcase(os.path.normpath(opened["project"]))
@@ -2270,7 +2429,12 @@ def test_refresh_tool_schema_and_description():
 
 def test_refresh_via_the_authorized_session(project, fake_pool):
     """(2) 项目来自会话，不来自模型的文本。"""
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     res = _refresh(session_id=sid)
     assert not res.get("isError"), res
     body = _body(res)
@@ -2435,8 +2599,17 @@ def test_refresh_is_ambiguous_with_two_projects_and_isolated_with_a_session(
 ):
     """(11) 两个项目都开着会话：不传就拒；传 session_id 只刷那一个。"""
     other = _second_project(tmp_path, "other", "Fig7")
-    sid_a = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
-    sid_b = _body(_call("tavotto_open_figure", {"project_path": str(other)}))["session_id"]
+    sid_a = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
+    sid_b = _body(
+        _call(
+            "tavotto_open_figure", {"project_path": str(other), "profile_id": "lab-publication-v1"}
+        )
+    )["session_id"]
     res = _refresh()
     assert res["isError"] and _body(res)["code"] == "ambiguous_project"
     # 错误里列的是会话 id → 项目短 id，不是路径
@@ -2552,7 +2725,14 @@ def batch_pool(monkeypatch):
 def test_one_call_opens_n_independently_editable_sessions(batch_project, batch_pool):
     """关闭条件 1：一个调用打开 N 张图、拿到 N 个可独立编辑的 session。"""
     batch_pool()
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     assert not res.get("isError"), _body(res)
     body = _body(res)
     assert body["mode"] == "batch" and body["status"] == "done"
@@ -2572,7 +2752,14 @@ def test_every_batch_session_edits_only_its_own_figure(batch_project, batch_pool
     """「保留单图编辑能力」：拿 batch 里的 session_id 改图，改的是它自己那张。"""
     worker = batch_pool()
     body = _body(
-        _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+        _call(
+            "tavotto_open_figure",
+            {
+                "project_path": str(batch_project),
+                "stems": BATCH_STEMS,
+                "profile_id": "lab-publication-v1",
+            },
+        )
     )
     third = body["opened"][2]
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 7.0}]
@@ -2593,7 +2780,14 @@ def test_every_batch_session_edits_only_its_own_figure(batch_project, batch_pool
 def test_one_broken_figure_does_not_take_down_the_batch(batch_project, batch_pool):
     """关闭条件 2 + 4：第二张失败 → 其余三张仍可用，失败那张点得出名字。"""
     worker = batch_pool(broken="XPS_C_Ti_800C")
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     assert not res.get("isError"), "一张坏了不许把整批变成一条错误"
     body = _body(res)
     assert body["status"] == "partial"
@@ -2620,7 +2814,14 @@ def test_one_broken_figure_does_not_take_down_the_batch(batch_project, batch_poo
 def test_partial_looks_like_neither_full_success_nor_full_failure(batch_project, batch_pool):
     """部分成功是独立一档：计数与 status 都摆在明处，文字里两边都点了名。"""
     batch_pool(broken="XPS_C_Ti_800C")
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     body = _body(res)
     assert body["status"] == "partial" and body["status"] not in ("done", "failed")
     counts = body["counts"]
@@ -2640,7 +2841,14 @@ def test_a_batch_where_nothing_opens_is_an_error_with_per_stem_detail(batch_proj
         raise bridge.engine_pool.WorkerError("全挂了", code="script_error")
 
     monkeypatch.setattr(bridge.engine_pool, "get", boom)
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     assert res["isError"]
     body = _body(res)
     assert body["code"] == "batch_all_failed" and body["status"] == "failed"
@@ -2688,7 +2896,14 @@ def test_batch_stops_at_the_session_budget_instead_of_evicting_its_own(
     """未尝试是第三档：预算用光时不许悄悄把自己刚开的挤掉，也不许报成失败。"""
     batch_pool()
     monkeypatch.setattr(bridge, "MAX_SESSIONS", 2)
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     body, text = _body(res), res["content"][0]["text"]
     assert body["counts"] == {"requested": 4, "opened": 2, "failed": 0, "skipped": 2}
     assert body["status"] == "partial"
@@ -2726,7 +2941,14 @@ def test_batch_preflight_is_a_summary_unless_asked(batch_project, batch_pool):
 def test_batch_reports_which_figures_block_export(batch_project, batch_pool):
     """汇总里「哪几张有阻断项」必须点名——只报一个总数，用户还是得一张张去找。"""
     batch_pool(tiny="XPS_C_Ti_900C")
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     body = _body(res)
     assert body["preflight"]["blocking_stems"] == ["XPS_C_Ti_900C"]
     assert "XPS_C_Ti_900C" in res["content"][0]["text"].split("会挡住导出: ")[1]
@@ -2763,7 +2985,14 @@ def test_batch_counts_an_unscored_figure_as_unknown_not_as_clean(batch_project, 
 def test_batch_says_out_loud_that_it_carries_no_canvas(batch_project, batch_pool):
     """静默少一块 UI 是这里最不该发生的事：批量不挂画布，就得说出口。"""
     batch_pool()
-    res = _call("tavotto_open_figure", {"project_path": str(batch_project), "stems": BATCH_STEMS})
+    res = _call(
+        "tavotto_open_figure",
+        {
+            "project_path": str(batch_project),
+            "stems": BATCH_STEMS,
+            "profile_id": "lab-publication-v1",
+        },
+    )
     assert "_meta" not in res, "批量负载挂上画布 = iframe 永远停在「等待 open」"
     canvas = _body(res)["canvas_ui"]
     assert canvas == {"available": False, "code": "batch_open", "reason": canvas["reason"]}
@@ -2871,14 +3100,18 @@ def test_serialized_bytes_counts_like_serde_json():
 def test_open_result_no_longer_duplicates_the_payload_into_meta(project, fake_pool, widget_present):
     """`_meta` 只挂资源元数据。复制一份 structuredContent 进 `_meta.widgetData` 会让结果
     体积翻倍——issue #457 那张图正是被这一半推过宿主上限的。"""
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     assert res["_meta"]["ui"]["resourceUri"] == widget.RESOURCE_URI
     assert "widgetData" not in res["_meta"]
 
 
 def test_small_open_result_is_left_exactly_as_it_was(project, fake_pool, widget_present):
     """没超预算的结果一个字段都不动：小图走的还是 08-24 验收过的那条路。"""
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert _wire_bytes(res) <= server.CANVAS_INLINE_BUDGET_BYTES
     assert "elided" not in body
@@ -2889,7 +3122,9 @@ def test_small_open_result_is_left_exactly_as_it_was(project, fake_pool, widget_
 def test_open_result_over_the_cap_elides_in_order_and_says_so(project, big_pool, widget_present):
     """超预算：先省 svg，不够再省 manifest，够了就停；预检的计数与阻断布尔永远在；
     `elided` 说清省了什么、去哪儿取；文字里也提一句。"""
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert not res.get("isError")
     assert _wire_bytes(res) <= server.CANVAS_INLINE_BUDGET_BYTES
@@ -2923,7 +3158,9 @@ def test_elision_keeps_going_into_the_preflight_lists_only_when_it_must(
         return out
 
     monkeypatch.setattr(server, "_safe_preflight", bloated)
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert _wire_bytes(res) <= server.CANVAS_INLINE_BUDGET_BYTES
     assert body["elided"]["fields"] == [
@@ -2969,7 +3206,9 @@ def test_fitted_result_records_its_final_size_and_leaves_room_for_the_note(
 ):
     """`elided` 说明与那行文字本身也占体积：逐步省时留了余量，省完再量一次记进
     `final_bytes`，而不是在「刚好卡进预算」上被说明推出去。"""
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert body["elided"]["final_bytes"] == _wire_bytes(res) <= server.CANVAS_INLINE_BUDGET_BYTES
     assert "content_truncated" not in body["elided"]
@@ -2984,7 +3223,9 @@ def test_unlisted_large_fields_fall_back_to_a_handle_only_result(
     monkeypatch.setattr(
         bridge, "_all_stems", lambda registry: [f"stem_{i:06d}" for i in range(70_000)]
     )
-    res = _call("tavotto_open_figure", {"project_path": str(project)})
+    res = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(res)
     assert not res.get("isError")
     assert _wire_bytes(res) <= server.CANVAS_INLINE_BUDGET_BYTES
@@ -3015,25 +3256,40 @@ def test_batch_and_widgetless_opens_never_enter_the_fitter(project, fake_pool, m
     assert calls == []
 
     monkeypatch.setattr(widget, "available", lambda: False)
-    single = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    single = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert single["canvas_ui"]["code"] == "widget_missing" and "elided" not in single
     assert calls == []
 
     monkeypatch.setattr(widget, "available", lambda: True)
-    _call("tavotto_open_figure", {"project_path": str(project)})
+    _call("tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"})
     assert calls == ["x"], "单图 + 有画布：正是 fitter 该管的那一次"
 
 
 def test_reusing_a_session_refreshes_its_cost_from_the_registry(project, fake_pool):
     """沿用会话时 `cost` 跟着这次读到的注册表走：画布经 session_state 拿的档位决定
     渲染看门狗是 2 分钟还是 15 分钟（Codex 评审）。"""
-    first = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    first = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert first["cost"] == "light"
     (project / "tavotto_registry.json").write_text(
         json.dumps({"scripts": {"fig1.py": {"entry": "main", "cost": "heavy", "stems": ["Fig1"]}}}),
         encoding="utf-8",
     )
-    again = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    again = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert again["reused"] is True and again["session_id"] == first["session_id"]
     assert again["cost"] == "heavy"
     state = _body(_call("tavotto_session_state", {"session_id": first["session_id"]}))
@@ -3045,7 +3301,12 @@ def test_session_state_hands_the_canvas_the_full_payload_without_rerendering(
 ):
     """画布取件那条路：manifest / svg 全量、与 open 那次渲染同一份；不碰 worker；
     预检复用会话上缓存的那份（大图的预检是十秒级，画布不该再等一次）。"""
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert "manifest" not in opened  # 前提：这张图确实被省略了
     renders_before = len(big_pool.calls)
     monkeypatch.setattr(
@@ -3072,7 +3333,12 @@ def test_session_state_after_apply_carries_the_patches_and_a_fresh_preflight(
 ):
     """apply 之后取快照：patches 是当前那组、manifest 是它们对应的那份、预检按新
     hash 重算——画布 seed 账本靠的就是这三样对得上。"""
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 7.0}]
     applied = _body(
         _call("tavotto_apply_overrides", {"session_id": opened["session_id"], "patches": patches})
@@ -3086,7 +3352,12 @@ def test_session_state_after_apply_carries_the_patches_and_a_fresh_preflight(
 
 
 def test_cached_preflight_is_invalidated_by_patch_hash_and_profile(project, fake_pool):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     session = bridge.get_session(opened["session_id"])
     assert bridge.cached_preflight(session) is not None
     session.patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 7.0}]
@@ -3102,7 +3373,12 @@ def test_rerender_drops_the_cached_preflight_even_when_the_hash_is_unchanged(
 ):
     """重开沿用会话（patches 仍为空）→ `_render` 出了一份新 manifest：键没变，结论
     也不能沿用。脚本改过、worker 重建后同一组 patches 画出来的就是另一张图。"""
-    first = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    first = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     runs: list[str] = []
     real = server._safe_preflight
 
@@ -3111,7 +3387,12 @@ def test_rerender_drops_the_cached_preflight_even_when_the_hash_is_unchanged(
         return real(session_id)
 
     monkeypatch.setattr(server, "_safe_preflight", counted)
-    again = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    again = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert again["reused"] is True and again["patch_hash"] == first["patch_hash"]
     assert runs == [first["session_id"]], "重渲染之后预检必须重算，不能吃上一次的缓存"
     # 而没有重渲染的取件仍然复用
@@ -3133,7 +3414,12 @@ def test_apply_summary_preserves_the_handle_and_current_state(
     """量本次成功 apply 的整个 UTF-8 回执；取件不能再画，也不能丢已提交的编辑。"""
     worker = request.getfixturevalue(pool_fixture)
     monkeypatch.setattr(widget, "available", lambda: ui)
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 11}]
     res = _call(
         "tavotto_apply_overrides",
@@ -3172,7 +3458,12 @@ def test_apply_summary_preserves_the_handle_and_current_state(
 @pytest.mark.parametrize("summary_args", [{}, {"summary": False}])
 def test_legacy_app_apply_keeps_its_full_response(project, big_pool, widget_present, summary_args):
     """旧画布不传新参数：manifest 与 SVG 必须仍与本次 apply 原子返回，不能另跳取件。"""
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     res = _call(
         "tavotto_apply_overrides",
         {"session_id": opened["session_id"], "patches": [], **summary_args},
@@ -3219,7 +3510,12 @@ def test_apply_summary_bounds_real_missing_widget_reason_and_keeps_legacy_full(
     monkeypatch.setenv(widget.WIDGET_ENV, "/tmp/" + fragment)
     assert widget.available() is False
     reason = widget.missing_reason()
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     res = _call("tavotto_apply_overrides", {"session_id": sid, "patches": [], "summary": True})
     body = _body(res)
     size = _wire_bytes(res)
@@ -3255,7 +3551,12 @@ def test_apply_summary_bounds_real_missing_widget_reason_and_keeps_legacy_full(
 def test_apply_summary_bounds_the_envelope_and_keeps_diagnostics_on_demand(
     project, fake_pool, widget_present, monkeypatch
 ):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     original = fake_pool.override
     warnings = ['警告\n"' * 100_000]
 
@@ -3292,7 +3593,12 @@ def test_apply_summary_bounds_the_envelope_and_keeps_diagnostics_on_demand(
 
 
 def test_apply_summary_caps_extra_resident_diagnostics_and_replaces_them(project, fake_pool):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     sid = opened["session_id"]
     body = _body(
         _call(
@@ -3323,7 +3629,12 @@ def test_apply_summary_caps_extra_resident_diagnostics_and_replaces_them(project
 def test_apply_summary_diagnostics_are_released_with_the_session(
     project, fake_pool, monkeypatch, tmp_path, release
 ):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     _call("tavotto_apply_overrides", {"session_id": sid, "patches": [], "summary": True})
     session = bridge.get_session(sid)
     assert session.apply_receipt is not None
@@ -3352,7 +3663,12 @@ def test_apply_summary_diagnostics_are_released_with_the_session(
 
 @pytest.mark.parametrize("invalid", [None, "true", 0, 1, [], {}])
 def test_bad_summary_option_is_rejected_before_editing(project, fake_pool, invalid):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     count = len(fake_pool.calls)
     with pytest.raises(rpc.RpcError) as exc:
         _call(
@@ -3366,7 +3682,12 @@ def test_bad_summary_option_is_rejected_before_editing(project, fake_pool, inval
 def test_apply_summary_tracks_repeated_edits_and_does_not_mask_failure(
     project, fake_pool, monkeypatch
 ):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     args = {"session_id": opened["session_id"], "summary": True}
     first = _body(_call("tavotto_apply_overrides", {**args, "patches": []}))
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 12}]
@@ -3393,7 +3714,12 @@ def test_apply_summary_contract_and_unknown_session_errors_stay_structured(proje
         "tavotto_apply_overrides", {"session_id": "missing", "patches": [], "summary": True}
     )
     assert missing["isError"] is True and _body(missing)["code"] == "unknown_session"
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     session = bridge.get_session(opened["session_id"])
     session.contract = {"contract_id": "test", "allowed": [], "allowed_adjust": []}
     count = len(fake_pool.calls)
@@ -3417,7 +3743,12 @@ def test_apply_summary_contract_and_unknown_session_errors_stay_structured(proje
 def test_apply_summary_bounds_worker_errors_without_changing_state_or_legacy(
     project, fake_pool, monkeypatch, diagnostic, legacy_args
 ):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     patches = [{"gid": "axes_0.xticks", "prop": "fontsize", "value": 12}]
     _call("tavotto_apply_overrides", {"session_id": sid, "patches": patches, "summary": True})
     before = _body(_call("tavotto_session_state", {"session_id": sid}))
@@ -3463,7 +3794,12 @@ def test_apply_summary_bounds_worker_errors_without_changing_state_or_legacy(
 
 
 def test_apply_summary_bounds_contract_errors_without_releasing_the_contract(project, fake_pool):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     session = bridge.get_session(sid)
     keys = [[f"text_{i}", "fontsize"] for i in range(6000)]
     contract = {"contract_id": "test", "allowed": keys, "allowed_adjust": keys}
@@ -3579,7 +3915,12 @@ def test_summary_option_is_declared_without_changing_legacy_defaults():
 
 
 def test_apply_summary_preserves_authorized_contract_release(project, fake_pool):
-    sid = _body(_call("tavotto_open_figure", {"project_path": str(project)}))["session_id"]
+    sid = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )["session_id"]
     session = bridge.get_session(sid)
     session.contract = {"contract_id": "contract", "allowed": [], "allowed_adjust": []}
     session.normalized = {"patch_hash": session.patch_hash()}
@@ -3600,7 +3941,12 @@ def test_apply_summary_preserves_authorized_contract_release(project, fake_pool)
 def test_summary_keeps_raster_payloads_available_as_an_atomic_pair(
     project, fake_pool, widget_present, monkeypatch, summary_args
 ):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     original = fake_pool.override
     png = "iVBORw0KGgo=" * 120_000
     manifest = {"stem": "Fig1", "size_mm": [80, 60], "elements": []}
@@ -3636,14 +3982,24 @@ def test_summary_keeps_raster_payloads_available_as_an_atomic_pair(
 
 
 def test_new_render_invalidates_the_previous_apply_receipt(project, fake_pool):
-    opened = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    opened = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     _call(
         "tavotto_apply_overrides",
         {"session_id": opened["session_id"], "patches": [], "summary": True},
     )
     before = _body(_call("tavotto_session_state", {"session_id": opened["session_id"]}))
     assert before["last_apply"]["render_revision"] == before["render_revision"]
-    again = _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    again = _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert again["reused"] is True and again["render_revision"] > before["render_revision"]
     assert "last_apply" not in _body(
         _call("tavotto_session_state", {"session_id": opened["session_id"]})
@@ -3666,7 +4022,9 @@ def test_open_carries_the_missing_input_offer_and_points_back_to_tavotto(project
         raise err
 
     monkeypatch.setattr(bridge.engine_pool, "get", fail)
-    result = _call("tavotto_open_figure", {"project_path": str(project)})
+    result = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     assert result["isError"] is True
     body = _body(result)
     assert body["code"] == "missing_input"
@@ -3691,7 +4049,9 @@ def test_a_probe_or_native_miss_points_to_the_confirmed_rewrite_in_tavotto(proje
         raise err
 
     monkeypatch.setattr(bridge.engine_pool, "get", fail)
-    result = _call("tavotto_open_figure", {"project_path": str(project)})
+    result = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(result)
     assert body["missing_input"] == offer
     assert "勾选确认后才改写脚本" in body["recovery"] and "不要自己改用户的脚本" in body["recovery"]
@@ -3755,7 +4115,9 @@ def test_open_projects_the_workdir_confirmation_and_says_how_to_answer(project, 
         raise err
 
     monkeypatch.setattr(bridge.engine_pool, "get", gate)
-    result = _call("tavotto_open_figure", {"project_path": str(project)})
+    result = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     assert result["isError"] is True
     body = _body(result)
     assert body["code"] == workdir.ERROR_CONFIRMATION_REQUIRED
@@ -3790,7 +4152,12 @@ def test_open_with_workdir_records_the_decision_and_restarts_sessions(
     }
     assert closed == [str(project)]  # 模式变了：旧会话关掉（cwd 是 spawn 时定的）
     # 再开一次不带 workdir：决定记住了，同一模式，不再关会话
-    _body(_call("tavotto_open_figure", {"project_path": str(project)}))
+    _body(
+        _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
+    )
     assert closed == [str(project)]
     # 选「继续沙盒」也是决定：模式没变，但 decided 为真，且没有授权
     bridge.sessions().clear()
@@ -3845,7 +4212,9 @@ def test_an_unusable_explicit_interpreter_is_projected_with_its_reason(project, 
         raise err
 
     monkeypatch.setattr(bridge.engine_pool, "get", broken)
-    result = _call("tavotto_open_figure", {"project_path": str(project)})
+    result = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     body = _body(result)
     assert body["code"] == bridge.engine_pool.EXPLICIT_UNUSABLE_CODE
     assert body["explicit"] == {"source": "configured", "reason": "no_matplotlib"}
@@ -3894,7 +4263,9 @@ def test_open_projects_the_dependency_preparation_and_says_how_to_answer(project
         raise err
 
     monkeypatch.setattr(bridge.engine_pool, "get", gate)
-    result = _call("tavotto_open_figure", {"project_path": str(project)})
+    result = _call(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     assert result["isError"] is True
     body = _body(result)
     assert body["code"] == deprepair.ERROR_PREPARATION_REQUIRED
@@ -3931,7 +4302,10 @@ def test_open_on_a_clean_machine_says_the_download_out_loud(project, monkeypatch
             raise err
 
         monkeypatch.setattr(bridge.engine_pool, "get", gate)
-        result = _call("tavotto_open_figure", {"project_path": str(project)})
+        result = _call(
+            "tavotto_open_figure",
+            {"project_path": str(project), "profile_id": "lab-publication-v1"},
+        )
         assert result["isError"] is True
         assert _body(result)["dependency_preparation"] == payload
         return result["content"][0]["text"]

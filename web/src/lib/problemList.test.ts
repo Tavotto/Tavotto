@@ -4,8 +4,6 @@
 import { describe, expect, it } from 'vitest'
 import { msg } from '@/i18n'
 import {
-  bucketsByCategory,
-  bucketsByFigure,
   cursorFor,
   cursorView,
   drillIssues,
@@ -16,8 +14,12 @@ import {
   flattenGroups,
   groupIssues,
   issuesInScope,
-  isSplit,
+  itemKeyOf,
+  itemsOf,
   problemContextKey,
+  splitByTier,
+  tierOf,
+  tierOfItemKey,
   WHOLE,
 } from './problemList'
 import type { SubplotPart } from './subplotParts'
@@ -180,68 +182,69 @@ const PA = part('axes_0', 0, '(a)')
 const PB = part('axes_2', 1, '(b)')
 // p1 是一张组图：两条在 (b)、一条在 (a)、一条整图级（位图分辨率这类，不落在任何子图里）
 const G1 = inPart(issue('g1', 'font-too-small', 'warn', 'p1', 'axes_2.t0'), PB)
-const G2 = inPart(issue('g2', 'font-below-absolute-floor', 'error', 'p1', 'axes_2.t1'), PB)
 const G3 = inPart(issue('g3', 'line-width-off-preset', 'warn', 'p1', 'axes_0'), PA)
 const G4 = issue('g4', 'raster-dpi', 'warn', 'p1')
 const NV = issue('nv', 'panel-text-not-verifiable', 'not_verifiable', 'p3')
 
-describe('卡片：按图', () => {
-  it('一张图一桶（文档顺序），组图按子图再分：整图级在前、子图按阅读顺序；无法核验不进卡片', () => {
-    const figs = bucketsByFigure([G1, G3, A3, G2, G4, PAGE, NV])
-    expect(figs.map((f) => f.key)).toEqual(['p1', 'p2', 'page:c1'])
-    const [p1, p2, page] = figs
-    expect(isSplit(p1)).toBe(true)
-    expect(p1.parts.map((p) => p.key)).toEqual([WHOLE, 'axes_0', 'axes_2'])
-    expect(p1.parts.map((p) => p.issues.map((i) => i.issueId))).toEqual([['g4'], ['g3'], ['g1', 'g2']])
-    expect(p1.parts[2].severity).toBe('error')
-    expect(isSplit(p2)).toBe(false)
-    expect(page.objectId).toBeNull()
+describe('分级（检查面板第 1 期）', () => {
+  it('error → 需要处理；warn + suggestion → 建议；not_verifiable → 无法自动检查', () => {
+    expect(tierOf(B1)).toBe('needs')
+    expect(tierOf(A1)).toBe('suggest')
+    expect(tierOf(SUGG)).toBe('suggest')
+    expect(tierOf(NV)).toBe('unverifiable')
+    const t = splitByTier([A1, B1, SUGG, NV, PAGE])
+    expect(t.needs.map((i) => i.issueId)).toEqual(['b1'])
+    expect(t.suggest.map((i) => i.issueId)).toEqual(['a1', 's1', 'pg'])
+    expect(t.unverifiable.map((i) => i.issueId)).toEqual(['nv'])
   })
 
-  it('只有一个子图有问题也拆：「子图 (c)」比笼统的整图卡说得多', () => {
-    const [f] = bucketsByFigure([G1])
-    expect(isSplit(f)).toBe(true)
-    expect(drillOf(G1, 'figure', [f])).toEqual({ kind: 'part', figure: 'p1', key: 'axes_2' })
-  })
-
-  it('卡片里装的 = 点进去列出来的：同一个 drillIssues', () => {
-    const all = [G1, G2, G3, G4, A3, NV]
-    expect(drillIssues(all, { kind: 'part', figure: 'p1', key: 'axes_2' }).map((i) => i.issueId)).toEqual([
-      'g1',
-      'g2',
-    ])
-    expect(drillIssues(all, { kind: 'part', figure: 'p1', key: WHOLE }).map((i) => i.issueId)).toEqual(['g4'])
-    expect(drillIssues(all, { kind: 'figure', key: 'p1' })).toHaveLength(4)
-    expect(drillIssues(all, { kind: 'unverifiable' }).map((i) => i.issueId)).toEqual(['nv'])
+  it('「建议」「无法自动检查」各是一块（tier:*），它的清单就是该档的全部问题', () => {
+    const all = [A1, B1, SUGG, NV, G1]
+    expect(drillIssues(all, { kind: 'tier', key: 'suggest' }).map((i) => i.issueId)).toEqual(['a1', 's1', 'g1'])
+    expect(drillIssues(all, { kind: 'tier', key: 'unverifiable' }).map((i) => i.issueId)).toEqual(['nv'])
+    expect(drillKey({ kind: 'tier', key: 'suggest' })).toBe('tier:suggest')
   })
 })
 
-describe('卡片：按类别', () => {
-  it('类别来自规则目录；阻断在前，同级项数多的在前', () => {
-    const cats = bucketsByCategory([G1, G3, G4, A1, A2, NV])
-    // 文字：g1 a1 a2（warn ×3）；线条：g3；文件：g4（raster-dpi）
-    expect(cats.map((c) => [c.key, c.issues.length])).toEqual([
-      ['text', 3],
-      ['lines', 1],
-      ['file', 1],
+/** 夹具里 warn 的那些按 error 用 */
+const asError = (i: ValidationIssue): ValidationIssue => ({ ...i, severity: 'error' })
+
+describe('条目行（一行 = 一条规则在一张图 / 一个子图上的问题组）', () => {
+  it('按图：图按首次出现，图内整图级在前、子图按阅读顺序；页面级问题单独一行', () => {
+    const items = itemsOf([G1, G3, A3, G4, PAGE], 'figure')
+    expect(items.map((it) => [it.ruleCode, it.objectId, it.part?.key ?? WHOLE])).toEqual([
+      ['raster-dpi', 'p1', WHOLE],
+      ['line-width-off-preset', 'p1', 'axes_0'],
+      ['font-too-small', 'p1', 'axes_2'],
+      ['font-too-small', 'p2', WHOLE],
+      ['page-width', null, WHOLE],
     ])
-    expect(bucketsByCategory([G1, G2])[0].severity).toBe('error')
-    expect(drillOf(G3, 'category', [])).toEqual({ kind: 'category', key: 'lines' })
   })
 
-  it('目录里没有的规则落「其他」，不按名字猜', () => {
+  it('同一规则同一张图同一子图的多条问题合成一行，行里保持原顺序', () => {
+    const [it, ...rest] = itemsOf([G1, { ...G1, issueId: 'g1b' }], 'figure')
+    expect(rest).toEqual([])
+    expect(it.issues.map((i) => i.issueId)).toEqual(['g1', 'g1b'])
+    expect(it.key).toBe('suggest|font-too-small|p1|axes_2')
+  })
+
+  it('不同分级不会并进同一行（键以分级打头）', () => {
+    const items = itemsOf([G1, asError(G1)], 'figure')
+    expect(items.map((it) => it.tier).sort()).toEqual(['needs', 'suggest'])
+    for (const it of items) expect(tierOfItemKey(it.key)).toBe(it.tier)
+  })
+
+  it('按类别：阻断在前、同级项数多的在前；目录里没有的规则落「其他」', () => {
     const odd = issue('z', 'font-something-new', 'warn', 'p1')
-    expect(bucketsByCategory([odd]).map((c) => c.key)).toEqual(['other'])
+    const items = itemsOf([odd, G3, G1, A1, A2], 'category')
+    expect(items.map((it) => it.category)).toEqual(['text', 'text', 'lines', 'other'])
+    // 文字类里整图级的（a1 a2）一行、axes_2 子图的（g1）一行，次序照首次出现
+    expect(items.slice(0, 2).map((it) => it.issues.map((i) => i.issueId))).toEqual([['g1'], ['a1', 'a2']])
   })
-})
 
-describe('卡片的机器标识', () => {
-  it('drillKeysOf 覆盖这条问题可能在的每一张卡片，其中就有 drillOf 给的那张', () => {
-    const figs = bucketsByFigure([G1, A3])
-    for (const i of [G1, A3, NV]) {
-      for (const view of ['figure', 'category'] as const) {
-        expect(drillKeysOf(i)).toContain(drillKey(drillOf(i, view, figs)))
-      }
-    }
+  it('定位 / 游标走到一条问题时点名它所在的那一行：drillOf = item:<键>', () => {
+    expect(drillOf(G1)).toEqual({ kind: 'item', key: itemKeyOf(G1) })
+    expect(drillKeysOf(G1)).toEqual([`item:${itemKeyOf(G1)}`])
+    expect(drillIssues([G1, G3], drillOf(G1)).map((i) => i.issueId)).toEqual(['g1'])
   })
 })

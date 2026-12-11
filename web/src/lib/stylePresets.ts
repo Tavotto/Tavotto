@@ -359,7 +359,7 @@ export function extractPalette(manifest: Manifest): string[] {
   const colors: string[] = []
   for (const el of manifest.elements) {
     const prop = PALETTE_PROP[el.role]
-    if (!prop) continue
+    if (!prop || el.palette_series === false) continue
     const f = el.editable.find((x) => x.prop === (el.role === 'line' ? 'color' : 'facecolor'))
     // 引擎报 `none` 的是「没有颜色」（#427），不是一种配色
     if (typeof f?.value === 'string' && f.value !== 'none' && !colors.includes(f.value)) {
@@ -454,6 +454,8 @@ export function planStyle(
         const prop = PALETTE_PROP[el.role]
         if (!prop) continue
         if (!el.editable.some((f) => f.prop === prop)) continue
+        // 装饰线不是系列，不占循环里的颜色（ADR 0210 修订 2026-12-09）；字段缺席 = 系列
+        if (el.palette_series === false) continue
         patches.push({ gid: el.gid, prop, value: preset.palette[i % preset.palette.length] })
         i += 1
       }

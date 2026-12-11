@@ -246,6 +246,41 @@ describe('building：文件级的构建提示不写进变体条目', () => {
   })
 })
 
+describe('building：SSE 终局事件丢了也不会一直挂着「首次构建中」', () => {
+  const ok = () => ({ rev: 1, manifest: manifest('Fig1'), warnings: [], preview: { mode: 'vector' } })
+
+  it('渲染响应回来、没有 render.done：响应落定时撤掉文件级 building', async () => {
+    const store = useRenderStore.getState()
+    // render.started（cold）到了，render.done 没到（事件流被缓冲 / 断线 / 队列满）
+    store.noteBuilding('Fig1.pdf', { cold: true, cost: '' })
+    engineRender.mockResolvedValue(ok())
+    await store.render('Fig1.pdf', [])
+    expect(useRenderStore.getState().building['Fig1.pdf']).toBeUndefined()
+  })
+
+  it('渲染失败、没有 render.failed：同样撤掉', async () => {
+    const store = useRenderStore.getState()
+    store.noteBuilding('Fig1.pdf', { cold: true, cost: '' })
+    engineRender.mockRejectedValue(new Error('boom'))
+    await store.render('Fig1.pdf', [])
+    expect(useRenderStore.getState().building['Fig1.pdf']).toBeUndefined()
+  })
+
+  it('同一文件另一个变体还在渲染：先落定的那个不撤（文件级提示仍有人在等）', async () => {
+    const store = useRenderStore.getState()
+    let release: (v: unknown) => void = () => {}
+    engineRender.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    engineRender.mockResolvedValueOnce(ok())
+    const slow = store.render('Fig1.pdf', [{ gid: 'a', prop: 'x', value: 1 }] as never)
+    store.noteBuilding('Fig1.pdf', { cold: true, cost: '' })
+    await store.render('Fig1.pdf', [])
+    expect(useRenderStore.getState().building['Fig1.pdf']).toBeDefined()
+    release(ok())
+    await slow
+    expect(useRenderStore.getState().building['Fig1.pdf']).toBeUndefined()
+  })
+})
+
 describe('首开确认（U03）：失败路径把后端的「需要输入」交给 envStore，但只交给发请求时那个项目', () => {
   const confirmation = () => ({
     kind: 'workdir' as const,

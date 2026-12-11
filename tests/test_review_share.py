@@ -701,6 +701,82 @@ def test_poll_is_throttled_unless_forced(on, renders):
     assert reviewshare.poll_once(force=True)["polled"] == 1
 
 
+def _background_rounds(monkeypatch, start: float, hours: float) -> int:
+    """从 `start` 起按后台轮询的节奏走 `hours` 小时，返回真正问到 feed 的次数。"""
+    n = 0
+    for i in range(int(hours * 3600 / reviewshare.POLL_INTERVAL_S)):
+        # 每轮实际间隔会带一点抖动，判到点不许因此整轮整轮地漏
+        at = start + i * reviewshare.POLL_INTERVAL_S + (i % 2) * 5
+        monkeypatch.setattr(reviewinbox, "_now", lambda at=at: at)
+        n += reviewshare.poll_once(force=True, background=True)["polled"]
+    return n
+
+
+@pytest.mark.parametrize(
+    ("quiet_days", "expected_per_day"),
+    [(0, 48), (2, 12), (10, 4)],
+)
+def test_background_polling_slows_down_for_quiet_shares(
+    on, renders, monkeypatch, quiet_days, expected_per_day
+):
+    sid = share_ok()["share"]["share_id"]
+    start = reviewinbox.get(sid)["updated_ts"] + quiet_days * 86400
+    assert _background_rounds(monkeypatch, start, 24) == expected_per_day
+
+
+def test_new_comment_and_manual_refresh_are_not_held_back_by_the_slowdown(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
+    # 点开「审阅」页签：立刻问，不受放慢影响；收到新意见后后台恢复每 30 分钟
+    on.reviewer_comment(sid, "c1", "字太小")
+    assert reviewshare.poll_once(force=True, share_id=sid)["polled"] == 1
+    assert reviewinbox.summary(reviewinbox.get(sid))["unread"] == 1
+    later = now + reviewshare.POLL_INTERVAL_S
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+
+
+def test_processes_sharing_the_data_dir_do_not_poll_twice(on, renders, monkeypatch):
+    """2026-12-09 实测：安装版与一个开发实例共用数据目录，各自每 30 分钟问一遍、错开 20 分钟。
+    上次问到的时刻在记录文件里：另一个进程（这里用清掉进程内状态模拟）看得见，不再各问各的。"""
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"]
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
+    reviewshare.reset_for_tests()
+    later = now + 20 * 60
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 0
+
+
+def test_startup_round_asks_quiet_shares_too(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    assert reviewshare.poll_once(force=True)["polled"] == 1
+    later = now + 3600
+    monkeypatch.setattr(reviewinbox, "_now", lambda: later)
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 0
+    assert reviewshare.poll_once(force=True, background=True, startup=True)["polled"] == 1
+
+
+def test_a_failed_background_poll_is_retried_next_round(on, renders, monkeypatch):
+    sid = share_ok()["share"]["share_id"]
+    now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
+    monkeypatch.setattr(reviewinbox, "_now", lambda: now)
+    with monkeypatch.context() as m:
+        m.setattr(
+            reviewshare,
+            "_call",
+            lambda *a, **k: (_ for _ in ()).throw(reviewshare._Failure("network")),
+        )
+        assert reviewshare.poll_once(force=True, background=True) == {"polled": 0, "ok": False}
+    assert reviewshare.poll_once(force=True, background=True)["polled"] == 1
+
+
 # --------------------------------------------------------------------------- feed 合并
 def test_feed_merges_comments_replies_deletions_verdicts_resolved_and_counts_unread(on, renders):
     sid = share_ok()["share"]["share_id"]
@@ -981,7 +1057,8 @@ def test_two_panel_layout_conversion():
         "pB",
         "pA::ax0.title",
         "pB::ax0.left",
-    ]  # 外框在前、隐藏 / 文字 / 被裁掉的元素都不在
+        "a1",
+    ]  # 外框在前、画布标注（文字 t1）殿后；隐藏的 / 被裁掉的元素不在
     assert by["pA"] == {"gid": "pA", "label": "A 图", "bbox": [0.0, 0.0, 0.5, 1.0]}
     assert "figs" not in json.dumps(out) and ".pdf" not in json.dumps(out)  # 路径不出机
     assert by["pB"]["label"] == "#2" and by["pB"]["bbox"] == [0.5, 0.0, 0.5, 1.0]
@@ -1856,3 +1933,108 @@ def test_a_cn_response_handing_back_a_com_review_url_fails_the_share(monkeypatch
     st = share_ok(line="cn")
     assert st["stage"] == "failed" and st["failure"] == "server"
     assert reviewinbox.listed() == [] and reviewinbox.get(sid) is None
+
+
+def test_layout_elements_include_canvas_annotations_as_pick_targets():
+    """画布层标注（文字 / 箭头 / 形状 / 路径）画在快照上，审阅页就得点得中；标签只用结构性名字，不带文字内容。"""
+    objects = [
+        {"id": "a.pdf", "type": "panel", "x_mm": 0, "y_mm": 0, "w_mm": 100, "h_mm": 100},
+        {
+            "type": "text",
+            "object_id": "t_1",
+            "x_mm": 120,
+            "y_mm": 10,
+            "w_mm": 40,
+            "h_mm": 10,
+            "text": "SECRET-NOTE",
+        },
+        {"type": "text", "x_mm": 0, "y_mm": 0, "w_mm": 5, "h_mm": 5, "hidden": True},
+        {
+            "type": "arrow",
+            "x_mm": 110,
+            "y_mm": 50,
+            "w_mm": 50,
+            "h_mm": 20,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 1},
+        },
+        {"type": "shape", "shape": "rect", "x_mm": 150, "y_mm": 80, "w_mm": 40, "h_mm": 10},
+        {"type": "shape", "shape": "line", "x_mm": 110, "y_mm": 90, "w_mm": 40, "h_mm": 0},
+    ]
+    out = reviewshare.layout_elements(200, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert list(by) == ["p1", "t_1", "a2", "a3", "a4"]  # 隐藏的不要；缺 object_id 的按第几个标注
+    assert by["t_1"]["bbox"] == pytest.approx([0.6, 0.1, 0.2, 0.1], abs=1e-5)
+    assert by["t_1"]["label"] == "文字 1" and by["t_1"]["role"] == "text"
+    assert "SECRET-NOTE" not in json.dumps(out)  # 文字内容不进标签
+    assert by["a2"]["arrow_endpoints"] == [[0.55, 0.5], [0.8, 0.7]]
+    assert by["a3"]["label"] == "形状 1"
+    assert len(by["a4"]["arrow_endpoints"]) == 2 and by["a4"]["bbox"][3] > 0  # 水平直线也有可点的框
+
+
+def test_annotation_rotation_and_keys_dodge_panel_keys():
+    objects = [
+        {
+            "type": "panel",
+            "object_id": "a1",
+            "id": "x.pdf",
+            "x_mm": 0,
+            "y_mm": 0,
+            "w_mm": 10,
+            "h_mm": 10,
+        },
+        {"type": "text", "x_mm": 40, "y_mm": 40, "w_mm": 20, "h_mm": 10, "rotation_deg": 90},
+    ]
+    out = reviewshare.layout_elements(100, 100, objects, {})
+    by = {e["gid"]: e for e in out}
+    assert "a1" in by and len(by) == 2 and len(out) == 2  # 键不与面板键撞
+    ann = next(e for e in out if e.get("role") == "text")
+    # 20x10 绕中心 (50,45) 转 90° → 10x20，框 [45,35]-[55,55]
+    assert ann["bbox"] == pytest.approx([0.45, 0.35, 0.1, 0.2], abs=1e-5)
+
+
+def _rect_mask(x, y, w, h):
+    nodes = [{"p": p} for p in ([0, 0], [1, 0], [1, 1], [0, 1])]
+    return {
+        "type": "path",
+        "x_mm": x,
+        "y_mm": y,
+        "w_mm": w,
+        "h_mm": h,
+        "subpaths": [{"closed": True, "nodes": nodes}],
+    }
+
+
+def test_annotations_in_clip_groups_are_intersected_with_the_mask():
+    """剪切组里的标注：完全在遮罩外的不出现，部分被裁的框裁小（与导出 `plan.clip_outline` 同一条轮廓）。"""
+    mask = _rect_mask(20, 20, 40, 40)  # 页面 100x100 mm 里的 [20,60]²
+    objects = [
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10, "clip": [mask]},  # 全在外
+        {"type": "text", "x_mm": 10, "y_mm": 30, "w_mm": 30, "h_mm": 10, "clip": [mask]},  # 部分
+        {"type": "text", "x_mm": 30, "y_mm": 30, "w_mm": 10, "h_mm": 10, "clip": [mask]},  # 全在内
+        {"type": "text", "x_mm": 70, "y_mm": 30, "w_mm": 20, "h_mm": 10},  # 不在剪切组：不受影响
+        {
+            "type": "arrow",
+            "x_mm": 0,
+            "y_mm": 40,
+            "w_mm": 100,
+            "h_mm": 0,
+            "start": {"rx": 0, "ry": 0},
+            "end": {"rx": 1, "ry": 0},
+            "clip": [mask],
+        },
+    ]
+    out = reviewshare.annotation_elements(100, 100, objects)
+    assert [e["gid"] for e in out] == ["a2", "a3", "a4", "a5"]  # 第 1 个被整个裁掉
+    by = {e["gid"]: e for e in out}
+    assert by["a2"]["bbox"] == pytest.approx([0.2, 0.3, 0.2, 0.1], abs=1e-4)  # x 从 10 裁到 20
+    assert by["a3"]["bbox"] == pytest.approx([0.3, 0.3, 0.1, 0.1], abs=1e-4)
+    assert by["a4"]["bbox"] == pytest.approx([0.7, 0.3, 0.2, 0.1], abs=1e-4)
+    (sx, sy), (ex, ey) = by["a5"]["arrow_endpoints"]
+    assert [sx, sy, ex, ey] == pytest.approx([0.2, 0.4, 0.6, 0.4], abs=1e-4)  # 线段裁到遮罩内
+
+
+def test_annotation_with_unrenderable_clip_mask_is_dropped():
+    empty = {"type": "path", "x_mm": 0, "y_mm": 0, "w_mm": 10, "h_mm": 10, "subpaths": []}
+    objs = [{"type": "text", "x_mm": 1, "y_mm": 1, "w_mm": 5, "h_mm": 5, "clip": [empty]}]
+    assert reviewshare.annotation_elements(100, 100, objs) == []

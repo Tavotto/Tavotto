@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { ReviewComment } from '@/lib/api'
-import { manifestsPending, owningPanel } from '@/lib/reviewGids'
+import { annotationObject, manifestsPending, owningPanel } from '@/lib/reviewGids'
 import { placeComment, rectsOverlap, type Placement } from '@/lib/reviewPlacement'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
@@ -29,6 +29,9 @@ export function useReviewPlacements(): PlacedComment[] {
       comment,
       n: i + 1,
       placement: placeComment(comment, detail.latest_version, (gid) => {
+        // 画布标注：gid = 标注对象 id；排版里整个在页面外的不在快照里
+        const ann = annotationObject(objects, gid)
+        if (ann) return !layout || rectsOverlap(ann, { x: 0, y: 0, w: page.w, h: page.h })
         const o = owningPanel(objects, { byKey, latest }, gid)
         // 有面板的元素表还没到：不知道元素在不在，不先判「原位置已变化」（也画不出圆点，等表到了再说）
         if (!o && manifestsPending(objects, { byKey, latest }).length > 0) return true

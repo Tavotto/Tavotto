@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { useTranslation } from 'react-i18next'
 import { isRepairRunning, useDepRepairStore } from '@/store/depRepairStore'
 import { useEnvStore } from '@/store/envStore'
@@ -215,7 +216,7 @@ export function ImportOriginDialog() {
                     {translate('prep.detail.installTo', { ns: 'workspace' })} ·{' '}
                     {plan.modifies_user_environment
                       ? translate('prep.install.toUserLong', { ns: 'workspace' })
-                      : translate('prep.install.managedPlace', { ns: 'workspace' })}
+                      : translate('prep.install.managedPlace', { ns: 'workspace', product: PRODUCT_NAME })}
                   </p>
                 )}
                 <OriginEntryList origins={step === 'names' ? offer.plan.origins ?? [] : plan?.joint?.origins ?? []} title={ot('detail.listIntro')} />

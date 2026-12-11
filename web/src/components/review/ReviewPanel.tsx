@@ -9,6 +9,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { shareLive } from '@/lib/reviewPlacement'
 import { cn } from '@/lib/utils'
+import { startActiveInterval } from '@/lib/activeInterval'
 import { TAB_REFRESH_MS, useReviewStore } from '@/store/reviewStore'
 import { Button } from '../ui/Button'
 import { EmptyLine } from '../ui/EmptyLine'
@@ -196,8 +197,8 @@ export function ReviewPanel() {
   useEffect(() => {
     if (!shareId) return
     void useReviewStore.getState().refreshTab({ markRead: true })
-    const id = window.setInterval(() => void useReviewStore.getState().refreshTab(), TAB_REFRESH_MS)
-    return () => window.clearInterval(id)
+    // 每次刷新都问一次远程：窗口没人用时停，回来立刻补一次
+    return startActiveInterval(() => void useReviewStore.getState().refreshTab(), TAB_REFRESH_MS)
   }, [shareId])
 
   if (!share) return null

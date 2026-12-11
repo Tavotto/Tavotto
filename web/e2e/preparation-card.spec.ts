@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import os from 'node:os'
 import path from 'node:path'
 import { expect, startApp, test } from './fixtures'
-import { card, expectPageNotShifted, pill, primary, workPanelRect } from './prepCard'
+import { card, expectPageNotShifted, openDetails, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 准备引导卡（T13b，取代 T09 的准备面板；ADR 0116）——真后端、真 worker、真浏览器，待测项目开始时**只有脚本与数据**（没有图、没有注册表）。
@@ -10,7 +10,7 @@ import { card, expectPageNotShifted, pill, primary, workPanelRect } from './prep
  * 判据的主语是脚本自己写在项目**之外**的运行日志（每次执行一行 start、跑完一行 done）：执行了几次、拿到的 argv /
  * 数据 / input 回答是什么——不是界面上的 toast，也不是 store 里的期望值。
  *
- *   1. 首跑闭环：打开项目 → 页面不下移、右下引导卡自动弹出（弹出时不建会话）→ 打开并运行（V2 PR4：检查完，只有卡片会说「可以运行了」才代认领
+ *   1. 首跑闭环：打开项目 → 页面不下移、右下引导卡自动弹出（弹出时不建会话）→ 打开并运行（V2 PR4：检查完，只有卡片会说「可以运行」才代认领
  *      run_when_ready；这里要先选运行目录，所以停在目录卡上）→ 卡里选目录（推荐项预选，确认只重新检查）→ 「打开并运行」→ 运行时 input
  *      在卡里答 → 自动进入编辑（卡片收起、图内元素可见）——全程执行恰好 1 次；
  *   2. 恢复：收起卡片 → 同一问由原对话框接着问；取报告的 HTTP 断开而后台照跑 → 只标「连不上」、不标失败、不重提交，
@@ -113,7 +113,7 @@ test('首跑闭环：只有脚本与数据 → 页面不下移、右下卡自动
     // 导入即扫描发现了绘图脚本：右下引导卡自动弹出；页面不下移（工作面板不动）；弹出时**不建会话**（扫描零执行）
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
     expect(await workPanelRect(page)).toEqual(before)
-    await expect(card(page).locator('[data-prep-line]')).toHaveText('发现绘图脚本 tools/plot.py')
+    await expect(card(page).locator('[data-prep-line]')).toHaveText('找到绘图脚本 tools/plot.py')
     await expectPageNotShifted(page)
     expect(sessions).toEqual([])
     await expect(page.locator('[data-project-scan]')).toHaveCount(0) // 顶部检查条已经没有了
@@ -131,7 +131,7 @@ test('首跑闭环：只有脚本与数据 → 页面不下移、右下卡自动
     expect(starts(log)).toBe(0) // 选了目录也只是重新检查，不运行
     await expectPageNotShifted(page)
 
-    // 可以运行了：主按钮就是「打开并运行」（认领 run_when_ready，之后不再点任何东西）；运行时 input 在卡里答（同一请求只有一个展示面：原对话框不出现）
+    // 可以运行：主按钮就是「打开并运行」（认领 run_when_ready，之后不再点任何东西）；运行时 input 在卡里答（同一请求只有一个展示面：原对话框不出现）
     await expect(primary(page)).toHaveAttribute('data-prep-primary', 'run_when_ready')
     await expect(primary(page)).toHaveText('打开并运行')
     await primary(page).click()
@@ -300,6 +300,64 @@ test('恢复：收起卡片换展示面、HTTP 断开后台照跑、应用重启
     // 先放掉闸门并等应用真正退出，再删目录：Windows 上 worker 还握着 sandbox 目录时 rmSync 会 EBUSY，
     // 且清理报错不许盖住主失败
     await second?.stop().catch(() => undefined)
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+})
+
+/**
+ * 脚本出错卡（UX 3.1）：故意出错的脚本（第 6 行引用了没有定义的名称）。未连接 AI（e2e 里没有任何 AI）→ remedy 是 connect_ai：
+ * 标题「{{script}} 未能生成」、原因句、主按钮「复制修复说明」；卡片正文没有英文 traceback，完整错误在「技术详情」里；
+ * 点复制后剪贴板里有脚本名、错误、行号与出错代码（真剪贴板，`clipboard-read`），主按钮换成「重新运行」。
+ */
+test('脚本出错卡：标题、原因句、复制修复说明（剪贴板内容）、技术详情里才有 traceback', async ({ app, page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavotto-prep-err-'))
+  const project = path.join(root, 'proj')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(
+    path.join(project, 'fig8_broken.py'),
+    [
+      'import matplotlib',
+      'matplotlib.use("Agg")',
+      'import matplotlib.pyplot as plt',
+      '',
+      'fig, ax = plt.subplots()',
+      'ax.plot(x, y)',
+      'fig.savefig("fig8.pdf")',
+      '',
+    ].join('\n'),
+    'utf-8',
+  )
+  let a: Awaited<ReturnType<typeof app>> | undefined
+  try {
+    a = await app({ figures: project })
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await page.goto(a.baseURL)
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
+    await primary(page).click() // 打开并运行
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
+    await expect(card(page).locator('[data-prep-line]')).toHaveText('fig8_broken 未能生成')
+    await expect(card(page).locator('[data-prep-script-error-reason]')).toHaveText('脚本第 6 行引用了尚未定义的名称。')
+    await expect(primary(page)).toHaveAttribute('data-prep-primary', 'copy_fix')
+    await expect(primary(page)).toHaveText('复制修复说明')
+    // 卡片正文没有英文 traceback、没有红色错误块；展开「技术详情」才有
+    await expect(card(page).locator('[data-prep-error]')).toHaveCount(0)
+    await expect(card(page)).not.toContainText('NameError')
+    const details = await openDetails(page)
+    await expect(details.locator('[data-prep-error]')).toContainText("NameError: name 'x' is not defined")
+    await expect(details.locator('[data-prep-excerpt-line="error"]')).toHaveText('6 | ax.plot(x, y)')
+
+    await primary(page).click() // 复制修复说明
+    await expect(card(page).locator('[data-prep-fix-copied]')).toBeVisible()
+    await expect(primary(page)).toHaveText('重新运行')
+    const clip = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clip).toContain('脚本：fig8_broken.py')
+    expect(clip).toContain("NameError: name 'x' is not defined")
+    expect(clip).toContain('位置：第 6 行')
+    expect(clip).toContain('6 | ax.plot(x, y)')
+    expect(clip).toContain('完整错误信息：')
+  } finally {
+    await a?.stop().catch(() => undefined)
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

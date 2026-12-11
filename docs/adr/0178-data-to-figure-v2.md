@@ -1188,3 +1188,80 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
    （本机 matplotlib 字体清单实测有）；Windows `Microsoft JhengHei` / `Yu Gothic` / `Malgun Gothic`（Microsoft 的 Windows 10 / 11 字体清单都有，
    learn.microsoft.com/typography/fonts/windows_11_font_list；个别版本放在按需安装包里，没装就不进链）；Linux `Noto Sans SC` / `Noto Serif SC`（用户自己装了 Google 的版本，系统字体优先于随包的）。
    这让日文、韩文、繁体在装了系统字体的机器上也能被回退链接住（随包子集没有韩文）。看护 `tests/test_cjk_bundled_fonts.py`、`web` 的 `dataGlyphGap.test.tsx` / `dataFigureStore.test.ts`。
+
+## 修订（2026-12-09）：宽表不被「个体 × 时间」误判；几乎每个 x 只有一个值时不画误差带（`ai_data_figure.DESIGN_BLOCK_SHARED` / `_blocks_share_values`、`ai_data_recipe.band_n_small` / `MIN_BAND_REPLICATED_SHARE`）
+
+**起因**：评审时一份宽表 `time_h, ctrl, drugA, drugB`（13 行）导入后，自动推荐成 `x=drugA, y=drugB` 的「均值线 + 误差带」，依据句是「横轴有 12 个不同取值；11 处只有 1 个数值，算不出误差带」。
+根因两处：① drugA 中途回落一次（2.00 → 1.00）、1.00 恰好出现两次，2026-11-27 修订里 `block` 的「整列不同取值个数 < 行数」被这一个巧合重复满足，整列被判 `block`（个体 × 时间），宽表约定因此让位、
+横轴落到 drugA；② 没有任何规则拒绝「几乎每个 x 只有一个值」的均值 ± SD 带。本次只**收紧**判据，不加「不单调就是测量值」一类启发式（2026-11-22 修订）、不看列名（2026-11-27 修订 §1）。
+
+1. **`block` 要求块间共享同一套取值**（`adf._blocks_share_values`，只在 `_ordered_kind` 里调，大表与小表同一处）：除第一块外，每个够长（≥ `DESIGN_BLOCK_MIN_LEN`）的块里，**至少 `DESIGN_BLOCK_SHARED` = 0.5 的不同取值在别的块里也出现过**
+   （「别的块」= 其余各块取值的并集）。比例**恰好等于**阈值算过，低于不算。这一条取代原来的「整列不同取值个数 < 行数」（共享 ≥ 一半蕴含有重复）。
+   各个个体测同一套时间点（ChickWeight 的 `Time`，个别个体少测几次）共享 100%，仍是 `block`；测量列回落后只重复起点那一个值（共享 1 / n，n ≥ 3）不再是。
+   阈值取 0.5 的理由：真实的个体 × 时间设计共享接近 100%，巧合重复在 n ≥ 3 个不同取值的块里最多撞上一两个值；0.5 在两者之间留足余量，也不需要按数据集调。
+   **已知局限**：只在三个值之间循环的测量列（`1.00 / 1.01 / 1.02` 反复）每一块共享 100%，取值结构与「每个个体同一套时间点」完全相同，单列上分不开，仍判 `block`——与 11-27 §1 第 6 点同一类局限，
+   不靠列名 / 单调去分（那是被明文禁止的启发式）。
+2. **新拒绝码 `band_n_small`**（`REJECTIONS` / `ERROR_CODES`，通用、属 `VALUE_RULES`；前端 `errors.json` 中英各一句；`ai_prompt_pack` 由表渲染，不另抄）：配方里有带汇总方式（`summary` ≠ none）的 `band` / `errorbar` 层时，
+   按（类别 / 数值横轴取值 × 分组 × 分面）数每个横轴位置里纵轴有值的个数，**有 `MIN_N_BAND` = 2 个以上值的位置占比低于 `MIN_BAND_REPLICATED_SHARE` = 0.5 就拒**（恰好 0.5 算过；没有横轴时整张图算一个位置）。
+   理由：n = 1 的位置没有误差，一条几乎处处 n = 1 的「均值 ± SD 带」读者会当成有统计意义。拒绝后同组 `line_band` 不合格，趋势组回到 `line_points` 或关系图 `scatter_fit`。
+   没给 `values` 时列在 `unchecked`（`_relevant_value_rules`），不假装判过。现成误差列（`err`）的路径不受影响（它另有 `error_cells_not_unique`）。
+3. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 前后逐字相同（规则单臂 52 条 63%）；`--suite recommend` 规则第一名对 30 → 32 / 41，
+   由错变对 RC-P04B、RC-N03（都是「两个数值列、无序」被 `line_band` 抢首位），没有一条由对变错；forbidden 被标推荐 3 → 1 条。
+4. **看护**：`tests/test_ai_data_design_measure.py`（回落重复不是 `block`、ChickWeight 式 `Time` 仍是、阈值边界 0.5）、`tests/test_ai_data_recipe.py`（`band_n_small` 正常 / 边界 / 错误 / 判不了四类）、
+   `tests/test_ai_data_wide_series.py`（干净宽表与巧合重复宽表结果相同、每条线 13 个点、带被拒后首选回到散点加拟合线）、`tests/test_ai_data_propose.py`（真 app 懒模式 `roles.x == 'time_h'`）、`tests/test_error_codes.py`。
+5. **没做**（评审另列、需另行裁决）：「读懂数据」不推翻宽表约定（F3）、宽表多于 3 列的默认（F4）、等距网格 / 列名加分的横轴打分与 `x_basis`（F5，会改变 11-22 / 11-27 的既定原则）。
+
+## 修订（2026-12-09，维护者裁决）：宽表约定不被「读懂数据」推翻、宽表多于 3 列、等距网格选横轴、横轴依据（F3–F5 + `x_basis`；`ai_data_roles.suggest`、`ai_data_figure.grid_values` / `grid_columns`、`ai_data_recipe._grid_pick` / `_x_basis` / `GRID_NAMES`）
+
+**背景**：上一条修订（F1 + F2）修了规则臂自身把宽表选反的路径 A；本条补路径 B（模型侧）、「Y 只能画一列」与完整的横轴打分。维护者 2026-12-09 裁决：F3、F4 按规格做；F5 允许（等距网格 + 列名只做加分、单凭列名不认）；`x_basis` 文案用规格原文；「纯周期循环仍判 `block`」那条已知局限只在 ADR 里记录、不额外处理。
+
+1. **F3 · 宽表约定不被推翻**（`ai_data_roles.suggest`，沿用「模型明确判断、且列在客观上满足条件」的写法）：
+   * 宽表（`layout == "wide"`）的**首列**被模型判 `row_id`：只在它客观上是行号（`row_index` 里，或名字满足 `adf._row_index_name`）时才采纳否决；`time_h`（0..12 步长 1）两者都不满足，保留为横轴。
+   * 规则已经定出多列 `ys`，模型只否决其中某几列：只去掉被否决的那几列（剩余 ≥ 1 列；剩一列时写成单个列名），不再整体换成模型给的单列。全部被否决才走从前的换法。
+2. **F4 · 宽表多于 `DEFAULT_MULTI_Y` = 3 列**：规则默认只画前 3 条系列（`_resolve_roles_raw` 里 `picks.y == "unsure"` 的默认，条件：宽表第一列当横轴、没有分组列、系列列间没有 `block`、前 3 列过 `multi_y_ok`）；
+   从前懒模式代答「不确定」只画最后一列。`DEFAULT_MULTI_Y` / `MULTI_Y_MAX`（8，2026-11-28）都不改：用户在右栏「纵轴」多选里可以加到 8 列（控件本来就有，`MAX_Y_COLUMNS = 8`）。
+   响应里已有的 `defaults` 记着 `{question_code: "pick_value", answer: {y: "unsure"}}`；界面据此（且还有没画的列）在依据行写「共有 N 个数值列，已绘制前 3 列。其余列可在“纵轴”中添加。」（用户自己点过纵轴后不再说）。
+3. **F5 · 等距网格 + 列名加分选横轴**：
+   * 新事实 `DataSummary.grid`（`adf.grid_columns` / `grid_values`）：数值列按行严格单调（所以每个取值只出现一次）、至少 `GRID_MIN_ROWS` = 3 行、相邻差值与首个差值的相对误差不超过 `GRID_REL_TOL` = 1e-9。
+     口径同 `design`：小表 v2 才算、缺格不参与、大表 / 合画 / `stack_view` 为空、不进 `to_dict`。日期列不进 `grid`（日期本来就排在最前）。
+   * 列名闭集 `GRID_NAMES`（`time / t / hour / h / min / s / day / week / date / dose / conc / concentration / temp / temperature / wavelength / wavenumber / x`，规范化后逐字相等或带单位后缀 `time_h` / `conc_uM`，后缀至多 8 个字符）。
+     **只给等距网格列加分**，单凭列名什么都不认（名字在闭集里但取值不是等距 = 不加分）。
+   * 横轴打分（只在规则原本按位置猜的地方：候选 `xs` 不止一个、没点名、没有分组列、候选里没有日期）：日期 > 网格 + 名字（`grid_named`，多个取最左）> 网格（`grid`，**必须恰好一列**等距）> `block` > `monotone_levels` > `levels` > 宽表第一列；没有一项成立时保持现行为。
+     **判不了的反例**：两列以上等距、名字都不在闭集里（等距的测量值也满足网格）= 不加分，仍问 `pick_x`。点名（`picks.x` / 话里点名）永远优先；`design` 线索不被推翻，只是排在网格之后。有分组列时不拿网格去换横轴。
+   * 宽表判定放宽（`adf._structure_from`）：首列是数值 / 日期、其余列里数值列 ≥ 2、其余的非数值列都是文字（备注列，取值不重复所以不是分组）也是 `wide`；从前「其余列全是数」才是，带备注列的表落到 `unknown`。
+   * **没做**：键列不是首列时的宽表约定（网格选横轴对任何位置的列都生效，但「其余数值列当系列」的宽表分支仍只认首列）；日期网格；`xs` 之外的候选。
+4. **`x_basis`**（`_Roles.x_basis`，响应 `roles.x_basis`，只在有有序横轴且说得出依据时才有这一项；码发布后不得改名）：`wide_first` / `grid` / `grid_named` / `design_block` / `design_levels` / `date` / `picked_user` / `picked_ai`。
+   后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的），界面按自己记的 `autoPicks`（`autoPicks.x === answers.x`）改成 `picked_ai`；用户自己点的横轴不写句子。句子在依据行末尾（`dataFigureV2.basis.xBasis.*`，只拼码与列名）；
+   规格原文：zh-CN「横轴采用「time_h」：该列按固定间隔递增，适合作为时间或条件。」「横轴依据 AI 对数据的解读选定；可在「横轴」中更改。」，en-US「"time_h" is used as the horizontal axis because it increases at a fixed interval…」。
+5. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 与 `--suite recommend` 相对上一条修订（F1 + F2）的输出**逐字相同**（题库里没有这几类形状，没有任何用例变化，更没有由对变错）；
+   `tests/test_ai_data_roles.py` 里一条用例的期望随之改了（`MULTI_Y_WITH_X` 的 `dose` 现在是等距 + 名字在闭集里，规则自己落定，不再问 `pick_x`）。
+6. **看护**：`tests/test_ai_data_grid_axis.py`（网格事实与边界、名字闭集、横轴加分各分支含判不了反例、`x_basis` 各码、宽表 > 3 列与上限、宽表带备注列）、`tests/test_ai_data_roles_keep_x.py`（F3 三条）、`tests/test_ai_data_propose.py`（真 app 懒模式 5 列宽表）、
+   `web/src/components/datastudio/dataAxisBasis.test.tsx`（依据句、默认列数句、多选加到 5 列）。
+
+## 修订（2026-12-10）：左栏「数据」常驻 + 项目可关联一个外部数据文件夹
+
+**起因**（1.0 beta 上手反馈）：从「已有画图脚本，想精修」进来的项目，左栏没有「数据」，用户没有地方去连接数据文件夹。此前左轨的「数据」项要「开关开着、且项目里读到数据文件（或此刻就在数据页）」才出现；而数据出图整条链又假定数据都在项目文件夹里。维护者选 A：点「连接数据文件夹」**留在当前项目**，把所选文件夹挂到这个项目上，左侧直接列出里面的数据，出图也能用，不再切换项目。
+
+**界面**：「数据」只看开关——开着就常驻（挨在「素材」后面）。没有数据文件时点开是空态：一句话加一个主按钮「连接数据文件夹」，走与主页「只有数据，还没有图」同一条选文件夹流程（`useProjectEntry`，桌面壳系统选择器 / 浏览器目录浏览器），选定后只调 `POST /api/ai/data-link`、重读清单，不开项目。关联之后标题行多一个「⋯」（现有菜单样式）：更换 / 断开；关联的文件夹里的文件在清单里挂在它的真名文件夹下；关联的文件夹找不到时（挪走、盘没挂上、换了机器）是一句话加「重新连接」，不拦着项目自己的数据。开关关着时左轨逐字不变、不发请求。
+
+**一个名字空间、一个解析入口**（`engine/datalink.py`）：关联文件夹在「项目相对路径」里以固定虚拟前缀 `@data/` 出现（前端同名常量 `DATA_LINK_MOUNT`，严格同源对）。所有读数据的地方把相对路径交给 `datalink.resolve()` / `split()`：前缀是 `@data` 就钉在关联文件夹里，否则钉在项目根里，两边都走同一个 `projectenv.contained_path`（先 realpath 再按前缀判，`..` 与指出去的符号链接都在这一步现形；清单与概览的遍历不跟随链接）。落到的读点：`/api/ai/data-files`（清单并入，带 `link` 状态）、`/api/ai/data-overview`（`resolve_file`）、`data-digest`、出备选（`_propose` 的文件夹解析，合画落点）、提交（`place_v2` / `_prepare_merged` / `projectenv_path`）、「图的来历」核对（`datafigattach._stat_ok`）、内置 Agent 的 `inspect`。前端出备选时不给 `folder`、`table` 是清单里的路径：`_fold_mount` 折成 `folder="@data"` + 去前缀的表，响应里路径再写回带前缀的样子（混着项目内外的合画不折，按「找不到这张表」收场）。
+
+**存哪**：项目 `tavottofile/data_link.json`（`{path, relative?}`），不放本机配置。理由：项目的 Tavotto 文件统一收纳在 `tavottofile/`，随项目备份 / 同步 / 挪动，这条关联应当同行；解析先试绝对路径、再试相对项目根的路径，所以项目与数据一起挪走（或换机器后目录结构相同）能自己恢复，都找不到才算失效。代价：路径是本机的，项目发给别人时对方那里是「失效」——给的是「重新连接」入口，不报错、不卡住；这份文件 Tavotto 自己不发出去（不进遥测 / 诊断包 / 项目包的数据文件）。
+
+**只读与写在哪**：外部数据文件夹**只读**（用户既有裁决：工作区内可写，外部只读）。Tavotto 不往里写任何东西——出备选的候选目录在数据目录、缩略图在数据目录、脚本与公共模块写进**项目**的 `tavotto_figures/`（项目内数据则仍写在数据旁的 `tavotto_figures/`，行为不变），脚本里的数据路径是指回外部文件的绝对 POSIX 路径（合画的每一份同理，`Source.base_abs`）。「让 AI 整理数据」对关联文件夹里的文件**和项目里的文件一样能用**（2026-12-10 补，见下一节与 [0215](0215-data-figure-model-written-scripts.md) 同日修订）：整理脚本与整理后的表采用时写进**项目**的 `tavotto_figures/`，关联文件夹零写入。v1 旧表单（`POST /api/ai/data-figure`，只认 CSV）不认 `@data/`。
+
+**只由用户触发**：关联只有 `POST /api/ai/data-link`（会话认证之后；路径来自界面的选文件夹对话框；绝对路径、必须是已存在的目录、不能在项目里也不能包住项目，realpath 一次定下来）。它不在 MCP / 插件 / Agent 工具里（`tests/test_data_link.py` 扫描钉住）。断开只删记录。
+
+**隐私**：不新增外发内容，不改隐私文案。关联文件夹里的数据走与项目内数据同一套「读懂数据」授权与外发说明（同一个入口、同一份摘要）；路径不进外发内容。
+
+**看护**：`tests/test_data_link.py`（关联 / 列出 / 读取 / `..` 与符号链接越界 / 失效与相对路径恢复 / 坏记录 / 不暴露给代理 / 脚本在项目里、外部目录前后快照零变化）、`web/src/components/left/dataDrawerConnect.test.tsx`、`LeftRail.data.test.tsx`。
+
+### 补：「让 AI 整理数据」支持 `@data/` 下的文件（2026-12-10）
+
+维护者看预览时问「连接数据文件不能整理吗？」，于是把第一版留下的「暂不支持」做掉，界面上那行说明与对应文案键一并去掉。
+
+* **源文件解析走同一个入口**：`ai_data_prepare.create_candidate` 用 `datalink.resolve()` 钉真实路径、凭据形状的词法检查用 `datalink.split()` 给出的根；`ai_data_prepare_session._source_label` 在关联文件夹自己的根下做发现遍历（同一套隐藏项 / 剪枝 / 链接 / 非普通文件 / `~$` 规则），标签带回 `@data/` 前缀；`plan_adopt` 重核身份时同样走 `resolve()`。普通文件、遍历能列出、非凭据形状这几道一道不少；越界、符号链接逃逸、没有关联、关联失效一律 400 `prepare_source_invalid`。
+* **外部只读、写在项目里**：`plan_adopt` 对 `@data/` 源把落点定在**项目根**的 `tavotto_figures/`（项目内源仍在数据旁）；与出图合并采用时 `ai_data_prepare_figure.prepare` 对 `@data/` 源把落点目录改成项目根，于是整理脚本、整理后的表、画图脚本、公共模块都在项目的同一个 `tavotto_figures/` 里，画图脚本读的是**项目里那张整理后的表**（`../tavotto_figures/<名>_prepared.csv`），后续出图 / 重新运行 / sha256 核对 / 来源注释与项目内整理完全同一条路径。「图的来历」里的原始文件引用是 `@data/…`（`source_refs.path_rel`），提交前核对原件 sha256 时按真实路径只读。
+* **沙箱读取范围不放宽**：交给受限子进程的 `read_allow` 本来就是**文件级**白名单——`files` 只有被整理的那一个文件的 realpath，`roots` 只有解释器前缀与系统只读位置；对关联文件夹没有新增任何一项，既不放开它所在的文件夹、也不放开它的上级（脚本读同文件夹里的别的文件 = 被拦、判失败，有用例）。OS 沙盒的凭据拒读与断网照旧叠着，`tamper` 等其它限制一概不动。
+* **隐私**：沿用同一套「读懂数据」授权与整理授权，发给 AI 的内容种类不变，不改任何隐私文案。模型看得到的试跑输出经 `sanitize_output` 把绝对路径换成标签：源文件 → `source/@data/<名>`，关联文件夹 → `<linked-data>`（新增映射，兜住同文件夹的其它路径），项目 → `<project>`；脚本里 `print(sys.argv[1])` 这类把真实路径打出来的写法，模型只会看到占位后的标签。
+* **看护**：`tests/test_data_link_prepare.py`（发起 → 试跑 → 采用 → 出图 → 提交整条链、外部目录整棵树前后字节与 mtime 一致、读白名单只放一个文件、旁边文件被拦、符号链接逃逸 / `..` / 无关联 / 失效 / 凭据名都 400、模型看到的全部内容与候选里找不到金丝雀用户名）、`web/src/components/datastudio/prepareNoConnection.test.tsx`。
