@@ -974,6 +974,10 @@
         {
           "spec": "autosave-into-project.spec.ts",
           "title": "不按任何键：编辑自动写进项目的 layout.json，杀进程重开就是它；换空的本机存储也能从工作副本找回"
+        },
+        {
+          "spec": "project-folder-moved.spec.ts",
+          "title": "改名项目文件夹后继续编辑：原路径不被重建；重新选择文件夹后内容带过去"
         }
       ],
       "desktop_manual": [
