@@ -351,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("app", nargs="?", help="打好的包；与 --source 二选一")
     ap.add_argument("--source", action="store_true")
     ap.add_argument("--python", default=sys.executable)
+    ap.add_argument("--source-root", default=None, help="--source 时改跑另一份检出")
     ap.add_argument("--out", required=True)
     ap.add_argument("--tasks", default=",".join(TASKS))
     ap.add_argument("--max-steps", type=int, default=25)
@@ -366,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"不认识的任务 {unknown}；可选 {list(TASKS)}")
     if not shutil.which("agy") or not shutil.which("node"):
         ap.error("需要 agy 与 node")
-    cmd, extra, target = bw.resolve_backend(args.app, args.source, args.python)
+    cmd, extra, target = bw.resolve_backend(args.app, args.source, args.python, args.source_root)
     out = Path(args.out).resolve()
     (out / "shots").mkdir(parents=True)
     _load_seed()
