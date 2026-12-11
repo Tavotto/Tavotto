@@ -41,6 +41,10 @@ function nineProject(): string {
   return project
 }
 
+/** 状态行的通知胶囊（data-toast-layout="pill"）里带这句话的那一个：恰好一个（读屏用的 live 区另有一份文字，不认它） */
+const toast = (page: import('@playwright/test').Page, text: string) =>
+  page.locator('[data-toast-layout="pill"]').filter({ hasText: text })
+
 const objects = (page: import('@playwright/test').Page) => page.locator('[data-canvas-stage] [data-object-id]')
 
 test(
@@ -75,7 +79,7 @@ test(
     await expect(objects(page)).toHaveCount(8, { timeout: 240_000 })
     await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
     await expect(card(page)).toHaveCount(0)
-    await expect(page.getByText('已添加 8 张图，1 张未能生成').first()).toBeVisible({ timeout: 60_000 })
+    await expect(toast(page, '已添加 8 张图，1 张未能生成')).toBeVisible({ timeout: 60_000 })
 
     // 按格放：8 张图两两不相交、都在页面（data-page-sheet）之内；落地后不选中任何图，也没有「双击进入图内编辑」提示
     const boxes = await objects(page).evaluateAll((els) =>
@@ -85,7 +89,8 @@ test(
       }),
     )
     expect(boxes).toHaveLength(8)
-    const sheet = await page.locator('[data-page-sheet]').first().boundingBox()
+    await expect(page.locator('[data-page-sheet]')).toHaveCount(1)
+    const sheet = await page.locator('[data-page-sheet]').boundingBox()
     expect(sheet).not.toBeNull()
     for (const b of boxes) {
       expect(b.x).toBeGreaterThanOrEqual(sheet!.x - 1)
@@ -130,7 +135,7 @@ test(
     await expect(page.locator('[data-welcome-choose]')).toHaveCount(0)
     await expect(card(page)).toHaveCount(0)
     await page.locator('[data-welcome-primary="open"]').click()
-    await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 120_000 })
+    await expect(page.locator('[data-element-svg]:has(svg)')).toHaveCount(1, { timeout: 120_000 })
     // 单图编辑：没有画布标签栏里的多余标签，欢迎状态已收
     await expect(page.locator('[data-welcome-title]')).toHaveCount(0)
     await expect(objects(page)).toHaveCount(1)
@@ -145,7 +150,8 @@ async function figureBoxes(page: import('@playwright/test').Page) {
       return { x: r.left, y: r.top, w: r.width, h: r.height }
     }),
   )
-  const sheet = (await page.locator('[data-page-sheet]').first().boundingBox())!
+  await expect(page.locator('[data-page-sheet]')).toHaveCount(1)
+  const sheet = (await page.locator('[data-page-sheet]').boundingBox())!
   return { boxes, sheet }
 }
 /** 页面按 3×3 分格后，一张图的中心落在哪一格（行 * 3 + 列） */
@@ -164,7 +170,7 @@ test(
     await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
     await page.locator('[data-welcome-primary="add-all"]').click()
     await expect(objects(page)).toHaveCount(8, { timeout: 240_000 })
-    await expect(page.getByText('已添加 8 张图，1 张未能生成').first()).toBeVisible({ timeout: 60_000 })
+    await expect(toast(page, '已添加 8 张图，1 张未能生成')).toBeVisible({ timeout: 60_000 })
     await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
     const before = await figureBoxes(page)
     const taken = new Set(before.boxes.map((b) => slotOf(b, before.sheet)))
@@ -196,7 +202,7 @@ test(
     await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
     await expect(page.locator('[data-element-svg] svg')).toHaveCount(0)
     await expect(page.locator('[data-canvas-stage] [data-handle]')).toHaveCount(0)
-    await expect(page.getByText('已添加 9 张图').first()).toBeVisible({ timeout: 30_000 })
+    await expect(toast(page, '已添加 9 张图')).toBeVisible({ timeout: 30_000 })
     const after = await figureBoxes(page)
     expect(after.boxes).toHaveLength(9)
     // 原来那 8 张没动；新来的一张落在原来空着的那一格；九张两两不相交
@@ -245,7 +251,7 @@ test(
     await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
     await page.locator('[data-welcome-primary="add-all"]').click()
     await expect(objects(page)).toHaveCount(2, { timeout: 240_000 })
-    await expect(page.getByText('已添加 2 张图，1 张需要处理').first()).toBeVisible({ timeout: 60_000 })
+    await expect(toast(page, '已添加 2 张图，1 张需要处理')).toBeVisible({ timeout: 60_000 })
     const before = await figureBoxes(page)
 
     await page.getByRole('button', { name: '查看' }).click()
@@ -268,6 +274,6 @@ test(
         const q = after.boxes[j]
         expect(p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5).toBe(false)
       }
-    await expect(page.getByText('已添加 3 张图').first()).toBeVisible({ timeout: 30_000 })
+    await expect(toast(page, '已添加 3 张图')).toBeVisible({ timeout: 30_000 })
   },
 )
