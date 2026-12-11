@@ -1295,7 +1295,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **界面**：候选卡标题「平面分布图」/ Field map，说明一句；右栏在场图时多一行「颜色」（与横轴 / 纵轴同一个下拉、同一列宽），纵轴仍是单选（不出多选）；别的图类没有这一行。文案见 `dataFigureV2.candidate.field_map.*`、`dataFigureV2.panel.color`、`errors.json` 的 `field_not_planar`。
 
-**取舍（已判定，已写进看护）**：用户在右栏**明确**选了「空间坐标 对 一个量」的两列也会被改成场图（原先的散点加拟合线对位置没有科学意义）；用户想要散点仍可在脚本里改。「A」被当作安培的单位显示（`(A)`）是既有行为，未改。
+**取舍**：只有规则默认与模型建议会把「空间坐标 对 一个量」改成平面分布图；用户亲手选的按所选绘制，单位 `_A` 的写法也已改（均见下面「第二轮」）。
 
 **看护**：`tests/test_ai_data_field_map.py`（三种晶格 × 两个颜色量的**真 safe worker 指纹对拍**、规则正反例、答案链）、`tests/test_ai_data_recipe.py`（表一致性）、`web/src/components/datastudio/fieldMapPanel.test.tsx`。样本全是合成数据。
 
@@ -1303,7 +1303,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **1. 坐标与颜色量的单位（只改平面分布图与它的颜色量直方图）**：既有单位规则把后缀 `_A` 读成安培，平面分布图的坐标一定是长度，所以 `ai_data_recipe.field_labels`：后缀 `_A` 的坐标列写成「名 (Å)」；颜色列只有**两个坐标都是 `_A`、自己也是 `_A`、主名（小写比较）在闭集 `ANGSTROM_VALUE_NAMES`**（`h`、`z`、`height`、`h_rel`、`h_mean`、`h_rel_mean`、`z_rel`、`z_mean`、`z_rel_mean`、`thickness`、`depth`、`roughness`、`rms`、`displacement`）里时同样拆成 Å：`h_A` → `h (Å)`、`h_rel_mean_A` → `h_rel_mean (Å)`。主名像电流（`I`、`current`）或不认识的保持既有写法（仍是 `(A)`，不猜）；坐标不是 `_A`（如 `_nm`）时颜色列也不按 Å。颜色量的直方图（`field_value_label`）在表里有一对 `_A` 位置坐标时同口径，别的表一概不变；别的图族的单位规则一个字不动。Å（U+00C5）在 Latin-1 里，脚本选中的字体都有这个字形（`tests/test_ai_data_field_map.py` 用真 worker 选出的字体核 `get_char_index`）。
 
-**2. 用户亲手选的优先**：「空间坐标对一个量」自动改写成平面分布图只用于**规则默认与模型建议**。请求里 `answers` 同时装着用户在右栏选的和前端自动套用的模型建议（`autoPicks`），后端分不出，所以由前端显式标：`setRole('x' | 'y')`（只有右栏的用户操作会调它）写 `answers.axes = "user"`（闭集，只认 `user`），经 `confirmed_from` 进 `picks["axes"]`，`field_pick` 的「点名了 x、y 没点颜色」那条路遇到它直接不改写，按用户选的画（散点）。几条来路的合流点：`finish(plot)` 的建议在 `ai_data_propose` 里经 `merge_suggested` 并进同一个 `ans`（不带 `axes`，仍改写）；前端 `autoPicks` 与用户的选择在同一个 `answers` 里（靠 `axes` 区分）；规则默认没有 `picks`。代价：用户亲选散点之后，右栏没有「颜色」行、也不再给平面分布图备选；想回去要换一下目的 / 重选文件。
+**2. 用户亲手选的优先**：「空间坐标对一个量」自动改写成平面分布图只用于**规则默认与模型建议**。请求里 `answers` 同时装着用户在右栏选的和前端自动套用的模型建议（`autoPicks`），后端分不出，所以由前端显式标：`setRole('x' | 'y')`（只有右栏的用户操作会调它）写 `answers.axes = "user"`（闭集，只认 `user`），经 `confirmed_from` 进 `picks["axes"]`，`field_pick` 的「点名了 x、y 没点颜色」那条路遇到它直接不改写，按用户选的画（散点）。几条来路的合流点：`finish(plot)` 的建议在 `ai_data_propose` 里经 `merge_suggested` 并进同一个 `ans`（不带 `axes`，仍改写）；前端 `autoPicks` 与用户的选择在同一个 `answers` 里（靠 `axes` 区分）；规则默认没有 `picks`。代价：用户亲选散点之后，右栏没有「颜色」行、也不再给平面分布图备选；把纵轴改回另一个坐标就回到平面分布图（见最后一条）。
 
 **3. HO-15（显微坐标 `x_um` / `y_um` + `intensity`，强度在最前）**：原判据 `expect_default` 是 `x=x_um, y=[intensity]`（强度对一个坐标）。这是一张 5×5 的荧光强度位置网格，现在规则默认给平面分布图（横 `x_um`、纵 `y_um`、颜色 `intensity`），与旧默认不同；我们认为科学上更对。处理：只在 `tests/fixtures/data_figure_cases/roles_holdout.json` 给 HO-15 的 `also_ok` 加一条 `{x: x_um, y: [y_um], group: null}`，`expect_default` 与别的用例不动；`tests/support/data_figure_recommend.py` 把 `field_map` 登记为合法画法（`METHODS`、`ERR_METHODS`、`classify`），否则「规则给出的候选必在合法全集里」的自检会拦。这两个文件是测量用的尺子、不在 `.github/judge-paths.json` 内，但仍请维护者确认这一处判据变化。`tests/test_ai_data_roles_floor.py` 的「已对的不许丢」因此仍成立。
 
