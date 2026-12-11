@@ -11,6 +11,14 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const scheduled: string[] = []
+vi.mock('@/store/renderScheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
+  requestRender: vi.fn((p: { id: string }) => {
+    scheduled.push(p.id)
+  }),
+}))
+
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   createDependencyPlan: vi.fn(),
@@ -27,6 +35,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useRenderFailureCardStore } from '@/store/renderFailureCardStore'
 import { useSelectionStore } from '@/store/selectionStore'
+import { useEnvStore } from '@/store/envStore'
+import { keyOfTarget, scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUnexpectedErrorStore } from '@/store/unexpectedErrorStore'
@@ -136,6 +146,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
   __resetDepRepairParkingForTests()
   planMock.mockReset()
+  scheduled.length = 0
   installMock.mockReset()
   vi.mocked(fetchEngineEnvironment).mockResolvedValue({} as never)
   useDepRepairStore.getState().reset()
@@ -278,7 +289,9 @@ describe('关掉', () => {
 })
 
 describe('不需要选中图 / 打开属性栏：一键修复', () => {
-  it('没选中任何图，点「一键修复」打开「准备环境」对话框，正文是修复卡（授权在卡里点）', async () => {
+  it('没选中任何图，点一下「一键修复」：对话框打开、修复当场开始（只装一次），进度在对话框里', async () => {
+    planMock.mockResolvedValue({ plan: MANAGED_PLAN })
+    installMock.mockResolvedValue({ plan_id: 'plan-managed', state: 'preparing', log: '', error: null, code: '' } as never)
     const a = panel('pa', 'Fig_a.pdf')
     const b = panel('pb', 'Fig_b.pdf')
     seed(a, b)
@@ -287,15 +300,17 @@ describe('不需要选中图 / 打开属性栏：一键修复', () => {
     await act(async () => {})
     expect(useSelectionStore.getState().ids).toEqual([])
     await click(q('[data-render-failure-primary]'))
+    await act(async () => {})
     const dlg = document.querySelector('[role="dialog"]')
     expect(dlg, '对话框没开').toBeTruthy()
     expect(dlg!.textContent).toContain(t('engine.dependencyPrepareHeading', { ns: 'errors' }))
     expect(q('[data-render-failure-repair]')!.getAttribute('data-render-failure-repair')).toBe('openpyxl')
-    // 没有任何安装在点之前发生（预读计划只读出要素、什么都不装）
-    expect(installMock).not.toHaveBeenCalled()
+    // 一次点击 = 一次安装，没有第二颗「一键修复」要点
+    expect(installMock).toHaveBeenCalledTimes(1)
+    expect(dlg!.querySelector('[data-one-click-repair-button]')).toBeNull()
   })
 
-  it('一键修复：授权在对话框里的修复卡上点，装完后两张缺包的图都重新排上', async () => {
+  it('一键修复：装完后两张缺包的图都重新排上', async () => {
     planMock.mockResolvedValue({ plan: MANAGED_PLAN })
     installMock.mockResolvedValue({ plan_id: 'plan-managed', state: 'preparing', log: '', error: null, code: '' } as never)
     const a = panel('pa', 'Fig_a.pdf')
@@ -309,10 +324,7 @@ describe('不需要选中图 / 打开属性栏：一键修复', () => {
     })
     await act(async () => {})
     await click(q('[data-render-failure-primary]'))
-    expect(installMock, '点失败卡上的按钮只是打开对话框，不安装').not.toHaveBeenCalled()
-    const dialog = document.querySelector('[role="dialog"]')!
-    const go = [...dialog.querySelectorAll('button')].find((b) => b.textContent === t('engine.oneClickRepair', { ns: 'errors' }))
-    await click(go ?? null)
+    await act(async () => {})
     expect(installMock).toHaveBeenCalledTimes(1)
     await act(async () => {
       useDepRepairStore.getState().onProgress({
@@ -324,6 +336,44 @@ describe('不需要选中图 / 打开属性栏：一键修复', () => {
       expect(r.stale, `${p.fileId} 应被重新排上`).toBe(true)
       expect(r.lastPatches).toBeNull()
     }
+  })
+
+  it('修复进行中 / 已有进度时再打开对话框：不再起第二次', async () => {
+    planMock.mockResolvedValue({ plan: MANAGED_PLAN })
+    installMock.mockResolvedValue({ plan_id: 'plan-managed', state: 'preparing', log: '', error: null, code: '' } as never)
+    const a = panel('pa', 'Fig_a.pdf')
+    seed(a)
+    fail(a)
+    await act(async () => {})
+    await click(q('[data-render-failure-primary]'))
+    await act(async () => {})
+    expect(installMock).toHaveBeenCalledTimes(1)
+    // 进行中：关不掉（「稍后」被禁用），直接让对话框关再开
+    act(() => useRenderFailureCardStore.getState().closeDialog())
+    await act(async () => {})
+    await click(q('[data-render-failure-primary]'))
+    await act(async () => {})
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(installMock, '重新打开不起第二次').toHaveBeenCalledTimes(1)
+  })
+
+  it('一次授权要先说出口的东西（要下载私有 Python）不被绕过：停在修复卡上，等用户自己点', async () => {
+    planMock.mockResolvedValue({
+      plan: { ...MANAGED_PLAN, private_python: { version: '3.12.4', download_bytes: 41_000_000, url: 'x', sha256: 'y' } } as never,
+    })
+    installMock.mockResolvedValue({ plan_id: 'plan-managed', state: 'preparing', log: '', error: null, code: '' } as never)
+    const a = panel('pa', 'Fig_a.pdf')
+    seed(a)
+    fail(a)
+    await act(async () => {})
+    await click(q('[data-render-failure-primary]'))
+    await act(async () => {})
+    const dlg = document.querySelector('[role="dialog"]')!
+    expect(dlg).toBeTruthy()
+    expect(installMock, '披露还没看就开始装了').not.toHaveBeenCalled()
+    // 用户看过之后点修复卡自己的按钮才开始
+    await click(dlg.querySelector<HTMLElement>('[data-one-click-repair-button]'))
+    expect(installMock).toHaveBeenCalledTimes(1)
   })
 
   it('装好（渲染成功）后这一组没了，对话框自己关', async () => {
@@ -352,9 +402,9 @@ describe('不同原因 / 其他失败类型', () => {
     expect(document.querySelectorAll('[data-render-failure-card]')).toHaveLength(1)
     expect(q('[data-render-failure-body]')!.textContent).toBe('脚本第 3 行出错')
     expect(q('[data-render-failure-more]')!.textContent).toBe(t('renderFailure.more', { ns: 'workspace', count: 1 }))
-    // 普通脚本错误：主按钮是「查看详情」，不再有第二个「查看详情」
-    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('renderFailure.viewDetails', { ns: 'workspace' }))
-    expect(q('[data-render-failure-secondary]')).toBeNull()
+    // 普通脚本错误：没有别的出路，主按钮是「重试渲染」，「查看详情」退为次按钮
+    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('element.retryRender', { ns: 'inspector' }))
+    expect(q('[data-render-failure-secondary]')!.textContent).toBe(t('renderFailure.viewDetails', { ns: 'workspace' }))
     await click(q('[data-render-failure-close]'))
     await act(async () => {
       vi.advanceTimersByTime(500)
@@ -368,7 +418,7 @@ describe('不同原因 / 其他失败类型', () => {
     seed(b)
     fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
     await act(async () => {})
-    await click(q('[data-render-failure-primary]'))
+    await click(q('[data-render-failure-secondary]'))
     expect(useSelectionStore.getState().ids).toEqual(['pb'])
   })
 
@@ -409,5 +459,55 @@ describe('不同原因 / 其他失败类型', () => {
     await click(q('[data-copy-details]'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('出错了'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Traceback X'))
+  })
+})
+
+describe('其他出口：同属性栏错误块一样，不用先选图', () => {
+  it('没有别的出路的脚本报错：主按钮「重试渲染」把同一原因的每张图都重排', async () => {
+    const a = panel('pa', 'Fig_a.pdf')
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(a, b)
+    fail(a, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(card()!.getAttribute('data-failure-action')).toBe('retry')
+    expect(useSelectionStore.getState().ids).toEqual([])
+    await click(q('[data-render-failure-primary]'))
+    for (const p of [a, b]) expect(scheduled).toContain(p.id)
+  })
+
+  it('先选运行目录 / 找不到数据：主按钮是属性栏同一颗，交给 envStore 同一个入口', async () => {
+    const a = panel('pa', 'Fig_a.pdf')
+    seed(a)
+    const confirmation = { script: 'figs.py', source: 'runtime' } as never
+    fail(a, { code: 'workdir_confirmation_required', module: '', dependencyRepair: null, error: literal('先选运行目录'), confirmation })
+    await act(async () => {})
+    expect(card()!.getAttribute('data-failure-action')).toBe('workdir')
+    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('engine.workdirChooseButton', { ns: 'errors' }))
+    const spy = vi.fn()
+    const prev = useEnvStore.getState().requestWorkdirConfirmation
+    useEnvStore.setState({ requestWorkdirConfirmation: spy })
+    await click(q('[data-render-failure-primary]'))
+    useEnvStore.setState({ requestWorkdirConfirmation: prev })
+    expect(spy).toHaveBeenCalledWith(confirmation, expect.anything())
+  })
+
+  it('准备会话已给出「让 AI 修复」：主按钮同一个入口、同一条件', async () => {
+    const a = panel('pa', 'Fig_a.pdf')
+    seed(a)
+    const key = keyOfTarget(scriptTarget('figs.py'))
+    useProjectPreparationStore.setState({
+      entries: {
+        [key]: {
+          key,
+          report: { session_id: 's1', outcome: { kind: 'failed' }, remedy: { kind: 'ai_fix' }, provider: { attempt_id: 'at1' } },
+        },
+      } as never,
+    })
+    fail(a, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(card()!.getAttribute('data-failure-action')).toBe('ai')
+    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('prep.btn.aiFix', { ns: 'workspace' }))
+    useProjectPreparationStore.setState({ entries: {} })
   })
 })

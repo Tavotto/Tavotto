@@ -9,6 +9,7 @@ import { useFormatMessage } from '@/i18n/react'
 import { focusObject } from '@/lib/issueFocus'
 import { DURATION, usePresence } from '@/lib/motion'
 import { failureName, type FailureGroup } from '@/lib/renderFailureCard'
+import { ENVIRONMENT_CODES, WORKDIR_CONFIRMATION_CODE } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { useAiFixStore } from '@/store/aiFixStore'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
@@ -18,6 +19,7 @@ import { useFeedbackCornerBusy } from '@/store/feedbackCorner'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { keyOfTarget, scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useRenderFailureCardStore, visibleFailureGroups } from '@/store/renderFailureCardStore'
+import { requestRender } from '@/store/renderScheduler'
 import { useUiStore } from '@/store/uiStore'
 import { usePrepCardClearance } from './FeedbackCorner'
 
@@ -37,12 +39,17 @@ import { usePrepCardClearance } from './FeedbackCorner'
  *    授权、披露、进度、取消、重试都是它的，这里不碰安装）；
  *  - 跑前依赖准备（缺好几个包）：「一键修复」→ 把那份联合计划交回「准备环境」对话框（`DependencyPrepareDialog`，被「稍后」关过之后用）；
  *  - 脚本报错且准备会话给出了「让 AI 修复」：沿用准备卡那一颗按钮的同一个入口与可用条件；
- *  - 其余：「查看详情」→ 选中那张图并打开右侧（`focusObject`，问题面板同一个定位入口）。
+ *  - 先选运行目录 / 找不到数据：属性栏错误块上同一颗按钮（同一份载荷、同一个 envStore 入口）；
+ *  - 其余脚本报错：「重试渲染」（同一原因的每张图都重来），「查看详情」退为次按钮；
+ *  - 要换渲染环境 / 脚本文件不在（出口在属性栏里）：「查看详情」→ 选中那张图并打开右侧（`focusObject`，问题面板同一个定位入口）。
  */
 export type FailureAction =
   | { kind: 'repair' }
   | { kind: 'prepare' }
   | { kind: 'ai'; entryKey: string; session: string; script: string; attempt: string | null }
+  | { kind: 'workdir' }
+  | { kind: 'missingInput' }
+  | { kind: 'retry' }
   | { kind: 'details' }
 
 /** 缺一个包时「一键修复」是不是真的有得点：能解析出包名、轮次没用完（其余情形修复卡里是别的出路，主按钮不说「一键」） */
@@ -55,6 +62,9 @@ function actionOf(group: FailureGroup): FailureAction {
   const r = group.lead.render
   if (r.code === 'missing_dependency' && repairable(group)) return { kind: 'repair' }
   if (r.dependencyPreparation) return { kind: 'prepare' }
+  // 属性栏错误块给的出口（`ErrorBlock`）：同一份载荷、同一个入口，不另造
+  if (r.code === WORKDIR_CONFIRMATION_CODE && r.confirmation) return { kind: 'workdir' }
+  if (r.missingInput) return { kind: 'missingInput' }
   const script = group.lead.panel.script
   if (script) {
     const entry = useProjectPreparationStore.getState().entries[keyOfTarget(scriptTarget(script))]
@@ -63,7 +73,10 @@ function actionOf(group: FailureGroup): FailureAction {
       return { kind: 'ai', entryKey: entry.key, session: report.session_id, script, attempt: report.provider.attempt_id }
     }
   }
-  return { kind: 'details' }
+  // 环境类（要换渲染环境）与脚本文件不在（要接回脚本）的出口在属性栏里，重试只会再报同一句：落到「查看详情」
+  if ((ENVIRONMENT_CODES as readonly string[]).includes(r.code ?? '') || r.code === 'script_source_missing') return { kind: 'details' }
+  // 其余（脚本报错等）：没有别的出路时主按钮就是重试渲染，与属性栏错误块同一个动作
+  return { kind: 'retry' }
 }
 
 /** 选中那张图并打开右侧（与问题面板同一个定位入口） */
@@ -91,6 +104,20 @@ function runAction(group: FailureGroup, action: FailureAction): void {
         .getState()
         .request(action.entryKey, { session_id: action.session, script: action.script, attemptId: action.attempt })
       return
+    case 'workdir': {
+      const c = group.lead.render.confirmation
+      if (c) useEnvStore.getState().requestWorkdirConfirmation(c, currentProjectId())
+      return
+    }
+    case 'missingInput': {
+      const o = group.lead.render.missingInput
+      if (o) useEnvStore.getState().requestMissingInput(o, currentProjectId())
+      return
+    }
+    case 'retry':
+      // 同一原因的每一张图都重来（属性栏的「重试渲染」只管选中的那一张）
+      for (const p of group.panels) requestRender(p.panel, true)
+      return
     case 'details':
       showDetails(group)
   }
@@ -104,6 +131,12 @@ function primaryLabel(action: FailureAction): string {
       return translate('engine.oneClickRepair', { ns: 'errors' })
     case 'ai':
       return translate('prep.btn.aiFix', { ns: 'workspace' })
+    case 'workdir':
+      return translate('engine.workdirChooseButton', { ns: 'errors' })
+    case 'missingInput':
+      return translate('engine.missingInputOpen', { ns: 'errors' })
+    case 'retry':
+      return translate('element.retryRender', { ns: 'inspector' })
     case 'details':
       return translate('renderFailure.viewDetails', { ns: 'workspace' })
   }

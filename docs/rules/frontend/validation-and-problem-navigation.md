@@ -125,10 +125,15 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   分组：缺包按包名合并（两张图都缺 openpyxl = 一张卡、写明几张），其余按「错误码 + 原因句」；不同原因只露最新一张、旁边写「还有 N 项」。
   不出卡：`artifact_source_unavailable`（有自己那句采用失败说明）与 `artifact.backgroundVisibilityRequired`（是一次选择）。
   **主按钮按失败类型给，不要求先选中图 / 开属性栏**：缺一个包且能一键装 =「一键修复」→ `RepairEnvironmentDialog`（「准备环境」同一个标题与外壳，
-  正文就是属性栏那张 `DependencyRepairCard`——披露、授权 `planMatchesDisclosure`、进度、取消、重试都是它的，卡上的按钮只打开对话框、
-  **不自己调 `installNow`**，ADR 0019）；跑前依赖准备（缺好几个包）=「一键修复」→ 把联合计划交回 `DependencyPrepareDialog`；
+  正文就是属性栏那张 `DependencyRepairCard`——披露、授权 `planMatchesDisclosure`、进度、取消、重试都是它的；**点一次就开始**：
+  对话框里的修复卡带 `autoStart`，起点齐了替用户点它的主按钮（失败卡上那下就是他的点击），失败卡自己**不调 `installNow`**；
+  要先让用户看一眼的不替点——预读还在查、已有计划 / 进度 / 失败回执、要先下载私有 Python、被钉住的解释器；每次挂载至多一次，
+  store 里已有进度时重开不再起第二次，ADR 0019）；跑前依赖准备（缺好几个包）=「一键修复」→ 把联合计划交回 `DependencyPrepareDialog`；
   准备会话给出「交给 AI 修复」（`report.remedy` 为 `ai_fix` / `connect_ai`）= 沿用准备卡那颗按钮的同一入口 `aiFixStore.request`；
-  其余 =「查看详情」→ `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
+  「先选运行目录」/「找不到数据」= 属性栏错误块同一颗按钮（同一份载荷、`envStore.requestWorkdirConfirmation` / `requestMissingInput`）；
+  其余脚本报错 =「重试渲染」（同一原因的每张图都 `requestRender`），「查看详情」退为次按钮；要换渲染环境 / 脚本文件不在（出口在属性栏）=「查看详情」
+  → `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
+  注意「让 AI 修复」要有一次**失败的准备运行**（`session_id` + `attempt_id`）才能起；画布渲染失败本身不产生它，所以这一颗只在准备会话已给出该出口时才出现。
   位置与反馈卡同一套（`fixed bottom-4 right-4 z-drawer w-80`），让位顺序 **反馈卡 > 失败卡 > 动画卡**（`store/feedbackCorner.failureCardShowing`），
   模态对话框开着时不画（状态不丢）；读屏仍是 assertive（`data-render-failure-live`，每次新失败播一遍）。看护 `components/renderFailureCard.test.tsx`。
   **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `project.error:` / `export.result`

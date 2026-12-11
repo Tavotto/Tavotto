@@ -15,6 +15,8 @@ import { DependencyRepairCard } from './DependencyRepairCard'
  * 披露、授权（`planMatchesDisclosure`）、进度、取消、重试、改用已有解释器都是它的，一个字不重写，
  * 所以任何授权披露（ADR 0019）都照旧先显示、用户在这里点下去才开始。
  *
+ * **点一次就开始**：失败卡上那颗「一键修复」就是用户的那一下，对话框一开、修复卡起点齐了就替他点主按钮（`autoStart`），
+ * 进度 / 取消 / 结果 / 重试都在这里；要先看一眼的（要下载私有 Python、已有计划或进度、被钉住的解释器）仍停在原来的界面上。
  * 装完后 `depRepairStore` 的收尾（`retryEnvironmentFailures`）把所有缺这个包的图一起重新渲染；
  * 那一组失败消失（渲染态里不再有 error）时这个对话框自己关。进行中不许点外面 / Esc 关（取消在卡里）。
  * 「稍后」只关框，不动 `depRepairStore` 的状态（属性栏那张卡的计划 / 进度不受影响）。
@@ -61,7 +63,7 @@ export function RepairEnvironmentDialog() {
       }}
     >
       <div data-render-failure-repair={shown.module}>
-        <DependencyRepairCard offer={shownOffer} module={shown.module} script={shownOffer.script} />
+        <DependencyRepairCard offer={shownOffer} module={shown.module} script={shownOffer.script} autoStart />
       </div>
     </Dialog>
   )

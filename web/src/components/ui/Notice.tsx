@@ -40,6 +40,7 @@ export function Notice({
   detail,
   detailKey,
   detailPlain = false,
+  stacked = false,
   className,
   children,
   ...rest
@@ -60,6 +61,8 @@ export function Notice({
    * 它们是节点、又会被复用时由调用方传一个稳定标识。身份一变，原语自己把详情收起并清掉复制回执。
    */
   detailKey?: string
+  /** 动作与「详情」另起一行放在正文下面（正文占满宽度）：原因句长、侧栏窄时不被挤成一条细柱；默认仍在右侧同一行 */
+  stacked?: boolean
   children?: ReactNode
 }) {
   const { t } = useTranslation('common')
@@ -74,6 +77,22 @@ export function Notice({
     setOpen(false)
   }
   const hasDetail = detail != null && detail !== false && detail !== ''
+  const toggleEl = hasDetail && (
+          <Button
+            size="sm"
+            className={cn('shrink-0 text-ink-2', !stacked && '-my-1 self-center')}
+            aria-expanded={open}
+            data-notice-detail-toggle
+            onClick={() => setOpen((v) => !v)}
+          >
+            {t('notice.details')}
+            <ChevronRight
+              size={ICON_SIZE.xs}
+              aria-hidden
+              className={cn('transition-transform duration-fast', open && 'rotate-90')}
+            />
+          </Button>
+  )
   return (
     <div
       role={tone === 'danger' ? 'alert' : undefined}
@@ -111,25 +130,16 @@ export function Notice({
             </>
           )}
         </div>
-        {hasDetail && (
-          <Button
-            size="sm"
-            className="-my-1 shrink-0 self-center text-ink-2"
-            aria-expanded={open}
-            data-notice-detail-toggle
-            onClick={() => setOpen((v) => !v)}
-          >
-            {t('notice.details')}
-            <ChevronRight
-              size={ICON_SIZE.xs}
-              aria-hidden
-              className={cn('transition-transform duration-fast', open && 'rotate-90')}
-            />
-          </Button>
-        )}
+        {!stacked && toggleEl}
         {/* 图标对齐第一行（items-start），动作按整条说明条竖直居中：正文两行（主句 + 诊断折叠）时按钮不贴顶 */}
-        {action != null && <div className="-my-1 flex shrink-0 items-center gap-1 self-center">{action}</div>}
+        {!stacked && action != null && <div className="-my-1 flex shrink-0 items-center gap-1 self-center">{action}</div>}
       </div>
+      {stacked && (action != null || hasDetail) && (
+        <div className="flex flex-wrap items-center gap-1 pb-[5px] pl-[34px] pr-1.5" data-notice-actions>
+          {action}
+          {toggleEl}
+        </div>
+      )}
       {hasDetail && (
         <Reveal open={open}>
           {detailPlain ? (
