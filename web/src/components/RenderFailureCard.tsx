@@ -51,7 +51,7 @@ function repairable(group: FailureGroup): boolean {
   return !!offer && !!offer.requirement && offer.code !== 'dependency_repair_rounds_exhausted'
 }
 
-export function actionOf(group: FailureGroup): FailureAction {
+function actionOf(group: FailureGroup): FailureAction {
   const r = group.lead.render
   if (r.code === 'missing_dependency' && repairable(group)) return { kind: 'repair' }
   if (r.dependencyPreparation) return { kind: 'prepare' }
