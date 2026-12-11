@@ -173,6 +173,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
     "points_mean_logy": ("legal_uncoded", "comparison", "抖动点 + 均值线，纵轴取对数"),
     "step_line": ("legal_uncoded", "trend", "阶梯线"),
+    # 下面两个没有自己的码：横轴按倍数取值时规则给的就是它们（`ai_data_recipe._geometric_x`），候选码仍是 `line_points` / `line_band`
     "line_points_logx": ("legal_uncoded", "trend", "原始点 + 连线，横轴取对数"),
     "line_band_logx": ("legal_uncoded", "trend", "汇总线 + 误差带，横轴取对数"),
     "scatter_logx": ("legal_uncoded", "relationship", "散点，横轴取对数"),

@@ -22,5 +22,5 @@ export function useStageNotes() {
     xb ? t(xb.key, { column: xb.column }) : null,
     roles?.yDefault && !('y' in answers) ? t('dataFigureV2.basis.yDefault', { count: roles.yDefault.total, shown: roles.yDefault.shown }) : null,
   ].filter((x): x is string => x != null)
-  return { xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
+  return { xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
 }
