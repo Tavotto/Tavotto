@@ -99,8 +99,9 @@ class RunningApp:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json", **self.auth} if data else dict(self.auth)
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        watch = stalls.Watch(path, timeout, self.proc.pid, self.work, self.log_path)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with watch, urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status, json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             try:
@@ -112,7 +113,7 @@ class RunningApp:
             # 每个实例只取证一次：轮询式的调用方可能连着超时。
             if not self.stall_reported:
                 self.stall_reported = True
-                stalls.report(path, timeout, self.proc.pid, self.work, self.log_path)
+                watch.report()
             raise
 
     def adopt_project_environment(self) -> dict:
