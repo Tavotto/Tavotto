@@ -29,6 +29,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import beta_walkthrough as bw  # noqa: E402
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 UI = Path(__file__).resolve().with_name("novice_walk_ui.mjs")
 
 #: id → (对新用户说的话, 判定「做成了」的画面条件)。话里**不许**出现按钮名、快捷键或界面词
