@@ -539,3 +539,22 @@ def test_the_prepare_suggestion_path_does_not_carry_the_user_mark(folder):
     s = summary_of(folder)
     sug = P.merge_suggested({}, P.suggested_answers(s, {"x": "x_A", "y": ["h_A"]}))
     assert "axes" not in sug
+
+
+@pytest.mark.parametrize(
+    "answers, want",
+    [
+        ({"x": "x_A", "y": "y_A", "axes": "user"}, ("x_A", "y_A", "h_A")),
+        ({"y": "y_A", "axes": "user"}, ("x_A", "y_A", "h_A")),
+        ({"x": "y_A", "axes": "user"}, ("y_A", "x_A", "h_A")),
+        ({"y": "y_A", "axes": "user", "color": "h_rel_mean_A"}, ("x_A", "y_A", "h_rel_mean_A")),
+    ],
+)
+def test_picking_the_coordinates_back_returns_to_the_field_map(folder, profile, answers, want):
+    """纵轴改成高度、再改回 y 坐标：回到平面分布图，而不是两个位置互画的散点。"""
+    _conf, picks = P.confirmed_from(answers)
+    s = summary_of(folder)
+    got = R.field_pick(s, s, picks)
+    assert got is not None and (got["x"], got["y"], got["color"]) == want
+    assert codes_of(folder, profile, "hex.csv", picks)[0] == "field_map"
+    assert R.field_pick(s, s, {**picks, "group": "n_atoms"}) is None, "点了分组：不是平面分布图"

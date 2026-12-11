@@ -3541,6 +3541,24 @@ def _coordinate_pairs(cols: list[str]) -> list[tuple[str, str]]:
     return out
 
 
+def _first_value(cols: list[str], pair: tuple[str, str]) -> str | None:
+    """坐标之外列序最靠前的像「量」的数值列；没有 = None。"""
+    return next(
+        (c for c in cols if c not in pair and not (set(_words(c)) & FIELD_NOT_VALUE_WORDS)), None
+    )
+
+
+def _picked_pair(cols: list[str], px, py) -> tuple[str, str] | None:
+    """点名的横轴 / 纵轴（至少一个）能配成一对位置坐标就回 `(横, 纵)`：没点名的那一个用另一半补上；配不成 = None。"""
+    if not isinstance(px, str) and not isinstance(py, str):
+        return None
+    for a, b in _coordinate_pairs(cols):
+        for x, y in ((a, b), (b, a)):
+            if px in (None, x) and py in (None, y):
+                return (x, y)
+    return None
+
+
 def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) -> dict | None:
     """这张表该不该画平面分布图；该就回 `{x, y, color, options}`，不该回 None。**保守**：宁可不推荐，也不把普通的两个测量值误判成「位置 + 量」。
 
@@ -3549,6 +3567,9 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     2. 点名了 `x` 与 `y`、没点 `color`，其中 `x` 与表里另一列是一对位置坐标（`axis_pair`）、`y` 是个量（不是那一对里的列）：这是「空间坐标 对 量」，
        改成 x、那一对的另一列当纵轴、`y` 当颜色（原先的散点加拟合线对空间坐标没有科学意义）；**用户亲手选的（`picks["axes"] == "user"`）不改**，按用户选的画；
     3. 什么都没点（或只点了 `color`）：表里有一对位置坐标（名字成对），另有至少一个像「量」的数值列（`FIELD_NOT_VALUE_WORDS` 之外、列序最靠前的）时，首推场图。
+
+    4. 点名的横轴 / 纵轴（一个或两个）本身就是一对位置坐标（用户把纵轴改成高度、又改回 y 时就是这样）：两个位置互画没有意义，仍画平面分布图，
+       颜色取点名的那一列，没点名取 3 的缺省。不看 `axes`——用户选的两个轴原样保留。
 
     不成立：位置里同一个 (x, y) 多行的占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
     if values is None or not values.rows or s.large is not None:
@@ -3563,8 +3584,14 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     if any(c not in cols for c in named) or len(set(named)) != len(named):
         return None  # 点名的列不是能用的数值列（或同一列担两个角色）：这条路不走，尊重点名
     x = y = color = None
+    grouped = isinstance(picks.get("group"), str)
     if isinstance(px, str) and isinstance(py, str) and isinstance(pc, str):
         x, y, color = px, py, pc
+    elif (pair := _picked_pair(cols, px, py)) is not None and not grouped:
+        x, y = pair
+        color = pc if isinstance(pc, str) and pc not in pair else _first_value(cols, pair)
+        if color is None:
+            return None
     elif isinstance(px, str) and isinstance(py, str):
         if picks.get("axes") == "user":
             return None  # 用户亲手选的横轴 / 纵轴：按用户选的画，不替他改成平面分布图
@@ -3574,7 +3601,7 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
         if partner is None or partner == py:
             return None
         x, y, color = px, partner, py
-    elif (not named or named == [pc]) and not isinstance(picks.get("group"), str):
+    elif (not named or named == [pc]) and not grouped:
         pairs = _coordinate_pairs(cols)
         if not pairs:
             return None
@@ -3584,12 +3611,9 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
                 return None
             color = pc
         else:
-            rest = [
-                c for c in cols if c not in (x, y) and not (set(_words(c)) & FIELD_NOT_VALUE_WORDS)
-            ]
-            if not rest:
+            color = _first_value(cols, (x, y))
+            if color is None:
                 return None
-            color = rest[0]
     else:
         return None
     v = _Values(values)
