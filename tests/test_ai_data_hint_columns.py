@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_propose as P
@@ -135,14 +133,18 @@ def test_the_axis_is_read_only_from_explicit_wording(text, x):
     assert adf._x_from_phrase(text, ["Time (min)", "signal", "rep1", "rep2"]) == x
 
 
-def test_long_runs_of_blanks_do_not_slow_the_phrase_down():
-    """空白先折成一格：几万个制表符也是一眼的事，列名里的连续空格照样对得上。"""
-    began = time.perf_counter()
+def test_long_runs_of_blanks_do_not_slow_the_phrase_down(monkeypatch):
+    """空白先折成一格再匹配（数匹配部分收到多长的话，不掐表）；列名里的连续空格照样对得上。"""
+    seen: list[int] = []
+    hit = adf._x_phrase_hit
+    monkeypatch.setattr(
+        adf, "_x_phrase_hit", lambda text, cols: (seen.append(len(text)), hit(text, cols))[1]
+    )
     for text in (
         "随" + "\t" * 50_000,
         "over" + " \t" * 25_000 + "q",
         "mean" + " " * 50_000 + "over",
     ):
         assert adf._x_from_phrase(text, ["time", "signal"]) is None
-    assert time.perf_counter() - began < 5
+    assert len(seen) == 3 and max(seen) < 20
     assert adf._x_from_phrase("signal over  dose (uM)", ["signal", "dose  (uM)"]) == "dose  (uM)"
