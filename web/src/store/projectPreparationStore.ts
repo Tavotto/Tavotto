@@ -70,6 +70,12 @@ function rerunnableView(v: ReturnType<typeof prepView>): boolean {
   return v.primary?.kind === 'action' && v.primary.action === 'run'
 }
 
+/**
+ * 「点的是旧报告」类的零副作用拒绝：脚本改过 / 检查之后世界变了，卡上那份报告的修订已经过期（`preparation_config_revision_changed` /
+ * `preparation_plan_stale`）。用户点「重新运行」遇到它时，前端替他重新检查一次再按「▷」同一条路径认领；其余拒绝码照旧说一句
+ */
+const STALE_REPORT_CODES: ReadonlySet<string> = new Set(['preparation_config_revision_changed', 'preparation_plan_stale'])
+
 /** 后端还在推进、值得补拉的 phase（其余是等用户 / 终局） */
 export const isLivePhase = (p: PreparationPhase): boolean => LIVE_PHASES.has(p)
 
@@ -314,6 +320,11 @@ function newer(cur: PreparationReport | null, next: PreparationReport): boolean 
 const targetGens = new Map<string, number>()
 /** Whether an execution token was actively observed or only a passive initial baseline. */
 const observedFigureExecutions = new Map<string, boolean>()
+/**
+ * 正在做「过期后自动重新检查再认领」的 key → 发起时的回包戳（代 × 目标代）：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环。
+ * 只认**同一代**：换了项目 / 同一脚本换参数重开之后，旧恢复留下的标记不算数，新一代的点击照样能自动恢复；旧恢复收尾也只清自己那一代的标记
+ */
+const replaying = new Map<string, number>()
 
 export const useProjectPreparationStore = create<PreparationState>((set, get) => {
   /** 回包资格戳 = 代（换项目）× 目标代（同 key 换参数）；两者任一变了，在途响应都不许落地 */
@@ -516,6 +527,36 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
     await get().act(key, 'run', false, { arm: true })
   }
 
+  /**
+   * 用户在报错卡上点了「重新运行」、却撞上「报告已过期」（改过脚本）：不显示 `rejected`，卡保持「进行中」（`pending` 不放开，按钮点不了）——
+   * 读最新报告 → 重新检查（只读）→ 走 ▷ 同一个 `armIfReady`：能直接运行就认领一次，有要用户先答 / 先看的事（目录、参数、要装的组件、
+   * 环境变了、沿用参数……）就停在对应的那张卡上，不代认领。每一步之后都核对「这次回包还有没有资格落地」（换项目 / 条目没了就放手）；
+   * 中途失败落进各动作自己的错误态，结束时一定放开 `pending`。同一次点击只自动重来一次（`replaying`）。
+   */
+  const replayAfterStale = async (key: string, g: ProjectEpochGuard) => {
+    const stamp = stampOf(key)
+    replaying.set(key, stamp)
+    patch(key, () => ({ pending: 'recheck', rejection: null }))
+    try {
+      await get().refresh(key)
+      if (!live(key, g)) return
+      const fresh = entry(key)
+      if (!fresh?.report || fresh.connection !== 'ok') return
+      if (fresh.report.actions.some((a) => a.kind === 'recheck')) {
+        // `act` 见到 pending 就不动：先放开、立刻（同一个同步段里）让 `act` 自己重新占上，中间没有空档
+        patch(key, () => ({ pending: null }))
+        await get().act(key, 'recheck')
+        if (!live(key, g)) return
+      }
+      const after = entry(key)
+      if (!after || after.rejection || after.failure || after.connection !== 'ok') return
+      await armIfReady(key, after.allowRerun !== false)
+    } finally {
+      if (replaying.get(key) === stamp) replaying.delete(key)
+      if (live(key, g) && entry(key)?.pending === 'recheck') patch(key, () => ({ pending: null }))
+    }
+  }
+
   return {
     epoch: 0,
     entries: {},
@@ -699,6 +740,11 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
       } catch (err) {
         if (!live(key, g)) return
         if (kind === 'run' && err instanceof ApiError) observeFigureExecution(err.body.figure_snapshot_invalidation, pj)
+        // 点「重新运行」撞上过期报告：替用户重新检查一次再认领（见 `replayAfterStale`），不闪 rejected
+        if (kind === 'run' && err instanceof ApiError && replaying.get(key) !== stampOf(key) && STALE_REPORT_CODES.has(apiCode(err).code)) {
+          await replayAfterStale(key, g)
+          return
+        }
         patch(key, () => ({ pending: null }))
         if (isRestarted(err)) {
           await check(key, e.target, true)

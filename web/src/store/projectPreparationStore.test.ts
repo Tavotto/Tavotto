@@ -40,6 +40,7 @@ import { useEnvStore } from './envStore'
 import { useScriptArgvStore } from './scriptArgvStore'
 import { useUiStore } from './uiStore'
 import { registerFigureExecutionConsumer } from '@/lib/figureExecutionEvents'
+import { prepView } from '@/lib/preparationText'
 
 // These tests cover entry admission; replay deduplication belongs to the snapshot coordinator.
 vi.mock('./figureSnapshotInvalidation', () => ({}))
@@ -84,6 +85,7 @@ const flush = async () => {
 
 const KEY = 'script:plot.py'
 const entry = () => useProjectPreparationStore.getState().entries[KEY]
+const prepViewState = () => prepView(entry(), { argsChanged: false, editReady: false, missingArgs: null }).state
 
 beforeEach(() => {
   vi.useRealTimers()
@@ -503,17 +505,15 @@ describe('动作只交后端生成的 id', () => {
     expect(mockAct).not.toHaveBeenCalled()
   })
 
-  it('409（修订变了）：说一句、重读报告，不重发也不运行', async () => {
+  it('409（现在不能运行）：说一句、重读报告，不重发也不运行', async () => {
     mockCreate.mockResolvedValueOnce(prepReport())
     await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
-    mockAct.mockRejectedValueOnce(
-      new ApiError('changed', 409, { code: 'preparation_config_revision_changed', params: { config_revision: 2 } }),
-    )
+    mockAct.mockRejectedValueOnce(new ApiError('busy', 409, { code: 'preparation_not_runnable', params: { executed: false } }))
     mockGet.mockResolvedValueOnce(prepReport({ config_revision: 2, observation_seq: 1 }))
     await useProjectPreparationStore.getState().act(KEY, 'run')
     expect(mockAct).toHaveBeenCalledTimes(1)
     expect(mockGet).toHaveBeenCalledTimes(1)
-    expect(entry().rejection?.code).toBe('preparation_config_revision_changed')
+    expect(entry().rejection?.code).toBe('preparation_not_runnable')
     expect(entry().report?.config_revision).toBe(2)
   })
 })
@@ -979,5 +979,296 @@ describe('准备会话成功后把 PdfPages 账本交给导出窗口读的那个
     await useProjectPreparationStore.getState().refresh(KEY)
     await settle()
     expect(useScriptRunStore.getState().byScript['plot.py']?.pdfPages).toEqual(ledger)
+  })
+})
+
+describe('报错卡「重新运行」撞上过期报告（改过脚本）：替用户重新检查一次，再走 ▷ 同一条认领路径（UX 3.1）', () => {
+  const failed = () =>
+    prepReport({
+      phase: 'action_required',
+      outcome: { kind: 'failed', code: 'script_error' } as never,
+      provider: { plan_id: 'prep-plan', attempt_id: 'att-1', attempts: 1, dependency: null },
+      actions: [action('run'), action('recheck')],
+    })
+  const stale = (code = 'preparation_config_revision_changed') => new ApiError('stale', 409, { code, params: { executed: false } })
+  const afterEdit = (over: Partial<PreparationReport> = {}) =>
+    prepReport({ config_revision: 2, observation_seq: 1, phase: 'action_required', actions: [action('recheck', { config_revision: 2 })], ...over })
+  const ready = (over: Partial<PreparationReport> = {}) =>
+    prepReport({ config_revision: 3, observation_seq: 1, actions: [action('run_when_ready', { config_revision: 3 }), action('recheck', { config_revision: 3 })], ...over })
+  const running = () => prepReport({ config_revision: 3, observation_seq: 2, phase: 'running', actions: [action('cancel', { config_revision: 3 })] })
+  const ids = () => mockAct.mock.calls.map((c) => c[1].action_id)
+  const open = async () => {
+    mockCreate.mockResolvedValueOnce(failed())
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
+  }
+  /** 记下整个过程里出现过的 rejection / pending（不许闪 rejected、进行中要一直占着） */
+  const trace = () => {
+    const seen = { rejections: [] as unknown[], pendings: [] as unknown[] }
+    const off = useProjectPreparationStore.subscribe((st) => {
+      const e = st.entries[KEY]
+      if (!e) return
+      seen.rejections.push(e.rejection)
+      seen.pendings.push(e.pending)
+    })
+    return { seen, off }
+  }
+
+  it.each(['preparation_config_revision_changed', 'preparation_plan_stale'])(
+    '点「重新运行」→ %s：自动重新检查 → 认领一次 run_when_ready，全程没有 rejected，结束后放开 pending',
+    async (code) => {
+      await open()
+      mockAct
+        .mockRejectedValueOnce(stale(code))
+        .mockResolvedValueOnce({ claimed: false, report: ready() })
+        .mockResolvedValueOnce({ claimed: true, report: running() })
+      mockGet.mockResolvedValueOnce(afterEdit())
+      const { seen, off } = trace()
+      await useProjectPreparationStore.getState().act(KEY, 'run')
+      off()
+      expect(ids()).toEqual(['act-run', 'act-recheck', 'act-run_when_ready'])
+      expect(mockAct.mock.calls[2][1].expected_config_revision).toBe(3)
+      expect(seen.rejections.every((r) => r === null)).toBe(true)
+      expect(seen.pendings.includes('recheck')).toBe(true)
+      // 各步之间的交接都在同一个微任务链里（没有让出给用户点击 / 绘制的空档），所以只核「进行中」确实出现过、最后放开
+      expect(entry().report?.phase).toBe('running')
+      expect(entry().armed).toBe(true)
+      expect(entry().pending).toBeNull()
+      expect(entry().rejection).toBeNull()
+    },
+  )
+
+  it('进行中不能连点：自动重新检查期间再点「重新运行」什么都不发', async () => {
+    await open()
+    let release!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { release = res as never }) as never)
+    const first = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    expect(entry().pending).toBe('recheck')
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(mockAct).toHaveBeenCalledTimes(1)
+    mockAct.mockResolvedValueOnce({ claimed: false, report: ready() }).mockResolvedValueOnce({ claimed: true, report: running() })
+    release(afterEdit())
+    await first
+    expect(ids()).toEqual(['act-run', 'act-recheck', 'act-run_when_ready'])
+  })
+
+  it('重新检查之后还有要用户先答的事（运行目录）：停在那张卡上，不认领', async () => {
+    await open()
+    const workdir = ready({
+      phase: 'awaiting_configuration',
+      requirements: [
+        {
+          id: 'workdir',
+          kind: 'workdir_choice',
+          code: 'workdir_confirmation_required',
+          payload: {
+            kind: 'workdir',
+            code: 'workdir_confirmation_required',
+            script: 'plot.py',
+            reason: 'project_root_evidence',
+            recommended: 'project_root',
+            options: [
+              { mode: 'project_root', cwd_origin: 'project_root', write_mode: 'real', found: ['data/values.csv'], recommended: true },
+              { mode: 'sandbox', cwd_origin: 'sandbox', write_mode: 'sandbox', found: [], recommended: false },
+            ],
+            conflicts: [],
+            reads: ['data/values.csv'],
+          } as never,
+        },
+      ],
+    })
+    mockAct.mockRejectedValueOnce(stale()).mockResolvedValueOnce({ claimed: false, report: workdir })
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-recheck'])
+    expect(prepViewState()).toBe('workdir')
+    expect(entry().pending).toBeNull()
+    expect(entry().armed).toBe(false)
+  })
+
+  it('重新检查之后要装组件（影响范围变了）：停在「要装组件」那张卡上，不代点', async () => {
+    await open()
+    const deps = ready({
+      phase: 'awaiting_confirmation',
+      requirements: [
+        { id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: { impact: { installs: ['umap-learn'] } } } as never,
+      ],
+      actions: [action('prepare_dependencies', { config_revision: 3, impact: { executes_user_script: false, installs_packages: true, changes_environment: true, writes_to_project: [], installs: ['umap-learn'] } as never }), action('recheck', { config_revision: 3 })],
+    })
+    mockAct.mockRejectedValueOnce(stale()).mockResolvedValueOnce({ claimed: false, report: deps })
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-recheck'])
+    expect(prepViewState()).toBe('deps')
+    expect(entry().armed).toBe(false)
+  })
+
+  it('沿用上次成功的参数 / 必填参数没填齐：同样不代认领（armIfReady 的停下条件原样生效）', async () => {
+    await open()
+    // 重新检查后会话已是「可以运行」，但卡片因必填参数没填齐换成参数卡：armIfReady 不认领
+    useScriptArgvStore.getState().clear()
+    mockAct.mockRejectedValueOnce(stale()).mockResolvedValueOnce({ claimed: false, report: ready({ phase: 'awaiting_configuration', requirements: [{ id: 'args', kind: 'runtime_input', code: 'runtime_input_required', payload: {} } as never], actions: [action('recheck', { config_revision: 3 })] }) })
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).not.toContain('act-run_when_ready')
+  })
+
+  it('其他拒绝码照旧：说一句 rejected，不自动重试', async () => {
+    await open()
+    mockAct.mockRejectedValueOnce(new ApiError('nope', 409, { code: 'preparation_not_runnable', params: { executed: false } }))
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run'])
+    expect(entry().rejection?.code).toBe('preparation_not_runnable')
+    expect(entry().pending).toBeNull()
+  })
+
+  it('脚本没改（run 直接成功）：行为不变，不重新检查、不多发请求', async () => {
+    await open()
+    mockAct.mockResolvedValueOnce({ claimed: true, report: prepReport({ phase: 'running', actions: [action('cancel')], observation_seq: 2 }) })
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run'])
+    expect(mockGet).not.toHaveBeenCalled()
+  })
+
+  it('自动重新检查自己失败（断网）：落进连接丢失的错误态，pending 放开，不卡在进行中', async () => {
+    await open()
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(entry().connection).toBe('lost')
+    expect(entry().pending).toBeNull()
+    expect(ids()).toEqual(['act-run'])
+  })
+
+  it('自动重新检查的 recheck 被拒 / 服务重启：落进现有错误态，不循环重试', async () => {
+    await open()
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockRejectedValueOnce(new ApiError('stale again', 409, { code: 'preparation_plan_stale', params: { executed: false } }))
+    mockGet.mockResolvedValue(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-recheck'])
+    expect(entry().rejection?.code).toBe('preparation_plan_stale')
+    expect(entry().pending).toBeNull()
+  })
+
+  it('认领那一步又被拒（环境又变了）：只说一句 rejected，不再自动重来（同一次点击最多自动重来一次）', async () => {
+    await open()
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockResolvedValueOnce({ claimed: false, report: ready() })
+      .mockRejectedValueOnce(new ApiError('stale', 409, { code: 'preparation_config_revision_changed', params: { executed: false } }))
+    mockGet.mockResolvedValue(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().rejection?.code).toBe('preparation_config_revision_changed')
+    expect(entry().pending).toBeNull()
+  })
+
+  it('重试期间换项目：迟到的回包不落地，不再发任何请求', async () => {
+    await open()
+    let release!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { release = res as never }) as never)
+    const p = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    setCurrentProjectId('pj-b')
+    useProjectPreparationStore.getState().clear()
+    release(afterEdit())
+    await p
+    await flush()
+    expect(mockAct).toHaveBeenCalledTimes(1)
+    expect(useProjectPreparationStore.getState().entries).toEqual({})
+  })
+
+  it('重试期间用户又点了 ▷（open run）：同一目标有动作在飞，不再起检查也不再认领，整个过程只认领一次', async () => {
+    await open()
+    let release!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { release = res as never }) as never)
+    const p = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py'), { run: true })
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    mockAct.mockResolvedValueOnce({ claimed: false, report: ready() }).mockResolvedValueOnce({ claimed: true, report: running() })
+    release(afterEdit())
+    await p
+    await flush()
+    expect(ids().filter((i) => i === 'act-run_when_ready')).toHaveLength(1)
+    expect(ids()).toEqual(['act-run', 'act-recheck', 'act-run_when_ready'])
+  })
+
+  it('重试期间用户关掉卡：这一次点击的意图照样只执行一次（关卡不取消）', async () => {
+    await open()
+    let release!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { release = res as never }) as never)
+    const p = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    useUiStore.setState({ guideCard: 'closed' })
+    mockAct.mockResolvedValueOnce({ claimed: false, report: ready() }).mockResolvedValueOnce({ claimed: true, report: running() })
+    release(afterEdit())
+    await p
+    expect(ids().filter((i) => i === 'act-run_when_ready')).toHaveLength(1)
+  })
+
+  it('恢复期间换项目：旧恢复的标记不算数，新项目里同名脚本点一次照样能自动恢复；旧恢复晚回来既不认领也不清新标记', async () => {
+    await open()
+    let releaseOld!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseOld = res as never }) as never)
+    const oldClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    // 换项目：新项目里同名脚本也是「出错」，用户点一次「重新运行」，同样撞上过期报告
+    setCurrentProjectId('pj-b')
+    useProjectPreparationStore.getState().clear()
+    mockCreate.mockResolvedValueOnce(failed())
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockResolvedValueOnce({ claimed: false, report: ready() })
+      .mockResolvedValueOnce({ claimed: true, report: running() })
+    let releaseNew!: (r: PreparationReport) => void
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseNew = res as never }) as never)
+    const newClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    // 旧恢复晚回来：不认领、不碰新一代的进行中标记（新一代仍占着 pending）
+    releaseOld(afterEdit())
+    await oldClick
+    await flush()
+    expect(ids()).toEqual(['act-run', 'act-run'])
+    expect(entry().pending).toBe('recheck')
+    releaseNew(afterEdit())
+    await newClick
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().rejection).toBeNull()
+    expect(entry().pending).toBeNull()
+  })
+
+  it('恢复期间同一脚本换运行配置重开（沿用上次成功的参数，另一份会话）：新一代的点击不受旧标记影响，照样自动恢复', async () => {
+    await open()
+    let releaseOld!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseOld = res as never }) as never)
+    const oldClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    mockCreate.mockResolvedValueOnce(failed())
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py', { reuse: true }))
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockResolvedValueOnce({ claimed: false, report: ready() })
+      .mockResolvedValueOnce({ claimed: true, report: running() })
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().rejection).toBeNull()
+    // 旧恢复现在才回来：既不认领，也不动新一代的状态
+    releaseOld(afterEdit())
+    await oldClick
+    await flush()
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().pending).toBeNull()
   })
 })
