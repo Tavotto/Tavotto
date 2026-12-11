@@ -132,6 +132,7 @@ _ANSWER_KEYS = (
     "few_points",
     "color",
     "axes",
+    "x_scale",
 )
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
 #: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
@@ -141,6 +142,9 @@ _ANSWER_KEYS = (
 #: `answers.few_points`：用户在「只有 N 个数据点」那句话旁点了「仍然绘图」（闭集，只认 `draw`，别的值当没给）。**不算**接管列角色（不进 `_user_took_over`），进幂等键；
 #: 经 `confirmed_from` 进 `picks`，`ai_data_recipe.default_candidates` 据此不再因为「整表少于 `MIN_POINTS` 行」拒绝——其余判据（拟合线 / 箱线 / 趋势的最少点数等）一概不变
 FEW_POINTS_ANSWERS = ("draw",)
+#: `answers.x_scale`：横轴按倍数取值、默认画成对数刻度时，用户点了「改用线性刻度」（闭集，只认 `linear`，别的值当没给；点回对数 = 去掉这个键）。
+#: **不算**接管列角色（不进 `_user_took_over`），进幂等键；判据在 `ai_data_recipe._geometric_x`，它不成立的表带了也没有作用
+X_SCALE_ANSWERS = ("linear",)
 #: `answers.error`：用户点选的「误差线 / 误差带画的是什么」→ 配方里的汇总方式。**只有用户点了才有**（模型的建议不写这个键）；
 #: 没点 = 模板的默认（均值 ± 标准差），响应里 `error.confirmed` 为 False
 ERROR_SUMMARY = {"sd": "mean_sd", "sem": "mean_sem", "ci95": "mean_ci95"}
@@ -969,6 +973,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "axes" and val != "user":
                 continue
+            if key == "x_scale" and val not in X_SCALE_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -993,6 +999,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["group_keep"] = answers["group_keep"]
     if answers.get("few_points") in FEW_POINTS_ANSWERS:
         picks["few_points"] = answers["few_points"]
+    if answers.get("x_scale") in X_SCALE_ANSWERS:
+        picks["x_scale"] = answers["x_scale"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1629,6 +1637,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack else {}),
+            # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
+            **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
         },

@@ -901,6 +901,9 @@
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
+      "xLog": "The x-axis values increase by multiples, so a logarithmic scale is used.",
+      "xToLinear": "Use linear scale",
+      "xToLog": "Use logarithmic scale",
       "xBasis": {
         "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
         "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",

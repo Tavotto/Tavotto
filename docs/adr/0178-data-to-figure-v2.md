@@ -1320,3 +1320,14 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **不能同轴**（单位不同、超过 `MULTI_Y_MAX` 列）而横轴明说了：横轴照认，纵轴只画点名的第一列，不拿第二列去当横轴。分面是另一件事，没做。误差列 / 样本量列与测量值一起点名时不另画成线。
 5. **没采纳评审的一条**：「纵轴拿不准时取第一列而不是最后一列」。实测会把身高 / 体重 / 性别这类现在画对的表横纵轴对调。
 6. **度量**：`data_figure_bench.py --suite roles --arm rules --cases all` 与 `--suite recommend` 改动前后逐字相同。看护 `tests/test_ai_data_hint_columns.py`（断言推荐那张图实际画的列）。
+
+## 修订（2026-12-11）：按倍数取值的横轴默认画成对数刻度（`ai_data_recipe._geometric_x`）
+
+**问题**（外部评审 2026-12-11 P5，题库 RC-P04A）：剂量 0.001–100 µM 跨 5 个数量级，线性横轴把小的四档挤在最左边不到 1% 的宽度里。模板本来就会画对数横轴，规则从不选。维护者同意做。
+
+1. **判据只看取值、不看列名**，五条全满足：有行数据的小表且横轴是数值；真会画的点横坐标全部 > 0；不同取值 ≥ 4；最大 / 最小 ≥ 1000；相邻对数间距的变异系数 < 0.3。最后一条挡住「随手量到、只是跨度大」的横轴。
+2. **含 0 的对照组一律线性**（RC-H09、准则 G-001）：对数轴画不出 0，不许悄悄丢点。评审建议的「对数版当备选并注明 0 对照不画」没做——那仍是丢点；要等「0 对照标在轴外」的模板。
+3. **只管趋势一族**（`line_points` / `line_band` / `line_units` / `line_err`，整族刻度一致），**不新增画法码**：码不变，配方 `scale="log_x"`。散点不跟着换：它的拟合线在对数轴上是另一个模型（对 log₁₀x 的直线），不替用户换。
+4. **先判再建配方**：不先给对数再让 `validate_recipe` 拒——那会让同组的折线与折线带一起落进 dropped。
+5. **响应**：`roles.x_scale`（`log` / `linear`，判据成立时才有）、候选 `values.scale`（非线性才有）；其余响应逐字不变。**改回线性**：依据行上的文字按钮 → `answers.x_scale = "linear"`（闭集；点回对数 = 去掉这个键；不算接管列角色、进幂等键；换了横轴就清掉）。
+6. **度量**：`data_figure_bench.py --suite recommend` 规则第一名 32/41 → 33/41，只有 RC-P04A 由错变对，RC-H09 不变；`--suite roles` 逐字相同。看护 `tests/test_ai_data_log_x.py`、`tests/test_data_figure_recommend_cases.py`、`web/src/components/datastudio/dataXScale.test.tsx`。
