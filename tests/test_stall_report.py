@@ -68,7 +68,8 @@ def test_a_timed_out_request_reports_where_the_service_is_and_still_fails(stalle
     assert "/api/slow" in out and out.count("-- 超时后") == 2
     assert "replay-abc/" in out and "request.json" in out and "r-runtime  1 项" in out
     assert f"pid={stalled.app.proc.pid} " in out
-    assert f"pid={stalled.child} parent={stalled.app.proc.pid} " in out
+    # 不核它的父 pid：Windows 的 venv python 是个启动器，中间还隔着一层真正的解释器。
+    assert f"pid={stalled.child} " in out
     assert "cpu=?" not in out
     assert "最后一行" in out and "取不到" not in out
 
