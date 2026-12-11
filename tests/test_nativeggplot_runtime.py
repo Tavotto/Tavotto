@@ -45,6 +45,16 @@ def installed(tmp_path, monkeypatch):
     return rr.Installation(root, root / "bin" / "x64" / "Rterm.exe", (library,))
 
 
+def link(path, target):
+    """A folder redirect that needs no privilege: a junction on Windows, a symbolic link elsewhere."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(path))
+    else:
+        path.symlink_to(target, target_is_directory=True)
+
+
 def copies():
     return sorted(path.name for path in rr.cache_root().iterdir())
 
@@ -127,27 +137,25 @@ def test_a_copy_changed_without_a_trace_is_rebuilt_by_the_next_process(installed
         assert again.reused
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
 def test_a_copy_replaced_by_a_link_is_not_followed(installed, tmp_path, monkeypatch):
     with rr.shared(installed, PROFILE) as copy:
         pass
     elsewhere = tmp_path / "elsewhere"
     copy.shared.rename(elsewhere)
-    copy.shared.symlink_to(elsewhere, target_is_directory=True)
+    link(copy.shared, elsewhere)
     monkeypatch.setattr(rr, "_VERIFIED", set())
     with rr.shared(installed, PROFILE) as rebuilt:
-        assert not rebuilt.reused and not rebuilt.shared.is_symlink()
+        assert not rebuilt.reused and not rr._redirect(rebuilt.shared.lstat())
     assert (elsewhere / "ready.json").is_file(), "only the link is removed"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
 def test_fonts_are_not_written_through_a_link(installed, tmp_path):
     with rr.shared(installed, PROFILE):
         source = tmp_path / "Face.ttf"
         source.write_bytes(b"font")
         fonts, elsewhere = rr.cache_root() / "fonts", tmp_path / "elsewhere"
         elsewhere.mkdir()
-        fonts.symlink_to(elsewhere, target_is_directory=True)
+        link(fonts, elsewhere)
         with pytest.raises(winappcontainer.Unavailable, match="redirect"):
             rr.shared_font(source, source.stat())
         assert list(elsewhere.iterdir()) == []
@@ -251,12 +259,11 @@ def test_unused_copies_and_abandoned_work_are_removed(installed, tmp_path):
     assert list((root / "fonts").iterdir()) == []
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
 @pytest.mark.parametrize("where", ["runtime", "package"])
 def test_links_out_of_the_installation_are_refused(installed, tmp_path, where):
     (tmp_path / "private").mkdir()
     parent = installed.root / "etc" if where == "runtime" else installed.libraries[0] / "ggplot2"
-    (parent / "link").symlink_to(tmp_path / "private")
+    link(parent / "link", tmp_path / "private")
     with pytest.raises(winappcontainer.Unavailable, match="redirect"):
         with rr.shared(installed, PROFILE):
             pass
