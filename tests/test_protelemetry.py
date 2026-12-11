@@ -514,6 +514,29 @@ def test_quick_layout_render_failure_is_render_failed(api, sent, monkeypatch):
     assert ev["properties"]["reason"] == "render_failed" and "ZZ_" not in json.dumps(sent)
 
 
+def test_quick_layout_figure_that_cannot_start_is_one_render_failed(api, sent, monkeypatch):
+    """#2771 在面板循环里加的出口：一张图起不来就提前回 `render_failed`，引擎根本没被调用；也恰好一条。"""
+    m, client = api
+    consent(sent)
+
+    def _no_worker(rel_id, safe_only=False):
+        raise pool.WorkerError(CANARY, code="missing_dependency")
+
+    monkeypatch.setattr(m, "_engine_worker", _no_worker)
+    monkeypatch.setattr(m.engine_quicklayout, "plan", _raises(AssertionError("不该走到引擎")))
+    out = client.post(QL_URL, json=_ql_body(3)).get_json()
+    assert (out["ok"], out["code"], out["refs"]) == (False, "render_failed", ["k0"])
+    (ev,) = results(sent)
+    p = ev["properties"]
+    assert (p["feature"], p["outcome"], p["reason"], p["figures"]) == (
+        "quick_layout_multi",
+        "failed",
+        "render_failed",
+        3,
+    )
+    assert "ZZ_" not in json.dumps(sent) and "k0" not in json.dumps(sent)
+
+
 def test_quick_layout_uncaught_exception_is_one_failed_other_and_is_not_swallowed(
     api, sent, monkeypatch
 ):
