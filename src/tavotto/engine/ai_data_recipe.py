@@ -2646,9 +2646,80 @@ def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles
     return _Roles(tuple(ys), (), None, False, options, (), tuple(ys))
 
 
+def _structural_x(s: adf.DataSummary, cols: list[str]) -> str | None:
+    """没人说横轴是谁时，结构上认得出的那一列（`cols` = 可当横轴的列，表里的列顺序；次序与 `_resolve_roles_raw` 的默认相同）：
+    日期 > 等距网格 > `design` 线索 > 宽表第一列；都没有 = None（不按位置猜）。"""
+    dates = [c for c in cols if s.per_column[c].kind == "date"]
+    if dates:
+        return dates[0]
+    dz = _effective_design(s)
+    gx = _grid_pick(s, cols, dz)
+    if gx is not None:
+        return gx[0]
+    ranked = [c for c in cols if _design_rank(s, c, dz) is not None]
+    if ranked:
+        return min(ranked, key=lambda c: _design_rank(s, c, dz))
+    return cols[0] if s.layout == "wide" and cols and cols[0] == s.columns[0] else None
+
+
+#: 话里说的是**两列之间的关系**（散点），不是两条线：只用来让「点名两列」保持「第一列对第二列」，不凭它认任何角色
+_PAIR_WORDS = re.compile(r"correlat|scatter|relationship|相关|散点|关系", re.I)
+
+
+def _hint_picks(s: adf.DataSummary, hint: str | None, picks: dict) -> dict:
+    """把整句话里点名的列落成 `picks` 的形状（**只补没有的键**，用户 / 模型给的 `picks` 一律优先），交给同一套校验：
+
+    * 横轴：话里明说的那一列（`ai_data_figure._x_from_phrase`），得是日期 / 数值列（文字列仍走分组 / 类别横轴的既有规则）；
+    * 纵轴：点名的数值列去掉横轴，**两列以上就一起当纵轴**（`multi_y_ok`：同单位、至多 `MULTI_Y_MAX` 列）。没明说横轴时先认结构上的横轴
+      （`_structural_x`）——它也被点名了就是横轴，不算纵轴；结构上也认不出、或说的是两列的相关（`_PAIR_WORDS`）就不补，走原来的「第一列对第二列」；
+    * 明说了横轴、而几列不能同轴（单位不同、太多）：横轴照认，纵轴只取点名的第一列，不再拿第二列去当横轴。"""
+    if not hint or s.layout == "matrix":
+        return picks
+    plottable = [
+        c
+        for c in s.columns
+        if c not in s.id_like and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
+    ]
+    # 整列一个值的列当不了横轴，但点名要画的仍是一条线（恒为 1 的对照）：只在挑横轴时排除，不从纵轴里悄悄丢掉
+    usable = [c for c in plottable if not single_valued(s, c)]
+    out = dict(picks)
+    px = picks.get("x")
+    x = adf._x_from_phrase(hint, s.columns)
+    x = x if x in usable else None
+    if x is not None and "x" not in picks and x not in _as_list(picks.get("y")):
+        out["x"] = x
+    if "y" in picks or x_text_pick(s, px) is not None or px == "none":
+        return out
+    axis = px if px in usable else x
+    named = [c for c in adf._mentioned(hint, s.columns) if c in plottable and c != axis]
+    ys = [c for c in named if s.per_column[c].kind != "date" and c != picks.get("group")]
+    # 误差列 / 样本量列与测量值一起被点名（`plot mean and sd over dose`）：它们说的是误差线，不是另外几条线
+    aside = {*error_columns(s), *sample_size_columns(s)}
+    ys = [c for c in ys if c not in aside] or ys
+    if axis is None:
+        axis = _structural_x(s, [c for c in usable if not _counter_col(s, c)])
+        if axis is None or len(named) < 2:
+            return out
+        if axis in named:
+            out["x"] = axis
+            ys = [c for c in ys if c != axis]
+        elif len(ys) < 2 or not multi_y_ok(s, ys) or (len(ys) == 2 and _PAIR_WORDS.search(hint)):
+            return (
+                out  # 没说横轴、这几列又不能同轴，或说的就是两列之间的关系：照旧「第一列对第二列」
+            )
+    if ys:
+        out["y"] = ys if len(ys) >= 2 and multi_y_ok(s, ys) else ys[0]
+    return out
+
+
+def _as_list(v) -> list:
+    return v if isinstance(v, list) else [v]
+
+
 def _resolve_roles(
     entry: adf.TableEntry, hint: str | None, picks: dict
 ) -> _Roles | NeedsChoice | str:
+    picks = _hint_picks(entry.summary, hint, picks)
     stacked = _stack_roles(entry, hint, picks)
     if stacked is not None:
         return stacked
@@ -2907,6 +2978,7 @@ def _resolve_roles_raw(
     `dates` = 日期列；`cats` = `groups` 里的列（去掉 ids，列顺序）。`hint` 里按词点名的列（`ai_data_figure._mentioned`，
     不做语义猜测）和选择题的回答 `picks`（键 `y` / `group` / `x`，值是列名或 `unsure`）都算「指定」。
 
+    0. 话里的点名先由 `_hint_picks` 落成 `picks`（明说的横轴、点名的多列纵轴），下面的「点名」是它没补时的退路（散点的两列、只点名一列）。
     1. **y（测的量）**：`picks.y` → 点名的第一个数值列 → 只有一个 `nums` 就是它 → 宽表（layout `wide`、第一列是数值 / 日期）：
        第一列是 x、其余数值列都是 y（至多 3 个，更多就问）→ 其它情况有多个数值列：**问**（选项 = 前 4 个数值列）；
        `unsure` 的默认 = 最后一个数值列（惯例：条件 / 时间在前、测量值在后）；没有数值列 → 画不了（`no_numeric_column`）。
@@ -3004,7 +3076,7 @@ def _resolve_roles_raw(
         else:
             multi = list(p) if all(isinstance(c, str) for c in p) and multi_y_ok(s, p) else None
             p = None
-    named_y = [c for c in named if c in nums]
+    named_y = [c for c in named if c in nums and c != picks.get("x")]  # 已定为横轴的不再当纵轴
     if multi is not None:
         ys = multi
     elif p in nums:
