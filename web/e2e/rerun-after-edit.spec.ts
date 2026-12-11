@@ -64,7 +64,8 @@ test('出错 → 改好脚本 → 点一次「重新运行」→ 出图，执行
     // 用户在编辑器里改好脚本
     writeFileSync(file, script(log, ['ax.plot([0, 1, 2], [0, 1, 4])']), 'utf-8')
     await primary(page).click() // 只点这一次
-    await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 120_000 })
+    // 一张图 = 恰好一个图内 SVG（不取第一个匹配）
+    await expect(page.locator('[data-element-svg] svg')).toHaveCount(1, { timeout: 120_000 })
     await expect(card(page)).toHaveCount(0)
     await page.waitForTimeout(1500)
     expect(starts(log), '出错那次 + 点一次之后的这一次，不多不少').toBe(2)
