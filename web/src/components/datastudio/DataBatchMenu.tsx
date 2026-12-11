@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuButton } from '@/components/ui/Menu'
@@ -22,6 +23,9 @@ import { useUiStore } from '@/store/uiStore'
  * Esc（浮层里）= 清掉选择并把焦点还给那一行；位置夹在清单的可见区里（行滚出视口时贴着边），放不下就翻到行的另一侧，不进底部淡出带。
  * 文件名 / 列名不进 `data-*`。
  */
+const OUT_GAP = 8
+const MENU_W = 176 // `w-44`
+
 export function DataBatchMenu({
   wrapRef,
   scrollRef,
@@ -52,7 +56,8 @@ export function DataBatchMenu({
 
   const el = useRef<HTMLDivElement>(null)
   const labelId = useId()
-  const [top, setTop] = useState<number | null>(null)
+  /** `out` = 贴着抽屉右沿外侧、浮在工作区上（fixed，进 body：抽屉自己 overflow-hidden）；`in` = 外面没位置时的退路：清单里贴着那一行（absolute） */
+  const [pos, setPos] = useState<{ mode: 'in' | 'out'; top: number; left: number } | null>(null)
 
   const place = useCallback(() => {
     const menu = el.current
@@ -61,8 +66,16 @@ export function DataBatchMenu({
     if (!menu || !wrap || !list) return
     const w = wrap.getBoundingClientRect()
     const l = list.getBoundingClientRect()
-    const h = menu.offsetHeight
+    const h = menu.offsetHeight || 112
     const row = last ? rowEl(tableKey(last))?.getBoundingClientRect() : undefined
+    // 外侧：抽屉右沿外 8px、与被点的那一行同高（行滚出视口时夹在清单可见高度里）；右边放不下（窄窗口）才退回清单里
+    if (l.right + OUT_GAP + MENU_W + OUT_GAP <= window.innerWidth) {
+      const floorOut = l.bottom - 8
+      const rowTop = row ? row.top : l.top
+      const topOut = Math.min(Math.max(rowTop - 4, l.top + 4), Math.max(l.top + 4, floorOut - h))
+      setPos({ mode: 'out', top: Math.round(topOut), left: Math.round(l.right + OUT_GAP) })
+      return
+    }
     // 行滚出视口：夹在清单的可见区里（贴着上 / 下边）；还没有这一行（清单重读中）就贴着可见区顶
     const floor = l.bottom - bottomInset
     const rt = row ? Math.min(Math.max(row.top, l.top), floor - 28) : l.top
@@ -72,7 +85,7 @@ export function DataBatchMenu({
     const flip = below + h > floor || (row ? rt > l.top + (floor - l.top) / 2 : false)
     const raw = flip ? rt - h - 4 : below
     const clamped = Math.min(Math.max(raw, l.top + 4), Math.max(l.top + 4, floor - h))
-    setTop(Math.round(clamped - w.top))
+    setPos({ mode: 'in', top: Math.round(clamped - w.top), left: 0 })
   }, [wrapRef, scrollRef, rowEl, last, bottomInset])
 
   useLayoutEffect(() => {
@@ -161,6 +174,16 @@ export function DataBatchMenu({
       row?.focus()
       return
     }
+    if (e.key === 'Tab' && e.shiftKey) {
+      // 浮层在外侧时不在清单之后的 Tab 顺序里：Shift+Tab 从第一项退回最后点的那一行
+      const first = e.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      const row = last ? rowEl(tableKey(last)) : null
+      if (first && document.activeElement === first && row) {
+        e.preventDefault()
+        row.focus()
+      }
+      return
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
     const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
     if (btns.length === 0) return
@@ -170,7 +193,7 @@ export function DataBatchMenu({
     btns[next]?.focus()
   }
 
-  return (
+  const node = (
     <div
       ref={el}
       role="menu"
@@ -178,8 +201,8 @@ export function DataBatchMenu({
       data-studio-batch-menu
       data-phase={phase}
       onKeyDown={onKeyDown}
-      style={{ top: top ?? 0, visibility: top === null ? 'hidden' : undefined }}
-      className="absolute right-2 z-popover w-44 rounded-lg bg-surface p-1 shadow-pop animate-pop-in"
+      style={pos?.mode === 'out' ? { top: pos.top, left: pos.left } : { top: pos?.top ?? 0, visibility: pos === null ? 'hidden' : undefined }}
+      className={`${pos?.mode === 'out' ? 'fixed' : 'absolute right-2'} z-popover w-44 rounded-lg bg-surface p-1 shadow-pop animate-pop-in`}
     >
       <div id={labelId} role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs tabular-nums text-ink-3">
         {phase === 'running' && <Spinner size={ICON_SIZE.xs} />}
@@ -188,4 +211,5 @@ export function DataBatchMenu({
       {items()}
     </div>
   )
+  return pos?.mode === 'out' ? createPortal(node, document.body) : node
 }

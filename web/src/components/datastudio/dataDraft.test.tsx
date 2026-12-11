@@ -844,7 +844,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(p.querySelector('button')!.textContent).toBe('分别作图')
   })
 
-  it('浮层：选 ≥ 2 份才出现，贴在清单之内（不占抽屉布局）；已选 N 个 → 作图中 → 已完成 / 失败三种内容；清掉后消失', async () => {
+  it('浮层：选 ≥ 2 份才出现，脱离文档流（不占抽屉布局）；已选 N 个 → 作图中 → 已完成 / 失败三种内容；清掉后消失', async () => {
     propose.mockResolvedValue(cands())
     useDataBatchStore.getState().clear()
     await start(<><DataDrawer /><DataDraft /></>)
@@ -854,7 +854,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(q('[data-studio-batch-menu]')).toBeNull()
     await cmd(qa('[data-studio-file]')[2]!)
     const menu = () => q('[data-studio-batch-menu]')!
-    expect(menu().className).toContain('absolute') // 浮层：不推挤布局
+    expect(/\b(absolute|fixed)\b/.test(menu().className)).toBe(true) // 浮层：脱离文档流，不推挤布局
     expect(menu().textContent).toContain('已选 2 个')
     act(() => useDataBatchStore.setState({ running: true, progress: { done: 1, total: 2 } }))
     expect(menu().textContent).toContain('作图中 2/2')

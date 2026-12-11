@@ -222,8 +222,8 @@ export function DataList({
       )
     if (rs?.state === 'running')
       return (
-        <span className={cn(cls, 'flex items-center')} data-studio-row-state="running">
-          <Spinner size={ICON_SIZE.xs} />
+        <span className={cn(cls, 'flex items-center justify-end')} data-studio-row-state="running">
+          <Spinner size={ICON_SIZE.xs} className="shrink-0" />
         </span>
       )
     if (rs?.state === 'done')
@@ -463,6 +463,15 @@ export function DataList({
       onPointerUpCapture={() => setTimeout(() => (pointing.current = false), 0)}
       onPointerCancelCapture={() => (pointing.current = false)}
       onKeyDown={(e) => {
+        // Tab：有多选浮层时，从清单走到浮层里的第一项（浮层在抽屉外侧、挂在 body 上，不在清单之后的自然 Tab 顺序里）
+        if (e.key === 'Tab' && !e.shiftKey && (e.target as HTMLElement).hasAttribute('data-studio-nav')) {
+          const first = document.querySelector<HTMLButtonElement>('[data-studio-batch-menu] button:not(:disabled)')
+          if (first) {
+            e.preventDefault()
+            first.focus()
+            return
+          }
+        }
         // Esc 清掉多选
         // （有多选时这一下 Esc 归它：别再冒到临时标签的「Esc 关标签」）
         if (multi && e.key === 'Escape' && !e.defaultPrevented && (multi.selected.size > 0 || multi.pickMode)) {

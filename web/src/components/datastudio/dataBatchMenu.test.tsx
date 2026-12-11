@@ -279,6 +279,35 @@ describe('多选浮层', () => {
     expect(q('[data-studio-pick-mode]')!.textContent).toBe('取消')
   })
 
+  it('位置：抽屉右沿外侧（fixed、挂在 body 上，浮在工作区上）；窄窗口外面放不下时退回清单里（absolute）', async () => {
+    await mount()
+    await click(row('a.csv'), { metaKey: true })
+    await click(row('c.csv'), { metaKey: true })
+    expect(menu()!.className).toContain('fixed')
+    expect(menu()!.parentElement).toBe(document.body)
+    const w = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 100 })
+    await act(async () => void window.dispatchEvent(new Event('resize')))
+    expect(menu()!.className).toContain('absolute')
+    expect(menu()!.parentElement).not.toBe(document.body)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: w })
+  })
+
+  it('浮层在 body 上：点浮层不清选择、不抢焦点、不让抽屉收起；Tab 从清单行走进浮层，Shift+Tab 退回那一行', async () => {
+    await mount()
+    await click(row('a.csv'), { metaKey: true })
+    await click(row('c.csv'), { metaKey: true })
+    act(() => void menu()!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    await click(menu()!)
+    expect(useDataBatchStore.getState().selection).toHaveLength(2)
+    expect(menu()).not.toBeNull()
+    row('c.csv').focus()
+    expect(key(row('c.csv'), 'Tab').defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(items()[0])
+    expect(key(items()[0]!, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(row('c.csv'))
+  })
+
   it('不把文件名 / 列名放进 data-*', async () => {
     await mount()
     await click(row('a.csv'), { metaKey: true })
