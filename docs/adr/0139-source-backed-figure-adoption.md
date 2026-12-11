@@ -387,3 +387,17 @@ Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps
 可选字段 `transparent`（加字段协议，见 `worker-protocol-and-lifecycle.md`）。透明那一遍现画不成（脚本失败 / 旧 worker 不认字段）不拖垮导出：退回「只去页面底」并在 `warnings` 里留一条
 `transparent figure background unavailable`。**未做**：`exportroute` / 前端 `embedsDiskBitmap` 的 route 事实没有为「透明 + 零编辑脚本图」改写成 `redraw`（仍报磁盘原件转换），
 只影响预检面板的来源说明，不影响产物。看护：`tests/test_export_transparent_figure.py`。
+
+## 修订（2026-12-11）：PDF 原件的 Type 3 / 缺字不再在画布上说，改在用户动手渲染时静默转换
+
+**用户裁决（2026-12-11）**：小图左上角的「原文件使用 Type 3 字体 · 重新生成 ⓘ」又丑（图小时文字被挤成竖排），也不该出现在那里；「去掉左上角的提示，当用户开始渲染的时候，自动完成 type 3 的转换」。
+
+**裁决**：
+1. **角标去掉**：Type 3、暂缓（`held`：试画时引擎环境缺字、保留了原件）、缺字三种 PDF 字体角标一律不显示，也不换地方显示；单选一张 PDF 原件时不再去问 `GET /api/panel-font-facts`（该接口只留给导出前那一条与下面的静默转换）。「位图原件 · 重新生成」那一支行为不动，只是文字放不下时在 `MiddleEllipsis` 里中间省略（宽度上限 = 面板宽 × zoom，角标按 1/zoom 反向缩放，所以恰好是面板的屏幕宽度；高度不变），不再换行挤成竖排。
+2. **转换挂在哪**：`actions.autoRedrawPdfOriginals`，只由 `enterElementEdit`（用户动作进图内编辑的汇合点：双击、右键菜单、键盘、命令面板、元素树、问题定位；`openFastEdit` 的手动入口经它，带 `guard` 的自动进入与 `liveSync` 补进的进入传 `redraw: false`）调用；内部仍是 `prepareScriptedPdfOriginalsForRedraw(ids, { auto: true })` → `redrawPdfOriginalsWithScript`（试画 → 缺字闸 → 一次提交一条 `figure.frame = "savefig"`），不另写一套。
+   - **不挂在 `requestRender` / `syncEngine`**：两者分不出「用户动的手」与「绑了样式的画布打开项目就渲染」「邻居补渲染」「脚本变更」。零编辑 PDF 在 `renderTargets` 里只因 editing / styleBound / neighbours / tracked 渲染，其中只有 editing 是用户对这张图动手。
+   - **用户自己写 override 的动作**（改图内元素、套样式 / 配色、一键排版里带 override 的步骤……）提交后面板已不是零编辑（`pdfRedrawCandidate` 为假）：它本来就由引擎画、由引擎导出（`exportroute.wants_execution`），没有 Type 3 可换，也不再叠一条记号；这类动作不经缺字闸（改值那一下本来就要引擎渲染）。一键排版 / 贴字母只读一遍 manifest，面板仍显示原件，导出前默认重画（2026-12-08）照旧处理它。
+3. **守则**（ADR 0013 §6 打开零执行 + 写文档的让位）：只读窗口 / 占位文档、事务或手势进行中、撤销栈上有可重做的步（提交会清掉 redo）→ 一律不问字体事实、不跑脚本、不写文档，留给下一次用户动作；试画期间项目 / 渲染纪元 / 文档 / 撤销栈变了、或用户开始了手势 → 整次作废（不提交，也不记成定论）；失败（脚本跑不通）与缺字保留原件 → 无任何提示，并记「定论」（`pdfFontFacts.settled` / `held`，身份键 = fileId + mtime，切项目清空），同一份文件同一项目代际不再自动重试；同一份文件在途时不并发（`autoRedrawInflight`）。导出前那一条（非 auto）不受定论约束，照旧每次导出都试。
+4. **撤销约定不变**：进编辑那一步新建了面板 → 重画并进那条历史（⌘Z 一次撤掉加图连重画、redo 留得住，#2736）；图已在画布上 → 单独一步，状态行沿用「已使用脚本重新生成此图…」+「撤销」（`artifact.redrawnAuto`，仅只撤自己那一步，守卫不变）。成功路径的这句状态行是既有文案，失败与缺字不出任何一句。
+
+看护：`web/src/store/pdfRedrawOnEditEntry.test.ts`（「静默转换的守则」一组）、`pdfRedrawPrep.test.ts`、`redrawPdfOriginal.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、`web/e2e/single-figure-font-redraw.spec.ts`。

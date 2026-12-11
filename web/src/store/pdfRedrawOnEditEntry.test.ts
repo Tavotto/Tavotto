@@ -21,11 +21,17 @@ import { useUiStore } from './uiStore'
 import '@/hooks/useKeyboard' // 状态行「撤销」的入口（runUndoRedo）在它加载时交进来
 import { useInteractionStore } from './interactionStore'
 import { openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
+import { enterElementEdit, setOverride } from './actions'
+import { setWindowHold } from './documentStore'
+import { useViewportStore } from './viewportStore'
 
 /**
  * 进单图编辑后，字体有问题的 PDF 原件后台换成脚本重画（体验报告 v3.1 2A）：
  * 只由用户动作（手动「打开」）触发；带 guard 的自动进入、打开项目、切换画布都不触发（ADR 0013 §6）；
  * 试画的 manifest 报缺字就不提交、保留原件。
+ *
+ * 2026-12-11：画布上没有字体角标了，转换只挂在「用户动作 → 进图内编辑」（`enterElementEdit`）：下面「静默转换的守则」一组钉住
+ * 会触发的（手动打开 / 排版里进图内编辑）与不触发的（程序化进入、打开项目、选中、缩放、用户自己改值），以及失败 / 缺字 / 只读 / redo / 手势几条静默路径。
  */
 
 const info = (id: string): PanelInfo => ({
@@ -197,3 +203,153 @@ function act_undo() {
   const run = useUiStore.getState().statusAction?.run
   run?.()
 }
+
+
+/** 排版里（多图画布）已有的一张零编辑 PDF 原件：不经 openFastEdit 新建面板 */
+const layoutPanel = (): PanelObject => ({
+  id: 'lp', type: 'panel', fileId: 'a.pdf', fileKind: 'pdf', script: 'fig.py', figureFrame: 1,
+  nativeW: 80, nativeH: 60, x: 10, y: 10, w: 60, h: 40, overrides: [],
+})
+async function seedLayoutPanel() {
+  s().commit(msg('放一张图'), (d) => { d.objects.push(layoutPanel()) })
+  useUiStore.setState({ status: null, statusAction: null } as never)
+}
+const lp = () => s().doc.objects.find((o) => o.id === 'lp') as PanelObject
+const nothingRan = async () => {
+  await new Promise((r) => setTimeout(r, 40))
+  expect(render).not.toHaveBeenCalled()
+  expect(fetchFacts).not.toHaveBeenCalled()
+  expect(lp().overrides).toEqual([])
+}
+
+describe('静默转换的守则（2026-12-11）', () => {
+  it('触发 A：排版里对一张图进图内编辑（双击 / 右键菜单 / 键盘同一个入口）：单独一步，撤销回原件', async () => {
+    await seedLayoutPanel()
+    const depth = s().past.length
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    expect(s().past.length).toBe(depth + 1)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(useUiStore.getState().status?.key).toBe('artifact.redrawnAuto')
+    act_undo()
+    expect(lp().overrides).toEqual([])
+  })
+
+  it('触发 B：「打开」一张还不在画布上的图（新建面板）：并进加图那一步，⌘Z 一次撤掉、redo 留得住', async () => {
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    s().undo()
+    expect(panel()).toBeUndefined()
+    expect(s().future.length).toBeGreaterThan(0)
+  })
+
+  it('触发 C：图已在画布上，用户点「打开」：重画单独一步', async () => {
+    await seedLayoutPanel()
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(s().doc.objects.some((o) => o.type === 'panel' && o.overrides.length === 1)).toBe(true))
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('程序化进入（redraw:false，如 liveSync 补进的进入）不触发', async () => {
+    await seedLayoutPanel()
+    enterElementEdit('lp', { redraw: false })
+    await nothingRan()
+  })
+
+  it('用户自己改一个值：面板有了 override 就由引擎画 / 导出，不再叠一次试画，也不多一步历史', async () => {
+    await seedLayoutPanel()
+    const depth = s().past.length
+    setOverride('lp', 'axes_0.title', 'text', 'x', true)
+    await new Promise((r) => setTimeout(r, 40))
+    expect(fetchFacts).not.toHaveBeenCalled()
+    // engineRender 只被调了一次，带的就是用户这一个值（渲染调度器发的）；没有带重画记号的试画
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(render.mock.calls[0]?.[1]).toEqual([{ gid: 'axes_0.title', prop: 'text', value: 'x' }])
+    expect(lp().overrides).toHaveLength(1)
+    expect(s().past.length).toBe(depth + 1)
+  })
+
+  it('打开项目 / 选中 / 缩放：不问字体事实、不试画、不写文档', async () => {
+    await s().switchDocument({ ...emptyProject(), canvases: undefined } as never, 'd_reopen')
+    await seedLayoutPanel()
+    useUiStore.setState({ status: null, statusAction: null } as never)
+    useSelectionStore.getState().set(['lp'])
+    useViewportStore.getState().zoomBy(1.5)
+    useViewportStore.getState().zoomBy(0.5)
+    await nothingRan()
+  })
+
+  it('试画失败：不出任何提示、不改文档；同一份文件不再自动重跑', async () => {
+    render.mockRejectedValue(new Error('script failed'))
+    await seedLayoutPanel()
+    const depth = s().past.length
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(lp().overrides).toEqual([])
+    expect(s().past.length).toBe(depth)
+    expect(useUiStore.getState().status).toBeNull()
+    enterElementEdit('lp')
+    await new Promise((r) => setTimeout(r, 40))
+    expect(render).toHaveBeenCalledTimes(1)
+    // 文件换了（mtime 变）身份键就变，重新有机会
+    useAssetStore.setState({ byId: { 'a.pdf': { ...info('a.pdf'), mtime: 2 } } })
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2))
+  })
+
+  it('缺字：保留原件、不出提示，再次进入也不重跑', async () => {
+    render.mockResolvedValue(boxed)
+    await seedLayoutPanel()
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(pdfRedrawHeld('a.pdf')).toBe(true))
+    expect(lp().overrides).toEqual([])
+    expect(useUiStore.getState().status).toBeNull()
+    enterElementEdit('lp')
+    await new Promise((r) => setTimeout(r, 40))
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('只读窗口：不问字体事实、不跑脚本、不写文档', async () => {
+    await seedLayoutPanel()
+    setWindowHold({ role: 'yielded', docId: s().documentId })
+    try {
+      enterElementEdit('lp')
+      await nothingRan()
+    } finally {
+      setWindowHold(null)
+    }
+  })
+
+  it('撤销栈上有可重做的步：不转换（提交会清掉 redo）', async () => {
+    await seedLayoutPanel()
+    s().commit(msg('另一件事'), (d) => { (d.objects.find((o) => o.id === 'lp') as PanelObject).x = 20 })
+    s().undo()
+    expect(s().future.length).toBe(1)
+    enterElementEdit('lp')
+    await nothingRan()
+    expect(s().future.length).toBe(1)
+  })
+
+  it('进行中的手势：不转换；试画期间用户开始手势：丢弃这次、不动文档、redo 不丢，下次动作还能再试', async () => {
+    await seedLayoutPanel()
+    useInteractionStore.getState().begin('move')
+    enterElementEdit('lp')
+    await nothingRan()
+    useInteractionStore.getState().end()
+
+    let done: (v: unknown) => void = () => {}
+    render.mockImplementation(() => new Promise((r) => { done = r }))
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    useInteractionStore.getState().begin('move')
+    done(good)
+    await new Promise((r) => setTimeout(r, 30))
+    useInteractionStore.getState().end()
+    expect(lp().overrides).toEqual([])
+    expect(useUiStore.getState().status).toBeNull()
+    render.mockResolvedValue(good)
+    enterElementEdit('lp')
+    await vi.waitFor(() => expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+  })
+})
