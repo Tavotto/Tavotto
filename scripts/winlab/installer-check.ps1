@@ -146,7 +146,10 @@ function Check-Hosts([string]$side, [string]$loc) {
     Remove-Item $ran -Force -EA SilentlyContinue
     $p = Start-Process -PassThru $Setup -ArgumentList '/P'
     $done = $p.WaitForExit(600000)
-    if (-not $done) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    if (-not $done) {
+      Stop-Process -Id $p.Id -Force -EA SilentlyContinue
+      Get-Process uninstall -EA SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $loc 'uninstall.exe') } | Stop-Process -Force -EA SilentlyContinue
+    }
     # the marker is written by the uninstaller: without it this step proves nothing
     Emit 'hosts-kept:manual-upgrade' ($done -and ((Test-Path $ran) -contains $true) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$((Test-Path $ran) -contains $true) servers=$(& $servers)"
     $u = Join-Path $loc 'uninstall.exe'
@@ -165,7 +168,11 @@ try {
   Uninstall-All 'before'
   # the installer remembers the last directory even after an uninstall: a test's deep temp directory would push
   # files past MAX_PATH, which a windowed install reports in a dialog nobody can see here
-  Remove-Item 'HKCU:\Software\tavotto\Tavotto' -Recurse -Force -EA SilentlyContinue
+  $mem = 'HKCU:\Software\tavotto\Tavotto'
+  if (-not (Test-Path $mem)) { New-Item $mem -Force | Out-Null }
+  Set-Item $mem ''
+  # a windowed install stores its language; without it the old uninstaller asks for one and /P never finishes
+  Set-ItemProperty $mem 'Installer Language' '2052'
   $pkgs = 'numpy,pandas,scipy,seaborn,PIL,matplotlib'
   if ($From) {
     $old = Install-Package $From 'from'

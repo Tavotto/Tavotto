@@ -75,6 +75,11 @@ macOS 没有卸载器，拖进废纸篓之后条目仍在；设置页的「断�
 读取位置（`tests/test_hosts_locations.py`）：搬空的包目录也算、不看 `ant-did`、只认一个包名、只看正式版 VS Code、忽略 `COPILOT_HOME`、
 新文件不给兜底、旧位置缺了算没接、反复补写、接入不记、补写放宽授权、不看插件开关、不看插件安装记录。
 
+## Windows 真机（2026-12-11）
+
+`scripts/winlab/installer-check.ps1` 的 `hosts-*` 三步，安装包构建自 `c0d846725`，Windows Lab run `20261211T114002Z-075b8d`，23/23 通过：
+手动升级时旧卸载器确实跑过、Tavotto 那条仍在；真卸载后只剩别的服务。以 Cursor 一家为代表，用临时用户目录，不含安装界面。
+
 ## 未验证
 
 真机上把应用挪到别处再打开，WorkBuddy / Cursor 的新对话里工具可用（发版前手验）。磁盘映像的只读判据未在真机复现。
