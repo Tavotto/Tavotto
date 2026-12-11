@@ -718,7 +718,7 @@ export default interface Resources {
         },
         "scatter_identity": {
           "title": "散点 + y = x 参考线",
-          "why": "两列是同一个量，两轴比例相同；点离参考线越远，两者差得越多。"
+          "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",

@@ -667,7 +667,7 @@
       },
       "scatter_identity": {
         "title": "Scatter + y = x line",
-        "why": "Both columns measure the same quantity on equal axes; the farther a point is from the line, the more the two differ."
+        "why": "Both columns measure the same quantity with equal axis scales; the farther a point is from the line, the greater the difference."
       },
       "scatter_fit": {
         "title": "Scatter + fit line",
