@@ -109,6 +109,16 @@ function primaryLabel(action: FailureAction): string {
   }
 }
 
+/**
+ * 正文那一句原因。缺包：渲染响应只带 `module`、不带 `params`，通用的 `backend.missing_dependency`（「缺少依赖包：{{module}}」）
+ * 会留着没填的占位符——按包名用修复卡标题那句现成文案（「渲染环境里没有 {{module}}」）；其余按渲染态里存的描述符现翻。
+ */
+function reasonText(fmt: (m: FailureGroup['error']) => string, g: FailureGroup): string {
+  return g.code === 'missing_dependency' && g.module
+    ? translate('engine.missingModuleTitle', { ns: 'errors', module: g.module })
+    : fmt(g.error)
+}
+
 export function RenderFailureCard() {
   const { t } = useTranslation('workspace')
   const fmt = useFormatMessage()
@@ -136,7 +146,7 @@ export function RenderFailureCard() {
   const shown = top ?? last.current
   const clearance = usePrepCardClearance(presence.mounted, cardRef)
 
-  const announce = top ? `${titleText(t, top)}。${fmt(top.error)}` : ''
+  const announce = top ? `${titleText(t, top)}。${reasonText(fmt, top)}` : ''
   // 属性栏收起时卡落在画布上：通知轨有东西就抬到它上面，别盖住通知上的按钮（与动画卡同一个做法）
   const overRail =
     !rightOpen && railTop !== null && typeof window !== 'undefined'
@@ -144,7 +154,7 @@ export function RenderFailureCard() {
       : null
 
   const action = shown ? actionOf(shown) : null
-  const body = shown ? fmt(shown.error) : ''
+  const body = shown ? reasonText(fmt, shown) : ''
   const detail = shown ? [titleText(t, shown), body, shown.lead.render.traceback].filter(Boolean).join('\n') : ''
   const more = Math.max(0, visible.length - 1)
 

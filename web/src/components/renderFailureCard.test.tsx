@@ -181,7 +181,9 @@ describe('同一原因同时让多张图失败：只出一张卡', () => {
     const c = card()!
     expect(c.getAttribute('data-failure-count')).toBe('2')
     expect(q('[data-render-failure-title]')!.textContent).toBe(t('renderFailure.titleMany', { ns: 'workspace', count: 2 }))
-    expect(q('[data-render-failure-body]')!.textContent).toContain('openpyxl')
+    // 缺包的原因句按包名现翻（渲染响应不带 params，通用文案会留着没填的占位符）
+    expect(q('[data-render-failure-body]')!.textContent).toBe(t('engine.missingModuleTitle', { ns: 'errors', module: 'openpyxl' }))
+    expect(q('[data-render-failure-body]')!.textContent).not.toContain('{{')
     expect(q('[data-render-failure-primary]')!.textContent).toBe(t('engine.oneClickRepair', { ns: 'errors' }))
     // 播报：每次新失败一句 assertive
     expect(q('[data-render-failure-live]')!.getAttribute('aria-live')).toBe('assertive')
