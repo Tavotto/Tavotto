@@ -512,6 +512,7 @@ def test_the_font_has_the_angstrom_glyph_and_the_worker_reports_no_warning(
         cwd=work,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     assert out.returncode == 0, out.stderr[-400:]
