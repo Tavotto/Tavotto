@@ -155,7 +155,9 @@ function report(run: BatchRun): void {
   // 跑完但还在等用户回到目标画布的条目状态仍是 running，已含在内
   const todo = run.items.filter(unsettled).length
   const added = addedCount(run)
-  const missed = run.items.filter((it) => it.state === 'failed' || it.state === 'attention')
+  const failed = run.items.filter((it) => it.state === 'failed').length
+  const attention = run.items.filter((it) => it.state === 'attention').length
+  const missed = run.items.find((it) => it.state === 'failed' || it.state === 'attention')
   if (todo > 0) {
     ui.setStatus(msg('stage.batchProgress', { count: todo }, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
@@ -163,16 +165,18 @@ function report(run: BatchRun): void {
     })
     return
   }
-  if (missed.length > 0) {
-    const first = missed.find((it) => it.state === 'failed') ?? missed[0]
-    ui.setStatus(msg('stage.batchPartial', { done: added, failed: missed.length }, 'workspace'), 'info', {
+  if (missed) {
+    // 「未能生成」（运行出错）与「需要处理」（要用户先回答 / 装组件 / 补参数，本批不代办）分开计，不混成一个数
+    const key =
+      failed > 0 && attention > 0 ? 'stage.batchPartialAttention' : attention > 0 ? 'stage.batchAttention' : 'stage.batchPartial'
+    ui.setStatus(msg(key, { done: added, failed, attention }, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
       action: {
         label: msg('stage.batchView', undefined, 'workspace'),
-        // 「查看」= 打开这个脚本的准备卡（只读检查，不运行）
+        // 「查看」= 打开第一个需要处理或出错的脚本的准备卡（只读检查，不运行）
         run: () => {
           if (!guard?.still()) return
-          void store().open(scriptTarget(first.script, { reuse: true }))
+          void store().open(scriptTarget(missed.script, { reuse: true }))
         },
       },
     })
@@ -288,11 +292,27 @@ function flushWaiting(): void {
   after()
 }
 
+/**
+ * 盯文档：① 切回目标画布时补落等着的图；② 用户撤销了本批那一条历史（状态行「撤销」或 ⌘Z）——
+ * 之后剩下的图不得再陆续落到画布上：队列收掉、状态行清掉（后端已发起的会话不取消，结果只是不再落进画布）。
+ */
 function watchCanvas(): void {
   if (unsubDoc) return
   unsubDoc = useDocumentStore.subscribe((s, prev) => {
+    const run = useBatchPrepareStore.getState().run
+    if (run?.entry && prev.past.at(-1) === run.entry && s.past.at(-1) !== run.entry && s.past.length === prev.past.length - 1) {
+      abandon()
+      return
+    }
     if (s.activeCanvasId !== prev.activeCanvasId) flushWaiting()
   })
+}
+
+/** 用户撤销了本批：不再发起、不再落地 */
+function abandon(): void {
+  stopWatching()
+  useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
+  useBatchPrepareStore.setState({ run: null, active: false })
 }
 
 /* ---------------------------------------------------------------- 队列 */
@@ -418,6 +438,7 @@ export const useBatchPrepareStore = create<BatchState>((set, get) => ({
     }
     // 订阅准备会话 store 的变化：报告到了就落地 / 记结局（订阅只读，发起只经 `open`）
     // 订阅回调里抛出会一路冲进准备会话 store 自己的 `set`：这里只看不改，出任何岔子都吞掉（下一次变化再评估）
+    watchCanvas()
     unsubPrep = useProjectPreparationStore.subscribe(() => {
       try {
         evaluate()

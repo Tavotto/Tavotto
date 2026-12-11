@@ -983,6 +983,8 @@
     "batchDone_one": "{{count}} figure added",
     "batchDone_other": "{{count}} figures added",
     "batchPartial": "{{done}} added; {{failed}} could not be generated",
+    "batchAttention": "{{done}} added; {{attention}} need attention",
+    "batchPartialAttention": "{{done}} added; {{failed}} could not be generated; {{attention}} need attention",
     "batchView": "View",
     "batchHistory_one": "Add {{count}} Figure",
     "batchHistory_other": "Add {{count}} Figures"

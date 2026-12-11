@@ -151,7 +151,7 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(opened).toEqual(['a.py', 'b.py', 'c.py', 'd.py', 'e.py'])
   })
 
-  it('需要用户回答的 / 出错的不挡队列，也不弹准备卡；状态行汇总「未能生成」', async () => {
+  it('需要用户回答的 / 出错的不挡队列，也不弹准备卡；状态行分开汇总「未能生成」与「需要处理」', async () => {
     useUiStore.setState({ guideCard: 'closed' })
     onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
     onOpen['b.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
@@ -167,11 +167,23 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(panels()).toHaveLength(2)
     const m = status()
     expect(m.statusOwner).toBe(BATCH_STATUS_OWNER)
-    expect(m.status).toMatchObject({ key: 'stage.batchPartial', values: { done: 2, failed: 2 } })
+    // 出错的（b）与要用户处理的（a）分开计，不混成一个数
+    expect(m.status).toMatchObject({ key: 'stage.batchPartialAttention', values: { done: 2, failed: 1, attention: 1 } })
     expect(m.statusAction).not.toBeNull()
     // 没有替用户弹卡
     expect(useUiStore.getState().guideCard).toBe('closed')
     expect(useBatchPrepareStore.getState().active).toBe(false)
+  })
+
+  it('只有需要处理的（没有出错）：状态行说「需要处理」，不说「未能生成」；「查看」打开它的卡', async () => {
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('b.py', 'done')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 1, attention: 1 } })
+    status().statusAction!.run()
+    expect((useProjectPreparationStore.getState().open as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)![0]).toMatchObject({ script: 'a.py' })
   })
 
   it('没被代认领的脚本（检查完没有可直接运行的动作）归为「需要处理」，不占槽', async () => {
@@ -302,8 +314,8 @@ describe('服务端活动意图上限（409 preparation_run_intent_limit）', ()
     expect(items).toHaveLength(40)
     expect(items.every((i) => i.state === 'attention')).toBe(true)
     expect(useBatchPrepareStore.getState().active).toBe(false)
-    // 状态行说的数与项数对得上：已添加 0 张、40 个未能生成
-    expect(status().status).toMatchObject({ key: 'stage.batchPartial', values: { done: 0, failed: 40 } })
+    // 状态行说的数与项数对得上：已添加 0 张、40 个需要处理（它们没有运行失败，不算「未能生成」）
+    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 0, failed: 0, attention: 40 } })
     serverLimit = Infinity
   })
 })
@@ -354,6 +366,63 @@ describe('一条历史：已有的图 + 后台落地的图，撤销一次回到�
     })
     status().statusAction!.run()
     expect(panels()).toHaveLength(2)
+  })
+})
+
+describe('撤销与中途改动', () => {
+  const info = (id: string, script: string): PanelInfo =>
+    ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1, source_script: script }) as PanelInfo
+  const seed = () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    return list
+  }
+  const figs = (list: PanelInfo[]) => list.map((panel) => ({ kind: 'figure' as const, panel }))
+
+  it('生成途中点「撤销」（或 ⌘Z）：剩下的图不再陆续落到画布上，状态行收起', async () => {
+    const list = seed()
+    addWelcomeItems([...figs(list), { kind: 'script', script: 'c.py' }, { kind: 'script', script: 'd.py' }, { kind: 'script', script: 'e.py' }])
+    await ready()
+    finish('c.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(3)
+    // ⌘Z 与状态行「撤销」都落到文档的 undo：这里直接走 undo
+    st().undo()
+    expect(panels()).toHaveLength(0)
+    expect(useBatchPrepareStore.getState().run).toBeNull()
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+    expect(status().statusOwner).not.toBe(BATCH_STATUS_OWNER)
+    // 在途的 d、e 之后跑完：不落地，也不再发起新的
+    const calls = opened.length
+    finish('d.py', 'done')
+    finish('e.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(0)
+    expect(opened.length).toBe(calls)
+  })
+
+  it('用户中途改了别的：后到的图各自成步，撤销只撤那一步，不误伤用户的改动', async () => {
+    const list = seed()
+    addWelcomeItems([...figs(list), { kind: 'script', script: 'c.py' }, { kind: 'script', script: 'd.py' }])
+    await ready()
+    const w = st().doc.page.w
+    st().commit({ key: 'user-edit' }, (d) => {
+      d.page.w += 1
+    })
+    finish('c.py', 'done')
+    await ready()
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(4)
+    // 后到的 c、d 没有并进「添加 N 张图」，状态行也不再给「撤销」
+    expect(status().statusAction?.label ?? null).not.toBe('撤销')
+    st().undo()
+    // 撤掉的是最后落地的 d，用户的改动与 c 都还在
+    expect(panels()).toHaveLength(3)
+    expect(st().doc.page.w).toBe(w + 1)
+    st().undo()
+    expect(panels()).toHaveLength(2)
+    expect(st().doc.page.w).toBe(w + 1)
   })
 })
 

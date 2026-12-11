@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
-import { card, openDetails, pill, primary } from './prepCard'
+import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
 
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
@@ -141,6 +141,8 @@ async function startToWorkdir(page: Page, a: RunningApp) {
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto(a.baseURL)
   await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 60_000 })
+  // 欢迎状态列出项目里的脚本、卡不自动弹出：从命令面板「显示项目检查结果」打开选择卡（导入即扫描、零执行）
+  await openScanResultsFromPalette(page)
   await expect(card(page)).toHaveAttribute('data-prep-state', 'choose', { timeout: 90_000 })
   await card(page).locator('[data-scan-target="scripts/figure1.py"]').click()
   await primary(page).click()

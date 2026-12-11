@@ -32,6 +32,15 @@ const scanOf = (scripts: Array<[string, { registered?: boolean; role?: 'plot' | 
 const ALL = { mode: 'folder', scripts: [] } as never
 
 describe('欢迎状态的清单：已有的图 ∪ 尚未生成的脚本', () => {
+  it('registered=true 但素材清单里没有它的图（没有输出）：仍算待生成；registered 取值不影响判据', () => {
+    for (const registered of [true, false]) {
+      expect(pendingScripts([], scanOf([['never_run.py', { registered }]]))).toEqual(['never_run.py'])
+    }
+    // 反过来：registered=false 但已有图指向它，不算待生成
+    expect(pendingScripts([panel('a.pdf', 'a.py')], scanOf([['a.py', { registered: false }]]))).toEqual([])
+  })
+
+
   it('9 个脚本、3 张已有的图（脚本都是 registered:true）：3 张图 + 6 个待生成，共 9 项', () => {
     const names = Array.from({ length: 9 }, (_, i) => `fig${i + 1}.py`)
     const panels = names.slice(0, 3).map((s, i) => panel(`fig${i + 1}.pdf`, s))

@@ -376,6 +376,13 @@ describe('引导卡：扫描发现绘图脚本', () => {
     expect(card()!.querySelectorAll('[data-prep-row^="target:"]')).toHaveLength(9)
   })
 
+  it('空画布但没有图可列（素材清单里没有图、扫描里没有「画图」脚本）：欢迎状态不出现，扫描发现的卡片照旧自动弹', async () => {
+    emptyCanvas()
+    useProjectScanStore.setState({ scan: { ...scan(), targets: [] } as unknown as ProjectScan })
+    await mount(<PreparationCard />)
+    expect(card()).not.toBeNull()
+  })
+
   it('画布上已有图（恢复出来的排版）：欢迎状态不出现，扫描发现的卡片照旧自动弹', async () => {
     useProjectScanStore.setState({ scan: scan() })
     await mount(<PreparationCard />)

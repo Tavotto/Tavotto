@@ -224,7 +224,7 @@ export function PreparationCard() {
     }
     if (wasAutoShown(scan.project_id)) return
     if (scanKind === 'discover' || scanKind === 'choose') {
-      // 欢迎状态可见时不弹，但照记「已弹过」，之后也不再自动弹；扫描结果仍可从素材库的「显示项目检查结果」进入
+      // 欢迎状态可见时不弹，但照记「已弹过」，之后也不再自动弹；扫描结果仍可从命令面板的「显示项目检查结果」进入
       if (!welcomeVisible) ui.setGuideCard('card')
       markAutoShown(scan.project_id)
     } else if ((scanKind === 'scanning' || scanKind === 'stuck') && ui.guideCard === 'closed') {
