@@ -30,7 +30,7 @@ SUPPORTED_SCHEMAS = (SCHEMA_FIGURE, SCHEMA_PROJECT, SCHEMA_CHART_PROJECT)
 #: `schema > SCHEMA_CURRENT` 判「来自更新的 Tavotto」）。
 SCHEMA_CURRENT = SCHEMA_CHART_PROJECT
 
-#: 本构建认识的 `requires` 项（顶层可选字段 `requires: string[]`，ADR-XXXX）。**现在是空集**。
+#: 本构建认识的 `requires` 项（顶层可选字段 `requires: string[]`，ADR 0238）。**现在是空集**。
 #: 含不在这里的项、或形状不对（不是字符串数组）的文档一律按「来自更新的 Tavotto」拒绝——同 `schema` 过新，
 #: 不「尽力打开」。以后新增可选字段不升 schema、也不进来；只有丢了会让图画错的才进。
 #: 严格同源：`web/src/types/document.ts` 的 `KNOWN_REQUIRES`（`tests/test_document_requires.py` 对拍）。

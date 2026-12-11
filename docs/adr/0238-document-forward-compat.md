@@ -1,8 +1,8 @@
-# ADR 0238（暂定，未预留；正式编号以 adr-reserve 为准，全仓 grep `ADR-XXXX` / `0238-document-forward-compat` 一并替换）：文档前向兼容——保留不认识的字段，用「必需功能清单」挡住会让图出错的那一类
+# ADR 0238：文档前向兼容——保留不认识的字段，用「必需功能清单」挡住会让图出错的那一类
 
 日期：2026-12-11 · 状态：**Proposed（「保留不认识的字段」与「必需功能清单」已获同意；遇到不认识的必需功能时「只读打开」还是「不打开」待用户决定，
 当前实现的是后者，见下「只读还是不打开」）**
-编号：`adr-reserve.py --dry-run` 给出下一个空号是 0238；正式预留要向远端推引用，本稿未运行，所以 0238 只是暂定、文中引用写作 ADR-XXXX。
+编号：0238，已用 `adr-reserve.py` 预留（`refs/adr-reservations/0238`）。
 相关：[0001](0001-project-canvas-tab-object.md)（项目 / 画布 / 对象层级）、[0182](0182-svg-computational-chart-editing.md) §3（schema 3 / 4 同一套存储）、
 [0101](0101-layout-timeline.md)（版本时间线）。
 

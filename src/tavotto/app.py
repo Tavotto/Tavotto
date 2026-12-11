@@ -8276,7 +8276,7 @@ def _open_package_contents(z, doc, manifest):
                 "params": {"schema": schema},
             }
         ), 400
-    # schema 没变、只是用到了本版本满足不了的必需功能（ADR 0239 requires）：同样是「来自更新的版本」，
+    # schema 没变、只是用到了本版本满足不了的必需功能（ADR 0238 requires）：同样是「来自更新的版本」，
     # 在落任何东西之前拒绝；不带格式号（这里没有可报的版本）
     if engine_documents.requires_unsupported(doc):
         return jsonify(
@@ -26810,7 +26810,7 @@ def _external_change(current: str | None, path: Path | None):
 
 
 def _disk_requires_newer(path: Path | None) -> bool:
-    """磁盘上现有的那份文件含本构建满足不了的 `requires`（必需功能清单，ADR-XXXX）。
+    """磁盘上现有的那份文件含本构建满足不了的 `requires`（必需功能清单，ADR 0238）。
 
     写入的**目标**是否「来自更新的 Tavotto」：载荷自己的判据在 `validate_document`，这里管的是盘上那份——
     旧版窗口里一份旧内容的自动保存 / 另存为，不许把新版写下的、带必需功能的文件整份盖掉。

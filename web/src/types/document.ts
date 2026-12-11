@@ -1051,7 +1051,7 @@ export const SCHEMA_PROJECT = 3
 export interface ProjectDocument {
   schema: typeof SCHEMA_PROJECT | typeof SCHEMA_CURRENT
   /**
-   * 必需功能清单（ADR-XXXX）：这份文档用到了哪些「旧版不认识就会让图出错」的功能。
+   * 必需功能清单（ADR 0238）：这份文档用到了哪些「旧版不认识就会让图出错」的功能。
    * 含本构建不认识的项（`KNOWN_REQUIRES` 之外）或形状不对 = 不打开、不写盘（与 schema 过新同一条路）。
    * 缺省 = 没有。原样保留、不改写。
    */
@@ -1065,7 +1065,7 @@ export interface ProjectDocument {
 }
 
 /**
- * 本构建认识的 `requires` 项（ADR-XXXX）。**现在是空集**：当前版本没有任何「旧版不认识就会让图出错」的功能。
+ * 本构建认识的 `requires` 项（ADR 0238）。**现在是空集**：当前版本没有任何「旧版不认识就会让图出错」的功能。
  * 以后新增可选字段不升 schema、也不进这里；只有丢了会让图画错的才进（并在同一个 PR 里把它加进新版的清单）。
  * 严格同源：`src/tavotto/engine/documents.py` 的 `KNOWN_REQUIRES`（`tests/test_document_requires.py` 对拍字面量）。
  */

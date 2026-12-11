@@ -14,7 +14,7 @@ order: 200
 必守要点: schema3/4仅在持久化边界；外部派生唯一写入口 `applyDerivedUpdate()`；手势中不许写；文档 ready 只看恢复门（ADR 0120）
 -->
 
-- **前向兼容（ADR-XXXX，2026-12-11）**：旧版打开新版文件不丢不认识的键——`canvasToDoc` / `docToCanvas` / `buildProject()` / `duplicateCanvas` / `normalizeLayout` 的 schema 2 分支都带着未知键
+- **前向兼容（ADR 0238，2026-12-11）**：旧版打开新版文件不丢不认识的键——`canvasToDoc` / `docToCanvas` / `buildProject()` / `duplicateCanvas` / `normalizeLayout` 的 schema 2 分支都带着未知键
   （`types/document.ts` 的 `unknown*Keys`；「认识的键」表用 `satisfies Record<keyof …, true>`，加字段忘列表就编译红；未知键先铺、已知字段后写；`__proto__` / `constructor` / `prototype` 丢掉）。
   顶层 / `project` 的未知键与 `requires` 住在 `projectMeta.extras` / `infoExtras`（`projectMetaOf(pd)` 是三处装载共用的唯一入口；`persistedIdentity` 读 `projectMeta` 整片，不必另加）。
   **逐层**：顶层、`project`、每张画布（激活 / 非激活）、活文档——本次补上；`objects[*]`（含面板、`overrides[*]`）、`page`、`guides`、`layoutGroups`、`profile` / `style` 等——本来就按引用整块保留（测试覆盖 objects / panel / overrides / page / guides / layoutGroups）；

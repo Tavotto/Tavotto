@@ -154,7 +154,7 @@ def open_layout(project: str | Path, name: str) -> Layout:
         not isinstance(doc, dict)
         or doc.get("schema") not in (documents.SCHEMA_PROJECT, documents.SCHEMA_CHART_PROJECT)
         or not isinstance(doc.get("canvases"), list)
-        # 必需功能（`requires`）本构建满足不了：与 schema 过新同一档——Agent / MCP 不读不写这份（ADR-XXXX）
+        # 必需功能（`requires`）本构建满足不了：与 schema 过新同一档——Agent / MCP 不读不写这份（ADR 0238）
         or documents.requires_unsupported(doc)
     ):
         raise LayoutError("layout_format_unsupported")
