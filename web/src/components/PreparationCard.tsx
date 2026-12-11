@@ -71,6 +71,7 @@ import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectScanStore } from '@/store/projectScanStore'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
+import { useWelcomeState } from '@/hooks/useWelcome'
 import {
   argsSchemaOf,
   draftDiffers,
@@ -172,6 +173,7 @@ export function PreparationCard() {
   const slow = useProjectScanStore((s) => s.slow)
   const forced = useProjectScanStore((s) => s.forced)
   const { hidden } = usePrepSurface()
+  const { visible: welcomeVisible, decided: welcomeDecided } = useWelcomeState()
   const lost = useProjectScanStore((s) => s.pollLost)
   const foreign = useForeignScriptStore((s) => s.offer !== null)
   const toolbarUp = useCanvasToolbarVisible()
@@ -213,6 +215,9 @@ export function PreparationCard() {
   const scanKind = scanned?.kind ?? null
   useEffect(() => {
     if (hidden || focus || !scan) return
+    // 空画布中央的欢迎状态已经在说「此文件夹包含 N 张图」：那一屏就是首次打开的入口，右下角这张卡不再叠上去。
+    // 判不出（素材清单还没回来 / 上次排版还在恢复）就先等，别替恢复出来的画布吞掉这一次自动弹出
+    if (!welcomeDecided) return
     const ui = useUiStore.getState()
     if (!scanKind) {
       if (ui.guideCard !== 'closed' && !forced) ui.setGuideCard('closed')
@@ -220,12 +225,13 @@ export function PreparationCard() {
     }
     if (wasAutoShown(scan.project_id)) return
     if (scanKind === 'discover' || scanKind === 'choose') {
-      ui.setGuideCard('card')
+      // 欢迎状态可见时不弹，但照记「已弹过」，之后也不再自动弹；扫描结果仍可从命令面板的「显示项目检查结果」进入
+      if (!welcomeVisible) ui.setGuideCard('card')
       markAutoShown(scan.project_id)
     } else if ((scanKind === 'scanning' || scanKind === 'stuck') && ui.guideCard === 'closed') {
       ui.setGuideCard('pill')
     }
-  }, [hidden, focus, scan, scanKind, forced])
+  }, [hidden, focus, scan, scanKind, forced, welcomeDecided, welcomeVisible])
 
   // 角标状态下脚本发问：卡片自动展开（收起时不动——原对话框接着问）
   const asking = view?.input === true
@@ -496,9 +502,12 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
   const deps = dependenciesLine(scan)
   const details = (
     <>
-      {plots.slice(0, 6).map((x) => (
-        <Row key={x.script} k={roleLabel(x.role)} v={<MiddleEllipsis text={x.script} kind="path" className="font-mono" />} attr={`target:${x.script}`} />
-      ))}
+      {/* 标题说几个就列几个：全部渲染，多了在这块区域里滚动（不再只截前 6 个） */}
+      <div data-scan-targets className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
+        {plots.map((x) => (
+          <Row key={x.script} k={roleLabel(x.role)} v={<MiddleEllipsis text={x.script} kind="path" className="font-mono" />} attr={`target:${x.script}`} />
+        ))}
+      </div>
       {deps && <p data-scan-deps>{deps}</p>}
       {scan.issues.map((i) => (
         <p key={`${i.code}:${i.path ?? ''}`} data-scan-issue={i.code}>
@@ -535,9 +544,9 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
         attrs={attrs}
         slot={
           card.kind === 'choose' ? (
-            <fieldset className="flex flex-col gap-1.5" data-scan-choose>
+            <fieldset className="flex max-h-60 flex-col gap-1.5 overflow-y-auto" data-scan-choose>
               <legend className="sr-only">{title}</legend>
-              {plots.slice(0, 6).map((x) => (
+              {plots.map((x) => (
                 <label
                   key={x.script}
                   data-scan-target={x.script}

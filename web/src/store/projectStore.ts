@@ -70,6 +70,7 @@ import { resetExportState } from '@/store/exportStore'
 import { useExportRouteStore } from '@/store/exportRouteStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectScanStore } from '@/store/projectScanStore'
+import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -283,6 +284,8 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   // （`recheckIdle`），旧条目还在的话就会对离开的项目发出 recheck 请求，响应再被丢掉——切项目应当零请求
   // （Codex 评 #914 补审 P2）
   useProjectPreparationStore.getState().clear()
+  // 「全部添加到画布」的后台生成队列同属旧项目：换代丢掉，在途响应不落进新项目
+  useBatchPrepareStore.getState().clear()
   // 项目环境 / 工作目录模式是项目级的（ADR 0018 / 0045）：清掉旧项目的，按新
   // 项目重取——否则开关与错误块的建议说的是上一个项目的模式
   useEnvStore.getState().resetProject()

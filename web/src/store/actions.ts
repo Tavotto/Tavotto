@@ -31,6 +31,7 @@ import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { placePanelInPage } from '@/lib/panelPlacement'
+import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
 import {
   FIGURE_FRAME_VERSION,
   frameSwitchAvailable,
@@ -249,10 +250,26 @@ export const selectedObjects = (): CanvasObject[] => {
 /** 新图要避开的东西：当前画布上所有没隐藏的对象（旋转后的包围盒） */
 const occupiedBoxes = (): Rect[] => doc().objects.filter((o) => !o.hidden).map(visualBounds)
 
-export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
+/**
+ * 批量添加（「全部添加到画布」）的落点选项：`cell` = 这张图在本批网格里的格子（`lib/batchGrid`）——等比缩进格子、居中；
+ * 格子里已经有用户自己的东西（生成途中用户加了图 / 挪了图）就不压它，退回常规摆放；`select: false` = 加完不选中它。
+ */
+export type AddPanelOpts = { cell?: Cell; select?: boolean }
+
+/** 先按本批的格子放；格子被占了（用户动过）退回常规摆放（避让已有对象） */
+function boxFor(w: number, h: number, at: { x: number; y: number } | undefined, cell: Cell | undefined) {
+  const occupied = occupiedBoxes()
+  if (cell) {
+    const fit = fitInCell(w, h, cell)
+    if (!occupied.some((o) => rectsOverlap(fit, o))) return fit
+  }
+  return placePanelInPage(w, h, doc().page, at, occupied)
+}
+
+export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts) {
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = placePanelInPage(info.native_w_mm, info.native_h_mm, doc().page, at, occupiedBoxes())
+  const box = boxFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -273,7 +290,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
   commit(hist('addPanel', { name: info.name }), (d) => {
     d.objects.push(obj)
   })
-  select([obj.id])
+  if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
   return obj
 }
@@ -284,10 +301,10 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
  * 持久化进文档，重开 / 项目搬移后据此恢复。overrides 从空开始——它没有
  * 「写回基线」可继承（没有原件就没有写回）。
  */
-export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, atY?: number) {
+export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, atY?: number, opts?: AddPanelOpts) {
   const [w, h] = desc.size_mm
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = placePanelInPage(w, h, doc().page, at, occupiedBoxes())
+  const box = boxFor(w, h, at, opts?.cell)
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -313,7 +330,7 @@ export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, at
   commit(hist('addPanel', { name: desc.stem }), (d) => {
     d.objects.push(obj)
   })
-  select([obj.id])
+  if (opts?.select !== false) select([obj.id])
   return obj
 }
 
