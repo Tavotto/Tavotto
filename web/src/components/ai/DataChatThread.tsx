@@ -4,6 +4,7 @@ import { t as translate } from '@/i18n'
 import type { AiDataChatItem } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { useDataChatStore } from '@/store/dataChatStore'
+import { ChatCandidates } from './ChatCandidates'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { Button } from '../ui/Button'
 
@@ -50,6 +51,8 @@ export function DataChatThread({ after }: { after?: ReactNode } = {}) {
   const open = (item: Extract<AiDataChatItem, { kind: 'handoff' }>) => {
     useDataFigureStore.getState().openFromAssistant({ path: item.file.path, sheet: item.file.sheet }, item.picks)
   }
+  // 只有最近一次交接出活的备选卡片（更早的退成静态摘要，免得几张卡片抢同一份数据页状态）
+  const lastHandoff = session ? session.items.map((it) => it.kind).lastIndexOf('handoff') : -1
   const connection = session?.connection ?? availability?.connection ?? null
   const lastAi = session?.state === 'asking' ? [...session.items].reverse().find((i) => i.kind === 'ai') : undefined
 
@@ -72,18 +75,26 @@ export function DataChatThread({ after }: { after?: ReactNode } = {}) {
               {item.text}
             </p>
           ) : (
-            <div key={i} data-ai-data-chat-item="handoff" className="rounded-lg border border-border bg-surface p-2.5 text-base">
-              <p className="font-medium text-ink">{item.file.sheet ? ai('dataChat.fileSheet', { path: item.file.path, sheet: item.file.sheet }) : item.file.path}</p>
-              {picksLine(item.picks) && <p className="text-ink-2">{picksLine(item.picks)}</p>}
-              {i === session.items.length - 1 && session.handoff && (
-                <p className="text-sm text-ink-3">
-                  {ai('dataChat.recommended', { kind: kindTitle(session.handoff.recommended), count: session.handoff.candidates })}
-                </p>
-              )}
-              <Button data-ai-data-chat-open variant="primary" size="sm" className="mt-2" onClick={() => open(item)}>
-                {ai('dataChat.open')}
-              </Button>
-            </div>
+            <ChatCandidates
+              key={i}
+              item={item}
+              chatKey={`${session.id}:${i}`}
+              active={i === lastHandoff}
+              fallback={
+              <div data-ai-data-chat-item="handoff" className="rounded-lg border border-border bg-surface p-2.5 text-base">
+                <p className="font-medium text-ink">{item.file.sheet ? ai('dataChat.fileSheet', { path: item.file.path, sheet: item.file.sheet }) : item.file.path}</p>
+                {picksLine(item.picks) && <p className="text-ink-2">{picksLine(item.picks)}</p>}
+                {i === session.items.length - 1 && session.handoff && (
+                  <p className="text-sm text-ink-3">
+                    {ai('dataChat.recommended', { kind: kindTitle(session.handoff.recommended), count: session.handoff.candidates })}
+                  </p>
+                )}
+                <Button data-ai-data-chat-open variant="primary" size="sm" className="mt-2" onClick={() => open(item)}>
+                  {ai('dataChat.open')}
+                </Button>
+              </div>
+              }
+            />
           ),
         )}
         {lastAi && lastAi.kind === 'ai' && lastAi.options.length > 0 && (

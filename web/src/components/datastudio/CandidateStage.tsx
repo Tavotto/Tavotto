@@ -43,6 +43,9 @@ const SWITCH_CELL_PX = 150
 const STAGE_MAX_H = 'max(240px, calc(100cqh - 250px))'
 /** 多一行「为什么不是这张」小字（约 20px）时主图让出这一行，免得整块比现在更高 */
 const STAGE_MAX_H_WHY_NOT = 'max(240px, calc(100cqh - 270px))'
+/** 助手对话里（面板宽约 360px，没有尺寸容器）：主图矮一些、切换格窄一些 */
+const COMPACT_MAX_H = '200px'
+const COMPACT_CELL_PX = 112
 
 /**
  * 主图：保持图自己的宽高比（`object-contain`，不拉伸、不裁切），高度 = 可用高度（不看图的自然尺寸，见 img 上的注释）。
@@ -103,7 +106,10 @@ export function CandidateStage({
   yNote,
   roleNotes,
   ai,
+  compact = false,
 }: {
+  /** 放在助手对话里（ADR 0236 §三）：主图与切换格缩小；其余与数据页逐字相同 */
+  compact?: boolean
   /**
    * AI 此刻在不在为这份数据出力（12-07 用户：先出规则图、几秒后才出 AI 参与的图，中间看不出 AI 在起作用）：
    * `thinking` = 「读懂数据」在跑；`scripting` = AI 正在写 / 跑整理脚本；`applied` / `confirmed` = 刚给出结论（停留几秒）。
@@ -172,7 +178,7 @@ export function CandidateStage({
         </div>
         <div className="flex gap-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} data-candidate-skeleton className="w-36 shrink-0">
+            <div key={i} data-candidate-skeleton className={cn('shrink-0', compact ? 'w-24' : 'w-36')}>
               <FigureThumb src={null} alt="" className="aspect-16/10" />
             </div>
           ))}
@@ -197,6 +203,12 @@ export function CandidateStage({
     ? basis.missingFor.slice(0, 8).join(t('dataFigureV2.basis.listJoin')) + (basis.missingFor.length > 8 ? t('dataFigureV2.basis.etc') : '')
     : undefined
 
+  const createButton = (
+    <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
+      {t('dataFigureV2.draft.create')}
+    </Button>
+  )
+
   return (
     <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
       <div>
@@ -209,9 +221,7 @@ export function CandidateStage({
               {red.text}
             </span>
           )}
-          <Button variant="primary" size="md" data-candidate-create disabled={busy || !ready} className="shrink-0" onClick={() => onCreate(sel.id)}>
-            {t('dataFigureV2.draft.create')}
-          </Button>
+          {!compact && createButton}
         </div>
         {sel.variant && (
           <p data-candidate-variant={sel.variant.kind} className="mt-1 truncate text-sm font-medium text-ink-2" title={variantText(sel.variant)}>
@@ -219,7 +229,7 @@ export function CandidateStage({
           </p>
         )}
       </div>
-      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
+      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={compact ? COMPACT_MAX_H : sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <div className="flex items-baseline gap-3.5">
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
@@ -270,12 +280,14 @@ export function CandidateStage({
           </p>
         )}
       </div>
+      {/* 对话里面板窄：按钮不挤在标题行，放在说明下面 */}
+      {compact && createButton}
       {items.length > 1 && (
         // 切换排 = 公共的 `OptionGrid`（选中浮成白底 + 阴影 + 600、方向键漫游即预览都是它自带的）。每格竖排：小缩略图 + 画法名 + （合画）variant 一行。
         // **永远一行**：候选多了（合画最多 8 张）就在这一排里横向滚动，不换行——换行会把这块区域撑高、把主图挤小（用户 2026-11-06：新控件不许撑大原有的区域）。
         // 单格宽 150px：外层限宽并横向滚动，内层按「候选数 × 150」定宽；候选少时这一排不撑满整行
         <div data-candidate-switch className={cn('max-w-full self-start overflow-x-auto', busy && 'opacity-60')}>
-          <div style={{ width: items.length * SWITCH_CELL_PX }}>
+          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX) }}>
           <OptionGrid
             value={sel.id}
             ariaLabel={t('dataFigureV2.draft.switchLabel')}

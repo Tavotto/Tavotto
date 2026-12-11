@@ -9,6 +9,7 @@ import {
   CircleQuestionMark,
   Check,
   Copy,
+  Download,
   Ellipsis,
   FileCodeCorner,
   ImageOff,
@@ -279,6 +280,8 @@ const TONE_ICON: Record<Exclude<PrepTone, null>, ReactNode> = {
 }
 
 function toneIcon(tone: PrepTone, state: string): ReactNode {
+  // 缺少组件：标题左边一个「下载」记号（UX 4 设计稿）；这张卡本身没有语气色
+  if (state === 'deps') return <Download size={ICON_SIZE.md} className="shrink-0 text-ink-3" />
   if (!tone) return null
   // 图片扩展名与内容不符：一句话说清就够，不加警告图标（维护者 11-16）
   if (state === 'image_format') return null
@@ -1743,7 +1746,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
   const ghost =
     view.ghost === 'later' ? (
       <Later />
-    ) : view.ghost === 'stop' ? (
+    ) : view.ghost === 'stop' || view.ghost === 'cancel' ? (
       <Button
         variant="ghost"
         size="md"
@@ -1752,7 +1755,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         disabled={pending}
         onClick={stopRun}
       >
-        {pt('btn.stop')}
+        {pt(view.ghost === 'cancel' ? 'btn.cancel' : 'btn.stop')}
       </Button>
     ) : null
 
@@ -1774,6 +1777,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     }
   }
   if (view.slot === 'progress') slot.push(<Progress key="progress" />)
+  if (view.slot === 'installing') slot.push(<InstallingLine key="installing" report={report} script={script} />)
   if (view.slot === 'python_change') slot.push(<PythonChangeLine key="python-change" report={report} />)
   if (view.slot === 'workdir' && workdirPayload) {
     slot.push(<WorkdirChoice key="workdir" payload={workdirPayload} choice={workdir} onChoose={setWorkdir} />)
@@ -1980,14 +1984,14 @@ function SessionPill({ entry, view }: { entry: PrepEntry; view: PrepView }) {
   const enter = view.primary?.kind === 'enter_edit' ? view.primary : null
   const stopRun = useStopRun(entry)
   const stop =
-    view.ghost === 'stop' ? (
+    view.ghost === 'stop' || view.ghost === 'cancel' ? (
       <button
         type="button"
         data-prep-pill-stop
         className="shrink-0 rounded-full px-1.5 text-ink-2 outline-none hover:text-ink focus-visible:focus-ring"
         onClick={stopRun}
       >
-        {pt('btn.stop')}
+        {pt(view.ghost === 'cancel' ? 'btn.cancel' : 'btn.stop')}
       </button>
     ) : undefined
   return (
@@ -2169,7 +2173,10 @@ function PythonChangeLine({ report }: { report: PreparationReport | null }) {
   )
 }
 
-/** 要装的东西一行：装什么 · 装到哪（包名、来源细节在详情） */
+/**
+ * 缺组件卡的一行事实（装到哪、多大、要不要联网；标题已经点了名）。位置与联网取自报告里的影响摘要（ADR 0115：后端现算，前端不伪造）；
+ * 大小只有影响摘要里要先下载的私有 Python 才有，没有就省略这一分句，绝不凭空估一个。
+ */
 function InstallLine({ report }: { report: PreparationReport | null }) {
   useTranslation('workspace')
   const impact = report?.actions.find((a) => a.kind === 'prepare_dependencies')?.impact
@@ -2180,7 +2187,7 @@ function InstallLine({ report }: { report: PreparationReport | null }) {
       ? pt('install.many', { list: installs.slice(0, 3).join(', '), count: installs.length })
       : installs.join(', ')
     : pt('install.runtime')
-  // 装进「你为这个项目选的 Python」：整句话说清装什么、装到哪（不再拼「 · 装到…」）
+  // 装进「你为这个项目选的 Python」：整句话说清装什么、装到哪
   if (impact.target_kind === 'configured_interpreter') {
     return (
       <p className="text-sm text-ink-2" data-prep-install data-prep-install-target="configured_interpreter">
@@ -2188,10 +2195,36 @@ function InstallLine({ report }: { report: PreparationReport | null }) {
       </p>
     )
   }
+  if (impact.modifies_user_environment) {
+    return (
+      <p className="text-sm text-ink-2" data-prep-install>
+        {pt('install.toUser')}
+      </p>
+    )
+  }
+  const py = impact.private_python
+  const mb = py && py.origin === 'download' && py.download_bytes > 0 ? Math.max(1, Math.round(py.download_bytes / 1048576)) : 0
+  const key = impact.network_required === false ? 'install.factLocal' : mb > 0 ? 'install.factSizeNet' : 'install.factNet'
   return (
     <p className="text-sm text-ink-2" data-prep-install>
-      {what} · {pt(impact.modifies_user_environment ? 'install.toUser' : 'install.toManaged', { product: PRODUCT_NAME })}
+      {pt(key, { product: PRODUCT_NAME, mb })}
     </p>
+  )
+}
+
+/** 安装中：进度条 + 装完会自动做什么。「自动运行」只在运行意图还在时才说（后端报告里的 `intent.status`），否则装完就停在这里 */
+function InstallingLine({ report, script }: { report: PreparationReport | null; script: string }) {
+  useTranslation('workspace')
+  const auto = report?.intent?.status === 'active'
+  return (
+    <>
+      <Progress />
+      {auto && (
+        <p className="text-sm text-ink-2" data-prep-install-after>
+          {pt('install.autoRun', { script })}
+        </p>
+      )}
+    </>
   )
 }
 

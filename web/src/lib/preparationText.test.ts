@@ -786,3 +786,66 @@ describe('脚本出错卡（UX 3.1）：script_error 的通用失败卡按 remed
     }
   })
 })
+
+describe('缺少组件卡（UX 4）：一张卡点名装什么、主按钮「安装并运行」、安装中一行进度', () => {
+  const action = (kind: string, impact: Record<string, unknown> = {}) => ({ id: `a-${kind}`, kind, config_revision: 1, impact })
+  const deps = (installs: string[] | undefined, over: Record<string, unknown> = {}) =>
+    ({
+      phase: 'awaiting_confirmation',
+      outcome: { kind: 'pending' },
+      target: { kind: 'script', script: 'scripts/fig6_umap.py' },
+      checks: [],
+      requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
+      actions: [action('prepare_dependencies', installs ? { installs } : {}), action('run_when_ready'), action('recheck')],
+      ...over,
+    }) as unknown as PreparationReport
+  const view = (r: PreparationReport, c: Partial<PrepContext> = {}) =>
+    prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
+  const title = (v: ReturnType<typeof view>) => t(`prep.line.${v.sentence.key}`, { ns: 'workspace', ...v.sentence.values })
+
+  it('一个包：「{脚本} 需要安装 {包}」，脚本名去掉目录与扩展名、包名去掉版本限定', () => {
+    const v = view(deps(['umap-learn>=0.5']))
+    expect(v.state).toBe('deps')
+    expect(title(v)).toBe('fig6_umap 需要安装 umap-learn')
+    expect(v.primary).toEqual({ kind: 'action', action: 'run_when_ready', label: 'installRun' })
+    expect(v.ghost).toBe('later')
+  })
+
+  it('多个包：「{脚本} 需要安装 {第一个} 等 {N} 个组件」', () => {
+    expect(title(view(deps(['umap-learn', 'pynndescent', 'numba'])))).toBe('fig6_umap 需要安装 umap-learn 等 3 个组件')
+  })
+
+  it('影响摘要里没有包名（只装运行组件 / 老后端）：退回不带包名的一句，不编造', () => {
+    const v = view(deps(undefined))
+    expect(v.sentence.key).toBe('install')
+    expect(title(v)).toBe('需要先安装所需组件')
+  })
+
+  it('英文界面的标题与按钮', () => {
+    expect(t('prep.line.installOne', { ns: 'workspace', lng: 'en-US', name: 'fig6_umap', package: 'umap-learn' })).toBe('fig6_umap needs umap-learn to be installed')
+    expect(t('prep.btn.installRun', { ns: 'workspace', lng: 'en-US' })).toBe('Install and run')
+  })
+
+  it('安装中：「正在安装 {包}…」+ 取消；包名取自依赖授权载荷里的影响摘要（动作只剩取消）', () => {
+    const r = {
+      phase: 'preparing_environment',
+      outcome: { kind: 'running' },
+      target: { kind: 'script', script: 'fig6_umap.py' },
+      checks: [],
+      requirements: [
+        { id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: { impact: { installs: ['umap-learn'] } } },
+      ],
+      actions: [action('cancel')],
+    } as unknown as PreparationReport
+    const v = view(r)
+    expect(v.state).toBe('preparing')
+    expect(v.slot).toBe('installing')
+    expect(v.ghost).toBe('cancel')
+    expect(v.primary).toBeNull() // 只留「取消」，不摆「放到后台」
+    expect(title(v)).toBe('正在安装 umap-learn…')
+    // 没有包名（换版本 / 没有授权载荷）：仍是原来的「正在安装…」+ 停止
+    const bare = view({ ...r, requirements: [] } as PreparationReport)
+    expect(bare.slot).toBe('progress')
+    expect(bare.ghost).toBe('stop')
+  })
+})

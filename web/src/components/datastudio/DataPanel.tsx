@@ -10,6 +10,7 @@ import { draftClearJournal, draftPickJournal, draftPickV2Only, specParts } from 
 import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
 import { previewOf } from '@/lib/dataFigureAdapter'
+import { confirmStateOf, DESIGNS, ERROR_KINDS } from '@/lib/dataConfirm'
 import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, type RoleKey } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
@@ -118,23 +119,11 @@ export function DataPanel() {
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
   const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
-  const errKind = shownCand?.error ?? null
-  // 多个 y 各配各的误差列：各列都由列名自己说明才算「说明了」（单个 y 看 `error_stated`）；各列种类不一致时顶层没有 `error`
-  const colFacts = shownCand?.error_columns && shownCand.error_columns.length > 1 ? shownCand.error_columns : null
-  const statedAll = colFacts ? colFacts.every((c) => c.stated) : shownCand?.error_stated === true
-  const kindsDiffer = errKind == null && colFacts != null
-  // 各列不同、但其中有列名没说明是哪一种的（`unknown` / 没 `stated`）：那一列的含义仍未知，要留在「需要你确认」里
-  const mixedUnsure = kindsDiffer && colFacts!.some((c) => c.kind === 'unknown' || (!c.stated && !errorConfirmed))
-  // 误差线的种类：点选过（`error_confirmed` / `answers.error`）或列名自己说明了（`error_stated`）都算已知，放在列角色下面；
-  // 现成的误差列没说明是哪一种（`unknown`）且没点选 = 需要你确认，当前值写「还不确定」
-  const errorDone = errKind != null && (errorConfirmed || isErrorKind(answers.error) || (statedAll && errKind !== 'unknown'))
-  const designDone = answers.design === 'independent' || answers.design === 'repeated'
+  // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
+  const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
   const usedKinds = kindsDiffer && !mixedUnsure
     ? [...new Set(colFacts!.map((c) => c.kind))].map((k) => t(`dataFigureV2.confirm.short.${k}`)).join(t('dataFigureV2.confirm.join'))
     : undefined
-  const pendingError = (errKind != null && !errorDone) || mixedUnsure
-  const errorLocked = shownCand?.error_source === 'column' && statedAll
-  const pendingDesign = designAsked && !designDone
   const confirm = (key: ConfirmKey) => (v: string) => useDataFigureStore.getState().setConfirm(key, v)
   const optLabel = (v: string) => t(`dataFigureV2.confirm.option.${v}`)
   /** 一行确认项：待确认时控件是空值 + 把当前取值写在触发器上（选任何一项，包括仍选当前这个，才算确认） */
@@ -317,7 +306,7 @@ export function DataPanel() {
           <p data-data-confirm-title className="flex h-6 items-center type-caption">
             {t('dataFigureV2.confirm.title')}
           </p>
-          {pendingError && confirmRow('error', ERROR_KINDS, mixedUnsure ? 'mixed' : errKind === 'unknown' ? 'unsure' : errKind!, false)}
+          {pendingError && confirmRow('error', ERROR_KINDS, errorNow!, false)}
           {pendingDesign && confirmRow('design', DESIGNS, 'unsure', false)}
         </div>
       )}
@@ -346,6 +335,3 @@ export function DataPanel() {
 /** 标签列宽：放得下「重复测量」四个字（12px 字约 48px）；所有行同一个宽度，控件左缘对齐 */
 const LABEL_W = 56
 
-const ERROR_KINDS = ['sd', 'sem', 'ci95'] as const
-const DESIGNS = ['unsure', 'independent', 'repeated'] as const
-const isErrorKind = (v: unknown): v is (typeof ERROR_KINDS)[number] => typeof v === 'string' && (ERROR_KINDS as readonly string[]).includes(v)

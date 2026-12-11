@@ -41,6 +41,9 @@ interface DataChatState {
    */
   hint: { to: 'edit' | 'data'; text: string; target: string; pj: string | null } | null
   setHint: (hint: { to: 'edit' | 'data'; text: string; target: string } | null) => void
+  /** 对话里的备选卡片已经新建出图的那几次交接（`会话 id:第几项`）：卡片收成一行「已新建」，不再出备选。换项目 / 结束对话清掉 */
+  made: Record<string, true>
+  markMade: (key: string) => void
 }
 
 let seq = 0
@@ -78,6 +81,8 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
     sending: false,
     error: null,
     hint: null,
+    made: {},
+    markMade: (key) => set((s) => ({ made: { ...s.made, [key]: true } })),
 
     setHint: (hint) => set({ hint: hint ? { ...hint, pj: currentProjectId() } : null }),
 
@@ -87,7 +92,7 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
       if (get().pj !== pj) {
         stopPoll()
         seq += 1
-        set({ session: null, sending: false, error: null, hint: null, pj })
+        set({ session: null, sending: false, error: null, hint: null, made: {}, pj })
       }
       try {
         const a = await aiDataChatAvailability(pj)
@@ -144,7 +149,7 @@ export const useDataChatStore = create<DataChatState>()((set, get) => {
     reset: () => {
       stopPoll()
       seq += 1
-      set({ session: null, sending: false, error: null, pj: currentProjectId(), hint: get().hint?.to === 'data' ? null : get().hint })
+      set({ session: null, sending: false, error: null, made: {}, pj: currentProjectId(), hint: get().hint?.to === 'data' ? null : get().hint })
     },
   }
 })
