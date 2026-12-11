@@ -69,7 +69,9 @@ const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
 }
 const cands = (): AiDataProposeResponse => ({ kind: 'candidates', session: 's1', dropped: [], render: 'lazy', header_row: 1, defaults: [], mixed_cells: [], items: [{ id: 'c1', title_code: 'line', why_code: 'w', thumbnail_url: '/t.png', values: {} }], roles: null } as unknown as AiDataProposeResponse)
 
+const { run: realRun, merge: realMerge } = useDataBatchStore.getState()
 beforeEach(() => {
+  useDataBatchStore.setState({ run: realRun, merge: realMerge }) // 个别用例换过动作：每条用例换回真的
   files.mockReset()
   propose.mockReset()
   commit.mockReset()
@@ -306,6 +308,49 @@ describe('多选浮层', () => {
     expect(document.activeElement).toBe(items()[0])
     expect(key(items()[0]!, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(row('c.csv'))
+  })
+
+  it('一批没画成之后（B）：直接 Shift 点新的行 = 新的一次选择，相位回到「已选」，浮层又有「分别作图 / 合并作图」，没画成的行仍是已选卡片', async () => {
+    useDataBatchStore.setState({ stop: 'unwritable', rows: { [JSON.stringify(['a.csv', null])]: { state: 'failed', reason: null } }, selection: [{ path: 'a.csv', sheet: null }, { path: 'b.csv', sheet: null }] })
+    await mount()
+    expect(menu()!.getAttribute('data-phase')).toBe('partial')
+    await click(row('d.csv'), { shiftKey: true })
+    expect(menu()!.getAttribute('data-phase')).toBe('picked')
+    expect(items().map((b) => b.textContent)).toEqual(['分别作图', '合并作图'])
+    expect(useDataBatchStore.getState().stop).toBeNull()
+    expect(row('a.csv').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('单击没画成的行：照旧不清选择（「重试」要用），但它成为 Shift 的起点', async () => {
+    useDataBatchStore.setState({ rows: { [JSON.stringify(['c.csv', null])]: { state: 'failed', reason: null } }, selection: [{ path: 'c.csv', sheet: null }, { path: 'e.csv', sheet: null }] })
+    await mount()
+    await click(row('c.csv'))
+    expect(useDataBatchStore.getState().selection).toHaveLength(2)
+    expect(useDataBatchStore.getState().anchor).toEqual({ path: 'c.csv', sheet: null })
+  })
+
+  it('进行中（A）：Shift / ⌘ 点别的行照常加选、立刻是已选卡片；这一批的行不动；画完后是「已选 N 个」', async () => {
+    let release!: () => void
+    const held: (() => void)[] = []
+    propose.mockImplementation(() => new Promise((r) => held.push(() => r(cands()))))
+    release = () => held.splice(0).forEach((f) => f())
+    await mount()
+    await click(row('a.csv'), { metaKey: true })
+    await click(row('b.csv'), { metaKey: true })
+    await click(items()[0]!)
+    expect(menu()!.getAttribute('data-phase')).toBe('running')
+    await click(row('e.csv'), { metaKey: true })
+    await click(row('h.csv'), { shiftKey: true })
+    expect(row('e.csv').getAttribute('aria-selected')).toBe('true')
+    expect(row('h.csv').getAttribute('aria-selected')).toBe('true')
+    expect(row('a.csv').querySelector('[data-studio-row-state]')).not.toBeNull()
+    for (let n = 0; n < 6 && useDataBatchStore.getState().running; n++) {
+      await act(async () => release())
+      await flush()
+    }
+    expect(useDataBatchStore.getState().running).toBe(false)
+    expect(menu()!.getAttribute('data-phase')).toBe('picked')
+    expect(menu()!.textContent).toContain('已选 4 个')
   })
 
   it('不把文件名 / 列名放进 data-*', async () => {

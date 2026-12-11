@@ -196,10 +196,9 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
           <Button
             variant="secondary"
             size="sm"
-            disabled={running}
             data-studio-pick-mode
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && pickMode && !running) {
+              if (e.key === 'Escape' && pickMode) {
                 e.preventDefault()
                 e.stopPropagation()
                 useDataBatchStore.getState().setPickMode(false)
@@ -224,6 +223,8 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
           if (keep || b.pickMode || b.rows[tableKey(ref)]?.state === 'failed') {
             // 没画成的行单击也只是看一眼它的说明：别清掉选择，「重试」还要用
             // 多选态下只有读不了 / 没画成的行会走到这里（可选行由 DataList 当加选）：看一眼它的说明，不动选择
+            // 单击没画成的行也要成为 Shift 点的起点（不然紧接着的 Shift 点退化成只选一份）
+            b.setAnchor(ref)
             useDataFigureStore.getState().select(ref)
             return
           }

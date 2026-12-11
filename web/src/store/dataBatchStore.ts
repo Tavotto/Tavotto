@@ -229,19 +229,33 @@ async function drawOne(ref: TableRef, still: () => boolean, pj: string | null, s
   }
 }
 
+/** 进行中：这一批自己的行（等着 / 在画 / 已画）原样不动，不能被点选、取消或圈进 Shift 一段；别的行照常能选（它们等这一批画完） */
+const lockedIn = (s: { running: boolean; rows: Record<string, RowState> }, ref: TableRef): boolean => s.running && s.rows[tableKey(ref)] !== undefined && s.rows[tableKey(ref)]!.state !== 'failed'
+
+/** 重新点选（加进选择）：上一批的「没画成」标记与 `stop` 作废（没画成的行仍在选择里、回到已选卡片，一起再画），被重新点的行撤掉「已完成」「没画成」标记，立刻是已选卡片。进行中不动标记 */
+function renewed(s: { running: boolean; rows: Record<string, RowState>; stop: BatchStop }, picked: TableRef[]): { rows: Record<string, RowState>; stop: BatchStop } {
+  if (s.running) return { rows: s.rows, stop: s.stop }
+  const keys = new Set(picked.map(tableKey))
+  return { rows: Object.fromEntries(Object.entries(s.rows).filter(([k, v]) => v.state !== 'failed' && !keys.has(k))), stop: null }
+}
+
 export const useDataBatchStore = create<BatchStore>((set, get) => ({
   ...initial,
 
   isSelected: (ref) => get().selection.some((r) => sameTable(r, ref)),
 
   toggle: (ref) => {
-    set((s) => ({
-      anchor: ref,
-      last: ref,
-      selection: s.selection.some((r) => sameTable(r, ref)) ? s.selection.filter((r) => !sameTable(r, ref)) : [...s.selection, ref],
-      // 取消选一份没画成的 = 把它的「没画出来」也撤掉（不留无主的标记）
-      rows: s.rows[tableKey(ref)]?.state === 'failed' ? Object.fromEntries(Object.entries(s.rows).filter(([k]) => k !== tableKey(ref))) : s.rows,
-    }))
+    if (lockedIn(get(), ref)) return
+    set((s) => {
+      const on = s.selection.some((r) => sameTable(r, ref))
+      return {
+        anchor: ref,
+        last: ref,
+        selection: on ? s.selection.filter((r) => !sameTable(r, ref)) : [...s.selection, ref],
+        // 取消选一份没画成的 = 把它的「没画出来」也撤掉（不留无主的标记）；加选 = 新的一次选择
+        ...(on ? { rows: s.rows[tableKey(ref)]?.state === 'failed' ? Object.fromEntries(Object.entries(s.rows).filter(([k]) => k !== tableKey(ref))) : s.rows } : renewed(s, [ref])),
+      }
+    })
   },
 
   selectRange: (ref, visible, from) => {
@@ -255,11 +269,12 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
       return
     }
     const [lo, hi] = start <= to ? [start, to] : [to, start]
-    const range = visible.slice(lo, hi + 1)
+    const range = visible.slice(lo, hi + 1).filter((r) => !lockedIn(s, r))
     set((st) => ({
       anchor: st.anchor && at(st.anchor) >= 0 ? st.anchor : visible[start]!,
       last: ref,
       selection: [...st.selection.filter((r) => !range.some((v) => sameTable(v, r))), ...range],
+      ...renewed(st, range),
     }))
   },
 
@@ -267,13 +282,16 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
 
   /** 进入 / 退出多选态；退出 = 清掉选择（进行中不动） */
   setPickMode: (on) => {
-    if (get().running) return
     if (on) set({ pickMode: true })
     else get().clearSelection()
   },
 
   clearSelection: () => {
-    if (get().running) return
+    if (get().running) {
+      // 进行中：只清新点的（这一批自己的行不动）
+      set((s) => ({ pickMode: false, last: null, selection: s.selection.filter((r) => s.rows[tableKey(r)] !== undefined) }))
+      return
+    }
     set({ pickMode: false, selection: [], last: null, rows: Object.fromEntries(Object.entries(get().rows).filter(([, v]) => v.state === 'done')), stop: null })
   },
 
@@ -349,8 +367,12 @@ export const useDataBatchStore = create<BatchStore>((set, get) => ({
         }
       }
     }
+    // 进行中新点的行 = 选择里没有这一批标记的（要在撤掉「等着」之前看：没轮到的也是这一批的）
+    const hadNew = get().selection.some((r) => get().rows[tableKey(r)] === undefined)
     // 没轮到的（停下 / 写不进文件夹）：不标成功也不标失败，撤掉「等着」，原样留在选择里
     set((s) => ({ running: false, stop: stopped, stopRequested: false, rows: Object.fromEntries(Object.entries(s.rows).filter(([, v]) => v.state !== 'queued')) }))
+    // 进行中新点的行：这一批画完就是新的一次选择（没画成的标记与 stop 作废，没画成的行仍选着、一起再画）
+    if (hadNew) set((s) => renewed({ ...s, running: false }, []))
     const failed = Object.values(get().rows).some((v) => v.state === 'failed')
     if (!failed && !stopped && get().selection.length === 0) {
       // 全部画成：清多选，左栏切到素材抽屉（图卡在那里）；不弹任何通知

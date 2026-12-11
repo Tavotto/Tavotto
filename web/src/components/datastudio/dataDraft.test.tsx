@@ -580,7 +580,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(useDataFigureStore.getState().draftOpen).toBe(true)
   })
 
-  it('「多选」按钮：至少 2 份表才出现；点它进入多选态（文字变「取消」）；批量进行中禁用；多选态下读不了的行单击不进选择', async () => {
+  it('「多选」按钮：至少 2 份表才出现；点它进入多选态（文字变「取消」）；批量进行中仍可用；多选态下读不了的行单击不进选择', async () => {
     propose.mockResolvedValue(cands())
     useDataBatchStore.getState().clear()
     files.mockResolvedValue({ files: [tbl('growth.csv'), tbl('run42.dat', 'unreadable')], truncated: false })
@@ -602,7 +602,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(useDataBatchStore.getState().selection).toHaveLength(0)
     expect(useDataBatchStore.getState().pickMode).toBe(true)
     act(() => useDataBatchStore.setState({ running: true }))
-    expect(btn().disabled).toBe(true)
+    expect(btn().disabled).toBe(false) // 进行中也能继续选（等这一批画完）
     act(() => useDataBatchStore.setState({ running: false }))
     // 切项目 / clear：复位
     act(() => useDataBatchStore.getState().clear())

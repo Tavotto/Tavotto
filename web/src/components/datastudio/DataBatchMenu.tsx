@@ -168,7 +168,7 @@ export function DataBatchMenu({
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
-      // 清掉选择（进行中不清：出口是「停止」），焦点还给最后点的那一行
+      // 清掉选择（进行中只清新点的，这一批的出口是「停止」），焦点还给最后点的那一行
       e.preventDefault()
       e.stopPropagation()
       const row = last ? rowEl(tableKey(last)) : null

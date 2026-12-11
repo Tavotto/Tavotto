@@ -28,7 +28,7 @@ export interface DataListMulti {
   selected: ReadonlySet<string>
   /** 多选态（「选多份」按下）：普通单击 = 加选 / 取消、不开临时标签 */
   pickMode?: boolean
-  /** 整批进行中：不再响应加选 / 取消（点行 = 开它的临时标签看候选） */
+  /** 整批进行中：这一批自己的行（等着 / 在画 / 已画）不再响应加选 / 取消（点行 = 开它的临时标签看候选），别的行照常能选，等这一批画完 */
   running?: boolean
   rowStates: Record<string, { state: 'queued' | 'running' | 'done' | 'failed'; reason?: UiMessage | null }>
   onToggle: (ref: TableRef) => void
@@ -184,8 +184,10 @@ export function DataList({
   const canPick = (s: RowStatus) => s.kind === 'table' || s.kind === 'unsure'
   const isTable = (r: DataRow) => canPick(statusOf(r))
   const stateOf = (r: DataRow) => multi?.rowStates[tableKey(r.ref)]?.state
-  /** 此刻这一行点一下是加选 / 取消：多选态、可选行、整批没在画、不是没画成的那几行（它们的出路是开临时标签） */
-  const pickable = (r: DataRow) => !!multi?.pickMode && !multi.running && isTable(r) && stateOf(r) !== 'failed'
+  /** 进行中这一批自己的行：不能点选（点它 = 开它的临时标签），也不是静默没反应 */
+  const locked = (r: DataRow) => !!multi?.running && ['queued', 'running', 'done'].includes(stateOf(r) ?? '')
+  /** 此刻这一行点一下是加选 / 取消：多选态、可选行、不是这一批自己的行、不是没画成的那几行（它们的出路是开临时标签） */
+  const pickable = (r: DataRow) => !!multi?.pickMode && !locked(r) && isTable(r) && stateOf(r) !== 'failed'
   /** 普通激活（单击 / Enter / 空格）：多选态下可选的表行 = 加选 / 取消、不开临时标签；其余照旧（再点已选中的行 = 确认） */
   const activate = (r: DataRow, on: boolean, keep = false) => {
     if (pickable(r)) multi!.onToggle(r.ref)
@@ -196,9 +198,8 @@ export function DataList({
   const clickRow = (e: MouseEvent, r: DataRow) => {
     if (multi && (e.metaKey || e.ctrlKey || e.shiftKey)) {
       if (e.shiftKey) window.getSelection()?.removeAllRanges()
-      if (multi.running) return
       // 点在不能选的行（读不了 / 没读）上：当普通单击，由单份流程说清它为什么画不了；不悄悄没反应
-      if (!isTable(r)) return activate(r, false, true)
+      if (!isTable(r) || locked(r)) return activate(r, false, true)
       if (e.shiftKey && !(e.metaKey || e.ctrlKey)) multi.onRange(r.ref, visibleTables())
       else multi.onToggle(r.ref)
       return
@@ -392,7 +393,7 @@ export function DataList({
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
                     onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
-                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(sh.ref) : undefined)}
+                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -427,7 +428,7 @@ export function DataList({
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
         onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
-        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(only.ref) : undefined)}
+        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >

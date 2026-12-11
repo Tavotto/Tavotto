@@ -95,12 +95,12 @@ describe('数据抽屉：多选', () => {
     expect(onSelect).toHaveBeenCalledTimes(3)
     expect(m.onToggle).not.toHaveBeenCalled()
     expect(m.onRange).not.toHaveBeenCalled()
-    // 整批进行中仍然不响应
+    // 整批进行中也一样（不悄悄没反应）
     act(() => root.unmount())
     host.remove()
     await mountList({ running: true })
     await click(row('bad.dat'), { metaKey: true })
-    expect(onSelect).toHaveBeenCalledTimes(3)
+    expect(onSelect).toHaveBeenCalledTimes(4)
   })
 
   it('已选的行是白底卡片（surface 底 + 细描边、medium 字重，不是 selected 灰底 + 粗体），行尾行数换成对勾；没选的行仍是灰字行数；没有「＋」', async () => {
@@ -190,14 +190,25 @@ describe('数据抽屉：多选', () => {
     expect(onSelect).toHaveBeenCalledWith({ path: 'bad.dat', sheet: null })
   })
 
-  it('整批进行中：点行不再加选 / 取消（⌘ 点、空格也一样），点表行 = 开它的临时标签看候选', async () => {
-    await mountList({ pickMode: true, running: true })
+  it('整批进行中（A）：这一批自己的行（等着 / 在画 / 已画）点 = 开它的临时标签看候选，⌘ / Shift / 空格也一样、不悄悄没反应；别的行照常能 ⌘ / Shift / 单击（多选态）加选', async () => {
+    const k = (p: string) => tableKey({ path: p, sheet: null })
+    const rowStates = { [k('a.csv')]: { state: 'running' as const }, [k('b.csv')]: { state: 'queued' as const }, [k('sub/d.csv')]: { state: 'done' as const } }
+    await mountList({ pickMode: true, running: true, rowStates })
     await click(row('a.csv'))
-    expect(m.onToggle).not.toHaveBeenCalled()
-    expect(onSelect).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
     await click(row('b.csv'), { metaKey: true })
-    key(row('b.csv'), ' ', { ctrlKey: true })
+    key(row('d.csv'), ' ', { ctrlKey: true })
     expect(m.onToggle).not.toHaveBeenCalled()
+    expect(onSelect).toHaveBeenCalledTimes(3)
+    // 不在这一批里的行：照常加选（它们等这一批画完）
+    act(() => root.unmount())
+    host.remove()
+    await mount(<DataList rows={fileRows([...entries, { path: 'e.csv', size: 1, table: okT(3) }])} selected={null} overviews={{}} onSelect={onSelect} multi={{ selected: new Set(), pickMode: true, running: true, rowStates, ...m }} />)
+    await click(row('e.csv'), { metaKey: true })
+    expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'e.csv', sheet: null })
+    await click(row('e.csv'))
+    expect(m.onToggle).toHaveBeenCalledTimes(2)
+    await click(row('e.csv'), { shiftKey: true })
+    expect(m.onRange).toHaveBeenCalledTimes(1)
   })
 
   it('开画后的行尾：等着（灰字）/ 转圈 / 已画（普通行，不是卡片）；没画出来 = 深一档的字 + 小感叹号、普通行、原因在 title', async () => {
