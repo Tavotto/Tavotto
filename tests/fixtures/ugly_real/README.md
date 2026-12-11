@@ -8,7 +8,7 @@
   `tests/test_ugly_real_samples.py` 核对「清单 = 表」。加样例：先加清单，再加一行。
 - 手动看一眼：`python tests/fixtures/ugly_real/generate.py /tmp/ugly`。
 - 交付前走查（`scripts/beta_walkthrough.py`，页面 `docs/ci/beta-walkthrough.md`）把这套样例拷进一个一次性项目，对着**打好的包**走一遍。
-  下表「用在哪」里的 `W1`–`W6` 是走查的步骤编号：W1 一键排版 · W2 多选数据并合并 · W3 缺包修复入口 · W4 柱状图改配色 · W5 断开订阅 · W6 60 个文件的清单滚到底。
+  下表「用在哪」里的 `W1`–`W6` 是走查的步骤编号：W1 一键排版 · W2 多选数据并合并（`data/merge_series/` 四份连续的文件，Shift 框成一段） · W3 缺包修复入口 · W4 柱状图改配色 · W5 断开订阅 · W6 60 个文件的清单滚到底。
 
 ## 样例表
 
@@ -31,6 +31,10 @@
 | `empty.csv` | 0 字节的空文件 | 数据清单里出现读不了的行；多选时夹带空文件 | W2；数据扫描（应是读不了，不抛异常） |
 | `long_column_names.csv` | 三个 120–160 字符的列名 | 长列名撑破数据清单 / 轴标题 | W2；数据扫描 |
 | `utf16_bom.csv` | UTF-16 带 BOM，中文表头 | 多选数据文件时认不出的 CSV 被略过 | 数据扫描 |
+| `merge_a.csv` | `data/merge_series/` 里四份同一台仪器的数据之一：列名都是 `时间(s)`、`强度(a.u.)`，能合成一张图；这份最好认（UTF-8） | 多选数据文件并合并作图 | W2 |
+| `merge_b.csv` | 同上，第二份（UTF-8） | 同上 | W2 |
+| `merge_c_gbk.csv` | 同上，但文件是 GBK 编码 | Shift 多选时认不出来的 CSV 被略过，合并作图少一份 | W2；数据扫描 |
+| `merge_d_units_row.csv` | 同上，但表头下面多一行单位（`s,a.u.`），界面标「没认准」 | 同上：「没认准」的行 Shift 点不上 | W2；数据扫描 |
 | `long-name-zh-script` | 脚本文件名 50+ 个字符：中文 + 空格 + 全角括号，产物也是长名 | 长文件名只显示最后一截 / 尾部被截断（应中间省略、保头保尾） | W3 之后清单的截图；渲染 |
 | `long-name-zh-data` | 同样长的中文数据文件名（`… 原始数据.csv`） | 同上 | W2、W6 清单的截图；人工看是否中间省略 |
 | `many-files-folder` | 64 个混杂文件（csv / tsv / dat / txt / 脚本，三个子文件夹，含几份难认的 CSV） | AI 图标压在很长的数据清单上；清单滚不到底 | W6；数据扫描 |

@@ -60,6 +60,10 @@ SAMPLES: tuple[Sample, ...] = (
     Sample("empty.csv", "data"),
     Sample("long_column_names.csv", "data"),
     Sample("utf16_bom.csv", "data"),
+    Sample("merge_a.csv", "data"),
+    Sample("merge_b.csv", "data"),
+    Sample("merge_c_gbk.csv", "data"),
+    Sample("merge_d_units_row.csv", "data"),
     Sample("long-name-zh-script", "names", True),
     Sample("long-name-zh-data", "names"),
     Sample("many-files-folder", "folder"),
@@ -126,6 +130,24 @@ def _utf16_bom() -> bytes:
     return ("\n".join(rows) + "\n").encode("utf-16")  # 带 BOM
 
 
+def _merge_series(run: int, *, gbk: bool = False, units_row: bool = False) -> bytes:
+    """同一台仪器的几次测量：列名相同（`时间(s)`、`强度(a.u.)`），只是文件的「难认」法不同。放在 `data/merge_series/` 里，名字连续，Shift 能框成一段。"""
+    rows = ["时间(s),强度(a.u.)"]
+    if units_row:
+        rows.append("s,a.u.")
+    rows += [f"{t},{round(10 + run * 2 + 6 * (1 - 2.718281828 ** (-t / 8)), 2)}" for t in range(0, 40, 4)]
+    return ("\n".join(rows) + "\n").encode("gbk" if gbk else "utf-8")
+
+
+#: 相对 `data/` 的路径 → 内容；`merge_series/` 里四份列名一致、能合成一张图的数据（两份好认、一份 GBK、一份第二行是单位）
+MERGE_DIR = "merge_series"
+MERGE_FILES: dict[str, bytes] = {
+    "merge_a.csv": _merge_series(0),
+    "merge_b.csv": _merge_series(1),
+    "merge_c_gbk.csv": _merge_series(2, gbk=True),
+    "merge_d_units_row.csv": _merge_series(3, units_row=True),
+}
+
 DATA_FILES: dict[str, bytes] = {
     "gbk_zh.csv": _gbk_zh(),
     "units_second_row.csv": _units_second_row(),
@@ -169,6 +191,10 @@ def build_kit(dest: Path) -> dict[str, Path]:
     for name, blob in DATA_FILES.items():
         (dest / "data" / name).write_bytes(blob)
         out[name] = dest / "data" / name
+    (dest / "data" / MERGE_DIR).mkdir(exist_ok=True)
+    for name, blob in MERGE_FILES.items():
+        (dest / "data" / MERGE_DIR / name).write_bytes(blob)
+        out[name] = dest / "data" / MERGE_DIR / name
     (dest / LONG_SCRIPT).write_text(long_script_text(), encoding="utf-8")
     out["long-name-zh-script"] = dest / LONG_SCRIPT
     (dest / LONG_DATA).write_bytes(_units_second_row())

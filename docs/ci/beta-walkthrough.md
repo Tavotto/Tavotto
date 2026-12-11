@@ -1,0 +1,81 @@
+# 交付前走查（beta walkthrough）
+
+每次把 beta 交给用户之前，**先在打好的安装包上**把维护者最近反复撞到的几条用户路径走一遍，
+每一步有机器能核的通过条件、浅 / 深两张截图。目的只有一个：自己整齐的测试图复现不了、
+真实论文数据一上就出的毛病，交付前就让它自己现形。
+
+- 脚本：`scripts/beta_walkthrough.py`（隔离、造样例、起停后端、写报告）+ `scripts/beta_walkthrough_ui.mjs`（Playwright 驱动）
+- 样例：`tests/fixtures/ugly_real/`（全部合成；每个样例对应哪条用户反馈见它的 README）
+- 它**不是**CI 门禁：不进 `.github/`，不替任何现有套件；是交付前的人工 + 机器联合清单。
+
+## 怎么跑
+
+```sh
+# 打好的 macOS 包（起包里的 sidecar，与 web/e2e 的 TAVOTTO_EXE 同一条命令行）
+python scripts/beta_walkthrough.py "/Applications/Tavotto beta.app" --out ~/walk-$(date +%m%d)
+
+# 开发时跑源码树（前端要先 `python scripts/build_frontend.py`；解释器要带 matplotlib）
+python scripts/beta_walkthrough.py --source --python .venv/bin/python --out /tmp/walk
+
+# 带 Pro 授权码，才会执行一键排版那一步（会真的向授权服务器激活，请自己决定要不要给）
+python scripts/beta_walkthrough.py <包> --license-code <授权码>
+
+# 只跑几步 / 保留隔离目录 / 看着浏览器跑
+python scripts/beta_walkthrough.py <包> --steps palette-bars,many-files --keep --headed
+```
+
+需要：`node`、`web/node_modules`（`pnpm install` 一次，里面有 `@playwright/test`）和 Playwright 的 chromium
+（`cd web && pnpm exec playwright install chromium`）。不加任何依赖。Windows 包：把 `.exe` 路径给第一个参数即可
+（假命令行写成 `.cmd`；Windows 上没有实跑过，见下面「还没做到的」）。
+
+最后一行永远是：`通过 N / 未通过 N / 未执行 N（共 6 步）`；退出码非零，除非**全部**通过。
+输出目录里有 `report.md`、每步 `<步骤>-light.png` / `<步骤>-dark.png`、`backend.log`、`driver.log`、`fake-cli-calls.log`。
+
+## 隔离（不碰任何真实用户数据）
+
+一个全新的临时目录里放：`HOME`、`TAVOTTO_CONFIG_DIR`、`TAVOTTO_DATA_DIR`（Windows 另有 `APPDATA` / `LOCALAPPDATA`），
+`XDG_*` 也指进去；环境里所有 `TAVOTTO_*` / `ANTHROPIC_*` / `OPENAI_*` / `CODEX_*` / `CLAUDE_*` 先清掉再设。
+配置里 `updates.auto_check = false`（打好的包在隔离环境里第一次启动会去查更新、联网，还弹「新版本」盖住界面——首次用 0.20 的包试跑时撞到过）。
+硬开关：`TAVOTTO_NO_TELEMETRY` / `TAVOTTO_NO_JOURNAL_SYNC` / `TAVOTTO_NO_DIAG_UPLOAD` / `TAVOTTO_NO_CONTACT` 全为 `1`。
+不调用任何真实 AI：订阅那一步用 PATH 前面的**假** `codex` / `claude` 命令行，只往日志里记自己被怎么调用，
+不联网、不改任何登录。后端以 `TAVOTTO_INSECURE_NO_AUTH=1` 起（与 e2e 同口径：走查测界面行为，会话认证有 `smoke_app.py` 强制断言）。
+不读、不写 `~/TavottoPrivateData`、`~/Library/Application Support/Tavotto` 或任何用户配置。
+运行结束隔离目录整个删除（`--keep` 保留）。
+
+## 三种结论，互不冒充
+
+| 结论 | 什么时候 |
+| --- | --- |
+| 通过 | 这一步所有判据都量到了、都成立 |
+| 未通过 | 至少一条判据量到了、不成立；`说明` 列把每条没过的写全（不是第一条不过就停） |
+| 未执行 | 这一步没法执行：缺授权码 / 缺 Pro 组件、前置条件不成立、浏览器没起来、后端没起来、没选中这一步……`说明` 写原因 |
+
+未执行不算通过：它进最后一行的计数，退出码照样非零。需要付费授权或闭源组件的步骤只认 `--license-code`，
+没给就是未执行，不会悄悄当成通过。
+
+## 六步与通过条件
+
+选择器全部集中在 `beta_walkthrough_ui.mjs` 顶部的 `SEL`。界面改版（多选后的小清单、缺包卡片等）只改那一处。
+
+| 步骤 | 做什么 | 通过条件 |
+| --- | --- | --- |
+| W1 `quick-layout` | 四张柱状图（`bars_*.py`）各运行、都放上同一张画布，点「一键排版」两次 | 排版后图两两不重叠；再点一次所有图的位置 / 大小变化 ≤ 1 px（收敛）。**要 Pro**：没给授权码 = 未执行 |
+| W2 `merge-data` | 数据页，`merge_series/` 里四份连续的文件（UTF-8 ×2、GBK、第二行是单位），点第一份、Shift 点第四份，再点「合并作图」 | 四份都被选上（不许有说明都没有就被略过的）；出现「分别作图」「合并作图」；合并后画出图（`data-candidate-image=ok`） |
+| W3 `missing-package` | 素材库里运行 `missing_pkg_invented.py`（import 一个虚构的包） | 90 s 内**检查器之外**出现一个可见的、带「包名 / 安装 / 修复 / 依赖」字样的入口；全程不点检查器 |
+| W4 `palette-bars` | 运行 `bars_value_labels_edge.py`，样式 → 画布 → 配色 → Okabe–Ito | 柱子的填充色从脚本里的四种（`#888888 #0B6BB0 #0A9444 #A51C5B`）变成 Okabe–Ito 的四种（`#E69F00 #56B4E9 #009E73 #F0E442`），原色一个不剩 |
+| W5 `ai-disconnect` | 设置 → 改图助手 → Claude（假命令行，显示「已连接」）→ 断开 → 确认 | 出现确认窗；确认后 Claude 一行不再是「已连接」；Python 侧再核假命令行的调用记录里**没有** logout（断开只许让 Tavotto 不再使用，不许动命令行自己的登录）。前置条件（假命令行被识别成已连接）不成立 = 未执行 |
+| W6 `many-files` | 把项目切到 64 个文件的文件夹，数据页，展开所有文件夹，清单滚到底 | 数据行 ≥ 50；清单能滚到底；最后一行完整落在清单可视范围内；没被左下角「用 AI 分析数据」的胶囊压住 |
+
+## 怎么读报告
+
+`report.md` 一张表：步骤 / 结论 / 说明 / 截图（浅、深）。**先看未通过的截图**：说明里写的数字对着截图看。
+未通过 ≠ 走查坏了：这几步就是为了让已知的毛病现形（例如 W2 在「没认准」的文件上 Shift 点不上、W6 的胶囊压住最后一行）。
+走查本身出问题（驱动没跑起来、后端没起来）会写在报告的「驱动备注」里，所有受影响的步骤都是未执行。
+
+## 还没做到的（诚实清单）
+
+- 一键排版（W1）要 Pro：没有授权码时只能是未执行。带授权码的整条路径（激活 → 把四张图加进同一画布 → 排版两次）**没有在真实授权上跑通过**，选择器按 e2e 与界面源码写成，第一次带码跑要留意。
+- 只在 macOS（Apple Silicon）上实跑；Windows 包、假 `.cmd` 命令行、Windows 路径没有跑过。
+- 教程纪元写死为 5（`ONBOARDING_FLOW_VERSION`）：纪元变了而这里没跟，新手引导会盖住页面，走查会在第一步就停；`src/lib/onboarding/e2eFlowVersion.test.ts` 看护的是 e2e 的那份，不是这里。
+- 浅 / 深靠浏览器的 `prefers-color-scheme` 仿真（应用「外观」缺省是「跟随系统」），不是切设置。
+- 只量事实，不判美观：截图要人看。
