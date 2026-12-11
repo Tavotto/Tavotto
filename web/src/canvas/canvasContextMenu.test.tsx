@@ -14,6 +14,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { PanelInfo } from '@/lib/api'
 import { placePanelInPage } from '@/lib/panelPlacement'
 import { useAssetStore } from '@/store/assetStore'
+import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
@@ -206,5 +207,45 @@ describe('素材落点预览', () => {
     })
     expect(document.querySelector('[data-drop-ghost]')).toBeNull()
     card.remove()
+  })
+})
+
+describe('素材拖放进画布（文件卡与由脚本生成卡同一条路）', () => {
+  const drop = async (id: string, at: { x: number; y: number }) => {
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? id : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    await act(async () => {
+      const ev = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
+      Object.defineProperty(ev, 'dataTransfer', { value: dt })
+      Object.defineProperty(ev, 'clientX', { value: mmToWorld(at.x) })
+      Object.defineProperty(ev, 'clientY', { value: mmToWorld(at.y) })
+      stage().dispatchEvent(ev)
+    })
+  }
+  const panels = () => useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel')
+
+  it('跑过的由脚本生成图：落在松手那一点', async () => {
+    const descriptor = {
+      asset_id: 'rt1', script: 's.py', entry: 's.py', stem: 'rt1', capture_source: 'savefig',
+      execution_profile: 'safe', original_artifact: null, size_mm: [40, 30], source_fingerprint: 'f',
+      can_writeback_artifact: false, can_writeback_source: false,
+    }
+    useRuntimeAssetStore.setState({ assets: [{ id: 'rt1', script: 's.py', stem: 'rt1', descriptor, size_mm: [40, 30] } as never] })
+    await drop('rt1', { x: 100, y: 80 })
+    const [p] = panels()
+    expect(p.fileId).toBe('rt1')
+    expect(p.x + p.w / 2).toBeCloseTo(100, 0)
+    expect(p.y + p.h / 2).toBeCloseTo(80, 0)
+  })
+
+  it('文件图：照旧落在松手那一点', async () => {
+    await drop('fig1', { x: 100, y: 80 })
+    const [p] = panels()
+    expect(p.fileId).toBe('fig1')
+    expect(p.x + p.w / 2).toBeCloseTo(100, 0)
   })
 })

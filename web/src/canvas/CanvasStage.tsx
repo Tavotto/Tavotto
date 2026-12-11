@@ -25,7 +25,8 @@ import { useIsolationStore, validPath } from '@/store/isolationStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { addPanelToCanvas, useWorkspaceStore } from '@/store/workspace'
+import { addFigureToCanvasAt, useWorkspaceStore } from '@/store/workspace'
+import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { acceptsScriptDrag, useCanvasScriptDrop } from './useCanvasScriptDrop'
 import { clientToMm, mmToPx, mmToViewX, mmToViewY, mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyStateAnchor } from '@/lib/emptyStateAnchor'
@@ -109,7 +110,7 @@ export function CanvasStage() {
   // 单图编辑里不开（它不是版面级菜单的主场）。一处管两种来路：在快速编辑里右键（开了当场收掉、
   // 不会提交出来），与开着菜单切进快速编辑。是收起不是藏起：藏起的话回排版时它会在旧落点上重新冒出来
   if (fastEdit && canvasMenu) setCanvasMenu(null)
-  /** 素材拖进来时的落点预览（mm，与松手后 `addPanelToCanvas` 落的是同一个框） */
+  /** 素材拖进来时的落点预览（mm，与松手后 `addFigureToCanvasAt` 落的是同一个框） */
   const ghost = useDropGhost(fastEdit)
   const dropScript = useCanvasScriptDrop()
 
@@ -332,16 +333,14 @@ export function CanvasStage() {
             return
           }
           e.preventDefault()
-          const info = useAssetStore.getState().byId[pid]
-          if (!info) return
+          // 文件卡与已运行的由脚本生成卡同一条路（`addFigureToCanvasAt`）。
           // 单图编辑里拖进来的是第二张图：落点是按这一屏（只画那一张）换算的，页面还没画出来，换成页面坐标没有意义——
           // 不带点，按常规规则摆放；放下去就切到多图排版（`startWorkspaceModeSync`）
           if (fastEdit) {
-            addPanelToCanvas(info)
+            addFigureToCanvasAt(pid)
             return
           }
-          const p = clientToMm(e.clientX, e.clientY)
-          addPanelToCanvas(info, p.x, p.y)
+          addFigureToCanvasAt(pid, clientToMm(e.clientX, e.clientY))
         }}
       >
         {/* 唯一的世界变换。`data-world-transform` 是稳定选择器：e2e 靠它量
@@ -467,9 +466,11 @@ function useDropGhost(fastEdit: boolean) {
     over: (clientX: number, clientY: number) => {
       if (fastEdit || !draggedAssetId) return
       const info = useAssetStore.getState().byId[draggedAssetId]
-      if (!info) return
+      const rt = info ? null : (useRuntimeAssetStore.getState().assets ?? []).find((a) => a.id === draggedAssetId)?.descriptor
+      const size: [number, number] | null = info ? [info.native_w_mm, info.native_h_mm] : (rt?.size_mm ?? null)
+      if (!size) return
       const at = clientToMm(clientX, clientY)
-      const next = placePanelInPage(info.native_w_mm, info.native_h_mm, useDocumentStore.getState().doc.page, at)
+      const next = placePanelInPage(size[0], size[1], useDocumentStore.getState().doc.page, at)
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next))
     },
     clear: () => setBox(null),

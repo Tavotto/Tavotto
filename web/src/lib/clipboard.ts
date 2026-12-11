@@ -1,6 +1,8 @@
 import { looksLikeSvg } from './svgImport'
 import { pasteSvgText } from '@/store/svgImportActions'
-import { remapGroupPath } from './groupTree'
+import { remapGroupPath, setGroupPath } from './groupTree'
+import { visualBounds } from '@/lib/geometry'
+import { placePanelInPage } from '@/lib/panelPlacement'
 import { create } from 'zustand'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { intakePastedImages, pastedAssetFiles } from '@/lib/canvasFileIntake'
@@ -630,8 +632,45 @@ function pasteIntoFigure(payload: ClipPayload): boolean {
   return true
 }
 
-/** 真正落盘：一条历史记录。resolved 为缺失素材的处置结果。 */
-export function materializePaste(payload: ClipPayload, resolved: MissingAsset[]): void {
+/**
+ * 「把已经在别的画布上的那张图加到当前画布」（`workspace.addFigureToLayout` / 拖放）用的落法：
+ * 克隆仍是下面这同一条路（新 id、overrides / 裁剪等改动原样带过来），只有三处不同——
+ * 落点按「新加的图」算（`placePanelInPage`：缩进页面、避开已有对象，给了 `at` 就落在那一点），
+ * 不是粘贴的「保持原坐标 / +4 mm 错开」；去掉来源画布上的组与隐藏记号（组不在这张画布上）；
+ * 历史记「添加图」，不说「已粘贴」（说话的是调用方，复用「已加入」）。
+ */
+export interface PlaceAsNewFigure {
+  at?: { x: number; y: number }
+}
+
+/**
+ * 把别的画布上的一张图作为「新加的图」复制到**当前**画布（带着那边的 overrides / 裁剪等改动，新 id；来源画布不动）。
+ * 复用粘贴的克隆路径（`materializePaste` 的 `placeAsNew`），不另写第二条克隆；一条历史，一步撤销拿掉它。
+ */
+export function copyFigureToActiveCanvas(
+  panel: PanelObject,
+  sourceCanvasId: string,
+  at?: { x: number; y: number },
+): PanelObject | null {
+  return materializePaste(
+    {
+      magic: MAGIC,
+      sourceDocId: useDocumentStore.getState().documentId,
+      sourceCanvasId,
+      objects: [panel],
+      layoutGroups: [],
+    },
+    [],
+    { at },
+  )
+}
+
+/** 真正落盘：一条历史记录。resolved 为缺失素材的处置结果。`placeAsNew` 见 `PlaceAsNewFigure`。 */
+export function materializePaste(
+  payload: ClipPayload,
+  resolved: MissingAsset[],
+  placeAsNew?: PlaceAsNewFigure,
+): PanelObject | null {
   const { doc, documentId, activeCanvasId, commit } = useDocumentStore.getState()
   const assets = useAssetStore.getState().byId
   // 「原位 +4mm 错开」只对**同一张画布**成立；跨画布粘贴保持原坐标。
@@ -688,7 +727,18 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
         }
       }
     }
-    if (sameDoc) {
+    if (placeAsNew && copy.type === 'panel') {
+      const box = placePanelInPage(
+        copy.w,
+        copy.h,
+        doc.page,
+        placeAsNew.at,
+        doc.objects.filter((o) => !o.hidden).map(visualBounds),
+      )
+      Object.assign(copy, box)
+      setGroupPath(copy, [])
+      delete copy.hidden
+    } else if (sameDoc) {
       copy.x += DUPLICATE_OFFSET_MM
       copy.y += DUPLICATE_OFFSET_MM
     } else {
@@ -702,7 +752,7 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
 
   if (!clones.length) {
     useUiStore.getState().setStatus(note('pasteNothing'), 'error')
-    return
+    return null
   }
 
   const carriedGroups = payload.layoutGroups
@@ -713,7 +763,8 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
       order: g.order.map((oid) => idMap.get(oid)).filter((x): x is string => !!x),
     }))
 
-  commit(hist('pasteObjects', { count: clones.length }), (d) => {
+  const added = placeAsNew ? (clones[0] as PanelObject) : null
+  commit(added ? hist('addPanel', { name: added.name ?? added.fileId }) : hist('pasteObjects', { count: clones.length }), (d) => {
     d.objects.push(...clones)
     if (carriedGroups.length) {
       d.layoutGroups = [...(d.layoutGroups ?? []), ...carriedGroups]
@@ -723,6 +774,7 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
   // 编辑态不退的话属性页仍指着图内元素，看不到刚粘出来的标注
   if (useUiStore.getState().elementPanelId) useUiStore.getState().setElementPanel(null)
   useSelectionStore.getState().set(clones.map((o) => o.id))
+  if (added) return added // 说话的是调用方（复用「已加入」）
   useUiStore
     .getState()
     .setStatus(
@@ -732,4 +784,5 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
       // 全部贴上是成功（✓）；有跳过的是部分结果，只陈述（ⓘ）
       skipped ? 'info' : 'done',
     )
+  return null
 }
