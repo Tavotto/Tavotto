@@ -285,7 +285,9 @@ test(
       await expect(card(page)).toHaveAttribute('data-prep-state', 'deps', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'auto_fix')
       await expect(primary(page)).toHaveCount(1)
-      await expect(card(page).locator('[data-prep-install]')).toContainText('python-docx')
+      // 标题点名「哪个脚本需要装什么」，下面一行说装到哪（UX 4：缺组件是一张卡，不再有三张）
+      await expect(card(page).locator('[data-prep-line]')).toContainText('python-docx')
+      await expect(card(page).locator('[data-prep-install]')).toContainText('管理的环境')
       // 授权前什么都没发生：没有受管环境、没有执行、宿主没动
       expect((await environment(page, a)).project.managed.exists).toBe(false)
       expect(execs(w)).toEqual([])
@@ -302,9 +304,9 @@ test(
       expect(impact.creates_environment).toBe(true)
       expect(impact.modifies_user_environment).toBe(false)
 
-      // 一次授权：点「打开并运行」（V2 PR4：报告里有 run_when_ready、这次只装进 Tavotto 自己的环境，它取代「安装」）——
+      // 一次授权：点「安装并运行」（V2 PR4：报告里有 run_when_ready、这次只装进 Tavotto 自己的环境，它取代「安装」）——
       // 授权合同（只进受管环境、只装项目声明的）就是这一次点击的范围：装好 → 按新环境重新检查 → 执行恰好一次 → 画好一张图就自动进入编辑，没有逐包弹窗
-      await expect(primary(page)).toHaveText('打开并运行')
+      await expect(primary(page)).toHaveText('安装并运行')
       await primary(page).click()
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       await expect(card(page)).toHaveCount(0)

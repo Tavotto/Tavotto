@@ -1095,13 +1095,13 @@ describe('主按钮就是后端给的那件事', () => {
     useEnvStore.setState({ env: null } as never)
   })
 
-  it('缺组件：主按钮「安装」认领 prepare_dependencies 并回显影响摘要；一行说装什么、装到哪，详情里列全', async () => {
+  it('缺组件：主按钮「安装」认领 prepare_dependencies 并回显影响摘要；标题点名装什么，一行说装到哪，详情里列全', async () => {
     await mount()
     await openWith(report(STATES.deps))
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('需要先安装所需组件')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy 等 2 个组件')
     expect(primary()?.dataset.prepPrimary).toBe('prepare_dependencies')
     expect(primary()?.textContent).toBe('安装')
-    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('numpy, pandas · 安装到 Tavotto 管理的环境')
+    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络），不会改动您自己的 Python。')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-row="installs"]')?.textContent).toContain('numpy, pandas')
     mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'preparing_environment', observation_seq: 2 }) })
@@ -3605,7 +3605,8 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
     await openWith(report(STATES.depsArm))
     expect(panel().dataset.prepState).toBe('deps')
     expect(primary()?.dataset.prepPrimary).toBe('run_when_ready')
-    expect(primary()?.textContent).toBe('打开并运行')
+    expect(primary()?.textContent).toBe('安装并运行')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy')
     await act(async () => root.unmount())
     host.remove()
     useProjectPreparationStore.getState().clear()
@@ -5065,5 +5066,44 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     expect(panel().querySelector('[data-prep-script-error-reason]')).toBeNull()
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
     expect(primary()?.textContent).toBe('交给 AI 修复')
+  })
+})
+
+describe('缺少组件卡（UX 4）：一张卡 → 安装中一行进度 + 装完自动运行的一句 + 取消', () => {
+  const installing = (intent: 'active' | 'launched') =>
+    ({
+      phase: 'preparing_environment',
+      outcome: { kind: 'running' },
+      requirements: [
+        { id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: { impact: { installs: ['umap-learn'] } } },
+      ],
+      actions: [action('cancel')],
+      intent: { id: 'i1', status: intent, reason: '', waiting_on: 'dependencies', steps: 1, max_steps: 2, expires_at: 0, attempt_id: null, transferred: false, attempts: 0 },
+    }) as Partial<PreparationReport>
+
+  it('装缺的组件时：标题「正在安装 umap-learn…」、进度条、「安装完成后将自动运行 plot.py。」、取消', async () => {
+    await mount()
+    await openWith(report(installing('active')))
+    expect(panel().dataset.prepState).toBe('preparing')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('正在安装 umap-learn…')
+    expect(panel().querySelector('[data-prep-progress]')).not.toBeNull()
+    expect(panel().querySelector('[data-prep-install-after]')?.textContent).toBe('安装完成后将自动运行 plot.py。')
+    expect(panel().querySelector('[data-prep-stop]')?.textContent).toBe('取消')
+    expect(visibleSentenceCount(panel(), 'zh-CN')).toBeLessThanOrEqual(1)
+  })
+
+  it('运行意图不在了：不说「将自动运行」（装完就停在这里）', async () => {
+    await mount()
+    await openWith(report(installing('launched')))
+    expect(panel().querySelector('[data-prep-install-after]')).toBeNull()
+  })
+
+  it('英文界面没有中文残留', async () => {
+    await i18n.changeLanguage('en-US')
+    await mount()
+    await openWith(report(installing('active')))
+    expect(panel().textContent).not.toMatch(/[一-鿿]/)
+    expect(panel().querySelector('[data-prep-install-after]')?.textContent).toBe('plot.py will run automatically once the installation finishes.')
+    expect(panel().querySelector('[data-prep-stop]')?.textContent).toBe('Cancel')
   })
 })
