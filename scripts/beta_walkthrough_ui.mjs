@@ -48,6 +48,10 @@ const SEL = {
   // 缺包修复入口：卡片（现在是准备卡的「确认包名」；另一条分支改成专门的缺包卡后加在这里）
   repairEntries: ['[data-prep-primary]', '[data-dep-repair]', '[data-missing-package-card] button'],
   repairWords: /包名|安装|修复|依赖|缺/,
+  repairConfirmOrigins: '[data-prep-primary=confirm_origins]', // 「确认包名」
+  originVerify: /核对包名/, // 确认包名窗里的按钮
+  originInstall: '[data-origin-primary=confirm]', // 核对完之后的「确认并安装」
+  prepRunWhenReady: '[data-prep-primary=run_when_ready]', // 装好之后的「打开并运行」
   prepLater: '[data-prep-later]', // 准备卡上的「稍后」
   scriptPrepStatus: '[data-script-prep-status]', // 脚本清单里那一行的「待确认包名」状态
   // 样式 / 配色
@@ -291,6 +295,48 @@ async function missingPackage(page) {
   return c.verdict(hit ? `检查器之外出现了入口「${hit.text}」（${hit.sel}），全程没点过检查器；点「稍后」后脚本清单里仍有「待确认包名」状态` : '')
 }
 
+// ---------------------------------------------------------------- W3b 缺包：完整修复（要联网）
+async function repairPackage(page) {
+  // 联网是前置条件：没网就是未执行，绝不当通过
+  try {
+    const r = await fetch('https://pypi.org/simple/humanize/', { method: 'HEAD', signal: AbortSignal.timeout(10_000) })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  } catch (e) {
+    throw new Skip(`连不上 PyPI（${short(e)}）：缺包的一键修复要联网安装，没有网络就不执行这一步`)
+  }
+  await home(page)
+  await dismissPrepCard(page)
+  const c = checks()
+  await runScriptCard(page, 'missing_pkg_repairable.py')
+  // 前置：这个包在隔离环境里确实缺——第一次运行不能直接画出图
+  let first = null
+  for (let i = 0; i < 180 && !first; i++) {
+    if (await page.locator(SEL.figureSvg).count()) first = 'rendered'
+    else if (await page.locator(SEL.repairConfirmOrigins).count()) first = 'missing'
+    else await sleep(500)
+  }
+  if (first === 'rendered') throw new Skip('前置条件不成立：脚本第一次运行就画出了图，说明隔离环境里已经有 humanize（被测应用找到了别的 Python？），不能证明修复')
+  if (!first) throw new Skip('前置条件无法确认：90 s 内既没画出图，也没出现缺包的入口')
+  // 用户看到的入口（准备卡的「确认包名」）：必须在检查器之外
+  const entry = page.locator(SEL.repairConfirmOrigins).first()
+  c.ok(await entry.evaluate((el, insp) => !el.closest(insp), SEL.inspector), '缺包入口在检查器里面')
+  await entry.click()
+  await page.getByRole('button', { name: SEL.originVerify }).click()
+  await page.locator(SEL.originInstall).waitFor({ timeout: 90_000 })
+  await page.locator(SEL.originInstall).click()
+  const ready = page.locator(SEL.prepRunWhenReady)
+  if (!c.ok(await ready.waitFor({ timeout: 240_000 }).then(() => true, () => false), '确认并安装之后 240 s 内没有走到「可以运行」（安装没完成或失败）')) return c.verdict()
+  await ready.click()
+  const drawn = await page.locator(SEL.figureSvg).first().waitFor({ timeout: 180_000 }).then(() => true, () => false)
+  c.ok(drawn, '安装完成、点「打开并运行」之后 180 s 内没有画出图')
+  if (drawn) {
+    // 图里的字是矢量路径、没有文字节点：认图内元素面板里「标题 5.6 million」那一行
+    const text = await page.evaluate(() => document.body.innerText)
+    c.ok(text.includes('5.6 million'), '图画出来了，但看不到 humanize 算出来的标题「5.6 million」（脚本没有真的用上装好的包？）')
+  }
+  return c.verdict('缺包 → 确认包名 → 核对 → 确认并安装 → 打开并运行，图里有 humanize 算出的「5.6 million」；是否装进隔离的数据目录由 Python 侧再核')
+}
+
 // ---------------------------------------------------------------- W4 柱状图改配色
 const OKABE = ['#e69f00', '#56b4e9', '#009e73', '#f0e442']
 async function paletteBars(page) {
@@ -389,6 +435,7 @@ const STEP_FUNCS = {
   'quick-layout': quickLayout,
   'merge-data': mergeData,
   'missing-package': missingPackage,
+  'repair-package': repairPackage,
   'palette-bars': paletteBars,
   'ai-disconnect': aiDisconnect,
   'many-files': manyFiles,

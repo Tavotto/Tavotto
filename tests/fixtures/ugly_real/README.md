@@ -21,6 +21,7 @@
 | `panels_abcd_inside.py` | 四个子图，(a)–(d) 标签**已经由脚本画在图内**（`ax.text`，粗体黑字） | 已画在图里的子图标签（ABCD）被改配色 / 排版时变了颜色 | 渲染；人工看图 |
 | `fonts_type3.py` | matplotlib 默认 PDF 字体类型（Type 3）+ mathtext | 导出的 PDF 里是 Type 3 字体，期刊投稿系统不收 | 渲染；导出后人工 `pdffonts` 看 |
 | `missing_pkg_invented.py` | import 一个**虚构**的包（`tavotto_ugly_labkit`），哪里都装不上 | 缺包时修复入口藏在检查器里，没打开检查器看不到 | W3；渲染（应以该包名失败） |
+| `missing_pkg_repairable.py` | import `humanize`（体积很小的纯 Python 包，PyPI 上有、内置运行时没有）：缺包后能走完整的一键修复（要联网） | 缺包时修复入口藏着 / 装完不重跑 | W3（隔离环境里确定缺；装进隔离的数据目录）；不进渲染用例 |
 | `missing_pkg_scipy.py` | import `scipy`（内置运行时带 scipy，所以只在没装 scipy 的用户解释器上才缺） | 同上；用户自己的环境里缺常见包 | 不进渲染用例（结果取决于解释器装没装 scipy：用户终端里的 Python 有 scipy 时，产品会自动改用它，脚本就能跑——走查时撞到过）；人工在没有 scipy 的解释器上看 |
 | `fails_halfway.py` | 先画好并保存第一张图，再在第二张图上 `KeyError` | 脚本跑到一半失败，产物与错误卡的关系 | 渲染（应以 `intensity` 失败） |
 | `gbk_zh.csv` | GBK 编码，中文表头 `时间(min)` | 多选数据文件时，认不出来的 CSV 被悄悄略过 | 数据扫描用例（`test_ugly_real_samples.py`）；W2 的数据清单里可见（不参与框选，看截图）；W6 的文件夹里有同内容的 `混入_` 副本 |

@@ -50,6 +50,9 @@ SAMPLES: tuple[Sample, ...] = (
     Sample("panels_abcd_inside.py", "script", True),
     Sample("fonts_type3.py", "script", True),
     Sample("missing_pkg_invented.py", "script", False, "tavotto_ugly_labkit"),
+    Sample(
+        "missing_pkg_repairable.py", "script", None
+    ),  # 缺 humanize：渲染结果取决于解释器装没装它
     Sample("missing_pkg_scipy.py", "script", None),  # 渲染结果取决于解释器装没装 scipy
     Sample("fails_halfway.py", "script", False, "intensity"),
     Sample("gbk_zh.csv", "data"),

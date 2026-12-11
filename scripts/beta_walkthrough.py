@@ -24,6 +24,7 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -51,6 +52,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("quick-layout", "W1 四张柱状图一键排版"),
     ("merge-data", "W2 多选数据文件、合并成一张图"),
     ("missing-package", "W3 缺包脚本：不开检查器就能到修复入口"),
+    ("repair-package", "W3b 缺包完整修复：确认包名 → 安装 → 重跑出图（要联网）"),
     ("palette-bars", "W4 柱状图改配色，颜色真的变了"),
     ("ai-disconnect", "W5 设置里断开 AI 订阅（假命令行）"),
     ("many-files", "W6 打开 64 个文件的文件夹，清单滚到底"),
@@ -92,7 +94,7 @@ def free_port() -> int:
 
 # ----------------------------------------------------------------------------- 找后端
 def resolve_backend(
-    app: str | None, source: bool, python: str
+    app: str | None, source: bool, python: str, source_root: str | Path | None = None
 ) -> tuple[list[str], dict[str, str], str]:
     """返回 (命令行前半段, 额外环境, 说明)。给包就起包里的 sidecar；`--source` 起 `python -m tavotto`。"""
     if source or not app:
@@ -100,8 +102,9 @@ def resolve_backend(
             raise SystemExit(
                 "要么给一个打好的包（.app / 可执行文件 / 目录），要么加 --source 跑源码树"
             )
-        env = {"PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT)])}
-        return [python, "-m", "tavotto"], env, f"源码树 {ROOT}（解释器 {python}）"
+        root = Path(source_root or ROOT).resolve()
+        env = {"PYTHONPATH": os.pathsep.join([str(root / "src"), str(root)])}
+        return [python, "-m", "tavotto"], env, f"源码树 {root}（解释器 {python}）"
     p = Path(app).expanduser()
     candidates: list[Path] = []
     if p.suffix == ".app":
@@ -121,6 +124,35 @@ def resolve_backend(
     raise SystemExit(
         f"在 {app} 里找不到可执行的后端；试过：{', '.join(str(c) for c in candidates)}"
     )
+
+
+#: PATH 里这些名字的可执行文件不带进被测应用的环境：本机自己装的 Python / Conda / pyenv 不许被产品「发现」（W3 要缺包是确定的）
+_HIDE_EXE = re.compile(
+    r"^(python[\d.]*|pythonw[\d.]*|pip[\d.]*|conda|mamba|micromamba|pyenv|pipx|uv|uvx|poetry|ipython[\d.]*|py|virtualenv)(\.exe|\.bat|\.cmd)?$",
+    re.I,
+)
+
+
+def build_clean_path(directory: Path, fake_bin: Path, base_path: str) -> str:
+    """把 PATH 里除 Python 家族之外的可执行文件各做一个软链放进 `directory`，返回「假命令行目录 + 这个目录」。
+    产品靠 PATH、登录 shell、HOME 下的 pyenv / Conda 找本机的 Python：HOME 已隔离，登录 shell 在 `Backend` 里用不可执行的 `SHELL` 关掉，这里管 PATH。"""
+    directory.mkdir(parents=True, exist_ok=True)
+    seen: set[str] = set()
+    for d in base_path.split(os.pathsep):
+        try:
+            names = os.listdir(d) if d else []
+        except OSError:
+            continue
+        for name in names:
+            if name in seen or _HIDE_EXE.match(name):
+                continue
+            src = os.path.join(d, name)
+            if not os.path.isfile(src) or not os.access(src, os.X_OK):
+                continue
+            seen.add(name)
+            with contextlib.suppress(OSError):
+                os.symlink(src, directory / name)
+    return os.pathsep.join([str(fake_bin), str(directory)])
 
 
 # ----------------------------------------------------------------------------- 假命令行
@@ -201,7 +233,9 @@ class Backend:
             TAVOTTO_INSECURE_NO_AUTH="1",
             NO_PROXY=f"{LOOPBACK},localhost",
             PYTHONIOENCODING="utf-8",
-            PATH=os.pathsep.join([str(fake_bin), env.get("PATH", "")]),
+            PATH=build_clean_path(work / "clean-bin", fake_bin, env.get("PATH", "")),
+            # 不给登录 shell：用户在终端里敲 python3 得到的那个不许被产品问出来（`userenvs._login_shell` 认不了不可执行的路径）
+            SHELL=str(work / "no-such-shell"),
             **HARD_OFF,
         )
         for k, v in extra_env.items():
@@ -326,13 +360,23 @@ def fake_cli_calls(log: Path) -> list[str]:
         return []
 
 
-def post_check(results: list[StepResult], calls: list[str]) -> None:
+def post_check(results: list[StepResult], calls: list[str], work: Path | None = None) -> None:
     """驱动自己说「通过」之后，由本进程再核一件驱动看不到的事：断开订阅**不许**调用命令行的 logout / auth。"""
     bad = [c for c in calls if any(w in c.split() for w in ("logout", "signout"))]
     for r in results:
         if r.id == "ai-disconnect" and r.status == PASS and bad:
             r.status = FAIL
             r.detail = f"界面说断开了，但假命令行被调用了：{bad}（断开只许让 Tavotto 不再使用，不许动命令行自己的登录）"
+        if r.id == "repair-package" and r.status == PASS and work is not None:
+            if not _installed_under(Path(work) / "data", "humanize"):
+                r.status = FAIL
+                r.detail = (
+                    "界面说装好了、图也出了，但隔离的数据目录里找不到 humanize（装到别处去了？）"
+                )
+
+
+def _installed_under(root: Path, name: str) -> bool:
+    return any((p / "__init__.py").is_file() for p in root.rglob(name) if p.is_dir())
 
 
 def write_report(out: Path, results: list[StepResult], meta: dict) -> str:
@@ -380,6 +424,11 @@ def main(argv: list[str] | None = None) -> int:
         "--python", default=sys.executable, help="--source 时后端用的解释器（要带 matplotlib）"
     )
     ap.add_argument(
+        "--source-root",
+        default=None,
+        help="--source 时的源码树根（缺省是本脚本所在的检出；对别的分支跑就指它，那棵树的前端要已构建 web/dist）",
+    )
+    ap.add_argument(
         "--out", default=None, help="报告与截图的输出目录（缺省 ./beta-walkthrough-<时间>）"
     )
     ap.add_argument(
@@ -401,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     unknown = [s for s in args.steps.split(",") if s and s not in STEP_IDS]
     if unknown:
         ap.error(f"不认识的步骤：{unknown}；可选 {list(STEP_IDS)}")
-    cmd, extra_env, target = resolve_backend(args.app, args.source, args.python)
+    cmd, extra_env, target = resolve_backend(args.app, args.source, args.python, args.source_root)
 
     out = Path(args.out or f"beta-walkthrough-{time.strftime('%Y%m%d-%H%M%S')}").resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -473,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copyfile(calls_log, out / "fake-cli-calls.log")
         calls = fake_cli_calls(calls_log)
         ordered = [results[s] for s in STEP_IDS]
-        post_check(ordered, calls)
+        post_check(ordered, calls, work)
         meta["driver_note"] = driver_note
         summary = write_report(out, ordered, meta)
         if args.keep:

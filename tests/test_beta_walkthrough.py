@@ -104,3 +104,28 @@ def test_backend_environment_is_isolated(tmp_path, monkeypatch):
     cfg = json.loads((work / "config" / "config.json").read_text(encoding="utf-8"))
     assert cfg["updates"]["auto_check"] is False  # 不许自己去查更新（联网，还会弹窗盖住界面）
     b._log.close()
+
+
+def test_clean_path_hides_python_but_keeps_other_tools(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    for name in ("python3", "python3.12", "pip", "conda", "pyenv", "ls-like", "git"):
+        f = src / name
+        f.write_text("#!/bin/sh\n")
+        f.chmod(0o755)
+    clean = tmp_path / "clean"
+    got = bw.build_clean_path(clean, tmp_path / "fake", str(src))
+    assert got.split(bw.os.pathsep) == [str(tmp_path / "fake"), str(clean)]
+    assert sorted(p.name for p in clean.iterdir()) == ["git", "ls-like"]
+
+
+def test_repair_step_passes_only_if_the_package_landed_in_the_isolated_data_dir(tmp_path):
+    r = [bw.StepResult("repair-package", "修复", bw.PASS, "图出了")]
+    bw.post_check(r, [], tmp_path)
+    assert r[0].status == bw.FAIL
+    pkg = tmp_path / "data" / "venv" / "site-packages" / "humanize"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    r = [bw.StepResult("repair-package", "修复", bw.PASS, "图出了")]
+    bw.post_check(r, [], tmp_path)
+    assert r[0].status == bw.PASS
