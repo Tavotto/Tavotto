@@ -1131,9 +1131,6 @@
     "relinkNone": "No figures were relinked; figures with missing assets are unchanged",
     "relinked_one": "Relinked {{count}} asset. {{undo}} to undo.",
     "relinked_other": "Relinked {{count}} assets ({{undo}} to undo)",
-    "renderDone": "Rendered {{name}}",
-    "renderFailed": "Couldn’t render {{name}}",
-    "renderFailedWithError": "Couldn’t render {{name}}. {{error}}",
     "scriptChanged_one": "Script changed. {{count}} figure re-rendered.",
     "scriptChanged_other": "Script changed. {{count}} figures re-rendered.",
     "sourceLinked_one": "Source script found ({{count}} figure)",
@@ -1367,6 +1364,14 @@
     "shortcutHelpOpen": "Open",
     "pageBoundsOpen": "Open Canvas tab",
     "quick_layout": "Drag the gaps between figures to change how much room each gets"
+  },
+  "renderFailure": {
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "titleMany_one": "{{count}} figure couldn’t be rendered",
+    "titleMany_other": "{{count}} figures couldn’t be rendered",
+    "titleOne": "Couldn’t render",
+    "viewDetails": "View details"
   },
   "prep": {
     "aria": "Prepare {{script}}",

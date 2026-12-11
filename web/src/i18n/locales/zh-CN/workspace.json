@@ -1075,9 +1075,6 @@
     "redone": "重做：{{label}}",
     "relinkNone": "未重链接任何图；缺失素材的图保持原样",
     "relinked_other": "已重新链接 {{count}} 个素材（{{undo}} 可撤销）",
-    "renderDone": "渲染完成：{{name}}",
-    "renderFailed": "无法渲染 {{name}}",
-    "renderFailedWithError": "无法渲染 {{name}}。{{error}}",
     "scriptChanged_other": "脚本已更新，{{count}} 张图已重新渲染",
     "sourceLinked_other": "已找到源脚本（{{count}} 张）",
     "sourceLostEditing": "你可能移动了该图脚本，需要重新关联。",
@@ -1298,6 +1295,12 @@
     "shortcutHelpOpen": "打开",
     "pageBoundsOpen": "打开画布页",
     "quick_layout": "拖动图之间的空隙，可以调整各图占的比例"
+  },
+  "renderFailure": {
+    "more_other": "还有 {{count}} 项",
+    "titleMany_other": "{{count}} 张图无法渲染",
+    "titleOne": "无法渲染",
+    "viewDetails": "查看详情"
   },
   "prep": {
     "aria": "准备 {{script}}",

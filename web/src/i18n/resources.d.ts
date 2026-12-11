@@ -9800,6 +9800,12 @@ export default interface Resources {
       },
       "whyNotEditable": "为什么不能编辑？"
     },
+    "renderFailure": {
+      "more_other": "还有 {{count}} 项",
+      "titleMany_other": "{{count}} 张图无法渲染",
+      "titleOne": "无法渲染",
+      "viewDetails": "查看详情"
+    },
     "renderProgress": {
       "elapsed": "{{message}} · 已用时 {{seconds}} 秒",
       "preparing": "正在准备图表…",
@@ -10149,9 +10155,6 @@ export default interface Resources {
       "redone": "重做：{{label}}",
       "relinkNone": "未重链接任何图；缺失素材的图保持原样",
       "relinked_other": "已重新链接 {{count}} 个素材（{{undo}} 可撤销）",
-      "renderDone": "渲染完成：{{name}}",
-      "renderFailed": "无法渲染 {{name}}",
-      "renderFailedWithError": "无法渲染 {{name}}。{{error}}",
       "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
       "rotatePanelUnsupported": "图只能按 90° 旋转",
       "scriptChanged_other": "脚本已更新，{{count}} 张图已重新渲染",

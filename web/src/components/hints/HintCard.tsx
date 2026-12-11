@@ -16,7 +16,7 @@ import { useEffectiveTheme } from '@/lib/theme'
 import { ALT, MOD, cn } from '@/lib/utils'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { fitStage } from '@/store/zoomToSelection'
-import { useFeedbackCornerBusy } from '@/store/feedbackCorner'
+import { useFailureCardShowing, useFeedbackCornerBusy } from '@/store/feedbackCorner'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useUiStore } from '@/store/uiStore'
 import { usePrepCardClearance } from '../FeedbackCorner'
@@ -42,7 +42,7 @@ const ACTIONS: Partial<Record<CardHintKind, { label: string; run: () => void }>>
  * 非模态、不抢焦点、不占布局；与通知轨上的一句话提示共用 `useHintStore.current` 一个槽位。
  * 位置与宽度同反馈卡（`FeedbackCorner`）：属性栏开着时它压在属性栏底部，不盖用户正在摆弄的画布
  * （放画布左下角试过：窄窗口里一张 320 宽的卡盖住半张图，还和底部居中的通知轨抢位置）。
- * 反馈卡在场时让位（不画、不收起）；与准备引导卡相交时按反馈卡同一套避让；属性栏收起、卡落在画布上时抬到通知轨之上。
+ * 反馈卡与图渲染失败卡在场时让位（不画、不收起）；与准备引导卡相交时按反馈卡同一套避让；属性栏收起、卡落在画布上时抬到通知轨之上。
  * 读屏的那一句由通知轨的活动区播（它按 `current` 取文案），这里不再加 aria-live，免得播两遍。
  * × = 这条别再提；到时自己收起 / 场景变了被收起 = 下次还可以再出一次（`hints.ts` 记账）。
  * 有模态对话框开着时不画（与轨上的提示同一条规则），关掉对话框后回来。
@@ -53,7 +53,10 @@ export function HintCard() {
   const token = useHintStore((s) => s.token)
   const overModal = useDialogLayerStore((s) => s.open > 0)
   // 反馈卡（意外错误 / 上次没正常退出）占着这个角：让位
-  const cornerBusy = useFeedbackCornerBusy()
+  // 图渲染失败卡同在这个角：它在场时也让位（反馈卡 > 失败卡 > 动画卡）
+  const feedbackBusy = useFeedbackCornerBusy()
+  const failureBusy = useFailureCardShowing()
+  const cornerBusy = feedbackBusy || failureBusy
   // 属性栏收起时卡落在画布上：通知轨有东西就抬到它上面，别盖住通知上的按钮
   const railTop = useNoticeRailStore((s) => s.top)
   const rightOpen = useUiStore((s) => s.rightOpen)
