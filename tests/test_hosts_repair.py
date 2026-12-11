@@ -327,6 +327,26 @@ def test_a_hand_made_reconnect_ends_the_unfinished_repair(claude, app):
     assert claude.entry() is None
 
 
+def test_an_unfinished_repair_stays_with_its_own_claude_config(claude, app, home, monkeypatch):
+    """`CLAUDE_CONFIG_DIR` 换到另一份配置：不把那一份的授权写过来，也不弄丢它的记录。"""
+    app.move("B")
+    claude.broken = True
+    H.sync()
+    claude.broken = False
+    other = home / "other"
+    other.mkdir()
+    first, claude.file = claude.file, other / ".claude.json"
+    claude.put(None)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(other))
+    H.sync()
+    assert claude.entry() is None
+    assert H.disconnect("claude-code")["ok"]
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    claude.file = first
+    H.sync()
+    assert claude.entry()["env"] == {H.ROOTS_ENV: "/p"}
+
+
 def test_claude_code_is_left_alone_when_the_old_entry_cannot_be_saved(claude, app, monkeypatch):
     app.move("B")
     before = claude.entry()
