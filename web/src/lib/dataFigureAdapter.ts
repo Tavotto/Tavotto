@@ -57,7 +57,7 @@ export interface ColumnRoles {
   group: string | null
   /** 有序横轴的依据码（后端 `x_basis`）；没有 = null */
   xBasis?: string | null
-  /** 平面场图：真 = 右栏多一行「颜色」（`color` 是那一列、`options.color` 是可选的数值列）；不是场图 = 没有 */
+  /** 平面分布图：真 = 右栏多一行「颜色」（`color` 是那一列、`options.color` 是可选的数值列）；不是场图 = 没有 */
   field?: boolean
   color?: string | null
   /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */

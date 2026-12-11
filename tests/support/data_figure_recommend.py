@@ -151,8 +151,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_units": ("coded", "trend", "逐个体连线（需确认个体编号）"),
     "scatter_fit": ("coded", "relationship", "散点 + 描述性拟合线"),
     "scatter": ("coded", "relationship", "散点"),
-    # 平面场图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
-    "field_map": ("coded", "relationship", "平面场图（两个位置坐标 + 颜色量）"),
+    # 平面分布图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
+    "field_map": ("coded", "relationship", "平面分布图（两个位置坐标 + 颜色量）"),
     "hist": ("coded", "distribution", "直方图"),
     "ecdf": ("coded", "distribution", "经验累积分布"),
     "density": ("coded", "distribution", "核密度"),
@@ -576,7 +576,7 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
         for c in cands.items
         if c.recipe.err
         or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
-        or c.recipe.color  # 平面场图的颜色列也是规则按列名配出来的，同理
+        or c.recipe.color  # 平面分布图的颜色列也是规则按列名配出来的，同理
     }
     for method, (status, _fam, _t) in METHODS.items():
         if status not in ("coded", "legal_uncoded"):

@@ -988,7 +988,7 @@ class Checker:
 
     def suggest(self, plot: dict) -> None:
         """模型在 `finish` 里给的默认画法 → 按**这次通过检查的输出表**核一遍，留下合法的（`cand.extras["suggested"]`）。
-        `y`：数值列，去重、至多 `SUGGEST_MAX_Y` 个；`x` / `group`：表里的列、不与 `y` 相同、彼此不同；`color`（平面场图的数值量）：数值列、与 `x`（也得是数值列）/ `y`（只有一列）都不同。`y` 一个都不合法 = 整份不收
+        `y`：数值列，去重、至多 `SUGGEST_MAX_Y` 个；`x` / `group`：表里的列、不与 `y` 相同、彼此不同；`color`（平面分布图的数值量）：数值列、与 `x`（也得是数值列）/ `y`（只有一列）都不同。`y` 一个都不合法 = 整份不收
         （没有纵轴的建议没法用）。只是之后出图的默认值，用户能改；不改变检查结论，也不进任务历史。"""
         cand = self.cand
         cand.extras.pop("suggested", None)
@@ -1018,7 +1018,7 @@ class Checker:
         g = plot.get("group")
         if isinstance(g, str) and g in columns and g not in ys and g != out.get("x"):
             out["group"] = g
-        # 平面场图（`finish(plot.color)`）：`x` / `y` 是两个位置坐标、`color` 是每个位置的量。三列都得是输出表里不同的数值列、`y` 只有一列；
+        # 平面分布图（`finish(plot.color)`）：`x` / `y` 是两个位置坐标、`color` 是每个位置的量。三列都得是输出表里不同的数值列、`y` 只有一列；
         # 缺一个、同列或不是数值列就整项丢掉（`x` / `y` 的建议照旧；没有 `color` 的建议不受影响）
         c = plot.get("color")
         x_col = out.get("x")
@@ -1372,7 +1372,7 @@ def candidate_script_dir(sid: str, project: str | Path, expected_sha: str) -> Pa
 
 def candidate_roles(sid: str) -> dict:
     """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "x_kind"?: "ordered" | "measure", "group"?: 列, "color"?: 列}`（列名都在 `out.csv` 的表头里，已核过；`color` 只在
-    平面场图——`x` / `y` 是两个位置坐标、`color` 是每个位置的量——时有）；没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""
+    平面分布图——`x` / `y` 是两个位置坐标、`color` 是每个位置的量——时有）；没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""
     try:
         _cdir, meta = _load_meta(sid)
     except PrepareError:

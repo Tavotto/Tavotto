@@ -1,4 +1,4 @@
-"""平面场图（`relationship` 一族的 `field_map` 画法，ADR 0178 修订 2026-12-11）。
+"""平面分布图（`relationship` 一族的 `field_map` 画法，ADR 0178 修订 2026-12-11）。
 
 判据的主语：
 * 「画的就是这份数据」量的是**真 safe worker 里跑出来的 manifest 数据指纹**，与父进程用同一批函数算出的期望值逐项相等
@@ -23,7 +23,7 @@ from tavotto.engine import (
     ai_data_recipe as R,
     ai_data_template as T,
 )
-from test_ai_data_template import needs_worker, run_in_worker
+from test_ai_data_template import WORKER_PY, needs_worker, run_in_worker
 
 
 # --------------------------------------------------------------------------- 合成数据
@@ -437,3 +437,105 @@ def test_the_unplotted_rows_include_rows_missing_the_color(folder):
     values = adf.inspect_data_source(path, None)
     rows = P.unplotted_rows(values, field_recipe("miss.csv", color="h_A"))
     assert len(rows) == 1 and rows[0]["reason"] == "y_missing"
+
+
+# --------------------------------------------------------------------------- 单位 Å（2026-12-11 第二轮）
+@pytest.mark.parametrize(
+    ("x", "y", "c", "want"),
+    [
+        ("x_A", "y_A", "h_A", ("x (Å)", "y (Å)", "h (Å)")),
+        ("x_A", "y_A", "h_rel_mean_A", ("x (Å)", "y (Å)", "h_rel_mean (Å)")),
+        ("x_A", "y_A", "Height_A", ("x (Å)", "y (Å)", "Height (Å)")),
+        ("x_A", "y_A", "roughness_A", ("x (Å)", "y (Å)", "roughness (Å)")),
+        # 主名像电流 / 不认识：颜色列保持既有写法（不猜；既有规则把 `_A` 读成安培），坐标仍是 Å
+        ("x_A", "y_A", "I_A", ("x (Å)", "y (Å)", "I (A)")),
+        ("x_A", "y_A", "current_A", ("x (Å)", "y (Å)", "current (A)")),
+        ("x_A", "y_A", "foo_A", ("x (Å)", "y (Å)", "foo (A)")),
+        # 坐标不是 Å：颜色列不按 Å 写
+        ("x_nm", "y_nm", "h_A", ("x (nm)", "y (nm)", "h_A")),
+        # 颜色列不是 `_A` 后缀：既有规则
+        ("x_A", "y_A", "temp_K", ("x (Å)", "y (Å)", "temp (K)")),
+    ],
+)
+def test_angstrom_labels_for_the_field_map(x, y, c, want):
+    assert R.field_labels(x, y, c) == want
+
+
+def test_the_field_script_and_the_color_histogram_write_angstrom(folder, profile):
+    (entry,) = [t for t in profile.tables if t.path == "hex.csv"]
+    script = T.render_recipe_script(
+        entry, field_recipe("hex.csv", color="h_rel_mean_A"), data_rel="hex.csv", stem="f"
+    ).script
+    assert "XLABEL = 'x (Å)'" in script and "CLABEL = 'h_rel_mean (Å)'" in script
+    values = adf.inspect_data_source(folder / "hex.csv", None)
+    res = R.default_candidates(profile, table="hex.csv", confirmed=R.Confirmed(), values=values)
+    hist = res.items[1]
+    hs = T.render_recipe_script(entry, hist.recipe, data_rel="hex.csv", stem="h").script
+    assert "XLABEL = 'h (Å)'" in hs
+
+
+def test_other_tables_keep_the_existing_unit_rules_for_a_histogram(folder, profile):
+    # 没有成对的 `_A` 位置坐标：`h_A` 的直方图标题仍按既有规则（不拆单位）
+    (entry,) = [t for t in profile.tables if t.path == "two.csv"]
+    assert R.field_value_label("x_A", entry.summary) == adf.axis_label("x_A", entry.summary)
+
+
+@needs_worker
+def test_the_font_has_the_angstrom_glyph_and_the_worker_reports_no_warning(
+    folder, profile, tmp_path
+):
+    (entry,) = [t for t in profile.tables if t.path == "hex.csv"]
+    values = adf.inspect_data_source(folder / "hex.csv", None)
+    rec = field_recipe("hex.csv", color="h_rel_mean_A")
+    work = tmp_path / "w"
+    work.mkdir()
+    (work / "hex.csv").write_bytes((folder / "hex.csv").read_bytes())
+    rendered = T.render_recipe_script(entry, rec, data_rel="hex.csv", stem="fig")
+    man = run_in_worker(work, rendered, "fig")
+    assert not man.get("warnings")
+    assert values.rows
+    # Å（U+00C5）在 Latin-1 里：脚本实际选中的字体必须有这个字形
+    import subprocess
+    import sys
+
+    code = (
+        "import matplotlib; matplotlib.use('Agg'); import fig, matplotlib.font_manager as fm;"
+        "import matplotlib.pyplot as plt; fig.main();"
+        "from matplotlib.ft2font import FT2Font;"
+        "f=plt.gcf() if plt.get_fignums() else None;"
+        "name=matplotlib.rcParams['font.family'];"
+        "path=fm.findfont(fm.FontProperties(family=name));"
+        "print(FT2Font(path).get_char_index(0xC5))"
+    )
+    out = subprocess.run(
+        [WORKER_PY or sys.executable, "-c", code],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0, out.stderr[-400:]
+    assert int(out.stdout.strip().splitlines()[-1]) > 0
+
+
+# --------------------------------------------------------------------------- 尊重用户的明确选择（2026-12-11 第二轮）
+def test_a_user_pick_of_coordinate_vs_height_stays_a_scatter(folder, profile):
+    """右栏里用户亲手选的横轴 / 纵轴（`answers.axes = user`）：按用户选的画，不改成平面分布图。"""
+    _conf, picks = P.confirmed_from({"x": "x_A", "y": "h_A", "axes": "user"})
+    assert picks["axes"] == "user"
+    assert "field_map" not in codes_of(folder, profile, "hex.csv", picks)
+
+
+def test_the_same_pick_without_the_user_mark_is_still_rewritten(folder, profile):
+    """模型建议 / 前端自动套用的（没有 `axes`）照旧改写；`parse_answers` 只认 `user`。"""
+    _conf, picks = P.confirmed_from({"x": "x_A", "y": "h_A"})
+    assert codes_of(folder, profile, "hex.csv", picks)[0] == "field_map"
+    assert P.parse_answers({"x": "x_A", "axes": "model"}) == {"x": "x_A"}
+    assert P.parse_answers({"x": "x_A", "axes": "user"}) == {"x": "x_A", "axes": "user"}
+
+
+def test_the_prepare_suggestion_path_does_not_carry_the_user_mark(folder):
+    """finish(plot) 的建议经 `merge_suggested` 进 answers：不带 `axes`，所以会被改写成平面分布图。"""
+    s = summary_of(folder)
+    sug = P.merge_suggested({}, P.suggested_answers(s, {"x": "x_A", "y": ["h_A"]}))
+    assert "axes" not in sug

@@ -656,8 +656,8 @@ export default interface Resources {
           "why": "不分箱地比较各组的整体分布。"
         },
         "field_map": {
-          "title": "平面场图",
-          "why": "每个位置按数值着色，直接看出这个量在平面上怎样分布。"
+          "title": "平面分布图",
+          "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
         "hist": {
           "title": "直方图",
@@ -5210,7 +5210,7 @@ export default interface Resources {
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
-      "field_not_planar": "平面场图需要两个坐标各有变化，且几乎每个位置只有一行；这份数据铺不成平面，没有画。",
+      "field_not_planar": "平面分布图需要两个坐标均有变化，且几乎每个位置仅对应一行数据；当前数据不满足条件，因此未绘制。",
       "figure_name_exhausted": "同名的图太多了，没能给新图找到可用的名字。",
       "figure_snapshot_unavailable": "项目包引用的 Figure 配对或原件无法核验，未生成项目包。请恢复缺失资源或重新生成这张图。",
       "file_locked": "文件被其他程序占用，请关闭正在打开它的程序后重试。",

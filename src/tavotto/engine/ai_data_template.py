@@ -641,7 +641,7 @@ def relationship_pairs(d, p, g):
     return d["pairs"].get((p, g), ([], []))
 
 
-# ---- 平面场图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
+# ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
 def field_data(header, rows, x, y, c):
     """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
     xi, yi, ci = header.index(x), header.index(y), header.index(c)
@@ -2120,7 +2120,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             raise TemplateError("template_mark_unsupported", layer.mark)
     if recipe_mod.is_field_recipe(
         recipe
-    ):  # 平面场图：一层、有颜色列、不分组 / 分面、线性直角坐标（`validate_recipe` 同一口径）
+    ):  # 平面分布图：一层、有颜色列、不分组 / 分面、线性直角坐标（`validate_recipe` 同一口径）
         if (
             len(recipe.layers) != 1
             or recipe.color is None
@@ -2956,7 +2956,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
 
 
 # --------------------------------------------------------------------------- relationship
-#: 平面场图的数据层点数超过这个数就栅格化（几千个矢量小圆点会让 PDF / SVG 变成几 MB）；栅格化的分辨率
+#: 平面分布图的数据层点数超过这个数就栅格化（几千个矢量小圆点会让 PDF / SVG 变成几 MB）；栅格化的分辨率
 FIELD_RASTER_ABOVE = 2000
 FIELD_RASTER_DPI = 300
 FIELD_SEQUENTIAL_CMAP = "viridis"
@@ -2964,21 +2964,22 @@ FIELD_DIVERGING_CMAP = "RdBu_r"
 
 
 def _render_field(entry, recipe, data_rel, stem, style) -> str:
-    """平面场图：两个坐标是位置、颜色表示数值，带色条。**不插值、不平滑**：完整的规则网格画 `pcolormesh`（每格一个值），
+    """平面分布图：两个坐标是位置、颜色表示数值，带色条。**不插值、不平滑**：完整的规则网格画 `pcolormesh`（每格一个值），
     交错的晶格 / 缺格点画按点距定大小的散点（`fit_field_markers`）；高度类有正有负的量用以 0 为中心的发散色图，否则用感知均匀的顺序色图。"""
     is_xlsx = _is_xlsx(entry)
     x, y, c = recipe.x, recipe.y[0], recipe.color
-    L = _header(entry, recipe, data_rel, "平面场图", is_xlsx)
+    L = _header(entry, recipe, data_rel, "平面分布图", is_xlsx)
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
     tag = _layer_tags(recipe)[0]
+    labels = recipe_mod.field_labels(x, y, c, entry.summary)
     L += [
         f"X = {x!r}",
         f"Y = {y!r}",
         f"COLOR = {c!r}",
-        f"XLABEL = {adf.axis_label(x, entry.summary)!r}",
-        f"YLABEL = {adf.axis_label(y, entry.summary)!r}",
-        f"CLABEL = {adf.axis_label(c, entry.summary)!r}",
+        f"XLABEL = {labels[0]!r}",
+        f"YLABEL = {labels[1]!r}",
+        f"CLABEL = {labels[2]!r}",
         f"EQUAL_AXES = {recipe_mod.field_equal_axes(x, y)!r}",
         f"RASTER_ABOVE = {FIELD_RASTER_ABOVE!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
@@ -3119,7 +3120,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"XLABEL = {recipe_mod.field_value_label(recipe.y[0], entry.summary)!r}",
         f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
@@ -3691,7 +3692,7 @@ def _expected_comparison(values, recipe) -> list[dict]:
 
 
 def _expected_field(values, recipe) -> list[dict]:
-    """平面场图画出来的数据：规则网格 = 色阵（纵 × 横，原值）；否则散点的位置（N × 2）与颜色值（N）。与脚本调用同一批函数。"""
+    """平面分布图画出来的数据：规则网格 = 色阵（纵 × 横，原值）；否则散点的位置（N × 2）与颜色值（N）。与脚本调用同一批函数。"""
     d = field_data(values.columns, values.rows, recipe.x, recipe.y[0], recipe.color)
     xs, ys, cs = d["xs"], d["ys"], d["cs"]
     lab = make_label(_layer_tags(recipe)[0])

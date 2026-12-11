@@ -1,5 +1,5 @@
 /**
- * 平面场图（`field_map`，ADR 0178 修订 2026-12-11）的前端：
+ * 平面分布图（`field_map`，ADR 0178 修订 2026-12-11）的前端：
  * ① 右栏多一行「颜色」（`data-data-role="color"`），只在响应的 `roles.field` 为真时出现；别的图类不出现，也不改原有的横轴 / 纵轴 / 分组三行；
  * ② 场图的纵轴只有一列：即使下拉里有好几列数值列，也是单选下拉（不是趋势图那种多选）；
  * ③ 改颜色 = 带着 `answers.color` 重新出候选；响应的 `roles.color` 落进右栏；
@@ -105,6 +105,21 @@ describe('右栏「颜色」一行', () => {
     expect(propose.mock.calls[0]![0].answers).toMatchObject({ color: 'h_rel_mean_A' })
     expect(useDataFigureStore.getState().roles?.color).toBe('h_rel_mean_A')
     expect(one('[data-data-role="color"] [role=combobox]').textContent).toBe('h_rel_mean_A')
+  })
+})
+
+describe('用户亲手选的横轴 / 纵轴', () => {
+  it('改横轴或纵轴带 answers.axes = user（后端据此不改写成平面分布图）；改颜色不带', async () => {
+    seed(rolesFromResponse(resp(fieldRoles())))
+    propose.mockResolvedValue(resp(fieldRoles()))
+    await mount(<DataPanel />)
+    await act(async () => useDataFigureStore.getState().setRole('y', 'h_A'))
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toMatchObject({ y: 'h_A', axes: 'user' })
+    useDataFigureStore.setState({ answers: {} })
+    await act(async () => useDataFigureStore.getState().setRole('color', 'h_rel_mean_A'))
+    await flush()
+    expect(propose.mock.calls[1]![0].answers).not.toHaveProperty('axes')
   })
 })
 

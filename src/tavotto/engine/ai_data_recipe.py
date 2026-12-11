@@ -174,7 +174,7 @@ MARK_RULES: dict[str, MarkRule] = {
     "field_map": MarkRule(
         "none",
         True,
-        "平面场图：两个坐标是位置（空间坐标、二维参数扫描）、每个位置一个数值，用颜色表示数值并带色条；不插值、不平滑，坐标轴同单位时等比例。"
+        "平面分布图：两个坐标是位置（空间坐标、二维参数扫描）、每个位置一个数值，用颜色表示数值并带色条；不插值、不平滑，坐标轴同单位时等比例。"
         "空间坐标对高度（或别的量）不画散点加拟合线。",
     ),
     "dot_matrix": MarkRule(
@@ -227,7 +227,7 @@ REJECTIONS: dict[str, str] = {
     "group_limit_exceeded": f"颜色分组最多 {MAX_GROUP_LEVELS} 组。",
     "group_keep_invalid": f"只画分组列的几个水平没给对：必须是分组列里真有的水平、1–{adf.MAX_KEEP_LEVELS} 个、互不相同，且该列在这份配方里做分组或类别横轴。",
     "coord_not_allowed": "极坐标只用于沿角度或方位的剖面；其它问题一律用直角坐标。",
-    "field_not_planar": "平面场图要求两个坐标各自至少有 2 个取值，且几乎每个位置（横纵坐标的组合）只有一行；同一位置有多行时颜色会互相盖住，不画。",
+    "field_not_planar": "平面分布图要求两个坐标各自至少有 2 个取值，且几乎每个位置（横纵坐标的组合）只有一行；同一位置有多行时颜色会互相盖住，不画。",
     "x_single_valued": "横轴只有一个取值（整列相同，或横纵都有值的那些行里只有一个）时，点全落在一条竖线上；关系图画出来的点至少要有 2 个不同的横坐标。",
     "x_not_usable": "点名的横轴没有被采用：编号列（每行一个编号）和取值全相同的列都不能当横轴。",
     # 排序 / 备选
@@ -779,7 +779,7 @@ class FigureRecipe:
     #: 脚本（读表后 `apply_group_keep`，脚本里是 `KEEP_COLUMN` / `KEEP` 字面量）→ 期望指纹 → 没画的行（`group_not_selected`）。空 = 与从前逐字相同；规则永远不写它。
     keep_column: str | None = None
     keep_levels: tuple[str, ...] = ()
-    #: 平面场图（`field_map`）里用颜色表示的数值列：`x` / `y[0]` 是两个坐标，`color` 是每个位置的量。只有 `field_map` 配方有它，别的配方不许带
+    #: 平面分布图（`field_map`）里用颜色表示的数值列：`x` / `y[0]` 是两个坐标，`color` 是每个位置的量。只有 `field_map` 配方有它，别的配方不许带
     #: （`validate_recipe` 判 `roles_invalid`）；空 = 与从前逐字相同（`to_dict` 不出这个键，来源注释与脚本文本都不变）。
     color: str | None = None
 
@@ -1288,18 +1288,18 @@ def _count_by(v: _Values, keys: list[tuple], col: str) -> dict[tuple, int]:
 
 
 def is_field_recipe(r: FigureRecipe) -> bool:
-    """平面场图（`field_map`，relationship 族的一种画法）：两个坐标 + 用颜色表示的数值列（`color`）。判据只有这一处。"""
+    """平面分布图（`field_map`，relationship 族的一种画法）：两个坐标 + 用颜色表示的数值列（`color`）。判据只有这一处。"""
     return any(ly.mark == "field_map" for ly in r.layers)
 
 
-#: 平面场图里「几乎每个位置只有一行」的容忍：被别的行占了同一个位置的行（`n - 不同位置数`）占总行数的比例上限
+#: 平面分布图里「几乎每个位置只有一行」的容忍：被别的行占了同一个位置的行（`n - 不同位置数`）占总行数的比例上限
 FIELD_REPEAT_MAX = 0.02
-#: 平面场图至少这么多个有数据的位置（再少用散点或直接看表）
+#: 平面分布图至少这么多个有数据的位置（再少用散点或直接看表）
 FIELD_MIN_POSITIONS = 12
 
 
 def field_planar(xs, ys, cs) -> bool:
-    """能铺成一张平面场图吗：取横纵坐标与数值都有限的行，两个坐标各自至少 2 个不同取值、至少 `FIELD_MIN_POSITIONS` 个位置、
+    """能铺成一张平面分布图吗：取横纵坐标与数值都有限的行，两个坐标各自至少 2 个不同取值、至少 `FIELD_MIN_POSITIONS` 个位置、
     同一位置有多行的行不超过 `FIELD_REPEAT_MAX`（同一位置多行，后画的颜色会盖住先画的）。`xs` / `ys` / `cs` 是逐行对齐的数值（缺失 = None）；
     判据只有这一份（规则的形状判定与 `validate_recipe` 共用）。"""
     pos = [
@@ -1335,6 +1335,57 @@ def axis_pair(a: str, b: str) -> bool:
     return False
 
 
+#: 平面分布图里「后缀 `_A` 的量按 Å（埃，长度）显示」的主名闭集（小写比较；`h` 是高度、不是小时）。电流（`I`、`current`）和不认识的主名不在里面、保持原样（不猜）
+ANGSTROM_VALUE_NAMES = frozenset(
+    {"h", "z", "height", "h_rel", "h_mean", "h_rel_mean", "z_rel", "z_mean", "z_rel_mean"}
+    | {"thickness", "depth", "roughness", "rms", "displacement"}
+)
+_ANGSTROM_STEM = re.compile(r"(?P<stem>.+)_A")
+
+
+def _angstrom_stem(column: str) -> str | None:
+    m = _ANGSTROM_STEM.fullmatch(column)
+    return m.group("stem") if m else None
+
+
+def field_labels(x: str, y: str, color: str, summary=None) -> tuple[str, str, str]:
+    """平面分布图的三个标题（横轴、纵轴、色条）。**坐标一定是长度**：后缀 `_A` 的坐标列写成「名 (Å)」（既有的单位规则会把 `_A` 读成安培）；
+    颜色列只有在**两个坐标都是 `_A`（Å）**、自己也是 `_A`、主名在 `ANGSTROM_VALUE_NAMES`（高度 / 厚度 / 粗糙度一类）时才同样拆成「名 (Å)」，
+    主名像电流或不认识的保持既有写法。只影响平面分布图（与它的颜色量直方图，见 `field_value_label`），别的图族的单位规则不动。"""
+
+    def plain(c: str) -> str:
+        return adf.axis_label(c, summary)
+
+    def coord(c: str) -> str:
+        stem = _angstrom_stem(c)
+        return f"{stem} (Å)" if stem else plain(c)
+
+    both = _angstrom_stem(x) is not None and _angstrom_stem(y) is not None
+    stem = _angstrom_stem(color)
+    value = (
+        f"{stem} (Å)"
+        if both and stem is not None and stem.casefold() in ANGSTROM_VALUE_NAMES
+        else plain(color)
+    )
+    return coord(x), coord(y), value
+
+
+def field_value_label(column: str, summary) -> str:
+    """颜色量的直方图的横轴标题：表里有一对 `_A` 位置坐标、且这一列是 `ANGSTROM_VALUE_NAMES` 里的 `_A` 量时按 Å 写（与平面分布图的色条一致），否则就是既有的轴标题。"""
+    names = list(summary.per_column) if summary is not None else []
+    pair = next(
+        (
+            (a, b)
+            for a, b in _coordinate_pairs(names)
+            if _angstrom_stem(a) is not None and _angstrom_stem(b) is not None
+        ),
+        None,
+    )
+    if pair is None:
+        return adf.axis_label(column, summary)
+    return field_labels(pair[0], pair[1], column, summary)[2]
+
+
 def field_equal_axes(x: str, y: str) -> bool:
     """两个坐标轴该不该等比例：成对的位置命名（`axis_pair`），或同用一个长度单位。二维参数扫描（温度 × 压力）不等比例。"""
     ux, uy = _unit_of(x), _unit_of(y)
@@ -1342,7 +1393,7 @@ def field_equal_axes(x: str, y: str) -> bool:
 
 
 def _field_role_problems(recipe: FigureRecipe, need, P: list[Problem]) -> bool:
-    """平面场图的列角色：`color` 必须是数值列、与两个坐标互不相同；只有 `field_map` 一层；不分组 / 分面、不带个体 / 误差 / 把列当分组 / 只画几个水平、直角线性坐标。
+    """平面分布图的列角色：`color` 必须是数值列、与两个坐标互不相同；只有 `field_map` 一层；不分组 / 分面、不带个体 / 误差 / 把列当分组 / 只画几个水平、直角线性坐标。
     返回列角色是否都对得上（后面的取值规则只在对得上时判）。"""
     ok = True
     if not is_field_recipe(recipe) or recipe.color is None or recipe.family != "relationship":
@@ -2275,7 +2326,7 @@ QUESTION_CODES = (
     "mixed_cells",
 )
 CANDIDATE_CODES = (
-    "field_map",  # 两个空间坐标（或二维参数扫描）+ 每个位置一个数值：用颜色表示数值的平面场图，带色条、不插值
+    "field_map",  # 两个空间坐标（或二维参数扫描）+ 每个位置一个数值：用颜色表示数值的平面分布图，带色条、不插值
     "ranking_dots",  # 每个名字恰好一行、名字多于竖向排序图放得下的（31–200 个）：横向排序点图，只画数值最高的几个（缺省 20、最多 30），名字在左
     "ranking_points",  # 每个类别恰好一行、只有一个数值（没有现成误差列）：按值从高到低排好的点图
     "ranking_bar",  # 同上的柱（从 0 起；只在所有值 ≥ 0 时给），排在 `ranking_points` 之后
@@ -3491,12 +3542,12 @@ def _coordinate_pairs(cols: list[str]) -> list[tuple[str, str]]:
 
 
 def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) -> dict | None:
-    """这张表该不该画平面场图；该就回 `{x, y, color, options}`，不该回 None。**保守**：宁可不推荐，也不把普通的两个测量值误判成「位置 + 量」。
+    """这张表该不该画平面分布图；该就回 `{x, y, color, options}`，不该回 None。**保守**：宁可不推荐，也不把普通的两个测量值误判成「位置 + 量」。
 
     需要行数据（`values`）：位置是否「几乎每个只有一行」只有看行才知道；没有行（只判结构的调用）一律不画场图。大表、夹文字格 / 日期的列不走这条路。三条来路：
     1. 点名了 `x` / `y` / `color` 三列（用户在右栏改的、模型 `finish(plot=…)` 里给的）：三列互不相同、都是数值列、铺得成平面（`field_planar`）就照点名画；
     2. 点名了 `x` 与 `y`、没点 `color`，其中 `x` 与表里另一列是一对位置坐标（`axis_pair`）、`y` 是个量（不是那一对里的列）：这是「空间坐标 对 量」，
-       改成 x、那一对的另一列当纵轴、`y` 当颜色（原先的散点加拟合线对空间坐标没有科学意义）；
+       改成 x、那一对的另一列当纵轴、`y` 当颜色（原先的散点加拟合线对空间坐标没有科学意义）；**用户亲手选的（`picks["axes"] == "user"`）不改**，按用户选的画；
     3. 什么都没点（或只点了 `color`）：表里有一对位置坐标（名字成对），另有至少一个像「量」的数值列（`FIELD_NOT_VALUE_WORDS` 之外、列序最靠前的）时，首推场图。
 
     不成立：位置里同一个 (x, y) 多行的占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
@@ -3515,6 +3566,8 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     if isinstance(px, str) and isinstance(py, str) and isinstance(pc, str):
         x, y, color = px, py, pc
     elif isinstance(px, str) and isinstance(py, str):
+        if picks.get("axes") == "user":
+            return None  # 用户亲手选的横轴 / 纵轴：按用户选的画，不替他改成平面分布图
         partner = next(
             (a if b == px else b for a, b in _coordinate_pairs(cols) if px in (a, b)), None
         )
@@ -3562,7 +3615,7 @@ def _field_candidates(
     confirmed: Confirmed,
     values: adf.DataSummary,
 ) -> Candidates:
-    """平面场图为主、该量的分布直方图为备选（只有同一份场数据的这两张最有用）；都经 `validate_recipe` + `enforce_order`。"""
+    """平面分布图为主、该量的分布直方图为备选（只有同一份场数据的这两张最有用）；都经 `validate_recipe` + `enforce_order`。"""
     x, y, color = pick["x"], pick["y"], pick["color"]
     options = {**pick["options"], "group": []}
     roles = {

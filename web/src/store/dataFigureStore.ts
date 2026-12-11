@@ -1571,7 +1571,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (get().drawingId) return
       // 用户改了哪一项，就清掉与那一项绑定的自动键：改横轴 → 清 `x_measure`（它说的就是「原来那个横轴」）；原来是「不要横轴 + 多列纵轴」
       // （把列当分组）而用户选了真横轴 → 纵轴收回第一列（数组只在没有横轴时才是分组）；用户选单列纵轴 → 放掉那个「不要横轴」的绑定。
-      const a = { ...get().answers, [key]: value }
+      const a: Record<string, unknown> = { ...get().answers, [key]: value }
+      // 用户亲手选了横轴 / 纵轴：后端不再把「空间坐标对一个量」自动改写成平面分布图（模型建议和自动套用的不带这个键）
+      if (key === 'x' || key === 'y') a.axes = 'user'
       // 换了分组列（或不分组）：原来选的水平属于另一列，一并清掉
       // 横向排序点图的名字属于类别横轴那一列：换了横轴也清掉（后端对不属于名字列的 `group_keep` 回 400）
       const gl0 = get().groupLevels

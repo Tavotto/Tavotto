@@ -259,7 +259,7 @@ export function DataPanel() {
             </div>
           )}
           {roles.field && (roles.options.color?.length ?? 0) > 0 && (
-            // 平面场图：每个位置的数值量（颜色）；只有场图才有这一行，与横轴 / 纵轴同一列宽、同一个下拉，不加说明
+            // 平面分布图：每个位置的数值量（颜色）；只有场图才有这一行，与横轴 / 纵轴同一列宽、同一个下拉，不加说明
             <div data-data-role="color" className="contents">
               <Row label={rowLabel(t('dataFigureV2.panel.color'))} labelWidth={LABEL_W}>
                 <Select

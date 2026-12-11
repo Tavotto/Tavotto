@@ -675,7 +675,7 @@
       },
       "field_map": {
         "title": "Field map",
-        "why": "Colors each position by its value, so you can see how the quantity is spread across the plane."
+        "why": "Colors each position by its value to show how the quantity varies across the plane."
       },
       "hist": {
         "title": "Histogram",

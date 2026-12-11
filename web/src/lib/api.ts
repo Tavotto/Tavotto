@@ -7031,9 +7031,9 @@ export interface AiDataRoles {
   stack?: boolean
   /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
   x_basis?: string
-  /** 平面场图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
+  /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
-  /** 真 = 此刻这套角色是平面场图的：右栏多一行「颜色」 */
+  /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
   field?: boolean
   options: { x?: string[]; y?: string[]; group?: string[]; color?: string[] }
 }
