@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { MenuButton } from '@/components/ui/Menu'
 import { Spinner } from '@/components/ui/Spinner'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -150,14 +151,15 @@ export function DataBatchMenu({
           role="menuitem"
           data-studio-batch-merge
           disabled={overLimit}
-          className="disabled:opacity-40"
+          // 只淡动作名、不淡原因：整项一起淡，深色下那句「为什么不行」就看不见了
+          className="disabled:hover:bg-transparent"
           // 超过上限：置灰，title 用后端那一句（errors 里 `tables_limit_exceeded`，带 max）
           title={overLimit ? limitText : undefined}
           onClick={() => b().merge()}
         >
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{t('dataFigureV2.batch.merge')}</span>
-            {overLimit && <span className="text-xs leading-4 text-ink-3">{limitText}</span>}
+            <span className={cn('truncate', overLimit && 'opacity-40')}>{t('dataFigureV2.batch.merge')}</span>
+            {overLimit && <span className="text-xs leading-4 text-ink-2">{limitText}</span>}
           </span>
         </MenuButton>
       </>
