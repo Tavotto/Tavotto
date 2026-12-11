@@ -67,7 +67,8 @@ csv / tsv 按单元格（数值相对 1e-9 / 绝对 1e-12，文本原样，行�
 `inputs_read`）/ `format` / `too_large`（超大小 / 时间 / 单元格预算）/ `inputs_unknown`（观察记录缺失、截断或为空）/ `compare_failed`
 （比较器自身异常——任何异常都只是 incomparable，不是校验失败）。内容差异**不**自动进修正：「让 AI 再对一次」是用户点的一次有界修正
 （`POST /api/ai/convert/<sid>/realign` → `prepare_realign` / `run_realign`，提示只有文件名、坐标和计数；修正前整份备份，没产出新的
-可采用候选就原样还原，仍 `ready`；用户中途放弃才删）。`status.realigning` 为真时采用 409 `convert_resume_busy`。
+可采用候选就原样还原，仍 `ready`；还原逐个文件短暂重试 Windows 的占用拒绝（轮询不持锁地读 meta），仍放不回时由采用时的摘要核对兜底；
+用户中途放弃才删）。`status.realigning` 为真时采用 409 `convert_resume_busy`。
 采用 `POST /adopt` 可带 `specified_outputs: [{name, file}]`：只认清单里 `missing` 的名字，`file` 只留 basename，登记进 meta 与采用回执，
 被指定的文件一个字节都不动。看护 `tests/test_convert_output_content.py`。
 
