@@ -400,6 +400,19 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
 }
 
 /**
+ * 这张素材现在拖进来会以多大落下（mm，放置前的尺寸；`CanvasStage` 的落点预览用）。与 `addFigureToCanvasAt` 认同一个
+ * 来源：会复制别的画布上的实例就是那份的现有大小，否则是素材原尺寸；没有来源 = null（拖了也不会加）。
+ */
+export function dropSizeOf(figureId: string): { w: number; h: number } | null {
+  const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
+  if (carry) return { w: carry.panel.w, h: carry.panel.h }
+  const src = figureSource(figureId)
+  if (!src) return null
+  const [w, h] = src.kind === 'file' ? [src.info.native_w_mm, src.info.native_h_mm] : src.desc.size_mm
+  return { w, h }
+}
+
+/**
  * 素材卡拖到舞台（文件卡与「已运行」的由脚本生成卡同一条路）。语义沿用拖放原有的「再摆一张」——
  * **不去重、不聚焦**；与「＋」的区别只在落点（`at`，毫米）。来源与「＋」一致：这张画布上没有、别的画布上有
  * 就带着那边的改动复制过来，否则按素材新建。没有来源（没跑过的 runtime 图）什么都不加。

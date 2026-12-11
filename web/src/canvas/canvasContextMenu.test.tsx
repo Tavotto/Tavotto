@@ -173,6 +173,42 @@ describe('空白画布的右键菜单', () => {
 })
 
 describe('素材落点预览', () => {
+  it('别的画布上改过大小的图：预览按那一份现在的大小画，与松手后落下的框一致', async () => {
+    await act(async () => void openFastEdit('fig1'))
+    const own = useDocumentStore.getState().doc.objects[0]
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('resize'), (d) => void Object.assign(d.objects[0], { w: 40, h: 25 }))
+      useDocumentStore.getState().addCanvas()
+    })
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'fig1' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    const fire = (el: EventTarget, type: string) =>
+      act(async () => {
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+        Object.defineProperty(ev, 'dataTransfer', { value: dt })
+        Object.defineProperty(ev, 'clientX', { value: mmToWorld(60) })
+        Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+        el.dispatchEvent(ev)
+      })
+    await fire(card, 'dragstart')
+    await fire(stage(), 'dragover')
+    const ghost = document.querySelector<HTMLElement>('[data-drop-ghost]')!
+    const shown = { w: parseFloat(ghost.style.width), h: parseFloat(ghost.style.height) }
+    await fire(stage(), 'drop')
+    const landed = useDocumentStore.getState().doc.objects.at(-1)!
+    expect(landed.id).not.toBe(own.id)
+    expect(landed).toMatchObject({ type: 'panel', fileId: 'fig1', w: 40, h: 25 })
+    expect(shown.w).toBeCloseTo(mmToWorld(40), 1)
+    expect(shown.h).toBeCloseTo(mmToWorld(25), 1)
+    card.remove()
+  })
+
   it('拖着素材经过画布：预览框 = 松手后落的那个框；离开就收', async () => {
     // 素材库那边开始拖：dragstart 冒到 document 时记下被拖的是哪一张
     const card = document.createElement('div')
