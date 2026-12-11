@@ -253,3 +253,40 @@ def test_known_requires_is_the_same_literal_on_both_sides():
     )
     assert hit, "document.ts 里找不到 KNOWN_REQUIRES 的字面量"
     assert set(ast.literal_eval(hit.group(1).replace("'", '"'))) == set(documents.KNOWN_REQUIRES)
+
+
+# --------------------------------------------------------- 项目包导入：schema 没变、只多了未知 requires
+
+
+def _requires_package(requires):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("layout.json", json.dumps({**future_doc(), "requires": requires}))
+        z.writestr("package_manifest.json", json.dumps({"kind": "tavotto-package", "version": 1}))
+    buf.seek(0)
+    return buf
+
+
+def test_package_with_unknown_requires_says_newer_and_writes_nothing(tmp_path, monkeypatch):
+    figs = tmp_path / "figs"
+    figs.mkdir()
+    m.open_project(str(figs))
+    m.app.config["TESTING"] = True
+    c = m.app.test_client()
+    try:
+        before = sorted(p.relative_to(figs).as_posix() for p in figs.rglob("*"))
+        r = c.post(
+            "/api/package/open",
+            data={"package": (_requires_package(["future-feature"]), "p.tavopkg")},
+            content_type="multipart/form-data",
+        )
+        body = r.get_json()
+        assert r.status_code == 400, body
+        assert body["code"] == "package_requires_newer", body
+        assert body.get("params") in (None, {}), body
+        assert sorted(p.relative_to(figs).as_posix() for p in figs.rglob("*")) == before
+    finally:
+        m.reset_projects()

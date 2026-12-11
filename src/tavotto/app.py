@@ -8276,6 +8276,16 @@ def _open_package_contents(z, doc, manifest):
                 "params": {"schema": schema},
             }
         ), 400
+    # schema 没变、只是用到了本版本满足不了的必需功能（ADR 0239 requires）：同样是「来自更新的版本」，
+    # 在落任何东西之前拒绝；不带格式号（这里没有可报的版本）
+    if engine_documents.requires_unsupported(doc):
+        return jsonify(
+            {
+                "error": "这个项目包用到了更新版本的功能，请升级后再打开",
+                "code": "package_requires_newer",
+                "params": {},
+            }
+        ), 400
     if "document_format" in manifest:
         if (
             schema != engine_documents.SCHEMA_CHART_PROJECT
