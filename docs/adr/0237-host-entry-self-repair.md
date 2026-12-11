@@ -60,6 +60,11 @@ macOS 没有卸载器，拖进废纸篓之后条目仍在；设置页的「断�
 点「接入」照默认重写、Claude Code 丢 `env`、不认命令名、没权限当成不存在、磁盘映像不看只读、同步不查临时位置、备份不留最早一份、Claude Code 不留原登记、自愈打开 ZCode 总开关。
 卸载清理（连同 `tests/test_nsis_template.py`）：不看是不是这一份、不认命令形状、Codex 不看清单、出错外抛、卸载器不看 / 不读 `/KEEPHOSTS`、安装器不传它。
 
+## Windows 真机（2026-12-11）
+
+`scripts/winlab/installer-check.ps1` 的 `hosts-*` 三步，安装包构建自 `c0d846725`，Windows Lab run `20261211T114002Z-075b8d`，23/23 通过：
+手动升级时旧卸载器确实跑过、Tavotto 那条仍在；真卸载后只剩别的服务。以 Cursor 一家为代表，用临时用户目录，不含安装界面。
+
 ## 未验证
 
 真机上把应用挪到别处再打开，WorkBuddy / Cursor 的新对话里工具可用（发版前手验）。磁盘映像的只读判据未在真机复现。
