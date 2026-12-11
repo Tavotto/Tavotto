@@ -405,7 +405,7 @@ def test_a_temp_location_is_never_written_into_an_editor(home, app, monkeypatch)
     app.install("A")
     H.connect("cursor")
     app.move("AppTranslocation")
-    monkeypatch.setattr(H, "running_from_temp_location", lambda c: "/AppTranslocation/" in c)
+    monkeypatch.setattr(H, "running_from_temp_location", lambda c: "AppTranslocation" in c)
     before = _snapshot(home)
     res = H.connect("cursor")
     assert not res["ok"] and res["error_code"] == H.ERR_TEMP_LOCATION
