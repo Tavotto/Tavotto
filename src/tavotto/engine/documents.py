@@ -161,6 +161,14 @@ def requires_unsupported(raw: Any) -> bool:
     return any(not isinstance(item, str) or item not in KNOWN_REQUIRES for item in requires)
 
 
+def _refuse_unsupported_requires(raw: Any) -> None:
+    """必需功能满足不了与 schema 过新同一个出口（同一个 code，各处按 `schema_too_new` 归「来自更新的 Tavotto」）。"""
+    if requires_unsupported(raw):
+        raise DocumentError(
+            "schema_too_new", "这份排版用到了更新版本的 Tavotto 才有的功能，请升级后再打开"
+        )
+
+
 def validate_document(raw: Any, *, require_sources: bool = True) -> dict:
     """校验并原样返回文档载荷；不合法时抛 `DocumentError`。
 
@@ -178,11 +186,7 @@ def validate_document(raw: Any, *, require_sources: bool = True) -> dict:
     if not isinstance(raw, dict):
         raise DocumentError("invalid_document", "无效的排版（需要一个 JSON 对象）")
 
-    # 必需功能满足不了与 schema 过新同一个出口（同一个 code，各处按 `schema_too_new` 归「来自更新的 Tavotto」）
-    if requires_unsupported(raw):
-        raise DocumentError(
-            "schema_too_new", "这份排版用到了更新版本的 Tavotto 才有的功能，请升级后再打开"
-        )
+    _refuse_unsupported_requires(raw)
 
     schema = raw.get("schema")
     if schema not in SUPPORTED_SCHEMAS:
@@ -248,6 +252,8 @@ def validate_chart_document(raw: Any, *, require_sources: bool = True) -> dict:
     """
     from . import chartmodel, svgstore
 
+    # 图表包的检视 / 安装 / 写出直接调这里、不经 validate_document，所以这道守卫两处都要有
+    _refuse_unsupported_requires(raw)
     if (
         not isinstance(raw, dict)
         or type(raw.get("schema")) is not int

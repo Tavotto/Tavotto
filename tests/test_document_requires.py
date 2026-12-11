@@ -290,3 +290,36 @@ def test_package_with_unknown_requires_says_newer_and_writes_nothing(tmp_path, m
         assert sorted(p.relative_to(figs).as_posix() for p in figs.rglob("*")) == before
     finally:
         m.reset_projects()
+
+
+def test_chart_package_with_unknown_requires_is_refused_on_the_direct_path(tmp_path, monkeypatch):
+    """图表包的检视 / 安装不经 `/api/package/open`，直接校验 schema 4——那条路也必须拒绝。"""
+    import io
+    import zipfile
+
+    from tavotto.engine import chartpackage, packagebudget
+    from tests.test_chart_document_assets import document, freeze
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    storage = tmp_path / "project"
+    sealed = tmp_path / "a.tavotto"
+    budget = packagebudget.input_budget()
+    chartpackage.write_chart_package(sealed, document(freeze(storage)), storage, budget=budget)
+
+    def repack(requires):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(sealed) as src, zipfile.ZipFile(buf, "w") as out:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "layout.json":
+                    data = json.dumps({**json.loads(data), "requires": requires}).encode()
+                out.writestr(name, data)
+        return buf.getvalue()
+
+    # 正面对照：同样重打包、没有必需功能的照常打开
+    with chartpackage.inspect_chart_package(repack([]), budget=budget) as prepared:
+        assert prepared.document["requires"] == []
+    with pytest.raises(chartpackage.PackageError) as caught:
+        with chartpackage.inspect_chart_package(repack(["future-feature"]), budget=budget):
+            pass
+    assert "schema_too_new" in (caught.value.code, *caught.value.params.values())
