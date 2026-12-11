@@ -416,6 +416,9 @@ class DataSummary:
     header_line: int | None = None
     #: 读法的一部分：表头后紧跟的一行单位已被切掉（嗅探认出来的；只在读法与嗅探的表头行一致时才切）。脚本照抄；False = 读法不变
     units_row: bool = False
+    #: 单位行里每一列写的单位（列名 → 显示写法：`min`、`a.u.`、`°C`；那一格空着的列没有）。轴标题补单位、「几列能不能同轴」都看它；
+    #: 列名自己带单位时以列名为准（`column_unit`）。只是事实，不进 `to_dict`；没有单位行 = 空
+    col_units: dict[str, str] = field(default_factory=dict)
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
     #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
@@ -977,11 +980,29 @@ _UNITS_ROW_EXTRA = frozenset(
 )
 
 
+#: 单位行里一格的拆法：`mg/mL`、`mol·L-1`、`W m-2`、`cm⁻¹`、`1/cm`——按这些符号切开，去掉每一节末尾的幂次，逐节都得是认得的单位记号
+_UNIT_JOIN = re.compile(r"[/·*.\s]+")
+_UNIT_EXP = re.compile(r"\^?[-−⁻+]?[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]+$")
+_UNIT_ROW_TOKENS = (
+    frozenset(UNITS)
+    | _UNIT_TOKENS_EXTRA
+    | {"Å", "°C", "℃", "°F", "°", "Ω", "kΩ", "MΩ", "pM", "fM", "pA", "nA", "pm", "wt%", "mmol", "umol", "nmol", "GPa", "mPa", "mbar", "atm", "Torr", "mN", "cal", "kcal", "meV", "keV", "MeV", "Oe", "G", "ppm", "ppb", "cP", "mS", "OD"}
+) - {"per", "pct", "percent", "px"}  # fmt: skip
+
+
+def _unit_cell(cell: str) -> bool:
+    """单位行里的一格是不是裸写的单位（只给「这一行是不是单位行」用，不改列名后缀的闭集 `UNITS`）。"""
+    if cell in UNITS or cell.lower() in _UNITS_ROW_EXTRA:
+        return True
+    text = cell.replace("µ", "u").replace("μ", "u")
+    text = text[2:] if text.startswith("1/") else text
+    parts = [_UNIT_EXP.sub("", p) for p in _UNIT_JOIN.split(text)]
+    return bool(parts) and all(p in _UNIT_ROW_TOKENS for p in parts)
+
+
 def _units_like(cells) -> bool:
     cells = [c.strip() for c in cells if c.strip()]
-    return bool(cells) and all(
-        _UNITS_CELL.match(c) or c in UNITS or c.lower() in _UNITS_ROW_EXTRA for c in cells
-    )
+    return bool(cells) and all(_UNITS_CELL.match(c) or _unit_cell(c) for c in cells)
 
 
 def _block(records):
@@ -1031,6 +1052,8 @@ class TextLayout:
     sure: bool
     #: 表头行后面紧跟一行单位（`nm  a.u.`）、再往后才是数据：读表时把这一行切掉（不是数据，也不是第二个表头）
     units: bool = False
+    #: 那一行单位的单元格原文（`units` 为假时空）
+    unit_cells: tuple[str, ...] = ()
     #: 这张表没有表头行（第一条记录整行都是数值、下面也是数值）：`header_line` 是第一条数据的物理行号，列名叫 `col1`…；读表时第一条记录算数据
     no_header: bool = False
 
@@ -1096,13 +1119,16 @@ def _pick_header(d: str, block, width: int, k: int) -> TextLayout:
         pick = cands[u - 1]
     else:
         pick = next((r for r in cands if _name_like(r[1])), cands[0])
-    return TextLayout(d, pick[0], len(cands) == 1, _units_follow(block, pick, k, width))
+    units = _units_follow(block, pick, k, width)
+    return TextLayout(
+        d, pick[0], len(cands) == 1, units, tuple(block[k - 1][1]) if units else ()
+    )  # 单位行就是第一条数据之前的最后一条（`_units_follow`）
 
 
 def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
     """XLSX 的表头行是哪一行（工作表行号）——**只在第一条非空行读不成表头时**才问（`_summarize_book`）：开头有标题行（`酶标仪导出 2026-11-20`）、
     列名在后面几行。判据与文本表是同一个（`_block` / `_numeric_columns` / `_header_end` / `_pick_header`；XLSX 的每一行已经是切好的格子，所以没有分隔符那一层）。
-    给不出（没有成块的数据、没有候选、猜的就是第一行、表头后紧跟单位行——XLSX 不切单位行）= None，调用方照旧报原来的错。"""
+    给不出（没有成块的数据、没有候选、猜的就是第一行）= None，调用方照旧报原来的错。列名行后面紧跟的单位行由 `_summarize_book` 切（`_units_below`）。"""
     recs = [(n, list(r)) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
     blk = _block(recs)
     if blk is None:
@@ -1112,9 +1138,23 @@ def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
     if k < 1:
         return None
     layout = _pick_header("xlsx", block, width, k)
-    if layout.units or layout.header_line == recs[0][0]:
-        return None
-    return layout.header_line
+    return None if layout.header_line == recs[0][0] else layout.header_line
+
+
+def _units_below(rows: list[list[str]]) -> bool:
+    """XLSX：`rows`（第一条就是列名行、没有全空行）的第二条是不是单位行。判据与文本表同一套（`_name_like` / `_is_units_row`）：列名行像名字、
+    第二条整行都是裸写的单位（空着的格子不算）、写着单位的那几列、第三条里得是数（空着不算，至少一格是数）。
+    没有第三条、单位落在文字列上（`M | （空）`：性别是 M、数值缺失的一行**数据**）= 说不准，不切。"""
+    if len(rows) < 3 or not _is_units_row(rows[1], len(rows[1])):
+        return False
+    names = [c for c in rows[0] if c.strip()]
+    below = [d for u, d in zip(rows[1], rows[2]) if u.strip() and d.strip()]
+    return bool(names) and _name_like(names) and bool(below) and all(_numlike(d) for d in below)
+
+
+def unit_row_map(header, cells) -> dict[str, str]:
+    """单位行 → `DataSummary.col_units`：空格子没有单位；闭集里的写法换成显示写法（`degC` → `°C`），其余原样。"""
+    return {h: UNITS.get(c.strip(), c.strip()) for h, c in zip(header, cells) if h and c.strip()}
 
 
 def _detect(text: str, suffix: str) -> TextLayout | RaggedLayout | None:
@@ -1474,6 +1514,7 @@ def _read_small_text_table(
             header_line=line,
             encoding=encoding,
             units_row=units,
+            unit_cells=layout.unit_cells if units else (),
             no_header=no_header,
         )
     except DataSourceError as exc:
@@ -1871,6 +1912,10 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
                         encoding=encoding, units_row=units, no_header=no_header, path=str(p),
                         pos=fh.buffer.tell, col_tags=col_tags,
                     )  # fmt: skip
+                    if units:
+                        summ = replace(
+                            summ, col_units=unit_row_map(summ.columns, layout.unit_cells)
+                        )
     except csv.Error:
         return _unreadable("data_malformed")
     except (OSError, UnicodeDecodeError):
@@ -2312,6 +2357,13 @@ def _summarize_book(
     numbers = list(getattr(book, "row_numbers", []))
 
     def one(rows, nums, hrow):
+        # 列名行后紧跟的单位行（`min | a.u.`）不是数据：切掉、记下每列的单位。生成的脚本里由 `read_xlsx(…, units_row)` 做同一件事。全空行先去掉再看「下一行」
+        unit_cells: tuple[str, ...] = ()
+        if v2 and len(nums) == len(rows):
+            kept = [(n, r) for n, r in zip(nums, rows) if any(c.strip() for c in r)]
+            if _units_below([r for _, r in kept]):
+                unit_cells = tuple(kept.pop(1)[1])
+                rows, nums = [r for _, r in kept], [n for n, _ in kept]
         if v2:
             rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
         return replace(
@@ -2326,6 +2378,8 @@ def _summarize_book(
                 parse=parse,
                 header_row=hrow,
                 header_line=hrow,
+                units_row=bool(unit_cells),
+                unit_cells=unit_cells,
             ),
             kind="xlsx",
         )
@@ -2369,6 +2423,7 @@ def _summarize(
     header_line: int | None = None,
     encoding: str | None = None,
     units_row: bool = False,
+    unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
@@ -2458,6 +2513,7 @@ def _summarize(
         header_line=header_line,
         encoding=encoding,
         units_row=units_row,
+        col_units=unit_row_map(header, unit_cells),
         no_header=no_header,
     )
 
@@ -3738,7 +3794,26 @@ def axis_label(column: str, summary: DataSummary | None = None) -> str:
     stat = summary.per_column.get(column) if summary is not None else None
     if stat and stat.numeric > 0 and stat.percent_numeric == stat.numeric and "%" not in column:
         return f"{column} (%)"
-    return column
+    unit = row_unit(column, summary)
+    return f"{column} ({unit})" if unit else column
+
+
+def row_unit(column: str, summary: DataSummary | None) -> str | None:
+    """这一列在**单位行**里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。"""
+    if summary is None or unit_key(column) or re.search(r"[(（\[【].+[)）\]】]\s*$", column):
+        return None
+    return summary.col_units.get(column)
+
+
+def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """「这两列是不是同一个单位」用的键：列名里的（`unit_key`）优先，其次单位行里的；认不出 = None。"""
+    return unit_key(column) or row_unit(column, summary)
+
+
+def shared_row_unit(columns, summary: DataSummary | None) -> str | None:
+    """几列在单位行里写的是同一个单位（每一列都有）→ 它；否则 None。"""
+    units = {row_unit(c, summary) for c in columns}
+    return next(iter(units)) if len(units) == 1 else None
 
 
 #: 多条纵轴共用一个量名时，这个量名至少这么长（`x` / `v` 这类一个字母的共同后缀不是量名）
