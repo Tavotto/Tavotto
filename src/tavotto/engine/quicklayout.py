@@ -18,7 +18,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import layoutintent, license as engine_license, prohost, quicklayoutfig, specfix
+from . import layoutintent, license as engine_license, profiles, prohost, quicklayoutfig, specfix
 
 LOG = logging.getLogger("tavotto.quicklayout")
 
@@ -388,14 +388,31 @@ def _box_rect(p: Panel) -> list[float]:
 # ---------------------------------------------------------------------------
 # 事务
 # ---------------------------------------------------------------------------
-def target_width(profile: dict, target: str, page: dict) -> float:
-    if target == "page":
-        return float(page["w"])
+def _rule_width(profile: dict, target: str) -> float | None:
+    """规范写了的这一档栏宽；只写了栏位（`page_columns`）或只有一档时，单栏取最窄、双栏取最宽。一档都没写 = None。"""
     widths = profile.get("widths_mm") if isinstance(profile, dict) else None
     w = widths.get(target) if isinstance(widths, dict) else None
-    if not _finite(w) or w <= 0:
+    if _finite(w) and w > 0:
+        return float(w)
+    cols = [
+        float(c["width_mm"])
+        for c in (profiles.derive_page_columns(profile) if isinstance(profile, dict) else [])
+        if _finite(c.get("width_mm")) and c["width_mm"] > 0
+    ]
+    if not cols:
+        return None
+    return min(cols) if target == "single" else max(cols)
+
+
+def target_width(profile: dict, target: str, page: dict) -> float:
+    """目标页宽（mm）。规范没规定栏宽（「通用可读性」、没写栏宽的期刊）时用内置默认规范的那一档——
+    与界面的页面预设同一个退路（`web/src/lib/pageColumns.ts`）；没写栏宽不是「排不了」。"""
+    if target == "page":
+        return float(page["w"])
+    got = _rule_width(profile, target) or _rule_width(profiles.load(), target)
+    if got is None:
         raise QuickLayoutError("invalid_plan", "no target width")
-    return float(w)
+    return got
 
 
 def _spec_fix(p: Panel, profile: dict) -> None:
