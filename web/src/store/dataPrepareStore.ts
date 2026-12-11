@@ -20,7 +20,7 @@ import { currentProjectId } from '@/lib/session'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import { dataFigureEpoch, useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
-import type { UiMessage } from '@/i18n'
+import { currentLocale, type UiMessage } from '@/i18n'
 
 /**
  * 「让 AI 整理数据」的页面状态（ADR 0215 接线第 1 期的接口 + 2026-12-01 修订「整理是一段对话」；界面是数据页右栏的一段对话，`PrepareThread`）。
@@ -279,7 +279,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         // 还有这份文件的会话（整理好 / AI 在问 / 没做成 / 取消了）= 同一段对话接着说；没有或已采用 = 重新起
         if (cur && CONTINUABLE.includes(cur.state)) {
           try {
-            s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid() }, pj)
+            s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid(), locale: currentLocale() }, pj)
           } catch (e) {
             // 会话已经被后端清掉了：当没有过，退回重新起（旧记录一并丢）
             if (codeOfError(e) !== 'prepare_not_found') throw e
@@ -287,11 +287,11 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
             if (ep !== dataFigureEpoch() || moved() || changing()) return false
             patch(key, () => null)
             cur = undefined
-            s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
+            s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid(), locale: currentLocale() }, pj)
           }
         } else {
           cur = undefined
-          s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
+          s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid(), locale: currentLocale() }, pj)
         }
         if (ep !== dataFigureEpoch()) return false
         if (moved()) {

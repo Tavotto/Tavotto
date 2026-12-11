@@ -236,6 +236,25 @@ def connection_kind(conn: dict | None) -> str | None:
     return "cli" if conn.get("kind") == "cli" else "key"
 
 
+def failed_connection_label(conn: dict | None) -> str:
+    """登录失败时界面要写明的连接名（与「分析用的 AI」列表里的名字同一个来源）；`conn` 为 None（连接没解析出来）时取用户指定的那一个。
+    内置 AI 不给名字：它没有 Key 可查、也没有登录可重来，界面用通用那一句。找不到 = 空串。永不抛。"""
+    try:
+        if conn is None:
+            mode, cid = choice_mod.read_choice()
+            cid = cid if mode == "connection" else None
+        elif conn.get("hosted") is True:
+            return ""
+        else:
+            cid = conn.get("conn_id") or conn.get("provider_id")
+        if not cid or cid == hosted_ai.PROVIDER_ID:
+            return ""
+        found = next((o for o in choice_mod.options() if o["id"] == cid), None)
+        return str(found["label"])[:80] if found else ""
+    except Exception:  # noqa: BLE001 - 取不到名字就用通用那一句
+        return ""
+
+
 def pick_connection() -> dict | None:
     """起会话时只问「有没有」：不联网、不刷新令牌。"""
     return resolve_connection(refresh=False)
@@ -255,10 +274,13 @@ class _Built(tuple):
 
     lease: hosted_ai.Lease | None
     limits: hosted_ai.TaskLimits | None
+    #: 这一轮实际用的连接（失败时说清是哪一个、日志记种类用）
+    conn: dict | None
 
-    def __new__(cls, model, redactor, lease=None):
+    def __new__(cls, model, redactor, lease=None, conn=None):
         self = super().__new__(cls, (model, redactor))
         self.lease = lease
+        self.conn = conn
         self.limits = lease.limits() if lease is not None else None
         return self
 
@@ -272,26 +294,30 @@ def _hosted_reason(err: hosted_ai.HostedError | None) -> str:
 def make_model(kind: str = HOSTED_KIND):
     """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`，内置 AI 时是带 `lease` / `limits` 的 `_Built`）。拿不到连接 = `RunnerFailure("auth")`。
 
-    选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 且有自己的 Key 时静默退到它（与「读懂数据」同一做法），
-    指定了某个连接时不会走到这里（指定的不会是占位），其余 = 一个安静的失败码（额度 `quota` / 未授权 `auth` / 网络与网关故障 `network`），不卡住。"""
+    选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 时按同一顺序静默退到自己的 Key、再到已登录的订阅
+    （`UseSubscription`；2026-12-11 补上后一档：原先只登录了订阅的用户会看到「无法连接 AI」）；指定了内置 AI 时不换别家。其余 = 一个安静的失败码（额度 `quota` / 未授权 `auth` / 网络与网关故障 `network`），不卡住。"""
     conn = resolve_connection(refresh=True)
     if conn is None:
         raise RunnerFailure("auth", "no_connection")
     if conn.get("kind") == "cli":
         raise UseSubscription(conn)
     if not hosted_ai.needs_task(conn):
-        return _Built(*fixsession.build_model(conn))
+        return _Built(*fixsession.build_model(conn), conn=conn)
     lease = hosted_ai.lease(kind)
     if not lease.ok:
-        own = fixsession.connection() if choice_mod.read_choice()[0] == "auto" else None
+        auto = choice_mod.read_choice()[0] == "auto"
+        own = fixsession.connection() if auto else None
         if own is None:
+            sub = _first_subscription() if auto else None
+            if sub is not None:
+                raise UseSubscription(sub)
             reason = _hosted_reason(lease.error)
             raise RunnerFailure(
                 reason, "hosted_" + (lease.error.code if lease.error else "unknown")
             )
-        return _Built(*fixsession.build_model(own))
+        return _Built(*fixsession.build_model(own), conn=own)
     try:
-        return _Built(*fixsession.build_model(lease.conn()), lease=lease)
+        return _Built(*fixsession.build_model(lease.conn()), lease=lease, conn=conn)
     except BaseException:
         lease.close()  # 模型没建成：任务不能留着
         raise
@@ -337,6 +363,8 @@ class PrepareJob:
     work: dp.PrepareCandidate | None = None
     #: 用户的话（只在内存里，给模型 / 下一轮的「之前的请求」；不进轮询、日志、任务历史）
     instructions: list[str] = field(default_factory=list)
+    #: 界面语言代码（`prepare_tools.PREPARE_LANGUAGES` 的键）；请求里的 `locale` 经 `normalize_language` 得来，认不出 = None。「接着说」沿用它（可被新的 `locale` 更新）
+    language: str | None = None
     #: 整个任务的累计用量（已结束的各轮之和）
     used: dict = field(
         default_factory=lambda: {
@@ -495,6 +523,10 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
             except Exception:  # noqa: BLE001 - 进度丢了不影响任务
                 pass
 
+        hooks.language = (
+            job.language
+        )  # 界面语言代码（只有代码）：用户没写请求时模型按它写总结 / 提问
+        hooks.no_request = instruction == DEFAULT_INSTRUCTION
         envelope = RunEnvelope(
             task_type=dp.TASK_TYPE,
             cwd=cand.dir,
@@ -623,6 +655,7 @@ class PrepareSessions:
         redactor: Redactor = NO_REDACTION,
         python: str | None = None,
         background: bool | None = None,
+        locale: object = None,
     ) -> PrepareJob:
         """起一次会话。`model` 只给测试（注入假模型，跳过连接解析）。错误一律 `SessionError` / `dp.PrepareError`（稳定码）。"""
         if not prepare_enabled():
@@ -648,6 +681,7 @@ class PrepareSessions:
             python=py,
             rid=rid,
             instructions=[text],
+            language=prepare_tools.normalize_language(locale),
         )
         with self._lock:
             self._sweep_locked()
@@ -698,12 +732,18 @@ class PrepareSessions:
         model=None,
         redactor: Redactor = NO_REDACTION,
         background: bool | None = None,
+        locale: object = None,
     ) -> PrepareJob:
         if not prepare_enabled():
             raise SessionError("prepare_disabled", 404)
         text = _instruction(instruction)
         rid = _request_id(client_request_id)
         job = self._find(sid, scope)
+        language = prepare_tools.normalize_language(locale)
+        if (
+            language is not None
+        ):  # 接着说时界面语言换了：以新的为准；没带 / 认不出就沿用会话起头记下的
+            job.language = language
         with self._lock:
             if rid is not None and rid in job.seen_rids:
                 return job  # 同一请求号重发：不再起第二轮
@@ -761,6 +801,7 @@ class PrepareSessions:
             None  # 内置 AI：这一轮的网关任务，下面 finally 里关（任何结局）
         )
         cli_conn: dict | None = None
+        used: dict | None = None  # 这一轮实际用的连接
         try:
             if model is None:
                 picked = pick_connection()
@@ -772,11 +813,13 @@ class PrepareSessions:
                     built = make_model()
                     model, redactor = built[0], built[1]
                     lease = getattr(built, "lease", None)
+                    used = getattr(built, "conn", None)
                 except UseSubscription as sub:
                     cli_conn = sub.conn  # 刷新后才知道要走订阅：按刷新后的这条派发，不拿它去建模型
                 except RunnerFailure as exc:
                     reason = exc.reason if exc.reason in AGENT_REASONS else "internal"
                     raise _Stop from None
+            used = cli_conn or used
             if job.cancel_requested:
                 reason = "cancelled"
                 raise _Stop
@@ -814,9 +857,13 @@ class PrepareSessions:
         finally:
             if lease is not None:
                 lease.close()  # 幂等、永不抛；成功 / 失败 / 取消 / 超时都关
-        self._finish_round(job, first, cand, ok, reason)
+        self._finish_round(job, first, cand, ok, reason, used)
 
-    def _finish_round(self, job, first: bool, cand, ok: bool, reason: str) -> None:
+    def _finish_round(
+        self, job, first: bool, cand, ok: bool, reason: str, used: dict | None = None
+    ) -> None:
+        # 名字只进对话记录（轮询仍然只有闭集码与整数）；在锁外取：要读配置
+        conn_label = failed_connection_label(used) if not ok and reason == "auth" else ""
         # 本轮的用量并进整个任务（成败都算：已经花掉的就是花掉了）
         done, usage = job.round_done, job.round_usage
         job.round_done, job.round_usage = {}, {}
@@ -888,19 +935,26 @@ class PrepareSessions:
             self._sweep_locked()
         _log(
             job,
-            {"kind": "end", "round": job.round, "ok": bool(ok), "reason": "" if ok else reason},
+            {
+                "kind": "end",
+                "round": job.round,
+                "ok": bool(ok),
+                "reason": "" if ok else reason,
+                **({"connection": conn_label} if conn_label else {}),
+            },
         )
         for c in drop:
             dp.remove_dir(c.dir)
         if first and job.state in (STATE_FAILED, STATE_CANCELLED):
             self._note_feedback(job)
         LOG.info(
-            "data prepare session %s round %d -> %s reason=%s turns=%d",
+            "data prepare session %s round %d -> %s reason=%s turns=%d conn=%s",
             job.sid,
             job.round,
             job.state,
             job.reason or (job.last_round or {}).get("reason", ""),
             job.used["turns"],
+            connection_kind(used) or "none",  # 只记种类（hosted / key / cli），不记名字
         )
 
     @staticmethod

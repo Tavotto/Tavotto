@@ -231,3 +231,36 @@ describe('配色循环跳过装饰线（ADR 0210 修订 2026-12-09）', () => {
     expect(extractPalette(m(els))).toEqual(['#ff0000'])
   })
 })
+
+describe('配色循环按脚本的逐柱分色写（ADR 0210 修订 2026-12-11）', () => {
+  const S = 'axes_0.barseries_0'
+  const bars = [
+    { ...el(S, 'bar_series', [field('facecolor', '#111111', 'color')]), palette_groups: [0, 1, 0] },
+    ...['#111111', '#22aa22', '#111111'].map((c, k) => el(`${S}.bar_${k}`, 'bar', [field('facecolor', c, 'color')])),
+  ] as unknown as ManifestElement[]
+  const preset: StylePreset = { name: 'p', element: {}, palette: ['#aaaaaa', '#bbbbbb'] }
+  const m = { stem: 'f', size_mm: [80, 57.6], elements: bars } as unknown as Manifest
+
+  it('一种颜色占循环里的一格，同色的柱仍同色', () => {
+    const p = plan(preset, panelAt(80), m)
+    expect(p.patches.map((x) => [x.gid, x.value])).toEqual([
+      [`${S}.bar_0`, '#aaaaaa'],
+      [`${S}.bar_2`, '#aaaaaa'],
+      [`${S}.bar_1`, '#bbbbbb'],
+    ])
+  })
+
+  it('整组已经上过色的照旧按整组写；提取配色按柱收', () => {
+    const panel = { ...panelAt(80), overrides: [{ gid: S, prop: 'facecolor', value: '#123456' }] } as never
+    expect(plan(preset, panel, m).patches.map((x) => x.gid)).toEqual([S])
+    expect(extractPalette(m)).toEqual(['#111111', '#22aa22'])
+  })
+
+  it('恢复原样认得逐柱写的颜色；没有分色的柱组里，单根柱的颜色仍算用户自己改的', () => {
+    const panel = panelAt(80, [{ gid: `${S}.bar_1`, prop: 'facecolor', value: '#bbbbbb' }])
+    expect(styleOverrideTargets(panel, m)).toEqual([{ gid: `${S}.bar_1`, prop: 'facecolor' }])
+    const [series, ...rest] = bars
+    const plain = { ...m, elements: [{ ...series, palette_groups: undefined }, ...rest] } as unknown as Manifest
+    expect(styleOverrideTargets(panel, plain)).toEqual([])
+  })
+})

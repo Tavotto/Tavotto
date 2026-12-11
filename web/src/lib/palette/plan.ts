@@ -19,6 +19,8 @@ import { colorForSlot } from './rank'
 export interface PalettePanelPlan {
   panel: PanelObject
   patches: PanelOverride[]
+  /** 同一次 commit 里要删掉的 override：配色 / 样式以前把整组柱涂成一个颜色的那一格，现在改成逐柱上色 */
+  removals: { gid: string; prop: string }[]
 }
 
 export interface PalettePlan {
@@ -52,13 +54,14 @@ export function planPalette(
   const prevOwned = new Map(table.owned.map((o) => [ownedKey(o), o]))
   const patchesOf = new Map<string, PanelOverride[]>()
   const written = new Map<string, ColorKeyOwned>()
+  const removed = new Map<string, { panel: string; gid: string; prop: string }>()
   const skipped: SeriesRef[] = []
   const uncolored: string[] = []
 
   const entries: { key: string; slot: ColorSlot; series: SeriesRef[] }[] = [
     ...groups.map((g) => ({ key: g.key, slot: g.slot, series: g.series })),
     ...assignUnlabeledSlots(groups, unlabeled).map((u) => ({
-      key: `unlabeled:${u.series.panelId}:${u.series.gid}`,
+      key: `unlabeled:${u.series.panelId}:${u.series.gid}${u.series.bars ? `:${u.series.bars[0]}` : ''}`,
       slot: u.slot as ColorSlot,
       series: [u.series],
     })),
@@ -79,6 +82,25 @@ export function planPalette(
         skipped.push(s)
         continue
       }
+      if (s.bars) {
+        // 逐柱上色：整组那一格若是配色 / 样式以前写的，删掉（走到这里说明不是用户手改的）；单根手改过的柱照旧不动
+        if (cur !== undefined) removed.set(k, { panel: s.panelId, gid: s.gid, prop: s.prop })
+        let edited = false
+        for (const gid of s.bars) {
+          const bk = ownedKey({ panel: s.panelId, gid, prop: s.prop })
+          const bar = effectiveOverride(panel.overrides, gid, s.prop)
+          const barMine = prevOwned.get(bk)
+          if (bar !== undefined && !(barMine && same(bar.value, barMine.value)) && !yields(panel, gid, s.prop)) {
+            edited = true
+            continue
+          }
+          written.set(bk, { panel: s.panelId, gid, prop: s.prop, value: color })
+          if (bar !== undefined && same(bar.value, color)) continue
+          patchesOf.set(s.panelId, [...(patchesOf.get(s.panelId) ?? []), { gid, prop: s.prop, value: color }])
+        }
+        if (edited) skipped.push(s)
+        continue
+      }
       const memberEdited = covers(panel, s.gid, s.prop).some(
         (n) => effectiveOverride(panel.overrides, n.gid, n.prop) !== undefined && !yields(panel, n.gid, n.prop),
       )
@@ -97,7 +119,7 @@ export function planPalette(
   // 上次写下、这次没碰、而 override 仍是那个值的：还是配色的，接着记着
   const owned: ColorKeyOwned[] = [...written.values()]
   for (const [k, o] of prevOwned) {
-    if (written.has(k)) continue
+    if (written.has(k) || removed.has(k)) continue
     const panel = byId.get(o.panel)
     const cur = panel ? effectiveOverride(panel.overrides, o.gid, o.prop) : undefined
     if (cur !== undefined && same(cur.value, o.value)) owned.push(o)
@@ -105,8 +127,9 @@ export function planPalette(
 
   return {
     panels: panels.flatMap((p) => {
-      const patches = patchesOf.get(p.id)
-      return patches?.length ? [{ panel: p, patches }] : []
+      const patches = patchesOf.get(p.id) ?? []
+      const removals = [...removed.values()].filter((r) => r.panel === p.id).map(({ gid, prop }) => ({ gid, prop }))
+      return patches.length || removals.length ? [{ panel: p, patches, removals }] : []
     }),
     owned,
     skipped,

@@ -1265,3 +1265,58 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * **沙箱读取范围不放宽**：交给受限子进程的 `read_allow` 本来就是**文件级**白名单——`files` 只有被整理的那一个文件的 realpath，`roots` 只有解释器前缀与系统只读位置；对关联文件夹没有新增任何一项，既不放开它所在的文件夹、也不放开它的上级（脚本读同文件夹里的别的文件 = 被拦、判失败，有用例）。OS 沙盒的凭据拒读与断网照旧叠着，`tamper` 等其它限制一概不动。
 * **隐私**：沿用同一套「读懂数据」授权与整理授权，发给 AI 的内容种类不变，不改任何隐私文案。模型看得到的试跑输出经 `sanitize_output` 把绝对路径换成标签：源文件 → `source/@data/<名>`，关联文件夹 → `<linked-data>`（新增映射，兜住同文件夹的其它路径），项目 → `<project>`；脚本里 `print(sys.argv[1])` 这类把真实路径打出来的写法，模型只会看到占位后的标签。
 * **看护**：`tests/test_data_link_prepare.py`（发起 → 试跑 → 采用 → 出图 → 提交整条链、外部目录整棵树前后字节与 mtime 一致、读白名单只放一个文件、旁边文件被拦、符号链接逃逸 / `..` / 无关联 / 失效 / 凭据名都 400、模型看到的全部内容与候选里找不到金丝雀用户名）、`web/src/components/datastudio/prepareNoConnection.test.tsx`。
+
+## 修订（2026-12-11，用户提出）：「分析用的 AI」列表里能单独指定内置 AI（`ai_data_aichoice`）
+
+**起因**：用户试用 1.0 beta 时指着这份列表说「这里也应该加一个 Tavotto Agent 的选择栏」。此前内置 AI 只在「自动」里排第一，列表里看不到，也没法只用它。
+
+* **清单**：`options()` 在内置 AI 此刻可用时（`hosted_ai.virtual_record()` 有值）把它排在最前，`kind = "hosted"`、`id` / `logo` = `hosted_ai.PROVIDER_ID`、`label` = `hosted_ai.label()`、`model` 为空（不给界面看内部型号名）。不可用就不列。只读本地，不联网、不开任务。
+* **指定它 = 只用它**：`connection_by_id` 给占位连接，真发请求前由 `judge` / `propose_recipes` / `make_model` 各自开网关任务。开不成时按失败收场，**不退到用户自己的 Key 或订阅**（与上文「绝不悄悄换成别家」同一判据）：`ai_data_roles._judge_hosted` 看 `pin`，`ai_structured.call_structured` 新增 `pinned`。`auto` 的静默退路不变。
+* **同批补上**：「让 AI 整理数据」在 `auto` 下开不成内置 AI 的任务时，原来只退到自己的 Key；只登录了订阅的用户会看到「无法连接 AI，请检查连接设置」。现在再退到已登录且支持整理的订阅（`UseSubscription`），与 `resolve_connection` 的顺序一致（ADR 0215 2026-12-07 两节）。
+* **登录失败写明是哪个连接**（文案用户 2026-12-11 批准）：「{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录」。名字只放进对话记录的 `end` 条目（`connection`），轮询仍只有闭集码与整数；日志的会话行只多记连接**种类** `conn=hosted|key|cli|none`，不记名字。内置 AI 没有 Key 可查，仍用通用那一句。
+* **看护**：`tests/test_ai_data_understanding_choice.py`（排最前、可指定、授权没了 = `unavailable`、两个出站入口都不换别家、`auto` 对照）、`tests/test_ai_data_prepare_session.py`（退到订阅只发生在 `auto`）、`web/src/components/datastudio/dataAiChoice.test.tsx`。
+
+## 修订（2026-12-11）：平面分布图（`field_map`）——空间坐标对高度不是「散点加拟合线」
+
+**起因**（真数据试用）：一份 LAMMPS 表面粗糙度长表（错位晶格，`x_A` / `y_A` / `h_A` / `h_rel_mean_A` / `n_atoms`，约 6 千行）被画成 `x_A` 对 `h_A` 的散点加拟合线。空间坐标与高度之间没有「关系」可拟合，这张图没有科学含义；这份数据该画成「位置上的量」：两个空间坐标 + 颜色。
+
+**不另开图族**：`field_map` 是 `relationship` 族里的一种**画法**（`MARK_RULES["field_map"]`，`FamilySpec.marks` 与 `primary` 都加它）；配方多一个可选字段 `color`（数值列，每个位置的量），`x` 是横向坐标、`y` 仍是一列（纵向坐标）。`to_dict` 只在 `color` 有值时才输出它：既有配方、来源注释、脚本逐字不变。新拒绝码 `field_not_planar`（坐标有一列整列同值，或同一位置的多行占比超过 `FIELD_REPEAT_MAX` = 2 %，或位置不足 `FIELD_MIN_POSITIONS` = 12 个），中英文案在 `errors.json`；其余检查复用既有码。
+
+**画法**（模板 `_render_field`，运行时函数全是标准库、父进程与脚本同源）：
+- **忠实**：不插值、不平滑。位置恰好铺满一张完整规则网格（`field_grid`：横 × 纵的每个组合恰好一行）→ `pcolormesh`（`shading="nearest"`，`edgecolors="face"` 免得格间露白）；错位 / 缺格 / 不规则 → `scatter(c=…)`，记号大小取**画出来的**最近邻距离的中位数（`field_spacing` / `fit_field_markers`，布局之后再定，跟着图幅走）。
+- **色图**：数值有正有负 → 以 0 为中心的发散色图（`RdBu_r`，两端对称）；否则顺序、感知均匀的 `viridis`。不裁剪、不取分位数。
+- **轴与色条**：横纵坐标等比例（`set_aspect("equal")`，画布高度随比例定，`field_figsize`）；色条标题 = 量名 + 单位，轴标题照既有「列名 + 单位」规则；点很多（`FIELD_RASTER_ABOVE` = 2000）时数据层栅格化、其余矢量。
+- **脚本**：常量（`X`、`Y`、`COLOR`、`XLABEL`、`CLABEL`、`EQUAL_AXES`、`RASTER_ABOVE`、两个色图名）写在 `main` 之前，可改可重跑；来源注释的 `recipe` 带 `color`。
+- **指纹**：规则网格给 `array`（纵 × 横）；散点给 `offsets`（N × 2）与 `array`（N），`expected_fingerprints` 与脚本调用同一批函数（`_expected_field`）。
+
+**识别（规则，不调模型，保守）**：`ai_data_recipe.field_pick`。只读表（要有行数据）：三条来路——① 用户 / 模型点名了 `x`、`y`、`color` 三列且铺得成平面；② 点名了 `x` 与 `y`、没点 `color`，且 `x` 与表里另一列是一对位置坐标（列名按词拆开后成对：`x`/`y`、`x_A`/`y_A`、`lon`/`lat`、`row`/`col`；`axis_pair`）、`y` 是个量 → 改成「x、那一列当纵轴、`y` 当颜色」；③ 什么都没点：表里有一对成对的位置坐标，另有至少一列像「量」的数值列（排除 `x`/`y`/`t`/`id`/误差 / 拟合 / 计数等词，`FIELD_NOT_VALUE_WORDS`）时首推场图。**只有一对长度量纲的列不够**（`unit_key('x_A')` 是 `A`，单位表里也没有 Å）：必须名字成对、位置几乎不重复。反例都有测试：身高 vs 体重、浓度 vs 吸光度、时间序列、`length_mm` / `width_mm` 的形状表、`x_nm` / `y_nm` / `t_s` 轨迹、`x` / `y` / `yerr`、`x` / `y` / `y_fit`、只有两列的散点、位置重复测量。命中时备选两张：`field_map` 与**颜色量的直方图**（复用 `hist`）；响应的 `roles` 多 `field: true`、`color`、`options.color`，`y` 是第二个坐标（直方图候选里 `y` 才是那个量，右栏以响应级的 `roles` 为准）。
+
+**答案链**：`answers.color`（`confirmed_from` 的 picks、`merge_suggested` 一列不担两个角色、候选字典 `values.color`、`unplotted_rows` 把颜色列缺值的行算作没画的）；模型 `finish(plot={x, y, color})` 由 `Checker.suggest` 核（三列不同、数值列、`y` 只有一列），不合格就整项丢掉、`x` / `y` 的建议照旧。
+
+**界面**：候选卡标题「平面分布图」/ Field map，说明一句；右栏在场图时多一行「颜色」（与横轴 / 纵轴同一个下拉、同一列宽），纵轴仍是单选（不出多选）；别的图类没有这一行。文案见 `dataFigureV2.candidate.field_map.*`、`dataFigureV2.panel.color`、`errors.json` 的 `field_not_planar`。
+
+**取舍**：只有规则默认与模型建议会把「空间坐标 对 一个量」改成平面分布图；用户亲手选的按所选绘制，单位 `_A` 的写法也已改（均见下面「第二轮」）。
+
+**看护**：`tests/test_ai_data_field_map.py`（三种晶格 × 两个颜色量的**真 safe worker 指纹对拍**、规则正反例、答案链）、`tests/test_ai_data_recipe.py`（表一致性）、`web/src/components/datastudio/fieldMapPanel.test.tsx`。样本全是合成数据。
+
+### 补（2026-12-11 第二轮）：Å 单位、用户亲选优先、HO-15 的判据变化、文案
+
+**1. 坐标与颜色量的单位（只改平面分布图与它的颜色量直方图）**：既有单位规则把后缀 `_A` 读成安培，平面分布图的坐标一定是长度，所以 `ai_data_recipe.field_labels`：后缀 `_A` 的坐标列写成「名 (Å)」；颜色列只有**两个坐标都是 `_A`、自己也是 `_A`、主名（小写比较）在闭集 `ANGSTROM_VALUE_NAMES`**（`h`、`z`、`height`、`h_rel`、`h_mean`、`h_rel_mean`、`z_rel`、`z_mean`、`z_rel_mean`、`thickness`、`depth`、`roughness`、`rms`、`displacement`）里时同样拆成 Å：`h_A` → `h (Å)`、`h_rel_mean_A` → `h_rel_mean (Å)`。主名像电流（`I`、`current`）或不认识的保持既有写法（仍是 `(A)`，不猜）；坐标不是 `_A`（如 `_nm`）时颜色列也不按 Å。颜色量的直方图（`field_value_label`）在表里有一对 `_A` 位置坐标时同口径，别的表一概不变；别的图族的单位规则一个字不动。Å（U+00C5）在 Latin-1 里，脚本选中的字体都有这个字形（`tests/test_ai_data_field_map.py` 用真 worker 选出的字体核 `get_char_index`）。
+
+**2. 用户亲手选的优先**：「空间坐标对一个量」自动改写成平面分布图只用于**规则默认与模型建议**。请求里 `answers` 同时装着用户在右栏选的和前端自动套用的模型建议（`autoPicks`），后端分不出，所以由前端显式标：`setRole('x' | 'y')`（只有右栏的用户操作会调它）写 `answers.axes = "user"`（闭集，只认 `user`），经 `confirmed_from` 进 `picks["axes"]`，`field_pick` 的「点名了 x、y 没点颜色」那条路遇到它直接不改写，按用户选的画（散点）。几条来路的合流点：`finish(plot)` 的建议在 `ai_data_propose` 里经 `merge_suggested` 并进同一个 `ans`（不带 `axes`，仍改写）；前端 `autoPicks` 与用户的选择在同一个 `answers` 里（靠 `axes` 区分）；规则默认没有 `picks`。代价：用户亲选散点之后，右栏没有「颜色」行、也不再给平面分布图备选；把纵轴改回另一个坐标就回到平面分布图（见最后一条）。
+
+**3. HO-15（显微坐标 `x_um` / `y_um` + `intensity`，强度在最前）**：原判据 `expect_default` 是 `x=x_um, y=[intensity]`（强度对一个坐标）。这是一张 5×5 的荧光强度位置网格，现在规则默认给平面分布图（横 `x_um`、纵 `y_um`、颜色 `intensity`），与旧默认不同；我们认为科学上更对。处理：只在 `tests/fixtures/data_figure_cases/roles_holdout.json` 给 HO-15 的 `also_ok` 加一条 `{x: x_um, y: [y_um], group: null}`，`expect_default` 与别的用例不动；`tests/support/data_figure_recommend.py` 把 `field_map` 登记为合法画法（`METHODS`、`ERR_METHODS`、`classify`），否则「规则给出的候选必在合法全集里」的自检会拦。这两个文件是测量用的尺子、不在 `.github/judge-paths.json` 内，但仍请维护者确认这一处判据变化。`tests/test_ai_data_roles_floor.py` 的「已对的不许丢」因此仍成立。
+
+**4. 文案**：候选卡标题「平面分布图」/ Field map；说明「按数值为每个位置着色，直观呈现该量在平面上的分布。」/ Colors each position by its value to show how the quantity varies across the plane.；`field_not_planar`：「平面分布图需要两个坐标均有变化，且几乎每个位置仅对应一行数据；当前数据不满足条件，因此未绘制。」/ A field map needs both coordinates to vary and nearly every position to appear only once. This data doesn't meet those conditions, so no map was drawn.
+* **改回坐标就回到平面分布图**：点名的横轴 / 纵轴本身是一对位置坐标（纵轴改成高度后又改回 y 时就是这样）时仍画平面分布图，颜色取点名的列或缺省的那一列（`_picked_pair`）——两个位置互画的散点没有意义，也不算改写用户的选择。
+
+## 修订（2026-12-11）：一句话点名多列——点名的列一起当纵轴，「随 X 变化 / over X / vs X」里的 X 当横轴（`ai_data_recipe._hint_picks` / `_structural_x`、`ai_data_figure._x_from_phrase`）
+
+**问题**（外部评审 2026-12-11，8 句中英文请求 8 句都错）：`plot ctrl, drugA, drugB and drugC against time_h` 画成「ctrl 对 drugA」一条线。`_resolve_roles_raw` 里话中点名的列，纵轴只取第一个、横轴取剩下的第一个；v1 就有的「against / 随…变化」识别没有接到 v2。助手的 `propose_figures(hint)` 又正要求模型把列名写进一句话，所以这是主路径。
+
+1. **先落成 `picks`，再走原来的校验**：`_resolve_roles` 开头由 `_hint_picks` 把话里的点名补成 `picks.x` / `picks.y`（只补没有的键；右栏 / 模型给的 `picks` 一律优先），之后 `multi_y_ok`、「没有横轴就不画多列」的回退、`multi_y_not_drawn` 全部照旧，不另开一条路。
+2. **横轴**：`_x_from_phrase` 认列名原文紧跟在关键词后面的写法（列名可以带空格、括号：`Time (min)`、`Sample A`），先认「随 / 横轴是 / 以 X 为横轴 / over / across / as a function of」，再认「vs / versus / against」。`averaged over X`、`across A, B and C`（在列举）不认；`by X` 不认（多半是分组）。文字列不走这里。
+3. **没明说横轴**：先看结构上的横轴（日期 > 等距网格 > `design` 线索 > 宽表第一列，与默认横轴同一次序）。它也被点名了就是横轴、不算纵轴。结构上认不出、几列不能同轴、或说的是两列的相关 / 散点（`_PAIR_WORDS`）时不补，照旧「第一列对第二列」。
+4. **不能同轴**（单位不同、超过 `MULTI_Y_MAX` 列）而横轴明说了：横轴照认，纵轴只画点名的第一列，不拿第二列去当横轴。分面是另一件事，没做。误差列 / 样本量列与测量值一起点名时不另画成线。
+5. **没采纳评审的一条**：「纵轴拿不准时取第一列而不是最后一列」。实测会把身高 / 体重 / 性别这类现在画对的表横纵轴对调。
+6. **度量**：`data_figure_bench.py --suite roles --arm rules --cases all` 与 `--suite recommend` 改动前后逐字相同。看护 `tests/test_ai_data_hint_columns.py`（断言推荐那张图实际画的列）。

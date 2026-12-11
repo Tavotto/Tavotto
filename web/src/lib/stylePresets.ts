@@ -326,6 +326,27 @@ export const PALETTE_PROP: Readonly<Record<string, string>> = {
   bar_series: 'facecolor',
 }
 
+/**
+ * 脚本逐柱分了颜色的柱组（manifest `palette_groups`）：每种颜色一份，各带属于它的那几根柱的 gid。
+ * 整组同色 / 旧后端 / 柱不在清单里 = null，照旧按整条系列上色。推荐配色与样式的配色循环共用（ADR 0210 修订 2026-12-11）。
+ */
+export function barColorGroups(el: ManifestElement, has: (gid: string, prop: string) => boolean): string[][] | null {
+  if (el.role !== 'bar_series' || !el.palette_groups) return null
+  const out: string[][] = []
+  el.palette_groups.forEach((g, k) => {
+    const gid = `${el.gid}.bar_${k}`
+    if (g >= 0 && has(gid, 'facecolor')) (out[g] ??= []).push(gid)
+  })
+  const groups = out.filter(Boolean)
+  return groups.length ? groups : null
+}
+
+/** 「这个 gid 此刻暴露这条属性吗」，按 manifest 建一次表 */
+export function editableLookup(manifest: Manifest): (gid: string, prop: string) => boolean {
+  const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
+  return (gid, prop) => !!byGid.get(gid)?.editable.some((f) => f.prop === prop)
+}
+
 const SUB_LABEL_RE = /^\([a-z]\)$/i
 
 export const isSubLabel = (t: TextObject) => SUB_LABEL_RE.test(t.text.trim())
@@ -357,13 +378,18 @@ export function extractFromManifest(manifest: Manifest, scale = 1): StylePreset[
 /** 从面板提取系列配色（按 gid 顺序） */
 export function extractPalette(manifest: Manifest): string[] {
   const colors: string[] = []
+  const has = editableLookup(manifest)
   for (const el of manifest.elements) {
     const prop = PALETTE_PROP[el.role]
     if (!prop || el.palette_series === false) continue
-    const f = el.editable.find((x) => x.prop === (el.role === 'line' ? 'color' : 'facecolor'))
-    // 引擎报 `none` 的是「没有颜色」（#427），不是一种配色
-    if (typeof f?.value === 'string' && f.value !== 'none' && !colors.includes(f.value)) {
-      colors.push(f.value)
+    const bars = barColorGroups(el, has)
+    const sources = bars ? bars.map((gids) => manifest.elements.find((e) => e.gid === gids[0])) : [el]
+    for (const src of sources) {
+      const f = src?.editable.find((x) => x.prop === prop)
+      // 引擎报 `none` 的是「没有颜色」（#427），不是一种配色
+      if (typeof f?.value === 'string' && f.value !== 'none' && !colors.includes(f.value)) {
+        colors.push(f.value)
+      }
     }
   }
   return colors.slice(0, 8)
@@ -450,12 +476,23 @@ export function planStyle(
     // 否则改一下样式字号（`presetDelta` 带着 palette 的那次）就把选好的方案冲回样式的循环色
     if (preset.palette?.length && !doc.colorKeys) {
       let i = 0
+      const has = editableLookup(manifest)
       for (const el of manifest.elements) {
         const prop = PALETTE_PROP[el.role]
         if (!prop) continue
         if (!el.editable.some((f) => f.prop === prop)) continue
         // 装饰线不是系列，不占循环里的颜色（ADR 0210 修订 2026-12-09）；字段缺席 = 系列
         if (el.palette_series === false) continue
+        // 脚本逐柱分了颜色：一种颜色占循环里的一格。整组已经有 override（用户或样式按整组上过色）时照旧按整组写
+        const bars = effectiveOverride(panel.overrides, el.gid, prop) ? null : barColorGroups(el, has)
+        if (bars) {
+          for (const gids of bars) {
+            const value = preset.palette[i % preset.palette.length]
+            for (const gid of gids) patches.push({ gid, prop, value })
+            i += 1
+          }
+          continue
+        }
         patches.push({ gid: el.gid, prop, value: preset.palette[i % preset.palette.length] })
         i += 1
       }
@@ -511,11 +548,14 @@ export function styleOverrideTargets(
   manifest: Manifest,
 ): { gid: string; prop: string }[] {
   const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
+  // 逐柱分色的柱组：配色循环的颜色写在单根柱上（`barColorGroups`），与整组的 `facecolor` 同一回事
+  const has = editableLookup(manifest)
+  const bars = new Set(manifest.elements.flatMap((e) => barColorGroups(e, has)?.flat() ?? []))
   return panel.overrides
     .filter((o) => {
       const el = byGid.get(o.gid)
       if (!el || !el.editable.some((f) => f.prop === o.prop)) return false
-      return !!STYLE_ROLE_PROPS[el.role]?.includes(o.prop) || PALETTE_PROP[el.role] === o.prop
+      return !!STYLE_ROLE_PROPS[el.role]?.includes(o.prop) || PALETTE_PROP[el.role] === o.prop || (o.prop === 'facecolor' && bars.has(o.gid))
     })
     .map((o) => ({ gid: o.gid, prop: o.prop }))
 }

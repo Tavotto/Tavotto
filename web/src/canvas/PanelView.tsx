@@ -43,8 +43,7 @@ import {
 } from '@/lib/tickSides'
 import { diagnosticHash } from '@/diagnostics'
 import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/store/actions'
-import { pdfFontProblem, pdfRedrawCandidate, redrawOffered } from '@/lib/scriptedBitmaps'
-import { pdfFontFactsOf, pdfRedrawHeld, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { redrawOffered } from '@/lib/scriptedBitmaps'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -104,7 +103,7 @@ import {
 } from './interactions'
 import { openQuickEdit } from './quickEditStore'
 import { pageToContentVec, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
-import { Info } from '@/components/ui/icons'
+import { Info, RefreshCw } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
@@ -1398,6 +1397,37 @@ function useElapsed(on: boolean, ms: number): boolean {
   return on && elapsed
 }
 
+/**
+ * 角标放得下整枚吗（图小时，面板的屏幕宽度比整枚角标还窄）：放不下就收成只有图标，完整文字留在悬停提示里，
+ * 而不是换行挤成竖排或伸出面板。判据 = 整枚角标自然宽度（最近一次完整渲染时量的）> 面板屏幕宽度（世界层宽度 × zoom）。
+ * 高度不变（两种形态都是同一行）。
+ */
+function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const chipRef = useRef<HTMLSpanElement>(null)
+  const [compact, setCompact] = useState(false)
+  const natural = useRef<{ key: string; w: number } | null>(null)
+  const key = shown ? `${shown.tone}|${shown.text}|${shown.redraw ? 1 : 0}|${shown.rerun ? 1 : 0}|${shown.hint ? 1 : 0}|${shown.cold ? 1 : 0}` : ''
+  useLayoutEffect(() => {
+    const chip = chipRef.current
+    const wrap = wrapRef.current
+    if (!chip || !wrap || !shown) return
+    if (natural.current?.key !== key) {
+      // 内容变了：先展开量一次自然宽度（下一轮再判）
+      if (compact) return setCompact(false)
+      natural.current = { key, w: chip.scrollWidth }
+    }
+    const host = wrap.offsetParent as HTMLElement | null
+    // 量不到（尚未布局 / 无布局的环境）：不收，照常显示整枚
+    if (!host || host.clientWidth <= 0 || natural.current.w <= 0) return compact ? setCompact(false) : undefined
+    // 外层 `p-1` 左右各 4 px
+    const avail = host.clientWidth * zoom - 8
+    const next = natural.current.w > avail + 0.5
+    if (next !== compact) setCompact(next)
+  })
+  return { wrapRef, chipRef, compact }
+}
+
 function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
   const render = usePanelRender(obj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
@@ -1430,20 +1460,10 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   // 画布上挂的是有脚本的位图原件（T-005）：**只在单选这张图时**说，给「用脚本重画」。
   // 不在打开项目时跑任何东西（ADR 0013 §6）——点了才重画；常驻在每张 PNG 上只会教人忽略角标
   const soleSelected = useSelectionStore((s) => s.ids.length === 1 && s.ids[0] === obj.id)
-  // PDF 原件（T-005 补充）：单选时才问一次后端它的字体事实（只读文件），用了 Type 3 / 有缺字才给同一个按钮
-  const pdfCandidate = soleSelected && !editing && pdfRedrawCandidate(obj)
-  const pdfMtime = useAssetStore((s) => (pdfCandidate ? s.byId[obj.fileId]?.mtime : undefined))
-  const pdfFacts = usePdfFontFacts((s) => (pdfCandidate ? pdfFontFactsOf(obj.fileId, s.byKey) : undefined))
-  useEffect(() => {
-    if (pdfCandidate && pdfMtime !== undefined) usePdfFontFacts.getState().request(obj.fileId)
-  }, [pdfCandidate, pdfMtime, obj.fileId])
-  // 角标描述的是**原件**，所以只在画布此刻真的显示着原件时才出（体验报告 v3.1 2A；`showsDiskOriginal` 由
-  // 面板按它自己的显示源算好传进来）：画布已经是引擎产物（位图 / SVG）而角标还说「原件字体不兼容 · 用脚本重画」，就是自相矛盾
-  // 试画时引擎环境缺字、保留了原件（`prepareScriptedPdfOriginalsForRedraw` 的缺字闸）：不再给重画按钮，改说原因
-  const pdfHeld = usePdfFontFacts((s) => (pdfCandidate ? pdfRedrawHeld(obj.fileId, s.held) : false))
-  const pdfOffered = soleSelected && !editing && showsDiskOriginal && redrawOffered(obj, pdfFacts)
-  const offerRedraw = pdfOffered && !pdfHeld
-  const pdfProblem = obj.fileKind === 'pdf' ? pdfFontProblem(pdfFacts) : null
+  // 只有位图原件给「重新生成」。PDF 原件的字体（Type 3 / 缺字）不在画布上说：用户动手渲染时由引擎静默换成脚本重画
+  // （`autoRedrawPdfOriginals`，ADR 0139 修订 2026-12-11）——这里不问后端字体事实、不读它
+  // 角标描述的是**原件**，所以只在画布此刻真的显示着原件时才出（`showsDiskOriginal` 由面板按它自己的显示源算好传进来）
+  const offerRedraw = soleSelected && !editing && showsDiskOriginal && obj.fileKind === 'raster' && redrawOffered(obj)
 
   // 角标画在世界层里，反向缩放保持屏幕上恒定大小
   const scale = 1 / zoom
@@ -1460,7 +1480,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     rasterEditing ||
     approx ||
     sourceMissing ||
-    pdfOffered
+    offerRedraw
   // 一次普通的重渲染（松手、改一个值）画布上已经是用户要的样子了（预览平面 / 上一版
   // 留着），这时立刻亮「渲染中」只会让每次松手都闪一下角标（2026-09-25 用户反馈）。
   // 所以这一档**过了 BUSY_BADGE_DELAY_MS 还没画完**才说；冷启动本来就慢，挂着的是
@@ -1560,21 +1580,11 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
         hint: badge(frameBlocked ? 'frameLegacyBlockedHint' : 'frameLegacyHint'),
       }
     }
-    if (pdfOffered && pdfHeld) {
-      return {
-        tone: 'info',
-        cold: false,
-        text: badge(pdfProblem === 'pdfMissingGlyphs' ? 'pdfMissingGlyphs' : 'pdfHeld'),
-        hint: badge('pdfHeldHint'),
-      }
-    }
     if (offerRedraw) {
-      return pdfProblem
-        ? { tone: 'info', cold: false, text: badge(pdfProblem), hint: badge(pdfProblem === 'pdfType3' ? 'pdfType3Hint' : 'pdfMissingGlyphsHint'), redraw: true }
-        : { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
+      return { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, pdfOffered, pdfHeld, pdfProblem])
+  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)
@@ -1583,6 +1593,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   }, [info])
   const { mounted, state } = usePresence(!!info, DURATION.exit)
   const shown = info ?? last.current
+  const { wrapRef, chipRef, compact } = useCompactBadge(shown, zoom)
 
   const live = (
     <span data-panel-render-live aria-live="polite" className="sr-only">
@@ -1595,23 +1606,28 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     <>
     {live}
     <div
+      ref={wrapRef}
       data-state={state}
       className={cn(
         'pointer-events-none absolute left-0 top-0 origin-top-left p-1',
         'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
       )}
-      style={{ transform: `scale(${scale})` }}
+      // 角标按 1/zoom 反向缩放，所以可用宽度 = 面板宽度 × zoom（缩放之后恰好是面板的屏幕宽度）。放不下整枚（`useCompactBadge`）
+      // 就收成只有图标、完整文字留在悬停提示里——不换行、不挤成竖排，高度不变
+      style={{ transform: `scale(${scale})`, maxWidth: `${zoom * 100}%` }}
     >
       {/* 中性两档（构建中 / 提示）挂 `data-on-paper`：角标画在图（纸）上，ink / surface 换成纸上的墨与纸
           （index.css 末尾）——界面的 ink 在暗色里反成浅灰，浅灰底压在白图上几乎看不见（2026-10-13 UI 审计）。
           过期 / 出错两档不挂：它们的锚点色底与 -content 字是按界面 surface 配好的一对，换了 surface 就拆散了（Codex #995） */}
       <span
+        ref={chipRef}
         {...(shown.tone === 'busy' || shown.tone === 'info' ? { 'data-on-paper': '' } : {})}
         data-panel-badge={shown.tone}
+        {...(compact ? { 'data-badge-compact': '', title: [shown.text, shown.redraw ? badge('redraw') : '', shown.hint].filter(Boolean).join(' · ') } : {})}
         className={cn(
           // 角标是 chip：胶囊（圆角族 full）。三种语气三种颜色（2026-10-07 设计审计 §10.1：此前「过期」与
           // 「构建中」同为 ink 底，看不出哪个要处理）：构建中 = 墨 + 转圈；过期 = warn 锚点；出错 = danger 锚点
-          'relative flex items-center gap-1 overflow-hidden rounded-full px-1.5 py-0.5 text-xs',
+          'relative flex max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs',
           shown.tone === 'error'
             ? 'bg-danger-surface font-medium text-danger-content inset-ring inset-ring-danger-border'
             : shown.tone === 'stale'
@@ -1625,8 +1641,11 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
         {shown.tone === 'busy' && (
           <Spinner size={ICON_SIZE.xs} aria-hidden className="opacity-80" />
         )}
-        {shown.text}
-        {shown.redraw && <span aria-hidden className="opacity-60">·</span>}
+        {shown.tone === 'busy' && compact && <span className="sr-only">{shown.text}</span>}
+        {/* 收成图标时留一根只占行高的细柱：两种形态同高，换形态不跳 */}
+        {compact && <span aria-hidden className="inline-block w-0 overflow-hidden">{'\u00a0'}</span>}
+        {!compact && shown.text}
+        {!compact && shown.redraw && <span aria-hidden className="opacity-60">·</span>}
         {/* 只有这一小块接指针事件。整枚角标收回指针事件是不行的：外层刻意是
             `pointer-events-none`（角标画在面板左上角，图内标题常常就在那儿），
             而 raster 那一档的角标**整个编辑期间常驻**——89×19 的一块死区会让
@@ -1648,9 +1667,9 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
                 .getState()
                 .open({ script: shown.rerun! }, { run: true })
             }}
-            className="pointer-events-auto -mx-1.5 -my-0.5 rounded-full px-1.5 py-0.5 outline-none hover:opacity-80 focus-visible:focus-ring"
+            className="pointer-events-auto -mx-1.5 -my-0.5 shrink-0 rounded-full px-1.5 py-0.5 outline-none hover:opacity-80 focus-visible:focus-ring"
           >
-            {badge('nativeRerun')}
+            {compact ? <RefreshCw size={ICON_SIZE.xs} aria-label={badge('nativeRerun')} /> : badge('nativeRerun')}
           </button>
         )}
         {shown.redraw && (
@@ -1663,10 +1682,13 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
               e.stopPropagation()
               void redrawWithScript(obj.id)
             }}
-            className="pointer-events-auto -my-0.5 rounded-full px-1.5 font-medium underline underline-offset-[3px] outline-none hover:opacity-80 focus-visible:focus-ring"
+            className="pointer-events-auto -my-0.5 shrink-0 rounded-full px-1.5 font-medium underline underline-offset-[3px] outline-none hover:opacity-80 focus-visible:focus-ring"
           >
-            {badge('redraw')}
+            {compact ? <RefreshCw size={ICON_SIZE.xs} aria-label={badge('redraw')} /> : badge('redraw')}
           </button>
+        )}
+        {compact && !shown.hint && !shown.redraw && !shown.rerun && shown.tone !== 'busy' && (
+          <Info size={ICON_SIZE.xs} aria-label={shown.text} className="opacity-80" />
         )}
         {shown.hint && (
           <button
@@ -1675,7 +1697,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
             title={shown.hint}
             aria-label={badge('hintLabel')}
             onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto -my-0.5 flex size-4 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
+            className="pointer-events-auto -my-0.5 flex size-4 shrink-0 items-center justify-center rounded-full opacity-80 outline-none hover:opacity-100 focus-visible:focus-ring"
           >
             <Info size={ICON_SIZE.xs} aria-hidden />
           </button>
