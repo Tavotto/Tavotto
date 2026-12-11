@@ -165,6 +165,7 @@
     "external_change": "This layout changed on disk outside Tavotto. This save wasn’t written.",
     "file_locked": "The file is locked by another program. Close whatever has it open and retry.",
     "folder_read_only": "This folder doesn’t allow writing, so nothing was saved. Check the folder’s permissions or save somewhere else.",
+    "project_folder_missing": "The project folder is no longer where it was, so nothing was saved. Choose its new location — your changes are still kept on this computer.",
     "svg_figure_unavailable": "{{figure}} can’t be exported as SVG yet: this figure uses custom code that can affect how it is drawn, so to keep the SVG and the PDF the same figure, no SVG was written. The other formats were exported as usual; you can also convert the PDF in a vector editor.",
     "svg_source_unsupported": "{{id}} cannot be safely converted to SVG from its current source. Export as PDF instead.",
     "svg_snapshot_missing": "{{id}} can’t be exported as SVG yet: run this figure’s script first, then export SVG again, or export as PDF instead.",

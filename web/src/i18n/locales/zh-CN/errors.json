@@ -165,6 +165,7 @@
     "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
     "file_locked": "文件被其他程序占用，请关闭正在打开它的程序后重试。",
     "folder_read_only": "这个文件夹不允许写入，这次没有保存。请检查文件夹权限，或换一个位置保存。",
+    "project_folder_missing": "项目文件夹已不在原来的位置，这次没有保存。请重新选择它的新位置，改动仍保留在本机。",
     "svg_figure_unavailable": "{{figure}} 暂时无法导出为 SVG：这张图用了会影响绘制过程的自定义代码，为保证 SVG 与 PDF 是同一张图，这次没有导出 SVG。其余格式已照常导出，也可用 PDF 在矢量软件里转换。",
     "svg_source_unsupported": "{{id}} 的当前来源无法安全转换为 SVG。请改用 PDF 格式导出。",
     "svg_snapshot_missing": "{{id}} 暂时无法导出为 SVG：请先运行这张图的脚本，再导出 SVG，或改用 PDF 导出。",

@@ -21,6 +21,7 @@ import {
   prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave,
   captureFigureSnapshotSave,
   getWindowHold,
+  markProjectFolderMissing,
   mergeSavedDocumentSources,
   projectFileSnapshot,
   setProjectFile,
@@ -160,6 +161,12 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     return true
   } catch (e) {
     await cancelProjectFileSave(intent)
+    // 项目文件夹被改名 / 挪走（B4）：不是冲突、也不是可重试的失败。编辑还在本机槽位；顶栏给「重新选择文件夹」
+    // （自动展开一次），这里不再另弹一条提示——同一件事只留一处
+    if (e instanceof ApiError && e.status === 409 && e.body.code === 'project_folder_missing') {
+      markProjectFolderMissing(ctx.pj)
+      return false
+    }
     const revision =
       e instanceof ApiError && e.status === 409 && e.body.code === 'external_change'
         ? e.body.revision

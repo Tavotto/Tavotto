@@ -44,6 +44,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import projectroot
+
 #: 同一进程内并发写同一个路径时临时文件不能重名（外面的锁只保证同一份数据
 #: 的顺序，不保证不同路径/不同调用点之间互斥）。
 _SEQ_LOCK = threading.Lock()
@@ -337,6 +339,8 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
     umask 建出来，直接 replace 会把 0755 变成 0644；ADR 0110 §五）。设不上就整次失败、原件未动。
     """
     path = Path(path)
+    # 项目根永远不由保存动作创建（B4）：根不在 / 不是同一个目录时抛 `ProjectFolderMissing`，一个字节都没写
+    projectroot.check(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -459,6 +463,11 @@ def publish_file(tmp: Path, dest: Path) -> None:
     tmp = Path(tmp)
     dest = Path(dest)
     try:
+        projectroot.check(dest)
+    except projectroot.ProjectFolderMissing:
+        _discard(tmp)
+        raise
+    try:
         dest.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         _discard(tmp)
@@ -501,6 +510,7 @@ def publish_file_if_absent(tmp: Path, dest: Path) -> None:
     if tmp.resolve() == dest.resolve() or tmp.parent.resolve() != dest.parent.resolve():
         raise ValueError("临时文件必须与目标不同名并在同一个目录")
     try:
+        projectroot.check(dest)
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -546,6 +556,7 @@ def publish_directory_if_absent(tmp: Path, dest: Path) -> None:
     dest = dest.parent.resolve() / dest.name
     if tmp == dest or tmp.parent != dest.parent:
         raise ValueError("临时目录与目标必须是不同名的同父目录")
+    projectroot.check(dest)
 
     def directory_identity():
         try:

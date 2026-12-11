@@ -613,6 +613,12 @@ interface DocumentState {
    */
   projectWriteFailedDoc: string | null
   /**
+   * 项目文件夹被改名 / 挪走了（B4，后端 409 `project_folder_missing` / 自动保存回 `folder_missing`）：存的是**项目 id**，
+   * **等于当前项目时**顶栏落到「项目文件夹不在原位」档（说明 + 「重新选择文件夹」）。它说的是项目、不是某份文档，所以不挂 documentId。
+   * 本机槽位照常存着最新编辑；下一次写进项目成功（文件夹改回来了）就清，用户重新选了文件夹（换了项目）也清。
+   */
+  projectFolderMissingFor: string | null
+  /**
    * 「整体换文档」的代次，每次载入 +1（磁盘恢复 / 载入布局 / 切项目）。
    *
    * 自动保存的订阅靠它把**载入**与**编辑**区分开。两者都会换掉 `doc` 与
@@ -853,6 +859,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   projectReadOnlyDoc: null,
   projectConflict: null,
   projectWriteFailedDoc: null,
+  projectFolderMissingFor: null,
   loadSeq: 0,
   derivedSeq: 0,
   snapshotSeq: 0,
@@ -1518,7 +1525,7 @@ function ownerProjectForWrite(docId: string): string | null {
 }
 
 /** 用户真改了一笔：显式打开的别的项目的排版，从这一刻起属于打开它的那个项目 */
-function claimDocumentOnEdit(): void {
+export function claimDocumentOnEdit(): void {
   const claim = pendingClaim
   if (!claim) return
   docProject = claim
@@ -2099,7 +2106,27 @@ export function isProjectConflictActive(
   return s.projectConflict?.docId === s.documentId && (s.projectFile?.revision ?? '') === s.projectConflict.base
 }
 
+/** 记下「这个项目的文件夹不在原位了」（保存 / 自动保存撞上 `project_folder_missing`）：顶栏据此给出口 */
+export function markProjectFolderMissing(pj: string | null): void {
+  if (pj !== null && useDocumentStore.getState().projectFolderMissingFor !== pj) {
+    useDocumentStore.setState({ projectFolderMissingFor: pj })
+  }
+}
+
+export function clearProjectFolderMissing(): void {
+  if (useDocumentStore.getState().projectFolderMissingFor !== null) {
+    useDocumentStore.setState({ projectFolderMissingFor: null })
+  }
+}
+
 function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number, bindingWrite?: BindingWrite): void {
+  if (result.state === 'folder_missing') {
+    // 不是只读、也不是瞬时失败：什么都没写进项目，不进「连败计数」，直接给「重新选择文件夹」的出口
+    markProjectFolderMissing(pj)
+    return
+  }
+  // 能写进项目 = 文件夹还在（改回来了）：出口自己熄灭
+  if (result.state === 'saved' && useDocumentStore.getState().projectFolderMissingFor === pj) clearProjectFolderMissing()
   if (result.state === 'busy' || result.state === 'failed' || result.state === 'refused') {
     const n = (projectWriteFailures.get(id) ?? 0) + 1
     projectWriteFailures.set(id, n)

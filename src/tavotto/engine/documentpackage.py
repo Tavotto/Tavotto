@@ -20,7 +20,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import BinaryIO, ContextManager
 
-from . import atomicio, brand, documents
+from . import atomicio, brand, documents, projectroot
 from .packagemembers import (
     _METADATA as _METADATA,
     LAYOUT_MEMBER as LAYOUT_MEMBER,
@@ -537,7 +537,7 @@ def staged_package(
     if type(overwrite) is not bool or type(legacy_names) is not bool:
         raise PackageError("invalid_output", "Invalid package output request")
     destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(destination.parent)
     fd, name = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
