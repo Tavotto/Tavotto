@@ -29,6 +29,7 @@ import { create } from 'zustand'
 import { msg } from '@/i18n/message'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { type Cell } from '@/lib/batchGrid'
+import { activateCanvas } from '@/store/canvasSession'
 import { useDocumentStore } from '@/store/documentStore'
 import {
   capturedOf,
@@ -36,11 +37,12 @@ import {
   finishedWithFigures,
   isLivePhase,
   scriptTarget,
+  setPrepOwnerCheck,
   useProjectPreparationStore,
   type PrepEntry,
 } from '@/store/projectPreparationStore'
 import { useUiStore } from '@/store/uiStore'
-import { addRuntimePanelToCanvas } from '@/store/workspace'
+import { addRuntimePanelToCanvas, useWorkspaceStore } from '@/store/workspace'
 import type { CapturedFigureDescriptor, PreparationReport } from '@/lib/api'
 import type { HistoryEntry } from '@/store/documentStore'
 
@@ -78,6 +80,10 @@ export interface BatchItem {
   waitingToLand: CapturedFigureDescriptor[] | null
   /** 被服务端名额拦下时的「已完成项数」：之后有别的项结局了才再试 */
   limitedAt: number | null
+  /** 归属已失效（目标画布没了…）：之后的结果不再回填格子，按脚本自己的常规行为处理 */
+  released?: boolean
+  /** 曾经出错 / 需要处理：之后（即使又在跑了）仍归本批，成功时回到原格 */
+  deferred?: boolean
 }
 
 export interface BatchRun {
@@ -91,6 +97,11 @@ export interface BatchRun {
   documentId: string
   /** 点击时按本批总数算好的格子：脚本 → 它的格（失败的脚本留空格，不重排别的图） */
   cells: Record<string, Cell>
+  /**
+   * 批结束之后补落的那一张图自己的那一步历史（状态行「撤销」只撤它）。它不并进「添加 N 张图」；
+   * 撤销它之后这个脚本不再被认领（用户亲手拿掉的图，之后再跑按普通脚本处理）
+   */
+  lastLate?: HistoryEntry | null
 }
 
 interface BatchState {
@@ -112,6 +123,17 @@ const keyOfScript = (script: string): string => `script:${script}`
 const sessionKey = (r: PreparationReport): string => `${r.session_id}:${r.provider.attempt_id ?? ''}`
 
 const unsettled = (it: BatchItem): boolean => it.state === 'queued' || it.state === 'running'
+
+/** 出错 / 需要处理的条目批结束后仍归本批：之后从任何入口跑成功，图回到发起时那张画布的原格 */
+const isOwned = (it: BatchItem): boolean =>
+  !it.released && it.state !== 'placed' && (it.state === 'failed' || it.state === 'attention' || !!it.deferred)
+
+/** 这个准备条目（`script:<脚本>`）此刻归批量生成：成功后由这里放回格子，准备会话 store 不替用户进入图内编辑 */
+export function isBatchOwnedKey(key: string): boolean {
+  const run = useBatchPrepareStore.getState().run
+  return !!run && run.items.some((it) => it.key === key && isOwned(it))
+}
+setPrepOwnerCheck(isBatchOwnedKey)
 
 /**
  * 一个已发起的条目此刻在哪一步（纯函数，读后端报告，不另判）：
@@ -142,7 +164,8 @@ const store = () => useProjectPreparationStore.getState()
 function patchItem(script: string, patch: Partial<BatchItem>): void {
   useBatchPrepareStore.setState((s) => {
     if (!s.run) return s
-    return { run: { ...s.run, items: s.run.items.map((it) => (it.script === script ? { ...it, ...patch } : it)) } }
+    const mark = patch.state === 'failed' || patch.state === 'attention' ? { deferred: true } : {}
+    return { run: { ...s.run, items: s.run.items.map((it) => (it.script === script ? { ...it, ...mark, ...patch } : it)) } }
   })
 }
 
@@ -172,7 +195,7 @@ function report(run: BatchRun): void {
     // 「未能生成」（运行出错）与「需要处理」（要用户先回答 / 装组件 / 补参数，本批不代办）分开计，不混成一个数
     const key =
       failed > 0 && attention > 0 ? 'stage.batchPartialAttention' : attention > 0 ? 'stage.batchAttention' : 'stage.batchPartial'
-    ui.setStatus(msg(key, { done: added, failed, attention }, 'workspace'), 'info', {
+    ui.setStatus(msg(key, { done: added, failed, count: attention }, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
       action: {
         label: msg('stage.batchView', undefined, 'workspace'),
@@ -185,12 +208,19 @@ function report(run: BatchRun): void {
     })
     return
   }
-  const entry = run.entry
+  const entry = run.lastLate ?? run.entry
   const documentId = run.documentId
+  const elsewhere = useDocumentStore.getState().activeCanvasId !== run.canvasId && canvasStatus(run) === 'elsewhere'
   ui.setStatus(msg('stage.batchDone', { count: added }, 'workspace'), 'done', {
     owner: BATCH_STATUS_OWNER,
     dismissMs: 10_000,
-    action: entry
+    action: elsewhere
+      ? {
+          // 补落的图在原画布上：不替用户换看，状态行给「查看」，点了才切过去
+          label: msg('stage.batchView', undefined, 'workspace'),
+          run: () => activateCanvas(run.canvasId),
+        }
+      : entry
       ? {
           label: msg('topbar.undo', undefined, 'workspace'),
           run: () => {
@@ -199,6 +229,8 @@ function report(run: BatchRun): void {
             if (cur.documentId === documentId && cur.past.at(-1) === entry) {
               if (undoRunner) undoRunner()
               else cur.undo()
+              // 撤的若是补落的那一张：提示不再说「已添加」了
+              if (run.lastLate === entry) useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
             } else useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
           },
         }
@@ -215,7 +247,7 @@ export function setBatchUndoRunner(run: () => void): void {
 /* ---------------------------------------------------------------- 落地 */
 
 /** 把一次生成的图放进发起时的那张画布（只调 `addRuntimePanelToCanvas`，**不**调 `openFastEdit`）；放进几张就回几 */
-function place(run: BatchRun, script: string, descriptors: readonly CapturedFigureDescriptor[]): number {
+function place(run: BatchRun, script: string, descriptors: readonly CapturedFigureDescriptor[], late = false): number {
   const g = captureProjectEpoch()
   const before = useDocumentStore.getState().past.length
   let n = 0
@@ -229,6 +261,12 @@ function place(run: BatchRun, script: string, descriptors: readonly CapturedFigu
     if (addRuntimePanelToCanvas(d, undefined, undefined, { guard: () => g.still(), cell, select: false })) n += 1
   }
   if (n === 0) return 0
+  if (late) {
+    // 批结束之后补落的图自成一步：撤销只撤它，不动原来那批与用户之后的改动
+    const entry = useDocumentStore.getState().past.at(-1) ?? null
+    useBatchPrepareStore.setState((st) => (st.run && st.run.id === run.id ? { run: { ...st.run, lastLate: entry } } : st))
+    return n
+  }
   // 并入「添加 N 张图」那一条历史：只在栈顶仍是它时并（用户中途又改了别的就另记一条）
   const doc = useDocumentStore.getState()
   const grew = doc.past.length - before
@@ -266,18 +304,50 @@ function land(item: BatchItem, r: PreparationReport): void {
   if (item.landed === key) return
   const figures = capturedOf(r)
   const status = canvasStatus(run)
+  // 出错 / 需要处理的脚本在批结束之后才跑成功（任何入口）：回到原画布的原格，自成一步
+  const late = !!item.deferred || item.state === 'failed' || item.state === 'attention'
   if (status === 'gone') {
-    patchItem(item.script, { state: 'failed', landed: key })
+    patchItem(item.script, { state: 'failed', landed: key, released: true })
     return
   }
   if (status === 'elsewhere') {
+    // 用户正看着别的画布：补落的图悄悄落到原画布（不换看、不抢焦点）；他此刻正在编辑别的东西就等他回来
+    if (late && landElsewhere(run, item, figures, key)) return
     patchItem(item.script, { state: 'running', landed: key, waitingToLand: figures })
     watchCanvas()
     return
   }
-  const n = place(run, item.script, figures)
+  const n = place(run, item.script, figures, late)
   patchItem(item.script, { state: 'placed', landed: key, figures: n, waitingToLand: null })
+  if (late) closeCardOf(item)
   settledCount += 1
+}
+
+/** 补落的图成功放回之后，这个脚本的准备卡（用户正看着的那张）照常收起 */
+function closeCardOf(item: BatchItem): void {
+  const prep = store()
+  if (prep.focus === item.key && useUiStore.getState().guideCard === 'card') useUiStore.getState().setGuideCard('closed')
+}
+
+/**
+ * 目标画布不是激活画布：同一个同步片段里切过去 → 放 → 切回（视图、选中、取景由画布会话原样还原，界面上没有闪动）。
+ * 用户正在编辑文字 / 裁剪 / 图内编辑时不碰，回 false 由调用方等他回来。
+ */
+function landElsewhere(run: BatchRun, item: BatchItem, figures: readonly CapturedFigureDescriptor[], key: string): boolean {
+  const ui = useUiStore.getState()
+  if (ui.editingTextId || ui.cropTargetId || useWorkspaceStore.getState().activePanelId) return false
+  const back = useDocumentStore.getState().activeCanvasId
+  activateCanvas(run.canvasId)
+  let n = 0
+  try {
+    n = place(run, item.script, figures, true)
+  } finally {
+    activateCanvas(back)
+  }
+  patchItem(item.script, { state: 'placed', landed: key, figures: n, waitingToLand: null })
+  closeCardOf(item)
+  settledCount += 1
+  return true
 }
 
 function flushWaiting(): void {
@@ -307,9 +377,22 @@ function watchCanvas(): void {
   if (unsubDoc) return
   unsubDoc = useDocumentStore.subscribe((s, prev) => {
     const run = useBatchPrepareStore.getState().run
-    if (run?.entry && prev.past.at(-1) === run.entry && s.past.at(-1) !== run.entry && s.past.length === prev.past.length - 1) {
+    // 换看另一张画布也会换掉整套撤销栈（每张画布各一套）：只有同一张画布上的栈顶被弹掉才算「撤销了本批」
+    if (
+      run?.entry &&
+      s.activeCanvasId === prev.activeCanvasId &&
+      s.documentId === prev.documentId &&
+      prev.past.at(-1) === run.entry &&
+      s.past.at(-1) !== run.entry &&
+      s.past.length === prev.past.length - 1
+    ) {
       abandon()
       return
+    }
+    // 目标画布被删了：归属失效（之后的结果按脚本自己的常规行为处理，不去别的画布补落）
+    if (run && s.canvases !== prev.canvases && !s.canvases.some((c) => c.id === run.canvasId)) {
+      for (const it of run.items) if (isOwned(it)) patchItem(it.script, { released: true })
+      after()
     }
     if (s.activeCanvasId !== prev.activeCanvasId) flushWaiting()
   })
@@ -329,10 +412,15 @@ function evaluate(): void {
   if (!run) return
   const entries = store().entries
   for (const it of run.items) {
-    if (!it.opened || it.waitingToLand) continue
-    if (it.state !== 'running' && it.state !== 'attention') continue
+    if (!it.opened || it.waitingToLand || it.released) continue
+    if (it.state !== 'running' && it.state !== 'attention' && it.state !== 'failed') continue
     const e = entries[it.key]
     const v = verdictOf(e, it.baseKey)
+    // 批结束后仍归本批的「出错」条目：只关心它之后有没有跑成功
+    if (it.state === 'failed') {
+      if (v === 'done' && e?.report && sessionKey(e.report) !== it.landed) land(it, e.report)
+      continue
+    }
     if (v === 'done' && e?.report) land(it, e.report)
     else if (v === 'failed') {
       patchItem(it.script, { state: 'failed' })
@@ -354,7 +442,7 @@ function after(): void {
   if (useBatchPrepareStore.getState().active !== active) useBatchPrepareStore.setState({ active })
   report(cur)
   // 全部有了结局才停：需要处理的脚本之后由用户在卡片上答完时，图仍放进发起时的那张画布（订阅留到换项目 / 下一批）
-  if (!active && !cur.items.some((it) => it.state === 'attention')) stopWatching()
+  if (!active && !cur.items.some(isOwned)) stopWatching()
 }
 
 function stopWatching(): void {

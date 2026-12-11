@@ -402,7 +402,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         // 用户正看着这张卡（聚焦且展开）才自动进入：放到后台（角标）或收起之后他可能正在编辑别的图，不抢他的工作区——角标上仍有「进入编辑」
         patch(key, () => ({ armed: false }))
         const figures = capturedOf(report)
-        const watching = get().focus === key && useUiStore.getState().guideCard === 'card' && !cur?.batch
+        const watching = get().focus === key && useUiStore.getState().guideCard === 'card' && !cur?.batch && !ownerCheck?.(key)
         // 部分捕获同理：有图没捕获到（`failed_figures`）是用户必须看到的，不自动进入把卡片盖掉
         if (
           watching &&
@@ -791,6 +791,15 @@ export function endedWithoutEdit(report: PreparationReport): boolean {
     return !(report.outcome.code === 'safe_file_operation_blocked' && !last?.declined)
   }
   return false
+}
+
+/**
+ * 批量生成（`batchPrepareStore`）名下的脚本（出错 / 需要处理、批结束后仍归它）：之后从任何入口跑成功，图由批量生成放回
+ * 发起时那张画布的原格——不自动进入编辑、不新建画布。反向注入（批量生成 import 本 store，这里不能 import 它）
+ */
+let ownerCheck: ((key: string) => boolean) | null = null
+export function setPrepOwnerCheck(fn: ((key: string) => boolean) | null): void {
+  ownerCheck = fn
 }
 
 /** 自动进入编辑：动态 import（`prepEnterEdit` 反过来 import 本 store）；回来时项目 / 代已换了就整个丢掉 */

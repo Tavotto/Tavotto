@@ -9995,11 +9995,11 @@ export default interface Resources {
     "stage": {
       "addFigure": "添加图",
       "backToCanvas": "返回画布",
-      "batchAttention": "已添加 {{done}} 张图，{{attention}} 张需要处理",
+      "batchAttention_other": "已添加 {{done}} 张图，{{count}} 张需要处理",
       "batchDone_other": "已添加 {{count}} 张图",
       "batchHistory_other": "添加 {{count}} 张图",
       "batchPartial": "已添加 {{done}} 张图，{{failed}} 张未能生成",
-      "batchPartialAttention": "已添加 {{done}} 张图，{{failed}} 张未能生成，{{attention}} 张需要处理",
+      "batchPartialAttention_other": "已添加 {{done}} 张图，{{failed}} 张未能生成，{{count}} 张需要处理",
       "batchProgress_other": "正在生成 {{count}} 张图…",
       "batchView": "查看",
       "contextBarLabel": "工作区位置",

@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
-import { card } from './prepCard'
+import { card, primary } from './prepCard'
 
 /**
  * 首次打开的欢迎状态与批量生成（体验报告 v3.1 第 1 条，ADR 0124 修订「批量认领」）——真后端、真 worker、真浏览器。
@@ -134,5 +134,140 @@ test(
     // 单图编辑：没有画布标签栏里的多余标签，欢迎状态已收
     await expect(page.locator('[data-welcome-title]')).toHaveCount(0)
     await expect(objects(page)).toHaveCount(1)
+  },
+)
+
+/** 画布上图的外框（屏幕坐标）与页面（data-page-sheet）外框 */
+async function figureBoxes(page: import('@playwright/test').Page) {
+  const boxes = await objects(page).evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect()
+      return { x: r.left, y: r.top, w: r.width, h: r.height }
+    }),
+  )
+  const sheet = (await page.locator('[data-page-sheet]').first().boundingBox())!
+  return { boxes, sheet }
+}
+/** 页面按 3×3 分格后，一张图的中心落在哪一格（行 * 3 + 列） */
+const slotOf = (b: { x: number; y: number; w: number; h: number }, s: { x: number; y: number; width: number; height: number }) =>
+  Math.floor(((b.y + b.h / 2 - s.y) / s.height) * 3) * 3 + Math.floor(((b.x + b.w / 2 - s.x) / s.width) * 3)
+
+test(
+  '批后补落：出错的脚本改好后从卡片重新运行，图回到原画布的原格（不新建画布、不进图内编辑、不选中），九张两两不相交',
+  { tag: '@feature:canvas.welcome-batch' },
+  async ({ app, page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const project = nineProject()
+    const a = await app({ figures: project })
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    await page.goto(a.baseURL)
+    await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
+    await page.locator('[data-welcome-primary="add-all"]').click()
+    await expect(objects(page)).toHaveCount(8, { timeout: 240_000 })
+    await expect(page.getByText('已添加 8 张图，1 张未能生成').first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
+    const before = await figureBoxes(page)
+    const taken = new Set(before.boxes.map((b) => slotOf(b, before.sheet)))
+    expect(taken.size).toBe(8)
+    const empty = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((i) => !taken.has(i))!
+
+    // 「查看」打开出错的卡；用户改好脚本，从这张出错的卡里重新运行（先复制修复说明，再「重新运行」）
+    await page.getByRole('button', { name: '查看' }).click()
+    await expect(card(page)).toHaveAttribute('aria-label', /fig8_broken\.py/)
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
+    writeFileSync(path.join(project, 'fig8_broken.py'), plot('fig8_broken'), 'utf-8')
+    // 从这张卡一路点主按钮：复制修复说明 →（改完脚本会先「重新检查」）→ 重新运行 / 打开并运行；正在跑（「放到后台」）时不点
+    await expect
+      .poll(
+        async () => {
+          if ((await objects(page).count()) === 9) return true
+          if (await card(page).count()) {
+            const label = ((await primary(page).textContent().catch(() => '')) ?? '').trim()
+            if (['复制修复说明', '重新检查', '重新运行', '打开并运行'].includes(label)) await primary(page).click().catch(() => undefined)
+          }
+          return false
+        },
+        { timeout: 240_000, intervals: [1500] },
+      )
+      .toBe(true)
+    await expect(objects(page)).toHaveCount(9, { timeout: 240_000 })
+    // 卡照常收起；还在同一张画布：没有新画布标签、没进图内编辑、没选中任何图
+    await expect(card(page)).toHaveCount(0)
+    await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
+    await expect(page.locator('[data-element-svg] svg')).toHaveCount(0)
+    await expect(page.locator('[data-canvas-stage] [data-handle]')).toHaveCount(0)
+    await expect(page.getByText('已添加 9 张图').first()).toBeVisible({ timeout: 30_000 })
+    const after = await figureBoxes(page)
+    expect(after.boxes).toHaveLength(9)
+    // 原来那 8 张没动；新来的一张落在原来空着的那一格；九张两两不相交
+    expect(new Set(after.boxes.map((b) => slotOf(b, after.sheet))).size).toBe(9)
+    expect(after.boxes.some((b) => slotOf(b, after.sheet) === empty)).toBe(true)
+    for (const b of before.boxes) {
+      expect(after.boxes.some((c) => Math.abs(c.x - b.x) < 1 && Math.abs(c.y - b.y) < 1)).toBe(true)
+    }
+    for (let i = 0; i < after.boxes.length; i++)
+      for (let j = i + 1; j < after.boxes.length; j++) {
+        const p = after.boxes[i]
+        const q = after.boxes[j]
+        const overlap = p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5
+        expect(overlap, `第 ${i} 张与第 ${j} 张重叠`).toBe(false)
+      }
+  },
+)
+
+test(
+  '批后补落：要先选运行目录的脚本，处理完后图回到它自己的格（不真装依赖）',
+  { tag: '@feature:canvas.welcome-batch' },
+  async ({ app, page }) => {
+    const project = path.join(mkdtempSync(path.join(os.tmpdir(), 'tavotto-welcome-wd-')), 'proj')
+    mkdirSync(path.join(project, 'tools'), { recursive: true })
+    mkdirSync(path.join(project, 'data'), { recursive: true })
+    writeFileSync(path.join(project, 'data', 'values.txt'), '3 1 4\n', 'utf-8')
+    writeFileSync(path.join(project, 'fig_a.py'), plot('fig_a'), 'utf-8')
+    writeFileSync(path.join(project, 'fig_b.py'), plot('fig_b'), 'utf-8')
+    writeFileSync(
+      path.join(project, 'tools', 'fig_data.py'),
+      [
+        'import matplotlib',
+        'matplotlib.use("Agg")',
+        'import matplotlib.pyplot as plt',
+        'values = [float(x) for x in open("data/values.txt", encoding="utf-8").read().split()]',
+        'fig, ax = plt.subplots(figsize=(3, 2))',
+        'ax.plot(values)',
+        'fig.savefig("fig_data.pdf")',
+        '',
+      ].join('\n'),
+      'utf-8',
+    )
+    const a = await app({ figures: project })
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    await page.goto(a.baseURL)
+    await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
+    await page.locator('[data-welcome-primary="add-all"]').click()
+    await expect(objects(page)).toHaveCount(2, { timeout: 240_000 })
+    await expect(page.getByText('已添加 2 张图，1 张需要处理').first()).toBeVisible({ timeout: 60_000 })
+    const before = await figureBoxes(page)
+
+    await page.getByRole('button', { name: '查看' }).click()
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'workdir', { timeout: 60_000 })
+    await primary(page).click() // 用项目根目录
+    await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 60_000 })
+    await primary(page).click() // 打开并运行
+
+    await expect(objects(page)).toHaveCount(3, { timeout: 240_000 })
+    await expect(card(page)).toHaveCount(0)
+    await expect(page.locator('[data-canvas-tab]')).toHaveCount(1)
+    await expect(page.locator('[data-element-svg] svg')).toHaveCount(0)
+    const after = await figureBoxes(page)
+    expect(after.boxes).toHaveLength(3)
+    // 原来那两张没动；新来的一张落在自己的格里、不压它们
+    for (const b of before.boxes) expect(after.boxes.some((c) => Math.abs(c.x - b.x) < 1 && Math.abs(c.y - b.y) < 1)).toBe(true)
+    for (let i = 0; i < 3; i++)
+      for (let j = i + 1; j < 3; j++) {
+        const p = after.boxes[i]
+        const q = after.boxes[j]
+        expect(p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5).toBe(false)
+      }
+    await expect(page.getByText('已添加 3 张图').first()).toBeVisible({ timeout: 30_000 })
   },
 )

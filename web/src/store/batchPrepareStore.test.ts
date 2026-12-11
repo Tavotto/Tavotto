@@ -15,7 +15,7 @@ import type { CapturedFigureDescriptor, PanelInfo, PreparationReport } from '@/l
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject } from '@/types/document'
 import { useAssetStore } from './assetStore'
-import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, useBatchPrepareStore, verdictOf } from './batchPrepareStore'
+import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, isBatchOwnedKey, useBatchPrepareStore, verdictOf } from './batchPrepareStore'
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from './canvasSession'
 import { useDocumentStore } from './documentStore'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
@@ -23,7 +23,7 @@ import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { rectsOverlap } from '@/lib/batchGrid'
 import { addWelcomeItems } from './welcomeActions'
-import { startWorkspaceModeSync, useWorkspaceStore } from './workspace'
+import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 vi.mock('./figureSnapshotInvalidation', () => ({}))
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
@@ -170,7 +170,7 @@ describe('队列：并发上限 2，一个一个出队', () => {
     const m = status()
     expect(m.statusOwner).toBe(BATCH_STATUS_OWNER)
     // 出错的（b）与要用户处理的（a）分开计，不混成一个数
-    expect(m.status).toMatchObject({ key: 'stage.batchPartialAttention', values: { done: 2, failed: 1, attention: 1 } })
+    expect(m.status).toMatchObject({ key: 'stage.batchPartialAttention', values: { done: 2, failed: 1, count: 1 } })
     expect(m.statusAction).not.toBeNull()
     // 没有替用户弹卡
     expect(useUiStore.getState().guideCard).toBe('closed')
@@ -183,7 +183,7 @@ describe('队列：并发上限 2，一个一个出队', () => {
     await ready()
     finish('b.py', 'done')
     await ready()
-    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 1, attention: 1 } })
+    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 1, count: 1 } })
     status().statusAction!.run()
     expect((useProjectPreparationStore.getState().open as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)![0]).toMatchObject({ script: 'a.py' })
   })
@@ -317,7 +317,7 @@ describe('服务端活动意图上限（409 preparation_run_intent_limit）', ()
     expect(items.every((i) => i.state === 'attention')).toBe(true)
     expect(useBatchPrepareStore.getState().active).toBe(false)
     // 状态行说的数与项数对得上：已添加 0 张、40 个需要处理（它们没有运行失败，不算「未能生成」）
-    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 0, failed: 0, attention: 40 } })
+    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 0, failed: 0, count: 40 } })
     serverLimit = Infinity
   })
 })
@@ -541,5 +541,217 @@ describe('判据 verdictOf：全部读后端报告', () => {
     expect(verdictOf(undefined, null)).toBe('failed')
     expect(verdictOf({ ...entryOf('a.py', 'running'), report: null, failure: { code: 'x', message: '' } } as never, null)).toBe('failed')
     expect(verdictOf({ ...entryOf('a.py', 'running'), report: null, connection: 'lost' } as never, null)).toBe('running')
+  })
+})
+
+const addRuntimePanelToCanvasForTest = (script: string) => void addRuntimePanelToCanvas(desc(script))
+
+describe('批结束之后：出错 / 需要处理的脚本任何入口跑成功，图回到原画布的原格', () => {
+  const info = (id: string, script: string): PanelInfo =>
+    ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1, source_script: script }) as PanelInfo
+  const boxes = () => panels().map((o) => ({ id: o.type === 'panel' ? o.fileId : '', x: o.x, y: o.y, w: o.w, h: o.h }))
+  const nine = () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py'), info('c.pdf', 'c.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    return [
+      ...list.map((panel) => ({ kind: 'figure' as const, panel })),
+      ...['d', 'e', 'f', 'g', 'h', 'i'].map((n) => ({ kind: 'script' as const, script: `${n}.py` })),
+    ]
+  }
+  /** 再跑一次成功（新的一次尝试；任何入口都一样，这里只看准备条目的变化） */
+  const rerunOk = (script: string) => setEntry(script, entryOf(script, 'done', { report: report(script, 'done', 'a2') }))
+  /** e 出错、其余都成功，批结束 */
+  const batchWithFailedE = async () => {
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+  }
+  const cellOf = async (index: number) => {
+    const { batchGridCells } = await import('@/lib/batchGrid')
+    return batchGridCells(st().doc.page, 9)[index]
+  }
+  const inside = (b: { x: number; y: number; w: number; h: number }, c: { x: number; y: number; w: number; h: number }) =>
+    b.x >= c.x - 1e-6 && b.y >= c.y - 1e-6 && b.x + b.w <= c.x + c.w + 1e-6 && b.y + b.h <= c.y + c.h + 1e-6
+
+  it('出错的脚本之后跑成功：回到原画布的原格；画布数不变、不换看、不进图内编辑、不选中；九张两两不相交', async () => {
+    const canvasCount = st().canvases.length
+    const canvasId = st().activeCanvasId
+    await batchWithFailedE()
+    expect(panels()).toHaveLength(8)
+    expect(isBatchOwnedKey('script:e.py')).toBe(true)
+    useSelectionStore.getState().clear()
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(9)
+    expect(st().canvases).toHaveLength(canvasCount)
+    expect(st().activeCanvasId).toBe(canvasId)
+    expect(useWorkspaceStore.getState().mode).not.toBe('fast_edit')
+    expect(useSelectionStore.getState().ids).toEqual([])
+    const e = boxes().find((b) => b.id.includes('runtime:e.py'))!
+    expect(inside(e, await cellOf(4))).toBe(true)
+    const all = boxes()
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(rectsOverlap(all[i], all[j])).toBe(false)
+    // 状态行：数目对得上
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 9 } })
+    // 落地之后不再归本批：同一脚本再跑是普通行为
+    expect(isBatchOwnedKey('script:e.py')).toBe(false)
+  })
+
+  it('补落的图自成一步历史：撤销只撤它，不动原来那批；撤销之后这个脚本不再被认领', async () => {
+    await batchWithFailedE()
+    const before = st().past.length
+    rerunOk('e.py')
+    await ready()
+    expect(st().past.length).toBe(before + 1)
+    status().statusAction!.run() // 状态行「撤销」
+    expect(panels()).toHaveLength(8)
+    expect(isBatchOwnedKey('script:e.py')).toBe(false)
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(8)
+  })
+
+  it('需要处理的脚本（要先回答 / 选目录）处理完跑成功：同样回到自己的格', async () => {
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    expect(status().status).toMatchObject({ key: 'stage.batchAttention', values: { done: 8, count: 1 } })
+    expect(isBatchOwnedKey('script:e.py')).toBe(true)
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(9)
+    expect(inside(boxes().find((b) => b.id.includes('runtime:e.py'))!, await cellOf(4))).toBe(true)
+  })
+
+  it('需要处理的脚本答完后又在运行中：仍归本批，成功时回到自己的格、自成一步', async () => {
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    finish('e.py', 'running')
+    await ready()
+    expect(isBatchOwnedKey('script:e.py')).toBe(true)
+    const before = st().past.length
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(9)
+    expect(st().past.length).toBe(before + 1)
+  })
+
+  it('还有别的没处理完：数目对得上（已添加 + 未能生成 + 需要处理）', async () => {
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    onOpen['f.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    expect(status().status).toMatchObject({ key: 'stage.batchPartial', values: { done: 7, failed: 2 } })
+    rerunOk('e.py')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchPartial', values: { done: 8, failed: 1 } })
+  })
+
+  it('用户正看着另一张画布：不换看、图仍落在原画布，状态行给「查看」', async () => {
+    const target = st().activeCanvasId
+    await batchWithFailedE()
+    const other = createCanvasAndActivate('另一张')
+    rerunOk('e.py')
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    expect(panels()).toHaveLength(0)
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 9 } })
+    expect(status().statusAction?.label).toMatchObject({ key: 'stage.batchView' })
+    status().statusAction!.run()
+    expect(st().activeCanvasId).toBe(target)
+    expect(panels()).toHaveLength(9)
+  })
+
+  it('原格被用户放了东西：落在同一张画布的空位，不压不动用户的东西', async () => {
+    // 页面上有空位的情形：1 张已有的图 + 2 个脚本（b 出错），用户在 b 的格里放了东西
+    const list = [info('a.pdf', 'a.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    onOpen['b.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    addWelcomeItems([
+      { kind: 'figure' as const, panel: list[0] },
+      { kind: 'script' as const, script: 'b.py' },
+      { kind: 'script' as const, script: 'c.py' },
+    ])
+    await ready()
+    finish('c.py', 'done')
+    await ready()
+    const { batchGridCells } = await import('@/lib/batchGrid')
+    const cell = batchGridCells(st().doc.page, 3)[1]
+    st().commit({ key: 'user-box' }, (d) => {
+      d.objects.push({ id: 'user1', type: 'text', text: 'x', x: cell.x, y: cell.y, w: cell.w, h: cell.h } as never)
+    })
+    rerunOk('b.py')
+    await ready()
+    const user = st().doc.objects.find((o) => o.id === 'user1')!
+    expect([user.x, user.y, user.w, user.h]).toEqual([cell.x, cell.y, cell.w, cell.h])
+    expect(panels()).toHaveLength(3)
+    const b = boxes().find((x) => x.id.includes('runtime:b.py'))!
+    expect(rectsOverlap(b, user)).toBe(false)
+  })
+
+  it('归属失效：原画布删了 / 批被撤销 / 换项目，之后跑成功不回填格子', async () => {
+    // 原画布删了
+    const target = st().activeCanvasId
+    await batchWithFailedE()
+    const other = createCanvasAndActivate('另一张')
+    expect(deleteCanvasWithSession(target)).toBe(true)
+    expect(isBatchOwnedKey('script:e.py')).toBe(false)
+    rerunOk('e.py')
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    expect(panels()).toHaveLength(0)
+  })
+
+  it('归属失效：批被撤销（⌘Z）之后不再回填', async () => {
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    addWelcomeItems(nine())
+    await ready()
+    st().undo()
+    await ready()
+    expect(isBatchOwnedKey('script:e.py')).toBe(false)
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(0)
+  })
+
+  it('归属失效：换项目（clear）之后不再回填', async () => {
+    await batchWithFailedE()
+    useBatchPrepareStore.getState().clear()
+    expect(isBatchOwnedKey('script:e.py')).toBe(false)
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(8)
+  })
+
+  it('用户已把这张图手动加到原画布：不再放第二份', async () => {
+    await batchWithFailedE()
+    addRuntimePanelToCanvasForTest('e.py')
+    expect(panels()).toHaveLength(9)
+    rerunOk('e.py')
+    await ready()
+    expect(panels()).toHaveLength(9)
+  })
+
+  it('不归本批的脚本：准备条目成功也不会被放进画布', async () => {
+    await batchWithFailedE()
+    expect(isBatchOwnedKey('script:zzz.py')).toBe(false)
+    expect(isBatchOwnedKey('script:d.py')).toBe(false)
   })
 })
