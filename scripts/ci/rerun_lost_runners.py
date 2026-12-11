@@ -15,6 +15,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 WORKFLOW = "native-ggplot.yml"
 #: GitHub 在失联 job 的 check-run 上留的注解开头；测试失败、超时、取消都没有这一句。
 LOST = "The hosted runner lost communication with the server."
