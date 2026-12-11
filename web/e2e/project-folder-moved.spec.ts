@@ -54,6 +54,8 @@ test('改名项目文件夹后继续编辑：原路径不被重建；重新选�
     // ---- 重新选择文件夹：浏览器版目录浏览器里输入新位置 ----
     await choose.click()
     const input = page.locator('[data-dir-browser-path]')
+    // 从原位置的上一级开始找：改名后的文件夹就在列表里
+    await expect(page.getByRole('dialog').getByText('proj-renamed', { exact: true })).toBeVisible({ timeout: 30_000 })
     await input.fill(renamed)
     await input.press('Enter')
     await page.locator('[data-dir-browser-confirm]').click()

@@ -246,7 +246,7 @@
     "dismiss": "Got it",
     "folderMissingTitle": "The project folder is no longer where it was. Your changes are kept on this computer.",
     "folderMissingChoose": "Choose folder",
-    "folderMissingPickTitle": "Choose the project folder’s new location",
+    "folderMissingPickTitle": "Choose the project folder again",
     "keepMain": "Keep main version",
     "lastDocBody": "Opened a blank layout instead. Nothing on disk was changed.",
     "lastDocOpen": "Open last layout",

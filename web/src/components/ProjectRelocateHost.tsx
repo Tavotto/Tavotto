@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { relocateProjectTo, useRelocateStore } from '@/store/projectRelocate'
+import { useProjectStore } from '@/store/projectStore'
+import { parentDir } from '@/lib/scriptImport'
 import { DirBrowser } from './DirBrowser'
 
 /**
@@ -9,11 +11,14 @@ import { DirBrowser } from './DirBrowser'
 export function ProjectRelocateHost() {
   const { t } = useTranslation('workspace')
   const browsing = useRelocateStore((s) => s.browsing)
+  const lostPath = useProjectStore((s) => s.project?.figures_dir)
   if (!browsing) return null
   return (
     <DirBrowser
       mode="open"
       title={t('docBanner.folderMissingPickTitle')}
+      // 改名 / 挪走的文件夹多半还在旁边：从原位置的上一级开始找（它也不在了，浏览器自己给出最近的上级）
+      initialPath={lostPath ? parentDir(lostPath) : undefined}
       onClose={() => useRelocateStore.getState().setBrowsing(false)}
       onPick={(path) => {
         useRelocateStore.getState().setBrowsing(false)
