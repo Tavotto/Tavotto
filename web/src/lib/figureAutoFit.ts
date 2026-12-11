@@ -197,6 +197,9 @@ export function planFigureAdd(i: {
       const box = { x: cx - w / 2, y: cy - h / 2, w, h }
       if (!occupied.some((o) => overlap(box, o))) return none(box, 'shrunk', s)
     }
+    // 落点这一圈怎么缩都躲不开：退而求其次，放进整张画布里最大的那块空区（仍不重排），再没有才原样压着
+    const near = bestFreeRect(base.w, base.h, areaOf(page), occupied, PLACE_GAP)
+    if (near && near.scale >= FLOOR_SCALE - EPS) return none({ x: near.x, y: near.y, w: near.w, h: near.h }, 'shrunk', near.scale)
     return none(base, 'drop')
   }
 

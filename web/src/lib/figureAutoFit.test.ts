@@ -124,6 +124,14 @@ describe('拖放落点', () => {
     expect(p.box.w / p.box.h).toBeCloseTo(60 / 40, 6)
   })
 
+  it('落点这一圈躲不开但画布别处有空区：放进最大的空区（仍不重排、不压任何图）', () => {
+    const objs = [panel('a', { x: 0, y: 0, w: 70, h: 100 })]
+    const p = planFigureAdd({ nativeW: 100, nativeH: 60, page: PAGE, objects: objs, at: { x: 35, y: 50 } })
+    expect(p.moves).toEqual([])
+    expect(p.how).toBe('shrunk')
+    expect(overlaps(p.box, objs[0])).toBe(false)
+  })
+
   it('落点上缩也躲不开：保持落点，永不重排', () => {
     const objs = [panel('a', { x: 0, y: 0, w: 150, h: 100 })]
     const p = planFigureAdd({ nativeW: 60, nativeH: 40, page: PAGE, objects: objs, at: { x: 75, y: 50 } })

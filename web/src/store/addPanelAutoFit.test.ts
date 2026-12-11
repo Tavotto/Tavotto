@@ -141,10 +141,10 @@ describe('连加四张大图', () => {
 
 describe('拖放', () => {
   it('落点处没东西：落在落点、原尺寸；有东西压住才缩；从不重排', () => {
-    addFigureToLayout('f1.pdf')
+    addFigureToLayout('small.pdf')
     const first = JSON.stringify(panels()[0])
     addFigureToCanvasAt('small.pdf', { x: 120, y: 15 })
-    const p = panels().find((x) => x.fileId === 'small.pdf')!
+    const p = panels()[1]
     expect(p.x + p.w / 2).toBeCloseTo(120, 0)
     expect(JSON.stringify(panels()[0])).toBe(first)
   })
