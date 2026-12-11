@@ -45,3 +45,11 @@ def test_seed_comes_from_the_walkthrough_driver(monkeypatch):
     )
     nw._load_seed()
     assert nw.SEED == {"tavotto.onboarding": '{"v":1}'}
+
+
+def test_worker_logs_survive_the_isolated_directory(tmp_path):
+    log = tmp_path / "work" / "data" / "cache" / "engine" / "s1" / "worker.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("KeyError: '_items'", encoding="utf-8")
+    nw.keep_worker_logs(tmp_path / "work", tmp_path / "kept.log")
+    assert "KeyError: '_items'" in (tmp_path / "kept.log").read_text(encoding="utf-8")

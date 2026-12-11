@@ -334,6 +334,11 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
     if model.cost is not None:
         total += f"，约 ${model.cost:.2f}"
     md = [f"# AI 新用户试用 {time.strftime('%Y-%m-%d %H:%M')}", "", target, "", total, ""]
+    if hasattr(os, "getloadavg") and (load := os.getloadavg()[2]) > 4 * (os.cpu_count() or 1):
+        md += [
+            f"注意：这台机器当时很忙（15 分钟平均负载 {load:.0f}），等待与超时类的卡点先别当产品问题。",
+            "",
+        ]
     for r in rows:
         if "failure" in r:
             md += [f"## {r['id']}：没跑起来", "", r["failure"], ""]
@@ -365,6 +370,16 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
         json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     return total
+
+
+def keep_worker_logs(work: Path, dest: Path) -> None:
+    """渲染进程自己的日志在隔离目录里，随任务一起删；「没画出来」的原因只写在那里，所以先留一份。"""
+    parts = [
+        f"== {p.parent.name}\n{p.read_text(encoding='utf-8', errors='replace')[-8000:]}"
+        for p in sorted((work / "data").rglob("worker.log"))
+    ]
+    if parts:
+        dest.write_text("\n\n".join(parts), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -411,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
             if backend is not None:
                 backend.stop()
                 shutil.copyfile(backend.log_path, out / f"{tid}-backend.log")
+                keep_worker_logs(work, out / f"{tid}-worker.log")
             shutil.rmtree(work, ignore_errors=True)
         r = rows[-1]
         print(
