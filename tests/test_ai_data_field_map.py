@@ -559,3 +559,44 @@ def test_picking_the_coordinates_back_returns_to_the_field_map(folder, profile, 
     assert got is not None and (got["x"], got["y"], got["color"]) == want
     assert codes_of(folder, profile, "hex.csv", picks)[0] == "field_map"
     assert R.field_pick(s, s, {**picks, "group": "n_atoms"}) is None, "点了分组：不是平面分布图"
+
+
+@pytest.mark.parametrize(
+    "picks",
+    [
+        {"y": ["h_A", "h_rel_mean_A"]},
+        {"x": "x_A", "y": ["h_A", "h_rel_mean_A"]},
+        {"y": ["h_A", "h_rel_mean_A"], "color": "h_A"},
+    ],
+)
+def test_several_picked_y_columns_are_never_reduced_to_one(folder, profile, picks):
+    """点名了几列一起画：不拿其中一列去画平面分布图（#2750 评审）。"""
+    s = summary_of(folder)
+    assert R.field_pick(s, s, picks) is None
+    assert "field_map" not in codes_of(folder, profile, "hex.csv", picks)
+
+
+@pytest.mark.parametrize(
+    "picks",
+    [
+        {},
+        {"color": "h_A"},
+        {"x": "x_A", "y": "h_A"},
+        {"x": "x_A", "y": "y_A"},
+        {"x": "x_A", "y": "y_A", "color": "h_A"},
+    ],
+)
+def test_a_picked_group_is_never_dropped_by_the_field_map(tmp_path, picks):
+    """点名了分组：四条来路都让路；`none` / `unsure` 不是点名，照旧给平面分布图（#2750 评审）。"""
+    pts = regular()
+    with (tmp_path / "b.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["x_A", "y_A", "h_A", "batch"])
+        w.writerows([x, y, round(surface(x, y), 4), "AB"[i % 2]] for i, (x, y) in enumerate(pts))
+    prof = adf.profile_folder(tmp_path)
+    s = adf.inspect_data_source(tmp_path / "b.csv", None)
+    assert R.field_pick(s, s, {**picks, "group": "batch"}) is None
+    got = codes_of(tmp_path, prof, "b.csv", {**picks, "group": "batch"})
+    assert "field_map" not in got
+    for word in ("none", "unsure"):
+        assert R.field_pick(s, s, {**picks, "group": word}) is not None

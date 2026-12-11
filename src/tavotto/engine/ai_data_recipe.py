@@ -3571,6 +3571,8 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     4. 点名的横轴 / 纵轴（一个或两个）本身就是一对位置坐标（用户把纵轴改成高度、又改回 y 时就是这样）：两个位置互画没有意义，仍画平面分布图，
        颜色取点名的那一列，没点名取 3 的缺省。不看 `axes`——用户选的两个轴原样保留。
 
+    **先让路的两种点名**（四条来路都一样）：纵轴点了不止一列、点名了分组列——场图画不出这两样，不悄悄丢掉。
+
     不成立：位置里同一个 (x, y) 多行的占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
     if values is None or not values.rows or s.large is not None:
         return None
@@ -3580,14 +3582,17 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     px, py, pc = picks.get("x"), picks.get("y"), picks.get("color")
     if isinstance(py, (list, tuple)) and len(py) == 1:  # 答案里的纵轴可以是只有一列的数组
         py = py[0]
+    if isinstance(py, (list, tuple)) and py:
+        return None  # 点名了几列一起画：场图只画一个量，不替用户丢掉其余的列
+    if picks.get("group") not in (None, "", "none", "unsure"):
+        return None  # 点名了分组：场图没有分组这一维，画了等于悄悄去掉（`none` / `unsure` 不是点名，同 `_resolve_roles`）
     named = [c for c in (px, py, pc) if isinstance(c, str)]
     if any(c not in cols for c in named) or len(set(named)) != len(named):
         return None  # 点名的列不是能用的数值列（或同一列担两个角色）：这条路不走，尊重点名
     x = y = color = None
-    grouped = isinstance(picks.get("group"), str)
     if isinstance(px, str) and isinstance(py, str) and isinstance(pc, str):
         x, y, color = px, py, pc
-    elif (pair := _picked_pair(cols, px, py)) is not None and not grouped:
+    elif (pair := _picked_pair(cols, px, py)) is not None:
         x, y = pair
         color = pc if isinstance(pc, str) and pc not in pair else _first_value(cols, pair)
         if color is None:
@@ -3601,7 +3606,7 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
         if partner is None or partner == py:
             return None
         x, y, color = px, partner, py
-    elif (not named or named == [pc]) and not grouped:
+    elif not named or named == [pc]:
         pairs = _coordinate_pairs(cols)
         if not pairs:
             return None
