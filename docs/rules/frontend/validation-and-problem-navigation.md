@@ -2,14 +2,14 @@
 
 > 原文出自 `web/AGENTS.md`「统一检查与问题定位（2026-08-31，ADR 0030）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`web/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`lib/validation.test.ts`、`lib/issueFocus.test.ts`、`lib/issueFix.test.ts`、`lib/problemList.test.ts`、`lib/subplotParts.test.ts`、`store/validationStore.test.ts`、`tests/test_preflight.py`、`hooks/useServerEvents.test.ts`、`store/statusPassive.test.ts`
+> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`lib/validation.test.ts`、`lib/issueFocus.test.ts`、`lib/issueFix.test.ts`、`lib/problemList.test.ts`、`lib/subplotParts.test.ts`、`store/validationStore.test.ts`、`tests/test_preflight.py`、`hooks/useServerEvents.test.ts`、`store/statusPassive.test.ts`、`components/renderFailureCard.test.tsx`
 
 <!-- agents-route
 sheet: web/AGENTS.md
 order: 70
-改到: `lib/validation.ts`、`store/validationStore.ts`、`lib/issueFocus.ts`、`lib/problemList.ts`、`lib/subplotParts.ts`、导出对话框的摘要、`uiStore` 的 status 主人 / `useServerEvents` 的 `render.failed`↔`render.done` toast
+改到: `lib/validation.ts`、`store/validationStore.ts`、`lib/issueFocus.ts`、`lib/problemList.ts`、`lib/subplotParts.ts`、导出对话框的摘要、`uiStore` 的 status 主人 / `components/RenderFailureCard` 与 `lib/renderFailureCard` / `store/renderFailureCardStore`
 主题: 统一检查与问题定位 → `validation-and-problem-navigation.md`
-必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；失败 toast 挂主人，同项目同文件渲染成功才撤
+必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；图渲染失败只在右下角失败卡说（读渲染态，不挂胶囊）；同原因一张卡；成功 / 删图 / 切项目自动撤
 -->
 
 - 缩略图与 runtime 预览随项目代际及文档载入代次重新取图。整份恢复同一文档后，问题清单立即清空，再按恢复后的所有画布重算。
@@ -115,13 +115,23 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   修复（单条安全修）/ 修复…（要选）/ 修复 N（批量）三种说法（2026-10-07 审计 §9.4，此前八种）。修复在跑时
   `uiStore.fixing` 把所有修复入口置灰（同一时刻只跑一轮，第二轮回 `busy`）。修复结果
   是非被动 toast，后台渲染通知以 `{ passive: true }` 发、顶不掉它（`uiStore.statusPassive`）。
-  错误 toast 不自动消失，所以它可以带**主人**（`setStatus(…, { owner })`）：`render.failed` 挂
-  `renderFailureOwner(pj, 文件 id)`，同一项目同一文件随后的 `render.done` 经 `settleRenderFailureToast` 撤掉它
-  （修好依赖后自动重渲染成功，红色「无法渲染」不再挂着）——前提是**这个文件没有一个变体还坏着 / 还在渲染**
-  （「坏着」只认画布上还有面板指着的变体，`recent` 里为撤销留着的旧变体不算；同文件不同覆盖的面板各自成败；SSE 的 done 与变体自己的响应谁先到不定，两处各问一次，响应那一处在在途槽位松开之后问）；此刻挂着的是
-  别的图 / 别的类别的提示就不动。`settleRenderFailureToast` 返回「是否撤掉了一条可见的同主人失败提示」，**只有返回真时才说「渲染完成」**（替换那条红色提示）；
-  成功是常态，没有失败提示要替换时 `render.done` 什么都不说，只收掉冷启动那条被动的「正在构建…」。
-  **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `render.failed:` / `project.error:` / `export.result`
+  错误 toast 不自动消失，所以它可以带**主人**（`setStatus(…, { owner })`，`project.error` 挂 `projectErrorOwner(pj)` 之类）。
+  **图渲染失败不再是胶囊**（2026-12，用户：「这个弹窗都显示不全」、修复入口还要先选中图再开属性栏）：SSE 的 `render.failed`
+  只收掉文件级「构建中」，失败本身由窗口右下角的 **`components/RenderFailureCard`** 说；`render.done` 在没有失败提示可替换时什么都不说
+  （只收冷启动那条被动的「正在构建…」）。卡是**渲染态与文档的一份投影**（`lib/renderFailureCard.collectFailureGroups`：画布上还有面板指着
+  一个落成 `error` 的变体就在），不是一条要被「撤掉」的通知——渲染成功 / 图被删 / 切项目（渲染态与文档一起换）它自己没了，
+  没有主人也没有第二份账。唯一的本地状态在 `store/renderFailureCardStore`：`dismissed`（原因组 key → 关掉那刻的失败发生序号
+  `PanelRender.failSeq`，之后同一次失败不重弹、重新失败序号变大才再弹）与 `dialogGroup`；`clear()` 在 `resetForNewProject` 里调（项目代际）。
+  分组：缺包按包名合并（两张图都缺 openpyxl = 一张卡、写明几张），其余按「错误码 + 原因句」；不同原因只露最新一张、旁边写「还有 N 项」。
+  不出卡：`artifact_source_unavailable`（有自己那句采用失败说明）与 `artifact.backgroundVisibilityRequired`（是一次选择）。
+  **主按钮按失败类型给，不要求先选中图 / 开属性栏**：缺一个包且能一键装 =「一键修复」→ `RepairEnvironmentDialog`（「准备环境」同一个标题与外壳，
+  正文就是属性栏那张 `DependencyRepairCard`——披露、授权 `planMatchesDisclosure`、进度、取消、重试都是它的，卡上的按钮只打开对话框、
+  **不自己调 `installNow`**，ADR 0019）；跑前依赖准备（缺好几个包）=「一键修复」→ 把联合计划交回 `DependencyPrepareDialog`；
+  准备会话给出「交给 AI 修复」（`report.remedy` 为 `ai_fix` / `connect_ai`）= 沿用准备卡那颗按钮的同一入口 `aiFixStore.request`；
+  其余 =「查看详情」→ `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
+  位置与反馈卡同一套（`fixed bottom-4 right-4 z-drawer w-80`），让位顺序 **反馈卡 > 失败卡 > 动画卡**（`store/feedbackCorner.failureCardShowing`），
+  模态对话框开着时不画（状态不丢）；读屏仍是 assertive（`data-render-failure-live`，每次新失败播一遍）。看护 `components/renderFailureCard.test.tsx`。
+  **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `project.error:` / `export.result`
   （`clearStatusOwnedByPrefix`）——撤销事件按 pj 过滤、新项目收不到旧项目的，不撤就一直指着旧项目的文件。`project.error`
   挂 `projectErrorOwner(pj)`，同项目后台刷新恢复（`registry.changed` / `assets.changed`）时撤。带 `action` 的 toast（`setStatus` 的
   `action: { label, run }`，通知轨上的「查看」）不自己消失，其余语气规则不变。看护：`store/projectSwitchToasts.test.ts`、`hooks/useServerEvents.test.ts`。

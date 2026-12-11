@@ -80,7 +80,7 @@ order: 150
   ③ 与一句话提示共用 `useHintStore.current` 一个槽位，轨上不画卡片种类（`isCardHint`）、活动区照播；④ 不出的原因一律**不记账**；
   ⑤ **场景里每个动作必须和真行为一致**，胶囊文案用真画布同一条译文、键帽用 `ALT` / `MOD`——改了手势先改场景；
   ⑥ 新增一张卡 = `HINT_KINDS` + `CARD_HINTS` + `CARD_TIER` + 场景 + 两种语言的 `hints.<kind>` + `e2e/fixtures.ts` 的 `CARD_HINTS`
-  （e2e 默认把卡片记成学会了，否则它会在别的用例里冒出来；`e2eFlowVersion.test.ts` 看护）；⑦ 卡片与反馈卡同角：反馈卡在场让位，
+  （e2e 默认把卡片记成学会了，否则它会在别的用例里冒出来；`e2eFlowVersion.test.ts` 看护）；⑦ 卡片与反馈卡、图渲染失败卡（`RenderFailureCard`，让位顺序 反馈卡 > 失败卡 > 动画卡）同角：它们在场让位，
   属性栏收起时抬到通知轨之上；⑧ `vendor/stageshow` 原样不改，唯一的本地改动是 `keys.tsx` 的键帽表用 `MOD` / `ALT`（升级按上游同名文件替换后重打这一处；出处、提交号与许可在 `THIRD_PARTY_NOTICES.md`），只许从 `components/hints/` 引用。**没有新增遥测。**
   看护：`lib/onboarding/hintCards.test.ts`、`components/hints/hintCard.test.tsx`、`e2e/hint-cards.spec.ts`。
 * **引导层的边界**（`StoryHost`）：portal 到 `body`、`z-overlay`（对话框压在它上面），打开期间 `#root` 加 `inert`；层里的按键
