@@ -36,6 +36,9 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import smoke_app as SA  # noqa: E402  # 本机会话凭据只有它那一份实现
+
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -288,7 +291,10 @@ class Backend:
         if self.proc.poll() is None:
             with contextlib.suppress(OSError, ValueError, urllib.error.URLError):
                 urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-                    urllib.request.Request(self.base + "/api/shutdown", method="POST"), timeout=5
+                    urllib.request.Request(
+                        self.base + "/api/shutdown", headers=dict(SA._AUTH), method="POST"
+                    ),
+                    timeout=5,
                 )
             for _ in range(20):
                 if self.proc.poll() is not None:
