@@ -3,7 +3,8 @@
 用户原话：「这里应该需要有一个小图标，点击后可以打开列表，让用户可以选择进行分析的 ai。也可以选择关闭。」
 
 **存储**：`ai.taf.understanding`（应用级，与实验开关 `ai.taf.enabled` 同在 `ai.taf` 里）——缺省 = `auto`；`{"mode": "off"}`；
-`{"mode": "connection", "connection": "<连接 id>"}`。连接 id 沿用现有的：Key / 账号登录 = provider 记录 id，订阅登录 = `sub:codex` / `sub:claude`。
+`{"mode": "connection", "connection": "<连接 id>"}`。连接 id 沿用现有的：Key / 账号登录 = provider 记录 id，订阅登录 = `sub:codex` / `sub:claude`，
+内置 AI = `hosted_ai.PROVIDER_ID`（2026-12-11 起可以单独指定，排在清单最前；拿到的是占位，真发请求前由调用方开网关任务，开不成也不换别家）。
 **读取是保守的**：不是对象 / 不认识的 mode / `connection` 缺 id 一律当 `off`（宁可不发数据，也不把畸形配置当成 `auto`）。
 
 **判据只在这里**（`resolve`）：`off` → 没有连接；指定连接 → 只找那一个（Key：与 `first_key_connection` 同一套跳过规则；订阅：能力缓存里
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from . import ai_connections, ai_providers, config
+from . import ai_connections, ai_providers, config, hosted_ai
 
 MODES = ("auto", "off", "connection")
 
@@ -93,8 +94,21 @@ def cli_conns() -> list[tuple[dict, dict]]:
         return []
 
 
+def hosted_conn() -> dict | None:
+    """内置 AI 的占位连接（还没开网关任务）；此刻不可用 = None。只读本地，不联网。"""
+    if not _usable():
+        return None
+    try:
+        virtual = hosted_ai.virtual_record()
+        return ai_providers.builtin_conn(virtual) if virtual is not None else None
+    except Exception:  # noqa: BLE001 - 探测失败 = 没有
+        return None
+
+
 def connection_by_id(cid: str) -> dict | None:
     """指定的那一个连接此刻的样子；用不了 = None。**不看别的连接**。"""
+    if cid == hosted_ai.PROVIDER_ID:
+        return hosted_conn()
     if cid in ai_connections.SUBSCRIPTIONS:
         for cap, conn in cli_conns():
             if cap.get("id") == cid:
@@ -107,9 +121,20 @@ def connection_by_id(cid: str) -> dict | None:
 
 
 def options() -> list[dict]:
-    """此刻真能用于「读懂数据」的连接：`[{id, label, logo, vendor, kind: "key" | "subscription", model}]`（订阅在前，与连接视图同序）。
+    """此刻真能用于「读懂数据」的连接：`[{id, label, logo, vendor, kind: "hosted" | "key" | "subscription", model}]`（内置 AI 最前，其后订阅、Key，与连接视图同序）。
     label / logo / vendor 取自连接视图（`ai_connections.connections`）已有的字段；只读本地。"""
     out: list[dict] = []
+    if hosted_conn() is not None:
+        out.append(
+            {
+                "id": hosted_ai.PROVIDER_ID,
+                "label": hosted_ai.label(),
+                "logo": hosted_ai.PROVIDER_ID,
+                "vendor": hosted_ai.PROVIDER_ID,
+                "kind": "hosted",
+                "model": "",  # 型号由服务端定，界面不显示内部名字
+            }
+        )
     for cap, conn in cli_conns():
         out.append(
             {
@@ -168,8 +193,8 @@ def refresh_key(conn: dict) -> dict | None:
     联网，只在后台任务线程里调。订阅连接原样返回。"""
     from . import ai_oauth
 
-    if conn.get("kind") == "cli":
-        return conn
+    if conn.get("kind") == "cli" or hosted_ai.needs_task(conn):
+        return conn  # 内置 AI 的占位没有令牌可刷：真发请求前开网关任务
     if ai_providers.is_siwc_conn(conn):
         # ChatGPT 登录不是存下的记录：令牌由 `ai_structured.call_structured` 按剩余时限现取（ADR 0209 §七），这里原样交回
         return conn
