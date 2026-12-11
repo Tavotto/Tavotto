@@ -3775,6 +3775,9 @@ export default interface Resources {
         },
         "advanced": "高级",
         "back": "返回",
+        "changeAccount": "更换账号",
+        "changeAccountBody": "将打开浏览器重新登录，本机 {{product}} 的账号也会一并更换。",
+        "changeAccountTitle": "更换 {{name}} 账号？",
         "changeKey": "换 Key",
         "checkConnection": "检查连接",
         "checking": "检查中",
@@ -3783,6 +3786,7 @@ export default interface Resources {
         "defaultModel": "默认型号",
         "disconnect": "断开",
         "disconnectBody": "本机保存的 Key 会被删除。",
+        "disconnectSubscriptionBody": "断开后将不再使用这份订阅，本机 {{product}} 的登录不受影响。",
         "disconnectTitle": "断开 {{name}}？",
         "err": {
           "network": "连不上服务商。",
@@ -3864,8 +3868,8 @@ export default interface Resources {
         },
         "step": {
           "broken": "找到了 {{product}}，但打不开",
-          "disabled": "已在设置里关闭",
-          "enable": "打开",
+          "disabled": "已断开",
+          "enable": "重新连接",
           "install": "安装并登录",
           "installToEnable": "安装 {{product}} CLI 以启用",
           "installingPct": "正在安装… {{pct}}%",

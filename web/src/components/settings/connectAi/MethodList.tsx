@@ -17,19 +17,22 @@ import { useLoginAfterInstall } from './useAgentInstall'
 import { connectionErrorText, connectionForMethod, loginAgentOf, methodHint, methodName, vendorName } from './vendors'
 import { refreshAndFind, useLoginFlow } from './useLoginFlow'
 import { useSiwcLogin } from './useSiwcLogin'
+import { useSubscriptionManage } from './useSubscriptionManage'
 import { VendorKeyForm } from './VendorKeyForm'
 
 /** 订阅登录方式背后的命令行 AI 还没装 / 打不开 / 被关了：这张卡不置灰，点开是「一句话 + 安装并登录」（应用内装，不要终端） */
 function installableAgent(vendor: AiVendor, method: AiVendorMethod, agents: AiAgentCaps[] | undefined): AiAgentCaps | undefined {
-  if (method.kind !== 'login' || method.available) return undefined
+  if (method.kind !== 'login') return undefined
   const agent = agents?.find((a) => a.id === loginAgentOf(vendor, method))
+  // `available` 只说「CLI 装了」：断开（停用）后它仍为真，但此时要先重新启用，直接登录不会让连接回来
+  if (method.available && agent?.state !== 'disabled') return undefined
   const action = agent ? agentStep(agent.state, agent.display_name).action : null
   return agent && action && action !== 'login' ? agent : undefined
 }
 
 /** 卡片第二行：可用 → 方式说明；命令行 AI 可在应用内装 / 重装 / 打开 → 说清「点这里就能装」；找不到 agent（老后端）才「需先安装」 */
 function methodCaption(vendor: AiVendor, method: AiVendorMethod, agent: AiAgentCaps | undefined): string {
-  if (method.available) return methodHint(vendor, method)
+  if (method.available && agent?.state !== 'disabled') return methodHint(vendor, method)
   if (!agent) return cx('needsInstall')
   const product = agent.display_name
   switch (agentStep(agent.state, product).action) {
@@ -190,7 +193,8 @@ function LoginMethodRow({ vendor, method: m, connections, onConnected, picked: o
   const act = useAgentStepAction(installAgent, agentId, owner)
   const showAction = !!installAgent && !ready
   const usable = m.available || !!installAgent
-  // 已连的订阅类没有可管理的东西（只能在命令行里退出登录）：卡片只显示状态，不展开
+  const manage = useSubscriptionManage(vendor, m, conn)
+  // 已连的订阅类不展开：「更换账号」「断开」就在这一行右侧（按钮不能嵌在 button 里，所以另走一个分支）
   const clickable = usable && !ready
   const caption = methodCaption(vendor, m, installAgent)
   const dataAttrs = {
@@ -199,6 +203,19 @@ function LoginMethodRow({ vendor, method: m, connections, onConnected, picked: o
     'data-connect-method-state': ready ? 'ready' : (conn?.state ?? 'none'),
   }
   const body = (right: ReactNode) => <MethodCardBody method={m} caption={caption} right={right} />
+  if (ready) {
+    return (
+      <div className="flex flex-col">
+        <div className="flex items-center gap-3">
+          <div {...dataAttrs} className={CARD_CLASS}>
+            {body(connPill(conn, ready))}
+          </div>
+          {manage.actions}
+        </div>
+        {manage.hint && <div className="pb-2.5 pl-9">{manage.hint}</div>}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col">
       {showAction && act.step?.action && act.step.action !== 'login' ? (
