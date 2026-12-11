@@ -34,6 +34,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 TERMINAL = ("ready", "error", "cancelled", "static_source_available", "needs_input")
 
+#: 承担 R / matplotlib 首次启动的那几步的等待上限，只用在真的超时过的位置：托管 Intel Mac 上超过 120 s，
+#: Windows 上 R 会话就绪超过 30 s（#2758）。只防挂死，不是性能断言；进程报错退出仍立即失败。
+COLD_START_TIMEOUT_S = 300
+
 
 def smoke_module():
     spec = importlib.util.spec_from_file_location(

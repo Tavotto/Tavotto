@@ -24,7 +24,7 @@ const INLINE = 'h-6 shrink-0 rounded-full px-2.5 text-xs text-ink-3 outline-none
 const INPUT_MAX_ROWS = 5
 const STEP_ORDER: AiPrepareStepCode[] = ['reading', 'writing', 'running', 'checking']
 
-type Outcome = { kind: 'running' | 'ok' | 'asked' | 'cancelled' } | { kind: 'failed'; reason: string }
+type Outcome = { kind: 'running' | 'ok' | 'asked' | 'cancelled' } | { kind: 'failed'; reason: string; connection?: string }
 type StepItem = Extract<AiPrepareTranscriptItem, { kind: 'step' }>
 type AiItem = Extract<AiPrepareTranscriptItem, { kind: 'ai' }>
 interface Round {
@@ -41,13 +41,13 @@ function outcomeOf(end: Extract<AiPrepareTranscriptItem, { kind: 'end' }> | unde
     if (sess.state === 'running') return { kind: 'running' }
     if (sess.state === 'asking') return { kind: 'asked' }
     if (sess.state === 'cancelled') return { kind: 'cancelled' }
-    if (sess.state === 'failed') return sess.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: sess.reason }
+    if (sess.state === 'failed') return sess.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: sess.reason, connection: end?.connection }
     if (sess.question) return { kind: 'asked' }
     const lr = sess.lastRound
-    if (lr && !lr.ok) return lr.reason === 'asked' ? { kind: 'asked' } : lr.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: lr.reason }
+    if (lr && !lr.ok) return lr.reason === 'asked' ? { kind: 'asked' } : lr.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: lr.reason, connection: end?.connection }
     return { kind: 'ok' }
   }
-  if (end && !end.ok) return end.reason === 'asked' ? { kind: 'asked' } : end.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: end.reason }
+  if (end && !end.ok) return end.reason === 'asked' ? { kind: 'asked' } : end.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: end.reason, connection: end.connection }
   return { kind: 'ok' }
 }
 
@@ -168,7 +168,9 @@ export function PrepareThread() {
   // 顶 / 底渐隐用共享的 scrollFadeStyle（24px），不另写一份 mask
   const fadeStyle = scrollFadeStyle(fade, 'y', 24)
 
-  const reasonText = (r: string) => (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
+  // 登录失败且知道是哪一个连接：写明名字与怎么处理；其余（内置 AI、取不到名字）用通用那一句
+  const reasonText = (r: string, connection?: string) =>
+    r === 'auth' && connection ? t('dataFigureV2.prepare.authNamed', { name: connection }) : (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
   const budgetOut = refused?.code === 'prepare_budget_exhausted'
   const cancelling = sess?.phase === 'cancelling'
   const rounds = sess ? roundsOf(sess) : []
@@ -230,7 +232,7 @@ export function PrepareThread() {
               : t('dataFigureV2.prepare.failedTitle')
     let line = ''
     if (r.outcome.kind === 'failed') {
-      const why = reasonText(r.outcome.reason)
+      const why = reasonText(r.outcome.reason, r.outcome.connection)
       // 前面有做成的一轮（或会话此刻还是「整理好」）= 手里还是上一张表
       const kept = okSoFar || (latest && sess?.state === 'ready')
       // 标题已经写了「没整理成」：这一行只说原因（原因不在闭集里就不说）；手里还是上一张表时加上这半句

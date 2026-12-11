@@ -57,9 +57,12 @@ export interface ColumnRoles {
   group: string | null
   /** 有序横轴的依据码（后端 `x_basis`）；没有 = null */
   xBasis?: string | null
+  /** 平面分布图：真 = 右栏多一行「颜色」（`color` 是那一列、`options.color` 是可选的数值列）；不是场图 = 没有 */
+  field?: boolean
+  color?: string | null
   /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
   yDefault?: { shown: number; total: number } | null
-  options: { x: string[]; y: string[]; group: string[] }
+  options: { x: string[]; y: string[]; group: string[]; color?: string[] }
 }
 export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | null {
   if (res.kind === 'ask') return null
@@ -77,8 +80,9 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     yExtra: Math.max(0, (r.y?.length ?? 0) - 1),
     group: r.group ?? null,
     xBasis: typeof r.x_basis === 'string' ? r.x_basis : null,
+    ...(r.field === true ? { field: true, color: typeof r.color === 'string' ? r.color : null } : {}),
     yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
-    options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [] },
+    options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },
   }
 }
 

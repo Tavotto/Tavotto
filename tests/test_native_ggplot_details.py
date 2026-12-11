@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 import pymupdf
 import pytest
 
-from support.foundation_app import sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
 from tavotto.engine import interference, layoutannotate
 from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
@@ -1104,7 +1104,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
         assert _render(app, fig, [])["svg"] == before["svg"]
         assert _render(app, fig, [edit])["svg"] == modified["svg"]
 
-        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        assets = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
         neighbor = _render(app, mpl, [])
         mpl_w, mpl_h = neighbor["manifest"]["size_mm"]

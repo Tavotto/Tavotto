@@ -1456,7 +1456,10 @@ def _source_label(art) -> str:
 
 
 def bind_legend_entries(
-    leg: Legend, candidates: list[tuple[str, object]], auto_handles: list
+    leg: Legend,
+    candidates: list[tuple[str, object]],
+    auto_handles: list,
+    bars: list[tuple[str, object]] = (),
 ) -> None:
     """给一个图例的每一项找**源对象**（instrument 时跑一次，override 之前）。
 
@@ -1474,17 +1477,28 @@ def bind_legend_entries(
          **不跟随**：跟随等于改掉脚本此刻画出来的东西；
       4. 多个候选并列 → 只在 `auto_handles` 位置对得上时选它，否则不绑
          （**不伪造绑定**：绑错一条比不绑更坏）。
+
+    `bars` 是脚本逐柱分了颜色的柱组里的单根柱（ADR 0210 修订 2026-12-11，`manifest._legend_bar_candidates`）：一种颜色一项图例时，
+    每一项说的是某一种颜色的柱，不是整条系列。它们排在 `candidates` 之后，只在两种情况下用，存量绑定不动：
+    指纹 + label 与某一根柱都相等且唯一、而系列没有这样的（`ax.bar(..., label=[...])`）；或系列里**一个候选都没有**（几条并列分不清的不算，照旧不绑），
+    而指纹与其中一种颜色的柱唯一相等（手写的 `Patch` 图例）。
     """
     model = legend_entries(leg)
     if model is None:
         return
-    fresh: list[tuple[str, object, tuple | None]] = []
-    for gid, art in candidates:
-        try:
-            h = legend_fresh_handle(leg, art)
-        except Exception:  # noqa: BLE001 — handler 造不出来的候选不参与
-            h = None
-        fresh.append((gid, art, None if h is None else legend_handle_fingerprint(h)))
+
+    def _fresh(pairs) -> list[tuple[str, object, tuple | None]]:
+        out: list[tuple[str, object, tuple | None]] = []
+        for gid, art in pairs:
+            try:
+                h = legend_fresh_handle(leg, art)
+            except Exception:  # noqa: BLE001 — handler 造不出来的候选不参与
+                h = None
+            out.append((gid, art, None if h is None else legend_handle_fingerprint(h)))
+        return out
+
+    fresh = _fresh(candidates)
+    fresh_bars = _fresh(bars)
     auto_ids = [id(a) for a in auto_handles] if len(auto_handles) == model.n else []
 
     def _positional(pool, j):
@@ -1517,6 +1531,13 @@ def bind_legend_entries(
             pick, binding = by_label[0], "custom"
         elif len(by_label) > 1:
             pick, binding = _positional(by_label, j), "custom"
+        bar_fp = [c for c in fresh_bars if c[2] == fp]
+        bar_both = [c for c in bar_fp if _source_label(c[1]) == label]
+        if not both and len(bar_both) == 1:
+            pick, binding = bar_both[0], "follow_source"
+        elif not by_fp and not by_label and len(bar_fp) == 1:
+            # 系列里一个都对不上才轮到单根柱；「有几条系列并列、分不清」不算没找到，照旧不绑
+            pick, binding = bar_fp[0], "follow_source"
         if pick is None:
             continue
         model.sources[j] = pick[1]

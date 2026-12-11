@@ -224,7 +224,7 @@ export function DataPanel() {
           {roles.options.y.length > 0 && (
             <div data-data-role="y" className="contents">
               <Row label={rowLabel(t(yLabelKey))} labelWidth={LABEL_W}>
-                {roles.options.y.length > 1 ? (
+                {roles.options.y.length > 1 && !roles.field ? (
                   // 数值列有好几列：可多选（趋势图每列一条线、排序点图同一行几个颜色的点，各图类的上限与「同量纲才共轴」由后端定）。显示的是**实际画出的**列
                   // （`roles.yAll`），请求在途时先显示用户刚选的；后端没采用的列（超过上限 / 单位不同）回来之后就不在了，不显示用户勾了而图没画的
                   <MultiSelect
@@ -255,6 +255,20 @@ export function DataPanel() {
                     options={asOptions(roles.options.y)}
                   />
                 )}
+              </Row>
+            </div>
+          )}
+          {roles.field && (roles.options.color?.length ?? 0) > 0 && (
+            // 平面分布图：每个位置的数值量（颜色）；只有场图才有这一行，与横轴 / 纵轴同一列宽、同一个下拉，不加说明
+            <div data-data-role="color" className="contents">
+              <Row label={rowLabel(t('dataFigureV2.panel.color'))} labelWidth={LABEL_W}>
+                <Select
+                  value={roles.color ?? ''}
+                  disabled={busy}
+                  ariaLabel={t('dataFigureV2.panel.color')}
+                  onChange={pick('color')}
+                  options={asOptions(roles.options.color ?? [])}
+                />
               </Row>
             </div>
           )}

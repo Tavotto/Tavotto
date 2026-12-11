@@ -10,7 +10,7 @@
  * 全是纯函数：输入当前表与各面板的 manifest，输出下一张表与给界面看的分组。
  */
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { PALETTE_PROP } from '@/lib/stylePresets'
+import { PALETTE_PROP, barColorGroups, editableLookup } from '@/lib/stylePresets'
 import type { ColorKey, ColorKeyTable, ColorSlot, PanelObject } from '@/types/document'
 
 export type { ColorKey, ColorKeyOwned, ColorKeyTable, ColorSlot } from '@/types/document'
@@ -26,6 +26,11 @@ export interface SeriesRef {
   identity?: string
   /** manifest 里 `label` 字段此刻的文字（只拿来显示和比对，不进文档） */
   name: string
+  /**
+   * 脚本逐柱分了颜色的柱组里的一种颜色（ADR 0210 修订 2026-12-11）：`gid` 仍是整条系列，颜色写到这几根柱上。
+   * 一种颜色一条 `SeriesRef`，都不带 `identity`（图例名说的是整条系列，不是某一种颜色）。
+   */
+  bars?: readonly string[]
 }
 
 /** 给界面看的一组 */
@@ -67,11 +72,17 @@ export function collectSeries(
   for (const panel of panels) {
     const manifest = manifestOf(panel)
     if (!manifest) continue
+    const has = editableLookup(manifest)
     for (const el of manifest.elements) {
       const prop = PALETTE_PROP[el.role]
       if (!prop || !el.editable.some((f) => f.prop === prop)) continue
       // 装饰线（小提琴 / 箱线的内部零件）不是系列；字段缺席 = 系列（旧后端行为不变）
       if (el.palette_series === false) continue
+      const bars = barColorGroups(el, has)
+      if (bars) {
+        for (const gids of bars) out.push({ panelId: panel.id, gid: el.gid, role: el.role, prop, name: labelOf(el), bars: gids })
+        continue
+      }
       out.push({
         panelId: panel.id,
         gid: el.gid,

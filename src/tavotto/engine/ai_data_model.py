@@ -242,6 +242,7 @@ def propose_recipes(
     `conn` / `post` 只给测试与手动基准用（默认：当前连接 + 真传输）。"""
     try:
         req = build_request(profile, hint=hint, max_input_chars=limits.max_input_chars)
+        pinned = False
         if conn is None:
             # 用户在界面选了「读懂数据」用哪个 AI（ADR 0178 修订 2026-11-25）：关了 / 指定的此刻用不了 = 不发请求；指定了就只用它（显式传下去，不让下面再挑）
             mode, picked = choice_mod.pinned()
@@ -252,6 +253,7 @@ def propose_recipes(
                     )
                 )
             if picked is not None:
+                pinned = True
                 conn = choice_mod.refresh_key(picked)
                 if conn is None:
                     return ModelRecipes(
@@ -268,6 +270,7 @@ def propose_recipes(
             post=post,
             max_requests=max_requests,
             kind="data_roles",
+            pinned=pinned,
         )
         base = {
             "tables_sent": req.tables_sent,

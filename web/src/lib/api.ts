@@ -3746,6 +3746,11 @@ export interface ManifestElement {
    * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
    */
   palette_series?: boolean
+  /**
+   * 脚本给这组柱逐柱分了颜色时，每根柱（`<gid>.bar_<k>`，按 k）属于第几种颜色；`-1` = 空心柱，不上色。配色据此逐柱上色
+   * （产生者 `engine/seriesrole.bar_color_groups`，ADR 0210 修订 2026-12-11）。**缺席 = 整组同色**（旧后端同义）。
+   */
+  palette_groups?: number[]
 }
 
 export interface LegendStyleMismatch {
@@ -6779,7 +6784,7 @@ export interface AiDataUnderstandingChoice {
   connection: string | null
   /** 用户指定的连接 id（只在 `mode === 'connection'` 时有；`unavailable` 时它可能已不在 `options` 里） */
   chosen?: string
-  options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
+  options: { id: string; label: string; logo: string; vendor: string; kind: 'hosted' | 'key' | 'subscription'; model: string }[]
   /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
   prepare?: boolean
   /** 此刻有没有「让 AI 整理数据」能用的连接（Key / 账号登录 / 内置 AI / 用户在 AI 菜单里指定的订阅命令行）。后端判断，界面不另写规则；旧后端没有这个字段 */
@@ -7026,7 +7031,11 @@ export interface AiDataRoles {
   stack?: boolean
   /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
   x_basis?: string
-  options: { x?: string[]; y?: string[]; group?: string[] }
+  /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
+  color?: string | null
+  /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
+  field?: boolean
+  options: { x?: string[]; y?: string[]; group?: string[]; color?: string[] }
 }
 
 /** 后端按规范实际用的图幅与字号（`figure_style`） */
@@ -11559,7 +11568,8 @@ export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
   | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
-  | { kind: 'end'; round: number; ok: boolean; reason: string }
+  /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
+  | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
   rev: number
   items: AiPrepareTranscriptItem[]
@@ -11567,7 +11577,7 @@ export interface AiPrepareTranscript {
 
 const prepareInit = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string }, pj?: string | null) =>
+export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string; locale?: string }, pj?: string | null) =>
   jsonFetch<AiPrepareSession>('/api/ai/data-prepare/start', prepareInit(body), pj)
 
 export const aiDataPrepareGet = (sid: string, pj?: string | null) => jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}`, undefined, pj)
@@ -11578,7 +11588,7 @@ export const aiDataPrepareTranscript = (sid: string, pj?: string | null) =>
 export const aiDataPrepareCancel = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
 
-export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string }, pj?: string | null) =>
+export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string; locale?: string }, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/continue`, prepareInit(body), pj)
 
 export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
