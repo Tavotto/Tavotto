@@ -148,6 +148,7 @@ RUNTIME_MANIFEST = RUNTIME_DIR / "runtime-manifest.json"
 RUNTIME_LOCK = ROOT / "packaging" / "runtime-lock.json"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+from build_channel import release_chain_guard  # noqa: E402
 from build_worker_runtime import (  # noqa: E402
     BuildError,
     check_runtime_dir,
@@ -249,6 +250,8 @@ def main() -> None:
     )
     args = ap.parse_args()
 
+    # 发行链不许声明验收构建（engine/buildchannel.py）：验收产物只许出自 CI 的 e2e 腿
+    release_chain_guard()
     version = read_version()
     print(f"* Tavotto {version}")
     sync_version(version)
@@ -349,6 +352,16 @@ def main() -> None:
             "  多半是 _ssl 与收进包的 libcrypto/libssl 版本不配套（#1051，见 scripts/frozen_ssl_gate.py）。"
         )
     print(f"* tavotto-cli: ssl 自检通过（{(ssl_probe.stdout or '').strip()}）")
+    # 真产物自报「发行构建」（engine/buildchannel.py）：主语是刚打出来的 sidecar，不是 spec 怎么写。
+    # 标记缺失也报 release（fail closed），所以这里只可能在「验收标记被带进发行链」时红。
+    probe = subprocess.run(  # noqa: S603
+        [str(cli), "--build-channel-selftest"], capture_output=True, text=True, timeout=120
+    )
+    if probe.returncode != 0 or probe.stdout.strip() != "release":
+        raise SystemExit(
+            f"tavotto-cli 报告本包不是发行构建（退出码 {probe.returncode}，输出 {probe.stdout.strip()!r}）："
+            "发行链产物必须是发行构建，见 engine/buildchannel.py"
+        )
 
     # PyNaCl 的原生 CFFI 依赖只有成品里真验签才能验证，doctor 不触发它。
     journal_probe = subprocess.run(

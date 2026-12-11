@@ -148,6 +148,13 @@ def main() -> None:
         hashlib.sha256(b"x")
         print(ssl.OPENSSL_VERSION)
         sys.exit(0)
+    if sys.argv[1:2] == ["--build-channel-selftest"]:
+        # 构建后闸门（engine/buildchannel.py）：真产物自己报「我是不是发行构建」；`build_desktop.py` 对 sidecar 断言它为真
+        _reopen_child_pipes()
+        from tavotto.engine import buildchannel
+
+        print("release" if buildchannel.is_release_build() else "not-release")
+        sys.exit(0)
     if sys.argv[1:2] == ["--journal-selftest"]:
         _reopen_child_pipes()
         if len(sys.argv) > 3:
