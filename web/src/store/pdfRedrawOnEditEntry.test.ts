@@ -353,3 +353,27 @@ describe('静默转换的守则（2026-12-11）', () => {
     await vi.waitFor(() => expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
   })
 })
+
+describe('切换项目时上一个项目的试画还没回来', () => {
+  it('新项目里同名同 mtime 的图照样转换；旧的那次回来也不动新项目', async () => {
+    let finishOld!: (v: typeof good) => void
+    render.mockReturnValueOnce(new Promise((r) => { finishOld = r }))
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+
+    // 换到另一个项目（`projectStore` 换项目时清字体事实）：文件名与 mtime 都一样
+    setCurrentProjectId('Q')
+    usePdfFontFacts.getState().clear()
+    useWorkspaceStore.getState().clear()
+    useSelectionStore.getState().clear()
+    await s().switchDocument(emptyProject(), 'd_copy')
+    openFastEdit('a.pdf')
+    await vi.waitFor(() => expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE]))
+    expect(render).toHaveBeenCalledTimes(2)
+    const depth = s().past.length
+    finishOld(good)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(s().past.length).toBe(depth)
+    expect(panel()?.overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+  })
+})

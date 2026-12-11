@@ -3150,7 +3150,7 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   return out
 }
 
-/** 静默重画正在进行的文件（身份键）：同一份文件的两次触发只跑一遍 */
+/** 静默重画正在进行的文件（项目代际 + 身份键）：同一份文件的两次触发只跑一遍；切了项目就是另一代，旧项目还没回来的那次不挡新项目（复制出来的项目文件名与 mtime 可以一样） */
 const autoRedrawInflight = new Set<string>()
 
 /**
@@ -3174,13 +3174,16 @@ export function autoRedrawPdfOriginals(panelIds: readonly string[], opts?: { ope
   if (engineTransport() || writesBlocked(false)) return Promise.resolve()
   const at = useDocumentStore.getState()
   if (at.txn || at.future.length > 0 || useInteractionStore.getState().kind !== 'none') return Promise.resolve()
+  const generation = usePdfFontFacts.getState().epoch // 换项目时 `clear()` 加一
   const ids: string[] = []
   const keys: string[] = []
   for (const id of panelIds) {
     const p = findObject(id)
     if (p?.type !== 'panel' || !pdfRedrawCandidate(p)) continue
-    const key = pdfFactsKey(p.fileId)
-    if (key === null || autoRedrawInflight.has(key)) continue
+    const facts = pdfFactsKey(p.fileId)
+    if (facts === null) continue
+    const key = `${generation}\0${facts}`
+    if (autoRedrawInflight.has(key)) continue
     ids.push(id)
     keys.push(key)
   }
