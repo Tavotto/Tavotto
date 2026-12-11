@@ -548,11 +548,14 @@ export function styleOverrideTargets(
   manifest: Manifest,
 ): { gid: string; prop: string }[] {
   const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
+  // 逐柱分色的柱组：配色循环的颜色写在单根柱上（`barColorGroups`），与整组的 `facecolor` 同一回事
+  const has = editableLookup(manifest)
+  const bars = new Set(manifest.elements.flatMap((e) => barColorGroups(e, has)?.flat() ?? []))
   return panel.overrides
     .filter((o) => {
       const el = byGid.get(o.gid)
       if (!el || !el.editable.some((f) => f.prop === o.prop)) return false
-      return !!STYLE_ROLE_PROPS[el.role]?.includes(o.prop) || PALETTE_PROP[el.role] === o.prop
+      return !!STYLE_ROLE_PROPS[el.role]?.includes(o.prop) || PALETTE_PROP[el.role] === o.prop || (o.prop === 'facecolor' && bars.has(o.gid))
     })
     .map((o) => ({ gid: o.gid, prop: o.prop }))
 }

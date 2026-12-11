@@ -255,4 +255,12 @@ describe('配色循环按脚本的逐柱分色写（ADR 0210 修订 2026-12-11�
     expect(plan(preset, panel, m).patches.map((x) => x.gid)).toEqual([S])
     expect(extractPalette(m)).toEqual(['#111111', '#22aa22'])
   })
+
+  it('恢复原样认得逐柱写的颜色；没有分色的柱组里，单根柱的颜色仍算用户自己改的', () => {
+    const panel = panelAt(80, [{ gid: `${S}.bar_1`, prop: 'facecolor', value: '#bbbbbb' }])
+    expect(styleOverrideTargets(panel, m)).toEqual([{ gid: `${S}.bar_1`, prop: 'facecolor' }])
+    const [series, ...rest] = bars
+    const plain = { ...m, elements: [{ ...series, palette_groups: undefined }, ...rest] } as unknown as Manifest
+    expect(styleOverrideTargets(panel, plain)).toEqual([])
+  })
 })

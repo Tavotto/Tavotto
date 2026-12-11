@@ -1480,7 +1480,7 @@ def bind_legend_entries(
 
     `bars` 是脚本逐柱分了颜色的柱组里的单根柱（ADR 0210 修订 2026-12-11，`manifest._legend_bar_candidates`）：一种颜色一项图例时，
     每一项说的是某一种颜色的柱，不是整条系列。它们排在 `candidates` 之后，只在两种情况下用，存量绑定不动：
-    指纹 + label 与某一根柱都相等且唯一、而系列没有这样的（`ax.bar(..., label=[...])`）；或系列里什么都没找到，
+    指纹 + label 与某一根柱都相等且唯一、而系列没有这样的（`ax.bar(..., label=[...])`）；或系列里**一个候选都没有**（几条并列分不清的不算，照旧不绑），
     而指纹与其中一种颜色的柱唯一相等（手写的 `Patch` 图例）。
     """
     model = legend_entries(leg)
@@ -1535,7 +1535,8 @@ def bind_legend_entries(
         bar_both = [c for c in bar_fp if _source_label(c[1]) == label]
         if not both and len(bar_both) == 1:
             pick, binding = bar_both[0], "follow_source"
-        elif pick is None and len(bar_fp) == 1:
+        elif not by_fp and not by_label and len(bar_fp) == 1:
+            # 系列里一个都对不上才轮到单根柱；「有几条系列并列、分不清」不算没找到，照旧不绑
             pick, binding = bar_fp[0], "follow_source"
         if pick is None:
             continue

@@ -28,7 +28,7 @@ from matplotlib.patches import Rectangle
 
 
 def main():
-    fig, axs = plt.subplots(3, 3)
+    fig, axs = plt.subplots(3, 4)
     a = axs.ravel()
     x = ["A", "B", "C", "D"]
     a[0].bar(x, [1, 2, 3, 4], color=["#111111", "#22aa22", "#3333cc", "#dd4444"])
@@ -44,6 +44,10 @@ def main():
     a[7].legend()
     a[8].bar(x[:3], [1, 2, 3], color=c3)
     a[8].legend(handles=[Rectangle((0, 0), 1, 1, facecolor=c, label=n) for c, n in zip(c3, x)])
+    # 两条同色的整组柱分不清图例说的是谁：第三组里恰好有一根同色的柱，也不许拿它顶上
+    for k, c in enumerate((c3[0], c3[0], [c3[1], c3[0]])):
+        a[9].bar([3 * k, 3 * k + 1], [1, 2], color=c)
+    a[9].legend(handles=[Rectangle((0, 0), 1, 1, facecolor=c3[0], label="blue")])
     fig.savefig("Fig.pdf")
 
 
@@ -121,6 +125,14 @@ def test_legend_follows_each_bar(worker):
         ]
         assert legend(patches, i)[1] == new
         assert legend([], i)[1] == script
+
+
+@needs_worker
+def test_ambiguous_series_do_not_fall_back_to_a_single_bar(worker):
+    els = worker.override("Fig", [])["manifest"]["elements"]
+    rows = [e for e in els if e["role"] == "legend_text" and e["gid"].startswith("axes_9.legend.")]
+    assert len(rows) == 1
+    assert rows[0]["legend_entry"].get("source_gid") is None
 
 
 def test_bar_color_groups_pure():
