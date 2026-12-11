@@ -77,6 +77,32 @@ test(
     await expect(card(page)).toHaveCount(0)
     await expect(page.getByText('已添加 8 张图，1 张未能生成').first()).toBeVisible({ timeout: 60_000 })
 
+    // 按格放：8 张图两两不相交、都在页面（data-page-sheet）之内；落地后不选中任何图，也没有「双击进入图内编辑」提示
+    const boxes = await objects(page).evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect()
+        return { x: r.left, y: r.top, w: r.width, h: r.height }
+      }),
+    )
+    expect(boxes).toHaveLength(8)
+    const sheet = await page.locator('[data-page-sheet]').first().boundingBox()
+    expect(sheet).not.toBeNull()
+    for (const b of boxes) {
+      expect(b.x).toBeGreaterThanOrEqual(sheet!.x - 1)
+      expect(b.y).toBeGreaterThanOrEqual(sheet!.y - 1)
+      expect(b.x + b.w).toBeLessThanOrEqual(sheet!.x + sheet!.width + 1)
+      expect(b.y + b.h).toBeLessThanOrEqual(sheet!.y + sheet!.height + 1)
+    }
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const p = boxes[i]
+        const q = boxes[j]
+        const overlap = p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5
+        expect(overlap, `第 ${i} 张与第 ${j} 张重叠`).toBe(false)
+      }
+    await expect(page.locator('[data-canvas-stage] [data-handle]')).toHaveCount(0)
+    await expect(page.getByText('双击进入图内编辑。')).toHaveCount(0)
+
     // 「查看」打开出错脚本的卡片
     await page.getByRole('button', { name: '查看' }).click()
     await expect(card(page)).toBeVisible()

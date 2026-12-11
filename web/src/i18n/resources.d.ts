@@ -10014,6 +10014,7 @@ export default interface Resources {
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
       "welcomeNoteReady": "添加后即可排版与编辑。",
+      "welcomeNoteSingle": "打开后即可编辑。",
       "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"

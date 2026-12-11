@@ -71,7 +71,13 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
         {pk('welcomeTitle', { count: items.length })}
       </h4>
       <p className="type-caption" data-empty-pick-note>
-        {layoutOnlyHover ? pk('pickLayoutOnly') : pending > 0 ? pk('welcomeNote', { count: pending }) : pk('welcomeNoteReady')}
+        {layoutOnlyHover
+          ? pk('pickLayoutOnly')
+          : single
+            ? pk('welcomeNoteSingle')
+            : pending > 0
+              ? pk('welcomeNote', { count: pending })
+              : pk('welcomeNoteReady')}
       </p>
       <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
         {shown.map((it, i) =>

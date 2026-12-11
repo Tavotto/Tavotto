@@ -8,6 +8,7 @@
  *   `enterEdit` 进入单图编辑（与「放入单图即进入单图编辑」的既定设计一致，不先放进画布）。
  */
 import { msg } from '@/i18n/message'
+import { batchGridCells, type Cell } from '@/lib/batchGrid'
 import type { WelcomeItem } from '@/lib/welcomeItems'
 import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -18,16 +19,20 @@ export function addWelcomeItems(items: readonly WelcomeItem[]): void {
   const doc = useDocumentStore.getState()
   const before = doc.past.length
   let added = 0
-  for (const it of items) {
-    if (it.kind === 'figure' && addFigureToLayout(it.panel.id) === 'added') added += 1
-  }
+  // 点击时按本批总数与纸面一次算好格子：第 i 项占第 i 格（已有的图立即放入，待生成的生成后放进自己的格）
+  const cells = batchGridCells(doc.doc.page, items.length)
+  const scriptCells: Record<string, Cell> = {}
+  items.forEach((it, i) => {
+    if (it.kind === 'script') scriptCells[it.script] = cells[i]
+    else if (addFigureToLayout(it.panel.id, { cell: cells[i], select: false, quiet: true }) === 'added') added += 1
+  })
   // 一次点击一条历史：撤销一下回到点击之前（只并本次加图产生的那几条）
   const grew = useDocumentStore.getState().past.length - before
   if (grew > 1) useDocumentStore.getState().squashTop(grew, msg('stage.batchHistory', { count: added }, 'workspace'))
   const entry = grew > 0 ? (useDocumentStore.getState().past.at(-1) ?? null) : null
   const scripts = items.flatMap((it) => (it.kind === 'script' ? [it.script] : []))
   if (added === 0 && scripts.length === 0) return
-  useBatchPrepareStore.getState().start(scripts, { added, entry })
+  useBatchPrepareStore.getState().start(scripts, { added, entry, cells: scriptCells })
 }
 
 export function openWelcomeSingle(item: WelcomeItem): void {

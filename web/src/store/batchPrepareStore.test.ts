@@ -19,7 +19,9 @@ import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, useBatchPrepareStore, verdictOf 
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from './canvasSession'
 import { useDocumentStore } from './documentStore'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
+import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
+import { rectsOverlap } from '@/lib/batchGrid'
 import { addWelcomeItems } from './welcomeActions'
 import { startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
@@ -423,6 +425,99 @@ describe('撤销与中途改动', () => {
     st().undo()
     expect(panels()).toHaveLength(2)
     expect(st().doc.page.w).toBe(w + 1)
+  })
+})
+
+describe('按格放：N 张图占 N 个固定的格，先来后到不影响位置', () => {
+  const info = (id: string, script: string): PanelInfo =>
+    ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1, source_script: script }) as PanelInfo
+  const boxes = () => panels().map((o) => ({ id: o.type === 'panel' ? o.fileId : '', x: o.x, y: o.y, w: o.w, h: o.h }))
+  const setup = () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py'), info('c.pdf', 'c.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    return list
+  }
+  const nineItems = (list: PanelInfo[]) => [
+    ...list.map((panel) => ({ kind: 'figure' as const, panel })),
+    ...['d', 'e', 'f', 'g', 'h', 'i'].map((n) => ({ kind: 'script' as const, script: `${n}.py` })),
+  ]
+
+  it('9 项：已有的 3 张立即进自己的格，其余倒着生成也各归各的格；两两不相交、都在页面内；落地后不选中任何图', async () => {
+    const list = setup()
+    useSelectionStore.getState().clear()
+    addWelcomeItems(nineItems(list))
+    expect(panels()).toHaveLength(3)
+    expect(useSelectionStore.getState().ids).toEqual([])
+    await ready()
+    // 乱序完成（每一轮先收尾最后发起的那个）：位置只由清单顺序定
+    const finished = new Set<string>()
+    for (let i = 0; i < 6; i++) {
+      const next = [...opened].reverse().find((n) => !finished.has(n))!
+      finished.add(next)
+      finish(next, 'done')
+      await ready()
+    }
+    expect(panels()).toHaveLength(9)
+    expect(useSelectionStore.getState().ids).toEqual([])
+    const bs = boxes()
+    const page = st().doc.page
+    for (const b of bs) {
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.y).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.w).toBeLessThanOrEqual(page.w + 1e-6)
+      expect(b.y + b.h).toBeLessThanOrEqual(page.h + 1e-6)
+    }
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) expect(rectsOverlap(bs[i], bs[j])).toBe(false)
+    // 同样的 9 项正序完成，位置与上面一致（先来后到不影响位置）
+    const byFile = Object.fromEntries(bs.map((b) => [b.id, [b.x, b.y]]))
+    useDocumentStore.getState().undo()
+    expect(panels()).toHaveLength(0)
+    useBatchPrepareStore.getState().clear()
+    installFakeOpen()
+    addWelcomeItems(nineItems(list))
+    await ready()
+    for (const n of ['d', 'e', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    for (const b of boxes()) expect([b.x, b.y]).toEqual(byFile[b.id])
+  })
+
+  it('有一张没生成出来：留出空格，不重排别的图', async () => {
+    const list = setup()
+    onOpen['e.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    addWelcomeItems(nineItems(list))
+    await ready()
+    for (const n of ['d', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    expect(panels()).toHaveLength(8)
+    const placed = boxes().find((b) => b.id.includes('runtime:f.py'))!
+    // f 占第 6 格（索引 5）：用同样的 N=9 格子对一下
+    const { batchGridCells } = await import('@/lib/batchGrid')
+    const cell = batchGridCells(st().doc.page, 9)[5]
+    expect(placed.x).toBeGreaterThanOrEqual(cell.x - 1e-6)
+    expect(placed.x + placed.w).toBeLessThanOrEqual(cell.x + cell.w + 1e-6)
+    expect(placed.y).toBeGreaterThanOrEqual(cell.y - 1e-6)
+    expect(placed.y + placed.h).toBeLessThanOrEqual(cell.y + cell.h + 1e-6)
+  })
+
+  it('生成途中用户自己在格子里放了东西：后到的图不压它、不动它', async () => {
+    const list = setup()
+    addWelcomeItems(nineItems(list))
+    await ready()
+    const { batchGridCells } = await import('@/lib/batchGrid')
+    const cell = batchGridCells(st().doc.page, 9)[3] // d 的格
+    st().commit({ key: 'user-box' }, (d) => {
+      d.objects.push({ id: 'user1', type: 'text', text: 'x', x: cell.x, y: cell.y, w: cell.w, h: cell.h } as never)
+    })
+    finish('d.py', 'done')
+    await ready()
+    const user = st().doc.objects.find((o) => o.id === 'user1')!
+    expect([user.x, user.y, user.w, user.h]).toEqual([cell.x, cell.y, cell.w, cell.h])
+    const d = boxes().find((b) => b.id.includes('runtime:d.py'))!
+    expect(rectsOverlap(d, user)).toBe(false)
   })
 })
 

@@ -309,6 +309,8 @@ describe('欢迎状态（体验报告 v3.1 第 1 条）', () => {
     expect(primary.dataset.welcomePrimary).toBe('open')
     expect(primary.textContent).toBe(wsw('welcomeOpen'))
     expect(document.querySelector('[data-welcome-choose]')).toBeNull()
+    // 单图：说明句不提「排版」（待维护者定的文案）
+    expect(document.querySelector('[data-empty-pick-note]')!.textContent).toBe(wsw('welcomeNoteSingle'))
     await act(async () => primary.click())
     const { useWorkspaceStore } = await import('@/store/workspaceStore')
     expect(useWorkspaceStore.getState().mode).toBe('fast_edit')

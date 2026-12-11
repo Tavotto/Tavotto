@@ -930,6 +930,7 @@
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
     "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
     "welcomeNoteReady": "添加后即可排版与编辑。",
+    "welcomeNoteSingle": "打开后即可编辑。",
     "welcomeAddAll": "全部添加到画布",
     "welcomeOpen": "打开",
     "welcomeChoose": "选择要添加的图…",

@@ -28,6 +28,7 @@
 import { create } from 'zustand'
 import { msg } from '@/i18n/message'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { type Cell } from '@/lib/batchGrid'
 import { useDocumentStore } from '@/store/documentStore'
 import {
   capturedOf,
@@ -88,13 +89,15 @@ export interface BatchRun {
   /** 「添加 N 张图」那条历史（栈顶仍是它时才并入后来的落地） */
   entry: HistoryEntry | null
   documentId: string
+  /** 点击时按本批总数算好的格子：脚本 → 它的格（失败的脚本留空格，不重排别的图） */
+  cells: Record<string, Cell>
 }
 
 interface BatchState {
   run: BatchRun | null
   /** 还有脚本在排队 / 生成：欢迎状态据此不再出现（画布空着也不出现） */
   active: boolean
-  start: (scripts: readonly string[], opts: { added: number; entry: HistoryEntry | null }) => void
+  start: (scripts: readonly string[], opts: { added: number; entry: HistoryEntry | null; cells?: Record<string, Cell> }) => void
   /** 换项目：丢掉队列、订阅与在途响应（后端什么都不取消） */
   clear: () => void
 }
@@ -212,14 +215,18 @@ export function setBatchUndoRunner(run: () => void): void {
 /* ---------------------------------------------------------------- 落地 */
 
 /** 把一次生成的图放进发起时的那张画布（只调 `addRuntimePanelToCanvas`，**不**调 `openFastEdit`）；放进几张就回几 */
-function place(run: BatchRun, descriptors: readonly CapturedFigureDescriptor[]): number {
+function place(run: BatchRun, script: string, descriptors: readonly CapturedFigureDescriptor[]): number {
   const g = captureProjectEpoch()
   const before = useDocumentStore.getState().past.length
   let n = 0
+  // 一个脚本占一格：它的第一张图放进自己的格，同一脚本多出来的图走常规摆放（避让、不重叠）；都不选中（整页留给用户看）
+  let first = true
   for (const d of descriptors) {
     // 同一张图已经在这张画布上（用户自己拖过 / 上一次落地过）：不重复加
     if (useDocumentStore.getState().doc.objects.some((o) => o.type === 'panel' && o.fileId === d.asset_id)) continue
-    if (addRuntimePanelToCanvas(d, undefined, undefined, { guard: () => g.still() })) n += 1
+    const cell = first ? run.cells[script] : undefined
+    first = false
+    if (addRuntimePanelToCanvas(d, undefined, undefined, { guard: () => g.still(), cell, select: false })) n += 1
   }
   if (n === 0) return 0
   // 并入「添加 N 张图」那一条历史：只在栈顶仍是它时并（用户中途又改了别的就另记一条）
@@ -268,7 +275,7 @@ function land(item: BatchItem, r: PreparationReport): void {
     watchCanvas()
     return
   }
-  const n = place(run, figures)
+  const n = place(run, item.script, figures)
   patchItem(item.script, { state: 'placed', landed: key, figures: n, waitingToLand: null })
   settledCount += 1
 }
@@ -284,7 +291,7 @@ function flushWaiting(): void {
     if (status === 'elsewhere') return
     if (status === 'gone') patchItem(it.script, { state: 'failed', waitingToLand: null })
     else {
-      const n = place(cur, it.waitingToLand)
+      const n = place(cur, it.script, it.waitingToLand)
       patchItem(it.script, { state: 'placed', figures: n, waitingToLand: null })
       settledCount += 1
     }
@@ -417,6 +424,7 @@ export const useBatchPrepareStore = create<BatchState>((set, get) => ({
       added: opts.added,
       entry: opts.entry,
       documentId: doc.documentId,
+      cells: opts.cells ?? {},
       items: [...new Set(scripts)].map((script) => ({
         script,
         key: keyOfScript(script),

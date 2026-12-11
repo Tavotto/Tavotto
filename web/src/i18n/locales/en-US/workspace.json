@@ -970,6 +970,7 @@
     "welcomeNote_one": "Add them to the canvas to arrange and edit. {{count}} figure not yet generated will be drawn in the background.",
     "welcomeNote_other": "Add them to the canvas to arrange and edit. {{count}} figures not yet generated will be drawn in the background.",
     "welcomeNoteReady": "Add them to the canvas to arrange and edit.",
+    "welcomeNoteSingle": "Open it to start editing.",
     "welcomeAddAll": "Add All to Canvas",
     "welcomeOpen": "Open",
     "welcomeChoose": "Choose Figures…",
