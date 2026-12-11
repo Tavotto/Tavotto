@@ -11,13 +11,12 @@ import { DURATION, usePresence } from '@/lib/motion'
 import { failureName, type FailureGroup } from '@/lib/renderFailureCard'
 import { ENVIRONMENT_CODES, WORKDIR_CONFIRMATION_CODE } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
-import { useAiFixStore } from '@/store/aiFixStore'
+import { startFailureAiFix } from '@/store/failureAiFix'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useEnvStore } from '@/store/envStore'
 import { useFeedbackCornerBusy } from '@/store/feedbackCorner'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
-import { keyOfTarget, scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useRenderFailureCardStore, visibleFailureGroups } from '@/store/renderFailureCardStore'
 import { requestRender } from '@/store/renderScheduler'
 import { useUiStore } from '@/store/uiStore'
@@ -38,15 +37,15 @@ import { usePrepCardClearance } from './FeedbackCorner'
  *  - 缺一个包、有一键修复：「一键修复」→ 打开「准备环境」对话框（`RepairEnvironmentDialog`，里面就是属性栏那张修复卡，
  *    授权、披露、进度、取消、重试都是它的，这里不碰安装）；
  *  - 跑前依赖准备（缺好几个包）：「一键修复」→ 把那份联合计划交回「准备环境」对话框（`DependencyPrepareDialog`，被「稍后」关过之后用）；
- *  - 脚本报错且准备会话给出了「让 AI 修复」：沿用准备卡那一颗按钮的同一个入口与可用条件；
+ *  - 脚本自己报错：「让 AI 修复」（`store/failureAiFix`：准备会话里已有失败运行就直接用，没有就按「打开并运行」跑一次再接），次按钮「重试渲染」；
  *  - 先选运行目录 / 找不到数据：属性栏错误块上同一颗按钮（同一份载荷、同一个 envStore 入口）；
- *  - 其余脚本报错：「重试渲染」（同一原因的每张图都重来），「查看详情」退为次按钮；
+ *  - 没有脚本可跑的失败（运行时图等）：「重试渲染」，「查看详情」退为次按钮；
  *  - 要换渲染环境 / 脚本文件不在（出口在属性栏里）：「查看详情」→ 选中那张图并打开右侧（`focusObject`，问题面板同一个定位入口）。
  */
 export type FailureAction =
   | { kind: 'repair' }
   | { kind: 'prepare' }
-  | { kind: 'ai'; entryKey: string; session: string; script: string; attempt: string | null }
+  | { kind: 'ai'; script: string }
   | { kind: 'workdir' }
   | { kind: 'missingInput' }
   | { kind: 'retry' }
@@ -58,6 +57,11 @@ function repairable(group: FailureGroup): boolean {
   return !!offer && !!offer.requirement && offer.code !== 'dependency_repair_rounds_exhausted'
 }
 
+/** 不是「脚本自己报错」的失败：环境类、脚本文件不在、要先选运行目录 */
+function isNonScriptFailure(code: string | undefined): boolean {
+  return (ENVIRONMENT_CODES as readonly string[]).includes(code ?? '') || code === 'script_source_missing' || code === WORKDIR_CONFIRMATION_CODE
+}
+
 function actionOf(group: FailureGroup): FailureAction {
   const r = group.lead.render
   if (r.code === 'missing_dependency' && repairable(group)) return { kind: 'repair' }
@@ -66,15 +70,10 @@ function actionOf(group: FailureGroup): FailureAction {
   if (r.code === WORKDIR_CONFIRMATION_CODE && r.confirmation) return { kind: 'workdir' }
   if (r.missingInput) return { kind: 'missingInput' }
   const script = group.lead.panel.script
-  if (script) {
-    const entry = useProjectPreparationStore.getState().entries[keyOfTarget(scriptTarget(script))]
-    const report = entry?.report
-    if (report && report.outcome.kind === 'failed' && (report.remedy?.kind === 'ai_fix' || report.remedy?.kind === 'connect_ai')) {
-      return { kind: 'ai', entryKey: entry.key, session: report.session_id, script, attempt: report.provider.attempt_id }
-    }
-  }
+  // 脚本自己报错：「让 AI 修复」（准备会话已有失败运行就直接用，没有就先按现有的「打开并运行」跑一次，见 `store/failureAiFix`）
+  if (script && !isNonScriptFailure(r.code) && !r.dependencyRepair) return { kind: 'ai', script }
   // 环境类（要换渲染环境）与脚本文件不在（要接回脚本）的出口在属性栏里，重试只会再报同一句：落到「查看详情」
-  if ((ENVIRONMENT_CODES as readonly string[]).includes(r.code ?? '') || r.code === 'script_source_missing') return { kind: 'details' }
+  if (isNonScriptFailure(r.code)) return { kind: 'details' }
   // 其余（脚本报错等）：没有别的出路时主按钮就是重试渲染，与属性栏错误块同一个动作
   return { kind: 'retry' }
 }
@@ -83,6 +82,11 @@ function actionOf(group: FailureGroup): FailureAction {
 function showDetails(group: FailureGroup): void {
   const { documentId } = useDocumentStore.getState()
   focusObject({ documentId, canvasId: group.lead.canvasId, objectId: group.lead.panel.id, gid: null })
+}
+
+/** 同一原因的每一张图都重来（属性栏的「重试渲染」只管选中的那一张） */
+function retryAll(group: FailureGroup): void {
+  for (const p of group.panels) requestRender(p.panel, true)
 }
 
 function runAction(group: FailureGroup, action: FailureAction): void {
@@ -96,13 +100,7 @@ function runAction(group: FailureGroup, action: FailureAction): void {
       return
     }
     case 'ai':
-      // 与准备卡的「交给 AI 修复」同一个入口（`PreparationCard` 的 `ai_fix`）：没连 AI 去设置页连，已连就开始修复；
-      // 进度与结果在准备卡里，所以把它打开并指到这个条目上
-      useProjectPreparationStore.setState({ focus: action.entryKey })
-      useUiStore.getState().setGuideCard('card')
-      void useAiFixStore
-        .getState()
-        .request(action.entryKey, { session_id: action.session, script: action.script, attemptId: action.attempt })
+      startFailureAiFix(action.script, group.panels.map((p) => p.panel))
       return
     case 'workdir': {
       const c = group.lead.render.confirmation
@@ -115,8 +113,7 @@ function runAction(group: FailureGroup, action: FailureAction): void {
       return
     }
     case 'retry':
-      // 同一原因的每一张图都重来（属性栏的「重试渲染」只管选中的那一张）
-      for (const p of group.panels) requestRender(p.panel, true)
+      retryAll(group)
       return
     case 'details':
       showDetails(group)
@@ -240,10 +237,17 @@ export function RenderFailureCard() {
               <Button variant="primary" size="sm" data-render-failure-primary onClick={() => runAction(shown, action)}>
                 {primaryLabel(action)}
               </Button>
-              {action.kind !== 'details' && (
-                <Button variant="ghost" size="sm" data-render-failure-secondary className="text-ink" onClick={() => showDetails(shown)}>
-                  {t('renderFailure.viewDetails')}
+              {/* 让 AI 修复的次按钮是「重试渲染」（选中图就能看到详情，卡不再长一颗）；其余类型次按钮是「查看详情」 */}
+              {action.kind === 'ai' ? (
+                <Button variant="ghost" size="sm" data-render-failure-secondary className="text-ink" onClick={() => retryAll(shown)}>
+                  {translate('element.retryRender', { ns: 'inspector' })}
                 </Button>
+              ) : (
+                action.kind !== 'details' && (
+                  <Button variant="ghost" size="sm" data-render-failure-secondary className="text-ink" onClick={() => showDetails(shown)}>
+                    {t('renderFailure.viewDetails')}
+                  </Button>
+                )
               )}
               <Button
                 size="icon-xs"

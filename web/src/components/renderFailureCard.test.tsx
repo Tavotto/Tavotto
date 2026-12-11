@@ -402,9 +402,9 @@ describe('不同原因 / 其他失败类型', () => {
     expect(document.querySelectorAll('[data-render-failure-card]')).toHaveLength(1)
     expect(q('[data-render-failure-body]')!.textContent).toBe('脚本第 3 行出错')
     expect(q('[data-render-failure-more]')!.textContent).toBe(t('renderFailure.more', { ns: 'workspace', count: 1 }))
-    // 普通脚本错误：没有别的出路，主按钮是「重试渲染」，「查看详情」退为次按钮
-    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('element.retryRender', { ns: 'inspector' }))
-    expect(q('[data-render-failure-secondary]')!.textContent).toBe(t('renderFailure.viewDetails', { ns: 'workspace' }))
+    // 普通脚本错误：主按钮「让 AI 修复」，次按钮「重试渲染」，不再有「查看详情」
+    expect(q('[data-render-failure-primary]')!.textContent).toBe(t('prep.btn.aiFix', { ns: 'workspace' }))
+    expect(q('[data-render-failure-secondary]')!.textContent).toBe(t('element.retryRender', { ns: 'inspector' }))
     await click(q('[data-render-failure-close]'))
     await act(async () => {
       vi.advanceTimersByTime(500)
@@ -413,12 +413,12 @@ describe('不同原因 / 其他失败类型', () => {
     expect(q('[data-render-failure-more]')).toBeNull()
   })
 
-  it('「查看详情」选中那张图（右侧属性栏的入口）', async () => {
+  it('「查看详情」选中那张图（右侧属性栏的入口）：环境类失败它是主按钮', async () => {
     const b = panel('pb', 'Fig_b.pdf')
     seed(b)
-    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    fail(b, { code: 'no_worker_python', module: '', dependencyRepair: null, error: literal('出错') })
     await act(async () => {})
-    await click(q('[data-render-failure-secondary]'))
+    await click(q('[data-render-failure-primary]'))
     expect(useSelectionStore.getState().ids).toEqual(['pb'])
   })
 
@@ -463,16 +463,16 @@ describe('不同原因 / 其他失败类型', () => {
 })
 
 describe('其他出口：同属性栏错误块一样，不用先选图', () => {
-  it('没有别的出路的脚本报错：主按钮「重试渲染」把同一原因的每张图都重排', async () => {
+  it('次按钮「重试渲染」把同一原因的每张图都重排', async () => {
     const a = panel('pa', 'Fig_a.pdf')
     const b = panel('pb', 'Fig_b.pdf')
     seed(a, b)
     fail(a, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
     fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
     await act(async () => {})
-    expect(card()!.getAttribute('data-failure-action')).toBe('retry')
+    expect(card()!.getAttribute('data-failure-action')).toBe('ai')
     expect(useSelectionStore.getState().ids).toEqual([])
-    await click(q('[data-render-failure-primary]'))
+    await click(q('[data-render-failure-secondary]'))
     for (const p of [a, b]) expect(scheduled).toContain(p.id)
   })
 
@@ -490,6 +490,22 @@ describe('其他出口：同属性栏错误块一样，不用先选图', () => {
     await click(q('[data-render-failure-primary]'))
     useEnvStore.setState({ requestWorkdirConfirmation: prev })
     expect(spy).toHaveBeenCalledWith(confirmation, expect.anything())
+  })
+
+  it('脚本自己报错、准备会话里还没有失败运行：点「让 AI 修复」按现有的「打开并运行」入口跑一次，不用先选图', async () => {
+    const a = panel('pa', 'Fig_a.pdf')
+    seed(a)
+    fail(a, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    const open = vi.fn(async () => {})
+    const prev = useProjectPreparationStore.getState().open
+    useProjectPreparationStore.setState({ open: open as never })
+    expect(useSelectionStore.getState().ids).toEqual([])
+    await click(q('[data-render-failure-primary]'))
+    useProjectPreparationStore.setState({ open: prev })
+    expect(open).toHaveBeenCalledWith(scriptTarget('figs.py'), { show: true, run: true })
+    expect(q('[data-render-failure-secondary]')!.textContent).toBe(t('element.retryRender', { ns: 'inspector' }))
+    expect(q('[data-render-failure-secondary]')!.textContent).not.toBe(t('renderFailure.viewDetails', { ns: 'workspace' }))
   })
 
   it('准备会话已给出「让 AI 修复」：主按钮同一个入口、同一条件', async () => {
