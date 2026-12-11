@@ -127,6 +127,39 @@ function Uninstall-All([string]$label) {
   Emit "registry-clean:$label" ((Get-Installs).Count -eq 0) 'no Tavotto* entries left in HKCU Uninstall'
 }
 
+# ADR 0237: a real uninstall disconnects the AI editors, an in-place upgrade does not. /P (passive) takes the same
+# path as a manual upgrade: the installer runs the old uninstaller first, without /UPDATE. The user profile is
+# redirected so no real editor config on this machine is touched.
+function Check-Hosts([string]$side) {
+  $cli = Join-Path (Split-Path $side -Parent) 'tavotto-cli.exe'
+  $loc = (Get-Installs)[0].InstallLocation -replace '^"|"$', ''
+  $fake = Join-Path $env:TEMP "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
+  $ran = Join-Path $env:APPDATA 'Tavotto\reinstall-marker'
+  New-Item -ItemType Directory -Force (Split-Path $cfg -Parent) | Out-Null
+  Set-Content $cfg '{"mcpServers":{"other":{"command":"x"}}}' -Encoding ascii
+  $real = $env:USERPROFILE
+  $servers = { (Get-Content $cfg -Raw | ConvertFrom-Json).mcpServers.PSObject.Properties.Name -join ',' }
+  try {
+    $env:USERPROFILE = $fake
+    & $cli hosts connect cursor --json *> (Join-Path $Evidence 'hosts-connect.log')
+    Emit 'hosts-connected' ((& $servers) -eq 'other,tavotto') "servers=$(& $servers)"
+    Remove-Item $ran -Force -EA SilentlyContinue
+    $p = Start-Process -PassThru $Setup -ArgumentList '/P'
+    $done = $p.WaitForExit(600000)
+    if (-not $done) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
+    # the marker is written by the uninstaller: without it this step proves nothing
+    Emit 'hosts-kept:manual-upgrade' ($done -and (Test-Path $ran) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$(Test-Path $ran) servers=$(& $servers)"
+    $u = Join-Path $loc 'uninstall.exe'
+    Start-Process -Wait $u -ArgumentList '/S'
+    foreach ($i in 1..240) { if (-not (Test-Path $u)) { break }; Start-Sleep -Milliseconds 500 }
+    Emit 'hosts-removed:uninstall' ((-not (Test-Path $u)) -and ((& $servers) -eq 'other')) "servers=$(& $servers)"
+  } finally {
+    $env:USERPROFILE = $real
+    Remove-Item $ran -Force -EA SilentlyContinue
+    Remove-Item $fake -Recurse -Force -EA SilentlyContinue
+  }
+}
+
 New-Item -ItemType Directory -Force $Evidence | Out-Null
 try {
   Uninstall-All 'before'
@@ -152,7 +185,7 @@ try {
   Emit 'reinstall' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
   $paths = Check-Layout (Find-Install (Split-Path $paths.shell -Leaf)) 'reinstall'
   Smoke $paths 'reinstall' @()
-  if (-not $KeepInstalled) { Uninstall-All 'after' }
+  if (-not $KeepInstalled) { Check-Hosts $paths.side; Uninstall-All 'after' }
 } catch {
   Emit 'aborted' $false $_.Exception.Message
 }

@@ -1081,6 +1081,16 @@ def test_installer_check_is_ascii_and_mirrors_the_nightly_checks():
         )
 
 
+def test_installer_check_covers_editors_across_upgrade_and_uninstall():
+    """卸载器写的那个记号是「旧卸载器真的跑过」的证据：名字漂了，手动升级那一步就什么也证明不了。"""
+    from tavotto.engine import reinstall_marker
+
+    ps = (WINLAB / "installer-check.ps1").read_text(encoding="ascii")
+    assert f"Tavotto\\{reinstall_marker.MARKER_NAME}'" in ps
+    for step in ("hosts-connected", "hosts-kept:manual-upgrade", "hosts-removed:uninstall"):
+        assert step in ps
+
+
 def test_deploy_ships_the_installer_check():
     import inspect
 
