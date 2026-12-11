@@ -25493,7 +25493,7 @@ def _data_prepare_reply(payload: dict):
 
 @app.post("/api/ai/data-prepare/start")
 def api_ai_data_prepare_start():
-    """起一次「让 AI 整理这份数据」。body：`{data: 项目相对路径, instruction?: 用户的话（≤ 2000 字，缺省用默认那句）, client_request_id?}`。
+    """起一次「让 AI 整理这份数据」。body：`{data: 项目相对路径, instruction?: 用户的话（≤ 2000 字，缺省用默认那句）, client_request_id?, locale?: 界面语言（只取语言代码 zh / en，用户没写请求时 AI 按它写总结与提问）}`。
     回会话的当前样子（`state` 通常是 `running`，之后轮询 `GET /api/ai/data-prepare/<sid>`）。同一 `client_request_id` 重发回既有会话。
     没有可用的 AI 连接 = 409 `prepare_no_connection`；数据文件不在项目内 / 不是发现遍历列得出的普通文件 / 凭据形状 = 400 `prepare_source_invalid`。"""
     gate = _data_prepare_gate()
@@ -25513,6 +25513,7 @@ def api_ai_data_prepare_start():
             data_rel=body.get("data"),
             instruction=body.get("instruction"),
             client_request_id=body.get("client_request_id"),
+            locale=body.get("locale"),
         )
     except (
         engine_ai_data_prepare_session.SessionError,
@@ -25604,7 +25605,7 @@ def api_ai_data_prepare_cancel(sid):
 
 @app.post("/api/ai/data-prepare/<sid>/continue")
 def api_ai_data_prepare_continue(sid):
-    """「接着说」：body `{instruction, client_request_id?}`。只有 `ready` 的会话能接着说；上限按整个任务累计、不重置，不够 = 409 `prepare_budget_exhausted`。"""
+    """「接着说」：body `{instruction, client_request_id?, locale?}`（`locale` 同 `start`：只取语言代码，没带就沿用会话起头记下的）。只有 `ready` 的会话能接着说；上限按整个任务累计、不重置，不够 = 409 `prepare_budget_exhausted`。"""
     gate = _data_prepare_gate()
     if gate is not None:
         return gate
@@ -25615,7 +25616,11 @@ def api_ai_data_prepare_continue(sid):
     engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
     try:
         job = engine_ai_data_prepare_session.SESSIONS.continue_(
-            sid, ctx.id, body["instruction"], body.get("client_request_id")
+            sid,
+            ctx.id,
+            body["instruction"],
+            body.get("client_request_id"),
+            locale=body.get("locale"),
         )
     except (
         engine_ai_data_prepare_session.SessionError,

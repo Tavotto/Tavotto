@@ -260,3 +260,30 @@ def test_a_malformed_or_unknown_session_id_is_a_404(api, sid):
     r = client.get(f"/api/ai/data-prepare/{sid}")
     assert r.status_code == 404 and r.get_json()["code"] == "prepare_not_found"
     assert client.get("/api/ai/data-prepare/..%2Fetc").status_code == 404
+
+
+# --------------------------------------------------------------------------- 界面语言（ADR 0215 修订 2026-12-11）
+def test_the_start_and_continue_endpoints_pass_the_locale_through(api, monkeypatch):
+    class Peek(Counting):
+        def __init__(self, turns):
+            super().__init__(turns)
+            self.first = ""
+
+        def complete(self, *, history, **kw):
+            self.first = self.first or history[0].text
+            return super().complete(history=history, **kw)
+
+    _m, client, _figs, _state = api
+    one = Peek(finish_turns())
+    box = use_model(monkeypatch, one)
+    r = post(client, "/api/ai/data-prepare/start", {"data": "data/run1.log", "locale": "zh-CN"})
+    assert r.status_code == 200
+    assert "Interface language: Simplified Chinese (zh)." in one.first
+    two = Peek(finish_turns())
+    box["model"] = two
+    sid = r.get_json()["sid"]
+    r = post(
+        client, f"/api/ai/data-prepare/{sid}/continue", {"instruction": "more", "locale": "en-US"}
+    )
+    assert r.status_code == 200
+    assert "Interface language: English (en)." in two.first

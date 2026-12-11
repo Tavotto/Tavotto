@@ -17,7 +17,7 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from support.foundation_app import sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
 from tavotto.engine import (
     desktopproc,
     envlease,
@@ -250,7 +250,8 @@ ggplot2::ggsave("submitted.pdf", p, width = 4, height = 3)
         assert launched.status_code == 202, launched.get_json()
         sid = launched.json["session"]["session_id"]
         worker = nativesession.REGISTRY.get(sid)
-        assert worker.wait_for_state({nativesession.BARRIER}, timeout=30) == nativesession.BARRIER
+        state = worker.wait_for_state({nativesession.BARRIER}, timeout=COLD_START_TIMEOUT_S)
+        assert state == nativesession.BARRIER
         built = client.post(f"/api/native/sessions/{sid}/build")
         assert built.status_code == 200, built.get_json()
         (descriptor,) = built.json["descriptors"]
@@ -4972,7 +4973,7 @@ def _assert_r_probe(tmp_path, program):
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=_COLD_RENDER_TIMEOUT_SECONDS,
+        timeout=COLD_START_TIMEOUT_S,
     )
     if result.returncode == 77 and not explicit_rscript:
         pytest.skip("Rscript does not have the required native capture packages")

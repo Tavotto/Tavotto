@@ -363,6 +363,8 @@ class PrepareJob:
     work: dp.PrepareCandidate | None = None
     #: 用户的话（只在内存里，给模型 / 下一轮的「之前的请求」；不进轮询、日志、任务历史）
     instructions: list[str] = field(default_factory=list)
+    #: 界面语言代码（`prepare_tools.PREPARE_LANGUAGES` 的键）；请求里的 `locale` 经 `normalize_language` 得来，认不出 = None。「接着说」沿用它（可被新的 `locale` 更新）
+    language: str | None = None
     #: 整个任务的累计用量（已结束的各轮之和）
     used: dict = field(
         default_factory=lambda: {
@@ -521,6 +523,10 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
             except Exception:  # noqa: BLE001 - 进度丢了不影响任务
                 pass
 
+        hooks.language = (
+            job.language
+        )  # 界面语言代码（只有代码）：用户没写请求时模型按它写总结 / 提问
+        hooks.no_request = instruction == DEFAULT_INSTRUCTION
         envelope = RunEnvelope(
             task_type=dp.TASK_TYPE,
             cwd=cand.dir,
@@ -649,6 +655,7 @@ class PrepareSessions:
         redactor: Redactor = NO_REDACTION,
         python: str | None = None,
         background: bool | None = None,
+        locale: object = None,
     ) -> PrepareJob:
         """起一次会话。`model` 只给测试（注入假模型，跳过连接解析）。错误一律 `SessionError` / `dp.PrepareError`（稳定码）。"""
         if not prepare_enabled():
@@ -674,6 +681,7 @@ class PrepareSessions:
             python=py,
             rid=rid,
             instructions=[text],
+            language=prepare_tools.normalize_language(locale),
         )
         with self._lock:
             self._sweep_locked()
@@ -724,12 +732,18 @@ class PrepareSessions:
         model=None,
         redactor: Redactor = NO_REDACTION,
         background: bool | None = None,
+        locale: object = None,
     ) -> PrepareJob:
         if not prepare_enabled():
             raise SessionError("prepare_disabled", 404)
         text = _instruction(instruction)
         rid = _request_id(client_request_id)
         job = self._find(sid, scope)
+        language = prepare_tools.normalize_language(locale)
+        if (
+            language is not None
+        ):  # 接着说时界面语言换了：以新的为准；没带 / 认不出就沿用会话起头记下的
+            job.language = language
         with self._lock:
             if rid is not None and rid in job.seen_rids:
                 return job  # 同一请求号重发：不再起第二轮
