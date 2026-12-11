@@ -355,6 +355,7 @@ order: 200
   挂上时才发请求。「保存」时刻由保存侧发 `lib/layoutSaved.emitLayoutSaved()`、时间线订阅——
   新增一条写排版文件的路，在它的成功分支 emit 一次，不 import 时间线。**空白排版的「打开」「离开」不打点**（ADR 0211 第一期 4，2026-11-25）：其余关键时刻（恢复前、保存、导出……）空画布照打（Codex #679），只有 `open` / `close` 在拍的那份没有对象时不发（`BLANK_SKIPPED_MOMENTS`）——以前挪走的项目每加载 / 离开一次在 `tavottofile/versions/` 里多一个只有空节点的 `.vx`；后端对这两个时刻同样不写（`_MOMENTS_SKIPPED_WHEN_BLANK`，纵深，同源对）。恢复只有 `VersionDialog.restoreNode()` 一处：先 await「恢复前」节点，存不下来
   就不恢复，再一次 `restoreLayoutVersion` commit（⌘Z 一步退回；布局组跟着对象恢复）。
+  **删除画布同理先存后删**（2026-12-11）：`canvasSession.deleteCanvasWithSession()` 是删画布的唯一入口（OutlineTree 右键 / 菜单；Agent / MCP / 快捷键没有删画布的路），确认之后先收手势、`takeProjectCheckpoint` 存整份项目为关键时刻 `before_delete_canvas`（节点记被删那张的画布身份），落定才 `deleteCanvas`；等待期间内容又变了就重存（≤3 轮）、换了项目 / 排版就不删、同一 id 在途不重复发起；存不下来不静默删也不让人删不掉——再问一次「没能先保存…仍要删除吗」，点头才删。删完 `revealAll` 让时间线切到「全部画布」。看护 `store/canvasSession.delete.test.ts`。
   恢复别的图（2026-10-31）：同一张画布上，这一版的图与画布上此刻的图不是同一组（换了 / 多了 / 少了，含单图编辑 ↔ 排版；比 fileId 集合，与后端 `_version_figures` 同一把尺子）→ 先确认、说清会变成几张图；恢复后图变了 → 时间线范围切到「全部图」（`timelineStore.revealAll`）；
   单图编辑时来自另一张画布的图，确认框按「图」说、不说「画布」。
   两个恢复入口（预览页脚、时间线行上弹出的对比小卡片）都经 `restoreUnderLock()`：挂 `timelineStore.restoring`、

@@ -2505,6 +2505,7 @@
   },
   "versions": {
     "beforeRestore": "恢复前（{{time}}）",
+    "beforeDeleteCanvas": "删除画布前（{{time}}）",
     "delete": "删除节点",
     "deleteBody": "删除后无法找回，当前排版不受影响。",
     "deleteTitle": "删除节点「{{name}}」？",
@@ -2595,6 +2596,7 @@
       "open": "打开项目",
       "close": "离开项目",
       "before_restore": "恢复前",
+      "before_delete_canvas": "删除画布前",
       "save": "保存"
     },
     "more": "节点操作",
