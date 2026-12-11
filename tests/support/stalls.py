@@ -1,0 +1,96 @@
+"""请求超时的现场（#2775）：服务停在哪一步、是停住还是只是慢。
+
+客户端断开之后服务还在跑，所以隔一段时间各记一次：R 写回工作目录走到了哪一步、服务的每个子进程用了多少
+CPU、服务日志末尾。两次之间什么都不动 = 停住；有东西在动 = 慢。只取证：不改变超时，也不改变用例的结论。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+#: 超时之后第几秒各记一次。
+SAMPLES_S = (0, 20, 60)
+_LOG_TAIL = 4000
+_WINDOWS_PROCESSES = (
+    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,"
+    "@{n='Cpu';e={($_.KernelModeTime+$_.UserModeTime)/1e7}} | ConvertTo-Json -Compress"
+)
+
+
+def _processes() -> list[tuple[int, int, str, str]]:
+    """本机每个进程的 (pid, 父 pid, 名字, 已用 CPU)。"""
+    windows = sys.platform == "win32"
+    command = (
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_PROCESSES]
+        if windows
+        else ["ps", "-Ao", "pid=,ppid=,time=,comm="]
+    )
+    listing = subprocess.run(
+        command,
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
+    if windows:
+        return [
+            (row["ProcessId"], row["ParentProcessId"], row["Name"], f"{row['Cpu']:.1f}s")
+            for row in json.loads(listing)
+        ]
+    rows = [line.split(None, 3) for line in listing.splitlines()]
+    return [(int(r[0]), int(r[1]), os.path.basename(r[3]), r[2]) for r in rows if len(r) == 4]
+
+
+def _process_tree(root: int) -> list[str]:
+    rows = _processes()
+    family = {root}
+    while more := {pid for pid, parent, *_ in rows if parent in family} - family:
+        family |= more
+    return [
+        f"  pid={pid} parent={parent} cpu={cpu} {name}"
+        for pid, parent, name, cpu in sorted(rows)
+        if pid in family
+    ]
+
+
+def _workspaces(work: Path, now: float) -> list[str]:
+    """R 写回的临时工作目录：每一步都会留下自己的文件，看到哪个就走到了哪一步。"""
+    lines = []
+    for folder in sorted(work.rglob("ggplot-source/replay-*")):
+        lines.append(f"  {folder.name}/")
+        for entry in sorted(folder.iterdir()):
+            info = entry.stat()
+            size = f"{sum(1 for _ in entry.rglob('*'))} 项" if entry.is_dir() else info.st_size
+            lines.append(f"    {entry.name}  {size}  {now - info.st_mtime:.0f} 秒前改动")
+    return lines or ["  （没有正在进行的 R 写回）"]
+
+
+def _section(title: str, collect) -> list[str]:
+    # 工作目录随时会被服务删掉；取证失败不能盖住原来的超时。
+    try:
+        return [title, *collect()]
+    except Exception as exc:
+        return [title, f"  取不到：{type(exc).__name__}: {exc}"]
+
+
+def report(path: str, timeout: float, pid: int, work: Path, log_path: Path) -> None:
+    """打到标准输出：pytest 只在用例失败时显示它。"""
+    started = time.monotonic()
+    print(f"\n== 请求 {path} 在 {timeout:g} 秒内没有回应（#2775） ==")
+    for after in SAMPLES_S:
+        time.sleep(max(0.0, started + after - time.monotonic()))
+        lines = [f"-- 超时后 {after} 秒"]
+        lines += _section("R 写回工作目录：", lambda: _workspaces(work, time.time()))
+        lines += _section("服务进程与子进程：", lambda: _process_tree(pid))
+        print("\n".join(lines), flush=True)
+    log = _section(
+        "服务日志末尾：", lambda: [log_path.read_text("utf-8", errors="replace")[-_LOG_TAIL:]]
+    )
+    print("\n".join(log), flush=True)
