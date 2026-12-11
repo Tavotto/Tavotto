@@ -134,6 +134,17 @@ export function DataList({
   }
   /** 指针按下到抬起之间：这期间行拿到焦点是点击带来的，不算「键盘走到这一行」（Shift / ⌘ 点不能顺手把临时标签换成被点的那一行） */
   const pointing = useRef(false)
+  const startPointing = () => {
+    pointing.current = true
+    // 抬起挂在窗口上听：按住拖到清单外面再松手，清单自己收不到，标记会一直留着、之后方向键走行不再换预览
+    const off = new AbortController()
+    const end = (e: Event) => {
+      if (e.type === 'blur' && e.target !== window) return // 捕获阶段也会收到页内元素的失焦，只认整个窗口失焦
+      off.abort()
+      setTimeout(() => (pointing.current = false), 0) // 等这一下带来的 click / focus 先走完
+    }
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
+  }
   const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
 
   const isOpen = (n: Node): boolean => {
@@ -458,11 +469,7 @@ export function DataList({
       aria-multiselectable={multi ? true : undefined}
       aria-label={t('dataFigureV2.list.heading')}
       style={listStyle}
-      onPointerDownCapture={() => {
-        pointing.current = true
-      }}
-      onPointerUpCapture={() => setTimeout(() => (pointing.current = false), 0)}
-      onPointerCancelCapture={() => (pointing.current = false)}
+      onPointerDownCapture={startPointing}
       onKeyDown={(e) => {
         // Tab：有多选浮层时，从清单走到浮层里的第一项（浮层在抽屉外侧、挂在 body 上，不在清单之后的自然 Tab 顺序里）
         if (e.key === 'Tab' && !e.shiftKey && (e.target as HTMLElement).hasAttribute('data-studio-nav')) {

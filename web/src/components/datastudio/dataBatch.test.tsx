@@ -329,7 +329,22 @@ describe('数据抽屉：多选', () => {
     act(() => void a.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
     act(() => a.focus())
     expect(onFocusRow).not.toHaveBeenCalled()
+    // 按住期间页内别的元素失焦不算收手
+    act(() => void a.dispatchEvent(new FocusEvent('blur')))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
+    act(() => row('b.csv').focus())
+    expect(onFocusRow).not.toHaveBeenCalled()
     act(() => void a.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
+    act(() => a.focus())
+    expect(onFocusRow).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
+  })
+
+  it.each(['pointerup', 'pointercancel'])('按住一行拖到清单外面才收手（%s）：之后键盘走行照常换预览', async (type) => {
+    const onFocusRow = vi.fn()
+    await mount(<DataList rows={fileRows(entries)} selected={null} overviews={{}} onSelect={onSelect} onFocusRow={onFocusRow} multi={{ selected: new Set(), rowStates: {}, ...m }} />)
+    act(() => void row('a.csv').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    act(() => void document.body.dispatchEvent(new PointerEvent(type, { bubbles: true })))
     await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
     act(() => row('b.csv').focus())
     expect(onFocusRow).toHaveBeenCalledWith({ path: 'b.csv', sheet: null })
