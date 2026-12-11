@@ -3625,27 +3625,36 @@ def _mentioned(instruction: str, columns: list[str]) -> list[str]:
     return list(dict.fromkeys(c for _a, _b, c in _mention_spans(instruction, columns)))
 
 
+#: 以下几条都在空白折成一格之后的话上匹配（`_x_from_phrase`），所以写 ` ?` 而不是 `\s*`：没有回溯空间
 #: 「横轴是 X」的说法：关键词后面**紧跟着**列名才算（中间只许空白 / 引号 / the）。先试这一组，再试 vs 一类（`drugA vs ctrl over time_h` 的横轴是 time_h）
 _X_BEFORE = (
     r"随着?",
-    r"横(?:轴|坐标)\s*(?:是|为|用|取|[:：])",
-    r"\bas\s+a\s+function\s+of\b",
+    r"横(?:轴|坐标) ?(?:是|为|用|取|[:：])",
+    r"\bas a function of\b",
     r"\bover\b",
     r"\bacross\b",
 )
 _X_BEFORE_WEAK = (r"\b(?:vs\b\.?|versus\b|against\b)",)
 #: 列名写在前面的说法：「以 X 为横轴」「X 作横坐标」
-_X_AFTER = r"\s*[\"'“”‘’「」`]?\s*(?:作为|当作|为|作|做|当)\s*横(?:轴|坐标)"
-_X_GAP = r"\s*(?:the\s+)?[\"'“”‘’「」`]?\s*"
+_X_AFTER = r" ?[\"'“”‘’「」`]? ?(?:作为|当作|为|作|做|当) ?横(?:轴|坐标)"
+_X_GAP = r" ?(?:the )?[\"'“”‘’「」`]? ?"
 #: `averaged over rep1` 说的是对谁求平均，不是横轴
-_AVERAGED = re.compile(r"(?:\b(?:mean|means|average|averaged|averages|averaging)|平均)\s*$", re.I)
+_AVERAGED = re.compile(r"(?:\b(?:mean|means|average|averaged|averages|averaging)|平均) ?$", re.I)
 #: 紧跟着又是一个列名（`across rep1, rep2 and rep3`）：在列举几列，不是在说横轴
-_LIST_SEP = re.compile(r"\s*(?:,|，|、|/|&|和|与|及|\band\b)+\s*(?:and\s+|和)?", re.I)
+_LIST_SEP = re.compile(r" ?(?:,|，|、|/|&|和|与|及|\band\b) ?(?:and |和)?", re.I)
 
 
 def _x_from_phrase(instruction: str, columns: list[str]) -> str | None:
     """话里明说当横轴的那一列（只认逐字存在的列名，列名里可以有空格 / 括号）：「随 X 变化」「以 X 为横轴」「横轴是 X」「over / across / as a function of X」
     「vs / versus / against X」。说不准（`over` / `across` 后面是一串列名、`averaged over X`）= None。`by X` 不认：多半是分组（`colored by`）。"""
+    # 连着的空白先折成一格（列名里的同样折）：免得一长串空白让说法正则反复回溯
+    squeezed = {re.sub(r"\s+", " ", c): c for c in columns}
+    found = _x_phrase_hit(re.sub(r"\s+", " ", instruction), list(squeezed))
+    return squeezed.get(found) if found is not None else None
+
+
+def _x_phrase_hit(instruction: str, columns: list[str]) -> str | None:
+    """`_x_from_phrase` 的匹配部分（`instruction` 里没有连着的空白）。"""
     spans = _mention_spans(instruction, columns)
     for _a, b, c in spans:
         if re.match(_X_AFTER, instruction[b:]):
@@ -3662,12 +3671,13 @@ def _x_from_phrase(instruction: str, columns: list[str]) -> str | None:
                     continue
             return hit[1]
     # 关键词与列名之间隔着别的字（`随实验时间 time_h 的变化`、`vs log(conc)`）
-    for pat in (r"随\s*(.+?)\s*(?:的)?变化", r"\b(?:vs\.?|versus|against)\s+(\S+)"):
-        m = re.search(pat, instruction)
-        if m:
-            found = _mentioned(m.group(1), columns)
-            if found:
-                return found[0]
+    _head, sep, tail = instruction.partition("随")
+    loose = [tail[: tail.find("变化")]] if sep and "变化" in tail else []
+    loose += [m.group(1) for m in re.finditer(r"\b(?:vs\.?|versus|against) (\S+)", instruction)][:1]
+    for text in loose:
+        found = _mentioned(text, columns)
+        if found:
+            return found[0]
     return None
 
 

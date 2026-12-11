@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_propose as P
@@ -131,3 +133,16 @@ def test_picks_from_the_panel_win_over_the_sentence(tmp_path):
 )
 def test_the_axis_is_read_only_from_explicit_wording(text, x):
     assert adf._x_from_phrase(text, ["Time (min)", "signal", "rep1", "rep2"]) == x
+
+
+def test_long_runs_of_blanks_do_not_slow_the_phrase_down():
+    """空白先折成一格：几万个制表符也是一眼的事，列名里的连续空格照样对得上。"""
+    began = time.perf_counter()
+    for text in (
+        "随" + "\t" * 50_000,
+        "over" + " \t" * 25_000 + "q",
+        "mean" + " " * 50_000 + "over",
+    ):
+        assert adf._x_from_phrase(text, ["time", "signal"]) is None
+    assert time.perf_counter() - began < 5
+    assert adf._x_from_phrase("signal over  dose (uM)", ["signal", "dose  (uM)"]) == "dose  (uM)"
