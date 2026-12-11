@@ -9,6 +9,7 @@ import type { CanvasData, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import { useDocumentStore, markProjectFolderMissing } from './documentStore'
 import { useProjectStore } from './projectStore'
+import { useUiStore } from './uiStore'
 import { relocateProjectTo, useRelocateStore } from './projectRelocate'
 
 globalThis.fetch = (async () => new Response('{}', { status: 404 })) as typeof fetch
@@ -74,5 +75,9 @@ describe('重新选择文件夹', () => {
     expect(useDocumentStore.getState().projectFolderMissingFor).toBe('pjOld')
     expect(useDocumentStore.getState().documentId).toBe('d_moved')
     expect(useRelocateStore.getState().busy).toBe(false)
+    // 报错自带出路：按钮重新打开选择器
+    expect(useUiStore.getState().statusTone).toBe('error')
+    useUiStore.getState().statusAction?.run()
+    expect(useRelocateStore.getState().browsing).toBe(true)
   })
 })

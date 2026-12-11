@@ -14,7 +14,7 @@
  */
 import { create } from 'zustand'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
-import { t as translate } from '@/i18n'
+import { msg, t as translate } from '@/i18n'
 import {
   clearProjectFolderMissing,
   claimDocumentOnEdit,
@@ -61,7 +61,10 @@ export async function relocateProjectTo(path: string): Promise<boolean> {
     flushAutosave(true, true)
     return true
   } catch (e) {
-    useUiStore.getState().setStatus(backendErrorMsg(e), 'error')
+    // 选的文件夹打不开：改动仍在本机，出路就是换一个文件夹再选
+    useUiStore.getState().setStatus(backendErrorMsg(e), 'error', {
+      action: { label: msg('docBanner.folderMissingChoose', undefined, 'workspace'), run: () => void startRelocate() },
+    })
     return false
   } finally {
     relocate.setState({ busy: false })
