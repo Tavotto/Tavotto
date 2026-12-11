@@ -2333,6 +2333,7 @@
         "host": "Editor"
       },
       "error": {
+        "app_not_in_applications": "Move {{product}} to the Applications folder and open it from there, then connect your AI editor.",
         "host_not_installed": "{{host}} was not found. Install it and open it once, then try again.",
         "mcp_server_not_bundled": "This version of Tavotto has no MCP server. Update the desktop app.",
         "project_root_rejected": "Choose a specific project folder, not your whole home folder or a drive root.",

@@ -4126,6 +4126,7 @@ export default interface Resources {
         "disconnected": "已断开",
         "doneNewSession": "接好了。请在 {{host}} 里新开一个会话。",
         "error": {
+          "app_not_in_applications": "请先将 {{product}} 拖到「应用程序」文件夹并从那里打开，再接入 AI 编辑器。",
           "bad_action": "不允许此操作。",
           "bad_args": "参数不对。",
           "bad_host": "不认识这个编辑器。",

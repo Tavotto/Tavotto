@@ -2301,6 +2301,7 @@
         "host": "编辑器"
       },
       "error": {
+        "app_not_in_applications": "请先将 {{product}} 拖到「应用程序」文件夹并从那里打开，再接入 AI 编辑器。",
         "host_not_installed": "没检测到 {{host}}。装好并至少打开一次后再试。",
         "mcp_server_not_bundled": "这一版 Tavotto 不带 MCP 服务，请升级桌面版。",
         "project_root_rejected": "不能选整个主目录或磁盘根目录，请选一个具体的项目文件夹。",
