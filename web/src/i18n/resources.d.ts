@@ -716,6 +716,10 @@ export default interface Resources {
           "title": "散点 + 拟合线",
           "why": "看两个量有没有关联；虚线是最小二乘直线，只描述、不下结论。"
         },
+        "scatter_identity": {
+          "title": "散点 + y = x 参考线",
+          "why": "两列是同一个量，两轴比例相同；点离参考线越远，两者差得越多。"
+        },
         "violin_points": {
           "title": "小提琴 + 原始点",
           "why": "看每组数值分布的形状，点保留了每个观测。"
