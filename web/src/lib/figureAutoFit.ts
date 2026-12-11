@@ -188,18 +188,36 @@ export function planFigureAdd(i: {
 
   if (at) {
     if (!occupied.some((o) => overlap(base, o))) return none(base, 'drop')
+    // 落点压住别的图：缩小新图，并让它仍然盖着落点（放在哪一点还是用户说了算）；同一缩放下取离落点最近的不压图位置
+    const STEP = 2
     for (let s = 0.95; s >= FLOOR_SCALE - EPS; s -= 0.05) {
       const w = base.w * s
       const h = base.h * s
-      // 以落点为中心（钳进页面）：越缩越贴近用户放下的那一点，不是贴着放大时钳过的中心
-      const cx = Math.min(Math.max(at.x, w / 2), page.w - w / 2)
-      const cy = Math.min(Math.max(at.y, h / 2), page.h - h / 2)
-      const box = { x: cx - w / 2, y: cy - h / 2, w, h }
-      if (!occupied.some((o) => overlap(box, o))) return none(box, 'shrunk', s)
+      const loX = Math.max(0, at.x - w)
+      const hiX = Math.min(at.x, page.w - w)
+      const loY = Math.max(0, at.y - h)
+      const hiY = Math.min(at.y, page.h - h)
+      let best: Box | null = null
+      let bestD = Infinity
+      for (let x = loX; x <= hiX + EPS; x += STEP) {
+        for (let y = loY; y <= hiY + EPS; y += STEP) {
+          const d = Math.hypot(x + w / 2 - at.x, y + h / 2 - at.y)
+          if (d >= bestD) continue
+          const box = { x, y, w, h }
+          if (!occupied.some((o) => overlap(box, o))) {
+            best = box
+            bestD = d
+          }
+        }
+      }
+      if (best) return none(best, 'shrunk', s)
     }
-    // 落点这一圈怎么缩都躲不开：退而求其次，放进整张画布里最大的那块空区（仍不重排），再没有才原样压着
-    const near = bestFreeRect(base.w, base.h, areaOf(page), occupied, PLACE_GAP)
-    if (near && near.scale >= FLOOR_SCALE - EPS) return none({ x: near.x, y: near.y, w: near.w, h: near.h }, 'shrunk', near.scale)
+    // 落点本身就落在某张图里：用户是有意放在它上面的，照落点放、不挪；落点在空隙里却怎么缩都躲不开：放进画布里最大的空区（仍不重排）
+    const onFigure = occupied.some((o) => at.x > o.x && at.x < o.x + o.w && at.y > o.y && at.y < o.y + o.h)
+    if (!onFigure) {
+      const near = bestFreeRect(base.w, base.h, areaOf(page), occupied, PLACE_GAP)
+      if (near && near.scale >= FLOOR_SCALE - EPS) return none({ x: near.x, y: near.y, w: near.w, h: near.h }, 'shrunk', near.scale)
+    }
     return none(base, 'drop')
   }
 
