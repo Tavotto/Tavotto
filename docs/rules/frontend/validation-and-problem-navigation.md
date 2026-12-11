@@ -9,7 +9,7 @@ sheet: web/AGENTS.md
 order: 70
 改到: `lib/validation.ts`、`store/validationStore.ts`、`lib/issueFocus.ts`、`lib/problemList.ts`、`lib/subplotParts.ts`、导出对话框的摘要、`uiStore` 的 status 主人 / `components/RenderFailureCard` 与 `lib/renderFailureCard` / `store/renderFailureCardStore`
 主题: 统一检查与问题定位 → `validation-and-problem-navigation.md`
-必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；图渲染失败只在右下角失败卡说（读渲染态，不挂胶囊）；同原因一张卡；成功 / 删图 / 切项目自动撤
+必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；图渲染失败只由右下角失败卡说
 -->
 
 - 缩略图与 runtime 预览随项目代际及文档载入代次重新取图。整份恢复同一文档后，问题清单立即清空，再按恢复后的所有画布重算。
@@ -129,7 +129,7 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   对话框里的修复卡带 `autoStart`，起点齐了替用户点它的主按钮（失败卡上那下就是他的点击），失败卡自己**不调 `installNow`**；
   要先让用户看一眼的不替点——预读还在查、已有计划 / 进度 / 失败回执、要先下载私有 Python、被钉住的解释器；每次挂载至多一次，
   store 里已有进度时重开不再起第二次，ADR 0019）；跑前依赖准备（缺好几个包）=「一键修复」→ 把联合计划交回 `DependencyPrepareDialog`；
-  脚本自己报错（非环境类、非脚本文件不在、非运行目录 / 数据 / 依赖准备）=「让 AI 修复」，次按钮「重试渲染」（同一原因的每张图都重排），**不再有「查看详情」**
+  脚本自己报错（非环境类、非脚本文件不在、非运行目录 / 数据 / 依赖准备）=「交给 AI 修复」，次按钮「重试渲染」（同一原因的每张图都重排），**不再有「查看详情」**
   （选中图就能看到）：`store/failureAiFix.startFailureAiFix`——准备会话里已有这个脚本的失败运行且给出 `ai_fix` / `connect_ai` 就直接 `aiFixStore.request`
   （同准备卡那颗按钮）；没有就用现成的「打开并运行」`open(scriptTarget, { show: true, run: true })` 按现有运行配置跑一次（`armIfReady` 的守卫照旧：要用户先答的事、
   沿用参数、要装组件都停在准备卡上），**这一次新尝试**以失败且给出 AI 出口收场才自动接 `request`（同意 / 隐私 / 可用条件都在 `request` 里，一步不跳）；
@@ -138,7 +138,6 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   「先选运行目录」/「找不到数据」= 属性栏错误块同一颗按钮（同一份载荷、`envStore.requestWorkdirConfirmation` / `requestMissingInput`）；
   没有脚本可跑的失败（运行时图等）=「重试渲染」，「查看详情」为次按钮；要换渲染环境 / 脚本文件不在（出口在属性栏）=「查看详情」
   → `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
-  注意「让 AI 修复」要有一次**失败的准备运行**（`session_id` + `attempt_id`）才能起；画布渲染失败本身不产生它，所以这一颗只在准备会话已给出该出口时才出现。
   位置与反馈卡同一套（`fixed bottom-4 right-4 z-drawer w-80`），让位顺序 **反馈卡 > 失败卡 > 动画卡**（`store/feedbackCorner.failureCardShowing`），
   模态对话框开着时不画（状态不丢）；读屏仍是 assertive（`data-render-failure-live`，每次新失败播一遍）。看护 `components/renderFailureCard.test.tsx`。
   **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `project.error:` / `export.result`
