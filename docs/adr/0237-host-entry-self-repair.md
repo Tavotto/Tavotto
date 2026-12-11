@@ -1,4 +1,4 @@
-# ADR 0237：接入 AI 编辑器——启动自愈与卸载清理
+# ADR 0237：接入 AI 编辑器——启动自愈、卸载清理与读取位置变化
 
 日期：2026-12-11 · 状态：**Accepted**（维护者 2026-12-11 交来「接入 AI 编辑器」审查方案并要求完成；属 1.0 的 correctness，不另占豁免）
 相关：[0170 所有 AI 编辑器按 Codex 的体验接入](0170-all-hosts-codex-parity.md)（裁决 6 的启动同步在这里扩大到「修指向」）、
@@ -42,18 +42,34 @@ Windows 卸载器删文件之前跑 `hosts disconnect-all`，把各编辑器里*
 
 macOS 没有卸载器，拖进废纸篓之后条目仍在；设置页的「断开所有编辑器」随界面那份 PR 做。
 
+## 编辑器换了读配置的位置
+
+| # | 问题 | 裁决 |
+| --- | --- | --- |
+| 13 | Claude 桌面端 Windows 商店版 | 数据目录先在 `%LOCALAPPDATA%\Packages\<包名>\LocalCache\Roaming\Claude`，新版搬到 `%LOCALAPPDATA%\Claude-Data\<包名>`；包名有 `Claude_*` 与 `AnthropicPBC.Claude_*` 两种。**只写真有资料的目录**（有 `ant-did`），有搬出来的就不碰包里那份：它靠文件创建时间判断哪份资料更新，往搬空的目录里新建文件会误导它。`%APPDATA%\Claude` 存在时照写 |
+| 14 | VS Code | Copilot 智能体读 `$COPILOT_HOME`（默认 `~/.copilot`）下的 `mcp-config.json`，正式版与 Insiders 共用。用户目录的 `mcp.json` 归已弃用的 Local harness，官方 2027-02 移除；到那之前照写 |
+| 15 | 新文件里给多大范围 | 官方没写新智能体在哪个目录起服务、报不报项目目录，所以给本机兜底（`TAVOTTO_MCP_SCOPE=local`）；宿主报了项目目录仍以宿主为准 |
+| 16 | 已经接过的用户 | 同步时把新位置补上，授权范围照旧位置那一条，**每家只补一次**（`hosts.json` 的 `filled_new_locations`）。补过或点过「接入」之后没有，就是用户自己删的，不再加 |
+| 17 | 「已接入」看哪份 | 看编辑器**正在读的**那份。旧位置（`FileTarget.legacy`）缺了不算没接，写错了仍算 |
+| 18 | WorkBuddy 已装 Tavotto 插件 | 插件装着且开着就不再写一条，也不复制技能。依据是 `~/.workbuddy/plugins/installed_plugins.json` 与 `settings.json` 的 `enabledPlugins`，按 `tavotto@tavotto` 精确匹配，不按目录名猜 |
+
+依据：Claude 官方 MSIX 18.57950.2 与本机 VS Code 1.148.0、WorkBuddy 5.6.2 的程序文件，静态查看；VS Code 另有官方文档。
+
 ## 没有照方案做的一处
 
 方案建议在 `hosts.json` 里另记一份「接过谁、写了什么命令」。没有加：条目本身就在编辑器的配置里，再记一份就有两个出处，
 还要处理二者不一致。失效与否从条目和磁盘就能判全；「用户在编辑器里删掉了」= 没有条目，显示为可接入，不自动加回。
-以后若要给已接入的编辑器**新增**一处写入位置，再引入「写过哪些位置」的记录，用来区分「新位置」与「用户删掉的」。
+`hosts.json` 只多记一项：哪些编辑器已经补写过新位置（第 16 条），用来区分「新位置」与「用户删掉的」。
 
 ## 反证
 
 `tests/test_hosts_repair.py`；下列改坏各自变红：活着的另一份也算失效、自愈重写 `env`、不查原来信任过没有、信任失败仍改条目、
 点「接入」照默认重写、Claude Code 丢 `env`、不认命令名、没权限当成不存在、磁盘映像不看只读、同步不查临时位置、备份不留最早一份。
 卸载清理（连同 `tests/test_nsis_template.py`）：不看是不是这一份、不认命令形状、Codex 不看清单、出错外抛、卸载器不看 / 不读 `/KEEPHOSTS`、安装器不传它。
+读取位置（`tests/test_hosts_locations.py`）：搬空的包目录也算、不看 `ant-did`、只认一个包名、只看正式版 VS Code、忽略 `COPILOT_HOME`、
+新文件不给兜底、旧位置缺了算没接、反复补写、接入不记、补写放宽授权、不看插件开关、不看插件安装记录。
 
 ## 未验证
 
 真机上把应用挪到别处再打开，WorkBuddy / Cursor 的新对话里工具可用（发版前手验）。磁盘映像的只读判据未在真机复现。
+商店版 Claude 与 VS Code 新智能体都没有在真机上跑通过一次对话；VS Code 会把旧 `mcp.json` 的条目转给新智能体，同名时以谁为准没有查明。
