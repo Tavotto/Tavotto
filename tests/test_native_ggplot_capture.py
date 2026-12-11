@@ -364,6 +364,7 @@ ggplot2::ggsave("submitted.pdf", p, width = 4, height = 3)
             assert source.read_bytes() == original and submitted.read_bytes() == original_pdf
         assert offer == {"how": "redraw", "suffix": "_edited.R"}
         problems.clear()
+        attempts.clear()  # the refused export above never reached R
         exported = client.post("/api/export", json=request)
         assert exported.status_code == 200, (exported.get_json(), "".join(problems))
         (output,) = exported.json["outputs"]
