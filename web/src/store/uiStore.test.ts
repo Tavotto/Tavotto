@@ -179,6 +179,23 @@ describe('选中对象时回到属性页', () => {
     expect(store.getState().rightTab).toBe('properties')
     expect(store.getState().rightOpen).toBe(true)
   })
+  it('从助手对话里新建图（holdAssistant）：窗口内选中不切走；窗口结束 / 不在助手页照旧', async () => {
+    await freshStore()
+    const store = (await import('./uiStore')).useUiStore
+    store.getState().setRightTab('assistant')
+    store.getState().holdAssistant(5000)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('assistant')
+    store.getState().holdAssistant(0)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('properties')
+    // 停在别的页时窗口不起作用
+    store.getState().setRightTab('canvas')
+    store.getState().holdAssistant(5000)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('properties')
+    store.getState().holdAssistant(0)
+  })
 })
 
 describe('无选中对象时常驻的右栏给画布（审计 B02）', () => {

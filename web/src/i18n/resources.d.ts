@@ -494,6 +494,13 @@ export default interface Resources {
       "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
       "cancel": "停止",
       "cancelled": "已停止。",
+      "cards": {
+        "adjust": "在数据页调整",
+        "elsewhere": "这份数据需要先在数据页处理，才能出图。",
+        "made": "已新建，并已在画布上打开。",
+        "now": "{{label}}：暂按「{{value}}」绘制",
+        "problem": "未能新建图形，请在数据页查看原因。"
+      },
       "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
       "end": "结束",
       "error": {
