@@ -550,7 +550,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(qa('[data-data-strip] tbody tr')).toHaveLength(3)
   })
 
-  it('抽屉里多选：⌘ 点两份 → 底部出现「各画一张」、进入多选态；多选态下单击是加选 / 取消；点「选多份」退出（清选择）后单击才开临时标签', async () => {
+  it('抽屉里多选：⌘ 点两份 → 贴着那一行出现「分别作图」「合并作图」（手势不进入多选态）；点「多选」进入多选态后单击是加选 / 取消；点「取消」退出（清选择）后单击才开临时标签', async () => {
     propose.mockResolvedValue(cands())
     useDataBatchStore.getState().clear()
     await start(<><DataDrawer /><DataDraft /></>)
@@ -559,13 +559,15 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     const btn = () => q<HTMLButtonElement>('[data-studio-pick-mode]')!
     expect(btn().textContent).toBe('多选')
     await cmdClick(meta(0))
-    expect(btn().textContent).toBe('取消') // 手势选中第一份 = 进入多选态，按钮同步成「取消」
-    expect(q<HTMLButtonElement>('[data-studio-batch-run]')!.disabled).toBe(true) // 1 份：两个按钮都禁用
+    expect(btn().textContent).toBe('多选') // 手势不进入多选态
+    expect(q('[data-studio-batch-menu]')).toBeNull() // 1 份：不出浮层
     await cmdClick(meta(2))
     expect(q<HTMLButtonElement>('[data-studio-batch-run]')!.disabled).toBe(false)
     expect(q('[data-studio-batch-run]')!.textContent).toBe('分别作图')
     expect(q('[data-studio-batch-merge]')!.textContent).toBe('合并作图')
     expect(q('[data-data-draft]')).toBeNull() // 多选不开临时标签
+    await click(btn()) // 按下「多选」：进入多选态，已选的留着
+    expect(btn().textContent).toBe('取消')
     await click(meta(0)) // 多选态下普通单击 = 取消这一份，不开临时标签
     await flush()
     expect(useDataBatchStore.getState().selection).toHaveLength(1)
@@ -578,7 +580,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(useDataFigureStore.getState().draftOpen).toBe(true)
   })
 
-  it('「选多份」按钮：至少 2 份表才出现；点它进入多选态（文字变「取消」、出现动作区）；批量进行中禁用；多选态下读不了的行单击不进选择', async () => {
+  it('「多选」按钮：至少 2 份表才出现；点它进入多选态（文字变「取消」）；批量进行中禁用；多选态下读不了的行单击不进选择', async () => {
     propose.mockResolvedValue(cands())
     useDataBatchStore.getState().clear()
     files.mockResolvedValue({ files: [tbl('growth.csv'), tbl('run42.dat', 'unreadable')], truncated: false })
@@ -592,7 +594,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(btn().textContent).toBe('多选')
     await click(btn())
     expect(btn().textContent).toBe('取消')
-    expect(q('[data-studio-batch-zone]')!.textContent).toContain('未选择')
+    expect(q('[data-studio-batch-zone]')).toBeNull() // 抽屉顶部没有动作区；选到 2 份才有浮层
     // 行尾灰字行数在多选态下仍在（不再有「＋」）
     expect(qa('[data-studio-file]')[0]!.textContent).toMatch(/行/)
     expect(q('[data-studio-pick-toggle]')).toBeNull()
@@ -605,8 +607,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     // 切项目 / clear：复位
     act(() => useDataBatchStore.getState().clear())
     expect(btn().textContent).toBe('多选')
-    await act(async () => void (await new Promise((r) => setTimeout(r, 200)))) // 动作区走完退场过渡
-    expect(q('[data-studio-batch-zone]')).toBeNull()
+    expect(q('[data-studio-batch-menu]')).toBeNull()
   })
 
   it('「选多份」：焦点在按钮上按 Esc 退出多选态；清单变到少于 2 份能画的表时自动退出并清选择', async () => {
@@ -843,32 +844,23 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(p.querySelector('button')!.textContent).toBe('分别作图')
   })
 
-  it('动作区：多选态下在标题行正下方、清单上方；高度类名从「已选 0 份」到进行中、没画成全程不变；退出后消失', async () => {
+  it('浮层：选 ≥ 2 份才出现，贴在清单之内（不占抽屉布局）；已选 N 个 → 作图中 → 已完成 / 失败三种内容；清掉后消失', async () => {
     propose.mockResolvedValue(cands())
     useDataBatchStore.getState().clear()
     await start(<><DataDrawer /><DataDraft /></>)
-    expect(q('[data-studio-batch-zone]')).toBeNull()
-    await click(q('[data-studio-pick-mode]'))
-    const zone = () => q('[data-studio-batch-zone]')!
-    const tree = q('[role=tree]')!
-    // 在清单之前、不在清单里、不是浮层
-    expect(zone().compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(tree.contains(zone())).toBe(false)
-    expect(zone().className).not.toContain('absolute')
-    // 固定高度：同一个类名贯穿所有状态（jsdom 没有排版，真浏览器里的行位置另用截图脚本量）
-    const cls = zone().className
-    const lines = () => zone().querySelector('p')!.textContent
-    expect(lines()).toBe('未选择')
-    await click(qa('[data-studio-file]')[0]!)
-    await click(qa('[data-studio-file]')[2]!)
-    expect(lines()).toBe('已选 2 个')
+    expect(q('[data-studio-batch-menu]')).toBeNull()
+    const cmd = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })))
+    await cmd(qa('[data-studio-file]')[0]!)
+    expect(q('[data-studio-batch-menu]')).toBeNull()
+    await cmd(qa('[data-studio-file]')[2]!)
+    const menu = () => q('[data-studio-batch-menu]')!
+    expect(menu().className).toContain('absolute') // 浮层：不推挤布局
+    expect(menu().textContent).toContain('已选 2 个')
     act(() => useDataBatchStore.setState({ running: true, progress: { done: 1, total: 2 } }))
-    expect(lines()).toBe('作图中 2/2')
+    expect(menu().textContent).toContain('作图中 2/2')
     act(() => useDataBatchStore.setState({ running: false, rows: { k: { state: 'done' }, j: { state: 'failed', reason: null } } }))
-    expect(lines()).toBe('已完成 1 张，1 张失败')
-    expect(zone().className).toBe(cls)
+    expect(menu().textContent).toContain('已完成 1 张，1 张失败')
     act(() => useDataBatchStore.getState().clear())
-    await act(async () => void (await new Promise((r) => setTimeout(r, 200))))
-    expect(q('[data-studio-batch-zone]')).toBeNull()
+    expect(q('[data-studio-batch-menu]')).toBeNull()
   })
 })

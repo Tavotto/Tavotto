@@ -21,7 +21,6 @@ import { useDataBatchStore } from '@/store/dataBatchStore'
 import { usePrepareStore } from '@/store/dataPrepareStore'
 import { DrawerHeaderActions } from '../left/DrawerHeader'
 import { withOverview } from '@/lib/dataFigure'
-import { DataBatchActions } from './DataBatchActions'
 import { DataList } from './DataList'
 
 /**
@@ -114,7 +113,7 @@ function LinkMenu() {
  * 左栏「数据」抽屉（`LeftTab` 'data'，和「素材」「大纲」一样走 `railClick`）：这个文件夹里的数据文件树。
  * 点一个文件 = 在画布标签栏开（或复用）一个临时标签（`DataDraft`）并开始出候选，抽屉与画布文档都不动。抽屉里不加说明文字。
  */
-function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
+function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false }) {
   const { t } = useTranslation('ai')
   const { t: tc } = useTranslation('common')
   const files = useDataFigureStore((s) => s.files)
@@ -147,8 +146,11 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
   const rowStates = useDataBatchStore((s) => s.rows)
   const pickMode = useDataBatchStore((s) => s.pickMode)
   const running = useDataBatchStore((s) => s.running)
-  // 「选多份」按钮：至少有 2 份能画的表（状态是 table）才出现
-  const tableCount = useMemo(() => rows.reduce((n, f) => n + f.rows.filter((r) => withOverview(r, listOverviews[r.ref.path]).kind === 'table').length, 0), [rows, listOverviews])
+  // 「多选」按钮：至少有 2 份能点开出图的表（状态是 table，或「没认准」）才出现
+  const tableCount = useMemo(
+    () => rows.reduce((n, f) => n + f.rows.filter((r) => ['table', 'unsure'].includes(withOverview(r, listOverviews[r.ref.path]).kind)).length, 0),
+    [rows, listOverviews],
+  )
   const multi = useMemo(
     () => ({
       selected: new Set(picked.map(tableKey)),
@@ -156,7 +158,8 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
       rowStates,
       running,
       onToggle: (ref: TableRef) => useDataBatchStore.getState().toggle(ref),
-      onRange: (ref: TableRef, visible: TableRef[]) => useDataBatchStore.getState().selectRange(ref, visible),
+      // Shift 点的起点：最近点的那一行；没有（画完一批 / 重读清单之后）就退到此刻开着的那一行
+      onRange: (ref: TableRef, visible: TableRef[]) => useDataBatchStore.getState().selectRange(ref, visible, useDataFigureStore.getState().selected),
       onClear: () => useDataBatchStore.getState().clearSelection(),
     }),
     [picked, pickMode, rowStates, running],
@@ -208,19 +211,19 @@ function DataDrawerBody({ floatInset }: { floatInset: boolean }) {
           </Button>
         </DrawerHeaderActions>
       )}
-      <DataBatchActions open={pickMode} />
       <DataList
         floatInset={floatInset}
         rows={rows}
-        // 多选态下清单里只有「已选」这一种高亮；合画的临时标签开着时也不单独亮第一份（也让漫游 tabindex 回到第一行）
-        selected={pickMode || group ? null : selected}
+        // 多选态 / 手势选了几份时清单里只有「已选」这一种高亮；合画的临时标签开着时也不单独亮第一份（也让漫游 tabindex 回到第一行）
+        selected={pickMode || group || picked.length > 0 ? null : selected}
         overviews={listOverviews}
         multi={multi}
         onSelect={(ref) => {
-          // 多选态下不清选择；否则开临时标签，并清掉多选（进行中不清），它也是 Shift+点选一段的起点
+          // 「多选」按钮的多选态下不清选择；否则开临时标签，并清掉多选（进行中不清），它也是 Shift+点选一段的起点
           const b = useDataBatchStore.getState()
-          if (b.pickMode) {
-            // 多选态下只有读不了的行会走到这里（表行由 DataList 当加选）：看一眼它的说明，不动选择
+          if (b.pickMode || b.rows[tableKey(ref)]?.state === 'failed') {
+            // 没画成的行单击也只是看一眼它的说明：别清掉选择，「重试」还要用
+            // 多选态下只有读不了 / 没画成的行会走到这里（可选行由 DataList 当加选）：看一眼它的说明，不动选择
             useDataFigureStore.getState().select(ref)
             return
           }
@@ -286,7 +289,7 @@ export function DataDrawer() {
           <LinkMenu />
         </DrawerHeaderActions>
       )}
-      <DataDrawerBody floatInset={unconnected || showChoice} />
+      <DataDrawerBody floatInset={unconnected ? 'pill' : showChoice ? 'icon' : false} />
       {showChoice && (
         <div className="pointer-events-none absolute bottom-4 left-3">
           <DataAiChoice choice={choice} />

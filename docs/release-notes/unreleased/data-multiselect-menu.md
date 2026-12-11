@@ -1,0 +1,3 @@
+## Selecting several data files is simpler
+
+In the Data drawer, Shift-click selects a range and Cmd/Ctrl-click adds a single file at any time, with no need to press Select first, and it keeps working after a batch finishes or after you combine files into one figure. Files that Tavotto could not fully recognize can be selected too, since they still open into figure options. Once two or more files are selected, a small list appears next to the last row you clicked with "Plot each" and "Plot combined", and it also shows progress, Stop, and Retry while plotting. The two buttons that used to sit at the top of the drawer are gone. The list of files now fades out toward the bottom, so the analysis AI icon in the corner stays clear.

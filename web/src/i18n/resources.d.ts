@@ -615,7 +615,6 @@ export default interface Resources {
         "draw": "分别作图",
         "failed": "失败",
         "groupTitle": "{{count}} 个文件",
-        "idle": "未选择",
         "merge": "合并作图",
         "partial": "已完成 {{done}} 张，{{failed}} 张失败",
         "pick": "多选",

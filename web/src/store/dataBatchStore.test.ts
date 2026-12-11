@@ -151,21 +151,21 @@ describe('逐份顺序做', () => {
 })
 
 describe('多选态 pickMode', () => {
-  it('手势（toggle / selectRange）选中即进入；setPickMode(false) / clearSelection 退出并清掉选择；进行中不动', () => {
+  it('手势（toggle / selectRange）不进入多选态；setPickMode(true) 才进入；setPickMode(false) / clearSelection 退出并清掉选择；进行中不动', () => {
     expect(st().pickMode).toBe(false)
     st().setPickMode(true)
     expect(st().pickMode).toBe(true)
     st().setPickMode(false)
     expect(st().pickMode).toBe(false)
     select('a')
-    expect(st().pickMode).toBe(true)
+    expect(st().pickMode).toBe(false)
     st().setPickMode(false)
     expect(st()).toMatchObject({ pickMode: false, selection: [] })
     st().selectRange(ref('c'), tables('a', 'b', 'c'))
-    expect(st().pickMode).toBe(true)
-    st().clearSelection()
     expect(st().pickMode).toBe(false)
+    st().clearSelection()
     select('a', 'b')
+    st().setPickMode(true)
     useDataBatchStore.setState({ running: true })
     st().setPickMode(false)
     st().clearSelection()
@@ -173,8 +173,38 @@ describe('多选态 pickMode', () => {
     expect(st().selection).toHaveLength(2)
   })
 
+  it('Shift 起点：Shift 点不挪它；画完一批（全部画成）后还在；起点不在可见行里时退到「开着的那一行」、再退到选择里最后一份，都没有才当加选', async () => {
+    st().toggle(ref('a')) // ⌘ 点：起点 = a
+    st().selectRange(ref('c'), tables('a', 'b', 'c', 'd'))
+    expect(st().selection.map((r) => r.path)).toEqual(['a', 'b', 'c'])
+    expect(st().anchor).toEqual(ref('a'))
+    expect(st().last).toEqual(ref('c'))
+    await st().run() // 全部画成：清选择与浮层
+    expect(st()).toMatchObject({ selection: [], pickMode: false, last: null })
+    expect(st().anchor).toEqual(ref('a'))
+    st().selectRange(ref('d'), tables('a', 'b', 'c', 'd'))
+    expect(st().selection.map((r) => r.path)).toEqual(['a', 'b', 'c', 'd'])
+    // 起点不在可见行里（清单重读 / 文件夹收起）：退到开着的那一行
+    st().clearSelection()
+    st().setAnchor(ref('gone'))
+    st().selectRange(ref('d'), tables('b', 'c', 'd'), ref('c'))
+    expect(st().selection.map((r) => r.path)).toEqual(['c', 'd'])
+    // 开着的那一行也不在：退到选择里最后一份
+    st().setAnchor(null)
+    st().selectRange(ref('b'), tables('b', 'c', 'd'), ref('zz'))
+    expect(st().selection.map((r) => r.path)).toEqual(['b', 'c', 'd'])
+    // 都没有：当加选，它成为起点，下一次 Shift 点就是一段
+    st().clearSelection()
+    st().setAnchor(null)
+    st().selectRange(ref('b'), tables('b', 'c', 'd'))
+    expect(st().selection.map((r) => r.path)).toEqual(['b'])
+    st().selectRange(ref('d'), tables('b', 'c', 'd'))
+    expect(st().selection.map((r) => r.path)).toEqual(['b', 'c', 'd'])
+  })
+
   it('全部画成 → 退出；部分没画成 → 保持；clear（切项目）复位', async () => {
     select('a', 'b')
+    st().setPickMode(true)
     commit.mockResolvedValueOnce(ok()).mockRejectedValueOnce(apiError(500, 'x'))
     await st().run()
     expect(st().pickMode).toBe(true)
@@ -417,6 +447,7 @@ describe('开画后每一行的状态：等着 / 正在画 / 已画 / 没画出�
 
   it('停下：画完当前这一份就停，后面的不画、仍在选择里、不留「等着」；已画的留着；不切抽屉', async () => {
     select('a', 'b', 'c')
+    st().setPickMode(true)
     let release!: (v: AiDataCommitResult) => void
     commit.mockReturnValueOnce(new Promise((r) => (release = r)))
     const p = st().run()
@@ -587,7 +618,7 @@ describe('合画一张', () => {
     st().drawEach(useDataFigureStore.getState().group!)
     expect(useDataFigureStore.getState()).toMatchObject({ draftOpen: false, group: null })
     expect(showData).toHaveBeenCalledTimes(1)
-    expect(st()).toMatchObject({ pickMode: true, running: true })
+    expect(st()).toMatchObject({ pickMode: false, running: true })
     while (st().running) await flush()
     expect(propose.mock.calls.slice(-2).map((c) => c[0].table)).toEqual(['a', 'b'])
     expect(showAssets).toHaveBeenCalledTimes(1)
