@@ -143,7 +143,7 @@ def _item(item_id="i1", family="comparison", marks=("box",)):
 # --------------------------------------------------------------------------- 词表对拍源常量
 def test_vocabularies_equal_the_source_constants():
     assert dft.FAMILIES == tuple(recipe_mod.FAMILIES) and len(dft.FAMILIES) == 12
-    assert dft.MARKS == tuple(recipe_mod.MARKS) and len(dft.MARKS) == 18
+    assert dft.MARKS == tuple(recipe_mod.MARKS) and len(dft.MARKS) == 19
     assert dft.FAMILY_VALUES == (*recipe_mod.FAMILIES, "none", "other")
     assert dft.MARK_VALUES == (*recipe_mod.MARKS, "none", "other")
     assert dft.FILE_KINDS == feedback.FILE_KINDS

@@ -526,6 +526,7 @@ _DF_MARKS = (
     "fit_line",
     "hline_summary",
     "heatmap",
+    "field_map",
     "dot_matrix",
     "paired_lines",
     "none",

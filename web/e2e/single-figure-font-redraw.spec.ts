@@ -1,5 +1,6 @@
 /**
  * 单图编辑里 Type 3 的 PDF 原件：进入后后台用脚本重画；引擎环境缺中文字体时保留原件（体验报告 v3.1 2A）。
+ * 2026-12-11：画布上不再有「原文件使用 Type 3 字体」角标（Type 3 / 缺字 / 保留原件三种都没有），也不因选中去问字体事实；转换只在用户进图内编辑时静默发生。
  *
  * 夹具：脚本在「作者机器」（`TV_ORIGINAL_AUTHOR=1`，随包 Noto 中文字体）上存出 Type 3 的 PDF 原件，字形全对；
  * 被测应用里的引擎环境两种——正常（有中文回退链）与 `TAVOTTO_CJK_FALLBACK=0`（一张中文字体都没有）。
@@ -110,11 +111,14 @@ test.describe('正常环境（有中文回退链）', () => {
   test('打开项目不重画；双击进单图编辑后自动重画，⌘Z 撤掉加图、重做一起回来', async ({ page }) => {
     const trials = watchRenders(page)
     const renders: string[] = []
+    const factsRequests: string[] = []
     page.on('request', (r) => {
       if (r.url().includes('/api/engine/render')) renders.push(r.postData() ?? '')
+      if (r.url().includes('/api/panel-font-facts')) factsRequests.push(r.url())
     })
     await openProject(app, page)
     expect(renders, '打开项目零执行').toHaveLength(0)
+    expect(factsRequests, '打开项目不问字体事实').toHaveLength(0)
     await page.locator(CARD).dblclick()
     await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
     await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
@@ -155,8 +159,9 @@ test.describe('正常环境（有中文回退链）', () => {
     await page.keyboard.press('Escape')
     await page.locator(OBJECT).click()
     await expect(page.locator(OBJECT)).toHaveCount(1)
-    await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
-    await expect(page.locator('[data-badge-redraw]')).toHaveCount(1)
+    // 回到原件之后也没有角标（不再提示 Type 3，也不给重画按钮）
+    await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
+    await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
   })
 })
 
@@ -215,7 +220,7 @@ test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
   })
   test.afterAll(async () => app?.stop())
 
-  test('进单图编辑不提交重画，保留原件；退出后角标说明原因', async ({ page }) => {
+  test('进单图编辑不提交重画，保留原件；退出后画布仍是原件、没有任何角标', async ({ page }) => {
     const trials = watchRenders(page)
     await openProject(app, page)
     await page.locator(CARD).dblclick()
@@ -228,12 +233,17 @@ test.describe('缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0）', () => {
     await page.waitForTimeout(1_500)
     await expect(page.getByText(REDRAWN)).toHaveCount(0)
     await shot(page, 'missing-editing')
-    // 退出图内编辑：画布显示的是磁盘原件，角标说明为什么没有重画
+    // 退出图内编辑：画布显示的是磁盘原件，静默保留——没有角标、没有重画按钮
     await page.keyboard.press('Escape')
     await page.locator(OBJECT).click()
     console.log('[2a] missing display', JSON.stringify(await displaySource(page)))
-    await expect(page.locator('[data-panel-badge]')).toContainText('原文件使用 Type 3 字体', { timeout: 30_000 })
+    await expect(page.locator('[data-panel-badge]')).toHaveCount(0)
     await expect(page.locator('[data-badge-redraw]')).toHaveCount(0)
-    await shot(page, 'missing-badge')
+    // 再进一次编辑也不重跑那段必败的重画（同一份文件同一项目代际只试一次）
+    const before = trials.filter((t) => t.frame).length
+    await page.locator(OBJECT).dblclick()
+    await page.waitForTimeout(1_500)
+    expect(trials.filter((t) => t.frame).length, '缺字有定论后不重复试画').toBe(before)
+    await shot(page, 'missing-no-badge')
   })
 })

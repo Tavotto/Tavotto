@@ -115,10 +115,10 @@ function commitTable(label: UiMessage, edit: (t: ColorKeyTable) => ColorKeyTable
   if (!planned) return null
   const { rec, plan } = planned
   useDocumentStore.getState().commit(label, (d) => {
-    for (const { panel, patches } of plan.panels) {
+    for (const { panel, patches, removals } of plan.panels) {
       const o = d.objects.find((x) => x.id === panel.id)
       if (o?.type !== 'panel') continue
-      writePaletteOverrides(o, patches)
+      writePaletteOverrides(o, patches, removals)
     }
     // 样式登记过的那几格归配色了：从样式的登记里注销，样式以后再改不会把它改回去。
     // 按 `plan.owned`（配色接手的**每一格**）注销，不按 `patches`：颜色恰好已经是这套方案那一格的，
@@ -230,9 +230,9 @@ export function backfillPalette(): void {
   }
   const { rec, plan } = planned
   useDocumentStore.getState().commit(hist('paletteBackfill'), (d) => {
-    for (const { panel, patches } of panels) {
+    for (const { panel, patches, removals } of panels) {
       const o = d.objects.find((x) => x.id === panel.id)
-      if (o?.type === 'panel') writePaletteOverrides(o, patches)
+      if (o?.type === 'panel') writePaletteOverrides(o, patches, removals)
     }
     const mine = plan.owned.filter((k) => only.has(k.panel))
     const byPanel = new Map<string, { gid: string; prop: string }[]>()

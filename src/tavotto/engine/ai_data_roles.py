@@ -1294,7 +1294,8 @@ def _judge_hosted(
             if lease.ok:
                 extra = {"conn": lease.conn()}
             else:
-                own = ai_structured.fallback_connection()  # 静默退到自己的 Key
+                # 静默退到自己的 Key；用户**指定**了内置 AI 时不换别家（`ai_data_aichoice.resolve` 的判据）
+                own = None if pin else ai_structured.fallback_connection()
                 if own is None:
                     return ("failed", hosted_ai.structured_reason(lease.error))
                 extra = {"conn": own}

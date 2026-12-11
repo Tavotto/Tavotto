@@ -130,7 +130,14 @@ _ANSWER_KEYS = (
     "purpose",
     "group_keep",
     "few_points",
+    "color",
+    "axes",
 )
+#: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
+#: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
+#: 不算接管列角色（不进 `_user_took_over`），进幂等键。请求里用户的选择与前端带上的建议同在一个 `answers` 里，所以必须由前端显式标这个键，后端分不出
+#: `answers.color`（平面分布图用颜色表示的数值列，ADR 0178 修订 2026-12-11）：一个列名；与 `x` / `y` 一起点名 = 场图的三个角色（`ai_data_recipe.field_pick`）。
+#: 算接管列角色（进 `_user_took_over`），进幂等键；不合格（不是数值列、与坐标同列、铺不成平面）当没给。
 #: `answers.few_points`：用户在「只有 N 个数据点」那句话旁点了「仍然绘图」（闭集，只认 `draw`，别的值当没给）。**不算**接管列角色（不进 `_user_took_over`），进幂等键；
 #: 经 `confirmed_from` 进 `picks`，`ai_data_recipe.default_candidates` 据此不再因为「整表少于 `MIN_POINTS` 行」拒绝——其余判据（拟合线 / 箱线 / 趋势的最少点数等）一概不变
 FEW_POINTS_ANSWERS = ("draw",)
@@ -960,6 +967,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "few_points" and val not in FEW_POINTS_ANSWERS:
                 continue
+            if key == "axes" and val != "user":
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -971,13 +980,15 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
     """回答 → 用户确认过的事实 + 列角色的指定。`design` 只有 `independent` / `repeated` 才是确认；`unsure` 与别的值不是确认
     （走 `picks`，由 `default_candidates` 落到保守默认）。`unit` 列名只在 `repeated` 时才生效（且要是真的 id 列，那里再核）。"""
     design = answers.get("design")
-    picks = {k: answers[k] for k in ("y", "group", "x") if k in answers}
+    picks = {k: answers[k] for k in ("y", "group", "x", "color") if k in answers}
     if design == "unsure":
         picks["design"] = "unsure"
     if "unit" in answers:
         picks["unit"] = answers["unit"]
     if "x_measure" in answers:
         picks["x_measure"] = answers["x_measure"]
+    if answers.get("axes") == "user":
+        picks["axes"] = "user"
     if "group_keep" in answers:
         picks["group_keep"] = answers["group_keep"]
     if answers.get("few_points") in FEW_POINTS_ANSWERS:
@@ -1087,7 +1098,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
-        for yi, y in enumerate(recipe.y):
+        for yi, y in enumerate((*recipe.y, *((recipe.color,) if recipe.color else ()))):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
@@ -1615,6 +1626,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "facet": r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
+            # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
+            **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
@@ -2541,6 +2554,21 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
             out["x"] = x
     if group is not None:
         out["group"] = group
+    # 平面分布图：`color` 是第三个角色——x 是数值横坐标、纵轴只有一列（另一个坐标）、颜色列是另一个数值列才收；否则丢掉颜色（`x` / `y` 照旧）
+    color = roles.get("color")
+    if (
+        isinstance(color, str)
+        and color in cols
+        and color not in ys
+        and color != x
+        and len(ys) == 1
+        and "x" in out
+        and recipe_mod.numeric_like(cols[out["x"]])
+        and cols[out["x"]].kind != "date"
+        and recipe_mod.numeric_like(cols[color])
+    ):
+        out["color"] = color
+        out.pop("x_measure", None)  # 场图的横坐标是位置，不是「每个个体量到的值」
     return out
 
 
@@ -2567,6 +2595,12 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
             if val == "none" or val not in taken:
                 out[key] = val
                 taken.update(cols(val))
+    # `color`（平面分布图）与坐标 x / y 成套：只有 x、y 都在（用户给的或建议补上的）、且这一列没被别的角色占着才补；用户已给 `color` 以用户的为准
+    if "color" in suggested and "color" not in explicit:
+        have_xy = ("x" in explicit or "x" in out) and ("y" in explicit or "y" in out)
+        if have_xy and suggested["color"] not in taken:
+            out["color"] = suggested["color"]
+            taken.add(suggested["color"])
     # `x_measure` 不是独立的角色：它绑在建议的 x 上，只在那个 x 真的被采用（用户没给 x、也没因撞列被丢）时才带上；
     # 用户自己给了 `x_measure` 就以用户的为准。用户另选横轴 = 建议的 x 没进 `out` = 这里也不设，不会落到用户选的那一列上
     if (
@@ -2580,7 +2614,7 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
 
 def _user_took_over(ans: dict) -> bool:
     """请求里已有用户（或前端替用户带上的模型建议）定下的列角色 / 处理规则：不再起模型任务，也避免「采纳建议 → 再来一次 → 再起任务」的循环。"""
-    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure"))
+    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure", "color"))
 
 
 def _answers_digest(ans: dict) -> dict:

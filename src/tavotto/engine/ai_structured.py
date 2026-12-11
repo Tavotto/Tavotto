@@ -517,6 +517,7 @@ def call_structured(
     schema: dict | None = None,
     images: list | None = None,
     kind: str = "data_roles",
+    pinned: bool = False,
 ) -> StructuredResult:
     """发一次无工具的单轮请求，要回一个过了 `validate` 的 dict。**永不抛**（`Exception` 一律落成 `transport`）。
 
@@ -531,6 +532,7 @@ def call_structured(
       这把 Key 用不了它（`_SMALL_UNUSABLE`）就记住一阵并改回用户原本的型号与强度再试一次（共用总时限与 `max_requests`）。其它连接一个字节都不变。
     * 重试：只在回复不是合法 JSON（含没有文字）时，最多 `limits.max_retries`（≤ 1）次；传输失败 / 拒答 / 鉴权失败都不重发。
     * `kind`：连的是「Tavotto Agent」时开哪一类网关任务（`hosted_ai.KINDS`：账本记的类型与网关下发的上限都按它）。**调用方应显式传**；缺省 `data_roles` 是上限最紧的一档，漏传只会偏紧、不会超额。
+    * `pinned`：`conn` 是用户**指定**的那一个。内置 AI 开不成任务时不退到别的连接（等于把数据发给用户没选的服务），按开任务失败的结局收场。
     * `images`：随这条用户消息一起发的图片（`agent_runner.media.Image` 列表，只在这次请求里、不落盘）。只有 HTTP 接口连接带得了；
       订阅登录（CLI）路径**忽略**它（调用方应先判 `is_cli_conn`）。不给 = 与以前逐字相同。
     * 订阅登录（`conn` 是 `{"kind": "cli", …}`，或没给 `conn` 而用户只有订阅登录）走 `_call_cli`：`runner` 是注入的「跑进程」函数（只给测试用）；
@@ -554,6 +556,7 @@ def call_structured(
             schema,
             images,
             kind,
+            pinned,
         )
     except Exception:  # noqa: BLE001 - 契约：永不抛；原因里不放异常消息（可能含提示词 / 地址）
         return StructuredResult(False, reason="transport", detail="internal", elapsed_ms=_ms(t0))
@@ -578,6 +581,7 @@ def _call(
     schema: dict | None = None,
     images: list | None = None,
     kind: str = "data_roles",
+    pinned: bool = False,
 ) -> StructuredResult:
     if len(system) + len(user) > limits.max_input_chars:
         return StructuredResult(False, reason="over_budget", detail="input", elapsed_ms=_ms(t0))
@@ -601,7 +605,7 @@ def _call(
     if not lease.ok:
         # 带参考图的请求不退到订阅命令行：CLI 一路带不了图，调用方却已按「图送出去了」报告（Codex #2103 P2）；
         # 没有自己的 Key 就照开任务失败的结局收场，调用方据此给「没看到参考图」
-        own = fallback_connection(include_cli=not images)
+        own = None if pinned else fallback_connection(include_cli=not images)
         if own is not None:  # 静默退到自己的 Key / 订阅登录
             if is_cli_conn(own):
                 return _call_cli(
