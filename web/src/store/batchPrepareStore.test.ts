@@ -772,6 +772,7 @@ describe('用户正在拖动 / 连续编辑时：后台到达的图不并进那�
     ]
   }
   const label = msg('stage.batchHistory', { count: 0 }, 'workspace')
+  const rerunOk = (script: string) => setEntry(script, entryOf(script, 'done', { report: report(script, 'done', 'a2') }))
   const drag = () => {
     st().beginTxn(label)
     st().commit({ key: 'x' }, (d) => {
@@ -889,7 +890,7 @@ describe('用户正在拖动 / 连续编辑时：后台到达的图不并进那�
     expect(panels()).toHaveLength(0)
   })
 
-  it('批后补落遇到开着的事务：不切画布、推迟到收尾后回到原格', async () => {
+  it('批后补落遇到别的画布上开着的事务：收尾后悄悄落到原画布、数目不少算、画布停在用户原来那张', async () => {
     const target = st().activeCanvasId
     onOpen['e.py'] = (sc) => setEntry(sc, entryOf(sc, 'failed'))
     addWelcomeItems(nine())
@@ -905,7 +906,38 @@ describe('用户正在拖动 / 连续编辑时：后台到达的图不并进那�
     expect(st().activeCanvasId).toBe(other)
     st().endTxn()
     await ready()
+    // 落在原画布、只落一张，状态行数字对得上，用户仍在原来那张
     expect(st().activeCanvasId).toBe(other)
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 9 } })
+    const run = useBatchPrepareStore.getState().run!
+    expect(run.items.find((i) => i.script === 'e.py')).toMatchObject({ state: 'placed', figures: 1 })
+    activateCanvas(target)
+    expect(panels()).toHaveLength(9)
+    expect(panels().filter((o) => o.type === 'panel' && o.fileId.includes('runtime:e.py'))).toHaveLength(1)
+  })
+
+  it('两张同时等待（别的画布上的事务收尾）：各落一张、各记 1 张，状态行数得对', async () => {
+    const target = st().activeCanvasId
+    onOpen['e.py'] = (sc) => setEntry(sc, entryOf(sc, 'failed'))
+    onOpen['f.py'] = (sc) => setEntry(sc, entryOf(sc, 'failed'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    const other = createCanvasAndActivate('另一张')
+    drag()
+    rerunOk('e.py')
+    rerunOk('f.py')
+    await ready()
+    st().endTxn()
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 9 } })
+    const items = useBatchPrepareStore.getState().run!.items
+    expect(items.find((i) => i.script === 'e.py')).toMatchObject({ state: 'placed', figures: 1 })
+    expect(items.find((i) => i.script === 'f.py')).toMatchObject({ state: 'placed', figures: 1 })
     activateCanvas(target)
     expect(panels()).toHaveLength(9)
   })

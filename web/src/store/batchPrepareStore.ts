@@ -171,6 +171,12 @@ function patchItem(script: string, patch: Partial<BatchItem>): void {
   })
 }
 
+/** 已记的图数不被「这次已存在而跳过（n = 0）」覆盖：重入 / 同一张图已在画布上时保持原数 */
+function figuresAfter(script: string, n: number): number {
+  const cur = useBatchPrepareStore.getState().run?.items.find((it) => it.script === script)?.figures ?? 0
+  return Math.max(cur, n)
+}
+
 const hist = (count: number) => msg('stage.batchHistory', { count }, 'workspace')
 
 /** 本批已加入画布的图数（已有的图 + 后台落地的） */
@@ -336,7 +342,7 @@ function land(item: BatchItem, r: PreparationReport): void {
     return
   }
   const n = place(run, item.script, figures, late)
-  patchItem(item.script, { state: 'placed', landed: key, figures: n, waitingToLand: null })
+  patchItem(item.script, { state: 'placed', landed: key, figures: figuresAfter(item.script, n), waitingToLand: null })
   if (late) closeCardOf(item)
   settledCount += 1
 }
@@ -362,13 +368,34 @@ function landElsewhere(run: BatchRun, item: BatchItem, figures: readonly Capture
   } finally {
     activateCanvas(back)
   }
-  patchItem(item.script, { state: 'placed', landed: key, figures: n, waitingToLand: null })
+  patchItem(item.script, { state: 'placed', landed: key, figures: figuresAfter(item.script, n), waitingToLand: null })
   closeCardOf(item)
   settledCount += 1
   return true
 }
 
+/** 补落进行中：`activateCanvas` 会同步触发文档订阅、重入这里，里层只记「再跑一次」，外层结束后补跑（出异常也复位） */
+let flushing = false
+let flushAgain = false
+
 function flushWaiting(): void {
+  if (flushing) {
+    flushAgain = true
+    return
+  }
+  flushing = true
+  try {
+    do {
+      flushAgain = false
+      flushWaitingOnce()
+    } while (flushAgain)
+  } finally {
+    flushing = false
+    flushAgain = false
+  }
+}
+
+function flushWaitingOnce(): void {
   const run = useBatchPrepareStore.getState().run
   if (!run) return
   for (const it of run.items) {
@@ -386,7 +413,7 @@ function flushWaiting(): void {
     } else {
       const late = !!it.deferred
       const n = place(cur, it.script, figures, late)
-      patchItem(it.script, { state: 'placed', figures: n, waitingToLand: null })
+      patchItem(it.script, { state: 'placed', figures: figuresAfter(it.script, n), waitingToLand: null })
       if (late) closeCardOf(it)
       settledCount += 1
     }
