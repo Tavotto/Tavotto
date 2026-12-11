@@ -175,8 +175,10 @@ def test_a_copy_in_use_is_kept_until_it_is_released(installed):
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows keeps the folder of an open file")
 def test_another_process_cannot_remove_a_copy_in_use(installed, monkeypatch):
     with rr.shared(installed, PROFILE) as copy:
-        monkeypatch.setattr(rr, "_LEASES", {})  # another process has its own registry
-        assert not rr._remove(copy.shared) and copy.executable.is_file()
+        with monkeypatch.context() as elsewhere:
+            elsewhere.setattr(rr, "_LEASES", {})  # another process has its own registry
+            assert not rr._remove(copy.shared)
+        assert copy.executable.is_file()
 
 
 def test_unused_copies_and_abandoned_work_are_removed(installed, tmp_path):
