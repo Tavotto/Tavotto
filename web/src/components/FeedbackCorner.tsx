@@ -4,7 +4,10 @@ import { CircleAlert, X } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { DURATION, usePresence } from '@/lib/motion'
+import { cornerLiftBottom, mergeCornerStyle } from '@/lib/cornerLift'
 import { useCornerCardsStore } from '@/store/cornerCardsStore'
+import { useNoticeRailStore } from '@/store/noticeRailStore'
+import { useUiStore } from '@/store/uiStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useUnexpectedErrorStore } from '@/store/unexpectedErrorStore'
@@ -116,6 +119,46 @@ export function useCornerCardRect(active: boolean, self: RefObject<HTMLElement |
   }, [active, self, id, watch])
 }
 
+/**
+ * 右下角这摞卡的最终定位 style：准备卡避让（`usePrepCardClearance`）+ 抬到通知轨与画布底部工具栏（`[data-canvas-toolbar]`）之上
+ * （`lib/cornerLift`，量真实的盒：工具栏收成图标 / 授权晚到多出按钮 / 窗口变化都重算）。三张卡共用这一个出口。
+ */
+export function useCornerStyle(active: boolean, self: RefObject<HTMLElement | null>) {
+  const clearance = usePrepCardClearance(active, self)
+  const railTop = useNoticeRailStore((s) => s.top)
+  const rightOpen = useUiStore((s) => s.rightOpen)
+  const [toolbar, setToolbar] = useState<{ left: number; right: number; top: number; width: number; height: number } | null>(null)
+  const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
+  useEffect(() => {
+    if (!active) return
+    let watched: Element | null = null
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure())
+    function measure() {
+      const el = document.querySelector('[data-canvas-toolbar]')
+      if (el !== watched) {
+        if (watched) ro?.unobserve(watched)
+        watched = el
+        if (el) ro?.observe(el)
+      }
+      const r = el?.getBoundingClientRect()
+      const next = r && r.width > 0 && r.height > 0 ? { left: r.left, right: r.right, top: r.top, width: r.width, height: r.height } : null
+      setToolbar((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
+      setVp((cur) => (cur.w === window.innerWidth && cur.h === window.innerHeight ? cur : { w: window.innerWidth, h: window.innerHeight }))
+    }
+    measure()
+    const mo = new MutationObserver(measure)
+    mo.observe(document.body, { childList: true, subtree: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      mo.disconnect()
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [active])
+  const lift = cornerLiftBottom({ viewportWidth: vp.w, viewportHeight: vp.h, railTop, rightOpen, toolbar: active ? toolbar : null })
+  return mergeCornerStyle(clearance, lift)
+}
+
 type Prompt =
   | { slot: 'unexpected'; token: number }
   | { slot: 'previous'; token: number; kind: string }
@@ -155,8 +198,8 @@ export function FeedbackCorner() {
   const presence = usePresence(!!current, DURATION.fast)
   const shown = current ?? last.current
   const cardRef = useRef<HTMLElement | null>(null)
-  const clearance = usePrepCardClearance(presence.mounted, cardRef)
-  useCornerCardRect(presence.mounted, cardRef, JSON.stringify(clearance))
+  const cornerStyle = useCornerStyle(presence.mounted, cardRef)
+  useCornerCardRect(presence.mounted, cardRef, JSON.stringify(cornerStyle))
 
   const dismiss = (p: Prompt) => {
     if (p.slot === 'unexpected') useUnexpectedErrorStore.getState().dismiss()
@@ -175,7 +218,7 @@ export function FeedbackCorner() {
   return (
     <div
       data-feedback-corner
-      style={clearance ?? undefined}
+      style={cornerStyle}
       // 层级 z-drawer：在画布浮层 / 准备卡之上，但在任何对话框的遮罩（z-overlay）与对话框（z-dialog）之下——
       // 哪个对话框开着都自然盖住它，不用逐个登记（Codex #1184；此前 z-toast 会压在设置等对话框上）
       className="pointer-events-none fixed bottom-4 right-4 z-drawer flex w-80 max-w-[calc(100vw-2rem)] flex-col items-end"

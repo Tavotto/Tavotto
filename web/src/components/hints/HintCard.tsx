@@ -17,9 +17,8 @@ import { ALT, MOD, cn } from '@/lib/utils'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { fitStage } from '@/store/zoomToSelection'
 import { useFailureCardShowing, useFeedbackCornerBusy } from '@/store/feedbackCorner'
-import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useUiStore } from '@/store/uiStore'
-import { useCornerCardRect, usePrepCardClearance } from '../FeedbackCorner'
+import { useCornerCardRect, useCornerStyle } from '../FeedbackCorner'
 
 // 场景连同 vendor/stageshow 整块按需加载：不出提示的会话一个字节都不下
 const HintScene = lazy(() => import('./scenes'))
@@ -57,15 +56,12 @@ export function HintCard() {
   const feedbackBusy = useFeedbackCornerBusy()
   const failureBusy = useFailureCardShowing()
   const cornerBusy = feedbackBusy || failureBusy
-  // 属性栏收起时卡落在画布上：通知轨有东西就抬到它上面，别盖住通知上的按钮
-  const railTop = useNoticeRailStore((s) => s.top)
-  const rightOpen = useUiStore((s) => s.rightOpen)
   const cardRef = useRef<HTMLDivElement | null>(null)
   const theme = useEffectiveTheme()
   const kind = isCardHint(current) ? current : null
   const presence = usePresence(!!kind && !overModal && !cornerBusy, DURATION.fast)
-  const clearance = usePrepCardClearance(presence.mounted, cardRef)
-  useCornerCardRect(presence.mounted, cardRef, JSON.stringify([clearance, railTop, rightOpen]))
+  const cornerStyle = useCornerStyle(presence.mounted, cardRef)
+  useCornerCardRect(presence.mounted, cardRef, JSON.stringify(cornerStyle))
   // 退场那一小段 current 已经空了：留着最后一张把动画播完
   const last = useRef<CardHintKind | null>(null)
   if (kind) last.current = kind
@@ -109,15 +105,11 @@ export function HintCard() {
 
   if (!presence.mounted || !shown) return null
   const action = ACTIONS[shown]
-  const overRail =
-    !rightOpen && railTop !== null && typeof window !== 'undefined'
-      ? { bottom: Math.max(16, window.innerHeight - railTop + 8) }
-      : null
   return (
     <div
       ref={cardRef}
       data-hint-card={shown}
-      style={clearance ?? overRail ?? undefined}
+      style={cornerStyle}
       data-state={presence.state}
       inert={presence.state === 'closed'}
       onPointerEnter={() => grip('pointer')}

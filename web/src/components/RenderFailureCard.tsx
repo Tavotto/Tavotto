@@ -16,11 +16,9 @@ import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useEnvStore } from '@/store/envStore'
 import { useFeedbackCornerBusy } from '@/store/feedbackCorner'
-import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useRenderFailureCardStore, visibleFailureGroups } from '@/store/renderFailureCardStore'
 import { requestRender } from '@/store/renderScheduler'
-import { useUiStore } from '@/store/uiStore'
-import { useCornerCardRect, usePrepCardClearance } from './FeedbackCorner'
+import { useCornerCardRect, useCornerStyle } from './FeedbackCorner'
 
 /**
  * 右下角的图渲染失败卡（用户 2026-12 实测：底部错误胶囊放不下一句完整的原因，修复入口还要先选中图、打开右侧属性栏才出现）。
@@ -159,8 +157,6 @@ export function RenderFailureCard() {
   const top = visible[0] ?? null
   const overModal = useDialogLayerStore((s) => s.open > 0)
   const cornerBusy = useFeedbackCornerBusy()
-  const railTop = useNoticeRailStore((s) => s.top)
-  const rightOpen = useUiStore((s) => s.rightOpen)
   const cardRef = useRef<HTMLElement | null>(null)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -174,16 +170,10 @@ export function RenderFailureCard() {
   if (top) last.current = top
   const presence = usePresence(!!top && !overModal && !cornerBusy, DURATION.fast)
   const shown = top ?? last.current
-  const clearance = usePrepCardClearance(presence.mounted, cardRef)
-  useCornerCardRect(presence.mounted, cardRef, JSON.stringify([clearance, railTop, rightOpen]))
+  const cornerStyle = useCornerStyle(presence.mounted, cardRef)
+  useCornerCardRect(presence.mounted, cardRef, JSON.stringify(cornerStyle))
 
   const announce = top ? `${titleText(t, top)}。${reasonText(fmt, top)}` : ''
-  // 属性栏收起时卡落在画布上：通知轨有东西就抬到它上面，别盖住通知上的按钮（与动画卡同一个做法）
-  const overRail =
-    !rightOpen && railTop !== null && typeof window !== 'undefined'
-      ? { bottom: Math.max(16, window.innerHeight - railTop + 8) }
-      : null
-
   const action = shown ? actionOf(shown) : null
   const body = shown ? reasonText(fmt, shown) : ''
   const detail = shown ? [titleText(t, shown), body, shown.lead.render.traceback].filter(Boolean).join('\n') : ''
@@ -192,7 +182,7 @@ export function RenderFailureCard() {
   return (
     <div
       data-render-failure-corner
-      style={clearance ?? overRail ?? undefined}
+      style={cornerStyle}
       className="pointer-events-none fixed bottom-4 right-4 z-drawer flex w-80 max-w-[calc(100vw-2rem)] flex-col items-end"
     >
       {/* 错误播报沿用 assertive：每一次新的失败（组 + 发生序号变了）播一遍，卡让位 / 重绘不重播 */}
