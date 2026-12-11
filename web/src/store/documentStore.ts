@@ -836,6 +836,24 @@ function noteUndoRedo(
 
 const INITIAL = emptyProject()
 
+/** 从**给定的**一份状态拼出项目正文（`buildProject` = 对当前状态调它）；订阅里要取「换下之前那一刻」时用 prevState 调 */
+export function projectFromState(
+  s: Pick<DocumentState, 'projectMeta' | 'canvases' | 'activeCanvasId' | 'doc'>,
+): ProjectDocument {
+  const project: ProjectDocument = {
+    schema: SCHEMA_PROJECT,
+    project: { id: s.projectMeta.id, name: s.projectMeta.name },
+    canvases: s.canvases.map((c) =>
+      c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
+    ),
+    activeCanvasId: s.activeCanvasId,
+    createdAt: s.projectMeta.createdAt,
+    updatedAt: Date.now(),
+  }
+  // schema 按**拼好的正文内容**选：含 chart / chartSource 的文档才是 4。
+  return containsChartState(project) ? { ...project, schema: SCHEMA_CURRENT } : project
+}
+
 export const useDocumentStore = create<DocumentState>((set, get) => ({
   doc: canvasToDoc(INITIAL.canvases[0]),
   documentId: newId('d'),
@@ -1144,21 +1162,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
 
-  buildProject: () => {
-    const s = get()
-    const project: ProjectDocument = {
-      schema: SCHEMA_PROJECT,
-      project: { id: s.projectMeta.id, name: s.projectMeta.name },
-      canvases: s.canvases.map((c) =>
-        c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
-      ),
-      activeCanvasId: s.activeCanvasId,
-      createdAt: s.projectMeta.createdAt,
-      updatedAt: Date.now(),
-    }
-    // schema 按**拼好的正文内容**选：含 chart / chartSource 的文档才是 4。
-    return containsChartState(project) ? { ...project, schema: SCHEMA_CURRENT } : project
-  },
+  buildProject: () => projectFromState(get()),
 
   switchCanvas: (id) => {
     if (writesBlocked()) return

@@ -2,12 +2,13 @@
  * 项目文件夹被改名 / 挪走之后「重新选择文件夹」（B4）：选好新位置后，当前内存里这一份接到新项目里继续。
  * 打开项目本身（`projectStore.open`）是别处的事，这里只量接续：内容不丢、归属转给新项目、提示熄灭、写进项目。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { rememberProjectDocument } from '@/lib/projectDocs'
 import { setCurrentProjectId } from '@/lib/session'
 import type { CanvasData, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
-import { useDocumentStore, markProjectFolderMissing } from './documentStore'
+import { useDocumentStore, markProjectFolderMissing, resetRestoreGateForTests } from './documentStore'
 import { useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
 import { relocateProjectTo, useRelocateStore } from './projectRelocate'
@@ -79,5 +80,82 @@ describe('重新选择文件夹', () => {
     expect(useUiStore.getState().statusTone).toBe('error')
     useUiStore.getState().statusAction?.run()
     expect(useRelocateStore.getState().browsing).toBe(true)
+  })
+})
+
+describe('等打开的响应期间继续编辑（走真实的切项目流程，只有后端是桩）', () => {
+  /** `/api/projects/open` 卡住，直到 `release()`；其余读接口一律「没有」 */
+  const slots = new Map<string, string>()
+  function stubBackend() {
+    slots.clear()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/projects/open')) {
+        await gate
+        return json({ open: true, id: 'pjNew', name: 'new', path: '/new/place' })
+      }
+      const slot = url.match(/\/api\/autosave\/([^/?]+)/)?.[1]
+      if (slot && slots.has(slot)) {
+        return new Response(slots.get(slot), { status: 200, headers: { 'X-Tavotto-Revision': 'r1' } })
+      }
+      if (url.includes('/api/panels')) return json({ panels: [], figures_dir: '/new/place' })
+      return json({}, 404)
+    }))
+    return release
+  }
+
+  const xs = () => {
+    const s = useDocumentStore.getState()
+    return s.doc.objects.map((o) => o.x)
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    resetRestoreGateForTests()
+    useProjectStore.setState({ phase: 'none', project: null })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('选的文件夹里是另一份排版：等待期间改的那一笔也带过去，不被打开之前的样子盖掉', async () => {
+    const release = stubBackend()
+    // 新文件夹自己有一份开过的排版：恢复协调会换上它，「把这一份装回来」那一支才会走到
+    const theirs = useDocumentStore.getState().buildProject()
+    theirs.canvases[0].objects[0].x = 5
+    slots.set('d_theirs', JSON.stringify(theirs))
+    rememberProjectDocument('pjNew', { id: 'd_theirs', name: '对方的排版' })
+    useDocumentStore.getState().commit(literal('打开之前'), (d) => { d.objects[0].x = 77 })
+    markProjectFolderMissing('pjOld')
+    const opened: string[] = []
+    const off = useDocumentStore.subscribe((s, prev) => {
+      if (s.documentId !== prev.documentId) opened.push(s.documentId)
+    })
+    const going = relocateProjectTo('/new/place')
+    await Promise.resolve()
+    useDocumentStore.getState().commit(literal('等待期间'), (d) => { d.objects[0].x = 123 })
+    expect(xs()).toEqual([123]) // 前提：画布此刻确实还能编辑
+    release()
+    expect(await going).toBe(true)
+    off()
+    expect(opened).toContain('d_theirs') // 前提：新文件夹自己的那份真的被换上过
+    expect(useDocumentStore.getState().documentId).toBe('d_moved')
+    expect(xs()).toEqual([123])
+  })
+
+  it('等待期间另开了一份排版：接过去的是后开的那份，不是占位空白，也不是先前那份', async () => {
+    const release = stubBackend()
+    markProjectFolderMissing('pjOld')
+    const going = relocateProjectTo('/new/place')
+    await Promise.resolve()
+    const other = useDocumentStore.getState().buildProject()
+    other.canvases[0].objects[0].x = 55
+    expect(await useDocumentStore.getState().switchDocument(other, 'd_other')).toBe(true)
+    release()
+    expect(await going).toBe(true)
+    expect(useDocumentStore.getState().documentId).toBe('d_other')
+    expect(xs()).toEqual([55])
   })
 })

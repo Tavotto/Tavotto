@@ -4,8 +4,9 @@
  * 保存撞上后端 409 `project_folder_missing`（或自动保存回 `folder_missing`）时，编辑一直留在本机槽位。
  * 用户在顶栏点「重新选择文件夹」→ 选新位置 → 这里把**当前内存里这一份**接到新项目里继续：
  *
- *  1. 先留一份当前内容的快照（`buildProject()`，不经后端槽位——槽位那一笔可能还在队列里）；
- *  2. 经 `projectStore.open` 打开选中的文件夹（与普通切项目同一条路：认领、恢复协调、扫描都照常）；
+ *  1. 经 `projectStore.open` 打开选中的文件夹（与普通切项目同一条路：认领、恢复协调、扫描都照常）；
+ *  2. 旧文档**真正被换下的那一刻**留下它的最后内容（不经后端槽位——槽位那一笔可能还在队列里）。不能在打开之前拍：
+ *     等后端响应期间画布照样能编辑，拿旧快照装回去会把那几笔盖掉；
  *  3. 新项目里没有这份排版（选的不是被挪走的那个文件夹，或它的历史里没有）→ 把快照装回来、归属转给新项目、立刻写进项目；
  *     新项目的恢复协调已经找回了同一份（选的就是被挪走的文件夹）→ 什么都不替用户换，只补一笔写入。
  *
@@ -19,6 +20,8 @@ import {
   clearProjectFolderMissing,
   claimDocumentOnEdit,
   flushAutosave,
+  isDocumentPlaceholder,
+  projectFromState,
   useDocumentStore,
 } from './documentStore'
 import { useProjectStore } from './projectStore'
@@ -45,14 +48,24 @@ export async function relocateProjectTo(path: string): Promise<boolean> {
   relocate.setState({ busy: true })
   try {
     const before = useDocumentStore.getState()
-    const docId = before.documentId
-    const snapshot = before.buildProject()
+    let carried = { id: before.documentId, project: before.buildProject() }
+    // 每次换文档都记下被换下的那份，直到换上的是切项目的占位：等待期间用户另开了一份排版，接过去的就是后开的那份
+    let leftOldProject = false
+    const unsubscribe = useDocumentStore.subscribe((s, prev) => {
+      if (leftOldProject || s.documentId === prev.documentId) return
+      carried = { id: prev.documentId, project: projectFromState(prev) }
+      leftOldProject = isDocumentPlaceholder()
+    })
     // 本机槽位先落一笔（同步的那部分），再去换项目：切项目本身也会冲刷，这里是兜底
     flushAutosave(true, false)
-    await useProjectStore.getState().open(path)
+    try {
+      await useProjectStore.getState().open(path)
+    } finally {
+      unsubscribe()
+    }
     const after = useDocumentStore.getState()
-    if (after.documentId !== docId) {
-      const ok = await after.switchDocument(snapshot, docId)
+    if (after.documentId !== carried.id) {
+      const ok = await after.switchDocument(carried.project, carried.id)
       if (!ok) return false
     }
     // 归属转给新项目，并立刻把这一份写进去（不等 5 秒的节奏）
