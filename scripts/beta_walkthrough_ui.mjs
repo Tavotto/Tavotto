@@ -221,6 +221,8 @@ async function mergeData(page) {
     page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => ({ name: (e.getAttribute('title') || '').split(' · ')[0], kind: e.dataset.kind, sel: e.getAttribute('aria-selected') === 'true' })).filter((r) => r.name.startsWith('merge_')), SEL.dataRow)
   const label = (r) => `${r.name}（界面标成 ${r.kind}）`
   const frame = async (from, to) => {
+    await page.keyboard.press('Escape') // 每条判据从干净的选区开始（Esc 清掉多选）
+    await sleep(500)
     await series.nth(from).click()
     await sleep(1200)
     await series.nth(to).click({ modifiers: ['Shift'] })
