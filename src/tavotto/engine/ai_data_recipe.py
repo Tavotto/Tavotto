@@ -2675,13 +2675,13 @@ def _hint_picks(s: adf.DataSummary, hint: str | None, picks: dict) -> dict:
     * 明说了横轴、而几列不能同轴（单位不同、太多）：横轴照认，纵轴只取点名的第一列，不再拿第二列去当横轴。"""
     if not hint or s.layout == "matrix":
         return picks
-    usable = [
+    plottable = [
         c
         for c in s.columns
-        if c not in s.id_like
-        and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
-        and not single_valued(s, c)
+        if c not in s.id_like and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
     ]
+    # 整列一个值的列当不了横轴，但点名要画的仍是一条线（恒为 1 的对照）：只在挑横轴时排除，不从纵轴里悄悄丢掉
+    usable = [c for c in plottable if not single_valued(s, c)]
     out = dict(picks)
     px = picks.get("x")
     x = adf._x_from_phrase(hint, s.columns)
@@ -2691,7 +2691,7 @@ def _hint_picks(s: adf.DataSummary, hint: str | None, picks: dict) -> dict:
     if "y" in picks or x_text_pick(s, px) is not None or px == "none":
         return out
     axis = px if px in usable else x
-    named = [c for c in adf._mentioned(hint, s.columns) if c in usable and c != axis]
+    named = [c for c in adf._mentioned(hint, s.columns) if c in plottable and c != axis]
     ys = [c for c in named if s.per_column[c].kind != "date" and c != picks.get("group")]
     # 误差列 / 样本量列与测量值一起被点名（`plot mean and sd over dose`）：它们说的是误差线，不是另外几条线
     aside = {*error_columns(s), *sample_size_columns(s)}

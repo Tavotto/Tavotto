@@ -148,3 +148,18 @@ def test_long_runs_of_blanks_do_not_slow_the_phrase_down(monkeypatch):
         assert adf._x_from_phrase(text, ["time", "signal"]) is None
     assert len(seen) == 3 and max(seen) < 20
     assert adf._x_from_phrase("signal over  dose (uM)", ["signal", "dose  (uM)"]) == "dose  (uM)"
+
+
+@pytest.mark.parametrize(
+    "hint",
+    ["plot ctrl and drugA against time_h", "ctrl and drugA", "画出 ctrl、drugA 随 time_h 的变化"],
+)
+def test_a_named_constant_series_is_still_drawn(tmp_path, hint):
+    """恒为 1 的对照：当不了横轴，但点名要画就得在图上。"""
+    csv = "time_h,ctrl,drugA\n" + "".join(f"{k},1,{k * 2 + 1.1}\n" for k in range(0, 60, 5))
+    assert drawn(tmp_path, csv, hint) == ("time_h", ["ctrl", "drugA"])
+
+
+def test_a_constant_column_is_never_taken_as_the_axis(tmp_path):
+    csv = "ctrl,time_h,drugA\n" + "".join(f"1,{k},{k * 2 + 1.1}\n" for k in range(0, 60, 5))
+    assert drawn(tmp_path, csv, "plot drugA over ctrl")[0] != "ctrl"
