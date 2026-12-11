@@ -4404,9 +4404,9 @@ export interface QuickLayoutIntentResult {
 
 /**
  * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
- * 个别标签的偏移与别的不同（暂不出文案）
+ * 个别标签的偏移与别的不同（暂不出文案）；`columns_reduced`：原来的列数放不下文字，自动减到 `count` 列
  */
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied'
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -4423,7 +4423,7 @@ export type QuickLayoutResponse =
       ok: true
       panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
       labels: { key: string; x: number; y: number }[]
-      notes: { code: QuickLayoutNoteCode; ref: string }[]
+      notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
@@ -4435,7 +4435,8 @@ export type QuickLayoutResponse =
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
-  | { ok: false; code: QuickLayoutFailureCode; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席 */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -4451,7 +4452,7 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'pro_outdated',
   'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -4496,7 +4497,8 @@ function isQuickLayoutGrid(g: unknown): boolean {
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
-  if (body.ok === false) return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code)
+  if (body.ok === false)
+    return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code) && (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr)))
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
