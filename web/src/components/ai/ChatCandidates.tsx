@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { CandidateStage } from '@/components/datastudio/CandidateStage'
+import { useStageNotes } from '@/components/datastudio/useStageNotes'
 import type { AiDataChatItem } from '@/lib/api'
 import { confirmStateOf, ERROR_KINDS } from '@/lib/dataConfirm'
 import { previewOf } from '@/lib/dataFigureAdapter'
@@ -41,6 +42,8 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
   const errorConfirmed = useDataFigureStore((s) => s.errorConfirmed)
   const designAsked = useDataFigureStore((s) => s.designAsked)
   const purpose = useDataFigureStore((s) => s.purpose)
+  // 点的列没被照办（横轴没采用 / 纵轴只画了一部分 / 分组用了子集）：卡片上照样说，和数据页同一套句子
+  const notes = useStageNotes()
 
   // 一次交接只出一次（同一个 key 再来是 no-op）；建好了就不再出
   useEffect(() => {
@@ -104,6 +107,7 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
           onPreview={(id) => st().selectPreview(id)}
           onCreate={(id) => void create(id)}
           onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)}
+          {...notes}
         />
       ) : (
         <p data-chat-cards-elsewhere={phase} className="text-ink-2">

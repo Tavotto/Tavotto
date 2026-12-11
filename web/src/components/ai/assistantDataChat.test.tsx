@@ -626,6 +626,14 @@ describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话�
     for (const call of [...start.mock.calls, ...reply.mock.calls]) expect(JSON.stringify(call)).not.toMatch(/"(design|error|purpose)"/)
   })
 
+  it('点的列没被照办：卡片上和数据页说同样的话（横轴编号列没采用、多列纵轴只画了一部分），建之前就看得到', async () => {
+    live({ answers: { y: ['value_mV', 'other'], x: 'id' }, xNotes: [{ column: 'id', why: 'id_like' }], roles: { x: null, y: ['value_mV'], yAll: ['value_mV'], group: null, facet: null, unit: null, options: {} } })
+    await mountHandoff()
+    const card = q('[data-ai-data-chat-cards]')!
+    expect(card.textContent).toContain(ai('dataFigureV2.basis.xNotUsedId', { column: 'id' }))
+    expect(card.textContent).toContain(ai('dataFigureV2.basis.yNotAdopted', { columns: 'value_mV' }))
+  })
+
   it('确认过的题收起；没有待确认的就没有这一块', async () => {
     live({ answers: { y: 'value_mV', error: 'sem', design: 'independent' } })
     await mountHandoff()

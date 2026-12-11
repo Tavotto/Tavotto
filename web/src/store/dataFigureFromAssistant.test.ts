@@ -89,6 +89,25 @@ describe('previewFromAssistant：对话里的备选卡片（安静的草稿）',
     expect(st().chatKey).toBe('s1:1')
   })
 
+  it('出过的交接不重放：数据页选了别的文件之后（chatKey 已清），助手面板重挂再调一次同一个 key，眼前的草稿不被换回去', async () => {
+    host()
+    st().previewFromAssistant(ref, { y: 'value_mV' }, 's1:1')
+    await settle()
+    const other = { path: 'data/c.csv', sheet: null }
+    st().select(other)
+    await settle()
+    const n = propose.mock.calls.length
+    expect(st().previewFromAssistant(ref, { y: 'value_mV' }, 's1:1')).toBe(true)
+    await settle()
+    expect(st().selected).toEqual(other)
+    expect(st().chatKey).toBeNull()
+    expect(propose.mock.calls.length).toBe(n)
+    // 换项目（clear）之后同名 key 是新的一次
+    st().clear()
+    st().previewFromAssistant(ref, { y: 'value_mV' }, 's1:1')
+    expect(st().chatKey).toBe('s1:1')
+  })
+
   it('确认题经 setConfirm 重出：仍不起「读懂数据」，答案是点出来的那一个', async () => {
     host()
     st().previewFromAssistant(ref, { y: 'value_mV' }, 's1:1')

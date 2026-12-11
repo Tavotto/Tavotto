@@ -372,6 +372,8 @@ const overviewSeq = new Map<string, number>()
 let readCtl: AbortController | null = null
 /** 当前合并标签里「本标签内已读过 / 在读」的概览键：新开标签清空，磁盘事件清空；`ensureOverview` 不重复读 */
 const groupFresh = new Set<string>()
+/** 已经出过备选的助手交接（`previewFromAssistant` 的 key）：与眼下哪份草稿属于对话无关，只增；换项目（`clear()`）时清空——对话也随项目清空 */
+const chatsSeeded = new Set<string>()
 /** 同一个 (会话, 备选) 的提交请求号：一次点击一个，不确定的重试复用它（换号 = 后端当成新的一次、会建 `_2`） */
 let commitRid: { for: string; rid: string } | null = null
 let ridCounter = 0
@@ -1477,8 +1479,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     },
 
     previewFromAssistant: (ref, picks, key) => {
-      if (get().chatKey === key) return true
+      // 出过的交接不再出：哪怕之后数据页选了别的（`chatKey` 已清），助手面板重挂也不能把旧交接重放一遍、盖掉眼前的草稿（Codex #2696）
+      if (get().chatKey === key || chatsSeeded.has(key)) return true
       if (get().drawingId) return false
+      chatsSeeded.add(key)
       if (get().files.status === 'idle') void get().loadFiles()
       // 数据页此刻开着别的草稿：照常存起来（切回去原样放回），标签开不开保持原样——用户正看着数据页时，看到的就是这一份
       seedFromAssistant(ref, picks, { chatKey: key })
@@ -1859,6 +1863,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       inheritOff?.()
       inheritOff = null
       groupFresh.clear()
+      chatsSeeded.clear()
       filesDirty = false
       commitRid = null
       overviewSeq.clear()
