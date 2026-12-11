@@ -1,0 +1,3 @@
+## Opening a folder now lists all its figures, and one click adds them to the canvas
+
+An empty canvas now shows every figure in the folder, including scripts that have not been run yet, with an "Add All to Canvas" button (a folder with a single figure shows "Open"). Existing figures appear at once; the others are drawn in the background, one grid cell each, without overlapping and without switching canvases. Scripts that fail or need an answer first are summarized in the status line, and once you fix or answer them, their figures land in the cells that were left for them. Undo takes the whole batch back in one step.
