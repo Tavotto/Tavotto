@@ -36,7 +36,8 @@ interface Pending {
   key: string
   script: string
   targetJson: string
-  baseline: string
+  /** 点击之前这个条目最后一次尝试的编号；没跑过 = null */
+  baseline: string | null
   lock: string | null
   panels: PanelObject[]
   unsub: () => void
@@ -64,7 +65,9 @@ function evaluate(p: Pending): void {
   if (!report) return
   const pair = pairOf(e)
   if (p.lock === null) {
-    if (pair === p.baseline) return
+    // `open()` 先落一份**运行前**的检查报告（有会话号、尝试号还是空的），换会话时也可能带着旧尝试号：都不是这次点击起的那一次
+    const attempt = report.provider.attempt_id ?? null
+    if (attempt === null || attempt === p.baseline) return
     p.lock = pair
     if (p.timer) clearTimeout(p.timer)
     p.timer = null
@@ -104,7 +107,7 @@ export function startFailureAiFix(script: string, panels: PanelObject[]): void {
     key,
     script,
     targetJson: JSON.stringify(target),
-    baseline: prev ? pairOf(prev) : '',
+    baseline: prev?.report?.provider.attempt_id ?? null,
     lock: null,
     panels,
     unsub: () => {},

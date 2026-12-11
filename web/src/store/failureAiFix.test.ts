@@ -21,7 +21,7 @@ const SCRIPT = 'figs.py'
 const KEY = keyOfTarget(scriptTarget(SCRIPT))
 const panels = [{ id: 'pa' }, { id: 'pb' }] as unknown as PanelObject[]
 
-const report = (attempt: string, kind: string, remedy?: string, session = 's1') =>
+const report = (attempt: string | null, kind: string, remedy?: string, session = 's1') =>
   ({
     session_id: session,
     outcome: { kind },
@@ -80,6 +80,36 @@ describe('没有失败运行：先按「打开并运行」跑一次', () => {
     expect(request).toHaveBeenCalledTimes(1)
     expect(request).toHaveBeenCalledWith(KEY, { session_id: 's1', script: SCRIPT, attemptId: 'a1' })
     setReport(report('a1', 'failed', 'ai_fix'))
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('第一次用：先来一份没有尝试号的检查报告，再跑起来——失败后照样接着 request', async () => {
+    startFailureAiFix(SCRIPT, panels)
+    setReport(report(null, 'pending'))
+    await flush()
+    setReport(report('a1', 'running'))
+    setReport(report('a1', 'failed', 'ai_fix'))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(KEY, { session_id: 's1', script: SCRIPT, attemptId: 'a1' })
+  })
+
+  it('第一次用且跑成了：检查报告不占掉这一次，失败的图照样重试', async () => {
+    startFailureAiFix(SCRIPT, panels)
+    setReport(report(null, 'pending'))
+    await flush()
+    setReport(report('a1', 'running'))
+    setReport(report('a1', 'succeeded'))
+    expect(scheduled).toEqual(['pa', 'pb'])
+  })
+
+  it('以前跑成过、重新打开换了会话：带着旧尝试号的报告不算这一次', async () => {
+    setReport(report('a0', 'succeeded'))
+    startFailureAiFix(SCRIPT, panels)
+    await flush()
+    setReport(report('a0', 'succeeded', undefined, 's2'))
+    expect(scheduled).toEqual([])
+    setReport(report('a1', 'running', undefined, 's2'))
+    setReport(report('a1', 'failed', 'ai_fix', 's2'))
     expect(request).toHaveBeenCalledTimes(1)
   })
 
