@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import license as engine_license, prohost, quicklayout
+from tavotto.engine import license as engine_license, profiles, prohost, quicklayout
 
 ECHO = Path(__file__).parent / "fixtures" / "pro_echo"
 
@@ -305,3 +305,33 @@ def test_parallel_render_binds_requesting_project():
     quicklayout._each(panels, fn, lambda: tavotto_app.bound_project(marker))
     assert seen == [marker] * 3
     assert getattr(tavotto_app._BOUND_CTX, "ctx", None) is None  # 请求线程不被污染
+
+
+# ---------------------------------------------------------------------------
+# 目标宽度：规范没写栏宽也要排得了（#2717 起没选期刊时用「通用可读性」，它不规定栏宽）
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("pid", profiles.all_profile_ids())
+@pytest.mark.parametrize("target", ["single", "double"])
+def test_every_builtin_spec_gives_a_target_width(pid, target):
+    assert quicklayout.target_width(profiles.load(pid), target, PAGE) > 0
+
+
+def test_spec_without_widths_falls_back_to_the_default_spec():
+    """与界面的页面预设同一个退路（`pageColumns.ts`）：内置默认规范的单栏 / 双栏。"""
+    default = profiles.load()["widths_mm"]
+    for spec in (profiles.load(profiles.check_profile_id()), {}, {"widths_mm": None}):
+        assert quicklayout.target_width(spec, "single", PAGE) == default["single"]
+        assert quicklayout.target_width(spec, "double", PAGE) == default["double"]
+
+
+def test_journal_columns_win_over_the_default_spec():
+    cols = [
+        {"id": c, "label": {"zh": c, "en": c}, "width_mm": w}
+        for c, w in (("col1", 57.0), ("col2", 121.0), ("col3", 184.0))
+    ]
+    spec = {"widths_mm": {"single": None, "double": None}, "page_columns": cols}
+    assert quicklayout.target_width(spec, "single", PAGE) == 57.0
+    assert quicklayout.target_width(spec, "double", PAGE) == 184.0
+    # 只规定了一档：另一档就用它，不拿别家的栏宽充数
+    one = {"widths_mm": {"single": 88.0, "double": None}}
+    assert quicklayout.target_width(one, "double", PAGE) == 88.0

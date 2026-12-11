@@ -837,7 +837,7 @@
         },
         {
           "spec": "single-figure-font-redraw.spec.ts",
-          "title": "缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0） › 进单图编辑不提交重画，保留原件；退出后角标说明原因"
+          "title": "缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0） › 进单图编辑不提交重画，保留原件；退出后画布仍是原件、没有任何角标"
         }
       ]
     },
