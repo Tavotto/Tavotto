@@ -638,13 +638,16 @@ def _claude_register(claude: list[str], launch: dict, env: dict, timeout: float 
     return _step("register", ok=rc == 0, detail=out.strip()[-300:], code="" if rc == 0 else ERR_CLI)
 
 
+def _claude_config_file() -> Path:
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home()) / ".claude.json"
+
+
 def _claude_code_entry() -> dict | None:
     """Claude Code 用户级登记里的 tavotto 那一条。**只读**它的 `.claude.json`（写一律走它的 CLI）：
     `claude mcp get` 会先把服务起一遍，输出也不是给机器读的。"""
-    base = os.environ.get("CLAUDE_CONFIG_DIR")
-    path = (Path(base) if base else Path.home()) / ".claude.json"
     try:
-        box = json.loads(path.read_text(encoding="utf-8-sig")).get("mcpServers")
+        box = json.loads(_claude_config_file().read_text(encoding="utf-8-sig")).get("mcpServers")
     except (OSError, ValueError, AttributeError):
         return None
     got = box.get(SERVER_NAME) if isinstance(box, dict) else None
@@ -653,20 +656,25 @@ def _claude_code_entry() -> dict | None:
 
 #: hosts.json：自愈 Claude Code 时正在换的那一条。它的 CLI 没有「替换」，只能先删后加；加失败或被打断时原登记已经没了，
 #: 授权范围只剩这里有——留着它，下次启动接着修。接成了、用户断开了就清掉。
+#: 形状 {配置文件路径: 原登记}：`CLAUDE_CONFIG_DIR` 可以让一台机器有几份配置，一份的授权范围不许写进另一份。
 PENDING_KEY = "claude_code_pending"
 
 
 def _claude_pending() -> dict | None:
-    got = load_state().get(PENDING_KEY)
+    box = load_state().get(PENDING_KEY)
+    got = box.get(str(_claude_config_file())) if isinstance(box, dict) else None
     return got if isinstance(got, dict) else None
 
 
 def _set_claude_pending(entry: dict | None) -> None:
-    state = load_state()
-    if entry == state.get(PENDING_KEY):
+    if entry == _claude_pending():
         return
-    state.pop(PENDING_KEY, None)
-    _save_state({**state, PENDING_KEY: entry} if entry else state)
+    state, key = load_state(), str(_claude_config_file())
+    old = state.pop(PENDING_KEY, None)
+    box = {k: v for k, v in old.items() if k != key} if isinstance(old, dict) else {}
+    if entry:
+        box[key] = entry
+    _save_state({**state, PENDING_KEY: box} if box else state)
 
 
 def _repair_claude_code(launch: dict) -> list[dict]:

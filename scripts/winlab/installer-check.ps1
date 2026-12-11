@@ -124,17 +124,17 @@ function Uninstall-All([string]$label) {
       Emit "uninstall:$label" ((-not (Test-Path (Join-Path $loc 'uninstall.exe'))) -and $p.ExitCode -eq 0) "exit=$($p.ExitCode) $($h.DisplayName)"
     }
   }
-  Emit "registry-clean:$label" ((Get-Installs).Count -eq 0) 'no Tavotto* entries left in HKCU Uninstall'
+  Emit "registry-clean:$label" (@(Get-Installs).Count -eq 0) "Tavotto* entries left in HKCU Uninstall: $(@(Get-Installs | ForEach-Object { "$($_.DisplayName) [$($_.PSChildName)] $($_.InstallLocation)" }) -join '; ')"
 }
 
 # ADR 0237: a real uninstall disconnects the AI editors, an in-place upgrade does not. /P (passive) takes the same
 # path as a manual upgrade: the installer runs the old uninstaller first, without /UPDATE. The user profile is
 # redirected so no real editor config on this machine is touched.
-function Check-Hosts([string]$side) {
+function Check-Hosts([string]$side, [string]$loc) {
   $cli = Join-Path (Split-Path $side -Parent) 'tavotto-cli.exe'
-  $loc = (Get-Installs)[0].InstallLocation -replace '^"|"$', ''
-  $fake = Join-Path $env:TEMP "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
-  $ran = Join-Path $env:APPDATA 'Tavotto\reinstall-marker'
+  $fake = Join-Path ([IO.Path]::GetTempPath()) "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
+  # NSIS resolves $APPDATA through the redirected profile, so the marker normally lands under $fake
+  $ran = @((Join-Path $fake 'AppData\Roaming'), [Environment]::GetFolderPath('ApplicationData')) | ForEach-Object { Join-Path $_ 'Tavotto\reinstall-marker' }
   New-Item -ItemType Directory -Force (Split-Path $cfg -Parent) | Out-Null
   Set-Content $cfg '{"mcpServers":{"other":{"command":"x"}}}' -Encoding ascii
   $real = $env:USERPROFILE
@@ -148,7 +148,7 @@ function Check-Hosts([string]$side) {
     $done = $p.WaitForExit(600000)
     if (-not $done) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
     # the marker is written by the uninstaller: without it this step proves nothing
-    Emit 'hosts-kept:manual-upgrade' ($done -and (Test-Path $ran) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$(Test-Path $ran) servers=$(& $servers)"
+    Emit 'hosts-kept:manual-upgrade' ($done -and ((Test-Path $ran) -contains $true) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$((Test-Path $ran) -contains $true) servers=$(& $servers)"
     $u = Join-Path $loc 'uninstall.exe'
     Start-Process -Wait $u -ArgumentList '/S'
     foreach ($i in 1..240) { if (-not (Test-Path $u)) { break }; Start-Sleep -Milliseconds 500 }
@@ -163,6 +163,9 @@ function Check-Hosts([string]$side) {
 New-Item -ItemType Directory -Force $Evidence | Out-Null
 try {
   Uninstall-All 'before'
+  # the installer remembers the last directory even after an uninstall: a test's deep temp directory would push
+  # files past MAX_PATH, which a windowed install reports in a dialog nobody can see here
+  Remove-Item 'HKCU:\Software\tavotto\Tavotto' -Recurse -Force -EA SilentlyContinue
   $pkgs = 'numpy,pandas,scipy,seaborn,PIL,matplotlib'
   if ($From) {
     $old = Install-Package $From 'from'
@@ -185,7 +188,7 @@ try {
   Emit 'reinstall' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
   $paths = Check-Layout (Find-Install (Split-Path $paths.shell -Leaf)) 'reinstall'
   Smoke $paths 'reinstall' @()
-  if (-not $KeepInstalled) { Check-Hosts $paths.side; Uninstall-All 'after' }
+  if (-not $KeepInstalled) { Check-Hosts $paths.side (Split-Path $paths.shell -Parent); Uninstall-All 'after' }
 } catch {
   Emit 'aborted' $false $_.Exception.Message
 }
