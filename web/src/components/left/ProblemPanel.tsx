@@ -29,6 +29,7 @@ import {
   isNeeds,
   issuesInScope,
   splitByTier,
+  passedFigures,
   type IssueItem,
   type ProblemDrill,
   type ProblemScope,
@@ -61,6 +62,7 @@ import { DrawerHeaderActions, DrawerTitleMeta } from './DrawerHeader'
 import { runBatchFix, useBatchable } from './IssueFixButton'
 import { IssueItemRow } from './ProblemCards'
 import { BasisGroup, NeedsHeader, NeedsNone, SummaryTierRow, TierCard, TierFootnote } from './ProblemGroups'
+import { PassedRows } from './ProblemCards'
 import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import { ProblemTreeContext, type ProblemTreeCtx } from './problemTree'
 import { ConfirmEntry } from './ProblemTreeRows'
@@ -162,6 +164,33 @@ export function ProblemPanel() {
   const unverifiableItems = useMemo(() => itemsOf(unverifiable, view), [unverifiable, view])
   const suggestDrill: ProblemDrill = { kind: 'tier', key: 'suggest' }
   const unverifiableDrill: ProblemDrill = { kind: 'tier', key: 'unverifiable' }
+  const passedDrill: ProblemDrill = { kind: 'tier', key: 'passed' }
+  // 「已通过」：范围内检查过、各档都没有问题的图（只在这一轮结果可信时给：没跑完 / 失败的一轮不数）
+  const docObjects = useDocumentStore((s) => s.doc.objects)
+  const allCanvases = useDocumentStore((s) => s.canvases)
+  const passed = useMemo(
+    () =>
+      ready && !failed
+        ? passedFigures(
+            allCanvases.map((c) => (c.id === activeCanvasId ? { id: c.id, objects: docObjects } : c)),
+            all,
+            scope,
+            figureId,
+            activeCanvasId,
+          )
+        : [],
+    [ready, failed, allCanvases, docObjects, all, scope, figureId, activeCanvasId],
+  )
+  const canvasNames = useMemo(
+    () => (allCanvases.length > 1 ? new Map(allCanvases.map((c) => [c.id, c.name])) : null),
+    [allCanvases],
+  )
+  const passedRow =
+    passed.length > 0 ? (
+      <SummaryTierRow drill={passedDrill} tier="passed" title={pr('tierPassed')} count={passed.length}>
+        <PassedRows figures={passed} canvasNames={canvasNames} />
+      </SummaryTierRow>
+    ) : null
   // 「建议」的开合跨会话记住（默认收起，不占首屏）
   const suggestOpen = useInspectorPrefs((s) => s.foldOpen[SUGGEST_FOLD] ?? false)
   /** 游标在哪一行里走：直达 / 定位写下的那一行 */
@@ -431,6 +460,13 @@ export function ProblemPanel() {
           />
         )}
         {/* 没有问题时「需要你确认」照样要在：带文字条件的要求正是「检查没报、但你得看一眼」的那一类 */}
+        {passedRow && (
+          <ProblemTreeContext.Provider value={tree}>
+            <TierCard className="mt-5">
+              <ul>{passedRow}</ul>
+            </TierCard>
+          </ProblemTreeContext.Provider>
+        )}
         <ul>
           <ConfirmEntry />
         </ul>
@@ -475,7 +511,7 @@ export function ProblemPanel() {
             ) : (
               <NeedsNone />
             )}
-            {(suggestions.length > 0 || unverifiable.length > 0) && (
+            {(suggestions.length > 0 || unverifiable.length > 0 || passedRow) && (
               <li className="mt-5">
                 <TierCard>
                   <ul>
@@ -494,9 +530,10 @@ export function ProblemPanel() {
                         {itemRows(unverifiableItems, 'suggest')}
                       </SummaryTierRow>
                     )}
+                    {passedRow}
                   </ul>
                 </TierCard>
-                <TierFootnote />
+                {(suggestions.length > 0 || unverifiable.length > 0) && <TierFootnote />}
               </li>
             )}
             <ConfirmEntry />

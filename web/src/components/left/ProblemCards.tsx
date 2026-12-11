@@ -1,12 +1,13 @@
 import { useContext, useState, type ComponentType, type CSSProperties, type FocusEvent } from 'react'
 import { ChevronDown, Image, LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import { engineLabel } from '@/components/inspector/roles/registry'
 import { t as translate } from '@/i18n'
 import { figureOfPanel, figureThumbSrc } from '@/lib/exportFigures'
 import { useRetryingSrc } from '@/lib/imgRetry'
-import { drillKey, type IssueItem, type ProblemDrill } from '@/lib/problemList'
+import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
@@ -136,6 +137,32 @@ function cropStyle(
 }
 
 
+
+/**
+ * 「已通过」展开后的清单：检查过、各档都没有问题的图，只读、无动作（附录 C §8）。
+ * 缩略图起点 44（与展开后的子问题行同一条基准线），一行 36；多画布时行尾写这张图所在的画布名。
+ */
+export function PassedRows({ figures, canvasNames }: { figures: readonly PassedFigure[]; canvasNames: ReadonlyMap<string, string> | null }) {
+  return (
+    <>
+      {figures.map((f) => (
+        <li
+          key={f.objectId}
+          data-problem-passed-item={f.objectId}
+          className={cn('relative flex h-9 items-center gap-2.5 pl-9 pr-3 text-base text-ink', ROW_DIVIDER, 'before:left-[4.625rem]')}
+        >
+          <ProblemThumb objectId={f.objectId} size="lg" />
+          <span className="min-w-0 flex-1 text-ink-2">
+            <MiddleEllipsis text={f.name} />
+          </span>
+          {canvasNames && (
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-3">{canvasNames.get(f.canvasId)}</span>
+          )}
+        </li>
+      ))}
+    </>
+  )
+}
 
 /* -------------------------------- 条目行 ----------------------------------- */
 

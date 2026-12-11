@@ -938,6 +938,22 @@
       ]
     },
     {
+      "id": "problems.passed-row",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "问题面板的「已通过」一行：列出检查过且没有任何问题的图，点按就地展开",
+        "en-US": "Problems panel \"Passed\" row: lists the figures that were checked with no issues; click to expand in place"
+      },
+      "entry": "左栏「问题」→「已通过」",
+      "e2e": [
+        {
+          "spec": "features.spec.ts",
+          "title": "功能：问题面板的「已通过」一行列出检查过且没有任何问题的图，点按就地展开"
+        }
+      ]
+    },
+    {
       "id": "problems.canvas-pins",
       "status": "active",
       "platform": "both",

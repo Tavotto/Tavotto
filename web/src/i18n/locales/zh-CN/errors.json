@@ -1304,6 +1304,7 @@
     "tierNeeds": "需要处理",
     "tierNeedsAria_other": "需要处理，{{count}} 项",
     "tierSuggest": "建议",
+    "tierPassed": "已通过",
     "tierRowAria_other": "{{name}}，{{count}} 项",
     "itemObjects_other": "{{count}} 个对象",
     "itemAria_other": "{{title}}，{{subject}}，{{count}} 个对象",
