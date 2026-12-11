@@ -6,7 +6,8 @@ import { emptyProject, type PanelObject } from '@/types/document'
 import type { PanelFontFacts, PanelInfo } from '@/lib/api'
 import { useDocumentStore } from './documentStore'
 import { useAssetStore } from './assetStore'
-import { pdfFontFactsOf, usePdfFontFacts } from './pdfFontFacts'
+import { pdfFontFactsOf, pdfRedrawSettled, usePdfFontFacts } from './pdfFontFacts'
+import { useInteractionStore } from './interactionStore'
 import { prepareScriptedPdfOriginalsForRedraw } from './actions'
 import { setCurrentProjectId } from '@/lib/session'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
@@ -116,5 +117,31 @@ describe('prepareScriptedPdfOriginalsForRedraw', () => {
     })
     expect(await prepareScriptedPdfOriginalsForRedraw(['e', 'n', 'h'])).toEqual({})
     expect(render).not.toHaveBeenCalled()
+  })
+
+  it('静默路径（auto）：失败 / 缺字有定论的文件一次都不再试；导出前那条（非 auto）照旧每次都试', async () => {
+    render.mockRejectedValueOnce(new Error('script failed'))
+    expect(await prepareScriptedPdfOriginalsForRedraw(['p'], { auto: true })).toEqual({ p: 'kept' })
+    expect(render).toHaveBeenCalledTimes(1)
+    // auto 再来：已记为定论，不问事实、不试画，结果里也没有它
+    expect(await prepareScriptedPdfOriginalsForRedraw(['p', 'g'], { auto: true })).toEqual({})
+    expect(render).toHaveBeenCalledTimes(1)
+    // 用户点导出：不受那份记忆约束
+    expect(await prepareScriptedPdfOriginalsForRedraw(['p'])).toEqual({ p: 'redrawn' })
+    expect(render).toHaveBeenCalledTimes(2)
+  })
+
+  it('静默路径：只读窗口 / 手势进行中，试画回来也不提交、不记成定论', async () => {
+    let done: (v: { rev: number; svg: string; manifest: { size_mm: number[]; elements: never[] } }) => void = () => {}
+    render.mockImplementationOnce(() => new Promise((r) => { done = r }))
+    const pending = prepareScriptedPdfOriginalsForRedraw(['p'], { auto: true })
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1))
+    useInteractionStore.getState().begin('move')
+    done({ rev: 1, svg: '<svg/>', manifest: { size_mm: [120, 80], elements: [] } })
+    expect(await pending).toEqual({ p: 'kept' })
+    useInteractionStore.getState().end()
+    expect(byId('p').overrides).toEqual([])
+    expect(pdfRedrawSettled('plot.pdf')).toBe(false)
+    expect(S().past).toHaveLength(0)
   })
 })

@@ -94,7 +94,8 @@ function applyPanelSync(result: PanelSyncResult): void {
         ? wsStore.activePanelId === pending
         : useSelectionStore.getState().primary() === pending
     if (stillHere && idle) {
-      enterElementEdit(pending)
+      // 迟到补进去的进入不是用户这一下动的手：不触发 PDF 原件的静默重画
+      enterElementEdit(pending, { redraw: false })
     }
   }
 
