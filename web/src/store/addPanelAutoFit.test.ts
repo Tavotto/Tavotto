@@ -9,6 +9,7 @@ import { useAssetStore } from './assetStore'
 import { useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 import { useViewportStore } from './viewportStore'
+import { batchGridCells, fitInCell } from '@/lib/batchGrid'
 import { addFigureToCanvasAt, addFigureToLayout, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
@@ -155,5 +156,37 @@ describe('拖放', () => {
     const before = JSON.stringify(a)
     addFigureToCanvasAt('f4.pdf', { x: a.x + a.w / 2 + 5, y: a.y + a.h / 2 })
     expect(JSON.stringify(panels().find((x) => x.id === a.id))).toBe(before)
+  })
+})
+
+describe('批量「全部添加到画布」走自己的格子，自动缩放与重排不插手', () => {
+  const ids = ['f1.pdf', 'f2.pdf', 'f3.pdf', 'f4.pdf']
+  const batch = (cells: ReturnType<typeof batchGridCells>, i: number) => addFigureToLayout(ids[i], { cell: cells[i], quiet: true, select: false })
+
+  it('四张大图各落在自己格子里（与 fitInCell 同一个框），没有任何一张被重排挪动', () => {
+    const cells = batchGridCells(s().doc.page, 4)
+    ids.forEach((_, i) => batch(cells, i))
+    const ps = panels()
+    expect(ps).toHaveLength(4)
+    ps.forEach((p, i) => {
+      const want = fitInCell(p.nativeW, p.nativeH, cells[i])
+      expect([p.x, p.y, p.w, p.h].map((v) => +v.toFixed(6))).toEqual([want.x, want.y, want.w, want.h].map((v) => +v.toFixed(6)))
+    })
+    assertTidy()
+  })
+
+  it('用户在批量途中把一张图挪进了后面的格子：退回常规摆放时只缩新图，不重排已放好的格子', () => {
+    const cells = batchGridCells(s().doc.page, 4)
+    batch(cells, 0)
+    batch(cells, 1)
+    // 用户在第 3 格里放了一张图
+    addFigureToCanvasAt('small.pdf', { x: cells[2].x + cells[2].w / 2, y: cells[2].y + cells[2].h / 2 })
+    const before = JSON.stringify(panels())
+    batch(cells, 2)
+    batch(cells, 3)
+    const after = panels()
+    // 前两张与用户那张一个字节都没动
+    expect(JSON.stringify(after.slice(0, 3))).toBe(before)
+    expect(after).toHaveLength(5)
   })
 })

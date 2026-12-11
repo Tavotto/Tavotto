@@ -344,8 +344,9 @@ function panelOnActiveCanvas(figureId: string): PanelObject | null {
 function placeCarriedPanel(
   src: { panel: PanelObject; canvasId: string },
   at?: { x: number; y: number },
+  opts?: { allowRetile?: boolean },
 ): PanelObject | null {
-  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at)
+  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at, opts)
   if (!added) return null
   if (added.fileKind !== 'runtime') useAssetStore.getState().markUsed(added.fileId)
   frameAddedPanel(added, at != null)
@@ -380,8 +381,8 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   let panel = here
   if (!panel) {
     const src = carry ? null : figureSource(figureId)
-    // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放
-    panel = carry ? placeCarriedPanel(carry) : src ? createPanel(src, 'toCanvas', batch) : null
+    // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放（但不重排：别打乱本批的格子）
+    panel = carry ? placeCarriedPanel(carry, undefined, batch ? { allowRetile: false } : undefined) : src ? createPanel(src, 'toCanvas', batch) : null
   }
   if (!panel) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
   const created = !here

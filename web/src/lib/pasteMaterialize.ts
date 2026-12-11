@@ -76,6 +76,8 @@ export interface MissingAsset {
  */
 export interface PlaceAsNewFigure {
   at?: { x: number; y: number }
+  /** false = 不重排已有的图（批量添加：重排会打乱本批的格子） */
+  allowRetile?: boolean
 }
 
 /**
@@ -86,6 +88,7 @@ export function copyFigureToActiveCanvas(
   panel: PanelObject,
   sourceCanvasId: string,
   at?: { x: number; y: number },
+  opts?: { allowRetile?: boolean },
 ): PanelObject | null {
   return materializePaste(
     {
@@ -96,7 +99,7 @@ export function copyFigureToActiveCanvas(
       layoutGroups: [],
     },
     [],
-    { at },
+    { at, allowRetile: opts?.allowRetile },
   )
 }
 
@@ -165,7 +168,7 @@ export function materializePaste(
     }
     if (placeAsNew && copy.type === 'panel') {
       // 与「＋」同一套摆放 / 自动缩放（`planFigureAdd`）：不压已有的图，必要时缩新图、或把画布上的图重排（同一条历史）
-      plan = planFigureAdd({ nativeW: copy.w, nativeH: copy.h, page: doc.page, objects: doc.objects, at: placeAsNew.at })
+      plan = planFigureAdd({ nativeW: copy.w, nativeH: copy.h, page: doc.page, objects: doc.objects, at: placeAsNew.at, allowRetile: placeAsNew.allowRetile })
       Object.assign(copy, plan.box)
       setGroupPath(copy, [])
       delete copy.hidden
