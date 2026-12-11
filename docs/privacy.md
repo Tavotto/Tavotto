@@ -828,6 +828,11 @@ the plan step has said so.
   editing*. Off means the assistant and one-click layout behave as before (edit the
   script / apply directly).
 
+## Drawing and reference replication
+
+* **Drawing.** While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.
+* **Reference replication.** “Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else.
+
 ## Paid edition components
 
 These requests exist only on a computer where a paid-edition license has been

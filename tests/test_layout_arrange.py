@@ -517,8 +517,9 @@ def test_endpoints_deny_without_a_session():
         srv.stop()
 
 
-def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_connect_dialog():
-    """维护者 2026-12-07 认可的两句英文原文（ADR 0235 §十）：逐字在隐私页与应用内「连接 AI」页的外发说明里；改一个字就红。"""
+def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_not_in_the_connect_dialog():
+    """维护者 2026-12-07 认可的两句英文原文（ADR 0235 §十）：逐字在隐私页；改一个字就红。
+    2026-12-11 起不再放在「连接 AI」弹窗里（维护者当面要求移除），弹窗资源里没有这段说明。"""
     import json
     from pathlib import Path
 
@@ -527,52 +528,19 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
     quoted = [ln[4:] for ln in adr.splitlines() if ln.startswith("> * **")]
     assert len(quoted) == 2
     policy = (root / "docs/privacy.md").read_text(encoding="utf-8")
-    dialogs = json.loads(
-        (root / "web/src/i18n/locales/en-US/dialogs.json").read_text(encoding="utf-8")
-    )
-    outbound = next(
-        v
-        for v in _walk(dialogs)
-        if isinstance(v, dict) and "drawing" in v and "arrange" in v and "arrangeImage" in v
-    )
-    for sentence, key in zip(quoted, ("arrange", "arrangeImage")):
+    for sentence in quoted:
         assert "* " + sentence in policy
-        assert outbound[key] == sentence.split("** ", 1)[1]
-    assert (
-        "any panel label it already carries" in outbound["arrange"]
-        and "any panel label it already carries" in policy
-    )
+    assert "any panel label it already carries" in policy
     direct = "The plan is computed on your computer and applied to the canvas directly; one undo puts everything back."
-    assert outbound["arrange"].endswith(direct) and "written nowhere" not in outbound["arrange"]
     assert direct in quoted[0] and direct in policy
-    zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
-    zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
-    a = zh_out["arrange"]
-    assert "有没有图例或色条、各图已有的序号标签；" in a
-    order = [
-        "这些图的数据值、脚本和项目文件不会发送。",
-        "方案请求还会带上每张图各条曲线背后数据的简短描述",
-        "数据值本身不会发送。",
-    ]
-    assert [a.index(x) for x in order] == sorted(a.index(x) for x in order) and a.count(
-        "不会发送"
-    ) == 2
     assert quoted[0].index("The figures' data values, scripts") < quoted[0].index(
         "The plan request also carries"
     )
-    assert (
-        "方案在你的电脑上算出，并直接排到画布上；按一次撤销即可恢复原样。" in zh_out["arrange"]
-        and "不会写入任何地方" not in zh_out["arrange"]
-        and "数据值本身不会发送" in zh_out["arrange"]
-        and "不会保存或上传" in zh_out["arrangeImage"]
-    )
-
-
-def _walk(node):
-    yield node
-    if isinstance(node, dict):
-        for v in node.values():
-            yield from _walk(v)
+    for loc in ("zh-CN", "en-US"):
+        dialogs = json.loads(
+            (root / f"web/src/i18n/locales/{loc}/dialogs.json").read_text(encoding="utf-8")
+        )
+        assert "outbound" not in dialogs["settings"]["connectAi"]
 
 
 def test_app_logs_the_outcome_with_the_same_literal_template():
