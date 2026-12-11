@@ -123,6 +123,6 @@ describe('依据行上的刻度', () => {
     propose.mockResolvedValue(REPLY)
     await act(async () => useDataFigureStore.getState().setRole('x', 'time'))
     await flush()
-    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'time' })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'time', axes: 'user' })
   })
 })
