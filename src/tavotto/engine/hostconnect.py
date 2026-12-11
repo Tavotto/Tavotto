@@ -1182,7 +1182,9 @@ def disconnect_all() -> dict:
             steps = _disconnect_own(h, launch)
             if not steps:
                 continue
-            if all(s["ok"] for s in steps) and h != "codex" and hostskills.supports(h):
+            # 同一家还留着一条（如 TRAE 与 TRAE CN 各连着一份 Tavotto）：技能按家删，删了那条就没有说明了
+            kept = h in _FILE_HOSTS and any(map(_target_entry_now, _FILE_HOSTS[h].targets()))
+            if all(s["ok"] for s in steps) and not kept and h != "codex" and hostskills.supports(h):
                 steps.append(_skill_step(hostskills.remove_skill(h)))
             bad = next((s for s in steps if not s["ok"]), None)
             row = {"id": h, "ok": bad is None, "state": "failed" if bad else "disconnected"}
