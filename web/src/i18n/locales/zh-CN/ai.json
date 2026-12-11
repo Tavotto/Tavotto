@@ -306,10 +306,10 @@
   "tabLabel": "助手",
   "dataChat": {
     "cards": {
-      "made": "已新建，已在画布上打开。",
-      "elsewhere": "这份数据要在数据页上处理一下才能出图。",
-      "problem": "没新建成，到数据页看看原因。",
-      "now": "{{label}}：现在按「{{value}}」画",
+      "made": "已新建，并已在画布上打开。",
+      "elsewhere": "这份数据需要先在数据页处理，才能出图。",
+      "problem": "未能新建图形，请在数据页查看原因。",
+      "now": "{{label}}：暂按「{{value}}」绘制",
       "adjust": "在数据页调整"
     },
     "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
