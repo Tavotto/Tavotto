@@ -31,6 +31,26 @@ const scanOf = (scripts: Array<[string, { registered?: boolean; role?: 'plot' | 
 
 const ALL = { mode: 'folder', scripts: [] } as never
 
+describe('欢迎状态的清单：同名配对只在界面上去重', () => {
+  it('同一文件夹、去扩展名后同名、且那张图没有来源脚本：只算图，脚本不再另列（根目录与子文件夹各一例）', () => {
+    const scan = scanOf([['argv_plot.py', { registered: false }], ['tools/fig2.py'], ['other.py']])
+    const panels = [panel('argv_plot.pdf', undefined, { folder: '.' }), panel('tools/fig2.pdf', undefined, { folder: 'tools' })]
+    expect(pendingScripts(panels, scan)).toEqual(['other.py'])
+    const items = welcomeItems(panels, ALL, scan)
+    expect(items.filter((i) => i.kind === 'figure')).toHaveLength(2)
+    expect(pendingCount(items)).toBe(1)
+  })
+
+  it('图已有别的来源脚本、或不在同一文件夹：不合并，脚本仍是待生成', () => {
+    const scan = scanOf([['plot.py'], ['tools/fig2.py']])
+    const panels = [
+      panel('plot.pdf', 'other_script.py', { folder: '.' }), // 已有别的来源脚本
+      panel('fig2.pdf', undefined, { folder: '.' }), // 同名但不在 tools/
+    ]
+    expect(pendingScripts(panels, scan)).toEqual(['plot.py', 'tools/fig2.py'])
+  })
+})
+
 describe('欢迎状态的清单：已有的图 ∪ 尚未生成的脚本', () => {
   it('registered=true 但素材清单里没有它的图（没有输出）：仍算待生成；registered 取值不影响判据', () => {
     for (const registered of [true, false]) {

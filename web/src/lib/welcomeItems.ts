@@ -13,13 +13,27 @@
  */
 import type { PanelInfo, ProjectScan, ViewScope } from '@/lib/api'
 import { sourceScriptOf, visibleFigureCards } from '@/lib/figureGroup'
+import { stemOf } from '@/lib/panelStem'
 
 export type WelcomeItem = { kind: 'figure'; panel: PanelInfo } | { kind: 'script'; script: string }
 
 export const welcomeItemKey = (item: WelcomeItem): string =>
   item.kind === 'figure' ? `figure:${item.panel.id}` : `script:${item.script}`
 
-/** 尚未生成的绘图脚本：扫描认定是「画图」的、而素材清单里没有它的图（范围之外被藏起来的图也算有，不重复计一项） */
+const dirOf = (path: string): string => {
+  const i = path.replace(/\\/g, '/').lastIndexOf('/')
+  return i < 0 ? '.' : path.slice(0, i).replace(/\\/g, '/') || '.'
+}
+const folderKey = (folder: string | undefined): string => (!folder || folder === '.' ? '.' : folder.replace(/\\/g, '/'))
+
+/**
+ * 尚未生成的绘图脚本：扫描认定是「画图」的、而素材清单里没有它的图（范围之外被藏起来的图也算有，不重复计一项）。
+ *
+ * **界面上的去重（不写入来源关系）**：后端推断不出输出名的脚本（如输出名来自命令行参数）旁边，常已有它画出的同名图、
+ * 但那张图没有来源脚本——不去重就会把同一张图数两次（图一次、脚本一次）。规则：同一文件夹、去扩展名后同名、
+ * 且那张图没有来源脚本时，只算已有的图，脚本不再另列；图已有别的来源脚本、或不在同一文件夹时不合并。
+ * 这只影响这一屏的清单与计数，不改素材清单，也不记录「脚本 ↔ 图」的关系。（去扩展名用 `panelStem.stemOf`。）
+ */
 export function pendingScripts(panels: readonly PanelInfo[], scan: ProjectScan | null): string[] {
   if (!scan) return []
   const drawn = new Set<string>()
@@ -27,10 +41,14 @@ export function pendingScripts(panels: readonly PanelInfo[], scan: ProjectScan |
     const s = sourceScriptOf(p)
     if (s) drawn.add(s)
   }
+  // 没有来源脚本的图：「文件夹 / 去扩展名的名字」
+  const orphan = new Set<string>()
+  for (const p of panels) if (!sourceScriptOf(p)) orphan.add(`${folderKey(p.folder)}/${stemOf(p.id)}`)
   const seen = new Set<string>()
   const out: string[] = []
   for (const t of scan.targets ?? []) {
     if (t.role !== 'plot' || drawn.has(t.script) || seen.has(t.script)) continue
+    if (orphan.has(`${folderKey(dirOf(t.script))}/${stemOf(t.script)}`)) continue
     seen.add(t.script)
     out.push(t.script)
   }
