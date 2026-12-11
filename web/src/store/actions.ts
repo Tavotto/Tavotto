@@ -2305,7 +2305,11 @@ function upsertOverrides(
 export function writePaletteOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
+  removals: readonly { gid: string; prop: string }[] = [],
 ): void {
+  if (removals.length) {
+    panel.overrides = panel.overrides.filter((o) => !removals.some((r) => r.gid === o.gid && r.prop === o.prop))
+  }
   upsertOverrides(panel, patches)
 }
 

@@ -3746,6 +3746,11 @@ export interface ManifestElement {
    * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
    */
   palette_series?: boolean
+  /**
+   * 脚本给这组柱逐柱分了颜色时，每根柱（`<gid>.bar_<k>`，按 k）属于第几种颜色；`-1` = 空心柱，不上色。配色据此逐柱上色
+   * （产生者 `engine/seriesrole.bar_color_groups`，ADR 0210 修订 2026-12-11）。**缺席 = 整组同色**（旧后端同义）。
+   */
+  palette_groups?: number[]
 }
 
 export interface LegendStyleMismatch {
