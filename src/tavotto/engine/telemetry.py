@@ -313,7 +313,7 @@ EVENTS: dict[str, dict[str, dict]] = {
         "large": BOOL,
         "rounds": _int(datafigtelemetry.ROUNDS_MAX),
     },
-    # ---- CONSENT_VERSION 6（追加）：高级功能一次运行的结果（出处只有 `/api/pro/…/plan` 视图边界的 `protelemetry.recorded`；词表在 `engine/protelemetry.py`）----
+    # ---- CONSENT_VERSION 7：高级功能一次运行的结果（出处只有 `/api/pro/…/plan` 视图边界的 `app._pro_recorded`；词表与纯函数在 `engine/protelemetry.py`）----
     # 没授权（`not_licensed`）与被 4xx 拒绝的请求不是一次运行，不记。
     "pro_feature_result": {
         "feature": _enum(*protelemetry.FEATURES),

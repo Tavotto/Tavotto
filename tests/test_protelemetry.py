@@ -298,14 +298,12 @@ def test_every_pro_post_route_is_recorded_or_explicitly_exempt():
         )
         if is_pro:
             routes[fn.name] = any(
-                isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "recorded"
+                isinstance(d, ast.Call) and getattr(d.func, "id", "") == "_pro_recorded"
                 for d in fn.decorator_list
             )
     assert {"api_pro_quick_layout_plan", "api_pro_submission_check_plan"} <= set(routes)
     for name, recorded in routes.items():
-        assert recorded or name in exempt, (
-            f"{name}：要么挂 engine_protelemetry.recorded，要么写进豁免表"
-        )
+        assert recorded or name in exempt, f"{name}：要么挂 _pro_recorded，要么写进豁免表"
         assert not (recorded and name in exempt), name
     assert set(exempt) <= set(routes), "豁免表里有已不存在的路由"
 
@@ -702,8 +700,8 @@ def test_a_recorder_that_explodes_never_changes_the_response(api, sent, monkeypa
     for target in (
         (telemetry, "capture"),
         (pt, "properties"),
-        (pt, "_verdict"),
-        (pt, "_shape_from_request"),
+        (pt, "verdict"),
+        (pt, "event_properties"),
     ):
         with monkeypatch.context() as mp:
             mp.setattr(*target, boom)
@@ -728,7 +726,7 @@ def test_the_decorator_keeps_the_view_name_and_http_exceptions_are_not_runs(api,
     assert m.api_pro_quick_layout_plan.__name__ == "api_pro_quick_layout_plan"
     from werkzeug.exceptions import BadRequest
 
-    @pt.recorded("quick_layout")
+    @m._pro_recorded("quick_layout")
     def view():
         raise BadRequest()
 

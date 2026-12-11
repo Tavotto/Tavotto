@@ -15168,8 +15168,100 @@ def api_engine_specfix():
     return jsonify(out)
 
 
+# --- 高级功能运行结果的匿名统计（`pro_feature_result`，CONSENT_VERSION 7）：Flask 与发送在这里，词表与纯函数在 `engine/protelemetry.py` ---
+def _pro_run() -> "engine_protelemetry.Run | None":
+    return getattr(g, "pro_run", None) if has_request_context() else None
+
+
+def _pro_note(*, feature: str, figures: int) -> None:
+    """路由知道「实际走哪条路 / 排几张图」之后补记一次。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.feature, run.figures = feature, figures
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_note_error(exc: BaseException) -> None:
+    """路由抓到引擎的方案异常时交一下它的文字，只供 `protelemetry.unmet_flags` 对着闭表读。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.error_text = str(exc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_emit(run: "engine_protelemetry.Run | None", outcome: str, reason: str) -> None:
+    if run is None or not engine_telemetry.enabled():  # 没同意连属性都不算
+        return
+    try:
+        project = require_project()
+    except Exception:  # noqa: BLE001 - 认不出是哪个项目：宁可不记
+        return
+    if engine_onboardingstage.is_stage_path(str(project)):
+        return
+    engine_telemetry.capture(
+        engine_protelemetry.EVENT,
+        engine_protelemetry.event_properties(
+            run,
+            outcome,
+            reason,
+            request.get_json(force=True, silent=True),
+            time.monotonic(),
+        ),
+    )
+
+
+def _pro_recorded(kind: str):
+    """装饰 `/api/pro/…/plan` 视图：返回后按响应记一条结果（只读 `ok` / `code`）；抛出（非 HTTPException）记 `failed` / `other` 后原样再抛。
+    不算一次运行：`not_licensed`、被 4xx 拒绝、`HTTPException`。记录出任何错一律吞掉，响应不变。"""
+
+    def decorate(view):
+        @functools.wraps(view)
+        def wrapper(*args, **kwargs):
+            run = None
+            try:
+                run = engine_protelemetry.Run(kind, time.monotonic())
+                g.pro_run = run
+            except Exception:  # noqa: BLE001
+                run = None
+            try:
+                rv = view(*args, **kwargs)
+            except Exception as exc:
+                if not isinstance(exc, HTTPException):
+                    try:
+                        _pro_emit(run, "failed", "other")
+                    except Exception:  # noqa: BLE001
+                        LOG.debug("pro_feature_result (exception) failed", exc_info=True)
+                raise
+            try:
+                resp, status = (
+                    (rv[0], rv[1]) if isinstance(rv, tuple) and len(rv) >= 2 else (rv, None)
+                )
+                code = getattr(resp, "status_code", 200)
+                if isinstance(code, int) and code >= 400:
+                    status = code
+                get_json = getattr(resp, "get_json", None)
+                v = (
+                    engine_protelemetry.verdict(status, get_json(silent=True))
+                    if run is not None and callable(get_json)
+                    else None
+                )
+                if v is not None:
+                    _pro_emit(run, v[0], v[1])
+            except Exception:  # noqa: BLE001 - 统计绝不影响运行的结果
+                LOG.debug("pro_feature_result failed", exc_info=True)
+            return rv
+
+        return wrapper
+
+    return decorate
+
+
 @app.post("/api/pro/quick-layout/plan")
-@engine_protelemetry.recorded("quick_layout", lambda: require_project())
+@_pro_recorded("quick_layout")
 def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
@@ -15283,7 +15375,7 @@ def api_pro_quick_layout_plan():
         return retired
 
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
-    engine_protelemetry.note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
+    _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
         figures=len(panels),
     )
@@ -15324,7 +15416,7 @@ def api_pro_quick_layout_plan():
         for st in states:
             _require_route_unchanged(st["id"])
     except engine_quicklayout.QuickLayoutError as exc:
-        engine_protelemetry.note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
+        _pro_note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
         return jsonify(
@@ -15438,7 +15530,7 @@ def api_pro_submission_check_report():
 
 
 @app.post("/api/pro/submission-check/plan")
-@engine_protelemetry.recorded("submission_check", lambda: require_project())
+@_pro_recorded("submission_check")
 def api_pro_submission_check_plan():
     """投稿核对（ADR 0216，高级功能 `submission-pack`）。**只算不写**，照一键排版：
 

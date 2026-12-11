@@ -1,6 +1,6 @@
 """高级功能运行结果的一条匿名统计 `pro_feature_result`（CONSENT_VERSION 7）：词表、属性与路由装饰器。
 
-出处只有一个：`/api/pro/` 下「算方案」那几条路由的**视图边界**（`recorded` 装饰器）——一次运行走到终点（成功，或带稳定码失败）发一条。
+出处只有一个：`/api/pro/` 下「算方案」那几条路由的**视图边界**（`app.py` 里的 `_pro_recorded` 装饰器，Flask 与发送都在那里；本模块只有纯函数与词表）——一次运行走到终点（成功，或带稳定码失败）发一条。
 装饰器只读响应里的 `ok` 与 `code` 两个字段，不碰 `error` / `refs` / 方案内容；不在 return 语句上逐个埋点，
 所以路由以后多出新的出口（如 #2771 在面板循环里加的那条 `render_failed`）也自动覆盖，且与改这些 return 的 PR 没有文本冲突。
 
@@ -14,16 +14,10 @@
 * `unmet_*`：只在一键排版 `not_converged` 时，哪几类指标没达标（布尔）。
 
 **绝不包含**：文件名、路径、图内文字、数据、会话 / 面板 id、报错原文、包名。
-本模块**不在顶层 import `telemetry`**（`telemetry.py` 从这里取词表拼 `EVENTS`，反过来会成环）：发送时才惰性 import。
+本模块**不 import `telemetry` / Flask / 任何会引到它们的模块**（`telemetry.py` 从这里取词表拼 `EVENTS`，反过来会成环）：发送由 `app.py` 做。
 """
 
 from __future__ import annotations
-
-import functools
-import logging
-import time
-
-LOG = logging.getLogger(__name__)
 
 EVENT = "pro_feature_result"
 
@@ -133,54 +127,22 @@ def properties(
     }
 
 
-# --------------------------------------------------------------------------- 路由装饰器
-class _Run:
-    """一次运行的内存记录（只活在这次请求里，不出内存）。"""
+# --------------------------------------------------------------------------- 一次运行的内存记录与纯函数
+class Run:
+    """一次运行的内存记录（只活在这次请求里，不出内存）。路由层（`app.py`）负责创建、补记与发送；本模块只有纯函数，不碰 Flask、不 import `telemetry`。"""
 
     __slots__ = ("kind", "t0", "feature", "figures", "error_text")
 
-    def __init__(self, kind: str) -> None:
+    def __init__(self, kind: str, t0: float) -> None:
         self.kind = kind
-        self.t0 = time.monotonic()
+        self.t0 = t0
         self.feature: str | None = None
         self.figures: int | None = None
         self.error_text: str | None = None
 
 
-def _current() -> "_Run | None":
-    try:
-        from flask import g, has_request_context
-
-        return getattr(g, "pro_run", None) if has_request_context() else None
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def note(*, feature: str, figures: int) -> None:
-    """路由在知道「实际走哪条路 / 排几张图」之后补记一次（如一键排版：有的图是 native 只当固定盒子，不算排的图）。不抛。"""
-    try:
-        run = _current()
-        if run is not None:
-            run.feature, run.figures = feature, figures
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def note_error(exc: BaseException) -> None:
-    """路由抓到引擎的方案异常时交一下它的文字，只供 `unmet_flags` 对着闭表读（`not_converged` 的指标清单）。不抛。"""
-    try:
-        run = _current()
-        if run is not None:
-            run.error_text = str(exc)
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def _shape_from_request(kind: str) -> tuple[str, int]:
+def shape_from_body(kind: str, body) -> tuple[str, int]:
     """路由没补记时，从请求体估 (feature, figures)：一键排版 1 张 = 图内、否则多图；投稿核对 = 各画布的面板数之和。"""
-    from flask import request
-
-    body = request.get_json(force=True, silent=True)
     body = body if isinstance(body, dict) else {}
     if kind == "submission_check":
         total = 0
@@ -192,16 +154,10 @@ def _shape_from_request(kind: str) -> tuple[str, int]:
     return ("quick_layout_figure" if len(panels) == 1 else "quick_layout_multi"), len(panels)
 
 
-def _verdict(rv) -> tuple[str, str] | None:
-    """视图返回值 → (outcome, reason)；不算一次运行 = None。只读 `ok` / `code`。"""
-    resp, status = (rv[0], rv[1]) if isinstance(rv, tuple) and len(rv) >= 2 else (rv, None)
+def verdict(status, data) -> tuple[str, str] | None:
+    """响应的 (HTTP 状态, JSON 体) → (outcome, reason)；不算一次运行 = None。只读 `ok` / `code`。"""
     if isinstance(status, int) and status >= 400:
         return None
-    code = getattr(resp, "status_code", 200)
-    if isinstance(code, int) and code >= 400:
-        return None
-    get_json = getattr(resp, "get_json", None)
-    data = get_json(silent=True) if callable(get_json) else None
     if not isinstance(data, dict):
         return None
     if data.get("ok") is True:
@@ -214,67 +170,16 @@ def _verdict(rv) -> tuple[str, str] | None:
     return None
 
 
-def _emit(run: "_Run | None", outcome: str, reason: str, project_of) -> None:
-    from . import onboardingstage, telemetry
-
-    if run is None or not telemetry.enabled():  # 没同意连属性都不算
-        return
-    try:
-        project = project_of() if project_of is not None else None
-    except Exception:  # noqa: BLE001 - 认不出是哪个项目：宁可不记
-        return
-    if project is not None and onboardingstage.is_stage_path(str(project)):
-        return
+def event_properties(run: Run, outcome: str, reason: str, body, now: float) -> dict:
+    """一次运行 + 结局 → 事件属性（`now` = 此刻的单调时钟读数）。"""
     feature, figures = run.feature, run.figures
     if feature is None or figures is None:
-        feature, figures = _shape_from_request(run.kind)
-    telemetry.capture(
-        EVENT,
-        properties(
-            feature=feature,
-            outcome=outcome,
-            reason=reason,
-            figures=figures,
-            seconds=time.monotonic() - run.t0,
-            error_text=run.error_text,
-        ),
+        feature, figures = shape_from_body(run.kind, body)
+    return properties(
+        feature=feature,
+        outcome=outcome,
+        reason=reason,
+        figures=figures,
+        seconds=now - run.t0,
+        error_text=run.error_text,
     )
-
-
-def recorded(kind: str, project_of=None):
-    """装饰 `/api/pro/…/plan` 视图：返回后按响应记一条结果；抛出（非 HTTPException）记 `failed` / `other` 后原样再抛。
-    `kind` = `quick_layout` / `submission_check`；`project_of` 给出此刻的项目路径（用来排除引导舞台副本）。"""
-
-    def decorate(view):
-        @functools.wraps(view)
-        def wrapper(*args, **kwargs):
-            run = None
-            try:
-                from flask import g
-
-                run = _Run(kind)
-                g.pro_run = run
-            except Exception:  # noqa: BLE001
-                run = None
-            try:
-                rv = view(*args, **kwargs)
-            except Exception as exc:
-                try:
-                    from werkzeug.exceptions import HTTPException
-
-                    if not isinstance(exc, HTTPException):
-                        _emit(run, "failed", "other", project_of)
-                except Exception:  # noqa: BLE001
-                    LOG.debug("pro_feature_result (exception) failed", exc_info=True)
-                raise
-            try:
-                verdict = _verdict(rv) if run is not None else None
-                if verdict is not None:
-                    _emit(run, verdict[0], verdict[1], project_of)
-            except Exception:  # noqa: BLE001 - 统计绝不影响运行的结果
-                LOG.debug("pro_feature_result failed", exc_info=True)
-            return rv
-
-        return wrapper
-
-    return decorate

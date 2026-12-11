@@ -92,10 +92,10 @@ order: 270
   闭集外一律 `other`。**与诊断包那份内存记录（`datafigfeedback`，开关 `ai.data_figure.feedback` 缺省关）互相独立**：事件只受遥测同意与
   `TAVOTTO_NO_TELEMETRY` 管，C 的「每表第一次」用 `datafigsettle` 自己的有界内存表，不读那份记录的 `nothing_counted`——开关关着事件照发、诊断包照样没有那一节。
   加稳定码要同步 `datafigtelemetry.REASONS` 与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
-- **`pro_feature_result`（CONSENT_VERSION 7，2026-12-11）出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`engine/protelemetry.recorded` 装饰器
+- **`pro_feature_result`（CONSENT_VERSION 7，2026-12-11）出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`app._pro_recorded` 装饰器（Flask 与发送在 app.py，`engine/protelemetry.py` 只有词表与纯函数、不 import `telemetry`）
   （`app.api_pro_quick_layout_plan` / `api_pro_submission_check_plan`），**不在各个 return 上逐个埋点**：装饰器只读响应的 `ok` 与 `code`，
   所以路由以后多出的出口自动覆盖。**不算一次运行、不记**：`not_licensed`（路由门与引擎抛的都一样）、被 4xx 拒绝的请求、`HTTPException`；未捕获异常记
-  `failed` / `other` 后原样再抛。路由里只有两处一行补记（`note`：实际排几张图 / 走哪条路；`note_error`：只供闭表读 `not_converged` 的指标清单）。
+  `failed` / `other` 后原样再抛。路由里只有两处一行补记（`_pro_note`：实际排几张图 / 走哪条路；`_pro_note_error`：只供闭表读 `not_converged` 的指标清单）。
   先问 `telemetry.enabled()` 再判引导舞台副本（与 `datafigsettle` 同一做法），没同意连属性都不算；记录出任何错一律吞掉，响应不变。词表在
   `engine/protelemetry.py`，`tests/test_protelemetry.py` 用 AST 对着 `QuickLayoutError` / `SubmissionCheckError` 稳定码、求解器回的码、路由字面量与指标字面量对拍；
   `/api/pro/` 下的每条 POST 路由要么挂了装饰器、要么在测试里的豁免表里写明理由。**异常文字当不可信**：只在码是 `not_converged` 时才读，按闭表折成布尔。
