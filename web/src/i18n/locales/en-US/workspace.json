@@ -965,11 +965,11 @@
     "welcomeNote_other": "Add them to the canvas to arrange and edit. {{count}} figures not yet generated will be drawn in the background.",
     "welcomeNoteReady": "Add them to the canvas to arrange and edit.",
     "welcomeNoteSingle": "Open it to start editing.",
-    "welcomeAddAll": "Add All to Canvas",
+    "welcomeAddAll": "Add all to canvas",
     "welcomeOpen": "Open",
-    "welcomeChoose": "Choose Figures…",
-    "welcomeChooseTitle": "Choose Figures to Add",
-    "welcomeAddChosen": "Add Selected",
+    "welcomeChoose": "Choose figures…",
+    "welcomeChooseTitle": "Choose figures to add",
+    "welcomeAddChosen": "Add selected",
     "welcomeMore_one": "and {{count}} more",
     "welcomeMore_other": "and {{count}} more",
     "pendingFigure": "Not yet generated",
@@ -983,8 +983,8 @@
     "batchPartialAttention_one": "{{done}} added; {{failed}} could not be generated; {{count}} needs attention",
     "batchPartialAttention_other": "{{done}} added; {{failed}} could not be generated; {{count}} need attention",
     "batchView": "View",
-    "batchHistory_one": "Add {{count}} Figure",
-    "batchHistory_other": "Add {{count}} Figures"
+    "batchHistory_one": "Add {{count}} figure",
+    "batchHistory_other": "Add {{count}} figures"
   },
   "stylePanel": {
     "noManifest": "This figure has no readable elements yet.",

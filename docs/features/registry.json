@@ -476,7 +476,7 @@
       "platform": "both",
       "summary": {
         "zh-CN": "首次打开：空画布中央列出此文件夹的全部图，「全部添加到画布」一步加入，尚未生成的在后台逐张生成并放进同一张画布；只有 1 张图时主按钮是「打开」直接进单图编辑",
-        "en-US": "First open: the empty canvas lists every figure in the folder; “Add All to Canvas” adds them in one step and draws the not-yet-generated ones in the background into the same canvas; a folder with a single figure shows “Open” and goes straight to single-figure editing"
+        "en-US": "First open: the empty canvas lists every figure in the folder; “Add all to canvas” adds them in one step and draws the not-yet-generated ones in the background into the same canvas; a folder with a single figure shows “Open” and goes straight to single-figure editing"
       },
       "entry": "打开含绘图脚本或图的文件夹 → 空画布中央的欢迎状态",
       "e2e": [
