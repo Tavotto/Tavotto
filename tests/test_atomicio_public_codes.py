@@ -17,6 +17,7 @@ import errno
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,7 @@ def test_retry_gives_up_on_a_stage_that_is_not_replace(tmp_path, monkeypatch):
     assert caught.value.code == "write_failed" and sleeps == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 没有目录 fsync，这一步不存在")
 def test_dir_fsync_failure_stays_dir_fsync_failed(tmp_path, monkeypatch):
     target = tmp_path / "doc.json"
     real_fsync = os.fsync
