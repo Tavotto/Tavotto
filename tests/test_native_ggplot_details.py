@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 import pymupdf
 import pytest
 
-from support.foundation_app import sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
 from tavotto.engine import interference, layoutannotate
 from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
@@ -65,7 +65,9 @@ def test_data_label_style_and_text_cold_mixed_export(tmp_path, program):
     (project / "mpl_response.py").write_text(MPL_SCRIPT, encoding="utf-8")
     with sidecar_app(project, tmp_path / "hot") as app:
         figure = _run_ggplot(app, script.name, _rscript_with_capture_packages())
-        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        registry = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [item for item in registry["descriptors"] if item["stem"] == "Signal"]
         mpl_asset = mpl["asset_id"]
         mpl_original = _render(app, mpl_asset, [])
@@ -318,7 +320,9 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         encoding="utf-8",
     )
     route = "/api/layouts/Bars"
-    subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", script.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     fingerprint = (project / "built-data.txt").read_bytes()
 
     def check_and_write(app, asset, before, color):
@@ -337,7 +341,12 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
             assert _bar_groups(hot)[peer] == all_groups[peer]
         assert _render(app, asset, [])["svg"] == before["svg"]
         _write_native_figure_style(app, script, route, asset, hot, patches)
-        subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+        subprocess.run(
+            [rscript, "--vanilla", script.name],
+            check=True,
+            cwd=project,
+            timeout=COLD_START_TIMEOUT_S,
+        )
         assert (project / "built-data.txt").read_bytes() == fingerprint
         written = (project / "standalone.svg").read_text(encoding="utf-8")
         for pigment in [NEW, OLD]:
@@ -386,7 +395,12 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
     rscript = _rscript_with_capture_packages()
 
     def standalone():
-        subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+        subprocess.run(
+            [rscript, "--vanilla", script.name],
+            check=True,
+            cwd=project,
+            timeout=COLD_START_TIMEOUT_S,
+        )
         return (project / "built-data.txt").read_bytes()
 
     fingerprint = standalone()
@@ -588,7 +602,9 @@ writeLines(rlang::hash(list(d, built$data[[1]][c("x", "y", "xmin", "xmax", "ymin
 """,
         encoding="utf-8",
     )
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     before_data = (project / "data.txt").read_bytes()
     route = "/api/layouts/Binned_palette"
     packed = json.loads(PALETTE_CATALOG_PATH.read_text())["palettes"]["plasma"]
@@ -636,7 +652,9 @@ writeLines(rlang::hash(list(d, built$data[[1]][c("x", "y", "xmin", "xmax", "ymin
         assert _render(app, asset, [])["svg"] == initial["svg"]
         _write_native_figure_style(app, source, route, asset, hot, patch)
 
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     assert (project / "data.txt").read_bytes() == before_data
     fresh = (project / "standalone.svg").read_text()
     assert colors(fresh) == colors(hot["svg"])
@@ -673,7 +691,9 @@ grDevices::dev.off()
 writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
 """
     source.write_text(original, encoding="utf-8")
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     original_data = (project / "data.txt").read_bytes()
     route = "/api/layouts/Intervals"
     gid = "layer.1.panel.2.errorbar" + (".group.2" if mapping == "category" else "")
@@ -700,7 +720,12 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
         assert not hot["warnings"]
         assert _render(app, fig, [])["svg"] == before["svg"]
         _write_native_figure_style(app, source, route, fig, hot, patches)
-        subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+        subprocess.run(
+            [rscript, "--vanilla", source.name],
+            check=True,
+            cwd=project,
+            timeout=COLD_START_TIMEOUT_S,
+        )
         assert (project / "data.txt").read_bytes() == original_data
         reference = (project / "reference.svg").read_text()
         for tag in ("line", "polyline"):
@@ -879,7 +904,9 @@ grDevices::dev.off()
         _write_native_figure_style(
             app, source, "/api/layouts/Binned_bounds", asset, narrow, patches
         )
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     reference = (project / "reference.svg").read_text(encoding="utf-8")
     assert _tile_paint(reference) == _tile_paint(narrow["svg"])
     assert _end_tips(reference)[-2:] == [minimum, maximum]
@@ -937,7 +964,9 @@ grDevices::dev.off()
 writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
 """
     source.write_text(original, encoding="utf-8")
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     original_data = (project / "data.txt").read_bytes()
     route = "/api/layouts/Intervals"
     gid = "layer.1.panel.2.errorbar" + (".group.2" if mapping == "category" else "")
@@ -982,7 +1011,12 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
             assert len(centers(baseline["svg"])) >= 12
             assert centers(hot["svg"]) == centers(baseline["svg"])
         _write_native_figure_style(app, source, route, fig, hot, patches)
-        subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+        subprocess.run(
+            [rscript, "--vanilla", source.name],
+            check=True,
+            cwd=project,
+            timeout=COLD_START_TIMEOUT_S,
+        )
         assert (project / "data.txt").read_bytes() == original_data
         raw_source_svg = (project / "reference.svg").read_text(encoding="utf-8")
         for pigment in ("#534981", "#AC365B"):
@@ -1104,7 +1138,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
         assert _render(app, fig, [])["svg"] == before["svg"]
         assert _render(app, fig, [edit])["svg"] == modified["svg"]
 
-        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        assets = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
         neighbor = _render(app, mpl, [])
         mpl_w, mpl_h = neighbor["manifest"]["size_mm"]
@@ -1312,7 +1348,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         if kind == "steps":
             return
 
-        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        assets = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
         neighbor = _render(app, mpl, [])
         mpl_w, mpl_h = neighbor["manifest"]["size_mm"]
@@ -1538,7 +1576,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
         assert _render(app, asset, [edit])["svg"] == placed["svg"]
 
         w, h = placed["manifest"]["size_mm"]
-        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        registry = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [
             entry["asset_id"] for entry in registry["descriptors"] if entry["stem"] == "Signal"
         ]
@@ -1854,7 +1894,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
         assert _render(app, asset, [])["svg"] == first["svg"]
         assert _render(app, asset, [edit])["svg"] == next_render["svg"]
         w, h = next_render["manifest"]["size_mm"]
-        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        registry = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [
             entry["asset_id"] for entry in registry["descriptors"] if entry["stem"] == "Signal"
         ]
@@ -1937,7 +1979,12 @@ grDevices::dev.off()
         encoding="utf-8",
     )
     rscript = _rscript_with_capture_packages()
-    subprocess.run([rscript, "--vanilla", str(reference)], cwd=project, check=True, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", str(reference)],
+        cwd=project,
+        check=True,
+        timeout=COLD_START_TIMEOUT_S,
+    )
     expected = ElementTree.parse(project / "reference.svg").getroot()
     ns = "{http://www.w3.org/2000/svg}"
     labels = {"2.5", "6.5", "12.5"}
@@ -2051,7 +2098,10 @@ grDevices::dev.off()
         encoding="utf-8",
     )
     subprocess.run(
-        [rscript, "--vanilla", str(reference_script)], cwd=project, timeout=45, check=True
+        [rscript, "--vanilla", str(reference_script)],
+        cwd=project,
+        timeout=COLD_START_TIMEOUT_S,
+        check=True,
     )
     ref = expected.read_text(encoding="utf-8")
     ns = "{http://www.w3.org/2000/svg}"
@@ -3131,7 +3181,9 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "statistics.txt")
         encoding="utf-8",
     )
     rscript = _rscript_with_capture_packages()
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     statistics = project / "statistics.txt"
     before = statistics.read_bytes()
     base = "layer.1.panel.2.box.2."
@@ -3195,7 +3247,9 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "statistics.txt")
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert _render(app, asset, patches)["svg"] == edited["svg"]
         _write_native_figure_style(app, source, "/api/layouts/Boxes", asset, edited, patches)
-    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", source.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     assert statistics.read_bytes() == before
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
@@ -3656,7 +3710,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
         encoding="utf-8",
     )
     rscript = _rscript_with_capture_packages()
-    subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", script.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     estimated = project / "estimated.txt"
     original_estimate = estimated.read_bytes()
     gid = "layer.1.panel.2.ribbon" + (".group.2" if mapped else "")
@@ -3717,7 +3773,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
             assert [new_x[0] - x for x in new_x] == pytest.approx(relative, abs=0.0004)
         assert _render(app, asset, [])["svg"] == original["svg"]
         _write_native_figure_style(app, script, "/api/layouts/Density", asset, edited, patch)
-    subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+    subprocess.run(
+        [rscript, "--vanilla", script.name], check=True, cwd=project, timeout=COLD_START_TIMEOUT_S
+    )
     assert estimated.read_bytes() == original_estimate
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, script.name, rscript)

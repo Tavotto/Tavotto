@@ -8,7 +8,7 @@ import pikepdf
 import pytest
 from PIL import Image
 
-from support.foundation_app import sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
 from test_core_v02_release_candidate import (
     _canvas_export_request,
     _export_files,
@@ -135,7 +135,9 @@ def test_hatching_mixed_r_mpl_svg_pdf_png(tmp_path, single):
     (project / "mpl.py").write_text(MPL_PLOT, encoding="utf-8")
     with sidecar_app(project, tmp_path / "hot") as app:
         r = _run_ggplot(app, "bars.R", _rscript_with_capture_packages())
-        result = app.call("/api/registry/probe", {"script": "mpl.py"}, timeout=120)[1]
+        result = app.call(
+            "/api/registry/probe", {"script": "mpl.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [item["asset_id"] for item in result["descriptors"] if item["stem"] == "Bars"]
         baseline = _render(app, r, [])
         elements = baseline["manifest"]["elements"]
