@@ -477,6 +477,11 @@ const Row = ({ k, v, attr }: { k: string; v: ReactNode; attr?: string }) => (
 
 /* ------------------------------------------------------------------ 扫描（还没有会话） */
 
+/** 选中的那一行滚进它所在的列表（只动列表自己的滚动，不拖页面）；推荐项在第十行也一打开就看得见 */
+function scrollPickedIntoView(el: HTMLElement | null): void {
+  el?.scrollIntoView?.({ block: 'nearest' })
+}
+
 function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKind; key: string; values: Record<string, unknown> } }) {
   useTranslation('workspace')
   const plots = (scan.targets ?? []).filter((x) => x.role !== 'auxiliary')
@@ -503,7 +508,7 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
   const details = (
     <>
       {/* 标题说几个就列几个：全部渲染，多了在这块区域里滚动（不再只截前 6 个） */}
-      <div data-scan-targets className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
+      <div data-scan-targets data-scan-details-list className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
         {plots.map((x) => (
           <Row key={x.script} k={roleLabel(x.role)} v={<MiddleEllipsis text={x.script} kind="path" className="font-mono" />} attr={`target:${x.script}`} />
         ))}
@@ -550,6 +555,7 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
                 <label
                   key={x.script}
                   data-scan-target={x.script}
+                  ref={pick === x.script ? scrollPickedIntoView : undefined}
                   className={cn(
                     'flex items-center gap-2.5 rounded-md px-3 py-2',
                     pick === x.script ? 'bg-selected' : 'hover:bg-surface-hover',
