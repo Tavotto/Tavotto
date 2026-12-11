@@ -1,0 +1,117 @@
+/**
+ * 加图自动缩放从入口一侧钉住（2026-12-11）：150 × 100 默认画布上连加四张 130–190 mm 宽的图，
+ * 终局互不重叠、都在页内；整个过程每一步都是一条历史，撤销一步还原（含被重排的图）。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PanelInfo } from '@/lib/api'
+import { emptyProject, type PanelObject } from '@/types/document'
+import { useAssetStore } from './assetStore'
+import { useDocumentStore } from './documentStore'
+import { useUiStore } from './uiStore'
+import { useViewportStore } from './viewportStore'
+import { addFigureToCanvasAt, addFigureToLayout, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
+
+globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+
+const info = (id: string, w: number, h: number): PanelInfo => ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: w, native_h_mm: h, mtime: 1 })
+type Box = { x: number; y: number; w: number; h: number }
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w - 1e-6 && a.x + a.w > b.x + 1e-6 && a.y < b.y + b.h - 1e-6 && a.y + a.h > b.y + 1e-6
+const s = () => useDocumentStore.getState()
+const panels = () => s().doc.objects.filter((o): o is PanelObject => o.type === 'panel')
+let stop: () => void = () => {}
+
+beforeEach(async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('prefers-reduced-motion'), media: q, addEventListener() {}, removeEventListener() {} }))
+  useWorkspaceStore.getState().clear()
+  await s().switchDocument(emptyProject(), 'd_autofit')
+  const assets = [info('f1.pdf', 130, 90), info('f2.pdf', 150, 100), info('f3.pdf', 190, 120), info('f4.pdf', 170, 110), info('small.pdf', 30, 20)]
+  useAssetStore.setState({ panels: assets, byId: Object.fromEntries(assets.map((a) => [a.id, a])) })
+  useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, fitted: false })
+  stop = startWorkspaceModeSync()
+})
+afterEach(() => {
+  stop()
+  useWorkspaceStore.getState().clear()
+  vi.unstubAllGlobals()
+})
+
+const assertTidy = () => {
+  const ps = panels()
+  const page = s().doc.page
+  for (const p of ps) {
+    expect(p.x).toBeGreaterThanOrEqual(-1e-6)
+    expect(p.y).toBeGreaterThanOrEqual(-1e-6)
+    expect(p.x + p.w).toBeLessThanOrEqual(page.w + 1e-6)
+    expect(p.y + p.h).toBeLessThanOrEqual(page.h + 1e-6)
+  }
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(overlaps(ps[i], ps[j]), `${ps[i].fileId} × ${ps[j].fileId}`).toBe(false)
+}
+
+describe('连加四张大图', () => {
+  it('每一步之后都互不重叠、都在页内；页面尺寸不变', () => {
+    for (const id of ['f1.pdf', 'f2.pdf', 'f3.pdf', 'f4.pdf']) {
+      addFigureToLayout(id)
+      assertTidy()
+    }
+    expect(panels()).toHaveLength(4)
+    expect(s().doc.page).toMatchObject({ w: 150, h: 100 })
+  })
+
+  it('重排与加入是同一条历史：撤销一步，新图消失、被重排的图回到原位原尺寸', () => {
+    addFigureToLayout('f1.pdf')
+    addFigureToLayout('f2.pdf')
+    const before = JSON.stringify(panels())
+    const past = s().past.length
+    addFigureToLayout('f3.pdf')
+    expect(s().past.length).toBe(past + 1)
+    s().undo()
+    expect(JSON.stringify(panels())).toBe(before)
+  })
+
+  it('被缩小不是悄悄的：说出缩放比例（复用既有的「缩放 x% → y%」）', () => {
+    addFigureToLayout('f1.pdf')
+    addFigureToLayout('f2.pdf')
+    // 第二张进来把单图切成多图排版：主句是「已进入多图排版」，缩放说明在它下面一行（单槽位胶囊）
+    const ui = useUiStore.getState()
+    expect(ui.status).toMatchObject({ key: 'fastEdit.enteredLayout' })
+    expect(ui.statusSubline).toMatchObject({ key: 'contextBar.layoutScale' })
+    // 已经是多图排版时：缩放说明就是主句
+    addFigureToLayout('f3.pdf')
+    expect(useUiStore.getState().status).toMatchObject({ key: 'contextBar.layoutScale' })
+  })
+
+  it('锁定的图不被重排：新图只缩进空区或保持老行为，锁定图一个字节不动', () => {
+    addFigureToLayout('f1.pdf')
+    s().commit({ kind: 'test' } as never, (d) => {
+      ;(d.objects[0] as PanelObject).locked = true
+    })
+    const locked = JSON.stringify(panels()[0])
+    addFigureToLayout('f2.pdf')
+    expect(JSON.stringify(panels().find((p) => p.fileId === 'f1.pdf'))).toBe(locked)
+  })
+
+  it('已能放下的小图不缩', () => {
+    addFigureToLayout('small.pdf')
+    const p = panels()[0]
+    expect([p.w, p.h]).toEqual([30, 20])
+  })
+})
+
+describe('拖放', () => {
+  it('落点处没东西：落在落点、原尺寸；有东西压住才缩；从不重排', () => {
+    addFigureToLayout('f1.pdf')
+    const first = JSON.stringify(panels()[0])
+    addFigureToCanvasAt('small.pdf', { x: 120, y: 15 })
+    const p = panels().find((x) => x.fileId === 'small.pdf')!
+    expect(p.x + p.w / 2).toBeCloseTo(120, 0)
+    expect(JSON.stringify(panels()[0])).toBe(first)
+  })
+
+  it('落点压住已有图：新图缩小避开，已有图不动', () => {
+    addFigureToLayout('small.pdf')
+    const a = panels()[0]
+    const before = JSON.stringify(a)
+    addFigureToCanvasAt('f4.pdf', { x: a.x + a.w / 2 + 5, y: a.y + a.h / 2 })
+    expect(JSON.stringify(panels().find((x) => x.id === a.id))).toBe(before)
+  })
+})

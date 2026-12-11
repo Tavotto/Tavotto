@@ -1,0 +1,3 @@
+## Figures you add no longer land on top of each other
+
+When a figure does not fit in the free space of the canvas, Tavotto now shrinks the new one into the best free area, keeping its proportions. If there is no useful free area left, it re-arranges the figures on the canvas into a simple grid that fits the page. Both happen as a single undo step, and the status bar says how much the figure was scaled. Figures that are locked, grouped, cropped or placed inside another figure, or a canvas with annotations on it, are never re-arranged. Dropping a figure at a point keeps that point, and shrinks only the new figure if it would cover something.

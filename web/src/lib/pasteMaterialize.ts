@@ -1,6 +1,5 @@
 import { remapGroupPath, setGroupPath } from '@/lib/groupTree'
-import { visualBounds } from '@/lib/geometry'
-import { placePanelInPage } from '@/lib/panelPlacement'
+import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import { msg, type UiMessage } from '@/i18n'
 import { newId } from '@/lib/id'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
@@ -119,6 +118,7 @@ export function materializePaste(
   const idMap = new Map<string, string>()
   const groupMap = new Map<string, string>()
   const clones: CanvasObject[] = []
+  let plan: AutoFitPlan | null = null
   let skipped = 0
 
   // 负载可能出自升级前的标签页 / 版本（面板没有 `figureFrame` 记号）：与读档同一道迁移（ADR 0098
@@ -164,14 +164,9 @@ export function materializePaste(
       }
     }
     if (placeAsNew && copy.type === 'panel') {
-      const box = placePanelInPage(
-        copy.w,
-        copy.h,
-        doc.page,
-        placeAsNew.at,
-        doc.objects.filter((o) => !o.hidden).map(visualBounds),
-      )
-      Object.assign(copy, box)
+      // 与「＋」同一套摆放 / 自动缩放（`planFigureAdd`）：不压已有的图，必要时缩新图、或把画布上的图重排（同一条历史）
+      plan = planFigureAdd({ nativeW: copy.w, nativeH: copy.h, page: doc.page, objects: doc.objects, at: placeAsNew.at })
+      Object.assign(copy, plan.box)
       setGroupPath(copy, [])
       delete copy.hidden
     } else if (sameDoc) {
@@ -200,7 +195,9 @@ export function materializePaste(
     }))
 
   const added = placeAsNew ? (clones[0] as PanelObject) : null
+  const statusBefore = useUiStore.getState().status
   commit(added ? hist('addPanel', { name: added.name ?? added.fileId }) : hist('pasteObjects', { count: clones.length }), (d) => {
+    if (plan) applyMoves(d.objects, plan.moves)
     d.objects.push(...clones)
     if (carriedGroups.length) {
       d.layoutGroups = [...(d.layoutGroups ?? []), ...carriedGroups]
@@ -210,7 +207,10 @@ export function materializePaste(
   // 编辑态不退的话属性页仍指着图内元素，看不到刚粘出来的标注
   if (useUiStore.getState().elementPanelId) useUiStore.getState().setElementPanel(null)
   useSelectionStore.getState().set(clones.map((o) => o.id))
-  if (added) return added // 说话的是调用方（复用「已加入」）
+  if (added) {
+    if (plan) announceAutoFit(plan, added.id, statusBefore)
+    return added // 没缩放时说话的是调用方（复用「已加入」）
+  }
   useUiStore
     .getState()
     .setStatus(

@@ -30,8 +30,8 @@ import { bindingFor, builtinEntryById, resolveStyleSpec, type JournalPrev, type 
 import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
-import { placePanelInPage } from '@/lib/panelPlacement'
 import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
+import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import {
   FIGURE_FRAME_VERSION,
   frameSwitchAvailable,
@@ -247,29 +247,30 @@ export const selectedObjects = (): CanvasObject[] => {
  * 模块直接调这两个 action）。
  */
 
-/** 新图要避开的东西：当前画布上所有没隐藏的对象（旋转后的包围盒） */
-const occupiedBoxes = (): Rect[] => doc().objects.filter((o) => !o.hidden).map(visualBounds)
-
 /**
  * 批量添加（「全部添加到画布」）的落点选项：`cell` = 这张图在本批网格里的格子（`lib/batchGrid`）——等比缩进格子、居中；
  * 格子里已经有用户自己的东西（生成途中用户加了图 / 挪了图）就不压它，退回常规摆放；`select: false` = 加完不选中它。
  */
 export type AddPanelOpts = { cell?: Cell; select?: boolean }
 
-/** 先按本批的格子放；格子被占了（用户动过）退回常规摆放（避让已有对象） */
-function boxFor(w: number, h: number, at: { x: number; y: number } | undefined, cell: Cell | undefined) {
-  const occupied = occupiedBoxes()
+/**
+ * 先按本批的格子放（批量自己的摆法，不经自动缩放）；格子被占了（用户动过）退回自动缩放的常规摆放。
+ * 批量里退回时**不重排**：重排会把本批已放好的格子打乱，只允许缩新图 / 叠放。
+ */
+function planFor(w: number, h: number, at: { x: number; y: number } | undefined, cell: Cell | undefined): AutoFitPlan {
   if (cell) {
     const fit = fitInCell(w, h, cell)
-    if (!occupied.some((o) => rectsOverlap(fit, o))) return fit
+    const occupied = doc().objects.filter((o) => !o.hidden).map(visualBounds)
+    if (!occupied.some((o) => rectsOverlap(fit, o))) return { box: fit, moves: [], how: 'free', minScale: 1 }
   }
-  return placePanelInPage(w, h, doc().page, at, occupied)
+  return planFigureAdd({ nativeW: w, nativeH: h, page: doc().page, objects: doc().objects, at, allowRetile: !cell })
 }
 
 export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts) {
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = boxFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
+  const plan = planFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
+  const box = plan.box
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -287,11 +288,14 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     figureFrame: FIGURE_FRAME_VERSION,
     ...box,
   }
+  const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
+    applyMoves(d.objects, plan.moves) // 重排与加入同一条历史：一步撤销全部还原
     d.objects.push(obj)
   })
   if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
+  announceAutoFit(plan, obj.id, statusBefore, obj.nativeW)
   return obj
 }
 
@@ -304,7 +308,8 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
 export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, atY?: number, opts?: AddPanelOpts) {
   const [w, h] = desc.size_mm
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = boxFor(w, h, at, opts?.cell)
+  const plan = planFor(w, h, at, opts?.cell)
+  const box = plan.box
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -327,10 +332,13 @@ export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, at
     figureFrame: FIGURE_FRAME_VERSION,
     ...box,
   }
+  const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: desc.stem }), (d) => {
+    applyMoves(d.objects, plan.moves)
     d.objects.push(obj)
   })
   if (opts?.select !== false) select([obj.id])
+  announceAutoFit(plan, obj.id, statusBefore, obj.nativeW)
   return obj
 }
 

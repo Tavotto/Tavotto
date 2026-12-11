@@ -40,6 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
+import { autoFitAnnounced } from '@/lib/figureAutoFit'
 import { copyFigureToActiveCanvas } from '@/lib/pasteMaterialize'
 import { addPanel, addRuntimePanel, enterElementEdit, type AddPanelOpts } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
@@ -391,7 +392,7 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   const name = panel.name ?? panel.fileId
   // 这一下把单图编辑切成了多图排版：说话的是「已进入多图排版」那条通知，不用「已加入」把它盖掉（单槽位 toast）
   const switched = modeBefore === 'fast_edit' && useWorkspaceStore.getState().mode === 'layout'
-  if (!switched)
+  if (!switched && !(created && autoFitAnnounced(panel.id)))
     useUiStore
       .getState()
       .setStatus(msg(created ? 'fastEdit.added' : 'fastEdit.alreadyOnCanvas', { name }, 'workspace'), created ? 'done' : 'info')
