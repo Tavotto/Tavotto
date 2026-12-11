@@ -208,7 +208,8 @@ function report(run: BatchRun): void {
     })
     return
   }
-  const entry = run.lastLate ?? run.entry
+  // 批结束后补落的那一张自成一步：句子说的是整批，「撤销」只撤那一张对不上，所以不给按钮（⌘Z 撤单张照常）
+  const entry = run.lastLate ? null : run.entry
   const documentId = run.documentId
   const elsewhere = useDocumentStore.getState().activeCanvasId !== run.canvasId && canvasStatus(run) === 'elsewhere'
   ui.setStatus(msg('stage.batchDone', { count: added }, 'workspace'), 'done', {
@@ -229,8 +230,6 @@ function report(run: BatchRun): void {
             if (cur.documentId === documentId && cur.past.at(-1) === entry) {
               if (undoRunner) undoRunner()
               else cur.undo()
-              // 撤的若是补落的那一张：提示不再说「已添加」了
-              if (run.lastLate === entry) useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
             } else useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
           },
         }

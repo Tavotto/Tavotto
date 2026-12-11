@@ -601,13 +601,15 @@ describe('批结束之后：出错 / 需要处理的脚本任何入口跑成功�
     expect(isBatchOwnedKey('script:e.py')).toBe(false)
   })
 
-  it('补落的图自成一步历史：撤销只撤它，不动原来那批；撤销之后这个脚本不再被认领', async () => {
+  it('补落的图自成一步历史：⌘Z 只撤它，不动原来那批；撤销之后这个脚本不再被认领；状态行「已添加 9 张图」不带「撤销」', async () => {
     await batchWithFailedE()
     const before = st().past.length
     rerunOk('e.py')
     await ready()
     expect(st().past.length).toBe(before + 1)
-    status().statusAction!.run() // 状态行「撤销」
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 9 } })
+    expect(status().statusAction).toBeNull()
+    st().undo()
     expect(panels()).toHaveLength(8)
     expect(isBatchOwnedKey('script:e.py')).toBe(false)
     rerunOk('e.py')
