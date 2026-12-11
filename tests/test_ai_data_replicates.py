@@ -117,6 +117,7 @@ def test_two_conditions_are_two_mean_lines_with_a_band(project):
     assert top["facts"]["groups"] == 2 and top["facts"]["drawn"] == 6 * len(TIMES)
     assert out["roles"]["replicates"] == {"groups": [["Control", TWO[:3]], ["Drug", TWO[3:]]]}
     assert out["roles"]["y"] == TWO and "stack" not in out["roles"]
+    assert out["roles"]["options"]["x"] == ["time_min", *TWO]  # 横轴只列一次
     assert client.get(top["thumbnail_url"]).status_code == 200
     done = commit(client, out["session"], top["id"])
     assert done.status_code == 200 and done.get_json()["data_check"] == "verified", done.get_json()

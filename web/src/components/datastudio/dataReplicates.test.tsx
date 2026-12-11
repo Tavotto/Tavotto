@@ -92,7 +92,7 @@ describe('重复测量', () => {
   it('合并画：一句说明 + 分别绘制各列；点它只多带 replicates=off', async () => {
     seed(MERGED, { candidates: candidatesFromResponse([BAND], 'pa') })
     await mount(<DataDraft />)
-    expect(basis()).toContain('编号连续的同名列已按重复测量合并。')
+    expect(basis()).toContain('前缀相同、编号连续的列已按重复测量合并。')
     expect(basis()).toContain('按 2 组各 12 个数值绘制')
     propose.mockResolvedValue(REPLY)
     await act(async () => one<HTMLButtonElement>('[data-candidate-replicates="merged"]').click())

@@ -1282,16 +1282,16 @@ def _replicate_candidates(
         inner,
         items=tuple(kept),
         roles={
-            **(inner.roles or {}),
+            # 横轴依据那句不说了：依据行已经说了几列是重复测量，剩下的那一列自然是横轴
+            **{k: v for k, v in (inner.roles or {}).items() if k != "x_basis"},
             "x": x,
             "y": list(cols),
             "group": None,
             "facet": None,
-            **({"x_basis": "wide_first"} if x is not None else {}),
             "options": {
                 "y": nums,
                 "group": [],
-                "x": [c for c in (x, *nums) if c is not None and c in s.columns][: len(s.columns)],
+                "x": list(dict.fromkeys([*([x] if x is not None else []), *nums])),
             },
             "replicates": {
                 "groups": [

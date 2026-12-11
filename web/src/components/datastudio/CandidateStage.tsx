@@ -21,7 +21,7 @@ const KNOWN_CANDIDATES = [
 ]
 
 /** 依据行里的行内切换（改用线性刻度 / 分别绘制各列）：跟在句子后面的带下划线文字，不另占一行 */
-const BASIS_SWITCH = 'ml-1.5 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring'
+const BASIS_SWITCH = 'ml-2 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring'
 
 /** 出图超过这么久还没回来：换一句话，让人知道没卡住 */
 const SLOW_MS = 8000

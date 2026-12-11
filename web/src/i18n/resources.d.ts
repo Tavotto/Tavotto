@@ -581,7 +581,7 @@ export default interface Resources {
         "listJoin": "、",
         "plain": "按 {{drawn}} 个数值绘制",
         "points": "按 {{drawn}} 个点绘制，每行一个点",
-        "replicates": "编号连续的同名列已按重复测量合并。",
+        "replicates": "前缀相同、编号连续的列已按重复测量合并。",
         "replicatesMerge": "合并重复测量",
         "replicatesSplit": "分别绘制各列",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
