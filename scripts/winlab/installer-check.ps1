@@ -124,17 +124,16 @@ function Uninstall-All([string]$label) {
       Emit "uninstall:$label" ((-not (Test-Path (Join-Path $loc 'uninstall.exe'))) -and $p.ExitCode -eq 0) "exit=$($p.ExitCode) $($h.DisplayName)"
     }
   }
-  Emit "registry-clean:$label" ((Get-Installs).Count -eq 0) 'no Tavotto* entries left in HKCU Uninstall'
+  Emit "registry-clean:$label" (@(Get-Installs).Count -eq 0) "Tavotto* entries left in HKCU Uninstall: $(@(Get-Installs | ForEach-Object { "$($_.DisplayName) [$($_.PSChildName)] $($_.InstallLocation)" }) -join '; ')"
 }
 
 # ADR 0237: a real uninstall disconnects the AI editors, an in-place upgrade does not. /P (passive) takes the same
 # path as a manual upgrade: the installer runs the old uninstaller first, without /UPDATE. The user profile is
 # redirected so no real editor config on this machine is touched.
-function Check-Hosts([string]$side) {
+function Check-Hosts([string]$side, [string]$loc) {
   $cli = Join-Path (Split-Path $side -Parent) 'tavotto-cli.exe'
-  $loc = (Get-Installs)[0].InstallLocation -replace '^"|"$', ''
-  $fake = Join-Path $env:TEMP "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
-  $ran = Join-Path $env:APPDATA 'Tavotto\reinstall-marker'
+  $fake = Join-Path ([IO.Path]::GetTempPath()) "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
+  $ran = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Tavotto\reinstall-marker'
   New-Item -ItemType Directory -Force (Split-Path $cfg -Parent) | Out-Null
   Set-Content $cfg '{"mcpServers":{"other":{"command":"x"}}}' -Encoding ascii
   $real = $env:USERPROFILE
@@ -185,7 +184,7 @@ try {
   Emit 'reinstall' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
   $paths = Check-Layout (Find-Install (Split-Path $paths.shell -Leaf)) 'reinstall'
   Smoke $paths 'reinstall' @()
-  if (-not $KeepInstalled) { Check-Hosts $paths.side; Uninstall-All 'after' }
+  if (-not $KeepInstalled) { Check-Hosts $paths.side (Split-Path $paths.shell -Parent); Uninstall-All 'after' }
 } catch {
   Emit 'aborted' $false $_.Exception.Message
 }
