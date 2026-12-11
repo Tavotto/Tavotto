@@ -38,6 +38,8 @@ const SEL = {
   dataFolder: '[data-studio-folder]',
   dataTree: '[role=tree]',
   // 多选之后出现的小清单（另一条分支正在改它：改版后只改这里）
+  // fix/data-multiselect-menu 起，这两项在紧挨最后点的那一行的小清单里（role=menuitem）；旧界面里是抽屉里的按钮。属性名两边相同，所以不带容器也认得
+  batchMenu: '[data-studio-batch-menu]',
   batchEach: '[data-studio-batch-run]', // 分别作图
   batchMerge: '[data-studio-batch-merge]', // 合并作图
   candidateOk: '[data-candidate-image=ok]',
