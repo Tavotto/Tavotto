@@ -1162,6 +1162,25 @@ def test_hosted_task_refusal_falls_back_to_the_own_key_only_in_auto(hosted, monk
     assert f.value.reason == "quota"
 
 
+def test_hosted_task_refusal_falls_back_to_the_subscription_when_there_is_no_own_key(
+    hosted, monkeypatch
+):
+    """只登录了订阅的用户：内置 AI 开不成任务时退到订阅，不是「无法连接 AI」；指定了内置 AI 时不换别家。"""
+    from tavotto.engine.agent_runner.wires import RunnerFailure
+
+    hosted["lease"] = _FakeLease(ok=False, error=ps.hosted_ai.HostedError("not_entitled"))
+    monkeypatch.setattr(ps.fixsession, "connection", lambda: None)
+    monkeypatch.setattr(ps, "_first_subscription", lambda: CLI)
+    _Choice(monkeypatch, "auto")
+    with pytest.raises(ps.UseSubscription) as sub:
+        _REAL_MAKE_MODEL()
+    assert sub.value.conn == CLI
+    _Choice(monkeypatch, "connection", "tavotto-agent")
+    with pytest.raises(RunnerFailure) as f:
+        _REAL_MAKE_MODEL()
+    assert f.value.reason == "auth"
+
+
 def _hosted_start(root, hosted, monkeypatch, model):
     _Choice(monkeypatch, "auto")
     monkeypatch.setattr(ps, "pick_connection", lambda: dict(HOSTED_PLACEHOLDER))

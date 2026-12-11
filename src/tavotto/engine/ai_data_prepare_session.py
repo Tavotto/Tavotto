@@ -272,8 +272,8 @@ def _hosted_reason(err: hosted_ai.HostedError | None) -> str:
 def make_model(kind: str = HOSTED_KIND):
     """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`，内置 AI 时是带 `lease` / `limits` 的 `_Built`）。拿不到连接 = `RunnerFailure("auth")`。
 
-    选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 且有自己的 Key 时静默退到它（与「读懂数据」同一做法），
-    指定了某个连接时不会走到这里（指定的不会是占位），其余 = 一个安静的失败码（额度 `quota` / 未授权 `auth` / 网络与网关故障 `network`），不卡住。"""
+    选中的是内置 AI（占位）：开一个 `data_prepare` 网关任务，换上通行证与上限；开不成——`auto` 时按同一顺序静默退到自己的 Key、再到已登录的订阅
+    （`UseSubscription`；2026-12-11 补上后一档：原先只登录了订阅的用户会看到「无法连接 AI」）；指定了内置 AI 时不换别家。其余 = 一个安静的失败码（额度 `quota` / 未授权 `auth` / 网络与网关故障 `network`），不卡住。"""
     conn = resolve_connection(refresh=True)
     if conn is None:
         raise RunnerFailure("auth", "no_connection")
@@ -283,8 +283,12 @@ def make_model(kind: str = HOSTED_KIND):
         return _Built(*fixsession.build_model(conn))
     lease = hosted_ai.lease(kind)
     if not lease.ok:
-        own = fixsession.connection() if choice_mod.read_choice()[0] == "auto" else None
+        auto = choice_mod.read_choice()[0] == "auto"
+        own = fixsession.connection() if auto else None
         if own is None:
+            sub = _first_subscription() if auto else None
+            if sub is not None:
+                raise UseSubscription(sub)
             reason = _hosted_reason(lease.error)
             raise RunnerFailure(
                 reason, "hosted_" + (lease.error.code if lease.error else "unknown")

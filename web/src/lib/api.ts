@@ -6779,7 +6779,7 @@ export interface AiDataUnderstandingChoice {
   connection: string | null
   /** 用户指定的连接 id（只在 `mode === 'connection'` 时有；`unavailable` 时它可能已不在 `options` 里） */
   chosen?: string
-  options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
+  options: { id: string; label: string; logo: string; vendor: string; kind: 'hosted' | 'key' | 'subscription'; model: string }[]
   /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
   prepare?: boolean
   /** 此刻有没有「让 AI 整理数据」能用的连接（Key / 账号登录 / 内置 AI / 用户在 AI 菜单里指定的订阅命令行）。后端判断，界面不另写规则；旧后端没有这个字段 */
