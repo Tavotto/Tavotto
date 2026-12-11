@@ -8,7 +8,7 @@
   `tests/test_ugly_real_samples.py` 核对「清单 = 表」。加样例：先加清单，再加一行。
 - 手动看一眼：`python tests/fixtures/ugly_real/generate.py /tmp/ugly`。
 - 交付前走查（`scripts/beta_walkthrough.py`，页面 `docs/ci/beta-walkthrough.md`）把这套样例拷进一个一次性项目，对着**打好的包**走一遍。
-  下表「用在哪」里的 `W1`–`W6` 是走查的步骤编号：W1 一键排版 · W2 多选数据并合并（`data/merge_series/` 四份连续的文件，Shift 框成一段） · W3 缺包修复入口 · W4 柱状图改配色 · W5 断开订阅 · W6 60 个文件的清单滚到底。
+  下表「用在哪」里的 `W1`–`W7` 是走查的步骤编号：W1 一键排版 · W2 多选数据并合并（`data/merge_series/` 四份连续的文件，Shift 框成一段） · W3 缺包修复入口 · W4 柱状图改配色 · W5 断开订阅 · W6 60 个文件的清单滚到底 · W7 画布上已有的图渲染失败。
 
 ## 样例表
 
@@ -24,6 +24,7 @@
 | `missing_pkg_repairable.py` | import `humanize`（体积很小的纯 Python 包，PyPI 上有、内置运行时没有）：缺包后能走完整的一键修复（要联网） | 缺包时修复入口藏着 / 装完不重跑 | W3（隔离环境里确定缺；装进隔离的数据目录）；不进渲染用例 |
 | `missing_pkg_scipy.py` | import `scipy`（内置运行时带 scipy，所以只在没装 scipy 的用户解释器上才缺） | 同上；用户自己的环境里缺常见包 | 不进渲染用例（结果取决于解释器装没装 scipy：用户终端里的 Python 有 scipy 时，产品会自动改用它，脚本就能跑——走查时撞到过）；人工在没有 scipy 的解释器上看 |
 | `fails_halfway.py` | 先画好并保存第一张图，再在第二张图上 `KeyError` | 脚本跑到一半失败，产物与错误卡的关系 | 渲染（应以 `intensity` 失败） |
+| `render_then_break.py` | 本来能画出图；`# W7-MARK` 那一行由走查在图上画布之后改写（先换成缺包、再换成一行很长的报错） | 画布上已有的图渲染失败：原因在底部胶囊里被截断、修复入口只在检查器里 | W7（原样渲染）；渲染 |
 | `gbk_zh.csv` | GBK 编码，中文表头 `时间(min)` | 多选数据文件时，认不出来的 CSV 被悄悄略过 | 数据扫描用例（`test_ugly_real_samples.py`）；W2 的数据清单里可见（不参与框选，看截图）；W6 的文件夹里有同内容的 `混入_` 副本 |
 | `units_second_row.csv` | 表头下面第二行是单位（`s,K,kPa`） | 同上；表头行认错 | 数据扫描用例（`test_ugly_real_samples.py`）；W2 的数据清单里可见（不参与框选，看截图）；W6 的文件夹里有同内容的 `混入_` 副本 |
 | `two_tables.csv` | 一个文件里两张表，中间空两行，各带一行标题 | 同上 | 数据扫描用例（`test_ugly_real_samples.py`）；W2 的数据清单里可见（不参与框选，看截图）；W6 的文件夹里有同内容的 `混入_` 副本 |

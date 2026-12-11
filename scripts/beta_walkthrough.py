@@ -56,6 +56,10 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("palette-bars", "W4 柱状图改配色，颜色真的变了"),
     ("ai-disconnect", "W5 设置里断开 AI 订阅（假命令行）"),
     ("many-files", "W6 打开 64 个文件的文件夹，清单滚到底"),
+    (
+        "render-failure",
+        "W7 画布上已有的图渲染失败：原因完整可见、修复入口不在检查器里、一点就修（要联网）",
+    ),
 )
 STEP_IDS = tuple(s for s, _ in STEPS)
 
@@ -372,6 +376,12 @@ def post_check(results: list[StepResult], calls: list[str], work: Path | None = 
                 r.status = FAIL
                 r.detail = (
                     "界面说装好了、图也出了，但隔离的数据目录里找不到 humanize（装到别处去了？）"
+                )
+        if r.id == "render-failure" and r.status == PASS and work is not None:
+            if not _installed_under(Path(work) / "data", "squarify"):
+                r.status = FAIL
+                r.detail = (
+                    "界面说修好了、图也重画了，但隔离的数据目录里找不到 squarify（装到别处去了？）"
                 )
 
 

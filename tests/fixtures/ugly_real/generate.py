@@ -55,6 +55,7 @@ SAMPLES: tuple[Sample, ...] = (
     ),  # 缺 humanize：渲染结果取决于解释器装没装它
     Sample("missing_pkg_scipy.py", "script", None),  # 渲染结果取决于解释器装没装 scipy
     Sample("fails_halfway.py", "script", False, "intensity"),
+    Sample("render_then_break.py", "script", True),
     Sample("gbk_zh.csv", "data"),
     Sample("units_second_row.csv", "data"),
     Sample("two_tables.csv", "data"),

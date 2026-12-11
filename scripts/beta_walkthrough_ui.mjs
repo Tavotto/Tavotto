@@ -66,6 +66,12 @@ const SEL = {
   vendorReady: '[data-connect-state="ready"]',
   disconnect: '[data-connect-disconnect]',
   confirmDialog: '[role=alertdialog], [role=dialog]',
+  // 画布上的图渲染失败（W7）
+  inspectorClose: '[aria-label="关闭右侧面板"]',
+  dialogClose: '[data-dialog-close]',
+  failureBadge: /渲染失败/, // 图左上角的小红标
+  repairButton: /^(一键修复|立即修复)$/, // 修复动作按钮的字样（「查看详情」「让 AI 修复」不算）
+  actionButton: /^(一键修复|立即修复|让 AI 修复|交给 AI 修复|重试渲染|查看详情)$/, // 脚本报错时给出的任一出路
 }
 
 // 设置里 Claude 那一行的厂商 id（界面里叫 Claude，id 是 anthropic）
@@ -430,6 +436,159 @@ async function manyFiles(page) {
   return c.verdict(`清单共 ${total} 个数据文件，滚到底最后一行完整可见、没被压住`)
 }
 
+// ---------------------------------------------------------------- W7 画布上已有的图渲染失败
+// 维护者反馈：图已经在画布上，下一次渲染失败时，底部胶囊里的原因被截断，修复入口还要先选中图、开检查器才找得到。
+// 做法：图画出来（上画布）→ 关掉检查器、不去点图 → 改写脚本源文件让下一次渲染失败（先缺包、再很长的脚本报错）。
+const W7_PACKAGE = 'squarify' // 体积很小的纯 Python 包；在 Tavotto 的「已知包名」表里，所以缺它时给得出「一键修复」
+const W7_LONG_HEAD = '第二步拟合没有收敛'
+const W7_LONG_TAIL = '共检查 4 个文件'
+const W7_LONG_ERROR = `${W7_LONG_HEAD}：温度列里有 3 行是空值，请先在数据文件里补上或删掉这些行，再重新运行脚本；若是仪器掉线留下的，先去仪器日志里核对掉线的起止时刻，再决定补值还是删行，别直接用插值糊过去（${W7_LONG_TAIL}）`
+
+/** 检查器之外、看得见的、带这段字的最小元素；逐个量「是不是被截断了」 */
+async function reasonProbe(page, needle, tail) {
+  return page.evaluate(([n, t, insp]) => {
+    const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 4 && r.height > 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('.sr-only') && !el.closest(insp) }
+    const hits = [...document.querySelectorAll('body *')].filter((el) => vis(el) && (el.innerText || '').includes(n) && ![...el.children].some((c) => (c.innerText || '').includes(n)))
+    return hits.map((el) => {
+      const cut = []
+      for (let e = el, d = 0; e && d < 6 && e !== document.body; e = e.parentElement, d++) {
+        const cs = getComputedStyle(e)
+        // 换行的正文行尾可能挂着几像素的标点（悬挂标点），所以横向要超出 8 px 以上才算被裁；单行省略号一超就算
+        const clipX = cs.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 8
+        const clipY = cs.overflowY !== 'visible' && e.scrollHeight > e.clientHeight + 1
+        const clamp = cs.webkitLineClamp && cs.webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 1
+        const ell = cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1
+        if (clipX || clipY || clamp || ell) cut.push(`${e.tagName.toLowerCase()}[scrollW ${e.scrollWidth} > clientW ${e.clientWidth}${clipY ? `, scrollH ${e.scrollHeight} > clientH ${e.clientHeight}` : ''}]`)
+      }
+      const r = el.getBoundingClientRect()
+      const inView = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+      const text = (el.innerText || '').trim()
+      return { text: text.slice(0, 160), full: !t || text.includes(t), cut, inView, w: Math.round(r.width) }
+    })
+  }, [needle, tail ?? '', SEL.inspector])
+}
+
+/** 检查器之外、看得见的按钮里，字样对得上的那一颗 */
+function visibleButton(page, re) {
+  return page.evaluate(([src, insp]) => {
+    const rx = new RegExp(src)
+    for (const b of document.querySelectorAll('button, [role=button]')) {
+      const r = b.getBoundingClientRect()
+      if (r.width < 4 || r.height < 4 || b.closest(insp) || b.closest('.sr-only')) continue
+      const text = (b.innerText || '').trim()
+      if (rx.test(text)) return text
+    }
+    return null
+  }, [re.source, SEL.inspector])
+}
+
+async function snap(page, name) {
+  try { await page.screenshot({ path: path.join(OUT, name) }); return name } catch { return null }
+}
+
+async function renderFailure(page) {
+  try {
+    const r = await fetch(`https://pypi.org/simple/${W7_PACKAGE}/`, { method: 'HEAD', signal: AbortSignal.timeout(10_000) })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  } catch (e) {
+    throw new Skip(`连不上 PyPI（${short(e)}）：缺包的一键修复要联网安装，没有网络就不执行这一步`)
+  }
+  await home(page)
+  await dismissPrepCard(page)
+  const c = checks()
+  const extra = []
+  const file = path.join(cfg.projectDir, 'render_then_break.py')
+  const original = fs.readFileSync(file, 'utf8')
+  const MARK = 'TITLE = "Before"  # W7-MARK'
+  if (!original.includes(MARK)) throw new Skip('样例脚本里找不到 W7-MARK 那一行，无法改写')
+  const retitle = (line) => fs.writeFileSync(file, original.replace(MARK, `${line}  # W7-MARK`))
+  // 先让图画出来、上画布（点素材卡上的运行）
+  await runScriptCard(page, 'render_then_break.py')
+  await page.locator(SEL.figureSvg).first().waitFor({ timeout: 120_000 })
+  await sleep(2500)
+  // 关掉右侧的检查器；不点图、不选任何东西
+  await page.locator(SEL.inspectorClose).first().click({ timeout: 3000 }).catch(() => {})
+  await sleep(800)
+  const inspectorOpen = await page.locator(SEL.inspector).first().isVisible().catch(() => false)
+  if (inspectorOpen) c.note('注意：检查器没能关掉，修复入口是否在检查器之外按「不在检查器内」判')
+
+  // ---- 一、缺包
+  retitle(`import ${W7_PACKAGE}\nTITLE = "Tiles %d" % len(${W7_PACKAGE}.normalize_sizes([2, 3, 5], 10, 10))`)
+  const seen = async () => (await reasonProbe(page, W7_PACKAGE)).length > 0 || (await page.getByText(SEL.failureBadge).count()) > 0
+  let shown = false
+  for (let i = 0; i < 90 && !shown; i++) { shown = await seen(); if (!shown) await sleep(1500) }
+  if (!shown) {
+    const fine = await page.evaluate(() => /Tiles 3/.test(document.body.innerText))
+    if (fine) throw new Skip(`前置条件不成立：改写后的脚本直接画出来了，说明隔离环境里已经有 ${W7_PACKAGE}（被测应用找到了别的 Python？）`)
+    c.ok(false, `改写脚本（加了 import ${W7_PACKAGE}）后 135 s 内，画布上没有出现任何渲染失败的提示（没有红标、屏幕上也看不到包名）`)
+    return { ...c.verdict(), extraShots: extra }
+  }
+  await sleep(1500)
+  extra.push(await snap(page, 'render-failure-a-missing.png'))
+  const probe = await reasonProbe(page, W7_PACKAGE)
+  // 屏幕上每一处写着这个原因的地方都要读得全（底部胶囊被截断就是维护者报的那个问题）；至少要有一处完整
+  const clippedA = probe.filter((h) => h.cut.length > 0 || !h.inView)
+  c.ok(
+    probe.some((h) => h.cut.length === 0 && h.inView) && clippedA.length === 0,
+    probe.length
+      ? `缺包的原因有地方被截断或不在窗口内：${clippedA.map((h) => `「${h.text}」${h.cut.length ? '被截断 ' + h.cut.join(' ') : ''}${h.inView ? '' : '（不在窗口内）'}`).join(' / ') || '（没有任何一处完整）'}`
+      : '屏幕上看不到包含包名的原因文字',
+  )
+  const repairLabel = await visibleButton(page, SEL.repairButton)
+  let repaired = false
+  if (!c.ok(!!repairLabel, '检查器之外没有「一键修复」按钮（没选中图、没开检查器时，用户到不了修复）')) {
+    // 没有入口：试着收掉可能挡着的弹窗，B 部分照样做
+    await page.keyboard.press('Escape').catch(() => {})
+  } else {
+    await page.getByRole('button', { name: SEL.repairButton }).first().click()
+    // 点一下之后什么都不再点：等修复自己走完、图自己重画
+    let done = false
+    for (let i = 0; i < 240 && !done; i++) {
+      await sleep(1500)
+      done = await page.evaluate(() => /Tiles 3/.test(document.body.innerText) && !document.querySelector('[role=dialog]'))
+    }
+    repaired = done
+    extra.push(await snap(page, done ? 'render-failure-a-repaired.png' : 'render-failure-a-stuck.png'))
+    c.ok(done, '点了一次「一键修复」之后 360 s 内，画布上的图没有自己重新画出来（标题没有变成 Tiles 3，或修复弹窗还停着）')
+  }
+
+  // ---- 二、很长的脚本报错（约 110 字）：整句看得全，给出路；不点「让 AI 修复」
+  await page.keyboard.press('Escape').catch(() => {})
+  await sleep(500)
+  retitle(`raise ValueError(${JSON.stringify(W7_LONG_ERROR)})`)
+  let shownB = false
+  for (let i = 0; i < 90 && !shownB; i++) { shownB = (await reasonProbe(page, W7_LONG_HEAD)).length > 0; if (!shownB) await sleep(1500) }
+  await sleep(1500)
+  extra.push(await snap(page, 'render-failure-b-long.png'))
+  if (!c.ok(shownB, `把脚本改成抛一句 ${[...W7_LONG_ERROR].length} 字的报错后 135 s 内，屏幕上没出现这句报错`)) {
+    return { ...c.verdict(), extraShots: extra }
+  }
+  const pb = await reasonProbe(page, W7_LONG_HEAD, W7_LONG_TAIL)
+  const clippedB = pb.filter((h) => h.cut.length > 0 || !h.full || !h.inView)
+  c.ok(
+    pb.some((h) => h.cut.length === 0 && h.full && h.inView) && clippedB.length === 0,
+    `长报错有地方没有完整显示：${clippedB.map((h) => `「${h.text}」${h.full ? '' : '（尾部「' + W7_LONG_TAIL + '」被丢了）'}${h.cut.length ? '被截断 ' + h.cut.join(' ') : ''}${h.inView ? '' : '（不在窗口内）'}`).join(' / ') || '（没有任何一处完整）'}`,
+  )
+  const action = await visibleButton(page, SEL.actionButton)
+  c.ok(!!action, '长报错出现后，检查器之外没有任何出路按钮（交给 AI 修复 / 重试渲染 / 查看详情）')
+  const covered = await page.evaluate(([src, insp]) => {
+    const rx = new RegExp(src)
+    for (const b of document.querySelectorAll('button, [role=button]')) {
+      const r = b.getBoundingClientRect()
+      if (r.width < 4 || r.height < 4 || b.closest(insp) || b.closest('.sr-only') || !rx.test((b.innerText || '').trim())) continue
+      const pts = [[r.left + 4, r.top + r.height / 2], [r.right - 4, r.top + r.height / 2], [r.left + r.width / 2, r.top + 3], [r.left + r.width / 2, r.bottom - 3]]
+      const hit = pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return t && !b.contains(t) && !t.contains(b) })
+      if (hit.length) return `「${(b.innerText || '').trim()}」有 ${hit.length}/4 个取点被别的元素盖住（${[...new Set(hit.map(([x, y]) => (document.elementFromPoint(x, y)?.closest('[data-canvas-toolbar],[role=toolbar],div')?.className || '').toString().slice(0, 40)))].join(' ')}）`
+    }
+    return null
+  }, [SEL.actionButton.source, SEL.inspector])
+  if (covered) c.note(`注意：出路按钮被盖住一部分：${covered}`)
+  return {
+    ...c.verdict(`缺包：原因完整可见、检查器之外有「${repairLabel}」、点一次后图重新画出；长报错（${[...W7_LONG_ERROR].length} 字）完整可见，出路「${action}」（没有点它）`),
+    extraShots: extra,
+  }
+}
+
 // ---------------------------------------------------------------- 主流程
 const STEP_FUNCS = {
   'quick-layout': quickLayout,
@@ -439,6 +598,7 @@ const STEP_FUNCS = {
   'palette-bars': paletteBars,
   'ai-disconnect': aiDisconnect,
   'many-files': manyFiles,
+  'render-failure': renderFailure,
 }
 
 async function shootBoth(page, id) {
@@ -478,7 +638,8 @@ for (const id of cfg.steps) {
   } catch (e) {
     r = e instanceof Skip ? { status: 'skip', detail: e.message } : { status: 'fail', detail: `步骤中途出错：${short(e)}` }
   }
-  r.shots = await shootBoth(page, id)
+  r.shots = [...(r.extraShots ?? []).filter(Boolean), ...(await shootBoth(page, id))]
+  delete r.extraShots
   r.id = id
   r.seconds = (Date.now() - t0) / 1000
   results.push(r)
