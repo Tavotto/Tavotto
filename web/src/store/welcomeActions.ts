@@ -12,10 +12,13 @@ import { batchGridCells, type Cell } from '@/lib/batchGrid'
 import type { WelcomeItem } from '@/lib/welcomeItems'
 import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { finishActiveGesture } from '@/store/gestureCoordinator'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
 
 export function addWelcomeItems(items: readonly WelcomeItem[]): void {
+  // 离散动作先收掉开着的连续编辑（否则加图会并进它的事务，squashTop 也会因事务未结束而不并）
+  finishActiveGesture()
   const doc = useDocumentStore.getState()
   const before = doc.past.length
   let added = 0

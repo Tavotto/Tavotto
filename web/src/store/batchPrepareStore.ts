@@ -31,6 +31,8 @@ import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { type Cell } from '@/lib/batchGrid'
 import { activateCanvas } from '@/store/canvasSession'
 import { useDocumentStore } from '@/store/documentStore'
+import { hasActiveGesture, hasActivePointerGesture, subscribeGestureCoordinator } from '@/store/gestureCoordinator'
+import { useInteractionStore } from '@/store/interactionStore'
 import {
   capturedOf,
   endedWithoutEdit,
@@ -245,6 +247,17 @@ export function setBatchUndoRunner(run: () => void): void {
 
 /* ---------------------------------------------------------------- 落地 */
 
+/**
+ * 用户此刻有没有一轮手势 / 文档事务开着（拖动 / 缩放 / 方向键微移 / 连续滑杆……，以及它们开着的 `txn`）：
+ * 开着时往文档里落图，会被并进那次手势的未结束事务（取消手势图跟着消失、完成则两件事并成一步撤销）。
+ * 与 `useJournalV2Sync` / `queuedFontSize` 同一份判据：后台到达的东西不许插进用户进行中的手势，等它收尾再落。
+ */
+const editing = (): boolean =>
+  hasActiveGesture() ||
+  hasActivePointerGesture() ||
+  useInteractionStore.getState().kind !== 'none' ||
+  useDocumentStore.getState().txn != null
+
 /** 把一次生成的图放进发起时的那张画布（只调 `addRuntimePanelToCanvas`，**不**调 `openFastEdit`）；放进几张就回几 */
 function place(run: BatchRun, script: string, descriptors: readonly CapturedFigureDescriptor[], late = false): number {
   const g = captureProjectEpoch()
@@ -309,6 +322,12 @@ function land(item: BatchItem, r: PreparationReport): void {
     patchItem(item.script, { state: 'failed', landed: key, released: true })
     return
   }
+  // 用户有一轮手势 / 事务开着：先不落（条目在真正落进文档之前不算 placed），等它收尾由订阅补落
+  if (editing()) {
+    patchItem(item.script, { state: 'running', landed: key, waitingToLand: figures })
+    watchCanvas()
+    return
+  }
   if (status === 'elsewhere') {
     // 用户正看着别的画布：补落的图悄悄落到原画布（不换看、不抢焦点）；他此刻正在编辑别的东西就等他回来
     if (late && landElsewhere(run, item, figures, key)) return
@@ -354,14 +373,21 @@ function flushWaiting(): void {
   if (!run) return
   for (const it of run.items) {
     if (!it.waitingToLand) continue
+    // 每落一张之前都重新看一遍：上一张落地、或用户又按下了手势，都可能让这一刻不再适合落
+    if (editing()) return
     const cur = useBatchPrepareStore.getState().run
     if (!cur) return
     const status = canvasStatus(cur)
-    if (status === 'elsewhere') return
-    if (status === 'gone') patchItem(it.script, { state: 'failed', waitingToLand: null })
-    else {
-      const n = place(cur, it.script, it.waitingToLand)
+    const figures = it.waitingToLand
+    if (status === 'gone') patchItem(it.script, { state: 'failed', waitingToLand: null, released: true })
+    else if (status === 'elsewhere') {
+      // 批结束后补落的：悄悄落到原画布（不换看）；批进行中的等用户回到那张画布再落
+      if (it.deferred && it.landed && landElsewhere(cur, it, figures, it.landed)) continue
+    } else {
+      const late = !!it.deferred
+      const n = place(cur, it.script, figures, late)
       patchItem(it.script, { state: 'placed', figures: n, waitingToLand: null })
+      if (late) closeCardOf(it)
       settledCount += 1
     }
   }
@@ -393,8 +419,14 @@ function watchCanvas(): void {
       for (const it of run.items) if (isOwned(it)) patchItem(it.script, { released: true })
       after()
     }
-    if (s.activeCanvasId !== prev.activeCanvasId) flushWaiting()
+    if (s.activeCanvasId !== prev.activeCanvasId || (prev.txn && !s.txn)) flushWaiting()
   })
+  // 手势收尾（指针手势 / 连续编辑 / 交互态）：订阅同一份登记，不轮询
+  const idle = () => {
+    if (!editing()) flushWaiting()
+  }
+  const stops = [unsubDoc, subscribeGestureCoordinator(idle), useInteractionStore.subscribe(idle)]
+  unsubDoc = () => stops.forEach((stop) => stop?.())
 }
 
 /** 用户撤销了本批：不再发起、不再落地 */

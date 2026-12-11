@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
@@ -275,5 +275,84 @@ test(
         expect(p.x < q.x + q.w - 0.5 && p.x + p.w > q.x + 0.5 && p.y < q.y + q.h - 0.5 && p.y + p.h > q.y + 0.5).toBe(false)
       }
     await expect(toast(page, '已添加 3 张图')).toBeVisible({ timeout: 30_000 })
+  },
+)
+
+test(
+  '拖动中有图生成完：不并进那次拖动，松手后图落进自己的格；撤销先撤图、再撤拖动',
+  { tag: '@feature:canvas.welcome-batch' },
+  async ({ app, page }) => {
+    const project = path.join(mkdtempSync(path.join(os.tmpdir(), 'tavotto-welcome-drag-')), 'proj')
+    mkdirSync(project, { recursive: true })
+    const hold = path.join(project, '..', 'HOLD')
+    const done = path.join(project, '..', 'DONE')
+    writeFileSync(hold, '1', 'utf-8')
+    writeFileSync(path.join(project, 'fig1_growth.py'), plot('fig1_growth'), 'utf-8')
+    copyFileSync(FIG, path.join(project, 'fig1_growth.pdf'))
+    writeFileSync(path.join(project, 'fig3_dose.py'), plot('fig3_dose'), 'utf-8')
+    copyFileSync(FIG, path.join(project, 'fig3_dose.pdf'))
+    // 这个脚本在闸门文件存在时停住：测试决定它什么时候生成完
+    writeFileSync(
+      path.join(project, 'fig2_gated.py'),
+      [
+        'import os, time',
+        'import matplotlib',
+        'matplotlib.use("Agg")',
+        'import matplotlib.pyplot as plt',
+        `while os.path.exists(${JSON.stringify(hold)}):`,
+        '    time.sleep(0.2)',
+        'fig, ax = plt.subplots(figsize=(3, 2))',
+        'ax.plot([1, 2, 3], [1, 4, 9])',
+        'fig.savefig("fig2_gated.pdf")',
+        `open(${JSON.stringify(done)}, "w").write("1")`,
+        '',
+      ].join('\n'),
+      'utf-8',
+    )
+    const a = await app({ figures: project })
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    await page.goto(a.baseURL)
+    await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
+    await page.locator('[data-welcome-primary="add-all"]').click()
+    await expect(objects(page)).toHaveCount(2, { timeout: 30_000 })
+
+    // 按住并拖动已有的那张图，手不松
+    const ids = await objects(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-object-id')))
+    const id = ids[0] // 此刻只有两张已有的：拖其中一张
+    const mine = page.locator(`[data-canvas-stage] [data-object-id="${id}"]`)
+    // 位置按「相对页面」量（撤销后取景可能重新适配，屏幕坐标会变）
+    const rel = async () => {
+      const b = (await mine.boundingBox())!
+      const sh = (await page.locator('[data-page-sheet]').boundingBox())!
+      return { x: (b.x - sh.x) / sh.width, y: (b.y - sh.y) / sh.height }
+    }
+    const first = await mine.boundingBox()
+    const start = await rel()
+    // 按住并拖动已有的那张图，手不松
+    expect(first).not.toBeNull()
+    const cx = first!.x + first!.width / 2
+    const cy = first!.y + first!.height / 2
+    await page.mouse.move(cx, cy)
+    await page.mouse.down()
+    await page.mouse.move(cx + 30, cy + 10, { steps: 6 })
+    // 拖动中让脚本跑完：图不许落进这次拖动
+    rmSync(hold)
+    await expect.poll(() => existsSync(done), { timeout: 120_000 }).toBe(true)
+    await page.waitForTimeout(2500)
+    await page.mouse.move(cx + 40, cy + 14, { steps: 3 })
+    await expect(objects(page)).toHaveCount(2)
+    // 松手：图落进自己的格，原来那张停在松手的位置
+    await page.mouse.up()
+    await expect(objects(page)).toHaveCount(3, { timeout: 60_000 })
+    const moved = await rel()
+    expect(Math.abs(moved.x - start.x)).toBeGreaterThan(0.02)
+    // 撤销先撤图、再撤拖动
+    await page.locator('[data-canvas-stage]').click({ position: { x: 5, y: 5 } }).catch(() => undefined)
+    const undo = process.platform === 'darwin' ? 'Meta+z' : 'Control+z'
+    await page.keyboard.press(undo)
+    await expect(objects(page)).toHaveCount(2)
+    expect(Math.abs((await rel()).x - moved.x)).toBeLessThan(0.005)
+    await page.keyboard.press(undo)
+    await expect.poll(async () => Math.abs((await rel()).x - start.x)).toBeLessThan(0.005)
   },
 )

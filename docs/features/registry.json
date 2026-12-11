@@ -495,6 +495,10 @@
         {
           "spec": "first-open-welcome.spec.ts",
           "title": "批后补落：要先选运行目录的脚本，处理完后图回到它自己的格（不真装依赖）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "拖动中有图生成完：不并进那次拖动，松手后图落进自己的格；撤销先撤图、再撤拖动"
         }
       ]
     },

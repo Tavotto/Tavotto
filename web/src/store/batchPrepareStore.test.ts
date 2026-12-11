@@ -18,6 +18,8 @@ import { useAssetStore } from './assetStore'
 import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, isBatchOwnedKey, useBatchPrepareStore, verdictOf } from './batchPrepareStore'
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from './canvasSession'
 import { useDocumentStore } from './documentStore'
+import { registerGesture, resetGestureCoordinator } from './gestureCoordinator'
+import { msg } from '@/i18n/message'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
@@ -755,5 +757,156 @@ describe('批结束之后：出错 / 需要处理的脚本任何入口跑成功�
     await batchWithFailedE()
     expect(isBatchOwnedKey('script:zzz.py')).toBe(false)
     expect(isBatchOwnedKey('script:d.py')).toBe(false)
+  })
+})
+
+describe('用户正在拖动 / 连续编辑时：后台到达的图不并进那一轮事务，收尾后再落', () => {
+  const info = (id: string, script: string): PanelInfo =>
+    ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1, source_script: script }) as PanelInfo
+  const nine = () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py'), info('c.pdf', 'c.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    return [
+      ...list.map((panel) => ({ kind: 'figure' as const, panel })),
+      ...['d', 'e', 'f', 'g', 'h', 'i'].map((n) => ({ kind: 'script' as const, script: `${n}.py` })),
+    ]
+  }
+  const label = msg('stage.batchHistory', { count: 0 }, 'workspace')
+  const drag = () => {
+    st().beginTxn(label)
+    st().commit({ key: 'x' }, (d) => {
+      d.page.w += 1
+    })
+  }
+  afterEach(() => {
+    resetGestureCoordinator()
+    if (st().txn) st().endTxn({ discard: true })
+  })
+
+  it('拖动中完成：不落、条目不算 placed；取消拖动后落地，图还在', async () => {
+    addWelcomeItems(nine())
+    await ready()
+    st().beginTxn(label)
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(3)
+    expect(itemState('d.py')).toBe('running')
+    st().endTxn({ discard: true })
+    await ready()
+    expect(panels()).toHaveLength(4)
+    expect(itemState('d.py')).toBe('placed')
+  })
+
+  it('完成拖动后落地：撤销先撤图、再撤拖动，各自一步', async () => {
+    addWelcomeItems(nine())
+    await ready()
+    const before = st().past.length
+    drag()
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(3)
+    st().endTxn()
+    await ready()
+    expect(panels()).toHaveLength(4)
+    expect(st().past.length).toBe(before + 2)
+    const w = st().doc.page.w
+    st().undo()
+    expect(panels()).toHaveLength(3)
+    expect(st().doc.page.w).toBe(w)
+    st().undo()
+    expect(st().doc.page.w).toBe(w - 1)
+  })
+
+  it('连续编辑（手势登记）开着时同样推迟，注销后落地', async () => {
+    addWelcomeItems(nine())
+    await ready()
+    const stop = registerGesture(() => undefined)
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(3)
+    stop()
+    await ready()
+    expect(panels()).toHaveLength(4)
+  })
+
+  it('两张图同时推迟：收尾后各落一次，不重复', async () => {
+    addWelcomeItems(nine())
+    await ready()
+    drag()
+    finish('d.py', 'done')
+    finish('e.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(3)
+    st().endTxn()
+    await ready()
+    expect(panels()).toHaveLength(5)
+    expect(new Set(panels().map((o) => (o.type === 'panel' ? o.fileId : ''))).size).toBe(5)
+  })
+
+  it('推迟期间撤销整批：之后不再落', async () => {
+    addWelcomeItems(nine())
+    await ready()
+    const stop = registerGesture(() => undefined)
+    finish('d.py', 'done')
+    await ready()
+    st().undo()
+    expect(panels()).toHaveLength(0)
+    stop()
+    await ready()
+    expect(panels()).toHaveLength(0)
+  })
+
+  it('推迟期间用户已手动加了这张图：不重复放第二份', async () => {
+    const target = st().activeCanvasId
+    addWelcomeItems(nine())
+    await ready()
+    const stop = registerGesture(() => undefined)
+    finish('d.py', 'done')
+    finish('e.py', 'done')
+    await ready()
+    addRuntimePanelToCanvasForTest('d.py')
+    expect(panels()).toHaveLength(4)
+    stop()
+    await ready()
+    // d 已被用户手动加过：不放第二份；e 照常落
+    expect(panels()).toHaveLength(5)
+    expect(new Set(panels().map((o) => (o.type === 'panel' ? o.fileId : ''))).size).toBe(5)
+    expect(st().activeCanvasId).toBe(target)
+  })
+
+  it('推迟期间原画布被删：不落到别的画布', async () => {
+    const target = st().activeCanvasId
+    addWelcomeItems(nine())
+    await ready()
+    const other = createCanvasAndActivate('另一张')
+    const stop = registerGesture(() => undefined)
+    finish('d.py', 'done')
+    await ready()
+    expect(deleteCanvasWithSession(target)).toBe(true)
+    stop()
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    expect(panels()).toHaveLength(0)
+  })
+
+  it('批后补落遇到开着的事务：不切画布、推迟到收尾后回到原格', async () => {
+    const target = st().activeCanvasId
+    onOpen['e.py'] = (sc) => setEntry(sc, entryOf(sc, 'failed'))
+    addWelcomeItems(nine())
+    await ready()
+    for (const n of ['d', 'f', 'g', 'h', 'i']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    const other = createCanvasAndActivate('另一张')
+    drag()
+    setEntry('e.py', entryOf('e.py', 'done', { report: report('e.py', 'done', 'a2') }))
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    st().endTxn()
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    activateCanvas(target)
+    expect(panels()).toHaveLength(9)
   })
 })
