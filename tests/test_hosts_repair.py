@@ -493,6 +493,29 @@ def test_uninstalling_one_copy_leaves_the_other_copys_editors_alone(home, app, m
     assert _snapshot(home) == before
 
 
+def test_the_skill_stays_while_the_other_copy_is_still_connected_there(home, app):
+    """TRAE 连着一份、TRAE CN 连着另一份：技能按家删，卸载一份不许让另一份没了说明。"""
+    for d in (H._appdata() / "Trae" / "User", H._appdata() / "Trae CN" / "User"):
+        d.mkdir(parents=True)
+    skills = [home / d / "skills" / "tavotto-figure" for d in (".trae", ".trae-cn")]
+    for s in skills:
+        s.parent.parent.mkdir()
+    first = app.install("Tavotto")
+    H.connect("trae")
+    beta = app.install("TavottoBeta")
+    f = H._appdata() / "Trae CN" / "User" / "mcp.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    d["mcpServers"]["tavotto"]["command"] = beta["command"]
+    f.write_text(json.dumps(d), encoding="utf-8")
+    app.mp.setattr(H, "mcp_launch", lambda: first)
+    assert [r["id"] for r in H.disconnect_all()["hosts"]] == ["trae"]
+    assert sorted(bool(e) for e in _entries("trae")) == [False, True]
+    assert all(s.exists() for s in skills)
+    app.mp.setattr(H, "mcp_launch", lambda: beta)
+    H.disconnect_all()
+    assert not any(s.exists() for s in skills)
+
+
 def test_uninstalling_leaves_edited_skills_and_foreign_entries(home, app):
     _make_hosts(home)
     app.install("A")
