@@ -937,9 +937,7 @@ function RuntimeSourceArea({ panel }: { panel: PanelObject }) {
     <div className="flex flex-col gap-1.5">
       <Notice>{translate('assets.runtimeNoFile', { ns: 'workspace' })}</Notice>
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-3" title={script}>
-          {script}
-        </span>
+        <MiddleEllipsis text={script} kind="path" className="flex-1 font-mono text-xs text-ink-3" />
         <Button
           variant="secondary"
           size="sm"

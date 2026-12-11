@@ -19,6 +19,7 @@ import {
   Unplug,
   X,
 } from '@/components/ui/icons'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { WorkdirChooseButton } from '@/components/WorkdirRow'
@@ -493,7 +494,7 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
   const details = (
     <>
       {plots.slice(0, 6).map((x) => (
-        <Row key={x.script} k={roleLabel(x.role)} v={<span className="font-mono">{x.script}</span>} attr={`target:${x.script}`} />
+        <Row key={x.script} k={roleLabel(x.role)} v={<MiddleEllipsis text={x.script} kind="path" className="font-mono" />} attr={`target:${x.script}`} />
       ))}
       {deps && <p data-scan-deps>{deps}</p>}
       {scan.issues.map((i) => (
@@ -543,7 +544,7 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
                   )}
                 >
                   <Radio name="scan-target" checked={pick === x.script} onChange={() => setPick(x.script)} />
-                  <span className="min-w-0 truncate font-mono text-sm">{x.script}</span>
+                  <MiddleEllipsis text={x.script} kind="path" className="flex-1 font-mono text-sm" />
                 </label>
               ))}
             </fieldset>
@@ -1087,7 +1088,7 @@ function ConvertFiles({ files, ui }: { files: ConvertOutputFile[]; ui: FileChoic
         const choice = ui?.choices[f.name]
         return (
           <li key={f.name} data-convert-file={f.name} className="flex h-8 items-center gap-2 px-2.5">
-            <span className="min-w-0 flex-1 truncate text-ink" title={f.name}>{f.name}</span>
+            <MiddleEllipsis text={f.name} className="flex-1 text-ink" />
             {f.state !== 'missing' ? (
               <span
                 data-convert-file-state={f.state}
@@ -2325,8 +2326,8 @@ function LibraryEntriesHint({ payload }: { payload: LibraryModulePayload }) {
     <div className="flex flex-col gap-1.5" data-prep-library>
       {payload.entries.map((e, i) => (
         <div key={e.path} className="flex items-baseline justify-between gap-3" data-prep-row="library-entry">
-          <span className="min-w-0 truncate text-ink-2" title={e.path}>
-            <span className="font-mono">{e.open_script}</span>
+          <span className="min-w-0 flex-1 font-mono text-ink-2" title={e.path}>
+            <MiddleEllipsis text={e.open_script} kind="path" title={false} />
           </span>
           {i > 0 && (
             <Button
@@ -2548,7 +2549,7 @@ function SessionDetails({ entry, view, draftRef }: {
         />
       )}
       {runAttempts(report).length > 0 && <RunHistory history={runAttempts(report)} />}
-      {report?.target.script && <Row k={pt('detail.script')} v={<span className="font-mono">{report.target.script}</span>} attr="script" />}
+      {report?.target.script && <Row k={pt('detail.script')} v={<MiddleEllipsis text={report.target.script} kind="path" className="font-mono" />} attr="script" />}
       {env?.kind && (
         <Row
           k={pt('detail.usedBy')}

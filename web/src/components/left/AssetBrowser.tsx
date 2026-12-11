@@ -1276,7 +1276,7 @@ function RuntimeAssetCard({
                   w: formatCm(asset.size_mm[0]),
                   h: formatCm(asset.size_mm[1]),
                 })
-              : { text: asset.script, title: asset.script },
+              : { text: asset.script, title: asset.script, path: true },
         ]}
         used={used}
         // 只留状态文字：「重新运行」是真按钮，住在列表下方的 `SelectedAssetActions`——
