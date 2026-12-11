@@ -11,6 +11,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { setCurrentProjectId } from '@/lib/session'
 import { installMomentSources } from '@/lib/momentCapture'
+import { registerGesture } from './gestureCoordinator'
 import { deleteCanvasWithSession, createCanvasAndActivate } from './canvasSession'
 import { restoreNode } from '@/components/VersionDialog'
 import type { LayoutVersionMeta } from '@/lib/api'
@@ -136,6 +137,22 @@ describe('deleteCanvasWithSession', () => {
     expect(posts).toHaveLength(2)
     const last = posts[1].body.doc.canvases.find((c: { id: string }) => c.id === id)
     expect(last.objects.map((o: { id: string }) => o.id)).toEqual(['t_late'])
+  })
+
+  it('等待期间正在打字、还没落进文档：先收尾再核，重存的节点里有这些字', async () => {
+    const id = createCanvasAndActivate('E')
+    mode = 'hold'
+    const p = deleteCanvasWithSession(id)
+    await vi.waitFor(() => expect(release).not.toBeNull())
+    // 画布文字编辑的形状：内容先只在本地，收尾回调才提交
+    const off = registerGesture(() => { off(); addText('t_typing') })
+    const r1 = release!
+    release = null
+    mode = 'ok'
+    r1()
+    expect(await p).toBe(true)
+    const last = posts.at(-1)!.body.doc.canvases.find((c: { id: string }) => c.id === id)
+    expect(last.objects.map((o: { id: string }) => o.id)).toEqual(['t_typing'])
   })
 
   it('等待期间换了排版：不删', async () => {

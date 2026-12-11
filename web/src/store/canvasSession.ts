@@ -159,6 +159,8 @@ async function saveBeforeDelete(id: string): Promise<boolean> {
       return false
     }
     if (currentTimelineCtx() !== ctx) return false // 等待期间换了项目 / 排版：那份节点说的不是现在这份
+    // 先收掉开着的连续编辑再比：画布文字正在打的字只在输入框里，不收的话看着「没变」，删之前那次收尾才写进来，节点里就没有它
+    finishActiveGesture()
     if (canvasContentRef(id) === ref) return true
   }
   return false
