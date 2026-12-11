@@ -617,6 +617,43 @@ def test_a_failing_model_build_ends_the_session_failed_not_crashed(root, monkeyp
     assert not list(dp.PREPARE_DIR.iterdir())
 
 
+def test_a_rejected_connection_is_named_in_the_dialogue_but_not_in_polling(
+    root, monkeypatch, caplog
+):
+    """登录失败要写明是哪一个连接：名字只进对话记录，轮询仍只有闭集码；日志只记种类，不记名字。"""
+    from tavotto.engine.agent_runner.wires import RunnerFailure
+
+    class Rejected:
+        def complete(self, **_k):
+            raise RunnerFailure("auth", "http_401")
+
+    opts = [{"id": "p1", "label": "My Claude"}, {"id": "sub:codex", "label": "ChatGPT"}]
+    monkeypatch.setattr(ps.choice_mod, "options", lambda: opts)
+    monkeypatch.setattr(ps, "pick_connection", lambda: KEY)
+    monkeypatch.setattr(ps, "make_model", lambda: ps._Built(Rejected(), ps.NO_REDACTION, conn=KEY))
+    with caplog.at_level("INFO", logger=ps.LOG.name):
+        job = ps.SESSIONS.start(scope=SCOPE, project_root=root, data_rel="data/run1.log")
+    assert pub(job)["state"] == "failed" and pub(job)["reason"] == "auth"
+    end = [i for i in job.transcript if i["kind"] == "end"][-1]
+    assert end["connection"] == "My Claude"
+    assert "My Claude" not in repr(pub(job)) and "My Claude" not in caplog.text
+    assert "conn=key" in caplog.text
+
+
+def test_which_name_a_failed_connection_gets(monkeypatch):
+    opts = [{"id": "p1", "label": "Claude"}, {"id": "sub:codex", "label": "ChatGPT"}]
+    monkeypatch.setattr(ps.choice_mod, "options", lambda: opts)
+    _Choice(monkeypatch, "auto")
+    assert ps.failed_connection_label(KEY) == "Claude"
+    assert ps.failed_connection_label({"kind": "cli", "conn_id": "sub:codex"}) == "ChatGPT"
+    assert ps.failed_connection_label({"hosted": True, "provider_id": "tavotto-agent"}) == ""
+    assert ps.failed_connection_label(None) == "", "auto 下没解析出来：不猜是哪个"
+    _Choice(monkeypatch, "connection", "p1")
+    assert ps.failed_connection_label(None) == "Claude"
+    _Choice(monkeypatch, "connection", "gone")
+    assert ps.failed_connection_label(None) == ""
+
+
 class _Choice:
     def __init__(self, monkeypatch, mode, cid=None):
         monkeypatch.setattr(ps.choice_mod, "read_choice", lambda: (mode, cid))

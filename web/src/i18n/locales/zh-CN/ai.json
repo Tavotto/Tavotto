@@ -983,6 +983,7 @@
       "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
       "keptOldPlain": "当前仍为上一次整理的表格。",
       "restart": "重新开始",
+      "authNamed": "{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录",
       "reason": {
         "max_turns": "多次调整后仍未完成",
         "budget": "本次整理可用的次数已用完",

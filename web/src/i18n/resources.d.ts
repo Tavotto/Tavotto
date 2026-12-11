@@ -823,6 +823,7 @@ export default interface Resources {
       },
       "prepare": {
         "asked": "需要你确认一个问题",
+        "authNamed": "{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录",
         "basisB": "这张表由 AI 编写的脚本整理得到",
         "cancelTip": "停止本次整理，原文件不会被修改。",
         "choicesLabel": "可选回复",
