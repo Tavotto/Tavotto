@@ -47,7 +47,7 @@ import { QuickLayoutGutters } from './QuickLayoutGutters'
 import { FigureEdgeHandles, LayoutFramePreview, PageEdgeHandles } from './PageEdgeResize'
 import { Rulers, RULER_SIZE } from './Rulers'
 import { CanvasContextMenu } from './CanvasContextMenu'
-import { placePanelInPage } from '@/lib/panelPlacement'
+import { planFigureAdd } from '@/lib/figureAutoFit'
 import { startDraw, startMarquee, startPan } from './interactions'
 import { penHover, penPointerDown } from './penController'
 import { pencilPointerDown } from './pencilController'
@@ -467,7 +467,9 @@ function useDropGhost(fastEdit: boolean) {
       const size = dropSizeOf(draggedAssetId)
       if (!size) return
       const at = clientToMm(clientX, clientY)
-      const next = placePanelInPage(size.w, size.h, useDocumentStore.getState().doc.page, at)
+      // 与松手后同一个计算（`planFigureAdd`）：落点压住别的图时预览框也是缩小后的那一个
+      const { doc } = useDocumentStore.getState()
+      const next = planFigureAdd({ nativeW: size.w, nativeH: size.h, page: doc.page, objects: doc.objects, at }).box
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next))
     },
     clear: () => setBox(null),

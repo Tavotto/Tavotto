@@ -188,14 +188,14 @@ export function planFigureAdd(i: {
 
   if (at) {
     if (!occupied.some((o) => overlap(base, o))) return none(base, 'drop')
-    const cx = base.x + base.w / 2
-    const cy = base.y + base.h / 2
     for (let s = 0.95; s >= FLOOR_SCALE - EPS; s -= 0.05) {
       const w = base.w * s
       const h = base.h * s
+      // 以落点为中心（钳进页面）：越缩越贴近用户放下的那一点，不是贴着放大时钳过的中心
+      const cx = Math.min(Math.max(at.x, w / 2), page.w - w / 2)
+      const cy = Math.min(Math.max(at.y, h / 2), page.h - h / 2)
       const box = { x: cx - w / 2, y: cy - h / 2, w, h }
-      const inside = box.x >= -EPS && box.y >= -EPS && box.x + w <= page.w + EPS && box.y + h <= page.h + EPS
-      if (inside && !occupied.some((o) => overlap(box, o))) return none(box, 'shrunk', s)
+      if (!occupied.some((o) => overlap(box, o))) return none(box, 'shrunk', s)
     }
     return none(base, 'drop')
   }

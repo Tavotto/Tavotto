@@ -244,6 +244,39 @@ describe('素材落点预览', () => {
     expect(document.querySelector('[data-drop-ghost]')).toBeNull()
     card.remove()
   })
+
+  it('落点压住已有的图：预览框是缩小后的那个，与松手后落下的完全一致', async () => {
+    // 画布上两张图 = 多图排版（单图编辑里拖入不画预览）：fig2 80 × 60，再放一张 10 × 10 的小图
+    const tiny: PanelInfo = { ...asset, id: 'tiny', name: 'tiny', native_w_mm: 10, native_h_mm: 10 }
+    useAssetStore.setState({ byId: { fig1: asset, fig2: asset2, tiny }, panels: [asset, asset2, tiny], loaded: true } as never)
+    await act(async () => void addFigureToLayout('fig2'))
+    await act(async () => void addFigureToLayout('tiny'))
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'fig1' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    const fire = async (type: string, target: Element) =>
+      act(async () => {
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+        Object.defineProperty(ev, 'dataTransfer', { value: dt })
+        Object.defineProperty(ev, 'clientX', { value: mmToWorld(130) })
+        Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+        target.dispatchEvent(ev)
+      })
+    await fire('dragstart', card)
+    await fire('dragover', stage())
+    const ghost = parseFloat(document.querySelector<HTMLElement>('[data-drop-ghost]')!.style.width)
+    expect(ghost).toBeLessThan(mmToWorld(80) - 1) // 80 mm 的原尺寸会压住 fig2，所以缩了
+    await fire('drop', stage())
+    const dropped = useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel' && o.fileId === 'fig1')
+    expect(dropped).toHaveLength(1)
+    expect(mmToWorld(dropped[0].w)).toBeCloseTo(ghost, 1)
+    card.remove()
+  })
 })
 
 describe('素材拖放进画布（文件卡与由脚本生成卡同一条路）', () => {
