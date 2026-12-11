@@ -40,7 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
-import { copyFigureToActiveCanvas } from '@/lib/clipboard'
+import { copyFigureToActiveCanvas } from '@/lib/pasteMaterialize'
 import { addPanel, addRuntimePanel, enterElementEdit, type AddPanelOpts } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { activateCanvas, createCanvasAndActivate } from '@/store/canvasSession'
@@ -168,6 +168,11 @@ export function activeFigurePanel(): PanelObject | null {
 
 export { findFigurePanel } from './documentStore'
 
+/** 要打开 / 添加的图已不在素材清单里：三个入口说同一句（台账里只登记这一处） */
+function reportFigureMissing(figureId: string): void {
+  useUiStore.getState().setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+}
+
 /** 素材 id → 能加进画布的来源：磁盘图的 `PanelInfo`，或带描述符的 runtime 图 */
 type FigureSource = { kind: 'file'; info: PanelInfo } | { kind: 'runtime'; desc: CapturedFigureDescriptor }
 
@@ -264,9 +269,7 @@ export function openFastEdit(
   if (entry !== 'run') return 'deferred'
   const got = ensurePanel(figureId, 'newCanvas', opts?.descriptor)
   if (!got) {
-    useUiStore
-      .getState()
-      .setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+    reportFigureMissing(figureId)
     return 'missing'
   }
   const { panel, created } = got
@@ -365,9 +368,7 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   const here = panelOnActiveCanvas(figureId)
   const carry = here ? null : carrySourceFor(figureId)
   if (!here && !carry && !figureSource(figureId)) {
-    useUiStore
-      .getState()
-      .setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+    reportFigureMissing(figureId)
     return 'missing'
   }
   // 要新建：经 `addPanelToCanvas` 一族加——第二张图进来时模式订阅切到多图排版并取景「页面 ∪ 图」，
@@ -413,9 +414,7 @@ export function addFigureToCanvasAt(
   const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
   const src = carry ? null : figureSource(figureId)
   if (!carry && !src) {
-    useUiStore
-      .getState()
-      .setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+    reportFigureMissing(figureId)
     return 'missing'
   }
   useUiStore.getState().setElementPanel(null)
