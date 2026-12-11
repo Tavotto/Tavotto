@@ -35,6 +35,8 @@ Code 已装 Tavotto 插件时不再复制。`hosts list` 每行多一个 `skill`
 * **写之前先备份，只动 tavotto 那一条。** 文件读不懂（比如带注释的 JSONC）就不写、如实报
   `config_unreadable`——绝不为了写进去把用户的配置整份重写。「断开」只删 tavotto 那一条。
 * **幂等。** 已经是这条配置就 `skipped`，重跑一次看得出「什么都没做」。
+* **启动时自愈（`repair`，ADR 0237）**：条目里的命令是 Tavotto 的、而那个文件已经不在了（应用挪了
+  位置 / 换了安装目录），`sync` 就把 `command` / `args` 换成这一份的，条目里**其余字段一个不动**。命令还在就不碰。
 * **`--json` 时失败也是一行 JSON**，带稳定 `error_code`（界面翻译成一句话，英文 code 不进界面）。
 
 各宿主的格式与位置：JSON 文件类在 `_FILE_HOSTS`；Claude Code 走它自己的 `claude mcp add`（配置文件归它管）；
@@ -50,6 +52,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -92,6 +95,10 @@ ERR_WRITE = "config_write_failed"
 ERR_CLI = "host_cli_failed"
 ERR_HEALTH = "server_health_failed"
 ERR_CODEX = "codex_install_failed"
+#: macOS 从磁盘映像 / 系统隔离的临时位置运行：此时的路径退出后就不存在了，写进编辑器等于写一条死路
+ERR_TEMP_LOCATION = "app_not_in_applications"
+#: 每个配置文件旁边最多留几份备份：最早一份（用户最初的配置）+ 最近的几份
+MAX_BACKUPS = 3
 #: 技能那一步的稳定码（与 `hostskills.ERR_*` 同值）；MCP 已登记而技能没写成时，整次结果如实算失败
 ERR_SKILL_SOURCE = hostskills.ERR_SOURCE
 ERR_SKILL_WRITE = hostskills.ERR_WRITE
@@ -124,6 +131,21 @@ def mcp_launch() -> dict | None:
         # pip / pipx / uvx 装的 wheel 自带 `tavotto_mcp`（#1862）：同一条 `-m tavotto mcp`
         return None
     return {"command": sys.executable, "args": ["-m", "tavotto", "mcp"]}
+
+
+def running_from_temp_location(command: str) -> bool:
+    """macOS：这条命令是否落在退出后就消失的位置——App Translocation，或只读挂载的磁盘映像。
+    只看 `/Volumes/` 前缀会误伤装在外置硬盘上的人，所以问的是那个卷能不能写。"""
+    if sys.platform != "darwin":
+        return False
+    if "/AppTranslocation/" in command:
+        return True
+    if not command.startswith("/Volumes/"):
+        return False
+    try:
+        return bool(os.statvfs(command).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
 
 
 # ----------------------------------------------------------------------------- 项目文件夹
@@ -199,6 +221,18 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _prune_backups(path: Path) -> None:
+    """同一文件的备份封顶 `MAX_BACKUPS`：最早一份永远留着（Tavotto 动它之前的样子），其余只留最近的。删不掉就算了。"""
+    prefix = path.name + ".tavotto-backup-"
+    # 名字里是时间戳，按名字排就是按时间排
+    found = sorted(p for p in path.parent.iterdir() if p.name.startswith(prefix))
+    for old in found[1 : -(MAX_BACKUPS - 1)]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
 def merge_json_file(path: Path, mutate: Callable[[dict], None], *, what: str) -> dict:
     """读 → 改一份副本 → 不同才备份并原子写回。读不懂就不写。返回一步结论（detail 里有备份文件名）。"""
     existed = path.is_file()
@@ -231,6 +265,7 @@ def merge_json_file(path: Path, mutate: Callable[[dict], None], *, what: str) ->
             b = path.with_name(path.name + f".tavotto-backup-{stamp}")
             b.write_bytes(path.read_bytes())
             backup = str(b)
+            _prune_backups(path)
         _atomic_write(path, json.dumps(new, ensure_ascii=False, indent=2) + "\n")
     except OSError as exc:
         return _step(what, ok=False, code=ERR_WRITE, detail=f"{path}：{exc}")
@@ -284,6 +319,8 @@ class FileHost:
     targets: Callable[[], list[FileTarget]]
     #: 写完之后的宿主特有一步（WorkBuddy 的信任）；断开时不撤（信任只对这一条配置的指纹有效）
     after_connect: Callable[[dict, dict], dict | None] | None = None
+    #: 自愈改写条目**之前**的宿主特有一步：(旧条目, 新命令)
+    before_repair: Callable[[dict, dict], dict | None] | None = None
 
 
 def _plain(launch: dict, env: dict) -> dict:
@@ -377,6 +414,18 @@ def _workbuddy_trust(launch: dict, env: dict) -> dict:
     )
 
 
+def _workbuddy_carry_trust(old: dict, launch: dict) -> dict | None:
+    """自愈换了命令，信任的指纹跟着变：**原来信任过**的才把信任带给新命令。用户没信任 / 撤掉了就不替他信任。"""
+    env = old.get("env") if isinstance(old.get("env"), dict) else {}
+    try:
+        raw = (_workbuddy_dir() / "mcp-approvals.json").read_text(encoding="utf-8-sig")
+        book = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    had = f"{workbuddy_trust_hash(old, env)}::{SERVER_NAME}"
+    return _workbuddy_trust(launch, env) if isinstance(book, dict) and had in book else None
+
+
 _FILE_HOSTS: dict[str, FileHost] = {
     "cursor": FileHost(
         "cursor",
@@ -423,6 +472,7 @@ _FILE_HOSTS: dict[str, FileHost] = {
         detect=lambda: _existing([_workbuddy_dir()]),
         targets=lambda: [FileTarget(_workbuddy_dir() / "mcp.json", "mcpServers", _plain)],
         after_connect=_workbuddy_trust,
+        before_repair=_workbuddy_carry_trust,
     ),
     "claude-desktop": FileHost(
         "claude-desktop",
@@ -507,16 +557,31 @@ def _claude_code_connect(launch: dict, env: dict) -> list[dict]:
         # 已经装了 Tavotto 的 Claude Code 插件：再登记一条同名 user 服务会出现两个 Tavotto（配置生成器同一提醒）
         steps.append(_step("register", ok=True, skipped=True, detail=PLUGIN_DETAIL))
         return steps
+    steps.append(_claude_register(claude, launch, env))
+    return steps
+
+
+def _claude_register(claude: list[str], launch: dict, env: dict, timeout: float = 120) -> dict:
     # 重跑幂等：先删掉旧的那一条（没有就当成功），再按现在的命令与文件夹登记
-    _run([*claude, "mcp", "remove", "--scope", "user", SERVER_NAME])
+    _run([*claude, "mcp", "remove", "--scope", "user", SERVER_NAME], timeout=timeout)
     add = [*claude, "mcp", "add", "--scope", "user", SERVER_NAME]
     for k, v in env.items():
         add += ["-e", f"{k}={v}"]
-    rc, out = _run([*add, "--", launch["command"], *launch["args"]])
-    steps.append(
-        _step("register", ok=rc == 0, detail=out.strip()[-300:], code="" if rc == 0 else ERR_CLI)
-    )
-    return steps
+    rc, out = _run([*add, "--", launch["command"], *launch["args"]], timeout=timeout)
+    return _step("register", ok=rc == 0, detail=out.strip()[-300:], code="" if rc == 0 else ERR_CLI)
+
+
+def _claude_code_entry() -> dict | None:
+    """Claude Code 用户级登记里的 tavotto 那一条。**只读**它的 `.claude.json`（写一律走它的 CLI）：
+    `claude mcp get` 会先把服务起一遍，输出也不是给机器读的。"""
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    path = (Path(base) if base else Path.home()) / ".claude.json"
+    try:
+        box = json.loads(path.read_text(encoding="utf-8-sig")).get("mcpServers")
+    except (OSError, ValueError, AttributeError):
+        return None
+    got = box.get(SERVER_NAME) if isinstance(box, dict) else None
+    return got if isinstance(got, dict) else None
 
 
 def _claude_code_disconnect() -> list[dict]:
@@ -613,6 +678,69 @@ def _same_launch(got: dict | None, want: dict) -> bool:
     return strip(got) == strip(want)
 
 
+# ----------------------------------------------------------------------------- 自愈
+def _points_nowhere(entry: dict | None) -> bool:
+    """这一条是 Tavotto 的启动命令，而那个程序已经不在了。
+
+    **命令还在就一律不算**，哪怕不是这一份：机器上可能并存两份 Tavotto（正式版与测试版、桌面版与 pip 装的），
+    按「和我不一样」来修，两份会在每次启动时互相抢同一条。认不出的命令是用户自己写的，也不算。"""
+    if not entry:
+        return False
+    cmd, args = entry.get("command"), entry.get("args")
+    if not isinstance(cmd, str) or not cmd:
+        return False
+    if args == ["mcp"]:
+        if Path(cmd).name.lower() not in ("tavotto-cli", "tavotto-cli.exe"):
+            return False
+    elif args != ["-m", "tavotto", "mcp"]:
+        return False
+    if not Path(cmd).is_absolute():
+        return shutil.which(cmd) is None
+    try:
+        os.stat(cmd)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False  # 没权限看 / 盘没就绪：判不出就别动
+    return False
+
+
+def needs_repair(host: str) -> bool:
+    if host == "claude-code":
+        return _points_nowhere(_claude_code_entry())
+    fh = _FILE_HOSTS.get(host)
+    return bool(fh) and any(_points_nowhere(_target_entry_now(t)) for t in fh.targets())
+
+
+def repair(host: str, launch: dict) -> list[dict]:
+    """把指向已不存在的程序的那一条换成这一份的命令。**只换 `command` / `args`**：`env` 是用户给过的授权范围，
+    `enabled`、超时等是他在编辑器里设的，都原样留着——自愈不许放宽授权，也不许替他重新打开。"""
+
+    def swap(entry: dict) -> dict:
+        return {**entry, "command": launch["command"], "args": list(launch["args"])}
+
+    if host == "claude-code":
+        claude, entry = _claude_argv(), _claude_code_entry()
+        if not claude or not entry:
+            return [_step("detect", ok=False, code=ERR_NOT_INSTALLED)]
+        # 启动同步里跑，限时短一些；没做成下次启动再来
+        return [_claude_register(claude, launch, entry.get("env") or {}, timeout=20)]
+    fh = _FILE_HOSTS[host]
+    steps: list[dict] = []
+    for t in fh.targets():
+        old = _target_entry_now(t)
+        if not _points_nowhere(old):
+            continue
+        # 先办宿主特有的那一步再改条目：反过来的话，它失败之后条目已经不「指向不存在」了，下次启动不会再补
+        extra = fh.before_repair(old, launch) if fh.before_repair else None
+        if extra:
+            steps.append(extra)
+            if not extra["ok"]:
+                continue
+        steps.append(merge_json_file(t.path, _target_mutate(t, swap(old)), what="config"))
+    return steps
+
+
 def health(launch: dict, env: dict) -> dict:
     """按要写进宿主的那条命令真起一次：握手 + 列工具。只证明「这条命令起得来、是完整的服务端」。"""
     msgs = [
@@ -675,6 +803,8 @@ def connect(host: str, project_root: str | None = None) -> dict:
                 )
             ],
         )
+    if running_from_temp_location(launch["command"]):
+        return _result(host, "connect", [_step("server", ok=False, code=ERR_TEMP_LOCATION)])
     steps: list[dict] = []
     root = None
     if project_root:
@@ -687,7 +817,12 @@ def connect(host: str, project_root: str | None = None) -> dict:
             )
         steps.append(_step("project_root", ok=True, skipped=True, detail=root))
     env = env_for(host, root)
-    steps += _write_host(host, launch, env)
+    # 没另指定文件夹、而这一家只是指向失效了：就地修，保留原来的授权范围（照默认重写会把它放宽）
+    steps += (
+        repair(host, launch)
+        if root is None and installed(host) and needs_repair(host)
+        else _write_host(host, launch, env)
+    )
     if any(s.get("error_code") == ERR_NOT_INSTALLED for s in steps) and host != "claude-code":
         return _result(host, "connect", steps, state="not_installed")
     mcp_ok = all(s["ok"] for s in steps)
@@ -833,12 +968,23 @@ def list_hosts() -> dict:
     hosts = []
     for h in HOST_IDS:
         inst = installed(h)
-        conn = bool(inst and connected(h, launch))
+        # 先问「指向还在不在」：Claude Code 的 `mcp list` 对一条起不来的登记照样列出名字
+        broken = bool(inst and needs_repair(h))
+        conn = bool(inst and not broken and connected(h, launch))
         row = {
             "id": h,
             "label": LABELS[h],
             "installed": inst,
             "connected": conn,
+            "state": (
+                "not_installed"
+                if not inst
+                else "needs_repair"
+                if broken
+                else "connected"
+                if conn
+                else "available"
+            ),
             # 'builtin'：不需要单独复制（Codex 的插件自带；Claude 桌面版用 tavotto_guide）
             "skill": "builtin" if h == "codex" else hostskills.skill_state(h),
         }
@@ -936,32 +1082,42 @@ def _sync_codex_plugin(upgrade_plugins: bool) -> dict:
 
 
 def sync(*, upgrade_plugins: bool = False) -> dict:
-    """桌面版启动时调：只处理**已接入**的宿主。技能 missing / stale 补上（本机复制，不联网）；`modified` 不动、如实报；
+    """桌面版启动时调：只处理**已接入**的宿主。指向已不存在的程序的先就地修好（`repair`，不起服务、不弹任何东西），
+    再同步技能与插件。技能 missing / stale 补上（本机复制，不联网）；`modified` 不动、如实报；
     Codex 插件只有 `upgrade_plugins` 且没被关时才联网更新。每个宿主一条，失败带稳定 `error_code`，整体不抛。"""
     launch = mcp_launch()
+    can_repair = launch is not None and not running_from_temp_location(launch["command"])
     rows = []
     for h in HOST_IDS:
         row: dict = {"id": h}
+        done = "synced"
         try:
-            if not (installed(h) and connected(h, launch)):
-                row.update(ok=True, state="not_connected")
+            inst = installed(h)
+            if inst and can_repair and needs_repair(h):
+                bad = next((s for s in repair(h, launch) if not s["ok"]), None)
+                if bad:
+                    row.update(ok=False, state="failed", error_code=bad.get("error_code", "failed"))
+                    rows.append(row)
+                    continue
+                done = "repaired"
+            if not (inst and connected(h, launch)):
+                # 修好了但仍不算「已接入」：用户自己改过别的字段，修指向之外不再动它
+                row.update(ok=True, state=done if done == "repaired" else "not_connected")
             elif h == "codex":
                 row.update(
-                    ok=True, state="synced", skill="builtin", **_sync_codex_plugin(upgrade_plugins)
+                    ok=True, state=done, skill="builtin", **_sync_codex_plugin(upgrade_plugins)
                 )
                 if row["plugin"] == "failed":
                     row.update(ok=False, state="failed")
             elif h in hostskills.BUILTIN_HOSTS:
-                row.update(ok=True, state="synced", skill="builtin")
+                row.update(ok=True, state=done, skill="builtin")
             elif not hostskills.supports(h):
-                row.update(ok=True, state="synced", skill="none")
+                row.update(ok=True, state=done, skill="none")
             elif h == "claude-code" and _claude_code_has_plugin():
-                row.update(ok=True, state="synced", skill="plugin")
+                row.update(ok=True, state=done, skill="plugin")
             else:
                 res = hostskills.install_skill(h)
-                row.update(
-                    ok=res["ok"], state="synced" if res["ok"] else "failed", skill=res["state"]
-                )
+                row.update(ok=res["ok"], state=done if res["ok"] else "failed", skill=res["state"])
                 if res.get("error_code"):
                     row["error_code"] = res["error_code"]
         except Exception as exc:  # noqa: BLE001 — 一家出错不影响别家，也不抛给启动流程

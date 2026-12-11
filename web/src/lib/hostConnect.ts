@@ -7,6 +7,7 @@
  * 同一条纪律，看护 `tests/test_desktop_hosts_button.py`）。英文 code 不进界面，认不出就回退到 `other`。
  */
 import { t } from '@/i18n'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { codexStepLabel } from '@/lib/codexInstall'
 
 /** 引擎每一步的结论（`hostconnect._step()` 逐字段对应；Codex 一项的步骤来自 codexinstall，同形） */
@@ -147,7 +148,7 @@ function lookup(key: string, values?: Record<string, unknown>): string | null {
 /** 失败的那一句：先找本层的译文，再找 Codex 安装器那一层的（Codex 一项的 code 来自它），都没有就 `other` */
 export function hostErrorText(code: string | undefined, host?: string): string {
   const c = code || 'other'
-  const own = lookup(`error.${c}`, { host: host ?? '' })
+  const own = lookup(`error.${c}`, { host: host ?? '', product: PRODUCT_NAME })
   if (own) return own
   const codex = t(`settings.agents.codexInstall.error.${c}`, { ns: 'dialogs', defaultValue: '' })
   if (codex && codex !== `settings.agents.codexInstall.error.${c}`) return codex

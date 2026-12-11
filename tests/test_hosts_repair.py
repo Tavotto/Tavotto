@@ -1,0 +1,337 @@
+"""「接入 AI 编辑器」的启动自愈（ADR 0237）。
+
+主语：**用户机器上宿主配置里 tavotto 那一条指向的那个程序文件还在不在**（这里在临时 HOME 里真的建 / 真的挪走）。
+不在了才修、只换命令与参数；还在（哪怕是另一份 Tavotto）、认不出、读不懂的一律一个字节不动。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import pytest
+
+from tavotto.engine import hostconnect as H
+
+FILE_HOSTS = ("cursor", "vscode", "trae", "zcode", "workbuddy", "claude-desktop", "antigravity")
+
+
+@pytest.fixture()
+def home(tmp_path, monkeypatch):
+    h = tmp_path / "home"
+    h.mkdir()
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))
+    monkeypatch.setenv("APPDATA", str(h / "AppData" / "Roaming"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(h / ".config"))
+    monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(tmp_path / "tavotto-config"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(H, "health", lambda launch, env: H._step("health", ok=True, detail="stub"))
+    monkeypatch.setattr(H, "_claude_argv", lambda: None)
+    monkeypatch.setattr(H, "_codex_connected", lambda: False)
+    return h
+
+
+class App:
+    """一份「装在某处的 Tavotto」：`use()` 之后当前进程就是它；`move()` 把程序文件真的挪走。"""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.tmp, self.mp, self.cli = tmp_path, monkeypatch, None
+
+    def install(self, where: str):
+        self.cli = self.tmp / where / "tavotto-cli"
+        self.cli.parent.mkdir(parents=True)
+        self.cli.write_text("x", encoding="utf-8")
+        launch = {"command": str(self.cli), "args": ["mcp"]}
+        self.mp.setattr(H, "mcp_launch", lambda: launch)
+        return launch
+
+    def move(self, where: str):
+        old = self.cli
+        launch = self.install(where)
+        old.unlink()
+        return launch
+
+
+@pytest.fixture()
+def app(tmp_path, monkeypatch):
+    return App(tmp_path, monkeypatch)
+
+
+def _make_hosts(home):
+    for d in (
+        home / ".cursor",
+        home / ".zcode",
+        home / ".workbuddy",
+        home / ".gemini" / "config",
+        H._appdata() / "Code" / "User",
+        H._appdata() / "Trae" / "User",
+        H._appdata() / "Claude",
+    ):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def _entries(host):
+    return [H._target_entry_now(t) for t in H._FILE_HOSTS[host].targets()]
+
+
+def _snapshot(home):
+    return {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+
+
+def _rows(res):
+    return {r["id"]: r for r in res["hosts"]}
+
+
+def _edit_cursor(home, **fields):
+    f = home / ".cursor" / "mcp.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    d["mcpServers"]["tavotto"].update(fields)
+    f.write_text(json.dumps(d), encoding="utf-8")
+
+
+def test_moving_the_app_repairs_every_file_host_on_the_next_start(home, app):
+    _make_hosts(home)
+    old = app.install("Applications")
+    for h in FILE_HOSTS:
+        assert H.connect(h)["ok"], h
+    new = app.move("UserApplications")
+    before = _rows(H.list_hosts())
+    for h in FILE_HOSTS:
+        assert before[h]["state"] == "needs_repair" and not before[h]["connected"], h
+    synced = _rows(H.sync())
+    for h in FILE_HOSTS:
+        assert synced[h]["ok"] and synced[h]["state"] == "repaired", (h, synced[h])
+        assert [e["command"] for e in _entries(h)] == [new["command"]] * len(_entries(h)), h
+    after = _rows(H.list_hosts())
+    assert all(after[h]["state"] == "connected" and after[h]["connected"] for h in FILE_HOSTS)
+    book = json.loads((home / ".workbuddy" / "mcp-approvals.json").read_text(encoding="utf-8"))
+    assert f"{H.workbuddy_trust_hash(new, {})}::tavotto" in book
+    assert old["command"] != new["command"]
+    quiet = _snapshot(home)
+    assert _rows(H.sync())["cursor"]["state"] == "synced"  # 幂等：第二次启动什么都不写
+    assert _snapshot(home) == quiet
+
+
+def test_a_second_living_copy_never_takes_the_entry_over(home, app):
+    """正式版与测试版并存：两份都在，谁启动都不改对方写的那一条。"""
+    _make_hosts(home)
+    first = app.install("Tavotto")
+    for h in FILE_HOSTS:
+        H.connect(h)
+    app.install("TavottoBeta")
+    before = _snapshot(home)
+    rows = _rows(H.sync())
+    assert all(rows[h]["state"] == "not_connected" for h in FILE_HOSTS)
+    assert _snapshot(home) == before
+    assert _entries("cursor")[0]["command"] == first["command"]
+
+
+def test_repair_swaps_the_command_only_and_never_widens_the_folder_scope(home, app):
+    _make_hosts(home)
+    project = home / "papers" / "figs"
+    project.mkdir(parents=True)
+    app.install("A")
+    for h in ("cursor", "zcode", "antigravity"):
+        assert H.connect(h, str(project))["ok"]
+    _edit_cursor(home, disabled=True, note="mine")
+    new = app.move("B")
+    H.sync()
+    for h in ("cursor", "zcode", "antigravity"):
+        for e in _entries(h):
+            assert e["command"] == new["command"]
+            assert e["env"] == {H.ROOTS_ENV: str(project.resolve())}, h
+    assert _entries("cursor")[0]["disabled"] is True and _entries("cursor")[0]["note"] == "mine"
+
+
+def test_clicking_connect_on_a_broken_entry_keeps_the_folder_scope_too(home, app):
+    _make_hosts(home)
+    project = home / "papers"
+    project.mkdir()
+    app.install("A")
+    H.connect("cursor", str(project))
+    new = app.move("B")
+    res = H.connect("cursor")
+    assert res["ok"] and res["state"] == "needs_new_session"
+    assert _entries("cursor")[0] == {
+        **H._plain(new, {}),
+        "env": {H.ROOTS_ENV: str(project.resolve())},
+    }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"command": "npx", "args": ["tavotto-wrapper"]},
+        {"command": "/gone/my-own-wrapper", "args": ["mcp"]},
+        {"args": ["mcp", "--mine"]},
+    ],
+)
+def test_an_entry_the_user_wrote_is_left_byte_for_byte(home, app, fields):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("cursor")
+    _edit_cursor(home, **fields)
+    app.move("B")
+    before = (home / ".cursor" / "mcp.json").read_bytes()
+    assert _rows(H.sync())["cursor"]["state"] == "not_connected"
+    assert (home / ".cursor" / "mcp.json").read_bytes() == before
+
+
+def test_an_entry_removed_in_the_editor_is_not_added_back(home, app):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("cursor")
+    (home / ".cursor" / "mcp.json").write_text('{"mcpServers": {}}', encoding="utf-8")
+    app.move("B")
+    assert _rows(H.sync())["cursor"]["state"] == "not_connected"
+    assert _entries("cursor") == [None]
+
+
+def test_workbuddy_trust_is_carried_over_only_if_it_was_there(home, app):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("workbuddy")
+    book = home / ".workbuddy" / "mcp-approvals.json"
+    book.write_text("{}", encoding="utf-8")  # 用户撤掉了信任
+    new = app.move("B")
+    assert _rows(H.sync())["workbuddy"]["state"] == "repaired"
+    assert _entries("workbuddy")[0]["command"] == new["command"]
+    assert json.loads(book.read_text(encoding="utf-8")) == {}
+
+
+def test_a_failed_trust_step_leaves_the_entry_for_the_next_start(home, app, monkeypatch):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("workbuddy")
+    new = app.move("B")
+    real = H._workbuddy_trust
+    monkeypatch.setattr(
+        H, "_workbuddy_trust", lambda launch, env: H._step("trust", ok=False, code=H.ERR_WRITE)
+    )
+    row = _rows(H.sync())["workbuddy"]
+    assert (
+        row["state"] == "failed"
+        and row["error_code"] == H.ERR_WRITE
+        and H.needs_repair("workbuddy")
+    )
+    monkeypatch.setattr(H, "_workbuddy_trust", real)
+    assert _rows(H.sync())["workbuddy"]["state"] == "repaired"
+    book = json.loads((home / ".workbuddy" / "mcp-approvals.json").read_text(encoding="utf-8"))
+    assert f"{H.workbuddy_trust_hash(new, {})}::tavotto" in book
+
+
+# ------------------------------------------------------------------ Claude Code
+def test_claude_code_is_repaired_through_its_own_cli_with_the_same_env(home, app, monkeypatch):
+    app.install("A")
+    (home / ".claude.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "tavotto": {"type": "stdio", "env": {H.ROOTS_ENV: "/p"}, **H.mcp_launch()}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls = []
+
+    def run(argv, timeout=120):
+        calls.append(argv)
+        return 0, "tavotto: x mcp - ✓ Connected"
+
+    monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
+    monkeypatch.setattr(H, "_run", run)
+    assert not H.needs_repair("claude-code")
+    new = app.move("B")
+    row = _rows(H.list_hosts())["claude-code"]
+    assert row["state"] == "needs_repair" and not row["connected"]
+    calls.clear()
+    assert _rows(H.sync())["claude-code"]["state"] == "repaired"
+    add = next(a for a in calls if a[1:3] == ["mcp", "add"])
+    assert add[add.index("-e") + 1] == f"{H.ROOTS_ENV}=/p"
+    assert add[add.index("--") + 1 :] == [new["command"], "mcp"]
+
+
+# ------------------------------------------------------------------ 临时位置
+def _fake_volume(monkeypatch, *, read_only):
+    class Stat:
+        f_flag = 1 if read_only else 0
+
+    monkeypatch.setattr(H.sys, "platform", "darwin")
+    monkeypatch.setattr(H.os, "ST_RDONLY", 1, raising=False)
+    monkeypatch.setattr(H.os, "statvfs", lambda p: Stat, raising=False)
+
+
+@pytest.mark.parametrize(
+    ("command", "read_only", "temp"),
+    [
+        ("/Volumes/Tavotto/Tavotto.app/Contents/x/tavotto-cli", True, True),
+        ("/Volumes/ExternalSSD/Applications/Tavotto.app/Contents/x/tavotto-cli", False, False),
+        ("/private/var/folders/q/AppTranslocation/U/d/Tavotto.app/x/tavotto-cli", False, True),
+        ("/Applications/Tavotto.app/Contents/x/tavotto-cli", True, False),
+    ],
+)
+def test_only_a_disk_image_or_a_translocated_app_is_a_temp_location(
+    monkeypatch, command, read_only, temp
+):
+    _fake_volume(monkeypatch, read_only=read_only)
+    assert H.running_from_temp_location(command) is temp
+
+
+def test_a_temp_location_is_never_written_into_an_editor(home, app, monkeypatch):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("cursor")
+    app.move("AppTranslocation")
+    monkeypatch.setattr(H, "running_from_temp_location", lambda c: "/AppTranslocation/" in c)
+    before = _snapshot(home)
+    res = H.connect("cursor")
+    assert not res["ok"] and res["error_code"] == H.ERR_TEMP_LOCATION
+    assert _rows(H.sync())["cursor"]["state"] == "not_connected"
+    assert _snapshot(home) == before
+
+
+# ------------------------------------------------------------------ 备份
+def test_backups_are_capped_but_the_original_is_always_kept(tmp_path, monkeypatch):
+    f = tmp_path / "mcp.json"
+    f.write_text('{"n": "original"}', encoding="utf-8")
+    other = tmp_path / "mcp.json.bak"
+    other.write_text("user's own", encoding="utf-8")
+
+    class Clock(H._dt.datetime):
+        n = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.n += 1
+            return cls(2026, 12, 11, 10, 0, cls.n)
+
+    monkeypatch.setattr(H._dt, "datetime", Clock)
+    for i in range(6):
+        assert H.merge_json_file(f, lambda d, i=i: d.update(n=i), what="config")["ok"]
+    backups = sorted(tmp_path.glob("mcp.json.tavotto-backup-*"))
+    assert [json.loads(b.read_text())["n"] for b in backups] == ["original", 3, 4]
+    assert other.read_text(encoding="utf-8") == "user's own"
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="要 POSIX 权限且非 root")
+def test_a_program_it_may_not_look_at_is_not_called_gone(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "tavotto-cli").write_text("x", encoding="utf-8")
+    entry = {"command": str(locked / "tavotto-cli"), "args": ["mcp"]}
+    locked.chmod(0)
+    try:
+        assert not H._points_nowhere(entry)
+    finally:
+        locked.chmod(0o755)
+    (locked / "tavotto-cli").unlink()
+    assert H._points_nowhere(entry)
+
+
+def test_a_vanished_interpreter_counts_as_gone(tmp_path):
+    args = ["-m", "tavotto", "mcp"]
+    assert H._points_nowhere({"command": str(tmp_path / "venv" / "python"), "args": args})
+    assert not H._points_nowhere({"command": sys.executable, "args": args})
