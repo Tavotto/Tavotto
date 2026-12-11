@@ -582,7 +582,7 @@ async function renderFailure(page) {
     }
     return null
   }, [SEL.actionButton.source, SEL.inspector])
-  if (covered) c.note(`注意：出路按钮被盖住一部分：${covered}`)
+  c.ok(!covered, `出路按钮被盖住一部分，点不全：${covered}`)
   return {
     ...c.verdict(`缺包：原因完整可见、检查器之外有「${repairLabel}」、点一次后图重新画出；长报错（${[...W7_LONG_ERROR].length} 字）完整可见，出路「${action}」（没有点它）`),
     extraShots: extra,
