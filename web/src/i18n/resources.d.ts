@@ -5331,6 +5331,7 @@ export default interface Resources {
       "package_destination_invalid": "项目包导出位置与配置不符。请检查项目的导出目录。",
       "package_file_missing": "缺少上传文件",
       "package_invalid": "不是有效的项目包：{{reason}}",
+      "package_requires_newer": "这个项目包用到了更新版本的功能，请升级后再打开。",
       "package_schema_too_new": "这个项目包由新版本的 Tavotto 创建（格式 v{{schema}}），请升级后再打开",
       "package_schema_unsupported": "这个项目包里的排版格式不受当前版本支持",
       "package_source_outside_project": "项目包引用的素材位于项目文件夹外。",
