@@ -1306,7 +1306,10 @@ def same_quantity(s: adf.DataSummary, x: str, y: str) -> bool:
     mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     sxy = sum((a - mx) * (b - my) for a, b in pairs)
     sxx, syy = sum((a - mx) ** 2 for a in xs), sum((b - my) ** 2 for b in ys)
-    return sxy / math.sqrt(sxx * syy) >= IDENTITY_MIN_R
+    scale = math.sqrt(sxx) * math.sqrt(
+        syy
+    )  # 分开开方再乘：量级很小（1e-100）时 `sxx * syy` 会下溢成 0
+    return scale > 0 and sxy / scale >= IDENTITY_MIN_R
 
 
 def drawn_rows(r: FigureRecipe, s: adf.DataSummary) -> list:
@@ -4031,6 +4034,8 @@ def default_candidates(
         and not cells
         and values is not None
         and same_quantity(values, roles.x_ord, roles.ys[0])
+        # 表里带着配得上的现成误差列（已汇总的表，`line_err` 用它画误差线）：照旧，不拿掉那张带误差线的图
+        and _summarised_shape(entry, values, roles, None) is None
     )
     x_independent = x_independent or identity
     can_trend = roles.x_ord is not None and not x_independent

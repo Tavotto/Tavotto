@@ -67,3 +67,16 @@ def test_two_measurements_of_one_quantity_get_the_identity_line(project, x, y):
 )
 def test_anything_unclear_is_left_alone(project, text):
     assert "scatter_identity" not in [i["title_code"] for i in top(project, text)["items"]]
+
+
+def test_a_supplied_error_column_keeps_its_error_bars(project):
+    text = "measured_MPa,predicted_MPa,predicted_sd_MPa\n" + "".join(
+        f"{a:g},{b:g},0.2\n" for a, b in NEAR
+    )
+    codes = [i["title_code"] for i in top(project, text)["items"]]
+    assert "line_err" in codes and "scatter_identity" not in codes
+
+
+def test_tiny_values_do_not_break_the_recommendation(project):
+    tiny = [(a * 1e-100, b * 1e-100) for a, b in NEAR]
+    assert top(project, csv("measured_MPa", "predicted_MPa", tiny))["items"]
