@@ -52,7 +52,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("merge-data", "W2 多选数据文件、合并成一张图"),
     ("missing-package", "W3 缺包脚本：不开检查器就能到修复入口"),
     ("palette-bars", "W4 柱状图改配色，颜色真的变了"),
-    ("ai-disconnect", "W5 AI 菜单里断开订阅（假命令行）"),
+    ("ai-disconnect", "W5 设置里断开 AI 订阅（假命令行）"),
     ("many-files", "W6 打开 64 个文件的文件夹，清单滚到底"),
 )
 STEP_IDS = tuple(s for s, _ in STEPS)
@@ -273,8 +273,13 @@ def run_driver(cfg: dict, out: Path, timeout: float) -> tuple[dict[str, dict], s
     node = shutil.which("node")
     if node is None:
         return {}, "这台机器没有 node，驱动（Playwright）跑不起来"
-    cfg_path = out / "driver-config.json"
+    # 授权码只放在隔离目录里的配置（用完随目录删除）；留在报告目录里的那份是抹掉授权码的副本
+    cfg_path = Path(cfg["workDir"]) / "driver-config.json"
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    shown = dict(cfg, licenseCode="***" if cfg.get("licenseCode") else None)
+    (out / "driver-config.json").write_text(
+        json.dumps(shown, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     results = out / "driver-results.json"
     results.unlink(missing_ok=True)
     log = out / "driver.log"

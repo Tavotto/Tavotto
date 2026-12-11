@@ -61,9 +61,9 @@ SAMPLES: tuple[Sample, ...] = (
     Sample("long_column_names.csv", "data"),
     Sample("utf16_bom.csv", "data"),
     Sample("merge_a.csv", "data"),
-    Sample("merge_b.csv", "data"),
+    Sample("merge_b_units_row.csv", "data"),
     Sample("merge_c_gbk.csv", "data"),
-    Sample("merge_d_units_row.csv", "data"),
+    Sample("merge_d.csv", "data"),
     Sample("long-name-zh-script", "names", True),
     Sample("long-name-zh-data", "names"),
     Sample("many-files-folder", "folder"),
@@ -135,17 +135,19 @@ def _merge_series(run: int, *, gbk: bool = False, units_row: bool = False) -> by
     rows = ["时间(s),强度(a.u.)"]
     if units_row:
         rows.append("s,a.u.")
-    rows += [f"{t},{round(10 + run * 2 + 6 * (1 - 2.718281828 ** (-t / 8)), 2)}" for t in range(0, 40, 4)]
+    rows += [
+        f"{t},{round(10 + run * 2 + 6 * (1 - 2.718281828 ** (-t / 8)), 2)}" for t in range(0, 40, 4)
+    ]
     return ("\n".join(rows) + "\n").encode("gbk" if gbk else "utf-8")
 
 
-#: 相对 `data/` 的路径 → 内容；`merge_series/` 里四份列名一致、能合成一张图的数据（两份好认、一份 GBK、一份第二行是单位）
+#: 相对 `data/` 的路径 → 内容；`merge_series/` 里四份列名一致、能合成一张图的数据（好认两份、一份 GBK、一份第二行是单位；难认的 b 排在 a 和 c 中间，Shift 框 a–d 时它在选区**当中**）
 MERGE_DIR = "merge_series"
 MERGE_FILES: dict[str, bytes] = {
     "merge_a.csv": _merge_series(0),
-    "merge_b.csv": _merge_series(1),
+    "merge_b_units_row.csv": _merge_series(1, units_row=True),
     "merge_c_gbk.csv": _merge_series(2, gbk=True),
-    "merge_d_units_row.csv": _merge_series(3, units_row=True),
+    "merge_d.csv": _merge_series(3),
 }
 
 DATA_FILES: dict[str, bytes] = {

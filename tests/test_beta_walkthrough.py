@@ -54,6 +54,21 @@ def test_step_ids_match_the_driver():
         assert f"'{sid}':" in driver, sid
 
 
+def test_hardcoded_onboarding_state_matches_e2e_fixtures():
+    """驱动把「新手引导走完」写死（纪元与提示种类）：与 `web/e2e/fixtures.ts` 同一份，纪元变了这里要跟，否则引导盖住页面。"""
+    import re
+
+    fx = (ROOT / "web" / "e2e" / "fixtures.ts").read_text(encoding="utf-8")
+    drv = (ROOT / "scripts" / "beta_walkthrough_ui.mjs").read_text(encoding="utf-8")
+    flow = re.search(r"ONBOARDING_FLOW_VERSION = (\d+)", fx).group(1)
+    assert re.search(rf"flowVersion: {flow}\b", drv), f"驱动里的 flowVersion 不是 e2e 的 {flow}"
+    hints = re.findall(
+        r"'([a-z_]+)'", re.search(r"CARD_HINTS = \[(.*?)\] as const", fx, re.S).group(1)
+    )
+    mine = re.findall(r"'([a-z_]+)'", re.search(r"const HINTS = \[(.*?)\]", drv, re.S).group(1))
+    assert hints == mine
+
+
 def test_resolve_backend_rejects_a_missing_package(tmp_path):
     with pytest.raises(SystemExit):
         bw.resolve_backend(str(tmp_path / "Nope.app"), False, sys.executable)

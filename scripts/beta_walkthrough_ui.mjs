@@ -46,6 +46,8 @@ const SEL = {
   // 缺包修复入口：卡片（现在是准备卡的「确认包名」；另一条分支改成专门的缺包卡后加在这里）
   repairEntries: ['[data-prep-primary]', '[data-dep-repair]', '[data-missing-package-card] button'],
   repairWords: /包名|安装|修复|依赖|缺/,
+  prepLater: '[data-prep-later]', // 准备卡上的「稍后」
+  scriptPrepStatus: '[data-script-prep-status]', // 脚本清单里那一行的「待确认包名」状态
   // 样式 / 配色
   styleScope: (v) => `[data-style-scope-switch] [data-value="${v}"]`,
   paletteSection: '[data-palette-section]',
@@ -153,14 +155,25 @@ async function quickLayout(page) {
   if (locked && !cfg.licenseCode) {
     throw new Skip('「一键排版」是 Pro 功能（工具条上带锁），没有用 --license-code 给授权码；没有授权码就不执行这一步。柱状图脚本本身能不能出图见 W4')
   }
-  if (locked) {
-    const r = await api(page, 'POST', '/api/license/activate', { code: cfg.licenseCode })
-    if (r.status >= 400) throw new Skip(`授权码激活没成功（HTTP ${r.status}）；没有 Pro 就不执行这一步`)
-    await page.reload()
-    await page.locator(SEL.rail('assets')).waitFor({ timeout: 60_000 })
-    await sleep(1500)
-    if (await page.locator(SEL.quickLock).count()) throw new Skip('激活之后「一键排版」仍然带锁（Pro 组件没装上？）；不执行这一步')
+  let activated = false
+  try {
+    if (locked) {
+      const r = await api(page, 'POST', '/api/license/activate', { code: cfg.licenseCode })
+      activated = r.status < 400
+      if (!activated) throw new Skip(`授权码激活没成功（HTTP ${r.status}）；没有 Pro 就不执行这一步`)
+      await page.reload()
+      await page.locator(SEL.rail('assets')).waitFor({ timeout: 60_000 })
+      await sleep(1500)
+      if (await page.locator(SEL.quickLock).count()) throw new Skip('激活之后「一键排版」仍然带锁（Pro 组件没装上？）；不执行这一步')
+    }
+    return await quickLayoutSteps(page)
+  } finally {
+    // 激活会占一个设备名额：走完立刻释放，别把付费授权的席位留在已经删掉的隔离目录里
+    if (activated) await api(page, 'POST', '/api/license/release', {}).catch(() => {})
   }
+}
+
+async function quickLayoutSteps(page) {
   const c = checks()
   await dismissPrepCard(page)
   // 四张柱状图各跑一次、都放上同一张画布：运行 → 退出图内编辑 → 添加到画布
@@ -203,25 +216,28 @@ async function mergeData(page) {
   const series = page.locator(`${SEL.dataRow}[title^="merge_"]`)
   await series.first().waitFor({ timeout: 30_000 })
   const n = await series.count()
-  if (!c.ok(n === 4, `数据清单里 merge_ 开头的文件有 ${n} 份，应是 4 份`)) return c.verdict()
-  const state = () => page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => ({ name: (e.getAttribute('title') || '').split(' · ')[0], kind: e.dataset.kind, sel: e.getAttribute('aria-selected') === 'true' })).filter((r) => r.name.startsWith('merge_')), SEL.dataRow)
-  await series.nth(0).click()
-  await sleep(1200)
-  await series.nth(3).click({ modifiers: ['Shift'] })
-  await sleep(1500)
-  let rows = await state()
-  const missing = rows.filter((r) => !r.sel)
-  const picked = rows.filter((r) => r.sel).map((r) => `${r.name}（${r.kind}）`)
-  c.ok(missing.length === 0, `点第一份、Shift 点第四份（界面标成 ${rows[3]?.kind}）后，应选上 4 份，实际只有 [${picked.join('、') || '无'}] 被选中，没被选上的 ${missing.map((r) => `${r.name}（${r.kind}）`).join('、')}，界面没有任何说明`)
-  // 就算上一条没过，也继续量「合并」本身：退回只框前 3 份（都是认得出的表）
-  if (missing.length) {
-    await series.nth(0).click()
-    await sleep(800)
-    await series.nth(2).click({ modifiers: ['Shift'] })
+  if (!c.ok(n === 4, `数据清单里 merge_ 开头的文件有 ${n} 份，应是 4 份（a 好认、b 第二行是单位、c 是 GBK、d 好认）`)) return c.verdict()
+  const state = () =>
+    page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => ({ name: (e.getAttribute('title') || '').split(' · ')[0], kind: e.dataset.kind, sel: e.getAttribute('aria-selected') === 'true' })).filter((r) => r.name.startsWith('merge_')), SEL.dataRow)
+  const label = (r) => `${r.name}（界面标成 ${r.kind}）`
+  const frame = async (from, to) => {
+    await series.nth(from).click()
     await sleep(1200)
-    rows = await state()
-    c.note(`退回 Shift 框前 3 份后选中 ${rows.filter((r) => r.sel).length} 份`)
+    await series.nth(to).click({ modifiers: ['Shift'] })
+    await sleep(1500)
+    return state()
   }
+  // 判据一：选区**当中**有认不出的文件（b）——Shift 框住 a–d，四份都该进选区，不许无声略过
+  let rows = await frame(0, 3)
+  const dropped = rows.filter((r) => !r.sel)
+  c.ok(dropped.length === 0, `Shift 从 a 框到 d，选区当中这几份没有被选上：${dropped.map(label).join('、')}；界面没有任何说明`)
+  // 判据二：Shift 直接点在认不出的文件（b）上——a、b 都该选上
+  const onUnsure = await frame(0, 1)
+  const picked = onUnsure.filter((r) => r.sel).map((r) => r.name)
+  c.ok(picked.length === 2, `Shift 点在 ${label(onUnsure[1])} 上后，选区是 [${picked.join('、') || '无'}]，应是 a、b 两份（现在只是把它当单击打开，前面的选区丢了）`)
+  // 合并本身：回到 a–d，按此刻选上的合并
+  rows = await frame(0, 3)
+  const chosen = rows.filter((r) => r.sel)
   const merge = page.locator(SEL.batchMerge)
   if (!c.ok((await merge.count()) > 0, '多选之后没有出现「合并作图」')) return c.verdict()
   c.ok((await page.locator(SEL.batchEach).count()) > 0, '多选之后没有出现「分别作图」')
@@ -230,10 +246,10 @@ async function mergeData(page) {
     page.locator(SEL.candidateOk).first().waitFor({ timeout: 90_000 }).then(() => 'drawn'),
     page.locator(SEL.groupProblem).first().waitFor({ timeout: 90_000 }).then(() => 'problem'),
   ]).catch(() => 'timeout')
-  if (outcome === 'drawn') c.note(`合并作图本身：选中的 ${rows.filter((r) => r.sel).length} 份合并后画出了图`)
+  if (outcome === 'drawn') c.note(`合并作图本身：选上的 ${chosen.length} 份合并后画出了图`)
   if (outcome === 'problem') c.ok(false, `合并作图没画出来：${(await page.locator(SEL.groupProblem).first().innerText()).replace(/\s+/g, ' ')}`)
   else c.ok(outcome === 'drawn', '合并作图 90 s 内既没画出图也没说原因')
-  return c.verdict('4 份数据（含 GBK、含单位行）都被选上并合并画出了一张图')
+  return c.verdict('四份数据（含 GBK、含单位行）都被 Shift 选上，并合并画出了一张图')
 }
 
 // ---------------------------------------------------------------- W3 缺包：不开检查器就能到修复入口
@@ -261,7 +277,14 @@ async function missingPackage(page) {
   let hit = null
   for (let i = 0; i < 180 && !hit; i++) { hit = await find(); if (!hit) await sleep(500) }
   c.ok(!!hit, '运行缺包脚本 90 s 内，检查器之外没有出现任何带「包名 / 安装 / 修复 / 依赖」字样的可点入口')
-  return c.verdict(hit ? `检查器之外出现了入口「${hit.text}」（${hit.sel}），全程没点过检查器` : '')
+  // 点了「稍后」把卡收起来之后，入口不能就此消失：脚本清单里该有一行状态（或卡片仍在），仍在检查器之外
+  if (hit) {
+    await page.locator(SEL.prepLater).first().click().catch(() => {})
+    await sleep(1200)
+    const still = (await page.locator(SEL.scriptPrepStatus).count()) + (await find() ? 1 : 0)
+    c.ok(still > 0, '点「稍后」收起准备卡之后，检查器之外再也找不到缺包的任何入口或状态')
+  }
+  return c.verdict(hit ? `检查器之外出现了入口「${hit.text}」（${hit.sel}），全程没点过检查器；点「稍后」后脚本清单里仍有「待确认包名」状态` : '')
 }
 
 // ---------------------------------------------------------------- W4 柱状图改配色
