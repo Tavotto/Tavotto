@@ -47,6 +47,7 @@ import { useViewportStore } from '@/store/viewportStore'
 import { fitStage, zoomToSelection } from '@/store/zoomToSelection'
 import { setChangePlanUndoRunner } from '@/store/changePlanStore'
 import { setAgentMergeUndoRunner } from '@/lib/agentMerge'
+import { setBatchUndoRunner } from '@/store/batchPrepareStore'
 import { setQuickLayoutUndoRunner } from '@/store/quickLayoutActions'
 import { canNudgeGap, nudgePathTextGap } from '@/store/pathTextActions'
 
@@ -198,6 +199,7 @@ setQuickLayoutUndoRunner(() => runUndoRedo(false))
 setChangePlanUndoRunner(() => runUndoRedo(false))
 // 并进来含删除时状态栏上的「撤销」（ADR 0212 第 5 期 ②，维护者 2026-11-26 选 2）：同一个入口
 setAgentMergeUndoRunner(() => runUndoRedo(false))
+setBatchUndoRunner(() => runUndoRedo(false))
 // 进单图编辑后 PDF 自动重画的状态行「撤销」（体验报告 v3.1 2A）：同一个入口
 setRedrawUndoRunner(() => runUndoRedo(false))
 

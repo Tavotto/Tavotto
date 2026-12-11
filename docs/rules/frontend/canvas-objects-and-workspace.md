@@ -216,6 +216,7 @@ order: 210
   画进 PDF、PNG 由注好的 PDF 重栅格化（两载体同源）；只有 PNG 的素材回
   `annotations_need_pdf`。写回成功后画布原件移除（可撤销）。面板带旋转/
   翻转不支持（UI 给原因）。
+- **首次打开的欢迎状态与批量生成（体验报告 v3.1 第 1 条，ADR 0124 修订 §八）**：空画布中央（`canvas/EmptyPickCards.tsx`）列出**这个文件夹的全部图**，清单只有一份——`lib/welcomeItems.ts`（已有的图 `visibleFigureCards` ∪ 扫描里 `role==='plot'` 且素材清单里没有它的图的脚本；**不用 `registered` 判待生成**，后端会按静态推断把没跑过的脚本也登记上）；标题计数、摆出的项数、「以及另外 N 张」、右下角「准备」卡「欢迎状态可见时不自动弹出（仍记已弹过）」都从它出（`hooks/useWelcome.ts` 的 `useWelcomeState`，素材清单已回来且恢复已落定才下结论），**计数与列出的项数恒等**。主按钮：≥ 2 项「全部添加到画布」（`store/welcomeActions.ts`：已有的图经 `addFigureToLayout` 依次加入并 `squashTop` 成一条历史；待生成的交 `store/batchPrepareStore.ts`），1 项「打开」（`openFastEdit` / 现有「打开并运行」，不先放进画布）。批量队列：并发 2、逐个 `open(…, { run: true, batch: true, show: false, placeIn })`（`batch` = 不抢聚焦、不走自动进入编辑）、需要回答的归「需要处理」不弹卡、409 名额满放回队列、落地只调 `addRuntimePanelToCanvas`（**不调 `openFastEdit`**、不新建 / 不切换画布；用户在别的画布上就等回到那张画布再落，目标画布没了就放弃）、`clear()` 随换项目换代。看护：`canvas/emptyStart.test.tsx`、`lib/welcomeItems.test.ts`、`store/batchPrepareStore.test.ts`、`e2e/first-open-welcome.spec.ts`。
 - **空状态**：一律用 `components/ui/EmptyState`（图标+短标题+≤1 句+≤1 动作
   +≤1 条**次级文字链接**）。次级那一条只给「起步」空态用（画布空时的
   「试用示例」，走 `runTutorialEntry` 统一入口），画成裸文字链接而不是第二颗

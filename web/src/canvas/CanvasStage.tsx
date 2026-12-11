@@ -1,4 +1,4 @@
-import { visibleFigureCards } from '@/lib/figureGroup'
+import { useWelcomeItems, useWelcomeState } from '@/hooks/useWelcome'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { perfCount } from '@/perf/core'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +13,7 @@ import { DocWindowCard } from '@/components/DocWindowCard'
 import { heldEntryCount, subscribeHeldEntries } from '@/store/documentRestore'
 import { runTutorialEntry } from '@/lib/onboarding/tutorial'
 import { useAssetStore } from '@/store/assetStore'
+import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useExactPanelManifest } from '@/store/renderStore'
@@ -658,10 +659,14 @@ function EmptyHint() {
   const viewH = useViewportStore((s) => s.viewH)
   const page = useDocumentStore((s) => s.doc.page)
   const assetsLoaded = useAssetStore((s) => s.loaded)
-  const panels = useAssetStore((s) => s.panels)
-  const viewScope = useAssetStore((s) => s.viewScope)
-  // 有没有可摆的图按「看得见的图」算（ADR 0184）：从脚本进来、脚本还没出图时是空状态，不是一块空的选图卡
-  const hasAssets = visibleFigureCards(panels, viewScope).length > 0
+  // 有没有可摆的图：这个文件夹的全部图（已有的 ∪ 尚未生成的脚本，ADR 0184 的「看得见的图」+ 项目扫描）；
+  // 从脚本进来、脚本还没出图时没有可摆的图，是空状态，不是一块空的欢迎状态
+  const welcome = useWelcomeItems()
+  const hasAssets = welcome.length > 0
+  // 清单的后半来自项目扫描：扫描还没结论时画布中央先不摆（不先闪一个「3 张图」再跳成「9 张图」）
+  const { held: scanHeld } = useWelcomeState()
+  // 「全部添加到画布」之后脚本在后台生成：这段时间画布空着也不再摆欢迎状态（状态行在说「正在生成 N 张图…」）
+  const batching = useBatchPrepareStore((s) => s.active)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
@@ -670,6 +675,7 @@ function EmptyHint() {
   const drawing = useUiStore((s) => s.tool !== 'select')
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
+  if ((batching || scanHeld) && !restoreIssue) return null
   const showCards = assetsLoaded && hasAssets
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
@@ -720,7 +726,7 @@ function EmptyHint() {
       >
         {/* 项目里有图：直接在纸面上陈列选图卡（B5），单张卡用 raised 纸卡承载，外层不再套盒子 */}
         {showCards ? (
-          <EmptyPickCards panels={panels} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
+          <EmptyPickCards items={welcome} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
         ) : (
         <EmptyState
           art="canvas"

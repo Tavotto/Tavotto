@@ -40,6 +40,8 @@ import { PreparationCard } from '@/components/PreparationCard'
 import { ScriptLibrary } from '@/components/left/ScriptLibrary'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ONBOARDING_DEFAULTS, useOnboardingStore } from '@/store/onboardingStore'
+import { useAssetStore } from '@/store/assetStore'
+import { useDocumentStore } from '@/store/documentStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { resetProjectScanBookkeeping, useProjectScanStore } from '@/store/projectScanStore'
 import { useProjectStore } from '@/store/projectStore'
@@ -313,10 +315,71 @@ describe('引导卡：扫描发现绘图脚本', () => {
 
   const card = () => host.querySelector<HTMLElement>('[data-prep-card]')
 
+  /** 画布上已有对象（恢复出来的排版）：欢迎状态不出现，扫描发现的卡片才自动弹（欢迎状态可见时不弹，见下面两条） */
+  const occupyCanvas = () =>
+    useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [{ id: 'o1', type: 'text' } as never] } }))
+  const emptyCanvas = () => useDocumentStore.setState((st) => ({ doc: { ...st.doc, objects: [] } }))
+
   beforeEach(() => {
     resetProjectScanBookkeeping()
     useProjectStore.setState({ project: { open: true, id: 'pj-a' } } as never)
     useOnboardingStore.setState({ ...ONBOARDING_DEFAULTS })
+    useAssetStore.setState({ panels: [], byId: {}, loaded: true })
+    occupyCanvas()
+  })
+
+  afterEach(() => {
+    emptyCanvas()
+    useAssetStore.setState({ panels: [], byId: {}, loaded: false })
+  })
+
+  it('空画布上欢迎状态可见（有脚本待生成）：不自动弹，但照记「已弹过」，之后也不再自动弹', async () => {
+    emptyCanvas()
+    useProjectScanStore.setState({ scan: scan() })
+    await mount(<PreparationCard />)
+    expect(card()).toBeNull()
+    expect(useUiStore.getState().guideCard).toBe('closed')
+    expect(JSON.parse(localStorage.getItem('tavotto.guideCard.autoShown') ?? '[]')).toContain('pj-a')
+    // 欢迎状态之后消失（画布有了图）：也不补弹
+    occupyCanvas()
+    await act(async () => useProjectScanStore.setState({ scan: { ...scan(), scan_id: 's2' } }))
+    await flush()
+    expect(card()).toBeNull()
+  })
+
+  it('素材清单还没回来 / 上次排版还在恢复：先不下结论（不弹也不记），落定后按欢迎状态是否可见再定', async () => {
+    emptyCanvas()
+    useAssetStore.setState({ panels: [], byId: {}, loaded: false })
+    useProjectScanStore.setState({ scan: scan() })
+    await mount(<PreparationCard />)
+    expect(card()).toBeNull()
+    expect(localStorage.getItem('tavotto.guideCard.autoShown')).toBeNull()
+    // 清单回来、画布仍空：欢迎状态可见 → 记「已弹过」、不弹
+    await act(async () => useAssetStore.setState({ loaded: true }))
+    expect(card()).toBeNull()
+    expect(JSON.parse(localStorage.getItem('tavotto.guideCard.autoShown') ?? '[]')).toContain('pj-a')
+  })
+
+  it('9 个绘图脚本：标题说 9 个，单选列表与详情都完整列出 9 行（不再截成前 6 个）', async () => {
+    const tgt = (script: string) => ({
+      script, role: 'plot', evidence: 'dynamic_stems', registered: false, entry: '__main__', scope: '.',
+      checked: true, session_target: { script, entry: '__main__' },
+    })
+    const names = Array.from({ length: 9 }, (_, i) => `fig${i + 1}.py`)
+    useProjectScanStore.setState({
+      scan: { ...scan(), outcome: { kind: 'choose_target' }, targets: names.map(tgt), default_target: null, target_choice: 'multiple' } as unknown as ProjectScan,
+    })
+    await mount(<PreparationCard />)
+    expect(card()!.querySelector('[data-prep-line]')!.textContent).toContain('9')
+    expect(card()!.querySelectorAll('[data-scan-target]')).toHaveLength(9)
+    await act(async () => card()!.querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
+    expect(card()!.querySelectorAll('[data-prep-row^="target:"]')).toHaveLength(9)
+  })
+
+  it('画布上已有图（恢复出来的排版）：欢迎状态不出现，扫描发现的卡片照旧自动弹', async () => {
+    useProjectScanStore.setState({ scan: scan() })
+    await mount(<PreparationCard />)
+    expect(card()).not.toBeNull()
   })
 
   it('自动弹一次、弹出时不建会话；「打开并运行」才建（检查完接着认领 run_when_ready），不走旧的试运行', async () => {

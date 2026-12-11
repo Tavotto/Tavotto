@@ -1,0 +1,381 @@
+/**
+ * 「全部添加到画布」的后台生成队列（体验报告 v3.1 第 1 条，ADR 0124 修订「批量认领」）。
+ *
+ * 看护的界线：
+ *   * 并发上限 2，一个一个出队；需要用户回答的 / 出错的不挡后面的；
+ *   * 落地只调 `addRuntimePanelToCanvas`、不进图内编辑、不新建 / 不切换画布；
+ *   * 服务端活动意图上限（409 `preparation_run_intent_limit`）：放回队列等名额，40 个脚本一个不丢、不死等；
+ *   * 项目换代（`clear()`）后在途结果不落进新项目；目标画布被删了放弃落地；用户在别的画布上时等回到那张画布再落；
+ *   * 已有的图与后台落地的图并成**一条**可撤销历史。
+ *
+ * 准备会话 store 的 `open` 用 `setState` 注入（不对 zustand 的 getState 做 spy：set 会把函数抄进新 state，restoreAllMocks 还原不掉）。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CapturedFigureDescriptor, PanelInfo, PreparationReport } from '@/lib/api'
+import { setCurrentProjectId } from '@/lib/session'
+import { emptyProject } from '@/types/document'
+import { useAssetStore } from './assetStore'
+import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, useBatchPrepareStore, verdictOf } from './batchPrepareStore'
+import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from './canvasSession'
+import { useDocumentStore } from './documentStore'
+import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
+import { useUiStore } from './uiStore'
+import { addWelcomeItems } from './welcomeActions'
+import { startWorkspaceModeSync, useWorkspaceStore } from './workspace'
+
+vi.mock('./figureSnapshotInvalidation', () => ({}))
+globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+
+const desc = (script: string): CapturedFigureDescriptor => ({
+  asset_id: `runtime:${script}#fig`,
+  script,
+  entry: '__main__',
+  stem: 'fig',
+  capture_source: 'savefig',
+  execution_profile: 'safe',
+  original_artifact: null,
+  size_mm: [80, 60],
+  source_fingerprint: 'sha256:x',
+  can_writeback_artifact: false,
+  can_writeback_source: false,
+})
+
+type Mode = 'running' | 'done' | 'failed' | 'attention' | 'waiting'
+const report = (script: string, mode: Mode, attempt = 'a1'): PreparationReport =>
+  ({
+    session_id: `s-${script}`,
+    config_revision: 1,
+    observation_seq: 1,
+    phase: mode === 'done' ? 'completed' : mode === 'failed' ? 'completed' : mode === 'attention' ? 'ready_to_run' : 'running',
+    outcome: { kind: mode === 'done' ? 'succeeded' : mode === 'failed' ? 'failed' : 'pending' },
+    actions: [],
+    provider: { plan_id: 'p', attempt_id: attempt, attempts: 1, dependency: null },
+    captured: mode === 'done' ? [desc(script)] : [],
+    intent:
+      mode === 'running' || mode === 'waiting'
+        ? { id: 'i', status: 'active', waiting_on: mode === 'waiting' ? 'workdir' : '', steps: 0, max_steps: 5 }
+        : undefined,
+  }) as unknown as PreparationReport
+
+const entryOf = (script: string, mode: Mode, over: Partial<PrepEntry> = {}): PrepEntry =>
+  ({
+    key: `script:${script}`,
+    target: { script },
+    pj: null,
+    report: report(script, mode),
+    connection: 'ok',
+    restarted: false,
+    rejection: null,
+    failure: null,
+    pending: null,
+    editing: [],
+    editRenders: {},
+    armed: mode === 'running',
+    armMaybe: false,
+    ...over,
+  }) as unknown as PrepEntry
+
+const setEntry = (script: string, e: PrepEntry) =>
+  useProjectPreparationStore.setState((s) => ({ entries: { ...s.entries, [`script:${script}`]: e } }))
+const finish = (script: string, mode: Mode) => setEntry(script, entryOf(script, mode))
+
+let opened: string[] = []
+/** 脚本 → 一次 open 之后条目落在什么状态（默认：运行中，等测试用 finish 收尾） */
+let onOpen: Record<string, (script: string) => void> = {}
+let serverLimit = Infinity
+
+function installFakeOpen() {
+  opened = []
+  onOpen = {}
+  useProjectPreparationStore.setState({
+    open: vi.fn(async (target: { script?: string }) => {
+      const script = target.script as string
+      opened.push(script)
+      const active = Object.values(useProjectPreparationStore.getState().entries).filter(
+        (e) => e.report?.intent?.status === 'active',
+      ).length
+      if (active >= serverLimit) {
+        setEntry(script, entryOf(script, 'attention', { rejection: { code: 'preparation_run_intent_limit' } }))
+        return
+      }
+      if (onOpen[script]) onOpen[script](script)
+      else setEntry(script, entryOf(script, 'running'))
+    }) as never,
+  })
+}
+
+const ready = async () => {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+}
+
+const st = () => useDocumentStore.getState()
+const panels = () => st().doc.objects.filter((o) => o.type === 'panel')
+const status = () => useUiStore.getState()
+let stopSync: () => void = () => {}
+
+beforeEach(async () => {
+  localStorage.clear()
+  stopSync()
+  useBatchPrepareStore.getState().clear()
+  useProjectPreparationStore.getState().clear()
+  useWorkspaceStore.getState().clear()
+  useUiStore.setState({ status: null, statusAction: null, statusOwner: null, elementPanelId: null })
+  setCurrentProjectId('pj-a')
+  await st().switchDocument(emptyProject(), 'd_batch')
+  stopSync = startWorkspaceModeSync()
+  installFakeOpen()
+})
+
+afterEach(() => {
+  stopSync()
+  useBatchPrepareStore.getState().clear()
+  useProjectPreparationStore.getState().clear()
+  setCurrentProjectId(null)
+})
+
+const start = (scripts: string[], added = 0) => useBatchPrepareStore.getState().start(scripts, { added, entry: null })
+const itemState = (script: string) => useBatchPrepareStore.getState().run?.items.find((i) => i.script === script)?.state
+
+describe('队列：并发上限 2，一个一个出队', () => {
+  it('5 个脚本同时只发起 2 个；一个收尾后下一个才发起', async () => {
+    start(['a.py', 'b.py', 'c.py', 'd.py', 'e.py'])
+    await ready()
+    expect(BATCH_CONCURRENCY).toBe(2)
+    expect(opened).toEqual(['a.py', 'b.py'])
+    finish('a.py', 'done')
+    await ready()
+    expect(opened).toEqual(['a.py', 'b.py', 'c.py'])
+    finish('b.py', 'done')
+    finish('c.py', 'done')
+    await ready()
+    expect(opened).toEqual(['a.py', 'b.py', 'c.py', 'd.py', 'e.py'])
+  })
+
+  it('需要用户回答的 / 出错的不挡队列，也不弹准备卡；状态行汇总「未能生成」', async () => {
+    useUiStore.setState({ guideCard: 'closed' })
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    onOpen['b.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    start(['a.py', 'b.py', 'c.py', 'd.py'])
+    await ready()
+    // a 在等回答、b 出错：两个槽都释放，c d 照常发起
+    expect(opened).toEqual(['a.py', 'b.py', 'c.py', 'd.py'])
+    expect(itemState('a.py')).toBe('attention')
+    expect(itemState('b.py')).toBe('failed')
+    finish('c.py', 'done')
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(2)
+    const m = status()
+    expect(m.statusOwner).toBe(BATCH_STATUS_OWNER)
+    expect(m.status).toMatchObject({ key: 'stage.batchPartial', values: { done: 2, failed: 2 } })
+    expect(m.statusAction).not.toBeNull()
+    // 没有替用户弹卡
+    expect(useUiStore.getState().guideCard).toBe('closed')
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+  })
+
+  it('没被代认领的脚本（检查完没有可直接运行的动作）归为「需要处理」，不占槽', async () => {
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'attention'))
+    start(['a.py', 'b.py'])
+    await ready()
+    expect(itemState('a.py')).toBe('attention')
+    expect(opened).toEqual(['a.py', 'b.py'])
+  })
+
+  it('进度句子：正在生成 N 张图…；全部完成：已添加 N 张图（带「撤销」）', async () => {
+    start(['a.py', 'b.py', 'c.py'])
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 3 } })
+    finish('a.py', 'done')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchProgress', values: { count: 2 } })
+    finish('b.py', 'done')
+    finish('c.py', 'done')
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 3 } })
+    expect(status().statusAction).not.toBeNull()
+  })
+})
+
+describe('落地：只放进发起时的画布，不进图内编辑、不新建画布', () => {
+  it('图放进发起时的那张画布；画布数、图内编辑态都不变', async () => {
+    const canvases = st().canvases.length
+    const canvasId = st().activeCanvasId
+    start(['a.py', 'b.py'])
+    await ready()
+    finish('a.py', 'done')
+    finish('b.py', 'done')
+    await ready()
+    expect(panels().map((p) => (p.type === 'panel' ? p.fileId : '')).sort()).toEqual(['runtime:a.py#fig', 'runtime:b.py#fig'])
+    expect(st().canvases).toHaveLength(canvases)
+    expect(st().activeCanvasId).toBe(canvasId)
+    expect(useUiStore.getState().elementPanelId).toBeNull()
+    // 两张图 = 多图排版：没有图被「打开」进单图编辑
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+  })
+
+  it('同一次尝试只落一次；发起前就已经跑完的旧结果不算这次的', async () => {
+    // 旧结果：条目里已有 completed + 有图的报告（上次的运行），这次点击发起后还没出新结果
+    setEntry('a.py', entryOf('a.py', 'done'))
+    onOpen['a.py'] = () => {} // 保持旧报告不变（模拟「重新检查」还没带回新结果）
+    start(['a.py'])
+    await ready()
+    expect(panels()).toHaveLength(0)
+    // 新的一次尝试跑完
+    setEntry('a.py', { ...entryOf('a.py', 'done'), report: report('a.py', 'done', 'a2') } as PrepEntry)
+    await ready()
+    expect(panels()).toHaveLength(1)
+    // 同一份报告再来一遍订阅回调：不重复落
+    useProjectPreparationStore.setState((s) => ({ entries: { ...s.entries } }))
+    await ready()
+    expect(panels()).toHaveLength(1)
+  })
+
+  it('用户中途换到了别的画布：先不替他切回去，回到那张画布再落', async () => {
+    const target = st().activeCanvasId
+    start(['a.py'])
+    await ready()
+    const other = createCanvasAndActivate('另一张')
+    finish('a.py', 'done')
+    await ready()
+    expect(st().activeCanvasId).toBe(other)
+    expect(panels()).toHaveLength(0)
+    expect(useBatchPrepareStore.getState().active).toBe(true)
+    activateCanvas(target)
+    await ready()
+    expect(panels()).toHaveLength(1)
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+  })
+
+  it('目标画布被删了：放弃落地（记为未能生成），不落到别的画布', async () => {
+    const target = st().activeCanvasId
+    const other = createCanvasAndActivate('另一张')
+    activateCanvas(target)
+    start(['a.py'])
+    await ready()
+    activateCanvas(other)
+    expect(deleteCanvasWithSession(target)).toBe(true)
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(0)
+    expect(itemState('a.py')).toBe('failed')
+  })
+
+  it('换项目（clear）之后在途结果不落进新项目', async () => {
+    start(['a.py', 'b.py'])
+    await ready()
+    useBatchPrepareStore.getState().clear()
+    expect(useBatchPrepareStore.getState().run).toBeNull()
+    finish('a.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(0)
+    expect(opened).toEqual(['a.py', 'b.py'])
+    // 状态行那条提示也一并收掉
+    expect(status().statusOwner).not.toBe(BATCH_STATUS_OWNER)
+  })
+})
+
+describe('服务端活动意图上限（409 preparation_run_intent_limit）', () => {
+  it('名额只有 1 个、并发 2：被拦下的放回队列等名额，5 个全部生成，一个不丢', async () => {
+    serverLimit = 1
+    start(['a.py', 'b.py', 'c.py', 'd.py', 'e.py'])
+    await ready()
+    for (let round = 0; round < 12 && panels().length < 5; round++) {
+      for (const s of ['a.py', 'b.py', 'c.py', 'd.py', 'e.py']) {
+        if (useProjectPreparationStore.getState().entries[`script:${s}`]?.report?.intent?.status === 'active') finish(s, 'done')
+      }
+      await ready()
+    }
+    serverLimit = Infinity
+    expect(panels()).toHaveLength(5)
+    expect(useBatchPrepareStore.getState().run!.items.every((i) => i.state === 'placed')).toBe(true)
+  })
+
+  it('40 个脚本、32 个名额被等回答的意图占满：剩下的不死等、不丢项，全部有归属', async () => {
+    serverLimit = 32
+    const names = Array.from({ length: 40 }, (_, i) => `s${i}.py`)
+    for (const n of names.slice(0, 32)) onOpen[n] = (s) => setEntry(s, entryOf(s, 'waiting'))
+    start(names)
+    await ready()
+    for (let i = 0; i < 20; i++) await ready()
+    const items = useBatchPrepareStore.getState().run!.items
+    expect(items).toHaveLength(40)
+    expect(items.every((i) => i.state === 'attention')).toBe(true)
+    expect(useBatchPrepareStore.getState().active).toBe(false)
+    // 状态行说的数与项数对得上：已添加 0 张、40 个未能生成
+    expect(status().status).toMatchObject({ key: 'stage.batchPartial', values: { done: 0, failed: 40 } })
+    serverLimit = Infinity
+  })
+})
+
+describe('一条历史：已有的图 + 后台落地的图，撤销一次回到点击之前', () => {
+  const info = (id: string, script: string): PanelInfo =>
+    ({ id, name: id, folder: '.', kind: 'pdf', native_w_mm: 80, native_h_mm: 60, mtime: 1, source_script: script }) as PanelInfo
+
+  it('全部添加后 past 只多一条，后台图落地时并入这一条；撤销一次清空本批', async () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    const before = st().past.length
+    addWelcomeItems([
+      { kind: 'figure', panel: list[0] },
+      { kind: 'figure', panel: list[1] },
+      { kind: 'script', script: 'c.py' },
+      { kind: 'script', script: 'd.py' },
+    ])
+    expect(st().past.length).toBe(before + 1)
+    await ready()
+    finish('c.py', 'done')
+    finish('d.py', 'done')
+    await ready()
+    expect(panels()).toHaveLength(4)
+    expect(st().past.length).toBe(before + 1)
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 4 } })
+    status().statusAction!.run()
+    expect(panels()).toHaveLength(0)
+  })
+
+  it('没有脚本要生成时只说「已添加 N 张图」，一条历史', () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py'), info('c.pdf', 'c.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    const before = st().past.length
+    addWelcomeItems(list.map((panel) => ({ kind: 'figure' as const, panel })))
+    expect(panels()).toHaveLength(3)
+    expect(st().past.length).toBe(before + 1)
+    expect(status().status).toMatchObject({ key: 'stage.batchDone', values: { count: 3 } })
+    expect(opened).toEqual([])
+  })
+
+  it('用户中途又改了别的：撤销只收起提示，不撤别人的改动', async () => {
+    const list = [info('a.pdf', 'a.py'), info('b.pdf', 'b.py')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    addWelcomeItems(list.map((panel) => ({ kind: 'figure' as const, panel })))
+    st().commit({ key: 'x' }, (d) => {
+      d.page.w += 1
+    })
+    status().statusAction!.run()
+    expect(panels()).toHaveLength(2)
+  })
+})
+
+describe('判据 verdictOf：全部读后端报告', () => {
+  it('跑完且有图 = done；上一次留下的旧结果不算', () => {
+    const e = entryOf('a.py', 'done')
+    expect(verdictOf(e, null)).toBe('done')
+    expect(verdictOf(e, 's-a.py:a1')).not.toBe('done')
+  })
+  it('脚本出错收场后意图仍是 launched（真机报告）：算 failed，不当成还在跑', () => {
+    const e = entryOf('a.py', 'failed')
+    ;(e.report as unknown as { intent: unknown }).intent = { id: 'i', status: 'launched', waiting_on: '', steps: 1, max_steps: 5 }
+    expect(verdictOf(e, null)).toBe('failed')
+  })
+  it('意图在等回答 = attention；在跑 = running；出错 = failed', () => {
+    expect(verdictOf(entryOf('a.py', 'waiting'), null)).toBe('attention')
+    expect(verdictOf(entryOf('a.py', 'running'), null)).toBe('running')
+    expect(verdictOf(entryOf('a.py', 'failed'), null)).toBe('failed')
+  })
+  it('没有条目 / 没能开始检查 = failed；连接丢了 = running（不当失败）', () => {
+    expect(verdictOf(undefined, null)).toBe('failed')
+    expect(verdictOf({ ...entryOf('a.py', 'running'), report: null, failure: { code: 'x', message: '' } } as never, null)).toBe('failed')
+    expect(verdictOf({ ...entryOf('a.py', 'running'), report: null, connection: 'lost' } as never, null)).toBe('running')
+  })
+})
