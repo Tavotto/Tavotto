@@ -1,0 +1,1079 @@
+{
+  "_说明": "置灰却没说原因的控件台账；规则见 docs/rules/frontend/ui-visual-discipline.md「不许无声失败」，门禁是 web/src/disabledReasons.test.ts（扫描器 web/src/test/disabledReasonScan.ts，TypeScript AST）。键 = file + 外层组件 + 标签 + 置灰表达式（不用行号），同键多处用 count。reason 以 TODO(silent): 开头 = 真无声置灰、待补原因，条数上限钉在测试的 SILENT_CAP，只许降不许升；其余条目写「为什么用户看得懂」。",
+  "entries": [
+    {
+      "file": "canvas/CanvasContextMenu.tsx",
+      "key": "CanvasContextMenu :: <MenuItem disabled={!canSelectAll}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canSelectAll` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/QuickEdit.tsx",
+      "key": "ElementQuick :: <MenuButton disabled={!exact || !isDuplicableElement(panel, exact, el)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!exact || !isDuplicableElement(panel, exact, el)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/QuickEdit.tsx",
+      "key": "ElementQuick :: <MenuButton disabled={!isCopyableText(el)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!isCopyableText(el)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/QuickEdit.tsx",
+      "key": "PasteItem :: <MenuButton disabled={has === false}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `has === false` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/context-bar/FrameQuick.tsx",
+      "key": "FrameQuick :: <Button disabled={!fittable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!fittable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/context-bar/FrameQuick.tsx",
+      "key": "FrameQuick :: <Button disabled={!padded}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!padded` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/context-bar/SingleObjectBar.tsx",
+      "key": "LayoutPanelActions :: <Button disabled={!obj.crop}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!obj.crop` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "canvas/context-bar/SingleObjectBar.tsx",
+      "key": "LayoutPanelActions :: <Button disabled={!target || fitted}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!target || fitted` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/DependencyPrepareDialog.tsx",
+      "key": "DependencyPrepareDialog :: <Button disabled={busy || !chosen || chosen.available === false}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !chosen || chosen.available === false` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/DependencyPrepareDialog.tsx",
+      "key": "DependencyPrepareDialog :: <Radio disabled={busy || running || opt.available === false}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || running || opt.available === false` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/DirBrowser.tsx",
+      "key": "DirBrowser :: <Button disabled={!target || createDisabled || navigating}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!target || createDisabled || navigating` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/DirBrowser.tsx",
+      "key": "DirBrowser :: <IconButton disabled={!state?.parent}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!state?.parent` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/DirBrowser.tsx",
+      "key": "NewProjectNameDialog :: <Button disabled={problem !== null}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `problem !== null` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <Button disabled={!storeJob || cancelState !== \"idle\"}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!storeJob || cancelState !== \"idle\"` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <Button disabled={batchMode ? !canStartBatch : !canStart}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `batchMode ? !canStartBatch : !canStart` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <FormatCheck disabled={!eps.ok}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!eps.ok` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <FormatCheck disabled={!script.ok}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!script.ok` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <Select disabled={!checkOnActive}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!checkOnActive` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <Toggle disabled={!transparentApplies}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!transparentApplies` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportDialog.tsx",
+      "key": "ExportDialog :: <Toggle disabled={reportRequired}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `reportRequired` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ExportLocationRow.tsx",
+      "key": "ExportLocationRow :: <Button disabled={disabled || updating}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || updating` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ImportOriginDialog.tsx",
+      "key": "ImportOriginDialog :: <Button disabled={busy || !filled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !filled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Button disabled={!!busy && busy !== 'load' && busy !== 'pick' && busy !== 'resolve'}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!!busy && busy !== 'load' && busy !== 'pick' && busy !== 'resolve'` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Button disabled={!editable || !!missing.length}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable || !!missing.length` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Button disabled={!editable || !path}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable || !path` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Button disabled={!editable}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Button disabled={blocked}>",
+      "count": 3,
+      "reason": "TODO(silent): 置灰条件 `blocked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <Checkbox disabled={blocked || (rule.target_exists === false && !remaps.includes(rule.from))}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `blocked || (rule.target_exists === false && !remaps.includes(rule.from))` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/InputDeclarationControls.tsx",
+      "key": "InputDeclarationControls :: <TextInput disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/LayoutRecover.tsx",
+      "key": "Row :: <button disabled={busy || issue !== null || item.doc_id === currentId}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || issue !== null || item.doc_id === currentId` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/MissingInputDialog.tsx",
+      "key": "MissingInputDialog :: <Button disabled={!checked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!checked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/MissingInputDialog.tsx",
+      "key": "MissingInputDialog :: <Button disabled={busy && !previewing}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy && !previewing` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/PerfProbeHud.tsx",
+      "key": "PerfProbeHud :: <Button disabled={true}>",
+      "count": 1,
+      "reason": "进行中的占位主按钮：保持原位置灰，文案是「正在…」，完成后换成结果按钮。"
+    },
+    {
+      "file": "components/PreparationCard.tsx",
+      "key": "ScanCard :: <Button disabled={!target}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!target` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/PreparationCard.tsx",
+      "key": "SessionDetails :: <InputDeclarationControls disabled={entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ProjectPackageInstallDialog.tsx",
+      "key": "ProjectPackageInstallDialog :: <Button disabled={busy || !inspection || !destination.trim()}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !inspection || !destination.trim()` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ProjectPicker.tsx",
+      "key": "AllProjects :: <Button disabled={!target || switching}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!target || switching` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ProjectPickerRow.tsx",
+      "key": "ProjectRow :: <MenuItem disabled={order.index === 0}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/ProjectPickerRow.tsx",
+      "key": "ProjectRow :: <MenuItem disabled={order.index >= order.count - 1}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/ProjectPickerRow.tsx",
+      "key": "ProjectRow :: <button aria-disabled={!openable || undefined}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!openable || undefined` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/QuickLayoutButton.tsx",
+      "key": "QuickLayoutButton :: <MenuRadioItem disabled={inFigure}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `inFigure` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/QuickLayoutButton.tsx",
+      "key": "QuickLayoutButton :: <MenuRadioItem disabled={keeping}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `keeping` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/RegistryDialog.tsx",
+      "key": "ManualStems :: <Button disabled={disabled || stems.length === 0}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || stems.length === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/RegistryDialog.tsx",
+      "key": "PanelRow :: <Button disabled={disabled || !panel.can_manual_link}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || !panel.can_manual_link` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/RegistryDialog.tsx",
+      "key": "PanelRow :: <MoreMenu disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/RegistryDialog.tsx",
+      "key": "PanelRow :: <PrimaryAction disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgsForm.tsx",
+      "key": "ScriptArgsForm :: <Checkbox disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgsForm.tsx",
+      "key": "ScriptArgsForm :: <IconButton disabled={disabled || (field?.state === 'unset' && !pending[arg.id])}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || (field?.state === 'unset' && !pending[arg.id])` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgsForm.tsx",
+      "key": "ScriptArgsForm :: <Select disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgsForm.tsx",
+      "key": "ScriptArgsForm :: <TextInput disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgvEditor.tsx",
+      "key": "ArgvTokens :: <Checkbox disabled={disabled || tokens.length === 0}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || tokens.length === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgvEditor.tsx",
+      "key": "ArgvTokens :: <IconButton disabled={disabled || i === 0}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/ScriptArgvEditor.tsx",
+      "key": "ArgvTokens :: <IconButton disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgvEditor.tsx",
+      "key": "ArgvTokens :: <TextInput disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptArgvEditor.tsx",
+      "key": "PasteCommand :: <Button disabled={disabled || text.trim() === ''}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled || text.trim() === ''` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ScriptStyleAction.tsx",
+      "key": "ScriptStyleAction :: <Button disabled={!preview || !checked || !!file?.dirty}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!preview || !checked || !!file?.dirty` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/SourceBackedReviewDialog.tsx",
+      "key": "Review :: <Button disabled={!ready}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!ready` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/TopBar.tsx",
+      "key": "DocumentMenu :: <MenuItem disabled={true}>",
+      "count": 1,
+      "reason": "这一项本身就是一行说明（「没有其他文档」），不是可点的动作。"
+    },
+    {
+      "file": "components/TopBar.tsx",
+      "key": "SaveStateLabel :: <button aria-disabled={nothingToSave || undefined}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `nothingToSave || undefined` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/TopBar.tsx",
+      "key": "UndoRedo :: <Button disabled={!canRedo}>",
+      "count": 1,
+      "reason": "撤销 / 重做：没有可撤销（可重做）的步骤时置灰，是编辑器通例，图标与位置已经说明这是哪一个动作。"
+    },
+    {
+      "file": "components/TopBar.tsx",
+      "key": "UndoRedo :: <Button disabled={!canUndo}>",
+      "count": 1,
+      "reason": "撤销 / 重做：没有可撤销（可重做）的步骤时置灰，是编辑器通例，图标与位置已经说明这是哪一个动作。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "CompareCard :: <Button disabled={locked || !!failed || unresolved}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked || !!failed || unresolved` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "CompareCard :: <IconButton disabled={!doc || unresolved}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!doc || unresolved` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "PreviewBody :: <Button disabled={!momentDoc}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!momentDoc` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "PreviewBody :: <Button disabled={zoom === 'fit'}>",
+      "count": 1,
+      "reason": "缩放已到下限 / 上限（或已是「适合窗口」）时置灰，再点本来无事可做，旁边就是当前倍率。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "PreviewBody :: <IconButton disabled={factor <= ZOOM_STEPS[0]}>",
+      "count": 1,
+      "reason": "缩放已到下限 / 上限（或已是「适合窗口」）时置灰，再点本来无事可做，旁边就是当前倍率。"
+    },
+    {
+      "file": "components/VersionDialog.tsx",
+      "key": "PreviewBody :: <IconButton disabled={factor >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}>",
+      "count": 1,
+      "reason": "缩放已到下限 / 上限（或已是「适合窗口」）时置灰，再点本来无事可做，旁边就是当前倍率。"
+    },
+    {
+      "file": "components/WorkdirConfirmDialog.tsx",
+      "key": "WorkdirConfirmDialog :: <Button disabled={!choice}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!choice` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ZoomControls.tsx",
+      "key": "ZoomControls :: <MenuItem disabled={!canZoomSelection}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canZoomSelection` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/AiPanel.tsx",
+      "key": "AssistantPanelBody :: <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/AiPanel.tsx",
+      "key": "AssistantPanelBody :: <Button disabled={!canSend || (error.source === 'composer' && tooLarge)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canSend || (error.source === 'composer' && tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/AiPanel.tsx",
+      "key": "AssistantPanelBody :: <Button disabled={judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/AiPanel.tsx",
+      "key": "AssistantPanelBody :: <button disabled={!canSend || (error.source === 'composer' && tooLarge)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canSend || (error.source === 'composer' && tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/AiPanel.tsx",
+      "key": "AssistantPanelBody :: <textarea disabled={dataEntry ? false : (!panel && !vmode && !cmode) || noAgent}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `dataEntry ? false : (!panel && !vmode && !cmode) || noAgent` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/DataChatThread.tsx",
+      "key": "DataChatThread :: <Button disabled={!session || session.state !== 'running'}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!session || session.state !== 'running'` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/ModelPicker.tsx",
+      "key": "CliUpdateRow :: <button disabled={running || !inApp}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `running || !inApp` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ai/Transcript.tsx",
+      "key": "UserBubble :: <IconButton disabled={!canResend}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canResend` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/ChangeList.tsx",
+      "key": "GroupRow :: <Checkbox disabled={!checked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!checked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/ChangePlanCard.tsx",
+      "key": "ChangePlanCard :: <Button disabled={entry.scriptBusy || vectorCannotApply(entry)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `entry.scriptBusy || vectorCannotApply(entry)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/ChangePlanCard.tsx",
+      "key": "ChangePlanCard :: <Button disabled={true}>",
+      "count": 2,
+      "reason": "方案生成中先把两颗按钮摆好（灰着），出好时只是亮起来、卡片不挪；卡上有「正在生成」的进度。"
+    },
+    {
+      "file": "components/changePlan/ChangePlanDialog.tsx",
+      "key": "ChangePlanDialog :: <Button disabled={!canApply || revising}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!canApply || revising` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/ChangePlanPill.tsx",
+      "key": "ChangePlanPill :: <Button disabled={mode === 'updated' || busy}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `mode === 'updated' || busy` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/LayoutArrangeTurn.tsx",
+      "key": "LayoutArrangeTurn :: <Button disabled={picked === 0}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `picked === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/LayoutArrangeTurn.tsx",
+      "key": "LayoutArrangeTurn :: <Checkbox disabled={turn.fanned}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `turn.fanned` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/SuggestionCard.tsx",
+      "key": "SuggestionCard :: <Button disabled={count === 0}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `count === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/changePlan/SuggestionCard.tsx",
+      "key": "SuggestionCard :: <Checkbox disabled={rowLocked(t)}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `rowLocked(t)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/chart/ChartBindDialog.tsx",
+      "key": "ChartBindDialog :: <Button disabled={lg.entries.length === 1}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `lg.entries.length === 1` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/chart/ChartBindDialog.tsx",
+      "key": "ChartBindDialog :: <Button disabled={s.busy || !canPreview}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `s.busy || !canPreview` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/chart/ChartBindDialog.tsx",
+      "key": "ChartBindDialog :: <Select disabled={columns.length === 0 && !sr.xCol}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `columns.length === 0 && !sr.xCol` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/chart/ChartBindDialog.tsx",
+      "key": "ChartBindDialog :: <Select disabled={columns.length === 0 && !sr.yCol}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `columns.length === 0 && !sr.yCol` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/contact/contactParts.tsx",
+      "key": "AttachmentField :: <AttachTile disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/contact/contactParts.tsx",
+      "key": "AttachmentField :: <Button disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/CandidateStage.tsx",
+      "key": "CandidateStage :: <Button disabled={busy || !ready}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !ready` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/DataBatchActions.tsx",
+      "key": "Zone :: <Button disabled={count < 2}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `count < 2` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/DataBatchActions.tsx",
+      "key": "Zone :: <Button disabled={done === 0}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `done === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/DataPanel.tsx",
+      "key": "confirmRow :: <Select disabled={busy || locked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/PrepareThread.tsx",
+      "key": "PrepareThread :: <button disabled={choosing || !available || drawing || budgetOut}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `choosing || !available || drawing || budgetOut` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/datastudio/PrepareThread.tsx",
+      "key": "PrepareThread :: <textarea disabled={running || drawing || budgetOut}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `running || drawing || budgetOut` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/home/HomeView.tsx",
+      "key": "RecentItem :: <Card disabled={busy || disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/home/HomeView.tsx",
+      "key": "RecentItem :: <MenuItem disabled={busy || disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/home/HomeView.tsx",
+      "key": "RecentItem :: <button disabled={busy || disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ArrangeSection.tsx",
+      "key": "ArrangeToolbar :: <IconButton disabled={count < min}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `count < min` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ArrangeSection.tsx",
+      "key": "MultiSpacingGroupLayout :: <IconButton disabled={!grouped}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!grouped` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ArrangeSection.tsx",
+      "key": "MultiStyleRow :: <Button disabled={!clip}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!clip` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/CanvasPage.tsx",
+      "key": "CanvasPage :: <ColorField disabled={!!page.transparent}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!!page.transparent` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/CanvasPage.tsx",
+      "key": "CanvasPage :: <IconButton disabled={ui.guidesLocked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `ui.guidesLocked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/CanvasPage.tsx",
+      "key": "CanvasPage :: <NumberField disabled={!ui.showGrid}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!ui.showGrid` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/CanvasPage.tsx",
+      "key": "CanvasPage :: <Toggle disabled={!ui.snapEnabled}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `!ui.snapEnabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ElementInspector.tsx",
+      "key": "AlignSection :: <Button disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ElementInspector.tsx",
+      "key": "FieldRow :: <Select disabled={shadowed}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `shadowed` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/ElementInspector.tsx",
+      "key": "ScaleField :: <Button disabled={!ready}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!ready` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/PanelSection.tsx",
+      "key": "ImageOpsSection :: <Button disabled={!one}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!one` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/PanelSection.tsx",
+      "key": "ReplaceAssetDialog :: <button disabled={info.id === panel.fileId}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `info.id === panel.fileId` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/PanelSection.tsx",
+      "key": "RuntimeSourceArea :: <Button disabled={!script || busy}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!script || busy` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/PathTextSection.tsx",
+      "key": "PathTextSection :: <Button disabled={offset === null}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `offset === null` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/PathfinderRows.tsx",
+      "key": "PathfinderRows :: <NumberField disabled={!!offsetBlocked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!!offsetBlocked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/TransformSection.tsx",
+      "key": "TransformSection :: <IconButton disabled={unit && panelsInside}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `unit && panelsInside` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/UpdateSourceButton.tsx",
+      "key": "UpdateSourceButton :: <Button disabled={!panel.overrides.length || readOnly}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!panel.overrides.length || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/UpdateSourceButton.tsx",
+      "key": "WriteBackDialog :: <Button disabled={editCount === 0 || readOnly}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `editCount === 0 || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/UpdateSourceButton.tsx",
+      "key": "useWriteBackMenuEntry :: <MenuItem disabled={disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/WriteBackRecords.tsx",
+      "key": "VersionRow :: <Button disabled={true}>",
+      "count": 1,
+      "reason": "只读状态下的「恢复」置灰，紧挨着的下一行小字（data-write-back=\"restore-reason\"）就是原因。"
+    },
+    {
+      "file": "components/inspector/controls/LegendPositionPicker.tsx",
+      "key": "LegendPositionPicker :: <button disabled={!insideEnabled}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `!insideEnabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/controls/LegendPositionPicker.tsx",
+      "key": "LegendPositionPicker :: <button disabled={!slot.enabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!slot.enabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/controls/OptionGrid.tsx",
+      "key": "OptionGrid :: <button disabled={opt.disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `opt.disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/controls/SpineFrameCard.tsx",
+      "key": "SpineFrameCard :: <GroupToggle disabled={differ}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `differ` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/inspector/controls/textRows.tsx",
+      "key": "FontFamilyRowView :: <SearchSelect disabled={fallback.shadowed}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `fallback.shadowed` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/AssetBrowser.tsx",
+      "key": "AssetBrowser :: <Button disabled={zoomed?.kind === 'runtime' && !zoomed.asset.descriptor}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `zoomed?.kind === 'runtime' && !zoomed.asset.descriptor` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/AssetBrowser.tsx",
+      "key": "AssetBrowser :: <IconButton disabled={!activeActionable}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `!activeActionable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/IssueFixButton.tsx",
+      "key": "FixButton :: <Button disabled={fixing}>",
+      "count": 3,
+      "reason": "TODO(silent): 置灰条件 `fixing` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/LayerTree.tsx",
+      "key": "LayerRow :: <MenuItem disabled={!canMoveDown}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/left/LayerTree.tsx",
+      "key": "LayerRow :: <MenuItem disabled={!canMoveUp}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/left/NativeGgplotDialog.tsx",
+      "key": "NativeGgplotDialog :: <Button disabled={!picked || busy}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!picked || busy` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/NativeGgplotDialog.tsx",
+      "key": "NativeGgplotDialog :: <Button disabled={!ready || busy}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!ready || busy` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/OutlineTree.tsx",
+      "key": "CanvasRow :: <MenuItem disabled={!canMove(-1)}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/left/OutlineTree.tsx",
+      "key": "CanvasRow :: <MenuItem disabled={!canMove(1)}>",
+      "count": 1,
+      "reason": "上移 / 下移：已在第一项或最后一项时置灰，位置本身就是原因。"
+    },
+    {
+      "file": "components/left/ProblemGroups.tsx",
+      "key": "BasisGroup :: <JournalPicker disabled={blocked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `blocked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/ProblemPanel.tsx",
+      "key": "ProblemPanel :: <button disabled={fixing}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `fixing` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/ProblemTreeRows.tsx",
+      "key": "FixCountButton :: <Button disabled={fixing}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `fixing` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/ScriptLibrary.tsx",
+      "key": "ScriptRow :: <IconButton disabled={!!run?.cancelRequested}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!!run?.cancelRequested` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/ScriptLibrary.tsx",
+      "key": "ScriptRow :: <MenuItem disabled={!!run?.cancelRequested}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!!run?.cancelRequested` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/left/styleRowParts.tsx",
+      "key": "FaceToggles :: <StyleToggle disabled={locked}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/license/PremiumLock.tsx",
+      "key": "PremiumLock :: <span aria-disabled={\"true\"}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `\"true\"` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/onboarding/story/StoryOnboarding.tsx",
+      "key": "StoryFlow :: <Primary disabled={p.disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `p.disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/review/ReviewButton.tsx",
+      "key": "ReviewButton :: <Button disabled={!hasTarget}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!hasTarget` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/review/ReviewDialog.tsx",
+      "key": "ReviewDialog :: <Button disabled={busy || !target}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !target` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/AgentDetailView.tsx",
+      "key": "InstallPanel :: <Button disabled={!info.available}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!info.available` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/AgentList.tsx",
+      "key": "AgentList :: <Toggle disabled={!agent.installed || busyAgent === agent.id}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!agent.installed || busyAgent === agent.id` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/AutoInstallEnvs.tsx",
+      "key": "AutoInstallEnvsSection :: <Button disabled={busy === env.key}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy === env.key` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/DiagnosticsSendDialog.tsx",
+      "key": "DiagnosticsSendDialog :: <Button disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/DiagnosticsSendDialog.tsx",
+      "key": "DiagnosticsSendDialog :: <Button disabled={!prepared?.id || phase === 'done' || refreshing}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!prepared?.id || phase === 'done' || refreshing` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/DiagnosticsSendDialog.tsx",
+      "key": "DiagnosticsSendDialog :: <Checkbox disabled={!editable || tooLarge}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable || tooLarge` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/DiagnosticsSendDialog.tsx",
+      "key": "DiagnosticsSendDialog :: <Select disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/DiagnosticsSendDialog.tsx",
+      "key": "DiagnosticsSendDialog :: <TextArea disabled={!editable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!editable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/EndpointDialog.tsx",
+      "key": "EndpointDialog :: <Button disabled={fetching || !baseUrl.trim()}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `fetching || !baseUrl.trim()` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ExportSettings.tsx",
+      "key": "ExportSettings :: <Select disabled={!raster}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!raster` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/GeneralSettings.tsx",
+      "key": "Sidebars :: <Toggle disabled={narrow}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `narrow` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/OAuthLoginDialog.tsx",
+      "key": "OAuthLoginDialog :: <Button disabled={!flow}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!flow` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "LookupPanel :: <Button disabled={locked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "PackagesSettings :: <Button disabled={locked || !spec.trim()}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked || !spec.trim()` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "PackagesSettings :: <Button disabled={locked || !term}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked || !term` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "PackagesSettings :: <TextInput disabled={locked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "UserActions :: <Button disabled={locked}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PackagesSettings.tsx",
+      "key": "UserActions :: <IconButton disabled={locked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `locked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/PrivacyAboutSettings.tsx",
+      "key": "PrivacyBlock :: <Toggle disabled={hard || pending}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `hard || pending` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ProfilesSettings.tsx",
+      "key": "ProfilesSettings :: <Button disabled={!dirty}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!dirty` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ProfilesSettings.tsx",
+      "key": "ProfilesSettings :: <Button disabled={busy || !changed}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `busy || !changed` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ProfilesSettings.tsx",
+      "key": "ProfilesSettings :: <MenuItem disabled={!selected && !viewJournal}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!selected && !viewJournal` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ProfilesSettings.tsx",
+      "key": "ProfilesSettings :: <MenuItem disabled={!selected}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!selected` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/ProjectSettings.tsx",
+      "key": "PathRow :: <MenuItem disabled={!path}>",
+      "count": 2,
+      "reason": "TODO(silent): 置灰条件 `!path` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/UpdateSettings.tsx",
+      "key": "UpdateSettings :: <Button disabled={applying}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `applying` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/UpdateSettings.tsx",
+      "key": "UpdateSettings :: <Toggle disabled={autoCheckSaving || !status}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `autoCheckSaving || !status` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/connectAi/MethodList.tsx",
+      "key": "LoginMethodRow :: <button disabled={!clickable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!clickable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/settings/connectAi/MethodList.tsx",
+      "key": "MethodRow :: <button disabled={!clickable}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!clickable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/submit/SubmitDialog.tsx",
+      "key": "SubmitDialog :: <Button disabled={!journal || busy}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `!journal || busy` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/submit/SubmitDialog.tsx",
+      "key": "SubmitDialog :: <Button disabled={true}>",
+      "count": 2,
+      "reason": "进行中的占位主按钮：保持原位置灰，文案是「正在…」，完成后换成结果按钮。"
+    },
+    {
+      "file": "components/ui/Button.tsx",
+      "key": "<module> :: <button disabled={blocked}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `blocked` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/ui/MultiSelect.tsx",
+      "key": "MultiList :: <button disabled={atDefault}>",
+      "count": 1,
+      "reason": "TODO(silent): 置灰条件 `atDefault` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "mcp/McpApp.tsx",
+      "key": "McpApp :: <IconButton disabled={!canRedo}>",
+      "count": 1,
+      "reason": "撤销 / 重做：没有可撤销（可重做）的步骤时置灰，是编辑器通例，图标与位置已经说明这是哪一个动作。"
+    },
+    {
+      "file": "mcp/McpApp.tsx",
+      "key": "McpApp :: <IconButton disabled={!canUndo}>",
+      "count": 1,
+      "reason": "撤销 / 重做：没有可撤销（可重做）的步骤时置灰，是编辑器通例，图标与位置已经说明这是哪一个动作。"
+    }
+  ]
+}
