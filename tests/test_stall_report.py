@@ -69,6 +69,7 @@ def test_a_timed_out_request_reports_where_the_service_is_and_still_fails(stalle
     assert "replay-abc/" in out and "request.json" in out and "r-runtime  1 项" in out
     assert f"pid={stalled.app.proc.pid} " in out
     assert f"pid={stalled.child} parent={stalled.app.proc.pid} " in out
+    assert "cpu=?" not in out
     assert "最后一行" in out and "取不到" not in out
 
     with pytest.raises(TimeoutError):

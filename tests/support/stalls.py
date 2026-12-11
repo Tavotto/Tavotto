@@ -6,7 +6,7 @@ CPU、服务日志末尾。两次之间什么都不动 = 停住；有东西在�
 
 from __future__ import annotations
 
-import json
+import ctypes
 import os
 import subprocess
 import sys
@@ -16,34 +16,39 @@ from pathlib import Path
 #: 超时之后第几秒各记一次。
 SAMPLES_S = (0, 20, 60)
 _LOG_TAIL = 4000
-_WINDOWS_PROCESSES = (
-    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,"
-    "@{n='Cpu';e={($_.KernelModeTime+$_.UserModeTime)/1e7}} | ConvertTo-Json -Compress"
-)
+
+
+def _windows_cpu(win32, pid: int) -> str:
+    """进程已用的 CPU；打不开（权限不够 / 刚退出）就写「?」，别让一个进程毁掉整张表。"""
+    handle = win32.kernel32.OpenProcess(win32.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return "?"
+    try:
+        times = [win32.FILETIME() for _ in range(4)]
+        if not win32.kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return "?"
+        return f"{sum((t.hi << 32) | t.lo for t in times[2:]) / 1e7:.2f}s"
+    finally:
+        win32.kernel32.CloseHandle(handle)
 
 
 def _processes() -> list[tuple[int, int, str, str]]:
-    """本机每个进程的 (pid, 父 pid, 名字, 已用 CPU)。"""
-    windows = sys.platform == "win32"
-    command = (
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_PROCESSES]
-        if windows
-        else ["ps", "-Ao", "pid=,ppid=,time=,comm="]
-    )
+    """本机每个进程的 (pid, 父 pid, 名字, 已用 CPU)。
+
+    Windows 上直接问系统，不经 PowerShell / WMI：2026-12-11 在 Windows Lab 的非管理员会话里那条命令会失败。
+    """
+    if sys.platform == "win32":
+        from desktop_windows import _win32
+
+        return [(p.pid, p.ppid, p.name, _windows_cpu(_win32, p.pid)) for p in _win32.processes()]
     listing = subprocess.run(
-        command,
+        ["ps", "-Ao", "pid=,ppid=,time=,comm="],
         capture_output=True,
         check=True,
         encoding="utf-8",
         errors="replace",
         timeout=30,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout
-    if windows:
-        return [
-            (row["ProcessId"], row["ParentProcessId"], row["Name"], f"{row['Cpu']:.1f}s")
-            for row in json.loads(listing)
-        ]
     rows = [line.split(None, 3) for line in listing.splitlines()]
     return [(int(r[0]), int(r[1]), os.path.basename(r[3]), r[2]) for r in rows if len(r) == 4]
 
