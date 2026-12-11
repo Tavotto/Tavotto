@@ -199,6 +199,7 @@ from .engine import (
     projectmigrate as engine_projectmigrate,
     projectroot as engine_projectroot,
     projscan as engine_projscan,
+    protelemetry as engine_protelemetry,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -15168,6 +15169,7 @@ def api_engine_specfix():
 
 
 @app.post("/api/pro/quick-layout/plan")
+@engine_protelemetry.recorded("quick_layout", lambda: require_project())
 def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
@@ -15281,6 +15283,10 @@ def api_pro_quick_layout_plan():
         return retired
 
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    engine_protelemetry.note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
+        feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
+        figures=len(panels),
+    )
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
@@ -15318,6 +15324,7 @@ def api_pro_quick_layout_plan():
         for st in states:
             _require_route_unchanged(st["id"])
     except engine_quicklayout.QuickLayoutError as exc:
+        engine_protelemetry.note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
         return jsonify(
@@ -15431,6 +15438,7 @@ def api_pro_submission_check_report():
 
 
 @app.post("/api/pro/submission-check/plan")
+@engine_protelemetry.recorded("submission_check", lambda: require_project())
 def api_pro_submission_check_plan():
     """投稿核对（ADR 0216，高级功能 `submission-pack`）。**只算不写**，照一键排版：
 

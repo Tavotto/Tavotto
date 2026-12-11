@@ -48,7 +48,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import brand, config, datafigtelemetry, fixtelemetry, logsafe, tlstrust
+from . import brand, config, datafigtelemetry, fixtelemetry, logsafe, protelemetry, tlstrust
 
 LOG = logging.getLogger("tavotto.telemetry")
 
@@ -74,6 +74,9 @@ SCHEMA_VERSION = 1
 #: 6 = 新事件 `data_figure_result`（ADR 0231 三期）：用「从数据到图」出图时，一次出图尝试走到终态一条——采用提交的结局 / 整理会话失败或取消 /
 #: 这张表画不出（每表第一次）。结局、数据核对结论、失败原因码、数据来源、文件类型类别与行数 / 列数 / 体积分档、图类与主图元、备选个数与所选序号、
 #: 是否合画 / 大表、整理会话轮数，全是闭集枚举、布尔与有界整数，不含文件名、路径、列名、单元格内容、用户或 AI 写的文字、脚本、会话 id、模型名。
+#: 6（同一版本、范围追加）= 另加新事件 `pro_feature_result`：高级功能（一键排版 / 投稿核对）一次运行走到终点一条——哪一项、完成与否、未完成时的原因代码
+#: （一键排版没排好时还有哪几类指标没达标）、图的数量、耗时分档，全是闭集枚举、布尔与有界整数，不含文件名、路径、图内文字、数据、图 / 画布 id、报错原文。
+#: 公开发行的最后一版（v0.21.3）是 4，6 尚未对公众发布，所以这一项并入 6、不升到 7；已在 beta 构建里同意过 6 的人不会被再问一次。
 CONSENT_VERSION = 6
 
 #: 生产默认投递地址。**只发到 Tavotto 自己的代理**，应用里没有、也不该有
@@ -310,6 +313,16 @@ EVENTS: dict[str, dict[str, dict]] = {
         "merged": BOOL,
         "large": BOOL,
         "rounds": _int(datafigtelemetry.ROUNDS_MAX),
+    },
+    # ---- CONSENT_VERSION 6（追加）：高级功能一次运行的结果（出处只有 `/api/pro/…/plan` 视图边界的 `protelemetry.recorded`；词表在 `engine/protelemetry.py`）----
+    # 没授权（`not_licensed`）与被 4xx 拒绝的请求不是一次运行，不记。
+    "pro_feature_result": {
+        "feature": _enum(*protelemetry.FEATURES),
+        "outcome": _enum(*protelemetry.OUTCOMES),
+        "reason": _enum(*protelemetry.REASONS),
+        "figures": _int(protelemetry.FIGURES_MAX),
+        "elapsed_bucket": _enum(*protelemetry.ELAPSED_BUCKETS),
+        **{prop: BOOL for prop in protelemetry.UNMET_PROPS},
     },
 }
 

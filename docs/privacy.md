@@ -348,6 +348,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
+* **Paid-feature result record (consent version 6).** Results of paid features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
   at that moment, no event is transmitted until the user is asked again, and the
@@ -365,7 +366,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
 * **Consent version 5 (2026-12-02).** One item was added: the AI repair record above (the `ai_fix_session` event).
   Consent given for version 4 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
-* **Consent version 6 (2026-12-04).** One item was added: the data-to-figure result record above (the `data_figure_result` event).
+* **Consent version 6 (2026-12-04).** Two items were added, in the same version because version 6 had not yet been released to the public: the data-to-figure result record above (the `data_figure_result` event) and the paid-feature result record above (the `pro_feature_result` event).
   Consent given for version 5 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
