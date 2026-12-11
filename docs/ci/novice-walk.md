@@ -7,12 +7,12 @@
 ## 怎么跑
 
 ```sh
-python scripts/novice_walk.py "/Applications/Tavotto beta.app" --out /tmp/novice              # 六个任务全跑
-python scripts/novice_walk.py <包> --tasks merge-runs,recolor-bars --max-steps 15 --out ...    # 只跑几个
-python scripts/novice_walk.py --source --python .venv/bin/python --out ...                     # 源码树（先 scripts/build_frontend.py）
+uv run --no-project --with anthropic python scripts/novice_walk.py "/Applications/Tavotto beta.app" --out /tmp/novice              # 六个任务全跑
+uv run --no-project --with anthropic python scripts/novice_walk.py <包> --tasks merge-runs,recolor-bars --max-steps 15 --out ...    # 只跑几个
+uv run --no-project --with anthropic python scripts/novice_walk.py --source --python .venv/bin/python --out ...                     # 源码树（先 scripts/build_frontend.py）
 ```
 
-需要 `node`（用 `web/node_modules` 里的 Playwright）和已登录的 `agy`。产物：`report.md`（每个任务做没做成、卡点、机器记录）、`results.json`、`shots/<任务>/NN.png`。
+需要 `node`（用 `web/node_modules` 里的 Playwright）和 `ANTHROPIC_API_KEY`（按 API 计费；脚本取到后立刻从环境里摘掉，不传给被测的软件）。产物：`report.md`（每个任务做没做成、卡点、机器记录）、`results.json`、`shots/<任务>/NN.png`。
 
 ## 口径
 
@@ -22,7 +22,7 @@ python scripts/novice_walk.py --source --python .venv/bin/python --out ...      
 - **每个任务一份全新的隔离环境**（`beta_walkthrough.py` 的 `Backend`：临时 HOME / 配置 / 数据目录，遥测、期刊同步、诊断上传、联系作者全关），不碰真实用户的任何目录。
 - **数据全部仿造**（`tests/fixtures/ugly_real/`），发给模型的只有这些画面。产品里不连任何 AI。
 - 缺省跳过新手引导；`--first-run` 从第一次打开开始。
-- `--max-tokens` 是整晚上限，到了不再开新任务，报告里写明没跑的是哪几个。
+- 不设 token 上限（维护者 2026-12-11）；每个任务最多 `--max-steps` 步，报告里写明用量与约合多少美元。
 
 ## 与交付前走查的分工
 

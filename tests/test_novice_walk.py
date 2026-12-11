@@ -34,7 +34,7 @@ def test_task_text_does_not_give_the_way_away(tid):
 
 def test_report_does_not_count_unrun_tasks_as_done(tmp_path):
     rows = [{"id": "line-from-csv", "failure": "后端没起来"}]
-    text = nw.report(tmp_path, "包", rows, SimpleNamespace(calls=0, tokens=0, cached=0))
+    text = nw.report(tmp_path, "包", rows, SimpleNamespace(model="m", calls=0, tokens=0, cost=None))
     assert "做成 0 / 没做成 0 / 没跑起来 1" in text
 
 

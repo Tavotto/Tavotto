@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """AI 扮演第一次用 Tavotto 的人：只给任务，不教操作，记录它卡在哪里。
 
-    python scripts/novice_walk.py "/Applications/Tavotto beta.app" --out /tmp/novice
-    python scripts/novice_walk.py --source --python .venv/bin/python --tasks line-from-csv --out /tmp/novice
+    uv run --no-project --with anthropic python scripts/novice_walk.py "/Applications/Tavotto beta.app" --out /tmp/novice
+    uv run --no-project --with anthropic python scripts/novice_walk.py --source --python .venv/bin/python --tasks line-from-csv --out /tmp/novice
 
 口径、任务表、怎么读报告：`docs/ci/novice-walk.md`。隔离启动、样例与假命令行都复用 `beta_walkthrough.py`。
 
@@ -15,8 +15,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -74,6 +76,7 @@ ACTIONS = [
 ]
 STEP_SCHEMA = {
     "type": "object",
+    "additionalProperties": False,
     "properties": {
         "saw": {"type": "string", "description": "一句话：现在画面上发生了什么"},
         "confused": {
@@ -95,6 +98,7 @@ STEP_SCHEMA = {
 }
 JUDGE_SCHEMA = {
     "type": "object",
+    "additionalProperties": False,
     "properties": {
         "completed": {"type": "boolean"},
         "why": {"type": "string"},
@@ -102,6 +106,7 @@ JUDGE_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "properties": {
                     "steps": {"type": "string"},
                     "what": {"type": "string"},
@@ -125,58 +130,70 @@ JUDGE_SCHEMA = {
 }
 
 
-class Agy:
-    """一次一问，不续会话；只给看图目录，跑在它自己的沙盒里。用量逐次累加。"""
+#: 每百万 token 的美元价（输入 / 输出 / 读缓存），只用来在报告里估这一晚花了多少；没列的模型只报 token
+PRICE = {"claude-opus-5-5": (4.0, 20.0, 0.2)}
 
-    def __init__(self, model: str, shots: Path):
-        self.model, self.shots = model, shots
-        self.calls = self.tokens = self.cached = 0
 
-    def ask(self, prompt: str, schema: dict, effort: str) -> dict:
-        cmd = [
-            "agy",
-            "--model",
-            self.model,
-            "--effort",
-            effort,
-            "--sandbox",
-            "--mode",
-            "plan",
-            "--output-format",
-            "json",
+class Model:
+    """一次一问，不续会话：提示 + 截图进，按 schema 的 JSON 出。走 Claude API（官方 SDK），用量逐次累加。"""
+
+    def __init__(self, model: str):
+        import anthropic  # 只有真跑时才要；测试与 --help 不装它也能用
+
+        self.model = model
+        self.client = anthropic.Anthropic(max_retries=4, timeout=180.0)
+        # 被测的软件继承本进程的环境：把密钥摘掉，否则它会以为这名「新用户」已经连好了 AI
+        for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+            os.environ.pop(k, None)
+        self.error = anthropic.APIError
+        self.calls = self.tokens_in = self.tokens_out = self.cached = 0
+
+    @property
+    def tokens(self) -> int:
+        return self.tokens_in + self.tokens_out + self.cached
+
+    @property
+    def cost(self) -> float | None:
+        if self.model not in PRICE:
+            return None
+        i, o, c = PRICE[self.model]
+        return (self.tokens_in * i + self.tokens_out * o + self.cached * c) / 1e6
+
+    def ask(self, prompt: str, schema: dict, effort: str, shots: list[Path]) -> dict:
+        content: list[dict] = [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": base64.standard_b64encode(s.read_bytes()).decode(),
+                },
+            }
+            for s in shots
         ]
-        cmd += [
-            "--json-schema",
-            json.dumps(schema, ensure_ascii=False),
-            "--add-dir",
-            str(self.shots),
-            "-p",
-            prompt,
-        ]
-        last = ""
-        for _ in range(3):
-            try:
-                r = subprocess.run(
-                    cmd,
-                    cwd=self.shots,
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                    stdin=subprocess.DEVNULL,
-                )
-            except subprocess.TimeoutExpired:
-                last = "180 s 没有回应"
-                continue
-            self.calls += 1
-            with contextlib.suppress(ValueError, AttributeError):
-                body = json.loads(r.stdout)
-                use = body.get("usage") or {}
-                self.tokens += int(use.get("total_tokens") or 0)
-                self.cached += int(use.get("cache_read_tokens") or 0)
-                if isinstance(body.get("structured_output"), dict):
-                    return body["structured_output"]
-            last = (r.stdout or r.stderr)[-300:]
-        raise RuntimeError(f"模型没有给出可用的回答：{last}")
+        content.append({"type": "text", "text": prompt})
+        try:
+            r = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=16000,
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                output_config={
+                    "effort": effort,
+                    "format": {"type": "json_schema", "schema": schema},
+                },
+                messages=[{"role": "user", "content": content}],
+            )
+        except self.error as e:
+            raise RuntimeError(f"模型调用失败：{type(e).__name__} {str(e)[:300]}") from None
+        self.calls += 1
+        u = r.usage
+        self.tokens_in += u.input_tokens + (u.cache_creation_input_tokens or 0)
+        self.tokens_out += u.output_tokens
+        self.cached += u.cache_read_input_tokens or 0
+        if r.stop_reason != "end_turn":
+            raise RuntimeError(f"模型没有答完：{r.stop_reason}")
+        return json.loads(next(b.text for b in r.content if b.type == "text"))
 
 
 class Browser:
@@ -209,7 +226,7 @@ class Browser:
         self._log.close()
 
 
-def step_prompt(goal: str, shot: Path, seen: dict, history: list[str]) -> str:
+def step_prompt(goal: str, seen: dict, history: list[str]) -> str:
     rows = "\n".join(
         f"{c['id']}. {c['text']}{'（灰的）' if c['disabled'] else ''} @({c['x']},{c['y']})"
         for c in seen["controls"][:140]
@@ -218,7 +235,7 @@ def step_prompt(goal: str, shot: Path, seen: dict, history: list[str]) -> str:
     return f"""你是一名研究生，第一次打开一个科研作图软件，没人教过你，也没有说明书。你不懂编程。
 你的任务：{goal}
 
-先打开图片 {shot} 看现在的画面（1440×900）。看得见的控件：
+附图是现在的画面（1440×900）。看得见的控件：
 {rows}
 
 你已经做过的：
@@ -229,10 +246,10 @@ def step_prompt(goal: str, shot: Path, seen: dict, history: list[str]) -> str:
 
 
 def run_task(
-    tid: str, agy: Agy, base: str, out: Path, max_steps: int, effort: str, first_run: bool
+    tid: str, model: Model, base: str, out: Path, max_steps: int, effort: str, first_run: bool
 ) -> dict:
     goal, want = TASKS[tid]
-    d = agy.shots / tid
+    d = out / "shots" / tid
     d.mkdir(parents=True)
     ui = Browser({"baseURL": base, "seed": None if first_run else SEED}, out / f"{tid}-browser.log")
     log: list[dict] = []
@@ -245,7 +262,7 @@ def run_task(
             seen = ui(cmd="observe", shot=str(shot))
             if seen.get("error"):
                 raise RuntimeError(seen["error"])
-            a = agy.ask(step_prompt(goal, shot, seen, history), STEP_SCHEMA, effort)
+            a = model.ask(step_prompt(goal, seen, history), STEP_SCHEMA, effort, [shot])
             name = next((c["text"] for c in seen["controls"] if c["id"] == a.get("target")), "")
             rec = {"step": n, **a, "target_text": name, "page_errors": seen["errors"]}
             log.append(rec)
@@ -266,16 +283,17 @@ def run_task(
         f"｜{'' if r.get('changed') is None else ('有变化' if r['changed'] else '没有变化')}{r.get('error') or ''}"
         for r in log
     )
-    verdict = agy.ask(
+    verdict = model.ask(
         f"""你是产品可用性评审。一名新用户做了这个任务：{goal}
 做成的标准：{want}
-先看第一张图 {d / "01.png"} 和最后一张图 {last}，再读操作记录：
+附图依次是第一步的画面和最后的画面。操作记录：
 {steps}
 
 只按画面判断做没做成，不要相信用户自己说的「做完了」。再列出用户卡住的地方（最多 5 处，引用界面原文），
 分清是产品的问题，还是这名用户自己点错（kind 填「模型自己点错」）。没有卡住就给空列表。用中文。""",
         JUDGE_SCHEMA,
         "medium",
+        [d / "01.png", last],
     )
     return {
         "id": tid,
@@ -308,10 +326,12 @@ def _load_seed() -> None:
     SEED[key] = r.stdout
 
 
-def report(out: Path, target: str, rows: list[dict], agy: Agy) -> str:
+def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
     ok = sum(1 for r in rows if r.get("verdict", {}).get("completed"))
     bad = [r for r in rows if "failure" in r]
-    total = f"做成 {ok} / 没做成 {len(rows) - ok - len(bad)} / 没跑起来 {len(bad)}；模型调用 {agy.calls} 次，{agy.tokens} token（其中缓存 {agy.cached}）"
+    total = f"做成 {ok} / 没做成 {len(rows) - ok - len(bad)} / 没跑起来 {len(bad)}；{model.model} 调用 {model.calls} 次，{model.tokens} token"
+    if model.cost is not None:
+        total += f"，约 ${model.cost:.2f}"
     md = [f"# AI 新用户试用 {time.strftime('%Y-%m-%d %H:%M')}", "", target, "", total, ""]
     for r in rows:
         if "failure" in r:
@@ -355,29 +375,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--tasks", default=",".join(TASKS))
     ap.add_argument("--max-steps", type=int, default=25)
-    ap.add_argument(
-        "--max-tokens", type=int, default=3_000_000, help="整晚的 token 上限；到了就不再开新任务"
-    )
-    ap.add_argument("--model", default="gemini-4-hydrogen")
+    ap.add_argument("--model", default="claude-opus-5-5")
     ap.add_argument("--effort", default="low")
     ap.add_argument("--first-run", action="store_true", help="不跳过新手引导")
     args = ap.parse_args(argv)
     ids = [t for t in args.tasks.split(",") if t]
     if unknown := [t for t in ids if t not in TASKS]:
         ap.error(f"不认识的任务 {unknown}；可选 {list(TASKS)}")
-    if not shutil.which("agy") or not shutil.which("node"):
-        ap.error("需要 agy 与 node")
+    if not shutil.which("node"):
+        ap.error("需要 node")
     cmd, extra, target = bw.resolve_backend(args.app, args.source, args.python, args.source_root)
     out = Path(args.out).resolve()
     (out / "shots").mkdir(parents=True)
     _load_seed()
-    agy = Agy(args.model, out / "shots")
+    model = Model(args.model)
     gen = bw._load_generate()
     rows: list[dict] = []
     for tid in ids:
-        if agy.tokens >= args.max_tokens:
-            rows.append({"id": tid, "failure": f"已到 token 上限 {args.max_tokens}，没有开始"})
-            continue
         # 每个任务一份全新的隔离环境：上一个任务留下的状态不能帮忙，也不能添乱
         work = Path(tempfile.mkdtemp(prefix="tavotto-novice-"))
         backend = None
@@ -388,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
             backend = bw.Backend(cmd, extra, work, work / "project", bw.free_port(), work / "bin")
             backend.wait_ready()
             rows.append(
-                run_task(tid, agy, backend.base, out, args.max_steps, args.effort, args.first_run)
+                run_task(tid, model, backend.base, out, args.max_steps, args.effort, args.first_run)
             )
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             rows.append({"id": tid, "failure": str(e)[:500]})
@@ -402,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             f"[{'没跑起来' if 'failure' in r else '做成' if r['verdict']['completed'] else '没做成'}] {tid} — {(r.get('failure') or r['verdict']['why'])[:200]}",
             flush=True,
         )
-    print(report(out, target, rows, agy))
+    print(report(out, target, rows, model))
     return 1 if all("failure" in r for r in rows) else 0
 
 
