@@ -133,7 +133,8 @@ function Uninstall-All([string]$label) {
 function Check-Hosts([string]$side, [string]$loc) {
   $cli = Join-Path (Split-Path $side -Parent) 'tavotto-cli.exe'
   $fake = Join-Path ([IO.Path]::GetTempPath()) "winlab-hosts-$PID"; $cfg = Join-Path $fake '.cursor\mcp.json'
-  $ran = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Tavotto\reinstall-marker'
+  # NSIS resolves $APPDATA through the redirected profile, so the marker normally lands under $fake
+  $ran = @((Join-Path $fake 'AppData\Roaming'), [Environment]::GetFolderPath('ApplicationData')) | ForEach-Object { Join-Path $_ 'Tavotto\reinstall-marker' }
   New-Item -ItemType Directory -Force (Split-Path $cfg -Parent) | Out-Null
   Set-Content $cfg '{"mcpServers":{"other":{"command":"x"}}}' -Encoding ascii
   $real = $env:USERPROFILE
@@ -147,7 +148,7 @@ function Check-Hosts([string]$side, [string]$loc) {
     $done = $p.WaitForExit(600000)
     if (-not $done) { Stop-Process -Id $p.Id -Force -EA SilentlyContinue }
     # the marker is written by the uninstaller: without it this step proves nothing
-    Emit 'hosts-kept:manual-upgrade' ($done -and (Test-Path $ran) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$(Test-Path $ran) servers=$(& $servers)"
+    Emit 'hosts-kept:manual-upgrade' ($done -and ((Test-Path $ran) -contains $true) -and ((& $servers) -eq 'other,tavotto')) "finished=$done old_uninstaller_ran=$((Test-Path $ran) -contains $true) servers=$(& $servers)"
     $u = Join-Path $loc 'uninstall.exe'
     Start-Process -Wait $u -ArgumentList '/S'
     foreach ($i in 1..240) { if (-not (Test-Path $u)) { break }; Start-Sleep -Milliseconds 500 }
@@ -162,6 +163,9 @@ function Check-Hosts([string]$side, [string]$loc) {
 New-Item -ItemType Directory -Force $Evidence | Out-Null
 try {
   Uninstall-All 'before'
+  # the installer remembers the last directory even after an uninstall: a test's deep temp directory would push
+  # files past MAX_PATH, which a windowed install reports in a dialog nobody can see here
+  Remove-Item 'HKCU:\Software\tavotto\Tavotto' -Recurse -Force -EA SilentlyContinue
   $pkgs = 'numpy,pandas,scipy,seaborn,PIL,matplotlib'
   if ($From) {
     $old = Install-Package $From 'from'
