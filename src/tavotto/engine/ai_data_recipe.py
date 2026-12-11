@@ -171,6 +171,12 @@ MARK_RULES: dict[str, MarkRule] = {
         "required", False, "汇总水平线：一条表示均值或中位数的横线，必须写明汇总方式。"
     ),
     "heatmap": MarkRule("none", False, "热图：用颜色表示一个矩阵里的数值大小。"),
+    "field_map": MarkRule(
+        "none",
+        True,
+        "平面场图：两个坐标是位置（空间坐标、二维参数扫描）、每个位置一个数值，用颜色表示数值并带色条；不插值、不平滑，坐标轴同单位时等比例。"
+        "空间坐标对高度（或别的量）不画散点加拟合线。",
+    ),
     "dot_matrix": MarkRule(
         "none", True, "点阵：每个数值一个点（大小或位置表示数值），不靠柱的面积。"
     ),
@@ -221,6 +227,7 @@ REJECTIONS: dict[str, str] = {
     "group_limit_exceeded": f"颜色分组最多 {MAX_GROUP_LEVELS} 组。",
     "group_keep_invalid": f"只画分组列的几个水平没给对：必须是分组列里真有的水平、1–{adf.MAX_KEEP_LEVELS} 个、互不相同，且该列在这份配方里做分组或类别横轴。",
     "coord_not_allowed": "极坐标只用于沿角度或方位的剖面；其它问题一律用直角坐标。",
+    "field_not_planar": "平面场图要求两个坐标各自至少有 2 个取值，且几乎每个位置（横纵坐标的组合）只有一行；同一位置有多行时颜色会互相盖住，不画。",
     "x_single_valued": "横轴只有一个取值（整列相同，或横纵都有值的那些行里只有一个）时，点全落在一条竖线上；关系图画出来的点至少要有 2 个不同的横坐标。",
     "x_not_usable": "点名的横轴没有被采用：编号列（每行一个编号）和取值全相同的列都不能当横轴。",
     # 排序 / 备选
@@ -279,6 +286,7 @@ VALUE_RULES = frozenset(
         "interval_bounds_invalid",
         "trajectories_limit_exceeded",
         "dose_nonpositive",
+        "field_not_planar",
     }
 )
 
@@ -387,16 +395,18 @@ FAMILIES: dict[str, FamilySpec] = {
             "relationship",
             "看两个量的关系",
             1,
-            when_use="两个都是数值的量，读者要看一个随另一个怎么变、有没有关联（散点，可叠描述性拟合线；不报显著性）。",
-            when_not="其中一个是类别（用 comparison）；横轴是时间且同一对象连续跟踪（用 trend）；点很少时不叠拟合线。",
+            when_use="两个都是数值的量，读者要看一个随另一个怎么变、有没有关联（散点，可叠描述性拟合线；不报显著性）。"
+            "两个坐标本身是位置（空间坐标、二维参数扫描）、每个位置一个值时，用 field_map：两个坐标当横轴与纵轴，数值（`color`）用颜色表示，带色条、不插值。",
+            when_not="其中一个是类别（用 comparison）；横轴是时间且同一对象连续跟踪（用 trend）；点很少时不叠拟合线；"
+            "空间坐标对高度（或别的量）不画散点加拟合线，用 field_map。",
             x_types=("num",),
             x_required=True,
             y_types=("num",),
             y_min=1,
             y_max=1,
-            marks=("points", "fit_line"),
-            primary=("points",),
-            rejects=("x_single_valued",),
+            marks=("points", "fit_line", "field_map"),
+            primary=("points", "field_map"),
+            rejects=("x_single_valued", "field_not_planar"),
         ),
         FamilySpec(
             "distribution",
@@ -609,6 +619,7 @@ _RECIPE_KEYS = (
     "err_kind",
     "keep_column",
     "keep_levels",
+    "color",
 )
 _CELL_KEYS = ("column", "mode", "map", "rest")
 _RECIPE_REQUIRED = ("table", "family", "layers", "y", "why")
@@ -768,6 +779,9 @@ class FigureRecipe:
     #: 脚本（读表后 `apply_group_keep`，脚本里是 `KEEP_COLUMN` / `KEEP` 字面量）→ 期望指纹 → 没画的行（`group_not_selected`）。空 = 与从前逐字相同；规则永远不写它。
     keep_column: str | None = None
     keep_levels: tuple[str, ...] = ()
+    #: 平面场图（`field_map`）里用颜色表示的数值列：`x` / `y[0]` 是两个坐标，`color` 是每个位置的量。只有 `field_map` 配方有它，别的配方不许带
+    #: （`validate_recipe` 判 `roles_invalid`）；空 = 与从前逐字相同（`to_dict` 不出这个键，来源注释与脚本文本都不变）。
+    color: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -851,6 +865,7 @@ class FigureRecipe:
             err=_err_field(data.get("err")),
             err_kind=_err_kind_field(data.get("err_kind")),
             keep_column=_name(data.get("keep_column"), "keep_column", optional=True),
+            color=_name(data.get("color"), "color", optional=True),
             keep_levels=_names(
                 data.get("keep_levels", []),
                 "keep_levels",
@@ -882,6 +897,7 @@ class FigureRecipe:
             **({"err_kind": _listed(self.err_kind)} if self.err_kind is not None else {}),
             **({"keep_column": self.keep_column} if self.keep_column is not None else {}),
             **({"keep_levels": list(self.keep_levels)} if self.keep_levels else {}),
+            **({"color": self.color} if self.color is not None else {}),
         }
 
 
@@ -1271,6 +1287,91 @@ def _count_by(v: _Values, keys: list[tuple], col: str) -> dict[tuple, int]:
     return out
 
 
+def is_field_recipe(r: FigureRecipe) -> bool:
+    """平面场图（`field_map`，relationship 族的一种画法）：两个坐标 + 用颜色表示的数值列（`color`）。判据只有这一处。"""
+    return any(ly.mark == "field_map" for ly in r.layers)
+
+
+#: 平面场图里「几乎每个位置只有一行」的容忍：被别的行占了同一个位置的行（`n - 不同位置数`）占总行数的比例上限
+FIELD_REPEAT_MAX = 0.02
+#: 平面场图至少这么多个有数据的位置（再少用散点或直接看表）
+FIELD_MIN_POSITIONS = 12
+
+
+def field_planar(xs, ys, cs) -> bool:
+    """能铺成一张平面场图吗：取横纵坐标与数值都有限的行，两个坐标各自至少 2 个不同取值、至少 `FIELD_MIN_POSITIONS` 个位置、
+    同一位置有多行的行不超过 `FIELD_REPEAT_MAX`（同一位置多行，后画的颜色会盖住先画的）。`xs` / `ys` / `cs` 是逐行对齐的数值（缺失 = None）；
+    判据只有这一份（规则的形状判定与 `validate_recipe` 共用）。"""
+    pos = [
+        (x, y) for x, y, c in zip(xs, ys, cs) if x is not None and y is not None and c is not None
+    ]
+    if len(pos) < FIELD_MIN_POSITIONS:
+        return False
+    distinct = set(pos)
+    if len({p[0] for p in distinct}) < 2 or len({p[1] for p in distinct}) < 2:
+        return False
+    return (len(pos) - len(distinct)) <= FIELD_REPEAT_MAX * len(pos)
+
+
+#: 空间坐标 / 位置对的命名（小写、按 `[\s_(\[（/]+` 切成词之后）：每对的两个词各自出现在两列的名字里，其余的词（量名前缀、单位）两列相同
+_AXIS_PAIRS = (("x", "y"), ("lon", "lat"), ("longitude", "latitude"), ("easting", "northing"))
+_AXIS_SPLIT = re.compile(r"[\s_\-(\[（/]+")
+#: 列名里认得出的长度单位（`ai_data_figure.UNITS` 的键）：两个坐标同用一个长度单位也算空间坐标
+LENGTH_UNITS = frozenset({"m", "cm", "mm", "um", "nm", "km", "A"})
+
+
+def axis_pair(a: str, b: str) -> bool:
+    """两列的名字是一对位置坐标吗：切成词后，一列含 `x` / `lon` 之类、另一列含对应的 `y` / `lat`，**其余的词两列完全相同**
+    （`x_A` / `y_A`、`Position X (nm)` / `Position Y (nm)`、`x` / `y`；`x_voltage` 对 `y_current` 不算）。只看名字、顺序无关。"""
+    wa = [w for w in _AXIS_SPLIT.split(a.casefold()) if w]
+    wb = [w for w in _AXIS_SPLIT.split(b.casefold()) if w]
+    for p, q in _AXIS_PAIRS:
+        for left, right in ((wa, wb), (wb, wa)):
+            if p in left and q in right:
+                rest_l = [w for w in left if w != p]
+                rest_r = [w for w in right if w != q]
+                if rest_l == rest_r and q not in left and p not in right:
+                    return True
+    return False
+
+
+def field_equal_axes(x: str, y: str) -> bool:
+    """两个坐标轴该不该等比例：成对的位置命名（`axis_pair`），或同用一个长度单位。二维参数扫描（温度 × 压力）不等比例。"""
+    ux, uy = _unit_of(x), _unit_of(y)
+    return axis_pair(x, y) or (ux is not None and ux == uy and ux in LENGTH_UNITS)
+
+
+def _field_role_problems(recipe: FigureRecipe, need, P: list[Problem]) -> bool:
+    """平面场图的列角色：`color` 必须是数值列、与两个坐标互不相同；只有 `field_map` 一层；不分组 / 分面、不带个体 / 误差 / 把列当分组 / 只画几个水平、直角线性坐标。
+    返回列角色是否都对得上（后面的取值规则只在对得上时判）。"""
+    ok = True
+    if not is_field_recipe(recipe) or recipe.color is None or recipe.family != "relationship":
+        P.append(Problem("roles_invalid", "color"))
+        return False
+    if len(recipe.layers) != 1 or recipe.layers[0].role != "main":
+        P.append(Problem("mark_not_allowed", "layers", "field_map_alone"))
+        ok = False
+    if recipe.color in (recipe.x, *recipe.y):
+        P.append(Problem("roles_invalid", "color", "same_as_axis"))
+        ok = False
+    ok &= need(recipe.color, "color", ("num",))
+    for name, val in (
+        ("group", recipe.group),
+        ("facet", recipe.facet),
+        ("unit", recipe.unit),
+        ("err", recipe.err),
+        ("stack", recipe.stack),
+        ("keep_column", recipe.keep_column),
+        ("numcat", recipe.numcat),
+    ):
+        if val:
+            P.append(Problem("roles_invalid", name, "field_map"))
+            ok = False
+    if recipe.scale != "linear":
+        P.append(Problem("mark_not_allowed", "scale", "field_map"))
+    return ok
+
+
 def _value_problems(
     r: FigureRecipe, spec: FamilySpec, s: adf.DataSummary, v: _Values, confirmed_unit: bool
 ) -> list[Problem]:
@@ -1331,6 +1432,9 @@ def _value_problems(
         }
         if len(drawn_x) == 1:
             P.append(Problem("x_single_valued", "x", r.x))
+    if is_field_recipe(r) and r.x is not None and r.color is not None:
+        if not field_planar(v.nums(r.x), v.nums(r.y[0]), v.nums(r.color)):
+            P.append(Problem("field_not_planar", "x", r.x))
     if marks & BAR_MARKS:
         if r.scale in ("log_y", "log_xy") or any(y < 0 for y in finite_y):
             P.append(Problem("bar_baseline_invalid", "layers"))
@@ -1560,8 +1664,10 @@ def check_cell_rules(
 def cell_rule_problems(
     recipe: FigureRecipe, s: adf.DataSummary, values: adf.DataSummary | None
 ) -> list[Problem]:
-    used = tuple(recipe.y) + (
-        (recipe.x,) if recipe.x and recipe.family in ("relationship", "trend") else ()
+    used = (
+        tuple(recipe.y)
+        + ((recipe.x,) if recipe.x and recipe.family in ("relationship", "trend") else ())
+        + ((recipe.color,) if recipe.color else ())
     )
     return check_cell_rules(recipe.cells, s, values, used)
 
@@ -1739,6 +1845,8 @@ def validate_recipe(
     cols_ok &= (
         need(recipe.facet, "facet", ("cat",)) if recipe.facet is not None and spec.facet else True
     )
+    if is_field_recipe(recipe) or recipe.color is not None:
+        cols_ok &= _field_role_problems(recipe, need, P)
     if recipe.unit is not None:
         cols_ok &= _unit_col_ok(s, recipe.unit, P)
     if recipe.err is not None or recipe.err_kind is not None:
@@ -2167,6 +2275,7 @@ QUESTION_CODES = (
     "mixed_cells",
 )
 CANDIDATE_CODES = (
+    "field_map",  # 两个空间坐标（或二维参数扫描）+ 每个位置一个数值：用颜色表示数值的平面场图，带色条、不插值
     "ranking_dots",  # 每个名字恰好一行、名字多于竖向排序图放得下的（31–200 个）：横向排序点图，只画数值最高的几个（缺省 20、最多 30），名字在左
     "ranking_points",  # 每个类别恰好一行、只有一个数值（没有现成误差列）：按值从高到低排好的点图
     "ranking_bar",  # 同上的柱（从 0 起；只在所有值 ≥ 0 时给），排在 `ranking_points` 之后
@@ -3335,6 +3444,181 @@ def _bar_ok(values: adf.DataSummary, y: str, err: str) -> bool:
     return not any(yy is not None and e is not None and yy - e < 0 for yy, e in zip(ys, es))
 
 
+# --------------------------------------------------------------------------- 平面场（两个空间坐标 + 一个数值量）：规则的形状判定
+#: 这些词出现在列名里的数值列不当「场的数值」的缺省：它们是时间 / 序号 / 个数 / 误差 / 拟合量，或就是坐标本身的派生（`y_fit`、`x_err`）。用户 / 模型点名的不受影响
+FIELD_NOT_VALUE_WORDS = frozenset(
+    {
+        "x", "y", "id", "index", "idx", "t", "time", "frame", "step", "n", "count", "counts", "num",
+        "err", "error", "sd", "sem", "std", "ci", "fit", "pred", "calc", "resid", "residual",
+        "xerr", "yerr", "xsd", "ysd", "xsem", "ysem", "xstd", "ystd", "xfit", "yfit", "ypred",
+    }
+)  # fmt: skip
+#: 补全数值列里一个都没有「像数值量」的列时，场图不成立（不拿计数 / 编号当场去画）
+
+
+def _words(name: str) -> list[str]:
+    return [w for w in _AXIS_SPLIT.split(name.casefold()) if w]
+
+
+def _field_columns(s: adf.DataSummary) -> list[str]:
+    """能当坐标 / 数值的列：纯数值列（不夹文字格——场图路径不带单元格处理规则）、不是编号 / 行号 / 现成误差列、不是整列常数。"""
+    err = error_columns(s)
+    return [
+        c
+        for c in s.columns
+        if s.per_column[c].kind == "numeric"
+        and c not in s.id_like
+        and c not in s.row_index
+        and c not in err
+        and not single_valued(s, c)
+    ]
+
+
+def _coordinate_pairs(cols: list[str]) -> list[tuple[str, str]]:
+    """列里成对的位置坐标（`axis_pair`：x/y、lon/lat……，其余词相同），按列序、较靠前的当横轴；一列只进一对。同单位的长度量不单独算一对（`length_mm` / `width_mm` 这类形态测量不是位置）。"""
+    out: list[tuple[str, str]] = []
+    used: set[str] = set()
+    for i, a in enumerate(cols):
+        for b in cols[i + 1 :]:
+            if a in used or b in used:
+                continue
+            if axis_pair(a, b):
+                # 名字里叫 x / lon 的当横轴（`x_A` 在 `y_A` 前或后都一样）
+                first = a if any(w in a.casefold() for w in ("x", "lon", "east")) else b
+                out.append((first, b if first == a else a))
+                used.update((a, b))
+    return out
+
+
+def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) -> dict | None:
+    """这张表该不该画平面场图；该就回 `{x, y, color, options}`，不该回 None。**保守**：宁可不推荐，也不把普通的两个测量值误判成「位置 + 量」。
+
+    需要行数据（`values`）：位置是否「几乎每个只有一行」只有看行才知道；没有行（只判结构的调用）一律不画场图。大表、夹文字格 / 日期的列不走这条路。三条来路：
+    1. 点名了 `x` / `y` / `color` 三列（用户在右栏改的、模型 `finish(plot=…)` 里给的）：三列互不相同、都是数值列、铺得成平面（`field_planar`）就照点名画；
+    2. 点名了 `x` 与 `y`、没点 `color`，其中 `x` 与表里另一列是一对位置坐标（`axis_pair`）、`y` 是个量（不是那一对里的列）：这是「空间坐标 对 量」，
+       改成 x、那一对的另一列当纵轴、`y` 当颜色（原先的散点加拟合线对空间坐标没有科学意义）；
+    3. 什么都没点（或只点了 `color`）：表里有一对位置坐标（名字成对），另有至少一个像「量」的数值列（`FIELD_NOT_VALUE_WORDS` 之外、列序最靠前的）时，首推场图。
+
+    不成立：位置里同一个 (x, y) 多行的占比超过 `FIELD_REPEAT_MAX`、位置不足 `FIELD_MIN_POSITIONS`、坐标有一列整列同值（`field_planar`）。"""
+    if values is None or not values.rows or s.large is not None:
+        return None
+    cols = _field_columns(s)
+    if len(cols) < 3:
+        return None
+    px, py, pc = picks.get("x"), picks.get("y"), picks.get("color")
+    if isinstance(py, (list, tuple)) and len(py) == 1:  # 答案里的纵轴可以是只有一列的数组
+        py = py[0]
+    named = [c for c in (px, py, pc) if isinstance(c, str)]
+    if any(c not in cols for c in named) or len(set(named)) != len(named):
+        return None  # 点名的列不是能用的数值列（或同一列担两个角色）：这条路不走，尊重点名
+    x = y = color = None
+    if isinstance(px, str) and isinstance(py, str) and isinstance(pc, str):
+        x, y, color = px, py, pc
+    elif isinstance(px, str) and isinstance(py, str):
+        partner = next(
+            (a if b == px else b for a, b in _coordinate_pairs(cols) if px in (a, b)), None
+        )
+        if partner is None or partner == py:
+            return None
+        x, y, color = px, partner, py
+    elif (not named or named == [pc]) and not isinstance(picks.get("group"), str):
+        pairs = _coordinate_pairs(cols)
+        if not pairs:
+            return None
+        x, y = pairs[0]
+        if pc is not None:  # 只点了颜色列：坐标仍按名字成对认，点名的颜色列不能是坐标
+            if pc in (x, y):
+                return None
+            color = pc
+        else:
+            rest = [
+                c for c in cols if c not in (x, y) and not (set(_words(c)) & FIELD_NOT_VALUE_WORDS)
+            ]
+            if not rest:
+                return None
+            color = rest[0]
+    else:
+        return None
+    v = _Values(values)
+    if not field_planar(v.nums(x), v.nums(y), v.nums(color)):
+        return None
+    return {
+        "x": x,
+        "y": y,
+        "color": color,
+        "options": {
+            "x": [c for c in cols if c != y],
+            "y": [c for c in cols if c != x],
+            "color": [c for c in cols if c not in (x, y)],
+        },
+    }
+
+
+def _field_candidates(
+    profile: adf.FolderProfile,
+    entry: adf.TableEntry,
+    pick: dict,
+    *,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+) -> Candidates:
+    """平面场图为主、该量的分布直方图为备选（只有同一份场数据的这两张最有用）；都经 `validate_recipe` + `enforce_order`。"""
+    x, y, color = pick["x"], pick["y"], pick["color"]
+    options = {**pick["options"], "group": []}
+    roles = {
+        "x": x,
+        "y": [y],
+        "color": color,
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": options,
+        "field": True,
+    }
+    tries = [
+        (
+            "field_map",
+            _recipe(
+                entry,
+                "field_map",
+                "relationship",
+                [("field_map", "none", "main")],
+                [y],
+                x=x,
+                color=color,
+            ),
+        ),
+        (
+            "hist",
+            _recipe(entry, "hist", "distribution", [("hist", "none", "main")], [color]),
+        ),
+    ]
+    picked: list[FigureRecipe] = []
+    by_code: dict[int, str] = {}
+    dropped: list[Dropped] = []
+    for gi, (code, rec) in enumerate(tries):
+        problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
+        if problems:
+            dropped.append(Dropped(gi, tuple(problems)))
+            continue
+        picked.append(rec)
+        by_code[id(rec)] = code
+    res = enforce_order(profile, picked, confirmed=confirmed, values=values)
+    items = tuple(Candidate(by_code[id(r)], r) for r in res.kept)
+    dropped += list(res.dropped)
+    if not items:
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            (),
+            tuple(dropped),
+            ("all_candidates_rejected",),
+            confirmed,
+            roles,
+        )
+    return Candidates(entry.path, entry.sheet, items, tuple(dropped), (), confirmed, roles)
+
+
 def default_candidates(
     profile: adf.FolderProfile,
     *,
@@ -3371,6 +3655,10 @@ def default_candidates(
         summary=replace(entry.summary, constant=constant_with_cells(entry.summary, values, cells)),
     )
     s = entry.summary
+    # 平面场（两个空间坐标 + 一个数值量）：形状成立就首推场图，不再走「空间坐标 对 量」的散点 + 拟合线
+    field = field_pick(s, values, picks) if not cells else None
+    if field is not None:
+        return _field_candidates(profile, entry, field, confirmed=confirmed, values=values)
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)

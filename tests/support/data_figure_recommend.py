@@ -138,7 +138,7 @@ FORBIDDEN_STRENGTHS = frozenset({"firm", "strong"})
 
 # --------------------------------------------------------------------------- 画法闭集
 COMMON_STATUSES = ("coded", "legal_uncoded", "no_template", "missing")
-#: 画法 id → (状态, 族, 一句话)。`coded` 的 14 个与 `ai_data_recipe.CANDIDATE_CODES` 一一对应（测试核）。
+#: 画法 id → (状态, 族, 一句话)。`coded` 的 15 个与 `ai_data_recipe.CANDIDATE_CODES` 一一对应（测试核）。
 METHODS: dict[str, tuple[str, str, str]] = {
     # coded：default_candidates 有码
     "points_mean": ("coded", "comparison", "抖动点 + 均值线（SD）"),
@@ -151,6 +151,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_units": ("coded", "trend", "逐个体连线（需确认个体编号）"),
     "scatter_fit": ("coded", "relationship", "散点 + 描述性拟合线"),
     "scatter": ("coded", "relationship", "散点"),
+    # 平面场图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
+    "field_map": ("coded", "relationship", "平面场图（两个位置坐标 + 颜色量）"),
     "hist": ("coded", "distribution", "直方图"),
     "ecdf": ("coded", "distribution", "经验累积分布"),
     "density": ("coded", "distribution", "核密度"),
@@ -254,6 +256,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
             return "scatter_logxy"
         if log_x:
             return "scatter_logx"
+        if "field_map" in marks:
+            return "field_map"
         return "scatter_fit" if "fit_line" in marks else "scatter"
     if fam == "distribution":
         if "hist" in marks:
@@ -535,7 +539,9 @@ def _lazy_candidates(profile, values, case: dict, conf: r.Confirmed) -> r.Candid
 
 #: 取自表里现成误差列的画法：不按列角色实例化，直接取规则给出的那份配方（`legal_universe`）。新增这类画法（带 `err` 的 coded 码）必须加进来，否则它走 `_shape`、
 #: 得到 None，规则给出的候选就不在全集里（`test_every_rules_candidate_is_in_its_legal_universe` 拦）
-ERR_METHODS = frozenset({"points_err", "line_err", "bar_err", "ranking_points", "ranking_bar"})
+ERR_METHODS = frozenset(
+    {"points_err", "line_err", "bar_err", "ranking_points", "ranking_bar", "field_map"}
+)
 
 
 def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
@@ -568,7 +574,9 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
     by_err = {
         classify(c.recipe): c.recipe
         for c in cands.items
-        if c.recipe.err or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
+        if c.recipe.err
+        or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
+        or c.recipe.color  # 平面场图的颜色列也是规则按列名配出来的，同理
     }
     for method, (status, _fam, _t) in METHODS.items():
         if status not in ("coded", "legal_uncoded"):

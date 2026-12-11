@@ -495,3 +495,15 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 3. **读白名单**仍是文件级：`files` 只有被整理的这一个文件。没有放宽任何一项（不放开它所在的文件夹或上级）。
 
 模型看到的试跑输出、工具返回与提示词里不含绝对路径（`sanitize_output` 把源文件换成 `source/@data/<名>`，关联文件夹换成 `<linked-data>`）。
+
+## 修订（2026-12-11）：`finish(plot.color)` 与界面语言
+
+**起因**：真数据试用里整理对了表，但（一）收尾给的建议只能说「x、y、分组」，表是「空间坐标 + 高度」时，规则只好把它当散点；（二）界面是中文，模型的总结与提问却是英文——用户没写要求时（选中文件自动开始）模型没有任何语言线索。
+
+**一、`finish(plot)` 多一个可选的 `color`**（ADR 0178 同日修订「平面场图」）：两个位置坐标作 `x` / `y`、每个位置的量作 `color`。`Checker.suggest` 在**父进程**核对输出表：`color` 必须是输出表里的数值列、与 `x`（也得是数值列）和 `y`（只有一列）都不同；任一条不满足就只丢 `color`（`x` / `y` / `group` 的建议照旧，没有 `color` 的老建议逐字不变）；收下的 `color` 与 `x`、`y` 一起存进候选的 `suggested`，`suggested_answers` 再按「数值横坐标 + 单列纵轴 + 不同的数值列」换算成 `answers.color`，`merge_suggested` 保证一列不担两个角色、用户给的优先。系统提示词与工具描述写明何时用：**两个都是位置、每个位置一个值时**用 `color`，**不要**把空间坐标当 `x`、高度当 `y`（那会被画成散点加拟合线）。
+
+**二、界面语言只以语言代码进首条消息**：请求体的 `locale`（`start` 与 `continue`，只取语言部分，`normalize_language`，闭集 `zh` / `en`，认不出 = 没有）存在会话上（`PrepareJob.language`），经 `PrepareHooks.language` 进首条消息的一行 `Interface language: Simplified Chinese (zh).`；用户没写请求（默认那一句，`PrepareHooks.no_request`）时再多一句「下面这句只是默认，把给用户看的总结 / 问题 / 选项按界面语言写」。「接着说」沿用会话起头记下的语言，新的请求带了就以新的为准；三种首条消息（首轮、接着说、带之前的对话）都带同一行。系统提示词增一段：**给用户看的每一句话按用户自己请求的语言写；首条消息说用户没写请求时按界面语言写**。没带 / 闭集外的语言：首条消息与此前逐字相同。CLI 路径复用同一个 `first_message`，同样生效。
+
+**隐私**：外发内容的**种类没有变**（`prepare_tools` 模块文档里「发给模型的内容」那一列表多写了第 2 条后面的「界面语言：只有语言代码」）；语言代码不是用户数据，首条消息本来就带着环境说明等非用户内容。**界面隐私文字（`dataFigureV2.privacy.*`）一字未改**——如果维护者认为一个语言代码也要在文字里点出，请单独定稿，本次没有擅改。
+
+**看护**：`tests/test_ai_data_prepare_language.py`（闭集、首条消息有无语言行、默认请求那一句、接着说沿用与更新、系统提示词与文档列表）、`tests/test_ai_data_prepare_api.py` 末尾一条（两个端点把 `locale` 传到会话）、`tests/test_ai_data_prepare_suggest.py`（`finish.plot` 工具模式的字段集）。

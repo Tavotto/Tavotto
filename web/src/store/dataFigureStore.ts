@@ -102,7 +102,7 @@ export interface MixedInfo {
 }
 
 /** 右栏三个下拉的角色 */
-export type RoleKey = 'x' | 'y' | 'group'
+export type RoleKey = 'x' | 'y' | 'group' | 'color'
 
 /** 「需要你确认」两项对应的 `answers` 键：只有用户点击才写；模型的建议（`SUGGEST_KEYS`）不含它们 */
 export type ConfirmKey = 'error' | 'design' | 'purpose'

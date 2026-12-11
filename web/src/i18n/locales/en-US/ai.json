@@ -673,6 +673,10 @@
         "title": "Scatter",
         "why": "One point per observation, to see how two quantities relate."
       },
+      "field_map": {
+        "title": "Field map",
+        "why": "Colors each position by its value, so you can see how the quantity is spread across the plane."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
@@ -842,6 +846,7 @@
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
+      "color": "Color",
       "noX": "No X axis",
       "noGroup": "No grouping"
     },

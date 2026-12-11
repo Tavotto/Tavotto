@@ -1275,3 +1275,26 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * **同批补上**：「让 AI 整理数据」在 `auto` 下开不成内置 AI 的任务时，原来只退到自己的 Key；只登录了订阅的用户会看到「无法连接 AI，请检查连接设置」。现在再退到已登录且支持整理的订阅（`UseSubscription`），与 `resolve_connection` 的顺序一致（ADR 0215 2026-12-07 两节）。
 * **登录失败写明是哪个连接**（文案用户 2026-12-11 批准）：「{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录」。名字只放进对话记录的 `end` 条目（`connection`），轮询仍只有闭集码与整数；日志的会话行只多记连接**种类** `conn=hosted|key|cli|none`，不记名字。内置 AI 没有 Key 可查，仍用通用那一句。
 * **看护**：`tests/test_ai_data_understanding_choice.py`（排最前、可指定、授权没了 = `unavailable`、两个出站入口都不换别家、`auto` 对照）、`tests/test_ai_data_prepare_session.py`（退到订阅只发生在 `auto`）、`web/src/components/datastudio/dataAiChoice.test.tsx`。
+
+## 修订（2026-12-11）：平面场图（`field_map`）——空间坐标对高度不是「散点加拟合线」
+
+**起因**（真数据试用）：一份 LAMMPS 表面粗糙度长表（错位晶格，`x_A` / `y_A` / `h_A` / `h_rel_mean_A` / `n_atoms`，约 6 千行）被画成 `x_A` 对 `h_A` 的散点加拟合线。空间坐标与高度之间没有「关系」可拟合，这张图没有科学含义；这份数据该画成「位置上的量」：两个空间坐标 + 颜色。
+
+**不另开图族**：`field_map` 是 `relationship` 族里的一种**画法**（`MARK_RULES["field_map"]`，`FamilySpec.marks` 与 `primary` 都加它）；配方多一个可选字段 `color`（数值列，每个位置的量），`x` 是横向坐标、`y` 仍是一列（纵向坐标）。`to_dict` 只在 `color` 有值时才输出它：既有配方、来源注释、脚本逐字不变。新拒绝码 `field_not_planar`（坐标有一列整列同值，或同一位置的多行占比超过 `FIELD_REPEAT_MAX` = 2 %，或位置不足 `FIELD_MIN_POSITIONS` = 12 个），中英文案在 `errors.json`；其余检查复用既有码。
+
+**画法**（模板 `_render_field`，运行时函数全是标准库、父进程与脚本同源）：
+- **忠实**：不插值、不平滑。位置恰好铺满一张完整规则网格（`field_grid`：横 × 纵的每个组合恰好一行）→ `pcolormesh`（`shading="nearest"`，`edgecolors="face"` 免得格间露白）；错位 / 缺格 / 不规则 → `scatter(c=…)`，记号大小取**画出来的**最近邻距离的中位数（`field_spacing` / `fit_field_markers`，布局之后再定，跟着图幅走）。
+- **色图**：数值有正有负 → 以 0 为中心的发散色图（`RdBu_r`，两端对称）；否则顺序、感知均匀的 `viridis`。不裁剪、不取分位数。
+- **轴与色条**：横纵坐标等比例（`set_aspect("equal")`，画布高度随比例定，`field_figsize`）；色条标题 = 量名 + 单位，轴标题照既有「列名 + 单位」规则；点很多（`FIELD_RASTER_ABOVE` = 2000）时数据层栅格化、其余矢量。
+- **脚本**：常量（`X`、`Y`、`COLOR`、`XLABEL`、`CLABEL`、`EQUAL_AXES`、`RASTER_ABOVE`、两个色图名）写在 `main` 之前，可改可重跑；来源注释的 `recipe` 带 `color`。
+- **指纹**：规则网格给 `array`（纵 × 横）；散点给 `offsets`（N × 2）与 `array`（N），`expected_fingerprints` 与脚本调用同一批函数（`_expected_field`）。
+
+**识别（规则，不调模型，保守）**：`ai_data_recipe.field_pick`。只读表（要有行数据）：三条来路——① 用户 / 模型点名了 `x`、`y`、`color` 三列且铺得成平面；② 点名了 `x` 与 `y`、没点 `color`，且 `x` 与表里另一列是一对位置坐标（列名按词拆开后成对：`x`/`y`、`x_A`/`y_A`、`lon`/`lat`、`row`/`col`；`axis_pair`）、`y` 是个量 → 改成「x、那一列当纵轴、`y` 当颜色」；③ 什么都没点：表里有一对成对的位置坐标，另有至少一列像「量」的数值列（排除 `x`/`y`/`t`/`id`/误差 / 拟合 / 计数等词，`FIELD_NOT_VALUE_WORDS`）时首推场图。**只有一对长度量纲的列不够**（`unit_key('x_A')` 是 `A`，单位表里也没有 Å）：必须名字成对、位置几乎不重复。反例都有测试：身高 vs 体重、浓度 vs 吸光度、时间序列、`length_mm` / `width_mm` 的形状表、`x_nm` / `y_nm` / `t_s` 轨迹、`x` / `y` / `yerr`、`x` / `y` / `y_fit`、只有两列的散点、位置重复测量。命中时备选两张：`field_map` 与**颜色量的直方图**（复用 `hist`）；响应的 `roles` 多 `field: true`、`color`、`options.color`，`y` 是第二个坐标（直方图候选里 `y` 才是那个量，右栏以响应级的 `roles` 为准）。
+
+**答案链**：`answers.color`（`confirmed_from` 的 picks、`merge_suggested` 一列不担两个角色、候选字典 `values.color`、`unplotted_rows` 把颜色列缺值的行算作没画的）；模型 `finish(plot={x, y, color})` 由 `Checker.suggest` 核（三列不同、数值列、`y` 只有一列），不合格就整项丢掉、`x` / `y` 的建议照旧。
+
+**界面**：候选卡标题「平面场图」/ Field map，说明一句；右栏在场图时多一行「颜色」（与横轴 / 纵轴同一个下拉、同一列宽），纵轴仍是单选（不出多选）；别的图类没有这一行。文案见 `dataFigureV2.candidate.field_map.*`、`dataFigureV2.panel.color`、`errors.json` 的 `field_not_planar`。
+
+**取舍（已判定，已写进看护）**：用户在右栏**明确**选了「空间坐标 对 一个量」的两列也会被改成场图（原先的散点加拟合线对位置没有科学意义）；用户想要散点仍可在脚本里改。「A」被当作安培的单位显示（`(A)`）是既有行为，未改。
+
+**看护**：`tests/test_ai_data_field_map.py`（三种晶格 × 两个颜色量的**真 safe worker 指纹对拍**、规则正反例、答案链）、`tests/test_ai_data_recipe.py`（表一致性）、`web/src/components/datastudio/fieldMapPanel.test.tsx`。样本全是合成数据。

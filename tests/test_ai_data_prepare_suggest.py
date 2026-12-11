@@ -112,7 +112,7 @@ def test_at_most_eight_y_columns_and_the_tool_schema_names_the_three_roles(proj)
         t for t in prepare_tools.DataPrepareToolset().tools(_env(proj)) if t.name == "finish"
     ]
     props = finish.schema["properties"]["plot"]["properties"]
-    assert set(props) == {"y", "x", "group", "x_kind"}
+    assert set(props) == {"y", "x", "group", "x_kind", "color"}
     assert finish.schema.get("required") in ([], None)
 
 

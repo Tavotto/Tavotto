@@ -242,7 +242,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-04 点很多的折线图不画圆点、线细一档：公共模块多了 `dots_apart`（脚本里点 + 折线的趋势图才调它；只改这类图）→ `tavotto_plot_0461d385.py`
 #: 2026-12-05 横向排序点图（ADR 0178 修订）：公共模块多了 `fit_rank_rows`（只有 `orient == "h"` 的脚本才调它；别的图一个像素不变）→ 这一个
 #: 2026-12-05（第二期）排序点图同一行多个颜色的点：公共模块多了 `rank_more_cells`（只有多列的排序点图脚本才调它；别的图一个像素不变）→ 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_a73f7d93.py"
+#: 2026-12-11 平面场图（ADR 0178 修订）：公共模块多了 `field_data` / `field_key` / `field_grid` / `field_limits` / `field_spacing` / `field_figsize` / `fit_field_markers`（只有平面场图脚本才调它们；别的图一个像素不变） → 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_68ce5376.py"
 
 
 # =========================================================================== 接口
