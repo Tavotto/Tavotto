@@ -1265,3 +1265,13 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * **沙箱读取范围不放宽**：交给受限子进程的 `read_allow` 本来就是**文件级**白名单——`files` 只有被整理的那一个文件的 realpath，`roots` 只有解释器前缀与系统只读位置；对关联文件夹没有新增任何一项，既不放开它所在的文件夹、也不放开它的上级（脚本读同文件夹里的别的文件 = 被拦、判失败，有用例）。OS 沙盒的凭据拒读与断网照旧叠着，`tamper` 等其它限制一概不动。
 * **隐私**：沿用同一套「读懂数据」授权与整理授权，发给 AI 的内容种类不变，不改任何隐私文案。模型看得到的试跑输出经 `sanitize_output` 把绝对路径换成标签：源文件 → `source/@data/<名>`，关联文件夹 → `<linked-data>`（新增映射，兜住同文件夹的其它路径），项目 → `<project>`；脚本里 `print(sys.argv[1])` 这类把真实路径打出来的写法，模型只会看到占位后的标签。
 * **看护**：`tests/test_data_link_prepare.py`（发起 → 试跑 → 采用 → 出图 → 提交整条链、外部目录整棵树前后字节与 mtime 一致、读白名单只放一个文件、旁边文件被拦、符号链接逃逸 / `..` / 无关联 / 失效 / 凭据名都 400、模型看到的全部内容与候选里找不到金丝雀用户名）、`web/src/components/datastudio/prepareNoConnection.test.tsx`。
+
+## 修订（2026-12-11，用户提出）：「分析用的 AI」列表里能单独指定内置 AI（`ai_data_aichoice`）
+
+**起因**：用户试用 1.0 beta 时指着这份列表说「这里也应该加一个 Tavotto Agent 的选择栏」。此前内置 AI 只在「自动」里排第一，列表里看不到，也没法只用它。
+
+* **清单**：`options()` 在内置 AI 此刻可用时（`hosted_ai.virtual_record()` 有值）把它排在最前，`kind = "hosted"`、`id` / `logo` = `hosted_ai.PROVIDER_ID`、`label` = `hosted_ai.label()`、`model` 为空（不给界面看内部型号名）。不可用就不列。只读本地，不联网、不开任务。
+* **指定它 = 只用它**：`connection_by_id` 给占位连接，真发请求前由 `judge` / `propose_recipes` / `make_model` 各自开网关任务。开不成时按失败收场，**不退到用户自己的 Key 或订阅**（与上文「绝不悄悄换成别家」同一判据）：`ai_data_roles._judge_hosted` 看 `pin`，`ai_structured.call_structured` 新增 `pinned`。`auto` 的静默退路不变。
+* **同批补上**：「让 AI 整理数据」在 `auto` 下开不成内置 AI 的任务时，原来只退到自己的 Key；只登录了订阅的用户会看到「无法连接 AI，请检查连接设置」。现在再退到已登录且支持整理的订阅（`UseSubscription`），与 `resolve_connection` 的顺序一致（ADR 0215 2026-12-07 两节）。
+* **登录失败写明是哪个连接**（文案用户 2026-12-11 批准）：「{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录」。名字只放进对话记录的 `end` 条目（`connection`），轮询仍只有闭集码与整数；日志的会话行只多记连接**种类** `conn=hosted|key|cli|none`，不记名字。内置 AI 没有 Key 可查，仍用通用那一句。
+* **看护**：`tests/test_ai_data_understanding_choice.py`（排最前、可指定、授权没了 = `unavailable`、两个出站入口都不换别家、`auto` 对照）、`tests/test_ai_data_prepare_session.py`（退到订阅只发生在 `auto`）、`web/src/components/datastudio/dataAiChoice.test.tsx`。
