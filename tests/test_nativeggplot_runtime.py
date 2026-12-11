@@ -110,19 +110,62 @@ def test_a_damaged_copy_is_rebuilt(installed, damage):
         assert not (rebuilt.shared / "extra").exists()
 
 
+def test_a_copy_changed_without_a_trace_is_rebuilt_by_the_next_process(installed, monkeypatch):
+    """Same size, same modification time, different bytes."""
+    with rr.shared(installed, PROFILE) as copy:
+        pass
+    program, info = copy.executable, copy.executable.stat()
+    os.chmod(program, 0o600)
+    program.write_bytes(b"PROGRAM")
+    os.utime(program, ns=(info.st_atime_ns, info.st_mtime_ns))
+    with rr.shared(installed, PROFILE) as same_process:
+        assert same_process.reused, "within one process only sizes and times are compared"
+    monkeypatch.setattr(rr, "_VERIFIED", set())  # another Tavotto process
+    with rr.shared(installed, PROFILE) as rebuilt:
+        assert not rebuilt.reused and rebuilt.executable.read_bytes() == b"program"
+    with rr.shared(installed, PROFILE) as again:
+        assert again.reused
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
+def test_a_copy_replaced_by_a_link_is_not_followed(installed, tmp_path, monkeypatch):
+    with rr.shared(installed, PROFILE) as copy:
+        pass
+    elsewhere = tmp_path / "elsewhere"
+    copy.shared.rename(elsewhere)
+    copy.shared.symlink_to(elsewhere, target_is_directory=True)
+    monkeypatch.setattr(rr, "_VERIFIED", set())
+    with rr.shared(installed, PROFILE) as rebuilt:
+        assert not rebuilt.reused and not rebuilt.shared.is_symlink()
+    assert (elsewhere / "ready.json").is_file(), "only the link is removed"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
+def test_fonts_are_not_written_through_a_link(installed, tmp_path):
+    with rr.shared(installed, PROFILE):
+        source = tmp_path / "Face.ttf"
+        source.write_bytes(b"font")
+        fonts, elsewhere = rr.cache_root() / "fonts", tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        fonts.symlink_to(elsewhere, target_is_directory=True)
+        with pytest.raises(winappcontainer.Unavailable, match="redirect"):
+            rr.shared_font(source, source.stat())
+        assert list(elsewhere.iterdir()) == []
+
+
 def test_an_interrupted_build_leaves_nothing_that_looks_ready(installed, monkeypatch):
-    real = shutil.copy2
+    real = rr._copy_file
 
-    def interrupted(source, target):
-        if source.name == "R.dll":
+    def interrupted(entry, destination):
+        if entry.source.name == "R.dll":
             raise OSError("disk full")
-        return real(source, target)
+        return real(entry, destination)
 
-    monkeypatch.setattr(rr.shutil, "copy2", interrupted)
+    monkeypatch.setattr(rr, "_copy_file", interrupted)
     with pytest.raises(OSError, match="disk full"), rr.shared(installed, PROFILE):
         pass
     assert copies() == []
-    monkeypatch.setattr(rr.shutil, "copy2", real)
+    monkeypatch.setattr(rr, "_copy_file", real)
     with rr.shared(installed, PROFILE) as copy:
         assert (copy.executable.parent / "R.dll").read_bytes() == b"engine"
 
@@ -131,8 +174,9 @@ def test_a_package_that_changes_during_the_copy_is_not_published(installed, monk
     real = rr._copy
 
     def racing(*arguments):
-        real(*arguments)
+        digests = real(*arguments)
         (installed.libraries[0] / "ggplot2" / "new").write_bytes(b"still installing")
+        return digests
 
     monkeypatch.setattr(rr, "_copy", racing)
     with pytest.raises(winappcontainer.Unavailable), rr.shared(installed, PROFILE):
@@ -146,7 +190,7 @@ def test_concurrent_replays_build_one_copy(installed, monkeypatch):
     def slow(*arguments):
         builds.append(1)
         time.sleep(0.1)
-        real(*arguments)
+        return real(*arguments)
 
     def replay():
         with rr.shared(installed, PROFILE) as copy:
@@ -238,6 +282,11 @@ def test_fonts_are_added_once_and_repaired(installed, tmp_path, monkeypatch):
         assert rr.shared_font(source, source.stat()) == target
         monkeypatch.setattr(rr.shutil, "copyfile", real)
         target.write_bytes(b"damaged")
+        assert rr.shared_font(source, source.stat()).read_bytes() == b"font"
+        info = target.stat()
+        target.write_bytes(b"FONT")  # same size and time: noticed by the next process
+        os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+        rr._VERIFIED.discard(target)
         assert rr.shared_font(source, source.stat()).read_bytes() == b"font"
     with rr.shared(installed, PROFILE) as again:
         assert again.reused and again.shared == copy.shared, "fonts do not change the R copy"

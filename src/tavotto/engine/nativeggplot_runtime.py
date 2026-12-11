@@ -6,7 +6,9 @@ kept under the data directory and reused. The isolated process can only read it 
 
 The copy is evidence for a source edit, so it is never trusted by age: its key is recomputed from the
 user's installation before every replay, and its own files are compared with the list recorded when it was
-built. Anything that differs means a new copy.
+built. Anything that differs means a new copy. The list holds each file's content hash, taken from the bytes
+read out of the user's installation. Each Tavotto process checks every hash before its first use of a copy
+and checks sizes and modification times after that, so a replay does not read the whole copy every time.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from . import config, runtime
 from .fixtools import winappcontainer
 
 #: Part of every key. Raise it when the layout of a copy changes.
-FORMAT = 1
+FORMAT = 2
 #: A shared location for one test job, where every case has its own data directory.
 CACHE_VARIABLE = "TAVOTTO_R_RUNTIME_CACHE_DIR"
 UNUSED_SECONDS = 30 * 24 * 3600
@@ -41,6 +43,8 @@ _PROFILE = ("r-runtime", "library", "base", "R", "Rprofile")
 _BUILD_LOCK = threading.Lock()
 _LEASES: dict[Path, int] = {}
 _LEASES_LOCK = threading.Lock()
+#: Copies and fonts whose content this process has hashed.
+_VERIFIED: set[Path] = set()
 
 
 @dataclass(frozen=True)
@@ -184,7 +188,28 @@ def _key(installation: Installation, entries: list[Entry], profile: bytes) -> st
     return digest.hexdigest()[:16]
 
 
-def _copy(entries: list[Entry], destination: Path, profile: bytes) -> None:
+def _digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_file(entry: Entry, destination: Path) -> tuple[str, str]:
+    """Copy one file and hash the bytes that were written."""
+    target = destination / entry.relative
+    digest = hashlib.sha256()
+    with entry.source.open("rb") as source, target.open("xb") as copied:
+        while chunk := source.read(1 << 20):
+            digest.update(chunk)
+            copied.write(chunk)
+    shutil.copystat(entry.source, target)
+    return entry.relative, digest.hexdigest()
+
+
+def _copy(entries: list[Entry], destination: Path, profile: bytes) -> dict[str, str]:
+    """Copy every entry. Returns the content hash of each copied file."""
     folders = {f"{entry.relative.split('/', 1)[0]}" for entry in entries}
     folders.update(entry.relative for entry in entries if entry.directory)
     for folder in sorted(folders):
@@ -192,14 +217,13 @@ def _copy(entries: list[Entry], destination: Path, profile: bytes) -> None:
     with ThreadPoolExecutor(_COPY_THREADS, thread_name_prefix="r-runtime") as pool:
         files = [entry for entry in entries if not entry.directory]
         # Reading every result surfaces the first copy failure.
-        for _ in pool.map(
-            lambda entry: shutil.copy2(entry.source, destination / entry.relative), files
-        ):
-            pass
+        digests = dict(pool.map(lambda entry: _copy_file(entry, destination), files))
     target = destination.joinpath(*_PROFILE)
     original = target.read_bytes()
     os.chmod(target, stat.S_IREAD | stat.S_IWRITE)
     target.write_bytes(profile + b"\n" + original)
+    digests["/".join(_PROFILE)] = hashlib.sha256(profile + b"\n" + original).hexdigest()
+    return digests
 
 
 def _opened(installation: Installation, location: Path, entries: list[Entry], **details) -> Copy:
@@ -225,22 +249,38 @@ def cache_root() -> Path:
     return Path(override) if override else config.data_path("cache", "ggplot-r")
 
 
-def _contents(location: Path) -> list[tuple[str, int, int]]:
+def _contents(location: Path) -> list[Entry]:
     entries = []
     for child in sorted(location.iterdir()):
         if child.name != _RECORD:
             entries += _walk(child, child.name) if child.is_dir() else [None]
     if None in entries:
         raise winappcontainer.Unavailable("The shared R runtime contains an unexpected file.")
-    return _identity(entries)
+    return entries
+
+
+def _hashes_match(location: Path, rows: list[list]) -> bool:
+    files = [(location / relative, digest) for relative, _, _, digest in rows if digest]
+    with ThreadPoolExecutor(_COPY_THREADS, thread_name_prefix="r-runtime") as pool:
+        return all(pool.map(lambda item: _digest(item[0]) == item[1], files))
 
 
 def _current(location: Path) -> bool:
     """Is this copy complete and exactly as it was built?"""
     try:
+        # A replaced folder would make the copy, and the program in it, come from elsewhere.
+        if _redirect(location.lstat()):
+            return False
         record = json.loads((location / _RECORD).read_text(encoding="utf-8"))
-        return [tuple(row) for row in record["files"]] == _contents(location)
-    except (OSError, ValueError, KeyError, TypeError):
+        rows = record["files"]
+        if [tuple(row[:3]) for row in rows] != _identity(_contents(location)):
+            return False
+        if location not in _VERIFIED:
+            if not _hashes_match(location, rows):
+                return False
+            _VERIFIED.add(location)
+        return True
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         return False
 
 
@@ -251,6 +291,17 @@ def _remove(location: Path) -> bool:
     """
     with _LEASES_LOCK:
         if _LEASES.get(location):
+            return False
+        _VERIFIED.discard(location)
+        try:
+            if _redirect(location.lstat()):
+                # Remove the link itself, never what it points to.
+                try:
+                    os.unlink(location)
+                except OSError:
+                    os.rmdir(location)  # a Windows junction
+                return True
+        except OSError:
             return False
         discarded = location.with_name(f".trash-{uuid.uuid4().hex[:8]}")
         try:
@@ -311,13 +362,18 @@ def _build(
     try:
         # Grant access while the folder is empty. Every file then inherits it.
         winappcontainer.grant_runtime(partial)
-        _copy(entries, partial, profile)
+        digests = _copy(entries, partial, profile)
         if _identity(scan(installation)) != _identity(entries):
             raise winappcontainer.Unavailable("The R installation changed while it was copied.")
-        record = {"format": FORMAT, "r": str(installation.root), "files": _contents(partial)}
+        rows = [
+            [*identity, None if (partial / identity[0]).is_dir() else digests[identity[0]]]
+            for identity in _identity(_contents(partial))
+        ]
+        record = {"format": FORMAT, "r": str(installation.root), "files": rows}
         (partial / _RECORD).write_text(json.dumps(record), encoding="utf-8")
         try:
             partial.rename(location)
+            _VERIFIED.add(location)
         except OSError:
             # Another Tavotto process may have finished the same copy first.
             if not _current(location):
@@ -377,15 +433,24 @@ def shared_font(source: Path, info: os.stat_result) -> Path:
 
     def current() -> bool:
         with _ignored():
-            copied = target.lstat()
-            return not _redirect(copied) and (copied.st_size, copied.st_mtime_ns) == (
-                info.st_size,
-                info.st_mtime_ns,
-            )
+            if any(_redirect(path.lstat()) for path in (fonts, folder, target)):
+                return False
+            copied = target.stat()
+            if (copied.st_size, copied.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+                return False
+            if target not in _VERIFIED:
+                if _digest(target) != _digest(source):
+                    return False
+                _VERIFIED.add(target)
+            return True
         return False
 
     if not current():
+        if _redirect(fonts.lstat()):
+            raise winappcontainer.Unavailable("The shared fonts contain an external path redirect.")
         folder.mkdir(exist_ok=True)
+        if _redirect(folder.lstat()):
+            raise winappcontainer.Unavailable("The shared fonts contain an external path redirect.")
         partial = folder / f".{uuid.uuid4().hex[:8]}"
         shutil.copyfile(source, partial)
         os.utime(partial, ns=(info.st_atime_ns, info.st_mtime_ns))
@@ -393,6 +458,7 @@ def shared_font(source: Path, info: os.stat_result) -> Path:
             os.replace(partial, target)
         except OSError:
             partial.unlink(missing_ok=True)
+        _VERIFIED.discard(target)
         if not current():
             raise winappcontainer.Unavailable("The font could not be prepared for R.")
     with _ignored():
