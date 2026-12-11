@@ -2595,6 +2595,8 @@ jobs:
 
       - name: Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 ${{ matrix.projects }}）
         working-directory: web
+        env:
+          TAVOTTO_T11_DIAGNOSTICS_DIR: ${{ runner.temp }}/first-run-diagnostics
         # **step 级上限 45 分钟**（job 级 60 不动）。CI00 实测这一步 18.7 分钟（三个 project
         # 全跑）；分片后实测片 1 8.2–9.1 分钟（493–545s）、片 2 6.0–6.3 分钟（359–377s；
         # run 35011613925 / 35031461863 / 35031790918，CI05_COMPARISON.md §4.4），当时定 30。
@@ -2621,7 +2623,28 @@ jobs:
           # 同一个解释器、同一套锁定的 numpy / matplotlib，对拍比的是「经产品」与「不经产品」两种跑法，
           # 不是两套科学栈的版本差。（TAVOTTO_PYTHON 在有 TAVOTTO_EXE 时不参与启动应用，见 web/e2e/fixtures.ts。）
           $env:TAVOTTO_PYTHON = "$env:GITHUB_WORKSPACE\dist\Tavotto\_internal\runtime\python.exe"
-          pnpm e2e ${{ matrix.projects }}
+          try {
+            pnpm e2e ${{ matrix.projects }}
+          } finally {
+            # Playwright 失败或重试转绿时也能收集，保留它的退出码与分片判据。
+            $playwrightExitCode = $LASTEXITCODE
+            try {
+              & ..\scripts\ci\windows_first_run_diagnostics.ps1 -Directory $env:TAVOTTO_T11_DIAGNOSTICS_DIR
+            } catch {
+              Write-Warning "[t11] Windows 崩溃事件收集失败：$_"
+            }
+            $global:LASTEXITCODE = $playwrightExitCode
+          }
+
+      - name: 上传首跑 worker 诊断
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-smoke-first-run-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/first-run-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 上传分片自验证据
         # 两份 `--list` 清单 + check.json：日后重平衡与复核用，不是判定输入

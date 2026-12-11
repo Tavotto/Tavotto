@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import {
+  appendFileSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -152,13 +153,53 @@ function listFiles(root: string): string[] {
   return out.sort()
 }
 
-/**
- * 合并组 Windows 冒烟里这条用例的 Playwright worker 自己崩过（0xC0000409，0ms、不留一行字，11-30 起三次）。
- * 原生参考原来用 spawnSync：它在 worker 线程里同步等子进程，崩在这一步时什么都留不下。改成异步 spawn，
- * 并在每个阶段打一行标记，下次再崩能从 CI 日志看出停在哪一步、子进程的退出码与 stderr 是什么。
- */
-function t11Log(step: string) {
-  console.log(`[t11] ${new Date().toISOString()} ${step}`)
+/** #2741：每一次尝试独立记阶段，worker 突然退出时也能从磁盘找到 PID 与最后一个阶段。 */
+function firstRunDiagnostics(retry: number) {
+  const directory = process.env.TAVOTTO_T11_DIAGNOSTICS_DIR
+  const pid = process.pid
+  let phases: string | undefined
+  let restoreReport: (() => void) | undefined
+  if (directory) {
+    try {
+      mkdirSync(directory, { recursive: true })
+      phases = path.join(directory, `phases-${pid}-${retry}.jsonl`)
+      const report = process.report
+      if (report && 'excludeEnv' in report && 'excludeNetwork' in report) {
+        const previous = {
+          directory: report.directory,
+          filename: report.filename,
+          excludeEnv: report.excludeEnv,
+          excludeNetwork: report.excludeNetwork,
+          reportOnFatalError: report.reportOnFatalError,
+        }
+        restoreReport = () => { Object.assign(report, previous) }
+        Object.assign(report, {
+          directory,
+          filename: `node-fatal-${pid}-${retry}.json`,
+          excludeEnv: true,
+          excludeNetwork: true,
+          reportOnFatalError: true,
+        })
+      }
+    } catch (err) {
+      restoreReport?.()
+      console.warn(`[t11] 初始化诊断失败：${String(err)}`)
+    }
+  }
+  return {
+    log(step: string, finished = false) {
+      const at = new Date().toISOString()
+      console.log(`[t11] ${at} pid=${pid} retry=${retry} ${step}`)
+      if (!phases) return
+      try {
+        appendFileSync(phases, JSON.stringify({ at, pid, retry, step, finished }) + '\n', 'utf8')
+      } catch (err) {
+        console.warn(`[t11] 写入阶段日志失败：${String(err)}`)
+        phases = undefined
+      }
+    },
+    restoreReport,
+  }
 }
 
 function runNative(
@@ -191,7 +232,7 @@ const sameDir = (a: string, b: string) => realpathSync.native(a) === realpathSyn
 test(
   '真实首跑资格：只有脚本与数据 → 引导卡里准备并运行 → 编辑 → ⌘S 起名字（工作副本已在项目里） → 重开冷重放 → 导出',
   { tag: '@feature:assets.run-script-figure' },
-  async ({ app, page }) => {
+  async ({ app, page }, testInfo) => {
   test.setTimeout(600_000)
   const python = process.env.TAVOTTO_PYTHON
   expect(python, '需要 TAVOTTO_PYTHON（装有 matplotlib / numpy 的解释器）').toBeTruthy()
@@ -204,6 +245,7 @@ test(
   const project = path.join(testRoot, PROJECT_NAME)
   let second: Awaited<ReturnType<typeof startApp>> | null = null
   let a: Awaited<ReturnType<typeof app>> | undefined
+  const { log: t11Log, restoreReport } = firstRunDiagnostics(testInfo.retry)
   try {
     // ---- 原生参考：另一个根、同名目录，stdin 答菜单（1 = smooth）
     copyFixture(ref)
@@ -272,7 +314,9 @@ test(
     page.on('request', (r) => {
       if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/engine/preparation-sessions') sessions.push(r.url())
     })
+  t11Log('打开项目页面')
     await page.goto(a.baseURL)
+  t11Log('页面已打开，等待扫描找到脚本')
     await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 30_000 })
     const layoutBefore = await workPanelRect(page)
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
@@ -292,6 +336,7 @@ test(
     // 素材库脚本行：从没运行过，不说「已关联」
     const row = page.locator(`[data-script-row="${SCRIPT}"]`)
     if (await row.count()) await expect(row).not.toContainText('已关联')
+  t11Log('已找到脚本，点击开始准备')
     await primary(page).click()
 
     // 数据只在项目根找得到 → 先在卡里选运行目录（推荐项预选；确认只重新检查，按钮不说「运行」）
@@ -299,6 +344,7 @@ test(
     expect(execs(project)).toHaveLength(0)
     await expect(card(page).locator('[data-workdir-option="project_root"] input')).toBeChecked()
     await expect(primary(page)).toHaveText('用项目根目录')
+  t11Log('确认以项目根目录运行')
     await primary(page).click()
 
     // 两个必填参数（argparse 的 --scale / --label）还没填：参数卡、只摆必填项、「继续」置灰，任何卡都不说可以运行
@@ -307,6 +353,7 @@ test(
     await expect(primary(page)).toBeDisabled()
     await expect(card(page)).not.toContainText('可以运行')
     expect(execs(project)).toHaveLength(0)
+  t11Log('填写脚本参数')
     const required = card(page).locator(`[data-testid="argv-form-required-${SCRIPT}"]`)
     await required.getByRole('textbox', { name: '--scale 的第 1 个值' }).fill(ARGV[1])
     await expect(card(page).locator('[data-prep-line]')).toHaveText('还差 1 个参数')
@@ -317,12 +364,14 @@ test(
     expect(execs(project)).toHaveLength(0)
     // 继续 = 按新参数重新检查，并接着「打开并运行」（V2 PR4：这个条目是从「打开并运行」入口打开的，不让用户为同一个目的点两次；
     // 检查完卡片会说「可以运行」才代认领）：直接运行；运行时 input 在卡里答（原对话框不出现）
+  t11Log('参数已就绪，继续运行脚本')
     await primary(page).click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'input', { timeout: 120_000 })
     await expectPageNotShifted(page)
     await expect(page.locator('[data-dialog="script-input"]')).toHaveCount(0)
     const form = card(page).locator('[data-prep-input]')
     await expect(form.locator('[data-script-input-output]')).toContainText('1) smooth')
+  t11Log('回答脚本输入，等待首图')
     await form.locator('[data-script-input-answer]').fill('1')
     await primary(page).click() // 回答
 
@@ -331,6 +380,7 @@ test(
     await expect(card(page)).toHaveCount(0, { timeout: 120_000 })
     await expect(pill(page)).toHaveCount(0)
     await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 120_000 })
+  t11Log('首图已渲染，验证取景与原生参考')
     await expectHittable(page.locator('[data-rail="elements"]'), '左栏「元素」轨道')
     await expectHittable(page.locator('[data-work-panel]'), '编辑区')
     await expectPageNotShifted(page)
@@ -353,6 +403,7 @@ test(
     expect(run1.y).toEqual(nativeRun.y)
 
     // ---- 改一个真实元素：标题（元素树 → 标题 → 检查器里的文字字段）
+  t11Log('编辑图标题')
     await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 120_000 })
     await openElementsTab(page)
     const titleItem = await expandTreeUntil(page, /^标题/)
@@ -384,6 +435,7 @@ test(
 
     // ---- ⌘S 给这一版起名字（ADR 0211 第二期 PR 3）：先把没写的编辑冲刷写进项目（排版始终自动存进项目，目录用排版名），
     // 再弹命名小框；画布上只有这一张图（单图编辑，不需要回排版）
+  t11Log('给排版命名并保存')
     await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
     await page.keyboard.press('ControlOrMeta+s')
     const quick = page.locator('[data-timeline-quick-name-input]')
@@ -411,6 +463,7 @@ test(
     expect(execs(project)).toHaveLength(1)
 
     // ---- 停实例；同一份数据 / 配置目录重开（fixtures 的 stop 会删整个临时根，先把它们存下来）
+  t11Log('重启应用并重开排版')
     const port = a.port
     const keptData = path.join(keepRoot, 'data')
     const keptConfig = path.join(keepRoot, 'config')
@@ -439,6 +492,7 @@ test(
     await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
     // 图是渲染出来的（不是 DOM 文字）。重开后画布先用缓存预览（磁盘自动保存 + 烘焙过的编辑），这时脚本还没被重放；
     // 双击进入图内编辑才会走权威渲染——冷 worker 按冻结配置 + 回答转录重放脚本
+  t11Log('打开图内编辑，验证冷重放')
     await page.locator('[data-canvas-stage] [data-object-id]').first().dblclick()
     await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 180_000 })
     await expect
@@ -473,6 +527,7 @@ test(
     await expect(card(page)).toHaveCount(0)
 
     // ---- 导出 PDF（界面）：文件真的落盘、%PDF- 开头（单图编辑下导出，不需要回排版）
+  t11Log('从界面导出 PDF')
     await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
     await page.keyboard.press('ControlOrMeta+e')
     const exp = page.getByRole('dialog')
@@ -512,6 +567,7 @@ test(
     // 起点三个文件逐字节未动
     expect(readFileSync(path.join(project, 'tools', 'spectrum.py')).equals(readFileSync(path.join(FIXTURE, 'tools', 'spectrum.py')))).toBe(true)
   } finally {
+    t11Log('清理首跑实例与夹具')
     // 先等应用真正退出再删目录：Windows 上 worker 还握着项目目录时 rmSync 会 EBUSY；清理报错不许盖住主失败
     await second?.stop().catch(() => undefined)
     await a?.stop().catch(() => undefined)
@@ -522,5 +578,7 @@ test(
         console.warn(`cleanup failed: ${String(err)}`)
       }
     }
+    t11Log('首跑清理完成', true)
+    restoreReport?.()
   }
 })
