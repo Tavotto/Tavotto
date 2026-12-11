@@ -68,6 +68,7 @@ import { INSPECTOR_LABEL_W } from './layout'
 import { OriginalFileActions } from './OriginalFileActions'
 import { GeometryGrid, GeometrySpacer, MmField } from './MmField'
 import { shared } from './common'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案：inspector:panel.*，历史标签 inspector:history.* */
 const pn = (key: string, values?: Record<string, unknown>) =>
@@ -895,8 +896,8 @@ export function SourceSection({
       onToggle={() => setOpen('panel', !open)}
       value={
         script ? (
-          <span data-source-script title={script} className="font-mono text-xs">
-            {script.split(/[\\/]/).pop()}
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
           </span>
         ) : undefined
       }
@@ -936,9 +937,7 @@ function RuntimeSourceArea({ panel }: { panel: PanelObject }) {
     <div className="flex flex-col gap-1.5">
       <Notice>{translate('assets.runtimeNoFile', { ns: 'workspace' })}</Notice>
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-3" title={script}>
-          {script}
-        </span>
+        <MiddleEllipsis text={script} kind="path" className="flex-1 font-mono text-xs text-ink-3" />
         <Button
           variant="secondary"
           size="sm"

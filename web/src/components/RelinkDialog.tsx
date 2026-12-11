@@ -11,10 +11,11 @@ import {
 } from '@/lib/clipboard'
 import { panelSrc } from '@/lib/api'
 import { useAssetStore } from '@/store/assetStore'
-import { TailPath } from './DirBrowser'
+import { PathText } from './DirBrowser'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { RetryImg } from './ui/RetryImg'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { Select } from './ui/Select'
 
 /**
@@ -118,7 +119,7 @@ export function RelinkDialog() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-baseline gap-1.5 text-ink" title={m.fileId}>
-                  <span className="truncate">{m.name}</span>
+                  <MiddleEllipsis text={m.name} title={false} className="min-w-0" />
                   {m.count > 1 && (
                     <span className="type-meta shrink-0">{t('relink.refCount', { count: m.count })}</span>
                   )}
@@ -128,8 +129,8 @@ export function RelinkDialog() {
                     </span>
                   )}
                 </p>
-                {/* 路径尾部才有区分力（文件名）：放不下时从左边裁、留尾巴（`TailPath`，与项目选择器同一份） */}
-                <TailPath path={m.fileId} />
+                {/* 路径尾部才有区分力（文件名）：放不下时从左边裁、留尾巴（`PathText`，与项目选择器同一份） */}
+                <PathText path={m.fileId} />
               </div>
               <div className="w-52 shrink-0">
                 <Select

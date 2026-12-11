@@ -4,13 +4,13 @@ import { msg, t as translate } from '@/i18n'
 import { backendErrorText } from '@/lib/api'
 import { applyProjectSettingsPatch } from '@/lib/projectSettingsPatch'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
-import { dirTail } from '@/lib/pathDisplay'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { EngineEnvironmentCard } from '../EngineEnvironmentCard'
 import { Copy, Ellipsis, Eye, FolderOpen, RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Button, IconButton } from '../ui/Button'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { FieldGroup, FormSection } from '../ui/FormSection'
 import { TextInput } from '../ui/Input'
 import { Menu, MenuItem } from '../ui/Menu'
@@ -35,7 +35,7 @@ async function copyText(text: string) {
  *
  * 几条来自审计 T40 / 说明文字专项补查 / 2026-10-07 设计审计 §9.1：
  *
- * 1. **路径要能核实，但现状只放文字。** 默认只显示末级目录（人认得出的那一级，`dirTail`，悬停给全文）；
+ * 1. **路径要能核实，但现状只放文字。** 默认一行显示，放不下时中间省略、保开头与结尾（`ui/MiddleEllipsis`，悬停给全文）；
  *    完整路径与复制收进行尾 ⋯，「显示完整路径」在这一行下面展开一条整行宽的 fill 行。此前现状槽里是一颗
  *    28px 的展开钮 + 一颗复制钮，两条目录行打开编辑器时整行跳 36px。
  * 2. **默认值由控件表达。** 「目录留空 = 使用默认位置」原本是问号里的一句话；现在现状直接写着这一刻真正会
@@ -173,7 +173,7 @@ export function ProjectSettings() {
 }
 
 /**
- * 「路径 + 动作」一行的公共部分：现状 = 末级目录（文字，悬停给全文），行尾 ⋯ 里是「显示完整路径」与「复制
+ * 「路径 + 动作」一行的公共部分：现状 = 中间省略的路径（文字，悬停给全文），行尾 ⋯ 里是「显示完整路径」与「复制
  * 完整路径」（+ 调用方的额外项），完整路径展开在 fill 行。
  */
 function PathRow({
@@ -196,7 +196,6 @@ function PathRow({
   below?: ReactNode
 }) {
   const [showFull, setShowFull] = useState(false)
-  const tail = path ? dirTail(path) : '—'
   return (
     <SettingRow
       label={label}
@@ -204,8 +203,8 @@ function PathRow({
       status={
         <span className="flex min-w-0 items-center gap-1.5">
           {status}
-          <span data-path-tail className="min-w-0 truncate font-mono" title={path ?? undefined}>
-            {tail}
+          <span data-path-tail className="min-w-0 flex-1 font-mono" title={path ?? undefined}>
+            {path ? <MiddleEllipsis text={path} kind="path" title={false} /> : '—'}
           </span>
         </span>
       }

@@ -61,6 +61,8 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**长路径 / 长文件名只有一种省略：中间省略（2026-12-10）**——放得下完整显示，放不下保开头与结尾、中间「…」（像手机号遮中间），不许尾部截断（`truncate`）或 `dir="rtl"` 左截断来显示路径与文件名。唯一出处 `ui/MiddleEllipsis`（`kind="path"` 按分隔符断开、最后一段完整；`kind="name"` 尾部带扩展名）+ 算法 `lib/middleEllipsis`；句中嵌路径用 `PathSentence`；全文放 title。看护：`lib/middleEllipsis.test.ts`、`ui/middleEllipsis.test.tsx`。
+
 白色 surface；层级靠留白 / 字号 / 轻微背景差，
 边框只给区域边界、选择状态与浮层；可编辑框是 `field` 底、静态无边（聚焦 accent 边）。**持久表面里只有
 「真的是一张卡」的东西有投影（`--shadow-card`：素材卡 / 诊断卡；助手的会话卡与任务行 2026-10-07 起撤了卡），浮层用 `--shadow-pop` /

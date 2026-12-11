@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, FileUp, RotateCcwClock, ShieldAlert, TriangleAlert } from '@/components/ui/icons'
 import { Details, Summary } from '../ui/Details'
+import { PathSentence } from '../ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ApiError, backendErrorMsg, updateSourceFiles, type WriteBackDiff } from '@/lib/api'
 import { formatMessage, msg, t as translate } from '@/i18n'
@@ -12,7 +13,6 @@ import {
   collectPanelAnnotations,
   type PanelAnnotations,
 } from '@/lib/writeBackAnnotations'
-import { dirTail } from '@/lib/pathDisplay'
 import { noticeWriteBackMultipage } from '@/lib/writeBackMultipageNotice'
 import { isJustBakedBaseline, rebuildPanel } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
@@ -272,11 +272,13 @@ function BlockedNotice({
  * 旁边的问号讲得全，而按下「写回」的人不在设置页。折叠的是**说明**不是事实：
  * 收起时就写着备份到哪个目录（末级名），展开才是全路径、复制入口和恢复步骤。
  */
-function BackupDetails({ dir, summary }: { dir: string; summary: string }) {
+function BackupDetails({ dir, summary }: { dir: string; summary: (slot: string) => string }) {
   useTranslation('inspector')
   return (
     <Details className="rounded-md bg-surface-hover px-3 py-2">
-      <Summary className="cursor-default text-xs leading-relaxed text-ink-2">{summary}</Summary>
+      <Summary className="cursor-default text-xs leading-relaxed text-ink-2">
+        <PathSentence sentence={summary} path={dir} className="inline-flex w-full" />
+      </Summary>
       <div className="mt-1.5 flex flex-col gap-1 pl-4">
         <div className="flex items-start gap-1">
           <span className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed text-ink-2">
@@ -478,7 +480,7 @@ result ? (
           </ul>
           <BackupDetails
             dir={result.backup_dir}
-            summary={wb('backupDone', { dir: dirTail(result.backup_dir) })}
+            summary={(slot) => wb('backupDone', { dir: slot })}
           />
           {result.verified !== null && (
             <p data-write-back="verified" className="text-xs text-ink-3">
@@ -498,7 +500,11 @@ result ? (
           <div className="flex flex-col gap-2 rounded-lg bg-group p-3">
             <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
               <TriangleAlert size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
-              {figuresDir ? wb('targetsLabel', { dir: dirTail(figuresDir) }) : wb('targetsLabelNoDir')}
+              {figuresDir ? (
+                <PathSentence sentence={(slot) => wb('targetsLabel', { dir: slot })} path={figuresDir} className="flex-1" />
+              ) : (
+                wb('targetsLabelNoDir')
+              )}
             </p>
             <ul className="flex flex-col gap-1">
               {targetFiles.map((f) => (
@@ -511,7 +517,7 @@ result ? (
               ))}
             </ul>
           </div>
-          <BackupDetails dir={backupDir} summary={wb('backupSummary', { dir: dirTail(backupDir) })} />
+          <BackupDetails dir={backupDir} summary={(slot) => wb('backupSummary', { dir: slot })} />
           {annCount > 0 ? (
             <label
               className="flex items-center gap-2 text-xs text-ink-2"

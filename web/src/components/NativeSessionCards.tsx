@@ -23,6 +23,7 @@ import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { InlineWarning } from './settings/SettingRow'
 import { Button } from './ui/Button'
 import { ProgressBar } from './ui/ProgressBar'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
 
 const ns = (key: string, values?: Record<string, unknown>) =>
@@ -224,8 +225,8 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
         <StateIcon state={session.state} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
-          <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
-            {session.target_display}
+          <p className="min-w-0 text-sm font-medium text-ink" title={session.target_display}>
+            <MiddleEllipsis text={session.target_display} kind="path" title={false} />
           </p>
           {rFailure ? (
             <div className="flex items-center gap-3">
@@ -403,7 +404,9 @@ function SetupBody({ session, missing, setup, rFailure, onClose }: {
     <>
       <header className="flex h-6 items-center gap-2.5">
         <SetupIcon phase={setup?.phase} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={target}>{target}</span>
+        <span className="min-w-0 flex-1 text-sm font-medium text-ink" title={target}>
+          <MiddleEllipsis text={target} kind="path" title={false} />
+        </span>
         {tail}
         {/* 关闭 × 只有一个（缺包卡一定是终态） */}
         {/* 热区不变，× 的图形右缘与下一行主按钮右缘对齐 */}

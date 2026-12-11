@@ -30,6 +30,7 @@ import {
   Minus,
 } from '@/components/ui/icons'
 import { Segmented } from '@/components/ui/Segmented'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Select } from '@/components/ui/Select'
 import { SummaryRow } from '@/components/ui/SummaryRow'
 import { DirBrowser } from '@/components/DirBrowser'
@@ -548,12 +549,6 @@ function Saving() {
   return <TaskChecklist title={st('save.checklistTitle')} steps={steps} bare />
 }
 
-/** 文件夹路径只露最后两级（「…/out/Nature 投稿」），全路径在 title */
-function shortFolder(path: string): string {
-  const parts = path.split(/[\\/]+/).filter(Boolean)
-  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : path
-}
-
 function Saved() {
   const files = useSubmitSaveStore((s) => s.files)
   const folder = useSubmitSaveStore((s) => s.folder)
@@ -586,7 +581,7 @@ function Saved() {
       <div className="flex max-w-full flex-col items-center gap-1">
         <p className="flex max-w-full items-center gap-1.5 text-sm text-ink-3" title={folder ?? undefined}>
           <Folder size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
-          <span className="truncate">{folder ? shortFolder(folder) : null}</span>
+          {folder ? <MiddleEllipsis text={folder} kind="path" title={false} className="min-w-0" /> : null}
         </p>
         {failed.length > 0 && <p className="text-xs text-ink-3">{st('save.someFailed', { count: failed.length })}</p>}
       </div>
@@ -594,7 +589,7 @@ function Saved() {
         {written.map((f) => (
           <li key={f.canvasId} className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
             <File size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden />
-            <span className="truncate">{f.name}</span>
+            <MiddleEllipsis text={f.name} className="flex-1" />
           </li>
         ))}
         <li className="col-span-2 mt-2 flex min-w-0 items-center gap-2 border-t border-border pt-3 text-sm text-ink">
