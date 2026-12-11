@@ -422,3 +422,18 @@ def test_one_broken_host_does_not_stop_the_uninstall(home, app, monkeypatch, cap
     rows = _rows(json.loads(capsys.readouterr().out))
     assert rows.pop("cursor")["state"] == "failed"
     assert all(r["state"] == "disconnected" for r in rows.values()) and len(rows) == 6
+
+
+def test_uninstalling_leaves_the_users_own_script_run_by_the_same_interpreter(
+    home, app, monkeypatch
+):
+    """从源码 / pip 跑时命令是 Python 解释器：路径相同不等于是 Tavotto 那一条。"""
+    _make_hosts(home)
+    monkeypatch.setattr(
+        H, "mcp_launch", lambda: {"command": sys.executable, "args": ["-m", "tavotto", "mcp"]}
+    )
+    f = home / ".cursor" / "mcp.json"
+    mine = {"command": sys.executable, "args": ["my_server.py"]}
+    f.write_text(json.dumps({"mcpServers": {"tavotto": mine}}), encoding="utf-8")
+    assert H.disconnect_all()["hosts"] == []
+    assert _entries("cursor") == [mine]
