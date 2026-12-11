@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/utils'
-import { CircleCheck, CircleMinus, CircleX, Ellipsis, Unplug } from '@/components/ui/icons'
-import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
+import { listJoin } from '@/i18n/format'
+import { PRODUCT_NAME } from '@/lib/brand'
+import { Ellipsis, RotateCcw, Unplug } from '@/components/ui/icons'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import {
   HostShellError,
+  hostDiagnostic,
   hostErrorText,
-  hostStepLabel,
-  hostStepStateText,
+  parseDisconnectAll,
   parseHostList,
   parseHostResult,
   type HostList,
   type HostRow,
   type HostResult,
-  type HostStep,
 } from '@/lib/hostConnect'
 import { isDesktop, runCodexIntegration, runHostIntegration } from '@/lib/desktop'
 import { parseCodexResult } from '@/lib/codexInstall'
@@ -25,14 +25,15 @@ import { Menu, MenuItem } from '../ui/Menu'
 import { DiagnosticDisclosure, GroupNotice, SettingRow } from './SettingRow'
 
 /**
- * 设置 →「接入 AI 编辑器」（用户 2026-10-27，与「连接 AI」并列的独立一组）。
+ * 设置 →「AI 编辑器」（用户 2026-10-27，与「连接 AI」并列的独立一组）。
  *
- * 每个宿主一行：没装的只写「未检测到」，不画按钮；装了的一个「接入」；接好的「✓ 已接入」+ ⋯（断开）。
+ * 装了的宿主每个一行：一个「接入」；接好的「已接入」+ ⋯（断开）；指向失效的「修复」；经插件接入的不给「断开」（Tavotto 断不开）。
+ * 没装的收进最后一行。「全部断开」给 macOS 用户删应用之前用：那里没有卸载器（ADR 0237）。
  * **点一下就接好，不选文件夹**（用户 2026-11-04，ADR 0009 §1b）：范围由 MCP 服务端定——宿主报的项目目录优先，
  * 不报的宿主是本机任意位置，只拦凭据类文件（.env、私钥、凭据目录、浏览器登录数据）。
  *
  * **按钮背后是那条命令，不是第二套安装器**：`tavotto-cli hosts … --json`（`engine/hostconnect.py`），这里只渲染
- * 它那一行 JSON。失败显示翻译过的一句原因，逐步结论折叠在下面（与 Codex 那一行同一形状）。浏览器模式没有壳，
+ * 它那一行 JSON。失败显示翻译过的一句原因，路径、命令输出与错误码只在「详情」里，可一键复制。浏览器模式没有壳，
  * 整组不显示——**不画一个按不动的按钮**。
  */
 export function HostsPanel() {
@@ -48,6 +49,10 @@ export function HostsPanel() {
   const [result, setResult] = useState<HostResult | null>(null)
   const [shellCode, setShellCode] = useState<{ host: string; code: string } | null>(null)
   const [announce, setAnnounce] = useState('')
+  /** 这次打开设置后新接好的：各自留一句「接下来做什么」，接下一家时不消失 */
+  const [fresh, setFresh] = useState<string[]>([])
+  const [confirmAll, setConfirmAll] = useState(false)
+  const [notDisconnected, setNotDisconnected] = useState<string[]>([])
   const [overwriteHost, setOverwriteHost] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -74,6 +79,7 @@ export function HostsPanel() {
     try {
       const r = parseHostResult(await runHostIntegration(action, host))
       setResult(r)
+      setFresh((ids) => [...ids.filter((x) => x !== host), ...(r.ok && r.state === 'needs_new_session' ? [host] : [])])
       setAnnounce(r.ok ? tx('announce.ok') : tx('announce.failed'))
     } catch (e) {
       setShellCode({ host, code: e instanceof HostShellError ? e.code : 'spawn_failed' })
@@ -126,199 +132,237 @@ export function HostsPanel() {
     }
   }
 
-  const statusFor = (id: string): string | undefined => {
-    if (result?.host !== id || !result.ok) return undefined
-    if (result.action === 'disconnect') return tx('disconnected')
-    return result.state === 'needs_new_session'
-      ? tx('doneNewSession', { host: label(id) })
-      : tx('connected')
-  }
-
-  /** 已接入行的状态（稳定 `data-host-state`）：skill-modified / plugin-outdated / plugin / skill / builtin / connected */
-  const hostState = (h: HostRow): string =>
-    h.update
-      ? 'plugin-outdated'
-      : h.id === 'codex'
-        ? h.version
-          ? 'plugin'
-          : 'connected'
-        : h.skill === 'modified'
-          ? 'skill-modified'
-          : h.skill === 'builtin'
-            ? 'builtin'
-            : h.version
-              ? 'skill'
-              : 'connected'
-
-  /** 有新版、技能改过：仍是已接入，但不算一切正常，不给绿色对勾 */
-  const needsAttention = (h: HostRow): boolean => ['plugin-outdated', 'skill-modified'].includes(hostState(h))
-
-  const connectedText = (h: HostRow): string => {
-    switch (hostState(h)) {
-      case 'plugin-outdated':
-        return tx('pluginOutdated', { version: h.version })
-      case 'plugin':
-        return tx('connectedPlugin', { version: h.version })
-      case 'skill-modified':
-        return tx('skillKept')
-      case 'builtin':
-        return tx('connectedBuiltin')
-      case 'skill':
-        return tx('connectedSkill', { version: h.version })
-      default:
-        return tx('connected')
+  /** 「全部断开」：引擎只撤自己写的那些；另一份 Tavotto 写的不动 */
+  const disconnectAll = async () => {
+    setConfirmAll(false)
+    setBusy('*')
+    setResult(null)
+    setShellCode(null)
+    setNotDisconnected([])
+    try {
+      const failed = parseDisconnectAll(await runHostIntegration('disconnect_all'))
+      setNotDisconnected(failed)
+      setAnnounce(failed.length ? tx('announce.failed') : tx('announce.ok'))
+    } catch (e) {
+      setListError(e instanceof HostShellError ? e.code : 'spawn_failed')
+      setAnnounce(tx('announce.failed'))
+    } finally {
+      setBusy(null)
+      void refresh()
     }
   }
 
+  /** 刚接好的那一次多说一句「接下来做什么」；离开设置页就没有了 */
+  const statusFor = (h: HostRow): string | undefined => {
+    if (!h.connected || !fresh.includes(h.id)) return undefined
+    const key = h.id === 'claude-desktop' ? 'next.quit' : h.id === 'codex' ? 'next.reopen' : 'next.newChat'
+    return tx(key, { host: h.label, product: PRODUCT_NAME })
+  }
+
+  const connectedText = (h: HostRow): string =>
+    h.viaPlugin ? tx('viaPlugin', { product: PRODUCT_NAME }) : h.update ? tx('updateAvailable') : tx('connected')
+
+  const missing = list?.hosts.filter((h) => !h.installed) ?? []
+  const canDisconnect = list?.hosts.some((h) => h.connected && !h.viaPlugin) ?? false
+
   return (
-    <FormSection title={tx('title')}>
+    <FormSection
+      title={tx('title')}
+      action={
+        canDisconnect && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={busy === '*'}
+            disabled={busy !== null}
+            data-hosts-disconnect-all
+            onClick={() => setConfirmAll(true)}>
+            {tx('disconnectAll')}
+          </Button>
+        )
+      }>
+      <p aria-live="polite" className="sr-only">
+        {announce}
+      </p>
       <FieldGroup data-hosts-section>
-        <p aria-live="polite" className="sr-only p-0">
-          {announce}
-        </p>
         {listError && <GroupNotice tone="danger">{hostErrorText(listError)}</GroupNotice>}
-        {list?.hosts.map((h) => {
-          const failure =
-            shellCode?.host === h.id
-              ? hostErrorText(shellCode.code, h.label)
-              : result?.host === h.id && !result.ok
-                ? hostErrorText(result.error_code, h.label)
+        {notDisconnected.length > 0 && (
+          <GroupNotice tone="danger" data-hosts-not-disconnected>
+            {tx('disconnectAllFailed', { hosts: listJoin(notDisconnected.map(label)) })}
+          </GroupNotice>
+        )}
+        {list?.hosts
+          .filter((h) => h.installed)
+          .map((h) => {
+            const shell = shellCode?.host === h.id ? shellCode.code : null
+            const failed = result?.host === h.id && !result.ok ? result : null
+            const failure = shell
+              ? hostErrorText(shell, h.label)
+              : failed
+                ? hostErrorText(failed.error_code, h.label)
                 : null
-          const steps = result?.host === h.id ? result.steps : []
-          return (
-            <div key={h.id} className="flex min-h-12 flex-col gap-2 [&>[data-setting-row]]:min-h-0" data-host-row={h.id}>
-              <SettingRow
-                label={h.label}
-                leading={<BrandLogo logo={h.id} size={ICON_SIZE.md} />}
-                status={statusFor(h.id)}>
-                {!h.installed ? (
-                  <span className="text-sm text-ink-3" data-host-missing>
-                    {tx('notDetected')}
-                  </span>
-                ) : h.connected ? (
-                  <>
-                    <span
-                      className={cn(
-                        'flex items-center gap-1 text-sm',
-                        needsAttention(h) ? 'text-ink-2' : 'text-ok',
+            return (
+              <div key={h.id} className="flex min-h-12 flex-col gap-2 [&>[data-setting-row]]:min-h-0" data-host-row={h.id}>
+                <SettingRow
+                  label={h.label}
+                  leading={<BrandLogo logo={h.id} size={ICON_SIZE.md} />}
+                  status={statusFor(h)}>
+                  {h.connected ? (
+                    <>
+                      <span className="text-sm text-ink-2" data-host-connected data-host-state={hostState(h)}>
+                        {connectedText(h)}
+                      </span>
+                      {h.update && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={busy === h.id}
+                          disabled={busy !== null}
+                          data-host-update={h.id}
+                          onClick={() => void upgradeCodex()}>
+                          {busy === h.id ? tx('updating') : tx('update')}
+                        </Button>
                       )}
-                      data-host-connected
-                      data-host-state={hostState(h)}
-                      data-host-version={h.version}>
-                      {!needsAttention(h) && <CircleCheck size={ICON_SIZE.sm} aria-hidden />}
-                      {connectedText(h)}
-                    </span>
-                    {h.update && (
+                      {!h.viaPlugin && (
+                        <Menu
+                          align="end"
+                          width={220}
+                          trigger={
+                            <IconButton label={tx('more', { host: h.label })} iconSize="sm" data-host-more>
+                              <Ellipsis size={ICON_SIZE.sm} aria-hidden />
+                            </IconButton>
+                          }>
+                          {h.skill === 'modified' && h.id !== 'codex' && (
+                            <MenuItem
+                              icon={RotateCcw}
+                              disabled={busy !== null}
+                              data-host-overwrite={h.id}
+                              onSelect={() => setOverwriteHost(h.id)}>
+                              {tx('overwrite')}
+                            </MenuItem>
+                          )}
+                          <MenuItem icon={Unplug} disabled={busy !== null} onSelect={() => void run('disconnect', h.id)}>
+                            {tx('disconnect')}
+                          </MenuItem>
+                        </Menu>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {h.state === 'needs_repair' && busy !== h.id && (
+                        <span className="flex items-center gap-1.5 text-sm text-ink-2" data-host-broken>
+                          <span className="size-1.5 rounded-full bg-danger" aria-hidden />
+                          {tx('needsRepair')}
+                        </span>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
                         loading={busy === h.id}
                         disabled={busy !== null}
-                        data-host-update={h.id}
-                        onClick={() => void upgradeCodex()}>
-                        {busy === h.id ? tx('updating') : tx('update')}
+                        data-host-connect={h.id}
+                        onClick={() => void run('connect', h.id)}>
+                        {busy === h.id
+                          ? tx('running')
+                          : failure
+                            ? tx('retry')
+                            : h.state === 'needs_repair'
+                              ? tx('repair')
+                              : tx('connect')}
                       </Button>
-                    )}
-                    {!h.update && h.skill === 'modified' && h.id !== 'codex' && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={busy === h.id}
-                        disabled={busy !== null}
-                        data-host-overwrite={h.id}
-                        onClick={() => setOverwriteHost(h.id)}>
-                        {tx('overwrite')}
-                      </Button>
-                    )}
-                    <Menu
-                      align="end"
-                      width={220}
-                      trigger={
-                        <IconButton label={tx('more', { host: h.label })} iconSize="sm" data-host-more>
-                          <Ellipsis size={ICON_SIZE.sm} aria-hidden />
-                        </IconButton>
-                      }
-                    >
-                      <MenuItem
-                        icon={Unplug}
-                        disabled={busy !== null}
-                        onSelect={() => void run('disconnect', h.id)}
-                      >
-                        {tx('disconnect')}
-                      </MenuItem>
-                    </Menu>
-                  </>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={busy === h.id}
-                    disabled={busy !== null}
-                    data-host-connect={h.id}
-                    onClick={() => void run('connect', h.id)}
-                  >
-                    {busy === h.id ? tx('running') : failure ? tx('retry') : tx('connect')}
-                  </Button>
+                    </>
+                  )}
+                </SettingRow>
+                {failure && (
+                  <GroupNotice tone="danger" detail={failed ? hostDiagnostic(failed) : undefined} data-host-steps>
+                    {failure}
+                  </GroupNotice>
                 )}
-              </SettingRow>
-              {failure && <GroupNotice tone="danger">{failure}</GroupNotice>}
-              {steps.length > 0 && (
-                <DiagnosticDisclosure variant="row" title={tx('stepsTitle')} value="" data-host-steps>
-                  <StepList steps={steps} />
-                </DiagnosticDisclosure>
-              )}
-            </div>
-          )
-        })}
+              </div>
+            )
+          })}
+        {missing.length > 0 && (
+          <DiagnosticDisclosure variant="row" title={tx('missing', { count: missing.length })} data-hosts-missing>
+            <ul className="flex flex-col">
+              {missing.map((h) => (
+                <li key={h.id} className="flex min-h-8 items-center gap-2.5 text-base text-ink-2" data-host-row={h.id} data-host-missing>
+                  <BrandLogo logo={h.id} size={ICON_SIZE.md} />
+                  {h.label}
+                </li>
+              ))}
+            </ul>
+          </DiagnosticDisclosure>
+        )}
       </FieldGroup>
-      <Dialog
+      <ConfirmDialog
         open={overwriteHost !== null}
-        onOpenChange={(v) => !v && setOverwriteHost(null)}
+        onClose={() => setOverwriteHost(null)}
         title={tx('overwriteTitle', { host: label(overwriteHost ?? '') })}
-        size="sm"
-        footer={{
-          secondary: (
-            <Button variant="secondary" size="lg" onClick={() => setOverwriteHost(null)} data-host-overwrite-cancel>
-              {tx('cancel')}
-            </Button>
-          ),
-          primary: (
-            <Button
-              variant="primary"
-              size="lg"
-              data-host-overwrite-confirm
-              onClick={() => {
-                if (overwriteHost) void overwriteSkill(overwriteHost)
-              }}>
-              {tx('overwrite')}
-            </Button>
-          ),
-        }}>
-        <p className="text-sm text-ink-2">{tx('overwriteBody')}</p>
-      </Dialog>
+        body={tx('overwriteBody', { product: PRODUCT_NAME })}
+        confirm={tx('overwriteConfirm')}
+        cancel={tx('cancel')}
+        onConfirm={() => overwriteHost && void overwriteSkill(overwriteHost)}
+        name="overwrite"
+      />
+      <ConfirmDialog
+        open={confirmAll}
+        onClose={() => setConfirmAll(false)}
+        title={tx('disconnectAllTitle')}
+        body={tx('disconnectAllBody', { product: PRODUCT_NAME })}
+        confirm={tx('disconnectAll')}
+        cancel={tx('cancel')}
+        onConfirm={() => void disconnectAll()}
+        name="disconnect-all"
+      />
     </FormSection>
   )
 }
 
-function StepList({ steps }: { steps: HostStep[] }) {
+/** 稳定的 `data-host-state`：via-plugin / plugin-outdated / skill-modified / connected */
+function hostState(h: HostRow): string {
+  if (h.viaPlugin) return 'via-plugin'
+  if (h.update) return 'plugin-outdated'
+  return h.skill === 'modified' ? 'skill-modified' : 'connected'
+}
+
+function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  body,
+  confirm,
+  cancel,
+  name,
+}: {
+  open: boolean
+  onClose: () => void
+  onConfirm: () => void
+  title: string
+  body: string
+  confirm: string
+  cancel: string
+  name: string
+}) {
   return (
-    <ul className="flex flex-col gap-1">
-      {steps.map((s, i) => {
-        const Icon = !s.ok ? CircleX : s.skipped ? CircleMinus : CircleCheck
-        const tone = !s.ok ? 'text-danger' : s.skipped ? 'text-ink-3' : 'text-ok'
-        return (
-          <li key={`${s.step}-${i}`} className="flex items-start gap-1.5 text-sm">
-            <IconSlot>
-              <Icon size={ICON_SIZE.sm} className={tone} aria-hidden />
-            </IconSlot>
-            <span className="min-w-0">
-              <span className="text-ink">{hostStepLabel(s.step)}</span>
-              <span className="ml-1 text-ink-3">{hostStepStateText(s)}</span>
-              {s.detail && <span className="ml-1 break-all font-mono text-xs text-ink-3">{s.detail}</span>}
-            </span>
-          </li>
-        )
-      })}
-    </ul>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      title={title}
+      size="sm"
+      footer={{
+        secondary: (
+          <Button variant="secondary" size="lg" onClick={onClose}>
+            {cancel}
+          </Button>
+        ),
+        primary: (
+          <Button variant="primary" size="lg" data-host-confirm={name} onClick={onConfirm}>
+            {confirm}
+          </Button>
+        ),
+      }}>
+      <p className="text-sm text-ink-2">{body}</p>
+    </Dialog>
   )
 }

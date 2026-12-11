@@ -44,6 +44,9 @@ order: 80
   VS Code 写 `~/.copilot/mcp-config.json`（`mcpServers`，`tools` 必带，给本机兜底），旧 `mcp.json` 标 `legacy` 照写。
   以后再加位置：给 `targets()` 加一项并把旧的标 `legacy`，已接入的用户由 `fill_new_locations` 补一次。WorkBuddy 装着且开着插件时
   不写条目、不复制技能。看护 `tests/test_hosts_locations.py`。
+- **接入的顺序与设置页（ADR 0237 第 19–22 条）**：`connect` 先 `health`、过了才写；列表不许起 `claude` 命令（读 `_claude_code_entry` 与
+  `_plugin_provides`）。`via_plugin` 的行界面不给「断开」；失败只露一句话，`detail` 只进「详情」。看护 `tests/test_hosts_connect.py`、
+  `HostsPanel.test.tsx`、`hostConnect.test.ts`。
 - **技能随接入一起复制（2026-11-06，`engine/hostskills.py`，纯标准库）**：`hosts connect` 在 MCP 写成之后把桌面版自带的
   `tavotto-figure`（冻结 = `_MEIPASS/skills/tavotto-figure`，`packaging/tavotto.spec` 整棵收进、缺了拒绝打包；源码树 =
   `codex-plugin/skills/tavotto-figure`；pip 安装没有 → `skill_source_missing`）复制进宿主**用户级**技能目录，作为 `steps`

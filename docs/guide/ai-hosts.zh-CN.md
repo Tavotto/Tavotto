@@ -4,23 +4,25 @@
 
 ## 装了桌面版：点「接入」
 
-打开**设置 → 改图助手 → 接入 AI 编辑器**。Tavotto 在这台电脑上找到的每个编辑器各占一行：还没接入的显示**接入**；接好的显示 **✓ 已接入**，旁边的 **⋯** 里有「更改文件夹」和「断开」。没找到的编辑器写「未检测到」，没有按钮。
+打开**设置 → 改图助手 → AI 编辑器**。这台电脑上装了的编辑器各占一行，点**接入**即可；接好后显示**已接入**，旁边的 **⋯** 里有「断开」。没装的编辑器收在最后一行里。
 
-第一次点「接入」会让你选一个项目文件夹，所有编辑器共用它；整个主目录和磁盘根目录不收。按钮用的是桌面版自带的 Tavotto（`tavotto-cli mcp`），不下载任何东西，也不碰你自己的 Python。
+接入时不用选文件夹：会报告当前项目的编辑器只在那个项目里工作，其余的可以打开这台电脑上的图，保存凭据的文件除外。用的是桌面版自带的 Tavotto（`tavotto-cli mcp`），不下载任何东西，也不碰你自己的 Python。在 Mac 上请先把 Tavotto 拖到「应用程序」文件夹。
 
 | 哪一行 | 「接入」改了什么 |
 | --- | --- |
 | Codex | 装 Codex 插件，与 `tavotto codex install` 相同 |
 | Claude Code | `claude mcp add --scope user tavotto …`（已装 Tavotto 插件时跳过） |
 | Cursor | `~/.cursor/mcp.json` |
-| VS Code | VS Code 用户目录里的 `mcp.json` |
+| VS Code | `~/.copilot/mcp-config.json`（Copilot 智能体），以及旧版本用的用户目录 `mcp.json`；Insiders 同样支持 |
 | Trae | Trae（或 Trae CN）用户目录里的 `mcp.json` |
 | ZCode | `~/.zcode/cli/config.json` 与 `~/.zcode/workspace/default/.zcode/config.json` |
 | WorkBuddy | `~/.workbuddy/mcp.json`，并在 `mcp-approvals.json` 里只信任这一条 |
-| Claude Desktop | `claude_desktop_config.json`（标准模式的本地对话） |
+| Claude Desktop | `claude_desktop_config.json`（标准模式的本地对话）；Windows 商店版同样支持 |
 | Antigravity | `~/.gemini/config/mcp_config.json` 与 `~/.gemini/antigravity/mcp_config.json`（新旧两处位置） |
 
 只写入或删除 `tavotto` 这一项，文件里的其他内容不动。已有的文件改之前先复制成 `<文件名>.tavotto-backup-<时间>`；读不懂的文件不改。接入后在编辑器里新开一个会话或对话：多数编辑器只在启动时读这些文件。「断开」再把 `tavotto` 这一项删掉（WorkBuddy 的信任记录留着：它只对那一条原样的配置有效）。
+
+Tavotto 换了位置时，下次打开会自动修好这些条目。Windows 卸载程序会把它们移除，更新和重装则保留。在 Mac 上删除应用之前，请先点「全部断开」。
 
 下面的插件安装方式，适合不用桌面版、或者还想要插件里技能的情况。
 
@@ -150,7 +152,7 @@ pipx install "tavotto[worker]"
 `plugin:tavotto:tavotto` 已连接，再让 Claude 调用 `tavotto_health` 确认找到了引擎。
 授权范围是 Claude Code 的启动目录（通过 MCP roots 报告）；`/add-dir` 可添加项目目录。
 Claude Code 没有内嵌画布，照常用工具打开、修改、预检和导出；要手动编辑就交接桌面版。
-更新用 `claude plugin update tavotto@tavotto`。
+更新用 `claude plugin update tavotto@tavotto`，或在 `/plugin` → **Marketplaces** 里为 `tavotto` 市场打开自动更新。
 
 Claude Desktop 的聊天界面和 claude.ai 不会从插件启动本地 MCP 服务。Claude Desktop 的本地聊天
 请用下面的配置生成器；这条路径不会给 Cloud 或 WSL Code 会话启用插件。

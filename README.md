@@ -59,7 +59,7 @@ On Windows, an unsigned installer makes SmartScreen show a prompt on first run: 
 
 ### Use it from an AI coding assistant
 
-With the desktop app installed, open **Settings → Figure assistants → Connect AI editors** and press **Connect** on your editor's row; the first time, it asks which project folder the editor may work in.
+With the desktop app installed, open **Settings → Figure assistants → AI editors** and press **Connect** on your editor's row.
 
 | Assistant | With the desktop app | Without it |
 | --- | --- | --- |
