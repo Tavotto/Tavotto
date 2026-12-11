@@ -49,6 +49,7 @@ BRAND_STRINGS = (
     "finishText",
     "openTavotto",
     "registeringTavotto",
+    "disconnectingEditors",
     "installDirText",
     "installDirNotWritable",
 )
@@ -711,6 +712,40 @@ def test_uninstall_removes_the_manifest_before_deleting_files():
     )
 
 
+def _uninstall_code() -> str:
+    return "\n".join(ln for ln in SECTION_UNINSTALL.splitlines() if not ln.lstrip().startswith(";"))
+
+
+def test_editors_are_disconnected_only_on_a_real_uninstall():
+    """ADR 0237：文件删掉之前、清单清掉之前，且只在真卸载时断开 AI 编辑器。
+
+    手动升级默认是「先卸旧版再装新版」，那次卸载**不带 /UPDATE**：只看 $UpdateMode 的话，
+    每次手动升级都会把用户接好的编辑器全部断开。
+    """
+    code = _uninstall_code()
+    call = code.index("hosts disconnect-all --json")
+    guard = code.rindex("${If} $UpdateMode <> 1", 0, call)
+    assert re.match(
+        r"\$\{If\} \$UpdateMode <> 1\s+\$\{AndIf\} \$KeepHosts <> 1\s", code[guard:call]
+    ), "断开没有同时挡住 /UPDATE 与 /KEEPHOSTS"
+    # 守卫到调用之间没有闭合它的 EndIf
+    assert "${EndIf}" not in code[guard:call]
+    assert call < code.index("--remove-manifest")  # Codex 插件归谁，看清单
+    assert "/TIMEOUT=" in code[code.rindex("nsExec", 0, call) : call]
+
+
+def test_the_installer_tells_the_old_uninstaller_to_keep_the_editors():
+    leave = CODE[CODE.index("Function PageLeaveReinstall") :]
+    leave = leave[: leave.index("FunctionEnd")]
+    keep = leave.index('StrCpy $R1 "$R1 /KEEPHOSTS"')
+    # `_?=` 之后的一切都被 NSIS 当成目录，参数必须排在它前面
+    assert keep < leave.index('StrCpy $R1 "$R1 _?=$4"') < leave.index("ExecWait '$R1' $0", keep)
+    init = CODE[CODE.index("Function un.onInit") :]
+    init = init[: init.index("FunctionEnd")]
+    assert '${GetOptions} $CMDLINE "/KEEPHOSTS" $KeepHosts' in init
+    assert "StrCpy $KeepHosts 1" in init
+
+
 def test_registration_does_not_need_admin():
     """全程仍是 currentUser：清单落在用户配置目录，注册表一个字没多写。"""
     assert NSIS_CONF["installMode"] == "currentUser"
@@ -764,8 +799,8 @@ def test_uninstall_writes_reinstall_marker_only_when_not_updating():
     target = f'"$APPDATA\\Tavotto\\{reinstall_marker.MARKER_NAME}"'
     assert target in SECTION_UNINSTALL
     assert reinstall_marker.MARKER_NAME not in SECTION_INSTALL
-    guard = SECTION_UNINSTALL.index("${If} $UpdateMode <> 1")
     write = SECTION_UNINSTALL.index(target)
+    guard = SECTION_UNINSTALL.rindex("${If} $UpdateMode <> 1", 0, write)
     end_if = SECTION_UNINSTALL.index("${EndIf}", write)
     # 写入点前最近的一个 If 就是 $UpdateMode <> 1 守卫，且守卫在写入点之前、与它之间没有别的 EndIf 闭合它
     assert guard < write

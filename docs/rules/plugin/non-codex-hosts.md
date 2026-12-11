@@ -37,6 +37,9 @@ order: 80
   且先办信任再改条目（反过来失败就没有下一次）。Claude Code 只读 `.claude.json` 判断、写走 `claude mcp remove` + `add`。自愈不起服务、不弹提示。
   macOS 从磁盘映像（`/Volumes/` 下且只读）或 App Translocation 运行时不写任何编辑器（`app_not_in_applications`）。配置备份每个文件封顶
   `MAX_BACKUPS` 份，最早一份永远保留。看护 `tests/test_hosts_repair.py`。
+- **卸载清理（ADR 0237，`hosts disconnect-all`）**：Windows 卸载器删文件之前调，只撤命令就是**这一份**的（或早已指向不存在的）条目；
+  Codex 插件只在安装清单登记的就是这一份时移除，所以排在 `--remove-manifest` 之前。应用内更新（`/UPDATE`）与安装器「先卸旧版再装新版」
+  （`/KEEPHOSTS`，这条**不带** `/UPDATE`）都不断开。看护 `tests/test_hosts_repair.py` 末节、`tests/test_nsis_template.py`。
 - **技能随接入一起复制（2026-11-06，`engine/hostskills.py`，纯标准库）**：`hosts connect` 在 MCP 写成之后把桌面版自带的
   `tavotto-figure`（冻结 = `_MEIPASS/skills/tavotto-figure`，`packaging/tavotto.spec` 整棵收进、缺了拒绝打包；源码树 =
   `codex-plugin/skills/tavotto-figure`；pip 安装没有 → `skill_source_missing`）复制进宿主**用户级**技能目录，作为 `steps`
