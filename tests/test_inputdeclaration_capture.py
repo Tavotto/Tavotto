@@ -179,6 +179,26 @@ def test_change_after_entry_invalidates_capture(tmp_path, change):
     assert _finish(capture, tmp_path) is None
 
 
+def test_the_baseline_outlives_the_timestamp_tick_of_a_just_written_input(tmp_path, monkeypatch):
+    """同一个时钟节拍内的两次写入时间戳相同（#2635）：刚写完的文件，基线要等过这一拍才算拍好；早就写好的不等。"""
+    slept = []
+    monkeypatch.setattr(inputdeclaration.time, "sleep", slept.append)
+    candidate = _candidate(tmp_path)
+    newest = max(
+        value
+        for name in ("data.csv", "plot.py")
+        for value in inputdeclaration._stamp((tmp_path / name).stat())[-2:]
+    )
+    tick = inputdeclaration._CLOCK_TICK_NS
+    monkeypatch.setattr(inputdeclaration.time, "time_ns", lambda: newest + 1_000_000)
+    assert _begin(candidate) is not None
+    assert slept == [pytest.approx((tick - 1_000_000) / 1e9)]
+    slept.clear()
+    monkeypatch.setattr(inputdeclaration.time, "time_ns", lambda: newest + 10 * tick)
+    assert _begin(candidate) is not None
+    assert slept == []
+
+
 def test_actual_loaded_source_must_match_declared_script(tmp_path):
     candidate = _candidate(tmp_path)
     capture = _begin(candidate)
