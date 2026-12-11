@@ -1213,4 +1213,62 @@ describe('报错卡「重新运行」撞上过期报告（改过脚本）：替�
     await p
     expect(ids().filter((i) => i === 'act-run_when_ready')).toHaveLength(1)
   })
+
+  it('恢复期间换项目：旧恢复的标记不算数，新项目里同名脚本点一次照样能自动恢复；旧恢复晚回来既不认领也不清新标记', async () => {
+    await open()
+    let releaseOld!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseOld = res as never }) as never)
+    const oldClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    // 换项目：新项目里同名脚本也是「出错」，用户点一次「重新运行」，同样撞上过期报告
+    setCurrentProjectId('pj-b')
+    useProjectPreparationStore.getState().clear()
+    mockCreate.mockResolvedValueOnce(failed())
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py'))
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockResolvedValueOnce({ claimed: false, report: ready() })
+      .mockResolvedValueOnce({ claimed: true, report: running() })
+    let releaseNew!: (r: PreparationReport) => void
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseNew = res as never }) as never)
+    const newClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    // 旧恢复晚回来：不认领、不碰新一代的进行中标记（新一代仍占着 pending）
+    releaseOld(afterEdit())
+    await oldClick
+    await flush()
+    expect(ids()).toEqual(['act-run', 'act-run'])
+    expect(entry().pending).toBe('recheck')
+    releaseNew(afterEdit())
+    await newClick
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().rejection).toBeNull()
+    expect(entry().pending).toBeNull()
+  })
+
+  it('恢复期间同一脚本换运行配置重开（沿用上次成功的参数，另一份会话）：新一代的点击不受旧标记影响，照样自动恢复', async () => {
+    await open()
+    let releaseOld!: (r: PreparationReport) => void
+    mockAct.mockRejectedValueOnce(stale())
+    mockGet.mockImplementationOnce(() => new Promise((res) => { releaseOld = res as never }) as never)
+    const oldClick = useProjectPreparationStore.getState().act(KEY, 'run')
+    await flush()
+    mockCreate.mockResolvedValueOnce(failed())
+    await useProjectPreparationStore.getState().open(scriptTarget('plot.py', { reuse: true }))
+    mockAct
+      .mockRejectedValueOnce(stale())
+      .mockResolvedValueOnce({ claimed: false, report: ready() })
+      .mockResolvedValueOnce({ claimed: true, report: running() })
+    mockGet.mockResolvedValueOnce(afterEdit())
+    await useProjectPreparationStore.getState().act(KEY, 'run')
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().rejection).toBeNull()
+    // 旧恢复现在才回来：既不认领，也不动新一代的状态
+    releaseOld(afterEdit())
+    await oldClick
+    await flush()
+    expect(ids()).toEqual(['act-run', 'act-run', 'act-recheck', 'act-run_when_ready'])
+    expect(entry().pending).toBeNull()
+  })
 })

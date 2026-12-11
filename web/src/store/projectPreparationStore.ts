@@ -320,8 +320,11 @@ function newer(cur: PreparationReport | null, next: PreparationReport): boolean 
 const targetGens = new Map<string, number>()
 /** Whether an execution token was actively observed or only a passive initial baseline. */
 const observedFigureExecutions = new Map<string, boolean>()
-/** 正在做「过期后自动重新检查再认领」的 key：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环 */
-const replaying = new Set<string>()
+/**
+ * 正在做「过期后自动重新检查再认领」的 key → 发起时的回包戳（代 × 目标代）：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环。
+ * 只认**同一代**：换了项目 / 同一脚本换参数重开之后，旧恢复留下的标记不算数，新一代的点击照样能自动恢复；旧恢复收尾也只清自己那一代的标记
+ */
+const replaying = new Map<string, number>()
 
 export const useProjectPreparationStore = create<PreparationState>((set, get) => {
   /** 回包资格戳 = 代（换项目）× 目标代（同 key 换参数）；两者任一变了，在途响应都不许落地 */
@@ -531,7 +534,8 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
    * 中途失败落进各动作自己的错误态，结束时一定放开 `pending`。同一次点击只自动重来一次（`replaying`）。
    */
   const replayAfterStale = async (key: string, g: ProjectEpochGuard) => {
-    replaying.add(key)
+    const stamp = stampOf(key)
+    replaying.set(key, stamp)
     patch(key, () => ({ pending: 'recheck', rejection: null }))
     try {
       await get().refresh(key)
@@ -548,7 +552,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
       if (!after || after.rejection || after.failure || after.connection !== 'ok') return
       await armIfReady(key, after.allowRerun !== false)
     } finally {
-      replaying.delete(key)
+      if (replaying.get(key) === stamp) replaying.delete(key)
       if (live(key, g) && entry(key)?.pending === 'recheck') patch(key, () => ({ pending: null }))
     }
   }
@@ -737,7 +741,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         if (!live(key, g)) return
         if (kind === 'run' && err instanceof ApiError) observeFigureExecution(err.body.figure_snapshot_invalidation, pj)
         // 点「重新运行」撞上过期报告：替用户重新检查一次再认领（见 `replayAfterStale`），不闪 rejected
-        if (kind === 'run' && err instanceof ApiError && !replaying.has(key) && STALE_REPORT_CODES.has(apiCode(err).code)) {
+        if (kind === 'run' && err instanceof ApiError && replaying.get(key) !== stampOf(key) && STALE_REPORT_CODES.has(apiCode(err).code)) {
           await replayAfterStale(key, g)
           return
         }
