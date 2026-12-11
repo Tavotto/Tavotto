@@ -22,13 +22,20 @@ await page.goto(cfg.baseURL, { waitUntil: 'domcontentloaded' })
 
 let controls = []
 
-async function settle() {
-  await page.waitForTimeout(350)
-  // 有转圈就再等等（真人也会等），最多 12 秒
-  for (let i = 0; i < 24; i++) {
-    const busy = await page.evaluate(() => !!document.querySelector('.animate-spin, [aria-busy=true]')).catch(() => false)
-    if (!busy) return
-    await page.waitForTimeout(500)
+// 在途的接口请求（事件流除外）：改完一个值，画面要等重画回来才变；不等它就截图，会把「还没画完」看成「输入没生效」
+const inflight = new Set()
+page.on('request', (r) => {
+  if (r.url().includes('/api/') && r.resourceType() !== 'eventsource' && !(r.headers().accept ?? '').includes('text/event-stream')) inflight.add(r)
+})
+for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => inflight.delete(r))
+
+async function settle(first = 350) {
+  await page.waitForTimeout(first)
+  // 真人会等转圈停下；连着两次都闲才算停，最多 20 秒（到点仍在忙就照实拍下来）
+  for (let i = 0, quiet = 0; i < 50 && quiet < 2; i++) {
+    const busy = inflight.size > 0 || (await page.evaluate(() => !!document.querySelector('.animate-spin, [aria-busy=true]')).catch(() => false))
+    quiet = busy ? 0 : quiet + 1
+    await page.waitForTimeout(400)
   }
 }
 
@@ -111,7 +118,7 @@ async function act(a) {
     await page.mouse.wheel(0, a.text === 'up' ? -500 : 500)
   } else if (a.action === 'wait') await page.waitForTimeout(4000)
   else throw new Error(`不认识的动作 ${a.action}`)
-  await settle()
+  await settle(['type', 'key'].includes(a.action) ? 900 : 350)
   return { changed: (await fingerprint()) !== before }
 }
 

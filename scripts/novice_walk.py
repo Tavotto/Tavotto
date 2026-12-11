@@ -272,14 +272,15 @@ def run_task(
             got = ui(cmd="act", **{k: v for k, v in a.items() if k not in ("saw", "confused")})
             rec["changed"] = got.get("changed")
             rec["error"] = got.get("error")
-            what = f"{a['action']}「{name or a.get('text') or (a.get('x'), a.get('y'))}」"
+            typed = f" 输入「{a['text']}」" if a.get("text") else ""
+            what = f"{a['action']}「{name or (a.get('x'), a.get('y'))}」{typed}"
             result = got.get("error") or ("画面有变化" if got.get("changed") else "画面没有变化")
             history.append(f"{n}. {what} → {result}")
     finally:
         ui.close()
     last = sorted(d.glob("*.png"))[-1]
     steps = "\n".join(
-        f"{r['step']}. 看到：{r['saw']}｜困惑：{r['confused'] or '无'}｜{r['action']}「{r['target_text'] or r.get('text') or ''}」"
+        f"{r['step']}. 看到：{r['saw']}｜困惑：{r['confused'] or '无'}｜{r['action']}「{r['target_text']}」{'输入「' + r['text'] + '」' if r.get('text') else ''}"
         f"｜{'' if r.get('changed') is None else ('有变化' if r['changed'] else '没有变化')}{r.get('error') or ''}"
         for r in log
     )
