@@ -1,8 +1,10 @@
-// 「AI 新用户」的手和眼（Playwright）。由 scripts/novice_walk.py 起；stdin 一行一条 JSON 指令，stdout 一行一条 JSON 回复。
+// 「AI 新用户」的手和眼（Playwright）。由 scripts/novice_walk.py 起；stdin 一行一条 JSON 指令，回复写进指令里 `reply` 指定的文件
+// （先写临时文件再改名，对方看见文件就是完整的）。stdout / stderr 都落日志文件，不走管道（tests/test_source_hygiene.py）。
 //
 // 只报**人看得见的东西**：控件编号、它上面写着的字、位置。图标按钮没有字就说「图标按钮」，不把 aria-label 透给模型——
 // 真人要把鼠标停上去才看得到提示（指令 hover），模型也一样。否则它靠看不见的标签认路，「找不到入口」这类问题就测不出来。
 import { createRequire } from 'node:module'
+import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 
@@ -125,14 +127,17 @@ async function act(a) {
 const rl = readline.createInterface({ input: process.stdin })
 for await (const line of rl) {
   let reply
+  let m = null
   try {
-    const m = JSON.parse(line)
+    m = JSON.parse(line)
     if (m.cmd === 'quit') break
     reply = m.cmd === 'observe' ? await observe(m.shot) : await act(m)
   } catch (e) {
     reply = { error: String(e?.message ?? e).slice(0, 300) }
   }
-  process.stdout.write(JSON.stringify(reply) + '\n')
+  if (!m?.reply) continue
+  fs.writeFileSync(m.reply + '.tmp', JSON.stringify(reply))
+  fs.renameSync(m.reply + '.tmp', m.reply)
 }
 await browser.close()
 process.exit(0)

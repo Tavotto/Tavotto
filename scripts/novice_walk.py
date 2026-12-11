@@ -199,21 +199,27 @@ class Model:
 class Browser:
     def __init__(self, cfg: dict, log: Path):
         self._log = open(log, "wb")  # noqa: SIM115 — close() 里关
+        # 回复走文件、不走 stdout 管道：scripts/ 里的启动器一律不开输出管道（tests/test_source_hygiene.py）
+        self._replies = Path(tempfile.mkdtemp(prefix="novice-replies-"))
+        self._n = 0
         self.p = subprocess.Popen(
             ["node", str(UI), json.dumps(cfg)],
             stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=self._log,
+            stdout=self._log,
+            stderr=subprocess.STDOUT,
             text=True,
         )
 
     def __call__(self, **msg) -> dict:
-        self.p.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        self._n += 1
+        reply = self._replies / f"{self._n}.json"
+        self.p.stdin.write(json.dumps({**msg, "reply": str(reply)}, ensure_ascii=False) + "\n")
         self.p.stdin.flush()
-        line = self.p.stdout.readline()
-        if not line:
-            raise RuntimeError("浏览器驱动退出了（见 browser.log）")
-        return json.loads(line)
+        while not reply.exists():
+            if self.p.poll() is not None:
+                raise RuntimeError("浏览器驱动退出了（见 browser.log）")
+            time.sleep(0.05)
+        return json.loads(reply.read_text(encoding="utf-8"))
 
     def close(self) -> None:
         with contextlib.suppress(OSError, ValueError):
@@ -224,6 +230,7 @@ class Browser:
         except subprocess.TimeoutExpired:
             self.p.kill()
         self._log.close()
+        shutil.rmtree(self._replies, ignore_errors=True)
 
 
 def step_prompt(goal: str, seen: dict, history: list[str]) -> str:
