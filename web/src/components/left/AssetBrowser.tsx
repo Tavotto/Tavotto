@@ -1180,6 +1180,13 @@ function RuntimeAssetCard({
       aria-keyshortcuts={asset.descriptor ? CARD_KEYSHORTCUTS : 'Enter Space'}
       tabIndex={tabbable ? 0 : -1}
       data-card={asset.id}
+      // 跑过的（有描述符）可以拖进画布，与文件卡同一个拖拽类型、同一条加图路径；还没跑过的没有尺寸，不能拖
+      draggable={!!asset.descriptor}
+      onDragStart={(e) => {
+        if (!asset.descriptor) return
+        e.dataTransfer.setData('application/x-panel-id', asset.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
       onClick={onSelect}
       onDoubleClick={primary}
       onFocus={onSelect}

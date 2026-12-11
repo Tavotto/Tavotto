@@ -25,7 +25,7 @@ import { useIsolationStore, validPath } from '@/store/isolationStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { addPanelToCanvas, useWorkspaceStore } from '@/store/workspace'
+import { addFigureToCanvasAt, dropSizeOf, useWorkspaceStore } from '@/store/workspace'
 import { acceptsScriptDrag, useCanvasScriptDrop } from './useCanvasScriptDrop'
 import { clientToMm, mmToPx, mmToViewX, mmToViewY, mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyStateAnchor } from '@/lib/emptyStateAnchor'
@@ -109,7 +109,7 @@ export function CanvasStage() {
   // 单图编辑里不开（它不是版面级菜单的主场）。一处管两种来路：在快速编辑里右键（开了当场收掉、
   // 不会提交出来），与开着菜单切进快速编辑。是收起不是藏起：藏起的话回排版时它会在旧落点上重新冒出来
   if (fastEdit && canvasMenu) setCanvasMenu(null)
-  /** 素材拖进来时的落点预览（mm，与松手后 `addPanelToCanvas` 落的是同一个框） */
+  /** 素材拖进来时的落点预览（mm，与松手后 `addFigureToCanvasAt` 落的是同一个框） */
   const ghost = useDropGhost(fastEdit)
   const dropScript = useCanvasScriptDrop()
 
@@ -332,16 +332,14 @@ export function CanvasStage() {
             return
           }
           e.preventDefault()
-          const info = useAssetStore.getState().byId[pid]
-          if (!info) return
+          // 文件卡与已运行的由脚本生成卡同一条路（`addFigureToCanvasAt`）。
           // 单图编辑里拖进来的是第二张图：落点是按这一屏（只画那一张）换算的，页面还没画出来，换成页面坐标没有意义——
           // 不带点，按常规规则摆放；放下去就切到多图排版（`startWorkspaceModeSync`）
           if (fastEdit) {
-            addPanelToCanvas(info)
+            addFigureToCanvasAt(pid)
             return
           }
-          const p = clientToMm(e.clientX, e.clientY)
-          addPanelToCanvas(info, p.x, p.y)
+          addFigureToCanvasAt(pid, clientToMm(e.clientX, e.clientY))
         }}
       >
         {/* 唯一的世界变换。`data-world-transform` 是稳定选择器：e2e 靠它量
@@ -438,7 +436,7 @@ export function CanvasStage() {
 /**
  * 素材拖进画布时的落点预览（2026-10-07 设计审计 §10.1：此前拖进来什么都不显示，松手才知道落在哪、多大）。
  *
- * 框与松手后 `addPanelToCanvas → addPanel → placePanelInPage` 落的是**同一个计算**（按原图尺寸软上限缩放、
+ * 框与松手后 `addPanelToCanvas → addPanel → placePanelInPage` 落的是**同一个计算**（尺寸取 `dropSizeOf`：会带着别的画布上的改动复制过来的，就是那份现在的大小；
  * 以指针为中心、夹在页面里）。拖动中浏览器不让读 dataTransfer 的内容，所以在 dragstart 冒泡到 document 时
  * 记下被拖的素材 id（那一刻是可读的）；dragend / drop 清掉。快速编辑里拖进来是「改看这一张」，不预览。
  */
@@ -466,10 +464,10 @@ function useDropGhost(fastEdit: boolean) {
     box: fastEdit ? null : box,
     over: (clientX: number, clientY: number) => {
       if (fastEdit || !draggedAssetId) return
-      const info = useAssetStore.getState().byId[draggedAssetId]
-      if (!info) return
+      const size = dropSizeOf(draggedAssetId)
+      if (!size) return
       const at = clientToMm(clientX, clientY)
-      const next = placePanelInPage(info.native_w_mm, info.native_h_mm, useDocumentStore.getState().doc.page, at)
+      const next = placePanelInPage(size.w, size.h, useDocumentStore.getState().doc.page, at)
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next))
     },
     clear: () => setBox(null),

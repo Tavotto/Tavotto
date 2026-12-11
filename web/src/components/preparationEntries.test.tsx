@@ -455,6 +455,66 @@ describe('引导卡：扫描发现绘图脚本', () => {
     expect(card()!.querySelector<HTMLInputElement>('[data-scan-target="b.py"] input')!.checked).toBe(false)
   })
 
+  it('十个绘图脚本：全部列出且都能选；行数与「找到 10 个」一致；列表行内滚动', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `plot${i + 1}.py`)
+    const tgt = (script: string) => ({
+      script, role: 'plot', evidence: 'dynamic_stems', registered: false, entry: '__main__', scope: '.',
+      checked: true, session_target: { script, entry: '__main__' },
+    })
+    useProjectScanStore.setState({
+      scan: {
+        ...scan(),
+        outcome: { kind: 'choose_target' },
+        targets: names.map(tgt),
+        default_target: null,
+        target_choice: 'multiple',
+      } as unknown as ProjectScan,
+    })
+    mockCreate.mockResolvedValue(prep())
+    await mount(<PreparationCard />)
+    const rows = () => [...card()!.querySelectorAll('[data-scan-target]')]
+    expect(rows()).toHaveLength(10)
+    expect(card()!.textContent).toContain('10')
+    const list = card()!.querySelector<HTMLElement>('[data-scan-choose]')!
+    expect(list.className).toMatch(/overflow-y-auto/)
+    expect(list.className).toMatch(/max-h-/)
+    // 详情里同样是全部十个（先展开）
+    await act(async () => card()!.querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
+    expect(card()!.querySelectorAll('[data-prep-row^="target:"]')).toHaveLength(10)
+    // 最后一个也能选、也能用来开始
+    await act(async () => card()!.querySelector<HTMLInputElement>('[data-scan-target="plot10.py"] input')!.click())
+    expect(card()!.querySelector<HTMLInputElement>('[data-scan-target="plot10.py"] input')!.checked).toBe(true)
+    await act(async () => card()!.querySelector<HTMLButtonElement>('[data-prep-primary="start"]')!.click())
+    await flush()
+    expect(mockCreate).toHaveBeenLastCalledWith({ script: 'plot10.py', reuse_last_success: true }, 'pj-a', expect.anything())
+  })
+
+  it('选中的行滚进列表视野（scrollIntoView block: nearest）', async () => {
+    const spy = vi.fn()
+    const orig = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = spy
+    try {
+      const tgt = (script: string) => ({
+        script, role: 'plot', evidence: 'dynamic_stems', registered: false, entry: '__main__', scope: '.',
+        checked: true, session_target: { script, entry: '__main__' },
+      })
+      useProjectScanStore.setState({
+        scan: {
+          ...scan(),
+          outcome: { kind: 'choose_target' },
+          targets: Array.from({ length: 10 }, (_, i) => tgt(`p${i + 1}.py`)),
+          default_target: 'p9.py',
+          target_choice: 'multiple',
+        } as unknown as ProjectScan,
+      })
+      await mount(<PreparationCard />)
+      expect(spy).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(spy.mock.contexts.some((el) => (el as HTMLElement).dataset?.scanTarget === 'p9.py')).toBe(true)
+    } finally {
+      Element.prototype.scrollIntoView = orig
+    }
+  })
+
   it('同一个项目第二次打开不再自动弹；「稍后」缩成角标，角标 × 才收起', async () => {
     useProjectScanStore.setState({ scan: scan() })
     await mount(<PreparationCard />)

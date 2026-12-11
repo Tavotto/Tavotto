@@ -40,6 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
+import { copyFigureToActiveCanvas } from '@/lib/pasteMaterialize'
 import { addPanel, addRuntimePanel, enterElementEdit, type AddPanelOpts } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { activateCanvas, createCanvasAndActivate } from '@/store/canvasSession'
@@ -167,6 +168,11 @@ export function activeFigurePanel(): PanelObject | null {
 
 export { findFigurePanel } from './documentStore'
 
+/** 要打开 / 添加的图已不在素材清单里：三个入口说同一句（台账里只登记这一处） */
+function reportFigureMissing(figureId: string): void {
+  useUiStore.getState().setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+}
+
 /** 素材 id → 能加进画布的来源：磁盘图的 `PanelInfo`，或带描述符的 runtime 图 */
 type FigureSource = { kind: 'file'; info: PanelInfo } | { kind: 'runtime'; desc: CapturedFigureDescriptor }
 
@@ -263,9 +269,7 @@ export function openFastEdit(
   if (entry !== 'run') return 'deferred'
   const got = ensurePanel(figureId, 'newCanvas', opts?.descriptor)
   if (!got) {
-    useUiStore
-      .getState()
-      .setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+    reportFigureMissing(figureId)
     return 'missing'
   }
   const { panel, created } = got
@@ -312,39 +316,126 @@ export function openFastEdit(
 export type AddToLayoutOutcome = 'added' | 'focused' | 'missing' | 'deferred'
 
 /**
- * 「添加到画布」。**已经在文档里就只是聚焦它**——重复点不会叠出第二个面板，
- * 也不会把 overrides 复制到一个新对象上（那份复制品之后就与原件失联了）。
+ * 别的画布上这张图的实例——「加到当前画布」时带着它的改动复制过来的来源（只有这一处选）。
+ * 不止一张时确定性地选：**它自己的单图画布**（打开 / 运行一张图时新建的那张，用户在那里单独改完才拿去组合）优先，
+ * 其次按画布顺序最靠前的那张。
+ */
+function carrySourceFor(figureId: string): { panel: PanelObject; canvasId: string } | null {
+  const st = useDocumentStore.getState()
+  const cands = st.canvases.flatMap((c) => {
+    if (c.id === st.activeCanvasId) return []
+    const panel = c.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === figureId)
+    return panel ? [{ panel, canvasId: c.id, single: figuresOf(c.objects).length === 1 }] : []
+  })
+  return cands.find((c) => c.single) ?? cands[0] ?? null
+}
+
+/** 当前画布上这张图的实例（「已经在这里」的唯一判据，只看激活画布） */
+function panelOnActiveCanvas(figureId: string): PanelObject | null {
+  return (
+    useDocumentStore
+      .getState()
+      .doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === figureId) ?? null
+  )
+}
+
+/** 复制别的画布上的实例到当前画布并取景（与新加一张同一套摆放 / 取景）；素材库里的磁盘图顺带记一次「用过」 */
+function placeCarriedPanel(
+  src: { panel: PanelObject; canvasId: string },
+  at?: { x: number; y: number },
+): PanelObject | null {
+  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at)
+  if (!added) return null
+  if (added.fileKind !== 'runtime') useAssetStore.getState().markUsed(added.fileId)
+  frameAddedPanel(added, at != null)
+  return added
+}
+
+/**
+ * 「添加到画布」。**只在当前画布里去重**（2026-12-11）：
+ *
+ * - 当前画布上已有 → 聚焦它，重复点不会叠出第二个面板；
+ * - 只在别的画布上有（打开 / 运行过的图自己占一张单图画布）→ 复制一份到当前画布并留在这里，带着它在那边的改动
+ *   （overrides、裁剪……走粘贴的克隆路径，副本有自己的 id，来源画布不动，一步撤销拿掉）；
+ * - 哪儿都没有 → 按素材新建。
+ *
+ * 之前按整份文档去重，打开过的图再也加不进组合画布，只会被带到它自己的画布去。`openFastEdit` 的
+ * 「换看那一张」仍按整份文档找，不受影响。
  */
 export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { quiet?: boolean }): AddToLayoutOutcome {
   const entry = deferUserEntry(() => void addFigureToLayout(figureId, batch))
   if (entry !== 'run') return 'deferred'
-  const willCreate = !findFigurePanel(figureId)
-  if (willCreate && !figureSource(figureId)) {
-    useUiStore
-      .getState()
-      .setStatus(msg('fastEdit.figureMissing', { name: figureId }, 'workspace'), 'error')
+  const here = panelOnActiveCanvas(figureId)
+  const carry = here ? null : carrySourceFor(figureId)
+  if (!here && !carry && !figureSource(figureId)) {
+    reportFigureMissing(figureId)
     return 'missing'
   }
-  // 要新建：经 `addPanelToCanvas` 加——第二张图进来时模式订阅切到多图排版并取景「页面 ∪ 图」，
+  // 要新建：经 `addPanelToCanvas` 一族加——第二张图进来时模式订阅切到多图排版并取景「页面 ∪ 图」，
   // 这里不再 `revealRect`：那会退出适应模式，抽屉一收页面就偏在一边（2026-09-28 用户反馈）。
-  // 已在文档里的只是聚焦、滚进视野
-  if (willCreate) useUiStore.getState().setElementPanel(null)
+  // 已在这张画布上的只是聚焦、滚进视野
+  if (!here) useUiStore.getState().setElementPanel(null)
   const modeBefore = useWorkspaceStore.getState().mode
-  const got = ensurePanel(figureId, 'toCanvas', undefined, batch)
-  if (!got) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
+  let panel = here
+  if (!panel) {
+    const src = carry ? null : figureSource(figureId)
+    // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放
+    panel = carry ? placeCarriedPanel(carry) : src ? createPanel(src, 'toCanvas', batch) : null
+  }
+  if (!panel) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
+  const created = !here
   settleMode() // 幂等：订阅在场时它早已对过
   // 批量添加（「全部添加到画布」）：不选中、不说「已加入」、不逐张聚焦——整页留给用户看
-  if (batch?.quiet) return got.created ? 'added' : 'focused'
-  focusLayoutPanel(got.panel.id, { reveal: !got.created })
-  const name = got.panel.name ?? got.panel.fileId
+  if (batch?.quiet) return created ? 'added' : 'focused'
+  focusLayoutPanel(panel.id, { reveal: !created })
+  const name = panel.name ?? panel.fileId
   // 这一下把单图编辑切成了多图排版：说话的是「已进入多图排版」那条通知，不用「已加入」把它盖掉（单槽位 toast）
   const switched = modeBefore === 'fast_edit' && useWorkspaceStore.getState().mode === 'layout'
   if (!switched)
     useUiStore
       .getState()
-      .setStatus(msg(got.created ? 'fastEdit.added' : 'fastEdit.alreadyOnCanvas', { name }, 'workspace'), got.created ? 'done' : 'info')
-  emitActivity({ kind: 'figure.added_to_layout', outcome: got.created ? 'added' : 'focused' })
-  return got.created ? 'added' : 'focused'
+      .setStatus(msg(created ? 'fastEdit.added' : 'fastEdit.alreadyOnCanvas', { name }, 'workspace'), created ? 'done' : 'info')
+  emitActivity({ kind: 'figure.added_to_layout', outcome: created ? 'added' : 'focused' })
+  return created ? 'added' : 'focused'
+}
+
+/**
+ * 这张素材现在拖进来会以多大落下（mm，放置前的尺寸；`CanvasStage` 的落点预览用）。与 `addFigureToCanvasAt` 认同一个
+ * 来源：会复制别的画布上的实例就是那份的现有大小，否则是素材原尺寸；没有来源 = null（拖了也不会加）。
+ */
+export function dropSizeOf(figureId: string): { w: number; h: number } | null {
+  const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
+  if (carry) return { w: carry.panel.w, h: carry.panel.h }
+  const src = figureSource(figureId)
+  if (!src) return null
+  const [w, h] = src.kind === 'file' ? [src.info.native_w_mm, src.info.native_h_mm] : src.desc.size_mm
+  return { w, h }
+}
+
+/**
+ * 素材卡拖到舞台（文件卡与「已运行」的由脚本生成卡同一条路）。语义沿用拖放原有的「再摆一张」——
+ * **不去重、不聚焦**；与「＋」的区别只在落点（`at`，毫米）。来源与「＋」一致：这张画布上没有、别的画布上有
+ * 就带着那边的改动复制过来，否则按素材新建。没有来源（没跑过的 runtime 图）什么都不加。
+ * `at` 缺席（单图编辑里拖入：落点按页面算没有意义）按常规规则摆放。
+ */
+export function addFigureToCanvasAt(
+  figureId: string,
+  at?: { x: number; y: number },
+): 'added' | 'missing' | 'deferred' {
+  // 排队时丢掉落点（同 `addPanelToCanvas`：恢复出来的页面尺寸与取景可能不同）
+  if (deferUserEntry(() => void addFigureToCanvasAt(figureId)) !== 'run') return 'deferred'
+  const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
+  const src = carry ? null : figureSource(figureId)
+  if (!carry && !src) {
+    reportFigureMissing(figureId)
+    return 'missing'
+  }
+  useUiStore.getState().setElementPanel(null)
+  if (carry) placeCarriedPanel(carry, at)
+  else if (src?.kind === 'file') placePanelToCanvas(src.info, at?.x, at?.y)
+  else if (src) placeRuntimePanelToCanvas(src.desc, at?.x, at?.y)
+  settleMode()
+  return 'added'
 }
 
 /**

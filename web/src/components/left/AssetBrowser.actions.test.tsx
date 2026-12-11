@@ -364,6 +364,40 @@ describe('看大图弹窗的主按钮', () => {
   })
 })
 
+describe('素材卡拖进画布', () => {
+  const dragData = (card: HTMLElement) => {
+    const store: Record<string, string> = {}
+    const ev = new Event('dragstart', { bubbles: true, cancelable: true }) as Event & { dataTransfer: unknown }
+    ev.dataTransfer = { setData: (k: string, v: string) => (store[k] = v), effectAllowed: '' }
+    card.dispatchEvent(ev)
+    return store
+  }
+
+  it('跑过的由脚本生成卡可拖，带的是它的素材 id（与文件卡同一个拖拽类型）', async () => {
+    useRuntimeAssetStore.setState({ assets: [runtime('show')] })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    expect(card.getAttribute('draggable')).toBe('true')
+    expect(dragData(card)).toEqual({ 'application/x-panel-id': 'runtime:fig.py#show' })
+  })
+
+  it('没跑过的不可拖（没有描述符就没有尺寸）', async () => {
+    useRuntimeAssetStore.setState({
+      assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+    })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    expect(card.getAttribute('draggable')).not.toBe('true')
+    expect(dragData(card)).toEqual({})
+  })
+
+  it('文件卡照旧可拖', async () => {
+    seedPanels([panel('Fig1.pdf')])
+    await mount()
+    expect(cardOf('Fig1.pdf').getAttribute('draggable')).toBe('true')
+  })
+})
+
 describe('同源的由脚本生成与磁盘图', () => {
   it('runtimeSiblingOf：同一脚本 + 同一 stem 才算同源', () => {
     const a = panel('sub/Fig1.pdf', { folder: 'sub' })

@@ -311,9 +311,17 @@ order: 210
   冒泡到 document 时记下（拖动中读不到 dataTransfer 的内容）。看护 `canvas/canvasContextMenu.test.tsx`。
   - **加图是一条分层链，本条是它的唯一权威**（`asset-library.md`、`web/AGENTS.md` 引用这里，
     #706 评审 P1）：
-    1. `workspace.addFigureToLayout(figureId)`——按素材 id 加，**去重 / 聚焦**：已在文档里就
-       只聚焦（`focused`），否则经第 2 层新建（第二张进来时模式订阅切到多图排版并取景）。素材库的「添加到画布」
-       （Shift+Enter / 就近入口 / 看大图弹窗）、快编上下文栏、onboarding 走这一层；
+    1. `workspace.addFigureToLayout(figureId)`——按素材 id 加，**只在当前画布去重 / 聚焦**（2026-12-11；此前按整份文档，
+       打开 / 运行过的图自己占一张单图画布，于是再也加不进组合画布）：**当前画布**上已有就只聚焦（`focused`）；
+       只在**别的画布**上有 → 把那一份**复制**到当前画布并留在这里（`added`）：带着它在那边的改动（overrides、裁剪……），
+       克隆走粘贴的那一条路（`clipboard.copyFigureToActiveCanvas` → `materializePaste` 的 `placeAsNew`，不另写第二条），
+       副本有自己的 id、按「新加的图」摆放与取景（落点 / 避让 / 缩进页面同 `placePanelInPage`，经 `frameAddedPanel`），去掉来源画布上的组与隐藏记号，
+       来源画布一个字节不动，一条历史、一步撤销拿掉；哪儿都没有才按素材新建，经第 2 层（第二张进来时模式订阅切到多图排版并取景）。
+       多张别的画布上都有时来源**确定性地**选（`carrySourceFor`）：**它自己的单图画布**（恰一张图）优先，其次画布顺序最靠前的。
+       **`openFastEdit` 不受影响，仍按整份文档找**（「打开」是换看那一张）。素材库的「添加到画布」
+       （Shift+Enter / 就近入口 / 看大图弹窗 / 右键菜单）、选图卡（`EmptyPickCards`）走这一层；
+       `workspace.addFigureToCanvasAt(figureId, at?)` 是**舞台拖放**的入口（文件卡与跑过的由脚本生成卡同一条路）：语义仍是
+       「再摆一张」（不去重、不聚焦），来源规则同上（本画布没有、别的画布有就带着改动复制过来，落在 `at`），没有来源（没跑过）什么都不加；
     2. `workspace.addPanelToCanvas` / `addRuntimePanelToCanvas`——拿着 `PanelInfo` / 描述符
        直接新建一张并**取景**（`frameAddedPanel`）。自己判过「文档里有没有」或本来就是「再摆
        一张」的入口走这一层：选图对话框（已有就选中）、脚本库与接入状态对话框的 runtime
@@ -322,7 +330,8 @@ order: 210
        调（第 2 层，以及 `openFastEdit` 需要先停放排版视口、再自己判取景的那一处），
        `store/addPanelEntry.test.ts` 按 TypeScript AST 钉住（追踪改名 / namespace 导入与
        转手再导出，只数真实调用；注释、字符串不算）。
-    各入口走哪一层按它**原有**的去重语义定，别为了统一改行为。
+    各入口走哪一层按它**原有**的去重语义定，别为了统一改行为。看护 `store/addToCurrentCanvas.test.ts`
+    （别的画布上的图加到本画布 / 带改动 / 来源不动 / 一步撤销 / 再点聚焦 / `openFastEdit` 不变 / 拖放）。
   **新加的图怎么进视野只有一处判：`workspace.frameAddedPanel`**，输入是工作区模式（#706 评审 P2 四条都出在入口分散上）。
   多图排版上：取景「页面 ∪ 这张图」（`fitRectAnimated`）并**留在适应模式**（之后抽屉收起、
   窗口缩放页面仍居中）；拖放到一点、图整张已在视口里就不动视口。单图编辑里（画布上恰好一张）加图 = 第二张进来：
