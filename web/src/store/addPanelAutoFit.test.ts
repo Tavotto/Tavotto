@@ -68,16 +68,58 @@ describe('连加四张大图', () => {
     expect(JSON.stringify(panels())).toBe(before)
   })
 
-  it('被缩小不是悄悄的：说出缩放比例（复用既有的「缩放 x% → y%」）', () => {
+  it('重排这一档：说「画布空间不足，已缩小图片并重新排列」，不报数字（各图比例不同）', () => {
     addFigureToLayout('f1.pdf')
     addFigureToLayout('f2.pdf')
-    // 第二张进来把单图切成多图排版：主句是「已进入多图排版」，缩放说明在它下面一行（单槽位胶囊）
+    // 第二张进来把单图切成多图排版：主句是「已进入多图排版」，说明在它下面一行（单槽位胶囊）
     const ui = useUiStore.getState()
     expect(ui.status).toMatchObject({ key: 'fastEdit.enteredLayout' })
-    expect(ui.statusSubline).toMatchObject({ key: 'contextBar.layoutScale' })
-    // 已经是多图排版时：缩放说明就是主句
+    expect(ui.statusSubline).toMatchObject({ key: 'contextBar.layoutAutoFitRearranged' })
+    // 已经是多图排版时：说明就是主句
     addFigureToLayout('f3.pdf')
-    expect(useUiStore.getState().status).toMatchObject({ key: 'contextBar.layoutScale' })
+    expect(useUiStore.getState().status).toMatchObject({ key: 'contextBar.layoutAutoFitRearranged' })
+  })
+
+  it('只缩新图那一档：提示里的比例 = 刚加的这张相对原尺寸的比例，连加每次都与它一致', () => {
+    // 先放一张锁定的图占住左半边（锁定 = 不重排），后面的图只能缩进剩下的空区
+    addFigureToLayout('f1.pdf')
+    s().commit({ kind: 'test' } as never, (d) => {
+      const p = d.objects[0] as PanelObject
+      p.locked = true
+      p.w = 60
+      p.h = 90
+    })
+    let spoken = 0
+    for (const id of ['f2.pdf', 'f3.pdf', 'f4.pdf']) {
+      addFigureToLayout(id)
+      const ps = panels()
+      const added = ps[ps.length - 1]
+      const st = useUiStore.getState()
+      const said = [st.status, st.statusSubline].find((m) => m?.key === 'contextBar.layoutScale')
+      const actual = Math.round((added.w / added.nativeW) * 100)
+      if (said) spoken++
+      if (said) expect((said.values as { to: number }).to, `${id} 提示 vs 属性栏`).toBe(actual)
+      // 没提示 = 没经过自动缩放（放进页面那一步的缩小是既有行为，不在这里）
+    }
+    expect(spoken).toBeGreaterThanOrEqual(2)
+  })
+
+  it('两档都是一步撤销', () => {
+    addFigureToLayout('f1.pdf')
+    s().commit({ kind: 'test' } as never, (d) => {
+      const p = d.objects[0] as PanelObject
+      p.locked = true
+      p.w = 60
+      p.h = 90
+    })
+    const before = JSON.stringify(panels())
+    const past = s().past.length
+    addFigureToLayout('f2.pdf') // 只缩新图
+    expect(s().past.length).toBe(past + 1)
+    const st = useUiStore.getState()
+    expect([st.status, st.statusSubline].some((m) => m?.key === 'contextBar.layoutScale')).toBe(true)
+    s().undo()
+    expect(JSON.stringify(panels())).toBe(before)
   })
 
   it('锁定的图不被重排：新图只缩进空区或保持老行为，锁定图一个字节不动', () => {

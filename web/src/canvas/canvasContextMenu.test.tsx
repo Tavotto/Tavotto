@@ -8,13 +8,14 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CanvasStage } from '@/canvas/CanvasStage'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { PanelInfo } from '@/lib/api'
 import { placePanelInPage } from '@/lib/panelPlacement'
 import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
@@ -243,6 +244,30 @@ describe('素材落点预览', () => {
     })
     expect(document.querySelector('[data-drop-ghost]')).toBeNull()
     card.remove()
+  })
+
+  it('拖进一张没运行过的脚本卡：运行它，出图后放进这张画布的落点（不是静默什么都不做）', async () => {
+    const open = vi.fn().mockResolvedValue(undefined)
+    useProjectPreparationStore.setState({ open } as never)
+    useRuntimeAssetStore.setState({ assets: [{ id: 'runtime:s.py#f', script: 's.py', stem: 'f', descriptor: null }] } as never)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'runtime:s.py#f' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    await act(async () => {
+      const ev = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
+      Object.defineProperty(ev, 'dataTransfer', { value: dt })
+      Object.defineProperty(ev, 'clientX', { value: mmToWorld(60) })
+      Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+      stage().dispatchEvent(ev)
+    })
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ script: 's.py' }),
+      expect.objectContaining({ run: true, placeIn: expect.objectContaining({ canvasId: useDocumentStore.getState().activeCanvasId, at: expect.any(Object) }) }),
+    )
+    expect(useUiStore.getState().status).toMatchObject({ key: 'canvasDrop.running' })
   })
 
   it('落点压住已有的图：预览框是缩小后的那个，与松手后落下的完全一致', async () => {

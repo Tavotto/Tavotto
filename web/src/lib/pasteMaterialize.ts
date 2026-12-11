@@ -208,7 +208,7 @@ export function materializePaste(
   if (useUiStore.getState().elementPanelId) useUiStore.getState().setElementPanel(null)
   useSelectionStore.getState().set(clones.map((o) => o.id))
   if (added) {
-    if (plan) announceAutoFit(plan, added.id, statusBefore)
+    if (plan) announceAutoFit(plan, added.id, statusBefore, added.nativeW)
     return added // 没缩放时说话的是调用方（复用「已加入」）
   }
   useUiStore

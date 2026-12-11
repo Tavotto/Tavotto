@@ -242,13 +242,17 @@ export function planFigureAdd(i: {
 /** 自动缩放缩过东西：在顶栏胶囊里说出来（复用既有的「缩放 x% → y%」，`contextBar.layoutScale`）。 */
 let noticeFor: string | null = null
 /** `statusBefore`：加图的 commit 之前胶囊里的状态——commit 里换成「已进入多图排版」才算这一下刚切的 */
-export function announceAutoFit(plan: AutoFitPlan, panelId: string, statusBefore: unknown): void {
+export function announceAutoFit(plan: AutoFitPlan, panelId: string, statusBefore: unknown, nativeW: number): void {
   noticeFor = null
   if (plan.how !== 'shrunk' && plan.how !== 'retiled') return
-  const pct = Math.round(plan.minScale * 100)
-  if (pct >= 100) return
+  // 提示里的比例 = 刚加的这张现在相对原尺寸的比例（与属性栏「缩放」同口径）；重排时各图比例不同，不报数字
+  const pct = nativeW > 0 ? Math.round((plan.box.w / nativeW) * 100) : 100
+  if (plan.how === 'shrunk' && pct >= 100) return
   noticeFor = panelId
-  const scale = msg('contextBar.layoutScale', { from: 100, to: pct }, 'workspace')
+  const scale =
+    plan.how === 'retiled'
+      ? msg('contextBar.layoutAutoFitRearranged', undefined, 'workspace')
+      : msg('contextBar.layoutScale', { from: 100, to: pct }, 'workspace')
   const ui = useUiStore.getState()
   // 这一下刚把单图编辑切成多图排版：「已进入多图排版」留作主句，缩放说明放它下面一行灰字（胶囊是单槽位）
   if (ui.status !== statusBefore && ui.status?.key === 'fastEdit.enteredLayout') ui.setStatus(ui.status, 'info', { subline: scale })

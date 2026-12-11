@@ -8423,6 +8423,7 @@ export default interface Resources {
       "layoutResetCrop": "取消裁剪",
       "layoutResetCropTip": "恢复完整图幅，不再裁剪",
       "layoutScale": "缩放 {{from}}% → {{to}}%",
+      "layoutAutoFitRearranged": "画布空间不足，已缩小图片并重新排列。",
       "layoutScalePtFull": "缩放 {{from}}% → {{to}}% · 图内最小字号 {{ptFrom}} → {{ptTo}} pt",
       "layoutShrinkFitText": "缩小到 {{pct}}%",
       "layoutShrinkTextOverflow": "文字放不下了，要等比缩小吗？",

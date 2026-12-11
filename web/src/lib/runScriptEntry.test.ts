@@ -14,7 +14,9 @@ const open = vi.fn().mockResolvedValue(undefined)
 
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
-import { runScriptFromEntry } from './runScriptEntry'
+import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { useUiStore } from '@/store/uiStore'
+import { runScriptFromEntry, runScriptIntoCanvas, runScriptOrAdd } from './runScriptEntry'
 
 const row = (phase: 'failed' | 'running') => ({
   phase,
@@ -54,5 +56,40 @@ describe('runScriptFromEntry', () => {
     runScriptFromEntry('a.py')
     expect(open).not.toHaveBeenCalled()
     expect(useScriptRunStore.getState().byScript['a.py']).toBeDefined()
+  })
+})
+
+describe('没运行过的脚本卡放进当前画布', () => {
+  const asset = (descriptor: unknown) => ({ id: 'runtime:a.py#fig', script: 'a.py', stem: 'fig', descriptor }) as never
+  beforeEach(() => {
+    panelOn = true
+    open.mockClear()
+    useProjectPreparationStore.setState({ open } as never)
+    useScriptRunStore.setState({ byScript: {} })
+    useUiStore.getState().setStatus(null)
+  })
+
+  it('运行它、记下要放进的画布与落点，并说一句「正在运行……出图后放进这张画布」', () => {
+    runScriptIntoCanvas('sub/a.py', { canvasId: 'c1', at: { x: 10, y: 20 } })
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ script: 'sub/a.py' }), { run: true, placeIn: { canvasId: 'c1', at: { x: 10, y: 20 } } })
+    expect(useUiStore.getState().status).toMatchObject({ key: 'canvasDrop.running', values: { name: 'a.py' } })
+  })
+
+  it('已经在跑：不重入', () => {
+    useScriptRunStore.setState({ byScript: { 'a.py': row('running') } })
+    runScriptIntoCanvas('a.py', { canvasId: 'c1' })
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('没有描述符 = 运行；有描述符 = 照旧加图', () => {
+    const addNow = vi.fn()
+    useRuntimeAssetStore.setState({ assets: [asset(null)] } as never)
+    runScriptOrAdd('runtime:a.py#fig', undefined, addNow)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(addNow).not.toHaveBeenCalled()
+    useRuntimeAssetStore.setState({ assets: [asset({ asset_id: 'x' })] } as never)
+    runScriptOrAdd('runtime:a.py#fig', undefined, addNow)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(addNow).toHaveBeenCalledTimes(1)
   })
 })
