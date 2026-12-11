@@ -254,6 +254,106 @@ def test_claude_code_is_repaired_through_its_own_cli_with_the_same_env(home, app
     assert add[add.index("--") + 1 :] == [new["command"], "mcp"]
 
 
+class FakeClaude:
+    """会真改 `.claude.json` 的 `claude mcp add / remove`；`broken` 时 add 失败。"""
+
+    def __init__(self, home):
+        self.file, self.broken = home / ".claude.json", False
+
+    def entry(self):
+        return json.loads(self.file.read_text(encoding="utf-8"))["mcpServers"].get("tavotto")
+
+    def put(self, entry):
+        box = {"tavotto": entry} if entry else {}
+        self.file.write_text(json.dumps({"mcpServers": box}), encoding="utf-8")
+
+    def __call__(self, argv, timeout=120):
+        if argv[1:3] == ["mcp", "remove"]:
+            self.put(None)
+        elif argv[1:3] == ["mcp", "add"]:
+            if self.broken:
+                return 1, "timed out"
+            env = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-e")
+            cmd = argv[argv.index("--") + 1 :]
+            self.put({"type": "stdio", "command": cmd[0], "args": cmd[1:], "env": env})
+        return 0, ""
+
+
+@pytest.fixture()
+def claude(home, app, monkeypatch):
+    fake = FakeClaude(home)
+    monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
+    monkeypatch.setattr(H, "_run", fake)
+    app.install("A")
+    fake.put({"type": "stdio", "env": {H.ROOTS_ENV: "/p"}, **H.mcp_launch()})
+    return fake
+
+
+def test_a_claude_code_repair_that_fails_halfway_is_finished_next_time(claude, app):
+    """它的 CLI 只能先删后加：加失败时原登记已经没了，授权范围不许跟着丢。"""
+    new = app.move("B")
+    claude.broken = True
+    assert _rows(H.sync())["claude-code"]["state"] == "failed"
+    assert claude.entry() is None
+    assert _rows(H.list_hosts())["claude-code"]["state"] == "needs_repair"
+    claude.broken = False
+    assert _rows(H.sync())["claude-code"]["state"] == "repaired"
+    got = claude.entry()
+    assert got["command"] == new["command"] and got["env"] == {H.ROOTS_ENV: "/p"}
+    claude.put(None)  # 修好之后用户自己删了：不再加回来
+    H.sync()
+    assert claude.entry() is None
+
+
+def test_disconnecting_claude_code_also_forgets_the_unfinished_repair(claude, app):
+    app.move("B")
+    claude.broken = True
+    H.sync()
+    claude.broken = False
+    assert H.disconnect("claude-code")["ok"]
+    H.sync()
+    assert claude.entry() is None
+
+
+def test_a_hand_made_reconnect_ends_the_unfinished_repair(claude, app):
+    new = app.move("B")
+    claude.broken = True
+    H.sync()
+    claude.put({"type": "stdio", "env": {}, **new})  # 用户自己接上了
+    H.list_hosts()
+    claude.put(None)  # 后来又自己删了
+    claude.broken = False
+    H.sync()
+    assert claude.entry() is None
+
+
+def test_claude_code_is_left_alone_when_the_old_entry_cannot_be_saved(claude, app, monkeypatch):
+    app.move("B")
+    before = claude.entry()
+
+    def full(state):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(H, "_save_state", full)
+    assert H.repair("claude-code", H.mcp_launch())[0]["ok"] is False
+    assert claude.entry() == before
+
+
+def test_repair_does_not_turn_zcodes_mcp_switch_back_on(home, app):
+    (home / ".zcode").mkdir()
+    app.install("A")
+    H.connect("zcode")
+    f = home / ".zcode" / "cli" / "config.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    d["features"]["mcp"] = False
+    f.write_text(json.dumps(d), encoding="utf-8")
+    new = app.move("B")
+    H.sync()
+    d = json.loads(f.read_text(encoding="utf-8"))
+    assert d["features"]["mcp"] is False
+    assert d["mcp"]["servers"]["tavotto"]["command"] == new["command"]
+
+
 # ------------------------------------------------------------------ 临时位置
 def _fake_volume(monkeypatch, *, read_only):
     class Stat:

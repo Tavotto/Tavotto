@@ -46,6 +46,7 @@ Codex 委托 `codexinstall`（插件 + 技能，插件的启动器在只装桌�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import datetime as _dt
 import hashlib
@@ -384,6 +385,15 @@ def _zcode_mutate(entry: dict) -> Callable[[dict], None]:
     return mutate
 
 
+def _zcode_replace(entry: dict) -> Callable[[dict], None]:
+    """只换那一条，不碰 `features.mcp`：那是管着全部服务的总开关，用户关掉的自愈不许替他打开。"""
+
+    def mutate(d: dict) -> None:
+        _set_in("servers", entry)(d["mcp"])
+
+    return mutate
+
+
 def _zcode_drop(d: dict) -> None:
     mcp = d.get("mcp")
     if isinstance(mcp, dict):
@@ -504,6 +514,11 @@ def _target_mutate(t: FileTarget, entry: dict) -> Callable[[dict], None]:
     return _zcode_mutate(entry) if t.top_key == "mcp" else _set_in(t.top_key, entry)
 
 
+def _target_replace(t: FileTarget, entry: dict) -> Callable[[dict], None]:
+    """自愈用：那一条已经在，只替换它。"""
+    return _zcode_replace(entry) if t.top_key == "mcp" else _set_in(t.top_key, entry)
+
+
 def _target_drop(t: FileTarget) -> Callable[[dict], None]:
     return _zcode_drop if t.top_key == "mcp" else _drop_from(t.top_key)
 
@@ -584,7 +599,46 @@ def _claude_code_entry() -> dict | None:
     return got if isinstance(got, dict) else None
 
 
+#: hosts.json：自愈 Claude Code 时正在换的那一条。它的 CLI 没有「替换」，只能先删后加；加失败或被打断时原登记已经没了，
+#: 授权范围只剩这里有——留着它，下次启动接着修。接成了、用户断开了就清掉。
+PENDING_KEY = "claude_code_pending"
+
+
+def _claude_pending() -> dict | None:
+    got = load_state().get(PENDING_KEY)
+    return got if isinstance(got, dict) else None
+
+
+def _set_claude_pending(entry: dict | None) -> None:
+    state = load_state()
+    if entry == state.get(PENDING_KEY):
+        return
+    state.pop(PENDING_KEY, None)
+    _save_state({**state, PENDING_KEY: entry} if entry else state)
+
+
+def _repair_claude_code(launch: dict) -> list[dict]:
+    claude, entry = _claude_argv(), _claude_code_entry() or _claude_pending()
+    if not claude or not entry:
+        return [_step("detect", ok=False, code=ERR_NOT_INSTALLED)]
+    try:
+        _set_claude_pending(entry)
+    except OSError as exc:  # 记不下来就不动手：宁可留着失效的那条，也不冒丢掉授权范围的险
+        return [_step("register", ok=False, code=ERR_WRITE, detail=str(exc)[-200:])]
+    # 启动同步里跑，限时短一些；没做成下次启动再来
+    step = _claude_register(claude, launch, entry.get("env") or {}, timeout=20)
+    if step["ok"]:
+        _forget_claude_pending()
+    return [step]
+
+
+def _forget_claude_pending() -> None:
+    with contextlib.suppress(OSError):
+        _set_claude_pending(None)
+
+
 def _claude_code_disconnect() -> list[dict]:
+    _forget_claude_pending()
     claude = _claude_argv()
     if not claude:
         return [_step("detect", ok=True, skipped=True, detail="没找到 claude 命令，无可断开")]
@@ -707,7 +761,13 @@ def _points_nowhere(entry: dict | None) -> bool:
 
 def needs_repair(host: str) -> bool:
     if host == "claude-code":
-        return _points_nowhere(_claude_code_entry())
+        entry = _claude_code_entry()
+        if entry is None:
+            return _claude_pending() is not None
+        if _points_nowhere(entry):
+            return True
+        _forget_claude_pending()  # 已经有一条好的了（用户自己接上的）：不留旧记录，免得他以后删掉时又被加回来
+        return False
     fh = _FILE_HOSTS.get(host)
     return bool(fh) and any(_points_nowhere(_target_entry_now(t)) for t in fh.targets())
 
@@ -720,11 +780,7 @@ def repair(host: str, launch: dict) -> list[dict]:
         return {**entry, "command": launch["command"], "args": list(launch["args"])}
 
     if host == "claude-code":
-        claude, entry = _claude_argv(), _claude_code_entry()
-        if not claude or not entry:
-            return [_step("detect", ok=False, code=ERR_NOT_INSTALLED)]
-        # 启动同步里跑，限时短一些；没做成下次启动再来
-        return [_claude_register(claude, launch, entry.get("env") or {}, timeout=20)]
+        return _repair_claude_code(launch)
     fh = _FILE_HOSTS[host]
     steps: list[dict] = []
     for t in fh.targets():
@@ -737,7 +793,7 @@ def repair(host: str, launch: dict) -> list[dict]:
             steps.append(extra)
             if not extra["ok"]:
                 continue
-        steps.append(merge_json_file(t.path, _target_mutate(t, swap(old)), what="config"))
+        steps.append(merge_json_file(t.path, _target_replace(t, swap(old)), what="config"))
     return steps
 
 
