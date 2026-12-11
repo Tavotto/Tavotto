@@ -19,7 +19,7 @@ from PIL import Image
 from werkzeug.datastructures import FileStorage
 from werkzeug.test import encode_multipart
 
-from support.foundation_app import COLD_START_TIMEOUT_S, HttpError, sidecar_app
+from support.foundation_app import HttpError, sidecar_app
 
 MPL_SCRIPT = """\
 import matplotlib.pyplot as plt
@@ -153,14 +153,14 @@ def _run_ggplot(app, script, rscript, library=None):
     session = started["session"]
     assert session["owner"] == "desktop"
     route = f"/api/native/sessions/{session['session_id']}"
-    deadline = time.monotonic() + COLD_START_TIMEOUT_S
+    deadline = time.monotonic() + 45
     while session["state"] not in {"barrier", "ended", "detached", "failed"}:
         assert time.monotonic() < deadline, session
         time.sleep(0.2)
         _, state = app.call(route, timeout=5)
         session = state["session"]
     assert session["state"] == "barrier", session
-    _, built = app.call(f"{route}/build", {}, timeout=COLD_START_TIMEOUT_S)
+    _, built = app.call(f"{route}/build", {}, timeout=60)
     (descriptor,) = built["descriptors"]
     return descriptor["asset_id"]
 
@@ -688,7 +688,7 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
             str(library),
         ],
         check=True,
-        timeout=COLD_START_TIMEOUT_S,
+        timeout=45,
     )
     (project / "fuel.R").write_text(
         'stopifnot(identical(normalizePath(find.package("ggplot2"), winslash = "/"), '
@@ -709,13 +709,9 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
     )
     with sidecar_app(project, tmp_path / "warm", executable=app_binary) as app:
         if app_binary is not None:
-            _, environment = app.call(
-                "/api/engine/environment?probe=matplotlib", timeout=COLD_START_TIMEOUT_S
-            )
+            _, environment = app.call("/api/engine/environment?probe=matplotlib", timeout=120)
             assert environment["source"] == "bundled", environment
-        status, run = app.call(
-            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
-        )
+        status, run = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)
         assert status == 200 and run["registered"], run
         (mpl,) = [item for item in run["descriptors"] if item["stem"] == "Signal"]
         mpl_asset = mpl["asset_id"]
@@ -1253,9 +1249,7 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
 
     with sidecar_app(project, work, executable=bundle) as app:
         r_asset = _run_ggplot(app, script.name, rscript)
-        _, probe = app.call(
-            "/api/registry/probe", {"script": "mpl.py"}, timeout=COLD_START_TIMEOUT_S
-        )
+        _, probe = app.call("/api/registry/probe", {"script": "mpl.py"})
         (mpl,) = [
             descriptor for descriptor in probe["descriptors"] if descriptor["stem"] == "Signal"
         ]
