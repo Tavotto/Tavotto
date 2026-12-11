@@ -1274,10 +1274,12 @@ _NAME_WORDS = re.compile(r"[^\W\d_]{3,}")
 
 def same_quantity(s: adf.DataSummary, x: str, y: str) -> bool:
     """横纵两列是不是**同一个量的两次测量**（实测 / 预测、方法 A / 方法 B、前 / 后）：是就画等比例散点 + y = x，不连线（G-018 / G-026）。
-    全部满足才算，拿不准 = False（照旧）：① 带行数据的小表，两列都是数值；② 单位相同——都没写单位时列名里得有同一个词（`SBP_before` / `SBP_after`）；
+    全部满足才算，拿不准 = False（照旧；一对位置坐标也不算，见 `axis_pair`）：① 带行数据的小表，两列都是数值；② 单位相同——都没写单位时列名里得有同一个词（`SBP_before` / `SBP_after`）；
     ③ 横轴不是按行递增 / 递减的（那更像时间、剂量这类有序的横轴）；④ 较窄那一列的范围至少 70% 落在另一列里、两列跨度相差不超过一倍；⑤ 相关系数 ≥ 0.8。"""
     if s.large is not None or not s.rows or x == y:
         return False
+    if axis_pair(x, y):
+        return False  # 一对位置坐标（`x_nm` / `y_nm`、经纬度）：同单位、可能强相关，但不是同一个量测了两次
     if any(s.per_column[c].kind != "numeric" for c in (x, y)):
         return False
     ux, uy = _unit_of(x), _unit_of(y)

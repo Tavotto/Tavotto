@@ -56,13 +56,14 @@ def test_two_measurements_of_one_quantity_get_the_identity_line(project, x, y):
     "text",
     [
         csv("height_cm", "weight_kg", NEAR),  # 单位不同
+        csv("x_nm", "y_nm", NEAR),  # 一对位置坐标，不是同一个量测了两次
         csv("alpha", "beta", NEAR),  # 没有单位，名字也没有共同的词
         csv("measured_MPa", "predicted_MPa", [(a, a * 10) for a in XS]),  # 量级不同
         csv("measured_MPa", "predicted_MPa", [(a, 10 - b) for a, b in NEAR]),  # 反着变
         csv("measured_MPa", "predicted_MPa", NEAR[:5]),  # 点太少
         csv("time_set", "time_read", sorted(NEAR)),  # 横轴按行递增，更像有序的横轴
     ],
-    ids=["units", "names", "scale", "negative", "few", "ordered"],
+    ids=["units", "position", "names", "scale", "negative", "few", "ordered"],
 )
 def test_anything_unclear_is_left_alone(project, text):
     assert "scatter_identity" not in [i["title_code"] for i in top(project, text)["items"]]
