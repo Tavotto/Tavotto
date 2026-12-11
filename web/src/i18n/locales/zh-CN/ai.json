@@ -884,6 +884,9 @@
       "etc": "等",
       "line": "依据：{{text}}。",
       "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+      "xLog": "横轴取值按倍数递增，已采用对数刻度。",
+      "xToLinear": "改用线性刻度",
+      "xToLog": "改用对数刻度",
       "xBasis": {
         "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。",
         "grid": "横轴采用「{{column}}」：该列按固定间隔递增。",

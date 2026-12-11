@@ -293,6 +293,8 @@ interface DataFigureStore {
   setGroupKeep: (names: string[] | null) => void
   /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
   drawAnyway: () => void
+  /** 依据行上的「改用线性刻度 / 改用对数刻度」（横轴按倍数取值时才有）：对数是后端的缺省，所以只有 `linear` 写进 `answers.x_scale`。不算动了列角色下拉 */
+  setXScale: (scale: 'log' | 'linear') => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -1567,6 +1569,14 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       reask((a) => ({ ...a, few_points: 'draw' }))
     },
 
+    setXScale: (scale) => {
+      if (get().drawingId) return
+      reask((a) => {
+        const { x_scale: _was, ...rest } = a
+        return scale === 'linear' ? { ...rest, x_scale: 'linear' } : rest
+      })
+    },
+
     setRole: (key, value) => {
       if (get().drawingId) return
       // 用户改了哪一项，就清掉与那一项绑定的自动键：改横轴 → 清 `x_measure`（它说的就是「原来那个横轴」）；原来是「不要横轴 + 多列纵轴」
@@ -1584,6 +1594,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (key === 'x') {
         delete a.x_measure
         delete auto.x_measure
+        delete a.x_scale // 刻度是为原来那根横轴选的
         if (was.x === 'none' && Array.isArray(was.y) && value !== 'none') {
           a.y = was.y[0]
           delete auto.y

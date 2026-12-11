@@ -607,6 +607,11 @@ _workers: dict[tuple[str, ...], "EngineWorker"] = {}
 # Detached workerd handles whose supervisor close has not been confirmed. A
 # parent object's _dead flag does not prove its spawn-hash entry was removed.
 _pending_retirements: dict[tuple[str, ...], list["WorkerdWorker"]] = {}
+#: 名额被正在收尾的会话占着时，最多容忍多久**一条都没收完**（秒；每收完一条重新计）；到点才如实报「未确认关闭」。
+#: 大于 workerd 一次关闭的上限（`SHUTDOWN_TIMEOUT` + 5 s 余量）
+RETIRE_WAIT = 15.0
+#: 有会话收尾完（确认或失败）时叫醒在等名额的 `_acquire`。自带一把独立的锁，等待者不持 `_lock`
+_retire_done = threading.Condition()
 
 
 def _run_payload(run) -> dict:
@@ -6020,6 +6025,8 @@ def _acquire(
     watcher_synced = False
     needs_watch_sync = False
     retiring = ()
+    closing: list = []
+    retire_deadline: float | None = None
     # One acquisition owns one immutable environment decision, including a
     # caller's preparation pin. Watcher/retirement waits must not reselect from
     # a shared project record another script may have changed meanwhile.
@@ -6032,6 +6039,11 @@ def _acquire(
             with _seg("retire_wait_ms"):
                 _confirm_retirements(key, retiring)
             retiring = ()
+        if closing:
+            with _seg("retire_wait_ms"):
+                if _wait_for_retirement(closing, retire_deadline):
+                    retire_deadline = None
+            closing = []
         if needs_watch_sync:
             # Only a new/replacement execution boundary, never a hot render.
             # This must stay outside _lock (watcher -> refresh -> pool).
@@ -6187,6 +6199,18 @@ def _acquire(
                 if len(unconfirmed) >= cap:
                     # Unknown retirements count against cold-session capacity.
                     # Never drop a fence merely to admit a different script.
+                    # 其中只是**正在正常收尾**的（刚被 LRU 淘汰）不是「关不掉」：出锁等它收完再来，名额照样不超。
+                    # 图数多过上限时整画布改样式，每张图都会走到这里。
+                    closing = [
+                        old
+                        for olds in _pending_retirements.values()
+                        for old in olds
+                        if getattr(old, "_retiring", False) is True
+                    ]
+                    if retire_deadline is None:
+                        retire_deadline = time.monotonic() + RETIRE_WAIT
+                    if closing and time.monotonic() < retire_deadline:
+                        continue
                     raise WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
             if (w is None or why) and not decided:
                 force_decide = True
@@ -6332,6 +6356,7 @@ def _detach_for_retirement(keys) -> list:
             continue
         if not is_fenced(w):
             del _workers[k]
+        w._retiring = True  # 在同一把锁里立：等名额的人看见它就知道「正在收尾」，`_shutdown_retired` 收完才放下
         victims.append((k, w))
     return victims
 
@@ -6903,12 +6928,27 @@ def _forget_retirement_locked(key, worker) -> None:
 
 def _shutdown_retired(key, worker) -> None:
     try:
-        confirmed = worker.shutdown() is True
-    except Exception:  # noqa: BLE001 — retain the fence when cleanup itself fails
-        LOG.warning("worker 优雅关停失败，保留会话退役屏障: %s", worker.script_name)
-        return
-    if confirmed:
-        _forget_retirement(key, worker)
+        try:
+            confirmed = worker.shutdown() is True
+        except Exception:  # noqa: BLE001 — retain the fence when cleanup itself fails
+            LOG.warning("worker 优雅关停失败，保留会话退役屏障: %s", worker.script_name)
+            return
+        if confirmed:
+            _forget_retirement(key, worker)
+    finally:
+        # 销账之后才算收尾完：被叫醒的 `_acquire` 重数时这条已经不占名额
+        with _retire_done:
+            worker._retiring = False
+            _retire_done.notify_all()
+
+
+def _wait_for_retirement(workers, deadline: float) -> bool:
+    """（不持任何池锁）等 `workers` 里任意一条收尾完 → True；到点 → False。关成没成由调用方回锁里重数。"""
+    with _retire_done:
+        return _retire_done.wait_for(
+            lambda: any(getattr(w, "_retiring", False) is not True for w in workers),
+            timeout=max(0.0, deadline - time.monotonic()),
+        )
 
 
 def _confirm_retirements(key, workers) -> None:

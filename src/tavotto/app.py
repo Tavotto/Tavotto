@@ -15187,6 +15187,11 @@ def api_pro_quick_layout_plan():
         except NativeWorkerRefused:
             fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
             continue
+        except engine_pool.WorkerError as exc:  # 这张图此刻起不来（缺包等）：点名回去，不是 500
+            LOG.warning("一键排版：有一张图起不来: %s", exc.code)
+            return jsonify(
+                {"ok": False, "code": "render_failed", "refs": [str(raw.get("key") or "")]}
+            )
         seen.add(rel_id)
         state = {
             "id": rel_id,
@@ -15198,17 +15203,23 @@ def api_pro_quick_layout_plan():
 
         def render(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
-            try:
-                wk, st, resp = _engine_attempt(
-                    state["id"],
-                    state["worker"],
-                    state["stem"],
-                    lambda w, s: w.override(s, patches, None),
-                    safe_only=True,
-                )
-            except BaseException:
-                state["clean"] = False
-                raise
+            for left in (2, 1, 0):
+                try:
+                    wk, st, resp = _engine_attempt(
+                        state["id"],
+                        state["worker"],
+                        state["stem"],
+                        lambda w, s: w.override(s, patches, None),
+                        safe_only=True,
+                    )
+                    break
+                except BaseException as exc:
+                    # 画布上同一张图恰好也在重渲，把这条从队列里顶掉了：不是失败，重排一次即可（2026-12-11 用户实例）
+                    if left and getattr(exc, "code", None) == "queue_superseded":
+                        continue
+                    state["clean"] = False
+                    state["failed"] = True
+                    raise
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
@@ -15278,11 +15289,16 @@ def api_pro_quick_layout_plan():
     except engine_quicklayout.QuickLayoutError as exc:
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
-        return jsonify({"ok": False, "code": exc.code, "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": exc.code, "refs": list(exc.refs), "replay_required": retired}
+        )
     except (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError) as exc:
         LOG.warning("一键排版途中渲染失败: %s", exc)
+        failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
         retired = rollback()
-        return jsonify({"ok": False, "code": "render_failed", "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
+        )
     except BaseException:
         rollback()
         raise

@@ -40,7 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
-import { addPanel, addRuntimePanel, enterElementEdit } from '@/store/actions'
+import { addPanel, addRuntimePanel, enterElementEdit, type AddPanelOpts } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
 import { activateCanvas, createCanvasAndActivate } from '@/store/canvasSession'
 import { deferUserEntry } from '@/store/documentRestore'
@@ -106,18 +106,18 @@ const framedBySwitch = new Set<string>()
  * （那两个只管文档）——视口怎么动由 `frameAddedPanel` 一处判。`addPanelEntry.test.ts`
  * 钉住没有别的模块直接调那两个 action。
  */
-export function addPanelToCanvas(info: PanelInfo, atX?: number, atY?: number): PanelObject | null {
+export function addPanelToCanvas(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts): PanelObject | null {
   // 恢复还在路上：排队到文档就绪再加（一次）；`null` = 这一刻没有加（排队 / 被拒），调用方别当成加成了。
   // **排队时丢掉落点**：舞台是按占位文档的页面 / 视口把落点换算成 mm 的，恢复出来的文档页面尺寸与取景都可能不同
   // （取景在恢复之后才适配，排队的入口先于它执行，没法保证换算对得上）——按旧页面算的坐标会让面板落在页外或别处。
   // 落地时按常规摆放规则（避让已有对象、装进页面）放，不带点
-  if (deferUserEntry(() => void addPanelToCanvas(info)) !== 'run') return null
-  return placePanelToCanvas(info, atX, atY)
+  if (deferUserEntry(() => void addPanelToCanvas(info, undefined, undefined, opts)) !== 'run') return null
+  return placePanelToCanvas(info, atX, atY, opts)
 }
 
 /** 已过恢复门的内部版本（`createPanel` 在已经放行的入口里用它，不再排第二次队） */
-function placePanelToCanvas(info: PanelInfo, atX?: number, atY?: number): PanelObject {
-  const panel = addPanel(info, atX, atY)
+function placePanelToCanvas(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts): PanelObject {
+  const panel = addPanel(info, atX, atY, opts)
   frameAddedPanel(panel, atX != null && atY != null)
   return panel
 }
@@ -126,21 +126,26 @@ export function addRuntimePanelToCanvas(
   desc: CapturedFigureDescriptor,
   atX?: number,
   atY?: number,
-  opts?: { guard?: () => boolean },
+  opts?: { guard?: () => boolean } & AddPanelOpts,
 ): PanelObject | null {
   // `guard` 同 `openFastEdit`：自动进入编辑的排队插入面板（连同取景）在执行前也要过守卫，切走后不留下没人要的面板
   if (
     deferUserEntry(() => {
       if (opts?.guard && !opts.guard()) return
-      void addRuntimePanelToCanvas(desc, atX, atY)
+      void addRuntimePanelToCanvas(desc, atX, atY, { cell: opts?.cell, select: opts?.select })
     }) !== 'run'
   )
     return null
-  return placeRuntimePanelToCanvas(desc, atX, atY)
+  return placeRuntimePanelToCanvas(desc, atX, atY, opts)
 }
 
-function placeRuntimePanelToCanvas(desc: CapturedFigureDescriptor, atX?: number, atY?: number): PanelObject {
-  const panel = addRuntimePanel(desc, atX, atY)
+function placeRuntimePanelToCanvas(
+  desc: CapturedFigureDescriptor,
+  atX?: number,
+  atY?: number,
+  opts?: AddPanelOpts,
+): PanelObject {
+  const panel = addRuntimePanel(desc, atX, atY, opts)
   frameAddedPanel(panel, atX != null && atY != null)
   return panel
 }
@@ -186,12 +191,12 @@ function figureCanvasName(src: FigureSource): string {
  * 先新建一张以图名命名的画布并切过去，再把图放进去（「打开」是换看那一张，不是往当前画布上加第二张，
  * 原画布一个字节不动）。
  */
-function createPanel(src: FigureSource, layer: 'toCanvas' | 'docOnly' | 'newCanvas'): PanelObject {
+function createPanel(src: FigureSource, layer: 'toCanvas' | 'docOnly' | 'newCanvas', opts?: AddPanelOpts): PanelObject {
   // 当前画布还是空的就直接用它（新项目第一次打开不留一张空画布）；有内容才新建
   if (layer === 'newCanvas' && useDocumentStore.getState().doc.objects.length > 0)
     createCanvasAndActivate(figureCanvasName(src))
   if (layer === 'toCanvas') {
-    return src.kind === 'file' ? placePanelToCanvas(src.info) : placeRuntimePanelToCanvas(src.desc)
+    return src.kind === 'file' ? placePanelToCanvas(src.info, undefined, undefined, opts) : placeRuntimePanelToCanvas(src.desc, undefined, undefined, opts)
   }
   return src.kind === 'file' ? addPanel(src.info) : addRuntimePanel(src.desc)
 }
@@ -204,6 +209,7 @@ function ensurePanel(
   figureId: string,
   layer: 'toCanvas' | 'docOnly' | 'newCanvas',
   fallback?: CapturedFigureDescriptor,
+  opts?: AddPanelOpts,
 ): { panel: PanelObject; created: boolean } | null {
   const found = findFigurePanel(figureId)
   if (found) {
@@ -215,7 +221,7 @@ function ensurePanel(
     return fresh?.type === 'panel' ? { panel: fresh, created: false } : null
   }
   const src = figureSource(figureId, fallback)
-  return src ? { panel: createPanel(src, layer), created: true } : null
+  return src ? { panel: createPanel(src, layer, opts), created: true } : null
 }
 
 /** `deferred` = 上次的排版还在恢复，已排队、就绪后执行一次；`blocked` = 需要用户先处理恢复问题，没执行 */
@@ -309,8 +315,8 @@ export type AddToLayoutOutcome = 'added' | 'focused' | 'missing' | 'deferred'
  * 「添加到画布」。**已经在文档里就只是聚焦它**——重复点不会叠出第二个面板，
  * 也不会把 overrides 复制到一个新对象上（那份复制品之后就与原件失联了）。
  */
-export function addFigureToLayout(figureId: string): AddToLayoutOutcome {
-  const entry = deferUserEntry(() => void addFigureToLayout(figureId))
+export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { quiet?: boolean }): AddToLayoutOutcome {
+  const entry = deferUserEntry(() => void addFigureToLayout(figureId, batch))
   if (entry !== 'run') return 'deferred'
   const willCreate = !findFigurePanel(figureId)
   if (willCreate && !figureSource(figureId)) {
@@ -324,9 +330,11 @@ export function addFigureToLayout(figureId: string): AddToLayoutOutcome {
   // 已在文档里的只是聚焦、滚进视野
   if (willCreate) useUiStore.getState().setElementPanel(null)
   const modeBefore = useWorkspaceStore.getState().mode
-  const got = ensurePanel(figureId, 'toCanvas')
+  const got = ensurePanel(figureId, 'toCanvas', undefined, batch)
   if (!got) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
   settleMode() // 幂等：订阅在场时它早已对过
+  // 批量添加（「全部添加到画布」）：不选中、不说「已加入」、不逐张聚焦——整页留给用户看
+  if (batch?.quiet) return got.created ? 'added' : 'focused'
   focusLayoutPanel(got.panel.id, { reveal: !got.created })
   const name = got.panel.name ?? got.panel.fileId
   // 这一下把单图编辑切成了多图排版：说话的是「已进入多图排版」那条通知，不用「已加入」把它盖掉（单槽位 toast）

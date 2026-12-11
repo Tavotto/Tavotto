@@ -109,6 +109,9 @@ order: 60
   workerd 的 `max_sessions` 只是兜底，渲染池拿到客户端时写进 `session_cap = pool.workerd_session_cap()`（池能取到的上界 + 一次性会话余量），**绝不比池紧**——比池紧时它悄悄杀掉池以为还活着的会话，`require_built` 导出直接 `svg_source_unavailable`。
   取会话带闭集意图 `purpose`（`foreground` 缺省 / `neighbour`，`acquire_purpose()` 上下文，请求体可选字段）：`neighbour` 命中热会话不刷新 `last_used`；
   需要冷启动而别的活会话已满上限 → `background_render_deferred`（HTTP 409，不是失败，前端保留旧画面）；淘汰时「仅后台用过」的会话先走。
+- **正在收尾 ≠ 关不掉**：被淘汰 / 摘除的会话从 `_detach_for_retirement` 起带 `_retiring`，`_shutdown_retired` 收完才放下。它们照样占冷启动名额，
+  但名额被它们占满时 `acquire` **出锁等**（`_wait_for_retirement`，连续 `RETIRE_WAIT` 秒一条都没收完才报 `session_dead`）；关闭已失败的围栏照旧当场拒绝。
+  图数多过上限时整画布改样式，每张图都走这条路——当场拒绝的话用户看到的是「多半是内存不够」。
 - **LRU 淘汰不收「刚取到、还没发请求」的会话（Python 池）**：`acquire` 给会话打 `ACQUIRE_LEASE`（30 秒）租约，
   调用方第一条请求拿到 `w.lock` 即清零；租约内上限淘汰（`max_alive()`）跳过它（上限因此是软的）。否则淘汰线程的优雅
   `shutdown()` 与该调用方的首条请求在 `w.lock` 上竞争，淘汰一赢，worker 按 shutdown 正常退出（退出码恒为 0），
