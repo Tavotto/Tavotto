@@ -91,6 +91,27 @@ def test_columns_with_different_units_do_not_share_an_axis(tmp_path):
     assert R.stack_ok(s, ["Length", "Width"]) and not R.stack_ok(s, ["Mass", "Length"])
 
 
+@pytest.mark.parametrize(
+    "below", ["g", None, "mm"]
+)  # 单位行里重复写、空着、与列名矛盾：都以列名的 g 为准
+def test_a_unit_in_brackets_still_counts_when_sharing_an_axis(tmp_path, below):
+    s = read(book(tmp_path, ["Time", "Mass (g)", "Length", "Load [g]"], ["s", below, "mm", "g"]))
+    for ok in (R.multi_y_ok, R.stack_ok):
+        assert not ok(s, ["Mass (g)", "Length"]) and ok(s, ["Mass (g)", "Load [g]"])
+    assert adf.axis_label("Mass (g)", s) == "Mass (g)"  # 标题不重复补单位
+
+
+def test_brackets_that_are_not_a_unit_fall_back_to_the_units_row(tmp_path):
+    s = read(book(tmp_path, ["Time", "Mass (sample 1)", "Length", "Width"], ["s", "g", "mm", "mm"]))
+    assert adf.column_unit("Mass (sample 1)", s) == "g"
+    assert not R.multi_y_ok(s, ["Mass (sample 1)", "Length"])
+
+
+def test_only_the_last_brackets_hold_the_unit(tmp_path):
+    s = read(book(tmp_path, ["Time", "Mass (dry) (g)", "Length", "Width"], ["s", None, "mm", "mm"]))
+    assert adf.column_unit("Mass (dry) (g)", s) == "g"
+
+
 def test_the_column_name_wins_over_the_units_row(tmp_path):
     s = read(book(tmp_path, ["time_h", "Load [N]", "Gap", "Note"], ["min", "kN", "µm", None]))
     assert [adf.axis_label(c, s) for c in s.columns] == ["time (h)", "Load [N]", "Gap (µm)", "Note"]

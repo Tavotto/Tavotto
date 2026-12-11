@@ -3798,16 +3798,29 @@ def axis_label(column: str, summary: DataSummary | None = None) -> str:
     return f"{column} ({unit})" if unit else column
 
 
+#: 列名**最后一对**括号里的内容（`Time (min)`、`Load [N]`、`Mass (dry) (g)`）
+_NAME_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]+)[)）\]】]\s*$")
+
+
 def row_unit(column: str, summary: DataSummary | None) -> str | None:
-    """这一列在**单位行**里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。"""
-    if summary is None or unit_key(column) or re.search(r"[(（\[【].+[)）\]】]\s*$", column):
+    """**给轴标题补**的单位：这一列在单位行里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。
+    「是不是同一个单位」别用它判（列名写了单位的列会变成「没有单位」），用 `column_unit`。"""
+    if summary is None or unit_key(column) or _NAME_BRACKET.search(column):
         return None
     return summary.col_units.get(column)
 
 
 def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
-    """「这两列是不是同一个单位」用的键：列名里的（`unit_key`）优先，其次单位行里的；认不出 = None。"""
-    return unit_key(column) or row_unit(column, summary)
+    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先；表有单位行时再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
+    最后是单位行里的；认不出 = None。没有单位行的表只看后缀（既有行为）。"""
+    key = unit_key(column)
+    if key or summary is None or not summary.col_units:
+        return key
+    m = _NAME_BRACKET.search(column)
+    inner = m.group(1).strip() if m else ""
+    if _unit_cell(inner):
+        return UNITS.get(inner, inner)
+    return summary.col_units.get(column)
 
 
 def shared_row_unit(columns, summary: DataSummary | None) -> str | None:
