@@ -105,8 +105,11 @@ describe('多选浮层', () => {
     expect(menu()!.textContent).toContain('已选 4 个')
     expect(items().map((b) => b.textContent)).toEqual(['分别作图', '合并作图'])
     expect(items().every((b) => !b.disabled && b.getAttribute('role') === 'menuitem')).toBe(true)
+    // 读不了的行：Shift 点 = 看一眼它的说明（临时标签开它），不悄悄没反应，也不清掉已有的选择
     await click(row('z.dat'), { shiftKey: true })
     expect(useDataBatchStore.getState().selection).toHaveLength(4)
+    expect(useDataFigureStore.getState().selected).toEqual({ path: 'z.dat', sheet: null })
+    expect(menu()).not.toBeNull()
   })
 
   it('不抢焦点：点选与加选之后焦点不在浮层里；⌘ 点继续加选，数量跟着变', async () => {
@@ -212,6 +215,9 @@ describe('多选浮层', () => {
     expect(draw!.disabled).toBe(false)
     expect(merge!.disabled).toBe(true)
     expect(merge!.getAttribute('title')).toBe('一次最多合并 8 个文件。')
+    // 原因也写在项里（灰字一行），不只在 title 里
+    expect(merge!.textContent).toBe('合并作图一次最多合并 8 个文件。')
+    expect(draw!.textContent).toBe('分别作图')
   })
 
   it('键盘：Tab 顺序里浮层在清单之后；浮层里方向键在两项之间移动；Esc 收起并把焦点还给那一行', async () => {

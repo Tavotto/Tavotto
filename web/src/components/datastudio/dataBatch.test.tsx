@@ -84,14 +84,23 @@ describe('数据抽屉：多选', () => {
     expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'book.xlsx', sheet: 'P1' })
   })
 
-  it('只有状态是 table 的行能进多选：读不了的行 ⌘ / Shift 点没有反应，也不会变成单击', async () => {
+  it('读不了的行不能进多选：⌘ / Shift 点它不加选、不选一段，而是当普通单击（单份流程说清原因），不是悄悄没反应；⌘ + 空格同', async () => {
     await mountList()
     await click(row('bad.dat'), { metaKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(1)
     await click(row('bad.dat'), { shiftKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith({ path: 'bad.dat', sheet: null }, true) // keep：不清已有的多选
+    key(row('bad.dat'), ' ', { ctrlKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(3)
     expect(m.onToggle).not.toHaveBeenCalled()
     expect(m.onRange).not.toHaveBeenCalled()
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(row('bad.dat').querySelector('[data-studio-pick-toggle]')).toBeNull()
+    // 整批进行中仍然不响应
+    act(() => root.unmount())
+    host.remove()
+    await mountList({ running: true })
+    await click(row('bad.dat'), { metaKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(3)
   })
 
   it('已选的行是白底卡片（surface 底 + 细描边、medium 字重，不是 selected 灰底 + 粗体），行尾行数换成对勾；没选的行仍是灰字行数；没有「＋」', async () => {
@@ -134,7 +143,8 @@ describe('数据抽屉：多选', () => {
     expect(m.onToggle).toHaveBeenCalledTimes(2)
     key(row('bad.dat'), ' ', { ctrlKey: true })
     expect(m.onToggle).toHaveBeenCalledTimes(2)
-    expect(onSelect).not.toHaveBeenCalled()
+    expect(onSelect).toHaveBeenCalledWith({ path: 'bad.dat', sheet: null }, true) // 不能选的行：当普通激活、不悄悄没反应
+    onSelect.mockClear()
     key(row('a.csv'), ' ')
     expect(onSelect).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
   })
@@ -289,6 +299,7 @@ describe('数据抽屉：多选', () => {
     expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'u1.csv', sheet: null })
     await click(row('bad.dat'), { shiftKey: true })
     expect(m.onRange).toHaveBeenCalledTimes(1)
+    onSelect.mockClear()
     // 多选态下单击没认准的行 = 加选；键盘 ⌘ + 空格同
     act(() => root.unmount())
     host.remove()

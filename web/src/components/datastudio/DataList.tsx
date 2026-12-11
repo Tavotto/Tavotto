@@ -104,7 +104,8 @@ export function DataList({
   selected: TableRef | null
   /** 用户改过表头行后，这一行说重读后的行数（键 = 路径） */
   overviews: Record<string, AiDataOverview | undefined>
-  onSelect: (ref: TableRef) => void
+  /** `keep`：⌘ / Shift / ⌘+空格点在不能选的行上带来的（只看一眼它的说明，别清掉已有的多选） */
+  onSelect: (ref: TableRef, keep?: boolean) => void
   /** 键盘移到某个文件行（↑↓ / Tab）：卡片开着时预览跟着换（像访达的快速查看） */
   onFocusRow?: (ref: TableRef) => void
   /** 在已经选中的文件行上按 Enter：= 卡片的主按钮；返回 true 表示处理了 */
@@ -186,16 +187,18 @@ export function DataList({
   /** 此刻这一行点一下是加选 / 取消：多选态、可选行、整批没在画、不是没画成的那几行（它们的出路是开临时标签） */
   const pickable = (r: DataRow) => !!multi?.pickMode && !multi.running && isTable(r) && stateOf(r) !== 'failed'
   /** 普通激活（单击 / Enter / 空格）：多选态下可选的表行 = 加选 / 取消、不开临时标签；其余照旧（再点已选中的行 = 确认） */
-  const activate = (r: DataRow, on: boolean) => {
+  const activate = (r: DataRow, on: boolean, keep = false) => {
     if (pickable(r)) multi!.onToggle(r.ref)
-    else if (!(on && onConfirm?.(r.ref))) onSelect(r.ref)
+    else if (!(on && onConfirm?.(r.ref))) (keep ? onSelect(r.ref, true) : onSelect(r.ref))
   }
   /** 点一行：⌘ / Ctrl / Shift 是多选（不可选的行没有反应；整批进行中也没有），其余是原来的单击；
    * 点的时候不让浏览器顺手选中文字（Shift + 点会拉出一片蓝底） */
   const clickRow = (e: MouseEvent, r: DataRow) => {
     if (multi && (e.metaKey || e.ctrlKey || e.shiftKey)) {
       if (e.shiftKey) window.getSelection()?.removeAllRanges()
-      if (!isTable(r) || multi.running) return
+      if (multi.running) return
+      // 点在不能选的行（读不了 / 没读）上：当普通单击，由单份流程说清它为什么画不了；不悄悄没反应
+      if (!isTable(r)) return activate(r, false, true)
       if (e.shiftKey && !(e.metaKey || e.ctrlKey)) multi.onRange(r.ref, visibleTables())
       else multi.onToggle(r.ref)
       return
@@ -250,12 +253,14 @@ export function DataList({
   }
 
   /** 键盘：从 DOM 取当前可见行（收起中的子树 inert 不算）的层级与展开态，交给 `treeKeyAction`（图层树 / 元素树同一份） */
-  const onKeyDown = (e: KeyboardEvent<HTMLElement>, activate: () => void, toggleSelf?: (open: boolean) => void, pick?: () => void) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>, activate: (keep?: boolean) => void, toggleSelf?: (open: boolean) => void, pick?: () => void) => {
     if (e.target !== e.currentTarget) return
     // ⌘ / Ctrl + 空格：把这一行加进 / 移出多选（只有表行传了 `pick`）
     if (e.key === ' ' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
-      pick?.()
+      // 不能选的行（读不了 / 没读）：当普通激活，单份流程说清原因
+      if (pick) pick()
+      else activate(true)
       return
     }
     if (e.key === 'Enter' || e.key === ' ') {
@@ -387,7 +392,7 @@ export function DataList({
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
                     onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
-                    onKeyDown={(e) => onKeyDown(e, () => activate(sh, on), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(sh.ref) : undefined)}
+                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(sh.ref) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -422,7 +427,7 @@ export function DataList({
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
         onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
-        onKeyDown={(e) => onKeyDown(e, () => activate(only, on), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(only.ref) : undefined)}
+        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && !multi.running && canPick(s) ? () => multi.onToggle(only.ref) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >

@@ -218,10 +218,10 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         selected={pickMode || group || picked.length > 0 ? null : selected}
         overviews={listOverviews}
         multi={multi}
-        onSelect={(ref) => {
+        onSelect={(ref, keep) => {
           // 「多选」按钮的多选态下不清选择；否则开临时标签，并清掉多选（进行中不清），它也是 Shift+点选一段的起点
           const b = useDataBatchStore.getState()
-          if (b.pickMode || b.rows[tableKey(ref)]?.state === 'failed') {
+          if (keep || b.pickMode || b.rows[tableKey(ref)]?.state === 'failed') {
             // 没画成的行单击也只是看一眼它的说明：别清掉选择，「重试」还要用
             // 多选态下只有读不了 / 没画成的行会走到这里（可选行由 DataList 当加选）：看一眼它的说明，不动选择
             useDataFigureStore.getState().select(ref)

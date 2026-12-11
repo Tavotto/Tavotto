@@ -103,6 +103,7 @@ export function DataBatchMenu({
         : t('dataFigureV2.batch.selected', { count })
 
   const overLimit = count > MAX_MERGE_TABLES
+  const limitText = fm(backendCodeMsg('tables_limit_exceeded', { max: MAX_MERGE_TABLES }, ''))
   const items = (): React.ReactNode => {
     if (phase === 'running')
       return (
@@ -138,10 +139,13 @@ export function DataBatchMenu({
           disabled={overLimit}
           className="disabled:opacity-40"
           // 超过上限：置灰，title 用后端那一句（errors 里 `tables_limit_exceeded`，带 max）
-          title={overLimit ? fm(backendCodeMsg('tables_limit_exceeded', { max: MAX_MERGE_TABLES }, '')) : undefined}
+          title={overLimit ? limitText : undefined}
           onClick={() => b().merge()}
         >
-          {t('dataFigureV2.batch.merge')}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{t('dataFigureV2.batch.merge')}</span>
+            {overLimit && <span className="text-xs leading-4 text-ink-3">{limitText}</span>}
+          </span>
         </MenuButton>
       </>
     )
