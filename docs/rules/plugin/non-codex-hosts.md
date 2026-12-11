@@ -42,7 +42,7 @@ order: 80
   （`/KEEPHOSTS`，这条**不带** `/UPDATE`）都不断开。看护 `tests/test_hosts_repair.py` 末节、`tests/test_nsis_template.py`。
 - **编辑器换了读配置的位置（ADR 0237 第 13–18 条）**：Windows 商店版 Claude 只写有 `ant-did` 的数据目录，**绝不往搬空的包目录里新建文件**；
   VS Code 写 `~/.copilot/mcp-config.json`（`mcpServers`，`tools` 必带，给本机兜底），旧 `mcp.json` 标 `legacy` 照写。
-  以后再加位置：给 `targets()` 加一项并把旧的标 `legacy`，已接入的用户由 `fill_new_locations` 补一次。WorkBuddy 装着且开着插件时
+  以后再加位置：给 `targets()` 加一项并把旧的标 `legacy`，已接入的用户由 `fill_new_locations` 补一次。WorkBuddy / ZCode 装着且开着插件时
   不写条目、不复制技能。看护 `tests/test_hosts_locations.py`。
 - **接入的顺序与设置页（ADR 0237 第 19–22 条）**：`connect` 先 `health`、过了才写；列表不许起 `claude` 命令（读 `_claude_code_entry` 与
   `_plugin_provides`）。`via_plugin` 的行界面不给「断开」；失败只露一句话，`detail` 只进「详情」。看护 `tests/test_hosts_connect.py`、

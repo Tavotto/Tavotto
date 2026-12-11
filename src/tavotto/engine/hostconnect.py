@@ -707,7 +707,9 @@ def connected(host: str, launch: dict | None) -> bool:
 def _plugin_provides(host: str) -> bool:
     """这个编辑器里已经装着并开着 Tavotto 插件：插件自带服务与技能，再写一条就是两个 Tavotto。
     安装记录在 `plugins/installed_plugins.json`，开关在 `settings.json` 的 `enabledPlugins`：WorkBuddy 5.6.2 与
-    Claude Code 2.1.345 实测同一格式。"""
+    Claude Code 2.1.345 实测同一格式。ZCode 3.14.3（程序文件静态查看）同名，但记录是数组、开关在它自己的配置里。"""
+    if host == "zcode":
+        return _zcode_plugin_on(_zcode_dir() / "cli")
     if host == "workbuddy":
         root = _workbuddy_dir()
     elif host == "claude-code":
@@ -716,17 +718,38 @@ def _plugin_provides(host: str) -> bool:
         return False
     from . import brand  # noqa: PLC0415
 
-    def read(path: Path, key: str) -> dict:
-        try:
-            box = json.loads(path.read_text(encoding="utf-8-sig")).get(key)
-        except (OSError, ValueError, AttributeError):
-            return {}
-        return box if isinstance(box, dict) else {}
+    ref = brand.CLAUDE_PLUGIN_REF
+    had = _read_key(root / "plugins" / "installed_plugins.json", "plugins")
+    on = _read_key(root / "settings.json", "enabledPlugins")
+    return (
+        isinstance(had, dict)
+        and bool(had.get(ref))
+        and isinstance(on, dict)
+        and on.get(ref) is True
+    )
+
+
+def _zcode_plugin_on(cli: Path) -> bool:
+    from . import brand  # noqa: PLC0415
 
     ref = brand.CLAUDE_PLUGIN_REF
-    return bool(read(root / "plugins" / "installed_plugins.json", "plugins").get(ref)) and (
-        read(root / "settings.json", "enabledPlugins").get(ref) is True
+    had = _read_key(cli / "plugins" / "installed_plugins.json", "plugins")
+    cfg = _read_key(cli / "config.json", "plugins")
+    on = cfg.get("enabledPlugins") if isinstance(cfg, dict) else None
+    return (
+        isinstance(had, list)
+        and any(isinstance(x, dict) and x.get("id") == ref for x in had)
+        and isinstance(on, dict)
+        and on.get(ref) is True
     )
+
+
+def _read_key(path: Path, key: str) -> object:
+    """JSON 文件顶层的一个键；没有、读不懂都算没有。"""
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig")).get(key)
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def env_for(host: str, root: str | None = None) -> dict:
