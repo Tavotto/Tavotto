@@ -401,6 +401,9 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   return created ? 'added' : 'focused'
 }
 
+/** 还没运行过、也没有上次尺寸的脚本卡：拖动预览框用的默认尺寸（mm，3:2）；真实尺寸出图后才知道 */
+export const UNRUN_DROP_PREVIEW_MM: readonly [number, number] = [90, 60]
+
 /**
  * 这张素材现在拖进来会以多大落下（mm，放置前的尺寸；`CanvasStage` 的落点预览用）。与 `addFigureToCanvasAt` 认同一个
  * 来源：会复制别的画布上的实例就是那份的现有大小，否则是素材原尺寸；没有来源 = null（拖了也不会加）。
@@ -409,7 +412,13 @@ export function dropSizeOf(figureId: string): { w: number; h: number } | null {
   const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
   if (carry) return { w: carry.panel.w, h: carry.panel.h }
   const src = figureSource(figureId)
-  if (!src) return null
+  if (!src) {
+    // 还没运行过的脚本卡：落下后才运行出图，尺寸要出图才知道——预览按清单里记的上次尺寸画，没有就按默认比例画（落点一致）
+    const unrun = (useRuntimeAssetStore.getState().assets ?? []).find((a) => a.id === figureId && !a.descriptor)
+    if (!unrun) return null
+    const [w, h] = unrun.size_mm ?? UNRUN_DROP_PREVIEW_MM
+    return { w, h }
+  }
   const [w, h] = src.kind === 'file' ? [src.info.native_w_mm, src.info.native_h_mm] : src.desc.size_mm
   return { w, h }
 }

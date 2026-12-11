@@ -71,8 +71,9 @@ describe('没运行过的脚本卡放进当前画布', () => {
 
   it('运行它、记下要放进的画布与落点，并说一句「正在运行……出图后放进这张画布」', () => {
     runScriptIntoCanvas('sub/a.py', { canvasId: 'c1', at: { x: 10, y: 20 } })
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ script: 'sub/a.py' }), { run: true, placeIn: { canvasId: 'c1', at: { x: 10, y: 20 } } })
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ script: 'sub/a.py' }), { run: true, placeIn: { canvasId: 'c1', at: { x: 10, y: 20 }, stay: true } })
     expect(useUiStore.getState().status).toMatchObject({ key: 'canvasDrop.running', values: { name: 'a.py' } })
+    expect(useUiStore.getState().statusTone).toBe('progress') // 进行中转圈，不是 ✓
   })
 
   it('已经在跑：不重入', () => {

@@ -38,8 +38,9 @@ export function runScriptIntoCanvas(script: string, place: CanvasDropPlace): voi
     return
   }
   useScriptRunStore.getState().reset(script)
-  void useProjectPreparationStore.getState().open(scriptTarget(script, { reuse: true }), { run: true, placeIn: place })
-  useUiStore.getState().setStatus(msg('canvasDrop.running', { name: script.split('/').pop() ?? script }, 'workspace'), 'done')
+  void useProjectPreparationStore.getState().open(scriptTarget(script, { reuse: true }), { run: true, placeIn: { ...place, stay: true } })
+  // 进行中，不是「做成了」：转圈而不是 ✓；出图放进画布后由「已加入画布」收尾
+  useUiStore.getState().setStatus(msg('canvasDrop.running', { name: script.split('/').pop() ?? script }, 'workspace'), 'progress')
 }
 
 /** 素材 id 是不是「还没运行过」的由脚本生成卡（没有描述符：尺寸与内容运行后才知道）；是就返回它的脚本 */

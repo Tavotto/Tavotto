@@ -13,12 +13,13 @@ import { CanvasStage } from '@/canvas/CanvasStage'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { PanelInfo } from '@/lib/api'
 import { placePanelInPage } from '@/lib/panelPlacement'
+import { planFigureAdd } from '@/lib/figureAutoFit'
 import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
+import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, UNRUN_DROP_PREVIEW_MM, useWorkspaceStore } from '@/store/workspace'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyProject } from '@/types/document'
 import { literal } from '@/i18n'
@@ -243,6 +244,35 @@ describe('素材落点预览', () => {
       document.dispatchEvent(new Event('dragend'))
     })
     expect(document.querySelector('[data-drop-ghost]')).toBeNull()
+    card.remove()
+  })
+
+  it('拖着没运行过的脚本卡经过画布：也有落点虚框（默认 3:2 尺寸；有上次尺寸就按上次），松手后落点相同', async () => {
+    useRuntimeAssetStore.setState({ assets: [{ id: 'runtime:s.py#f', script: 's.py', stem: 'f', descriptor: null, size_mm: null }] } as never)
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'runtime:s.py#f' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    const fire = async (type: string) =>
+      act(async () => {
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+        Object.defineProperty(ev, 'dataTransfer', { value: dt })
+        Object.defineProperty(ev, 'clientX', { value: mmToWorld(60) })
+        Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+        ;(type === 'dragstart' ? card : stage()).dispatchEvent(ev)
+      })
+    await fire('dragstart')
+    await fire('dragover')
+    const ghost = document.querySelector<HTMLElement>('[data-drop-ghost]')
+    expect(ghost).not.toBeNull()
+    const page = useDocumentStore.getState().doc.page
+    const want = planFigureAdd({ nativeW: UNRUN_DROP_PREVIEW_MM[0], nativeH: UNRUN_DROP_PREVIEW_MM[1], page, objects: [], at: { x: 60, y: 50 } }).box
+    expect(parseFloat(ghost!.style.width)).toBeCloseTo(mmToWorld(want.w), 1)
+    expect(parseFloat(ghost!.style.left)).toBeCloseTo(mmToWorld(want.x), 1)
     card.remove()
   })
 

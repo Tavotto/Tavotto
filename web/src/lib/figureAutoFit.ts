@@ -21,7 +21,7 @@ type Box = { x: number; y: number; w: number; h: number }
 
 /** 步骤 2 里「像样的空区」的下限：新图缩到 base 的这个比例以下就改走重排（重排可行时）。 */
 export const USEFUL_SCALE = 0.6
-/** 任何自动缩放都不缩过这个比例（再小等于看不见）。 */
+/** 任何自动缩放都不缩过这个比例（再小等于看不见）。自动缩放的两个比例阈值都只在这里定义，要调只改这一处。 */
 export const FLOOR_SCALE = 0.2
 
 export interface AutoFitMove extends Box {
