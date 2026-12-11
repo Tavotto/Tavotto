@@ -19,7 +19,7 @@ import { fitStage } from '@/store/zoomToSelection'
 import { useFailureCardShowing, useFeedbackCornerBusy } from '@/store/feedbackCorner'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useUiStore } from '@/store/uiStore'
-import { usePrepCardClearance } from '../FeedbackCorner'
+import { useCornerCardRect, usePrepCardClearance } from '../FeedbackCorner'
 
 // 场景连同 vendor/stageshow 整块按需加载：不出提示的会话一个字节都不下
 const HintScene = lazy(() => import('./scenes'))
@@ -65,6 +65,7 @@ export function HintCard() {
   const kind = isCardHint(current) ? current : null
   const presence = usePresence(!!kind && !overModal && !cornerBusy, DURATION.fast)
   const clearance = usePrepCardClearance(presence.mounted, cardRef)
+  useCornerCardRect(presence.mounted, cardRef, JSON.stringify([clearance, railTop, rightOpen]))
   // 退场那一小段 current 已经空了：留着最后一张把动画播完
   const last = useRef<CardHintKind | null>(null)
   if (kind) last.current = kind

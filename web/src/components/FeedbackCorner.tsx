@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CircleAlert, X } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { DURATION, usePresence } from '@/lib/motion'
+import { useCornerCardsStore } from '@/store/cornerCardsStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useUnexpectedErrorStore } from '@/store/unexpectedErrorStore'
@@ -83,6 +84,38 @@ export function usePrepCardClearance(active: boolean, self: RefObject<HTMLElemen
   return clearance
 }
 
+/**
+ * 右下角这张卡在场时把自己的真实盒报给 `cornerCardsStore`（画布浮动条据此避让，见 `position.clearOfCards`）。
+ * 尺寸变（`ResizeObserver`）、窗口变、进场动画收尾（`animationend`，进场带位移）、`watch` 变（让位挪动了位置）都重量；退场 / 让位清掉。
+ */
+export function useCornerCardRect(active: boolean, self: RefObject<HTMLElement | null>, watch?: unknown): void {
+  const id = useId()
+  useEffect(() => {
+    const report = useCornerCardsStore.getState().set
+    const el = self.current
+    if (!active || !el) {
+      report(id, null)
+      return
+    }
+    const measure = () => {
+      const r = el.getBoundingClientRect()
+      report(id, r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null)
+    }
+    measure()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    ro?.observe(el)
+    window.addEventListener('resize', measure)
+    el.addEventListener('animationend', measure)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+      el.removeEventListener('animationend', measure)
+      report(id, null)
+    }
+    // watch：让位挪动位置时重量（依赖项里放对象会每次都变，调用方传序列化后的值）
+  }, [active, self, id, watch])
+}
+
 type Prompt =
   | { slot: 'unexpected'; token: number }
   | { slot: 'previous'; token: number; kind: string }
@@ -123,6 +156,7 @@ export function FeedbackCorner() {
   const shown = current ?? last.current
   const cardRef = useRef<HTMLElement | null>(null)
   const clearance = usePrepCardClearance(presence.mounted, cardRef)
+  useCornerCardRect(presence.mounted, cardRef, JSON.stringify(clearance))
 
   const dismiss = (p: Prompt) => {
     if (p.slot === 'unexpected') useUnexpectedErrorStore.getState().dismiss()
