@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「布局层（R18）」（2026-09-17 指导文档治理时按主题拆出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_versions.py`、`test_layoutannotate.py`、`test_layout_timeline.py`、`test_document_persistence.py`、`test_package.py`、`test_ai_revert_atomic.py`、`test_project_layout_save.py`、`test_layout_session.py`、`test_layout_recovery_backend.py`、`test_layout_recovery_acceptance.py`、`test_layoutdir.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_versions.py`、`test_layoutannotate.py`、`test_layout_timeline.py`、`test_document_persistence.py`、`test_package.py`、`test_ai_revert_atomic.py`、`test_project_layout_save.py`、`test_layout_session.py`、`test_layout_recovery_backend.py`、`test_layout_recovery_acceptance.py`、`test_layoutdir.py`、`test_atomicio_public_codes.py`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -74,6 +74,12 @@ order: 200
   所有写在 `<doc_id>.versions` 跨进程锁内（迁移也在锁内：并发迁移会把先追加完的版本盖回去），模块内不取锁。
   项目归属旁证（`_project_owner_evidence`）认旧文件也认 `<doc_id>.vx/`。
   看护：`tests/test_versionstore.py`、`tests/test_versions_store_wiring.py`、`tests/test_versions_migrate_on_write.py`。
+- **原子写失败的对外 code（2026-12-11）**：`AtomicWriteError.code` 是**阶段**（write / replace / mkdir / dir_fsync_failed），
+  `retry_windows_replace`、`scriptbackup`、`envdiag`、`app` 的注册重试按它判断「replace 之前还是之后」，取值不许变；
+  HTTP 载荷用 `public_code`（`atomicio.classify_oserror`）：ENOSPC / EDQUOT → `disk_full`、EROFS / EACCES / EPERM →
+  `folder_read_only`、winerror 32 / 33 → `file_locked`；winerror 5 按阶段判（replace 阶段 = 目标被占着 → `file_locked`，
+  更早的阶段 = 位置不让写 → `folder_read_only`）；`dir_fsync_failed`（replace 已成功）永远保留原 code。响应只有 `error` +
+  `code`：message 经 `_why()` 不含路径，文案不许有占位符（`tests/test_atomicio_public_codes.py`、`tests/test_error_codes.py`）。
 - **论文样式**：`/api/styles`（`layouts/_styles.json`）；前端按角色映射成
   override / 标注属性一次 commit 应用，绝不写回源文件。
 - **项目文件绑定**：`/api/layout-session/project-file/<doc_id>` 与其 reserve、confirm、intent 子路由使用同一工作副本。

@@ -246,7 +246,7 @@ describe('409 之后的出口', () => {
     await open()
     await clickSave()
     expect(buttonByText('仍然覆盖')).toBeUndefined()
-    expect(dialog().textContent).toContain('无法写入磁盘')  // backendErrorText 按 code 翻的那一句
+    expect(dialog().textContent).toContain('没能写入磁盘')  // backendErrorText 按 code 翻的那一句
   })
 })
 

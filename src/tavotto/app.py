@@ -11213,11 +11213,11 @@ def api_projects_open():
             with _tutorial_operation(p):
                 p.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            # 响应里不带路径与系统原文（`str(exc)` 含绝对路径）；原因按 errno 归成稳定 code
             return jsonify(
                 {
-                    "error": f"无法创建目录: {exc}",
-                    "code": "mkdir_failed",
-                    "params": {"reason": str(exc)},
+                    "error": "无法创建目录",
+                    "code": engine_atomicio.classify_oserror("mkdir_failed", exc),
                 }
             ), 400
     try:
@@ -26552,8 +26552,9 @@ _READ_ONLY_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
 
 
 def _is_read_only_failure(exc: "engine_atomicio.AtomicWriteError") -> bool:
-    cause = exc.__cause__
-    return isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS
+    # 与响应载荷同一份归因（`atomicio.classify_oserror`）：Windows 的占用（winerror 32 / 33，errno 也是
+    # EACCES）是「稍后重试」，不能被 errno 判成只读而把项目降级成本机存储
+    return exc.public_code == "folder_read_only"
 
 
 def _layout_dir_refused(code: str):
