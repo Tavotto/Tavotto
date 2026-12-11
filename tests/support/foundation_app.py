@@ -31,6 +31,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from support import stalls
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 TERMINAL = ("ready", "error", "cancelled", "static_source_available", "needs_input")
 
@@ -83,6 +85,7 @@ class RunningApp:
         self.proc = proc
         self.log_path = log_path
         self.work = work
+        self.stall_reported = False
 
     # ---- HTTP ----
     def call(
@@ -96,8 +99,9 @@ class RunningApp:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json", **self.auth} if data else dict(self.auth)
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        watch = stalls.Watch(path, timeout, self.proc.pid, self.work, self.log_path)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with watch, urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status, json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             try:
@@ -105,6 +109,12 @@ class RunningApp:
             except ValueError:
                 body = {}
             raise HttpError(exc.code, body) from None
+        except TimeoutError:
+            # 每个实例只取证一次：轮询式的调用方可能连着超时。
+            if not self.stall_reported:
+                self.stall_reported = True
+                watch.report()
+            raise
 
     def adopt_project_environment(self) -> dict:
         """用户在渲染环境里点「使用」项目自己的 `.venv`（真实采用端点，体检通过才记）。
