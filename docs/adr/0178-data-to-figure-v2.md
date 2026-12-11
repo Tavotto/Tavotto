@@ -702,7 +702,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 2. **只在原读法读不成时才猜**：XLSX 没有「猜的 → 让用户点一行」的界面（`header_rows` 的点行只给文本表），所以不拿猜测改写现在读得对的表：v2 读 XLSX 时，第一条非空行读不成表头（`data_header_invalid`，与文本表「猜的表头读不出合格的表」同一个信号）才调 `xlsx_header_guess`；猜不出（没有成块的数据 / 没有候选 / 猜的还是第一行 / 候选里有单位行）或猜的行也读不成，仍报原来的错。读得对的表（常态）一个字节都不变。
 3. **行号的往返**：`inspect_data_source(…, header_row=N)` 现在对 XLSX 生效（工作表里的行号，与文本表同一口径）：跳过 N 之前的行；N 落在空行上读它之后的第一条非空行；超出末尾 `data_header_row_invalid`。**真的跳过了行**才把真正的表头行号记进摘要（`header_row` = `header_line`），常态两者仍是 None；出图 / 合画 / 提交那几处把 `header_line` 当 `header_row` 传回来重读，读出同一张表。
 4. **脚本同源**：运行时函数 `read_xlsx(path, sheet, header_row=None)` 多一个可选参数，按 `xlsxread` 的行号跳过标题行；模板只在摘要记了行号时才把它写进 `read_xlsx(DATA, SHEET, 3)`（`_xlsx_reader_expr`，含合画每一份），其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 追加一行。
-5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
+5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）（**2026-12-11 已做，见文末修订**）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
 
 ## 修订（2026-11-27）：读脏表之三——第一行整行都是数值 = 没有表头（`iter_table(no_header=)`）
 
@@ -1331,3 +1331,15 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **先判再建配方**：不先给对数再让 `validate_recipe` 拒——那会让同组的折线与折线带一起落进 dropped。
 5. **响应**：`roles.x_scale`（`log` / `linear`，判据成立时才有）、候选 `values.scale`（非线性才有）；其余响应逐字不变。**改回线性**：依据行上的文字按钮 → `answers.x_scale = "linear"`（闭集；点回对数 = 去掉这个键；不算接管列角色、进幂等键；换了横轴就清掉）。
 6. **度量**：`data_figure_bench.py --suite recommend` 规则第一名 32/41 → 33/41，只有 RC-P04A 由错变对，RC-H09 不变；`--suite roles` 逐字相同。看护 `tests/test_ai_data_log_x.py`、`tests/test_data_figure_recommend_cases.py`、`web/src/components/datastudio/dataXScale.test.tsx`。
+
+## 修订（2026-12-11）：XLSX 列名行下面的单位行切掉，单位进轴标题（`ai_data_figure._units_below` / `DataSummary.col_units` / `column_unit`、`read_xlsx(…, units_row)`）
+
+**问题**（外部评审 2026-12-11）：「列名行 + 单位行」的工作表，单位行让每一列都成了「混合」，版式判不出，默认只画最后一列一条线；前面再有一行标题时，`xlsx_header_guess` 遇到单位行直接放弃，报「表头有空列名或重复列名」——用户的表头并没有错。
+
+1. **切单位行**（只在 v2）：列名行像名字、下一条整行都是裸写的单位（空格子不算；括号包着的仍不认）、再下一条里对应的列是数，三条都成立才切（`_units_below`）。第三条是护栏：`M | （空）`（性别 M、数值缺失）是观测，不许当单位行丢掉。`xlsx_header_guess` 不再因单位行放弃，标题 + 列名 + 单位三行的导出读得成。v1 逐字不变。
+2. **脚本同源**：运行时函数 `read_xlsx` 多一个可选参数 `units_row`，只在认出单位行时写进脚本；其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 更新。
+3. **单位记下来**：`DataSummary.col_units`（文本表与 XLSX 都有；不进 `to_dict`）。轴标题补成 `Time (min)`；几列共用一根轴、没有共同量名但单位行里同一个单位时写 `(a.u.)`，图例不再逐条重复。列名自己带单位时以列名为准；判能不能同轴时，列名末尾括号里的单位（`Mass (g)`）同样算数。合画只在每一份写得一样时才用。
+4. **能不能同轴也看它**：`multi_y_ok` / `stack_ok` / `validate_recipe` 的「单位至多一种」改看 `column_unit`（列名优先，其次单位行）——单位行里一列 g、一列 mm 时不再画到同一根轴上。
+5. **认得的单位写法变宽**（`_unit_cell`，文本表与 XLSX 共用，只用来认「这一行是单位行」）：`kN`、`mg/mL`、`µM`、`cm⁻¹`、`1/cm`、`mol·L-1` 等，按 `/`、`·`、空格拆开后逐节都得是认得的记号。列名后缀的闭集 `UNITS` 没动。
+6. **没做**：括号写法的单位行；XLSX 点行选表头的界面；「某列开头夹着一两格文字就当数值列」（评审的另一条建议）——切掉单位行后已无必要，而它会改动许多表的版式判定。
+7. **看护**：`tests/test_ai_data_xlsx_units.py`（父进程与脚本读出同一张表、护栏反例、出图 → 提交整条链）。

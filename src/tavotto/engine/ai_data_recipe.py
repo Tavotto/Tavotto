@@ -998,9 +998,9 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
     return any(_type_ok(t, s, col, mixed_ok) for t in tokens)
 
 
-def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
-    return adf.unit_key(col)
+def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
+    """这一列的单位，供「是不是同一个单位」的判定用（`ai_data_figure.column_unit`：列名后缀优先，其次单位行——不给摘要就只看列名）；认不出 → None。"""
+    return adf.column_unit(col, s)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -1012,7 +1012,7 @@ def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
         c not in s.per_column or c in s.id_like or not numeric_like(s.per_column[c]) for c in cols
     ):
         return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def id_group_ok(s: adf.DataSummary, col: str) -> bool:
@@ -1117,7 +1117,7 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
         col = s.per_column.get(c) if isinstance(c, str) else None
         if col is None or c in s.id_like or col.kind != "numeric" or col.numeric < STACK_MIN_N:
             return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
@@ -1178,7 +1178,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         P.append(Problem("roles_invalid", "stack", "2+"))
     if P:
         return P
-    if len({u for u in (_unit_of(c) for c in recipe.stack) if u}) > 1:
+    if len({u for u in (_unit_of(c, s) for c in recipe.stack) if u}) > 1:
         return [Problem("dual_axis_unsupported", "stack")]
     vname, cname = stack_names(recipe.stack)
     if recipe.y != (vname,):
@@ -1975,7 +1975,7 @@ def validate_recipe(
     if recipe.coord == "polar" and not spec.polar:
         P.append(Problem("coord_not_allowed", "coord"))
     if len(recipe.y) > 1 and cols_ok:
-        units = {u for u in (_unit_of(c) for c in recipe.y) if u}
+        units = {u for u in (_unit_of(c, s) for c in recipe.y) if u}
         if len(units) > 1:
             P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
     if spec.key == "matrix":
