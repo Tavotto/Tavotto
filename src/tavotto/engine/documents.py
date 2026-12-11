@@ -30,6 +30,12 @@ SUPPORTED_SCHEMAS = (SCHEMA_FIGURE, SCHEMA_PROJECT, SCHEMA_CHART_PROJECT)
 #: `schema > SCHEMA_CURRENT` 判「来自更新的 Tavotto」）。
 SCHEMA_CURRENT = SCHEMA_CHART_PROJECT
 
+#: 本构建认识的 `requires` 项（顶层可选字段 `requires: string[]`，ADR-XXXX）。**现在是空集**。
+#: 含不在这里的项、或形状不对（不是字符串数组）的文档一律按「来自更新的 Tavotto」拒绝——同 `schema` 过新，
+#: 不「尽力打开」。以后新增可选字段不升 schema、也不进来；只有丢了会让图画错的才进。
+#: 严格同源：`web/src/types/document.ts` 的 `KNOWN_REQUIRES`（`tests/test_document_requires.py` 对拍）。
+KNOWN_REQUIRES: frozenset[str] = frozenset()
+
 CHART_SOURCE_SCHEMA = 1
 CHART_SOURCE_KEYS = frozenset({"schema", "sourceId", "bytesSha256", "sizeBytes", "sceneDigest"})
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -142,6 +148,19 @@ def loads_document(data: str | bytes) -> Any:
     return json.loads(data, parse_constant=_reject_non_finite)
 
 
+def requires_unsupported(raw: Any) -> bool:
+    """这份文档的 `requires` 本构建满足不了。缺省 = 满足；其余（含不认识的项、形状不对）= 满足不了。
+
+    与前端 `requiresUnsupported` 同一条规则：拿不准就当作读不了，绝不让旧规则重写用户的新数据。
+    """
+    if not isinstance(raw, dict) or "requires" not in raw:
+        return False
+    requires = raw["requires"]
+    if not isinstance(requires, list):
+        return True
+    return any(not isinstance(item, str) or item not in KNOWN_REQUIRES for item in requires)
+
+
 def validate_document(raw: Any, *, require_sources: bool = True) -> dict:
     """校验并原样返回文档载荷；不合法时抛 `DocumentError`。
 
@@ -158,6 +177,12 @@ def validate_document(raw: Any, *, require_sources: bool = True) -> dict:
     """
     if not isinstance(raw, dict):
         raise DocumentError("invalid_document", "无效的排版（需要一个 JSON 对象）")
+
+    # 必需功能满足不了与 schema 过新同一个出口（同一个 code，各处按 `schema_too_new` 归「来自更新的 Tavotto」）
+    if requires_unsupported(raw):
+        raise DocumentError(
+            "schema_too_new", "这份排版用到了更新版本的 Tavotto 才有的功能，请升级后再打开"
+        )
 
     schema = raw.get("schema")
     if schema not in SUPPORTED_SCHEMAS:

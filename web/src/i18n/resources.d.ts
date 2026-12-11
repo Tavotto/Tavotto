@@ -5183,6 +5183,7 @@ export default interface Resources {
       "dir_fsync_failed": "内容已写入，但系统无法确认已落盘。关闭前请再保存一次：{{reason}}",
       "dir_missing": "目录不存在：{{path}}",
       "disk_full": "磁盘空间不足，无法保存。",
+      "document_requires_newer": "磁盘上的这份排版用到了更新版本的功能，这次没有覆盖它。升级后再继续编辑。",
       "dose_nonpositive": "剂量必须大于 0，0 或负数的行画不了。",
       "dual_axis_unsupported": "不支持左右两个纵轴，单位不同的量请分开成几个小图。",
       "duplicate_candidate": "这个备选和前面的一样。",

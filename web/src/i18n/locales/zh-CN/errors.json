@@ -133,6 +133,7 @@
     "desktop_updater_disabled": "桌面版不支持 pip 自升级，请更新桌面应用。",
     "dir_fsync_failed": "内容已写入，但系统无法确认已落盘。关闭前请再保存一次：{{reason}}",
     "dir_missing": "目录不存在：{{path}}",
+    "document_requires_newer": "磁盘上的这份排版用到了更新版本的功能，这次没有覆盖它。升级后再继续编辑。",
     "ai_endpoint_incompatible": "“{{endpoint}}”用的接口协议，Codex 已不再支持。到设置里改由 Claude Code 接入，或把地址换成支持 Responses 协议的。",
     "ai_endpoint_needs_login": "“{{endpoint}}”的账号登录已失效。到设置里重新登录。",
     "oauth_unavailable": "这个服务暂不支持账号登录。",

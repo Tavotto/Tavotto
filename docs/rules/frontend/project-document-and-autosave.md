@@ -14,6 +14,15 @@ order: 200
 必守要点: schema3/4仅在持久化边界；外部派生唯一写入口 `applyDerivedUpdate()`；手势中不许写；文档 ready 只看恢复门（ADR 0120）
 -->
 
+- **前向兼容（ADR-XXXX，2026-12-11）**：旧版打开新版文件不丢不认识的键——`canvasToDoc` / `docToCanvas` / `buildProject()` / `duplicateCanvas` / `normalizeLayout` 的 schema 2 分支都带着未知键
+  （`types/document.ts` 的 `unknown*Keys`；「认识的键」表用 `satisfies Record<keyof …, true>`，加字段忘列表就编译红；未知键先铺、已知字段后写；`__proto__` / `constructor` / `prototype` 丢掉）。
+  顶层 / `project` 的未知键与 `requires` 住在 `projectMeta.extras` / `infoExtras`（`projectMetaOf(pd)` 是三处装载共用的唯一入口；`persistedIdentity` 读 `projectMeta` 整片，不必另加）。
+  **逐层**：顶层、`project`、每张画布（激活 / 非激活）、活文档——本次补上；`objects[*]`（含面板、`overrides[*]`）、`page`、`guides`、`layoutGroups`、`profile` / `style` 等——本来就按引用整块保留（测试覆盖 objects / panel / overrides / page / guides / layoutGroups）；
+  `chart` / `chartSource` 是**封闭层**（后端逐键校验），加字段必须升 schema 或进 `requires`。
+  `requires: string[]`：缺省 = 满足；含 `KNOWN_REQUIRES`（现为空集，与后端 `documents.KNOWN_REQUIRES` 同源）之外的项或形状不对（含 `null`）= 满足不了，**与 schema 过新同一出口**——`futureSchemaOf`（`migrateToProject` 回 null、恢复探测 `too_new`）、后端 `validate_document` 抛 `schema_too_new`，不打开、零写盘。
+  写入路径逐条核过：自动保存 / 另存为 / 版本节点 / 项目包的载荷由 `validate_document` 拒；盘上现有文件含满足不了的 `requires` 时自动保存槽位、另存为、自动保存进项目三处不覆盖（409 `document_requires_newer` / `refused`）；版本恢复经 `migrateToProject` 回 null 不写；Agent / MCP 经 `layoutannotate.open_layout` 拒绝。
+  看护 `store/forwardCompat.test.ts`、`tests/test_document_requires.py`。
+
 - 图表来源回执按实际发送正文里的画布和面板位置、项目、文档 id 与载入代次合入。另存副本等待期间的用户编辑随副本保留，并在副本绑定上标为待保存；分叉没写成时，挂起期间改过的原排版绑定补标为待保存（原排版已重新载入 / 换走则跳过，那些编辑随旧文档一起放弃）。
 
 - 前端把 pj 存 **sessionStorage**（`lib/session.ts`，按标签页隔离，「不同

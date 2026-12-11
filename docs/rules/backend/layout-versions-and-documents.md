@@ -158,6 +158,10 @@ order: 200
   项目自动写入在命名文件锁内完成正文提交与 `commit_project_layout`：只接受同一次槽位保存的
   编辑轴、工作修订和意图序号，更晚的预留不能被旧回执改绑。正文已落盘而关联元数据写入失败时，
   保留 `project_layout.state=saved`，以 `project_file.state=unavailable` 单独报告；看护 `tests/test_autosave_into_project.py`。
+- **前向兼容与 `requires`（ADR-XXXX）**：文档校验是透传（`validate_document` 只查骨架），不认识的键原样落盘 / 读回；顶层可选 `requires: string[]`，
+  本构建认识的集合 `engine/documents.KNOWN_REQUIRES`（现为空集，与前端 `types/document.ts` 同名常量严格同源）。含不认识的项或形状不对 → `validate_document` 抛 `schema_too_new`（与 schema 过新同一出口：
+  自动保存 / 另存为 / 版本节点 / 项目包 / 恢复候选一次覆盖）。**盘上现有文件**含满足不了的 `requires` 时，`api_autosave_put`（锁内、任何会话状态动作之前）、`api_layout_save`、`_autosave_into_project`
+  都不覆盖（409 `document_requires_newer`；项目内写回 `refused`），读不出来的文件放行；Agent / MCP 经 `layoutannotate.open_layout` 回 `layout_format_unsupported`。看护 `tests/test_document_requires.py`。
 - **单一存储：schema 4 与 schema 3 同一套目录 / 列表 / 版本历史（#1920 合同，ADR 0182 §3）**：
   正文 `schema` 号是唯一区分——命名保存、自动保存槽位、版本时间线、项目包与「打开」列表
   都不按格式分叉，没有 `documents/v4` 命名空间、没有第二套文档端点或会话域。schema 4 只表示

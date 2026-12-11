@@ -26490,6 +26490,9 @@ def api_layout_save(name):
                 return _revision_unreadable()
             if _revision_conflict(base_revision, current):
                 return _external_change(current, located.read_path if located is not None else path)
+        # 盘上现有那份含本构建满足不了的 `requires`：不覆盖（`base_revision` 对得上也一样）
+        if _disk_requires_newer(located.read_path if located is not None else path):
+            return _requires_newer_refusal()
         _named_layout_dir(ctx, create=True)
         snapshot_warnings = _freeze_document_sources(body)
         try:
@@ -26796,6 +26799,32 @@ def _external_change(current: str | None, path: Path | None):
     ), 409
 
 
+def _disk_requires_newer(path: Path | None) -> bool:
+    """磁盘上现有的那份文件含本构建满足不了的 `requires`（必需功能清单，ADR-XXXX）。
+
+    写入的**目标**是否「来自更新的 Tavotto」：载荷自己的判据在 `validate_document`，这里管的是盘上那份——
+    旧版窗口里一份旧内容的自动保存 / 另存为，不许把新版写下的、带必需功能的文件整份盖掉。
+    读不出来（不在、非 JSON、IO 错误）按「不是」放行：那是另一套规则（`external_change` / 坏槽位）的事，不在这里加新卡点。
+    """
+    if path is None:
+        return False
+    try:
+        on_disk = engine_documents.loads_document(path.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return False
+    return engine_documents.requires_unsupported(on_disk)
+
+
+def _requires_newer_refusal():
+    """盘上那份用到了更新版本的功能：409、一个字节没写（`document_requires_newer`）。"""
+    return jsonify(
+        {
+            "error": "磁盘上的这份排版用到了更新版本的 Tavotto 才有的功能，这次没有覆盖它",
+            "code": "document_requires_newer",
+        }
+    ), 409
+
+
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
@@ -26844,6 +26873,9 @@ def api_autosave_put(doc_id):
                 return _tutorial_error(
                     engine_tutorial.TutorialError("tutorial_reset_incomplete", "旧教程排版没清掉")
                 )
+        # 盘上现有那份用到了更新版本的功能：一律不覆盖，放在任何会动会话状态 / 基线的步骤之前
+        if _disk_requires_newer(p):
+            return _requires_newer_refusal()
         current = None
         if base_revision or has_project_file_edit:
             try:
@@ -27075,6 +27107,8 @@ def _autosave_into_project(
                     on_disk = engine_documents.loads_document(located.read_path.read_bytes())
                 except (OSError, ValueError):
                     on_disk = None
+                if engine_documents.requires_unsupported(on_disk):
+                    return {"state": "refused"}  # 盘上那份用到了更新版本的功能：不覆盖
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)

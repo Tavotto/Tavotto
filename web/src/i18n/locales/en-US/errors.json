@@ -133,6 +133,7 @@
     "desktop_updater_disabled": "The desktop app doesn’t self-upgrade via pip. Update the desktop app instead.",
     "dir_fsync_failed": "Content was written, but the system couldn’t confirm it’s on disk. Save once more before closing: {{reason}}",
     "dir_missing": "Folder doesn’t exist: {{path}}",
+    "document_requires_newer": "The copy on disk uses features from a newer version, so it wasn’t overwritten. Update to keep editing.",
     "ai_endpoint_incompatible": "The “{{endpoint}}” endpoint uses a protocol Codex no longer supports. In settings, switch it to Claude Code, or use an address that supports the Responses protocol.",
     "ai_endpoint_needs_login": "The account sign-in for “{{endpoint}}” has expired. Sign in again in settings.",
     "oauth_unavailable": "This service doesn't support account sign-in yet.",
