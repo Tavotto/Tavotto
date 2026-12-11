@@ -734,6 +734,8 @@ def _zcode_plugin_on(cli: Path) -> bool:
 
     ref = brand.CLAUDE_PLUGIN_REF
     had = _read_key(cli / "plugins" / "installed_plugins.json", "plugins")
+    if isinstance(had, dict):  # 它也收 Claude 那种「名字 → 记录」的写法
+        had = [{"id": k} for k, v in had.items() if v]
     cfg = _read_key(cli / "config.json", "plugins")
     on = cfg.get("enabledPlugins") if isinstance(cfg, dict) else None
     return (
