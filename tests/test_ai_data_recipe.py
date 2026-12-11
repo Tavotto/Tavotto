@@ -234,7 +234,7 @@ def test_unregistered_codes_cannot_be_built():
 
 # --------------------------------------------------------------------------- 表自身的一致性（唯一权威）
 def test_tables_are_consistent():
-    assert set(R.MARKS) == set(R.MARK_RULES) and len(R.MARKS) == 18
+    assert set(R.MARKS) == set(R.MARK_RULES) and len(R.MARKS) == 19
     assert len(R.FAMILIES) == 12 and {f.batch for f in R.FAMILIES.values()} == {1, 2, 3}
     seen: dict[str, str] = {}
     for f in R.FAMILIES.values():
@@ -941,6 +941,7 @@ def test_guidance_names_nothing_the_tables_do_not_have():
             "order",
             "ask_user",
             "main",
+            "color",
         }
     )
     names = set(re.findall(r"`([A-Za-z_0-9]+)`", G))

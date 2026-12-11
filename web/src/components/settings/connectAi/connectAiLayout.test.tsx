@@ -326,11 +326,13 @@ describe('多方式厂商：一种连好了不堵另一种的入口', () => {
     expect(calls.some((c) => c.url.endsWith('/api/ai/agents/codex/login') && c.method === 'POST')).toBe(true)
   })
 
-  it('已连的订阅卡只显示状态，不展开', async () => {
+  it('已连的订阅卡不展开；「更换账号」「断开」在行右（按钮不嵌在 button 里）', async () => {
     withConns(SUB)
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
     await click(q('[data-connect-vendor="openai"] [data-connect-action="methods"]'))
-    expect(q<HTMLButtonElement>('[data-connect-method="sub"]')!.disabled).toBe(true)
+    expect(q('[data-connect-method="sub"]')!.tagName).toBe('DIV')
+    expect(q('[data-connect-change-account]')!.textContent).toBe('更换账号')
+    expect(q('[data-connect-disconnect]')!.textContent).toBe('断开')
   })
 
   it('同一厂商两种 Key 方式：连接只算到它自己的方式上（method 字段 / catalog_id），不串', async () => {

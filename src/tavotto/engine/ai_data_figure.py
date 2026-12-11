@@ -3603,37 +3603,81 @@ class Unsupported:
     reason: str
 
 
-def _mentioned(instruction: str, columns: list[str]) -> list[str]:
-    """指令里**按词**提到的列名，按出现位置排序（`ab` 不算提到 `a`）。
-
-    收集每个列名的全部出现区间；某个命中区间被**另一个更长列名**的命中区间完全覆盖就丢掉（`温度值` 里的 `温度` 不算
-    提到 `温度`）。一个列名只要还有一处未被覆盖的出现就算提到。"""
+def _mention_spans(instruction: str, columns: list[str]) -> list[tuple[int, int, str]]:
+    """指令里**按词**提到的列名的每一处 `(起, 止, 列名)`，按位置排序（`ab` 不算提到 `a`）；某一处被**另一个更长列名**的命中区间完全覆盖就不算
+    （`温度值` 里的 `温度`）。"""
     spans: dict[str, list[tuple[int, int]]] = {}
     for c in columns:
         for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(c)}(?![A-Za-z0-9_])", instruction):
             spans.setdefault(c, []).append((m.start(), m.end()))
-    hits = []
-    for c, ss in spans.items():
-        for a, b in ss:
-            covered = any(
-                len(o) > len(c) and oa <= a and b <= ob
-                for o, oss in spans.items()
-                for oa, ob in oss
-            )
-            if not covered:
-                hits.append((a, c))
-                break
-    return [c for _, c in sorted(hits)]
+    return sorted(
+        (a, b, c)
+        for c, ss in spans.items()
+        for a, b in ss
+        if not any(
+            len(o) > len(c) and oa <= a and b <= ob for o, oss in spans.items() for oa, ob in oss
+        )
+    )
+
+
+def _mentioned(instruction: str, columns: list[str]) -> list[str]:
+    """指令里**按词**提到的列名，按（第一处未被更长列名覆盖的）出现位置排序、不重复。"""
+    return list(dict.fromkeys(c for _a, _b, c in _mention_spans(instruction, columns)))
+
+
+#: 以下几条都在空白折成一格之后的话上匹配（`_x_from_phrase`），所以写 ` ?` 而不是 `\s*`：没有回溯空间
+#: 「横轴是 X」的说法：关键词后面**紧跟着**列名才算（中间只许空白 / 引号 / the）。先试这一组，再试 vs 一类（`drugA vs ctrl over time_h` 的横轴是 time_h）
+_X_BEFORE = (
+    r"随着?",
+    r"横(?:轴|坐标) ?(?:是|为|用|取|[:：])",
+    r"\bas a function of\b",
+    r"\bover\b",
+    r"\bacross\b",
+)
+_X_BEFORE_WEAK = (r"\b(?:vs\b\.?|versus\b|against\b)",)
+#: 列名写在前面的说法：「以 X 为横轴」「X 作横坐标」
+_X_AFTER = r" ?[\"'“”‘’「」`]? ?(?:作为|当作|为|作|做|当) ?横(?:轴|坐标)"
+_X_GAP = r" ?(?:the )?[\"'“”‘’「」`]? ?"
+#: `averaged over rep1` 说的是对谁求平均，不是横轴
+_AVERAGED = re.compile(r"(?:\b(?:mean|means|average|averaged|averages|averaging)|平均) ?$", re.I)
+#: 紧跟着又是一个列名（`across rep1, rep2 and rep3`）：在列举几列，不是在说横轴
+_LIST_SEP = re.compile(r" ?(?:,|，|、|/|&|和|与|及|\band\b) ?(?:and |和)?", re.I)
 
 
 def _x_from_phrase(instruction: str, columns: list[str]) -> str | None:
-    """「随 X 的变化」「随 X 变化」「vs X」「versus X」「against X」里的 X。"""
-    for pat in (r"随\s*(.+?)\s*(?:的)?变化", r"\b(?:vs\.?|versus|against)\s+(\S+)"):
-        m = re.search(pat, instruction)
-        if m:
-            found = _mentioned(m.group(1), columns)
-            if found:
-                return found[0]
+    """话里明说当横轴的那一列（只认逐字存在的列名，列名里可以有空格 / 括号）：「随 X 变化」「以 X 为横轴」「横轴是 X」「over / across / as a function of X」
+    「vs / versus / against X」。说不准（`over` / `across` 后面是一串列名、`averaged over X`）= None。`by X` 不认：多半是分组（`colored by`）。"""
+    # 连着的空白先折成一格（列名里的同样折）：免得一长串空白让说法正则反复回溯
+    squeezed = {re.sub(r"\s+", " ", c): c for c in columns}
+    found = _x_phrase_hit(re.sub(r"\s+", " ", instruction), list(squeezed))
+    return squeezed.get(found) if found is not None else None
+
+
+def _x_phrase_hit(instruction: str, columns: list[str]) -> str | None:
+    """`_x_from_phrase` 的匹配部分（`instruction` 里没有连着的空白）。"""
+    spans = _mention_spans(instruction, columns)
+    for _a, b, c in spans:
+        if re.match(_X_AFTER, instruction[b:]):
+            return c
+    starts = {a: (b, c) for a, b, c in spans}
+    for pat in (*_X_BEFORE, *_X_BEFORE_WEAK):
+        for m in re.finditer(pat + _X_GAP, instruction, re.I):
+            hit = starts.get(m.end())
+            if hit is None:
+                continue
+            if pat in (r"\bover\b", r"\bacross\b"):
+                sep = _LIST_SEP.match(instruction, hit[0])
+                if _AVERAGED.search(instruction[: m.start()]) or (sep and sep.end() in starts):
+                    continue
+            return hit[1]
+    # 关键词与列名之间隔着别的字（`随实验时间 time_h 的变化`、`vs log(conc)`）
+    _head, sep, tail = instruction.partition("随")
+    loose = [tail[: tail.find("变化")]] if sep and "变化" in tail else []
+    loose += [m.group(1) for m in re.finditer(r"\b(?:vs\.?|versus|against) (\S+)", instruction)][:1]
+    for text in loose:
+        found = _mentioned(text, columns)
+        if found:
+            return found[0]
     return None
 
 
