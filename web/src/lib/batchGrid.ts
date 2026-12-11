@@ -1,5 +1,4 @@
 import type { PageSetup } from '@/types/document'
-import { PLACE_GAP } from './panelPlacement'
 
 /**
  * 「全部添加到画布」一次放 N 张图的格子（体验报告 v3.1 第 1 条，本批专用；单张加图与「一键排版」不走这里）。
@@ -11,12 +10,15 @@ import { PLACE_GAP } from './panelPlacement'
 export type Cell = { x: number; y: number; w: number; h: number }
 
 /** 页边：页面自己没设（0）时也留这么多，图不贴着纸边 */
-export const BATCH_MIN_INSET = 4
+export const BATCH_MIN_INSET = 6
+
+/** 格与格之间的空隙（mm）：比常规摆放的 3 mm 松一些，图缩小之后行与行不显得贴 */
+export const BATCH_GAP = 5
 
 /** 选行列时假定的图宽高比（科研图常见的 4:3）：只用来比较「哪种行列让格子里的图更大」 */
 const TYPICAL_ASPECT = 4 / 3
 
-export function batchGridCells(page: Pick<PageSetup, 'w' | 'h' | 'margin'>, n: number, gap = PLACE_GAP): Cell[] {
+export function batchGridCells(page: Pick<PageSetup, 'w' | 'h' | 'margin'>, n: number, gap = BATCH_GAP): Cell[] {
   if (n <= 0) return []
   const inset = Math.max(page.margin && page.margin > 0 ? page.margin : 0, BATCH_MIN_INSET)
   const aw = Math.max(page.w - 2 * inset, 1)
