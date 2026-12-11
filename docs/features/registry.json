@@ -487,6 +487,14 @@
         {
           "spec": "first-open-welcome.spec.ts",
           "title": "只有 1 张图的文件夹：主按钮是「打开」，点它直接进单图编辑（不先放进画布）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：出错的脚本改好后从卡片重新运行，图回到原画布的原格（不新建画布、不进图内编辑、不选中），九张两两不相交"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：要先选运行目录的脚本，处理完后图回到它自己的格（不真装依赖）"
         }
       ]
     },
