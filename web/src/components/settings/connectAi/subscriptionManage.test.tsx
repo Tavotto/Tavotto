@@ -137,6 +137,7 @@ describe('更换账号', () => {
     await answer(true)
     expect(sent().map((c) => c.url)).toEqual(['/api/ai/agents/claude/login'])
     expect(q('[data-connect-login="waiting"]')).toBeTruthy()
+    expect(q('[data-connect-state="ready"]')).toBeNull() // 等待时只有一个状态
     expect(connected).toEqual([])
   })
 })

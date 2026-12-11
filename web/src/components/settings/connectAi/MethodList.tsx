@@ -208,7 +208,7 @@ function LoginMethodRow({ vendor, method: m, connections, onConnected, picked: o
       <div className="flex flex-col">
         <div className="flex items-center gap-3">
           <div {...dataAttrs} className={CARD_CLASS}>
-            {body(connPill(conn, ready))}
+            {body(manage.switching ? null : connPill(conn, ready))}
           </div>
           {manage.actions}
         </div>

@@ -2174,7 +2174,8 @@
       "changeAccount": "更换账号",
       "changeAccountTitle": "更换 {{name}} 账号？",
       "changeAccountBody": "将打开浏览器重新登录，本机 {{product}} 的账号也会一并更换。",
-      "disconnectSubscriptionBody": "断开后将不再使用这份订阅，本机 {{product}} 的登录不受影响。",
+      "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
+      "disconnectSubscriptionBody": "断开后将不再使用该订阅，本机 {{product}} 的登录不受影响。",
       "advanced": "高级",
       "loading": "正在读取…",
       "err": {

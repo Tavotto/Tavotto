@@ -3786,7 +3786,8 @@ export default interface Resources {
         "defaultModel": "默认型号",
         "disconnect": "断开",
         "disconnectBody": "本机保存的 Key 会被删除。",
-        "disconnectSubscriptionBody": "断开后将不再使用这份订阅，本机 {{product}} 的登录不受影响。",
+        "disconnectSubscriptionBody": "断开后将不再使用该订阅，本机 {{product}} 的登录不受影响。",
+        "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
         "disconnectTitle": "断开 {{name}}？",
         "err": {
           "network": "连不上服务商。",

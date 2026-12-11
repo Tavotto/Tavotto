@@ -183,9 +183,11 @@ export function VendorRow({
   } else if (ready) {
     action = (
       <>
-        <StatusPill tone="ok" dot data-connect-state="ready">
-          {cx('connected')}
-        </StatusPill>
+        {!subscription.switching && (
+          <StatusPill tone="ok" dot data-connect-state="ready">
+            {cx('connected')}
+          </StatusPill>
+        )}
         {method.kind === 'login' && subscription.actions}
       </>
     )

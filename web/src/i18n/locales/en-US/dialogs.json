@@ -2206,6 +2206,7 @@
       "changeAccount": "Switch account",
       "changeAccountTitle": "Switch {{name}} account?",
       "changeAccountBody": "Your browser will open so you can sign in again. {{product}} on this computer will switch to the new account too.",
+      "disconnectSubscriptionTitle": "Disconnect your {{name}} subscription?",
       "disconnectSubscriptionBody": "This subscription will no longer be used here. {{product}} stays signed in on this computer.",
       "advanced": "Advanced",
       "loading": "Loading…",

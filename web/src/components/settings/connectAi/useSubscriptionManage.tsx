@@ -24,7 +24,7 @@ export function useSubscriptionManage(
   vendor: AiVendor,
   method: AiVendorMethod,
   connection: AiConnection | undefined,
-): { actions: ReactNode; hint: ReactNode } {
+): { actions: ReactNode; hint: ReactNode; switching: boolean } {
   const agentId = loginAgentOf(vendor, method) as AiAgentId
   const product = useAiStore((s) => s.caps?.agents.find((a) => a.id === agentId)?.display_name) ?? agentId
   const [error, setError] = useState<string | null>(null)
@@ -43,7 +43,7 @@ export function useSubscriptionManage(
   }
   const disconnect = async () => {
     const ok = await askConfirm({
-      title: msg('settings.connectAi.disconnectTitle', { name }, 'dialogs'),
+      title: msg('settings.connectAi.disconnectSubscriptionTitle', { name }, 'dialogs'),
       body: msg('settings.connectAi.disconnectSubscriptionBody', { product }, 'dialogs'),
       confirmLabel: msg('settings.connectAi.disconnect', undefined, 'dialogs'),
       danger: true,
@@ -62,6 +62,8 @@ export function useSubscriptionManage(
   }
 
   return {
+    /** 正在换账号：行里只留「等待登录…」这一个状态，「已连接」先收起 */
+    switching: !flow.idle,
     actions: (
       <span className="flex shrink-0 items-center">
         {flow.idle ? (
