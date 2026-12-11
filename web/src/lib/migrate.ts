@@ -7,7 +7,7 @@ import type {
   TextObject,
 } from '@/types/document'
 import { isRasterKind, sanitizeRasterKinds } from '@/lib/rasterKind'
-import { SCHEMA_CURRENT, SCHEMA_PROJECT, emptyDocument, migrateToProject } from '@/types/document'
+import { SCHEMA_CURRENT, SCHEMA_PROJECT, emptyDocument, futureSchemaOf, migrateToProject, unknownDocKeys } from '@/types/document'
 
 type Unknown = Record<string, unknown>
 
@@ -65,14 +65,10 @@ function migrateObject(raw: Unknown): CanvasObject | null {
 }
 
 /**
- * 这份载荷是不是来自更新的 Tavotto：`schema` 是数字且大于本构建的 `SCHEMA_CURRENT` 时返回它，
- * 否则 null。与恢复列表 / 自动保存的判据同一条（`recoveryCandidates`、`documentStore`）。
+ * 这份载荷是不是来自更新的 Tavotto：`schema` 比本构建新，或 `requires` 本构建满足不了时返回它的 schema 号，
+ * 否则 null。与恢复列表 / 自动保存的判据同一条（`types/document.futureSchemaOf`）。
  */
-export function tooNewSchema(payload: unknown): number | null {
-  if (!payload || typeof payload !== 'object') return null
-  const schema = (payload as { schema?: unknown }).schema
-  return typeof schema === 'number' && Number.isFinite(schema) && schema > SCHEMA_CURRENT ? schema : null
-}
+export const tooNewSchema = futureSchemaOf
 
 /**
  * 把 /api/layouts 返回的任意载荷规范化成当前文档模型。
@@ -84,6 +80,8 @@ export function normalizeLayout(
   name: string,
 ): FigureDocument | ProjectDocument {
   const schema = payload && typeof payload === 'object' ? (payload as { schema?: unknown }).schema : undefined
+  // 必需功能满足不了与 schema 过新同一出口：先于下面把 3 / 4 直接交给 migrateToProject（那里只会回 null → 当成坏文件）
+  if (tooNewSchema(payload) !== null) throw new Error('schema_too_new')
   if (schema === SCHEMA_PROJECT || schema === SCHEMA_CURRENT) {
     const pd = migrateToProject(payload)
     if (pd) return pd
@@ -121,7 +119,8 @@ export function normalizeLayout(
           : {}),
       }
     }
-    return doc
+    // 不认识的键原样带过来（先铺未知键、已知字段压在后面）
+    return { ...unknownDocKeys(raw), ...doc }
   }
 
   const objs = Array.isArray(raw.objs) ? raw.objs : []
