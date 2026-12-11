@@ -273,6 +273,7 @@ describe('内置 AI 也是列表里的一行', () => {
     const hosted = { id: 'tavotto-agent', label: 'Agent', logo: 'tavotto-agent', vendor: 'tavotto-agent', kind: 'hosted' as const, model: '' }
     const c = choice({ connection: 'tavotto-agent', options: [hosted, opt('a')] })
     await mount(c)
+    expect(icon()!.querySelector('[data-brand-logo="tavotto"]')).not.toBeNull() // 在用它：按钮是产品标志，不是 ✦
     await openMenu()
     const rows = qa('[data-data-ai-option]').map((e) => e.getAttribute('data-data-ai-option'))
     expect(rows).toEqual(['auto', 'conn:tavotto-agent', 'conn:a', 'off'])
