@@ -1,4 +1,4 @@
-"""高级功能运行结果的匿名统计 `pro_feature_result`（CONSENT_VERSION 6 的追加项）。
+"""高级功能运行结果的匿名统计 `pro_feature_result`（CONSENT_VERSION 7）。
 
 判据的主语：
 * **词表**——对着源码：`QuickLayoutError` / `SubmissionCheckError` 的稳定码（含非字面量的两处）、路由自己回的码、引擎的 `metric` 字面量；

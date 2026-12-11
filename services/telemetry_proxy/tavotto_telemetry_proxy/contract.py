@@ -636,7 +636,7 @@ _DF_CANDIDATES_MAX = 50
 _DF_RANK_MAX = 50
 _DF_ROUNDS_MAX = 20
 
-# ---- pro_feature_result（客户端 CONSENT_VERSION 6 的追加项）的闭集词表：与 `engine/protelemetry.py` 逐条对拍
+# ---- pro_feature_result（客户端 CONSENT_VERSION 7）的闭集词表：与 `engine/protelemetry.py` 逐条对拍
 # （`tests/test_telemetry_proxy.py::test_client_and_proxy_contracts_match`）。全是闭集枚举、布尔与有界整数，白名单仍没有 dict / list。
 _PRO_FEATURES = (
     "quick_layout_multi",

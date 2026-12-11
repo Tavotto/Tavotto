@@ -2502,7 +2502,7 @@
     "neverScripts": "scripts and source code",
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
-    "reconsentDelta": "Two new items since you last agreed: data-to-figure results (file type and size bands, the kind of figure, whether it was drawn, and a reason code), and results of paid features (which one was used, whether it finished, a reason code, the number of figures and a duration range); never file names, column names, figure text or data values.",
+    "reconsentDelta": "Three new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, and results of paid features. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",

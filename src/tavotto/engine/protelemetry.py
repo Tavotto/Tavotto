@@ -1,4 +1,4 @@
-"""高级功能运行结果的一条匿名统计 `pro_feature_result`（CONSENT_VERSION 6）：词表、属性与路由装饰器。
+"""高级功能运行结果的一条匿名统计 `pro_feature_result`（CONSENT_VERSION 7）：词表、属性与路由装饰器。
 
 出处只有一个：`/api/pro/` 下「算方案」那几条路由的**视图边界**（`recorded` 装饰器）——一次运行走到终点（成功，或带稳定码失败）发一条。
 装饰器只读响应里的 `ok` 与 `code` 两个字段，不碰 `error` / `refs` / 方案内容；不在 return 语句上逐个埋点，

@@ -92,7 +92,7 @@ order: 270
   闭集外一律 `other`。**与诊断包那份内存记录（`datafigfeedback`，开关 `ai.data_figure.feedback` 缺省关）互相独立**：事件只受遥测同意与
   `TAVOTTO_NO_TELEMETRY` 管，C 的「每表第一次」用 `datafigsettle` 自己的有界内存表，不读那份记录的 `nothing_counted`——开关关着事件照发、诊断包照样没有那一节。
   加稳定码要同步 `datafigtelemetry.REASONS` 与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
-- **`pro_feature_result`（并入 CONSENT_VERSION 6，不升 7）出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`engine/protelemetry.recorded` 装饰器
+- **`pro_feature_result`（CONSENT_VERSION 7，2026-12-11）出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`engine/protelemetry.recorded` 装饰器
   （`app.api_pro_quick_layout_plan` / `api_pro_submission_check_plan`），**不在各个 return 上逐个埋点**：装饰器只读响应的 `ok` 与 `code`，
   所以路由以后多出的出口自动覆盖。**不算一次运行、不记**：`not_licensed`（路由门与引擎抛的都一样）、被 4xx 拒绝的请求、`HTTPException`；未捕获异常记
   `failed` / `other` 后原样再抛。路由里只有两处一行补记（`note`：实际排几张图 / 走哪条路；`note_error`：只供闭表读 `not_converged` 的指标清单）。
@@ -105,8 +105,8 @@ order: 270
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史
   标签的 key**（开发者写死的稳定标识）经闭表映射，查不到落 `other`——
   标签**文案**绝不能用，它被翻译过、还插值了用户的文件名与属性名。
-- **CONSENT_VERSION 现在是 6**（2026-12-04，ADR 0231 三期：新事件 `data_figure_result`；之后又并入新事件 `pro_feature_result`——6 尚未对公众发布，公开发行的最后一版 v0.21.3 是 4，所以不升 7；`reconsentDelta` 写这两项新增）。
-  版本史：5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
+- **CONSENT_VERSION 现在是 7**（2026-12-11：新事件 `pro_feature_result`，7 里只有这一项；`reconsentDelta` 按公开用户实际的起点 4 写三项新增：AI 修复记录（5）、数据出图结果（6）、高级功能结果（7））。
+  版本史：6 = `data_figure_result`（ADR 0231 三期，2026-12-04）；5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
   （2026-11-04，ADR 0155 §11，两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记）。以 `telemetry.py` 的版本史注释为准。
   以下是 3 的来历：
   **CONSENT_VERSION 3**（2026-10-16，ADR 0134：导出终态事件 `export_result` + MCP 工具调用 `mcp_tool_call`
