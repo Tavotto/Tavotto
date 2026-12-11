@@ -2087,7 +2087,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
     cols = entry.summary.per_column
     if recipe.stack:  # 把列当分组：被转的列在原表里，作图用的列在转换后的长表里（`stack_view`）
         if (
-            recipe.family not in ("comparison", "distribution")
+            (recipe.family not in ("comparison", "distribution") and recipe.stack_x is None)
             or recipe.cells
             or recipe.numcat
             or recipe.unit is not None
@@ -2096,7 +2096,9 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             or any(c not in cols for c in recipe.stack)
         ):
             raise TemplateError("template_option_unsupported", "stack")
-        cols = recipe_mod.stack_view(entry.summary, recipe.stack).per_column
+        cols = recipe_mod.stack_view(
+            entry.summary, recipe.stack, recipe.stack_x, recipe.stack_labels
+        ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
     if recipe.keep_levels and (
@@ -2393,7 +2395,8 @@ def _read_lines(recipe, reader: str) -> list[str]:
     if recipe.keep_levels:  # 只画分组列的几个水平（ADR 0178 修订 2026-12-03）：别的水平的行不画，没画的行数在响应里如实报（`group_not_selected`）
         out.append("    rows = apply_group_keep(header, rows, KEEP_COLUMN, KEEP)")
     if recipe.stack:  # 把列当分组：宽表转长表（只剩 值 / 类别 两列），之后与别的长表一样画
-        out.append("    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES)")
+        more = ", STACK_X, STACK_LABELS" if recipe.stack_labels else ""
+        out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
 
@@ -2439,6 +2442,9 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
     ):  # 把这几列当分组：被转成长表的列（顺序 = 类别顺序）与转换后「值 / 类别」两列的名字
         cells.append(f"STACK = {list(recipe.stack)!r}")
         cells.append(f"STACK_NAMES = {list(recipe_mod.stack_names(recipe.stack))!r}")
+        if recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
+            cells.append(f"STACK_X = {recipe.stack_x!r}")
+            cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
     return [
         f'"""由 Tavotto 根据数据生成的图（data_to_figure v2：{title}）。之后就是一份普通的绘图脚本，可以随意修改。\n\n'
         f'读表、汇总、布局的函数在同目录的 {name}.py 里（Tavotto 生成，别改它；它不含数据）。"""',

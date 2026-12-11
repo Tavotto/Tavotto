@@ -60,6 +60,8 @@ export interface ColumnRoles {
   /** 平面分布图：真 = 右栏多一行「颜色」（`color` 是那一列、`options.color` 是可选的数值列）；不是场图 = 没有 */
   field?: boolean
   color?: string | null
+  /** 几列按重复测量合并画（后端 `replicates`）：每个条件的名字与列；没有 = null */
+  replicates?: { label: string; columns: string[] }[] | null
   /** 横轴按倍数取值时趋势图用的刻度（后端 `x_scale`）；别的表 = null */
   xScale?: 'log' | 'linear' | null
   /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
@@ -83,6 +85,7 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     group: r.group ?? null,
     xBasis: typeof r.x_basis === 'string' ? r.x_basis : null,
     ...(r.field === true ? { field: true, color: typeof r.color === 'string' ? r.color : null } : {}),
+    replicates: r.replicates ? r.replicates.groups.map(([label, columns]) => ({ label, columns })) : null,
     xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
     yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },

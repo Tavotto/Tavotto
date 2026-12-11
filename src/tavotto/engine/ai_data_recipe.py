@@ -770,6 +770,10 @@ class FigureRecipe:
     #: 一列类别（第二个，取值 = 原来的列名原文、顺序 = `stack` 里的顺序）；`y` 是那个值列、类别列做 `x`（比较类）或 `group`（分布类）。这一条事实贯穿
     #: 校验（`validate_recipe` 按转换后的长表看）→ 脚本（读表后 `apply_stack`）→ 落盘再校验 → 指纹核对。空 = 与从前逐字相同；规则永远不写它。
     stack: tuple[str, ...] = ()
+    #: `stack` 的几列是**重复测量**（`replicate_columns`：`Control_1..3`）：与 `stack` 等长，每列属于哪个条件（类别列的取值；只有一个条件时没有类别列）。
+    #: 空 = 上面那种「每列自成一组」。`stack_x`：转成长表时一起带过去的横轴列（没有 = 比较 / 分布类）。只有规则自己写，脚本里是 `STACK_LABELS` / `STACK_X` 字面量。
+    stack_labels: tuple[str, ...] = ()
+    stack_x: str | None = None
     #: 「误差线取自表里这一列」：被点名的现成误差列（数值列，名字在说「我是误差量」或用户点了它；每个位置只有一行，已汇总的表）。这一条事实贯穿
     #: 校验（`validate_recipe`：列要存在、是数值列、不是别的角色、画的行里非负、每个位置一行）→ 脚本（读表后按同一份行过滤取值，`ax.errorbar(..., yerr=列的值)`）→
     #: 来源注释。空 = 与从前逐字相同；规则只在 `paired_error` 配上了一列、且表是「每个位置一行」时才写它，模型 / 用户点名不写。
@@ -898,6 +902,8 @@ class FigureRecipe:
             **({"cells": [c.to_dict() for c in self.cells]} if self.cells else {}),
             **({"numcat": list(self.numcat)} if self.numcat else {}),
             **({"stack": list(self.stack)} if self.stack else {}),
+            **({"stack_labels": list(self.stack_labels)} if self.stack_labels else {}),
+            **({"stack_x": self.stack_x} if self.stack_x is not None else {}),
             **({"err": _listed(self.err)} if self.err is not None else {}),
             **({"err_kind": _listed(self.err_kind)} if self.err_kind is not None else {}),
             **({"keep_column": self.keep_column} if self.keep_column is not None else {}),
@@ -1125,26 +1131,212 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
     return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
-def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
+#: 列名末尾的重复序号：`Control_1`、`Control-1`、`Control 1`、`Control.1`、`Control (1)`、`Control#1`、`Control rep1`、`Control_R1`、`rep1`、`重复1`。
+#: 序号前要么有分隔符 / 重复词，要么整个名字就是重复词；`PM10`、`T4`、`s1` 这类连写的不算
+_REP_WORDS = r"(?:rep(?:licate)?|trial|repeat|重复|平行|复孔)"
+_REP_SUFFIX = re.compile(
+    rf"^(?P<name>.*?)(?:(?:^|[\s_\-.]){_REP_WORDS}[\s_\-.#]?|[\s_\-.]R|^R|[\s_\-.#]|[\s_]?\()(?P<n>\d{{1,2}})\)?$",
+    re.I,
+)
+#: 一个条件内各列中位数之比的上限；条件里至少几列
+REPLICATE_MAX_RATIO = 5.0
+REPLICATE_MAX_COLUMNS = 48
+
+
+def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, str], ...]] | None:
+    """宽表里「条件 × 重复」的几列（ADR 0178 修订 2026-12-11，维护者准许看列名）→ `(横轴列 | None, ((列名, 条件名), …))`；认不准 = None。**全部满足才认**：
+    ① 带行数据的小表，首列是数值 / 日期横轴时它不算在内，其余列**全都**是纯数值列、都有重复序号——混着别的列就不猜；
+    ② 去掉序号后同名的是一个条件，每个条件至少 2 列，序号从 1 起连续（另有 `Control`、`Control.1`、`Control.2`：pandas 给重名列改的名字）；
+       只有一个条件时，名字得明说是重复（`rep1..3`、`Control_rep1..3`）——`sample_1..5` 更可能是五个样品，不合并；`x1, y1, x2, y2` 是成对的坐标，也不合并；
+    ③ 各条件的列连着排、单位相同（都没写也行）；④ 一个条件内各列中位数相近（之比 ≤ `REPLICATE_MAX_RATIO`；有正有负时各中位数都落在别的列的取值范围里）。"""
+    if s.large is not None or not s.rows or s.layout == "matrix" or s.groups or s.id_like:
+        return None
+    cols = list(s.columns)
+    x = cols[0] if s.per_column[cols[0]].kind in ("numeric", "date") else None
+    if x is not None and _REP_SUFFIX.match(x):
+        x = None
+    rest = [c for c in cols if c != x]
+    if x in (STACK_VALUE, STACK_CAT) or not 2 <= len(rest) <= REPLICATE_MAX_COLUMNS:
+        return None
+    if any(
+        s.per_column[c].kind != "numeric" or s.per_column[c].numeric < STACK_MIN_N for c in rest
+    ):
+        return None
+    found: dict[str, list[tuple[int, str]]] = {}
+    explicit = True
+    for c in rest:
+        m = _REP_SUFFIX.match(c)
+        if m is None or (m.group("name") + ".0" == c):
+            name, n = c, 0  # 可能是 `Control`（它的重复是 `Control.1`）
+        else:
+            name, n = m.group("name").strip(" _-.#("), int(m.group("n"))
+            explicit &= (
+                re.search(rf"{_REP_WORDS}[\s_\-.#]?\d+\)?$|(?:^|[\s_\-.])R\d+$", c, re.I)
+                is not None
+            )
+        found.setdefault(name, []).append((n, c))
+    for name, members in found.items():
+        ns = [n for n, _c in members]
+        dotted = ns[0] == 0 and all(c == f"{name}.{n}" for n, c in members[1:])
+        if len(ns) < 2 or ns != list(range(0 if dotted else 1, len(ns) + (0 if dotted else 1))):
+            return None
+        explicit |= dotted and len(found) == 1
+    if len(found) > MAX_GROUP_LEVELS or (len(found) == 1 and not explicit):
+        return None
+    if len(found) > 1 and ("" in found or {k.lower() for k in found} <= {"x", "y", "z"}):
+        return None
+    if [c for members in found.values() for _n, c in members] != rest:
+        return None  # 交错着排（`strain_1, stress_1, strain_2, stress_2`）：更像成对的坐标
+    # 单位看去掉序号之后的名字（`stress_MPa_1` 的单位写在序号前面）；有的条件有单位、有的没有 = 说的不是同一个量
+    units = {
+        _unit_of(c, s) or _unit_of(name) for name, members in found.items() for _n, c in members
+    }
+    if len(units) > 1:
+        return None
+    v = _Values(s)
+    for members in found.values():
+        ranges = []
+        for _n, c in members:
+            ys = sorted(y for y in v.nums(c) if y is not None)
+            ranges.append((ys[len(ys) // 2], ys[0], ys[-1]))
+        meds = [abs(m) for m, _lo, _hi in ranges]
+        same_sign = all(m > 0 for m, *_ in ranges) or all(m < 0 for m, *_ in ranges)
+        if same_sign and max(meds) / min(meds) <= REPLICATE_MAX_RATIO:
+            continue
+        if not all(lo <= m <= hi for m, *_ in ranges for _m, lo, hi in ranges):
+            return None
+    return x, tuple(
+        (c, name or STACK_VALUE) for name, members in found.items() for _n, c in members
+    )
+
+
+def replicate_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[str | None, tuple[tuple[str, str], ...]] | None:
+    """此刻该不该按重复测量画：`replicate_columns` 认得出、用户没点「分别绘制各列」（`picks.replicates == "off"`）、也没点名别的列角色。
+    话里点名了列（`_hint_picks`）时，点名的得恰好是其中几个条件的全部列——只画这几个条件；点名了一个条件里的一部分 = 他要的就是那几列。"""
+    if values is None or picks.get("replicates") == "off":
+        return None
+    found = replicate_columns(values)
+    if found is None:
+        return None
+    x, members = found
+    if any(picks.get(k) not in (None, "unsure") for k in ("y", "group", "unit")):
+        return None
+    if picks.get("x") not in (None, "unsure", x):
+        return None
+    said = _hint_picks(values, hint, {})
+    if said.get("x") not in (None, x):
+        return None
+    if "y" not in said:
+        return found
+    named = set(adf._mentioned(hint or "", values.columns)) - {x}
+    keep = {label for c, label in members if c in named}
+    kept = tuple((c, label) for c, label in members if label in keep)
+    return (x, kept) if {c for c, _l in kept} == named else None
+
+
+def _replicate_candidates(
+    profile: adf.FolderProfile, entry: adf.TableEntry, found, confirmed, values, picks: dict
+) -> Candidates | None:
+    """按重复测量画：先把表转成长表，用**同一个** `default_candidates` 出备选（折线带 / 均值 ± SD / 分布都是现成的），再把「从哪几列转来」写回每个配方、对着原表重新校验。
+    没有一个画得了 = None（调用方照原样逐列画）。"""
+    x, members = found
+    cols, labels = tuple(c for c, _l in members), tuple(label for _c, label in members)
+    long_values = stack_view(values, cols, x, labels)
+    vname, cname = stack_names(cols)
+    split = cname in long_values.columns
+    long_entry = replace(
+        entry, summary=replace(long_values, rows=[], row_count=len(long_values.rows))
+    )
+    inner = default_candidates(
+        replace(profile, tables=[long_entry]),
+        table=entry.path,
+        sheet=entry.sheet,
+        confirmed=confirmed,
+        values=long_values,
+        picks={
+            **{k: v for k, v in picks.items() if k not in ("x", "y", "group", "design")},
+            "y": vname,
+            "x": x or "none",
+            "group": cname if split else "none",
+            "replicates": "off",
+        },
+    )
+    if not isinstance(inner, Candidates) or not inner.items:
+        return None
+    kept = []
+    for item in inner.items:
+        rec = replace(item.recipe, stack=cols, stack_labels=labels, stack_x=x)
+        if split and cname not in (rec.x, rec.group, rec.facet):
+            continue  # 这一种没把条件分开（不该有）：不给
+        if x is not None and rec.family in ("comparison", "distribution") and not split:
+            continue  # 只有一个条件：去掉横轴之后没有东西可比
+        if not validate_recipe(profile, rec, confirmed=inner.confirmed, values=values):
+            kept.append(replace(item, recipe=rec))
+    if not kept:
+        return None
+    s = entry.summary
+    nums = [c for c in s.columns if numeric_like(s.per_column[c])]
+    return replace(
+        inner,
+        items=tuple(kept),
+        roles={
+            **(inner.roles or {}),
+            "x": x,
+            "y": list(cols),
+            "group": None,
+            "facet": None,
+            **({"x_basis": "wide_first"} if x is not None else {}),
+            "options": {
+                "y": nums,
+                "group": [],
+                "x": [c for c in (x, *nums) if c is not None and c in s.columns][: len(s.columns)],
+            },
+            "replicates": {
+                "groups": [
+                    [label, [c for c, lab in members if lab == label]]
+                    for label in dict.fromkeys(labels)
+                ]
+            },
+        },
+    )
+
+
+def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=()) -> adf.DataSummary:
     """把 `cols` 当分组之后的长表摘要：两列 `[值, 类别]`（`stack_names`），类别是一个分组列（取值个数 = 列数）、值列是数值列；`s` 带行数据就同时转出行
     （`adf.apply_stack`，脚本读表后调用的同一个函数；按列逐列、类别顺序 = `cols` 顺序）。校验 / 资格判定里所有「是不是类别列」「每组 n」的判据都读这张表。
-    调用方先过 `stack_ok`。"""
+    调用方先过 `stack_ok`。`labels` 给了 = 几列是重复测量（`FigureRecipe.stack_labels`）：类别是条件名（只有一个条件时没有这一列），`x` 原样带在最前面。"""
     vname, cname = stack_names(cols)
     n = sum(s.per_column[c].numeric for c in cols)
+    cats = list(dict.fromkeys(labels or cols))
+    split = not labels or len(cats) > 1
     per = {
+        **({x: s.per_column[x]} if x is not None else {}),
         vname: adf.ColumnSummary(vname, numeric=n),
-        cname: adf.ColumnSummary(cname, text_count=n, text=list(cols)[: adf.TEXT_SAMPLES]),
+        **(
+            {cname: adf.ColumnSummary(cname, text_count=n, text=cats[: adf.TEXT_SAMPLES])}
+            if split
+            else {}
+        ),
     }
     rows: list[list[str]] = []
     if s.rows:
-        _header, rows = adf.apply_stack(s.columns, s.rows, list(cols), vname, cname)
+        _header, rows = adf.apply_stack(
+            s.columns,
+            s.rows,
+            list(cols),
+            vname,
+            cname,
+            *([x, list(labels)] if labels else []),
+        )
     return replace(
         s,
-        columns=[vname, cname],
+        columns=list(per),
         rows=rows,
         per_column=per,
         layout="long",
-        groups={cname: len(cols)},
+        groups={cname: len(cats)} if split else {},
         numcat={},
         design={},
         grid=[],
@@ -1162,8 +1354,22 @@ def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
 def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
     """`recipe.stack` 的结构校验（`s` 是原表摘要）：族、与别的事实互斥、每一列客观合格、`y` / 类别角色与转换后的长表对得上。有问题就不再往下判（长表不存在）。"""
     P: list[Problem] = []
-    if recipe.family not in ("comparison", "distribution"):
+    if recipe.family not in ("comparison", "distribution") and recipe.stack_x is None:
         P.append(Problem("roles_invalid", "stack", "family"))
+    if recipe.stack_labels and (
+        len(recipe.stack_labels) != len(recipe.stack)
+        or not all(isinstance(v, str) and v for v in recipe.stack_labels)
+    ):
+        P.append(Problem("roles_invalid", "stack_labels"))
+    if (
+        recipe.stack_x is not None
+    ):  # 横轴列得真在原表里、不是被转的列，而且真当横轴（比较 / 分布类不用它）
+        if not recipe.stack_labels or recipe.stack_x in recipe.stack:
+            P.append(Problem("roles_invalid", "stack_x"))
+        elif recipe.stack_x not in s.per_column:
+            P.append(Problem("column_not_found", "stack_x"))
+        elif recipe.family in ("trend", "relationship") and recipe.x != recipe.stack_x:
+            P.append(Problem("roles_invalid", "x", "stack"))
     if s.large is not None:  # 大表没有行数据：转换没有流式实现
         P.append(Problem("mark_not_allowed", "stack", "large"))
         return P
@@ -1188,7 +1394,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
     vname, cname = stack_names(recipe.stack)
     if recipe.y != (vname,):
         P.append(Problem("roles_invalid", "y", "stack"))
-    if cname not in (
+    if (not recipe.stack_labels or len(set(recipe.stack_labels)) > 1) and cname not in (
         recipe.x,
         recipe.group,
         recipe.facet,
@@ -1697,7 +1903,7 @@ def with_cells_applied(values: adf.DataSummary, recipe: FigureRecipe) -> adf.Dat
     `stack` 与前两者互斥（`validate_recipe` 判），转换后是只有 `[值, 类别]` 两列的长表摘要（`stack_view`）。
     `keep_levels`（只画分组列的几个水平）最后套：只留被选水平的行。"""
     if recipe.stack:
-        return stack_view(values, recipe.stack)
+        return stack_view(values, recipe.stack, recipe.stack_x, recipe.stack_labels)
     rows = values.rows
     if recipe.cells:
         rows, _notes, _stats = adf.apply_cells(
@@ -1880,7 +2086,7 @@ def validate_recipe(
         bad = _stack_problems(recipe, s)
         if bad:
             return bad
-        s = stack_view(s, recipe.stack)
+        s = stack_view(s, recipe.stack, recipe.stack_x, recipe.stack_labels)
     if recipe.numcat:
         cat_roles = {recipe.group, recipe.facet} | (
             {recipe.x} if "cat" in spec.x_types and "ord" not in spec.x_types else set()
@@ -3902,6 +4108,13 @@ def default_candidates(
     field = field_pick(s, values, picks) if not cells else None
     if field is not None:
         return _field_candidates(profile, entry, field, confirmed=confirmed, values=values)
+    if confirmed.design is None and not cells and getattr(entry, "merge", None) is None:
+        found = replicate_default(values, hint, picks)
+        as_replicates = found and _replicate_candidates(
+            profile, entry, found, confirmed, values, picks
+        )
+        if as_replicates:
+            return as_replicates
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)
