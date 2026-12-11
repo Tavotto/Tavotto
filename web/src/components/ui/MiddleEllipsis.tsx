@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ellipsize, type EllipsisKind } from '@/lib/middleEllipsis'
 import { cn } from '@/lib/utils'
 
+/** 判断「放得下」时容许的亚像素差 */
+const SUBPIXEL_SLACK = 0.5
+
 /**
  * 全产品唯一的「长文字中间省略」控件（路径与文件名都用它；算法在 `lib/middleEllipsis`）。
  *
@@ -34,15 +37,18 @@ export function MiddleEllipsis({
     const el = box.current
     if (!el) return
     const fit = () => {
-      const width = el.clientWidth
+      const client = el.clientWidth
       let ctx: CanvasRenderingContext2D | null = null
       try {
         ctx = document.createElement('canvas').getContext?.('2d') ?? null
       } catch {
         ctx = null
       }
-      if (!ctx || width <= 0) return setShown(null)
+      if (!ctx || client <= 0) return setShown(null)
       const cs = getComputedStyle(el)
+      // `clientWidth` 取整：由内容撑宽的盒子（43.03 px）会被读成 43，短名字就被误判成放不下。
+      // 用计算样式里带小数的宽度；再让半像素，容下画布量字与浏览器排版之间的微小差。
+      const width = Math.max(client, parseFloat(cs.width) || 0) + SUBPIXEL_SLACK
       ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
       const c = ctx
       setShown(ellipsize(text, kind, (s) => c.measureText(s).width, width, tail))

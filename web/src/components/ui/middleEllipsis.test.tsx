@@ -92,3 +92,29 @@ it('量不了宽度（盒宽 0）时退回完整文字 + CSS 省略，全文仍�
   expect(visible().textContent).toBe('/a/b/c/d/figures')
   expect(visible().className).toContain('text-ellipsis')
 })
+
+// 控件由内容撑宽时盒宽 = 文字宽（带小数）；clientWidth 会取整，舍掉的零点几像素不许让短名字被误省略（`pick.py` 43.03 px → 43）
+it.each([
+  ['盒宽向下取整', 'abcde', 10.08, 50, '50.4px'],
+  ['画布量字比排版略宽', 'abcde', 10.08, 50, '50.2px'],
+])('由内容撑宽时完整显示：%s', (_name, text, charWidth, client, cssWidth) => {
+  width = client
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    font: '',
+    measureText: (t: string) => ({ width: Array.from(t).length * charWidth }),
+  } as never)
+  const real = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const cs = real(el, pseudo)
+    return new Proxy(cs, { get: (t, k) => (k === 'width' ? cssWidth : Reflect.get(t, k, t)) })
+  })
+  act(() => root.render(<MiddleEllipsis text={text} />))
+  expect(visible().textContent).toBe(text)
+  expect(visible().getAttribute('aria-hidden')).toBeNull()
+})
+
+it('真的放不下（差一个像素以上）仍然省略', () => {
+  width = 99
+  act(() => root.render(<MiddleEllipsis text="abcdefghij" />))
+  expect(visible().textContent).toContain('…')
+})
