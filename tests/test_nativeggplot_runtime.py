@@ -1,0 +1,294 @@
+"""The shared R copy is evidence for source edits: it is current and intact, or it is not used (ADR 0224)."""
+
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from tavotto.engine import nativeggplot_runtime as rr, nativeggplot_source as source
+from tavotto.engine.fixtools import winappcontainer
+
+PROFILE = b"# tavotto profile\n"
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    """A small R installation with one extra library, and a cache beside it."""
+    root, library = tmp_path / "R", tmp_path / "user library"
+    files = {
+        root / "bin" / "x64" / "Rterm.exe": b"program",
+        root / "bin" / "x64" / "R.dll": b"engine",
+        root / "etc" / "Rprofile.site": b"site",
+        root / "library" / "base" / "DESCRIPTION": b"base",
+        root / "library" / "base" / "R" / "Rprofile": b"original profile",
+        library / "ggplot2" / "DESCRIPTION": b"4.0.5",
+        library / "ggplot2" / "R" / "code.rdb": b"code",
+        library / "00LOCK-other" / "partial": b"not a package",
+    }
+    for path, content in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (root / "library" / "base" / "empty").mkdir()
+    granted = []
+
+    def grant(folder):
+        assert list(folder.iterdir()) == [], "access must be inherited, not applied file by file"
+        granted.append(folder)
+
+    monkeypatch.setattr(winappcontainer, "grant_runtime", grant)
+    monkeypatch.setenv(rr.CACHE_VARIABLE, str(tmp_path / "cache"))
+    return rr.Installation(root, root / "bin" / "x64" / "Rterm.exe", (library,))
+
+
+def copies():
+    return sorted(path.name for path in rr.cache_root().iterdir())
+
+
+def test_one_copy_is_built_once_and_reused(installed, monkeypatch):
+    with rr.shared(installed, PROFILE) as first:
+        assert not first.reused and first.shared.parent == rr.cache_root()
+        assert first.executable.read_bytes() == b"program"
+        profile = first.home / "library" / "base" / "R" / "Rprofile"
+        assert profile.read_bytes() == PROFILE + b"\noriginal profile"
+        assert (first.home / "library" / "base" / "empty").is_dir()
+        (library,) = first.libraries
+        assert sorted(path.name for path in library.iterdir()) == ["ggplot2"]
+    monkeypatch.setattr(rr, "_copy", lambda *_: pytest.fail("the copy was built again"))
+    with rr.shared(installed, PROFILE) as second:
+        assert second.reused and second.shared == first.shared
+    assert copies() == [first.shared.name]
+    # The user's own installation is never changed.
+    assert (installed.root / "library/base/R/Rprofile").read_bytes() == b"original profile"
+
+
+@pytest.mark.parametrize("change", ["updated", "added", "removed", "profile"])
+def test_any_change_in_the_installation_means_a_new_copy(installed, change):
+    with rr.shared(installed, PROFILE) as before:
+        pass
+    package = installed.libraries[0] / "ggplot2"
+    profile = PROFILE
+    if change == "updated":
+        code = package / "R" / "code.rdb"
+        info = code.stat()
+        code.write_bytes(b"CODE")  # the same size
+        os.utime(code, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+    elif change == "added":
+        (package.parent / "svglite").mkdir()
+        (package.parent / "svglite" / "DESCRIPTION").write_bytes(b"2.2.2")
+    elif change == "removed":
+        (package / "R" / "code.rdb").unlink()
+    else:
+        profile = PROFILE + b"# newer\n"
+    with rr.shared(installed, profile) as after:
+        assert not after.reused and after.shared != before.shared
+    assert copies() == [after.shared.name], "one copy is kept for each R"
+
+
+@pytest.mark.parametrize("damage", ["changed", "removed", "added", "added beside", "record"])
+def test_a_damaged_copy_is_rebuilt(installed, damage):
+    with rr.shared(installed, PROFILE) as copy:
+        site = copy.home / "etc" / "Rprofile.site"
+    if damage == "changed":
+        site.write_bytes(b"other contents")
+    elif damage == "removed":
+        site.unlink()
+    elif damage == "added":
+        (copy.home / "etc" / "extra").write_bytes(b"x")
+    elif damage == "added beside":
+        (copy.shared / "extra").write_bytes(b"x")
+    else:
+        (copy.shared / "ready.json").write_bytes(b"{")
+    with rr.shared(installed, PROFILE) as rebuilt:
+        assert not rebuilt.reused
+        assert (rebuilt.home / "etc" / "Rprofile.site").read_bytes() == b"site"
+        assert not (rebuilt.home / "etc" / "extra").exists()
+        assert not (rebuilt.shared / "extra").exists()
+
+
+def test_an_interrupted_build_leaves_nothing_that_looks_ready(installed, monkeypatch):
+    real = shutil.copy2
+
+    def interrupted(source, target):
+        if source.name == "R.dll":
+            raise OSError("disk full")
+        return real(source, target)
+
+    monkeypatch.setattr(rr.shutil, "copy2", interrupted)
+    with pytest.raises(OSError, match="disk full"), rr.shared(installed, PROFILE):
+        pass
+    assert copies() == []
+    monkeypatch.setattr(rr.shutil, "copy2", real)
+    with rr.shared(installed, PROFILE) as copy:
+        assert (copy.executable.parent / "R.dll").read_bytes() == b"engine"
+
+
+def test_a_package_that_changes_during_the_copy_is_not_published(installed, monkeypatch):
+    real = rr._copy
+
+    def racing(*arguments):
+        real(*arguments)
+        (installed.libraries[0] / "ggplot2" / "new").write_bytes(b"still installing")
+
+    monkeypatch.setattr(rr, "_copy", racing)
+    with pytest.raises(winappcontainer.Unavailable), rr.shared(installed, PROFILE):
+        pass
+    assert copies() == []
+
+
+def test_concurrent_replays_build_one_copy(installed, monkeypatch):
+    builds, real, seen = [], rr._copy, []
+
+    def slow(*arguments):
+        builds.append(1)
+        time.sleep(0.1)
+        real(*arguments)
+
+    def replay():
+        with rr.shared(installed, PROFILE) as copy:
+            seen.append((copy.shared, copy.executable.is_file()))
+
+    monkeypatch.setattr(rr, "_copy", slow)
+    threads = [threading.Thread(target=replay) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert len(builds) == 1 and len(seen) == 4
+    assert len(set(seen)) == 1 and seen[0][1]
+
+
+def test_a_copy_in_use_is_kept_until_it_is_released(installed):
+    with rr.shared(installed, PROFILE) as old:
+        (installed.libraries[0] / "ggplot2" / "new").write_bytes(b"update")
+        with rr.shared(installed, PROFILE) as new:
+            assert old.executable.is_file() and new.shared != old.shared
+        assert old.executable.is_file()
+    with rr.shared(installed, PROFILE):
+        assert copies() == [new.shared.name]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows keeps the folder of an open file")
+def test_another_process_cannot_remove_a_copy_in_use(installed, monkeypatch):
+    with rr.shared(installed, PROFILE) as copy:
+        monkeypatch.setattr(rr, "_LEASES", {})  # another process has its own registry
+        assert not rr._remove(copy.shared) and copy.executable.is_file()
+
+
+def test_unused_copies_and_abandoned_work_are_removed(installed, tmp_path):
+    with rr.shared(installed, PROFILE) as copy:
+        pass
+    root, day = rr.cache_root(), 24 * 3600
+
+    def other(name, age, owner="another R"):
+        folder = root / name
+        folder.mkdir()
+        (folder / "ready.json").write_text(json.dumps({"r": owner, "files": []}))
+        moment = time.time() - age
+        os.utime(folder / "ready.json", (moment, moment))
+        os.utime(folder, (moment, moment))
+
+    other("recent", 3 * day)
+    other("unused", 31 * day)
+    other(".partial-active", 60)
+    other(".partial-old", day)
+    font = root / "fonts" / "old"
+    font.mkdir(parents=True)
+    os.utime(font, (time.time() - 31 * day,) * 2)
+    with rr.shared(installed, PROFILE):
+        pass
+    assert copies() == sorted([copy.shared.name, "recent", ".partial-active", "fonts"])
+    assert list((root / "fonts").iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="creating links needs a privilege")
+@pytest.mark.parametrize("where", ["runtime", "package"])
+def test_links_out_of_the_installation_are_refused(installed, tmp_path, where):
+    (tmp_path / "private").mkdir()
+    parent = installed.root / "etc" if where == "runtime" else installed.libraries[0] / "ggplot2"
+    (parent / "link").symlink_to(tmp_path / "private")
+    with pytest.raises(winappcontainer.Unavailable, match="redirect"):
+        with rr.shared(installed, PROFILE):
+            pass
+    with pytest.raises(winappcontainer.Unavailable, match="redirect"):
+        rr.private(installed, tmp_path / "workspace", PROFILE)
+
+
+def test_a_private_copy_stays_in_its_workspace(installed, tmp_path):
+    workspace = tmp_path / "workspace"
+    copy = rr.private(installed, workspace, PROFILE)
+    assert copy.shared is None and copy.executable.is_relative_to(workspace)
+    assert not rr.cache_root().exists()
+
+
+def test_fonts_are_added_once_and_repaired(installed, tmp_path, monkeypatch):
+    with rr.shared(installed, PROFILE) as copy:
+        source = tmp_path / "Face.ttf"
+        source.write_bytes(b"font")
+        target = rr.shared_font(source, source.stat())
+        assert target.read_bytes() == b"font" and target.name == "Face.ttf"
+        real = shutil.copyfile
+        monkeypatch.setattr(rr.shutil, "copyfile", lambda *_: pytest.fail("copied again"))
+        assert rr.shared_font(source, source.stat()) == target
+        monkeypatch.setattr(rr.shutil, "copyfile", real)
+        target.write_bytes(b"damaged")
+        assert rr.shared_font(source, source.stat()).read_bytes() == b"font"
+    with rr.shared(installed, PROFILE) as again:
+        assert again.reused and again.shared == copy.shared, "fonts do not change the R copy"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows access control")
+def test_isolated_processes_get_read_access_only(tmp_path):
+    import subprocess
+
+    folder = tmp_path / "共享 R"
+    folder.mkdir()
+    winappcontainer.grant_runtime(folder)
+    (folder / "inner").mkdir()
+    (folder / "inner" / "file.txt").write_text("x")
+    rules = subprocess.run(
+        ["icacls", str(folder / "inner" / "file.txt")], capture_output=True, check=True
+    ).stdout.decode("mbcs")
+    (rule,) = [line.strip() for line in rules.splitlines() if "S-1-15-3-" in line]
+    assert rule.endswith("(I)(RX)")
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_a_replay_falls_back_to_its_own_copy(monkeypatch, started):
+    """The edit still works. Only a copy that R cannot run from is given up for this session."""
+    failed, shares = threading.Event(), []
+    monkeypatch.setattr(source, "_SHARED_RUNTIME_FAILED", failed)
+    monkeypatch.setattr(source, "_uses_shared_runtime", lambda: not failed.is_set())
+
+    def replay(*_arguments, share, **_options):
+        shares.append(share)
+        if share:
+            raise source._SharedRuntimeFailed("test", started=started)
+        return "replayed"
+
+    monkeypatch.setattr(source, "_replay", replay)
+    target = SimpleNamespace(object_name="plot")
+    for _ in range(2):
+        assert source.replay(None, target, "plot", [], 100) == "replayed"
+    assert shares == ([True, False, False] if started else [True, False, True, False])
+
+
+def test_a_font_retry_still_happens_once_after_the_fallback(monkeypatch):
+    calls = []
+    monkeypatch.setattr(source, "_SHARED_RUNTIME_FAILED", threading.Event())
+    monkeypatch.setattr(source, "_uses_shared_runtime", lambda: True)
+
+    def replay(*_arguments, share, original_for_retry, **_options):
+        calls.append((share, original_for_retry))
+        if share:
+            raise source._SharedRuntimeFailed("test", started=False)
+        raise source._RetryWithoutFontFamily(b"original")
+
+    monkeypatch.setattr(source, "_replay", replay)
+    with pytest.raises(source._RetryWithoutFontFamily):
+        source.replay(None, SimpleNamespace(object_name="plot"), "plot", [], 100)
+    assert calls == [(True, None), (False, None), (False, b"original")]

@@ -210,6 +210,16 @@ if (nzchar(Sys.getenv("TAVOTTO_R_REPLAY_ROOT"))) {
   missing <- try(normalizePath("absent.csv", mustWork = TRUE), silent = TRUE)
   stopifnot(inherits(missing, "try-error"))
 }
+if (nzchar(Sys.getenv("TAVOTTO_R_RUNTIME_ROOT"))) {
+  description <- system.file("DESCRIPTION", package = "ggplot2")
+  for (target in c(file.path(R.home("etc"), "Rprofile.site"), description)) {
+    attempted <- try(suppressWarnings(cat("bad", file = target, append = TRUE)), silent = TRUE)
+    if (!inherits(attempted, "try-error")) stop("The shared R runtime could be changed.")
+  }
+  stopifnot(nzchar(description), !suppressWarnings(file.remove(description)),
+            !suppressWarnings(dir.create(file.path(R.home("library"), "added"))),
+            dir.create(file.path(.libPaths()[[1L]], "added")))
+}
 port <- Sys.getenv("TAVOTTO_R_REPLAY_PROBE_PORT")
 if (nzchar(port)) {
   network <- try(suppressWarnings(socketConnection("127.0.0.1", as.integer(port),
@@ -7208,6 +7218,10 @@ def _write_native_figure_style(app, script, route, asset, hot, patches, *, retai
     )
     assert status == 200 and committed["ok"], committed
     assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == list(retained)
+    if sys.platform == "win32":
+        # Falling back to a full copy keeps the edit working, so only the log can show it here.
+        log = app.log_path.read_text(encoding="utf-8")
+        assert "R 副本：复用" in log and "整份复制" not in log, log[-4000:]
     return committed
 
 

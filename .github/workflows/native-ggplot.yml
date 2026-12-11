@@ -133,6 +133,8 @@ jobs:
         env:
           NATIVE_R_SUITE: ${{ matrix.suite.id }}
           TAVOTTO_TEST_HANG_SECONDS: "900"
+          # 每条用例有自己的数据目录；R 副本放在外面，整个任务只准备一份（ADR 0224）。
+          TAVOTTO_R_RUNTIME_CACHE_DIR: ${{ runner.temp }}/ggplot-r
         run: |
           # pikepdf 10.14 起没有 Intel Mac 的 wheel：不限定就会现场编译，要靠 brew 装的 qpdf（#2738）。只用 wheel 时 Intel Mac
           # 解析到 10.13.0.post1，正是 requirements.txt 钉死、随桌面版发出去的那一版；Windows 仍取最新。
