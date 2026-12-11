@@ -725,7 +725,7 @@ def plan(
     spec_done: dict[str, list] = {}
 
     def attempt(cols: int | None, do_spec: bool):
-        """按给定列数跑到收敛 / 停滞，返回最好的一轮 `(差多少, 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
+        """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
         nonlocal intent_info, spec_changed
         labels: list[dict] = []
         best = None
@@ -795,10 +795,15 @@ def plan(
                 label_pt,
                 page_h=float(page["h"]) if canvas == "keep" else None,
             )
-            score = _badness(bad)
-            if best is None or score < best[0] - 1e-3:
+            # 先看合不合格、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉
+            rank = (bool(bad) and not _negligible(bad), _badness(bad))
+            if (
+                best is None
+                or rank[0] < best[0][0]
+                or (rank[0] == best[0][0] and rank[1] < best[0][1] - 1e-3)
+            ):
                 best = (
-                    score,
+                    rank,
                     bad,
                     labels,
                     grid,
@@ -861,7 +866,7 @@ def plan(
                 best = got
     if best is None:
         raise first_error or QuickLayoutError("invalid_plan", "no plan")
-    _score, bad, labels, grid, _state = best
+    _rank, bad, labels, grid, _state = best
     LOG.info(
         "一键排版计时 总 %.2fs：%s",
         time.perf_counter() - t_all,

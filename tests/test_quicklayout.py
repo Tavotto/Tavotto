@@ -325,6 +325,19 @@ def test_plan_stops_early_when_stalled_and_returns_the_best_round(licensed):
     assert calls["n"] <= 3 + quicklayout.STALL_ROUNDS + 1
 
 
+def test_plan_prefers_an_acceptable_round_over_a_lower_scoring_bad_one(licensed, monkeypatch):
+    """对齐差 0.04 mm 不合格但分数低，间距差 0.2 mm 合格但分数高：要留下合格的那一轮，哪怕它先来或后来。"""
+    off_axis = [{"metric": "align_left", "refs": ["f1", "f2"], "delta_mm": 0.04}]
+    small_gap = [{"metric": "gap", "refs": ["f1", "f2"], "delta_mm": -0.2}]
+    assert quicklayout._badness(off_axis) < quicklayout._badness(small_gap)
+    for order in ([off_axis, small_gap, off_axis], [small_gap, off_axis, off_axis]):
+        rounds = iter(order)
+        monkeypatch.setattr(quicklayout, "check", lambda *_a, _r=rounds, **_k: next(_r, off_axis))
+        a, _ = _shrinking("a", lambda _n, _w: 0.0)
+        b, _ = _shrinking("b", lambda _n, _w: 0.0)
+        assert _plan([a, b], columns=2)["ok"] is True
+
+
 def test_plan_refuses_without_license(monkeypatch):
     monkeypatch.setattr(engine_license, "has", lambda _f: False)
     with pytest.raises(quicklayout.QuickLayoutError) as exc:
