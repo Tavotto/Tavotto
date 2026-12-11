@@ -552,6 +552,7 @@
     "group_keep_invalid": "The selected group levels are invalid: each must be a value that occurs in that column, with 1 to 8 levels and no repeats.",
     "coord_not_allowed": "Polar axes are only for data laid out by angle.",
     "x_single_valued": "The x column holds a single value, so every point would fall on one vertical line and no scatter plot can be drawn.",
+    "field_not_planar": "A field map needs both coordinates to vary and nearly every position to appear only once. This data doesn't meet those conditions, so no map was drawn.",
     "x_not_usable": "The requested x axis was not used: ID columns and columns with a single repeated value cannot serve as the x axis.",
     "bar_before_raw_points": "When raw points can be shown, a bars-and-error-bars figure isn’t ranked first.",
     "duplicate_candidate": "This option is the same as an earlier one.",
