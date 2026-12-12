@@ -665,6 +665,10 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "scatter_identity": {
+        "title": "Scatter + y = x line",
+        "why": "Both columns measure the same quantity with equal axis scales; the farther a point is from the line, the greater the difference."
+      },
       "scatter_fit": {
         "title": "Scatter + fit line",
         "why": "Shows whether two quantities go together; the dashed line is a least-squares fit, descriptive only."

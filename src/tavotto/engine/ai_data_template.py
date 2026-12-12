@@ -644,6 +644,16 @@ def relationship_pairs(d, p, g):
     return d["pairs"].get((p, g), ([], []))
 
 
+def identity_limits(d):
+    """y = x 参考线与两根轴共用的范围：整张图里全部 x、y 的最小到最大，两头各留 4%（全部值相同时留 0.5）。"""
+    vs = [v for xs, ys in d["pairs"].values() for v in xs + ys]
+    if not vs:
+        return [0.0, 1.0]
+    lo, hi = min(vs), max(vs)
+    pad = (hi - lo) * 0.04 or 0.5
+    return [lo - pad, hi + pad]
+
+
 # ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
 def field_data(header, rows, x, y, c):
     """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
@@ -1846,6 +1856,7 @@ RUNTIME_FUNCTIONS = (
     scott_bandwidth,
     relationship_data,
     relationship_pairs,
+    identity_limits,
     field_data,
     field_key,
     field_grid,
@@ -1912,6 +1923,8 @@ LINESTYLES = (
 assert len(set(LINESTYLES)) == len(LINESTYLES) >= recipe_mod.MULTI_Y_MAX
 #: 拟合线的专用线型，不与趋势数据线共用。
 FIT_LINESTYLE = "-."
+#: y = x 参考线的颜色：中灰，退在数据点后面
+IDENTITY_COLOR = "#7F7F7F"
 assert FIT_LINESTYLE not in LINESTYLES
 SUMMARY_TEXT = {
     "mean_sd": "mean ± SD",
@@ -2490,7 +2503,7 @@ def _figsize(style: dict, panels_expr: str) -> str:
 # --------------------------------------------------------------------------- comparison
 MARKS_COMPARISON = ("points", "jitter", "box", "violin", "bar", "errorbar", "hline_summary")
 MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_summary")
-MARKS_RELATIONSHIP = ("points", "fit_line", "field_map")
+MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
@@ -3068,6 +3081,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
         "    groups, panels = d['groups'], d['panels']",
     ]
+    if any(layer.mark == "identity_line" for layer in recipe.layers):
+        L.append("    lims = identity_limits(d)")
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -3076,7 +3091,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
     ]
+    identity = any(layer.mark == "identity_line" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "identity_line":
+            continue  # 每个分面一条、不分组：在分组循环外面画
         if layer.mark == "points":
             lines = [
                 "if ys:",
@@ -3089,6 +3107,16 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
                 f"    ax.plot(*seg, color=color, linestyle={FIT_LINESTYLE!r}, linewidth={mid!r}, label=make_label({tag!r}, g, p))",
             ]
         L += ["            " + ln for ln in lines]
+    if identity:
+        L += [
+            "        ax.plot(",
+            f"            lims, lims, color={IDENTITY_COLOR!r}, linestyle={FIT_LINESTYLE!r}, linewidth={lw[0]!r}, zorder=0,",
+            "            label=make_label('identity_line', '', p),",
+            "        )",
+            "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
+            "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
+            "        ax.set_xlim(*lims)",
+        ]
     L += [
         "        ax.set_xlabel(XLABEL)",
         "        if FACET:",
@@ -3750,12 +3778,17 @@ def _expected_relationship(values, recipe, fits: list | None = None) -> list[dic
                 if layer.mark == "points":
                     if ys:
                         out.append(_entry(lab, "offsets", _interleave(xs, ys), (len(ys), 2)))
-                else:
+                elif layer.mark == "fit_line":
                     seg = fit_segment((xs, ys), logx, logy)
                     if seg:
                         out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
                         if fits is not None:
                             fits.append(_fit_record((xs, ys), logx, logy, g, p, recipe.y[0]))
+        if any(layer.mark == "identity_line" for layer in recipe.layers):
+            lims = identity_limits(d)
+            out.append(
+                _entry(make_label("identity_line", "", p), "xy", _interleave(lims, lims), (2, 2))
+            )
     return out
 
 
