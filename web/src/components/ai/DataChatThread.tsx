@@ -15,7 +15,7 @@ const REASONS = new Set(['auth', 'quota', 'network', 'budget', 'internal', 'no_o
 /** 发不出去的稳定码 → 文案键 */
 const SEND_ERRORS = new Set(['data_chat_no_connection', 'data_chat_busy', 'data_chat_rounds_exhausted', 'data_chat_input_invalid'])
 /** 引擎认识的画法码（与数据页候选标题同一张表） */
-const KNOWN_KINDS = new Set(['points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band', 'points_err', 'line_err', 'bar_err', 'ranking_dots', 'ranking_points', 'ranking_bar', 'line_units', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single', 'field_map'])
+const KNOWN_KINDS = new Set(['points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band', 'points_err', 'line_err', 'bar_err', 'ranking_dots', 'ranking_points', 'ranking_bar', 'line_units', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single', 'field_map'])
 
 const kindTitle = (code: string | null) =>
   ai(`dataFigureV2.candidate.${code && KNOWN_KINDS.has(code) ? code : 'other'}.title`)

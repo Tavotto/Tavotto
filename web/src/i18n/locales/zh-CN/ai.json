@@ -652,6 +652,14 @@
         "title": "每个对象一条线",
         "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
       },
+      "stacked_bar": {
+        "title": "堆叠柱",
+        "why": "每根柱是一个整体，各段是它的组成部分，看各部分各占多少。"
+      },
+      "grouped_bar": {
+        "title": "分组柱",
+        "why": "同一个整体的各部分并排画，便于比较各部分的大小。"
+      },
       "scatter_identity": {
         "title": "散点 + y = x 参考线",
         "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
@@ -875,6 +883,7 @@
       "colJoin": "、",
       "countJoin": "、",
       "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+      "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
       "errColumns": "误差棒取自{{columns}}列",
       "colQuote": "「{{column}}」",
       "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
