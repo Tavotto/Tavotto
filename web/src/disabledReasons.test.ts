@@ -20,7 +20,7 @@ import { scan, scanSource, type DisabledSite } from './test/disabledReasonScan'
 import ledgerJson from './disabledReasonLedger.json'
 
 /** `TODO(silent)` 条目覆盖的站点数上限：只许降不许升（补上原因就删台账条目并把这个数改小）。 */
-const SILENT_CAP = 173
+const SILENT_CAP = 172
 
 interface LedgerEntry { file: string; key: string; count: number; reason: string }
 const ledger = ledgerJson.entries as LedgerEntry[]

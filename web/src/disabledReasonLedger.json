@@ -560,14 +560,8 @@
       "reason": "TODO(silent): 置灰条件 `busy || !ready` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
-      "file": "components/datastudio/DataBatchActions.tsx",
-      "key": "Zone :: <Button disabled={count < 2}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `count < 2` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "components/datastudio/DataBatchActions.tsx",
-      "key": "Zone :: <Button disabled={done === 0}>",
+      "file": "components/datastudio/DataBatchMenu.tsx",
+      "key": "items :: <MenuButton disabled={done === 0}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `done === 0` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
