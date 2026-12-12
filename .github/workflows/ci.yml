@@ -1973,7 +1973,9 @@ jobs:
         run: mkdir -p dist/Tavotto
       - name: 摆一个空的第三方声明文件
         # `bundle.resources` 里的 `../build/THIRD_PARTY_NOTICES.txt` 同样被 tauri-build 校验存在；真文件由
-        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够
+        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够。
+        # `shell: bash`：这一格会有 Windows 腿（S9），Windows 默认 shell 是 pwsh，没有 touch
+        shell: bash
         run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - working-directory: src-tauri
         run: cargo fmt --check
