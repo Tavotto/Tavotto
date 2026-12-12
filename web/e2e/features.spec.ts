@@ -468,6 +468,7 @@ test(
     expect(o.x + o.width, '图右边不出页面').toBeLessThanOrEqual(p.x + p.width + 1)
     expect(o.y + o.height, '图下边不出页面').toBeLessThanOrEqual(p.y + p.height + 1)
     // 新图不压住页面上原有的那张（加图自动缩放：缩进空区或重排，#2808）
+    // first-ok: 上面已断言画布上恰好两张图（toHaveCount(2)），obj 是 last()，first() 就是先放的那张 Fig2_yield
     const f = (await all.first().boundingBox())!
     const ix = Math.min(o.x + o.width, f.x + f.width) - Math.max(o.x, f.x)
     const iy = Math.min(o.y + o.height, f.y + f.height) - Math.max(o.y, f.y)
