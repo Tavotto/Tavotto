@@ -166,8 +166,14 @@ def test_installer_bundles_the_generated_notices():
 
 
 def test_ci_stubs_and_gate_step_exist():
-    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert ci.count(": > build/THIRD_PARTY_NOTICES.txt") == 2, (
-        "两处 tauri-build 的空 sidecar 步骤都要摆空声明文件"
-    )
-    assert "scripts/ci/third_party_notices.py --check" in ci
+    import yaml
+
+    # 按解析后的工作流判，不按原文计数：原文里 `run: … && : > …` 是一行合法的 shell，
+    # 却让整份 ci.yml 解析失败（`: ` 被当成映射），CI 一次都没跑起来（#2814 第一版）
+    doc = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    runs = [
+        str(step.get("run", "")) for job in doc["jobs"].values() for step in job.get("steps", [])
+    ]
+    stubs = [r for r in runs if "build/THIRD_PARTY_NOTICES.txt" in r and "--check" not in r]
+    assert len(stubs) == 2, "两处 tauri-build 的空 sidecar 步骤都要摆空声明文件"
+    assert any("scripts/ci/third_party_notices.py --check" in r for r in runs)
