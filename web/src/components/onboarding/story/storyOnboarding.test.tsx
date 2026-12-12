@@ -307,6 +307,13 @@ describe('「从数据到图」关着（进引导时固定）：只有脚本路'
     await next() // → 助手
     expect(bubble('fix')).not.toBeNull()
     expect(bubble('data')).toBeNull()
+    // 氛围气泡是装饰：对读屏隐藏；强调气泡（用户点名的四件）照常读（2026-12-12）
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-story-bubbles] [data-story-bubble]')].filter(
+      (el) => !el.closest('[aria-hidden="true"]'),
+    )
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.every((el) => el.hasAttribute('data-emph'))).toBe(true)
+    expect(document.querySelectorAll('[data-story-bubble-ambient]:not([aria-hidden="true"])')).toHaveLength(0)
     await next() // → 导出
     await next() // 导出
     await report({ legendMoved: true, exported: true })

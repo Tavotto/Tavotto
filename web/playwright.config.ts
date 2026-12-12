@@ -16,7 +16,7 @@ import { defineConfig, devices } from '@playwright/test'
  * 打包产物（`TAVOTTO_EXE`，windows-exe-smoke）里没有这个入口。只在给了 `TAVOTTO_EXE` 时不列它们——不是跳过：
  * 功能登记表核的是 posix-e2e 的真跑报告（源码形态），那里照常执行（ADR 0097）。
  */
-const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts', 'layout-arrange.spec.ts', 'assistant-data-chat.spec.ts'] : []
+const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts', 'layout-arrange.spec.ts', 'assistant-data-chat.spec.ts', 'a11y-change-plan.spec.ts'] : []
 
 export default defineConfig({
   testDir: './e2e',
@@ -74,6 +74,8 @@ export default defineConfig({
         'golden-paths.spec.ts',
         'dark-draft-arrow.spec.ts',
         'a11y.spec.ts',
+        // 1.0 新界面的无障碍门禁（S16）：助手 / 数据 / Pro / 提示卡 / 引导 / 救援页；axe 与键盘走得进在 WKWebView 里要亲自量一遍
+        'a11y-1-0-surfaces.spec.ts',
         'keyboard-golden-path.spec.ts',
         'chart-document.spec.ts',
         'twin-axes-pick.spec.ts',
@@ -131,6 +133,9 @@ export default defineConfig({
         // CLI 比模型清单旧：「更新 Codex」与失败卡的文案中英两套，英文更长；定位走 data-*
         'ai-cli-update.spec.ts',
         'a11y.spec.ts',
+        // 1.0 新界面的无障碍门禁（S16）：英文文案更长，语言无关写法两种语言各走一遍
+        'a11y-1-0-surfaces.spec.ts',
+        'a11y-change-plan.spec.ts',
         // 拖页面边（渐进式画布改版 裁决 5）：标注是中英两套文案（宽 / W），定位走 data-*，两种语言各走一遍
         'page-edge-resize.spec.ts',
         // 说明条 + 不推挤（UI 2.0 PR10）：构建不一致芯片不位移、刷新失败 Notice 顺着滑出；英文文案更长，两种语言各量
