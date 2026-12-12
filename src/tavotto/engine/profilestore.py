@@ -399,9 +399,9 @@ def _coerce(entry: object, kind: str) -> dict | None:
         pid,
         kind,
         data,
-        display_name=(
-            name.strip()[:MAX_NAME_LEN] if isinstance(name, str) and name.strip() else pid
-        ),
+        # 空名是合法的「未命名」（S11：默认名由前端按界面语言给），读回来也要保持空串；
+        # 只有字段缺失 / 不是字符串（坏记录）才退回记录 id（Codex #2830）
+        display_name=(name.strip()[:MAX_NAME_LEN] if isinstance(name, str) else pid),
         built_in=False,
         version=str(entry.get("version") or ""),
         revision=revision if isinstance(revision, int) and revision > 0 else 1,
