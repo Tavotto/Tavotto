@@ -103,7 +103,7 @@ export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
 /**
  * 系统菜单转发过来的动作 id——与 `src-tauri/src/main.rs` 里 `menu-*` 的
  * MenuItem id **严格同源**（`tests/test_desktop_i18n.py` 两侧比集合）。
- * 帮助菜单的两条链接（`help-*`）由壳自己打开，不在这里。
+ * 帮助菜单的「使用文档」（`help-docs`）由壳自己打开，不在这里；「报告问题」是 `menu-contact-author`，在这里。
  */
 export const MENU_ACTIONS = [
   'menu-settings',
@@ -132,6 +132,7 @@ export const MENU_ACTIONS = [
   'menu-toggle-right',
   'menu-shortcut-help',
   'menu-diagnostics',
+  'menu-contact-author',
 ] as const
 export type MenuAction = (typeof MENU_ACTIONS)[number]
 
