@@ -616,3 +616,43 @@ describe('脚本逐柱分了颜色的柱组（ADR 0210 修订 2026-12-11）', ()
     expect(one.skipped).toHaveLength(1)
   })
 })
+
+describe('逐柱分色（2026-12-11）与主体分类（2026-12-10）两套事实同时出现', () => {
+  const pal = PALETTES.find((p) => p.id === DEFAULT_SCHEME)!
+  const S = 'axes_0.barseries_0'
+  const barChart = (): Manifest =>
+    manifestOf([
+      { ...series(S, null, 'bar_series'), palette_groups: [0, 1, 2] },
+      ...[0, 1, 2].map((k) => series(`${S}.bar_${k}`, null, 'bar')),
+    ])
+  const hueViolin = (): Manifest =>
+    manifestOf([body('axes_0.fill_0', '#3274a1'), body('axes_0.fill_1', '#e1812c'), body('axes_0.fill_2', '#3274a1'), decor('axes_0.lines_0')])
+
+  it('同一张图里柱组逐柱、主体按类，互不串槽；分开的两张图结果与单独算时一致', () => {
+    const mixed = (): Manifest => {
+      const b = barChart()
+      const v = hueViolin()
+      return { ...b, elements: [...b.elements, ...v.elements.map((e) => ({ ...e, gid: e.gid.replace('axes_0', 'axes_1') }))] } as Manifest
+    }
+    const run = (m: Manifest, p: PanelObject, covers: { gid: string; prop: string }[]) => {
+      const rec = reconcile(emptyTable(pal.id), collectSeries([p], () => m))
+      return planPalette(rec.table, pal, rec.groups, [p], () => false, () => covers, rec.unlabeled)
+    }
+    const bars = [0, 1, 2].map((k) => ({ gid: `${S}.bar_${k}`, prop: 'facecolor' }))
+    const all = [...bars, ...['axes_1.fill_0', 'axes_1.fill_1', 'axes_1.fill_2'].map((gid) => ({ gid, prop: 'facecolor' }))]
+    const plan = run(mixed(), panel('A'), all).panels[0].patches
+    const byGid = Object.fromEntries(plan.map((x) => [x.gid, x.value]))
+    // 柱：一种颜色一根；不写整条系列那一格，也没有当作主体
+    expect([0, 1, 2].map((k) => byGid[`${S}.bar_${k}`])).toHaveLength(3)
+    expect(new Set([0, 1, 2].map((k) => byGid[`${S}.bar_${k}`])).size).toBe(3)
+    expect(byGid[S]).toBeUndefined()
+    // 主体：原色相同同色，不同类不同色
+    expect(byGid['axes_1.fill_0']).toBe(byGid['axes_1.fill_2'])
+    expect(byGid['axes_1.fill_0']).not.toBe(byGid['axes_1.fill_1'])
+    // 装饰线与主体不同色时不被当系列
+    expect(byGid['axes_1.lines_0']).toBeUndefined()
+    // 单独算两张图，柱的写入与混合时一致
+    const solo = run(barChart(), panel('A'), bars).panels[0].patches
+    expect(solo.map((x) => x.value)).toEqual([0, 1, 2].map((k) => byGid[`${S}.bar_${k}`]))
+  })
+})

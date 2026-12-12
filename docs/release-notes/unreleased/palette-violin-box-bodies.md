@@ -1,0 +1,3 @@
+## Applying a palette now recolors violin and box plot bodies by category
+
+Violin bodies and box plot boxes are now recolored by the palette, one color per class, where a class is the set of bodies the script painted in the same color (for example one seaborn `hue` level). The legend swatches and the whiskers, caps and median lines of a matplotlib violin plot that share a class's original color follow it. When a plot has several classes and a legend but the legend cannot be matched to them, the bodies are left unchanged and the palette panel reports that the data series could not be determined. Split (half) violins, area charts and confidence bands keep their original colors.
