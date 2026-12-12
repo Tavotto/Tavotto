@@ -1,19 +1,21 @@
-import { useMemo, useState } from 'react'
-import { visibleFigureCards } from '@/lib/figureGroup'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { ICON_SIZE } from '@/components/ui/Icon'
+import { FileCodeCorner } from '@/components/ui/icons'
 import { CardMeta, CardPreview } from '@/components/left/assetCardParts'
+import { WelcomePickDialog } from '@/components/WelcomePickDialog'
 import { formatOf } from '@/lib/assetCardText'
 import { panelSrc, type PanelInfo } from '@/lib/api'
 import { statusLabel } from '@/lib/readinessText'
 import { formatCm } from '@/lib/units'
 import { cn } from '@/lib/utils'
+import { pendingCount, welcomeItemKey, type WelcomeItem } from '@/lib/welcomeItems'
 import { addFigureToLayout } from '@/store/workspace'
-import { useAssetStore } from '@/store/assetStore'
+import { addWelcomeItems, openWelcomeSingle } from '@/store/welcomeActions'
 
-/** 空画布上最多摆几张 */
-export const PICK_LIMIT = 4
 /** 一张卡的宽（px）：要完整放下「PDF · 7.3 × 5.8 cm」 */
 export const CARD_W = 136
 const GAP = 14
@@ -23,9 +25,9 @@ const PAD = 16
 const pk = (key: string, values?: Record<string, unknown>) =>
   translate(`stage.${key}`, { ns: 'workspace', ...(values ?? {}) })
 
-/** 一张卡的高（px，3:2 缩略图 ≈ 91 + 名字 + 元数据 + 内边距，与左栏素材卡同一套外观）与提示面板其余部分（内边距 + 标题 + 说明 + 间距）的高 */
+/** 一张卡的高（px，3:2 缩略图 ≈ 91 + 名字 + 元数据 + 内边距，与左栏素材卡同一套外观）与欢迎状态其余部分（内边距 + 标题 + 说明 + 「以及另外 N 张」+ 按钮行 + 间距，实测 144，带「以及另外」一行 176）的高 */
 const CARD_H = 144
-const CHROME_H = 120
+const CHROME_H = 176
 
 /** 纸面放得下几行（至少一行） */
 export function pickRows(paperH: number): number {
@@ -42,44 +44,103 @@ export function pickColumns(paperW: number, count: number): number {
 }
 
 /**
- * 空画布上的选图卡（2026-10-31 UI 审计 B5）：项目里有图时，起步提示直接摆出前几张图，点一下放上画布。
- * 卡片依次浮入（`motion-safe` 才有位移，减少动态效果时直接在位）；点过的卡变淡，直到提示随第一个对象出现而消失。
+ * 空画布上的欢迎状态（体验报告 v3.1 第 1 条，取代 2026-10-31 审计 B5 的「最多 4 张选图卡」）：打开文件夹后，空画布中央先呈现**这个文件夹的全部图**，
+ * 一步「全部添加到画布」。清单 = 已有的图 ∪ 尚未生成的脚本（`lib/welcomeItems`，计数与列出的项数恒等）；纸面放不下的以「以及另外 N 张」说明。
+ * 只有 1 项时主按钮是「打开」，直接进单图编辑。欢迎状态本身不触发任何运行。
+ *
+ * 点单张卡（已有的图）= 放上画布；卡片依次浮入（`motion-safe` 才有位移）；点过的卡变淡，直到欢迎状态随第一个对象出现而消失。
  *
  * 接入状态与素材卡同一条规则：可编辑是默认，不标；只有不可编辑的图在缩略图角上打状态小标签。悬停 / 聚焦在这种卡上时，
- * 卡片尺寸不变，下方那行说明换成「只能整体移动、缩放、裁剪」。素材在放上画布之前没有元素清单（manifest 要渲染之后才有），
+ * 卡片尺寸不变，说明那一行换成「只能整体移动、缩放、裁剪」。素材在放上画布之前没有元素清单（manifest 要渲染之后才有），
  * 所以这里**不画**「能改哪些元素」的框——没有真实数据就不画假框。
  */
-export function EmptyPickCards({ panels: files, paperW, paperH }: { panels: PanelInfo[]; paperW: number; paperH: number }) {
-  // 一张卡 = 一张图（ADR 0184）：同一张图的几份文件只出主文件那一张；从脚本进来只出范围里脚本的图
-  const viewScope = useAssetStore((s) => s.viewScope)
-  const panels = useMemo(() => visibleFigureCards(files, viewScope), [files, viewScope])
+export function EmptyPickCards({ items, paperW, paperH }: { items: readonly WelcomeItem[]; paperW: number; paperH: number }) {
   useTranslation('workspace')
   const [placed, setPlaced] = useState<ReadonlySet<string>>(new Set())
   const [layoutOnlyHover, setLayoutOnlyHover] = useState(false)
-  // 面板整块落在纸面内：列数按纸宽、行数按纸高，放不下的卡不摆（素材库里都在）
-  const cols = pickColumns(paperW, Math.min(panels.length, PICK_LIMIT))
-  const shown = panels.slice(0, Math.min(PICK_LIMIT, cols * pickRows(paperH)))
+  const [choosing, setChoosing] = useState(false)
+  // 面板整块落在纸面内：列数按纸宽、行数按纸高，放不下的卡不摆（以「以及另外 N 张」说明；素材库里都在）
+  const cols = pickColumns(paperW, items.length)
+  const shown = items.slice(0, cols * pickRows(paperH))
+  const rest = items.length - shown.length
+  const pending = pendingCount(items)
+  const single = items.length === 1
   return (
-    <div data-empty-pick className="grid justify-items-center gap-3.5" style={{ padding: PAD }}>
-      <h4 className="type-title">{pk('pickTitle')}</h4>
-      <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
-        {shown.map((p, i) => (
-          <PickCard
-            key={p.id}
-            panel={p}
-            index={i}
-            placed={placed.has(p.id)}
-            onHint={setLayoutOnlyHover}
-            onPlace={() => {
-              setPlaced((s) => new Set(s).add(p.id))
-              addFigureToLayout(p.id)
-            }}
-          />
-        ))}
-      </div>
+    <div data-empty-pick data-welcome-count={items.length} className="grid justify-items-center gap-3.5" style={{ padding: PAD }}>
+      <h4 className="type-title" data-welcome-title>
+        {pk('welcomeTitle', { count: items.length })}
+      </h4>
       <p className="type-caption" data-empty-pick-note>
-        {layoutOnlyHover ? pk('pickLayoutOnly') : pk('pickNote')}
+        {layoutOnlyHover
+          ? pk('pickLayoutOnly')
+          : single
+            ? pk('welcomeNoteSingle')
+            : pending > 0
+              ? pk('welcomeNote', { count: pending })
+              : pk('welcomeNoteReady')}
       </p>
+      <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
+        {shown.map((it, i) =>
+          it.kind === 'figure' ? (
+            <PickCard
+              key={welcomeItemKey(it)}
+              panel={it.panel}
+              index={i}
+              placed={placed.has(it.panel.id)}
+              onHint={setLayoutOnlyHover}
+              onPlace={() => {
+                setPlaced((s) => new Set(s).add(it.panel.id))
+                addFigureToLayout(it.panel.id)
+              }}
+            />
+          ) : (
+            <PendingCard key={welcomeItemKey(it)} script={it.script} index={i} />
+          ),
+        )}
+      </div>
+      {rest > 0 && (
+        <p className="type-caption" data-welcome-more={rest}>
+          {pk('welcomeMore', { count: rest })}
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <Button
+          variant="primary"
+          size="lg"
+          data-welcome-primary={single ? 'open' : 'add-all'}
+          onClick={() => (single ? openWelcomeSingle(items[0]) : addWelcomeItems(items))}
+        >
+          {single ? pk('welcomeOpen') : pk('welcomeAddAll')}
+        </Button>
+        {!single && (
+          <Button variant="ghost" size="lg" data-welcome-choose onClick={() => setChoosing(true)}>
+            {pk('welcomeChoose')}
+          </Button>
+        )}
+      </div>
+      {choosing && <WelcomePickDialog items={items} onClose={() => setChoosing(false)} />}
+    </div>
+  )
+}
+
+/** 尚未生成的图：脚本图标 + 脚本名 + 「待生成」；只是清单里的一项，点它不运行任何东西（要运行用「全部添加到画布」或「选择要添加的图…」） */
+function PendingCard({ script, index }: { script: string; index: number }) {
+  const name = script.split('/').pop() ?? script
+  return (
+    <div
+      data-pick-slot
+      data-welcome-pending={script}
+      className="min-w-0 shrink-0 motion-safe:animate-rise-in"
+      style={{ width: CARD_W, animationDelay: `${index * 70}ms`, animationFillMode: 'both' }}
+    >
+      <Card appearance="raised" padding="none" className="overflow-hidden">
+        <div title={script}>
+          <CardPreview empty>
+            <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
+          </CardPreview>
+          <CardMeta name={name} selected={false} parts={[pk('pendingFigure')]} used={0} />
+        </div>
+      </Card>
     </div>
   )
 }

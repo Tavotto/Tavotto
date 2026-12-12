@@ -998,9 +998,9 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
     return any(_type_ok(t, s, col, mixed_ok) for t in tokens)
 
 
-def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
-    return adf.unit_key(col)
+def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
+    """这一列的单位，供「是不是同一个单位」的判定用（`ai_data_figure.column_unit`：列名后缀优先，其次单位行——不给摘要就只看列名）；认不出 → None。"""
+    return adf.column_unit(col, s)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -1012,7 +1012,7 @@ def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
         c not in s.per_column or c in s.id_like or not numeric_like(s.per_column[c]) for c in cols
     ):
         return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def id_group_ok(s: adf.DataSummary, col: str) -> bool:
@@ -1117,7 +1117,7 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
         col = s.per_column.get(c) if isinstance(c, str) else None
         if col is None or c in s.id_like or col.kind != "numeric" or col.numeric < STACK_MIN_N:
             return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
@@ -1178,7 +1178,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         P.append(Problem("roles_invalid", "stack", "2+"))
     if P:
         return P
-    if len({u for u in (_unit_of(c) for c in recipe.stack) if u}) > 1:
+    if len({u for u in (_unit_of(c, s) for c in recipe.stack) if u}) > 1:
         return [Problem("dual_axis_unsupported", "stack")]
     vname, cname = stack_names(recipe.stack)
     if recipe.y != (vname,):
@@ -1975,7 +1975,7 @@ def validate_recipe(
     if recipe.coord == "polar" and not spec.polar:
         P.append(Problem("coord_not_allowed", "coord"))
     if len(recipe.y) > 1 and cols_ok:
-        units = {u for u in (_unit_of(c) for c in recipe.y) if u}
+        units = {u for u in (_unit_of(c, s) for c in recipe.y) if u}
         if len(units) > 1:
             P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
     if spec.key == "matrix":
@@ -3329,6 +3329,10 @@ def _y_pairs(
 
 #: 排序点图改用对数纵轴的门槛：画出来的值全是正数、最大 / 最小 ≥ 这个倍数（三个数量级）
 RANKING_LOG_RATIO = 1000.0
+#: 趋势图横轴改对数的判据（`_geometric_x`）：至少几个不同取值、最大 / 最小至少多少倍、相邻对数间距的变异系数上限
+LOG_X_MIN_LEVELS = 4
+LOG_X_MIN_RATIO = 1000.0
+LOG_X_MAX_CV = 0.3
 
 
 def _label_columns(
@@ -3345,6 +3349,35 @@ def _label_columns(
         if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
             labels.append(c)
     return labels
+
+
+def _geometric_x(
+    values: adf.DataSummary | None, roles: _Roles, cells: dict[str, CellRule] | None = None
+) -> bool:
+    """有序横轴是不是「按倍数取的」几档（0.001、0.01 … 100 µM 这样的剂量）：线性轴上小的几档会挤成一点，趋势图改对数横轴（ADR 0178 修订 2026-12-11）。
+    **只看取值、不看列名，全部满足才是**：①要有行数据的小表，横轴是数值（不是日期）；②真会画的点（横轴与任一纵轴都有数）的横坐标全部 > 0——
+    含 0 的对照组在对数轴上画不出来，整张保持线性、一个点不丢（准则 G-001）；③不同取值至少 `LOG_X_MIN_LEVELS` 个；④最大 / 最小 ≥ `LOG_X_MIN_RATIO`；
+    ⑤相邻两档的对数间距大致相同（变异系数 < `LOG_X_MAX_CV`）——随手量到的、只是跨度大的横轴不算。"""
+    if values is None or not values.rows or not roles.x_numeric or roles.x_ord is None:
+        return False
+    # 按**真会画的值**判（与 `_ranking_shape` 同理）：夹着文字的格子先套上用户定的处理规则
+    rules = [cells[c].args() for c in (roles.x_ord, *roles.ys) if c in (cells or {})]
+    if rules:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+        values = replace(values, rows=rows)
+    v = _Values(values)
+    xs = v.nums(roles.x_ord)
+    if any(
+        x is not None and x <= 0 for x in xs
+    ):  # 与 `validate_recipe` 的 `log_nonpositive` 同一口径
+        return False
+    drawn = {x for c in roles.ys for x, y in zip(xs, v.nums(c)) if x is not None and y is not None}
+    if len(drawn) < LOG_X_MIN_LEVELS or max(drawn) / min(drawn) < LOG_X_MIN_RATIO:
+        return False
+    logs = [math.log10(x) for x in sorted(drawn)]
+    gaps = [b - a for a, b in zip(logs, logs[1:])]
+    mean = sum(gaps) / len(gaps)
+    return math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps)) / mean < LOG_X_MAX_CV
 
 
 def _ranking_shape(
@@ -4085,6 +4118,18 @@ def default_candidates(
         groups.append(list(alts))
 
     cats = roles.cats
+    # 按倍数取的横轴（剂量、稀释倍数）：趋势类默认对数横轴；用户点了「改用线性刻度」（`picks.x_scale == "linear"`）就照线性画。
+    # 响应报 `x_scale` 只在判据成立时有（`log` / `linear`），界面据此写依据与切换；别的表逐字不变
+    log_x: dict = {}
+    if (
+        view_entry is entry
+        and "trend" in ok_families
+        and not x_independent
+        and _geometric_x(values, roles, cells)
+    ):
+        role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
+        if role_info["x_scale"] == "log":
+            log_x = {"scale": "log_x"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:
@@ -4116,6 +4161,7 @@ def default_candidates(
                             [("points", "none", "main"), ("line", "none", "overlay")],
                             roles.ys,
                             x=summ["x"],
+                            **log_x,
                             **({"group": summ["group"]} if summ["group"] else {}),
                             **({"facet": summ["facet"]} if summ["facet"] else {}),
                             **err_roles,
@@ -4237,6 +4283,7 @@ def default_candidates(
                             roles.ys,
                             x=x,
                             unit=unit,
+                            **log_x,
                             **gx,
                         ),
                     )
@@ -4251,6 +4298,7 @@ def default_candidates(
                         [("points", "none", "main"), ("line", "none", "overlay")],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),
@@ -4267,6 +4315,7 @@ def default_candidates(
                         ],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),

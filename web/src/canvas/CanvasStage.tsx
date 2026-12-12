@@ -1,4 +1,4 @@
-import { visibleFigureCards } from '@/lib/figureGroup'
+import { useWelcomeItems, useWelcomeState } from '@/hooks/useWelcome'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { perfCount } from '@/perf/core'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +13,7 @@ import { DocWindowCard } from '@/components/DocWindowCard'
 import { heldEntryCount, subscribeHeldEntries } from '@/store/documentRestore'
 import { runTutorialEntry } from '@/lib/onboarding/tutorial'
 import { useAssetStore } from '@/store/assetStore'
+import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useExactPanelManifest } from '@/store/renderStore'
@@ -24,7 +25,7 @@ import { useIsolationStore, validPath } from '@/store/isolationStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
-import { addPanelToCanvas, useWorkspaceStore } from '@/store/workspace'
+import { addFigureToCanvasAt, dropSizeOf, useWorkspaceStore } from '@/store/workspace'
 import { acceptsScriptDrag, useCanvasScriptDrop } from './useCanvasScriptDrop'
 import { clientToMm, mmToPx, mmToViewX, mmToViewY, mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyStateAnchor } from '@/lib/emptyStateAnchor'
@@ -108,7 +109,7 @@ export function CanvasStage() {
   // 单图编辑里不开（它不是版面级菜单的主场）。一处管两种来路：在快速编辑里右键（开了当场收掉、
   // 不会提交出来），与开着菜单切进快速编辑。是收起不是藏起：藏起的话回排版时它会在旧落点上重新冒出来
   if (fastEdit && canvasMenu) setCanvasMenu(null)
-  /** 素材拖进来时的落点预览（mm，与松手后 `addPanelToCanvas` 落的是同一个框） */
+  /** 素材拖进来时的落点预览（mm，与松手后 `addFigureToCanvasAt` 落的是同一个框） */
   const ghost = useDropGhost(fastEdit)
   const dropScript = useCanvasScriptDrop()
 
@@ -331,16 +332,14 @@ export function CanvasStage() {
             return
           }
           e.preventDefault()
-          const info = useAssetStore.getState().byId[pid]
-          if (!info) return
+          // 文件卡与已运行的由脚本生成卡同一条路（`addFigureToCanvasAt`）。
           // 单图编辑里拖进来的是第二张图：落点是按这一屏（只画那一张）换算的，页面还没画出来，换成页面坐标没有意义——
           // 不带点，按常规规则摆放；放下去就切到多图排版（`startWorkspaceModeSync`）
           if (fastEdit) {
-            addPanelToCanvas(info)
+            addFigureToCanvasAt(pid)
             return
           }
-          const p = clientToMm(e.clientX, e.clientY)
-          addPanelToCanvas(info, p.x, p.y)
+          addFigureToCanvasAt(pid, clientToMm(e.clientX, e.clientY))
         }}
       >
         {/* 唯一的世界变换。`data-world-transform` 是稳定选择器：e2e 靠它量
@@ -437,7 +436,7 @@ export function CanvasStage() {
 /**
  * 素材拖进画布时的落点预览（2026-10-07 设计审计 §10.1：此前拖进来什么都不显示，松手才知道落在哪、多大）。
  *
- * 框与松手后 `addPanelToCanvas → addPanel → placePanelInPage` 落的是**同一个计算**（按原图尺寸软上限缩放、
+ * 框与松手后 `addPanelToCanvas → addPanel → placePanelInPage` 落的是**同一个计算**（尺寸取 `dropSizeOf`：会带着别的画布上的改动复制过来的，就是那份现在的大小；
  * 以指针为中心、夹在页面里）。拖动中浏览器不让读 dataTransfer 的内容，所以在 dragstart 冒泡到 document 时
  * 记下被拖的素材 id（那一刻是可读的）；dragend / drop 清掉。快速编辑里拖进来是「改看这一张」，不预览。
  */
@@ -465,10 +464,10 @@ function useDropGhost(fastEdit: boolean) {
     box: fastEdit ? null : box,
     over: (clientX: number, clientY: number) => {
       if (fastEdit || !draggedAssetId) return
-      const info = useAssetStore.getState().byId[draggedAssetId]
-      if (!info) return
+      const size = dropSizeOf(draggedAssetId)
+      if (!size) return
       const at = clientToMm(clientX, clientY)
-      const next = placePanelInPage(info.native_w_mm, info.native_h_mm, useDocumentStore.getState().doc.page, at)
+      const next = placePanelInPage(size.w, size.h, useDocumentStore.getState().doc.page, at)
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next))
     },
     clear: () => setBox(null),
@@ -658,10 +657,14 @@ function EmptyHint() {
   const viewH = useViewportStore((s) => s.viewH)
   const page = useDocumentStore((s) => s.doc.page)
   const assetsLoaded = useAssetStore((s) => s.loaded)
-  const panels = useAssetStore((s) => s.panels)
-  const viewScope = useAssetStore((s) => s.viewScope)
-  // 有没有可摆的图按「看得见的图」算（ADR 0184）：从脚本进来、脚本还没出图时是空状态，不是一块空的选图卡
-  const hasAssets = visibleFigureCards(panels, viewScope).length > 0
+  // 有没有可摆的图：这个文件夹的全部图（已有的 ∪ 尚未生成的脚本，ADR 0184 的「看得见的图」+ 项目扫描）；
+  // 从脚本进来、脚本还没出图时没有可摆的图，是空状态，不是一块空的欢迎状态
+  const welcome = useWelcomeItems()
+  const hasAssets = welcome.length > 0
+  // 清单的后半来自项目扫描：扫描还没结论时画布中央先不摆（不先闪一个「3 张图」再跳成「9 张图」）
+  const { held: scanHeld } = useWelcomeState()
+  // 「全部添加到画布」之后脚本在后台生成：这段时间画布空着也不再摆欢迎状态（状态行在说「正在生成 N 张图…」）
+  const batching = useBatchPrepareStore((s) => s.active)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
@@ -670,6 +673,7 @@ function EmptyHint() {
   const drawing = useUiStore((s) => s.tool !== 'select')
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
+  if ((batching || scanHeld) && !restoreIssue) return null
   const showCards = assetsLoaded && hasAssets
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
@@ -720,7 +724,7 @@ function EmptyHint() {
       >
         {/* 项目里有图：直接在纸面上陈列选图卡（B5），单张卡用 raised 纸卡承载，外层不再套盒子 */}
         {showCards ? (
-          <EmptyPickCards panels={panels} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
+          <EmptyPickCards items={welcome} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
         ) : (
         <EmptyState
           art="canvas"

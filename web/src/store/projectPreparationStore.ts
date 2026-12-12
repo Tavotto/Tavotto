@@ -70,7 +70,15 @@ function rerunnableView(v: ReturnType<typeof prepView>): boolean {
   return v.primary?.kind === 'action' && v.primary.action === 'run'
 }
 
+/**
+ * 「点的是旧报告」类的零副作用拒绝：脚本改过 / 检查之后世界变了，卡上那份报告的修订已经过期（`preparation_config_revision_changed` /
+ * `preparation_plan_stale`）。用户点「重新运行」遇到它时，前端替他重新检查一次再按「▷」同一条路径认领；其余拒绝码照旧说一句
+ */
+const STALE_REPORT_CODES: ReadonlySet<string> = new Set(['preparation_config_revision_changed', 'preparation_plan_stale'])
+
 /** 后端还在推进、值得补拉的 phase（其余是等用户 / 终局） */
+export const isLivePhase = (p: PreparationPhase): boolean => LIVE_PHASES.has(p)
+
 const LIVE_PHASES: ReadonlySet<PreparationPhase> = new Set([
   'running',
   'awaiting_runtime_input',
@@ -131,6 +139,11 @@ export interface PrepEntry {
    * 新建画布（2026-10-27 用户拍板）。只有那个入口给值；「继续」与 AI 修好后的验证重跑是同一个意图的延续，原样带过去；其余入口为 null
    */
   placeIn: PlaceIn | null
+  /**
+   * 这个条目是「全部添加到画布」的批量生成发起的（`batchPrepareStore`）：不抢焦点（不换掉用户正看着的那张卡）、
+   * 不走「卡片展开且聚焦才自动进入编辑」——跑出来的图由批量队列放进发起时的那张画布，不换视图
+   */
+  batch?: boolean
 }
 
 /** 拖放入口要把图放进的画布与落点（页面毫米坐标；没有落点就按常规摆放） */
@@ -157,7 +170,10 @@ interface PreparationState {
    */
   /** `rerun: false`：卡上「继续」带着运行意图重开——只认领新的 `run_when_ready`，落到已跑完的同配置会话就复用那份结果，不重跑 */
   /** `placeIn`：图要放进的画布（只有「拖到画布上」入口与它的延续传，见 `PrepEntry.placeIn`） */
-  open: (target: PreparationTarget, opts?: { show?: boolean; run?: boolean; rerun?: boolean; placeIn?: PlaceIn | null }) => Promise<void>
+  open: (
+    target: PreparationTarget,
+    opts?: { show?: boolean; run?: boolean; rerun?: boolean; placeIn?: PlaceIn | null; batch?: boolean },
+  ) => Promise<void>
   /** 只读补拉（SSE 提示 / 轮询 / 重连） */
   refresh: (key: string) => Promise<void>
   /** SSE `preparation.session`：只是「重读」的提示 */
@@ -304,6 +320,11 @@ function newer(cur: PreparationReport | null, next: PreparationReport): boolean 
 const targetGens = new Map<string, number>()
 /** Whether an execution token was actively observed or only a passive initial baseline. */
 const observedFigureExecutions = new Map<string, boolean>()
+/**
+ * 正在做「过期后自动重新检查再认领」的 key → 发起时的回包戳（代 × 目标代）：同一次点击最多自动重来一次，里面的认领再被拒也只说一句，不再循环。
+ * 只认**同一代**：换了项目 / 同一脚本换参数重开之后，旧恢复留下的标记不算数，新一代的点击照样能自动恢复；旧恢复收尾也只清自己那一代的标记
+ */
+const replaying = new Map<string, number>()
 
 export const useProjectPreparationStore = create<PreparationState>((set, get) => {
   /** 回包资格戳 = 代（换项目）× 目标代（同 key 换参数）；两者任一变了，在途响应都不许落地 */
@@ -392,7 +413,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
         // 用户正看着这张卡（聚焦且展开）才自动进入：放到后台（角标）或收起之后他可能正在编辑别的图，不抢他的工作区——角标上仍有「进入编辑」
         patch(key, () => ({ armed: false }))
         const figures = capturedOf(report)
-        const watching = get().focus === key && useUiStore.getState().guideCard === 'card'
+        const watching = get().focus === key && useUiStore.getState().guideCard === 'card' && !cur?.batch && !ownerCheck?.(key)
         // 部分捕获同理：有图没捕获到（`failed_figures`）是用户必须看到的，不自动进入把卡片盖掉
         if (
           watching &&
@@ -506,6 +527,36 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
     await get().act(key, 'run', false, { arm: true })
   }
 
+  /**
+   * 用户在报错卡上点了「重新运行」、却撞上「报告已过期」（改过脚本）：不显示 `rejected`，卡保持「进行中」（`pending` 不放开，按钮点不了）——
+   * 读最新报告 → 重新检查（只读）→ 走 ▷ 同一个 `armIfReady`：能直接运行就认领一次，有要用户先答 / 先看的事（目录、参数、要装的组件、
+   * 环境变了、沿用参数……）就停在对应的那张卡上，不代认领。每一步之后都核对「这次回包还有没有资格落地」（换项目 / 条目没了就放手）；
+   * 中途失败落进各动作自己的错误态，结束时一定放开 `pending`。同一次点击只自动重来一次（`replaying`）。
+   */
+  const replayAfterStale = async (key: string, g: ProjectEpochGuard) => {
+    const stamp = stampOf(key)
+    replaying.set(key, stamp)
+    patch(key, () => ({ pending: 'recheck', rejection: null }))
+    try {
+      await get().refresh(key)
+      if (!live(key, g)) return
+      const fresh = entry(key)
+      if (!fresh?.report || fresh.connection !== 'ok') return
+      if (fresh.report.actions.some((a) => a.kind === 'recheck')) {
+        // `act` 见到 pending 就不动：先放开、立刻（同一个同步段里）让 `act` 自己重新占上，中间没有空档
+        patch(key, () => ({ pending: null }))
+        await get().act(key, 'recheck')
+        if (!live(key, g)) return
+      }
+      const after = entry(key)
+      if (!after || after.rejection || after.failure || after.connection !== 'ok') return
+      await armIfReady(key, after.allowRerun !== false)
+    } finally {
+      if (replaying.get(key) === stamp) replaying.delete(key)
+      if (live(key, g) && entry(key)?.pending === 'recheck') patch(key, () => ({ pending: null }))
+    }
+  }
+
   return {
     epoch: 0,
     entries: {},
@@ -545,7 +596,8 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
       // 同一目标的首次检查还在飞（慢机器上同一次点击落成两次 open）：下面的 `check` 会搭这一趟，不再发第二个创建请求。
       // 否则两趟检查先后回来，后一趟把先一趟已置上的 `pending`（run_when_ready 在飞）清掉，防连点的闸就开了，认领发两次（#1137）
       set((s) => ({
-        focus: key,
+        // 批量生成（`opts.batch`）不改聚焦：用户正看着的那张卡 / 角标原样留着
+        focus: opts?.batch ? s.focus : key,
         entries: {
           ...s.entries,
           [key]: {
@@ -572,6 +624,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
             wantsRun: !!opts?.run,
             allowRerun: opts?.rerun !== false,
             placeIn: opts?.placeIn ?? null,
+            ...(opts?.batch ? { batch: true } : {}),
             transferFrom: sameTarget
               ? (prev?.transferFrom ?? null)
               : prev?.report?.intent?.status === 'active'
@@ -687,6 +740,11 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
       } catch (err) {
         if (!live(key, g)) return
         if (kind === 'run' && err instanceof ApiError) observeFigureExecution(err.body.figure_snapshot_invalidation, pj)
+        // 点「重新运行」撞上过期报告：替用户重新检查一次再认领（见 `replayAfterStale`），不闪 rejected
+        if (kind === 'run' && err instanceof ApiError && replaying.get(key) !== stampOf(key) && STALE_REPORT_CODES.has(apiCode(err).code)) {
+          await replayAfterStale(key, g)
+          return
+        }
         patch(key, () => ({ pending: null }))
         if (isRestarted(err)) {
           await check(key, e.target, true)
@@ -770,7 +828,7 @@ export const useProjectPreparationStore = create<PreparationState>((set, get) =>
  * 「打开并运行」这一轮没有（也不会）走到进入编辑：意图终结了、或这次尝试以失败 / 取消 / 没图收场。
  * 一次 safe 以 `safe_file_operation_blocked` 收场、后端还没记下「为什么没回退」时，可能紧接着就是同会话的回退尝试，先不撤。
  */
-function endedWithoutEdit(report: PreparationReport): boolean {
+export function endedWithoutEdit(report: PreparationReport): boolean {
   const intent = report.intent?.status
   if (intent === 'cancelled' || intent === 'revoked') return true
   if (report.phase === 'cancelled' || report.phase === 'partial') return true
@@ -779,6 +837,15 @@ function endedWithoutEdit(report: PreparationReport): boolean {
     return !(report.outcome.code === 'safe_file_operation_blocked' && !last?.declined)
   }
   return false
+}
+
+/**
+ * 批量生成（`batchPrepareStore`）名下的脚本（出错 / 需要处理、批结束后仍归它）：之后从任何入口跑成功，图由批量生成放回
+ * 发起时那张画布的原格——不自动进入编辑、不新建画布。反向注入（批量生成 import 本 store，这里不能 import 它）
+ */
+let ownerCheck: ((key: string) => boolean) | null = null
+export function setPrepOwnerCheck(fn: ((key: string) => boolean) | null): void {
+  ownerCheck = fn
 }
 
 /** 自动进入编辑：动态 import（`prepEnterEdit` 反过来 import 本 store）；回来时项目 / 代已换了就整个丢掉 */

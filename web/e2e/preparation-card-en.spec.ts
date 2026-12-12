@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
-import { card, expectPageNotShifted, openDetails, pill, primary, workPanelRect } from './prepCard'
+import { card, expectPageNotShifted, openDetails, openScanResultsFromPalette, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 准备引导卡（T13b）的英文一遍：en-US 文案同样极简（一句话、一个主按钮），可达名与布局在英文下照样成立。
@@ -44,6 +44,7 @@ test('English guide card: one sentence, one primary button, through to editing',
     await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 30_000 })
     const before = await workPanelRect(page)
 
+    await openScanResultsFromPalette(page)
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
     await expect(card(page).locator('[data-prep-line]')).toHaveText('Found plotting script plot.py')
     await expect(primary(page)).toHaveText('Open and run')
@@ -104,8 +105,10 @@ test('English script error card: title, reason, copied fix instructions', async 
     a = await app({ figures: project })
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.goto(a.baseURL)
-    await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
-    await primary(page).click() // Open and run
+    // single script: the welcome state's primary button is "Open" (= open and run, claimed once); the card then appears by itself
+    await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({ timeout: 30_000 })
+    await expect(card(page)).toHaveCount(0)
+    await page.locator('[data-welcome-primary="open"]').click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
     await expect(card(page).locator('[data-prep-line]')).toHaveText('fig8_broken could not be generated')
     await expect(card(page).locator('[data-prep-script-error-reason]')).toHaveText('Line 6 refers to a name that has not been defined.')
