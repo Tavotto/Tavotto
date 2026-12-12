@@ -30,7 +30,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const label = (key: string) => t(`panelBadge.${key}`, { ns: 'workspace' })
 
-const panel = (): PanelObject =>
+const panel = (overrides: unknown[] = [{ op: 'x' }]): PanelObject =>
   ({
     id: 'p1',
     type: 'panel',
@@ -44,12 +44,12 @@ const panel = (): PanelObject =>
     h: 60,
     script: 'fig1.py',
     // 动过的面板才有角标（`relevant`）；构建中的提示挂在它上面
-    overrides: [{ op: 'x' }],
+    overrides,
   }) as unknown as PanelObject
 
 let host: HTMLDivElement
 let root: Root
-const draw = () => act(() => root.render(<PanelView obj={panel()} />))
+const draw = (p: PanelObject = panel()) => act(() => root.render(<PanelView obj={p} />))
 const q = (sel: string) => host.querySelector<HTMLElement>(sel)
 
 beforeEach(() => {
@@ -112,5 +112,21 @@ describe('构建中的「停止」', () => {
     })
     document.body.removeEventListener('pointerdown', onDown)
     expect(onDown).not.toHaveBeenCalled()
+  })
+
+  it('没编辑、没覆盖的面板：文件冷构建中也有「停止」（退出编辑后仍够得着）；空闲时没有', async () => {
+    draw(panel([]))
+    expect(q('[data-panel-badge]')).toBeNull()
+    act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' }))
+    expect(q('[data-badge-stop]')!.textContent).toBe(label('stop'))
+    act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', null))
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) }) // 角标有退场动画
+    expect(q('[data-panel-badge]')).toBeNull()
+  })
+
+  it('没编辑的面板遇到非冷启动的普通渲染：不立刻闪角标', () => {
+    draw(panel([]))
+    act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: false, cost: 'light' }))
+    expect(q('[data-panel-badge]')).toBeNull()
   })
 })

@@ -1477,8 +1477,11 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   // 低内存编辑预览（ADR 0022）只在**编辑态**说一次：退出编辑后画布本来就走
   // 位图，没什么可解释的。
   const rasterEditing = editing && render?.preview?.mode === 'raster'
+  // `building` 是文件级事实：文件在构建（用户可能已退出编辑、这张图也没动过）就要让「停止」够得着；
+  // 非冷启动的普通渲染仍由下面的 `quietBusy` / `slowBusy` 压住，不闪角标
   const relevant =
     editing ||
+    !!building ||
     stoppedBuild ||
     obj.overrides.length > 0 ||
     render?.stale ||
