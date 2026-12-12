@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -46,6 +46,11 @@ _OUTPUT_TAIL_BYTES = 4096
 
 CHILD_FLAG = "--win-offline-r-child"
 
+#: Read access to the shared R runtime, and nothing else. It is a private name, not a system capability, so
+#: it grants no network, device or library access (ADR 0224).
+_RUNTIME_CAPABILITY = "tavotto.offlineReplay.readRuntime"
+_SE_GROUP_ENABLED = 0x00000004
+
 
 class Unavailable(OSError):
     """The restricted launch could not be established."""
@@ -64,6 +69,10 @@ class _SecurityCapabilities(ctypes.Structure):
         ("CapabilityCount", _DWORD),
         ("Reserved", _DWORD),
     ]
+
+
+class _SidAndAttributes(ctypes.Structure):
+    _fields_ = [("Sid", _POINTER), ("Attributes", _DWORD)]
 
 
 class _SecurityAttributes(ctypes.Structure):
@@ -152,6 +161,68 @@ def _apis():
     kernel.GetExitCodeProcess.argtypes = [_POINTER, ctypes.POINTER(_DWORD)]
     kernel.TerminateProcess.argtypes = [_POINTER, _DWORD]
     return kernel, userenv, security
+
+
+@contextmanager
+def _runtime_capability(kernel):
+    """The SID that Windows derives from the private capability name."""
+    base = ctypes.WinDLL("kernelbase", use_last_error=True)
+    sids = ctypes.POINTER(_POINTER)
+    count = ctypes.POINTER(_DWORD)
+    base.DeriveCapabilitySidsFromName.argtypes = [
+        _WIN_STRING,
+        ctypes.POINTER(sids),
+        count,
+        ctypes.POINTER(sids),
+        count,
+    ]
+    groups, group_count, capabilities, capability_count = sids(), _DWORD(), sids(), _DWORD()
+    _win_checked(
+        base.DeriveCapabilitySidsFromName(
+            _RUNTIME_CAPABILITY,
+            ctypes.byref(groups),
+            ctypes.byref(group_count),
+            ctypes.byref(capabilities),
+            ctypes.byref(capability_count),
+        ),
+        "Derive the runtime capability",
+    )
+    try:
+        if capability_count.value != 1:
+            raise Unavailable("Windows returned an unexpected runtime capability.")
+        yield capabilities[0]
+    finally:
+        for array, length in ((groups, group_count), (capabilities, capability_count)):
+            for index in range(length.value):
+                kernel.LocalFree(array[index])
+            kernel.LocalFree(ctypes.cast(array, _POINTER))
+
+
+def grant_runtime(folder: Path) -> None:
+    """Let isolated replays read and run what is later created in this empty folder."""
+    kernel, _, security = _apis()
+    label = _WIN_STRING()
+    with _runtime_capability(kernel) as sid:
+        _win_checked(security.ConvertSidToStringSidW(sid, ctypes.byref(label)))
+        try:
+            _icacls(folder, "/grant", f"*{label.value}:(OI)(CI)RX")
+        except subprocess.SubprocessError as exc:
+            raise Unavailable("Could not protect the shared R runtime.") from exc
+        finally:
+            kernel.LocalFree(ctypes.cast(label, _POINTER))
+
+
+def _icacls(folder: Path, *arguments: str) -> None:
+    system = Path(os.environ["SystemRoot"]).resolve(strict=True)
+    subprocess.run(  # noqa: S603 - a Windows OS binary with fixed options and a private folder
+        [str(system / "System32" / "icacls.exe"), str(folder), *arguments, "/Q"],
+        creationflags=CREATE_NO_WINDOW,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=60,
+    )
 
 
 def available() -> bool:
@@ -311,10 +382,16 @@ def _private_desktop(kernel, security, package_sid):
 
 
 @contextmanager
-def _start_attributes(kernel, sid, handles: tuple[int, int]):
+def _start_attributes(kernel, sid, handles: tuple[int, int], capability=None):
+    carried = None if capability is None else _SidAndAttributes(capability, _SE_GROUP_ENABLED)
     attributes = {
         _HANDLE_LIST: (_POINTER * len(handles))(*handles),
-        _SECURITY_CAPABILITIES: _SecurityCapabilities(sid, None, 0, 0),
+        _SECURITY_CAPABILITIES: _SecurityCapabilities(
+            sid,
+            None if carried is None else ctypes.addressof(carried),
+            0 if carried is None else 1,
+            0,
+        ),
         _CHILD_PROCESS_POLICY: _DWORD(_PROCESS_CREATION_CHILD_PROCESS_RESTRICTED),
         _ALL_APPLICATION_PACKAGES_POLICY: _DWORD(
             _PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
@@ -373,6 +450,7 @@ def _run(
     timeout: float,
     desktop: str,
     handles: tuple[int, int],
+    capability=None,
 ) -> int:
     structs = ProcessStructures.get()
     info = structs.STARTUPINFOEXW()
@@ -397,7 +475,7 @@ def _run(
     )
     exited = False
     try:
-        with _start_attributes(kernel, sid, handles) as attributes:
+        with _start_attributes(kernel, sid, handles, capability) as attributes:
             info.lpAttributeList = attributes
             _win_checked(
                 kernel.CreateProcessW(
@@ -436,15 +514,20 @@ def _run(
                 kernel.CloseHandle(handle)
 
 
-def _workspace_command(root: Path, argv: list[str], cwd: Path) -> tuple[list[str], Path]:
+def _workspace_command(
+    root: Path, argv: list[str], cwd: Path, shared: Path | None = None
+) -> tuple[list[str], Path]:
+    """The folder is always private. The program is private or part of the leased read-only runtime."""
     cwd = cwd.resolve(strict=True)
     program = Path(argv[0]).resolve(strict=True)
-    if not (cwd.is_relative_to(root) and program.is_relative_to(root)):
+    if not (cwd.is_relative_to(root) and program.is_relative_to(shared or root)):
         raise Unavailable("The isolated command must run inside its private workspace.")
     return [str(program), *argv[1:]], cwd
 
 
-def _run_with_workspace_streams(kernel, security, sid, package_sid, root, argv, cwd, request):
+def _run_with_workspace_streams(
+    kernel, security, sid, package_sid, root, argv, cwd, request, capability=None
+):
     import msvcrt
 
     # The only inherited handles point to two disposable files. The empty
@@ -464,6 +547,7 @@ def _run_with_workspace_streams(kernel, security, sid, package_sid, root, argv, 
                 request["timeout"],
                 desktop,
                 handles,
+                capability,
             )
         result = {"status": status}
         if status:
@@ -480,7 +564,9 @@ def child_main() -> int:
     try:
         request = json.load(sys.stdin)
         root = Path(request["workspace"]).resolve(strict=True)
-        argv, cwd = _workspace_command(root, request["argv"], Path(request["cwd"]))
+        shared = request.get("shared")
+        shared = None if shared is None else Path(shared).resolve(strict=True)
+        argv, cwd = _workspace_command(root, request["argv"], Path(request["cwd"]), shared)
         package_sid = request["sid"]
         if not package_sid.startswith("S-1-15-2-") or not all(
             part.isascii() and part.isdigit() for part in package_sid.split("-")[1:]
@@ -490,9 +576,13 @@ def child_main() -> int:
         sid = _POINTER()
         _win_checked(security.ConvertStringSidToSidW(package_sid, ctypes.byref(sid)))
         try:
-            result = _run_with_workspace_streams(
-                kernel, security, sid, package_sid, root, argv, cwd, request
-            )
+            with ExitStack() as resources:
+                capability = (
+                    None if shared is None else resources.enter_context(_runtime_capability(kernel))
+                )
+                result = _run_with_workspace_streams(
+                    kernel, security, sid, package_sid, root, argv, cwd, request, capability
+                )
         finally:
             kernel.LocalFree(sid)
     except (OSError, ValueError, IndexError, TypeError, AttributeError, KeyError) as exc:
@@ -502,7 +592,13 @@ def child_main() -> int:
 
 
 def _isolated_desktop_command(
-    root: Path, argv: list[str], cwd: Path, environment: dict[str, str], timeout: float, sid: str
+    root: Path,
+    argv: list[str],
+    cwd: Path,
+    environment: dict[str, str],
+    timeout: float,
+    sid: str,
+    shared: Path | None = None,
 ) -> None:
     if is_frozen():
         host = [sys.executable, CHILD_FLAG]
@@ -519,6 +615,7 @@ def _isolated_desktop_command(
                     "env": environment,
                     "timeout": timeout,
                     "sid": sid,
+                    "shared": None if shared is None else str(shared),
                 }
             ),
             encoding="utf-8",
@@ -542,27 +639,22 @@ def _isolated_desktop_command(
 
 
 @contextmanager
-def offline(workspace: Path, environment: dict[str, str]):
-    """Give the container access only to the caller's disposable workspace."""
+def offline(workspace: Path, environment: dict[str, str], shared: Path | None = None):
+    """Give the container write access only to the caller's disposable workspace.
+
+    `shared` is a runtime prepared with `grant_runtime`. The process can start from it but cannot change it.
+    """
     kernel, userenv, security = _apis()
     root = workspace.resolve(strict=True)
-    system = Path(os.environ["SystemRoot"]).resolve(strict=True)
-    acl = system / "System32" / "icacls.exe"
+    if shared is not None:
+        shared = shared.resolve(strict=True)
     with _profile(kernel, userenv, security) as (_, label):
         for arguments in (("/grant", f"*{label}:(OI)(CI)M"), ("/setintegritylevel", "(OI)(CI)L")):
-            subprocess.run(  # noqa: S603 - a Windows OS binary with fixed options and a private workspace
-                [str(acl), str(root), *arguments, "/T", "/Q"],
-                creationflags=CREATE_NO_WINDOW,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=True,
-                timeout=60,
-            )
+            _icacls(root, *arguments, "/T")
 
         def execute(argv: list[str], cwd: Path, *, timeout: float) -> None:
-            argv, cwd = _workspace_command(root, argv, cwd)
-            _isolated_desktop_command(root, argv, cwd, environment, timeout, label)
+            argv, cwd = _workspace_command(root, argv, cwd, shared)
+            _isolated_desktop_command(root, argv, cwd, environment, timeout, label, shared)
 
         yield execute
 
