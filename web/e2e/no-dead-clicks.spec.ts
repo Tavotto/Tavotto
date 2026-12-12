@@ -35,13 +35,16 @@ const SKIPS: Skip[] = [
  * 登记的控件仍被探测：它哪天有反应了（被修好了），本条目就成了陈旧登记，用例会红，提醒删掉它——只许降不许升。
  * 键 = 界面名 + 控件身份（`deadClicks.ts` 的 key，带修饰键后缀）。
  */
-const KNOWN_DEAD: { surface: string; key: RegExp; reason: string }[] = [
+const KNOWN_DEAD: { surface: string; key: RegExp; reason: string; unstable?: string }[] = [
   {
     surface: '数据页（项目里只有数据）',
     key: /^treeitem\|notes\.csv 读不了\|.* \+Shift$/,
     reason:
       'TODO(dead): 数据清单里对一份认不出表格的 CSV（行上写着「读不了」）按住 Shift 点选，什么都不发生：既不选中也不说原因。' +
       '修法：Shift+点选这类行时，要么照常加入选择、要么在状态栏说一句原因（建议：「这份文件的表格结构没能识别，暂时不能加入选择。」）；组件在 components/datastudio/，由数据页分支负责。',
+    unstable:
+      '有没有反应取决于前面点过什么：CI 没连 AI，数据页多一个「连接 AI」按钮，点过它之后这一下会有 DOM 变化；本机连着 AI 时没有这一步，这一下仍然没反应（12-12 两边各跑一次对照）。' +
+      '所以它「有反应」不算修好，不按陈旧登记报红；修好后手动删掉本条。',
   },
 ]
 
@@ -221,7 +224,8 @@ for (const s of SURFACES) {
     const known = KNOWN_DEAD.filter((k) => k.surface === s.name)
     const dead = summarize(results).dead
     const stillDead = known.filter((k) => dead.some((d) => k.key.test(d.key)))
-    const fixed = known.filter((k) => !stillDead.includes(k) && results.some((r) => !r.stale && r.signals.length > 0 && k.key.test(r.key)))
+    // `unstable` 的条目有没有反应取决于前面的探测顺序，有反应也不算修好（理由写在条目里）
+    const fixed = known.filter((k) => !k.unstable && !stillDead.includes(k) && results.some((r) => !r.stale && r.signals.length > 0 && k.key.test(r.key)))
     expect(fixed.map((k) => k.key.source), '这些已知没反应的控件现在有反应了（修好了）：删掉 KNOWN_DEAD 里对应条目').toEqual([])
     assertNoDeadClicks(s.name, results.filter((r) => !stillDead.some((k) => k.key.test(r.key))))
   })
