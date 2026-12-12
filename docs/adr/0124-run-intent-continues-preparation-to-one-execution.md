@@ -134,4 +134,5 @@ ADR 0116 把「准备」与「执行」拆成两次用户确认：依赖装好�
 ### 后果（本修订）
 
 * 新失效理由 `environment_auto_replaced`；新意图撤销理由 `environment_replaced_again`；新报告键 `environment_auto_replaced`；`preparation.environment_auto_replaced(plan)`。看护：`tests/test_preparation_env_auto_replaced.py`、`tests/test_preparation_run_intent.py`（批量与外部变化对照）。
-* 未做：前端合并单卡、静默 `recheck`、欢迎态与批量队列（后续 PR）；第 3 条脚本出错卡不在本修订。
+* 已做（欢迎态与批量队列，体验报告 v3.1 第 1 条）：`web/src/store/batchPrepareStore.ts`（并发 2、逐个认领、409 `preparation_run_intent_limit` 放回队列、需要回答的归「需要处理」不弹卡、落地只放进发起时的画布）、`lib/welcomeItems.ts`、`canvas/EmptyPickCards.tsx`；`PrepEntry.batch` 让批量条目不抢聚焦、不走「卡片展开且聚焦才自动进入编辑」。沿用 `armIfReady` 的闸：要先答的事 / 要装的组件 / 沿用的参数 / 缺必填参数的脚本不代认领（欢迎态点击处不另展示授权摘要，后端每次认领仍回显 `impact_digest`）。
+* 未做：前端合并单卡、静默 `recheck`；第 3 条脚本出错卡不在本修订。

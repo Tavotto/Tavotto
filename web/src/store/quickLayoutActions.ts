@@ -21,6 +21,7 @@ import { releaseOwned } from '@/lib/styleOwned'
 import { literal, msg, t as translate, type UiMessage } from '@/i18n'
 import { quickLayoutPlan, type LayoutPlacement, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
 import { ArtifactValidationError, refuseArtifactOperation } from '@/lib/artifactValidation'
+import { ellipsizeName } from '@/lib/middleEllipsis'
 import { engineTransport } from '@/lib/engineTransport'
 import { takeCheckpoint } from '@/lib/timelineCheckpoint'
 import { isSubLabel } from '@/lib/stylePresets'
@@ -269,6 +270,10 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
     seen.add(id)
     // 个别标签为绕开图里原地不动的元素偏移不同：维护者暂不要文案，只认这个码、不出一行
     if (n.code === 'label_offset_varied') continue
+    if (n.code === 'columns_reduced') {
+      lines.unshift(translate('status.quickLayoutNoteColumns', { ns: 'workspace', count: n.count ?? 1 }))
+      continue
+    }
     if (n.code === 'in_figure') {
       // 排在最前面：先说这次排的是图里面
       lines.unshift(translate('status.quickLayoutNoteInFigure', { ns: 'workspace' }))
@@ -611,17 +616,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         void useLicenseStore.getState().load()
         return 'not_licensed'
       }
-      const key =
-        res.code === 'too_few'
-          ? 'quickLayoutTooFew'
-          : res.code === 'page_too_small'
-            ? 'quickLayoutPageTooSmall'
-            : res.code === 'pro_outdated'
-              ? 'quickLayoutProOutdated'
-              : res.code === 'figure_obstacle'
-                ? 'quickLayoutFigureObstacle'
-                : 'quickLayoutFailed'
-      say(note(key, { pro: PRO_NAME }), 'info')
+      sayFailure(res, run)
       return res.code === 'too_few' ? 'too_few' : 'failed'
     }
 
@@ -679,6 +674,53 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   } finally {
     useQuickLayoutStore.setState({ busy: false, preview: null, live: null, drag: null })
   }
+}
+
+/** 点名时文件名最多这么多字（中间省略，保头保尾） */
+const NAME_CHARS = 24
+
+/**
+ * 没排成：一句话说清原因，能替用户走下一步的带一个按钮（不许无声失败、也不许只说「再试一次」）。
+ * `page_too_small` → 「自动调整画布」按内容重排；点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
+ */
+function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun): void {
+  const doc = useDocumentStore.getState().doc
+  const culprit = (res.refs ?? []).map((id) => doc.objects.find((o) => o.id === id)).find((o): o is PanelObject => o?.type === 'panel')
+  const name = culprit ? ellipsizeName(culprit.fileId.split('/').pop() ?? culprit.fileId, (t) => t.length, NAME_CHARS) : ''
+  const at = contextNow()
+  const show: StatusAction | undefined = culprit && {
+    label: note('quickLayoutShowFigure'),
+    run: () => {
+      if (sameContext(at)) useSelectionStore.getState().set([culprit.id])
+    },
+  }
+  if (res.code === 'page_too_small' && run.canvas === 'keep' && run.announce) {
+    const refit: StatusAction = {
+      label: note('quickLayoutRefit'),
+      run: () => {
+        if (!sameContext(at) || useQuickLayoutStore.getState().busy) return
+        const ids = new Set(run.involved.map((p) => p.id))
+        const involved = useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
+        void runPlan({ ...run, involved, canvas: 'fit', ctx: at })
+      },
+    }
+    return say(note('quickLayoutPageTooSmall'), 'info', { action: refit })
+  }
+  if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
+  if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
+  const key =
+    res.code === 'too_few'
+      ? 'quickLayoutTooFew'
+      : res.code === 'page_too_small'
+        ? 'quickLayoutPageTooSmall'
+        : res.code === 'pro_outdated'
+          ? 'quickLayoutProOutdated'
+          : res.code === 'unavailable'
+            ? 'quickLayoutUnavailable'
+            : res.code === 'figure_obstacle'
+              ? 'quickLayoutFigureObstacle'
+              : 'quickLayoutFailed'
+  say(note(key, { pro: PRO_NAME }), 'info')
 }
 
 /** 落地之后的收尾：活动信号、「已排好 · 撤销」胶囊（拖分隔线静默）。*/

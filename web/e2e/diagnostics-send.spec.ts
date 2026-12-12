@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
 import { horizontalOffenders } from './overflow'
+import { openScanResultsFromPalette } from './prepCard'
 import type { Page } from '@playwright/test'
 
 /**
@@ -138,8 +139,10 @@ test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，发
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.goto(a.baseURL)
     const card = page.locator('[data-prep-card]')
-    await expect(card).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
-    await card.locator('[data-prep-primary]').click() // 打开并运行：点一次就检查并认领（V2 PR4）
+    // 单脚本：欢迎状态的「打开」（= 打开并运行：点一次就检查并认领，V2 PR4）；右下引导卡不自动弹出
+    await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({ timeout: 60_000 })
+    await expect(card).toHaveCount(0)
+    await page.locator('[data-welcome-primary="open"]').click()
     await expect(card).toHaveAttribute('data-prep-state', /failed|error/, { timeout: 120_000 })
 
     // 没连 AI（脚本出错卡，UX 3.1）：点「连接 AI…」要离开当前任务、「发送问题报告」新手得不到结果——主按钮改为「复制修复说明」
@@ -268,6 +271,8 @@ test('右下角反馈卡不盖住准备引导卡：属性栏收起、窗口小�
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto(a.baseURL)
   const prep = page.locator('[data-prep-card]')
+  // 欢迎状态可见时卡不自动弹出：从命令面板「显示项目检查结果」打开发现卡（本条要的是一张在场的准备卡，用来量避让）
+  await openScanResultsFromPalette(page)
   await expect(prep).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
   const close = page.locator('[data-inspector-close]')
   if (await close.isVisible()) await close.click()
@@ -310,6 +315,7 @@ test('属性栏变窄、准备卡被画布带着右移时，反馈卡跟着避�
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(a.baseURL)
   const prep = page.locator('[data-prep-card]')
+  await openScanResultsFromPalette(page)
   await expect(prep).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
   // 只改属性栏的宽度（style 属性变化，没有 DOM 增删）——拖动把手的每一帧就是这种变化；
   // 用键盘 Home / End 换档会让属性栏里的内容重排出增删，做不成「只有布局变化」的对照

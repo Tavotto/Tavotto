@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { ArrowLeft } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { BrandMark } from '@/components/ui/BrandMark'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { PRIVACY_DOC_URL, PRODUCT_NAME } from '@/lib/brand'
+import { t as translate } from '@/i18n'
 import { readyConnections, type AiConnection, type AiVendor } from '@/lib/api'
 import { useAiStore } from '@/store/aiStore'
 import { Button, IconButton } from '../../ui/Button'
@@ -33,7 +34,7 @@ export type ConnectAiNav = ReturnType<typeof useConnectAiNav>
 
 /**
  * 连接卡的内容（不带对话框外壳）：二级卡片的返回行 / 调用方给的开头、按系统语言排好的厂商列表（或新手首屏的两条路）、
- * 外发说明。连接弹窗与新手引导用的是同一份逻辑；「其他兼容接口…」、关闭与「稍后」由外壳负责（`onManual`）。
+ * 「隐私政策」小字链接。连接弹窗与新手引导用的是同一份逻辑；「其他兼容接口…」、关闭与「稍后」由外壳负责（`onManual`）。
  */
 export function ConnectAiBody({
   list,
@@ -154,12 +155,17 @@ export function ConnectAiBody({
           </>
           )
         )}
-        {/* 外发说明（ADR 0223 §4.3 两句 + ADR 0235 §十 两句，维护者批准原文，都放）：随列表滚动的两段灰字，不占固定高度 */}
-        <div data-connect-outbound className="mt-[18px] space-y-2 border-t border-border pb-5 pt-3.5 text-xs leading-[1.6] text-ink-3">
-          <p>{cx('outbound.reference')}</p>
-          <p>{cx('outbound.drawing')}</p>
-          <p>{cx('outbound.arrange')}</p>
-          <p>{cx('outbound.arrangeImage')}</p>
+        {/* 外发说明已从弹窗移除（维护者 2026-12-11）：改由隐私政策承载，这里只留一个小字链接 */}
+        <div className="mt-[18px] pb-5 pt-1">
+          <a
+            href={PRIVACY_DOC_URL}
+            target="_blank"
+            rel="noreferrer"
+            data-connect-privacy
+            className="text-xs text-ink-3 underline underline-offset-2 hover:text-ink"
+          >
+            {translate('telemetry.policy', { ns: 'dialogs' })}
+          </a>
         </div>
       </div>
     </>

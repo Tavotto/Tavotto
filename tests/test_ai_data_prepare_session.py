@@ -1177,6 +1177,8 @@ def test_hosted_task_refusal_is_a_closed_failure_code_when_there_is_no_own_key(
 
     _Choice(monkeypatch, "auto")
     monkeypatch.setattr(ps.fixsession, "connection", lambda: None)
+    # 也没有登录订阅：不声明的话会读到本机真实的登录状态（连接缓存被前面的测试填过时）
+    monkeypatch.setattr(ps, "_first_subscription", lambda: None)
     hosted["lease"] = _FakeLease(ok=False, error=ps.hosted_ai.HostedError(code))
     with pytest.raises(RunnerFailure) as f:
         _REAL_MAKE_MODEL()
