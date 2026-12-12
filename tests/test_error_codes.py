@@ -80,6 +80,10 @@ _CODE_REGISTRIES = (
     "tavotto.engine.scriptbackup",
     "tavotto.engine.scriptedit",
     "tavotto.engine.scriptstyle",
+    # 原子落盘的阶段 code + 按 errno 归出的原因 code（`AtomicWriteError.public_code`，不是字面量，扫描器看不见）
+    "tavotto.engine.atomicio",
+    # 项目根身份守卫（B4）：`ProjectFolderMissing.code`，由 app 的全局 409 漏斗转成 JSON
+    "tavotto.engine.projectroot",
     "tavotto.engine.runconfig",
     "tavotto.tiffprobe",
     "tavotto.engine.texdiag",
@@ -270,7 +274,7 @@ USER_VISIBLE_CODES = {
     "svg_scene_invalid": set(),
     "no_project": set(),
     "missing_path": set(),
-    "mkdir_failed": {"reason"},
+    "mkdir_failed": set(),
     "unsafe_project_name": {"name"},
     "open_project_failed": {"reason"},
     "invalid_path": set(),
@@ -615,10 +619,16 @@ USER_VISIBLE_CODES = {
     "revision_unreadable": set(),
     "registry_reload_failed": {"reason"},
     "project_closed": set(),
-    "non_finite_number": {"reason"},
-    "write_failed": {"reason"},
-    "replace_failed": {"reason"},
-    "dir_fsync_failed": {"reason"},
+    # `atomicio` 这一族：载荷只有 `error` + `code`，**不带 params**——文案里不许有占位符
+    # （反向断言见 `test_atomicio_family_texts_use_only_params_the_payload_carries`）
+    "non_finite_number": set(),
+    "write_failed": set(),
+    "replace_failed": set(),
+    "dir_fsync_failed": set(),
+    "disk_full": set(),
+    "folder_read_only": set(),
+    # B4：项目文件夹被改名 / 挪走后的写入一律 409（`ProjectFolderMissing`），不带 params
+    "project_folder_missing": set(),
     "write_back_disabled": set(),
     "write_back_warnings": set(),
     "write_back_future_props": set(),

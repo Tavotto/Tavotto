@@ -197,6 +197,7 @@ from .engine import (
     projectenv as engine_projectenv,
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
+    projectroot as engine_projectroot,
     projscan as engine_projscan,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
@@ -913,6 +914,15 @@ def _document_error(exc):
     return jsonify(exc.as_payload()), exc.status
 
 
+@app.errorhandler(engine_projectroot.ProjectFolderMissing)
+def _project_folder_missing(exc):
+    """项目文件夹被改名 / 挪走（或原位已是另一个目录）：409，原件与旧路径零改动（B4）。
+
+    不是 500、不是可重试的失败：重试一百次也一样，用户要做的是重新选一次文件夹。响应里不带路径。"""
+    LOG.warning("项目文件夹不在原位，这次写入被拦下（%s）", engine_logsafe.route(request.url_rule))
+    return jsonify(exc.as_payload()), 409
+
+
 @app.errorhandler(engine_atomicio.AtomicWriteError)
 def _atomic_write_error(exc):
     """原子写失败。
@@ -1382,6 +1392,9 @@ def _import_error(code: str, status: int, params: dict | None = None):
 
 def _import_write_error(exc: BaseException):
     """落盘失败 → 稳定 code：磁盘满 / 只读或没权限 / 其它（原因只进日志，不进响应）"""
+    if isinstance(exc, engine_projectroot.ProjectFolderMissing):
+        # 项目文件夹被改名 / 挪走（B4）：不是「写不进去」，用户要做的是重新选一次文件夹
+        return _project_folder_missing(exc)
     cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
     num = getattr(cause, "errno", None)
     LOG.warning("导入素材落盘失败: %s", type(cause).__name__)
@@ -8873,6 +8886,8 @@ def _open_project(path: Path, make_default: bool) -> dict:
     with _PROJECT_LOCK:
         existing = PROJECTS.get(pid)
     if existing is not None:
+        # 用户显式（重新）打开了这个路径：它现在就是项目，根目录的身份按眼前的重记（改名改回 / 重新选了同一个文件夹）
+        engine_projectroot.rebaseline(path)
         # 配置落盘失败时前端仍留在旧项目；成功后才发布后端的默认身份。
         if not ephemeral:
             engine_config.touch_recent(str(path))
@@ -8903,6 +8918,15 @@ def _open_project(path: Path, make_default: bool) -> dict:
             reg.load_data(cfg, source="<memory>")
         drafted, conflicts = True, sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
+    # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
+    engine_projectroot.register(
+        path,
+        anchors=(
+            engine_registry.REGISTRY_NAME,
+            engine_registry.LEGACY_REGISTRY_NAME,
+            engine_config.PROJECT_STORE_DIRNAME,
+        ),
+    )
     # 上次挪走项目时本机设置没迁完（ADR 0211 第一期 5 的待办标记）：再迁一次。不抛、幂等，没有标记就什么都不做
     engine_projectmigrate.retry_pending(path)
     # 刷新基线：现在的素材长什么样、注册表是哪一份。没有它，打开项目后的
@@ -8982,6 +9006,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
     # 桌面拥有的 native 会话是 sidecar 自己起的进程：关项目 = 真终止（含进程组 / Job），不留孤儿占着环境
@@ -9013,6 +9038,7 @@ def reset_projects(wait: bool = False) -> None:
         DEFAULT_PROJECT = None
     for pid in ids:
         close_project(pid, wait=wait)
+    engine_projectroot.forget_all()
     # 引导副本的登记表跟着清（项目都关了；目录留给下一次打开 / 启动清扫）
     _STAGE_COPIES.clear()
     _wait_svg_reclaim()
@@ -11224,11 +11250,11 @@ def api_projects_open():
             with _tutorial_operation(p):
                 p.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            # 响应里不带路径与系统原文（`str(exc)` 含绝对路径）；原因按 errno 归成稳定 code
             return jsonify(
                 {
-                    "error": f"无法创建目录: {exc}",
-                    "code": "mkdir_failed",
-                    "params": {"reason": str(exc)},
+                    "error": "无法创建目录",
+                    "code": engine_atomicio.classify_oserror("mkdir_failed", exc),
                 }
             ), 400
     try:
@@ -12713,6 +12739,8 @@ def api_runtime_remove():
         # 先删 cache 再摘登记会让"登记还在、cache 没了"的中间态被别人看到；反过来中间态是
         # "登记没了、cache 残留"，cache 本来就是可删的派生物（prune_cache 会收），所以先摘登记。
         engine_discover.unregister_stem(ctx.path, script, stem)
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 全局 409 `project_folder_missing`（B4）
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12862,6 +12890,8 @@ def api_registry_write():
             notes=str(body.get("notes") or ""),
             append=append,
         )
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 交给全局的 409 `project_folder_missing`（B4），不折成「注册表更新失败」
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12884,7 +12914,7 @@ def api_project_settings():
             if val:
                 d = Path(val).expanduser()
                 try:
-                    d.mkdir(parents=True, exist_ok=True)
+                    engine_projectroot.mkdirs(d)
                 except OSError as exc:
                     return jsonify(
                         {
@@ -18720,7 +18750,7 @@ def _new_backup_dir(root: Path) -> Path:
     （第一次写回前的原件就此丢失），第二次备份失败时的清理还会删掉第一次的备份
     （Codex #595 P2）。`exist_ok=False` 让「建出来」本身就是占有，不存在先查后建的窗口。
     """
-    root.mkdir(parents=True, exist_ok=True)
+    engine_projectroot.mkdirs(root)
     base = time.strftime("%m%d_%H%M%S")
     n = 1
     while True:
@@ -26582,8 +26612,9 @@ _READ_ONLY_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
 
 
 def _is_read_only_failure(exc: "engine_atomicio.AtomicWriteError") -> bool:
-    cause = exc.__cause__
-    return isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS
+    # 与响应载荷同一份归因（`atomicio.classify_oserror`）：Windows 的占用（winerror 32 / 33，errno 也是
+    # EACCES）是「稍后重试」，不能被 errno 判成只读而把项目降级成本机存储
+    return exc.public_code == "folder_read_only"
 
 
 def _layout_dir_refused(code: str):
@@ -26960,7 +26991,12 @@ def api_autosave_put(doc_id):
             except OSError:
                 return _session_unavailable()
         _autosave_directory(create=True)
-        snapshot_warnings = _freeze_document_sources(body)
+        try:
+            snapshot_warnings = _freeze_document_sources(body)
+        except engine_projectroot.ProjectFolderMissing:
+            # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
+            # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
+            snapshot_warnings = []
         engine_atomicio.write_json(p, body)
         # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
         # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
@@ -27042,6 +27078,7 @@ def _autosave_into_project(
     * `saved`（`name` / `file` / `revision`）：写成了；
     * `external_change`（`revision` / `summary`）：磁盘上那份不是我上次写的那份——**不覆盖**，前端走现有冲突裁决；
     * `read_only`：这个文件夹确实写不进去（前端一行灰字，修改存在本机）；
+    * `folder_missing`：项目文件夹已被改名 / 挪走（或原位已是另一个目录）——什么都没写，前端提示「重新选择文件夹」，编辑留在本机槽位；
     * `busy`：瞬时失败（Windows 上杀毒软件 / 另一个进程占着，已退避重试）——**不是只读**，下次自动保存再写；
     * `skipped`：没内容（空白排版不建目录）/ 归属对不上；`refused`：守卫不过（链接 / 撞名 / 容器太新）；`failed`：其它写失败。
     """
@@ -27060,6 +27097,10 @@ def _autosave_into_project(
     # 否则项目里的 layout.json 停在删除之前，换电脑 / 挪走重开会把删掉的对象找回来。是不是新建要等定位到目录才知道（下面锁里）
     empty = not engine_projecthistory.doc_objects(body)
     store = project_layout_dir(ctx)
+    # 项目文件夹被改名 / 挪走（B4）：必须排在只读判断前——根不在时 `os.access` 也是 False，会被说成「只读」。
+    # 不写项目；本机槽位那一笔由调用方照常写，用户最新的编辑不丢
+    if not engine_projectroot.verify_root(ctx.path):
+        return {"state": "folder_missing"}
     if not os.access(ctx.path, os.W_OK):
         return {"state": "read_only"}
     name, base = spec.get("name"), spec.get("base")
@@ -27145,6 +27186,9 @@ def _autosave_into_project(
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
         return {"state": "refused"}
+    except engine_projectroot.ProjectFolderMissing:
+        # 检查之后、写入之间文件夹被挪走（守卫在 atomicio 里再核一次）：同样回「项目文件夹不在了」
+        return {"state": "folder_missing"}
     except (
         OSError
     ) as exc:  # `AtomicWriteError` 与暂存目录 `mkdir` 直接抛的 PermissionError 一并分档

@@ -1,0 +1,3 @@
+## Renaming a project folder no longer leaves a ghost behind
+
+If you renamed or moved a project folder while Tavotto had it open, the next save used to quietly re-create the old folder (holding only an empty `tavottofile/`) and report success, while your changes went nowhere you would look. Saving now stops instead: the top bar says the project folder is no longer where it was, your changes stay safe on this computer, and "Choose folder" lets you point Tavotto at the new location and carry on with everything you had. Renaming the folder back, or a synced or reconnected drive that rebuilds it, is recognised automatically.

@@ -28,7 +28,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import atomicio
+from . import atomicio, projectroot
 
 RECENT_KEEP = 20
 #: 收藏的项目上限：收藏是用户手工挑的，远少于这个数；封顶只为挡住坏请求把配置撑大
@@ -460,7 +460,8 @@ def project_export_dir(project: str | Path | None, fallback: Path | None = None)
         return Path(configured).expanduser()
     store = project_store_dir(project) / "export"
     try:
-        store.mkdir(parents=True, exist_ok=True)
+        # 项目文件夹被改名 / 挪走时不能把它（连同 `tavottofile/export`）重建出来：守卫抛的是 OSError，退回兜底目录
+        projectroot.mkdirs(store)
         return store
     except OSError:
         return fallback

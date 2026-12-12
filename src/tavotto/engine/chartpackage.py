@@ -21,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import BinaryIO
 
-from . import atomicio, brand, config, documentassets, documentpackage, documents
+from . import atomicio, brand, config, documentassets, documentpackage, documents, projectroot
 
 PackageError = documentpackage.PackageError
 PackageBudget = documentpackage.PackageBudget
@@ -421,7 +421,7 @@ def write_chart_package(
         if not isinstance(budget, PackageBudget):
             raise PackageError("invalid_budget", "Budget factory must return a PackageBudget")
     destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(destination.parent)
     fd, name = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".prepared", dir=destination.parent
     )

@@ -18,6 +18,8 @@ import os
 import secrets
 from pathlib import Path
 
+from . import projectroot
+
 LOG = logging.getLogger("tavotto")
 
 #: 比较时统一缩到的宽度（px）：够看出文字 / 标签 / 柱子的有无，又把栅格化差抹得很小。
@@ -135,7 +137,7 @@ def accepted(project_dir: Path) -> set[str]:
 def accept(project_dir: Path, key: str) -> None:
     """记一对（文件摘要 + 脚本摘要）为「用户看过、按脚本改」；写不进去不抛（下次再问一次而已）。"""
     try:
-        project_dir.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(project_dir)
         old = [s for s in _read_list(project_dir) if s != key]
         pairs = [*old, key][-_ACCEPTED_MAX:]
         tmp = project_dir / f".tmp-accepted-{secrets.token_hex(4)}"
