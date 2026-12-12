@@ -39,7 +39,7 @@ Tavotto signs changes their terms).
 | [CLA_AUTOMATION_SETUP.md](CLA_AUTOMATION_SETUP.md) | How the CI check works, its security model, and the manual steps left. |
 | [IP_PROVENANCE.md](IP_PROVENANCE.md) | Who actually wrote what is in this repository. The audit. |
 | [COMMERCIALIZATION_DEPENDENCY_AUDIT.md](COMMERCIALIZATION_DEPENDENCY_AUDIT.md) | Every distributed third-party component, classified GREEN / REVIEW / BLOCKER. |
-| [COMMERCIAL_EDITION_RIGHTS_POLICY.md](COMMERCIAL_EDITION_RIGHTS_POLICY.md) | Rules a future separately licensed edition must obey, and the readiness verdict. |
+| [COMMERCIAL_EDITION_RIGHTS_POLICY.md](COMMERCIAL_EDITION_RIGHTS_POLICY.md) | What Tavotto Pro consists of, the rules it must obey, and which legal items are still open. |
 | [TRADEMARK_REGISTRATION_READINESS.md](TRADEMARK_REGISTRATION_READINESS.md) | Evidence that exists if a filing is ever pursued. |
 
 Also: [`LICENSE`](../../LICENSE), [`TRADEMARKS.md`](../../TRADEMARKS.md) and
@@ -57,7 +57,7 @@ Also: [`LICENSE`](../../LICENSE), [`TRADEMARKS.md`](../../TRADEMARKS.md) and
 | Signature authority | **The signing service ([https://cla.tavotto.com](https://cla.tavotto.com)).** The repository stores no signer data. The exemption list in [`.github/cla-policy.json`](../../.github/cla-policy.json) (by immutable GitHub account ID) covers only the rights holder, two bots (Dependabot, GitHub Actions), and prior countersigned paper agreements ([ADR 0183](../adr/0183-cla-paper-signatures-as-exemptions.md), `countersigned_paper`); no new paper agreements are added. |
 | CI enforcement | **Live.** `cla-check` queries the signing service on every PR and merge group, and feeds the existing `CI fast gate` without adding a new required check. Fails closed if the service is unreachable; reads policy and agreement texts from the default branch. |
 | Trademark | **Tavotto™**, unregistered. ® is not used and CI fails if it appears |
-| Proprietary-edition readiness | **`READY_WITH_BLOCKERS`** at the audited baseline — the one dependency blocker (**PyMuPDF**) left the runtime closure on 2026-09-22 (ADR 0072; addendum in the audit); the status is not re-declared until the audit is re-baselined and reviewed. Governance items stand |
+| Tavotto Pro | **Live since 1.0.** Licence handling and the component host are AGPL in this repository; the Pro components are closed source in a private repository and run only as separate processes ([ADR 0198](../adr/0198-closed-source-pro-extension.md)). The original dependency blocker (PyMuPDF) left the closure on 2026-09-22. Open items are listed in [COMMERCIAL_EDITION_RIGHTS_POLICY.md](COMMERCIAL_EDITION_RIGHTS_POLICY.md#what-remains-open). |
 
 ## The two things a maintainer should not get wrong
 

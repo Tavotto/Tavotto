@@ -5376,6 +5376,27 @@ export async function discardChangePlan(planId: string): Promise<{ discarded: bo
 }
 
 /**
+ * 停止这张图正在进行的构建 / 渲染（画布角标「停止」）：后端当场硬杀这份配置的工作进程，
+ * 并作废此前发起而还在准备阶段的渲染请求。`stopped: false` 是诚实的降级（native 会话不杀、
+ * 或没有会话可杀）——调用方的「已停止」仍成立：本地在途请求已经丢弃。
+ */
+export async function engineStop(id: string): Promise<{ stopped: boolean; reason?: string }> {
+  const res = await fetch(apiUrl('/api/engine/stop'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  }))
+  const body = await res.json().catch(() => ({}) as Record<string, unknown>)
+  if (!res.ok) {
+    noteProjectGone(res.status, body)
+    throw new Error(
+      (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
+    )
+  }
+  return { stopped: body.stopped === true, reason: body.reason as string | undefined }
+}
+
+/**
  * 作废这张图的热会话（QuickEdit「重新构建」）：下一次 `engineRender` 从头跑
  * 脚本。后端只让会话过期——不起 worker、不动源脚本、不写回、不清 override。
  * `invalidated: false` 是诚实的降级（native 会话是用户自己终端里的进程，不杀），

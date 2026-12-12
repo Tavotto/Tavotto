@@ -1536,6 +1536,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # 第三方许可证门禁（issue #182）：GPL / AGPL / LGPL 只许出现在 palettes_copyleft.json 与
+      # packaging/third_party_overrides.json 的待审清单里；闭包从各包管理器自己的元数据读（冻结的 Python 闭包 /
+      # cargo metadata / pnpm licenses），不手抄。放在这一格是因为它已有 node + pnpm，runner 自带 cargo。
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: 第三方许可证门禁（copyleft 只许在登记处）
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/license-venv"
+          "$RUNNER_TEMP/license-venv/bin/python" -m pip install --quiet -r requirements.txt
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --selftest
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --check
       - run: pnpm lint
       # 翻译检查（key 对齐 / 空翻译 / 插值与复数形态 / 硬编码文案 / 生成的类型
       # 是否过期）。缺翻译在这里必须**失败**，不是打条 warning 就放行——
@@ -1916,7 +1929,7 @@ jobs:
       # 掐掉就又回到「那一支没有执行位置」。
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -1957,7 +1970,15 @@ jobs:
         # tauri-build 校验它存在才肯生成命令清单。**空目录就够**——这一格不打包，
         # 也正因如此它不必挂在「构建完 PyInstaller sidecar 之后」，代价从
         # 「等一次完整打包」降到几十秒。
+        # `shell: bash`：Windows 腿默认是 pwsh，`mkdir -p` 在那里不是同一个意思；三条腿用同一条命令。
+        shell: bash
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # `bundle.resources` 里的 `../build/THIRD_PARTY_NOTICES.txt` 同样被 tauri-build 校验存在；真文件由
+        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够。
+        # `shell: bash`：这一格会有 Windows 腿（S9），Windows 默认 shell 是 pwsh，没有 touch
+        shell: bash
+        run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - working-directory: src-tauri
         run: cargo fmt --check
       - working-directory: src-tauri
@@ -2015,6 +2036,10 @@ jobs:
           - { os: ubuntu-24.04,  python: "3.13" }
           - { os: ubuntu-24.04,  python: "3.14" }
           - { os: macos-latest,   python: "3.13" }
+          # Intel Mac（1.0 清单 S8 / issue #2740）：pikepdf 10.14 起没有 macOS x86_64 wheel，pip 会现场编译、
+          # 没有 qpdf 就失败。这一档在原生 Intel runner、**不装 qpdf** 的干净环境里把 wheel 装一遍并起服务，
+          # 看护 pyproject 里给 Intel Mac 单设的 pikepdf 上限一直有效。
+          - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     timeout-minutes: 60  # 与 windows-exe-smoke / macos-app-smoke 同档；没有上限的 job 会堵死合并队列
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
@@ -2599,6 +2624,8 @@ jobs:
 
       - name: Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 ${{ matrix.projects }}）
         working-directory: web
+        env:
+          TAVOTTO_T11_DIAGNOSTICS_DIR: ${{ runner.temp }}/first-run-diagnostics
         # **step 级上限 45 分钟**（job 级 60 不动）。CI00 实测这一步 18.7 分钟（三个 project
         # 全跑）；分片后实测片 1 8.2–9.1 分钟（493–545s）、片 2 6.0–6.3 分钟（359–377s；
         # run 35011613925 / 35031461863 / 35031790918，CI05_COMPARISON.md §4.4），当时定 30。
@@ -2625,7 +2652,28 @@ jobs:
           # 同一个解释器、同一套锁定的 numpy / matplotlib，对拍比的是「经产品」与「不经产品」两种跑法，
           # 不是两套科学栈的版本差。（TAVOTTO_PYTHON 在有 TAVOTTO_EXE 时不参与启动应用，见 web/e2e/fixtures.ts。）
           $env:TAVOTTO_PYTHON = "$env:GITHUB_WORKSPACE\dist\Tavotto\_internal\runtime\python.exe"
-          pnpm e2e ${{ matrix.projects }}
+          try {
+            pnpm e2e ${{ matrix.projects }}
+          } finally {
+            # Playwright 失败或重试转绿时也能收集，保留它的退出码与分片判据。
+            $playwrightExitCode = $LASTEXITCODE
+            try {
+              & ..\scripts\ci\windows_first_run_diagnostics.ps1 -Directory $env:TAVOTTO_T11_DIAGNOSTICS_DIR
+            } catch {
+              Write-Warning "[t11] Windows 崩溃事件收集失败：$_"
+            }
+            $global:LASTEXITCODE = $playwrightExitCode
+          }
+
+      - name: 上传首跑 worker 诊断
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-smoke-first-run-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/first-run-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 上传分片自验证据
         # 两份 `--list` 清单 + check.json：日后重平衡与复核用，不是判定输入
@@ -3380,7 +3428,7 @@ jobs:
   #
   # shared-key        → 消费者 job（os）                                     → 种子腿跑什么
   #   workerd         → workerd（ubuntu）                                    → cargo clippy --all-targets -- -D warnings；cargo test（dev）
-  #   desktop-shell   → desktop-shell（ubuntu / macos）                      → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
+  #   desktop-shell   → desktop-shell（ubuntu / macos / windows）             → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
   #   workerd-release → windows-exe-smoke ×2（windows）/ macos-app-smoke（macos）→ cargo build --release
   #
   # 一条腿 = 一个 (os, shared-key)，而不是一个 os 一条腿：rust-cache 的 Post 步会把整台机器
@@ -3421,6 +3469,7 @@ jobs:
           - { os: ubuntu-24.04,  rust: workerd,         workspace: workerd,   profile: dev,     pnpm: true,  cpython: false, fonts: true }
           - { os: ubuntu-24.04,  rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
+          - { os: windows-latest, rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
           - { os: windows-latest, rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
     runs-on: ${{ matrix.os }}
@@ -3481,6 +3530,11 @@ jobs:
         if: matrix.workspace == 'src-tauri'
         shell: bash
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # 同上：`bundle.resources` 的第三方声明资源也要存在；空文件就够
+        if: matrix.workspace == 'src-tauri'
+        shell: bash
+        run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - name: 让消费者那组 cargo 命令真跑一次（种 target/）
         # dev = workerd / desktop-shell 两个 job 的两条编译命令（fmt 不编译，不用跑）；
         # release = 两条冒烟腿的那一条（它们从仓库根带 --manifest-path，这里在 workspace 里跑，

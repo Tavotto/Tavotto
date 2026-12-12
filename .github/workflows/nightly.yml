@@ -411,6 +411,15 @@ jobs:
       # 只挂「无 Python」这一档：它就是绝大多数用户那台机器（装完即用是产品
       # 承诺的全部内容），而 Tauri 壳要现编译一遍 Rust，三档各来一次只是把
       # nightly 慢三倍。
+      # 安装包随附的第三方许可声明（issue #182）：tauri.conf.json 的 bundle.resources 指向它，
+      # tauri-build 校验它存在。这里不走 build_desktop.py，得自己生成；不加 --strict（nightly 验的是装 / 卸载，
+      # 声明是否完整由 PR 级「第三方许可证门禁」与发行构建的 --strict 负责）。
+      - name: 生成第三方许可声明
+        if: matrix.python == 'none'
+        shell: pwsh
+        run: |
+          & "${{ steps.buildpy.outputs.python-path }}" scripts/ci/third_party_notices.py --generate build/THIRD_PARTY_NOTICES.txt
+          if ($LASTEXITCODE -ne 0) { throw "第三方许可声明生成失败（$LASTEXITCODE）" }
       - name: Tauri 打包（NSIS 安装器）
         if: matrix.python == 'none'
         env:

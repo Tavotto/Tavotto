@@ -278,7 +278,7 @@ def _plan(panels, **kw):
         "profile": {},
         "label_pt": 9,
     }
-    return quicklayout.plan(panels, [], fix_spec=False, solver=_grid_solver, **(args | kw))
+    return quicklayout.plan(panels, [], fix_spec=False, **({"solver": _grid_solver} | args | kw))
 
 
 @pytest.fixture
@@ -316,6 +316,109 @@ def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
     # 用户自己指定了列数就不替他改
     with pytest.raises(quicklayout.QuickLayoutError):
         _plan([_shrinking("a", wide_only)[0], b], columns=2)
+
+
+def _height_following_solver(payload):
+    """两张图并排；图高 = 14 + 0.3 × 上一轮量到的图高（装饰随绘图区高度变，一轮只逼近一步，不动点 20 mm）。"""
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        x, w = 1.5 + 74.5 * i, 72.5
+        h = 14.0 + 0.3 * p["size_mm"][1]
+        ops += [
+            {"op": "panel.place", "ref": p["ref"], "x": x, "y": 1.5, "w": w, "h": h},
+            {"op": "figure.size", "ref": p["ref"], "w": w, "h": h},
+            {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": 2.0},
+        ]
+    cells = {p["ref"]: [0, i] for i, p in enumerate(payload["panels"])}
+    grid = {"rows": 1, "cols": 2, "cells": cells, "col_ratios": [0.5, 0.5], "row_ratios": [1.0]}
+    return {"ops": ops, "grid": grid}
+
+
+def _rerun_input(key, out):
+    """把上一次的结果当输入：图幅与摆放都是上次排出来的。"""
+    got = next(p for p in out["panels"] if p["key"] == key)
+    size = next(x["value"] for x in got["patches"] if x["prop"] == "size_mm")
+    p, _ = _shrinking(key, lambda _n, _w: 0.0)
+    p.base = list(got["patches"])
+    p.box = list(got["box"])
+    p.size_mm = list(size)
+    return p
+
+
+def test_plan_is_idempotent_when_decorations_follow_the_plot_height(licensed):
+    """「合格」不等于「排稳了」：图一缩，按数据坐标放的柱顶数字又伸出去一点，求解器只逼近一步。
+    只看合格就停，再点一次图还会再缩（真机每次 1.5–3 mm）；要连续两轮盒子与图幅都不再动才停。"""
+    kw = {"columns": 2}
+    first = _plan(
+        [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"], solver=_height_following_solver, **kw
+    )
+    second = _plan([_rerun_input(k, first) for k in "ab"], solver=_height_following_solver, **kw)
+    for a, b in zip(first["panels"], second["panels"], strict=True):
+        assert all(
+            abs(x - y) <= quicklayout.BOX_STABLE_MM for x, y in zip(a["box"], b["box"], strict=True)
+        )
+    assert abs(first["page"]["h"] - second["page"]["h"]) <= quicklayout.BOX_STABLE_MM + 1e-6
+    # 图幅（figure.size_mm）也不再变
+    for a, b in zip(first["panels"], second["panels"], strict=True):
+        size = lambda o: next(x["value"] for x in o["patches"] if x["prop"] == "size_mm")  # noqa: E731
+        assert all(
+            abs(x - y) <= quicklayout.BOX_STABLE_MM for x, y in zip(size(a), size(b), strict=True)
+        )
+    assert first["panels"][0]["box"][3] == pytest.approx(20.0, abs=quicklayout.BOX_STABLE_MM * 2)
+
+
+def _stack_solver(h):
+    """列数缺省排成一列（四张宽图 → 4 行 1 列），给了列数就按列数排；图高固定 h。"""
+
+    def solve(payload):
+        cols = payload["arrange"]["columns"] or 1
+        w = (147.0 - 2 * (cols - 1)) / cols
+        ops, cells = [], {}
+        for i, p in enumerate(payload["panels"]):
+            r, c = divmod(i, cols)
+            x, y = 1.5 + (w + 2) * c, 1.5 + (h + 2) * r
+            ops += [
+                {"op": "panel.place", "ref": p["ref"], "x": x, "y": y, "w": w, "h": h},
+                {"op": "figure.size", "ref": p["ref"], "w": w, "h": h},
+                {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": y + 0.5},
+            ]
+            cells[p["ref"]] = [r, c]
+        rows = -(-len(payload["panels"]) // cols)
+        grid = {
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+            "col_ratios": [1 / cols] * cols,
+            "row_ratios": [1 / rows] * rows,
+        }
+        return {"ops": ops, "grid": grid}
+
+    return solve
+
+
+def _four():
+    return [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "abcd"]
+
+
+def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
+    out = _plan(_four(), solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 2
+    assert out["page"]["h"] <= quicklayout.MAX_PAGE_H_MM
+    # 用户自己指定了列数就不替他改
+    tall = _plan(_four(), solver=_stack_solver(70), columns=1)
+    assert tall["grid"]["cols"] == 1 and tall["page"]["h"] > quicklayout.MAX_PAGE_H_MM
+    # 没超限就不动（两张图一列）
+    short = _plan(_four()[:2], solver=_stack_solver(70))
+    assert short["grid"]["cols"] == 1
+
+
+def test_plan_keeps_the_tall_result_when_no_column_count_fits(licensed):
+    """每张图本身就高过上限：加多少列都不行，保留原来那份（宁可高，也不排坏），热态停在它上面。"""
+    panels = _four()
+    out = _plan(panels, solver=_stack_solver(250))
+    assert out["grid"]["cols"] == 1
+    assert out["page"]["h"] > quicklayout.MAX_PAGE_H_MM
+    assert [p.box for p in panels] == [x["box"] for x in out["panels"]]
 
 
 def test_plan_stops_early_when_stalled_and_returns_the_best_round(licensed):

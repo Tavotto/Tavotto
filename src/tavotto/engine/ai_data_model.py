@@ -210,7 +210,8 @@ def parse_recipes(
             # 现成误差列只由规则按列名配出来（`default_candidates`）：模型写不出这两个键——它说的「这是 SD」没有任何依据，绝不替它当真
             dropped.append(DroppedRecipe(i, ("recipe_unknown_key",)))
             continue
-        if not r.renderable(rec.family):
+        if not r.renderable(rec.family) or (rec.family == "composition" and rec.group is not None):
+            # 构成图只有宽表写法有模板（类别列当 x、几个部分列当 y）；长表写法（值列 + 部分列当 group）规则认、画不出来
             dropped.append(DroppedRecipe(i, (NOT_RENDERABLE,)))
             continue
         parsed.append((i, rec))

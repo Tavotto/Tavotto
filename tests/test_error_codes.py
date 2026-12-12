@@ -247,6 +247,9 @@ def test_declared_codes_keep_literal_response_and_legacy_assignment_shapes(sourc
 # code——审计 P1-02：错误尾部不许泄漏中文，所以每个 code 都要有两种语言的
 # 文案，且占位符与 params 对得上）
 USER_VISIBLE_CODES = {
+    # S5「停止」`POST /api/engine/stop` 之后，还在准备阶段的旧渲染拿到 409：本页发起的请求已被中止、读不到它，
+    # 但别的窗口或之后的读取仍可能看到，所以给正式文案
+    "render_stopped": set(),
     # Journal facts inspection may return a bounded result error.
     # ADR 0178 修订 2026-11-25：「读懂数据」选用哪个 AI，指定的连接此刻不在可选清单里
     "understanding_connection_unavailable": set(),
@@ -915,6 +918,8 @@ SCANNED = [n for n in _SOURCE_FILES if (SRC_DIR / n).is_file()]
 #: 分诊）。会话 guard 那几个的拒绝对象是攻击页面/畸形请求，正常界面路径由
 #: main.tsx 的专用启动页兜住；401 的 session_auth_required 另有 backend 文案。
 NON_UI_CODES = {
+    # S5 `POST /api/engine/stop`：前端总是带着当前图的 id 来停，只有手写的坏请求才会拿到它，不展示文案
+    "invalid_id",
     # 画布角标问 PDF 原件字体（ADR 0139 修订 2026-11-24）`GET /api/panel-font-facts`：前端只对 PDF 原件来问，
     # 失败记成 failed、角标不出，不展示文案
     "not_pdf",

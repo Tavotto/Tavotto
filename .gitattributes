@@ -126,3 +126,10 @@ scripts/eval/harness/foreign/*.svg -text
 # 引导副本拿不到导出级 SVG 快照（#2667）。整棵树都不许被换行转换。
 # 看护：tests/test_windows_regressions.py 的 test_shipped_resources_with_recorded_bytes_are_not_text_converted
 src/tavotto/resources/onboarding_stage/** -text
+
+# 桌面壳的 Rust 源码：壳的单测用 `include_str!` 读自己的源码，再按 `"\n}\n"`、
+# `"#[cfg(test)]\nmod tests"` 切出函数体与生产段（rescue / sidecar / shell_report / main.rs）。
+# Windows 检出成 CRLF 后这些锚点全部找不到，desktop-shell (windows-latest) 首跑 12 条红
+# （PR #2824，1.0 清单 S9）。钉 LF 后 Windows 工作区与 macOS / Linux 字节一致；
+# 看护就是 desktop-shell 的 Windows 腿本身（它在必需检查里）。
+src-tauri/**/*.rs text eol=lf

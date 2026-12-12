@@ -35,6 +35,7 @@
     "undoRedraw": "Undo"
   },
   "backend": {
+    "render_stopped": "The build for this figure was stopped.",
     "chart_engine_unavailable": "The chart rendering engine is busy; try again shortly.",
     "chart_engine_mismatch": "The drawing environment does not match this chart's requirements. Use a matching environment and try again.",
     "chart_model_invalid": "The chart model or source reference is invalid. This operation could not be applied.",

@@ -137,9 +137,19 @@ const SURFACES: Surface[] = [
         await expect(page.locator('[data-page-sheet]')).toHaveCount(1, { timeout: 60_000 })
       }
       await expect(page.locator('[data-view-tweening]')).toHaveCount(0, { timeout: 30_000 })
-      // 点画布上的某一张图（按它的 id 取，不取「第一个」）
+      // 点画布上的某一张图（按它的 id 取，不取「第一个」）。要取中心点真正露在最上面的那张：上一轮的对齐 / 分布会存进项目，
+      // 重载后可能把一张图挪到另一张底下（#2802 合并组：「右对齐」后第一张被第二张压住，点它中心永远被上面那张截走）
       await expect(page.locator('[data-canvas-stage] [data-object-id]')).not.toHaveCount(0, { timeout: 60_000 })
-      const id = await page.locator('[data-canvas-stage] [data-object-id]').evaluateAll((els) => els[0]?.getAttribute('data-object-id') ?? '')
+      const id = await page.locator('[data-canvas-stage] [data-object-id]').evaluateAll((els) => {
+        const top = els.find((e) => {
+          if (e.parentElement?.closest('[data-object-id]')) return false
+          const r = e.getBoundingClientRect()
+          if (r.width <= 0 || r.height <= 0) return false
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          return !!hit && hit.closest('[data-object-id]') === e
+        })
+        return (top ?? els[0])?.getAttribute('data-object-id') ?? ''
+      })
       expect(id).not.toBe('')
       await page.locator(`[data-canvas-stage] [data-object-id="${id}"]`).click({ timeout: 30_000 })
       await page.waitForTimeout(600)

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from tavotto.engine import ai_data_figure as adf
+from tests.test_ai_data_profile import make_xlsx
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 XS = (5.1, 8.9, 2.0, 5.3, 1.2, 8.6, 3.4, 7.0)
@@ -50,6 +52,41 @@ def test_two_measurements_of_one_quantity_get_the_identity_line(project, x, y):
     (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
     text = script.read_text(encoding="utf-8")
     assert "aspect='equal'" in text and "set_xticks(ax.get_yticks())" in text
+
+
+@pytest.mark.parametrize("file_format", ["csv", "xlsx"])
+@pytest.mark.parametrize("same_unit", [True, False], ids=["same-unit", "mixed-units"])
+def test_identity_line_uses_the_units_row(project, file_format, same_unit):
+    """相同的原始数值，只有相同单位才可用 y = x 比较。"""
+    _m, client, figs, _state = project
+    folder = figs / "data"
+    folder.mkdir()
+    columns = ["roughness_before", "roughness_after"]
+    units = ["nm", "nm" if same_unit else "um"]
+    path = folder / f"roughness.{file_format}"
+    if file_format == "xlsx":
+        make_xlsx(path, {"Raw": [columns, units, *NEAR]})
+        summary = adf.inspect_data_source(path, "Raw", v2=True)
+    else:
+        header = ",".join(columns) + "\n" + ",".join(units) + "\n"
+        body = "".join(f"{a:g},{b:g}\n" for a, b in NEAR)
+        path.write_text(header + body, encoding="utf-8")
+        summary = adf.read_text_table(path).summary
+    assert summary.col_units == dict(zip(columns, units))
+    assert len(summary.rows) == len(NEAR)
+
+    resp = propose(client, render="lazy", understand=False)
+    out = resp.get_json()
+    assert resp.status_code == 200 and out["kind"] == "candidates", out
+    codes = [item["title_code"] for item in out["items"]]
+    assert "scatter_fit" in codes
+    if same_unit:
+        assert any(
+            item["title_code"] == "scatter_identity" and item["recommended"]
+            for item in out["items"]
+        )
+    else:
+        assert "scatter_identity" not in codes
 
 
 @pytest.mark.parametrize(

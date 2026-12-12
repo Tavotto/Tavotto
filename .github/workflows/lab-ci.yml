@@ -15,9 +15,8 @@ name: Lab Qualification
 # 交给任何一个能开 PR 的人。「fork 默认拿不到 secrets」不构成安全依据——
 # 攻击者要的是这台机器本身，不是仓库的 secret。
 #
-# 可信来源只有三种，全部只有维护者能触发：
-#     push 到 main   —— 代码已经过 review 并合入
-#     schedule       —— 跑的是 main 的当前状态
+# 可信来源只有两种，全部只有维护者能触发：
+#     schedule       —— main 档每 6 小时、nightly / weekly 各一条，跑的是 main 的当前状态
 #     workflow_dispatch —— 见下面的 trust-check：任意 ref **必须**先在
 #                          GitHub 托管机上验明正身并解析成精确 SHA
 #
@@ -42,9 +41,18 @@ name: Lab Qualification
 # 在 lab 绿后派发。
 
 on:
-  push:
-    branches: [main]
+  # **main 档不再随 push 派发，改成每 6 小时一次的定时派发（节流）。**
+  # 从前每次 push 都派一次 `mode=main`，而 ci-infra 那边同槽（一个 workflow 服务四档、
+  # 槽名按档位）一次只放一个，后来的派发把排队中的挤掉：2026-12-02 至 12-11 的 200 个 main
+  # 提交里 lab/main 198 个「被更新的派发挤掉」、0 个成功——一道每次都被取消的门禁
+  # 等于没有门禁。定时派发每次只验当时的 main 头，间隔大于一次 qualify 的时长，
+  # 不再互相挤；新鲜度由 `lab-freshness.yml` 看护（72 小时内 main 上没有一次 lab/main
+  # 成功就红，issue #287）。schedule 是 best-effort（会迟到、会整槽丢弃），
+  # 所以新鲜度那一道另有 push 触发，不靠这一条 cron 自证。
   schedule:
+    # 每 6 小时一次（UTC 02:41 / 08:41 / 14:41 / 20:41）。刻意避开整点与
+    # 下面 19:00 / 20:00 两条深度档的启动窗口，不与它们抢同一个调度槽。
+    - cron: "41 2,8,14,20 * * *"
     # UTC 19:00 = 北京时间次日 03:00。刻意错开 nightly.yml 的 18:00，
     # 两条链路都会拉满机器，撞一起只会让两边的数字都不可信。
     - cron: "0 19 * * *"
@@ -123,15 +131,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1) 档位：push→main，两条 cron 分别对应 nightly / weekly
+          # 1) 档位：三条 cron 分别对应 main（每 6 小时）/ nightly / weekly。
+          #    **未知的 cron 一律红**，不再兜底成 nightly——改了 cron 表达式却忘了改这里时，
+          #    静默按错档位跑一整夜比当场红更坏。
           if [ "$EVENT" = "workflow_dispatch" ]; then
             MODE="$IN_MODE"
-          elif [ "$EVENT" = "push" ]; then
+          elif [ "$CRON" = "41 2,8,14,20 * * *" ]; then
             MODE="main"
           elif [ "$CRON" = "0 20 * * 0" ]; then
             MODE="weekly"
-          else
+          elif [ "$CRON" = "0 19 * * *" ]; then
             MODE="nightly"
+          else
+            echo "::error::认不出触发事件 EVENT=$EVENT CRON=$CRON——lab-ci.yml 的 cron 与这里的档位表要一起改"; exit 1
           fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "baseline_tag=$IN_BASELINE" >> "$GITHUB_OUTPUT"

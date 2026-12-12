@@ -1082,6 +1082,27 @@ class TestGates:
             "判据了（issue #282）"
         )
 
+    def test_desktop_shell_compiles_the_windows_cfg(self):
+        """Windows 分支必须有 clippy / test 的执行位置（1.0 清单 S9，2026-12-12）。
+
+        `elevated_copy.rs` / `msix_breakaway.rs` / `native_drop_win.rs` 的 `cfg(windows)` 分支
+        在 ubuntu / macos 腿上不参与编译，`desktop-tauri.yml` 的 cargo test 又只在 macOS arm64
+        跑——它们从没在 Windows 上被编译、被测过。这条腿是 `desktop-shell` 矩阵的一员，
+        所以自动在 `CI fast gate` 的必需闭集里（job id 不变，ruleset 不用重登记）；
+        同时 cache-seed 要有同键的 Windows 种子腿，否则这条腿永远冷编。
+        """
+        block = _code(_job(CI, "desktop-shell"))
+        m = re.search(r"(?m)^        os: \[([^\]]+)\]$", block)
+        assert m and "windows-latest" in [o.strip() for o in m.group(1).split(",")], (
+            "desktop-shell 的 matrix 里没有 windows-latest——`cfg(windows)` 又没有执行位置了"
+        )
+        mk = re.search(r"(?ms)- name: 摆一个空的 sidecar 产物目录\n(.*?)(?=^      - )", block)
+        assert mk and "shell: bash" in mk.group(1), "Windows 腿默认 pwsh，mkdir -p 必须钉 bash"
+        seed = _code(_job(CI, "cache-seed"))
+        assert re.search(
+            r"os: windows-latest,\s+rust: desktop-shell,\s+workspace: src-tauri", seed
+        ), "cache-seed 缺 Windows 的 desktop-shell 种子腿"
+
     def test_the_rust_gates_run_on_every_desktop_shell_leg(self):
         """三条 cargo 命令不许被 `if:` 收窄到某一条腿上。
 
@@ -2165,7 +2186,7 @@ class TestPackageSmokeIsolation:
             .replace("${{ matrix.python }}", e["python"])
             for e in entries
         }
-        assert len(expanded) == len(entries) == 4, expanded
+        assert len(expanded) == len(entries) == 5, expanded
 
     def test_isolation_dirs_are_owned_by_the_script_not_by_the_yml(self):
         """yml 不再另设 TAVOTTO_DATA_DIR / TAVOTTO_CONFIG_DIR（脚本会覆盖，留着是假隔离）；
@@ -2197,6 +2218,8 @@ class TestPackageSmokeIsolation:
             ("ubuntu-24.04", "3.13"),
             ("ubuntu-24.04", "3.14"),
             ("macos-latest", "3.13"),
+            # Intel Mac 的 wheel 安装腿（1.0 清单 S8 / #2740）：不装 qpdf 的干净环境里 pikepdf 要有现成 wheel
+            ("macos-26-intel", "3.13"),
             ("windows-latest", "3.13"),
         }, legs
         gate = _job(CI, "ci-integration-gate")
@@ -3928,9 +3951,15 @@ class TestApprovedFontArchiveCaches:
 
     def test_font_seed_runs_once_per_consumer_os_after_python_setup(self):
         legs = [leg for leg in TestCacheSeed._legs() if leg["fonts"] == "true"]
-        consumers = set().union(
-            *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
-        )
+        # 字体归档缓存的 key 按 `runner.os` 分（归档本身与架构无关）：Intel Mac 那条 package 腿
+        # （macos-26-intel，#2740）与 macos-latest 同为 macOS，读的是同一个 key，种子不必再加一条。
+        same_key = {"macos-26-intel": "macos-latest"}
+        consumers = {
+            same_key.get(os, os)
+            for os in set().union(
+                *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
+            )
+        }
         assert len(legs) == len(consumers) == 3
         assert {leg["os"] for leg in legs} == consumers == set(_RUNNER_OS_LABEL.values())
         steps = _steps(_job(CI, "cache-seed"))

@@ -585,6 +585,7 @@ export default interface Resources {
         "replicatesMerge": "合并重复测量",
         "replicatesSplit": "分别绘制各列",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+        "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
         "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",
@@ -664,6 +665,10 @@ export default interface Resources {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
+        "grouped_bar": {
+          "title": "分组柱",
+          "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
+        },
         "hist": {
           "title": "直方图",
           "why": "看这个量集中在哪、散得多开。"
@@ -721,6 +726,10 @@ export default interface Resources {
         "scatter_identity": {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+        },
+        "stacked_bar": {
+          "title": "堆叠柱",
+          "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -3407,7 +3416,7 @@ export default interface Resources {
         "exporting": "正在生成…",
         "licenseAfter": "。",
         "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-        "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见 THIRD_PARTY_NOTICES.md。引用 Crameri 色图时，请使用如下文献：",
+        "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见安装目录中的 THIRD_PARTY_NOTICES.txt。引用 Crameri 色图时，请使用如下文献：",
         "privacy": "渲染、编辑与导出均在运行引擎的机器上完成：默认是本机；连接远程实例时为对应的服务器。{{product}} 会主动进行以下联网：检查更新，并默认在后台下载新版本；每天同步一次期刊规范目录；已激活 {{pro}} 时，每天刷新一次授权（授权过期 30 天后停止）；已接入 Codex 时，更新 Codex 插件；已创建审阅链接时，查询新的审阅意见。以下内容仅在你操作或同意后发送：用量统计；诊断包与来信；审阅链接的图像；修复时的报错摘要（不含路径和用户名）；安装软件包或工具时的下载请求。使用 {{product}} Agent 时，你的指令及所需内容经 {{product}} 中转发送给模型服务商，中转不保存内容。你自己接入的 AI 按其自身隐私设置处理请求。桌面版在启动时检查更新，目前没有应用内关闭开关。完整说明见隐私政策。",
         "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
         "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
@@ -5424,6 +5433,7 @@ export default interface Resources {
       "recipe_why_invalid": "那句说明要写一句话，不超过 80 字、不换行。",
       "registry_reload_failed": "无法重新读取项目的源脚本记录。项目仍在使用上次成功加载的版本：{{reason}}",
       "registry_update_failed": "注册表更新失败：{{reason}}",
+      "render_stopped": "这张图的构建已停止。",
       "repair_cancelled": "你取消了管理员确认，权限没有改动。",
       "repair_failed": "修复没有成功，文件夹仍然读不了。",
       "repair_has_links": "这个文件夹里有指向别处的链接，为避免改到别的地方，Tavotto 没有动它。",
@@ -8936,6 +8946,8 @@ export default interface Resources {
       "redraw": "重新生成",
       "redrawHint": "此图由脚本存为位图，导出 PDF 时会原样嵌入。点「重新生成」可重跑脚本改用矢量图，有差异时会先让你对照，支持撤销。",
       "rendering": "渲染中…",
+      "resume": "重新运行",
+      "resumeHint": "重新运行脚本，生成这张图。",
       "runtimeMissingEnvironment": "找不到可用的渲染环境",
       "runtimeMissingSource": "脚本已不在磁盘上",
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
@@ -8943,7 +8955,10 @@ export default interface Resources {
       "runtimeRerunFailed": "重新运行失败",
       "sourceMissing": "原文件缺失",
       "sourceMissingHint": "项目中已找不到这张图的素材文件。",
-      "stale": "脚本已更新"
+      "stale": "脚本已更新",
+      "stop": "停止",
+      "stopHint": "停止本次构建，之后可重新运行。",
+      "stopped": "已停止"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",
