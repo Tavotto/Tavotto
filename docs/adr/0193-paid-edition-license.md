@@ -176,3 +176,20 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - 正面：付款、开通、发信全自动；价格和档位改在 Stripe 后台，不发版；大陆可达；改客户端绕不过服务端的权益判断。
 - 代价：多一条出机数据流和一个付费链路；一份的激活码可以转给别人用（这是允许的；每份 2 台上限与服务端判断保证一份只值一份）；微信付款只能一次性，续费靠用户再买。
 - 未做（NOT_RUN）：服务端实现；测试模式全流程；官网价格页；Stripe 微信支付审核；正式模式；Windows / macOS 真机；卡用户自动续费；发票；内置 AI 转发与审阅加量本身。
+
+## 修订（2026-12-11）：官方冻结产物不认开发开关
+
+问题：§三「测试密钥只在设了 `TAVOTTO_LICENSE_ENDPOINT` 的开发 / 验收环境里认」按「端点合规」判断，而正式主机本身也是合规端点，全仓又没有「这是官方产物」的标记，
+于是官方构建上也能靠环境变量认一把自己的公钥。判据改为两层、同一处出口 `license.dev_endpoint_active()`：
+
+1. **官方冻结产物里一律不认**（`engine/buildchannel.py`，唯一判据，纯标准库）：`TAVOTTO_LICENSE_TEST_PUBKEY`、`TAVOTTO_PRO_DIR`、`TAVOTTO_PRO_TEST_RELEASE_PUBKEY` 在任何 PyInstaller 冻结进程里都不起作用；
+   标记由打包写进 PYZ（见 ADR 0198 §八 修订），冻结产物里标记缺失仍按发行处理（fail closed）。环境变量与用户可写目录都翻不掉它。
+2. **非冻结形态（源码 / pytest / wheel）也收紧**：测试公钥只在端点**解析成回环开发端点**时认，指向正式主机时不认。
+   联调用例相应改成回环端点 + `TAVOTTO_DIAG_DEV_LOOPBACK=1`（`tests/test_license.py`、`tests/test_hosted_ai.py`）。
+
+`TAVOTTO_LICENSE_ENDPOINT` 本身不受影响（仍受主机白名单约束，`PRODUCTION_LIVE` 关着时正式验收靠它）。
+
+**取值表**：源码 / pytest / `run.sh` = 非发行；pip / PyPI wheel 与 editable = 非发行；桌面冻结产物 = 发行；冻结但标记缺失 = 发行；CI 的 e2e 验收构建 = 非发行（仅放开 `--insecure-no-auth`，见 ADR 0008 修订）。
+**wheel 判非发行的理由与残留**：仓库是 AGPL，wheel 里的源码本来就能改，site-packages 里的标记文件用户可写，写了也没有防护力，反而挡住对 wheel 的联调；
+所以 wheel 上「回环端点 + `TAVOTTO_DIAG_DEV_LOOPBACK` + 自己的公钥」仍能让本机 `has()` 为真，这是已知并接受的残留——真正的权益判断在服务端（§六）。
+目标是「官方冻结产物不能靠环境变量绕过」。

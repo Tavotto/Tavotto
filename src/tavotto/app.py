@@ -97,6 +97,7 @@ from .engine import (
     bakedbaseline as engine_baked,
     bootstrap as engine_bootstrap,
     brand as engine_brand,
+    buildchannel as engine_buildchannel,
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
     cli as engine_cli,
@@ -29881,6 +29882,14 @@ def main():
         "仅供开发调试（vite dev proxy / 手工 curl），生产环境不要用",
     )
     args = ap.parse_args()
+    # 发行构建不许关会话认证（ADR 0008 修订）：在任何启动副作用（端口、清单、迁移）之前拒绝。
+    if (
+        args.insecure_no_auth or os.environ.get("TAVOTTO_INSECURE_NO_AUTH") == "1"
+    ) and not engine_buildchannel.insecure_no_auth_allowed():
+        ap.exit(
+            2,
+            "Tavotto 发行版不支持关闭本地会话认证（--insecure-no-auth / TAVOTTO_INSECURE_NO_AUTH）。\n",
+        )
     if args.desktop_sidecar:
         engine_startupphase.mark("imports_done")
     # 壳的 hello（stdin 首行）要在恢复项目之前看一眼：超时后「重新启动」带 safe_start，这一次不恢复上次项目

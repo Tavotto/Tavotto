@@ -205,3 +205,18 @@ license.py          has(feature)（0193，已合入）
   - 腾讯云 CDN 能否只对 `dl.tavotto.cn/pro/` 开鉴权、不影响更新通道（§五）；
   - macOS 上应用自己下载的可执行文件是否真的不带隔离属性（§六）；
   - 超时与空闲数值（§三 的 30 秒 / 10 分钟 / 连崩 3 次、§七 的 10 秒）是起步值，按真机实测再定。
+
+## 修订（2026-12-11）：开发 / 验收开关只给源码形态（§八）
+
+§八「开发 / 验收」那几条（`TAVOTTO_PRO_DIR`、`TAVOTTO_PRO_TEST_RELEASE_PUBKEY`、测试授权公钥）的前提从「设了 `TAVOTTO_LICENSE_ENDPOINT`」改为
+`license.dev_endpoint_active()`：**非冻结进程 + 端点解析成回环开发端点**（判据与取值表见 ADR 0193 修订，唯一出处 `engine/buildchannel.py`）。含义：
+
+- 任何冻结产物（正式安装包、CI 的验收构建）里这三个开关一律不认；安装包上不能再用测试授权 / 测试发布公钥联调。
+  发布前验收仍走 Lab 的 `scripts/winlab/pro_smoke.py`（源码形态、产品自己的 `proinstall` / `prohost` 代码、回环假服务）与 `pro_license_smoke.py` / `hosted_smoke.py`
+  （安装包 + 正式公钥 + 正式服务，已主动摘掉这些变量）。若将来必须在安装包上用测试服务联调，只能另做**单独的验收构建**（独立标记、独立命名、
+  独立工作流手动触发、绝不随正式发布链产出，`build_desktop.py` 拒绝验收标记），不得放宽正式冻结产物。
+- 宿主传给组件进程的环境里，非联调时剔除 `TAVOTTO_LICENSE_*` 与 `TAVOTTO_PRO_*`（组件的授权公钥编在组件自己里，不靠环境，见上「测试模式与正式模式隔离」）；联调时照传。
+- 构建标记：`packaging/tavotto.spec` 经 `scripts/build_channel.py` 生成顶层模块 `_tavotto_build_channel` 编进 PYZ；`TAVOTTO_BUILD_CHANNEL=acceptance` 只有 CI `windows-exe-smoke` 的 PyInstaller 步骤声明；
+  `build_desktop.py` 开头拒绝它、结尾让刚打出的 `tavotto-cli --build-channel-selftest` 自报必须是 `release`。
+
+闭源组件仓库（Tavotto/pro）若也有读环境变量放开测试公钥的路径，应同步只在其测试构建里编译进去（本仓库不改它）。

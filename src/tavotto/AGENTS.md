@@ -25,7 +25,7 @@ TS + Tailwind v4）。
 - **写回是事务**：prepare → verify（一次性 worker 全量重放 + 几何比对 + 像素门）
   → commit，任一环不过 409 且原件零改动；worker 一条 warning 即阻断。
 - **会话认证**旁路只有三个（pytest test_client / `--insecure-no-auth` /
-  `TAVOTTO_INSECURE_NO_AUTH=1`），新端点不得绕过 guard。
+  `TAVOTTO_INSECURE_NO_AUTH=1`），新端点不得绕过 guard；官方冻结产物不认旁路与授权开发开关（`engine/buildchannel.py`）。
 - **热会话状态 == 全量重放**：override 按 `_apply_rank` 的分档顺序应用，figure
   锚定 prop 每次重放；「有哪些 axes」只有 `axestraversal.ordered_axes` 一处（AST 门禁）。
 - **worker 生命周期**：请求一律有超时；状态未知的 worker 绝不复用；`kill()` 之后
