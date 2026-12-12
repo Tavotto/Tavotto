@@ -1,7 +1,8 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
 import { chartSourceFields } from '@/lib/chartSource'
-import { backendErrorText } from '@/lib/api'
+import { backendCodedErrorText, backendErrorText } from '@/lib/api'
+import { t } from '@/i18n'
 import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
 import type { ChartAxisEvidence, ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
@@ -197,7 +198,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
   }
   const fail = (s: ChartBindState, err: unknown) => {
     if (!ownsRequest(s)) return drop(s)
-    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: backendErrorText(err) } })
+    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: backendCodedErrorText(err, t('chartBind.dataFallback', { ns: 'workspace' })) } })
   }
   return {
     open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),

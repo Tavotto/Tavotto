@@ -2143,6 +2143,7 @@
     "menu": "用数据重算这张图",
     "beforeUpgrade": "计算图表升级前（{{time}}）",
     "confirmFailed": "这次没有写入计算图表：{{error}}",
+    "dataFallback": "数据或校准信息有误，请检查后重试。",
     "scaleLinear": "线性",
     "scaleLog": "对数",
     "dataPlaceholder": "直接从 Excel 或 CSV 粘贴，第一行是列名",
