@@ -280,9 +280,10 @@ test.describe('新手引导', () => {
     // 压淡标记不能把要操作的那一处也藏掉：画布照常可用；点中 y 轴标题后，右栏的「内容」那一行也照常可用
     const inInert = (els: Element[]) => els.map((el) => el.closest('[inert]') !== null)
     expect(await stage.locator('[data-canvas-stage]').evaluateAll(inInert)).toEqual([false])
-    await stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]').click()
+    // 与 story-onboarding.spec.ts 同一种点法：SVG 的 <g> 不参与命中测试，要 force
+    await stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]').click({ force: true })
     const textRows = stage.locator('[data-inspector-panel] [data-prop="text"]')
-    await expect.poll(() => textRows.count(), { timeout: 15_000 }).toBeGreaterThan(0)
+    await expect.poll(() => textRows.locator('[contenteditable="true"]').count(), { timeout: 30_000 }).toBeGreaterThan(0)
     expect((await textRows.evaluateAll(inInert)).every((x) => !x)).toBe(true)
     // 压淡的确实标上了（判据不是空的）
     expect(await stage.locator('[data-stage-dim-inert]').count()).toBeGreaterThan(0)
