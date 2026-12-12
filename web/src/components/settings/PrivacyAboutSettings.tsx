@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentLocale, t as translate } from '@/i18n'
 import { fetchBuildVersion, type TelemetrySettings } from '@/lib/api'
-import { PRIVACY_DOC_URL, PRO_NAME, PRODUCT_NAME, REPO_URL, supportPageUrl } from '@/lib/brand'
+import { PRO_NAME, PRODUCT_NAME, REPO_URL, privacyDocUrl, supportPageUrl } from '@/lib/brand'
 import { paletteSource } from '@/lib/palette/catalog'
 import { paletteUi } from '@/lib/paletteUi'
 import { TELEMETRY_DISCLOSED_EVENTS } from '@/lib/telemetryDisclosure'
@@ -223,7 +223,7 @@ function PrivacyBlock() {
         <TelemetryDataDisclosure />
         <div>
           <a
-            href={PRIVACY_DOC_URL}
+            href={privacyDocUrl(currentLocale())}
             target="_blank"
             rel="noreferrer"
             className="text-sm text-ink-2 underline underline-offset-2 hover:text-ink"
@@ -287,7 +287,7 @@ function TelemetryDataDisclosure() {
       </p>
       {/* 「本机优先」这条完整承诺 */}
       <p data-privacy-network-summary className="type-caption">
-        {st('about.privacy')}
+        {st('about.privacy', { product: PRODUCT_NAME, pro: PRO_NAME })}
         {diagSend && ` ${st('about.privacySend')}`}
         {contact && ` ${st('about.privacyContact')}`}
       </p>
