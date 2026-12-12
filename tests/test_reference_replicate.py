@@ -1642,22 +1642,26 @@ def test_tool_descriptions_state_the_privacy_facts_the_limits_and_no_tracing(too
     assert "with_reference" in tools["tavotto_layout_render"]["inputSchema"]["properties"]
 
 
-def test_the_approved_privacy_sentence_is_in_the_connect_ai_dialog_resources():
-    """连接 AI 页（`dialogs.json` 的 `connectAi.outbound.reference`）：用户批准原文逐字（ADR 0223 §4.3 / §十 第 1 条）。"""
+def test_the_approved_privacy_sentences_live_in_the_policy_not_the_connect_ai_dialog():
+    """批准原文（ADR 0223 §4.3 / §十 第 1 条）不再放在「连接 AI」弹窗里（维护者 2026-12-11 要求移除），
+    改由 docs/privacy.md 承载：英文原文逐字在隐私页；弹窗资源里不再有 `connectAi.outbound`。"""
     import json
 
-    root = Path(__file__).resolve().parents[1] / "web" / "src" / "i18n" / "locales"
-    zh = json.loads((root / "zh-CN" / "dialogs.json").read_text(encoding="utf-8"))
+    root = Path(__file__).resolve().parents[1]
+    locales = root / "web" / "src" / "i18n" / "locales"
+    for loc in ("zh-CN", "en-US"):
+        dlg = json.loads((locales / loc / "dialogs.json").read_text(encoding="utf-8"))
+        assert "outbound" not in dlg["settings"]["connectAi"]
+    policy = (root / "docs" / "privacy.md").read_text(encoding="utf-8")
+    assert (
+        "While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else."
+        in policy
+    )
+    assert (
+        "\u201cReference replication\u201d sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else."
+        in policy
+    )
     sent = "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
-
-    def find(node):
-        if isinstance(node, dict):
-            if node.get("reference") == sent:
-                return True
-            return any(find(v) for v in node.values())
-        return False
-
-    assert find(zh)
     adr = (
         Path(__file__).resolve().parents[1] / "docs" / "adr" / "0223-agent-drawing-harness.md"
     ).read_text(encoding="utf-8")

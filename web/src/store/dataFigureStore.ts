@@ -11,6 +11,11 @@ import {
   aiDataChoiceGet,
   aiDataChoiceSet,
   aiDataFilesAll,
+  aiDataLinkDelete,
+  aiDataLinkSet,
+  DATA_LINK_MOUNT,
+  isLinkedDataPath,
+  type DataLinkStatus,
   aiDataUnderstanding,
   aiDataOverview,
   backendErrorMsg,
@@ -97,7 +102,7 @@ export interface MixedInfo {
 }
 
 /** 右栏三个下拉的角色 */
-export type RoleKey = 'x' | 'y' | 'group'
+export type RoleKey = 'x' | 'y' | 'group' | 'color'
 
 /** 「需要你确认」两项对应的 `answers` 键：只有用户点击才写；模型的建议（`SUGGEST_KEYS`）不含它们 */
 export type ConfirmKey = 'error' | 'design' | 'purpose'
@@ -131,7 +136,7 @@ export interface DataFigureHost {
   dismissAddedNote: () => void
   /** 此刻激活画布的规范绑定（`doc.profile` 的深拷贝；没绑定 = null）。草稿第一次出候选时取一次，之后草稿自己持有。没注册 = null */
   canvasBinding?: () => DocumentProfile | null
-  /** 绑定 → 随请求发给后端的那份已解析规范（`resolveDocumentSpec(binding, 清单).profile`）。没注册 = 不带规范 */
+  /** 绑定 → 随请求发给后端的那份已解析规范（`resolveStyleSpec(binding, 清单).profile`）。没注册 = 不带规范 */
   resolveSpec?: (binding: DocumentProfile) => Record<string, unknown> | null
   /** 图画好、要进编辑器那一刻：让新图落的那张画布带上同一份绑定（见 `lib/dataFigureInherit`）；返回收手函数。没注册 = 什么都不做 */
   armInherit?: (binding: DocumentProfile, still: () => boolean) => () => void
@@ -147,7 +152,23 @@ interface DataFigureStore {
   draftOpen: boolean
   /** 临时标签此刻是激活的（画布内容区显示的是这份数据，不是画布） */
   draftActive: boolean
+  /**
+   * 这份草稿是助手对话里哪一次交接出的（`previewFromAssistant` 的 `key`）；null = 数据页自己开的。对话里那张备选卡片只在它等于自己的 key、
+   * 且表还是同一份时才是活的（数据页换了文件 = 卡片退成静态摘要）。临时标签没打开时（`draftOpen` 假）这份草稿是「安静」的：
+   * 不起「读懂数据」（它会发文字样本与数值范围，超出对话里「只看文件名、列名、列类型」那句话）、没成的结局不把画布换成草稿页
+   */
+  chatKey: string | null
   files: FilesState
+  /** 项目关联的外部数据文件夹的状态（随清单一起读到；没读过 / 老后端 = null） */
+  link: DataLinkStatus | null
+  /** 关联文件夹每换一次（更换 / 断开）换一个新值：别的数据 store 据此丢掉按 `@data/…` 路径记着的东西（同名文件已经是另一份数据） */
+  linkGen: number
+  /** 更换 / 断开的请求已经发出、还没回来：后端可能已经换了，`linkGen` 还没变。这段时间里旧清单上的 `@data/…` 不能再起新动作 */
+  linkChanging: boolean
+  /** 关联（或更换）外部数据文件夹，留在当前项目；成功后重读清单。失败抛 `ApiError`（调用方把它说出口） */
+  linkFolder: (path: string) => Promise<void>
+  /** 断开关联（只删记录）并重读清单 */
+  unlinkFolder: () => Promise<void>
   /** 用户点中的那一张表 */
   selected: TableRef | null
   /** 「合画一张」：几份表合进同一张图（`selected` 是其中第一份，数据条 / 概览认它）；单份流程是 null。只由 `selectGroup` 设，`select` / `closeDraft` / `clear` 复位 */
@@ -245,6 +266,14 @@ interface DataFigureStore {
    * （引擎按词选定的列）先填好再出候选——等同用户自己在右栏选了这几列。**只认 `x` / `y` / `group`**：确认题（`ConfirmKey`）不经这里，只由用户在右栏点。
    */
   openFromAssistant: (ref: TableRef, picks: Record<string, unknown>) => void
+  /**
+   * 助手对话里的交接直接出备选（ADR 0236 §三，用户 2026-12-09「把结果的几个备选直接在对话框内用卡片的形式展示出来」）：与 `openFromAssistant`
+   * 同一份状态、同一条出备选 / 确认 / 新建的路，只是**不开抽屉、不翻临时标签**。同一个 `key` 只出一次（轮询重复送达 / 重挂载不重出）；
+   * 数据页正在出图时什么都不做（返回 false，卡片退成「在数据页打开」）
+   */
+  previewFromAssistant: (ref: TableRef, picks: Record<string, unknown>, key: string) => boolean
+  /** 对话卡片的「在数据页调整」：这份安静的草稿翻到数据页上（抽屉 + 临时标签），状态原样不动 */
+  showChatDraft: () => void
   /** 「合画一张」：开临时标签、把这几份（≥ 2）一起交给后端出候选 */
   selectGroup: (refs: TableRef[]) => void
   /** 合画数据条切到某个文件：这份的概览还没读（或表头行换了、键变了）才读，读过的不重读 */
@@ -264,6 +293,8 @@ interface DataFigureStore {
   setGroupKeep: (names: string[] | null) => void
   /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
   drawAnyway: () => void
+  /** 依据行上的「改用线性刻度 / 改用对数刻度」（横轴按倍数取值时才有）：对数是后端的缺省，所以只有 `linear` 写进 `answers.x_scale`。不算动了列角色下拉 */
+  setXScale: (scale: 'log' | 'linear') => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -328,6 +359,8 @@ export const dataFigureEpoch = (): number => epoch
 let filesSeq = 0
 /** 清单在途时又来了磁盘变化：只记一个标记，在途那次结束后恰好补一次尾随重读（保证最后一个事件之后的磁盘状态一定被读到） */
 let filesDirty = false
+/** `linkGen` 的发号器（只增；`clear()` 把状态里的值归 0，但不重用旧号） */
+let linkGenSeq = 0
 let proposeSeq = 0
 let runSeq = 0
 /**
@@ -341,6 +374,8 @@ const overviewSeq = new Map<string, number>()
 let readCtl: AbortController | null = null
 /** 当前合并标签里「本标签内已读过 / 在读」的概览键：新开标签清空，磁盘事件清空；`ensureOverview` 不重复读 */
 const groupFresh = new Set<string>()
+/** 已经出过备选的助手交接（`previewFromAssistant` 的 key）：与眼下哪份草稿属于对话无关，只增；换项目（`clear()`）时清空——对话也随项目清空 */
+const chatsSeeded = new Set<string>()
 /** 同一个 (会话, 备选) 的提交请求号：一次点击一个，不确定的重试复用它（换号 = 后端当成新的一次、会建 `_2`） */
 let commitRid: { for: string; rid: string } | null = null
 let ridCounter = 0
@@ -376,7 +411,11 @@ function codeOf(e: unknown): string {
 const initial = {
   draftOpen: false,
   draftActive: false,
+  chatKey: null as string | null,
   files: { status: 'idle' } as FilesState,
+  link: null as DataLinkStatus | null,
+  linkGen: 0,
+  linkChanging: false,
   selected: null as TableRef | null,
   group: null as TableRef[] | null,
   overviewGen: 0,
@@ -709,12 +748,61 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     proposeSeq += 1
     stopUnderstanding()
     commitRid = null
-    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, ...e.snap, drawingId: null, problem: null, error: null, understanding: false, aiOutcome: null, readRid: null })
+    set({ selected: e.refs[0]!, group: e.group, draftOpen: true, draftActive: true, fresh: null, chatKey: null, ...e.snap, drawingId: null, problem: null, error: null, understanding: false, aiOutcome: null, readRid: null })
     restoredSession = e.snap.session
     sessionLiveAt = e.liveAt
     sessionSizes = { ...e.sizes }
     if (e.group) for (const r of e.group) if (get().overviews[overviewKeyOf(r, get().headerRows)]) groupFresh.add(overviewKeyOf(r, get().headerRows))
     if (e.job) trackUnderstanding({ id: e.job, state: 'pending' }, currentProjectId())
+  }
+
+  /**
+   * 关联文件夹换了：`@data/…` 下的同名文件已经是**另一份数据**，按路径记着的表头行、概览、留存草稿、在飞的读表都不能再用
+   * （旧的表头行套到新文件上会把第一行数据当表头，且没有任何报错）。项目自己的数据不动。
+   */
+  function forgetLinkedFolder(queued = false): void {
+    const touches = (refs: readonly TableRef[]) => refs.some((r) => isLinkedDataPath(r.path))
+    const own = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([p]) => !isLinkedDataPath(p)))
+    /** `overviewKey` = `[path, sheet]` 的 JSON + 表头行：按 JSON 里的路径前缀认 */
+    const linkedKey = (k: string) => k.startsWith(`["${DATA_LINK_MOUNT}/`)
+    for (const e of [...kept]) if (touches(e.refs)) dropKept(e)
+    for (const [k, n] of [...overviewSeq]) if (linkedKey(k)) overviewSeq.set(k, n + 1)
+    for (const k of [...groupFresh]) if (linkedKey(k)) groupFresh.delete(k)
+    const { selected, group, scriptHint } = get()
+    if (touches(group ?? (selected ? [selected] : []))) {
+      // 在共用队列里换的：此刻没有图真的在画，`drawingId` 只可能是排在后面、轮到时会作废的那一张——不清掉，`closeDraft` 只会收起标签
+      if (queued) set({ drawingId: null })
+      get().closeDraft()
+    }
+    // 先作废来历核对、再换 `linkGen`：属性栏凭 `linkGen` 变化重新核，反过来那次新核对会被一并作废
+    useFigureOriginStore.getState().forgetLinked()
+    set((s) => ({
+      headerRows: own(s.headerRows),
+      autoHeaderRows: own(s.autoHeaderRows),
+      overviews: Object.fromEntries(Object.entries(s.overviews).filter(([k]) => !linkedKey(k))),
+      scriptHint: scriptHint && isLinkedDataPath(scriptHint) ? null : scriptHint,
+      linkGen: ++linkGenSeq,
+    }))
+  }
+
+  /** 更换 / 断开关联文件夹。和提交排同一条队：正在画的那一张先画完，不会画到一半文件夹换掉 */
+  function changeLink(send: (pj: string | null) => Promise<DataLinkStatus>): Promise<void> {
+    const pj = currentProjectId()
+    const ep = epoch
+    return runExclusive(async () => {
+      if (ep !== epoch) return
+      set({ linkChanging: true })
+      try {
+        const status = await send(pj)
+        if (ep !== epoch) return
+        forgetLinkedFolder(true)
+        set({ link: status })
+      } finally {
+        if (ep === epoch) set({ linkChanging: false })
+      }
+    }).then(async () => {
+      if (ep === epoch) await get().loadFiles()
+    })
   }
 
   const headerFixed = (): boolean => {
@@ -890,7 +978,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
           ...(Object.keys(answers).length ? { answers } : {}),
           // 只有一两行的表：用户点「仍然绘图」重出时不起「读懂数据」（为这样的表多发一次模型出站没有意义）
-          ...(answers.few_points === 'draw' ? { understand: false } : {}),
+          ...(answers.few_points === 'draw' || quiet() ? { understand: false } : {}),
           ...(hasHeaders && !prepared ? { header_rows: get().headerRows } : {}),
           ...(spec ? { spec } : {}),
           ...(fontRange ? { font_range: fontRange } : {}),
@@ -1141,15 +1229,44 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     if (origin) useFigureOriginStore.getState().register(origin)
   }
 
-  /** 没成 / 要说话的结局：把临时标签翻出来（出图期间用户可能已经把它收起了） */
-  const showOutcome = (patch: Partial<typeof initial>) => set({ draftOpen: true, draftActive: true, drawingId: null, ...patch })
+  /** 点「画这一张」那一刻的归属：项目、代际，以及读的是不是关联文件夹里的表（是的话连同那一刻的 `linkGen`） */
+  interface DrawOwner {
+    ep: number
+    pj: string | null
+    linkGen: number | null
+  }
+  const drawOwner = (): DrawOwner => {
+    const { group, selected, linkGen } = get()
+    const linked = (group ?? (selected ? [selected] : [])).some((r) => isLinkedDataPath(r.path))
+    return { ep: epoch, pj: currentProjectId(), linkGen: linked ? linkGen : null }
+  }
+
+  /** 草稿是对话里出的、临时标签没打开（见 `chatKey`） */
+  const quiet = () => get().chatKey != null && !get().draftOpen
+
+  /** 没成 / 要说话的结局：把临时标签翻出来（出图期间用户可能已经把它收起了）；安静的草稿不翻，结局留在对话卡片里 */
+  const showOutcome = (patch: Partial<typeof initial>) => set({ ...(quiet() ? {} : { draftOpen: true, draftActive: true }), drawingId: null, ...patch })
+
+  /** 助手交接的那份表与列：`answers` 只写 `x` / `y` / `group`（等同用户在右栏选了这几列），确认键不经这里 */
+  function seedFromAssistant(ref: TableRef, picks: Record<string, unknown>, extra: Partial<typeof initial>): void {
+    const seeded: Record<string, unknown> = {}
+    for (const k of SUGGEST_KEYS) if (k in picks) seeded[k] = picks[k]
+    ensureBinding()
+    const stashed = stashCurrent()
+    if (!stashed) discardSession()
+    commitRid = null
+    set({ selected: ref, group: null, sources: null, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null, ...extra })
+    void run({ keepChoices: true })
+  }
 
   /**
    * `owner`：点「画这一张」/「再试一次」那一刻的项目与代际。提交排在共用串行队列里，轮到时可能已换了项目：
    * 此时 `capture` 抓到的是**现在**的项目（B），拿 A 的会话去发等于串了项目——所以快照必须在排队之前取，轮到时先核，对不上就什么都不发。
    */
-  async function commit(sessionId: string, items: Candidate[], itemId: string, retried: boolean, owner?: { ep: number; pj: string | null }): Promise<void> {
+  async function commit(sessionId: string, items: Candidate[], itemId: string, retried: boolean, owner?: DrawOwner): Promise<void> {
     if (owner && (owner.ep !== epoch || owner.pj !== currentProjectId())) return
+    // 排队期间换过关联文件夹：点的是旧文件夹里的那份，不拿同名的新文件去画
+    if (owner && owner.linkGen !== null && owner.linkGen !== get().linkGen) return
     const seq = { current: () => commitSeq }
     commitSeq += 1
     const cap = capture(seq)
@@ -1288,7 +1405,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         // 「读懂数据」用哪个 AI：清单里带着的对象；发出时有写在途、或这期间有写开始 / 结束（`choiceStamp` 变了）、或现在还有写在途、或这期间又发出了更晚的读（轻量 GET / 另一次清单，`readSeq` 变了），这份就可能是旧的，不拿它盖掉
         const fresh = !writeBusy && askedStamp === choiceStamp && writesInFlight === 0 && askedRead === readSeq
         const choice = r.understanding && typeof r.understanding === 'object' ? r.understanding : undefined
-        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true } })
+        const link = r.link && typeof r.link === 'object' ? r.link : null
+        const was = get().link
+        // 别的标签页换过文件夹：这里是从清单里才知道的，同样先作废旧文件夹留下的东西
+        if (was && link && was.path !== link.path) forgetLinkedFolder()
+        set({ files: { status: 'ready', entries: r.files, truncated: r.truncated === true }, link })
         if (fresh) {
           if (choice) applyChoice(choice)
           else set({ understandingChoice: null, understandingAvailable: typeof r.understanding_available === 'boolean' ? r.understanding_available : null })
@@ -1304,6 +1425,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         void get().loadFiles()
       }
     },
+
+    linkFolder: (path) => changeLink((pj) => aiDataLinkSet(path, pj)),
+    unlinkFolder: () => changeLink((pj) => aiDataLinkDelete(pj)),
 
     invalidateFiles: () => {
       const st = get().files.status
@@ -1342,7 +1466,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         return
       }
       commitRid = null
-      set({ selected: ref, group: null, sources: null, draftOpen: true, draftActive: true, fresh: null })
+      set({ selected: ref, group: null, sources: null, draftOpen: true, draftActive: true, fresh: null, chatKey: null })
       void run()
     },
 
@@ -1353,14 +1477,24 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         set({ draftOpen: true, draftActive: true })
         return
       }
-      const seeded: Record<string, unknown> = {}
-      for (const k of SUGGEST_KEYS) if (k in picks) seeded[k] = picks[k]
-      ensureBinding()
-      const stashed = stashCurrent()
-      if (!stashed) discardSession()
-      commitRid = null
-      set({ selected: ref, group: null, sources: null, draftOpen: true, draftActive: true, fresh: null, answers: seeded, autoPicks: {}, mixed: null, roles: null })
-      void run({ keepChoices: true })
+      seedFromAssistant(ref, picks, { draftOpen: true, draftActive: true, chatKey: null })
+    },
+
+    previewFromAssistant: (ref, picks, key) => {
+      // 出过的交接不再出：哪怕之后数据页选了别的（`chatKey` 已清），助手面板重挂也不能把旧交接重放一遍、盖掉眼前的草稿（Codex #2696）
+      if (get().chatKey === key || chatsSeeded.has(key)) return true
+      if (get().drawingId) return false
+      chatsSeeded.add(key)
+      if (get().files.status === 'idle') void get().loadFiles()
+      // 数据页此刻开着别的草稿：照常存起来（切回去原样放回），标签开不开保持原样——用户正看着数据页时，看到的就是这一份
+      seedFromAssistant(ref, picks, { chatKey: key })
+      return true
+    },
+
+    showChatDraft: () => {
+      if (get().chatKey == null || !get().selected) return
+      host.openDrawer()
+      set({ draftOpen: true, draftActive: true })
     },
 
     ensureOverview: (ref) => {
@@ -1388,7 +1522,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         return
       }
       commitRid = null
-      set({ selected: refs[0]!, group: refs, sources: null, draftOpen: true, draftActive: true, fresh: null })
+      set({ selected: refs[0]!, group: refs, sources: null, draftOpen: true, draftActive: true, fresh: null, chatKey: null })
       void run()
     },
 
@@ -1404,7 +1538,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       runSeq += 1
       stopUnderstanding()
       commitRid = null
-      set({ draftOpen: false, draftActive: false, selected: null, group: null, sources: null, ...idleDraft })
+      set({ draftOpen: false, draftActive: false, selected: null, group: null, sources: null, chatKey: null, ...idleDraft })
     },
 
     activateDraft: () => {
@@ -1435,11 +1569,21 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       reask((a) => ({ ...a, few_points: 'draw' }))
     },
 
+    setXScale: (scale) => {
+      if (get().drawingId) return
+      reask((a) => {
+        const { x_scale: _was, ...rest } = a
+        return scale === 'linear' ? { ...rest, x_scale: 'linear' } : rest
+      })
+    },
+
     setRole: (key, value) => {
       if (get().drawingId) return
       // 用户改了哪一项，就清掉与那一项绑定的自动键：改横轴 → 清 `x_measure`（它说的就是「原来那个横轴」）；原来是「不要横轴 + 多列纵轴」
       // （把列当分组）而用户选了真横轴 → 纵轴收回第一列（数组只在没有横轴时才是分组）；用户选单列纵轴 → 放掉那个「不要横轴」的绑定。
-      const a = { ...get().answers, [key]: value }
+      const a: Record<string, unknown> = { ...get().answers, [key]: value }
+      // 用户亲手选了横轴 / 纵轴：后端不再把「空间坐标对一个量」自动改写成平面分布图（模型建议和自动套用的不带这个键）
+      if (key === 'x' || key === 'y') a.axes = 'user'
       // 换了分组列（或不分组）：原来选的水平属于另一列，一并清掉
       // 横向排序点图的名字属于类别横轴那一列：换了横轴也清掉（后端对不属于名字列的 `group_keep` 回 400）
       const gl0 = get().groupLevels
@@ -1450,6 +1594,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (key === 'x') {
         delete a.x_measure
         delete auto.x_measure
+        delete a.x_scale // 刻度是为原来那根横轴选的
         if (was.x === 'none' && Array.isArray(was.y) && value !== 'none') {
           a.y = was.y[0]
           delete auto.y
@@ -1524,7 +1669,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (!sid || get().drawingId || get().phase !== 'ready') return // 没有候选 / 正在画：不重复提交
       // 先把「正在画」摆出来（可能要排在批量出图的一份后面）；真正的提交在串行锁里做
       set({ drawingId: id, problem: null })
-      const owner = { ep: epoch, pj: currentProjectId() }
+      const owner = drawOwner()
       await runExclusive(() => commit(sid, get().candidates, id, false, owner))
     },
 
@@ -1536,7 +1681,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         if (last) {
           const [session, id] = last.for.split('/')
           set({ drawingId: id!, problem: null })
-          const owner = { ep: epoch, pj: currentProjectId() }
+          const owner = drawOwner()
           await runExclusive(() => commit(session!, [], id!, false, owner))
           return
         }
@@ -1596,7 +1741,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 
     rerunForConnection: () => {
       const { selected, phase, drawingId, answers, autoPicks } = get()
-      if (!selected || drawingId) return
+      if (!selected || drawingId || quiet()) return
       // 候选请求还在途：它是按换 AI 之前的选择发的，回来的读懂数据结果不会被应用（`choiceGen`）；落定之后补跑一次（`propose` 收尾处）
       if (phase === 'loading') {
         pendingChoiceRerun = true
@@ -1731,6 +1876,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       inheritOff?.()
       inheritOff = null
       groupFresh.clear()
+      chatsSeeded.clear()
       filesDirty = false
       commitRid = null
       overviewSeq.clear()

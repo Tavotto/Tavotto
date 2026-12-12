@@ -35,6 +35,7 @@ OPTIONS = {
 
 #: 备选码 → 一句话说明这种画法（Agent 向用户转述备选时用）
 CANDIDATES = {
+    "field_map": "平面分布图（两个位置坐标，用颜色表示每个位置的数值）",
     "ranking_dots": "横向排序点图（名字很多时只画最高的几个）",
     "ranking_points": "按数值从高到低排好的点图",
     "ranking_bar": "按数值排序的柱图（从 0 起）",
@@ -49,6 +50,7 @@ CANDIDATES = {
     "line_points": "折线 + 数据点",
     "line_band": "折线 + 误差带",
     "line_units": "每个样本一条线（重复测量）",
+    "scatter_identity": "等比例散点 + y = x 参考线（两列是同一个量）",
     "scatter_fit": "散点 + 拟合直线",
     "scatter": "散点图",
     "hist": "直方图",

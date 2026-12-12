@@ -186,6 +186,7 @@ from overrides import (
     register_font_name_aliases,
     remember_axis_directions,
     scale_options,
+    script_patch_face,
     set_element_registrar,
     set_original_reader,
     state_reverse_index,
@@ -1345,6 +1346,27 @@ def _within(ax, fig) -> bool:
     return False
 
 
+def _legend_bar_candidates(state: FigState) -> list[tuple[str, str, object]]:
+    """逐柱分了颜色的柱组里，能当图例项来源的单根柱：自己带 label 的每一根，加上每种颜色的第一根（首种颜色除外——
+    它的示意与整条系列相同，归系列）。`(所属 axes gid, 柱 gid, Rectangle)`，次序与登记一致。"""
+    out: list[tuple[str, str, object]] = []
+    for el in state.elements:
+        if el["role"] != "bar_series":
+            continue
+        rects = el["artist"].artists
+        groups = seriesrole.bar_color_groups(_script_bar_colors(el["artist"], el["gid"], state))
+        if groups is None or max(groups) + 1 > seriesrole.MAX_BAR_COLOR_GROUPS:
+            continue
+        seen = {-1, groups[0]}
+        for k, (rect, g) in enumerate(zip(rects, groups, strict=True)):
+            label = str(rect.get_label() or "")
+            named = bool(label) and not label.startswith("_")
+            if named or g not in seen:
+                out.append((el["gid"].split(".", 1)[0], f"{el['gid']}.bar_{k}", rect))
+            seen.add(g)
+    return out
+
+
 def _bind_legends(state: FigState) -> None:
     """给每个图例的每一项找源对象（判据在 `overrides.bind_legend_entries`）。"""
     axes_gid_of = {
@@ -1361,6 +1383,7 @@ def _bind_legends(state: FigState) -> None:
                 continue
         owner = el["gid"].split(".", 1)[0]
         sources.append((owner, el["gid"], art))
+    bars = _legend_bar_candidates(state)
     # 色带的候选：此刻真在按数组上色、色图改得动的图元（`legendmodel.bind_colormap_swatches`）
     maps: list[tuple[str, str, object]] = []
     for el in state.elements:
@@ -1377,6 +1400,7 @@ def _bind_legends(state: FigState) -> None:
         if isinstance(parent, Axes):
             owner = axes_gid_of.get(id(parent))
             cands = [(g, a) for o, g, a in sources if o == owner]
+            bar_cands = [(g, a) for o, g, a in bars if o == owner]
             map_cands = [(g, a) for o, g, a in maps if o == owner]
             try:
                 auto = list(parent.get_legend_handles_labels()[0])
@@ -1389,6 +1413,7 @@ def _bind_legends(state: FigState) -> None:
             owners = {axes_gid_of.get(id(ax)) for ax in owned}
             scoped = parent is not state.fig
             cands = [(g, a) for o, g, a in sources if not scoped or o in owners]
+            bar_cands = [(g, a) for o, g, a in bars if not scoped or o in owners]
             map_cands = [(g, a) for o, g, a in maps if not scoped or o in owners]
             auto = []
             for ax in owned:
@@ -1397,7 +1422,7 @@ def _bind_legends(state: FigState) -> None:
                 except Exception:  # noqa: BLE001
                     pass
         try:
-            bind_legend_entries(leg, cands, auto)
+            bind_legend_entries(leg, cands, auto, bar_cands)
         except Exception as exc:  # noqa: BLE001 — 绑定失败只是没有绑定，不拦渲染
             print(f"[legend] {el['gid']} 的源对象绑定失败: {exc}", file=sys.stderr)
         try:
@@ -3145,6 +3170,18 @@ def _bar_series_fields(grp) -> list[dict]:
         {"prop": "visible", "type": "bool", "value": bool(r0.get_visible())},
         layer_order_field(round(float(r0.get_zorder()), 1)),
     ]
+
+
+def _script_bar_colors(grp, gid: str, state: FigState) -> list:
+    """每根柱**脚本原样**的面色：改过的取 `state.originals` 里那一份，没改过的读实况。"""
+    out = []
+    for k, rect in enumerate(grp.artists):
+        face = state.originals.get((f"{gid}.bar_{k}", "facecolor"))
+        if face is None:
+            face = script_patch_face(rect)
+        color = getattr(face, "original", face)
+        out.append(mpl.rcParams["patch.facecolor"] if color is None else color)
+    return out
 
 
 def _bar_fields(rect) -> list[dict]:
@@ -6275,6 +6312,14 @@ def _measure_manifest(
         # 缺席 = 系列（与旧后端同义，前端保持现行为）；判不了也当系列
         if el["role"] == "line" and not seriesrole.palette_series(artist, series_role_cache):
             entry["palette_series"] = False
+        # 脚本逐柱分了颜色的柱组（ADR 0210 修订 2026-12-11）：配色按这个分组逐柱上色，不把整组涂成一个颜色。
+        # 整组同色时缺席（与旧后端同义）；颜色种类多到是「颜色跟着数值走」时整组不归配色管
+        elif el["role"] == "bar_series":
+            groups = seriesrole.bar_color_groups(_script_bar_colors(artist, el["gid"], state))
+            if groups and max(groups) + 1 > seriesrole.MAX_BAR_COLOR_GROUPS:
+                entry["palette_series"] = False
+            elif groups:
+                entry["palette_groups"] = groups
         # 主体（小提琴的面 / 箱线的箱体）：配色按脚本原来的填充色分类上色（第二期）；只写 True，缺席 = 不是主体
         if el["role"] in ("fill", "patch") and seriesrole.palette_body(artist, series_role_cache):
             entry["palette_body"] = True

@@ -16,7 +16,7 @@
 import type { AiDataFacts, AiDataSeriesFacts } from '@/lib/api'
 
 /** 散点（relationship 一族）与折线 / 趋势（trend 一族）的画法码：族只在后端配方里，响应不带，所以按码认 */
-const SCATTER = ['scatter', 'scatter_fit']
+const SCATTER = ['scatter_identity', 'scatter', 'scatter_fit', 'field_map']
 const TREND = ['line_points', 'line_band', 'line_units']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
@@ -178,4 +178,31 @@ export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined
   if (!Array.isArray(asked) || asked.length < 2 || !adopted || adopted.length === 0) return null
   const want = new Set(asked as string[])
   return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
+}
+
+/**
+ * 预览的这张图能不能换横轴刻度：后端说这根横轴按倍数取值（`roles.xScale`），且这张是趋势一族（散点 / 分布不跟着换）。
+ * 返回此刻的刻度；`log` 时依据行末尾多一句说明，两种都带切换按钮。不适用 = null。
+ */
+export function xScaleOf(roles: { xScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
+  return roles?.xScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.xScale : null
+}
+
+/** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */
+const X_BASIS_CODES = ['wide_first', 'grid', 'grid_named', 'design_block', 'design_levels', 'date', 'picked_user', 'picked_ai'] as const
+export type XBasisCode = (typeof X_BASIS_CODES)[number]
+
+/**
+ * 横轴依据那一句的翻译键与参数。后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的）：横轴恰是 AI 套用的那一个（`autoPicks.x` 与 `answers.x` 同值）时改成 `picked_ai`。
+ * 用户自己点的横轴不写句子（`picked_user` = null：他自己选的，不必再说一遍）；没有横轴 / 码不认得 = null。
+ */
+export function xBasisOf(
+  roles: { x: string | null; xBasis?: string | null } | null | undefined,
+  answers: Record<string, unknown>,
+  autoPicks: Record<string, unknown>,
+): { key: `dataFigureV2.basis.xBasis.${XBasisCode}`; column: string } | null {
+  if (!roles || !roles.x || !roles.xBasis) return null
+  let code = (X_BASIS_CODES as readonly string[]).includes(roles.xBasis) ? (roles.xBasis as XBasisCode) : null
+  if (code === 'picked_user') code = autoPicks.x !== undefined && autoPicks.x === answers.x ? 'picked_ai' : null
+  return code ? { key: `dataFigureV2.basis.xBasis.${code}`, column: roles.x } : null
 }

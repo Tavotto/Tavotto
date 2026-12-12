@@ -143,6 +143,11 @@ function savedRuntime(dataDir: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // 原件是 Type 3 字体的 PDF：进单图编辑后会后台自动重画、写一条 `figure.frame` 并再渲染一次（体验报告 v3.1 2A）。
+  // 那一次渲染在飞时命中层不可点，点选会落空；这里还要逐次数渲染请求。量的不是它，让试画失败（= 保留原件、
+  // 不写文档）；自动重画由 `single-figure-font-redraw.spec.ts` 看护。与 `layout-timeline.spec.ts` 同一处理。
+  await page.route('**/api/engine/render*', (route) =>
+    (route.request().postData() ?? '').includes('"savefig"') ? route.abort() : route.fallback())
   await page.addInitScript(() => {
     localStorage.setItem('tavotto.ui', JSON.stringify({ prefsVersion: 2, snapEnabled: false }))
   })

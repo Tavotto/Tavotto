@@ -1,0 +1,3 @@
+## Figures without a target journal are now checked for readability only
+
+A figure that has no target journal and no chosen specification used to be checked against one research group's internal layout rules, so new users saw many "problems" that were really layout preferences. It is now checked against **General readability**: only things that would actually go wrong are flagged (elements outside the page, missing assets or glyphs, bitmaps below 300 dpi, text below 6 pt). Choose a journal and its own requirements apply, each with its source. The former default specification is still available under the name **Strict check**; projects already using it are unchanged. The same applies to checks run by Codex and Claude Code.

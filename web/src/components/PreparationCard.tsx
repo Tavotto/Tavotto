@@ -7,6 +7,9 @@ import {
   CircleAlert,
   CircleCheck,
   CircleQuestionMark,
+  Check,
+  Copy,
+  Download,
   Ellipsis,
   FileCodeCorner,
   ImageOff,
@@ -17,6 +20,7 @@ import {
   Unplug,
   X,
 } from '@/components/ui/icons'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { WorkdirChooseButton } from '@/components/WorkdirRow'
@@ -40,14 +44,16 @@ import {
   type WorkdirConfirmation,
   type WorkdirMode,
 } from '@/lib/api'
-import { formatMessage, i18n, t as translate } from '@/i18n'
+import { currentLocale, formatMessage, i18n, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
 import { envNotUsedSentence, visibleNotUsed } from '@/lib/envRejectionText'
 import { markAutoShown, wasAutoShown } from '@/lib/guideCardSeen'
 import { preparationPanelEnabled } from '@/lib/preparationFlag'
 import { originFactsOf, originViewOfCard } from '@/lib/importOrigin'
 import type { RemedyEnv } from '@/lib/fixRemedy'
-import { copyOverrideKey, dialogKinds, finishedWithFigures, nativeFallbackNote, prepRowKey, prepView, runAttempts, targetName, withAiUnavailable, type PrepPrimary, type PrepTone, type PrepView } from '@/lib/preparationText'
+import { buildFixPrompt } from '@/lib/fixPrompt'
+import { fixCopyKey, useFixPromptStore } from '@/store/fixPromptStore'
+import { copyOverrideKey, dialogKinds, finishedWithFigures, nativeFallbackNote, prepRowKey, prepView, runAttempts, targetName, withAiUnavailable, type PrepPrimary, type PrepTone, type PrepView, type ScriptErrorCard } from '@/lib/preparationText'
 import { dependenciesLine, issueLine, roleLabel, scanCard, scanLine, type ScanCardKind } from '@/lib/projectScanText'
 import { missingRequirements, readTokens, type ScriptArgsSchema } from '@/lib/scriptArgsForm'
 import { cn } from '@/lib/utils'
@@ -55,7 +61,7 @@ import { useCanvasToolbarVisible } from '@/components/CanvasToolbar'
 import { refreshProjectNow } from '@/store/liveSync'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { isDesktop, pickAnyFile } from '@/lib/desktop'
-import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, effectiveAgent, setConvertUnsandboxedWindows } from '@/lib/api'
+import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, effectiveAgent, hasUsableAi, setConvertUnsandboxedWindows } from '@/lib/api'
 import { parseRenames } from '@/lib/overrideIdentity'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -65,6 +71,7 @@ import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectScanStore } from '@/store/projectScanStore'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
+import { useWelcomeState } from '@/hooks/useWelcome'
 import {
   argsSchemaOf,
   draftDiffers,
@@ -166,6 +173,7 @@ export function PreparationCard() {
   const slow = useProjectScanStore((s) => s.slow)
   const forced = useProjectScanStore((s) => s.forced)
   const { hidden } = usePrepSurface()
+  const { visible: welcomeVisible, decided: welcomeDecided } = useWelcomeState()
   const lost = useProjectScanStore((s) => s.pollLost)
   const foreign = useForeignScriptStore((s) => s.offer !== null)
   const toolbarUp = useCanvasToolbarVisible()
@@ -176,6 +184,8 @@ export function PreparationCard() {
   const engineExited = useExitNoticeStore((s) => s.engineExit !== null)
   const copyOverrides = useInputCopyStore((s) => s.overrides)
   const canSendReport = useDiagSendStore((s) => s.capability !== null)
+  const aiConnected = useAiStore((s) => hasUsableAi(s.caps))
+  const fixCopied = useFixPromptStore((s) => { const k = fixCopyKey(entry?.report); return k !== null && !!s.copied[k] })
   const scanned = !entry && !hidden ? scanCard(scan, { slow, forced, lost }) : null
 
   let view: PrepView | null = null
@@ -196,6 +206,8 @@ export function PreparationCard() {
       engineExited,
       copyOverrides,
       canSendReport,
+      fixCopied,
+      aiConnected,
     })
   }
 
@@ -203,6 +215,9 @@ export function PreparationCard() {
   const scanKind = scanned?.kind ?? null
   useEffect(() => {
     if (hidden || focus || !scan) return
+    // 空画布中央的欢迎状态已经在说「此文件夹包含 N 张图」：那一屏就是首次打开的入口，右下角这张卡不再叠上去。
+    // 判不出（素材清单还没回来 / 上次排版还在恢复）就先等，别替恢复出来的画布吞掉这一次自动弹出
+    if (!welcomeDecided) return
     const ui = useUiStore.getState()
     if (!scanKind) {
       if (ui.guideCard !== 'closed' && !forced) ui.setGuideCard('closed')
@@ -210,12 +225,13 @@ export function PreparationCard() {
     }
     if (wasAutoShown(scan.project_id)) return
     if (scanKind === 'discover' || scanKind === 'choose') {
-      ui.setGuideCard('card')
+      // 欢迎状态可见时不弹，但照记「已弹过」，之后也不再自动弹；扫描结果仍可从命令面板的「显示项目检查结果」进入
+      if (!welcomeVisible) ui.setGuideCard('card')
       markAutoShown(scan.project_id)
     } else if ((scanKind === 'scanning' || scanKind === 'stuck') && ui.guideCard === 'closed') {
       ui.setGuideCard('pill')
     }
-  }, [hidden, focus, scan, scanKind, forced])
+  }, [hidden, focus, scan, scanKind, forced, welcomeDecided, welcomeVisible])
 
   // 角标状态下脚本发问：卡片自动展开（收起时不动——原对话框接着问）
   const asking = view?.input === true
@@ -264,6 +280,8 @@ const TONE_ICON: Record<Exclude<PrepTone, null>, ReactNode> = {
 }
 
 function toneIcon(tone: PrepTone, state: string): ReactNode {
+  // 缺少组件：标题左边一个「下载」记号（UX 4 设计稿）；这张卡本身没有语气色
+  if (state === 'deps') return <Download size={ICON_SIZE.md} className="shrink-0 text-ink-3" />
   if (!tone) return null
   // 图片扩展名与内容不符：一句话说清就够，不加警告图标（维护者 11-16）
   if (state === 'image_format') return null
@@ -375,7 +393,7 @@ function Shell({ label, step, icon, title, attrs, slot, details, detailsLabel, m
             data-prep-details-toggle
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="flex items-center gap-0.5 rounded-sm text-base text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
+            className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-sm text-base text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
           >
             {detailsLabel ?? pt('card.details')}
             {open ? <ChevronUp size={ICON_SIZE.sm} /> : <ChevronDown size={ICON_SIZE.sm} />}
@@ -459,6 +477,11 @@ const Row = ({ k, v, attr }: { k: string; v: ReactNode; attr?: string }) => (
 
 /* ------------------------------------------------------------------ 扫描（还没有会话） */
 
+/** 选中的那一行滚进它所在的列表（只动列表自己的滚动，不拖页面）；推荐项在第十行也一打开就看得见 */
+function scrollPickedIntoView(el: HTMLElement | null): void {
+  el?.scrollIntoView?.({ block: 'nearest' })
+}
+
 function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKind; key: string; values: Record<string, unknown> } }) {
   useTranslation('workspace')
   const plots = (scan.targets ?? []).filter((x) => x.role !== 'auxiliary')
@@ -484,9 +507,12 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
   const deps = dependenciesLine(scan)
   const details = (
     <>
-      {plots.slice(0, 6).map((x) => (
-        <Row key={x.script} k={roleLabel(x.role)} v={<span className="font-mono">{x.script}</span>} attr={`target:${x.script}`} />
-      ))}
+      {/* 标题说几个就列几个：全部渲染，多了在这块区域里滚动（不再只截前 6 个） */}
+      <div data-scan-targets data-scan-details-list className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
+        {plots.map((x) => (
+          <Row key={x.script} k={roleLabel(x.role)} v={<MiddleEllipsis text={x.script} kind="path" className="font-mono" />} attr={`target:${x.script}`} />
+        ))}
+      </div>
       {deps && <p data-scan-deps>{deps}</p>}
       {scan.issues.map((i) => (
         <p key={`${i.code}:${i.path ?? ''}`} data-scan-issue={i.code}>
@@ -523,19 +549,20 @@ function ScanCard({ scan, card }: { scan: ProjectScan; card: { kind: ScanCardKin
         attrs={attrs}
         slot={
           card.kind === 'choose' ? (
-            <fieldset className="flex flex-col gap-1.5" data-scan-choose>
+            <fieldset className="flex max-h-60 flex-col gap-1.5 overflow-y-auto" data-scan-choose>
               <legend className="sr-only">{title}</legend>
-              {plots.slice(0, 6).map((x) => (
+              {plots.map((x) => (
                 <label
                   key={x.script}
                   data-scan-target={x.script}
+                  ref={pick === x.script ? scrollPickedIntoView : undefined}
                   className={cn(
                     'flex items-center gap-2.5 rounded-md px-3 py-2',
                     pick === x.script ? 'bg-selected' : 'hover:bg-surface-hover',
                   )}
                 >
                   <Radio name="scan-target" checked={pick === x.script} onChange={() => setPick(x.script)} />
-                  <span className="min-w-0 truncate font-mono text-sm">{x.script}</span>
+                  <MiddleEllipsis text={x.script} kind="path" className="flex-1 font-mono text-sm" />
                 </label>
               ))}
             </fieldset>
@@ -660,6 +687,12 @@ function useStopRun(entry: PrepEntry): () => void {
   }
 }
 
+/** 脚本文件名（不是路径）：卡片标题不带扩展名（与素材卡一致），「复制修复说明」里带 */
+const scriptBaseName = (entry: PrepEntry, keepExtension: boolean): string => {
+  const base = targetName(entry).split(/[\\/]/).pop() ?? ''
+  return keepExtension ? base : base.replace(/\.[^.]+$/, '')
+}
+
 const primaryId = (p: PrepPrimary): string => (p.kind === 'action' ? p.action : p.kind)
 
 function primaryLabel(p: PrepPrimary, workdir: WorkdirMode | null): string {
@@ -705,7 +738,9 @@ function primaryLabel(p: PrepPrimary, workdir: WorkdirMode | null): string {
     case 'convert':
       return pt('convert.btn.start')
     case 'ai_fix':
-      return pt('btn.aiFix')
+      return p.label === 'handOff' ? pt('scriptError.handOff') : p.label === 'connect' ? pt('scriptError.connectAi') : pt('btn.aiFix')
+    case 'copy_fix':
+      return pt('scriptError.copyFix')
     case 'feedback':
       return p.label === 'sendUs' ? pt('btn.sendUs') : pt('btn.send')
     case 'repair_folder':
@@ -1016,6 +1051,18 @@ function useRunPrimary(entry: PrepEntry, onMany: () => void) {
           })
         }
         return null
+      case 'copy_fix': {
+        // 修复说明只写进本机剪贴板（用户点了才写）；写不进（无权限 / 非安全上下文）就如实说，不装作成功
+        const attempt = fixCopyKey(report)
+        if (!report || !attempt) return null
+        try {
+          await navigator.clipboard.writeText(buildFixPrompt(report, scriptBaseName(entry, true), currentLocale()))
+        } catch {
+          return pt('scriptError.copyFailed')
+        }
+        useFixPromptStore.getState().markCopied(attempt)
+        return null
+      }
       case 'feedback':
         // 打开发送问题反馈对话框（本机备包，逐次确认；源码复选框默认不勾——ADR 0118）
         useDiagSendStore.getState().setOpen(true)
@@ -1059,7 +1106,7 @@ function ConvertFiles({ files, ui }: { files: ConvertOutputFile[]; ui: FileChoic
         const choice = ui?.choices[f.name]
         return (
           <li key={f.name} data-convert-file={f.name} className="flex h-8 items-center gap-2 px-2.5">
-            <span className="min-w-0 flex-1 truncate text-ink" title={f.name}>{f.name}</span>
+            <MiddleEllipsis text={f.name} className="flex-1 text-ink" />
             {f.state !== 'missing' ? (
               <span
                 data-convert-file-state={f.state}
@@ -1625,9 +1672,13 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
 
   const p = view.primary
   const disabled = view.primaryDisabled && !(p?.kind === 'workdir' && workdir !== null)
+  const scriptError = view.scriptError
   const title =
     localError ??
-    // 跑完没出 Matplotlib 图、但脚本自己用位图库写了图片：这句话独立成一组键（`prep.rasterHint.*`）
+    // 脚本出错卡（UX 3.1）：标题是「{{script}} 未能生成」，原因句在标题下面（slot 里）
+    (scriptError
+      ? pt('scriptError.title', { script: scriptBaseName(entry, false) })
+      : // 跑完没出 Matplotlib 图、但脚本自己用位图库写了图片：这句话独立成一组键（`prep.rasterHint.*`）
     (view.state === 'no_figure_raster'
       ? // 没有落盘文件（动态路径 / 只 show / 文件还没出现）：不说「画成图片」，说「画的、不能直接编辑」（ADR 0143 修订 2026-10-23）
         pt(report?.no_figure_hint?.path ? 'rasterHint.line' : 'rasterHint.lineNoFile', view.sentence.values)
@@ -1639,7 +1690,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
           translate(`backend.${String(view.sentence.values.code)}`, { ns: 'errors', ...view.sentence.values })
         : view.sentence.key === 'copyProtected' && typeof view.sentence.values.folderKind === 'string'
           ? pt('line.copyProtected', { ...view.sentence.values, dir: pt(`folder.${view.sentence.values.folderKind}`) })
-          : pt(`line.${view.sentence.key}`, view.sentence.values))
+          : pt(`line.${view.sentence.key}`, view.sentence.values)))
   const originView = localError ? null : originViewOfCard(view.state)
   const attrs = {
     'data-prep-state': localError ? 'action_failed' : view.state,
@@ -1673,6 +1724,8 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
       }}
     >
       {p.kind === 'ai_fix' && <Sparkles size={ICON_SIZE.sm} />}
+      {scriptError && p.kind === 'copy_fix' && <Copy size={ICON_SIZE.sm} aria-hidden />}
+      {scriptError && p.kind === 'action' && <RotateCcw size={ICON_SIZE.sm} aria-hidden />}
       {primaryLabel(p, workdir)}
     </Button>
   )
@@ -1699,7 +1752,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
   const ghost =
     view.ghost === 'later' ? (
       <Later />
-    ) : view.ghost === 'stop' ? (
+    ) : view.ghost === 'stop' || view.ghost === 'cancel' ? (
       <Button
         variant="ghost"
         size="md"
@@ -1708,13 +1761,29 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         disabled={pending}
         onClick={stopRun}
       >
-        {pt('btn.stop')}
+        {pt(view.ghost === 'cancel' ? 'btn.cancel' : 'btn.stop')}
       </Button>
     ) : null
 
   // 「这一步」：参数块按 key 摆在固定位置——在 ready 与参数卡之间切换时输入框不重建、焦点不丢
   const slot: ReactNode[] = []
+  if (scriptError) {
+    slot.push(
+      <p key="script-error-reason" data-prep-script-error-reason className="text-base text-ink-2">
+        {translate(scriptError.reason.key, { ns: scriptError.reason.ns, ...scriptError.reason.values })}
+      </p>,
+    )
+    if (scriptError.copied) {
+      slot.push(
+        // 无底色的一行灰字：维护者「不要带底色的状态文字块」的规则优先，此处有意偏离附录 B 3.2 的 Notice 原语（ADR 0148 修订记了一笔）
+        <p key="fix-copied" data-prep-fix-copied className="text-sm text-ink-3">
+          {pt(scriptError.primaryIsHandOff ? 'scriptError.copiedNoticeAi' : 'scriptError.copiedNotice')}
+        </p>,
+      )
+    }
+  }
   if (view.slot === 'progress') slot.push(<Progress key="progress" />)
+  if (view.slot === 'installing') slot.push(<InstallingLine key="installing" report={report} script={script} />)
   if (view.slot === 'python_change') slot.push(<PythonChangeLine key="python-change" report={report} />)
   if (view.slot === 'workdir' && workdirPayload) {
     slot.push(<WorkdirChoice key="workdir" payload={workdirPayload} choice={workdir} onChoose={setWorkdir} />)
@@ -1734,7 +1803,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     slot.push(<EmbeddedInput key="input" requestId={report.runtime_input.id} answer={answer} />)
   }
   // 失败卡（版式 1）：一句话 + 一个主按钮，参数 / 详情 / 稍后全进页眉的「⋯」，点开才在卡体里原位展开
-  const compactFail = p?.kind === 'ai_fix' && !ownsInput
+  const compactFail = p?.kind === 'ai_fix' && !ownsInput && !scriptError
   const argsHere = scriptTargetName !== null && (view.argsOpen || (!compactFail && ARGS_FOLDED.has(view.state)) || (compactFail && panel === 'args'))
   if (argsHere) {
     slot.push(
@@ -1816,22 +1885,55 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
       />
     )
   }
-  const secondary =
-    view.secondary && (
+  // 脚本出错卡底部的次按钮 / 第三项（主按钮走上面那颗通用的）。「复制修复说明」复制过就就地变成「已复制」
+  function scriptErrorButton(slot: PrepPrimary, variant: 'secondary' | 'ghost'): ReactNode {
+    if (slot.kind === 'feedback') {
+      return <SendReportButton variant={variant} size="md" label={pt('scriptError.sendReport')} />
+    }
+    const copiedHere = slot.kind === 'copy_fix' && scriptError?.copied
+    // 底栏一行放不下四项（技术详情 + 重新运行 + 次按钮 + 主按钮）：次按钮在场时「重新运行」只留图标（文字给读屏，悬停有提示），不换行也不撑宽卡片
+    const iconOnly = slot.kind === 'action' && variant === 'ghost' && view.secondary !== null
+    const label = copiedHere ? pt('scriptError.copiedFix') : primaryLabel(slot, workdir)
+    return (
       <Button
-        variant="ghost"
+        variant={variant}
         size="md"
-        data-prep-alt={primaryId(view.secondary)}
-        title={primaryTitle(view.secondary)}
-        className="text-ink-2"
-        onClick={async () => {
-          const err = await runPrimary(view.secondary!, workdir)
-          if (err) setLocalError(err)
-        }}
+        data-prep-alt={primaryId(slot)}
+        title={iconOnly ? label : undefined}
+        className={cn(variant === 'ghost' && 'text-ink-2')}
+        loading={slot.kind === 'ai_fix' && fixBusy}
+        disabled={pending}
+        onClick={() => void runSlot(slot)}
       >
-        {primaryLabel(view.secondary, workdir)}
+        {slot.kind === 'copy_fix' &&
+          (copiedHere ? <Check size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />)}
+        {slot.kind === 'ai_fix' && <Sparkles size={ICON_SIZE.sm} />}
+        {slot.kind === 'action' && <RotateCcw size={ICON_SIZE.sm} aria-hidden />}
+        {iconOnly ? <span className="sr-only">{label}</span> : label}
       </Button>
     )
+  }
+  const runSlot = async (slot: PrepPrimary) => {
+    setLocalError(null)
+    const err = await runPrimary(slot, workdir)
+    if (err) setLocalError(err)
+  }
+  const secondary = view.secondary && (scriptError ? scriptErrorButton(view.secondary, 'secondary') : (
+    <Button
+      variant="ghost"
+      size="md"
+      data-prep-alt={primaryId(view.secondary)}
+      title={primaryTitle(view.secondary)}
+      className="text-ink-2"
+      onClick={async () => {
+        const err = await runPrimary(view.secondary!, workdir)
+        if (err) setLocalError(err)
+      }}
+    >
+      {primaryLabel(view.secondary, workdir)}
+    </Button>
+  ))
+  const third = view.third && scriptErrorButton(view.third, 'ghost')
   return (
     <>
       <Shell
@@ -1842,9 +1944,9 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
         attrs={attrs}
         slot={slot.length ? slot : undefined}
         details={compactFail ? undefined : details}
-        detailsLabel={ownsInput ? pt('card.allOutput') : undefined}
+        detailsLabel={ownsInput ? pt('card.allOutput') : scriptError ? pt('scriptError.details') : undefined}
         more={ownsInput ? <InputMore answer={answer} /> : failMenu || undefined}
-        ghost={compactFail ? undefined : secondary || ghost}
+        ghost={compactFail ? undefined : scriptError ? <>{third}{secondary}</> : secondary || ghost}
         aiFix={aiFix}
         primary={ownsInput ? <AnswerButton answer={answer} /> : (feedbackPrimary ?? primary ?? fallbackPrimary)}
       />
@@ -1888,14 +1990,14 @@ function SessionPill({ entry, view }: { entry: PrepEntry; view: PrepView }) {
   const enter = view.primary?.kind === 'enter_edit' ? view.primary : null
   const stopRun = useStopRun(entry)
   const stop =
-    view.ghost === 'stop' ? (
+    view.ghost === 'stop' || view.ghost === 'cancel' ? (
       <button
         type="button"
         data-prep-pill-stop
         className="shrink-0 rounded-full px-1.5 text-ink-2 outline-none hover:text-ink focus-visible:focus-ring"
         onClick={stopRun}
       >
-        {pt('btn.stop')}
+        {pt(view.ghost === 'cancel' ? 'btn.cancel' : 'btn.stop')}
       </button>
     ) : undefined
   return (
@@ -2077,7 +2179,10 @@ function PythonChangeLine({ report }: { report: PreparationReport | null }) {
   )
 }
 
-/** 要装的东西一行：装什么 · 装到哪（包名、来源细节在详情） */
+/**
+ * 缺组件卡的一行事实（装到哪、多大、要不要联网；标题已经点了名）。位置与联网取自报告里的影响摘要（ADR 0115：后端现算，前端不伪造）；
+ * 大小只有影响摘要里要先下载的私有 Python 才有，没有就省略这一分句，绝不凭空估一个。
+ */
 function InstallLine({ report }: { report: PreparationReport | null }) {
   useTranslation('workspace')
   const impact = report?.actions.find((a) => a.kind === 'prepare_dependencies')?.impact
@@ -2088,7 +2193,7 @@ function InstallLine({ report }: { report: PreparationReport | null }) {
       ? pt('install.many', { list: installs.slice(0, 3).join(', '), count: installs.length })
       : installs.join(', ')
     : pt('install.runtime')
-  // 装进「你为这个项目选的 Python」：整句话说清装什么、装到哪（不再拼「 · 装到…」）
+  // 装进「你为这个项目选的 Python」：整句话说清装什么、装到哪
   if (impact.target_kind === 'configured_interpreter') {
     return (
       <p className="text-sm text-ink-2" data-prep-install data-prep-install-target="configured_interpreter">
@@ -2096,10 +2201,36 @@ function InstallLine({ report }: { report: PreparationReport | null }) {
       </p>
     )
   }
+  if (impact.modifies_user_environment) {
+    return (
+      <p className="text-sm text-ink-2" data-prep-install>
+        {pt('install.toUser')}
+      </p>
+    )
+  }
+  const py = impact.private_python
+  const mb = py && py.origin === 'download' && py.download_bytes > 0 ? Math.max(1, Math.round(py.download_bytes / 1048576)) : 0
+  const key = impact.network_required === false ? 'install.factLocal' : mb > 0 ? 'install.factSizeNet' : 'install.factNet'
   return (
     <p className="text-sm text-ink-2" data-prep-install>
-      {what} · {pt(impact.modifies_user_environment ? 'install.toUser' : 'install.toManaged', { product: PRODUCT_NAME })}
+      {pt(key, { product: PRODUCT_NAME, mb })}
     </p>
+  )
+}
+
+/** 安装中：进度条 + 装完会自动做什么。「自动运行」只在运行意图还在时才说（后端报告里的 `intent.status`），否则装完就停在这里 */
+function InstallingLine({ report, script }: { report: PreparationReport | null; script: string }) {
+  useTranslation('workspace')
+  const auto = report?.intent?.status === 'active'
+  return (
+    <>
+      <Progress />
+      {auto && (
+        <p className="text-sm text-ink-2" data-prep-install-after>
+          {pt('install.autoRun', { script })}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -2243,8 +2374,8 @@ function LibraryEntriesHint({ payload }: { payload: LibraryModulePayload }) {
     <div className="flex flex-col gap-1.5" data-prep-library>
       {payload.entries.map((e, i) => (
         <div key={e.path} className="flex items-baseline justify-between gap-3" data-prep-row="library-entry">
-          <span className="min-w-0 truncate text-ink-2" title={e.path}>
-            <span className="font-mono">{e.open_script}</span>
+          <span className="min-w-0 flex-1 font-mono text-ink-2" title={e.path}>
+            <MiddleEllipsis text={e.open_script} kind="path" title={false} />
           </span>
           {i > 0 && (
             <Button
@@ -2312,6 +2443,36 @@ function RunHistory({ history }: { history: PreparationAttempt[] }) {
   )
 }
 
+/**
+ * 脚本出错卡「技术详情」里的出错现场：出错行前后各 2 行代码（出错行用 ink 加重、其余 ink-3，不加底色）+ 错误类型 + 位置。
+ * 代码片段是用户源码，只在本机界面出现（后端 `error.params.excerpt`；遥测与诊断包不读它）。
+ */
+function ScriptSite({ entry, card, excerpt }: { entry: PrepEntry; card: ScriptErrorCard; excerpt: { n: number; text: string }[] | undefined }) {
+  const rows = Array.isArray(excerpt) ? excerpt : []
+  const width = rows.length ? String(Math.max(...rows.map((r) => r.n))).length : 0
+  return (
+    <>
+      {rows.length > 0 && card.line !== null && (
+        <pre
+          data-prep-excerpt
+          aria-label={pt('scriptError.codeAria')}
+          className="max-h-40 overflow-auto rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs"
+        >
+          {rows.map((r) => (
+            <span key={r.n} data-prep-excerpt-line={r.n === card.line ? 'error' : undefined} className={cn('block whitespace-pre', r.n === card.line ? 'font-medium text-ink' : 'text-ink-3')}>
+              {`${String(r.n).padStart(width)} | ${r.text}`}
+            </span>
+          ))}
+        </pre>
+      )}
+      {card.exception && <Row k={pt('scriptError.errorType')} v={<span className="font-mono">{card.exception}</span>} attr="exception" />}
+      {card.line !== null && (
+        <Row k={pt('scriptError.location')} v={pt('scriptError.locationValue', { script: scriptBaseName(entry, true), line: card.line })} attr="location" />
+      )}
+    </>
+  )
+}
+
 function SessionDetails({ entry, view, draftRef }: {
   entry: PrepEntry
   view: PrepView
@@ -2363,6 +2524,9 @@ function SessionDetails({ entry, view, draftRef }: {
       {dialog && <GuiDialogHint payload={dialog} />}
       {/* 只有一个入口时卡片那句话已经说了它，详情里不重复；多个入口 / 没查全才列（2026-11-15 用户：别堆不必要的信息） */}
       {library && (library.entries.length > 1 || !library.complete) && <LibraryEntriesHint payload={library} />}
+      {failed && view.scriptError && (
+        <ScriptSite entry={entry} card={view.scriptError} excerpt={errParams?.excerpt} />
+      )}
       {failed && original && (
         <pre
           data-prep-error={error?.code ?? ''}
@@ -2433,7 +2597,7 @@ function SessionDetails({ entry, view, draftRef }: {
         />
       )}
       {runAttempts(report).length > 0 && <RunHistory history={runAttempts(report)} />}
-      {report?.target.script && <Row k={pt('detail.script')} v={<span className="font-mono">{report.target.script}</span>} attr="script" />}
+      {report?.target.script && <Row k={pt('detail.script')} v={<MiddleEllipsis text={report.target.script} kind="path" className="font-mono" />} attr="script" />}
       {env?.kind && (
         <Row
           k={pt('detail.usedBy')}

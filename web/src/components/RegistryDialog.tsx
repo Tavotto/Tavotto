@@ -57,6 +57,7 @@ import { Notice, NoticeReveal } from './ui/Notice'
 import { displayTraceback } from '@/lib/tracebackText'
 import { Select } from './ui/Select'
 import { TextInput } from './ui/Input'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 
 /**
  * 项目接入状态（Prompt 08）。
@@ -641,8 +642,8 @@ function PanelRow({
       <div className="flex items-center gap-3">
         <PanelThumb panel={panel} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-ink" title={panel.id}>
-            {fileName(panel.id)}
+          <p className="text-ink" title={panel.id}>
+            <MiddleEllipsis text={fileName(panel.id)} title={false} />
           </p>
           <p className="type-meta mt-0.5 flex min-w-0 items-center gap-1">
             {/* 状态只标异常项：可编辑是分组名与顶部芯片已经说过的，每行再画一遍绿勾 +「可编辑」是噪声 */}
@@ -650,8 +651,8 @@ function PanelRow({
             {panel.script && (
               <>
                 {panel.status !== 'editable' && <span aria-hidden>·</span>}
-                <span className="min-w-0 truncate font-mono" title={panel.script}>
-                  {panel.script}
+                <span className="min-w-0 flex-1 font-mono" title={panel.script}>
+                  <MiddleEllipsis text={panel.script} kind="path" title={false} />
                 </span>
               </>
             )}
@@ -972,8 +973,8 @@ function AllScriptsSection({
         {scripts.map((s) => (
           <li key={s.script} className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink" title={s.script}>
-                {s.script}
+              <span className="min-w-0 flex-1 font-mono text-sm text-ink" title={s.script}>
+                <MiddleEllipsis text={s.script} kind="path" title={false} />
               </span>
               <span className="type-meta shrink-0">
                 {translate(`registry.reason_${s.reason}`, { ns: 'dialogs' })}

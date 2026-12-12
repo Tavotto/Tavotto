@@ -213,6 +213,13 @@ test.afterAll(async () => {
 // 共用后端时先正常恢复，再通过应用新建空白排版。只删会话索引、留下正文会进入 ADR 0120 的
 // 找回判决，既不是空白起点，也不能证明「撤销这次加图」。不在测试之间制造损坏的恢复状态。
 test.beforeEach(async ({ page }) => {
+  // 这份图库的 PDF 原件是 Type 3 字体：进单图编辑后会在后台自动重画，成功后**单独记一步撤销**
+  //（体验报告 v3.1 2A）。它落在「撤销」之前还是之后看机器快慢：落在前面时，撤销一次撤掉的是重画、
+  // 不是「双击加面板」。这里量的不是它，让试画失败（= 保留原件、不写文档）；自动重画由
+  // `single-figure-font-redraw.spec.ts` 看护。与 `layout-timeline.spec.ts` 同一处理。
+  await page.route("**/api/engine/render*", (route) =>
+    (route.request().postData() ?? "").includes('"savefig"') ? route.abort() : route.fallback(),
+  );
   await page.goto(app.baseURL);
   await waitForDocumentReady(page);
   await page.locator('[data-document-menu]').click();
@@ -284,7 +291,11 @@ test("降档之后：选中图内元素、属性面板打得开、撤销回得�
   // 的是「整张图」回退；而旧判据只断言「面板可见」，对此完全没有反应。
   // 现在拿第四格那条真实曲线上的一点（`getPointAtLength` 取中点，与
   // `element-path-selection.spec.ts` 同一套办法），点在曲线**本身**上。
-  const hit = await page.evaluate(() => {
+  //
+  // **要等，不能只读一次**：打开面板会发不止一次渲染（Type 3 原件默认重画会补一条
+  // `frame` 改动，前一条响应随之作废），第一个 200 落地时画布上可能还是位图垫底、
+  // 图内 SVG 没挂上。读一次就判 null，会把「还在画」报成「hybrid 契约破了」。
+  const findCurvePoint = () => page.evaluate(() => {
     const svg = document.querySelector("[data-element-svg] svg");
     const group = [...(svg?.querySelectorAll("g[id]") ?? [])].find((g) =>
       /\.lines_\d+$/.test(g.id),
@@ -299,12 +310,21 @@ test("降档之后：选中图内元素、属性面板打得开、撤销回得�
       y: p.x * ctm.b + p.y * ctm.d + ctm.f,
     };
   });
-  expect(
-    hit,
-    "图内 SVG 里应当有一条没被 rasterize 的普通曲线（`*.lines_N`）可点——" +
-      "找不到的话说明 hybrid 的契约破了（该保矢量的那部分也被栅格化了），" +
-      "不是性能问题",
-  ).not.toBeNull();
+  // 命中层就绪 = 当前这份 SVG 与它的几何已经落定，这时点下去才算数。
+  await expect(
+    page.locator('[data-authority="ready"]'),
+    "命中层一直没就绪（渲染没落定）——还没走到 hybrid 契约那一步",
+  ).toHaveCount(1, { timeout: 60_000 });
+  let hit = null as Awaited<ReturnType<typeof findCurvePoint>>;
+  await expect
+    .poll(async () => (hit = await findCurvePoint()), {
+      timeout: 60_000,
+      message:
+        "图内 SVG 里应当有一条没被 rasterize 的普通曲线（`*.lines_N`）可点——" +
+        "渲染落定后仍找不到，说明 hybrid 的契约破了（该保矢量的那部分也被栅格化了），" +
+        "不是性能问题",
+    })
+    .not.toBeNull();
   console.log(`[e2e-large] 点击目标 ${hit!.gid} @ ${hit!.x.toFixed(0)},${hit!.y.toFixed(0)}`);
   await page.mouse.click(hit!.x, hit!.y);
 

@@ -2888,6 +2888,10 @@ def _get_patch_facecolor(p):
     return _PatchFace(p._original_facecolor)  # noqa: SLF001
 
 
+#: 给 manifest 用的同一个读法（`_script_bar_colors`）：与 `originals` 里存的那份同形
+script_patch_face = _get_patch_facecolor
+
+
 def _set_patch_facecolor(p, v) -> None:
     p.set_facecolor(v.original if isinstance(v, _PatchFace) else v)
 

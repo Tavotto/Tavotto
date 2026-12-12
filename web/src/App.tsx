@@ -31,6 +31,7 @@ import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
 import { DependencyPrepareDialog } from '@/components/DependencyPrepareDialog'
 import { ImportOriginDialog } from '@/components/ImportOriginDialog'
 import { EngineEnvironmentDialog } from '@/components/EngineEnvironmentDialog'
+import { ProjectRelocateHost } from '@/components/ProjectRelocateHost'
 import { ReadOnlyProjectPrompt } from '@/components/ReadOnlyProjectPrompt'
 import { WorkdirConfirmDialog } from '@/components/WorkdirConfirmDialog'
 import { MissingInputDialog } from '@/components/MissingInputDialog'
@@ -49,6 +50,8 @@ import { ProjectPackageInstallDialog } from '@/components/ProjectPackageInstallD
 import { StoryHost } from '@/components/onboarding/StoryHost'
 import { startActivityTelemetry } from '@/lib/activityTelemetry'
 import { HintCard } from '@/components/hints/HintCard'
+import { RenderFailureCard } from '@/components/RenderFailureCard'
+import { RepairEnvironmentDialog } from '@/components/RepairEnvironmentDialog'
 import { startHintEngine } from '@/lib/onboarding/hints'
 import { useAiStore } from '@/store/aiStore'
 import { useAssetStore } from '@/store/assetStore'
@@ -290,7 +293,9 @@ function Workspace() {
         <ReviewHost />
         {/* 意外错误 / 上次没正常退出的反馈卡：贴窗口右下角（不在画布的通知轨里） */}
         <FeedbackCorner />
-        {/* 动画卡提示（ADR 0177）：同一个角、同一个宽度；反馈卡在场时让位 */}
+        {/* 图渲染失败卡：同一个角、同一个宽度；反馈卡在场时让位（反馈卡 > 失败卡 > 动画卡） */}
+        <RenderFailureCard />
+        {/* 动画卡提示（ADR 0177）：同一个角、同一个宽度；反馈卡与失败卡在场时让位 */}
         <HintCard />
         <UpdateNoticeDialog />
         <CommandPalette />
@@ -300,9 +305,13 @@ function Workspace() {
         <WorkdirConfirmDialog />
         {/* 项目文件夹没有写入权限：打开时问一次要不要另存一份到自己的文件夹 */}
         <ReadOnlyProjectPrompt />
+        {/* 项目文件夹被改名 / 挪走后「重新选择文件夹」的浏览器版目录浏览器（桌面壳用系统选择器） */}
+        <ProjectRelocateHost />
         <MissingInputDialog />
         {/* 跑前的依赖门（U04）：同一种「需要输入」，载荷在依赖修复 store 里，这里渲染 */}
         <DependencyPrepareDialog />
+        {/* 缺一个包的一键修复：同一个「准备环境」外壳，正文是属性栏那张修复卡（失败卡的「一键修复」打开它） */}
+        <RepairEnvironmentDialog />
         <ImportOriginDialog />
         <CloseGuardDialog />
         {/* 故事线新手引导（ADR 0229）：盖在工作台上的一整层，只在打开时出现 */}

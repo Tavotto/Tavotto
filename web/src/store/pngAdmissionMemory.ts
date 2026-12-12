@@ -79,22 +79,6 @@ export function pngRefusalOf(fileId: string, byFile = usePngAdmissionMemory.getS
   return hit && hit.identity === pngIdentityOf(fileId) ? hit : null
 }
 
-/**
- * 此刻挂着的 toast 是不是某个 `fileId` 的 PNG 采用失败说明（主人 `png.admit:<panelId>`，且那个面板指向这个文件）。
- * 后端对同一次 409 还会广播 `render.failed`——它的文案是后端原句（「Couldn't render same…」），若晚到会把这一句
- * 「原因 + 出路」顶掉；采用失败的说明才是这一次失败的权威报告，所以这条 SSE 在这种时候让位。
- */
-export function admissionToastCovers(fileId: string): boolean {
-  const owner = useUiStore.getState().statusOwner
-  const prefix = pngAdmitOwner('')
-  if (!owner?.startsWith(prefix)) return false
-  const id = owner.slice(prefix.length)
-  const s = useDocumentStore.getState()
-  return [s.doc.objects, ...s.canvases.map((c) => c.objects)].some((objs) =>
-    objs.some((o) => o.id === id && o.type === 'panel' && o.fileId === fileId),
-  )
-}
-
 // 面板删除（任一画布里都找不到了）：它名下的 toast 不该比它活得更久
 useDocumentStore.subscribe((s, prev) => {
   if (s.doc === prev.doc && s.canvases === prev.canvases) return

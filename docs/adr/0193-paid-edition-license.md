@@ -94,6 +94,19 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - 签名密钥是**新的一对**，不与期刊目录共用。私钥只在函数环境变量里，由维护者本人放进去。公钥按 `kid` 内置在应用里（`license.PUBLIC_KEYS`），换密钥 = 发版加新 `kid`，旧 `kid` 保留到它签出的令牌全部过期。
 - 令牌里不放邮箱明文、价格、付款信息。
 
+### 四之二、试用令牌（修订，2026-12-09；维护者同意「一键排版给免费试用一次」，服务端发令牌）
+
+- **修订（2026-12-10，维护者决定：1.0 不提供一键排版免费试用）**：原因是设备密钥在本机生成，换一把就能反复领试用，而每次领到试用都会下载完整的高级版组件包，等于把高级版代码免费公开。本节描述的试用令牌、`POST /v1/trial` 与客户端的试用代码（`has_trial` / `trial_begin` / `trial_consume` / `TRIAL_FEATURES` / `trl_` 识别、`status.trial_available`）已于该日撤销（revert #2713），服务端同步回滚；以下为当时的设计记录，保留作历史，不再生效。
+- **形状**：同一把签名密钥、同一信封，负载多两个字段：`trial: true`、`uses: 1`；`lid` = `trl_` + 14 位 base32（由设备哈希经 HMAC 算出，同一设备恒定），`features` 只有 `["quick-layout"]`（闭集，只一键排版能试），`exp` 很短（默认 120 分钟，服务端 `TRIAL_TTL_MIN`），`refresh_after = offline_until = exp`（不刷新、不给断网宽限），`email_hint` 空，`device` 绑定请求的设备。
+- **服务端记次数，按设备**：`POST /v1/trial`（设备签名，`op = "trial"`）签发——**签发不扣次数**（下载组件失败、断网、方案排不出来、令牌过期都不烧掉这一次，过期了可以再要）；`POST /v1/trial/consume`（`op = "trial_consume"`，幂等）才扣，客户端在**方案成功之后**调；之后同一设备再要回 200 `{"state": "used"}`（不是错误码，不动 §三 的失败码闭集）。记录 id = HMAC(设备哈希)，只存 `issued_at / last_issued_at / used_at`，不存公钥 / IP / 邮箱。限流：每 IP 每小时 30 次、每设备每小时 12 次。`op` 闭集加 `trial`、`trial_consume`（客户端 `license.OPS`、服务端 `devicesig.ts` 同步）。
+- **为什么服务端扣、不靠 sidecar 回执**：sidecar 不知道「方案有没有被应用」（那是引擎后半程的事），也没有网络；只让客户端本地记次数，删一个文件就能无限试。所以：本机先记（`license/trial.json`）并删掉试用令牌，再后台告诉服务端；告诉不成（断网）就留标记，之后每天的后台刷新补报；服务端的「用掉了」优先于本机（下次要令牌时回 `used`，本机跟着记）。
+- **试用令牌占 `token.json` 的位置**（只在本机没有真正的授权令牌时才会写入）：组件 sidecar 自核读的就是这份文件，所以组件不用改；但主程序侧 `has()` / `status()` / `token_envelope()` / `refresh()` / 解绑 / 账户一律**不认**它（`trial: true` 的令牌不是授权，`status.licensed` 为假、`state` 仍是 `none`）。激活真正的授权码会覆盖它。已有过授权令牌的设备（含过期、吊销）不再给试用。
+- **调用点**：`has_trial` / `trial_begin` / `trial_consume` 只许 `engine/quicklayout.py`，`trial_token_present`（只问「有没有一张没过期的试用令牌」，不是权益判断，给 `proinstall.py` 决定要不要查组件更新）另给 `engine/proinstall.py`；`tests/test_license_callsites.py` 用同一个扫描器看护，加试用入口要同步改本节与 ADR 0199 §十四。
+- **`/api/license/status`** 多一个只读键 `trial_available`（本机判断、不联网：功能开着、没有真正的授权令牌、本机没记过「用掉了」）；有授权时为假，功能关闭时没有这个键。
+- **已知限制（如实写明，不要求防住）**：「一台设备」= 本机设备密钥（`data_dir()/license/device.key`）的哈希，服务端只据此计数。重装系统、换硬件、删掉应用数据目录都会得到新的设备密钥，再算一台新设备、能再试一次；本机的 `trial.json` 只是与服务端互相印证，不是防线（服务端判「已用」优先于本机，本机记录丢了也只是多问一次服务端）。
+- **局限（写明，不假装做到）**：按设备计，删掉本机数据目录换一把设备密钥能再试一次，靠限流与「一次试用价值有限」兜底，不做账号 / 指纹；试用窗口内改过的客户端理论上能多排几次（sidecar 只核签名 / 设备 / 时间 / 功能键），窗口 = `TRIAL_TTL_MIN`。
+- **隐私**：新增一条出机请求，只在没有授权的设备上、用户第一次点一键排版时发：设备公钥、签名、时间戳（`/v1/trial`），方案成功后再发一次同形的 `/v1/trial/consume`；组件下载同 0198 §五，只是清单请求带的是试用授权号。不发项目、脚本、数据、路径、本机信息。措辞见 `docs/privacy.md`「Paid edition components」。
+
 ### 五、客户端
 
 - `engine/license.py`：
@@ -136,7 +149,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 ### 九、隐私（措辞待维护者点头）
 
 - 新增一条出机数据流：用户在 Stripe 付款页填的邮箱与付款信息由 Stripe 处理；服务端只存邮箱、授权号、功能键、到期时间、Stripe 的 Session / PaymentIntent 号、绑定设备公钥的哈希。
-- 应用侧只在激活和刷新时发送：激活码或授权号、设备公钥、签名、时间戳。不发项目、脚本、数据、路径、本机信息。
+- 应用侧只在激活和刷新时发送：激活码或授权号、设备公钥、签名、时间戳。不发项目、脚本、数据、路径、本机信息。（修订 2026-12-09 曾加一条试用请求，2026-12-10 已撤销，见 §四之二。）
 - `docs/privacy.md` 新增「Paid edition and license activation」一节，具体措辞由维护者本人确认后才合入。
 
 ### 十、维护者 2026-11-18 定的参数
@@ -163,3 +176,20 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - 正面：付款、开通、发信全自动；价格和档位改在 Stripe 后台，不发版；大陆可达；改客户端绕不过服务端的权益判断。
 - 代价：多一条出机数据流和一个付费链路；一份的激活码可以转给别人用（这是允许的；每份 2 台上限与服务端判断保证一份只值一份）；微信付款只能一次性，续费靠用户再买。
 - 未做（NOT_RUN）：服务端实现；测试模式全流程；官网价格页；Stripe 微信支付审核；正式模式；Windows / macOS 真机；卡用户自动续费；发票；内置 AI 转发与审阅加量本身。
+
+## 修订（2026-12-11）：官方冻结产物不认开发开关
+
+问题：§三「测试密钥只在设了 `TAVOTTO_LICENSE_ENDPOINT` 的开发 / 验收环境里认」按「端点合规」判断，而正式主机本身也是合规端点，全仓又没有「这是官方产物」的标记，
+于是官方构建上也能靠环境变量认一把自己的公钥。判据改为两层、同一处出口 `license.dev_endpoint_active()`：
+
+1. **官方冻结产物里一律不认**（`engine/buildchannel.py`，唯一判据，纯标准库）：`TAVOTTO_LICENSE_TEST_PUBKEY`、`TAVOTTO_PRO_DIR`、`TAVOTTO_PRO_TEST_RELEASE_PUBKEY` 在任何 PyInstaller 冻结进程里都不起作用；
+   标记由打包写进 PYZ（见 ADR 0198 §八 修订），冻结产物里标记缺失仍按发行处理（fail closed）。环境变量与用户可写目录都翻不掉它。
+2. **非冻结形态（源码 / pytest / wheel）也收紧**：测试公钥只在端点**解析成回环开发端点**时认，指向正式主机时不认。
+   联调用例相应改成回环端点 + `TAVOTTO_DIAG_DEV_LOOPBACK=1`（`tests/test_license.py`、`tests/test_hosted_ai.py`）。
+
+`TAVOTTO_LICENSE_ENDPOINT` 本身不受影响（仍受主机白名单约束，`PRODUCTION_LIVE` 关着时正式验收靠它）。
+
+**取值表**：源码 / pytest / `run.sh` = 非发行；pip / PyPI wheel 与 editable = 非发行；桌面冻结产物 = 发行；冻结但标记缺失 = 发行；CI 的 e2e 验收构建 = 非发行（仅放开 `--insecure-no-auth`，见 ADR 0008 修订）。
+**wheel 判非发行的理由与残留**：仓库是 AGPL，wheel 里的源码本来就能改，site-packages 里的标记文件用户可写，写了也没有防护力，反而挡住对 wheel 的联调；
+所以 wheel 上「回环端点 + `TAVOTTO_DIAG_DEV_LOOPBACK` + 自己的公钥」仍能让本机 `has()` 为真，这是已知并接受的残留——真正的权益判断在服务端（§六）。
+目标是「官方冻结产物不能靠环境变量绕过」。

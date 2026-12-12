@@ -938,7 +938,7 @@
     "useForCanvas": "用于当前画布",
     "useForCanvasSaveFirst": "先保存这份样式的改动，再用于画布",
     "binding": {
-      "builtinDefault": "默认规范",
+      "builtinDefault": "通用可读性",
       "current": "当前项目使用",
       "globalMissing": "全局清单里已没有此配置。项目的快照仍然有效。",
       "source": {
@@ -951,7 +951,8 @@
     },
     "builtin": "内置",
     "builtin.spec.free-form-v1": "自由排版",
-    "builtin.spec.lab-publication-v1": "默认规范",
+    "builtin.spec.lab-publication-v1": "严格检查",
+    "builtin.spec.readability-v1": "通用可读性",
     "builtin.style.default": "默认样式",
     "clearField": "清除{{field}}",
     "conflict": "「{{name}}」已在别处被修改。请重新打开后再编辑。",
@@ -1274,6 +1275,7 @@
           "mcp_tool_call": "AI Agent 调用 Tavotto 工具：哪个工具、成功与否、错误的大类、耗时分档、宿主是 Codex、Claude 还是其他；不含工具的参数与返回内容（路径、脚本名、图内文字）。",
           "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
           "data_figure_result": "数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。",
+          "pro_feature_result": "{{pro}} 功能的运行结果：使用了哪一项、是否完成及未完成的原因代码、图的数量与耗时分档；不含文件名、图中文字和数据内容。",
           "app_started": "应用启动：桌面版还是浏览器版。",
           "canvas_created": "新建画布：空白、来自项目还是复制。",
           "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -1304,7 +1306,8 @@
       },
       "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
       "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
-      "paletteCredits": "推荐配色收录了 Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri 的科学色图与 ggsci 的期刊风格方案，许可见 THIRD_PARTY_NOTICES.md。Crameri 色图的引用："
+      "creditsTitle": "致谢",
+      "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见 THIRD_PARTY_NOTICES.md。引用 Crameri 色图时，请使用如下文献："
     },
     "agents": {
       "announce": {
@@ -2169,6 +2172,11 @@
       "disconnect": "断开",
       "disconnectTitle": "断开 {{name}}？",
       "disconnectBody": "本机保存的 Key 会被删除。",
+      "changeAccount": "更换账号",
+      "changeAccountTitle": "更换 {{name}} 账号？",
+      "changeAccountBody": "将打开浏览器重新登录，本机 {{product}} 的账号也会一并更换。",
+      "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
+      "disconnectSubscriptionBody": "断开后将不再使用该订阅，本机 {{product}} 的登录不受影响。",
       "advanced": "高级",
       "loading": "正在读取…",
       "err": {
@@ -2192,12 +2200,6 @@
         "quota": "额度用完了",
         "no_model": "没有这个模型",
         "unreachable": "连不上这个地址"
-      },
-      "outbound": {
-        "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
-        "arrange": "在助手里请它排布或调整画布上的几张图时，发给你所连接 AI 的方案请求里，每张涉及的图都带有：它在画布上的位置与大小、项目内的相对文件名，以及在你电脑上根据它的画法归纳出的简短描述——图的类型、坐标轴标题与范围、曲线与图例的名称、有没有图例或色条、各图已有的序号标签；另外还有页面尺寸、期刊的栏宽和你的要求。这些图的数据值、脚本和项目文件不会发送。方案请求还会带上每张图各条曲线背后数据的简短描述，由你的电脑根据这张图的脚本和它读取的数据文件归纳得出：列名或变量名、表头给出的单位、每条曲线的点数，以及脚本是否对数值做了缩放。数据值本身不会发送。方案在你的电脑上算出，并直接排到画布上；按一次撤销即可恢复原样。",
-        "arrangeImage": "若你所连接的 AI 能读图，会把这张画布此刻的样子作为一张图片随请求发出，供它判断版面；这张图片只用于这一次请求，Tavotto 不会保存或上传它。",
-        "reference": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
       },
       "subtitle": "连接一个 AI，用于改图或修复环境。",
       "method": {
@@ -2235,10 +2237,10 @@
         "reinstallToEnable": "重新安装 {{product}} CLI 以启用",
         "broken": "找到了 {{product}}，但打不开",
         "needsAuth": "还没登录",
-        "disabled": "已在设置里关闭",
+        "disabled": "已断开",
         "install": "安装并登录",
         "reinstall": "重新安装",
-        "enable": "打开",
+        "enable": "重新连接",
         "installingPct": "正在安装… {{pct}}%"
       },
       "hostedUse": "使用",
@@ -2294,6 +2296,7 @@
         "host": "编辑器"
       },
       "error": {
+        "app_not_in_applications": "请先将 {{product}} 拖到「应用程序」文件夹并从那里打开，再接入 AI 编辑器。",
         "host_not_installed": "没检测到 {{host}}。装好并至少打开一次后再试。",
         "mcp_server_not_bundled": "这一版 Tavotto 不带 MCP 服务，请升级桌面版。",
         "project_root_rejected": "不能选整个主目录或磁盘根目录，请选一个具体的项目文件夹。",
@@ -2466,7 +2469,7 @@
     "neverScripts": "脚本与源码",
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
-    "reconsentDelta": "比上次多了一项：数据出图的结果（文件类型与规模分档、图的类别、是否画成及原因代码）；不含文件名、列名和数据内容。",
+    "reconsentDelta": "比上次多了三项：AI 修复的过程与结果（涉及常见公开软件包时，会带上包名和版本号）、数据出图的结果、{{pro}} 功能的运行结果；均只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",
@@ -2498,6 +2501,7 @@
   },
   "versions": {
     "beforeRestore": "恢复前（{{time}}）",
+    "beforeDeleteCanvas": "删除画布前（{{time}}）",
     "delete": "删除节点",
     "deleteBody": "删除后无法找回，当前排版不受影响。",
     "deleteTitle": "删除节点「{{name}}」？",
@@ -2588,6 +2592,7 @@
       "open": "打开项目",
       "close": "离开项目",
       "before_restore": "恢复前",
+      "before_delete_canvas": "删除画布前",
       "save": "保存"
     },
     "more": "节点操作",

@@ -25,6 +25,7 @@ import { SEVERITIES, type Severity } from './profile'
 import { ruleEntry, type ProblemCategory, type ValidationIssue } from './validation'
 import type { SubplotPart } from './subplotParts'
 import { drillKey } from './drillKey'
+import type { CanvasObject } from '@/types/document'
 
 /* --------------------------------- 范围 ----------------------------------- */
 
@@ -174,54 +175,45 @@ export function cursorView(groups: readonly IssueGroup[], cursor: ProblemCursor 
   return { ...empty, next, prev: before && before !== next ? before : null }
 }
 
-/* --------------------------------- 卡片 ----------------------------------- */
+/* --------------------------------- 分级与条目 ------------------------------ */
 
-/** 卡片怎么分：按图（组图 → 子图）/ 按类别。UI 会话状态（`uiStore.problemView`） */
+/** 怎么排：按图（图 → 子图）/ 按类别。UI 会话状态（`uiStore.problemView`） */
 export type ProblemView = 'figure' | 'category'
 
+/** 「无法核验」不是要处理的问题：另起一段（审计 B06 同一个理由） */
+export const isUnverifiable = (i: ValidationIssue) => i.severity === 'not_verifiable'
+
 /**
- * 点进了哪一张卡片（`uiStore.problemDrill`）。键全是呈现层的分组键——
- * 对象 id、axes gid **绝不进文案**，界面上说的是图名、「(a)」「子图 1」。
+ * 问题面板的分级（检查面板第 1 期，附录 C §2）：`error` →「需要处理」；`warn` + `suggestion` →「建议」；
+ * `not_verifiable` →「无法自动检查」。只改呈现、不改判据：严重度仍由求值器给，左轨红点仍只看 `error`。
+ */
+export type ProblemTier = 'needs' | 'suggest' | 'unverifiable'
+
+export const tierOf = (i: Pick<ValidationIssue, 'severity'>): ProblemTier =>
+  i.severity === 'error' ? 'needs' : i.severity === 'not_verifiable' ? 'unverifiable' : 'suggest'
+
+export const isNeeds = (i: ValidationIssue) => tierOf(i) === 'needs'
+export const isSuggest = (i: ValidationIssue) => tierOf(i) === 'suggest'
+
+/** 按分级分三堆，各堆内保持原顺序 */
+export function splitByTier(issues: readonly ValidationIssue[]): Record<ProblemTier, ValidationIssue[]> {
+  const out: Record<ProblemTier, ValidationIssue[]> = { needs: [], suggest: [], unverifiable: [] }
+  for (const i of issues) out[tierOf(i)].push(i)
+  return out
+}
+
+/**
+ * 面板上「点开 / 点名」的是哪一块（`uiStore.problemDrill`）。键全是呈现层的分组键——
+ * 对象 id、axes gid **绝不进文案**。
  */
 export type ProblemDrill =
-  | { kind: 'category'; key: ProblemCategory }
-  /** 一整张图（面板对象 id），或页面级问题（`page:<canvasId>`） */
-  | { kind: 'figure'; key: string }
-  /** 一张组图里的一个子图簇；`key` 是 `SubplotPart.key`，图里的整图级问题是 {@link WHOLE} */
-  | { kind: 'part'; figure: string; key: string }
-  /** 「无法自动检查」那一段 */
-  | { kind: 'unverifiable' }
+  /** 一行条目：一条规则在一张图（或一个子图）上的问题组（附录 C §8「一行对应一条规则在一张图上的问题组」） */
+  | { kind: 'item'; key: string }
+  /** 摘要行（「建议」「无法自动检查」「已通过」）里装的全部条目 */
+  | { kind: 'tier'; key: 'suggest' | 'unverifiable' | 'passed' }
 
 /** 子图分组里「不属于任何一个子图」的那份（渲染失败、位图分辨率、suptitle…） */
 export const WHOLE = ''
-
-interface Bucket {
-  issues: ValidationIssue[]
-  /** 组内最高等级 */
-  severity: Severity
-}
-
-export interface PartBucket extends Bucket {
-  key: string
-  /** null = 整张图那一份 */
-  part: SubplotPart | null
-}
-
-export interface FigureBucket extends Bucket {
-  key: string
-  /** 面板对象 id；页面级问题为 null */
-  objectId: string | null
-  canvasId: string
-  /** 子图簇；图里拆不出子图时只有一份整张图（{@link WHOLE}） */
-  parts: PartBucket[]
-}
-
-export interface CategoryBucket extends Bucket {
-  key: ProblemCategory
-}
-
-/** 「无法核验」不是要处理的问题：卡片只装需要处理的，它们另起一段（审计 B06 同一个理由） */
-export const isUnverifiable = (i: ValidationIssue) => i.severity === 'not_verifiable'
 
 export const figureKeyOf = (i: ValidationIssue): string =>
   i.objectRef.objectId ?? `page:${i.objectRef.canvasId}`
@@ -230,135 +222,107 @@ export const partKeyOf = (i: ValidationIssue): string => i.subject.part?.key ?? 
 
 export const categoryOf = (i: ValidationIssue): ProblemCategory => ruleEntry(i.ruleCode).category
 
+/** 条目的稳定键：分级 | 规则 | 图 | 子图。分级在前，面板据此知道这一条落在哪一段里 */
+export const itemKeyOf = (i: ValidationIssue): string =>
+  [tierOf(i), i.ruleCode, figureKeyOf(i), partKeyOf(i)].join('|')
+
+/** 条目键所属的分级 */
+export const tierOfItemKey = (key: string): ProblemTier => key.split('|', 1)[0] as ProblemTier
+
+/** 一行条目：一条规则在一张图（或一个子图）上的所有命中 */
+export interface IssueItem {
+  key: string
+  tier: ProblemTier
+  ruleCode: string
+  /** 面板对象 id；页面级问题为 null */
+  objectId: string | null
+  canvasId: string
+  /** 命中所在的子图簇；图里拆不出子图 / 整图级问题为 null */
+  part: SubplotPart | null
+  category: ProblemCategory
+  /** 组内最高等级 */
+  severity: Severity
+  issues: ValidationIssue[]
+}
+
 const worst = (issues: readonly ValidationIssue[]): Severity =>
   issues.reduce<Severity>((w, i) => (rank(i.severity) < rank(w) ? i.severity : w), SEVERITIES[SEVERITIES.length - 1])
 
-/** 保持首次出现的顺序分桶（求值器的遍历序 = 画布 → 对象，图上相邻的在清单里也相邻） */
-function bucket<K>(issues: readonly ValidationIssue[], keyOf: (i: ValidationIssue) => K): Map<K, ValidationIssue[]> {
-  const out = new Map<K, ValidationIssue[]>()
-  for (const i of issues) {
-    const k = keyOf(i)
-    const list = out.get(k)
-    if (list) list.push(i)
-    else out.set(k, [i])
-  }
-  return out
-}
-
-/**
- * 按图：一张图一桶（文档顺序），桶里按子图簇再分——整图级那份在前（它往往是
- * 「图还没重建」这种一改全变的事），子图按 `part.order`。
- */
-export function bucketsByFigure(issues: readonly ValidationIssue[]): FigureBucket[] {
-  const actionable = issues.filter((i) => !isUnverifiable(i))
-  return [...bucket(actionable, figureKeyOf).entries()].map(([key, list]) => {
-    const parts = [...bucket(list, partKeyOf).entries()]
-      .map(([pk, pl]): PartBucket => ({
-        key: pk,
-        part: pl[0].subject.part ?? null,
-        issues: pl,
-        severity: worst(pl),
-      }))
-      .sort((a, b) => (a.part?.order ?? -1) - (b.part?.order ?? -1))
-    return {
-      key,
-      objectId: list[0].objectRef.objectId,
-      canvasId: list[0].objectRef.canvasId,
-      parts,
-      issues: list,
-      severity: worst(list),
-    }
-  })
-}
-
 const CATEGORY_ORDER: ProblemCategory[] = ['text', 'lines', 'layout', 'color', 'file', 'other']
 
-/** 按类别：阻断在前；同级项数多的在前；再同就按固定次序（排序稳定，卡片不跳） */
-export function bucketsByCategory(issues: readonly ValidationIssue[]): CategoryBucket[] {
-  const actionable = issues.filter((i) => !isUnverifiable(i))
-  return [...bucket(actionable, categoryOf).entries()]
-    .map(([key, list]) => ({ key, issues: list, severity: worst(list) }))
-    .sort(
-      (a, b) =>
-        rank(a.severity) - rank(b.severity) ||
-        b.issues.length - a.issues.length ||
-        CATEGORY_ORDER.indexOf(a.key) - CATEGORY_ORDER.indexOf(b.key),
-    )
-}
-
-/** 一张卡片里装的那些问题（点进去之后的清单、卡片上「修复 N」的集合，同一份） */
-export function drillIssues(issues: readonly ValidationIssue[], drill: ProblemDrill): ValidationIssue[] {
-  switch (drill.kind) {
-    case 'unverifiable':
-      return issues.filter(isUnverifiable)
-    case 'category':
-      return issues.filter((i) => !isUnverifiable(i) && categoryOf(i) === drill.key)
-    case 'figure':
-      return issues.filter((i) => !isUnverifiable(i) && figureKeyOf(i) === drill.key)
-    case 'part':
-      return issues.filter(
-        (i) => !isUnverifiable(i) && figureKeyOf(i) === drill.figure && partKeyOf(i) === drill.key,
-      )
+/**
+ * 把一堆问题（调用方已按分级裁过）排成条目。保持求值器的遍历序（画布 → 对象，图上相邻的在清单里也相邻）：
+ * 「按图」= 图按首次出现，图内整图级在前、子图按阅读顺序，再按规则首次出现；
+ * 「按类别」= 阻断在前、同级项数多的在前、再按固定次序，类别内同上。
+ */
+export function itemsOf(issues: readonly ValidationIssue[], view: ProblemView): IssueItem[] {
+  const byKey = new Map<string, IssueItem>()
+  for (const i of issues) {
+    const key = itemKeyOf(i)
+    let item = byKey.get(key)
+    if (!item) {
+      item = {
+        key,
+        tier: tierOf(i),
+        ruleCode: i.ruleCode,
+        objectId: i.objectRef.objectId,
+        canvasId: i.objectRef.canvasId,
+        part: i.subject.part ?? null,
+        category: categoryOf(i),
+        severity: i.severity,
+        issues: [],
+      }
+      byKey.set(key, item)
+    }
+    item.issues.push(i)
   }
+  const items = [...byKey.values()]
+  for (const it of items) it.severity = worst(it.issues)
+  const order = new Map(items.map((it, n) => [it.key, n]))
+  if (view === 'category') {
+    const catRank = new Map<ProblemCategory, number[]>()
+    for (const it of items) {
+      const r = catRank.get(it.category) ?? [rank('not_verifiable'), 0]
+      r[0] = Math.min(r[0], rank(it.severity))
+      r[1] += it.issues.length
+      catRank.set(it.category, r)
+    }
+    return items.sort((a, b) => {
+      if (a.category !== b.category) {
+        const [ra, rb] = [catRank.get(a.category)!, catRank.get(b.category)!]
+        return ra[0] - rb[0] || rb[1] - ra[1] || CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
+      }
+      return order.get(a.key)! - order.get(b.key)!
+    })
+  }
+  const figureOrder = new Map<string, number>()
+  for (const it of items) {
+    const f = it.objectId ?? `page:${it.canvasId}`
+    if (!figureOrder.has(f)) figureOrder.set(f, figureOrder.size)
+  }
+  return items.sort(
+    (a, b) =>
+      figureOrder.get(a.objectId ?? `page:${a.canvasId}`)! - figureOrder.get(b.objectId ?? `page:${b.canvasId}`)! ||
+      (a.part?.order ?? -1) - (b.part?.order ?? -1) ||
+      order.get(a.key)! - order.get(b.key)!,
+  )
 }
 
-/**
- * 这条问题在这种看法下落在哪张卡片里。定位 / 游标走到一条卡片外的问题时，
- * 面板跟着换进它那张卡片——「下一项」不能把用户带到一行看不见的地方。
- * 图拆不出子图时卡片就是整张图（与 `bucketsByFigure` 的呈现同一个判据）。
- */
-export function drillOf(
-  issue: ValidationIssue,
-  view: ProblemView,
-  figures: readonly FigureBucket[],
-): ProblemDrill {
-  if (isUnverifiable(issue)) return { kind: 'unverifiable' }
-  if (view === 'category') return { kind: 'category', key: categoryOf(issue) }
-  const figure = figureKeyOf(issue)
-  const bucket = figures.find((f) => f.key === figure)
-  return bucket && isSplit(bucket)
-    ? { kind: 'part', figure, key: partKeyOf(issue) }
-    : { kind: 'figure', key: figure }
+/** 一块里装的那些问题（点进去之后的清单、行上「修复 N」的集合，同一份） */
+export function drillIssues(issues: readonly ValidationIssue[], drill: ProblemDrill): ValidationIssue[] {
+  return drill.kind === 'tier'
+    ? issues.filter(drill.key === 'suggest' ? isSuggest : isUnverifiable)
+    : issues.filter((i) => itemKeyOf(i) === drill.key)
 }
 
-/**
- * 这张图按子图拆开显示吗：只要有一条问题认得出落在哪个子图里就拆（哪怕只有
- * (c) 有问题——一张「子图 (c)」卡比一张笼统的整图卡说得多）。卡片的呈现与
- * {@link drillOf} 共用这一个判据。
- */
-export const isSplit = (f: Pick<FigureBucket, 'parts'>): boolean => f.parts.some((p) => p.part)
+/** 这条问题落在哪一行条目上。定位 / 游标走到一条问题时，面板跟着点名它所在的那一行。 */
+export const drillOf = (issue: ValidationIssue): ProblemDrill => ({ kind: 'item', key: itemKeyOf(issue) })
 
-// 卡片的稳定机器标识住在叶子模块里（`uiStore` 要在运行时用它判「换没换支」，不能拖进本模块的依赖）
+// 条目 / 摘要行的稳定机器标识住在叶子模块里（`uiStore` 要在运行时用它判「换没换支」，不能拖进本模块的依赖）
 export { drillKey } from './drillKey'
 
-/**
- * 一条问题可能落在哪几张卡片上（两种切法、拆没拆子图都算上）。此刻页面上只会有
- * 其中一张——调用方把它们拼成一个选择器列表就能找到它，不必知道现在是哪种切法。
- */
-export function drillKeysOf(issue: ValidationIssue): string[] {
-  if (isUnverifiable(issue)) return [drillKey({ kind: 'unverifiable' })]
-  const figure = figureKeyOf(issue)
-  return [
-    drillKey({ kind: 'part', figure, key: partKeyOf(issue) }),
-    drillKey({ kind: 'figure', key: figure }),
-    drillKey({ kind: 'category', key: categoryOf(issue) }),
-  ]
-}
-
-/**
- * 按图看、清单里只有一张拆不出子图的图、又没有「无法核验」：卡片层只会有一张卡片，
- * 多点一下什么也没多看到——直接列它的清单（面板把它当作点开了这张卡，但不给返回）。
- * 面板与 `openProblemAt` 共用这一个判据。
- */
-export function singleDrill(
-  view: ProblemView,
-  figures: readonly FigureBucket[],
-  unverifiableCount: number,
-): ProblemDrill | null {
-  return view === 'figure' && figures.length === 1 && !isSplit(figures[0]) && unverifiableCount === 0
-    ? { kind: 'figure', key: figures[0].key }
-    : null
-}
+/** 这条问题所在的那一行的机器标识列表（目前只有一个；留着数组是给调用方拼选择器） */
+export const drillKeysOf = (issue: ValidationIssue): string[] => [drillKey(drillOf(issue))]
 
 /**
  * 点进的卡片与「正在处理」的游标**属于哪个现场**：哪份排版（`loadSeq`）、哪个范围与
@@ -383,4 +347,41 @@ export function problemContextKey(c: {
     c.scope === 'figure' ? (c.figureId ?? '') : c.scope === 'canvas' ? (c.canvasId ?? '') : '',
     c.view,
   ].join('|')
+}
+
+/* ------------------------------- 已通过 ----------------------------------- */
+
+/** 一张「检查过、没有任何问题」的图 */
+export interface PassedFigure {
+  /** 面板对象 id */
+  objectId: string
+  canvasId: string
+  /** 图名：面板名，没有就是素材文件名（与问题行的主语同一写法） */
+  name: string
+}
+
+/**
+ * 「已通过」= 范围内、被检查过、**各档都没有问题**的图。求值器只回问题、不回「查了哪些项」，
+ * 所以这里说的是「查过哪几张图」，不编检查项的名字与数字（`preflight.runSpec` 跳过隐藏的面板，这里同样不数）。
+ * `canvases` 的 objects 须是现值（激活画布取 `doc.objects`，不取 `canvases[]` 里的旧快照）。
+ */
+export function passedFigures(
+  canvases: ReadonlyArray<{ id: string; objects: readonly CanvasObject[] }>,
+  issues: readonly ValidationIssue[],
+  scope: ProblemScope,
+  figureId: string | null,
+  activeCanvasId: string | null,
+): PassedFigure[] {
+  const withIssues = new Set<string>()
+  for (const i of issues) if (i.objectRef.objectId) withIssues.add(i.objectRef.objectId)
+  const out: PassedFigure[] = []
+  for (const c of canvases) {
+    if (scope === 'canvas' && c.id !== activeCanvasId) continue
+    for (const o of c.objects) {
+      if (o.type !== 'panel' || o.hidden || withIssues.has(o.id)) continue
+      if (scope === 'figure' && figureId && o.id !== figureId) continue
+      out.push({ objectId: o.id, canvasId: c.id, name: o.name ?? o.fileId })
+    }
+  }
+  return out
 }

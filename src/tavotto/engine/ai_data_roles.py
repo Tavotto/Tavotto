@@ -576,6 +576,11 @@ def _vetoed(key: str, role: str | None) -> bool:
     return role != "group"
 
 
+def _row_number(s: adf.DataSummary, col: str) -> bool:
+    """这一列客观上是行号：`DataSummary.row_index` 里（名字像行号、取值恰是逐行 +1），或名字像行号（`adf._row_index_name`）。"""
+    return col in s.row_index or adf._row_index_name(col)
+
+
 def _nothing_left_without_x(entry: adf.TableEntry, hint: str | None, loop: dict) -> bool:
     """按此刻已定的选择，把横轴去掉之后规则的结果是不是「既没有横轴、也没有分组、也不是把列当分组」（只剩单列的分布）。
     还要问问题 / 读不出角色 = False（不拦，交回原有流程）。"""
@@ -634,9 +639,20 @@ def suggest(
     s = entry.summary
     dropped = 0
 
+    wide_first = s.columns[0] if s.layout == "wide" and s.columns else None
+
     def vetoed(key: str, col: str) -> bool:
         if key == "x" and roles.get(col) == "other" and col in continuous:
             return False  # 拿不准 ≠ 否决：连续取值的数值列不会是行号 / 样本量 / 常数（RC-21：身高偶尔被判成 other）
+        if (
+            key == "x"
+            and col == wide_first
+            and roles.get(col) == "row_id"
+            and not _row_number(s, col)
+        ):
+            # 宽表约定（第一列是横轴、其余是系列）：模型对首列的 `row_id` 只在它客观上是行号时才采纳。0..12 步长 1 的 `time_h` 很容易被当成行号，
+            # 但它的名字不像行号、取值也不是「每行 +1 的整数计数」（ADR 0178 修订 2026-12-09）
+            return False
         return _vetoed(key, roles.get(col))
 
     valid: dict[str, str] = {}
@@ -695,6 +711,14 @@ def suggest(
         for key, col in decided.items():
             if key in emit or key in (fixed or {}):
                 continue
+            if key == "y" and len(res.ys) > 1:
+                # 规则已经定出多列纵轴（宽表的几条系列）：模型否决其中某几列，只去掉那几列（剩下的不动），不整体换成模型给的单列；全被否决才走下面原有的换法
+                gone = [c for c in res.ys if vetoed("y", c)]
+                if gone and len(gone) < len(res.ys):
+                    keep = [c for c in res.ys if c not in gone]
+                    loop[key] = emit[key] = keep if len(keep) > 1 else keep[0]
+                    changed = True
+                    continue
             if col is None:
                 # 规则落定成「没有」，而模型明确给了一个在客观上说得通的：分组 = 编号样的文字列（`id_group_ok`）或整数编码的列（`numcat_pick_ok`，
                 # 如 0 / 1 的敲除标记），都是模型判 `group`、已由 `_valid_pick` 核；
@@ -1270,7 +1294,8 @@ def _judge_hosted(
             if lease.ok:
                 extra = {"conn": lease.conn()}
             else:
-                own = ai_structured.fallback_connection()  # 静默退到自己的 Key
+                # 静默退到自己的 Key；用户**指定**了内置 AI 时不换别家（`ai_data_aichoice.resolve` 的判据）
+                own = None if pin else ai_structured.fallback_connection()
                 if own is None:
                     return ("failed", hosted_ai.structured_reason(lease.error))
                 extra = {"conn": own}

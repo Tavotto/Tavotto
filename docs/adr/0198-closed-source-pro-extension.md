@@ -111,6 +111,7 @@ license.py          has(feature)（0193，已合入）
 ### 八、授权、过期与开关
 
 - 宿主只在 `license.has(<该功能键>)` 成立时为这个功能拉起 sidecar；sidecar 自己再核一遍令牌签名、`exp` / `offline_until`、本机设备公钥（读 `data_dir()/license/`，与主程序同一个用户），不过就回 `license`。目的是让拷走的程序在别的电脑上跑不起来，不是绝对防破解。
+- **修订（2026-12-09，一键排版试用；2026-12-10 已撤销，见 ADR 0193 §四之二）**：没有授权的设备在「免费试用一次」期间持有一张试用令牌（ADR 0193 §四之二，`trial: true`、只含 `quick-layout`、两小时内有效），它占 `token.json` 的位置，sidecar 自核照常通过（签名、`kid`、设备、`exp`、功能键），所以组件不用改；`pro/manifest` 对试用授权号（`trl_…`）只按功能键 `quick-layout` 挑组件，试用用掉后回 `revoked`。试用令牌在主程序侧不是授权（`license.has` 不认），组件安装的「要不要查更新」另问 `license.trial_token_present()`。
 - **过期或被撤销**：本机文件保留、不删，sidecar 不拉起，功能置灰（#2071 的 `PremiumLock`）；续费后立刻可用，然后照常检查更新。
 - **修订（2026-12-03，买断）**：上一条的「过期」以 `license.has(键)` 为准——买断授权的永久本地键在 `exp` 之后仍成立，sidecar 照常拉起；sidecar 的自核照同一条规则认令牌的 `perpetual` 字段。维护期满后清单挑 `released_at ≤ maint_until` 的最新一版，组件协议只加不删。全文见 [ADR 0230](0230-pro-perpetual-license.md) §四 / §七。
 - 0193 §一 的调用点看护：`license.has(` 只许出现在 `engine/prohost.py` 与各高级功能登记过的入口模块里；`tests/test_license_callsites.py` 的 `REGISTERED_CALLERS` 随实现 PR 加上 `prohost.py`。功能键仍是 0193 §一 的闭集，**每个高级功能在自己的 ADR 里登记一个键**（一键排版 = `quick-layout`），并同步改 0193 §一。
@@ -204,3 +205,18 @@ license.py          has(feature)（0193，已合入）
   - 腾讯云 CDN 能否只对 `dl.tavotto.cn/pro/` 开鉴权、不影响更新通道（§五）；
   - macOS 上应用自己下载的可执行文件是否真的不带隔离属性（§六）；
   - 超时与空闲数值（§三 的 30 秒 / 10 分钟 / 连崩 3 次、§七 的 10 秒）是起步值，按真机实测再定。
+
+## 修订（2026-12-11）：开发 / 验收开关只给源码形态（§八）
+
+§八「开发 / 验收」那几条（`TAVOTTO_PRO_DIR`、`TAVOTTO_PRO_TEST_RELEASE_PUBKEY`、测试授权公钥）的前提从「设了 `TAVOTTO_LICENSE_ENDPOINT`」改为
+`license.dev_endpoint_active()`：**非冻结进程 + 端点解析成回环开发端点**（判据与取值表见 ADR 0193 修订，唯一出处 `engine/buildchannel.py`）。含义：
+
+- 任何冻结产物（正式安装包、CI 的验收构建）里这三个开关一律不认；安装包上不能再用测试授权 / 测试发布公钥联调。
+  发布前验收仍走 Lab 的 `scripts/winlab/pro_smoke.py`（源码形态、产品自己的 `proinstall` / `prohost` 代码、回环假服务）与 `pro_license_smoke.py` / `hosted_smoke.py`
+  （安装包 + 正式公钥 + 正式服务，已主动摘掉这些变量）。若将来必须在安装包上用测试服务联调，只能另做**单独的验收构建**（独立标记、独立命名、
+  独立工作流手动触发、绝不随正式发布链产出，`build_desktop.py` 拒绝验收标记），不得放宽正式冻结产物。
+- 宿主传给组件进程的环境里，非联调时剔除 `TAVOTTO_LICENSE_*` 与 `TAVOTTO_PRO_*`（组件的授权公钥编在组件自己里，不靠环境，见上「测试模式与正式模式隔离」）；联调时照传。
+- 构建标记：`packaging/tavotto.spec` 经 `scripts/build_channel.py` 生成顶层模块 `_tavotto_build_channel` 编进 PYZ；`TAVOTTO_BUILD_CHANNEL=acceptance` 只有 CI `windows-exe-smoke` 的 PyInstaller 步骤声明；
+  `build_desktop.py` 开头拒绝它、结尾让刚打出的 `tavotto-cli --build-channel-selftest` 自报必须是 `release`。
+
+闭源组件仓库（Tavotto/pro）若也有读环境变量放开测试公钥的路径，应同步只在其测试构建里编译进去（本仓库不改它）。

@@ -34,6 +34,7 @@ import {
 import { listJoin } from '@/i18n/format'
 import { isRemedy, type Remedy, type RemedyEnv } from '@/lib/fixRemedy'
 import { originFactsOf } from '@/lib/importOrigin'
+import { scriptErrorLine, scriptErrorReason } from '@/lib/scriptErrorText'
 import type { PrepEntry } from '@/store/projectPreparationStore'
 
 export type PrepPrimary =
@@ -70,7 +71,9 @@ export type PrepPrimary =
   /** 位图库画的图：让改图助手另写一份 Matplotlib 版新脚本（ADR 0143）；原脚本不动，用户对照后才采用 */
   | { kind: 'convert'; script: string; library: string | null; path: string | null; language?: ConvertSourceLanguage }
   /** 智能修复（ADR 0148）：「✦ 使用你的 AI 来修复」。remedy 是 `ai_fix` / `connect_ai` 时它就是主按钮；没连 AI 时点它先去连 */
-  | { kind: 'ai_fix' }
+  | { kind: 'ai_fix'; label?: 'handOff' | 'connect' }
+  /** 脚本出错卡（UX 3.1）：「复制修复说明」——把一段修复说明写进剪贴板，交给编写这份脚本的 AI 工具 */
+  | { kind: 'copy_fix' }
   /**
    * 反馈卡（remedy `feedback`）：「发送」——发送问题反馈（ADR 0118，逐次确认、源码默认不勾）。
    * `label: 'sendUs'` = 失败卡上没有别的出路时的主按钮，说「发给我们看看」（`workspace:prep.btn.sendUs`），句子沿用卡片自己的那一句
@@ -94,7 +97,7 @@ export type PrepPrimary =
   | { kind: 'revert_ai_edit'; session: string }
 
 /** 主按钮的文案键（`workspace:prep.btn.*`）：按钮说的就是它真正做的那件事 */
-export type PrepButton = 'run' | 'openRun' | 'allowRun' | 'runAnyway' | 'runAgain' | 'retry' | 'stop' | 'install' | 'switchScope' | 'recheck'
+export type PrepButton = 'run' | 'openRun' | 'allowRun' | 'runAnyway' | 'runAgain' | 'retry' | 'rerun' | 'stop' | 'cancel' | 'install' | 'installRun' | 'switchScope' | 'recheck'
 
 /** 卡片的视觉语气：标题左边那个小图标（`busy` 转圈、`ok` 勾、`bad` 叹号、`mute` 灰） */
 export type PrepTone = 'busy' | 'ok' | 'bad' | 'mute' | null
@@ -105,6 +108,7 @@ export type PrepSlot =
   | 'args'
   | 'install'
   | 'progress'
+  | 'installing'
   | 'python_change'
   | 'input'
   | 'figures'
@@ -121,8 +125,8 @@ export interface PrepView {
   secondary: PrepPrimary | null
   /** 主按钮在但还不能按（必填参数没填齐 / 运行目录还没选） */
   primaryDisabled: boolean
-  /** 主按钮旁边那颗：`later` = 稍后（缩成角标）、`stop` = 停止（会话的 cancel，文字按钮） */
-  ghost: 'later' | 'stop' | null
+  /** 主按钮旁边那颗：`later` = 稍后（缩成角标）、`stop` = 停止运行、`cancel` = 取消（安装中）；后两者都是会话的 cancel，文字按钮 */
+  ghost: 'later' | 'stop' | 'cancel' | null
   /** 准备 · 运行 · 编辑 走到哪一步 */
   step: 0 | 1 | 2
   tone: PrepTone
@@ -134,10 +138,31 @@ export interface PrepView {
   aiFix: boolean
   /** 本卡对应的 remedy（报告里认得的形状）；没有 = null。只给测试与详情读，按钮已经体现在 `primary` 里 */
   remedy: Remedy | null
+  /**
+   * 脚本出错卡（UX 3.1：`error.code === 'script_error'` 的通用失败卡，且 remedy 是下面四种之一）。非 null 时卡片换成
+   * 「{{script}} 未能生成」+ 一句原因 + 折叠的「技术详情」，底部按钮按 `primary` / `secondary` / `third` 三位排布。
+   */
+  scriptError: ScriptErrorCard | null
+  /** 底部最靠左的那一颗（脚本出错卡：ghost）；其余卡没有 */
+  third: PrepPrimary | null
   /** 嵌入正在等的那一问（同一请求只有一个展示面，卡片认领期间原对话框让开） */
   input: boolean
   /** 参数表单要直接摆出来（这一步要填的内容，不是收起的详情） */
   argsOpen: boolean
+}
+
+/** 脚本出错卡的事实（只翻译后端的 `error.params`，不另判） */
+export interface ScriptErrorCard {
+  /** 异常类型名（`NameError`…）；后端没给 = null */
+  exception: string | null
+  /** 用户脚本里的出错行号；后端没给 = null（原因句走无行号变体） */
+  line: number | null
+  /** 原因句：`errors` 命名空间的键 + 插值；`revert_ai_edit` 时是「AI 改过之后运行出错了」那一句（`workspace:prep.line.aiEditBroke`） */
+  reason: { ns: 'errors' | 'workspace'; key: string; values: Record<string, unknown> }
+  /** 这一次尝试里「复制修复说明」已经点过（`useFixPromptStore`） */
+  copied: boolean
+  /** 主按钮是「交给 AI 修复」（已连 AI）：复制后的提示不再叫用户去点「重新运行」（这一档没有该按钮） */
+  primaryIsHandOff: boolean
 }
 
 export interface PrepContext {
@@ -164,6 +189,10 @@ export interface PrepContext {
    * 失败卡没有别的出路时主按钮才退到「发给我们看看」；入口关着（或没传）时维持原样，不摆一颗不渲染的按钮
    */
   canSendReport?: boolean
+  /** 脚本出错卡：这一次尝试里「复制修复说明」已经点过（前端自己的一小段进行中状态，不是业务判据） */
+  fixCopied?: boolean
+  /** 用户已连接可用的 AI（`hasUsableAi(caps)`，前端自己的事实）：脚本出错卡在 remedy 是 `feedback`（修法走满）时据此决定 AI 入口是「交给 AI 修复」还是「复制修复说明」 */
+  aiConnected?: boolean
 }
 
 /** 复制没成功时的落点（后端 `input-copy` 的结果）；成功会直接重跑，不留在这里 */
@@ -197,6 +226,34 @@ const find = <K extends PreparationRequirement['kind']>(
   kind: K,
 ): Extract<PreparationRequirement, { kind: K }> | undefined =>
   report.requirements.find((r) => r.kind === kind) as Extract<PreparationRequirement, { kind: K }> | undefined
+
+/**
+ * 这次要安装的包名（后端授权里的 `impact.installs`，去掉版本限定；没有机器路径）。缺组件卡的标题与安装中那一行都按它说「装什么」，
+ * 前端不替后端猜：没有（只装运行组件 / 老后端）= 空数组，卡片退回不带包名的一句。
+ */
+export function installPackageNames(report: PreparationReport): string[] {
+  // 等确认时影响摘要在动作上；安装已经开始后动作只剩「取消」，同一份摘要仍在依赖授权的载荷里
+  const payload = find(report, 'dependency_authorization')?.payload as { impact?: { installs?: unknown } } | undefined
+  const fromAction = report.actions.find((a) => a.kind === 'prepare_dependencies')?.impact.installs
+  const installs = Array.isArray(fromAction) ? fromAction : Array.isArray(payload?.impact?.installs) ? payload.impact.installs : []
+  const names: string[] = []
+  for (const raw of installs) {
+    const name = typeof raw === 'string' ? (/^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(raw.trim())?.[0] ?? '') : ''
+    if (name && !names.includes(name)) names.push(name)
+  }
+  return names
+}
+
+/** 缺组件卡 / 安装中那一句的键与插值：一个包点名，多个包「X 等 N 个组件」；没有包名时用 `bare` */
+function installSentence(
+  names: string[],
+  keys: { one: string; many: string; bare: string },
+  values: Record<string, unknown>,
+): { key: string; values: Record<string, unknown> } {
+  if (names.length === 0) return { key: keys.bare, values }
+  const v = { ...values, package: names[0], count: names.length }
+  return { key: names.length === 1 ? keys.one : keys.many, values: v }
+}
 
 /** 账本里的执行尝试（去掉「自动换 Python」那种非执行条目） */
 export const runAttempts = (report: PreparationReport | null | undefined): PreparationAttempt[] =>
@@ -238,6 +295,8 @@ const view = (
   slot: extra?.slot ?? null,
   aiFix: false,
   remedy: null,
+  scriptError: null,
+  third: null,
   input: extra?.input ?? false,
   argsOpen: extra?.argsOpen ?? false,
 })
@@ -337,6 +396,8 @@ function withRemedy(view: PrepView, report: PreparationReport | null | undefined
     return { ...view, remedy, aiFix: false }
   }
   if (ctx.tutorial || !FAILURE_STATES.has(view.state)) return { ...view, remedy }
+  const scripted = scriptErrorCard(view, report, remedy, ctx)
+  if (scripted) return scripted
   let out: PrepView = { ...view, remedy }
   // 这张卡自己的主按钮就是真能走通的出路（blocked 的原因句配「选择运行环境」/「打开设置」）：remedy 不把它换成 AI
   const ownExit = view.state === 'blocked' && (view.primary?.kind === 'pick_environment' || view.primary?.kind === 'open_environment')
@@ -394,6 +455,80 @@ function withRemedy(view: PrepView, report: PreparationReport | null | undefined
   return { ...out, aiFix: remedy?.kind !== 'switch_native' && !conflict && out.primary?.kind !== 'ai_fix' }
 }
 
+/** 脚本出错卡（UX 3.1）覆盖的 remedy：只有这四种按「复制修复说明」重排按钮；其余（装包 / 改 Python / 选环境 / 转写 / 静默回退）保持原样 */
+const SCRIPT_ERROR_REMEDIES = new Set(['ai_fix', 'connect_ai', 'revert_ai_edit', 'feedback'])
+
+/**
+ * 脚本自己报错（`error.code === 'script_error'`）的通用失败卡：多数脚本由用户自己的 AI 工具写成，把修复说明交回那个工具是新手一定
+ * 走得通的下一步，所以「复制修复说明」在没有可用 AI 的两种 remedy 里是主按钮。**只翻译后端的 `remedy`**（`fixrouter` 闭集与
+ * 严格同源对不动）；`data-prep-state` 沿用原值（`failed`，`feedback` remedy 仍是 `feedback`）。
+ *
+ * | remedy | 主按钮 | 次按钮 | 第三项 |
+ * | --- | --- | --- | --- |
+ * | ai_fix | 交给 AI 修复 | 复制修复说明 | — |
+ * | connect_ai | 复制修复说明 | 连接 AI… | 重新运行 |
+ * | revert_ai_edit | 回滚 AI 的修改 | 交给 AI 修复 | 复制修复说明 |
+ * | feedback | 复制修复说明 | 发送问题报告 | 重新运行 |
+ *
+ * 复制之后（`ctx.fixCopied`），主位是「复制修复说明」的两种换成「重新运行」，原次按钮退到第三项、次位空出。
+ */
+function scriptErrorCard(view: PrepView, report: PreparationReport | null | undefined, remedy: Remedy | null, ctx: PrepContext): PrepView | null {
+  if (!report || !remedy || !SCRIPT_ERROR_REMEDIES.has(remedy.kind)) return null
+  if (view.state !== 'failed' || (view.sentence.key !== 'failed' && view.sentence.key !== 'failedAfterFallback')) return null
+  const error = report.result?.error
+  // 与通用失败卡的分支同一个码源（`report.outcome.code`，失败卡其余各支都按它路由）；老后端 / 夹具没给时才看 `result.error.code`
+  if ((report.outcome.code ?? error?.code) !== 'script_error') return null
+  const exception = typeof error?.params?.exception === 'string' && error.params.exception ? error.params.exception : null
+  const line = scriptErrorLine(error?.params?.line)
+  const copied = ctx.fixCopied === true
+  const rerun = runPrimary(report, 'rerun')
+  const copy: PrepPrimary = { kind: 'copy_fix' }
+  const handOff: PrepPrimary = { kind: 'ai_fix', label: 'handOff' }
+  const connect: PrepPrimary = { kind: 'ai_fix', label: 'connect' }
+  let primary: PrepPrimary | null
+  let secondary: PrepPrimary | null
+  let third: PrepPrimary | null
+  let state = view.state
+  let reason: ScriptErrorCard['reason'] = { ns: 'errors', ...scriptErrorReason(exception, line) }
+  switch (remedy.kind) {
+    case 'ai_fix':
+      ;[primary, secondary, third] = [handOff, copy, null]
+      break
+    case 'connect_ai':
+      ;[primary, secondary, third] = copied && rerun ? [rerun, null, connect] : [copy, connect, rerun]
+      break
+    case 'revert_ai_edit':
+      ;[primary, secondary, third] = [{ kind: 'revert_ai_edit', session: remedy.session }, handOff, copy]
+      // 脚本正是 AI 刚改出来的那一版：原因句说清是在 AI 改过之后坏的
+      reason = { ns: 'workspace', key: 'prep.line.aiEditBroke', values: {} }
+      break
+    default: {
+      // feedback（修法走满）：「每次失败都出 AI 入口」的裁决照旧（ADR 0148）——按用户有没有连 AI 排，与 ai_fix / connect_ai 两支一致；
+      // 发送入口留在技术详情（卡上不再摆），所以状态仍是 feedback，但不抢主位
+      const slots: [PrepPrimary | null, PrepPrimary | null, PrepPrimary | null] = ctx.aiConnected
+        ? [handOff, copy, rerun]
+        : copied && rerun
+          ? [rerun, null, connect]
+          : [copy, connect, rerun]
+      ;[primary, secondary, third] = slots
+      state = 'feedback'
+    }
+  }
+  return {
+    ...view,
+    state,
+    remedy,
+    primary,
+    secondary,
+    third,
+    primaryDisabled: false,
+    ghost: null,
+    slot: null,
+    aiFix: false,
+    scriptError: { exception, line, reason, copied, primaryIsHandOff: primary?.kind === 'ai_fix' && primary.label === 'handOff' },
+  }
+}
+
 /**
  * AI 环境修复暂时做不了（`ai_fix_unavailable`，点过「使用你的 AI 来修复」之后）：同一张卡落成一句话
  * 「这个问题 AI 暂时还不会修」+ 主按钮「发送」。次按钮不再摆（刚说完不会修）；下一次运行出新尝试后卡片自然换回。
@@ -409,6 +544,8 @@ export function withAiUnavailable(view: PrepView): PrepView {
     ghost: 'later',
     slot: null,
     aiFix: false,
+    scriptError: null,
+    third: null,
     tone: 'bad',
   }
 }
@@ -489,6 +626,9 @@ const userAwaitsAnswer = (report: PreparationReport): boolean =>
   report.outcome.kind === 'needs_dependencies' ||
   report.requirements.some((r) => 'origin' in r && (r.origin === 'runtime_missing' || r.origin === 'last_attempt'))
 
+/** 脚本名去掉目录与扩展名（`tools/fig6_umap.py` → `fig6_umap`），与素材卡、脚本出错卡的标题同一写法 */
+const scriptStem = (name: string): string => name.slice(name.lastIndexOf('/') + 1).replace(/\.[^./\\]+$/, '')
+
 const baseNameOf = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1)
 
 function fromReport(report: PreparationReport, entry: PrepEntry, ctx: PrepContext, script: string): PrepView {
@@ -523,6 +663,17 @@ function fromReport(report: PreparationReport, entry: PrepEntry, ctx: PrepContex
           { kind: 'background' },
           { ghost: has(report, 'cancel') ? 'stop' : null, tone: 'busy', slot: 'python_change' },
         )
+      }
+      // 正在装缺的组件（授权里有包名）：「正在安装 umap-learn…」+ 进度条 + 装完自动运行的一句 + 「取消」（UX 4）
+      const installing = installPackageNames(report)
+      if (installing.length > 0) {
+        const named = installSentence(installing, { one: 'installingOne', many: 'installingMany', bare: 'preparing' }, v)
+        // 只留「取消」：收起由右上角的「—」承担，等待态不再摆一颗显眼的「放到后台」（UX 4 设计稿）
+        return view('preparing', named.key, named.values, null, {
+          ghost: has(report, 'cancel') ? 'cancel' : null,
+          tone: 'busy',
+          slot: 'installing',
+        })
       }
       return view('preparing', 'preparing', v, { kind: 'background' }, {
         ghost: has(report, 'cancel') ? 'stop' : null,
@@ -754,7 +905,7 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
       installAction === undefined
         ? null
         : has(report, 'run_when_ready') && deps.origin !== 'runtime_missing' && !installAction.impact.modifies_user_environment
-          ? act('run_when_ready', 'openRun')
+          ? act('run_when_ready', 'installRun')
           : act('prepare_dependencies', 'install')
     if (deps.origin === 'runtime_missing') {
       const p = (deps.payload ?? {}) as { module?: string; installable?: boolean; route?: string }
@@ -773,7 +924,10 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
       }
       return view('deps_runtime', 'depsRuntime', { script, module: p.module ?? '' }, prepare, { slot: 'install' })
     }
-    return view('deps', 'install', v, prepare, { slot: 'install' })
+    // 缺组件（UX 4）：与环境自动换用之后的那张卡是同一张——标题点名「哪个脚本需要装什么」，主按钮「安装并运行」
+    const named = installSentence(installPackageNames(report), { one: 'installOne', many: 'installMany', bare: 'install' }, { ...v, name: scriptStem(script) })
+    const card = view('deps', named.key, named.values, prepare, { slot: 'install' })
+    return card
   }
   const missing = find(report, 'input_location')
   const code = report.outcome.code ?? ''

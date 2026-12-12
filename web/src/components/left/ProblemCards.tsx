@@ -1,83 +1,44 @@
-import { useContext, useState, type ComponentType, type CSSProperties, type FocusEvent, type ReactNode } from 'react'
-import {
-  Blend,
-  ChartLine,
-  CircleQuestionMark,
-  FileExclamationPoint,
-  Fullscreen,
-  Image,
-  LayoutGrid,
-  Type,
-} from '@/components/ui/icons'
+import { useContext, useState, type ComponentType, type CSSProperties, type FocusEvent } from 'react'
+import { ChevronDown, Image, LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { listRowClass, rowMetaClass } from '@/components/ui/listRow'
-import { TreeChevron, treeIndent } from '@/components/ui/TreeRow'
 import { engineLabel } from '@/components/inspector/roles/registry'
 import { t as translate } from '@/i18n'
 import { figureOfPanel, figureThumbSrc } from '@/lib/exportFigures'
 import { useRetryingSrc } from '@/lib/imgRetry'
-import {
-  drillKey,
-  isSplit,
-  type CategoryBucket,
-  type FigureBucket,
-  type PartBucket,
-  type ProblemDrill,
-} from '@/lib/problemList'
-import type { Severity } from '@/lib/profile'
+import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
-import type { ProblemCategory, ValidationIssue } from '@/lib/validation'
-import { SEVERITY_ICON, SEVERITY_INK } from '@/lib/validationText'
+import type { ValidationIssue } from '@/lib/validation'
+import { issueAriaLabel, issueDetailText, issueTitle, issueValues, sharedTarget, subjectName } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
-import { useShallow } from 'zustand/react/shallow'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import type { PanelObject } from '@/types/document'
-import { useBatchable } from './IssueFixButton'
-import { ProblemTreeContext, TRAIL_PAD, useHot, useIssueHover, type ProblemTreeCtx } from './problemTree'
-import { FixCountButton, TrailCell } from './ProblemTreeRows'
+import { FixButton, useBatchable } from './IssueFixButton'
+import { MIN_HIDDEN_ROWS, PREVIEW_ROWS, ProblemTreeContext, useHot, useIssueHover } from './problemTree'
+import { FixCountButton, IssueJournalSource, IssueRow, RasterKindConfirm, TechPopover } from './ProblemTreeRows'
+import { ROW_DIVIDER } from './ProblemGroups'
 
 /** 本组文案在 errors:problems.* 下 */
 const pr = (key: string, values?: Record<string, unknown>) =>
   translate(`problems.${key}`, { ns: 'errors', ...(values ?? {}) })
 
 /*
- * 问题树的**分桶层**（2026-09-28 卡片层 → 2026-10-07 设计审计 §9.4 披露树）。
+ * 问题面板的**条目行**（检查面板第 1 期，附录 C §2 / §3 / §4）：一行 = 一条规则在一张图（或一个子图）上的问题组。
+ * 左侧是所在图的缩略图（28），右侧两行字：行标题（13 / 18）与「图名 子图 · 当前值 → 要求」（11 / 15）。
+ * 悬停 / 聚焦 / 是当前项时右侧出「修复」（静止时不画但留在 Tab 顺序里，只换透明度）。
+ * 组内有多个对象时点按 = 就地展开对象层（`IssueRow`，原有的行语法不变）；只有一个对象时点按 = 定位。
  *
- * 先分类、再批量：一个节点是一张图 / 一个子图（按图）或一类问题（按类别），只说
- * 「多少项、有没有阻断」+ 这一支的「修复 N」；**就地展开**才是按规则聚合的逐组清单
- * （不再整页钻进去：此前点卡片换一屏、返回再换回来）。节点只是**同一份清单的另一种切法**：
- * 分桶判据全在 `lib/problemList.ts`，修复集合全走 `batchable()`（组件里 `useBatchable`），这里不做任何判断。
- *
- * 机器标识照旧（新手教程与 e2e 认它们）：`li[data-problem-card=<kind>]` 的**第一个子元素是展开钮**
- * （`> button:first-child`），`data-problem-card-key` = `drillKey()`，`-rules` / `-objects` / `-count` 是内容。
+ * 机器标识（新手教程与 e2e 认它们）：`li[data-problem-card="item"]`、`data-problem-card-key` = `drillKey()`、
+ * `-rules` / `-objects` / `-count`；只有一个对象的条目，行按钮本身就是 `[data-issue-row]`。
  */
 
 /* --------------------------------- 名字 ----------------------------------- */
 
-const CATEGORY_LABEL: Record<ProblemCategory, () => string> = {
-  text: () => pr('category.text'),
-  lines: () => pr('category.lines'),
-  layout: () => pr('category.layout'),
-  color: () => pr('category.color'),
-  file: () => pr('category.file'),
-  other: () => pr('category.other'),
-}
-
-const CATEGORY_ICON: Record<ProblemCategory, ComponentType<{ size?: number; className?: string }>> = {
-  text: Type,
-  lines: ChartLine,
-  layout: Fullscreen,
-  color: Blend,
-  file: FileExclamationPoint,
-  other: CircleQuestionMark,
-}
-
-export const categoryLabel = (c: ProblemCategory) => CATEGORY_LABEL[c]()
-
 /** 一张图叫什么：面板名 / 文件名主干（`subject.objectName`）；页面级问题是「整张画布」 */
-export const figureName = (f: Pick<FigureBucket, 'objectId' | 'issues'>, canvasName?: string | null): string =>
+export const figureName = (f: { objectId: string | null; issues: readonly ValidationIssue[] }, canvasName?: string | null): string =>
   f.objectId
     ? (f.issues[0].subject.objectName ?? pr('subjectPanel'))
     : canvasName
@@ -87,12 +48,6 @@ export const figureName = (f: Pick<FigureBucket, 'objectId' | 'issues'>, canvasN
 /** 子图叫什么：图里写着「(a)」就用它，否则引擎的「子图 N」；整图那份是「整张图」 */
 export const partName = (part: SubplotPart | null): string =>
   part ? (part.tag ? pr('partTag', { tag: part.tag }) : engineLabel(part.label)) : pr('partWhole')
-
-const useTree = (): ProblemTreeCtx => {
-  const ctx = useContext(ProblemTreeContext)
-  if (!ctx) throw new Error('ProblemTreeContext missing')
-  return ctx
-}
 
 /* -------------------------------- 缩略图 ---------------------------------- */
 
@@ -119,7 +74,7 @@ export function ProblemThumb({
 }: {
   objectId: string | null
   part?: SubplotPart | null
-  size?: 'md' | 'sm'
+  size?: 'lg' | 'md' | 'sm'
   fallback?: ComponentType<{ size?: number }>
 }) {
   const panel = usePanelObject(objectId)
@@ -133,8 +88,8 @@ export function ProblemThumb({
   // 重取（`lib/imgRetry`），真取不到了才退回图标
   const retry = useRetryingSrc(src ?? '', () => setFailed(src))
   const frame = cn(
-    'relative flex shrink-0 items-center justify-center overflow-hidden rounded-xs',
-    size === 'md' ? 'size-6' : 'size-5',
+    'relative flex shrink-0 items-center justify-center overflow-hidden',
+    size === 'lg' ? 'size-7 rounded-sm shadow-thumb' : cn('rounded-xs', size === 'md' ? 'size-6' : 'size-5'),
   )
   if (!src || failed === src) {
     return (
@@ -146,7 +101,7 @@ export function ProblemThumb({
   const crop = part && figure?.sizeMm ? cropStyle(part.bbox, figure.sizeMm) : null
   return (
     // 缩略图里是图本身（纸），底色用纸白；外框一圈 border 把它从行底上切开
-    <span aria-hidden data-problem-thumb className={cn(frame, 'bg-paper inset-ring inset-ring-border')}>
+    <span aria-hidden data-problem-thumb className={cn(frame, 'bg-paper', size !== 'lg' && 'inset-ring inset-ring-border')}>
       <img
         src={retry.src}
         alt=""
@@ -181,64 +136,63 @@ function cropStyle(
   return { width: pct(W), height: pct(H), left: pct(side / 2 - cx), top: pct(side / 2 - cy) }
 }
 
-/* ---------------------------------- 节点 ---------------------------------- */
 
-/** 各等级几项，给可达名与 title 用（「阻断 6 · 警告 2」）；视觉上尾随格只说阻断数与总数 */
-function severityDetail(issues: readonly ValidationIssue[]): string {
-  const n = (s: Severity) => issues.filter((i) => i.severity === s).length
-  return [
-    n('error') > 0 && pr('cardBlocking', { count: n('error') }),
-    n('warn') > 0 && pr('cardWarn', { count: n('warn') }),
-    n('suggestion') > 0 && pr('cardSuggestion', { count: n('suggestion') }),
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
 
 /**
- * 一个分桶节点（图 / 子图 / 类别 / 无法核验）。**行是一颗展开钮，「修复 N」是它的兄弟节点**——按钮套
- * 按钮在辅助技术里读不出来。尾随格静止时是「⬣ 阻断数 · 总数」，指到 / 聚焦时同一格换成「修复 N」。
+ * 「已通过」展开后的清单：检查过、各档都没有问题的图，只读、无动作（附录 C §8）。
+ * 缩略图起点 44（与展开后的子问题行同一条基准线），一行 36；多画布时行尾写这张图所在的画布名。
  */
-function BucketNode({
-  drill,
-  title,
-  glyph,
-  issues,
-  depth,
-  big = false,
-  muted = false,
-  dflt = false,
-  objectId = null,
-  withFix = true,
-  children,
-}: {
-  drill: ProblemDrill
-  title: string
-  glyph: ReactNode
-  issues: ValidationIssue[]
-  depth: number
-  /** 图那一层是 32，其余 28 */
-  big?: boolean
-  /** 「无法核验」那一行：次一档的墨色 */
-  muted?: boolean
-  dflt?: boolean
-  /** 指着这一行时画布上描哪个对象（图 / 子图行） */
-  objectId?: string | null
-  withFix?: boolean
-  /** 展开后的内容；不给就是这一支的逐组清单 */
-  children?: ReactNode
-}) {
-  const tree = useTree()
-  const open = tree.isOpen(drill, dflt)
-  // 点名一支 = 点名这一堆：建议档一起修（与组的「修复 N」同一个口径）
-  const fixable = useBatchable(issues, tree.activeCanvasId, { includeSuggestions: true })
+export function PassedRows({ figures, canvasNames }: { figures: readonly PassedFigure[]; canvasNames: ReadonlyMap<string, string> | null }) {
+  return (
+    <>
+      {figures.map((f) => (
+        <li
+          key={f.objectId}
+          data-problem-passed-item={f.objectId}
+          className={cn('relative flex h-9 items-center gap-2.5 pl-9 pr-3 text-base text-ink', ROW_DIVIDER, 'before:left-[4.625rem]')}
+        >
+          <ProblemThumb objectId={f.objectId} size="lg" />
+          <span className="min-w-0 flex-1 text-ink-2">
+            <MiddleEllipsis text={f.name} />
+          </span>
+          {canvasNames && (
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-ink-3">{canvasNames.get(f.canvasId)}</span>
+          )}
+        </li>
+      ))}
+    </>
+  )
+}
+
+/* -------------------------------- 条目行 ----------------------------------- */
+
+/** 条目行文字起点的两档：需要处理里缩略图在卡片内 12（总 20），建议展开后缩进一级（总 44） */
+const PAD = { needs: 'pl-3', suggest: 'pl-9' } as const
+const DIVIDER_FROM = { needs: 'before:left-[3.125rem]', suggest: 'before:left-[4.625rem]' } as const
+
+export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' | 'suggest' }) {
+  const tree = useContext(ProblemTreeContext)
+  if (!tree) throw new Error('ProblemTreeContext missing')
+  const drill: ProblemDrill = { kind: 'item', key: item.key }
+  const single = item.issues.length === 1
+  const issue = item.issues[0]
+  const open = !single && tree.isOpen(drill, false)
+  const currentAt = tree.currentId ? item.issues.findIndex((i) => i.issueId === tree.currentId) : -1
+  const selected = single && currentAt === 0
+  const fixable = useBatchable(item.issues, tree.activeCanvasId, { includeSuggestions: true })
   const { hot, bind } = useHot()
-  const rules = [...new Set(issues.map((i) => i.ruleCode))]
-  const objects = [...new Set(issues.map((i) => i.objectRef.objectId).filter(Boolean))]
-  const blocking = issues.filter((i) => i.severity === 'error').length
+  // 单条问题的「技术详情」弹层：本行自己的开合；开着时行尾的操作保持可见
+  const [techOpen, setTechOpen] = useState(false)
   const hover = useIssueHover()
+  const canvasName = useDocumentStore((s) =>
+    s.canvases.length > 1 && !item.objectId
+      ? item.canvasId === s.activeCanvasId
+        ? s.doc.name
+        : (s.canvases.find((c) => c.id === item.canvasId)?.name ?? null)
+      : null,
+  )
   const point = (on: boolean) => {
-    if (objectId) hover(on ? { objectId, gid: null } : null)
+    if (item.objectId) hover(on ? { objectId: item.objectId, gid: single ? (issue.objectRef.gid ?? null) : null } : null)
   }
   const rowBind = {
     ...bind,
@@ -250,7 +204,6 @@ function BucketNode({
       bind.onPointerLeave()
       point(false)
     },
-    // 键盘（方向键漫游）走到这一支也要描轮廓，与对象行同一条路（Codex #832）：撤一律比对后再清
     onFocus: () => {
       bind.onFocus()
       point(true)
@@ -260,176 +213,164 @@ function BucketNode({
       point(false)
     },
   }
-  const detail = severityDetail(issues)
+
+  // 第二行：「图名 子图 · 当前值 → 要求」；超出宽度末尾省略，完整内容进可达名与 title
+  const values = issueValues(issue)
+  const shared = sharedTarget(item.issues)
+  const kindHint = item.ruleCode === 'raster-dpi-kind-hint'
+  const subject = [
+    figureName(item, canvasName),
+    item.part ? partName(item.part) : null,
+    single && issue.subject.kind === 'element' && !item.part ? subjectName(issue) : null,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  let detail: string | null
+  if (single) {
+    detail = values.current
+      ? values.expected
+        ? kindHint
+          ? `${values.current} · ${pr('rasterKindNeeds', { target: values.expected })}`
+          : pr('valueArrow', { current: values.current, expected: values.expectedHead ?? values.expected })
+        : values.current
+      : issueDetailText(issue)
+  } else {
+    detail = [pr('itemObjects', { count: item.issues.length }), shared ? (kindHint ? pr('rasterKindNeeds', { target: shared }) : shared) : null]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  const meta = [subject, detail].filter(Boolean).join(' · ')
+  const title = issueTitle(issue)
+  const acts = single || fixable.length > 0
+  const showActs = hot || selected || techOpen
+
+  const rowClass = cn(
+    listRowClass({ size: 'md', selected }),
+    'mx-0 h-12 min-h-12 w-full gap-2.5 rounded-none py-0 pr-2 text-left',
+    PAD[level],
+  )
+  // 按钮出现时，文字在按钮左侧渐隐（按钮压在渐隐的文字上），行首的标题与图名始终读得到
+  const wide = single ? issue.fixKind !== 'none' : fixable.length > 0
+  const [from, to] = wide ? [6.5, 4.5] : [3.5, 2]
+  const fade =
+    acts && showActs
+      ? { maskImage: `linear-gradient(to right, var(--color-ink) calc(100% - ${from}rem), transparent calc(100% - ${to}rem))` }
+      : undefined
+  const body = (
+    <>
+      <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
+      <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
+        <span className="truncate text-base leading-[18px]">{title}</span>
+        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
+          {meta}
+        </span>
+      </span>
+    </>
+  )
   return (
     <li
-      data-problem-card={drill.kind}
+      data-problem-card="item"
       data-problem-card-key={drillKey(drill)}
-      data-problem-card-count={issues.length}
-      data-problem-card-rules={rules.join(' ')}
-      data-problem-card-objects={objects.join(' ')}
-      className="relative"
+      data-problem-card-count={item.issues.length}
+      data-issue-group={item.ruleCode}
+      data-problem-card-rules={item.ruleCode}
+      data-problem-card-objects={item.objectId ?? ''}
+      className={cn('relative', ROW_DIVIDER, DIVIDER_FROM[level])}
     >
-      <button
-        type="button"
-        {...rowBind}
-        onClick={() => tree.toggle(drill, dflt)}
-        aria-expanded={open}
-        aria-label={pr('nodeLabel', { name: title, count: issues.length, detail })}
-        title={detail || undefined}
-        style={treeIndent(depth)}
-        className={cn(
-          listRowClass({ size: 'sm', muted }),
-          big && 'h-8 text-sm',
-          TRAIL_PAD,
-          'w-[calc(100%-0.5rem)] gap-1.5 text-left',
-        )}
-      >
-        <TreeChevron expanded={open} />
-        {glyph}
-        <span className={cn('min-w-0 flex-1 truncate', big && 'font-medium')}>{title}</span>
-      </button>
-      <TrailCell
-        hot={hot}
-        bind={rowBind}
-        height={big ? 'h-8' : 'h-7'}
-        rest={
-          <span className={cn(rowMetaClass(), 'flex items-center gap-1')}>
-            {blocking > 0 && (
-              <span className="flex items-center gap-1">
-                {/* 阻断数：一颗 6px 红点 + 中性数字（不再整段染红，2026-10-16 精修 03） */}
-                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
-                {blocking}
-                <span aria-hidden className="text-ink-faint">
-                  ·
-                </span>
-              </span>
-            )}
-            {issues.length}
-          </span>
-        }
-        action={withFix && fixable.length > 0 ? <FixCountButton issues={fixable} /> : undefined}
-      />
-      {open && (
-        <ul data-problem-tier={drill.kind === 'unverifiable' ? 'unverifiable' : 'actionable'}>
-          {children ?? tree.body(drill, depth + 1)}
-        </ul>
+      {single ? (
+        <button
+          type="button"
+          {...rowBind}
+          data-issue-row
+          // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
+          data-issue-rule={issue.ruleCode}
+          data-issue-object={item.objectId ?? undefined}
+          aria-current={selected ? 'true' : undefined}
+          aria-label={issueAriaLabel(issue)}
+          title={issueDetailText(issue)}
+          onClick={() => tree.onLocate(issue)}
+          className={rowClass}
+        >
+          {body}
+        </button>
+      ) : (
+        <button
+          type="button"
+          {...rowBind}
+          onClick={() => tree.toggle(drill, false)}
+          aria-expanded={open}
+          aria-label={pr('itemAria', { title, subject, count: item.issues.length })}
+          title={meta}
+          className={rowClass}
+        >
+          {body}
+        </button>
       )}
+      {acts && (
+        <span
+          {...rowBind}
+          data-problem-trail
+          className={cn(
+            'absolute right-2 top-0 flex h-12 items-center justify-end gap-0.5 transition-opacity duration-fast',
+            showActs ? 'opacity-100' : 'opacity-0',
+          )}
+        >
+          {single ? (
+            <>
+              <IssueJournalSource issue={issue} />
+              <RasterKindConfirm issue={issue} activeCanvasId={tree.activeCanvasId} />
+              <FixButton issue={issue} variant="secondary" />
+              <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
+            </>
+          ) : (
+            <FixCountButton issues={fixable} variant="secondary" />
+          )}
+        </span>
+      )}
+      {open && <ItemObjects item={item} level={level} />}
     </li>
   )
 }
 
-/** 等级记号：一张表（`SEVERITY_ICON` / `SEVERITY_INK`），全面板同一副 */
-export function SeverityGlyph({ severity, size = 'xs' }: { severity: Severity; size?: 'xs' | 'sm' }) {
-  const Icon = SEVERITY_ICON[severity]
-  return <Icon size={ICON_SIZE[size]} aria-hidden className={cn('shrink-0', SEVERITY_INK[severity])} />
-}
-
-/* -------------------------------- 两种切法 -------------------------------- */
-
-/**
- * 按图。一张图拆得出子图时，每个子图一支；「整份排版」下（或清单里不止一张图时）子图挂在
- * 一行图头下面（图头默认开着——它只是个分组头）。清单里不止一张图时图头才有「修复 N」——只有
- * 一张图时那颗就是顶上的「全部修复」，不再摆第二颗。拆不出子图的图就是一支。
- */
-export function FigureCards({ figures, withHeaders }: { figures: FigureBucket[]; withHeaders: boolean }) {
-  // 清单里不止一张画布时，页面级那几份都叫「整张画布」分不出来：带上画布名（当前画布的名字在 doc.name）
-  const canvasNames = useDocumentStore(
-    useShallow((s) => {
-      const out: Record<string, string> = {}
-      for (const c of s.canvases) out[c.id] = c.id === s.activeCanvasId ? s.doc.name : c.name
-      return out
-    }),
-  )
-  const multiCanvas = new Set(figures.map((f) => f.canvasId)).size > 1
+/** 展开后的对象层：沿用原有的 `IssueRow`，缩进一级；超过 {@link PREVIEW_ROWS} 行收成「显示其余 N 项」 */
+function ItemObjects({ item, level }: { item: IssueItem; level: 'needs' | 'suggest' }) {
+  const tree = useContext(ProblemTreeContext)!
+  const currentAt = tree.currentId ? item.issues.findIndex((i) => i.issueId === tree.currentId) : -1
+  const expanded = tree.expandedRest.has(item.key)
+  const folded = !expanded && currentAt < PREVIEW_ROWS && item.issues.length >= PREVIEW_ROWS + MIN_HIDDEN_ROWS
+  const visible = folded ? item.issues.slice(0, PREVIEW_ROWS) : item.issues
+  const shared = sharedTarget(item.issues) != null
+  // 版式基准线（附录 C §3）：子问题行文字起点比父行文字再缩 24——需要处理 82、建议 106（卡内 74 / 98）
+  const inset = level === 'needs' ? 74 : 98
   return (
-    <>
-      {figures.map((f) => {
-        const name = figureName(f, multiCanvas ? canvasNames[f.canvasId] : null)
-        if (!isSplit(f)) {
-          return (
-            <BucketNode
-              key={f.key}
-              drill={{ kind: 'figure', key: f.key }}
-              title={name}
-              issues={f.issues}
-              depth={0}
-              big
-              objectId={f.objectId}
-              glyph={<ProblemThumb objectId={f.objectId} fallback={f.objectId ? Image : LayoutGrid} />}
-            />
-          )
-        }
-        const parts = f.parts.map((p) => <PartNode key={p.key} figure={f} part={p} depth={withHeaders ? 1 : 0} />)
-        if (!withHeaders) return parts
-        return (
-          <BucketNode
-            key={f.key}
-            drill={{ kind: 'figure', key: f.key }}
-            title={name}
-            issues={f.issues}
-            depth={0}
-            big
-            dflt
-            objectId={f.objectId}
-            withFix={figures.length > 1}
-            glyph={<ProblemThumb objectId={f.objectId} />}
+    <ul data-problem-item-objects>
+      {visible.map((i) => (
+        <IssueRow
+          key={i.issueId}
+          issue={i}
+          depth={0}
+          inset={inset}
+          current={i.issueId === tree.currentId}
+          targetShared={shared}
+          onLocate={() => tree.onLocate(i)}
+          activeCanvasId={tree.activeCanvasId}
+        />
+      ))}
+      {folded && (
+        <li>
+          <button
+            type="button"
+            data-issue-show-rest
+            onClick={() => tree.expandRest(item.key)}
+            className={cn(listRowClass({ size: 'sm', muted: true }), 'w-[calc(100%-0.5rem)] pl-9 text-left')}
           >
-            {parts}
-          </BucketNode>
-        )
-      })}
-    </>
-  )
-}
-
-function PartNode({ figure, part, depth }: { figure: FigureBucket; part: PartBucket; depth: number }) {
-  return (
-    <BucketNode
-      drill={{ kind: 'part', figure: figure.key, key: part.key }}
-      title={partName(part.part)}
-      issues={part.issues}
-      depth={depth}
-      objectId={figure.objectId}
-      glyph={<ProblemThumb objectId={figure.objectId} part={part.part} size="sm" />}
-    />
-  )
-}
-
-/** 按类别：一类一支 */
-export function CategoryCards({ categories }: { categories: CategoryBucket[] }) {
-  return (
-    <>
-      {categories.map((c) => {
-        const Icon = CATEGORY_ICON[c.key]
-        return (
-          <BucketNode
-            key={c.key}
-            drill={{ kind: 'category', key: c.key }}
-            title={categoryLabel(c.key)}
-            issues={c.issues}
-            depth={0}
-            glyph={<Icon size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" />}
-          />
-        )
-      })}
-    </>
-  )
-}
-
-/**
- * 「无法自动检查」在树底只占一行（它们要的是人眼确认，不是修复）：虚线圆 + 项数，展开是它自己的清单。
- */
-export function UnverifiableEntry({ issues }: { issues: ValidationIssue[] }) {
-  return (
-    <BucketNode
-      drill={{ kind: 'unverifiable' }}
-      title={pr('tierUnverifiable')}
-      issues={issues}
-      depth={0}
-      muted
-      withFix={false}
-      glyph={<SeverityGlyph severity="not_verifiable" size="sm" />}
-    />
+            <span className="flex w-4 shrink-0 justify-center text-ink-3" aria-hidden>
+              <ChevronDown size={ICON_SIZE.xs} />
+            </span>
+            {pr('showRest', { count: item.issues.length - PREVIEW_ROWS })}
+          </button>
+        </li>
+      )}
+    </ul>
   )
 }

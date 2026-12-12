@@ -53,7 +53,11 @@ import {
   canvasToDoc,
   docToCanvas,
   emptyProject,
+  futureSchemaOf,
   migrateToProject,
+  projectMetaOf,
+  unknownCanvasKeys,
+  type ProjectMeta,
 } from '@/types/document'
 import { remapLineIds } from '@/lib/pathText'
 import { pruneLiveCorners } from '@/lib/liveCornerRecord'
@@ -559,7 +563,7 @@ interface DocumentState {
   /** 本次编辑会话的项目文档身份；自动保存槽位、最近文档、版本都按它索引 */
   documentId: string
   /** 项目级元数据（schema 3 顶层）；画布名在 doc.name / canvases[].name */
-  projectMeta: { id: string; name: string; createdAt: number }
+  projectMeta: ProjectMeta
   /** 全部画布（数组序 = 显示顺序）；激活画布的内容以 doc 为准，此处为最后同步的快照 */
   canvases: CanvasData[]
   activeCanvasId: string
@@ -612,6 +616,12 @@ interface DocumentState {
    * 文件，后端已退避重试）不闪红。
    */
   projectWriteFailedDoc: string | null
+  /**
+   * 项目文件夹被改名 / 挪走了（B4，后端 409 `project_folder_missing` / 自动保存回 `folder_missing`）：存的是**项目 id**，
+   * **等于当前项目时**顶栏落到「项目文件夹不在原位」档（说明 + 「重新选择文件夹」）。它说的是项目、不是某份文档，所以不挂 documentId。
+   * 本机槽位照常存着最新编辑；下一次写进项目成功（文件夹改回来了）就清，用户重新选了文件夹（换了项目）也清。
+   */
+  projectFolderMissingFor: string | null
   /**
    * 「整体换文档」的代次，每次载入 +1（磁盘恢复 / 载入布局 / 切项目）。
    *
@@ -830,6 +840,26 @@ function noteUndoRedo(
 
 const INITIAL = emptyProject()
 
+/** 从**给定的**一份状态拼出项目正文（`buildProject` = 对当前状态调它）；订阅里要取「换下之前那一刻」时用 prevState 调 */
+export function projectFromState(
+  s: Pick<DocumentState, 'projectMeta' | 'canvases' | 'activeCanvasId' | 'doc'>,
+): ProjectDocument {
+  // 不认识的键（顶层 / project）先铺、已知字段后写：未知键压不过已知字段；`requires` 原样带回
+  const project: ProjectDocument = {
+    ...s.projectMeta.extras,
+    schema: SCHEMA_PROJECT,
+    project: { ...s.projectMeta.infoExtras, id: s.projectMeta.id, name: s.projectMeta.name },
+    canvases: s.canvases.map((c) =>
+      c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
+    ),
+    activeCanvasId: s.activeCanvasId,
+    createdAt: s.projectMeta.createdAt,
+    updatedAt: Date.now(),
+  }
+  // schema 按**拼好的正文内容**选：含 chart / chartSource 的文档才是 4。
+  return containsChartState(project) ? { ...project, schema: SCHEMA_CURRENT } : project
+}
+
 export const useDocumentStore = create<DocumentState>((set, get) => ({
   doc: canvasToDoc(INITIAL.canvases[0]),
   documentId: newId('d'),
@@ -853,6 +883,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   projectReadOnlyDoc: null,
   projectConflict: null,
   projectWriteFailedDoc: null,
+  projectFolderMissingFor: null,
   loadSeq: 0,
   derivedSeq: 0,
   snapshotSeq: 0,
@@ -1137,21 +1168,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
 
-  buildProject: () => {
-    const s = get()
-    const project: ProjectDocument = {
-      schema: SCHEMA_PROJECT,
-      project: { id: s.projectMeta.id, name: s.projectMeta.name },
-      canvases: s.canvases.map((c) =>
-        c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
-      ),
-      activeCanvasId: s.activeCanvasId,
-      createdAt: s.projectMeta.createdAt,
-      updatedAt: Date.now(),
-    }
-    // schema 按**拼好的正文内容**选：含 chart / chartSource 的文档才是 4。
-    return containsChartState(project) ? { ...project, schema: SCHEMA_CURRENT } : project
-  },
+  buildProject: () => projectFromState(get()),
 
   switchCanvas: (id) => {
     if (writesBlocked()) return
@@ -1277,6 +1294,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         order: g.order.map((x) => idMap.get(x)).filter((x): x is string => !!x),
       }))
     const copy: CanvasData = {
+      // 不认识的键跟着复制（深拷贝：两张画布不共享引用）；已知字段后写、压得过它
+      ...structuredClone(unknownCanvasKeys(synced)),
       id: nid,
       name: t('history.duplicateCanvasSuffix', { ns: 'workspace', name: synced.name }),
       page: { ...synced.page },
@@ -1391,7 +1410,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       set({
         doc: canvasToDoc(active),
         documentId: nextId,
-        projectMeta: { id: pd.project.id, name: pd.project.name, createdAt: pd.createdAt },
+        projectMeta: projectMetaOf(pd),
         canvases: pd.canvases,
         activeCanvasId: active.id,
         canvasSessions: {},
@@ -1518,7 +1537,7 @@ function ownerProjectForWrite(docId: string): string | null {
 }
 
 /** 用户真改了一笔：显式打开的别的项目的排版，从这一刻起属于打开它的那个项目 */
-function claimDocumentOnEdit(): void {
+export function claimDocumentOnEdit(): void {
   const claim = pendingClaim
   if (!claim) return
   docProject = claim
@@ -2099,7 +2118,27 @@ export function isProjectConflictActive(
   return s.projectConflict?.docId === s.documentId && (s.projectFile?.revision ?? '') === s.projectConflict.base
 }
 
+/** 记下「这个项目的文件夹不在原位了」（保存 / 自动保存撞上 `project_folder_missing`）：顶栏据此给出口 */
+export function markProjectFolderMissing(pj: string | null): void {
+  if (pj !== null && useDocumentStore.getState().projectFolderMissingFor !== pj) {
+    useDocumentStore.setState({ projectFolderMissingFor: pj })
+  }
+}
+
+export function clearProjectFolderMissing(): void {
+  if (useDocumentStore.getState().projectFolderMissingFor !== null) {
+    useDocumentStore.setState({ projectFolderMissingFor: null })
+  }
+}
+
 function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number, bindingWrite?: BindingWrite): void {
+  if (result.state === 'folder_missing') {
+    // 不是只读、也不是瞬时失败：什么都没写进项目，不进「连败计数」，直接给「重新选择文件夹」的出口
+    markProjectFolderMissing(pj)
+    return
+  }
+  // 能写进项目 = 文件夹还在（改回来了）：出口自己熄灭
+  if (result.state === 'saved' && useDocumentStore.getState().projectFolderMissingFor === pj) clearProjectFolderMissing()
   if (result.state === 'busy' || result.state === 'failed' || result.state === 'refused') {
     const n = (projectWriteFailures.get(id) ?? 0) + 1
     projectWriteFailures.set(id, n)
@@ -2544,14 +2583,6 @@ export interface LoadedDoc {
   kind: ProbeResult['kind']
 }
 
-/** `migrateToProject` 认不出的载荷里，是不是一份"来自更新的 Tavotto"？ */
-function futureSchemaOf(raw: unknown): number | null {
-  const d = raw as { schema?: unknown } | null
-  if (!d || typeof d !== 'object') return null
-  const schema = d.schema
-  return typeof schema === 'number' && schema > SCHEMA_CURRENT ? schema : null
-}
-
 /**
  * 一次只读探测的结果（零副作用：不记 revision / 基线，不挪恢复副本，不 `dropRecovery`，不排队写盘）。
  * 选中并且仍有提交权的那一份再交给 `acceptProbe` 落账。
@@ -2822,7 +2853,7 @@ function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean })
   useDocumentStore.setState({
     doc: canvasToDoc(active),
     documentId: id,
-    projectMeta: { id: pd.project.id, name: pd.project.name, createdAt: pd.createdAt },
+    projectMeta: projectMetaOf(pd),
     canvases: pd.canvases,
     activeCanvasId: active.id,
     canvasSessions: {},

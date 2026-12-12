@@ -40,6 +40,7 @@ from . import (
     layoutdir,
     layoutsession,
     mechgroup,
+    projectroot,
     vectorcheck,
     vectorgeom,
     vectorscene,
@@ -154,6 +155,8 @@ def open_layout(project: str | Path, name: str) -> Layout:
         not isinstance(doc, dict)
         or doc.get("schema") not in (documents.SCHEMA_PROJECT, documents.SCHEMA_CHART_PROJECT)
         or not isinstance(doc.get("canvases"), list)
+        # 必需功能（`requires`）本构建满足不了：与 schema 过新同一档——Agent / MCP 不读不写这份（ADR 0238）
+        or documents.requires_unsupported(doc)
     ):
         raise LayoutError("layout_format_unsupported")
     return Layout(Path(project), name, path, atomicio.revision_of(data), doc)
@@ -600,7 +603,7 @@ def _save_undo(
     project: Path, name: str, before: bytes, before_rev: str, after_rev: str | None
 ) -> str:
     d = _undo_dir(project, name)
-    d.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(d)
     token = f"u{int(time.time() * 1000):x}{os.urandom(3).hex()}"
     atomicio.write_bytes(d / f"{token}.json", before)
     atomicio.write_json(d / f"{token}.meta", {"before": before_rev, "after": after_rev})

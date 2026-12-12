@@ -49,6 +49,7 @@ from . import (
     mechanism,
     normalize,
     patchspec,
+    projectroot,
     reviewinbox,
     vectormeasure,
     vectorplan,
@@ -3260,7 +3261,7 @@ def save(
         raise PlanFailure("change_plan_too_large")
     final = plan_dir(project, plan["id"])
     parent = final.parent
-    parent.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(parent)
     tmp = parent / f".tmp-{plan['id']}-{secrets.token_hex(4)}"
     tmp.mkdir()
     try:
@@ -3331,7 +3332,7 @@ def save_drift_images(project: str, plan_id: str, file_png: bytes, script_png: b
         return False
     try:
         d = plan_dir(project, plan_id)
-        d.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(d)
         for name, data in (("file", file_png), ("script", script_png)):
             tmp = d / f".tmp-{name}-{secrets.token_hex(4)}"
             tmp.write_bytes(data)

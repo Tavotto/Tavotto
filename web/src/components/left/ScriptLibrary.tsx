@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { useTranslation } from 'react-i18next'
 import { Ban, Copy, CornerDownLeft, Play, Settings, Square } from '@/components/ui/icons'
@@ -296,8 +297,8 @@ function NotebookRow({ source }: { source: NotebookSource }) {
   return (
     <li data-notebook-row={source.notebook}>
       <div className={cn(listRowClass(), 'gap-1.5 pl-3 pr-0.5')}>
-        <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.notebook}>
-          {scriptBaseName(source.notebook)}
+        <span className="min-w-0 flex-1 text-sm text-ink" title={source.notebook}>
+          <MiddleEllipsis text={scriptBaseName(source.notebook)} title={false} />
         </span>
         <IconButton
           iconSize="sm"
@@ -325,8 +326,8 @@ function ForeignScriptRow({ source }: { source: ForeignSource }) {
         onClick={() => offerForeignConvert(source)}
         className={cn(listRowClass(), 'min-w-0 flex-1 gap-1.5 pl-3 pr-2 text-left')}
       >
-        <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.script}>
-          {scriptBaseName(source.script)}
+        <span className="min-w-0 flex-1 text-sm text-ink" title={source.script}>
+          <MiddleEllipsis text={scriptBaseName(source.script)} title={false} />
         </span>
         <span className="shrink-0 type-meta text-ink-3">{sc(`foreignLang.${source.language}`)}</span>
       </button>
@@ -439,10 +440,15 @@ function ScriptRow({
             的视觉中心，不靠 margin 凑，换字体 / 字号也跟着走 */}
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-sm">
           <StatusDot entry={entry} run={run} prep={prep} />
-          <span className="min-w-0 flex-1 truncate text-ink" title={entry.script}>
-            {scriptBaseName(entry.script)}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 text-ink" title={entry.script}>
+            <MiddleEllipsis text={scriptBaseName(entry.script)} title={false} />
             {disambiguate && scriptParentHint(entry.script) && (
-              <span className="ml-1 type-meta">{scriptParentHint(entry.script)}</span>
+              <MiddleEllipsis
+                text={scriptParentHint(entry.script) ?? ''}
+                kind="path"
+                title={false}
+                className="max-w-[40%] shrink-0 type-meta"
+              />
             )}
           </span>
         </span>
@@ -1047,9 +1053,7 @@ export function ProbeResultsDialog({
           <li key={d.asset_id} data-capture-row={d.stem} className="flex items-center gap-3 py-1.5">
             <CaptureThumb d={d} />
             <div className="min-w-0 flex-1">
-              <span className="block truncate font-mono text-xs text-ink" title={d.stem}>
-                {d.stem}
-              </span>
+              <MiddleEllipsis text={d.stem} className="font-mono text-xs text-ink" />
               <span className="mt-0.5 block type-meta tabular-nums">
                 {translate('measure.cmSize', {
                   w: formatCm(d.size_mm[0]),

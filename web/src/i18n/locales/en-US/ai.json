@@ -315,6 +315,13 @@
   },
   "tabLabel": "AI",
   "dataChat": {
+    "cards": {
+      "made": "Created and opened on the canvas.",
+      "elsewhere": "This table needs to be prepared on the data page before it can be plotted.",
+      "problem": "The figure could not be created. See the data page for details.",
+      "now": "{{label}}: drawn as “{{value}}” for now",
+      "adjust": "Adjust on the data page"
+    },
     "answerPlaceholder": "Answer the question above, or choose Done to go back to editing",
     "reroute": {
       "toEdit": "Meant to edit this figure?",
@@ -658,6 +665,10 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "scatter_identity": {
+        "title": "Scatter + y = x line",
+        "why": "Both columns measure the same quantity with equal axis scales; the farther a point is from the line, the greater the difference."
+      },
       "scatter_fit": {
         "title": "Scatter + fit line",
         "why": "Shows whether two quantities go together; the dashed line is a least-squares fit, descriptive only."
@@ -665,6 +676,10 @@
       "scatter": {
         "title": "Scatter",
         "why": "One point per observation, to see how two quantities relate."
+      },
+      "field_map": {
+        "title": "Field map",
+        "why": "Colors each position by its value to show how the quantity varies across the plane."
       },
       "hist": {
         "title": "Histogram",
@@ -745,6 +760,15 @@
       "mismatch": "The figure doesn’t match your data, so it wasn’t opened.",
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
+    "link": {
+      "emptyLinked": "No usable data files were found in this data folder yet.",
+      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "reconnect": "Reconnect",
+      "change": "Change data folder",
+      "disconnect": "Disconnect data folder",
+      "pickTitle": "Select data folder",
+      "menu": "Data folder"
+    },
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
@@ -753,7 +777,8 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "No data files found in this folder.",
+      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
       "unsureTitle": "Not sure about this one, skipped for now"
@@ -825,6 +850,7 @@
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
+      "color": "Color",
       "noX": "No X axis",
       "noGroup": "No grouping"
     },
@@ -879,6 +905,21 @@
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
+      "xLog": "The x values increase geometrically and are shown on a log scale.",
+      "xToLinear": "Use linear scale",
+      "xToLog": "Use log scale",
+      "xBasis": {
+        "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
+        "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",
+        "grid_named": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval, as a time or a condition would.",
+        "design_block": "“{{column}}” is used as the horizontal axis because it increases within each subject and restarts for the next one.",
+        "design_levels": "“{{column}}” is used as the horizontal axis because it has only a few values, each repeated, like a condition.",
+        "date": "“{{column}}” is used as the horizontal axis because it is a date.",
+        "picked_user": "“{{column}}” is used as the horizontal axis, as selected.",
+        "picked_ai": "The horizontal axis was chosen from the AI's reading of the data; it can be changed under “X axis”."
+      },
+      "yDefault_one": "There is {{count}} numeric column; it is drawn.",
+      "yDefault_other": "There are {{count}} numeric columns; the first {{shown}} are drawn. The other columns can be added under “Y axis”.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
@@ -982,6 +1023,7 @@
       "keptOld": "{{reason}}. The previous prepared table is still in use.",
       "keptOldPlain": "The previous prepared table is still in use.",
       "restart": "Start over",
+      "authNamed": "Couldn’t verify your {{name}} connection. Check the API key or sign in again in Settings",
       "reason": {
         "max_turns": "Still not completed after several attempts",
         "budget": "The attempts available for this preparation have been used up",
@@ -1019,7 +1061,6 @@
     },
     "batch": {
       "pick": "Select",
-      "idle": "None selected",
       "selected": "{{count}} selected",
       "progress": "Plotting {{done}}/{{total}}",
       "partial": "{{done}} done, {{failed}} failed",
@@ -1155,6 +1196,7 @@
       "summaryAssistantOther": "Changed {{places}}; the rest couldn't be changed directly",
       "appliedAssistant": "Applied · changed {{places}}",
       "emptyAssistant": "This can't be done directly in the figure, so nothing changed",
+      "emptyVector": "No content could be generated for the canvas, and the canvas remains unchanged. Please add more detail and try again.",
       "handoff": "This one needs the script, so it's going to the Agent.",
       "runScriptRest": "edit the script for the rest ›",
       "restJoin": ", ",
@@ -1334,6 +1376,7 @@
       "log_limit_declined": "Log axis limit left as it was; this one wasn't changed",
       "vector": {
         "bad_op": "This one wasn’t written correctly, so nothing changed",
+        "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object, so nothing changed",
         "not_vector": "That isn’t an object that can be edited here, so nothing changed",
         "bad_field": "This kind of object doesn’t have that setting, so nothing changed",

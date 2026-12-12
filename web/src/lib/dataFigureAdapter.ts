@@ -55,12 +55,25 @@ export interface ColumnRoles {
   stack: boolean
   /** 分组；null = 不分组 */
   group: string | null
-  options: { x: string[]; y: string[]; group: string[] }
+  /** 有序横轴的依据码（后端 `x_basis`）；没有 = null */
+  xBasis?: string | null
+  /** 平面分布图：真 = 右栏多一行「颜色」（`color` 是那一列、`options.color` 是可选的数值列）；不是场图 = 没有 */
+  field?: boolean
+  color?: string | null
+  /** 横轴按倍数取值时趋势图用的刻度（后端 `x_scale`）；别的表 = null */
+  xScale?: 'log' | 'linear' | null
+  /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
+  yDefault?: { shown: number; total: number } | null
+  options: { x: string[]; y: string[]; group: string[]; color?: string[] }
 }
 export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | null {
   if (res.kind === 'ask') return null
   const r = res.roles
   if (!r) return null
+  const optsY = r.options?.y ?? []
+  const total = optsY.filter((c) => c !== r.x).length
+  const shown = r.y?.length ?? 0
+  const defaulted = (res.defaults ?? []).some((d) => d.question_code === 'pick_value' && d.answer?.y === 'unsure')
   return {
     x: r.x ?? null,
     y: r.y?.[0] ?? null,
@@ -68,7 +81,11 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     stack: r.stack === true,
     yExtra: Math.max(0, (r.y?.length ?? 0) - 1),
     group: r.group ?? null,
-    options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [] },
+    xBasis: typeof r.x_basis === 'string' ? r.x_basis : null,
+    ...(r.field === true ? { field: true, color: typeof r.color === 'string' ? r.color : null } : {}),
+    xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
+    yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
+    options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },
   }
 }
 

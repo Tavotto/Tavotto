@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from './fixtures'
 import { horizontalOffenders } from './overflow'
+import { openScanResultsFromPalette } from './prepCard'
 import type { Page } from '@playwright/test'
 
 /**
@@ -107,7 +108,7 @@ test('打开后：确认之前零连接，点发送才连；失败说人话并�
 
 const SHOTS = process.env.TAVOTTO_E2E_SHOTS
 
-test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，主按钮就是「发送问题报告」；打开只备包，点发送才连', async ({
+test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，发送问题报告在「技术详情」里；打开只备包，点发送才连', async ({
   app,
   page,
 }) => {
@@ -138,14 +139,18 @@ test('故障卡 → 打开 → 发送：没连 AI 的脚本运行失败卡，主
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.goto(a.baseURL)
     const card = page.locator('[data-prep-card]')
-    await expect(card).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
-    await card.locator('[data-prep-primary]').click() // 打开并运行：点一次就检查并认领（V2 PR4）
+    // 单脚本：欢迎状态的「打开」（= 打开并运行：点一次就检查并认领，V2 PR4）；右下引导卡不自动弹出
+    await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({ timeout: 60_000 })
+    await expect(card).toHaveCount(0)
+    await page.locator('[data-welcome-primary="open"]').click()
     await expect(card).toHaveAttribute('data-prep-state', /failed|error/, { timeout: 120_000 })
 
-    // 没连 AI、发送入口开着（ADR 0148 修订 2026-11-10）：点「交给 AI 修复」只会被带去连 AI，原来想做的事没成——
-    // 卡片的主按钮就是「发送问题报告」（`SendReportButton`，不是普通主按钮），AI 降为次按钮；不用先翻进折叠详情
-    await expect(card.locator('[data-prep-primary]')).toHaveCount(0)
-    const entry = card.locator('[data-send-report]').first()
+    // 没连 AI（脚本出错卡，UX 3.1）：点「连接 AI…」要离开当前任务、「发送问题报告」新手得不到结果——主按钮改为「复制修复说明」
+    // （交回编写脚本的 AI 工具），发送问题报告住在折叠的「技术详情」里（逐次确认的同一个入口）
+    await expect(card.locator('[data-prep-primary]')).toHaveAttribute('data-prep-primary', 'copy_fix')
+    await expect(card.locator('[data-send-report]')).toHaveCount(0)
+    await card.locator('[data-prep-details-toggle]').click()
+    const entry = card.locator('[data-prep-details] [data-send-report]').first()
     await expect(entry).toBeVisible()
     expect(connections).toBe(0)
 
@@ -266,6 +271,8 @@ test('右下角反馈卡不盖住准备引导卡：属性栏收起、窗口小�
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto(a.baseURL)
   const prep = page.locator('[data-prep-card]')
+  // 欢迎状态可见时卡不自动弹出：从命令面板「显示项目检查结果」打开发现卡（本条要的是一张在场的准备卡，用来量避让）
+  await openScanResultsFromPalette(page)
   await expect(prep).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
   const close = page.locator('[data-inspector-close]')
   if (await close.isVisible()) await close.click()
@@ -308,6 +315,7 @@ test('属性栏变窄、准备卡被画布带着右移时，反馈卡跟着避�
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(a.baseURL)
   const prep = page.locator('[data-prep-card]')
+  await openScanResultsFromPalette(page)
   await expect(prep).toHaveAttribute('data-prep-state', 'discover', { timeout: 60_000 })
   // 只改属性栏的宽度（style 属性变化，没有 DOM 增删）——拖动把手的每一帧就是这种变化；
   // 用键盘 Home / End 换档会让属性栏里的内容重排出增删，做不成「只有布局变化」的对照

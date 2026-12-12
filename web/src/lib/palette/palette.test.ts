@@ -566,3 +566,53 @@ describe('目录', () => {
     expect(OKABE_ITO[7]).toBe('#000000')
   })
 })
+
+describe('脚本逐柱分了颜色的柱组（ADR 0210 修订 2026-12-11）', () => {
+  const S = 'axes_0.barseries_0'
+  const bar = (k: number) => `${S}.bar_${k}`
+  /** 一组柱 + 每根柱；`groups` = 引擎给的 `palette_groups` */
+  const barChart = (groups: number[] | undefined, label: string | null = null) =>
+    manifestOf([
+      { ...series(S, label, 'bar_series'), ...(groups ? { palette_groups: groups } : {}) },
+      ...[0, 1, 2, 3].map((k) => series(bar(k), null, 'bar')),
+    ])
+  const pal = PALETTES.find((p) => p.id === DEFAULT_SCHEME)!
+  const run = (m: Manifest, p: PanelObject, owned: { panel: string; gid: string; prop: string; value: string }[] = []) => {
+    const rec = reconcile({ ...emptyTable(pal.id), owned }, collectSeries([p], () => m))
+    return planPalette(rec.table, pal, rec.groups, [p], () => false, () => [0, 1, 2, 3].map((k) => ({ gid: bar(k), prop: 'facecolor' })), rec.unlabeled)
+  }
+  const ov = (gid: string, value: string) => ({ gid, prop: 'facecolor', value }) as PanelOverride
+
+  it('四种颜色拿到方案的前四个颜色，写在每根柱上；有图例名也一样', () => {
+    for (const label of [null, 'Yield']) {
+      const plan = run(barChart([0, 1, 2, 3], label), panel('A'))
+      expect(plan.panels[0].patches).toEqual([0, 1, 2, 3].map((k) => ov(bar(k), pal.colors[k])))
+      expect(plan.panels[0].removals).toEqual([])
+    }
+  })
+
+  it('强调一根柱的图：同色的柱仍同色；空心柱不上色；整组同色仍按整组写', () => {
+    expect(run(barChart([0, 0, 0, 1]), panel('A')).panels[0].patches.map((x) => x.value)).toEqual(
+      [0, 0, 0, 1].map((i) => pal.colors[i]),
+    )
+    expect(run(barChart([-1, 0, 0, 1]), panel('A')).panels[0].patches.map((x) => x.gid)).toEqual([1, 2, 3].map(bar))
+    expect(run(barChart(undefined), panel('A')).panels[0].patches).toEqual([ov(S, pal.colors[0])])
+  })
+
+  it('配色以前把整组涂成一个颜色的那一格：删掉，改成逐柱', () => {
+    const old = { panel: 'A', gid: S, prop: 'facecolor', value: '#123456' }
+    const plan = run(barChart([0, 1, 2, 3]), panel('A', [ov(S, '#123456')]), [old])
+    expect(plan.panels[0].removals).toEqual([{ gid: S, prop: 'facecolor' }])
+    expect(plan.panels[0].patches).toHaveLength(4)
+    expect(plan.owned.map((o) => o.gid)).toEqual([0, 1, 2, 3].map(bar))
+  })
+
+  it('用户自己给整组上的颜色不动；单根手改过的只跳过那一根', () => {
+    const whole = run(barChart([0, 1, 2, 3]), panel('A', [ov(S, '#123456')]))
+    expect(whole.panels).toEqual([])
+    expect(whole.skipped).not.toHaveLength(0)
+    const one = run(barChart([0, 1, 2, 3]), panel('A', [ov(bar(2), '#123456')]))
+    expect(one.panels[0].patches.map((x) => x.gid)).toEqual([0, 1, 3].map(bar))
+    expect(one.skipped).toHaveLength(1)
+  })
+})

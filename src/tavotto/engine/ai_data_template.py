@@ -121,9 +121,10 @@ def read_delimited(path, delimiter, header_row=None, units_row=False, no_header=
     return header, rows
 
 
-def read_xlsx(path, sheet, header_row=None):
+def read_xlsx(path, sheet, header_row=None, units_row=False):
     """XLSX 一张表 → `(表头, 数据行)`：读法就是内嵌的 `XlsxBook`（与 Tavotto 的 `xlsxread` 同一份源码）。`header_row`（工作表里的行号，1 起）不给 =
-    第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。"""
+    第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。`units_row` 真 = 列名行后紧跟的
+    那一行是单位（`min | a.u.`），不是数据、切掉。"""
     with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
@@ -132,6 +133,8 @@ def read_xlsx(path, sheet, header_row=None):
         for n, r in zip(numbers, cells)
         if any(c.strip() for c in r) and (header_row is None or n >= header_row)
     ]
+    if units_row:
+        del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
@@ -639,6 +642,142 @@ def relationship_data(header, rows, x, y, group, facet):
 
 def relationship_pairs(d, p, g):
     return d["pairs"].get((p, g), ([], []))
+
+
+def identity_limits(d):
+    """y = x 参考线与两根轴共用的范围：整张图里全部 x、y 的最小到最大，两头各留 4%（全部值相同时留 0.5）。"""
+    vs = [v for xs, ys in d["pairs"].values() for v in xs + ys]
+    if not vs:
+        return [0.0, 1.0]
+    lo, hi = min(vs), max(vs)
+    pad = (hi - lo) * 0.04 or 0.5
+    return [lo - pad, hi + pad]
+
+
+# ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
+def field_data(header, rows, x, y, c):
+    """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
+    xi, yi, ci = header.index(x), header.index(y), header.index(c)
+    xs, ys, cs = [], [], []
+    for r in rows:
+        kx, vx = parse_cell(r[xi])
+        ky, vy = parse_cell(r[yi])
+        kc, vc = parse_cell(r[ci])
+        if kx == "numeric" and ky == "numeric" and kc == "numeric":
+            xs.append(vx)
+            ys.append(vy)
+            cs.append(vc)
+    return {"xs": xs, "ys": ys, "cs": cs}
+
+
+def field_key(v):
+    """同一个格点的坐标被浮点噪声拆开时合并它们：保留 9 位有效数字（只用来判「是不是同一个位置 / 同一行同一列」，画出来的是原值）。"""
+    return float(f"{v:.9g}")
+
+
+def field_grid(xs, ys, cs):
+    """点恰好铺满一张完整的规则网格（横坐标的取值 × 纵坐标的取值，每个组合恰好一行）时回 `{x, y, z}`（`z[纵][横]`，原值，不插值）；
+    否则（交错的晶格、缺格点、同一位置多行、行数对不上）回 None，调用方改画按点距定大小的散点。"""
+    ux = sorted({field_key(v) for v in xs})
+    uy = sorted({field_key(v) for v in ys})
+    if len(ux) < 2 or len(uy) < 2 or len(ux) * len(uy) != len(xs):
+        return None
+    ix = {v: i for i, v in enumerate(ux)}
+    iy = {v: i for i, v in enumerate(uy)}
+    z = [[None] * len(ux) for _ in uy]
+    for x, y, c in zip(xs, ys, cs):
+        row, col = iy[field_key(y)], ix[field_key(x)]
+        if z[row][col] is not None:
+            return None
+        z[row][col] = c
+    return {"x": ux, "y": uy, "z": z}
+
+
+def field_limits(cs):
+    """色阶的两端 `(下, 上, 以 0 为中心)`：数值有正有负（以 0 为参考的量，如相对均值的高度）时两端对称、用发散色图，否则取数据的最小 / 最大、用顺序色图。
+    不裁剪、不取分位数（极端值照样占一个颜色）；全部相同的值把两端各拉开一点，免得色条退化。"""
+    lo, hi = min(cs), max(cs)
+    if lo < 0 < hi:
+        m = max(-lo, hi)
+        return -m, m, True
+    if lo == hi:
+        pad = abs(lo) * 0.5 or 1.0
+        return lo - pad, hi + pad, False
+    return lo, hi, False
+
+
+def field_spacing(xs, ys, w, h, xlim, ylim):
+    """点与它最近的邻点的距离的中位数，量的是**画出来的**尺寸（pt）：坐标区 `w` × `h` pt、范围 `xlim` / `ylim`。用格子哈希找最近邻，近线性；
+    重合的点（距离 0）不算；点太多时只抽一部分点当「查询点」（邻点仍从全部点里找）。不到两个有效点回 0。"""
+    n = len(xs)
+    if n < 2 or not (w > 0 and h > 0) or xlim[1] == xlim[0] or ylim[1] == ylim[0]:
+        return 0.0
+    sx = w / (xlim[1] - xlim[0])
+    sy = h / (ylim[1] - ylim[0])
+    px = [(x - xlim[0]) * sx for x in xs]
+    py = [(y - ylim[0]) * sy for y in ys]
+    cell = max(math.sqrt(w * h / n), 1e-6)
+    buckets = {}
+    for i, (a, b) in enumerate(zip(px, py)):
+        buckets.setdefault((int(a // cell), int(b // cell)), []).append(i)
+    reach = int(max(w, h) // cell) + 2
+    found = []
+    for i in range(0, n, max(1, n // 4000)):
+        a, b = px[i], py[i]
+        cx, cy = int(a // cell), int(b // cell)
+        best = math.inf
+        k = 0
+        while k <= reach:
+            if k == 0:
+                ring = [(cx, cy)]
+            else:
+                ring = [(gx, gy) for gx in range(cx - k, cx + k + 1) for gy in (cy - k, cy + k)]
+                ring += [(gx, gy) for gy in range(cy - k + 1, cy + k) for gx in (cx - k, cx + k)]
+            for key in ring:
+                for j in buckets.get(key, ()):
+                    if j != i:
+                        dd = math.hypot(px[j] - a, py[j] - b)
+                        if 0 < dd < best:
+                            best = dd
+            if best <= k * cell:
+                break
+            k += 1
+        if best < math.inf:
+            found.append(best)
+    if not found:
+        return 0.0
+    found.sort()
+    mid = len(found) // 2
+    return found[mid] if len(found) % 2 else (found[mid - 1] + found[mid]) / 2
+
+
+def field_figsize(xs, ys, width, height):
+    """等比例的场图按数据的长宽比定画布高度：坐标区约占画布宽度的六成（其余给纵轴标题 / 刻度与色条），高度随之，再加横轴标题 / 刻度的固定留白；
+    窄长或宽扁的区域把高度限制在 `width` 的 0.3–1.3 倍内。`width` / `height` 是缺省画布（英寸），数据范围量不出来就用缺省。"""
+    xr, yr = max(xs) - min(xs), max(ys) - min(ys)
+    if not (xr > 0 and yr > 0):
+        return width, height
+    tall = 0.62 * width * yr / xr + 0.75
+    return width, min(max(tall, 0.3 * width), 1.3 * width)
+
+
+def fit_field_markers(fig, ax, art, xs, ys):
+    """场图散点的标记大小：直径 = 最近邻点距（pt）的中位数，点铺得开又不互相糊住；坐标范围各向外多留半个标记，边上的点不被切掉。
+    要在排版收尾（`tight_layout` / `fit_fonts`）之后调用——大小取决于坐标区最后画出来的尺寸。点距量不出来（不到两个点）就保持原大小。"""
+    ppi = 72.0 / fig.dpi
+    for rnd in range(2):  # 留白会让等比例的坐标区略微缩小：量两轮，第二轮按留白之后的尺寸定大小
+        ax.apply_aspect()
+        box = ax.get_window_extent()
+        w, h = box.width * ppi, box.height * ppi
+        xlim, ylim = ax.get_xlim(), ax.get_ylim()
+        d = field_spacing(xs, ys, w, h, xlim, ylim)
+        if d <= 0:
+            return
+        if rnd == 0:
+            px, py = d / 2 / (w / (xlim[1] - xlim[0])), d / 2 / (h / (ylim[1] - ylim[0]))
+            ax.set_xlim(min(xs) - px, max(xs) + px)
+            ax.set_ylim(min(ys) - py, max(ys) + py)
+    art.set_sizes([d * d])
 
 
 def all_values(d):
@@ -1717,6 +1856,14 @@ RUNTIME_FUNCTIONS = (
     scott_bandwidth,
     relationship_data,
     relationship_pairs,
+    identity_limits,
+    field_data,
+    field_key,
+    field_grid,
+    field_limits,
+    field_spacing,
+    field_figsize,
+    fit_field_markers,
     all_values,
     pooled_values,
     hist_edges,
@@ -1776,6 +1923,8 @@ LINESTYLES = (
 assert len(set(LINESTYLES)) == len(LINESTYLES) >= recipe_mod.MULTI_Y_MAX
 #: 拟合线的专用线型，不与趋势数据线共用。
 FIT_LINESTYLE = "-."
+#: y = x 参考线的颜色：中灰，退在数据点后面
+IDENTITY_COLOR = "#7F7F7F"
 assert FIT_LINESTYLE not in LINESTYLES
 SUMMARY_TEXT = {
     "mean_sd": "mean ± SD",
@@ -1959,7 +2108,15 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or recipe.keep_column not in (recipe.group, recipe.x)
     ):
         raise TemplateError("template_option_unsupported", "keep")
-    named = [recipe.x, *recipe.y, recipe.group, recipe.facet, recipe.unit, *recipe.err_cols]
+    named = [
+        recipe.x,
+        *recipe.y,
+        recipe.color,
+        recipe.group,
+        recipe.facet,
+        recipe.unit,
+        *recipe.err_cols,
+    ]
     if any(c is not None and c not in cols for c in named):
         raise TemplateError("template_recipe_mismatch", "column")
     if recipe.err is not None and (
@@ -1977,6 +2134,25 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
     for layer in recipe.layers:
         if layer.mark not in allowed:
             raise TemplateError("template_mark_unsupported", layer.mark)
+    if recipe_mod.is_field_recipe(
+        recipe
+    ):  # 平面分布图：一层、有颜色列、不分组 / 分面、线性直角坐标（`validate_recipe` 同一口径）
+        if (
+            len(recipe.layers) != 1
+            or recipe.color is None
+            or recipe.family != "relationship"
+            or recipe.group
+            or recipe.facet
+            or recipe.unit
+            or recipe.err is not None
+            or recipe.scale != "linear"
+            or recipe.stack
+            or recipe.numcat
+            or recipe.keep_levels
+        ):
+            raise TemplateError("template_option_unsupported", "field_map")
+    elif recipe.color is not None:
+        raise TemplateError("template_option_unsupported", "color")
     if recipe.coord != "cartesian":
         raise TemplateError("template_option_unsupported", "coord")
     if recipe.paired:
@@ -2327,7 +2503,7 @@ def _figsize(style: dict, panels_expr: str) -> str:
 # --------------------------------------------------------------------------- comparison
 MARKS_COMPARISON = ("points", "jitter", "box", "violin", "bar", "errorbar", "hline_summary")
 MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_summary")
-MARKS_RELATIONSHIP = ("points", "fit_line")
+MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
@@ -2424,9 +2600,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     multi = len(recipe.y) > 1
     ylabel = (
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
-        (adf.shared_axis_label(recipe.y) or "")
-        if multi
-        else adf.axis_label(recipe.y[0], entry.summary)
+        _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
     L += [
         f"X = {recipe.x!r}",
@@ -2685,9 +2859,15 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
     # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则轴标题留空（2026-12-08：不再逐列罗列）
     ylabel = (
-        (adf.shared_axis_label(recipe.y) or "")
+        _shared_label(recipe.y, entry.summary)
         if len(recipe.y) > 1
         else adf.axis_label(recipe.y[0], entry.summary)
+    )
+    # 单位行里的共同单位已经写在纵轴标题上：图例只留名字，不逐条重复
+    legend_units = (
+        replace(entry.summary, col_units={})
+        if len(recipe.y) > 1 and adf.shared_row_unit(recipe.y, entry.summary)
+        else entry.summary
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
@@ -2703,7 +2883,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"X_IS_DATE = {x_is_date!r}",
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
         f"YLABEL = {ylabel!r}",
-        f"YLABELS = {[adf.axis_label(y, entry.summary) for y in recipe.y]!r}",
+        f"YLABELS = {[adf.axis_label(y, legend_units) for y in recipe.y]!r}",
         f"PALETTE = {list(PALETTE)!r}",
         f"LINESTYLES = {list(styles)!r}",
     ]
@@ -2796,7 +2976,84 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
 
 
 # --------------------------------------------------------------------------- relationship
+#: 平面分布图的数据层点数超过这个数就栅格化（几千个矢量小圆点会让 PDF / SVG 变成几 MB）；栅格化的分辨率
+FIELD_RASTER_ABOVE = 2000
+FIELD_RASTER_DPI = 300
+FIELD_SEQUENTIAL_CMAP = "viridis"
+FIELD_DIVERGING_CMAP = "RdBu_r"
+
+
+def _render_field(entry, recipe, data_rel, stem, style) -> str:
+    """平面分布图：两个坐标是位置、颜色表示数值，带色条。**不插值、不平滑**：完整的规则网格画 `pcolormesh`（每格一个值），
+    交错的晶格 / 缺格点画按点距定大小的散点（`fit_field_markers`）；高度类有正有负的量用以 0 为中心的发散色图，否则用感知均匀的顺序色图。"""
+    is_xlsx = _is_xlsx(entry)
+    x, y, c = recipe.x, recipe.y[0], recipe.color
+    L = _header(entry, recipe, data_rel, "平面分布图", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    tag = _layer_tags(recipe)[0]
+    labels = recipe_mod.field_labels(x, y, c, entry.summary)
+    L += [
+        f"X = {x!r}",
+        f"Y = {y!r}",
+        f"COLOR = {c!r}",
+        f"XLABEL = {labels[0]!r}",
+        f"YLABEL = {labels[1]!r}",
+        f"CLABEL = {labels[2]!r}",
+        f"EQUAL_AXES = {recipe_mod.field_equal_axes(x, y)!r}",
+        f"RASTER_ABOVE = {FIELD_RASTER_ABOVE!r}",
+        f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
+        f"SEQUENTIAL_CMAP = {FIELD_SEQUENTIAL_CMAP!r}",
+        f"DIVERGING_CMAP = {FIELD_DIVERGING_CMAP!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += ["    from mpl_toolkits.axes_grid1 import make_axes_locatable", ""]
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += [
+        "    d = field_data(header, rows, X, Y, COLOR)",
+        '    xs, ys, cs = d["xs"], d["ys"], d["cs"]',
+        "    grid = field_grid(xs, ys, cs)",
+        "    vmin, vmax, diverging = field_limits(cs)",
+        "    cmap = DIVERGING_CMAP if diverging else SEQUENTIAL_CMAP",
+        "    raster = len(cs) > RASTER_ABOVE",
+    ]
+    L += _rc_lines(style, False)
+    L += [
+        '    plt.rcParams["savefig.dpi"] = RASTER_DPI',
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    if EQUAL_AXES:",
+        "        fig.set_size_inches(*field_figsize(xs, ys, *fig.get_size_inches()))",
+        "    if grid:",
+        "        art = ax.pcolormesh(",
+        '            grid["x"], grid["y"], grid["z"], shading="nearest", cmap=cmap, vmin=vmin, vmax=vmax,',
+        f'            edgecolors="face", linewidth=0, rasterized=raster, label=make_label({tag!r}),',
+        "        )",
+        "    else:",
+        "        art = ax.scatter(",
+        "            xs, ys, c=cs, s=9, cmap=cmap, vmin=vmin, vmax=vmax, linewidths=0,",
+        f"            rasterized=raster, label=make_label({tag!r}),",
+        "        )",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel(YLABEL)",
+        "    if EQUAL_AXES:",
+        '        ax.set_aspect("equal", adjustable="box")',
+        "    bar = fig.colorbar(art, cax=make_axes_locatable(ax).append_axes('right', size='4%', pad=0.08))",
+        "    bar.set_label(CLABEL)",
+        "    bar.solids.set_rasterized(raster)",
+    ]
+    L += _footer(recipe, style)
+    L += [
+        "    if not grid:",
+        "        fit_field_markers(fig, ax, art, xs, ys)",
+    ]
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
+    if recipe_mod.is_field_recipe(recipe):
+        return _render_field(entry, recipe, data_rel, stem, style)
     is_xlsx = _is_xlsx(entry)
     lw = style["line_widths_pt"]
     mid = lw[min(1, len(lw) - 1)]
@@ -2824,6 +3081,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
         "    groups, panels = d['groups'], d['panels']",
     ]
+    if any(layer.mark == "identity_line" for layer in recipe.layers):
+        L.append("    lims = identity_limits(d)")
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -2832,7 +3091,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
     ]
+    identity = any(layer.mark == "identity_line" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "identity_line":
+            continue  # 每个分面一条、不分组：在分组循环外面画
         if layer.mark == "points":
             lines = [
                 "if ys:",
@@ -2845,6 +3107,16 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
                 f"    ax.plot(*seg, color=color, linestyle={FIT_LINESTYLE!r}, linewidth={mid!r}, label=make_label({tag!r}, g, p))",
             ]
         L += ["            " + ln for ln in lines]
+    if identity:
+        L += [
+            "        ax.plot(",
+            f"            lims, lims, color={IDENTITY_COLOR!r}, linestyle={FIT_LINESTYLE!r}, linewidth={lw[0]!r}, zorder=0,",
+            "            label=make_label('identity_line', '', p),",
+            "        )",
+            "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
+            "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
+            "        ax.set_xlim(*lims)",
+        ]
     L += [
         "        ax.set_xlabel(XLABEL)",
         "        if FACET:",
@@ -2883,7 +3155,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"XLABEL = {(_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary))!r}",
         f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
@@ -2958,9 +3230,29 @@ def _merged_reader_expr(merge) -> str:
     )
 
 
+def _shared_label(ys, summary) -> str:
+    """几个数值列共用一根值轴时的轴标题：共同的量名 + 单位；没有共同量名、但单位行里写的是同一个单位 → `(a.u.)`（说得出单位就别留空）；都没有 = 空。"""
+    shared = adf.shared_axis_label(ys)
+    if shared:
+        return shared
+    unit = adf.shared_row_unit(ys, summary)
+    return f"({unit})" if unit else ""
+
+
+def _value_label(recipe, summary) -> str:
+    """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
+    if recipe.stack and adf.unit_key(recipe.y[0]) is None:
+        unit = adf.shared_row_unit(recipe.stack, summary)
+        if unit:
+            return f"{recipe.y[0]} ({unit})"
+    return adf.axis_label(recipe.y[0], summary)
+
+
 def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     """XLSX 读表那一句：摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     row = entry.summary.header_row
+    if entry.summary.units_row:  # 同理：只在认出单位行时才多写
+        return f"read_xlsx({data}, {sheet}, {row!r}, True)"
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
 
 
@@ -3102,7 +3394,9 @@ _UNCHECKED = {
 }
 #: 公开别名：图表桥接层按图元查不可核原因；行为与 `_UNCHECKED` 完全相同。
 UNCHECKED_MARKS = _UNCHECKED
-_CHECKED_RAW = frozenset({"points", "jitter", "ecdf"})  # ecdf 的阶梯点就是排序后的全部原始值
+_CHECKED_RAW = frozenset(
+    {"points", "jitter", "ecdf", "field_map"}
+)  # ecdf 的阶梯点就是排序后的全部原始值
 
 
 def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
@@ -3353,6 +3647,8 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
             return _expected_distribution_x(values, recipe)
         return _expected_comparison(values, recipe)
     if recipe.family == "relationship":
+        if recipe_mod.is_field_recipe(recipe):
+            return _expected_field(values, recipe)
         return _expected_relationship(values, recipe)
     return _expected_trend(values, recipe)
 
@@ -3450,6 +3746,23 @@ def _expected_comparison(values, recipe) -> list[dict]:
     return out
 
 
+def _expected_field(values, recipe) -> list[dict]:
+    """平面分布图画出来的数据：规则网格 = 色阵（纵 × 横，原值）；否则散点的位置（N × 2）与颜色值（N）。与脚本调用同一批函数。"""
+    d = field_data(values.columns, values.rows, recipe.x, recipe.y[0], recipe.color)
+    xs, ys, cs = d["xs"], d["ys"], d["cs"]
+    lab = make_label(_layer_tags(recipe)[0])
+    if not cs:
+        return []
+    grid = field_grid(xs, ys, cs)
+    if grid is not None:
+        flat = [v for row in grid["z"] for v in row]
+        return [_entry(lab, "array", flat, (len(grid["z"]), len(grid["x"])))]
+    return [
+        _entry(lab, "offsets", _interleave(xs, ys), (len(cs), 2)),
+        _entry(lab, "array", list(cs), (len(cs),)),
+    ]
+
+
 def _expected_relationship(values, recipe, fits: list | None = None) -> list[dict]:
     d = relationship_data(
         values.columns, values.rows, recipe.x, recipe.y[0], recipe.group, recipe.facet
@@ -3465,12 +3778,17 @@ def _expected_relationship(values, recipe, fits: list | None = None) -> list[dic
                 if layer.mark == "points":
                     if ys:
                         out.append(_entry(lab, "offsets", _interleave(xs, ys), (len(ys), 2)))
-                else:
+                elif layer.mark == "fit_line":
                     seg = fit_segment((xs, ys), logx, logy)
                     if seg:
                         out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
                         if fits is not None:
                             fits.append(_fit_record((xs, ys), logx, logy, g, p, recipe.y[0]))
+        if any(layer.mark == "identity_line" for layer in recipe.layers):
+            lims = identity_limits(d)
+            out.append(
+                _entry(make_label("identity_line", "", p), "xy", _interleave(lims, lims), (2, 2))
+            )
     return out
 
 

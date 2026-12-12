@@ -4,13 +4,14 @@
 内部的须线 / 箱体 / 中位数点都画成**没有名字的 `Line2D`**，`ax.boxplot` 的箱体、须、帽、中位数也是，
 它们是图形的零件，不是数据系列；按系列给它们一条条换色，小提琴就被涂成花的。
 
-判断放在引擎（事实在后端，前端只翻译不判断），这里只回答两件事：
+判断放在引擎（事实在后端，前端只翻译不判断），这里只回答三件事：
 
 * `palette_series(...)`：这条线是不是系列。`False` = 装饰线（成群出现的无名短线）。
 * `palette_body(...)`（2026-12-10 第二期）：这个 `fill` / `patch` 是不是小提琴的面 / 箱线的箱体（主体）。
   主体由配色按原色分类上色；误差带、置信带、面积图不是主体，一概不碰。
 * `unclaimed_count(...)`：面板上「有面、没做颜色映射、又不在配色名单里、也不是主体」的数据型 `fill` 数——
   小提琴的半边（`split`）、面积图、`fill_between` 的带。它们不是系列，也没有谁来给它们上色。
+* `bar_color_groups(...)`：一组柱在脚本里是不是逐柱分了颜色，每根柱属于第几种（ADR 0210 修订 2026-12-11）。
 
 叶子模块：只用标准库与 matplotlib 的公开 getter，不 import 引擎里的任何别的模块，
 也不碰 `fig.axes`（遍历归 `axestraversal`）。「装饰线」只判**无名、顶点极少、同色同线型成群**的线；
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
-from matplotlib.colors import to_rgba
+from matplotlib.colors import to_hex, to_rgba
 from matplotlib.container import BarContainer, ErrorbarContainer, StemContainer
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -31,6 +32,8 @@ SHORT_MAX_VERTICES = 5
 #: 同色同线型的无名短线至少要有几条、落在几个不同位置，才算「成群出现的零件」（建议值，待 CompatBench 校准）
 MIN_GROUP_SIZE = 2
 MIN_DISTINCT_POSITIONS = 2
+#: 一组柱里脚本给的颜色多于这么多种，就不是「按类别分色」而是颜色跟着数值走（渐变柱）：配色整组不碰
+MAX_BAR_COLOR_GROUPS = 12
 
 
 def _is_named(ln) -> bool:
@@ -417,3 +420,23 @@ def unclaimed_count(artists, cache: dict[int, AxesFacts] | None = None) -> int:
     """给定的 `fill` 元素里，有几个是数据型、又不是主体的面（小提琴的半边、面积图、`fill_between` 的带）。"""
     cache = {} if cache is None else cache
     return sum(1 for a in artists if _is_unclaimed_fill(a) and not palette_body(a, cache))
+
+
+def bar_color_groups(colors) -> list[int] | None:
+    """脚本给这组柱逐柱分了颜色时，每根柱属于第几种颜色（按首次出现编号）；整组同色返回 None。
+
+    `colors` 是每根柱**脚本原样**的面色（不是改过之后的）。空心柱（`none` / 完全透明）记 -1：它本来就没有颜色，不上色。
+    透明度不参与分组。认不出的颜色也记 -1。"""
+    index: dict[str, int] = {}
+    out: list[int] = []
+    for color in colors:
+        try:
+            rgba = to_rgba(color)
+        except Exception:  # noqa: BLE001 — 认不出的颜色不上色，绝不拖垮 manifest
+            out.append(-1)
+            continue
+        if rgba[3] == 0:
+            out.append(-1)
+            continue
+        out.append(index.setdefault(to_hex(rgba), len(index)))
+    return out if len(set(out)) > 1 else None

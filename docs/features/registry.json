@@ -471,6 +471,38 @@
       ]
     },
     {
+      "id": "canvas.welcome-batch",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "首次打开：空画布中央列出此文件夹的全部图，「全部添加到画布」一步加入，尚未生成的在后台逐张生成并放进同一张画布；只有 1 张图时主按钮是「打开」直接进单图编辑",
+        "en-US": "First open: the empty canvas lists every figure in the folder; “Add all to canvas” adds them in one step and draws the not-yet-generated ones in the background into the same canvas; a folder with a single figure shows “Open” and goes straight to single-figure editing"
+      },
+      "entry": "打开含绘图脚本或图的文件夹 → 空画布中央的欢迎状态",
+      "e2e": [
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "首次打开：欢迎状态列出 9 张图、不弹准备卡；全部添加后已有的立即出现、其余逐张出现在同一张画布，出错的不挡别人；撤销一次回到点击之前"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "只有 1 张图的文件夹：主按钮是「打开」，点它直接进单图编辑（不先放进画布）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：出错的脚本改好后从卡片重新运行，图回到原画布的原格（不新建画布、不进图内编辑、不选中），九张两两不相交"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：要先选运行目录的脚本，处理完后图回到它自己的格（不真装依赖）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "拖动中有图生成完：不并进那次拖动，松手后图落进自己的格；撤销先撤图、再撤拖动"
+        }
+      ]
+    },
+    {
       "id": "canvas.multi-context-bar-align",
       "status": "active",
       "platform": "both",
@@ -603,6 +635,25 @@
       ],
       "desktop_manual": [
         "画布上选中一张图 ⌘C，切到另一张画布 ⌘V：图出现且位置与原画布上相同；再用菜单「编辑 → 粘贴」一次，结果相同"
+      ]
+    },
+    {
+      "id": "canvas.delete-recoverable",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "删除画布：删除前先把整份排版存进版本时间线，删错了能找回",
+        "en-US": "Delete a canvas: the whole layout is saved to the version timeline first, so a mistaken delete can be recovered"
+      },
+      "entry": "元素栏 → 画布行右键 / ⋯ → 删除画布…",
+      "e2e": [
+        {
+          "spec": "canvas-delete-recoverable.spec.ts",
+          "title": "删除刚建的画布：删除前存进时间线，从「删除画布前」恢复后画布和内容都回来"
+        }
+      ],
+      "desktop_manual": [
+        "新建一张画布、写一行字后立刻删除，再从时间线的「删除画布前」恢复：画布和文字都回来"
       ]
     },
     {
@@ -802,6 +853,26 @@
       ]
     },
     {
+      "id": "figure.pdf-font-redraw-on-edit",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "打开单图编辑时，Type 3 字体的 PDF 原件自动用脚本重画；缺中文字体时保留原件",
+        "en-US": "Opening a figure for editing regenerates Type 3 PDF originals from the script; the original is kept when fonts are missing"
+      },
+      "entry": "双击素材 → 单图编辑",
+      "e2e": [
+        {
+          "spec": "single-figure-font-redraw.spec.ts",
+          "title": "正常环境（有中文回退链） › 打开项目不重画；双击进单图编辑后自动重画，⌘Z 撤掉加图、重做一起回来"
+        },
+        {
+          "spec": "single-figure-font-redraw.spec.ts",
+          "title": "缺中文字体的环境（TAVOTTO_CJK_FALLBACK=0） › 进单图编辑不提交重画，保留原件；退出后画布仍是原件、没有任何角标"
+        }
+      ]
+    },
+    {
       "id": "figure.large-figure-edit",
       "status": "active",
       "platform": "both",
@@ -886,6 +957,22 @@
       ]
     },
     {
+      "id": "problems.passed-row",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "问题面板的「已通过」一行：列出检查过且没有任何问题的图，点按就地展开",
+        "en-US": "Problems panel \"Passed\" row: lists the figures that were checked with no issues; click to expand in place"
+      },
+      "entry": "左栏「问题」→「已通过」",
+      "e2e": [
+        {
+          "spec": "features.spec.ts",
+          "title": "功能：问题面板的「已通过」一行列出检查过且没有任何问题的图，点按就地展开"
+        }
+      ]
+    },
+    {
       "id": "problems.canvas-pins",
       "status": "active",
       "platform": "both",
@@ -954,6 +1041,10 @@
         {
           "spec": "autosave-into-project.spec.ts",
           "title": "不按任何键：编辑自动写进项目的 layout.json，杀进程重开就是它；换空的本机存储也能从工作副本找回"
+        },
+        {
+          "spec": "project-folder-moved.spec.ts",
+          "title": "改名项目文件夹后继续编辑：原路径不被重建；重新选择文件夹后内容带过去"
         }
       ],
       "desktop_manual": [
@@ -1284,6 +1375,10 @@
         {
           "spec": "journal-picker.spec.ts",
           "title": "期刊下拉在设置对话框里能用滚轮滚（弹层挂在对话框外，不能被对话框的滚动锁吃掉）"
+        },
+        {
+          "spec": "journal-picker.spec.ts",
+          "title": "检查依据：没选期刊时是「通用可读性」，选了期刊换成期刊，「不按期刊」后回到「通用可读性」（课题组规范叫「严格检查」，要自己选）"
         }
       ]
     },
@@ -2114,14 +2209,14 @@
       "status": "active",
       "platform": "both",
       "summary": {
-        "zh-CN": "在助手输入框里说想从数据里看到什么（没选图时直接说，选着图时 @ 数据文件）→ 交接卡片写出表和列 → 在数据页打开（列已选好）→ 新建出可编辑图",
-        "en-US": "Say in the assistant box what you want to see in your data (just type when no figure is selected; @ a data file otherwise) → a hand-off card names the table and columns → open it on the Data page (columns already picked) → create an editable figure"
+        "zh-CN": "在助手输入框里说想从数据里看到什么（没选图时直接说，选着图时 @ 数据文件）→ 备选直接以卡片出在对话里（缩略图、需要你确认的题就地点）→ 在对话里新建出可编辑图，或「在数据页调整」",
+        "en-US": "Say in the assistant box what you want to see in your data (just type when no figure is selected; @ a data file otherwise) → the figure options appear as cards right in the conversation (previews; questions only you can answer are clicked in place) → create an editable figure from the chat, or adjust it on the Data page"
       },
       "entry": "右栏「助手」› 输入框（`@` 选数据文件）",
       "e2e": [
         {
           "spec": "assistant-data-chat.spec.ts",
-          "title": "从数据出图：没选图时在助手输入框里说 → @ 选数据文件 → 交接卡片 → 在数据页打开（表与列已选好）→ 新建出可编辑图"
+          "title": "从数据出图：没选图时在助手输入框里说 → @ 选数据文件 → 备选直接出在对话里 →「在数据页调整」是同一份 → 在对话里新建出可编辑图"
         }
       ]
     },

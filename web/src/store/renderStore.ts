@@ -197,6 +197,11 @@ export interface PanelRender {
    * 默认 dpi——这个字段就是「现在这张是临时低清」的唯一标记。
    */
   previewDpi: number | null
+  /**
+   * 这一次失败的发生序号（`++failureSeq`，只在落成 `error` 那一刻写）。右下角失败卡靠它认「同一次失败」：
+   * 用户关掉后不重弹，重新失败（序号变大）才再弹
+   */
+  failSeq?: number
 }
 
 const EMPTY: PanelRender = {
@@ -279,49 +284,12 @@ function prepareSvg(text: string): string {
   })
 }
 
-/**
- * 「无法渲染」这条 toast 的主人：**哪个项目的哪个文件**。SSE 的 `render.failed` 挂它
- * （`uiStore.setStatus` 的 `owner`），`settleRenderFailureToast` 撤它。文件 id 是渲染事件自己的键
- * （后端按 `rel_id` 发 started / done / failed 三件套），toast 上显示的短名不唯一（`a/Fig1.pdf` 与
- * `b/Fig1.pdf` 都叫 Fig1），不能拿它认主人。
- */
 /** 通知轨提醒（`lib/workdirHintNotice`）要的两个 store 句柄：由持有它们的这一层递进去，lib 不 import store */
 export const workdirHintDeps = (): WorkdirHintNoticeDeps => ({
   ui: useUiStore.getState(),
   decided: useEnvStore.getState().env?.project?.workdir?.decided,
   request: (hint, projectId) => useEnvStore.getState().requestWorkdirConfirmation(hint, projectId),
 })
-
-export const renderFailureOwner = (pj: string | null | undefined, id: string) =>
-  `render.failed:${pj ?? ''}:${id}`
-
-/**
- * 返回值：是否撤掉了一条可见的同主人失败提示。
- *
- * 同一文件的「无法渲染」toast 只在**这个文件没有一个变体还坏着 / 还在渲染**时撤（Codex #710 P2）：
- * 两个面板引用同一文件、覆盖不同，各自的请求独立成败——一个变体画成了不说明另一个好了。
- * SSE 的 `render.done` 与这个变体自己的响应谁先到不定，所以两处各来问一次：先到的那次看见
- * 本变体还在 `rendering` 就不撤，后到的那次再撤。「坏着」只认画布上还有面板指着的变体（`liveKeys`），
- * `recent` 里为撤销留着的旧变体不算。
- */
-export function settleRenderFailureToast(pj: string | null | undefined, fileId: string): boolean {
-  const unsettled = Object.entries(useRenderStore.getState().byKey).some(
-    ([key, r]) =>
-      r.fileId === fileId &&
-      (r.status === 'rendering' ||
-        inflight.get(key)?.busy === true ||
-        // 坏着的只算**画布上还有面板指着的**变体：`recent` 缓存为撤销留着的旧变体没人再看，
-        // 它的 error 不该一直挡着（Codex #710 第三轮）。`liveKeys` 还没被同步填过时按「都算」保守处理
-        (r.status === 'error' && (liveKeys.size === 0 || liveKeys.has(key)))),
-  )
-  if (unsettled) return false
-  const ui = useUiStore.getState()
-  const owner = renderFailureOwner(pj, fileId)
-  // 返回「这一次撤掉了一条可见的同主人失败提示」——调用方据此决定要不要说「渲染完成」
-  const replaced = ui.status !== null && ui.statusOwner === owner
-  ui.clearStatusOwnedBy(owner)
-  return replaced
-}
 
 /** 诊断用：这次渲染是怎么被触发的。**与渲染行为无关**，只进 trace */
 export type RenderRequestPolicy = 'immediate' | 'defer' | 'none' | 'sync'
@@ -380,6 +348,8 @@ export interface RenderState {
    */
   building: Record<string, BuildingInfo>
   noteBuilding: (fileId: string, info: BuildingInfo | null) => void
+  /** 响应落定的兜底：这个文件没有变体还在渲染 / 在途时撤掉文件级「构建中」（SSE 终局事件丢了也不会一直挂着） */
+  settleBuilding: (fileId: string) => void
   /** 渲染并取回 SVG（与 manifest 同一响应）；同键渲染中重复调用只保留最后一次待办。
    *  `policy` 只进诊断事件，**不影响任何渲染行为**——它是「这次是定稿还是防抖」
    *  的说明，缺省按 immediate 记。
@@ -610,6 +580,8 @@ function dropSvgPayload(v: PanelRender): PanelRender {
  * 那次请求的**——乱序返回时旧变体不许把 `latest` 拽回去。
  */
 let requestSeq = 0
+/** 失败发生序号（见 `PanelRender.failSeq`）：模块级单调递增，换项目也不回退（比较的只是先后） */
+let failureSeq = 0
 
 /**
  * 项目代际（web/AGENTS.md「会在项目之间存活的 store 都有项目代际」）：`clear()` 换代（渲染条件在途中变了的
@@ -738,6 +710,13 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         startedAt: s.building[fileId]?.startedAt ?? Date.now(),
       } } }
     }),
+
+  settleBuilding: (fileId) => {
+    const live = Object.entries(get().byKey).some(
+      ([key, r]) => r.fileId === fileId && (r.status === 'rendering' || inflight.get(key)?.busy === true),
+    )
+    if (!live) get().noteBuilding(fileId, null)
+  },
 
   render: async (fileId, patches, previewDpi, policy, epoch, artifactValidation, purpose = 'foreground', chart, chartSource, figureOrigin, renderProfile) => {
     // 排渲染时的项目已经不是当前项目：连请求都不发（发出去 pj 是新项目的，
@@ -1048,6 +1027,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           patch(key, {
             fileId,
             status: 'error',
+            failSeq: ++failureSeq,
             // 计算图的来源/配对可能已失效；终态失败后旧图只能显示。
             // 保留 lastPatches，避免同步器把这次失败当作尚未请求而自动重试。
             ...(chart || figureOrigin !== undefined ? { stale: true } : {}),
@@ -1091,10 +1071,15 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       // 在整条链上一直是 true，那是对的（该键确实还在渲染），所以收敛点只能
       // 放在链走完之后。没超预算时它一个 set 都不发，代价是一次纯读。
       get().evictSvgBudget()
-      // 这个变体落定了（busy 已松开）：若这个文件已没有变体还坏着 / 还在渲染，撤掉它先前那条
-      // 「无法渲染」。**必须在松手之后**问：busy 还是 true 时本变体自己就被算成「在途」，而 SSE 的
-      // render.done 可能早于响应到达、那一次也撤不掉——这里就是最后一次机会（Codex #710 第四轮）
-      if (epochAtStart === projectEpoch) settleRenderFailureToast(projectAtStart, fileId)
+      // 这个变体落定了（busy 已松开）。右下角的失败卡（`RenderFailureCard`）直接读这里的条目，成功后条目不再是
+      // error，卡自己消失，不需要在这里撤什么
+      if (epochAtStart === projectEpoch) {
+        // 文件级「构建中」只靠 SSE 的 render.done / render.failed 撤是单通道：事件流被代理 / 安全软件缓冲、
+        // 断线重连、队列满丢事件时，响应早已回来，画布角标还挂着「首次构建中…」。SSE 是加速器不是唯一通道——
+        // 这个文件没有变体还在渲染时，响应落定这一刻也撤一次（与上面 settle 同一个「无在途」判据；
+        // 撤的是文件级提示，后到的 render.done 再撤是空操作）
+        get().settleBuilding(fileId)
+      }
     }
   },
 

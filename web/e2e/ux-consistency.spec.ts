@@ -339,19 +339,32 @@ test('流程 D：设置页没有文字墙，问号键盘可达、Esc 可关，�
   // 前导守卫排除 `:` 与 `/`，挡掉 `https://…` 这类 URL 的双斜杠。
   const absolutePath = /(^|[^\w:/])(?:[A-Za-z]:)?[/\\]\S[^\n]{6,}\S/
 
-  // --- 项目页首屏没有绝对路径：正文只给末级目录，全路径在展开项里（审计 T40）---
+  // --- 项目页：路径只以一行「中间省略」出现，折行的完整路径默认不展开 ---
+  // 审计 T40 原先要求「正文只给末级目录」；2026-12-10 用户裁决改为保头保尾、中间省略（只看得到最后一截时，
+  // 同名文件夹分不清）。T40 要防的「一墙完整路径」仍然钉着：省略控件之外没有绝对路径，控件自己不折行、不溢出
   await dialog.getByRole('navigation').getByRole('button', { name: '项目' }).click()
   await page.waitForTimeout(250)
   // 「运行」组里的渲染环境卡自己会露出外部解释器路径（那是它的设计），不在这条判据里
   const projectScreen = await dialog.evaluate((d) => {
     // 就地隐藏再读 innerText（脱离文档的克隆没有渲染结果，innerText 会退化成粘连的 textContent）
-    const cards = [...d.querySelectorAll<HTMLElement>('[data-engine-env-card]')]
+    const cards = [...d.querySelectorAll<HTMLElement>('[data-engine-env-card], [data-middle-ellipsis="path"]')]
     cards.forEach((n) => (n.style.display = 'none'))
     const text = (d as HTMLElement).innerText
     cards.forEach((n) => (n.style.display = ''))
     return text
   })
   expect(projectScreen).not.toMatch(absolutePath)
+  const pathLines = await dialog.locator('[data-settings-content] [data-middle-ellipsis="path"]').evaluateAll((els) =>
+    els.map((e) => {
+      const shown = e.querySelector('[data-middle-ellipsis-shown]')!
+      return { rows: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), over: shown.scrollWidth - shown.clientWidth }
+    }),
+  )
+  expect(pathLines.length, '项目页应当至少列出一条路径').toBeGreaterThan(0)
+  for (const l of pathLines) {
+    expect(l.rows, '路径只占一行').toBeLessThan(1.5)
+    expect(l.over, '省略后不溢出').toBeLessThanOrEqual(1)
+  }
 
   // --- 问号：Tab 到它 → 展开 → Esc 收回。设置里唯一剩下的那个（界面 / 拖动联动）---
   await dialog.getByRole('navigation').getByRole('button', { name: '通用', exact: true }).click()

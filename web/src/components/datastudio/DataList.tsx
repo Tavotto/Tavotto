@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, OctagonAlert, File, FileExclamationPoint, Folder, Layers2, LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -10,15 +10,17 @@ import { TreeChevron, TreeCount, TreeIcon } from '@/components/ui/TreeRow'
 import { isTreeNavKey, treeKeyAction } from '@/components/ui/treeKeys'
 import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
-import type { AiDataOverview } from '@/lib/api'
+import { DATA_LINK_MOUNT, type AiDataOverview } from '@/lib/api'
+import { useDataFigureStore } from '@/store/dataFigureStore'
+import { DataBatchMenu } from './DataBatchMenu'
 import { useFormatMessage } from '@/i18n/react'
 import type { UiMessage } from '@/i18n'
 
 /**
- * 一次选多份、各画一张（ADR 0178 多选一节）：⌘ / Ctrl + 点加进 / 移出，Shift + 点选一段（按当前可见的表行顺序），
- * ⌘ / Ctrl + 空格切换，Esc 清掉；「选多份」多选态下普通单击 / Enter / 空格也是加选 / 取消。
+ * 一次选多份（ADR 0178 多选一节）：⌘ / Ctrl + 点加进 / 移出，Shift + 点选一段（按当前可见的可选行顺序），任何时候都能用；
+ * ⌘ / Ctrl + 空格切换，Esc 清掉；「多选」多选态下普通单击 / Enter / 空格也是加选 / 取消；选了 ≥ 2 份在最后点的那一行旁弹出 `DataBatchMenu`。
  * 已选的行是白底浮起的卡片（`bg-surface` + 细描边，字重 medium），行尾行数换成对勾；行数任何时候都在。
- * 只有状态是 `table` 的行（含 xlsx 的工作表行）能进多选，别的行 ⌘ / Shift 点没有反应。
+ * 能点开出图的行（状态是 `table` 或 `unsure` 即「没认准」，含 xlsx 的工作表行）能进多选，读不了 / 没读的行 ⌘ / Shift 点没有反应。
  * 开画之后行尾说这一份此刻的进度：等着（灰字）/ 转圈 / 已画（普通行）/ 没画出来（深一档的字 + 小感叹号，原因放 title；
  * 普通行，单击 = 开它的临时标签，单份流程自己会说清楚为什么）；状态按 `tableKey` 给，清单重读不丢。
  */
@@ -26,16 +28,23 @@ export interface DataListMulti {
   selected: ReadonlySet<string>
   /** 多选态（「选多份」按下）：普通单击 = 加选 / 取消、不开临时标签 */
   pickMode?: boolean
-  /** 整批进行中：不再响应加选 / 取消（点行 = 开它的临时标签看候选） */
+  /** 整批进行中：这一批自己的行（等着 / 在画 / 已画）不再响应加选 / 取消（点行 = 开它的临时标签看候选），别的行照常能选，等这一批画完 */
   running?: boolean
   rowStates: Record<string, { state: 'queued' | 'running' | 'done' | 'failed'; reason?: UiMessage | null }>
   onToggle: (ref: TableRef) => void
+  /** Shift + 点：选一段（`visible` = 此刻可见的可选行，按画面顺序） */
   onRange: (ref: TableRef, visible: TableRef[]) => void
   onClear: () => void
 }
 
 /** 子文件夹默认展开的数据文件总数上限：总数少于它全展开，多了只展开顶层（上百个文件时不一屏铺满） */
 export const AUTO_EXPAND_BELOW = 30
+/**
+ * 底部淡出带（px）：`solid` = 完全隐去的高度（AI 小图标 28px + 离底 16px 再留 4px；胶囊 36px + 16px 再留 4px），
+ * `ramp` = 往上渐变的高度，`pad` = 清单底部内边距（= 两者之和，滚到底最后一行整行在带上方）。没有图标 / 胶囊时不加淡出带，只留底部内边距。
+ */
+const FADE = { icon: { solid: 48, ramp: 28, pad: 80 }, pill: { solid: 56, ramp: 28, pad: 88 } } as const
+const FADE_NONE = { solid: 0, ramp: 0, pad: 12 } as const
 /** 展开时只给前若干个子项做错峰淡入（几百行也不卡） */
 const STAGGER_MAX = 8
 
@@ -88,13 +97,15 @@ export function DataList({
   multi,
   floatInset,
 }: {
-  /** 清单底部有悬浮胶囊：滚到底时最后一行要能露在它上面（底部内边距 = 胶囊高度 + 离底边 + 呼吸） */
-  floatInset?: boolean
+  /** 清单左下角有悬浮的 AI 小图标（`icon`）或居中的连接胶囊（`pill`）：清单靠底的那一带用渐变淡出、图标 / 胶囊那一带完全隐去，
+   * 底部内边距按淡出带算，滚到底最后一行仍整行露在淡出带上方；没有（false / 不给）时不淡出 */
+  floatInset?: 'icon' | 'pill' | false
   rows: DataFileRow[]
   selected: TableRef | null
   /** 用户改过表头行后，这一行说重读后的行数（键 = 路径） */
   overviews: Record<string, AiDataOverview | undefined>
-  onSelect: (ref: TableRef) => void
+  /** `keep`：⌘ / Shift / ⌘+空格点在不能选的行上带来的（只看一眼它的说明，别清掉已有的多选） */
+  onSelect: (ref: TableRef, keep?: boolean) => void
   /** 键盘移到某个文件行（↑↓ / Tab）：卡片开着时预览跟着换（像访达的快速查看） */
   onFocusRow?: (ref: TableRef) => void
   /** 在已经选中的文件行上按 Enter：= 卡片的主按钮；返回 true 表示处理了 */
@@ -104,6 +115,7 @@ export function DataList({
 }) {
   const { t } = useTranslation('ai')
   const fm = useFormatMessage()
+  const linkName = useDataFigureStore((s) => s.link?.name ?? null)
   const tree = useMemo(() => buildTree(rows), [rows])
   /** 纯平铺（没有文件夹也没有工作簿）：文件行不留树形箭头的空占位，图标左沿与标题文字左沿对齐 */
   const flat = useMemo(() => tree.every((n) => n.kind === 'file' && !n.file.workbook), [tree])
@@ -112,6 +124,28 @@ export function DataList({
   /** 用户展开 / 收起过的（只有它们的子项做错峰淡入：首屏默认展开的不演一遍） */
   const [animated, setAnimated] = useState<ReadonlySet<string>>(new Set())
   const nav = useRef<HTMLUListElement>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  /** 行元素登记（键 = `tableKey`，只在内存里）：多选浮层贴着最后点的那一行 */
+  const rowEls = useRef(new Map<string, HTMLElement>())
+  const regRow = (ref: TableRef) => (el: HTMLElement | null) => {
+    const k = tableKey(ref)
+    if (el) rowEls.current.set(k, el)
+    else rowEls.current.delete(k)
+  }
+  /** 指针按下到抬起之间：这期间行拿到焦点是点击带来的，不算「键盘走到这一行」（Shift / ⌘ 点不能顺手把临时标签换成被点的那一行） */
+  const pointing = useRef(false)
+  const startPointing = () => {
+    pointing.current = true
+    // 抬起挂在窗口上听：按住拖到清单外面再松手，清单自己收不到，标记会一直留着、之后方向键走行不再换预览
+    const off = new AbortController()
+    const end = (e: Event) => {
+      if (e.type === 'blur' && e.target !== window) return // 捕获阶段也会收到页内元素的失焦，只认整个窗口失焦
+      off.abort()
+      setTimeout(() => (pointing.current = false), 0) // 等这一下带来的 click / focus 先走完
+    }
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
+  }
+  const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
 
   const isOpen = (n: Node): boolean => {
     const key = n.kind === 'dir' ? `d:${n.key}` : `f:${n.key}`
@@ -139,7 +173,7 @@ export function DataList({
   }
   const iconOf = (s: RowStatus) => (s.kind === 'unreadable' ? FileExclamationPoint : s.kind === 'table' ? LayoutGrid : File)
 
-  /** 此刻可见的表行（展开着的文件夹 / 工作簿里、状态是 `table` 的），按画面顺序——Shift+点选一段按它 */
+  /** 此刻可见的可选行（展开着的文件夹 / 工作簿里、状态是 `table` / `unsure` 的），按画面顺序——Shift+点选一段按它 */
   const visibleTables = (): TableRef[] => {
     const out: TableRef[] = []
     const walk = (nodes: Node[]) => {
@@ -147,29 +181,36 @@ export function DataList({
         if (n.kind === 'dir') {
           if (isOpen(n)) walk(n.children)
         } else if (n.file.workbook) {
-          if (isOpen(n)) for (const sh of n.file.rows) if (statusOf(sh).kind === 'table') out.push(sh.ref)
+          if (isOpen(n)) for (const sh of n.file.rows) if (canPick(statusOf(sh))) out.push(sh.ref)
         } else {
           const only = n.file.rows[0]
-          if (only && statusOf(only).kind === 'table') out.push(only.ref)
+          if (only && canPick(statusOf(only))) out.push(only.ref)
         }
       }
     }
     walk(tree)
     return out
   }
-  const isTable = (r: DataRow) => statusOf(r).kind === 'table'
+  /** 能点开出图的行：认准的表，或「没认准」（点开能出备选图）；读不了 / 没读的不能选 */
+  const canPick = (s: RowStatus) => s.kind === 'table' || s.kind === 'unsure'
+  const isTable = (r: DataRow) => canPick(statusOf(r))
   const stateOf = (r: DataRow) => multi?.rowStates[tableKey(r.ref)]?.state
-  /** 此刻这一行点一下是加选 / 取消：多选态、表行、整批没在画、不是没画成的那几行（它们的出路是开临时标签） */
-  const pickable = (r: DataRow) => !!multi?.pickMode && !multi.running && isTable(r) && stateOf(r) !== 'failed'
+  /** 进行中这一批自己的行：不能点选（点它 = 开它的临时标签），也不是静默没反应 */
+  const locked = (r: DataRow) => !!multi?.running && ['queued', 'running', 'done'].includes(stateOf(r) ?? '')
+  /** 此刻这一行点一下是加选 / 取消：多选态、可选行、不是这一批自己的行、不是没画成的那几行（它们的出路是开临时标签） */
+  const pickable = (r: DataRow) => !!multi?.pickMode && !locked(r) && isTable(r) && stateOf(r) !== 'failed'
   /** 普通激活（单击 / Enter / 空格）：多选态下可选的表行 = 加选 / 取消、不开临时标签；其余照旧（再点已选中的行 = 确认） */
-  const activate = (r: DataRow, on: boolean) => {
+  const activate = (r: DataRow, on: boolean, keep = false) => {
     if (pickable(r)) multi!.onToggle(r.ref)
-    else if (!(on && onConfirm?.(r.ref))) onSelect(r.ref)
+    else if (!(on && onConfirm?.(r.ref))) (keep ? onSelect(r.ref, true) : onSelect(r.ref))
   }
-  /** 点一行：⌘ / Ctrl / Shift 是多选（不可选的行没有反应；整批进行中也没有），其余是原来的单击 */
+  /** 点一行：⌘ / Ctrl / Shift 是多选（不可选的行没有反应；整批进行中也没有），其余是原来的单击；
+   * 点的时候不让浏览器顺手选中文字（Shift + 点会拉出一片蓝底） */
   const clickRow = (e: MouseEvent, r: DataRow) => {
     if (multi && (e.metaKey || e.ctrlKey || e.shiftKey)) {
-      if (!isTable(r) || multi.running) return
+      if (e.shiftKey) window.getSelection()?.removeAllRanges()
+      // 点在不能选的行（读不了 / 没读）上：当普通单击，由单份流程说清它为什么画不了；不悄悄没反应
+      if (!isTable(r) || locked(r)) return activate(r, false, true)
       if (e.shiftKey && !(e.metaKey || e.ctrlKey)) multi.onRange(r.ref, visibleTables())
       else multi.onToggle(r.ref)
       return
@@ -193,8 +234,8 @@ export function DataList({
       )
     if (rs?.state === 'running')
       return (
-        <span className={cn(cls, 'flex items-center')} data-studio-row-state="running">
-          <Spinner size={ICON_SIZE.xs} />
+        <span className={cn(cls, 'flex items-center justify-end')} data-studio-row-state="running">
+          <Spinner size={ICON_SIZE.xs} className="shrink-0" />
         </span>
       )
     if (rs?.state === 'done')
@@ -224,12 +265,14 @@ export function DataList({
   }
 
   /** 键盘：从 DOM 取当前可见行（收起中的子树 inert 不算）的层级与展开态，交给 `treeKeyAction`（图层树 / 元素树同一份） */
-  const onKeyDown = (e: KeyboardEvent<HTMLElement>, activate: () => void, toggleSelf?: (open: boolean) => void, pick?: () => void) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>, activate: (keep?: boolean) => void, toggleSelf?: (open: boolean) => void, pick?: () => void) => {
     if (e.target !== e.currentTarget) return
     // ⌘ / Ctrl + 空格：把这一行加进 / 移出多选（只有表行传了 `pick`）
     if (e.key === ' ' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
-      pick?.()
+      // 不能选的行（读不了 / 没读）：当普通激活，单份流程说清原因
+      if (pick) pick()
+      else activate(true)
       return
     }
     if (e.key === 'Enter' || e.key === ' ') {
@@ -279,6 +322,8 @@ export function DataList({
     if (n.kind === 'dir') {
       const open = isOpen(n)
       const key = `d:${n.key}`
+      // 关联的外部数据文件夹在清单里是虚拟的 `@data` 目录：界面写它真实的文件夹名
+      const label = n.key === DATA_LINK_MOUNT && linkName ? linkName : n.name
       return (
         <Fragment key={key}>
             <li
@@ -290,7 +335,7 @@ export function DataList({
               data-studio-nav
               data-studio-level={n.depth}
               data-studio-expanded={open}
-              title={n.name}
+              title={label}
               onClick={() => toggle(key, open)}
               onKeyDown={(e) => onKeyDown(e, () => toggle(key, open), (o) => toggle(key, o))}
               className={cn(rowShell(false), st.className)}
@@ -298,7 +343,7 @@ export function DataList({
             >
               <TreeChevron expanded={open} />
               <TreeIcon icon={Folder} />
-              <span className="min-w-0 flex-1 truncate text-ink">{n.name}</span>
+              <MiddleEllipsis text={label} title={false} className="flex-1 text-ink" />
               <TreeCount>{n.count}</TreeCount>
             </li>
           <TreeBranch open={open}>
@@ -347,6 +392,7 @@ export function DataList({
                 return (
                   <li
                     key={sh.ref.sheet}
+                    ref={regRow(sh.ref)}
                     role="treeitem"
                     aria-level={n.depth + 2}
                     aria-selected={on || isCard(sh)}
@@ -357,8 +403,8 @@ export function DataList({
                     data-kind={s.kind}
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
-                    onFocus={(e) => e.target === e.currentTarget && onFocusRow?.(sh.ref)}
-                    onKeyDown={(e) => onKeyDown(e, () => activate(sh, on), undefined, multi && !multi.running && s.kind === 'table' ? () => multi.onToggle(sh.ref) : undefined)}
+                    onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
+                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -381,6 +427,7 @@ export function DataList({
     return (
       <li
         key={key}
+        ref={regRow(only.ref)}
         role="treeitem"
         aria-level={n.depth + 1}
         aria-selected={on || isCard(only)}
@@ -391,8 +438,8 @@ export function DataList({
         data-kind={s.kind}
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
-        onFocus={(e) => e.target === e.currentTarget && onFocusRow?.(only.ref)}
-        onKeyDown={(e) => onKeyDown(e, () => activate(only, on), undefined, multi && !multi.running && s.kind === 'table' ? () => multi.onToggle(only.ref) : undefined)}
+        onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
+        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >
@@ -404,13 +451,35 @@ export function DataList({
     )
   }
 
+  // 底部淡出：清单靠底的那一带用 mask 渐变隐去（浅 / 深色都只看 alpha），图标 / 胶囊所在的那一带完全隐去；
+  // 内边距 = 淡出带高度，滚到底最后一行整行在淡出带上方；方向键聚焦的行也不落进淡出带（scroll-padding）
+  const fade = floatInset ? FADE[floatInset] : FADE_NONE
+  const listStyle = {
+    paddingBottom: fade.pad,
+    scrollPaddingBottom: fade.pad,
+    '--fade-solid': `${fade.solid}px`,
+    '--fade-end': `${fade.solid + fade.ramp}px`,
+  } as CSSProperties
+
   return (
+    <div ref={wrap} className="relative flex min-h-0 flex-1 flex-col">
     <ul
       ref={nav}
       role="tree"
       aria-multiselectable={multi ? true : undefined}
       aria-label={t('dataFigureV2.list.heading')}
+      style={listStyle}
+      onPointerDownCapture={startPointing}
       onKeyDown={(e) => {
+        // Tab：有多选浮层时，从清单走到浮层里的第一项（浮层在抽屉外侧、挂在 body 上，不在清单之后的自然 Tab 顺序里）
+        if (e.key === 'Tab' && !e.shiftKey && (e.target as HTMLElement).hasAttribute('data-studio-nav')) {
+          const first = document.querySelector<HTMLButtonElement>('[data-studio-batch-menu] button:not(:disabled)')
+          if (first) {
+            e.preventDefault()
+            first.focus()
+            return
+          }
+        }
         // Esc 清掉多选
         // （有多选时这一下 Esc 归它：别再冒到临时标签的「Esc 关标签」）
         if (multi && e.key === 'Escape' && !e.defaultPrevented && (multi.selected.size > 0 || multi.pickMode)) {
@@ -418,9 +487,15 @@ export function DataList({
           multi.onClear()
         }
       }}
-      className={cn('flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto', floatInset ? 'pb-16' : 'pb-3')}
+      className={cn(
+        'flex min-h-0 flex-1 select-none flex-col gap-0.5 overflow-y-auto',
+        // 淡出：只看 alpha（#000 = 不透明），浅色 / 深色都成立；`--fade-end` 之上不透明、`--fade-solid` 之下完全透明
+        floatInset && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-var(--fade-end)),transparent_calc(100%-var(--fade-solid)))]',
+      )}
     >
       {tree.map((n, i) => renderNode(n, '', i))}
     </ul>
+    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} />}
+    </div>
   )
 }

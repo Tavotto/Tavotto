@@ -305,6 +305,13 @@
   },
   "tabLabel": "助手",
   "dataChat": {
+    "cards": {
+      "made": "已新建，并已在画布上打开。",
+      "elsewhere": "这份数据需要先在数据页处理，才能出图。",
+      "problem": "未能新建图形，请在数据页查看原因。",
+      "now": "{{label}}：暂按「{{value}}」绘制",
+      "adjust": "在数据页调整"
+    },
     "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
     "reroute": {
       "toEdit": "想改当前这张图？",
@@ -645,6 +652,10 @@
         "title": "每个对象一条线",
         "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
       },
+      "scatter_identity": {
+        "title": "散点 + y = x 参考线",
+        "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+      },
       "scatter_fit": {
         "title": "散点 + 拟合线",
         "why": "看两个量有没有关联；虚线是最小二乘直线，只描述、不下结论。"
@@ -652,6 +663,10 @@
       "scatter": {
         "title": "散点",
         "why": "每个点是一个观测，看两个量的关系。"
+      },
+      "field_map": {
+        "title": "平面分布图",
+        "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
       },
       "hist": {
         "title": "直方图",
@@ -732,6 +747,15 @@
       "mismatch": "画出来的图和你的数据对不上，所以没有打开它。",
       "unknown": "图画好了，数据核对没能完成。"
     },
+    "link": {
+      "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
+      "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+      "reconnect": "重新连接",
+      "change": "更换数据文件夹",
+      "disconnect": "断开数据文件夹",
+      "pickTitle": "选择数据文件夹",
+      "menu": "数据文件夹"
+    },
     "list": {
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -739,7 +763,8 @@
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
-      "empty": "这个文件夹里没找到数据文件。",
+      "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+      "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
       "unsureTitle": "没认准，先不用"
@@ -810,6 +835,7 @@
       "x": "横轴",
       "y": "纵轴",
       "group": "分组",
+      "color": "颜色",
       "noX": "不要横轴",
       "noGroup": "不分组"
     },
@@ -862,6 +888,20 @@
       "etc": "等",
       "line": "依据：{{text}}。",
       "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+      "xLog": "横轴取值按倍数递增，已采用对数刻度。",
+      "xToLinear": "改用线性刻度",
+      "xToLog": "改用对数刻度",
+      "xBasis": {
+        "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。",
+        "grid": "横轴采用「{{column}}」：该列按固定间隔递增。",
+        "grid_named": "横轴采用「{{column}}」：该列按固定间隔递增，适合作为时间或条件。",
+        "design_block": "横轴采用「{{column}}」：该列在各个个体内依次递增、个体之间重新开始。",
+        "design_levels": "横轴采用「{{column}}」：该列只有少数几个取值且各自重复出现，适合作为条件。",
+        "date": "横轴采用「{{column}}」：该列是日期。",
+        "picked_user": "横轴采用所选的「{{column}}」。",
+        "picked_ai": "横轴依据 AI 对数据的解读选定；可在「横轴」中更改。"
+      },
+      "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
       "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
       "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",
@@ -962,6 +1002,7 @@
       "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
       "keptOldPlain": "当前仍为上一次整理的表格。",
       "restart": "重新开始",
+      "authNamed": "{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录",
       "reason": {
         "max_turns": "多次调整后仍未完成",
         "budget": "本次整理可用的次数已用完",
@@ -999,7 +1040,6 @@
     },
     "batch": {
       "pick": "多选",
-      "idle": "未选择",
       "selected": "已选 {{count}} 个",
       "progress": "作图中 {{done}}/{{total}}",
       "partial": "已完成 {{done}} 张，{{failed}} 张失败",
@@ -1131,6 +1171,7 @@
       "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
       "appliedAssistant": "已应用 · 改了 {{places}}",
       "emptyAssistant": "这条没法直接改图，图没有改动",
+      "emptyVector": "未能生成可添加到画布的内容，画布保持不变，您可补充描述后重试。",
       "handoff": "这条要改脚本，交给 Agent 改。",
       "runScriptRest": "剩下的改脚本来做 ›",
       "restJoin": "，",
@@ -1289,6 +1330,7 @@
       "log_limit_declined": "对数轴下限没改，这次没动",
       "vector": {
         "bad_op": "这一条的写法不对，这次没动",
+        "no_reason": "此项暂无法完成，画布未作改动。",
         "unknown_object": "找不到对应的对象，这次没动",
         "not_vector": "这个不是能直接改的对象，这次没动",
         "bad_field": "这类对象没有这一项，这次没动",

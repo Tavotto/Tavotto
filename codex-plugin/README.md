@@ -349,7 +349,7 @@ python3 skills/tavotto-figure/scripts/handoff.py figures/fig_removal_rate.py
 规范是一份**版本化的 JSON**，Python 与 TypeScript 读的是同一个文件：
 `src/tavotto/profiles/publication.json`（随 Tavotto 的 wheel 分发）。
 
-默认 `lab-publication-v1`：
+出图默认值（样式默认）与严格检查用 `lab-publication-v1`；**没给 `profile_id` / `journal_id` 的体检按 `readability-v1`（通用可读性）**——只查越界、缺素材、缺字形、位图 DPI 300 与 6 pt 字号下限，版式偏好只是建议（ADR 0029 §6e）。`lab-publication-v1`：
 
 | 项 | 值 |
 | --- | --- |

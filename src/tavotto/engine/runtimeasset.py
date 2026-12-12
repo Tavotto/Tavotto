@@ -59,7 +59,16 @@ import os
 import shutil
 from pathlib import Path
 
-from . import config, documents, figcapture, inputremap, layoutdir, patchspec, runconfig
+from . import (
+    config,
+    documents,
+    figcapture,
+    inputremap,
+    layoutdir,
+    patchspec,
+    projectroot,
+    runconfig,
+)
 
 LOG = logging.getLogger("tavotto.runtimeasset")
 
@@ -286,7 +295,7 @@ def materialize(
                 project_root, script, [descriptor["stem"]], str(descriptor.get("run_config") or "")
             )
         target = cache_dir(project_root, asset_id)
-        target.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(target)
         data = svg_source.read_bytes()
         _atomic_write(target / "preview.svg", data)
         # 变体的身份 = (overrides 内容, 生成它的那次执行)。执行指纹覆盖决定图内容的全部 metadata 字段

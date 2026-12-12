@@ -73,9 +73,35 @@ jobs:
           python-version: "3.13"
           architecture: x64
       - uses: r-lib/actions/setup-r@6f6e5bc62fba3a704f74e7ad7ef7676c5c6a2590 # v2.11.4
+        if: runner.os != 'macOS'
         with:
           r-version: "4.5.3"
           rtools-version: none
+      # Intel Mac 不走 setup-r：它会先用 brew 装 qpdf / ghostscript 等 `R CMD check --as-cran` 才要的工具，没有开关可关，
+      # 而这一步反复无输出地挂死、占满 75 分钟，测试一行没跑（#2738）。这里装 CRAN 官方安装包，钉 SHA256。
+      # 其余（库目录、环境变量、默认镜像）与 setup-r 设的一致；包都装二进制，不需要 gfortran。
+      - name: Install R from CRAN on Intel macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        env:
+          R_PKG_URL: https://cloud.r-project.org/bin/macosx/big-sur-x86_64/base/R-4.5.3-x86_64.pkg
+          R_PKG_SHA256: 690aac1b9405f0d5b2c7ab16f17dc4d5801464bb11066828fd3dbc28fdd06878
+        run: |
+          pkg="$RUNNER_TEMP/R-4.5.3-x86_64.pkg"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 240 -o "$pkg" "$R_PKG_URL"
+          echo "$R_PKG_SHA256  $pkg" | shasum -a 256 -c -
+          sudo installer -pkg "$pkg" -target /
+          sudo ln -sfv /Library/Frameworks/R.framework/Resources/bin/R /usr/local/bin/R
+          sudo ln -sfv /Library/Frameworks/R.framework/Resources/bin/Rscript /usr/local/bin/Rscript
+          mkdir -p "$RUNNER_TEMP/Library"
+          {
+            echo "R_LIBS_USER=$RUNNER_TEMP/Library"
+            echo "TZ=UTC"
+            echo "_R_CHECK_SYSTEM_CLOCK_=FALSE"
+            echo "NOT_CRAN=true"
+          } >> "$GITHUB_ENV"
+          echo 'options(repos = c(CRAN = "https://cloud.r-project.org"))' >> "$HOME/.Rprofile"
+          Rscript -e 'stopifnot(getRversion() == "4.5.3")'
       - name: Provide Cairo's X11 libraries on Intel macOS
         if: runner.os == 'macOS'
         run: |
@@ -107,8 +133,12 @@ jobs:
         env:
           NATIVE_R_SUITE: ${{ matrix.suite.id }}
           TAVOTTO_TEST_HANG_SECONDS: "900"
+          # 每条用例有自己的数据目录；R 副本放在外面，整个任务只准备一份（ADR 0224）。
+          TAVOTTO_R_RUNTIME_CACHE_DIR: ${{ runner.temp }}/ggplot-r
         run: |
-          python -m pip install -e ".[dev,worker]"
+          # pikepdf 10.14 起没有 Intel Mac 的 wheel：不限定就会现场编译，要靠 brew 装的 qpdf（#2738）。只用 wheel 时 Intel Mac
+          # 解析到 10.13.0.post1，正是 requirements.txt 钉死、随桌面版发出去的那一版；Windows 仍取最新。
+          python -m pip install --only-binary pikepdf -e ".[dev,worker]"
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
           TAVOTTO_TEST_RSCRIPT="$(python -c 'import shutil; print(shutil.which("Rscript") or "")')"
@@ -138,3 +168,15 @@ jobs:
           esac
           python -m pytest -o addopts= -v -k "$selector" --durations=10 --junitxml=native-r.xml "${files[@]}"
           python -c 'import xml.etree.ElementTree as E; suites = E.parse("native-r.xml").findall("testsuite"); assert suites and sum(int(s.attrib["tests"]) for s in suites) > 0 and all(s.attrib["skipped"] == "0" for s in suites)'
+      - name: Show how long each R replay took
+        # 通过的用例不打印服务日志；写回变慢时要能看出慢在复制、授权还是 R 自己（#2775）。
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, tempfile
+          for log in sorted(pathlib.Path(tempfile.gettempdir()).glob("pytest-of-*/**/server.log"), key=lambda p: p.stat().st_mtime):
+              lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+              print(f"== {log.parent.name}/{log.name}")
+              print(*(line for line in lines if "ggplot 重放" in line), sep="\n")
+          PY

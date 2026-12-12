@@ -5,18 +5,19 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
-import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
+import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
-  'ranking_dots', 'ranking_points', 'ranking_bar',
+  'field_map', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
-  'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
+  'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
 
 /** 出图超过这么久还没回来：换一句话，让人知道没卡住 */
@@ -43,6 +44,9 @@ const SWITCH_CELL_PX = 150
 const STAGE_MAX_H = 'max(240px, calc(100cqh - 250px))'
 /** 多一行「为什么不是这张」小字（约 20px）时主图让出这一行，免得整块比现在更高 */
 const STAGE_MAX_H_WHY_NOT = 'max(240px, calc(100cqh - 270px))'
+/** 助手对话里（面板宽约 360px，没有尺寸容器）：主图矮一些、切换格窄一些 */
+const COMPACT_MAX_H = '200px'
+const COMPACT_CELL_PX = 112
 
 /**
  * 主图：保持图自己的宽高比（`object-contain`，不拉伸、不裁切），高度 = 可用高度（不看图的自然尺寸，见 img 上的注释）。
@@ -101,8 +105,13 @@ export function CandidateStage({
   groupLevels,
   xNotes,
   yNote,
+  roleNotes,
+  xScale,
   ai,
+  compact = false,
 }: {
+  /** 放在助手对话里（ADR 0236 §三）：主图与切换格缩小；其余与数据页逐字相同 */
+  compact?: boolean
   /**
    * AI 此刻在不在为这份数据出力（12-07 用户：先出规则图、几秒后才出 AI 参与的图，中间看不出 AI 在起作用）：
    * `thinking` = 「读懂数据」在跑；`scripting` = AI 正在写 / 跑整理脚本；`applied` / `confirmed` = 刚给出结论（停留几秒）。
@@ -134,6 +143,10 @@ export function CandidateStage({
   xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
   /** 点名了多列纵轴、后端只采用了其中一部分时，实际画出的列名（`yNotAdopted`）：依据行末尾多一句「所选的几列无法画在同一张图里，已只画「…」。」；没有 = null */
   yNote?: string[] | null
+  /** 依据行末尾的两句：横轴凭什么定下（`x_basis`）、宽表系列多于默认列数时只画了前几列；已翻译好，没有 = 空 */
+  roleNotes?: string[]
+  /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
+  xScale?: 'log' | 'linear' | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -169,7 +182,7 @@ export function CandidateStage({
         </div>
         <div className="flex gap-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} data-candidate-skeleton className="w-36 shrink-0">
+            <div key={i} data-candidate-skeleton className={cn('shrink-0', compact ? 'w-24' : 'w-36')}>
               <FigureThumb src={null} alt="" className="aspect-16/10" />
             </div>
           ))}
@@ -188,11 +201,18 @@ export function CandidateStage({
   // 依据行末尾可以依次接多句各自成句的话（中文句号后直接连、英文空一格，`joinBasisSentences`）；后面再有新的一句只往这个数组里加
   const groupBasis = groupBasisOf(groupLevels)
   const groupSentence = groupBasis && (groupLevels!.status === 'rejected' || Array.isArray(sel.values?.group_keep)) ? t(groupBasis.key, groupBasis.params) : null
+  const scale = xScaleOf({ xScale }, sel.title_code)
   // 算出来的误差线缺了哪几处：只放在整句的 title 里（最多 8 个，多了加「等」），灰字本身仍是一行
   // 只有一处时句子里已经点了名，不再用 title 重复一遍
   const missingTip = basis && basis.missingFor.length > 1
     ? basis.missingFor.slice(0, 8).join(t('dataFigureV2.basis.listJoin')) + (basis.missingFor.length > 8 ? t('dataFigureV2.basis.etc') : '')
     : undefined
+
+  const createButton = (
+    <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
+      {t('dataFigureV2.draft.create')}
+    </Button>
+  )
 
   return (
     <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
@@ -206,9 +226,7 @@ export function CandidateStage({
               {red.text}
             </span>
           )}
-          <Button variant="primary" size="md" data-candidate-create disabled={busy || !ready} className="shrink-0" onClick={() => onCreate(sel.id)}>
-            {t('dataFigureV2.draft.create')}
-          </Button>
+          {!compact && createButton}
         </div>
         {sel.variant && (
           <p data-candidate-variant={sel.variant.kind} className="mt-1 truncate text-sm font-medium text-ink-2" title={variantText(sel.variant)}>
@@ -216,13 +234,13 @@ export function CandidateStage({
           </p>
         )}
       </div>
-      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
+      <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={compact ? COMPACT_MAX_H : sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <div className="flex items-baseline gap-3.5">
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -247,9 +265,22 @@ export function CandidateStage({
                   : null,
                 ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
                 yNote ? t('dataFigureV2.basis.yNotAdopted', { columns: yNote.join(t('dataFigureV2.basis.listJoin')) }) : null,
+                ...(roleNotes ?? []),
                 groupSentence,
+                scale === 'log' ? t('dataFigureV2.basis.xLog') : null,
               ],
               i18n.language,
+            )}
+            {scale && (
+              <button
+                type="button"
+                data-candidate-x-scale={scale}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().setXScale(scale === 'log' ? 'linear' : 'log')}
+                className="ml-1.5 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring"
+              >
+                {t(scale === 'log' ? 'dataFigureV2.basis.xToLinear' : 'dataFigureV2.basis.xToLog')}
+              </button>
             )}
           </p>
         )}
@@ -266,12 +297,14 @@ export function CandidateStage({
           </p>
         )}
       </div>
+      {/* 对话里面板窄：按钮不挤在标题行，放在说明下面 */}
+      {compact && createButton}
       {items.length > 1 && (
         // 切换排 = 公共的 `OptionGrid`（选中浮成白底 + 阴影 + 600、方向键漫游即预览都是它自带的）。每格竖排：小缩略图 + 画法名 + （合画）variant 一行。
         // **永远一行**：候选多了（合画最多 8 张）就在这一排里横向滚动，不换行——换行会把这块区域撑高、把主图挤小（用户 2026-11-06：新控件不许撑大原有的区域）。
         // 单格宽 150px：外层限宽并横向滚动，内层按「候选数 × 150」定宽；候选少时这一排不撑满整行
         <div data-candidate-switch className={cn('max-w-full self-start overflow-x-auto', busy && 'opacity-60')}>
-          <div style={{ width: items.length * SWITCH_CELL_PX }}>
+          <div style={{ width: items.length * (compact ? COMPACT_CELL_PX : SWITCH_CELL_PX) }}>
           <OptionGrid
             value={sel.id}
             ariaLabel={t('dataFigureV2.draft.switchLabel')}

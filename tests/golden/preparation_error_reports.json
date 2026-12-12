@@ -105,6 +105,48 @@
       "status": "error"
     }
   },
+  "script_error_site": {
+    "action_kinds": [
+      "recheck",
+      "run"
+    ],
+    "outcome": {
+      "code": "script_error",
+      "kind": "failed"
+    },
+    "phase": "action_required",
+    "requirements": [],
+    "result": {
+      "error": {
+        "code": "script_error",
+        "message": "脚本执行失败: NameError: name 'x' is not defined（第 6 行）",
+        "params": {
+          "exception": "NameError",
+          "excerpt": [
+            {
+              "n": 4,
+              "text": "import matplotlib.pyplot as plt"
+            },
+            {
+              "n": 5,
+              "text": "fig, ax = plt.subplots()"
+            },
+            {
+              "n": 6,
+              "text": "ax.plot(x, y)"
+            },
+            {
+              "n": 7,
+              "text": "plt.savefig(\"fig8.pdf\")"
+            }
+          ],
+          "line": "6"
+        },
+        "traceback": "Traceback (most recent call last):\n  File \"/work/proj/fig8_broken.py\", line 6, in <module>\n    ax.plot(x, y)\nNameError: name 'x' is not defined"
+      },
+      "status": "error"
+    }
+  },
   "unanswered_input": {
     "action_kinds": [
       "recheck",

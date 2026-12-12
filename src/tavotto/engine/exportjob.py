@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
-from . import atomicio, brand, exectrace, exportreq, taskdiag, trace as tracemod
+from . import atomicio, brand, exectrace, exportreq, projectroot, taskdiag, trace as tracemod
 from .exportreq import ExportRequest, ExportRequestError
 
 #: 作业状态。`partial` 是独立一档 —— 把它并进 `done` 或 `failed` 都会说谎。
@@ -73,6 +73,8 @@ STATUSES = (
 #: `app.py` 的导出路径另外会发 `export_render_failed` 与 `source_missing`。
 ERROR_CODES = (
     "export_dir_unwritable",
+    # 导出目录在项目里、而项目文件夹已被改名 / 挪走（B4）：不替用户把它建回来
+    "project_folder_missing",
     "tmp_dir_failed",
     "export_failed",
     "format_failed",
@@ -502,7 +504,7 @@ def validate(job: ExportJob) -> dict:
             existing.append(script_name)
     writable = True
     try:
-        job.export_dir.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(job.export_dir)
         probe = job.export_dir / f"{TMP_PREFIX}probe"
         probe.write_bytes(b"")
         probe.unlink()
@@ -729,7 +731,9 @@ def run(
     _emit(job, publish)
 
     try:
-        job.export_dir.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(job.export_dir)
+    except projectroot.ProjectFolderMissing:
+        return _fail(job, "project_folder_missing", {}, publish, recoverable=True)
     except OSError as exc:
         return _fail(job, "export_dir_unwritable", {"error": str(exc)}, publish, recoverable=True)
 
@@ -758,6 +762,7 @@ def run(
     # （PR #214 第六轮评审）。创建失败再摘掉。
     job._tmp_dir = tmp_dir
     try:
+        projectroot.check(tmp_dir)
         tmp_dir.mkdir(parents=True, exist_ok=False)
     except OSError as exc:
         job._tmp_dir = None

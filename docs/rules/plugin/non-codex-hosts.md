@@ -3,7 +3,7 @@
 > 2026-09-25 迁自 `codex-plugin/AGENTS.md`「非 Codex 宿主（2026-09-24，全文 `docs/implementation/multi-host-mcp/README.md`）」（#608：Codex 自动拼接的 32 KiB 上限），
 > 正文一字未改。速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里；这里是这一主题的**唯一全文**，
 > 改规则改这里，并同步那一行。
-> 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_mcp_configure.py`、`tests/test_mcp_host_profiles.py`、`tests/test_plugin_candidate.py`、`tests/test_claude_plugin.py`、`tests/test_dsh_bundle.py`
+> 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_mcp_configure.py`、`tests/test_mcp_host_profiles.py`、`tests/test_plugin_candidate.py`、`tests/test_claude_plugin.py`、`tests/test_dsh_bundle.py`、`tests/test_hosts_repair.py`
 > `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：同一份包、同一个启动器、同一份 Skill；不写任何文件；授权只来自 `--project-root`；文档证明不了的字段不加；Claude 插件的 server 名与 Codex 配置同名、超时按毫秒换算且 `timeout` / `timeoutMs` 同值（ADR 0103 / 0109）；插件目录里不许有别家自动读的 `.mcp.json` / `mcp/*.json`（ADR 0109）；DSH bundle 的包目录只由胶水插件提供（ADR 0104）
 > `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：同一份包 / 启动器 / Skill；不写任何文件；授权只来自 `--project-root`；server 名与超时与 Codex 配置同值；不放别家自动读的 MCP 配置
 
@@ -30,6 +30,16 @@ order: 80
   `TAVOTTO_MCP_ROOTS`（根 / HOME / HOME 的上级拒绝）。旧按钮写的文件夹在 `hosts list` 时一次性迁移。三条纪律：写之前
   备份、只动 tavotto 一条、读不懂（JSONC 等）就不写并报 `config_unreadable`；断开只删 tavotto；WorkBuddy 额外在
   `mcp-approvals.json` 只信任 tavotto 这一条（用户点「接入」即同意，方案决策）。看护 `tests/test_hosts_connect.py`。
+- **启动自愈（ADR 0237，`hostconnect.repair`）**：条目里的命令是 Tavotto 的（`tavotto-cli mcp` / `-m tavotto mcp`）而**那个程序文件
+  已经不在了**，`hosts sync` 就地换成这一份的命令；`list` 每行的 `state` 多一档 `needs_repair`（此时 `connected=false`），点「接入」走同一条修法。
+  四条底线：① 命令还在就不碰，哪怕不是这一份（两份 Tavotto 并存时不互抢）；② 只换 `command` / `args`，`env`（授权范围）、`enabled`、
+  超时等原样留着；③ 认不出的命令、读不懂的文件、用户在编辑器里删掉的条目都不碰、不加回；④ WorkBuddy 的信任只在**原来信任过**时带给新命令，
+  且先办信任再改条目（反过来失败就没有下一次）。Claude Code 只读 `.claude.json` 判断、写走 `claude mcp remove` + `add`。自愈不起服务、不弹提示。
+  macOS 从磁盘映像（`/Volumes/` 下且只读）或 App Translocation 运行时不写任何编辑器（`app_not_in_applications`）。配置备份每个文件封顶
+  `MAX_BACKUPS` 份，最早一份永远保留。看护 `tests/test_hosts_repair.py`。
+- **卸载清理（ADR 0237，`hosts disconnect-all`）**：Windows 卸载器删文件之前调，只撤命令就是**这一份**的（或早已指向不存在的）条目；
+  Codex 插件只在安装清单登记的就是这一份时移除，所以排在 `--remove-manifest` 之前。应用内更新（`/UPDATE`）与安装器「先卸旧版再装新版」
+  （`/KEEPHOSTS`，这条**不带** `/UPDATE`）都不断开。看护 `tests/test_hosts_repair.py` 末节、`tests/test_nsis_template.py`。
 - **技能随接入一起复制（2026-11-06，`engine/hostskills.py`，纯标准库）**：`hosts connect` 在 MCP 写成之后把桌面版自带的
   `tavotto-figure`（冻结 = `_MEIPASS/skills/tavotto-figure`，`packaging/tavotto.spec` 整棵收进、缺了拒绝打包；源码树 =
   `codex-plugin/skills/tavotto-figure`；pip 安装没有 → `skill_source_missing`）复制进宿主**用户级**技能目录，作为 `steps`

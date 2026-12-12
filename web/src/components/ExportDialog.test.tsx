@@ -54,6 +54,7 @@ import { useAssetStore } from '@/store/assetStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKey, useRenderStore } from '@/store/renderStore'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { statusDismissTimer, useUiStore } from '@/store/uiStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { bindingFor } from '@/lib/specBinding'
@@ -69,7 +70,8 @@ import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
-import { emptyProject, type ArrowObject, type CanvasObject, type PanelObject } from '@/types/document'
+import { type ArrowObject, type CanvasObject, type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 import { arrowGeometry, dashArray } from '@/lib/shapeGeometry'
 import { buildPreset } from '@/lib/presets'
 import { MM_PER_PT } from '@/lib/units'
@@ -222,7 +224,7 @@ function stubFetch() {
 }
 
 async function setup(tickPt: number, page = { w: 80, h: 60 }, panelH = 60) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_export')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_export')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = page
     // immer 会把 doc 冻起来，模板对象得整份拷贝而不是就地改
@@ -285,7 +287,7 @@ async function setupRaster(
   overrides: { gid: string; prop: string; value: unknown }[],
   script?: string,
 ) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_raster')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_raster')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 180, h: 120 }
     d.objects = [
@@ -479,7 +481,7 @@ describe('信息架构：删掉的东西不许回来', () => {
       expect(body, `「${gone}」不该出现在导出面板上`).not.toContain(gone)
     }
     // 规范仍在，只是只出现自然名称
-    expect(body).toContain('默认规范')
+    expect(body).toContain('严格检查')
   })
 
   it('「高级选项」拆散进三组：报告与严格核验在「检查」组、透明背景在「格式」组，开关看得见（2026-10-07 设计审计 §10.2）', async () => {
@@ -905,7 +907,7 @@ describe('SVG 导出（X03）', () => {
     expect(chip, 'the real font-floor issue must produce a blocking count chip').not.toBeNull()
     await click(chip)
     expect(useUiStore.getState().leftTab).toBe('problems')
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => { useUiStore.getState().setExportOpen(true) })
     expect(formatBox('SVG').checked).toBe(true)
@@ -1646,30 +1648,19 @@ describe('来源读后端 route（#1209）', () => {
     expect(document.body.querySelector('[data-export-svg-needs-run]')).toBeNull()
   })
 
-  it('预览舞台的最大高度跟正文区实际高度走：状态槽展开「详情」后正文变矮，预览跟着变矮', async () => {
-    const heights = { body: 0 }
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute('data-dialog-body') ? heights.body : 0
-    })
-    const observers: Array<() => void> = []
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { observers.push(cb) }
-      observe() {}
-      disconnect() {}
-      unobserve() {}
-    })
-    try {
-      heights.body = 640
-      await setup(9)
-      await settle()
-      const stage = () => document.body.querySelector<HTMLElement>('[data-export-preview-stage]')!
-      expect(stage().style.maxHeight).toContain('552px')
-      heights.body = 400 // 结果提示展开：状态槽变高，正文区变矮
-      await act(async () => { observers.forEach((cb) => cb()) })
-      expect(stage().style.maxHeight).toContain('312px')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+  it('卡片高度固定：对话框给固定高度，预览舞台按尺寸容器等比放大，不再按正文高度算 maxHeight', async () => {
+    await setup(9)
+    await settle()
+    const dlg = () => document.body.querySelector<HTMLElement>('[data-dialog="export"]')!
+    expect(dlg().style.height).toBe('min(760px, 86vh)')
+    const stage = document.body.querySelector<HTMLElement>('[data-export-preview-stage]')!
+    expect(stage.style.maxHeight).toBe('')
+    expect(stage.parentElement?.hasAttribute('data-export-preview-box')).toBe(true)
+    // 展开「高级」：高度声明不变，右栏自己滚
+    const adv = document.body.querySelector<HTMLDetailsElement>('[data-export-advanced]')!
+    await act(async () => { adv.open = !adv.open; adv.dispatchEvent(new Event('toggle')) })
+    expect(dlg().style.height).toBe('min(760px, 86vh)')
+    expect(document.body.querySelector('[data-export-settings]')?.className).toContain('overflow-y-auto')
   })
 
   it('route 缺席（旧后端）：没有那条提示，行为与引入 route 前一致', async () => {
@@ -2180,7 +2171,7 @@ describe('对话框里改规范，不许连带重置用户填过的东西', () =
     await setup(9)
     await type('我的图名')
     await act(async () => {
-      await useDocumentStore.getState().switchDocument(emptyProject(), 'd_another')
+      await useDocumentStore.getState().switchDocument(strictProject(), 'd_another')
     })
     expect(filenameInput().value, '换了文档还留着上一份的导出名').not.toBe('我的图名')
   })
@@ -2217,7 +2208,7 @@ async function stage(opts: {
   /** 素材清单里的磁盘事实（矢量源的页面尺寸等）；按 fileId 给 */
   assetSpecs?: Record<string, Record<string, unknown>>
 }) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), opts.docId ?? 'd_audit')
+  await useDocumentStore.getState().switchDocument(strictProject(), opts.docId ?? 'd_audit')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = opts.page ?? { w: 80, h: 60 }
     d.objects = opts.panels.map((p) => ({ ...p }))
@@ -2260,7 +2251,7 @@ async function stage(opts: {
 
 /** 两张图都在画布上（p1 → Fig1.pdf，p2 → Fig2.pdf），素材清单都认识它们 */
 async function setupTwo(opts: { select?: string[]; open?: boolean } = {}) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_two')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_two')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     // 页面按默认规范的双栏宽 150 mm、4:3——夹具本身不能带阻断项，否则每条
     // 用例都得先去点确认框，测的就不再是"选对了图"这一件事
@@ -3010,7 +3001,8 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(chip('danger')!.className).not.toMatch(/text-danger|bg-danger|text-warn|bg-warn/)
     await click(chip('warn')!)
     expect(useUiStore.getState().leftTab).toBe('problems')
-    expect(useUiStore.getState().problemFilter).toEqual(['warn'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
+    expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
     expect(useUiStore.getState().exportOpen).toBe(false)
   })
   it('「在问题面板中查看」同样让开而不丢状态；换了文档才重置', async () => {
@@ -3028,7 +3020,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     await click(button('在问题面板中查看')!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => {
-      await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other')
+      await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
     })
     await openDialog()
     expect(filenameInput().value, '换了文档，上一份文档的名字不许带过来').toBe(
@@ -3121,7 +3113,7 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     await click(danger()!)
     expect(panelCurrentFigure(), '芯片只带了等级，面板仍看工作区原来的图').toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
   })
 
   it('按画布导出：从画布 A 的芯片进去只列 A 的问题，B 画布的不跟进来（#1106 P2）', async () => {
@@ -3194,7 +3186,7 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
   })
 
   it('主选是文字、多选里混着一张图：导的是那张图', async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_mixed')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_mixed')
     await setupTwo({ select: [] })
     useDocumentStore.getState().commit(literal('加文字'), (d) => {
       d.objects.push({ id: 't1', type: 'text', text: '标题', sizePt: 10, x: 0, y: 0, w: 30, h: 8 } as never)
@@ -3325,7 +3317,7 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
    * 清单也收起，界面上没有一处写着对象名与最终尺寸（Codex 对 #337 的评审）。
    */
   it('素材里还没上画布的图：选中后对象头照样摆出名字与最终尺寸', async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_offcanvas')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_offcanvas')
     const onDisk = {
       source_kind: 'vector',
       logical_w_mm: 70,
@@ -3378,7 +3370,7 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
   })
 
   it('项目里一张图都没有：说「还没有可以导的图」，不摆空列表、不说"点选下面"', async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_empty')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_empty')
     useAssetStore.setState({ byId: {}, panels: [] } as never)
     useRenderStore.setState({ byKey: {}, latest: {}, tracked: {}, building: {} })
     useUiStore.getState().setExportOpen(true)
@@ -4345,7 +4337,7 @@ describe('预览信息完善（PR3）：结果块', () => {
 describe('runtime 图：打开对话框主动确认注册状态（#1348 Codex）', () => {
   const ID = 'runtime:fig.py#F'
   async function openRuntime(assets: unknown[] = []) {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_rt')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_rt')
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.page = { w: 80, h: 60 }
       d.objects = [
@@ -4882,7 +4874,7 @@ describe('导出左栏「版面预览」（论文真尺寸入版预览）', () =
     expect(sheet.hasAttribute('data-on-paper')).toBe(true)
     expect(sheet.getAttribute('data-placement')).toBe('span')
     expect(q('[data-export-manuscript-figure] [data-canvas-thumb]')).not.toBeNull()
-    expect(q('[data-export-preview-size]')?.textContent).toContain('150 × 100 mm · 默认规范 · 双栏 150 mm')
+    expect(q('[data-export-preview-size]')?.textContent).toContain('150 × 100 mm · 严格检查 · 双栏 150 mm')
 
     // 预览舞台内（纸张与真图）仍严守直角印刷品纪律，不带任何圆角类
     const stage = q('[data-export-preview-stage]')!
@@ -4898,7 +4890,7 @@ describe('导出左栏「版面预览」（论文真尺寸入版预览）', () =
     expect(q('[data-export-manuscript]')?.getAttribute('data-placement')).toBe('single')
     expect(q('[data-export-manuscript]')?.getAttribute('data-slot-variant')).toBe('top-right')
     expect(q('[data-export-manuscript-slot]')).toBeNull()
-    expect(q('[data-export-preview-size]')?.textContent).toContain('80 × 60 mm · 默认规范 · 单栏 80 mm')
+    expect(q('[data-export-preview-size]')?.textContent).toContain('80 × 60 mm · 严格检查 · 单栏 80 mm')
     expect(q('[data-export-manuscript-note]')?.textContent).toContain('版面预览不会被导出')
 
     await click(q('[data-export-manuscript-cycle]')!)
@@ -4919,7 +4911,7 @@ describe('导出左栏「版面预览」（论文真尺寸入版预览）', () =
     await click(q('[data-testid="export-preview-mode"] [data-value="manuscript"]')!)
     expect(q('[data-export-manuscript]')?.getAttribute('data-placement')).toBe('overflow')
     expect(q('[data-export-manuscript-overflow]')).not.toBeNull()
-    expect(q('[data-export-preview-size]')?.textContent).toContain('超出「默认规范」版芯（150 mm）')
+    expect(q('[data-export-preview-size]')?.textContent).toContain('超出「严格检查」版芯（150 mm）')
 
     // 绑定一份未规定栏宽的期刊（journal-base-v1 空栏位）：底栏显示通用双栏版面，不把兜底 80/150 mm 冠以期刊名
     await act(async () => {

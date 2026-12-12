@@ -957,7 +957,7 @@
     "useForCanvas": "Use for this canvas",
     "useForCanvasSaveFirst": "Save your changes to this style first",
     "binding": {
-      "builtinDefault": "Default spec",
+      "builtinDefault": "General readability",
       "current": "This project uses",
       "globalMissing": "No longer in the global list. This project’s snapshot still applies.",
       "source": {
@@ -970,7 +970,8 @@
     },
     "builtin": "Built-in",
     "builtin.spec.free-form-v1": "Free layout",
-    "builtin.spec.lab-publication-v1": "Default spec",
+    "builtin.spec.lab-publication-v1": "Strict check",
+    "builtin.spec.readability-v1": "General readability",
     "builtin.style.default": "Default style",
     "clearField": "Clear {{field}}",
     "conflict": "“{{name}}” was modified elsewhere. Reopen it before editing.",
@@ -1298,6 +1299,7 @@
           "mcp_tool_call": "An AI agent calling a Tavotto tool: which tool, whether it succeeded, a broad error category, a duration bucket and whether the host was Codex, Claude or something else. Never the tool's arguments or results (paths, script names, figure text).",
           "ai_fix_session": "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.",
           "data_figure_result": "Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.",
+          "pro_feature_result": "Results of {{pro}} features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.",
           "app_started": "App start: desktop or browser build.",
           "canvas_created": "A new canvas: blank, from the project, or a copy.",
           "context_bar_multi_used": "The multi-selection bar: which button, and the size bucket of the selection.",
@@ -1328,7 +1330,8 @@
       },
       "privacySend": "A diagnostics bundle is uploaded to the Tavotto maintainers' service only when you confirm each send in “Send problem report”; exporting a bundle only saves it on this machine.",
       "privacyContact": "A letter written in “Contact the maker” is sent to the Tavotto maintainers' service only when you press Send; nothing is sent automatically and your mail program is never opened.",
-      "paletteCredits": "Recommended colour schemes include Okabe–Ito, Paul Tol, ColorBrewer, Fabio Crameri's scientific colour maps and ggsci's journal-style sets; licences are in THIRD_PARTY_NOTICES.md. Please cite the Crameri maps as:"
+      "creditsTitle": "Acknowledgments",
+      "paletteCredits": "The recommended color schemes draw on the scientific color maps of Okabe–Ito, Paul Tol, ColorBrewer and Fabio Crameri, and the journal-style sets of ggsci, with our thanks to their authors. The license of each scheme is listed in THIRD_PARTY_NOTICES.md. When citing the Crameri color maps, please use:"
     },
     "agents": {
       "announce": {
@@ -2201,6 +2204,11 @@
       "disconnect": "Disconnect",
       "disconnectTitle": "Disconnect {{name}}?",
       "disconnectBody": "The key saved on this computer will be deleted.",
+      "changeAccount": "Switch account",
+      "changeAccountTitle": "Switch {{name}} account?",
+      "changeAccountBody": "Your browser will open so you can sign in again. {{product}} on this computer will switch to the new account too.",
+      "disconnectSubscriptionTitle": "Disconnect your {{name}} subscription?",
+      "disconnectSubscriptionBody": "This subscription will no longer be used here. {{product}} stays signed in on this computer.",
       "advanced": "Advanced",
       "loading": "Loading…",
       "err": {
@@ -2224,12 +2232,6 @@
         "quota": "The quota is used up",
         "no_model": "That model doesn’t exist",
         "unreachable": "Can’t reach this address"
-      },
-      "outbound": {
-        "drawing": "While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.",
-        "arrange": "When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and applied to the canvas directly; one undo puts everything back.",
-        "arrangeImage": "If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.",
-        "reference": "“Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else."
       },
       "subtitle": "Connect an AI to edit figures or fix your environment.",
       "method": {
@@ -2267,10 +2269,10 @@
         "reinstallToEnable": "Reinstall {{product}} CLI to enable",
         "broken": "Found {{product}}, but it won't open",
         "needsAuth": "Not signed in yet",
-        "disabled": "Turned off in Settings",
+        "disabled": "Disconnected",
         "install": "Install and sign in",
         "reinstall": "Reinstall",
-        "enable": "Turn on",
+        "enable": "Reconnect",
         "installingPct": "Installing… {{pct}}%"
       },
       "hostedUse": "Use",
@@ -2326,6 +2328,7 @@
         "host": "Editor"
       },
       "error": {
+        "app_not_in_applications": "Move {{product}} to the Applications folder and open it from there, then connect your AI editor.",
         "host_not_installed": "{{host}} was not found. Install it and open it once, then try again.",
         "mcp_server_not_bundled": "This version of Tavotto has no MCP server. Update the desktop app.",
         "project_root_rejected": "Choose a specific project folder, not your whole home folder or a drive root.",
@@ -2499,7 +2502,7 @@
     "neverScripts": "scripts and source code",
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
-    "reconsentDelta": "One new item since you last agreed: data-to-figure results (file type and size bands, the kind of figure, whether it was drawn, and a reason code); never file names, column names or data values.",
+    "reconsentDelta": "Three new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, and results of {{pro}} features. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",
@@ -2531,6 +2534,7 @@
   },
   "versions": {
     "beforeRestore": "Before restore ({{time}})",
+    "beforeDeleteCanvas": "Before deleting a canvas ({{time}})",
     "delete": "Delete point",
     "deleteBody": "Deleted points can’t be recovered. Your current layout isn’t affected.",
     "deleteTitle": "Delete point “{{name}}”?",
@@ -2624,6 +2628,7 @@
       "open": "Project opened",
       "close": "Left project",
       "before_restore": "Before restore",
+      "before_delete_canvas": "Before canvas deletion",
       "save": "Save"
     },
     "more": "Point actions",

@@ -41,7 +41,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   files.mockReset()
   avail = false
-  files.mockImplementation(async () => ({ files: [], truncated: false, understanding_available: avail }))
+  files.mockImplementation(async () => ({ files: [{ path: 'a.csv', size: 12 }], truncated: false, understanding_available: avail }))
   setCurrentProjectId('pa')
   useDataFigureStore.getState().clear()
   useAiStore.setState({ caps: null })

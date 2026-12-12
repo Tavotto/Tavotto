@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 import pymupdf
 import pytest
 
-from support.foundation_app import sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, R_WRITEBACK_TIMEOUT_S, sidecar_app
 from tavotto.engine import interference, layoutannotate
 from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
@@ -38,6 +38,8 @@ BOXED_R_PLOT = R_PLOT.replace("geom_text(", "geom_label(").replace(
     'text.colour = "#55A0A8", border.colour = "#194567", fill = "#F8E3D3", show.legend',
 )
 GID = "layer.1.panel.2.text.2"
+# svglite 2.3.0 起角度带两位小数（37.00），更早写整数
+TURNED = re.compile(rb"rotate\(37(\.0+)?\)")
 ROUTE = "/api/layouts/Labels"
 EDITS = {"text": "Reviewed", "fontsize": 24, "color": "#C83155", "weight": "bold", "rotation": -37}
 
@@ -88,7 +90,7 @@ def test_data_label_style_and_text_cold_mixed_export(tmp_path, program):
         assert not rotated["warnings"]
         assert _element(rotated, GID)["bbox"] != picked["bbox"]
         assert any(
-            b"rotate(37)" in item and b"fifth" in item
+            TURNED.search(item) and b"fifth" in item
             for item in _device_text(rotated["svg"], "#55A0A8")
         )
         edits = [
@@ -108,7 +110,7 @@ def test_data_label_style_and_text_cold_mixed_export(tmp_path, program):
         ]
         (reviewed,) = _device_text(changed["svg"], "#C83155")
         assert b"Reviewed" in reviewed and b"font-weight: bold" in reviewed
-        assert b"rotate(37)" in reviewed
+        assert TURNED.search(reviewed)
         if program == BOXED_R_PLOT:
 
             def boxes(svg):
@@ -221,7 +223,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert plan["written"] == len(edits) and not plan["skipped"], plan
         assert script.read_bytes() == original
@@ -231,7 +233,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
                 "confirmed": True,
                 "token": plan["token"],
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )[1]
         assert receipt["ok"]
         assert app.call(ROUTE)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -267,7 +269,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
         )
         assert _element(changed, GID)["label"] == "Again"
         (retouched,) = _device_text(changed["svg"], "#C83155")
-        assert b"rotate(37)" in retouched
+        assert TURNED.search(retouched)
 
 
 NEW = "#CB345F"
@@ -1102,7 +1104,9 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
         assert _render(app, fig, [])["svg"] == before["svg"]
         assert _render(app, fig, [edit])["svg"] == modified["svg"]
 
-        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        assets = app.call(
+            "/api/registry/probe", {"script": "mpl_response.py"}, timeout=COLD_START_TIMEOUT_S
+        )[1]
         (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
         neighbor = _render(app, mpl, [])
         mpl_w, mpl_h = neighbor["manifest"]["size_mm"]
@@ -1159,7 +1163,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
                     "canvas_id": "main",
                     "panel_id": "r",
                 },
-                timeout=120,
+                timeout=R_WRITEBACK_TIMEOUT_S,
             )
             assert preview["written"] == 1
             assert preview["skipped"] == [
@@ -1169,7 +1173,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
             _, receipt = app.call(
                 "/api/script-edit/figure-style/commit",
                 {"token": preview["token"], "confirmed": True},
-                timeout=120,
+                timeout=R_WRITEBACK_TIMEOUT_S,
             )
             assert receipt["ok"] and script.read_bytes() != original
         saved = app.call(route)[1]

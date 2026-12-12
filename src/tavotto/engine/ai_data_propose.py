@@ -55,11 +55,11 @@ from . import (
     datafigattach as attach_mod,
     datafigfeedback as feedback_mod,
     datafigsettle as settle_mod,
+    datalink,
     figcapture,
     figureverify,
     pool,
     probe,
-    projectenv,
 )
 
 LOG = logging.getLogger(__name__)
@@ -130,10 +130,21 @@ _ANSWER_KEYS = (
     "purpose",
     "group_keep",
     "few_points",
+    "color",
+    "axes",
+    "x_scale",
 )
+#: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
+#: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
+#: 不算接管列角色（不进 `_user_took_over`），进幂等键。请求里用户的选择与前端带上的建议同在一个 `answers` 里，所以必须由前端显式标这个键，后端分不出
+#: `answers.color`（平面分布图用颜色表示的数值列，ADR 0178 修订 2026-12-11）：一个列名；与 `x` / `y` 一起点名 = 场图的三个角色（`ai_data_recipe.field_pick`）。
+#: 算接管列角色（进 `_user_took_over`），进幂等键；不合格（不是数值列、与坐标同列、铺不成平面）当没给。
 #: `answers.few_points`：用户在「只有 N 个数据点」那句话旁点了「仍然绘图」（闭集，只认 `draw`，别的值当没给）。**不算**接管列角色（不进 `_user_took_over`），进幂等键；
 #: 经 `confirmed_from` 进 `picks`，`ai_data_recipe.default_candidates` 据此不再因为「整表少于 `MIN_POINTS` 行」拒绝——其余判据（拟合线 / 箱线 / 趋势的最少点数等）一概不变
 FEW_POINTS_ANSWERS = ("draw",)
+#: `answers.x_scale`：横轴按倍数取值、默认画成对数刻度时，用户点了「改用线性刻度」（闭集，只认 `linear`，别的值当没给；点回对数 = 去掉这个键）。
+#: **不算**接管列角色（不进 `_user_took_over`），进幂等键；判据在 `ai_data_recipe._geometric_x`，它不成立的表带了也没有作用
+X_SCALE_ANSWERS = ("linear",)
 #: `answers.error`：用户点选的「误差线 / 误差带画的是什么」→ 配方里的汇总方式。**只有用户点了才有**（模型的建议不写这个键）；
 #: 没点 = 模板的默认（均值 ± 标准差），响应里 `error.confirmed` 为 False
 ERROR_SUMMARY = {"sd": "mean_sd", "sem": "mean_sem", "ci95": "mean_ci95"}
@@ -414,7 +425,7 @@ def data_digest(root: Path, table: str | None) -> str | None:
         rel = normalize_rel(table)
     except ValueError:
         return None
-    real = projectenv.contained_path(root, rel) if rel else None
+    real = datalink.resolve(root, rel) if rel else None  # `@data/…` 钉在关联文件夹里（只读）
     if real is None:
         return None
     try:
@@ -960,6 +971,10 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "few_points" and val not in FEW_POINTS_ANSWERS:
                 continue
+            if key == "axes" and val != "user":
+                continue
+            if key == "x_scale" and val not in X_SCALE_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -971,17 +986,21 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
     """回答 → 用户确认过的事实 + 列角色的指定。`design` 只有 `independent` / `repeated` 才是确认；`unsure` 与别的值不是确认
     （走 `picks`，由 `default_candidates` 落到保守默认）。`unit` 列名只在 `repeated` 时才生效（且要是真的 id 列，那里再核）。"""
     design = answers.get("design")
-    picks = {k: answers[k] for k in ("y", "group", "x") if k in answers}
+    picks = {k: answers[k] for k in ("y", "group", "x", "color") if k in answers}
     if design == "unsure":
         picks["design"] = "unsure"
     if "unit" in answers:
         picks["unit"] = answers["unit"]
     if "x_measure" in answers:
         picks["x_measure"] = answers["x_measure"]
+    if answers.get("axes") == "user":
+        picks["axes"] = "user"
     if "group_keep" in answers:
         picks["group_keep"] = answers["group_keep"]
     if answers.get("few_points") in FEW_POINTS_ANSWERS:
         picks["few_points"] = answers["few_points"]
+    if answers.get("x_scale") in X_SCALE_ANSWERS:
+        picks["x_scale"] = answers["x_scale"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1087,7 +1106,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
-        for yi, y in enumerate(recipe.y):
+        for yi, y in enumerate((*recipe.y, *((recipe.color,) if recipe.color else ()))):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
@@ -1592,7 +1611,7 @@ def _read_merged(
     except merge_mod.MergeError as exc:
         raise ProposeError(exc.code, params=exc.params) from None
     landing_rel = "/".join(p for p in (folder_rel, landing) if p)
-    real = projectenv.contained_path(root, landing_rel)
+    real = datalink.resolve(root, landing_rel)
     if real is None or not Path(real).is_dir():
         raise adf.DataSourceError("data_path_outside_project")
     return entry, values, Path(real), landing_rel
@@ -1615,7 +1634,11 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "facet": r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
+            # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
+            **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack else {}),
+            # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
+            **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
         },
@@ -1811,7 +1834,76 @@ def _group_levels_of(
     return recipe_mod.group_rejection(values, values, col, merged=merged)
 
 
+def _fold_mount(kwargs: dict) -> tuple[dict, set[str]]:
+    """关联的外部数据文件夹（`datalink`）：前端发的是清单里的路径（`@data/…`，folder 缺省 = 项目根）。出备选按「文件夹 + 相对文件夹的表」读，
+    所以这里把「所有表都在 `@data/` 下、没给 folder」折成 `folder="@data"` + 去掉前缀的表路径（`header_rows` 的键同理）；返回折掉的相对路径集合，
+    `_unfold` 在响应里把它们写回带前缀的样子，前端拿到的路径与它发出去的一致。混着项目内外的合画不折（按「找不到这张表」收场）。"""
+    if kwargs.get("folder") or kwargs.get("prepared") is not None:
+        return kwargs, set()
+    table, tables = kwargs.get("table"), kwargs.get("tables")
+    paths: list[str] = []
+    if isinstance(table, str) and table:
+        paths.append(table)
+    elif isinstance(tables, list):
+        for t in tables:
+            if not isinstance(t, dict) or not isinstance(t.get("path"), str):
+                return kwargs, set()
+            paths.append(t["path"])
+    if not paths:
+        return kwargs, set()
+    try:
+        norm = [normalize_rel(x) for x in paths]
+    except ValueError:
+        return kwargs, set()
+    if not all(datalink.is_mounted(n) and n != datalink.MOUNT for n in norm):
+        return kwargs, set()
+    cut = len(datalink.MOUNT) + 1
+    out = dict(kwargs, folder=datalink.MOUNT)
+    if isinstance(table, str) and table:
+        out["table"] = normalize_rel(table)[cut:]
+    elif isinstance(tables, list):
+        out["tables"] = [dict(t, path=normalize_rel(t["path"])[cut:]) for t in tables]
+    hr = kwargs.get("header_rows")
+    if isinstance(hr, dict):
+        folded = {}
+        for k, v in hr.items():
+            try:
+                nk = normalize_rel(k) if isinstance(k, str) else k
+            except ValueError:
+                nk = k
+            folded[
+                nk[cut:]
+                if isinstance(nk, str) and datalink.is_mounted(nk) and nk != datalink.MOUNT
+                else k
+            ] = v
+        out["header_rows"] = folded
+    return out, {n[cut:] for n in norm}
+
+
+def _unfold(node, rels: set[str]):
+    """响应里 `table` / `path` 恰好等于折掉的相对路径的字符串，写回 `@data/` 前缀（新结构，不动缓存里的那份）。"""
+    if isinstance(node, dict):
+        return {
+            k: (
+                f"{datalink.MOUNT}/{v}"
+                if k in ("table", "path") and isinstance(v, str) and v in rels
+                else _unfold(v, rels)
+            )
+            for k, v in node.items()
+        }
+    if isinstance(node, list):
+        return [_unfold(v, rels) for v in node]
+    return node
+
+
 def propose(*args, **kwargs) -> dict:
+    """出备选。关联的外部数据文件夹里的表：先折成「`@data` 文件夹 + 相对表路径」（`_fold_mount`），响应里路径再写回前缀；其余见 `_propose_folded`。"""
+    kwargs, rels = _fold_mount(kwargs)
+    out = _propose_folded(*args, **kwargs)
+    return _unfold(out, rels) if rels else out
+
+
+def _propose_folded(*args, **kwargs) -> dict:
     """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
     出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
     prepared = kwargs.get("prepared")
@@ -1944,14 +2036,25 @@ def _propose(
         folder_rel = normalize_rel(folder)
     except ValueError:
         raise adf.DataSourceError("data_path_outside_project") from None
-    real = projectenv.contained_path(root, folder_rel)
+    real = datalink.resolve(
+        root, folder_rel
+    )  # `@data/…` 钉在关联的外部数据文件夹里（只读），其它钉在项目里
     if real is None:
-        raise adf.DataSourceError("data_path_outside_project")
+        raise adf.DataSourceError(
+            "data_not_found" if datalink.is_mounted(folder_rel) else "data_path_outside_project"
+        )
     folder_path = Path(real)
     if not folder_path.is_dir():
         raise adf.DataSourceError("data_not_found")
-    root_real = Path(os.path.realpath(root))
-    folder_rel = folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+    if datalink.is_mounted(folder_rel):
+        link_real = datalink.linked_root(root)
+        inner = folder_path.relative_to(link_real).as_posix() if folder_path != link_real else ""
+        folder_rel = f"{datalink.MOUNT}/{inner}" if inner else datalink.MOUNT
+    else:
+        root_real = Path(os.path.realpath(root))
+        folder_rel = (
+            folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+        )
     seen["folder_rel"] = folder_rel
     merged: merge_mod.MergedEntry | None = None
     merged_values: adf.DataSummary | None = None
@@ -2461,6 +2564,21 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
             out["x"] = x
     if group is not None:
         out["group"] = group
+    # 平面分布图：`color` 是第三个角色——x 是数值横坐标、纵轴只有一列（另一个坐标）、颜色列是另一个数值列才收；否则丢掉颜色（`x` / `y` 照旧）
+    color = roles.get("color")
+    if (
+        isinstance(color, str)
+        and color in cols
+        and color not in ys
+        and color != x
+        and len(ys) == 1
+        and "x" in out
+        and recipe_mod.numeric_like(cols[out["x"]])
+        and cols[out["x"]].kind != "date"
+        and recipe_mod.numeric_like(cols[color])
+    ):
+        out["color"] = color
+        out.pop("x_measure", None)  # 场图的横坐标是位置，不是「每个个体量到的值」
     return out
 
 
@@ -2487,6 +2605,12 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
             if val == "none" or val not in taken:
                 out[key] = val
                 taken.update(cols(val))
+    # `color`（平面分布图）与坐标 x / y 成套：只有 x、y 都在（用户给的或建议补上的）、且这一列没被别的角色占着才补；用户已给 `color` 以用户的为准
+    if "color" in suggested and "color" not in explicit:
+        have_xy = ("x" in explicit or "x" in out) and ("y" in explicit or "y" in out)
+        if have_xy and suggested["color"] not in taken:
+            out["color"] = suggested["color"]
+            taken.add(suggested["color"])
     # `x_measure` 不是独立的角色：它绑在建议的 x 上，只在那个 x 真的被采用（用户没给 x、也没因撞列被丢）时才带上；
     # 用户自己给了 `x_measure` 就以用户的为准。用户另选横轴 = 建议的 x 没进 `out` = 这里也不设，不会落到用户选的那一列上
     if (
@@ -2500,7 +2624,7 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
 
 def _user_took_over(ans: dict) -> bool:
     """请求里已有用户（或前端替用户带上的模型建议）定下的列角色 / 处理规则：不再起模型任务，也避免「采纳建议 → 再来一次 → 再起任务」的循环。"""
-    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure"))
+    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure", "color"))
 
 
 def _answers_digest(ans: dict) -> dict:

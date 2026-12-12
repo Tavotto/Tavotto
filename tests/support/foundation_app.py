@@ -31,8 +31,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from support import stalls
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 TERMINAL = ("ready", "error", "cancelled", "static_source_available", "needs_input")
+
+#: 承担 R / matplotlib 首次启动的那几步的等待上限，只用在真的超时过的位置：托管 Intel Mac 上超过 120 s，
+#: Windows 上 R 会话就绪超过 30 s（#2758）。只防挂死，不是性能断言；进程报错退出仍立即失败。
+COLD_START_TIMEOUT_S = 300
+#: R 写回的预览 / 提交。Windows 重放共用一份只读 R 副本（ADR 0224 修订，#2790）后，CI 实测首次建副本 12–24 s、
+#: 之后中位约 5 s；以前每次整份复制时慢盘上超过 120 s（#2775）。
+R_WRITEBACK_TIMEOUT_S = 120
 
 
 def smoke_module():
@@ -79,6 +88,7 @@ class RunningApp:
         self.proc = proc
         self.log_path = log_path
         self.work = work
+        self.stall_reported = False
 
     # ---- HTTP ----
     def call(
@@ -92,8 +102,9 @@ class RunningApp:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json", **self.auth} if data else dict(self.auth)
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        watch = stalls.Watch(path, timeout, self.proc.pid, self.work, self.log_path)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with watch, urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status, json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             try:
@@ -101,6 +112,12 @@ class RunningApp:
             except ValueError:
                 body = {}
             raise HttpError(exc.code, body) from None
+        except TimeoutError:
+            # 每个实例只取证一次：轮询式的调用方可能连着超时。
+            if not self.stall_reported:
+                self.stall_reported = True
+                watch.report()
+            raise
 
     def adopt_project_environment(self) -> dict:
         """用户在渲染环境里点「使用」项目自己的 `.venv`（真实采用端点，体检通过才记）。

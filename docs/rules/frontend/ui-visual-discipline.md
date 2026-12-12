@@ -61,6 +61,8 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**长路径 / 长文件名只有一种省略：中间省略（2026-12-10）**——放得下完整显示，放不下保开头与结尾、中间「…」（像手机号遮中间），不许尾部截断（`truncate`）或 `dir="rtl"` 左截断来显示路径与文件名。唯一出处 `ui/MiddleEllipsis`（`kind="path"` 按分隔符断开、最后一段完整；`kind="name"` 尾部带扩展名）+ 算法 `lib/middleEllipsis`；句中嵌路径用 `PathSentence`；全文放 title。看护：`lib/middleEllipsis.test.ts`、`ui/middleEllipsis.test.tsx`。
+
 白色 surface；层级靠留白 / 字号 / 轻微背景差，
 边框只给区域边界、选择状态与浮层；可编辑框是 `field` 底、静态无边（聚焦 accent 边）。**持久表面里只有
 「真的是一张卡」的东西有投影（`--shadow-card`：素材卡 / 诊断卡；助手的会话卡与任务行 2026-10-07 起撤了卡），浮层用 `--shadow-pop` /
@@ -88,6 +90,7 @@ cursor-not-allowed`；未选中复选框 / 单选边框与关态开关轨道 `bo
 第二处登记豁免：改图助手的附件预览卡（`components/ai/AttachCards.tsx`，用户 2026-11-11 裁决，ADR 0175）：静止时略微倾斜（确定性角度序列）、悬停 / 聚焦摆正并 translateY(-2px)、`prefers-reduced-motion` 下不位移；只此一处，门禁按文件登记次数。
 第三处登记豁免：改图助手输入框的弹性边（`components/ai/ElasticComposerEdge.tsx`，用户 2026-11-30，ADR 0175 修订）：拖着文件靠近时外框朝光标鼓起（≤ 6px、画在输入框外留白里、不碰布局），进框收拢，松手在落点轻陷回弹；手写弹簧（`elasticEdge.ts`），只在拖拽 / 回弹期间挂一层 SVG，静止时 DOM 不变；减少动态效果时整套不启动。内联 svg 豁免表登记 1 个。
 第四处登记豁免：主页拖放区的点阵聚拢（`components/home/DotDropField.tsx` + `lib/dotField.ts`，用户 2026-11-30，ADR 0168 修订）：拖着文件时卡上铺稀点、光标附近按噪声阈值变密、松手一圈密点扩散；手写 canvas 动画、按物理像素画，只在拖动与波纹期间挂画布，静止时 DOM 不变；减少动态效果时整套不启动。
+第五处登记豁免：一键排版预览浮层里的 stage view 小动画（`components/hints/QuickLayoutScene.tsx` + `quickLayoutScene.css`，用户 2026-12-10，ADR 0199 修订「示意预览」）：只有一个场景——四张预渲染的示例科研图先乱放（水平放正，没有旋转），光标点一下「一键排版」，每张图在 1000 ms（`--ease-snap`，相邻图错开 70 ms；两版图 560 ms 交叉淡入；超出 motion token 的时长只在这个 css 里）里过渡到求解器真排出的 2 × 2 网格，序号随后淡入，之后停住不循环（点舞台才重播）；沿用动画卡的舞台（`vendor/stageshow`，只许从 `components/hints/` 引用，浮层按需加载）。减少动态效果时舞台直接显示排好的终态，演示用的「一键排版」按钮与光标都不画、过渡全关。图是静态 SVG 资源（`<img>`），没有内联 svg 豁免。
 reduced-motion 下只换阴影 / 描边，disabled / selected 不浮起；静止态写恒等变换（`translate-y-0 scale-100`）以免 none↔非 none 引发重排。只许首页项目卡（品牌位置）用，别处不开。
 门禁 `foundation.test`（交互态位移 / 缩放仅 Card.tsx 一处）+ `foundationPrimitives.test`（≤2px 整数、缩放 ≤1.02）。
 **键盘契约在原语里**（2026-09-14 apple-design 审计批次 1）：Dialog 打开后焦点
@@ -224,6 +227,29 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 `setStatus` 就会被自动认出。tone 是变量 / 调用、opts 是展开的调用点「判不出就别判」，不进红。
 `reason` 以 `TODO(dead-end): ` 开头 = 真死胡同、理由写不出、待修（写明该怎么修）；这类条目数钉在测试的
 `DEAD_END_CAP`，**只许降不许升**——修掉一条（加按钮或改结局）就删台账条目并把上限改小。
+
+## 不许无声失败（2026-12-11，维护者硬规则）
+
+**一条定义：用户的每一次点击，要么有看得见的结果，要么当场说清「为什么不行」和「下一步做什么」。**
+有三种漏法，各有一道门：
+
+1. **置灰却不说原因**（合并作图按钮 `count < 2` 灰着，没人知道要选两张）。门禁 `web/src/disabledReasons.test.ts`
+   （扫描器 `web/src/test/disabledReasonScan.ts`，TypeScript AST）：每个可能为真的 `disabled` / `aria-disabled` 身边要有一句**随状态变**
+   的原因——原生 `title` / `aria-describedby` / `Button` 的 `disabledReason`（共享载体，落成 `title` + `aria-description`）/ 菜单项的
+   `reason`、`tip` / `<Tip><span tabIndex><Button disabled/></span></Tip>` 的包一层写法；**置灰的原生控件收不到指针事件，直接包在外面的
+   Tip 与 `IconButton` 的 `tip` 不算**。忙碌（自己转圈 / `busy`、`switching` 这类名字）、转发（`disabled={disabled}`）、空值
+   （`!x.trim()`、`xs.length === 0`）、边界（`i === 0` 的上移）、表单锁定（`!editable` 且由 busy 算出）几类用户当场看得见原因，形状写死、
+   各有单测，不进台账（`loading={busy}` 这类忙碌标记只解释与它同名的 `||` 条件，`busy || !ready` 里的 `!ready` 仍要各自有原因）；其余无原因的登记进 `web/src/disabledReasonLedger.json`（键 = 文件 + 外层组件 + 标签 + 表达式，不用行号；
+   `reason` 以 `TODO(silent): ` 开头 = 真无声置灰、待补，站点数钉在测试的 `SILENT_CAP`，**只许降不许升**——补上原因就删条目并把上限改小）。
+2. **点了完全没反应**（Shift+点未识别的 CSV 被吞掉）。门 `web/e2e/no-dead-clicks.spec.ts`（探测器 `web/e2e/deadClicks.ts`）：
+   在代表性界面（首页、有图的项目、数据页、排版选中、助手、设置）把可见可点未置灰的控件逐个在新鲜状态下真点一次，DOM / 网络 / 焦点（落在
+   自己身上不算）/ 对话框 / 下载 / 剪贴板都没变就红。不点的控件只经 `SKIPS` 表、每条写理由；探测器自带植入死按钮的反证用例。
+3. **失败提示没有出口**。红色提示由上一节的 `statusErrorActions.test.ts` 管。非红（`info`）的失败文案**没有机械判据**：tone 不区分「失败」
+   与「普通说明」。2026-12-11 量过两个候选——`catch` 里不带 action 的非红 `setStatus`（全仓 166 处非红里 8 处，多半是 React 自己的 `setStatus`）、
+   「`info` 提示后紧跟 `return`」的拒绝式提示（13 处、12 处不带 action，其中 3 处是普通说明）——都太窄且要靠人再分，不加弱检查；
+   这 12 处记在评审清单里，改文案要维护者认可，其余仍靠评审与第 2 条的实点。
+
+新文案须维护者认可；补原因用一句正式、亲切、不带感叹号的话，说缺什么、怎么办。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

@@ -42,6 +42,8 @@ _SOURCE_FILES = (
     "engine/ai_bridge.py",
     # 「连接 AI」：`ConnectionRefused("<code>")` 由 app 的 `_connection_error` 漏斗转成 JSON
     "engine/ai_connections.py",
+    # 项目关联外部数据文件夹：`LinkError("<code>")` 由 app 的 `/api/ai/data-link` 转成 JSON
+    "engine/datalink.py",
     # 「生成可编辑版本」（ADR 0143）：`ConvertError("<code>")` 由 app 的 `_convert_error` 漏斗转成 JSON
     "engine/ai_convert.py",
     "engine/project_refresh.py",
@@ -78,6 +80,10 @@ _CODE_REGISTRIES = (
     "tavotto.engine.scriptbackup",
     "tavotto.engine.scriptedit",
     "tavotto.engine.scriptstyle",
+    # 原子落盘的阶段 code + 按 errno 归出的原因 code（`AtomicWriteError.public_code`，不是字面量，扫描器看不见）
+    "tavotto.engine.atomicio",
+    # 项目根身份守卫（B4）：`ProjectFolderMissing.code`，由 app 的全局 409 漏斗转成 JSON
+    "tavotto.engine.projectroot",
     "tavotto.engine.runconfig",
     "tavotto.tiffprobe",
     "tavotto.engine.texdiag",
@@ -113,6 +119,7 @@ def _registry_codes() -> set[str]:
 _ERROR_CLASSES = frozenset(
     {
         "AgentError",
+        "LinkError",
         "ConnectionRefused",
         "RefreshError",
         "AtomicWriteError",
@@ -267,11 +274,12 @@ USER_VISIBLE_CODES = {
     "svg_scene_invalid": set(),
     "no_project": set(),
     "missing_path": set(),
-    "mkdir_failed": {"reason"},
+    "mkdir_failed": set(),
     "unsafe_project_name": {"name"},
     "open_project_failed": {"reason"},
     "invalid_path": set(),
     "dir_missing": {"path"},
+    "document_requires_newer": set(),
     "pinned_full": {"max"},
     "permission_denied": {"path"},
     "read_failed": {"reason"},
@@ -288,6 +296,7 @@ USER_VISIBLE_CODES = {
     "package_schema_unsupported": set(),
     "figure_snapshot_unavailable": set(),
     "package_schema_too_new": {"schema"},
+    "package_requires_newer": set(),
     "scan_failed": {"reason"},
     "perf_report_rejected": {"reason"},
     "perf_report_write_failed": set(),
@@ -501,6 +510,11 @@ USER_VISIBLE_CODES = {
     "tables_labels_collide": set(),
     "data_figure_recipe_invalid": set(),
     "data_path_outside_project": set(),
+    # 项目关联外部数据文件夹（ADR 0178 修订 2026-12-10）
+    "data_link_invalid": set(),
+    "data_link_not_found": set(),
+    "data_link_overlaps_project": set(),
+    "data_link_unwritable": set(),
     "data_not_found": set(),
     "data_not_csv": set(),
     "data_too_large": set(),
@@ -539,6 +553,7 @@ USER_VISIBLE_CODES = {
     "box_violin_n_small": set(),
     "hist_density_n_small": set(),
     "fit_line_n_small": set(),
+    "band_n_small": set(),
     "bar_baseline_invalid": set(),
     "bar_needs_summary": set(),
     "line_duplicate_x_unconfirmed": set(),
@@ -604,10 +619,16 @@ USER_VISIBLE_CODES = {
     "revision_unreadable": set(),
     "registry_reload_failed": {"reason"},
     "project_closed": set(),
-    "non_finite_number": {"reason"},
-    "write_failed": {"reason"},
-    "replace_failed": {"reason"},
-    "dir_fsync_failed": {"reason"},
+    # `atomicio` 这一族：载荷只有 `error` + `code`，**不带 params**——文案里不许有占位符
+    # （反向断言见 `test_atomicio_family_texts_use_only_params_the_payload_carries`）
+    "non_finite_number": set(),
+    "write_failed": set(),
+    "replace_failed": set(),
+    "dir_fsync_failed": set(),
+    "disk_full": set(),
+    "folder_read_only": set(),
+    # B4：项目文件夹被改名 / 挪走后的写入一律 409（`ProjectFolderMissing`），不带 params
+    "project_folder_missing": set(),
     "write_back_disabled": set(),
     "write_back_warnings": set(),
     "write_back_future_props": set(),

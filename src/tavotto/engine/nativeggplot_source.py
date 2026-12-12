@@ -3,21 +3,32 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
 import shutil
 import signal
-import stat
 import subprocess
 import tempfile
+import threading
+import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import config, execspec, executionfact, nativeggplot, projectenv, runtime, scriptadjust
+from . import (
+    config,
+    execspec,
+    executionfact,
+    nativeggplot,
+    nativeggplot_runtime,
+    projectenv,
+    runtime,
+    scriptadjust,
+)
 from .colorscale import CMAPS, COLORBAR_EXTENSIONS, COLORBAR_ORIENTATIONS, PALETTE_CATALOG_PATH
 from .fixtools import cmdsandbox, trial, winappcontainer
 from .manifest_fields import (
@@ -58,6 +69,8 @@ _FACES = {
     ("bold", "italic"): "bold.italic",
 }
 
+LOG = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class AdjustedRSource:
@@ -83,6 +96,34 @@ class ReplayedRSource:
 
 class _SourceProgramFailed(scriptadjust.ScriptAdjustError):
     """The isolated interpreter exited unsuccessfully."""
+
+
+class _SharedRuntimeFailed(Exception):
+    """R could not be prepared or started from the shared copy."""
+
+    def __init__(self, reason: str, *, started: bool) -> None:
+        super().__init__(reason)
+        self.started = started
+
+
+#: Set when R could not run from the shared copy on this machine.
+_SHARED_RUNTIME_FAILED = threading.Event()
+
+
+class _Timings:
+    """Seconds spent in each stage, without paths or package names."""
+
+    def __init__(self) -> None:
+        self._last = time.monotonic()
+        self._stages: list[str] = []
+
+    def mark(self, stage: str) -> None:
+        now = time.monotonic()
+        self._stages.append(f"{stage}={now - self._last:.2f}s")
+        self._last = now
+
+    def __str__(self) -> str:
+        return " ".join(self._stages)
 
 
 class _RetryWithoutFontFamily(Exception):
@@ -2168,111 +2209,39 @@ def available() -> bool:
     return cmdsandbox.sandbox_kind(offline=True) is not None
 
 
-def _copy_windows_runtime_folder(source: Path, destination: Path) -> None:
-    def redirect(path):
-        info = path.lstat()
-        return stat.S_ISLNK(info.st_mode) or (
-            getattr(info, "st_file_attributes", 0)
-            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-        )
-
-    def reject_redirects(directory, entries):
-        for name in entries:
-            if redirect(Path(directory) / name):
-                raise winappcontainer.Unavailable(
-                    "The R runtime contains an external path redirect."
-                )
-        return ()
-
-    if redirect(source):
-        raise winappcontainer.Unavailable("The R runtime contains an external path redirect.")
-    shutil.copytree(source, destination, ignore=reject_redirects)
+def _uses_shared_runtime() -> bool:
+    return os.name == "nt" and not _SHARED_RUNTIME_FAILED.is_set()
 
 
-def _stage_windows_runtime(interpreter: str, scratch: Path, environment: dict[str, str]) -> Path:
-    launcher = Path(interpreter).resolve(strict=True)
-    bin_dir = launcher.parent
-    root = bin_dir.parent if bin_dir.name.lower() == "bin" else bin_dir.parent.parent
-    choices = (bin_dir / "Rterm.exe", root / "bin" / "x64" / "Rterm.exe")
-    terminal = next((path.resolve() for path in choices if path.is_file()), None)
-    if (
-        terminal is None
-        or not terminal.is_relative_to(root)
-        or not (terminal.parent / "R.dll").is_file()
-        or not (root / "library" / "base").is_dir()
-        or not (root / "etc").is_dir()
-    ):
-        raise winappcontainer.Unavailable("The selected R installation could not be staged.")
-
-    # Only the already selected R binary and base functions run here. No
-    # user source or startup profiles are loaded during library discovery.
-    discovery_env = {key: value for key, value in environment.items() if key.upper() != "R_TESTS"}
-    discovery_env.update(
-        R_DEFAULT_PACKAGES="NULL", R_SCRIPT_DEFAULT_PACKAGES="NULL", R_ENABLE_JIT="0"
-    )
-    listing = subprocess.run(  # noqa: S603 - the native session attested the selected interpreter
-        [
-            interpreter,
-            "--vanilla",
-            "--default-packages=NULL",
-            "-e",
-            "writeLines(enc2utf8(.libPaths()), useBytes = TRUE)",
-        ],
-        cwd=bin_dir,
-        env=discovery_env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=runtime.CREATE_NO_WINDOW,
-        timeout=30,
-        check=True,
-        encoding="utf-8",
-    )
-    staged = scratch / "r-runtime"
-    staged.mkdir()
-    for name in ("bin", "etc", "library", "modules", "share"):
-        folder = root / name
-        if folder.is_dir():
-            _copy_windows_runtime_folder(folder, staged / name)
-    libraries = []
-    paths = dict.fromkeys(
-        Path(row).resolve() for row in listing.stdout.splitlines() if Path(row).is_absolute()
-    )
-    for index, path in enumerate(paths):
-        if path == root / "library":
-            continue
-        packages = [package for package in path.iterdir() if (package / "DESCRIPTION").is_file()]
-        if not packages:
-            continue
-        destination = scratch / f"r-library-{index}"
-        destination.mkdir()
-        for package in packages:
-            if package.resolve() != package or getattr(package, "is_junction", lambda: False)():
-                raise winappcontainer.Unavailable(
-                    "The R library contains an external path redirect."
-                )
-            _copy_windows_runtime_folder(package, destination / package.name)
-        libraries.append(str(destination))
+def _windows_replay_environment(
+    copy: nativeggplot_runtime.Copy, scratch: Path, environment: dict[str, str]
+) -> None:
     home = scratch / "r-home"
     home.mkdir()
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
         environment[key] = str(home)
     for key in ("R_LIBS", "R_LIBS_SITE", "R_ENVIRON_USER", "R_PROFILE_USER", "R_TESTS"):
         environment.pop(key, None)
-    executable = staged / terminal.relative_to(root)
+    libraries = list(copy.libraries)
+    if copy.shared is not None:
+        # The shared packages are read-only. A script that installs a package
+        # gets its own empty library, which is deleted with the workspace.
+        writable = scratch / "r-library"
+        writable.mkdir()
+        libraries.insert(0, writable)
+        environment["TAVOTTO_R_RUNTIME_ROOT"] = str(copy.shared.parent)
     environment.update(
-        R_HOME=str(staged),
+        R_HOME=str(copy.home),
         R_USER=str(home),
-        R_LIBS_USER=os.pathsep.join(libraries),
+        R_LIBS_USER=os.pathsep.join(str(library) for library in libraries),
         TAVOTTO_R_REPLAY_ROOT=str(scratch.resolve(strict=True)),
         PATH=os.pathsep.join(
-            (str(executable.parent), str(Path(os.environ["SystemRoot"]) / "System32"))
+            (str(copy.executable.parent), str(Path(os.environ["SystemRoot"]) / "System32"))
         ),
     )
-    return executable
 
 
-def _stage_windows_fonts(paths: list[str], scratch: Path) -> list[str]:
+def _stage_windows_fonts(paths: list[str], scratch: Path, shared: bool) -> list[str]:
     from ..rendercore.userfonts import FONT_SUFFIXES, MAX_FONT_BYTES, system_font_dirs
 
     roots = tuple(path.absolute() for path in system_font_dirs())
@@ -2286,7 +2255,11 @@ def _stage_windows_fonts(paths: list[str], scratch: Path) -> list[str]:
         source = source.resolve(strict=True)
         if not any(source.is_relative_to(root) for root in roots) or not source.is_file():
             continue
-        if source.stat().st_size > MAX_FONT_BYTES:
+        info = source.stat()
+        if info.st_size > MAX_FONT_BYTES:
+            continue
+        if shared:
+            copied.append(nativeggplot_runtime.shared_font(source, info).as_posix())
             continue
         destination = scratch / "fonts" / str(len(copied)) / source.name
         destination.parent.mkdir(parents=True)
@@ -2314,36 +2287,34 @@ def replay(
         raise scriptadjust.ScriptAdjustError(
             "script_export_r_source_unavailable", "This plot has no named object in the R source."
         )
-    try:
-        return _replay(
-            spec,
-            target,
-            stem,
-            patches,
-            width,
-            hot=hot,
-            vectors=vectors,
-            fonts=fonts,
-            include_data_fingerprint=include_data_fingerprint,
-        )
-    except _RetryWithoutFontFamily as exc:
-        # The source's own PDF device can reject a name supported by Tavotto's
-        # devices. Keep the font edits in the document and replay from a fresh
-        # copy so the original program still runs and the pixel gate still applies.
+    arguments = (spec, target, stem, patches, width)
+    options = dict(
+        hot=hot,
+        vectors=vectors,
+        fonts=fonts,
+        include_data_fingerprint=include_data_fingerprint,
+    )
+    share = _uses_shared_runtime()
+    original = None
+    while True:
+        try:
+            return _replay(*arguments, **options, original_for_retry=original, share=share)
+        except _SharedRuntimeFailed as exc:
+            # The user still gets the edit, only more slowly. If R itself could
+            # not run from the copy, later replays do not try that again.
+            LOG.warning("ggplot 重放改用整份复制: %s", exc)
+            if exc.started:
+                _SHARED_RUNTIME_FAILED.set()
+            share = False
+        except _RetryWithoutFontFamily as exc:
+            # The source's own PDF device can reject a name supported by Tavotto's
+            # devices. Keep the font edits in the document and replay from a fresh
+            # copy so the original program still runs and the pixel gate still applies.
+            if original is not None:
+                raise
+            original = exc.original
         if check_cancelled is not None:
             check_cancelled()
-        return _replay(
-            spec,
-            target,
-            stem,
-            patches,
-            width,
-            hot=hot,
-            vectors=vectors,
-            fonts=fonts,
-            include_data_fingerprint=include_data_fingerprint,
-            original_for_retry=exc.original,
-        )
 
 
 def _replay(
@@ -2358,6 +2329,7 @@ def _replay(
     fonts: list[str] | None,
     include_data_fingerprint: bool,
     original_for_retry: bytes | None = None,
+    share: bool = False,
 ) -> ReplayedRSource:
     windows = os.name == "nt"
     sandbox = None if windows else cmdsandbox.sandbox_kind(offline=True)
@@ -2389,6 +2361,8 @@ def _replay(
         tempfile.TemporaryDirectory(prefix="replay-", dir=pending) as temp,
         ExitStack() as resources,
     ):
+        timings = _Timings()
+        runtime_copy = None
         scratch = Path(temp)
         copy = scratch / "project"
         _, complete = trial._copy_project(project, script, copy)  # noqa: SLF001 - shared trial copy
@@ -2402,6 +2376,7 @@ def _replay(
             raise scriptadjust.ScriptAdjustError(
                 "script_export_script_changed", "The R source changed before replay."
             )
+        timings.mark("project")
         request = scratch / "request.json"
         result = scratch / "result.json"
         png = scratch / "candidate.png"
@@ -2425,24 +2400,38 @@ def _replay(
             if not any(char.isspace() for char in absolute_temp):
                 environment["TMPDIR"] = absolute_temp
             try:
-                executable = _stage_windows_runtime(spec.interpreter, scratch, environment)
                 bundle = scratch / "tavotto-native"
                 shutil.copytree(bridge.parent, bundle)
                 bridge, driver, adapter = (bundle / path.name for path in (bridge, driver, adapter))
                 palettes = Path(shutil.copyfile(palettes, bundle / palettes.name))
-                profile = scratch / "r-runtime" / "library" / "base" / "R" / "Rprofile"
                 compatibility = (bundle / "ggplot_windows_profile.R").read_bytes()
-                profile.write_bytes(compatibility + b"\n" + profile.read_bytes())
+                installation = nativeggplot_runtime.discover(spec.interpreter, environment)
+                if share:
+                    runtime_copy = resources.enter_context(
+                        nativeggplot_runtime.shared(installation, compatibility)
+                    )
+                else:
+                    runtime_copy = nativeggplot_runtime.private(
+                        installation, scratch, compatibility
+                    )
+                timings.mark("runtime")
+                _windows_replay_environment(runtime_copy, scratch, environment)
                 if fonts is not None:
-                    staged_fonts = _stage_windows_fonts(fonts, scratch)
-                execute = resources.enter_context(winappcontainer.offline(scratch, environment))
+                    staged_fonts = _stage_windows_fonts(fonts, scratch, share)
+                timings.mark("fonts")
+                execute = resources.enter_context(
+                    winappcontainer.offline(scratch, environment, runtime_copy.shared)
+                )
+                timings.mark("isolate")
             except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+                if share:
+                    raise _SharedRuntimeFailed(type(exc).__name__, started=False) from exc
                 raise scriptadjust.ScriptAdjustError(
                     "script_export_r_source_unavailable",
                     "Could not prepare isolated R replay on Windows.",
                 ) from exc
             command = [
-                str(executable),
+                str(runtime_copy.executable),
                 "--vanilla",
                 "--slave",
                 f"--file={driver}",
@@ -2474,8 +2463,20 @@ def _replay(
             "adapter": adapter.as_posix(),
             "bridge": bridge.as_posix(),
         }
-        request.write_text(json.dumps({**common, "operation": "anchor"}), encoding="utf-8")
-        run_stage()
+        loaded = scratch / "loaded"
+        request.write_text(
+            json.dumps({**common, "operation": "anchor", "loaded": loaded.as_posix()}),
+            encoding="utf-8",
+        )
+        try:
+            run_stage()
+        except scriptadjust.ScriptAdjustError as exc:
+            # The driver marks the point where R and Tavotto's packages have
+            # loaded. A later failure belongs to the script, not to the copy.
+            if share and not loaded.exists():
+                raise _SharedRuntimeFailed(exc.code, started=True) from exc
+            raise
+        timings.mark("anchor")
         anchor = json.loads(result.read_text(encoding="utf-8"))
         adjusted = build(
             original,
@@ -2516,6 +2517,18 @@ def _replay(
             ):
                 raise _RetryWithoutFontFamily(original) from exc
             raise
+        timings.mark("replay")
+        LOG.info(
+            "ggplot 重放耗时 %s（R 副本：%s）",
+            timings,
+            "不需要"
+            if runtime_copy is None
+            else "整份复制"
+            if runtime_copy.shared is None
+            else "复用"
+            if runtime_copy.reused
+            else "新建",
+        )
         manifest = json.loads(result.read_text(encoding="utf-8"))
         data_fingerprint = manifest.pop("data_fingerprint", None)
         target.annotate_manifest(manifest)

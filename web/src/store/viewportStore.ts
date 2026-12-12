@@ -174,7 +174,12 @@ function zoomCenteredTo(set: Setter, get: Getter, next: number) {
 function animateTo(set: Setter, get: Getter, target: ViewTarget) {
   stopAnim()
   const s = get()
-  if (s.zoom === target.zoom && s.panX === target.panX && s.panY === target.panY) return
+  if (s.zoom === target.zoom && s.panX === target.panX && s.panY === target.panY) {
+    // 已经在落点上：不用补间，但上一段被掐断的补间留下的读数（终点 = 它的目标）要跟着落点回来，
+    // 否则读数停在被掐断那段的终点上（同一次点击里连着两次取景：先单图取景、立刻又改成排版取景）
+    if (s.readoutZoom !== target.zoom) set({ readoutZoom: target.zoom, readoutRolls: false })
+    return
+  }
   const from = { zoom: s.zoom, panX: s.panX, panY: s.panY }
   animTarget = target
   set({ readoutZoom: target.zoom, readoutRolls: true, tweening: true })

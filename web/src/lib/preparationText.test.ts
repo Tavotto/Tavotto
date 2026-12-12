@@ -89,7 +89,8 @@ describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都�
   const failed = (remedy?: unknown, over: Record<string, unknown> = {}) =>
     ({
       phase: 'action_required',
-      outcome: { kind: 'failed', code: 'script_error' },
+      // 通用失败码（不是 script_error）：脚本自己报错的出错卡有自己的一组按钮（见下面「脚本出错卡」），这里钉的是其余通用失败卡的原行为
+      outcome: { kind: 'failed', code: 'worker_error' },
       target: { kind: 'script', script: 'a.py' },
       checks: [],
       requirements: [],
@@ -319,7 +320,8 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
   const base = (over: Record<string, unknown> = {}) =>
     ({
       phase: 'action_required',
-      outcome: { kind: 'failed', code: 'script_error' },
+      // 通用失败码（不是 script_error）：脚本自己报错的出错卡有自己的一组按钮（见下面「脚本出错卡」），这里钉的是其余通用失败卡的原行为
+      outcome: { kind: 'failed', code: 'worker_error' },
       target: { kind: 'script', script: 'a.py' },
       checks: [],
       requirements: [],
@@ -679,5 +681,171 @@ describe('只定义了画图函数的库模块（TVD-Y5JF）：指向调用它�
       expect(s).not.toMatch(/[。.]$/)
       expect(s).not.toMatch(/library|import|__main__/)
     }
+  })
+})
+
+describe('脚本出错卡（UX 3.1）：script_error 的通用失败卡按 remedy 重排按钮，只翻译 remedy', () => {
+  const action = (kind: string) => ({ id: `a-${kind}`, kind, config_revision: 1, impact: {} })
+  const scriptError = (remedy: unknown, params?: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+    ({
+      phase: 'action_required',
+      outcome: { kind: 'failed', code: 'script_error' },
+      target: { kind: 'script', script: 'scripts/fig8_broken.py' },
+      checks: [],
+      requirements: [],
+      actions: [action('run_when_ready'), action('recheck')],
+      provider: { plan_id: 'p', attempt_id: 'att-1', attempts: 1, dependency: null },
+      result: { status: 'failed', error: { code: 'script_error', message: 'NameError', ...(params ? { params } : {}) } },
+      remedy,
+      ...over,
+    }) as unknown as PreparationReport
+  const view = (r: PreparationReport, c: Partial<PrepContext> = {}) =>
+    prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
+  const retry = { kind: 'action', action: 'run_when_ready', label: 'rerun' }
+  const copy = { kind: 'copy_fix' }
+  const handOff = { kind: 'ai_fix', label: 'handOff' }
+  const connect = { kind: 'ai_fix', label: 'connect' }
+  const slots = (v: ReturnType<typeof view>) => [v.primary, v.secondary, v.third]
+
+  it('ai_fix：主按钮「交给 AI 修复」，次按钮「复制修复说明」，没有第三项', () => {
+    const v = view(scriptError({ kind: 'ai_fix' }))
+    expect(v.state).toBe('failed')
+    expect(slots(v)).toEqual([handOff, copy, null])
+    expect(v.aiFix).toBe(false)
+    expect(v.ghost).toBeNull()
+    expect(v.remedy?.kind).toBe('ai_fix')
+  })
+
+  it('connect_ai：主按钮「复制修复说明」，次按钮「连接 AI…」，第三项「重新运行」（不再是「发给我们看看」）', () => {
+    for (const canSendReport of [true, false]) {
+      const v = view(scriptError({ kind: 'connect_ai' }), { canSendReport })
+      expect(slots(v)).toEqual([copy, connect, retry])
+      expect(v.remedy?.kind).toBe('connect_ai')
+    }
+  })
+
+  it('revert_ai_edit：主按钮仍是「回滚 AI 的修改」，次按钮「交给 AI 修复」，第三项「复制修复说明」；原因句是 AI 改过之后', () => {
+    const v = view(scriptError({ kind: 'revert_ai_edit', session: 'ai-s1' }))
+    expect(slots(v)).toEqual([{ kind: 'revert_ai_edit', session: 'ai-s1' }, handOff, copy])
+    expect(v.scriptError?.reason).toEqual({ ns: 'workspace', key: 'prep.line.aiEditBroke', values: {} })
+  })
+
+  it('feedback：AI 入口照旧在（ADR 0148）——未连 AI 同 connect_ai，已连 AI 同 ai_fix；发送入口留在技术详情；data-prep-state 仍是 feedback', () => {
+    const off = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: false })
+    expect(off.state).toBe('feedback')
+    expect(slots(off)).toEqual([copy, connect, retry])
+    const on = view(scriptError({ kind: 'feedback', tried: ['switch_native'] }), { aiConnected: true })
+    expect(on.state).toBe('feedback')
+    expect(slots(on)).toEqual([handOff, copy, retry])
+  })
+
+  it('复制之后：主位是「复制修复说明」的两种换成「重新运行」，原次按钮退到第三项；ai_fix / revert_ai_edit 的主按钮不动', () => {
+    expect(slots(view(scriptError({ kind: 'connect_ai' }), { fixCopied: true }))).toEqual([retry, null, connect])
+    expect(slots(view(scriptError({ kind: 'feedback', tried: [] }), { fixCopied: true }))).toEqual([retry, null, connect])
+    expect(slots(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }))).toEqual([handOff, copy, null])
+    expect(view(scriptError({ kind: 'ai_fix' }), { fixCopied: true }).scriptError?.copied).toBe(true)
+    // 没有「重新运行」可认领时不把主位换空：复制按钮留着（就地显示「已复制」）
+    const noRun = scriptError({ kind: 'connect_ai' }, undefined, { actions: [] })
+    expect(slots(view(noRun, { fixCopied: true }))).toEqual([copy, connect, null])
+  })
+
+  it('原因句按异常类型 + 行号查表；缺行号用无行号变体，不会出现「第 null 行」；未知类型 / 无字段用通用句', () => {
+    const reason = (params?: Record<string, unknown>) => view(scriptError({ kind: 'ai_fix' }, params)).scriptError!.reason
+    expect(reason({ exception: 'NameError', line: '6' })).toEqual({ ns: 'errors', key: 'scriptError.nameError', values: { line: 6 } })
+    expect(reason({ exception: 'IndentationError', line: '3' }).key).toBe('scriptError.syntaxError')
+    expect(reason({ exception: 'KeyError', line: '3' }).key).toBe('scriptError.itemError')
+    expect(reason({ exception: 'NameError' })).toEqual({ ns: 'errors', key: 'scriptError.nameError_noLine', values: {} })
+    expect(reason({ exception: 'NameError', line: 'null' }).key).toBe('scriptError.nameError_noLine')
+    expect(reason({ exception: 'MyOwnError', line: '9' })).toEqual({ ns: 'errors', key: 'scriptError.other', values: {} })
+    expect(reason(undefined)).toEqual({ ns: 'errors', key: 'scriptError.other', values: {} })
+    expect(t('scriptError.nameError', { ns: 'errors', line: 6 })).toBe('脚本第 6 行引用了尚未定义的名称。')
+    expect(t('scriptError.nameError_noLine', { ns: 'errors' })).not.toMatch(/null|undefined|\{\{/)
+  })
+
+  it('范围：只有 script_error；其余失败码与其余 remedy 的卡片行为不变，教程层不动', () => {
+    const other = scriptError({ kind: 'ai_fix' }, undefined, { outcome: { kind: 'failed', code: 'worker_error' }, result: { status: 'failed', error: { code: 'worker_error' } } })
+    expect(view(other).scriptError).toBeNull()
+    expect(view(other).primary).toEqual({ kind: 'ai_fix' })
+    for (const remedy of [
+      { kind: 'install_packages', packages: ['x'] },
+      { kind: 'change_python', from: '3.9', to: null, env: null },
+      { kind: 'switch_native' },
+    ]) {
+      expect(view(scriptError(remedy)).scriptError, JSON.stringify(remedy)).toBeNull()
+    }
+    expect(view(scriptError({ kind: 'ai_fix' }), { tutorial: true }).scriptError).toBeNull()
+    // 没有 remedy（老后端）：保持原来的通用失败卡
+    expect(view(scriptError(undefined)).scriptError).toBeNull()
+  })
+
+  it('golden 里每种后端产出的 remedy 前端都能画出一张脚本出错卡（不抛；闭集外的 remedy 不套新排布）', () => {
+    for (const vec of golden.vectors as { name: string; remedy: Remedy | null }[]) {
+      const v = view(scriptError(vec.remedy))
+      expect(v.remedy?.kind ?? null, vec.name).toBe(vec.remedy?.kind ?? null)
+      if (v.scriptError) expect(['ai_fix', 'connect_ai', 'revert_ai_edit', 'feedback'], vec.name).toContain(vec.remedy?.kind)
+    }
+  })
+})
+
+describe('缺少组件卡（UX 4）：一张卡点名装什么、主按钮「安装并运行」、安装中一行进度', () => {
+  const action = (kind: string, impact: Record<string, unknown> = {}) => ({ id: `a-${kind}`, kind, config_revision: 1, impact })
+  const deps = (installs: string[] | undefined, over: Record<string, unknown> = {}) =>
+    ({
+      phase: 'awaiting_confirmation',
+      outcome: { kind: 'pending' },
+      target: { kind: 'script', script: 'scripts/fig6_umap.py' },
+      checks: [],
+      requirements: [{ id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: {} }],
+      actions: [action('prepare_dependencies', installs ? { installs } : {}), action('run_when_ready'), action('recheck')],
+      ...over,
+    }) as unknown as PreparationReport
+  const view = (r: PreparationReport, c: Partial<PrepContext> = {}) =>
+    prepView({ ...lost, connection: 'ok', report: r } as PrepEntry, { ...ctx, ...c })
+  const title = (v: ReturnType<typeof view>) => t(`prep.line.${v.sentence.key}`, { ns: 'workspace', ...v.sentence.values })
+
+  it('一个包：「{脚本} 需要安装 {包}」，脚本名去掉目录与扩展名、包名去掉版本限定', () => {
+    const v = view(deps(['umap-learn>=0.5']))
+    expect(v.state).toBe('deps')
+    expect(title(v)).toBe('fig6_umap 需要安装 umap-learn')
+    expect(v.primary).toEqual({ kind: 'action', action: 'run_when_ready', label: 'installRun' })
+    expect(v.ghost).toBe('later')
+  })
+
+  it('多个包：「{脚本} 需要安装 {第一个} 等 {N} 个组件」', () => {
+    expect(title(view(deps(['umap-learn', 'pynndescent', 'numba'])))).toBe('fig6_umap 需要安装 umap-learn 等 3 个组件')
+  })
+
+  it('影响摘要里没有包名（只装运行组件 / 老后端）：退回不带包名的一句，不编造', () => {
+    const v = view(deps(undefined))
+    expect(v.sentence.key).toBe('install')
+    expect(title(v)).toBe('需要先安装所需组件')
+  })
+
+  it('英文界面的标题与按钮', () => {
+    expect(t('prep.line.installOne', { ns: 'workspace', lng: 'en-US', name: 'fig6_umap', package: 'umap-learn' })).toBe('fig6_umap needs umap-learn to be installed')
+    expect(t('prep.btn.installRun', { ns: 'workspace', lng: 'en-US' })).toBe('Install and run')
+  })
+
+  it('安装中：「正在安装 {包}…」+ 取消；包名取自依赖授权载荷里的影响摘要（动作只剩取消）', () => {
+    const r = {
+      phase: 'preparing_environment',
+      outcome: { kind: 'running' },
+      target: { kind: 'script', script: 'fig6_umap.py' },
+      checks: [],
+      requirements: [
+        { id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: { impact: { installs: ['umap-learn'] } } },
+      ],
+      actions: [action('cancel')],
+    } as unknown as PreparationReport
+    const v = view(r)
+    expect(v.state).toBe('preparing')
+    expect(v.slot).toBe('installing')
+    expect(v.ghost).toBe('cancel')
+    expect(v.primary).toBeNull() // 只留「取消」，不摆「放到后台」
+    expect(title(v)).toBe('正在安装 umap-learn…')
+    // 没有包名（换版本 / 没有授权载荷）：仍是原来的「正在安装…」+ 停止
+    const bare = view({ ...r, requirements: [] } as PreparationReport)
+    expect(bare.slot).toBe('progress')
+    expect(bare.ghost).toBe('stop')
   })
 })

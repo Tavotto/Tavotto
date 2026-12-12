@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { t } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { agentCaps, capsOf } from '@/components/settings/testCaps'
+import { agentCaps, capsOf, connectCapsOf, connection } from '@/components/settings/testCaps'
 import { useAiStore } from '@/store/aiStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useChangePlanStore } from '@/store/changePlanStore'
@@ -142,5 +142,35 @@ describe('目标是整张画布', () => {
     expect(host.querySelectorAll('[data-change-plan-batch-group]')).toHaveLength(1)
     const bubbles = Array.from(host.querySelectorAll('[data-change-plan-user]')).map((b) => b.textContent)
     expect(bubbles).toEqual(['统一字号和线宽'])
+  })
+})
+
+describe('整张画布也能选 AI 与模型', () => {
+  const twoConnections = () =>
+    connectCapsOf([
+      connection('deepseek', { label: 'DeepSeek', models: ['ds-a', 'ds-b'], default_model: 'ds-a' }),
+      connection('kimi', { label: 'Kimi', models: ['km-a', 'km-b'], default_model: 'km-a' }),
+    ], { change_plan_enabled: true })
+
+  it('画布回合的输入框里有模型胶囊；弹层里只有「AI 与模型」，没有作用范围', async () => {
+    useAiStore.setState({ caps: twoConnections(), connection: 'deepseek' } as never)
+    await mount([fig('a'), fig('b')], [])
+    const pill = q<HTMLButtonElement>('[data-ai-pill="model"]')!
+    expect(pill).toBeTruthy()
+    await act(async () => pill.click())
+    expect(document.querySelector('[data-ai-agent-model="select"]')).toBeTruthy()
+    expect(document.body.textContent).not.toContain(ai('panel.scopeTitle'))
+  })
+
+  it('选了别的连接与型号，发出去的画布级请求带的就是它', async () => {
+    useAiStore.setState({ caps: twoConnections(), connection: 'deepseek' } as never)
+    await mount([fig('a'), fig('b')], [])
+    await act(async () => q<HTMLButtonElement>('[data-ai-pill="model"]')!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-ai-connection="kimi"]')!.click())
+    await act(async () => document.querySelector<HTMLInputElement>('[data-ai-model-item="km-b"] input')!.click())
+    await type('排成一个故事')
+    await act(async () => q<HTMLButtonElement>('[data-ai-send]')!.click())
+    await vi.waitFor(() => expect(createLayoutArrangePlan).toHaveBeenCalledOnce())
+    expect(createLayoutArrangePlan.mock.calls[0][0]).toMatchObject({ connection: 'kimi', model: 'km-b' })
   })
 })

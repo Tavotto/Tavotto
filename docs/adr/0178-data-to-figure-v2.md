@@ -237,15 +237,15 @@ id 是服务端登记的不透明串）、`POST /api/ai/data-figure/commit`（`{
 
 用户定死的：不要勾选框；每份数据只取一种画法；一次出多张图后都进素材库的卡片、**不自动打开任何一张、不自动拼排版**；画完不提示少画行；点「数据」只开抽屉。
 
-* **选法**（`DataList` 的 `multi`）：⌘ / Ctrl + 点加进 / 移出，Shift + 点选一段（按当前可见的表行顺序，起点是最近点的那一行），⌘ / Ctrl + 空格切换，Esc 清掉。只有状态是 `table` 的行（含 xlsx 的工作表行）能进多选，别的行 ⌘ / Shift 点没有反应。**入口「多选」**（`dataFigureV2.batch.pick`）：「数据」抽屉标题行右侧、图钉按钮左边（`DrawerHeaderActions` 槽），是与图钉同高（28px）的次按钮（`secondary` / `sm`，标题行里别处的文字按钮同一套），至少有 2 份状态为 `table` 的表时才出现；点它进入**多选态**（`dataBatchStore.pickMode`），按钮文字换成「取消」（点它退出并清掉选择，Esc 同；整批进行中禁用，出口是「停止」）。多选态下**普通单击 / Enter / 空格 = 加选 / 取消、不开临时标签**（读不了的行照旧单击看说明、不动选择；整批进行中点行 = 开它的临时标签看候选，不再改选择；没画成的行单击 = 开它的临时标签，见下）；⌘ / Ctrl 点、Shift 点选中第一份时自动进入多选态——手势和按钮是同一个状态。多选态下单份流程选中的那一行不再亮（只有「已选」这一种高亮）。`aria-multiselectable` + `aria-selected`。
+* **选法**（`DataList` 的 `multi`；2026-12-11 改，1.0 beta 实测反馈）：⌘ / Ctrl + 点加进 / 移出，Shift + 点选一段（按当前可见的可选行顺序），⌘ / Ctrl + 空格切换，Esc 清掉——**任何时候都能用，不需要先按「多选」，手势也不再自动进入多选态**（手势选完后普通单击 = 清掉选择、照常开那一行）。**能选的行 = 点开能出图的行**：状态是 `table`，或「没认准」（`unsure`，点开照样出备选图；含 xlsx 的工作表行），读不了 / 没读的行 ⌘ / Shift 点没有反应。**Shift 的起点**（`dataBatchStore.anchor`）= 最近一次普通单击 / ⌘ 点的那一行，Shift 点不挪它、画完一批也不清（旧版画完整批会把它清成 null，下一次 Shift 点退化成只选一份）；起点不在可见行里（清单重读、文件夹收起）时依次退到此刻开着的那一行（`dataFigureStore.selected`）、选择里最后加的一份，都没有才当加选（它成为起点，下一次 Shift 点就是一段）。清单整块 `select-none`（Shift + 点不再拉出一片文字选区）。**入口「多选」**（`dataFigureV2.batch.pick`）留给不用快捷键的人：「数据」抽屉标题行右侧、图钉按钮左边（`DrawerHeaderActions` 槽），与图钉同高（28px）的次按钮（`secondary` / `sm`），至少有 2 份能点开出图的表时才出现；点它进入**多选态**（`dataBatchStore.pickMode`），文字换成「取消」（点它退出并清掉选择，Esc 同；整批进行中仍可用）。多选态下**普通单击 / Enter / 空格 = 加选 / 取消、不开临时标签**（读不了 / 没画成的行照旧单击看说明、不动选择）。**整批进行中也能继续选**（2026-12-12，beta 反馈「Shift 有时选不上」）：这一批自己的行（等着 / 在画 / 已画）不响应加选 / 取消（点它 = 开它的临时标签）、也不被 Shift 一段圈进去；别的行 ⌘ / Shift / 多选态单击照常加选并立刻亮成已选，`run()` 用开始时的快照、新点的行等这一批画完；进行中 Esc / 清空只清新点的；画完后新点的行仍选着、不切素材抽屉、浮层回到「已选 N 个」。**一批有没画成之后重新点选 = 新的一次选择**：加选 / Shift 一段会丢掉没画成的「失败」标记与 `stop`（没画成的行仍选着、回到已选卡片，一起再画），被重新点的「已完成」行同样撤掉标记，相位回到「已选」；单击没画成的行仍不清选择（「重试」要用），但它同样成为 Shift 起点。多选态或手势选了几份时，单份流程选中的那一行不再亮（只有「已选」这一种高亮）。`aria-multiselectable` + `aria-selected`。
 * **文件行**（不要勾选框、不要「＋」、不要带底色的状态块、不要左侧彩色竖线、不新增颜色字面量；行高永远是 `h-7`）：行尾灰字行数任何时候都在（多选态也在）；**已选行 = 白底浮起的卡片**（`bg-surface` + `inset-ring inset-ring-border`，圆角沿用行的 `rounded-md`，字重 medium、不是 `bg-selected` + 粗体——与「素材」抽屉里激活项「surface 底 + 细描边」同一种语言；`shadow-card` 只许 `ui/Card` 写，所以这里用细描边），行尾行数换成对勾；相邻已选行之间仍是原来的行间距（列表 `gap-0.5`），不糊成一块。开画之后行尾：排队的是灰字「排队中」、正在画的是小转圈（这两种仍是已选卡片）、画完的是「已完成」（回到普通行）；**没画成的行是普通行**（不是选中卡片），行尾「失败」用 `text-ink-2`（比灰字 ink-3 深一档）+ 描边款 `OctagonAlert`（16px，与灰字同一档重量，不用实心图标、红字红底），原因句放 title；**单击没画成的行 = 打开它的临时标签**（单份流程自己会说清楚为什么画不了、让用户点对的那一行），这是它的出路。**纯平铺**（清单里没有文件夹 / 工作簿）时文件行不留树形箭头的空占位（`paddingLeft` 4px，图标左沿 = 标题文字左沿 12px）；有文件夹 / 工作簿时保持原样。文件名继续中间省略。
-* **动作区**（`DataBatchActions`，取代旧的底部浮条与清单底部留白）：多选态下在标题行正下方、清单上方出现一块**固定高度**（`h-[4.75rem]`）的区域，透明底、底部一条细分割线，左 12px / 右 6px 与标题文字、图钉右沿对齐；进入 / 退出多选态时整块走 `ui/Field` 的 `Reveal`（高度过渡 token，减少动态效果时全局兜底直接切），清单整体下移 / 上移一次，之后从「已选 0 份」到进行中、没画成、画完高度全程不变，点选过程中清单不跳。两行：一句灰字状态（`未选择` / `已选 N 个` / `作图中 d/t` / `已完成 N 张，M 张失败`）+ 两个等宽并排的按钮。≥ 2 份才可用：主「分别作图」、次「合并作图」（少于 2 份都禁用）；进行中换成一个次按钮「停止」（`stopRequested`：画完当前这一份就停，后面的不画、仍留在选择里，已画的留着；点在最后一份上 = 它画完就是全部画成）；有没画成的换成主「查看素材」（切到素材抽屉；一张都没画成时禁用）+ 次「重试」（`run('failed')`：只重做没画成的；停下留下的没轮到的不跟着画）；写不进文件夹整批停下时主按钮是「换个文件夹」、「重试」= 接着画整个选择（`run('all')`，含没轮到的）。
+* **多选浮层**（`DataBatchMenu`，2026-12-11 取代标题行下的动作区；抽屉顶部不再占高度）：选中 ≥ 2 份时，在**最后点的那一行**旁自动弹出一块非模态小列表（贴着抽屉右沿外侧 8px、与那一行同高，`fixed` 挂在 body 上浮在工作区上；右边放不下（窄窗口）才退回清单里 `absolute` 贴着那一行；不推挤布局、不抢焦点，外观复用菜单的 token：`bg-surface` + `shadow-pop` + `MenuButton` 的行）。用户可以接着 Shift / ⌘ 加选，浮层跟着更新数量与位置；行滚出视口时夹在清单的可见区里（贴着上 / 下边），下方放不下或行在可见区下半时翻到行的上方，**不进底部淡出带**（不压 AI 小图标）。四种内容：① ≥ 2 份：灰字「已选 N 个」+「分别作图」（`run('all')`，点后换成②，不自动关）+「合并作图」（`merge()`，点后收起并清掉选择；超过 `MAX_MERGE_TABLES` 置灰、`title` 用后端 `tables_limit_exceeded` 那一句，「分别作图」不受限）；② 进行中：灰字「作图中 d/t」+「停止」（`stopRequested`：画完当前这一份就停，后面的不画、仍留在选择里，已画的留着；点在最后一份上 = 它画完就是全部画成），不自动关；③ 有没画成的：灰字「已完成 N 张，M 张失败」+「查看素材」（切到素材抽屉；一张都没画成时置灰）+「重试」（`run('failed')`：只重做没画成的；停下留下的没轮到的不跟着画），写不进文件夹整批停下时主项是「换个文件夹」、「重试」= 接着画整个选择（`run('all')`，含没轮到的）；④ 其余不出现。`role="menu"` + `role="menuitem"`，`aria-labelledby` 指向灰字那一行；浮层在 Tab 顺序里紧跟清单，方向键 / Home / End 在项之间移动，Esc（浮层里或清单里）= 清掉选择并把焦点还给那一行（进行中只清新点的：这一批的出口是「停止」）；普通单击别的行 = 清掉选择并照常开那一行；「没画成」的行单击只开它的临时标签看说明、不清选择（「重试」还要用）。**清单底部淡出**（`DataList` 的 `floatInset: 'icon' | 'pill'`）：清单靠底一带用 CSS `mask-image` 渐变隐去（只看 alpha，浅色 / 深色都成立）——左下角 AI 小图标时最底 48px 完全透明、往上 28px 渐变回不透明，连接胶囊时 56px + 28px；底部内边距 = 淡出带高度（80 / 88px），`scroll-padding-bottom` 同值（方向键聚焦的行不落进淡出带），滚到底最后一行整行在带上方；没有图标 / 胶囊时不加淡出带（内边距 12px）。
 * **一份的做法**：`propose`（`render: "lazy"`，不带 `answers`；用户在单份流程里改过的表头行带 `header_rows`）→ 取第一张候选（**合同：推荐永远在第一项**，`ai_data_propose.item_to_dict(…, k == 0)`；它提交时渲染 / 核对不过回 404 `propose_candidate_unknown`，就依次试后面的）→ `commit` → `discard` 会话（后端同时至多 `MAX_SESSIONS = 6`）→ 刷新项目（`refreshProjectNow`，新脚本进素材清单，**不打开**）。随后只运行这份新脚本（`scriptRunStore.run`，与素材卡上的 ▷ 同一条路径，不打开、不放进画布），好让卡片有预览；运行也排进同一条串行队列，运行失败不算没画出来（脚本已在，卡片自己显示它的状态）。不取缩略图。逐份**顺序**做，不并发：后端每次提交重算可用文件名，并发会抢同一个名字；单份出图与批量共用一把串行锁（`lib/dataCommitQueue.ts`，一条 promise 队列），任何时刻只有一个提交在飞。批量进行中用户仍可点别的文件看候选、切画布标签。
 * **排队的回调与不确定的提交**：共用串行队列里的每个回调（批量的 propose / commit / 只运行，单份流程的 commit）轮到时先核发起那一刻的项目与代际（`captureProjectEpoch` / `owner` 快照在**排队之前**取），对不上就什么都不发——`runScript` 取的是此刻的项目，A 的相对路径不能在 B 里被运行。批量某份的 commit 结果不确定（断网 / 网关，后端可能已写出脚本）时不试下一张候选，**只留这一份的请求号**（连同重发要带的会话 / 备选 id 两个字符串，按 `tableKey` 存，换项目清掉），会话照常放弃——后端同时至多留 `MAX_SESSIONS = 6` 个候选会话，批量不为不确定的行占会话、不挤掉用户开着的临时标签。「重试」用同一个请求号重发 commit：后端 `/api/ai/data-figure/commit` 先按请求号去重、后取会话，首次提交已落盘而响应丢了时，会话不在也回原结果（只回既有任务的结局）；首次请求根本没到后端时没有记录，重发回 404 `propose_session_expired`（什么都没写过），就重新出候选、换新请求号；其余明确拒绝（`isDefiniteRunFailure`）同样作废请求号重新出。
 * **同一请求号重发时原任务还在处理中**：后端去重分支回当前快照（200、`task.deduped === true`、`task.final === false`、`outcome === null`、没有 `script`）——既不算失败也不算画成：请求号保留，`lib/dataCommitPoll` 按有界间隔（1.5 s，最长 60 s，写在 `commitPollConfig` 一处）重问同一个请求号直到 `final`；超时仍未完成 = 这一份 / 这次标失败但请求号仍在，下次重试继续问同一个，不换号重画。批量与单份流程（`dataFigureStore.commit`）共用；换项目 / `clear()` 后停止重问。
 * **状态**：批量有自己的一组（选了哪几份、每份的进行态、整批进度），不借单份流程的 `commitRid` / `drawingId` / `fresh`；每份的状态按 `tableKey` 存（清单重读时行对象会换，状态不能丢）；文件名不进 `data-*`。
-* **终态**：全部画成（选择清空且没有没画成的）→ 清多选、退出多选态、左栏切到素材抽屉，不弹任何通知（「分别作图」全部成功的行为不变）；部分 / 全部没画成 → 留在数据抽屉，画成的「已完成」、没成的「失败」（原因句放 title：`nothing` 用 `dataFigureV2.reason.*`，数据与图对不上用 `result.mismatch`，后端给的错误用 `backendErrorMsg`）并保持选中；表没有可画的（`nothing` / 全是文字 / 表头没认准）算没画成；项目文件夹写不进（`figures_dir_unusable` / `common_module_conflict` / 项目只读）立刻停整批；中途切项目 / 关项目（`captureProjectEpoch` + store `epoch`）静默中止，已写出的就是普通脚本；脚本已落盘但数据与图对不上算没画成（脚本留着，Tavotto 不替用户删文件），核对没完成 / 没法逐项核对算画成、不弹提示；会话过期 / 数据变了静默重新出一次。新一轮开始（没有没画成的在等重试）时，上一批留下的「已完成」标记作废，免得「已完成 N 张」把它们算进来；取消选一份没画成的 = 撤掉它的「失败」。
-* **合画一张**（把选中的几份画进同一张图，每份文件是一组）：点「合并作图」→ 退出多选态 → 像点单个文件一样开临时标签（标签名 / 右栏标题 `dataFigureV2.batch.groupTitle`：「N 个文件」），里面是候选画法网格，点一张 = 和单份一样生成脚本并在画布打开（不出「换个画法」胶囊：它只认单份）。`dataFigureStore` 加可选的 `group: TableRef[] | null`（`selected` 是其中第一份，数据条 / 概览认它；`select` / `closeDraft` / `clear` 复位，`select` 的「同一份已开着」捷径对组无效），`propose` 发请求时有 `group` 就发 `tables: [{path, sheet?}]`（≥ 2 份，其余字段同单份，`render: "lazy"`），不发 `table`；合画不做第一份的「全是文字 / 要点表头行」判断，交给后端。后端合同（`feat/d2f-merge-tables`）：成功响应与单份同形，分组角色默认是后端合成的那一列；几份表列名不一致回 400 `tables_columns_differ`，份数超上限（`MAX_MERGE_TABLES` = 8，前端只在 `lib/dataFigure.ts` 写一处）回 400 `tables_limit_exceeded`（`params.max`，文案在 errors 命名空间「一次最多合并 {{max}} 个文件。」）。选中超过 8 个时「合并作图」禁用、title 用这一句，「分别作图」不受限。**成对候选**：合画时文件里原本有分组列且文件内有多个取值，候选成对出现（同一个 `title_code` / `why_code`），响应 `items[].variant`：`{kind:"split", column}`（`dataFigureV2.variant.split`「按「{{column}}」再分开」）/ `{kind:"by_file"}`（`variant.by_file`「只按文件比较」）/ null；磁贴标题下一行小字（`data-candidate-variant` 只放 kind、不放列名）显示，列名是用户数据、只做文本渲染、不进 `data-*` 与遥测。候选最多 8 张：骨架仍固定 4 张，名称到了再按实际数量排，网格在内容区里滚动。**候选的身份**：成对候选 `title_code` 故意相同，会话过期 / 数据变了、刷新候选后按画法找回「原来点的那张」只许用 `candidateIdentity`（`title_code` + `variant` kind，`split` 还要比 `column`；单份没有 variant，与只比 `title_code` 等价）；刷新后找不到身份完全相同、且配方与误差线逐项相同（`sameDrawing`）的那张就不自动提交，回到候选让用户重选。**概览新鲜度**：每次新开合并标签（`selectGroup`），每个文件的概览至少重读一次（切到它时若本标签里还没读过就重读，先显示缓存；同一标签内来回切不重复）；磁盘事件（`invalidateFiles`）之后本标签里读过的都作废，当前显示的文件随 `overviewGen` 重读。**数据条**：合画时标题行里「数据」后面放一排文件切换标签（复用 `ui/Segmented`，文字取响应 `sources[].label`，没有就按路径去扩展名；数量多时这一排横向滚动，不换行、不撑高标题行；`data-*` 里不放文件名），默认第一个；点哪个，下面的表和「前 N 行，共 M 行 · K 列」就是哪个文件的（`ensureOverview` 按需读，读过的不重读），「展开」展开当前选中的；表头行 / 单位行各文件各管各的（在某个文件的预览里点一行指表头，只带它的 `header_rows` 重新出候选）。单份流程的数据条不变。**出路**：「换成分别作图就能画」的后端码是一处集合 `MERGE_FAILURE_CODES`（`lib/dataFigure.ts`：`tables_columns_differ` / `tables_limit_exceeded` / `tables_labels_collide`，加新码只改这里），都落到同一个 `DraftPhase` `mergeFailed`，临时标签里显示后端那一句（errors 命名空间）；某份表不在了是 200 `nothing` + `table_not_found`，沿用「找不到你选的那张表。」；两类临时标签里都是一句话 + 主按钮「分别作图」——点了关掉临时标签、恢复这几份的选择（`dataBatchStore.drawEach`）、回数据抽屉并直接开始各画一张；不给「再试一次」（点多少次都一样）。
+* **终态**：全部画成（选择清空且没有没画成的）→ 清多选与浮层、退出多选态（Shift 起点保留）、左栏切到素材抽屉，不弹任何通知（「分别作图」全部成功的行为不变）；部分 / 全部没画成 → 留在数据抽屉，画成的「已完成」、没成的「失败」（原因句放 title：`nothing` 用 `dataFigureV2.reason.*`，数据与图对不上用 `result.mismatch`，后端给的错误用 `backendErrorMsg`）并保持选中；表没有可画的（`nothing` / 全是文字 / 表头没认准）算没画成；项目文件夹写不进（`figures_dir_unusable` / `common_module_conflict` / 项目只读）立刻停整批；中途切项目 / 关项目（`captureProjectEpoch` + store `epoch`）静默中止，已写出的就是普通脚本；脚本已落盘但数据与图对不上算没画成（脚本留着，Tavotto 不替用户删文件），核对没完成 / 没法逐项核对算画成、不弹提示；会话过期 / 数据变了静默重新出一次。新一轮开始（没有没画成的在等重试）时，上一批留下的「已完成」标记作废，免得「已完成 N 张」把它们算进来；取消选一份没画成的 = 撤掉它的「失败」。
+* **合画一张**（把选中的几份画进同一张图，每份文件是一组；「没认准」的文件也能合画：后端合画与单份同一套读法 `inspect_data_source(v2=True)`，猜出的表头照样读成表，读不出表头的才在合并标签里说清原因并给「分别作图」出路，2026-12-11 核过）：点「合并作图」→ 退出多选态 → 像点单个文件一样开临时标签（标签名 / 右栏标题 `dataFigureV2.batch.groupTitle`：「N 个文件」），里面是候选画法网格，点一张 = 和单份一样生成脚本并在画布打开（不出「换个画法」胶囊：它只认单份）。`dataFigureStore` 加可选的 `group: TableRef[] | null`（`selected` 是其中第一份，数据条 / 概览认它；`select` / `closeDraft` / `clear` 复位，`select` 的「同一份已开着」捷径对组无效），`propose` 发请求时有 `group` 就发 `tables: [{path, sheet?}]`（≥ 2 份，其余字段同单份，`render: "lazy"`），不发 `table`；合画不做第一份的「全是文字 / 要点表头行」判断，交给后端。后端合同（`feat/d2f-merge-tables`）：成功响应与单份同形，分组角色默认是后端合成的那一列；几份表列名不一致回 400 `tables_columns_differ`，份数超上限（`MAX_MERGE_TABLES` = 8，前端只在 `lib/dataFigure.ts` 写一处）回 400 `tables_limit_exceeded`（`params.max`，文案在 errors 命名空间「一次最多合并 {{max}} 个文件。」）。选中超过 8 个时「合并作图」禁用、title 用这一句，「分别作图」不受限。**成对候选**：合画时文件里原本有分组列且文件内有多个取值，候选成对出现（同一个 `title_code` / `why_code`），响应 `items[].variant`：`{kind:"split", column}`（`dataFigureV2.variant.split`「按「{{column}}」再分开」）/ `{kind:"by_file"}`（`variant.by_file`「只按文件比较」）/ null；磁贴标题下一行小字（`data-candidate-variant` 只放 kind、不放列名）显示，列名是用户数据、只做文本渲染、不进 `data-*` 与遥测。候选最多 8 张：骨架仍固定 4 张，名称到了再按实际数量排，网格在内容区里滚动。**候选的身份**：成对候选 `title_code` 故意相同，会话过期 / 数据变了、刷新候选后按画法找回「原来点的那张」只许用 `candidateIdentity`（`title_code` + `variant` kind，`split` 还要比 `column`；单份没有 variant，与只比 `title_code` 等价）；刷新后找不到身份完全相同、且配方与误差线逐项相同（`sameDrawing`）的那张就不自动提交，回到候选让用户重选。**概览新鲜度**：每次新开合并标签（`selectGroup`），每个文件的概览至少重读一次（切到它时若本标签里还没读过就重读，先显示缓存；同一标签内来回切不重复）；磁盘事件（`invalidateFiles`）之后本标签里读过的都作废，当前显示的文件随 `overviewGen` 重读。**数据条**：合画时标题行里「数据」后面放一排文件切换标签（复用 `ui/Segmented`，文字取响应 `sources[].label`，没有就按路径去扩展名；数量多时这一排横向滚动，不换行、不撑高标题行；`data-*` 里不放文件名），默认第一个；点哪个，下面的表和「前 N 行，共 M 行 · K 列」就是哪个文件的（`ensureOverview` 按需读，读过的不重读），「展开」展开当前选中的；表头行 / 单位行各文件各管各的（在某个文件的预览里点一行指表头，只带它的 `header_rows` 重新出候选）。单份流程的数据条不变。**出路**：「换成分别作图就能画」的后端码是一处集合 `MERGE_FAILURE_CODES`（`lib/dataFigure.ts`：`tables_columns_differ` / `tables_limit_exceeded` / `tables_labels_collide`，加新码只改这里），都落到同一个 `DraftPhase` `mergeFailed`，临时标签里显示后端那一句（errors 命名空间）；某份表不在了是 200 `nothing` + `table_not_found`，沿用「找不到你选的那张表。」；两类临时标签里都是一句话 + 主按钮「分别作图」——点了关掉临时标签、恢复这几份的选择（`dataBatchStore.drawEach`）、回数据抽屉并直接开始各画一张；不给「再试一次」（点多少次都一样）。
 
 ## 修订（2026-11-19）：大表（上限 500 MiB；`adf.SMALL_*` / `MAX_*`，`ai_data_template.reduce_*`）
 
@@ -702,7 +702,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 2. **只在原读法读不成时才猜**：XLSX 没有「猜的 → 让用户点一行」的界面（`header_rows` 的点行只给文本表），所以不拿猜测改写现在读得对的表：v2 读 XLSX 时，第一条非空行读不成表头（`data_header_invalid`，与文本表「猜的表头读不出合格的表」同一个信号）才调 `xlsx_header_guess`；猜不出（没有成块的数据 / 没有候选 / 猜的还是第一行 / 候选里有单位行）或猜的行也读不成，仍报原来的错。读得对的表（常态）一个字节都不变。
 3. **行号的往返**：`inspect_data_source(…, header_row=N)` 现在对 XLSX 生效（工作表里的行号，与文本表同一口径）：跳过 N 之前的行；N 落在空行上读它之后的第一条非空行；超出末尾 `data_header_row_invalid`。**真的跳过了行**才把真正的表头行号记进摘要（`header_row` = `header_line`），常态两者仍是 None；出图 / 合画 / 提交那几处把 `header_line` 当 `header_row` 传回来重读，读出同一张表。
 4. **脚本同源**：运行时函数 `read_xlsx(path, sheet, header_row=None)` 多一个可选参数，按 `xlsxread` 的行号跳过标题行；模板只在摘要记了行号时才把它写进 `read_xlsx(DATA, SHEET, 3)`（`_xlsx_reader_expr`，含合画每一份），其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 追加一行。
-5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
+5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）（**2026-12-11 已做，见文末修订**）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
 
 ## 修订（2026-11-27）：读脏表之三——第一行整行都是数值 = 没有表头（`iter_table(no_header=)`）
 
@@ -1188,3 +1188,168 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
    （本机 matplotlib 字体清单实测有）；Windows `Microsoft JhengHei` / `Yu Gothic` / `Malgun Gothic`（Microsoft 的 Windows 10 / 11 字体清单都有，
    learn.microsoft.com/typography/fonts/windows_11_font_list；个别版本放在按需安装包里，没装就不进链）；Linux `Noto Sans SC` / `Noto Serif SC`（用户自己装了 Google 的版本，系统字体优先于随包的）。
    这让日文、韩文、繁体在装了系统字体的机器上也能被回退链接住（随包子集没有韩文）。看护 `tests/test_cjk_bundled_fonts.py`、`web` 的 `dataGlyphGap.test.tsx` / `dataFigureStore.test.ts`。
+
+## 修订（2026-12-09）：宽表不被「个体 × 时间」误判；几乎每个 x 只有一个值时不画误差带（`ai_data_figure.DESIGN_BLOCK_SHARED` / `_blocks_share_values`、`ai_data_recipe.band_n_small` / `MIN_BAND_REPLICATED_SHARE`）
+
+**起因**：评审时一份宽表 `time_h, ctrl, drugA, drugB`（13 行）导入后，自动推荐成 `x=drugA, y=drugB` 的「均值线 + 误差带」，依据句是「横轴有 12 个不同取值；11 处只有 1 个数值，算不出误差带」。
+根因两处：① drugA 中途回落一次（2.00 → 1.00）、1.00 恰好出现两次，2026-11-27 修订里 `block` 的「整列不同取值个数 < 行数」被这一个巧合重复满足，整列被判 `block`（个体 × 时间），宽表约定因此让位、
+横轴落到 drugA；② 没有任何规则拒绝「几乎每个 x 只有一个值」的均值 ± SD 带。本次只**收紧**判据，不加「不单调就是测量值」一类启发式（2026-11-22 修订）、不看列名（2026-11-27 修订 §1）。
+
+1. **`block` 要求块间共享同一套取值**（`adf._blocks_share_values`，只在 `_ordered_kind` 里调，大表与小表同一处）：除第一块外，每个够长（≥ `DESIGN_BLOCK_MIN_LEN`）的块里，**至少 `DESIGN_BLOCK_SHARED` = 0.5 的不同取值在别的块里也出现过**
+   （「别的块」= 其余各块取值的并集）。比例**恰好等于**阈值算过，低于不算。这一条取代原来的「整列不同取值个数 < 行数」（共享 ≥ 一半蕴含有重复）。
+   各个个体测同一套时间点（ChickWeight 的 `Time`，个别个体少测几次）共享 100%，仍是 `block`；测量列回落后只重复起点那一个值（共享 1 / n，n ≥ 3）不再是。
+   阈值取 0.5 的理由：真实的个体 × 时间设计共享接近 100%，巧合重复在 n ≥ 3 个不同取值的块里最多撞上一两个值；0.5 在两者之间留足余量，也不需要按数据集调。
+   **已知局限**：只在三个值之间循环的测量列（`1.00 / 1.01 / 1.02` 反复）每一块共享 100%，取值结构与「每个个体同一套时间点」完全相同，单列上分不开，仍判 `block`——与 11-27 §1 第 6 点同一类局限，
+   不靠列名 / 单调去分（那是被明文禁止的启发式）。
+2. **新拒绝码 `band_n_small`**（`REJECTIONS` / `ERROR_CODES`，通用、属 `VALUE_RULES`；前端 `errors.json` 中英各一句；`ai_prompt_pack` 由表渲染，不另抄）：配方里有带汇总方式（`summary` ≠ none）的 `band` / `errorbar` 层时，
+   按（类别 / 数值横轴取值 × 分组 × 分面）数每个横轴位置里纵轴有值的个数，**有 `MIN_N_BAND` = 2 个以上值的位置占比低于 `MIN_BAND_REPLICATED_SHARE` = 0.5 就拒**（恰好 0.5 算过；没有横轴时整张图算一个位置）。
+   理由：n = 1 的位置没有误差，一条几乎处处 n = 1 的「均值 ± SD 带」读者会当成有统计意义。拒绝后同组 `line_band` 不合格，趋势组回到 `line_points` 或关系图 `scatter_fit`。
+   没给 `values` 时列在 `unchecked`（`_relevant_value_rules`），不假装判过。现成误差列（`err`）的路径不受影响（它另有 `error_cells_not_unique`）。
+3. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 前后逐字相同（规则单臂 52 条 63%）；`--suite recommend` 规则第一名对 30 → 32 / 41，
+   由错变对 RC-P04B、RC-N03（都是「两个数值列、无序」被 `line_band` 抢首位），没有一条由对变错；forbidden 被标推荐 3 → 1 条。
+4. **看护**：`tests/test_ai_data_design_measure.py`（回落重复不是 `block`、ChickWeight 式 `Time` 仍是、阈值边界 0.5）、`tests/test_ai_data_recipe.py`（`band_n_small` 正常 / 边界 / 错误 / 判不了四类）、
+   `tests/test_ai_data_wide_series.py`（干净宽表与巧合重复宽表结果相同、每条线 13 个点、带被拒后首选回到散点加拟合线）、`tests/test_ai_data_propose.py`（真 app 懒模式 `roles.x == 'time_h'`）、`tests/test_error_codes.py`。
+5. **没做**（评审另列、需另行裁决）：「读懂数据」不推翻宽表约定（F3）、宽表多于 3 列的默认（F4）、等距网格 / 列名加分的横轴打分与 `x_basis`（F5，会改变 11-22 / 11-27 的既定原则）。
+
+## 修订（2026-12-09，维护者裁决）：宽表约定不被「读懂数据」推翻、宽表多于 3 列、等距网格选横轴、横轴依据（F3–F5 + `x_basis`；`ai_data_roles.suggest`、`ai_data_figure.grid_values` / `grid_columns`、`ai_data_recipe._grid_pick` / `_x_basis` / `GRID_NAMES`）
+
+**背景**：上一条修订（F1 + F2）修了规则臂自身把宽表选反的路径 A；本条补路径 B（模型侧）、「Y 只能画一列」与完整的横轴打分。维护者 2026-12-09 裁决：F3、F4 按规格做；F5 允许（等距网格 + 列名只做加分、单凭列名不认）；`x_basis` 文案用规格原文；「纯周期循环仍判 `block`」那条已知局限只在 ADR 里记录、不额外处理。
+
+1. **F3 · 宽表约定不被推翻**（`ai_data_roles.suggest`，沿用「模型明确判断、且列在客观上满足条件」的写法）：
+   * 宽表（`layout == "wide"`）的**首列**被模型判 `row_id`：只在它客观上是行号（`row_index` 里，或名字满足 `adf._row_index_name`）时才采纳否决；`time_h`（0..12 步长 1）两者都不满足，保留为横轴。
+   * 规则已经定出多列 `ys`，模型只否决其中某几列：只去掉被否决的那几列（剩余 ≥ 1 列；剩一列时写成单个列名），不再整体换成模型给的单列。全部被否决才走从前的换法。
+2. **F4 · 宽表多于 `DEFAULT_MULTI_Y` = 3 列**：规则默认只画前 3 条系列（`_resolve_roles_raw` 里 `picks.y == "unsure"` 的默认，条件：宽表第一列当横轴、没有分组列、系列列间没有 `block`、前 3 列过 `multi_y_ok`）；
+   从前懒模式代答「不确定」只画最后一列。`DEFAULT_MULTI_Y` / `MULTI_Y_MAX`（8，2026-11-28）都不改：用户在右栏「纵轴」多选里可以加到 8 列（控件本来就有，`MAX_Y_COLUMNS = 8`）。
+   响应里已有的 `defaults` 记着 `{question_code: "pick_value", answer: {y: "unsure"}}`；界面据此（且还有没画的列）在依据行写「共有 N 个数值列，已绘制前 3 列。其余列可在“纵轴”中添加。」（用户自己点过纵轴后不再说）。
+3. **F5 · 等距网格 + 列名加分选横轴**：
+   * 新事实 `DataSummary.grid`（`adf.grid_columns` / `grid_values`）：数值列按行严格单调（所以每个取值只出现一次）、至少 `GRID_MIN_ROWS` = 3 行、相邻差值与首个差值的相对误差不超过 `GRID_REL_TOL` = 1e-9。
+     口径同 `design`：小表 v2 才算、缺格不参与、大表 / 合画 / `stack_view` 为空、不进 `to_dict`。日期列不进 `grid`（日期本来就排在最前）。
+   * 列名闭集 `GRID_NAMES`（`time / t / hour / h / min / s / day / week / date / dose / conc / concentration / temp / temperature / wavelength / wavenumber / x`，规范化后逐字相等或带单位后缀 `time_h` / `conc_uM`，后缀至多 8 个字符）。
+     **只给等距网格列加分**，单凭列名什么都不认（名字在闭集里但取值不是等距 = 不加分）。
+   * 横轴打分（只在规则原本按位置猜的地方：候选 `xs` 不止一个、没点名、没有分组列、候选里没有日期）：日期 > 网格 + 名字（`grid_named`，多个取最左）> 网格（`grid`，**必须恰好一列**等距）> `block` > `monotone_levels` > `levels` > 宽表第一列；没有一项成立时保持现行为。
+     **判不了的反例**：两列以上等距、名字都不在闭集里（等距的测量值也满足网格）= 不加分，仍问 `pick_x`。点名（`picks.x` / 话里点名）永远优先；`design` 线索不被推翻，只是排在网格之后。有分组列时不拿网格去换横轴。
+   * 宽表判定放宽（`adf._structure_from`）：首列是数值 / 日期、其余列里数值列 ≥ 2、其余的非数值列都是文字（备注列，取值不重复所以不是分组）也是 `wide`；从前「其余列全是数」才是，带备注列的表落到 `unknown`。
+   * **没做**：键列不是首列时的宽表约定（网格选横轴对任何位置的列都生效，但「其余数值列当系列」的宽表分支仍只认首列）；日期网格；`xs` 之外的候选。
+4. **`x_basis`**（`_Roles.x_basis`，响应 `roles.x_basis`，只在有有序横轴且说得出依据时才有这一项；码发布后不得改名）：`wide_first` / `grid` / `grid_named` / `design_block` / `design_levels` / `date` / `picked_user` / `picked_ai`。
+   后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的），界面按自己记的 `autoPicks`（`autoPicks.x === answers.x`）改成 `picked_ai`；用户自己点的横轴不写句子。句子在依据行末尾（`dataFigureV2.basis.xBasis.*`，只拼码与列名）；
+   规格原文：zh-CN「横轴采用「time_h」：该列按固定间隔递增，适合作为时间或条件。」「横轴依据 AI 对数据的解读选定；可在「横轴」中更改。」，en-US「"time_h" is used as the horizontal axis because it increases at a fixed interval…」。
+5. **度量**（`scripts/dev/data_figure_bench.py`，只用假回答、不花额度）：`--suite roles --arm rules --cases all` 与 `--suite recommend` 相对上一条修订（F1 + F2）的输出**逐字相同**（题库里没有这几类形状，没有任何用例变化，更没有由对变错）；
+   `tests/test_ai_data_roles.py` 里一条用例的期望随之改了（`MULTI_Y_WITH_X` 的 `dose` 现在是等距 + 名字在闭集里，规则自己落定，不再问 `pick_x`）。
+6. **看护**：`tests/test_ai_data_grid_axis.py`（网格事实与边界、名字闭集、横轴加分各分支含判不了反例、`x_basis` 各码、宽表 > 3 列与上限、宽表带备注列）、`tests/test_ai_data_roles_keep_x.py`（F3 三条）、`tests/test_ai_data_propose.py`（真 app 懒模式 5 列宽表）、
+   `web/src/components/datastudio/dataAxisBasis.test.tsx`（依据句、默认列数句、多选加到 5 列）。
+
+## 修订（2026-12-10）：左栏「数据」常驻 + 项目可关联一个外部数据文件夹
+
+**起因**（1.0 beta 上手反馈）：从「已有画图脚本，想精修」进来的项目，左栏没有「数据」，用户没有地方去连接数据文件夹。此前左轨的「数据」项要「开关开着、且项目里读到数据文件（或此刻就在数据页）」才出现；而数据出图整条链又假定数据都在项目文件夹里。维护者选 A：点「连接数据文件夹」**留在当前项目**，把所选文件夹挂到这个项目上，左侧直接列出里面的数据，出图也能用，不再切换项目。
+
+**界面**：「数据」只看开关——开着就常驻（挨在「素材」后面）。没有数据文件时点开是空态：一句话加一个主按钮「连接数据文件夹」，走与主页「只有数据，还没有图」同一条选文件夹流程（`useProjectEntry`，桌面壳系统选择器 / 浏览器目录浏览器），选定后只调 `POST /api/ai/data-link`、重读清单，不开项目。关联之后标题行多一个「⋯」（现有菜单样式）：更换 / 断开；关联的文件夹里的文件在清单里挂在它的真名文件夹下；关联的文件夹找不到时（挪走、盘没挂上、换了机器）是一句话加「重新连接」，不拦着项目自己的数据。开关关着时左轨逐字不变、不发请求。
+
+**一个名字空间、一个解析入口**（`engine/datalink.py`）：关联文件夹在「项目相对路径」里以固定虚拟前缀 `@data/` 出现（前端同名常量 `DATA_LINK_MOUNT`，严格同源对）。所有读数据的地方把相对路径交给 `datalink.resolve()` / `split()`：前缀是 `@data` 就钉在关联文件夹里，否则钉在项目根里，两边都走同一个 `projectenv.contained_path`（先 realpath 再按前缀判，`..` 与指出去的符号链接都在这一步现形；清单与概览的遍历不跟随链接）。落到的读点：`/api/ai/data-files`（清单并入，带 `link` 状态）、`/api/ai/data-overview`（`resolve_file`）、`data-digest`、出备选（`_propose` 的文件夹解析，合画落点）、提交（`place_v2` / `_prepare_merged` / `projectenv_path`）、「图的来历」核对（`datafigattach._stat_ok`）、内置 Agent 的 `inspect`。前端出备选时不给 `folder`、`table` 是清单里的路径：`_fold_mount` 折成 `folder="@data"` + 去前缀的表，响应里路径再写回带前缀的样子（混着项目内外的合画不折，按「找不到这张表」收场）。
+
+**存哪**：项目 `tavottofile/data_link.json`（`{path, relative?}`），不放本机配置。理由：项目的 Tavotto 文件统一收纳在 `tavottofile/`，随项目备份 / 同步 / 挪动，这条关联应当同行；解析先试绝对路径、再试相对项目根的路径，所以项目与数据一起挪走（或换机器后目录结构相同）能自己恢复，都找不到才算失效。代价：路径是本机的，项目发给别人时对方那里是「失效」——给的是「重新连接」入口，不报错、不卡住；这份文件 Tavotto 自己不发出去（不进遥测 / 诊断包 / 项目包的数据文件）。
+
+**只读与写在哪**：外部数据文件夹**只读**（用户既有裁决：工作区内可写，外部只读）。Tavotto 不往里写任何东西——出备选的候选目录在数据目录、缩略图在数据目录、脚本与公共模块写进**项目**的 `tavotto_figures/`（项目内数据则仍写在数据旁的 `tavotto_figures/`，行为不变），脚本里的数据路径是指回外部文件的绝对 POSIX 路径（合画的每一份同理，`Source.base_abs`）。「让 AI 整理数据」对关联文件夹里的文件**和项目里的文件一样能用**（2026-12-10 补，见下一节与 [0215](0215-data-figure-model-written-scripts.md) 同日修订）：整理脚本与整理后的表采用时写进**项目**的 `tavotto_figures/`，关联文件夹零写入。v1 旧表单（`POST /api/ai/data-figure`，只认 CSV）不认 `@data/`。
+
+**只由用户触发**：关联只有 `POST /api/ai/data-link`（会话认证之后；路径来自界面的选文件夹对话框；绝对路径、必须是已存在的目录、不能在项目里也不能包住项目，realpath 一次定下来）。它不在 MCP / 插件 / Agent 工具里（`tests/test_data_link.py` 扫描钉住）。断开只删记录。
+
+**隐私**：不新增外发内容，不改隐私文案。关联文件夹里的数据走与项目内数据同一套「读懂数据」授权与外发说明（同一个入口、同一份摘要）；路径不进外发内容。
+
+**看护**：`tests/test_data_link.py`（关联 / 列出 / 读取 / `..` 与符号链接越界 / 失效与相对路径恢复 / 坏记录 / 不暴露给代理 / 脚本在项目里、外部目录前后快照零变化）、`web/src/components/left/dataDrawerConnect.test.tsx`、`LeftRail.data.test.tsx`。
+
+### 补：「让 AI 整理数据」支持 `@data/` 下的文件（2026-12-10）
+
+维护者看预览时问「连接数据文件不能整理吗？」，于是把第一版留下的「暂不支持」做掉，界面上那行说明与对应文案键一并去掉。
+
+* **源文件解析走同一个入口**：`ai_data_prepare.create_candidate` 用 `datalink.resolve()` 钉真实路径、凭据形状的词法检查用 `datalink.split()` 给出的根；`ai_data_prepare_session._source_label` 在关联文件夹自己的根下做发现遍历（同一套隐藏项 / 剪枝 / 链接 / 非普通文件 / `~$` 规则），标签带回 `@data/` 前缀；`plan_adopt` 重核身份时同样走 `resolve()`。普通文件、遍历能列出、非凭据形状这几道一道不少；越界、符号链接逃逸、没有关联、关联失效一律 400 `prepare_source_invalid`。
+* **外部只读、写在项目里**：`plan_adopt` 对 `@data/` 源把落点定在**项目根**的 `tavotto_figures/`（项目内源仍在数据旁）；与出图合并采用时 `ai_data_prepare_figure.prepare` 对 `@data/` 源把落点目录改成项目根，于是整理脚本、整理后的表、画图脚本、公共模块都在项目的同一个 `tavotto_figures/` 里，画图脚本读的是**项目里那张整理后的表**（`../tavotto_figures/<名>_prepared.csv`），后续出图 / 重新运行 / sha256 核对 / 来源注释与项目内整理完全同一条路径。「图的来历」里的原始文件引用是 `@data/…`（`source_refs.path_rel`），提交前核对原件 sha256 时按真实路径只读。
+* **沙箱读取范围不放宽**：交给受限子进程的 `read_allow` 本来就是**文件级**白名单——`files` 只有被整理的那一个文件的 realpath，`roots` 只有解释器前缀与系统只读位置；对关联文件夹没有新增任何一项，既不放开它所在的文件夹、也不放开它的上级（脚本读同文件夹里的别的文件 = 被拦、判失败，有用例）。OS 沙盒的凭据拒读与断网照旧叠着，`tamper` 等其它限制一概不动。
+* **隐私**：沿用同一套「读懂数据」授权与整理授权，发给 AI 的内容种类不变，不改任何隐私文案。模型看得到的试跑输出经 `sanitize_output` 把绝对路径换成标签：源文件 → `source/@data/<名>`，关联文件夹 → `<linked-data>`（新增映射，兜住同文件夹的其它路径），项目 → `<project>`；脚本里 `print(sys.argv[1])` 这类把真实路径打出来的写法，模型只会看到占位后的标签。
+* **看护**：`tests/test_data_link_prepare.py`（发起 → 试跑 → 采用 → 出图 → 提交整条链、外部目录整棵树前后字节与 mtime 一致、读白名单只放一个文件、旁边文件被拦、符号链接逃逸 / `..` / 无关联 / 失效 / 凭据名都 400、模型看到的全部内容与候选里找不到金丝雀用户名）、`web/src/components/datastudio/prepareNoConnection.test.tsx`。
+
+## 修订（2026-12-11，用户提出）：「分析用的 AI」列表里能单独指定内置 AI（`ai_data_aichoice`）
+
+**起因**：用户试用 1.0 beta 时指着这份列表说「这里也应该加一个 Tavotto Agent 的选择栏」。此前内置 AI 只在「自动」里排第一，列表里看不到，也没法只用它。
+
+* **清单**：`options()` 在内置 AI 此刻可用时（`hosted_ai.virtual_record()` 有值）把它排在最前，`kind = "hosted"`、`id` / `logo` = `hosted_ai.PROVIDER_ID`、`label` = `hosted_ai.label()`、`model` 为空（不给界面看内部型号名）。不可用就不列。只读本地，不联网、不开任务。
+* **指定它 = 只用它**：`connection_by_id` 给占位连接，真发请求前由 `judge` / `propose_recipes` / `make_model` 各自开网关任务。开不成时按失败收场，**不退到用户自己的 Key 或订阅**（与上文「绝不悄悄换成别家」同一判据）：`ai_data_roles._judge_hosted` 看 `pin`，`ai_structured.call_structured` 新增 `pinned`。`auto` 的静默退路不变。
+* **同批补上**：「让 AI 整理数据」在 `auto` 下开不成内置 AI 的任务时，原来只退到自己的 Key；只登录了订阅的用户会看到「无法连接 AI，请检查连接设置」。现在再退到已登录且支持整理的订阅（`UseSubscription`），与 `resolve_connection` 的顺序一致（ADR 0215 2026-12-07 两节）。
+* **登录失败写明是哪个连接**（文案用户 2026-12-11 批准）：「{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录」。名字只放进对话记录的 `end` 条目（`connection`），轮询仍只有闭集码与整数；日志的会话行只多记连接**种类** `conn=hosted|key|cli|none`，不记名字。内置 AI 没有 Key 可查，仍用通用那一句。
+* **看护**：`tests/test_ai_data_understanding_choice.py`（排最前、可指定、授权没了 = `unavailable`、两个出站入口都不换别家、`auto` 对照）、`tests/test_ai_data_prepare_session.py`（退到订阅只发生在 `auto`）、`web/src/components/datastudio/dataAiChoice.test.tsx`。
+
+## 修订（2026-12-11）：平面分布图（`field_map`）——空间坐标对高度不是「散点加拟合线」
+
+**起因**（真数据试用）：一份 LAMMPS 表面粗糙度长表（错位晶格，`x_A` / `y_A` / `h_A` / `h_rel_mean_A` / `n_atoms`，约 6 千行）被画成 `x_A` 对 `h_A` 的散点加拟合线。空间坐标与高度之间没有「关系」可拟合，这张图没有科学含义；这份数据该画成「位置上的量」：两个空间坐标 + 颜色。
+
+**不另开图族**：`field_map` 是 `relationship` 族里的一种**画法**（`MARK_RULES["field_map"]`，`FamilySpec.marks` 与 `primary` 都加它）；配方多一个可选字段 `color`（数值列，每个位置的量），`x` 是横向坐标、`y` 仍是一列（纵向坐标）。`to_dict` 只在 `color` 有值时才输出它：既有配方、来源注释、脚本逐字不变。新拒绝码 `field_not_planar`（坐标有一列整列同值，或同一位置的多行占比超过 `FIELD_REPEAT_MAX` = 2 %，或位置不足 `FIELD_MIN_POSITIONS` = 12 个），中英文案在 `errors.json`；其余检查复用既有码。
+
+**画法**（模板 `_render_field`，运行时函数全是标准库、父进程与脚本同源）：
+- **忠实**：不插值、不平滑。位置恰好铺满一张完整规则网格（`field_grid`：横 × 纵的每个组合恰好一行）→ `pcolormesh`（`shading="nearest"`，`edgecolors="face"` 免得格间露白）；错位 / 缺格 / 不规则 → `scatter(c=…)`，记号大小取**画出来的**最近邻距离的中位数（`field_spacing` / `fit_field_markers`，布局之后再定，跟着图幅走）。
+- **色图**：数值有正有负 → 以 0 为中心的发散色图（`RdBu_r`，两端对称）；否则顺序、感知均匀的 `viridis`。不裁剪、不取分位数。
+- **轴与色条**：横纵坐标等比例（`set_aspect("equal")`，画布高度随比例定，`field_figsize`）；色条标题 = 量名 + 单位，轴标题照既有「列名 + 单位」规则；点很多（`FIELD_RASTER_ABOVE` = 2000）时数据层栅格化、其余矢量。
+- **脚本**：常量（`X`、`Y`、`COLOR`、`XLABEL`、`CLABEL`、`EQUAL_AXES`、`RASTER_ABOVE`、两个色图名）写在 `main` 之前，可改可重跑；来源注释的 `recipe` 带 `color`。
+- **指纹**：规则网格给 `array`（纵 × 横）；散点给 `offsets`（N × 2）与 `array`（N），`expected_fingerprints` 与脚本调用同一批函数（`_expected_field`）。
+
+**识别（规则，不调模型，保守）**：`ai_data_recipe.field_pick`。只读表（要有行数据）：三条来路——① 用户 / 模型点名了 `x`、`y`、`color` 三列且铺得成平面；② 点名了 `x` 与 `y`、没点 `color`，且 `x` 与表里另一列是一对位置坐标（列名按词拆开后成对：`x`/`y`、`x_A`/`y_A`、`lon`/`lat`、`row`/`col`；`axis_pair`）、`y` 是个量 → 改成「x、那一列当纵轴、`y` 当颜色」；③ 什么都没点：表里有一对成对的位置坐标，另有至少一列像「量」的数值列（排除 `x`/`y`/`t`/`id`/误差 / 拟合 / 计数等词，`FIELD_NOT_VALUE_WORDS`）时首推场图。**只有一对长度量纲的列不够**（`unit_key('x_A')` 是 `A`，单位表里也没有 Å）：必须名字成对、位置几乎不重复。反例都有测试：身高 vs 体重、浓度 vs 吸光度、时间序列、`length_mm` / `width_mm` 的形状表、`x_nm` / `y_nm` / `t_s` 轨迹、`x` / `y` / `yerr`、`x` / `y` / `y_fit`、只有两列的散点、位置重复测量。命中时备选两张：`field_map` 与**颜色量的直方图**（复用 `hist`）；响应的 `roles` 多 `field: true`、`color`、`options.color`，`y` 是第二个坐标（直方图候选里 `y` 才是那个量，右栏以响应级的 `roles` 为准）。
+
+**答案链**：`answers.color`（`confirmed_from` 的 picks、`merge_suggested` 一列不担两个角色、候选字典 `values.color`、`unplotted_rows` 把颜色列缺值的行算作没画的）；模型 `finish(plot={x, y, color})` 由 `Checker.suggest` 核（三列不同、数值列、`y` 只有一列），不合格就整项丢掉、`x` / `y` 的建议照旧。
+
+**界面**：候选卡标题「平面分布图」/ Field map，说明一句；右栏在场图时多一行「颜色」（与横轴 / 纵轴同一个下拉、同一列宽），纵轴仍是单选（不出多选）；别的图类没有这一行。文案见 `dataFigureV2.candidate.field_map.*`、`dataFigureV2.panel.color`、`errors.json` 的 `field_not_planar`。
+
+**取舍**：只有规则默认与模型建议会把「空间坐标 对 一个量」改成平面分布图；用户亲手选的按所选绘制，单位 `_A` 的写法也已改（均见下面「第二轮」）。
+
+**看护**：`tests/test_ai_data_field_map.py`（三种晶格 × 两个颜色量的**真 safe worker 指纹对拍**、规则正反例、答案链）、`tests/test_ai_data_recipe.py`（表一致性）、`web/src/components/datastudio/fieldMapPanel.test.tsx`。样本全是合成数据。
+
+### 补（2026-12-11 第二轮）：Å 单位、用户亲选优先、HO-15 的判据变化、文案
+
+**1. 坐标与颜色量的单位（只改平面分布图与它的颜色量直方图）**：既有单位规则把后缀 `_A` 读成安培，平面分布图的坐标一定是长度，所以 `ai_data_recipe.field_labels`：后缀 `_A` 的坐标列写成「名 (Å)」；颜色列只有**两个坐标都是 `_A`、自己也是 `_A`、主名（小写比较）在闭集 `ANGSTROM_VALUE_NAMES`**（`h`、`z`、`height`、`h_rel`、`h_mean`、`h_rel_mean`、`z_rel`、`z_mean`、`z_rel_mean`、`thickness`、`depth`、`roughness`、`rms`、`displacement`）里时同样拆成 Å：`h_A` → `h (Å)`、`h_rel_mean_A` → `h_rel_mean (Å)`。主名像电流（`I`、`current`）或不认识的保持既有写法（仍是 `(A)`，不猜）；坐标不是 `_A`（如 `_nm`）时颜色列也不按 Å。颜色量的直方图（`field_value_label`）在表里有一对 `_A` 位置坐标时同口径，别的表一概不变；别的图族的单位规则一个字不动。Å（U+00C5）在 Latin-1 里，脚本选中的字体都有这个字形（`tests/test_ai_data_field_map.py` 用真 worker 选出的字体核 `get_char_index`）。
+
+**2. 用户亲手选的优先**：「空间坐标对一个量」自动改写成平面分布图只用于**规则默认与模型建议**。请求里 `answers` 同时装着用户在右栏选的和前端自动套用的模型建议（`autoPicks`），后端分不出，所以由前端显式标：`setRole('x' | 'y')`（只有右栏的用户操作会调它）写 `answers.axes = "user"`（闭集，只认 `user`），经 `confirmed_from` 进 `picks["axes"]`，`field_pick` 的「点名了 x、y 没点颜色」那条路遇到它直接不改写，按用户选的画（散点）。几条来路的合流点：`finish(plot)` 的建议在 `ai_data_propose` 里经 `merge_suggested` 并进同一个 `ans`（不带 `axes`，仍改写）；前端 `autoPicks` 与用户的选择在同一个 `answers` 里（靠 `axes` 区分）；规则默认没有 `picks`。代价：用户亲选散点之后，右栏没有「颜色」行、也不再给平面分布图备选；把纵轴改回另一个坐标就回到平面分布图（见最后一条）。
+
+**3. HO-15（显微坐标 `x_um` / `y_um` + `intensity`，强度在最前）**：原判据 `expect_default` 是 `x=x_um, y=[intensity]`（强度对一个坐标）。这是一张 5×5 的荧光强度位置网格，现在规则默认给平面分布图（横 `x_um`、纵 `y_um`、颜色 `intensity`），与旧默认不同；我们认为科学上更对。处理：只在 `tests/fixtures/data_figure_cases/roles_holdout.json` 给 HO-15 的 `also_ok` 加一条 `{x: x_um, y: [y_um], group: null}`，`expect_default` 与别的用例不动；`tests/support/data_figure_recommend.py` 把 `field_map` 登记为合法画法（`METHODS`、`ERR_METHODS`、`classify`），否则「规则给出的候选必在合法全集里」的自检会拦。这两个文件是测量用的尺子、不在 `.github/judge-paths.json` 内，但仍请维护者确认这一处判据变化。`tests/test_ai_data_roles_floor.py` 的「已对的不许丢」因此仍成立。
+
+**4. 文案**：候选卡标题「平面分布图」/ Field map；说明「按数值为每个位置着色，直观呈现该量在平面上的分布。」/ Colors each position by its value to show how the quantity varies across the plane.；`field_not_planar`：「平面分布图需要两个坐标均有变化，且几乎每个位置仅对应一行数据；当前数据不满足条件，因此未绘制。」/ A field map needs both coordinates to vary and nearly every position to appear only once. This data doesn't meet those conditions, so no map was drawn.
+* **改回坐标就回到平面分布图**：点名的横轴 / 纵轴本身是一对位置坐标（纵轴改成高度后又改回 y 时就是这样）时仍画平面分布图，颜色取点名的列或缺省的那一列（`_picked_pair`）——两个位置互画的散点没有意义，也不算改写用户的选择。
+
+## 修订（2026-12-11）：一句话点名多列——点名的列一起当纵轴，「随 X 变化 / over X / vs X」里的 X 当横轴（`ai_data_recipe._hint_picks` / `_structural_x`、`ai_data_figure._x_from_phrase`）
+
+**问题**（外部评审 2026-12-11，8 句中英文请求 8 句都错）：`plot ctrl, drugA, drugB and drugC against time_h` 画成「ctrl 对 drugA」一条线。`_resolve_roles_raw` 里话中点名的列，纵轴只取第一个、横轴取剩下的第一个；v1 就有的「against / 随…变化」识别没有接到 v2。助手的 `propose_figures(hint)` 又正要求模型把列名写进一句话，所以这是主路径。
+
+1. **先落成 `picks`，再走原来的校验**：`_resolve_roles` 开头由 `_hint_picks` 把话里的点名补成 `picks.x` / `picks.y`（只补没有的键；右栏 / 模型给的 `picks` 一律优先），之后 `multi_y_ok`、「没有横轴就不画多列」的回退、`multi_y_not_drawn` 全部照旧，不另开一条路。
+2. **横轴**：`_x_from_phrase` 认列名原文紧跟在关键词后面的写法（列名可以带空格、括号：`Time (min)`、`Sample A`），先认「随 / 横轴是 / 以 X 为横轴 / over / across / as a function of」，再认「vs / versus / against」。`averaged over X`、`across A, B and C`（在列举）不认；`by X` 不认（多半是分组）。文字列不走这里。
+3. **没明说横轴**：先看结构上的横轴（日期 > 等距网格 > `design` 线索 > 宽表第一列，与默认横轴同一次序）。它也被点名了就是横轴、不算纵轴。结构上认不出、几列不能同轴、或说的是两列的相关 / 散点（`_PAIR_WORDS`）时不补，照旧「第一列对第二列」。
+4. **不能同轴**（单位不同、超过 `MULTI_Y_MAX` 列）而横轴明说了：横轴照认，纵轴只画点名的第一列，不拿第二列去当横轴。分面是另一件事，没做。误差列 / 样本量列与测量值一起点名时不另画成线。
+5. **没采纳评审的一条**：「纵轴拿不准时取第一列而不是最后一列」。实测会把身高 / 体重 / 性别这类现在画对的表横纵轴对调。
+6. **度量**：`data_figure_bench.py --suite roles --arm rules --cases all` 与 `--suite recommend` 改动前后逐字相同。看护 `tests/test_ai_data_hint_columns.py`（断言推荐那张图实际画的列）。
+
+## 修订（2026-12-11）：按倍数取值的横轴默认画成对数刻度（`ai_data_recipe._geometric_x`）
+
+**问题**（外部评审 2026-12-11 P5，题库 RC-P04A）：剂量 0.001–100 µM 跨 5 个数量级，线性横轴把小的四档挤在最左边不到 1% 的宽度里。模板本来就会画对数横轴，规则从不选。维护者同意做。
+
+1. **判据只看取值、不看列名**，五条全满足：有行数据的小表且横轴是数值；真会画的点横坐标全部 > 0；不同取值 ≥ 4；最大 / 最小 ≥ 1000；相邻对数间距的变异系数 < 0.3。最后一条挡住「随手量到、只是跨度大」的横轴。
+2. **含 0 的对照组一律线性**（RC-H09、准则 G-001）：对数轴画不出 0，不许悄悄丢点。评审建议的「对数版当备选并注明 0 对照不画」没做——那仍是丢点；要等「0 对照标在轴外」的模板。
+3. **只管趋势一族**（`line_points` / `line_band` / `line_units` / `line_err`，整族刻度一致），**不新增画法码**：码不变，配方 `scale="log_x"`。散点不跟着换：它的拟合线在对数轴上是另一个模型（对 log₁₀x 的直线），不替用户换。
+4. **先判再建配方**：不先给对数再让 `validate_recipe` 拒——那会让同组的折线与折线带一起落进 dropped。
+5. **响应**：`roles.x_scale`（`log` / `linear`，判据成立时才有）、候选 `values.scale`（非线性才有）；其余响应逐字不变。**改回线性**：依据行上的文字按钮 → `answers.x_scale = "linear"`（闭集；点回对数 = 去掉这个键；不算接管列角色、进幂等键；换了横轴就清掉）。
+6. **度量**：`data_figure_bench.py --suite recommend` 规则第一名 32/41 → 33/41，只有 RC-P04A 由错变对，RC-H09 不变；`--suite roles` 逐字相同。看护 `tests/test_ai_data_log_x.py`、`tests/test_data_figure_recommend_cases.py`、`web/src/components/datastudio/dataXScale.test.tsx`。
+
+## 修订（2026-12-11）：XLSX 列名行下面的单位行切掉，单位进轴标题（`ai_data_figure._units_below` / `DataSummary.col_units` / `column_unit`、`read_xlsx(…, units_row)`）
+
+**问题**（外部评审 2026-12-11）：「列名行 + 单位行」的工作表，单位行让每一列都成了「混合」，版式判不出，默认只画最后一列一条线；前面再有一行标题时，`xlsx_header_guess` 遇到单位行直接放弃，报「表头有空列名或重复列名」——用户的表头并没有错。
+
+1. **切单位行**（只在 v2）：列名行像名字、下一条整行都是裸写的单位（空格子不算；括号包着的仍不认）、再下一条里对应的列是数，三条都成立才切（`_units_below`）。第三条是护栏：`M | （空）`（性别 M、数值缺失）是观测，不许当单位行丢掉。`xlsx_header_guess` 不再因单位行放弃，标题 + 列名 + 单位三行的导出读得成。v1 逐字不变。
+2. **脚本同源**：运行时函数 `read_xlsx` 多一个可选参数 `units_row`，只在认出单位行时写进脚本；其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 更新。
+3. **单位记下来**：`DataSummary.col_units`（文本表与 XLSX 都有；不进 `to_dict`）。轴标题补成 `Time (min)`；几列共用一根轴、没有共同量名但单位行里同一个单位时写 `(a.u.)`，图例不再逐条重复。列名自己带单位时以列名为准；判能不能同轴时，列名末尾括号里的单位（`Mass (g)`）同样算数。合画只在每一份写得一样时才用。
+4. **能不能同轴也看它**：`multi_y_ok` / `stack_ok` / `validate_recipe` 的「单位至多一种」改看 `column_unit`（列名优先，其次单位行）——单位行里一列 g、一列 mm 时不再画到同一根轴上。
+5. **认得的单位写法变宽**（`_unit_cell`，文本表与 XLSX 共用，只用来认「这一行是单位行」）：`kN`、`mg/mL`、`µM`、`cm⁻¹`、`1/cm`、`mol·L-1` 等，按 `/`、`·`、空格拆开后逐节都得是认得的记号。列名后缀的闭集 `UNITS` 没动。
+6. **没做**：括号写法的单位行；XLSX 点行选表头的界面；「某列开头夹着一两格文字就当数值列」（评审的另一条建议）——切掉单位行后已无必要，而它会改动许多表的版式判定。
+7. **看护**：`tests/test_ai_data_xlsx_units.py`（父进程与脚本读出同一张表、护栏反例、出图 → 提交整条链）。
+
+## 修订（2026-12-11）：两列是同一个量时画等比例散点 + y = x 参考线（`scatter_identity`、图元 `identity_line`、`ai_data_recipe.same_quantity`）
+
+**问题**（外部评审 2026-12-11 P6-1，题库 RC-P03B / RC-H01）：实测对预测、两种方法测同一批样品、前后各测一次，规则画成折线或散点加拟合线，看不出「差多少」。维护者 2026-12-11 给了 1.0 豁免。
+
+1. **判据 `same_quantity`**（全部满足才认，拿不准照旧）：带行数据的小表、两列都是数值；单位相同，都没写单位时列名里得有同一个词（`SBP_before` / `SBP_after`）；横轴不是按行递增 / 递减；取值范围基本重合、跨度相差不超过一倍；相关系数 ≥ 0.8；至少 6 对。一对位置坐标（`axis_pair`：`x_nm` / `y_nm`、经纬度）不算。表里带着配得上的现成误差列（已汇总的表，`line_err` 用它画误差线）时也不启用，照旧出带误差线的图。
+2. **「按行递增就不认」不是在判横轴**：2026-11-22 否决的是「不单调 = 测量值」。这里只是多一道不认的护栏，排好序的对照表会照旧画，不会因此换横轴。
+3. **画法**：等比例坐标轴、两轴范围与刻度相同、灰色 y = x 线；排第一，同时不再给折线类（G-018）。参考线进数据核对。只有线性刻度的写法。公共模块换名（多 `identity_limits`）。
+4. **没做**：评审建议在图角标 R² 与 RMSE——图里不写自动加的说明（2026-11-17）。配对连线（P6-2）要把前 / 后两列转成长表，等重复测量列那条（`stack_x` 一类的字段）合入后再接。
+5. **度量**：`--suite recommend` 规则第一名 32/41 → 34/41（RC-P03B、RC-H01 由错变对），被推荐的 forbidden 画法 1 → 0；`--suite roles` 逐字相同。看护 `tests/test_ai_data_identity.py`。

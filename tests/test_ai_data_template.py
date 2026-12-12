@@ -1476,6 +1476,8 @@ def test_every_allowed_mark_renders_for_every_template_family(folder, profile):
         ("distribution", T.MARKS_DISTRIBUTION, "dist.csv", {}),
     ):
         for m in marks:
+            if m == "field_map":
+                continue  # 平面分布图要 `color` 与成对的位置坐标，在 tests/test_ai_data_field_map.py 里按三种晶格逐一渲染
             summary = "mean_sd" if R.MARK_RULES[m].summary == "required" else "none"
             r = mk(
                 table,

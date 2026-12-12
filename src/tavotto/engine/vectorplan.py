@@ -199,7 +199,7 @@ def system_prompt(locale: str | None = None) -> str:
     return (
         "你在帮一个科研绘图工具的「改图助手」把用户的一条改图指令落成「画布上已有矢量对象的修改补丁」。"
         "你只能改 `<scene>` 里 `vector_objects` 列出的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）；"
-        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）和机理图条目：示意图框 `frame`（免费）、语义图元 `glyph`（高级版，要有 `<mechanism_catalog>` 才能用）；`graph` 通路图尚未开放，不要写。位置写锚点、不写毫米。\n\n"
+        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）、简单几何图形（星形、多边形、矩形、椭圆、三角形、菱形，如国旗、徽标，用 `shape` 条目逐个摆出来）和机理图条目：示意图框 `frame`（免费）、语义图元 `glyph`（高级版，要有 `<mechanism_catalog>` 才能用）；`graph` 通路图尚未开放，不要写。位置写锚点、不写毫米。\n\n"
         "## 输入\n"
         "- `<instruction>`：用户的原话。\n"
         "- `<scene>`：画布快照（JSON）：`page`（页面毫米尺寸）、`panels_by_ref`（子图短号 → 子图对象 id）、`panels`（子图短号 → 画布毫米外框 `box_mm`、`measured`；`measured: false` 的子图没量过〔`unmeasured` 是原因码〕，新增标注只能锚在它的外框上）、`scene`（量过的子图：`panels[].axes`〔gid、毫米框、xlim / ylim〕、`elements`〔gid、角色、标签、毫米墨迹框〕、`free` 空白区、`style`；没有这一项 = 一张都没量过）、"
@@ -208,10 +208,16 @@ def system_prompt(locale: str | None = None) -> str:
         "## 补丁怎么写\n"
         f"{ve.OPS_DOC}\n\n"
         "- `id` / `ids` / `group` 只能逐字取 `<scene>` 里 `vector_objects` 的 `id`（组 id 取对象的 `group`），不许编造。\n"
+        "- 画简单图形（如旗帜）：整体锚在用户指的那张子图的方位点上（没指就取第一张），用 `shape` 条目：底色块用 `rect` 加 `fill` 与 `stroke: false`，"
+        "星形用 `star`（`sides` 默认 5 即五角星，`rotationDeg` 顺时针，星的一个角默认朝上），"
+        "各部件的位置都写成相对同一个锚点的 `offset_mm`，尺寸按旗面比例（国旗 3:2）换算成毫米，别超出页面（`page`）。\n"
+        "- 五星红旗（直接照这张表按比例放大，不要自己推算角度）：旗面宽 30、高 20（单位 u，实际毫米 = u × 缩放），底色块 `fill` #DE2910 无描边；"
+        "大星中心 (5, 5)、外接框 6×6；四颗小星外接框都是 2×2、中心依次 (10, 2)、(12, 4)、(12, 7)、(10, 9)，`rotationDeg` 依次 −121、−98、−74、−51（各自一个角对着大星）；"
+        "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
         "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`；"
         "但字号、线宽、颜色、文字这类字段用 `set` 直接给目标值。\n"
         "- 改动要小而准，指令没要求的不动；指令说「所有 / 全部」就把每个符合的对象都列出来。\n"
-        "- 做不到的（要改图内数据元素、要新增标注之外的东西、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
+        "- 做不到的（要改图内数据元素、要新增标注与简单几何图形之外的东西（照片、复杂插画、要自由曲线的图形）、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
         "放进 `unhandled`，`reason` 写一句话说明原因。\n\n"
         "## 本次调用的方式\n"
         "- 一问一答，没有工具，不能提问（`add` 说明里提到的 `tavotto_mechanism_catalog` 在这里没有：图元清单就是 `<mechanism_catalog>`，没有那个块就不能写 `glyph`）。\n"
@@ -314,6 +320,19 @@ def _dropped(i: int, op: object, exc: ve.EditError) -> dict:
     return out
 
 
+def _drop_nulls(op: object) -> object:
+    """操作本身与 `add` 的每个条目里值为 null 的键去掉（只去最外两层：操作、条目；条目里更深的结构原样）。"""
+    if not isinstance(op, dict):
+        return op
+    out = {k: v for k, v in op.items() if v is not None}
+    if isinstance(out.get("items"), list):
+        out["items"] = [
+            {k: v for k, v in it.items() if v is not None} if isinstance(it, dict) else it
+            for it in out["items"]
+        ]
+    return out
+
+
 def validate_ops(
     obj: object,
     canvas: dict,
@@ -332,6 +351,9 @@ def validate_ops(
     raw_unhandled = obj.get("unhandled", [])
     if not isinstance(raw_unhandled, list):
         raise ValueError("vector ops shape")
+    # 模型常把「没有的可选键」写成 null（真机：add 操作带了 `"frame": null` 整批被拒、什么都没画）：null 当没写；只对模型回包这一路，
+    # 直接给补丁（`plan(canvas, ops)`）与插件仍是严格的闭集
+    obj = {**obj, "ops": [_drop_nulls(op) for op in obj["ops"]]}
     objects = canvas.get("objects") or []
     page = la._page(canvas)  # noqa: SLF001
     # 子图要量：`add` 的数据锚点要这批描述的数据点（`ve._needs_panels`）；没给 `measure` 就只有外框（内存路径）

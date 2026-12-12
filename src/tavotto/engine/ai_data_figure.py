@@ -395,6 +395,9 @@ class DataSummary:
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
     design: dict[str, str] = field(default_factory=dict)
+    #: 等距网格列（`grid_columns`）：数值列按行严格单调、相邻差值恒定（相对误差 < `GRID_REL_TOL`）、不少于 `GRID_MIN_ROWS` 行（0, 0.5, 1.0, …）。**只是结构事实**：
+    #: 等距的测量值也满足，单凭它不认横轴（规则只在「唯一一列等距」或「等距且名字在闭集里」时才用，见 `ai_data_recipe._grid_pick`）。小表 v2 才算；大表 / 合画 / v1 / `stack_view` 是空；不进 `to_dict`（ADR 0178 修订 2026-12-09）。
+    grid: list[str] = field(default_factory=list)
     #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
     #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
     row_index: list[str] = field(default_factory=list)
@@ -413,6 +416,9 @@ class DataSummary:
     header_line: int | None = None
     #: 读法的一部分：表头后紧跟的一行单位已被切掉（嗅探认出来的；只在读法与嗅探的表头行一致时才切）。脚本照抄；False = 读法不变
     units_row: bool = False
+    #: 单位行里每一列写的单位（列名 → 显示写法：`min`、`a.u.`、`°C`；那一格空着的列没有）。轴标题补单位、「几列能不能同轴」都看它；
+    #: 列名自己带单位时以列名为准（`column_unit`）。只是事实，不进 `to_dict`；没有单位行 = 空
+    col_units: dict[str, str] = field(default_factory=dict)
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
     #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
@@ -974,11 +980,29 @@ _UNITS_ROW_EXTRA = frozenset(
 )
 
 
+#: 单位行里一格的拆法：`mg/mL`、`mol·L-1`、`W m-2`、`cm⁻¹`、`1/cm`——按这些符号切开，去掉每一节末尾的幂次，逐节都得是认得的单位记号
+_UNIT_JOIN = re.compile(r"[/·*.\s]+")
+_UNIT_EXP = re.compile(r"\^?[-−⁻+]?[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]+$")
+_UNIT_ROW_TOKENS = (
+    frozenset(UNITS)
+    | _UNIT_TOKENS_EXTRA
+    | {"Å", "°C", "℃", "°F", "°", "Ω", "kΩ", "MΩ", "pM", "fM", "pA", "nA", "pm", "wt%", "mmol", "umol", "nmol", "GPa", "mPa", "mbar", "atm", "Torr", "mN", "cal", "kcal", "meV", "keV", "MeV", "Oe", "G", "ppm", "ppb", "cP", "mS", "OD"}
+) - {"per", "pct", "percent", "px"}  # fmt: skip
+
+
+def _unit_cell(cell: str) -> bool:
+    """单位行里的一格是不是裸写的单位（只给「这一行是不是单位行」用，不改列名后缀的闭集 `UNITS`）。"""
+    if cell in UNITS or cell.lower() in _UNITS_ROW_EXTRA:
+        return True
+    text = cell.replace("µ", "u").replace("μ", "u")
+    text = text[2:] if text.startswith("1/") else text
+    parts = [_UNIT_EXP.sub("", p) for p in _UNIT_JOIN.split(text)]
+    return bool(parts) and all(p in _UNIT_ROW_TOKENS for p in parts)
+
+
 def _units_like(cells) -> bool:
     cells = [c.strip() for c in cells if c.strip()]
-    return bool(cells) and all(
-        _UNITS_CELL.match(c) or c in UNITS or c.lower() in _UNITS_ROW_EXTRA for c in cells
-    )
+    return bool(cells) and all(_UNITS_CELL.match(c) or _unit_cell(c) for c in cells)
 
 
 def _block(records):
@@ -1028,6 +1052,8 @@ class TextLayout:
     sure: bool
     #: 表头行后面紧跟一行单位（`nm  a.u.`）、再往后才是数据：读表时把这一行切掉（不是数据，也不是第二个表头）
     units: bool = False
+    #: 那一行单位的单元格原文（`units` 为假时空）
+    unit_cells: tuple[str, ...] = ()
     #: 这张表没有表头行（第一条记录整行都是数值、下面也是数值）：`header_line` 是第一条数据的物理行号，列名叫 `col1`…；读表时第一条记录算数据
     no_header: bool = False
 
@@ -1093,13 +1119,16 @@ def _pick_header(d: str, block, width: int, k: int) -> TextLayout:
         pick = cands[u - 1]
     else:
         pick = next((r for r in cands if _name_like(r[1])), cands[0])
-    return TextLayout(d, pick[0], len(cands) == 1, _units_follow(block, pick, k, width))
+    units = _units_follow(block, pick, k, width)
+    return TextLayout(
+        d, pick[0], len(cands) == 1, units, tuple(block[k - 1][1]) if units else ()
+    )  # 单位行就是第一条数据之前的最后一条（`_units_follow`）
 
 
 def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
     """XLSX 的表头行是哪一行（工作表行号）——**只在第一条非空行读不成表头时**才问（`_summarize_book`）：开头有标题行（`酶标仪导出 2026-11-20`）、
     列名在后面几行。判据与文本表是同一个（`_block` / `_numeric_columns` / `_header_end` / `_pick_header`；XLSX 的每一行已经是切好的格子，所以没有分隔符那一层）。
-    给不出（没有成块的数据、没有候选、猜的就是第一行、表头后紧跟单位行——XLSX 不切单位行）= None，调用方照旧报原来的错。"""
+    给不出（没有成块的数据、没有候选、猜的就是第一行）= None，调用方照旧报原来的错。列名行后面紧跟的单位行由 `_summarize_book` 切（`_units_below`）。"""
     recs = [(n, list(r)) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
     blk = _block(recs)
     if blk is None:
@@ -1109,9 +1138,23 @@ def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
     if k < 1:
         return None
     layout = _pick_header("xlsx", block, width, k)
-    if layout.units or layout.header_line == recs[0][0]:
-        return None
-    return layout.header_line
+    return None if layout.header_line == recs[0][0] else layout.header_line
+
+
+def _units_below(rows: list[list[str]]) -> bool:
+    """XLSX：`rows`（第一条就是列名行、没有全空行）的第二条是不是单位行。判据与文本表同一套（`_name_like` / `_is_units_row`）：列名行像名字、
+    第二条整行都是裸写的单位（空着的格子不算）、写着单位的那几列、第三条里得是数（空着不算，至少一格是数）。
+    没有第三条、单位落在文字列上（`M | （空）`：性别是 M、数值缺失的一行**数据**）= 说不准，不切。"""
+    if len(rows) < 3 or not _is_units_row(rows[1], len(rows[1])):
+        return False
+    names = [c for c in rows[0] if c.strip()]
+    below = [d for u, d in zip(rows[1], rows[2]) if u.strip() and d.strip()]
+    return bool(names) and _name_like(names) and bool(below) and all(_numlike(d) for d in below)
+
+
+def unit_row_map(header, cells) -> dict[str, str]:
+    """单位行 → `DataSummary.col_units`：空格子没有单位；闭集里的写法换成显示写法（`degC` → `°C`），其余原样。"""
+    return {h: UNITS.get(c.strip(), c.strip()) for h, c in zip(header, cells) if h and c.strip()}
 
 
 def _detect(text: str, suffix: str) -> TextLayout | RaggedLayout | None:
@@ -1471,6 +1514,7 @@ def _read_small_text_table(
             header_line=line,
             encoding=encoding,
             units_row=units,
+            unit_cells=layout.unit_cells if units else (),
             no_header=no_header,
         )
     except DataSourceError as exc:
@@ -1868,6 +1912,10 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
                         encoding=encoding, units_row=units, no_header=no_header, path=str(p),
                         pos=fh.buffer.tell, col_tags=col_tags,
                     )  # fmt: skip
+                    if units:
+                        summ = replace(
+                            summ, col_units=unit_row_map(summ.columns, layout.unit_cells)
+                        )
     except csv.Error:
         return _unreadable("data_malformed")
     except (OSError, UnicodeDecodeError):
@@ -2309,6 +2357,13 @@ def _summarize_book(
     numbers = list(getattr(book, "row_numbers", []))
 
     def one(rows, nums, hrow):
+        # 列名行后紧跟的单位行（`min | a.u.`）不是数据：切掉、记下每列的单位。生成的脚本里由 `read_xlsx(…, units_row)` 做同一件事。全空行先去掉再看「下一行」
+        unit_cells: tuple[str, ...] = ()
+        if v2 and len(nums) == len(rows):
+            kept = [(n, r) for n, r in zip(nums, rows) if any(c.strip() for c in r)]
+            if _units_below([r for _, r in kept]):
+                unit_cells = tuple(kept.pop(1)[1])
+                rows, nums = [r for _, r in kept], [n for n, _ in kept]
         if v2:
             rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
         return replace(
@@ -2323,6 +2378,8 @@ def _summarize_book(
                 parse=parse,
                 header_row=hrow,
                 header_line=hrow,
+                units_row=bool(unit_cells),
+                unit_cells=unit_cells,
             ),
             kind="xlsx",
         )
@@ -2366,6 +2423,7 @@ def _summarize(
     header_line: int | None = None,
     encoding: str | None = None,
     units_row: bool = False,
+    unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
@@ -2446,6 +2504,7 @@ def _summarize(
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
+        grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
         row_numbers=list(row_numbers[1:]) if row_numbers and keep_rows else [],
@@ -2454,6 +2513,7 @@ def _summarize(
         header_line=header_line,
         encoding=encoding,
         units_row=units_row,
+        col_units=unit_row_map(header, unit_cells),
         no_header=no_header,
     )
 
@@ -2888,6 +2948,14 @@ def _structure_from(header, per, levels, n, facts: _Facts):
             and all(kinds[h] == "numeric" for h in rest)
             and (kinds[first] in ("numeric", "date") or first_labels is not None)
         ):
+            layout = "wide"
+        elif (
+            not groups
+            and kinds[first] in ("numeric", "date")
+            and sum(1 for h in rest if kinds[h] == "numeric") >= 2
+            and all(kinds[h] in ("numeric", "text") for h in rest)
+        ):
+            # 宽表带文字备注列（取值每格不同的文字，不是分组）：备注列不参与「其余列全是数」的判断（ADR 0178 修订 2026-12-09）
             layout = "wide"
     return layout, groups, id_like, repeats
 
@@ -3383,6 +3451,9 @@ DESIGN_BLOCK_LONG_SHARE = 0.9
 DESIGN_BLOCK_MIN_DISTINCT = 3
 #: `block`：够长的块里，从同一个值起头的块要占这个比例以上（每个个体都从时间 0 起；一个测量值（体重）逐个体随时间增长，起点各不相同）
 DESIGN_BLOCK_SAME_START = 0.8
+#: `block`：除第一块外，每个够长的块里至少这个比例的不同取值也在别的块里出现过（各个个体测的是同一套时间点；一个测量值只会巧合地撞上一两个值，起点那个 1.00 回落后再出现一次不算）。
+#: 比例恰好等于它算过（边界归 block），低于它不是（ADR 0178 修订 2026-12-09）
+DESIGN_BLOCK_SHARED = 0.5
 
 
 def _same_start(blocks: list[list[float]]) -> bool:
@@ -3397,7 +3468,7 @@ def design_kind(values: list[float]) -> str | None:
 
     * `block`：把整列按「下降处」切成块（相邻两行后一个更小就另起一块，所以块内按行不减、允许同一个取值重复几行）：至少 2 块、够长的块（`DESIGN_BLOCK_MIN_LEN` 行以上）里的行占整列
       `DESIGN_BLOCK_LONG_SHARE` 以上、每个够长的块至少 `DESIGN_BLOCK_MIN_DISTINCT` 个不同取值、**同一个起点值**的块占够长的块的 `DESIGN_BLOCK_SAME_START` 以上
-      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数（块与块之间取值重复出现——各个个体的同一套时间点）。
+      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数、**且除第一块外每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值在别的块里也出现**（块与块之间共享同一套取值——各个个体的同一套时间点；只有起点那一个值重复不算）。
     * `levels`：不同取值 2–`DESIGN_MAX_LEVELS` 个、平均每个取值至少对应 `DESIGN_LEVEL_AVG_REPEATS` 行、每个取值至少出现 `DESIGN_LEVEL_MIN_REPEATS` 次（几个剂量 / 时间点各做若干次）。
     * `monotone_levels`：满足 `levels` 且整列按行不减（按组排好序的编号 / 剂量）。
 
@@ -3437,9 +3508,26 @@ def _ordered_kind(values: list[float]) -> str | None:
         and sum(len(b) for b in long_blocks) >= DESIGN_BLOCK_LONG_SHARE * n
         and all(len(set(b)) >= DESIGN_BLOCK_MIN_DISTINCT for b in long_blocks)
         and _same_start(long_blocks)
+        and _blocks_share_values(blocks)
     ):
         return "block"
     return None
+
+
+def _blocks_share_values(blocks: list[list[float]]) -> bool:
+    """`block` 的「块间共享同一套取值」：除第一块外，每个够长的块里至少 `DESIGN_BLOCK_SHARED` 比例的不同取值，在**别的块**里也出现过。
+    只有一个值重复（回落后又从同一个起点值起头）不够——那是测量值的巧合，不是各个个体的同一套时间点。"""
+    for i, b in enumerate(blocks):
+        if i == 0 or len(b) < DESIGN_BLOCK_MIN_LEN:
+            continue
+        mine = set(b)
+        others: set[float] = set()
+        for j, o in enumerate(blocks):
+            if j != i:
+                others.update(o)
+        if len(mine & others) < DESIGN_BLOCK_SHARED * len(mine):
+            return False
+    return True
 
 
 def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
@@ -3458,6 +3546,47 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
         k = design_kind(vals)
         if k is not None:
             out[h] = k
+    return out
+
+
+#: 等距网格：至少这么多行（与趋势至少要有的不同 x 个数 `ai_data_recipe.MIN_X_TREND` 同一个数）；相邻差值与首个差值的相对误差上限
+GRID_MIN_ROWS = 3
+GRID_REL_TOL = 1e-9
+
+
+def grid_values(values: list[float]) -> bool:
+    """一列数值（按行序、全部有限）是不是等距网格：严格单调（升或降，所以每个取值只出现一次）、至少 `GRID_MIN_ROWS` 个、相邻差值恒定（与首个差值的差不超过 `GRID_REL_TOL` × |首个差值|）。
+    **只看取值，不看列名**；等距的测量值（按固定步长排好的读数）同样满足——所以它只是证据，不单独成立。"""
+    n = len(values)
+    if n < GRID_MIN_ROWS:
+        return False
+    d0 = values[1] - values[0]
+    if d0 == 0:
+        return False
+    up = d0 > 0
+    tol = GRID_REL_TOL * abs(d0)
+    for i in range(1, n):
+        d = values[i] - values[i - 1]
+        if (d > 0) != up or abs(d - d0) > tol:
+            return False
+    return True
+
+
+def grid_columns(header, rows, per, id_like, row_index) -> list[str]:
+    """每个「纯数值、不是编号 / 行号」的列里满足 `grid_values` 的（表里的列顺序）。缺格 / `nan` 不参与，缺得多（超过 `DESIGN_MAX_MISSING`）的列不判（与 `design_kinds` 同口径）；
+    没有行数据得到空。"""
+    out: list[str] = []
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        s = per[h]
+        if s.kind != "numeric" or h in id_like or h in row_index:
+            continue
+        if (s.empty + s.nan) > DESIGN_MAX_MISSING * len(rows):
+            continue
+        vals = [v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric"]
+        if grid_values(vals):
+            out.append(h)
     return out
 
 
@@ -3530,37 +3659,81 @@ class Unsupported:
     reason: str
 
 
-def _mentioned(instruction: str, columns: list[str]) -> list[str]:
-    """指令里**按词**提到的列名，按出现位置排序（`ab` 不算提到 `a`）。
-
-    收集每个列名的全部出现区间；某个命中区间被**另一个更长列名**的命中区间完全覆盖就丢掉（`温度值` 里的 `温度` 不算
-    提到 `温度`）。一个列名只要还有一处未被覆盖的出现就算提到。"""
+def _mention_spans(instruction: str, columns: list[str]) -> list[tuple[int, int, str]]:
+    """指令里**按词**提到的列名的每一处 `(起, 止, 列名)`，按位置排序（`ab` 不算提到 `a`）；某一处被**另一个更长列名**的命中区间完全覆盖就不算
+    （`温度值` 里的 `温度`）。"""
     spans: dict[str, list[tuple[int, int]]] = {}
     for c in columns:
         for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(c)}(?![A-Za-z0-9_])", instruction):
             spans.setdefault(c, []).append((m.start(), m.end()))
-    hits = []
-    for c, ss in spans.items():
-        for a, b in ss:
-            covered = any(
-                len(o) > len(c) and oa <= a and b <= ob
-                for o, oss in spans.items()
-                for oa, ob in oss
-            )
-            if not covered:
-                hits.append((a, c))
-                break
-    return [c for _, c in sorted(hits)]
+    return sorted(
+        (a, b, c)
+        for c, ss in spans.items()
+        for a, b in ss
+        if not any(
+            len(o) > len(c) and oa <= a and b <= ob for o, oss in spans.items() for oa, ob in oss
+        )
+    )
+
+
+def _mentioned(instruction: str, columns: list[str]) -> list[str]:
+    """指令里**按词**提到的列名，按（第一处未被更长列名覆盖的）出现位置排序、不重复。"""
+    return list(dict.fromkeys(c for _a, _b, c in _mention_spans(instruction, columns)))
+
+
+#: 以下几条都在空白折成一格之后的话上匹配（`_x_from_phrase`），所以写 ` ?` 而不是 `\s*`：没有回溯空间
+#: 「横轴是 X」的说法：关键词后面**紧跟着**列名才算（中间只许空白 / 引号 / the）。先试这一组，再试 vs 一类（`drugA vs ctrl over time_h` 的横轴是 time_h）
+_X_BEFORE = (
+    r"随着?",
+    r"横(?:轴|坐标) ?(?:是|为|用|取|[:：])",
+    r"\bas a function of\b",
+    r"\bover\b",
+    r"\bacross\b",
+)
+_X_BEFORE_WEAK = (r"\b(?:vs\b\.?|versus\b|against\b)",)
+#: 列名写在前面的说法：「以 X 为横轴」「X 作横坐标」
+_X_AFTER = r" ?[\"'“”‘’「」`]? ?(?:作为|当作|为|作|做|当) ?横(?:轴|坐标)"
+_X_GAP = r" ?(?:the )?[\"'“”‘’「」`]? ?"
+#: `averaged over rep1` 说的是对谁求平均，不是横轴
+_AVERAGED = re.compile(r"(?:\b(?:mean|means|average|averaged|averages|averaging)|平均) ?$", re.I)
+#: 紧跟着又是一个列名（`across rep1, rep2 and rep3`）：在列举几列，不是在说横轴
+_LIST_SEP = re.compile(r" ?(?:,|，|、|/|&|和|与|及|\band\b) ?(?:and |和)?", re.I)
 
 
 def _x_from_phrase(instruction: str, columns: list[str]) -> str | None:
-    """「随 X 的变化」「随 X 变化」「vs X」「versus X」「against X」里的 X。"""
-    for pat in (r"随\s*(.+?)\s*(?:的)?变化", r"\b(?:vs\.?|versus|against)\s+(\S+)"):
-        m = re.search(pat, instruction)
-        if m:
-            found = _mentioned(m.group(1), columns)
-            if found:
-                return found[0]
+    """话里明说当横轴的那一列（只认逐字存在的列名，列名里可以有空格 / 括号）：「随 X 变化」「以 X 为横轴」「横轴是 X」「over / across / as a function of X」
+    「vs / versus / against X」。说不准（`over` / `across` 后面是一串列名、`averaged over X`）= None。`by X` 不认：多半是分组（`colored by`）。"""
+    # 连着的空白先折成一格（列名里的同样折）：免得一长串空白让说法正则反复回溯
+    squeezed = {re.sub(r"\s+", " ", c): c for c in columns}
+    found = _x_phrase_hit(re.sub(r"\s+", " ", instruction), list(squeezed))
+    return squeezed.get(found) if found is not None else None
+
+
+def _x_phrase_hit(instruction: str, columns: list[str]) -> str | None:
+    """`_x_from_phrase` 的匹配部分（`instruction` 里没有连着的空白）。"""
+    spans = _mention_spans(instruction, columns)
+    for _a, b, c in spans:
+        if re.match(_X_AFTER, instruction[b:]):
+            return c
+    starts = {a: (b, c) for a, b, c in spans}
+    for pat in (*_X_BEFORE, *_X_BEFORE_WEAK):
+        for m in re.finditer(pat + _X_GAP, instruction, re.I):
+            hit = starts.get(m.end())
+            if hit is None:
+                continue
+            if pat in (r"\bover\b", r"\bacross\b"):
+                sep = _LIST_SEP.match(instruction, hit[0])
+                if _AVERAGED.search(instruction[: m.start()]) or (sep and sep.end() in starts):
+                    continue
+            return hit[1]
+    # 关键词与列名之间隔着别的字（`随实验时间 time_h 的变化`、`vs log(conc)`）
+    _head, sep, tail = instruction.partition("随")
+    loose = [tail[: tail.find("变化")]] if sep and "变化" in tail else []
+    loose += [m.group(1) for m in re.finditer(r"\b(?:vs\.?|versus|against) (\S+)", instruction)][:1]
+    for text in loose:
+        found = _mentioned(text, columns)
+        if found:
+            return found[0]
     return None
 
 
@@ -3621,7 +3794,39 @@ def axis_label(column: str, summary: DataSummary | None = None) -> str:
     stat = summary.per_column.get(column) if summary is not None else None
     if stat and stat.numeric > 0 and stat.percent_numeric == stat.numeric and "%" not in column:
         return f"{column} (%)"
-    return column
+    unit = row_unit(column, summary)
+    return f"{column} ({unit})" if unit else column
+
+
+#: 列名**最后一对**括号里的内容（`Time (min)`、`Load [N]`、`Mass (dry) (g)`）
+_NAME_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]+)[)）\]】]\s*$")
+
+
+def row_unit(column: str, summary: DataSummary | None) -> str | None:
+    """**给轴标题补**的单位：这一列在单位行里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。
+    「是不是同一个单位」别用它判（列名写了单位的列会变成「没有单位」），用 `column_unit`。"""
+    if summary is None or unit_key(column) or _NAME_BRACKET.search(column):
+        return None
+    return summary.col_units.get(column)
+
+
+def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先；表有单位行时再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
+    最后是单位行里的；认不出 = None。没有单位行的表只看后缀（既有行为）。"""
+    key = unit_key(column)
+    if key or summary is None or not summary.col_units:
+        return key
+    m = _NAME_BRACKET.search(column)
+    inner = m.group(1).strip() if m else ""
+    if _unit_cell(inner):
+        return UNITS.get(inner, inner)
+    return summary.col_units.get(column)
+
+
+def shared_row_unit(columns, summary: DataSummary | None) -> str | None:
+    """几列在单位行里写的是同一个单位（每一列都有）→ 它；否则 None。"""
+    units = {row_unit(c, summary) for c in columns}
+    return next(iter(units)) if len(units) == 1 else None
 
 
 #: 多条纵轴共用一个量名时，这个量名至少这么长（`x` / `v` 这类一个字母的共同后缀不是量名）

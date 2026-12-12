@@ -47,7 +47,7 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
-import { overrideCounts } from '@/lib/overrideCounts'
+import { overrideCounts, userEditCount } from '@/lib/overrideCounts'
 import { isVectorFileKind, type PanelObject, type PanelRotation } from '@/types/document'
 import {
   panelAspectLocked,
@@ -68,6 +68,7 @@ import { INSPECTOR_LABEL_W } from './layout'
 import { OriginalFileActions } from './OriginalFileActions'
 import { GeometryGrid, GeometrySpacer, MmField } from './MmField'
 import { shared } from './common'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案：inspector:panel.*，历史标签 inspector:history.* */
 const pn = (key: string, values?: Record<string, unknown>) =>
@@ -882,7 +883,7 @@ export function SourceSection({
   useTranslation('inspector')
   const open = useInspectorPrefs((s) => s.advancedOpen['panel'] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
-  const overrides = panel?.overrides.length ?? 0
+  const overrides = panel ? userEditCount(panel.overrides) : 0
   const runtime = panel?.fileKind === 'runtime'
   if (!panel?.script && !objs.length) return null
   // 收起时右边写当前值：脚本文件名（mono、ink-3；被截断时 title 给完整路径）——「属性 = 值」的一张表，
@@ -895,8 +896,8 @@ export function SourceSection({
       onToggle={() => setOpen('panel', !open)}
       value={
         script ? (
-          <span data-source-script title={script} className="font-mono text-xs">
-            {script.split(/[\\/]/).pop()}
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
           </span>
         ) : undefined
       }
@@ -936,9 +937,7 @@ function RuntimeSourceArea({ panel }: { panel: PanelObject }) {
     <div className="flex flex-col gap-1.5">
       <Notice>{translate('assets.runtimeNoFile', { ns: 'workspace' })}</Notice>
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-3" title={script}>
-          {script}
-        </span>
+        <MiddleEllipsis text={script} kind="path" className="flex-1 font-mono text-xs text-ink-3" />
         <Button
           variant="secondary"
           size="sm"

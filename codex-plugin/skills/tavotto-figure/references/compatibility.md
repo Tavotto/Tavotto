@@ -40,7 +40,7 @@ Codex 内嵌画布、Tavotto 桌面窗口——背后是同一个引擎、同一
 
 ## 投稿前检查查什么
 
-`tavotto_preflight` 按 profile（默认 `lab-publication-v1`）体检，四档：
+`tavotto_preflight` 按 profile 体检（没给 `profile_id` / `journal_id` 时按 `readability-v1` 通用可读性：只查越界、缺素材、缺字形、位图 DPI 与 6 pt 字号下限；要课题组的严格版式传 `profile_id: "lab-publication-v1"`），四档：
 
 | 等级 | 含义 | 举例 |
 | --- | --- | --- |

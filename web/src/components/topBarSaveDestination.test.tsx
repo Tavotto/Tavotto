@@ -78,6 +78,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
   setCurrentProjectId(null)
   useProjectStore.setState({ project: null })
+  useDocumentStore.setState({ projectFolderMissingFor: null })
   vi.mocked(runManualSave).mockClear()
 })
 
@@ -131,6 +132,31 @@ describe('保存去向', () => {
     await render()
     expect(label().dataset.saveDestination).toBe('local')
     expect(dot()).toBeNull()
+  })
+})
+
+describe('项目文件夹不在原位（B4）', () => {
+  it('绑定且最新也不说「已保存到项目文件夹」：顶栏落到「项目文件夹不在原位」，自动展开说明与「重新选择文件夹」', async () => {
+    setCurrentProjectId('p1')
+    useProjectStore.setState({ project: { open: true, id: 'p1', autosave_into_project: true, writable: true } })
+    setProjectFile({ projectId: 'p1', name: 'A', file: 'tavottofile/A.json', revision: 'r', dirty: false })
+    useDocumentStore.setState({ projectFolderMissingFor: 'p1' })
+    await render()
+    expect(label().dataset.docIssue).toBe('folder_missing')
+    expect(label().textContent).toContain('项目文件夹不在原位')
+    expect(label().textContent).not.toContain('已保存到项目文件夹')
+    // 说明块自动展开（会丢编辑的那一档，与「保存失败」同级）：一句话 + 一个动作
+    const action = document.body.querySelector<HTMLButtonElement>('[data-folder-missing-action]')
+    expect(action?.textContent).toBe('重新选择文件夹')
+  })
+
+  it('别的项目的标记不算数；换到别的项目后自己熄灭', async () => {
+    setCurrentProjectId('p2')
+    useProjectStore.setState({ project: { open: true, id: 'p2', autosave_into_project: true, writable: true } })
+    useDocumentStore.setState({ projectFolderMissingFor: 'p1' })
+    await render()
+    expect(label().dataset.docIssue).toBeUndefined()
+    useDocumentStore.setState({ projectFolderMissingFor: null })
   })
 })
 

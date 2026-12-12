@@ -5,6 +5,7 @@ request <- jsonlite::fromJSON(args[[1L]], simplifyVector = FALSE)
 bridge <- new.env(parent = baseenv())
 sys.source(request$bridge, envir = bridge)
 adapter <- bridge$ggplot_adapter(request$adapter)
+if (!is.null(request$loaded)) file.create(request$loaded)
 
 if (identical(request$operation, "anchor")) {
   expressions <- parse(file = request$script, keep.source = TRUE, encoding = "UTF-8")

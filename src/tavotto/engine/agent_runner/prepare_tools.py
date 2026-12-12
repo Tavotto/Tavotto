@@ -15,13 +15,14 @@
 **发给模型的内容**（与维护者批准的隐私说明逐项对应；单一清单，改这里要同步 ADR 0215 与隐私文字）：
 
 1. 系统提示（本文件 `PREPARE_SYSTEM_PROMPT`，固定英文）。
-2. 首条消息：用户的一句话意图、源文件的**相对标签与字节数**（不含绝对路径、主目录名）、解释器与可用包的一行说明。
+2. 首条消息：用户的一句话意图、源文件的**相对标签与字节数**（不含绝对路径、主目录名）、解释器与可用包的一行说明、界面语言（**只有语言代码**：
+   `zh` / `en` 两个之一，闭集外不发；加上一句「用户没写请求，下面这句只是默认」的说明；ADR 0215 修订 2026-12-11）。
 3. `read_file` / `sample_file` 对 `source/…` 返回的**数据原文窗口**（开头 / 结尾 / 等距抽样，需要时更多；单次 ≤ `SOURCE_WINDOW_MAX`，整任务累计 ≤ `SOURCE_TOTAL_MAX`），只套密钥形状脱敏（`readscope.scrub_secret_shapes`）。
 4. 模型自己写的 `prepare.py` 的内容（它自己 `read_file` 读回时）。
 5. `run_python` / `check` 的结果：退出码、stdout / stderr 的尾部（路径换成标签、主目录换成 `~`，再过全套 `readscope.scrub`）、输出表的表头与前几行、行数与报告、检查的短码。单次与累计都有上限。
 6. 候选里 `out.csv`（脚本输出，由 `read_file` 窗口读）。
 7. 「接着说」（第二轮及以后，同一任务）：首条消息改为说明 `prepare.py` 已存在，并带上本任务里**之前的用户请求原文**（它们在之前的轮次里已发给同一个 AI，
-   不是新增外发内容）；累计上限（试跑次数、check 次数、数据原文总量、脚本输出总量）接着上一轮的用量算，不归零。
+   不是新增外发内容；界面语言代码同第 2 条，「接着说」沿用会话起头时记下的那一个）；累计上限（试跑次数、check 次数、数据原文总量、脚本输出总量）接着上一轮的用量算，不归零。
 
 不发：绝对路径、主目录名、白名单之外的任何文件内容（脚本进程读不到）、密钥。
 """
@@ -129,11 +130,18 @@ How to work:
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
    language of the user's request (what the table contains, what was dropped and why) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
-   "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). Failed checks let you fix and retry;
+   "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). When the two
+   columns you draw against each other are positions (a surface grid, a map, a two-parameter scan) and each position has one value,
+   give the two position columns as x and y and the value as `color`: the app draws a colour map of it (a scatter of a
+   coordinate against a height with a fit line would mean nothing). Failed checks let you fix and retry;
    check and finish share a small number of calls.
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
+
+Language: write every sentence the user will see (the finish summary, ask_user questions and options) in the language
+of the user's own request. When the first message names an interface language and says the user wrote no request, use
+that interface language instead.
 
 How to analyse (this decides what table you make; do it before writing any code):
 1. Say to yourself what the data is and which scientific question a researcher asks of it. If the user wrote a
@@ -244,6 +252,38 @@ class PrepareHooks:
     #: "run_chars", "earlier"}`——候选里已有的 `prepare.py`（凭父进程给的 sha256 才放行）、已用掉的四个累计量（**不归零**：上限按整个任务算，
     #: 数据原文累计上限就是外发范围）、本任务里之前的用户请求（已经发给过同一个 AI）。没有 = 第一轮，行为与之前逐字相同
     resume: dict | None = None
+    #: 界面语言的代码（`PREPARE_LANGUAGES` 的键，如 `zh` / `en`；闭集外一律 None）：首条消息里多一行语言名，用户没写请求时模型按它写总结 / 提问 / 选项。
+    #: 只有语言代码，没有任何用户内容；没有 = 首条消息与之前逐字相同
+    language: str | None = None
+    #: 本轮的请求是默认那一句（用户没有写要求，例如选中文件后自动开始整理）：此时模型没有用户的原话可参照语言
+    no_request: bool = False
+
+
+#: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）
+PREPARE_LANGUAGES = {"zh": "Simplified Chinese", "en": "English"}
+
+
+def normalize_language(value: object) -> str | None:
+    """请求里的 `locale`（`zh-CN` / `en_US` / `zh`）→ 闭集里的语言代码；认不出 / 不是字符串 = None（不猜、不报错）。"""
+    if not isinstance(value, str) or len(value) > 16:
+        return None
+    code = value.strip().lower().replace("_", "-").split("-")[0]
+    return code if code in PREPARE_LANGUAGES else None
+
+
+def _language_note(hooks) -> str:
+    """首条消息里的语言说明（带结尾空行）；没有语言代码 = 空串。"""
+    code = getattr(hooks, "language", None)
+    name = PREPARE_LANGUAGES.get(code) if isinstance(code, str) else None
+    if name is None:
+        return ""
+    note = f"Interface language: {name} ({code}).\n"
+    if getattr(hooks, "no_request", False):
+        note += (
+            "The user wrote no request; the request below is only a default. Write the summary, questions and options "
+            "the user will see in the interface language.\n"
+        )
+    return note + "\n"
 
 
 # --------------------------------------------------------------------------- 会话
@@ -749,6 +789,7 @@ class DataPrepareToolset:
                 "still count.\n"
                 f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
                 f"The conversation in this task so far:\n{_dialogue_text(resume)}\n\n"
+                f"{_language_note(hooks)}"
                 f"The user now says:\n{envelope.instruction}"
             )
         if resume:
@@ -769,12 +810,13 @@ class DataPrepareToolset:
                     if resume.get("dialogue")
                     else ""
                 )
-                + f"New request from the user:\n{envelope.instruction}"
+                + f"{_language_note(hooks)}New request from the user:\n{envelope.instruction}"
             )
         return (
             f"Raw data files (read-only):\n{files}\n\n"
             f"Script to create: {SCRIPT_NAME}\n"
             f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+            f"{_language_note(hooks)}"
             f"Request from the user:\n{envelope.instruction}"
         )
 
@@ -921,13 +963,19 @@ class DataPrepareToolset:
                             '"measure" when x is itself a value measured for each row (one row per atom / per sample / per '
                             "particle: a coordinate or another property; the points should be drawn as a scatter). `x_kind` only "
                             "applies to a numeric or date `x`: when `x` is a text column leave `x_kind` out (a text column is "
-                            "drawn as categories, never as a measured value). Leave it out when unsure. A suggestion only; "
-                            "the user can change it.",
+                            "drawn as categories, never as a measured value). `color` (optional): use it when the two "
+                            "coordinates are positions (a surface or slab grid, a map, a two-parameter scan) and each "
+                            "position has one value: give the two coordinate columns as `x` and `y` (one column) and the "
+                            "value as `color` (for example the surface height): it is drawn as a colour map with a colour "
+                            "bar. Never give a spatial coordinate as `x` with the height or another value as `y`: that "
+                            "would be drawn as a scatter with a fit line, which means nothing for positions. Leave it out "
+                            "when unsure. A suggestion only; the user can change it.",
                             "properties": {
                                 "y": {"type": "array", "items": {"type": "string"}},
                                 "x": {"type": ["string", "null"]},
                                 "group": {"type": ["string", "null"]},
                                 "x_kind": {"type": "string", "enum": ["ordered", "measure"]},
+                                "color": {"type": ["string", "null"]},
                             },
                         },
                     },

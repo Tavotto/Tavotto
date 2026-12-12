@@ -66,7 +66,7 @@ import { SearchInput } from '../ui/SearchInput'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
-import { TruncateMiddle } from '../ui/TruncateMiddle'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { CardMeta, CardPreview } from './assetCardParts'
 import { DrawerHeaderActions } from './DrawerHeader'
 import { ScriptLibrary } from './ScriptLibrary'
@@ -915,7 +915,7 @@ function FilterButton({
             完整路径在 title */}
         {figuresDir && (
           <p className="mt-0.5 font-mono type-meta" title={figuresDir}>
-            <TruncateMiddle text={figuresDir} />
+            <MiddleEllipsis text={figuresDir} kind="path" title={false} />
           </p>
         )}
       </div>
@@ -1180,6 +1180,13 @@ function RuntimeAssetCard({
       aria-keyshortcuts={asset.descriptor ? CARD_KEYSHORTCUTS : 'Enter Space'}
       tabIndex={tabbable ? 0 : -1}
       data-card={asset.id}
+      // 跑过的（有描述符）可以拖进画布，与文件卡同一个拖拽类型、同一条加图路径；还没跑过的没有尺寸，不能拖
+      draggable={!!asset.descriptor}
+      onDragStart={(e) => {
+        if (!asset.descriptor) return
+        e.dataTransfer.setData('application/x-panel-id', asset.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
       onClick={onSelect}
       onDoubleClick={primary}
       onFocus={onSelect}
@@ -1276,7 +1283,7 @@ function RuntimeAssetCard({
                   w: formatCm(asset.size_mm[0]),
                   h: formatCm(asset.size_mm[1]),
                 })
-              : { text: asset.script, title: asset.script },
+              : { text: asset.script, title: asset.script, path: true },
         ]}
         used={used}
         // 只留状态文字：「重新运行」是真按钮，住在列表下方的 `SelectedAssetActions`——

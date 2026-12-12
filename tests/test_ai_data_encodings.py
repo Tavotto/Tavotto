@@ -242,7 +242,10 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-04 点很多的折线图不画圆点、线细一档：公共模块多了 `dots_apart`（脚本里点 + 折线的趋势图才调它；只改这类图）→ `tavotto_plot_0461d385.py`
 #: 2026-12-05 横向排序点图（ADR 0178 修订）：公共模块多了 `fit_rank_rows`（只有 `orient == "h"` 的脚本才调它；别的图一个像素不变）→ 这一个
 #: 2026-12-05（第二期）排序点图同一行多个颜色的点：公共模块多了 `rank_more_cells`（只有多列的排序点图脚本才调它；别的图一个像素不变）→ 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_a73f7d93.py"
+#: 2026-12-11 平面分布图（ADR 0178 修订）：公共模块多了 `field_data` / `field_key` / `field_grid` / `field_limits` / `field_spacing` / `field_figsize` / `fit_field_markers`（只有平面分布图脚本才调它们；别的图一个像素不变） → 这一个
+#: 2026-12-11 XLSX 列名行后紧跟的单位行：`read_xlsx` 多一个可选的 `units_row` 参数（只在认出单位行时写进脚本；别的脚本文本与图都不变）→ 这一个
+#: 2026-12-11 等比例散点 + y = x（ADR 0178 修订）：公共模块多了 `identity_limits`（只有这一种画法的脚本才调它；别的图一个像素不变）→ 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_5bf4222d.py"
 
 
 # =========================================================================== 接口

@@ -18,7 +18,7 @@ import { subscribeMath } from '@/lib/mathtext'
 import { currentProjectId } from '@/lib/session'
 import { needsFigureArchiveSource } from '@/lib/panelSourceEvidence'
 import { subscribeSourceFonts } from '@/lib/sourceFontCache'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import {
   filterIssues,
   summaryFor,
@@ -94,7 +94,7 @@ export function collectCanvases(): CanvasInput[] {
     // 名字同理：`canvases[].name` 要等切画布才回写，激活画布的现值在 `doc` 上
     const canvasName = active ? s.doc.name : c.name
     // 「这个项目按哪套规范检查」的唯一判据（ADR 0029）——**不在这里再挑一遍**
-    const profile = resolveDocumentSpec(doc.profile, catalog).profile
+    const profile = resolveCheckSpec(doc.profile, catalog).profile
     return { canvasId: c.id, canvasName, doc, profile }
   })
 }

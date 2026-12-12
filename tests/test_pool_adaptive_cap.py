@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import threading
+import time
 
 import pytest
 
@@ -213,6 +214,109 @@ def test_adaptive_cap_removes_the_cliff(rig, monkeypatch, adaptive, scripts):
     assert pool.max_alive() == 8
     _rotate(rig, [f"s{i}.py" for i in range(scripts)], rounds=5)
     assert len(rig.cold) == scripts  # 每个脚本只冷启动一次
+
+
+# ------------------- 正在收尾的会话不算「关不掉」 -------------------
+
+
+def _retiring_workers(monkeypatch, shutdown):
+    """会进退役账本的会话（真 `EngineWorker` 的形状），关停行为由 `shutdown(worker)` 定。"""
+
+    class Retirable(Worker):
+        def _terminate_and_reap(self, graceful=True):
+            return self.shutdown()
+
+        def shutdown(self):
+            return shutdown(self)
+
+    monkeypatch.setattr(pool, "_new_worker", lambda script, d, entry, **kw: Retirable(script))
+
+
+def test_more_figures_than_sessions_wait_for_closing_sessions(rig, monkeypatch):
+    """12 张图同时要画、上限 3：被挤掉的会话还在收尾时，后来的排队等名额，一张都不报错。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", 3)
+
+    def slow_close(worker):
+        time.sleep(0.05)
+        worker.running = False
+        return True
+
+    _retiring_workers(monkeypatch, slow_close)
+    errors, start = [], threading.Barrier(12)
+
+    def one(i):
+        start.wait()
+        try:
+            rig.take(f"s{i}.py")
+        except pool.WorkerError as exc:
+            errors.append(exc.code)
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert not any(t.is_alive() for t in threads)
+    assert errors == []
+
+
+def test_waiting_for_a_slot_does_not_hold_the_pool_lock(rig, monkeypatch):
+    """等名额时别的热会话照常能取；收尾一完，等的那张立刻放行。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    release = threading.Event()
+
+    def close(worker):
+        release.wait(20)
+        worker.running = False
+        return True
+
+    _retiring_workers(monkeypatch, close)
+    rig.take("a.py")
+    hot = rig.take("b.py")  # 挤掉 a：a 卡在收尾里，占着唯一的名额
+    got = []
+    waiter = threading.Thread(target=lambda: got.append(rig.take("c.py")))
+    waiter.start()
+    waiter.join(0.2)
+    assert waiter.is_alive() and not got
+    assert rig.take("b.py") is hot
+    release.set()
+    waiter.join(10)
+    assert got and got[0].script_name == "c.py"
+
+
+def test_a_failed_close_still_refuses_at_once(rig, monkeypatch):
+    """关闭没被确认的不是「正在收尾」：照旧当场拒绝，名额不放宽。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    closed = threading.Event()
+
+    def fail(worker):
+        closed.set()
+        return False
+
+    _retiring_workers(monkeypatch, fail)
+    rig.take("a.py")
+    rig.take("b.py")
+    assert closed.wait(5)
+    t0 = time.monotonic()
+    with pytest.raises(pool.WorkerError) as caught:
+        rig.take("c.py")
+    assert caught.value.code == "session_dead"
+    assert time.monotonic() - t0 < pool.RETIRE_WAIT / 2
+
+
+def test_waiting_for_a_slot_is_bounded(rig, monkeypatch):
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    monkeypatch.setattr(pool, "RETIRE_WAIT", 0.2)
+    release = threading.Event()
+    _retiring_workers(monkeypatch, lambda worker: release.wait(20))
+    rig.take("a.py")
+    rig.take("b.py")
+    try:
+        with pytest.raises(pool.WorkerError) as caught:
+            rig.take("c.py")
+        assert caught.value.code == "session_dead"
+    finally:
+        release.set()
 
 
 # ------------------------------ 意图：邻居 --------------------------------

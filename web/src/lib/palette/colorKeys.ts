@@ -10,7 +10,7 @@
  * 全是纯函数：输入当前表与各面板的 manifest，输出下一张表与给界面看的分组。
  */
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { PALETTE_PROP } from '@/lib/stylePresets'
+import { PALETTE_PROP, barColorGroups, editableLookup } from '@/lib/stylePresets'
 import type { ColorKey, ColorKeyTable, ColorSlot, PanelObject } from '@/types/document'
 
 export type { ColorKey, ColorKeyOwned, ColorKeyTable, ColorSlot } from '@/types/document'
@@ -36,6 +36,11 @@ export interface SeriesRef {
    * 不占自己的槽，取同一张图里原色相同的那一类主体的槽。
    */
   followClass?: string
+  /**
+   * 脚本逐柱分了颜色的柱组里的一种颜色（ADR 0210 修订 2026-12-11）：`gid` 仍是整条系列，颜色写到这几根柱上。
+   * 一种颜色一条 `SeriesRef`，都不带 `identity`（图例名说的是整条系列，不是某一种颜色）。
+   */
+  bars?: readonly string[]
 }
 
 /** 给界面看的一组 */
@@ -131,10 +136,17 @@ function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
   }
   const classesOf = (ax: string): Set<string> | undefined => (blockedAxes.has(ax) ? undefined : bodiesByAxes.get(ax))
 
+  const has = editableLookup(manifest)
   const refs: PanelRef[] = []
   for (const el of manifest.elements) {
     const target = paletteTarget(el)
     if (!target || (target.body && blockedAxes.has(axesOf(el.gid)))) continue
+    const bars = target.body ? null : barColorGroups(el, has)
+    if (bars) {
+      // 脚本逐柱分了颜色的柱组：一种颜色一条系列，颜色写到那几根柱上（ADR 0210 修订 2026-12-11）
+      for (const gids of bars) refs.push({ gid: el.gid, role: el.role, prop: target.prop, name: labelOf(el), bars: gids })
+      continue
+    }
     refs.push({
       gid: el.gid,
       role: el.role,

@@ -187,6 +187,15 @@ order: 260
 - 导出目录规则收在 `engine/config.project_export_dir(project, fallback)` —— Flask 与
   MCP server 都调它（`fallback` 是参数不是常量：app 的 `EXPORT_DIR` 会被测试 monkeypatch）。
 
+## 检查依据与样式默认（ADR 0029 §6e，2026-12-10）
+
+- `publication.json` 有两个「默认」：`default_profile`（**样式默认**，`lab-publication-v1`，界面名「严格检查」）与 `check_default_profile`（**检查依据**，`readability-v1`，界面名「通用可读性」）。
+  画布没绑规范时：新画布的字体 / 页宽 / 导出默认走前者（TS `resolveStyleSpec()` / `DEFAULT_PROFILE_ID`），**问题清单、导出摘要、一键修复、MCP / Codex 插件的体检**走后者
+  （TS `resolveCheckSpec()` / `CHECK_PROFILE_ID`；Python `profiles.check_profile_id()` / `profilestore.resolve_spec(None)`）。新增检查点用哪一条按用途选，别再调旧名 `resolveDocumentSpec`（已是样式默认的别名，待清理）。
+- `readability-v1` 叠在 `journal-base-v1` 的字段上，只在字号下限 6 pt（有效字号，两个下限同值）、图例字号下限 6 pt、等级表上与它不同；`source` 里写明每个数的出处（Nature / Science 5 pt、Elsevier 上下标 6 pt 来自 `journals.json` 已核对条目；6 pt 取值由维护者 2026-12-09 定）。
+  error 只有越界 / 缺素材 / 渲染失败 / 未生效覆盖 / 缺字形 / 位图 DPI 不足；字号过小等 warn；其余 suggestion。判据代码一字不动，只新增规范数据；golden `readability-*` 向量（只新增）。
+- 唯一例外：后端只给了手写 `journal` 覆盖、没给 id 时覆盖叠在样式默认上（保持此前的等级表）。「严格检查」只改界面名（`builtin.spec.lab-publication-v1`）；JSON 里的 `label` / `version` 不动（改了会让所有已绑定项目报「有新版可同步」）。
+
 ## 内置期刊标准库（ADR 0155）
 
 - **期刊 = 对中性底 `journal-base-v1` 的一份覆盖 + 每条规则的原文出处**，数据唯一权威是
@@ -240,4 +249,5 @@ order: 260
   引擎侧显式 `catalog(include_copyleft=False)`；`TAVOTTO_NO_COPYLEFT_PALETTES=1` 时引擎与前端构建都不收 copyleft 那份。
 - 新增来源先在 `THIRD_PARTY_NOTICES.md` 加一节（网址、许可、要求的致谢 / 引用），再改 `scripts/dev/gen_palettes.py` 重新生成；
   手改 JSON 不行——下次重新生成就丢。
+- **逐柱分色的柱组（ADR 0210 修订 2026-12-11）**：manifest `bar_series.palette_groups`（`seriesrole.bar_color_groups`，按脚本原样的颜色算、整组同色时缺席）是唯一事实，前端 `stylePresets.barColorGroups` 据此逐柱上色，推荐配色与样式循环共用；多于 12 种颜色写 `palette_series: false`。看护 `tests/test_palette_bar_groups.py`、`web/src/lib/palette/palette.test.ts`。
 - **画布文字压住图内文字（ux31 第 8 条，用户 2026-12-09 同意）**：`canvas-text-over-figure-text`（warn）。主语是**画布上文字对象的框（含序号）**与**面板内由精确 manifest 给出的文字元素（ticklabel / axis_label / legend_text / title / text）在页面上的框**，两个方向都咬进 `CANVAS_TEXT_MIN_OVERLAP_MM`（0.5 mm，吸收文字对象框比字形大一圈的余量）才算。只有精确 manifest 才判（矢量、不是显示回退借来的、没旋转 / 翻转）；文字落在一张判不了的图上报 `canvas-text-not-verifiable`（not_verifiable，旧规范快照里同样），不是通过。裁剪过的面板按整图矩形 `figure_rect_mm` 摊开再与可见框求交。不判 `clip_bbox`（被数据裁掉的注释文字仍按布局框算）、不判斜排文字字形、不修复（`fix: none`，位置由作者定）。MCP / Codex 插件走同一个 `preflight.run`（`spec_from_manifest` 单图没有画布文字，天然不触发）；画布与导出对话框走 `preflight.ts` 的 `runSpec`。

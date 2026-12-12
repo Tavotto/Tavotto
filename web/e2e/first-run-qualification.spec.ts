@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Locator, Page, Request } from '@playwright/test'
 import { expect, openElementsTab, startApp, test } from './fixtures'
-import { card, expectPageNotShifted, pill, primary, workPanelRect } from './prepCard'
+import { card, expectPageNotShifted, openScanResultsFromPalette, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 真实首跑资格（T11：C23 / C24 / C27）——真后端、真 worker、真浏览器，经产品的正式入口。
@@ -275,6 +275,9 @@ test(
     await page.goto(a.baseURL)
     await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 30_000 })
     const layoutBefore = await workPanelRect(page)
+    // 欢迎状态已经列出这个脚本、卡不自动弹出；从命令面板「显示项目检查结果」打开（此前没有任何准备会话请求）
+    await openScanResultsFromPalette(page)
+    expect(sessions).toEqual([])
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
     const scanned = async () =>
       (await (await page.request.get(`${a!.baseURL}/api/project/scan`)).json()) as {

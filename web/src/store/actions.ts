@@ -1,6 +1,6 @@
 import type { RasterKind } from '@/lib/rasterKind'
 import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
-import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
+import { isRedrawFrameOverride, manifestLosesGlyphs, pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
@@ -13,7 +13,7 @@ import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
-import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { rescueFocus } from '@/lib/focusRescue'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
@@ -26,11 +26,12 @@ import { isSubLabel } from '@/lib/stylePresets'
 import { nearAnyPanel, placeSubLabels } from '@/lib/subLabelPlacement'
 import { PAGE_MM_MAX, PAGE_MM_MIN } from '@/lib/pageRange'
 import { pickJournal } from '@/lib/journalPick'
-import { bindingFor, builtinEntryById, resolveDocumentSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
-import { DEFAULT_PROFILE_ID } from '@/lib/profile'
+import { bindingFor, builtinEntryById, resolveStyleSpec, type JournalPrev, type SpecBinding } from '@/lib/specBinding'
+import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { placePanelInPage } from '@/lib/panelPlacement'
+import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
 import {
   FIGURE_FRAME_VERSION,
   frameSwitchAvailable,
@@ -249,10 +250,26 @@ export const selectedObjects = (): CanvasObject[] => {
 /** 新图要避开的东西：当前画布上所有没隐藏的对象（旋转后的包围盒） */
 const occupiedBoxes = (): Rect[] => doc().objects.filter((o) => !o.hidden).map(visualBounds)
 
-export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
+/**
+ * 批量添加（「全部添加到画布」）的落点选项：`cell` = 这张图在本批网格里的格子（`lib/batchGrid`）——等比缩进格子、居中；
+ * 格子里已经有用户自己的东西（生成途中用户加了图 / 挪了图）就不压它，退回常规摆放；`select: false` = 加完不选中它。
+ */
+export type AddPanelOpts = { cell?: Cell; select?: boolean }
+
+/** 先按本批的格子放；格子被占了（用户动过）退回常规摆放（避让已有对象） */
+function boxFor(w: number, h: number, at: { x: number; y: number } | undefined, cell: Cell | undefined) {
+  const occupied = occupiedBoxes()
+  if (cell) {
+    const fit = fitInCell(w, h, cell)
+    if (!occupied.some((o) => rectsOverlap(fit, o))) return fit
+  }
+  return placePanelInPage(w, h, doc().page, at, occupied)
+}
+
+export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts) {
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = placePanelInPage(info.native_w_mm, info.native_h_mm, doc().page, at, occupiedBoxes())
+  const box = boxFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -273,7 +290,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
   commit(hist('addPanel', { name: info.name }), (d) => {
     d.objects.push(obj)
   })
-  select([obj.id])
+  if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
   return obj
 }
@@ -284,10 +301,10 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number) {
  * 持久化进文档，重开 / 项目搬移后据此恢复。overrides 从空开始——它没有
  * 「写回基线」可继承（没有原件就没有写回）。
  */
-export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, atY?: number) {
+export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, atY?: number, opts?: AddPanelOpts) {
   const [w, h] = desc.size_mm
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
-  const box = placePanelInPage(w, h, doc().page, at, occupiedBoxes())
+  const box = boxFor(w, h, at, opts?.cell)
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -313,7 +330,7 @@ export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, at
   commit(hist('addPanel', { name: desc.stem }), (d) => {
     d.objects.push(obj)
   })
-  select([obj.id])
+  if (opts?.select !== false) select([obj.id])
   return obj
 }
 
@@ -415,13 +432,13 @@ export function makeSubLabel(index: number, x: number, y: number, binding: Docum
 }
 
 /**
- * 子图标签的字体族取舍：当前规范（`resolveDocumentSpec`，与预检同一份）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
+ * 子图标签的字体族取舍：当前规范（`resolveStyleSpec`，样式默认；没绑规范时预检按「通用可读性」查，不限定字体族，两边都放行）没限定拉丁字体、或接受 `sans-serif` = 无衬线；
  * 只收衬线 = 不写 `fontFamily`（跟文档默认族，即 `serif`，预检视为已批准）；两者都不收（只收具体字体名）= 仍无衬线，
- * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveDocumentSpec` 退到内置清单，与预检一致。
+ * 画布族里没有对得上的，留给预检提示。规范库没载入时 `resolveStyleSpec` 退到内置清单，与预检一致。
  */
 function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 'sans-serif' } {
   const ps = useProfileStore.getState()
-  const fam = resolveDocumentSpec(binding, toCatalog(ps.specs)).profile.font_family
+  const fam = resolveStyleSpec(binding, toCatalog(ps.specs)).profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   if (!accepted.size || accepted.has('sans-serif')) return { fontFamily: 'sans-serif' }
   if (accepted.has(CANVAS_TEXT_DEFAULT_FAMILY)) return {}
@@ -434,14 +451,17 @@ function subLabelFamily(binding: DocumentProfile | undefined): { fontFamily?: 's
  * 没有权威几何的面板不猜，放可见框外侧左上，放不下就保持原位置并提示。
  * 重复点按先移除靠近面板的旧序号再放新的——移除与新增同一次 commit，⌘Z 一次回去。
  */
-export function addSubLabels() {
+export function addSubLabels(): boolean {
   // 离散动作：先收掉还开着的手势（异步入口等渲染期间用户可能又开了新手势），否则 commit 会并进它的事务，取消手势连序号一起撤掉
   finishActiveGesture()
   const panels = readingOrder(doc().objects.filter((o): o is PanelObject => o.type === 'panel'))
   if (!panels.length) {
     status(note('noPanels'), 'info')
-    return
+    return true
   }
+  // 写入口的门关着（文档在恢复 / 另一个窗口占着）：`commit` 会静默丢掉这一笔，不能接着报「已添加」。
+  // 用户动作被拒就让门自己说一句（`writesBlocked` 的通知）
+  if (writesBlocked()) return false
   const render = useRenderStore.getState()
   const isStale = (o: CanvasObject): boolean =>
     o.type === 'text' && isSubLabel(o) && !o.hidden && nearAnyPanel(o, panels)
@@ -469,6 +489,7 @@ export function addSubLabels() {
   if (places.some((p) => p.kind === 'conflict')) status(note('subLabelsOverlap'), 'info')
   else if (places.some((p) => p.kind === 'fallback')) status(note('subLabelsNoExtent'), 'info')
   else status(note('subLabelsAdded', { count: panels.length }), 'done')
+  return true
 }
 
 /* ------------------------------- 编辑操作 --------------------------------- */
@@ -1366,7 +1387,7 @@ export function clearJournal(): void {
   const p = doc().profile
   if (!p?.journalRef) return
   const prev = p.journalPrev
-  const fallback = builtinEntryById(DEFAULT_PROFILE_ID)
+  const fallback = builtinEntryById(CHECK_PROFILE_ID)
   commit(hist('clearJournal'), (d) => {
     if (prev?.profile) d.profile = structuredClone(prev.profile)
     else if (fallback) d.profile = bindingFor(fallback)
@@ -2301,7 +2322,11 @@ function upsertOverrides(
 export function writePaletteOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
+  removals: readonly { gid: string; prop: string }[] = [],
 ): void {
+  if (removals.length) {
+    panel.overrides = panel.overrides.filter((o) => !removals.some((r) => r.gid === o.gid && r.prop === o.prop))
+  }
   upsertOverrides(panel, patches)
 }
 
@@ -2966,9 +2991,6 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
   finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return false
-  // PDF 原件（原件用了 Type 3 / 有缺字）：本来就是矢量的脚本产物，重画只换掉字体——一条不改任何东西的
-  // `figure.frame = "savefig"`，面板就由引擎按脚本存盘的图幅重画；不走位图那套采用与对照
-  if (pdfRedrawCandidate(panel)) return redrawPdfOriginalsWithScript([panelId]).length > 0
   if (!redrawOffered(panel)) return false
   const issue = artifactValidationIssue(panel)
   if (issue) {
@@ -2987,6 +3009,12 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
   return admitPngEntry(panel, 'keep', true)
 }
 
+/** 状态行「撤销」要走的唯一撤销入口（`runUndoRedo`）；它的模块反过来 import 本模块，由 `useKeyboard` 交进来 */
+let redrawUndoRunner: (() => void) | null = null
+export function setRedrawUndoRunner(run: () => void): void {
+  redrawUndoRunner = run
+}
+
 /**
  * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
  *
@@ -2994,8 +3022,12 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
  * `figure.frame = "savefig"`，全部在**一次**可撤销的提交里——撤销一下就都回到原件。不跑脚本、不改导出默认行为：
  * 用户点了才换。回换了的面板 id（一张都没换就不提交、不出提示）。
  */
-export function redrawPdfOriginalsWithScript(panelIds: readonly string[]): string[] {
-  finishActiveGesture()
+export function redrawPdfOriginalsWithScript(
+  panelIds: readonly string[],
+  opts?: { auto?: boolean; openedEntry?: HistoryEntry },
+): string[] {
+  // 用户动作触发的静默重画不替用户收手势：调用方已确认此刻没有进行中的手势（`autoRedrawPdfOriginals`）
+  if (!opts?.auto) finishActiveGesture()
   const ids = panelIds.filter((id) => {
     const p = findObject(id)
     return p?.type === 'panel' && pdfRedrawCandidate(p) && redrawOffered(p, pdfFontFactsOf(p.fileId))
@@ -3006,13 +3038,55 @@ export function redrawPdfOriginalsWithScript(panelIds: readonly string[]): strin
     const p = findObject(id)
     return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
   })
-  commit(msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors'), (d) => {
+  const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
+  const recipe = (d: FigureDocument) => {
     for (const id of ids) {
       const o = d.objects.find((x) => x.id === id)
       if (o?.type === 'panel' && o.overrides.length === 0) o.overrides.push({ ...REDRAW_FRAME_OVERRIDE })
     }
-  })
-  status(msg(missing ? 'artifact.redrawnMissing' : 'artifact.redrawnType3', undefined, 'errors'), 'done')
+  }
+  // 自动重画落在「进单图编辑时新建面板」那一步之上：并进那一条历史（⌘Z 一次撤掉加图 + 重画，不先撤重画；#2736）。
+  // 只在那一条仍是栈顶时成立；不成立（或图本来就在画布上）就照旧单独一步
+  const amended = !!(opts?.auto && opts.openedEntry && useDocumentStore.getState().amendLast(opts.openedEntry, recipe))
+  if (!amended) commit(label, recipe)
+  if (opts?.auto) {
+    // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
+    // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
+    // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
+    const at = useDocumentStore.getState()
+    const sourceDoc = at.documentId
+    const entry = at.past.at(-1)
+    status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
+      action: {
+        label: msg('artifact.undoRedraw', undefined, 'errors'),
+        run: () => {
+          const now = useDocumentStore.getState()
+          if (now.documentId !== sourceDoc) return
+          if (amended) {
+            // 与 `runUndoRedo` 同一条让位：手势进行中不动文档
+            if (useInteractionStore.getState().kind !== 'none') return
+            // 重画并在加图那一步里，不能 pop 栈顶（会连图一起撤）：显式提交一步去掉那条记号。
+            // 只去掉面板上仍是「原样那一条重画记号」的，用户之后改过 override 的不动
+            const still = ids.filter((id) => {
+              const o = now.doc.objects.find((x) => x.id === id)
+              return o?.type === 'panel' && o.overrides.length === 1 && isRedrawFrameOverride(o.overrides[0])
+            })
+            if (still.length === 0) return
+            commit(msg('artifact.undoRedraw', undefined, 'errors'), (d) => {
+              for (const id of still) {
+                const o = d.objects.find((x) => x.id === id)
+                if (o?.type === 'panel') o.overrides = []
+              }
+            })
+            return
+          }
+          if (entry !== undefined && now.past.at(-1) === entry) redrawUndoRunner?.()
+        },
+      },
+    })
+  } else {
+    status(msg(missing ? 'artifact.redrawnMissing' : 'artifact.redrawnType3', undefined, 'errors'), 'done')
+  }
   return ids
 }
 
@@ -3035,13 +3109,18 @@ export type PdfRedrawOutcome =
  */
 export async function prepareScriptedPdfOriginalsForRedraw(
   panelIds: readonly string[],
+  opts?: { auto?: boolean; openedEntry?: HistoryEntry },
 ): Promise<Record<string, PdfRedrawOutcome>> {
   const out: Record<string, PdfRedrawOutcome> = {}
-  finishActiveGesture()
+  const auto = !!opts?.auto
+  if (!auto) finishActiveGesture()
   if (engineTransport()) return out
   const candidates = panelIds.flatMap((id) => {
     const p = findObject(id)
-    return p?.type === 'panel' && pdfRedrawCandidate(p) ? [p] : []
+    if (p?.type !== 'panel' || !pdfRedrawCandidate(p)) return []
+    // 静默路径对「已有定论」的文件一次都不再试：缺字保留原件的、试画失败过的（`autoRedrawPdfOriginals` 的不重复）
+    if (auto && (pdfRedrawHeld(p.fileId) || pdfRedrawSettled(p.fileId))) return []
+    return [p]
   })
   if (candidates.length === 0) return out
   const initial = useDocumentStore.getState()
@@ -3056,6 +3135,8 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   // 与进图内编辑 / 位图导出前重画同一套「这次结果还算数」：项目、渲染纪元、文档、撤销栈都没变
   const current = () => {
     const now = useDocumentStore.getState()
+    // 静默路径多两条让位：只读窗口不写；用户这时又开始了手势（拖动 / 缩放……），不去收他的手势
+    if (auto && (writesBlocked(false) || useInteractionStore.getState().kind !== 'none')) return false
     return renderEpoch() === epoch && currentProjectId() === pj &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
       now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
@@ -3069,22 +3150,84 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
-        tried.set(p.fileId, true)
+        const res = await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
+        // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
+        if (manifestLosesGlyphs(res.manifest)) {
+          // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
+          if (current()) usePdfFontFacts.getState().hold(p.fileId)
+          tried.set(p.fileId, false)
+        } else tried.set(p.fileId, true)
       } catch {
         tried.set(p.fileId, false)
+        // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
+        if (auto && current()) usePdfFontFacts.getState().settle(p.fileId)
       }
     }
     if (tried.get(p.fileId)) rendered.push(p.id)
   }
-  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered) : []
+  const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
   for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
   return out
 }
 
+/** 静默重画正在进行的文件（项目代际 + 身份键）：同一份文件的两次触发只跑一遍；切了项目就是另一代，旧项目还没回来的那次不挡新项目（复制出来的项目文件名与 mtime 可以一样） */
+const autoRedrawInflight = new Set<string>()
+
+/**
+ * 用户的动作第一次让一张零编辑的 PDF 原件**真正渲染**时，原件是 Type 3 / 缺字的就在后台换成脚本重画
+ * （体验报告 v3.1 2A；用户 2026-12-11：去掉左上角提示，开始渲染时自动完成转换）。无任何提示文字之外的界面：
+ * 沿用既有的状态行「已用脚本重画」+「撤销」（`artifact.redrawnAuto`）。
+ *
+ * **挂在哪**：只挂在「用户动作 → 进图内编辑」的汇合点（`enterElementEdit`，`openFastEdit` 手动入口经它）。别处都不挂：
+ * - `requestRender` / `syncEngine` 够不着「是不是用户动的手」——绑了样式的画布打开项目就会渲染，邻居 / 脚本变更也渲染；
+ * - 用户写了 override 的动作（改图内元素、套样式 / 配色……）提交后面板已不是零编辑，本来就由引擎画、由引擎导出
+ *   （`exportroute.wants_execution`），没有 Type 3 可换，也不需要再叠一条记号；
+ * - 一键排版 / 贴字母只是读一遍 manifest，面板仍显示原件，导出前那一条（`prepareScriptedPdfOriginalsForRedraw`）照旧处理。
+ *
+ * 守住的事（ADR 0013 §6 打开零执行 + 写文档的让位）：
+ * - 只读窗口 / 占位文档 / 进行中的手势 / 撤销栈上有可重做的步（提交会清掉 redo）：一律不跑脚本、不写文档，留给下一次用户动作；
+ * - 试画失败、缺字（保留原件）：不出任何提示，也不重复——同一份文件同一项目代际只试一次（`pdfFontFacts.settled` / `held`）；
+ * - 进编辑那一步自己新建了面板（`openedEntry`）：重画并进那条历史，⌘Z 一次撤掉整件事、redo 留得住；
+ * - 试画期间文档 / 项目 / 撤销栈变了：整次作废（不提交，也不记成定论）。
+ */
+export function autoRedrawPdfOriginals(panelIds: readonly string[], opts?: { openedEntry?: HistoryEntry }): Promise<unknown> {
+  if (engineTransport() || writesBlocked(false)) return Promise.resolve()
+  const at = useDocumentStore.getState()
+  if (at.txn || at.future.length > 0 || useInteractionStore.getState().kind !== 'none') return Promise.resolve()
+  const generation = usePdfFontFacts.getState().epoch // 换项目时 `clear()` 加一
+  const ids: string[] = []
+  const keys: string[] = []
+  for (const id of panelIds) {
+    const p = findObject(id)
+    if (p?.type !== 'panel' || !pdfRedrawCandidate(p)) continue
+    const facts = pdfFactsKey(p.fileId)
+    if (facts === null) continue
+    const key = `${generation}\0${facts}`
+    if (autoRedrawInflight.has(key)) continue
+    ids.push(id)
+    keys.push(key)
+  }
+  if (ids.length === 0) return Promise.resolve()
+  for (const k of keys) autoRedrawInflight.add(k)
+  return prepareScriptedPdfOriginalsForRedraw(ids, { auto: true, openedEntry: opts?.openedEntry })
+    .catch(() => undefined) // 静默：失败保持原图，不打断用户那一次操作
+    .finally(() => { for (const k of keys) autoRedrawInflight.delete(k) })
+}
+
 export function enterElementEdit(
   panelId: string,
-  { leftTab = 'elements' }: { leftTab?: 'elements' | 'keep' } = {},
+  {
+    leftTab = 'elements',
+    redraw = true,
+    openedEntry,
+  }: {
+    leftTab?: 'elements' | 'keep'
+    /** false = 程序化进入（恢复会话 / 补进待办的进入等，不是用户这一下动的手）：不触发 PDF 原件的静默重画 */
+    redraw?: boolean
+    /** 这次进入前刚新建面板的那条历史：静默重画并进它（`autoRedrawPdfOriginals`） */
+    openedEntry?: HistoryEntry
+  } = {},
 ) {
   finishActiveGesture()
   const panel = findObject(panelId)
@@ -3116,6 +3259,7 @@ export function enterElementEdit(
     return admitPngEntrySingleFlight(panel, leftTab)
   }
   const entered = finishElementEntry(panelId, leftTab)
+  if (entered && redraw && pdfRedrawCandidate(panel)) void autoRedrawPdfOriginals([panelId], { openedEntry })
   if (panel.fileKind === 'raster' && /\.png$/i.test(panel.fileId) && panel.overrides.length) {
     status(engineErrorMsg(new ArtifactValidationError('not_untouched')), 'info')
   }
