@@ -182,9 +182,10 @@
 }
 .hint-key[data-down] {
   transform: translateY(2px);
-  background: var(--color-sel);
+  /* 按下态白字：强调蓝压深 15% 才到 4.5:1（原色 #4685e2 上白字只有 3.68:1，WCAG 1.4.3） */
+  background: color-mix(in srgb, var(--color-sel) 85%, #000);
   color: #fff;
-  box-shadow: 0 0 0 1px var(--color-sel);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-sel) 85%, #000);
 }
 
 .hint-ruler {
