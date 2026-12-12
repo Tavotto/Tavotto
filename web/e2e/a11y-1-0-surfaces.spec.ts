@@ -216,6 +216,8 @@ test.describe('新手引导', () => {
         include: '[data-story-host]',
         exclude: 'iframe',
         root: '[data-story-host]',
+        // 助手站气泡墙里的氛围气泡：装饰、已对读屏隐藏（2026-12-12 维护者定），不量对比度；四条强调气泡照量
+        decorative: '[data-story-bubble-ambient]',
         allow: [contrastCoveredByOurOwnRuler, headingOrderCheckedByOurselves],
       }),
     )

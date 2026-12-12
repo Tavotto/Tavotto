@@ -199,7 +199,8 @@ export async function expectAccessible(
     root = 'body',
     include,
     exclude,
-  }: { allow?: IncompleteAllowance[]; root?: string; include?: string; exclude?: string } = {},
+    decorative,
+  }: { allow?: IncompleteAllowance[]; root?: string; include?: string; exclude?: string; decorative?: string } = {},
 ) {
   const report = await axeReport(page, { include, exclude })
   expect(report.violations).toEqual([])
@@ -221,7 +222,7 @@ export async function expectAccessible(
   // 没有）。每条豁免都带着真核对，用不上并不构成放行。
 
   expect(
-    await lowContrastNodes(page, root),
+    await lowContrastNodes(page, root, { skip: decorative }),
     '自算 WCAG 对比度不达标（axe 可能因为覆盖层根本没测到这些节点）',
   ).toEqual([])
 }
