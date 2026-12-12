@@ -332,7 +332,9 @@ def _engine_pro_strings(name: str = "Pro") -> dict[str, str]:
 
     done = subprocess.run(
         [sys.executable, "-c", _ENGINE_PRO_PROBE, name, str(ROOT / "src")],
-        capture_output=True, text=True, check=True, cwd=str(ROOT),
+        capture_output=True, text=True, encoding="utf-8", check=True, cwd=str(ROOT),
+        # 子进程按 UTF-8 写 stdout（Windows 默认是系统代码页，中文会乱码）
+        env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"},
     )  # fmt: skip
     return json.loads(done.stdout)
 
