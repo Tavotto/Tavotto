@@ -28,7 +28,11 @@ import { addWelcomeItems } from './welcomeActions'
 import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 vi.mock('./figureSnapshotInvalidation', () => ({}))
-globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+// 删除画布会先存「删除画布前」节点（canvasSession.deleteCanvasWithSession），存下才删：那一条回一个节点，其余照旧
+globalThis.fetch = (async (url: unknown, init?: RequestInit) =>
+  String(url).includes('/api/versions/') && init?.method === 'POST'
+    ? new Response(JSON.stringify({ version: { id: 'v_before_delete' } }), { status: 200 })
+    : new Response('{}', { status: 200 })) as typeof fetch
 
 const desc = (script: string): CapturedFigureDescriptor => ({
   asset_id: `runtime:${script}#fig`,
@@ -270,7 +274,7 @@ describe('落地：只放进发起时的画布，不进图内编辑、不新建�
     start(['a.py'])
     await ready()
     activateCanvas(other)
-    expect(deleteCanvasWithSession(target)).toBe(true)
+    expect(await deleteCanvasWithSession(target)).toBe(true)
     finish('a.py', 'done')
     await ready()
     expect(panels()).toHaveLength(0)
@@ -715,7 +719,7 @@ describe('批结束之后：出错 / 需要处理的脚本任何入口跑成功�
     const target = st().activeCanvasId
     await batchWithFailedE()
     const other = createCanvasAndActivate('另一张')
-    expect(deleteCanvasWithSession(target)).toBe(true)
+    expect(await deleteCanvasWithSession(target)).toBe(true)
     expect(isBatchOwnedKey('script:e.py')).toBe(false)
     rerunOk('e.py')
     await ready()
@@ -883,7 +887,7 @@ describe('用户正在拖动 / 连续编辑时：后台到达的图不并进那�
     const stop = registerGesture(() => undefined)
     finish('d.py', 'done')
     await ready()
-    expect(deleteCanvasWithSession(target)).toBe(true)
+    expect(await deleteCanvasWithSession(target)).toBe(true)
     stop()
     await ready()
     expect(st().activeCanvasId).toBe(other)
