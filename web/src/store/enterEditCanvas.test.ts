@@ -19,6 +19,9 @@ import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject } from '@/types/document'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { enterEdit } from '@/store/prepEnterEdit'
+import { useSelectionStore } from '@/store/selectionStore'
+import { useUiStore } from '@/store/uiStore'
+import { useWorkspaceStore } from '@/store/workspaceStore'
 
 const fig = (script: string, stem: string): CapturedFigureDescriptor =>
   ({
@@ -109,5 +112,50 @@ describe('enterEdit：脚本是拖到某张画布上发起的（placeIn，2026-1
     const st = useDocumentStore.getState()
     expect(st.canvases).toHaveLength(2)
     expect(figuresOn(st.activeCanvasId)).toEqual(['runtime:b.py#fig_b'])
+  })
+})
+
+describe('enterEdit：素材卡「添加到画布」入口（placeIn.stay）只放进画布，不进图内编辑', () => {
+  const panelOf = (assetId: string) =>
+    useDocumentStore.getState().doc.objects.find((o) => o.type === 'panel' && (o as unknown as { fileId: string }).fileId === assetId) as unknown as {
+      id: string
+      x: number
+      y: number
+      w: number
+      h: number
+    }
+
+  it('图落在放下的位置、选中它、留在同一张画布；不进图内编辑；结尾说「已加入画布」', async () => {
+    await enterEdit(host, fig('a.py', 'fig_a'))
+    const paper = useDocumentStore.getState().activeCanvasId
+    const outcome = await enterEdit({ ...host, placeIn: { canvasId: paper, at: { x: 120, y: 80 }, stay: true } }, fig('b.py', 'fig_b'))
+    expect(outcome).toBe('entered')
+    const st = useDocumentStore.getState()
+    expect(st.canvases).toHaveLength(1)
+    expect(st.activeCanvasId).toBe(paper)
+    const b = panelOf('runtime:b.py#fig_b')
+    expect(b).toBeTruthy()
+    expect(useSelectionStore.getState().ids).toEqual([b.id])
+    // 没进图内编辑：工作区没有把 b 当成正在编辑的那一张
+    expect(useWorkspaceStore.getState().activePanelId).not.toBe(b.id)
+    // 结尾：「已加入画布」；这一下做了缩小就由自动缩放说缩放比例（单槽位，只说一句）
+    const st2 = useUiStore.getState()
+    expect(['fastEdit.added', 'contextBar.layoutScale', 'contextBar.layoutAutoFitRearranged']).toContain(st2.status?.key ?? st2.statusSubline?.key)
+  })
+
+  it('放得下不用缩：结尾就是「已加入画布」', async () => {
+    await enterEdit(host, fig('a.py', 'fig_a'))
+    const paper = useDocumentStore.getState().activeCanvasId
+    const small = { ...fig('c.py', 'fig_c'), size_mm: [20, 15] as [number, number] }
+    await enterEdit({ ...host, placeIn: { canvasId: paper, at: { x: 135, y: 12 }, stay: true } }, small)
+    expect(useUiStore.getState().status?.key).toBe('fastEdit.added')
+  })
+
+  it('这张图已经在这张画布上：只聚焦它，不再加第二份', async () => {
+    await enterEdit(host, fig('a.py', 'fig_a'))
+    const paper = useDocumentStore.getState().activeCanvasId
+    await enterEdit({ ...host, placeIn: { canvasId: paper, stay: true } }, fig('a.py', 'fig_a'))
+    expect(useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel')).toHaveLength(1)
+    expect(useUiStore.getState().status?.key).toBe('fastEdit.alreadyOnCanvas')
   })
 })
