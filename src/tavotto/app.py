@@ -14751,6 +14751,7 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
         ), 400
     t0 = time.time()
     t_get = time.perf_counter()
+    req_started = time.monotonic()  # 「停止」只作废**此前**发起的请求（`_stopped_since`）
     # 取会话会起解释器 / 准备环境，必须在这段静默等待之前给界面进度。
     # 此时还不知道 worker.built，不把「准备中」谎报成冷启动。
     pj = current_ctx().id
@@ -14802,6 +14803,11 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
         # 准备态同样须有终局；原异常留给原有 Flask handler，HTTP/code 不变。
         sse_publish("render.failed", {"pj": pj, "id": rel_id, "error": str(exc)})
         raise
+    # 用户在这次请求还在准备（取会话）时点了「停止」：那一刻池里没有会话可杀，到这里认账——
+    # 不起跑脚本。会话本身没有 build 过就留着（懒构建，闲着无害）；不动它，免得误伤停止之后新发起的重新运行
+    if _stopped_since(pj, getattr(worker, "script_name", ""), req_started):
+        sse_publish("render.failed", {"pj": pj, "id": rel_id, "error": "render_stopped"})
+        return jsonify({"error": "构建已被停止", "code": "render_stopped"}), 409
     # 进度与终局事件都得带 pj：前端 renderStore 按 fileId 索引且不分项目，不带的话
     # 另一个标签页里同名的面板（到处都是的 Fig1.pdf）会跟着显示「正在构建…」
     sse_publish(
@@ -17845,14 +17851,27 @@ def api_engine_invalidate():
     body = request.get_json(force=True) or {}
     _refuse_artifact_policy(body.get("source_policy"), body.get("expected_source"))
     _refuse_adopted_source(body.get("id", ""))
-    rel_id = body.get("id", "")
+    root, script, run = _engine_session_target(body.get("id", ""))
+    if script is None:
+        return jsonify({"invalidated": False, "reason": "native_session"})
+    # `only_run=True`：只作废**这一份**配置的会话（无参数变体 = run=None 那条），不是同脚本全部变体
+    engine_pool.invalidate(script, root, run, only_run=True)
+    LOG.info("引擎会话作废（用户重新构建）: %s", script)
+    return jsonify({"invalidated": True})
+
+
+def _engine_session_target(rel_id: str):
+    """面板 id → (项目根, 脚本, 运行配置)：`invalidate` 与 `stop` 共用的「这张图用的是哪条会话」。
+
+    native 会话是用户自己终端里的进程（ADR 0021），两个端点都不碰：回 `(root, None, None)`。
+    找不到面板 404；runtime 素材未知同样 404。"""
     root = str(require_project())
     if engine_runtimeasset.is_runtime_id(rel_id):
         info = _resolve_runtime_asset(rel_id)
         if info is None:
             abort(_runtime_asset_unknown(rel_id))
         if engine_enginesession.profile_of(root, rel_id) == engine_enginesession.PROFILE_NATIVE:
-            return jsonify({"invalidated": False, "reason": "native_session"})
+            return root, None, None
         script = info["script"]
         # T03：重新构建的是**这张图的那份配置**，同脚本别的参数的热会话不动
         run = engine_runtimeasset.run_selection(root, info)
@@ -17864,10 +17883,56 @@ def api_engine_invalidate():
         script = info["script"]
         # 磁盘面板重跑用的就是脚本最近一次明确运行的那份配置（与 `_resolve_engine_worker` 同一判据）
         run = _disk_panel_run(script)
-    # `only_run=True`：只作废**这一份**配置的会话（无参数变体 = run=None 那条），不是同脚本全部变体
-    engine_pool.invalidate(script, root, run, only_run=True)
-    LOG.info("引擎会话作废（用户重新构建）: %s", script)
-    return jsonify({"invalidated": True})
+    return root, script, run
+
+
+# 用户点过「停止」的时刻：(项目 id, 脚本) → time.monotonic()。渲染请求在取到会话之后与它比较：
+# 比这一刻**更早**发起的请求若还在准备阶段（那时池里没有会话可杀），停止就只能由请求自己在取到会话后认账。
+_STOP_MARKS: dict[tuple[str, str], float] = {}
+_STOP_MARKS_LOCK = threading.Lock()
+
+
+def _note_build_stopped(pj: str, script: str) -> None:
+    with _STOP_MARKS_LOCK:
+        _STOP_MARKS[(pj, script)] = time.monotonic()
+        if len(_STOP_MARKS) > 256:  # 只为比较「谁更早」：留最近的就够，不让它无限长
+            for key in sorted(_STOP_MARKS, key=_STOP_MARKS.get)[:128]:
+                del _STOP_MARKS[key]
+
+
+def _stopped_since(pj: str, script: str, started: float) -> bool:
+    with _STOP_MARKS_LOCK:
+        return _STOP_MARKS.get((pj, script), 0.0) > started
+
+
+@app.post("/api/engine/stop")
+def api_engine_stop():
+    """停止这张图正在进行的构建 / 渲染（画布角标上的「停止」）。
+
+    与 `/api/engine/invalidate` 同一个原语（`pool.invalidate`）、同一条目标解析，差别有二：
+    **`force=True`**——当场硬杀工作进程（优雅关停要抢 `w.lock`，被死循环占着等于没停）；
+    **作废在途请求**——这一刻起、此前发起而仍在准备阶段的渲染，取到会话后拿到 409 `render_stopped`，不再起跑脚本。
+
+    只作用于**这一份**配置的会话；不写源脚本、不清 override、不起 worker。native 会话是用户自己终端里的
+    进程（ADR 0021），不杀：回 `stopped: false` + `reason`。幂等：没有会话可杀（还在准备、或已经跑完）
+    同样回 200 `stopped: false`——「停止」与「跑完」天然赛跑，输了不是错误。
+    """
+    body = request.get_json(force=True) or {}
+    rel_id = body.get("id", "")
+    if not isinstance(rel_id, str) or not rel_id:
+        return jsonify({"error": "id 必须是非空字符串", "code": "invalid_id"}), 400
+    root, script, run = _engine_session_target(rel_id)
+    if script is None:
+        return jsonify({"stopped": False, "reason": "native_session"})
+    _note_build_stopped(current_ctx().id, script)
+    try:
+        engine_pool.invalidate(script, root, run, only_run=True, force=True)
+    except engine_pool.WorkerError as exc:
+        # 旧会话正在被别处关闭 / 关停未能确认：如实说，前端的「已停止」仍成立（请求已作废），重新运行时会重试关闭
+        LOG.warning("停止构建未能确认关闭会话: %s: %s", script, exc)
+        return jsonify({"stopped": False, "reason": exc.code or "session_dead"})
+    LOG.info("引擎会话强制结束（用户停止构建）: %s", script)
+    return jsonify({"stopped": True})
 
 
 def _figure_preview_source(body, directory, *, png=False):

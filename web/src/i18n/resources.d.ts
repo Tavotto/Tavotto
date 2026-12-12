@@ -8932,6 +8932,8 @@ export default interface Resources {
       "redraw": "重新生成",
       "redrawHint": "此图由脚本存为位图，导出 PDF 时会原样嵌入。点「重新生成」可重跑脚本改用矢量图，有差异时会先让你对照，支持撤销。",
       "rendering": "渲染中…",
+      "resume": "重新运行",
+      "resumeHint": "重新运行脚本，生成这张图。",
       "runtimeMissingEnvironment": "找不到可用的渲染环境",
       "runtimeMissingSource": "脚本已不在磁盘上",
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
@@ -8939,7 +8941,10 @@ export default interface Resources {
       "runtimeRerunFailed": "重新运行失败",
       "sourceMissing": "原文件缺失",
       "sourceMissingHint": "项目中已找不到这张图的素材文件。",
-      "stale": "脚本已更新"
+      "stale": "脚本已更新",
+      "stop": "停止",
+      "stopHint": "停止本次构建，之后可重新运行。",
+      "stopped": "已停止"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

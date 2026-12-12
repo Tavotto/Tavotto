@@ -103,7 +103,7 @@ import {
 } from './interactions'
 import { openQuickEdit } from './quickEditStore'
 import { pageToContentVec, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
-import { Info, RefreshCw } from '@/components/ui/icons'
+import { Info, RefreshCw, Square } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
@@ -1374,6 +1374,10 @@ type BadgeInfo = {
   rerun?: string
   /** 「位图原件」那档的「用脚本重画」（T-005） */
   redraw?: boolean
+  /** 构建中那档的「停止」：放弃这次构建（后端硬杀工作进程）；只在真有一次引擎渲染在等的那档给 */
+  stop?: boolean
+  /** 「已停止」那档的「重新运行」：清掉已停止、让同步器重新渲染这张图 */
+  resume?: boolean
 }
 
 /**
@@ -1438,6 +1442,8 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     panelKind(obj) === 'runtime' ? s.byId[obj.fileId]?.status : undefined,
   )
   const nativeState = useNativePanelState(obj)
+  // 用户在这个文件上点过「停止」、此后没人再叫它动过（文件级，与 `building` 同一粒度）
+  const stoppedBuild = useRenderStore((s) => !!s.stopped[obj.fileId])
   // 原文件已不在素材清单里（清单加载过、预检的「素材缺失」同一判据）：近似预览的真正原因，要直说
   const sourceMissing = useAssetStore(
     (s) =>
@@ -1473,6 +1479,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
   const rasterEditing = editing && render?.preview?.mode === 'raster'
   const relevant =
     editing ||
+    stoppedBuild ||
     obj.overrides.length > 0 ||
     render?.stale ||
     !!runtimeBadge ||
@@ -1515,8 +1522,12 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
               : 'firstBuild'
             : 'rendering',
         ),
+        stop: true,
       }
     }
+    // 用户停掉了构建：说一声并给「重新运行」。排在渲染中之后（新的一次起跑就清掉 `stopped`，不会同时出现）、
+    // 失败 / 过期之前（停止后变体条目回到停止前的样子，不会是 error，但上一版可能 stale）
+    if (stoppedBuild) return { tone: 'info', cold: false, text: badge('stopped'), resume: true }
     // 原文件没了是渲染失败 / 近似预览的根因：先说它
     if (sourceMissing) {
       return { tone: 'info', cold: false, text: badge('sourceMissing'), hint: badge('sourceMissingHint') }
@@ -1584,7 +1595,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw])
+  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)
@@ -1672,6 +1683,44 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
             {compact ? <RefreshCw size={ICON_SIZE.xs} aria-label={badge('nativeRerun')} /> : badge('nativeRerun')}
           </button>
         )}
+        {shown.stop && (
+          // 停止构建：与「重新生成」同一种按钮形态（下划线文字、收成图标时换方块图标），整枚角标不加高、不另起一行；
+          // 解释放 title，不堆说明文字
+          <>
+            {!compact && <span aria-hidden className="opacity-60">·</span>}
+            <button
+              type="button"
+              data-badge-stop
+              title={badge('stopHint')}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                useRenderStore.getState().stopBuild(obj.fileId)
+              }}
+              className="pointer-events-auto -my-0.5 shrink-0 rounded-full px-1.5 font-medium underline underline-offset-[3px] outline-none hover:opacity-80 focus-visible:focus-ring"
+            >
+              {compact ? <Square size={ICON_SIZE.xs} aria-label={badge('stop')} /> : badge('stop')}
+            </button>
+          </>
+        )}
+        {shown.resume && (
+          <>
+            {!compact && <span aria-hidden className="opacity-60">·</span>}
+            <button
+              type="button"
+              data-badge-resume
+              title={badge('resumeHint')}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                useRenderStore.getState().resumeBuild(obj.fileId)
+              }}
+              className="pointer-events-auto -my-0.5 shrink-0 rounded-full px-1.5 font-medium underline underline-offset-[3px] outline-none hover:opacity-80 focus-visible:focus-ring"
+            >
+              {compact ? <RefreshCw size={ICON_SIZE.xs} aria-label={badge('resume')} /> : badge('resume')}
+            </button>
+          </>
+        )}
         {shown.redraw && (
           // 与进图内编辑同一套准入与对照确认（`redrawWithScript`）；按下不冒到画布（不取消选中、不起拖）
           <button
@@ -1687,7 +1736,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
             {compact ? <RefreshCw size={ICON_SIZE.xs} aria-label={badge('redraw')} /> : badge('redraw')}
           </button>
         )}
-        {compact && !shown.hint && !shown.redraw && !shown.rerun && shown.tone !== 'busy' && (
+        {compact && !shown.hint && !shown.redraw && !shown.rerun && !shown.resume && shown.tone !== 'busy' && (
           <Info size={ICON_SIZE.xs} aria-label={shown.text} className="opacity-80" />
         )}
         {shown.hint && (
