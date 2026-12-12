@@ -44,6 +44,7 @@ def test_the_side_by_side_bars_are_checked_too(project):
     _m, client, _figs, _state = project
     out = top(project, PHASES)
     second = out["items"][1]
+    assert [i["coverage"]["raw_checked"] for i in out["items"]] == [True, True]
     done = commit(client, out["session"], second["id"])
     assert done.status_code == 200 and done.get_json()["data_check"] == "verified", done.get_json()
 
@@ -85,3 +86,40 @@ def test_each_segment_sits_on_the_ones_below():
     )
     side = T.composition_bars(d, ["a", "b"], False)
     assert side["b"][1] == [0.0, 0.0] and side["a"][0][0] < side["b"][0][0]
+
+
+def test_echoing_the_roles_back_keeps_the_stacked_bars(project):
+    """右栏回传的、或「读懂数据」自动套用的列角色与构成图一致：仍画构成图；纵轴只勾几个部分 = 只画这几段。"""
+    roles = top(project, PHASES)["roles"]
+    again = top(project, PHASES, x=roles["x"], y=list(roles["y"]), group="none")
+    assert again["items"][0]["title_code"] == "stacked_bar"
+    two = top(project, PHASES, x="sample", y=["anatase_%", "rutile_%"])
+    assert two["items"][0]["title_code"] == "stacked_bar"
+    assert two["roles"]["y"] == ["anatase_%", "rutile_%"]
+    other = top(project, PHASES, x="anatase_%")
+    assert "stacked_bar" not in [i["title_code"] for i in other["items"]]
+
+
+def test_a_long_form_composition_from_the_model_is_dropped_not_crashed(tmp_path):
+    """模型交的长表写法（值列 + 部分列当 group）：规则认、模板画不出 → 解析时就丢掉并带原因码。"""
+    from tavotto.engine import ai_data_figure as adf, ai_data_model as M, ai_data_recipe as R
+
+    (tmp_path / "t.csv").write_text(
+        "sample,phase,pct\nS1,anatase,80\nS1,rutile,20\nS2,anatase,60\nS2,rutile,40\n",
+        encoding="utf-8",
+    )
+    profile = adf.profile_folder(tmp_path)
+    values = adf.inspect_data_source(tmp_path / "t.csv", None, v2=True)
+    long_form = {
+        "table": "t.csv",
+        "family": "composition",
+        "layers": [{"mark": "stacked_bar", "summary": "none", "role": "main"}],
+        "x": "sample",
+        "y": ["pct"],
+        "group": "phase",
+        "why": "各相占比",
+    }
+    kept, dropped, _moves = M.parse_recipes(
+        profile, {"recipes": [long_form], "extra": 0}, confirmed=R.Confirmed(), values=values
+    )
+    assert kept == () and [d.codes for d in dropped] == [(M.NOT_RENDERABLE,)]

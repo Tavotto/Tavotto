@@ -3523,7 +3523,13 @@ def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
             out.append(LayerCoverage(i, m, False, _UNCHECKED[m]))
             continue
         out.append(LayerCoverage(i, m, True, ""))
-        if m in _CHECKED_RAW or (m in ("line", "step") and layer.summary == "none"):
+        if (
+            m in _CHECKED_RAW
+            or (m in ("line", "step") and layer.summary == "none")
+            or (
+                m == "bar" and recipe.family == "composition"
+            )  # 构成图并排的柱：每根的高也是表里的那一格
+        ):
             raw = True
     if recipe.err is not None:
         # 取自现成误差列的误差线不是配方里的一层，也没有 label、核不了：列在最后（与「均值 ± 误差」的误差线层同一个原因码），点 / 线那几层照核

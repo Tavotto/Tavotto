@@ -883,6 +883,7 @@
       "colJoin": "、",
       "countJoin": "、",
       "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+      "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
       "errColumns": "误差棒取自{{columns}}列",
       "colQuote": "「{{column}}」",
       "rowsErr": "按 {{drawn}} 行绘制，每行一个点",

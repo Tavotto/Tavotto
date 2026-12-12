@@ -900,6 +900,7 @@
       "colJoin": ", ",
       "countJoin": " / ",
       "rowsBar": "drawn from {{drawn}} rows, one bar per row",
+      "rowsBars": "drawn from {{n}} rows, {{k}} bars per row",
       "errColumns": "error bars from the {{columns}} columns",
       "colQuote": "“{{column}}”",
       "rowsErr": "drawn from {{drawn}} rows, one point per row",

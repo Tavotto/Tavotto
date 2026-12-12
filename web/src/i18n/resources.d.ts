@@ -585,6 +585,7 @@ export default interface Resources {
         "replicatesMerge": "合并重复测量",
         "replicatesSplit": "分别绘制各列",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+        "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
         "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",

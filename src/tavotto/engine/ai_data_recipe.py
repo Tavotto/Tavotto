@@ -467,7 +467,7 @@ FAMILIES: dict[str, FamilySpec] = {
             "composition",
             "构成（占比）",
             2,
-            when_use="整体由几个部分组成、部分之和有意义（比例、计数构成），读者要看各部分占多少：堆叠柱。",
+            when_use="整体由几个部分组成、部分之和有意义（比例、计数构成），读者要看各部分占多少：堆叠柱。现在能出图的只有宽表写法：`x` 是类别列、`y` 是 2 个以上的部分列、不给 `group`。",
             when_not=f"各部分可能为负或合计为零；部分多于 {MAX_COMPOSITION_PARTS} 个（合并小项）；读者要精确比较各部分（用 ranking，堆叠柱中间的段难比较）。",
             x_types=("cat", "label"),
             x_required=True,
@@ -1244,16 +1244,26 @@ def composition_columns(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]
 def composition_default(
     values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> tuple[str, tuple[str, ...]] | None:
-    """此刻该不该画成构成图：`composition_columns` 认得出，用户没在右栏点名任何列角色，话里也没点名别的列（点名了就照他说的画）。"""
-    if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
-        return None
+    """此刻该不该画成构成图：`composition_columns` 认得出，右栏的列角色与构成图一致（横轴是类别列或没点、纵轴是其中 2 个以上的部分列或没点、
+    不分组），话里也没点名别的列（点名了就照他说的画）。回传的就是构成图自己的角色、或「读懂数据」自动套用了同样的建议时，仍画构成图；
+    纵轴只勾了其中几个部分 = 只画这几段。"""
     found = composition_columns(values)
     if found is None:
         return None
-    said = _hint_picks(values, hint, {})
-    if said.get("x") not in (None, found[0]) or "y" in said:
+    x, parts = found
+    if picks.get("x") not in (None, "unsure", x):
         return None
-    return found
+    if any(picks.get(k) not in (None, "unsure", "none") for k in ("group", "unit")):
+        return None
+    y = picks.get("y")
+    if isinstance(y, list) and len(y) >= 2 and len(set(y)) == len(y) and set(y) <= set(parts):
+        parts = tuple(y)
+    elif y not in (None, "unsure"):
+        return None
+    said = _hint_picks(values, hint, {})
+    if said.get("x") not in (None, x) or "y" in said:
+        return None
+    return x, parts
 
 
 def replicate_default(
