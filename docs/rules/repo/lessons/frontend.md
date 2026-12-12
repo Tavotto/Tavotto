@@ -208,3 +208,10 @@
 - 证据: #2034
 
 ### L-182 异步回来要写文档的回调，先判有没有进行中的手势事务与只读窗口，提交真落地才推进基线 → docs/rules/frontend/project-document-and-autosave.md
+
+### L-187 判文字放不放得下用带小数的宽度并留余量，别拿 clientWidth 比
+- 类: 别这样
+- 触发: web/src/components/ui/MiddleEllipsis.tsx
+- Seen: 2026-12-11
+- 为什么: 中间省略按 `clientWidth` 判放不放得下；盒子由内容撑宽、真实宽 43.03 px，`clientWidth` 取整成 43，差 0.03 px 判成放不下，有空位的短名也被省略。Mac 字宽下碰不到，Linux 上才出现，单测的假数据都是整数宽度测不出来。用 `getComputedStyle(el).width` 并留 0.5 px 余量，单测摆一格「盒宽带小数」。
+- 证据: #2744

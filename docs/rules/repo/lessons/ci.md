@@ -186,12 +186,7 @@
 
 ### L-114 合并组里裸 cancelled 先核 job 时长是否贴 timeout-minutes → docs/rules/ci/ci-lanes.md
 
-### L-134 碰上游 API 与边缘行为写成新旧都认：CI 装当天最新版，本地按锁文件
-- 类: 别这样
-- 触发: tests/support/pip_config_isolation.py, tests/test_pip_config_pair.py, tests/test_windows_regressions.py, tests/test_rendercore_writer.py
-- Seen: 2026-11-03, 2026-11-21
-- 为什么: pip 26.3 把 pip._internal.configuration.kinds 换成 Kind，测试注入的 sitecustomize 启动即挂，15 个后端分片同时红、合并组连踢；本地 pip 25.3 全绿。顺序也有讲究：旧版的 Kind 是空别名。11-21 两起反方向的：pytest 9.2 的 approx 不收字典套列表，CI 红 7 条、本地 9.1.1 绿（#2032）；9.2 把超长参数 id 自动缩短，用例 id 长度守卫在 CI 恒绿、本地红，main 上带着 6 万字符的 id 两天没人发现（#2091）。两边结论不一致先比 pytest / pip 版本，复现用 CI 同装法。
-- 证据: #1639, #1658, #2032, #2091
+### L-134 碰上游 API 与边缘行为写成新旧都认：CI 装当天最新版，本地按锁文件 → docs/rules/ci/gate-discipline.md
 
 ### L-135 改 scripts/ci 后，设上 GITHUB_STEP_SUMMARY 与 GITHUB_OUTPUT 再跑一遍
 - 类: 别这样

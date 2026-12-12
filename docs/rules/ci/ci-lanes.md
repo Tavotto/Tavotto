@@ -185,6 +185,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 2026-11-21 再犯：小实验的新用例按 `/` 比路径尾部，合并组 Windows 分片红、被踢一次，修成两种分隔符都认（#2064）。
 2026-12-01 再犯：新用例用文本模式写数据文件、再按字节比原文，Windows 上换行被写成 `\r\n`，PR 阶段没跑 Windows 后端，合并组 Windows 分片红、被踢一次（#2425）；要按字节比的夹具用 `write_bytes` 或 `newline=""` 写。
 2026-12-04 再犯：评测审计的新用例拿本机 `Path` 判 POSIX 写法的路径在不在项目里，Windows 上三条全红，PR 阶段没跑 Windows 后端，合并组被踢一次、同队排在后面的一组跟着红（#2565）；判路径形状用 `PurePosixPath` / `PureWindowsPath`，两种写法都认。同一天另一个 PR 的引导副本按没 resolve 的数据目录算项目 id，托管 Windows runner 的临时目录是 8.3 短名，六条用例在合并组 Windows 分片红、被踢一次（#2564）；按路径算 id 或比路径前先 `resolve()`。
+2026-12-11 再犯：新用例的桩函数按 `"/AppTranslocation/" in c` 判临时位置，Windows 上 `tmp_path` 是反斜杠、桩恒返回 False，PR 阶段没跑 Windows 后端，合并组 Windows 第 3 片红、被踢一次（#2754）；桩里匹配目录名本身或用 `Path(c).parts`。
 
 **合并组里没有任何 failure 的裸 cancelled，先核 job 时长是否贴着 `timeout-minutes`（错题本 L-114 升级，
 2026-11-24）。** 先读两个 Gate summary 的 `root_failures`（fast gate 的可能为空、根因只在 integration gate 里，

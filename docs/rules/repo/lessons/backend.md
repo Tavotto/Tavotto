@@ -166,10 +166,10 @@
 
 ### L-174 修复的看护用例经产品真入口断言结果，不断言源码文本
 - 类: 别这样
-- 触发: src/tavotto/engine/depplan.py, tests/test_launchscript.py
-- Seen: 2026-11-19
-- 为什么: 给依赖计划接启动脚本时条件写成 `target_kind == "script"`，而那里的 `target_kind` 是安装目标，条件恒假；用例只断言 `inspect.getsource` 里有这行调用，一直绿，修复从没生效，定向复核才抓到。改成真调入口后又暴露拼接 AST 没挪行号。同名参数在两个模块含义不同，先核语义再用。
-- 证据: #2048
+- 触发: src/tavotto/engine/depplan.py, tests/test_launchscript.py, web/src/components/ExportDialog.tsx
+- Seen: 2026-11-19, 2026-12-10
+- 为什么: 给依赖计划接启动脚本时条件写成 `target_kind == "script"`，而那里的 `target_kind` 是安装目标，条件恒假；用例只断言 `inspect.getsource` 里有这行调用，一直绿，修复从没生效，定向复核才抓到。改成真调入口后又暴露拼接 AST 没挪行号。同名参数在两个模块含义不同，先核语义再用。12-10 导出 PDF 残留 Type 3 的修复只在后端钉了字体类型、用例也只测后端，用户走的是前端导出对话框先换矢量主文件的那条路，问题照旧，跟进 PR 才找到。
+- 证据: #2048, #2710
 
 ### L-180 给不回收的持久存储加上限时，用例按真实节奏写满再走主路径；回收的引用集合扫不全就不删
 - 类: 别这样
