@@ -17,7 +17,7 @@ import { FigureThumb } from './FigureThumb'
 const KNOWN_CANDIDATES = [
   'field_map', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
-  'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
+  'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
 
 /** 出图超过这么久还没回来：换一句话，让人知道没卡住 */

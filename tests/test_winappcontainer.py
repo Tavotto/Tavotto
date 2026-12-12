@@ -8,7 +8,8 @@ import pytest
 from tavotto.engine.fixtools import winappcontainer
 
 
-def test_configures_no_capabilities_and_restricts_child_processes(monkeypatch):
+@pytest.mark.parametrize("capability", [None, 30])
+def test_carries_only_the_runtime_capability_and_restricts_child_processes(monkeypatch, capability):
     observed = {}
 
     class Kernel:
@@ -25,13 +26,23 @@ def test_configures_no_capabilities_and_restricts_child_processes(monkeypatch):
             pass
 
     monkeypatch.setattr(winappcontainer.ctypes, "get_last_error", lambda: 122, raising=False)
-    with winappcontainer._start_attributes(Kernel(), 10, (20, 21)) as attributes:
+    with winappcontainer._start_attributes(Kernel(), 10, (20, 21), capability) as attributes:
         assert attributes.value
         assert set(observed[winappcontainer._HANDLE_LIST]) == {20, 21}
         security = observed[winappcontainer._SECURITY_CAPABILITIES]
         assert security.AppContainerSid == 10
-        assert security.CapabilityCount == 0
-        assert security.Capabilities is None
+        if capability is None:
+            assert security.CapabilityCount == 0
+            assert security.Capabilities is None
+        else:
+            # One private name, which no Windows resource recognizes.
+            assert security.CapabilityCount == 1
+            carried = winappcontainer.ctypes.cast(
+                security.Capabilities,
+                winappcontainer.ctypes.POINTER(winappcontainer._SidAndAttributes),
+            ).contents
+            assert (carried.Sid, carried.Attributes) == (30, 4)
+            assert winappcontainer._RUNTIME_CAPABILITY.startswith("tavotto.")
         assert observed[winappcontainer._CHILD_PROCESS_POLICY].value == 1
         assert observed[winappcontainer._ALL_APPLICATION_PACKAGES_POLICY].value == 1
 
@@ -105,8 +116,8 @@ def test_create_and_suspend_before_verifying_the_appcontainer(tmp_path, monkeypa
     events = []
 
     @contextmanager
-    def attributes(_kernel, _sid, handles):
-        assert handles == (20, 21)
+    def attributes(_kernel, _sid, handles, capability):
+        assert handles == (20, 21) and capability is None
         events.append("attributes")
         yield None
 
@@ -181,3 +192,23 @@ def test_create_and_suspend_before_verifying_the_appcontainer(tmp_path, monkeypa
         ("closed", 11),
         ("closed", 10),
     ]
+
+
+def test_the_folder_is_private_and_the_program_comes_from_the_leased_runtime(tmp_path):
+    root, shared, other = (tmp_path / name for name in ("workspace", "runtime", "other"))
+    for folder in (root, shared, other):
+        folder.mkdir()
+        (folder / "Rterm.exe").write_bytes(b"")
+    check = winappcontainer._workspace_command
+
+    def refused(*arguments):
+        with pytest.raises(winappcontainer.Unavailable, match="private workspace"):
+            check(*arguments)
+
+    assert check(root, [str(root / "Rterm.exe")], root)[1] == root
+    assert check(root, [str(shared / "Rterm.exe")], root, shared)[1] == root
+    refused(root, [str(shared / "Rterm.exe")], root)
+    refused(root, [str(other / "Rterm.exe")], root, shared)
+    refused(root, [str(root / "Rterm.exe")], root, shared)
+    refused(root, [str(shared / "Rterm.exe")], shared, shared)
+    refused(root, [str(shared / ".." / "other" / "Rterm.exe")], root, shared)

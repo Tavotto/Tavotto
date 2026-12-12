@@ -37,7 +37,7 @@ FAMILY_PURPOSE = {
 
 _LINES = frozenset({"line_units", "line_points", "line_band", "line_err"})
 _SCATTERS = frozenset(
-    {"scatter_fit", "scatter", "field_map"}
+    {"scatter_identity", "scatter_fit", "scatter", "field_map"}
 )  # 平面分布图是「位置上的量」的关系图，同属看关系
 # `ranking_points`：每个类别一个值的排序点图（没有重复测量，不是「原始点 + 汇总」），与 `points_err` 同属比较各组里排前的点类画法
 _RAW_COMPARE = frozenset(

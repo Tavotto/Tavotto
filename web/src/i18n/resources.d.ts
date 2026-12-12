@@ -618,7 +618,6 @@ export default interface Resources {
         "draw": "分别作图",
         "failed": "失败",
         "groupTitle": "{{count}} 个文件",
-        "idle": "未选择",
         "merge": "合并作图",
         "partial": "已完成 {{done}} 张，{{failed}} 张失败",
         "pick": "多选",
@@ -715,6 +714,10 @@ export default interface Resources {
         "scatter_fit": {
           "title": "散点 + 拟合线",
           "why": "看两个量有没有关联；虚线是最小二乘直线，只描述、不下结论。"
+        },
+        "scatter_identity": {
+          "title": "散点 + y = x 参考线",
+          "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -9787,6 +9790,12 @@ export default interface Resources {
       },
       "whyNotEditable": "为什么不能编辑？"
     },
+    "renderFailure": {
+      "more_other": "还有 {{count}} 项",
+      "titleMany_other": "{{count}} 张图无法渲染",
+      "titleOne": "无法渲染",
+      "viewDetails": "查看详情"
+    },
     "renderProgress": {
       "elapsed": "{{message}} · 已用时 {{seconds}} 秒",
       "preparing": "正在准备图表…",
@@ -10160,9 +10169,6 @@ export default interface Resources {
       "redone": "重做：{{label}}",
       "relinkNone": "未重链接任何图；缺失素材的图保持原样",
       "relinked_other": "已重新链接 {{count}} 个素材（{{undo}} 可撤销）",
-      "renderDone": "渲染完成：{{name}}",
-      "renderFailed": "无法渲染 {{name}}",
-      "renderFailedWithError": "无法渲染 {{name}}。{{error}}",
       "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
       "rotatePanelUnsupported": "图只能按 90° 旋转",
       "scriptChanged_other": "脚本已更新，{{count}} 张图已重新渲染",

@@ -187,7 +187,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
-    "scatter_identity": ("missing", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
+    "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
     "logx_with_zero_control": (
         "missing",
         "trend",
@@ -259,6 +259,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
             return "scatter_logx"
         if "field_map" in marks:
             return "field_map"
+        if "identity_line" in marks:
+            return "scatter_identity"
         return "scatter_fit" if "fit_line" in marks else "scatter"
     if fam == "distribution":
         if "hist" in marks:
@@ -479,12 +481,14 @@ def _shape(
         else:
             lay = [("step", "none", "main"), ("points", "none", "overlay")]
         return mk("trend", lay, x=x, scale=log, **gx)
-    if method.startswith("scatter") and method != "scatter_identity":
+    if method.startswith("scatter"):
         if not x:
             return None
         lay = [("points", "none", "main")]
         if method == "scatter_fit":
             lay.append(("fit_line", "none", "overlay"))
+        if method == "scatter_identity":
+            lay.append(("identity_line", "none", "overlay"))
         scale = {"scatter_logx": "log_x", "scatter_logxy": "log_xy"}.get(method, "linear")
         return mk("relationship", lay, ys=[y], x=x, scale=scale, **({"group": grp} if grp else {}))
     if method in ("hist", "ecdf", "density", "box_points_single"):
