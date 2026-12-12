@@ -476,3 +476,25 @@ def test_cli_probe_executes_once_and_handoff_never_reruns(tmp_path, monkeypatch)
     assert run_log.read_text().count("run") == 1
     assert (cache_dir / "metadata.json").stat().st_mtime_ns == meta_before
     assert not engine_pool._workers
+
+
+def test_raw_script_name_preserves_leading_whitespace(tmp_path):
+    from types import SimpleNamespace
+    from tavotto import app as m
+
+    assert m._raw_script_name(" plot.py") == " plot.py"
+    assert m._raw_script_name("sub/ plot.py") == "sub/ plot.py"
+    assert m._raw_script_name("   ") == ""
+    assert m._raw_script_name(None) == ""
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": SHOW_ONLY})
+    ctx = SimpleNamespace(path=figs)
+    with m.app.app_context():
+        script, rejected = m._resolve_project_script(ctx, " plot.py")
+        assert rejected is None
+        assert script == " plot.py"
+
+        script_blank, rejected_blank = m._resolve_project_script(ctx, "   ")
+        assert script_blank is None
+        assert rejected_blank[1] == 404
+        assert rejected_blank[0].get_json()["code"] == "script_not_found"
