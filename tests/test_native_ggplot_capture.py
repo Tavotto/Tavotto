@@ -17,7 +17,7 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, R_WRITEBACK_TIMEOUT_S, sidecar_app
 from tavotto.engine import (
     desktopproc,
     envlease,
@@ -616,14 +616,14 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3)
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert preview["written"] == len(patches) and preview["skipped"] == []
         assert script.read_bytes() == original
         _, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert saved["ok"]
         assert (project / "original.pdf").read_bytes() == original_pdf
@@ -762,14 +762,14 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = colour)) +
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == 2 and preview["skipped"] == [], preview
         assert script.read_bytes() == original
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         _, persisted = app.call(route)
@@ -894,7 +894,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == len(patches) and preview["skipped"] == [], (
             preview
@@ -903,7 +903,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         authored = script.read_bytes()
@@ -1004,7 +1004,7 @@ ggplot2::ggsave("original.pdf", plot, width = 5, height = 3)
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200, preview
         expected_residual = patches[-2:-1] if retain_tick_format else []
@@ -1014,7 +1014,7 @@ ggplot2::ggsave("original.pdf", plot, width = 5, height = 3)
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         assert (project / "original.pdf").read_bytes() == original_pdf
@@ -1312,7 +1312,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200, preview
         assert preview["written"] == len(patches)
@@ -1324,7 +1324,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
                 "token": preview["token"],
                 "confirmed": True,
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         assert (project / "original.pdf").read_bytes() == original_pdf
@@ -1656,7 +1656,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200, preview
         expected_residual = patches if scope == "line-legend-local" else []
@@ -1666,7 +1666,7 @@ ggplot2::ggsave("original.pdf", plot, width = 4, height = 3, device = grDevices:
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         assert (project / "original.pdf").read_bytes() == original_pdf
@@ -5075,7 +5075,7 @@ def test_native_r_layer_order_writeback(tmp_path, scope):
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert preview["written"] == len(patches) and not preview["skipped"], preview
         assert (project / source.name).read_bytes() == expected_source
@@ -5086,7 +5086,7 @@ def test_native_r_layer_order_writeback(tmp_path, scope):
                 "token": preview["token"],
                 "confirmed": True,
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert committed["ok"], committed
         assert (project / "drawn.pdf").read_bytes() == before_pdf
@@ -6387,14 +6387,14 @@ grDevices::dev.off()
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == 1 and preview["skipped"] == [], preview
         assert script.read_bytes() == before
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -6560,7 +6560,7 @@ grDevices::dev.off()
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == len(patches) and not preview["skipped"], (
             preview
@@ -6569,7 +6569,7 @@ grDevices::dev.off()
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"], saved
         assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -6714,7 +6714,7 @@ grDevices::dev.off()
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == len(patches) and not preview["skipped"], (
             preview
@@ -6723,7 +6723,7 @@ grDevices::dev.off()
         status, saved = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and saved["ok"]
         assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -6837,7 +6837,7 @@ grDevices::dev.off()
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and preview["written"] == len(patches) and preview["skipped"] == [], (
             preview
@@ -6846,7 +6846,7 @@ grDevices::dev.off()
         status, committed = app.call(
             "/api/script-edit/figure-style/commit",
             {"token": preview["token"], "confirmed": True},
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert status == 200 and committed["ok"], committed
         assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -7056,7 +7056,7 @@ close(input)
                         "canvas_id": "main",
                         "panel_id": "r",
                     },
-                    timeout=120,
+                    timeout=R_WRITEBACK_TIMEOUT_S,
                 )
 
             if case != "reproduces":
@@ -7080,7 +7080,7 @@ close(input)
                 status, committed = app.call(
                     "/api/script-edit/figure-style/commit",
                     {"token": preview["token"], "confirmed": True},
-                    timeout=120,
+                    timeout=R_WRITEBACK_TIMEOUT_S,
                 )
                 assert status == 200 and committed["ok"], committed
                 assert source.read_bytes() != original
@@ -7194,7 +7194,7 @@ def _write_native_figure_style(app, script, route, asset, hot, patches, *, retai
             "canvas_id": "main",
             "panel_id": "r",
         },
-        timeout=120,
+        timeout=R_WRITEBACK_TIMEOUT_S,
     )
     assert status == 200 and preview["written"] == len(patches) - len(retained), preview
     assert [(item["gid"], item["prop"]) for item in preview["skipped"]] == [
@@ -7204,7 +7204,7 @@ def _write_native_figure_style(app, script, route, asset, hot, patches, *, retai
     status, committed = app.call(
         "/api/script-edit/figure-style/commit",
         {"token": preview["token"], "confirmed": True},
-        timeout=120,
+        timeout=R_WRITEBACK_TIMEOUT_S,
     )
     assert status == 200 and committed["ok"], committed
     assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == list(retained)
