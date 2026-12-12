@@ -1003,7 +1003,8 @@ class TestConsumers:
         assert _launch_count(launches) in (1, None)
         assert _runtime_dirs() == {privatepython.runtime_dir(src).name}
 
-    def test_two_processes_provisioning_the_same_runtime_both_succeed(self, tmp_path, launches):
+    @pytest.mark.parametrize("_rep", range(30))
+    def test_two_processes_provisioning_the_same_runtime_both_succeed(self, tmp_path, launches, _rep):
         """跨进程：两个 Tavotto 进程同时供应同一份——各写各的 `.part`、各自 staging，先就位的赢，后来的复用；
         两个都退出 0、同一个路径、一个最终目录、没有 `.part` 残留（Codex #464 P2）。"""
         archive, sha, rel = _make(tmp_path, launches)
@@ -1035,6 +1036,9 @@ class TestConsumers:
             )
             server.gate.set()
             outs = [p.communicate(timeout=180) for p in procs]
+            if [p.returncode for p in procs] != [0, 0]:
+                for i, o in enumerate(outs):
+                    print(f"=== proc {i} rc={procs[i].returncode} STDOUT ===\n{o[0]}\n=== STDERR ===\n{o[1]}")
             assert [p.returncode for p in procs] == [0, 0], outs
             paths = {o[0].strip() for o in outs}
             assert paths == {str(privatepython.runtime_python(src))}
