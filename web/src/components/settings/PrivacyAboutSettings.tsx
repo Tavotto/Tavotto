@@ -274,7 +274,7 @@ function TelemetryDataDisclosure() {
       >
         {TELEMETRY_DISCLOSED_EVENTS.map((event) => (
           <li key={event} data-telemetry-event={event}>
-            {st(`about.telemetry.sends.${event}`)}
+            {st(`about.telemetry.sends.${event}`, { pro: PRO_NAME })}
           </li>
         ))}
       </ul>

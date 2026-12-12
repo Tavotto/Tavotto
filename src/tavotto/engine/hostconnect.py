@@ -309,6 +309,8 @@ class FileTarget:
     path: Path
     top_key: str
     entry: Callable[[dict, dict], dict]  # (launch, env) -> 条目
+    #: 编辑器换了位置之后的**旧**位置：照写（老版本还读它），但判「已接入」时没有也行
+    legacy: bool = False
 
 
 @dataclass(frozen=True)
@@ -335,6 +337,16 @@ def _stdio(launch: dict, env: dict) -> dict:
 def _zcode_entry(launch: dict, env: dict) -> dict:
     # ZCode 的运行配置是 `mcp.servers`（与 Windows Lab 验收 zcode-native 用的同一形状）；超时只认 timeoutMs
     return {**_stdio(launch, env), "enabled": True, "timeoutMs": 120000}
+
+
+def _copilot_entry(launch: dict, env: dict) -> dict:
+    # VS Code 1.148 自己写这个文件时的形状（`tools` 必带）。新的 Copilot 智能体在哪个目录起服务，官方没写：给本机兜底，
+    # 否则落到主目录时一个文件夹都不给；宿主报了项目目录仍以宿主为准
+    return {**_stdio(launch, env or {SCOPE_ENV: SCOPE_LOCAL}), "tools": ["*"]}
+
+
+def _copilot_home() -> Path:
+    return Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
 
 
 def _vscode_user_dirs(names: tuple[str, ...]) -> list[Path]:
@@ -368,6 +380,44 @@ def _claude_desktop_dir() -> Path:
     return _appdata() / "Claude"
 
 
+def _claude_packaged_profiles(local: Path) -> list[Path]:
+    """Windows 商店版（MSIX）Claude **正在用**的数据目录（按 18.57950.2 的程序代码核对，ADR 0237）。
+
+    它先把数据放在包里（`Packages\\<包名>\\LocalCache\\Roaming\\Claude`），新版再搬到包外的 `Claude-Data\\<包名>`。
+    搬走之后包里那份是空壳，而它靠里面文件的创建时间判断哪份更新——**往空壳里写文件会误导它**。所以有搬出来的就只认
+    搬出来的，且只认真有资料的目录（`ant-did` 是它每份资料都有的安装 id）。"""
+    moved = sorted((local / "Claude-Data").glob("*"))
+    packaged = [
+        p / "LocalCache" / "Roaming" / "Claude"
+        for pattern in ("Claude_*", "AnthropicPBC.Claude_*")
+        for p in sorted((local / "Packages").glob(pattern))
+    ]
+    for tier in (moved, packaged):
+        live = [d for d in tier if (d / "ant-did").is_file()]
+        if live:
+            return live
+    return []
+
+
+def _claude_desktop_profiles() -> list[Path]:
+    if os.name != "nt":
+        return []
+    return _claude_packaged_profiles(
+        Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    )
+
+
+def _claude_desktop_targets() -> list[FileTarget]:
+    name = "claude_desktop_config.json"
+    live = _claude_desktop_profiles()
+    old = _claude_desktop_dir()
+    out = [FileTarget(d / name, "mcpServers", _plain) for d in live]
+    if not live or old.is_dir():
+        out.append(FileTarget(old / name, "mcpServers", _plain, legacy=bool(live)))
+    return out
+
+
+VSCODE_APPS = ("Code", "Code - Insiders")
 TRAE_APPS = ("Trae", "Trae CN")
 
 
@@ -446,11 +496,15 @@ _FILE_HOSTS: dict[str, FileHost] = {
     "vscode": FileHost(
         "vscode",
         "VS Code",
-        detect=lambda: _existing(_vscode_user_dirs(("Code",))),
-        # 用户级 mcp.json：顶层是 servers，不是 mcpServers（与配置生成器的 HOSTS["vscode"] 同一 schema）
+        detect=lambda: _existing(_vscode_user_dirs(VSCODE_APPS)),
+        # Copilot 智能体读 `~/.copilot/mcp-config.json`（正式版与 Insiders 共用）。用户级 mcp.json（顶层是 servers）归已弃用的
+        # Local harness，官方 2027-02 移除；在那之前照写，老版本还靠它
         targets=lambda: [
-            FileTarget(d / "mcp.json", "servers", _stdio)
-            for d in _existing(_vscode_user_dirs(("Code",)))
+            FileTarget(_copilot_home() / "mcp-config.json", "mcpServers", _copilot_entry),
+            *(
+                FileTarget(d / "mcp.json", "servers", _stdio, legacy=True)
+                for d in _existing(_vscode_user_dirs(VSCODE_APPS))
+            ),
         ],
     ),
     "trae": FileHost(
@@ -487,10 +541,8 @@ _FILE_HOSTS: dict[str, FileHost] = {
     "claude-desktop": FileHost(
         "claude-desktop",
         "Claude",
-        detect=lambda: _existing([_claude_desktop_dir()]),
-        targets=lambda: [
-            FileTarget(_claude_desktop_dir() / "claude_desktop_config.json", "mcpServers", _plain)
-        ],
+        detect=lambda: [*_claude_desktop_profiles(), *_existing([_claude_desktop_dir()])],
+        targets=_claude_desktop_targets,
     ),
     "antigravity": FileHost(
         "antigravity",
@@ -713,10 +765,33 @@ def connected(host: str, launch: dict | None) -> bool:
         return _claude_code_connected()
     if host not in _FILE_HOSTS or launch is None:
         return False
-    targets = _FILE_HOSTS[host].targets()
+    if _plugin_provides(host):
+        return True
     env = env_for(host)
-    return bool(targets) and all(
-        _same_launch(_target_entry_now(t), t.entry(launch, env)) for t in targets
+    now = [(t, _target_entry_now(t)) for t in _FILE_HOSTS[host].targets()]
+    return bool(now) and all(
+        (got is None and t.legacy) or _same_launch(got, t.entry(launch, env)) for t, got in now
+    )
+
+
+def _plugin_provides(host: str) -> bool:
+    """这个编辑器里已经装着并开着 Tavotto 插件：插件自带服务与技能，再写一条就是两个 Tavotto。
+    WorkBuddy 的安装记录在 `plugins/installed_plugins.json`，开关在 `settings.json` 的 `enabledPlugins`（5.6.2 实测）。
+    Claude Code 问它自己的 CLI（`_claude_code_connect`），不走这里。"""
+    if host != "workbuddy":
+        return False
+    from . import brand  # noqa: PLC0415
+
+    def read(path: Path, key: str) -> dict:
+        try:
+            box = json.loads(path.read_text(encoding="utf-8-sig")).get(key)
+        except (OSError, ValueError, AttributeError):
+            return {}
+        return box if isinstance(box, dict) else {}
+
+    ref, root = brand.CLAUDE_PLUGIN_REF, _workbuddy_dir()
+    return bool(read(root / "plugins" / "installed_plugins.json", "plugins").get(ref)) and (
+        read(root / "settings.json", "enabledPlugins").get(ref) is True
     )
 
 
@@ -810,6 +885,40 @@ def repair(host: str, launch: dict) -> list[dict]:
     return steps
 
 
+#: hosts.json：哪些宿主已经补写过新位置（补一次就不再补——之后没有，就是用户自己删的）
+FILLED_KEY = "filled_new_locations"
+
+
+def _mark_filled(host: str) -> None:
+    state = load_state()
+    done = state.get(FILLED_KEY) if isinstance(state.get(FILLED_KEY), list) else []
+    if host not in done:
+        _save_state({**state, FILLED_KEY: [*done, host]})
+
+
+def fill_new_locations(host: str, launch: dict) -> list[dict]:
+    """编辑器换了读配置的位置：用户在旧位置接过的，替他把新位置也写上，**每家只补一次**。授权范围照旧位置那一条。"""
+    fh = _FILE_HOSTS.get(host)
+    if not fh or host in (load_state().get(FILLED_KEY) or []):
+        return []
+    env = env_for(host)
+    now = [(t, _target_entry_now(t)) for t in fh.targets()]
+    old = next(
+        (g for t, g in now if t.legacy and _same_launch(g, t.entry(launch, env))),
+        None,
+    )
+    if old is None:
+        return []
+    steps = [
+        merge_json_file(t.path, _target_mutate(t, t.entry(launch, old["env"])), what="config")
+        for t, got in now
+        if got is None and not t.legacy
+    ]
+    if all(s["ok"] for s in steps):
+        _mark_filled(host)
+    return steps
+
+
 def health(launch: dict, env: dict) -> dict:
     """按要写进宿主的那条命令真起一次：握手 + 列工具。只证明「这条命令起得来、是完整的服务端」。"""
     msgs = [
@@ -887,11 +996,11 @@ def connect(host: str, project_root: str | None = None) -> dict:
         steps.append(_step("project_root", ok=True, skipped=True, detail=root))
     env = env_for(host, root)
     # 没另指定文件夹、而这一家只是指向失效了：就地修，保留原来的授权范围（照默认重写会把它放宽）
-    steps += (
-        repair(host, launch)
-        if root is None and installed(host) and needs_repair(host)
-        else _write_host(host, launch, env)
-    )
+    repairing = root is None and installed(host) and needs_repair(host)
+    steps += repair(host, launch) if repairing else _write_host(host, launch, env)
+    if repairing and all(s["ok"] for s in steps):
+        # 就地修只动已有的那几条：编辑器新读的位置还空着的话接着补，补成了才记「补过」
+        steps += fill_new_locations(host, launch)
     if any(s.get("error_code") == ERR_NOT_INSTALLED for s in steps) and host != "claude-code":
         return _result(host, "connect", steps, state="not_installed")
     mcp_ok = all(s["ok"] for s in steps)
@@ -901,6 +1010,8 @@ def connect(host: str, project_root: str | None = None) -> dict:
         if skill:
             steps.append(skill)
         steps.append(health(launch, env))
+        if host in _FILE_HOSTS and not repairing:  # 照默认全写了一遍：新旧位置都有了
+            _mark_filled(host)
     changed = any(s["ok"] and not s["skipped"] for s in steps if s["step"] != "health")
     out = _result(host, "connect", steps, **({"project_root": root} if root else {}))
     if out["ok"]:
@@ -951,6 +1062,8 @@ def _write_host(host: str, launch: dict, env: dict) -> list[dict]:
     fh = _FILE_HOSTS[host]
     if not fh.detect():
         return [_step("detect", ok=False, code=ERR_NOT_INSTALLED)]
+    if _plugin_provides(host):
+        return [_step("register", ok=True, skipped=True, detail=PLUGIN_DETAIL)]
     steps = [
         merge_json_file(t.path, _target_mutate(t, t.entry(launch, env)), what="config")
         for t in fh.targets()
@@ -1241,6 +1354,12 @@ def sync(*, upgrade_plugins: bool = False) -> dict:
                     rows.append(row)
                     continue
                 done = "repaired"
+            if inst and can_repair:
+                bad = next((s for s in fill_new_locations(h, launch) if not s["ok"]), None)
+                if bad:
+                    row.update(ok=False, state="failed", error_code=bad.get("error_code", "failed"))
+                    rows.append(row)
+                    continue
             if not (inst and connected(h, launch)):
                 # 修好了但仍不算「已接入」：用户自己改过别的字段，修指向之外不再动它
                 row.update(ok=True, state=done if done == "repaired" else "not_connected")
@@ -1254,7 +1373,7 @@ def sync(*, upgrade_plugins: bool = False) -> dict:
                 row.update(ok=True, state=done, skill="builtin")
             elif not hostskills.supports(h):
                 row.update(ok=True, state=done, skill="none")
-            elif h == "claude-code" and _claude_code_has_plugin():
+            elif _plugin_provides(h) or (h == "claude-code" and _claude_code_has_plugin()):
                 row.update(ok=True, state=done, skill="plugin")
             else:
                 res = hostskills.install_skill(h)
