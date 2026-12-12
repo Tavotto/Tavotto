@@ -5422,6 +5422,7 @@ export default interface Resources {
       "recipe_why_invalid": "那句说明要写一句话，不超过 80 字、不换行。",
       "registry_reload_failed": "无法重新读取项目的源脚本记录。项目仍在使用上次成功加载的版本：{{reason}}",
       "registry_update_failed": "注册表更新失败：{{reason}}",
+      "render_stopped": "这张图的构建已停止。",
       "repair_cancelled": "你取消了管理员确认，权限没有改动。",
       "repair_failed": "修复没有成功，文件夹仍然读不了。",
       "repair_has_links": "这个文件夹里有指向别处的链接，为避免改到别的地方，Tavotto 没有动它。",
