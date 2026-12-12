@@ -656,3 +656,44 @@ describe('逐柱分色（2026-12-11）与主体分类（2026-12-10）两套事�
     expect(solo.map((x) => x.value)).toEqual([0, 1, 2].map((k) => byGid[`${S}.bar_${k}`]))
   })
 })
+
+describe('主体带 label、图例项另有来源（Codex 评审 #2810）', () => {
+  const legend = (gid: string, color: string, source?: string): ManifestElement =>
+    ({
+      gid,
+      role: 'legend_text',
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      legend_entry: { index: 0, ...(source ? { source_gid: source } : {}) },
+      editable: [
+        { prop: 'text', type: 'text', value: 'x' },
+        { prop: 'handle_color', type: 'color', value: color },
+      ],
+    }) as unknown as ManifestElement
+  const slots = (m: Manifest) => {
+    const rec = reconcile(emptyTable(DEFAULT_SCHEME), collectSeries([panel('A')], () => m))
+    return { rec, got: assignUnlabeledSlots(rec.groups, rec.unlabeled).map((u) => [u.series.gid, u.slot]) }
+  }
+
+  it('主体设了 label（有 identity）也按原色取槽，图例项照样跟随；不进命名组', () => {
+    const labeled = (gid: string, orig: string) => ({ ...body(gid, orig), identity: id('Control') }) as ManifestElement
+    const { rec, got } = slots(
+      manifestOf([labeled('axes_0.fill_0', '#3274a1'), labeled('axes_0.fill_1', '#e1812c'), legend('axes_0.legend.texts_0', '#3274a1')]),
+    )
+    expect(rec.groups).toEqual([])
+    expect(got).toEqual([
+      ['axes_0.fill_0', 0],
+      ['axes_0.fill_1', 1],
+      ['axes_0.legend.texts_0', 0],
+    ])
+  })
+
+  it('图例项绑定的是另一条独立系列：不当作主体的跟随者，仍跟那条系列', () => {
+    const line = { ...series('axes_0.lines_0', 'Fit'), editable: [{ prop: 'color', type: 'color', value: '#3274a1' }, { prop: 'label', type: 'text', value: 'Fit' }] } as ManifestElement
+    const { got } = slots(
+      manifestOf([body('axes_0.fill_0', '#3274a1'), body('axes_0.fill_1', '#e1812c'), line, legend('axes_0.legend.texts_0', '#3274a1', 'axes_0.lines_0')]),
+    )
+    expect(got.map((x) => x[0])).not.toContain('axes_0.legend.texts_0')
+  })
+})

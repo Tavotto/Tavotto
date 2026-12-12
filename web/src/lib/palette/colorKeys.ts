@@ -112,6 +112,13 @@ type PanelRef = Omit<SeriesRef, 'panelId'>
  * 与哪一类主体同色（关联不上）时，这个 axes 的主体不改色，面板记 `blocked`。
  */
 function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
+  const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
+  // 图例项的编辑来源是另一条独立系列（线、散点、柱……）时，它跟着那条系列，不当作主体的跟随者
+  const followsBody = (e: ManifestElement): boolean => {
+    const src = e.legend_entry?.source_gid
+    const srcEl = src ? byGid.get(src) : undefined
+    return !srcEl || paletteTarget(srcEl)?.body === true
+  }
   const bodiesByAxes = new Map<string, Set<string>>()
   const legendByAxes = new Map<string, ManifestElement[]>()
   for (const el of manifest.elements) {
@@ -119,7 +126,7 @@ function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
       const set = bodiesByAxes.get(axesOf(el.gid)) ?? new Set<string>()
       set.add(originalColor(el, BODY_PROP) ?? JSON.stringify(null))
       bodiesByAxes.set(axesOf(el.gid), set)
-    } else if (el.role === 'legend_text' && el.legend_entry) {
+    } else if (el.role === 'legend_text' && el.legend_entry && followsBody(el)) {
       const list = legendByAxes.get(axesOf(el.gid)) ?? []
       list.push(el)
       legendByAxes.set(axesOf(el.gid), list)
@@ -152,7 +159,8 @@ function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
       role: el.role,
       prop: target.prop,
       ...(target.body ? { bodyClass: originalColor(el, BODY_PROP) ?? JSON.stringify(null) } : {}),
-      ...(el.identity ? { identity: el.identity } : {}),
+      // 主体不进跨图的组、不存名字（ADR 0210 修订 2026-12-10）：即使脚本给它设了 label 也不带身份，仍按原色分类取槽
+      ...(el.identity && !target.body ? { identity: el.identity } : {}),
       name: labelOf(el),
     })
   }
@@ -160,7 +168,7 @@ function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
     let prop: string | null = null
     if (el.role === 'linecoll' && el.palette_body_part === true) prop = 'color'
     else if (el.role === 'line' && el.palette_series === false) prop = 'color'
-    else if (el.role === 'legend_text' && el.legend_entry) prop = 'handle_color'
+    else if (el.role === 'legend_text' && el.legend_entry && followsBody(el)) prop = 'handle_color'
     if (!prop || !el.editable.some((f) => f.prop === prop)) continue
     const color = originalColor(el, prop)
     if (color === null || !classesOf(axesOf(el.gid))?.has(color)) continue
