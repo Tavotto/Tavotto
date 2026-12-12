@@ -17,7 +17,7 @@ import type { AiDataFacts, AiDataSeriesFacts } from '@/lib/api'
 
 /** 散点（relationship 一族）与折线 / 趋势（trend 一族）的画法码：族只在后端配方里，响应不带，所以按码认 */
 const SCATTER = ['scatter_identity', 'scatter', 'scatter_fit', 'field_map']
-const TREND = ['line_points', 'line_band', 'line_units']
+const TREND = ['line_points', 'line_band', 'line_units', 'trend_facets']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */

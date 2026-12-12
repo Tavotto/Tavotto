@@ -31,8 +31,8 @@ from tavotto.engine import ai_data_propose as P
 ROOT = Path(__file__).resolve().parents[2]
 LAYOUT_FILE = ROOT / "tests" / "fixtures" / "data_figure_cases" / "layout_cases.json"
 PROJECT = "layout-bench-project"
-#: `classify` 现在给不出、但用例要求的画法（做出来时由 `classify` 认出）：`line_panels` = 量纲不同的几列上下分格、共用横轴（评审 P6-4）
-EXTRA_METHODS = frozenset({"line_panels"})
+#: `classify` 现在给不出、但用例要求的画法（做出来时由 `classify` 认出、从这里删掉）；现在没有
+EXTRA_METHODS: frozenset[str] = frozenset()
 VERDICTS = ("ok", "wrong", "unreadable", "asks", "needs")
 EXPECT_KEYS = frozenset({"acceptable_top", "forbidden", "x", "y", "forbidden_y", "replicates"})
 NEEDS_KINDS = ("confirm", "option")

@@ -665,6 +665,10 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "trend_facets": {
+        "title": "Stacked line panels",
+        "why": "The columns have different units or scales, so each gets its own panel and y-axis, sharing one x-axis."
+      },
       "stacked_bar": {
         "title": "Stacked bars",
         "why": "Each bar is one whole divided into its parts, showing how much each part contributes."
