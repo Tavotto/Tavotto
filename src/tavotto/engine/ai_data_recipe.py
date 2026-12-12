@@ -1282,7 +1282,7 @@ def same_quantity(s: adf.DataSummary, x: str, y: str) -> bool:
         return False  # 一对位置坐标（`x_nm` / `y_nm`、经纬度）：同单位、可能强相关，但不是同一个量测了两次
     if any(s.per_column[c].kind != "numeric" for c in (x, y)):
         return False
-    ux, uy = _unit_of(x), _unit_of(y)
+    ux, uy = _unit_of(x, s), _unit_of(y, s)
     if ux != uy:
         return False
     if ux is None and not (
