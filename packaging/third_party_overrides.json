@@ -1,0 +1,93 @@
+{
+  "_comment": [
+    "scripts/ci/third_party_notices.py 的显式补充表（issue #182）：只放包管理器元数据给不出来的东西。",
+    "每一条都写出处 / 理由，能被复核；不是静默默认值。闭包本身一律从元数据生成，不在这里手抄几百条依赖。",
+    "python_runtime_licenses：内置渲染 runtime（runtime-lock.json）里的包。发行构建读构建出来的 dist-info（--runtime-site），",
+    "这张表只在没有 runtime 构建的环境（CI 门禁）里兜底；锁里加包而这里没有就失败，逼着有人看一眼许可证。",
+    "native_libraries：没有元数据的原生库 / 资产，注明承载它的包与源码地址。",
+    "copyleft_review：闭包里 GPL / AGPL / LGPL 的待审清单（门禁允许、但要维护者确认）。"
+  ],
+  "python_runtime_licenses": {
+    "contourpy": { "license": "BSD-3-Clause", "url": "https://github.com/contourpy/contourpy", "source": "PyPI metadata of contourpy 1.3.3" },
+    "cycler": { "license": "BSD-3-Clause", "url": "https://github.com/matplotlib/cycler", "source": "PyPI metadata of cycler 0.12.1" },
+    "fonttools": { "license": "MIT", "url": "https://github.com/fonttools/fonttools", "source": "PyPI metadata of fonttools" },
+    "kiwisolver": { "license": "BSD-3-Clause", "url": "https://github.com/nucleic/kiwi", "source": "PyPI metadata of kiwisolver 1.5.0" },
+    "matplotlib": { "license": "PSF-2.0-based matplotlib licence (LicenseRef-Matplotlib)", "url": "https://github.com/matplotlib/matplotlib", "source": "matplotlib LICENSE/LICENSE file (PSF-based, BSD-compatible)" },
+    "numpy": { "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0", "url": "https://github.com/numpy/numpy", "source": "numpy 2.x License-Expression (bundles SVML, pocketfft, Highway, etc.)" },
+    "packaging": { "license": "Apache-2.0 OR BSD-2-Clause", "url": "https://github.com/pypa/packaging", "source": "PyPI metadata of packaging" },
+    "pandas": { "license": "BSD-3-Clause", "url": "https://github.com/pandas-dev/pandas", "source": "PyPI metadata of pandas 3.0.x" },
+    "pillow": { "license": "MIT-CMU", "url": "https://github.com/python-pillow/Pillow", "source": "PyPI metadata of Pillow 13 (HPND/MIT-CMU); bundled libjpeg/freetype/etc. licences are in the wheel's LICENSE" },
+    "pyparsing": { "license": "MIT", "url": "https://github.com/pyparsing/pyparsing", "source": "PyPI metadata of pyparsing" },
+    "python-dateutil": { "license": "BSD-3-Clause OR Apache-2.0", "url": "https://github.com/dateutil/dateutil", "source": "PyPI metadata of python-dateutil (dual licence)" },
+    "scipy": { "license": "BSD-3-Clause", "url": "https://github.com/scipy/scipy", "source": "PyPI metadata of scipy (wheels bundle OpenBLAS, GCC runtime etc.; see wheel LICENSE.txt)" },
+    "seaborn": { "license": "BSD-3-Clause", "url": "https://github.com/mwaskom/seaborn", "source": "PyPI metadata of seaborn" },
+    "six": { "license": "MIT", "url": "https://github.com/benjaminp/six", "source": "PyPI metadata of six" }
+  },
+  "native_libraries": [
+    {
+      "name": "PDFium",
+      "license": "BSD-3-Clause AND Apache-2.0",
+      "source_url": "https://pdfium.googlesource.com/pdfium/",
+      "carried_by": "pypdfium2 (pypdfium2_raw ships the PDFium shared library; tavotto.spec collect_dynamic_libs)",
+      "carrier_packages": ["pypdfium2"],
+      "reason": "PDF rasterisation for RenderCore (ADR 0072). Its third-party components are covered by the licence files in the pypdfium2 dist-info."
+    },
+    {
+      "name": "HarfBuzz",
+      "license": "MIT",
+      "source_url": "https://github.com/harfbuzz/harfbuzz",
+      "carried_by": "uharfbuzz (compiled into the wheel)",
+      "carrier_packages": ["uharfbuzz"],
+      "reason": "Text shaping for glyph planning."
+    },
+    {
+      "name": "libsodium",
+      "license": "ISC",
+      "source_url": "https://github.com/jedisct1/libsodium",
+      "carried_by": "PyNaCl (statically linked into the wheel)",
+      "carrier_packages": ["pynacl"],
+      "reason": "Ed25519 signature verification (updater / licence manifests)."
+    },
+    {
+      "name": "qpdf",
+      "license": "Apache-2.0",
+      "source_url": "https://github.com/qpdf/qpdf",
+      "carried_by": "pikepdf (the wheel bundles libqpdf and its zlib / libjpeg dependencies)",
+      "carrier_packages": ["pikepdf"],
+      "reason": "PDF writing / annotation write-back (RenderCore)."
+    },
+    {
+      "name": "Wasmtime runtime library",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "source_url": "https://github.com/bytecodealliance/wasmtime",
+      "carried_by": "wasmtime (Python package ships the native library; tavotto.spec collect_dynamic_libs)",
+      "carrier_packages": ["wasmtime"],
+      "reason": "Runs the vecops WebAssembly geometry kernel."
+    },
+    {
+      "name": "OpenSSL, SQLite, libffi, libedit, Tcl/Tk, zlib, bzip2, XZ (statically linked into the bundled CPython)",
+      "license": "Apache-2.0 AND blessing AND MIT AND BSD-3-Clause AND Zlib AND bzip2-1.0.6 AND 0BSD",
+      "source_url": "https://github.com/astral-sh/python-build-standalone",
+      "carried_by": "bundled CPython 3.13 (python-build-standalone on macOS, python.org embeddable on Windows); see runtime/licenses/cpython/",
+      "carrier_packages": [],
+      "reason": "Line editing is libedit (BSD), not GNU readline; re-confirm when the CPython build changes (scripts/build_worker_runtime.py)."
+    },
+    {
+      "name": "Liberation fonts 2.1.5",
+      "license": "OFL-1.1",
+      "source_url": "https://github.com/liberationfonts/liberation-fonts",
+      "carried_by": "src/tavotto/resources/fonts (fetched by scripts/fetch_fonts.py, sha256 in rendercore/fonts_allowlist.json)",
+      "carrier_packages": [],
+      "reason": "Approved fonts (ADR 0060). Licence text ships next to the fonts."
+    },
+    {
+      "name": "Noto Sans SC / Noto Serif SC (subsets)",
+      "license": "OFL-1.1",
+      "source_url": "https://github.com/notofonts/noto-cjk",
+      "carried_by": "src/tavotto/resources/fonts (fetched by scripts/fetch_fonts.py)",
+      "carrier_packages": [],
+      "reason": "Approved CJK fonts (ADR 0060). Licence text ships next to the fonts."
+    }
+  ],
+  "copyleft_review": []
+}

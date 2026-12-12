@@ -1536,6 +1536,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # 第三方许可证门禁（issue #182）：GPL / AGPL / LGPL 只许出现在 palettes_copyleft.json 与
+      # packaging/third_party_overrides.json 的待审清单里；闭包从各包管理器自己的元数据读（冻结的 Python 闭包 /
+      # cargo metadata / pnpm licenses），不手抄。放在这一格是因为它已有 node + pnpm，runner 自带 cargo。
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: 第三方许可证门禁（copyleft 只许在登记处）
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/license-venv"
+          "$RUNNER_TEMP/license-venv/bin/python" -m pip install --quiet -r requirements.txt
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --selftest
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --check
       - run: pnpm lint
       # 翻译检查（key 对齐 / 空翻译 / 插值与复数形态 / 硬编码文案 / 生成的类型
       # 是否过期）。缺翻译在这里必须**失败**，不是打条 warning 就放行——
@@ -1958,6 +1971,10 @@ jobs:
         # 也正因如此它不必挂在「构建完 PyInstaller sidecar 之后」，代价从
         # 「等一次完整打包」降到几十秒。
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # `bundle.resources` 里的 `../build/THIRD_PARTY_NOTICES.txt` 同样被 tauri-build 校验存在；真文件由
+        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够
+        run: mkdir -p build && : > build/THIRD_PARTY_NOTICES.txt
       - working-directory: src-tauri
         run: cargo fmt --check
       - working-directory: src-tauri
@@ -3481,6 +3498,11 @@ jobs:
         if: matrix.workspace == 'src-tauri'
         shell: bash
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # 同上：`bundle.resources` 的第三方声明资源也要存在；空文件就够
+        if: matrix.workspace == 'src-tauri'
+        shell: bash
+        run: mkdir -p build && : > build/THIRD_PARTY_NOTICES.txt
       - name: 让消费者那组 cargo 命令真跑一次（种 target/）
         # dev = workerd / desktop-shell 两个 job 的两条编译命令（fmt 不编译，不用跑）；
         # release = 两条冒烟腿的那一条（它们从仓库根带 --manifest-path，这里在 workspace 里跑，

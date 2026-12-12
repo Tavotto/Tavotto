@@ -36,7 +36,8 @@
     ],
     "resources": {
       "../dist/Tavotto": "sidecar/Tavotto",
-      "../LICENSE": "LICENSE"
+      "../LICENSE": "LICENSE",
+      "../build/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },
     "macOS": {
       "minimumSystemVersion": "14.0"
