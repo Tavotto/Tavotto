@@ -12,6 +12,16 @@ const ORIGIN_UNKNOWN_ONE = (
     readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
   ) as { prep: { line: { originUnknown_other: string } } }
 ).prep.line.originUnknown_other.replace('{{count}}', '1')
+// 「{{product}} 不会替你安装：」这一半：取 {{product}} 之后的部分，避开品牌占位
+const ORIGIN_LIST_INTRO_TAIL = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { origin: { detail: { listIntro: string } } } }
+).prep.origin.detail.listIntro
+  .split('{{product}}')
+  .pop()!
+  .replace(/[：:]\s*$/, '')
+  .trim()
 
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
@@ -371,7 +381,7 @@ test(
       const reason = details.locator('[data-origin-reasons] li')
       await expect(reason).toHaveCount(1)
       await expect(reason).toHaveAttribute('data-origin-reason', 'unverified')
-      await expect(details.locator('[data-origin-reasons]')).toContainText('不会替你装')
+      await expect(details.locator('[data-origin-reasons]')).toContainText(ORIGIN_LIST_INTRO_TAIL)
       await expect(reason).toContainText('查不清它是从哪来的')
       // 后端的同一份事实：只有计数与闭集原因码，没有名字
       const dep = reports()
