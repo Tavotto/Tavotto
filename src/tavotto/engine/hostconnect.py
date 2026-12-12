@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config, hostskills
+from .brand import PRODUCT_NAME
 from .runtime import CREATE_NO_WINDOW
 
 #: 九个宿主（顺序 = 界面上的顺序）
@@ -1412,38 +1413,43 @@ def _emit(result: dict, as_json: bool) -> int:
         print(json.dumps(result, ensure_ascii=False))
     else:
         for s in result.get("steps", []):
-            mark = "跳过" if s.get("skipped") else ("通过" if s["ok"] else "失败")
+            mark = "skipped" if s.get("skipped") else ("ok" if s["ok"] else "failed")
             print(f"[{mark}] {s['step']}: {s.get('detail', '')}")
         for h in result.get("hosts", []):
             if result.get("action") in ("sync", "disconnect-all"):
                 print(f"{h['id']}: {h['state']}")
                 continue
-            mark = "已接入" if h["connected"] else ("可接入" if h["installed"] else "未检测到")
+            mark = (
+                "connected"
+                if h["connected"]
+                else ("available" if h["installed"] else "not detected")
+            )
             print(f"{h['label']}: {mark}")
     return 0 if result.get("ok") else 1
 
 
 def cli(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
-        prog="tavotto hosts", description="把 Tavotto 接入本机的 AI 编辑器（写配置前先备份）"
+        prog="tavotto hosts",
+        description=f"Connect {PRODUCT_NAME} to the AI editors on this computer (configuration is backed up first).",
     )
     ap.add_argument("action", choices=("list", "connect", "disconnect", "disconnect-all", "sync"))
     ap.add_argument("host", nargs="?", choices=HOST_IDS)
     ap.add_argument(
         "--project-root",
-        help="只授权这一个项目文件夹（可选；不给时宿主报的项目目录优先，其余宿主是本机任意位置、凭据类文件除外）",
+        help="authorize only this project folder (optional; when omitted, the project directory reported by the host takes precedence, and other hosts may use any location on this computer except credential files)",
     )
     ap.add_argument(
         "--force-skill",
         action="store_true",
-        help="connect：技能目录被改过也覆盖（界面「覆盖」按钮用；默认不动用户改过的）",
+        help="connect: overwrite the skill folder even if it was modified (default: leave modified folders alone)",
     )
     ap.add_argument(
         "--upgrade-plugins",
         action="store_true",
-        help="sync：Codex 插件落后时联网更新（桌面版在用户开着后台自动下载时才带）",
+        help="sync: update the Codex plugin over the network when it is out of date",
     )
-    ap.add_argument("--json", action="store_true", help="输出一行机器可读结果")
+    ap.add_argument("--json", action="store_true", help="print the result as one line of JSON")
     args = ap.parse_args(argv)
     if args.action == "sync":
         return _emit(sync(upgrade_plugins=args.upgrade_plugins), args.json)
