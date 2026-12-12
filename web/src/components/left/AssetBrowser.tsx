@@ -30,7 +30,7 @@ import {
 import { runtimeSiblingOf } from '@/lib/assetSibling'
 import { figureMembers, inViewScope, isFigureCard, sourceScriptOf, visibleFigureCards } from '@/lib/figureGroup'
 import { formatCm } from '@/lib/units'
-import { runScriptFromEntry } from '@/lib/runScriptEntry'
+import { runScriptFromEntry, runScriptOrAdd, unrunScriptOf } from '@/lib/runScriptEntry'
 import { formatOf } from '@/lib/assetCardText'
 import { cn } from '@/lib/utils'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
@@ -480,9 +480,9 @@ export function AssetBrowser() {
         <IconButton
           label={ab('addToCanvas')}
           tip={activeActionable ? ab('addAria', { name: activeName }) : ab('addToCanvas')}
-          disabled={!activeActionable}
+          disabled={!activeActionable && !(activeId && unrunScriptOf(activeId))}
           data-asset-add
-          onClick={() => void addFigureToLayout(activeId!)}
+          onClick={() => runScriptOrAdd(activeId!, undefined, () => void addFigureToLayout(activeId!))}
         >
           <Plus size={ICON_SIZE.md} className="text-ink-2" />
         </IconButton>
@@ -679,7 +679,7 @@ export function AssetBrowser() {
                     selected={activeId === it.asset.id}
                     tabbable={focusId === it.asset.id}
                     onSelect={() => setActiveId(it.asset.id)}
-                    onAdd={() => addFigureToLayout(it.asset.id)}
+                    onAdd={() => runScriptOrAdd(it.asset.id, undefined, () => addFigureToLayout(it.asset.id))}
                     onZoom={() => setZoomed(it)}
                     onMove={(d) => move(it.asset.id, d)}
                     onMenu={(at) => setCardMenu({ id: it.asset.id, ...at })}
@@ -761,11 +761,9 @@ export function AssetBrowser() {
           <Button
             variant="primary"
             size="md"
-            disabled={zoomed?.kind === 'runtime' && !zoomed.asset.descriptor}
             onClick={() => {
-              // 文件与 runtime 同一条路：已经在文档里就只是聚焦它，绝不叠第二份
-              if (zoomed && (zoomed.kind === 'file' || zoomed.asset.descriptor))
-                addFigureToLayout(itemId(zoomed))
+              // 文件与 runtime 同一条路：已经在文档里就只是聚焦它，绝不叠第二份；没跑过的先运行、出图后放进来
+              if (zoomed) runScriptOrAdd(itemId(zoomed), undefined, () => addFigureToLayout(itemId(zoomed)))
               setZoomed(null)
             }}
           >
@@ -1153,8 +1151,8 @@ function RuntimeAssetCard({
     else if (!busy) runScriptFromEntry(asset.script)
   }
   const add = () => {
-    // 没有描述符就没有可添加的东西（尺寸未知）——Shift+Enter 落到这里时安静地不做
-    if (asset.descriptor) onAdd()
+    // 没跑过的：运行它，出图后放进当前画布（`onAdd` 里分流）；已经在跑就不重入
+    if (asset.descriptor || !busy) onAdd()
   }
   const staleKey = runtimeStaleKey(asset)
 
@@ -1177,13 +1175,12 @@ function RuntimeAssetCard({
       role="option"
       aria-selected={selected}
       aria-label={label}
-      aria-keyshortcuts={asset.descriptor ? CARD_KEYSHORTCUTS : 'Enter Space'}
+      aria-keyshortcuts={CARD_KEYSHORTCUTS}
       tabIndex={tabbable ? 0 : -1}
       data-card={asset.id}
-      // 跑过的（有描述符）可以拖进画布，与文件卡同一个拖拽类型、同一条加图路径；还没跑过的没有尺寸，不能拖
-      draggable={!!asset.descriptor}
+      // 都可以拖进画布，与文件卡同一个拖拽类型：跑过的直接加图，还没跑过的落下后运行、出图再放进那张画布
+      draggable
       onDragStart={(e) => {
-        if (!asset.descriptor) return
         e.dataTransfer.setData('application/x-panel-id', asset.id)
         e.dataTransfer.effectAllowed = 'copy'
       }}
@@ -1470,9 +1467,16 @@ function AssetCardMenu({
           )}
         </>
       ) : (
-        <MenuItem icon={Play} disabled={busy} onSelect={runScript}>
-          {translate(busy ? 'scripts.running' : 'scripts.run', { ns: 'workspace' })}
-        </MenuItem>
+        <>
+          <MenuItem icon={Play} disabled={busy} onSelect={runScript}>
+            {translate(busy ? 'scripts.running' : 'scripts.run', { ns: 'workspace' })}
+          </MenuItem>
+          {item.kind === 'runtime' && (
+            <MenuItem icon={Plus} disabled={busy} onSelect={() => runScriptOrAdd(itemId(item), undefined, () => {})}>
+              {ab('addToCanvas')}
+            </MenuItem>
+          )}
+        </>
       )}
       {showCap && (
         <MenuItem

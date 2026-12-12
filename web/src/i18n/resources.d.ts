@@ -8406,6 +8406,7 @@ export default interface Resources {
       "frameTrim": "收紧留白 · {{side}} −{{mm}} mm",
       "frameWithCol": "{{base}} · 吸附「{{col}}」",
       "groupMenu": "成组",
+      "layoutAutoFitRearranged": "画布空间不足，已缩小图片并重新排列。",
       "layoutCropBlocked": "紧凑 · 已到内容边缘，按住 {{alt}} 继续会裁掉内容",
       "layoutCropContent": "裁剪 · {{side}} {{mm}} mm，将裁掉内容",
       "layoutCropFull": "到图边 · {{side}}未裁剪",

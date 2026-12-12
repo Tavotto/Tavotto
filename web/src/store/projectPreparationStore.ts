@@ -150,6 +150,8 @@ export interface PrepEntry {
 export interface PlaceIn {
   canvasId: string
   at?: { x: number; y: number }
+  /** 出图后只放进画布、留在画布上（选中并取景），不进图内编辑——素材卡的「添加到画布」入口；拖进来的 .py 仍是进入编辑 */
+  stay?: boolean
 }
 
 export interface EditRender {

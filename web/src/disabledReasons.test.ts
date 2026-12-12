@@ -23,7 +23,7 @@ import ledgerJson from './disabledReasonLedger.json'
  * `TODO(silent)` 条目覆盖的站点数上限：只许降不许升（补上原因就删台账条目并把这个数改小）。
  * 172→176：忙碌标记改成只解释与它同名的 `||` 条件（`loading={busy} disabled={busy || !ready}` 不再整体放行），新暴露 4 处。
  */
-const SILENT_CAP = 176
+const SILENT_CAP = 175
 
 interface LedgerEntry { file: string; key: string; count: number; reason: string }
 const ledger = ledgerJson.entries as LedgerEntry[]
