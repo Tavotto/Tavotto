@@ -665,6 +665,14 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "stacked_bar": {
+        "title": "Stacked bars",
+        "why": "Each bar represents a whole, with segments showing the share of each component."
+      },
+      "grouped_bar": {
+        "title": "Grouped bars",
+        "why": "The components of each whole are drawn side by side for direct comparison."
+      },
       "scatter_identity": {
         "title": "Scatter + y = x line",
         "why": "Both columns measure the same quantity with equal axis scales; the farther a point is from the line, the greater the difference."
@@ -892,6 +900,7 @@
       "colJoin": ", ",
       "countJoin": " / ",
       "rowsBar": "drawn from {{drawn}} rows, one bar per row",
+      "rowsBars": "drawn from {{n}} rows, {{k}} bars per row",
       "errColumns": "error bars from the {{columns}} columns",
       "colQuote": "“{{column}}”",
       "rowsErr": "drawn from {{drawn}} rows, one point per row",

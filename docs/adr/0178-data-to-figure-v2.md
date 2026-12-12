@@ -1365,3 +1365,14 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **谁说了算**：右栏改了纵轴 / 分组 / 横轴 → 照用户的。一句话里点名的列恰好是几个条件的全部列 → 只画这几个条件；只点了一个条件里的一部分 → 就画那几列。「读懂数据」把每列都判成测量值时，不因此拆回逐列画。
 5. **响应**：`roles.replicates`（`{groups: [[条件名, [列名…]], …]}`）、候选 `values.replicates`；`facts` 按条件报组数与每组 n；横轴不是值的那一行只报一次。**改回逐列画**：依据行上的文字按钮 → `answers.replicates = "off"`（闭集；点回 = 去掉这个键；不算接管列角色、进幂等键）。
 6. **度量**：`--suite roles` 与基线逐字相同；`--suite recommend` 的变化只来自对数横轴那一条（RC-P04A 由错变对）。看护 `tests/test_ai_data_replicates.py`、`web/src/components/datastudio/dataReplicates.test.tsx`。
+
+## 修订（2026-12-12）：每行是一个整体、几列是它的组成部分时画堆叠柱（`composition` 族开始出图、`ai_data_recipe.composition_columns`）
+
+**问题**（外部评审 2026-12-11 P6-3，用例 `layout_cases.json` 的 LC-15、题库 RC-P05A / H04）：物相组成、细胞类型占比这类表（`sample, anatase_%, rutile_%, brookite_%`，每行合计 100）被画成「某一相当横轴、另一相当纵轴」的折线，没有意义。构成族的资格规则早已写好，只缺模板。维护者 2026-12-11 给新画法 1.0 豁免。
+
+1. **判据**（全部满足才认，只看取值、不看列名）：带行数据的小表、宽表；恰好一列文字，每行一个不重复的名字，其余 2–`MAX_COMPOSITION_PARTS` 列全是数值列；至少 2 行，每格都有数、都不为负；每一行各部分之和**都**等于 100 或**都**等于 1（容差 2%）。拿不准照旧。
+2. **谁说了算**：右栏点名了任何列角色、或话里点名了列 → 照用户的，不改画构成图。
+3. **画法**：`stacked_bar`（堆叠柱，排第一）与 `grouped_bar`（同一整体的各部分并排，堆叠柱中间的段难比较时用）；`composition` 进 `RENDERABLE`，只实现宽表一种写法（一个类别列 + 几个部分列，一层、线性坐标）。长表写法（值列 + 部分列）规则有、模板仍没有。
+4. **数据核对**：每个部分一组柱，按（底，高）逐项核；堆叠柱每一段的高就是表里那一格（算原始数据）。脚本画完后把每根柱的高按表里的数原样设回——matplotlib 按同一组第一根柱的底换算高度，叠在上面的段会差在最后一位，核对会误报。
+5. **公共模块**多 `composition_data` / `composition_bars`，换名，`PINNED_RUNTIME_NAME` 更新；别的图脚本逐字不变。统计词表里 `composition` 族、`stacked_bar` / `bar` 图元原本就有，统计代理不用重新部署。
+6. **度量**：`--suite layout` 23 / 27 对（LC-15 由错变对）；`--suite roles` 与基线逐字相同；`--suite recommend` 只有画法状态一行变化（RC-P05A / H04 带着题库的长表列角色，仍要长表写法）。看护 `tests/test_ai_data_composition.py`。

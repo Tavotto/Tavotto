@@ -259,8 +259,11 @@ def test_renderable_is_a_subset_of_batch_one():
         "trend",
         "relationship",
         "distribution",
+        "composition",  # 第 2 批里先做的一类（外部评审 2026-12-11 P6-3）
     }
-    assert all(R.FAMILIES[k].batch == 1 for k in R.FAMILIES if R.renderable(k))
+    assert all(
+        R.FAMILIES[k].batch == 1 for k in R.FAMILIES if R.renderable(k) and k != "composition"
+    )
     with pytest.raises(ValueError):
         R.renderable("sankey")
 

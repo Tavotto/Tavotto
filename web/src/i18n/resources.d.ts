@@ -585,6 +585,7 @@ export default interface Resources {
         "replicatesMerge": "合并重复测量",
         "replicatesSplit": "分别绘制各列",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+        "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
         "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",
@@ -664,6 +665,10 @@ export default interface Resources {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
+        "grouped_bar": {
+          "title": "分组柱",
+          "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
+        },
         "hist": {
           "title": "直方图",
           "why": "看这个量集中在哪、散得多开。"
@@ -721,6 +726,10 @@ export default interface Resources {
         "scatter_identity": {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+        },
+        "stacked_bar": {
+          "title": "堆叠柱",
+          "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",

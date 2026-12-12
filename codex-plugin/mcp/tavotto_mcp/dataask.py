@@ -50,6 +50,8 @@ CANDIDATES = {
     "line_points": "折线 + 数据点",
     "line_band": "折线 + 误差带",
     "line_units": "每个样本一条线（重复测量）",
+    "stacked_bar": "堆叠柱（每行是一个整体，几列是它的组成部分）",
+    "grouped_bar": "分组柱（同一整体的各部分并排）",
     "scatter_identity": "等比例散点 + y = x 参考线（两列是同一个量）",
     "scatter_fit": "散点 + 拟合直线",
     "scatter": "散点图",

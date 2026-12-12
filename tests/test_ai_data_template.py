@@ -1459,13 +1459,22 @@ def test_unsupported_recipes_raise_instead_of_drawing_an_approximation(folder, p
 
 
 def test_renderable_follows_the_template_registry():
-    assert set(T.RENDERERS) == {"comparison", "trend", "relationship", "distribution"}
+    assert set(T.RENDERERS) == {
+        "comparison",
+        "trend",
+        "relationship",
+        "distribution",
+        "composition",
+    }
     assert {k for k in R.FAMILIES if R.renderable(k)} == set(T.RENDERERS)
     # 每个渲染得了的族，允许的图元全部有实现（renderable 与 FAMILIES 口径一致，不留「允许但画不出」的图元）
     for fam, marks in T.MARKS_RENDERED.items():
         assert set(marks) == set(R.FAMILIES[fam].marks), fam
     text = ai_prompt_pack.data_figure_guidance()
-    assert "现在能出图的只有：`comparison`、`trend`、`relationship`、`distribution`；" in text
+    assert (
+        "现在能出图的只有：`comparison`、`trend`、`relationship`、`distribution`、`composition`；"
+        in text
+    )
 
 
 def test_every_allowed_mark_renders_for_every_template_family(folder, profile):

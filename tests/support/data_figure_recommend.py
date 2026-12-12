@@ -183,7 +183,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     # no_template：族有资格规则、没有模板（`RENDERABLE` 之外）
     "paired_lines": ("no_template", "paired", "配对连线 + 原始点"),
     "heatmap": ("no_template", "matrix", "热图"),
-    "stacked_bar": ("no_template", "composition", "堆叠柱（构成）"),
+    "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
+    "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
     "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
@@ -279,6 +280,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         "interval": "interval_errorbar",
         "trajectories": "trajectories",
     }
+    if fam == "composition":
+        return "stacked_bar" if "stacked_bar" in marks else "grouped_bar"
     if fam == "ranking":
         return "ranking_points" if "points" in main else "ranking_bar"
     return other.get(fam)
@@ -499,6 +502,12 @@ def _shape(
             "box_points_single": [("box", "none", "main"), ("jitter", "none", "overlay")],
         }[method]
         return mk("distribution", lay, ys=[y])
+    if method in ("stacked_bar", "grouped_bar"):
+        # 模板只画宽表这一种：一个类别列 + 几个部分列（长表的「部分列」写法规则有、模板没有）
+        if not x or len(ys) < 2 or grp:
+            return None
+        mark = "stacked_bar" if method == "stacked_bar" else "bar"
+        return mk("composition", [(mark, "none", "main")], x=x)
     if method in ("ecdf_groups", "hist_groups", "density_groups"):
         if not grp:
             return None

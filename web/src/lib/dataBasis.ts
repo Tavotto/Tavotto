@@ -22,9 +22,11 @@ const TREND = ['line_points', 'line_band', 'line_units']
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
+/** 构成图（每行是一个整体）：堆叠柱「每行一根柱」，并排的柱「每行 K 根柱」 */
+const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsBars' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -72,7 +74,10 @@ export function basisOf(c: {
     }
   } else if (f) {
     const trend = TREND.includes(c.title_code)
-    if (viaColumn || RANKED.includes(c.title_code)) {
+    if (COMPOSITION.includes(c.title_code)) {
+      const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
+      main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
+    } else if (viaColumn || RANKED.includes(c.title_code)) {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
