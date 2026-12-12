@@ -284,6 +284,14 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
     return other.get(fam)
 
 
+def method_of(it: dict) -> str | None:
+    """响应里的一张备选 → 画法。响应的 `values` 是界面回填用的那几项，不带误差列（在 `error_column`），也不带 `order`（排序的两种按码认）。"""
+    col = it.get("error_column")
+    if it["title_code"] in ("ranking_points", "ranking_bar"):
+        return it["title_code"]
+    return classify({**it["values"], **({"err": col} if col else {})})
+
+
 # --------------------------------------------------------------------------- 一条用例的输入
 def materialize(case: dict, project_root: Path) -> str:
     folder = project_root / case["id"]
@@ -367,17 +375,7 @@ def rules_run(
         },
     )
     items = resp.get("items") or []
-
-    def of(it: dict) -> str | None:
-        # 响应里的 `values` 是界面回填用的那几项，不带误差列；误差列在 `error_column`
-        col = it.get("error_column")
-        if it["title_code"] in (
-            "ranking_points",
-            "ranking_bar",
-        ):  # 响应的 `values` 不带 `order`：排序的这两种按码认
-            return it["title_code"]
-        return classify({**it["values"], **({"err": col} if col else {})})
-
+    of = method_of
     methods = [of(it) for it in items]
     rec = next((of(it) for it in items if it.get("recommended")), None)
     return {
