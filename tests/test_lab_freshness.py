@@ -108,6 +108,8 @@ def _fake_api(monkeypatch, commits, statuses):
         rows = commits
         if "since" in q:
             rows = [c for c in rows if c[1] >= checker._parse(q["since"])]
+        if "until" in q:
+            rows = [c for c in rows if c[1] <= checker._parse(q["until"])]
         size, page = int(q.get("per_page", 30)), int(q.get("page", 1))
         return [{"sha": sha} for sha, _ in rows[(page - 1) * size : page * size]]
 
@@ -128,10 +130,12 @@ def test_a_success_behind_many_newer_commits_inside_the_window_is_found(monkeypa
 
 def test_window_paginates_and_stops_at_the_window_edge(monkeypatch):
     now = _dt.datetime(2026, 12, 12, 12, tzinfo=_dt.timezone.utc)
-    commits = [(f"c{i:03d}", now - _dt.timedelta(minutes=20 * i)) for i in range(400)]
+    # 每 20 分钟一个、错开 7 分钟，没有提交正好落在窗口边界上：窗口内 216 个（i = 0…215）
+    commits = [(f"c{i:03d}", now - _dt.timedelta(minutes=20 * i + 7)) for i in range(400)]
     _fake_api(monkeypatch, commits, {})
     shas = checker.list_window_shas(None, now, 72)
-    assert len(shas) == 72 * 3 + 1  # 每 20 分钟一个，含边界那个
+    assert len(shas) == 216 + 1  # 再加窗口前最近的一个
+    assert shas[-1] == "c216"
     assert shas[0] == "c000"
 
 
@@ -142,6 +146,16 @@ def test_no_commits_in_the_window_still_checks_the_main_head(monkeypatch):
     _fake_api(monkeypatch, commits, {"old": [ok]})
     statuses, seen = checker.fetch_statuses(None, now)
     assert seen == 1 and checker.evaluate(statuses, seen, now)[0] == checker.OK
+
+
+def test_a_fresh_success_on_the_stale_head_survives_a_new_merge(monkeypatch):
+    """Codex #2824 定向复审：main 停更 5 天，定时验证 1 小时前在旧头 A 上成功，随后合入 B——不能误报。"""
+    now = _dt.datetime(2026, 12, 12, 12, tzinfo=_dt.timezone.utc)
+    commits = [("B", now - _dt.timedelta(minutes=10)), ("A", now - _dt.timedelta(days=5))]
+    ok = {"context": checker.CONTEXT, "state": "success", "created_at": "2026-12-12T11:00:00Z"}
+    _fake_api(monkeypatch, commits, {"A": [ok]})
+    statuses, seen = checker.fetch_statuses(None, now)
+    assert checker.evaluate(statuses, seen, now)[0] == checker.OK
 
 
 def test_context_name_matches_what_ci_infra_reports():

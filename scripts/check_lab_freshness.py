@@ -124,9 +124,10 @@ def _get(url: str, token: str | None) -> object:
 
 
 def list_window_shas(token: str | None, now: _dt.datetime, max_age_hours: float) -> list[str]:
-    """main 上提交时间落在窗口内的全部提交（新到旧，分页取全）；窗口内一个提交都没有时取 main 头。
+    """main 上提交时间落在窗口内的全部提交（新到旧，分页取全），再加窗口之前最近的一个提交。
 
-    main 头总要看：一段时间没有合入时，定时派发仍验同一个头，成功就落在那个（较旧的）提交上。
+    窗口前那一个总要看：一段时间没有合入时，定时派发一直验同一个旧头，成功就落在那个提交上，
+    之后哪怕刚合入新提交，那次成功仍在 72 小时内。
     """
     since = (now - _dt.timedelta(hours=max_age_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     shas: list[str] = []
@@ -140,13 +141,14 @@ def list_window_shas(token: str | None, now: _dt.datetime, max_age_hours: float)
         shas += [c["sha"] for c in rows if isinstance(c, dict) and c.get("sha")]
         if len(rows) < COMMIT_PAGE_SIZE:
             break
-    if not shas:
-        head = _get(f"https://api.github.com/repos/{REPO}/commits?sha=main&per_page=1", token)
-        shas = (
-            [c["sha"] for c in head if isinstance(c, dict) and c.get("sha")]
-            if isinstance(head, list)
-            else []
-        )
+    # 再加窗口**之前**最近的一个 main 提交（Codex #2824 定向复审）：main 停更几天时定时派发一直验同一个旧头，
+    # 成功落在它上面；刚合入一个新提交后，窗口里只剩新提交，不看旧头就会把 1 小时前的成功漏掉
+    before = _get(
+        f"https://api.github.com/repos/{REPO}/commits?sha=main&until={since}&per_page=1", token
+    )
+    for c in before if isinstance(before, list) else []:
+        if isinstance(c, dict) and c.get("sha") and c["sha"] not in shas:
+            shas.append(c["sha"])
     return shas
 
 
