@@ -55,7 +55,7 @@ UNITS: dict[str, str] = {
     **{u: u for u in ("V", "mV", "uV", "A", "mA", "uA", "W", "mW", "Ohm")},
     **{u: u for u in ("Hz", "kHz", "MHz", "GHz")},
     **{u: u for u in ("m", "cm", "mm", "um", "nm", "km")},
-    **{u: u for u in ("g", "mg", "ug", "kg", "mol", "mM", "uM", "nM", "M")},
+    **{u: u for u in ("g", "mg", "ug", "kg", "mol", "mM", "uM", "nM", "pM", "M")},
     **{u: u for u in ("Pa", "kPa", "MPa", "bar", "K", "J", "kJ", "eV", "dB", "rpm")},
     "C": "°C",
     "degC": "°C",

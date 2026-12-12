@@ -194,7 +194,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
         "trend",
         "对数横轴，剂量 0 的对照单独标在轴外（断轴）并告知用户（G-001 / G-054）",
     ),
-    "trend_facets": ("missing", "trend", "量纲不同的几列上下分面、共用横轴（G-041）"),
+    "trend_facets": ("coded", "trend", "量纲不同的几列上下分面、共用横轴（G-041）"),
 }
 
 
@@ -222,6 +222,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
     marks = {ly["mark"] for ly in layers}
     main = [ly["mark"] for ly in layers if ly["role"] == "main"]
     log_x = scale in ("log_x", "log_xy")
+    if d.get("panels"):
+        return "trend_facets" if fam == "trend" else None
     if d.get("err"):
         if fam == "comparison":
             return "bar_err" if "bar" in main else "points_err"
@@ -502,6 +504,14 @@ def _shape(
             "box_points_single": [("box", "none", "main"), ("jitter", "none", "overlay")],
         }[method]
         return mk("distribution", lay, ys=[y])
+    if method == "trend_facets":
+        if not x or len(ys) < 2 or grp:
+            return None
+        pn = r.panel_columns(entry.summary, list(ys))
+        if pn is None:
+            return None
+        lay = [("points", "none", "main"), ("line", "none", "overlay")]
+        return replace(mk("trend", lay, x=x), panels=pn)
     if method in ("stacked_bar", "grouped_bar"):
         # 模板只画宽表这一种：一个类别列 + 几个部分列（长表的「部分列」写法规则有、模板没有）
         if not x or len(ys) < 2 or grp:

@@ -233,11 +233,11 @@
    },
    "expect": {
     "acceptable_top": [
-     "line_panels"
+     "trend_facets"
     ],
     "x": "epoch"
    },
-   "status": "wrong"
+   "status": "ok"
   },
   {
    "id": "LC-15",
