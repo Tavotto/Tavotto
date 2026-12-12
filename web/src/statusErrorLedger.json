@@ -195,12 +195,6 @@
     },
     {
       "file": "hooks/useServerEvents.ts",
-      "key": "status.renderFailedWithError|status.renderFailed",
-      "count": 1,
-      "reason": "渲染失败时画布角标和属性页错误块已是出口，这条是同步通知，挂渲染失败主人；脚本修好、同文件渲染成功时自动撤。"
-    },
-    {
-      "file": "hooks/useServerEvents.ts",
       "key": "backend.${}|status.projectBackgroundError",
       "count": 1,
       "reason": "后台刷新失败是可恢复的（注册表原封不动、watcher 照跑），文件修好后下一轮自动重试并撤掉这条；没有需要用户当场做的决定。"

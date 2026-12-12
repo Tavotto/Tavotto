@@ -37,6 +37,7 @@ import {
   nextNarrowerVariant,
   bottomSafeFor,
   placeToolbar,
+  clearOfCards,
   placeToolbarAvoiding,
   selectionScreenRect,
   sidebarInsets,
@@ -44,6 +45,7 @@ import {
   type Placement,
   type ScreenRect,
 } from './position'
+import { useCornerCardsStore } from '@/store/cornerCardsStore'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useActivePathEdit } from '@/store/pathEditStore'
 import { OpenInspectorButton } from './shared'
@@ -137,6 +139,8 @@ function ContextBarBody() {
   // 窗口尺寸一变就重算落位与宽窄档（断点没变时 layout 不会动，得自己听）
   const [resizeTick, setResizeTick] = useState(0)
   const noticeTop = useNoticeRailStore((s) => s.top)
+  // 右下角那一摞卡的盒：浮动条比卡高一层，落位要躲开它们（`position.clearOfCards`）
+  const cornerCards = useCornerCardsStore((s) => s.rects)
   // 量出来比两侧之间还宽（英文文案、大字号、窄窗口里的压缩档）：再降一档，最窄到
   // `minimal`。可用宽度或选区一变就清掉重量——这是「量了才知道」的第二道判据，静态
   // 阈值是第一道
@@ -428,10 +432,11 @@ function ContextBarBody() {
             zone,
           }, bottomSafe)
         : placeToolbar(anchor, { w, h }, viewport, insets, bottomSafe)
+    const placed = clearOfCards(next, { w, h }, Object.values(cornerCards), insets)
     setPos((prev) =>
-      prev && prev.x === next.x && prev.y === next.y && prev.placement === next.placement
+      prev && prev.x === placed.x && prev.y === placed.y && prev.placement === placed.placement
         ? prev
-        : next,
+        : placed,
     )
     // insets 由 layout / 两侧开合与宽度决定，multi 由 idsKey + objects 决定：都已在依赖里
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -465,6 +470,7 @@ function ContextBarBody() {
     multiBarDocked,
     manifest,
     noticeTop,
+    cornerCards,
     editingText,
   ])
 

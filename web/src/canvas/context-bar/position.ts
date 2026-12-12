@@ -109,6 +109,29 @@ export function placeToolbar(
   return { x, y, placement }
 }
 
+/**
+ * 避开窗口右下角那一摞卡（反馈卡 / 失败卡 / 动画卡，`cornerCardsStore` 量到的真实盒）：浮动条（`z-overlay`）比卡（`z-drawer`）高，
+ * 压在上面卡上的按钮就点不到。落位与任何一张卡相交时：① 往左挪到最左那张相交卡的左侧留 `MARGIN`
+ * （左边放得下、且挪完不再碰任何卡）；② 不行就挪到相交卡的上方留 `MARGIN`（顶部安全区放得下）；③ 都不行就原样不动（宁可叠，不出界）。
+ * 不改 `placement`（它描述的是相对锚点的上 / 下）。
+ */
+export function clearOfCards(
+  p: Placement,
+  size: { w: number; h: number },
+  cards: readonly ScreenRect[],
+  insets: Insets,
+): Placement {
+  const at = (x: number, y: number): ScreenRect => ({ left: x, top: y, width: size.w, height: size.h })
+  const hit = (r: ScreenRect) => cards.filter((c) => overlapArea(r, c) > 0)
+  const hits = hit(at(p.x, p.y))
+  if (hits.length === 0) return p
+  const x2 = Math.min(...hits.map((c) => c.left)) - MARGIN - size.w
+  if (x2 >= insets.left + MARGIN && hit(at(x2, p.y)).length === 0) return { ...p, x: x2 }
+  const y2 = Math.min(...hits.map((c) => c.top)) - MARGIN - size.h
+  if (y2 >= TOP_SAFE && hit(at(p.x, y2)).length === 0) return { ...p, y: y2 }
+  return p
+}
+
 /* ------------------------------ 避让 -------------------------------------- */
 
 /**
