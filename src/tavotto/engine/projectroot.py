@@ -37,7 +37,7 @@ from pathlib import Path
 CODE = "project_folder_missing"
 #: 门禁（`tests/test_error_codes.py`）读这个元组：`ProjectFolderMissing.code` 不是字面量响应，正则扫不到
 ERROR_CODES = (CODE,)
-MESSAGE = "项目文件夹已经不在原来的位置，这次没有保存"
+MESSAGE = "项目文件夹已经不在原来的位置，本次未保存"
 
 #: 记顶层名字的上限（巨大的项目目录只记前这么多；重建判断按「记下的这些」里还在多少算）
 _NAMES_CAP = 256
