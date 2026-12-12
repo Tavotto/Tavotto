@@ -17,6 +17,7 @@ import type { LicenseStatus } from '@/lib/api'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { useAiStore } from '@/store/aiStore'
 import { useLicenseStore } from '@/store/licenseStore'
+import { PRO_NAME } from '@/lib/brand'
 import type { StageFrame as RealStageFrame } from './StageFrame'
 
 declare global {
@@ -467,7 +468,7 @@ describe('助手站', () => {
     await toAssistant()
     const rows = [...host.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')].map((x) => x.getAttribute('data-connect-starter'))
     expect(rows).toEqual(['subscription', 'key', 'other', 'extra'])
-    expect(q('[data-connect-starter="extra"]')!.textContent).toContain(t('onboarding.story.connect.pro', { ns: 'dialogs', product: 'Tavotto' }))
+    expect(q('[data-connect-starter="extra"]')!.textContent).toContain(t('onboarding.story.connect.pro', { ns: 'dialogs', product: 'Tavotto', pro: PRO_NAME }))
     await click('[data-connect-layer-open="extra"]')
     expect(q('[data-connect-layered="extra"] [data-story-pro]')).not.toBeNull()
     expect(q('[data-license-capsule]')).not.toBeNull()
