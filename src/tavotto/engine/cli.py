@@ -19,14 +19,16 @@ import argparse
 import json
 import sys
 
+from .brand import PRODUCT_NAME
+
 #: 面向用户的子命令及一行说明（`tavotto --help` 的 epilog 从这里生成，新增子命令在此登记才会被列出）
 USER_COMMANDS: dict[str, str] = {
-    "open": "把一张刚画好的图交给 Tavotto 打开",
-    "run": "用你自己的 Python 运行原脚本，把其中的 Matplotlib 图交给 Tavotto（Beta）",
-    "doctor": "检查本机安装并维护交接用的安装清单",
-    "codex": "安装、诊断或移除 Codex 集成",
-    "hosts": "接入或断开 AI 编辑器（Cursor、VS Code 等）",
-    "mcp": "运行 Tavotto 的 MCP 服务（供 AI 编辑器的配置调用）",
+    "open": f"Open a figure you just drew in {PRODUCT_NAME}",
+    "run": f"Run your own Python script and hand its Matplotlib figures to {PRODUCT_NAME} (Beta)",
+    "doctor": "Check this installation and maintain the install manifest",
+    "codex": "Install, diagnose or remove the Codex integration",
+    "hosts": "Connect or disconnect AI editors (Cursor, VS Code and others)",
+    "mcp": f"Run the {PRODUCT_NAME} MCP server (called from an AI editor's configuration)",
 }
 
 #: 内部子命令：由 Tavotto 自己或宿主程序拉起，不在 `--help` 里列出
@@ -40,7 +42,7 @@ def commands_epilog() -> str:
     """`tavotto --help` 末尾的子命令清单（只列面向用户的）。"""
     width = max(len(name) for name in USER_COMMANDS)
     lines = [f"  tavotto {name.ljust(width)}  {text}" for name, text in USER_COMMANDS.items()]
-    return "另有子命令（详见各自的 --help）:\n" + "\n".join(lines)
+    return "Other commands (see each command's --help):\n" + "\n".join(lines)
 
 
 def use_utf8_streams() -> None:
@@ -132,7 +134,7 @@ def _doctor_migrate(args) -> int:
     from . import migrate
 
     if args.migrate and args.rollback_migration:
-        msg = "--migrate 与 --rollback-migration 不能同时给"
+        msg = "--migrate and --rollback-migration cannot be used together"
         if args.json:
             print(
                 json.dumps(
@@ -159,11 +161,11 @@ def _doctor_migrate(args) -> int:
         else:
             if result["rolled_back"]:
                 print(
-                    f"* 已回滚迁移：删除 {len(result['removed'])} 个文件"
-                    f"（Magplot 旧数据从头到尾没动过）"
+                    f"* Migration rolled back: removed {len(result['removed'])} files "
+                    "(the Magplot data was never modified)"
                 )
             else:
-                print(f"* 无法回滚：{result['reason']}")
+                print(f"* Cannot roll back: {result['reason']}")
         return 0 if result["rolled_back"] else 1
 
     report = migrate.execute(dry_run=args.dry_run)
@@ -173,30 +175,35 @@ def _doctor_migrate(args) -> int:
     else:
         if plan["nothing_to_migrate"]:
             print(
-                "* 没找到可迁移的 Magplot 数据"
-                f"（找过 {plan['legacy_config_dir']} 与 {plan['legacy_data_dir']}）"
+                "* No Magplot data to migrate was found "
+                f"(looked in {plan['legacy_config_dir']} and {plan['legacy_data_dir']})"
             )
         elif args.dry_run:
-            print("* 迁移计划（dry-run，一个字节没写）：")
-            print(f"  将复制 {len(plan['copies'])} 个文件 → {plan['target_data_dir']}")
+            print("* Migration plan (dry run, nothing was written):")
+            print(f"  Will copy {len(plan['copies'])} files to {plan['target_data_dir']}")
             if plan["config_merge"]:
-                print(f"  将合并配置 {plan['config_merge']}（只补缺，不覆盖）")
+                print(
+                    f"  Will merge settings {plan['config_merge']} (fills gaps only, never overwrites)"
+                )
             for rel in plan["conflicts"]:
-                print(f"  ⚠ 目标已存在且内容不同，将跳过: {rel}")
+                print(f"  ! Target exists with different content, will skip: {rel}")
         else:
-            print(f"* 已复制 {len(report['created'])} 个文件 → {plan['target_data_dir']}")
+            print(f"* Copied {len(report['created'])} files to {plan['target_data_dir']}")
             if report.get("config", {}) and report["config"].get("merged"):
                 a = report["config"]["added"]
                 print(
-                    f"* 配置已合并：补入 {a['recent_projects']} 条最近项目、"
-                    f"{a['projects']} 个项目设置"
+                    f"* Settings merged: added {a['recent_projects']} recent projects "
+                    f"and {a['projects']} project settings"
                 )
             for rel in plan["conflicts"]:
-                print(f"⚠ 跳过（目标已存在且内容不同）: {rel}")
+                print(f"! Skipped (target exists with different content): {rel}")
             print(
-                f"* 迁移报告: {migrate.report_path()}（回滚用 tavotto doctor --rollback-migration）"
+                f"* Migration report: {migrate.report_path()} "
+                "(to undo, run tavotto doctor --rollback-migration)"
             )
-            print("* Magplot 旧数据原样保留，确认无误后可自行删除")
+            print(
+                "* The Magplot data is unchanged; you can delete it once you have checked the result"
+            )
     return 1 if (not args.dry_run and plan["conflicts"]) else 0
 
 
@@ -220,28 +227,35 @@ def doctor(argv: list[str]) -> int:
     件事的处置完全不同：前者还能用，后者得重装。
     """
     ap = argparse.ArgumentParser(
-        prog="tavotto doctor", description="检查这台机器上的 Tavotto 安装，并维护交接用的安装清单"
+        prog="tavotto doctor",
+        description=f"Check this {PRODUCT_NAME} installation and maintain its install manifest.",
     )
-    ap.add_argument("--json", action="store_true", help="输出机器可读结果")
+    ap.add_argument("--json", action="store_true", help="print machine-readable output")
     ap.add_argument(
         "--write-manifest",
         action="store_true",
-        help="把安装清单刷新成当前这套安装（安装器/升级时用）",
+        help="refresh the install manifest to this installation (used by installers and upgrades)",
     )
-    ap.add_argument("--remove-manifest", action="store_true", help="删除安装清单（卸载时用）")
+    ap.add_argument(
+        "--remove-manifest",
+        action="store_true",
+        help="delete the install manifest (used when uninstalling)",
+    )
     ap.add_argument(
         "--migrate",
         action="store_true",
-        help="把 Magplot 0.7 的用户数据（配置/布局/版本历史/AI 记录）"
-        "迁入 Tavotto。只复制不覆盖，旧数据一个字节不动",
+        help="copy user data from Magplot 0.7 (settings, layouts, version history, "
+        f"AI records) into {PRODUCT_NAME}; existing files are never overwritten and the old data is left untouched",
     )
     ap.add_argument(
-        "--dry-run", action="store_true", help="与 --migrate 连用：只输出迁移计划，不写任何东西"
+        "--dry-run",
+        action="store_true",
+        help="with --migrate: print the migration plan and write nothing",
     )
     ap.add_argument(
         "--rollback-migration",
         action="store_true",
-        help="按上次迁移报告删除迁移时创建的文件（旧数据无关）",
+        help="delete the files created by the last migration, as listed in its report (the old data is not affected)",
     )
     args = ap.parse_args(argv)
 
@@ -252,7 +266,7 @@ def doctor(argv: list[str]) -> int:
         # `--json` 一旦给了，**失败也必须是一行 JSON**（与 `tavotto open` 同一条
         # 纪律）。只往 stderr 写一句中文，机器调用方就拿不到 code，只能去匹配
         # 字符串——而这条恰恰是它自己把参数拼错了，最该被程序读懂。
-        msg = "--write-manifest 与 --remove-manifest 不能同时给"
+        msg = "--write-manifest and --remove-manifest cannot be used together"
         if args.json:
             print(
                 json.dumps(
@@ -277,7 +291,7 @@ def doctor(argv: list[str]) -> int:
     me = locate.describe_self()
     report = {
         "ok": True,
-        "product": "Tavotto",
+        "product": PRODUCT_NAME,
         "version": __version__,
         "protocol": locate.PROTOCOL_VERSION,
         "executable": sys.executable,
@@ -309,7 +323,7 @@ def doctor(argv: list[str]) -> int:
             problems.append(
                 {
                     "code": "manifest_write_failed",
-                    "message": f"安装清单写不出来（{exc}）；外部程序仍可按已知安装位置发现 Tavotto",
+                    "message": f"Could not write the install manifest ({exc}); other programs can still find {PRODUCT_NAME} at its known install locations",
                 }
             )
     else:
@@ -326,8 +340,9 @@ def doctor(argv: list[str]) -> int:
         problems.append(
             {
                 "code": "bundled_cli_missing",
-                "message": "这套安装里没有 tavotto-cli（console 版命令行）——"
-                "外部程序将无法通过安装位置发现 Tavotto，请重新安装最新版本",
+                "message": "This installation does not include tavotto-cli (the console command line), "
+                f"so other programs cannot find {PRODUCT_NAME} from its install location. "
+                "Please reinstall the latest version.",
             }
         )
     # `notes` 是**不翻 ok 的提示**：装置能用，但有一件事值得知道。
@@ -339,14 +354,14 @@ def doctor(argv: list[str]) -> int:
     if (
         sys.platform == "darwin"
         and install_dir.endswith(".app")
-        and not install_dir.endswith("/Tavotto.app")
+        and not install_dir.endswith(f"/{PRODUCT_NAME}.app")
     ):
         notes.append(
             {
                 "code": "bundle_dir_renamed",
-                "message": f"安装目录名与产品不符：{install_dir}"
-                "（多半是旧版本目录被就地升级）。功能不受影响；"
-                "如桌面启动异常，先卸载这份、重装到 Tavotto.app",
+                "message": f"The install folder name does not match the product: {install_dir} "
+                "(usually an older folder that was upgraded in place). This does not affect "
+                f"functionality; if the desktop app fails to start, uninstall it and reinstall to {PRODUCT_NAME}.app.",
             }
         )
     # 旧 Magplot 数据还在、又没迁移过：明说有一条产品化的迁移路，
@@ -358,10 +373,10 @@ def doctor(argv: list[str]) -> int:
             notes.append(
                 {
                     "code": "magplot_data_found",
-                    "message": "检测到 Magplot 0.7 的用户数据。"
-                    "运行 `tavotto doctor --migrate` 可把配置/布局/"
-                    "版本历史/AI 记录迁入 Tavotto（只复制不覆盖，"
-                    "旧数据一个字节不动；--dry-run 先看计划）",
+                    "message": "Magplot 0.7 user data was found. Run `tavotto doctor --migrate` to copy "
+                    f"its settings, layouts, version history and AI records into {PRODUCT_NAME} "
+                    "(files are copied, never overwritten, and the old data is left untouched; "
+                    "add --dry-run to preview the plan).",
                 }
             )
     except Exception:  # noqa: BLE001 — 体检的附注绝不能把体检本身弄挂
@@ -374,11 +389,11 @@ def doctor(argv: list[str]) -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
     else:
-        print(f"* Tavotto {report['version']}（交接协议 v{report['protocol']}）")
-        print(f"* 可执行文件: {report['executable']}")
-        print(f"* 命令行入口: {report['cli'] or '（无）'}")
-        print(f"* 桌面应用:   {report['desktop'] or '（未安装或未找到）'}")
-        print(f"* 安装清单:   {report['manifest']['path']}（{report['manifest']['action']}）")
+        print(f"* {PRODUCT_NAME} {report['version']}")
+        print(f"* Executable:       {report['executable']}")
+        print(f"* Command line:     {report['cli'] or '(none)'}")
+        print(f"* Desktop app:      {report['desktop'] or '(not installed or not found)'}")
+        print(f"* Install manifest: {report['manifest']['path']} ({report['manifest']['action']})")
         for problem in problems:
             print(f"! [{problem['code']}] {problem['message']}")
         for note in report["notes"]:

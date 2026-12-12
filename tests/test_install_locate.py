@@ -544,7 +544,8 @@ def test_doctor_reads_back_what_it_wrote(tmp_path):
 def test_doctor_speaks_human_without_json(tmp_path):
     proc = _doctor(tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert "Tavotto" in proc.stdout and "交接协议" in proc.stdout
+    assert "Tavotto" in proc.stdout
+    assert "交接协议" not in proc.stdout  # 内部术语不进用户可见的体检首行
 
 
 def test_doctor_rejects_contradictory_flags(tmp_path):
@@ -567,7 +568,7 @@ def test_doctor_rejects_contradictory_flags_in_human_mode(tmp_path):
     proc = _doctor(tmp_path, "--write-manifest", "--remove-manifest")
     assert proc.returncode == 2
     assert proc.stdout.strip() == ""
-    assert "不能同时给" in proc.stderr
+    assert "cannot be used together" in proc.stderr
 
 
 def test_every_doctor_json_failure_has_a_code():

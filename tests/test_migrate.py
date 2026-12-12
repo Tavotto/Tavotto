@@ -188,7 +188,7 @@ def test_doctor_migrate_exit_code_flags_conflicts(legacy, tmp_path, capsys):
     (target / "layouts" / "论文一.json").write_text('{"mine": 1}', "utf-8")
     rc, out = _run_doctor(capsys, "--migrate")
     assert rc == 1
-    assert "跳过" in out
+    assert "Skipped (target exists with different content)" in out
 
 
 def test_doctor_migrate_rejects_conflicting_flags(legacy, capsys):

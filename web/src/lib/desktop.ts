@@ -758,7 +758,7 @@ export async function runCodexIntegration(action: 'install' | 'doctor' | 'upgrad
  * spawn_failed——**不把它当句子显示给用户**。
  */
 export async function runHostIntegration(
-  action: 'list' | 'connect' | 'disconnect' | 'sync' | 'sync_plugins' | 'connect_force_skill',
+  action: 'list' | 'connect' | 'disconnect' | 'sync' | 'sync_plugins' | 'connect_force_skill' | 'disconnect_all',
   host?: string,
   projectRoot?: string,
 ): Promise<string> {

@@ -1091,6 +1091,25 @@ def test_installer_check_covers_editors_across_upgrade_and_uninstall():
         assert step in ps
 
 
+def test_installer_check_upgrade_proves_one_install_and_the_state_key_survives():
+    """升级（--from）后：卸载项恰好一条；安装器状态键 HKCU\\Software\\Tavotto\\Tavotto 指向新安装目录。
+    1.0 起 bundle.publisher 从未设置（= identifier 第二段 tavotto）改为 Tavotto，状态键只差大小写（#2812）。"""
+    text = (WINLAB / "installer-check.ps1").read_text(encoding="utf-8")
+    upgrade = text[text.index("if ($From) {\n    Emit 'version-changed'") :]
+    for needle in (
+        "'uninstall-entry-single' ($entries.Count -eq 1)",
+        "HKCU:\\Software\\Tavotto\\Tavotto",
+        "'state-key-kept'",
+    ):
+        assert needle in upgrade, needle
+    conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    publisher = conf["bundle"].get("publisher", conf["identifier"].split(".")[1])
+    assert (
+        f"HKCU:\\Software\\{publisher}\\{conf['productName']}".lower()
+        == "hkcu:\\software\\tavotto\\tavotto"
+    )
+
+
 def test_deploy_ships_the_installer_check():
     import inspect
 

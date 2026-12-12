@@ -56,6 +56,7 @@ def test_the_behaviour_tests_exist_and_are_not_commented_out():
     tests = re.findall(r"#\[test\]\s*fn (\w+)", CODE[mod.end() :])
     assert {
         "list_takes_no_host_or_folder",
+        "disconnect_all_takes_no_host_or_folder",
         "only_known_hosts_pass",
         "the_folder_is_one_argv_element_and_only_for_connect",
         "unknown_actions_are_refused",

@@ -305,22 +305,50 @@ def test_codex_connect_needs_neither_the_bundled_server_nor_a_folder(home, monke
     assert calls == [1] and res["ok"] and res["state"] == "needs_new_session"
 
 
+def _claude_plugin(home, enabled=True):
+    """Claude Code 2.1.345 的插件记录（与 WorkBuddy 同一格式）。"""
+    from tavotto.engine import brand
+
+    root = home / ".claude"
+    (root / "plugins").mkdir(parents=True, exist_ok=True)
+    ref = brand.CLAUDE_PLUGIN_REF
+    (root / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {ref: [{"scope": "user"}]}}), encoding="utf-8"
+    )
+    (root / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {ref: enabled}}), encoding="utf-8"
+    )
+
+
 def test_cli_managed_hosts_report_their_connection_state(home, monkeypatch):
     """Codex / Claude Code 接好后列表里不能永远是「未接入」（Codex #1455 P2）。"""
     monkeypatch.setattr(H, "_codex_connected", lambda: True)
     monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
-    monkeypatch.setattr(
-        H,
-        "_run",
-        lambda argv, timeout=120: (
-            0,
-            "plugin:tavotto:tavotto: /x/launch - ✓ Connected\nother: y\n",
-        ),
-    )
+    monkeypatch.setattr(H, "_run", lambda *a, **k: pytest.fail("列表不许起 claude 命令"))
     assert H.connected("codex", None) is True
-    assert H.connected("claude-code", None) is True
-    monkeypatch.setattr(H, "_run", lambda argv, timeout=120: (0, "other: y\nnot-tavotto: z\n"))
     assert H.connected("claude-code", None) is False
+    _claude_plugin(home, enabled=False)
+    assert H.connected("claude-code", None) is False
+    _claude_plugin(home)
+    assert H.connected("claude-code", None) is True
+    row = next(h for h in H.list_hosts()["hosts"] if h["id"] == "claude-code")
+    assert row["connected"] and row["via_plugin"] is True
+    _claude_plugin(home, enabled=False)
+    entry = {"mcpServers": {"tavotto": H._stdio(H.mcp_launch(), {})}}
+    (home / ".claude.json").write_text(json.dumps(entry), encoding="utf-8")
+    row = next(h for h in H.list_hosts()["hosts"] if h["id"] == "claude-code")
+    assert row["connected"] and "via_plugin" not in row
+
+
+def test_nothing_is_written_when_the_server_does_not_start(home, monkeypatch):
+    """起不来就一个字不写：不留一条「写好了但用不了」的接入。"""
+    (home / ".cursor").mkdir()
+    monkeypatch.setattr(
+        H, "health", lambda launch, env: H._step("health", ok=False, code=H.ERR_HEALTH)
+    )
+    res = H.connect("cursor")
+    assert not res["ok"] and res["error_code"] == H.ERR_HEALTH
+    assert list((home / ".cursor").iterdir()) == []
 
 
 # ----------------------------------------------------------------------------- Antigravity
@@ -497,7 +525,8 @@ def test_claude_desktop_has_no_skill_dir_and_reports_builtin(home):
 
 def test_claude_code_with_the_plugin_installed_gets_no_second_copy(home, monkeypatch):
     monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
-    monkeypatch.setattr(H, "_run", lambda argv, timeout=120: (0, "plugin:tavotto:tavotto: x - ok"))
+    monkeypatch.setattr(H, "_run", lambda argv, timeout=120: pytest.fail("装了插件还去登记"))
+    _claude_plugin(home)
     res = H.connect("claude-code")
     assert res["ok"] and "skill" not in _steps(res)
     assert not (home / ".claude" / "skills").exists()

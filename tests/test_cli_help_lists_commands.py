@@ -6,8 +6,9 @@ import sys
 
 import pytest
 
-from tavotto import app
+from tavotto import __version__, app
 from tavotto.engine import cli as engine_cli
+from tavotto.engine.brand import PRODUCT_NAME
 
 
 def _help_text(monkeypatch, capsys) -> str:
@@ -37,6 +38,31 @@ def test_help_lists_user_commands_and_hides_internal(monkeypatch, capsys):
 
 def test_help_documents_port_and_no_browser_and_not_dev_runner(monkeypatch, capsys):
     out = _help_text(monkeypatch, capsys)
-    assert "本地服务端口" in out
-    assert "启动后不自动打开浏览器" in out
+    assert "local server port" in out
+    assert "do not open a browser" in out
     assert "run.sh" not in out
+
+
+def test_help_hides_dev_and_internal_flags_and_uses_tavotto_prog(monkeypatch, capsys):
+    out = _help_text(monkeypatch, capsys)
+    for hidden in ("insecure", "desktop-sidecar", "__main__", "--open-stem", "--open-pick"):
+        assert hidden not in out, hidden
+    assert out.startswith("usage: tavotto ")
+    assert "扫描 figures" not in out
+
+
+def test_hidden_flags_still_parse(monkeypatch):
+    # 只隐藏帮助，不改行为：被隐藏的参数仍然被接受（`--insecure-no-auth` 在发行版被拒是另一条看护）
+    monkeypatch.setattr(sys, "argv", ["tavotto", "--desktop-sidecar", "--bogus"])
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    assert exc.value.code == 2  # 死在 --bogus 上（unrecognized），而不是 --desktop-sidecar
+
+
+def test_version_flag_prints_product_and_version(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["tavotto", "--version"])
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    assert exc.value.code == 0
+    out = capsys.readouterr().out.strip()
+    assert out == f"{PRODUCT_NAME} {__version__}"

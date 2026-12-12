@@ -187,6 +187,17 @@ try {
   $paths = Check-Layout $new 'new'
   if ($From) {
     Emit 'version-changed' ($new.reg.DisplayVersion -ne $old.reg.DisplayVersion) "$($old.reg.DisplayVersion) -> $($new.reg.DisplayVersion)"
+    # The upgrade must take over the old install, not sit beside it: exactly one Tavotto* uninstall entry.
+    $entries = @(Get-Installs)
+    Emit 'uninstall-entry-single' ($entries.Count -eq 1) "$($entries.Count) Tavotto* entr(y/ies): $(($entries | ForEach-Object { $_.DisplayName }) -join ', ')"
+    # The installer state key HKCU\Software\<publisher>\<product> keeps working across a publisher change
+    # (bundle.publisher was unset = 'tavotto' before 1.0, 'Tavotto' after; registry keys ignore case).
+    # Its default value is the install folder (installer.nsi: WriteRegStr SHCTX MANUPRODUCTKEY "" INSTDIR).
+    $stateKey = 'HKCU:\Software\Tavotto\Tavotto'
+    $stateLoc = $null
+    if (Test-Path $stateKey) { $stateLoc = (Get-Item $stateKey).GetValue('') }
+    $stateOk = $stateLoc -and ((($stateLoc -replace '^"|"$', '').TrimEnd('\')) -ieq ($new.loc.TrimEnd('\')))
+    Emit 'state-key-kept' ([bool]$stateOk) "$stateKey default=$stateLoc install=$($new.loc)"
     if ($marker) { Emit 'user-data-kept' ((Test-Path $marker) -and ((Get-Content $marker) -eq 'kept-across-upgrade')) 'marker in app data survived the upgrade' }
   }
   Probe-Shell $paths 'new'

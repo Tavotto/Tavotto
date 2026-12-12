@@ -4,23 +4,25 @@
 
 ## With the desktop app: Connect
 
-Open **Settings → Figure assistants → Connect AI editors**. Each editor Tavotto finds on this computer has a row: **Connect** when it is not connected yet, **✓ Connected** with a **⋯** menu (Change folder, Disconnect) when it is. Editors it does not find say *Not found* and have no button.
+Open **Settings → Figure assistants → AI editors**. Each supported editor installed on this computer has a row with **Connect**. Once connected, the row says **Connected** and its **⋯** menu has **Disconnect**; editors that are not installed are listed in the last row.
 
-The first Connect asks for a project folder; every editor shares that folder, and your home folder or a drive root is refused. The button runs the Tavotto that came with the desktop app (`tavotto-cli mcp`), so nothing is downloaded and your own Python is not touched.
+Connect asks for nothing: editors that report the open project work inside it, and the others can open figures anywhere on this computer except files that hold credentials. It runs the Tavotto that came with the desktop app (`tavotto-cli mcp`), so nothing is downloaded and your own Python is not touched. On a Mac, move Tavotto to the Applications folder first.
 
 | Row | What Connect changes |
 | --- | --- |
 | Codex | Installs the Codex plugin, the same as `tavotto codex install` |
 | Claude Code | `claude mcp add --scope user tavotto …` (skipped when the Tavotto plugin is already installed) |
 | Cursor | `~/.cursor/mcp.json` |
-| VS Code | `mcp.json` in VS Code's user folder |
+| VS Code | `~/.copilot/mcp-config.json` (the Copilot agent), and `mcp.json` in VS Code's user folder for older versions; VS Code Insiders too |
 | Trae | `mcp.json` in Trae's (or Trae CN's) user folder |
 | ZCode | `~/.zcode/cli/config.json` and `~/.zcode/workspace/default/.zcode/config.json` |
 | WorkBuddy | `~/.workbuddy/mcp.json`, and trusts that one entry in `mcp-approvals.json` |
-| Claude Desktop | `claude_desktop_config.json` (standard mode, local chat) |
+| Claude Desktop | `claude_desktop_config.json` (standard mode, local chat); on Windows also the Microsoft Store version |
 | Antigravity | `~/.gemini/config/mcp_config.json` and `~/.gemini/antigravity/mcp_config.json` (the new and the older location) |
 
 Only the `tavotto` entry is written or removed; everything else in those files stays. A file that already exists is copied to `<name>.tavotto-backup-<time>` before it changes, and a file Tavotto cannot read is left alone. Start a new session or conversation in the editor afterwards; most editors read these files only at start. Disconnect removes the `tavotto` entry again (the WorkBuddy trust record stays; it matches only that exact entry).
+
+If Tavotto moves to another folder, the entries are repaired the next time you open it. The Windows uninstaller removes them; updating or reinstalling keeps them. On a Mac, choose **Disconnect all** before you delete the app.
 
 The plugin routes below are for when you do not use the desktop app, or want the plugin's skill as well.
 
@@ -182,7 +184,8 @@ Then start a new Claude Code session, or run `/reload-plugins` in the one you ha
 Tavotto may only open and write inside the folder Claude Code was started in (Claude Code reports it
 through MCP roots; `/add-dir` adds more). Claude Code shows no embedded canvas, so you work through the
 same tools: open, adjust, preflight, export. To keep editing by hand, hand the figure off to the desktop
-app. Update with `claude plugin update tavotto@tavotto`.
+app. Update with `claude plugin update tavotto@tavotto`, or turn on automatic updates for the `tavotto`
+marketplace in `/plugin` → **Marketplaces**.
 
 Claude Desktop's chat and claude.ai don't start local MCP servers from plugins. For Claude Desktop's
 local chat, use the config generator below; that route does not enable the plugin in Cloud or WSL Code sessions.

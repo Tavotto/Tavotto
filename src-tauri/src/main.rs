@@ -483,6 +483,13 @@ fn host_cli_args(
                 args.push(root.into());
             }
         }
+        // 「断开所有编辑器」（ADR 0237）：macOS 没有卸载器，删应用之前由用户点
+        "disconnect_all" => {
+            if host.is_some() || project_root.is_some() {
+                return Err("bad_args".into());
+            }
+            args.push("disconnect-all".into());
+        }
         // 启动同步（ADR 0170）：`sync` 只补技能，`sync_plugins` 另外允许更新 Codex 插件（桌面版后台自动下载开着时才发）。
         // 两者都不收宿主和文件夹：同步只处理已接入的宿主。
         "sync" | "sync_plugins" => {
@@ -503,6 +510,18 @@ fn host_cli_args(
 #[cfg(test)]
 mod host_cli_tests {
     use super::host_cli_args;
+
+    #[test]
+    fn disconnect_all_takes_no_host_or_folder() {
+        assert_eq!(
+            host_cli_args("disconnect_all", None, None),
+            ok(&["hosts", "disconnect-all", "--json"])
+        );
+        assert_eq!(
+            host_cli_args("disconnect_all", Some("cursor"), None),
+            Err("bad_args".into())
+        );
+    }
 
     fn ok(v: &[&str]) -> Result<Vec<String>, String> {
         Ok(v.iter().map(|s| s.to_string()).collect())

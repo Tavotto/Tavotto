@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 """
-Tavotto — 论文多面板图可视化排版工具
-
-扫描 figures 目录中的 PDF（矢量）与 PNG/JPG 面板，在浏览器画布上自由
-拖拽 / 缩放 / 对齐 / 加标注，最终导出出版级 PNG（可选 DPI）和真矢量 PDF。
-
-用法:
-    tavotto [--figures 图目录] [--port 5089] [--no-browser]
+Tavotto 本地服务与命令行主入口（Flask 后端；`tavotto --help` 见 `main()`）。
 """
 
 from __future__ import annotations
@@ -63,7 +57,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.formparser import FormDataParser
 from werkzeug.wsgi import LimitedStream
 
-from . import pdfbackend, richtext, tiffprobe
+from . import __version__, pdfbackend, richtext, tiffprobe
 from .engine import (
     ai_attachments as engine_ai_attachments,
     ai_bridge as engine_ai,
@@ -29994,37 +29988,31 @@ def main():
         sys.exit(rc)
 
     ap = argparse.ArgumentParser(
-        description=__doc__,
+        prog="tavotto",
+        description=(
+            f"{engine_brand.PRODUCT_NAME} opens the figures your Python scripts and AI assistants "
+            "have drawn, so you can edit them and lay them out for publication."
+        ),
         # 子命令在上面就分派掉了，argparse 看不见它——不在这儿写一句，
         # `tavotto --help` 里就查无此命令
         epilog=engine_cli.commands_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--figures", default=None, help="面板图所在目录（缺省恢复最近打开的项目）")
-    ap.add_argument("--port", type=int, default=5089, help="本地服务端口（默认 5089）")
-    ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     ap.add_argument(
-        "--open-stem",
+        "--version", action="version", version=f"{engine_brand.PRODUCT_NAME} {__version__}"
+    )
+    ap.add_argument(
+        "--figures",
         default=None,
-        help="启动后在界面里定位这个面板（stem）；由 `tavotto open` 传入",
+        help="folder to open (default: reopen the most recent project)",
     )
-    ap.add_argument(
-        "--open-pick",
-        default=None,
-        help="启动后打开这个脚本的 Figure 选择器（多图交接）；由 `tavotto open` 传入",
-    )
-    ap.add_argument(
-        "--desktop-sidecar",
-        action="store_true",
-        help="作为 Tavotto 桌面应用的后端运行：127.0.0.1（优先壳建议的端口）+ "
-        "桌面认证 + 父进程跟随退出（由桌面壳启动，不建议手动使用）",
-    )
-    ap.add_argument(
-        "--insecure-no-auth",
-        action="store_true",
-        help="禁用本地会话认证（任何本机页面/进程都能调用全部 API）。"
-        "仅供开发调试（vite dev proxy / 手工 curl），生产环境不要用",
-    )
+    ap.add_argument("--port", type=int, default=5089, help="local server port (default: 5089)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open a browser on start")
+    # 内部参数：由 `tavotto open` / 桌面壳传入，或仅供开发调试——只隐藏帮助，行为不变。
+    ap.add_argument("--open-stem", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--open-pick", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--desktop-sidecar", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--insecure-no-auth", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     # 发行构建不许关会话认证（ADR 0008 修订）：在任何启动副作用（端口、清单、迁移）之前拒绝。
     if (

@@ -586,6 +586,56 @@ def test_expired_then_renewed_then_refresh_restores_the_license(server, clock):
     assert lic.has("review-plus") is True and lic.status()["state"] == "active"
 
 
+def test_background_refresh_stops_30_days_after_expiry_but_manual_refresh_still_contacts(
+    server, clock
+):
+    """12-12 维护者决定：过期 30 天内后台照常每天刷新；之后后台不再联系（不再每天叫醒服务端），
+    打开 Pro 页 / 手动刷新（`refresh()`）照常联系。"""
+    activated(server)
+    exp = lic._open_token(lic._load()[0])["exp"]
+    clock["now"] = exp + 86400
+    server.script = [(200, {"state": "expired"})]
+    lic.refresh()
+    assert lic.status()["state"] == "expired"
+    # 过期第 29 天：后台照常刷新
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S - 86400
+    n = len(server.calls)
+    server.script = [(200, {"state": "expired"})]
+    lic.maybe_refresh()
+    assert len(server.calls) == n + 1
+    # 过期满 30 天之后：后台一次都不发
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S + 86400
+    n = len(server.calls)
+    lic.maybe_refresh()
+    clock["now"] += 5 * 86400
+    lic.maybe_refresh()
+    assert len(server.calls) == n
+    # 打开 Pro 页（前端调 refresh）：照常联系（续费后拿回权益见 test_expired_then_renewed_then_refresh_restores_the_license）
+    server.script = [(200, {"state": "expired"})]
+    lic.refresh()
+    assert len(server.calls) == n + 1
+
+
+def test_background_refresh_cutoff_uses_the_token_expiry_even_if_the_stored_state_is_ok(
+    server, clock
+):
+    """Codex #2809：到期前关掉、过期 30 天后才打开时，存下的状态仍是 "ok"（过期只由令牌算出、不落盘）；
+    后台也照样不联系。"""
+    activated(server)
+    assert lic._load()[1] == "ok"
+    exp = lic._open_token(lic._load()[0])["exp"]
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S + 86400
+    n = len(server.calls)
+    lic.maybe_refresh()
+    assert len(server.calls) == n
+    # 过期不足 30 天、存下的仍是 "ok"：照常刷新
+    clock["now"] = exp + 86400
+    lic._LAST["attempt"] = 0
+    server.script = [(200, {"state": "expired"})]
+    lic.maybe_refresh()
+    assert len(server.calls) == n + 1
+
+
 def test_reactivating_after_revoked_works(server, clock):
     activated(server)
     clock["now"] += 86400 + 10

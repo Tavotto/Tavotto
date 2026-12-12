@@ -26,6 +26,7 @@ import { frameWhenSettled, holdFraming, regionOf } from './framing'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
+import { watchDimInert } from './dimInert'
 import { reportedLive, useLiveOffNotice } from './liveReport'
 import {
   commandFrom,
@@ -494,6 +495,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     root.dataset.stageInteractive = cmd.interactive ? '1' : '0'
     root.dataset.stageMoment = cmd.moment
   }, [cmd.focus, cmd.pressing, cmd.interactive, cmd.moment])
+
+  // 能动手的那一站：压淡的部分标 inert（读屏 / Tab 不进，外观不变；见 `dimInert.ts`）。根属性先写好（上一个 effect），这里再按它重算
+  useEffect(() => watchDimInert(document, cmd.interactive), [cmd.focus, cmd.pressing, cmd.interactive, cmd.moment])
 
   // 舞台这扇窗本身不许滚：真组件里的 scrollIntoView / 聚焦会把外层容器（文档、#root、舞台根）滚走一截，画框上缘就把顶栏、
   // 左轨切掉（用户截图里「项目」只剩半个字）。外层容器一旦被滚动就立刻归零；面板内部自己的滚动不受影响
