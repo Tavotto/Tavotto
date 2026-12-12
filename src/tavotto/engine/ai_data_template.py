@@ -121,9 +121,10 @@ def read_delimited(path, delimiter, header_row=None, units_row=False, no_header=
     return header, rows
 
 
-def read_xlsx(path, sheet, header_row=None):
+def read_xlsx(path, sheet, header_row=None, units_row=False):
     """XLSX 一张表 → `(表头, 数据行)`：读法就是内嵌的 `XlsxBook`（与 Tavotto 的 `xlsxread` 同一份源码）。`header_row`（工作表里的行号，1 起）不给 =
-    第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。"""
+    第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。`units_row` 真 = 列名行后紧跟的
+    那一行是单位（`min | a.u.`），不是数据、切掉。"""
     with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
@@ -132,6 +133,8 @@ def read_xlsx(path, sheet, header_row=None):
         for n, r in zip(numbers, cells)
         if any(c.strip() for c in r) and (header_row is None or n >= header_row)
     ]
+    if units_row:
+        del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
@@ -639,6 +642,16 @@ def relationship_data(header, rows, x, y, group, facet):
 
 def relationship_pairs(d, p, g):
     return d["pairs"].get((p, g), ([], []))
+
+
+def identity_limits(d):
+    """y = x 参考线与两根轴共用的范围：整张图里全部 x、y 的最小到最大，两头各留 4%（全部值相同时留 0.5）。"""
+    vs = [v for xs, ys in d["pairs"].values() for v in xs + ys]
+    if not vs:
+        return [0.0, 1.0]
+    lo, hi = min(vs), max(vs)
+    pad = (hi - lo) * 0.04 or 0.5
+    return [lo - pad, hi + pad]
 
 
 # ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
@@ -1843,6 +1856,7 @@ RUNTIME_FUNCTIONS = (
     scott_bandwidth,
     relationship_data,
     relationship_pairs,
+    identity_limits,
     field_data,
     field_key,
     field_grid,
@@ -1909,6 +1923,8 @@ LINESTYLES = (
 assert len(set(LINESTYLES)) == len(LINESTYLES) >= recipe_mod.MULTI_Y_MAX
 #: 拟合线的专用线型，不与趋势数据线共用。
 FIT_LINESTYLE = "-."
+#: y = x 参考线的颜色：中灰，退在数据点后面
+IDENTITY_COLOR = "#7F7F7F"
 assert FIT_LINESTYLE not in LINESTYLES
 SUMMARY_TEXT = {
     "mean_sd": "mean ± SD",
@@ -2487,7 +2503,7 @@ def _figsize(style: dict, panels_expr: str) -> str:
 # --------------------------------------------------------------------------- comparison
 MARKS_COMPARISON = ("points", "jitter", "box", "violin", "bar", "errorbar", "hline_summary")
 MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_summary")
-MARKS_RELATIONSHIP = ("points", "fit_line", "field_map")
+MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
@@ -2584,9 +2600,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     multi = len(recipe.y) > 1
     ylabel = (
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
-        (adf.shared_axis_label(recipe.y) or "")
-        if multi
-        else adf.axis_label(recipe.y[0], entry.summary)
+        _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
     L += [
         f"X = {recipe.x!r}",
@@ -2845,9 +2859,15 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
     # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则轴标题留空（2026-12-08：不再逐列罗列）
     ylabel = (
-        (adf.shared_axis_label(recipe.y) or "")
+        _shared_label(recipe.y, entry.summary)
         if len(recipe.y) > 1
         else adf.axis_label(recipe.y[0], entry.summary)
+    )
+    # 单位行里的共同单位已经写在纵轴标题上：图例只留名字，不逐条重复
+    legend_units = (
+        replace(entry.summary, col_units={})
+        if len(recipe.y) > 1 and adf.shared_row_unit(recipe.y, entry.summary)
+        else entry.summary
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
@@ -2863,7 +2883,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"X_IS_DATE = {x_is_date!r}",
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
         f"YLABEL = {ylabel!r}",
-        f"YLABELS = {[adf.axis_label(y, entry.summary) for y in recipe.y]!r}",
+        f"YLABELS = {[adf.axis_label(y, legend_units) for y in recipe.y]!r}",
         f"PALETTE = {list(PALETTE)!r}",
         f"LINESTYLES = {list(styles)!r}",
     ]
@@ -3061,6 +3081,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
         "    groups, panels = d['groups'], d['panels']",
     ]
+    if any(layer.mark == "identity_line" for layer in recipe.layers):
+        L.append("    lims = identity_limits(d)")
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -3069,7 +3091,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
     ]
+    identity = any(layer.mark == "identity_line" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "identity_line":
+            continue  # 每个分面一条、不分组：在分组循环外面画
         if layer.mark == "points":
             lines = [
                 "if ys:",
@@ -3082,6 +3107,16 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
                 f"    ax.plot(*seg, color=color, linestyle={FIT_LINESTYLE!r}, linewidth={mid!r}, label=make_label({tag!r}, g, p))",
             ]
         L += ["            " + ln for ln in lines]
+    if identity:
+        L += [
+            "        ax.plot(",
+            f"            lims, lims, color={IDENTITY_COLOR!r}, linestyle={FIT_LINESTYLE!r}, linewidth={lw[0]!r}, zorder=0,",
+            "            label=make_label('identity_line', '', p),",
+            "        )",
+            "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
+            "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
+            "        ax.set_xlim(*lims)",
+        ]
     L += [
         "        ax.set_xlabel(XLABEL)",
         "        if FACET:",
@@ -3120,7 +3155,7 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {recipe_mod.field_value_label(recipe.y[0], entry.summary)!r}",
+        f"XLABEL = {(_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary))!r}",
         f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
@@ -3195,9 +3230,29 @@ def _merged_reader_expr(merge) -> str:
     )
 
 
+def _shared_label(ys, summary) -> str:
+    """几个数值列共用一根值轴时的轴标题：共同的量名 + 单位；没有共同量名、但单位行里写的是同一个单位 → `(a.u.)`（说得出单位就别留空）；都没有 = 空。"""
+    shared = adf.shared_axis_label(ys)
+    if shared:
+        return shared
+    unit = adf.shared_row_unit(ys, summary)
+    return f"({unit})" if unit else ""
+
+
+def _value_label(recipe, summary) -> str:
+    """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
+    if recipe.stack and adf.unit_key(recipe.y[0]) is None:
+        unit = adf.shared_row_unit(recipe.stack, summary)
+        if unit:
+            return f"{recipe.y[0]} ({unit})"
+    return adf.axis_label(recipe.y[0], summary)
+
+
 def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     """XLSX 读表那一句：摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     row = entry.summary.header_row
+    if entry.summary.units_row:  # 同理：只在认出单位行时才多写
+        return f"read_xlsx({data}, {sheet}, {row!r}, True)"
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
 
 
@@ -3723,12 +3778,17 @@ def _expected_relationship(values, recipe, fits: list | None = None) -> list[dic
                 if layer.mark == "points":
                     if ys:
                         out.append(_entry(lab, "offsets", _interleave(xs, ys), (len(ys), 2)))
-                else:
+                elif layer.mark == "fit_line":
                     seg = fit_segment((xs, ys), logx, logy)
                     if seg:
                         out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
                         if fits is not None:
                             fits.append(_fit_record((xs, ys), logx, logy, g, p, recipe.y[0]))
+        if any(layer.mark == "identity_line" for layer in recipe.layers):
+            lims = identity_limits(d)
+            out.append(
+                _entry(make_label("identity_line", "", p), "xy", _interleave(lims, lims), (2, 2))
+            )
     return out
 
 

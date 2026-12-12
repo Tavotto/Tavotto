@@ -27,7 +27,7 @@ guard 只在 `GET /api/handoff/render-status` 上认它，带去任何其它端�
 **新增类似的 scoped 凭据必须同样“按路径+方法限定、与主 secret 无关”**，别把它做成第二个通用 token。
 **旁路只有三个**：pytest 的 test_client（无状态天然旁路）、
 `--insecure-no-auth` / `TAVOTTO_INSECURE_NO_AUTH=1`（vite dev proxy、
-e2e、手工 curl；启动时打印警告）。看护 `tests/test_browser_auth.py` +
+e2e、手工 curl；启动时打印警告；**发行构建拒绝启动**，只有源码与 CI 验收构建放行，ADR 0008 2026-12-11 修订）。看护 `tests/test_browser_auth.py` +
 smoke_app 的「未认证必须 401」硬断言——**别再让任何新端点绕过 guard**。
 
 ## 速查表原要点（2026-09-25 迁入，#608）

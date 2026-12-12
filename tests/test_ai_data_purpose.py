@@ -39,7 +39,8 @@ BY_ID = {c["id"]: c for c in CASES}
 
 #: 没有目的时规则第一名本来就是 `forbidden` 的用例：它们的任务（`agreement` / `paired_change`）不在界面让选的四个里、
 #: 目标画法（`scatter_identity` / `paired_lines`）还没有模板，这一期重排救不了。带目的的臂不许让任何别的用例新增违规。
-KNOWN_FORBIDDEN_TOP = {"RC-P03B"}
+# RC-P03B 从前在这里；规则现在给等比例散点 + y = x（`scatter_identity`，ADR 0178 修订 2026-12-11），一条例外也没有了
+KNOWN_FORBIDDEN_TOP: set[str] = set()
 #: 没有目的时第一名是 `forbidden`，但它的任务在四个里、点对目的就修好了：只要求「点对目的后不再违规」，别的目的下不比从前差
 #: （RC-P04B 从前在这里；`band_n_small`，ADR 0178 修订 2026-12-09，让规则臂首选直接回到散点，不用点目的了。RC-H01 同理不再是 forbidden 第一名，只是仍不对）
 FIXED_BY_ITS_PURPOSE: dict[str, str] = {}
@@ -323,7 +324,7 @@ def test_no_purpose_is_always_a_data_hypothesis_and_names_the_first_candidate_fa
 
 
 def test_forbidden_methods_never_become_the_recommendation_through_a_purpose(sweep):
-    """带目的的臂不会让任何用例新增 `forbidden_recommended`；没有目的时本来就违规的那一条（RC-P03B）是有名字的已知例外，且两边保持一致。"""
+    """带目的的臂不会让任何用例新增 `forbidden_recommended`；没有目的时也没有一条违规（RC-P03B 从前是已知例外）。"""
     base_bad = {
         cid
         for cid, runs in sweep.items()
@@ -357,5 +358,7 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     assert ok_plain <= ok_arm, sorted(ok_plain - ok_arm)
     assert ok_arm - ok_plain == {"RC-P02B"}  # RC-P04B / RC-N03 现在规则臂自己就对（band_n_small）
     # 28 → 30 / 31 → 33：排名题 RC-P05B、RC-H08 的标准答案是 `ranking_points` / `ranking_bar`，规则现在给出 `ranking_points`（ADR 0178 修订 2026-11-28）
-    assert (len(ok_plain), len(ok_arm)) == (32, 33)
+    # 32 / 33 → 33 / 34：RC-P04A（剂量按倍数递增）规则现在默认画对数横轴（ADR 0178 修订 2026-12-11）
+    # 33 / 34 → 35 / 36：RC-P03B、RC-H01 规则现在给等比例散点 + y = x（ADR 0178 修订 2026-12-11）
+    assert (len(ok_plain), len(ok_arm)) == (35, 36)
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30

@@ -19,7 +19,7 @@ from PIL import Image
 from werkzeug.datastructures import FileStorage
 from werkzeug.test import encode_multipart
 
-from support.foundation_app import HttpError, sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, HttpError, sidecar_app
 
 MPL_SCRIPT = """\
 import matplotlib.pyplot as plt
@@ -153,7 +153,7 @@ def _run_ggplot(app, script, rscript, library=None):
     session = started["session"]
     assert session["owner"] == "desktop"
     route = f"/api/native/sessions/{session['session_id']}"
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + COLD_START_TIMEOUT_S
     while session["state"] not in {"barrier", "ended", "detached", "failed"}:
         assert time.monotonic() < deadline, session
         time.sleep(0.2)

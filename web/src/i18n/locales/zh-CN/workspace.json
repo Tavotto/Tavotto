@@ -1093,9 +1093,6 @@
     "redone": "重做：{{label}}",
     "relinkNone": "未重链接任何图；缺失素材的图保持原样",
     "relinked_other": "已重新链接 {{count}} 个素材（{{undo}} 可撤销）",
-    "renderDone": "渲染完成：{{name}}",
-    "renderFailed": "无法渲染 {{name}}",
-    "renderFailedWithError": "无法渲染 {{name}}。{{error}}",
     "scriptChanged_other": "脚本已更新，{{count}} 张图已重新渲染",
     "sourceLinked_other": "已找到源脚本（{{count}} 张）",
     "sourceLostEditing": "你可能移动了该图脚本，需要重新关联。",
@@ -1139,7 +1136,13 @@
     "quickLayoutUndo": "撤销",
     "quickLayoutTooFew": "至少要两张图",
     "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
-    "quickLayoutFailed": "这次没排好，再试一次",
+    "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
+    "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
+    "quickLayoutCrowded": "「{{name}}」的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。",
+    "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
+    "quickLayoutShowFigure": "查看该图",
+    "quickLayoutRefit": "自动调整画布",
+    "quickLayoutNoteColumns_other": "文字较多，已改为 {{count}} 列排版",
     "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
     "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
     "quickLayoutSpecDone": "已按「{{spec}}」改了{{what}}",
@@ -1154,7 +1157,7 @@
       "text_weight": "字重",
       "other": "其他样式"
     },
-    "quickLayoutPageTooSmall": "画布放不下这几张图，可以减少列数或调大画布",
+    "quickLayoutPageTooSmall": "当前画布放不下这几张图，可让画布随内容调整。",
     "quickLayoutProOutdated": "先更新一下 {{pro}}",
     "quickLayoutFigureObstacle": "有元素放不下，这次没排",
     "quickLayoutNoteInFigure": "这次排的是图内子图",
@@ -1316,6 +1319,12 @@
     "shortcutHelpOpen": "打开",
     "pageBoundsOpen": "打开画布页",
     "quick_layout": "拖动图之间的空隙，可以调整各图占的比例"
+  },
+  "renderFailure": {
+    "more_other": "还有 {{count}} 项",
+    "titleMany_other": "{{count}} 张图无法渲染",
+    "titleOne": "无法渲染",
+    "viewDetails": "查看详情"
   },
   "prep": {
     "aria": "准备 {{script}}",

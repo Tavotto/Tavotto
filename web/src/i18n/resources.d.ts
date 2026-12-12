@@ -604,9 +604,12 @@ export default interface Resources {
           "picked_user": "横轴采用所选的「{{column}}」。",
           "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。"
         },
+        "xLog": "横轴取值按倍数递增，已采用对数刻度。",
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
         "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
         "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
+        "xToLinear": "改用线性刻度",
+        "xToLog": "改用对数刻度",
         "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
         "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
       },
@@ -615,7 +618,6 @@ export default interface Resources {
         "draw": "分别作图",
         "failed": "失败",
         "groupTitle": "{{count}} 个文件",
-        "idle": "未选择",
         "merge": "合并作图",
         "partial": "已完成 {{done}} 张，{{failed}} 张失败",
         "pick": "多选",
@@ -712,6 +714,10 @@ export default interface Resources {
         "scatter_fit": {
           "title": "散点 + 拟合线",
           "why": "看两个量有没有关联；虚线是最小二乘直线，只描述、不下结论。"
+        },
+        "scatter_identity": {
+          "title": "散点 + y = x 参考线",
+          "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -3832,12 +3838,6 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
-        "outbound": {
-          "arrange": "在助手里请它排布或调整画布上的几张图时，发给你所连接 AI 的方案请求里，每张涉及的图都带有：它在画布上的位置与大小、项目内的相对文件名，以及在你电脑上根据它的画法归纳出的简短描述——图的类型、坐标轴标题与范围、曲线与图例的名称、有没有图例或色条、各图已有的序号标签；另外还有页面尺寸、期刊的栏宽和你的要求。这些图的数据值、脚本和项目文件不会发送。方案请求还会带上每张图各条曲线背后数据的简短描述，由你的电脑根据这张图的脚本和它读取的数据文件归纳得出：列名或变量名、表头给出的单位、每条曲线的点数，以及脚本是否对数值做了缩放。数据值本身不会发送。方案在你的电脑上算出，并直接排到画布上；按一次撤销即可恢复原样。",
-          "arrangeImage": "若你所连接的 AI 能读图，会把这张画布此刻的样子作为一张图片随请求发出，供它判断版面；这张图片只用于这一次请求，Tavotto 不会保存或上传它。",
-          "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
-          "reference": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
-        },
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
@@ -5184,6 +5184,7 @@ export default interface Resources {
       "dir_fsync_failed": "内容已写入，但系统无法确认已落盘。关闭前请再保存一次：{{reason}}",
       "dir_missing": "目录不存在：{{path}}",
       "disk_full": "磁盘空间不足，无法保存。",
+      "document_requires_newer": "磁盘上的这份排版用到了更新版本的功能，这次没有覆盖它。升级后再继续编辑。",
       "dose_nonpositive": "剂量必须大于 0，0 或负数的行画不了。",
       "dual_axis_unsupported": "不支持左右两个纵轴，单位不同的量请分开成几个小图。",
       "duplicate_candidate": "这个备选和前面的一样。",
@@ -5331,6 +5332,7 @@ export default interface Resources {
       "package_destination_invalid": "项目包导出位置与配置不符。请检查项目的导出目录。",
       "package_file_missing": "缺少上传文件",
       "package_invalid": "不是有效的项目包：{{reason}}",
+      "package_requires_newer": "这个项目包用到了更新版本的功能，请升级后再打开。",
       "package_schema_too_new": "这个项目包由新版本的 Tavotto 创建（格式 v{{schema}}），请升级后再打开",
       "package_schema_unsupported": "这个项目包里的排版格式不受当前版本支持",
       "package_source_outside_project": "项目包引用的素材位于项目文件夹外。",
@@ -9801,6 +9803,12 @@ export default interface Resources {
       },
       "whyNotEditable": "为什么不能编辑？"
     },
+    "renderFailure": {
+      "more_other": "还有 {{count}} 项",
+      "titleMany_other": "{{count}} 张图无法渲染",
+      "titleOne": "无法渲染",
+      "viewDetails": "查看详情"
+    },
     "renderProgress": {
       "elapsed": "{{message}} · 已用时 {{seconds}} 秒",
       "preparing": "正在准备图表…",
@@ -10133,20 +10141,25 @@ export default interface Resources {
       "pathfinderEmpty": "算出来是空的，没有改动",
       "pathfinderUnavailable": "这里用不了路径查找器",
       "projectBackgroundError": "后台检查项目文件时出错。已打开的内容不受影响，修好文件后会自动重试。",
+      "quickLayoutCrowded": "「{{name}}」的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。",
       "quickLayoutDone": "已完成排版",
-      "quickLayoutFailed": "这次没排好，再试一次",
+      "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
       "quickLayoutIntentEmphasis": "主图跨格需要更新高级版组件，已按顺序排好",
       "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
       "quickLayoutIntentOutdated": "当前的高级版组件还不能按所说的方式排版，已按图的位置排好",
       "quickLayoutIntentShape": "没能按所说的顺序排版，已按图的位置排好",
       "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
+      "quickLayoutNoteColumns_other": "文字较多，已改为 {{count}} 列排版",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
       "quickLayoutNoteSpecNotFixedFigure": "有几处字号还不合规范，去「问题」看看",
-      "quickLayoutPageTooSmall": "画布放不下这几张图，可以减少列数或调大画布",
+      "quickLayoutPageTooSmall": "当前画布放不下这几张图，可让画布随内容调整。",
       "quickLayoutProOutdated": "先更新一下 {{pro}}",
+      "quickLayoutRefit": "自动调整画布",
+      "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
+      "quickLayoutShowFigure": "查看该图",
       "quickLayoutSpec": {
         "font_family": "字体",
         "font_size": "字号",
@@ -10161,6 +10174,7 @@ export default interface Resources {
       "quickLayoutSpecSep": "、",
       "quickLayoutStale": "图形已发生变化，请重新执行一键排版。",
       "quickLayoutTooFew": "至少要两张图",
+      "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
       "quickLayoutUndo": "撤销",
       "rebuildFailed": "无法重新构建。{{error}}",
       "recentMissing": "这份排版已不在本机，已从列表里去掉",
@@ -10168,9 +10182,6 @@ export default interface Resources {
       "redone": "重做：{{label}}",
       "relinkNone": "未重链接任何图；缺失素材的图保持原样",
       "relinked_other": "已重新链接 {{count}} 个素材（{{undo}} 可撤销）",
-      "renderDone": "渲染完成：{{name}}",
-      "renderFailed": "无法渲染 {{name}}",
-      "renderFailedWithError": "无法渲染 {{name}}。{{error}}",
       "rotatePanelSkipped_other": "有 {{count}} 张图没有旋转（图只能按 90° 旋转）",
       "rotatePanelUnsupported": "图只能按 90° 旋转",
       "scriptChanged_other": "脚本已更新，{{count}} 张图已重新渲染",

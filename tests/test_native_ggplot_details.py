@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 import pymupdf
 import pytest
 
-from support.foundation_app import COLD_START_TIMEOUT_S, sidecar_app
+from support.foundation_app import COLD_START_TIMEOUT_S, R_WRITEBACK_TIMEOUT_S, sidecar_app
 from tavotto.engine import interference, layoutannotate
 from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
@@ -223,7 +223,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
                 "canvas_id": "main",
                 "panel_id": "r",
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )
         assert plan["written"] == len(edits) and not plan["skipped"], plan
         assert script.read_bytes() == original
@@ -233,7 +233,7 @@ def test_data_label_source_tracks_the_original_row_if_two_labels_have_the_same_t
                 "confirmed": True,
                 "token": plan["token"],
             },
-            timeout=120,
+            timeout=R_WRITEBACK_TIMEOUT_S,
         )[1]
         assert receipt["ok"]
         assert app.call(ROUTE)[1]["canvases"][0]["objects"][0]["overrides"] == []
@@ -1163,7 +1163,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
                     "canvas_id": "main",
                     "panel_id": "r",
                 },
-                timeout=120,
+                timeout=R_WRITEBACK_TIMEOUT_S,
             )
             assert preview["written"] == 1
             assert preview["skipped"] == [
@@ -1173,7 +1173,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
             _, receipt = app.call(
                 "/api/script-edit/figure-style/commit",
                 {"token": preview["token"], "confirmed": True},
-                timeout=120,
+                timeout=R_WRITEBACK_TIMEOUT_S,
             )
             assert receipt["ok"] and script.read_bytes() != original
         saved = app.call(route)[1]

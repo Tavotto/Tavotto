@@ -15,8 +15,8 @@
   **与外部审阅的设备密钥是两把**）。请求体含 `op`（闭集）、`device_pub`（标准 base64）、`ts`（毫秒整数），对「去掉 `sig` 的规范化 JSON」
   按 `"<ts>\\n<sha256 hex>"` 签名；规则以服务端 README 与固定向量为准。
 * **令牌**：`{"payload": base64(JSON), "sig": base64(Ed25519(payload 字节)), "kid"}`（标准 base64）。公钥按 `kid` 内置在 `PUBLIC_KEYS`
-  （正式 kid `live-2026-11`）；测试密钥只经 `TAVOTTO_LICENSE_TEST_PUBKEY` + 合规的 `TAVOTTO_LICENSE_ENDPOINT` 认，
-  正式安装永远不认测试服务端签的令牌。
+  （正式 kid `live-2026-11`）；测试密钥只经 `TAVOTTO_LICENSE_TEST_PUBKEY` + 回环开发端点认，且**冻结产物里一律不认**（`dev_endpoint_active`、
+  `engine/buildchannel.py`），正式安装永远不认测试服务端签的令牌。
 * **秘密不落地**：令牌原文、激活码、设备密钥只在 `data_dir()/license/` 的 0600 文件与内存里；`status()` / 日志里没有。日志模板是字面量，
   参数只有闭集里的操作名与结果码。`license/` 目录整个不进诊断包，激活码与令牌形状在脱敏规则里（`diagnostictext`）。
 
@@ -38,7 +38,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from . import atomicio, config, diagsend, ed25519util
+from . import atomicio, buildchannel, config, diagsend, ed25519util
 
 LOG = logging.getLogger("tavotto.license")
 
@@ -210,6 +210,19 @@ def enabled() -> bool:
     return resolve_target() is not None
 
 
+def dev_endpoint_active() -> bool:
+    """此刻是不是「开发 / 验收联调」：非冻结形态 + 设了 `TAVOTTO_LICENSE_ENDPOINT` + 它解析成**回环开发端点**。
+
+    测试公钥（`TAVOTTO_LICENSE_TEST_PUBKEY`）、`TAVOTTO_PRO_DIR`、测试发布公钥（`TAVOTTO_PRO_TEST_RELEASE_PUBKEY`）三个开关共用这一个判据
+    （`license._public_key` / `prohost._dev_dir` / `proinstall._dev_mode`）。两层收紧（ADR 0193 §三 修订）：
+    ① 冻结产物（`engine/buildchannel.py`）里一律不认——正式主机本身也是合规端点，光靠「设了合规端点」挡不住自签令牌；
+    ② 非冻结形态也只在端点是回环时认，指向正式主机时测试公钥不生效。"""
+    if not buildchannel.dev_licensing_allowed() or _endpoint_override() is None:
+        return False
+    target = resolve_target()
+    return target is not None and target.loopback
+
+
 def capability() -> dict:
     """给界面的能力说明（本机判断，**不联网**，不含端点地址）。"""
     return {"enabled": enabled()}
@@ -353,8 +366,8 @@ def _public_key(kid: object) -> bytes | None:
     known = PUBLIC_KEYS.get(kid)
     if known is not None:
         return known
-    # 测试密钥：只在「设了合规的开发 / 验收端点」时认，正式安装永远不认测试服务端签的令牌
-    if _endpoint_override() is not None and resolve_target() is not None:
+    # 测试密钥：只在「开发 / 验收联调」（非冻结 + 回环端点，见 `dev_endpoint_active`）时认，正式安装永远不认测试服务端签的令牌
+    if dev_endpoint_active():
         raw = os.environ.get(ENV_TEST_PUBKEY, "").strip()
         if raw:
             try:

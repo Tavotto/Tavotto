@@ -166,6 +166,9 @@ def retirement(monkeypatch, tmp_path):
     supervisor = _Supervisor(watcher)
     monkeypatch.setattr(pool, "_workers", {})
     monkeypatch.setattr(pool, "_pending_retirements", {}, raising=False)
+    monkeypatch.setattr(
+        pool, "RETIRE_WAIT", 0.2, raising=False
+    )  # 这里的关停要么卡住要么手动放行，不必真等
     monkeypatch.setattr(pool, "ENGINE_CACHE", tmp_path / "cache")
     monkeypatch.setattr(pool, "ENVIRONMENT_DECIDERS", [])
     monkeypatch.setattr(pool, "SPAWN_GATES", [])

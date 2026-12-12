@@ -167,6 +167,11 @@ MARK_RULES: dict[str, MarkRule] = {
     "ecdf": MarkRule("none", False, "经验累积分布：不分箱地看整个分布，适合比较两组分布。"),
     "density": MarkRule("none", False, "核密度曲线：平滑的分布形状，每组值要足够多。"),
     "fit_line": MarkRule("none", False, "拟合线：描述性的趋势线，只在点够多时画；图上不报显著性。"),
+    "identity_line": MarkRule(
+        "none",
+        False,
+        "y = x 参考线：横纵两轴是同一个量（同单位、同量级）时用，两轴取同样的范围与比例，偏离一眼可见。",
+    ),
     "hline_summary": MarkRule(
         "required", False, "汇总水平线：一条表示均值或中位数的横线，必须写明汇总方式。"
     ),
@@ -404,7 +409,7 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=1,
             y_max=1,
-            marks=("points", "fit_line", "field_map"),
+            marks=("points", "fit_line", "identity_line", "field_map"),
             primary=("points", "field_map"),
             rejects=("x_single_valued", "field_not_planar"),
         ),
@@ -998,9 +1003,9 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
     return any(_type_ok(t, s, col, mixed_ok) for t in tokens)
 
 
-def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
-    return adf.unit_key(col)
+def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
+    """这一列的单位，供「是不是同一个单位」的判定用（`ai_data_figure.column_unit`：列名后缀优先，其次单位行——不给摘要就只看列名）；认不出 → None。"""
+    return adf.column_unit(col, s)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -1012,7 +1017,7 @@ def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
         c not in s.per_column or c in s.id_like or not numeric_like(s.per_column[c]) for c in cols
     ):
         return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def id_group_ok(s: adf.DataSummary, col: str) -> bool:
@@ -1117,7 +1122,7 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
         col = s.per_column.get(c) if isinstance(c, str) else None
         if col is None or c in s.id_like or col.kind != "numeric" or col.numeric < STACK_MIN_N:
             return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
@@ -1178,7 +1183,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         P.append(Problem("roles_invalid", "stack", "2+"))
     if P:
         return P
-    if len({u for u in (_unit_of(c) for c in recipe.stack) if u}) > 1:
+    if len({u for u in (_unit_of(c, s) for c in recipe.stack) if u}) > 1:
         return [Problem("dual_axis_unsupported", "stack")]
     vname, cname = stack_names(recipe.stack)
     if recipe.y != (vname,):
@@ -1257,6 +1262,54 @@ class _Values:
     def keys(self, cols: list[str | None]) -> list[tuple]:
         cs = [self.cells(c) for c in cols if c]
         return list(zip(*cs)) if cs else [()] * len(self.rows)
+
+
+#: `same_quantity` 的门槛：成对的点数、相关系数、较窄那一列落在另一列范围里的比例、两列跨度之比
+IDENTITY_MIN_N = 6
+IDENTITY_MIN_R = 0.8
+IDENTITY_MIN_OVERLAP = 0.7
+IDENTITY_MAX_SPAN_RATIO = 2.0
+_NAME_WORDS = re.compile(r"[^\W\d_]{3,}")
+
+
+def same_quantity(s: adf.DataSummary, x: str, y: str) -> bool:
+    """横纵两列是不是**同一个量的两次测量**（实测 / 预测、方法 A / 方法 B、前 / 后）：是就画等比例散点 + y = x，不连线（G-018 / G-026）。
+    全部满足才算，拿不准 = False（照旧；一对位置坐标也不算，见 `axis_pair`）：① 带行数据的小表，两列都是数值；② 单位相同——都没写单位时列名里得有同一个词（`SBP_before` / `SBP_after`）；
+    ③ 横轴不是按行递增 / 递减的（那更像时间、剂量这类有序的横轴）；④ 较窄那一列的范围至少 70% 落在另一列里、两列跨度相差不超过一倍；⑤ 相关系数 ≥ 0.8。"""
+    if s.large is not None or not s.rows or x == y:
+        return False
+    if axis_pair(x, y):
+        return False  # 一对位置坐标（`x_nm` / `y_nm`、经纬度）：同单位、可能强相关，但不是同一个量测了两次
+    if any(s.per_column[c].kind != "numeric" for c in (x, y)):
+        return False
+    ux, uy = _unit_of(x), _unit_of(y)
+    if ux != uy:
+        return False
+    if ux is None and not (
+        {w.lower() for w in _NAME_WORDS.findall(x)} & {w.lower() for w in _NAME_WORDS.findall(y)}
+    ):
+        return False
+    v = _Values(s)
+    pairs = [(a, b) for a, b in zip(v.nums(x), v.nums(y)) if a is not None and b is not None]
+    if len(pairs) < IDENTITY_MIN_N:
+        return False
+    xs, ys = [a for a, _ in pairs], [b for _, b in pairs]
+    steps = [b - a for a, b in zip(xs, xs[1:])]
+    if all(d >= 0 for d in steps) or all(d <= 0 for d in steps):
+        return False
+    wx, wy = max(xs) - min(xs), max(ys) - min(ys)
+    if min(wx, wy) <= 0 or max(wx, wy) / min(wx, wy) > IDENTITY_MAX_SPAN_RATIO:
+        return False
+    shared = min(max(xs), max(ys)) - max(min(xs), min(ys))
+    if shared / min(wx, wy) < IDENTITY_MIN_OVERLAP:
+        return False
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxy = sum((a - mx) * (b - my) for a, b in pairs)
+    sxx, syy = sum((a - mx) ** 2 for a in xs), sum((b - my) ** 2 for b in ys)
+    scale = math.sqrt(sxx) * math.sqrt(
+        syy
+    )  # 分开开方再乘：量级很小（1e-100）时 `sxx * syy` 会下溢成 0
+    return scale > 0 and sxy / scale >= IDENTITY_MIN_R
 
 
 def drawn_rows(r: FigureRecipe, s: adf.DataSummary) -> list:
@@ -1464,6 +1517,8 @@ def _value_problems(
                 worst = share if worst is None else min(worst, share)
         if worst is not None and worst < MIN_BAND_REPLICATED_SHARE:
             P.append(Problem("band_n_small", "layers", f"replicated={worst:.2f}"))
+    if "identity_line" in marks and r.scale != "linear":  # 两轴同范围、同比例：只有线性刻度的写法
+        P.append(Problem("roles_invalid", "scale", "identity_line"))
     if "fit_line" in marks and r.x is not None:
         xs = v.nums(r.x)
         gk = v.keys([r.group, r.facet])
@@ -1975,7 +2030,7 @@ def validate_recipe(
     if recipe.coord == "polar" and not spec.polar:
         P.append(Problem("coord_not_allowed", "coord"))
     if len(recipe.y) > 1 and cols_ok:
-        units = {u for u in (_unit_of(c) for c in recipe.y) if u}
+        units = {u for u in (_unit_of(c, s) for c in recipe.y) if u}
         if len(units) > 1:
             P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
     if spec.key == "matrix":
@@ -2341,6 +2396,7 @@ CANDIDATE_CODES = (
     "line_points",
     "line_band",
     "line_units",
+    "scatter_identity",  # 两列是同一个量（`same_quantity`）：等比例散点 + y = x 参考线，排最前
     "scatter_fit",
     "scatter",
     "hist",
@@ -3329,6 +3385,10 @@ def _y_pairs(
 
 #: 排序点图改用对数纵轴的门槛：画出来的值全是正数、最大 / 最小 ≥ 这个倍数（三个数量级）
 RANKING_LOG_RATIO = 1000.0
+#: 趋势图横轴改对数的判据（`_geometric_x`）：至少几个不同取值、最大 / 最小至少多少倍、相邻对数间距的变异系数上限
+LOG_X_MIN_LEVELS = 4
+LOG_X_MIN_RATIO = 1000.0
+LOG_X_MAX_CV = 0.3
 
 
 def _label_columns(
@@ -3345,6 +3405,35 @@ def _label_columns(
         if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
             labels.append(c)
     return labels
+
+
+def _geometric_x(
+    values: adf.DataSummary | None, roles: _Roles, cells: dict[str, CellRule] | None = None
+) -> bool:
+    """有序横轴是不是「按倍数取的」几档（0.001、0.01 … 100 µM 这样的剂量）：线性轴上小的几档会挤成一点，趋势图改对数横轴（ADR 0178 修订 2026-12-11）。
+    **只看取值、不看列名，全部满足才是**：①要有行数据的小表，横轴是数值（不是日期）；②真会画的点（横轴与任一纵轴都有数）的横坐标全部 > 0——
+    含 0 的对照组在对数轴上画不出来，整张保持线性、一个点不丢（准则 G-001）；③不同取值至少 `LOG_X_MIN_LEVELS` 个；④最大 / 最小 ≥ `LOG_X_MIN_RATIO`；
+    ⑤相邻两档的对数间距大致相同（变异系数 < `LOG_X_MAX_CV`）——随手量到的、只是跨度大的横轴不算。"""
+    if values is None or not values.rows or not roles.x_numeric or roles.x_ord is None:
+        return False
+    # 按**真会画的值**判（与 `_ranking_shape` 同理）：夹着文字的格子先套上用户定的处理规则
+    rules = [cells[c].args() for c in (roles.x_ord, *roles.ys) if c in (cells or {})]
+    if rules:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+        values = replace(values, rows=rows)
+    v = _Values(values)
+    xs = v.nums(roles.x_ord)
+    if any(
+        x is not None and x <= 0 for x in xs
+    ):  # 与 `validate_recipe` 的 `log_nonpositive` 同一口径
+        return False
+    drawn = {x for c in roles.ys for x, y in zip(xs, v.nums(c)) if x is not None and y is not None}
+    if len(drawn) < LOG_X_MIN_LEVELS or max(drawn) / min(drawn) < LOG_X_MIN_RATIO:
+        return False
+    logs = [math.log10(x) for x in sorted(drawn)]
+    gaps = [b - a for a, b in zip(logs, logs[1:])]
+    mean = sum(gaps) / len(gaps)
+    return math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps)) / mean < LOG_X_MAX_CV
 
 
 def _ranking_shape(
@@ -3935,6 +4024,20 @@ def default_candidates(
         # 多列纵轴只有趋势类画得全（每列一条线）：拿掉趋势类会把选好的列悄悄丢成一列，所以这时不生效、保持从前的结果
         and len(roles.ys) == 1
     )
+    # 横纵两列是同一个量的两次测量：等比例散点 + y = x 排第一，同样不连线
+    identity = (
+        roles.x_ord is not None
+        and roles.x_numeric
+        and not roles.stack
+        and len(roles.ys) == 1
+        and eff.design is None
+        and not cells
+        and values is not None
+        and same_quantity(values, roles.x_ord, roles.ys[0])
+        # 表里带着配得上的现成误差列（已汇总的表，`line_err` 用它画误差线）：照旧，不拿掉那张带误差线的图
+        and _summarised_shape(entry, values, roles, None) is None
+    )
+    x_independent = x_independent or identity
     can_trend = roles.x_ord is not None and not x_independent
     repeats = s.repeats and not (promoted and set(s.id_like) <= set(promoted))
     if eff.design is None and repeats and can_trend and picks.get("design") != "unsure":
@@ -4085,6 +4188,18 @@ def default_candidates(
         groups.append(list(alts))
 
     cats = roles.cats
+    # 按倍数取的横轴（剂量、稀释倍数）：趋势类默认对数横轴；用户点了「改用线性刻度」（`picks.x_scale == "linear"`）就照线性画。
+    # 响应报 `x_scale` 只在判据成立时有（`log` / `linear`），界面据此写依据与切换；别的表逐字不变
+    log_x: dict = {}
+    if (
+        view_entry is entry
+        and "trend" in ok_families
+        and not x_independent
+        and _geometric_x(values, roles, cells)
+    ):
+        role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
+        if role_info["x_scale"] == "log":
+            log_x = {"scale": "log_x"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:
@@ -4116,6 +4231,7 @@ def default_candidates(
                             [("points", "none", "main"), ("line", "none", "overlay")],
                             roles.ys,
                             x=summ["x"],
+                            **log_x,
                             **({"group": summ["group"]} if summ["group"] else {}),
                             **({"facet": summ["facet"]} if summ["facet"] else {}),
                             **err_roles,
@@ -4237,6 +4353,7 @@ def default_candidates(
                             roles.ys,
                             x=x,
                             unit=unit,
+                            **log_x,
                             **gx,
                         ),
                     )
@@ -4251,6 +4368,7 @@ def default_candidates(
                         [("points", "none", "main"), ("line", "none", "overlay")],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),
@@ -4267,6 +4385,7 @@ def default_candidates(
                         ],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),
@@ -4275,6 +4394,21 @@ def default_candidates(
             if unit:  # 个体线之外再给一张跨个体的汇总
                 grp(alts[-1])
         if roles.x_numeric and "relationship" in ok_families:
+            if identity:
+                grp(
+                    (
+                        "scatter_identity",
+                        _recipe(
+                            entry,
+                            "scatter_identity",
+                            "relationship",
+                            [("points", "none", "main"), ("identity_line", "none", "overlay")],
+                            [y],
+                            x=x,
+                            **({"group": cats[0]} if cats else {}),
+                        ),
+                    )
+                )
             grp(
                 (
                     "scatter_fit",
@@ -4301,7 +4435,7 @@ def default_candidates(
                     ),
                 ),
             )
-            if x_independent:
+            if x_independent and not identity:
                 # 趋势类拿掉之后关系图是主图：不带拟合线的散点单独再给一张（同一组里它只是拟合线不合格时的退路），备选才不少于两个
                 grp(
                     (

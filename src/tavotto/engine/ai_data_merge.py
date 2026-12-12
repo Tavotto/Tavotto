@@ -349,6 +349,12 @@ def build(
     values = replace(
         values,
         row_sources=[s.label for s, v in zip(filled, summaries) for _ in v.rows],
+        # 单位行里的单位：每一份都写了、而且写的一样才算（有一份不同就不在轴标题上断言）
+        col_units={
+            c: u
+            for c, u in summaries[0].col_units.items()
+            if all(v.col_units.get(c) == u for v in summaries)
+        },
         numcat={},  # 合画暂不支持整数编码的分组（合成的文件列才是主分组）：点名了也回到规则结果
         many={},  # 同理：水平很多的分组列（子集）合画暂不支持，点名了会被如实说明（`group_levels.status = rejected`）
         labels={},  # 同理：横向排序点图（名字很多的标签列）合画暂不支持

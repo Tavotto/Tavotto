@@ -524,6 +524,7 @@ _DF_MARKS = (
     "ecdf",
     "density",
     "fit_line",
+    "identity_line",
     "hline_summary",
     "heatmap",
     "field_map",

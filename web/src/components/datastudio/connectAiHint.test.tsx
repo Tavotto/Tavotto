@@ -141,9 +141,12 @@ describe('胶囊出现与否', () => {
     expect(wrap.className).toContain('pointer-events-none')
     expect(q('[data-data-connect]')!.className).toContain('pointer-events-auto')
     const list = q('[data-studio-data] ul[role=tree]')!
-    expect(list.className).toContain('pb-16') // 4rem ≥ 胶囊 h-9 (2.25rem) + 离底边 bottom-4 (1rem)
+    // 底部淡出带 88px ≥ 胶囊 h-9 (36px) + 离底边 bottom-4 (16px)：滚到底最后一行整行在胶囊上面；胶囊那一带完全透明
+    expect(list.style.paddingBottom).toBe('88px')
+    expect(list.className).toContain('mask-image')
     await setCaps(capsWith('key'))
-    expect(q('[data-studio-data] ul[role=tree]')!.className).not.toContain('pb-16')
+    expect(q('[data-studio-data] ul[role=tree]')!.style.paddingBottom).toBe('12px')
+    expect(q('[data-studio-data] ul[role=tree]')!.className).not.toContain('mask-image')
   })
 
   it('抽屉里没有数据文件（空态）不显示：没有数据可分析，「连接数据文件夹」独占主按钮', async () => {
