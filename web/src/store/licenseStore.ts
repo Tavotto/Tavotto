@@ -125,7 +125,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     refreshQuietly: async () => {
       // 打开 Pro 页时、授权已过期：补一次刷新（后台过期 30 天后不再每天刷新，续费后靠这一次生效）。失败不打扰
       try {
-        set({ status: await refreshLicense() })
+        const before = licenseHas(get().status, 'hosted-ai')
+        const next = await refreshLicense()
+        set({ status: next })
+        // 续费后静默拿回「Tavotto Agent」：与 `run()` 同一条通知，重读连接视图
+        if (licenseHas(next, 'hosted-ai') !== before) {
+          void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
+        }
       } catch {
         /* 断网 / 服务端失败：保持原状，用户仍可手动刷新 */
       }

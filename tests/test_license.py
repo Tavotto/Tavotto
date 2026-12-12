@@ -616,6 +616,26 @@ def test_background_refresh_stops_30_days_after_expiry_but_manual_refresh_still_
     assert len(server.calls) == n + 1
 
 
+def test_background_refresh_cutoff_uses_the_token_expiry_even_if_the_stored_state_is_ok(
+    server, clock
+):
+    """Codex #2809：到期前关掉、过期 30 天后才打开时，存下的状态仍是 "ok"（过期只由令牌算出、不落盘）；
+    后台也照样不联系。"""
+    activated(server)
+    assert lic._load()[1] == "ok"
+    exp = lic._open_token(lic._load()[0])["exp"]
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S + 86400
+    n = len(server.calls)
+    lic.maybe_refresh()
+    assert len(server.calls) == n
+    # 过期不足 30 天、存下的仍是 "ok"：照常刷新
+    clock["now"] = exp + 86400
+    lic._LAST["attempt"] = 0
+    server.script = [(200, {"state": "expired"})]
+    lic.maybe_refresh()
+    assert len(server.calls) == n + 1
+
+
 def test_reactivating_after_revoked_works(server, clock):
     activated(server)
     clock["now"] += 86400 + 10

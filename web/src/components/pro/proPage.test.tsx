@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // licenseStore 在授权变化时会 fire-and-forget `import('./aiStore')`（整张 svgStyle / pathGeom 依赖图），
 // 用例结束后才加载就撞上环境拆除（EnvironmentTeardownError）。本文件只测 Pro 页，不关心连接视图：换成桩。
-vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps: vi.fn() }) } }))
+const loadCaps = vi.hoisted(() => vi.fn())
+vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps }) } }))
 
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useLicenseStore } from '@/store/licenseStore'
@@ -161,6 +162,29 @@ describe('Pro 页', () => {
     await render()
     const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
     expect(calls.filter(([u]) => new URL(u, 'http://x').pathname.endsWith('/license/refresh')).length).toBe(1)
+  })
+
+  it('已过期、静默刷新拿回 Tavotto Agent：重读 AI 连接视图（与手动刷新同一条通知）', async () => {
+    loadCaps.mockClear()
+    const expired = { ...ACTIVE, licensed: false, state: 'expired', features: [] }
+    // 服务端续费过：刷新一次之后，本机引擎的各个接口都回有效（假服务器要有状态，否则页面在过期 / 有效之间来回刷）
+    let renewed = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/refresh')) renewed = true
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        if (path.endsWith('/license/usage') || path.endsWith('/review/quota')) return json({ error: 'x' }, 404)
+        return json(renewed ? ACTIVE : expired)
+      }),
+    )
+    await render()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(useLicenseStore.getState().status?.state).toBe('active')
+    expect(loadCaps).toHaveBeenCalledWith(true)
   })
 
   it('有效期内：打开这一页不刷新授权', async () => {

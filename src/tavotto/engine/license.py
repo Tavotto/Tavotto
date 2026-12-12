@@ -907,10 +907,12 @@ def maybe_refresh() -> None:
         env, state = _load()
         if env is None or state not in ("ok", "expired"):
             return
-        if state == "expired":
-            payload = _open_token(env)
-            if payload is None or _now() - payload["exp"] > EXPIRED_BACKGROUND_REFRESH_S:
-                return  # 过期超过 30 天：后台不再联系，打开 Pro 页时前端会补一次（`refresh()` 本身不受这条限制）
+        # 按令牌自己的 `exp` 判（不看存下的状态）：到期前关掉、过期 30 天后才打开时，存下的仍是 "ok"
+        payload = _open_token(env)
+        if state == "expired" and payload is None:
+            return
+        if payload is not None and _now() - payload["exp"] > EXPIRED_BACKGROUND_REFRESH_S:
+            return  # 过期超过 30 天：后台不再联系，打开 Pro 页时前端会补一次（`refresh()` 本身不受这条限制）
         if _now() - _LAST["attempt"] < DAY_S and _LAST["attempt"] > 0:
             return
         refresh()
