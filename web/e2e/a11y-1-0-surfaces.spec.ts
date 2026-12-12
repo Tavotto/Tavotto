@@ -253,13 +253,11 @@ test.describe('新手引导', () => {
   })
 
   /**
-   * **已知的一批真实问题，这条用例现在是 fixme（判据一字没松，去掉 fixme 就是红的）**：舞台 iframe 里是一份真的编辑器副本（标题 `Tavotto`、
-   * `aria-hidden="false"`，辅助技术读得到整个顶栏 / 属性栏），`story-onboarding.spec.ts` 的 axe 用例用 `.exclude('iframe')` 把它挡在外面，从没扫过。
-   * 扫进去：14 处 `color-contrast`（serious，如顶栏文字 #8c8b86 / #f0efec = 2.96:1、属性栏占位字 #c0bfbd / #fff = 1.83:1、输入框值 #b0afae / #fbfbfc = 2.11:1，
-   * 看起来是舞台把副本整体「淡出」成示意的缘故）+ 3 处 moderate（无 main 地标、无 h1、region）。
-   * 要不要把舞台当装饰（iframe 标 `aria-hidden` + `inert`）还是让它达标，是产品 / 设计的裁决，不是顺手能改的。
+   * 舞台 iframe 里是一份真的编辑器副本；精修站能动手，所以 iframe 本身对辅助技术可见（`story-onboarding.spec.ts` 的 axe 用例
+   * `.exclude('iframe')` 从没扫过它）。舞台把这一步用不到的部分压淡（顶栏、左轨、右栏除「内容」外各行），压淡的文字对比度不到 4.5:1。
+   * 2026-12-12 维护者定：压淡的部分标 `inert`（`onboardingStage/dimInert.ts`），外观不变；要操作的那一行和画布照常可用。
    */
-  test.fixme('精修站的舞台（iframe 里的真引擎副本）：axe 无 critical / serious', async ({ app, page }) => {
+  test('精修站的舞台（iframe 里的真引擎副本）：axe 无 critical / serious', async ({ app, page }) => {
     test.setTimeout(240_000)
     const a = await app({ noProject: true })
     await page.goto(a.baseURL)
@@ -277,6 +275,12 @@ test.describe('新手引导', () => {
     expect(inside.length, '没有扫进 iframe：判据是空的').toBeGreaterThan(0)
     const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    // 防把要操作的那一处也藏掉：「内容」那一行与画布不在 inert 里
+    await expect(stage.locator('[data-inspector-panel] [data-prop="text"]').first()).not.toHaveAttribute('inert', /.*/)
+    expect(await stage.locator('[data-prop="text"]').first().evaluate((el) => el.closest('[inert]') === null)).toBe(true)
+    expect(await stage.locator('[data-canvas-stage]').first().evaluate((el) => el.closest('[inert]') === null)).toBe(true)
+    // 压淡的确实标上了（判据不是空的）
+    expect(await stage.locator('[data-stage-dim-inert]').count()).toBeGreaterThan(0)
   })
 })
 
