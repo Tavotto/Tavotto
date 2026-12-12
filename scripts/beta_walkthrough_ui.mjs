@@ -24,7 +24,7 @@ const SEL = {
   assetList: '[data-asset-list]',
   card: (file, stem) => `[data-card="runtime:${file}#${stem}"]`,
   cardRun: 'svg.icon-play', // 卡片中央的「运行」图标
-  cardAdd: /添加到画布/,
+  cardAddAnchor: '[data-card-add]',
   // 准备卡（右下角「准备」浮卡）：初始的「找到 N 个绘图脚本」与缺包后的「确认包名」是同一张卡
   prepCard: '[data-prep-primary]',
   prepClose: '[data-prep-close]',
@@ -32,7 +32,7 @@ const SEL = {
   figureSvg: '[data-element-svg] svg',
   quickLock: '[data-premium-lock="quick-layout"]',
   quickButton: '[data-quick-layout] button',
-  canvasObject: '[data-object-id]',
+  stageObject: '[data-canvas-stage] [data-object-id]',
   // 数据页
   dataRow: '[data-studio-file]',
   dataFolder: '[data-studio-folder]',
@@ -188,34 +188,77 @@ async function quickLayout(page) {
 async function quickLayoutSteps(page) {
   const c = checks()
   await dismissPrepCard(page)
-  // 四张柱状图各跑一次、都放上同一张画布：运行 → 退出图内编辑 → 添加到画布
+  // 四张柱状图各跑一次：运行一张脚本 = 在它自己的新画布里打开（「已在新画布「…」里打开」）。
   for (const file of BAR_SCRIPTS) {
     await runScriptCard(page, file)
     await page.locator(SEL.figureSvg).first().waitFor({ timeout: 120_000 })
     await page.keyboard.press('Escape')
-    await ensureAssets(page)
+    await sleep(800)
+  }
+  // 再把四张放上**同一张**画布：留在最后打开的那张画布上，点另外三张卡上的「+」= 把图加进当前画布（#2778）。
+  // 卡上的「+」是 `<span data-card-add>`（可达名只在 sr-only 里，没有 button 角色）——与 web/e2e 同一个锚点
+  await ensureAssets(page)
+  for (const file of BAR_SCRIPTS.slice(0, -1)) {
     const card = page.locator(SEL.card(file, file.replace(/\.py$/, '')))
+    await card.scrollIntoViewIfNeeded()
     await card.hover()
-    await card.getByRole('button', { name: SEL.cardAdd }).first().click({ force: true })
+    await card.locator(SEL.cardAddAnchor).click({ force: true })
     await sleep(1500)
   }
+  // 只数**当前画布**舞台上的对象（别的画布标签里的图不算，之前按全页面数，四张各在各的画布上也会数出 4）
   const boxes = async () =>
-    page.locator(SEL.canvasObject).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }))
+    page.locator(SEL.stageObject).evaluateAll((els) =>
+      els
+        // 只认顶层对象：成组 / 嵌在别的图里的子对象不单算
+        .filter((e) => !e.parentElement?.closest('[data-object-id]'))
+        .map((e) => { const r = e.getBoundingClientRect(); return { id: e.getAttribute('data-object-id'), x: r.x, y: r.y, w: r.width, h: r.height } })
+        // 别的画布标签里的对象也挂在舞台里，但不显示（0 × 0）：只数当前画布上看得见的
+        .filter((b) => b.w > 0 && b.h > 0),
+    )
   const before = await boxes()
-  c.ok(before.length >= 4, `画布上只有 ${before.length} 个对象，不足 4 张图`)
+  if (!c.ok(before.length === 4, `当前画布上有 ${before.length} 个顶层对象（${before.map((b) => `${b.id} ${Math.round(b.w)}×${Math.round(b.h)}`).join('、')}），应是放上去的 4 张柱状图`)) return c.verdict()
   const quick = page.locator(SEL.quickButton).first()
-  await quick.click()
-  await sleep(4000)
-  const once = await boxes()
+  // 每次点「一键排版」都等服务器的排版结果回来（`/api/pro/quick-layout/plan`）再等画面停稳：结果回来之前图也是「静止」的，
+  // 只等稳定会在排版生效之前就量（实测一次量到 6 对重叠、一次没有）
+  const layoutOnce = async () => {
+    const plan = page.waitForResponse((r) => r.url().includes('/api/pro/quick-layout/plan'), { timeout: 120_000 })
+    await quick.click()
+    await plan
+    await sleep(1000)
+  }
+  await layoutOnce()
+  // 只量放上去的那 4 张图：一键排版会给每张加上序号（(a)(b)… 也是画布对象，就压在图角上），它们不算图、也不算重叠
+  const ids = new Set(before.map((b) => b.id))
+  const figs = async () => (await boxes()).filter((b) => ids.has(b.id))
+  // 等排版与取景都停下再量：一键排版之后视口会补间缩放 / 平移（`data-view-tweening`），半路上量出来的是屏幕坐标的中间帧
+  const settled = async () => {
+    let last = ''
+    for (let i = 0; i < 60; i++) {
+      await sleep(500)
+      if (await page.locator('[data-world-transform][data-view-tweening]').count()) continue
+      const now = JSON.stringify(await figs())
+      if (now === last) return JSON.parse(now)
+      last = now
+    }
+    return figs()
+  }
+  const once = await settled()
   const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
   let bad = 0
   for (let i = 0; i < once.length; i++) for (let j = i + 1; j < once.length; j++) if (overlap(once[i], once[j]) > 4) bad++
   c.ok(bad === 0, `一键排版之后有 ${bad} 对图互相重叠`)
-  await quick.click()
-  await sleep(4000)
-  const twice = await boxes()
-  const drift = once.length === twice.length ? Math.max(0, ...once.map((a, i) => Math.max(Math.abs(a.x - twice[i].x), Math.abs(a.y - twice[i].y), Math.abs(a.w - twice[i].w), Math.abs(a.h - twice[i].h)))) : Infinity
-  c.ok(drift <= 1, `再点一次「一键排版」，图又动了 ${drift === Infinity ? '（对象个数变了）' : drift.toFixed(1) + ' px'}：没有收敛`)
+  await layoutOnce()
+  const twice = await settled()
+  // 比的是图之间的相对位置与大小：第二次排版后视口会按新的外框重新取景（缩放 / 平移略有不同），屏幕坐标直接相减量的是取景不是排版。
+  // 以第一张图为原点、它的宽度为尺度换算到第一次的坐标系，再按第一次的像素报差
+  const norm = (bs) => bs.map((b) => ({ x: (b.x - bs[0].x) / bs[0].w, y: (b.y - bs[0].y) / bs[0].w, w: b.w / bs[0].w, h: b.h / bs[0].w }))
+  const n1 = norm(once), n2 = once.length === twice.length ? norm(twice) : []
+  const drift = n2.length ? Math.max(0, ...n1.map((a, i) => Math.max(Math.abs(a.x - n2[i].x), Math.abs(a.y - n2[i].y), Math.abs(a.w - n2[i].w), Math.abs(a.h - n2[i].h)))) * once[0].w : Infinity
+  const zoomRatio = once.length && twice.length ? twice[0].w / once[0].w : 1
+  const moved = n2.length
+    ? n1.map((a, i) => ({ i, d: ['x', 'y', 'w', 'h'].map((k) => `${k}${((n2[i][k] - a[k]) * once[0].w).toFixed(1)}`).join(' ') })).filter((m) => /[1-9]/.test(m.d.replace(/[xywh]-?0\.0/g, '')))
+    : []
+  c.ok(drift <= 1, `再点一次「一键排版」，图又动了 ${drift === Infinity ? '（对象个数变了）' : drift.toFixed(1) + ' px（已扣除取景缩放 ×' + zoomRatio.toFixed(3) + '；' + moved.map((m) => `第 ${m.i + 1} 张 ${m.d}`).join('，') + '）'}：没有收敛`)
   return c.verdict(`4 张柱状图排版后无重叠，再排一次不再移动（${once.length} 个对象）`)
 }
 
@@ -553,8 +596,8 @@ async function renderFailure(page) {
   }
 
   // ---- 二、很长的脚本报错（约 110 字）：整句看得全，给出路；不点「让 AI 修复」
-  await page.keyboard.press('Escape').catch(() => {})
-  await sleep(500)
+  // 不按 Esc：沿用 ① 的前提（图仍在图内编辑）。Esc 会退出图内编辑，之后改脚本只挂「脚本已更新」角标、等进入编辑才重建——
+  // 那是产品有意的规矩（useEngineSync.renderTargets），不是这一步要量的东西；① 结束时已核过没有弹窗停着
   retitle(`raise ValueError(${JSON.stringify(W7_LONG_ERROR)})`)
   let shownB = false
   for (let i = 0; i < 90 && !shownB; i++) { shownB = (await reasonProbe(page, W7_LONG_HEAD)).length > 0; if (!shownB) await sleep(1500) }
