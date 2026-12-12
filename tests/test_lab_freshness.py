@@ -93,6 +93,57 @@ def _code(path: Path) -> str:
     )
 
 
+def _fake_api(monkeypatch, commits, statuses):
+    """commits: 新到旧的 (sha, 提交时间)；statuses: sha -> status 列表。按 since / page 回放 GitHub 的分页。"""
+    from urllib.parse import parse_qs, urlparse
+
+    calls = []
+
+    def get(url, token):
+        calls.append(url)
+        u = urlparse(url)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.endswith("/statuses"):
+            return statuses.get(u.path.split("/")[-2], [])
+        rows = commits
+        if "since" in q:
+            rows = [c for c in rows if c[1] >= checker._parse(q["since"])]
+        size, page = int(q.get("per_page", 30)), int(q.get("page", 1))
+        return [{"sha": sha} for sha, _ in rows[(page - 1) * size : page * size]]
+
+    monkeypatch.setattr(checker, "_get", get)
+    return calls
+
+
+def test_a_success_behind_many_newer_commits_inside_the_window_is_found(monkeypatch):
+    """Codex #2824：72 小时内 99 个合入、成功落在第 31 个（16 小时前）上——不能假报 NO_SUCCESS。"""
+    now = _dt.datetime(2026, 12, 12, 12, tzinfo=_dt.timezone.utc)
+    commits = [(f"c{i:03d}", now - _dt.timedelta(minutes=40 * i)) for i in range(150)]
+    ok = {"context": checker.CONTEXT, "state": "success", "created_at": "2026-12-11T20:00:00Z"}
+    _fake_api(monkeypatch, commits, {"c030": [ok]})
+    statuses, seen = checker.fetch_statuses(None, now)
+    assert checker.evaluate(statuses, seen, now)[0] == checker.OK
+    assert seen == 31
+
+
+def test_window_paginates_and_stops_at_the_window_edge(monkeypatch):
+    now = _dt.datetime(2026, 12, 12, 12, tzinfo=_dt.timezone.utc)
+    commits = [(f"c{i:03d}", now - _dt.timedelta(minutes=20 * i)) for i in range(400)]
+    _fake_api(monkeypatch, commits, {})
+    shas = checker.list_window_shas(None, now, 72)
+    assert len(shas) == 72 * 3 + 1  # 每 20 分钟一个，含边界那个
+    assert shas[0] == "c000"
+
+
+def test_no_commits_in_the_window_still_checks_the_main_head(monkeypatch):
+    now = _dt.datetime(2026, 12, 12, 12, tzinfo=_dt.timezone.utc)
+    commits = [("old", now - _dt.timedelta(days=5))]
+    ok = {"context": checker.CONTEXT, "state": "success", "created_at": "2026-12-12T09:00:00Z"}
+    _fake_api(monkeypatch, commits, {"old": [ok]})
+    statuses, seen = checker.fetch_statuses(None, now)
+    assert seen == 1 and checker.evaluate(statuses, seen, now)[0] == checker.OK
+
+
 def test_context_name_matches_what_ci_infra_reports():
     """ci-infra 回写 `lab/<mode>`；lab-ci.yml 派发 `mode=main`——两侧同源。"""
     assert checker.CONTEXT == "lab/main"

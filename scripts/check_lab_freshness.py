@@ -37,9 +37,11 @@ CONTEXT = "lab/main"
 #: issue #287 / 用户 12-12 批准：72 小时。定时派发每 6 小时一次，这个窗口容得下
 #: 一次整槽被 GitHub 丢弃加一次 lab 排队，仍远短于「连红一周无人知晓」。
 MAX_AGE_HOURS = 72
-#: 往回看多少个 main 提交。定时派发验的是当时的 main 头，结论落在那个 SHA 上；
-#: 30 个提交远多于 72 小时内的合入量，又只需要最多 31 次 API 调用。
-COMMITS_LOOKBACK = 30
+#: 往回看的范围按**时间**而不是固定个数：窗口内的 main 提交全部要看（Codex #2824：72 小时
+#: 曾有 99 个合入，固定 30 个会把 16 小时前的一次成功挤出视野，假报 NO_SUCCESS）。
+#: 每页 100 个，最多翻这么多页——只是防失控的上限，正常 1 页就够。
+COMMIT_PAGE_SIZE = 100
+MAX_COMMIT_PAGES = 10
 
 OK = "OK"
 STALE = "STALE"
@@ -121,20 +123,43 @@ def _get(url: str, token: str | None) -> object:
         raise SystemExit(2) from None
 
 
+def list_window_shas(token: str | None, now: _dt.datetime, max_age_hours: float) -> list[str]:
+    """main 上提交时间落在窗口内的全部提交（新到旧，分页取全）；窗口内一个提交都没有时取 main 头。
+
+    main 头总要看：一段时间没有合入时，定时派发仍验同一个头，成功就落在那个（较旧的）提交上。
+    """
+    since = (now - _dt.timedelta(hours=max_age_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    shas: list[str] = []
+    for page in range(1, MAX_COMMIT_PAGES + 1):
+        rows = _get(
+            f"https://api.github.com/repos/{REPO}/commits?sha=main&since={since}"
+            f"&per_page={COMMIT_PAGE_SIZE}&page={page}",
+            token,
+        )
+        rows = rows if isinstance(rows, list) else []
+        shas += [c["sha"] for c in rows if isinstance(c, dict) and c.get("sha")]
+        if len(rows) < COMMIT_PAGE_SIZE:
+            break
+    if not shas:
+        head = _get(f"https://api.github.com/repos/{REPO}/commits?sha=main&per_page=1", token)
+        shas = (
+            [c["sha"] for c in head if isinstance(c, dict) and c.get("sha")]
+            if isinstance(head, list)
+            else []
+        )
+    return shas
+
+
 def fetch_statuses(
     token: str | None,
     now: _dt.datetime,
     max_age_hours: float = MAX_AGE_HOURS,
-    lookback: int = COMMITS_LOOKBACK,
 ) -> tuple[list[dict], int]:
     """从新到旧逐个提交取 status，**碰到窗口内的一次 lab/main 成功就停**。
 
     正常情况下（刚有一次成功落在 main 头上）这是 2 次调用。
     """
-    commits = _get(
-        f"https://api.github.com/repos/{REPO}/commits?sha=main&per_page={lookback}", token
-    )
-    shas = [c["sha"] for c in commits if isinstance(c, dict) and c.get("sha")]
+    shas = list_window_shas(token, now, max_age_hours)
     out: list[dict] = []
     seen = 0
     for sha in shas:
