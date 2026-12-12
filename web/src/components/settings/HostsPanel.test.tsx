@@ -195,6 +195,24 @@ describe('HostsPanel', () => {
     )
   })
 
+  it('disconnect all is offered when the only entries left are broken ones', async () => {
+    runMock.mockResolvedValue(
+      stateList([{ id: 'zcode', label: 'ZCode', installed: true, connected: false, state: 'needs_repair' }]),
+    )
+    await mount()
+    expect(document.querySelector('[data-hosts-disconnect-all]')).not.toBeNull()
+  })
+
+  it('a failed disconnect all keeps its notice after the list refreshes', async () => {
+    runMock.mockResolvedValue(LIST())
+    await mount()
+    await act(async () => (document.querySelector('[data-hosts-disconnect-all]') as HTMLButtonElement).click())
+    runMock.mockRejectedValueOnce(new Error('spawn'))
+    await act(async () => (document.querySelector('[data-host-confirm="disconnect-all"]') as HTMLButtonElement).click())
+    expect(runMock.mock.calls.filter((c) => c[0] === 'list').length).toBeGreaterThanOrEqual(2)
+    expect(document.querySelector('[data-hosts-disconnect-all-error]')).not.toBeNull()
+  })
+
   it('no disconnect-all when the only connection comes from a plugin', async () => {
     runMock.mockResolvedValue(
       stateList([{ id: 'workbuddy', label: 'WorkBuddy', installed: true, connected: true, via_plugin: true }]),

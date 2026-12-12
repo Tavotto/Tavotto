@@ -45,6 +45,8 @@ export function HostsPanel() {
   const desktop = isDesktop()
   const [list, setList] = useState<HostList | null>(null)
   const [listError, setListError] = useState<string | null>(null)
+  /** 「全部断开」本身出的错：和读列表的错分开存，随后那次刷新不许把它清掉 */
+  const [allError, setAllError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<HostResult | null>(null)
   const [shellCode, setShellCode] = useState<{ host: string; code: string } | null>(null)
@@ -139,12 +141,13 @@ export function HostsPanel() {
     setResult(null)
     setShellCode(null)
     setNotDisconnected([])
+    setAllError(null)
     try {
       const failed = parseDisconnectAll(await runHostIntegration('disconnect_all'))
       setNotDisconnected(failed)
       setAnnounce(failed.length ? tx('announce.failed') : tx('announce.ok'))
     } catch (e) {
-      setListError(e instanceof HostShellError ? e.code : 'spawn_failed')
+      setAllError(e instanceof HostShellError ? e.code : 'spawn_failed')
       setAnnounce(tx('announce.failed'))
     } finally {
       setBusy(null)
@@ -163,7 +166,8 @@ export function HostsPanel() {
     h.viaPlugin ? tx('viaPlugin', { product: PRODUCT_NAME }) : h.update ? tx('updateAvailable') : tx('connected')
 
   const missing = list?.hosts.filter((h) => !h.installed) ?? []
-  const canDisconnect = list?.hosts.some((h) => h.connected && !h.viaPlugin) ?? false
+  // 失效的那些也算：删应用前最该清的就是它们，`disconnect_all` 也会撤掉指向不存在程序的条目
+  const canDisconnect = list?.hosts.some((h) => (h.connected && !h.viaPlugin) || h.state === 'needs_repair') ?? false
 
   return (
     <FormSection
@@ -186,6 +190,11 @@ export function HostsPanel() {
       </p>
       <FieldGroup data-hosts-section>
         {listError && <GroupNotice tone="danger">{hostErrorText(listError)}</GroupNotice>}
+        {allError && (
+          <GroupNotice tone="danger" data-hosts-disconnect-all-error>
+            {hostErrorText(allError)}
+          </GroupNotice>
+        )}
         {notDisconnected.length > 0 && (
           <GroupNotice tone="danger" data-hosts-not-disconnected>
             {tx('disconnectAllFailed', { hosts: listJoin(notDisconnected.map(label)) })}
