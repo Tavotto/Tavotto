@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -161,8 +162,16 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
     assert original.read_bytes() == source
 
 
-@pytest.mark.parametrize("cairo", [False, True], ids=["base-pdf", "cairo"])
-def test_owned_r_source_export_checks_the_captured_scene(tmp_path, monkeypatch, cairo):
+@pytest.mark.parametrize(
+    ("cairo", "readable"),
+    [
+        pytest.param(False, True, id="base-pdf"),
+        pytest.param(True, True, id="cairo"),
+        # Only Windows replays run from a shared copy that R may be unable to read.
+        *([pytest.param(False, False, id="private-copy")] if sys.platform == "win32" else []),
+    ],
+)
+def test_owned_r_source_export_checks_the_captured_scene(tmp_path, monkeypatch, cairo, readable):
     from tavotto import app as service, security
 
     rscript = _rscript_with_capture_packages()
@@ -193,6 +202,26 @@ def test_owned_r_source_export_checks_the_captured_scene(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(service, "_verified_r_source", diagnose_verification)
 
+    # Windows user folders often have spaces or Chinese names.
+    monkeypatch.setenv("TAVOTTO_R_RUNTIME_CACHE_DIR", str(tmp_path / "共享 副本"))
+    monkeypatch.setattr(nativeggplot_source, "_SHARED_RUNTIME_FAILED", threading.Event())
+    if not readable:
+        monkeypatch.setattr(winappcontainer, "grant_runtime", lambda _folder: None)
+    attempts = []
+    run_once = nativeggplot_source._replay
+
+    def record(*args, share, **kwargs):
+        outcome = "replayed"
+        try:
+            return run_once(*args, share=share, **kwargs)
+        except Exception as exc:
+            outcome = type(exc).__name__
+            raise
+        finally:
+            attempts.append((share, outcome))
+
+    monkeypatch.setattr(nativeggplot_source, "_replay", record)
+
     root = tmp_path / "研究 项目"
     graphs = root / "figure scripts"
     graphs.mkdir(parents=True)
@@ -209,6 +238,16 @@ if (nzchar(Sys.getenv("TAVOTTO_R_REPLAY_ROOT"))) {
   stopifnot(file.exists(inside), endsWith(inside, "/project/numbers.csv"))
   missing <- try(normalizePath("absent.csv", mustWork = TRUE), silent = TRUE)
   stopifnot(inherits(missing, "try-error"))
+}
+if (nzchar(Sys.getenv("TAVOTTO_R_RUNTIME_ROOT"))) {
+  description <- system.file("DESCRIPTION", package = "ggplot2")
+  for (target in c(file.path(R.home("etc"), "Rprofile.site"), description)) {
+    attempted <- try(suppressWarnings(cat("bad", file = target, append = TRUE)), silent = TRUE)
+    if (!inherits(attempted, "try-error")) stop("The shared R runtime could be changed.")
+  }
+  stopifnot(nzchar(description), !suppressWarnings(file.remove(description)),
+            !suppressWarnings(dir.create(file.path(R.home("library"), "added"))),
+            dir.create(file.path(.libPaths()[[1L]], "added")))
 }
 port <- Sys.getenv("TAVOTTO_R_REPLAY_PROBE_PORT")
 if (nzchar(port)) {
@@ -325,10 +364,21 @@ ggplot2::ggsave("submitted.pdf", p, width = 4, height = 3)
             assert source.read_bytes() == original and submitted.read_bytes() == original_pdf
         assert offer == {"how": "redraw", "suffix": "_edited.R"}
         problems.clear()
+        attempts.clear()  # the refused export above never reached R
         exported = client.post("/api/export", json=request)
         assert exported.status_code == 200, (exported.get_json(), "".join(problems))
         (output,) = exported.json["outputs"]
         assert output["name"] == "Signal_edited.R"
+        if sys.platform == "win32":
+            # The source above also tries to change the shared R, so a successful
+            # shared replay proves that it could not.
+            if readable:
+                assert (True, "replayed") in attempts, attempts
+                assert all(share for share, _ in attempts), attempts
+            else:
+                assert attempts[0] == (True, "_SharedRuntimeFailed"), attempts
+                assert (False, "replayed") in attempts, attempts
+                assert not any(share for share, _ in attempts[1:]), attempts
         assert output["script_report"] == {"written": written, "skipped": remaining}
         edited = Path(exported.json["export_dir"]) / output["name"]
         assert b'colour = "#572B82"' in edited.read_bytes()
@@ -7208,6 +7258,10 @@ def _write_native_figure_style(app, script, route, asset, hot, patches, *, retai
     )
     assert status == 200 and committed["ok"], committed
     assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == list(retained)
+    if sys.platform == "win32":
+        # Falling back to a full copy keeps the edit working, so only the log can show it here.
+        log = app.log_path.read_text(encoding="utf-8")
+        assert "R 副本：复用" in log and "整份复制" not in log, log[-4000:]
     return committed
 
 
