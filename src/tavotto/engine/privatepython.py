@@ -914,6 +914,29 @@ def _check_abort(job: _Inflight) -> None:
 
 # --------------------------------------------------------------- 供应：一次完整的状态机
 def _provision_once(source: PythonSource, job: _Inflight) -> str:
+    """`_provision_attempt` 加一条收敛：这次失败了、但同一时间另一个进程已把**完整的一份**放到最终目录，
+    就用那一份，而不是把失败报给用户（#2800）。
+
+    最终目录只会由校验过、真起过一次的 staging 原子改名而来（见 `_provision_attempt`），所以「失败之后
+    最终目录在」意味着别的进程替我们完成了同一件事；本进程这次失败的原因（与那个进程争用同一份归档 /
+    目录时的偶发错误）对用户没有意义。取消不在此列：用户放弃了，就按放弃退出。
+    """
+    try:
+        return _provision_attempt(source, job)
+    except ProvisionError as exc:
+        if exc.code == ERROR_CANCELLED:
+            raise
+        settled = python_of(source)
+        if not settled:
+            raise
+        LOG.warning(
+            "私有 Python 本次供应失败（%s），但另一个进程已把同一份就位，改用那一份",
+            logsafe.known(exc.code, ERROR_CODES),
+        )
+        return settled
+
+
+def _provision_attempt(source: PythonSource, job: _Inflight) -> str:
     """下载 / 校验 → 解到 staging → 成员校验 → 真起一次 → `os.replace` 到最终目录 → 记账。
 
     任一步失败：`.part` 与 staging 删掉、最终目录不存在、账不动。最终目录已在（别的进程刚好
@@ -1408,7 +1431,9 @@ def _reap_orphans(runtimes: Path) -> None:
         try:
             stale = now - entry.stat().st_mtime > STALE_STAGING_S
         except OSError:
-            stale = True
+            # 量不到时间就不动它：Windows 上量不了 pid（alive 为 None），这时把「stat 失败」当过期，
+            # 会删掉另一个进程正在解包的 staging（#2800）。孤儿留到下次能量到时再清
+            stale = False
         if alive is False or (alive is None and stale):
             shutil.rmtree(entry, ignore_errors=True)
     try:
