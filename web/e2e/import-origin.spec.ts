@@ -6,6 +6,13 @@ import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
 import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
 
+// 界面词取自语言包，不在用例里写死（S11 改过措辞）
+const ORIGIN_UNKNOWN_ONE = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { line: { originUnknown_other: string } } }
+).prep.line.originUnknown_other.replace('{{count}}', '1')
+
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
  *
@@ -354,7 +361,7 @@ test(
       await startToWorkdir(page, a)
       await expect(card(page)).toHaveAttribute('data-prep-state', 'origin_unknown', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'undetermined')
-      await expect(card(page).locator('[data-prep-line]')).toHaveText('有 1 个库的来源还没法确定')
+      await expect(card(page).locator('[data-prep-line]')).toHaveText(ORIGIN_UNKNOWN_ONE)
       // 一句话 + 一个主按钮；主按钮是后端报告里的「运行」改口的「仍然运行」，不是安装
       await expect(primary(page)).toHaveCount(1)
       await expect(primary(page)).toHaveText('仍然运行')
