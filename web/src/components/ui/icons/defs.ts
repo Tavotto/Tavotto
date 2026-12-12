@@ -479,6 +479,8 @@ export type IconName = keyof typeof ICON_DEFS
  */
 const SMALL_RING = circ(12, 12, 9)
 export const SMALL_DEFS: Partial<Record<IconName, IconDef>> = {
+  // 角标「停止」（构建中的图，S5）：12px 下画实心方块——描边方框在 12px 读不出「停止」；6→18 落在整像素 3→9
+  Square: { f: [{ d: 'M6 6H18V18H6Z', w: 0 }] },
   ChevronRight: { s: ['M9 5L16 12L9 19'] },
   ChevronDown: { s: ['M5 9L12 16L19 9'] },
   X: { s: ['M6 6L18 18', 'M18 6L6 18'] },
