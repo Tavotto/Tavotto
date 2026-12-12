@@ -160,18 +160,17 @@ test('流程 C2：图例放到子图外面（外侧锚点），检查随即报�
   const problems = page.getByRole('complementary', { name: /问题|Problems/ })
   await expect(problems).toBeVisible()
   // **只认图例那一行**：清单是全文档的，别的元素（这台机器的 matplotlib 排出来的
-  // x 轴标题就差 1.87 mm 出界）也可能在同一组里，按组名判会把它们的问题算成图例的。
-  // 行的锚点是 `data-issue-row` + `data-issue-rule`；主语那个 span 恰好只写「图例」。
+  // x 轴标题就差 1.87 mm 出界）也可能在同一行里，按规则判会把它们的问题算成图例的。
+  // 行的锚点是 `data-issue-row` + `data-issue-rule`；主语（「图例」）写在行的第二行文字里；「图例项」是它的子对象，行首的字不同，别算进去。
   const legendOutside = problems
     .locator('[data-issue-row][data-issue-rule="element-outside-figure"]')
-    .filter({ has: page.locator('span', { hasText: /^图例$/ }) })
-  // 问题面板先是卡片层（2026-09-28）：多子图的图要先点开装着这条规则的卡片；
-  // 单子图的图没有卡片层，行直接就在
-  const card = problems
-    .locator('li[data-problem-card][data-problem-card-rules~="element-outside-figure"] > button')
-    .first()
-  await expect(legendOutside.or(card).first()).toBeVisible({ timeout: 30_000 })
-  if (await card.isVisible()) await card.click()
+    .filter({ hasText: /^图例(?!项)/ })
+  // 同一张图上不止一个对象出界时是一行「N 个对象」的条目行，要先点开；只有一个对象时行本身就在
+  const collapsed = problems.locator(
+    'li[data-problem-card][data-problem-card-rules~="element-outside-figure"] > button[aria-expanded="false"]',
+  )
+  await expect(legendOutside.or(collapsed).first()).toBeVisible({ timeout: 30_000 })
+  if (await collapsed.count()) await collapsed.first().click()
   await expect(legendOutside).toHaveCount(1, { timeout: 30_000 })
 
   // 点回九宫格 = 回到子图内侧：那句提示与图例超出图幅的问题一起消失

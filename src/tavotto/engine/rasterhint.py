@@ -34,7 +34,8 @@
   这两个库在动态 import 下仍可提示（ADR 0139 修订 2026-10-21）。
 * **手写 SVG（ADR 0143 修订 2026-11-01）**：不 import 任何画图库、源码里有 SVG 标记（字符串字面量含 `<svg`）且有往
   `.svg`（或运行时才定的路径）写文本的调用（内置 `open` / `io.open` / `codecs.open` 的写模式、`.write_text` / `.write_bytes`）
-  → `library: "svg"`，`path: null`、`in_project: false`。没有文件证据也说：safe 档项目模式下这次写入本来就被守卫拦了，
+  → `library: "svg"`，`path: null`、`in_project: false`。把照片 `Image.save` 进 `io.BytesIO` 再 base64 嵌进 SVG 的脚本同样算：
+  存进能证明是内存缓冲的那几处不算「别的库在存图」（反馈包 TVD-E0EH；字节之后写成图片文件的，文件证据先认、给 Pillow 提示）。没有文件证据也说：safe 档项目模式下这次写入本来就被守卫拦了，
   磁盘上不会有文件；AST 两条同时成立 + 运行事实「没捕获到 Figure」才说。有 matplotlib 家族、有别的库在存图、动态 import、
   看不全一律沉默。
 * **只复制现成图片（反馈包 TVD-537W）**：不画图、只把现成的 PDF / PNG 复制成成品的交付脚本——没有 matplotlib 家族、没有任何
@@ -164,6 +165,9 @@ class _FileScan(ast.NodeVisitor):
         #: 每处「保存位图」调用的 (库, 路径实参)：路径是字面量字符串原文；不是纯字符串字面量为 None。
         #: 库与路径成对记，后面挑「新写出的文件」时不能把 A 库的路径安到 B 库头上
         self.saves: list[tuple[str, str | None]] = []
+        #: `saves` 里有几处的目标能证明是内存缓冲（`io.BytesIO`）：它们照旧是存图证据（字节之后可能再写成文件，
+        #: 文件证据②照样认），只是不能单凭它们说「别的库在存图」挡掉手写 SVG 提示（反馈包 TVD-E0EH）
+        self.memory_saves = 0
         self._save_calls: list[ast.Call] = []
         #: Pillow 画图证据（`finish` 后有效）：强 = 对 `ImageDraw.Draw` 对象调了绘制方法（或 Draw + ImageFont 画字）；
         #: 弱 = `Image.new(...)` 的结果（赋给的名字 / 链式）本身被 `.save` / `.show`（不是 Image.open 的图片处理）
@@ -385,6 +389,7 @@ class _FileScan(ast.NodeVisitor):
                 pos = _FUNC_FILE_POS.get(full, 0)
                 if _path_arg_is_image(call, _exts_of(_SAVE_FUNCS[full]), pos):
                     self.saves.append((_SAVE_FUNCS[full], _literal_path(call, pos)))
+                    self.memory_saves += self._into_memory(call, pos)
                 continue
             if not isinstance(func, ast.Attribute) or func.attr not in _SAVE_METHODS:
                 continue
@@ -395,6 +400,18 @@ class _FileScan(ast.NodeVisitor):
                 and _path_arg_is_image(call, _exts_of(lib))
             ):
                 self.saves.append((lib, _literal_path(call)))
+                self.memory_saves += self._into_memory(call)
+
+    def _into_memory(self, call: ast.Call, pos: int | None = 0) -> bool:
+        """保存目标能证明是内存缓冲（`io.BytesIO()` 直接调用，或同作用域、在前、最近一次绑定成它的名字 / with-as）。
+        `im.save(buf, format="JPEG")` 再 base64 嵌进手写 SVG 的脚本没写出图片文件，这一处不该挡掉 SVG 提示（反馈包 TVD-E0EH）；
+        但它仍记进 `saves`：缓冲的字节之后可能被写成 `out.png`，文件证据要照样认。形参、来历不明的变量不算内存缓冲。"""
+        node = _path_arg(call, pos)
+        if node is None:
+            return False
+        if isinstance(node, ast.Call):
+            return self._resolve(node.func) in _MEMORY_BUFFERS
+        return self._bound_to(node, call, _MEMORY_BUFFERS)
 
     def _receiver_is_foreign_module(self, value: ast.expr, own_tops: frozenset[str]) -> bool:
         """`np.save` / `torch.save` / `joblib.dump` 之类：接收者是 import 进来的、不属于该库（`own_tops`）的名字。"""
@@ -405,6 +422,9 @@ class _FileScan(ast.NodeVisitor):
             return _top(self.bound[cur.id]) not in own_tops
         return False
 
+
+#: 内存缓冲：存进它不落盘（`io.BytesIO` 是 Pillow / imageio / plotly 写字节的常见目标）
+_MEMORY_BUFFERS = frozenset({"io.BytesIO", "io.StringIO"})
 
 #: 函数形式里「输出文件」不是第一个位置参数的：`plotly.io.write_image(fig, file, ...)` 的 `file` 是第二个；
 #: `to_image` 不在表里：它返回字节、不写文件，登记它会让任何新图被安到 plotly 头上（Codex #1271）。表外一律第一个。
@@ -629,6 +649,7 @@ def detect(
         return None  # 反面判据（有没有 matplotlib）看不全：不说
     saves: list[tuple[str, str | None]] = []
     mpl_any = draw_strong = draw_weak = svg_markup = svg_write = copies = False
+    memory_saves = 0
     for rel in scan.files:
         text, problem = discover.read_source(root_p / rel)  # PEP 263 / BOM；解不出就不说
         if problem is not None or text is None:
@@ -647,6 +668,7 @@ def detect(
         svg_write = svg_write or _writes_svg_text(fs)
         copies = copies or _copies_files(fs)
         saves += fs.saves
+        memory_saves += fs.memory_saves
     # 扫描只读 .py；编译扩展 / 命名空间包的内部看不见，已在 scan 里记入 problems 或不进 files，这里不再猜
     if mpl_any:
         # 旧版在这里一刀切不提示。现在「没捕获到 Figure」是运行事实（本函数只在 no_figure 结局后被问）：
@@ -671,7 +693,14 @@ def detect(
     if draw_strong or (draw_weak and not scan.dynamic and only_pillow_saves):
         return _pillow_drawn_hint()
     # 手写 SVG：别的库都没在存图（`saves` 为空）、看得全（无动态 import）、SVG 标记与写 .svg 两条同时成立
-    if svg_markup and svg_write and not saves and not scan.dynamic and not draw_weak:
+    # 存进内存缓冲（base64 嵌进 SVG）的那几处不算「别的库在存图」；它们若真写成了文件，上面的文件证据已经先认了
+    if (
+        svg_markup
+        and svg_write
+        and len(saves) == memory_saves
+        and not scan.dynamic
+        and not draw_weak
+    ):
         return _svg_hint()
     # 只复制现成图片的交付脚本（反馈包 TVD-537W）：不 import 任何画图库、没有任何存图 / 画图 / 写 SVG 的调用、看得全，
     # 有复制文件的调用，且本次运行后项目素材盘点里有新写出的图片——它本来就不画图，修不出 Figure

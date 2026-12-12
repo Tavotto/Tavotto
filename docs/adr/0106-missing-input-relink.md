@@ -225,7 +225,7 @@ ovito `import_file`、h5py / netCDF 的原生打开、`exists` / `glob` / `listd
 接入与弹窗走**同一套**：`inputremap.link`（`rule_for_choice` + `add_rule`，端点调的也是它）；只认能被改指救回来的读取（`open`）——`exists` / `glob` / C++ 读取器
 （§四）要改脚本，AI 永远不改脚本，直接说做不到；`requested` 只认报告里的 `missing_input` 载荷与脚本源码里找不到的常量；`chosen` 先过 AI 的读取范围（凭据位置拒绝）。
 快照覆盖项目设置的 `input_remap` 键，`rollback` 精确恢复（含「原来没有」）并换代；`try_run` 在副本里也装上同一份规则（脚本目录内的绝对路径规则换算到副本路径）。
-不变：不改脚本、不复制数据、不放宽写入边界、规则只在原路径打不开时才查。全文见 ADR 0149 §七修订与 `docs/rules/backend/ai-agent-bridge.md`「link_data_file」一节。
+不变：不改脚本、不复制数据、不放宽写入边界、规则只在原路径打不开时才查。全文见 ADR 0149 §七修订与 `docs/rules/backend/ai-fixtools-change.md`「link_data_file」一节。
 
 ## 修订（2026-11-09）：Python 的探路也查改指表；「先检查、再自己 raise」认成缺数据
 

@@ -275,6 +275,6 @@ describe('写进项目文件失败 →「重试保存」', () => {
     await new Promise((r) => setTimeout(r, 80))
     expect(layoutPosts).toBe(2)
     expect(ids(projectFiles.get('排版一'))).toEqual(['t1'])
-    expect(statusText()).toContain('已保存到项目')
+    expect(statusText()).toContain('已保存到项目文件夹')
   })
 })

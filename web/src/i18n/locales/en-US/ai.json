@@ -142,8 +142,8 @@
     "agent_output_truncated": "The model hit its reply limit before finishing.",
     "agent_max_turns": "This edit took too many steps and stopped.",
     "agent_tool_error_loop": "The AI kept failing and stopped.",
-    "agent_internal": "Something went wrong while the AI was running.",
-    "agent_exit_nonzero": "Something went wrong while the AI was running.",
+    "agent_internal": "The AI run encountered an error.",
+    "agent_exit_nonzero": "The AI run encountered an error.",
     "timeout": "This edit timed out and stopped."
   },
   "notice": {
@@ -201,6 +201,9 @@
     "ledgerUnreadable": "Checking the status of your previous request — give it a moment.",
     "noCli": "No figure assistant available.",
     "noPanelTitle": "Select an editable figure",
+    "canvasTitle": "Describe what to do with the whole canvas, or select one figure",
+    "canvasPlaceholder_one": "Describe how to arrange this {{count}} figure",
+    "canvasPlaceholder_other": "Describe how to arrange these {{count}} figures",
     "none": "—",
     "notReceivedBody": "You can send it again; it won’t run twice.",
     "notReceivedTitle": "This request didn’t go through",
@@ -311,19 +314,57 @@
     "timeout": "Timed out"
   },
   "tabLabel": "AI",
-  "dataFigure": {
-    "open": "Plot from data",
-    "title": "Plot from data",
-    "empty": "There are no CSV data files in this project",
-    "loadFailed": "Couldn’t load the data file list",
-    "truncated": "Too many files; only the first part is listed",
-    "fileLabel": "Data file",
-    "filePlaceholder": "Choose a CSV file",
-    "instructionLabel": "What to plot",
-    "instructionPlaceholder": "For example: plot y against x",
-    "generate": "Generate",
-    "cancel": "Cancel",
-    "unconfirmedHint": "The last result isn’t confirmed yet. Check it in the conversation first."
+  "dataChat": {
+    "cards": {
+      "made": "Created and opened on the canvas.",
+      "elsewhere": "This table needs to be prepared on the data page before it can be plotted.",
+      "problem": "The figure could not be created. See the data page for details.",
+      "now": "{{label}}: drawn as “{{value}}” for now",
+      "adjust": "Adjust on the data page"
+    },
+    "answerPlaceholder": "Answer the question above, or choose Done to go back to editing",
+    "reroute": {
+      "toEdit": "Meant to edit this figure?",
+      "toEditSelection": "Meant to edit the selection?",
+      "toData": "Meant a new figure from data?"
+    },
+    "end": "Done",
+    "emptyHint": "Or say below what you want to see in your data. Type @ to pick a data file.",
+    "mentionLabel": "Data files",
+    "mentionLoading": "Reading data files…",
+    "mentionEmpty": "No matching data files",
+    "title": "Figure from data",
+    "placeholder": "What do you want to see in your data? Type @ to pick a data file",
+    "inputLabel": "What do you want to see in your data",
+    "cancel": "Stop",
+    "running": "Looking at the data…",
+    "cancelled": "Stopped.",
+    "open": "Open in Data page",
+    "fileSheet": "{{path}} (sheet {{sheet}})",
+    "recommended": "Suggested: {{kind}} ({{count}} options)",
+    "role": {
+      "x": "x: {{column}}",
+      "y": "y: {{column}}",
+      "group": "grouped by {{column}}"
+    },
+    "privacy": "The AI sees file names, column names and column types only, not the values in your tables.",
+    "privacyHosted": "The AI sees file names, column names and column types only, not the values in your tables. These go to the model provider through the Tavotto Agent relay, which does not keep them.",
+    "privacyCli": "The AI sees file names, column names and column types only, not the values in your tables. These go to the model provider through your signed-in subscription. A GPT subscription can also read other files on this computer.",
+    "reason": {
+      "auth": "The AI connection is signed out. Reconnect it in Settings.",
+      "quota": "The AI quota is used up. Try again later or use another connection.",
+      "network": "Could not reach the AI. Check your network and try again.",
+      "budget": "This took too long and was stopped. Try saying it another way.",
+      "internal": "That did not work. Try again.",
+      "no_options": "No table could be drawn this way. Try other words, or name the file and columns."
+    },
+    "error": {
+      "data_chat_no_connection": "No AI is available. Connect one in Settings, or turn on AI analysis on the Data page.",
+      "data_chat_busy": "Too many requests at once. Try again in a moment.",
+      "data_chat_rounds_exhausted": "This chat is long. Start a new chat.",
+      "data_chat_input_invalid": "That is too long. Please shorten it.",
+      "other": "Could not send. Try again."
+    }
   },
   "trace": {
     "ui": {
@@ -624,6 +665,18 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "stacked_bar": {
+        "title": "Stacked bars",
+        "why": "Each bar represents a whole, with segments showing the share of each component."
+      },
+      "grouped_bar": {
+        "title": "Grouped bars",
+        "why": "The components of each whole are drawn side by side for direct comparison."
+      },
+      "scatter_identity": {
+        "title": "Scatter + y = x line",
+        "why": "Both columns measure the same quantity with equal axis scales; the farther a point is from the line, the greater the difference."
+      },
       "scatter_fit": {
         "title": "Scatter + fit line",
         "why": "Shows whether two quantities go together; the dashed line is a least-squares fit, descriptive only."
@@ -631,6 +684,10 @@
       "scatter": {
         "title": "Scatter",
         "why": "One point per observation, to see how two quantities relate."
+      },
+      "field_map": {
+        "title": "Field map",
+        "why": "Colors each position by its value to show how the quantity varies across the plane."
       },
       "hist": {
         "title": "Histogram",
@@ -711,6 +768,15 @@
       "mismatch": "The figure doesn’t match your data, so it wasn’t opened.",
       "unknown": "The figure is ready, but the data check couldn’t finish."
     },
+    "link": {
+      "emptyLinked": "No usable data files were found in this data folder yet.",
+      "invalid": "The connected data folder is currently unavailable. Please reconnect it.",
+      "reconnect": "Reconnect",
+      "change": "Change data folder",
+      "disconnect": "Disconnect data folder",
+      "pickTitle": "Select data folder",
+      "menu": "Data folder"
+    },
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
@@ -719,7 +785,8 @@
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
-      "empty": "No data files found in this folder.",
+      "empty": "There are no data files in this project yet. Connect a data folder to browse and plot them here.",
+      "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
       "unsureTitle": "Not sure about this one, skipped for now"
@@ -791,11 +858,19 @@
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
+      "color": "Color",
       "noX": "No X axis",
       "noGroup": "No grouping"
     },
     "connect": {
-      "pill": "Connect AI for smart analysis"
+      "pill": "Connect AI for smart analysis",
+      "useSub": "Analyze with {{name}}"
+    },
+    "ai": {
+      "thinking": "The AI is analyzing the data and will suggest a better chart shortly",
+      "scripting": "The AI is writing and running an analysis script; the chart will appear here when it finishes",
+      "applied": "Chart adjusted based on the AI’s analysis",
+      "confirmed": "The AI checked the data; this chart fits"
     },
     "suggest": {
       "apply": "Try suggested",
@@ -825,6 +900,7 @@
       "colJoin": ", ",
       "countJoin": " / ",
       "rowsBar": "drawn from {{drawn}} rows, one bar per row",
+      "rowsBars": "drawn from {{n}} rows, {{k}} bars per row",
       "errColumns": "error bars from the {{columns}} columns",
       "colQuote": "“{{column}}”",
       "rowsErr": "drawn from {{drawn}} rows, one point per row",
@@ -838,6 +914,24 @@
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
+      "replicates": "Sequentially numbered columns sharing a prefix are combined as replicates.",
+      "replicatesSplit": "Draw columns separately",
+      "replicatesMerge": "Combine replicates",
+      "xLog": "The x values increase geometrically and are shown on a log scale.",
+      "xToLinear": "Use linear scale",
+      "xToLog": "Use log scale",
+      "xBasis": {
+        "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
+        "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",
+        "grid_named": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval, as a time or a condition would.",
+        "design_block": "“{{column}}” is used as the horizontal axis because it increases within each subject and restarts for the next one.",
+        "design_levels": "“{{column}}” is used as the horizontal axis because it has only a few values, each repeated, like a condition.",
+        "date": "“{{column}}” is used as the horizontal axis because it is a date.",
+        "picked_user": "“{{column}}” is used as the horizontal axis, as selected.",
+        "picked_ai": "The horizontal axis was chosen from the AI's reading of the data; it can be changed under “X axis”."
+      },
+      "yDefault_one": "There is {{count}} numeric column; it is drawn.",
+      "yDefault_other": "There are {{count}} numeric columns; the first {{shown}} are drawn. The other columns can be added under “Y axis”.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
@@ -902,7 +996,9 @@
     "privacy": {
       "entry": "What is sent to AI",
       "read": "“Understand data” sends the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column to the AI you connected. When the header row is unclear, it also sends up to 8 raw lines near the header (at most 120 characters each), which may contain data values.",
-      "send": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected."
+      "send": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected.",
+      "sendHosted": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent through the Tavotto Agent relay to the model provider; the relay does not store them.",
+      "sendCli": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent through the subscription account you are signed in with to its model provider (OpenAI or Anthropic), which handles them under its own terms. When you use a GPT subscription, it may also read other files on this computer."
     },
     "prepare": {
       "placeholder": "Enter an analysis request (optional)",
@@ -939,6 +1035,7 @@
       "keptOld": "{{reason}}. The previous prepared table is still in use.",
       "keptOldPlain": "The previous prepared table is still in use.",
       "restart": "Start over",
+      "authNamed": "Couldn’t verify your {{name}} connection. Check the API key or sign in again in Settings",
       "reason": {
         "max_turns": "Still not completed after several attempts",
         "budget": "The attempts available for this preparation have been used up",
@@ -976,7 +1073,6 @@
     },
     "batch": {
       "pick": "Select",
-      "idle": "None selected",
       "selected": "{{count}} selected",
       "progress": "Plotting {{done}}/{{total}}",
       "partial": "{{done}} done, {{failed}} failed",
@@ -1006,7 +1102,9 @@
     "fallbackQuotaSub": "Your quota is used up. Switched to your {{name}} subscription."
   },
   "changePlan": {
+    "sourceDiffers": { "title": "Figure file differs from script output", "titleHint": "The saved figure file and what the script draws now are not the same picture", "file": "Figure file", "script": "Script output", "useScript": "Edit from script output", "useScriptShare": "Send script output", "useScriptTitle": "Continue from what the script produces now; this pair will not be flagged again", "recheck": "I’ve run the script — check again", "recheckTitle": "Run the script again to update the figure file, then compare" },
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },
+    "canvas": { "applyTodos_one": "Apply the {{count}} checked change", "applyTodos_other": "Apply the {{count}} checked changes", "overLimit_one": "{{count}} more figure was not handled; try again in smaller batches.", "overLimit_other": "{{count}} more figures were not handled; try again in smaller batches.", "arrangeStale": "The layout changed while this was being prepared. Send it again.", "outcome": { "choices": "Please choose one of the arrangements below; the figures will be arranged as selected once you confirm.", "edit": "This request was handled as a change to the figure content; the layout remains unchanged.", "notLicensed": "Arranging requires {{pro}}; only layout suggestions are provided this time.", "busy": "Another arrangement is currently in progress. Please try again shortly.", "failed": "The arrangement could not be completed. Please try again later.", "unchanged": "Arrangement complete; the position and size of each figure are unchanged." }, "layoutGrid": "The figures were arranged in a {{rows}} × {{cols}} grid.", "layoutMain": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells.", "layoutMainSide": { "left": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the left.", "top": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the top.", "right": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells on the right.", "bottom": "The figures were arranged in a {{rows}} × {{cols}} grid, with the main figure ({{label}}) spanning {{spanRows}} × {{spanCols}} cells at the bottom." } },
     "vector": {
       "kind": { "text": "Text", "arrow": "Arrow", "shape": "Shape", "path": "Path", "object": "Object" },
       "named": "{{kind}} “{{name}}”",
@@ -1110,10 +1208,12 @@
       "summaryAssistantOther": "Changed {{places}}; the rest couldn't be changed directly",
       "appliedAssistant": "Applied · changed {{places}}",
       "emptyAssistant": "This can't be done directly in the figure, so nothing changed",
+      "emptyVector": "No content could be generated for the canvas, and the canvas remains unchanged. Please add more detail and try again.",
       "handoff": "This one needs the script, so it's going to the Agent.",
       "runScriptRest": "edit the script for the rest ›",
       "restJoin": ", ",
       "canvasAnnotate": "Add it on the canvas",
+      "canvasUnavailable": "This needs to be added on the canvas, but the canvas has changed or another plan is still running, so it was not sent.",
       "runScript": "Edit the script for the rest",
       "runScriptAll": "Edit the script instead",
       "scriptFailed": "Couldn't hand this to the Agent; the figure is unchanged",
@@ -1226,7 +1326,7 @@
       "writeNote": "Add note",
       "firstHint": "Something not right? Add a note here",
       "lockTip": "Click elements on the new figure to leave notes, then redo it",
-      "lockLearn": "Learn about Premium ›",
+      "lockLearn": "Learn about {{pro}} ›",
       "annotateHint": "Click an element on the figure to leave a note",
       "notes": "Notes · {{count}}",
       "notePlaceholder": "What should change?",
@@ -1247,7 +1347,7 @@
       "noteResultScript_other": "Edited the script for {{count}} notes",
       "revisingNotes_one": "Working on this note",
       "revisingNotes_other": "Working on these {{count}} notes",
-      "reviseNotLicensed": "Premium is not unlocked, so nothing was redone",
+      "reviseNotLicensed": "{{pro}} is not unlocked, so nothing was redone",
       "reviseUndoBlocked": "The figure changed after applying, so it can't be rolled back for you. Undo on the card first, then annotate",
       "groupMetaNote_one": "From your note · {{count}} change",
       "groupMetaNote_other": "From your note · {{count}} changes",
@@ -1288,6 +1388,7 @@
       "log_limit_declined": "Log axis limit left as it was; this one wasn't changed",
       "vector": {
         "bad_op": "This one wasn’t written correctly, so nothing changed",
+        "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object, so nothing changed",
         "not_vector": "That isn’t an object that can be edited here, so nothing changed",
         "bad_field": "This kind of object doesn’t have that setting, so nothing changed",
@@ -1305,8 +1406,8 @@
         "anchor_unresolvable": "Couldn’t work out where this mark goes, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
-        "pro_required": "Glyphs and pathway diagrams require Premium and were not drawn. Frames, arrows and text marks are unaffected.",
-        "pro_unavailable": "The Premium glyph component is not installed or is out of date, so nothing was drawn. Frames, arrows and text marks still work.",
+        "pro_required": "Glyphs and pathway diagrams require {{pro}} and were not drawn. Frames, arrows and text marks are unaffected.",
+        "pro_unavailable": "The {{pro}} glyph component is not installed or is out of date, so nothing was drawn. Frames, arrows and text marks still work.",
         "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
         "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged"

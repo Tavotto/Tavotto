@@ -700,7 +700,7 @@ describe('只有明确的入口才认领', () => {
     expect(mockAct).not.toHaveBeenCalled()
   })
 
-  describe('只在卡片会说「可以运行了」时代认领：有要用户先看 / 先答的事就停在各自的卡上', () => {
+  describe('只在卡片会说「可以运行」时代认领：有要用户先看 / 先答的事就停在各自的卡上', () => {
     const arm = action('run_when_ready')
     const cases: [string, Partial<PreparationReport>][] = [
       [

@@ -234,6 +234,7 @@ const DATA_EXTENSIONS: Readonly<Record<string, string>> = {
   '.css': '样式表',
   '.webp': '图片',
   '.png': '图片（联系入口的二维码，打包进前端、不从网络加载）',
+  '.svg': '图片（一键排版预览动画的示例图，matplotlib 预渲染的静态资源，由 scripts/gen_quick_layout_preview_assets.py 生成，只当 <img> 加载）',
   '.py': 'playground 的示例脚本：在 Pyodide 里跑的 Python，不是 JS 模块',
   '.wasm': '路径查找器内核（vecops/ 编出来的 WASM，ADR 0185 M2）：按 URL 加载后实例化，不是 JS 模块，拿不到这里的换算函数',
 }

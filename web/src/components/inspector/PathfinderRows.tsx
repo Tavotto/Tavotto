@@ -59,6 +59,8 @@ function CommandButton({ c }: { c: PathfinderCommand }) {
       shortcut={c.key ? keyOf(c.key) : undefined}
       side="left"
       disabled={!!reason}
+      // 同一句原因再挂一份原生 title：置灰的钮收不到指针事件，气泡浮不出来（WKWebView 尤其），title 置灰时照样会出
+      disabledReason={reason ? formatMessage(reason) : undefined}
       onClick={c.run}
     >
       <Icon size={ICON_SIZE.md} />

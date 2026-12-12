@@ -216,6 +216,7 @@ order: 210
   画进 PDF、PNG 由注好的 PDF 重栅格化（两载体同源）；只有 PNG 的素材回
   `annotations_need_pdf`。写回成功后画布原件移除（可撤销）。面板带旋转/
   翻转不支持（UI 给原因）。
+- **首次打开的欢迎状态与批量生成（体验报告 v3.1 第 1 条，ADR 0124 修订 §八）**：空画布中央（`canvas/EmptyPickCards.tsx`）列出**这个文件夹的全部图**，清单只有一份——`lib/welcomeItems.ts`（已有的图 `visibleFigureCards` ∪ 扫描里 `role==='plot'` 且素材清单里没有它的图的脚本；**不用 `registered` 判待生成**，后端会按静态推断把没跑过的脚本也登记上）；标题计数、摆出的项数、「以及另外 N 张」、右下角「准备」卡「欢迎状态可见时不自动弹出（仍记已弹过）」都从它出（`hooks/useWelcome.ts` 的 `useWelcomeState`，素材清单已回来且恢复已落定才下结论），**计数与列出的项数恒等**。主按钮：≥ 2 项「全部添加到画布」（`store/welcomeActions.ts`：已有的图经 `addFigureToLayout` 依次加入并 `squashTop` 成一条历史；待生成的交 `store/batchPrepareStore.ts`），1 项「打开」（`openFastEdit` / 现有「打开并运行」，不先放进画布）。批量队列：并发 2、逐个 `open(…, { run: true, batch: true, show: false, placeIn })`（`batch` = 不抢聚焦、不走自动进入编辑）、需要回答的归「需要处理」不弹卡、409 名额满放回队列、落地只调 `addRuntimePanelToCanvas`（**不调 `openFastEdit`**、不新建 / 不切换画布；用户在别的画布上就等回到那张画布再落，目标画布没了就放弃）、`clear()` 随换项目换代。**归属**：出错 / 需要处理的脚本批结束后仍归本批（脚本 → 发起画布 + 原格，内存里，刷新页面即失效）：之后从**任何入口**（出错卡重跑、查看打开的卡、脚本列表 ▷、素材卡、AI 修复后重跑）跑成功，图回到原画布的原格（`projectPreparationStore.setPrepOwnerCheck` 让自动进入编辑让路；用户在别的画布上就悄悄切过去放完切回，状态行给「查看」；原格被占走常规避让），自成一步历史，撤销它即释放归属；用户有拖动 / 连续编辑 / 事务开着时（`gestureCoordinator` 与 `txn`，同 `useJournalV2Sync`）落图一律推迟到收尾后、条目落进文档前不算 placed；原画布删了 / 批被撤销 / 换项目 / 图已被用户手动加上则失效，不重复加。看护：`canvas/emptyStart.test.tsx`、`lib/welcomeItems.test.ts`、`store/batchPrepareStore.test.ts`、`e2e/first-open-welcome.spec.ts`。
 - **空状态**：一律用 `components/ui/EmptyState`（图标+短标题+≤1 句+≤1 动作
   +≤1 条**次级文字链接**）。次级那一条只给「起步」空态用（画布空时的
   「试用示例」，走 `runTutorialEntry` 统一入口），画成裸文字链接而不是第二颗
@@ -283,6 +284,8 @@ order: 210
   跳过，不抢着写视口。加图的尺寸与位置只有 `lib/panelPlacement.placePanelInPage` 一处
   （`addPanel` / `addRuntimePanel` 共用）：原图相对页面可用区域（扣安全边距）的倍数经
   `softCap` 平滑压到最多 `OVERSIZE_CAP`（1.15，用户拍板）倍，比页面小的保持 100%；
+  **2026-12-08 用户裁决：新加的图缩进页面内，不再允许伸出**（等比缩到刚好装进可用区域，仍只缩不放；
+  上面的 `softCap` / 1.15 溢出只作历史，`placePanelInPage` 不再用）。
   **不用阈值**——「130% 以内不缩、以上缩进页面」在阈值处必然跳变（大一点的原图放上去
   反而小一截），单调 + 连续 + 「稍大不缩、很大不超出多少」只能是一条逼近上限的曲线。
   **新图自动避开已有对象（2026-09-30，设计稿 C9）**：不是拖放落点时，`placePanelInPage`
@@ -297,6 +300,18 @@ order: 210
   接入状态对话框、`tavotto run` 交接（`addPanelToCanvas` / `addRuntimePanelToCanvas`）全经
   同一处；新增加图入口不许自己算位置。看护 `lib/panelPlacement.test.ts`（算法边界）、
   `store/addPanelAvoid.test.ts`（入口一侧）。
+  **加图自动缩放：新图绝不压住已有的图（2026-12-11，维护者「可以，自动缩小吧」）**：`lib/figureAutoFit.planFigureAdd` 是加图摆放的
+  唯一入口（`addPanel` / `addRuntimePanel` / 跨画布带改动复制的 `materializePaste placeAsNew` 共用，三处都在同一次 commit 里落位）。
+  顺序：① 原尺寸有空位 → 原样（上面的 `findFreeSlot`）；② 没有 → **只缩新图**（等比）进最好的空区（`bestFreeRect`：障碍外扩 `PLACE_GAP`，
+  在压缩坐标网格上枚举全部空矩形，取缩放最大的），空区要像样（≥ `USEFUL_SCALE` 0.6）才用；③ 没有像样的空区 → 把画布上的图
+  **重排成一个装得进页面的简单网格**（`retilePlan`：列数 1..n 里挑「最差一张缩得最少」的，各保长宽比、格内居中、只缩不放且不超过各自放进页面后的原尺寸，
+  既有图按（上, 左）阅读顺序、新图排最后），重排与加入是**同一条历史**，一步撤销全部还原；④ 重排不安全（`retileUnsafeReason`：有锁定、成组、带裁剪的图，
+  图放在别的图里面（面板盒重叠），或画布上有任何非面板对象——标注跟着图的位置才有意义；隐藏的不算）就不重排：退到「缩进现有的任何空区（≥ `FLOOR_SCALE` 0.4）」，
+  再没有就是上面的老行为（缩一点找空位、级联偏移，从不移动已有对象）。**拖放有落点：落点不压东西就原样；压住才以落点为中心缩新图；拖放从不重排。**
+  只是画布上的摆放缩放：不改页面尺寸、不碰脚本侧图幅与字号；比 一键排版 简单得多（不对齐坐标轴、不统一字号、不看期刊规范）。
+  缩过东西**不悄悄**：顶栏胶囊说「缩放 100% → x%」（复用既有 `contextBar.layoutScale`，`announceAutoFit`；`addFigureToLayout` 不再用「已加入」盖掉它）；
+  缩小后的等效字号仍由问题面板报。**这推翻了上面两处旧说法**：「从不移动已有对象」（现在重排可移动 / 缩放没有锁定等不安全因素的图）与
+  「缩也塞不进去才级联」（现在先缩进空区、再重排，级联只剩兜底）。看护 `lib/figureAutoFit.test.ts`（算法边界）、`store/addPanelAutoFit.test.ts`（入口一侧：连加四张、一步撤销、锁定不动、拖放）。
   装得下的那一维钳进页面，比页面大的那一维在页面上居中、两边均匀伸出。这推翻了此前
   「按原始尺寸放、比页面宽也不缩」的做法；缩小后的等效字号由问题面板照常报，不在放置时
   另判。伸出去的那截由 `canvas/PageOutsideMask` 画淡（导出时 PDF 页框本来就裁掉它），
@@ -308,9 +323,17 @@ order: 210
   冒泡到 document 时记下（拖动中读不到 dataTransfer 的内容）。看护 `canvas/canvasContextMenu.test.tsx`。
   - **加图是一条分层链，本条是它的唯一权威**（`asset-library.md`、`web/AGENTS.md` 引用这里，
     #706 评审 P1）：
-    1. `workspace.addFigureToLayout(figureId)`——按素材 id 加，**去重 / 聚焦**：已在文档里就
-       只聚焦（`focused`），否则经第 2 层新建（第二张进来时模式订阅切到多图排版并取景）。素材库的「添加到画布」
-       （Shift+Enter / 就近入口 / 看大图弹窗）、快编上下文栏、onboarding 走这一层；
+    1. `workspace.addFigureToLayout(figureId)`——按素材 id 加，**只在当前画布去重 / 聚焦**（2026-12-11；此前按整份文档，
+       打开 / 运行过的图自己占一张单图画布，于是再也加不进组合画布）：**当前画布**上已有就只聚焦（`focused`）；
+       只在**别的画布**上有 → 把那一份**复制**到当前画布并留在这里（`added`）：带着它在那边的改动（overrides、裁剪……），
+       克隆走粘贴的那一条路（`clipboard.copyFigureToActiveCanvas` → `materializePaste` 的 `placeAsNew`，不另写第二条），
+       副本有自己的 id、按「新加的图」摆放与取景（落点 / 避让 / 缩进页面同 `placePanelInPage`，经 `frameAddedPanel`），去掉来源画布上的组与隐藏记号，
+       来源画布一个字节不动，一条历史、一步撤销拿掉；哪儿都没有才按素材新建，经第 2 层（第二张进来时模式订阅切到多图排版并取景）。
+       多张别的画布上都有时来源**确定性地**选（`carrySourceFor`）：**它自己的单图画布**（恰一张图）优先，其次画布顺序最靠前的。
+       **`openFastEdit` 不受影响，仍按整份文档找**（「打开」是换看那一张）。素材库的「添加到画布」
+       （Shift+Enter / 就近入口 / 看大图弹窗 / 右键菜单）、选图卡（`EmptyPickCards`）走这一层；
+       `workspace.addFigureToCanvasAt(figureId, at?)` 是**舞台拖放**的入口（文件卡与跑过的由脚本生成卡同一条路）：语义仍是
+       「再摆一张」（不去重、不聚焦），来源规则同上（本画布没有、别的画布有就带着改动复制过来，落在 `at`），没有来源（没跑过）什么都不加；
     2. `workspace.addPanelToCanvas` / `addRuntimePanelToCanvas`——拿着 `PanelInfo` / 描述符
        直接新建一张并**取景**（`frameAddedPanel`）。自己判过「文档里有没有」或本来就是「再摆
        一张」的入口走这一层：选图对话框（已有就选中）、脚本库与接入状态对话框的 runtime
@@ -319,7 +342,8 @@ order: 210
        调（第 2 层，以及 `openFastEdit` 需要先停放排版视口、再自己判取景的那一处），
        `store/addPanelEntry.test.ts` 按 TypeScript AST 钉住（追踪改名 / namespace 导入与
        转手再导出，只数真实调用；注释、字符串不算）。
-    各入口走哪一层按它**原有**的去重语义定，别为了统一改行为。
+    各入口走哪一层按它**原有**的去重语义定，别为了统一改行为。看护 `store/addToCurrentCanvas.test.ts`
+    （别的画布上的图加到本画布 / 带改动 / 来源不动 / 一步撤销 / 再点聚焦 / `openFastEdit` 不变 / 拖放）。
   **新加的图怎么进视野只有一处判：`workspace.frameAddedPanel`**，输入是工作区模式（#706 评审 P2 四条都出在入口分散上）。
   多图排版上：取景「页面 ∪ 这张图」（`fitRectAnimated`）并**留在适应模式**（之后抽屉收起、
   窗口缩放页面仍居中）；拖放到一点、图整张已在视口里就不动视口。单图编辑里（画布上恰好一张）加图 = 第二张进来：

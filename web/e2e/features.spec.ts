@@ -375,7 +375,7 @@ test(
 )
 
 test(
-  '功能：换画布尺寸后页面重新取景居中；比页面大的图加进来等比缩到约 1.15 倍页面，伸出部分画淡',
+  '功能：换画布尺寸后页面重新取景居中；比页面大的图加进来等比缩进页面内',
   { tag: ['@feature:canvas.page-fit-and-placement'] },
   async ({ app, page }) => {
     const a = await app()
@@ -440,8 +440,10 @@ test(
         const o = (await obj.boundingBox())!
         const p = (await outline.boundingBox())!
         return Math.max(o.width / p.width, o.height / p.height)
-      }, { message: '图应当缩到约 1.15 倍页面（稍大于页面，但远小于原图的 1.9 倍）' })
-      .toBeGreaterThan(1.1)
+      }, { message: '图应当等比缩进页面（原图约 1.9 倍页面；2026-12-08 起不再允许伸出）' })
+      // 页面上已有一张图：加图自动缩放（#2808）不再让新图压住它，而是两张一起并排重排进页面，新图约占页宽一半（实测 0.49）。
+      // 门槛贴着这个新行为（维护者 12-12 定 0.45）：缩坏了（比如掉回只缩进剩余空隙）能拦住
+      .toBeGreaterThan(0.45)
     // 取景是一段补间：等页面轮廓连续两次读数一样再量，否则图与色带是在不同帧量的
     let last = ''
     await expect
@@ -454,30 +456,23 @@ test(
       .toBe(true)
     const o = (await obj.boundingBox())!
     const p = (await outline.boundingBox())!
-    expect(Math.max(o.width / p.width, o.height / p.height)).toBeLessThanOrEqual(1.151)
+    expect(Math.max(o.width / p.width, o.height / p.height), '图不伸出页面').toBeLessThanOrEqual(1.005)
     expect(o.width / o.height, '等比缩放').toBeCloseTo(73.33 / 57.77, 1)
     // 取景「页面 ∪ 这张图」：图和页面轮廓都整张在视口里
     await expectInViewport(page, obj, '新加的图')
     await expectInViewport(page, outline, '页面轮廓')
 
-    // 伸出页面的那截被画淡：那一点上有一条不透明度 > 0 的遮罩色带
-    const overflowPt =
-      o.y < p.y - 1
-        ? { x: o.x + o.width / 2, y: (o.y + p.y) / 2 }
-        : { x: (o.x + p.x) / 2, y: o.y + o.height / 2 }
-    const dimmed = await page.evaluate(({ x, y }) => {
-      const mask = document.querySelector('[data-page-outside-mask]')
-      if (!mask) return false
-      return [...mask.children].some((el) => {
-        if (el.hasAttribute('data-page-outline')) return false
-        const r = el.getBoundingClientRect()
-        const inside = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-        const bg = getComputedStyle(el).backgroundColor
-        const alpha = /rgba?\(([^)]+)\)/.exec(bg)?.[1].split(/[ ,/]+/).filter(Boolean)[3]
-        return inside && bg !== 'transparent' && (alpha == null || Number(alpha) > 0)
-      })
-    }, overflowPt)
-    expect(dimmed, '伸出页面的部分应当被遮罩画淡').toBe(true)
+    // 整张图落在页面轮廓里（1 px 容差）：新加的图不再伸出页面
+    expect(o.x, '图左边不出页面').toBeGreaterThanOrEqual(p.x - 1)
+    expect(o.y, '图上边不出页面').toBeGreaterThanOrEqual(p.y - 1)
+    expect(o.x + o.width, '图右边不出页面').toBeLessThanOrEqual(p.x + p.width + 1)
+    expect(o.y + o.height, '图下边不出页面').toBeLessThanOrEqual(p.y + p.height + 1)
+    // 新图不压住页面上原有的那张（加图自动缩放：缩进空区或重排，#2808）
+    // first-ok: 上面已断言画布上恰好两张图（toHaveCount(2)），obj 是 last()，first() 就是先放的那张 Fig2_yield
+    const f = (await all.first().boundingBox())!
+    const ix = Math.min(o.x + o.width, f.x + f.width) - Math.max(o.x, f.x)
+    const iy = Math.min(o.y + o.height, f.y + f.height) - Math.max(o.y, f.y)
+    expect(ix <= 1 || iy <= 1, '新加的图不压住原有的图').toBe(true)
 
     // 取景矩形跟着画布会话走（#706 评审 P2）：切到新画布再切回，图仍整张在舞台里；
     // 之后窗口缩放按同一块矩形重算，图也仍整张在舞台里。只记「在适应模式」的话切回来
@@ -1279,6 +1274,59 @@ function writeTwoPanelProject(): string {
   return dir
 }
 
+/** 往 `writeTwoPanelProject` 的目录里再放一张没有任何问题的图（字号都在下限以上、没有小字） */
+function writeCleanFigure(dir: string) {
+  const script = [
+    'import matplotlib',
+    'matplotlib.use("Agg")',
+    'import matplotlib.pyplot as plt',
+    'from pathlib import Path',
+    '',
+    '',
+    'def main():',
+    '    fig, ax = plt.subplots(figsize=(3.2, 2.4))',
+    '    ax.plot([0, 1, 2, 3], [1, 3, 2, 4])',
+    '    ax.set_xlabel("x")',
+    '    ax.set_ylabel("y")',
+    '    fig.tight_layout()',
+    '    fig.savefig(Path(__file__).with_name("Fig_clean.pdf"))',
+    '    plt.close(fig)',
+    '',
+    '',
+    'if __name__ == "__main__":',
+    '    main()',
+    '',
+  ].join('\n')
+  writeFileSync(path.join(dir, 'fig_clean.py'), script, 'utf-8')
+  writeFileSync(
+    path.join(dir, 'tavotto_registry.json'),
+    JSON.stringify({
+      version: 1,
+      scripts: {
+        'fig_two.py': { entry: 'main', cost: 'light', stems: ['Fig_two'] },
+        'fig_clean.py': { entry: 'main', cost: 'light', stems: ['Fig_clean'] },
+      },
+    }),
+    'utf-8',
+  )
+  copyFileSync(path.join(import.meta.dirname, '..', '..', 'examples', 'figures', 'Fig1_kinetics.pdf'), path.join(dir, 'Fig_clean.pdf'))
+}
+
+/** 没绑规范的图按「通用可读性」查，字号偏小只是建议（ADR 0029 §6e）；这两条要的是阻断，先在导出对话框里选「严格检查」 */
+async function bindStrictCheck(page: Page) {
+  await page.locator('[data-onboarding-anchor="export"]').click()
+  await page
+    .getByRole('dialog')
+    .locator('[data-select-trigger][aria-label="出版规范"], [data-select-trigger][aria-label="Publication profile"]')
+    .click()
+  await page.locator('[data-select-option="lab-publication-v1"]').click()
+  // 下拉收起与对话框各吃一次 Esc；遮罩不在了才点得到左轨
+  await expect(async () => {
+    if (await page.locator('[data-dialog-scrim]').count()) await page.keyboard.press('Escape')
+    await expect(page.locator('[data-dialog-scrim]')).toHaveCount(0, { timeout: 1_500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 test(
   '功能：问题面板把组图拆成子图卡片，卡片上的「修复」只改那一个子图',
   { tag: ['@feature:problems.subplot-cards'] },
@@ -1288,6 +1336,7 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-card="Fig_two.pdf"]').dblclick({ timeout: 30_000 })
     await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await bindStrictCheck(page)
     const key0 = await waitExact(page)
     const tinyA0 = (await gidBox(page, 'axes_0.texts_1'))!
     const tinyB0 = (await gidBox(page, 'axes_1.texts_1'))!
@@ -1298,16 +1347,16 @@ test(
     if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
     // 卡片的主语是图里写着的面板标签（lib/subplotParts.ts），不是「子图 1」
     const card = (tag: string) =>
-      page.locator('li[data-problem-card="part"]').filter({ hasText: `子图 ${tag}` })
+      page.locator('li[data-problem-card="item"]').filter({ hasText: `子图 ${tag}` })
     for (const tag of ['(a)', '(b)']) {
       await expect(card(tag), `应当有「子图 ${tag}」这张卡片`).toHaveCount(1, { timeout: 60_000 })
       await expect(card(tag)).toHaveAttribute('data-problem-card-rules', /font-below-absolute-floor/)
       await expectInViewport(page, card(tag), `「子图 ${tag}」卡片`)
     }
-    // 卡片层不铺逐条清单
-    await expect(page.locator('[data-issue-row]')).toHaveCount(0)
+    // 条目行默认收着，不铺对象行
+    await expect(page.locator('[data-problem-item-objects] [data-issue-row]')).toHaveCount(0)
 
-    const fixB = card('(b)').getByRole('button', { name: /^修复 \d+$/ })
+    const fixB = card('(b)').getByRole('button', { name: /^修复( \d+)?$/ })
     await expectInViewport(page, fixB, '「子图 (b)」的修复按钮')
     await expectHittable(fixB, '「子图 (b)」的修复按钮')
     await fixB.click()
@@ -1329,10 +1378,44 @@ test(
     // 用一个原子的定位器断言：「带字号阻断的 (b) 卡片」数到 0，卡片不在或不再带这条规则都算过。
     await expect(
       page
-        .locator('li[data-problem-card="part"][data-problem-card-rules~="font-below-absolute-floor"]')
+        .locator('li[data-problem-card="item"][data-problem-card-rules~="font-below-absolute-floor"]')
         .filter({ hasText: '子图 (b)' }),
       '(b) 修复之后，不应再有带字号阻断的 (b) 卡片',
     ).toHaveCount(0, { timeout: 60_000 })
+  },
+)
+
+test(
+  '功能：问题面板的「已通过」一行列出检查过且没有任何问题的图，点按就地展开',
+  { tag: ['@feature:problems.passed-row'] },
+  async ({ app, page }) => {
+    const figures = writeTwoPanelProject()
+    writeCleanFigure(figures)
+    const a = await app({ figures })
+    await page.setViewportSize(VIEWPORT)
+    await page.goto(a.baseURL)
+    // 先打开 Fig_clean 让它按脚本重画出精确图（没有精确图的图是「无法自动检查」，不算通过），再放进 Fig_two
+    await page.locator('[data-card="Fig_clean.pdf"]').dblclick({ timeout: 30_000 })
+    await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await waitExact(page)
+    await addSecondFigure(page, 'Fig_two.pdf')
+    const rail = page.locator('[data-rail="problems"]')
+    if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
+    // 默认只看当前图（Fig_two）：切到整份排版。Fig_two 里有 6 pt 的小字（没绑规范时是建议），Fig_clean 没有任何问题
+    await page.locator('[data-problem-scope-trigger]').click()
+    await page.locator('[data-problem-scope="document"]').click()
+    const passed = page.locator('li[data-problem-tier="passed"]')
+    await expect(passed, '应当有一行「已通过」').toHaveCount(1, { timeout: 60_000 })
+    await expect(passed).toHaveAttribute('data-problem-card-count', '1')
+    await expect(passed.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false')
+    await expect(passed.locator('[data-problem-passed-item]')).toHaveCount(0)
+    await passed.locator(':scope > button').click()
+    await expect(passed.locator('[data-problem-passed-item]'), '展开后列出那一张图').toHaveCount(1)
+    await expect(passed.locator('[data-problem-passed-item]')).toContainText('Fig_clean')
+    // 只读：没有按钮、也没有问题行
+    await expect(passed.locator('[data-problem-passed-item] button')).toHaveCount(0)
+    await passed.locator(':scope > button').click()
+    await expect(passed.locator('[data-problem-passed-item]')).toHaveCount(0)
   },
 )
 
@@ -1345,13 +1428,14 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-card="Fig_two.pdf"]').dblclick({ timeout: 30_000 })
     await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await bindStrictCheck(page)
     await waitExact(page)
 
     const rail = page.locator('[data-rail="problems"]')
     if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
-    await expect(page.locator('li[data-problem-card="part"]').first()).toBeVisible({ timeout: 60_000 })
-    // 起点：卡片层，没有逐条清单、没有游标
-    await expect(page.locator('[data-issue-row]')).toHaveCount(0)
+    await expect(page.locator('li[data-problem-card="item"]').first()).toBeVisible({ timeout: 60_000 })
+    // 起点：条目行收着，没有对象行、没有游标
+    await expect(page.locator('[data-problem-item-objects] [data-issue-row]')).toHaveCount(0)
     await expect(page.locator('[data-problem-cursor]')).toHaveCount(0)
 
     const pins = page.locator('[data-issue-pin]')

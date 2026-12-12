@@ -30,7 +30,6 @@ import { installFork, resumeAutosaveAfterFork } from '@/store/documentFork'
 import { useProjectStore } from '@/store/projectStore'
 import { captureSaveContext, ifStillCurrent, stillCurrent } from '@/store/saveContext'
 import { useUiStore } from '@/store/uiStore'
-import { dirTail } from '@/lib/pathDisplay'
 import { FormRow } from './FormRow'
 import { emitLayoutSaved } from '@/lib/layoutSaved'
 import { LayoutRecover } from './LayoutRecover'
@@ -38,6 +37,7 @@ import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { TextInput } from './ui/Input'
 import { listRowClass, rowMetaClass } from './ui/listRow'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { Notice } from './ui/Notice'
 import { formatRelativeTime } from '@/i18n/format'
 
@@ -437,13 +437,11 @@ export function LayoutDialog() {
               />
             </FormRow>
             {/* 位置：另存要回答的第二件事。后端没给就不编一个出来。
-                只写**末级目录**（全面打磨 D29）：一条绝对路径末尾必被截掉，
-                而末尾正是能认出「这是哪个目录」的那一段（与设置页的 `PathValue` 同一份
-                `dirTail` 判据，完整路径在 title 里） */}
+                整条路径中间省略（头尾都在，`ui/MiddleEllipsis kind="path"`），完整路径在 title 里 */}
             {documentDir && (
               <FormRow label={t('dialogs:layout.savesIntoLabel')}>
-                <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink-3" title={documentDir}>
-                  {dirTail(documentDir)}
+                <span className="min-w-0 flex-1 font-mono text-sm text-ink-3" title={documentDir}>
+                  <MiddleEllipsis text={documentDir} kind="path" title={false} />
                 </span>
               </FormRow>
             )}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
 import { buildSendPayload, NO_DETAIL_OPTIONS, type DetailOptions } from '@/diagnostics/detail'
 import {
@@ -702,7 +703,7 @@ export function DiagnosticsSendDialog({
                   <ul className="mt-1 flex flex-col gap-0.5 font-mono text-xs text-ink-3" data-diag-send-file-list>
                     {(prepared?.entries ?? []).map((e) => (
                       <li key={e.name} className="flex justify-between gap-3" data-diag-file={e.name}>
-                        <span className="min-w-0 truncate">{e.name}</span>
+                        <MiddleEllipsis text={e.name} kind="path" className="flex-1" />
                         <span className="shrink-0">{formatBytes(e.bytes ?? 0)}</span>
                       </li>
                     ))}

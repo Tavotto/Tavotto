@@ -1,5 +1,5 @@
 /**
- * 一次选多份、各画一张：数据抽屉里的多选（⌘ / Ctrl / Shift / 键盘 / Esc / 不可选的行）、已选卡片与各状态的行尾、纯平铺的对齐，以及标题行下的动作区。
+ * 一次选多份：数据抽屉清单里的多选（⌘ / Ctrl / Shift / 键盘 / Esc / 不可选的行）、已选卡片与各状态的行尾、纯平铺的对齐、底部淡出。多选浮层见 `dataBatchMenu.test.tsx`。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -8,8 +8,6 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { msg } from '@/i18n'
 import type { AiDataFileEntry } from '@/lib/api'
 import { fileRows, tableKey, type TableRef } from '@/lib/dataFigure'
-import { useDataBatchStore } from '@/store/dataBatchStore'
-import { DataBatchActions } from './DataBatchActions'
 import { DataList, type DataListMulti } from './DataList'
 
 declare global {
@@ -86,14 +84,23 @@ describe('数据抽屉：多选', () => {
     expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'book.xlsx', sheet: 'P1' })
   })
 
-  it('只有状态是 table 的行能进多选：读不了的行 ⌘ / Shift 点没有反应，也不会变成单击', async () => {
+  it('读不了的行不能进多选：⌘ / Shift 点它不加选、不选一段，而是当普通单击（单份流程说清原因），不是悄悄没反应；⌘ + 空格同', async () => {
     await mountList()
     await click(row('bad.dat'), { metaKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(1)
     await click(row('bad.dat'), { shiftKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(2)
+    expect(onSelect).toHaveBeenLastCalledWith({ path: 'bad.dat', sheet: null }, true) // keep：不清已有的多选
+    key(row('bad.dat'), ' ', { ctrlKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(3)
     expect(m.onToggle).not.toHaveBeenCalled()
     expect(m.onRange).not.toHaveBeenCalled()
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(row('bad.dat').querySelector('[data-studio-pick-toggle]')).toBeNull()
+    // 整批进行中也一样（不悄悄没反应）
+    act(() => root.unmount())
+    host.remove()
+    await mountList({ running: true })
+    await click(row('bad.dat'), { metaKey: true })
+    expect(onSelect).toHaveBeenCalledTimes(4)
   })
 
   it('已选的行是白底卡片（surface 底 + 细描边、medium 字重，不是 selected 灰底 + 粗体），行尾行数换成对勾；没选的行仍是灰字行数；没有「＋」', async () => {
@@ -136,7 +143,8 @@ describe('数据抽屉：多选', () => {
     expect(m.onToggle).toHaveBeenCalledTimes(2)
     key(row('bad.dat'), ' ', { ctrlKey: true })
     expect(m.onToggle).toHaveBeenCalledTimes(2)
-    expect(onSelect).not.toHaveBeenCalled()
+    expect(onSelect).toHaveBeenCalledWith({ path: 'bad.dat', sheet: null }, true) // 不能选的行：当普通激活、不悄悄没反应
+    onSelect.mockClear()
     key(row('a.csv'), ' ')
     expect(onSelect).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
   })
@@ -182,14 +190,25 @@ describe('数据抽屉：多选', () => {
     expect(onSelect).toHaveBeenCalledWith({ path: 'bad.dat', sheet: null })
   })
 
-  it('整批进行中：点行不再加选 / 取消（⌘ 点、空格也一样），点表行 = 开它的临时标签看候选', async () => {
-    await mountList({ pickMode: true, running: true })
+  it('整批进行中（A）：这一批自己的行（等着 / 在画 / 已画）点 = 开它的临时标签看候选，⌘ / Shift / 空格也一样、不悄悄没反应；别的行照常能 ⌘ / Shift / 单击（多选态）加选', async () => {
+    const k = (p: string) => tableKey({ path: p, sheet: null })
+    const rowStates = { [k('a.csv')]: { state: 'running' as const }, [k('b.csv')]: { state: 'queued' as const }, [k('sub/d.csv')]: { state: 'done' as const } }
+    await mountList({ pickMode: true, running: true, rowStates })
     await click(row('a.csv'))
-    expect(m.onToggle).not.toHaveBeenCalled()
-    expect(onSelect).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
     await click(row('b.csv'), { metaKey: true })
-    key(row('b.csv'), ' ', { ctrlKey: true })
+    key(row('d.csv'), ' ', { ctrlKey: true })
     expect(m.onToggle).not.toHaveBeenCalled()
+    expect(onSelect).toHaveBeenCalledTimes(3)
+    // 不在这一批里的行：照常加选（它们等这一批画完）
+    act(() => root.unmount())
+    host.remove()
+    await mount(<DataList rows={fileRows([...entries, { path: 'e.csv', size: 1, table: okT(3) }])} selected={null} overviews={{}} onSelect={onSelect} multi={{ selected: new Set(), pickMode: true, running: true, rowStates, ...m }} />)
+    await click(row('e.csv'), { metaKey: true })
+    expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'e.csv', sheet: null })
+    await click(row('e.csv'))
+    expect(m.onToggle).toHaveBeenCalledTimes(2)
+    await click(row('e.csv'), { shiftKey: true })
+    expect(m.onRange).toHaveBeenCalledTimes(1)
   })
 
   it('开画后的行尾：等着（灰字）/ 转圈 / 已画（普通行，不是卡片）；没画出来 = 深一档的字 + 小感叹号、普通行、原因在 title', async () => {
@@ -277,120 +296,82 @@ describe('数据抽屉：多选', () => {
     expect(q('[data-studio-pick-toggle]')).toBeNull()
     expect(q('[role=tree]')!.hasAttribute('aria-multiselectable')).toBe(false)
   })
-})
-
-describe('动作区 DataBatchActions', () => {
-  const sel = (n: number) => useDataBatchStore.setState({ pickMode: true, selection: Array.from({ length: n }, (_, i) => ({ path: `f${i}.csv`, sheet: null })) })
-  const zone = () => q('[data-studio-batch-zone]')!
-  const line = () => zone().querySelector('p')!.textContent
-  const btns = () => qa<HTMLButtonElement>('[data-studio-batch-zone] button')
-  beforeEach(() => useDataBatchStore.getState().clear())
-
-  it('不在多选态：不存在；退出多选态时走完退场过渡（Reveal）后卸载', async () => {
-    await mount(<DataBatchActions open={false} />)
-    expect(q('[data-studio-batch-zone]')).toBeNull()
-    await act(async () => root.render(<TooltipProvider><DataBatchActions open /></TooltipProvider>))
-    expect(q('[data-studio-batch-zone]')).not.toBeNull()
-    expect(q('[data-reveal]')).not.toBeNull() // 用现有的高度过渡 primitive
-    await act(async () => root.render(<TooltipProvider><DataBatchActions open={false} /></TooltipProvider>))
-    await act(async () => void (await new Promise((r) => setTimeout(r, 200))))
-    expect(q('[data-studio-batch-zone]')).toBeNull()
+  it('「没认准」的行也能选：Shift / ⌘ 点、Shift 的可见顺序里都有它；读不了 / 没读的仍不能选', async () => {
+    const withUnsure: AiDataFileEntry[] = [
+      { path: 'a.csv', size: 1, table: okT(10) },
+      { path: 'u1.csv', size: 1, table: { status: 'unsure', code: null, delimiter: 'comma', header_row: 1, columns: 2, rows: 5, preview: [] } },
+      { path: 'u2.csv', size: 1, table: { status: 'unsure', code: null, delimiter: 'comma', header_row: 1, columns: 2, rows: 5, preview: [] } },
+      { path: 'bad.dat', size: 1, table: { status: 'unreadable', code: 'data_binary', delimiter: null, header_row: null, columns: null, rows: null, preview: [] } },
+    ]
+    await mount(<DataList rows={fileRows(withUnsure)} selected={null} overviews={{}} onSelect={onSelect} multi={{ selected: new Set(), rowStates: {}, ...m }} />)
+    await click(row('u2.csv'), { shiftKey: true })
+    expect((m.onRange.mock.calls[0] as [TableRef, TableRef[]])[1].map((r) => r.path)).toEqual(['a.csv', 'u1.csv', 'u2.csv'])
+    await click(row('u1.csv'), { metaKey: true })
+    expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'u1.csv', sheet: null })
+    await click(row('bad.dat'), { shiftKey: true })
+    expect(m.onRange).toHaveBeenCalledTimes(1)
+    onSelect.mockClear()
+    // 多选态下单击没认准的行 = 加选；键盘 ⌘ + 空格同
+    act(() => root.unmount())
+    host.remove()
+    await mount(<DataList rows={fileRows(withUnsure)} selected={null} overviews={{}} onSelect={onSelect} multi={{ selected: new Set(), pickMode: true, rowStates: {}, ...m }} />)
+    await click(row('u1.csv'))
+    expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'u1.csv', sheet: null })
+    key(row('u2.csv'), ' ', { ctrlKey: true })
+    expect(m.onToggle).toHaveBeenLastCalledWith({ path: 'u2.csv', sheet: null })
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it('0 份：一句灰字「点要画的文件」，「各画一张」「合画一张」都禁用；1 份「已选 1 份」仍禁用；≥2 份启用', async () => {
-    await mount(<DataBatchActions open />)
-    expect(line()).toBe('未选择')
-    expect(btns().map((b) => [b.textContent, b.disabled])).toEqual([['分别作图', true], ['合并作图', true]])
-    act(() => sel(1))
-    expect(line()).toBe('已选 1 个')
-    expect(btns().every((b) => b.disabled)).toBe(true)
-    act(() => sel(3))
-    expect(line()).toBe('已选 3 个')
-    expect(btns().every((b) => !b.disabled)).toBe(true)
-    // 主按钮 + 次按钮，等宽并排（两列等分的网格）
-    expect(zone().querySelector('.grid-cols-2')!.children).toHaveLength(2)
+  it('点击带来的焦点不算「键盘走到这一行」：Shift / ⌘ 点不会顺手把临时标签换成被点的那一行；键盘聚焦照旧', async () => {
+    const onFocusRow = vi.fn()
+    await mount(<DataList rows={fileRows(entries)} selected={null} overviews={{}} onSelect={onSelect} onFocusRow={onFocusRow} multi={{ selected: new Set(), rowStates: {}, ...m }} />)
+    const a = row('a.csv')
+    act(() => void a.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    act(() => a.focus())
+    expect(onFocusRow).not.toHaveBeenCalled()
+    // 按住期间页内别的元素失焦不算收手
+    act(() => void a.dispatchEvent(new FocusEvent('blur')))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
+    act(() => row('b.csv').focus())
+    expect(onFocusRow).not.toHaveBeenCalled()
+    act(() => void a.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
+    act(() => a.focus())
+    expect(onFocusRow).toHaveBeenCalledWith({ path: 'a.csv', sheet: null })
   })
 
-  it('高度全程不变：同一个固定高度的类名，从 0 份、已选、进行中、没画成到停下后都一样；透明底、底部一条细分割线', async () => {
-    await mount(<DataBatchActions open />)
-    const cls = zone().className
-    expect(cls).toContain('h-[4.75rem]')
-    expect(cls).toContain('border-b')
-    expect(cls).not.toMatch(/(^|\s)bg-/)
-    act(() => sel(3))
-    expect(zone().className).toBe(cls)
-    act(() => useDataBatchStore.setState({ running: true, progress: { done: 1, total: 3 } }))
-    expect(zone().className).toBe(cls)
-    act(() => useDataBatchStore.setState({ running: false, rows: { a: { state: 'done' }, b: { state: 'failed', reason: null } } }))
-    expect(zone().className).toBe(cls)
-    // 左右边缘：左 12px 与标题文字对齐、右 6px 与图钉右沿对齐（标题行 pl-3 pr-1.5）
-    expect(cls).toContain('pl-3')
-    expect(cls).toContain('pr-1.5')
+  it.each(['pointerup', 'pointercancel'])('按住一行拖到清单外面才收手（%s）：之后键盘走行照常换预览', async (type) => {
+    const onFocusRow = vi.fn()
+    await mount(<DataList rows={fileRows(entries)} selected={null} overviews={{}} onSelect={onSelect} onFocusRow={onFocusRow} multi={{ selected: new Set(), rowStates: {}, ...m }} />)
+    act(() => void row('a.csv').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+    act(() => void document.body.dispatchEvent(new PointerEvent(type, { bubbles: true })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
+    act(() => row('b.csv').focus())
+    expect(onFocusRow).toHaveBeenCalledWith({ path: 'b.csv', sheet: null })
   })
 
-  it('超过 8 份：「合画一张」禁用、title 是后端那一句（带 max = 8），「各画一张」仍可用；8 份还可以', async () => {
-    await mount(<DataBatchActions open />)
-    act(() => sel(8))
-    expect(btns()[1]!.disabled).toBe(false)
-    expect(btns()[1]!.hasAttribute('title')).toBe(false)
-    act(() => sel(9))
-    expect(btns()[0]!.disabled).toBe(false)
-    expect(btns()[1]!.disabled).toBe(true)
-    expect(btns()[1]!.getAttribute('title')).toBe('一次最多合并 8 个文件。')
+  it('Shift + 点不会顺手选中文字：清单整块 select-none', async () => {
+    await mountList()
+    expect(q('[role=tree]')!.className).toContain('select-none')
   })
 
-  it('进行中：「正在画 2 / 3」，两个按钮换成一个次按钮「停下」，点它 = stopRun；点过之后禁用', async () => {
-    await mount(<DataBatchActions open />)
-    act(() => {
-      sel(3)
-      useDataBatchStore.setState({ running: true, progress: { done: 1, total: 3 } })
-    })
-    expect(line()).toBe('作图中 2/3')
-    expect(btns().map((b) => b.textContent)).toEqual(['停止'])
-    await act(async () => btns()[0]!.click())
-    expect(useDataBatchStore.getState().stopRequested).toBe(true)
-    expect(btns()[0]!.disabled).toBe(true)
-  })
-
-  it('部分没画成：「1 张已画，1 张没画出来」，按钮是「看已画的」（主，切到素材抽屉）+「再试一次」（次，只重做没成的）', async () => {
-    const run = vi.spyOn(useDataBatchStore.getState(), 'run').mockResolvedValue(undefined)
-    useDataBatchStore.setState({ run })
-    await mount(<DataBatchActions open />)
-    act(() => useDataBatchStore.setState({ pickMode: true, rows: { a: { state: 'done' }, b: { state: 'failed', reason: null } } }))
-    expect(line()).toBe('已完成 1 张，1 张失败')
-    expect(btns().map((b) => b.textContent)).toEqual(['查看素材', '重试'])
-    await act(async () => btns()[1]!.click())
-    expect(run).toHaveBeenCalledWith('failed')
-    // 一张都没画成：「看已画的」无处可去，禁用
-    act(() => useDataBatchStore.setState({ rows: { b: { state: 'failed', reason: null } } }))
-    expect(btns()[0]!.disabled).toBe(true)
-  })
-
-  it('写不进文件夹、整批停下：主按钮是「换个文件夹」，「再试一次」= 接着画整个选择', async () => {
-    const run = vi.fn(async () => {})
-    useDataBatchStore.setState({ run })
-    await mount(<DataBatchActions open />)
-    act(() => useDataBatchStore.setState({ pickMode: true, stop: 'unwritable', rows: { b: { state: 'failed', reason: null } } }))
-    expect(btns().map((b) => b.textContent)).toEqual(['换个文件夹', '重试'])
-    await act(async () => btns()[1]!.click())
-    expect(run).toHaveBeenCalledWith('all')
-  })
-
-  it('「各画一张」= run(all)；「合画一张」= merge', async () => {
-    const run = vi.fn(async () => {})
-    const merge = vi.fn()
-    useDataBatchStore.setState({ run, merge })
-    await mount(<DataBatchActions open />)
-    act(() => sel(2))
-    await act(async () => btns()[0]!.click())
-    expect(run).toHaveBeenCalledWith('all')
-    await act(async () => btns()[1]!.click())
-    expect(merge).toHaveBeenCalledTimes(1)
-  })
-
-  it('不把文件名 / 列名放进 data-*', async () => {
-    await mount(<DataBatchActions open />)
-    act(() => sel(2))
-    for (const el of zone().querySelectorAll('*')) for (const a of el.getAttributeNames()) if (a.startsWith('data-')) expect(el.getAttribute(a)).not.toMatch(/csv|xlsx/)
+  it('底部淡出：有 AI 小图标时靠底一带用 mask 渐变隐去（最底 48px 完全透明、往上 28px 渐变），底部 / 滚动内边距 = 淡出带；胶囊更高；没有时不淡出', async () => {
+    const mountWith = async (floatInset?: 'icon' | 'pill') => {
+      act(() => root?.unmount())
+      host?.remove()
+      await mount(<DataList rows={fileRows(entries)} selected={null} overviews={{}} onSelect={onSelect} floatInset={floatInset} />)
+      return q<HTMLElement>('[role=tree]')!
+    }
+    const none = await mountWith()
+    expect(none.className).not.toContain('mask-image')
+    expect(none.style.paddingBottom).toBe('12px')
+    const icon = await mountWith('icon')
+    expect(icon.className).toContain('mask-image:linear-gradient(to_bottom,#000_calc(100%-var(--fade-end))')
+    expect(icon.className).toContain('transparent_calc(100%-var(--fade-solid))')
+    expect([icon.style.paddingBottom, icon.style.scrollPaddingBottom]).toEqual(['80px', '80px'])
+    expect([icon.style.getPropertyValue('--fade-solid'), icon.style.getPropertyValue('--fade-end')]).toEqual(['48px', '76px'])
+    const pill = await mountWith('pill')
+    expect(pill.style.paddingBottom).toBe('88px')
+    expect([pill.style.getPropertyValue('--fade-solid'), pill.style.getPropertyValue('--fade-end')]).toEqual(['56px', '84px'])
   })
 })

@@ -19,8 +19,9 @@ import { emitActivity } from '@/lib/activity'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { releaseOwned } from '@/lib/styleOwned'
 import { literal, msg, t as translate, type UiMessage } from '@/i18n'
-import { quickLayoutPlan, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
+import { quickLayoutPlan, type LayoutPlacement, type QuickLayoutRequest, type QuickLayoutResponse } from '@/lib/api'
 import { ArtifactValidationError, refuseArtifactOperation } from '@/lib/artifactValidation'
+import { ellipsizeName } from '@/lib/middleEllipsis'
 import { engineTransport } from '@/lib/engineTransport'
 import { takeCheckpoint } from '@/lib/timelineCheckpoint'
 import { isSubLabel } from '@/lib/stylePresets'
@@ -31,7 +32,7 @@ import { panelRotation } from '@/types/document'
 import { makeSubLabel, movableTargets } from './actions'
 import { useDocumentStore } from './documentStore'
 import { finishActiveGesture } from './gestureCoordinator'
-import { useLicenseStore } from './licenseStore'
+import { licenseHas, useLicenseStore } from './licenseStore'
 import { currentSpec } from './issueFixActions'
 import { exactPanelManifest, useRenderStore } from './renderStore'
 import { requestRender } from './renderScheduler'
@@ -46,6 +47,7 @@ import {
   type QuickLayoutTarget,
 } from '@/lib/quickLayoutPrefs'
 import { quickLayoutValid } from '@/lib/quickLayoutGrid'
+import { nearPanelBox } from '@/lib/subLabelPlacement'
 import type { QuickLayoutSpecChange } from '@/lib/api'
 import type { QuickLayoutMemo } from '@/types/document'
 
@@ -209,9 +211,56 @@ function specLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
   return translate('status.quickLayoutSpecDone', { ns: 'workspace', spec, what })
 }
 
+/** 助手的意图没完全排成时说一句（ADR 0235）：组件说没排成 = 按原因类别各一句；档 1 做不到的主图跨格 / 比较组也各一句 */
+export function intentLine(res: Extract<QuickLayoutResponse, { ok: true }>): string | undefined {
+  const it = res.intent
+  if (!it) return undefined
+  let kind: 'Group' | 'Span' | 'Shape' | 'Outdated' | 'Emphasis' | undefined
+  if (!it.applied) {
+    const r = it.reason ?? ''
+    kind =
+      r === 'pro_outdated'
+        ? 'Outdated'
+        : r === 'group_not_aligned'
+          ? 'Group'
+          : r === 'span_unknown_ref' || r === 'span_bad' || r === 'span_too_big' || r === 'no_fit'
+            ? 'Span'
+            : 'Shape'
+  } else if (it.dropped?.includes('compare')) kind = 'Group'
+  // 方位没落实（旧组件不认 side）与档 1 做不到主图跨格同一句：都是要更新组件、已按顺序排好
+  else if (it.dropped?.includes('emphasis') || it.dropped?.includes('placement')) kind = 'Emphasis'
+  return kind ? translate(`status.quickLayoutIntent${kind}`, { ns: 'workspace' }) : undefined
+}
+
+/** 画布回合里那一句「实际版面」要的数（ADR 0235 2026-12-09 修订）：后端按求解结果算的事实 + 主图此刻的序号字母 */
+export interface ArrangedLayout {
+  rows: number
+  cols: number
+  main?: { label: string; span: [number, number]; side: LayoutPlacement | null }
+}
+
+const SIDES: ReadonlySet<unknown> = new Set(['left', 'top', 'right', 'bottom'])
+
+export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>): ArrangedLayout | undefined {
+  // 没有意图（按当前位置排）时回包里没有 `intent.layout`：行列取自回包的网格，不点主图
+  const f = res.intent?.layout ?? (res.grid ? { rows: res.grid.rows, cols: res.grid.cols } : undefined)
+  const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
+  // 形状不对 = 说不出版面（不说比说错强），不是「版面为空」
+  if (!f || !count(f.rows) || !count(f.cols)) return undefined
+  const m = 'main' in f ? f.main : undefined
+  if (m && !(typeof m.key === 'string' && Array.isArray(m.span) && m.span.length === 2 && m.span.every(count) && (m.side === null || SIDES.has(m.side)))) return undefined
+  return {
+    rows: f.rows,
+    cols: f.cols,
+    ...(m ? { main: { label: letterOf(m.key, res), span: m.span, side: m.side } } : {}),
+  }
+}
+
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
   const seen = new Set<string>()
   const lines: string[] = []
+  const intent = intentLine(res)
+  if (intent) lines.push(intent)
   const spec = specLine(res, specName)
   if (spec) lines.push(spec)
   const inFigure = res.mode === 'figure'
@@ -221,6 +270,10 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
     seen.add(id)
     // 个别标签为绕开图里原地不动的元素偏移不同：维护者暂不要文案，只认这个码、不出一行
     if (n.code === 'label_offset_varied') continue
+    if (n.code === 'columns_reduced') {
+      lines.unshift(translate('status.quickLayoutNoteColumns', { ns: 'workspace', count: n.count ?? 1 }))
+      continue
+    }
     if (n.code === 'in_figure') {
       // 排在最前面：先说这次排的是图里面
       lines.unshift(translate('status.quickLayoutNoteInFigure', { ns: 'workspace' }))
@@ -246,16 +299,16 @@ function say(message: UiMessage, tone: 'info' | 'done', opts?: { subline?: UiMes
 /** 等参与排版、还没出过图的那几张出第一张图（最多 SETTLE_MS），再让画布样式对齐新图（ADR 0081，免费能力）。 */
 const SETTLE_MS = 30_000
 /** 一次操作出发时所在的文档 / 载入 / 画布：每个 await 回来都对着它核，换了就放弃 */
-interface OpContext {
+export interface OpContext {
   documentId: string
   loadSeq: number
   canvasId: string
 }
-const contextNow = (): OpContext => {
+export const contextNow = (): OpContext => {
   const s = useDocumentStore.getState()
   return { documentId: s.documentId, loadSeq: s.loadSeq, canvasId: s.activeCanvasId }
 }
-const sameContext = (a: OpContext): boolean => {
+export const sameContext = (a: OpContext): boolean => {
   const b = contextNow()
   return a.documentId === b.documentId && a.loadSeq === b.loadSeq && a.canvasId === b.canvasId
 }
@@ -327,6 +380,55 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
     announce: true,
     ctx,
   })
+}
+
+/**
+ * 多图排版助手的「直接排」（ADR 0235 第 3 期，高级功能 `quick-layout`）：按助手给的意图把**范围内的图**排好——
+ * 与工具条一键排版同一条链路（同一个后端、同一次 commit、⌘Z 一步撤回、自动检查点、「已排好 · 撤销」胶囊），
+ * 区别只在范围（调用方给的那几张）与意图（`intent`，面板用画布对象 id）。没有授权 = 不发请求（只看建议）。
+ */
+export async function runQuickLayoutArrange(
+  scopeIds: readonly string[],
+  /** 不给 = 按当前位置排（与工具条按钮同） */
+  intent: QuickLayoutRequest['intent'] | undefined,
+  /** 落地之后（已 commit）拿到按求解结果算的版面：画布回合据它说一句，不用模型事先写的话 */
+  onLanded?: (layout: ArrangedLayout | undefined) => void,
+): Promise<QuickLayoutOutcome> {
+  if (!quickLayoutLicensed()) return 'not_licensed'
+  if (useQuickLayoutStore.getState().busy) return 'busy'
+  finishActiveGesture()
+  const ctx = contextNow()
+  useQuickLayoutStore.setState({ busy: true })
+  let settled = false
+  try {
+    settled = await settleNewFigures(ctx)
+  } finally {
+    useQuickLayoutStore.setState({ busy: false })
+  }
+  if (!settled) return 'stale'
+  const prefs = readQuickLayoutPrefs()
+  const doc = useDocumentStore.getState().doc
+  const ids = new Set(scopeIds)
+  return runPlan({
+    involved: doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)),
+    target: prefs.target,
+    gapMm: prefs.gapMm,
+    columns: null,
+    canvas: resolveCanvasMode(prefs.canvas, doc.page.userSized),
+    fixSpec: prefs.fixSpec,
+    memoFixSpec: prefs.fixSpec,
+    label: 'quickLayout',
+    checkpoint: true,
+    announce: true,
+    ctx,
+    intent,
+    ...(onLanded ? { onLanded: (res: Extract<QuickLayoutResponse, { ok: true }>) => onLanded(arrangedLayoutOf(res)) } : {}),
+  })
+}
+
+/** 有 `quick-layout` 授权（与工具条一键排版同一判据） */
+export function quickLayoutLicensed(): boolean {
+  return licenseHas(useLicenseStore.getState().status, 'quick-layout')
 }
 
 /**
@@ -428,6 +530,10 @@ interface PlanRun {
   ctx?: OpContext
   /** 排到这个页宽（mm，配 `target: 'page'` + `canvas: 'fit'`）：投稿核对「排到 121 mm」用；没给 = 当前页宽 */
   pageW?: number
+  /** 多图排版助手的意图（ADR 0235；面板用画布对象 id）：随请求发，后端核对 */
+  intent?: NonNullable<QuickLayoutRequest['intent']>
+  /** commit 之后回调（多图排版助手拿版面事实用） */
+  onLanded?: (res: Extract<QuickLayoutResponse, { ok: true }>) => void
 }
 
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
@@ -471,6 +577,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     columns,
     canvas: canvasMode,
     ...(run.ratios ? { ratios: run.ratios } : {}),
+    ...(run.intent ? { intent: run.intent } : {}),
   }
 
   // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照在任何 await 之前取，失败不打扰
@@ -509,17 +616,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
         void useLicenseStore.getState().load()
         return 'not_licensed'
       }
-      const key =
-        res.code === 'too_few'
-          ? 'quickLayoutTooFew'
-          : res.code === 'page_too_small'
-            ? 'quickLayoutPageTooSmall'
-            : res.code === 'pro_outdated'
-              ? 'quickLayoutProOutdated'
-              : res.code === 'figure_obstacle'
-                ? 'quickLayoutFigureObstacle'
-                : 'quickLayoutFailed'
-      say(note(key, { pro: PRO_NAME }), 'info')
+      sayFailure(res, run)
       return res.code === 'too_few' ? 'too_few' : 'failed'
     }
 
@@ -561,6 +658,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     /** 写文档（一次 commit）+ 重渲染 + 胶囊。直接落地与「应用」共用这一处 */
     const land = (): QuickLayoutOutcome => {
       commitPlan(okRes, run.label, memo)
+      run.onLanded?.(okRes)
       run.observer?.onCommitted(Object.fromEntries(okRes.panels.map((p) => [p.key, shown(p.key, p.box)])))
       // 重渲染：返回的每张图；后端说热态不干净时，其余发出去的也按全量列表重放一次
       const rendered = new Set(okRes.panels.map((p) => p.key))
@@ -576,6 +674,53 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   } finally {
     useQuickLayoutStore.setState({ busy: false, preview: null, live: null, drag: null })
   }
+}
+
+/** 点名时文件名最多这么多字（中间省略，保头保尾） */
+const NAME_CHARS = 24
+
+/**
+ * 没排成：一句话说清原因，能替用户走下一步的带一个按钮（不许无声失败、也不许只说「再试一次」）。
+ * `page_too_small` → 「自动调整画布」按内容重排；点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
+ */
+function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanRun): void {
+  const doc = useDocumentStore.getState().doc
+  const culprit = (res.refs ?? []).map((id) => doc.objects.find((o) => o.id === id)).find((o): o is PanelObject => o?.type === 'panel')
+  const name = culprit ? ellipsizeName(culprit.fileId.split('/').pop() ?? culprit.fileId, (t) => t.length, NAME_CHARS) : ''
+  const at = contextNow()
+  const show: StatusAction | undefined = culprit && {
+    label: note('quickLayoutShowFigure'),
+    run: () => {
+      if (sameContext(at)) useSelectionStore.getState().set([culprit.id])
+    },
+  }
+  if (res.code === 'page_too_small' && run.canvas === 'keep' && run.announce) {
+    const refit: StatusAction = {
+      label: note('quickLayoutRefit'),
+      run: () => {
+        if (!sameContext(at) || useQuickLayoutStore.getState().busy) return
+        const ids = new Set(run.involved.map((p) => p.id))
+        const involved = useDocumentStore.getState().doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
+        void runPlan({ ...run, involved, canvas: 'fit', ctx: at })
+      },
+    }
+    return say(note('quickLayoutPageTooSmall'), 'info', { action: refit })
+  }
+  if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
+  if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
+  const key =
+    res.code === 'too_few'
+      ? 'quickLayoutTooFew'
+      : res.code === 'page_too_small'
+        ? 'quickLayoutPageTooSmall'
+        : res.code === 'pro_outdated'
+          ? 'quickLayoutProOutdated'
+          : res.code === 'unavailable'
+            ? 'quickLayoutUnavailable'
+            : res.code === 'figure_obstacle'
+              ? 'quickLayoutFigureObstacle'
+              : 'quickLayoutFailed'
+  say(note(key, { pro: PRO_NAME }), 'info')
 }
 
 /** 落地之后的收尾：活动信号、「已排好 · 撤销」胶囊（拖分隔线静默）。*/
@@ -615,6 +760,8 @@ function memoOf(
 ): QuickLayoutMemo | undefined {
   const g = res.grid
   if (!g) return undefined
+  // 主图跨格的网格：分隔线与「拖分隔线重排」还不认跨格（格子不是一图一格），不留网格记忆——这一轮结果照常落，只是没有分隔线
+  if (g.spans && Object.keys(g.spans).length) return undefined
   const ids = Object.keys(g.cells)
   if (!ids.length || ids.some((id) => !sentKeys.has(id))) return undefined
   const boxes: QuickLayoutMemo['boxes'] = {}
@@ -688,20 +835,20 @@ export function landPanelResult(
 }
 
 /** 把排版方案写进一份文档草稿（真提交与「应用之后」的预览拷贝共用这一个改写，不会各算各的） */
-function applyPlanToDoc(
+export function applyPlanToDoc(
   d: FigureDocument,
   res: Extract<QuickLayoutResponse, { ok: true }>,
   memo: QuickLayoutMemo | undefined,
 ): void {
   // 旧的子图标签（「(a)」这类，与样式系统同一判据 `isSubLabel`）落在**这次真拿到新标签的那几张图**
-  // 原来的范围里（被裁剪的图按整图框，求解器的标签相对整图摆；外扩 5 mm）的，换成这次算好位置的新标签：重复点不叠标签，手加的 (a)(b) 也跟着落到对的地方。
+  // 原来的范围里（被裁剪的图按整图框，求解器的标签相对整图摆；外扩 `SUB_LABEL_CLEAR_MM`，与「序号」按钮同一个判据）的，换成这次算好位置的新标签：重复点不叠标签，手加的 (a)(b) 也跟着落到对的地方。
   // 固定的图（位图 / 旋转…）后端不回标签，它的旧标签原样留着
   const labelled = new Set(res.labels.map((l) => l.key))
   const before = d.objects
     .filter((o): o is PanelObject => o.type === 'panel' && labelled.has(o.id))
     .map(fullBoxOf)
   const near = (x: number, y: number) =>
-    before.some(([bx, by, bw, bh]) => x >= bx - 5 && x <= bx + bw + 5 && y >= by - 5 && y <= by + bh + 5)
+    before.some(([bx, by, bw, bh]) => nearPanelBox(x, y, { x: bx, y: by, w: bw, h: bh }))
   d.objects = d.objects.filter((o) => !(o.type === 'text' && isSubLabel(o) && near(o.x, o.y)))
   // 参与排版的图离开它们原来的布局组：否则尺寸一变，自动重排（`startLayoutAutoReflow`）120 ms 后
   // 会按旧组的排布把方案盖掉。与「取消成组」同写法：成员少于 2 个的布局组连同约束一起移除；同一次 commit，⌘Z 一并回去
@@ -726,7 +873,7 @@ function applyPlanToDoc(
     if (obj?.type === 'panel') landPanelResult(d, obj, p.patches, p.box)
   }
   res.labels.forEach((l, i) => {
-    d.objects.push(makeSubLabel(i, l.x, l.y))
+    d.objects.push(makeSubLabel(i, l.x, l.y, d.profile))
   })
   // 页面跟着内容收紧（同一条历史，⌘Z 一次撤回）
   // 注意：这里**不**置 `page.userSized`——那是「用户自己定过画布大小」的记号，排版自己写的不算

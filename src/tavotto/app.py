@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 """
-Tavotto — 论文多面板图可视化排版工具
-
-扫描 figures 目录中的 PDF（矢量）与 PNG/JPG 面板，在浏览器画布上自由
-拖拽 / 缩放 / 对齐 / 加标注，最终导出出版级 PNG（可选 DPI）和真矢量 PDF。
-
-用法:
-    tavotto [--figures 图目录] [--port 5089]      # 装成包后
-    ./run.sh [同上]                                # 源码树
+Tavotto 本地服务与命令行主入口（Flask 后端；`tavotto --help` 见 `main()`）。
 """
 
 from __future__ import annotations
@@ -64,7 +57,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.formparser import FormDataParser
 from werkzeug.wsgi import LimitedStream
 
-from . import pdfbackend, richtext, tiffprobe
+from . import __version__, pdfbackend, richtext, tiffprobe
 from .engine import (
     ai_attachments as engine_ai_attachments,
     ai_bridge as engine_ai,
@@ -72,15 +65,19 @@ from .engine import (
     ai_connections as engine_ai_connections,
     ai_convert as engine_ai_convert,
     ai_data_aichoice as engine_ai_data_aichoice,
+    ai_data_chat as engine_ai_data_chat,
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
+    ai_data_prepare_cli as engine_ai_data_prepare_cli,
     ai_data_prepare_figure as engine_ai_data_prepare_figure,
     ai_data_prepare_session as engine_ai_data_prepare_session,
     ai_data_progress as engine_ai_data_progress,
     ai_data_propose as engine_ai_data_propose,
     ai_data_roles as engine_ai_data_roles,
+    ai_data_route as engine_ai_data_route,
+    ai_data_service as engine_ai_data_service,
     ai_data_task as engine_ai_data_task,
     ai_figure_edit as engine_ai_figure_edit,
     ai_history as engine_ai_history,
@@ -94,6 +91,7 @@ from .engine import (
     bakedbaseline as engine_baked,
     bootstrap as engine_bootstrap,
     brand as engine_brand,
+    buildchannel as engine_buildchannel,
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
     cli as engine_cli,
@@ -105,7 +103,7 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
-    datafigsettle as engine_datafigsettle,
+    datalink as engine_datalink,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -155,6 +153,8 @@ from .engine import (
     launchctx as engine_launchctx,
     launcher as engine_launcher,
     layoutannotate as engine_layoutannotate,
+    layoutarrange as engine_layoutarrange,
+    layoutdigest as engine_layoutdigest,
     layoutdir as engine_layoutdir,
     layoutsession as engine_layoutsession,
     license as engine_license,
@@ -177,6 +177,7 @@ from .engine import (
     patchspec as engine_patchspec,
     pathignore as engine_pathignore,
     perfprobe as engine_perfprobe,
+    planbaseline as engine_planbaseline,
     pool as engine_pool,
     preparation as engine_preparation,
     prepsession as engine_prepsession,
@@ -190,7 +191,9 @@ from .engine import (
     projectenv as engine_projectenv,
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
+    projectroot as engine_projectroot,
     projscan as engine_projscan,
+    protelemetry as engine_protelemetry,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -812,6 +815,16 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
                 entry["stem"] = panel_stem
             if info is not None:  # 可参数化面板：有产出它的 matplotlib 脚本
                 entry.update(script=info["script"], cost=info["cost"])
+            # 写回会一并覆盖的同名另一后缀（`_write_source_files` 按磁盘选 `WRITE_BACK_EXT`）：被同名 PDF 让位
+            # 隐藏的 PNG 不进素材清单，前端的确认框只能靠这一项知道它在（Codex #2665）。只在确有时才发
+            if p.suffix.lower() in WRITE_BACK_EXT:
+                twins = [
+                    t.name
+                    for t in (p.with_suffix(ext) for ext in WRITE_BACK_EXT)
+                    if t != p and t.exists()
+                ]
+                if twins:
+                    entry["write_back_twins"] = twins
                 baseline_v = _baseline_version(panel_stem, baked)
                 if baseline_v and baseline_v["patches"]:
                     entry["baked_overrides"] = baseline_v["patches"]
@@ -894,6 +907,15 @@ def _no_project(_exc):
 def _document_error(exc):
     """文档结构不合法（含「来自更新版本的 Tavotto」「名称已被占用」）。"""
     return jsonify(exc.as_payload()), exc.status
+
+
+@app.errorhandler(engine_projectroot.ProjectFolderMissing)
+def _project_folder_missing(exc):
+    """项目文件夹被改名 / 挪走（或原位已是另一个目录）：409，原件与旧路径零改动（B4）。
+
+    不是 500、不是可重试的失败：重试一百次也一样，用户要做的是重新选一次文件夹。响应里不带路径。"""
+    LOG.warning("项目文件夹不在原位，这次写入被拦下（%s）", engine_logsafe.route(request.url_rule))
+    return jsonify(exc.as_payload()), 409
 
 
 @app.errorhandler(engine_atomicio.AtomicWriteError)
@@ -1365,6 +1387,9 @@ def _import_error(code: str, status: int, params: dict | None = None):
 
 def _import_write_error(exc: BaseException):
     """落盘失败 → 稳定 code：磁盘满 / 只读或没权限 / 其它（原因只进日志，不进响应）"""
+    if isinstance(exc, engine_projectroot.ProjectFolderMissing):
+        # 项目文件夹被改名 / 挪走（B4）：不是「写不进去」，用户要做的是重新选一次文件夹
+        return _project_folder_missing(exc)
     cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
     num = getattr(cause, "errno", None)
     LOG.warning("导入素材落盘失败: %s", type(cause).__name__)
@@ -2902,6 +2927,7 @@ def _serialize_figure_with_worker(
     source_path_required: bool = True,
     figure_origin=None,
     execution_profile: str | None = None,
+    transparent: bool = False,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -2999,18 +3025,51 @@ def _serialize_figure_with_worker(
             _execution_receipt(worker, script) if engine_enginesession.is_native(worker) else None
         )
     )
-    if origin_session is not None:
-        resp = origin_session.call("export", overrides, str(tmp), fmt, dpi, **companion_args)
-    elif artifact_source is None or include_svg or existing_only:
-        resp = worker.export(stem, overrides, str(tmp), fmt, dpi, **companion_args)
-    else:
-        worker, stem, resp = _engine_attempt(
+
+    def dispatch(args: dict) -> dict:
+        nonlocal worker, stem
+        if origin_session is not None:
+            return origin_session.call("export", overrides, str(tmp), fmt, dpi, **args)
+        if artifact_source is None or include_svg or existing_only:
+            return worker.export(stem, overrides, str(tmp), fmt, dpi, **args)
+        worker, stem, resp_ = _engine_attempt(
             rel_id,
             worker,
             stem,
-            lambda wk, st: wk.export(st, overrides, str(tmp), fmt, dpi, **companion_args),
+            lambda wk, st: wk.export(st, overrides, str(tmp), fmt, dpi, **args),
             artifact_source=artifact_source,
         )
+        return resp_
+
+    # 位图用的透明中间 PDF（QA 1207 P1-5）：figure / axes 底色一并去掉。只给 PDF 序列化、不与配对 SVG 同用；
+    # 旧 worker（签名里没有 `transparent`）静默不带，下面按应答里有没有 `transparent` 如实退回「只去页面底」。
+    transparent_args = (
+        _supported_export_kwargs(worker, transparent=True)
+        if (transparent or _TRANSPARENT_FIGURE.get())
+        and fmt == engine_exportreq.FORMAT_PDF
+        and svg_path is None
+        else {}
+    )
+    resp = None
+    if transparent_args:
+        try:
+            resp = dispatch({**companion_args, **transparent_args})
+        except engine_pool.WorkerError as exc:
+            # 只有 worker 拒了这个字段本身（协议层 `bad_request`）才退回普通那一遍重来；
+            # 脚本报错 / 超时之类原样抛——重试只会把失败的脚本再跑一遍，普通那一遍也一样会失败
+            if getattr(exc, "code", "") != "bad_request":
+                raise
+            resp = None
+        if resp is None or resp.get("transparent") is not True:
+            if sink is not None:
+                sink.append(f"{rel_id}: transparent figure background unavailable")
+            if resp is not None:
+                tmp.unlink(missing_ok=True)
+            resp = None
+        elif (done := _TRANSPARENT_FIGURE_DONE.get()) is not None:
+            done.add(rel_id)
+    if resp is None:
+        resp = dispatch(companion_args)
     assert_expected_execution()
     if (
         native_receipt is not None
@@ -4523,9 +4582,17 @@ def _export_produce_original_annotated(
         {src.figure_id}
         if src.figure_origin is not None
         or (
-            engine_exportroute.original_rerender(req.formats)
-            and Path(src.figure_id).suffix.lower() not in SVG_EXT
-            and _has_runnable_script(src.figure_id)
+            Path(src.figure_id).suffix.lower() not in SVG_EXT
+            and (
+                (
+                    (
+                        engine_exportroute.original_rerender(req.formats)
+                        or src.figure_id in job.rerender_sources
+                    )
+                    and _has_runnable_script(src.figure_id)
+                )
+                or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
+            )
         )
         else ()
     )
@@ -5034,6 +5101,9 @@ def _export_produce_chart_original(job, src, req, tmp_dir: Path):
                     else fmt in (engine_exportreq.FORMAT_PDF, engine_exportreq.FORMAT_EPS),
                     basis=basis,
                     manifest=manifest,
+                    background=_honoured_background(req, fmt)
+                    if fmt in engine_exportreq.RASTER_FORMATS
+                    else None,
                 )
             )
         except (_SceneEPSError, engine_pool.WorkerError) as exc:
@@ -5160,6 +5230,9 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
                         vector=fmt == engine_exportreq.FORMAT_PDF,
                         basis=convert,
                         manifest=manifest,
+                        background=_honoured_background(req, fmt)
+                        if fmt != engine_exportreq.FORMAT_PDF
+                        else None,
                     )
                 )
             except Exception as exc:  # noqa: BLE001 -- other formats remain deliverable
@@ -5288,8 +5361,13 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         or origin is not None
     )
     frozen = None
-    try_live = execution_source or (
-        _original_rerender(req.formats) and _has_runnable_script(src.figure_id)
+    try_live = (
+        execution_source
+        or (
+            (_original_rerender(req.formats) or src.figure_id in job.rerender_sources)
+            and _has_runnable_script(src.figure_id)
+        )
+        or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
     )
     if try_live:
         from .rendercore import sources as rc_sources
@@ -5309,9 +5387,18 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 with_text_svg=wants_svg,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
-                existing_only=wants_svg or not execution_source,
+                existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
             )
+        except engine_exportreq.ExportRequestError as exc:
+            # 「透明那一遍」里没有编辑的磁盘图：现画不成就退回磁盘原件（只去页面底），说一声
+            if (
+                execution_source
+                or not _TRANSPARENT_FIGURE.get()
+                or exc.code != "export_render_failed"
+            ):
+                raise
+            job.warnings.append(f"{src.figure_id}: transparent figure background unavailable")
         except rc_sources.SourceError as exc:
             if execution_source or exc.code != "source_needs_execution":
                 raise engine_exportreq.ExportRequestError(
@@ -5448,7 +5535,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
-                            error_code="svg_source_unsupported",
+                            # 有可重新运行的脚本、只是本次会话还没跑出快照：让人先运行脚本；
+                            # 「请改用 PDF」的 svg_source_unsupported 只属于真正没有脚本的来源
+                            error_code="svg_snapshot_missing"
+                            if _has_runnable_script(src.figure_id)
+                            else "svg_source_unsupported",
                             error_params={"id": src.figure_id},
                         )
                     )
@@ -5502,6 +5593,10 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         height_mm=page_mm_override[1] if page_mm_override else src.h_mm,
                         vector=False,
                         manifest=disk_source,
+                        # 位图源出来的就是那张图本身（PNG 逐字节复制、其它只转码）：透明请求没有生效
+                        background=engine_exportjob.BG_AS_SOURCE
+                        if raster_source
+                        else _honoured_background(req, fmt),
                     )
                 )
         except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
@@ -5673,6 +5768,96 @@ def _produce_original_eps(
     )
 
 
+#: 这一遍导出是不是「位图用的透明那一遍」（QA 1207 P1-5）：真的在脚本里把 figure / axes 底色去掉再出中间 PDF。
+#: 只由 `_export_produce_transparent_pass` 在作业线程里设置；`_serialize_figure_with_worker` 是唯一读它的地方。
+_TRANSPARENT_FIGURE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "tavotto_transparent_figure", default=False
+)
+
+
+#: 「透明那一遍」里 worker 真的回了 `transparent: True` 的图（rel_id）：报告按它说图内底色是否也去掉了。
+_TRANSPARENT_FIGURE_DONE: contextvars.ContextVar[set | None] = contextvars.ContextVar(
+    "tavotto_transparent_figure_done", default=None
+)
+
+
+@contextlib.contextmanager
+def _transparent_figure_pass():
+    done: set = set()
+    token = _TRANSPARENT_FIGURE.set(True)
+    done_token = _TRANSPARENT_FIGURE_DONE.set(done)
+    try:
+        yield done
+    finally:
+        _TRANSPARENT_FIGURE_DONE.reset(done_token)
+        _TRANSPARENT_FIGURE.reset(token)
+
+
+def _wants_transparent_figure(req) -> bool:
+    """勾了透明背景、且有 PNG / TIFF：脚本画的图要连底色一起去掉（没有脚本的图仍只去页面底）。"""
+    return req.background == engine_exportreq.BACKGROUND_TRANSPARENT and req.has_raster
+
+
+def _transparent_redraws_zero_edit(rel_id: str) -> bool:
+    """零编辑的这张图，「透明那一遍」要不要硬让脚本现画：磁盘 PDF 原件与 runtime 素材要（底色是脚本画死在里面的）。
+
+    磁盘**位图**不在此列：它能不能换成脚本重画归 ADR 0139 的采用闸（精确 / 来源驱动 + 用户对照）管，
+    导出不绕过它——采用过的位图带着编辑，本来就由脚本现画，透明标志照样跟着。静态 SVG 素材是字节基准，同样不碰。
+    """
+    if not _has_runnable_script(rel_id):
+        return False
+    return engine_runtimeasset.is_runtime_id(rel_id) or Path(rel_id).suffix.lower() in PDF_EXT
+
+
+def _transparent_panel_ids(objects) -> frozenset:
+    """画布上哪些零编辑面板在「透明那一遍」里要由脚本现画（`_transparent_redraws_zero_edit`）：
+    不是图表 / 历史快照 / 保存快照、没隐藏。带编辑的面板本来就由脚本现画，不用这里点名。"""
+    ids = set()
+    for o in objects or ():
+        if o.get("type") != "panel" or o.get("hidden") or o.get("chart") is not None:
+            continue
+        rel_id = str(o.get("id", ""))
+        if o.get("figure_snapshot") is not None or o.get("figure_origin") is not None:
+            continue
+        if _transparent_redraws_zero_edit(rel_id):
+            ids.add(rel_id)
+    return frozenset(ids)
+
+
+def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+    """透明背景 + 位图格式：位图那一份由脚本带着透明的 figure / axes 重画，矢量格式照旧（QA 1207 P1-5）。
+
+    PNG / TIFF 都是从 worker 序列化的**中间 PDF** 栅格化来的，而同一次作业的 PDF / SVG / EPS 共用另一份：
+    中间 PDF 一旦透明，矢量成品里的白底也会没掉（用户没要这个）。所以分两遍——矢量格式（及修改后的 .py）走原路、
+    请求原样；位图格式在 `_transparent_figure_pass` 里用同一个 worker、同一回执再序列化一份透明的。
+    没有脚本的图（磁盘 PDF / 位图）这一遍与原来一样只去页面底。
+    """
+    req = job.request
+    raster = tuple(f for f in req.formats if f in engine_exportreq.RASTER_FORMATS)
+    rest = tuple(f for f in req.formats if f not in engine_exportreq.RASTER_FORMATS)
+    produced: list = []
+    kw = {"artifact_sources": artifact_sources} if artifact_sources else {}
+    if rest or req.include_script:
+        sub_req = dataclasses.replace(req, formats=rest)
+        vector_dir = tmp_dir / "vector_pass"
+        vector_dir.mkdir(parents=True, exist_ok=True)
+        produced += _export_produce_plain(_PageJob(job, sub_req), vector_dir, **kw)
+    job.check_cancelled()
+    raster_req = dataclasses.replace(req, formats=raster, include_script=False)
+    raster_dir = tmp_dir / "transparent_pass"
+    raster_dir.mkdir(parents=True, exist_ok=True)
+    with _transparent_figure_pass() as redrawn:
+        raster_items = _export_produce_plain(_PageJob(job, raster_req), raster_dir, **kw)
+    if redrawn:
+        # 报告如实说：这几张位图里，有脚本的图连自己的底色也去掉了（不只是页面底）
+        for item in raster_items:
+            if item.background == engine_exportjob.BG_PAGE_TRANSPARENT:
+                item.background = engine_exportjob.BG_FIGURE_TRANSPARENT
+    produced += raster_items
+    order = {f: i for i, f in enumerate(req.formats)}
+    return sorted(produced, key=lambda item: order.get(item.format, len(order)))
+
+
 def _has_runnable_script(rel_id: str) -> bool:
     """这张图有没有可重新运行的脚本（runtime 素材天生有；磁盘图看注册表按 stem 的映射）。"""
     if engine_runtimeasset.is_runtime_id(rel_id):
@@ -5766,6 +5951,17 @@ def _export_produce_rendercore(
     from .rendercore import facade as rc_facade, job as rc_job, sources as rc_sources
 
     dpi = job.request.ppi or engine_exportreq.PPI_DEFAULT
+    if job.rerender_sources and job.request.canvas is not None:
+        # 外部审阅出排版图、用户选了「按脚本当前输出」的面板：现画、不取磁盘上的旧图（见 `ExportJob.rerender_sources`）
+        rerender_ids = frozenset(rerender_ids) | frozenset(
+            str(o["id"])
+            for o in job.request.canvas.objects
+            if o.get("type") == "panel"
+            and isinstance(o.get("id"), str)
+            and o["id"] in job.rerender_sources
+            and Path(o["id"]).suffix.lower() not in SVG_EXT
+            and _has_runnable_script(o["id"])
+        )
 
     class _StaticInProject:
         """项目根在**第一个面板**要解析时才问（`require_project()`）：只有文字 / 形状的画布不需要
@@ -5844,6 +6040,20 @@ def _export_produce_rendercore(
             if str(obj.get("id", "")) in rerender_ids:
                 try:
                     fs = self.execute(obj)
+                except engine_exportreq.ExportRequestError as exc:
+                    # 「透明那一遍」里没有编辑的磁盘图：脚本现画不成不该让本来能成的导出失败——
+                    # 退回磁盘原件（只去页面底），说一声
+                    if (
+                        not _TRANSPARENT_FIGURE.get()
+                        or exc.code != "export_render_failed"
+                        or obj.get("overrides")
+                        or engine_runtimeasset.is_runtime_id(str(obj.get("id", "")))
+                    ):
+                        raise
+                    job.warnings.append(
+                        f"{obj.get('id', '')}: transparent figure background unavailable"
+                    )
+                    return super().resolve(obj)
                 except rc_sources.SourceError as exc:
                     if (
                         exc.code != "source_needs_execution"
@@ -5874,9 +6084,12 @@ def _export_produce_rendercore(
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
             with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
-            or not engine_exportroute.wants_execution(
-                runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
-                overrides=obj.get("overrides"),
+            or (
+                not _TRANSPARENT_FIGURE.get()
+                and not engine_exportroute.wants_execution(
+                    runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
+                    overrides=obj.get("overrides"),
+                )
             ),
             **(
                 {"artifact_source": artifact_sources[obj["id"]]}
@@ -5910,6 +6123,11 @@ def _export_produce_rendercore(
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
+    # 页面底整体由 RenderPlan 的 background 决定：PDF / PNG / TIFF / SVG 一致
+    transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
+    for item in produced:
+        if transparent and item.tmp_path is not None and item.error_code is None:
+            item.background = engine_exportjob.BG_PAGE_TRANSPARENT
     return _note_scripted_raster(produced, _scripted_raster_panels(job.request))
 
 
@@ -6016,6 +6234,39 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
     for context in (artifact_sources or {}).values():
         _assert_artifact_current(context)
     pdfbackend.selected()  # 退役 / 写错的后端名在这里就报错（BackendSelectionError），不进作业再说
+    if (
+        job.request.merge_pdf is None
+        and not _TRANSPARENT_FIGURE.get()
+        and _wants_transparent_figure(job.request)
+        and _transparent_figure_applies(job.request)
+    ):
+        return _export_produce_transparent_pass(job, tmp_dir, artifact_sources=artifact_sources)
+    return _export_produce_plain(job, tmp_dir, artifact_sources=artifact_sources)
+
+
+def _transparent_figure_applies(req) -> bool:
+    """这次导出里有没有哪张图要靠脚本才去得掉底色（没有就不必分两遍，与原来逐字节相同）。"""
+    if req.scope == engine_exportreq.SCOPE_CANVAS:
+        objects = req.canvas.objects if req.canvas else ()
+        return bool(_transparent_panel_ids(objects)) or any(
+            o.get("type") == "panel"
+            and o.get("overrides")
+            and not o.get("hidden")
+            and o.get("chart") is None
+            and _has_runnable_script(str(o.get("id", "")))
+            for o in objects
+        )
+    src = req.original
+    if src is None or src.chart is not None or Path(src.figure_id).suffix.lower() in SVG_EXT:
+        return False
+    if src.figure_snapshot is not None or src.figure_origin is not None:
+        return False
+    if src.overrides:
+        return _has_runnable_script(src.figure_id)
+    return _transparent_redraws_zero_edit(src.figure_id)
+
+
+def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
     if job.request.merge_pdf is not None:
         return _export_produce_merged_pdf(job, tmp_dir, artifact_sources=artifact_sources)
     if job.request.scope == engine_exportreq.SCOPE_ORIGINAL:
@@ -6031,7 +6282,15 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
             produced.append(_produce_edited_script(job, tmp_dir))
         return produced
     return _export_produce_rendercore(
-        job, tmp_dir, **({"artifact_sources": artifact_sources} if artifact_sources else {})
+        job,
+        tmp_dir,
+        **({"artifact_sources": artifact_sources} if artifact_sources else {}),
+        # 「透明那一遍」：有脚本的面板即使没有编辑也由 worker 现画（磁盘文件里的底色是脚本画死的）
+        **(
+            {"rerender_ids": _transparent_panel_ids(job.request.canvas.objects)}
+            if _TRANSPARENT_FIGURE.get() and job.request.canvas is not None
+            else {}
+        ),
     )
 
 
@@ -6370,6 +6629,45 @@ def _verified_windows_r_source(
     return replay if archive is None else replace(replay, pdf=archive["pdf"])
 
 
+def _honoured_background(req, fmt: str) -> str | None:
+    """栅格化真的带了 `transparent=` 的那几处：请求透明时记 `page_transparent`，否则不声明。"""
+    if req.background == engine_exportreq.BACKGROUND_TRANSPARENT and fmt in (
+        engine_exportreq.RASTER_FORMATS
+    ):
+        return engine_exportjob.BG_PAGE_TRANSPARENT
+    return None
+
+
+def _style_check_delivery(request, files: list[dict]) -> dict:
+    """报告里「实际交付了什么」那几项：只认真正落盘的文件，不照抄请求。
+
+    * `formats`：实际交付的格式（按请求顺序）；`failed_formats`：请求了但没交付的。
+    * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
+      （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
+      图内容透明；`figure_transparent` = 位图里有脚本的图由脚本连 figure / axes 底色一起去掉了（没能去掉的
+      图另有警告）；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
+      PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
+    """
+    delivered = {f["format"] for f in files}
+    formats = [f for f in request.formats if f in delivered]
+    failed = [f for f in request.formats if f not in delivered]
+    requested = request.background
+    if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
+        effective = requested
+    elif any(f.get("background") == engine_exportjob.BG_FIGURE_TRANSPARENT for f in files):
+        effective = engine_exportjob.BG_FIGURE_TRANSPARENT
+    elif any(f.get("background") == engine_exportjob.BG_PAGE_TRANSPARENT for f in files):
+        effective = "page_transparent"
+    else:
+        effective = "as_source"
+    return {
+        "formats": formats,
+        "failed_formats": failed,
+        "background": effective,
+        "background_requested": requested,
+    }
+
+
 def _style_check_report(spec: dict):
     """样式检查报告的生成器（`include_style_check_report` 打开时才被调用）。
 
@@ -6392,6 +6690,12 @@ def _style_check_report(spec: dict):
                 "px": [o.width_px, o.height_px] if o.width_px and o.height_px else None,
                 "mm": [o.width_mm, o.height_mm] if o.width_mm and o.height_mm else None,
                 "vector": o.vector,
+                "background": o.background
+                or (
+                    engine_exportreq.BACKGROUND_WHITE
+                    if job.request.background != engine_exportreq.BACKGROUND_TRANSPARENT
+                    else engine_exportjob.BG_AS_SOURCE
+                ),
             }
             for o in outputs
             if o.status == engine_exportjob.STATUS_DONE
@@ -6400,9 +6704,8 @@ def _style_check_report(spec: dict):
             **payload,
             "version": 3,
             "scope": job.request.scope,
-            "formats": list(job.request.formats),
+            **_style_check_delivery(job.request, files),
             "ppi": job.request.ppi,
-            "background": job.request.background,
             "files": files,
             "ignored_transforms": (
                 list(job.request.original.ignored) if job.request.original else []
@@ -7982,6 +8285,16 @@ def _open_package_contents(z, doc, manifest):
                 "params": {"schema": schema},
             }
         ), 400
+    # schema 没变、只是用到了本版本满足不了的必需功能（ADR 0238 requires）：同样是「来自更新的版本」，
+    # 在落任何东西之前拒绝；不带格式号（这里没有可报的版本）
+    if engine_documents.requires_unsupported(doc):
+        return jsonify(
+            {
+                "error": "这个项目包用到了更新版本的功能，请升级后再打开",
+                "code": "package_requires_newer",
+                "params": {},
+            }
+        ), 400
     if "document_format" in manifest:
         if (
             schema != engine_documents.SCHEMA_CHART_PROJECT
@@ -8568,6 +8881,8 @@ def _open_project(path: Path, make_default: bool) -> dict:
     with _PROJECT_LOCK:
         existing = PROJECTS.get(pid)
     if existing is not None:
+        # 用户显式（重新）打开了这个路径：它现在就是项目，根目录的身份按眼前的重记（改名改回 / 重新选了同一个文件夹）
+        engine_projectroot.rebaseline(path)
         # 配置落盘失败时前端仍留在旧项目；成功后才发布后端的默认身份。
         if not ephemeral:
             engine_config.touch_recent(str(path))
@@ -8598,6 +8913,15 @@ def _open_project(path: Path, make_default: bool) -> dict:
             reg.load_data(cfg, source="<memory>")
         drafted, conflicts = True, sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
+    # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
+    engine_projectroot.register(
+        path,
+        anchors=(
+            engine_registry.REGISTRY_NAME,
+            engine_registry.LEGACY_REGISTRY_NAME,
+            engine_config.PROJECT_STORE_DIRNAME,
+        ),
+    )
     # 上次挪走项目时本机设置没迁完（ADR 0211 第一期 5 的待办标记）：再迁一次。不抛、幂等，没有标记就什么都不做
     engine_projectmigrate.retry_pending(path)
     # 刷新基线：现在的素材长什么样、注册表是哪一份。没有它，打开项目后的
@@ -8677,6 +9001,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
     # 桌面拥有的 native 会话是 sidecar 自己起的进程：关项目 = 真终止（含进程组 / Job），不留孤儿占着环境
@@ -8708,6 +9033,7 @@ def reset_projects(wait: bool = False) -> None:
         DEFAULT_PROJECT = None
     for pid in ids:
         close_project(pid, wait=wait)
+    engine_projectroot.forget_all()
     # 引导副本的登记表跟着清（项目都关了；目录留给下一次打开 / 启动清扫）
     _STAGE_COPIES.clear()
     _wait_svg_reclaim()
@@ -8861,14 +9187,30 @@ def project_export_dir(ctx: "ProjectCtx | None" = None) -> Path:
     return engine_config.project_export_dir(None if ctx is None else ctx.path, fallback=EXPORT_DIR)
 
 
+#: 写回备份根目录在项目 `tavottofile/` 里的目录名（2026-12-08 起的默认位置）
+BACKUP_DIRNAME = "original_backups"
+
+
+def legacy_backup_dir() -> Path:
+    """2026-12-08 之前的默认备份根（数据目录 `cache/original_backups/`）。
+
+    只读保留：已有备份原地不动、不迁移、不删（用户靠它「从备份目录拷回」），新备份不再写这里；
+    没有打开项目（没有 `tavottofile/` 可放）时仍是这里。"""
+    return CACHE_DIR / BACKUP_DIRNAME
+
+
 def project_backup_dir(ctx: "ProjectCtx | None" = None) -> Path:
-    """「写回原始文件」的备份根目录（项目设置可覆盖）。"""
-    default = CACHE_DIR / "original_backups"
+    """「写回原始文件」的备份根目录。
+
+    项目设置 `backup_dir` 覆盖一切；没设置时是项目自己的 `tavottofile/original_backups/`
+    （备份跟着项目走、用户在自己的项目目录里就找得到）；没有项目时退回 `legacy_backup_dir()`。"""
     ctx = ctx if ctx is not None else _request_ctx()
     if ctx is None:
-        return default
+        return legacy_backup_dir()
     d = engine_config.project_settings(str(ctx.path)).get("backup_dir")
-    return Path(d).expanduser() if d else default
+    if d:
+        return Path(d).expanduser()
+    return engine_config.project_store_dir(ctx.path) / BACKUP_DIRNAME
 
 
 #: `/api/diagnostics` 的探测预算（#512）。两项探测彼此独立、**并行**跑，
@@ -9936,11 +10278,9 @@ def _review_off():
     return _review_error(engine_reviewshare.ReviewError("disabled", 404))
 
 
-def _review_render(target: dict, render: dict, long_edge: int):
-    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
-
-    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
-    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+def _review_spec(target: dict, render: dict) -> tuple[str, dict, dict, float, list]:
+    """分享要出的那张图的导出请求：`(kind, seg, spec, long_mm, panels)`。出图回调与分享对话框的预览共用这一处。
+    `panels` = 要做基线核对的面板 `(图 id, overrides)`。"""
     pdfbackend.selected()
     kind = target["kind"]
     if kind == "figure":
@@ -9948,7 +10288,25 @@ def _review_render(target: dict, render: dict, long_edge: int):
         if not isinstance(seg, dict):
             raise ValueError("render_original_missing")
         long_mm = max(float(seg.get("w_mm") or 0), float(seg.get("h_mm") or 0))
-        spec = {"scope": engine_exportreq.SCOPE_ORIGINAL, "original": seg}
+        # `object_id`（标注的不透明 id）只给元素表用，不进导出请求
+        spec = {
+            "scope": engine_exportreq.SCOPE_ORIGINAL,
+            "original": {
+                **seg,
+                **(
+                    {
+                        "objects": [
+                            {k: v for k, v in o.items() if k != "object_id"}
+                            if isinstance(o, dict)
+                            else o
+                            for o in seg["objects"]
+                        ]
+                    }
+                    if isinstance(seg.get("objects"), list)
+                    else {}
+                ),
+            },
+        }
     else:
         seg = render.get("canvas")
         if not isinstance(seg, dict):
@@ -9963,14 +10321,57 @@ def _review_render(target: dict, render: dict, long_edge: int):
             ],
         }
         spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": export_seg}
-    data, job = _export_png_bytes(spec, long_mm, long_edge)
-    elements, size_mm = _review_elements(kind, job.request, seg)
+    if kind == "figure":
+        panels = [(str(seg.get("figure_id") or ""), seg.get("overrides") or [])]
+    else:
+        panels = [
+            (o["id"], o.get("overrides") or [])
+            for o in seg.get("objects") or []
+            if isinstance(o, dict)
+            and o.get("type") == "panel"
+            and not o.get("hidden")
+            and isinstance(o.get("id"), str)
+        ]
+    return kind, seg, spec, long_mm, panels
+
+
+def _review_render(target: dict, render: dict, long_edge: int):
+    """出图回调（`reviewshare.set_renderer`）：现有导出管线出一张 PNG（长边约 `long_edge` px）+ 元素表。
+
+    只调 `_export_produce`（不经 `exportjob.run`），中间文件全在这次私有的临时目录，**不写项目导出目录**。
+    元素表取 worker 的 manifest JSON（`_hot_manifest`）；拿不到（位图 / 矢量素材没有脚本）只有面板外框。"""
+    kind, seg, spec, long_mm, panels = _review_spec(target, render)
+    # 基线核对（画面 = 磁盘上的静态图文件，元素表 = 脚本热会话；脚本改过没重跑时两者是两张图，网页上的框就对不上）：
+    # 对不上就让用户选，选「按脚本当前输出」的面板由脚本现画——画面与元素表同一份；比不了的照旧发
+    rerender = _review_source_check([p for p in panels if p[0]])
+    # 元素表先取（它把热会话建起来），随后现画的面板由**同一个热会话**出图
+    held: dict = {}
+
+    def elements_first(job) -> None:
+        held["out"] = _review_elements(kind, job.request, seg)
+
+    data, job = _export_png_bytes(
+        spec,
+        long_mm,
+        long_edge,
+        rerender=rerender,
+        before_produce=elements_first if rerender else None,
+    )
+    elements, size_mm = held["out"] if rerender else _review_elements(kind, job.request, seg)
     return engine_reviewshare.Rendered(data, elements, size_mm)
 
 
-def _export_png_bytes(spec: dict, long_mm: float, long_edge: int):
+def _export_png_bytes(
+    spec: dict,
+    long_mm: float,
+    long_edge: int,
+    *,
+    rerender: frozenset = frozenset(),
+    before_produce=None,
+):
     """导出管线出一张 PNG（长边约 `long_edge` px），**不写项目导出目录**：中间文件全在私有临时目录。→ `(PNG 字节, job)`。
-    外部审阅的出图回调与修改方案的整版预览（`/api/change-plans/layout-preview`）共用这一处。"""
+    外部审阅的出图回调与修改方案的整版预览（`/api/change-plans/layout-preview`）共用这一处。
+    `rerender`：这些图（面板 id）有脚本就由 worker 现画、不取磁盘旧产物（`ExportJob.rerender_sources`）；`before_produce(job)` 在出图之前调一次。"""
     ppi = round(long_edge / (long_mm / 25.4)) if long_mm > 0 else round(long_edge / 12)
     spec.update(
         {
@@ -9983,6 +10384,9 @@ def _export_png_bytes(spec: dict, long_mm: float, long_edge: int):
     tmp = Path(tempfile.mkdtemp(prefix="render-", dir=_review_tmp_root()))
     try:
         job = engine_exportjob.prepare(spec, tmp / "out")
+        job.rerender_sources = frozenset(rerender)
+        if before_produce is not None:
+            before_produce(job)
         artifact_sources = _export_artifact_sources(job.request)
         produced = _export_produce(
             job, tmp, **({"artifact_sources": artifact_sources} if artifact_sources else {})
@@ -10033,7 +10437,14 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
     """(元素表, 图幅 mm)；图幅给审阅页按 mm 算点选容差（与画布同一口径），拿不到 None。"""
     if kind == "figure":
         man = _review_manifest(req.original.figure_id, req.original.overrides)
-        return engine_reviewshare.manifest_elements(man), engine_reviewshare.manifest_size_mm(man)
+        els = engine_reviewshare.manifest_elements(man)
+        # 单图上的画布标注（`original.objects`，页面 mm 坐标）：画在快照上，也要点得中
+        page = req.original.page_mm
+        if page and req.original.objects:
+            els += engine_reviewshare.annotation_elements(
+                page[0], page[1], seg.get("objects"), {e["gid"] for e in els}
+            )
+        return els, engine_reviewshare.manifest_size_mm(man)
     # 前端原样的对象（带 `object_id`）与规范化后的请求对象一一对齐；面板键（`panel_keys`）是不透明的：
     # 导出请求里对象的 `id` 是图的项目内路径，不许进元素表
     src = [o for o in (seg.get("objects") or []) if isinstance(o, dict)]
@@ -10156,6 +10567,58 @@ def api_review_status():
     if not engine_reviewshare.enabled():
         return _review_off()
     return _review_json(engine_reviewshare.status())
+
+
+@app.get("/api/review/drift/<which>.png")
+def api_review_drift_image(which: str):
+    """「图文件与脚本当前输出不一致」选择卡的两张对照图（`file` / `script`；最近一次分享失败时的，只在内存里）。"""
+    data = engine_reviewshare.drift_image(which) if which in ("file", "script") else None
+    if data is None:
+        return _review_off()
+    resp = send_file(io.BytesIO(data), mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+#: 分享对话框预览图的长边（px）：只是给人看的缩略大图，不是上传的那张
+_REVIEW_PREVIEW_EDGE = 960
+
+
+@app.post("/api/review/preview")
+def api_review_preview():
+    """分享对话框的预览：**用户在对话框里看到的必须是实际发出去的那张**。
+
+    面板是静态图文件 + 挂着脚本、且这一对已被用户确认过「按脚本当前输出」时，分享会由脚本现画（见 `_review_render`），
+    而对话框默认画的是画布里那张旧图文件——两者就不一样了。这时回脚本现画的 PNG（与分享同一条出图路径）；
+    没有这种面板（或没确认过——真发时会先给选择卡）回 204，前端照旧画画布里的那张。只看「已确认」的，不渲脚本、不比像素。"""
+    if not engine_reviewshare.enabled():
+        return _review_off()
+    body = _review_body()
+    try:
+        target = engine_reviewshare._clean_target(body.get("target"))
+        render = body.get("render")
+        if not isinstance(render, dict):
+            return _review_json({"ok": False, "error": "render_required"}, 422)
+        kind, _seg, spec, long_mm, panels = _review_spec(target, render)
+        rerender = _review_source_check([p for p in panels if p[0]], accepted_only=True)
+        if not rerender:
+            return ("", 204, {"Cache-Control": "no-store"})
+
+        # 与真发同一条初始化：先取元素表把热会话建起来（冷会话——重启 / worker 被回收后——否则退回旧图文件）
+        def elements_first(job) -> None:
+            _review_elements(kind, job.request, _seg)
+
+        data, _job = _export_png_bytes(
+            spec, long_mm, _REVIEW_PREVIEW_EDGE, rerender=rerender, before_produce=elements_first
+        )
+    except engine_reviewshare.ReviewError as exc:
+        return _review_error(exc)
+    except Exception:  # noqa: BLE001 —— 预览只是辅助：出不来就让前端画画布里那张，不挡分享
+        LOG.info("分享预览: 出图失败", exc_info=True)
+        return ("", 204, {"Cache-Control": "no-store"})
+    resp = send_file(io.BytesIO(data), mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.post("/api/review/dismiss")
@@ -10327,6 +10790,365 @@ def api_projects_recent():
     return resp
 
 
+#: 主页最近项目缩略图：读排版正文的字节上限（超过就当没有，退到第一张图）
+RECENT_THUMB_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _listed_project_dir(raw: str) -> Path | None:
+    """`raw` 是最近 / 收藏列表里记着的项目路径、且目录还在 → 它的目录；否则 `None`。
+
+    缩略图接口的**唯一入口守卫**：客户端给的路径只用来在这两份列表里查，绝不当文件路径直接读
+    （不是任意路径读取）。比较走 `normalize_path_identity`（大小写不敏感的卷上两边写法不同也认得）。"""
+    if not raw:
+        return None
+    want = engine_config.normalize_path_identity(raw)
+    for e in [*engine_config.recent_projects(), *engine_config.pinned_projects()]:
+        p = e.get("path")
+        if isinstance(p, str) and engine_config.normalize_path_identity(p) == want:
+            d = Path(p)
+            return d if d.is_dir() else None
+    return None
+
+
+#: 一张卡最多给几个面板取真实的图（其余面板保留空框）
+RECENT_THUMB_MAX_PANELS = 6
+#: 「第一张图」内存缓存的最长寿命（秒）：目录 mtime 只反映项目根这一层，深层新增靠它兜底
+RECENT_THUMB_ASSET_TTL = 30.0
+_RECENT_THUMB_LOCK = threading.Lock()
+#: 项目身份 → (排版指纹, 修订标识, 草图)；只在内存，不落盘
+_RECENT_THUMB_SKETCHES: dict[str, tuple[tuple, str, dict | None, list]] = {}
+#: 项目身份 → (根目录 mtime_ns, 记下的时刻, 第一张图的真实路径或 None)
+_RECENT_THUMB_ASSETS: dict[str, tuple[int, float, str | None]] = {}
+_RECENT_THUMB_CACHE_MAX = 64
+
+
+def _recent_thumb_remember(table: dict, key: str, value) -> None:
+    with _RECENT_THUMB_LOCK:
+        if key not in table and len(table) >= _RECENT_THUMB_CACHE_MAX:
+            table.pop(next(iter(table)))
+        table[key] = value
+
+
+def _recent_thumb_layout(root: Path) -> tuple[str, dict, list] | None:
+    """项目里**最近改过**的一份排版 → `(修订标识, 草图, 面板来源表)`；没有 / 读不了 / 太大 → `None`。
+    面板来源表与「草图里要取图的面板」一一对应（同序），每项是 `{figureSnapshot, overrides}`——取图时据此找图快照。
+
+    修订标识 = 文件 `mtime_ns-大小`：草图响应带上它、取面板图时原样带回，排版在两次请求之间变了就对不上（404），
+    图与框不会错位。解析结果按「项目 + 文件指纹」缓存在内存，同一张卡的多次取图不重复解析。"""
+    # 与「打开」列表同一套发现规则：`tavottofile/` 优先、旧项目 `canvases/` 其次；数据目录里的排版不属于某个项目，不看
+    store = engine_config.project_store_dir(root)
+    found = _discover_layouts([store, root / "canvases"], store)
+    if not found:
+        return None
+    path, st = max(found.values(), key=lambda v: v[1].st_mtime_ns)
+    rev = f"{st.st_mtime_ns}-{st.st_size}"
+    ident = engine_config.normalize_path_identity(root)
+    stamp = (str(path), rev)
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_SKETCHES.get(ident)
+    if hit is not None and hit[0] == stamp:
+        return (hit[1], hit[2], hit[3]) if hit[2] is not None else None
+    sketch: dict | None = None
+    sources: list = []
+    if st.st_size <= RECENT_THUMB_MAX_BYTES:
+        try:
+            loaded = engine_documents.loads_document(path.read_bytes())
+            doc = engine_documents.validate_document(loaded, require_sources=False)
+            sketch = _version_sketch(
+                {"doc": doc, "canvasId": doc.get("activeCanvasId")}, THUMB_SKETCH_OBJECTS, 0
+            )
+            sources = _recent_thumb_panel_sources(doc, sketch)
+        except Exception:  # noqa: BLE001 —— 一份读不懂的排版只让这张缩略图退到下一档，不让主页 500
+            sketch, sources = None, []
+    _recent_thumb_remember(_RECENT_THUMB_SKETCHES, ident, (stamp, rev, sketch, sources))
+    return (rev, sketch, sources) if sketch is not None else None
+
+
+def _recent_thumb_panel_sources(doc: dict, sketch: dict | None) -> list[dict]:
+    """与 `_recent_thumb_panels(sketch)` 同序的面板来源：对 `_version_sketch` 取对象的筛法（跳过隐藏 / 无类型、最多
+    `THUMB_SKETCH_OBJECTS` 个）逐字照做，再留下带 `fileId` 的面板——序号才对得上。"""
+    if sketch is None:
+        return []
+    resolved = _sketch_canvas(doc, doc.get("activeCanvasId"))
+    if resolved is None:
+        return []
+    out: list[dict] = []
+    taken = 0
+    for o in resolved[1]:
+        if taken >= THUMB_SKETCH_OBJECTS:
+            break
+        if not isinstance(o, dict) or o.get("hidden") or not isinstance(o.get("type"), str):
+            continue
+        taken += 1
+        if o["type"] == "panel" and isinstance(o.get("fileId"), str):
+            out.append({"figureSnapshot": o.get("figureSnapshot"), "overrides": o.get("overrides")})
+    return out
+
+
+#: 草图最多画多少个对象（与前端 `THUMB_OBJECT_LIMIT` 同值；小卡片用不着更多）
+THUMB_SKETCH_OBJECTS = 40
+
+
+def _recent_thumb_panels(sketch: dict) -> list[dict]:
+    """草图里**要取图的面板**，按画面顺序：序号就是 `panel=<序号>` 的主语。
+    与前端 `CanvasThumb` 的画法同一判据（先滤隐藏、再截 40、只算带 `fileId` 的面板）。"""
+    objs = [o for o in sketch.get("objects", []) if not o.get("hidden")][:THUMB_SKETCH_OBJECTS]
+    return [o for o in objs if o.get("type") == "panel" and isinstance(o.get("fileId"), str)]
+
+
+def _recent_thumb_panel_file(root: Path, sketch: dict, index: int) -> Path | None:
+    """第 `index` 个面板引用的图在项目里的真实文件；越界 / runtime 图 / 不在项目内 / 缺失 / 不算素材 → `None`。"""
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS):
+        return None
+    o = panels[index]
+    fid = o["fileId"]
+    if o.get("fileKind") == "runtime" or fid.startswith("runtime:") or not fid:
+        return None
+    real = engine_projectenv.contained_path(root, root / fid)
+    if real is None:
+        return None
+    path = Path(real)
+    if not path.is_file() or path.suffix.lower() not in PDF_EXT | IMG_EXT:
+        return None
+    try:
+        rel = path.relative_to(Path(os.path.realpath(root)))
+    except ValueError:
+        return None
+    if not engine_refresh.is_inventoried(rel.as_posix()):
+        return None
+    if path.suffix.lower() in TIFF_EXT:
+        try:
+            tiffprobe.check(path)
+        except tiffprobe.UnsupportedTiff:
+            return None
+    return path
+
+
+#: 图快照的 PDF 副本最大多大（再大就不为一张缩略图读它，退到磁盘上的图）
+RECENT_THUMB_SNAPSHOT_PDF_MAX = 16 * 1024 * 1024
+#: 这些副本在盘上合计最多占多少；超了从最旧的删起（删掉的下次要用时从快照库重写）
+RECENT_THUMB_SNAPSHOT_CACHE_MAX = 128 * 1024 * 1024
+#: (项目身份, 快照 id, 编辑哈希, 改指指纹) → 已写好的 PDF 副本路径；命中且文件还在就不重读快照库
+_RECENT_THUMB_SNAPSHOT_FILES: dict[tuple, str] = {}
+
+
+def _prune_recent_snapshots(keep: Path) -> None:
+    """图快照 PDF 副本按 mtime 从旧到新删至预算内；刚写好的 `keep` 不删（调用方马上要用）。"""
+    entries = []
+    for p in keep.parent.glob("*.pdf"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        entries.append((st.st_mtime_ns, st.st_size, p))
+    total = sum(size for _, size, _ in entries)
+    for _, size, p in sorted(entries, key=lambda e: e[0]):
+        if total <= RECENT_THUMB_SNAPSHOT_CACHE_MAX:
+            break
+        if p == keep:
+            continue
+        try:
+            p.unlink()
+        except OSError:  # 别的请求正读着（Windows）：留到下次
+            continue
+        total -= size
+
+
+def _recent_thumb_panel_snapshot_pdf(root: Path, layout: tuple, index: int) -> Path | None:
+    """第 `index` 个图面板在项目图快照库里的 PDF 副本（应用数据目录下、内容寻址）；没有 / 对不上 / 坏 → `None`。
+
+    **只读已存在的快照**：不跑用户脚本、不起 worker。快照带用户的图内修改，runtime 图（项目里没有文件）也靠它显示。
+    读取走 `svgstore.load_document_snapshot`——与画布打开排版时读历史快照同一条路：引用的闭合 schema、来源 /
+    编辑哈希 / 改指指纹三者对得上、PDF 与 SVG 配对的字节核验都在里面，坏快照一律 `None`，退到下一档（磁盘上的图）。"""
+    from .engine import svgstore
+
+    _rev, sketch, sources = layout
+    panels = _recent_thumb_panels(sketch)
+    if not 0 <= index < min(len(panels), RECENT_THUMB_MAX_PANELS) or index >= len(sources):
+        return None
+    fid, src = panels[index]["fileId"], sources[index]
+    overrides = src.get("overrides")
+    if not isinstance(overrides, list) or src.get("figureSnapshot") is None:
+        return None
+    try:
+        reference = svgstore.validate_reference(src["figureSnapshot"])
+        _canonical, dropped = engine_patchspec.canonicalize_with_diagnostics(overrides)
+        if dropped:
+            return None
+        if not engine_runtimeasset.is_runtime_id(fid) and (
+            not fid or engine_projectenv.contained_path(root, root / fid) is None
+        ):
+            return None
+        patch_hash = engine_patchspec.patch_hash(overrides)
+        remap = engine_inputremap.fingerprint(root)
+        key = (
+            engine_config.normalize_path_identity(root),
+            reference["snapshotId"],
+            patch_hash,
+            remap,
+            fid,
+        )
+        with _RECENT_THUMB_LOCK:
+            known = _RECENT_THUMB_SNAPSHOT_FILES.get(key)
+        if known is not None and Path(known).is_file():
+            return Path(known)
+        record = svgstore.load_document_snapshot(
+            root,
+            reference,
+            source_id=fid,
+            patch_hash=patch_hash,
+            remap_fingerprint=remap,
+            storage_root=_svg_storage_root(root),
+        )
+        pdf = record.get("pdf") if isinstance(record, dict) else None
+        if not isinstance(pdf, bytes) or not pdf or len(pdf) > RECENT_THUMB_SNAPSHOT_PDF_MAX:
+            return None
+        target = CACHE_DIR / "recent-snapshots" / f"{hashlib.sha256(pdf).hexdigest()}.pdf"
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            engine_atomicio.write_bytes(target, pdf)
+            _prune_recent_snapshots(target)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+    _recent_thumb_remember(_RECENT_THUMB_SNAPSHOT_FILES, key, str(target))
+    return target
+
+
+def _recent_thumb_first_asset(root: Path) -> Path | None:
+    """项目里「第一张图」：与素材栏同一份盘点判据（`iter_assets`），按层级浅、路径字典序取第一个能渲染的
+    （PDF / 位图；SVG 与超出支持范围的 TIFF 不算）。结果缓存在内存：按项目身份 + 根目录 mtime 失效，
+    另有 `RECENT_THUMB_ASSET_TTL` 兜底；命中时只核文件还在。"""
+    ident = engine_config.normalize_path_identity(root)
+    try:
+        root_mtime = root.stat().st_mtime_ns
+    except OSError:
+        return None
+    now = time.monotonic()
+    with _RECENT_THUMB_LOCK:
+        hit = _RECENT_THUMB_ASSETS.get(ident)
+    if hit is not None and hit[0] == root_mtime and now - hit[1] < RECENT_THUMB_ASSET_TTL:
+        if hit[2] is None:
+            return None
+        if Path(hit[2]).is_file():
+            return Path(hit[2])
+    found = _recent_thumb_scan_first_asset(root)
+    _recent_thumb_remember(
+        _RECENT_THUMB_ASSETS, ident, (root_mtime, now, None if found is None else str(found))
+    )
+    return found
+
+
+def _recent_thumb_scan_first_asset(root: Path) -> Path | None:
+    try:
+        assets = engine_refresh.iter_assets(root)
+    except OSError:
+        return None
+    real_root = root.resolve()
+    ranked = []
+    for p, _kind in assets:
+        if p.suffix.lower() in SVG_EXT:
+            continue
+        try:
+            rel = p.resolve().relative_to(real_root)
+        except (OSError, ValueError):
+            continue
+        ranked.append((len(rel.parts), rel.as_posix().lower(), p))
+    for _depth, _key, p in sorted(ranked, key=lambda r: r[:2]):
+        if p.suffix.lower() in TIFF_EXT:
+            try:
+                tiffprobe.check(p)
+            except tiffprobe.UnsupportedTiff:
+                continue
+        return p
+    return None
+
+
+@app.get("/api/projects/thumb")
+def api_projects_thumb():
+    """主页「最近项目」一张卡的缩略图事实（懒取：卡片出现才问，`/api/projects/recent` 本身不带）。
+
+    `path` 必须是最近 / 收藏列表里的项目（`_listed_project_dir`），不是任意路径。回
+    `{kind: "sketch", rev, sketch: {page, objects}}`（最近一份排版；`rev` 是它的修订标识，取面板图时带回）｜
+    `{kind: "image", mtime}`（没有排版，退到项目里第一张图，图本体走 `/api/projects/thumb/image`）｜
+    `{kind: "none"}`（什么都没有，前端保留斜线占位）。只读，不写项目目录。"""
+    raw = request.args.get("path", "")
+    root = _listed_project_dir(raw)
+    out: dict = {"kind": "none"}
+    if root is not None:
+        layout = _recent_thumb_layout(root)
+        if layout is not None:
+            out = {"kind": "sketch", "rev": layout[0], "sketch": layout[1]}
+        else:
+            asset = _recent_thumb_first_asset(root)
+            if asset is not None:
+                try:
+                    out = {"kind": "image", "mtime": int(asset.stat().st_mtime)}
+                except OSError:
+                    pass
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/projects/thumb/image")
+def api_projects_thumb_image():
+    """主页最近项目的小缩略图 PNG（宽 200 档，与素材栏同一条渲染缓存）。客户端永远不指名文件：
+    * 不带 `panel`：项目里「第一张图」（`/api/projects/thumb` 判为 `image` 时用）；
+    * 带 `panel=<序号>&rev=<修订标识>`：最近一份排版草图里第 N 个图面板引用的图。服务端从同一份排版重新解析；
+      `rev` 对不上（排版在两次请求之间变了）/ 序号越界（上限 `RECENT_THUMB_MAX_PANELS`）/ 图不在项目内 / 缺失 → 404。
+    没有图或渲染失败一律 404，前端静默保留空框 / 斜线。"""
+    from .rendercore import facade as rc_facade, preview as rc_preview
+
+    root = _listed_project_dir(request.args.get("path", ""))
+    if root is None:
+        abort(404)
+    source_id: str | None = None
+    if "panel" in request.args:
+        layout = _recent_thumb_layout(root)
+        if layout is None or request.args.get("rev", "") != layout[0]:
+            abort(404)
+        try:
+            index = int(request.args["panel"])
+        except ValueError:
+            abort(404)
+        asset = _recent_thumb_panel_snapshot_pdf(root, layout, index)
+        source_id = f"recent-snapshot:{asset}" if asset is not None else None
+        if asset is None:
+            asset = _recent_thumb_panel_file(root, layout[1], index)
+    else:
+        asset = _recent_thumb_first_asset(root)
+    if asset is None:
+        abort(404)
+    if source_id is None:
+        real = engine_projectenv.contained_path(root, asset.absolute())
+        if real is None:
+            abort(404)
+        source_id = f"recent:{real}"
+    else:
+        real = str(asset)  # 图快照的 PDF 副本在应用数据目录里（内容寻址），不在项目内
+    cache = rc_facade.preview_cache(CACHE_DIR, max_bytes=RENDER_CACHE_MAX_BYTES)
+    try:
+        cached = cache.get(source_id, Path(real), RENDER_BUCKETS[0], hold=True)
+    except rc_preview.PreviewError as exc:
+        if exc.code == "render_queue_full":
+            resp = jsonify({"error": str(exc), "code": exc.code})
+            resp.status_code = 503
+            resp.headers["Retry-After"] = "1"
+            return resp
+        abort(404)
+    try:
+        fh = open(cached, "rb")  # noqa: SIM115 —— 交给 send_file
+        st = os.fstat(fh.fileno())
+    finally:
+        cache.release(cached)
+    resp = send_file(
+        fh, mimetype="image/png", conditional=True, etag=cached.stem, last_modified=st.st_mtime
+    )
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.post("/api/projects/pinned")
 def api_projects_pinned():
     """对收藏列表做一个操作（add / remove / move），回新列表；只改配置，不碰磁盘内容。
@@ -10423,11 +11245,11 @@ def api_projects_open():
             with _tutorial_operation(p):
                 p.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            # 响应里不带路径与系统原文（`str(exc)` 含绝对路径）；原因按 errno 归成稳定 code
             return jsonify(
                 {
-                    "error": f"无法创建目录: {exc}",
-                    "code": "mkdir_failed",
-                    "params": {"reason": str(exc)},
+                    "error": "无法创建目录",
+                    "code": engine_atomicio.classify_oserror("mkdir_failed", exc),
                 }
             ), 400
     try:
@@ -11912,6 +12734,8 @@ def api_runtime_remove():
         # 先删 cache 再摘登记会让"登记还在、cache 没了"的中间态被别人看到；反过来中间态是
         # "登记没了、cache 残留"，cache 本来就是可删的派生物（prune_cache 会收），所以先摘登记。
         engine_discover.unregister_stem(ctx.path, script, stem)
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 全局 409 `project_folder_missing`（B4）
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12061,6 +12885,8 @@ def api_registry_write():
             notes=str(body.get("notes") or ""),
             append=append,
         )
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 交给全局的 409 `project_folder_missing`（B4），不折成「注册表更新失败」
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12083,7 +12909,7 @@ def api_project_settings():
             if val:
                 d = Path(val).expanduser()
                 try:
-                    d.mkdir(parents=True, exist_ok=True)
+                    engine_projectroot.mkdirs(d)
                 except OSError as exc:
                     return jsonify(
                         {
@@ -13925,6 +14751,7 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
         ), 400
     t0 = time.time()
     t_get = time.perf_counter()
+    req_started = time.monotonic()  # 「停止」只作废**此前**发起的请求（`_stopped_since`）
     # 取会话会起解释器 / 准备环境，必须在这段静默等待之前给界面进度。
     # 此时还不知道 worker.built，不把「准备中」谎报成冷启动。
     pj = current_ctx().id
@@ -13976,6 +14803,13 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
         # 准备态同样须有终局；原异常留给原有 Flask handler，HTTP/code 不变。
         sse_publish("render.failed", {"pj": pj, "id": rel_id, "error": str(exc)})
         raise
+    # 用户在这次请求还在准备（取会话）时点了「停止」：那一刻池里没有会话可杀，到这里认账——
+    # 不起跑脚本。会话本身没有 build 过就留着（懒构建，闲着无害）；不动它，免得误伤停止之后新发起的重新运行
+    if _stopped_since(
+        pj, getattr(worker, "script_name", ""), getattr(worker, "run", None), req_started
+    ):
+        sse_publish("render.failed", {"pj": pj, "id": rel_id, "error": "render_stopped"})
+        return jsonify({"error": "构建已被停止", "code": "render_stopped"}), 409
     # 进度与终局事件都得带 pj：前端 renderStore 按 fileId 索引且不分项目，不带的话
     # 另一个标签页里同名的面板（到处都是的 Fig1.pdf）会跟着显示「正在构建…」
     sse_publish(
@@ -14336,11 +15170,104 @@ def api_engine_specfix():
     return jsonify(out)
 
 
+# --- 高级功能运行结果的匿名统计（`pro_feature_result`，CONSENT_VERSION 7）：Flask 与发送在这里，词表与纯函数在 `engine/protelemetry.py` ---
+def _pro_run() -> "engine_protelemetry.Run | None":
+    return getattr(g, "pro_run", None) if has_request_context() else None
+
+
+def _pro_note(*, feature: str, figures: int) -> None:
+    """路由知道「实际走哪条路 / 排几张图」之后补记一次。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.feature, run.figures = feature, figures
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_note_error(exc: BaseException) -> None:
+    """路由抓到引擎的方案异常时交一下它的文字，只供 `protelemetry.unmet_flags` 对着闭表读。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.error_text = str(exc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_emit(run: "engine_protelemetry.Run | None", outcome: str, reason: str) -> None:
+    if run is None or not engine_telemetry.enabled():  # 没同意连属性都不算
+        return
+    try:
+        project = require_project()
+    except Exception:  # noqa: BLE001 - 认不出是哪个项目：宁可不记
+        return
+    if engine_onboardingstage.is_stage_path(str(project)):
+        return
+    engine_telemetry.capture(
+        engine_protelemetry.EVENT,
+        engine_protelemetry.event_properties(
+            run,
+            outcome,
+            reason,
+            request.get_json(force=True, silent=True),
+            time.monotonic(),
+        ),
+    )
+
+
+def _pro_recorded(kind: str):
+    """装饰 `/api/pro/…/plan` 视图：返回后按响应记一条结果（只读 `ok` / `code`）；抛出（非 HTTPException）记 `failed` / `other` 后原样再抛。
+    不算一次运行：`not_licensed`、被 4xx 拒绝、`HTTPException`。记录出任何错一律吞掉，响应不变。"""
+
+    def decorate(view):
+        @functools.wraps(view)
+        def wrapper(*args, **kwargs):
+            run = None
+            try:
+                run = engine_protelemetry.Run(kind, time.monotonic())
+                g.pro_run = run
+            except Exception:  # noqa: BLE001
+                run = None
+            try:
+                rv = view(*args, **kwargs)
+            except Exception as exc:
+                if not isinstance(exc, HTTPException):
+                    try:
+                        _pro_emit(run, "failed", "other")
+                    except Exception:  # noqa: BLE001
+                        LOG.debug("pro_feature_result (exception) failed", exc_info=True)
+                raise
+            try:
+                resp, status = (
+                    (rv[0], rv[1]) if isinstance(rv, tuple) and len(rv) >= 2 else (rv, None)
+                )
+                code = getattr(resp, "status_code", 200)
+                if isinstance(code, int) and code >= 400:
+                    status = code
+                get_json = getattr(resp, "get_json", None)
+                v = (
+                    engine_protelemetry.verdict(status, get_json(silent=True))
+                    if run is not None and callable(get_json)
+                    else None
+                )
+                if v is not None:
+                    _pro_emit(run, v[0], v[1])
+            except Exception:  # noqa: BLE001 - 统计绝不影响运行的结果
+                LOG.debug("pro_feature_result failed", exc_info=True)
+            return rv
+
+        return wrapper
+
+    return decorate
+
+
 @app.post("/api/pro/quick-layout/plan")
+@_pro_recorded("quick_layout")
 def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
-    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}}`。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
+    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
     只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
     `patches` 是每张图此刻的全量 override 列表（B0），`box` 是画布上的摆放（mm）。
     成功回 `{ok: true, panels: [{key, patches, box}], labels: [{key, x, y}], notes}`，由前端一次 commit；
@@ -14387,6 +15314,11 @@ def api_pro_quick_layout_plan():
         except NativeWorkerRefused:
             fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
             continue
+        except engine_pool.WorkerError as exc:  # 这张图此刻起不来（缺包等）：点名回去，不是 500
+            LOG.warning("一键排版：有一张图起不来: %s", exc.code)
+            return jsonify(
+                {"ok": False, "code": "render_failed", "refs": [str(raw.get("key") or "")]}
+            )
         seen.add(rel_id)
         state = {
             "id": rel_id,
@@ -14398,17 +15330,23 @@ def api_pro_quick_layout_plan():
 
         def render(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
-            try:
-                wk, st, resp = _engine_attempt(
-                    state["id"],
-                    state["worker"],
-                    state["stem"],
-                    lambda w, s: w.override(s, patches, None),
-                    safe_only=True,
-                )
-            except BaseException:
-                state["clean"] = False
-                raise
+            for left in (2, 1, 0):
+                try:
+                    wk, st, resp = _engine_attempt(
+                        state["id"],
+                        state["worker"],
+                        state["stem"],
+                        lambda w, s: w.override(s, patches, None),
+                        safe_only=True,
+                    )
+                    break
+                except BaseException as exc:
+                    # 画布上同一张图恰好也在重渲，把这条从队列里顶掉了：不是失败，重排一次即可（2026-12-11 用户实例）
+                    if left and getattr(exc, "code", None) == "queue_superseded":
+                        continue
+                    state["clean"] = False
+                    state["failed"] = True
+                    raise
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
@@ -14439,6 +15377,10 @@ def api_pro_quick_layout_plan():
         return retired
 
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
+        feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
+        figures=len(panels),
+    )
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
@@ -14471,17 +15413,24 @@ def api_pro_quick_layout_plan():
                 canvas=str(body.get("canvas") or "fit"),
                 ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
+                intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
             )
         for st in states:
             _require_route_unchanged(st["id"])
     except engine_quicklayout.QuickLayoutError as exc:
+        _pro_note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
-        return jsonify({"ok": False, "code": exc.code, "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": exc.code, "refs": list(exc.refs), "replay_required": retired}
+        )
     except (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError) as exc:
         LOG.warning("一键排版途中渲染失败: %s", exc)
+        failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
         retired = rollback()
-        return jsonify({"ok": False, "code": "render_failed", "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
+        )
     except BaseException:
         rollback()
         raise
@@ -14583,6 +15532,7 @@ def api_pro_submission_check_report():
 
 
 @app.post("/api/pro/submission-check/plan")
+@_pro_recorded("submission_check")
 def api_pro_submission_check_plan():
     """投稿核对（ADR 0216，高级功能 `submission-pack`）。**只算不写**，照一键排版：
 
@@ -14895,6 +15845,20 @@ def api_change_plans_create():
     if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
         return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
     script_mode = body.get("mode") == "script"
+    # 「按脚本当前输出修改」：用户在基线核对的选择卡上看过两张图后选的；只认 `{file, script}` 两个短摘要拼成的一对
+    accept_drift = None
+    if "accept_source_differs" in body:
+        pair = body.get("accept_source_differs")
+        if (
+            script_mode
+            or not isinstance(pair, dict)
+            or not all(
+                isinstance(pair.get(k), str) and re.fullmatch(r"[0-9a-f]{16}", pair[k])
+                for k in ("file", "script")
+            )
+        ):
+            return _change_plan_error("invalid_change_plan")
+        accept_drift = engine_planbaseline.pair_key(pair["file"], pair["script"])
     previous_turn = None
     plan_intent = None
     add_prev, add_start = None, None
@@ -15029,6 +15993,7 @@ def api_change_plans_create():
                     plan_intent,
                     add_start,
                     plan_standard,
+                    accept_drift,
                 )
             ),
             name=f"change-plan-{task.id[:8]}",
@@ -15173,9 +16138,10 @@ def _change_plan_thread(
     intent=None,
     add_start=None,
     standard=None,
+    accept_drift=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
-    code, detail = "", ""
+    code, detail, params = "", "", None
     try:
         with bound_project(ctx):
             plan, before_png, after_png = _change_plan_compute(
@@ -15190,16 +16156,17 @@ def _change_plan_thread(
                 intent,
                 add_start,
                 standard,
+                accept_drift,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
-        code, detail = exc.code, exc.detail
+        code, detail, params = exc.code, exc.detail, exc.params
         LOG.info("修改方案没有生成: %s %s", exc.code, exc.detail)
     except BaseException:  # noqa: BLE001 - 线程里不许丢结局：落成 change_plan_failed
         code = "change_plan_failed"
         LOG.exception("修改方案任务异常")
     finally:
-        engine_changeplan.finish(task, code=code, detail=detail)
+        engine_changeplan.finish(task, code=code, detail=detail, params=params)
         if task.cancelled:
             engine_changeplan.forget_task(task)
 
@@ -15652,6 +16619,119 @@ def _change_plan_snapshot(resp) -> tuple[bytes, dict]:
     return engine_changeplan.snapshot_of(resp)
 
 
+def _baseline_probe(
+    rel_id: str, script_name, rev: str, render_script, accept: str | None
+) -> dict | None:
+    """基线核对（beta 实测：图文件是旧的、脚本改过没重跑，方案的「改前」与审阅分享的元素表都对不上用户看到的那张图）。
+
+    面板是「静态图文件（PDF / PNG）+ 挂着脚本」时，比文件渲染与脚本此刻的输出（`planbaseline.drift_ratio`，阈值与取值依据见该模块）。
+    → `None` = 不适用 / 比不了（放过，日志码 `baseline_skip=<原因>`）；`{"state": "ok"}` = 一致；
+    `{"state": "accepted"}` = 差异超阈值、但这一对（文件摘要 + 脚本摘要）用户已确认「按脚本当前输出」；
+    `{"state": "drift", params, images}` = 差异超阈值且没确认过。`render_script()` 懒取脚本输出的 PNG 字节（已确认的一对不用渲染）。
+    `accept` = 这次请求带来的「按脚本当前输出」的那一对：先记下再按已确认处理。"""
+    if not script_name:
+        return None
+    try:
+        project = current_ctx().id
+        path = engine_planbaseline.static_file_of(require_project(), rel_id)
+        if path is None:
+            LOG.info("修改方案基线核对: baseline_skip=no_static_file")
+            return None
+        file_sha = engine_planbaseline.file_digest(path)
+        if file_sha is None:
+            LOG.info("修改方案基线核对: baseline_skip=file_unreadable")
+            return None
+        script_sha = hashlib.sha256(str(rev).encode("utf-8")).hexdigest()[:16]
+        key = engine_planbaseline.pair_key(file_sha, script_sha)
+        drift_dir = engine_changeplan.drift_dir(project)
+        if accept == key:
+            engine_planbaseline.accept(drift_dir, key)
+        if key in engine_planbaseline.accepted(drift_dir):
+            return {"state": "accepted"}
+        script_png = render_script()
+        file_png = (
+            engine_planbaseline.file_png(path, pdfbackend.render_preview_png)
+            if script_png is not None
+            else None
+        )
+        if script_png is None or file_png is None:
+            LOG.info("修改方案基线核对: baseline_skip=render_failed")
+            return None
+        ratio = engine_planbaseline.drift_ratio(file_png, script_png)
+        if ratio is None:
+            LOG.info("修改方案基线核对: baseline_skip=compare_failed")
+            return None
+        if ratio <= engine_planbaseline.DRIFT_RATIO_MAX:
+            return {"state": "ok"}
+        LOG.info("修改方案基线核对: 图文件与脚本输出不一致 ratio=%.4f", ratio)
+        return {
+            "state": "drift",
+            "params": {"file": file_sha, "script": script_sha, "script_name": str(script_name)},
+            "images": {"file": file_png, "script": script_png},
+        }
+    except Exception:  # noqa: BLE001 —— 核对本身出任何问题都不拦（宁可放过）
+        LOG.info("修改方案基线核对: baseline_skip=error", exc_info=True)
+        return None
+
+
+def _change_plan_baseline_check(
+    task, rel_id: str, base: list, before_png: bytes, script_name, rev0: str, accept: str | None
+) -> None:
+    """改图方案出 B0 时的基线核对：只在 B0 无编辑（`base == []`，用户此刻看到的就是静态文件）时比；对不上 → 不出方案，
+    两张对照图随任务存着（`change_plan_source_differs`）。"""
+    if base:
+        return
+    probe = _baseline_probe(rel_id, script_name, rev0, lambda: before_png, accept)
+    if probe is None or probe["state"] != "drift":
+        return
+    engine_changeplan.save_drift_images(
+        task.project, task.id, probe["images"]["file"], probe["images"]["script"]
+    )
+    raise engine_changeplan.PlanFailure("change_plan_source_differs", params=probe["params"])
+
+
+def _review_source_check(
+    panels: list[tuple[str, list]], *, accepted_only: bool = False
+) -> frozenset:
+    """审阅分享出图前的基线核对（同一个判据）：`panels` = 要出的面板 `(图 id, overrides)`。有编辑的面板不比（用户看到的是脚本重放）。
+    → 用户已选「按脚本当前输出」的面板 id 集合（出图时这些图由脚本现画，画面与元素表同一份）；
+    有对不上又没确认过的 → `reviewshare.SourceDiffers`（界面给选择卡，选了再发）。比不了的照旧发（日志码 `baseline_skip`）。
+    `accepted_only`（分享对话框的预览用）：只回「已确认」的面板 id，不渲脚本、不比像素、不抛——没确认过的当作比不了。"""
+    accept = engine_reviewshare.ACCEPT_SOURCE.get() or None
+    rerender: set[str] = set()
+    for fid, overrides in panels:
+        if overrides or engine_runtimeasset.is_runtime_id(fid):
+            continue
+
+        def render_script(fid=fid):
+            worker, stem = _engine_worker(fid, safe_only=True)
+            _wk, _st, resp = _engine_attempt(
+                fid,
+                worker,
+                stem,
+                lambda w, s: w.preview_png_snapshot(s, [], _CHANGE_PLAN_WIDTH),
+                safe_only=True,
+            )
+            return _change_plan_snapshot(resp)[0]
+
+        try:
+            worker, _stem = _engine_worker(fid, safe_only=True)
+        except Exception:  # noqa: BLE001 —— 没有脚本 / native：不比
+            continue
+        script_name = getattr(worker, "script_name", None)
+        rev = engine_changeplan.script_revision(str(require_project()), script_name)
+        probe = _baseline_probe(
+            fid, script_name, rev, (lambda: None) if accepted_only else render_script, accept
+        )
+        if probe is None or probe["state"] == "ok":
+            continue
+        if probe["state"] == "accepted":
+            rerender.add(fid)
+            continue
+        raise engine_reviewshare.SourceDiffers(probe["params"], probe["images"])
+    return frozenset(rerender)
+
+
 def _change_plan_compute(
     task,
     rel_id: str,
@@ -15664,6 +16744,7 @@ def _change_plan_compute(
     intent: str | None = None,
     add_start: int | None = None,
     standard: dict | None = None,
+    accept_drift: str | None = None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
 
@@ -15716,6 +16797,15 @@ def _change_plan_compute(
         task.phase = "render_before"
         before_png, before_man = snapshot(base)
         if prev is None:
+            _change_plan_baseline_check(
+                task,
+                rel_id,
+                base,
+                before_png,
+                getattr(state["worker"], "script_name", None),
+                rev0,
+                accept_drift,
+            )
             start, start_png, start_man, previous = base, before_png, before_man, None
         else:
             start = prev["candidate_patches"]
@@ -15937,11 +17027,14 @@ def api_change_plans_get(plan_id: str):
 
 @app.get("/api/change-plans/<plan_id>/<which>.png")
 def api_change_plans_image(plan_id: str, which: str):
-    path = (
-        engine_changeplan.image_path(current_ctx().id, plan_id, which)
-        if engine_changeplan.PLAN_ID.match(plan_id)
-        else None
-    )
+    path = None
+    if engine_changeplan.PLAN_ID.match(plan_id):
+        # `file` / `script`：基线核对没过（change_plan_source_differs）的任务随失败存的两张对照图
+        path = (
+            engine_changeplan.drift_image_path(current_ctx().id, plan_id, which)
+            if which in engine_changeplan.DRIFT_IMAGE_NAMES
+            else engine_changeplan.image_path(current_ctx().id, plan_id, which)
+        )
     if path is None:
         return _change_plan_error("change_plan_unknown")
     resp = send_file(path, mimetype="image/png")
@@ -16102,6 +17195,19 @@ class _VectorFresh:
         self._held: dict[str, tuple[str | None, object, str]] = {}
         self._lock = threading.Lock()
         self._closed = False
+
+    def meaning_for(self, fid: str):
+        """量过这张图之后，它旁边的数据含义（ADR 0219 §九；与单图助手同一个读法）；没有 / 读不出 → None。只读、不重跑脚本。"""
+        try:
+            stem, info = _disk_panel_rel(fid)
+        except (NotFound, HTTPException):
+            return None
+        script = (info or {}).get("script")
+        with self._lock:
+            held = self._held.get(script) if isinstance(script, str) else None
+        if held is None:
+            return None
+        return engine_figcapture.read_data_meaning(getattr(held[1], "out_dir", None), stem)
 
     def worker_for(self, fid: str, digest: str | None):
         stem, info = _disk_panel_rel(fid)
@@ -16279,6 +17385,7 @@ def _vector_measure_for(ctx):
 
     measure = engine_vectormeasure.bounded(raw, key_of=key_of)
     measure.new_pass = new_pass  # type: ignore[attr-defined]
+    measure.fresh = fresh  # type: ignore[attr-defined]  # 多图排版读数据含义用（只读）
     pool_close = measure.close  # type: ignore[attr-defined]
 
     def close() -> None:
@@ -16583,6 +17690,152 @@ def api_vector_edit_plan_get(plan_id: str):
     return resp
 
 
+# ---- 多图排版助手（ADR 0235，**只算不写、不读盘**）------------------------------------------------------
+# 与 `/api/vector-edit/plan` 同形：POST 回 202 + 任务号，GET 轮询。画布由前端给（只含子图外框与它们的文件名），
+# 回答 / 待办 / 排版建议 / 逐图修改（`edits`，每条由前端扇成一份单图方案请求）都在结果里；结果只放进程内存。
+_LAYOUT_ARRANGE_FIGURE = "__layout_arrange__"
+
+
+def _layout_arrange_digest(ctx, task, canvas, scope, digest):
+    """范围内的子图量一遍（桌面量法，带缓存与时限；量不了的退外框并如实标注）→ 带画法归纳的摘要。返回 `(摘要, measure)`，`measure` 由调用方收掉。"""
+    la = engine_layoutannotate
+    if not _has_measurable_panel(canvas):
+        return digest, None
+    task.phase = "measure"
+    measure = _vector_measure_for(ctx)
+    wanted = set(scope)
+
+    def scoped(panel: dict, requests: list) -> dict:
+        if panel.get("id") not in wanted:  # 范围外的图只要外框：不为它们多跑一次脚本
+            raise la.PanelUnavailable("out_of_scope")
+        return measure(panel, requests)
+
+    panels, _refs, unmeasured = la.measure_panels(canvas, None, scoped)
+    unmeasured = {k: v for k, v in unmeasured.items() if v != "out_of_scope"}
+    # 数据含义（ADR 0235 §九，维护者 2026-12-07 批准补句）：与单图助手同一份、只有变量名 / 单位 / 点数 / 是否经脚本变换
+    meanings = {}
+    fresh = getattr(measure, "fresh", None)
+    # 开关与单图助手是同一个（`wants_data_meaning`）：这条路径永远是助手来源；看护测试要求读取只出现在这个分支里
+    if (
+        fresh is not None
+        and hasattr(fresh, "meaning_for")
+        and engine_changeplan.wants_data_meaning("assistant")
+    ):
+        for ref, entry in panels.items():
+            fid = (entry.get("panel") or {}).get("fileId")
+            if ref not in unmeasured and isinstance(fid, str):
+                meanings[ref] = fresh.meaning_for(fid)
+    return engine_layoutdigest.with_measured(digest, panels, unmeasured, meanings), measure
+
+
+def _layout_arrange_thread(ctx, task, instruction, canvas, scope, digest, refs, selection, locale):
+    """后台线程：量范围内的子图 → 问模型 → 放进内存；任何结局都落成终态并放掉互斥。"""
+    code, detail = "", ""
+    measure = None
+    try:
+        with bound_project(ctx):
+            digest, measure = _layout_arrange_digest(ctx, task, canvas, scope, digest)
+            task.phase = "model"
+            result = engine_changeplan.ask_layout_arrange(
+                instruction, digest, refs, selection, locale
+            )
+            result["refs"] = refs
+            # 本地日志只记枚举值（意图类别、有没有选择题、意图被丢的原因码），不记用户的话与模型的回答
+            LOG.info(
+                "多图排版回合: intent=%s has_choices=%s layout_intent=%s intent_dropped=%s",
+                *engine_layoutarrange.outcome_log_fields(result),
+            )
+            if not task.cancelled:
+                engine_vectorplan.keep_result(ctx.id, task.id, result)
+    except engine_changeplan.PlanFailure as exc:
+        code, detail = exc.code, exc.detail
+        LOG.info("多图排版方案没有生成: %s %s", exc.code, exc.detail)
+    except BaseException:  # noqa: BLE001 - 线程里不许丢结局
+        code = "change_plan_failed"
+        LOG.exception("多图排版方案任务异常")
+    finally:
+        engine_vectormeasure.close(measure)  # 一次性 worker 收掉
+        engine_changeplan.finish(task, code=code, detail=detail)
+        if task.cancelled:
+            engine_changeplan.forget_task(task)
+
+
+@app.post("/api/layout-arrange/plan")
+def api_layout_arrange_plan():
+    """出多图排版方案（**不写盘**）：`{canvas, instruction, scope, standard?, grid?, connection?, model?, effort?, locale?, client_request_id?}`
+    → 202 `{plan_id, state: "running", phase}`，用 `GET /api/layout-arrange/plan/<plan_id>` 轮询。`canvas` 只收子图（其余对象丢弃），
+    `scope` 是要排 / 要改的子图 id（≥ 2 张）。模型连接与 `/api/change-plans` 助手出卡同一条路。"""
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        return _change_plan_error("invalid_change_plan")
+    try:
+        canvas = engine_layoutarrange.check_canvas(body.get("canvas"))
+        scope = engine_layoutarrange.check_scope(body.get("scope"), canvas)
+        instruction = engine_layoutarrange.check_instruction(body.get("instruction"))
+        standard = engine_changeplan.clean_standard(body.get("standard"))
+    except (engine_layoutarrange.ArrangeInputError, ValueError):
+        return _change_plan_error("invalid_change_plan")
+    rid = body.get("client_request_id")
+    if rid is not None and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid)):
+        return _change_plan_error("invalid_change_plan")
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    selection = engine_changeplan.clean_selection(body)
+    if selection is None:
+        return _change_plan_error("invalid_change_plan")
+    failure = engine_changeplan.connection_failure(selection)
+    if failure is not None:
+        return _change_plan_error(failure)
+    digest = engine_layoutdigest.build(
+        canvas, scope=scope, standard=standard, grid=body.get("grid")
+    )
+    refs = engine_layoutarrange.scope_refs(canvas, scope)
+    ctx = current_ctx()
+    try:
+        task, created = engine_changeplan.begin(ctx.id, _LAYOUT_ARRANGE_FIGURE, rid)
+    except engine_changeplan.PlanFailure as exc:
+        return _change_plan_error(exc.code)
+    if created:
+        task.phase = "measure" if _has_measurable_panel(canvas) else "model"
+        threading.Thread(
+            target=_layout_arrange_thread,
+            args=(ctx, task, instruction, canvas, scope, digest, refs, selection, locale),
+            name=f"layout-arrange-{task.id[:8]}",
+            daemon=True,
+        ).start()
+    state = "running" if created else task.state
+    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
+    resp.status_code = 202 if state == "running" else 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/api/layout-arrange/plan/<plan_id>")
+def api_layout_arrange_plan_get(plan_id: str):
+    """轮询多图排版方案：`running`（带阶段）/ `failed`（稳定 code）/ `ready`（方案）。"""
+    project = current_ctx().id
+    if engine_changeplan.PLAN_ID.match(plan_id) is None:
+        return _change_plan_error("change_plan_unknown")
+    task = engine_changeplan.task_of(project, plan_id)
+    if task is not None and task.state == "running":
+        out: dict = {"plan_id": plan_id, "state": "running", "phase": task.phase}
+    elif task is not None and task.state == "failed":
+        out = {
+            "plan_id": plan_id,
+            "state": "failed",
+            "code": task.code,
+            "error": engine_changeplan.MESSAGES.get(task.code, task.code),
+            "detail": task.detail,
+        }
+    else:
+        result = engine_vectorplan.load_result(project, plan_id)
+        if result is None:
+            return _change_plan_error("change_plan_unknown")
+        out = {"plan_id": plan_id, "state": "ready", "plan": result}
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/engine/invalidate")
 def api_engine_invalidate():
     """作废这张图的热会话；下一次 render 从头跑脚本（QuickEdit 的「重新构建」）。
@@ -16600,14 +17853,27 @@ def api_engine_invalidate():
     body = request.get_json(force=True) or {}
     _refuse_artifact_policy(body.get("source_policy"), body.get("expected_source"))
     _refuse_adopted_source(body.get("id", ""))
-    rel_id = body.get("id", "")
+    root, script, run = _engine_session_target(body.get("id", ""))
+    if script is None:
+        return jsonify({"invalidated": False, "reason": "native_session"})
+    # `only_run=True`：只作废**这一份**配置的会话（无参数变体 = run=None 那条），不是同脚本全部变体
+    engine_pool.invalidate(script, root, run, only_run=True)
+    LOG.info("引擎会话作废（用户重新构建）: %s", script)
+    return jsonify({"invalidated": True})
+
+
+def _engine_session_target(rel_id: str):
+    """面板 id → (项目根, 脚本, 运行配置)：`invalidate` 与 `stop` 共用的「这张图用的是哪条会话」。
+
+    native 会话是用户自己终端里的进程（ADR 0021），两个端点都不碰：回 `(root, None, None)`。
+    找不到面板 404；runtime 素材未知同样 404。"""
     root = str(require_project())
     if engine_runtimeasset.is_runtime_id(rel_id):
         info = _resolve_runtime_asset(rel_id)
         if info is None:
             abort(_runtime_asset_unknown(rel_id))
         if engine_enginesession.profile_of(root, rel_id) == engine_enginesession.PROFILE_NATIVE:
-            return jsonify({"invalidated": False, "reason": "native_session"})
+            return root, None, None
         script = info["script"]
         # T03：重新构建的是**这张图的那份配置**，同脚本别的参数的热会话不动
         run = engine_runtimeasset.run_selection(root, info)
@@ -16619,10 +17885,57 @@ def api_engine_invalidate():
         script = info["script"]
         # 磁盘面板重跑用的就是脚本最近一次明确运行的那份配置（与 `_resolve_engine_worker` 同一判据）
         run = _disk_panel_run(script)
-    # `only_run=True`：只作废**这一份**配置的会话（无参数变体 = run=None 那条），不是同脚本全部变体
-    engine_pool.invalidate(script, root, run, only_run=True)
-    LOG.info("引擎会话作废（用户重新构建）: %s", script)
-    return jsonify({"invalidated": True})
+    return root, script, run
+
+
+# 用户点过「停止」的时刻：(项目 id, 脚本) → time.monotonic()。渲染请求在取到会话之后与它比较：
+# 比这一刻**更早**发起的请求若还在准备阶段（那时池里没有会话可杀），停止就只能由请求自己在取到会话后认账。
+_STOP_MARKS: dict[tuple[str, str, str | None], float] = {}
+_STOP_MARKS_LOCK = threading.Lock()
+
+
+def _note_build_stopped(pj: str, script: str, run=None) -> None:
+    """标记按（项目, 脚本, 运行配置）记：停 A 配置不能让同脚本 B 配置准备阶段的渲染也拿到 409。"""
+    with _STOP_MARKS_LOCK:
+        _STOP_MARKS[(pj, script, getattr(run, "key", None))] = time.monotonic()
+        if len(_STOP_MARKS) > 256:  # 只为比较「谁更早」：留最近的就够，不让它无限长
+            for key in sorted(_STOP_MARKS, key=_STOP_MARKS.get)[:128]:
+                del _STOP_MARKS[key]
+
+
+def _stopped_since(pj: str, script: str, run, started: float) -> bool:
+    with _STOP_MARKS_LOCK:
+        return _STOP_MARKS.get((pj, script, getattr(run, "key", None)), 0.0) > started
+
+
+@app.post("/api/engine/stop")
+def api_engine_stop():
+    """停止这张图正在进行的构建 / 渲染（画布角标上的「停止」）。
+
+    与 `/api/engine/invalidate` 同一个原语（`pool.invalidate`）、同一条目标解析，差别有二：
+    **`force=True`**——当场硬杀工作进程（优雅关停要抢 `w.lock`，被死循环占着等于没停）；
+    **作废在途请求**——这一刻起、此前发起而仍在准备阶段的渲染，取到会话后拿到 409 `render_stopped`，不再起跑脚本。
+
+    只作用于**这一份**配置的会话；不写源脚本、不清 override、不起 worker。native 会话是用户自己终端里的
+    进程（ADR 0021），不杀：回 `stopped: false` + `reason`。幂等：没有会话可杀（还在准备、或已经跑完）
+    同样回 200 `stopped: false`——「停止」与「跑完」天然赛跑，输了不是错误。
+    """
+    body = request.get_json(force=True) or {}
+    rel_id = body.get("id", "")
+    if not isinstance(rel_id, str) or not rel_id:
+        return jsonify({"error": "id 必须是非空字符串", "code": "invalid_id"}), 400
+    root, script, run = _engine_session_target(rel_id)
+    if script is None:
+        return jsonify({"stopped": False, "reason": "native_session"})
+    _note_build_stopped(current_ctx().id, script, run)
+    try:
+        engine_pool.invalidate(script, root, run, only_run=True, any_source=True, force=True)
+    except engine_pool.WorkerError as exc:
+        # 旧会话正在被别处关闭 / 关停未能确认：如实说，前端的「已停止」仍成立（请求已作废），重新运行时会重试关闭
+        LOG.warning("停止构建未能确认关闭会话: %s: %s", script, exc)
+        return jsonify({"stopped": False, "reason": exc.code or "session_dead"})
+    LOG.info("引擎会话强制结束（用户停止构建）: %s", script)
+    return jsonify({"stopped": True})
 
 
 def _figure_preview_source(body, directory, *, png=False):
@@ -16879,7 +18192,7 @@ def api_engine_png():
 def api_engine_update_source():
     """把当前图内修改**写回原始单图文件**（figures 目录里的 stem.pdf / stem.png）。
 
-    原文件先备份到 cache/original_backups/<时间戳>/；替换为原子操作。
+    原文件先备份到 <项目>/tavottofile/original_backups/<时间戳>/；替换为原子操作。
     只覆盖图片文件，脚本不动——脚本与文件从此不再一一对应，但 override
     仍是文档里的真相（工具内渲染始终走脚本 + overrides）。
     """
@@ -17599,7 +18912,7 @@ def _new_backup_dir(root: Path) -> Path:
     （第一次写回前的原件就此丢失），第二次备份失败时的清理还会删掉第一次的备份
     （Codex #595 P2）。`exist_ok=False` 让「建出来」本身就是占有，不存在先查后建的窗口。
     """
-    root.mkdir(parents=True, exist_ok=True)
+    engine_projectroot.mkdirs(root)
     base = time.strftime("%m%d_%H%M%S")
     n = 1
     while True:
@@ -19094,6 +20407,36 @@ def api_ai_convert_target(sid):
         )
     except engine_convertwrite.Forbidden:
         return jsonify({"error": "convert_tool_forbidden", "code": "convert_tool_forbidden"}), 403
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# ---- 「让 AI 整理数据」经订阅 CLI 的 MCP 回调（ADR 0215 修订 2026-12-07，`engine/ai_data_prepare_cli.py`）----
+# Codex / Claude Code 拉起的 `tavotto fix-mcp --prepare-id` 子进程打回来的两个端点。认证：scoped token（`X-Tavotto-Prepare-Token`，
+# 一轮一枚，只对该会话的这两个路径有效，这一轮结束即失效），见 security.py。工具在本进程里现成的 `prepare_tools` 工具集上执行：
+# 读 / 写 / 试跑的边界与内置循环是同一份，这里不做第二套。
+@app.get("/api/ai/data-prepare/<sid>/mcp/tools")
+def api_ai_data_prepare_mcp_tools(sid):
+    token = request.headers.get(security.PREPARE_TOKEN_HEADER)
+    try:
+        return jsonify({"tools": engine_ai_data_prepare_cli.tool_list(sid, token)})
+    except engine_ai_data_prepare_cli.Forbidden:
+        return jsonify({"error": "prepare_tool_forbidden", "code": "prepare_tool_forbidden"}), 403
+
+
+@app.post("/api/ai/data-prepare/<sid>/mcp/tool")
+def api_ai_data_prepare_mcp_tool(sid):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+        abort(400)
+    token = request.headers.get(security.PREPARE_TOKEN_HEADER)
+    try:
+        out = engine_ai_data_prepare_cli.call_tool(
+            sid, token, body["name"], body.get("arguments", {})
+        )
+    except engine_ai_data_prepare_cli.Forbidden:
+        return jsonify({"error": "prepare_tool_forbidden", "code": "prepare_tool_forbidden"}), 403
     resp = jsonify(out)
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -23071,7 +24414,7 @@ def _post_spawn_unresolved(exc, status=None):
     """进程已经起来之后的任何失败（HTTPException / 任意异常 / ≥400 响应）：那条指令可能正在改脚本，**不是**明确拒绝——
     前端对除 `ai_request_unresolved` 之外的带码 5xx 一律当明确拒绝、换新 rid 重发，同一条修改就执行两次。
     一律回 503 `ai_request_unresolved`（前端保持同一个 rid、按「未知」对账），账本行绝不删。只记日志（不含提示词 / 脚本内容）。"""
-    # 日志里**没有** rid（docs/rules/backend/ai-agent-bridge.md：请求 id 不进日志 / 诊断输出）也没有异常消息（消息里可能带 rid、
+    # 日志里**没有** rid（docs/rules/backend/ai-session-ledger.md：请求 id 不进日志 / 诊断输出）也没有异常消息（消息里可能带 rid、
     # 路径或提示词）：只留异常类型名与调用栈帧（文件:行:函数），足够定位
     if exc is not None:
         frames = "".join(traceback.format_list(traceback.extract_tb(exc.__traceback__)))
@@ -23807,27 +25150,8 @@ def api_ai_data_figure():
 
 
 def _deduped_data_script(root: Path, task_id) -> tuple[str, str] | None:
-    """去重响应里补上首次执行写下的脚本（项目相对路径, 文件主干）；没有 / 文件已不在 → None。"""
-    if not isinstance(task_id, str) or not task_id:
-        return None
-    row = engine_ai_history.get(task_id)
-    try:
-        rel = row["envelope"]["output_contract"]["allowed_writes"][0]
-    except (TypeError, KeyError, IndexError):
-        return None
-    if not isinstance(rel, str) or not rel:
-        return None
-    full = root / rel
-    try:
-        if (
-            full.is_symlink()
-            or not full.is_file()
-            or not full.resolve().is_relative_to(root.resolve())
-        ):
-            return None
-    except OSError:
-        return None
-    return rel, full.stem
+    """去重响应里补上首次执行写下的脚本；唯一出处 `ai_data_service.deduped_script`。"""
+    return engine_ai_data_service.deduped_script(root, task_id)
 
 
 _DATA_FILES_MAX = 500
@@ -23874,8 +25198,32 @@ def api_ai_data_files():
             root, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
         )
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
+    # 关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：以 `@data/` 前缀并进同一份清单，只读；失效时清单只有项目自己的，`link.valid` 说明
+    link = engine_datalink.status(root)
+    linked_base = engine_datalink.linked_root(root) if link["linked"] else None
+    if linked_base is not None:
+        if every:
+            extra, extra_trunc = engine_ai_data_figure.walk_data_files(
+                linked_base, legacy=False, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        else:
+            extra, extra_trunc = engine_discover.walk_files(
+                linked_base, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
+            )
+        truncated = truncated or extra_trunc
+        found += sorted(
+            (f"{engine_datalink.MOUNT}/{rel}", size)
+            for rel, size in extra
+            if not Path(rel).name.startswith("~$")
+        )
     if len(found) > _DATA_FILES_MAX:
         found, truncated = found[:_DATA_FILES_MAX], True
+
+    def abs_of(rel: str) -> Path:
+        # `@data/…` 在关联文件夹里读，其它在项目里读（清单是我们自己刚遍历出来的，不是用户给的串）
+        got = engine_datalink.split(root, rel)
+        return (got[0] / got[1]) if got is not None else (root / rel)
+
     files = []
     sheets_read = 0
     tables_read = 0
@@ -23885,7 +25233,7 @@ def api_ai_data_files():
     for rel, size in found:
         row = {"path": rel, "size": size}
         # 工作簿与否由 `table_kind` 说了算（后缀在名单里看后缀；不在名单里是按内容认出来的）；默认只列 CSV 的分支一律是文本
-        is_book = every and engine_ai_data_figure.table_kind(root / rel) == "xlsx"
+        is_book = every and engine_ai_data_figure.table_kind(abs_of(rel)) == "xlsx"
         if every and not is_book:
             if (
                 tables_read < _DATA_FILES_TABLE_MAX
@@ -23895,7 +25243,7 @@ def api_ai_data_files():
                 table_bytes += size
                 try:
                     row["table"] = engine_ai_data_figure.read_text_table(
-                        root / rel, keep_rows=False
+                        abs_of(rel), keep_rows=False
                     ).to_dict()
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
@@ -23916,7 +25264,7 @@ def api_ai_data_files():
                 if counted:
                     counted_books += 1
                     counted_bytes += size
-                row["sheets"] = engine_ai_data_figure.xlsx_sheets(root / rel, counts=counted)
+                row["sheets"] = engine_ai_data_figure.xlsx_sheets(abs_of(rel), counts=counted)
             else:
                 row["sheets"] = None
         files.append(row)
@@ -23926,6 +25274,7 @@ def api_ai_data_files():
         {
             "files": files,
             "truncated": truncated,
+            "link": link,
             # 语义 = 此刻会用 AI（用户关了 / 指定的用不了 / 没有连接都是 False）；完整状态与可选清单在 `understanding`
             "understanding_available": understanding["state"] == "on",
             "understanding": understanding,
@@ -23935,15 +25284,74 @@ def api_ai_data_files():
     return resp
 
 
+@app.get("/api/ai/data-link")
+def api_ai_data_link_get():
+    """项目关联的外部数据文件夹的状态 `{linked, valid, name, path}`（只读；`valid=false` = 记着但此刻找不到，界面给「重新选择 / 断开」）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    resp = jsonify(engine_datalink.status(root))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/ai/data-link")
+def api_ai_data_link_set():
+    """关联（或更换）外部数据文件夹：body `{path: 绝对路径}`，路径只来自界面的选文件夹对话框；只写项目自己的 `tavottofile/data_link.json`，
+    关联文件夹本身**只读**（ADR 0178 修订 2026-12-10）。不在 MCP / 插件工具里。码：`data_link_invalid` / `data_link_not_found` /
+    `data_link_overlaps_project`（在项目里或包住项目）。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    body = request.get_json(silent=True)
+    path = body.get("path") if isinstance(body, dict) else None
+    before = engine_datalink.status(root)["path"]
+    try:
+        status = engine_datalink.link(root, path)
+    except engine_datalink.LinkError as exc:
+        return jsonify({"error": exc.code, "code": exc.code}), 400
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    if status["path"] != before:
+        # `@data/x` 现在指向另一份数据：旧文件夹里那些文件的整理会话作废，不许接回到同名的新文件上
+        engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
+    return jsonify(status)
+
+
+@app.delete("/api/ai/data-link")
+def api_ai_data_link_delete():
+    """断开：只删记录，关联文件夹里的东西一概不碰。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    root = require_project()
+    try:
+        status = engine_datalink.unlink(root)
+    except OSError:
+        return jsonify({"error": "data_link_unwritable", "code": "data_link_unwritable"}), 409
+    engine_ai_data_prepare_session.SESSIONS.detach_linked(current_ctx().id)
+    return jsonify(status)
+
+
 _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
 
 
 def _understanding_view() -> dict:
     """界面要的「分析用的 AI」对象：`ai_data_roles.understanding_state()` 再带上 `prepare`（子开关 `ai.data_figure.prepare` 此刻是否开着，
-    只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它）。"""
+    只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它），以及 `prepare_connection`（此刻有没有整理能用的连接：
+    Key / 账号登录 / 内置 AI / 用户指定的订阅 CLI；`pick_connection`，与 `data_prepare_available` 的连接条件同一处判断，不联网。界面据它决定整理输入框出不出现，不另写一套规则）。"""
+    try:
+        picked = engine_ai_data_prepare_session.pick_connection()
+    except Exception:  # noqa: BLE001 - 探测失败 = 不可用
+        picked = None
+    usable = picked is not None
+    # 种类以后端为准（界面据它选隐私说明那一句，不猜）：内置 AI = "hosted"，订阅登录（Codex / Claude Code，用户在 AI 菜单里亲手指定的）= "cli"，
+    # 自己的 Key / 账号登录 = "key"，没有 = None
+    kind = engine_ai_data_prepare_session.connection_kind(picked)
     return {
         **engine_ai_data_roles.understanding_state(),
         "prepare": engine_ai_data_prepare_session.prepare_enabled(),
+        "prepare_connection": usable,
+        "prepare_connection_kind": kind,
     }
 
 
@@ -24002,9 +25410,7 @@ def api_ai_data_understanding_set():
             ),
             400,
         )
-    resp = jsonify(
-        {"understanding": {**state, "prepare": engine_ai_data_prepare_session.prepare_enabled()}}
-    )
+    resp = jsonify({"understanding": _understanding_view()})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -24306,7 +25712,7 @@ def _data_prepare_reply(payload: dict):
 
 @app.post("/api/ai/data-prepare/start")
 def api_ai_data_prepare_start():
-    """起一次「让 AI 整理这份数据」。body：`{data: 项目相对路径, instruction?: 用户的话（≤ 2000 字，缺省用默认那句）, client_request_id?}`。
+    """起一次「让 AI 整理这份数据」。body：`{data: 项目相对路径, instruction?: 用户的话（≤ 2000 字，缺省用默认那句）, client_request_id?, locale?: 界面语言（只取语言代码 zh / en，用户没写请求时 AI 按它写总结与提问）}`。
     回会话的当前样子（`state` 通常是 `running`，之后轮询 `GET /api/ai/data-prepare/<sid>`）。同一 `client_request_id` 重发回既有会话。
     没有可用的 AI 连接 = 409 `prepare_no_connection`；数据文件不在项目内 / 不是发现遍历列得出的普通文件 / 凭据形状 = 400 `prepare_source_invalid`。"""
     gate = _data_prepare_gate()
@@ -24316,6 +25722,9 @@ def api_ai_data_prepare_start():
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         abort(400)
+    engine_convertwrite.note_port(
+        request.environ.get("SERVER_PORT")
+    )  # 订阅 CLI 的 MCP 回调要打回这个端口
     try:
         job = engine_ai_data_prepare_session.SESSIONS.start(
             scope=ctx.id,
@@ -24323,6 +25732,7 @@ def api_ai_data_prepare_start():
             data_rel=body.get("data"),
             instruction=body.get("instruction"),
             client_request_id=body.get("client_request_id"),
+            locale=body.get("locale"),
         )
     except (
         engine_ai_data_prepare_session.SessionError,
@@ -24414,7 +25824,7 @@ def api_ai_data_prepare_cancel(sid):
 
 @app.post("/api/ai/data-prepare/<sid>/continue")
 def api_ai_data_prepare_continue(sid):
-    """「接着说」：body `{instruction, client_request_id?}`。只有 `ready` 的会话能接着说；上限按整个任务累计、不重置，不够 = 409 `prepare_budget_exhausted`。"""
+    """「接着说」：body `{instruction, client_request_id?, locale?}`（`locale` 同 `start`：只取语言代码，没带就沿用会话起头记下的）。只有 `ready` 的会话能接着说；上限按整个任务累计、不重置，不够 = 409 `prepare_budget_exhausted`。"""
     gate = _data_prepare_gate()
     if gate is not None:
         return gate
@@ -24422,9 +25832,14 @@ def api_ai_data_prepare_continue(sid):
     if not isinstance(body, dict) or not isinstance(body.get("instruction"), str):
         abort(400)
     ctx = current_ctx()
+    engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
     try:
         job = engine_ai_data_prepare_session.SESSIONS.continue_(
-            sid, ctx.id, body["instruction"], body.get("client_request_id")
+            sid,
+            ctx.id,
+            body["instruction"],
+            body.get("client_request_id"),
+            locale=body.get("locale"),
         )
     except (
         engine_ai_data_prepare_session.SessionError,
@@ -24467,6 +25882,107 @@ def api_ai_data_prepare_discard(sid):
     return _data_prepare_reply(out)
 
 
+# ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`engine/ai_data_chat.py`）----
+# 一次会话 = 用户说的几句话；每轮的结局是「交给数据页」（表 + 横轴 / 纵轴 / 分组）、AI 问了一句、或 AI 回了一句话。不写文件、不进历史库，只在内存里。
+# 订阅登录的 CLI 回调走整理数据那两个端点（`/api/ai/data-prepare/<sid>/mcp/*`：同一份按会话、按轮的令牌）。
+def _data_chat_gate():
+    if not engine_ai_data_chat.enabled():
+        return _data_prepare_error(engine_ai_data_chat.ChatError("data_chat_disabled", 404))
+    return None
+
+
+@app.get("/api/ai/data-chat/availability")
+def api_ai_data_chat_availability():
+    """`{available, connection: hosted|key|cli|null, reason: disabled|no_connection|null}`：此刻能不能用（不联网、不刷新令牌）。"""
+    return _data_prepare_reply(engine_ai_data_chat.availability())
+
+
+@app.post("/api/ai/data-chat/start")
+def api_ai_data_chat_start():
+    """body：`{text: 用户的话（≤ 1000 字）, folder?: 项目相对文件夹, client_request_id?}`。回会话的当前样子，之后轮询 `GET /api/ai/data-chat/<sid>`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(
+        request.environ.get("SERVER_PORT")
+    )  # 订阅 CLI 的 MCP 回调要打回这个端口
+    try:
+        job = engine_ai_data_chat.SESSIONS.start(
+            scope=ctx.id,
+            project_root=ctx.path,
+            text=body.get("text"),
+            folder=body.get("folder"),
+            client_request_id=body.get("client_request_id"),
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.get("/api/ai/data-chat/<sid>")
+def api_ai_data_chat_state(sid):
+    """轮询：`{id, state: running|handoff|asking|answered|failed|cancelled, reason, connection, rounds, max_rounds, rev, items, handoff}`。别的项目 / 不存在 404。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.get(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+
+
+@app.post("/api/ai/data-chat/<sid>/reply")
+def api_ai_data_chat_reply(sid):
+    """接着说：body `{text, client_request_id?}`。在跑的会话 409 `data_chat_not_waiting`；轮数用完 409 `data_chat_rounds_exhausted`。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    engine_convertwrite.note_port(request.environ.get("SERVER_PORT"))
+    try:
+        job = engine_ai_data_chat.SESSIONS.reply(
+            sid, current_ctx().id, body.get("text"), body.get("client_request_id")
+        )
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_chat.SESSIONS.public(job))
+
+
+@app.post("/api/ai/data-chat/route")
+def api_ai_data_chat_route():
+    """输入框这句话去哪（规则说不清时才调，`engine/ai_data_route.py`）。body：`{text, files: [点到的数据文件], script?: 当前图的脚本,
+    question?: 数据 AI 正在问的那句, target: figure|selection, fallback: edit|data}`。回 `{route: edit|data, via: model|rule, reason}`：
+    模型判不成（没有连接 / 超时 / 不支持）就是 `fallback`，从不因为判不成而报错。"""
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        args = engine_ai_data_route.parse_body(body)
+    except engine_ai_data_route.RouteError as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_route.judge(Path(current_ctx().path), args).public())
+
+
+@app.post("/api/ai/data-chat/<sid>/cancel")
+def api_ai_data_chat_cancel(sid):
+    gate = _data_chat_gate()
+    if gate is not None:
+        return gate
+    try:
+        return _data_prepare_reply(engine_ai_data_chat.SESSIONS.cancel(sid, current_ctx().id))
+    except engine_ai_data_chat.ChatError as exc:
+        return _data_prepare_error(exc)
+
+
 @app.post("/api/ai/data-figure/commit")
 def api_ai_data_figure_commit():
     """选中一个备选，只**新建**脚本落盘：`{session, id, client_request_id?}`——只回传 id，配方在服务端的候选会话里。
@@ -24487,212 +26003,31 @@ def api_ai_data_figure_commit():
         abort(400)
     if rid is not None and not _valid_client_request_id(rid):
         abort(400)
-    project = str(ctx.path.resolve())
-    if rid and not _claim_commit_rid(project, rid):
-        # 同一请求号的首次提交还在进行中（可能还在 `prepare_v2` 里、任务尚未登记）：不取会话、不另起一份，回「任务未完成」，客户端保留请求号继续查
-        return jsonify(
-            {"task": {"task_id": None, "outcome": None, "final": False, "deduped": True}}
+    hooks = engine_ai_data_service.CommitHooks(
+        refresh=lambda script: engine_ai.refresh_outcome(
+            lambda s: _after_ai_change(ctx, s), script, True
+        ),
+        render=lambda script: _ai_task_hooks(ctx, script, "main")["after"],
+    )
+    # 编排的唯一出处在 `engine/ai_data_service.py`（ADR 0236）：这里只翻译异常为 HTTP
+    try:
+        out = engine_ai_data_service.commit(
+            ctx.path, session_id, item_id, rid, project_id=ctx.id, hooks=hooks
         )
-    try:
-        with engine_ai_data_progress.track(project, rid, "commit"):
-            return _data_figure_commit(ctx, project, session_id, item_id, rid)
-    finally:
-        if rid:
-            _release_commit_rid(project, rid)
-
-
-#: 数据出图提交的「请求号已受理」在途表（进程内）：`(项目, 请求号)`。**占位发生在任何可能耗时的步骤之前**（取会话、`ensure_thumbnail`、`prepare_v2`、
-#: `run_task`），所以客户端在 prepare 期间断线后用同一请求号重试，查得到「已受理、未完成」，不会掉进「会话已放弃 → `propose_session_expired` →
-#: 客户端以为什么都没写、换号重画」而与原 handler 随后写出的脚本重复。`finally` 里一定清（成功登记 / 失败 / 抛异常都清），所以不会有「永远在途」；
-#: 进程重启占位随之消失——此时原 handler 线程也没了、不会再写，同一请求号重来是一次全新的提交（任务若已登记，`find_request` 查得到，照旧去重）。
-_COMMIT_INFLIGHT: set[tuple[str, str]] = set()
-_COMMIT_INFLIGHT_LOCK = threading.Lock()
-
-
-def _claim_commit_rid(project: str, rid: str) -> bool:
-    with _COMMIT_INFLIGHT_LOCK:
-        if (project, rid) in _COMMIT_INFLIGHT:
-            return False
-        _COMMIT_INFLIGHT.add((project, rid))
-        return True
-
-
-def _release_commit_rid(project: str, rid: str) -> None:
-    with _COMMIT_INFLIGHT_LOCK:
-        _COMMIT_INFLIGHT.discard((project, rid))
-
-
-def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
-    """读整理好的表的候选会话（ADR 0215 接线第 2 期）的提交把「采用」门（`SESSIONS.begin_use`）带过整个任务：文件落盘了才标 `adopted`，
-    其余任何出口（含抛异常）一律放回 `ready`——会话仍可重试。普通会话与从前逐字相同。"""
-    held: dict = {}
-    try:
-        return _data_figure_commit_run(ctx, project, session_id, item_id, rid, held)
+    except engine_ai_data_service.Superseded:
+        return _agent_error(engine_ai.AgentError("ai_request_superseded"))
+    except engine_ai_data_service.RecipeInvalid as exc:
+        return jsonify({"error": str(exc), "code": "data_figure_recipe_invalid"}), 409
+    except engine_ai_data_propose.ProposeError as exc:
+        return _propose_error(exc)
+    except engine_ai_data_figure.DataSourceError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), 400
     except (
         engine_ai_data_prepare_session.SessionError,
         engine_ai_data_prepare.PrepareError,
     ) as exc:
         return _data_prepare_error(exc)
-    finally:
-        _release_prepared_hold(held)
-
-
-def _release_prepared_hold(held: dict) -> None:
-    """放下采用门（正常返回与抛异常的出口都走这里）：**按文件实际有没有落盘**收尾，不看 `run_task()` 有没有正常返回——
-    文件与注册表已提交、而终态登记（`record_end`）抛错时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
-    job = held.get("job")
-    if job is None:
-        return
-    executor = held.get("executor")
-    cand = getattr(executor, "candidate", None)
-    committed = bool(cand is not None and cand.committed)
-    prep = getattr(cand, "prepared", None)
-    engine_ai_data_prepare_session.SESSIONS.end_use(
-        job, committed, getattr(prep, "adopt_record", None) if committed else None
-    )
-
-
-def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, rid, held: dict):
-    if rid:
-        # 先去重、后取会话（同 v1）：首次请求已提交、响应丢了（或会话已过期 / 被放弃），同 id 重发只回既有任务的结局，不再取会话
-        known = engine_ai.find_request(str(ctx.path.resolve()), rid)
-        if known is not None and known["status"] == engine_ai.REQUEST_SUPERSEDED:
-            return _agent_error(engine_ai.AgentError("ai_request_superseded"))
-        if known is not None:
-            sid = known["session"]
-            found = engine_ai_tasks.load(sid) or {"task_id": sid, "outcome": None, "final": None}
-            out = {"task": {**found, "deduped": True}}
-            recorded = _deduped_data_script(ctx.path, found.get("task_id"))
-            if recorded is not None:
-                out.update(script=recorded[0], stem=recorded[1])
-            return jsonify(out)
-    try:
-        sess, item = engine_ai_data_propose.get_item(project, session_id, item_id)
-        if sess.prepared is not None:
-            gate = _data_prepare_gate()  # 两道开关都开
-            if gate is not None:
-                return gate
-            if sess.prepared.adopted_table is None:
-                job, cand_now = engine_ai_data_prepare_session.SESSIONS.begin_use(
-                    sess.prepared.session, ctx.id, ctx.path
-                )
-                held["job"] = job
-                if (
-                    cand_now != sess.prepared.cand_sid
-                ):  # 出备选之后又「接着说」换了候选：这批备选读的表已不是它了
-                    raise engine_ai_data_prepare.PrepareError("prepare_candidate_changed", 409)
-            # 已采用之后出的备选（`adopted_table`）：表已在项目里，提交只新建画图脚本；不碰会话的状态
-        if item.state == "pending":
-            # 懒渲染里还没画的备选：提交前先同步走一遍取图同一条路径（`ensure_thumbnail`：同一个渲染 + 指纹核对、同一把单项锁与并发上限），
-            # 不能绕过它——否则指纹对不上的备选会先落盘（脚本 + 注册表条目）、随后缩略图才 422
-            try:
-                engine_ai_data_propose.ensure_thumbnail(project, session_id, item_id)
-            except engine_ai_data_propose.ProposeError as exc:
-                if exc.code != "propose_thumbnail_failed":
-                    raise
-        if (
-            item.state == "failed"
-        ):  # 懒渲染里画不出来 / 数据对不上的备选：与旧模式「不进列表」同一保证，不许提交（此时什么都没写）
-            raise engine_ai_data_propose.ProposeError("propose_candidate_unknown")
-        sel = engine_ai_data_task.Selection(
-            folder_rel=sess.folder_rel,
-            table=sess.table,
-            sheet=sess.sheet,
-            data_sha256=sess.data_sha256,
-            confirmed=sess.confirmed,
-            recipe=item.recipe,
-            title_code=item.code,
-            header_line=sess.header_line,
-            merge=sess.merge,
-            style=sess.style,
-            prepared=sess.prepared,
-        )
-        prepared = engine_ai_data_task.prepare_v2(ctx.path, sel)
-        env = engine_ai_data_task.envelope_for_v2(project_key=project, prepared=prepared, rid=rid)
-    except engine_ai_data_propose.ProposeError as exc:
-        return _propose_error(exc)
-    except engine_ai_data_figure.DataSourceError as exc:
-        return jsonify({"error": str(exc), "code": exc.code}), 400
-    except engine_ai_tasks.TaskError as exc:
-        return jsonify({"error": str(exc), "code": "data_figure_recipe_invalid"}), 409
-    engine_ai_data_task.ensure_registered_v2()
-    pl = prepared.placement
-    executor = engine_ai_data_task.TemplateExecutorV2(
-        ctx.path,
-        sel,
-        refresh=lambda script: engine_ai.refresh_outcome(
-            lambda s: _after_ai_change(ctx, s), script, True
-        ),
-        render=lambda sha: _ai_task_hooks(ctx, pl.script_rel, "main")["after"](sha),
-    )
-    held["executor"] = (
-        executor  # 采用门按它的 `candidate.committed` 收尾（见 `_release_prepared_hold`）
-    )
-    if prepared.values.large is not None:
-        engine_ai_data_progress.enter(
-            "render"
-        )  # 落盘后 worker 里读原件 + 缩减 + 画图 + 核对：没有字节进度；提交不可取消
-    res = engine_ai_tasks.run_task(env, executor)
-    cand = executor.candidate
-    out = {"task": res}
-    committed = bool(cand is not None and cand.committed)
-    if res.get("deduped"):
-        recorded = _deduped_data_script(ctx.path, res.get("task_id"))
-        if recorded is not None:
-            out.update(script=recorded[0], stem=recorded[1])
-    elif committed:
-        out.update(script=pl.script_rel, stem=pl.stem, module=pl.module_rel)
-        verdict = engine_ai_data_task.data_verdict(engine_ai_history.get(res.get("task_id")))
-        out["data_check"] = verdict
-        out["can_delete_script"] = verdict == "mismatch"
-        # 候选会话留到 TTL：用户可以接着把同一批里的另一个备选也出成图
-        out["cells"] = prepared.cell_stats  # 处理规则实际作用的计数（与图下方说明同一份）
-        if prepared.values.large is not None:  # 大表：画出的是缩减后的点（小表的响应没有这一项）
-            out["reduced"] = engine_ai_data_propose.reduced_of(
-                prepared.values, prepared.selection.recipe
-            )
-        out["unplotted"] = {
-            "count": engine_ai_data_propose.unplotted_total(prepared.not_plotted),
-            "rows": prepared.not_plotted[:50],
-            "code": engine_ai_data_propose.UNPLOTTED_CODE if prepared.not_plotted else None,
-        }
-        fits = engine_ai_data_propose.tpl.fit_report(prepared.values, prepared.selection.recipe)
-        if fits:  # 有拟合线才有这一项（与候选卡上的 `fits` 同一个来源）
-            out["fits"] = fits
-        if prepared.prepared_info is not None:
-            # 三样东西都新建好了（准备脚本、整理好的表、画图脚本）：档位 B + 来源证明事实 + 各自的项目相对路径
-            out["prepared"] = {**prepared.prepared_info, "script": pl.script_rel}
-    else:
-        unmet = ((res.get("verification") or {}).get("unmet")) or []
-        if unmet:
-            out["reason_code"] = unmet[0].get("reason_code")
-        if prepared.prepared_info is not None and res.get("error"):
-            # 读整理好的表的提交失败 = 三样都没建（原子）；稳定码取任务的 `error`（`prepare_target_exists` / `disk_full` / `data_changed` …）
-            out["reason_code"] = res.get("error")
-    if not res.get("deduped"):
-        _note_data_feedback_commit(project, sess, item, out, committed)
-        # 匿名统计（ADR 0231 三期出处 A）：与上一行那份内存记录互相独立——只受遥测同意管，不读 `ai.data_figure.feedback`
-        engine_datafigsettle.commit(project, sess, item, out, committed, prepared.values)
     return jsonify(out)
-
-
-def _note_data_feedback_commit(project: str, sess, item, out: dict, committed: bool) -> None:
-    """把采用的结局记进「最近一次出图尝试」（ADR 0231；开关关着 / 任何意外都当没发生）。去重的重发不记。"""
-    try:
-        if not engine_datafigfeedback.enabled():
-            return
-        order = list(sess.items)
-        engine_datafigfeedback.note_commit(
-            project,
-            engine_ai_data_propose.feedback_key(sess),
-            committed=committed,
-            data_check=str(out.get("data_check") or ""),
-            reason=str(out.get("reason_code") or ""),
-            recipe=item.recipe,
-            chosen_rank=order.index(item.id) if item.id in order else 0,
-        )
-    except Exception:  # noqa: BLE001 - 记不下不影响采用的结果
-        LOG.debug("data feedback commit record failed", exc_info=True)
 
 
 # --- 助手草稿与待确认账本（ADR 0132）：存后端（data_dir 的 ai_history 库），不存浏览器 -----------------
@@ -25131,16 +26466,14 @@ def _locate_project_layout(name: str, directory: Path) -> "engine_layoutdir.Loca
     return located
 
 
-@app.get("/api/layouts")
-def api_layouts():
-    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
-    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
-    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
-    # 点开是一份读不成画布的样式表。
-    seen: dict[str, float] = {}
-    ctx = _request_ctx()
-    main_dir = project_layout_dir(ctx) if ctx is not None else None
-    for directory in _layout_read_dirs():
+def _discover_layouts(
+    directories: list[Path], main_dir: Path | None
+) -> dict[str, tuple[Path, os.stat_result]]:
+    """按查找顺序列出排版：名字 → `(当前正文的真实文件, stat)`。重名以先出现的目录为准。只读。
+
+    `/api/layouts`（「打开」列表）与主页缩略图共用这一份：哪些文件算排版、哪个位置优先，两边不许各写各的。"""
+    found: dict[str, tuple[Path, os.stat_result]] = {}
+    for directory in directories:
         root = directory.parent
         real = engine_projectenv.contained_path(root, directory.absolute())
         if real is None or not Path(real).is_dir():
@@ -25148,29 +26481,42 @@ def api_layouts():
         if main_dir is not None and directory == main_dir:
             # 主位置：目录形态的排版按 `<名>.tavotto/` 列，占位不算排版（ADR 0211 第二期）
             for located in engine_layoutdir.list_layouts(Path(real)):
-                if located.stem in seen:
+                if located.stem in found:
                     continue
                 path = _contained_read_path(located, root)
                 if path is None:
                     continue
                 try:
-                    seen[located.stem] = path.stat().st_mtime
+                    found[located.stem] = (path, path.stat())
                 except OSError:
                     continue
             continue
         for candidate in Path(real).glob("*.json"):
             if not engine_documents.is_user_document_stem(candidate.stem):
                 continue
-            if candidate.stem in seen:
+            if candidate.stem in found:
                 continue
             path = _contained_layout_path(candidate, root)
             if path is None or engine_layoutdir.is_placeholder(path):
                 continue
             # 断链或 glob 后消失的条目不占名字，同名的合法后备文件仍可用。
             try:
-                seen[candidate.stem] = path.stat().st_mtime
+                found[candidate.stem] = (path, path.stat())
             except OSError:
                 continue
+    return found
+
+
+@app.get("/api/layouts")
+def api_layouts():
+    # 主位置 = 项目 tavottofile/；旧位置只读兼容，重名以主位置为准。
+    # 收纳目录里还躺着 Tavotto 自己的文件（`_styles.json`），它们不是用户
+    # 文档——不剔掉的话「打开画布」列表里会多出一条叫 `_styles` 的东西，
+    # 点开是一份读不成画布的样式表。
+    ctx = _request_ctx()
+    main_dir = project_layout_dir(ctx) if ctx is not None else None
+    found = _discover_layouts(_layout_read_dirs(), main_dir)
+    seen = {stem: st.st_mtime for stem, (_path, st) in found.items()}
     names = sorted(seen, key=lambda n: seen[n], reverse=True)
     # `modified`（加字段，老前端不认也无妨）：每份文档的修改时间（epoch 秒），
     # 「打开」列表在名字旁写「几分钟前」——只是展示，排序仍以 `layouts` 的顺序为准
@@ -25363,6 +26709,9 @@ def api_layout_save(name):
                 return _revision_unreadable()
             if _revision_conflict(base_revision, current):
                 return _external_change(current, located.read_path if located is not None else path)
+        # 盘上现有那份含本构建满足不了的 `requires`：不覆盖（`base_revision` 对得上也一样）
+        if _disk_requires_newer(located.read_path if located is not None else path):
+            return _requires_newer_refusal()
         _named_layout_dir(ctx, create=True)
         snapshot_warnings = _freeze_document_sources(body)
         try:
@@ -25425,8 +26774,9 @@ _READ_ONLY_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
 
 
 def _is_read_only_failure(exc: "engine_atomicio.AtomicWriteError") -> bool:
-    cause = exc.__cause__
-    return isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS
+    # 与响应载荷同一份归因（`atomicio.classify_oserror`）：Windows 的占用（winerror 32 / 33，errno 也是
+    # EACCES）是「稍后重试」，不能被 errno 判成只读而把项目降级成本机存储
+    return exc.public_code == "folder_read_only"
 
 
 def _layout_dir_refused(code: str):
@@ -25669,6 +27019,32 @@ def _external_change(current: str | None, path: Path | None):
     ), 409
 
 
+def _disk_requires_newer(path: Path | None) -> bool:
+    """磁盘上现有的那份文件含本构建满足不了的 `requires`（必需功能清单，ADR 0238）。
+
+    写入的**目标**是否「来自更新的 Tavotto」：载荷自己的判据在 `validate_document`，这里管的是盘上那份——
+    旧版窗口里一份旧内容的自动保存 / 另存为，不许把新版写下的、带必需功能的文件整份盖掉。
+    读不出来（不在、非 JSON、IO 错误）按「不是」放行：那是另一套规则（`external_change` / 坏槽位）的事，不在这里加新卡点。
+    """
+    if path is None:
+        return False
+    try:
+        on_disk = engine_documents.loads_document(path.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return False
+    return engine_documents.requires_unsupported(on_disk)
+
+
+def _requires_newer_refusal():
+    """盘上那份用到了更新版本的功能：409、一个字节没写（`document_requires_newer`）。"""
+    return jsonify(
+        {
+            "error": "磁盘上的这份排版用到了更新版本的 Tavotto 才有的功能，这次没有覆盖它",
+            "code": "document_requires_newer",
+        }
+    ), 409
+
+
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
@@ -25717,6 +27093,9 @@ def api_autosave_put(doc_id):
                 return _tutorial_error(
                     engine_tutorial.TutorialError("tutorial_reset_incomplete", "旧教程排版没清掉")
                 )
+        # 盘上现有那份用到了更新版本的功能：一律不覆盖，放在任何会动会话状态 / 基线的步骤之前
+        if _disk_requires_newer(p):
+            return _requires_newer_refusal()
         current = None
         if base_revision or has_project_file_edit:
             try:
@@ -25774,7 +27153,12 @@ def api_autosave_put(doc_id):
             except OSError:
                 return _session_unavailable()
         _autosave_directory(create=True)
-        snapshot_warnings = _freeze_document_sources(body)
+        try:
+            snapshot_warnings = _freeze_document_sources(body)
+        except engine_projectroot.ProjectFolderMissing:
+            # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
+            # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
+            snapshot_warnings = []
         engine_atomicio.write_json(p, body)
         # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
         # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
@@ -25856,6 +27240,7 @@ def _autosave_into_project(
     * `saved`（`name` / `file` / `revision`）：写成了；
     * `external_change`（`revision` / `summary`）：磁盘上那份不是我上次写的那份——**不覆盖**，前端走现有冲突裁决；
     * `read_only`：这个文件夹确实写不进去（前端一行灰字，修改存在本机）；
+    * `folder_missing`：项目文件夹已被改名 / 挪走（或原位已是另一个目录）——什么都没写，前端提示「重新选择文件夹」，编辑留在本机槽位；
     * `busy`：瞬时失败（Windows 上杀毒软件 / 另一个进程占着，已退避重试）——**不是只读**，下次自动保存再写；
     * `skipped`：没内容（空白排版不建目录）/ 归属对不上；`refused`：守卫不过（链接 / 撞名 / 容器太新）；`failed`：其它写失败。
     """
@@ -25874,6 +27259,10 @@ def _autosave_into_project(
     # 否则项目里的 layout.json 停在删除之前，换电脑 / 挪走重开会把删掉的对象找回来。是不是新建要等定位到目录才知道（下面锁里）
     empty = not engine_projecthistory.doc_objects(body)
     store = project_layout_dir(ctx)
+    # 项目文件夹被改名 / 挪走（B4）：必须排在只读判断前——根不在时 `os.access` 也是 False，会被说成「只读」。
+    # 不写项目；本机槽位那一笔由调用方照常写，用户最新的编辑不丢
+    if not engine_projectroot.verify_root(ctx.path):
+        return {"state": "folder_missing"}
     if not os.access(ctx.path, os.W_OK):
         return {"state": "read_only"}
     name, base = spec.get("name"), spec.get("base")
@@ -25948,6 +27337,8 @@ def _autosave_into_project(
                     on_disk = engine_documents.loads_document(located.read_path.read_bytes())
                 except (OSError, ValueError):
                     on_disk = None
+                if engine_documents.requires_unsupported(on_disk):
+                    return {"state": "refused"}  # 盘上那份用到了更新版本的功能：不覆盖
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)
@@ -25957,6 +27348,9 @@ def _autosave_into_project(
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
         return {"state": "refused"}
+    except engine_projectroot.ProjectFolderMissing:
+        # 检查之后、写入之间文件夹被挪走（守卫在 atomicio 里再核一次）：同样回「项目文件夹不在了」
+        return {"state": "folder_missing"}
     except (
         OSError
     ) as exc:  # `AtomicWriteError` 与暂存目录 `mkdir` 直接抛的 PermissionError 一并分档
@@ -28662,40 +30056,40 @@ def main():
         sys.exit(rc)
 
     ap = argparse.ArgumentParser(
-        description=__doc__,
+        prog="tavotto",
+        description=(
+            f"{engine_brand.PRODUCT_NAME} opens the figures your Python scripts and AI assistants "
+            "have drawn, so you can edit them and lay them out for publication."
+        ),
         # 子命令在上面就分派掉了，argparse 看不见它——不在这儿写一句，
         # `tavotto --help` 里就查无此命令
-        epilog="另有子命令（详见各自的 --help）:\n"
-        "  tavotto open <图|脚本|目录>  把一张刚画好的图交给 Tavotto 打开\n"
-        "  tavotto doctor               检查本机安装并维护交接用的安装清单",
+        epilog=engine_cli.commands_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--figures", default=None, help="面板图所在目录（缺省恢复最近打开的项目）")
-    ap.add_argument("--port", type=int, default=5089)
-    ap.add_argument("--no-browser", action="store_true")
     ap.add_argument(
-        "--open-stem",
+        "--version", action="version", version=f"{engine_brand.PRODUCT_NAME} {__version__}"
+    )
+    ap.add_argument(
+        "--figures",
         default=None,
-        help="启动后在界面里定位这个面板（stem）；由 `tavotto open` 传入",
+        help="folder to open (default: reopen the most recent project)",
     )
-    ap.add_argument(
-        "--open-pick",
-        default=None,
-        help="启动后打开这个脚本的 Figure 选择器（多图交接）；由 `tavotto open` 传入",
-    )
-    ap.add_argument(
-        "--desktop-sidecar",
-        action="store_true",
-        help="作为 Tavotto 桌面应用的后端运行：127.0.0.1（优先壳建议的端口）+ "
-        "桌面认证 + 父进程跟随退出（由桌面壳启动，不建议手动使用）",
-    )
-    ap.add_argument(
-        "--insecure-no-auth",
-        action="store_true",
-        help="禁用本地会话认证（任何本机页面/进程都能调用全部 API）。"
-        "仅供开发调试（vite dev proxy / 手工 curl），生产环境不要用",
-    )
+    ap.add_argument("--port", type=int, default=5089, help="local server port (default: 5089)")
+    ap.add_argument("--no-browser", action="store_true", help="do not open a browser on start")
+    # 内部参数：由 `tavotto open` / 桌面壳传入，或仅供开发调试——只隐藏帮助，行为不变。
+    ap.add_argument("--open-stem", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--open-pick", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--desktop-sidecar", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--insecure-no-auth", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    # 发行构建不许关会话认证（ADR 0008 修订）：在任何启动副作用（端口、清单、迁移）之前拒绝。
+    if (
+        args.insecure_no_auth or os.environ.get("TAVOTTO_INSECURE_NO_AUTH") == "1"
+    ) and not engine_buildchannel.insecure_no_auth_allowed():
+        ap.exit(
+            2,
+            "Tavotto 发行版不支持关闭本地会话认证（--insecure-no-auth / TAVOTTO_INSECURE_NO_AUTH）。\n",
+        )
     if args.desktop_sidecar:
         engine_startupphase.mark("imports_done")
     # 壳的 hello（stdin 首行）要在恢复项目之前看一眼：超时后「重新启动」带 safe_start，这一次不恢复上次项目

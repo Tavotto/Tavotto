@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import stat
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +34,9 @@ _READ = os.read
 _CLOSE = os.close
 _FSTAT = os.fstat
 _CHUNK_BYTES = 64 * 1024
+#: Upper bound of one file-timestamp tick on the kernels we support (Windows 15.6 ms,
+#: Linux 1-10 ms): two writes inside one tick leave identical stamps.
+_CLOCK_TICK_NS = 20_000_000
 
 
 @dataclass(frozen=True)
@@ -303,12 +307,32 @@ def _revision(graph):
     return "sha256:" + hashlib.sha256(_graph_bytes(graph)).hexdigest()
 
 
+def _outlive_clock_tick(stamps):
+    """Wait until a later write must get a different timestamp than the baseline.
+
+    A file written just before the snapshot can be changed and changed back inside
+    the same timestamp tick, which leaves content, size and stamps all equal. Files
+    older than one tick (the normal case) and timestamps far ahead of this clock
+    (skewed network shares) do not wait. File systems with coarser stamps stay undetectable.
+    """
+    now = time.time_ns()
+    recent = [
+        value
+        for stamp in stamps.values()
+        for value in stamp[-2:]
+        if abs(now - value) <= _CLOCK_TICK_NS
+    ]
+    if recent:
+        time.sleep((max(recent) + _CLOCK_TICK_NS - now) / 1e9)
+
+
 class Capture:
     """One attempt; cached builds never create or replace this object."""
 
     def __init__(self, candidate):
         self._candidate = candidate
         self._graph, self._stamps = _snapshot(candidate)
+        _outlive_clock_tick(self._stamps)
         self._execution_id = None
         self._invalid = False
         self._finished = False

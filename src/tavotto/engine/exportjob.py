@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
-from . import atomicio, brand, exectrace, exportreq, taskdiag, trace as tracemod
+from . import atomicio, brand, exectrace, exportreq, projectroot, taskdiag, trace as tracemod
 from .exportreq import ExportRequest, ExportRequestError
 
 #: 作业状态。`partial` 是独立一档 —— 把它并进 `done` 或 `failed` 都会说谎。
@@ -73,6 +73,8 @@ STATUSES = (
 #: `app.py` 的导出路径另外会发 `export_render_failed` 与 `source_missing`。
 ERROR_CODES = (
     "export_dir_unwritable",
+    # 导出目录在项目里、而项目文件夹已被改名 / 挪走（B4）：不替用户把它建回来
+    "project_folder_missing",
     "tmp_dir_failed",
     "export_failed",
     "format_failed",
@@ -150,9 +152,14 @@ class Output:
     manifest: dict | None = None
     #: 修改后的脚本（ADR 0171）写进去了什么、哪些没写进去；别的产物没有这个键。
     script_report: dict | None = None
+    #: 生产路径自己说的「透明背景实际怎么处理」：`BG_FIGURE_TRANSPARENT` / `BG_PAGE_TRANSPARENT` /
+    #: `BG_AS_SOURCE`；没说 = None（按原样）。
+    background: str | None = None
 
     def to_payload(self) -> dict:
         extra = {"script_report": self.script_report} if self.script_report is not None else {}
+        if self.background is not None:
+            extra["background"] = self.background
         return {
             **extra,
             "format": self.format,
@@ -172,6 +179,12 @@ class Output:
             "manifest": self.manifest,
         }
 
+
+#: `Produced.background` / `Output.background` 的取值：页面底被去掉（图内脚本自己的底色保留）/ 请求被忽略、保持来源原样。
+BG_PAGE_TRANSPARENT, BG_AS_SOURCE = "page_transparent", "as_source"
+#: 位图「透明那一遍」里至少一张有脚本的图由脚本连 figure / axes 底色一起去掉了（QA 1207 P1-5）；
+#: 没能去掉的图各自有一条警告，仍只去了页面底。
+BG_FIGURE_TRANSPARENT = "figure_transparent"
 
 #: 一项产物相对「基准」的做法：原件字节拷贝 / 同一基准转换 / 由活 Figure 重画。
 BASIS_COPY, BASIS_CONVERT, BASIS_REDRAW = "copy", "convert", "redraw"
@@ -236,6 +249,8 @@ class Produced:
     parts: list["Produced"] | None = None
     #: 见 `Output.script_report`。
     script_report: dict | None = None
+    #: 见 `Output.background`：生产者如实声明，不由请求推断。
+    background: str | None = None
 
 
 class Cancelled(Exception):
@@ -289,6 +304,9 @@ class ExportJob:
     #: 阶段轨迹（U09，ADR 0071）：prepare → source / compile / compose / raster（生产者按自己的步子记）→
     #: inspect → publish → report；坏在哪一步就停在哪一步。有界、不记内容，随 `to_payload()` 走。
     trace: tracemod.Trace = field(default_factory=tracemod.Trace, repr=False)
+    #: 这些图（面板 id）有脚本时由 worker 现画、不取磁盘上的旧产物（哪怕没有 override）。外部审阅用：用户在「图文件与脚本当前输出
+    #: 不一致」的选择卡上选了「按脚本当前输出」，那张图的画面要与同一时刻的 manifest 元素表出自同一份脚本。私有，不进 `to_payload()`。
+    rerender_sources: frozenset = field(default_factory=frozenset, repr=False)
     #: 发起这次导出的项目（T04）。任务绑定诊断与 `/api/export/state` 按它认领：别的项目拿 job_id 读不到。
     #: 私有，不进 `to_payload()`。`None` = 没有项目上下文的调用方（测试 / 内部探针）。
     project_id: str | None = field(default=None, repr=False)
@@ -486,7 +504,7 @@ def validate(job: ExportJob) -> dict:
             existing.append(script_name)
     writable = True
     try:
-        job.export_dir.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(job.export_dir)
         probe = job.export_dir / f"{TMP_PREFIX}probe"
         probe.write_bytes(b"")
         probe.unlink()
@@ -713,7 +731,9 @@ def run(
     _emit(job, publish)
 
     try:
-        job.export_dir.mkdir(parents=True, exist_ok=True)
+        projectroot.mkdirs(job.export_dir)
+    except projectroot.ProjectFolderMissing:
+        return _fail(job, "project_folder_missing", {}, publish, recoverable=True)
     except OSError as exc:
         return _fail(job, "export_dir_unwritable", {"error": str(exc)}, publish, recoverable=True)
 
@@ -742,6 +762,7 @@ def run(
     # （PR #214 第六轮评审）。创建失败再摘掉。
     job._tmp_dir = tmp_dir
     try:
+        projectroot.check(tmp_dir)
         tmp_dir.mkdir(parents=True, exist_ok=False)
     except OSError as exc:
         job._tmp_dir = None
@@ -831,6 +852,7 @@ def run(
                     replaced=replaced,
                     manifest=p.manifest,
                     script_report=p.script_report,
+                    background=p.background,
                 )
             )
             job.step += 1

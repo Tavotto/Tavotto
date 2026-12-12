@@ -1,4 +1,4 @@
-# workerd/ — Rust supervisor 规则（2026-08-18，与 Python 池并行）
+# workerd/ — Rust supervisor 规则（与 Python 池并行）
 
 仓库级路由与不变量在根 `AGENTS.md`。架构、协议与错误码的完整版在
 `docs/adr/0004-workerd-supervisor.md`，改动前先读。
@@ -10,7 +10,7 @@
   内置 runtime 的 `-B`/env、超时档位、会话与队列上限**全部留在 Python**，
   Flask 把完整 spawn 规格（argv/env/log_path/握手期限）交给 workerd。
   **别在 Rust 里重写探测或渲染**——那是制造第二个权威。
-- `pool.py` 的 Python 实现**一行没删**：找不到二进制或 `TAVOTTO_WORKERD=0` 就原路走它，
+- `pool.py` 的 Python 实现**保留**：找不到二进制或 `TAVOTTO_WORKERD=0` 就原路走它，
   它同时是 workerd 的参考实现。**pytest 的 conftest 默认把开关钉成 `0`**，
   否则 `cargo build` 之后整套既有用例会悄悄换一条控制面跑。
 - `workerd/src/patchspec.rs` + `pyfloat.rs` 必须**逐字节复现** `engine/patchspec.py`，

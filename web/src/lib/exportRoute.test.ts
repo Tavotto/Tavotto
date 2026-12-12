@@ -13,6 +13,7 @@ import {
   embedsDiskBitmap,
   epsFromOffers,
   epsFromRoute,
+  svgNeedsRunPanels,
   exportOffersOf,
   panelRouteOf,
   unavailablePanels,
@@ -147,12 +148,31 @@ describe('有 route：只读它，不推算', () => {
   })
 })
 
+describe('SVG 导出前要先运行脚本的图', () => {
+  const svgRoute = (panels: Record<string, PanelRoute>, formats = ['svg']) => routeOf('original', formats, panels)
+  const needs = pr({ formats: { svg: { how: 'convert', conditions: ['figure_snapshot'] } } })
+  it('只列有脚本、且 SVG 要核同一次运行快照的图；没脚本的不列', () => {
+    const r = svgRoute({ 'a.pdf': needs, 'b.pdf#2': needs, 'static.pdf': needs, 'ok.pdf': pr({ formats: { svg: { how: 'redraw' } } }) })
+    const hasScript = (id: string) => id !== 'static.pdf'
+    expect(svgNeedsRunPanels(r, ['svg'], hasScript)).toEqual(['a.pdf', 'b.pdf'])
+  })
+  it('没勾 SVG / 格式对不上 / 没有 route：不提示', () => {
+    expect(svgNeedsRunPanels(svgRoute({ 'a.pdf': needs }, ['pdf']), ['pdf'], () => true)).toEqual([])
+    expect(svgNeedsRunPanels(svgRoute({ 'a.pdf': needs }, ['svg']), ['svg', 'pdf'], () => true)).toEqual([])
+    expect(svgNeedsRunPanels(null, ['svg'], () => true)).toEqual([])
+  })
+})
+
 describe('EPS 可用性读 route.offers', () => {
   const withEps = (eps: PanelRoute['offers']) => routeOf('original', ['pdf'], { 'f.pdf': pr({ offers: eps }) })
   it('后端原因码 → 界面的闭集', () => {
     expect(epsFromRoute(withEps({ eps: { how: 'redraw' } }), 'original', 'f.pdf')).toEqual({ ok: true, reason: 'none' })
     expect(epsFromRoute(withEps({ eps: { how: 'unavailable', reason: 'eps_needs_script' } }), 'original', 'f.pdf')).toEqual({ ok: false, reason: 'no_script' })
     expect(epsFromRoute(withEps({ eps: { how: 'unavailable', reason: 'eps_not_for_canvas' } }), 'original', 'f.pdf')).toEqual({ ok: false, reason: 'canvas_scope' })
+  })
+  it('只有 eps_needs_script 才说「没有脚本」；别的原因码说中性的「现在无法导出」', () => {
+    expect(epsFromRoute(withEps({ eps: { how: 'unavailable', reason: 'source_needs_execution' } }), 'original', 'f.pdf')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(epsFromRoute(withEps({ eps: { how: 'unavailable' } }), 'original', 'f.pdf')).toEqual({ ok: false, reason: 'unavailable' })
   })
   it('没有 route / 没有 offers / 范围不同：回 null，由 epsAvailability 走旧判据', () => {
     expect(epsFromRoute(null, 'original', 'f.pdf')).toBeNull()

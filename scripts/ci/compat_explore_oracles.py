@@ -155,6 +155,12 @@ def declared_unjudged_roles(parent) -> list[tuple[list[str], str]]:
     return out
 
 
+NO_NATIVE_FILE_FOR_STEM = (
+    "figure saved only to a buffer and closed: the native run wrote no file for it "
+    "(figure counts agree)"
+)
+
+
 def pixel_judgment(
     native_shots: dict,
     tavotto_shots: dict,
@@ -163,6 +169,7 @@ def pixel_judgment(
     saved_stems: dict[str, list[str]] | None = None,
     unjudged_roles: list[tuple[list[str], str]] | None = None,
     roles_by_stem: dict[str, list[str]] | None = None,
+    figure_counts: tuple[int, int] | None = None,
 ) -> dict:
     """Per common stem: native PNG vs Tavotto PNG against CompatBench's tolerance.
 
@@ -177,6 +184,14 @@ def pixel_judgment(
     wrote), a declared stem, or whose Tavotto figure shows every role of a declared case
     (`unjudged_roles` / `roles_by_stem`, for figures that were never saved); exempt stems are listed in `declared_unjudged` with the reason, never
     counted as compared and never as a difference.
+
+    `figure_counts` = (native figure count, Tavotto captured figure count). A stem only Tavotto
+    captured has no native PNG to compare against: the script closed that figure after saving it
+    to a buffer (e.g. `savefig(BytesIO)` then `plt.close()`), so the native driver wrote nothing.
+    When the two counts are equal (the count oracle already agrees every figure is accounted
+    for) and no stem is native-only, that stem is recorded in `no_native_pixels` with the reason
+    and is not a missing conclusion. A native-only stem, or counts that differ / are unknown,
+    keep the one-sided stems in `unmatched` (`not_run` with no other difference).
     """
     tol = _cm().FIDELITY_TOLERANCE
     unjudged = unjudged or {}
@@ -243,7 +258,12 @@ def pixel_judgment(
                 "evidence": evidence,
             }
         )
-    unmatched = sorted(set(native_shots) ^ set(tavotto_shots))
+    native_only = set(native_shots) - set(tavotto_shots)
+    tavotto_only = set(tavotto_shots) - set(native_shots)
+    no_ref: dict[str, str] = {}
+    if tavotto_only and not native_only and figure_counts and figure_counts[0] == figure_counts[1]:
+        no_ref = {stem: NO_NATIVE_FILE_FOR_STEM for stem in sorted(tavotto_only)}
+    unmatched = sorted((native_only | tavotto_only) - set(no_ref))
     compared = len(stems) - len(exempt)
     out = {
         "status": "failed" if diffs else ("passed" if compared else "not_covered"),
@@ -253,6 +273,13 @@ def pixel_judgment(
     if exempt:
         out["declared_unjudged"] = exempt
         out["note"] = f"not judged, declared without a stable native reference: {sorted(exempt)}"
+    if no_ref:
+        out["no_native_pixels"] = no_ref
+        out["note"] = "; ".join(
+            n
+            for n in (out.get("note"), f"no native pixel reference, not judged: {sorted(no_ref)}")
+            if n
+        )
     if unmatched:
         # some figure on one side was never compared: with no other difference that is no
         # conclusion; next to a mismatch it is still reported (`unmatched`), never dropped

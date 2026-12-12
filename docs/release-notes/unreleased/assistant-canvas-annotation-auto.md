@@ -1,0 +1,3 @@
+## Asking the assistant to draw or annotate on the canvas now just works
+
+When you asked the figure assistant to add something on the canvas, such as a frame, a panel label, an arrow or a simple shape, it first replied that it could not change the figure and waited for you to press "Add it on the canvas". The assistant now hands such requests straight to the canvas editing plan and shows its progress, so you no longer see a failure card first. Requests that also need a script change still stop at the card as before. If the plan cannot be started because the canvas changed or another plan is still running, the card now says so and offers "Retry" instead of doing nothing.

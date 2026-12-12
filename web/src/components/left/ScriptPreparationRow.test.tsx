@@ -230,7 +230,7 @@ describe('脚本行：开跑前要先准备依赖', () => {
     expect(host.querySelector('[data-script-preparation-sentence]')).toBeNull()
     expect(host.querySelector('[data-repair-line]')).toBeNull()
     expect(host.querySelector('[data-script-recovery]')).toBeNull()
-    expect([...host.querySelectorAll('section ul[aria-label]')].map((ul) => ul.getAttribute('aria-label'))).toEqual(['需要修复'])
+    expect([...host.querySelectorAll('section ul[aria-label]')].map((ul) => ul.getAttribute('aria-label'))).toEqual(['需要处理'])
   })
 
   it('「稍后」后可再次打开同一修复框，不用再运行脚本；重新打开本身不安装', async () => {

@@ -1,0 +1,41 @@
+name: Native ggplot2 lost-runner rerun
+
+# 托管 Intel Mac 偶尔中途失联，整轮跟着红（#2738）。这里只把「仅因失联而红」的那一轮重跑一次，
+# 真失败照常红。用定时而不用 workflow_run：后者带写权限、由 PR 的运行触发，不在允许的事件闭集里。
+# 规则全文 docs/rules/ci/ci-lanes.md。
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+  PYTHONUTF8: "1"
+
+concurrency:
+  group: native-ggplot-rerun
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun jobs lost with their runner
+    # 手动触发也只认 main 上的脚本。
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Rerun runs that failed only because a runner was lost
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I scripts/ci/rerun_lost_runners.py

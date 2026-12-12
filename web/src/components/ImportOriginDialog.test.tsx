@@ -7,6 +7,7 @@
  * ④ 每个状态 × 每个语种：可见的句子 1 句、主按钮至多 1 个，解释 / 列表 / 原因都在默认折叠的「详情」里；
  * ⑤ 语法 / 资格被拒、装后核验没过，各一句人话；⑥ 切项目清掉旧的预填与输入，晚到的响应不落进新项目。
  */
+import { PRODUCT_NAME } from '@/lib/brand'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -335,7 +336,7 @@ describe('提交与确认', () => {
     const row = dialog()!.querySelector('[data-origin-disclosed="lab_tools"]')!
     expect(row.textContent).toContain('lab-tools>=1.2')
     expect(row.querySelector('[data-origin-trust="user_specified_unverified"]')?.textContent).toBe(ot('detail.userSpecifiedBadge'))
-    expect(dialog()!.querySelector('[data-origin-place]')?.textContent).toBe(`${t('prep.detail.installTo', { ns: 'workspace' })} · ${t('prep.install.managedPlace', { ns: 'workspace' })}`)
+    expect(dialog()!.querySelector('[data-origin-place]')?.textContent).toBe(`${t('prep.detail.installTo', { ns: 'workspace' })} · ${t('prep.install.managedPlace', { ns: 'workspace', product: PRODUCT_NAME })}`)
     expect((dialog()!.querySelector('[data-origin-confirmed="lab_tools"]') as HTMLInputElement).readOnly).toBe(true)
     await act(async () => (dialog()!.querySelector('[data-origin-back]') as HTMLButtonElement).click())
     expect(useDepRepairStore.getState().originPlan).toBeNull()

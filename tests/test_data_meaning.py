@@ -386,7 +386,9 @@ def _calls(tree: ast.AST):
             yield name, node
 
 
-def test_only_the_change_plan_compute_reads_the_file_and_only_under_the_gate():
+def test_data_meaning_is_read_only_at_the_two_registered_exits_and_only_under_the_gate():
+    """出口闭集（ADR 0219 §九 + 2026-12-07 修订）：单图方案 `_change_plan_compute`，多图排版 `_VectorFresh.meaning_for`
+    （只被 `_layout_arrange_digest` 调用）。两处都必须在 `wants_data_meaning` 的分支里读；多一处读取就红。"""
     hits = []
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
@@ -399,16 +401,36 @@ def test_only_the_change_plan_compute_reads_the_file_and_only_under_the_gate():
                     if name == "read_data_meaning":
                         hits.append((path.relative_to(SRC).as_posix(), fn.name, fn, call))
     where = {(p, n) for p, n, _fn, _c in hits if p != "engine/figcapture.py"}
-    assert where == {("app.py", "_change_plan_compute")}, where
-    fn = next(fn for p, n, fn, _c in hits if p == "app.py")
-    gated = [
-        node
-        for node in ast.walk(fn)
-        if isinstance(node, ast.If)
-        and any(name == "wants_data_meaning" for name, _c in _calls(node.test))
-        and any(name == "read_data_meaning" for name, _c in _calls(ast.Module(node.body, [])))
-    ]
-    assert gated, "read_data_meaning 必须在 wants_data_meaning 的分支里"
+    assert where == {("app.py", "_change_plan_compute"), ("app.py", "meaning_for")}, where
+
+    def gated_in(fn, read_name):
+        return [
+            node
+            for node in ast.walk(fn)
+            if isinstance(node, ast.If)
+            and any(name == "wants_data_meaning" for name, _c in _calls(node.test))
+            and any(name == read_name for name, _c in _calls(ast.Module(node.body, [])))
+        ]
+
+    compute = next(fn for p, n, fn, _c in hits if n == "_change_plan_compute")
+    assert gated_in(compute, "read_data_meaning"), (
+        "read_data_meaning 必须在 wants_data_meaning 的分支里"
+    )
+    # 多图出口：meaning_for 只有 `_layout_arrange_digest` 调用，且在同一个开关的分支里
+    callers = set()
+    layout_fn = None
+    for path in SRC.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "meaning_for" not in text:
+            continue
+        for fn in ast.walk(ast.parse(text)):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                name == "meaning_for" for name, _c in _calls(fn)
+            ):
+                callers.add((path.relative_to(SRC).as_posix(), fn.name))
+                layout_fn = fn
+    assert callers == {("app.py", "_layout_arrange_digest")}, callers
+    assert gated_in(layout_fn, "meaning_for"), "meaning_for 必须在 wants_data_meaning 的分支里调用"
 
 
 def test_figure_facts_second_argument_is_passed_only_by_ask_model():

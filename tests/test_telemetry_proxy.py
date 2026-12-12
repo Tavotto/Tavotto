@@ -635,6 +635,21 @@ def test_every_client_event_is_accepted_end_to_end(upstream):
             "large": False,
             "rounds": 3,
         },
+        "pro_feature_result": {
+            "feature": "quick_layout_multi",
+            "outcome": "failed",
+            "reason": "not_converged",
+            "figures": 6,
+            "elapsed_bucket": "5_30s",
+            "unmet_edge": False,
+            "unmet_page_edge": False,
+            "unmet_gap": True,
+            "unmet_overlap": False,
+            "unmet_label_overlap": False,
+            "unmet_align": True,
+            "unmet_scale": False,
+            "unmet_other": False,
+        },
     }
     assert set(samples) == set(client.EVENTS), "新增事件要在这里补一条样例"
     auto = {"app_version": "0.8.0", "platform": "linux", "arch": "x86_64", "distribution": "pip"}

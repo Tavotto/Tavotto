@@ -16,6 +16,8 @@ import hashlib
 import os
 from pathlib import Path
 
+from . import projectroot
+
 #: 与 `config.PROJECT_STORE_DIRNAME` 同值（本模块被 execspec 引用，避免把 config 拉进它的 import 闭包）；看护用例对拍
 STORE_DIRNAME = "tavottofile"
 LAUNCHER_DIRNAME = "launchers"
@@ -120,7 +122,7 @@ def write(project_root, script: str, code: str) -> tuple[Path, str | None]:
             raise LauncherError(
                 "unsafe_dir", "Tavotto's folder in this project is a link; not writing there."
             )
-    store.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(store)
     path = path_for(project_root, script)
     previous = read(project_root, script)
     tmp = path.with_name(path.name + f".tmp{os.getpid()}")

@@ -76,11 +76,13 @@ async function openAndRunFromDiscover(
   await expect(page.locator("[data-work-panel]")).toBeVisible({
     timeout: 30_000,
   });
-  // 导入即扫描发现了这个脚本：右下引导卡弹出，主按钮是「打开并运行」（与脚本行 ▶ 同一个入口）
-  await expect(card(page)).toHaveAttribute("data-prep-state", "discover", {
+  // 欢迎状态列出这个脚本（单项时主按钮是「打开」= 打开并运行，与脚本行 ▶ 同一个入口），右下引导卡不自动弹出；
+  // 点之前没有卡、没有执行，点它之后准备卡自动出现在对应状态
+  await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({
     timeout: 30_000,
   });
-  await primary(page).click();
+  await expect(card(page)).toHaveCount(0);
+  await page.locator('[data-welcome-primary="open"]').click();
 }
 
 test(

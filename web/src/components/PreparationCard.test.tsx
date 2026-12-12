@@ -5,7 +5,7 @@
  *   * 主按钮就是报告里后端给的那件事：没有 `run` 动作就没有「运行」；
  *   * 必填参数没填齐时任何卡都不说「可以运行」：换成参数卡、主按钮置灰；填齐了才是「继续」；
  *   * 运行目录在卡里直接选：推荐项预选，确认只回答目录（同一次 PATCH），不运行；
- *   * 执行结束 ≠ 首图成功：跑完没图说「跑完了，没有出图」，主按钮「知道了」；失败详情第一行是脚本的错误原文；
+ *   * 执行结束 ≠ 首图成功：跑完没图说「运行完成，没有出图」，主按钮「知道了」；失败详情第一行是脚本的错误原文；
  *   * 进入编辑直接用这次捕获的图（加进画布），不发任何运行请求；之后卡片自动收起；
  *   * 运行中主按钮「放到后台」（缩成角标），「停止」是文字按钮；
  *   * 同一问只有一个展示面：卡片展示那一问时认领，原对话框让开；卡片收起就放手，对话框接着显示同一问；缩成角标时脚本一发问就自动展开。
@@ -125,6 +125,7 @@ import { useConvertStore, POLL_MS } from '@/store/convertStore'
 import { useForeignScriptStore } from '@/store/foreignScriptStore'
 import { useAiStore } from '@/store/aiStore'
 import { requestAiFix } from '@/lib/api'
+import { useFixPromptStore } from '@/store/fixPromptStore'
 import { useAiFixStore } from '@/store/aiFixStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { adoptConvert, aiCancel, realignConvert, discardConvert, fetchAiSession, fetchConvert, replanConvertDependencies, resolveConvertDependencies, setConvertUnsandboxedWindows, startConvert } from '@/lib/api'
@@ -230,6 +231,8 @@ const HIST_BLOCKED = (over: Partial<PreparationAttempt>): PreparationAttempt => 
 })
 
 /** 面板要面对的每一种状态（报告形状来自后端合同 `prepsession.report`） */
+const ATTEMPT = { plan_id: 'prep-plan', attempt_id: 'att-1', attempts: 1, dependency: null }
+
 const STATES: Record<string, Partial<PreparationReport>> = {
   ready: {},
   errPlain: fromBackend('plain_exception'),
@@ -512,10 +515,18 @@ const STATES: Record<string, Partial<PreparationReport>> = {
     actions: [action('run'), action('recheck')],
   },
   cancelled: { phase: 'cancelled', outcome: { kind: 'cancelled' }, actions: [action('run'), action('recheck')] },
-  // 智能修复（ADR 0148）：remedy 决定主按钮；「✦ 使用你的 AI 来修复」次按钮每张失败卡都有，不算主按钮也不算一句话
+  // 智能修复（ADR 0148）：remedy 决定主按钮；「✦ 交给 AI 修复」次按钮每张失败卡都有，不算主按钮也不算一句话
   errRemedyAi: { ...fromBackend('plain_exception'), remedy: { kind: 'ai_fix' } },
   errRemedyConnect: { ...fromBackend('plain_exception'), remedy: { kind: 'connect_ai' } },
   errRemedyFeedback: { ...fromBackend('plain_exception'), remedy: { kind: 'feedback', tried: ['switch_native'] } },
+  // 其余通用失败码（不是 script_error）：失败卡原有的版式与按钮不变（UX 3.1 验收 4 的回归）
+  errOtherAi: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'ai_fix' } },
+  errOtherConnect: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'connect_ai' } },
+  errOtherFeedback: { ...fromBackend('plain_exception'), outcome: { kind: 'failed', code: 'worker_error' }, remedy: { kind: 'feedback', tried: ['switch_native'] } },
+  // 脚本出错卡（UX 3.1）：真实序列化的 script_error（NameError，第 6 行，带前后各 2 行代码）+ 各种 remedy
+  scriptAi: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'ai_fix' } },
+  scriptConnect: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'connect_ai' } },
+  scriptFeedback: { ...fromBackend('script_error_site'), provider: ATTEMPT, remedy: { kind: 'feedback', tried: ['switch_native'] } },
 }
 
 let host: HTMLElement
@@ -608,7 +619,7 @@ describe('一句话 + 至多一个主按钮（每一种状态 × 每一种语种
         // 详情默认不展开
         expect(panel().querySelector('[data-prep-details]')).toBeNull()
         // 任何卡都不说「可以运行」，除非真的可以运行（主按钮就是 run）
-        if (panel().querySelector('[data-prep-line]')!.textContent === (lng === 'zh-CN' ? '可以运行了' : 'Ready to run')) {
+        if (panel().querySelector('[data-prep-line]')!.textContent === (lng === 'zh-CN' ? '可以运行' : 'Ready to run')) {
           expect(['run', 'run_when_ready']).toContain(primary()?.dataset.prepPrimary)
         }
       })
@@ -813,7 +824,7 @@ describe('safe 守卫拦下文件操作之后的失败（P01a）', () => {
     await openWith(report(STATES.fileOpsBlocked))
     const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
     expect(line).toContain('没有出图')
-    expect(line).not.toBe('可以运行了')
+    expect(line).not.toBe('可以运行')
     expect(primary()?.dataset.prepPrimary).not.toBe('run')
     expect(primary()?.textContent).not.toBe('再试一次')
   })
@@ -958,11 +969,11 @@ describe('主按钮就是后端给的那件事', () => {
       expect(primary()).toBeNull()
     })
 
-    it('不带弹窗的报告仍是「可以运行了」', async () => {
+    it('不带弹窗的报告仍是「可以运行」', async () => {
       await mount()
       await openWith(report())
       expect(panel().dataset.prepState).toBe('ready')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行')
     })
   })
 
@@ -981,8 +992,8 @@ describe('主按钮就是后端给的那件事', () => {
     ...over,
   })
   const SWITCH_COPY: Record<string, [string, string]> = {
-    'zh-CN': ['Tavotto 自带的', '（原来那套不能用了，已自动换好）'],
-    'en-US': ["Tavotto's own", '(the previous one stopped working and was replaced)'],
+    'zh-CN': ['Tavotto 自带的', '（原环境不可用，已自动切换）'],
+    'en-US': ["Tavotto's own", '(the previous environment was unavailable and has been replaced)'],
   }
   for (const lng of Object.keys(SWITCH_COPY)) {
     it(`${lng} · 记住的环境没了、回退到默认环境（switched + replaced）：详情里说换过；没换过就不说`, async () => {
@@ -1084,13 +1095,13 @@ describe('主按钮就是后端给的那件事', () => {
     useEnvStore.setState({ env: null } as never)
   })
 
-  it('缺组件：主按钮「安装」认领 prepare_dependencies 并回显影响摘要；一行说装什么、装到哪，详情里列全', async () => {
+  it('缺组件：主按钮「安装」认领 prepare_dependencies 并回显影响摘要；标题点名装什么，一行说装到哪，详情里列全', async () => {
     await mount()
     await openWith(report(STATES.deps))
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('要先安装缺少的组件')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy 等 2 个组件')
     expect(primary()?.dataset.prepPrimary).toBe('prepare_dependencies')
     expect(primary()?.textContent).toBe('安装')
-    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('numpy, pandas · 装到 Tavotto 目录')
+    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络），不会改动你自己的 Python。')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-row="installs"]')?.textContent).toContain('numpy, pandas')
     mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'preparing_environment', observation_seq: 2 }) })
@@ -1250,7 +1261,7 @@ describe('必填参数没填齐时任何卡都不说「可以运行」', () => {
     await mount()
     await openWith(rep)
     expect(panel().dataset.prepState).toBe('ready')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行了，项目自带的环境会在运行时检查')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行，项目自带的环境将在运行时检查。')
     expect(primary()?.textContent).toBe('运行')
     expect(primary()?.disabled).toBe(false)
   })
@@ -1440,12 +1451,12 @@ describe('运行目录在卡里选', () => {
 })
 
 describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
-  it('跑完没图：「跑完了，没有出图」+「知道了」（收起卡片）；原因在详情', async () => {
+  it('跑完没图：「运行完成，没有出图」+「知道了」（收起卡片）；原因在详情', async () => {
     await mount()
     useUiStore.setState({ guideCard: 'card' })
     await openWith(report(STATES.noFigure))
     expect(panel().dataset.prepState).toBe('no_figure')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('跑完了，没有出图')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行完成，没有出图')
     expect(primary()?.textContent).toBe('知道了')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-nofigure-why]')).not.toBeNull()
@@ -1694,7 +1705,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       const primary = () => foreignCard()?.querySelector('[data-convert-adopt]') as HTMLButtonElement
       const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click())
 
-      it('每个状态一个词；没法比的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
+      it('每个状态一个词；无法比较的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
         await ready([
           { name: 'a.csv', line: 1, state: 'match' },
           { name: 'b.csv', line: 2, state: 'differs', diff_count: 1, diffs: [{ row: 2, col: 1 }] },
@@ -1707,11 +1718,11 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         const state = (n: string) => row(n).querySelector('[data-convert-file-state]') as HTMLElement
         expect(state('a.csv').textContent).toBe('一致')
         expect(state('b.csv').textContent).toBe('不同')
-        expect(state('c.xlsx').textContent).toBe('没法比')
+        expect(state('c.xlsx').textContent).toBe('无法比较')
         expect(state('c.xlsx').title).toBe('旧结果比输入数据还早，可能已经过期')
         expect(state('d.csv').title).toBe('项目里没有这个文件的旧结果')
         expect(state('e.csv').title).toBe('不知道读了哪些数据')
-        expect(state('f.rds').title).toBe('这种格式没法比')
+        expect(state('f.rds').title).toBe('这种格式无法比较')
         expect(state('g.csv').title).toBe('文件太大没比')
         const block = foreignCard()?.querySelector('[data-convert-output-evidence]') as HTMLElement
         expect(block.title).toContain('不能证明')
@@ -1853,7 +1864,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     })
 
     it.each([
-      ['missing_dependency', '新版本要用的 Python 包没装上（自动安装已关闭，或这些包没法自动装），请手动装好后重试'],
+      ['missing_dependency', '新版本要用的 Python 包未能装上（自动安装已关闭，或这些包无法自动安装），请手动安装后重试'],
       ['dependency_install_failed', '新版本要用的 Python 包没装成功，请稍后重试'],
     ])('失败原因 %s 有自己的一句话；可以重试', async (reason, sentence) => {
       vi.mocked(fetchAiSession).mockResolvedValue({
@@ -2366,7 +2377,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await act(async () => primary()!.click())
       await settle()
       expect(panel().dataset.convertPhase).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('生成的脚本跑完没有画出 Matplotlib 图')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('生成的脚本运行完成，但没有画出 Matplotlib 图')
       expect(primary()?.textContent).toBe('重试')
       await act(async () => primary()!.click())
       expect(startConvert).toHaveBeenCalledTimes(2)
@@ -2586,7 +2597,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
   it('运行出错：详情第一行是脚本的错误原文（不是字面量占位符），完整 traceback 折叠可复制，下面是这一次的诊断', async () => {
     await mount()
     await openWith(report({ ...STATES.failed, ...fromBackend('plain_exception') }))
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行出错了')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('未能生成图')
     expect(primary()?.textContent).toBe('再试一次')
     await toggleDetails()
     const first = details()!.firstElementChild as HTMLElement
@@ -2670,7 +2681,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     await toggleDetails()
     // 原始码不进句子：有 errors:backend.<code> 的人话说人话
     expect(details()?.querySelector('[data-prep-failed-figures]')?.textContent).toBe(
-      '没画出来的图：bad。画这些图时脚本出错了，没能捕获。其余的图可以照常编辑。',
+      '没画出来的图：bad。绘制这些图时脚本发生错误，未能捕获。其余的图可以照常编辑。',
     )
   })
 
@@ -2918,7 +2929,7 @@ describe('进入编辑：清单请求在途时连点', () => {
 })
 
 describe('进入编辑：挂起期间换了项目，续延整个丢弃', () => {
-  it('loadAssets 之后项目已换：不把 A 的面板加进 B 的版面，也不打开编辑、不记录', async () => {
+  it('loadAssets 之后项目已换：不把 A 的面板加进 B 的排版，也不打开编辑、不记录', async () => {
     await mount()
     await openWith(report(STATES.completed))
     let release!: () => void
@@ -3065,7 +3076,7 @@ describe('Import Origin：五种展示态，每种 × 每个语种都是「一�
 })
 
 describe('Import Origin：来源事实决定准备卡说什么', () => {
-  it('需要确认：不说「可以运行了」；一句话数的是带预填的个数；主按钮「确认包名」，没有运行按钮', async () => {
+  it('需要确认：不说「可以运行」；一句话数的是带预填的个数；主按钮「确认包名」，没有运行按钮', async () => {
     await mount()
     await openWith(report(STATES.originConfirm))
     expect(panel().dataset.prepState).toBe('origin_confirm')
@@ -3075,11 +3086,11 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     expect(panel().querySelector('[data-prep-primary="run"]')).toBeNull()
   })
 
-  it('尚无法确定：不说「可以运行了」；主按钮是报告里的运行（改口「仍然运行」）；没有 run 动作就没有主按钮', async () => {
+  it('尚无法确定：不说「可以运行」；主按钮是报告里的运行（改口「仍然运行」）；没有 run 动作就没有主按钮', async () => {
     await mount()
     await openWith(report(STATES.originUnknown))
     expect(panel().dataset.prepState).toBe('origin_unknown')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 3 个库的来源还没法确定')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 3 个库的来源暂时无法确定')
     expect(primary()?.dataset.prepPrimary).toBe('run')
     expect(primary()?.textContent).toBe('仍然运行')
     await openWith(report({ ...STATES.originUnknown, actions: [action('recheck')], observation_seq: 2 }))
@@ -3113,7 +3124,7 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('3 libraries need a package name from you')
   })
 
-  it('没有来源事实 / 计数为 0 / 形状不对：和以前一字不差（可以运行了）', async () => {
+  it('没有来源事实 / 计数为 0 / 形状不对：和以前一字不差（可以运行）', async () => {
     await mount()
     for (const [i, checks] of [
       [{ id: 'target', status: 'ok' }, { id: 'dependencies', status: 'ok' }],
@@ -3122,7 +3133,7 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     ].entries()) {
       await openWith(report({ checks: checks as never, observation_seq: i + 1 }))
       expect(panel().dataset.prepState).toBe('ready')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('可以运行')
     }
   })
 
@@ -3319,7 +3330,7 @@ describe('准备出错：后端本地详情接到已有恢复动作（P05a，AC-
     useEnvStore.getState().dismissMissingInput()
   })
 
-  it('读不到数据：也有「使用你的 AI 来修复」次按钮，点击起修复，主按钮不变', async () => {
+  it('读不到数据：也有「交给 AI 修复」次按钮，点击起修复，主按钮不变', async () => {
     const mockFix = vi.mocked(requestAiFix)
     mockFix.mockReset()
     mockFix.mockResolvedValue({ ok: false, reason: 'ai_fix_busy' } as never)
@@ -3328,7 +3339,7 @@ describe('准备出错：后端本地详情接到已有恢复动作（P05a，AC-
     await mount()
     await openWith(report(fromBackend('missing_input_file')))
     const btn = panel().querySelector('[data-prep-ai-fix]') as HTMLButtonElement | null
-    expect(btn?.textContent).toBe('使用你的 AI 来修复')
+    expect(btn?.textContent).toBe('交给 AI 修复')
     expect(primary()?.dataset.prepPrimary).toBe('missing_input')
     await act(async () => btn!.click())
     expect(mockFix).toHaveBeenCalledWith({ session_id: 'psess-1', script: 'plot.py' })
@@ -3594,7 +3605,8 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
     await openWith(report(STATES.depsArm))
     expect(panel().dataset.prepState).toBe('deps')
     expect(primary()?.dataset.prepPrimary).toBe('run_when_ready')
-    expect(primary()?.textContent).toBe('打开并运行')
+    expect(primary()?.textContent).toBe('安装并运行')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy')
     await act(async () => root.unmount())
     host.remove()
     useProjectPreparationStore.getState().clear()
@@ -3689,7 +3701,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(confirmReport())
       expect(panel().dataset.prepState).toBe('file_ops_confirm')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个脚本要真的把文件写到磁盘上才能跑完')
+      expect(line).toBe('这个脚本需要真正把文件写到磁盘上，才能运行完成')
       expect(line + (primary()?.textContent ?? '')).not.toMatch(/safe|native|沙盒|执行器|安全运行|原样运行/i)
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('允许并运行')
@@ -3751,7 +3763,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(primary()?.dataset.prepPrimary).toBe('skip_folder')
       expect(primary()?.textContent).toBe('跳过这个文件夹重跑')
       expect(visibleSentenceCount(panel(), 'zh-CN')).toBeLessThanOrEqual(1)
-      // 换 Python 版本救不了：不摆「使用你的 AI 来修复」
+      // 换 Python 版本救不了：不摆「交给 AI 修复」
       expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
     })
 
@@ -3907,7 +3919,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(denied())
       expect(panel().dataset.prepState).toBe('cache_denied')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个 Python 环境没法在 Tavotto 的缓存里新建文件夹，脚本没能运行')
+      expect(line).toBe('这个 Python 环境无法在 Tavotto 的缓存中新建文件夹，脚本未能运行')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('use_builtin_python')
       expect(primary()?.textContent).toBe('改用 Tavotto 自带的 Python')
@@ -4097,22 +4109,27 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(brokeByAi())
       expect(panel().dataset.prepState).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('AI 改过之后运行出错了')
+      // 脚本出错卡（UX 3.1）：标题「{{script}} 未能生成」，原因句仍说清是 AI 改过之后坏的
+      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot 未能生成')
+      expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('AI 修改之后运行失败')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('revert_ai_edit')
       expect(primary()?.textContent).toBe('回滚 AI 的修改')
-      expect(visibleSentenceCount(panel(), 'zh-CN')).toBeLessThanOrEqual(1)
-      expect(panel().querySelector('[data-prep-ai-fix]')).not.toBeNull()
+      // 次按钮「交给 AI 修复」（蓝色内描边）、第三项「复制修复说明」；不再有正文里那颗 AI 次按钮
+      expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+      expect(panel().querySelector('[data-prep-alt="ai_fix"]')?.textContent).toBe('交给 AI 修复')
+      expect(panel().querySelector('[data-prep-alt="copy_fix"]')?.textContent).toBe('复制修复说明')
     })
 
     it('英文界面同样一句话、没有泄漏中文', async () => {
       await i18n.changeLanguage('en-US')
       await mount()
       await openWith(brokeByAi())
-      const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
+      const line = panel().querySelector('[data-prep-script-error-reason]')!.textContent ?? ''
       expect(line).toBe("The run failed after the AI's change")
+      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot could not be generated')
       expect(primary()?.textContent).toBe("Revert the AI's change")
-      expect(line + primary()?.textContent).not.toMatch(/[一-鿿]/)
+      expect(panel().textContent).not.toMatch(/[一-鿿]/)
     })
 
     it('点一次：回滚那一次 AI 会话 → 认领 recheck 换新计划 → 认领新修订的运行；不认领冻结着 AI 版本的旧 run（Codex #1608 P2）', async () => {
@@ -4188,7 +4205,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(line + primary()?.textContent).not.toMatch(/[一-鿿]/)
     })
 
-    it('有令牌时不摆「使用你的 AI 来修复」（AI 对权限无能为力）；没有令牌时保持原状（仍摆）', async () => {
+    it('有令牌时不摆「交给 AI 修复」（AI 对权限无能为力）；没有令牌时保持原状（仍摆）', async () => {
       await mount()
       await openWith({ ...unreadable(), remedy: { kind: 'ai_fix' } })
       expect(panel().dataset.prepState).toBe('folder_unreadable')
@@ -4249,7 +4266,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(report(STATES.failedAfterFallback))
       expect(panel().dataset.prepState).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('安全运行不能照常执行，改用原样运行后又出错了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('安全运行无法照常执行，改用原样运行后仍然失败')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('再试一次')
       expect(panel().textContent).not.toContain('safe_file_operation_blocked')
@@ -4276,13 +4293,13 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
           ],
         }),
       )
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行出错了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('未能生成图')
     })
 
     it('没换过的普通失败不说「换过」，也不显示运行记录（只有一次且没有理由，没有可说的）', async () => {
       await mount()
       await openWith(report({ ...STATES.failed, attempt_history: [HIST_BLOCKED({ outcome: 'failed', code: 'script_error' })] }))
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行出错了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('未能生成图')
       await toggleDetails()
       expect(details()?.querySelector('[data-prep-history]')).toBeNull()
     })
@@ -4468,7 +4485,7 @@ describe('停止运行（V2 PR4 第二轮）：用户不感知运行层，只有
   })
 })
 
-describe('智能修复（ADR 0148）：每张失败卡都有「✦ 使用你的 AI 来修复」', () => {
+describe('智能修复（ADR 0148）：每张失败卡都有「✦ 交给 AI 修复」', () => {
   const aiBtn = () => panel()?.querySelector('[data-prep-ai-fix]') as HTMLButtonElement | null
   const mockFix = vi.mocked(requestAiFix)
   const usable = (on: boolean) =>
@@ -4489,17 +4506,17 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 使用你的 
   })
 
   it('失败卡都有这颗按钮（蓝色描边用语义 token，不是主按钮）；ready / 运行中 / 成功没有', async () => {
-    const withBtn = ['errPlain', 'errRemedyAi', 'errRemedyConnect', 'errRemedyFeedback', 'depsRuntime', 'depsUnknown', 'depsUnresolvable', 'depsStdlib', 'fileOpsBlocked']
+    const withBtn = ['errPlain', 'errOtherAi', 'errOtherConnect', 'errOtherFeedback', 'depsRuntime', 'depsUnknown', 'depsUnresolvable', 'depsStdlib', 'fileOpsBlocked']
     const without = ['ready', 'running', 'completedMany', 'cancelled', 'workdir']
     for (const name of [...withBtn, ...without]) {
       await mount()
       await openWith(report(STATES[name]))
       if (withBtn.includes(name)) {
-        // 主按钮就是 AI 修复时不重复摆次按钮（errRemedyAi / errRemedyConnect）
+        // 主按钮就是 AI 修复时不重复摆次按钮（errOtherAi / errOtherConnect）
         const primaryIsAi = primary()?.dataset.prepPrimary === 'ai_fix'
         expect(aiBtn() !== null || primaryIsAi, name).toBe(true)
         if (aiBtn()) {
-          expect(aiBtn()!.textContent).toBe('使用你的 AI 来修复')
+          expect(aiBtn()!.textContent).toBe('交给 AI 修复')
           expect(aiBtn()!.className).toMatch(/inset-ring-accent/)
           expect(aiBtn()!.className).not.toMatch(/#[0-9a-f]{3,6}/i)
           expect(aiBtn()!.dataset.variant).not.toBe('primary')
@@ -4517,7 +4534,7 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 使用你的 
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await mount()
-    await openWith(report(STATES.errRemedyAi))
+    await openWith(report(STATES.errOtherAi))
     expect(panel().querySelector('[data-prep-details-toggle]')).toBeNull()
     expect(panel().querySelector('[data-prep-later]')).toBeNull()
     expect(panel().querySelector('[data-prep-args]')).toBeNull()
@@ -4540,31 +4557,31 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 使用你的 
 
   it('remedy 为 ai_fix / connect_ai：主按钮就是它；feedback：一句话 +「发送」', async () => {
     await mount()
-    await openWith(report(STATES.errRemedyAi))
+    await openWith(report(STATES.errOtherAi))
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
-    expect(primary()?.textContent).toBe('使用你的 AI 来修复')
+    expect(primary()?.textContent).toBe('交给 AI 修复')
     expect(aiBtn()).toBeNull()
     await act(async () => root.unmount())
     host.remove()
     await mount()
-    await openWith(report(STATES.errRemedyFeedback))
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('这个脚本暂时用不了，发给我们看看？')
+    await openWith(report(STATES.errOtherFeedback))
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('此脚本暂时无法运行，可将问题报告发送给我们。')
     expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送')
     expect(primary()).toBeNull() // 反馈卡的主按钮是 SendReportButton（打开发送对话框，源码默认不勾）
     expect(aiBtn()).not.toBeNull()
   })
 
-  it('没连 AI（connect_ai）：发送入口开着时主按钮是「发给我们看看」，AI 降为次按钮；入口关着维持原样', async () => {
+  it('没连 AI（connect_ai）：发送入口开着时主按钮是「发送问题报告」，AI 降为次按钮；入口关着维持原样', async () => {
     await mount()
-    await openWith(report(STATES.errRemedyConnect))
-    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发给我们看看')
+    await openWith(report(STATES.errOtherConnect))
+    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
     expect(primary()).toBeNull() // 主按钮是 SendReportButton，不是普通主按钮
-    expect(aiBtn()?.textContent).toBe('使用你的 AI 来修复')
+    expect(aiBtn()?.textContent).toBe('交给 AI 修复')
     await act(async () => root.unmount())
     host.remove()
     useDiagSendStore.setState({ capability: null })
     await mount()
-    await openWith(report(STATES.errRemedyConnect))
+    await openWith(report(STATES.errOtherConnect))
     expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
     expect(panel().querySelector('[data-send-report]')).toBeNull()
   })
@@ -4658,7 +4675,7 @@ describe('智能修复（ADR 0148）：每张失败卡都有「✦ 使用你的 
     await i18n.changeLanguage('en-US')
     await mount()
     await openWith(report(STATES.errPlain))
-    expect(aiBtn()?.textContent).toBe('Fix it with your AI')
+    expect(aiBtn()?.textContent).toBe('Fix with AI')
     for (const lng of ['zh-CN', 'en-US']) {
       const ws = resources[lng as keyof typeof resources].workspace.prep
       const text = JSON.stringify([ws.btn.aiFix, ws.line.feedback, ws.line.aiUnavailable])
@@ -4803,7 +4820,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
     const line = panel().querySelector('[data-prep-line]')!.textContent!
     expect(line).toContain('没有该文件夹的写入权限')
     expect(line).not.toContain('PermissionError')
-    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发给我们看看')
+    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
     expect(primary()).toBeNull()
     await toggleDetails()
     expect(details()!.querySelector('[data-prep-error]')?.textContent).toContain('PermissionError')
@@ -4831,7 +4848,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
     )
     expect(panel().dataset.prepState).toBe('blocked')
     expect(panel().querySelector('[data-prep-line]')!.textContent).toContain('依赖声明互相矛盾')
-    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发给我们看看')
+    expect(panel().querySelector('[data-send-report]')?.textContent).toBe('发送问题报告')
     expect(panel().querySelector('[data-prep-primary="recheck"]')).toBeNull()
   })
 
@@ -4880,5 +4897,213 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       }))
     })
     expect(details()!.querySelector('[data-prep-rejection]')?.textContent).toContain('渲染超时')
+  })
+})
+
+describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技术详情」，按钮按 remedy 排', () => {
+  const mockFix = vi.mocked(requestAiFix)
+  const usable = (on: boolean) =>
+    ({ agents: [{ id: 'claude', usable: on }], endpoints: [], presets: [], checked_at_ms: 0 }) as never
+  const alt = (id: string) => panel().querySelector<HTMLButtonElement>(`[data-prep-alt="${id}"]`)
+  const writeText = vi.fn()
+  const clipboard = (impl: () => Promise<void>) => {
+    writeText.mockReset()
+    writeText.mockImplementation(impl)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  }
+
+  beforeEach(() => {
+    mockFix.mockReset()
+    mockAct.mockClear()
+    useAiFixStore.getState().reset()
+    useAiStore.setState({ caps: usable(false), loadCaps: vi.fn(async () => {}) })
+    useUiStore.setState({ settingsOpen: false, settingsSection: null })
+    useDiagSendStore.setState({ capability: { enabled: true } as never })
+    useOnboardingStore.setState({ status: 'idle' } as never)
+    useFixPromptStore.setState({ copied: {} })
+    clipboard(async () => {})
+  })
+  afterEach(() => {
+    useDiagSendStore.setState({ capability: null })
+    useAiFixStore.getState().reset()
+    useAiStore.setState({ caps: null })
+    useFixPromptStore.setState({ copied: {} })
+  })
+
+  it('未连接 AI 的 NameError：标题、原因句、主按钮「复制修复说明」；卡片正文没有英文、没有红色错误块', async () => {
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    expect(panel().dataset.prepState).toBe('failed')
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot 未能生成')
+    expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('脚本第 6 行引用了尚未定义的名称。')
+    expect(primary()?.dataset.prepPrimary).toBe('copy_fix')
+    expect(primary()?.textContent).toBe('复制修复说明')
+    expect(visiblePrimaryButtons(panel())).toBe(1)
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
+    expect(alt('run')?.textContent).toBe('重新运行')
+    expect(alt('run')?.dataset.variant).toBe('ghost')
+    expect(panel().querySelector('[data-prep-ai-fix]')).toBeNull()
+    // 正文没有英文 traceback、没有红色错误块；它们默认收在「技术详情」里
+    expect(panel().querySelector('[data-prep-error]')).toBeNull()
+    expect(panel().querySelector('[data-prep-details]')).toBeNull()
+    expect(panel().textContent).not.toMatch(/Traceback|NameError|ax\.plot/)
+    expect(panel().querySelector('[data-prep-details-toggle]')!.textContent).toBe('技术详情')
+  })
+
+  it('点开「技术详情」：出错代码（出错行加重、无底色）、错误类型、位置、红色错误原文与完整 traceback 都在折叠区内', async () => {
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    expect(panel().querySelector('[data-prep-error]')).toBeNull() // 默认不渲染
+    await act(async () => panel().querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
+    const folded = panel().querySelector('[data-prep-details]')!
+    expect(folded).not.toBeNull()
+    expect(folded.querySelector('[data-prep-error]')).not.toBeNull()
+    expect(folded.querySelector('[data-prep-traceback]')).not.toBeNull()
+    const lines = [...folded.querySelectorAll('[data-prep-excerpt] > span')].map((n) => n.textContent)
+    expect(lines).toEqual(['4 | import matplotlib.pyplot as plt', '5 | fig, ax = plt.subplots()', '6 | ax.plot(x, y)', '7 | plt.savefig("fig8.pdf")'])
+    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.textContent).toBe('6 | ax.plot(x, y)')
+    expect(folded.querySelector('[data-prep-excerpt-line="error"]')!.className).not.toMatch(/bg-/)
+    expect(folded.textContent).toContain('NameError')
+    expect(folded.textContent).toContain('plot.py 第 6 行')
+    // 「下载这一次的诊断」与发送问题反馈入口仍在折叠区内的原位（TaskDiagnostic）
+    expect(folded.querySelector('[data-task-diagnostic-body]')).not.toBeNull()
+    expect(folded.querySelector('[data-send-report]')).not.toBeNull()
+  })
+
+  it('已连接 AI：主按钮「交给 AI 修复」，点击进入现有 AI 修复流程；次按钮「复制修复说明」，没有第三项', async () => {
+    useAiStore.setState({ caps: usable(true) })
+    mockFix.mockResolvedValue({ ok: false, reason: 'ai_fix_unavailable' })
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(primary()?.textContent).toBe('交给 AI 修复')
+    expect(alt('copy_fix')?.textContent).toBe('复制修复说明')
+    expect(panel().querySelectorAll('[data-prep-alt]')).toHaveLength(1)
+    // AI 专用色只做小面积的蓝色内描边，不填色（宪法第一节）
+    await act(async () => primary()!.click())
+    expect(mockFix).toHaveBeenCalledTimes(1)
+  })
+
+  it('复制：写进剪贴板（脚本名、错误、行号、出错代码），主按钮变「重新运行」，卡内提示去哪里粘贴；复制按钮让位', async () => {
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    await act(async () => primary()!.click())
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const text = writeText.mock.calls[0][0] as string
+    expect(text).toContain('脚本：plot.py')
+    expect(text).toContain("NameError")
+    expect(text).toContain('位置：第 6 行')
+    expect(text).toContain('6 | ax.plot(x, y)')
+    expect(panel().querySelector('[data-prep-fix-copied]')!.textContent).toBe(
+      '修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。',
+    )
+    expect(primary()?.textContent).toBe('重新运行')
+    expect(primary()?.dataset.prepPrimary).toBe('run')
+    expect(alt('copy_fix')).toBeNull()
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
+    // 点「重新运行」就是认领后端的运行动作
+    mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'running', config_revision: 2, observation_seq: 2, actions: [action('cancel')] }) })
+    await act(async () => primary()!.click())
+    expect(mockAct.mock.calls.map((c) => (c[1] as { action_id: string }).action_id)).toEqual(['act-run'])
+  })
+
+  it('已连接 AI 时复制：次按钮就地变成「已复制」，主按钮仍是「交给 AI 修复」', async () => {
+    await mount()
+    await openWith(report(STATES.scriptAi))
+    await act(async () => alt('copy_fix')!.click())
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(alt('copy_fix')?.textContent).toBe('已复制')
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(panel().querySelector('[data-prep-fix-copied]')).not.toBeNull()
+  })
+
+  it('剪贴板写不进去：如实说，不装作已复制，也不换主按钮', async () => {
+    clipboard(async () => {
+      throw new Error('denied')
+    })
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    await act(async () => primary()!.click())
+    expect(panel().dataset.prepState).toBe('action_failed')
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('未能复制修复说明，请稍后重试。')
+    expect(panel().querySelector('[data-prep-fix-copied]')).toBeNull()
+    expect(primary()?.dataset.prepPrimary).toBe('copy_fix')
+  })
+
+  it('feedback：仍有 AI 入口——未连 AI：主「复制修复说明」、次「连接 AI…」、第三项「重新运行」；发送问题反馈在技术详情里', async () => {
+    useDiagSendStore.setState({ capability: { enabled: true } })
+    await mount()
+    await openWith(report(STATES.scriptFeedback))
+    expect(panel().dataset.prepState).toBe('feedback')
+    expect(primary()?.textContent).toBe('复制修复说明')
+    expect(alt('ai_fix')?.textContent).toBe('连接 AI…')
+    expect(alt('run')?.textContent).toBe('重新运行')
+    expect(panel().querySelector('[data-send-report]')).toBeNull()
+    await toggleDetails()
+    expect(panel().querySelector('[data-send-report]')?.closest('[data-prep-details]')).not.toBeNull()
+    useDiagSendStore.setState({ capability: null })
+  })
+
+  it('英文界面：标题、原因句、按钮与复制提示都是英文，没有泄漏中文', async () => {
+    await i18n.changeLanguage('en-US')
+    await mount()
+    await openWith(report(STATES.scriptConnect))
+    expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot could not be generated')
+    expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('Line 6 refers to a name that has not been defined.')
+    expect(primary()?.textContent).toBe('Copy fix instructions')
+    expect(alt('ai_fix')?.textContent).toBe('Connect AI…')
+    expect(alt('run')?.textContent).toBe('Run again')
+    await act(async () => primary()!.click())
+    expect(writeText.mock.calls[0][0]).toContain('Please fix the following Python plotting script')
+    expect(writeText.mock.calls[0][0]).not.toMatch(/[一-鿿]/)
+    expect(panel().textContent).not.toMatch(/[一-鿿]/)
+    expect(panel().querySelector('[data-prep-details-toggle]')!.textContent).toBe('Technical details')
+  })
+
+  it('其余失败码（非 script_error）的失败卡不变：仍是原来的一句话与按钮', async () => {
+    await mount()
+    await openWith(report(STATES.errOtherAi))
+    expect(panel().querySelector('[data-prep-script-error-reason]')).toBeNull()
+    expect(primary()?.dataset.prepPrimary).toBe('ai_fix')
+    expect(primary()?.textContent).toBe('交给 AI 修复')
+  })
+})
+
+describe('缺少组件卡（UX 4）：一张卡 → 安装中一行进度 + 装完自动运行的一句 + 取消', () => {
+  const installing = (intent: 'active' | 'launched') =>
+    ({
+      phase: 'preparing_environment',
+      outcome: { kind: 'running' },
+      requirements: [
+        { id: 'dependencies', kind: 'dependency_authorization', code: 'dependency_preparation_required', payload: { impact: { installs: ['umap-learn'] } } },
+      ],
+      actions: [action('cancel')],
+      intent: { id: 'i1', status: intent, reason: '', waiting_on: 'dependencies', steps: 1, max_steps: 2, expires_at: 0, attempt_id: null, transferred: false, attempts: 0 },
+    }) as Partial<PreparationReport>
+
+  it('装缺的组件时：标题「正在安装 umap-learn…」、进度条、「安装完成后将自动运行 plot.py。」、取消', async () => {
+    await mount()
+    await openWith(report(installing('active')))
+    expect(panel().dataset.prepState).toBe('preparing')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('正在安装 umap-learn…')
+    expect(panel().querySelector('[data-prep-progress]')).not.toBeNull()
+    expect(panel().querySelector('[data-prep-install-after]')?.textContent).toBe('安装完成后将自动运行 plot.py。')
+    expect(panel().querySelector('[data-prep-stop]')?.textContent).toBe('取消')
+    expect(visibleSentenceCount(panel(), 'zh-CN')).toBeLessThanOrEqual(1)
+  })
+
+  it('运行意图不在了：不说「将自动运行」（装完就停在这里）', async () => {
+    await mount()
+    await openWith(report(installing('launched')))
+    expect(panel().querySelector('[data-prep-install-after]')).toBeNull()
+  })
+
+  it('英文界面没有中文残留', async () => {
+    await i18n.changeLanguage('en-US')
+    await mount()
+    await openWith(report(installing('active')))
+    expect(panel().textContent).not.toMatch(/[一-鿿]/)
+    expect(panel().querySelector('[data-prep-install-after]')?.textContent).toBe('plot.py will run automatically once the installation finishes.')
+    expect(panel().querySelector('[data-prep-stop]')?.textContent).toBe('Cancel')
   })
 })

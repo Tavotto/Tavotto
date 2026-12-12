@@ -164,3 +164,9 @@ AI 环境修复任务本身（PR D）；`change_python` 的执行（PR B）；AI
 4. **修复 Agent**：提示词 3k 收窄（`DLL load failed` 只有点名 VCRUNTIME140 / MSVCP140 / VCOMP140 或带 `needs_system_component` 才算缺系统组件），
    新增 3l：报告码是 `module_blocked_by_os_policy` 时什么都不改、一句话说明后 `not_fixed`；`change_python` 工具对这个码硬拒绝。
 5. 不在本修订内：`.pyd` / 安装包的签名（另一个 PR）；装包后的导入核验（`deprepair.probe_imports`）暂不产出这条事实。
+
+## 修订 2026-12-10：脚本出错卡（UX 3.1）只改前端排序与文案
+
+`error.code === 'script_error'` 的通用失败卡，按 `remedy` 重排按钮（`REMEDY_KINDS` 与 golden 不动，只翻译）：「每次失败都出 AI 入口」照旧——`feedback` 也按「是否已连 AI」摆「复制修复说明」或「交给 AI 修复」，发送问题反馈留在技术详情。
+`recovery_params` 的 `script_error` 分支新增 `line` / `exception` / `excerpt`；`excerpt` 含用户源码，只进本机前端，不进遥测与诊断包（`tests/test_script_error_site.py` 守着）。
+**偏离附录 B 3.2 一处**：复制成功后的提示不用 `Notice` 原语（灰底块），改为无底色的一行灰字——维护者「不要带底色的状态文字块」的规则优先。

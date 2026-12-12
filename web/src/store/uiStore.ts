@@ -227,6 +227,8 @@ const DEFAULTS: Persisted = {
  * 响应式让位一律不写。
  */
 let prefOpen = { left: DEFAULTS.leftOpen, right: DEFAULTS.rightOpen }
+/** 「留在助手页」窗口的截止时刻（`performance.now()`）：从助手对话里新建图时，新图被选中不把右栏切到属性页（见 `holdAssistant`） */
+let assistantHoldUntil = 0
 
 function readPersisted(): Persisted {
   let saved: Partial<Persisted> | null = null
@@ -509,6 +511,11 @@ interface UiState extends Persisted {
   railClick: (tab: LeftTab) => void
   /** 选中对象时的自动路由：素材抽屉让位、右栏进属性；停在助手时不抢 */
   autoShowProperties: (opts?: { holdAssets?: boolean }) => void
+  /**
+   * 助手对话里点了「创建可编辑图」（ADR 0236 §三，用户 2026-12-09「从对话里新建图之后，右边面板留在助手页」）：
+   * 这段时间里新图被选中不触发「回到属性页」，用户接着在对话里说改图的话。`ms` = 从现在起多久；0 = 立刻结束。只在此刻停在助手页时生效
+   */
+  holdAssistant: (ms: number) => void
   /** 选择清空：未钉住的属性栏不再占位 */
   autoHideProperties: () => void
   setCanvasPref: (patch: Partial<Persisted>) => void
@@ -749,8 +756,12 @@ export const useUiStore = create<UiState>((set, get) => ({
     prefOpen.right = get().rightOpen
     persist(get())
   },
+  holdAssistant: (ms) => {
+    assistantHoldUntil = ms > 0 ? performance.now() + ms : 0
+  },
   autoShowProperties: (opts) => {
     const s = get()
+    if (s.rightOpen && s.rightTab === 'assistant' && performance.now() < assistantHoldUntil) return
     // 指针还在素材抽屉里（正从里面连着加图 / 拖图）：抽屉不收。互斥断点上开右栏本身就会收左栏，
     // 所以那里整个推迟；宽屏只是不让位。指针离开抽屉后调用方再不带 holdAssets 调一次
     if (opts?.holdAssets && s.leftOpen && s.leftTab === 'assets') {

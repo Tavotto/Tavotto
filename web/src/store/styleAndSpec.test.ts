@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import { DEFAULT_PROFILE_ID } from '@/lib/profile'
-import { bindingFor, builtinCatalog, resolveDocumentSpec, sameRules } from '@/lib/specBinding'
+import { bindingFor, builtinCatalog, resolveStyleSpec, sameRules } from '@/lib/specBinding'
 import type { StylePreset } from '@/lib/stylePresets'
 import { seedExactRender } from '@/test/renderFixtures'
 import { useProfileStore } from './profileStore'
@@ -158,17 +158,17 @@ describe('选规范 = 项目文档设置', () => {
       d.profile = bindingFor(old)
     })
     const next = { ...old, version: '2.0.0', data: { ...old.data, min_effective_font_size_pt: 6 } }
-    expect(resolveDocumentSpec(s().doc.profile, [next]).updateAvailable).toBe(true)
+    expect(resolveStyleSpec(s().doc.profile, [next]).updateAvailable).toBe(true)
 
     s().commit(literal('同步规范'), (d) => {
       d.profile = bindingFor(next)
     })
-    const resolved = resolveDocumentSpec(s().doc.profile, [next])
+    const resolved = resolveStyleSpec(s().doc.profile, [next])
     expect(resolved.profile.min_effective_font_size_pt).toBe(6)
     expect(resolved.updateAvailable).toBe(false)
 
     s().undo()
-    expect(resolveDocumentSpec(s().doc.profile, [next]).profile.min_effective_font_size_pt).toBe(8)
+    expect(resolveStyleSpec(s().doc.profile, [next]).profile.min_effective_font_size_pt).toBe(8)
   })
 
   it('快照落进磁盘形态（序列化后还在）', () => {

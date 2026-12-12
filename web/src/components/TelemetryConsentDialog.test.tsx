@@ -18,6 +18,7 @@ import { CONSENT_VARIANTS, pickConsentVariant, TelemetryConsentDialog } from '@/
 import { setLocale, t } from '@/i18n'
 import { setTelemetryEnabled } from '@/lib/telemetry'
 import { useTelemetryStore } from '@/store/telemetryStore'
+import { PRO_NAME } from '@/lib/brand'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -49,7 +50,7 @@ function mount() {
   act(() => root.render(<TelemetryConsentDialog />))
 }
 
-const dlg = (key: string) => t(`telemetry.${key}`, { ns: 'dialogs' })
+const dlg = (key: string, values?: Record<string, unknown>) => t(`telemetry.${key}`, { ns: 'dialogs', ...values })
 
 /** Radix 把内容渲染到 portal 里，所以按整个 document 找 */
 const openDetails = () =>
@@ -180,7 +181,8 @@ describe('两个选择', () => {
     // 展开态在重新询问时保留着：delta 句是展开区的第一个孩子
     const details = document.querySelector('[data-telemetry-details]')!
     expect(details.firstElementChild).toBe(q())
-    expect(q()!.textContent).toBe(dlg('reconsentDelta'))
+    expect(q()!.textContent).toBe(dlg('reconsentDelta', { pro: PRO_NAME }))
+    expect(q()!.textContent).toContain(PRO_NAME)
   })
 
   it('详情默认折叠；点开后「会发送 / 绝不发送」与隐私政策链接才出现', () => {

@@ -234,20 +234,42 @@ def test_a_preparation_session_presents_the_waiting_question_and_continues_the_s
     prepsession.SESSIONS.reset_for_tests()
 
 
-def _texts_under(root) -> str:
-    out = []
+def _needles_under(root, needles) -> set[str]:
+    """`root` 下任何文件（zip 连成员一起）里出现过的 `needles`。
+
+    逐个文件按字节找，绝不把内容拼起来：引擎缓存是整个测试进程共用的，跑到后面有上 GB 的产物；
+    全部解码再拼成一个字符串要好几倍内存，发行档实验室的分片就是在这里被系统杀掉的（exit 137）。"""
+    found: set[str] = set()
+
+    def scan(raw: bytes) -> None:
+        found.update(n for n in needles if n.encode("utf-8") in raw)
+
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
             path = os.path.join(dirpath, name)
             try:
-                raw = open(path, "rb").read()
+                with open(path, "rb") as fh:
+                    raw = fh.read()
             except OSError:
                 continue
             if name.endswith((".zip", ".tavotto")):
                 with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                    out.extend(z.read(n).decode("utf-8", "replace") for n in z.namelist())
-            out.append(raw.decode("utf-8", "replace"))
-    return "\n".join(out)
+                    for member in z.namelist():
+                        scan(z.read(member))
+            scan(raw)
+    return found
+
+
+def test_the_needle_scan_sees_plain_files_and_zip_members(tmp_path):
+    """观测对照：明文文件与压缩包成员里的口令都找得到，没有的不报。"""
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.bin").write_bytes(b"\xff\x00" + SENTINEL.encode() + b"\xfe")
+    with zipfile.ZipFile(tmp_path / "p.tavotto", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("layout.json", "x" * 4096 + "in-zip-only")
+    assert _needles_under(tmp_path, (SENTINEL, "in-zip-only", "absent")) == {
+        SENTINEL,
+        "in-zip-only",
+    }
 
 
 @needs_worker
@@ -296,14 +318,13 @@ def test_the_getpass_sentinel_is_absent_from_every_payload_tavotto_writes(
             json.dumps(pkg.get_json(), ensure_ascii=False),
             json.dumps(answers, ensure_ascii=False),
             caplog.text,
-            _texts_under(figs),
-            _texts_under(config.data_dir()),
-            _texts_under(engine_pool.ENGINE_CACHE),
         ]
     )
-    assert "visible" in payloads  # 观测有效：同一次运行的普通答案看得到
-    assert SENTINEL not in payloads
-    assert hashlib.sha256(SENTINEL.encode()).hexdigest() not in payloads
+    needles = ("visible", SENTINEL, hashlib.sha256(SENTINEL.encode()).hexdigest())
+    seen = {n for n in needles if n in payloads}
+    for root in (figs, config.data_dir(), engine_pool.ENGINE_CACHE):
+        seen |= _needles_under(root, needles)
+    assert seen == {"visible"}  # 观测有效：同一次运行的普通答案看得到；口令与它的 sha256 都没有
     assert inputbroker.pending() == []
 
 

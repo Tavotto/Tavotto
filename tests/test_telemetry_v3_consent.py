@@ -268,8 +268,8 @@ def _saved_v5(consent: str) -> None:
     )
 
 
-def test_the_version_is_6():
-    assert telemetry.CONSENT_VERSION == 6
+def test_the_version_is_at_least_6():
+    assert telemetry.CONSENT_VERSION >= 6
 
 
 def test_v5_consent_authorizes_nothing_after_the_v6_upgrade(sent):
@@ -300,5 +300,56 @@ def test_a_user_who_declined_at_v5_is_not_reprompted_at_v6(sent):
     pub = telemetry.public_settings()
     assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
     assert telemetry.capture("data_figure_result", DATA_FIGURE_RESULT) is False
+    _flush()
+    assert sent == []
+
+
+# ---------------- CONSENT_VERSION 6 -> 7（pro_feature_result）----------------
+V6_ID = "99999999-aaaa-4bbb-8ccc-222222222222"
+PRO_FEATURE_RESULT = {"feature": "submission_check", "outcome": "done", "reason": "none"}
+
+
+def _saved_v6(consent: str) -> None:
+    telemetry._save(
+        {
+            "consent": consent,
+            "consent_version": 6,
+            "ever_enabled": consent == "enabled",
+            "install_id": V6_ID,
+        }
+    )
+
+
+def test_the_version_is_7():
+    assert telemetry.CONSENT_VERSION == 7
+
+
+def test_v6_consent_needs_reconsent_and_sends_nothing_after_the_v7_upgrade(sent):
+    """beta 里同意过 6 的人不被静默涵盖：重新征求，之前一个字节都不发（包括 6 时就在发的老事件）。"""
+    _saved_v6("enabled")
+    assert telemetry.enabled() is False
+    assert telemetry.capture("pro_feature_result", PRO_FEATURE_RESULT) is False
+    assert telemetry.capture("data_figure_result", DATA_FIGURE_RESULT) is False
+    _flush()
+    assert sent == []
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is True and pub["saved_consent_version"] == 6
+
+
+def test_v7_reconsent_keeps_the_id_and_sends_the_pro_feature_result(sent):
+    _saved_v6("enabled")
+    telemetry.set_consent(telemetry.CONSENT_ENABLED, source="first_run")
+    assert telemetry.install_id() == V6_ID, "重新同意不换 install_id"
+    assert telemetry.capture("pro_feature_result", PRO_FEATURE_RESULT) is True
+    _flush()
+    assert [p["event"] for p in sent] == ["pro_feature_result"]
+    assert {p["distinct_id"] for p in sent} == {V6_ID}
+
+
+def test_a_user_who_declined_at_v6_is_not_reprompted_at_v7(sent):
+    _saved_v6("disabled")
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
+    assert telemetry.capture("pro_feature_result", PRO_FEATURE_RESULT) is False
     _flush()
     assert sent == []

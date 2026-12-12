@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -17,11 +17,11 @@ const REPO = path.resolve(import.meta.dirname, '..', '..')
  * 本地跑之前记得 `python scripts/build_frontend.py`：包内 `src/tavotto/web/`
  * 优先于 `web/dist`，只跑 `pnpm build` 的话测的还是上一次的界面。
  */
-function launchCommand(offline = false, planModel?: string): { cmd: string; args: string[] } {
+function launchCommand(offline = false, planModel?: string, dataChatModel = false): { cmd: string; args: string[] } {
   const exe = process.env.TAVOTTO_EXE
   // 离线入口是 Python 脚本：打包产物（.exe）没有它，调用方必须自己 skip（见 import-origin.spec.ts）
   // 假模型入口是 Python 脚本：打包产物（.exe）没有它，用到的用例只在源码形态下跑
-  if (exe && !offline && !planModel) return { cmd: exe, args: [] }
+  if (exe && !offline && !planModel && !dataChatModel) return { cmd: exe, args: [] }
   const py = process.env.TAVOTTO_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python')
   return {
     cmd: py,
@@ -29,7 +29,9 @@ function launchCommand(offline = false, planModel?: string): { cmd: string; args
       ? [path.join(REPO, 'tests', 'support', 'e2e_offline_app.py')]
       : planModel
         ? [path.join(REPO, 'tests', 'support', 'e2e_change_plan_app.py')]
-        : ['-m', 'tavotto'],
+        : dataChatModel
+          ? [path.join(REPO, 'tests', 'support', 'e2e_data_chat_app.py')]
+          : ['-m', 'tavotto'],
   }
 }
 
@@ -63,12 +65,17 @@ export interface AppOptions {
    * 用 `tests/support/e2e_change_plan_app.py` 起：把修改方案的模型缝换成假件（e2e 绝不真调模型），模式见该文件。
    * 隐含 `changePlan: true`。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
-  planModel?: 'ok' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
+  planModel?: 'ok' | 'arrange' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
   /**
    * 用 `tests/support/e2e_offline_app.py` 起（`python -m tavotto` 的同一个入口，只多套了「受管环境能在离线机器上建出来」
    * 的补丁，见该文件）。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
   offline?: boolean
+  /**
+   * 用 `tests/support/e2e_data_chat_app.py` 起：助手「从数据出图」的会话换成按规则回话的假模型（e2e 绝不真调模型），规则见该文件。
+   * 只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
+   */
+  dataChatModel?: boolean
   /**
    * 开着会话认证起（默认关，见下面 `TAVOTTO_INSECURE_NO_AUTH`）：用例用 `RunningApp.loginURL`（带 `#dnonce=`）进页面换 cookie。
    * 只有「要页面 cookie 才给」的能力需要它（浏览器模式下的「允许并运行」= 用户点一次才换 native，ADR 0127 修订 2026-10-30）。
@@ -109,6 +116,19 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
   if (!figures && !opts.noProject) {
     figures = path.join(workdir, 'figures')
     cpSync(path.join(REPO, 'examples', 'figures'), figures, { recursive: true })
+    // 改图方案 / 审阅会先核「图文件 = 脚本此刻的输出」（engine/planbaseline.py，对不上就停下出选择卡）。仓库里提交的示例 PDF 是在有 Times
+    // 的机器上出的，Linux CI 上脚本回落到别的字体，比对占比 11%–14%（阈值 2%）；用假模型的用例要走方案流程，所以在这台机器上用同一套脚本重出一遍
+    if (opts.planModel) {
+      // 跑脚本的解释器要有 matplotlib + numpy：依次试 TAVOTTO_PYTHON、python3、python；都不行就保留提交的 PDF（比对在有 Times 的机器上本来就一致）
+      const candidates = [process.env.TAVOTTO_PYTHON, 'python3', 'python', path.join(REPO, '.venv', 'bin', 'python')].filter((c): c is string => !!c)
+      const py = candidates.find((c) => spawnSync(c, ['-c', 'import numpy, matplotlib'], { timeout: 60_000 }).status === 0)
+      if (py) {
+        for (const script of ['fig1_kinetics.py', 'fig2_comparison.py']) {
+          const r = spawnSync(py, [script], { cwd: figures, env: { ...process.env, MPLBACKEND: 'Agg' }, timeout: 120_000 })
+          if (r.status !== 0) throw new Error(`重出示例图失败 ${script}: ${r.stderr?.toString().slice(-500)}`)
+        }
+      }
+    }
   }
 
   // A fresh test user must not fetch a newer release and cover unrelated controls.
@@ -133,7 +153,7 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
   }
 
   const port = opts.port ?? (await freePort())
-  const { cmd, args } = launchCommand(opts.offline, opts.planModel)
+  const { cmd, args } = launchCommand(opts.offline, opts.planModel, opts.dataChatModel)
   const proc = spawn(
     cmd,
     [...args, '--port', String(port), '--no-browser',

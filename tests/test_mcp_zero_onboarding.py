@@ -341,4 +341,5 @@ def test_descriptions_stay_short():
     """规则进了描述，但别把描述写成长文：每个不超过 1200 字符，整张 tools/list 的描述总量有上限。"""
     desc = _tool_descriptions()
     assert max(len(t) for t in desc.values()) <= 1200
-    assert sum(len(t) for t in desc.values()) <= 9000
+    # 9000 → 9300（ADR 0236：新增「从数据到图」三个工具，合计约 260 字；开场前总量已是约 8970）
+    assert sum(len(t) for t in desc.values()) <= 9300

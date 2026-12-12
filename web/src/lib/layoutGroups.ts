@@ -31,6 +31,35 @@ const bounds = (objs: CanvasObject[]) => {
   return { x, y }
 }
 
+type FitPage = { w: number; h: number; margin?: number }
+
+/** 页面可用区域（扣掉安全边距；边距把区域挤没时退回整页） */
+function pageArea(page: FitPage) {
+  const inset = page.margin && page.margin > 0 ? page.margin : 0
+  const ok = page.w - 2 * inset > 0 && page.h - 2 * inset > 0
+  return ok
+    ? { x: inset, y: inset, w: page.w - 2 * inset, h: page.h - 2 * inset }
+    : { x: 0, y: 0, w: page.w, h: page.h }
+}
+
+/** 网格总宽（列宽 = 该列最宽成员，含列间距） */
+function gridWidth(widths: number[], cols: number, gap: number): number {
+  const colW: number[] = Array(cols).fill(0)
+  widths.forEach((w, i) => (colW[i % cols] = Math.max(colW[i % cols], w)))
+  return colW.reduce((a, b) => a + b, 0) + gap * (cols - 1)
+}
+
+/**
+ * 创建网格时选列数：从 ceil(√n) 起，一行放不进页面可用宽度就逐列减少（最少 1 列）。
+ * 只在创建时用；已有组的列数由用户自己定，重排不改。
+ */
+export function pageFitCols(widths: number[], gap: number, page: FitPage): number {
+  let cols = Math.max(1, Math.ceil(Math.sqrt(widths.length)))
+  const area = pageArea(page)
+  while (cols > 1 && gridWidth(widths, cols, gap) > area.w + 1e-6) cols--
+  return cols
+}
+
 /** 统一尺寸后的成员宽高（面板锁比例时另一边联动） */
 function uniformSize(
   o: CanvasObject,
@@ -52,7 +81,12 @@ function uniformSize(
 }
 
 /** 计算重排后的每个成员位置（含统一尺寸）；成员不足 2 个返回空 */
-export function reflowPatches(doc: FigureDocument, g: LayoutGroup): ReflowPatch[] {
+export function reflowPatches(
+  doc: FigureDocument,
+  g: LayoutGroup,
+  /** 仅创建网格时传：把网格起点钳进页面可用区域（装不下就贴左上边距）；已有组重排不传 */
+  fitPage?: FitPage,
+): ReflowPatch[] {
   const all = groupMembers(doc, g)
   const movable = all.filter((o) => !o.layoutPinned && !o.locked)
   if (movable.length < 2) return []
@@ -109,14 +143,52 @@ export function reflowPatches(doc: FigureDocument, g: LayoutGroup): ReflowPatch[
   } else {
     // grid：列宽 = 该列最宽成员，行高 = 该行最高成员
     const cols = Math.max(1, Math.min(g.cols ?? 2, sized.length))
-    const colW: number[] = Array(cols).fill(0)
-    const rowH: number[] = []
-    sized.forEach((s, i) => {
-      const c = i % cols
-      const r = Math.floor(i / cols)
-      colW[c] = Math.max(colW[c], s.w)
-      rowH[r] = Math.max(rowH[r] ?? 0, s.h)
-    })
+    const measure = (f: number) => {
+      const colW: number[] = Array(cols).fill(0)
+      const rowH: number[] = []
+      sized.forEach((s, i) => {
+        const c = i % cols
+        const r = Math.floor(i / cols)
+        const k = s.o.type === 'panel' ? f : 1
+        colW[c] = Math.max(colW[c], s.w * k)
+        rowH[r] = Math.max(rowH[r] ?? 0, s.h * k)
+      })
+      const totalW = colW.reduce((a, b) => a + b, 0) + g.gap * (cols - 1)
+      const totalH = rowH.reduce((a, b) => a + b, 0) + g.gap * (rowH.length - 1)
+      return { colW, rowH, totalW, totalH }
+    }
+    // 仅创建时：减列后仍装不进页面可用区域，就把面板按同一个系数等比缩小（只缩不放），整张网格落进页内
+    if (fitPage) {
+      const area = pageArea(fitPage)
+      const fits = (f: number) => {
+        const m = measure(f)
+        return m.totalW <= area.w + 1e-6 && m.totalH <= area.h + 1e-6
+      }
+      // 只有缩面板真能装下时才缩：非面板成员（不缩）自己就比页面大时，缩到最小也装不下，别把面板缩成一个点
+      if (!fits(1) && fits(0.02)) {
+        let lo = 0.02
+        let hi = 1
+        for (let n = 0; n < 40; n++) {
+          const mid = (lo + hi) / 2
+          if (fits(mid)) lo = mid
+          else hi = mid
+        }
+        for (const s of sized) {
+          if (s.o.type === 'panel') {
+            s.w *= lo
+            s.h *= lo
+          }
+        }
+      }
+    }
+    const { colW, rowH } = measure(1)
+    if (fitPage) {
+      const area = pageArea(fitPage)
+      const totalW = colW.reduce((a, b) => a + b, 0) + g.gap * (cols - 1)
+      const totalH = rowH.reduce((a, b) => a + b, 0) + g.gap * (rowH.length - 1)
+      origin.x = Math.max(area.x, Math.min(origin.x, area.x + area.w - totalW))
+      origin.y = Math.max(area.y, Math.min(origin.y, area.y + area.h - totalH))
+    }
     const colX: number[] = []
     let acc = origin.x
     for (let c = 0; c < cols; c++) {

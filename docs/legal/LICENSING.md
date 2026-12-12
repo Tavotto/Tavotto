@@ -189,10 +189,12 @@ noted here only so the CLA is not overlooked during such a transaction. See
 
 ## What is *not* promised
 
-- No commercial or proprietary edition of Tavotto exists.
-- Nothing here commits the rights holder to creating one.
+- The CLA does not oblige the rights holder to put any contribution into
+  Tavotto Pro, the separately licensed paid edition, nor to keep Pro or any
+  other commercial edition going. How Pro is built and what it may contain is set
+  out in [COMMERCIAL_EDITION_RIGHTS_POLICY.md](COMMERCIAL_EDITION_RIGHTS_POLICY.md).
 - The CLA does not promise contributors payment, nor that any contribution will
   be merged (Section 2.5).
 
-The CLA preserves an **option**. Whether it is ever exercised is a separate
-decision.
+The CLA preserves an **option**. Pro's closed components do not use it: they
+contain only the rights holder's own code (ADR 0198 §2).

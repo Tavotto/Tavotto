@@ -54,6 +54,18 @@ def available() -> bool:
         return False
 
 
+def upsell() -> bool:
+    """没有授权时的「开通入口」：有可连的网关、授权入口开着（`license.enabled()`）、但没有 `hosted-ai`。本机判断、不联网。永不抛。"""
+    try:
+        return (
+            resolve_target() is not None
+            and license.enabled()
+            and not license.has(hosted_ai.FEATURE)
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def virtual_record() -> dict | None:
     """尚未开任务的虚拟连接记录（`ai_providers.resolve` / 连接视图用）；不可用 = None。**没有密钥**：真正的通行证在开任务之后才有（`Lease.record()`）。"""
     target = resolve_target() if available() else None

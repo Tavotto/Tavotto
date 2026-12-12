@@ -87,6 +87,35 @@ def test_growth_that_starts_somewhere_different_for_each_subject_is_not_a_block(
     assert adf.design_kind(schedule) == "block"
 
 
+def test_a_dip_that_repeats_only_the_start_value_is_not_a_block():
+    """测量列回落一次、起点值 1.00 恰好出现两次：从前「整列不同取值 < 行数」就够了，现在要求块与块之间共享一套取值。"""
+    dip = [1.00, 1.20, 1.50, 1.80, 2.00, 1.00, 1.10, 1.30, 1.50, 1.70, 1.90, 2.10, 2.30]
+    assert len(set(dip)) < len(dip)  # 有重复，其余条件（块数、起点、够长、不同取值）都满足
+    assert adf.design_kind(dip) is None
+    # 每一段都从 1.00 重新起、其余取值各不相同
+    restarts = [1.00, 1.01, 1.02, 1.03, 1.00, 1.04, 1.05, 1.06, 1.00, 1.07, 1.08, 1.09, 1.10]
+    assert adf.design_kind(restarts) is None
+
+
+def test_chickweight_style_time_is_still_a_block_even_when_one_subject_missed_visits():
+    """每只鸡测同一套时间点（个别个体少测几次），共享取值 100%，仍是 `block`。"""
+    times = (0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 21)
+    v = [t for _ in range(10) for t in times] + [0, 2, 4, 6, 8, 10, 12, 14, 21]
+    assert adf.design_kind(v) == "block"
+
+
+def test_blocks_must_share_at_least_half_of_their_values_with_the_other_blocks():
+    """阈值边界 `DESIGN_BLOCK_SHARED`：第二块四个不同取值里 2 个在第一块里出现过 = 恰好 0.5，算；只有 1 个（0.25）不算。"""
+    assert adf.DESIGN_BLOCK_SHARED == 0.5
+    exactly_half = [0, 1, 2, 3, 0, 1, 8, 9]
+    assert adf.design_kind(exactly_half) == "block"
+    below = [0, 1, 2, 3, 0, 7, 8, 9]
+    assert adf.design_kind(below) is None
+    # 三块：第三块的取值分别在第一、第二块里出现，按「别的块」的并集算
+    union = [0, 1, 2, 3, 0, 1, 8, 9, 0, 2, 8, 20]
+    assert adf.design_kind(union) == "block"
+
+
 def test_random_measurements_are_not_design_like():
     assert adf.design_kind(_rand(60)) is None
     assert (

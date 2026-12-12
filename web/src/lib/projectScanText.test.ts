@@ -74,7 +74,7 @@ describe('引导卡要不要露出来（T13b）', () => {
 describe('句子', () => {
   it('卡片标题一句话、不带句号：有目标时点名脚本；多个时说个数', () => {
     const one = scanCard(scan({ outcome: { kind: 'target_found' }, default_target: 'plot.py' }), flags)!
-    expect(scanLine(one)).toBe('发现绘图脚本 plot.py')
+    expect(scanLine(one)).toBe('找到绘图脚本 plot.py')
     const many = scanCard(
       scan({
         outcome: { kind: 'choose_target' },
@@ -86,7 +86,7 @@ describe('句子', () => {
       }),
       flags,
     )!
-    expect(scanLine(many)).toBe('发现 2 个绘图脚本')
+    expect(scanLine(many)).toBe('找到 2 个绘图脚本')
     expect(scanLine(scanCard(scan({ state: 'running', phase: 'scanning', outcome: { kind: 'scanning' } }), { ...flags, slow: true })!)).not.toMatch(/%|％/)
   })
 

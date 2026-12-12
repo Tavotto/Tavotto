@@ -122,7 +122,7 @@ C 的去重办法：进程内「最近一次尝试记录」按「项目 + 表」
 | `DROP_REASONS`（单个备选被剔除的原因） | `ai_data_propose.py:80` | 6 个 |
 | `ai_data_propose.ERROR_CODES`（HTTP 稳定码） | `ai_data_propose.py:65` | 12 个 |
 | 图类 `FAMILIES` 的键 | `ai_data_recipe.py:330` | 12 个：comparison / trend / relationship / distribution / paired / matrix / composition / ranking / interval / trajectories / dose_response / profile |
-| 图元 `MARKS`（`MARK_RULES` 的键） | `ai_data_recipe.py:121`、`:169` | 18 个：points / jitter / line / step / band / errorbar / bar / stacked_bar / box / violin / hist / ecdf / density / fit_line / hline_summary / heatmap / dot_matrix / paired_lines |
+| 图元 `MARKS`（`MARK_RULES` 的键） | `ai_data_recipe.py:121`、`:169` | 20 个：points / jitter / line / step / band / errorbar / bar / stacked_bar / box / violin / hist / ecdf / density / fit_line / identity_line（y = x 参考线，2026-12-11 加；只作叠加层，不会是主图元）/ hline_summary / heatmap / field_map（平面分布图，2026-12-11 加）/ dot_matrix / paired_lines |
 | 整理会话原因码 `REASONS` | `ai_data_prepare_session.py:96-110` | 11 个 |
 | 数据核对结论 | `ai_data_task.py:1167` | `verified` / `unverifiable` / `mismatch` / `unknown` |
 

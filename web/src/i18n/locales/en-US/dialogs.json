@@ -230,8 +230,12 @@
     "redrawBitmaps_other": "Redraw {{count}} scripted bitmaps as vectors before export",
     "redrawingBitmaps": "Redrawing bitmaps…",
     "redrawBitmapsKept": "{{files}} didn't redraw to match the original, so the original files are exported this time.",
-    "redrawBitmapsKeptHint": "{{files}} didn't redraw to match the original, so the original files are exported this time. To switch, select one on the canvas and choose Redraw with script on its badge to compare.",
+    "redrawBitmapsKeptHint": "{{files}} didn't redraw to match the original, so the original files are exported this time. To switch, select one on the canvas and choose Regenerate on its badge to compare.",
+    "redrawOriginals_one": "Redraw the bitmap or non-standard-font original from its script before export",
+    "redrawOriginals_other": "Redraw {{count}} bitmap or non-standard-font originals from their scripts before export",
+    "redrawPdfKept": "{{files}} could not be redrawn from the script, so the original files are exported this time.",
     "routeNeedsScript": "These figures carry edits but their scripts can’t be found, so a canvas export can’t draw them: {{files}}. Restore the scripts or undo the edits first.",
+    "svgNeedsRun": "Before exporting SVG, make sure the scripts of these figures have been run: {{files}}.",
     "showInFolder": "Show in folder",
     "finish": "Done",
     "cancelExport": "Cancel export",
@@ -262,7 +266,9 @@
     "epsUnavailable": {
       "canvas_scope": "EPS only supports exporting a single figure: export from single-figure editing, or choose “Each figure separately”.",
       "figure_not_ready": "EPS isn’t available for this figure yet: it has to be redrawn by its script. Run the figure’s script first, then export again.",
-      "no_script": "This figure has no script to re-run. EPS can only come from the script."
+      "no_figure": "Select a figure to export first. EPS can only come from the script.",
+      "no_script": "This figure has no script to re-run. EPS can only come from the script.",
+      "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
     "signoffReady": "Exported · {{formats}}",
@@ -338,6 +344,8 @@
     "title": "Export",
     "transparent": "Transparent background (PNG / TIFF only)",
     "transparentNotForRaster": "This figure is exported as-is, so its own background is kept.",
+    "transparentPageOnly": "Figures without a script lose only the canvas background; their own fill is kept.",
+    "transparentFigureUnavailable": "{{figure}}: its own fill couldn’t be removed with its script; only the canvas background was removed.",
     "warningsIntro": "These edits couldn’t be applied to the re-rendered figures, so the output may differ from the canvas:",
     "advancedLabel": "Advanced",
     "strictToggle": "Verify exported files against spec",
@@ -470,10 +478,10 @@
     "splashConnecting": "Connecting to Codex…",
     "splashFetchFailed": "Could not fetch the session state. Reopen the figure; if it persists, report it with the diagnostics below.",
     "splashFetching": "Fetching the session state from Tavotto…",
-    "splashNoHost": "This canvas runs inside a Codex that supports MCP Apps. In a host without a UI, the same tavotto_* tools still open, edit, check and export figures.",
+    "splashNoHost": "This canvas must be opened in a Codex that supports interactive canvases. Without a graphical interface, the same {{product}} tools can still open, edit, check and export figures.",
     "splashStripped": "The tool result the host handed to the canvas has no session (structuredContent is empty). Most likely the result exceeded the host's size cap and was cleared — update the Tavotto plugin and reopen the figure; if it persists, report it with the diagnostics below.",
-    "splashWaiting": "Waiting for the result of tavotto_open_figure…",
-    "splashWaitingLong": "No result from tavotto_open_figure yet ({{seconds}} s). If the tool already returned, the host did not hand its result to the canvas: reopen the figure; if it persists, report it with the diagnostics below.",
+    "splashWaiting": "Waiting for the result…",
+    "splashWaitingLong": "No result received yet ({{seconds}} s). If the tool already reported success, the host did not hand its result to the canvas: reopen the figure; if the problem persists, report it with the diagnostics below.",
     "synced": "In sync",
     "inspectionUnknown": "({{files}} not checked)",
     "inspectionFailed": "({{files}} failed the file check)"
@@ -658,7 +666,7 @@
       },
       "readiness": {
         "label": "Show project readiness",
-        "keywords": "readiness status editable layout only why not editable"
+        "keywords": "readiness status editable layout only script not linked why not editable"
       },
       "project-scan": {
         "label": "Show project check",
@@ -949,7 +957,7 @@
     "useForCanvas": "Use for this canvas",
     "useForCanvasSaveFirst": "Save your changes to this style first",
     "binding": {
-      "builtinDefault": "Default spec",
+      "builtinDefault": "General readability",
       "current": "This project uses",
       "globalMissing": "No longer in the global list. This project’s snapshot still applies.",
       "source": {
@@ -962,7 +970,8 @@
     },
     "builtin": "Built-in",
     "builtin.spec.free-form-v1": "Free layout",
-    "builtin.spec.lab-publication-v1": "Default spec",
+    "builtin.spec.lab-publication-v1": "Strict check",
+    "builtin.spec.readability-v1": "General readability",
     "builtin.style.default": "Default style",
     "clearField": "Clear {{field}}",
     "conflict": "“{{name}}” was modified elsewhere. Reopen it before editing.",
@@ -1073,7 +1082,8 @@
     "journalBadge": "Journal requirements · read-only",
     "leaveJournalTitle": "Stop checking against “{{journal}}”?",
     "leaveJournalBody": "Switching to “{{name}}” removes the journal requirements and their sources. You can undo this.",
-    "leaveJournalConfirm": "Use this spec"
+    "leaveJournalConfirm": "Use this spec",
+    "unnamed": "Untitled"
   },
   "readiness": {
     "addToCanvas": "Add to canvas",
@@ -1138,7 +1148,7 @@
     "summary": {
       "editable": "Editable",
       "layoutOnly": "Layout only",
-      "pending": "Waiting"
+      "pending": "Script not linked"
     },
     "title": "Project readiness",
     "useScript": "Use {{script}}",
@@ -1218,7 +1228,7 @@
   },
   "registry": {
     "addToCanvas": "Add {{stem}} to the canvas",
-    "addedToCanvas": "Added {{stem}} to the canvas as a runtime figure",
+    "addedToCanvas": "{{stem}} has been added to the canvas.",
     "probeTraceback": "Diagnostics",
     "reason_dynamic_stems": "runtime file names",
     "reason_infrastructure": "tooling/test script",
@@ -1271,7 +1281,7 @@
       "exporting": "Building…",
       "licenseAfter": ".",
       "licenseBefore": "Free software, released under AGPL-3.0-only —",
-      "privacy": "Rendering and editing use the machine running the engine: your computer by default, or the server when you connect to a remote instance. Network activity includes update checks, downloads when you choose to update, and usage statistics only after you opt in. Package lookups, environment preparation and dependency installation can contact package indexes and download packages. During repair, if you agree, an error summary (without paths or user names) is sent to public websites to look things up. If you also allow it, the AI may use the web search built into the model you connected. The Codex / Claude tools you invoke may contact their own services under their own privacy settings. In browser mode, “Check daily” controls automatic update checks; the desktop app checks at startup and has no in-app switch to disable those checks.",
+      "privacy": "Rendering, editing and export run on the machine that runs the engine: your computer by default, or the server when you connect to a remote instance. {{product}} connects on its own to check for updates and, by default, download new versions in the background; to sync the journal standards catalog once a day; to refresh your licence once a day while {{pro}} is activated (stopping 30 days after it expires); to update the Codex plugin when Codex is connected; and to check for new comments when you have created a review link. The following is sent only after you act or agree: usage statistics; diagnostics bundles and messages to the maker; images for review links; error summaries during repair (without paths or user names); and downloads when you install packages or tools. When you use {{product}} Agent, your instructions and the content they need are relayed by {{product}} to the model provider; the relay does not store them. An AI you connect yourself handles requests under its own privacy settings. The desktop app checks for updates at startup and has no in-app switch to turn this off. See the privacy policy for details.",
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
@@ -1290,6 +1300,7 @@
           "mcp_tool_call": "An AI agent calling a Tavotto tool: which tool, whether it succeeded, a broad error category, a duration bucket and whether the host was Codex, Claude or something else. Never the tool's arguments or results (paths, script names, figure text).",
           "ai_fix_session": "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.",
           "data_figure_result": "Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.",
+          "pro_feature_result": "Results of {{pro}} features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.",
           "app_started": "App start: desktop or browser build.",
           "canvas_created": "A new canvas: blank, from the project, or a copy.",
           "context_bar_multi_used": "The multi-selection bar: which button, and the size bucket of the selection.",
@@ -1320,7 +1331,8 @@
       },
       "privacySend": "A diagnostics bundle is uploaded to the Tavotto maintainers' service only when you confirm each send in “Send problem report”; exporting a bundle only saves it on this machine.",
       "privacyContact": "A letter written in “Contact the maker” is sent to the Tavotto maintainers' service only when you press Send; nothing is sent automatically and your mail program is never opened.",
-      "paletteCredits": "Recommended colour schemes include Okabe–Ito, Paul Tol, ColorBrewer, Fabio Crameri's scientific colour maps and ggsci's journal-style sets; licences are in THIRD_PARTY_NOTICES.md. Please cite the Crameri maps as:"
+      "creditsTitle": "Acknowledgments",
+      "paletteCredits": "The recommended color schemes draw on the scientific color maps of Okabe–Ito, Paul Tol, ColorBrewer and Fabio Crameri, and the journal-style sets of ggsci, with our thanks to their authors. The license of each scheme is listed in THIRD_PARTY_NOTICES.txt in the installation folder. When citing the Crameri color maps, please use:"
     },
     "agents": {
       "announce": {
@@ -1338,7 +1350,7 @@
         "doneNewSession": "Installed. Start a new Codex session — an open one can't see the new tools.",
         "error": {
           "bad_action": "That action isn't allowed.",
-          "bad_output": "The command finished without a readable result; it may have been interrupted. Try again, and if it keeps happening, run tavotto codex doctor in a terminal for the raw output.",
+          "bad_output": "The command finished without a readable result; it may have been interrupted. Try again; if the problem persists, send the diagnostics.",
           "canvas_incomplete": "The installed plugin is incomplete: its embedded canvas is missing or damaged, or doesn't match the bundled manifest. The tools still work in Codex, just without a canvas. Reinstall the plugin (codex plugin remove tavotto@tavotto, then codex plugin add tavotto@tavotto), then run the install again. Nothing was changed this time.",
           "cli_not_found": "Couldn't find the Tavotto command line (tavotto-cli) on this machine. The install may be incomplete — reinstalling the desktop app fixes it.",
           "codex_cli_missing": "Couldn't find the codex command. Install the Codex CLI yourself first, then try again.",
@@ -1702,7 +1714,7 @@
           "other": "Other diagnostic files",
           "detail_data_figure": "Data-to-figure result summary (column names, each column's type and counts, result status; no cell contents)",
           "detail_errors": "Error messages with full stack traces (engine, render process, interface)",
-          "detail_logs": "Tails of the app, sidecar and render-process logs (verbatim)",
+          "detail_logs": "Tails of the app, engine and render-process logs (verbatim)",
           "detail_state": "Session state files (with a list of corrupted copies)",
           "detail_requests": "Recent backend requests (method, route, status, duration, error code only)",
           "detail_overrides": "Style edits of the figure being edited",
@@ -2193,6 +2205,11 @@
       "disconnect": "Disconnect",
       "disconnectTitle": "Disconnect {{name}}?",
       "disconnectBody": "The key saved on this computer will be deleted.",
+      "changeAccount": "Switch account",
+      "changeAccountTitle": "Switch {{name}} account?",
+      "changeAccountBody": "Your browser will open so you can sign in again. {{product}} on this computer will switch to the new account too.",
+      "disconnectSubscriptionTitle": "Disconnect your {{name}} subscription?",
+      "disconnectSubscriptionBody": "This subscription will no longer be used here. {{product}} stays signed in on this computer.",
       "advanced": "Advanced",
       "loading": "Loading…",
       "err": {
@@ -2217,10 +2234,6 @@
         "no_model": "That model doesn’t exist",
         "unreachable": "Can’t reach this address"
       },
-      "outbound": {
-        "drawing": "While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.",
-        "reference": "“Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else."
-      },
       "subtitle": "Connect an AI to edit figures or fix your environment.",
       "method": {
         "subscription": "Subscription",
@@ -2236,7 +2249,7 @@
         "hintChatgpt": "Sign in with your ChatGPT subscription",
         "hintClaude": "Sign in with your Claude subscription",
         "hosted": "Built in",
-        "hintHosted": "For Pro members"
+        "hintHosted": "For {{pro}} members"
       },
       "back": "Back",
       "savedRefreshFailed": "Saved, but the status couldn’t be refreshed.",
@@ -2257,14 +2270,15 @@
         "reinstallToEnable": "Reinstall {{product}} CLI to enable",
         "broken": "Found {{product}}, but it won't open",
         "needsAuth": "Not signed in yet",
-        "disabled": "Turned off in Settings",
+        "disabled": "Disconnected",
         "install": "Install and sign in",
         "reinstall": "Reinstall",
-        "enable": "Turn on",
+        "enable": "Reconnect",
         "installingPct": "Installing… {{pct}}%"
       },
       "hostedUse": "Use",
       "hostedInUse": "In use",
+      "hostedUnlock": "Get {{pro}} to enable",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "Cancel",
@@ -2281,71 +2295,60 @@
       }
     },
     "hosts": {
-      "title": "Connect AI editors",
+      "title": "AI editors",
       "connect": "Connect",
+      "repair": "Repair",
       "retry": "Retry",
       "running": "Connecting…",
       "connected": "Connected",
-      "notDetected": "Not found",
-      "disconnected": "Disconnected",
-      "doneNewSession": "Connected. Start a new session in {{host}}.",
-      "more": "More actions for {{host}}",
-      "disconnect": "Disconnect",
-      "stepsTitle": "Details",
-      "announce": {
-        "ok": "Done.",
-        "failed": "Not connected."
-      },
-      "skillModified": "You edited the usage notes, so Tavotto left them alone.",
-      "stepState": {
-        "done": "done",
-        "skipped": "no change needed",
-        "failed": "failed"
-      },
-      "step": {
-        "project_root": "Project folder",
-        "detect": "Detect",
-        "config": "Write config",
-        "trust": "Trust Tavotto",
-        "register": "Register",
-        "unregister": "Unregister",
-        "skill": "Usage notes",
-        "health": "Start check",
-        "server": "MCP server",
-        "host": "Editor"
-      },
-      "error": {
-        "host_not_installed": "{{host}} was not found. Install it and open it once, then try again.",
-        "mcp_server_not_bundled": "This version of Tavotto has no MCP server. Update the desktop app.",
-        "project_root_rejected": "Choose a specific project folder, not your whole home folder or a drive root.",
-        "config_unreadable": "Couldn’t parse the {{host}} config file (it may contain comments), so it was left untouched. Open Details to see the file path.",
-        "config_write_failed": "Tavotto could not write the {{host}} config file. Open Details to see which file.",
-        "host_cli_failed": "The {{host}} command line did not finish the registration. Open Details for its output.",
-        "server_health_failed": "The config is written, but the Tavotto server did not start. Open Details for the reason.",
-        "codex_install_failed": "Codex is not connected. Open Details to see which step stopped.",
-        "skill_source_missing": "This version of Tavotto has no usage notes bundled. Update the desktop app.",
-        "skill_write_failed": "Connected, but Tavotto could not write the usage notes into {{host}}. Open Details to see which folder.",
-        "unknown_host": "Unknown editor.",
-        "cli_not_found": "The Tavotto command line (tavotto-cli) is missing. Reinstall the desktop app.",
-        "spawn_failed": "Could not start the Tavotto command line. Try again.",
-        "bad_output": "The command finished without a readable result. Try again.",
-        "bad_args": "Invalid arguments.",
-        "bad_host": "Unknown editor.",
-        "bad_action": "This action is not allowed.",
-        "not_desktop": "Available in the desktop app only.",
-        "other": "Not connected. Open Details for the command output."
-      },
-      "connectedSkill": "Connected · skill {{version}}",
-      "connectedBuiltin": "Connected · built-in notes",
-      "connectedPlugin": "Connected · plugin {{version}}",
-      "pluginOutdated": "Plugin {{version}} · update available",
+      "viaPlugin": "Connected through the {{product}} plugin",
+      "needsRepair": "Connection needs repair",
+      "updateAvailable": "Update available",
       "update": "Update",
       "updating": "Updating…",
-      "skillKept": "Skill edited, not updated",
-      "overwrite": "Overwrite",
-      "overwriteTitle": "Overwrite your edited skill in {{host}}?",
-      "overwriteBody": "Your changes will be replaced with the version that ships with Tavotto.",
-      "cancel": "Cancel"
+      "next": {
+        "newChat": "Start a new chat in {{host}} to use {{product}}.",
+        "reopen": "Reopen {{host}} to use {{product}}.",
+        "quit": "Quit {{host}} completely and reopen it to use {{product}}."
+      },
+      "more": "More actions for {{host}}",
+      "disconnect": "Disconnect",
+      "missing": "Editors not installed ({{count}})",
+      "disconnectAll": "Disconnect all",
+      "disconnectAllTitle": "Disconnect all AI editors?",
+      "disconnectAllBody": "{{product}} will remove the settings it added. Your other settings are not affected.",
+      "disconnectAllFailed": "Couldn’t disconnect {{hosts}}. Try again.",
+      "overwrite": "Restore default guide",
+      "overwriteTitle": "Restore the default guide in {{host}}?",
+      "overwriteBody": "Your changes will be replaced with the version that comes with {{product}}.",
+      "overwriteConfirm": "Restore",
+      "cancel": "Cancel",
+      "announce": {
+        "ok": "Done.",
+        "failed": "The action couldn’t be completed."
+      },
+      "error": {
+        "app_not_in_applications": "Move {{product}} to the Applications folder and open it from there, then connect your AI editor.",
+        "host_not_installed": "{{host}} was not found. Install it and open it once, then try again.",
+        "mcp_server_not_bundled": "This copy of {{product}} is incomplete. Update or reinstall {{product}}.",
+        "project_root_rejected": "Choose a specific project folder, not your whole home folder or a drive.",
+        "config_unreadable": "{{product}} left the {{host}} settings file unchanged because part of it couldn’t be read.",
+        "config_write_failed": "{{product}} couldn’t write to the {{host}} settings. Make sure {{host}} isn’t updating, then try again.",
+        "host_cli_failed": "{{host}} couldn’t complete the connection. Make sure {{host}} opens normally, then try again.",
+        "server_health_failed": "The {{product}} service didn’t start, so the {{host}} settings were not changed. Reopen {{product}} and try again.",
+        "codex_install_failed": "Couldn’t install the {{product}} plugin in {{host}}. Check your internet connection and try again.",
+        "skill_source_missing": "This copy of {{product}} is incomplete. Update or reinstall {{product}}.",
+        "skill_write_failed": "Connected, but the {{product}} guide couldn’t be added to {{host}}. AI can still use {{product}}.",
+        "unknown_host": "The action couldn’t be completed. Update {{product}} and try again.",
+        "cli_not_found": "{{product}} is missing a component. Reinstall {{product}}.",
+        "spawn_failed": "The action couldn’t be completed. Try again, or reopen {{product}} if the problem continues.",
+        "bad_output": "The action couldn’t be completed. Try again, or reopen {{product}} if the problem continues.",
+        "bad_args": "The action couldn’t be completed. Update {{product}} and try again.",
+        "bad_host": "The action couldn’t be completed. Update {{product}} and try again.",
+        "bad_action": "The action couldn’t be completed. Update {{product}} and try again.",
+        "not_desktop": "Available in the desktop app only.",
+        "other": "The action couldn’t be completed. Try again, or reopen {{product}} if the problem continues."
+      }
     },
     "license": {
       "label": "{{pro}}",
@@ -2488,7 +2491,7 @@
     "neverScripts": "scripts and source code",
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
-    "reconsentDelta": "One new item since you last agreed: data-to-figure results (file type and size bands, the kind of figure, whether it was drawn, and a reason code); never file names, column names or data values.",
+    "reconsentDelta": "Three new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, and results of {{pro}} features. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",
@@ -2520,6 +2523,7 @@
   },
   "versions": {
     "beforeRestore": "Before restore ({{time}})",
+    "beforeDeleteCanvas": "Before deleting a canvas ({{time}})",
     "delete": "Delete point",
     "deleteBody": "Deleted points can’t be recovered. Your current layout isn’t affected.",
     "deleteTitle": "Delete point “{{name}}”?",
@@ -2613,6 +2617,7 @@
       "open": "Project opened",
       "close": "Left project",
       "before_restore": "Before restore",
+      "before_delete_canvas": "Before canvas deletion",
       "save": "Save"
     },
     "more": "Point actions",
@@ -2800,9 +2805,9 @@
         "later": "Later",
         "connectedLine": "Connected to {{name}}",
         "change": "Change",
-        "pro": "No AI: use {{product}} Agent (Premium)",
-        "proTitle": "{{product}} Agent (Premium)",
-        "proHint": "Enter an activation code to activate the premium edition, or buy one first."
+        "pro": "No AI: use {{product}} Agent ({{pro}})",
+        "proTitle": "{{product}} Agent ({{pro}})",
+        "proHint": "Enter an activation code to activate {{pro}}, or buy one first."
       },
       "start": {
         "scriptOnlyLead": "This example starts from a plotting script.",
@@ -3129,7 +3134,8 @@
       "network": "Can't reach the review service. Check your network and retry.",
       "server": "The review service had a problem. Try again later.",
       "client_error": "That didn't work. Try again.",
-      "render_failed": "The picture couldn't be generated. Try again."
+      "render_failed": "The picture couldn't be generated. Try again.",
+      "source_differs": "The figure file no longer matches the script's output."
     },
     "retry": "Retry",
     "picker": {

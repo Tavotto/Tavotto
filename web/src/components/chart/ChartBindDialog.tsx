@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -170,7 +171,7 @@ export function ChartBindDialog() {
         <section className="min-w-0 space-y-3 md:sticky md:top-0 md:self-start">
           <figure className="min-w-0 space-y-1">
             <figcaption className="flex min-w-0 gap-1.5 text-xs text-ink-2">{t('chartBind.original')}
-              <span className="truncate text-ink-3" title={s.file ?? undefined}>{s.file}</span></figcaption>
+              {s.file && <MiddleEllipsis text={s.file} kind="path" className="flex-1 text-ink-3" />}</figcaption>
             {s.file && <img alt={t('chartBind.original')} src={fileUrl(s.file)}
               className="h-56 w-full rounded-lg border border-border bg-paper object-contain p-2" />}
           </figure>

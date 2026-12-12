@@ -141,7 +141,7 @@ def test_invalid_restore_fails_closed_before_tar_open_when_source_is_unavailable
     cache = tmp_path / "cache"
     cache.mkdir()
     (cache / "fonts.tar.gz").write_bytes(b"malformed untrusted restore")
-    calls = []
+    calls, waited = [], []
 
     def unavailable(url, *, timeout):
         calls.append(url)
@@ -151,12 +151,30 @@ def test_invalid_restore_fails_closed_before_tar_open_when_source_is_unavailable
         pytest.fail("unverified restored archive reached tarfile.open")
 
     monkeypatch.setattr(ff.urllib.request, "urlopen", unavailable)
+    monkeypatch.setattr(ff.time, "sleep", waited.append)
     monkeypatch.setattr(ff.tarfile, "open", never_extract)
     with pytest.raises(urllib.error.URLError):
         ff.fetch(tmp_path / "fonts", cache=cache, allowlist=data)
-    assert len(calls) == 3
+    assert len(calls) == len(waited) + 1 == 6
+    assert 45 <= sum(waited) <= 90, "短时断网（约 1 分钟）撑得过去，又不会无限等"
     assert list(cache.iterdir()) == []
     assert not (tmp_path / "fonts/family/Face.ttf").exists()
+
+
+def test_a_short_network_outage_is_waited_out(tmp_path, monkeypatch):
+    """#2777：runner 有几十秒解析不了域名，恢复后照样下载、照样核 hash。"""
+    content, clock = b"approved font bytes", [0.0]
+
+    def flaky(url, *, timeout):
+        if clock[0] < 25:
+            raise urllib.error.URLError("nodename nor servname provided, or not known")
+        return io.BytesIO(content)
+
+    monkeypatch.setattr(ff.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(ff.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    target = tmp_path / "Face.otf"
+    assert ff.download_verified("https://approved.example/f", target, digest(content)) == target
+    assert target.read_bytes() == content
 
 
 def test_download_hash_mismatch_is_not_retried_or_published(tmp_path, approved, monkeypatch):

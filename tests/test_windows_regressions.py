@@ -4885,3 +4885,89 @@ def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
         "prepare_copy 要在复制之前量路径长度（超限时不建、日志写明），不能等复制半途失败"
     )
     assert '"stage_path_too_long"' in body
+
+
+# ---------------- 随包资源里「旁边记着大小 / 散列」的文件不许被 autocrlf 改写 ----------------
+#
+# 引导舞台模板的快照 blob（svg / pdf）旁边的记录写了 size_bytes 与 bytes_sha256，各模板的
+# tavotto_registry.json 记了脚本的 sha256。.gitattributes 没规则时，Windows CI 检出把 svg 换成 CRLF、
+# 个别 pdf 多出 1 字节，打出的包与记录对不上，`svgstore._durable_bytes` 每次抛
+# 「unsafe or changed durable Figure snapshot blob」，引导副本拿不到导出级 SVG 快照（#2667）。
+
+
+def _recorded_byte_resources() -> list[str]:
+    """随包发出、且有记录写了其大小或散列的资源（相对仓库根，POSIX 路径）。"""
+    root = Path(__file__).resolve().parent.parent
+    stage = root / "src" / "tavotto" / "resources" / "onboarding_stage"
+    out = [
+        p.relative_to(root).as_posix()
+        for p in sorted(stage.rglob("*"))
+        if p.is_file()
+        and (
+            "figure_snapshots" in p.relative_to(stage).parts
+            or p.name == "tavotto_registry.json"
+            or p.suffix in (".py", ".csv")
+        )
+    ]
+    return out
+
+
+def test_shipped_resources_with_recorded_bytes_are_not_text_converted():
+    """`git check-attr text` 不得为 set / auto：否则 Windows 检出会改换行，对不上记录。"""
+    import subprocess
+
+    root = Path(__file__).resolve().parent.parent
+    rels = _recorded_byte_resources()
+    assert rels, "没找到引导舞台的随包资源——改了路径就同步改 _recorded_byte_resources"
+    assert any("/blobs/" in r and r.endswith(".svg") for r in rels)
+    proc = subprocess.run(
+        ["git", "check-attr", "text", "-z", "--stdin"],
+        input=("\0".join(rels) + "\0").encode("utf-8"),
+        capture_output=True,
+        cwd=root,
+        check=True,
+    )
+    fields = proc.stdout.decode("utf-8").split("\0")
+    seen = {}
+    for i in range(0, len(fields) - 2, 3):
+        seen[fields[i]] = fields[i + 2]
+    bad = sorted(r for r in rels if seen.get(r) != "unset")
+    assert not bad, f"这些随包资源会被 autocrlf 转换（text 应为 unset）：{bad[:5]}"
+
+
+def test_onboarding_stage_snapshot_blobs_match_their_records():
+    """模板快照 blob 的实际字节与记录的 size_bytes / bytes_sha256 一致，且不含 CRLF 污染。"""
+    import hashlib
+    import json
+
+    root = Path(__file__).resolve().parent.parent
+    stage = root / "src" / "tavotto" / "resources" / "onboarding_stage"
+    checked = 0
+
+    def walk(node, blobs):
+        nonlocal checked
+        if isinstance(node, dict):
+            if {"bytes_sha256", "size_bytes", "kind"} <= node.keys():
+                blob = blobs / f"{node['bytes_sha256']}.{node['kind']}"
+                data = blob.read_bytes()
+                assert len(data) == node["size_bytes"], f"{blob} 大小与记录不符"
+                assert hashlib.sha256(data).hexdigest() == node["bytes_sha256"], (
+                    f"{blob} 散列与记录不符"
+                )
+                checked += 1
+            for v in node.values():
+                walk(v, blobs)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, blobs)
+
+    for snaps in sorted(stage.glob("*/tavottofile/figure_snapshots")):
+        for rec in sorted(snaps.glob("*/*.json")):
+            walk(json.loads(rec.read_text(encoding="utf-8")), snaps / "blobs")
+    assert checked >= 30, f"只核到 {checked} 条快照记录——记录结构变了就同步改这条用例"
+
+    for reg_path in sorted(stage.glob("*/tavotto_registry.json")):
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+        for rel, entry in reg["scripts"].items():
+            digest = hashlib.sha256((reg_path.parent / rel).read_bytes()).hexdigest()
+            assert digest == entry["sha256"], f"{reg_path.parent.name}/{rel} 散列与登记不符"

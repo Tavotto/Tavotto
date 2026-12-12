@@ -4,14 +4,14 @@ import { buildExportRequest, originalAvailability } from '@/lib/exportRequest'
 import { buildReviewRender } from '@/lib/reviewRender'
 import { useDocumentStore } from '@/store/documentStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
 
 const panel: PanelObject = {
   id: 'p1', type: 'panel', fileId: 'runtime:show.py#fig', fileKind: 'runtime', nativeW: 80, nativeH: 60,
   overrides: [], x: 10, y: 5, w: 80, h: 60,
 } as PanelObject
 
-async function seed(objects: PanelObject[]) {
+async function seed(objects: CanvasObject[]) {
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_rr')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 150, h: 100 }
@@ -44,6 +44,18 @@ describe('buildReviewRender：取自导出请求，不另拼', () => {
     expect(objs).toHaveLength(2)
     expect(objs[0]).toMatchObject({ object_id: 'p2', label: 'Fig 2' })
     expect(objs[1].object_id).toBeUndefined()
+    expect(objs[1].label).toBeUndefined()
+  })
+
+  it('排版：画布标注也带 object_id（引擎据此生成可点选的元素），不带 label', async () => {
+    const note = {
+      id: 'note1', type: 'text', x: 5, y: 5, w: 20, h: 6, text: 'hi', sizePt: 8, bold: false, color: '#000', align: 'left',
+      name: 'my note',
+    } as unknown as CanvasObject
+    await seed([panel, note])
+    const objs = buildReviewRender()!.canvas!.objects as { type: string; object_id?: string; label?: string }[]
+    expect(objs.map((o) => o.type)).toEqual(['panel', 'text'])
+    expect(objs[1]).toMatchObject({ object_id: 'note1' })
     expect(objs[1].label).toBeUndefined()
   })
 

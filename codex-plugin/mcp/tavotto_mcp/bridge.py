@@ -154,6 +154,8 @@ WRITE_OUTSIDE_ROOTS = "write_outside_roots"
 #: `_optional_engine()` 取；用到它们的路径先过能力协商（`_require_feature`），或在缺席时退回旧行为。
 #: `tests/test_mcp_compat.py` 钉住：可选集与必需集不相交、桥里取可选模块只有这一个入口。
 OPTIONAL_ENGINE_MODULES = (
+    "ai_data_gate",
+    "ai_data_service",
     "capabilities",
     "changeplan",
     "contactsend",
@@ -168,6 +170,9 @@ OPTIONAL_ENGINE_MODULES = (
     "journals",
     "launchscript",
     "layoutannotate",
+    "layoutarrange",
+    "layoutarrangeapply",
+    "layoutdigest",
     "mechanism",
     "nativeedit",
     "nativefallback",
@@ -1085,6 +1090,10 @@ def observe_mcp_client(protocol_version: str | None, capabilities, client_info) 
 
 def protocol_roots_needed() -> bool:
     return _ROOT_AUTHORITY.protocol_request_needed()
+
+
+def client_supports_elicitation() -> bool:
+    return _ROOT_AUTHORITY.client_elicitation()
 
 
 def user_binding_candidate(target) -> str | None:
@@ -6390,9 +6399,33 @@ def _review_clean_title(rs, title: object, *, required: bool) -> str:
     return text
 
 
+REVIEW_SIGNING_UNAVAILABLE = "review_signing_unavailable"
+
+
+def _review_signing_error(mode: str | None = None) -> BridgeError:
+    extra = {"mode": mode} if mode else {}
+    return BridgeError(
+        "这台机器上跑 Tavotto 引擎的 Python 缺少 PyNaCl（审阅签名要用），没有发出，也没有联网。"
+        "它是 Tavotto 的必备依赖：装在 pip 环境里会自带；这里多半是用 PYTHONPATH 指到源码、"
+        "又由一个没装依赖的 Python 启动了 MCP。请用户在启动 MCP 的那个 Python 里 pip install pynacl，或把 MCP 的启动命令直接改成装全依赖的 Python（当前解释器能 import 引擎时不会再交棒给 TAVOTTO_MCP_PYTHON），然后新开会话；重试不会变。",
+        code=REVIEW_SIGNING_UNAVAILABLE,
+        retryable=False,
+        failure="client_error",
+        **extra,
+    )
+
+
+def _review_signing_missing(rs) -> bool:
+    """旧引擎没有 `signing_available` 时当可用（保持原行为）。"""
+    check = getattr(rs, "signing_available", None)
+    return callable(check) and not check()
+
+
 def _review_failure(fail: str, *, mode: str) -> BridgeError:
     """ADR 0187 的失败码闭集 → 带稳定 code 的 BridgeError（`failure` / `retryable` 原样带上，nextstep 按 code 给下一步）。"""
     extra = {"failure": fail, "mode": mode}
+    if fail == "client_error" and _review_signing_missing(_optional_engine("reviewshare")):
+        return _review_signing_error(mode)  # 客户端错误里「缺 PyNaCl」是能说清、能修的一种
     if fail == "quota_new_exhausted":
         return BridgeError(
             "今天新建审阅链接的额度用完了；已有的链接仍可以更新，明天额度恢复。",
@@ -6498,6 +6531,8 @@ def share_review(
     带了才走 `reviewshare.start_share` / `start_update`（与桌面同一条流程、同一份收件箱），同步等到结束。"""
     global _REVIEW_PENDING
     rs, ri = require_review_engine()
+    if _review_signing_missing(rs):
+        raise _review_signing_error()
     if update not in REVIEW_UPDATE_MODES:
         raise BridgeError(
             f"update 只能是 {' / '.join(REVIEW_UPDATE_MODES)}。", code="bad_arguments"
@@ -7561,6 +7596,159 @@ def layout_scene(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
     return out
+
+
+def layout_story_available() -> bool:
+    """引擎里有多图排版助手的摘要与核对（旧引擎没有就不出这个工具）。"""
+    ld = _optional_engine("layoutdigest")
+    lr = _optional_engine("layoutarrange")
+    return (
+        layout_annotate_available()
+        and ld is not None
+        and lr is not None
+        and hasattr(ld, "with_measured")
+        and hasattr(lr, "check_canvas")
+    )
+
+
+def layout_story(target: str, layout: str, *, canvas_id: str | None = None) -> dict:
+    """多图排版的只读摘要（ADR 0235 §四）：画布上每张图的位置 / 大小与画法归纳，给 Agent 读完去想「先讲谁、谁和谁比」。
+
+    与桌面内置助手发给模型的是**同一份摘要**（同一个 `layoutdigest`）：只含短号、文件名、毫米框、图型、轴标题与范围、系列名、
+    有无图例与色条；不含数据值、脚本、刻度文字、标题、画布上的文字与用户起的名字。**不写盘、不读用户数据、免费**。"""
+    la = require_layout_annotate()
+    if not layout_story_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能读多图排版摘要；升级 Tavotto 后新开会话再试。",
+            code="layout_story_unavailable",
+        )
+    ld = _optional_engine("layoutdigest")
+    lr = _optional_engine("layoutarrange")
+    project, registry = _layout_project(target)
+    opened: list = []
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = lr.check_canvas(la._canvas(lay.doc, canvas_id))  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        raw = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
+        panels, refs, unmeasured = la.measure_panels(
+            raw, None, _layout_measure(project, registry, la, opened, {})
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except lr.ArrangeInputError as exc:
+        raise BridgeError(str(exc), code="bad_arguments") from exc
+    scope = [o["id"] for o in canvas["objects"]]
+    digest = ld.with_measured(ld.build(canvas, scope=scope), panels, unmeasured)
+    return {
+        "layout": layout,
+        "canvas_id": raw.get("id"),
+        "base_revision": lay.revision,
+        "digest": digest,
+        "panels_by_ref": refs,
+        "unmeasured": unmeasured,
+        "opened_sessions": opened,
+    }
+
+
+def layout_arrange_available() -> bool:
+    """引擎里有「按意图直接排」（ADR 0235 第 4 期）：旧引擎没有就不出这两个工具。"""
+    aa = _optional_engine("layoutarrangeapply")
+    return layout_story_available() and aa is not None and hasattr(aa, "commit")
+
+
+def require_layout_arrange():
+    if not layout_arrange_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能直接排多图版面；升级 Tavotto 后新开会话再试。",
+            code="layout_arrange_unavailable",
+        )
+    return require_layout_annotate(), _optional_engine("layoutarrangeapply")
+
+
+def _layout_render_for(project: str, registry, la, opened: list):
+    """`render_for(面板)`：这张子图带当前改动渲一次（一键排版的求解要反复渲）；渲不了（没脚本、冻结、打不开）= None，当固定盒子。"""
+
+    def render_for(panel: dict):
+        info, why = _panel_script(panel, registry)
+        if why is not None:
+            return None
+        fid = str(panel.get("fileId") or panel.get("id") or "")
+        try:
+            sid = open_figure(os.path.join(project, fid), stem=info["stem"], bind=False)[
+                "session_id"
+            ]
+            session = get_session(sid)
+        except BridgeError:
+            return None
+        if sid not in opened:
+            opened.append(sid)
+
+        def render(patches: list) -> dict:
+            return session.acquire().override(session.stem, patches, None)
+
+        return fid, render
+
+    return render_for
+
+
+def _arrange_scope(canvas: dict, scope: object, ld) -> tuple[dict, list[str] | None]:
+    """工具给的范围（短号列表，可空 = 画布上全部子图）→ 对象 id；短号不存在 = `bad_arguments`。回 `(refs, 范围 id | None)`。"""
+    refs = ld.refs_of(canvas)
+    if scope in (None, []):
+        return refs, None
+    if not isinstance(scope, list) or any(r not in refs for r in scope):
+        raise BridgeError(
+            "scope 里有画布上没有的短号（先 tavotto_layout_story 看 P1…）", code="bad_arguments"
+        )
+    return refs, [refs[r] for r in scope]
+
+
+def _arrange_run(fn, target, layout, intent, scope, *, canvas_id, base_revision, extra=None):
+    la, aa = require_layout_arrange()
+    ld = _optional_engine("layoutdigest")
+    project, registry = _layout_project(target)
+    opened: list = []
+    try:
+        lay = la.open_layout(project, layout)
+        canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 与 layout_scene 同一份「当前画布」
+        refs, ids = _arrange_scope(canvas, scope, ld)
+        by_id = aa.intent_by_id(intent, refs) if intent else None
+        out = fn(
+            project, layout, by_id,
+            render_for=_layout_render_for(project, registry, la, opened),
+            base_revision=base_revision, canvas_id=canvas_id, scope=ids, **(extra or {}),
+        )  # fmt: skip
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except aa.ArrangeApplyError as exc:
+        if exc.code == "not_licensed":
+            return {**aa.pro_required_result(), "opened_sessions": opened}
+        raise BridgeError(aa.failure_text(exc.code), code=f"arrange_{exc.code}") from exc
+    out["opened_sessions"] = opened
+    out["panels_by_ref"] = refs
+    return out
+
+
+def layout_arrange_plan(target, layout, intent, scope=None, *, canvas_id=None, base_revision=""):
+    """按意图出一份直接排的方案（只算不写，高级版 `quick-layout`）：回复述 `echo` 与 `echo_digest`；没有授权回 `pro_required`（不是错误）。"""
+    _la, aa = require_layout_arrange()
+    out = _arrange_run(
+        aa.propose, target, layout, intent, scope, canvas_id=canvas_id, base_revision=base_revision
+    )
+    out.pop("canvas", None)
+    out.pop("res", None)
+    return out
+
+
+def layout_arrange_commit(
+    target, layout, intent, scope=None, *, canvas_id=None, base_revision, echo_digest
+):
+    """写入：重算 + 对 `echo_digest` + 基线修订号都对得上才写；回 `undo_token`（`tavotto_layout_annotate_undo` 撤销）。"""
+    _la, aa = require_layout_arrange()
+    return _arrange_run(
+        aa.commit, target, layout, intent, scope, canvas_id=canvas_id, base_revision=base_revision,
+        extra={"echo_digest_seen": echo_digest},
+    )  # fmt: skip
 
 
 def _layout_profile(profile_id, journal, journal_id) -> dict | None:
@@ -8972,3 +9160,255 @@ def run_settings_undo(undo_token: object) -> dict:
         "script": script,
         "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }
+
+
+# ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------
+# 只翻译：编排的唯一出处是 `engine/ai_data_service.py`（数据页、内置改图助手同一份）。项目只来自授权（`check_scope`），
+# 结果里没有绝对路径；读不了 / 不合法的请求一律带引擎的稳定码。
+#: 给 Agent 的缩略图最多几张、合计多少字节（base64 前）：只带排在前面的，超出就省略并在结果里说明
+DATA_THUMBNAILS_MAX = 2
+DATA_THUMBNAILS_BYTES = 96 * 1024
+
+
+def data_figure_available() -> bool:
+    """三个 `tavotto_data_*` 工具出现在 tools/list 的条件：引擎有这份服务、且数据出图开关开着（与数据页同一个 `ai.data_figure.enabled`）。"""
+    gate, svc = _optional_engine("ai_data_gate"), _optional_engine("ai_data_service")
+    if gate is None or svc is None:
+        return False
+    try:
+        return bool(gate.enabled())
+    except Exception:  # noqa: BLE001 — 读不了开关 = 关
+        return False
+
+
+def _data_service():
+    if not data_figure_available():
+        raise BridgeError(
+            "这个 Tavotto 版本没有开启「从数据到图」（设置里的数据出图开关，或需要升级 Tavotto）。",
+            code="data_figure_unavailable",
+        )
+    return _optional_engine("ai_data_service")
+
+
+def _data_project(target: object, folder: object = None) -> tuple[str, str | None]:
+    """`project_path` → (图库项目根, 相对它的数据文件夹)。与 `tavotto_open_figure` / 刷新同一套：`check_scope` →
+    `handoff.resolve_target` 沿目录向上找已有图库 → 再 `check_scope`。`project_path` 指到图库里的子目录时，数据文件夹按它重新算，
+    新脚本登记进**那一个**已有的注册表，不在子目录里另建第二个。"""
+    if not isinstance(target, str) or not target:
+        raise BridgeError("project_path 必须是项目目录（数据所在的工作区）。", code="bad_arguments")
+    if folder is not None and not isinstance(folder, str):
+        raise BridgeError("folder 必须是项目相对路径字符串。", code="bad_arguments")
+    real = check_scope(target)
+    if not os.path.isdir(real):
+        raise BridgeError(f"不是一个目录: {real}", code="not_found")
+    try:
+        found = engine_handoff.resolve_target(real)
+    except engine_handoff.HandoffError as exc:
+        raise BridgeError(str(exc), code="handoff_failed") from exc
+    project = check_scope(found.project)
+    below = os.path.relpath(real, project).replace(os.sep, "/")
+    if below in (".", ""):
+        return project, folder
+    return project, f"{below}/{folder}" if folder else below
+
+
+#: 备选会话不在了的两个引擎码（`nextstep` 据此指回 `tavotto_data_propose`）
+DATA_SESSION_EXPIRED = "propose_session_expired"
+DATA_CANDIDATE_UNKNOWN = "propose_candidate_unknown"
+
+#: 给人看的那句话（码只进 structuredContent）：按码的前缀归类，不逐码写文案
+_DATA_ERROR_TEXT = (
+    ("prepare_", "整理数据的会话状态不对，重新出一次备选再试。"),
+    ("data_path_outside", "数据路径不在项目里。"),
+    ("data_not_found", "找不到这份数据（路径要相对项目，或先用 tavotto_data_inspect 看有哪些）。"),
+    ("data_", "这份数据读不了。"),
+    ("propose_", "出备选的参数不对或数据不适合这么画。"),
+    ("ai_request_superseded", "同一请求号已被更新的请求取代。"),
+    ("data_figure_recipe_invalid", "这个备选在落盘前没通过检查，什么都没写。"),
+)
+
+
+def _data_error(exc: Exception) -> BridgeError:
+    """引擎的稳定码原样带出（`DataSourceError` / `ProposeError` / `SessionError` / `PrepareError` / 服务自己的两类），码只进结构化字段。"""
+    code = str(getattr(exc, "code", "") or "data_figure_failed")
+    params = getattr(exc, "params", None)
+    extra = {"params": dict(params)} if isinstance(params, dict) and params else {}
+    if code in (DATA_SESSION_EXPIRED, DATA_CANDIDATE_UNKNOWN):
+        text = "这批备选已经过期或不在了：重新出一次备选再选。"
+    else:
+        text = next(
+            (t for prefix, t in _DATA_ERROR_TEXT if code.startswith(prefix)),
+            "从数据到图没有成功。",
+        )
+    return BridgeError(text, code=code, **extra)
+
+
+def _data_engine_errors(svc) -> tuple:
+    """服务会抛出的带码异常（唯一出处 `ai_data_service.errors()`）。"""
+    return svc.errors()
+
+
+def _data_request_id(svc, value: object) -> None:
+    """幂等键与数据页同一口径（`ai_data_progress.RID`：8–64 位字母数字 / `_` / `-`）。"""
+    if value is not None and not (
+        isinstance(value, str) and svc.ai_data_progress.RID.fullmatch(value)
+    ):
+        raise BridgeError("client_request_id 要 8–64 位字母、数字、_ 或 -。", code="bad_arguments")
+
+
+def data_inspect(target: object, folder: object = None) -> dict:
+    svc = _data_service()
+    project, folder = _data_project(target, folder)
+    try:
+        out = svc.inspect(Path(project), folder)
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    return {"ok": True, "project_id": project_id(project), **out}
+
+
+def data_propose(
+    target: object,
+    *,
+    folder: object = None,
+    table: object = None,
+    sheet: object = None,
+    hint: object = None,
+    answers: object = None,
+    client_request_id: object = None,
+    include_thumbnails: bool = True,
+) -> dict:
+    """出备选（`ai_data_service.propose` → `agent_view`）。不起「读懂数据」（`understand=False`）：那条路只在懒渲染里起、靠轮询取，
+    且读出的列角色要用户在数据页上确认；MCP 入口另行接线（ADR 0236 后续）。"""
+    svc = _data_service()
+    project, folder = _data_project(target, folder)
+    for name, value in (("table", table), ("sheet", sheet), ("hint", hint)):
+        if value is not None and not isinstance(value, str):
+            raise BridgeError(f"{name} 必须是字符串。", code="bad_arguments")
+    _data_request_id(svc, client_request_id)
+    if answers is not None and not isinstance(answers, dict):
+        raise BridgeError(
+            "answers 必须是对象（上一次 ask 里选项的 answer 原样合并）。", code="bad_arguments"
+        )
+    # `tavotto_data_inspect` 回的路径是**相对项目**的（`data/a.csv`）；Agent 照文档把它连同同一个 `folder` 传回来时，
+    # 引擎会把 `table` 当成相对 `folder` 的（`data/data/a.csv`）而找不到。真有那么一份嵌套文件时仍按相对 `folder` 读（Codex #2676 P2）
+    if isinstance(folder, str) and folder.strip("/") and isinstance(table, str):
+        prefix = folder.strip("/") + "/"
+        if table.startswith(prefix) and not os.path.exists(os.path.join(project, folder, table)):
+            folder = None
+    try:
+        out = svc.propose(
+            Path(project),
+            folder=folder,
+            table=table,
+            sheet=sheet,
+            hint=hint,
+            answers=answers,
+            understand=False,
+            client_request_id=client_request_id,
+        )
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    view = svc.agent_view(out)
+    view["project_id"] = project_id(project)
+    thumbs: list[dict] = []
+    if include_thumbnails and view.get("kind") == "candidates":
+        total = 0
+        for item in view.get("items", [])[:DATA_THUMBNAILS_MAX]:
+            try:
+                path = svc.ai_data_propose.ensure_thumbnail(
+                    str(Path(project).resolve()), view["session"], item["id"]
+                )
+                data = Path(path).read_bytes()
+            except Exception:  # noqa: BLE001 — 缩略图只是辅助，取不到就不带
+                continue
+            if total + len(data) > DATA_THUMBNAILS_BYTES:
+                view["thumbnails_elided"] = True
+                break
+            total += len(data)
+            thumbs.append({"id": item["id"], "png_base64": base64.b64encode(data).decode("ascii")})
+    return {"view": view, "thumbnails": thumbs}
+
+
+def _data_refresh_hook(project: str):
+    def refresh(_script: str) -> dict:
+        try:
+            port = engine_handoff.DEFAULT_PORT
+            http_status = engine_handoff.http_json_status
+            if _app_reachable(port, http_status):
+                _remote_refresh(port, project, http_status)
+            else:
+                _REFRESH_CTX.pop(project, None)  # 提交刚建 / 改了注册表：本地刷新按磁盘重读
+                _local_refresh(project)
+        except BridgeError as exc:
+            return {"status": "failed", "code": exc.code}
+        except Exception as exc:  # noqa: BLE001 — 刷新失败不许弄丢已落盘的结局
+            return {"status": "failed", "code": type(exc).__name__}
+        return {"status": "ok"}
+
+    return refresh
+
+
+class _DataRun:
+    """提交后那次渲染要的最小会话形状（`_spawn_worker` 只读这四个属性）：新脚本、无运行配置。"""
+
+    def __init__(self, project: str, script: str):
+        self.project, self.script, self.entry, self.run = project, script, "main", None
+
+
+def _data_render_hook(project: str, svc):
+    def render(script_rel: str):
+        def after(expected_sha256: str) -> dict:
+            stems = engine_registry.open_registry(project).stems_of(script_rel)
+            worker = _spawn_worker(_DataRun(project, script_rel), one_shot=True)  # type: ignore[arg-type]
+            try:
+                return svc.build_manifests(worker, list(stems), expected_sha256)
+            finally:
+                engine_pool.discard(worker)
+
+        return after
+
+    return render
+
+
+def data_commit(
+    target: object, session: object, item: object, client_request_id: object = None
+) -> dict:
+    """新建脚本（`ai_data_service.commit`）：只新建 `<数据文件夹>/tavotto_figures/<stem>.py` 与公共模块，不改用户任何文件。"""
+    svc = _data_service()
+    project, _ = _data_project(target)
+    if not isinstance(session, str) or not isinstance(item, str):
+        raise BridgeError(
+            "session / id 取自上一次 tavotto_data_propose 的结果。", code="bad_arguments"
+        )
+    _data_request_id(svc, client_request_id)
+    hooks = svc.CommitHooks(
+        refresh=_data_refresh_hook(project), render=_data_render_hook(project, svc)
+    )
+    try:
+        out = svc.commit(
+            Path(project),
+            session,
+            item,
+            client_request_id,
+            project_id=project_id(project),
+            hooks=hooks,
+        )
+    except _data_engine_errors(svc) as exc:
+        raise _data_error(exc) from exc
+    task = out.get("task") or {}
+    result = {
+        "ok": bool(out.get("script")),
+        "project_id": project_id(project),
+        "script": out.get("script"),
+        "stem": out.get("stem"),
+        "module": out.get("module"),
+        "data_check": out.get("data_check"),
+        "reason_code": out.get("reason_code"),
+        "deduped": bool(task.get("deduped")),
+        "final": task.get("final"),
+        "unplotted": (out.get("unplotted") or {}).get("count", 0),
+    }
+    for key in ("fits", "reduced", "prepared", "cells"):
+        if key in out:
+            result[key] = out[key]
+    return result

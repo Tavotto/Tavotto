@@ -88,8 +88,12 @@ export interface PlanRequest {
   previousTurn?: PreviousTurn
   /** `todos`：回答下方的按钮「把这些建议写成待办」——不带用户的话，用 `previousTurn`（那段回答）让模型整理成待办（ADR 0214） */
   intent?: 'todos'
+  /** 画布级请求（ADR 0235）扇出来的卡：用户在整张画布上说的原话（一批卡顶上的气泡用它；`instruction` 是发给这张图的那条） */
+  canvasInstruction?: string
   /** 卡上 / 气泡里显示的原话（发给后端的 `instruction` 可能带了「图内已改好的部分」交接说明；缺省 = `instruction`） */
   display?: string
+  /** 用户在「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」的那一对（后端回的 `file` / `script` 摘要）；只随重新生成发一次 */
+  acceptSourceDiffers?: { file: string; script: string }
 }
 
 /** 高级版：在某一版「修改后」的图上写的一条批注（只存本机，不上传审阅服务）；`label` 是元素名 / 「框选」/ 「整体」的显示名 */
@@ -272,7 +276,7 @@ export interface PlanEntry {
   scriptBusy?: boolean
   /** 一次动作没成时卡片上的一句灰字（下一次动作会清掉） */
   /** `agent_settled`：Agent 卡落定时插件那边已先应用、窗口里刚写的又没能自动撤回（之后又改过 / 换了画布）——卡留着如实说 */
-  notice?: 'apply_failed' | 'undo_failed' | 'restore_failed' | 'revise_stale' | 'agent_settled'
+  notice?: 'apply_failed' | 'undo_failed' | 'restore_failed' | 'revise_stale' | 'agent_settled' | 'canvas_unavailable'
   /** 应用后由这张卡标成「已处理」的意见 id（撤销时只还原这几条） */
   resolvedIds?: string[]
   /** 标已处理 / 还原没成：审阅页签上一句灰字 + 重试（不自动再试，免得失败时反复打后端） */
@@ -336,6 +340,7 @@ export const isTodoPlan = (e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): boolea
 
 /** 这条待办现在是不是勾着（图内待办 = 它那一组没被取消勾选；脚本待办看 `todoOff`） */
 export function todoChecked(e: Pick<PlanEntry, 'unchecked' | 'todoOff'>, t: ChangePlanTodo): boolean {
+  if (t.kind === 'layout') return false // 版面建议只是提示，不参与勾选与执行（ADR 0235）
   return t.kind === 'figure' ? !(t.group_key && e.unchecked[t.group_key]) : !e.todoOff?.[t.key]
 }
 
@@ -452,6 +457,11 @@ interface ChangePlanState {
     req: { instruction: string; target?: string; previousTurn?: PreviousTurn },
     fallback: ScriptFallback,
   ) => Promise<string | null | Fallthrough>
+  /**
+   * 画布级请求（ADR 0235）扇出的一张图：同样是助手来源的单图方案请求，但**只发这一份**——不落回「脚本方案」那条路
+   * （一次最多几张图，不能同时起一串改脚本的 Agent）；这条路不适用时留一张失败卡（`fallback` 给「改脚本」的后路，用户逐张点）。→ 卡的键 / 没发出去 null
+   */
+  requestFromCanvas: (panelId: string, req: PlanRequest, fallback?: ScriptFallback) => Promise<string | null>
   /** 发现的 Agent 建议卡入列（同一份方案只入一次；用户收起过的不再入）。→ 是否入了 */
   addAgentEntry: (e: PlanEntry) => boolean
   /** 把这条助手指令交给现有的改脚本路径（`aiStore.start`）：「改脚本做剩下的」/ 全部都要改脚本时自动续走 / 失败后的「改脚本做」 */
@@ -459,7 +469,8 @@ interface ChangePlanState {
   runCanvasAnnotate: (key: string) => boolean
   runScript: (key: string, opts?: { legacyOnly?: boolean }) => Promise<boolean>
   /** 失败后「重试」/ 图改过后「重新生成」：用同一份请求再来一份，旧卡换成新卡 */
-  regenerate: (key: string) => Promise<string | null>
+  /** `acceptSourceDiffers`：按脚本当前输出继续（带上后端回的那一对摘要）；缺省 = 原请求再来一次 */
+  regenerate: (key: string, opts?: { acceptSourceDiffers?: { file: string; script: string } }) => Promise<string | null>
   /** 画布级方案（矢量编辑，`vectorPlanActions` 调）：条目已带方案与两张预览图的 blob 地址，直接是待确认 */
   addLayoutEntry: (e: PlanEntry) => void
   openDialog: (key: string, opts?: { view?: 'compare' | 'annotate' }) => void
@@ -564,6 +575,14 @@ export function reviewScriptIds(e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): s
 /** 这份方案一处图内修改都没有、没处理的全是「要改脚本」（助手来源据此把整条指令交给改脚本那条路） */
 function allNeedScript(plan: ChangePlan): boolean {
   return plan.groups.length === 0 && plan.unhandled.length > 0 && plan.unhandled.every((u) => u.reason === 'needs_script')
+}
+
+/**
+ * 这份方案一处图内修改都没有、没处理的全是「要在画布上加标注」（ADR 0208 修订 2026-12-07）：助手来源据此直接转矢量编辑方案，不再停在失败卡等用户点。
+ * 混有别的原因（要改脚本 / 看不懂…）照旧出卡，由用户自己点。
+ */
+export function allNeedCanvas(plan: ChangePlan): boolean {
+  return plan.groups.length === 0 && plan.unhandled.length > 0 && plan.unhandled.every((u) => u.reason === 'needs_canvas_annotation')
 }
 
 /**
@@ -780,19 +799,35 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       // 助手来源：整条指令都要改脚本（没有一处图内修改、没有别的原因）= 不算失败，接着走现有的改脚本路径
       // 助手来源：整条都不是改图的要求（聊天 / 提问）= 不出卡，悄悄交给普通助手对话（不走脚本方案、不加交接句）
       // 有建议待办的方案（哪怕只有脚本待办、组为空）不走这两条：它就是一张待办卡（ADR 0214）
-      if (!todoPlan && e.from === 'assistant' && view.code === 'change_plan_empty' && allOutOfScope(plan)) {
+      // 画布级请求扇出来的卡（`request.canvasInstruction`）不自动续走：一次最多几张图，不能同时起一串改脚本的 Agent；落成「交给改脚本」的灰字，由用户逐张点
+      const fanned = !!e.request.batch && !!e.request.canvasInstruction
+      if (!todoPlan && !fanned && e.from === 'assistant' && view.code === 'change_plan_empty' && allOutOfScope(plan)) {
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         patch(key, { plan })
         void get().runScript(key)
         return
       }
-      if (!todoPlan && e.from === 'assistant' && view.code === 'change_plan_empty' && allNeedScript(plan)) {
+      if (!todoPlan && !fanned && e.from === 'assistant' && view.code === 'change_plan_empty' && allNeedScript(plan)) {
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         patch(key, { plan })
         void get().runScript(key)
         return
+      }
+      // 助手来源：整条指令都是要在画布上加标注 = 不算失败，直接起矢量编辑方案（ADR 0208 修订 2026-12-07，推翻「点了才出」）；
+      // 起不来（画布变了 / 已有一份在生成）就落到下面的失败卡，卡上说一句并给重试
+      let canvasUnavailable = false
+      if (!todoPlan && e.from === 'assistant' && e.request.mode !== 'script' && view.code === 'change_plan_empty' && allNeedCanvas(plan)) {
+        if ((view as { replay_required?: boolean }).replay_required) replay(e)
+        patch(key, { plan })
+        if (get().runCanvasAnnotate(key)) {
+          // 原卡不再说话：用户的气泡与进行中的清单由接在后面的矢量卡画
+          patch(key, { status: 'handoff', failure: undefined })
+          return
+        }
+        canvasUnavailable = true
       }
       patch(key, {
+        ...(canvasUnavailable ? { notice: 'canvas_unavailable' as const } : {}),
         versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan) }],
         plan,
         unchecked: initialUnchecked(plan),
@@ -917,6 +952,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           : req.scriptFrom
             ? { source: 'review' as const, mode: 'script' as const, from_plan: req.scriptFrom.plan_id, comment_ids: req.scriptFrom.comment_ids }
             : { source: 'review' as const, ...(req.comments ? { comments: req.comments } : { share_id: req.share_id }) }),
+        ...(req.acceptSourceDiffers && !req.scriptFrom ? { accept_source_differs: req.acceptSourceDiffers } : {}),
         // 输入框选的那条连接与型号：结构化调用用同一条，不顺延到别的（审阅来源同理）
         ...currentRunSelection(),
         client_request_id: key,
@@ -1018,16 +1054,32 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       }
     },
 
+    requestFromCanvas: async (panelId, req, fallback) => {
+      if (panelBusy(panelId)) return null
+      pending.add(panelId)
+      try {
+        const out = await start(panelId, req, fallback, true)
+        return isFallthrough(out) ? null : out
+      } finally {
+        pending.delete(panelId)
+      }
+    },
+
     runCanvasAnnotate: (key) => {
       const e = get().entries[key]
+      if (!e || !wantsCanvasAnnotation(e)) return false
       const ds = useDocumentStore.getState()
-      // 只在发起时的那份文档 / 画布上做（矢量方案是对当前画布算的）
-      if (!e || !wantsCanvasAnnotation(e) || !canvasAnnotateRunner || ds.documentId !== e.documentId || ds.loadSeq !== e.loadSeq || ds.activeCanvasId !== e.canvasId) return false
+      // 只在发起时的那份文档 / 画布上做（矢量方案是对当前画布算的）；发不出去不再静默：卡上留一句话 + 重试（`notice`）
       const text = e.instruction ?? e.request.instruction ?? ''
-      if (!text.trim()) return false
-      const k = canvasAnnotateRunner(text, { followsKey: key })
-      if (!k) return false
-      patch(key, { canvasStarted: true })
+      const k =
+        canvasAnnotateRunner && ds.documentId === e.documentId && ds.loadSeq === e.loadSeq && ds.activeCanvasId === e.canvasId && text.trim()
+          ? canvasAnnotateRunner(text, { followsKey: key })
+          : null
+      if (!k) {
+        patch(key, { notice: 'canvas_unavailable' })
+        return false
+      }
+      patch(key, { canvasStarted: true, notice: undefined })
       return true
     },
 
@@ -1118,7 +1170,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       return true
     },
 
-    regenerate: async (key) => {
+    regenerate: async (key, opts) => {
       const e = get().entries[key]
       if (!e) return null
       if (isCanvasPlan(e)) {
@@ -1130,7 +1182,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       drop(key)
       for (const id of ids) void discardChangePlan(id).catch(() => undefined)
       // 助手来源：「重新生成」不再悄悄绕去旧路径——这条路不适用时留一张带「改脚本做」的失败卡
-      const out = await start(e.panelId, e.request, e.fallback, e.from === 'assistant')
+      const request = opts?.acceptSourceDiffers ? { ...e.request, acceptSourceDiffers: opts.acceptSourceDiffers } : e.request
+      const out = await start(e.panelId, request, e.fallback, e.from === 'assistant')
       return isFallthrough(out) ? null : out
     },
 

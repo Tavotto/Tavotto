@@ -1,0 +1,3 @@
+## A failed script now says what went wrong and what to do next
+
+When a script stops with an error, the card now names the script, says in one sentence what failed and on which line (for example, "Line 6 refers to a name that has not been defined"), and offers a clear next step. Without a connected AI, the main button copies a ready-made fix request that you can paste into the AI tool that wrote the script; with an AI connected, the main button hands the script to it. The error text, the code around the failing line and the full traceback now sit under "Technical details" instead of filling the card.

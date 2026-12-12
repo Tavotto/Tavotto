@@ -36,6 +36,7 @@ import {
 import { formatMessage, t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { keyOf } from '@/lib/keymap'
+import { userEditCount } from '@/lib/overrideCounts'
 import { canPasteFromMenu, copySelectedObjects, pasteObjects } from '@/lib/clipboard'
 import {
   ALIGN_BUTTONS,
@@ -293,7 +294,7 @@ function EditablePanelItems({
   runAsync: (fn: () => Promise<unknown>) => () => void
 }) {
   const rotated = panelRotation(panel) !== 0
-  const edits = panel.overrides.length
+  const edits = userEditCount(panel.overrides)
   const hasSiblings = useHasSyncSiblings(panel)
   return (
     <>

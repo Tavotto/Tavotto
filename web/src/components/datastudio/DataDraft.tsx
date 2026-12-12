@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
@@ -13,13 +14,15 @@ import { useDocumentStore } from '@/store/documentStore'
 import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
-import { CandidateStage, useDrawingLine } from './CandidateStage'
-import { groupBasisOf, yNotAdopted } from '@/lib/dataBasis'
+import { AiLine, CandidateStage, useDrawingLine } from './CandidateStage'
+import { groupBasisOf } from '@/lib/dataBasis'
+import { useStageNotes } from './useStageNotes'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
+import { prepareKey, usePrepareStore } from '@/store/dataPrepareStore'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
 function Line({ children, anchor, withFeedback }: { children: React.ReactNode; anchor?: string; withFeedback?: boolean }) {
@@ -114,8 +117,7 @@ export function DataDraft() {
   const nothingN = useDataFigureStore((s) => s.nothingN)
   const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
-  const askedY = useDataFigureStore((s) => s.answers.y)
-  const adoptedY = useDataFigureStore((s) => s.roles?.yAll ?? null)
+  const notes = useStageNotes()
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -124,6 +126,12 @@ export function DataDraft() {
   const problem = useDataFigureStore((s) => s.problem)
   const preparedInfo = useDataFigureStore((s) => s.preparedInfo)
   const groupLevels = useDataFigureStore((s) => s.groupLevels)
+  const understanding = useDataFigureStore((s) => s.understanding)
+  const aiOutcome = useDataFigureStore((s) => s.aiOutcome)
+  // AI 此刻在不在为这份数据出力：「读懂数据」在跑 = 正在分析；刚出结论 = 已调整 / 已核对（停留几秒）。合画不显示
+  // 整理脚本在跑（自动启动的或用户自己发的）= 正在写 / 跑分析脚本：优先于「正在分析」；规则先画出来的那张图在这期间不当结果
+  const scripting = usePrepareStore((s) => (selected && !group ? s.sessions[prepareKey(selected.path)]?.state === 'running' : false))
+  const ai = group ? null : scripting ? 'scripting' : understanding ? 'thinking' : aiOutcome
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立
@@ -202,8 +210,8 @@ export function DataDraft() {
       <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.result.mismatch')}</Line>
         <p className="text-sm text-ink-2">{t('dataFigureV2.problem.mismatchNext')}</p>
-        <p className="max-w-full truncate font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
-          {problem.script}
+        <p className="w-full min-w-0 font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
+          <MiddleEllipsis text={problem.script} kind="path" title={false} />
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <Button variant="primary" size="lg" data-studio-primary onClick={() => st().dismissProblem()}>
@@ -320,11 +328,17 @@ export function DataDraft() {
         {large && phase === 'loading' ? (
           <LargeReadLine lead />
         ) : (
-          <p data-draft-lead className="mb-1 h-5 text-base text-ink-2" role="status">
-            {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
-          </p>
+          drawingId || waitingThumbs || !settled || !ai ? (
+            <p data-draft-lead className="mb-1 h-5 text-base text-ink-2" role="status">
+              {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
+            </p>
+          ) : (
+            <div data-draft-lead className="mb-1">
+              <AiLine state={ai} />
+            </div>
+          )
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} ai={ai} {...notes} />
       </>
     )
   }

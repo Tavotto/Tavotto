@@ -22,8 +22,8 @@ export function CardPreview({ children, empty = false }: { children: ReactNode; 
   )
 }
 
-/** 元数据行里的一段：纯文字，或带 title（悬停看完整解释）的文字 */
-type MetaPart = string | { text: string; title?: string } | null | undefined
+/** 元数据行里的一段：纯文字，或带 title（悬停看完整解释）的文字；`path` = 这段是路径，放不下时中间省略 */
+type MetaPart = string | { text: string; title?: string; path?: boolean } | null | undefined
 
 /**
  * 卡片文字区：第一行名字（+ 一个 16px 的标记位），第二行元数据用「·」串起来、
@@ -68,7 +68,13 @@ export function CardMeta({
               className={cn('truncate', i === 0 ? 'shrink-0' : 'min-w-0')}
               title={typeof part === 'string' ? undefined : part.title}
             >
-              {typeof part === 'string' ? part : part.text}
+              {typeof part === 'string' ? (
+                part
+              ) : part.path ? (
+                <MiddleEllipsis text={part.text} kind="path" title={false} />
+              ) : (
+                part.text
+              )}
             </span>
           </Fragment>
         ))}

@@ -59,7 +59,7 @@ On Windows, an unsigned installer makes SmartScreen show a prompt on first run: 
 
 ### Use it from an AI coding assistant
 
-With the desktop app installed, open **Settings → Figure assistants → Connect AI editors** and press **Connect** on your editor's row; the first time, it asks which project folder the editor may work in.
+With the desktop app installed, open **Settings → Figure assistants → AI editors** and press **Connect** on your editor's row.
 
 | Assistant | With the desktop app | Without it |
 | --- | --- | --- |
@@ -139,7 +139,7 @@ A vector editor is the more powerful drawing tool. It does not know that the thi
 
 **Does Tavotto change my script?** No. Edits are stored as overrides in the layout and replayed onto a fresh run. "Write back to the original file" is an explicit action, and it can be locked off per project. The optional AI assistant is the other way your script can change, and only when you ask.
 
-**Is my data uploaded?** No. Rendering, layout and export run on your machine. Tavotto makes two requests on its own: a daily update check, and anonymous usage statistics that are off until you opt in. If you connect an AI, your request goes to that AI, through its command-line tool or straight to its API, and nowhere else. See [Privacy](#privacy).
+**Is my data uploaded?** No. Rendering, layout and export run on your machine. Tavotto does not upload your figures, scripts, projects or data unless you choose a feature that does, such as a review link or Tavotto Agent. If you connect an AI, your request goes to that AI, through its command-line tool or straight to its API, and nowhere else. See [Privacy](#privacy).
 
 **Does it work with figures written by Claude, Codex or ChatGPT?** Yes. Any matplotlib script works, including seaborn and pandas plots. For agents, keep the script and its output in one folder and save the output as vector PDF; the plugin teaches the agent this shape.
 
@@ -226,13 +226,22 @@ Send Codex this message, in full:
 
 ## Privacy
 
-Rendering, composition and export are local; Tavotto does not upload your figures, scripts, projects or data. It makes two requests on its own: a once-a-day check of GitHub Releases for a new version (or the project's China mirror, `dl.tavotto.cn`, depending on your time zone; switch it off under **Settings → Check for updates**), and anonymous usage statistics that stay **off until you say yes** and can never contain figures, scripts, paths or text. Diagnostics bundles are saved locally, redacted, and sent only if you confirm. Details: [docs/privacy.md](docs/privacy.md) and the [event contract](docs/analytics/telemetry-events.md). Where Tavotto keeps its files: [docs/guide/files-and-data.md](docs/guide/files-and-data.md).
+Rendering, composition and export are local; Tavotto does not upload your figures, scripts, projects or data unless you choose a feature that does, such as a review link or Tavotto Agent.
+
+On its own, Tavotto:
+- checks for updates at startup and downloads new versions in the background (from GitHub Releases, or `dl.tavotto.cn` depending on your time zone);
+- syncs the journal standards catalog at most once a day;
+- refreshes your licence once a day while Pro is activated (stopping 30 days after it expires);
+- updates the Codex plugin when Codex is connected;
+- checks for new review comments while you have a review link.
+
+Anonymous usage statistics stay **off until you say yes** and never contain figures, scripts, paths or text. Diagnostics bundles are saved locally, redacted, and sent only if you confirm. Details: [docs/privacy.md](docs/privacy.md) and the [event contract](docs/analytics/telemetry-events.md). Where Tavotto keeps its files: [docs/guide/files-and-data.md](docs/guide/files-and-data.md).
 
 Windows installers are signed with the maintainer's Certum code signing certificate once signing is enabled for a release (each release's notes say whether it is); see the [code signing policy](docs/code-signing-policy.md). Report security issues through [private reporting](https://github.com/Tavotto/Tavotto/security/advisories/new), not a public issue.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change and which boundaries the codebase keeps. When reporting a bug, **Settings → Privacy, diagnostics and About → Download diagnostics bundle** collects what is usually needed, with keys and personal paths redacted.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change, which boundaries the codebase keeps, and how the Contributor License Agreement works. When you open your first PR, CI will prompt you to sign online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). When reporting a bug, **Settings → Help & diagnostics → Export diagnostics** collects what is usually needed, with keys and personal paths redacted.
 
 **Contributors: developing from source.** This is for changing Tavotto itself, never a fallback for a failed regular install (needs node and pnpm to build the interface):
 
@@ -243,6 +252,21 @@ python -m venv .venv && .venv/bin/pip install -e ".[worker,dev]"
 python scripts/build_frontend.py
 .venv/bin/tavotto
 ```
+
+## Built on Tavotto
+
+These projects build on Tavotto's open-source code. They are maintained by their own authors, not by the Tavotto project. To list yours, open a pull request.
+
+| Project | What it is |
+| --- | --- |
+| [omicverse/tavotto-omicos](https://github.com/omicverse/tavotto-omicos) | The Figure Studio runtime of OmicOS, a modified version of Tavotto |
+| [eveque-dev/fig-weave](https://github.com/eveque-dev/fig-weave) | Scientific figure editing for Python and R |
+| [hongzhongDaLv/r-tavotto-web](https://github.com/hongzhongDaLv/r-tavotto-web) | A ggplot2 editor that runs R in the browser through WebR |
+| [pawafa666-eng/plot-workbench](https://github.com/pawafa666-eng/plot-workbench) | A local Windows workbench for research plots, with templates and Excel/CSV import |
+| [ljpyztd-cyber/BatFig-Public](https://github.com/ljpyztd-cyber/BatFig-Public) | A local Matplotlib figure editor for battery and materials research |
+| [w1-23/WORKBENCH](https://github.com/w1-23/WORKBENCH) | A standalone figure workbench that reuses Tavotto's editing modules |
+
+Thanks also to everyone who has contributed code, especially [kingside33](https://github.com/kingside33) for the computational SVG charts, and to everyone who has reported an issue.
 
 ## Support the project
 
@@ -269,7 +293,7 @@ Using Tavotto, modifying it and running it inside your lab are all unrestricted,
 
 Contributions are accepted under the Tavotto Contributor License Agreement, which lets you **keep the copyright in your contribution** while allowing the project to distribute it under the community licence and, where applicable, under separate commercial terms. The Tavotto copyright holder(s) may offer separately licensed editions.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/legal/](docs/legal/).
+When you open your first pull request, CI will prompt you to sign the Individual CLA online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). The agreement takes effect once countersigned by the rights holder. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/legal/](docs/legal/) for details, including corporate contributions.
 
 ### Trademark
 

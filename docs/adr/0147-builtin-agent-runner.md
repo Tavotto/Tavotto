@@ -89,7 +89,7 @@ AI 修复（ADR 0149）的内置循环同样改为取连接视图里第一个可
 
 * 用户有了不依赖 CLI 的改图路径；代价是我们自己维护三种协议的字段细节，需要用真实服务做兼容性回归（单独、显式计费的命令，不进 CI）。
 * 模型生成 / 影响的文件改动仍不当作可信：候选目录 + 指纹 + 提交前检查（0138 §四）一个不少。
-* 规则全文：`docs/rules/backend/ai-agent-bridge.md`「内置执行器」与「连接」两节；看护 `tests/test_agent_runner.py`、`tests/test_ai_connections.py`。
+* 规则全文：`docs/rules/backend/ai-builtin-agent-runner.md`「内置执行器」与 `docs/rules/backend/ai-connections.md`「连接」两节；看护 `tests/test_agent_runner.py`、`tests/test_ai_connections.py`。
 
 ### 八、按厂商合并接入方式（2026-10-25 用户裁决）
 

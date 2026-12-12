@@ -128,11 +128,11 @@ afterEach(async () => {
 describe('卡片上的状态', () => {
   it('五种不可编辑各有自己的角标文字，不再长得一模一样', async () => {
     const cases: [string, ReadinessStatus, string][] = [
-      ['Auto.pdf', 'auto_linkable', '待连接'],
+      ['Auto.pdf', 'auto_linkable', '待关联脚本'],
       ['Mystery.pdf', 'needs_probe', '需试运行'],
       ['Dup.pdf', 'conflict', '有冲突'],
       ['Gone.pdf', 'source_missing', '源脚本丢失'],
-      ['Photo.pdf', 'layout_only', '仅版面'],
+      ['Photo.pdf', 'layout_only', '仅可排版'],
     ]
     await mount(cases.map(([id, st]) => panel(id, { capability: cap(st) })))
     for (const [id, , label] of cases) {
@@ -157,8 +157,8 @@ describe('卡片上的状态', () => {
   it('capability 缺席 = 这一轮还不知道，**不补一个默认状态**', async () => {
     await mount([panel('New.pdf')])
     const card = cardOf('New.pdf')
-    expect(card.textContent).not.toContain('仅版面')
-    expect(card.getAttribute('aria-label')).not.toContain('仅版面')
+    expect(card.textContent).not.toContain('仅可排版')
+    expect(card.getAttribute('aria-label')).not.toContain('仅可排版')
   })
 })
 
@@ -200,7 +200,7 @@ describe('接入说明（2026-10-16：不再常驻页脚，选中不同卡布局
   it('原因在卡片的可达名与状态词的 title 里（读屏与悬停都读得到）', async () => {
     await mount([panel('Photo.pdf', { capability: cap('layout_only') })])
     const label = cardOf('Photo.pdf').getAttribute('aria-label')!
-    expect(label).toContain('仅版面')
+    expect(label).toContain('仅可排版')
     expect(label).toMatch(/摆放|裁剪|导出/)
   })
 

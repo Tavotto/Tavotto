@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, wr
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test, type RunningApp } from './fixtures'
-import { card, expectPageNotShifted, openDetails, pill, workPanelRect } from './prepCard'
+import { card, expectPageNotShifted, openDetails, openScanResultsFromPalette, pill, workPanelRect } from './prepCard'
 
 /**
  * 导入即扫描（T02）——只有真浏览器 + 真后端才能回答的几件：
@@ -83,7 +83,10 @@ test('只有脚本的项目：自动出现真实的检查结果，工作台可�
     await expect(page.locator('[data-card="Static_Fig.pdf"]')).toBeVisible({ timeout: 30_000 })
     const before = await workPanelRect(page)
 
-    // 卡片自动弹出，点名了真实发现的脚本；页面不下移（工作面板不动）；弹出时没建准备会话
+    // 欢迎状态已经列出这个脚本，卡片不自动弹出；从命令面板「显示项目检查结果」打开后点名了真实发现的脚本；页面不下移（工作面板不动）；
+    // 弹出（含欢迎状态可见的这段时间）没建准备会话
+    await openScanResultsFromPalette(page)
+    expect(sessions).toEqual([])
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
     expect(await workPanelRect(page)).toEqual(before)
     await expect(card(page).locator('[data-prep-line]')).toContainText('plot.py')

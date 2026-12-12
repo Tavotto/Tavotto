@@ -64,12 +64,14 @@ import { useAiStore } from '@/store/aiStore'
 import { useAssetStore } from '@/store/assetStore'
 import { clearVariantPngCache } from '@/hooks/useVariantPng'
 import { useRenderStore } from '@/store/renderStore'
+import { useRenderFailureCardStore } from '@/store/renderFailureCardStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useFigurePickerStore } from '@/store/figurePickerStore'
 import { resetExportState } from '@/store/exportStore'
 import { useExportRouteStore } from '@/store/exportRouteStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectScanStore } from '@/store/projectScanStore'
+import { useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -245,6 +247,8 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   ui.setEditingText(null)
   ui.setCropTarget(null)
   useRenderStore.getState().clear()
+  // 失败卡关掉的记录属于旧项目：换项目清空，A 关掉的失败不压住 B 的
+  useRenderFailureCardStore.getState().clear()
   useRuntimeAssetStore.getState().clear()
   // 时间线的预览属于旧项目的排版（ADR 0101）
   useTimelineStore.getState().clear()
@@ -283,6 +287,8 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   // （`recheckIdle`），旧条目还在的话就会对离开的项目发出 recheck 请求，响应再被丢掉——切项目应当零请求
   // （Codex 评 #914 补审 P2）
   useProjectPreparationStore.getState().clear()
+  // 「全部添加到画布」的后台生成队列同属旧项目：换代丢掉，在途响应不落进新项目
+  useBatchPrepareStore.getState().clear()
   // 项目环境 / 工作目录模式是项目级的（ADR 0018 / 0045）：清掉旧项目的，按新
   // 项目重取——否则开关与错误块的建议说的是上一个项目的模式
   useEnvStore.getState().resetProject()
@@ -320,7 +326,7 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   useUiStore.getState().setGuideCard('closed')
   // 通知轨上说旧项目的事的 toast 撤掉：错误 toast 不会自己消失，而它们的撤销事件（`render.done` 等）按 pj 过滤、
   // 新项目收不到。事件按项目过滤，此刻挂着的只可能是旧项目的
-  for (const prefix of ['render.failed:', 'project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:']) ui.clearStatusOwnedByPrefix(prefix)
+  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:']) ui.clearStatusOwnedByPrefix(prefix)
   // 导出作业的**前端状态**跟着丢：结果里的 `/exports/<name>` 是裸路径，
   // 渲染时由 `apiUrl()` 补上**当前**项目的 pj——不清的话，切完项目再打开
   // 导出面板会看到旧项目的结果，而那些链接指向的是新项目的导出目录（不是

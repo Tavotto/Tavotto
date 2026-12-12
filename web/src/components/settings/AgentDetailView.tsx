@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Pencil, Plus, RefreshCw, Trash2 } from '@/components/ui/icons'
 import { Details, Summary } from '@/components/ui/Details'
 import { DiagnosticDisclosure, DiagnosticItem, GroupNotice } from './SettingRow'
@@ -643,9 +644,7 @@ function Diagnostics({ agent }: { agent: AiAgentCaps }) {
       {d.broken_path && (
         <div className="min-w-0">
           <p className="text-xs text-ink-3">{ag('detail.brokenCandidate')}</p>
-          <p className="truncate font-mono text-xs text-ink-3" title={d.broken_path}>
-            {d.broken_path}
-          </p>
+          <MiddleEllipsis text={d.broken_path} kind="path" className="font-mono text-xs text-ink-3" />
         </div>
       )}
       {d.searched.length > 0 && (

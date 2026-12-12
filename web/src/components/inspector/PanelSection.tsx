@@ -46,7 +46,8 @@ import { folderLabel, useAssetStore } from '@/store/assetStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
-import { overrideCounts } from '@/lib/overrideCounts'
+import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
+import { overrideCounts, userEditCount } from '@/lib/overrideCounts'
 import { isVectorFileKind, type PanelObject, type PanelRotation } from '@/types/document'
 import {
   panelAspectLocked,
@@ -67,6 +68,7 @@ import { INSPECTOR_LABEL_W } from './layout'
 import { OriginalFileActions } from './OriginalFileActions'
 import { GeometryGrid, GeometrySpacer, MmField } from './MmField'
 import { shared } from './common'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案：inspector:panel.*，历史标签 inspector:history.* */
 const pn = (key: string, values?: Record<string, unknown>) =>
@@ -206,6 +208,10 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
   // 原始大小是尺寸的锚点：W/H 是当前值，缩放 % 一律相对它，不相对上一次
   const native = sharedPanel(objs, (o) => `${formatMm(o.nativeW)} × ${formatMm(o.nativeH)}`)
   const scale = sharedPanel(objs, (o) => Math.round((panelFullSize(o).w / o.nativeW) * 100))
+  // 单图编辑：页面、网格与参考线都已让开（workflows-and-original-spec.md），X / Y 是这张图在隐藏页面上的坐标，
+  // 对用户没有意义——只在选中的正是单图编辑中那张图时不显示；加入第二张图（回到排版）后原样恢复。只读模式判据，不改文档
+  const fastEditId = useWorkspaceStore(fastEditPanelOf)
+  const hidePosition = one !== null && fastEditId === one.id
 
   const setEach = (label: UiMessage, fn: (o: PanelObject) => void) =>
     updateObjects(ids, label, (o) => {
@@ -228,24 +234,30 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
   }
 
   return (
-    <Section title={pn('geometry')}>
+    <Section title={pn(hidePosition ? 'geometrySizeOnly' : 'geometry')}>
       {/* X / Y 与 W / H 各占一列、单位坐在框里，中间一格只放宽高比锁
           （第一行占位）——两行的数字和单位各排成一条竖线；列宽 minmax(0,1fr)，
           窄栏里一起收窄而不是溢出（Session 2） */}
       <GeometryGrid>
-        <MmField
-          label="X"
-          historyLabel={hist('setX')}
-          value={sharedPanel(objs, (o) => o.x)}
-          onChange={(v) => setAxis('x', v)}
-        />
-        <GeometrySpacer />
-        <MmField
-          label="Y"
-          historyLabel={hist('setY')}
-          value={sharedPanel(objs, (o) => o.y)}
-          onChange={(v) => setAxis('y', v)}
-        />
+        {!hidePosition && (
+          <>
+            <MmField
+              label="X"
+              historyLabel={hist('setX')}
+              dataProp="panel.x"
+              value={sharedPanel(objs, (o) => o.x)}
+              onChange={(v) => setAxis('x', v)}
+            />
+            <GeometrySpacer />
+            <MmField
+              label="Y"
+              historyLabel={hist('setY')}
+              dataProp="panel.y"
+              value={sharedPanel(objs, (o) => o.y)}
+              onChange={(v) => setAxis('y', v)}
+            />
+          </>
+        )}
         <MmField
           label="W"
           historyLabel={hist('setWidth')}
@@ -871,7 +883,7 @@ export function SourceSection({
   useTranslation('inspector')
   const open = useInspectorPrefs((s) => s.advancedOpen['panel'] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
-  const overrides = panel?.overrides.length ?? 0
+  const overrides = panel ? userEditCount(panel.overrides) : 0
   const runtime = panel?.fileKind === 'runtime'
   if (!panel?.script && !objs.length) return null
   // 收起时右边写当前值：脚本文件名（mono、ink-3；被截断时 title 给完整路径）——「属性 = 值」的一张表，
@@ -884,8 +896,8 @@ export function SourceSection({
       onToggle={() => setOpen('panel', !open)}
       value={
         script ? (
-          <span data-source-script title={script} className="font-mono text-xs">
-            {script.split(/[\\/]/).pop()}
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
           </span>
         ) : undefined
       }
@@ -925,9 +937,7 @@ function RuntimeSourceArea({ panel }: { panel: PanelObject }) {
     <div className="flex flex-col gap-1.5">
       <Notice>{translate('assets.runtimeNoFile', { ns: 'workspace' })}</Notice>
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-3" title={script}>
-          {script}
-        </span>
+        <MiddleEllipsis text={script} kind="path" className="flex-1 font-mono text-xs text-ink-3" />
         <Button
           variant="secondary"
           size="sm"

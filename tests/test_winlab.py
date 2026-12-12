@@ -1081,6 +1081,35 @@ def test_installer_check_is_ascii_and_mirrors_the_nightly_checks():
         )
 
 
+def test_installer_check_covers_editors_across_upgrade_and_uninstall():
+    """卸载器写的那个记号是「旧卸载器真的跑过」的证据：名字漂了，手动升级那一步就什么也证明不了。"""
+    from tavotto.engine import reinstall_marker
+
+    ps = (WINLAB / "installer-check.ps1").read_text(encoding="ascii")
+    assert f"Tavotto\\{reinstall_marker.MARKER_NAME}'" in ps
+    for step in ("hosts-connected", "hosts-kept:manual-upgrade", "hosts-removed:uninstall"):
+        assert step in ps
+
+
+def test_installer_check_upgrade_proves_one_install_and_the_state_key_survives():
+    """升级（--from）后：卸载项恰好一条；安装器状态键 HKCU\\Software\\Tavotto\\Tavotto 指向新安装目录。
+    1.0 起 bundle.publisher 从未设置（= identifier 第二段 tavotto）改为 Tavotto，状态键只差大小写（#2812）。"""
+    text = (WINLAB / "installer-check.ps1").read_text(encoding="utf-8")
+    upgrade = text[text.index("if ($From) {\n    Emit 'version-changed'") :]
+    for needle in (
+        "'uninstall-entry-single' ($entries.Count -eq 1)",
+        "HKCU:\\Software\\Tavotto\\Tavotto",
+        "'state-key-kept'",
+    ):
+        assert needle in upgrade, needle
+    conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    publisher = conf["bundle"].get("publisher", conf["identifier"].split(".")[1])
+    assert (
+        f"HKCU:\\Software\\{publisher}\\{conf['productName']}".lower()
+        == "hkcu:\\software\\tavotto\\tavotto"
+    )
+
+
 def test_deploy_ships_the_installer_check():
     import inspect
 
@@ -5146,3 +5175,519 @@ def test_hosted_smoke_a_failed_close_is_not_a_pass(monkeypatch, close_failure):
     by = {c["check"]: c["result"] for c in checks}
     assert by["message"] == "passed" and by["close_task"] == "failed"
     assert hs._overall(checks) == "failed"
+
+
+# --------------------------------------------------------------------------- e2e-exe（打包产物上的 Playwright）
+E2E_PKG = "tavotto-e2e-0123456789ab-r4242424.zip"
+
+
+def test_e2e_exe_projects_match_the_playwright_config_and_ci_matrix():
+    """mode 闭集 = playwright.config.ts 的 project 名 = ci.yml windows-exe-smoke 实际跑的 project；少一处就是跑不到或没人能选。"""
+    cfg = (ROOT / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    assert set(re.findall(r"^\s{6}name: '([a-z-]+)'", cfg, re.M)) == set(A.E2E_PROJECTS)
+    task = A.TASKS["e2e-exe"]
+    assert task.modes == A.E2E_PROJECTS and task.networks == ("direct",)
+    assert task.accepts_package and task.accepts_specs and task.accepts_repeat
+    assert not (task.accepts_tests or task.needs_model_conf)  # 假模型入口之外不给任何模型凭据
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for project in A.E2E_PROJECTS:
+        assert f"--project={project}" in ci, project
+
+
+def test_ci_uploads_the_artifact_the_stager_downloads():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    i = ci.index("name: windows-exe-dist-shard${{ matrix.shard }}")
+    assert W.E2E_ARTIFACT_NAME == "windows-exe-dist-shard1"
+    block = ci[ci.rindex("- name:", 0, i) : i + 200]
+    assert "matrix.shard == 1" in block and "path: dist/Tavotto" in block
+    assert "continue-on-error: true" in block  # 传不上去不能把这条腿判红
+
+
+def test_e2e_exe_argument_validation():
+    t = A.TASKS["e2e-exe"]
+    ok = A.validate_test_args(
+        t, ["story-onboarding.spec.ts"], None, "direct", E2E_PKG, None, "webkit", 5
+    )
+    assert ok is None
+    assert A.validate_test_args(t, [], "2/4", "direct", E2E_PKG, None, "chromium") is None
+    assert "requires --package" in A.validate_test_args(t, [], None, "direct", None, None, "webkit")
+    for bad in ("../a.spec.ts", "a/b.spec.ts", "--ui", "a.spec.ts;x", "x.py", "a b.spec.ts"):
+        assert A.validate_test_args(t, [bad], None, "direct", E2E_PKG), bad
+    for bad_pkg in ("Tavotto-1.0-Windows-Setup.exe", "tavotto-e2e-x.exe", "../tavotto-e2e-x.zip"):
+        assert A.validate_test_args(t, [], None, "direct", bad_pkg), bad_pkg
+    assert A.validate_test_args(t, [], None, "direct", E2E_PKG, None, "firefox")
+    assert A.validate_test_args(t, [], None, "direct", E2E_PKG, "old.zip")  # --from 不收
+    assert A.validate_test_args(t, [], "0/4", "direct", E2E_PKG)
+    for rep in (0, -1, A.E2E_MAX_REPEAT + 1):
+        assert A.validate_test_args(t, [], None, "direct", E2E_PKG, None, None, rep), rep
+    assert (
+        A.validate_test_args(t, [], None, "direct", E2E_PKG, None, None, A.E2E_MAX_REPEAT) is None
+    )
+    assert A.validate_test_args(t, [], None, "trojan", E2E_PKG)  # 构建 / 依赖 / 浏览器一律直连
+    many = [f"s{i}.spec.ts" for i in range(A.E2E_MAX_SPECS + 1)]
+    assert A.validate_test_args(t, many, None, "direct", E2E_PKG)
+
+
+def test_other_tasks_refuse_e2e_only_arguments():
+    assert "repeat-each" in A.validate_test_args(
+        A.TASKS["pytest"], ["tests/test_a.py"], None, "direct", repeat=3
+    )
+    assert A.validate_test_args(
+        A.TASKS["installer"], [], None, "direct", E2E_PKG
+    )  # 安装包不收 e2e 包
+    assert A.validate_test_args(A.TASKS["pytest-shard"], [], "1/4", "direct") is None
+
+
+def _pw_report():
+    def test(project, status, error=None, atts=()):
+        res = {"status": "passed" if status == "expected" else "failed", "duration": 12}
+        if error:
+            res["error"] = {"message": error}
+        res["attachments"] = [{"name": "trace", "path": p} for p in atts]
+        return {"projectName": project, "status": status, "results": [res]}
+
+    return {
+        "suites": [
+            {
+                "file": "story-onboarding.spec.ts",
+                "suites": [
+                    {
+                        "specs": [
+                            {
+                                "title": "a",
+                                "file": "story-onboarding.spec.ts",
+                                "tests": [test("webkit", "expected")],
+                            },
+                            {
+                                "title": "b",
+                                "file": "story-onboarding.spec.ts",
+                                "tests": [
+                                    test(
+                                        "webkit",
+                                        "unexpected",
+                                        "\x1b[31mExpected: 1\x1b[39m\nReceived: 2",
+                                        ["/x/test-results/b/trace.zip"],
+                                    ),
+                                    test("webkit", "flaky", "boom"),
+                                    test("webkit", "skipped"),
+                                ],
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def test_e2e_collect_counts_failures_and_strips_ansi():
+    got = A.e2e_collect(_pw_report())
+    assert got["counts"] == {"expected": 1, "unexpected": 1, "flaky": 1, "skipped": 1}
+    assert [f["status"] for f in got["failures"]] == ["unexpected", "flaky"]
+    first = got["failures"][0]
+    assert first["error"] == "Expected: 1\nReceived: 2" and first["project"] == "webkit"
+    assert first["attachments"] == ["/x/test-results/b/trace.zip"]
+
+
+@pytest.mark.parametrize(
+    ("counts", "rc", "timed_out", "has_report", "want"),
+    [
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, 0, False, True, "passed"),
+        ({"expected": 4, "unexpected": 1, "flaky": 0, "skipped": 0}, 1, False, True, "failed"),
+        ({"expected": 5, "unexpected": 0, "flaky": 1, "skipped": 0}, 0, False, True, "failed"),
+        ({"expected": 4, "unexpected": 0, "flaky": 0, "skipped": 1}, 0, False, True, "skipped"),
+        ({"expected": 0, "unexpected": 0, "flaky": 0, "skipped": 0}, 0, False, True, "error"),
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, 1, False, True, "error"),
+        ({"expected": 5, "unexpected": 0, "flaky": 0, "skipped": 0}, None, True, True, "error"),
+        ({"expected": 0, "unexpected": 0, "flaky": 0, "skipped": 0}, 1, False, False, "error"),
+    ],
+)
+def test_e2e_result_never_aggregates_non_passed_into_passed(
+    counts, rc, timed_out, has_report, want
+):
+    assert A.e2e_result(counts, rc, timed_out, has_report)[0] == want
+
+
+def test_e2e_package_names_resolve_through_package_path(tmp_path):
+    lab = A.Lab(tmp_path)
+    pk = tmp_path / "cache" / "packages"
+    pk.mkdir(parents=True)
+    (pk / E2E_PKG).write_bytes(b"PK-not-really")
+    import hashlib
+
+    (pk / f"{E2E_PKG}.sha256").write_text(hashlib.sha256(b"PK-not-really").hexdigest())
+    assert A.package_path(lab, E2E_PKG)[0] == pk / E2E_PKG
+    (pk / f"{E2E_PKG}.sha256").write_text("0" * 64)
+    assert "mismatch" in A.package_path(lab, E2E_PKG)[1]
+
+
+def test_stager_zip_roundtrips_through_the_agent_extractor(tmp_path):
+    src = tmp_path / "dist"
+    (src / "_internal" / "runtime").mkdir(parents=True)
+    (src / "Tavotto.exe").write_bytes(b"MZ")
+    (src / "_internal" / "runtime" / "python.exe").write_bytes(b"MZ")
+    z = W.build_e2e_package(src, "ab" * 20, "4242424", tmp_path)
+    assert A.E2E_PACKAGE_RE.fullmatch(z.name) and z.name.startswith("tavotto-e2e-abababababab-r")
+    lab = A.Lab(tmp_path / "lab")
+    (lab.cache).mkdir(parents=True)
+    shell, meta, err = A.e2e_extract_package(lab, z)
+    assert err is None and (shell / "Tavotto.exe").is_file()
+    assert (shell / "_internal" / "runtime" / "python.exe").is_file()
+    assert meta["commit"] == "ab" * 20 and meta["run_id"] == "4242424"
+    # 第二次不再解压（标记文件在）
+    shell2, _, _ = A.e2e_extract_package(lab, z)
+    assert shell2 == shell
+    with pytest.raises(SystemExit):
+        W.build_e2e_package(tmp_path / "empty", "ab" * 20, "1", tmp_path)
+
+
+def test_stage_e2e_package_refuses_an_untrusted_run_before_downloading(monkeypatch):
+    """包是这个提交编出的可执行文件、Lab 会照跑：送包前与 prepare 同一道可信度检查，不可信就拒、不下载不送。"""
+    calls = []
+
+    def fake_run(argv, **_k):
+        calls.append(argv)
+        if argv[:3] == ["gh", "run", "view"]:
+            out = json.dumps({"headSha": "cd" * 20, "conclusion": "success"})
+            return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    def refuse(_ref):
+        raise SystemExit("refused: 1 commit(s) not authored+committed by maintainer")
+
+    monkeypatch.setattr(W.subprocess, "run", fake_run)
+    monkeypatch.setattr(W, "resolve_trusted", refuse)
+    with pytest.raises(SystemExit, match="refused"):
+        W.admin_stage_e2e_package("4242424", None)
+    assert not any(a[:3] == ["gh", "run", "download"] for a in calls)
+    assert not any(a and a[0] in ("scp", "ssh") for a in calls)
+
+
+def test_e2e_extract_refuses_path_traversal(tmp_path):
+    import zipfile
+
+    z = tmp_path / "tavotto-e2e-evil-r1.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("../escape.txt", "x")
+    lab = A.Lab(tmp_path / "lab")
+    lab.cache.mkdir(parents=True)
+    shell, _, err = A.e2e_extract_package(lab, z)
+    assert shell is None and "unsafe" in err
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_e2e_failures_zip_only_takes_files_under_test_results(tmp_path):
+    import zipfile
+
+    tr = tmp_path / "test-results"
+    (tr / "b").mkdir(parents=True)
+    (tr / "b" / "trace.zip").write_bytes(b"t")
+    (tr / "b" / "shot.png").write_bytes(b"p")
+    (tr / "b" / "video.webm").write_bytes(b"v")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("no")
+    fails = [{"attachments": [str(tr / "b" / "trace.zip"), str(outside)]}]
+    info = A.e2e_failures_zip(tmp_path, tr, fails)
+    names = sorted(zipfile.ZipFile(tmp_path / A.E2E_FAILURES_ZIP_NAME).namelist())
+    assert names == ["01/shot.png", "01/trace.zip", "index.txt"] and info["files"] == 2
+    assert A.e2e_failures_zip(tmp_path, tr, [])["zip"] is None
+
+
+def test_shot_command_serves_the_failures_zip_only_by_its_fixed_name(tmp_path):
+    lab = A.Lab(tmp_path)
+    ev = lab.runs / RUN / "evidence"
+    ev.mkdir(parents=True)
+    (ev / A.E2E_FAILURES_ZIP_NAME).write_bytes(b"PK\x03\x04zip")
+    assert A.cmd_shot(lab, RUN, A.E2E_FAILURES_ZIP_NAME)["result"] == "passed"
+    (ev / "other.zip").write_bytes(b"PK\x03\x04")
+    assert A.cmd_shot(lab, RUN, "other.zip")["result"] == "error"
+    (ev / A.E2E_FAILURES_ZIP_NAME).write_bytes(b"not a zip")
+    assert A.cmd_shot(lab, RUN, A.E2E_FAILURES_ZIP_NAME)["result"] == "error"
+
+
+def test_e2e_exe_task_fails_closed_without_its_pieces(tmp_path):
+    lab = A.Lab(tmp_path)
+    body = A.run_e2e_exe_task(lab, tmp_path, {}, E2E_PKG, "chromium", [], None, 1)
+    assert body["result"] == "environment_unavailable" and "not staged" in body["summary"]
+    assert (
+        A.run_e2e_exe_task(lab, tmp_path, {}, E2E_PKG, "firefox", [], None, 1)["result"] == "error"
+    )
+
+
+# --------------------------------------------------------------------------- pro-license-smoke（真实 Pro 授权验收）
+def _load_pro_license_smoke():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "pro_license_smoke_script", WINLAB / "pro_license_smoke.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_pro_license_smoke_component_images_match_through_aliased_data_path(tmp_path):
+    """数据目录以别名（8.3 短路径的同类：符号链接）给出、进程映像是真实路径时仍要认出；同前缀的兄弟目录不算。"""
+    mod = _load_pro_license_smoke()
+    real = tmp_path / "real-data"
+    exe = real / "pro" / "1.0.0" / "tavotto-pro" / "tavotto-pro.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    sibling = tmp_path / "real-data2" / "tavotto-pro.exe"
+    sibling.parent.mkdir()
+    sibling.write_bytes(b"")
+    alias = tmp_path / "alias-data"
+    try:
+        alias.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink unavailable")
+    got = mod._images_under([str(exe), str(sibling), "", "  "], alias)
+    assert got == [str(exe)]
+
+
+def test_pro_license_smoke_scrubs_user_name_in_process_facts(monkeypatch):
+    mod = _load_pro_license_smoke()
+    monkeypatch.setattr(
+        mod, "_list_processes", lambda: None
+    )  # 与平台无关：Windows 上真实清单会带 processes
+    assert (
+        mod._scrub_user("C:\\Users\\Alice\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe")
+        == "C:\\Users\\<user>\\AppData\\Local\\Tavotto\\pro\\tavotto-pro.exe"
+    )
+    facts = mod._process_facts(Path("/tmp"))
+    assert "data_canon" in facts and "processes" not in facts  # 非 Windows 只记目录
+
+
+def test_pro_license_smoke_component_images_use_win32_listing_not_powershell(tmp_path, monkeypatch):
+    """进程清单走 `_list_processes`（不经 PowerShell / WMI）；中文 + 空格的数据目录能认出，其他进程名与路径为空的不算。"""
+    mod = _load_pro_license_smoke()
+    data = tmp_path / "授权 验收" / "data"
+    exe = data / "pro" / "1.0.0" / "tavotto-pro" / "tavotto-pro.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    rows = [
+        (1, "tavotto-pro.exe", str(exe)),
+        (2, "tavotto-pro.exe", ""),
+        (3, "tavotto-pro-helper.exe", str(exe)),
+    ]
+    monkeypatch.setattr(mod, "_list_processes", lambda: rows)
+    assert mod._component_images(data) == [str(exe)]
+    assert mod._process_facts(data)["processes"][1]["path_empty"] is True
+    monkeypatch.setattr(mod, "_list_processes", lambda: None)
+    assert mod._component_images(data) is None
+
+
+def test_pro_license_smoke_process_facts_records_query_error(tmp_path, monkeypatch):
+    mod = _load_pro_license_smoke()
+
+    def boom():
+        raise OSError("access denied " + "x" * 400)
+
+    monkeypatch.setattr(mod, "_list_processes", boom)
+    err = mod._process_facts(tmp_path)["query_error"]
+    assert err.startswith("OSError: access denied") and len(err) == 200
+
+
+def test_pro_license_smoke_args_are_a_closed_set():
+    t = A.TASKS["pro-license-smoke"]
+    assert t.modes == ("copy", "seed-refresh") and t.networks == ("direct",)
+    assert t.accepts_package and not t.accepts_tests and not t.needs_model_conf
+    ok = A.validate_test_args(
+        t, [], None, "direct", "Tavotto-1.0.0-Windows-Setup.exe", None, "copy"
+    )
+    assert ok is None
+    assert "requires --package" in A.validate_test_args(t, [], None, "direct", None, None, "copy")
+    assert "does not accept --from" in A.validate_test_args(
+        t, [], None, "direct", "a.exe", "b.exe", "copy"
+    )
+    assert "does not accept --mode" in A.validate_test_args(
+        t, [], None, "direct", "a.exe", None, "copy; calc"
+    )
+    assert "network" in A.validate_test_args(t, [], None, "trojan", "a.exe", None, "copy")
+    # 授权来源只能是写死的闭集标签，没有自由路径通道
+    assert {lab for lab, _ in A.pro_license_candidates(A.Lab(Path("/x")), {})} == {
+        "hosted-smoke-state"
+    }
+
+
+def _license_dir(base: Path, key: bool = True, token: bool = True) -> Path:
+    base.mkdir(parents=True, exist_ok=True)
+    if key:
+        (base / "device.key").write_bytes(b"k" * 32)
+    if token:
+        (base / "token.json").write_text("{}", encoding="utf-8")
+    (base / "plate.json").write_text("{}", encoding="utf-8")  # 不在白名单：不许被拷走
+    return base
+
+
+def test_stage_pro_license_copies_only_the_pair(tmp_path):
+    lab = A.Lab(tmp_path / "lab")
+    _license_dir(A.hosted_smoke_state(lab) / "license")
+    dest = tmp_path / "dest"
+    got = A.stage_pro_license(lab, dest, "copy", {})
+    assert got["ok"] and got["source"] == "hosted-smoke-state"
+    assert sorted(p.name for p in dest.iterdir()) == ["device.key", "token.json"]
+    # 报告里只有标签与布尔 / 不带路径与内容
+    assert "lab" not in json.dumps(got["candidates"]).lower().replace("hosted-smoke-state", "")
+
+
+def test_stage_pro_license_copy_needs_a_pair_but_seed_refresh_takes_the_seed(tmp_path):
+    lab = A.Lab(tmp_path / "lab")
+    _license_dir(A.hosted_smoke_state(lab) / "license", token=False)
+    assert not A.stage_pro_license(lab, tmp_path / "d1", "copy", {})["ok"]
+    assert not (tmp_path / "d1").exists()
+    got = A.stage_pro_license(lab, tmp_path / "d2", "seed-refresh", {})
+    assert got["ok"]
+    assert [p.name for p in (tmp_path / "d2").iterdir()] == ["device.key"]
+    # 种子字节数不对（不是 32）= 不算有
+    (A.hosted_smoke_state(lab) / "license" / "device.key").write_bytes(b"k" * 5)
+    assert not A.stage_pro_license(lab, tmp_path / "d3", "seed-refresh", {})["ok"]
+
+
+def test_stage_pro_license_finds_the_default_data_dir(tmp_path):
+    lab = A.Lab(tmp_path / "lab")
+    local = tmp_path / "local"
+    _license_dir(local / "Tavotto" / "license")
+    got = A.stage_pro_license(lab, tmp_path / "dest", "copy", {"LOCALAPPDATA": str(local)})
+    assert got["ok"] and got["source"] == "local-appdata"
+
+
+def test_pro_license_task_without_a_license_is_environment_unavailable(tmp_path):
+    import hashlib
+
+    lab = A.Lab(tmp_path / "lab")
+    pk = lab.cache / "packages"
+    pk.mkdir(parents=True)
+    (pk / "a.exe").write_bytes(b"MZ")
+    (pk / "a.exe.sha256").write_text(hashlib.sha256(b"MZ").hexdigest())
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    got = A.run_pro_license_task(lab, tmp_path / "run", {}, "a.exe", "copy")
+    assert got["result"] == "environment_unavailable"
+    assert "license_candidates" in got
+    assert A.run_pro_license_task(lab, tmp_path / "run", {}, "a.exe", "x")["result"] == "error"
+
+
+def test_pro_license_task_always_deletes_the_staged_copy(tmp_path, monkeypatch):
+    import hashlib
+
+    lab = A.Lab(tmp_path / "lab")
+    pk = lab.cache / "packages"
+    pk.mkdir(parents=True)
+    (pk / "a.exe").write_bytes(b"MZ")
+    (pk / "a.exe.sha256").write_text(hashlib.sha256(b"MZ").hexdigest())
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    _license_dir(A.hosted_smoke_state(lab) / "license")
+    run_dir = tmp_path / "run"
+    (run_dir / "evidence").mkdir(parents=True)
+    seen: dict = {}
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        src = Path(argv[argv.index("--license-src") + 1])
+        seen["src_existed"] = (src / "device.key").is_file() and (src / "token.json").is_file()
+        out = Path(argv[argv.index("--out") + 1])
+        out.write_text(
+            json.dumps({"result": "skipped", "checks": [{"check": "x", "result": "skipped"}]}),
+            encoding="utf-8",
+        )
+        return {"exit_code": 1, "timed_out": False, "duration_s": 0.1}
+
+    uninstalls: list = []
+    monkeypatch.setattr(A, "uninstall_all", lambda: uninstalls.append(1) or True)
+    monkeypatch.setattr(
+        A,
+        "install_package",
+        lambda setup: {
+            "ok": True,
+            "shell": str(tmp_path / "S" / "Tavotto Setup.exe"),
+            "version": "1.0.0",
+        },
+    )
+    monkeypatch.setattr(A, "_find_sidecar", lambda shell: tmp_path / "S" / "Tavotto.exe")
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    got = A.run_pro_license_task(lab, run_dir, {}, "a.exe", "copy")
+    assert seen["src_existed"]
+    assert not (run_dir / "work" / "license-src").exists()
+    # 驱动报 skipped（撤销没测）→ 整次不是 passed；执行器核对过副本已删
+    assert got["result"] == "skipped"
+    assert any(
+        c["check"] == "agent_cleaned" and c["result"] == "passed"
+        for c in got["pro_license_smoke"]["checks"]
+    )
+    assert len(uninstalls) == 2  # 装前一次、收尾一次
+
+
+def test_pro_license_driver_never_passes_with_a_skipped_check():
+    m = _load_pro_license_smoke()
+    checks: list = []
+    m._check(checks, "a", True)
+    assert m._overall(checks) == "passed"
+    m._check(checks, "quick_layout_undo", "skipped", reason="x")
+    assert m._overall(checks) == "skipped"
+    m._check(checks, "b", None)
+    assert m._overall(checks) == "environment_unavailable"
+    m._check(checks, "c", False)
+    assert m._overall(checks) == "failed"
+    assert m._overall([]) == "error"
+
+
+def test_pro_license_driver_touches_no_destructive_or_ai_endpoint():
+    """驱动只许调这几个端点：activate / release / checkout / usage 与任何内置 AI 都不在其中。"""
+    import re
+
+    src = (WINLAB / "pro_license_smoke.py").read_text(encoding="utf-8")
+    paths = set(re.findall(r'api\.call\(\s*"(?:GET|POST)",\s*"(/api/[a-z/_-]+)"', src))
+    assert paths == {
+        "/api/license/status",
+        "/api/license/refresh",
+        "/api/panels",
+        "/api/pro/quick-layout/plan",
+        "/api/review/quota",
+    }
+    assert "TAVOTTO_NO_HOSTED_AI" in src
+
+
+def test_pro_license_driver_tree_digest_sees_edits_and_ignores_hidden(tmp_path):
+    m = _load_pro_license_smoke()
+    (tmp_path / "a.py").write_text("1", encoding="utf-8")
+    before = m._tree_digest(tmp_path)
+    (tmp_path / ".tavotto").mkdir()
+    (tmp_path / ".tavotto" / "x").write_text("y", encoding="utf-8")
+    assert m._tree_digest(tmp_path) == before
+    (tmp_path / "a.py").write_text("2", encoding="utf-8")
+    assert m._tree_digest(tmp_path) != before
+
+
+def test_pro_license_driver_cleans_license_copies_even_when_the_sidecar_never_starts(tmp_path):
+    m = _load_pro_license_smoke()
+    src = _license_dir(tmp_path / "src")
+    ns = m.argparse.Namespace(
+        sidecar=tmp_path / "missing.exe",
+        license_src=src,
+        mode="copy",
+        repo=WINLAB.parents[1],
+        work=tmp_path / "work",
+        out=tmp_path / "out.json",
+    )
+    got = m.run(ns)
+    assert got["result"] == "failed"
+    assert any(c["check"] == "cleaned" and c["result"] == "passed" for c in got["checks"])
+    assert not src.exists() and not (tmp_path / "work" / "授权 验收").exists()
+
+
+def test_pro_license_smoke_check_calls_never_repeat_the_ok_parameter():
+    """`_check(checks, name, ok, **facts)`：事实名再叫 `ok` 会 TypeError，驱动在记下排版结果前就退出（#2686 Codex）。"""
+    import ast
+
+    tree = ast.parse((WINLAB / "pro_license_smoke.py").read_text(encoding="utf-8"))
+    calls = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_check"
+    ]
+    assert calls
+    for c in calls:
+        assert "ok" not in {k.arg for k in c.keywords}, ast.unparse(c)[:120]

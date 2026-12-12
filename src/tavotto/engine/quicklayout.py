@@ -18,12 +18,18 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import license as engine_license, prohost, quicklayoutfig, specfix
+from . import layoutintent, license as engine_license, profiles, prohost, quicklayoutfig, specfix
 
 LOG = logging.getLogger("tavotto.quicklayout")
 
 FEATURE = "quick-layout"
-MAX_ROUNDS = 3
+#: 一次尝试最多几轮。求解器把文字占的 mm 当常数，图一缩小，柱顶数字、长刻度标签就会多伸出去一点，要逐轮逼近；
+#: 普通的柱状图常要 5–6 轮（2026-12-11 用户实例：第 3 轮只差 0.1 mm 就整份作废）。一轮约 0.3 s，收敛就提前停
+MAX_ROUNDS = 10
+#: 连续这么多轮没有变好 = 不会收敛了，不再空跑
+STALL_ROUNDS = 3
+#: 轮数用完仍剩这么一点（mm）的留白 / 间距欠缺：肉眼看不出，照样算排好；文字超出图框（会被裁）与重叠不在此列
+RESIDUAL_MM = 0.3
 PT_MM = 25.4 / 72.0
 #: 验收阈值（ADR 0199 §六）
 ALIGN_TOL_MM = 0.1 * PT_MM
@@ -52,6 +58,15 @@ TARGETS = ("single", "double", "page")
 #: 画布：keep = 在用户定好的画布里排；fit = 页宽取期刊栏宽、页高跟着内容（ADR 0199 §一，维护者 2026-11-20）
 CANVAS_MODES = ("keep", "fit")
 MAX_COLUMNS = 6
+#: 「排稳了」的门槛（ADR 0199 2026-12-12 修订）：相邻两轮每张图的盒子（x / y / 宽 / 高）与图幅各边的变化都不超过它才算稳。
+#: 求解器把刻度 / 柱顶数字占的 mm 当常数，按数据坐标放的文字却随绘图区高度变，一轮只逼近一步；只看「合格」就停，
+#: 再点一次一键排版图还会再缩 1.5–3 mm。取 0.05 mm（与 `EDGE_TOL_MM` 同量级）：远小于 `RESIDUAL_MM`、
+#: 也小于 500 dpi 的一个像素，肉眼与导出都看不出，同时比真机每轮的 1.5–3 mm 漂移小两个量级。
+BOX_STABLE_MM = 0.05
+#: 页高上限（mm），多图一键排版、跟着内容、没指定列数时用：超过就加一列重排。规范里没有页高字段
+#: （`journals.json` 只有展示项 `info.max_height_mm`，56 家里 5 家写了，最小 210、其余 232.8–240，且不进 profile），
+#: 所以取一个保守的版心高度；一列排下四张宽图曾把页高拉到约 470 mm。
+MAX_PAGE_H_MM = 240.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 
@@ -60,9 +75,11 @@ class QuickLayoutError(Exception):
     """方案作废。`code` 给前端选一句话：`not_licensed` / `unavailable` / `too_few` / `invalid_plan` / `not_converged` / `render_failed`；
     图内排版另有 `pro_outdated`（组件太旧、不认图内排版的命令）与 `figure_obstacle`（图里有放不开的元素）。"""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", refs: tuple[str, ...] = ()) -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        #: 是哪几张图造成的（面板 key）：界面据此点名，不让用户猜
+        self.refs = refs
 
 
 Render = Callable[[list], dict]
@@ -286,6 +303,17 @@ def _groups(panels: list[Panel], idx: int) -> list[list[Panel]]:
     return out
 
 
+def _groups_by_bottom(panels: list[Panel]) -> list[list[Panel]]:
+    """按图框下沿（y + h）分组，容差与 `_groups` 相同。"""
+    out: list[list[Panel]] = []
+    for p in sorted(panels, key=lambda q: q.box[1] + q.box[3]):
+        if out and abs(out[-1][0].box[1] + out[-1][0].box[3] - p.box[1] - p.box[3]) < 0.05:
+            out[-1].append(p)
+        else:
+            out.append([p])
+    return out
+
+
 def check(
     panels: list[Panel],
     page_w: float,
@@ -312,15 +340,18 @@ def check(
         lefts = [_page_rect(p, _box_rect(p))[0] for p in col]
         if max(lefts) - min(lefts) > ALIGN_TOL_MM:
             bad.append({"metric": "align_left", "delta_mm": round(max(lefts) - min(lefts), 4)})
+    # 上沿按「图框上沿同高」分组、下沿按「图框下沿同高」分组（ADR 0235 2026-12-09 修订）：跨两行的主图上沿与第一行对齐、
+    # 下沿与最后一行对齐；普通网格同一行的图框等高，两种分组与原来按上沿分的组完全相同
     for row in _groups(aligned, 1):
-        bottoms = [_page_rect(p, _box_rect(p))[3] for p in row]
         tops = [_page_rect(p, _box_rect(p))[1] for p in row]
+        if max(tops) - min(tops) > ALIGN_TOL_MM:
+            bad.append({"metric": "align_top", "delta_mm": round(max(tops) - min(tops), 4)})
+    for row in _groups_by_bottom(aligned):
+        bottoms = [_page_rect(p, _box_rect(p))[3] for p in row]
         if max(bottoms) - min(bottoms) > ALIGN_TOL_MM:
             bad.append(
                 {"metric": "align_bottom", "delta_mm": round(max(bottoms) - min(bottoms), 4)}
             )
-        if max(tops) - min(tops) > ALIGN_TOL_MM:
-            bad.append({"metric": "align_top", "delta_mm": round(max(tops) - min(tops), 4)})
     ink_of = {id(p): r for p, r in inks}
     # 相邻两张图文字外沿之间至少空出「图间距」（同一行看左右，同一列看上下）
     for row in _groups(panels, 1):
@@ -341,15 +372,11 @@ def check(
     rects = [r for _p, r in inks] + [
         [lab["x"], lab["y"], lab["x"] + lw, lab["y"] + lh] for lab in labels
     ]
-    if (
-        min(r[0] for r in rects) < padding - EDGE_TOL_MM
-        or min(r[1] for r in rects) < padding - EDGE_TOL_MM
-    ):
-        bad.append({"metric": "page_edge"})
-    if max(r[2] for _p, r in inks) > page_w - padding + EDGE_TOL_MM:
-        bad.append({"metric": "page_edge"})
-    if page_h is not None and max(r[3] for _p, r in inks) > page_h - padding + EDGE_TOL_MM:
-        bad.append({"metric": "page_edge"})
+    over = [padding - min(r[0] for r in rects), padding - min(r[1] for r in rects)]
+    over.append(max(r[2] for _p, r in inks) - (page_w - padding))
+    if page_h is not None:
+        over.append(max(r[3] for _p, r in inks) - (page_h - padding))
+    bad += [{"metric": "page_edge", "delta_mm": round(-d, 4)} for d in over if d > EDGE_TOL_MM]
     for i, (pa, a) in enumerate(inks):
         for pb, b in inks[i + 1 :]:
             if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
@@ -360,6 +387,37 @@ def check(
             if r[0] < a[2] and a[0] < r[2] and r[1] < a[3] and a[1] < r[3]:
                 bad.append({"metric": "label_overlap", "refs": [lab["ref"], pk.key]})
     return bad
+
+
+def _badness(bad: list[dict]) -> float:
+    """这一轮离验收还差多少（mm 之和；重叠与比例不对按大数算）：只用来比哪一轮更好、判断有没有停滞。"""
+    total = 0.0
+    for b in bad:
+        if b["metric"] == "edge":
+            total += max(0.0, EDGE_MIN_MM - b["mm"])
+        elif "delta_mm" in b:
+            total += abs(b["delta_mm"])
+        else:
+            total += 100.0 if b["metric"] in ("overlap", "scale") else 5.0
+    return total
+
+
+def _negligible(bad: list[dict]) -> bool:
+    """剩下的只是肉眼看不出的留白 / 间距欠缺：没有文字出图框、没有重叠、轴线都对齐。"""
+    return all(
+        (b["metric"] == "edge" and b["mm"] >= 0)
+        or (b["metric"] in ("gap", "page_edge") and abs(b["delta_mm"]) <= RESIDUAL_MM)
+        for b in bad
+    )
+
+
+def _better(a: tuple, b: tuple) -> bool:
+    """一轮的排名 `(没过, 合格但还在漂, 差多少, 盒子变动)` 是否好过当前最好的：前两项按序比，之后先比差多少（1e-3 内算平），平了再比变动。"""
+    if a[:2] != b[:2]:
+        return a[:2] < b[:2]
+    if a[2] < b[2] - 1e-3:
+        return True
+    return abs(a[2] - b[2]) <= 1e-3 and a[3] < b[3] - 1e-3
 
 
 def _box_rect(p: Panel) -> list[float]:
@@ -374,14 +432,31 @@ def _box_rect(p: Panel) -> list[float]:
 # ---------------------------------------------------------------------------
 # 事务
 # ---------------------------------------------------------------------------
-def target_width(profile: dict, target: str, page: dict) -> float:
-    if target == "page":
-        return float(page["w"])
+def _rule_width(profile: dict, target: str) -> float | None:
+    """规范写了的这一档栏宽；只写了栏位（`page_columns`）或只有一档时，单栏取最窄、双栏取最宽。一档都没写 = None。"""
     widths = profile.get("widths_mm") if isinstance(profile, dict) else None
     w = widths.get(target) if isinstance(widths, dict) else None
-    if not _finite(w) or w <= 0:
+    if _finite(w) and w > 0:
+        return float(w)
+    cols = [
+        float(c["width_mm"])
+        for c in (profiles.derive_page_columns(profile) if isinstance(profile, dict) else [])
+        if _finite(c.get("width_mm")) and c["width_mm"] > 0
+    ]
+    if not cols:
+        return None
+    return min(cols) if target == "single" else max(cols)
+
+
+def target_width(profile: dict, target: str, page: dict) -> float:
+    """目标页宽（mm）。规范没规定栏宽（「通用可读性」、没写栏宽的期刊）时用内置默认规范的那一档——
+    与界面的页面预设同一个退路（`web/src/lib/pageColumns.ts`）；没写栏宽不是「排不了」。"""
+    if target == "page":
+        return float(page["w"])
+    got = _rule_width(profile, target) or _rule_width(profiles.load(), target)
+    if got is None:
         raise QuickLayoutError("invalid_plan", "no target width")
-    return float(w)
+    return got
 
 
 def _spec_fix(p: Panel, profile: dict) -> None:
@@ -450,7 +525,57 @@ def _grid_out(grid: dict | None, by_ref: dict[str, str]) -> dict | None:
         return None
     if len(col_r) != cols or len(row_r) != rows:
         return None
-    return {"rows": rows, "cols": cols, "cells": cells, "col_ratios": col_r, "row_ratios": row_r}
+    out = {"rows": rows, "cols": cols, "cells": cells, "col_ratios": col_r, "row_ratios": row_r}
+    # 主图跨格（pro_api 2，ADR 0235）：`{图: [占几行, 占几列]}`；形状不对整份网格不回（前端不画分隔线、也不留网格记忆）
+    if grid.get("spans"):
+        try:
+            spans = {by_ref[ref]: [int(rc[0]), int(rc[1])] for ref, rc in grid["spans"].items()}
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None
+        if any(a < 1 or b < 1 or a > rows or b > cols for a, b in spans.values()):
+            return None
+        out["spans"] = spans
+    return out
+
+
+def _intent_refs(intent: dict, by_key: dict[str, str]) -> dict | None:
+    """意图里的面板 key（画布对象 id）→ 组件短号；有不在这次排版里的 key（固定的图、不存在的）= 不合规（None）。"""
+    try:
+        order = [by_key[k] for k in intent.get("order") or []]
+        compare = [[by_key[k] for k in g] for g in intent.get("compare") or []]
+        emph = intent.get("emphasis")
+        emphasis = by_key[emph] if emph else None
+    except (KeyError, TypeError):
+        return None
+    out = {
+        "order": order,
+        "compare": compare,
+        "emphasis": emphasis,
+        "rationale": str(intent.get("rationale") or "按助手的意图"),
+    }
+    # 主图的大小与方位（ADR 0235 2026-12-09 修订）：原样带下去，由 `layoutintent.check` 核形状
+    for k in ("span", "placement"):
+        if intent.get(k) is not None:
+            out[k] = intent[k]
+    return out
+
+
+def _with_layout(info: dict, clean: dict, grid: dict | None, by_ref: dict[str, str]) -> dict:
+    """意图的处置 + 按求解结果说的版面事实（`layout`）；要的方位在结果里没落实 = `dropped` 记 `placement`。
+
+    `layout` 只在网格说得出时给；意图整份没排成（`applied: false`）时也给行列——界面说的是实际排成的样子。"""
+    # 意图整份没排成（退回按位置排）：只说行列，不点主图——没有按主图排，说「主图占 1 行 1 列」反倒像排成了
+    main = by_ref.get(clean["emphasis"]) if clean.get("emphasis") and info.get("applied") else None
+    want = clean.get("placement")
+    facts = layoutintent.describe(grid, main, want)
+    out = dict(info)
+    if facts is not None:
+        out["layout"] = facts
+    if want and info.get("applied") and info.get("tier") == 2:
+        got = (facts or {}).get("main") or {}
+        if got.get("side") != want:
+            out["dropped"] = [*out.get("dropped", []), "placement"]
+    return out
 
 
 def _each(
@@ -492,9 +617,21 @@ def plan(
     ratios: dict | None = None,
     solver: Callable[[dict], dict] | None = None,
     bind: Callable[[], AbstractContextManager] | None = None,
+    intent: dict | None = None,
+    pro_api: int | None = None,
+    pro_caps: frozenset[str] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
-    失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。"""
+    失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
+
+    `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
+    组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
+    `layoutintent.tier1`）。意图不合规（`layoutintent.check`）或组件排不下 = 退回按位置排，结果里 `intent: {applied, tier, reason?, dropped?}` 如实说。
+
+    主图的大小 `span` 与方位 `placement`（ADR 0235 2026-12-09 修订）：大小照用户的发；方位只在组件报了 `layout_placement`
+    （`pro_caps`，没给就问组件）时作为 `span.side` 发，否则不发、`dropped` 记 `placement`。排完后 `intent.layout` 是按**求解结果**
+    算的版面事实（`layoutintent.describe`），界面 / 插件据它说一句版面，不用模型事先写的话；要的方位没落实（结果里主图不贴那一边）
+    同样记进 `dropped`。"""
     if not licensed():
         raise QuickLayoutError("not_licensed")
     if len(panels) < 2:
@@ -512,6 +649,66 @@ def plan(
     spec_changed: set[str] = set()
     ask = solver or (lambda payload: prohost.call("quick_layout.plan", payload, feature=FEATURE))
     refs = {f"p{i + 1}": p for i, p in enumerate(panels)}
+    by_short = {ref: p.key for ref, p in refs.items()}
+    intent_info: dict | None = None
+    intent_fields: dict = {}
+    clean_intent: dict | None = None  # 核对过的意图（短号）：排完按它说版面
+    api = 1
+    if intent:
+        by_key = {p.key: ref for ref, p in refs.items()}
+        asked = _intent_refs(intent, by_key)
+        clean, why = (
+            layoutintent.check(asked, list(refs))
+            if asked is not None
+            else (None, "intent_bad_shape")
+        )
+        clean_intent = clean
+        if clean is None:
+            intent_info = {
+                "applied": False,
+                "tier": 0,
+                "reason": "bad_shape" if why is None else why,
+            }
+        else:
+            try:
+                api = (
+                    pro_api
+                    if pro_api is not None
+                    else (1 if solver is not None else prohost.pro_api(FEATURE))
+                )
+            except prohost.ProUnavailable as exc:
+                raise QuickLayoutError("unavailable", exc.code) from None
+            if api >= 2:
+                placement_ok = False
+                # 用户给了大小或方位都要问组件：大小要带 `explicit`（上限三分之二），方位要带 `side`；
+                # 只给大小时 `sidecar_fields` 不发 side，旧组件没这项能力时也不记 dropped（没丢什么）
+                if clean.get("placement") or clean.get("span"):
+                    try:
+                        got_caps = (
+                            pro_caps
+                            if pro_caps is not None
+                            else (frozenset() if solver is not None else prohost.caps(FEATURE))
+                        )
+                    except prohost.ProUnavailable as exc:
+                        raise QuickLayoutError("unavailable", exc.code) from None
+                    placement_ok = layoutintent.CAP_PLACEMENT in got_caps
+                intent_fields = layoutintent.sidecar_fields(
+                    clean, len(refs), placement_ok=placement_ok
+                )
+                intent_info = {"applied": True, "tier": 2}
+            else:
+                t1 = layoutintent.tier1(
+                    clean,
+                    list(refs),
+                    {ref: (float(p.box[2]), float(p.box[3])) for ref, p in refs.items()},
+                    tw,
+                )
+                for ref, box in t1["boxes"].items():
+                    refs[ref].box = list(box)
+                columns = t1["columns"]
+                intent_info = {"applied": True, "tier": 1}
+                if t1["dropped"]:
+                    intent_info["dropped"] = t1["dropped"]
     # 计时：每个阶段的渲染次数与耗时（只写本地日志）
     stats: dict[str, list[float]] = {}
     stats_lock = threading.Lock()
@@ -536,81 +733,231 @@ def plan(
         _render(p, p.patches)
 
     _each(panels, first_render, bind)
-    labels: list[dict] = []
-    bad: list[dict] = []
-    for rnd in range(1, MAX_ROUNDS + 1):
-        payload = {
-            "round": rnd,
-            "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
-            "target": {"width_mm": tw, "gap_mm": float(gap_mm), "padding_mm": padding},
-            "label": {"pt": float(label_pt)},
-            "arrange": {"columns": columns, "canvas": canvas, "ratios": _clean_ratios(ratios)},
-            "panels": [_panel_input(ref, p) for ref, p in refs.items()],
-            "fixed": [
-                {"ref": f"f{i + 1}", "box": [float(v) for v in f["box"]]}
-                for i, f in enumerate(fixed)
-            ],
-        }
-        t_s = time.perf_counter()
-        try:
-            result = ask(payload)
-        except prohost.ProUnavailable as exc:
-            raise QuickLayoutError("unavailable", exc.code) from None
-        stats.setdefault(f"sidecar{rnd}", []).append(time.perf_counter() - t_s)
-        if result.get("error") == "page_too_small":
-            raise QuickLayoutError("page_too_small")
-        grid = result.get("grid") if isinstance(result.get("grid"), dict) else None
-        out = _apply_ops(result.get("ops"), refs, page)
-        labels = out["labels"] or labels
-
-        def advance(p: Panel, rnd: int = rnd) -> set[str]:
-            changed: set[str] = set()
-            if rnd == 1 and fix_spec:
-                phase_of[id(p)] = "spec"
-                before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
-                _spec_fix(p, profile)
-                for x in p.patches:
-                    k = (x.get("gid"), x.get("prop"))
-                    if k not in before or before[k] != x.get("value"):
-                        changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
-            phase_of[id(p)] = f"round{rnd}"
-            _render(p, p.patches)
-            return changed
-
-        # 各张图有各自的 worker：按图并行（ADR 0199 §二「提速」）
-        for changed in _each(panels, advance, bind):
-            spec_changed |= changed
-        bad = check(
-            panels,
-            tw,
-            float(gap_mm),
-            padding,
-            labels,
-            label_pt,
-            page_h=float(page["h"]) if canvas == "keep" else None,
+    base_box = {p.key: list(p.box) for p in panels}
+    base_size = {
+        p.key: next(
+            (x for x in p.base if (x.get("gid"), x.get("prop")) == ("figure", "size_mm")), None
         )
-        if not bad:
-            break
+        for p in panels
+    }
+    spec_done: dict[str, list] = {}
+
+    def attempt(cols: int | None, do_spec: bool):
+        """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
+        nonlocal intent_info, spec_changed
+        labels: list[dict] = []
+        best = None
+        stalled = 0
+        prev_geo: dict[str, list[float]] | None = None
+        for rnd in range(1, MAX_ROUNDS + 1):
+            payload = {
+                "round": rnd,
+                "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
+                "target": {"width_mm": tw, "gap_mm": float(gap_mm), "padding_mm": padding},
+                "label": {"pt": float(label_pt)},
+                "arrange": {"columns": cols, "canvas": canvas, "ratios": _clean_ratios(ratios)},
+                "panels": [_panel_input(ref, p) for ref, p in refs.items()],
+                "fixed": [
+                    {"ref": f"f{i + 1}", "box": [float(v) for v in f["box"]]}
+                    for i, f in enumerate(fixed)
+                ],
+                **intent_fields,
+            }
+            t_s = time.perf_counter()
+            try:
+                result = ask(payload)
+            except prohost.ProUnavailable as exc:
+                raise QuickLayoutError("unavailable", exc.code) from None
+            stats.setdefault(f"sidecar{rnd}", []).append(time.perf_counter() - t_s)
+            if result.get("error") == "page_too_small":
+                raise QuickLayoutError("page_too_small")
+            grid = result.get("grid") if isinstance(result.get("grid"), dict) else None
+            if intent_info is not None and api >= 2:
+                said = result.get("intent")
+                if isinstance(said, dict) and said.get("applied") is True:
+                    intent_info = {"applied": True, "tier": 2}
+                else:  # 组件说没排成（或这个组件根本不认）：退回按位置排，原因照实带上
+                    reason = said.get("reason") if isinstance(said, dict) else "pro_outdated"
+                    intent_info = {
+                        "applied": False,
+                        "tier": 2,
+                        "reason": reason if isinstance(reason, str) else "bad_shape",
+                    }
+            out = _apply_ops(result.get("ops"), refs, page)
+            labels = out["labels"] or labels
+
+            def advance(p: Panel, rnd: int = rnd) -> set[str]:
+                changed: set[str] = set()
+                if rnd == 1 and do_spec:
+                    phase_of[id(p)] = "spec"
+                    before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
+                    _spec_fix(p, profile)
+                    for x in p.patches:
+                        k = (x.get("gid"), x.get("prop"))
+                        if k not in before or before[k] != x.get("value"):
+                            changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
+                if rnd == 1:
+                    spec_done[p.key] = list(p.patches)
+                phase_of[id(p)] = f"round{rnd}"
+                _render(p, p.patches)
+                return changed
+
+            # 各张图有各自的 worker：按图并行（ADR 0199 §二「提速」）
+            for changed in _each(panels, advance, bind):
+                spec_changed |= changed
+            bad = check(
+                panels,
+                tw,
+                float(gap_mm),
+                padding,
+                labels,
+                label_pt,
+                page_h=float(page["h"]) if canvas == "keep" else None,
+            )
+            # 盒子与图幅相比上一轮各边变了多少（第 1 轮没有上一轮 = 还没稳）
+            geo = {p.key: [*map(float, p.box), *map(float, p.size_mm)] for p in panels}
+            move = (
+                max(abs(a - b) for k, v in geo.items() for a, b in zip(v, prev_geo[k], strict=True))
+                if prev_geo is not None
+                else math.inf
+            )
+            prev_geo = geo
+            stable = move <= BOX_STABLE_MM
+            # 先看合不合格、再看稳不稳、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉；
+            # 合格但还在漂的一轮比不上合格且稳的（再点一次一键排版会再变）；都在漂时「漂得少」算有进展，不被当成停滞
+            failed = bool(bad) and not _negligible(bad)
+            rank = (failed, not failed and not stable, _badness(bad), move)
+            if best is None or _better(rank, best[0]):
+                best = (
+                    rank,
+                    bad,
+                    labels,
+                    grid,
+                    {p.key: (list(p.patches), list(p.box)) for p in panels},
+                )
+                stalled = 0
+            else:
+                stalled += 1
+            if (not bad and stable) or stalled >= STALL_ROUNDS:
+                break
+        # 最好的一轮不是最后一轮：热态要停在回给前端的那份列表上
+        assert best is not None
+        for p in panels:
+            patches, box = best[4][p.key]
+            p.box = list(box)
+            if p.patches != patches:
+                p.patches = list(patches)
+                _render(p, p.patches)
+        return best
+
+    def rewind(p: Panel) -> None:
+        """换列数重来：回到原来的摆放与图幅，保留已经按规范修好的样式（不再重修一遍）。"""
+        phase_of[id(p)] = "rewind"
+        p.box = list(base_box[p.key])
+        p.patches = [
+            x
+            for x in spec_done.get(p.key, p.base)
+            if (x.get("gid"), x.get("prop")) != ("figure", "size_mm")
+        ]
+        if base_size[p.key] is not None:
+            p.patches.append(base_size[p.key])
+        _render(p, p.patches)
+
+    first_error: QuickLayoutError | None = None
+    best = None
+    tried = columns
+    try:
+        best = attempt(columns, fix_spec)
+    except QuickLayoutError as exc:
+        if exc.code != "invalid_plan":
+            raise
+        first_error = exc  # 列太窄，轴被挤得没有地方
+    # 用户没指定列数、页高跟着内容：这个列数放不下就减一列再排，不把「放不下」直接丢给用户
+    may_reduce = columns is None and canvas == "fit" and not ratios and not intent
+    reduced: int | None = None
+    if may_reduce and (best is None or (best[1] and not _negligible(best[1]))):
+        tried = int((best[3] or {}).get("cols") or 0) if best else math.ceil(math.sqrt(len(panels)))
+        for cols in range(tried - 1, 0, -1):
+            _each(panels, rewind, bind)
+            try:
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels))
+            except QuickLayoutError as exc:
+                if exc.code != "invalid_plan":
+                    raise
+                continue
+            if not got[1] or _negligible(got[1]):
+                best, reduced = got, cols
+                break
+            if best is None:
+                best = got
+    if best is None:
+        raise first_error or QuickLayoutError("invalid_plan", "no plan")
+
+    def page_height() -> float:
+        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
+        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
+        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
+        return max(bottoms) + padding
+
+    # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
+    # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
+    cur_cols = int((best[3] or {}).get("cols") or 0)
+    if (
+        may_reduce
+        and reduced is None
+        and cur_cols
+        and (not best[1] or _negligible(best[1]))
+        and page_height() > MAX_PAGE_H_MM
+    ):
+        kept = best
+        for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
+            _each(panels, rewind, bind)
+            try:
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels))
+            except QuickLayoutError as exc:
+                if exc.code != "invalid_plan":
+                    raise
+                continue
+            if (not got[1] or _negligible(got[1])) and page_height() <= MAX_PAGE_H_MM:
+                best = got
+                break
+        else:
+            for p in panels:  # 一列都没有更好：热态回到原来那份
+                patches, box = kept[4][p.key]
+                p.box = list(box)
+                p.patches = list(patches)
+            _each(panels, lambda p: _render(p, p.patches), bind)
+    _rank, bad, labels, grid, _state = best
     LOG.info(
         "一键排版计时 总 %.2fs：%s",
         time.perf_counter() - t_all,
         "，".join(f"{k} {len(v)}次 {sum(v):.2f}s" for k, v in stats.items()),
     )
-    if bad:
+    if bad and not _negligible(bad):
         # 等比例轴的图本来就不计对齐（`check` 已排除），所以这里任何一条没过都是真没排好
-        raise QuickLayoutError("not_converged", ",".join(sorted({b["metric"] for b in bad})))
-    notes = [{"code": "equal_aspect", "ref": p.key} for p in panels if p.equal_aspect]
+        refs_bad: list[str] = []
+        for b in bad:
+            for k in [b.get("ref"), *(b.get("refs") or [])]:
+                k = by_short.get(k, k)
+                if k and k not in refs_bad:
+                    refs_bad.append(k)
+        raise QuickLayoutError(
+            "not_converged", ",".join(sorted({b["metric"] for b in bad})), tuple(refs_bad)
+        )
+    notes = [{"code": "columns_reduced", "ref": "", "count": reduced}] if reduced else []
+    notes += [{"code": "equal_aspect", "ref": p.key} for p in panels if p.equal_aspect]
     # 免费的「按期刊修正」自己判了不改（比如字号提上去图例会压住数据）：照实说，不绕过它的判断
     notes += [{"code": "spec_not_fixed", "ref": p.key} for p in panels if p.specfix_ok is False]
     by_ref = {ref: p.key for ref, p in refs.items()}
     # 一键排版的结果就是最终那张图：页宽 = 目标宽度；页高收紧到「最低的文字外沿 + 留白」（含原地不动的固定盒子）
-    bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
-    bottoms += [f["box"][1] + f["box"][3] for f in fixed]
     page_out = (
         {"w": round(float(page["w"]), 3), "h": round(float(page["h"]), 3)}
         if canvas == "keep"
-        else {"w": round(tw, 3), "h": round(max(bottoms) + padding, 3)}
+        else {"w": round(tw, 3), "h": round(page_height(), 3)}
     )
+    grid_out = _grid_out(grid, by_ref)
+    if intent_info is not None and clean_intent is not None:
+        intent_info = _with_layout(intent_info, clean_intent, grid_out, by_ref)
     return {
         "ok": True,
         "page": page_out,
@@ -620,9 +967,10 @@ def plan(
         ],
         "labels": [{"key": by_ref[lab["ref"]], "x": lab["x"], "y": lab["y"]} for lab in labels],
         "notes": notes,
-        "grid": _grid_out(grid, by_ref),
+        "grid": grid_out,
         # 按规范修了哪几类（`fix_spec` 关着时为空）
         "spec_changes": sorted(spec_changed),
+        **({"intent": intent_info} if intent_info is not None else {}),
     }
 
 

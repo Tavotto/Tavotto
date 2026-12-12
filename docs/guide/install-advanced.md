@@ -169,14 +169,14 @@ pip and matplotlib caches there too.
 The bundled runtime covers the common scientific stack. It is **not** a promise to
 cover whatever your scripts import. If a script needs something it does not have
 (rdkit, astropy, your lab's own library) Tavotto names the missing package and offers
-to switch to your environment under **Settings → Rendering environment**; it will not
+to switch to your environment under **Settings → Project → Python interpreter**; it will not
 install that package for you, into its runtime or into yours. With no working
 interpreter at all, layout, annotation and export still work — only editing inside a
 figure needs one.
 
-**Settings → Privacy, diagnostics and About** shows which interpreter is in use, where
-it came from (`bundled`, `configured`, `system`, …) and, for the bundled runtime, the
-exact pinned version of every package. The same information is in the diagnostics
+**Settings → Help & diagnostics** (expand *For developers*) shows which interpreter is in use and where
+it came from (`bundled`, `configured`, `system`, …); for the bundled runtime, the
+exact pinned version of every package is listed under **Settings → Python libraries → Built-in packages**. The same information is in the diagnostics
 bundle.
 
 **The first open of a figure runs your script.** Light figures take a second; heavy

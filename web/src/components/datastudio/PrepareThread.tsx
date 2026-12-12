@@ -15,6 +15,7 @@ import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } f
 import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { PrivacyNote } from './PrivacyNote'
+import { requestConnectAi } from '@/store/connectAiStore'
 import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 行内「重新开始」：与大文件读取行的「取消」同一副（无框，悬停才有底） */
@@ -23,7 +24,7 @@ const INLINE = 'h-6 shrink-0 rounded-full px-2.5 text-xs text-ink-3 outline-none
 const INPUT_MAX_ROWS = 5
 const STEP_ORDER: AiPrepareStepCode[] = ['reading', 'writing', 'running', 'checking']
 
-type Outcome = { kind: 'running' | 'ok' | 'asked' | 'cancelled' } | { kind: 'failed'; reason: string }
+type Outcome = { kind: 'running' | 'ok' | 'asked' | 'cancelled' } | { kind: 'failed'; reason: string; connection?: string }
 type StepItem = Extract<AiPrepareTranscriptItem, { kind: 'step' }>
 type AiItem = Extract<AiPrepareTranscriptItem, { kind: 'ai' }>
 interface Round {
@@ -40,13 +41,13 @@ function outcomeOf(end: Extract<AiPrepareTranscriptItem, { kind: 'end' }> | unde
     if (sess.state === 'running') return { kind: 'running' }
     if (sess.state === 'asking') return { kind: 'asked' }
     if (sess.state === 'cancelled') return { kind: 'cancelled' }
-    if (sess.state === 'failed') return sess.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: sess.reason }
+    if (sess.state === 'failed') return sess.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: sess.reason, connection: end?.connection }
     if (sess.question) return { kind: 'asked' }
     const lr = sess.lastRound
-    if (lr && !lr.ok) return lr.reason === 'asked' ? { kind: 'asked' } : lr.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: lr.reason }
+    if (lr && !lr.ok) return lr.reason === 'asked' ? { kind: 'asked' } : lr.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: lr.reason, connection: end?.connection }
     return { kind: 'ok' }
   }
-  if (end && !end.ok) return end.reason === 'asked' ? { kind: 'asked' } : end.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: end.reason }
+  if (end && !end.ok) return end.reason === 'asked' ? { kind: 'asked' } : end.reason === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', reason: end.reason, connection: end.connection }
   return { kind: 'ok' }
 }
 
@@ -101,7 +102,7 @@ function RoundMark({ kind }: { kind: 'asked' | 'cancelled' | 'failed' | 'running
  *    → 没做成的一行灰字；AI 提问时输入框自动聚焦、占位换成「回复 AI…」。
  *  - 输入框在记录底部：多行自增高（最多 5 行）+ 发送 / 停止；Enter 发送、Shift+Enter 换行（输入法组字中的 Enter 不算）。
  *  - 整理好：自动用整理好的表出备选（`dataFigureStore.applyPrepared`）；之后接着说 = 同一个会话的下一轮。
- *  - 没连 AI / 两道开关没开：整块不出现（判据见 `usesKeyConnection` 与探测）。
+ *  - 没连 AI / 两道开关没开：整块不出现（判据见 `hasPrepareConnection` 与探测）。
  * 对话文字只在内存里的 store；隐私说明（`PrivacyNote`）在输入框下面。
  */
 export function PrepareThread() {
@@ -159,13 +160,17 @@ export function PrepareThread() {
   }, [tail])
 
   const available = usePrepareAvailable()
+  // 子开关「让 AI 整理数据」开着（后端给的 `prepare`）：没有可用连接时输入框也显示，发送改为打开「连接 AI」
+  const switchOn = useDataFigureStore((s) => s.understandingChoice?.prepare === true)
   const running = sess?.state === 'running'
-  if (!selected || group || !(available || sess)) return null
+  if (!selected || group || !(available || sess || switchOn)) return null
   // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿
   // 顶 / 底渐隐用共享的 scrollFadeStyle（24px），不另写一份 mask
   const fadeStyle = scrollFadeStyle(fade, 'y', 24)
 
-  const reasonText = (r: string) => (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
+  // 登录失败且知道是哪一个连接：写明名字与怎么处理；其余（内置 AI、取不到名字）用通用那一句
+  const reasonText = (r: string, connection?: string) =>
+    r === 'auth' && connection ? t('dataFigureV2.prepare.authNamed', { name: connection }) : (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
   const budgetOut = refused?.code === 'prepare_budget_exhausted'
   const cancelling = sess?.phase === 'cancelling'
   const rounds = sess ? roundsOf(sess) : []
@@ -175,10 +180,15 @@ export function PrepareThread() {
   const choiceOptions = waiting && lastRound?.outcome.kind === 'asked' ? lastRound.ai.filter((m) => m.role === 'question').at(-1)?.options : undefined
   const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t(choiceOptions?.length ? 'dataFigureV2.prepare.placeholderChoose' : 'dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
   // 还没说过：空着也能发（= 默认要求）；其余状态空着不能发
-  const canSend = available && !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
+  const canSend = !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
 
   const send = async () => {
     if (!canSend) return
+    // 没有可用连接：什么都不外发，打开「连接 AI」；输入框里的字保留，连上后可直接再发
+    if (!available) {
+      requestConnectAi()
+      return
+    }
     const sentPath = path
     const sent = text
     const ok = await usePrepareStore.getState().submit(sentPath, sent)
@@ -222,7 +232,7 @@ export function PrepareThread() {
               : t('dataFigureV2.prepare.failedTitle')
     let line = ''
     if (r.outcome.kind === 'failed') {
-      const why = reasonText(r.outcome.reason)
+      const why = reasonText(r.outcome.reason, r.outcome.connection)
       // 前面有做成的一轮（或会话此刻还是「整理好」）= 手里还是上一张表
       const kept = okSoFar || (latest && sess?.state === 'ready')
       // 标题已经写了「没整理成」：这一行只说原因（原因不在闭集里就不说）；手里还是上一张表时加上这半句
@@ -305,7 +315,7 @@ export function PrepareThread() {
           rows={1}
           value={text}
           maxLength={2000}
-          disabled={running || !available || drawing || budgetOut}
+          disabled={running || drawing || budgetOut}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}
@@ -342,7 +352,7 @@ export function PrepareThread() {
           )}
         </p>
       )}
-      <div className="mt-1 pl-[18px]"><PrivacyNote kind="send" /></div>
+      <div className="mt-1 pl-[18px]"><PrivacyNote kind="send" auto={sess?.auto === true} /></div>
     </div>
   )
 }

@@ -782,7 +782,7 @@ PR1–PR6 的规则分散在上面各节（PR1 / PR2 在「联合依赖准备」
 
 ## 受管环境的源码构建（ADR 0221 修订 §九-1，第 9 期）
 
-`--only-binary=:all:` 是一键路径的底线（理由见 `pip_install_argv` docstring：sdist 会调本机编译器，失败原因在 Tavotto 控制面之外），**默认 argv 一个字节不变**。唯一的口子是修复会话的 `install_packages(allow_source_build=[包名])`（细则与守门在 `ai-agent-bridge.md`「源码包」条）：
+`--only-binary=:all:` 是一键路径的底线（理由见 `pip_install_argv` docstring：sdist 会调本机编译器，失败原因在 Tavotto 控制面之外），**默认 argv 一个字节不变**。唯一的口子是修复会话的 `install_packages(allow_source_build=[包名])`（细则与守门在 `ai-fixtools-change.md`「源码包」条）：
 
 - `pip_install_argv(source_build=…)` 只对点名的包追加 `--no-binary <名>`，**位置在 `--only-binary=:all:` 之后**（反序会被 pip 清空）；其余依赖、构建依赖仍只许 wheel。
 - 只在 Tavotto 受管环境里（`managedenv.is_managed_python`）；内置 runtime 永不是安装目标、用户显式选过的环境一个都不碰——这两条对源码构建同样成立，且更严（Conda / 用户 venv 也拒）。

@@ -75,7 +75,7 @@
 
 * AI 查问题的能力有了边界：能看什么、能试什么、查了什么都有据可查；以后加改动类工具只是往同一张表里登记新档。
 * 代价：脱敏是形状规则，认不出的私有格式会漏——所以拦的是**位置**（DENY）在先，脱敏是第二道。
-* 规则全文：`docs/rules/backend/ai-agent-bridge.md`「AI 修复工具箱」一节；看护 `tests/test_fixtools.py`。
+* 规则全文：`docs/rules/backend/ai-fixtools-look-and-try.md` 起的「AI 修复工具箱」各份（`ai-fixtools-*.md`）；看护 `tests/test_fixtools.py`。
 
 ### 修订：验证应用实际执行，而非临时副本（2026-10-25）
 
@@ -107,7 +107,7 @@
 会改东西的工具执行前先打快照（项目设置两个键 + 目标环境 `pip freeze` + 环境目录清单，`data_dir()/cache/fix_snapshots/<会话>/`），审计行多 `snapshot`；打不出快照就不改；`rollback` 设置精确恢复、包按差异卸 / 装回。
 **不新写任何执行路径**：装 / 卸包走 `deprepair._pip_install` / `_pip_uninstall` + 环境独占锁，切运行方式走 `execpolicy.set_mode`，换环境走 `projectenv.remember`；`change_python` 的执行器由 `FixContext` 注入（#1342 / D2b 接）。
 `switch_execution` 的 `safe` / `native` 落在既有的项目级 `execution_policy`（`safe_only` / `compatible`，即「允许 safe 被自己的守卫拦下时回退 native」）上；放宽用户明确选过的 `safe_only` 要先问。
-同批修 #1361 三条（试跑副本跳过特殊文件、环境列表如实报截断并可筛、经链接复制的项目外读取记入 `reads`）。规则全文见 `docs/rules/backend/ai-agent-bridge.md` 的「D2a」一节。
+同批修 #1361 三条（试跑副本跳过特殊文件、环境列表如实报截断并可筛、经链接复制的项目外读取记入 `reads`）。规则全文见 `docs/rules/backend/ai-fixtools-change.md` 的「D2a」一节。
 **`run_command` 不在 D2a，移到后续 PR（已由 #1374 的修订落地，见文末）**：它要在操作系统沙盒里跑任意命令，而沙盒逃逸面太大——Linux 桌面上 bwrap 只隔离挂载，`/run/user/<uid>/bus` 仍可连，命令能 `systemd-run --user` 让宿主的 user manager 改项目；macOS 同类（Apple Events 让 Finder 写、`launchctl` 等）。
 需要能抵御进程代理逃逸的沙盒后再做：Linux 隔离 `/run` 与 D-Bus 等、macOS 限制 mach-lookup / Apple Events，Windows 见 #1358。这台机器上要改东西只能用专用工具。
 
@@ -125,7 +125,7 @@
 `Read(...)` deny 规则从 `readscope` 硬拦表**现生成**（不手抄第二份），写类 / 联网工具全 deny，只允许 MCP 工具、`Read` / `Grep` / `Glob` 与一小张只读命令白名单，`--permission-mode dontAsk`（没明确允许的一律拒、不弹确认）；
 Codex 用 `--sandbox read-only`——它的自带命令行**读不受限**（凭据位置的 DENY 管不到它），写被沙盒拦。这是已知并接受的风险，不是遗漏。
 所有改动只能经 MCP 工具（fixtools）。MCP 配置只出现在本次启动参数里，**不写 `~/.codex`、`~/.claude`**；Tavotto 不读、不存 CLI 的登录凭据。
-**不在 D3**：Windows 沙盒、让 CLI 自带命令行也走审计（做不到，它不经 `run_tool`）。规则全文：`docs/rules/backend/ai-agent-bridge.md` 的「D3」一节。
+**不在 D3**：Windows 沙盒、让 CLI 自带命令行也走审计（做不到，它不经 `run_tool`）。规则全文：`docs/rules/backend/ai-fixtools-mcp-and-guards.md` 的「D3」一节。
 
 **修订（2026-10-24，D3 真机后）**：① 「项目还没有可用环境」不许直接放弃：提示词（内置循环与 CLI 同一份）规定先 `propose_fix` 一句话说清整套方案，用户确认后
 `change_python`（新建 Tavotto 受管环境，`version` 可省，缺省按脚本 / 项目声明与支持区间挑；执行器是 `pyversionfix` 的计划 + 执行，应用侧默认注入）→ `install_packages` 到新环境 id → `try_run` → `finish(fixed)`。
@@ -149,7 +149,7 @@ Windows（#1358 无沙盒）与没有 bwrap 的 Linux 只有第②档。两档�
 现在：工具只校验（项目内的 `.py`、`library` 取 `rasterhint.LIBRARIES` 或取报告里的位图提示、`ai_convert.enabled()`），在 `ctx.handoff` 记 `{kind, script, library}`，不写文件、不打快照；AI 随后 `finish(outcome="convert")`（`convert` 只有已交接才合法），
 会话公开状态带 `handoff`，前端（`aiFixStore.settle`）清掉修复条目、记下这张准备卡交接给了哪个脚本，并启动 `convertStore.start`，同一张卡接上 ADR 0143 的进度 / 对照 / 「采用」。
 理由：① 复用已验证的候选工作区、运行校验、对照视图与 O_EXCL 新建兄弟脚本，不再造第二条写脚本的路径；② 不在修复会话里嵌套第二个 AI（费用、取消与审计都只有一层）；③ 原脚本一个字节不动，用户在对照视图点「采用」才是同意。
-`script_converter` 字段与「临时副本 → 执行器 → 核对 / 恢复」整段删除（`snapshots.restore_script` 留给 `run_command` 第②档恢复脚本用）。规则细则见 `docs/rules/backend/ai-agent-bridge.md` 的 D2a 一节。
+`script_converter` 字段与「临时副本 → 执行器 → 核对 / 恢复」整段删除（`snapshots.restore_script` 留给 `run_command` 第②档恢复脚本用）。规则细则见 `docs/rules/backend/ai-fixtools-change.md` 的 D2a 一节。
 
 **修订（2026-10-24，`link_data_file`：缺数据时 AI 找、用户点头、接上）**：新工具 `link_data_file`（`fixtools/link.py`，`tier=tavotto`，`waits_for_user`）。缺数据（报告 `missing_input`）时 AI 用 `find_files` / `read_file` 在项目、往上的各级目录与主目录里找同名文件并与脚本用法对照；
 唯一且确定就直接 `link_data_file`（卡片里写依据），多个或不确定先 `ask_user` 列候选（带「都不是，我自己选」→ `pick_file`），再接上、`try_run`、`finish`。**一律弹 approve 卡**，没有界面 = `needs_approval`；

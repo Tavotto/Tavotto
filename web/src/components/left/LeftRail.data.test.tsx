@@ -1,4 +1,4 @@
-/** 左轨「数据」（从数据到图）：开关关着时左轨逐字不变也不发请求；开着且项目里有数据文件才出现；数据页开着时它高亮、别的项都不亮；点别的项 = 离开数据页。 */
+/** 左轨「数据」（从数据到图）：开关关着时左轨逐字不变也不发请求；开着就常驻（没有数据文件的脚本入口项目也有，点开是空态）；数据页开着时它高亮、别的项都不亮；点别的项 = 离开数据页。 */
 import { createHash } from 'node:crypto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -55,7 +55,7 @@ describe('开关关着', () => {
 describe('开关开着', () => {
   beforeEach(() => useTafFlagStore.setState({ enabled: true, settled: true }))
 
-  it('项目里有数据文件才出现，挨在「素材」后面；没有数据文件不出现', async () => {
+  it('常驻，挨在「素材」后面；项目里没有数据文件（脚本入口的项目）也在', async () => {
     await mount()
     await act(async () => {})
     expect(rails()).toEqual(['workspace', 'assets', 'data', 'outline', 'elements', 'style', 'problems', 'settings'])
@@ -65,7 +65,7 @@ describe('开关开着', () => {
     files.mockResolvedValue({ files: [], truncated: false })
     await mount()
     await act(async () => {})
-    expect(rails()).not.toContain('data')
+    expect(rails()).toEqual(['workspace', 'assets', 'data', 'outline', 'elements', 'style', 'problems', 'settings'])
   })
 
   it('「数据」是正式的轨道项：走 railClick 开抽屉（高亮、aria-expanded），再点一次收起；点「素材」换回素材', async () => {

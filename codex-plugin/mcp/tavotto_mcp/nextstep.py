@@ -378,8 +378,21 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
 
 _WORKSPACE_ASK = "需要用户给出可用的工作区目录：请用户确认要用的目录（或在宿主里授权）后再试。"
 
+
 #: 码 → 构造器。构造器返回 None 表示「这次拿不到足够的上下文，不给 next」（比给错的好）。
+def _repropose(ctx: Ctx) -> dict:
+    args = {k: ctx.args[k] for k in ("project_path", "folder", "table", "sheet") if ctx.args.get(k)}
+    return tool_step(
+        "tavotto_data_propose",
+        args or {"project_path": "<项目目录>"},
+        "这批备选已过期或不在了（进程换过 / 已超时）：重新出一次备选，让用户再选。",
+    )
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
+    # 从数据到图（ADR 0236）：备选会话只在进程内存里
+    "propose_session_expired": _repropose,
+    "propose_candidate_unknown": _repropose,
     # 会话没了 / 没法用
     "unknown_session": _reopen,
     "no_manifest": _reopen,
@@ -471,6 +484,10 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "workspace_confirmation_declined": _ask(
         "用户拒绝了这个目录：要换一个目录再试吗？", ["换一个目录", "放弃"]
     ),
+    "workspace_confirmation_unchecked": _ask(
+        "用户点了确认但没有勾选目录授权：请用户确认是否要批准这个目录，若是请先勾选再确认；不要自动重试。",
+        ["重新打开并勾选授权", "换一个目录", "放弃"],
+    ),
     "workspace_confirmation_cancelled": _ask(
         "工作区确认框被关掉了：要重新发起一次吗？", ["重新发起", "放弃"]
     ),
@@ -497,6 +514,8 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
 
 #: 显式的「没有可行下一步」：每项一句理由（为什么 Agent 手里没有可抄的动作）。
 NO_NEXT: dict[str, str] = {
+    # 从数据到图（ADR 0236）
+    "data_figure_unavailable": "这个 Tavotto 关着「从数据到图」或版本太旧：请用户在设置里打开或升级，不要自己写 matplotlib 代替。",
     # 插件会话绑定排版子图（ADR 0217）
     "layout_binding_mismatch": "layout / panel 对不上这张图（reason 说了为什么）；不带它们让 Tavotto 自动找。",
     # 建议待办（ADR 0214 第 3 期）
@@ -531,6 +550,8 @@ NO_NEXT: dict[str, str] = {
     # 排版标注（ADR 0208 第 2 期）
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",
+    "layout_story_unavailable": "装着的 Tavotto 还没有多图排版摘要，要用户升级后新开会话。",
+    "layout_arrange_unavailable": "装着的 Tavotto 还不能直接排多图版面，要用户升级后新开会话。",
     # 参数 / 协议形状：error 文案已指出哪项不对，没有一个固定的正确值可抄
     "bad_arguments": "参数组合或取值不对，error 已指出是哪一项；没有固定的正确值可抄。",
     "bad_format": "导出格式名不在支持集合里，error 列出了支持的格式；由调用方按需选。",
@@ -572,6 +593,7 @@ NO_NEXT: dict[str, str] = {
     "review_too_large": "画面压缩后仍超过上传上限，重试也不会变。",
     "review_render_failed": "这张图出图失败，原因在 error；回脚本修好再发。",
     "review_client_error": "客户端或签名出错，重试也不会变，请用户在桌面里试。",
+    "review_signing_unavailable": "引擎的 Python 缺 PyNaCl，重试也不会变：把 error 里的办法转告用户。",
     "workdir_mode_invalid": "workdir 取值不对，error 列出了可选值，按需改即可。",
 }
 

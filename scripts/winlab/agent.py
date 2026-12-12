@@ -133,6 +133,24 @@ FIX_COMPAT_TIMEOUT_S = 4 * 3600
 #: 依赖安装配方的版本：改了 prepare 的安装步骤就加一，已有 venv 随之重装（散列戳里含它）。
 DEPS_RECIPE = "2"
 
+#: e2e-exe 的 --mode：Playwright project 的闭集（与 web/playwright.config.ts 的 projects 逐项对拍，见 tests/test_winlab.py）
+E2E_PROJECTS = ("chromium", "webkit", "chromium-en")
+#: e2e-exe 的 `--package`：Mac 端 `winlab admin stage-e2e-package` 把 CI 的 `windows-exe-dist-shard1` 产物打成的 zip（顶层目录 Tavotto\\，
+#: 并带 tavotto-e2e-meta.json 记构建提交），只认 cache\\packages\\ 里带 .sha256 的文件
+E2E_PACKAGE_RE = re.compile(r"^tavotto-e2e-[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip$")
+#: `--tests` 在 e2e-exe 里只收 spec 文件名（web/e2e 下，不含路径与选项）
+E2E_SPEC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.spec\.ts$")
+E2E_MAX_SPECS = 12
+E2E_MAX_REPEAT = 20
+#: 取回失败证据的 zip 体积上限（trace / 截图 / error-context；不含 video）
+E2E_FAILURES_ZIP_MAX = 48 * 1024**2
+E2E_FAILURES_ZIP_NAME = "e2e-failures.zip"
+#: Playwright 浏览器：装进 Lab 缓存、直连国内镜像（Lab 取不到 cdn.playwright.dev 的大文件）
+E2E_BROWSERS_DIR = "ms-playwright"
+E2E_PLAYWRIGHT_MIRROR = "https://cdn.npmmirror.com/binaries/playwright"
+E2E_INSTALL_TIMEOUT_S = 1500
+E2E_KEEP_EXTRACTED = 2
+
 # ----------------------------------------------------------------------------- 网络模式
 #: 本机 sing-box 的回环入口（bootstrap / proxy-install 写死同一组端口）。没有 direct 出站：
 #: 代理断开时请求失败，绝不悄悄直连（docs/rules/ci/windows-lab.md「代理纪律」）。
@@ -214,6 +232,12 @@ class Task:
     model_conf_modes: tuple[str, ...] = ()
     #: fix-compat：`--tests` 当作题库条目 id 用（可选，缺省全题库），不是 pytest 选择器
     accepts_items: bool = False
+    #: e2e-exe：`--tests` 当作 Playwright spec 文件名用（`xxx.spec.ts`，可选，缺省 = 该 project 的全部 spec），不是 pytest 选择器
+    accepts_specs: bool = False
+    #: `--shard` 可省（pytest-shard 必须给；e2e-exe 缺省 = 不分片）
+    shard_optional: bool = False
+    #: e2e-exe：`--repeat-each N`（1..E2E_MAX_REPEAT）
+    accepts_repeat: bool = False
 
 
 #: Windows 回归 + 编码 / 路径 / 导出 / 保存重载这一组都是仓库里已有的用例，Lab 只负责在真
@@ -251,6 +275,9 @@ APP_SHOT_DRIVER_TIMEOUT_S = 2400
 MANAGED_CLI_MODES = ("all", "npmjs", "mirror")
 #: hosted-smoke 的 --mode：keygen = 生成 / 复用设备种子、只回公钥；run = 真开一个内置 AI 任务（≤ 2 个请求，花钱）
 HOSTED_SMOKE_MODES = ("keygen", "run")
+#: pro-license-smoke 的 --mode：copy = 把 Lab 上已有的**成对授权**（device.key + token.json）拷进隔离数据目录；
+#: seed-refresh = 只拷设备种子（hosted-smoke 的那一把），令牌由驱动用产品自己的 refresh 向正式授权服务换（同 hosted-smoke run 的第一步，不花钱）
+PRO_LICENSE_MODES = ("copy", "seed-refresh")
 
 
 TASKS: dict[str, Task] = {
@@ -369,6 +396,30 @@ TASKS: dict[str, Task] = {
             ),
         ),
         Task(
+            id="pro-license-smoke",
+            kind="pro-license-smoke",
+            summary=(
+                "高级版（真实 Pro 授权）验收：装正式 beta 包，把 Lab 上已有的授权副本放进隔离数据目录，"
+                "起 sidecar 查授权状态、组件按清单下载验签安装并拉起、一键排版方案调用组件、审阅额度（不生成链接），跑完删副本"
+            ),
+            timeout_s=2700,
+            accepts_package=True,
+            modes=PRO_LICENSE_MODES,
+            claim=(
+                "这个具体安装包（正式签名的 beta）在 Lab 上，用 Lab 已有的真实 Pro 授权：`/api/license/status` 为 active 且功能键齐全；"
+                "产品自己的安装链按 Windows 版清单（正式发布公钥验签、dl.tavotto.cn 下载）装出组件、`current.json` 指向它、组件进程拉得起；"
+                "`/api/pro/quick-layout/plan` 经组件算出方案且不改项目文件；`/api/review/quota` 回 `new_left`（不生成链接）；"
+                "授权副本与数据目录跑完删除并核对"
+            ),
+            unverified=(
+                "一键排版的『撤销能复原』在前端（⌘Z），这个任务没有驱动界面：该项记 skipped（NOT TESTED），整次结论不会是 passed",
+                "不测内置 AI（Lab 不调官方模型）；不触碰 activate / release / checkout / usage 端点，不解绑设备",
+                "授权的来源是 Lab 上登记的目录（报告 `license_source` 只写标签）；seed-refresh 模式下令牌是本次向正式服务现换的，不是 Lab 上原有的令牌",
+                "sidecar 在 SSH 会话（session 0）里起，不是桌面壳；不涉及真窗口与 MSIX 包身份",
+                "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
             id="installer",
             kind="installer",
             summary="安装包验收：静默安装（可先装 --from 旧包再升级）、布局、壳→sidecar、内置 runtime 冒烟、覆盖安装、卸载",
@@ -382,6 +433,32 @@ TASKS: dict[str, Task] = {
                 "安装界面那几屏（非 /S）与 SmartScreen 体验不在内",
                 "SSH 会话在 session 0：壳能拉起 sidecar 不代表真窗口能显示",
                 "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
+            id="e2e-exe",
+            kind="e2e-exe",
+            summary=(
+                "打包产物上的 Playwright e2e：把 CI 的 windows-exe-dist-shard1（冻结 Tavotto.exe + 内置 runtime）解到 Lab、"
+                "用被验提交的 web/e2e 在 Lab 上跑（--mode = project；--tests = spec；--shard N/M；--repeat-each）"
+            ),
+            timeout_s=4 * 3600,
+            accepts_package=True,
+            accepts_specs=True,
+            accepts_shard=True,
+            shard_optional=True,
+            accepts_repeat=True,
+            modes=E2E_PROJECTS,
+            claim=(
+                "所选 project / spec 在 Lab（zh-CN、GB2312、Defender 开、LongPathsEnabled=0）上对这个具体打包产物的 Playwright 结论：通过 / 失败 / 抖动条数、"
+                "失败用例的错误信息与 trace / 截图（取回见 `winlab.py shot --name e2e-failures.zip`）；retries 固定为 0，抖动按失败报"
+            ),
+            unverified=(
+                "不是 Tauri 壳 / WebView2 真窗口（那是 desktop-window）；e2e 打的是冻结 sidecar 的浏览器模式",
+                "不带 CI 的 retries=1：CI 上靠重试变绿的用例在这里会报失败，这是有意的（要看抖动）",
+                "包与 spec 要同源：报告的 package_commit 与 commit 不同时，差异里的用例结论不可靠",
+                "Server 2025 不是 Windows 10 / 11 客户端；Playwright 的 chromium / webkit 不是用户机上的 WebView2",
+                "假模型入口只在源码形态：SOURCE_ONLY 的 spec 不列入，与 CI 的 windows-exe-smoke 一致",
             ),
         ),
         Task(
@@ -633,7 +710,11 @@ PRO_PACKAGE_RE = re.compile(r"^tavotto-pro-[0-9A-Za-z][0-9A-Za-z._+-]{0,31}-wind
 
 def package_path(lab: Lab, name: str) -> tuple[Path | None, str | None]:
     """安装包只认 cache\\packages\\ 下名字合规、带 .sha256 且散列吻合的文件（Mac 端核过、经管理员送进来的）。"""
-    if not (PACKAGE_NAME_RE.fullmatch(name) or PRO_PACKAGE_RE.fullmatch(name)):
+    if not (
+        PACKAGE_NAME_RE.fullmatch(name)
+        or PRO_PACKAGE_RE.fullmatch(name)
+        or E2E_PACKAGE_RE.fullmatch(name)
+    ):
         return None, f"bad package name {name!r}"
     p = lab.cache / "packages" / name
     want = lab.cache / "packages" / f"{name}.sha256"
@@ -662,6 +743,7 @@ def validate_test_args(
     package: str | None = None,
     frm: str | None = None,
     mode: str | None = None,
+    repeat: int | None = None,
 ) -> str | None:
     """返回错误文本；None = 合法。所有参数都可审计：没有透传通道。"""
     if mode and mode not in task.modes:
@@ -670,9 +752,21 @@ def validate_test_args(
         return f"task {task.id} does not accept --package / --from"
     if task.accepts_package and not package:
         return f"task {task.id} requires --package"
-    if frm and task.kind == "pro-smoke":
+    if frm and task.kind in ("pro-smoke", "pro-license-smoke"):
         return f"task {task.id} does not accept --from"
-    pattern = PRO_PACKAGE_RE if task.kind == "pro-smoke" else PACKAGE_NAME_RE
+    pattern = (
+        PRO_PACKAGE_RE
+        if task.kind == "pro-smoke"
+        else E2E_PACKAGE_RE
+        if task.kind == "e2e-exe"
+        else PACKAGE_NAME_RE
+    )
+    if task.kind == "e2e-exe" and frm:
+        return f"task {task.id} does not accept --from"
+    if repeat is not None and not task.accepts_repeat:
+        return f"task {task.id} does not accept --repeat-each"
+    if task.accepts_repeat and repeat is not None and not (1 <= repeat <= E2E_MAX_REPEAT):
+        return f"--repeat-each must be 1..{E2E_MAX_REPEAT}"
     for name in (package, frm):
         if name and not pattern.fullmatch(name):
             return f"bad package name {name!r}"
@@ -687,13 +781,20 @@ def validate_test_args(
             if not FIX_COMPAT_ITEM_RE.fullmatch(item_id):
                 return f"bad item id {item_id!r}"
         tests = []
+    if task.accepts_specs:
+        if len(tests) > E2E_MAX_SPECS or len(set(tests)) != len(tests):
+            return f"at most {E2E_MAX_SPECS} distinct --tests spec names"
+        for spec in tests:
+            if not E2E_SPEC_RE.fullmatch(spec):
+                return f"bad spec name {spec!r} (expected <name>.spec.ts)"
+        tests = []
     if tests and not task.accepts_tests:
         return f"task {task.id} does not accept --tests"
     if shard and not task.accepts_shard:
         return f"task {task.id} does not accept --shard"
     if task.accepts_tests and not tests:
         return f"task {task.id} requires --tests"
-    if task.accepts_shard and not shard:
+    if task.accepts_shard and not shard and not task.shard_optional:
         return f"task {task.id} requires --shard N/M"
     if len(tests) > MAX_SELECTORS:
         return f"at most {MAX_SELECTORS} --tests selectors"
@@ -3166,6 +3267,8 @@ def run_installer_task(lab: Lab, run_dir: Path, env: dict, package: str, frm: st
         + (f"; failed: {[s['step'] for s in bad]}" if bad else ""),
         "package": package,
         "from": frm,
+        # 只记录、不参与通过与否：PR 构建的包没有签名，发版前看这里是不是 Valid
+        "signature": authenticode(setup),
         "steps": steps,
     }
 
@@ -6786,6 +6889,133 @@ def run_pro_smoke_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dict
     }
 
 
+# ----------------------------------------------------------------------------- 高级版真实授权验收
+#: 授权目录里只许拷这两个文件（令牌绑设备种子）；别的（plate.json 等）一律不拷
+PRO_LICENSE_FILES = ("device.key", "token.json")
+
+
+def pro_license_candidates(lab: Lab, environ: dict | None = None) -> list[tuple[str, Path]]:
+    """Lab 上可能放着已激活授权的目录：写死的闭集，没有自由路径。标签进报告，路径不进。"""
+    environ = os.environ if environ is None else environ
+    out = [("hosted-smoke-state", hosted_smoke_state(lab) / "license")]
+    for label, var in (("local-appdata", "LOCALAPPDATA"), ("roaming-appdata", "APPDATA")):
+        base = environ.get(var)
+        if base:
+            out.append((label, Path(base) / "Tavotto" / "license"))
+    return out
+
+
+def stage_pro_license(lab: Lab, dest: Path, mode: str, environ: dict | None = None) -> dict:
+    """在装包**之前**把授权副本拷进 `dest`（安装 / 卸载可能动应用数据目录）。只看文件在不在与字节数，不读内容。
+    copy 要成对（device.key 恰 32 字节 + 非空 token.json）；seed-refresh 只要种子。回 `{"ok", "source", "candidates"}`。"""
+    facts = []
+    chosen: tuple[str, Path] | None = None
+    for label, d in pro_license_candidates(lab, environ):
+        key, tok = d / "device.key", d / "token.json"
+        fact = {
+            "source": label,
+            "device_key": key.is_file() and key.stat().st_size == 32,
+            "token": tok.is_file() and tok.stat().st_size > 0,
+        }
+        facts.append(fact)
+        want = fact["device_key"] and (fact["token"] or mode == "seed-refresh")
+        if want and chosen is None:
+            chosen = (label, d)
+    if chosen is None:
+        return {"ok": False, "source": None, "candidates": facts}
+    label, d = chosen
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in PRO_LICENSE_FILES:
+        if name == "token.json" and mode == "seed-refresh":
+            continue
+        if (d / name).is_file():
+            shutil.copyfile(d / name, dest / name)
+    return {"ok": True, "source": label, "candidates": facts}
+
+
+def run_pro_license_task(lab: Lab, run_dir: Path, env: dict, package: str, mode: str) -> dict:
+    if mode not in PRO_LICENSE_MODES:
+        return {"result": "error", "summary": f"bad mode {mode!r}"}
+    setup, err = package_path(lab, package)
+    if err:
+        return {"result": "environment_unavailable", "summary": err}
+    if not lab.venv_python().exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    staged = run_dir / "work" / "license-src"
+    got_lic = stage_pro_license(lab, staged, mode)
+    if not got_lic["ok"]:
+        shutil.rmtree(staged, ignore_errors=True)
+        return {
+            "result": "environment_unavailable",
+            "summary": f"no usable license directory for mode {mode} (see license_candidates)",
+            "license_candidates": got_lic["candidates"],
+        }
+    out = run_dir / "evidence" / "pro-license-smoke.json"
+    inst: dict = {}
+    step: dict = {}
+    try:
+        uninstall_all()
+        inst = install_package(setup)
+        side = _find_sidecar(Path(inst["shell"])) if inst.get("ok") else None
+        if side is None:
+            return {
+                "result": "error",
+                "summary": "install produced no sidecar",
+                "install": inst,
+                "license_source": got_lic["source"],
+            }
+        argv = [
+            str(lab.venv_python()),
+            str(lab.repo / "scripts" / "winlab" / "pro_license_smoke.py"),
+            "--sidecar",
+            str(side),
+            "--license-src",
+            str(staged),
+            "--mode",
+            mode,
+            "--repo",
+            str(lab.repo),
+            "--work",
+            str(run_dir / "work" / "pro-license"),
+            "--out",
+            str(out),
+        ]
+        step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "pro-license-smoke", 2400)
+    finally:
+        # 授权副本一律删：驱动里的数据目录自己也删一遍，这里再核对一次
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.rmtree(run_dir / "work" / "pro-license", ignore_errors=True)
+        uninstall_all()
+    residual = staged.exists() or (run_dir / "work" / "pro-license").exists()
+    try:
+        got = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {
+            "result": "error",
+            "summary": "pro_license_smoke.py wrote no result"
+            + (" (timed out)" if step.get("timed_out") else ""),
+            "step": step,
+            "license_source": got_lic["source"],
+        }
+    checks = got.get("checks") or []
+    clean_ok = not residual
+    checks.append({"check": "agent_cleaned", "result": "passed" if clean_ok else "failed"})
+    result = got.get("result", "error")
+    if not clean_ok:
+        result = "failed"
+    return {
+        "result": result,
+        "summary": ", ".join(f"{c.get('check')}={c.get('result')}" for c in checks),
+        "pro_license_smoke": {**got, "checks": checks},
+        "license_source": got_lic["source"],
+        "package": {"name": package, "version": inst.get("version")},
+        "step": step,
+    }
+
+
 # ----------------------------------------------------------------------------- 脚本语料
 def corpus_venv(lab: Lab) -> Path:
     return lab.cache / "venvs" / "py313-corpus" / "Scripts" / "python.exe"
@@ -7083,6 +7313,391 @@ def run_app_shot_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
     }
 
 
+# ----------------------------------------------------------------------------- e2e-exe
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def e2e_strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text or "")
+
+
+def e2e_collect(report: dict) -> dict:
+    """Playwright JSON 报告 → 计数与失败清单。一条用例的结论取 Playwright 自己的 `status`
+    （expected / unexpected / flaky / skipped）；失败只留首个错误信息（去 ANSI、限长），附件只记相对路径。"""
+    counts = {"expected": 0, "unexpected": 0, "flaky": 0, "skipped": 0}
+    failures: list[dict] = []
+
+    def walk(suite: dict, file: str | None) -> None:
+        file = suite.get("file") or file
+        for spec in suite.get("specs") or []:
+            for t in spec.get("tests") or []:
+                status = t.get("status")
+                if status not in counts:
+                    status = "unexpected"
+                counts[status] += 1
+                if status not in ("unexpected", "flaky"):
+                    continue
+                results = [r for r in t.get("results") or [] if isinstance(r, dict)]
+                bad = next(
+                    (r for r in results if r.get("status") not in ("passed", "skipped")), None
+                )
+                bad = bad or (results[-1] if results else {})
+                err = (bad.get("error") or {}).get("message") or (
+                    (bad.get("errors") or [{}])[0].get("message") if bad.get("errors") else ""
+                )
+                failures.append(
+                    {
+                        "status": status,
+                        "project": t.get("projectName"),
+                        "file": spec.get("file") or file,
+                        "title": spec.get("title"),
+                        "error": e2e_strip_ansi(err or "")[:800],
+                        "duration_ms": bad.get("duration"),
+                        "attachments": [
+                            a.get("path")
+                            for a in bad.get("attachments") or []
+                            if isinstance(a, dict) and a.get("path")
+                        ],
+                    }
+                )
+        for child in suite.get("suites") or []:
+            walk(child, file)
+
+    for top in report.get("suites") or []:
+        walk(top, None)
+    return {"counts": counts, "failures": failures}
+
+
+def e2e_result(counts: dict, rc: int | None, timed_out: bool, has_report: bool) -> tuple[str, str]:
+    """结论闭集：有失败 / 抖动 = failed；全部通过且无 skip = passed；有 skip 无失败 = skipped；
+    没有报告、一条没跑或超时 = error（不聚合成 passed）。"""
+    total = sum(counts.values())
+    if timed_out:
+        return "error", f"timed out after running {total} test results"
+    if not has_report:
+        return "error", f"no Playwright report (exit={rc})"
+    if total == 0:
+        return "error", "Playwright ran 0 tests (filter matched nothing?)"
+    line = (
+        f"{counts['expected']} passed, {counts['unexpected']} failed, "
+        f"{counts['flaky']} flaky, {counts['skipped']} skipped"
+    )
+    if counts["unexpected"] or counts["flaky"]:
+        return "failed", line
+    if counts["skipped"]:
+        return "skipped", line
+    if rc not in (0, None):
+        return "error", f"{line}, but Playwright exited {rc}"
+    return "passed", line
+
+
+def e2e_extract_package(lab: Lab, zip_path: Path) -> tuple[Path | None, dict, str | None]:
+    """把 zip 解到 cache\\e2e-exe\\<sha 前 10 位>\\（同一个包只解一次；只留最近 E2E_KEEP_EXTRACTED 份）。
+    路径要短：LongPathsEnabled=0，冻结产物的 _internal 很深；解压用 \\\\?\\ 前缀。返回 (Tavotto 目录, meta, 错误)。"""
+    import zipfile
+
+    sha = _file_sha256(zip_path)[:10]
+    base = lab.cache / "e2e-exe"
+    dest = base / sha
+    marker = dest / ".extracted"
+    meta: dict = {}
+    if not marker.is_file():
+        if dest.exists():
+            with contextlib.suppress(OSError):
+                _rmtree_no_follow(_long(dest))
+        dest.mkdir(parents=True, exist_ok=True)
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                names = zf.namelist()
+                for n in names:
+                    parts = n.replace("\\", "/").split("/")
+                    if n.startswith(("/", "\\")) or ".." in parts or ":" in parts[0]:
+                        return None, {}, f"unsafe path in package: {n!r}"
+                zf.extractall(_long(dest))
+        except (OSError, zipfile.BadZipFile) as exc:
+            return None, {}, f"cannot extract package: {type(exc).__name__}: {exc}"[:300]
+        marker.write_text(sha, encoding="ascii")
+    with contextlib.suppress(OSError):
+        os.utime(dest, None)
+    # 只留最近用过的几份解压目录
+    try:
+        others = sorted(
+            (d for d in base.iterdir() if d.is_dir() and d != dest),
+            key=lambda d: d.stat().st_mtime,
+            reverse=True,
+        )
+        for old in others[max(0, E2E_KEEP_EXTRACTED - 1) :]:
+            with contextlib.suppress(OSError):
+                _rmtree_no_follow(_long(old))
+    except OSError:
+        pass
+    mf = dest / "tavotto-e2e-meta.json"
+    if mf.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            loaded = json.loads(mf.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                meta = {k: loaded.get(k) for k in ("commit", "run_id", "built_at") if loaded.get(k)}
+    meta["extracted"] = sha
+    return dest / "Tavotto", meta, None
+
+
+def e2e_failures_zip(out_dir: Path, test_results: Path, failures: list[dict]) -> dict:
+    """把失败用例的 trace / 截图 / error-context 打成 evidence\\e2e-failures.zip（不含 video，体积封顶）。
+    附件路径取 Playwright 报告里的绝对路径，只收落在 test-results 下的文件。"""
+    import zipfile
+
+    zpath = out_dir / E2E_FAILURES_ZIP_NAME
+    root = test_results.resolve()
+    added: list[str] = []
+    index: list[str] = []
+    seen: dict[Path, str] = {}
+    total = 0
+    skipped = 0
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as zf:
+        for f in failures:
+            dirs: set[Path] = set()
+            for a in f.get("attachments") or []:
+                try:
+                    ap = Path(a).resolve()
+                except OSError:
+                    continue
+                if root in ap.parents:
+                    dirs.add(ap.parent)
+            for d in sorted(dirs):
+                if d in seen:
+                    continue
+                # 用例目录名是中文标题（GB2312 机器上的压缩包文件名在 Mac 上解不开）：包里只放 NN/ASCII 文件名，对照写进 index.txt
+                seen[d] = f"{len(seen) + 1:02d}"
+                index.append(
+                    f"{seen[d]}\t{f.get('project')}\t{f.get('title')}\t{d.relative_to(root).as_posix()}"
+                )
+                for p in sorted(d.iterdir()):
+                    if not p.is_file() or p.suffix.lower() in (".webm", ".mp4"):
+                        continue
+                    size = p.stat().st_size
+                    if total + size > E2E_FAILURES_ZIP_MAX:
+                        skipped += 1
+                        continue
+                    arc = f"{seen[d]}/{p.name}"
+                    zf.write(p, arc)
+                    total += size
+                    added.append(arc)
+        if added:
+            zf.writestr("index.txt", "\n".join(index) + "\n")
+    if not added:
+        zpath.unlink(missing_ok=True)
+        return {"zip": None, "files": 0, "skipped_over_cap": skipped}
+    return {
+        "zip": E2E_FAILURES_ZIP_NAME,
+        "files": len(added),
+        "bytes": total,
+        "skipped_over_cap": skipped,
+    }
+
+
+def run_e2e_exe_task(
+    lab: Lab,
+    run_dir: Path,
+    env: dict,
+    package: str,
+    project: str,
+    specs: list[str],
+    shard: str | None,
+    repeat: int,
+) -> dict:
+    """打包产物上的 Playwright e2e：解包 → 备 web 依赖 → 备浏览器（国内镜像）→ `playwright test`。
+    所有可变量都来自闭集参数（project / spec 名 / N/M / 重复次数），不收路径与选项。TAVOTTO_WORKER_PYTHON 不设（与 CI 同：
+    要验的就是「没有用户 Python 也能跑」）；不设任何模型 key——e2e 只用产品里的假数据与假入口。"""
+    if project not in E2E_PROJECTS:
+        return {"result": "error", "summary": f"unknown project {project!r}"}
+    pkg_path, perr = package_path(lab, package)
+    if pkg_path is None:
+        return {"result": "environment_unavailable", "summary": perr}
+    web = lab.repo / "web"
+    if not (web / "package.json").is_file() or not (web / "playwright.config.ts").is_file():
+        return {
+            "result": "not_run",
+            "summary": "web/ (playwright config) not in the prepared checkout",
+        }
+    ev = run_dir / "evidence"
+    steps: dict = {}
+    shell_dir, meta, xerr = e2e_extract_package(lab, pkg_path)
+    if shell_dir is None:
+        return {"result": "environment_unavailable", "summary": xerr, "steps": steps}
+    exe = shell_dir / "Tavotto.exe"
+    runtime_py = shell_dir / "_internal" / "runtime" / "python.exe"
+    for need in (exe, runtime_py):
+        if not need.is_file():
+            return {
+                "result": "environment_unavailable",
+                "summary": f"package has no {need.relative_to(shell_dir.parent)}",
+                "package": meta,
+            }
+    pnpm = Path(NODE_DIR) / "pnpm.cmd"
+    # base_env 不带 TEMP / TMP，落到 C:\\Windows\\Temp，tavotto-lab 写不了（playwright 下载的 mkdtemp EPERM）：放进 run 目录
+    tmp = run_dir / "work" / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    benv = dict(env, CI="true", TEMP=str(tmp), TMP=str(tmp))
+    if not (web / "node_modules" / ".bin").is_dir():
+        steps["pnpm_install"] = _run_logged(
+            [
+                str(pnpm),
+                "install",
+                "--frozen-lockfile",
+                "--store-dir",
+                str(lab.cache / "pnpm-store"),
+            ],
+            web,
+            benv,
+            ev / "pnpm-install",
+            APP_SHOT_BUILD_TIMEOUT_S,
+        )
+        if steps["pnpm_install"].get("exit_code") != 0:
+            return {
+                "result": "environment_unavailable",
+                "summary": f"pnpm install failed (exit={steps['pnpm_install'].get('exit_code')})",
+                "log_tail": e2e_strip_ansi(_tail_text(ev / "pnpm-install.stderr.log", 1500))[
+                    -1500:
+                ],
+                "package": meta,
+                "steps": steps,
+            }
+    # mcp-canvas 等 spec 读构建产物 codex-plugin/mcp/widget/canvas.html（不进版本库；CI 在 e2e 前跑 build_mcp_widget.py）。
+    # prepare 的 git clean 每次都清掉它，所以每次现构建
+    steps["mcp_widget"] = _run_logged(
+        [str(lab.venv_python()), "scripts/build_mcp_widget.py"],
+        lab.repo,
+        benv,
+        ev / "mcp-widget",
+        900,
+    )
+    if steps["mcp_widget"].get("exit_code") != 0:
+        return {
+            "result": "environment_unavailable",
+            "summary": f"build_mcp_widget.py failed (exit={steps['mcp_widget'].get('exit_code')})",
+            "log_head": e2e_strip_ansi(
+                _tail_text(ev / "mcp-widget.stderr.log", 100000)
+                + _tail_text(ev / "mcp-widget.stdout.log", 100000)
+            )[:1200],
+            "package": meta,
+            "steps": steps,
+        }
+    browsers = lab.cache / E2E_BROWSERS_DIR
+    pw_env = dict(
+        benv,
+        PLAYWRIGHT_BROWSERS_PATH=str(browsers),
+        PLAYWRIGHT_DOWNLOAD_HOST=E2E_PLAYWRIGHT_MIRROR,
+    )
+    engine = "webkit" if project == "webkit" else "chromium"
+    steps["browser_install"] = _run_logged(
+        [str(pnpm), "exec", "playwright", "install", engine],
+        web,
+        pw_env,
+        ev / "playwright-install",
+        E2E_INSTALL_TIMEOUT_S,
+    )
+    if steps["browser_install"].get("exit_code") != 0:
+        return {
+            "result": "environment_unavailable",
+            "summary": f"playwright install {engine} failed (exit={steps['browser_install'].get('exit_code')})",
+            "log_head": e2e_strip_ansi(
+                _tail_text(ev / "playwright-install.stderr.log", 100000)
+                + _tail_text(ev / "playwright-install.stdout.log", 100000)
+            )[:1200],
+            "log_tail": e2e_strip_ansi(_tail_text(ev / "playwright-install.stdout.log", 600)),
+            "package": meta,
+            "steps": steps,
+        }
+    e2e_out = ev / "e2e"
+    results_dir = e2e_out / "test-results"
+    report_json = e2e_out / "report.json"
+    e2e_out.mkdir(parents=True, exist_ok=True)
+    argv = [
+        str(pnpm),
+        "exec",
+        "playwright",
+        "test",
+        f"--project={project}",
+        "--retries=0",
+        f"--repeat-each={repeat}",
+        "--reporter=list,json",
+        f"--output={results_dir}",
+    ]
+    if shard:
+        argv.append(f"--shard={shard}")
+    argv.extend(sp.replace(".", r"\.") for sp in specs)
+    renv = dict(
+        pw_env,
+        TAVOTTO_EXE=str(exe),
+        TAVOTTO_PYTHON=str(runtime_py),
+        PLAYWRIGHT_JSON_OUTPUT_NAME=str(report_json),
+    )
+    # CI=true 留着（没有它 pnpm exec 的依赖检查会因无 TTY 中止）；retries 与 reporter 都由命令行显式覆盖，不吃 CI 的默认值
+    renv.pop("TAVOTTO_WORKER_PYTHON", None)
+    steps["playwright"] = _run_logged(argv, web, renv, ev / "playwright", 3 * 3600)
+    if steps["playwright"].get("spawn_error"):
+        return {
+            "result": "environment_unavailable",
+            "summary": steps["playwright"]["spawn_error"],
+            "package": meta,
+            "steps": steps,
+        }
+    report: dict = {}
+    try:
+        report = json.loads(report_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    collected = (
+        e2e_collect(report)
+        if report
+        else {
+            "counts": dict.fromkeys(("expected", "unexpected", "flaky", "skipped"), 0),
+            "failures": [],
+        }
+    )
+    result, summary = e2e_result(
+        collected["counts"],
+        steps["playwright"].get("exit_code"),
+        bool(steps["playwright"].get("timed_out")),
+        bool(report),
+    )
+    log_head = None
+    if not report:
+        log_head = e2e_strip_ansi(
+            _tail_text(ev / "playwright.stderr.log", 100000)
+            + _tail_text(ev / "playwright.stdout.log", 100000)
+        )[:1500]
+    zinfo = (
+        e2e_failures_zip(ev, results_dir, collected["failures"])
+        if results_dir.is_dir()
+        else {"zip": None}
+    )
+    notes = []
+    commit = repo_head(lab)
+    if meta.get("commit") and commit and meta["commit"] != commit:
+        notes.append(
+            f"package built from {meta['commit'][:10]} but specs come from {commit[:10]}: results on changed specs are unreliable"
+        )
+    return {
+        "result": result,
+        "summary": f"{project} x{repeat}: {summary}",
+        "project": project,
+        "specs": specs,
+        "shard": shard,
+        "repeat_each": repeat,
+        "counts": collected["counts"],
+        "failures": collected["failures"][:60],
+        "failures_total": len(collected["failures"]),
+        "failures_zip": zinfo,
+        "package_commit": meta.get("commit"),
+        "package": meta,
+        "notes": notes,
+        "log_head": log_head,
+        "steps": steps,
+        "duration_s": steps["playwright"].get("duration_s"),
+    }
+
+
 def run_managed_cli_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
     """调仓库里的 `scripts/verify_managed_cli.py --source <mode>`（一次性数据目录、验完即删），读它最后一行 JSON。"""
     if mode not in MANAGED_CLI_MODES:
@@ -7208,9 +7823,26 @@ def _run_body(
         return run_managed_cli_task(lab, run_dir, env, (pkg or {}).get("mode") or "all")
     if task.kind == "pro-smoke":
         return run_pro_smoke_task(lab, run_dir, env, (pkg or {}).get("package", ""))
+    if task.kind == "pro-license-smoke":
+        p = pkg or {}
+        return run_pro_license_task(
+            lab, run_dir, env, p.get("package", ""), p.get("mode") or PRO_LICENSE_MODES[0]
+        )
     if task.kind == "hosted-smoke":
         return run_hosted_smoke_task(
             lab, run_dir, env, (pkg or {}).get("mode") or HOSTED_SMOKE_MODES[0]
+        )
+    if task.kind == "e2e-exe":
+        p = pkg or {}
+        return run_e2e_exe_task(
+            lab,
+            run_dir,
+            env,
+            p.get("package", ""),
+            p.get("mode") or E2E_PROJECTS[0],
+            list(tests or []),
+            shard,
+            int(p.get("repeat_each") or 1),
         )
     if task.kind == "installer":
         return run_installer_task(
@@ -7524,7 +8156,7 @@ def cmd_login_input(lab: Lab, run_id: str, kind: str, value: str) -> dict:
     return {"result": "passed", "summary": f"{kind} delivered"}
 
 
-SHOT_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,40}\.png")
+SHOT_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,40}\.png|e2e-failures\.zip")
 SHOT_MAX_BYTES = 4 * 1024**2
 
 
@@ -7538,7 +8170,10 @@ def cmd_shot(lab: Lab, run_id: str, name: str) -> dict:
     if len(hits) != 1:
         return {"result": "error", "summary": f"{len(hits)} files named {name} in that run"}
     data = hits[0].read_bytes()
-    if len(data) > SHOT_MAX_BYTES or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    if name == E2E_FAILURES_ZIP_NAME:
+        if len(data) > E2E_FAILURES_ZIP_MAX + 1024**2 or not data.startswith(b"PK"):
+            return {"result": "error", "summary": "not a size-capped zip"}
+    elif len(data) > SHOT_MAX_BYTES or not data.startswith(b"\x89PNG\r\n\x1a\n"):
         return {"result": "error", "summary": "not a small PNG"}
     return {
         "result": "passed",
@@ -7609,6 +8244,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--package")
     t.add_argument("--from", dest="frm")
     t.add_argument("--mode")
+    t.add_argument("--repeat-each", dest="repeat_each", type=int)
     r = sub.add_parser("reports")
     r.add_argument("--id")
     li = sub.add_parser("login-input")
@@ -7688,7 +8324,9 @@ def main(argv: list[str] | None = None, lab: Lab | None = None) -> int:
             )
     task = TASKS[ns.task]
     network = ns.network or task.networks[0]
-    err = validate_test_args(task, ns.tests, ns.shard, network, ns.package, ns.frm, ns.mode)
+    err = validate_test_args(
+        task, ns.tests, ns.shard, network, ns.package, ns.frm, ns.mode, ns.repeat_each
+    )
     if err:
         sys.stdout.write(json.dumps({"result": "error", "summary": err}) + "\n")
         return av.EXIT_USAGE
@@ -7702,6 +8340,8 @@ def main(argv: list[str] | None = None, lab: Lab | None = None) -> int:
         pkg = {"package": ns.package, "from": ns.frm} if task.accepts_package else None
         if task.modes:
             pkg = {**(pkg or {}), "mode": ns.mode or task.modes[0]}
+        if task.accepts_repeat:
+            pkg = {**(pkg or {}), "repeat_each": ns.repeat_each or 1}
         return _emit(run_task(lab, task, ns.tests, ns.shard, network, model_conf, pkg))
     except LabBusy as busy:
         return _emit(

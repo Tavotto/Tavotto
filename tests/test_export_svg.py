@@ -1786,3 +1786,27 @@ def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch
     assert body["status"] == "partial", body
     assert outputs["pdf"]["status"] == "done"
     assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+
+
+def test_unrun_scripted_pdf_original_svg_says_run_the_script_not_use_pdf(project):
+    """QA 1207 P1-2a：有可重跑脚本、本次会话没跑过的 PDF 图，按原图导 SVG 要说「先运行脚本」。
+
+    `svg_source_unsupported` 的文案是「请改用 PDF」，只属于真正没有脚本的静态来源。
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    client, root = project
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    fig.savefig(root / "F.pdf")
+    plt.close(fig)
+    assert m._has_runnable_script("F.pdf")
+    response = client.post("/api/export", json=spec("F.pdf", scope="original", formats=("svg",)))
+    body = response.get_json()
+    codes = {o["error"]["code"] for o in body.get("outputs", []) if o.get("error")}
+    codes.add(body.get("code"))
+    assert "svg_snapshot_missing" in codes, body
+    assert "svg_source_unsupported" not in codes, body

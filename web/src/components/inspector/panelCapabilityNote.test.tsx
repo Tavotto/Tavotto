@@ -101,7 +101,7 @@ const expand = () => act(async () => host.querySelector<HTMLButtonElement>('[dat
 
 it('仅排版：说清它还能做什么，并给出查看入口', async () => {
   await mount(panel(), asset(capabilityOf('layout_only')))
-  expect(host.textContent).toContain('仅版面')
+  expect(host.textContent).toContain('仅可排版')
   expect(host.textContent).not.toMatch(/摆放|裁剪|导出/)
   await expand()
   expect(host.textContent).toMatch(/摆放|裁剪|导出/)

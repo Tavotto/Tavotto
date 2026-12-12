@@ -264,7 +264,7 @@ afterEach(async () => {
 })
 
 describe('只有运行时捕获的图（QA-WIN-11）', () => {
-  it('磁盘清单为空、但有运行时图：不说「项目里还没有图」，也不建议再运行脚本', async () => {
+  it('磁盘清单为空、但有由脚本生成：不说「项目里还没有图」，也不建议再运行脚本', async () => {
     useRuntimeAssetStore.setState({ assets: [{ id: 'rt1' }, { id: 'rt2' }] } as never)
     await open(reportOf([]))
     const text = document.body.textContent ?? ''
@@ -287,11 +287,11 @@ describe('六个状态', () => {
     await open(reportOf(SIX))
     const expected: [string, string][] = [
       ['Ok.pdf', '可编辑'],
-      ['Auto.pdf', '待连接'],
+      ['Auto.pdf', '待关联脚本'],
       ['Mystery.pdf', '需试运行'],
       ['Dup.pdf', '有冲突'],
       ['Gone.pdf', '源脚本丢失'],
-      ['Photo.png', '仅版面'],
+      ['Photo.png', '仅可排版'],
     ]
     for (const [id, label] of expected) {
       const row = rowOf(id)
@@ -315,14 +315,14 @@ describe('六个状态', () => {
     }
   })
 
-  it('顶部一行计数芯片：可编辑 / 待连接 / 仅排版；0 的档不画；只有待连接带色点', async () => {
+  it('顶部一行计数芯片：可编辑 / 待关联脚本 / 仅排版；0 的档不画；只有待关联脚本带色点', async () => {
     await open(reportOf(SIX))
     const strip = dialog().querySelector('[data-registry-summary]')!
     const chip = (k: string) => strip.querySelector<HTMLElement>(`[data-registry-summary-chip="${k}"]`)
     expect(chip('editable')!.textContent).toBe('1 可编辑')
-    // 待连接 = auto_linkable + needs_probe + conflict + source_missing = 4
-    expect(chip('pending')!.textContent).toBe('4 待连接')
-    expect(chip('layoutOnly')!.textContent).toBe('1 仅版面')
+    // 待关联脚本 = auto_linkable + needs_probe + conflict + source_missing = 4
+    expect(chip('pending')!.textContent).toBe('4 待关联脚本')
+    expect(chip('layoutOnly')!.textContent).toBe('1 仅可排版')
     expect(strip.textContent).not.toContain('总计')
     expect(chip('pending')!.getAttribute('data-count-chip')).toBe('warn')
     expect(chip('editable')!.getAttribute('data-count-chip')).toBe('quiet')
@@ -341,10 +341,10 @@ describe('六个状态', () => {
     expect(row.querySelector('[role="alert"]')).toBeNull()
     expect(row.textContent).not.toMatch(/失败|错误|损坏/)
     // 「说清它还能干什么」原先也断言在这一行上，但 2026-09-11 设计包之后行里不再列原因句，
-    // 那条断言只是被状态名「仅排版」里的「排版」二字碰巧满足（2026-09-26 改名「仅版面」后现形）。
+    // 那条断言只是被状态名「仅排版」里的「排版」二字碰巧满足（2026-09-26 改名「仅可排版」后现形）。
     // 那句话现在由素材卡与图内能力说明负责，看护在 AssetBrowser.readiness.test.tsx /
     // panelCapabilityNote.test.tsx；这里只守「不画成错误」。
-    expect(row.textContent).toContain('仅版面')
+    expect(row.textContent).toContain('仅可排版')
   })
 })
 
@@ -783,7 +783,7 @@ describe('取不到就绪度', () => {
 /**
  * 正常项目不该长得像故障排查页（审计 T10）。
  *
- * 全部可编辑时，四个计数格里有两个恒为零——「待连接 0 · 仅排版 0」不是信息，
+ * 全部可编辑时，四个计数格里有两个恒为零——「待关联脚本 0 · 仅排版 0」不是信息，
  * 它把一个没有问题的项目画成一张需要排查的表。而每张可编辑图下面那句解释
  * 对每一张都一模一样，说 N 遍不比说一遍多告诉用户任何事。
  */
@@ -799,15 +799,15 @@ describe('正常状态', () => {
     await open(reportOf(ALL_OK))
     const text = dialog().textContent ?? ''
     expect(text).toContain('2 张图已就绪')
-    expect(text).not.toContain('待连接')
-    expect(text).not.toContain('仅版面')
+    expect(text).not.toContain('待关联脚本')
+    expect(text).not.toContain('仅可排版')
   })
 
-  it('有待连接项时照旧摆四个格子（那时零和非零都要看得见）', async () => {
+  it('有待关联脚本项时照旧摆四个格子（那时零和非零都要看得见）', async () => {
     await open(reportOf(SIX))
     const text = dialog().textContent ?? ''
-    expect(text).toContain('待连接')
-    expect(text).toContain('仅版面')
+    expect(text).toContain('待关联脚本')
+    expect(text).toContain('仅可排版')
     expect(text).not.toContain('已就绪')
   })
 
@@ -963,7 +963,7 @@ describe('可挑的图名', () => {
 })
 
 /**
- * 「仅待连接项展示下一步」（审计 T10）。
+ * 「仅待关联脚本项展示下一步」（审计 T10）。
  *
  * 一张**已经能编辑**的图第一层只该有一个动作：把它放上画布。「重新试运行」
  * 是排障动作，摆在第一层会让一张已经好了的图看起来还有事要做。它和「改绑」
@@ -1033,7 +1033,7 @@ describe('可编辑图的动作层级', () => {
     expect(moreButton(rowOf('Photo.png')!)).toBeNull()
   })
 
-  it('待连接的那些第一层照旧有下一步', async () => {
+  it('待关联脚本的那些第一层照旧有下一步', async () => {
     await open(reportOf(SIX))
     expect(firstLevelButtons('Auto.pdf')).toContain('自动连接')
     expect(firstLevelButtons('Mystery.pdf').join(' ')).toContain('试运行并连接')

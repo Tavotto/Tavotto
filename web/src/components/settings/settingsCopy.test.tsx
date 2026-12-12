@@ -19,7 +19,6 @@ import { t } from '@/i18n'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UpdateSourceButton } from '@/components/inspector/UpdateSourceButton'
-import { dirTail } from '@/lib/pathDisplay'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
@@ -282,25 +281,23 @@ describe('T39 界面：结果式名称 + 条件状态', () => {
 /* --------------------------------- T40 项目 -------------------------------- */
 
 describe('T40 项目：路径可核实、默认值由控件表达', () => {
-  it('默认只显示末级目录，展开之后才是完整路径', async () => {
+  it('现状槽放整条路径（放不下中间省略、头尾都在），展开之后是这一行下面的 fill 行', async () => {
     await open('project')
-    expect(bodyText()).toContain(dirTail(FIGURES))
-    expect(bodyText()).not.toContain(FIGURES)
-    // 现状槽只放文字（末级目录，悬停给全文）；完整路径在 ⋯ 里展开成这一行下面的 fill 行
+    // 不再只给末级目录：路径整条交给 ui/MiddleEllipsis(path)，放不下时保开头与结尾
     const tail = document.querySelector('[data-settings-anchor="project.current"] [data-path-tail]')!
+    expect(tail.querySelector('[data-middle-ellipsis="path"]')!.textContent).toContain(FIGURES)
     expect(tail.getAttribute('title')).toBe(FIGURES)
     expect(tail.closest('[data-setting-status]')!.querySelector('button')).toBeNull()
     const items = await menuItems(rowMenu('project.current'))
     const show = itemText(items, st('project.showFullPath', { name: st('project.current') }))!
     await act(async () => show.click())
-    expect(bodyText()).toContain(FIGURES)
     expect(document.querySelector('[data-settings-anchor="project.current"] [data-setting-below]')!.textContent).toContain(FIGURES)
   })
 
   it('目录留空时，这一刻真正在用的位置就写在输入框下面', async () => {
     await open('project')
     expect(bodyText()).toContain(st('project.effectivePath'))
-    expect(bodyText()).toContain(dirTail(EXPORTS))
+    expect(bodyText()).toContain(EXPORTS)
     // 没设过时「恢复默认」停用并说为什么（禁用项第二行常驻原因）——在 ⋯ 里
     const items = await menuItems(rowMenu('project.exportDir'))
     const reset = itemText(items, st('project.useDefault'))!

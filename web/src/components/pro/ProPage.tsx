@@ -23,6 +23,8 @@ const TIER_KEYS = new Set(['year', 'season', 'sprint', 'team', 'perpetual'])
 
 /** 80% 起给一行灰字（ADR 0200 §二）；比例是 0–1 的已用量 */
 const NEAR_END = 0.8
+/** 用量没取到时的补取间隔（毫秒），补四次（约一分钟）就停 */
+const USAGE_RETRY_MS = [3000, 8000, 20_000, 45_000]
 
 /**
  * Pro 页（维护者 2026-11-24）：一页三块。
@@ -33,6 +35,15 @@ const NEAR_END = 0.8
  *   3. 用量：内置 AI 一根细进度条（只显示比例，不显示 token 与钱），外部审阅一行字。
  * 未激活时用量两行都写「激活后可用」、不画空进度条；过期写「已到期」。入口没开（`PRODUCTION_LIVE = False`）时整页不存在。
  */
+/** 用量还在取：一条静态占位短横（与脚本库 / 问题面板的骨架同一种写法），不出文字 */
+function UsageSkeleton() {
+  return (
+    <span aria-hidden data-pro-usage-loading className="flex w-full items-center justify-end" aria-busy="true">
+      <span className="h-2.5 w-24 rounded-xs bg-surface-hover opacity-65" />
+    </span>
+  )
+}
+
 export function ProPage() {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
@@ -46,9 +57,44 @@ export function ProPage() {
   useEffect(() => {
     if (status === null) void load()
   }, [status, load])
+  const refreshQuietly = useLicenseStore((s) => s.refreshQuietly)
+  const openedExpired = state === 'expired'
+  useEffect(() => {
+    // 已过期：后台过期 30 天后不再每天刷新，续费之后打开这一页就刷新一次拿到新授权
+    if (openedExpired) void refreshQuietly()
+  }, [openedExpired, refreshQuietly])
   useEffect(() => {
     if (state === 'active' || state === 'expired' || state === 'perpetual') void loadAccount()
-    if (state === 'active') void loadUsage()
+    if (state !== 'active') return
+    // 刚激活时服务端可能还给不出用量（`remaining: null`，账上的金额没补齐，要等到第一次用内置 AI 才补），
+    // 这时取一次就不再有人去取，要关掉再打开才好。没取到就按退避间隔再取（约一分钟后停）；窗口重新回到前台时仍没取到就再取一次。
+    // 取到、状态变化或离开这一页就停
+    let cancelled = false
+    let timer: number | undefined
+    const known = () => {
+      const u = useLicenseStore.getState().usage
+      return !!u && u.agent_used !== null && u.review_new_left !== null
+    }
+    const attempt = async (n: number) => {
+      window.clearTimeout(timer)
+      await loadUsage()
+      if (cancelled || known() || n >= USAGE_RETRY_MS.length) return
+      timer = window.setTimeout(() => void attempt(n + 1), USAGE_RETRY_MS[n])
+    }
+    const onBack = () => {
+      if (document.visibilityState === 'hidden' || known()) return
+      // 额外取一次，不动已排着的退避重试（取消它会让剩下的自动重试全丢）
+      void loadUsage()
+    }
+    void attempt(0)
+    document.addEventListener('visibilitychange', onBack)
+    window.addEventListener('focus', onBack)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onBack)
+      window.removeEventListener('focus', onBack)
+    }
   }, [state, loadAccount, loadUsage])
 
   if (!licenseVisible(status)) return null
@@ -87,6 +133,8 @@ export function ProPage() {
   const agentName = `${PRODUCT_NAME} Agent`
   const used = usage?.agent_used ?? null
   const reviewLeft = usage?.review_new_left ?? null
+  // 还没取回来（usage 为 null）≠ 取不到：前者画占位短横，只有请求真的结束且没有值才写「暂不可用」
+  const loadingUsage = usage === null
 
   return (
     <div className="flex flex-col gap-6" data-pro-page data-pro-state={state}>
@@ -126,7 +174,7 @@ export function ProPage() {
             description={
               !active ? (
                 <span data-pro-usage-note>{ps('usage.expired')}</span>
-              ) : used === null ? (
+              ) : loadingUsage ? undefined : used === null ? (
                 <span data-pro-usage-note>{ps('usage.unknown')}</span>
               ) : used >= NEAR_END ? (
                 <span data-pro-usage-note>{ps('usage.nearEnd')}</span>
@@ -135,6 +183,7 @@ export function ProPage() {
             data-pro-usage="agent"
             control="auto"
           >
+            {active && loadingUsage && <UsageSkeleton />}
             {active && used !== null && (
               <div className="flex w-full items-center justify-end gap-3">
                 <ProgressBar className="w-36 shrink-0" pct={Math.round(used * 100)} label={ps('usage.agentBar', { name: agentName })} />
@@ -149,7 +198,8 @@ export function ProPage() {
             description={!active ? <span data-pro-usage-note>{ps('usage.expired')}</span> : undefined}
             data-pro-usage="review"
           >
-            {active && (
+            {active && loadingUsage && <UsageSkeleton />}
+            {active && !loadingUsage && (
               <span className="block w-full text-right text-sm tabular-nums text-ink-2" data-pro-usage-note>
                 {reviewLeft !== null ? ps('review.left', { count: reviewLeft }) : ps('usage.unknown')}
               </span>

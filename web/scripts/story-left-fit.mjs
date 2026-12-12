@@ -189,7 +189,7 @@ async function measure(page) {
         return Math.max(0, Math.round(Math.max(...rows.map((r) => r.getBoundingClientRect().bottom)) - box.bottom))
       })(),
       // 左栏不许出现的说明文字：四件事、外发说明、重播 / 示例播放中
-      extras: ['[data-story-tasks]', '[data-connect-outbound]', '[data-story-demo-line]', '[data-story-replay]'].filter((s) => q(s)),
+      extras: ['[data-story-tasks]', '[data-connect-privacy]', '[data-story-demo-line]', '[data-story-replay]'].filter((s) => q(s)),
       // 第一层各行的高度（不含按钮换行的那一行多出来的部分：取最矮的一行）与按钮的高度
       rowMinH: (() => {
         const hs = [...document.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')].map((r) => r.getBoundingClientRect().height)
@@ -485,7 +485,7 @@ try {
           submit?.scrollIntoView({ block: 'nearest' })
           const r = submit?.getBoundingClientRect()
           const solid = [...document.querySelectorAll('[data-story-left] [data-variant="primary"]')].length
-          return { has: !!submit, vis: !!box && !!r && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5, solid, note: !!document.querySelector('[data-connect-outbound]'), nextTop: Math.round(document.querySelector('[data-story-next]').getBoundingClientRect().top * 10) / 10 }
+          return { has: !!submit, vis: !!box && !!r && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5, solid, note: !!document.querySelector('[data-connect-privacy]'), nextTop: Math.round(document.querySelector('[data-story-next]').getBoundingClientRect().top * 10) / 10 }
         })
         if (!f.has) problems.push('第三层没有 Key 表单的「连接」')
         else if (!f.vis) problems.push('第三层 Key 表单的「连接」滚到底仍不在连接区可见范围内')

@@ -345,6 +345,7 @@ class BridgeSession:
         snapshot_only: bool = False,
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
+        transparent: bool = False,
     ) -> dict:
         return self.request(
             {
@@ -359,6 +360,7 @@ class BridgeSession:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                **({"transparent": True} if transparent else {}),
             },
             BARRIER_TIMEOUT,
         )

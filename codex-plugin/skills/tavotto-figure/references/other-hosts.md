@@ -42,13 +42,25 @@ claude plugin install tavotto@tavotto
 **DeepSeek Harness：已有可用 pnpm 时才走 bundle**。DSH 的 CLI 插件管理器在安装和更新时
 需要 PATH 上的 `pnpm`。没有它，或命令提示找不到 pnpm，就按下面的配置生成器步骤选
 `--host dsh`；这条既有路径仍是 experimental，无需为 Tavotto 另装 Node.js 或 pnpm。
-不要把安装失败当成工具已可用。已有 pnpm 时，`web` 换成用户实际使用的 profile：
+刚装好 pnpm 的话，先重开终端（和 DSH 桌面版）。不要把安装失败当成工具已可用。已有 pnpm 时，
+`web` 换成用户实际使用的 profile：
 
 ```sh
 dsh plugin --profile web add "git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"
 ```
 
-没装引擎再运行 `pipx install "tavotto[worker]"`。装完新开 DSH 会话，等 `mcp__tavotto__*`
+Windows 的 cmd 照上面原样执行。**PowerShell（5.1 与 7）不能原样执行**：它把不带空格的参数不加引号
+交给 `dsh.cmd`，`&` 后面那段在 cmd 里被截掉，pnpm 报 `ERR_PNPM_INVALID_DEPENDENCY_NAME`（#1537）。
+在 PowerShell 里规格要外单引号、内双引号：
+
+```powershell
+dsh plugin --profile web add '"git+https://github.com/Tavotto/Tavotto.git#plugin-stable&path:/codex-plugin"'
+```
+
+失败时 `dsh` 的退出码可能仍是 0，以输出里有没有 `dsh: plugin command failed` 为准；改好引号在同一个
+profile 重跑即可。装好的判据：`dsh --profile web --dump-config` 里有 `serverName: tavotto`。
+没装引擎再运行 `pipx install "tavotto[worker]"`；Windows 上 pipx 建不了虚拟环境（Microsoft Store 版
+Python 常见）就改用 `uv tool install --python 3.12 "tavotto[worker]"`。装完新开 DSH 会话，等 `mcp__tavotto__*`
 工具出现后调用 `tavotto_health`；bundle 自带技能。授权目录是启动 `dsh` 的目录，
 在项目里启动，不要在 HOME 里启动。没有内嵌画布，走同一套工具流程。
 bundle 与生成器给的 YAML patch 二选一，同名 serverName 的第二行会加载失败。

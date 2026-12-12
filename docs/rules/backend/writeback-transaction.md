@@ -77,6 +77,7 @@ order: 300
     生产者边界：matplotlib 的 Type 42 把 CFF 字体（`.otf`、苹方 / 冬青黑体 / Noto Sans CJK 这类字体集）写进
     TrueType 槽（`FontFile2` 里是 `OTTO`），刻进原件前换成同字形序号的真 TrueType。不换的话原件在 MuPDF 一类
     阅读器里画错字、文字层读不回。放在 409 的分支之后：失败出口不碰 staging。
+  * **备份根目录（2026-12-08）**：项目设置 `backup_dir` 覆盖一切；没设置时是 `<项目>/tavottofile/original_backups/`（`app.project_backup_dir`），没有项目时才是数据目录 `cache/original_backups/`（`legacy_backup_dir`）。旧位置里已有的备份不迁移、不删，新备份不再写那里；`BACKUP_KEEP` 清理只管当前根。事务不变式不变。
   * **commit**：备份 → 落盘 → 逐个 `tmp.replace(target)`。备份与替换**两轮不许
     交错**（QA 2026-09-24 SCI-05-B1：「备份一个、换一个」时第二个目标备份撞上
     磁盘满，PDF 已换、PNG 未换、`.updating` 残留、500）。备份目录**每次写回独占**

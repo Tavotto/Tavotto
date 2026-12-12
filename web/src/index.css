@@ -1608,6 +1608,8 @@
   --color-ink-2: var(--color-paper-ink-2);
   --color-ink-3: var(--color-paper-ink-3);
   --color-surface: var(--color-paper);
+  /* 纸上的卡片里「还没有预览」的那块底（欢迎状态的待生成图卡）：不跟界面走深色，否则白纸上嵌一块黑方块 */
+  --color-surface-2: color-mix(in srgb, var(--color-paper-ink) 4%, var(--color-paper));
   --color-surface-hover: color-mix(in srgb, var(--color-paper-ink) 4%, transparent);
   --color-surface-active: color-mix(in srgb, var(--color-paper-ink) 8%, transparent);
   --color-selected: color-mix(in srgb, var(--color-paper-ink) 12%, transparent);

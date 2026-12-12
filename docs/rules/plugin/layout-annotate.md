@@ -43,3 +43,18 @@ order: 135
 - 六个工具同 `tavotto_share_review` 处置：**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）；引擎没有
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。
+
+## 多图排版摘要 `tavotto_layout_story`（ADR 0235 第 2 期）
+
+- 只读、免费、不写盘、不读用户数据文件：`bridge.layout_story` 读排版 → 同一个 `layoutarrange.check_canvas`（面板白名单，名字 / 组名 / 脚本 / 画布文字出不来）→ `layoutdigest.build` + 量过的 `with_measured`，与桌面内置助手发给模型的是**同一份摘要**。回包：`digest`、`panels_by_ref`、`unmeasured`、`base_revision`。
+- **不带数据含义**（那条补句没批准，也不进插件工具）、不带显示名；各图已有的「(a)」形序号标签文字（每图至多一个、≤8 字）进摘要的 `label`（隐私句 2026-12-08 已覆盖），别的画布文字一个字不带。**不进 `usage.TOOLS`**（走 `other` 桶，同 `tavotto_layout_scene`）；引擎没有 `layoutdigest` / `layoutarrange` / `layoutannotate` 时不出现在 tools/list，调用回 `layout_story_unavailable`。
+- 引擎模块要登记进 `bridge.OPTIONAL_ENGINE_MODULES`（`layoutarrange`、`layoutdigest`），否则 `_optional_engine` 抛「不是登记过的可选引擎模块」。
+- 看护：`tests/test_mcp_layout_annotate.py::test_layout_story_is_a_free_read_only_digest_over_real_stdio`（真 stdio）；`tests/test_mcp_server.py::test_tools_list_shape` 钉工具顺序。
+
+## 直接排 `tavotto_layout_arrange_plan` / `tavotto_layout_arrange_apply`（ADR 0235 第 4 期，高级版）
+
+- 两步：plan 只算不写（复述 `echo` + `echo_digest`），apply 带回同一份 `intent` / `base_revision` / `echo_digest` 才写；撤销复用 `tavotto_layout_annotate_undo`（同一个撤销留存，同一把文档锁）。
+- 授权只在引擎 `quicklayout.plan` / `layoutarrangeapply.solve` 里判（`license.has` 登记位置不新增），**MCP 层不判权益**：无授权在起 worker 之前回结构化 `pro_required`，由 `_pro_required` 转给 Agent。
+- 落位与桌面 `applyPlanToDoc` 是严格同源对（黄金向量 `tests/golden/layout_arrange_apply_vectors.json`，登记在 `docs/rules/repo/same-origin-pairs.md`）；只写一张画布的 `objects` / `page` / `layoutGroups`，**页面变了桌面就不能三方合并**，所以固定 `keep` 画布模式。
+- 遥测走 `other` 桶（`tests/test_mcp_usage.py` 例外清单），工具描述预算 9000 不抬：细则放 `references/layout-annotate.md`。
+

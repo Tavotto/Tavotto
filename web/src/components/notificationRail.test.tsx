@@ -328,7 +328,7 @@ describe('「已改用你的环境」', () => {
     adopt()
     const name = t('engine.userEnvSource_conda', { ns: 'errors', label: 'lab' })
     expect(adoptedToast()!.textContent).toContain(
-      t('engine.userEnvAdopted', { ns: 'errors', name, version: '3.12.4' }),
+      t('engine.userEnvAdopted', { ns: 'errors', name }),
     )
     pointer(adoptedToast()!, 'pointerover')
     tick(ADOPTED_NOTICE_MS * 3)

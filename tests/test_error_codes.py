@@ -42,11 +42,16 @@ _SOURCE_FILES = (
     "engine/ai_bridge.py",
     # 「连接 AI」：`ConnectionRefused("<code>")` 由 app 的 `_connection_error` 漏斗转成 JSON
     "engine/ai_connections.py",
+    # 项目关联外部数据文件夹：`LinkError("<code>")` 由 app 的 `/api/ai/data-link` 转成 JSON
+    "engine/datalink.py",
     # 「生成可编辑版本」（ADR 0143）：`ConvertError("<code>")` 由 app 的 `_convert_error` 漏斗转成 JSON
     "engine/ai_convert.py",
     "engine/project_refresh.py",
     "engine/atomicio.py",
     "engine/profilestore.py",
+    # `DocumentError("<code>")`（排版读写 / 命名）由 app 的 `DocumentError` 漏斗转成 JSON；S12 补进来：
+    # 它的三个码（`reserved_name` / `figure_snapshot_invalid` / `schema_too_new`）此前没有任何文案
+    "engine/documents.py",
     "engine/exportreq.py",
     "engine/exportjob.py",
     # 离线教程（ADR 0039）：`TutorialError("<code>")` 由 app._tutorial_error 转成 JSON
@@ -78,6 +83,10 @@ _CODE_REGISTRIES = (
     "tavotto.engine.scriptbackup",
     "tavotto.engine.scriptedit",
     "tavotto.engine.scriptstyle",
+    # 原子落盘的阶段 code + 按 errno 归出的原因 code（`AtomicWriteError.public_code`，不是字面量，扫描器看不见）
+    "tavotto.engine.atomicio",
+    # 项目根身份守卫（B4）：`ProjectFolderMissing.code`，由 app 的全局 409 漏斗转成 JSON
+    "tavotto.engine.projectroot",
     "tavotto.engine.runconfig",
     "tavotto.tiffprobe",
     "tavotto.engine.texdiag",
@@ -113,6 +122,7 @@ def _registry_codes() -> set[str]:
 _ERROR_CLASSES = frozenset(
     {
         "AgentError",
+        "LinkError",
         "ConnectionRefused",
         "RefreshError",
         "AtomicWriteError",
@@ -237,6 +247,9 @@ def test_declared_codes_keep_literal_response_and_legacy_assignment_shapes(sourc
 # code——审计 P1-02：错误尾部不许泄漏中文，所以每个 code 都要有两种语言的
 # 文案，且占位符与 params 对得上）
 USER_VISIBLE_CODES = {
+    # S5「停止」`POST /api/engine/stop` 之后，还在准备阶段的旧渲染拿到 409：本页发起的请求已被中止、读不到它，
+    # 但别的窗口或之后的读取仍可能看到，所以给正式文案
+    "render_stopped": set(),
     # Journal facts inspection may return a bounded result error.
     # ADR 0178 修订 2026-11-25：「读懂数据」选用哪个 AI，指定的连接此刻不在可选清单里
     "understanding_connection_unavailable": set(),
@@ -267,11 +280,12 @@ USER_VISIBLE_CODES = {
     "svg_scene_invalid": set(),
     "no_project": set(),
     "missing_path": set(),
-    "mkdir_failed": {"reason"},
+    "mkdir_failed": set(),
     "unsafe_project_name": {"name"},
     "open_project_failed": {"reason"},
     "invalid_path": set(),
     "dir_missing": {"path"},
+    "document_requires_newer": set(),
     "pinned_full": {"max"},
     "permission_denied": {"path"},
     "read_failed": {"reason"},
@@ -281,6 +295,11 @@ USER_VISIBLE_CODES = {
     "backend_unavailable": {"reason"},
     "export_render_failed": {"id", "name", "reason"},
     "invalid_document": set(),
+    "reserved_name": {"product"},
+    "figure_snapshot_invalid": set(),
+    "chart_source_mismatch": set(),
+    "non_finite_on_disk": set(),
+    "schema_too_new": {"product"},
     "package_file_missing": set(),
     "package_invalid": {"reason"},
     "package_destination_invalid": set(),
@@ -288,6 +307,7 @@ USER_VISIBLE_CODES = {
     "package_schema_unsupported": set(),
     "figure_snapshot_unavailable": set(),
     "package_schema_too_new": {"schema"},
+    "package_requires_newer": set(),
     "scan_failed": {"reason"},
     "perf_report_rejected": {"reason"},
     "perf_report_write_failed": set(),
@@ -300,7 +320,7 @@ USER_VISIBLE_CODES = {
     "environment_check_running": set(),
     "user_environment_incomplete": {"packages"},
     "user_environment_unverifiable": set(),
-    "engine_files_incomplete": set(),
+    "engine_files_incomplete": {"product"},
     "write_outside_roots": set(),
     "import_folder_unreadable": {"folder"},
     "import_folder_abi_mismatch": {"abi", "current", "folder"},
@@ -364,6 +384,7 @@ USER_VISIBLE_CODES = {
     "change_plan_too_large": set(),
     "change_plan_render_failed": set(),
     "change_plan_figure_changed": set(),
+    "change_plan_source_differs": set(),
     "change_plan_empty": set(),
     "change_plan_failed": set(),
     "change_plan_script_no_change": set(),
@@ -500,6 +521,11 @@ USER_VISIBLE_CODES = {
     "tables_labels_collide": set(),
     "data_figure_recipe_invalid": set(),
     "data_path_outside_project": set(),
+    # 项目关联外部数据文件夹（ADR 0178 修订 2026-12-10）
+    "data_link_invalid": set(),
+    "data_link_not_found": set(),
+    "data_link_overlaps_project": set(),
+    "data_link_unwritable": set(),
     "data_not_found": set(),
     "data_not_csv": set(),
     "data_too_large": set(),
@@ -538,6 +564,7 @@ USER_VISIBLE_CODES = {
     "box_violin_n_small": set(),
     "hist_density_n_small": set(),
     "fit_line_n_small": set(),
+    "band_n_small": set(),
     "bar_baseline_invalid": set(),
     "bar_needs_summary": set(),
     "line_duplicate_x_unconfirmed": set(),
@@ -583,7 +610,7 @@ USER_VISIBLE_CODES = {
     "ai_agent_needs_auth": {"agent"},
     "ai_agent_not_usable": {"agent"},
     "ai_agent_install_unsupported": {"agent"},
-    "ai_cli_update_unavailable": {"agent"},
+    "ai_cli_update_unavailable": {"agent", "product"},
     "ai_agent_login_unsupported": {"agent"},
     "ai_agent_login_failed": {"agent"},
     "ai_agent_executable_invalid": {"path"},
@@ -603,10 +630,16 @@ USER_VISIBLE_CODES = {
     "revision_unreadable": set(),
     "registry_reload_failed": {"reason"},
     "project_closed": set(),
-    "non_finite_number": {"reason"},
-    "write_failed": {"reason"},
-    "replace_failed": {"reason"},
-    "dir_fsync_failed": {"reason"},
+    # `atomicio` 这一族：载荷只有 `error` + `code`，**不带 params**——文案里不许有占位符
+    # （反向断言见 `test_atomicio_family_texts_use_only_params_the_payload_carries`）
+    "non_finite_number": set(),
+    "write_failed": set(),
+    "replace_failed": set(),
+    "dir_fsync_failed": set(),
+    "disk_full": set(),
+    "folder_read_only": set(),
+    # B4：项目文件夹被改名 / 挪走后的写入一律 409（`ProjectFolderMissing`），不带 params
+    "project_folder_missing": set(),
     "write_back_disabled": set(),
     "write_back_warnings": set(),
     "write_back_future_props": set(),
@@ -885,6 +918,8 @@ SCANNED = [n for n in _SOURCE_FILES if (SRC_DIR / n).is_file()]
 #: 分诊）。会话 guard 那几个的拒绝对象是攻击页面/畸形请求，正常界面路径由
 #: main.tsx 的专用启动页兜住；401 的 session_auth_required 另有 backend 文案。
 NON_UI_CODES = {
+    # S5 `POST /api/engine/stop`：前端总是带着当前图的 id 来停，只有手写的坏请求才会拿到它，不展示文案
+    "invalid_id",
     # 画布角标问 PDF 原件字体（ADR 0139 修订 2026-11-24）`GET /api/panel-font-facts`：前端只对 PDF 原件来问，
     # 失败记成 failed、角标不出，不展示文案
     "not_pdf",
@@ -907,6 +942,9 @@ NON_UI_CODES = {
     "propose_cancelled",
     # 视图范围加脚本（ADR 0184）：前端只在后台顺手发、名字已是项目相对路径，失败不出界面
     "invalid_script_name",
+    # 「让 AI 整理数据」经订阅 CLI 的 MCP 回调（ADR 0215 修订 2026-12-07）：调用方只有 `tavotto fix-mcp --prepare-id`
+    # 子进程（token 不对 / 会话已结束时回 403），桌面界面从不请求这两个端点，不展示文案
+    "prepare_tool_forbidden",
     # Conversion-run diagnostics are mapped by ai_convert._failure_check to the
     # existing UI reason run_failed; they are not HTTP response codes.
     "capture_incomplete",
@@ -967,6 +1005,16 @@ DATA_ONLY_PARAMS = {
     "siwc_login_failed": {"reason"},  # 闭集原因码（siwc_login.REASONS），前端按它挑具体文案
     # 闭集策略类别挑句子、错误号给诊断与 AI，都不进文案
     "module_blocked_by_os_policy": {"policy", "winerror"},
+    # S12：后端异常原文（OSError / str(exc)）只留在 params 里给有「详情」位的界面用，不再插进那一句话
+    "export_failed": {"error"},
+    "format_failed": {"error"},
+    "export_dir_unwritable": {"error"},
+    "tmp_dir_failed": {"error"},
+    "publish_failed": {"error"},
+    "report_failed": {"error"},
+    "report_write_failed": {"error"},
+    "internal_error": {"reason"},
+    "read_failed": {"reason"},
 }
 
 

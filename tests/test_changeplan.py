@@ -2050,3 +2050,18 @@ def test_decorative_patch_is_not_data_but_bars_are():
     got = {e["gid"] for e in ff.data_elements(m, "axes_0")}
     assert "axes_0.patches_0" not in got
     assert {"axes_0.patches_1", "axes_0.bars_0"} <= got
+
+
+def test_layout_todos_are_hint_rows_without_groups_or_unhandled():
+    """`layout` 待办（ADR 0235）：只是一行提示——不补意见、不进 groups / unhandled、建卡时原样带出，不会被结算成 not_addressed。"""
+    assert "layout" in cp.TODO_KINDS
+    raw = [_todo("a1", "线条加粗"), _todo("a2", "三张图的图例保持一致", "layout")]
+    groups = [_tgroup("a1", "线条加粗", "g1")]
+    rows = cp.build_todos(raw, groups, [])
+    assert [(r["kind"], r["label"]) for r in rows] == [
+        ("figure", "线条加粗"),
+        ("layout", "三张图的图例保持一致"),
+    ]
+    assert "group_key" not in rows[1]
+    out = cp.with_todo_comments([], raw)
+    assert [c["id"] for c in out] == ["a1"]

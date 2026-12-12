@@ -63,6 +63,11 @@ order: 60
 - **export 的两个可选「保留文字」字段（ADR 0144，加字段协议）**：`svg_fonttype`（`"none"`，仅 `format=svg`）与 `svg_text_path`
   （要带 `svg_path`、不与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
   旧 worker 静默忽略，父进程只对签名里有这两个参数的 worker 带上，回退为 path 版。看护 `tests/test_worker_svg_pair.py`、`tests/test_export_svg.py`。
+- **export 的 `transparent`（QA 1207 P1-5，加字段协议，2026-12-08）**：严格布尔、只给 `format=pdf`、不与 `svg_path` 同用（否则 `bad_request`）；
+  `do_export` 里 `savefig(transparent=True, facecolor="none", edgecolor="none")`——figure / axes 底色画这一次时去掉、画完还原；应答多 `transparent: true`，
+  旧 worker 不认字段、应答里没有，调用方（`app._serialize_figure_with_worker`）据此退回「只去页面底」并记 warning。给位图用的中间 PDF；矢量成品不走它
+  （`app._export_produce_transparent_pass` 分两遍）。Python 池、workerd、bridge、native 四处 `export(..., transparent=)` 只在传了时带上，workerd 原样透传。
+  看护 `tests/test_export_transparent_figure.py`。
 - **export 的 `data_points`（ADR 0208 §二，加字段协议，2026-11-24）**：`[{axes: gid, x, y}]`（数或串，至多
   `wireproto.MAX_DATA_POINTS` = 256 个；不与 `snapshot_only`、`svg_path` / `svg_text_path` 同用——配对 SVG 的单次绘制与测量钩子叠用没验证过），回包多 `data_points` 与 `draw_manifest`（**这次导出绘制**
   量出的 manifest，锚点的元素框也取它）。逐点 `{status: "ok", xy: [x, y], in_view}`（图幅分数、top-origin）或
@@ -104,6 +109,9 @@ order: 60
   workerd 的 `max_sessions` 只是兜底，渲染池拿到客户端时写进 `session_cap = pool.workerd_session_cap()`（池能取到的上界 + 一次性会话余量），**绝不比池紧**——比池紧时它悄悄杀掉池以为还活着的会话，`require_built` 导出直接 `svg_source_unavailable`。
   取会话带闭集意图 `purpose`（`foreground` 缺省 / `neighbour`，`acquire_purpose()` 上下文，请求体可选字段）：`neighbour` 命中热会话不刷新 `last_used`；
   需要冷启动而别的活会话已满上限 → `background_render_deferred`（HTTP 409，不是失败，前端保留旧画面）；淘汰时「仅后台用过」的会话先走。
+- **正在收尾 ≠ 关不掉**：被淘汰 / 摘除的会话从 `_detach_for_retirement` 起带 `_retiring`，`_shutdown_retired` 收完才放下。它们照样占冷启动名额，
+  但名额被它们占满时 `acquire` **出锁等**（`_wait_for_retirement`，连续 `RETIRE_WAIT` 秒一条都没收完才报 `session_dead`）；关闭已失败的围栏照旧当场拒绝。
+  图数多过上限时整画布改样式，每张图都走这条路——当场拒绝的话用户看到的是「多半是内存不够」。
 - **LRU 淘汰不收「刚取到、还没发请求」的会话（Python 池）**：`acquire` 给会话打 `ACQUIRE_LEASE`（30 秒）租约，
   调用方第一条请求拿到 `w.lock` 即清零；租约内上限淘汰（`max_alive()`）跳过它（上限因此是软的）。否则淘汰线程的优雅
   `shutdown()` 与该调用方的首条请求在 `w.lock` 上竞争，淘汰一赢，worker 按 shutdown 正常退出（退出码恒为 0），
@@ -268,6 +276,16 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 安装目录，判据不同，保持不动，它读到的 `os.environ` 已含本补全）。代价：装完 TeX 后要重启 Tavotto 才读到新装的 `/etc/paths.d/TeX`，
 文案正是这么说的「装完重启 Tavotto」；宏包装上后同一会话重跑即重新验证（kpathsea 每次编译现查，
 不依赖环境代）。看护 `tests/test_loginpath.py`（PATH 补全与 worker / 探测同一份）、`tests/test_tex_diagnostics.py`（stub）与 `tests/test_tex_toolchain_real.py`（真 TeX，没有时 environment-blocked）。
+
+## 用户停止构建（`POST /api/engine/stop`，画布角标「停止」）
+
+与 `/api/engine/invalidate` 共用目标解析（`app._engine_session_target`）与原语（`pool.invalidate`），差别三处：`any_source=True`（同一项目、脚本、运行配置下，来源图 / 已采用图幅那类带「所选产物身份」的会话一并杀，否则停止找不到真正在跑的 worker——Codex #2827）、`force=True`（当场 `force_kill`，
+不抢 `w.lock`——死循环脚本占着它时优雅关停永远走不到 kill）与**作废在途请求**。后者靠 `_STOP_MARKS[(项目, 脚本, 运行配置)]`（按运行配置区分：停 A 不让同脚本另一份配置 B 的准备阶段渲染跟着 409）：渲染请求起跑时记 `time.monotonic()`，
+取到会话后若停止标记比它新，回 409 `render_stopped` 并发 `render.failed`、不起跑脚本（准备阶段池里没有会话可杀，只能由请求自己认账；
+不杀它取到的会话——可能已被停止之后的「重新运行」共用）。只作用于**这一份**运行配置；native 会话不杀（`stopped: false, reason: native_session`）；
+没有会话可杀仍 200（与「跑完」赛跑，输了不是错误）；关停未确认回 `stopped: false, reason: session_dead`、不抛。前端入口是 `renderScheduler.stopBuildOf`：先撤掉这个文件各面板已排的防抖渲染（否则定时器触发后会自己重开构建），再调 `renderStore.stopBuild`——它先 abort 在途请求再调端点，
+变体条目回到发请求之前的样子（不是 error）、`wantPatches` 保留（同步器不自动重发）；`resumeBuild` = `markStale`。看护：`tests/test_engine_stop.py`、
+`web/src/store/renderStopBuild.test.ts`、`web/src/canvas/panelStopBadge.test.tsx`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

@@ -239,7 +239,10 @@ def test_layout_save_is_atomic(client, tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", boom)
     resp = client.post("/api/layouts/主图", json={"schema": 2, "objects": [{"type": "text"}]})
     assert resp.status_code == 500
-    assert resp.get_json()["code"] == "replace_failed"
+    # 阶段是 replace_failed，对外按真实原因（ENOSPC）归成 disk_full；响应不带 params、不含路径
+    body = resp.get_json()
+    assert body["code"] == "disk_full" and "params" not in body
+    assert str(tmp_path) not in str(body)
 
     assert (tmp_path / "主图.json").read_text(encoding="utf-8") == good
     assert not list(tmp_path.glob("*.tmp"))

@@ -223,6 +223,32 @@ i18n），用户自己起的名字**不翻译**。id 与版本留在技术详情
 规范仍只用于检查。ADR 0155 §12 的「按期刊调整」是**样式**侧的一次显式动作：用户在样式面板点了才改，走样式绑定唯一的写路径（改所跟随的样式、
 或新建一份并跟随），一次 commit、撤销一步——与用户手动把刻度字号改成 7 是同一件事，只是数从期刊来。选期刊本身不改任何图。
 
+## 6e. 修订（2026-12-10）：「检查依据」与「样式默认」分离，未选目标时按通用可读性检查
+
+起因：体验报告 v3.1 第 6 条（维护者 2026-12-09 裁决：方案 C）。未绑定规范的画布此前回退 `default_profile`（`lab-publication-v1`，课题组内部规范），
+于是没选任何期刊的新手也被「与某课题组偏好不一致」的问题淹没（页面比例、字体族、线宽档位、刻度朝向……），分不清「会被退稿」与「风格建议」。
+
+**裁决**：「默认规范」拆成两个概念，数据权威仍只有 `publication.json` 一份：
+
+* **样式默认**（`default_profile`，不变）：新画布的字体 / 页宽预设 / 导出默认、候选图的栏宽与字号、序号标签的字体族。TS：`resolveStyleSpec()`；回退 `DEFAULT_PROFILE_ID`。
+* **检查依据**（新键 `check_default_profile` = `readability-v1`）：回答「这个项目按什么检查」。TS：`resolveCheckSpec()`；顺序 **画布绑定（含按期刊选的绑定）→ `readability-v1`**。
+  解析规则（快照 > 跟随全局 > 全局现值 > 内置回退，ADR 0029 §2）两条路**完全相同**，只有最后的内置回退不同。后端同一口径：`profiles.check_profile_id()` ↔ `CHECK_PROFILE_ID`，
+  `profilestore.resolve_spec(None)`（MCP / Codex 插件会话打开、`tavotto_preflight` / `fix_to_journal` / `make_journal_ready`）取它；
+  唯一例外：只给了手写 `journal` 覆盖、没给 id —— 调用方已亮出自己的投稿要求，覆盖仍叠在样式默认上、与此前逐字相同（前端绑定一定带 id，没有这种情形）。
+* **走检查依据的消费点**：`lib/validation.ts`（经 `validationStore.collectCanvases`）、导出对话框的检查摘要与导出前检查（`ExportDialog` / `exportBatchInput`，`summaryFor` 同源）、
+  一键修复（`IssueFixButton` / `issueFixActions`）、一键排版与改图助手的检查口径（`changePlanStandard`）、拖拽缩放的字号下限提示（`interactions`）、设置页「本项目在用」、投稿核对。
+  导出对话框里「没绑过规范时的初值」`exportDefaults.profileId` 也随之取检查依据（它只在文档无绑定时当规范下拉的初值；用户存过的选择照旧）。
+* **`readability-v1`（「通用可读性」，列出）**：叠在中性底 `journal-base-v1` 的字段上——不限宽高比、不限拉丁字体、不要求中日韩回退、线宽无档位、坐标轴 / 图例策略为空；
+  数值只有四处且 `source` 写明出处：字号下限 **6 pt**（维护者 2026-12-09 定；对照期刊库已核对原文：Nature 5 pt、Science 5 pt、Elsevier 上下标 6 pt，6 pt 是读者可读底线而非任何期刊的投稿要求）、
+  位图 300 dpi、字号上限 72 pt、图例字号下限 6 pt。等级：越界（`element-outside-figure` / `out-of-page`）、缺素材、渲染失败、未生效覆盖、**缺字形（`glyph-missing`，维护者定为 error）**、位图 DPI 不足为 **error**；
+  字号过小、公式排不出、文字重叠等 **warn**（不拦导出）；其余版式偏好一律 suggestion。选了期刊后按期刊自己写的数判（ADR 0155：期刊没写的项不补，也不拿它补）。
+* **「严格检查」**：`lab-publication-v1` 在界面上的名字由「默认规范」改为「严格检查」（`builtin.spec.lab-publication-v1`；英文 Strict check），`profile_id`、JSON 里的 `label` 与 `version` **一字不动**
+  ——它们进快照，改了内容比较（「有没有新版」的判据）会让所有已绑定的项目都报「有新版可同步」。`readability-v1` 的界面名「通用可读性」（General readability）。
+* **兼容**：已绑定 `lab-publication-v1` 的画布检查结果与此前逐字相同；只有**从未绑过规范**的画布从课题组规范改为通用可读性，结果变少（这正是目标）——写进版本说明。
+  `preflight.py` / `preflight.ts` 的判据一个字没改，只新增规范数据与 golden `readability-*` 向量（只新增）。
+* **导出面板不再看本机偏好**：此前未绑定的画布在导出面板里按「上次选的规范」（`exportDefaults.profileId`，任一导出设置变更都会把当时的值连带写出，多数老用户存的就是 `lab-publication-v1`）检查，与问题面板可能说两套话；
+  现在两处都只认画布绑定、没绑就是检查依据。`exportDefaults.profileId` 仍存（新值的初值取检查依据），只是不再参与检查。
+
 ## 7. 看护
 
 | 判据 | 在哪 |
@@ -235,6 +261,7 @@ i18n），用户自己起的名字**不翻译**。id 与版本留在技术详情
 | 8 pt：默认规范只有一个数；求值器/界面**没有硬编码残留**（代码搜索式看护）；两侧兜底常量同源；显式存下的 8.5 仍然生效 | 同上 + `tests/test_preflight.py` |
 | 两条字号检查仍然是两条（`free-form-v1` 6.0 / 5.0） | `tests/test_preflight.py` |
 | 快照优先、内容判据、跟随、globalMissing、期刊覆盖 | `web/src/lib/specBinding.test.ts` |
+| 检查依据与样式默认分开（6e）：`resolveCheckSpec` 回退 `readability-v1`、`resolveStyleSpec` 仍回退 `lab-publication-v1`、已绑定的结论逐字相同；后端 `resolve_spec(None)` 取检查依据 | `web/src/lib/specBinding.test.ts`；`tests/test_profile_store.py`；golden `readability-*` |
 | 后端不在退内置、形状不对不抹清单、并发撞车留现值 | `web/src/store/profileStore.test.ts` |
 | 应用样式一条历史可撤销（含背景）、选规范正确 dirty 并带快照、同步是另一条历史 | `web/src/store/styleAndSpec.test.ts` |
 | 默认界面不出现 id/版本、内置只读、Style/Spec 不混改、可达名与 `aria-current` | `web/src/components/settings/profilesSettings.test.tsx` |

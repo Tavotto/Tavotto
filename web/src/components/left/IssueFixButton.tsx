@@ -3,7 +3,7 @@ import { msg, t as translate, type UiMessage } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { fixOptions, SINGLE_ACTION_RULES } from '@/lib/issueFix'
 import { fixLabel } from '@/lib/validationText'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveCheckSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
 import { deferWhileWindowHeld } from '@/store/documentRestore'
@@ -51,7 +51,7 @@ export function FixButton({
   const specs = useProfileStore((s) => s.specs)
   const doc = useDocumentStore((s) => s.doc)
   const profile = useMemo(
-    () => resolveDocumentSpec(doc.profile, toCatalog(specs)).profile,
+    () => resolveCheckSpec(doc.profile, toCatalog(specs)).profile,
     [doc.profile, specs],
   )
   const fixing = useUiStore((s) => s.fixing)

@@ -7,15 +7,16 @@
  * 重试同一地址（cache-bust 参数 `r=<n>`，最多 `RENDER_RETRY_DELAYS_MS.length` 次）；`src`
  * 变了计数归零、挂着的定时器取消。
  *
- * **只对 `/api/render` 的地址重试**：blob / data URL、`/api/file`（磁盘原件）失败不是背压，
+ * **只对 `isRenderUrl` 认得的地址重试**（`/api/render` 与同一条队列的 `/api/projects/thumb/image`）：blob / data URL、`/api/file`（磁盘原件）失败不是背压，
  * 重试三次只会把一个真错误晚报几秒。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export const RENDER_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 4000]
 
+/** 走 render child 队列、满了回 503 的两个端点：素材预览与主页最近项目的小缩略图 */
 export function isRenderUrl(src: string): boolean {
-  return src.includes('/api/render?')
+  return src.includes('/api/render?') || src.includes('/api/projects/thumb/image?')
 }
 
 /** 第 n 次重试的地址：同一资源、不同查询串（浏览器不会复用那次失败的缓存条目） */

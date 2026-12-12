@@ -702,7 +702,9 @@ TOOL_NAMES = (
     "create_file",
     "edit_file",
     "finish",
+    "inspect_data",
     "list_dir",
+    "propose_figures",
     "read_file",
     "read_image",
     "run_python",
@@ -1269,5 +1271,6 @@ TOOLSETS: dict[str, TaskToolset] = {
     ConvertToEditableToolset.task_type: ConvertToEditableToolset(),
 }
 
+# `data_to_figure` 工具集（ADR 0236 §三）同样单独一个文件 `data_figure_tools.py`、同样自己登记，需要它的入口自己导入。
 # `data_prepare` 工具集在 `prepare_tools.py`（单独一个文件）：它导入本模块并把自己登记进 TOOLSETS。本模块**不**反向导入它（否则成 import 环）；
 # 需要这个任务的入口自己导入 `prepare_tools`（`runner_cli`、`ai_data_prepare`）。

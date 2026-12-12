@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { literal } from '@/i18n'
 import { setCurrentProjectId } from '@/lib/session'
-import { renderFailureOwner } from './renderStore'
 import { useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
 
@@ -31,7 +30,6 @@ beforeEach(() => {
 
 describe('换项目撤掉旧项目的 toast', () => {
   it.each([
-    ['render.failed', renderFailureOwner('p1', 'Fig1.pdf')],
     ['project.error', 'project.error:p1'],
     ['export.result', 'export.result'],
   ])('%s 主人的 toast：切到 B 之后不在', async (_n, owner) => {

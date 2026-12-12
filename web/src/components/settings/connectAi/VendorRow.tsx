@@ -6,7 +6,8 @@ import { effectiveConnection, type AiAgentId, type AiConnection, type AiVendor }
 import { actionForReason, canCheckConnection, connActionLabel, isCheckableError, probeReasonText, type ConnAction } from '@/lib/connectionCheck'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
-import { requestConnectAi, requestEditConnection, runConnectionCheck } from '@/store/connectAiStore'
+import { requestConnectAi, requestEditConnection, runConnectionCheck, useConnectAiStore } from '@/store/connectAiStore'
+import { useUiStore } from '@/store/uiStore'
 import { Button } from '../../ui/Button'
 import { StatusPill } from '../../ui/StatusPill'
 import { BrandLogo } from '../BrandLogo'
@@ -17,6 +18,7 @@ import { connectionErrorText, loginAgentOf, methodsOf, vendorName } from './vend
 import { AgentStepAction } from './AgentStepAction'
 import { useLoginAfterInstall } from './useAgentInstall'
 import { refreshAndFind, useLoginFlow } from './useLoginFlow'
+import { useSubscriptionManage } from './useSubscriptionManage'
 import { VendorKeyForm } from './VendorKeyForm'
 
 /**
@@ -55,6 +57,7 @@ export function VendorRow({
   const multi = methods.length > 1
   const method = methods[0]
   const flow = useLoginFlow(vendor, method, onConnected)
+  const subscription = useSubscriptionManage(vendor, method, connection)
   useLoginAfterInstall(loginAgentOf(vendor, method) as AiAgentId, `row:${vendor.id}`, flow.begin)
   const loginAgent = useAiStore((st) => (method.kind === 'login' ? st.caps?.agents.find((a) => a.id === loginAgentOf(vendor, method)) : undefined))
 
@@ -68,7 +71,8 @@ export function VendorRow({
   const hosted = method.kind === 'hosted'
   const hostedActive = useAiStore((st) => hosted && !!connection && effectiveConnection(st.connection, st.caps)?.id === connection.id)
   const canManage = !multi && !hosted && ready && !!manage && connection?.route !== 'cli:codex' && connection?.route !== 'cli:claude' && !connection?.id.startsWith('sub:')
-  const unavailable = !multi && !method.available
+  // 断开（停用）后 CLI 仍算装着（`available` 为真），入口是「重新连接」而不是「登录」
+  const unavailable = !multi && (!method.available || loginAgent?.state === 'disabled')
   const [checking, setChecking] = useState(false)
   // 检查过一次仍不通时，以这次的结论为准（连接视图里的旧原因不再用）；null = 还没检查过
   const [checkedReason, setCheckedReason] = useState<string | null>(null)
@@ -140,6 +144,24 @@ export function VendorRow({
         </Button>
       </span>
     )
+  } else if (hosted && vendor.locked) {
+    // 没有授权：这一行只是开通入口（不是连接、不可选）；点它 = 收起本弹窗 / 设置、打开 Pro 页（与设置里的 Pro 入口同一个动作）
+    action = (
+      <Button
+        variant="secondary"
+        size="sm"
+        data-connect-action="hosted-unlock"
+        onClick={() => {
+          const ui = useUiStore.getState()
+          useConnectAiStore.getState().close()
+          ui.setSettingsOpen(false)
+          ui.setProOpen(true)
+        }}
+      >
+        {cx('hostedUnlock')}
+        <ChevronRight size={ICON_SIZE.xs} aria-hidden />
+      </Button>
+    )
   } else if (hosted) {
     action = !connection || !ready ? null : hostedActive ? (
       <StatusPill tone="ok" dot data-connect-state="ready">
@@ -160,9 +182,14 @@ export function VendorRow({
     )
   } else if (ready) {
     action = (
-      <StatusPill tone="ok" dot data-connect-state="ready">
-        {cx('connected')}
-      </StatusPill>
+      <>
+        {!subscription.switching && (
+          <StatusPill tone="ok" dot data-connect-state="ready">
+            {cx('connected')}
+          </StatusPill>
+        )}
+        {method.kind === 'login' && subscription.actions}
+      </>
     )
   } else if (checkable) {
     // 换个 AI：弹窗里其它厂商就在下面，不再叠一层；设置页里才给这个按钮
@@ -247,7 +274,9 @@ export function VendorRow({
           )}
         </span>
       </div>
-      {!multi && method.kind === 'login' && flow.hint && <div className="pl-9 pt-1">{flow.hint}</div>}
+      {!multi && method.kind === 'login' && (ready ? subscription.hint : flow.hint) && (
+        <div className="pl-9 pt-1">{ready ? subscription.hint : flow.hint}</div>
+      )}
       {open && !ready && (!checkable || connAct === 'refill_key') && !multi && method.kind === 'key' && (
         <div className="pl-9 pt-2">
           <VendorKeyForm vendor={vendor} method={method} connectionId={connection?.id} onConnected={onConnected} />

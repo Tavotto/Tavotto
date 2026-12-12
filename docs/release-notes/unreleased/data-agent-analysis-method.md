@@ -1,0 +1,5 @@
+## The data assistant now works out what to compute, and starts on trajectories by itself
+
+When a data file is only raw material (a simulation trajectory, an instrument export, a long log), the AI that prepares your data now first works out what question the file can answer and computes the quantity that answers it, such as per-frame surface roughness (Ra, Rq) for a trajectory, instead of copying raw columns into a table. It states how each quantity was computed in its summary so you can check it.
+
+If you have a Key or account-login AI connected, clicking a file whose raw content only makes sense after computing something (trajectory and log formats such as `.lammpstrj`, `.dump`, `.xyz`, or when the data-reading step judges that a script would give a better result) now starts the AI preparation for that file automatically, once per file. The same note about what is sent to your AI stays open next to it, and the line above the chart tells you while the script is running. Turn off "Prepare data with AI" in the AI menu to stop this.

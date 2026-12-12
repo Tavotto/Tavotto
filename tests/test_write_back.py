@@ -1423,3 +1423,65 @@ def test_verify_replay_answers_script_input_with_the_hot_answers(client, tmp_pat
     assert [k["script_inputs"] for k in seen] == [hot.last_build_script_inputs]
     # 解释器钉热会话自己的（#820 r4221133372）：形状与 `pool.pin_of_worker` 同一个出处
     assert [k["pinned"] for k in seen] == [m.engine_pool.pin_of_worker(hot)]
+
+
+# ---------------------------------------------------------------- 备份的默认位置（2026-12-08）
+def test_default_backup_root_is_inside_the_project_store(client, tmp_path, monkeypatch):
+    """没有项目设置时备份落在 `<项目>/tavottofile/original_backups/`，不再进数据目录的 cache。"""
+    figs = _figs(tmp_path)
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    ctx = m.PROJECTS[next(iter(m.PROJECTS))]
+    expected = figs / "tavottofile" / "original_backups"
+    assert m.project_backup_dir(ctx) == expected
+    assert not str(m.project_backup_dir(ctx)).startswith(str(m.CACHE_DIR))
+
+    resp = client.post("/api/engine/update_source", json={"id": "Fig1.pdf", "patches": []})
+    assert resp.status_code == 200, resp.get_json()
+    backup = Path(resp.get_json()["backup_dir"])
+    assert backup.parent == expected and (backup / "Fig1.pdf").is_file()
+    # 备份进了 tavottofile/，不能被当成素材
+    assert all(
+        "original_backups" not in a["id"] for a in client.get("/api/panels").get_json()["panels"]
+    )
+
+
+def test_old_cache_backups_are_left_alone_and_not_pruned_or_moved(client, tmp_path, monkeypatch):
+    """旧位置（数据目录 cache/original_backups）里已有的备份不挪、不删，也不被新根的清理碰到。"""
+    figs = _figs(tmp_path)
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    old_root = m.legacy_backup_dir()
+    old = old_root / "0101_000000"
+    old.mkdir(parents=True)
+    (old / "Fig1.pdf").write_bytes(b"old-original")
+    for _ in range(2):
+        assert (
+            client.post(
+                "/api/engine/update_source", json={"id": "Fig1.pdf", "patches": []}
+            ).status_code
+            == 200
+        )
+    assert (old / "Fig1.pdf").read_bytes() == b"old-original"
+    new_root = figs / "tavottofile" / "original_backups"
+    assert len([p for p in new_root.iterdir() if p.is_dir()]) == 2  # 新备份进新根
+    assert m.prune_backups(new_root, keep=1) == 1  # 清理只管新根
+    assert (old / "Fig1.pdf").read_bytes() == b"old-original"
+
+
+def test_explicit_backup_dir_setting_still_wins(client, tmp_path, monkeypatch):
+    figs = _figs(tmp_path)
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    custom = tmp_path / "my_backups"
+    assert (
+        client.patch("/api/project/settings", json={"backup_dir": str(custom)}).status_code == 200
+    )
+    resp = client.post("/api/engine/update_source", json={"id": "Fig1.pdf", "patches": []})
+    assert resp.status_code == 200, resp.get_json()
+    assert Path(resp.get_json()["backup_dir"]).parent == custom
+    assert not (figs / "tavottofile" / "original_backups").exists()
+    # 清掉设置回到项目内默认
+    client.patch("/api/project/settings", json={"backup_dir": ""})
+    ctx = m.PROJECTS[next(iter(m.PROJECTS))]
+    assert m.project_backup_dir(ctx) == figs / "tavottofile" / "original_backups"

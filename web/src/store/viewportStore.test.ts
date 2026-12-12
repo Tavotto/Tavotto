@@ -388,6 +388,21 @@ describe('fitRectAnimated', () => {
     expect(s.panY).toBeCloseTo(want.panY)
   })
 
+  it('同一刻连着两次取景：第一段补间还没走一帧就被第二次（落点 = 当前位置）接管，读数回到第二次的落点，不停在被掐断那段的终点', () => {
+    const st = () => useViewportStore.getState()
+    const page = { x: 0, y: 0, w: 150, h: 100 }
+    setReducedMotion(true)
+    st().fitRectAnimated(page) // 先停在排版取景上（瞬时）
+    setReducedMotion(false)
+    // 等价于点一下加了好几张图：先按单图取景（落点很大），紧接着又按排版取景（落点 = 当前位置）
+    const here = { zoom: st().zoom, panX: st().panX, panY: st().panY }
+    st().fitRectAnimated({ x: 40, y: 30, w: 30, h: 20 }) // 单图取景：补间开始，zoom 还没动
+    expect(st().readoutZoom).toBeGreaterThan(here.zoom)
+    st().fitRectAnimated(page) // 排版取景：落点就是 `here`
+    expect({ zoom: st().zoom, panX: st().panX, panY: st().panY }).toEqual(here)
+    expect(st().readoutZoom).toBeCloseTo(here.zoom)
+  })
+
   // #706 评审 P2：会话只记 `fitted` 时，切走再切回按页面重新适配，伸出页面的那截图被裁掉，
   // 之后窗口缩放也只按页面算
   it('切画布标签再切回：仍按那块矩形取景；之后舞台变尺寸也按它重算', async () => {

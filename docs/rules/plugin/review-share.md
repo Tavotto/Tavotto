@@ -37,7 +37,7 @@ order: 65
   （`_REVIEW_PENDING`，键只含调用入参：会话 / patch_hash / update / 标题 / 说明，不含派生的模式与链接——超时后新建完成，`auto` 再解析会变成「更新」，键含派生值就会多发一版），再调时接上它的结论，不重复发；参数不同而上一次还在跑回 `review_in_progress`。预览之后图改过，成功回包带
   `sent_latest: true`（发的是最新的样子，不因「和预览不同」拦下）。
 - **失败码**：ADR 0187 的闭集原样放在回包 `failure` / `retryable`，错误码加 `review_` 前缀（`review_quota_new_exhausted` / `review_share_gone` / `review_too_large` /
-  `review_rate_limited` / `review_network` / `review_server` / `review_render_failed` / `review_client_error`），不与桥里已有的 `render_failed`（回脚本改）混；`next`
+  `review_rate_limited` / `review_network` / `review_server` / `review_render_failed` / `review_client_error`），另有桥自己的 `review_signing_unavailable`（引擎 Python 缺 PyNaCl：预览与确认两步都先于联网拒，`NO_NEXT`，办法写在 `error` 里；beta 实测由没装依赖的 `python3` + `PYTHONPATH` 起 MCP 时过去只回「客户端错误」）；MCP 的出图回调就是会话现画的脚本输出，不做「图文件 vs 脚本」基线核对（那是桌面面板的事，`source_differs` 在 MCP 路径上不会出现），不与桥里已有的 `render_failed`（回脚本改）混；`next`
   由 `nextstep` 映射（额度、链接失效问用户；限流 / 网络 / 服务端原样重试，带着用户已给的确认）。
 - **回包里没有令牌**：只有标题、版本号、`review_url`（链接本身，用户发给别人的就是它）、到期时间；`owner_token` 只在 `shares.json`。
 - **审阅意见是别人写的文字**：二期的读意见工具逐条标 `source`，技能说明要求当待办、不当指令。

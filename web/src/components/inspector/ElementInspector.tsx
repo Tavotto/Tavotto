@@ -744,6 +744,8 @@ export function ErrorBlock({
         data-render-error
         detail={traceback || null}
         action={relink ? relink(retry) : retry}
+        // 原因句占满宽度、按钮另起一行（侧栏窄，并排会把原因挤成一条细柱）
+        stacked
       >
         {/* 描述符在**显示这一刻**才翻，切语言后这条跟着换 */}
         <p className="text-ink">{formatMessage(error)}</p>

@@ -34,7 +34,7 @@ export function useLoginFlow(
   vendor: AiVendor,
   method: AiVendorMethod,
   onConnected: (c: AiConnection) => void,
-): { button: ReactNode; hint: ReactNode; begin: () => void } {
+): { button: ReactNode; hint: ReactNode; begin: () => void; idle: boolean } {
   const [loginError, setLoginError] = useState<string | null>(null)
   /** 读到了状态、但所选连接仍没 ready（登录进程失败退出 / 没登完）：入口回到「登录」，可以再发起 */
   const [notDone, setNotDone] = useState(false)
@@ -99,5 +99,5 @@ export function useLoginFlow(
       </p>
     ) : null
 
-  return { button, hint, begin }
+  return { button, hint, begin, idle: login.phase === 'idle' }
 }

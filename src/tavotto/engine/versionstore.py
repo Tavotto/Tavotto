@@ -58,7 +58,9 @@ VERSION_ID_RE = re.compile(r"^v[0-9a-f]+-[0-9a-f]+$")
 KEEP_AUTO = 60
 KEEP_TOTAL = 120
 KEEP_BYTES = 24 * 1024 * 1024
-MOMENTS = frozenset({"export", "writeback", "open", "close", "before_restore", "save"})
+MOMENTS = frozenset(
+    {"export", "writeback", "open", "close", "before_restore", "before_delete_canvas", "save"}
+)
 DEFAULT_NAME = re.compile(r"^\d{2}-\d{2} \d{2}:\d{2}$")
 
 #: 一次裁剪策略：`(索引条目列表, 受护 id) -> 保留的条目列表`（保持顺序）。

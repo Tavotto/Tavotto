@@ -232,7 +232,7 @@ def test_mechanism_items_without_a_licence_are_pro_required_not_an_error(client,
     out = raw["structuredContent"]
     assert out["code"] == "pro_required" and out["feature"] == "mechanism-diagram"
     assert out["learn_more"] and out["message"] and out["ok"] is False
-    assert "高级版" in raw["content"][0]["text"]
+    assert "Pro" in raw["content"][0]["text"]
     done = client.call(
         "tools/call",
         {"name": "tavotto_layout_edit_apply", "arguments": {**common, "echo_digest": "x" * 16}},

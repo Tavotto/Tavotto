@@ -143,6 +143,7 @@ _TOPLEVEL_TO_RESTORE = (
     "teedraw",
     "mixedtext",
     "figrelations",
+    "seriesrole",
 )
 
 

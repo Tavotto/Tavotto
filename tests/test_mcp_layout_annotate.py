@@ -223,3 +223,71 @@ def _legacy_layout_file_form(monkeypatch):
 
     monkeypatch.setattr(layoutdir, "WRITER_ENABLED", False)
     monkeypatch.setenv(layoutdir.WRITER_ENV, "0")
+
+
+def test_layout_story_is_a_free_read_only_digest_over_real_stdio(client, project):  # noqa: F811
+    """多图排版摘要（ADR 0235 第 2 期）：真 stdio、真 worker；只读、与桌面同一份摘要、不含画布文字 / 用户起的名字 / 刻度与标题。"""
+    path = _layout(project, {"name": "SECRET-DISPLAY-NAME", "script": "/Users/x/SECRET.py"})
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["canvases"][0]["objects"].append(
+        {"id": "t1", "type": "text", "x": 1, "y": 1, "w": 20, "h": 5, "text": "SECRET-CANVAS-TEXT"}
+    )
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = path.read_bytes()
+    raw_list = client.call("tools/list")
+    listed = {t["name"] for t in raw_list["result"]["tools"]}
+    assert "tavotto_layout_story" in listed
+    out = client.tool("tavotto_layout_story", {"project_path": str(project), "layout": "组图"})
+    fig = out["digest"]["figures"][0]
+    assert fig["ref"] == "P1" and fig["file"] == "FigM.pdf" and fig["in_scope"] is True
+    assert fig["measured"] is True and fig["axes"][0]["x_title"] and "Sample B" in fig["series"]
+    blob = json.dumps(out, ensure_ascii=False)
+    for secret in ("SECRET-DISPLAY-NAME", "SECRET.py", "SECRET-CANVAS-TEXT"):
+        assert secret not in blob, secret
+    assert path.read_bytes() == before  # 只读
+    bad = client.call(
+        "tools/call",
+        {
+            "name": "tavotto_layout_story",
+            "arguments": {"project_path": str(project), "layout": "没有"},
+        },
+    )["result"]
+    assert bad.get("isError")
+
+
+def test_arrange_without_a_licence_writes_nothing_over_real_stdio(client, project):  # noqa: F811
+    """直接排（ADR 0235 第 4 期）：真 stdio、真 worker；没有授权回结构化 `pro_required`（不是错误），排版文件一个字节没动；
+    意图不合规是用法错误，也不写。授权后的求解 / 写入 / 撤销在 `tests/test_layout_arrange_apply.py`（不拉起真组件）。"""
+    path = _layout(project)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    second = dict(doc["canvases"][0]["objects"][0], id="o_panel002", y=100.0)
+    doc["canvases"][0]["objects"].append(second)
+    doc["canvases"][0]["page"] = {"w": 180, "h": 200}
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = path.read_bytes()
+    listed = {t["name"] for t in client.call("tools/list")["result"]["tools"]}
+    assert {"tavotto_layout_arrange_plan", "tavotto_layout_arrange_apply"} <= listed
+    story = client.tool("tavotto_layout_story", {"project_path": str(project), "layout": "组图"})
+    intent = {"order": ["P2", "P1"], "rationale": "先讲结果"}
+    args = {
+        "project_path": str(project),
+        "layout": "组图",
+        "intent": intent,
+        "base_revision": story["base_revision"],
+    }
+    plan = client.tool("tavotto_layout_arrange_plan", args)
+    assert (
+        plan["code"] == "pro_required" and plan["feature"] == "quick-layout" and plan["learn_more"]
+    )
+    applied = client.tool("tavotto_layout_arrange_apply", {**args, "echo_digest": "0" * 16})
+    assert applied["code"] == "pro_required"
+    assert path.read_bytes() == before
+    bad = client.call(
+        "tools/call",
+        {
+            "name": "tavotto_layout_arrange_plan",
+            "arguments": {**args, "intent": {"order": ["P1"], "rationale": "x"}},
+        },
+    )["result"]
+    assert bad.get("isError")
+    assert path.read_bytes() == before

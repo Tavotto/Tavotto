@@ -93,6 +93,32 @@ class PixelJudgment(unittest.TestCase):
         self.assertEqual(got["status"], "not_run")
         self.assertIn("['t']", got["note"])
 
+    def test_tavotto_only_stem_with_equal_figure_counts_has_no_native_reference(self):
+        """BytesIO 关图：原生没落盘、Tavotto 捕获了；图数一致 → 记「无原生像素参照」，不 not_run。"""
+        a = png(self.tmp / "a.png")
+        got = OR.pixel_judgment({"s": a}, {"s": a, "t": a}, self.out, figure_counts=(2, 2))
+        self.assertEqual((got["status"], got["differences"], got["compared"]), ("passed", [], 1))
+        self.assertEqual(list(got["no_native_pixels"]), ["t"])
+        self.assertNotIn("unmatched", got)
+
+    def test_native_only_stem_stays_unmatched_even_with_equal_counts(self):
+        a = png(self.tmp / "a.png")
+        got = OR.pixel_judgment({"s": a, "t": a}, {"s": a}, self.out, figure_counts=(2, 2))
+        self.assertEqual((got["status"], got["unmatched"]), ("not_run", ["t"]))
+        self.assertNotIn("no_native_pixels", got)
+
+    def test_tavotto_only_stem_with_unequal_or_unknown_counts_stays_unmatched(self):
+        a = png(self.tmp / "a.png")
+        for counts in ((3, 2), None):
+            got = OR.pixel_judgment({"s": a}, {"s": a, "t": a}, self.out, figure_counts=counts)
+            self.assertEqual((got["status"], got["unmatched"]), ("not_run", ["t"]), counts)
+            self.assertNotIn("no_native_pixels", got)
+
+    def test_mixed_one_sided_stems_on_both_sides_stay_unmatched(self):
+        a = png(self.tmp / "a.png")
+        got = OR.pixel_judgment({"s": a, "n": a}, {"s": a, "t": a}, self.out, figure_counts=(2, 2))
+        self.assertEqual((got["status"], got["unmatched"]), ("not_run", ["n", "t"]))
+
     def test_one_sided_stems_next_to_a_mismatch_are_still_reported(self):
         """Codex #1255 r4334476089：另一张图已 mismatch 时，单边 stem 不能从报告里消失。"""
         a, b = png(self.tmp / "a.png"), png(self.tmp / "b.png", dots=64)

@@ -221,6 +221,36 @@ describe('标题说得出「我在改的是什么」（T01）', () => {
   })
 })
 
+describe('选区恰好是一个组（QA 1207 P2-3）', () => {
+  it('标题写「组 · N 个对象」，不写「已选 N 个对象」；起了名就写组名', async () => {
+    await seed(
+      [
+        { ...textObj, id: 't1', groupId: 'g1' } as CanvasObject,
+        { ...arrowObj, id: 'a1', groupId: 'g1' } as CanvasObject,
+      ],
+      ['t1', 'a1'],
+    )
+    await mount()
+    expect(title()).toBe('组 · 2 个对象')
+    expect(title()).not.toContain('已选')
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('命名'), (d) => {
+        d.objects[0].groupNames = { g1: '四联图' }
+      })
+    })
+    expect(title()).toBe('四联图')
+  })
+
+  it('选的不是整组（跨组 / 混选）仍写已选 N 个对象', async () => {
+    await seed(
+      [{ ...textObj, id: 't1', groupId: 'g1' } as CanvasObject, arrowObj],
+      ['t1', 'a1'],
+    )
+    await mount()
+    expect(title()).toBe(t('count.selectedObjects', { ns: 'common', count: 2 }))
+  })
+})
+
 describe('右栏的壳（2026-09-15 全面打磨 S2 / S3 / S4）', () => {
   /**
    * 对象页与图内元素页是**两个**身份头（`Inspector.tsx` 里各写一份）：只量一个的话，

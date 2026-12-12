@@ -128,6 +128,12 @@
       "reason": "回滚会话没成功，原因写在句子里；回滚入口仍在，再点一次就是原动作（换过项目则不说，#589）。"
     },
     {
+      "file": "components/datastudio/DataDrawer.tsx",
+      "key": "backendErrorMsg()",
+      "count": 2,
+      "reason": "连接 / 断开数据文件夹没成功，原因写在句子里（如所选文件夹在项目之内）；「连接 / 更换 / 断开」入口仍在原处，换个文件夹或再点一次就是原动作。"
+    },
+    {
       "file": "components/inspector/ElementInspector.tsx",
       "key": "alignInvalid",
       "count": 1,
@@ -189,12 +195,6 @@
     },
     {
       "file": "hooks/useServerEvents.ts",
-      "key": "status.renderFailedWithError|status.renderFailed",
-      "count": 1,
-      "reason": "渲染失败时画布角标和属性页错误块已是出口，这条是同步通知，挂渲染失败主人；脚本修好、同文件渲染成功时自动撤。"
-    },
-    {
-      "file": "hooks/useServerEvents.ts",
       "key": "backend.${}|status.projectBackgroundError",
       "count": 1,
       "reason": "后台刷新失败是可恢复的（注册表原封不动、watcher 照跑），文件修好后下一轮自动重试并撤掉这条；没有需要用户当场做的决定。"
@@ -230,7 +230,7 @@
       "reason": "剪贴板读取被拒（窗口有焦点时才说），权限在宿主那边，应用内没有按钮能授权；句子已说明。"
     },
     {
-      "file": "lib/clipboard.ts",
+      "file": "lib/pasteMaterialize.ts",
       "key": "pasteNothing",
       "count": 1,
       "reason": "粘贴的内容里没有能放进当前画布的对象；句子说明了，用户复制别的内容再粘贴即可。"
@@ -364,8 +364,8 @@
     {
       "file": "store/workspace.ts",
       "key": "fastEdit.figureMissing",
-      "count": 2,
-      "reason": "要打开 / 添加的图已不在素材清单里（被删或改名），原动作无从继续；素材库会随文件变化刷新，用户另选一张即可（两处同一句）。"
+      "count": 1,
+      "reason": "要打开 / 添加 / 拖入的图已不在素材清单里（被删或改名），原动作无从继续；素材库会随文件变化刷新，用户另选一张即可（三个入口经 reportFigureMissing 说同一句）。"
     }
   ]
 }

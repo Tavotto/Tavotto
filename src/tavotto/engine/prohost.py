@@ -5,7 +5,7 @@
 
 本版只实现两种来源：
 
-* 开发 / 验收：`TAVOTTO_PRO_DIR=<本地目录>`，**只在设了 `TAVOTTO_LICENSE_ENDPOINT` 时认**（正式安装里设了也无效）。
+* 开发 / 验收：`TAVOTTO_PRO_DIR=<本地目录>`，**只在 `license.dev_endpoint_active()` 时认**（非冻结 + 回环开发端点；冻结产物里设了也无效）。
   目录里有 `tavotto_pro/__main__.py` 就用当前解释器 `-m tavotto_pro` 跑；有 `tavotto-pro`（Windows `tavotto-pro.exe`）
   可执行文件就直接跑。
 * 已安装：`config.data_dir()/pro/current.json` 指向的版本目录里的 `tavotto-pro/`（下载、验签、安装在 `proinstall`，ADR 0198 §五–§六）。
@@ -33,6 +33,8 @@ from . import config, license as engine_license, proinstall, runtime
 LOG = logging.getLogger("tavotto.prohost")
 
 ENV_PRO_DIR = "TAVOTTO_PRO_DIR"
+#: 非联调时从传给组件的环境里剔除的前缀
+_DEV_ENV_PREFIXES = ("TAVOTTO_LICENSE_", "TAVOTTO_PRO_")
 PROTOCOL_VERSION = 1
 #: 宿主认得的 pro 协议版本（ADR 0198 §三）。
 SUPPORTED_PRO_API = proinstall.SUPPORTED_PRO_API
@@ -59,10 +61,8 @@ def _dev_dir() -> Path | None:
     raw = os.environ.get(ENV_PRO_DIR, "").strip()
     if not raw:
         return None
-    # 只在开发 / 验收模式（设了合规的授权测试端点）认，ADR 0198 §八
-    if not os.environ.get(engine_license.ENV_ENDPOINT, "").strip():
-        return None
-    if engine_license.resolve_target() is None:
+    # 只在开发 / 验收联调（非冻结 + 回环开发端点）认，ADR 0198 §八
+    if not engine_license.dev_endpoint_active():
         return None
     p = Path(raw)
     return p if p.is_dir() else None
@@ -77,6 +77,9 @@ def _installed_dir() -> Path | None:
 def _command(root: Path) -> tuple[list[str], dict] | None:
     exe = root / ("tavotto-pro.exe" if sys.platform == "win32" else "tavotto-pro")
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    if not engine_license.dev_endpoint_active():
+        # 授权 / 组件的开发开关不往组件进程里传（组件的授权公钥编在它自己里面，不靠环境；联调时才需要端点等变量）
+        env = {k: v for k, v in env.items() if not k.startswith(_DEV_ENV_PREFIXES)}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["TAVOTTO_DATA_DIR"] = str(config.data_dir())
     if exe.is_file():
@@ -139,6 +142,14 @@ class _Sidecar:
             else frozenset()
         )
         self.version = str(hello.get("pro_version") or "")
+        self.pro_api = int(api)
+        # 同一 pro_api 内的可选能力（ADR 0235 2026-12-09 修订）：旧组件不报 = 空集，宿主就不发对应的可选字段
+        caps = hello.get("caps")
+        self.caps = (
+            frozenset(c for c in caps if isinstance(c, str))
+            if isinstance(caps, list)
+            else frozenset()
+        )
 
     def _drain_stderr(self) -> None:
         assert self.proc.stderr is not None
@@ -329,26 +340,45 @@ proinstall.register_running_root(_running_root)
 _crashes = 0
 
 
+def _ensure(feature: str) -> "_Sidecar":
+    """（已持 `_LOCK`）拉起 / 复用组件并核对功能键；返回当前的 sidecar。"""
+    global _current, _crashes
+    if _crashes >= MAX_CRASHES:
+        raise ProUnavailable("crashed", "disabled for this session")
+    if _current is not None and (
+        not _current.alive() or time.monotonic() - _current.last_used > IDLE_EXIT_S
+    ):
+        _current.close()
+        _current = None
+    if _current is None:
+        try:
+            _current = _start()
+        except ProUnavailable as exc:
+            if exc.code in ("crashed", "timeout", "internal"):
+                _crashes += 1
+            raise
+    if feature not in _current.features:
+        raise ProUnavailable("unsupported", feature)
+    return _current
+
+
+def pro_api(feature: str) -> int:
+    """组件握手报的协议版本（必要时拉起）；多图排版据此决定带不带 `order` / `groups` / `span`（ADR 0235）。"""
+    with _LOCK:
+        return _ensure(feature).pro_api
+
+
+def caps(feature: str) -> frozenset[str]:
+    """组件握手报的可选能力（必要时拉起）；多图排版据此决定带不带主图方位 `span.side`（ADR 0235 2026-12-09 修订）。"""
+    with _LOCK:
+        return _ensure(feature).caps
+
+
 def call(cmd: str, payload: dict, *, feature: str, timeout: float = REQUEST_TIMEOUT_S) -> dict:
     """向组件发一条命令（必要时拉起）。调用方必须**已经**用 `license.has(feature)` 判过。"""
     global _current, _crashes
     with _LOCK:
-        if _crashes >= MAX_CRASHES:
-            raise ProUnavailable("crashed", "disabled for this session")
-        if _current is not None and (
-            not _current.alive() or time.monotonic() - _current.last_used > IDLE_EXIT_S
-        ):
-            _current.close()
-            _current = None
-        if _current is None:
-            try:
-                _current = _start()
-            except ProUnavailable as exc:
-                if exc.code in ("crashed", "timeout", "internal"):
-                    _crashes += 1
-                raise
-        if feature not in _current.features:
-            raise ProUnavailable("unsupported", feature)
+        _ensure(feature)
         try:
             return _current.request(cmd, payload, timeout=timeout)
         except ProUnavailable as exc:

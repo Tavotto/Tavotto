@@ -382,6 +382,66 @@ def test_restoring_a_candidate_never_makes_it_vanish_for_pollers(project, monkey
         workdir.forget(figs)
 
 
+def _busy_replace(monkeypatch, *, times):
+    """`os.replace` 到每个目标的前 `times` 次报 WinError 5（别的句柄正开着目标），之后放行。回每个目标的尝试次数。"""
+    real, tries = os.replace, {}
+
+    def replace(src, dst, **kw):
+        name = os.path.basename(os.fspath(dst))
+        tries[name] = tries.get(name, 0) + 1
+        if tries[name] <= times:
+            exc = PermissionError(13, "Access is denied")
+            exc.winerror = 5
+            raise exc
+        return real(src, dst, **kw)
+
+    monkeypatch.setattr(ai_convert.atomicio.os, "replace", replace)
+    monkeypatch.setattr(ai_convert.atomicio.time, "sleep", lambda _s: None)
+    return tries
+
+
+def test_restoring_a_candidate_survives_a_reader_holding_the_target(tmp_path, monkeypatch):
+    """#2780：Windows 上轮询正读着 `meta.json` 时替换被拒一次，还原不能因此停在半路。"""
+    src, cdir = tmp_path / "bak", tmp_path / "cand"
+    src.mkdir()
+    cdir.mkdir()
+    for d, body in ((src, "old"), (cdir, "new")):
+        (d / "fig_matplotlib.py").write_text(body)
+        (d / ai_convert.META_NAME).write_text(json.dumps({"v": body}))
+    (cdir / "stray.txt").write_text("left by the failed realign")
+    tries = _busy_replace(monkeypatch, times=1)
+    ai_convert._restore_candidate(src, cdir)
+    assert tries == {"fig_matplotlib.py": 2, ai_convert.META_NAME: 2}
+    assert (cdir / "fig_matplotlib.py").read_text() == "old"
+    assert json.loads((cdir / ai_convert.META_NAME).read_text()) == {"v": "old"}
+    assert not (cdir / "stray.txt").exists()
+
+
+def test_a_restore_that_cannot_finish_never_lets_the_wrong_script_be_adopted(project, monkeypatch):
+    """重试用完仍放不回：作业照样收尾（不再 `realigning`），被改坏的候选采用时被拒，项目里不多一个文件。"""
+    client, sid, _status, _state, figs = _ready_with_difference(
+        project, monkeypatch, "this is not python (\n"
+    )
+    real_restore = ai_convert._restore_candidate
+
+    def blocked(src, dst):
+        (dst / "fig_matplotlib.py").write_text("half restored\n")
+        with monkeypatch.context() as m:
+            _busy_replace(m, times=99)
+            real_restore(src, dst)
+
+    monkeypatch.setattr(ai_convert, "_restore_candidate", blocked)
+    try:
+        before = sorted(p.name for p in figs.rglob("*.py"))
+        assert client.post(f"/api/ai/convert/{sid}/realign").status_code == 202
+        _wait_idle(client, sid)
+        r = client.post(f"/api/ai/convert/{sid}/adopt")
+        assert r.status_code == 409, r.get_json()
+        assert sorted(p.name for p in figs.rglob("*.py")) == before
+    finally:
+        workdir.forget(figs)
+
+
 def test_restoring_a_candidate_never_writes_through_a_redirected_directory(tmp_path):
     src, cdir, outside = tmp_path / "bak", tmp_path / "cand", tmp_path / "project"
     (src / "project_context").mkdir(parents=True)

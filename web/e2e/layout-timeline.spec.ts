@@ -49,6 +49,14 @@ async function placeFigureAndBack(page: Page) {
   await (await only(page.locator('[data-context-back]'))).click()
 }
 
+/**
+ * 进单图编辑后后台自动重画 Type 3 的 PDF 原件会多发一次「带 `figure.frame = savefig` 覆盖」的试画渲染，
+ * 成功后再给面板写一条覆盖（体验报告 v3.1 2A）。这些用例量的是「首次渲染那一次」的时序与属性页版面，
+ * 并且数渲染请求：试画不是它们要扣住的那一次，让它失败（引擎渲染失败 = 保留原件，面板不变）就回到它们原本的前提。
+ * 自动重画本身与「属性页不出现 1 项已修改」由 `single-figure-font-redraw.spec.ts` 看护。
+ */
+const isRedrawProbe = (route: import('@playwright/test').Route) => (route.request().postData() ?? '').includes('"savefig"')
+
 /** 画布上的文字对象（不含时间线预览里画的那一份） */
 const canvasText = (page: Page, text: string) =>
   page.locator('[data-canvas-stage]').getByText(text, { exact: true })
@@ -563,6 +571,7 @@ test('首次渲染在水平翻转按下与松开间完成：控件不挪动，�
   // 上移 21px，mouseup 落到透明度行，原生 click 根本没有提交水平翻转。
   let held: import('@playwright/test').Route | undefined
   await page.route('**/api/engine/render**', async (route) => {
+    if (isRedrawProbe(route)) return route.abort()
     if (!held) held = route
     else await route.continue()
   })
@@ -764,6 +773,7 @@ for (const locale of ['zh-CN', 'en-US']) {
         heldAt: number; releasedAt?: number; status?: number; failed?: string
       }>()
       await page.route('**/api/engine/render**', (route) => {
+        if (isRedrawProbe(route)) return route.abort()
         held.push(route)
         requests.set(route.request(), { heldAt: Date.now() - started })
       })

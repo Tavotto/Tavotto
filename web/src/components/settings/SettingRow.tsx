@@ -209,10 +209,10 @@ export function SettingRow({
           )}
         </span>
         {/* 说明 / 现状 / 示意图是标题下的**同一段**：负边距只收一次（把整段贴住 28px 的标题盒），
-            段内各行之间是正的 gap。此前三段各自 `-mt-1`，说明一折成两行，现状那一段就被拽进
+            带 `leading` 图标时整段缩进 26（图标 16 + 间距 10），与标题文字同一条左缘；段内各行之间是正的 gap。此前三段各自 `-mt-1`，说明一折成两行，现状那一段就被拽进
             说明的最后一行里——关于页「匿名用量统计」的两句话曾经重叠 4px（全面打磨 D02） */}
         {(description != null || status != null || illustration != null) && (
-          <span className="-mt-1 flex min-w-0 flex-col gap-0.5">
+          <span className={cn('-mt-1 flex min-w-0 flex-col gap-0.5', leading != null && 'pl-[26px]')}>
             {description != null && <span className="type-caption break-words">{description}</span>}
             {/* 现状 12 / ink-2 / 等宽数字：比说明深一档——它说的是「此刻」，说明说的是「一向」 */}
             {status != null && (
@@ -292,17 +292,20 @@ export function GroupNotice({
   tone = 'warn',
   title,
   action,
+  detail,
   children,
   ...rest
 }: {
   tone?: StatusTone
   title?: ReactNode
   action?: ReactNode
+  /** 技术细节：折叠在「详情」里，带「复制」（`ui/Notice` 的同名项） */
+  detail?: ReactNode
   children?: ReactNode
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   return (
     <div {...rest} data-group-notice className="min-w-0">
-      <Notice tone={tone} title={title} action={action}>
+      <Notice tone={tone} title={title} action={action} detail={detail}>
         {children}
       </Notice>
     </div>

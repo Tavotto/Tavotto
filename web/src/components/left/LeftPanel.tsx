@@ -17,7 +17,7 @@ import { DESK_FIELD_SCOPE } from '../ui/fieldBox'
 import { AssetBrowser } from './AssetBrowser'
 import { DataDrawer } from '../datastudio/DataDrawer'
 import { DrawerCount } from './DrawerCount'
-import { DrawerSlotsContext } from './drawerSlots'
+import { DrawerModeContext, DrawerSlotsContext } from './drawerSlots'
 import { ElementTree } from './ElementTree'
 import { OutlineTree } from './OutlineTree'
 import { ProblemPanel } from './ProblemPanel'
@@ -54,6 +54,7 @@ export function LeftPanel({
       {...motion}
       style={{ ...motion.style, left: overlay ? RAIL_W : undefined }}
       data-left-drawer
+      data-drawer-mode={overlay ? 'overlay' : 'docked'}
       aria-label={t(`rail.${tab}`)}
       className={cn(
         // overflow-hidden 是动效的一部分：停靠态动的是外层 width，内容包在下面
@@ -101,6 +102,7 @@ export function LeftPanel({
           </IconButton>
         )}
       </div>
+      <DrawerModeContext.Provider value={overlay ? 'overlay' : 'docked'}>
       <DrawerSlotsContext.Provider value={slots}>
       {tab === 'workspace' ? (
         <WorkspaceList />
@@ -118,6 +120,7 @@ export function LeftPanel({
         <OutlineTree />
       )}
       </DrawerSlotsContext.Provider>
+      </DrawerModeContext.Provider>
       </div>
       <WidthHandle />
     </aside>

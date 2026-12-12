@@ -189,7 +189,7 @@ describe('从期刊换到库里的另一份', () => {
   it('先问一句；取消则期刊绑定原样，确认才换', async () => {
     selectJournal('fx-beta')
     await mount()
-    await pickOption('默认规范')
+    await pickOption('严格检查')
     const useBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('本项目用这套规范'))!
     await act(async () => useBtn.click())
     const req = useUiStore.getState().confirm

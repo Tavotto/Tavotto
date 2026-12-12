@@ -6,7 +6,7 @@
 import { markAutoShown } from '@/lib/guideCardSeen'
 import { armBindingInherit } from '@/lib/dataFigureInherit'
 import { currentProjectId } from '@/lib/session'
-import { resolveDocumentSpec } from '@/lib/specBinding'
+import { resolveStyleSpec } from '@/lib/specBinding'
 import { configureDataBatchHost } from '@/store/dataBatchStore'
 import { configureDataFigureHost, reserveBackendSession } from '@/store/dataFigureStore'
 import { configureFigureOriginHost, useFigureOriginStore } from '@/store/figureOriginStore'
@@ -28,9 +28,9 @@ import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import type { DocumentProfile } from '@/types/document'
 
-/** 绑定 → 要发给后端的那份规范（快照优先 / 跟随全局 / 期刊覆盖并入，取舍只在 `resolveDocumentSpec`，后端不重做） */
+/** 绑定 → 要发给后端的那份规范（快照优先 / 跟随全局 / 期刊覆盖并入，取舍只在 `resolveStyleSpec`，后端不重做） */
 const resolveSpec = (binding: DocumentProfile): Record<string, unknown> =>
-  resolveDocumentSpec(binding, useProfileStore.getState().catalog()).profile as unknown as Record<string, unknown>
+  resolveStyleSpec(binding, useProfileStore.getState().catalog()).profile as unknown as Record<string, unknown>
 
 configureDataFigureHost({
   openDrawer: () => useUiStore.getState().setLeftTab('data'),

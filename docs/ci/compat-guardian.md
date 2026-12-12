@@ -384,6 +384,9 @@ Tavotto 侧走产品自己的发现链（静态注册表，不足时试运行探
 改轴候选的 structure / edit / replay / export 记 `not_covered` 并写明判据：已评审的编辑目标按父本 gid 记，改轴之后没有已评审的目标。
 候选行的 `stages` 逐层给 `{status, criterion}`（`passed / failed / not_run / not_covered`），报告 `stage_counts` 汇总各层状态，
 没跑的层可见。缺 numpy / Pillow 时 fidelity 记 `not_run`，**不是差异**，也不是通过。
+fidelity 里一侧独有的 stem 分两种：**原生独有**（原生落了盘而 Tavotto 没捕获），或图数对不上，仍记 `not_run` 并列进 `unmatched`（候选落 unknown，保留真信号）；
+**Tavotto 独有**且原生图数 == Tavotto 捕获图数（count 判据已核对每张图都有着落，例如 `savefig(BytesIO)` 后 `plt.close()`——原生驱动没有文件可落）时，该 stem 没有原生像素参照，
+记进阶段的 `no_native_pixels`（stem → 原因），不判、不算差异，也不再让 fidelity 变 `not_run`；其余 stem 照常比。原生独有与 Tavotto 独有同时出现时一律按 `unmatched`。
 
 **能保证**：同一候选上，原生与 Tavotto 零 patch 渲染在 CompatBench 容差内一致；保型候选的父本编辑目标仍能应用、撤销、重放、导出，
 且可编辑字段值不变。**不能保证**：容差内的一致不是逐像素相同；改轴候选的编辑 / 导出没有被验证；字体 hinting 之类的系统性微差

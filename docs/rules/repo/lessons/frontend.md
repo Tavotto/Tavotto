@@ -207,9 +207,4 @@
 - 为什么: Playwright 的 transform 缓存在 $TMPDIR，所有 worktree 共用；来回切提交后拿到旧的编译结果。feature_registry check 在 main 上也报「扫描器与 Playwright 对不上位置」（说用例在 76 行，源码在 64 行），CI 是绿的。跑 playwright clear-cache 后即过；多 worktree 并行时先清缓存再判红。
 - 证据: #2034
 
-### L-182 异步回来要写文档的回调，先判有没有进行中的手势事务与只读窗口，提交真落地才推进基线
-- 类: 别这样
-- 触发: web/src/lib/agentMerge.ts, web/src/lib/dataFigureHost.ts, web/src/store/figureOriginStore.ts, web/src/store/projectSave.ts
-- Seen: 2026-11-26, 2026-11-27
-- 为什么: Agent 标注定时并入、误差线原位换图都在用户正拖动或缩放时 commit，并进了手势事务，取消手势连带回滚；只读窗口里 commit 静默返回却照样推进了并入基线，改动再也不并。两个 PR 共三条 P1。有手势或只读就排队等它结束，基线只跟落地的提交走。
-- 证据: #2217, #2275
+### L-182 异步回来要写文档的回调，先判有没有进行中的手势事务与只读窗口，提交真落地才推进基线 → docs/rules/frontend/project-document-and-autosave.md

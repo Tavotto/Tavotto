@@ -1,0 +1,100 @@
+/*
+ * 一键排版预览动画（ADR 0199 修订「示意预览」）：纸面与图里的墨色两套主题同值（--color-paper*，图是白底 SVG），浅 / 深色自动跟；
+ * 位置、大小、旋转的过渡与两版图的交叉淡入只在这里，用 --ease-snap；减少动态效果时舞台直接显示排好的终态，过渡一并关掉。
+ */
+.hint-work[data-ql-scene] {
+  --ql-move: 850ms var(--ease-snap);
+}
+.ql-fig {
+  position: absolute;
+  background: #fff;
+  transition:
+    left var(--ql-move),
+    top var(--ql-move),
+    width var(--ql-move),
+    height var(--ql-move);
+}
+/* 乱放时每张图自带一圈淡边，看得出是「各自出自不同脚本的单张图」；排好后边收掉 */
+.ql-fig::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--color-paper-ink) 22%, transparent);
+  transition: opacity 200ms ease 60ms;
+}
+[data-state='tidy'] .ql-fig::after {
+  opacity: 0;
+}
+.ql-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  /* 两版先退后进（乱放版先快速退掉，排好版在接近目标时接管），中段不出现两套坐标框叠在一起的发灰重影 */
+  transition: opacity 140ms ease-in;
+}
+.ql-img[data-late] {
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+}
+/* 纸面四周一圈随主题的细边：深色底上白纸不至于硬切（纸本身仍是白，两套主题同值） */
+.hint-work[data-ql-scene] > .hint-page {
+  outline: 1px solid var(--color-border);
+}
+.ql-letter {
+  position: absolute;
+  font-weight: 700;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1;
+  color: var(--color-paper-ink);
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+.ql-letter[data-show] {
+  opacity: 1;
+}
+.ql-btn {
+  position: absolute;
+  left: 104px;
+  top: 220px;
+  width: 112px;
+  height: 22px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 11px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: 500 10px/1 system-ui, sans-serif;
+  box-shadow: 0 0 0 1px var(--color-border);
+  transition:
+    transform 120ms var(--ease-snap),
+    background-color 120ms;
+}
+[data-ql-scene] .ql-btn[data-pressed] {
+  transform: scale(0.96);
+  background: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 没有动画和光标时，演示用的按钮只会变成一颗点不动的冗余按钮：直接不画 */
+  .ql-btn {
+    display: none;
+  }
+  /* 没有演示按钮时，把纸面整体往下挪一点，上下留白匀称 */
+  .hint-work[data-ql-scene] > .hint-page,
+  .hint-work[data-ql-scene] > .ql-fig,
+  .hint-work[data-ql-scene] > .ql-letter {
+    margin-top: 12px;
+  }
+  .ql-fig,
+  .ql-fig::after,
+  .ql-img,
+  .ql-letter,
+  .ql-btn {
+    transition: none;
+  }
+}

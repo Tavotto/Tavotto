@@ -126,19 +126,18 @@ test(
         },
       )
       .toBe(true);
-    // 画布对象的问题在「图」那张卡里（按对象分卡）：卡与卡里的规则组可能折叠着，按状态展开
-    const card = page.locator(
-      'li[data-problem-card-rules~="line-width-below-min"]',
-    );
+    // 这条是 warn：归「建议」那一行摘要（默认收起，条目行在它里面）；按状态展开它与里面收着的条目行
+    const card = page.locator('li[data-problem-tier="suggest"]');
     await expect(card).toHaveCount(1, { timeout: 30_000 });
     const cardToggle = card.locator(":scope > button").first();
     if ((await cardToggle.getAttribute("aria-expanded")) !== "true")
       await cardToggle.click();
-    const groupToggle = card.locator(
-      '[data-issue-group-toggle][aria-expanded="false"]',
+    // 条目行里有多个对象的要再点开才见对象行；只有一个对象的，行本身就是那一行
+    const itemToggle = card.locator(
+      'li[data-problem-card="item"] > button[aria-expanded="false"]',
     );
-    for (let i = await groupToggle.count(); i > 0; i--)
-      await groupToggle.first().click();
+    for (let i = await itemToggle.count(); i > 0; i--)
+      await itemToggle.first().click();
     const row = card.locator(
       '[data-issue-row][data-issue-rule="line-width-below-min"]',
     );

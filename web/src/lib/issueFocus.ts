@@ -32,15 +32,13 @@ import { cancelArtifactEntry } from '@/lib/artifactValidation'
 import { useWorkspaceStore } from '@/store/workspace'
 import { problemContextNow } from './problemContext'
 import {
-  bucketsByFigure,
   cursorFor,
   drillIssues,
   drillOf,
   groupIssues,
   issuesInScope,
-  isUnverifiable,
-  singleDrill,
 } from './problemList'
+import { PROBLEMS_SUGGEST_FOLD, useInspectorPrefs } from '@/store/inspectorPrefs'
 import type { Severity } from './profile'
 import type { ObjectRef, ValidationIssue } from './validation'
 import type { CanvasObject } from '@/types/document'
@@ -337,7 +335,10 @@ export function openProblems(filter?: { severities?: Severity[]; target?: Proble
   // 导出对话框的摘要是按**导出目标**算的（可能是别的画布上、也不是工作区当前选中的那张图）：
   // 只带等级过去，面板的「当前图」仍取工作区现状，非零芯片会打开另一张图的清单。先把目标落成现场
   if (filter?.target) aimProblemsAt(filter.target)
-  useUiStore.getState().setProblemFilter(filter?.severities ?? null)
+  // 不再留一个面板里看不见、也清不掉的等级筛选：芯片指向的那一档直接展开（阻断项始终在最上面，不会被藏掉）
+  useUiStore.getState().setProblemFilter(null)
+  if (filter?.severities?.some((v) => v === 'warn' || v === 'suggestion'))
+    useInspectorPrefs.getState().setFoldOpen(PROBLEMS_SUGGEST_FOLD, true)
   // 交回的是**总览**：带着筛选点进去的那张卡片不一定还装着这些等级
   useUiStore.getState().setProblemDrill(null)
   useUiStore.getState().setLeftTab('problems')
@@ -365,21 +366,15 @@ export function openProblemAt(
   const scope = figureId && issue.objectRef.objectId === figureId ? 'figure' : 'document'
   ui.setProblemFilter(null)
   ui.setProblemScope(scope)
-  // 问题面板是卡片层（2026-09-28）：直达的这一条所在的那张卡片**由这里点开**，卡片与
-  // 游标盖同一个现场章（定位之后现取，`problemContextNow`）——面板被卸载着也成立，
-  // 面板里不再有「看到游标在卡片外就钻进去」的第二套机制。只有一张卡片的单图没有
-  // 卡片层（`singleDrill`），那时不点开，面板直接列它的清单。游标按那张卡片的清单算——
+  // 直达的这一条所在的那一行条目**由这里点名**：条目与游标盖同一个现场章（定位之后现取，`problemContextNow`）——
+  // 面板被卸载着也成立，面板里不再有「看到游标在行外就钻进去」的第二套机制。游标按那一行的清单算，
   // 与面板里点一行时 `cursorFor(groups)` 的 groups 是同一份，修好之后「顶上来的那条」才找得对
   const scoped = issuesInScope(all, scope, figureId, useDocumentStore.getState().activeCanvasId)
-  const figures = bucketsByFigure(scoped)
-  const single = singleDrill(ui.problemView, figures, scoped.filter(isUnverifiable).length)
-  const drill = single && drillIssues(scoped, single).some((i) => i.issueId === issue.issueId)
-    ? null
-    : drillOf(issue, ui.problemView, figures)
+  const drill = drillOf(issue)
   const context = problemContextNow()
   ui.setLeftTab('problems')
-  if (drill) ui.setProblemDrill(drill, context)
-  const cursor = cursorFor(groupIssues(drillIssues(scoped, drill ?? single!)), issue.issueId)
+  ui.setProblemDrill(drill, context)
+  const cursor = cursorFor(groupIssues(drillIssues(scoped, drill)), issue.issueId)
   if (cursor) ui.setProblemCursor(cursor, context)
   return outcome
 }

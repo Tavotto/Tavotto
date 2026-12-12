@@ -17,7 +17,10 @@ import { useReviewStore } from '@/store/reviewStore'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
-import type { ReviewShareSummary } from '@/lib/api'
+import { fetchReviewPreview, reviewDriftImageUrl, type ReviewShareSummary } from '@/lib/api'
+import { buildReviewRender } from '@/lib/reviewRender'
+import { SourceDiffersChoice } from '../changePlan/SourceDiffersChoice'
+import { cp } from '../changePlan/changePlanModel'
 import type { PanelObject } from '@/types/document'
 import { expiryShort, failureText, rs, versionWhen } from './reviewText'
 
@@ -27,11 +30,44 @@ const SEAL_CAP_MS = DURATION.slow * 16
 
 export const toastLinkCopied = () => useUiStore.getState().setStatus(msg('review.linkCopied', undefined, 'dialogs'), 'done')
 
-/** 大预览图：单图编辑 = 那张图，排版 = 整页（按它自己的宽高比，纸色底）。喂的是内存里的对象，与画布列表同一份画法 */
+/**
+ * 大预览图：单图编辑 = 那张图，排版 = 整页（按它自己的宽高比，纸色底）。喂的是内存里的对象，与画布列表同一份画法。
+ * 例外：图文件与脚本输出已被用户确认过「按脚本当前输出」的面板，分享时由脚本现画，画布里却还是旧图文件——
+ * 这时向引擎要分享会发出去的那张（`fetchReviewPreview`）来画，用户在对话框里看到的必须就是实际发出去的。
+ */
 function ShareThumb() {
   const doc = useDocumentStore((s) => s.doc)
   const mode = useWorkspaceStore((s) => s.mode)
   const activePanelId = useWorkspaceStore((s) => s.activePanelId)
+  const target = useReviewStore((s) => s.target)
+  const stage = useReviewStore((s) => s.stage)
+  const [sentSrc, setSentSrc] = useState<string | null>(null)
+  const urlRef = useRef<string | null>(null)
+  const show = (blob: Blob | null) => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    urlRef.current = blob ? URL.createObjectURL(blob) : null
+    setSentSrc(urlRef.current)
+  }
+  const running = stage === 'rendering' || stage === 'uploading'
+  useEffect(() => () => show(null), []) // eslint-disable-line react-hooks/exhaustive-deps -- 只在卸载时放掉最后一个 object URL
+  useEffect(() => {
+    // 分享进行中不再多问一次（沿用上一张）；其余时候（打开、改图、分享结束）按当前内容重问
+    if (running) return
+    const render = target ? buildReviewRender() : null
+    if (!target || !render) {
+      show(null)
+      return
+    }
+    let live = true
+    const ctl = new AbortController()
+    fetchReviewPreview(target, render, ctl.signal)
+      .then((blob) => live && show(blob))
+      .catch(() => live && show(null))
+    return () => {
+      live = false
+      ctl.abort()
+    }
+  }, [target, doc, mode, activePanelId, running]) // eslint-disable-line react-hooks/exhaustive-deps -- show 只动 ref 与 state setter
   const panel =
     mode === 'fast_edit' ? (doc.objects.find((o) => o.id === activePanelId && o.type === 'panel') as PanelObject | undefined) : undefined
   const page = panel ? { w: panel.w, h: panel.h } : { w: doc.page.w, h: doc.page.h }
@@ -40,7 +76,11 @@ function ShareThumb() {
   return (
     <div className="flex justify-center rounded-lg bg-surface-hover p-3" data-review-thumb>
       <div className="max-h-72 w-full overflow-hidden bg-paper" style={{ aspectRatio: String(ratio), maxWidth: `${ratio * 18}rem` }}>
-        <CanvasThumb page={page} objects={objects} className="size-full" flush pxWidth={720} />
+        {sentSrc ? (
+          <img src={sentSrc} alt="" draggable={false} className="size-full object-contain" data-review-thumb-sent />
+        ) : (
+          <CanvasThumb page={page} objects={objects} className="size-full" flush pxWidth={720} />
+        )}
       </div>
     </div>
   )
@@ -219,6 +259,17 @@ export function ReviewDialog() {
     )
   } else if (s.picker) {
     body = <Picker onClose={close} />
+  } else if (s.sourceDiffers) {
+    // 图文件与脚本当前的输出对不上：没发，给用户选（与改图方案同一张选择卡）
+    body = (
+      <SourceDiffersChoice
+        fileSrc={reviewDriftImageUrl('file')}
+        scriptSrc={reviewDriftImageUrl('script')}
+        useLabel={cp('sourceDiffers.useScriptShare')}
+        onUseScript={() => void s.useSourceScript()}
+        onRecheck={() => void s.recheckSource()}
+      />
+    )
   } else if (share) {
     body = (
       <div className="flex flex-col gap-3">

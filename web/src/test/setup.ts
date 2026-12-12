@@ -25,6 +25,7 @@ import { forgetProjectFilesInSession } from '@/lib/projectFile'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { __stopThinkingOrbsForTests } from '@/components/ui/thinkingOrb/loop'
 import { cancelPrepareTimer } from '@/lib/prepareTimer'
+import { cancelDataChatTimer } from '@/lib/dataChatTimer'
 import { PREPARE_NOTICE_KEY, usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 
 const pinNavigator = () => {
@@ -85,6 +86,11 @@ afterEach(() => {
 // 「让 AI 整理数据」的轮询计时器（`lib/prepareTimer.ts`，`store/dataPrepareStore.ts` 用）是 store 级的：不许活过用例（L-087）
 afterEach(() => {
   cancelPrepareTimer()
+})
+
+// 助手「从数据出图」的轮询计时器（`lib/dataChatTimer.ts`，`store/dataChatStore.ts` 用）同理：不许活过用例（L-087）
+afterEach(() => {
+  cancelDataChatTimer()
 })
 
 // ProseMirror（所见即所得文字框，ADR 0152）聚焦 / 滚动时要量选区的矩形：jsdom 没有版面，

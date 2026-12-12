@@ -210,7 +210,8 @@ def parse_recipes(
             # 现成误差列只由规则按列名配出来（`default_candidates`）：模型写不出这两个键——它说的「这是 SD」没有任何依据，绝不替它当真
             dropped.append(DroppedRecipe(i, ("recipe_unknown_key",)))
             continue
-        if not r.renderable(rec.family):
+        if not r.renderable(rec.family) or (rec.family == "composition" and rec.group is not None):
+            # 构成图只有宽表写法有模板（类别列当 x、几个部分列当 y）；长表写法（值列 + 部分列当 group）规则认、画不出来
             dropped.append(DroppedRecipe(i, (NOT_RENDERABLE,)))
             continue
         parsed.append((i, rec))
@@ -242,6 +243,7 @@ def propose_recipes(
     `conn` / `post` 只给测试与手动基准用（默认：当前连接 + 真传输）。"""
     try:
         req = build_request(profile, hint=hint, max_input_chars=limits.max_input_chars)
+        pinned = False
         if conn is None:
             # 用户在界面选了「读懂数据」用哪个 AI（ADR 0178 修订 2026-11-25）：关了 / 指定的此刻用不了 = 不发请求；指定了就只用它（显式传下去，不让下面再挑）
             mode, picked = choice_mod.pinned()
@@ -252,6 +254,7 @@ def propose_recipes(
                     )
                 )
             if picked is not None:
+                pinned = True
                 conn = choice_mod.refresh_key(picked)
                 if conn is None:
                     return ModelRecipes(
@@ -268,6 +271,7 @@ def propose_recipes(
             post=post,
             max_requests=max_requests,
             kind="data_roles",
+            pinned=pinned,
         )
         base = {
             "tables_sent": req.tables_sent,

@@ -4,6 +4,7 @@ import {
   aiDataFigureDigest,
   aiDataFigureDiscard,
   aiDataFigurePropose,
+  isLinkedDataPath,
   type AiDataCommitResult,
   type AiDataProposeBody,
 } from '@/lib/api'
@@ -74,12 +75,16 @@ interface FigureOriginStore {
   markClaimed: (script: string, fingerprint: string, origin: PanelDataOrigin) => void
   /** 去磁盘核对这份数据此刻的摘要（每次调用都重新问一次；回来前保留上一次的结果，不闪） */
   checkData: (path: string) => Promise<void>
+  /** 关联文件夹换了（由 `dataFigureStore` 调）：`@data/…` 的核对结果连同在飞的核对一起作废 */
+  forgetLinked: () => void
   /** 把这块面板上那张图的误差类型换成 `kind`：成功后图被换成新脚本画的；其它任何结局都静默不变 */
   switchKind: (panelId: string, kind: ErrorKind) => Promise<void>
   clear: () => void
 }
 
 let epoch = 0
+/** 关联文件夹换过几次：换之前发出的 `@data/…` 核对，回来时不算数 */
+let linkEpoch = 0
 let ridCounter = 0
 const newRid = (): string => `df2e-${Date.now().toString(36)}-${(ridCounter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -122,6 +127,7 @@ export const useFigureOriginStore = create<FigureOriginStore>((set, get) => ({
 
   checkData: async (path) => {
     const ep = epoch
+    const le = linkEpoch
     const pj = currentProjectId()
     const prev = get().digests[path]
     set({ digests: { ...get().digests, [path]: prev === undefined ? 'checking' : prev } })
@@ -131,8 +137,13 @@ export const useFigureOriginStore = create<FigureOriginStore>((set, get) => ({
     } catch {
       sha = null
     }
-    if (ep !== epoch || pj !== currentProjectId()) return
+    if (ep !== epoch || pj !== currentProjectId() || (le !== linkEpoch && isLinkedDataPath(path))) return
     set({ digests: { ...get().digests, [path]: sha } })
+  },
+
+  forgetLinked: () => {
+    linkEpoch += 1
+    set((s) => ({ digests: Object.fromEntries(Object.entries(s.digests).filter(([p]) => !isLinkedDataPath(p))) }))
   },
 
   switchKind: async (panelId, kind) => {

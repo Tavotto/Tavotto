@@ -50,3 +50,17 @@ export async function expectPageNotShifted(page: Page) {
   expect(m.overflow, '整页不应比窗口高').toBeLessThanOrEqual(0)
   if (m.inside !== null) expect(m.inside, '卡片应整张落在工作面板里').toBe(true)
 }
+
+/**
+ * 欢迎状态可见时右下「准备」卡不自动弹出（体验报告 v3.1 第 1 条）；要看扫描结果走用户的真实路径：
+ * 命令面板（⌘K / Ctrl+K）→「显示项目检查结果」。先断言欢迎状态在、卡没弹，再打开。
+ */
+export async function openScanResultsFromPalette(page: Page): Promise<void> {
+  await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 30_000 })
+  await expect(card(page)).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+k')
+  const list = page.locator('[role="listbox"]:has([data-cmd-id])')
+  await expect(list).toHaveCount(1)
+  await page.keyboard.type('scan')
+  await list.locator('[data-cmd-id="project-scan"]').click()
+}

@@ -1,0 +1,3 @@
+## Writing edits back to an R script no longer copies all of R every time on Windows
+
+Before Tavotto writes your edits to an R script, it runs the script again in an isolated copy to check the result. On Windows, both the preview and the final write used to copy R and every installed package first, which could take more than two minutes on a slow disk. Tavotto now keeps one read-only copy and reuses it, so only the first write after you install or update R or a package has to copy. The copy uses about as much disk space as R and its installed packages together, and it is deleted after 30 days without use.

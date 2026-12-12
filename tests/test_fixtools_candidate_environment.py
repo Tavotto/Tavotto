@@ -32,7 +32,7 @@ from tavotto.engine import (
     managedenv,
     projectenv,
 )
-from tavotto.engine.fixtools import REGISTRY, STAGE_OF_TOOL, FixContext, candidate, run_tool
+from tavotto.engine.fixtools import REGISTRY, STAGE_OF_TOOL, FixContext, candidate, run_tool, trial
 from tests.test_dependency_transaction import (
     ALPHA,
     BETA,
@@ -463,6 +463,11 @@ def _venv_with_sitecustomize(tmp_path: Path, body: str) -> str:
     )
     site_dir = Path(probe.stdout.strip())
     (site_dir / "sitecustomize.py").write_text(body, encoding="utf-8")
+    # Ubuntu / Debian 的系统 Python 自带 `/usr/lib/python3.X/sitecustomize.py`，标准库目录排在 venv 的 site-packages
+    # 前面，上面那份在那里**永远不会执行**（发行档 Lab 连红的一条）。同一段启动代码再经 `.pth` 的 import 行挂一次：
+    # 它同样在解释器初始化时由 `site` 执行，没有同名遮蔽。
+    (site_dir / "tavotto_env_startup.py").write_text(body, encoding="utf-8")
+    (site_dir / "env_startup.pth").write_text("import tavotto_env_startup\n", encoding="utf-8")
     # 借测试解释器的第三方库（matplotlib / numpy）：.pth 的 import 行在 site 初始化时执行
     (site_dir / "borrow.pth").write_text(
         f"import sys; sys.path.append({sysconfig.get_path('purelib')!r})\n", encoding="utf-8"
@@ -473,11 +478,19 @@ def _venv_with_sitecustomize(tmp_path: Path, body: str) -> str:
 @_OS_SANDBOX
 def test_environment_startup_code_runs_under_the_guard(proj, tmp_path, monkeypatch, os_sandbox):
     """Codex 4737928655 的复现：环境的 `sitecustomize`（解释器初始化时执行）往副本外写——守卫已经先装好，写被拦、判不过。"""
+    import subprocess
+
+    from tavotto.engine import runtime
+
     _no_os_sandbox(monkeypatch, os_sandbox)
     victim, original = _victim(tmp_path)
     exe = _venv_with_sitecustomize(
         tmp_path, f"open({str(victim)!r}, 'w').write('overwritten-by-sitecustomize')\n"
     )
+    # 正面对照：没有守卫时这段启动代码真的会执行、真的会改写——否则下面的「没被改」什么也没证明
+    subprocess.run([exe, "-c", "pass"], check=True, creationflags=runtime.CREATE_NO_WINDOW)
+    assert victim.read_bytes() == b"overwritten-by-sitecustomize"
+    victim.write_bytes(original)
     _script(proj, _DRAW)
     ctx = _real_ctx(proj, tmp_path, python=exe)
     r = _verify_never_adopts(monkeypatch, ctx)
@@ -525,7 +538,9 @@ def test_a_script_starting_a_process_is_blocked_even_for_the_font_probe_names(
 
 
 def test_matplotlibs_own_font_probe_does_not_count_as_a_spawn(proj, tmp_path, monkeypatch):
-    # 全新的 MPLCONFIGDIR = 空字体缓存：建字体表时 matplotlib 自己会起 fc-list / system_profiler；这不该让正常脚本被判拦截
+    # 全新的 MPLCONFIGDIR = 空字体缓存：建字体表时 matplotlib 自己会起 fc-list / system_profiler；这不该让正常脚本被判拦截。
+    # 试跑平时会先复制已有字体缓存（#2815），这里不给来源，保证走的是冷建那条路
+    monkeypatch.setattr(trial, "_font_cache_sources", lambda _env: [])
     _script(proj, _DRAW)
     r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
     assert r.code == "needs_approval", r.content

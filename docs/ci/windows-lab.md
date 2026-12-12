@@ -142,7 +142,7 @@ python3 scripts/winlab/winlab.py test installer --package <新包>.exe [--from <
 ```
 
 检查与 nightly `windows-install` 同一组（`scripts/winlab/installer-check.ps1`，nightly 是权威），另加升级保留
-用户数据与卸载干净。**`--ref` 要指向与安装包同源的提交**：冒烟用的是仓库里的 `scripts/smoke_app.py`，新脚本会
+用户数据与卸载干净，以及手动升级不断开 AI 编辑器、真卸载才断开（ADR 0237；用临时用户目录，不碰机器上的真配置）。**`--ref` 要指向与安装包同源的提交**：冒烟用的是仓库里的 `scripts/smoke_app.py`，新脚本会
 调旧 sidecar 不认识的参数（0.18.0 不认 `--ssl-selftest`，2026-10-24 实测）。源码在不可信分支（如带他人
 cherry-pick 的 beta 分支）上时用 main 的冒烟脚本，报告的 `commit` 如实记下。
 
@@ -304,6 +304,26 @@ python3 scripts/winlab/winlab.py test managed-cli --mode mirror --ref HEAD   # �
 
 升托管锁（`docs/RELEASING.md`「发一个新版本」第 2 步）的 PR 入队前跑一次 `--mode all`。
 
+### 打包产物上的 e2e（e2e-exe）
+
+复现只在 Windows 打包产物里才有的界面问题（例如新手引导取景）。包来自 CI 的 `windows-exe-dist-shard1`（`windows-exe-smoke` 第 1 片，merge_group / `full-ci` 才跑、保留 5 天）。
+这份包是**验收构建**（`TAVOTTO_BUILD_CHANNEL=acceptance`，`engine/buildchannel.py`）：只有它在冻结 exe 上放行 e2e 夹具用的 `TAVOTTO_INSECURE_NO_AUTH=1`；正式安装包会拒绝该开关。它只许留在 CI / Lab，绝不能签名或发布。
+
+```sh
+# 1) Mac：取某个成功的 merge_group / full-ci run 的产物，打 zip、核散列、送进 Lab（首次约 1 GB，链路窄，要等一阵；后台跑）
+gh run list --workflow ci.yml --branch 'gh-readonly-queue/main/...' ...    # 或在 PR 上挂 full-ci 标签
+python3 scripts/winlab/winlab.py admin stage-e2e-package --run <CI run id>   # 打印 tavotto-e2e-<提交12位>-r<run>.zip
+# 2) 跑：--ref 要与包同源（包名里的提交）；project / spec / 分片 / 重复次数都是闭集参数
+python3 scripts/winlab/winlab.py test e2e-exe --package tavotto-e2e-<提交12位>-r<run>.zip --ref <提交> \
+  --mode webkit --tests story-onboarding.spec.ts --repeat-each 5
+python3 scripts/winlab/winlab.py test e2e-exe --package ... --ref <提交> --mode chromium --shard 1/4      # 按 CI 的分片口径
+# 3) 取回失败用例的 trace / 截图（zip：每个失败用例一个目录，trace.zip 用 `pnpm exec playwright show-trace` 看）
+python3 scripts/winlab/winlab.py shot --id <run id> --name e2e-failures.zip --out ~/Downloads/e2e-failures.zip
+```
+
+首次会装 Playwright 浏览器（镜像直连）与 `web/node_modules`，慢；之后缓存在 `cache\ms-playwright` 与 pnpm 仓库。`retries=0`：CI 上靠重试变绿的用例在这里会报失败，
+这是有意的。改了 `agent.py` 要先 `admin deploy-agent`。规则全文见 `docs/rules/ci/windows-lab.md`「任务闭集与结果」的 `e2e-exe` 条。
+
 ### 应用截图（app-shot）
 
 要看「某个界面在 Windows 上长什么样」（数据页、反馈窗口、AI 菜单……）而不想上桌面壳时用：Lab 上从指定提交起**真实引擎**（Lab venv 源码态）+ **真实前端**，用 Lab 自带的 Edge 无头打开，
@@ -373,6 +393,18 @@ python3 scripts/winlab/winlab.py admin perf-fixtures --remove   # 撤销
 
 撤销：`admin perf-fixtures --remove` 删两个计划任务、卸载并删除 VHDX、移除预置包与全部用户的包；`tavotto-lab` 的 `%LOCALAPPDATA%\Python\` 是用户目录，手动删。
 
+### 高级版真实授权验收（pro-license-smoke）
+
+```sh
+# 前提：cache\packages\ 里有带 .sha256 的正式安装包；admin deploy-agent 已部署含本任务的执行器（用户在场时）
+python3 scripts/winlab/winlab.py test pro-license-smoke --package Tavotto-1.0.0-Windows-Setup.exe --mode copy --ref HEAD
+python3 scripts/winlab/winlab.py test pro-license-smoke --package Tavotto-1.0.0-Windows-Setup.exe --mode seed-refresh --ref HEAD
+```
+
+`copy` 用 Lab 上成对的 `device.key` + `token.json`；只有设备种子（`hosted-smoke keygen` 的那一把）时用 `seed-refresh`。报告 `license_source` 只写标签，
+`pro_license_smoke.checks` 是每项检查；`quick_layout_undo` 恒为 `skipped`（撤销在前端，本任务不驱动界面），所以整次结论是 `skipped` 而非 `passed`。
+规则见 `docs/rules/ci/windows-lab.md`「高级版真实授权验收」。
+
 ### 黄金快照
 
 腾讯云 CAM 子账号只授 `lighthouse:DescribeInstances` / `DescribeSnapshots` / `CreateInstanceSnapshot`
@@ -400,6 +432,7 @@ python3 scripts/winlab/winlab.py admin snapshot --name tavotto-winlab-golden-YYY
 - 重启：sshd、Tailscale、`TavottoLab-SingBox` 计划任务都开机自启；`doctor` 复核。
 - 卡住的任务：`winlab.py stop`（结束持锁进程，Job Object 带走整棵子孙树）。
 - 磁盘：`clean --keep N`；缓存（`cache\`）保留以免重复下载。
+- **`.gitattributes` 改了换行规则之后**：Lab 的 `repo\` 是复用工作区，git 不会重写内容没变的已检出文件，所以早先按 autocrlf 检出成 CRLF 的文件仍是 CRLF（例：#2668 把引导模板钉成 `-text` 后，`test_onboarding_stage_snapshot_blobs_match_their_records` 在 Lab 上仍红，全新检出的 CI 是绿的）。看到这类「只在 Lab 红、大小 / 散列对不上」，先在 Lab 上重新检出受影响的路径（管理员：删掉这些已检出的文件 `Remove-Item -Recurse <路径>`，再 `git checkout -- <路径>`），别当成产品回归。
 - **每月**：`doctor`；Windows 更新（管理员，直连）后重启并复核；`network --mode all` 看 DMIT 两条
   通路；清 `runs\`；核对 `bootstrap-admin.ps1` 的版本钉子是否需要随 CI 升级（Python 小版本、Node、pnpm）。
 - **快照**：初始化稳定后可在腾讯云控制台建一份系统快照作黄金镜像；回滚 / 重装要用户另行授权。

@@ -31,6 +31,7 @@ from . import (
     ai_data_recipe as recipe_mod,
     ai_data_task as task,
     ai_data_template as tpl,
+    datalink,
     projectenv,
 )
 from .agent_runner.prepare_tools import READ_LIMIT_BYTES
@@ -306,6 +307,9 @@ def prepare(root: Path, sel: task.Selection) -> task.PreparedV2:
     会话还没采用：核候选与原始数据、选名字、把准备脚本与表交给执行器一起新建；已采用（`ref.adopted_table`）：表就是项目里那一张，只新建画图脚本。"""
     ref = sel.prepared
     assert ref is not None
+    if datalink.is_mounted(ref.source_rel):
+        # 原始数据在关联的外部数据文件夹里（只读）：整理好的表与脚本都在项目自己的 `tavotto_figures/`，所以从这里起落点就是项目根
+        sel = replace(sel, folder_rel="")
     if ref.adopted_table is not None:
         _path, table_bytes = _verified_adopted_table(
             root, {"table": ref.adopted_table, "sha256": ref.adopted_sha256}
@@ -380,12 +384,17 @@ def _build(
         return p.relative_to(root_real).as_posix()
 
     if plan is not None:
-        src_real = projectenv.contained_path(root, ref.source_rel)
+        src_real = datalink.resolve(root, ref.source_rel)
         if src_real is None:
             raise dp.PrepareError("data_changed", 409)
+        link_base = datalink.linked_root(root) if datalink.is_mounted(ref.source_rel) else None
         src_ref = {
             "kind": "data_file",
-            "path_rel": rel(Path(src_real)),
+            "path_rel": (
+                f"{datalink.MOUNT}/{Path(src_real).relative_to(link_base).as_posix()}"
+                if link_base is not None
+                else rel(Path(src_real))
+            ),
             "sha256": plan.meta["source"]["sha256"],
             "size": int(plan.meta["source"]["size"]),
         }

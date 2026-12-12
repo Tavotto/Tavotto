@@ -29,7 +29,7 @@ import {
   profileTechnicalDetail,
   profileWarningText,
 } from '@/lib/profileText'
-import { bindingFor, journalCarry, resolveDocumentSpec, type SpecCatalogEntry } from '@/lib/specBinding'
+import { bindingFor, journalCarry, resolveCheckSpec, type SpecCatalogEntry } from '@/lib/specBinding'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { JournalPicker } from '../journal/JournalPicker'
 import { JournalRequirements } from '../journal/JournalRequirements'
@@ -142,7 +142,7 @@ function ProfileFieldGroup({ group, children }: { group: string; children: React
  * 规范页「正在使用」组里的四个关键数（Session 6；2026-10-07 设计审计 §9.1 改成四栏统计条）：最小字号 / 单栏宽 /
  * 双栏宽 / 最低分辨率，数字 17 / 600（type-heading 一档、等宽数字），名字 type-caption 在下。
  * 这是「规范 = 图要满足什么」的第一眼——与样式页（图长什么样、先看示例图）在认知上分开。数字来自
- * `resolveDocumentSpec` 解析出的**本项目实际在用**的那份，不是库里正在浏览的那条；全部规则在下面的折叠行里。
+ * `resolveCheckSpec` 解析出的**本项目实际在用**的那份，不是库里正在浏览的那条；全部规则在下面的折叠行里。
  */
 const KEY_RULES = ['minFont', 'singleWidth', 'doubleWidth', 'minDpi'] as const
 
@@ -547,14 +547,14 @@ export function ProfilesSettings({
 
   /**
    * 规范页顶部那一行：本项目按哪套检查、用的是快照还是全局。判据只有
-   * `lib/specBinding.resolveDocumentSpec` 一份（导出面板用的同一个）。
+   * `lib/specBinding.resolveCheckSpec` 一份（导出面板用的同一个）。
    */
   const specCatalog = useMemo<SpecCatalogEntry[]>(
     () => (kind === 'spec' ? records.map(asCatalogEntry) : []),
     [kind, records], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const resolved = useMemo(
-    () => (kind === 'spec' ? resolveDocumentSpec(doc.profile, specCatalog) : null),
+    () => (kind === 'spec' ? resolveCheckSpec(doc.profile, specCatalog) : null),
     [kind, doc.profile, specCatalog],
   )
   const boundRecord = boundId ? records.find((r) => r.id === boundId) : undefined
@@ -576,7 +576,7 @@ export function ProfilesSettings({
    * **「在用」的判据是实际在用的那份，不是显式绑定**（全面打磨 D03）：文档里没指定过
    * 任何规范时检查走内置默认，那也是「在用」——此前 `boundId === selected.id` 把这种
    * 回退读成「没在用」，于是同一页顶部写着「当前项目使用 · 默认规范」，下面的身份行
-   * 却给「默认规范」摆着一颗「本项目用这套规范」。判据只有 `resolveDocumentSpec` 一份，
+   * 却给「默认规范」摆着一颗「本项目用这套规范」。判据只有 `resolveCheckSpec` 一份，
    * 导出面板与这里量的是同一个。
    */
   const inUseId = resolved?.profileId ?? null
@@ -596,7 +596,7 @@ export function ProfilesSettings({
       {/* 规范页「正在使用」组：本项目按哪套检查 + 四个关键数 + 跟随更新 + 全部规则（折叠行）。
           项目里存的是**绑定 + 规则全文快照**（ADR 0029）。检查用的就是这几个数，
           全局清单里的同名规范改了也不影响它——这层关系在这里摊开，别让用户去
-          导出面板里猜（审计 T41）。解析只有 `resolveDocumentSpec` 一份判据。
+          导出面板里猜（审计 T41）。解析只有 `resolveCheckSpec` 一份判据。
           「跟随更新」此前在页面最底下、而且只在库里正浏览着那一份时才出现（2026-10-07 设计审计 §9.1）：
           它是项目绑定的一个属性，与「在用哪一份」放在一起。 */}
       {resolved && (
@@ -888,7 +888,7 @@ export function ProfilesSettings({
           )
         }).concat(
           // 从期刊条目复制 / 导入失败（如自定义规范满了）：原因照样摆出来，不只在普通条目的分支里（Codex #1849 P2）
-          error ? [<Notice key="journal-error" tone="danger">{conflict ? st('conflict', { name: conflict.display_name }) : error.message}</Notice>] : [],
+          error ? [<Notice key="journal-error" tone="danger">{conflict ? st('conflict', { name: profileName(conflict) }) : error.message}</Notice>] : [],
         )
       ) : !selected ? (
         /* 一条都没有时不摆一整套禁用的输入框，只给出口（审计 T42）。
@@ -1017,7 +1017,7 @@ export function ProfilesSettings({
           </FieldGroup>
 
           {/* 只读那份没有保存条：错误落在编辑区末尾 */}
-          {!editable && conflict && <Notice tone="danger">{st('conflict', { name: conflict.display_name })}</Notice>}
+          {!editable && conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
           {!editable && error && !conflict && <Notice tone="danger">{error.message}</Notice>}
 
           {/* 吸底保存条（2026-10-07 设计审计 §9.1 P0）：可编辑那份常驻、钉在内容区底边——字段清单再长，
@@ -1029,7 +1029,7 @@ export function ProfilesSettings({
               data-profile-savebar
               className="sticky bottom-0 z-sticky -mb-5 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
             >
-              {conflict && <Notice tone="danger">{st('conflict', { name: conflict.display_name })}</Notice>}
+              {conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
               {error && !conflict && <Notice tone="danger">{error.message}</Notice>}
               <div className="flex items-center justify-end gap-2">
                 <span className="type-caption mr-auto">

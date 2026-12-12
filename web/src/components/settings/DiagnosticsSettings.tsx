@@ -209,10 +209,10 @@ const ENGINE_CHECKS = new Set(['worker_python', 'matplotlib', 'bundled_runtime']
 
 /**
  * `detail` 是一条**裸的目录路径**的那几项——只有它们能交给 `PathValue`
- * （末级目录 + 展开看全文 + 复制，与写回确认框同一份实现）。
+ * （中间省略的路径 + 展开看全文 + 复制，与写回确认框同一份实现）。
  *
  * 这是一张**点名的表，不是形状猜测**：`worker_python` 的 detail 是
- * `路径（来源）`、`bundled_runtime` 是 `Python 3.13 + 14 个包`，拿末级目录去
+ * `路径（来源）`、`bundled_runtime` 是 `Python 3.13 + 14 个包`，按路径去
  * 截它们只会截出半句话。后端那几行在 `app.py::api_diagnostics`。
  */
 const DIR_DETAIL_CHECKS = new Set(['project_readable', 'project_writable'])
@@ -239,7 +239,7 @@ const checkLabel = (c: Check): string =>
 
 /**
  * 一条异常：名字 + 原因（诊断数据，不翻）+ 下一步（说明一行）+ 控件列一枚「异常」胶囊。
- * 目录类的原因走 `PathValue`（末级目录 + 展开 + 复制），在 fill 行里——现状槽只放文字。
+ * 目录类的原因走 `PathValue`（中间省略 + 展开 + 复制），在 fill 行里——现状槽只放文字。
  */
 function FailingCheckRow({ check: c, repairCard }: { check: Check; repairCard: boolean }) {
   useTranslation('dialogs')

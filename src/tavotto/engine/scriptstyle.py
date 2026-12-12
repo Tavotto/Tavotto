@@ -21,6 +21,7 @@ from . import (
     layoutannotate,
     layoutdir,
     layoutsession,
+    projectroot,
     scriptbackup,
     scriptlock,
 )
@@ -277,7 +278,7 @@ def commit(
                 "document": document,
                 "working": working,
             }
-            journal.parent.mkdir(parents=True, exist_ok=True)
+            projectroot.mkdirs(journal.parent)
             atomicio.write_json(journal, record, indent=1)
             atomicio.fsync_dir(journal.parent.parent)
             atomicio.fsync_dir(journal.parent.parent.parent)

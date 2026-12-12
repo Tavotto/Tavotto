@@ -1050,6 +1050,12 @@ export const SCHEMA_PROJECT = 3
 
 export interface ProjectDocument {
   schema: typeof SCHEMA_PROJECT | typeof SCHEMA_CURRENT
+  /**
+   * 必需功能清单（ADR 0238）：这份文档用到了哪些「旧版不认识就会让图出错」的功能。
+   * 含本构建不认识的项（`KNOWN_REQUIRES` 之外）或形状不对 = 不打开、不写盘（与 schema 过新同一条路）。
+   * 缺省 = 没有。原样保留、不改写。
+   */
+  requires?: string[]
   project: { id: string; name: string }
   /** 数组序 = 画布显示顺序 */
   canvases: CanvasData[]
@@ -1058,9 +1064,108 @@ export interface ProjectDocument {
   updatedAt: number
 }
 
-/** 激活画布（内存态）↔ 画布数据（持久化）之间的换算 */
+/**
+ * 本构建认识的 `requires` 项（ADR 0238）。**现在是空集**：当前版本没有任何「旧版不认识就会让图出错」的功能。
+ * 以后新增可选字段不升 schema、也不进这里；只有丢了会让图画错的才进（并在同一个 PR 里把它加进新版的清单）。
+ * 严格同源：`src/tavotto/engine/documents.py` 的 `KNOWN_REQUIRES`（`tests/test_document_requires.py` 对拍字面量）。
+ */
+export const KNOWN_REQUIRES: ReadonlySet<string> = new Set<string>([])
+
+/**
+ * 这份载荷的 `requires` 本构建能不能满足。缺省 = 满足；是字符串数组且每项都认识 = 满足；
+ * **其余一律不满足**——含不认识的项，或形状不对（不是字符串数组）：拿不准就当作读不了，
+ * 绝不「尽力打开」再用旧规则重写用户的新数据。
+ */
+export function requiresUnsupported(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  if (!Object.prototype.hasOwnProperty.call(raw, 'requires')) return false
+  const requires = (raw as { requires?: unknown }).requires
+  return !Array.isArray(requires) || requires.some((r) => typeof r !== 'string' || !KNOWN_REQUIRES.has(r))
+}
+
+/**
+ * 这份载荷是不是来自更新的 Tavotto：`schema` 比本构建新，或 `requires` 本构建满足不了。
+ * 返回它自己的 schema 号（数字时）；`requires` 不满足而 schema 不是数字时返回 `SCHEMA_CURRENT`。
+ * 恢复探测 / 读档 / 另存打开都走这一个，没有第二份判据。
+ */
+export function futureSchemaOf(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object') return null
+  const schema = (raw as { schema?: unknown }).schema
+  if (typeof schema === 'number' && Number.isFinite(schema) && schema > SCHEMA_CURRENT) return schema
+  if (requiresUnsupported(raw)) return typeof schema === 'number' && Number.isFinite(schema) ? schema : SCHEMA_CURRENT
+  return null
+}
+
+/* --------------------------- 不认识的键：原样保留 --------------------------- */
+
+/**
+ * 这一层「本构建认识的键」。**不在表里的键一律原样保留**（旧版打开新版文件、编辑、保存，新字段不丢）。
+ * `satisfies` 让加了字段却忘了列进来的人在编译期红：列进来 = 它走自己的搬运逻辑，不进未知键通道。
+ */
+const CANVAS_KEYS = {
+  id: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+} as const satisfies Record<keyof CanvasData, true>
+const DOC_KEYS = {
+  schema: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+} as const satisfies Record<keyof FigureDocument, true>
+const PROJECT_KEYS = {
+  schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, createdAt: true, updatedAt: true,
+} as const satisfies Record<keyof ProjectDocument, true>
+/** `project` 子对象：只认 id / name */
+const PROJECT_INFO_KEYS: Readonly<Record<string, true>> = { id: true, name: true }
+
+/** 绝不当作数据键搬运的名字：对象原型链的入口（`__proto__` 经赋值会改写原型） */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
+/**
+ * 取出 `src` 里不在 `known` 表中的自有可枚举键（浅拷贝引用）；没有返回 `undefined`。
+ * 用 `Object.fromEntries`（创建数据属性、不触发 setter / 原型赋值）；`UNSAFE_KEYS` 一律丢掉。
+ */
+export function unknownKeysOf(src: unknown, known: Readonly<Record<string, true>>): Record<string, unknown> | undefined {
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return undefined
+  const entries = Object.entries(src as Record<string, unknown>).filter(
+    ([k]) => !Object.prototype.hasOwnProperty.call(known, k) && !UNSAFE_KEYS.has(k),
+  )
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+export const unknownCanvasKeys = (c: unknown) => unknownKeysOf(c, CANVAS_KEYS)
+export const unknownDocKeys = (d: unknown) => unknownKeysOf(d, DOC_KEYS)
+/** 顶层未知键（含 `requires` 之外的一切；`requires` 是已知键，单独搬运） */
+export const unknownProjectKeys = (p: unknown) => unknownKeysOf(p, PROJECT_KEYS)
+export const unknownProjectInfoKeys = (p: unknown) => unknownKeysOf(p, PROJECT_INFO_KEYS)
+
+/** 项目级元数据（内存态）：认识的三项 + 顶层 / `project` 里不认识的键（`requires` 与其它，原样带回 `buildProject`） */
+export interface ProjectMeta {
+  id: string
+  name: string
+  createdAt: number
+  /** 顶层不认识的键，连同 `requires`（已知键，单独搬运） */
+  extras?: Record<string, unknown>
+  /** `project` 对象里不认识的键 */
+  infoExtras?: Record<string, unknown>
+}
+
+/** 从一份项目文档取出内存里的项目元数据（装载文档的三处共用） */
+export function projectMetaOf(pd: ProjectDocument): ProjectMeta {
+  const requires = Object.prototype.hasOwnProperty.call(pd, 'requires') ? { requires: pd.requires } : undefined
+  const unknown = unknownProjectKeys(pd)
+  const extras = requires || unknown ? { ...unknown, ...requires } : undefined
+  const infoExtras = unknownProjectInfoKeys(pd.project)
+  return {
+    id: pd.project.id,
+    name: pd.project.name,
+    createdAt: pd.createdAt,
+    ...(extras ? { extras } : {}),
+    ...(infoExtras ? { infoExtras } : {}),
+  }
+}
+
+/** 激活画布（内存态）↔ 画布数据（持久化）之间的换算；两个方向都带着不认识的键（先铺未知键、后写已知字段：未知键压不过已知字段） */
 export function canvasToDoc(c: CanvasData): FigureDocument {
   return {
+    ...unknownCanvasKeys(c),
     schema: 2,
     name: c.name,
     page: c.page,
@@ -1079,6 +1184,7 @@ export function canvasToDoc(c: CanvasData): FigureDocument {
 
 export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
   return {
+    ...unknownDocKeys(doc),
     id,
     name: doc.name,
     page: doc.page,
@@ -1114,6 +1220,8 @@ function withFigureFrames(pd: ProjectDocument): ProjectDocument {
 export function migrateToProject(raw: unknown): ProjectDocument | null {
   const d = raw as Record<string, unknown> | null
   if (!d || typeof d !== 'object') return null
+  // 必需功能本构建满足不了：和 schema 过新一样不认（回 null），由调用方按「来自更新的 Tavotto」处理
+  if (requiresUnsupported(d)) return null
   if ((d.schema === SCHEMA_PROJECT || d.schema === SCHEMA_CURRENT) && Array.isArray(d.canvases) && d.canvases.length > 0) {
     const pd = withFigureFrames(d as unknown as ProjectDocument)
     const active = pd.canvases.some((c) => c.id === pd.activeCanvasId)

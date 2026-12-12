@@ -70,6 +70,7 @@ export function CanvasThumb({
   editedPanel,
   exportedText,
   exportedShape,
+  panelHref,
 }: {
   page: ThumbPage
   objects: readonly ThumbObject[]
@@ -116,6 +117,12 @@ export function CanvasThumb({
    * 不给 / 返回 null = 缩略图的示意画法（灰色外框线）：草图里没有这些字段，DOM 与不带这个 prop 之前逐字相同。
    */
   exportedShape?: (o: ThumbObject) => ArrowObject | ShapeObject | PathObject | null
+  /**
+   * 只在 `media={false}` 时有用（别的项目的草图，如主页最近项目卡）：给这个图面板一张现成的图 URL，按面板位置与大小摆
+   * （与 `media` 的磁盘图同一种 `ThumbImage`、同一个页面裁切）；返回 null = 保留结构矩形。
+   * `index` = 在被画出的对象里（先滤隐藏、再截 `THUMB_OBJECT_LIMIT`）第几个带 `fileId` 的面板——后端用同一判据数。
+   */
+  panelHref?: (o: ThumbObject, index: number) => string | null
 }) {
   const { w, h } = page
   const byId = useAssetStore((s) => s.byId)
@@ -185,11 +192,15 @@ export function CanvasThumb({
         vectorEffect="non-scaling-stroke"
       />
       <g clipPath={`url(#${clip})`}>
-      {objects
+      {(() => {
+        let panelIndex = -1
+        return objects
         .filter((o) => !o.hidden)
         .slice(0, THUMB_OBJECT_LIMIT)
         .map((o, i) => {
           const key = o.id ?? `i${i}`
+          let overlayHref: string | null = null
+          if (o.type === 'panel' && o.fileId) panelIndex++
           if (o.type === 'panel' && o.fileId) {
             if (media) {
               const bucket = pxWidth && w > 0 ? bucketFor((o.w / w) * pxWidth) : 200
@@ -225,6 +236,8 @@ export function CanvasThumb({
                 />
               )
             }
+            // 给了图就盖在结构矩形上：图取不到时（404 / 加载失败）矩形仍在，面板落位照样看得见
+            overlayHref = panelHref?.(o, panelIndex) ?? null
             // 不取图：落到下面统一的结构矩形（面板落位仍看得见）
           }
           if (o.type === 'text') {
@@ -266,9 +279,9 @@ export function CanvasThumb({
           if (o.type === 'arrow' || (o.type === 'shape' && o.shape === 'line')) {
             return <line key={key} {...common} x1={o.x} y1={o.y} x2={o.x + o.w} y2={o.y + o.h} />
           }
-          return (
+          const frame = (
             <rect
-              key={key}
+              key={overlayHref ? undefined : key}
               {...common}
               x={o.x}
               y={o.y}
@@ -276,7 +289,15 @@ export function CanvasThumb({
               height={Math.max(o.h, h / 60)}
             />
           )
-        })}
+          if (!overlayHref || !o.fileId) return frame
+          return (
+            <g key={key}>
+              {frame}
+              <ThumbImage fileId={o.fileId} href={overlayHref} x={o.x} y={o.y} width={o.w} height={o.h} />
+            </g>
+          )
+        })
+      })()}
       </g>
     </svg>
   )

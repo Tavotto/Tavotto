@@ -2,7 +2,7 @@
  * 打开一份之前保存过的项目文件时旧槽位的轴还是 `known:false`：`bindOpenedProjectFile` 留下一条
  * 未确认的打开（Codex P1，#2450）。第一次槽位 PUT 用恢复 CAS 修好了轴，但此前没人重试这次打开、
  * 也不删这条，于是之后每次保存都丢掉 `project_write`；同一次 PUT 的回执还把 `restoreMetaIssue` 清了，
- * 「已保存到项目」其实只有本机槽位变了。
+ * 「已保存到项目文件夹」其实只有本机槽位变了。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'

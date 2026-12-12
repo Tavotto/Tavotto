@@ -46,6 +46,8 @@ let layoutGate: Promise<void> | null = null
 /** 同上，挂住本机自动保存的写盘（`saveNow()` 那一步） */
 let autosaveGate: Promise<void> | null = null
 let svgWarnings: string[] = []
+/** 后端判「项目文件夹已被改名 / 挪走」（B4）：布局写入一律 409 project_folder_missing */
+let folderMissing = false
 let layoutChartSources: import('@/lib/chartSourceReceipts').ChartSourceReceipt[] | undefined
 let layoutFigureSnapshots: Record<string, FigureSnapshot> | undefined
 
@@ -67,6 +69,7 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   if (lay && init?.method === 'POST') {
     requests.push(u)
     if (layoutGate) await layoutGate
+    if (folderMissing) return new Response(JSON.stringify({ code: 'project_folder_missing', error: 'x' }), { status: 409 })
     const name = decodeURIComponent(lay[1])
     const base = u.searchParams.get('base_revision')
     const cur = projectFiles.has(name) ? revisionOf(projectFiles.get(name)!) : null
@@ -116,11 +119,13 @@ beforeEach(async () => {
   layoutGate = null
   autosaveGate = null
   svgWarnings = []
+  folderMissing = false
   layoutChartSources = undefined
   layoutFigureSnapshots = undefined
   forgetLayoutRevisions()
   setCurrentProjectId('pjA')
   useUiStore.setState({ layoutOpen: false, layoutConflict: null, layoutName: null, status: null })
+  useDocumentStore.setState({ projectFolderMissingFor: null })
   useTimelineStore.getState().setNamingOpen(false)
   await s().switchDocument(emptyProject(), 'd_save')
   stopAutosave = startAutosave()
@@ -169,6 +174,25 @@ describe('绑定了项目文件：⌘S 写回它', () => {
     expect(ui.layoutConflict).toMatchObject({ name: '排版一', revision: revisionOf('{"theirs":2}') })
     expect(ui.statusTone).toBe('error')
     expect(s().projectFile).toMatchObject({ revision: revisionOf('{"mine":1}'), dirty: true })
+  })
+
+  it('项目文件夹被改名 / 挪走（409 project_folder_missing）：不弹冲突框、不报「保存失败」、不说「已保存」；记下项目给顶栏出口，绑定与圆点原样', async () => {
+    projectFiles.set('排版一', '{"mine":1}')
+    bind({ revision: revisionOf('{"mine":1}'), dirty: true })
+    edit('t1')
+    folderMissing = true
+    useUiStore.setState({ statusTone: 'info' }) // 前面的用例留下的色调不算
+
+    await runManualSave()
+
+    const ui = useUiStore.getState()
+    expect(ui.layoutOpen).toBe(false)
+    expect(ui.statusTone).not.toBe('error')
+    expect(statusText()).not.toContain('tavottofile/排版一.json')
+    expect(s().projectFolderMissingFor).toBe('pjA')
+    expect(s().projectFile).toMatchObject({ revision: revisionOf('{"mine":1}'), dirty: true })
+    // 本机自动保存照存：最新编辑不丢
+    expect(autosave.has('d_save')).toBe(true)
   })
 
   it('写盘途中又改了：写成之后圆点仍亮（项目里那份已经落后）', async () => {

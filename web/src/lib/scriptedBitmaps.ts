@@ -1,7 +1,7 @@
 import type { PanelFontFacts, PanelInfo } from './api'
 import { isAdoptedPanel, isSourceBackedZeroEdit, isUnadoptedPngSource } from './artifactValidation'
 import { embedsDiskBitmap, type ExportRoute } from './exportRoute'
-import { figureOriginFor } from './figureSnapshot'
+import { figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import type { CanvasObject, PanelObject, PanelOverride } from '@/types/document'
 
 /**
@@ -52,6 +52,14 @@ export function redrawOffered(o: PanelObject, facts?: PanelFontFacts): boolean {
 export const REDRAW_FRAME_OVERRIDE: Readonly<PanelOverride> = Object.freeze({ gid: 'figure', prop: 'frame', value: 'savefig' })
 
 /**
+ * 这一条是不是「用脚本重画」那条记号（`REDRAW_FRAME_OVERRIDE`）。它不是用户改的东西：属性页「N 项已修改」、
+ * 恢复菜单的数字都不数它——进单图编辑后后台自动重画也会写它，用户没动过任何属性时页面上不该冒出「1 项已修改」
+ * 并把旁边的控件挤窄。撤销 / 导出走重画的判据仍看 `overrides.length`，不受影响。
+ */
+export const isRedrawFrameOverride = (o: Pick<PanelOverride, 'gid' | 'prop' | 'value'>): boolean =>
+  o.gid === REDRAW_FRAME_OVERRIDE.gid && o.prop === REDRAW_FRAME_OVERRIDE.prop && o.value === REDRAW_FRAME_OVERRIDE.value
+
+/**
  * 有脚本、零编辑的 PDF 原件（T-005 补充）：画布显示的是磁盘上那份 PDF 本身。
  * 只看文档；给不给角标还要看原件的字体事实（`pdfFontProblem`）——好好的 PDF 原件不打扰。
  */
@@ -70,4 +78,26 @@ export function pdfFontProblem(facts?: PanelFontFacts): 'pdfMissingGlyphs' | 'pd
   if (facts.missing_glyphs) return 'pdfMissingGlyphs'
   if (facts.type3) return 'pdfType3'
   return null
+}
+
+/**
+ * 透明背景（QA 1207 P1-5）：这张图的底色能不能一并去掉——后端 `_transparent_panel_ids` 的镜像：
+ * 有可运行脚本（runtime 素材天生有；磁盘图看素材清单里的 `script`，与 `embedsDiskBitmap` 同源）、
+ * 不是计算图表 / 静态 SVG 素材、没有历史版本 / 保存快照引用（那些走各自固定的来源）。
+ * 满足的由脚本带着透明的 figure / axes 重画；不满足的（含没动过的位图原件）只去掉画布背景。
+ */
+export function transparentFillRedrawable(o: PanelObject, assets: Record<string, PanelInfo>): boolean {
+  if (o.hidden || o.chart || o.fileKind === 'svg') return false
+  if (figureOriginFor(o) !== undefined || figureSnapshotFor(o) !== undefined) return false
+  // 零编辑的位图原件不算：它换不换成脚本重画归 ADR 0139 的采用闸管，导出不绕过；采用过的位图带着编辑，由脚本现画
+  if (o.fileKind === 'raster' && o.overrides.length === 0) return false
+  return o.fileKind === 'runtime' || !!assets[o.fileId]?.script
+}
+
+/**
+ * 引擎这一次画出来的图里有没有「当前字体画不出」的字（会显示成方框）。字段只有后端 `manifest._glyph_scan()` 一处产生，
+ * 预检的 `glyph-missing` 读的也是它（`lib/preflight.ts`）——这里不另造判据。
+ */
+export function manifestLosesGlyphs(manifest: { elements?: ReadonlyArray<{ glyphs_missing?: string[] }> } | null | undefined): boolean {
+  return !!manifest?.elements?.some((e) => (e.glyphs_missing?.length ?? 0) > 0)
 }

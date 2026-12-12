@@ -750,3 +750,31 @@ def test_a_figure_changed_between_measuring_and_planning_voids_the_plan(env, mon
         ).get_json()["plan_id"],
     )
     assert body["state"] == "failed" and body["code"] == "change_plan_figure_changed"
+
+
+def test_the_vector_turn_uses_the_connection_and_model_picked_in_the_composer(env, monkeypatch):
+    """输入框里选的连接 / 型号 / 推理强度必须真的用于矢量编辑回合。"""
+    m, client, _proj, model, tmp = env
+    monkeypatch.chdir(tmp)
+    seen = []
+
+    def resolve(budget=None, **kw):
+        seen.append(kw)
+        return {"kind": "fake", "model": kw.get("model")}, "", ""
+
+    monkeypatch.setattr(cp, "_RESOLVE", resolve)
+    r = client.post(
+        "/api/vector-edit/plan",
+        json={
+            "canvas": _canvas(),
+            "instruction": "把注释字放大",
+            "selection": ["t_user0001"],
+            "connection": "key:abc",
+            "model": "m-pick",
+            "effort": "high",
+        },
+    )
+    assert r.status_code == 202
+    assert _poll(client, r.get_json()["plan_id"])["state"] == "ready"
+    assert seen == [{"conn_id": "key:abc", "model": "m-pick"}]
+    assert model.calls[0]["conn"]["model"] == "m-pick" and model.calls[0]["effort"] == "high"

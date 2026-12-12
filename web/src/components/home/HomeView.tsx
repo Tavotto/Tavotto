@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Sketch } from '@/components/ui/Sketch'
+import { RecentThumb } from '@/components/home/RecentThumb'
 import { backendErrorText, browseDirs, type RecentProject } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
 import {
@@ -60,7 +61,7 @@ import { MenuItem } from '../ui/Menu'
 import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
-import { DirBrowser, TailPath } from '../DirBrowser'
+import { DirBrowser, PathText } from '../DirBrowser'
 import { ProjectPackageImportButton } from '../ProjectPackageImportButton'
 import { DotDropField } from './DotDropField'
 
@@ -958,8 +959,8 @@ function RecentSection({
 /**
  * 主页上的一个最近项目：一张 `Card` interactive。主体是一颗「打开」按钮（缩略图格 + 名字 + 路径 / 时间），
  * 右上角常显的 ⋯（右键卡片也开）收着「打开 / 从列表移除」；「全部项目」里照旧有行尾的 ×。
- * 缩略图格：最近项目列表（`RecentProject`）不带任何画布数据，画不出 `CanvasThumb`——放一块画布灰上的
- * 文件夹图标（项目是目录，不是单个脚本）；后端哪天给了首页画布的缩略数据，换成 `CanvasThumb` 就在这一格。
+ * 缩略图格（`RecentThumb`）：最近项目列表本身不带画布数据，卡片出现后才懒取 `/api/projects/thumb`——
+ * 有排版画最近一份的草图，没有就退到项目里第一张图，都没有（或取不到）保留斜线占位。
  * 时间是**上次打开**的时间（`last_opened`，后端 `touch_recent` 记的），不是文件修改时间。
  */
 function RecentItem({
@@ -987,7 +988,7 @@ function RecentItem({
   const sub = entry.tutorial ? (
     <span className="block text-sm text-ink-3">{t('picker.tutorialBadge')}</span>
   ) : detail === 'path' ? (
-    <TailPath path={entry.path} />
+    <PathText path={entry.path} />
   ) : when ? (
     <span className="block text-sm text-ink-3">{t('home.openedAgo', { when })}</span>
   ) : null
@@ -1013,7 +1014,7 @@ function RecentItem({
               子项不按容器宽拉伸、按内容宽度排（缩略图格塌成细条、长路径撑出卡外） */}
           <span className="flex h-full w-full min-w-0 max-w-full flex-col gap-2">
             {/* 外 12 = 内 8 + 4：缩略图格是 md 圆角、坐在画布灰上 */}
-            <span aria-hidden data-home-thumb-placeholder className="hatch-box h-20 w-full shrink-0 rounded-md" />
+            <RecentThumb path={entry.path} lastOpened={entry.last_opened} />
             <span className="flex w-full min-w-0 max-w-full flex-col gap-0.5 overflow-hidden px-2">
               <span className="flex items-center gap-1.5 pr-6">
                 <span className="truncate text-base font-medium text-ink">{entry.name}</span>

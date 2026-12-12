@@ -26,6 +26,7 @@ export function PremiumLock({
   arrow,
   soft,
   learn,
+  panel,
 }: {
   /** 功能键（闭集，见引擎 `license.FEATURES`） */
   feature: string
@@ -43,6 +44,11 @@ export function PremiumLock({
    * 悬停仍是 `tip` + 这一行。不给 = 原来的行为（点一下直接去授权行）。修改方案卡的批注入口用它（维护者 2026-11-28）
    */
   learn?: ReactNode
+  /**
+   * 给了 = 点一下**不跳设置**，在原位弹出一块自带内容的浮层（宽 360；调用方画内容，可以是函数以拿到「关上」）。
+   * 悬停仍是 `tip`；与 `learn` 同时给时以 `panel` 为准。一键排版的示意预览用它（ADR 0199 修订）
+   */
+  panel?: ReactNode | ((api: { close: () => void }) => ReactNode)
 }) {
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
@@ -52,16 +58,17 @@ export function PremiumLock({
     if (status === null) void load()
   }, [status, load])
   if (!licenseVisible(status) || licenseHas(status, feature)) return children
+  // 「了解 Pro」去的是左轨「Pro」那一页（不是设置里的授权行；维护者 2026-12-10）
   const toSettings = () => {
     setAsked(false)
-    useUiStore.getState().setSettingsOpen(true, 'about')
+    useUiStore.getState().setProOpen(true)
   }
-  const press = learn ? () => setAsked(true) : toSettings
+  const press = learn || panel ? () => setAsked(true) : toSettings
   const label = tip ?? translate('settings.license.lock.tip', { ns: 'dialogs', pro: PRO_NAME })
   return (
     <Tip
       label={
-        learn ? (
+        learn && !panel ? (
           <>
             {label}
             <span className="mt-2 block text-ink">{learn}</span>
@@ -75,6 +82,7 @@ export function PremiumLock({
       align={align}
       alignOffset={alignOffset}
       arrow={arrow}
+      suppress={!!panel && asked}
     >
       <span
         data-premium-lock={feature}
@@ -95,7 +103,22 @@ export function PremiumLock({
           {children}
         </span>
         {/* 点了才弹的那一句：锚在控件本身（隐藏锚点 + 受控打开），不与悬停气泡抢同一个触发器 */}
-        {learn && (
+        {panel && (
+          <Popover
+            open={asked}
+            onOpenChange={setAsked}
+            side={side}
+            align="center"
+            width={360}
+            arrow
+            trigger={<span aria-hidden className="pointer-events-none absolute inset-0" />}
+          >
+            <div data-premium-lock-panel={feature} onClick={(e) => e.stopPropagation()}>
+              {typeof panel === 'function' ? panel({ close: () => setAsked(false) }) : panel}
+            </div>
+          </Popover>
+        )}
+        {learn && !panel && (
           <Popover
             open={asked}
             onOpenChange={setAsked}

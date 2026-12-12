@@ -54,6 +54,7 @@ from matplotlib.transforms import Bbox, IdentityTransform
 import figrelations
 import mixedtext
 import pathgeom
+import seriesrole
 from axestraversal import axis_drawn, frame_drawn, ordered_axes
 from colorbarmodel import (
     ColorbarProxy,
@@ -185,6 +186,7 @@ from overrides import (
     register_font_name_aliases,
     remember_axis_directions,
     scale_options,
+    script_patch_face,
     set_element_registrar,
     set_original_reader,
     state_reverse_index,
@@ -1344,6 +1346,27 @@ def _within(ax, fig) -> bool:
     return False
 
 
+def _legend_bar_candidates(state: FigState) -> list[tuple[str, str, object]]:
+    """逐柱分了颜色的柱组里，能当图例项来源的单根柱：自己带 label 的每一根，加上每种颜色的第一根（首种颜色除外——
+    它的示意与整条系列相同，归系列）。`(所属 axes gid, 柱 gid, Rectangle)`，次序与登记一致。"""
+    out: list[tuple[str, str, object]] = []
+    for el in state.elements:
+        if el["role"] != "bar_series":
+            continue
+        rects = el["artist"].artists
+        groups = seriesrole.bar_color_groups(_script_bar_colors(el["artist"], el["gid"], state))
+        if groups is None or max(groups) + 1 > seriesrole.MAX_BAR_COLOR_GROUPS:
+            continue
+        seen = {-1, groups[0]}
+        for k, (rect, g) in enumerate(zip(rects, groups, strict=True)):
+            label = str(rect.get_label() or "")
+            named = bool(label) and not label.startswith("_")
+            if named or g not in seen:
+                out.append((el["gid"].split(".", 1)[0], f"{el['gid']}.bar_{k}", rect))
+            seen.add(g)
+    return out
+
+
 def _bind_legends(state: FigState) -> None:
     """给每个图例的每一项找源对象（判据在 `overrides.bind_legend_entries`）。"""
     axes_gid_of = {
@@ -1360,6 +1383,7 @@ def _bind_legends(state: FigState) -> None:
                 continue
         owner = el["gid"].split(".", 1)[0]
         sources.append((owner, el["gid"], art))
+    bars = _legend_bar_candidates(state)
     # 色带的候选：此刻真在按数组上色、色图改得动的图元（`legendmodel.bind_colormap_swatches`）
     maps: list[tuple[str, str, object]] = []
     for el in state.elements:
@@ -1376,6 +1400,7 @@ def _bind_legends(state: FigState) -> None:
         if isinstance(parent, Axes):
             owner = axes_gid_of.get(id(parent))
             cands = [(g, a) for o, g, a in sources if o == owner]
+            bar_cands = [(g, a) for o, g, a in bars if o == owner]
             map_cands = [(g, a) for o, g, a in maps if o == owner]
             try:
                 auto = list(parent.get_legend_handles_labels()[0])
@@ -1388,6 +1413,7 @@ def _bind_legends(state: FigState) -> None:
             owners = {axes_gid_of.get(id(ax)) for ax in owned}
             scoped = parent is not state.fig
             cands = [(g, a) for o, g, a in sources if not scoped or o in owners]
+            bar_cands = [(g, a) for o, g, a in bars if not scoped or o in owners]
             map_cands = [(g, a) for o, g, a in maps if not scoped or o in owners]
             auto = []
             for ax in owned:
@@ -1396,7 +1422,7 @@ def _bind_legends(state: FigState) -> None:
                 except Exception:  # noqa: BLE001
                     pass
         try:
-            bind_legend_entries(leg, cands, auto)
+            bind_legend_entries(leg, cands, auto, bar_cands)
         except Exception as exc:  # noqa: BLE001 — 绑定失败只是没有绑定，不拦渲染
             print(f"[legend] {el['gid']} 的源对象绑定失败: {exc}", file=sys.stderr)
         try:
@@ -3144,6 +3170,18 @@ def _bar_series_fields(grp) -> list[dict]:
         {"prop": "visible", "type": "bool", "value": bool(r0.get_visible())},
         layer_order_field(round(float(r0.get_zorder()), 1)),
     ]
+
+
+def _script_bar_colors(grp, gid: str, state: FigState) -> list:
+    """每根柱**脚本原样**的面色：改过的取 `state.originals` 里那一份，没改过的读实况。"""
+    out = []
+    for k, rect in enumerate(grp.artists):
+        face = state.originals.get((f"{gid}.bar_{k}", "facecolor"))
+        if face is None:
+            face = script_patch_face(rect)
+        color = getattr(face, "original", face)
+        out.append(mpl.rcParams["patch.facecolor"] if color is None else color)
+    return out
 
 
 def _bar_fields(rect) -> list[dict]:
@@ -5230,6 +5268,129 @@ def _collection_datalim(artist):
     return bb
 
 
+def _text_pin_side(t: Text) -> str:
+    """文字排版框在**字自己的坐标系**里被钉住的那条边：`top` / `bottom` / `center` / `baseline`。
+
+    厚度（垂直于阅读方向）变了，钉住的边不动。`rotation_mode="anchor"`（纵轴标题）先在字的坐标系里对齐再转，
+    看 `va`；默认模式对**转后的外接框**对齐，纵排时厚度在屏幕 x 方向，看 `ha`，且转 90° 时屏幕左 = 字的上。"""
+    rot = int(round(float(t.get_rotation() or 0.0))) % 360
+    va, ha = t.get_verticalalignment(), t.get_horizontalalignment()
+    if t.get_rotation_mode() == "anchor" or rot in (0, 180):
+        side = {"top": "top", "bottom": "bottom", "baseline": "baseline"}.get(va, "center")
+        if t.get_rotation_mode() != "anchor" and rot == 180:
+            side = {"top": "bottom", "bottom": "top"}.get(side, side)
+        return side
+    if ha == "center":
+        return "center"
+    left_is_top = rot == 90
+    return "top" if (ha == "left") == left_is_top else "bottom"
+
+
+def _math_path_metrics(s: str, prop):
+    """`MathTextParser("path")` 在 72 dpi 下的 (宽, 高, 下行)——矢量预览 / PDF / SVG 排公式用的那一份（单位 pt）。"""
+    from matplotlib.mathtext import MathTextParser
+
+    return MathTextParser("path").parse(s, 72, prop)
+
+
+def _cjk_glyph_overhang(t: Text, bb, renderer):
+    """含中日韩字的单行文字：把排版框补成**字真正画出来的那块**（ADR 0086 同一条「框跟着墨迹」）。
+
+    matplotlib 排一行字时，行的下行取 `max(这行字自己的, "lp" 的)`，`"lp"` 用的是**正文脸**（Times 这类西文字体）——
+    而汉字落在回退脸上，画的时候用的是**这串字自己**的下行（Agg 的 `draw_text` 与量字同一个 `get_descent`）。
+    于是基线按西文的下行定、字却按汉字自己的上下行画：Times 粗体 9 pt 的「背景」下行 8 px、汉字只有 3 px，
+    字比排版框整体高出 5 px——横排是上缘探出框外，纵排（旋转 90°）就是字的一侧探出框外，选中框比字窄。
+    量法：不碰 matplotlib 的私有排版，用渲染器对这串字的量法（`get_text_width_height_descent`，分段排武装时
+    也走它）得到「画出来」的基线上 / 下两段，与排版框在同一基线坐标里（转角 0、基线对齐的探针）比较，
+    上下两缘各按差值挪到字的实际范围（斜放只补不缩）。没有汉字、多行、公式、wrap 的原样不动，西文文字的框字节不变。"""
+    try:
+        s = t.get_text()
+        if (
+            not isinstance(s, str)
+            or "\n" in s
+            or t.get_usetex()
+            or t.get_wrap()
+            or not _finite_box(bb)
+        ):
+            return bb
+        is_math = bool(t.get_parse_math() and mcbook.is_math_text(s))
+        if not is_math and not mixedtext.CJK_CHAR.search(s):
+            return bb  # 西文纯文字：字都在排版框里，框字节不变
+        fig = pathgeom.root_figure(t.get_figure())
+        if fig is None:
+            return bb
+        # 排版框在基线坐标里的上下两段：转角 0、基线对齐的探针（只用公开 API，不碰私有 `_get_layout`）
+        probe = mtext.Text(
+            0,
+            0,
+            s,
+            fontproperties=t.get_fontproperties().copy(),
+            parse_math=is_math,
+            rotation=0,
+            horizontalalignment="left",
+            verticalalignment="baseline",
+        )
+        probe.set_transform(IdentityTransform())
+        probe.set_figure(fig)
+        lay = mtext.Text.get_window_extent(probe, renderer)
+        if is_math:
+            # 公式：Agg 量出的高 / 下行是**逐像素取整**的，随分辨率变（同一串 9 pt 粗体公式 72 / 300 / 600 dpi 下厚度
+            # 12.0 / 9.1 / 8.5 pt），而预览与导出（PDF / SVG 的路径解析、300 dpi 的 PNG）落笔时排的是另一个分辨率的版——
+            # 纵排标题右缘钉在轴旁，厚度多出来的那截全落在左边，字就探出框外。框改按矢量路径解析（`MathTextParser("path")`，
+            # 预览 / PDF / SVG 用的那一份）排：高 / 下行取它的，"lp" 仍取渲染器的（非公式）。
+            ratio = float(fig.dpi) / 72.0  # 排版框的单位是图的 dpi（渲染器自己的 dpi 可以不同）
+            _pw, ph, pd = (v * ratio for v in _math_path_metrics(s, t.get_fontproperties())[:3])
+            _lw, lp_h, lp_d = renderer.get_text_width_height_descent(
+                "lp", t.get_fontproperties(), False
+            )
+            true_below = max(pd, lp_d)
+            up = (max(ph, lp_h) - true_below) - float(lay.y1)
+            down = true_below + float(lay.y0)
+            # 这回是排版框**自己**的厚度变了（不是字相对框偏了）：对齐的那条边不动，多出 / 少掉的全落在另一侧
+            total = up + down
+            pin = _text_pin_side(t)
+            if pin == "top":
+                up, down = 0.0, total
+            elif pin == "bottom":
+                up, down = total, 0.0
+            elif pin == "center":
+                up = down = total / 2
+        else:
+            _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
+            up = (h - d) - float(lay.y1)  # 字在基线以上比排版框多（正）/ 少（负）的
+            down = d + float(
+                lay.y0
+            )  # 字在基线以下比排版框多（正）/ 少（负）的（lay.y0 = -排版下行）
+        theta = math.radians(t.get_rotation() or 0.0)
+        ux, uy = -math.sin(theta), math.cos(theta)  # 文字「上」方向（display，y 向上）
+        axis_aligned = min(abs(ux), abs(uy)) < 1e-6
+        if (
+            not axis_aligned
+        ):  # 斜放：外接框只会补不会缩（缩要知道转后矩形的四角）；公式的钉边规则也只给正放 / 竖放
+            if is_math:
+                return bb
+            up, down = max(up, 0.0), max(down, 0.0)
+        # 公式：框就是排版框，字都落在里面（框含一段空的下行）时不动，只在字探出框外时才校正；
+        # 汉字：框跟着字的实际范围走，与回退脸 / 西文脸的下行谁大无关（换了字体组合，框一样贴字）
+        if (max(up, down) < 0.5) if is_math else (abs(up) < 0.5 and abs(down) < 0.5):
+            return bb
+        x0, x1, y0, y1 = float(bb.x0), float(bb.x1), float(bb.y0), float(bb.y1)
+        for amount, sx, sy in ((up, ux, uy), (down, -ux, -uy)):  # 上缘沿 u、下缘沿 -u 挪
+            if sx > 0:
+                x1 += amount * sx
+            elif sx < 0:
+                x0 += amount * sx
+            if sy > 0:
+                y1 += amount * sy
+            elif sy < 0:
+                y0 += amount * sy
+        if x1 <= x0 or y1 <= y0:
+            return bb
+        return Bbox.from_extents(x0, y0, x1, y1)
+    except Exception:  # noqa: BLE001 — 量不出就交回排版框，不另作主张
+        return bb
+
+
 def _text_ink_extent(t: Text, bb, renderer):
     """文字元素的框 = **它自己画出来的那块**：字 + 它的底框（`bbox=dict(...)`），不含注释箭头。
 
@@ -5252,6 +5413,7 @@ def _text_ink_extent(t: Text, bb, renderer):
             base = Text.get_window_extent(t, renderer)
     else:
         base = bb
+    base = _cjk_glyph_overhang(t, base, renderer)
     patch = t.get_bbox_patch()
     if patch is None or not patch.get_visible() or not _finite_box(base):
         return base
@@ -6060,6 +6222,8 @@ def _measure_manifest(
     paint_ranks = pathgeom.paint_ranks(fig)
 
     elements = []
+    #: `seriesrole.palette_series` 的按轴缓存（一次 manifest 里每个 axes 只判一遍装饰线）
+    series_role_cache: dict[int, seriesrole.AxesFacts] = {}
     #: 登记了、却在这一轮 build 里被丢掉的元素（量不出几何 / 文字空了 / 刻度
     #: 没了）。**必须报出去**：`census` 判「已知」用的是登记表，所以这些元素
     #: 既不在 `elements` 里、也不会被普查报成漏掉——两头都不出现，正是普查
@@ -6144,6 +6308,24 @@ def _measure_manifest(
         ident = state.identity.get(el["gid"])
         if ident is not None:
             entry["identity"] = ident
+        # 「是不是数据系列」（ADR 0210 修订 2026-12-09）：只在判成**装饰线**（小提琴 / 箱线的内部零件）时写 False，
+        # 缺席 = 系列（与旧后端同义，前端保持现行为）；判不了也当系列
+        if el["role"] == "line" and not seriesrole.palette_series(artist, series_role_cache):
+            entry["palette_series"] = False
+        # 脚本逐柱分了颜色的柱组（ADR 0210 修订 2026-12-11）：配色按这个分组逐柱上色，不把整组涂成一个颜色。
+        # 整组同色时缺席（与旧后端同义）；颜色种类多到是「颜色跟着数值走」时整组不归配色管
+        elif el["role"] == "bar_series":
+            groups = seriesrole.bar_color_groups(_script_bar_colors(artist, el["gid"], state))
+            if groups and max(groups) + 1 > seriesrole.MAX_BAR_COLOR_GROUPS:
+                entry["palette_series"] = False
+            elif groups:
+                entry["palette_groups"] = groups
+        # 主体（小提琴的面 / 箱线的箱体）：配色按脚本原来的填充色分类上色（第二期）；只写 True，缺席 = 不是主体
+        if el["role"] in ("fill", "patch") and seriesrole.palette_body(artist, series_role_cache):
+            entry["palette_body"] = True
+        # 小提琴的伴随线组（matplotlib `violinplot` 的须 / 帽 / 均值 / 中位数）：原色与主体相同时配色让它跟着主体改
+        if el["role"] == "linecoll" and seriesrole.palette_body_part(artist, series_role_cache):
+            entry["palette_body_part"] = True
         if host_box is not None:
             # 框里的文字自己不可拖（落位归打包器）：按住它拖起来时，前端改拖的是这个外框
             # （`inFigureMoveOf` 认 `drag_host`；点一下仍是选中这段字）
@@ -6826,6 +7008,14 @@ def _measure_manifest(
     ]
     if rows:
         out["unsupported"] = rows
+    # 有面、没做颜色映射、又不在配色名单里的数据型 `fill`（小提琴主体、`fill_between` 的带）个数：可选、只在 > 0 时出现。
+    # 加字段协议：老前端忽略；配色据此在「剩下的候选全是装饰线」时整张面板不上色并说明（ADR 0210 修订 2026-12-09）
+    unclaimed = seriesrole.unclaimed_count(
+        (state.index.get(e["gid"]) for e in elements if e["role"] == "fill"),
+        series_role_cache,
+    )
+    if unclaimed:
+        out["palette_unclaimed"] = unclaimed
     return out
 
 

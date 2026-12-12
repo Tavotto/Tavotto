@@ -11,10 +11,11 @@
  * （刻度组有 `fontfamily`、图例容器没有、图例项有；图例有 `title` 字段）。
  */
 import { describe, expect, it } from 'vitest'
-import type { Manifest } from './api'
+import type { Manifest, ManifestElement } from './api'
 import { panelScale } from './preflight'
 import {
   extractFromManifest,
+  extractPalette,
   planStyle,
   presetDelta,
   STYLE_ROLE_PROPS,
@@ -199,5 +200,67 @@ describe('Codex #547 评审', () => {
     expect(presetDelta(prev, next).annotation).toEqual({ sizePt: 10 })
     expect(presetDelta(prev, prev).annotation, '没变就不出现').toBeUndefined()
     expect(presetDelta(null, next).annotation, '刚绑定时是整份').toEqual(next.annotation)
+  })
+})
+
+describe('配色循环跳过装饰线（ADR 0210 修订 2026-12-09）', () => {
+  const lineEl = (gid: string, extra: Record<string, unknown> = {}) =>
+    ({ ...el(gid, 'line', [field('color', '#000000', 'color')]), ...extra }) as unknown as ManifestElement
+  const preset: StylePreset = { name: 'p', element: {}, palette: ['#111111', '#222222'] }
+  const m = (els: ManifestElement[]) => ({ stem: 'f', size_mm: [80, 57.6], elements: els }) as unknown as Manifest
+
+  it('装饰线不写颜色也不占循环里的位置；字段缺席的线照旧', () => {
+    const els = [lineEl('axes_0.lines_0', { palette_series: false }), lineEl('axes_0.lines_1'), lineEl('axes_0.lines_2')]
+    const p = plan(preset, panelAt(80), m(els))
+    expect(p.patches.filter((x) => x.prop === 'color').map((x) => [x.gid, x.value])).toEqual([
+      ['axes_0.lines_1', '#111111'],
+      ['axes_0.lines_2', '#222222'],
+    ])
+  })
+
+  it('整张小提琴面板（线全是装饰）一格颜色都不写', () => {
+    const els = [lineEl('axes_0.lines_0', { palette_series: false }), lineEl('axes_0.lines_1', { palette_series: false })]
+    expect(plan(preset, panelAt(80), m(els)).patches.filter((x) => x.prop === 'color')).toEqual([])
+  })
+
+  it('从面板提取配色也不收装饰线的颜色', () => {
+    const els = [
+      { ...lineEl('axes_0.lines_0', { palette_series: false }), editable: [field('color', '#ffffff', 'color')] },
+      { ...lineEl('axes_0.lines_1'), editable: [field('color', '#ff0000', 'color')] },
+    ] as unknown as ManifestElement[]
+    expect(extractPalette(m(els))).toEqual(['#ff0000'])
+  })
+})
+
+describe('配色循环按脚本的逐柱分色写（ADR 0210 修订 2026-12-11）', () => {
+  const S = 'axes_0.barseries_0'
+  const bars = [
+    { ...el(S, 'bar_series', [field('facecolor', '#111111', 'color')]), palette_groups: [0, 1, 0] },
+    ...['#111111', '#22aa22', '#111111'].map((c, k) => el(`${S}.bar_${k}`, 'bar', [field('facecolor', c, 'color')])),
+  ] as unknown as ManifestElement[]
+  const preset: StylePreset = { name: 'p', element: {}, palette: ['#aaaaaa', '#bbbbbb'] }
+  const m = { stem: 'f', size_mm: [80, 57.6], elements: bars } as unknown as Manifest
+
+  it('一种颜色占循环里的一格，同色的柱仍同色', () => {
+    const p = plan(preset, panelAt(80), m)
+    expect(p.patches.map((x) => [x.gid, x.value])).toEqual([
+      [`${S}.bar_0`, '#aaaaaa'],
+      [`${S}.bar_2`, '#aaaaaa'],
+      [`${S}.bar_1`, '#bbbbbb'],
+    ])
+  })
+
+  it('整组已经上过色的照旧按整组写；提取配色按柱收', () => {
+    const panel = { ...panelAt(80), overrides: [{ gid: S, prop: 'facecolor', value: '#123456' }] } as never
+    expect(plan(preset, panel, m).patches.map((x) => x.gid)).toEqual([S])
+    expect(extractPalette(m)).toEqual(['#111111', '#22aa22'])
+  })
+
+  it('恢复原样认得逐柱写的颜色；没有分色的柱组里，单根柱的颜色仍算用户自己改的', () => {
+    const panel = panelAt(80, [{ gid: `${S}.bar_1`, prop: 'facecolor', value: '#bbbbbb' }])
+    expect(styleOverrideTargets(panel, m)).toEqual([{ gid: `${S}.bar_1`, prop: 'facecolor' }])
+    const [series, ...rest] = bars
+    const plain = { ...m, elements: [{ ...series, palette_groups: undefined }, ...rest] } as unknown as Manifest
+    expect(styleOverrideTargets(panel, plain)).toEqual([])
   })
 })

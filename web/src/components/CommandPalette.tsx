@@ -23,12 +23,12 @@ import { canExplodeSvg, explodeSvgPanel } from '@/store/svgImportActions'
 import { canOutlineText, outlineSelectedText } from '@/store/textOutlineActions'
 import { canCopyAsSvg, copySelectionAsSvg } from '@/store/svgCopyActions'
 import { TRANSFORM_COMMANDS } from '@/store/transformActions'
+import { addSubLabelsWhenReady } from '@/store/subLabelActions'
 import { PATH_COMMAND_ICONS } from './pathCommandIcons'
 import { rankCommands, type PaletteSection } from '@/lib/commandRanking'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { cn } from '@/lib/utils'
 import {
-  addSubLabels,
   addText,
   createLayoutGroup,
   enterElementEdit,
@@ -160,7 +160,7 @@ const COMMANDS: Command[] = [
   { id: 'styles', run: () => ui().setStylesOpen(true) },
   { id: 'new-doc', run: () => void newBlankDocument() },
   { id: 'add-text', shortcut: keyOf('toolText'), run: () => void addText() },
-  { id: 'sub-labels', run: addSubLabels },
+  { id: 'sub-labels', run: () => void addSubLabelsWhenReady() },
   // 高级功能：授权入口没出现 / 没解锁时不列（置灰是工具条的画法，命令面板里没有灰条目）
   {
     id: 'quick-layout',

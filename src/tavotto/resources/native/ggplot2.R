@@ -2715,14 +2715,22 @@ ggplot_table_for <- function(state, edits) {
     layer_targets)
 }
 
-ggplot_record_guide <- function(capture, marked, gid) {
-  svg <- as.character(capture())
-  suffix <- substring(svg, max(1L, nchar(svg) - 768L))
-  # The over-composite just emitted the device's own <use>, followed only
-  # by the closing groups of the current drawing context.
-  pattern <- "(<use href='#group-[0-9]+'[^<]*/>)[[:space:]]*(</g>[[:space:]]*)+</svg>[[:space:]]*$"
-  match <- regmatches(suffix, regexec(pattern, suffix, perl = TRUE))[[1L]]
-  if (length(match)) marked[[gid]] <- match[[2L]]
+# The finished SVG identifies each guide group by a text marker drawn right after
+# it. Reading the device while it draws is not possible in general: a colour bar
+# sits inside its legend's group, and svglite >= 2.3.0 withholds a group's output
+# until that group is complete.
+ggplot_guide_mark <- function(gid) paste0("tavotto-guide-mark:", gid, ":")
+
+ggplot_tag_guide <- function(svg, gid) {
+  mark <- ggplot_guide_mark(gid)
+  pattern <- paste0("<use (href='#group-[0-9]+'[^<>]*/>)[[:space:]]*<text [^<>]*>\\Q", mark, "\\E</text>")
+  found <- gregexpr(pattern, svg, perl = TRUE)[[1L]]
+  if (length(found) != 1L || found < 0L ||
+      lengths(regmatches(svg, gregexpr(mark, svg, fixed = TRUE))) != 1L) {
+    stop(errorCondition("The native SVG legend group could not be identified.",
+                        class = "tavotto_legend_svg"))
+  }
+  sub(pattern, paste0("<use id='", gid, "' \\1"), svg, perl = TRUE)
 }
 
 ggplot_data_fingerprint <- function(state) {
@@ -2730,7 +2738,6 @@ ggplot_data_fingerprint <- function(state) {
 }
 
 render_ggplot <- function(state, edits = list(), observed = NULL) {
-  marked <- new.env(parent = emptyenv())
   bars <- Filter(function(target) isTRUE(target$positionable), state$colour_scales)
   bars <- bars[!vapply(names(bars), function(gid) identical(edits[[gid]]$visible, FALSE), logical(1L))]
   legends <- Filter(function(target) is.null(target$parent_gid), state$legend_targets)
@@ -2740,10 +2747,7 @@ render_ggplot <- function(state, edits = list(), observed = NULL) {
     if (!is.null(observed)) observed$layout <- scene$layout
     table <- scene$table
     mark <- function(grob, gid) {
-      record <- grid::recordGrob(record_guide(capture, marked, gid), list(
-        record_guide = ggplot_record_guide, capture = capture, marked = marked, gid = gid
-      ))
-      grid::grobTree(grid::groupGrob(grob), record)
+      grid::grobTree(grid::groupGrob(grob), grid::textGrob(ggplot_guide_mark(gid)))
     }
     for (gid in names(bars)) {
       i <- bars[[gid]]$slots[[1L]]
@@ -2756,15 +2760,7 @@ render_ggplot <- function(state, edits = list(), observed = NULL) {
     }
     grid::grid.draw(table)
   })$svg
-  for (gid in c(names(bars), names(legends))) {
-    use <- marked[[gid]]
-    if (is.null(use) || lengths(regmatches(svg, gregexpr(use, svg, fixed = TRUE))) != 1L) {
-      stop(errorCondition("The native SVG legend group could not be identified.",
-                          class = "tavotto_legend_svg"))
-    }
-    tagged <- sub("<use ", paste0("<use id='", gid, "' "), use, fixed = TRUE)
-    svg <- sub(use, tagged, svg, fixed = TRUE)
-  }
+  for (gid in c(names(bars), names(legends))) svg <- ggplot_tag_guide(svg, gid)
   svg
 }
 

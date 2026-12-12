@@ -24,17 +24,11 @@ import { useProjectScanStore } from '@/store/projectScanStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useProjectStore } from '@/store/projectStore'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
-import {
-  noteRenderProgress,
-  renderFailureOwner,
-  settleRenderFailureToast,
-  useRenderStore,
-} from '@/store/renderStore'
+import { noteRenderProgress, useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { useScriptInputStore } from '@/store/scriptInputStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
-import { admissionToastCovers } from '@/store/pngAdmissionMemory'
 import { useUiStore } from '@/store/uiStore'
 import { stemOf } from '@/lib/panelStem'
 
@@ -47,8 +41,6 @@ const costHint = (cost: string): string =>
   cost === 'heavy' || cost === 'medium'
     ? t(`status.coldHint.${cost}`, { ns: 'workspace' })
     : ''
-
-export { renderFailureOwner }
 
 /** 每个项目已见过的 `project.error` 最大 seq。seq 是后端进程内计数，后端重启会从头计：SSE 重连时清空（见 `resetProjectErrorSeq`），否则新进程的事件全被当成旧的 */
 const lastProjectErrorSeq = new Map<string, number>()
@@ -141,16 +133,9 @@ export function handleServerEvent(ev: ServerEvent) {
     }
     case 'render.done':
       render.noteBuilding(ev.id, null)
-      // 同一张图先前那条「无法渲染」可能已经不成立了（修好依赖后自动重渲染成功）：这个文件没有
-      // 一个变体还坏着 / 还在渲染时撤掉它。只认同一个主人——挂着的是别的图 / 别的类别的提示就不动
-      // 「渲染完成」只在替换了一条可见的同主人失败提示时才说（用户 2026-10-31：成功是常态，不用报）；
-      // 否则只收掉冷启动那条被动的「正在构建…」，免得它挂着
-      if (settleRenderFailureToast(ev.pj, ev.id)) {
-        // 被动通知：不顶掉用户刚触发的那句结果（「已修复 N 项」之类，见 uiStore.statusPassive）
-        setStatus(msg('status.renderDone', { name: short(ev.id) }, 'workspace'), 'done', {
-          passive: true,
-        })
-      } else if (
+      // 渲染成功没有失败提示要替换（右下角的失败卡读渲染态，成功后自己撤），所以不说「渲染完成」；
+      // 只收掉冷启动那条被动的「正在构建…」，免得它挂着
+      if (
         useUiStore.getState().statusTone === 'progress' &&
         useUiStore.getState().statusPassive &&
         useUiStore.getState().statusOwner === null
@@ -160,18 +145,9 @@ export function handleServerEvent(ev: ServerEvent) {
       }
       break
     case 'render.failed':
+      // 失败本身由右下角的失败卡说（`components/RenderFailureCard`，读渲染态里的条目：原因、修复入口都在那）；
+      // 这里只收掉文件级的「构建中」。不再挂底部胶囊——它放不下一句完整的原因，也没有修复入口
       render.noteBuilding(ev.id, null)
-      // 同一次 PNG 采用被拒：采用失败的那句说明（原因 + 出路）才是权威报告，后端原句不再顶掉它
-      if (admissionToastCovers(ev.id)) break
-      setStatus(
-        msg(
-          ev.error ? 'status.renderFailedWithError' : 'status.renderFailed',
-          { name: short(ev.id), error: ev.error ?? '' },
-          'workspace',
-        ),
-        'error',
-        { owner: renderFailureOwner(ev.pj, ev.id) },
-      )
       break
 
     case 'script.input_requested':

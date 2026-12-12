@@ -3,7 +3,7 @@
  * 停一两秒再变回图。钉住期间盖着上一帧；新图源画出来（连着两帧）才撤；没有可钉的图时什么都不做；等太久照样撤。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { figureShown, HOLD_ATTR, HOLD_MAX_MS, HOLD_QUIET_MS, holdFigure } from './figureHold'
+import { figureShown, HOLD_ATTR, HOLD_MAX_MS, HOLD_QUIET_MS, holdFigure, replaceFigureHolds } from './figureHold'
 
 const overlay = () => document.querySelector(`[${HOLD_ATTR}]`)
 
@@ -121,5 +121,68 @@ describe('figureHold', () => {
     expect(figureShown('p1')).toBe(true)
     ;(document.querySelector('[data-display]')!.firstElementChild as HTMLElement).style.opacity = '0'
     expect(figureShown('p1')).toBe(false)
+  })
+
+  it('rAF 不跑的时候（舞台窗口被遮着）也能同步重摆：外层露出舞台之前调 replaceFigureHolds，钉住那一帧就在原图此刻的外框上（issue #2614）', () => {
+    panel('p1', 'svg', 'snapshot')
+    const display = document.querySelector<HTMLElement>('[data-object-id="p1"] [data-display]')!
+    let width = 916
+    display.getBoundingClientRect = () => ({ left: 100, top: 195, width, height: width * 0.75, right: 100 + width, bottom: 195 + width * 0.75, x: 100, y: 195, toJSON: () => ({}) })
+    const release = holdFigure('p1')
+    expect((overlay() as HTMLElement).style.width).toBe('916px')
+    width = 430 // 原图排版换了；没有任何 rAF 推进
+    replaceFigureHolds()
+    expect((overlay() as HTMLElement).style.width).toBe('430px')
+    release()
+    width = 300
+    replaceFigureHolds() // 撤掉之后不再摆
+    expect(overlay()).toBeNull()
+  })
+
+  it('钉住那一帧在露出前约 50 ms 才创建、同一刻原图外框缩小：计时器与 rAF 都没来得及跑，外框一变就同步重摆，露出那一帧就是新宽度（issue #2712）', () => {
+    class FakeRO {
+      static all: FakeRO[] = []
+      cb: () => void
+      els: Element[] = []
+      constructor(cb: () => void) {
+        this.cb = cb
+        FakeRO.all.push(this)
+      }
+      observe(e: Element) {
+        this.els.push(e)
+      }
+      disconnect() {
+        this.els = []
+      }
+    }
+    vi.stubGlobal('ResizeObserver', FakeRO)
+    panel('p1', 'svg', 'snapshot')
+    const display = document.querySelector<HTMLElement>('[data-object-id="p1"] [data-display]')!
+    let width = 916
+    display.getBoundingClientRect = () => ({ left: 100, top: 195, width, height: width * 0.75, right: 100 + width, bottom: 195 + width * 0.75, x: 100, y: 195, toJSON: () => ({}) })
+    const release = holdFigure('p1')
+    expect((overlay() as HTMLElement).style.width).toBe('916px')
+    // 钉住之后原图的外框缩到 430：这一刻既没有 rAF 也没有计时器推进，只有尺寸观察者回调（同一帧布局之后、绘制之前）
+    width = 430
+    for (const ro of FakeRO.all) if (ro.els.includes(display)) ro.cb()
+    expect((overlay() as HTMLElement).style.width).toBe('430px')
+    // 外框被祖先 transform 带着变（布局尺寸没变）：镜头过渡走完的 transitionend 同步补摆
+    width = 300
+    display.dispatchEvent(new Event('transitionend', { bubbles: true }))
+    expect((overlay() as HTMLElement).style.width).toBe('300px')
+    release()
+    expect(FakeRO.all.every((ro) => ro.els.length === 0)).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('换源那一拍新文档的那张图还没挂上：认最初钉的那张，不停在换源那一刻的旧外框', () => {
+    panel('p1', 'svg', 'snapshot')
+    const display = document.querySelector<HTMLElement>('[data-object-id="p1"] [data-display]')!
+    let width = 916
+    display.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: width, right: width, bottom: width, x: 0, y: 0, toJSON: () => ({}) })
+    holdFigure('p1', () => 'copy-not-mounted-yet')
+    width = 430
+    replaceFigureHolds()
+    expect((overlay() as HTMLElement).style.width).toBe('430px')
   })
 })

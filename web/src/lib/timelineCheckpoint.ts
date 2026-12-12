@@ -202,8 +202,10 @@ export async function takeCheckpoint(
 export async function takeProjectCheckpoint(
   opts: Omit<CheckpointOptions, 'project'>,
   project: ProjectDocument = useDocumentStore.getState().buildProject(),
+  /** 给了就按它的画布身份 / 项目 / 缩略图图源记（节点说的是哪张画布由它定；不给 = 当前画布） */
+  snapshot?: MomentSnapshot,
 ): Promise<{ version?: LayoutVersionMeta; skipped?: boolean } | null> {
-  return takeCheckpoint({ ...opts, project })
+  return takeCheckpoint({ ...opts, project }, snapshot)
 }
 
 /**

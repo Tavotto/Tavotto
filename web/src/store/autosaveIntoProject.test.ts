@@ -68,6 +68,7 @@ function seed(): void {
     saveIssue: null,
     projectFile: null,
     projectReadOnlyDoc: null,
+    projectFolderMissingFor: null,
     loadSeq: useDocumentStore.getState().loadSeq + 1,
   })
 }
@@ -238,6 +239,24 @@ describe('开关开着：节奏', () => {
     flushAutosave()
     await settle()
     expect(s().projectReadOnlyDoc).toBeNull()
+  })
+
+  it('项目文件夹不在原位（B4）：记下项目、不进连败计数；写成（改回来了）才清', async () => {
+    reply = { project_layout: { state: 'folder_missing' } }
+    edit()
+    flushAutosave()
+    await settle()
+    expect(s().projectFolderMissingFor).toBe('pj1')
+    // 一次就亮：不是「瞬时失败」，不等第二次；也不记成只读 / 保存失败
+    expect(s().projectReadOnlyDoc).toBeNull()
+    expect(s().projectWriteFailedDoc).toBeNull()
+    // 本机槽位照常写（这一笔 PUT 本身就是本机那份）
+    expect(puts.length).toBeGreaterThan(0)
+    reply = { project_layout: { state: 'saved', name: 'a', file: 'tavottofile/a.json', revision: 'r' } }
+    edit(2)
+    flushAutosave()
+    await settle()
+    expect(s().projectFolderMissingFor).toBeNull()
   })
 
   it('瞬时失败（busy）：单次不闪红；连着两次才落到「保存失败」档；写成就恢复；skipped 不计', async () => {

@@ -377,6 +377,7 @@ class V1Handler:
                 raise ProtocolError("bad_request", "payload.path 必须是非空字符串")
             svg_path = payload.get("svg_path")
             svg_fonttype = svg_text_path = None
+            transparent = None
             if snapshot_only and svg_path is None:
                 raise ProtocolError("bad_request", "snapshot_only 需要 SVG companion 路径")
             if svg_path is not None:
@@ -393,6 +394,16 @@ class V1Handler:
                 raise ProtocolError("bad_request", "payload.svg_fonttype 只能是 path 或 none")
             if svg_fonttype == "none" and str(payload.get("format", "pdf")).lower() != "svg":
                 raise ProtocolError("bad_request", "payload.svg_fonttype 只用于 SVG 导出")
+            # 加字段协议（QA 1207 P1-5）：位图用的透明中间 PDF——figure / axes 底色一并去掉（`savefig(transparent=True)`）。
+            # 只认严格布尔、只给 PDF 序列化；不与配对 SVG 同用（SVG 照旧不透明）。旧 worker 静默忽略、应答里没有 `transparent`。
+            transparent = payload.get("transparent")
+            if transparent is not None:
+                if not isinstance(transparent, bool):
+                    raise ProtocolError("bad_request", "payload.transparent 必须是布尔值")
+                if transparent and str(payload.get("format", "pdf")).lower() != "pdf":
+                    raise ProtocolError("bad_request", "payload.transparent 只用于 PDF 导出")
+                if transparent and svg_path is not None:
+                    raise ProtocolError("bad_request", "payload.transparent 不与 svg_path 同用")
             svg_text_path = payload.get("svg_text_path")
             if svg_text_path is not None:
                 if not isinstance(svg_text_path, str) or not svg_text_path or svg_path is None:
@@ -458,6 +469,7 @@ class V1Handler:
                     **({"snapshot_only": True} if snapshot_only else {}),
                     **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                     **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                    **({"transparent": True} if transparent else {}),
                     **({"data_points": data_points} if data_points is not None else {}),
                 )
         except ProtocolError:

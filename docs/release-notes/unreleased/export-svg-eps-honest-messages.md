@@ -1,0 +1,5 @@
+## SVG and EPS export now tell you to run the figure's script instead of pointing you to PDF
+
+Exporting a script-backed figure as SVG before its script had been run in this session failed with a message telling you to export PDF instead. It now says to run the figure's script first, and when SVG is ticked the export dialog lists the figures whose scripts need to be run before it starts. The EPS message no longer claims the SVG was exported when it was not, and the reason shown for a greyed-out EPS option now matches the actual cause (no figure selected, a figure without a script, or EPS not available for this figure); when exporting each figure separately, EPS stays available if any figure in the batch can produce it.
+
+The style-check report saved next to an export now lists only the formats that were actually written (plus `failed_formats`) and records the background that was really applied, instead of copying the request. Expanding the details of an export result no longer crops the preview on the left.

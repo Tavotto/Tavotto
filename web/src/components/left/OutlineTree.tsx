@@ -180,7 +180,8 @@ function CanvasRow({
       danger: true,
     })
     if (!ok) return
-    deleteCanvasWithSession(canvas.id)
+    // 先存节点再删（见 `deleteCanvasWithSession`）；没删成（取消 / 换了项目）就不报「已删除」
+    if (!(await deleteCanvasWithSession(canvas.id))) return
     useUiStore.getState().setStatus(msg('canvasList.deleted', { name: canvas.name }, 'workspace'), 'done')
   }
 

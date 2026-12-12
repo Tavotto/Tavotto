@@ -1,7 +1,7 @@
 /**
  * 导出 / 打开项目包失败的红色提示带出口（docs/rules/frontend/ui-visual-discipline.md「失败出口三种结局」）：
  * 提示带「再试一次」，点下去重做**同一次**原动作；对象变了（换了排版 / 项目）只收提示、不重放；
- * 重试又失败换成「发给我们看看」。
+ * 重试又失败换成「发送问题报告」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -68,7 +68,7 @@ describe('导出项目包失败', () => {
     createPackage.mockResolvedValueOnce({ name: 'x.tavotto', assets: 1, missing_chart_sources: ['bad'] })
     await exportPackage()
     expect(statusKey()).toBe('status.packageFailed')
-    expect(formatMessage(ui().status)).toContain('图表来源缺失或损坏')
+    expect(formatMessage(ui().status)).toContain('计算图表来源缺失或损坏')
   })
   it('提示带「再试一次」，点下去重做同一次导出，成功后收掉失败提示', async () => {
     createPackage.mockRejectedValueOnce(new Error('磁盘满了'))
@@ -102,7 +102,7 @@ describe('导出项目包失败', () => {
     expect(createPackage).toHaveBeenCalledTimes(1)
   })
 
-  it('重试又失败：换成「发给我们看看」', async () => {
+  it('重试又失败：换成「发送问题报告」', async () => {
     createPackage.mockRejectedValue(new Error('还是不行'))
     await exportPackage()
     ui().statusAction!.run()
@@ -177,7 +177,7 @@ describe('打开项目包失败', () => {
     expect(openPackageFile).toHaveBeenCalledTimes(1)
   })
 
-  it('重试又失败：换成「发给我们看看」', async () => {
+  it('重试又失败：换成「发送问题报告」', async () => {
     openPackageFile.mockRejectedValue(new Error('坏包'))
     await openPackageWithRetry(file, 0)
     ui().statusAction!.run()
@@ -193,6 +193,16 @@ describe('打开更新版本打出的项目包', () => {
   it('桌面版：说「来自更新的版本」，主按钮是「检查更新」，不给「再试一次」', async () => {
     desktop = true
     openPackageFile.mockRejectedValueOnce(tooNew())
+    await openPackageWithRetry(new File(['x'], 'new.tavotto'), 0)
+    expect(statusKey()).toBe('status.packageTooNew')
+    expect(label()).toBe('检查更新')
+  })
+
+  it('版本号没变、只多了不认识的必需功能（package_requires_newer）：同样说「来自更新的版本」', async () => {
+    desktop = true
+    openPackageFile.mockRejectedValueOnce(
+      new ApiError('这个项目包用到了更新版本的功能', 400, { code: 'package_requires_newer', params: {} }),
+    )
     await openPackageWithRetry(new File(['x'], 'new.tavotto'), 0)
     expect(statusKey()).toBe('status.packageTooNew')
     expect(label()).toBe('检查更新')

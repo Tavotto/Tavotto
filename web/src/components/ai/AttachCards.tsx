@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Paperclip, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { AttachmentView } from '@/store/aiStore'
@@ -25,7 +26,7 @@ export function AttachFace({ view, className }: { view: AttachmentView; classNam
       className={cn('flex h-12 w-[4.5rem] flex-col justify-between rounded-md bg-surface px-1.5 py-1 text-left inset-ring inset-ring-border', className)}
     >
       <span className="w-fit rounded-xs bg-accent-subtle px-1 text-xs font-medium uppercase leading-4 text-accent">{view.ext || '·'}</span>
-      <span className="block truncate text-xs leading-4 text-ink-2">{view.name}</span>
+      <MiddleEllipsis text={view.name} className="text-xs leading-4 text-ink-2" />
     </span>
   )
 }

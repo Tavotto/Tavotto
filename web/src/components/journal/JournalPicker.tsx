@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { msg, t as translate } from '@/i18n'
 import { ChevronDown } from '@/components/ui/icons'
@@ -74,12 +74,18 @@ export function JournalPicker({
   triggerClassName,
   disabled,
   anchor,
+  renderTrigger,
 }: {
   target?: JournalPickTarget
   triggerClassName?: string
   disabled?: boolean
   /** 触发器自己的锚点属性名（如 `data-issues-journal-picker`）：给了就用它、不再占 `id="journal-picker"`（设置里的那一个独占） */
   anchor?: `data-${string}`
+  /**
+   * 换掉触发器的外观（问题面板「检查依据」那一行用）：浮层、选择、等待态与锚点都不变，调用方只画自己的一行。
+   * `journal` = 此刻已选的刊名（等待取包时是正在选的那一本）；没选为 null。返回的元素要是一个能接 ref 与点击的真按钮。
+   */
+  renderTrigger?: (state: { journal: string | null; pending: boolean; disabled: boolean; anchorProps: Record<string, string> }) => ReactElement
 } = {}) {
   useTranslation('dialogs')
   const catalog = useJournalCatalogStore((s) => s.catalog)
@@ -181,6 +187,12 @@ export function JournalPicker({
     }
   }
 
+  // 设置里的那一个保留 id / 锚点；草稿的那一个换自己的锚点（设置对话框可能开在数据页上面，同一个 id / 锚点出现两次选择器会认不出谁）
+  const triggerAnchor: Record<string, string> = anchor
+    ? { [anchor]: '' }
+    : target
+      ? { 'data-draft-journal-picker': '' }
+      : { id: 'journal-picker', 'data-journal-picker': '' }
   return (
     <Popover
       open={open}
@@ -192,13 +204,20 @@ export function JournalPicker({
       align="end"
       ariaLabel={jt('title')}
       trigger={
+        renderTrigger ? (
+          renderTrigger({
+            journal: pending?.label ?? ref?.label ?? null,
+            pending: !!pending,
+            disabled: !!disabled,
+            anchorProps: triggerAnchor,
+          })
+        ) : (
         <Button
           variant="secondary"
           size="md"
           disabled={disabled}
           aria-busy={pending ? true : undefined}
-          // 设置里的那一个保留 id / 锚点；草稿的那一个换自己的锚点（设置对话框可能开在数据页上面，同一个 id / 锚点出现两次选择器会认不出谁）
-          {...(anchor ? { [anchor]: '' } : target ? { 'data-draft-journal-picker': '' } : { id: 'journal-picker', 'data-journal-picker': '' })}
+          {...triggerAnchor}
           className={cn('w-65 min-w-0 shrink justify-between', triggerClassName)}
         >
           <span className={cn('min-w-0 truncate', pending && 'text-ink-3')}>{pending?.label ?? ref?.label ?? jt('pick')}</span>
@@ -208,6 +227,7 @@ export function JournalPicker({
             <ChevronDown size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
           )}
         </Button>
+        )
       }
     >
       {all.length === 0 && !ref ? (

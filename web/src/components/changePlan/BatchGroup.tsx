@@ -6,6 +6,7 @@ import { Card } from '../ui/Card'
 import { BatchApplyBar, STACK_FROM, useBatchPager } from './BatchApplyBar'
 import { ChangePlanCard } from './ChangePlanCard'
 import { cp } from './changePlanModel'
+import { AssistantNoteBubble } from './AssistantNoteBubble'
 import { BatchNoteCard } from './ReviewNoteCard'
 
 /** 压在后面的卡（最多两张）各自的错开：像聊天里叠起来的一摞照片，一眼看得出后面还有（用户 2026-12-04：要 iMessage 那样交错，不要整齐的边） */
@@ -30,6 +31,8 @@ export function BatchGroup({ batch, keys }: { batch: string; keys: readonly stri
   const behind = Math.min(BEHIND.length, entries.length - 1)
   return (
     <div className="flex flex-col gap-(--item-gap)" data-change-plan-turn={keys[0]} data-change-plan-batch-group={batch}>
+      {/* 画布级请求扇出的一批：顶上是用户在整张画布上说的那句话（审阅来源的批没有这一条） */}
+      {entries[0]?.from === 'assistant' && !!entries[0].request.canvasInstruction && <AssistantNoteBubble entry={entries[0]} />}
       <BatchNoteCard entries={entries} current={stacked ? shown[0]?.key : undefined} onPick={stacked ? (k) => go(batch, keys.indexOf(k)) : undefined} />
       <BatchApplyBar batch={batch} />
       {stacked ? (

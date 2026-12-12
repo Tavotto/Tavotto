@@ -494,6 +494,7 @@ class TestPullRequestEventTypes:
         "invariants",
         "backend-fast",
         "frontend",
+        "frontend-test",
         "workerd",
         "compat-smoke",
     )
@@ -997,6 +998,7 @@ class TestGates:
             "python-lint",
             "invariants",
             "frontend",
+            "frontend-test",
             "workerd",
             "desktop-shell",
             "compat-smoke",
@@ -1079,6 +1081,27 @@ class TestGates:
             "在这些 runner 上不参与编译，它的 clippy 又变成一条永远不执行的"
             "判据了（issue #282）"
         )
+
+    def test_desktop_shell_compiles_the_windows_cfg(self):
+        """Windows 分支必须有 clippy / test 的执行位置（1.0 清单 S9，2026-12-12）。
+
+        `elevated_copy.rs` / `msix_breakaway.rs` / `native_drop_win.rs` 的 `cfg(windows)` 分支
+        在 ubuntu / macos 腿上不参与编译，`desktop-tauri.yml` 的 cargo test 又只在 macOS arm64
+        跑——它们从没在 Windows 上被编译、被测过。这条腿是 `desktop-shell` 矩阵的一员，
+        所以自动在 `CI fast gate` 的必需闭集里（job id 不变，ruleset 不用重登记）；
+        同时 cache-seed 要有同键的 Windows 种子腿，否则这条腿永远冷编。
+        """
+        block = _code(_job(CI, "desktop-shell"))
+        m = re.search(r"(?m)^        os: \[([^\]]+)\]$", block)
+        assert m and "windows-latest" in [o.strip() for o in m.group(1).split(",")], (
+            "desktop-shell 的 matrix 里没有 windows-latest——`cfg(windows)` 又没有执行位置了"
+        )
+        mk = re.search(r"(?ms)- name: 摆一个空的 sidecar 产物目录\n(.*?)(?=^      - )", block)
+        assert mk and "shell: bash" in mk.group(1), "Windows 腿默认 pwsh，mkdir -p 必须钉 bash"
+        seed = _code(_job(CI, "cache-seed"))
+        assert re.search(
+            r"os: windows-latest,\s+rust: desktop-shell,\s+workspace: src-tauri", seed
+        ), "cache-seed 缺 Windows 的 desktop-shell 种子腿"
 
     def test_the_rust_gates_run_on_every_desktop_shell_leg(self):
         """三条 cargo 命令不许被 `if:` 收窄到某一条腿上。
@@ -1190,6 +1213,7 @@ class TestGates:
             "invariants",
             "backend-fast",
             "frontend",
+            "frontend-test",
             "workerd",
             "compat-smoke",
         ):
@@ -1995,6 +2019,70 @@ class TestPlaywrightShards:
         assert "posix-e2e" in _needs_of(gate) and "posix-e2e" in _required_of(gate)
 
 
+# ============================================================ Vitest 按片并行（frontend-test）
+class TestFrontendTestShards:
+    """`frontend-test` 将 Vitest 单测从 `frontend` 拆出并按 4 片并行（#2633）。
+
+    `frontend` 保持不分片（短预筛与 `codex-plugin-candidate` 产物生产方），`frontend-test`
+    以原生 `pnpm test --shard=K/4` 跑全量 Vitest 并接入 `ci-fast-gate` 闭集。
+    """
+
+    JOB = "frontend-test"
+    SHARDS = 4
+
+    def test_matrix_strategy_and_display_name_pin_four_shards_without_fail_fast(self):
+        block = _job(CI, self.JOB)
+        code = _code(block)
+        axes = _matrix_axes(block)
+        assert axes == {"shard": [str(i) for i in range(1, self.SHARDS + 1)]}, axes
+        assert re.search(
+            r"(?m)^    strategy:\n      fail-fast: false\n      matrix:\n"
+            r"        shard: \[1, 2, 3, 4\]\s*$",
+            code,
+        ), "frontend-test 必须关闭 fail-fast 并固定 1..4 矩阵"
+        assert re.search(
+            rf"(?m)^    name: frontend-test \(\$\{{\{{ matrix\.shard \}}\}}/{self.SHARDS}\)\s*$",
+            code,
+        ), "frontend-test 显示名必须带 (${{ matrix.shard }}/4)"
+
+    def test_exactly_one_unconditional_sharded_vitest_step_matches_matrix_count(self):
+        block = _job(CI, self.JOB)
+        n = len(_matrix_axes(block)["shard"])
+        steps = _steps(block)
+        vitest_steps = [s for s in steps if re.search(r"\bpnpm test\b", s)]
+        assert len(vitest_steps) == 1, [_step_name(s) or s.splitlines()[0] for s in steps]
+        step = vitest_steps[0]
+        assert not re.search(r"(?m)^\s*(if|continue-on-error):", step), step
+        m = re.search(r"(?m)^\s*run: pnpm test --shard=\$\{\{ matrix\.shard \}\}/(\d+)\s*$", step)
+        assert m, f"frontend-test 缺少 `pnpm test --shard=${{{{ matrix.shard }}}}/N`：\n{step}"
+        assert int(m.group(1)) == n, (
+            f"frontend-test 分母 {m.group(1)} 与 matrix.shard 片数 {n} 不一致"
+        )
+
+    def test_step_timeout_is_strictly_less_than_job_timeout(self):
+        block = _job(CI, self.JOB)
+        vitest_steps = [s for s in _steps(block) if re.search(r"\bpnpm test\b", s)]
+        assert len(vitest_steps) == 1
+        sm = re.search(r"(?m)^        timeout-minutes: (\d+)\s*$", vitest_steps[0])
+        assert sm, "frontend-test 的 Vitest 步骤缺少 step 级 timeout-minutes"
+        jm = re.search(r"(?m)^    timeout-minutes: (\d+)\s*$", _code(block))
+        assert jm, "frontend-test 缺少 job 级 timeout-minutes"
+        step_minutes, job_minutes = int(sm.group(1)), int(jm.group(1))
+        assert step_minutes == 10 and job_minutes == 15, (step_minutes, job_minutes)
+        assert step_minutes < job_minutes
+
+    def test_frontend_job_no_longer_runs_pnpm_test(self):
+        block = _code(_job(CI, "frontend"))
+        assert "pnpm build" in block, "前提：frontend 仍执行构建"
+        assert not re.search(r"\bpnpm test\b", block), (
+            "frontend 仍在运行 pnpm test——会与 frontend-test 重复跑全量单测"
+        )
+
+    def test_frontend_test_is_wired_into_fast_gate_closed_set(self):
+        gate = _job(CI, "ci-fast-gate")
+        assert self.JOB in _needs_of(gate) and self.JOB in _required_of(gate)
+
+
 # ============================================================ package 冒烟的实例隔离（CI03b）
 class TestPackageSmokeIsolation:
     """`package` job 的冒烟按实例隔离（CI03b，2026-09-16）。
@@ -2098,7 +2186,7 @@ class TestPackageSmokeIsolation:
             .replace("${{ matrix.python }}", e["python"])
             for e in entries
         }
-        assert len(expanded) == len(entries) == 4, expanded
+        assert len(expanded) == len(entries) == 5, expanded
 
     def test_isolation_dirs_are_owned_by_the_script_not_by_the_yml(self):
         """yml 不再另设 TAVOTTO_DATA_DIR / TAVOTTO_CONFIG_DIR（脚本会覆盖，留着是假隔离）；
@@ -2130,6 +2218,8 @@ class TestPackageSmokeIsolation:
             ("ubuntu-24.04", "3.13"),
             ("ubuntu-24.04", "3.14"),
             ("macos-latest", "3.13"),
+            # Intel Mac 的 wheel 安装腿（1.0 清单 S8 / #2740）：不装 qpdf 的干净环境里 pikepdf 要有现成 wheel
+            ("macos-26-intel", "3.13"),
             ("windows-latest", "3.13"),
         }, legs
         gate = _job(CI, "ci-integration-gate")
@@ -2379,6 +2469,7 @@ class TestBuildReuseAndCaches:
     #: 真跑一次 `pnpm install`），消费者与种子的 os 集合对拍在 `TestCacheSeed`。
     PNPM_CACHED = {
         "frontend",
+        "frontend-test",
         "plugin-candidate",
         "windows-exe-smoke",
         "macos-app-smoke",
@@ -3860,9 +3951,15 @@ class TestApprovedFontArchiveCaches:
 
     def test_font_seed_runs_once_per_consumer_os_after_python_setup(self):
         legs = [leg for leg in TestCacheSeed._legs() if leg["fonts"] == "true"]
-        consumers = set().union(
-            *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
-        )
+        # 字体归档缓存的 key 按 `runner.os` 分（归档本身与架构无关）：Intel Mac 那条 package 腿
+        # （macos-26-intel，#2740）与 macos-latest 同为 macOS，读的是同一个 key，种子不必再加一条。
+        same_key = {"macos-26-intel": "macos-latest"}
+        consumers = {
+            same_key.get(os, os)
+            for os in set().union(
+                *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
+            )
+        }
         assert len(legs) == len(consumers) == 3
         assert {leg["os"] for leg in legs} == consumers == set(_RUNNER_OS_LABEL.values())
         steps = _steps(_job(CI, "cache-seed"))

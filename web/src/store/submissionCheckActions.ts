@@ -22,7 +22,7 @@ import {
 } from '@/lib/api'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { engineTransport } from '@/lib/engineTransport'
-import { resolveDocumentSpec, type SpecBinding } from '@/lib/specBinding'
+import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
 import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
@@ -200,7 +200,7 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
     else prepared.set(c.id, p)
   }
   if (!prepared.size) return fail('nothing')
-  const profile = resolveDocumentSpec(journal.binding, useProfileStore.getState().catalog()).profile
+  const profile = resolveCheckSpec(journal.binding, useProfileStore.getState().catalog()).profile
   const body: SubmissionCheckRequest = {
     journal_id: journal.id,
     profile,

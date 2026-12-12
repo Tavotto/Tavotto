@@ -35,6 +35,8 @@ VECTOR_CANON = (
 VECTOR_SHA = "c95af6d458b77e912bbf42a8eb51bfbd9ccd2e64a6d20f8259fc1a001c319dc4"
 
 ENDPOINT = "https://license.tavotto.cn"
+#: 联调用的回环开发端点：测试公钥只在它上面认（指向正式主机时不认，ADR 0193 §三 修订）
+DEV_ENDPOINT = "https://127.0.0.1:8788"
 KID = "test-1"
 LID = "lic_abcdefghijklmn"
 CODE = "TVK-ABCD-EFGH-JKMN"
@@ -90,7 +92,7 @@ class FakeServer:
         assert abs(self.now() * 1000 - body["ts"]) < 600_000
 
     def __call__(self, req, timeout, limit=0):
-        path = req.full_url.removeprefix(ENDPOINT)
+        path = req.full_url.removeprefix(DEV_ENDPOINT)
         body = json.loads(req.data.decode())
         self.calls.append((path, body))
         assert req.get_method() == "POST"
@@ -125,10 +127,10 @@ def err(status: int, code: str):
 
 @pytest.fixture
 def server(monkeypatch, tmp_path):
-    for name in (lic.ENV_HARD_OFF, diagsend.ENV_DEV_LOOPBACK):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(lic.ENV_HARD_OFF, raising=False)
+    monkeypatch.setenv(diagsend.ENV_DEV_LOOPBACK, "1")
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv(lic.ENV_ENDPOINT, ENDPOINT)
+    monkeypatch.setenv(lic.ENV_ENDPOINT, DEV_ENDPOINT)
     srv = FakeServer(now=lambda: lic._time())
     monkeypatch.setenv(lic.ENV_TEST_PUBKEY, srv.pubkey_b64)
     monkeypatch.setattr(diagsend, "_send", srv)
@@ -389,6 +391,9 @@ def test_hard_off_and_not_live_mean_zero_network_and_disabled(server, monkeypatc
 )
 def test_noncompliant_endpoint_disables_without_falling_back(server, monkeypatch, raw):
     monkeypatch.setattr(lic, "PRODUCTION_LIVE", True)
+    monkeypatch.delenv(
+        diagsend.ENV_DEV_LOOPBACK
+    )  # fixture 默认开着回环开发模式；这里要验的是「没开」
     monkeypatch.setenv(lic.ENV_ENDPOINT, raw)
     assert lic.resolve_target() is None and lic.enabled() is False
     with pytest.raises(lic.LicenseError):
@@ -579,6 +584,56 @@ def test_expired_then_renewed_then_refresh_restores_the_license(server, clock):
     out = lic.refresh(force=True)
     assert out["refreshed"] is True
     assert lic.has("review-plus") is True and lic.status()["state"] == "active"
+
+
+def test_background_refresh_stops_30_days_after_expiry_but_manual_refresh_still_contacts(
+    server, clock
+):
+    """12-12 维护者决定：过期 30 天内后台照常每天刷新；之后后台不再联系（不再每天叫醒服务端），
+    打开 Pro 页 / 手动刷新（`refresh()`）照常联系。"""
+    activated(server)
+    exp = lic._open_token(lic._load()[0])["exp"]
+    clock["now"] = exp + 86400
+    server.script = [(200, {"state": "expired"})]
+    lic.refresh()
+    assert lic.status()["state"] == "expired"
+    # 过期第 29 天：后台照常刷新
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S - 86400
+    n = len(server.calls)
+    server.script = [(200, {"state": "expired"})]
+    lic.maybe_refresh()
+    assert len(server.calls) == n + 1
+    # 过期满 30 天之后：后台一次都不发
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S + 86400
+    n = len(server.calls)
+    lic.maybe_refresh()
+    clock["now"] += 5 * 86400
+    lic.maybe_refresh()
+    assert len(server.calls) == n
+    # 打开 Pro 页（前端调 refresh）：照常联系（续费后拿回权益见 test_expired_then_renewed_then_refresh_restores_the_license）
+    server.script = [(200, {"state": "expired"})]
+    lic.refresh()
+    assert len(server.calls) == n + 1
+
+
+def test_background_refresh_cutoff_uses_the_token_expiry_even_if_the_stored_state_is_ok(
+    server, clock
+):
+    """Codex #2809：到期前关掉、过期 30 天后才打开时，存下的状态仍是 "ok"（过期只由令牌算出、不落盘）；
+    后台也照样不联系。"""
+    activated(server)
+    assert lic._load()[1] == "ok"
+    exp = lic._open_token(lic._load()[0])["exp"]
+    clock["now"] = exp + lic.EXPIRED_BACKGROUND_REFRESH_S + 86400
+    n = len(server.calls)
+    lic.maybe_refresh()
+    assert len(server.calls) == n
+    # 过期不足 30 天、存下的仍是 "ok"：照常刷新
+    clock["now"] = exp + 86400
+    lic._LAST["attempt"] = 0
+    server.script = [(200, {"state": "expired"})]
+    lic.maybe_refresh()
+    assert len(server.calls) == n + 1
 
 
 def test_reactivating_after_revoked_works(server, clock):
@@ -1127,6 +1182,18 @@ def test_ai_usage_edge_values_and_failures(server, reply, want):
     activated(server)
     server.script = [reply]
     assert lic.ai_usage() == {"agent_used": want}
+
+
+def test_ai_usage_null_remaining_logs_a_distinct_code(server, caplog):
+    """服务端 200 但 remaining:null（账上金额没补齐）≠ 成功：日志码要能分开，且不进缓存（下次照常再问）。"""
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [(200, {"remaining": None}), (200, {"remaining": 0.5})]
+    with caplog.at_level("INFO"):
+        assert lic.ai_usage() == {"agent_used": None}
+        assert "ai_usage remaining_unknown" in caplog.text
+        assert lic.ai_usage() == {"agent_used": 0.5}
+        assert "ai_usage ok" in caplog.text
 
 
 def test_ai_usage_without_the_feature_or_token_is_offline(server):

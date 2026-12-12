@@ -91,6 +91,8 @@ ${StrLoc}
 
 Var PassiveMode
 Var UpdateMode
+; TAVOTTO PATCH: 安装器先卸旧版再装新版时传 /KEEPHOSTS（见 Section Uninstall 的「断开 AI 编辑器」）
+Var KeepHosts
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
@@ -396,6 +398,9 @@ Function PageLeaveReinstall
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+      ; TAVOTTO PATCH: 这是「先卸旧版再装新版」，不是真卸载——手动升级默认就走这里，而且**不带 /UPDATE**。
+      ; 不告诉卸载器的话，每次手动升级都会把用户接好的 AI 编辑器全部断开，装完也没人接回来。
+      StrCpy $R1 "$R1 /KEEPHOSTS"
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
     ${EndIf}
@@ -575,6 +580,7 @@ FunctionEnd
   LangString finishText        ${LANG_ENGLISH} "Tavotto has been installed on this computer."
   LangString openTavotto       ${LANG_ENGLISH} "Open Tavotto"
   LangString registeringTavotto ${LANG_ENGLISH} "Registering the Tavotto command line"
+  LangString disconnectingEditors ${LANG_ENGLISH} "Disconnecting AI editors"
   LangString installDirText    ${LANG_ENGLISH} "Tavotto will be installed in the folder below. To use a different folder, click Browse."
   LangString installDirNotWritable ${LANG_ENGLISH} "This folder can't be written to without administrator rights. Choose a folder in your user profile or on another drive."
 !endif
@@ -585,6 +591,7 @@ FunctionEnd
   LangString finishText        ${LANG_SIMPCHINESE} "Tavotto 已经装到这台电脑上。"
   LangString openTavotto       ${LANG_SIMPCHINESE} "打开 Tavotto"
   LangString registeringTavotto ${LANG_SIMPCHINESE} "正在登记 Tavotto 命令行入口"
+  LangString disconnectingEditors ${LANG_SIMPCHINESE} "正在断开与 AI 编辑器的连接"
   LangString installDirText    ${LANG_SIMPCHINESE} "Tavotto 将安装到下面这个文件夹。要换位置，请点「浏览」。"
   LangString installDirNotWritable ${LANG_SIMPCHINESE} "没有管理员权限写不进这个文件夹。请换一个用户目录下或其他磁盘上的位置。"
 !endif
@@ -941,6 +948,12 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+
+  ; TAVOTTO PATCH: 见 Section Uninstall 的「断开 AI 编辑器」
+  ${GetOptions} $CMDLINE "/KEEPHOSTS" $KeepHosts
+  ${IfNot} ${Errors}
+    StrCpy $KeepHosts 1
+  ${EndIf}
 FunctionEnd
 
 Section Uninstall
@@ -950,6 +963,22 @@ Section Uninstall
   !endif
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
+  ; TAVOTTO PATCH: 断开 AI 编辑器（ADR 0237）--------------------------------
+  ; 编辑器配置里写着 tavotto-cli.exe 的绝对路径，文件删了它们每次启动都会报错。只有**真卸载**才断开：
+  ; 应用内更新（/UPDATE）与「先卸旧版再装新版」（/KEEPHOSTS）都不断。必须排在清安装清单之前：
+  ; Codex 插件归不归这一份，是看清单判的。撤哪些条目只在 engine/hostconnect.py；失败、超时都不影响卸载。
+  ${If} $UpdateMode <> 1
+  ${AndIf} $KeepHosts <> 1
+    StrCpy $R8 "$INSTDIR\sidecar\Tavotto\tavotto-cli.exe"
+    ${If} ${FileExists} "$R8"
+      DetailPrint "$(disconnectingEditors)"
+      nsExec::ExecToStack /TIMEOUT=60000 '"$R8" hosts disconnect-all --json'
+      Pop $R9
+      Pop $R7
+    ${EndIf}
+  ${EndIf}
+  ; TAVOTTO PATCH END ----------------------------------------------------
 
   ; TAVOTTO PATCH: 先清安装清单，再删文件 --------------------------------
   ; 顺序不能换：清单是那个 CLI 自己删的，文件删完就没人删得掉了。留下一份

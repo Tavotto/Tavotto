@@ -19,16 +19,24 @@ const STAGGER_MS = 28
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.license.${key}`, { ns: 'dialogs', pro: PRO_NAME, ...(values ?? {}) })
 
+/** 明写着的前缀：`TVK` 前面是开头或非字母数字（「激活码：」「Code: 」换行……），后面跟任意分隔符（半 / 全角短横、不换行连字符、冒号、空白） */
+const MARKED_PREFIX = /(^|[^0-9A-Za-z])tvk[^0-9A-Za-z]+/i
+
 /**
- * 粘进来什么都认：去掉开头的 `TVK` 前缀（后面跟着分隔符，或整串超过 12 位时）、短横、空格，转大写，只留字母数字，最多 12 位。
+ * 粘进来什么都认：先丢掉明写的 `TVK-` 及其前面的标签（「激活码：」「Activation code:」），
+ * 再去掉没有分隔符、但整串超过 12 位的 `TVK` 前缀，短横、空格，转大写，只留字母数字，最多 12 位。
  * 不校验字母表——认不认是服务端的事（前端不放第二份判据）。
  */
 export function normalizeCode(raw: string): string {
+  const m = MARKED_PREFIX.exec(raw)
+  if (m) raw = raw.slice(m.index + m[0].length)
   let s = raw.toUpperCase().replace(/[^0-9A-Z]/g, '')
-  const head = raw.trimStart()
-  if (s.startsWith(CODE_PREFIX) && (/^tvk[\s\-–—_:]/i.test(head) || s.length > CODE_LEN)) s = s.slice(CODE_PREFIX.length)
+  if (!m && s.startsWith(CODE_PREFIX) && s.length > CODE_LEN) s = s.slice(CODE_PREFIX.length)
   return s.slice(0, CODE_LEN)
 }
+
+/** 这一段粘贴自己就是一整串码（带明写前缀，或规整后正好 12 位）：接在已有字后面只会拼出错码，该整串替换 */
+const isWholeCode = (chunk: string) => MARKED_PREFIX.test(chunk) || normalizeCode(chunk).length === CODE_LEN
 
 /** 交给 `activate()` 的标准写法：`TVK-XXXX-XXXX-XXXX` */
 export const formatCode = (v: string) => `${CODE_PREFIX}-${v.slice(0, 4)}-${v.slice(4, 8)}-${v.slice(8, 12)}`
@@ -238,7 +246,9 @@ export function CodeCapsule({
             // 格子已满（或刚报错）时在末尾又进来字：是要换一串新的，不是接在后面——
             // 报错后敲一个字 = 从这个字重来；满了再粘贴一整串 = 整串替换（Codex #2360 P2：否则新码被截掉、不再自动验证）
             const appended = raw.startsWith(value) ? raw.slice(value.length) : null
-            const base = appended && (full || (bad && appended.length === 1)) ? appended : raw
+            // 已有几个字时粘进一整串（TVK-XXXX-…）：同样整串替换，不拼成「已有字 + TVK…」
+            const replace = appended && (full || (bad && appended.length === 1) || (appended.length > 1 && isWholeCode(appended)))
+            const base = replace ? appended : raw
             const next = normalizeCode(base)
             take(next, next.length - value.length > 1)
           }}

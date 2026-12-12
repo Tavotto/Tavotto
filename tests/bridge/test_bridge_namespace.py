@@ -44,6 +44,7 @@ COLLIDING = (
     "tickmodel",
     "colorbarmodel",
     "legendmodel",
+    "seriesrole",
     "figsession",
     "wireproto",
     "worker",

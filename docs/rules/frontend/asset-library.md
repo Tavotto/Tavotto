@@ -62,6 +62,7 @@ order: 220
   2026-11-25 方案卡草稿清空只绑项目与文件、不绑目标代次，A→B→A 误清，两条 P1（#2191）；批注重改回来无条件清空批注，抹掉生成期间用户新写的（#2187）。
   2026-11-26 Agent 标注并入在 await 之后拿响应对上了切项目后同 id 的复制件（#2217）。
   2026-11-18 路径查找器首次下载内核时 `await` 回来才执行操作，期间开始的拖动成了当前手势，操作被提交进别的手势事务，评审报 P1（#2031）。同日铅笔第一笔在矢量内核加载完成前收尾，期间切画布或项目，笔画会提交进新的那张画布，评审报 P1（#2036）。
+  2026-12-08 两次再犯：排版助手逐图发请求的循环只在第一次 await 前判过上下文，等 POST 期间切项目或画布，后面几张按同 id 改到新文档（#2651）；发送审阅前「先运行脚本」的续体在关掉对话框、换图后回来仍调 `retry()`，没判已作废的 `genToken`（#2646）。各报一条 P1。循环里每次 await 回来都重判，续体与发起方共用同一个代次。
   `aiStore`（改图助手的对话）同样在 `resetForNewProject()` 里 `clear()` 换代（#589）：会话记下所属项目
   （`project`），发起 / 撤销 / 中止都钉在它上面；`start` / `revert` / `cancel` 在 await 之后判代际，
   撤销的后果（标脏、提示）由 `revertSession` 在 `revert()` 回 `true` 之后才写；`ai.*` 事件带发起项目的
@@ -316,7 +317,9 @@ order: 220
   「带着内容整个插入」的活动区各家 AT 行为不一致、很可能一声不吭，等于用一个
   role 承诺了一件它并没有做的事。区先在、内容后变，由
   `fastEditStage.test.tsx`「播报区常驻」那条钉着。「添加到画布」（Shift+Enter / 就近入口 / 看大图弹窗）一律走
-  `addFigureToLayout`（文件与 runtime 同一条路，已在文档里只聚焦）——加图分层链的第 1 层；
+  `addFigureToLayout`（文件与 runtime 同一条路；**只在当前画布去重**——当前画布上已有只聚焦，只在别的画布上有就带着改动复制过来、
+  留在当前画布，2026-12-11）——加图分层链的第 1 层；**素材卡可拖进画布**：文件卡与「跑过的」由脚本生成卡（有描述符）同一个拖拽类型
+  `application/x-panel-id`、同一条落地路径（`addFigureToCanvasAt`，落在松手那一点）；没跑过的没有尺寸，不可拖；
   哪个入口走哪一层以 `canvas-objects-and-workspace.md` 的「加图是一条分层链」为准。抽屉标题行的
   工具区给一对 listbox 之外的真按钮（`IconButton`「编辑原图」「添加到画布」，`data-asset-open` /
   `data-asset-add`，作用于当前选中的卡，没选中时置灰）——位置固定，选中不同卡时抽屉几何不变；
@@ -400,7 +403,7 @@ BooleanOptional 仅在有长名反向选项时提供三态，短名只有「用�
 - **选中之后只有一条页脚**（`data-asset-footer`）：上一行名字 + 动作（`data-selected-asset-actions`，真按钮、在 listbox 外），
   需要说话时下面跟接入说明（`data-capability-notice`，同一个容器）。
 - 「筛选」「刷新」在抽屉标题行的动作槽里（`left/DrawerHeader`）；筛选 chip 是胶囊；
-  **能不能编辑**是搜索框下面一排常驻的 `ui/Segmented` 胶囊（`data-testid="asset-editability"`；全部 / 可编辑 / 待连接 / 仅版面，
+  **能不能编辑**是搜索框下面一排常驻的 `ui/Segmented` 胶囊（`data-testid="asset-editability"`；全部 / 可编辑 / 待关联 / 仅排版（2026-12-09 起的界面词；旧称待连接 / 仅版面），
   2026-10-14 起替代标题行那颗「只看可编辑的图」图标钮与类型筛选里的「可编辑」一项——藏在图标里没人找得到）。归组唯一一处
   `editabilityOf()`，只翻译后端 `capability.status`：`editable` / `layout_only` 各成一组，`PENDING_STATUSES` 四档是「待连接」
   （不许并进「仅版面」，卡上写着「需试运行」时下一步是跑一下）；`capability` 缺席时有 `script` 算可编辑、没有就不归组（不补
@@ -424,7 +427,7 @@ BooleanOptional 仅在有长名反向选项时提供三态，短名只有「用�
 - 同脚本防并发、取消等原请求以 `execution_cancelled` 落地
 - 多 Figure 结果绝不只显示第一张
 - runtime 卡没有假值
-- 「编辑原图」必然加进文档并说出口、素材卡的「添加到画布」走 `addFigureToLayout`（哪个入口走加图分层链哪一层以 `canvas-objects-and-workspace.md` 为准）
+- 「编辑原图」必然加进文档并说出口、素材卡的「添加到画布」走 `addFigureToLayout`（只在当前画布去重，别的画布上的带改动复制过来；哪个入口走加图分层链哪一层以 `canvas-objects-and-workspace.md` 为准）
 - `role="option"` 里不嵌可 Tab 控件
 - TIFF 经 `panelSrc` 走 `/api/render`
 

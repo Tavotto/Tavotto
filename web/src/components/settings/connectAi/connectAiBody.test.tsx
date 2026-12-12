@@ -60,13 +60,13 @@ function none(sel: string, within: ParentNode = document.body): void {
 }
 
 describe('ConnectAiBody 脱离对话框单独使用', () => {
-  it('新手首屏三行、外发说明都在；首层显示调用方给的开头；「其他方式」进完整列表，「其他兼容接口…」交给外壳', async () => {
+  it('新手首屏三行、「隐私政策」链接都在；首层显示调用方给的开头；「其他方式」进完整列表，「其他兼容接口…」交给外壳', async () => {
     const onManual = vi.fn()
     await render(<ConnectAiBody intro={<p data-test-intro />} onConnected={() => {}} onManual={onManual} />)
     one('[data-test-intro]')
     one('[data-connect-starter="subscription"]')
     one('[data-connect-starter="key"]')
-    one('[data-connect-outbound]')
+    one('[data-connect-privacy]')
     // 不带对话框外壳：弹窗的锚点（`data-connect-ai-dialog`，下面最后一组用例是它的正对照）与外壳各件都不在
     none('[data-connect-ai-dialog]')
     none('[data-connect-brand]')
@@ -111,14 +111,14 @@ describe('StarterChoices 的行图标', () => {
 })
 
 describe('连接弹窗仍由 ConnectAiBody 组成，外壳不变', () => {
-  it('品牌区、标题开头、列表、外发说明、「稍后」都在原处', async () => {
+  it('品牌区、标题开头、列表、「隐私政策」链接、「稍后」都在原处', async () => {
     await render(<ConnectAiDialog open onClose={() => {}} />)
     // 正对照：弹窗渲染时外壳的锚点确实在（上面「不带外壳」的断言查的是同一个锚点）
     one('[data-connect-ai-dialog]')
     const dialog = one('[data-connect-ai-dialog="general"]')
     one('[data-connect-brand]', dialog)
     const scroll = one('[data-connect-scroll]', dialog)
-    one('[data-connect-outbound]', scroll)
+    one('[data-connect-privacy]', scroll)
     expect(scroll.className).toBe('min-h-0 flex-1 overflow-y-auto px-6 pb-2')
     one('[data-connect-later]', dialog)
   })

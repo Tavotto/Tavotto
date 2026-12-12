@@ -57,7 +57,7 @@ Windows 安装包未签名时，首次运行会弹 SmartScreen 提示：点「�
 
 ### 在 AI 编程助手里用
 
-装了桌面版，就打开**设置 → 改图助手 → 接入 AI 编辑器**，在你用的编辑器那一行点**接入**；第一次会问它可以处理哪个项目文件夹。
+装了桌面版，就打开**设置 → 改图助手 → AI 编辑器**，在你用的编辑器那一行点**接入**。
 
 | 助手 | 装了桌面版 | 没装桌面版 |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并
 
 **会改我的脚本吗？** 不会。改动以 override 的形式存在排版里，回放到重新跑出的图上。「写回原文件」是一个明确的操作，还可以按项目锁死。可选的 AI 助手是另一个会改脚本的入口，且只在你主动发起时才改。
 
-**数据会上传吗？** 不会。渲染、排版和导出都在你的电脑上完成。Tavotto 自己只发两类请求：每天一次的更新检查，以及默认关闭、由你同意才开启的匿名使用统计。你连接了 AI 时，请求只发给那个 AI，经它的命令行工具或直接发到它的 API。见[隐私](#隐私)。
+**数据会上传吗？** 不会。渲染、排版和导出都在你的电脑上完成。除非你使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传你的图、脚本、项目或数据。你连接了 AI 时，请求只发给那个 AI，经它的命令行工具或直接发到它的 API。见[隐私](#隐私)。
 
 **Claude、Codex、ChatGPT 写的绘图脚本能用吗？** 能。任何 matplotlib 脚本都行，包括 seaborn、pandas 画的图。让智能体来画时，脚本和产物放在同一个文件夹、产物存成矢量 PDF；插件会教智能体这个约定。
 
@@ -224,13 +224,22 @@ python3 <插件目录>/skills/tavotto-figure/scripts/handoff.py path/to/figure.p
 
 ## 隐私
 
-渲染、排版和导出都在本机进行，Tavotto 不会上传你的图、脚本、项目或数据。它自己只发两类请求：每天一次检查 GitHub Releases 有没有新版本（按时区和语言，也可能先问项目的国内镜像 `dl.tavotto.cn`；在**设置 → 检查更新**里可以关），以及默认**关闭**、由你同意才开启的匿名使用统计，其中绝不会出现图、脚本、路径或文字内容。诊断包只保存在本地、已脱敏，确认后才会发送。详见 [docs/privacy.md](docs/privacy.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
+渲染、排版与导出都在本机完成。除非你使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传你的图、脚本、项目或数据。
+
+Tavotto 会主动：
+- 在启动时检查更新，并在后台下载新版本（来自 GitHub Releases，或按时区使用 `dl.tavotto.cn`）；
+- 每天至多同步一次期刊规范目录；
+- 已激活 Pro 时，每天刷新一次授权（授权过期 30 天后停止）；
+- 已接入 Codex 时，更新 Codex 插件；
+- 存在审阅链接时，查询新的审阅意见。
+
+匿名用量统计在你同意之前**保持关闭**，且从不包含图、脚本、路径或文字。诊断包保存在本机，经脱敏处理，只有在你确认后才会发送。详见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
 
 Windows 安装包启用签名后用维护者的 Certum 代码签名证书签名（每一版的发布说明会写明这一版签没签）。完整内容见[签名政策](docs/code-signing-policy.md)。安全问题请走[私密报告](https://github.com/Tavotto/Tavotto/security/advisories/new)，不要开公开 issue。
 
 ## 参与开发
 
-欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。报 bug 时，**设置 → 隐私、诊断与 About → 下载诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
+欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。报 bug 时，**设置 → 帮助与诊断 → 导出诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
 
 **贡献者：从源码开发。** 这条路只用于修改 Tavotto 本身，不是普通安装失败后的退路（构建界面需要 node 和 pnpm）：
 
@@ -241,6 +250,21 @@ python -m venv .venv && .venv/bin/pip install -e ".[worker,dev]"
 python scripts/build_frontend.py
 .venv/bin/tavotto
 ```
+
+## 基于 Tavotto 的项目
+
+以下项目基于 Tavotto 的开源代码开发，由各自的作者维护，并非 Tavotto 官方项目。如需收录您的项目，欢迎提交 PR。
+
+| 项目 | 简介 |
+| --- | --- |
+| [omicverse/tavotto-omicos](https://github.com/omicverse/tavotto-omicos) | OmicOS 的 Figure Studio 运行时，基于 Tavotto 修改 |
+| [eveque-dev/fig-weave](https://github.com/eveque-dev/fig-weave) | 面向 Python 与 R 的科研图表编辑 |
+| [hongzhongDaLv/r-tavotto-web](https://github.com/hongzhongDaLv/r-tavotto-web) | 通过 WebR 在浏览器中运行 R 的 ggplot2 编辑器 |
+| [pawafa666-eng/plot-workbench](https://github.com/pawafa666-eng/plot-workbench) | Windows 本地科研绘图工作台，支持模板与 Excel/CSV 导入 |
+| [ljpyztd-cyber/BatFig-Public](https://github.com/ljpyztd-cyber/BatFig-Public) | 面向电池与材料研究的本地 Matplotlib 图表编辑器 |
+| [w1-23/WORKBENCH](https://github.com/w1-23/WORKBENCH) | 复用 Tavotto 编辑模块的独立图件工作台 |
+
+同时感谢所有贡献代码的朋友，特别是为计算图表（SVG）付出大量心血的 [kingside33](https://github.com/kingside33)，以及每一位提交问题反馈的用户。
 
 ## 支持项目
 
@@ -267,7 +291,7 @@ Tavotto 免费开源，由一个人维护。如果它帮你省了时间，可以
 
 贡献按 Tavotto 贡献者许可协议（CLA）接受：**你保留自己贡献的著作权**，同时授权项目在社区版许可证下继续分发它，并在适用时按另行约定的商业条款分发。Tavotto 的著作权人可以提供另行授权的版本。
 
-见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/legal/](docs/legal/)。
+首次提交 PR 时，CI 会提示你到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署个人 CLA（经著作权人联署后生效）。企业贡献及其他详情见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/legal/](docs/legal/)。
 
 ### 商标
 

@@ -1,0 +1,3 @@
+## Wide data tables now keep their time column on the horizontal axis
+
+When a spreadsheet has a time (or dose, concentration) column followed by several measurements, Tavotto now plots every measurement against that column instead of occasionally picking one of the measurements as the horizontal axis. It no longer draws an error band over a line where almost every position has just one value, a note column no longer stops a table from being read as a wide table, and the AI's reading of the data can no longer turn a time column into a row number or collapse several lines into one. With more than three measurement columns, the first three are drawn and the rest can be added under "Y axis"; a short line under the figure says which column became the horizontal axis and why.

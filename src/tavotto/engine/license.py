@@ -15,8 +15,8 @@
   **与外部审阅的设备密钥是两把**）。请求体含 `op`（闭集）、`device_pub`（标准 base64）、`ts`（毫秒整数），对「去掉 `sig` 的规范化 JSON」
   按 `"<ts>\\n<sha256 hex>"` 签名；规则以服务端 README 与固定向量为准。
 * **令牌**：`{"payload": base64(JSON), "sig": base64(Ed25519(payload 字节)), "kid"}`（标准 base64）。公钥按 `kid` 内置在 `PUBLIC_KEYS`
-  （正式 kid `live-2026-11`）；测试密钥只经 `TAVOTTO_LICENSE_TEST_PUBKEY` + 合规的 `TAVOTTO_LICENSE_ENDPOINT` 认，
-  正式安装永远不认测试服务端签的令牌。
+  （正式 kid `live-2026-11`）；测试密钥只经 `TAVOTTO_LICENSE_TEST_PUBKEY` + 回环开发端点认，且**冻结产物里一律不认**（`dev_endpoint_active`、
+  `engine/buildchannel.py`），正式安装永远不认测试服务端签的令牌。
 * **秘密不落地**：令牌原文、激活码、设备密钥只在 `data_dir()/license/` 的 0600 文件与内存里；`status()` / 日志里没有。日志模板是字面量，
   参数只有闭集里的操作名与结果码。`license/` 目录整个不进诊断包，激活码与令牌形状在脱敏规则里（`diagnostictext`）。
 
@@ -38,7 +38,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from . import atomicio, config, diagsend, ed25519util
+from . import atomicio, buildchannel, config, diagsend, ed25519util
 
 LOG = logging.getLogger("tavotto.license")
 
@@ -112,7 +112,8 @@ OPS = frozenset(
         "ai_task",
     }
 )
-LOG_RESULTS = frozenset(FAILURES) | {"ok"}
+#: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
+LOG_RESULTS = frozenset(FAILURES) | {"ok", "remaining_unknown"}
 
 API_TIMEOUT_S = 15
 API_MAX_BYTES = 64 * 1024
@@ -120,6 +121,9 @@ REFRESH_MIN_S = 60
 #: 后台刷新：启动后等一会儿再试，之后每天最多一次
 STARTUP_DELAY_S = 20
 DAY_S = 86_400
+#: 过期多久之后停止**后台**每日刷新（12-12 维护者决定）：续费多半发生在过期后的头一个月；再往后长期不续的设备
+#: 每天叫醒一次服务端（CloudBase 数据库按 5 分钟一格计费）没有意义。之后只在用户打开 Pro 页或手动刷新时联系
+EXPIRED_BACKGROUND_REFRESH_S = 30 * DAY_S
 
 DIR_NAME = "license"
 KEY_FILE = "device.key"
@@ -207,6 +211,19 @@ def resolve_target() -> diagsend.Target | None:
 
 def enabled() -> bool:
     return resolve_target() is not None
+
+
+def dev_endpoint_active() -> bool:
+    """此刻是不是「开发 / 验收联调」：非冻结形态 + 设了 `TAVOTTO_LICENSE_ENDPOINT` + 它解析成**回环开发端点**。
+
+    测试公钥（`TAVOTTO_LICENSE_TEST_PUBKEY`）、`TAVOTTO_PRO_DIR`、测试发布公钥（`TAVOTTO_PRO_TEST_RELEASE_PUBKEY`）三个开关共用这一个判据
+    （`license._public_key` / `prohost._dev_dir` / `proinstall._dev_mode`）。两层收紧（ADR 0193 §三 修订）：
+    ① 冻结产物（`engine/buildchannel.py`）里一律不认——正式主机本身也是合规端点，光靠「设了合规端点」挡不住自签令牌；
+    ② 非冻结形态也只在端点是回环时认，指向正式主机时测试公钥不生效。"""
+    if not buildchannel.dev_licensing_allowed() or _endpoint_override() is None:
+        return False
+    target = resolve_target()
+    return target is not None and target.loopback
 
 
 def capability() -> dict:
@@ -352,8 +369,8 @@ def _public_key(kid: object) -> bytes | None:
     known = PUBLIC_KEYS.get(kid)
     if known is not None:
         return known
-    # 测试密钥：只在「设了合规的开发 / 验收端点」时认，正式安装永远不认测试服务端签的令牌
-    if _endpoint_override() is not None and resolve_target() is not None:
+    # 测试密钥：只在「开发 / 验收联调」（非冻结 + 回环端点，见 `dev_endpoint_active`）时认，正式安装永远不认测试服务端签的令牌
+    if dev_endpoint_active():
         raw = os.environ.get(ENV_TEST_PUBKEY, "").strip()
         if raw:
             try:
@@ -882,13 +899,20 @@ def pro_manifest(platform: str, pro_api: list[int]) -> dict:
 
 
 def maybe_refresh() -> None:
-    """后台刷新入口（启动后调用）：每次启动最多一次、之后每天最多一次；没有令牌 / 功能关闭 / 没到 `refresh_after` 一次网络都不发。永不抛。"""
+    """后台刷新入口（启动后调用）：每次启动最多一次、之后每天最多一次；没有令牌 / 功能关闭 / 没到 `refresh_after` /
+    已过期超过 `EXPIRED_BACKGROUND_REFRESH_S` 时一次网络都不发。永不抛。"""
     try:
         if not enabled():
             return
         env, state = _load()
         if env is None or state not in ("ok", "expired"):
             return
+        # 按令牌自己的 `exp` 判（不看存下的状态）：到期前关掉、过期 30 天后才打开时，存下的仍是 "ok"
+        payload = _open_token(env)
+        if state == "expired" and payload is None:
+            return
+        if payload is not None and _now() - payload["exp"] > EXPIRED_BACKGROUND_REFRESH_S:
+            return  # 过期超过 30 天：后台不再联系，打开 Pro 页时前端会补一次（`refresh()` 本身不受这条限制）
         if _now() - _LAST["attempt"] < DAY_S and _LAST["attempt"] > 0:
             return
         refresh()
@@ -1021,7 +1045,7 @@ def ai_usage() -> dict:
             return none
         rem = got.get("remaining")
         if rem is None:
-            _log("ai_usage", "ok")
+            _log("ai_usage", "remaining_unknown")
             return none
         if isinstance(rem, bool) or not isinstance(rem, (int, float)) or rem != rem:
             _log("ai_usage", "server")

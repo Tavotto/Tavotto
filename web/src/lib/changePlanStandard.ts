@@ -2,7 +2,7 @@
  * 改图助手的「当前标准」：随助手来源的方案请求一起发给后端（`CreateChangePlanBody.standard`），
  * 让模型知道这份排版按哪套规范 / 哪本期刊判、此刻「问题」里有什么。
  *
- * 全部从客户端已有的东西组：规范绑定（`lib/specBinding.resolveDocumentSpec`）+ 问题清单（`validationStore`，
+ * 全部从客户端已有的东西组：规范绑定（`lib/specBinding.resolveCheckSpec`）+ 问题清单（`validationStore`，
  * 与「问题」页签同一份）。**不新判断任何东西**：规则值取自生效规范、问题文字取自界面同一条消息描述符。
  */
 import { formatMessage } from '@/i18n'
@@ -10,7 +10,7 @@ import type { ChangePlanStandard } from '@/lib/api'
 import { issuesInScope } from '@/lib/problemList'
 import type { PublicationProfile } from '@/lib/profile'
 import { profileOutputName } from '@/lib/profileText'
-import { resolveDocumentSpec, type SpecBinding, type SpecCatalogEntry } from '@/lib/specBinding'
+import { resolveCheckSpec, type SpecBinding, type SpecCatalogEntry } from '@/lib/specBinding'
 import type { ValidationIssue } from '@/lib/validation'
 import { useDocumentStore } from '@/store/documentStore'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
@@ -97,7 +97,7 @@ export function buildStandard(
   catalog: SpecCatalogEntry[],
   issues: readonly ValidationIssue[],
 ): ChangePlanStandard {
-  const resolved = resolveDocumentSpec(binding, catalog)
+  const resolved = resolveCheckSpec(binding, catalog)
   const ref = binding?.journalRef
   const entry = resolved.profileId ? catalog.find((e) => e.id === resolved.profileId) : undefined
   const name = ref ? ref.label : profileOutputName(resolved.profile, entry)

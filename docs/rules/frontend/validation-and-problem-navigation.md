@@ -2,14 +2,14 @@
 
 > 原文出自 `web/AGENTS.md`「统一检查与问题定位（2026-08-31，ADR 0030）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`web/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`lib/validation.test.ts`、`lib/issueFocus.test.ts`、`lib/issueFix.test.ts`、`lib/problemList.test.ts`、`lib/subplotParts.test.ts`、`store/validationStore.test.ts`、`tests/test_preflight.py`、`hooks/useServerEvents.test.ts`、`store/statusPassive.test.ts`
+> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`lib/validation.test.ts`、`lib/issueFocus.test.ts`、`lib/issueFix.test.ts`、`lib/problemList.test.ts`、`lib/subplotParts.test.ts`、`store/validationStore.test.ts`、`tests/test_preflight.py`、`hooks/useServerEvents.test.ts`、`store/statusPassive.test.ts`、`components/renderFailureCard.test.tsx`
 
 <!-- agents-route
 sheet: web/AGENTS.md
 order: 70
-改到: `lib/validation.ts`、`store/validationStore.ts`、`lib/issueFocus.ts`、`lib/problemList.ts`、`lib/subplotParts.ts`、导出对话框的摘要、`uiStore` 的 status 主人 / `useServerEvents` 的 `render.failed`↔`render.done` toast
+改到: `lib/validation.ts`、`store/validationStore.ts`、`lib/issueFocus.ts`、`lib/problemList.ts`、`lib/subplotParts.ts`、导出对话框的摘要、`uiStore` 的 status 主人 / `components/RenderFailureCard` 与 `lib/renderFailureCard` / `store/renderFailureCardStore`
 主题: 统一检查与问题定位 → `validation-and-problem-navigation.md`
-必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；失败 toast 挂主人，同项目同文件渲染成功才撤
+必守要点: 摘要只由 `summaryFor()` 组装；定位只有 `focusObject()` 一处；图渲染失败只由右下角失败卡说
 -->
 
 - 缩略图与 runtime 预览随项目代际及文档载入代次重新取图。整份恢复同一文档后，问题清单立即清空，再按恢复后的所有画布重算。
@@ -115,13 +115,32 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   修复（单条安全修）/ 修复…（要选）/ 修复 N（批量）三种说法（2026-10-07 审计 §9.4，此前八种）。修复在跑时
   `uiStore.fixing` 把所有修复入口置灰（同一时刻只跑一轮，第二轮回 `busy`）。修复结果
   是非被动 toast，后台渲染通知以 `{ passive: true }` 发、顶不掉它（`uiStore.statusPassive`）。
-  错误 toast 不自动消失，所以它可以带**主人**（`setStatus(…, { owner })`）：`render.failed` 挂
-  `renderFailureOwner(pj, 文件 id)`，同一项目同一文件随后的 `render.done` 经 `settleRenderFailureToast` 撤掉它
-  （修好依赖后自动重渲染成功，红色「无法渲染」不再挂着）——前提是**这个文件没有一个变体还坏着 / 还在渲染**
-  （「坏着」只认画布上还有面板指着的变体，`recent` 里为撤销留着的旧变体不算；同文件不同覆盖的面板各自成败；SSE 的 done 与变体自己的响应谁先到不定，两处各问一次，响应那一处在在途槽位松开之后问）；此刻挂着的是
-  别的图 / 别的类别的提示就不动。`settleRenderFailureToast` 返回「是否撤掉了一条可见的同主人失败提示」，**只有返回真时才说「渲染完成」**（替换那条红色提示）；
-  成功是常态，没有失败提示要替换时 `render.done` 什么都不说，只收掉冷启动那条被动的「正在构建…」。
-  **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `render.failed:` / `project.error:` / `export.result`
+  错误 toast 不自动消失，所以它可以带**主人**（`setStatus(…, { owner })`，`project.error` 挂 `projectErrorOwner(pj)` 之类）。
+  **图渲染失败不再是胶囊**（2026-12，用户：「这个弹窗都显示不全」、修复入口还要先选中图再开属性栏）：SSE 的 `render.failed`
+  只收掉文件级「构建中」，失败本身由窗口右下角的 **`components/RenderFailureCard`** 说；`render.done` 在没有失败提示可替换时什么都不说
+  （只收冷启动那条被动的「正在构建…」）。卡是**渲染态与文档的一份投影**（`lib/renderFailureCard.collectFailureGroups`：画布上还有面板指着
+  一个落成 `error` 的变体就在），不是一条要被「撤掉」的通知——渲染成功 / 图被删 / 切项目（渲染态与文档一起换）它自己没了，
+  没有主人也没有第二份账。唯一的本地状态在 `store/renderFailureCardStore`：`dismissed`（原因组 key → 关掉那刻的失败发生序号
+  `PanelRender.failSeq`，之后同一次失败不重弹、重新失败序号变大才再弹）与 `dialogGroup`；`clear()` 在 `resetForNewProject` 里调（项目代际）。
+  分组：缺包按包名合并（两张图都缺 openpyxl = 一张卡、写明几张），其余按「错误码 + 原因句」；不同原因只露最新一张、旁边写「还有 N 项」。
+  不出卡：`artifact_source_unavailable`（有自己那句采用失败说明）与 `artifact.backgroundVisibilityRequired`（是一次选择）。
+  **主按钮按失败类型给，不要求先选中图 / 开属性栏**：缺一个包且能一键装 =「一键修复」→ `RepairEnvironmentDialog`（「准备环境」同一个标题与外壳，
+  正文就是属性栏那张 `DependencyRepairCard`——披露、授权 `planMatchesDisclosure`、进度、取消、重试都是它的；**点一次就开始**：
+  对话框里的修复卡带 `autoStart`，起点齐了替用户点它的主按钮（失败卡上那下就是他的点击），失败卡自己**不调 `installNow`**；
+  要先让用户看一眼的不替点——预读还在查、已有计划 / 进度 / 失败回执、要先下载私有 Python、被钉住的解释器；每次挂载至多一次，
+  store 里已有进度时重开不再起第二次，ADR 0019）；跑前依赖准备（缺好几个包）=「一键修复」→ 把联合计划交回 `DependencyPrepareDialog`；
+  脚本自己报错（非环境类、非脚本文件不在、非运行目录 / 数据 / 依赖准备）=「交给 AI 修复」，次按钮「重试渲染」（同一原因的每张图都重排），**不再有「查看详情」**
+  （选中图就能看到）：`store/failureAiFix.startFailureAiFix`——准备会话里已有这个脚本的失败运行且给出 `ai_fix` / `connect_ai` 就直接 `aiFixStore.request`
+  （同准备卡那颗按钮）；没有就用现成的「打开并运行」`open(scriptTarget, { show: true, run: true })` 按现有运行配置跑一次（`armIfReady` 的守卫照旧：要用户先答的事、
+  沿用参数、要装组件都停在准备卡上），**这一次新尝试**以失败且给出 AI 出口收场才自动接 `request`（同意 / 隐私 / 可用条件都在 `request` 里，一步不跳）；
+  成功 = 重试这些失败的渲染（卡自己没了）；别的出路（缺包 / 运行目录 / 数据）、取消、换项目、改参数重开、另起一次尝试都丢掉接续，每次点击至多接一次
+  （记号 = 项目代 + 条目键 + 会话号 + 尝试号）；打开并运行带来的「跑完自动进入编辑」在这里关掉。看护 `store/failureAiFix.test.ts`。
+  「先选运行目录」/「找不到数据」= 属性栏错误块同一颗按钮（同一份载荷、`envStore.requestWorkdirConfirmation` / `requestMissingInput`）；
+  没有脚本可跑的失败（运行时图等）=「重试渲染」，「查看详情」为次按钮；要换渲染环境 / 脚本文件不在（出口在属性栏）=「查看详情」
+  → `issueFocus.focusObject`（选中那张图并打开右侧）。始终有「复制详情」。
+  位置与反馈卡同一套（`fixed bottom-4 right-4 z-drawer w-80`），让位顺序 **反馈卡 > 失败卡 > 动画卡**（`store/feedbackCorner.failureCardShowing`），
+  模态对话框开着时不画（状态不丢）；读屏仍是 assertive（`data-render-failure-live`，每次新失败播一遍）。看护 `components/renderFailureCard.test.tsx`。
+  **切项目撤旧项目的 toast**：`resetForNewProject` 按主人前缀撤 `project.error:` / `export.result`
   （`clearStatusOwnedByPrefix`）——撤销事件按 pj 过滤、新项目收不到旧项目的，不撤就一直指着旧项目的文件。`project.error`
   挂 `projectErrorOwner(pj)`，同项目后台刷新恢复（`registry.changed` / `assets.changed`）时撤。带 `action` 的 toast（`setStatus` 的
   `action: { label, run }`，通知轨上的「查看」）不自己消失，其余语气规则不变。看护：`store/projectSwitchToasts.test.ts`、`hooks/useServerEvents.test.ts`。
@@ -180,6 +199,11 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   按图看、清单里只有一张拆不出子图的图时跳过卡片层（只有一张卡，多点一下什么也没多看到；
   判据 `singleDrill()`，面板与直达共用）。卡片缩略图走 `/api/render` 时按共享退避表重取
   （`lib/imgRetry`），真取不到才退回图标。
+* **分级呈现 + 条目行（2026-12-09，检查面板第 1 期，视觉规格 `ux-review-1.0-v3.1/appendix-C`；取代上面「规则组头 / 分桶层 / 吸顶组头」的呈现）**：只改呈现、不改判据与同源对。`problemList.tierOf`：`error` →「需要处理」；`warn` + `suggestion` →「建议」；`not_verifiable` →「无法自动检查」。
+  面板自上而下：「检查依据」一行（`BasisGroup`，点按 = 期刊选择器，显示的是 `resolveCheckSpec` 解出的检查依据：绑了规范 / 期刊写它的名字，从未绑过写「通用可读性」，`lab-publication-v1` 的界面名是「严格检查」）→「需要处理 N」组外小标题（6px 红点是面板里唯一的彩色；右侧「全部修复」= `batchable()`、不含建议档）+ 一张卡片 → 一组两行摘要「建议」「无法自动检查」（`SummaryTierRow`，就地展开）+ 脚注。
+  **一行 = 一条规则在一张图（或一个子图）上的问题组**（`problemList.itemsOf` → `IssueItem`，键 `分级|规则|图|子图`，`ProblemCards.IssueItemRow`）：48px 高，左 28px 所在图缩略图，右两行字——行标题（13/18）与「图名 子图 · 当前值 → 要求」（11/15，末尾省略，全文在可达名 / title）；悬停 / 聚焦 / 当前项时右侧出「修复」（`Button size=sm variant=secondary`，静止时只是不画、仍在 Tab 顺序里）；当前项 `bg-selected` + 600（走 `listRowClass`，不写 `font-semibold`）。只有一个对象的行，行本身就是定位（`[data-issue-row]`）；多个对象的行点按 = 就地展开，对象层仍是原有的 `IssueRow`（缩进一级、「显示其余 N 项」照旧）。「按图 / 按类别」只改条目的排列次序，不再有图头 / 子图 / 类别分桶层。
+  点名的单位因此是条目行：`ProblemDrill = { kind: 'item', key } | { kind: 'tier', key: 'suggest' | 'unverifiable' }`（`drillKey` = `item:<键>` / `tier:*`；`drillOf(issue)` 给它所在的行；游标在该行的清单里走，F8 按「需要处理的各行 → 建议的各行」走，无法核验不在里面）。`tier:*` 只表示摘要行的开合：「建议」记进 `inspectorPrefs.foldOpen['problems:suggest']`（跨会话、默认收起），「无法自动检查」归现场；F8 / 直达落进「建议」里的一行时那一段被撑开。机器标识：`li[data-problem-card="item|tier"][data-problem-card-key]`，条目行另有 `data-issue-group`（规则码）/ `-rules` / `-objects` / `-count`，第二行文字 `data-problem-item-meta`。范围胶囊的数字只计「需要处理」；等级筛选芯片已移除，`uiStore.problemFilter` 保留，但导出对话框的计数芯片不再设置它（面板里没有可见的清除入口）：芯片经 `openProblems` 只把「建议」一段展开，阻断项始终在最上面。轨道红点规则不变（只为 `error` 亮）。
+  **「已通过」一行（第 2 期）**：与「建议」「无法自动检查」同在一组摘要里（`SummaryTierRow tier="passed"`，`ProblemDrill = { kind: 'tier', key: 'passed' }`，开合归现场、默认收起），数字是**图数**。口径是 `problemList.passedFigures`：范围内（与清单同一档范围）、没被隐藏、**各档都没有问题**的面板；展开是只读的图清单（`PassedRows`，缩略图 + 图名中间省略，多画布时行尾带画布名，`data-problem-passed-item=<对象 id>`）。刻意只说「查过哪几张图」：`preflight.runSpec` 只回问题、不回「查了哪些项」，要列已通过的检查名得先扩求值器的返回（同源对），在那之前不编检查项的名字与数字。**口径经用户 2026-12-12 当面认可（「甲」）：1.0 列图、不列检查项名；要列检查项名须另行扩求值器返回（同源对），单独再议。**这一轮没出结果 / 失败时不给这一行；全部通过的空状态下方也保留它；只有它时不出脚注。分组卡片读 `LeftPanel` 给的 `DrawerModeContext`（`data-drawer-mode`）：停靠 `raised`、覆盖 `subtle`。多画布时页面级行（不论落在哪一档）第二行带画布名（`整张画布 · <画布名>`，`ProblemCards.IssueItemRow`）。看护 `components/left/problemTiers.test.tsx`、`problemPanel.test.tsx`、`lib/problemList.test.ts`。
 * 看护：`lib/validation.test.ts` / `lib/validationText.test.ts` /
   `lib/issueFocus.test.ts` / `lib/issueFix.test.ts` / `lib/problemList.test.ts` / `lib/subplotParts.test.ts` /
   `store/validationStore.test.ts` / `components/left/problemPanel.test.tsx` / `canvas/issueOverlay.test.tsx`；

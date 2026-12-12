@@ -27,6 +27,8 @@ import io
 import re
 from pathlib import Path
 
+from . import brand
+
 MAX_BYTES = 10 * 1024 * 1024  # 参考图体积上限（ADR 0223 §4.1 缺省）
 REF_LONG_EDGE = 1000  # 参考图在会话里留的长边像素（与截图缺省同一量级）
 REF_FALLBACK_EDGE = 800
@@ -821,14 +823,28 @@ def honesty_note(not_replicated: list[dict], style_gaps: list[str], total: int) 
     return text + "其余按参考图的结构、比例和关系重画，不保证逐像素一致，每个对象都可以单独改。"
 
 
-def edition(*, licensed: bool, used_pro: bool) -> dict:
-    """免费 / 高级版口径（ADR 0223 §七 方案 A）：示意图框 + 文字 + 箭头免费；用到图元（glyph / recipe / embed）算高级版。"""
+def edition(*, licensed: bool, used_pro: bool, locale: str | None = "zh") -> dict:
+    """免费 / Pro 口径（ADR 0223 §七 方案 A）：示意图框 + 文字 + 箭头免费；用到图元（glyph / recipe / embed）算高级版。"""
+    pro = brand.PRO_NAME
+    en = not (isinstance(locale, str) and locale.lower().startswith("zh"))
     if used_pro:
-        scope = "这幅图用到了部件语法图元，属于高级版功能。"
+        scope = (
+            f"This figure uses component-grammar glyphs, which are a {pro} feature."
+            if en
+            else f"这幅图用到了部件语法图元，属于{pro}功能。"
+        )
     elif licensed:
-        scope = "这幅图只用了免费的示意图框、文字和箭头；高级版可以用部件语法图元画得更像。"
+        scope = (
+            f"This figure uses only the free frames, text and arrows; {pro} can draw it closer with component-grammar glyphs."
+            if en
+            else f"这幅图只用了免费的示意图框、文字和箭头；{pro}可以用部件语法图元画得更像。"
+        )
     else:
-        scope = "免费版只能得到示意图框、文字和箭头的近似；参考图里的细胞器、蛋白等要用图元才画得像，那是高级版功能。"
+        scope = (
+            f"The free edition can only approximate frames, text and arrows; organelles and proteins in the reference need glyphs, which are a {pro} feature."
+            if en
+            else f"免费版只能得到示意图框、文字和箭头的近似；参考图里的细胞器、蛋白等要用图元才画得像，那是{pro}功能。"
+        )
     return {"licensed": bool(licensed), "used_pro_parts": bool(used_pro), "scope": scope}
 
 

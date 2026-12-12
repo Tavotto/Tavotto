@@ -222,18 +222,20 @@ try:
                       _str=str, _bytes=bytes, _isinst=isinstance, _any=any):
                 if event != "open" or not args or not _isinst(args[0], (_str, _bytes, _pathlike)):
                     return
+                raw = None
                 try:
                     raw = _fsdecode(args[0])
                     if raw in _nulls:
                         return
                     rp = _fold(_realpath(raw))
-                except Exception:
+                except Exception as _e:
                     rp = None
+                    raw = "?" if raw is None else raw + " !" + _e.__class__.__name__ + str(getattr(_e, "winerror", ""))
                 if rp is not None and (rp in _files or _any(rp == d or rp.startswith(d.rstrip(_sep) + _sep) for d in _roots)):
                     return
                 _log.append(event)
                 if len(_paths) < 10:
-                    _paths.append(rp if rp is not None else "?")
+                    _paths.append(rp if rp is not None else raw)
                 raise PermissionError("Tavotto data preparation: this location is not readable here")
             return _hook
         _fold2 = (lambda p, _n=os.path.normcase: _n(p).casefold()) if sys.platform in ("darwin", "win32") else os.path.normcase
@@ -643,6 +645,7 @@ def _run_guarded(
     except launcher.LauncherUnavailable:
         return {"status": "env_unavailable", **empty}
     env = dict(os.environ if env is None else env)
+    _seed_font_cache(trial_dir / "mpl", env.get("MPLCONFIGDIR"))
     env.update(MPLBACKEND="Agg", TMPDIR=tmp, TEMP=tmp, TMP=tmp, MPLCONFIGDIR=str(trial_dir / "mpl"))
     # PYTHONPATH 不让解释器在启动时看到：守卫前导装好守卫之后才把它放回（Codex #2064 P1：启动阶段的执行窗口）
     pythonpath = env.pop("PYTHONPATH", None)
@@ -1245,6 +1248,46 @@ def sweep_stale_trials(
         if stale and _remove_tree(d, attempts=1):
             removed += 1
     return removed
+
+
+#: 单个字体缓存文件的复制上限：正常的 `fontlist-v*.json` 几百 KiB，超出的不是它、不复制
+_FONT_CACHE_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _font_cache_sources(env_mplconfigdir: str | None) -> list[str]:
+    """试跑环境平时的 matplotlib 缓存目录可能在哪（先到先得）：环境自己的 `MPLCONFIGDIR`（Tavotto 自己的环境
+    是数据目录里的 `cache/mpl`），再是用户默认的位置（`runtime._user_matplotlib_dirs`）。"""
+    from .. import runtime
+
+    out = [env_mplconfigdir] if env_mplconfigdir else []
+    out.extend(runtime._user_matplotlib_dirs())
+    return out
+
+
+def _seed_font_cache(dest: Path, env_mplconfigdir: str | None) -> None:
+    """把已有的 `fontlist-v*.json` 复制进试跑的 `mpl/`（#2815）。
+
+    试跑的 `MPLCONFIGDIR` 是每次新建的空目录（写入根只有试跑目录，不能指回真实缓存）；空缓存让 matplotlib
+    导入 `font_manager` 时重扫系统字体——macOS 上是 `system_profiler SPFontsDataType`，实测约 13 s 满核，
+    每次试跑都付一遍。复制后命中缓存，字体表与这个环境平时实际用的那份相同；版本号对不上的文件
+    matplotlib 自己不认、照常重建。只在父进程里读、只往试跑目录写；任何失败都静默跳过（退回冷建，行为同旧）。"""
+    seen: set[str] = set()
+    for src in _font_cache_sources(env_mplconfigdir):
+        try:
+            names = sorted(os.listdir(src))
+        except OSError:
+            continue
+        for name in names:
+            if name in seen or not (name.startswith("fontlist-v") and name.endswith(".json")):
+                continue
+            path = os.path.join(src, name)
+            try:
+                if not os.path.isfile(path) or os.path.getsize(path) > _FONT_CACHE_MAX_BYTES:
+                    continue
+                shutil.copyfile(path, dest / name)
+            except OSError:
+                continue
+            seen.add(name)
 
 
 def _make_trial_dir(session_id: str) -> Path:

@@ -8,7 +8,7 @@ import type { RecentProject } from '@/lib/api'
 import { canRevealInFileManager, fileManagerKind, isDesktop, revealProjectFolder, type FileManagerKind } from '@/lib/desktop'
 import { ALT, cn, combo } from '@/lib/utils'
 import { useUiStore } from '@/store/uiStore'
-import { TailPath } from './DirBrowser'
+import { PathText } from './DirBrowser'
 import { openInNewTab } from './left/projectActions'
 import { IconButton } from './ui/Button'
 import { MenuItem, MenuSeparator } from './ui/Menu'
@@ -254,7 +254,7 @@ export function ProjectRow({
         ) : hint ? (
           <span className={cn('block truncate font-mono', meta)}>{hint}</span>
         ) : (
-          <TailPath path={entry.path} className={cn('font-normal', current ? 'text-ink-2' : 'text-ink-3')} />
+          <PathText path={entry.path} className={cn('font-normal', current ? 'text-ink-2' : 'text-ink-3')} />
         )}
         </span>
       </button>

@@ -753,6 +753,10 @@ def test_nacl_is_imported_only_inside_the_verify_function():
             "verify",
         ),  # 期刊目录与高级版授权共用的验签（ADR 0193）
         ("src/tavotto/engine/reviewshare.py", "_signing_key"),
+        (
+            "src/tavotto/engine/reviewshare.py",
+            "signing_available",
+        ),  # 插件联网前探一次（同样只在分享时）
         ("src/tavotto/engine/license.py", "_signing_key"),  # 授权的设备密钥（另一把，不与审阅共用）
     }, offenders
 

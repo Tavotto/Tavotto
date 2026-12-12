@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n, t as translate } from '@/i18n'
 import {
@@ -99,6 +99,7 @@ export function DependencyRepairCard({
   module,
   script,
   fromScriptRow = false,
+  autoStart = false,
 }: {
   offer: DependencyRepairOffer
   module: string
@@ -108,6 +109,13 @@ export function DependencyRepairCard({
    * 清空的 `scriptRunStore` 里，切回来那一行要靠它重新挂出卡片
    */
   fromScriptRow?: boolean
+  /**
+   * 右下角失败卡的「一键修复」已经替用户点过了（`RepairEnvironmentDialog`）：卡一挂上、起点齐了就替它点主按钮，
+   * 不让用户在同一个名字的按钮上点第二次。**只在没有任何需要用户先看一眼的东西时**才点：预读还在查、已有计划 / 进度 /
+   * 失败回执、要先下载私有 Python（那一条的体量要说出口）、被钉住的解释器，都停在原来的界面上等用户自己点。
+   * 每次挂载至多点一次；重新打开时 store 里已有进度（进行中 / 已完成 / 已取消）也不会再起第二次
+   */
+  autoStart?: boolean
 }) {
   useTranslation('errors')
   const {
@@ -217,6 +225,28 @@ export function DependencyRepairCard({
           )
         : void makePlan({ module, script, target: tg.kind }, origin)
 
+  const system = targets.find((tg) => tg.kind === 'system_interpreter') ?? null
+  // 一键修复只有一个主动作（2026-09-29，面向不懂 Python 的用户）：这台电脑上已经装好这个包的环境最便宜
+  // （不装、不下载，后端也把它排在最前），其次是为项目准备的受管环境。两样都没有时才把各条路摊开
+  // 管理环境自检失败过：有「你为这个项目选的 Python」就改推荐它；没有就不把管理环境当主按钮（见下面 `selftestDeadEnd`）
+  const primary: DependencyTarget | null =
+    system ?? (selftestFailed ? configuredTarget : managedReady ? managedTarget : null)
+
+  const autoFired = useRef(false)
+  useEffect(() => {
+    if (!autoStart || autoFired.current) return
+    if (offer.pinned ?? pinnedSince) return
+    if (!primary || checking || busy) return
+    if (plan || errorCode || errorText) return
+    if (progress && progress.state !== 'idle') return
+    // 要先下载私有 Python：体量得让用户看见再点（一次授权的披露），不替他点
+    if (primary.kind === 'tavotto_managed' && disclosed) return
+    autoFired.current = true
+    act(primary)
+    // act 每次渲染都是新函数；触发条件全在上面这些量里
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, primary, checking, busy, plan, errorCode, errorText, progress, disclosed, pinnedSince])
+
   // ---- 全局显式解释器压住了项目级决策（#465）：只有一条出口 ---------------
   // offer 形成时就有的（`offer.pinned`）与之后才钉上的（plan 的 400 / 安装失败
   // 事件带回来的 `pinnedSince`）走同一支。装进任何目标都不会被用，所以这里
@@ -298,12 +328,6 @@ export function DependencyRepairCard({
 
   // ---- 起点 ---------------------------------------------------------------
   const rejected = offer.system_rejected ?? []
-  const system = targets.find((tg) => tg.kind === 'system_interpreter') ?? null
-  // 一键修复只有一个主动作（2026-09-29，面向不懂 Python 的用户）：这台电脑上已经装好这个包的环境最便宜
-  // （不装、不下载，后端也把它排在最前），其次是为项目准备的受管环境。两样都没有时才把各条路摊开
-  // 管理环境自检失败过：有「你为这个项目选的 Python」就改推荐它；没有就不把管理环境当主按钮（见下面 `selftestDeadEnd`）
-  const primary: DependencyTarget | null =
-    system ?? (selftestFailed ? configuredTarget : managedReady ? managedTarget : null)
   const selftestDeadEnd = !primary && selftestFailed && canInstall
   const rest = targets.filter((tg) => tg !== primary)
   // 解析不出包名：用户可以自己指定，但那串东西同样要过后端的语法关

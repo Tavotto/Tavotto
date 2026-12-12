@@ -1328,6 +1328,7 @@ class NativeSession:
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
         data_points: list | None = None,
+        transparent: bool = False,
     ) -> dict:
         with self._figure_lock:
             payload = {
@@ -1342,6 +1343,7 @@ class NativeSession:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                **({"transparent": True} if transparent else {}),
                 # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
                 **({"data_points": data_points} if data_points is not None else {}),
             }

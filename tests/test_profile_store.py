@@ -198,6 +198,21 @@ def test_duplicate_names_get_a_suffix_instead_of_merging(data_dir):
     assert b["display_name"] == "投稿用 (2)"
 
 
+def test_empty_name_stays_empty_so_the_ui_picks_the_language(data_dir):
+    """后端不替没有名字的配置写死中文「未命名」（英文界面会看到）：空名原样返回，
+    默认名由前端 `profileName()` 按界面语言给；两条空名也不互相加后缀。"""
+    a = store.create_profile(store.KIND_STYLE, {"element": {}}, "   ")
+    b = store.create_profile(store.KIND_STYLE, {"element": {}}, "")
+    assert a["display_name"] == "" and b["display_name"] == ""
+    # 读回来也还是空串，不变成记录 id（Codex #2830：刷新目录 / 重开应用后不能露出内部 id）
+    assert store.get_profile(store.KIND_STYLE, a["id"])["display_name"] == ""
+    assert {
+        p["display_name"]
+        for p in store.list_profiles(store.KIND_STYLE)
+        if p["id"] in (a["id"], b["id"])
+    } == {""}
+
+
 def test_builtins_cannot_be_changed_or_deleted(data_dir):
     with pytest.raises(store.ProfileStoreError) as exc:
         store.update_profile(store.KIND_SPEC, "lab-publication-v1", {"data": {}}, 1)
@@ -652,7 +667,7 @@ def test_http_bad_kind_is_a_400_not_a_500(client):
 
 # ------------------------- 任意 id → 规范（唯一入口） -------------------------
 def test_resolve_spec_finds_both_builtin_and_user_specs(data_dir):
-    assert store.resolve_spec()["profile_id"] == profiles.default_profile_id()
+    assert store.resolve_spec()["profile_id"] == profiles.check_profile_id()
     mine = store.duplicate_profile(store.KIND_SPEC, "lab-publication-v1", "我的规范")
     got = store.resolve_spec(mine["id"])
     assert got["profile_id"] == mine["id"], "复制出来的规范有自己的身份"
@@ -660,6 +675,50 @@ def test_resolve_spec_finds_both_builtin_and_user_specs(data_dir):
     merged = store.resolve_spec(mine["id"], {"widths_mm": {"double": 178.0}})
     assert merged["widths_mm"]["double"] == 178.0
     assert merged["widths_mm"]["single"] == 80.0, "journal 只覆盖点名的键"
+
+
+def test_check_default_is_readability_and_style_default_is_unchanged(data_dir):
+    """检查依据与样式默认分开（ADR 0029 §6e）：没指定 id = 通用可读性；样式默认仍是课题组规范；已指定的 id 不受影响。"""
+    assert profiles.default_profile_id() == "lab-publication-v1"
+    assert profiles.check_profile_id() == "readability-v1"
+    got = store.resolve_spec(None)
+    assert got["profile_id"] == "readability-v1"
+    assert got["min_effective_font_size_pt"] == 6.0 and got["absolute_min_font_size_pt"] == 6.0
+    assert got["severity"]["glyph-missing"] == "error"
+    assert got["severity"]["page-width"] == "suggestion"
+    assert store.resolve_spec("lab-publication-v1")["min_effective_font_size_pt"] == 8.0
+
+
+def test_check_default_with_only_a_handwritten_journal_override_stays_on_the_style_default(
+    data_dir,
+):
+    """只给手写覆盖、没给 id：覆盖叠在样式默认上，与引入检查依据之前逐字相同（等级表要用它的）。"""
+    got = store.resolve_spec(None, {"widths_mm": {"double": 178.0}})
+    assert got["profile_id"] == "lab-publication-v1" and got["derived_from"] == "lab-publication-v1"
+    assert got["severity"]["page-width"] == "error"
+
+
+def test_readability_is_listed_and_every_number_in_it_has_a_source(data_dir):
+    """`readability-v1` 在清单里（「通用可读性」），且 `source` 写明字号 / DPI 数值的出处（ADR 0155 出处纪律）。"""
+    ids = [p["profile_id"] for p in profiles.list_profiles()]
+    assert "readability-v1" in ids and ids[0] == "lab-publication-v1"
+    prof = profiles.load("readability-v1")
+    assert "listed" not in prof or prof["listed"] is not False
+    for needle in ("6 pt", "300 dpi", "72 pt", "Nature", "Science", "Elsevier", "2026-12-09"):
+        assert needle in prof["source"], needle
+    base = profiles.load("journal-base-v1")
+    # 与中性底的差别只有：身份、字号下限（6）、图例字号下限（6）、等级表——其余字段逐项相同（期刊没写的项不补）
+    for key in (
+        "widths_mm",
+        "allowed_aspect_ratios",
+        "font_family",
+        "cjk_fallback",
+        "line_widths_pt",
+        "axis_policy",
+        "min_raster_dpi",
+        "max_font_size_pt",
+    ):
+        assert prof[key] == base[key], key
 
 
 def test_resolve_spec_refuses_an_unknown_id(data_dir):

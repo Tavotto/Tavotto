@@ -180,7 +180,7 @@ describe('pasteObjects 正常路径不受影响', () => {
     expect(frameOf(pristine)).toEqual([1, []])
   })
 
-  describe('运行时图的素材身份（QA-WIN-31）', () => {
+  describe('由脚本生成的素材身份（QA-WIN-31）', () => {
     const RT = 'runtime:panels/fig1.py#Fig1_kinetics'
     const rtPanel = () => ({
       id: 'rt1', type: 'panel', fileId: RT, fileKind: 'runtime', nativeW: 80, nativeH: 57.6,
@@ -192,7 +192,7 @@ describe('pasteObjects 正常路径不受影响', () => {
         magic: CLIPBOARD_FORMAT, sourceDocId: 'd_elsewhere', objects: [rtPanel()], layoutGroups: [],
       })
 
-    it('素材库清单里有这张运行时图：直接粘贴，保留图内修改，不弹重链接', async () => {
+    it('素材库清单里有这张由脚本生成：直接粘贴，保留图内修改，不弹重链接', async () => {
       setClipboard({ readText: vi.fn().mockResolvedValue(payload()) })
       const l = await load()
       const { useRuntimeAssetStore } = await import('@/store/runtimeAssetStore')

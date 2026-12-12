@@ -439,7 +439,7 @@ def test_caller_environment_does_not_leak_and_isolation_is_set(tmp_path, monkeyp
     code = (
         "import os, json; print(json.dumps({k: os.environ.get(k) for k in "
         "['AGENT_VERIFY_LEAK_PROBE','TAVOTTO_DATA_DIR','TAVOTTO_NO_TELEMETRY','PYTHONPATH',"
-        "'TAVOTTO_CI_STATE_ROOT']}))"
+        "'TAVOTTO_CI_STATE_ROOT','TAVOTTO_CONFIG_DIR']}))"
     )
     rec = AV.run_scenario(_fake("t.env2", code), tmp_path, sys.executable)
     assert rec["result"] == "passed"
@@ -450,6 +450,7 @@ def test_caller_environment_does_not_leak_and_isolation_is_set(tmp_path, monkeyp
     assert seen["TAVOTTO_NO_TELEMETRY"] == "1"
     assert Path(seen["TAVOTTO_DATA_DIR"]).is_relative_to(tmp_path / "t.env2")
     assert Path(seen["TAVOTTO_CI_STATE_ROOT"]).is_relative_to(tmp_path / "t.env2")
+    assert Path(seen["TAVOTTO_CONFIG_DIR"]).is_relative_to(tmp_path / "t.env2")
     assert Path(seen["PYTHONPATH"]).is_absolute()
 
 

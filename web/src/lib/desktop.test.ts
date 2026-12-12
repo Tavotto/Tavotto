@@ -3,8 +3,10 @@
  * 且不触碰任何 @tauri-apps 动态 import（那些包在浏览器里根本不存在）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@/i18n'
 import {
   DesktopUpdateError,
+  bootFailureView,
   ENGINE_EXITED_EVENT,
   __resetDesktopUpdate,
   bootstrapDesktopSession,
@@ -781,5 +783,25 @@ describe('后台下载与进度节流', () => {
     h({ event: 'Started', data: { contentLength: 100 } })
     h({ event: 'Progress', data: { chunkLength: 10 } })
     expect(seen).toEqual([0, 0.6, 0, 0.1])
+  })
+})
+
+describe('bootFailureView：换不到会话时的那一页', () => {
+  it('浏览器里一次性凭据已用过：说「在终端再次运行」，不给无效的「重新加载」', () => {
+    expect(bootFailureView('failed', false)).toEqual({ key: 'boot.browserLinkSpent', reload: false })
+  })
+  it('桌面壳里：原文案与「重新加载」不变', () => {
+    expect(bootFailureView('failed', true)).toEqual({ key: 'boot.desktopSessionFailed', reload: true })
+  })
+  it('没带凭据的手敲地址：原文案', () => {
+    expect(bootFailureView('unauthenticated', false)).toEqual({ key: 'boot.sessionUnauthenticated', reload: true })
+    expect(bootFailureView('unauthenticated', true)).toEqual({ key: 'boot.sessionUnauthenticated', reload: true })
+  })
+  it('三个 key 两种语言都有译文', () => {
+    for (const lng of ['zh-CN', 'en-US']) {
+      for (const key of ['boot.browserLinkSpent', 'boot.desktopSessionFailed', 'boot.sessionUnauthenticated']) {
+        expect(i18n.exists(key, { ns: 'workspace', lng })).toBe(true)
+      }
+    }
   })
 })

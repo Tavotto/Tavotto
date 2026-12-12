@@ -503,6 +503,8 @@ def _normalize(rec: dict) -> dict:
         "unread": _int(rec.get("unread")),
         "last_unread_author": (_text(rec.get("last_unread_author", ""), AUTHOR_MAX) or ""),
         "last_unread_ts": _num(rec.get("last_unread_ts"), 0.0),
+        # 最近一次成功问到 feed 的时刻：落盘，共用这份数据目录的几个进程与重启之后都认它，不各问各的
+        "polled_ts": _num(rec.get("polled_ts"), 0.0),
     }
 
 
@@ -915,6 +917,7 @@ def merge_feed(share_id: str, feed: dict) -> dict | None:
             rec["last_unread_author"] = last_author
             rec["last_unread_ts"] = _now()
         rec["unread"] = min(rec["unread"], _unread_cap(rec))
+        rec["polled_ts"] = _now()
         _save_locked(data)
         return json.loads(json.dumps(rec))
 

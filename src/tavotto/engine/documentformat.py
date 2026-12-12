@@ -15,7 +15,7 @@ from __future__ import annotations
 import stat
 from pathlib import Path
 
-from . import documents
+from . import documents, projectroot
 
 
 def _directory(path: Path, *, create: bool) -> None:
@@ -25,6 +25,9 @@ def _directory(path: Path, *, create: bool) -> None:
     except FileNotFoundError:
         if not create:
             return
+        # 项目根永不由保存动作创建：根已被改名 / 挪走时在这里抛 `ProjectFolderMissing`，而不是
+        # 让 `parents=True` 把旧路径连根一起重新建出来
+        projectroot.check(path)
         path.mkdir(parents=True, exist_ok=True)
         mode = path.lstat().st_mode
     if (

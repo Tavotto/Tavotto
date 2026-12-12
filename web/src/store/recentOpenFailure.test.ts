@@ -1,7 +1,7 @@
 /**
  * 「最近的排版」菜单点一行读不了：失败出口（docs/rules/frontend/ui-visual-discipline.md「失败出口三种结局」）。
  *  - 副本已不在本机 → 结局①：把这一行从最近列表去掉并说一句（info，不是红字）；本机槽位里的数据不动；
- *  - 来自更新的版本读不了 →「检查更新」（桌面版，与顶栏说明块同一个动作）；浏览器版没有更新通道 →「发给我们看看」。
+ *  - 来自更新的版本读不了 →「检查更新」（桌面版，与顶栏说明块同一个动作）；浏览器版没有更新通道 →「发送问题报告」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -85,7 +85,7 @@ describe('来自更新版本、读不了', () => {
     await vi.waitFor(() => expect(ui().status).toMatchObject({ key: 'docBanner.updateNone' }))
   })
 
-  it('浏览器版没有更新通道：红字带「发给我们看看」，点下去打开反馈对话框', async () => {
+  it('浏览器版没有更新通道：红字带「发送问题报告」，点下去打开反馈对话框', async () => {
     await openRecentDocument('d_old')
     expect(ui().status).toMatchObject({ key: 'status.recentTooNew' })
     expect(label()).toBe('发送问题反馈')
@@ -109,7 +109,7 @@ describe('暂时读不到 / 读到了但坏：保留这一行，不说「已去�
     expect(autosaveGets).toBe(2)
   })
 
-  it('重试仍失败：换成「发给我们看看」，条目仍在', async () => {
+  it('重试仍失败：换成「发送问题报告」，条目仍在', async () => {
     serverStatus = 503
     await openRecentDocument('d_old')
     ui().statusAction!.run()
@@ -129,7 +129,7 @@ describe('暂时读不到 / 读到了但坏：保留这一行，不说「已去�
     expect(ui().status).toBeNull()
   })
 
-  it('读到了但坏（invalid）：重试没用，直接「发给我们看看」，条目仍在', async () => {
+  it('读到了但坏（invalid）：重试没用，直接「发送问题报告」，条目仍在', async () => {
     serverDoc = { not: 'a layout' }
     await openRecentDocument('d_old')
     expect(ui().status).toMatchObject({ key: 'layout.recoverFailInvalid' })

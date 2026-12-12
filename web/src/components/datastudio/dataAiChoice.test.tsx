@@ -48,7 +48,7 @@ const choice = (o: Partial<AiDataUnderstandingChoice> = {}): AiDataUnderstanding
 const capsWith = (conns: { id: string; label: string; logo: string }[]) => ({ agents: [], vendors: [], connections: conns.map((c) => ({ ...c, kind: 'key', state: 'ready', models: [] })) }) as unknown as AiCapabilities
 const icon = () => q('[data-data-ai-choice]')
 const mount = async (c: AiDataUnderstandingChoice, caps = capsWith([{ id: 'a', label: 'A', logo: 'openai' }])) => {
-  files.mockResolvedValue({ files: [], truncated: false, understanding: c })
+  files.mockResolvedValue({ files: [{ path: 'a.csv', size: 12 }], truncated: false, understanding: c })
   useAiStore.setState({ caps })
   await act(async () => root.render(<TooltipProvider><DataDrawer /><DataDraft /></TooltipProvider>))
   await flush()
@@ -265,5 +265,21 @@ describe('选了之后', () => {
     expect(icon()!.getAttribute('data-data-ai-choice')).toBe('on')
     expect(icon()!.getAttribute('aria-busy')).toBeNull()
     expect(useUiStore.getState().status).not.toBeNull()
+  })
+})
+
+describe('内置 AI 也是列表里的一行', () => {
+  it('排在「自动」之后，没有型号小字；点它就写成指定这个连接', async () => {
+    const hosted = { id: 'tavotto-agent', label: 'Agent', logo: 'tavotto-agent', vendor: 'tavotto-agent', kind: 'hosted' as const, model: '' }
+    const c = choice({ connection: 'tavotto-agent', options: [hosted, opt('a')] })
+    await mount(c)
+    expect(icon()!.querySelector('[data-brand-logo="tavotto"]')).not.toBeNull() // 在用它：按钮是产品标志，不是 ✦
+    await openMenu()
+    const rows = qa('[data-data-ai-option]').map((e) => e.getAttribute('data-data-ai-option'))
+    expect(rows).toEqual(['auto', 'conn:tavotto-agent', 'conn:a', 'off'])
+    expect(q('[data-data-ai-option="conn:tavotto-agent"]')!.textContent).toBe('Agent')
+    set.mockResolvedValue({ understanding: { ...c, mode: 'connection', chosen: 'tavotto-agent' } })
+    await pick('conn:tavotto-agent')
+    expect(set.mock.calls[0][0]).toEqual({ mode: 'connection', connection: 'tavotto-agent' })
   })
 })

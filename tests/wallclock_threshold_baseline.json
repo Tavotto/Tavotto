@@ -1,0 +1,375 @@
+{
+ "_comment": [
+  "tests/test_wallclock_threshold_guard.py 读它（错题本 L-090）：2026-12 建立时已有的墙钟阈值断言（耗时 < 常数），按「文件 + 规范化断言文本（折叠空白、去掉行尾注释；多行断言折成一行）」登记。",
+  "这是旧债登记，不是许可：多数上限远大于正常耗时（防「卡死」），但没有逐条补实测数字。改动其中一行的文本（例如放宽上限）会变成新违例，要按用例说明写 wallclock-ok: 实测 …。",
+  "断言已不存在或已加标注：把条目删掉（否则用例判登记表过期）。"
+ ],
+ "entries": [
+  {
+   "file": "tests/native/test_native_api.py",
+   "line": "assert elapsed < 5.0, f\"{elapsed:.1f}s 才拿到结论（timeout 给的是 {generous}s）\""
+  },
+  {
+   "file": "tests/native/test_native_relay.py",
+   "line": "assert time.monotonic() - t0 < 5.0, \"watch 抛了却还在等\""
+  },
+  {
+   "file": "tests/test_agent_runner.py",
+   "line": "assert time.monotonic() - t0 < 2.0"
+  },
+  {
+   "file": "tests/test_agent_runner.py",
+   "line": "assert time.monotonic() - t0 < 2.5, \"不为 Retry-After 睡到 30 s\""
+  },
+  {
+   "file": "tests/test_agent_runner.py",
+   "line": "assert time.monotonic() - t0 < 5, \"取消要尽快收尾，不等请求超时\""
+  },
+  {
+   "file": "tests/test_agent_runner_siwc.py",
+   "line": "assert time.monotonic() - t0 < 3"
+  },
+  {
+   "file": "tests/test_agent_runner_siwc.py",
+   "line": "assert time.monotonic() - t0 < 4"
+  },
+  {
+   "file": "tests/test_agent_runner_siwc.py",
+   "line": "assert time.monotonic() - t0 < 5"
+  },
+  {
+   "file": "tests/test_agent_verify.py",
+   "line": "assert rec[\"duration_s\"] < 20"
+  },
+  {
+   "file": "tests/test_ai_data_prepare_session.py",
+   "line": "assert 90 < seen[\"wall_s\"] <= 100"
+  },
+  {
+   "file": "tests/test_ai_drafts.py",
+   "line": "assert time.monotonic() - t0 < 2"
+  },
+  {
+   "file": "tests/test_ai_structured.py",
+   "line": "assert res.ok and refreshed == [] and time.monotonic() - started < 1.0"
+  },
+  {
+   "file": "tests/test_ai_structured.py",
+   "line": "assert res.reason == \"timeout\" and time.monotonic() - started < 0.55"
+  },
+  {
+   "file": "tests/test_ai_structured.py",
+   "line": "assert t.calls == [] and time.monotonic() - started < 0.7"
+  },
+  {
+   "file": "tests/test_ai_structured_cli.py",
+   "line": "assert proc.timed_out and time.monotonic() - t0 < 20"
+  },
+  {
+   "file": "tests/test_ai_structured_cli.py",
+   "line": "assert runner.runs[0].timeout_s <= 30 and runner.runs[1].timeout_s <= runner.runs[0].timeout_s"
+  },
+  {
+   "file": "tests/test_build_watchdog.py",
+   "line": "assert 0.2 <= time.monotonic() - started < 1.5"
+  },
+  {
+   "file": "tests/test_chart_process.py",
+   "line": "assert time.monotonic() - started < 3"
+  },
+  {
+   "file": "tests/test_conda_launch_context.py",
+   "line": "assert time.monotonic() - t0 < 10"
+  },
+  {
+   "file": "tests/test_conda_launch_context.py",
+   "line": "assert time.monotonic() - t0 < 5",
+   "count": 2
+  },
+  {
+   "file": "tests/test_conda_launch_context.py",
+   "line": "assert time.time() - t0 < 10 and \"超时\" in str(exc.value)"
+  },
+  {
+   "file": "tests/test_diag_foreign_source.py",
+   "line": "assert time.perf_counter() - t0 < 2.0"
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t < 3",
+   "count": 2
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t < 5"
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t0 < 5"
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t0 < 5, blob[:10]"
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t0 < 5, blob[:12]",
+   "count": 2
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert time.monotonic() - t0 < 8"
+  },
+  {
+   "file": "tests/test_diag_send_detail.py",
+   "line": "assert took < 60"
+  },
+  {
+   "file": "tests/test_exectrace_pipelines.py",
+   "line": "assert _time.monotonic() - t0 < 0.5, \"业务线程在等磁盘\""
+  },
+  {
+   "file": "tests/test_fix_rtools.py",
+   "line": "assert out is None and time.monotonic() - started < 15"
+  },
+  {
+   "file": "tests/test_fixmcp.py",
+   "line": "assert not t.is_alive() and time.monotonic() - t0 < 8"
+  },
+  {
+   "file": "tests/test_fixtools.py",
+   "line": "assert time.monotonic() - t0 < 2.0",
+   "count": 2
+  },
+  {
+   "file": "tests/test_fixtools.py",
+   "line": "assert time.monotonic() - t0 < 4.0"
+  },
+  {
+   "file": "tests/test_fixtools_command.py",
+   "line": "assert time.monotonic() - t < 1.0 and calls == [4242]"
+  },
+  {
+   "file": "tests/test_fixtools_command.py",
+   "line": "assert time.monotonic() - t0 < 1.0"
+  },
+  {
+   "file": "tests/test_fixtools_source_build.py",
+   "line": "assert code == deprepair.ERROR_TIMEOUT and time.time() - t0 < 60"
+  },
+  {
+   "file": "tests/test_foundation_private_python.py",
+   "line": "assert time.monotonic() - t0 < 120"
+  },
+  {
+   "file": "tests/test_handoff_render_receipt.py",
+   "line": "assert clock.sleeps == [] and render[\"waited_ms\"] < 1000"
+  },
+  {
+   "file": "tests/test_handoff_render_receipt.py",
+   "line": "assert out[\"waited_ms\"] < 5000"
+  },
+  {
+   "file": "tests/test_hang_watchdog.py",
+   "line": "assert elapsed < 60, elapsed"
+  },
+  {
+   "file": "tests/test_import_origin_safety.py",
+   "line": "assert elapsed < 30, f\"{scripts} scripts took {elapsed:.2f}s\""
+  },
+  {
+   "file": "tests/test_layout_recovery_backend.py",
+   "line": "assert time.monotonic() - t0 < 5"
+  },
+  {
+   "file": "tests/test_mcp_resolver.py",
+   "line": "assert report[\"timings\"][\"health_ms\"] < 5000, \"体检要快，它是出图前的门槛\""
+  },
+  {
+   "file": "tests/test_mcp_roundtrip.py",
+   "line": "assert hot_apply_ms < 5_000, f\"热 apply {hot_apply_ms}ms 超预算——会话没复用？\""
+  },
+  {
+   "file": "tests/test_mcp_roundtrip.py",
+   "line": "assert open_ms < 60_000, f\"冷启动 {open_ms}ms 超预算\""
+  },
+  {
+   "file": "tests/test_mcp_stdio.py",
+   "line": "assert startup_ms < 10_000, f\"initialize 花了 {startup_ms}ms\""
+  },
+  {
+   "file": "tests/test_mcp_stdio.py",
+   "line": "assert startup_ms < 10_000, f\"降级判定花了 {startup_ms}ms\""
+  },
+  {
+   "file": "tests/test_msix_migrate.py",
+   "line": "assert time.monotonic() - t0 < 2"
+  },
+  {
+   "file": "tests/test_msix_migrate.py",
+   "line": "assert time.monotonic() - t0 < 5"
+  },
+  {
+   "file": "tests/test_preview_hybrid.py",
+   "line": "assert life[\"timings\"][\"preview_plan_ms\"] < 1.0"
+  },
+  {
+   "file": "tests/test_preview_hybrid.py",
+   "line": "assert slow_draw[\"preview_plan_ms\"] < 50.0, slow_draw"
+  },
+  {
+   "file": "tests/test_preview_hybrid.py",
+   "line": "assert slow_plan[\"canvas_draw_ms\"] < 50.0, slow_plan"
+  },
+  {
+   "file": "tests/test_private_python.py",
+   "line": "assert time.monotonic() - t0 < 30"
+  },
+  {
+   "file": "tests/test_private_python.py",
+   "line": "assert time.monotonic() - t0 < 60"
+  },
+  {
+   "file": "tests/test_probe_owner_and_unlinked_stems.py",
+   "line": "assert took < 2.5, (i, took)"
+  },
+  {
+   "file": "tests/test_proinstall.py",
+   "line": "assert time.monotonic() - t0 < 1.0"
+  },
+  {
+   "file": "tests/test_proinstall.py",
+   "line": "assert time.monotonic() - t0 < 5"
+  },
+  {
+   "file": "tests/test_pypi_slow_fallback.py",
+   "line": "assert elapsed < 12"
+  },
+  {
+   "file": "tests/test_pypi_slow_fallback.py",
+   "line": "assert elapsed < 15, f\"慢源应在量程过后就被放弃，实际 {elapsed:.1f} s\""
+  },
+  {
+   "file": "tests/test_pypi_slow_fallback.py",
+   "line": "assert elapsed < 6.0 + 1.5, f\"两次尝试共用 6 s 的预算，实际 {elapsed:.1f} s\""
+  },
+  {
+   "file": "tests/test_quicklayout.py",
+   "line": "assert time.monotonic() - t0 < 15"
+  },
+  {
+   "file": "tests/test_quicklayout.py",
+   "line": "assert time.monotonic() - t1 < 5"
+  },
+  {
+   "file": "tests/test_rasterkind.py",
+   "line": "assert time.perf_counter() - t0 < 1"
+  },
+  {
+   "file": "tests/test_rasterkind.py",
+   "line": "assert time.perf_counter() - t0 < 5"
+  },
+  {
+   "file": "tests/test_rendercore_renderchild.py",
+   "line": "assert not a_done_when_b_returned and elapsed < 0.5, (elapsed, a_done_when_b_returned)"
+  },
+  {
+   "file": "tests/test_rendercore_userfonts_windows.py",
+   "line": "assert elapsed < 10.0, msg"
+  },
+  {
+   "file": "tests/test_rendercore_userfonts_windows.py",
+   "line": "assert took < 60, f\"首次扫描 {took:.1f} s\""
+  },
+  {
+   "file": "tests/test_review_inbox_lock.py",
+   "line": "assert time.monotonic() - t0 < 3"
+  },
+  {
+   "file": "tests/test_review_share.py",
+   "line": "assert time.monotonic() - t0 < 1"
+  },
+  {
+   "file": "tests/test_runroute.py",
+   "line": "assert runroute.time.perf_counter() - start < 5.0"
+  },
+  {
+   "file": "tests/test_script_input.py",
+   "line": "assert time.monotonic() - t0 < 60"
+  },
+  {
+   "file": "tests/test_script_input_api.py",
+   "line": "assert time.time() - t0 < 15"
+  },
+  {
+   "file": "tests/test_script_input_api.py",
+   "line": "assert time.time() - t0 < 60"
+  },
+  {
+   "file": "tests/test_siwc_login.py",
+   "line": "assert time.monotonic() - t0 < 0.5"
+  },
+  {
+   "file": "tests/test_siwc_login.py",
+   "line": "assert time.monotonic() - t0 < 2"
+  },
+  {
+   "file": "tests/test_svgimport_security.py",
+   "line": "assert time.monotonic() - t0 < 10.0",
+   "count": 3
+  },
+  {
+   "file": "tests/test_svgimport_security.py",
+   "line": "assert time.monotonic() - t0 < 10.0, n"
+  },
+  {
+   "file": "tests/test_svgimport_security.py",
+   "line": "assert time.monotonic() - t0 < 30.0"
+  },
+  {
+   "file": "tests/test_svgimport_security.py",
+   "line": "assert time.monotonic() - t0 < 5.0",
+   "count": 8
+  },
+  {
+   "file": "tests/test_svgimport_security.py",
+   "line": "assert time.monotonic() - t0 < 7.5"
+  },
+  {
+   "file": "tests/test_tex_diagnostics.py",
+   "line": "assert time.perf_counter() - t0 < 0.5"
+  },
+  {
+   "file": "tests/test_vector_edit_add.py",
+   "line": "assert time.perf_counter() - t0 < 1.0, evil[:8]"
+  },
+  {
+   "file": "tests/test_vector_edit_measure_e2e.py",
+   "line": "assert time.monotonic() - t0 < 2.5"
+  },
+  {
+   "file": "tests/test_vector_measure.py",
+   "line": "assert e.value.code == \"measure_timeout\" and time.monotonic() - t0 < 2"
+  },
+  {
+   "file": "tests/test_winlab.py",
+   "line": "assert __import__(\"time\").monotonic() - t0 < 20"
+  },
+  {
+   "file": "web/e2e/fake-realtime.spec.ts",
+   "line": "expect(Date.now() - t0, '端口 150s 内都没空出来').toBeLessThan(150_000)"
+  },
+  {
+   "file": "web/src/diagnostics/snapshot.test.ts",
+   "line": "expect(elapsed).toBeLessThan(100)"
+  },
+  {
+   "file": "web/src/lib/quitGuard.test.ts",
+   "line": "expect(Date.now() - t0).toBeLessThan(2000)"
+  },
+  {
+   "file": "web/src/store/docWindow.test.ts",
+   "line": "expect(Date.now() - t0).toBeLessThan(1000)"
+  }
+ ]
+}

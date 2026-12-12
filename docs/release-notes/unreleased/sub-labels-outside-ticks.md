@@ -1,0 +1,3 @@
+## Panel labels (a), (b), (c) no longer cover the tick numbers
+
+The "Labels" button now places each label just outside the figure's content, above its top-left corner, instead of a fixed spot inside the frame that could sit on top of an axis tick. It first lets any figure that hasn't been drawn yet finish drawing, so the position is based on the real content. If there is no room above, it tries the left side, then the top-left corner inside the axes. If none of those is free it says so in the status bar. Pressing the button again replaces the earlier labels in one step, so a single undo brings them back.

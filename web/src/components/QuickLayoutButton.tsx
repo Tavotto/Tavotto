@@ -20,6 +20,7 @@ import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { inFigureScope, runQuickLayout, useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { useSelectionStore } from '@/store/selectionStore'
 import { PremiumLock } from './license/PremiumLock'
+import { QuickLayoutPreview } from './license/QuickLayoutPreview'
 import { Button } from './ui/Button'
 import { Menu, MenuCheckItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator } from './ui/Menu'
 import { Tip } from './ui/Tooltip'
@@ -65,7 +66,7 @@ export function QuickLayoutButton({
   }
 
   return (
-    <PremiumLock feature="quick-layout">
+    <PremiumLock feature="quick-layout" panel={<QuickLayoutPreview />}>
       <span data-quick-layout className="inline-flex items-center">
         <Tip label={t('topbar.quickLayoutTip')}>
           <Button

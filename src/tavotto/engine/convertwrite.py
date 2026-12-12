@@ -1,4 +1,4 @@
-"""转换会话的「代写目标文件」工具（`write_conversion_target`，TVD-BCZ0 方案 A，ai-agent-bridge.md「转换目标由 Tavotto 代写」）。
+"""转换会话的「代写目标文件」工具（`write_conversion_target`，TVD-BCZ0 方案 A，ai-fixtools-ask-and-convert.md「转换目标由 Tavotto 代写」）。
 
 问题：Windows 上 Codex 自带的文件写入工具（file_change / apply_patch）在 unelevated 沙盒里一律 `Failed to write file`
 （Lab run 20261102T055146Z-8fc66e，OpenAI 官方模型），模型读完源码却写不出目标，转换落到 `agent_write_denied`。

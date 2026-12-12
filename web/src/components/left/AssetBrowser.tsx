@@ -30,6 +30,7 @@ import {
 import { runtimeSiblingOf } from '@/lib/assetSibling'
 import { figureMembers, inViewScope, isFigureCard, sourceScriptOf, visibleFigureCards } from '@/lib/figureGroup'
 import { formatCm } from '@/lib/units'
+import { runScriptFromEntry, runScriptOrAdd, unrunScriptOf } from '@/lib/runScriptEntry'
 import { formatOf } from '@/lib/assetCardText'
 import { cn } from '@/lib/utils'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
@@ -65,7 +66,7 @@ import { SearchInput } from '../ui/SearchInput'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Toggle'
-import { TruncateMiddle } from '../ui/TruncateMiddle'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { CardMeta, CardPreview } from './assetCardParts'
 import { DrawerHeaderActions } from './DrawerHeader'
 import { ScriptLibrary } from './ScriptLibrary'
@@ -140,6 +141,12 @@ const editabilityLabel = (v: AssetEditabilityFilter) =>
           ? 'editabilityPending'
           : 'editabilityAll',
   )
+
+/**
+ * 素材网格一批画多少张卡：真实文件夹里可能有上千张图（整个文件夹连成项目、里面带着打包好的程序与图片目录），
+ * 一次全画在 WebKit 里是几十秒的排版（每张缩略图载入又触发整栏重排），整个窗口卡死。一批约两屏，滚到底附近接着画。
+ */
+const CARD_BATCH = 60
 
 export function AssetBrowser() {
   const panels = useAssetStore((s) => s.panels)
@@ -363,11 +370,48 @@ export function AssetBrowser() {
     if (activeId && !items.some((it) => itemId(it) === activeId)) setActiveId(null)
   }, [items, activeId])
 
+  // 分批画卡（几百上千张图的文件夹整栏一次画完会把主线程卡住几十秒，见 `CARD_BATCH`）：先画一批，列表底下的哨兵
+  // 进视口附近再接着画下一批；选中 / 键盘走到的那张总在已画的范围里。筛选条件变了从头画
+  const [cardLimit, setCardLimit] = useState(CARD_BATCH)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useEffect(() => setCardLimit(CARD_BATCH), [query, filters, viewScope])
+  const activeIndex = activeId ? items.findIndex((it) => itemId(it) === activeId) : -1
+  const shownCount = Math.min(items.length, Math.max(cardLimit, activeIndex + 1))
+  const shownItems = shownCount < items.length ? items.slice(0, shownCount) : items
+  const moreCards = shownCount < items.length
+  // 用滚动位置判断而不是 IntersectionObserver：网格下面还有「用不了的文件」与脚本区，一下滚到底会越过哨兵，
+  // 观察者只报「进 / 出」的变化，从视口下方直接跳到上方不报；这里哨兵在可视区底边以下 600px 之内或已在上方都接着画
+  useEffect(() => {
+    const el = sentinelRef.current
+    const scroller = scrollRef.current
+    if (!el || !scroller || !moreCards) return
+    let raf = 0
+    const check = () => {
+      raf = 0
+      if (el.getBoundingClientRect().top < scroller.getBoundingClientRect().bottom + 600)
+        setCardLimit((n) => Math.max(n, shownCount) + CARD_BATCH)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(check)
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    onScroll()
+    return () => {
+      scroller.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [moreCards, shownCount])
+
   const focusCard = (id: string) => {
     setActiveId(id)
-    gridRef.current
-      ?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)
-      ?.focus({ preventScroll: false })
+    const focusNow = () => {
+      const el = gridRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)
+      el?.focus({ preventScroll: false })
+      return !!el
+    }
+    // 走到还没画的那一批：先让它画出来（activeIndex 撑大已画范围），下一帧再聚焦
+    if (!focusNow()) requestAnimationFrame(() => void focusNow())
   }
 
   const move = (from: string, delta: number) => {
@@ -436,9 +480,9 @@ export function AssetBrowser() {
         <IconButton
           label={ab('addToCanvas')}
           tip={activeActionable ? ab('addAria', { name: activeName }) : ab('addToCanvas')}
-          disabled={!activeActionable}
+          disabled={!activeActionable && !(activeId && unrunScriptOf(activeId))}
           data-asset-add
-          onClick={() => void addFigureToLayout(activeId!)}
+          onClick={() => runScriptOrAdd(activeId!, undefined, () => void addFigureToLayout(activeId!))}
         >
           <Plus size={ICON_SIZE.md} className="text-ink-2" />
         </IconButton>
@@ -521,7 +565,7 @@ export function AssetBrowser() {
         </p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} data-asset-scroll="" className="min-h-0 flex-1 overflow-y-auto">
         {/* ---- 图：FileAsset + RuntimeFigureAsset ---- */}
         {/* 「图」与「脚本」是同级的两个区，同一副可折叠区头（左栏审计 L06，拍板取 a）；
             图默认展开、带计数 */}
@@ -610,7 +654,7 @@ export function AssetBrowser() {
               className="grid gap-2"
               style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
             >
-              {items.map((it) =>
+              {shownItems.map((it) =>
                 it.kind === 'file' ? (
                   <AssetCard
                     key={it.panel.id}
@@ -635,7 +679,7 @@ export function AssetBrowser() {
                     selected={activeId === it.asset.id}
                     tabbable={focusId === it.asset.id}
                     onSelect={() => setActiveId(it.asset.id)}
-                    onAdd={() => addFigureToLayout(it.asset.id)}
+                    onAdd={() => runScriptOrAdd(it.asset.id, undefined, () => addFigureToLayout(it.asset.id))}
                     onZoom={() => setZoomed(it)}
                     onMove={(d) => move(it.asset.id, d)}
                     onMenu={(at) => setCardMenu({ id: it.asset.id, ...at })}
@@ -645,6 +689,8 @@ export function AssetBrowser() {
               )}
             </ul>
           )}
+          {/* 下一批的哨兵：不占可见空间、不进读屏（listbox 里只放 option） */}
+          {moreCards && <div ref={sentinelRef} aria-hidden data-asset-more="" className="h-px" />}
 
           {/* 选中的图旁边有同名 R / MATLAB 脚本（后端报的 `foreign_source`）：一句话 + 一个主按钮，走主页那张卡的同一个转换入口。
               在 listbox 之外（option 里不许再嵌可 Tab 的控件） */}
@@ -715,11 +761,9 @@ export function AssetBrowser() {
           <Button
             variant="primary"
             size="md"
-            disabled={zoomed?.kind === 'runtime' && !zoomed.asset.descriptor}
             onClick={() => {
-              // 文件与 runtime 同一条路：已经在文档里就只是聚焦它，绝不叠第二份
-              if (zoomed && (zoomed.kind === 'file' || zoomed.asset.descriptor))
-                addFigureToLayout(itemId(zoomed))
+              // 文件与 runtime 同一条路：已经在文档里就只是聚焦它，绝不叠第二份；没跑过的先运行、出图后放进来
+              if (zoomed) runScriptOrAdd(itemId(zoomed), undefined, () => addFigureToLayout(itemId(zoomed)))
               setZoomed(null)
             }}
           >
@@ -869,7 +913,7 @@ function FilterButton({
             完整路径在 title */}
         {figuresDir && (
           <p className="mt-0.5 font-mono type-meta" title={figuresDir}>
-            <TruncateMiddle text={figuresDir} />
+            <MiddleEllipsis text={figuresDir} kind="path" title={false} />
           </p>
         )}
       </div>
@@ -1104,11 +1148,11 @@ function RuntimeAssetCard({
     // 跑过的运行时图与磁盘素材同一条路：编辑原图 → 快速编辑。还没跑过的那一档
     // 主动作仍然是"运行并发现图"——尺寸与内容只有运行后才知道。
     if (asset.descriptor) openFastEdit(asset.id)
-    else if (!busy) void useScriptRunStore.getState().run(asset.script)
+    else if (!busy) runScriptFromEntry(asset.script)
   }
   const add = () => {
-    // 没有描述符就没有可添加的东西（尺寸未知）——Shift+Enter 落到这里时安静地不做
-    if (asset.descriptor) onAdd()
+    // 没跑过的：运行它，出图后放进当前画布（`onAdd` 里分流）；已经在跑就不重入
+    if (asset.descriptor || !busy) onAdd()
   }
   const staleKey = runtimeStaleKey(asset)
 
@@ -1131,9 +1175,15 @@ function RuntimeAssetCard({
       role="option"
       aria-selected={selected}
       aria-label={label}
-      aria-keyshortcuts={asset.descriptor ? CARD_KEYSHORTCUTS : 'Enter Space'}
+      aria-keyshortcuts={CARD_KEYSHORTCUTS}
       tabIndex={tabbable ? 0 : -1}
       data-card={asset.id}
+      // 都可以拖进画布，与文件卡同一个拖拽类型：跑过的直接加图，还没跑过的落下后运行、出图再放进那张画布
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData('application/x-panel-id', asset.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
       onClick={onSelect}
       onDoubleClick={primary}
       onFocus={onSelect}
@@ -1180,7 +1230,18 @@ function RuntimeAssetCard({
             className="h-full w-full object-contain p-1"
           />
         ) : (
-          <span className="flex flex-col items-center gap-1 p-2 text-center type-meta">
+          // 占位区中央的 ▶ 看起来就是「运行」：点它与右上角就近入口同一动作（体验报告 v3.1 缺陷清单 P3）。
+          // 与 CardAdd 同款非嵌套控件（span + stopPropagation），不可 Tab；键盘仍走 Enter
+          <span
+            data-card-run-placeholder
+            title={ab('runtimeRunAria', { script: asset.script })}
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelect()
+              primary()
+            }}
+            className="flex cursor-default select-none flex-col items-center gap-1 p-2 text-center type-meta"
+          >
             <Play size={ICON_SIZE.md} className="text-ink-faint" />
             {ab('runtimeNeedsRun')}
           </span>
@@ -1219,7 +1280,7 @@ function RuntimeAssetCard({
                   w: formatCm(asset.size_mm[0]),
                   h: formatCm(asset.size_mm[1]),
                 })
-              : { text: asset.script, title: asset.script },
+              : { text: asset.script, title: asset.script, path: true },
         ]}
         used={used}
         // 只留状态文字：「重新运行」是真按钮，住在列表下方的 `SelectedAssetActions`——
@@ -1363,7 +1424,7 @@ function AssetCardMenu({
   const busy = !!run && isBusyPhase(run.phase)
   const stale = item.kind === 'runtime' && actionable && !!runtimeStaleKey(item.asset)
   const runScript = () => {
-    if (item.kind === 'runtime' && !busy) void useScriptRunStore.getState().run(item.asset.script)
+    if (item.kind === 'runtime' && !busy) runScriptFromEntry(item.asset.script)
   }
   // 「从素材中移除」只给脚本已不在磁盘上的运行时图；画布在用就置灰（同一张图的运行配置变体也算在用）
   const orphan = item.kind === 'runtime' && item.asset.status === 'missing_source'
@@ -1406,9 +1467,16 @@ function AssetCardMenu({
           )}
         </>
       ) : (
-        <MenuItem icon={Play} disabled={busy} onSelect={runScript}>
-          {translate(busy ? 'scripts.running' : 'scripts.run', { ns: 'workspace' })}
-        </MenuItem>
+        <>
+          <MenuItem icon={Play} disabled={busy} onSelect={runScript}>
+            {translate(busy ? 'scripts.running' : 'scripts.run', { ns: 'workspace' })}
+          </MenuItem>
+          {item.kind === 'runtime' && (
+            <MenuItem icon={Plus} disabled={busy} onSelect={() => runScriptOrAdd(itemId(item), undefined, () => {})}>
+              {ab('addToCanvas')}
+            </MenuItem>
+          )}
+        </>
       )}
       {showCap && (
         <MenuItem

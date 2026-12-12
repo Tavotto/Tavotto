@@ -6,8 +6,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// licenseStore 在授权变化时会 fire-and-forget `import('./aiStore')`（整张 svgStyle / pathGeom 依赖图），
+// 用例结束后才加载就撞上环境拆除（EnvironmentTeardownError）。本文件只测 Pro 页，不关心连接视图：换成桩。
+const loadCaps = vi.hoisted(() => vi.fn())
+vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps }) } }))
+
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { useLicenseStore } from '@/store/licenseStore'
+import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { ProLinkRow } from '../settings/ProLinkRow'
 import { ProDialog } from './ProDialog'
@@ -63,6 +68,7 @@ beforeEach(() => {
   useUiStore.setState({ proOpen: false })
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await act(async () => root?.unmount())
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
@@ -110,6 +116,29 @@ describe('Pro 页', () => {
     expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull()
   })
 
+  it('用量请求还没回来：画占位短横、不写「暂不可用」；请求结束仍没有值才写', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/usage')) return gate.then(() => json({ agent_used: null }))
+        if (path.endsWith('/review/quota')) return gate.then(() => json({ new_left: null, update_left: null }))
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        return json(ACTIVE)
+      }),
+    )
+    await render()
+    expect(document.querySelectorAll('[data-pro-usage-loading]').length).toBe(2)
+    expect(q('[data-pro-usage-note]')).toBeNull()
+    await act(async () => release())
+    expect(q('[data-pro-usage-loading]')).toBeNull()
+    expect(document.querySelectorAll('[data-pro-usage-note]').length).toBe(2)
+  })
+
   it('创始会员：页顶一枚铭牌（只有一枚，授权那一行里不再重复）', async () => {
     mockApi({ ...ACTIVE, founding: FOUNDING }, { agent_used: 0.1, review_new_left: 1 })
     await render()
@@ -126,6 +155,44 @@ describe('Pro 页', () => {
     expect(q('[data-license-action="renew"]')).not.toBeNull()
     expect(q('[role="progressbar"]')).toBeNull()
     expect(document.querySelectorAll('[data-pro-usage-note]').length).toBe(2)
+  })
+
+  it('已过期：打开这一页就静默刷新一次授权（后台过期 30 天后不再每天刷新，续费后靠这一次生效）', async () => {
+    mockApi({ ...ACTIVE, licensed: false, state: 'expired', founding: FOUNDING }, null)
+    await render()
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
+    expect(calls.filter(([u]) => new URL(u, 'http://x').pathname.endsWith('/license/refresh')).length).toBe(1)
+  })
+
+  it('已过期、静默刷新拿回 Tavotto Agent：重读 AI 连接视图（与手动刷新同一条通知）', async () => {
+    loadCaps.mockClear()
+    const expired = { ...ACTIVE, licensed: false, state: 'expired', features: [] }
+    // 服务端续费过：刷新一次之后，本机引擎的各个接口都回有效（假服务器要有状态，否则页面在过期 / 有效之间来回刷）
+    let renewed = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/refresh')) renewed = true
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        if (path.endsWith('/license/usage') || path.endsWith('/review/quota')) return json({ error: 'x' }, 404)
+        return json(renewed ? ACTIVE : expired)
+      }),
+    )
+    await render()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    const st = useLicenseStore.getState().status
+    expect(licenseVisible(st) && st.state).toBe('active')
+    expect(loadCaps).toHaveBeenCalledWith(true)
+  })
+
+  it('有效期内：打开这一页不刷新授权', async () => {
+    mockApi(ACTIVE, { agent_used: 0.1, review_new_left: 1 })
+    await render()
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
+    expect(calls.some(([u]) => new URL(u, 'http://x').pathname.endsWith('/license/refresh'))).toBe(false)
   })
 
   it('买断（在线期内）：类型「买断」、剩余天数写「在线服务剩余」、设备 1 台；没有续费，只有解绑', async () => {
@@ -192,6 +259,91 @@ describe('Pro 页', () => {
     expect(q('[data-pro-row]')).toBeNull()
     expect(q('[role="progressbar"]')).toBeNull()
     expect(q('[data-license-action="enter"]')).not.toBeNull() // 重新输入激活码的口子
+  })
+
+  /** 用量接口前 `nullFor` 次回 null（服务端刚激活给不出），之后回 0.2；返回调用计数 */
+  function mockActivation(nullFor: number) {
+    const calls = { usage: 0, activated: false }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((u: string) => {
+        const path = new URL(u, 'http://x').pathname
+        if (path.endsWith('/license/activate')) {
+          calls.activated = true
+          return json({ ok: true, ...ACTIVE })
+        }
+        if (path.endsWith('/license/usage')) {
+          calls.usage += 1
+          return json({ agent_used: calls.usage > nullFor ? 0.2 : null })
+        }
+        if (path.endsWith('/review/quota')) return json({ new_left: 3, update_left: null })
+        if (path.endsWith('/license/account')) return json(ACCOUNT)
+        return json(calls.activated ? ACTIVE : BASE)
+      }),
+    )
+    return calls
+  }
+  const activate = () =>
+    act(async () => {
+      await useLicenseStore.getState().activate('TVK-AAAA-BBBB-CCCC')
+    })
+
+  it('同一个窗口里激活成功：用量一开始给不出时按退避间隔补取，第三次取到，之后不再请求', async () => {
+    const calls = mockActivation(2)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    expect(q('[data-pro-state="active"]')).not.toBeNull()
+    expect(calls.usage).toBe(1)
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3100)))
+    expect(calls.usage).toBe(2)
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(8100)))
+    expect(calls.usage).toBe(3)
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
+    expect(q('[data-pro-usage="review"]')?.textContent).toContain('3')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)))
+    expect(calls.usage).toBe(3)
+  })
+
+  it('一直给不出：约一分钟（共五次）后停，不再续排', async () => {
+    const calls = mockActivation(99)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300_000)))
+    expect(calls.usage).toBe(5)
+  })
+
+  it('用量还没取到时窗口回到前台：再取一次；取到后回前台不再请求', async () => {
+    const calls = mockActivation(5)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300_000))) // 五次都没取到，退避已停
+    expect(calls.usage).toBe(5)
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    expect(calls.usage).toBe(6)
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    expect(calls.usage).toBe(6)
+  })
+
+  it('退避重试还排着时窗口回到前台：额外取一次，后面排着的重试照常进行', async () => {
+    const calls = mockActivation(3)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    expect(calls.usage).toBe(1)
+    await act(async () => void window.dispatchEvent(new Event('focus'))) // 第一次重试（3 s）还没到
+    expect(calls.usage).toBe(2)
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3100)))
+    expect(calls.usage).toBe(3)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(8100)))
+    expect(calls.usage).toBe(4)
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
   })
 
   it('入口没开：对话框整个不渲染', async () => {

@@ -8,7 +8,7 @@
   `run_script` / `check` 是父进程回调，要用 `fixtools.trial` 的受限子进程与候选目录的账）。模型写的代码在这两处都**不在本进程执行**，只经 `trial.run_python` 的子进程；
   本包因此必须保持纯标准库（Flask 父进程 import 它）。
 
-边界（`docs/rules/backend/ai-agent-bridge.md`「内置执行器」一节）：
+边界（`docs/rules/backend/ai-builtin-agent-runner.md`「内置执行器」一节）：
 
 * 纯标准库、Python 3.10 可跑；**不 import 科学栈、不 import `ai_bridge` / `ai_agents` / `ai_tasks`**（本包跑在
   独立子进程里，只经 stdout 的事件行与父进程说话）；唯一的内部依赖是 `tlstrust`（出站 HTTPS 的信任来源）。

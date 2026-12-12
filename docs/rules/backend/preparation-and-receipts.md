@@ -38,7 +38,7 @@ order: 320
   脚本解析后自己 `parser.error` 报找不到数据，被认成「需要参数」引去填参数（#1899）；stat / getsize / listdir 落空
   直接到终局的写法认领不到，能救回却到不了指认（#1909）——用例都只覆盖了其中一种写法。2026-11-16 一份用户反馈：只定义了画图函数的
   库模块被直接打开运行，跑完笼统说「没出图」并推荐 AI 修复——用例只放会画图的脚本，没有一条把「本来就不是入口的文件」放进打开并运行；
-  修复初版又在运行意图被授权边界撤销后让库模块卡盖住安装确认卡，评审报 P1（#1940）。2026-12-03 一份用户反馈：把整张数据表内嵌进脚本（几十 MB）也是常见写法；读依赖声明的字节上限限的是整份脚本，超过就判「声明读不了」、拿掉运行动作，用户没有下一步，环境其实齐全（#2559）——上限的主语是被解析的那部分（这里是注释行），用例放一份超上限的合法脚本，走到准备会话断言仍可运行。看护：只靠人记。
+  修复初版又在运行意图被授权边界撤销后让库模块卡盖住安装确认卡，评审报 P1（#1940）。2026-12-03 一份用户反馈：把整张数据表内嵌进脚本（几十 MB）也是常见写法；读依赖声明的字节上限限的是整份脚本，超过就判「声明读不了」、拿掉运行动作，用户没有下一步，环境其实齐全（#2559）——上限的主语是被解析的那部分（这里是注释行），用例放一份超上限的合法脚本，走到准备会话断言仍可运行。2026-12-08 一份用户反馈：Pillow 把照片存进 `io.BytesIO` 再 base64 嵌进手写 SVG 也是常见写法；「存图」判据把任何 `.save(…)` 都算进去，手写 SVG 分支的「没有别的存图」被它挡掉，落到「多半数据没找到」并推荐 AI 修复（#2654）——每加一个正面信号（如 `.save(x)`）配一条目标是内存缓冲或文件对象的反例，用否定条件前先列出哪些调用会混进那个集合。看护：只靠人记。
 - **只定义了画图函数的库模块是不阻塞的提示，不是拦截（ADR 0188，TVD-Y5JF）**：`libmodule.is_library` 与产品挑入口共用
   `discover.entry_candidates_of` / `_toplevel_reaches_plot`，判不出就不说；`requirements_of` 多一条 `library_module`（`blocking: false`），
   phase / `derive` / 动作都不动，没出图的终局 `remedy` 为空。反查往项目外只读源码，以仓库标记为界、不到主目录与盘符根，只经
@@ -271,7 +271,7 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
   ②的库归属只看「输出路径运行时才定」的那几处保存（字面量路径已逐个核过）、且扩展名为该库所认：候选库唯一才给，多库都可能（如未调用的 Pillow helper + plotly 都写 PNG）就不说；plotly 的 `to_image` 返回字节不写文件，不算存图调用。`path` 是能确定的输出文件（供「打开素材」定位 / 后续「生成可编辑版本」），不在项目里或判不出为 `null`。
   只是提示：不改 `outcome` / `facts`，不改捕获。界面一句话 + 主按钮「打开素材库」（现成入口），原因说明折叠在详情；库名映射 `preparationText.RASTER_LIBRARY_NAME` 与 `rasterhint.LIBRARIES` 同源。
   **Pillow 例外（ADR 0143 修订 2026-10-23）**：上面的“硬条件 / import matplotlib 即沉默”只管文件证据路径；AST 能证明是 Pillow 画图脚本（`ImageDraw.Draw` 对象上的绘制调用，或 `Image.new` 之后 `.save` / `.show`）时，没有文件证据也给 hint（`path: null`、`in_project: false`），同时 import matplotlib 只认强证据（绘制调用）。其它库不变。
-  **手写 SVG（ADR 0143 修订 2026-11-01）**：不用画图库、源码有 `<svg` 字面量且有往 `.svg`（或判不出扩展名的路径）写文本的调用，无 matplotlib / 别的库存图 / 动态 import → `library: svg`、`path: null`，不要求文件证据。
+  **手写 SVG（ADR 0143 修订 2026-11-01）**：不用画图库、源码有 `<svg` 字面量且有往 `.svg`（或判不出扩展名的路径）写文本的调用，无 matplotlib / 别的库存图 / 动态 import → `library: svg`、`path: null`，不要求文件证据。存进能证明是内存缓冲的目标（`io.BytesIO()` 直接调用，或同作用域在前最近一次绑定成它的名字 / with-as）不算「别的库在存图」——照片 `Image.save` 进缓冲再 base64 嵌进 SVG 的脚本照样给 svg 提示（反馈包 TVD-E0EH）；这几处仍是存图证据，缓冲字节之后写成图片文件、文件证据成立时先给 Pillow 提示；形参、来历不明的变量不算内存缓冲。
   **只复制现成图片（反馈包 TVD-537W，2026-11-10）**：不画图、只把现成 PDF / PNG 复制成成品的交付脚本 → `{"kind": "copied_images", "in_project": true, "path": …}`（没有 `library`）。
   条件：无 matplotlib 家族、无任何存图 / Pillow 画图 / 写 SVG 调用、无动态 import，有 `shutil.copy*` / `copyfileobj` / `copytree` / `move` 或 `x.write_bytes(y.read_bytes())`，
   且②的素材盘点里有本次新写的图片——时间取 mtime 与复制改不回去的那个时间的较大者（POSIX `st_ctime`；Windows `st_birthtime`，3.10 / 3.11 没有它时用当时就是创建时间的 `st_ctime`；`copy2` 覆盖已有文件时看不出就不说）。
@@ -382,7 +382,9 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
   内存里，重启即无（不猜、不重跑）；步数 ≤ `RUN_INTENT_MAX_STEPS`、墙钟 ≤ `RUN_INTENT_TTL_S`。
 - 状态 `active → launched | cancelled | revoked | transferred`，后四者吸收态；`cancel` 先撤意图；手点 `run` 也用尽意图；安装失败 / 取消 / 同一影响装完仍在（`no_progress`）/
   影响扩大 / 超出合同 → 撤销，不循环。
-- 修订变化只有「本意图批准的安装终局」与「本意图正在等的目录 / 环境回答」两类是预期（`classify_transition`，纯函数）；脚本字节、解释器、授权、数据绑定、已评估依赖变了 → `revoked`。
+- 修订变化只有「本意图批准的安装终局」「本意图正在等的目录 / 环境回答」与（2026-12-10）「后端自动换用环境」三类是预期（`classify_transition`，纯函数）；脚本字节、解释器（用户选的 / 全局锁定的）、授权、数据绑定、已评估依赖变了 → `revoked`。
+- **后端自动换用环境**（ADR 0124 修订 2026-12-10）：`preparation.environment_auto_replaced(plan)`（计划时不是用户选的、此刻不被全局锁、项目记录非用户确认、解释器确实换了）为真时，会话记失效理由 `environment_auto_replaced`（`prepsession._stale_mark`；`_stale_reason` 本身的返回值不动，执行线程的就地吸收认的仍是 `environment_changed`）；意图期间锁外重新检查一次再继续（`RUN_INTENT_MAX_ENV_REPLANS=1`，再来撤销 `environment_replaced_again`），认领 `run_when_ready` 时替用户重新检查并用同一份回显摘要重认一次（`SessionService.act`；摘要对不上 / 别的动作照旧 409）。报告 `environment_auto_replaced: {count, revision, continued}` 只到本地前端，不进遥测与诊断包。看护：`tests/test_preparation_env_auto_replaced.py`。
+- **批量认领**（同一修订）：一次点击 = 对每个脚本各认领一次 `run_when_ready`（各自会话 / 意图 / 合同 / 预算、各自回显摘要，互不牵连）；服务端界限已实现：同项目活动意图至多 `RUN_INTENT_MAX_ACTIVE_PER_PROJECT`（32），超出 → 409 `preparation_run_intent_limit`（零副作用；转移不计数；`_arm_lock` 内、建意图之前判）。
 - argv 换了：`run_when_ready` + `transfer_from`，在新旧两把会话锁内原子转移**未认领执行**的意图并退役旧会话未认领动作；旧意图已执行 / 在执行 / 不 active → 409
   `preparation_run_intent_not_transferable`；未转移而并存 → 409 `preparation_run_intent_conflict`（`params.session_id` = 旧意图所在会话，前端状态丢了也能据此转移，前端自动带 `transfer_from` 重试一次）。
 - 已执行之后才缺包（EX13）仍是 `needs_dependencies` + 新一次尝试，意图不复活；运行时 `input()` 复用原 `Pending`。

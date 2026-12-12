@@ -231,7 +231,9 @@ def client(project, tmp_path):
 
 def test_full_flow_over_real_stdio(client, project, tmp_path):
     """打开 → 改 → 预检 → 导出 → 关。**没有 UI 也能走完**。"""
-    opened = client.tool("tavotto_open_figure", {"project_path": str(project)})
+    opened = client.tool(
+        "tavotto_open_figure", {"project_path": str(project), "profile_id": "lab-publication-v1"}
+    )
     sid = opened["session_id"]
     assert opened["stem"] == "FigM"
     assert opened["registry"]["parameterizable"] is True
@@ -702,7 +704,10 @@ def test_opening_a_blocking_figure_says_so_without_crashing(client, blocking_pro
     没有这条用例，那条分支在整个用例集里一次都不会被执行（第一版就是这样：变异
     把它改回切 blocking，全套照样绿）。
     """
-    opened = client.tool("tavotto_open_figure", {"project_path": str(blocking_project)})
+    opened = client.tool(
+        "tavotto_open_figure",
+        {"project_path": str(blocking_project), "profile_id": "lab-publication-v1"},
+    )
     assert opened["preflight"]["blocking"] is True
     assert opened["preflight"]["counts"]["error"] > 0
     text = client.last_text

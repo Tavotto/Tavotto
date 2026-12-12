@@ -1,5 +1,6 @@
-import { createContext, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { createContext, useEffect, useRef, useState, type FocusEvent } from 'react'
 import type { ProblemDrill } from '@/lib/problemList'
+import type { ValidationIssue } from '@/lib/validation'
 import { useUiStore, type IssueHover } from '@/store/uiStore'
 
 /*
@@ -68,16 +69,21 @@ export function useIssueHover() {
 }
 
 /**
- * 面板把「哪一支开着」与「一支里面列什么」交给节点：开合状态与逐组清单都住在 `ProblemPanel`
- * （游标、折叠、「显示其余」要跨节点算），节点只管自己这一行。
+ * 面板把「哪一行开着」交给节点：开合状态、游标、「显示其余」都住在 `ProblemPanel`（要跨节点算），
+ * 节点只管自己这一行。
  */
 export interface ProblemTreeCtx {
-  /** `dflt`：用户没碰过这一支时它开不开（拆成子图的图头默认开，其余默认收） */
+  /** `dflt`：用户没碰过这一行时它开不开 */
   isOpen: (drill: ProblemDrill, dflt: boolean) => boolean
   toggle: (drill: ProblemDrill, dflt: boolean) => void
-  /** 这一支里面的逐组清单（规则行 + 对象行），`depth` 是规则行的缩进层 */
-  body: (drill: ProblemDrill, depth: number) => ReactNode
   activeCanvasId: string
+  /** 当前游标指着的那一条（行上画选中底 + 加粗） */
+  currentId: string | null
+  /** 点一条的定位（`focusIssue` + 落游标） */
+  onLocate: (issue: ValidationIssue) => void
+  /** 用户点过「显示其余 N 项」的条目（键 = 条目键） */
+  expandedRest: ReadonlySet<string>
+  expandRest: (itemKey: string) => void
 }
 
 export const ProblemTreeContext = createContext<ProblemTreeCtx | null>(null)

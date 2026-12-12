@@ -102,7 +102,7 @@ describe('落定：图标 + 一句短字，整枚芯片是按钮', () => {
   it('短字常驻（窄于 900 才退进读屏）；图标在；点击等同 ⌘S', () => {
     expect(chip().dataset.saveShown).toBe('settled')
     const textEl = chip().querySelector('[data-save-text]')!
-    expect(textEl.textContent).toBe('已存在本机')
+    expect(textEl.textContent).toBe('已保存在此电脑')
     expect(textEl.className, '宽屏可见、窄于 900 退进读屏').toContain('max-[899px]:sr-only')
     expect(textEl.parentElement!.className).not.toContain('sr-only')
     const btn = chip().querySelector<HTMLButtonElement>('button[data-save-button]')!

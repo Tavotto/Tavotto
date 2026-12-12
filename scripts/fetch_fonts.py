@@ -38,6 +38,9 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+#: 传输失败后依次等几秒再试，合计约 1 分钟：托管 runner 偶尔短时断网 / 解析不了域名（#2777），几秒的重试撑不过去。
+RETRY_WAITS_S = (2.0, 4.0, 8.0, 16.0, 30.0)
+
 
 class HashMismatch(Exception):
     def __init__(self, path: Path, expected: str, got: str) -> None:
@@ -64,7 +67,12 @@ def verify_sha256(path: Path, expected: str) -> Path:
 
 
 def download_verified(
-    url: str, dest: Path, expected_sha256: str, *, timeout: float = 300, attempts: int = 3
+    url: str,
+    dest: Path,
+    expected_sha256: str,
+    *,
+    timeout: float = 300,
+    waits: tuple[float, ...] = RETRY_WAITS_S,
 ) -> Path:
     """下载 → 校验 → 才 rename 成 `dest`。传输层失败有界重试；**hash 不符绝不重试**。"""
     dest = Path(dest)
@@ -76,15 +84,15 @@ def download_verified(
             dest.unlink()
     part = dest.with_name(dest.name + ".part")
     last: Exception | None = None
-    for attempt in range(1, attempts + 1):
+    for wait in (*waits, None):
         try:
             with urllib.request.urlopen(url, timeout=timeout) as resp, part.open("wb") as fh:
                 shutil.copyfileobj(resp, fh)
         except (urllib.error.URLError, OSError) as exc:
             part.unlink(missing_ok=True)
             last = exc
-            if attempt < attempts:
-                time.sleep(2.0 * attempt)
+            if wait is not None:
+                time.sleep(wait)
             continue
         except BaseException:
             part.unlink(missing_ok=True)

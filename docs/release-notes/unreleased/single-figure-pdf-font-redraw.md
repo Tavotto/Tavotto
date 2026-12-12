@@ -1,0 +1,3 @@
+## Opening a figure for editing now regenerates PDF originals that use Type 3 fonts
+
+When you open a script-backed figure whose PDF original uses Type 3 fonts, Tavotto regenerates it from the script in the background and says so in the status line, with an Undo button. If this environment lacks the fonts the script needs (for example Chinese fonts), the original file is kept instead, and the badge says "Original file uses Type 3 fonts" with the reason on hover. The "Redraw with script" badge is also no longer shown while the canvas is already displaying the regenerated figure. Opening a project, switching canvases or restoring a session never regenerates anything.

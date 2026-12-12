@@ -1386,6 +1386,9 @@ NORMAL_TOOLS = (
     "tavotto_reply_review",
     "tavotto_resolve_review",
     "tavotto_layout_scene",
+    "tavotto_layout_story",
+    "tavotto_layout_arrange_plan",
+    "tavotto_layout_arrange_apply",
     "tavotto_layout_annotate_plan",
     "tavotto_layout_annotate_apply",
     "tavotto_layout_annotate_undo",
@@ -1402,6 +1405,9 @@ NORMAL_TOOLS = (
     "tavotto_run_settings_plan",
     "tavotto_run_settings_apply",
     "tavotto_run_settings_undo",
+    "tavotto_data_inspect",
+    "tavotto_data_propose",
+    "tavotto_data_commit",
 )
 
 

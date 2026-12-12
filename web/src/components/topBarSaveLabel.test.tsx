@@ -1,6 +1,6 @@
 /**
  * 顶栏保存状态的三条安静纪律（2026-10-07 审计 P0）。自动保存防抖 1 s，此前标签
- * 「有未保存修改 → 正在保存… → 已存在本机」每秒翻一轮、宽度跟着变（推邻居）、每轮都经
+ * 「有未保存修改 → 正在保存… → 已保存在此电脑」每秒翻一轮、宽度跟着变（推邻居）、每轮都经
  * aria-live 播报一次。钉：
  *   1. 进行中的那两句持续满 `SAVE_PENDING_REVEAL_MS` 才说；快的一轮里一直是落定那句；
  *   2. 宽度占位：所有会轮到的那几句同格叠放，换状态时这一格里的句子集合不变；
@@ -79,14 +79,14 @@ afterEach(() => {
 
 describe('顶栏保存状态', () => {
   it('写不进项目（文件夹只读，ADR 0211 第二期）：落定那句换成一句灰字；别的文档的只读标记不影响这份', () => {
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
     act(() => useDocumentStore.setState({ projectReadOnlyDoc: 'another' }))
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
     act(() => useDocumentStore.setState({ projectReadOnlyDoc: useDocumentStore.getState().documentId }))
     expect(visibleText()).toBe('这个文件夹只读 · 修改存在本机')
     expect(label().getAttribute('title')).toContain('这个文件夹只读 · 修改存在本机')
     act(() => useDocumentStore.setState({ projectReadOnlyDoc: null }))
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
   })
 
   it('自动保存撞上外部修改：只亮胶囊「别处有改动」、不弹对话框；点它 = ⌘S（写回绑定的文件，进冲突岔口）；绑定基线变了就熄灭', async () => {
@@ -124,19 +124,19 @@ describe('顶栏保存状态', () => {
   it('整个项目文件夹不可写：同一句；后端没开「写进项目」时界面照旧', () => {
     const set = (project: Record<string, unknown> | null) => act(() => useProjectStore.setState({ project: project as never }))
     set({ open: true, id: 'p', writable: false })
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
     set({ open: true, id: 'p', writable: false, autosave_into_project: true })
     expect(visibleText()).toBe('这个文件夹只读 · 修改存在本机')
     set({ open: true, id: 'p', writable: true, autosave_into_project: true })
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
     set(null)
   })
 
-  it('从没落过盘的新排版（Codex #821 P2）：第一次改动不等门槛，直接说进行中，不先声称「已存在本机」', () => {
+  it('从没落过盘的新排版（Codex #821 P2）：第一次改动不等门槛，直接说进行中，不先声称「已保存在此电脑」', () => {
     act(() => useDocumentStore.setState({ saveState: 'clean', lastPersisted: null }))
     go('dirty')
     expect(shown()).toBe('dirty')
-    expect(visibleText()).not.toBe('已存在本机')
+    expect(visibleText()).not.toBe('已保存在此电脑')
     go('saving')
     expect(shown()).toBe('saving')
     act(() => useDocumentStore.setState({ saveState: 'saved', lastPersisted: Date.now() }))
@@ -145,7 +145,7 @@ describe('顶栏保存状态', () => {
 
   it('快的一轮（dirty → saving → saved 在门槛内走完）：一直是落定那句，不闪', () => {
     expect(shown()).toBe('settled')
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
     go('dirty')
     tick(SAVE_PENDING_REVEAL_MS - 200)
     expect(shown()).toBe('settled')
@@ -155,7 +155,7 @@ describe('顶栏保存状态', () => {
     go('saved')
     tick(SAVE_PENDING_REVEAL_MS)
     expect(shown()).toBe('settled')
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
   })
 
   it('慢的一轮：进行中满门槛才说，落定立刻回来', () => {
@@ -170,14 +170,14 @@ describe('顶栏保存状态', () => {
     expect(visibleText()).toBe('正在保存…')
     go('saved')
     expect(shown()).toBe('settled')
-    expect(visibleText()).toBe('已存在本机')
+    expect(visibleText()).toBe('已保存在此电脑')
   })
 
   it('宽度占位：无论哪一档，这一格里叠着的都是同样那几句', () => {
     const settledCell = [...cell()].sort()
     // 本机落定话的两种写法（saved 不带时间 / 快的一轮带上次落盘时间）都在占位里
-    expect(settledCell.filter((c) => c?.startsWith('已存在本机'))).toHaveLength(2)
-    expect(settledCell).toEqual(expect.arrayContaining(['已存在本机', '有未保存修改', '正在保存…']))
+    expect(settledCell.filter((c) => c?.includes('保存在此电脑'))).toHaveLength(2)
+    expect(settledCell).toEqual(expect.arrayContaining(['已保存在此电脑', '有未保存修改', '正在保存…']))
     go('dirty')
     tick(SAVE_PENDING_REVEAL_MS)
     expect([...cell()].sort()).toEqual(settledCell)

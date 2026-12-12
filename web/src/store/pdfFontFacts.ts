@@ -20,9 +20,32 @@ type Entry = PanelFontFacts | 'pending' | 'failed'
 interface PdfFontFactsStore {
   epoch: number
   byKey: Record<string, Entry>
+  /**
+   * 试画时引擎环境缺这张图要的字（manifest 的 `glyphs_missing` 非空）、因此保留了原件的 PDF（同一个身份键）：
+   * 画布角标据此改说「保留原件」的原因，而不再给「用脚本重画」（重画只会换成带方框的图）。文件一变身份键就变。
+   */
+  held: Record<string, true>
+  hold: (fileId: string) => void
+  /**
+   * 用户动作触发的静默重画（`autoRedrawPdfOriginals`）已经有定论、不再试的 PDF（同一个身份键）：试画抛了错、引擎环境缺字。
+   * 同一份文件在同一个项目代际里不重复跑那段必败的脚本；文件一变（mtime）身份键就变，自然重新有机会。
+   * 因文档在等待期间变了而作废的**不**记在这里（那是瞬时的，下一次用户动作再试）。
+   */
+  settled: Record<string, true>
+  settle: (fileId: string) => void
   request: (fileId: string) => void
+  /**
+   * 同 `request`，但返回的 Promise 在这份事实落地（或失败）后兑现——导出前默认重画要等它，
+   * 不能让「重不重画」取决于点导出的快慢。最多等 `ENSURE_TIMEOUT_MS`，超时按「读不出」处理（不重画）。
+   */
+  ensure: (fileId: string) => Promise<void>
   clear: () => void
 }
+
+/** 导出前等字体事实的上限：读文件很快，等不到就当读不出，不卡住导出 */
+export const ENSURE_TIMEOUT_MS = 8000
+
+const inflight = new Map<string, Promise<void>>()
 
 /** 这份 PDF 此刻的身份键（清单里没有它时为 null：不问） */
 export function pdfFactsKey(fileId: string): string | null {
@@ -33,10 +56,26 @@ export function pdfFactsKey(fileId: string): string | null {
 export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
   epoch: 0,
   byKey: {},
+  held: {},
+  settled: {},
+  settle: (fileId) => {
+    const key = pdfFactsKey(fileId)
+    if (key !== null) set((s) => ({ settled: { ...s.settled, [key]: true } }))
+  },
+  hold: (fileId) => {
+    const key = pdfFactsKey(fileId)
+    if (key !== null) set((s) => ({ held: { ...s.held, [key]: true } }))
+  },
   request: (fileId) => {
+    void get().ensure(fileId)
+  },
+  ensure: (fileId) => {
     const key = pdfFactsKey(fileId)
     // MCP App 画布没有 HTTP 服务可问（`engineTransport`）：不给角标，照旧显示原件
-    if (key === null || engineTransport() || Object.hasOwn(get().byKey, key)) return
+    if (key === null || engineTransport()) return Promise.resolve()
+    const known = inflight.get(key)
+    if (known) return known
+    if (Object.hasOwn(get().byKey, key)) return Promise.resolve()
     const born = get().epoch
     const pj = currentProjectId()
     set((s) => ({ byKey: { ...s.byKey, [key]: 'pending' } }))
@@ -44,12 +83,17 @@ export const usePdfFontFacts = create<PdfFontFactsStore>((set, get) => ({
       if (get().epoch !== born || pj !== currentProjectId()) return
       set((s) => ({ byKey: { ...s.byKey, [key]: entry } }))
     }
-    fetchPanelFontFacts(fileId, pj).then(
+    const settled = fetchPanelFontFacts(fileId, pj).then(
       (facts) => land(facts.id === fileId ? facts : 'failed'),
       () => land('failed'),
-    )
+    ).finally(() => inflight.delete(key))
+    inflight.set(key, settled)
+    return settled
   },
-  clear: () => set((s) => ({ epoch: s.epoch + 1, byKey: {} })),
+  clear: () => {
+    inflight.clear()
+    set((s) => ({ epoch: s.epoch + 1, byKey: {}, held: {}, settled: {} }))
+  },
 }))
 
 /** 这份 PDF 已知的字体事实；还没问 / 在问 / 读不出时为 undefined */
@@ -57,4 +101,16 @@ export function pdfFontFactsOf(fileId: string, byKey = usePdfFontFacts.getState(
   const key = pdfFactsKey(fileId)
   const e = key === null ? undefined : byKey[key]
   return typeof e === 'object' && e.readable ? e : undefined
+}
+
+/** 这份 PDF 试画时因引擎环境缺字而保留了原件（见 `held`） */
+export function pdfRedrawHeld(fileId: string, held = usePdfFontFacts.getState().held): boolean {
+  const key = pdfFactsKey(fileId)
+  return key !== null && held[key] === true
+}
+
+/** 这份 PDF 的静默重画已有定论（失败 / 缺字），不再自动试（见 `settled`） */
+export function pdfRedrawSettled(fileId: string, settled = usePdfFontFacts.getState().settled): boolean {
+  const key = pdfFactsKey(fileId)
+  return key !== null && settled[key] === true
 }

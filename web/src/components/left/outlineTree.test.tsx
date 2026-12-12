@@ -172,9 +172,9 @@ describe('图内元素不挂在大纲里', () => {
 })
 
 describe('左轨', () => {
-  it('6 项 + 设置：画布与图层合成「大纲」，「图内」独立，没有点开是弹窗的状态入口', async () => {
+  it('7 项 + 设置（「数据」常驻，开关缺省开）：画布与图层合成「大纲」，「图内」独立，没有点开是弹窗的状态入口', async () => {
     await mount(<LeftRail />)
     const rails = [...host.querySelectorAll<HTMLElement>('[data-rail]')].map((b) => b.dataset.rail)
-    expect(rails).toEqual(['workspace', 'assets', 'outline', 'elements', 'style', 'problems', 'settings'])
+    expect(rails).toEqual(['workspace', 'assets', 'data', 'outline', 'elements', 'style', 'problems', 'settings'])
   })
 })

@@ -14,6 +14,7 @@ import {
   Redo2,
   Undo2,
   RotateCcwClock,
+  FolderOpen,
   TriangleAlert,
 } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -49,6 +50,7 @@ import {
   useDocumentStore,
 } from '@/store/documentStore'
 import { runManualSave } from '@/store/actions'
+import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
 import { feedbackAction } from '@/lib/canvasFileIntake'
@@ -209,13 +211,14 @@ function useHeldFor(on: boolean, ms: number): boolean {
  * 全都只在这里（2026-10 设计审计第二轮）：冲突 / 保存失败此前**另外**在工作面板顶上常驻一条，把画布往下推；
  * 现在它们进入时说明块自动展开一次（`URGENT_ISSUES`）、读屏 assertive 播报，胶囊一直留到事情解决。
  */
-type DocIssue = 'conflict' | 'save_error' | 'restore' | 'recovery' | 'last_doc' | 'too_new' | 'restore_meta'
+type DocIssue = 'conflict' | 'folder_missing' | 'save_error' | 'restore' | 'recovery' | 'last_doc' | 'too_new' | 'restore_meta'
 
 /** 会丢编辑、要用户裁决的两件：进入时说明块自动展开一次，读屏按 assertive 播报 */
-const URGENT_ISSUES: ReadonlySet<DocIssue> = new Set(['conflict', 'save_error'])
+const URGENT_ISSUES: ReadonlySet<DocIssue> = new Set(['conflict', 'folder_missing', 'save_error'])
 
 const ISSUE_TONE: Record<DocIssue, StatusTone> = {
   conflict: 'warn',
+  folder_missing: 'warn',
   save_error: 'danger',
   restore: 'warn',
   recovery: 'info',
@@ -226,6 +229,7 @@ const ISSUE_TONE: Record<DocIssue, StatusTone> = {
 
 const ISSUE_ICON: Record<DocIssue, typeof Info> = {
   conflict: TriangleAlert,
+  folder_missing: FolderOpen,
   save_error: CircleAlert,
   restore: TriangleAlert,
   recovery: RotateCcwClock,
@@ -291,7 +295,10 @@ function useDocIssue(): DocIssue | null {
   const restore = useDocumentStore((s) => s.restoreIssue !== null)
   const metaIssue = useDocumentStore((s) => s.restoreMetaIssue?.docId === s.documentId)
   const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
+  // 项目文件夹被改名 / 挪走：本机那份存着，但项目里写不进去——排在「保存失败」前，因为它的出口是重新选文件夹，不是重试
+  const folderMissing = useDocumentStore((s) => s.projectFolderMissingFor !== null && s.projectFolderMissingFor === currentProjectId())
   if (saveState === 'conflict') return 'conflict'
+  if (folderMissing) return 'folder_missing'
   if (saveState === 'save_error' || projectWriteFailed) return 'save_error'
   if (restore) return 'restore'
   if (notice === 'recovery') return 'recovery'
@@ -543,6 +550,8 @@ function issueLabel(issue: DocIssue, restoreKind: string | null): string {
       return msgText('restore.meta.pill')
     case 'recovery':
       return msgText('docBanner.recoveryTitle')
+    case 'folder_missing':
+      return msgText('topbar.issueFolderMissing')
     case 'last_doc':
       return msgText('topbar.issueLastDoc')
     case 'too_new':
@@ -653,6 +662,18 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
           hasDiskSummary(saveIssue?.disk) ? <ConflictDetail disk={saveIssue?.disk} /> : undefined,
         )}
         {row(<ConflictActions onAction={close} />)}
+      </>
+    )
+  }
+  if (issue === 'folder_missing') {
+    return (
+      <>
+        {head(t('docBanner.folderMissingTitle'))}
+        {row(
+          <Button variant="primary" size="sm" data-folder-missing-action onClick={done(startRelocate)}>
+            {t('docBanner.folderMissingChoose')}
+          </Button>,
+        )}
       </>
     )
   }

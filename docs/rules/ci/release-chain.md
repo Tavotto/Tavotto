@@ -75,3 +75,9 @@ order: 140
   （外部服务最终一致性、有上限；`test_no_sleep_polling_loops…` 只豁免这一个 job）。**手工兜底**：自动 job 起不来时，
   维护者仍可在 PyPI 发布成功后本人 `mcp-publisher login github --token <read:org 的 PAT>` → `publish`。
   看护：`tests/test_mcp_registry.py`。
+- **`lab/main` 定时派发 + 72 小时新鲜度（issue #287，2026-12-12）**：`lab-ci.yml` 的 main 档不再随 push
+  派发（12-02 至 12-11 的 200 个 main 提交里 198 个被更新的派发挤掉、0 个成功），改成每 6 小时一条 cron；
+  未知的 cron 在 `trust-check` 里直接红，不兜底成 nightly。`lab-freshness.yml`（cron + push main）跑
+  `scripts/check_lab_freshness.py`：main 最近 30 个提交上、按 status 的 `created_at` 算，72 小时内没有一次
+  `lab/main` == success 就红（NO_DATA 与 NO_SUCCESS 也红）。判据只数 `lab/main`，nightly / release 的绿不算。
+  看护：`tests/test_lab_freshness.py`。红了先到 `Tavotto/ci-infra` 的 Actions 看 main 档为什么没绿。

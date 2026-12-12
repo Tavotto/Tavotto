@@ -31,7 +31,8 @@ import { useProfileStore } from '@/store/profileStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 
 const engineSpecfix = vi.fn()
 // 修完 / 丢弃时会触发重渲染；挂起就好，但要记下发了什么
@@ -98,7 +99,7 @@ const smallTick = manifest([
 ])
 
 async function seed(objects: PanelObject[] = [panel()], m: unknown = smallTick) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_fix')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_fix')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = objects.map((o) => ({ ...o }))
@@ -346,7 +347,7 @@ describe('不通过：文档一个字不改，并说出原因', () => {
     engineSpecfix.mockReturnValue(new Promise<SpecFixResponse>((r) => (release = r)))
     const pending = applyIssueFix(floorIssue())
     // 另一份文档里恰好也有一个 id 为 p1 的面板
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other_project')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_other_project')
     useDocumentStore.getState().commit(literal('另一份'), (d) => {
       d.objects = [panel({ overrides: [{ gid: 'axes_0.title', prop: 'text', value: 'B' }] })]
     })
@@ -439,7 +440,7 @@ describe('不通过：文档一个字不改，并说出原因', () => {
     let reject: (e: Error) => void = () => {}
     engineSpecfix.mockReturnValue(new Promise<SpecFixResponse>((_, r) => (reject = r)))
     const pending = applyIssueFix(floorIssue())
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other_uncertain')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_other_uncertain')
     useDocumentStore.getState().commit(literal('另一份'), (d) => {
       d.objects = [panel({ overrides: [{ gid: 'axes_0.title', prop: 'text', value: 'C' }] })]
     })
@@ -613,7 +614,7 @@ describe('「全部处理」的集合', () => {
 
 describe('画布层仍在前端', () => {
   it('画布标注的字号是页面上的绝对 pt，不乘缩放，也不发后端', async () => {
-    await useDocumentStore.getState().switchDocument(emptyProject(), 'd_fix_text')
+    await useDocumentStore.getState().switchDocument(strictProject(), 'd_fix_text')
     useDocumentStore.getState().commit(literal('准备'), (d) => {
       d.page = { w: 80, h: 60 }
       d.objects = [

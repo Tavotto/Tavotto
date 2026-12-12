@@ -25,6 +25,7 @@ from tavotto.engine import (
     ai_providers,
     ai_structured,
     config,
+    hosted_ai,
 )
 from tests.test_ai_data_propose import propose, put  # noqa: F401
 from tests.test_ai_data_roles import D, isolate, project  # noqa: F401
@@ -463,3 +464,56 @@ def test_propose_has_no_understanding_key_when_off_or_unavailable(project, real_
         R.reset_for_tests()
         out = propose(client, render="lazy").get_json()
         assert out["kind"] == "candidates" and "understanding" not in out
+
+
+@pytest.fixture
+def with_hosted(monkeypatch):
+    """内置 AI 此刻可用；开任务记下次数，`box["error"]` 有值就开不成。"""
+    box = {"leases": [], "error": "not_entitled"}
+    rec = {
+        "id": hosted_ai.PROVIDER_ID,
+        "hosted": True,
+        "label": hosted_ai.label(),
+        "base_url": "https://ai.invalid/v1",
+        "api_key": "",
+    }
+    monkeypatch.setattr(hosted_ai, "virtual_record", lambda: dict(rec))
+
+    def lease(kind):
+        box["leases"].append(kind)
+        return hosted_ai.Lease(kind, error=hosted_ai.HostedError(box["error"]))
+
+    monkeypatch.setattr(hosted_ai, "lease", lease)
+    return box
+
+
+def test_hosted_is_listed_first_and_can_be_chosen(two_keys, with_sub, with_hosted, monkeypatch):
+    opts = C.options()
+    assert [o["id"] for o in opts] == [hosted_ai.PROVIDER_ID, "sub:codex", "a", "b"]
+    assert opts[0]["kind"] == "hosted" and opts[0]["label"] == hosted_ai.label()
+    assert opts[0]["model"] == "", "内部型号名不给界面"
+    st = R.apply_choice("connection", hosted_ai.PROVIDER_ID)
+    assert st["state"] == "on" and st["connection"] == st["chosen"] == hosted_ai.PROVIDER_ID
+    assert C.refresh_key(C.connection_by_id(hosted_ai.PROVIDER_ID)) is not None
+    assert with_hosted["leases"] == [], "挑选不联网"
+    # 授权没了：不在清单里，指定的那个显示为用不了，不换别家
+    monkeypatch.setattr(hosted_ai, "virtual_record", lambda: None)
+    st = R.understanding_state()
+    assert st["state"] == "unavailable" and st["connection"] is None
+    assert hosted_ai.PROVIDER_ID not in [o["id"] for o in st["options"]]
+
+
+def test_chosen_hosted_that_cannot_start_never_sends_to_another_connection(
+    tmp_path, two_keys, with_hosted
+):
+    C.write_choice("connection", hosted_ai.PROVIDER_ID)
+    fake = D.FakeTransport([])
+    go(tmp_path, post=fake)
+    M.propose_recipes(adf.profile_folder(tmp_path / "tbl"), post=fake)
+    assert with_hosted["leases"] == ["data_roles", "data_roles"], "两个出站入口都真的试过它"
+    assert fake.calls == [], "都不退到自己的 Key"
+    # 对照：auto 时照旧静默退到自己的 Key
+    R.reset_for_tests()
+    C.write_choice("auto")
+    go(tmp_path, post=fake)
+    assert fake.calls and set(hosts(fake)) == {"gw-a.invalid"}

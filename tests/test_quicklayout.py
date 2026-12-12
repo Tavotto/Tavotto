@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import license as engine_license, prohost, quicklayout
+from tavotto.engine import license as engine_license, pool, profiles, prohost, quicklayout
 
 ECHO = Path(__file__).parent / "fixtures" / "pro_echo"
 
@@ -183,6 +183,26 @@ def test_check_passes_aligned_grid():
     assert quicklayout.check([a, b], 150, 3, 2, LABELS, 9) == []
 
 
+def test_check_accepts_a_main_figure_spanning_two_rows():
+    """主图跨两行（ADR 0235 2026-12-09 修订）：上沿与第一行对齐、下沿与第二行对齐即为对齐；以前按上沿分组，
+    主图与第一行的图同组，下沿必然差一整行 → 一律 not_converged，跨行主图从来排不成。"""
+    ax = [0.2, 0.15, 0.75, 0.7]
+    gap, h = 3.0, 40.0
+    main = _placed("m", [1.5, 1.5, 72.5, 2 * h + gap], ax)
+    # 小图的轴相对位置按各自图框算到与主图同一条上 / 下线（固定 mm 装饰）
+    top_mm, bot_mm = 0.15 * main.box[3], (1 - 0.85) * main.box[3]
+    small_ax = [0.2, top_mm / h, 0.75, (h - top_mm - bot_mm) / h]
+    a = _placed("a", [76.0, 1.5, 72.5, h], small_ax)
+    b = _placed("b", [76.0, 1.5 + h + gap, 72.5, h], small_ax)
+    labels = [
+        {"ref": "m", "x": 2, "y": 2},
+        {"ref": "a", "x": 76.5, "y": 2},
+        {"ref": "b", "x": 76.5, "y": 2 + h + gap},
+    ]
+    metrics = {m_["metric"] for m_ in quicklayout.check([main, a, b], 150, gap, 1.0, labels, 9)}
+    assert not {"align_top", "align_bottom"} & metrics
+
+
 def test_check_catches_misaligned_bottom_and_ink_gap():
     a = _placed("a", A_BOX, [0.2, 0.15, 0.75, 0.7])
     b = _placed("b", [75.0, 1.5, 72.5, 50], [0.2, 0.15, 0.75, 0.68])  # 文字外沿只空 2 mm
@@ -205,6 +225,220 @@ def test_check_catches_scaled_panel_and_label_overlap():
     labels = [{"ref": "a", "x": 10, "y": 10}, LABELS[1]]
     metrics = {m["metric"] for m in quicklayout.check([a, b], 150, 3, 2, labels, 9)}
     assert {"scale", "label_overlap"} <= metrics
+
+
+# ---------------------------------------------------------------------------
+# 收敛（2026-12-11 用户实例：四张柱状图第 3 轮只差 0.1 mm，整份作废）
+# ---------------------------------------------------------------------------
+def _grid_solver(payload):
+    """两张图并排、图框与标签都摆到位；轴位置不用动（假图的装饰自己随轮次收）。"""
+    cols = payload["arrange"]["columns"] or 2
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        x, y = ((1.5 + 74.5 * i), 1.5) if cols == 2 else (1.5, 1.5 + 52 * i)
+        w = 72.5 if cols == 2 else 147.0
+        ops += [
+            {"op": "panel.place", "ref": p["ref"], "x": x, "y": y, "w": w, "h": 50},
+            {"op": "figure.size", "ref": p["ref"], "w": w, "h": 50},
+            {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": y + 0.5},
+        ]
+    cells = {p["ref"]: [0, i] if cols == 2 else [i, 0] for i, p in enumerate(payload["panels"])}
+    rows = 1 if cols == 2 else 2
+    grid = {
+        "rows": rows,
+        "cols": cols,
+        "cells": cells,
+        "col_ratios": [1 / cols] * cols,
+        "row_ratios": [1 / rows] * rows,
+    }
+    return {"ops": ops, "grid": grid}
+
+
+def _shrinking(key, over):
+    """假图：`over(第几次渲染, 图宽)` = 文字比该在的位置多伸出去多少 mm（逼近式收敛的样子）。"""
+    calls = {"n": 0, "patches": []}
+
+    def render(patches):
+        calls["n"] += 1
+        calls["patches"] = list(patches)
+        size = next((x["value"] for x in patches if x["prop"] == "size_mm"), [60, 40])
+        w, h = size
+        ink = (0.5 / w, 5.0 / h, 1 - (0.5 - over(calls["n"], w)) / w, 1 - 0.5 / h)
+        return {"manifest": _manifest(size, [0.2, 0.15, 0.7, 0.7], ink), "warnings": []}
+
+    p = quicklayout.Panel(key=key, rel_id=f"{key}.pdf", base=[], box=[0, 0, 60, 40], render=render)
+    return p, calls
+
+
+def _plan(panels, **kw):
+    args = {
+        "page": PAGE | {"margin": 0},
+        "target": "double",
+        "gap_mm": 3,
+        "profile": {},
+        "label_pt": 9,
+    }
+    return quicklayout.plan(panels, [], fix_spec=False, **({"solver": _grid_solver} | args | kw))
+
+
+@pytest.fixture
+def licensed(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(quicklayout, "target_width", lambda *_a: 150.0)
+
+
+def test_plan_keeps_going_while_it_is_still_getting_closer(licensed):
+    a, calls = _shrinking("a", lambda n, _w: 4.0 * 0.4**n)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    assert _plan([a, b])["ok"] is True
+    assert calls["n"] > 4  # 老的 3 轮上限到不了这里
+
+
+def test_plan_accepts_an_invisible_leftover_but_not_clipped_text(licensed):
+    a, _ = _shrinking("a", lambda _n, _w: 0.25)  # 间距少 0.25 mm：肉眼看不出，也没出框
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    assert _plan([a, b], columns=2)["ok"] is True
+    a, _ = _shrinking("a", lambda _n, _w: 0.8)  # 出框 0.3 mm：会被裁
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        _plan([a, b], columns=2)
+    assert exc.value.code == "not_converged" and "a" in exc.value.refs
+
+
+def test_plan_falls_back_to_fewer_columns_and_says_so(licensed):
+    wide_only = lambda _n, w: 0.0 if w > 100 else 6.0  # noqa: E731 — 两列怎么都放不下
+    a, calls = _shrinking("a", wide_only)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    out = _plan([a, b])
+    assert out["grid"]["cols"] == 1
+    assert {"code": "columns_reduced", "ref": "", "count": 1} in out["notes"]
+    # 热态停在回给前端的那份列表上
+    assert calls["patches"] == next(p for p in out["panels"] if p["key"] == "a")["patches"]
+    # 用户自己指定了列数就不替他改
+    with pytest.raises(quicklayout.QuickLayoutError):
+        _plan([_shrinking("a", wide_only)[0], b], columns=2)
+
+
+def _height_following_solver(payload):
+    """两张图并排；图高 = 14 + 0.3 × 上一轮量到的图高（装饰随绘图区高度变，一轮只逼近一步，不动点 20 mm）。"""
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        x, w = 1.5 + 74.5 * i, 72.5
+        h = 14.0 + 0.3 * p["size_mm"][1]
+        ops += [
+            {"op": "panel.place", "ref": p["ref"], "x": x, "y": 1.5, "w": w, "h": h},
+            {"op": "figure.size", "ref": p["ref"], "w": w, "h": h},
+            {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": 2.0},
+        ]
+    cells = {p["ref"]: [0, i] for i, p in enumerate(payload["panels"])}
+    grid = {"rows": 1, "cols": 2, "cells": cells, "col_ratios": [0.5, 0.5], "row_ratios": [1.0]}
+    return {"ops": ops, "grid": grid}
+
+
+def _rerun_input(key, out):
+    """把上一次的结果当输入：图幅与摆放都是上次排出来的。"""
+    got = next(p for p in out["panels"] if p["key"] == key)
+    size = next(x["value"] for x in got["patches"] if x["prop"] == "size_mm")
+    p, _ = _shrinking(key, lambda _n, _w: 0.0)
+    p.base = list(got["patches"])
+    p.box = list(got["box"])
+    p.size_mm = list(size)
+    return p
+
+
+def test_plan_is_idempotent_when_decorations_follow_the_plot_height(licensed):
+    """「合格」不等于「排稳了」：图一缩，按数据坐标放的柱顶数字又伸出去一点，求解器只逼近一步。
+    只看合格就停，再点一次图还会再缩（真机每次 1.5–3 mm）；要连续两轮盒子与图幅都不再动才停。"""
+    kw = {"columns": 2}
+    first = _plan(
+        [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"], solver=_height_following_solver, **kw
+    )
+    second = _plan([_rerun_input(k, first) for k in "ab"], solver=_height_following_solver, **kw)
+    for a, b in zip(first["panels"], second["panels"], strict=True):
+        assert all(
+            abs(x - y) <= quicklayout.BOX_STABLE_MM for x, y in zip(a["box"], b["box"], strict=True)
+        )
+    assert abs(first["page"]["h"] - second["page"]["h"]) <= quicklayout.BOX_STABLE_MM + 1e-6
+    # 图幅（figure.size_mm）也不再变
+    for a, b in zip(first["panels"], second["panels"], strict=True):
+        size = lambda o: next(x["value"] for x in o["patches"] if x["prop"] == "size_mm")  # noqa: E731
+        assert all(
+            abs(x - y) <= quicklayout.BOX_STABLE_MM for x, y in zip(size(a), size(b), strict=True)
+        )
+    assert first["panels"][0]["box"][3] == pytest.approx(20.0, abs=quicklayout.BOX_STABLE_MM * 2)
+
+
+def _stack_solver(h):
+    """列数缺省排成一列（四张宽图 → 4 行 1 列），给了列数就按列数排；图高固定 h。"""
+
+    def solve(payload):
+        cols = payload["arrange"]["columns"] or 1
+        w = (147.0 - 2 * (cols - 1)) / cols
+        ops, cells = [], {}
+        for i, p in enumerate(payload["panels"]):
+            r, c = divmod(i, cols)
+            x, y = 1.5 + (w + 2) * c, 1.5 + (h + 2) * r
+            ops += [
+                {"op": "panel.place", "ref": p["ref"], "x": x, "y": y, "w": w, "h": h},
+                {"op": "figure.size", "ref": p["ref"], "w": w, "h": h},
+                {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": y + 0.5},
+            ]
+            cells[p["ref"]] = [r, c]
+        rows = -(-len(payload["panels"]) // cols)
+        grid = {
+            "rows": rows,
+            "cols": cols,
+            "cells": cells,
+            "col_ratios": [1 / cols] * cols,
+            "row_ratios": [1 / rows] * rows,
+        }
+        return {"ops": ops, "grid": grid}
+
+    return solve
+
+
+def _four():
+    return [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "abcd"]
+
+
+def test_plan_adds_a_column_when_one_column_makes_the_page_too_tall(licensed):
+    out = _plan(_four(), solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 2
+    assert out["page"]["h"] <= quicklayout.MAX_PAGE_H_MM
+    # 用户自己指定了列数就不替他改
+    tall = _plan(_four(), solver=_stack_solver(70), columns=1)
+    assert tall["grid"]["cols"] == 1 and tall["page"]["h"] > quicklayout.MAX_PAGE_H_MM
+    # 没超限就不动（两张图一列）
+    short = _plan(_four()[:2], solver=_stack_solver(70))
+    assert short["grid"]["cols"] == 1
+
+
+def test_plan_keeps_the_tall_result_when_no_column_count_fits(licensed):
+    """每张图本身就高过上限：加多少列都不行，保留原来那份（宁可高，也不排坏），热态停在它上面。"""
+    panels = _four()
+    out = _plan(panels, solver=_stack_solver(250))
+    assert out["grid"]["cols"] == 1
+    assert out["page"]["h"] > quicklayout.MAX_PAGE_H_MM
+    assert [p.box for p in panels] == [x["box"] for x in out["panels"]]
+
+
+def test_plan_stops_early_when_stalled_and_returns_the_best_round(licensed):
+    a, calls = _shrinking("a", lambda n, _w: 3.0 if n != 3 else 0.25)  # 第 3 次渲染最好，之后变差
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    assert _plan([a, b], columns=2)["ok"] is True
+    assert calls["n"] <= 3 + quicklayout.STALL_ROUNDS + 1
+
+
+def test_plan_prefers_an_acceptable_round_over_a_lower_scoring_bad_one(licensed, monkeypatch):
+    """对齐差 0.04 mm 不合格但分数低，间距差 0.2 mm 合格但分数高：要留下合格的那一轮，哪怕它先来或后来。"""
+    off_axis = [{"metric": "align_left", "refs": ["f1", "f2"], "delta_mm": 0.04}]
+    small_gap = [{"metric": "gap", "refs": ["f1", "f2"], "delta_mm": -0.2}]
+    assert quicklayout._badness(off_axis) < quicklayout._badness(small_gap)
+    for order in ([off_axis, small_gap, off_axis], [small_gap, off_axis, off_axis]):
+        rounds = iter(order)
+        monkeypatch.setattr(quicklayout, "check", lambda *_a, _r=rounds, **_k: next(_r, off_axis))
+        a, _ = _shrinking("a", lambda _n, _w: 0.0)
+        b, _ = _shrinking("b", lambda _n, _w: 0.0)
+        assert _plan([a, b], columns=2)["ok"] is True
 
 
 def test_plan_refuses_without_license(monkeypatch):
@@ -285,3 +519,100 @@ def test_parallel_render_binds_requesting_project():
     quicklayout._each(panels, fn, lambda: tavotto_app.bound_project(marker))
     assert seen == [marker] * 3
     assert getattr(tavotto_app._BOUND_CTX, "ctx", None) is None  # 请求线程不被污染
+
+
+# ---------------------------------------------------------------------------
+# 目标宽度：规范没写栏宽也要排得了（#2717 起没选期刊时用「通用可读性」，它不规定栏宽）
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("pid", profiles.all_profile_ids())
+@pytest.mark.parametrize("target", ["single", "double"])
+def test_every_builtin_spec_gives_a_target_width(pid, target):
+    assert quicklayout.target_width(profiles.load(pid), target, PAGE) > 0
+
+
+def test_spec_without_widths_falls_back_to_the_default_spec():
+    """与界面的页面预设同一个退路（`pageColumns.ts`）：内置默认规范的单栏 / 双栏。"""
+    default = profiles.load()["widths_mm"]
+    for spec in (profiles.load(profiles.check_profile_id()), {}, {"widths_mm": None}):
+        assert quicklayout.target_width(spec, "single", PAGE) == default["single"]
+        assert quicklayout.target_width(spec, "double", PAGE) == default["double"]
+
+
+def test_journal_columns_win_over_the_default_spec():
+    cols = [
+        {"id": c, "label": {"zh": c, "en": c}, "width_mm": w}
+        for c, w in (("col1", 57.0), ("col2", 121.0), ("col3", 184.0))
+    ]
+    spec = {"widths_mm": {"single": None, "double": None}, "page_columns": cols}
+    assert quicklayout.target_width(spec, "single", PAGE) == 57.0
+    assert quicklayout.target_width(spec, "double", PAGE) == 184.0
+    # 只规定了一档：另一档就用它，不拿别家的栏宽充数
+    one = {"widths_mm": {"single": 88.0, "double": None}}
+    assert quicklayout.target_width(one, "double", PAGE) == 88.0
+
+
+# ---------------------------------------------------------------------------
+# 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
+# ---------------------------------------------------------------------------
+def _route(monkeypatch, *, start=None, attempt=None):
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(m, "_specfix_profile", lambda _id: "safe")
+    monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
+    monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
+    monkeypatch.setattr(
+        m, "_engine_worker", start or (lambda rel, **_k: (SimpleNamespace(rel=rel), "s"))
+    )
+    monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
+
+    def plan(panels, _fixed, **_k):
+        for p in panels:
+            p.render(p.base)
+        return {"ok": True, "panels": [], "labels": [], "notes": [], "spec_changes": []}
+
+    monkeypatch.setattr(quicklayout, "plan", plan)
+    body = {
+        "panels": [
+            {"key": k, "id": f"{k}.pdf", "patches": [], "box": [0, 0, 10, 10]} for k in ("a", "b")
+        ],
+        "page": PAGE,
+        "profile": {"severity": {}},
+    }
+    return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
+
+
+def test_route_retries_a_superseded_render(monkeypatch):
+    left = {"a.pdf": 2, "b.pdf": 0}
+
+    def attempt(rel):
+        if left[rel]:
+            left[rel] -= 1
+            raise pool.WorkerError("replaced", code="queue_superseded")
+        return {}
+
+    assert _route(monkeypatch, attempt=attempt).get_json()["ok"] is True
+    assert left["a.pdf"] == 0
+
+
+def test_route_names_the_figure_that_cannot_render(monkeypatch):
+    def boom(rel, **_k):
+        if rel == "b.pdf":
+            raise pool.WorkerError("No module named scipy", code="dependency_missing")
+        return {}
+
+    r = _route(monkeypatch, attempt=boom)
+    assert (r.status_code, r.get_json()["code"], r.get_json()["refs"]) == (
+        200,
+        "render_failed",
+        ["b"],
+    )
+    # 冷启动就起不来（缺包）也一样点名，不是 500
+    r = _route(monkeypatch, start=lambda rel, **_k: (boom(rel), "s"), attempt=lambda _r: {})
+    assert (r.status_code, r.get_json()["code"], r.get_json()["refs"]) == (
+        200,
+        "render_failed",
+        ["b"],
+    )

@@ -153,6 +153,8 @@
 - 官方排障：Windows 上 server 环境里可能没有 `APPDATA`，要在 `env` 里写展开后的值——Tavotto 的
   配置目录在 Windows 上正是 `%APPDATA%\Tavotto`，所以 Windows 上生成时带上 `APPDATA`。
 - 没有项目 cwd / Roots：配置生成器（`--project-root`）授权来自 `TAVOTTO_MCP_ROOTS`；桌面「接入」按钮写 `TAVOTTO_MCP_SCOPE=local`，范围是本机任意位置、只拦凭据类文件（ADR 0009 §1b，2026-11-05）。
+- Windows 商店版（MSIX，2026-12-11 静态查看 18.57950.2）：数据目录不是 `%APPDATA%\Claude`，见 ADR 0237 第 13 条。桌面「接入」按钮已处理，
+  配置生成器仍只提示上面那个位置。
 - Linux 没有官方 Claude Desktop；`.mcpb` 扩展是可选包装，本轮不做。
 - 宿主内置的 Node / 云端代码执行环境不是本机 Python，路径也不是本机文件系统——不能传给本地 Tavotto。
 
@@ -198,6 +200,8 @@
   也是 Claude Code 的项目文件——本工具不往那里写，两个宿主各用各的入口，互不覆盖。
 - Agent Host 直接读可移植格式，VS Code 会把 `.vscode/mcp.json` 的服务转发给它（用了 `${input:…}` 的除外；
   我们不用）。
+- 用户级（2026-12-11 核实，官方文档 + 1.148.0 程序文件）：Copilot 智能体读 `$COPILOT_HOME/mcp-config.json`，未设时是
+  `~/.copilot/mcp-config.json`；顶层 `mcpServers`，stdio 条目带 `tools: ["*"]`。用户目录的 `mcp.json` 归 Local harness，官方 2027-02 移除。
 - 核对：MCP: List Servers → Show Output；Chat 的 Configure Tools 勾选工具；MCP: Reset Cached Tools。
   受限模式（未信任工作区）不会启动工作区服务。
 - Skill：项目 `.github/skills/`、`.claude/skills/`、`.agents/skills/`；用户级官方 `~/.copilot/skills`，本地会话另读 `~/.claude/skills`、`~/.agents/skills`（2026-11-06 核实）。桌面「接入」写 `~/.copilot/skills/tavotto-figure/`。**待验**：与 Claude Code 同时接入时的同名技能。

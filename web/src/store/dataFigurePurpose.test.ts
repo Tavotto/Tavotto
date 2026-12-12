@@ -109,7 +109,7 @@ describe('setConfirm("purpose")', () => {
     await flush()
     st().setRole('y', 'z')
     await flush()
-    expect(bodyOf(2).answers).toEqual({ purpose: 'trend', y: 'z' }) // 一直带着
+    expect(bodyOf(2).answers).toEqual({ purpose: 'trend', y: 'z', axes: 'user' }) // 一直带着
     expect(st().purpose?.code).toBe('compare_groups') // 显示的是响应说的（这批没有趋势族，后端当没点）
     expect(st().purpose?.options).toContain(st().purpose!.code!)
   })

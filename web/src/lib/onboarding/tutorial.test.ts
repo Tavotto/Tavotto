@@ -402,7 +402,7 @@ describe('打开示例项目失败：红色提示带出口（失败出口三种�
     expect(label()).toBe('再试一次')
   })
 
-  it('示例资源缺失（unavailable）：重试必然还是一样，直接「发给我们看看」', async () => {
+  it('示例资源缺失（unavailable）：重试必然还是一样，直接「发送问题报告」', async () => {
     useDiagSendStore.setState({ capability: { enabled: true } as never })
     stubFetch({ '/api/tutorial/open': () => json({ code: 'tutorial_resources_missing', error: 'x', params: {} }, 500) })
     await openSampleProject()
@@ -412,7 +412,7 @@ describe('打开示例项目失败：红色提示带出口（失败出口三种�
     expect(opens()).toBe(1)
   })
 
-  it('重试又失败：换成「发给我们看看」，不再给第二次重试', async () => {
+  it('重试又失败：换成「发送问题报告」，不再给第二次重试', async () => {
     useDiagSendStore.setState({ capability: { enabled: true } as never })
     stubFetch({ '/api/tutorial/open': () => json({ error: 'boom' }, 500) })
     await openSampleProject()

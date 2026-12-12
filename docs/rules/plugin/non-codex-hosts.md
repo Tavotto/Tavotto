@@ -3,7 +3,7 @@
 > 2026-09-25 迁自 `codex-plugin/AGENTS.md`「非 Codex 宿主（2026-09-24，全文 `docs/implementation/multi-host-mcp/README.md`）」（#608：Codex 自动拼接的 32 KiB 上限），
 > 正文一字未改。速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里；这里是这一主题的**唯一全文**，
 > 改规则改这里，并同步那一行。
-> 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_mcp_configure.py`、`tests/test_mcp_host_profiles.py`、`tests/test_plugin_candidate.py`、`tests/test_claude_plugin.py`、`tests/test_dsh_bundle.py`
+> 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_mcp_configure.py`、`tests/test_mcp_host_profiles.py`、`tests/test_plugin_candidate.py`、`tests/test_claude_plugin.py`、`tests/test_dsh_bundle.py`、`tests/test_hosts_repair.py`
 > `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：同一份包、同一个启动器、同一份 Skill；不写任何文件；授权只来自 `--project-root`；文档证明不了的字段不加；Claude 插件的 server 名与 Codex 配置同名、超时按毫秒换算且 `timeout` / `timeoutMs` 同值（ADR 0103 / 0109）；插件目录里不许有别家自动读的 `.mcp.json` / `mcp/*.json`（ADR 0109）；DSH bundle 的包目录只由胶水插件提供（ADR 0104）
 > `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：同一份包 / 启动器 / Skill；不写任何文件；授权只来自 `--project-root`；server 名与超时与 Codex 配置同值；不放别家自动读的 MCP 配置
 
@@ -21,15 +21,32 @@ order: 80
   字段依据与查证日期在 `docs/implementation/multi-host-mcp/hosts.md`，文档证明不了的字段不加。
 - **会写文件的是另一条命令：`tavotto hosts`**（2026-10-27，「接入 AI 编辑器」，`engine/hostconnect.py`）。`configure.py`
   仍然只打印；桌面设置里的「接入」按钮 spawn 的是 `tavotto hosts connect <宿主> --json`。它写**用户级**配置
-  （Cursor `~/.cursor/mcp.json`、VS Code 用户目录的 `mcp.json`（`servers`）、TRAE / TRAE CN 用户目录的 `mcp.json`、
+  （Cursor `~/.cursor/mcp.json`、VS Code `~/.copilot/mcp-config.json` 与用户目录的 `mcp.json`（`servers`）、TRAE / TRAE CN 用户目录的 `mcp.json`、
   ZCode `~/.zcode` 下 `cli/` 与 `workspace/default/.zcode/` 两处的 `mcp.servers`、WorkBuddy `~/.workbuddy/mcp.json`、
   Claude 桌面版 `claude_desktop_config.json`；Claude Code 用它自己的 `claude mcp add --scope user`；Codex 委托
   `codexinstall`），条目是这一份 Tavotto 的 `tavotto-cli mcp`（`mcp_launch()`）。**点一下就接、不选文件夹**（2026-11-04，ADR 0009
-  §1b）：会自己报项目的宿主（`HOSTS_WITH_OWN_WORKSPACE` = Claude Code / VS Code / WorkBuddy）`env` 为空；其余只写
+  §1b）：会自己报项目的宿主（`HOSTS_WITH_OWN_WORKSPACE` = Claude Code / VS Code 的旧 `mcp.json` / WorkBuddy）`env` 为空；其余只写
   `TAVOTTO_MCP_SCOPE=local`（服务端兜底 = 本机任意位置，只拦凭据类文件）；命令行 `--project-root` 仍写
   `TAVOTTO_MCP_ROOTS`（根 / HOME / HOME 的上级拒绝）。旧按钮写的文件夹在 `hosts list` 时一次性迁移。三条纪律：写之前
   备份、只动 tavotto 一条、读不懂（JSONC 等）就不写并报 `config_unreadable`；断开只删 tavotto；WorkBuddy 额外在
   `mcp-approvals.json` 只信任 tavotto 这一条（用户点「接入」即同意，方案决策）。看护 `tests/test_hosts_connect.py`。
+- **启动自愈（ADR 0237，`hostconnect.repair`）**：条目里的命令是 Tavotto 的（`tavotto-cli mcp` / `-m tavotto mcp`）而**那个程序文件
+  已经不在了**，`hosts sync` 就地换成这一份的命令；`list` 每行的 `state` 多一档 `needs_repair`（此时 `connected=false`），点「接入」走同一条修法。
+  四条底线：① 命令还在就不碰，哪怕不是这一份（两份 Tavotto 并存时不互抢）；② 只换 `command` / `args`，`env`（授权范围）、`enabled`、
+  超时等原样留着；③ 认不出的命令、读不懂的文件、用户在编辑器里删掉的条目都不碰、不加回；④ WorkBuddy 的信任只在**原来信任过**时带给新命令，
+  且先办信任再改条目（反过来失败就没有下一次）。Claude Code 只读 `.claude.json` 判断、写走 `claude mcp remove` + `add`。自愈不起服务、不弹提示。
+  macOS 从磁盘映像（`/Volumes/` 下且只读）或 App Translocation 运行时不写任何编辑器（`app_not_in_applications`）。配置备份每个文件封顶
+  `MAX_BACKUPS` 份，最早一份永远保留。看护 `tests/test_hosts_repair.py`。
+- **卸载清理（ADR 0237，`hosts disconnect-all`）**：Windows 卸载器删文件之前调，只撤命令就是**这一份**的（或早已指向不存在的）条目；
+  Codex 插件只在安装清单登记的就是这一份时移除，所以排在 `--remove-manifest` 之前。应用内更新（`/UPDATE`）与安装器「先卸旧版再装新版」
+  （`/KEEPHOSTS`，这条**不带** `/UPDATE`）都不断开。看护 `tests/test_hosts_repair.py` 末节、`tests/test_nsis_template.py`。
+- **编辑器换了读配置的位置（ADR 0237 第 13–18 条）**：Windows 商店版 Claude 只写有 `ant-did` 的数据目录，**绝不往搬空的包目录里新建文件**；
+  VS Code 写 `~/.copilot/mcp-config.json`（`mcpServers`，`tools` 必带，给本机兜底），旧 `mcp.json` 标 `legacy` 照写。
+  以后再加位置：给 `targets()` 加一项并把旧的标 `legacy`，已接入的用户由 `fill_new_locations` 补一次。WorkBuddy / ZCode 装着且开着插件时
+  不写条目、不复制技能。看护 `tests/test_hosts_locations.py`。
+- **接入的顺序与设置页（ADR 0237 第 19–22 条）**：`connect` 先 `health`、过了才写；列表不许起 `claude` 命令（读 `_claude_code_entry` 与
+  `_plugin_provides`）。`via_plugin` 的行界面不给「断开」；失败只露一句话，`detail` 只进「详情」。看护 `tests/test_hosts_connect.py`、
+  `HostsPanel.test.tsx`、`hostConnect.test.ts`。
 - **技能随接入一起复制（2026-11-06，`engine/hostskills.py`，纯标准库）**：`hosts connect` 在 MCP 写成之后把桌面版自带的
   `tavotto-figure`（冻结 = `_MEIPASS/skills/tavotto-figure`，`packaging/tavotto.spec` 整棵收进、缺了拒绝打包；源码树 =
   `codex-plugin/skills/tavotto-figure`；pip 安装没有 → `skill_source_missing`）复制进宿主**用户级**技能目录，作为 `steps`

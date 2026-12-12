@@ -127,7 +127,7 @@ describe('纵轴多选', () => {
     expect(on()).toEqual(['b_mM'])
     await esc()
     await flush()
-    expect(propose.mock.calls[0]![0].answers).toEqual({ y: 'b_mM' })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ y: 'b_mM', axes: 'user' })
   })
 
   it('最多 8 列：第 9 个点不上', async () => {
@@ -184,7 +184,7 @@ describe('改多选时横轴原样保留（Codex P2）', () => {
     await click('b_mM')
     await esc()
     await flush()
-    expect(propose.mock.calls[0]![0].answers).toEqual({ y: 'a_mM' })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ y: 'a_mM', axes: 'user' })
   })
 
   it('点了文字横轴 + 多列：加列、减列（仍是多列）时文字横轴保留', async () => {
@@ -224,7 +224,7 @@ describe('与别的控件的组合', () => {
     await mount(<DataPanel />)
     await act(async () => useDataFigureStore.getState().setRole('x', 'none'))
     await flush()
-    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'none', y: ['a_mM', 'b_mM'] })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'none', y: ['a_mM', 'b_mM'], axes: 'user' })
   })
 })
 

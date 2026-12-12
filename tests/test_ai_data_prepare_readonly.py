@@ -94,7 +94,11 @@ def test_available_follows_the_real_connection_resolution(caps_api, monkeypatch)
     # `api` 夹具把 `pick_connection` 换成了「没有」：这里换回真实的判据（`resolve_connection(refresh=False)`），只替掉它下面的挑法
     monkeypatch.setattr(ps, "pick_connection", lambda: ps.resolve_connection(refresh=False))
     monkeypatch.setattr(ps.choice_mod, "resolve", lambda auto: box["conn"])
-    assert caps(client)["data_prepare_available"] is False  # 只有订阅连接
+    assert (
+        caps(client)["data_prepare_available"] is True
+    )  # 用户指定的订阅连接（Codex）算（ADR 0215 修订 2026-12-07 第二节）
+    box["conn"] = {"kind": "cli", "agent": "no-such-agent", "model": "m", "conn_id": "x"}
+    assert caps(client)["data_prepare_available"] is False  # 适配器不支持整理的命令：不可用
     box["conn"] = {"wire": "chat", "api_key": "k", "model": "m", "auth": "key"}
     assert caps(client)["data_prepare_available"] is True
     box["conn"] = None

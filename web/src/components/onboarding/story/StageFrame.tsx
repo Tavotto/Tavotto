@@ -25,7 +25,7 @@ import {
   type StageTarget,
   type StageTemplate,
 } from '@/onboardingStage/protocol'
-import { BASE_W, cameraFor, isDialogCamera, moveDuration, quantizeBox, windowHeight, type Cam, type StageCamera } from './stageCamera'
+import { BASE_W, cameraFor, isDialogCamera, moveDuration, quantizeBox, SWAP_MAX_MS, windowHeight, type Cam, type StageCamera } from './stageCamera'
 
 /** 画框：舞台上、左两边一致的暖色留白，工作台的左上圆角落在画框里 */
 const FRAME = 22
@@ -79,6 +79,8 @@ export function StageFrame({
   hidden = false,
   onProgress,
   onCopies,
+  onTarget,
+  targetLabel,
 }: {
   moment: Moment
   preview: string | null
@@ -106,6 +108,13 @@ export function StageFrame({
   onProgress?: (p: StageProgress) => void
   /** 舞台此刻开着的全部示例副本（短 id）：外层离开引导 / 页面卸载时关掉它们 */
   onCopies?: (copies: string[]) => void
+  /**
+   * 指示圈圈着的那个真控件被点了：给了就在圈的位置盖一块透明按钮，点它 = 外层左边的主按钮（指针照全站规矩是箭头，不用手形）。
+   * 圈出来的东西看着就该能点（12-07 beta 上手反馈：导出站圈着「开始导出」却点不动）；舞台本身照旧只看不点
+   */
+  onTarget?: () => void
+  /** 那块按钮的可达名（= 左边主按钮的文字） */
+  targetLabel?: string
 }) {
   const progressRef = useRef(onProgress)
   progressRef.current = onProgress
@@ -117,6 +126,8 @@ export function StageFrame({
   const [ready, setReady] = useState(false)
   // 导出对话框的真位置（舞台报上来的，虚拟坐标）：导出与收尾的镜头按它取景
   const [dialogRect, setDialogRect] = useState<Box | null>(null)
+  // 指示圈此刻的位置（舞台报上来的，虚拟坐标；圈落定之后才有）
+  const [targetRect, setTargetRect] = useState<Box | null>(null)
   // 外观跟着外面这一扇窗（深 / 浅 / 跟随系统）；只在挂载时取一次
   // 订阅语言变化（引导途中换语言时重新渲染、把新语言带进下一条命令）
   useTranslation()
@@ -151,11 +162,19 @@ export function StageFrame({
     const onMessage = (ev: MessageEvent) => {
       const d = messageFrom(ev, frame.current?.contentWindow)
       if (!d) return
+      if (diag.current.firstAt == null) diag.current.firstAt = Date.now()
       if (d.type === STAGE_READY) setReady(true)
-      else if (d.type === STAGE_SETTLED) settled.current = d.moment
+      else if (d.type === STAGE_SETTLED) {
+        // 舞台收回落定（刚换了图源，钉住那一帧还没摆好）：此前报的不算数，等它重新报
+        if (d.settled === false) {
+          if (settled.current === d.moment) settled.current = null
+        } else settled.current = d.moment
+      }
       else if (d.type === STAGE_RECTS) {
         const q = quantizeBox(d.rects.dialog)
         setDialogRect((prev) => (q && prev && prev.x === q.x && prev.y === q.y && prev.w === q.w && prev.h === q.h ? prev : q))
+        const t = d.rects.target ?? null
+        setTargetRect((prev) => (t && prev && prev.x === t.x && prev.y === t.y && prev.w === t.w && prev.h === t.h ? prev : t))
       } else if (d.type === STAGE_PROGRESS) progressRef.current?.(d)
       else if (d.type === STAGE_COPIES) copiesRef.current?.(d.copies)
     }
@@ -181,6 +200,14 @@ export function StageFrame({
   const timers = useRef<number[]>([])
   // 舞台最近一次报「这一刻已放好」的那一刻（换视口时等它再淡入）
   const settled = useRef<Moment | null>(null)
+  // 诊断（只写进 DOM 属性、不影响行为、不发遥测）：这次露出是舞台报了落定还是兜底到点；换组起点到露出多少毫秒；换组起点之后舞台第一次报到的时间（相对换组起点，不会是负数）
+  const diag = useRef<{ start: number | null; by: 'settled' | 'cap' | null; revealMs: number | null; firstAt: number | null }>({ start: null, by: null, revealMs: null, firstAt: null })
+  const markReveal = (by: 'settled' | 'cap') => {
+    const d = diag.current
+    if (d.start == null || d.by != null) return
+    d.by = by
+    d.revealMs = Date.now() - d.start
+  }
   const resized = prev.current != null && size != null && (prev.current.w !== size.w || prev.current.h !== size.h)
   const groupChanged = cam != null && shownVw.current != null && cam.vw !== shownVw.current && !resized && ready && swap === 'none'
   useLayoutEffect(() => {
@@ -189,16 +216,22 @@ export function StageFrame({
       if (swap === 'none') shownVw.current = cam.vw
       return
     }
-    // 上一次换组留下的计时（尤其是 1.6 s 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」
+    // 上一次换组留下的计时（尤其是 `SWAP_MAX_MS` 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」
     // 里提前把舞台露出来（露出时还是「适应」那一档，随后取景落定再缩一下——普通动态下也看得见）
     timers.current.forEach((id) => window.clearTimeout(id))
     timers.current = []
-    // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 1.6 s 上限）当场露出。
+    diag.current = { start: Date.now(), by: null, revealMs: null, firstAt: null }
+    // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 `SWAP_MAX_MS` 上限）当场露出。
     // 以前这里直接跳过遮挡，换站重排的每一帧都看得见（Lab 打包版 Windows：系统关了动画，精修站进站 177% → 142% 全程可见）
     if (prefersReducedMotion()) {
       shownVw.current = cam.vw
       setSwap('hold')
-      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 1600))
+      timers.current.push(
+        window.setTimeout(() => {
+          markReveal('cap')
+          setSwap((v) => (v === 'hold' ? 'none' : v))
+        }, SWAP_MAX_MS),
+      )
       return
     }
     setSwap('out')
@@ -207,8 +240,11 @@ export function StageFrame({
         shownVw.current = cam.vw
         setSwap('hold')
       }, 130),
-      // 新的一刻放好（舞台报「落定」）才淡入；最多等 1.6 s
-      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + 1600),
+      // 新的一刻放好（舞台报「落定」）才淡入；最多等 `SWAP_MAX_MS`
+      window.setTimeout(() => {
+        markReveal('cap')
+        setSwap((v) => (v === 'hold' ? 'none' : v))
+      }, 130 + SWAP_MAX_MS),
     )
   }, [groupChanged, cam?.vw]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
@@ -219,7 +255,10 @@ export function StageFrame({
     if (settled.current !== moment) settled.current = null
     const started = Date.now()
     const id = window.setInterval(() => {
-      if (settled.current === moment && Date.now() - started >= 200) setSwap('none')
+      if (settled.current === moment && Date.now() - started >= 200) {
+        markReveal('settled')
+        setSwap('none')
+      }
     }, 40)
     return () => window.clearInterval(id)
   }, [swap, moment])
@@ -272,6 +311,9 @@ export function StageFrame({
           data-story-window=""
           data-story-camera={camera}
           data-ready={ready ? '1' : '0'}
+          data-reveal-by={diag.current.by ?? undefined}
+          data-reveal-ms={diag.current.revealMs ?? undefined}
+          data-stage-first-ms={diag.current.firstAt != null && diag.current.start != null ? diag.current.firstAt - diag.current.start : undefined}
           className="absolute top-0 left-0 origin-top-left"
           // 平移与缩放同一条曲线、同时起止；视口宽高的变化不做过渡（只在换组时变一次，和换场同一拍，不出现边滑边重排）
           style={{ width: vw, height: vh, transform: `translate(${-view!.x * view!.s}px, ${-view!.y * view!.s}px) scale(${view!.s})`, transitionDuration: durations, ...(fade === 0 ? { opacity: 0 } : {}) }}
@@ -286,6 +328,18 @@ export function StageFrame({
             inert={!interactive}
             className={cn('block size-full border-0', !interactive && 'pointer-events-none')}
           />
+          {/* 圈着的那个真控件上盖一块透明按钮：和 iframe 同一层变换，镜头移动时跟着圈走。舞台换场（淡出 / 压住）、按下那一拍、这一站能直接操作时不出现 */}
+          {onTarget && target && targetRect && !interactive && !pressing && !hidden && swap === 'none' && !hold && (
+            <button
+              type="button"
+              data-story-target-hit=""
+              aria-label={targetLabel}
+              title={targetLabel}
+              onClick={onTarget}
+              className="absolute rounded-lg bg-transparent outline-none focus-visible:focus-ring"
+              style={{ left: targetRect.x, top: targetRect.y, width: targetRect.w, height: targetRect.h }}
+            />
+          )}
         </div>
       )}
     </div>

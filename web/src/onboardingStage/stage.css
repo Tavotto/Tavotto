@@ -191,3 +191,14 @@ nav:has([data-rail]) [data-rail],
 :root[data-stage-interactive='0'] [data-tooltip] {
   display: none !important;
 }
+
+/*
+ * 舞台画面向下出血（ADR 0229 §1）：画框底边就是画面底边，真窗口里工作面板下方那 8px 桌面留白和下圆角会在画框底边上
+ * 露成一条灰边、左下角一个不完整的圆角（12-07 beta 上手反馈「边框看着很奇怪」）。舞台里工作面板直接铺到窗口底，
+ * 由画框裁切；真工作台不受影响（这份样式只在 `/?stage=1` 里加载）
+ */
+[data-work-panel] {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}

@@ -220,13 +220,15 @@ describe('CandidateStage：一张主图 + 一排切换', () => {
     expect(q('[data-candidate-stage] b')).toBeNull()
   })
 
-  it('主图的盒子是图本身：object-contain、受最大高度约束，不拉伸不裁切', async () => {
+  it('主图：object-contain、高度 = 可用高度、宽度按宽高比（不看自然尺寸），不拉伸不裁切', async () => {
     const items = list()
     await mount(<Harness items={items} thumbs={allReady(items)} />)
     const img = q<HTMLImageElement>('[data-candidate-image] img')!
     act(() => void img.dispatchEvent(new Event('load')))
     expect(img.className).toContain('object-contain')
-    expect(img.style.maxHeight).toContain('100cqh')
+    expect(img.style.height).toContain('100cqh')
+    // 宽度按图自己的宽高比算，不看自然尺寸（WebKit 按 PNG 的 pHYs 换算自然尺寸，高 dpi 的图会被当成一小块）
+    expect(img.style.width).toBe('auto')
     expect(img.className).not.toContain('object-cover')
   })
 })

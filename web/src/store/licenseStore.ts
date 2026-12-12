@@ -52,6 +52,8 @@ interface LicenseState {
   load: () => Promise<void>
   activate: (code: string) => Promise<boolean>
   refresh: () => Promise<boolean>
+  /** 静默刷新一次（失败不报错、不改失败提示）：打开 Pro 页时授权已过期就调一次 */
+  refreshQuietly: () => Promise<void>
   release: () => Promise<boolean>
   /** 在系统浏览器打开官网价格页（购买 / 续费共用） */
   buy: () => Promise<boolean>
@@ -65,8 +67,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     if (get().busy) return false
     set({ busy: true, failure: null })
     try {
+      const before = licenseHas(get().status, 'hosted-ai')
       const next = await fn()
       set(next ? { status: next, busy: false } : { busy: false })
+      // 「Tavotto Agent」那一行 / 连接随授权出现或消失：授权变了就重读连接视图（动态引入，免得与 aiStore 连成环）
+      if (next && licenseHas(next, 'hosted-ai') !== before) {
+        void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
+      }
       return true
     } catch (e) {
       set({ busy: false, failure: failureOf(e) })
@@ -115,6 +122,20 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     },
     activate: (code) => run(() => activateLicense(code.trim())),
     refresh: () => run(() => refreshLicense()),
+    refreshQuietly: async () => {
+      // 打开 Pro 页时、授权已过期：补一次刷新（后台过期 30 天后不再每天刷新，续费后靠这一次生效）。失败不打扰
+      try {
+        const before = licenseHas(get().status, 'hosted-ai')
+        const next = await refreshLicense()
+        set({ status: next })
+        // 续费后静默拿回「Tavotto Agent」：与 `run()` 同一条通知，重读连接视图
+        if (licenseHas(next, 'hosted-ai') !== before) {
+          void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
+        }
+      } catch {
+        /* 断网 / 服务端失败：保持原状，用户仍可手动刷新 */
+      }
+    },
     release: () => run(() => releaseLicense()),
     buy: async () => {
       // 档位在官网价格页选，应用里不指定某一档（购买 / 续费都一样）；点了才出网，由系统浏览器打开

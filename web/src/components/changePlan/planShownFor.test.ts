@@ -15,6 +15,8 @@ describe('助手里列哪些方案卡', () => {
     expect(planShownFor(e({ request: { batch: 'b' } }), undefined, at)).toBe(true)
     expect(planShownFor(e(), undefined, at)).toBe(false)
     expect(planShownFor(e({ request: { batch: 'b' }, canvasId: 'c2' }), undefined, at)).toBe(false)
-    expect(planShownFor(e({ request: { batch: 'b' }, loadSeq: 2 }), undefined, at)).toBe(false)
+    // 载入代不同（同一份文档从磁盘重新载入）不影响列不列：回合是这份文档里已经发生的事
+    expect(planShownFor(e({ request: { batch: 'b' }, loadSeq: 2 }), undefined, at)).toBe(true)
+    expect(planShownFor(e({ request: { batch: 'b' }, documentId: 'd2' }), undefined, at)).toBe(false)
   })
 })

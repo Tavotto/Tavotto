@@ -1987,6 +1987,50 @@ def gap_rows(n=16, bad=("?", "?")):
     return rows
 
 
+def test_lazy_wide_table_with_a_dipping_column_keeps_time_as_x_and_draws_every_column(
+    project, fake_render
+):
+    """宽表：drugA 回落一次、1.00 出现两次（测量值的巧合重复）。从前整列被判 `block`，横轴落到 drugA、纵轴只剩 drugB；
+    现在横轴是 time_h、三列都画，首选是折线加点。"""
+    m, client, figs, _ = project
+    dip = [1.00, 1.20, 1.50, 1.80, 2.00, 1.00, 1.10, 1.30, 1.50, 1.70, 1.90, 2.10, 2.30]
+    rows = [["time_h", "ctrl", "drugA", "drugB"]] + [
+        [t, round(1 + 0.1 * t, 2), dip[t], round(1 + 0.2 * t, 2)] for t in range(13)
+    ]
+    put(figs, "data/growth_like.csv", rows)
+    body = propose(client, table="growth_like.csv", render="lazy").get_json()
+    assert body["kind"] == "candidates", body
+    assert body["roles"]["x"] == "time_h"
+    assert body["roles"]["y"] == ["ctrl", "drugA", "drugB"]
+    assert body["items"][0]["title_code"] == "line_points"
+
+
+def test_lazy_wide_table_with_more_than_three_series_draws_the_first_three_and_can_be_extended(
+    project, fake_render
+):
+    """F4：宽表有 5 条系列：默认横轴 `time_h`、画前 3 条（`defaults` 里记着 `pick_value` 的默认答案），其余列仍在 `options.y` 里；
+    用户把 `y` 点成 5 列后照画（上限 `MULTI_Y_MAX`）。依据码 `x_basis` 随 `roles` 一起给。"""
+    m, client, figs, _ = project
+    rows = [["time_h", *(f"s{i}" for i in range(1, 6))]] + [
+        [t, *(round(1 + 0.1 * i * t + 0.01 * (i % 3), 3) for i in range(1, 6))] for t in range(13)
+    ]
+    put(figs, "data/five.csv", rows)
+    body = propose(client, table="five.csv", render="lazy").get_json()
+    assert body["kind"] == "candidates", body
+    assert body["roles"]["x"] == "time_h" and body["roles"]["y"] == ["s1", "s2", "s3"]
+    assert body["roles"]["x_basis"] == "grid_named"
+    assert body["roles"]["options"]["y"] == ["time_h", "s1", "s2", "s3", "s4", "s5"]
+    assert {"question_code": "pick_value", "answer": {"y": "unsure"}} in body["defaults"]
+    again = propose(
+        client,
+        table="five.csv",
+        render="lazy",
+        answers={"y": ["s1", "s2", "s3", "s4", "s5"]},
+    ).get_json()
+    assert again["roles"]["y"] == ["s1", "s2", "s3", "s4", "s5"]
+    assert again["roles"]["x"] == "time_h"
+
+
 def test_a_mixed_x_column_is_offered_as_the_axis_and_its_text_rows_are_skipped_by_default(
     project, fake_render
 ):

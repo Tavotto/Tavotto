@@ -14,6 +14,15 @@ order: 200
 必守要点: schema3/4仅在持久化边界；外部派生唯一写入口 `applyDerivedUpdate()`；手势中不许写；文档 ready 只看恢复门（ADR 0120）
 -->
 
+- **前向兼容（ADR 0238，2026-12-11）**：旧版打开新版文件不丢不认识的键——`canvasToDoc` / `docToCanvas` / `buildProject()` / `duplicateCanvas` / `normalizeLayout` 的 schema 2 分支都带着未知键
+  （`types/document.ts` 的 `unknown*Keys`；「认识的键」表用 `satisfies Record<keyof …, true>`，加字段忘列表就编译红；未知键先铺、已知字段后写；`__proto__` / `constructor` / `prototype` 丢掉）。
+  顶层 / `project` 的未知键与 `requires` 住在 `projectMeta.extras` / `infoExtras`（`projectMetaOf(pd)` 是三处装载共用的唯一入口；`persistedIdentity` 读 `projectMeta` 整片，不必另加）。
+  **逐层**：顶层、`project`、每张画布（激活 / 非激活）、活文档——本次补上；`objects[*]`（含面板、`overrides[*]`）、`page`、`guides`、`layoutGroups`、`profile` / `style` 等——本来就按引用整块保留（测试覆盖 objects / panel / overrides / page / guides / layoutGroups）；
+  `chart` / `chartSource` 是**封闭层**（后端逐键校验），加字段必须升 schema 或进 `requires`。
+  `requires: string[]`：缺省 = 满足；含 `KNOWN_REQUIRES`（现为空集，与后端 `documents.KNOWN_REQUIRES` 同源）之外的项或形状不对（含 `null`）= 满足不了，**与 schema 过新同一出口**——`futureSchemaOf`（`migrateToProject` 回 null、恢复探测 `too_new`）、后端 `validate_document` 抛 `schema_too_new`，不打开、零写盘。
+  写入路径逐条核过：自动保存 / 另存为 / 版本节点 / 项目包的载荷由 `validate_document` 拒；盘上现有文件含满足不了的 `requires` 时自动保存槽位、另存为、自动保存进项目三处不覆盖（409 `document_requires_newer` / `refused`）；版本恢复经 `migrateToProject` 回 null 不写；Agent / MCP 经 `layoutannotate.open_layout` 拒绝。
+  看护 `store/forwardCompat.test.ts`、`tests/test_document_requires.py`。
+
 - 图表来源回执按实际发送正文里的画布和面板位置、项目、文档 id 与载入代次合入。另存副本等待期间的用户编辑随副本保留，并在副本绑定上标为待保存；分叉没写成时，挂起期间改过的原排版绑定补标为待保存（原排版已重新载入 / 换走则跳过，那些编辑随旧文档一起放弃）。
 
 - 前端把 pj 存 **sessionStorage**（`lib/session.ts`，按标签页隔离，「不同
@@ -116,6 +125,12 @@ order: 200
   用户设定的缩放比」三组（前两组由真实 `startResizeDrag` / `startCropDrag` 驱动，
   含西 / 北边柄单轴与两轴图幅变化、裁剪整图锚点），以及 `lib/panelNativeSize.test.ts`
   （补丁路径认维度）。
+- **异步回来要写文档的回调（定时并入、迟到的渲染回包、补色补写），先判有没有进行中的手势事务与只读窗口；有就排队等它结束，提交真落地才推进基线或「已处理」标记（错题本 L-182 升级，2026-12-09）。**
+  `commit` 在手势事务里会并进那条事务，取消手势连带回滚；只读窗口里 `writesBlocked()` 让它静默返回，调用方照样往下走就以为写成了；
+  事务外的 `commit` 还会压一条新历史、清掉 `future`，用户刚撤销的那步再也重做不回来——要进历史的补写在还有可重做的步骤（`future` 非空）时也排队，等条件变了（渲染落账、手势结束、文档变化）再重试。
+  为什么：Agent 标注定时并入在用户拖动时提交、并进手势事务，只读窗口里静默没写却推进了并入基线（#2217）；误差线原位换图同样在缩放中途写（#2275），两个 PR 共三条 P1；
+  2026-12-08 配色弹层的迟到渲染自动补色无条件 `commit`，清掉了 redo；只读窗口里先把图记成「已补过」再被写闸挡掉，恢复编辑后再也不补，两条 P1（#2648）。
+  看护：`web/src/lib/agentMerge.test.tsx`（手势进行中不并、只读窗口不推基线）；只守 Agent 标注这一处，新加的异步写入方仍靠评审照这条核。
 - **override 的目标身份（2026-09-25，ADR 0083）**：`PanelOverride.identity`（可选，不升
   schema）由 `documentStore.commit / txnUpdate` 在 recipe 之后跑一遍登记的抄写
   （`registerOverrideStamper`，`useEngineSync` 登记，抄写本身是纯函数
@@ -349,6 +364,7 @@ order: 200
   挂上时才发请求。「保存」时刻由保存侧发 `lib/layoutSaved.emitLayoutSaved()`、时间线订阅——
   新增一条写排版文件的路，在它的成功分支 emit 一次，不 import 时间线。**空白排版的「打开」「离开」不打点**（ADR 0211 第一期 4，2026-11-25）：其余关键时刻（恢复前、保存、导出……）空画布照打（Codex #679），只有 `open` / `close` 在拍的那份没有对象时不发（`BLANK_SKIPPED_MOMENTS`）——以前挪走的项目每加载 / 离开一次在 `tavottofile/versions/` 里多一个只有空节点的 `.vx`；后端对这两个时刻同样不写（`_MOMENTS_SKIPPED_WHEN_BLANK`，纵深，同源对）。恢复只有 `VersionDialog.restoreNode()` 一处：先 await「恢复前」节点，存不下来
   就不恢复，再一次 `restoreLayoutVersion` commit（⌘Z 一步退回；布局组跟着对象恢复）。
+  **删除画布同理先存后删**（2026-12-11）：`canvasSession.deleteCanvasWithSession()` 是删画布的唯一入口（OutlineTree 右键 / 菜单；Agent / MCP / 快捷键没有删画布的路），确认之后先收手势、`takeProjectCheckpoint` 存整份项目为关键时刻 `before_delete_canvas`（节点记被删那张的画布身份），落定才 `deleteCanvas`；等待期间内容又变了就重存（≤3 轮）、换了项目 / 排版就不删、同一 id 在途不重复发起；存不下来不静默删也不让人删不掉——再问一次「没能先保存…仍要删除吗」，点头才删。删完 `revealAll` 让时间线切到「全部画布」。看护 `store/canvasSession.delete.test.ts`。
   恢复别的图（2026-10-31）：同一张画布上，这一版的图与画布上此刻的图不是同一组（换了 / 多了 / 少了，含单图编辑 ↔ 排版；比 fileId 集合，与后端 `_version_figures` 同一把尺子）→ 先确认、说清会变成几张图；恢复后图变了 → 时间线范围切到「全部图」（`timelineStore.revealAll`）；
   单图编辑时来自另一张画布的图，确认框按「图」说、不说「画布」。
   两个恢复入口（预览页脚、时间线行上弹出的对比小卡片）都经 `restoreUnderLock()`：挂 `timelineStore.restoring`、

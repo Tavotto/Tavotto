@@ -1,0 +1,3 @@
+## Recent projects on the home page now show real figures
+
+Each recent-project card used to show a hatched placeholder no matter what the project held. It now shows a small preview: the most recently saved layout, with every figure placed where it sits on the page (up to six per card), or, when the project has no layout yet, its first figure. Figures that come from a script or carry in-figure edits are read from the snapshot saved with the layout, so the preview matches the canvas; nothing is run and no script is started to draw it. Anything that cannot be shown (an empty project, a missing file, a damaged snapshot) keeps the hatched placeholder.

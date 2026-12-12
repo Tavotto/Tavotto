@@ -99,13 +99,13 @@ describe('usePdfFontFacts', () => {
   })
 })
 
-describe('redrawWithScript（PDF 原件）', () => {
+describe('redrawPdfOriginalsWithScript（单张）', () => {
   it('一次可撤销的提交：只加 figure.frame = savefig，版面不动；画布由引擎重画', async () => {
     usePdfFontFacts.getState().request('plot.pdf')
     await flush()
     const before = structuredClone(P())
     expect(renderTargets([P()], null, {}).map((o) => o.id)).toEqual([])
-    expect(redrawWithScript('p')).toBe(true)
+    expect(redrawPdfOriginalsWithScript(['p'])).toEqual(['p'])
     expect(P().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
     expect({ ...P(), overrides: [] }).toEqual(before)
     expect(S().past).toHaveLength(1)
@@ -116,8 +116,16 @@ describe('redrawWithScript（PDF 原件）', () => {
   })
 
   it('原件没问题或还没问到：不动', async () => {
-    expect(redrawWithScript('p')).toBe(false)
+    expect(redrawPdfOriginalsWithScript(['p'])).toEqual([])
     fetchFacts.mockResolvedValueOnce(facts())
+    usePdfFontFacts.getState().request('plot.pdf')
+    await flush()
+    expect(redrawPdfOriginalsWithScript(['p'])).toEqual([])
+    expect(P().overrides).toEqual([])
+    expect(S().past).toHaveLength(0)
+  })
+
+  it('画布角标那条入口（redrawWithScript）只管位图原件：PDF 原件即使字体有问题也不动（2026-12-11 起没有 PDF 角标）', async () => {
     usePdfFontFacts.getState().request('plot.pdf')
     await flush()
     expect(redrawWithScript('p')).toBe(false)

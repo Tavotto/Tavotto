@@ -47,7 +47,10 @@ def mirror_url(url: str) -> str | None:
 def _download(job: tuple[str, Path, str]) -> bool:
     url, target, expected = job
     try:
-        fetch_fonts.download_verified(url, target, expected, timeout=_TIMEOUT_SECONDS)
+        # 一次补很多个文件、失败只计数：维持短重试，别让一次断网把每个文件都拖上一分钟。
+        fetch_fonts.download_verified(
+            url, target, expected, timeout=_TIMEOUT_SECONDS, waits=(2.0, 4.0)
+        )
     except (OSError, ValueError, fetch_fonts.HashMismatch) as exc:
         print(f"mirror: {target.name}: {exc}", file=sys.stderr)
         return False

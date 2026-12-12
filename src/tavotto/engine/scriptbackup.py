@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import __version__
-from . import atomicio, projectenv, scriptlock
+from . import atomicio, projectenv, projectroot, scriptlock
 from .runtime import CREATE_NO_WINDOW
 
 #: 稳定错误码（协议契约；`tests/test_error_codes.py` 读这张表）。
@@ -307,7 +307,7 @@ def _contained_backup_dir(store: Store, script: str, path: Path) -> Path:
 
 def _new_dir(parent: Path, base: str) -> Path:
     """`<月日_时分秒>`，同一秒已占用接 `-2`、`-3`；`mkdir` 本身就是占有（与写回备份同一做法）。"""
-    parent.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(parent)  # 项目根不在时不替用户建回来（B4）
     n = 1
     while True:
         cand = parent / (base if n == 1 else f"{base}-{n}")

@@ -22,6 +22,7 @@ from . import (
     ai_data_figure as adf,
     ai_data_propose as propose_mod,
     ai_data_template as tpl,
+    datalink,
     discover,
     projectenv,
 )
@@ -140,15 +141,25 @@ def resolve_file(root: str | Path, path) -> tuple[str, Path]:
         raise adf.DataSourceError("data_path_outside_project") from None
     if not rel:
         raise adf.DataSourceError("data_not_found")
-    if projectenv.contained_path(root, rel) is None:
+    # 关联的外部数据文件夹（`@data/…`）：根换成关联文件夹、相对路径去掉前缀；返回的规范路径仍带前缀。其余与项目内逐字相同
+    mounted = datalink.is_mounted(rel)
+    got = datalink.split(root, rel)
+    if got is None:  # 关联失效：与「文件不在」同一个结局（界面在清单里已经给了重新连接的入口）
+        raise adf.DataSourceError("data_not_found")
+    base_root, inner = got
+    if projectenv.contained_path(base_root, inner) is None:
         raise adf.DataSourceError("data_path_outside_project")
-    base = projectenv.contained_path(root, "")
+    base = projectenv.contained_path(base_root, "")
     if base is None:
         raise adf.DataSourceError("data_not_found")
-    found, _ = adf.walk_data_files(Path(base), scan_max=adf.PROFILE_SCAN_MAX, want=rel)
-    hit = next((f[0] for f in found if f[0] == rel and not Path(f[0]).name.startswith("~$")), None)
+    found, _ = adf.walk_data_files(Path(base), scan_max=adf.PROFILE_SCAN_MAX, want=inner)
+    hit = next(
+        (f[0] for f in found if f[0] == inner and not Path(f[0]).name.startswith("~$")), None
+    )
     if hit is None:
         raise adf.DataSourceError("data_not_found")
+    if mounted:
+        return f"{datalink.MOUNT}/{hit}", Path(base) / PurePosixPath(hit)
     return hit, Path(base) / PurePosixPath(hit)
 
 

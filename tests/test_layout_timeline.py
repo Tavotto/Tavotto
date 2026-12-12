@@ -157,6 +157,19 @@ def test_export_save_writeback_are_kept_even_when_nothing_changed(client):
     ]
 
 
+def test_before_delete_canvas_is_a_moment_that_is_always_recorded(client):
+    """删画布前的节点（S3）：是关键时刻（不被当普通自动节点先裁）；内容没变也照记——
+    「删除前」这个标记本身就是用户要找的东西。空画布上同样记（发生过的事不缺席）。"""
+    doc = _doc("same")
+    first = _create(client, doc=doc, auto=True, moment="before_delete_canvas")
+    assert first["kind"] == "moment" and first["moment"] == "before_delete_canvas"
+    again = client.post(
+        "/api/versions/d1", json={"doc": doc, "auto": True, "moment": "before_delete_canvas"}
+    ).get_json()
+    assert again.get("skipped") is not True and again["version"]["id"] != first["id"]
+    assert len(_list(client)["versions"]) == 2
+
+
 @pytest.mark.parametrize("moment", ["open", "close", "before_restore"])
 def test_open_close_before_restore_are_skipped_when_nothing_changed(client, moment):
     """用户 2026-10-31：反复打开项目、内容没变，时间线上一串一模一样的「打开项目」。"""

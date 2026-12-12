@@ -16,7 +16,7 @@ from pathlib import Path
 from tavotto import chartbundle, svgscene
 from tavotto.rendercore.svgcheck import SVGBudget
 
-from . import atomicio, documents
+from . import atomicio, documents, projectroot
 
 CHART_SOURCES_DIRNAME = "chart_sources"
 MAX_SOURCE_BYTES = SVGBudget().max_bytes
@@ -57,6 +57,7 @@ def _directory(path: Path, *, create: bool) -> None:
     except FileNotFoundError:
         if not create:
             return
+        projectroot.check(path)  # 项目根不在 / 已不是同一个目录时不替用户把它建回来（B4）
         path.mkdir(parents=True, exist_ok=True)
         mode = path.lstat().st_mode
     if (

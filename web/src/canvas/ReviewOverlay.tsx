@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { t as translate } from '@/i18n'
-import { innerGid, owningPanel } from '@/lib/reviewGids'
+import { annotationObject, innerGid, owningPanel } from '@/lib/reviewGids'
 import { useReviewPlacements, type PlacedComment } from '@/components/review/useReviewPlacements'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
@@ -8,7 +8,12 @@ import { useReviewStore } from '@/store/reviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToPx, mmToViewX, mmToViewY, type ViewTransform } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
+import type { ElementGeometry, Manifest } from '@/lib/api'
 import type { CanvasObject, PanelObject } from '@/types/document'
+import { geomTarget, isElementHidden, panelFullRect } from '@/lib/elementGeom'
+import { useDisplayedExactManifest } from '@/store/mountedSvgStore'
+import { elementOverlayTransform } from './elementGeometry'
+import { GeometryOutline } from './GeometryOutline'
 import { useElementRect } from './IssueOverlay'
 
 /**
@@ -45,14 +50,20 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
   const activePanelId = useWorkspaceStore((s) => s.activePanelId)
   const page = useDocumentStore((s) => s.doc.page)
   const detail = useReviewStore((s) => s.detail)
+  // 画布标注：位置就是它自己的框（没有图内元素表）；其余按面板 / 图内元素找
+  const ann = useMemo(() => (a.kind === 'element' ? annotationObject(objects, a.gid) : null), [a, objects])
   const owner = useMemo(
-    () => (a.kind === 'element' ? owningPanel(objects, { byKey: render, latest }, a.gid) : null),
-    [a, objects, render, latest],
+    () => (a.kind === 'element' && !ann ? owningPanel(objects, { byKey: render, latest }, a.gid) : null),
+    [a, ann, objects, render, latest],
   )
   // 元素意见：图内元素的框（同 `IssueOverlay` 的换算）；元素就是面板本身时用面板框
+  // 选中的描边与应用里选中元素同一套：元素有真实路径（柱组 = 每根柱各一圈、曲线沿线）就沿路径描，没有才退回框
+  const manifest = useDisplayedExactManifest((owner ?? FALLBACK) as PanelObject)
   const elRect = useElementRect((owner ?? FALLBACK) as PanelObject, a.kind === 'element' ? innerGid(a.gid) : '', t, 2)
   let rect: { x: number; y: number; width: number; height: number } | null = null
-  if (a.kind === 'element' && owner) {
+  if (a.kind === 'element' && ann) {
+    rect = { x: mmToViewX(ann.x, t), y: mmToViewY(ann.y, t), width: mmToPx(ann.w, t), height: mmToPx(ann.h, t) }
+  } else if (a.kind === 'element' && owner) {
     const panelRect = { x: mmToViewX(owner.x, t), y: mmToViewY(owner.y, t), width: mmToPx(owner.w, t), height: mmToPx(owner.h, t) }
     // 上传的元素框已夹进画面，而 `useElementRect` 用的是当前 manifest 的未裁剪框（可能远大于图幅）：
     // 先与面板的可见框求交，圆点的相对位置才和上传时的框对得上；交集为空就退回面板框
@@ -80,12 +91,24 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
   const at = a.kind === 'element' && a.pt && owner && owner.id !== a.gid ? pinOnElement(a.box, a.pt) : null
   const cx = at ? rect.x + at[0] * rect.width : rect.x + rect.width
   const cy = at ? rect.y + at[1] * rect.height : rect.y
+  const shape = selected && a.kind === 'element' && owner && owner.id !== a.gid ? shapeOf(owner, manifest, innerGid(a.gid), t) : null
   const label = translate('review.comment.pin', { ns: 'dialogs', n: p.n })
   const pick = () => useReviewStore.getState().select(p.comment.id)
   const done = p.comment.resolved
   return (
     <g data-review-pin={p.comment.id} data-review-pin-n={p.n}>
-      {selected && (
+      {selected && shape && (
+        // 面板被裁剪时只画可见的那一块：裁剪框（面板框，屏幕坐标、不随内容旋转）套在旋转之外，与 `PanelView` 的 overflow-hidden 同口径
+        <g data-review-outline-clip clipPath={`url(#rev-crop-${p.comment.id})`} pointerEvents="none">
+          <clipPath id={`rev-crop-${p.comment.id}`}>
+            <rect x={shape.frame.x} y={shape.frame.y} width={shape.frame.width} height={shape.frame.height} />
+          </clipPath>
+          <g data-review-outline={p.comment.id} data-review-outline-shape transform={shape.spin}>
+            <GeometryOutline id={`rev-${p.comment.id}`} geom={shape.geom} toPoint={shape.toPoint} />
+          </g>
+        </g>
+      )}
+      {selected && !shape && (
         <rect
           data-review-outline={p.comment.id}
           x={rect.x}
@@ -131,6 +154,36 @@ function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly Canv
       </g>
     </g>
   )
+}
+
+/**
+ * 元素意见选中时的真实路径（`manifest` 里该元素的 `geometry`，与应用里选中元素的描边同一份）；没有路径、元素没了 / 被隐藏时 null。
+ * 点换算与 `useElementRect` 同一套（面板满幅框 → 屏幕），再套面板内容的翻转 / 旋转。
+ */
+export function shapeOf(
+  panel: PanelObject,
+  manifest: Manifest | null | undefined,
+  gid: string,
+  t: ViewTransform,
+): {
+  geom: ElementGeometry
+  toPoint: (p: [number, number]) => { x: number; y: number }
+  spin: string | undefined
+  /** 面板的可见框（屏幕坐标）：裁剪后只露这一块 */
+  frame: { x: number; y: number; width: number; height: number }
+} | null {
+  const el = manifest?.elements.find((e) => e.gid === gid)
+  if (!manifest || !el || el.gid === 'figure' || isElementHidden(el)) return null
+  const geom = geomTarget(manifest, el).geometry
+  if (!geom || !geom.paths.length) return null
+  const full = panelFullRect(panel)
+  const pb = { x: mmToViewX(panel.x, t), y: mmToViewY(panel.y, t), w: mmToPx(panel.w, t), h: mmToPx(panel.h, t) }
+  return {
+    geom,
+    toPoint: (p) => ({ x: mmToViewX(full.x + p[0] * full.w, t), y: mmToViewY(full.y + p[1] * full.h, t) }),
+    spin: elementOverlayTransform(panel, pb),
+    frame: { x: pb.x, y: pb.y, width: pb.w, height: pb.h },
+  }
 }
 
 type ViewRect = { x: number; y: number; width: number; height: number }

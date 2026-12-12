@@ -6,7 +6,7 @@ name: CI
 #
 #   PR（含草稿）    快速反馈：python-lint（Ruff）/ invariants /
 #                   backend-fast（Linux 3.10 / 3.13 / 3.14，每档按文件分 4 片）/
-#                   frontend / workerd / compat-smoke / CodeQL。
+#                   frontend / frontend-test（Vitest 4 片）/ workerd / compat-smoke / CodeQL。
 #                   重型资格**不在 PR 上跑**——CI integration gate 显式回
 #                   deferred（summary 与 JSON 都写明），PR 靠三个 Gate 进队列。
 #   full-ci PR      打上 `full-ci` 标签 = 在 PR 自己的 SHA 上提前跑全套重型
@@ -18,7 +18,7 @@ name: CI
 #                   全部快线 + 全部重型资格在它上面真实跑一遍，
 #                   三个 Gate 全绿才允许合入 main。
 #   docs-only       只改 docs/release-notes/**.md（不含 UNRELEASED.md 与 unreleased/ 片段）的 PR / 队列候选：
-#                   `docs-scope` 分类 job 输出 docs_only，七个快线与五个重型 job skipped，
+#                   `docs-scope` 分类 job 输出 docs_only，九个快线与五个重型 job skipped，
 #                   Gate 凭分类 job 的 success + 输出放行（见 docs-scope 段与 aggregate_gate.py）。
 #   push main       轻量落地审计（main-landing-audit）：结构契约 + 受管生成物
 #                   一致性 + 落地信息。**不重复打包、不重复真产物冒烟**——
@@ -864,8 +864,8 @@ jobs:
   # 看护在 tests/test_docs_scope.py 与 tests/test_merge_queue_workflows.py::TestDocsOnlyFastLane。
   #
   # 为什么存在：发版当天补发行说明的纯文档 PR 以前要跑满整条 CI 加合并队列（v0.19.2
-  # 两个，约 3 小时）。现在 invariants / backend-fast / frontend / plugin-candidate /
-  # workerd / desktop-shell / compat-smoke 和五个重型资格在 `docs_only=true` 时 skipped；
+  # 两个，约 3 小时）。现在 invariants / backend-fast / frontend / frontend-test / plugin-candidate /
+  # workerd / vecops / desktop-shell / compat-smoke 和五个重型资格在 `docs_only=true` 时 skipped；
   # python-lint / cla-check / release-note-gate / 本 job 照跑。
   #
   # **为什么 Gate 不会把这些 skipped 判红**（CI01 §4 ① 说的「前置 filter + 短路会让 Gate
@@ -1517,8 +1517,9 @@ jobs:
   frontend:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs-scope.outputs.docs_only != 'true'
     needs: [docs-scope]
-    # 实测中位 4.2 分钟（CI00 的 29 个合并组，CI_BASELINE.md §12；合入后三个合并组
-    # 166–276s）；没有上限的 job 会堵死合并队列
+    # 不分片的短预筛与产物生产方（lint / i18n / 功能登记表静态核对 / pnpm build / MCP 画布与
+    # 插件候选 / playground 构建，~1.5–2.5 分钟）；Vitest 单测已拆进 4 片并行的 `frontend-test`，
+    # 避免把 `plugin-candidate` 与四条重型腿（`needs: [docs-scope, frontend]`）拖到 20 分钟超时。
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     defaults:
@@ -1535,6 +1536,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # 第三方许可证门禁（issue #182）：GPL / AGPL / LGPL 只许出现在 palettes_copyleft.json 与
+      # packaging/third_party_overrides.json 的待审清单里；闭包从各包管理器自己的元数据读（冻结的 Python 闭包 /
+      # cargo metadata / pnpm licenses），不手抄。放在这一格是因为它已有 node + pnpm，runner 自带 cargo。
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: 第三方许可证门禁（copyleft 只许在登记处）
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/license-venv"
+          "$RUNNER_TEMP/license-venv/bin/python" -m pip install --quiet -r requirements.txt
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --selftest
+          "$RUNNER_TEMP/license-venv/bin/python" scripts/ci/third_party_notices.py --check
       - run: pnpm lint
       # 翻译检查（key 对齐 / 空翻译 / 插值与复数形态 / 硬编码文案 / 生成的类型
       # 是否过期）。缺翻译在这里必须**失败**，不是打条 warning 就放行——
@@ -1557,7 +1571,6 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           LABELS: ${{ github.event_name == 'pull_request' && toJSON(github.event.pull_request.labels.*.name) || 'null' }}
         run: python3 scripts/ci/feature_registry.py transitions --base "$BASE_SHA" --labels "$LABELS"
-      - run: pnpm test
       # 真类型检查在 `pnpm build` 的 `tsc -b` 里。这里曾经是 `pnpm tsc --noEmit`：
       # 根 tsconfig 是 `files: []` + references 的方案文件，--noEmit 不走项目引用、
       # 什么都不编，恒绿——一个报平安的空门禁比没有门禁更坏。
@@ -1614,6 +1627,40 @@ jobs:
       - name: 浏览器 playground 构建
         working-directory: ${{ github.workspace }}
         run: python3 scripts/build_browser_playground.py
+
+  # ────────────────────────────────────────────────────────────────
+  # 前端 Vitest 单测（4 片并行）：从 `frontend` 拆出，与 `frontend`、重型腿并行。
+  # 单跑 1,050+ 个 jsdom 隔离用例在 4 vCPU 上已涨到 10–18 分钟、顶穿 `frontend` 20 分钟
+  # 上限并阻塞 `plugin-candidate` 与四条重型腿；拆成 4 片后每片 ~3–5 分钟，步骤级 10 分钟
+  # 上限严格小于 job 级 15 分钟上限（挂死出日志红灯而不是静默被取消）。
+  # ────────────────────────────────────────────────────────────────
+  frontend-test:
+    name: frontend-test (${{ matrix.shard }}/4)
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs-scope.outputs.docs_only != 'true'
+    needs: [docs-scope]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Run pnpm test (shard ${{ matrix.shard }}/4)
+        timeout-minutes: 10
+        run: pnpm test --shard=${{ matrix.shard }}/4
 
   # ────────────────────────────────────────────────────────────────
   # 完整插件候选的消费方（ADR 0043）：在**没有 Node、没有源码构建能力**的 job 上，
@@ -1882,7 +1929,7 @@ jobs:
       # 掐掉就又回到「那一支没有执行位置」。
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -1923,7 +1970,15 @@ jobs:
         # tauri-build 校验它存在才肯生成命令清单。**空目录就够**——这一格不打包，
         # 也正因如此它不必挂在「构建完 PyInstaller sidecar 之后」，代价从
         # 「等一次完整打包」降到几十秒。
+        # `shell: bash`：Windows 腿默认是 pwsh，`mkdir -p` 在那里不是同一个意思；三条腿用同一条命令。
+        shell: bash
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # `bundle.resources` 里的 `../build/THIRD_PARTY_NOTICES.txt` 同样被 tauri-build 校验存在；真文件由
+        # `scripts/build_desktop.py` 在发行 / 打包构建里生成，这一格不打包，空文件就够。
+        # `shell: bash`：这一格会有 Windows 腿（S9），Windows 默认 shell 是 pwsh，没有 touch
+        shell: bash
+        run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - working-directory: src-tauri
         run: cargo fmt --check
       - working-directory: src-tauri
@@ -1981,6 +2036,10 @@ jobs:
           - { os: ubuntu-24.04,  python: "3.13" }
           - { os: ubuntu-24.04,  python: "3.14" }
           - { os: macos-latest,   python: "3.13" }
+          # Intel Mac（1.0 清单 S8 / issue #2740）：pikepdf 10.14 起没有 macOS x86_64 wheel，pip 会现场编译、
+          # 没有 qpdf 就失败。这一档在原生 Intel runner、**不装 qpdf** 的干净环境里把 wheel 装一遍并起服务，
+          # 看护 pyproject 里给 Intel Mac 单设的 pikepdf 上限一直有效。
+          - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     timeout-minutes: 60  # 与 windows-exe-smoke / macos-app-smoke 同档；没有上限的 job 会堵死合并队列
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
@@ -2324,6 +2383,10 @@ jobs:
       - name: PyInstaller（内置 runtime 必须进包）
         env:
           TAVOTTO_REQUIRE_RUNTIME: "1"
+          # 这份产物只给本 job 的 e2e 与 Windows Lab 的 e2e-exe 用：Playwright 夹具给被测进程设 `TAVOTTO_INSECURE_NO_AUTH=1`
+          # （web/e2e/fixtures.ts），发行构建会拒绝启动，所以这里声明「验收构建」（engine/buildchannel.py）。
+          # 它只放开该开关；授权 / 高级版的开发开关在任何冻结产物里都不认。发行链（build_desktop.py）拒绝这个声明。
+          TAVOTTO_BUILD_CHANNEL: acceptance
         run: pyinstaller packaging/tavotto.spec --noconfirm
 
       # 发出去的 runtime 必须与构建时冒烟过的那一份逐字节一致：PyInstaller 6 会把 Analysis datas 里的
@@ -2467,6 +2530,19 @@ jobs:
           Write-Host "内置 runtime: Python $($m.python.version)，$($m.packages.PSObject.Properties.Count) 个锁定包"
           "{0:N0} MiB" -f ((Get-ChildItem $rt -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 
+      # 给 Windows Lab 的 `e2e-exe` 任务留一份打包产物（docs/rules/ci/windows-lab.md「打包产物 e2e」）：只第 1 片传一份，
+      # 放在冒烟与 e2e 之前——后面红了也要有产物可复现。不阻塞：上传失败不影响本腿结论；保留 5 天；压缩级别 1（_internal 里多是已压缩的二进制）。
+      - name: 上传打包产物（Windows Lab e2e-exe 复现用）
+        if: matrix.shard == 1
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-exe-dist-shard${{ matrix.shard }}   # 只有第 1 片传：windows-exe-dist-shard1
+          path: dist/Tavotto
+          compression-level: 1
+          retention-days: 5
+          if-no-files-found: warn
+
       - name: 冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）
         # **本次改动的核心验收**。--expect-source bundled 断言渲染真的走了内置
         # runtime：少了它，一台碰巧装着 matplotlib 的 CI 机器会让「runtime 根本
@@ -2548,6 +2624,8 @@ jobs:
 
       - name: Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 ${{ matrix.projects }}）
         working-directory: web
+        env:
+          TAVOTTO_T11_DIAGNOSTICS_DIR: ${{ runner.temp }}/first-run-diagnostics
         # **step 级上限 45 分钟**（job 级 60 不动）。CI00 实测这一步 18.7 分钟（三个 project
         # 全跑）；分片后实测片 1 8.2–9.1 分钟（493–545s）、片 2 6.0–6.3 分钟（359–377s；
         # run 35011613925 / 35031461863 / 35031790918，CI05_COMPARISON.md §4.4），当时定 30。
@@ -2574,7 +2652,28 @@ jobs:
           # 同一个解释器、同一套锁定的 numpy / matplotlib，对拍比的是「经产品」与「不经产品」两种跑法，
           # 不是两套科学栈的版本差。（TAVOTTO_PYTHON 在有 TAVOTTO_EXE 时不参与启动应用，见 web/e2e/fixtures.ts。）
           $env:TAVOTTO_PYTHON = "$env:GITHUB_WORKSPACE\dist\Tavotto\_internal\runtime\python.exe"
-          pnpm e2e ${{ matrix.projects }}
+          try {
+            pnpm e2e ${{ matrix.projects }}
+          } finally {
+            # Playwright 失败或重试转绿时也能收集，保留它的退出码与分片判据。
+            $playwrightExitCode = $LASTEXITCODE
+            try {
+              & ..\scripts\ci\windows_first_run_diagnostics.ps1 -Directory $env:TAVOTTO_T11_DIAGNOSTICS_DIR
+            } catch {
+              Write-Warning "[t11] Windows 崩溃事件收集失败：$_"
+            }
+            $global:LASTEXITCODE = $playwrightExitCode
+          }
+
+      - name: 上传首跑 worker 诊断
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-smoke-first-run-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/first-run-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 上传分片自验证据
         # 两份 `--list` 清单 + check.json：日后重平衡与复核用，不是判定输入
@@ -3078,7 +3177,7 @@ jobs:
     # always() 让它在上游失败后照跑并且红；事件条件与快线一致——push main
     # 上快线不跑，Gate 也不跑（required contexts 只在 PR / merge_group 上有意义）。
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    needs: [python-lint, cla-check, release-note-gate, docs-scope, invariants, backend-fast, frontend, plugin-candidate, workerd, vecops, desktop-shell, compat-smoke]
+    needs: [python-lint, cla-check, release-note-gate, docs-scope, invariants, backend-fast, frontend, frontend-test, plugin-candidate, workerd, vecops, desktop-shell, compat-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -3122,12 +3221,12 @@ jobs:
           EXTRA=()
           if [ "$DOCS_ONLY" = "true" ]; then
             EXTRA=(--classifier docs-scope
-                   --docs-only-skippable invariants,backend-fast,frontend,plugin-candidate,workerd,vecops,desktop-shell,compat-smoke)
+                   --docs-only-skippable invariants,backend-fast,frontend,frontend-test,plugin-candidate,workerd,vecops,desktop-shell,compat-smoke)
           fi
           python3 -I "$RUNNER_TEMP/trusted-gate/aggregate_gate.py" \
             --mode fast \
             --event "${{ github.event_name }}" \
-            --required python-lint,cla-check,release-note-gate,docs-scope,invariants,backend-fast,frontend,plugin-candidate,workerd,vecops,desktop-shell,compat-smoke \
+            --required python-lint,cla-check,release-note-gate,docs-scope,invariants,backend-fast,frontend,frontend-test,plugin-candidate,workerd,vecops,desktop-shell,compat-smoke \
             --needs-json "$NEEDS_JSON" \
             ${EXTRA[@]+"${EXTRA[@]}"}
 
@@ -3329,7 +3428,7 @@ jobs:
   #
   # shared-key        → 消费者 job（os）                                     → 种子腿跑什么
   #   workerd         → workerd（ubuntu）                                    → cargo clippy --all-targets -- -D warnings；cargo test（dev）
-  #   desktop-shell   → desktop-shell（ubuntu / macos）                      → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
+  #   desktop-shell   → desktop-shell（ubuntu / macos / windows）             → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
   #   workerd-release → windows-exe-smoke ×2（windows）/ macos-app-smoke（macos）→ cargo build --release
   #
   # 一条腿 = 一个 (os, shared-key)，而不是一个 os 一条腿：rust-cache 的 Post 步会把整台机器
@@ -3370,6 +3469,7 @@ jobs:
           - { os: ubuntu-24.04,  rust: workerd,         workspace: workerd,   profile: dev,     pnpm: true,  cpython: false, fonts: true }
           - { os: ubuntu-24.04,  rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
+          - { os: windows-latest, rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
           - { os: windows-latest, rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
     runs-on: ${{ matrix.os }}
@@ -3377,7 +3477,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # ── pnpm store（第一类：下载 bytes）。与 frontend / plugin-candidate / posix-e2e /
+      # ── pnpm store（第一类：下载 bytes）。与 frontend / frontend-test / plugin-candidate / posix-e2e /
       #    windows-exe-smoke / macos-app-smoke 的 setup-node 同形：key 由 action 按
       #    os / arch / web/pnpm-lock.yaml 的 hash 生成。install 真跑一次 store 里才有东西可存。
       - uses: pnpm/action-setup@v6
@@ -3430,6 +3530,11 @@ jobs:
         if: matrix.workspace == 'src-tauri'
         shell: bash
         run: mkdir -p dist/Tavotto
+      - name: 摆一个空的第三方声明文件
+        # 同上：`bundle.resources` 的第三方声明资源也要存在；空文件就够
+        if: matrix.workspace == 'src-tauri'
+        shell: bash
+        run: mkdir -p build && touch build/THIRD_PARTY_NOTICES.txt
       - name: 让消费者那组 cargo 命令真跑一次（种 target/）
         # dev = workerd / desktop-shell 两个 job 的两条编译命令（fmt 不编译，不用跑）；
         # release = 两条冒烟腿的那一条（它们从仓库根带 --manifest-path，这里在 workspace 里跑，

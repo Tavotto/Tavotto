@@ -1,0 +1,3 @@
+## DeepSeek Harness bundle: install instructions now work in Windows PowerShell
+
+Following the DeepSeek Harness install line in Windows PowerShell failed with `ERR_PNPM_INVALID_DEPENDENCY_NAME`: PowerShell handed the spec to `dsh.cmd` without quotes, so the part after `&` was cut off. The host guide and the skill's reference now give a PowerShell form (the spec wrapped in single quotes around double quotes), note that a failed install can still exit normally (look for `dsh: plugin command failed`), and say how to confirm the bundle is in place with `dsh --profile web --dump-config`. Command Prompt (cmd) keeps working with the original line.

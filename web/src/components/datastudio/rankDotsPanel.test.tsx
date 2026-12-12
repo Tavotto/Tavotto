@@ -202,12 +202,12 @@ describe('排序至少保留 2 个、换了横轴清掉选择', () => {
     await act(async () => useDataFigureStore.getState().setRole('x', 'slot'))
     await flush()
     expect(propose).toHaveBeenCalledTimes(1)
-    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'slot' })
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'slot', axes: 'user' })
     expect('group_keep' in useDataFigureStore.getState().answers).toBe(false)
     useDataFigureStore.setState({ groupLevels: rank(names(5), 'chosen') })
     await act(async () => useDataFigureStore.getState().setRole('x', 'none'))
     await flush()
-    expect(propose.mock.calls[1]![0].answers).toEqual({ x: 'none' })
+    expect(propose.mock.calls[1]![0].answers).toEqual({ x: 'none', axes: 'user' })
   })
 
   it('换纵轴不动名字列：选择保留', async () => {

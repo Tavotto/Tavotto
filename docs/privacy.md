@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-11-04
+Last updated: 2026-12-12
 
 Tavotto is a local-first scientific-figure editor. Rendering, composition and
 project writes happen on the machine running the engine: the user's computer by
@@ -12,7 +12,7 @@ export destinations are used when the user chooses them.
 Network activity includes update checks and update downloads (on the desktop
 app, by default in the background, with an in-app switch to turn that off),
 package lookups and downloads for environment preparation or dependency
-installation, journal-standards downloads when the user picks a journal, the optional AI assistant the user invokes, — only after
+installation, a journal-standards catalog sync at startup (at most once a day; `TAVOTTO_NO_JOURNAL_SYNC=1` turns it off), the optional AI assistant the user invokes, — only after
 an explicit opt-in — usage statistics, and — only when the user confirms each
 send — a redacted diagnostics bundle or a letter written through *Contact the maker*. The sections below distinguish these operations; local rendering does
 not mean that every feature is offline.
@@ -22,7 +22,7 @@ not mean that every feature is offline.
 Tavotto does not upload figure files, source scripts, project files, layouts,
 exports, or the contents of a user's scientific data to the Tavotto project or to
 any service operated by the maintainers, with one exception: the Tavotto Agent
-relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" left on "Automatic", by default. The one thing a user can choose to send
+relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" and "Prepare data with AI" left on "Automatic", by default. The one thing a user can choose to send
 is a redacted diagnostics bundle, which contains none of those (except, if you used AI
 repair, the parts of your script the repair assistant read — see below) and is never sent
 automatically — see [Diagnostics bundle](#diagnostics-bundle).
@@ -58,7 +58,7 @@ request contains the public repository endpoint and standard network metadata
 handled by GitHub; it does not intentionally include the user's project files,
 figures, scripts, exports, or account credentials. In browser mode, the **Check
 daily** toggle controls automatic checks; a manual check can still be requested. `TAVOTTO_NO_UPDATE_CHECK=1` suppresses the Python
-backend's startup background check, not every update request.
+backend's startup background check, not every update request. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
 
 The MCP server that AI editors start also checks for a newer plugin at most once every
 24 hours, in the background, by reading a public version file from GitHub Releases, and
@@ -120,8 +120,8 @@ plugin and the MCP server themselves never download or run anything on their own
 ## Journal standards catalog
 
 Tavotto can offer figure requirements for journals, with a source quote for every
-number. The catalog is hosted by the Tavotto maintainers (the feature is off in
-releases until its data is ready). It works in two steps:
+number. The catalog is hosted by the Tavotto maintainers. It is synced at startup,
+at most once a day; `TAVOTTO_NO_JOURNAL_SYNC=1` turns this off. It works in two steps:
 
 * **The index** (journal names, ISSNs, publisher names and a checksum per journal)
   is downloaded as a whole when Tavotto starts, at most once a day. It is the same
@@ -183,19 +183,24 @@ Environment preparation, dependency repair and package installation or updates
 can download packages and their dependencies. These requests go to the effective
 package index and distribution hosts. Existing pip configuration is respected;
 when no custom index is configured, an eligible failed or stalled install can
-retry against the supported PyPI mirror. The package service receives the package
+retry against the supported PyPI mirror. By default the index is `pypi.org`, and
+the mirror is `pypi.tuna.tsinghua.edu.cn`. The package service receives the package
 names and ordinary request metadata. This is separate from opt-in telemetry:
 turning statistics off does not disable requested package operations. Package
 names, private index URLs and package-manager logs are not telemetry properties.
 
 The installed desktop rendering runtime is bundled; describing package downloads
-does not mean that every desktop startup downloads that runtime.
+does not mean that every desktop startup downloads that runtime. When Tavotto prepares
+its own Python for running scripts, it downloads a Python build from the
+python-build-standalone project on `github.com`, with `registry.npmmirror.com` as the
+fallback; the request carries no project content.
 
-When you install missing R packages from a "Run with R" card, or approve the card in which the AI fix asks to install R packages, R itself downloads them from a CRAN mirror: the Tsinghua University mirror in mainland China, cloud.r-project.org elsewhere. The mirror receives the package names and ordinary request metadata; no project content is sent. Packages go into your own R package library, never the system library.
+When you install missing R packages from a "Run with R" card, or approve the card in which the AI fix asks to install R packages, R itself downloads them from a CRAN mirror: the Tsinghua University mirror (`mirrors.tuna.tsinghua.edu.cn`) in mainland China, `cloud.r-project.org` elsewhere. The mirror receives the package names and ordinary request metadata; no project content is sent. Packages go into your own R package library, never the system library.
 
 When "Fix it with your AI" finds that a Windows system component is missing (the
 Microsoft Visual C++ runtime), it can download Microsoft's official installer, but
-only from a fixed address built into Tavotto and only after you approve a card that
+only from a fixed address built into Tavotto (`aka.ms`, which redirects to
+`download.visualstudio.microsoft.com`) and only after you approve a card that
 names the component and its source. The request carries no project content; the
 installer's digital signature is checked before it is started, and the operating
 system, not Tavotto, asks you to authorize it. On macOS it opens the system's own
@@ -206,14 +211,18 @@ official link or command to run yourself.
 
 The optional assistant is invoked only by the user, and only with an AI the user
 has connected in the "Connect an AI" dialog, except that for paid-edition users
-"Understand data" left on "Automatic" uses Tavotto Agent by default (see
-[Tavotto Agent](#tavotto-agent)). Except for Tavotto Agent (see
+"Understand data" and "Prepare data with AI" left on "Automatic" use Tavotto Agent by default (see
+[Tavotto Agent](#tavotto-agent)). "Prepare data with AI" left on "Automatic" with neither Tavotto Agent nor
+an API key of your own available uses the Codex or Claude Code subscription sign-in you are already signed
+in with, and then: What you write, this file (its path, size and contents), and the scripts the AI writes
+and their results are sent through the subscription account you are signed in with to its model provider
+(OpenAI or Anthropic), which handles them under its own terms. When you use a GPT subscription, it may also read other files on this computer. Except for Tavotto Agent (see
 [Tavotto Agent](#tavotto-agent) below), Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:
 
 * **Continue with ChatGPT (Sign in with ChatGPT).** The user signs in once in their
-  browser with OpenAI; Tavotto keeps the resulting tokens in its own data folder
+  browser with OpenAI (`auth.openai.com`); Tavotto keeps the resulting tokens in its own data folder
   (`siwc/`, readable by your user only where the platform supports it — never in
   logs, usage statistics or diagnostics bundles, and never readable by the AI
   assistant's own file tools) and sends requests directly to OpenAI's API
@@ -225,7 +234,9 @@ AI the user chose, in one of two ways:
   connections, they are tried first. Usage counts against your ChatGPT plan.
 * **Subscription sign-in through a command-line tool (Codex or Claude).** Tavotto passes the request to the
   Codex or Claude command-line tool installed on the user's machine, which talks to
-  its own service under its own account and privacy terms.
+  its own service under its own account and privacy terms. If you ask Tavotto to install
+  one of these tools for you, it downloads it from `registry.npmjs.org`,
+  `registry.npmmirror.com` or `downloads.claude.ai`.
 * **API key or account sign-in (DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian,
   OpenAI, Anthropic, a custom address and others).** The request is sent to that
   provider's API address. When a Codex or Claude command-line tool is installed, it
@@ -246,8 +257,8 @@ diagnostics bundle, and go only to the AI you connected.
 When the project is checked against a journal, the request also carries that journal's
 name and figure requirements (font sizes, fonts, line width, figure widths, resolution).
 If you agree (Tavotto shows the exact text and asks again whenever that text changes), AI repair can look up
-an error on a few fixed public websites (PyPI, GitHub issues of the package's own repository, conda-forge
-and docs.python.org). Only the package name and one line of the error (exception type and message, with
+an error on a few fixed public websites (`pypi.org`, GitHub issues of the package's own repository, `conda-forge.org`
+and `docs.python.org`). Only the package name and one line of the error (exception type and message, with
 paths, user names, host names, e-mail addresses and secrets removed, at most 200 characters, written by
 Tavotto rather than by the AI) are sent, directly from your computer to those sites without credentials;
 answers are cached in Tavotto's data folder for an hour.
@@ -283,13 +294,13 @@ before using it with sensitive material.
 
 ## Tavotto Agent
 
-**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you have the paid edition, "Understand data" uses Tavotto Agent by default while its AI menu is set to "Automatic", ahead of any API key you added yourself, and this counts against your AI allowance. To keep your data off the relay, pick your own connection in that menu or choose "Don't analyze with AI". If you use your own API key or a subscription sign-in for a task, nothing from that task goes through Tavotto's relay.
+**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you have the paid edition, "Understand data" uses Tavotto Agent by default while its AI menu is set to "Automatic", ahead of any API key you added yourself, and this counts against your AI allowance. "Prepare data with AI" also uses Tavotto Agent by default in that same "Automatic" setting: what you write, the data file (its path, size and contents), and the scripts the AI writes and their results are sent through the Tavotto Agent relay to the model provider, and the relay does not store them. To keep your data off the relay, pick your own connection in that menu or choose "Don't analyze with AI". If you use your own API key or a subscription sign-in for a task, nothing from that task goes through Tavotto's relay. Setting `TAVOTTO_NO_HOSTED_AI=1` turns Tavotto Agent off.
 
 ## Optional anonymous usage statistics
 
 Tavotto can send anonymous product usage statistics. This is **off until the user
 explicitly opts in**, either in the one-time first-run prompt or under
-*Settings → Privacy, diagnostics & About*.
+*Settings → About & updates*.
 
 * **Disabled until consent.** Consent is stored as one of three states — unset,
   enabled, disabled. A missing setting is never treated as consent. While consent
@@ -344,6 +355,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
+* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
   at that moment, no event is transmitted until the user is asked again, and the
@@ -364,8 +376,10 @@ explicitly opts in**, either in the one-time first-run prompt or under
 * **Consent version 6 (2026-12-04).** One item was added: the data-to-figure result record above (the `data_figure_result` event).
   Consent given for version 5 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
-* **How to turn it off.** The toggle under *Settings → Privacy, diagnostics &
-  About* takes effect immediately; already-queued events are dropped. Setting
+* **Consent version 7 (2026-12-11).** One item was added: the paid-feature result record above (the `pro_feature_result` event).
+  Consent given for version 6 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
+* **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved
   setting, and suppresses the first-run prompt. This is a separate control from
   `TAVOTTO_NO_UPDATE_CHECK`; neither one governs the other.
@@ -439,7 +453,7 @@ identifying remains; inspect the file before sharing it publicly.
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,
 which uploads a diagnostics bundle to a service operated by the Tavotto
-maintainers (`tavotto.cn`) and stores it on Tencent Cloud COS (Shanghai).
+maintainers (`tavotto.cn`) and stores it on Tencent Cloud COS (Shanghai, `*.cos.*.myqcloud.com`).
 Offering the option uploads nothing; sending does:
 
 * **Only on your confirmation, every time.** Nothing is uploaded until you open the
@@ -817,11 +831,30 @@ the plan step has said so.
   elements' roles, labels (curve names, axis titles, legend entries, tick labels), boxes
   and the main colours. The figure's data values, scripts and project files are not sent.
   The plan is computed on your computer and written nowhere until you apply it.
+* **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and applied to the canvas directly; one undo puts everything back.
+* **Picture of the whole canvas.** If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.
 * **One-click layout.** The comparison pictures are drawn on your computer by the
   export engine; nothing about them is sent anywhere.
 * **Turning it off.** Settings → Assistant → Advanced → *Show a change plan before
   editing*. Off means the assistant and one-click layout behave as before (edit the
   script / apply directly).
+
+## Drawing and reference replication
+
+* **Drawing.** While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.
+* **Reference replication.** “Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else.
+
+## Licence activation and Pro account
+
+When you activate Pro, Tavotto sends your activation code or licence number to `license.tavotto.cn`, together with a public key generated on this device and a signed timestamp. The device's private key never leaves your computer. The server returns a signed licence that Tavotto checks locally.
+
+While a licence is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the licence expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the licence has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
+
+When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. Payment itself is handled by the payment provider, not by Tavotto.
+
+After a licence is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
+
+If you have never activated Pro, none of these requests are made. Setting `TAVOTTO_NO_LICENSE=1` turns all of them off.
 
 ## Paid edition components
 

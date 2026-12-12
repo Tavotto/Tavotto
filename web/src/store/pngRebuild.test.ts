@@ -171,7 +171,7 @@ describe('rebuild as editable figure (ADR 0139 PR1)', () => {
       expect(useUiStore.getState().status).toBeNull()
     })
 
-    it('重试又失败：换成「发给我们看看」', async () => {
+    it('重试又失败：换成「发送问题报告」', async () => {
       useDiagSendStore.setState({ capability: { enabled: true } as never })
       failRun()
       await rebuildEditableFromScript('p')

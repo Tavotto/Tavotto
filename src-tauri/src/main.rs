@@ -483,6 +483,13 @@ fn host_cli_args(
                 args.push(root.into());
             }
         }
+        // 「断开所有编辑器」（ADR 0237）：macOS 没有卸载器，删应用之前由用户点
+        "disconnect_all" => {
+            if host.is_some() || project_root.is_some() {
+                return Err("bad_args".into());
+            }
+            args.push("disconnect-all".into());
+        }
         // 启动同步（ADR 0170）：`sync` 只补技能，`sync_plugins` 另外允许更新 Codex 插件（桌面版后台自动下载开着时才发）。
         // 两者都不收宿主和文件夹：同步只处理已接入的宿主。
         "sync" | "sync_plugins" => {
@@ -503,6 +510,18 @@ fn host_cli_args(
 #[cfg(test)]
 mod host_cli_tests {
     use super::host_cli_args;
+
+    #[test]
+    fn disconnect_all_takes_no_host_or_folder() {
+        assert_eq!(
+            host_cli_args("disconnect_all", None, None),
+            ok(&["hosts", "disconnect-all", "--json"])
+        );
+        assert_eq!(
+            host_cli_args("disconnect_all", Some("cursor"), None),
+            Err("bad_args".into())
+        );
+    }
 
     fn ok(v: &[&str]) -> Result<Vec<String>, String> {
         Ok(v.iter().map(|s| s.to_string()).collect())
@@ -1276,13 +1295,24 @@ fn resolve_quit_request(
 /// 起来之前就要建菜单，运行时读不到前端的常量。
 const REPO_URL: &str = env!("TAVOTTO_REPO_URL");
 
-/// 由壳自己处理的帮助链接（不转发给前端）：这两条在前端还没起来、sidecar 起不来
-/// 的时候最有用，而前端也没有开外部链接的权限（capability 不开放任意 opener）。
+/// 官网地址：「使用文档」打开它的支持页。同样由 `build.rs` 从 `brand.ts` 注入。
+const WEBSITE_URL: &str = env!("TAVOTTO_WEBSITE_URL");
+
+/// 由壳自己处理的帮助链接（不转发给前端）：在前端还没起来、sidecar 起不来的时候最有用，
+/// 而前端也没有开外部链接的权限（capability 不开放任意 opener）。
+/// 「使用文档」按菜单语言打开官网支持页，路径规则与 `brand.ts` 的 `supportPageUrl` 同一条
+/// （单测对着 brand.ts 查）。「报告问题」不再开 GitHub（要账号、国内常打不开）：它是
+/// `menu-contact-author`，经 `tavotto:menu` 交给前端开应用内的「联系作者」（1.0 清单 S14）。
 /// 其余 `menu-*` 一律经 `tavotto:menu` 交给前端。
-fn help_link(id: &str) -> Option<String> {
+fn help_link(id: &str, locale: i18n::Locale) -> Option<String> {
     match id {
-        "help-docs" => Some(format!("{REPO_URL}#readme")),
-        "help-report-issue" => Some(format!("{REPO_URL}/issues/new/choose")),
+        "help-docs" => Some(format!(
+            "{WEBSITE_URL}{}",
+            match locale {
+                i18n::Locale::ZhCn => "/zh/support/",
+                i18n::Locale::EnUs => "/support/",
+            }
+        )),
         _ => None,
     }
 }
@@ -1307,14 +1337,14 @@ enum ShellAction {
     Quit,
 }
 
-fn shell_action(id: &str) -> Option<ShellAction> {
+fn shell_action(id: &str, locale: i18n::Locale) -> Option<ShellAction> {
     if id == CONNECT_REMOTE_ID {
         return Some(ShellAction::ConnectRemote);
     }
     if id == QUIT_ID {
         return Some(ShellAction::Quit);
     }
-    help_link(id).map(ShellAction::OpenUrl)
+    help_link(id, locale).map(ShellAction::OpenUrl)
 }
 
 /// 菜单动作发给哪个窗口：**当前聚焦的那个**（远程实例窗口在前台时 ⌘S 存的是远程
@@ -1328,7 +1358,11 @@ fn menu_target(focused: &[&str]) -> &'static str {
 }
 
 fn on_menu_event(app: &tauri::AppHandle, id: &str) {
-    match shell_action(id) {
+    let locale = app
+        .try_state::<AppState>()
+        .map(|s| *s.menu_locale.lock().unwrap())
+        .unwrap_or(i18n::DEFAULT_LOCALE);
+    match shell_action(id, locale) {
         Some(ShellAction::OpenUrl(url)) => {
             if let Err(e) = app.opener().open_url(url, None::<&str>) {
                 eprintln!("open help link {id}: {e}");
@@ -1662,7 +1696,7 @@ fn menu_spec(m: &'static i18n::ShellText, macos: bool) -> Vec<Entry> {
     let mut help = vec![
         item("menu-shortcut-help", m.help_shortcuts, None),
         item("help-docs", m.help_docs, None),
-        item("help-report-issue", m.help_report_issue, None),
+        item("menu-contact-author", m.help_report_issue, None),
         Sep,
         item("menu-diagnostics", m.help_diagnostics, None),
     ];
@@ -3048,7 +3082,10 @@ mod tests {
                     "壳自己处理的 id 与 golden 不同（macos={macos}）"
                 );
                 for id in &shell {
-                    assert!(shell_action(id).is_some(), "{id} 挂在菜单上壳却不处理");
+                    assert!(
+                        shell_action(id, locale).is_some(),
+                        "{id} 挂在菜单上壳却不处理"
+                    );
                 }
             }
         }
@@ -3113,18 +3150,44 @@ mod tests {
         assert!(brand.contains(&format!("export const REPO_URL = '{REPO_URL}'")));
     }
 
-    /// 帮助菜单的两条链接由壳自己打开，而且只从 `REPO_URL` 派生；
+    /// 「使用文档」按菜单语言打开官网支持页（与 `brand.ts` 的 `supportPageUrl` 同一条路径规则，
+    /// 两侧都不手写域名）；「报告问题」不再是链接，而是转发给前端的 `menu-contact-author`。
     /// 别的 id 一律不当链接（否则 `menu-*` 会被吞掉、前端收不到）。
     #[test]
-    fn help_links_derive_from_the_repo_url_and_nothing_else_opens() {
-        let docs = help_link("help-docs").expect("使用文档没有链接");
-        let issue = help_link("help-report-issue").expect("报告问题没有链接");
-        for url in [&docs, &issue] {
-            assert!(url.starts_with(REPO_URL), "{url} 不是从 REPO_URL 派生的");
-        }
-        assert_eq!(issue, format!("{REPO_URL}/issues/new/choose"));
-        for id in ["menu-export", "menu-settings", "help", "", "help-docs-x"] {
-            assert_eq!(help_link(id), None, "{id} 不该被当成帮助链接");
+    fn help_docs_opens_the_website_support_page_in_the_menu_language() {
+        let brand = include_str!("../../web/src/lib/brand.ts");
+        assert!(brand.contains(&format!("export const WEBSITE_URL = '{WEBSITE_URL}'")));
+        assert!(
+            brand.contains("locale === 'zh-CN' ? '/zh/support/' : '/support/'"),
+            "brand.ts 的 supportPageUrl 路径规则变了，壳这边要跟着改"
+        );
+        assert_eq!(
+            help_link("help-docs", i18n::Locale::ZhCn).as_deref(),
+            Some(format!("{WEBSITE_URL}/zh/support/").as_str())
+        );
+        assert_eq!(
+            help_link("help-docs", i18n::Locale::EnUs).as_deref(),
+            Some(format!("{WEBSITE_URL}/support/").as_str())
+        );
+        for locale in LOCALES {
+            let docs = help_link("help-docs", locale).unwrap();
+            assert!(
+                !docs.starts_with(REPO_URL),
+                "使用文档不该再开 GitHub：{docs}"
+            );
+            for id in [
+                "menu-export",
+                "menu-settings",
+                "menu-contact-author",
+                "help-report-issue",
+                "help",
+                "",
+                "help-docs-x",
+            ] {
+                assert_eq!(help_link(id, locale), None, "{id} 不该被当成帮助链接");
+            }
+            // 「报告问题」交给前端开应用内「联系作者」，壳自己不处理
+            assert_eq!(shell_action("menu-contact-author", locale), None);
         }
     }
 
@@ -3132,12 +3195,15 @@ mod tests {
     #[test]
     fn connect_remote_is_a_shell_action_not_a_link() {
         assert_eq!(
-            shell_action(CONNECT_REMOTE_ID),
+            shell_action(CONNECT_REMOTE_ID, i18n::DEFAULT_LOCALE),
             Some(ShellAction::ConnectRemote)
         );
-        assert_eq!(help_link(CONNECT_REMOTE_ID), None);
+        assert_eq!(help_link(CONNECT_REMOTE_ID, i18n::DEFAULT_LOCALE), None);
         assert!(!CONNECT_REMOTE_ID.starts_with("menu-"));
-        assert_eq!(shell_action("menu-open-project"), None);
+        assert_eq!(
+            shell_action("menu-open-project", i18n::DEFAULT_LOCALE),
+            None
+        );
     }
 
     /// 菜单动作跟着焦点走：远程实例窗口在前台时 ⌘S 存的是远程的排版，
@@ -3989,7 +4055,10 @@ mod tests {
                 assert_eq!(quit[0].1, want, "macos={macos}");
             }
         }
-        assert_eq!(shell_action(QUIT_ID), Some(ShellAction::Quit));
+        assert_eq!(
+            shell_action(QUIT_ID, i18n::DEFAULT_LOCALE),
+            Some(ShellAction::Quit)
+        );
         assert!(!QUIT_ID.starts_with("menu-"), "退出不转发给前端");
     }
 }

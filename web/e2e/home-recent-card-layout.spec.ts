@@ -30,7 +30,7 @@ async function asReturningUser(page: Page) {
 
 /**
  * 最近项目卡遇上超长路径（坚果云 / iCloud：中文 + 邮箱 + 无空格长串）：每张卡仍是等宽的一列，
- * 缩略图格占满卡的内宽（不被文字撑塌成竖条），路径在卡内被 TailPath 截断，不横穿相邻卡。
+ * 缩略图格占满卡的内宽（不被文字撑塌成竖条），路径在卡内被 PathText（中间省略）收住，不横穿相邻卡。
  * 合伙人 beta 0.19.0b1 的截图是这个形状；结构上靠整条链 min-w-0 / w-full / overflow-hidden 保证。
  */
 test('最近项目卡 超长路径：等宽列、缩略图占满内宽、路径不溢出卡边界', async ({ app, page }) => {
@@ -54,7 +54,7 @@ test('最近项目卡 超长路径：等宽列、缩略图占满内宽、路径�
       [...document.querySelectorAll<HTMLElement>('[data-home-recent]')].map((li) => {
         const card = li.querySelector<HTMLElement>('[data-card]')!.getBoundingClientRect()
         const thumb = li.querySelector<HTMLElement>('button span[aria-hidden]')!.getBoundingClientRect()
-        const path = li.querySelector<HTMLElement>('[dir="rtl"]')
+        const path = li.querySelector<HTMLElement>('[data-middle-ellipsis="path"]')
         const p = path?.getBoundingClientRect()
         return { card: [card.left, card.right], thumbW: thumb.width, pathRight: p?.right ?? null, w: card.width }
       }),

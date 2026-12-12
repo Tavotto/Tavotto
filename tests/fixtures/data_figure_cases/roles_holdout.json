@@ -715,6 +715,13 @@
       "intensity"
      ],
      "group": null
+    },
+    {
+     "x": "x_um",
+     "y": [
+      "y_um"
+     ],
+     "group": null
     }
    ]
   },

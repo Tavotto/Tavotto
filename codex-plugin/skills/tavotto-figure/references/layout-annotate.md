@@ -32,7 +32,7 @@
 | --- | --- |
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
 | `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
-| `shape` | `shape`（`ellipse` / `rect`，缺省 `ellipse`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color` |
+| `shape` | `shape`（`ellipse`〔缺省〕/ `rect` / `triangle` / `diamond` / `polygon` / `star`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color`、`stroke`（`false` = 无描边）、`rotationDeg`（−360–360，绕中心顺时针）、`sides`（`polygon` 缺省 6、`star` 缺省 5；3–12）、`starRatio`（只 `star`，0.05–0.95，缺省 0.382 = 正五角星） |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
 | `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |
 | `box` | `fit`（本批里要框住的元素名）、`padding_mm`、`dash`、`cornerRadius` |
@@ -146,3 +146,16 @@
 - `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
 - **示意图框与框级覆盖**：示意图框默认是 `container` 角色（线色 `container.line`、线宽 `container.stroke`，不涂底；要涂底写 `style: {fill: {"ref": "container.fill"}}`），直接写 `color` / `strokePt` 字面值压过它；形状也可以写 `role: "container"`。框条目可带 `tokens: {"preset"?: "gray", "values"?: {路径: 值}}`——只对这个框和框里的条目生效（叠在画布级之上，存在外框线上）；对已有的框改它，用补丁 `{"op": "set_tokens", "frame": "示意图框 · 名字", "tokens": {…}}`（`reset` 回到画布级的值）。这样「这一幅按期刊 A 的样式、那一幅按海报样式」不用逐个改色。
 - **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` / `glyph` / `graph` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
+
+## 想清楚「几张图怎么排」：`tavotto_layout_story`
+
+用户说「帮我把这几张图排成一个故事」时，先 `tavotto_layout_story`（只读、免费）读摘要：每张图的短号、毫米框、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；`measured: false` 的图只有外框，别替它编内容。
+然后用文字回答：先讲哪张、哪几张放一起比较、哪张是主结果，**以及为什么**。只给意图，不要编毫米坐标；目的不明（看不出要比较什么、哪张是主结果）就先问用户，别猜。真正排版与写入在 Tavotto 里的排版助手完成。
+
+## 直接排：`tavotto_layout_arrange_plan` / `tavotto_layout_arrange_apply`（高级版）
+
+想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange_plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange_apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate_undo`。
+- 没有高级版授权：回结构化 `pro_required`（不是错误，一个字没写），把那句话转给用户即可，不必重试。
+- 意图没排成（`intent.applied=false`）：方案是按图的位置排的，写不写问用户。
+- 向用户说版面只转述 `echo` 里「实际版面」那一行（按求解结果算的），不要按意图或自己的推断说位置；主图超过 2×2 或整版三分之二时排不成，照实说。
+- 桌面开着同一份排版时按字段三方合并并入：桌面碰过位置的那张图整份不并，会回到另存 / 覆盖。

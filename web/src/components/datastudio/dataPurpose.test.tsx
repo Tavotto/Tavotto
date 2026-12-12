@@ -158,12 +158,12 @@ describe('主图下面「为什么不是这张」', () => {
     await show({})
     expect(q('[data-candidate-whynot]')).toBeNull()
     act(() => img().dispatchEvent(new Event('load')))
-    expect(img().style.maxHeight).toContain('100cqh - 250px')
+    expect(img().style.height).toContain('100cqh - 250px')
     await act(async () => root.unmount())
     host.remove()
     await show({ why_not: { code: 'order_prefers_line', guidance: [], tier: 'perception' } })
     act(() => img().dispatchEvent(new Event('load')))
-    expect(img().style.maxHeight).toContain('100cqh - 270px')
+    expect(img().style.height).toContain('100cqh - 270px')
   })
 
   it('bar_error 现有的说明句（个别点会藏在柱里）一字不改，与这句并存', async () => {

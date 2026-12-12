@@ -1,5 +1,5 @@
 # ruff: noqa: F811 - `project` 是从 test_ai_data_propose 导入的 fixture，用例参数同名
-"""`propose(understand=False)`：不起「读懂数据」的后台任务（ADR 0178，`ai-agent-bridge.md`「显式不起任务」）。
+"""`propose(understand=False)`：不起「读懂数据」的后台任务（ADR 0178，`ai-data-figure.md`「显式不起任务」）。
 
 判据的主语：**这一次请求有没有让后端走到 `ai_data_roles.start`（= 一次模型出站）**，不是响应里有没有某个键——
 所以用「有可用连接 + 一个数调用次数的假传输」量：带 `understand: false` 时传输零调用、响应没有 `understanding`，候选与不带参数时逐字相同；

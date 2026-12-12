@@ -4,7 +4,24 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
-import { card, openDetails, pill, primary } from './prepCard'
+import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
+
+// 界面词取自语言包，不在用例里写死（S11 改过措辞）
+const ORIGIN_UNKNOWN_ONE = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { line: { originUnknown_other: string } } }
+).prep.line.originUnknown_other.replace('{{count}}', '1')
+// 「{{product}} 不会替你安装：」这一半：取 {{product}} 之后的部分，避开品牌占位
+const ORIGIN_LIST_INTRO_TAIL = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { origin: { detail: { listIntro: string } } } }
+).prep.origin.detail.listIntro
+  .split('{{product}}')
+  .pop()!
+  .replace(/[：:]\s*$/, '')
+  .trim()
 
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
@@ -141,6 +158,8 @@ async function startToWorkdir(page: Page, a: RunningApp) {
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto(a.baseURL)
   await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 60_000 })
+  // 欢迎状态列出项目里的脚本、卡不自动弹出：从命令面板「显示项目检查结果」打开选择卡（导入即扫描、零执行）
+  await openScanResultsFromPalette(page)
   await expect(card(page)).toHaveAttribute('data-prep-state', 'choose', { timeout: 90_000 })
   await card(page).locator('[data-scan-target="scripts/figure1.py"]').click()
   await primary(page).click()
@@ -285,7 +304,9 @@ test(
       await expect(card(page)).toHaveAttribute('data-prep-state', 'deps', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'auto_fix')
       await expect(primary(page)).toHaveCount(1)
-      await expect(card(page).locator('[data-prep-install]')).toContainText('python-docx')
+      // 标题点名「哪个脚本需要装什么」，下面一行说装到哪（UX 4：缺组件是一张卡，不再有三张）
+      await expect(card(page).locator('[data-prep-line]')).toContainText('python-docx')
+      await expect(card(page).locator('[data-prep-install]')).toContainText('管理的环境')
       // 授权前什么都没发生：没有受管环境、没有执行、宿主没动
       expect((await environment(page, a)).project.managed.exists).toBe(false)
       expect(execs(w)).toEqual([])
@@ -302,9 +323,9 @@ test(
       expect(impact.creates_environment).toBe(true)
       expect(impact.modifies_user_environment).toBe(false)
 
-      // 一次授权：点「打开并运行」（V2 PR4：报告里有 run_when_ready、这次只装进 Tavotto 自己的环境，它取代「安装」）——
+      // 一次授权：点「安装并运行」（V2 PR4：报告里有 run_when_ready、这次只装进 Tavotto 自己的环境，它取代「安装」）——
       // 授权合同（只进受管环境、只装项目声明的）就是这一次点击的范围：装好 → 按新环境重新检查 → 执行恰好一次 → 画好一张图就自动进入编辑，没有逐包弹窗
-      await expect(primary(page)).toHaveText('打开并运行')
+      await expect(primary(page)).toHaveText('安装并运行')
       await primary(page).click()
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       await expect(card(page)).toHaveCount(0)
@@ -350,7 +371,7 @@ test(
       await startToWorkdir(page, a)
       await expect(card(page)).toHaveAttribute('data-prep-state', 'origin_unknown', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'undetermined')
-      await expect(card(page).locator('[data-prep-line]')).toHaveText('有 1 个库的来源还没法确定')
+      await expect(card(page).locator('[data-prep-line]')).toHaveText(ORIGIN_UNKNOWN_ONE)
       // 一句话 + 一个主按钮；主按钮是后端报告里的「运行」改口的「仍然运行」，不是安装
       await expect(primary(page)).toHaveCount(1)
       await expect(primary(page)).toHaveText('仍然运行')
@@ -360,7 +381,7 @@ test(
       const reason = details.locator('[data-origin-reasons] li')
       await expect(reason).toHaveCount(1)
       await expect(reason).toHaveAttribute('data-origin-reason', 'unverified')
-      await expect(details.locator('[data-origin-reasons]')).toContainText('不会替你装')
+      await expect(details.locator('[data-origin-reasons]')).toContainText(ORIGIN_LIST_INTRO_TAIL)
       await expect(reason).toContainText('查不清它是从哪来的')
       // 后端的同一份事实：只有计数与闭集原因码，没有名字
       const dep = reports()

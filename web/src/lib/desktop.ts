@@ -46,6 +46,22 @@ export function isDesktop(): boolean {
 export type BootstrapResult = 'ok' | 'failed' | 'skipped' | 'unauthenticated'
 
 /**
+ * 换不到会话时那一页说哪句话、给不给「重新加载」（体验报告 v3.1 缺陷清单 P2）：
+ * - 桌面壳里 failed：nonce 被吃掉 / 重复使用，重新打开应用会经 stdin 换一枚新的——原文案与「重新加载」不变；
+ * - 浏览器里 failed：链接里的一次性启动凭据已经兑换过（关掉标签页后重开同一条带 `#dnonce` 的链接），且这个浏览器
+ *   没有仍有效的会话 cookie。网页拿不到新凭据（ADR 0008：只有本机进程凭 secret 才能 relaunch），重新加载只会落到
+ *   「没有会话」那一页，所以不给按钮，直接说出唯一能走通的一步：在终端再次运行；
+ * - unauthenticated（没带凭据的手敲地址）：原文案。
+ */
+export function bootFailureView(
+  r: 'failed' | 'unauthenticated',
+  desktopShell: boolean,
+): { key: 'boot.desktopSessionFailed' | 'boot.browserLinkSpent' | 'boot.sessionUnauthenticated'; reload: boolean } {
+  if (r === 'unauthenticated') return { key: 'boot.sessionUnauthenticated', reload: true }
+  return desktopShell ? { key: 'boot.desktopSessionFailed', reload: true } : { key: 'boot.browserLinkSpent', reload: false }
+}
+
+/**
  * 一次性会话建立（桌面与浏览器模式同一条路）。必须在任何 API 调用之前完成
  * （main.tsx 等它 resolve 后才 render）；fragment 先清后请求，nonce 不留在
  * 地址栏与会话历史里。
@@ -87,7 +103,7 @@ export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
 /**
  * 系统菜单转发过来的动作 id——与 `src-tauri/src/main.rs` 里 `menu-*` 的
  * MenuItem id **严格同源**（`tests/test_desktop_i18n.py` 两侧比集合）。
- * 帮助菜单的两条链接（`help-*`）由壳自己打开，不在这里。
+ * 帮助菜单的「使用文档」（`help-docs`）由壳自己打开，不在这里；「报告问题」是 `menu-contact-author`，在这里。
  */
 export const MENU_ACTIONS = [
   'menu-settings',
@@ -116,6 +132,7 @@ export const MENU_ACTIONS = [
   'menu-toggle-right',
   'menu-shortcut-help',
   'menu-diagnostics',
+  'menu-contact-author',
 ] as const
 export type MenuAction = (typeof MENU_ACTIONS)[number]
 
@@ -742,7 +759,7 @@ export async function runCodexIntegration(action: 'install' | 'doctor' | 'upgrad
  * spawn_failed——**不把它当句子显示给用户**。
  */
 export async function runHostIntegration(
-  action: 'list' | 'connect' | 'disconnect' | 'sync' | 'sync_plugins' | 'connect_force_skill',
+  action: 'list' | 'connect' | 'disconnect' | 'sync' | 'sync_plugins' | 'connect_force_skill' | 'disconnect_all',
   host?: string,
   projectRoot?: string,
 ): Promise<string> {

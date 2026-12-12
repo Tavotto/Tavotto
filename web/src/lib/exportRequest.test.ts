@@ -489,7 +489,8 @@ describe('EPS 与 TIFF（ADR 0046）', () => {
 
   it('EPS 只在「原图 + 有脚本」时可用，不可用时说得出原因', () => {
     expect(epsAvailability('canvas', 'Fig1.pdf')).toEqual({ ok: false, reason: 'canvas_scope' })
-    expect(epsAvailability('original', null)).toEqual({ ok: false, reason: 'no_script' })
+    // 没选中任何图：不说「没有脚本」
+    expect(epsAvailability('original', null)).toEqual({ ok: false, reason: 'no_figure' })
     // 素材清单里没有 script = 注册表没有这张图的脚本
     expect(epsAvailability('original', 'Fig1.pdf')).toEqual({ ok: false, reason: 'no_script' })
     useAssetStore.setState({
@@ -503,7 +504,7 @@ describe('EPS 与 TIFF（ADR 0046）', () => {
   it('单图档（没有范围选择）静默退到画布时，EPS 的原因不再指向不存在的「每张图单独导出」', () => {
     // 没有脚本的图（静态文件 / 原文件已删）：先说「没有脚本」，不叫用户去运行一个不存在的脚本
     expect(epsAvailability('canvas', 'Fig1.pdf', null, true)).toEqual({ ok: false, reason: 'no_script' })
-    expect(epsAvailability('canvas', null, null, true)).toEqual({ ok: false, reason: 'no_script' })
+    expect(epsAvailability('canvas', null, null, true)).toEqual({ ok: false, reason: 'no_figure' })
     useAssetStore.setState({
       byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } },
     } as never)

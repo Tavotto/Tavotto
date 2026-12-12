@@ -29,7 +29,7 @@
     "diagPreparing": "正在准备诊断包…",
     "diagReady": "诊断包 · {{size}}",
     "diagFailedPrepare": "诊断包没准备好，请取消勾选或稍后再试。",
-    "diagTooLarge": "诊断包太大了，没法一起发送，请取消勾选。",
+    "diagTooLarge": "诊断包过大，无法一并发送，请取消勾选。",
     "diagContents": "查看会发送的内容",
     "diagKindsTitle": "包含",
     "emailLabel": "回信邮箱（选填）",
@@ -185,7 +185,7 @@
     "previewModeFigure": "原图预览",
     "previewModeLayout": "版面预览",
     "previewLayoutCycle": "换位置",
-    "previewLayoutCycleHint": "切换图表在论文版面中的排布位置",
+    "previewLayoutCycleHint": "切换图在论文版面中的排布位置",
     "previewLayoutSampleNote": "仅作为排版参考，版面预览不会被导出",
     "previewLayoutUnavailable": "当前无法读取图幅尺寸，暂不支持按真实比例入版预览",
     "previewLayoutSlotSpec": "{{w}} × {{h}} mm · {{spec}} · {{column}} {{colW}} mm",
@@ -222,8 +222,11 @@
     "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
     "redrawingBitmaps": "正在重画位图…",
     "redrawBitmapsKept": "{{files}} 重画后和原件对不上，这次照原文件导出。",
-    "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
+    "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「重新生成」对照确认。",
+    "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
+    "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
+    "svgNeedsRun": "导出 SVG 前，请确认已运行这些图的脚本：{{files}}。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
     "cancelExport": "取消导出",
@@ -238,7 +241,7 @@
     "checkScopeCanvasNamed": "查整个画布「{{name}}」",
     "checkScopeFigureNamed": "仅查原图「{{name}}」",
     "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
-    "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（版面按画布，保真度较低）。",
+    "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（排版按画布，保真度较低）。",
     "exportAsCanvas": "改按画布导出",
     "checkingFigure": "正在确认这张图……",
     "conflict": "导出目录里已经有 {{files}}。",
@@ -249,7 +252,9 @@
     "epsUnavailable": {
       "canvas_scope": "EPS 只支持导出单张图：在单图编辑里导出，或选「每张图单独导出」。",
       "figure_not_ready": "这张图现在还不能导出 EPS：它需要由脚本重新画一遍。请先运行这张图的脚本，再回来导出。",
-      "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。"
+      "no_figure": "请先选中要导出的图。EPS 只能由脚本生成。",
+      "no_script": "此图没有可重新运行的脚本。EPS 只能由脚本生成。",
+      "unavailable": "这张图现在无法导出 EPS。"
     },
     "exported": "导出完成：{{files}}",
     "signoffReady": "已导出 · {{formats}}",
@@ -325,6 +330,8 @@
     "title": "导出",
     "transparent": "透明背景（仅 PNG / TIFF）",
     "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
+    "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
+    "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
     "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致：",
     "advancedLabel": "高级",
     "strictToggle": "导出后逐项复核成稿",
@@ -405,7 +412,7 @@
     "recoverFailUnavailable": "暂时读不到这份排版，请稍后重试。",
     "recoverFailForeign": "这份副本不属于当前项目，没有打开。",
     "recoverIssueInvalid": "读不了",
-    "recoverIssueChartSource": "图表来源缺失或损坏",
+    "recoverIssueChartSource": "计算图表来源缺失或损坏",
     "recoverIssueTooLarge": "文件太大，没有读取",
     "recoverIssueTooNew": "来自更新版本的 Tavotto，这个版本读不了",
     "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
@@ -420,7 +427,7 @@
     "recoverStale": "这份排版在你查看之后又变了，列表已刷新。请再看一眼再恢复。",
     "recoverTruncated": "只扫描了一部分，可能还有更多没列出来。",
     "recoverUnavailable": "本机排版暂时读不出来。",
-    "recoverUnverified": "现在没法确认这份排版有没有被改过，没有打开。请稍后重试，列表已刷新。",
+    "recoverUnverified": "暂时无法确认这份排版是否被改动过，未予打开。请稍后重试，列表已刷新。",
     "recoverUnnamed": "未命名排版",
     "saveAs": "另存为",
     "saveTitle": "另存为新排版",
@@ -454,10 +461,10 @@
     "splashConnecting": "正在连接 Codex…",
     "splashFetchFailed": "取回会话状态失败。重新打开这张图；仍然如此请连同下面的诊断一起报告。",
     "splashFetching": "正在从 Tavotto 取回会话状态…",
-    "splashNoHost": "此画布需在支持 MCP Apps 的 Codex 中打开。没有界面的宿主里，同一套 tavotto_* 工具同样可以打开、编辑、检查和导出。",
+    "splashNoHost": "此画布需在支持交互画布的 Codex 中打开。在没有界面的环境中，同样可以通过 {{product}} 的工具完成打开、编辑、检查和导出。",
     "splashStripped": "宿主交给画布的工具结果里没有会话（structuredContent 为空）。多半是结果超过了宿主的体积上限被清空——升级 Tavotto 插件后重新打开这张图；仍然如此请连同下面的诊断一起报告。",
-    "splashWaiting": "正在等待 tavotto_open_figure 的结果…",
-    "splashWaitingLong": "还没有收到 tavotto_open_figure 的结果（已等 {{seconds}} 秒）。工具已经返回成功的话，是宿主没把结果交给画布：重新打开这张图；仍然如此请连同下面的诊断一起报告。",
+    "splashWaiting": "正在等待打开结果…",
+    "splashWaitingLong": "尚未收到打开结果（已等待 {{seconds}} 秒）。若工具已显示成功，则是宿主未将结果交给画布：请重新打开这张图；仍然如此，请连同下方的诊断信息一并反馈。",
     "synced": "已同步",
     "inspectionUnknown": "（{{files}} 未核验）",
     "inspectionFailed": "（{{files}} 核验未通过）"
@@ -641,7 +648,7 @@
       },
       "readiness": {
         "label": "显示项目接入状态",
-        "keywords": "readiness status editable jr jieru 接入 可编辑 仅版面 仅排版 为什么不能编辑"
+        "keywords": "readiness status editable jr jieru 接入 可编辑 仅版面 仅排版 仅可排版 待连接 待关联脚本 为什么不能编辑"
       },
       "project-scan": {
         "label": "显示项目检查结果",
@@ -841,7 +848,7 @@
     "loadAnother": "换一个脚本",
     "mobileNote": "精确编辑更适合桌面浏览器。这里可以查看画布；元素树与属性页需要更宽的屏幕。",
     "noFigureBody": "pyplot 里没有留下 figure。下面的脚本输出可能说明了原因。",
-    "noFigureTitle": "脚本跑完了，但没有产生 Matplotlib figure。",
+    "noFigureTitle": "脚本已运行完成，但没有产生 Matplotlib 图。",
     "overrides_other": "{{count}} 条修改",
     "panelGone": "图不见了。重新加载脚本。",
     "pendingEdits": "有改动待应用",
@@ -931,7 +938,7 @@
     "useForCanvas": "用于当前画布",
     "useForCanvasSaveFirst": "先保存这份样式的改动，再用于画布",
     "binding": {
-      "builtinDefault": "默认规范",
+      "builtinDefault": "通用可读性",
       "current": "当前项目使用",
       "globalMissing": "全局清单里已没有此配置。项目的快照仍然有效。",
       "source": {
@@ -944,7 +951,8 @@
     },
     "builtin": "内置",
     "builtin.spec.free-form-v1": "自由排版",
-    "builtin.spec.lab-publication-v1": "默认规范",
+    "builtin.spec.lab-publication-v1": "严格检查",
+    "builtin.spec.readability-v1": "通用可读性",
     "builtin.style.default": "默认样式",
     "clearField": "清除{{field}}",
     "conflict": "「{{name}}」已在别处被修改。请重新打开后再编辑。",
@@ -1055,7 +1063,8 @@
     "journalBadge": "期刊要求 · 只读",
     "leaveJournalTitle": "不再按「{{journal}}」检查？",
     "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-    "leaveJournalConfirm": "改用这套规范"
+    "leaveJournalConfirm": "改用这套规范",
+    "unnamed": "未命名"
   },
   "readiness": {
     "addToCanvas": "添加到画布",
@@ -1068,7 +1077,7 @@
     "emptyTitle": "项目里还没有图",
     "group": {
       "editable": "可编辑",
-      "layout_only": "仅版面",
+      "layout_only": "仅可排版",
       "pending": "需要处理"
     },
     "link": "连接",
@@ -1115,8 +1124,8 @@
     "staleReport": "显示上次成功取回的状态，可能已过期。",
     "summary": {
       "editable": "可编辑",
-      "layoutOnly": "仅版面",
-      "pending": "待连接"
+      "layoutOnly": "仅可排版",
+      "pending": "待关联脚本"
     },
     "title": "项目接入状态",
     "useScript": "用 {{script}}",
@@ -1196,7 +1205,7 @@
   },
   "registry": {
     "addToCanvas": "把 {{stem}} 添加到画布",
-    "addedToCanvas": "已把 {{stem}} 作为运行时图添加到画布",
+    "addedToCanvas": "已将 {{stem}} 添加到画布。",
     "probeTraceback": "诊断详情",
     "reason_dynamic_stems": "文件名来自运行期",
     "reason_infrastructure": "工具/测试脚本",
@@ -1248,7 +1257,7 @@
       "exporting": "正在生成…",
       "licenseAfter": "。",
       "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。若你另外允许，AI 也可能用你接入的模型自带的联网搜索。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+      "privacy": "渲染、编辑与导出均在运行引擎的机器上完成：默认是本机；连接远程实例时为对应的服务器。{{product}} 会主动进行以下联网：检查更新，并默认在后台下载新版本；每天同步一次期刊规范目录；已激活 {{pro}} 时，每天刷新一次授权（授权过期 30 天后停止）；已接入 Codex 时，更新 Codex 插件；已创建审阅链接时，查询新的审阅意见。以下内容仅在你操作或同意后发送：用量统计；诊断包与来信；审阅链接的图像；修复时的报错摘要（不含路径和用户名）；安装软件包或工具时的下载请求。使用 {{product}} Agent 时，你的指令及所需内容经 {{product}} 中转发送给模型服务商，中转不保存内容。你自己接入的 AI 按其自身隐私设置处理请求。桌面版在启动时检查更新，目前没有应用内关闭开关。完整说明见隐私政策。",
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
@@ -1267,6 +1276,7 @@
           "mcp_tool_call": "AI Agent 调用 Tavotto 工具：哪个工具、成功与否、错误的大类、耗时分档、宿主是 Codex、Claude 还是其他；不含工具的参数与返回内容（路径、脚本名、图内文字）。",
           "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
           "data_figure_result": "数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。",
+          "pro_feature_result": "{{pro}} 功能的运行结果：使用了哪一项、是否完成及未完成的原因代码、图的数量与耗时分档；不含文件名、图中文字和数据内容。",
           "app_started": "应用启动：桌面版还是浏览器版。",
           "canvas_created": "新建画布：空白、来自项目还是复制。",
           "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -1297,7 +1307,8 @@
       },
       "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
       "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
-      "paletteCredits": "推荐配色收录了 Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri 的科学色图与 ggsci 的期刊风格方案，许可见 THIRD_PARTY_NOTICES.md。Crameri 色图的引用："
+      "creditsTitle": "致谢",
+      "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见安装目录中的 THIRD_PARTY_NOTICES.txt。引用 Crameri 色图时，请使用如下文献："
     },
     "agents": {
       "announce": {
@@ -1315,7 +1326,7 @@
         "doneNewSession": "装好了。请新开一个 Codex 会话，旧会话看不到新工具。",
         "error": {
           "bad_action": "不允许此操作。",
-          "bad_output": "命令跑完了，但没有可读结果，可能被中断。重试一次；仍然如此，就在终端里跑 tavotto codex doctor 看原文。",
+          "bad_output": "命令已结束，但没有可读取的结果，可能被中断。请重试一次；仍然如此，请发送诊断信息。",
           "canvas_incomplete": "插件不完整：内嵌画布缺失或损坏，或与随包清单不符。Codex 里的工具照常可用，只是没有画布。重装插件（先 codex plugin remove tavotto@tavotto，再 codex plugin add tavotto@tavotto），再点一次安装。这次没有改动文件。",
           "cli_not_found": "找不到本机的 Tavotto 命令行（tavotto-cli）。安装包可能不完整，重装桌面版即可。",
           "codex_cli_missing": "找不到 codex 命令。请先自行安装 Codex CLI，装好后再点一次。",
@@ -1674,7 +1685,7 @@
           "other": "其他诊断文件",
           "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
           "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
-          "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
+          "detail_logs": "应用、引擎与渲染进程日志的末尾（原文）",
           "detail_state": "会话状态文件（含损坏副本清单）",
           "detail_requests": "最近的后端请求记录（只有方法、路由、状态码、耗时、错误码）",
           "detail_overrides": "正在编辑的图的样式改动",
@@ -1863,7 +1874,7 @@
         "privatePythonAction": "继续"
       },
       "disabled": {
-        "noBasePython": "这台电脑没有 {{product}} 能用的 Python（需要 {{min}}–{{max}}），也没法自动准备。请安装后回到这里。",
+        "noBasePython": "这台电脑没有 {{product}} 能用的 Python（需要 {{min}}–{{max}}），也无法自动准备。请安装后回到这里。",
         "noProject": "打开一个项目后才能管理它的 {{product}} 环境。",
         "other": "包管理暂时不可用。"
       },
@@ -2162,6 +2173,11 @@
       "disconnect": "断开",
       "disconnectTitle": "断开 {{name}}？",
       "disconnectBody": "本机保存的 Key 会被删除。",
+      "changeAccount": "更换账号",
+      "changeAccountTitle": "更换 {{name}} 账号？",
+      "changeAccountBody": "将打开浏览器重新登录，本机 {{product}} 的账号也会一并更换。",
+      "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
+      "disconnectSubscriptionBody": "断开后将不再使用该订阅，本机 {{product}} 的登录不受影响。",
       "advanced": "高级",
       "loading": "正在读取…",
       "err": {
@@ -2186,10 +2202,6 @@
         "no_model": "没有这个模型",
         "unreachable": "连不上这个地址"
       },
-      "outbound": {
-        "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
-        "reference": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
-      },
       "subtitle": "连接一个 AI，用于改图或修复环境。",
       "method": {
         "subscription": "订阅登录",
@@ -2205,7 +2217,7 @@
         "hintChatgpt": "用 ChatGPT 订阅登录",
         "hintClaude": "用 Claude 订阅登录",
         "hosted": "内置",
-        "hintHosted": "Pro 会员专享"
+        "hintHosted": "{{pro}} 会员专享"
       },
       "back": "返回",
       "savedRefreshFailed": "已保存，但没能刷新状态。",
@@ -2213,7 +2225,7 @@
       "titleConvert": "连接一个 AI 来转换",
       "subtitleConvert": "把 {{name}} 转成可编辑版本需要一个 AI。连上后会自动开始。",
       "starter": {
-        "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+        "subscription": "有 ChatGPT 订阅：用账号登录",
         "subscriptionLayered": "有 ChatGPT 订阅",
         "key": "没有订阅：填一个 API Key",
         "other": "其他方式",
@@ -2226,14 +2238,15 @@
         "reinstallToEnable": "重新安装 {{product}} CLI 以启用",
         "broken": "找到了 {{product}}，但打不开",
         "needsAuth": "还没登录",
-        "disabled": "已在设置里关闭",
+        "disabled": "已断开",
         "install": "安装并登录",
         "reinstall": "重新安装",
-        "enable": "打开",
+        "enable": "重新连接",
         "installingPct": "正在安装… {{pct}}%"
       },
       "hostedUse": "使用",
       "hostedInUse": "使用中",
+      "hostedUnlock": "开通 {{pro}} 以启用",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "取消",
@@ -2250,71 +2263,60 @@
       }
     },
     "hosts": {
-      "title": "接入 AI 编辑器",
+      "title": "AI 编辑器",
       "connect": "接入",
+      "repair": "修复",
       "retry": "重试",
-      "running": "接入中…",
+      "running": "正在接入…",
       "connected": "已接入",
-      "notDetected": "未检测到",
-      "disconnected": "已断开",
-      "doneNewSession": "接好了。请在 {{host}} 里新开一个会话。",
+      "viaPlugin": "已通过 {{product}} 插件接入",
+      "needsRepair": "连接已失效",
+      "updateAvailable": "有新版本",
+      "update": "更新",
+      "updating": "正在更新…",
+      "next": {
+        "newChat": "请在 {{host}} 中新建对话，即可使用 {{product}}。",
+        "reopen": "请重新打开 {{host}}，即可使用 {{product}}。",
+        "quit": "请完全退出 {{host}} 后重新打开，即可使用 {{product}}。"
+      },
       "more": "{{host}} 的更多操作",
       "disconnect": "断开",
-      "stepsTitle": "详情",
+      "missing": "未安装的编辑器（{{count}}）",
+      "disconnectAll": "全部断开",
+      "disconnectAllTitle": "断开所有 AI 编辑器？",
+      "disconnectAllBody": "{{product}} 将移除自己写入的设置，你的其他设置不受影响。",
+      "disconnectAllFailed": "未能断开 {{hosts}}。请重试。",
+      "overwrite": "恢复默认使用说明",
+      "overwriteTitle": "恢复 {{host}} 的默认使用说明？",
+      "overwriteBody": "你修改过的内容将替换为 {{product}} 自带的版本。",
+      "overwriteConfirm": "恢复",
+      "cancel": "取消",
       "announce": {
-        "ok": "完成。",
-        "failed": "没有接好。"
-      },
-      "skillModified": "你改过那份使用说明，所以没有动它。",
-      "stepState": {
-        "done": "完成",
-        "skipped": "无需改动",
-        "failed": "失败"
-      },
-      "step": {
-        "project_root": "项目文件夹",
-        "detect": "检测",
-        "config": "写配置",
-        "trust": "信任 Tavotto",
-        "register": "登记",
-        "unregister": "移除登记",
-        "skill": "使用说明",
-        "health": "启动检查",
-        "server": "MCP 服务",
-        "host": "编辑器"
+        "ok": "操作已完成。",
+        "failed": "操作未能完成。"
       },
       "error": {
-        "host_not_installed": "没检测到 {{host}}。装好并至少打开一次后再试。",
-        "mcp_server_not_bundled": "这一版 Tavotto 不带 MCP 服务，请升级桌面版。",
-        "project_root_rejected": "不能选整个主目录或磁盘根目录，请选一个具体的项目文件夹。",
-        "config_unreadable": "无法解析 {{host}} 的配置文件（可能含有注释或非标准格式）；为保护原文件，未做修改。展开详情查看文件路径。",
-        "config_write_failed": "写不进 {{host}} 的配置文件。展开详情看是哪个文件。",
-        "host_cli_failed": "{{host}} 的命令行没能完成登记。展开详情看原文。",
-        "server_health_failed": "配置已写好，但 Tavotto 的服务没能启动。展开详情看原因。",
-        "codex_install_failed": "Codex 没接好。展开详情看卡在哪一步。",
-        "skill_source_missing": "这一版 Tavotto 里没带使用说明，请升级桌面版。",
-        "skill_write_failed": "接好了，但写不进 {{host}} 的使用说明目录。展开详情看是哪个目录。",
-        "unknown_host": "不认识这个编辑器。",
-        "cli_not_found": "找不到本机的 Tavotto 命令行（tavotto-cli）。安装包可能不完整，重装桌面版即可。",
-        "spawn_failed": "无法启动 Tavotto 命令行。再试一次。",
-        "bad_output": "命令跑完了，但没有可读结果。再试一次。",
-        "bad_args": "参数不对。",
-        "bad_host": "不认识这个编辑器。",
-        "bad_action": "不允许此操作。",
+        "app_not_in_applications": "请先将 {{product}} 拖到「应用程序」文件夹并从那里打开，再接入 AI 编辑器。",
+        "host_not_installed": "未找到 {{host}}。请安装并打开一次 {{host}}，然后重试。",
+        "mcp_server_not_bundled": "当前版本的 {{product}} 不完整。请更新或重新安装 {{product}}。",
+        "project_root_rejected": "请选择一个具体的项目文件夹，而不是整个主目录或磁盘。",
+        "config_unreadable": "{{host}} 的设置文件中有无法识别的内容，为保护你的原有设置，{{product}} 未作修改。",
+        "config_write_failed": "{{product}} 无法写入 {{host}} 的设置。请确认 {{host}} 没有在更新，然后重试。",
+        "host_cli_failed": "{{host}} 未能完成登记。请确认 {{host}} 可以正常打开，然后重试。",
+        "server_health_failed": "{{product}} 的服务未能启动，{{host}} 的设置没有改动。请重新打开 {{product}} 后重试。",
+        "codex_install_failed": "未能在 {{host}} 中安装 {{product}} 插件。请检查网络连接后重试。",
+        "skill_source_missing": "当前版本的 {{product}} 不完整。请更新或重新安装 {{product}}。",
+        "skill_write_failed": "已接入，但 {{product}} 的使用说明未能放入 {{host}}。AI 仍可使用 {{product}}。",
+        "unknown_host": "操作未能完成。请更新 {{product}} 后重试。",
+        "cli_not_found": "{{product}} 的组件不完整。请重新安装 {{product}}。",
+        "spawn_failed": "操作未能完成。请重试；如果问题持续，请重新打开 {{product}}。",
+        "bad_output": "操作未能完成。请重试；如果问题持续，请重新打开 {{product}}。",
+        "bad_args": "操作未能完成。请更新 {{product}} 后重试。",
+        "bad_host": "操作未能完成。请更新 {{product}} 后重试。",
+        "bad_action": "操作未能完成。请更新 {{product}} 后重试。",
         "not_desktop": "此操作仅在桌面版可用。",
-        "other": "没有接好。展开详情看命令的原话。"
-      },
-      "connectedSkill": "已接入 · 技能 {{version}}",
-      "connectedBuiltin": "已接入 · 用内置说明",
-      "connectedPlugin": "已接入 · 插件 {{version}}",
-      "pluginOutdated": "插件 {{version}} · 有新版",
-      "update": "更新",
-      "updating": "更新中…",
-      "skillKept": "技能改过，未更新",
-      "overwrite": "覆盖",
-      "overwriteTitle": "覆盖 {{host}} 里改过的技能？",
-      "overwriteBody": "你改的内容会换成 Tavotto 自带的版本。",
-      "cancel": "取消"
+        "other": "操作未能完成。请重试；如果问题持续，请重新打开 {{product}}。"
+      }
     },
     "license": {
       "label": "{{pro}}",
@@ -2456,7 +2458,7 @@
     "neverScripts": "脚本与源码",
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
-    "reconsentDelta": "比上次多了一项：数据出图的结果（文件类型与规模分档、图的类别、是否画成及原因代码）；不含文件名、列名和数据内容。",
+    "reconsentDelta": "比上次多了三项：AI 修复的过程与结果（涉及常见公开软件包时，会带上包名和版本号）、数据出图的结果、{{pro}} 功能的运行结果；均只含类别、代码、数量与分档，不含文件名、路径、图中文字和数据内容。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",
@@ -2488,6 +2490,7 @@
   },
   "versions": {
     "beforeRestore": "恢复前（{{time}}）",
+    "beforeDeleteCanvas": "删除画布前（{{time}}）",
     "delete": "删除节点",
     "deleteBody": "删除后无法找回，当前排版不受影响。",
     "deleteTitle": "删除节点「{{name}}」？",
@@ -2578,6 +2581,7 @@
       "open": "打开项目",
       "close": "离开项目",
       "before_restore": "恢复前",
+      "before_delete_canvas": "删除画布前",
       "save": "保存"
     },
     "more": "节点操作",
@@ -2765,9 +2769,9 @@
         "later": "稍后",
         "connectedLine": "已连接 {{name}}",
         "change": "更换",
-        "pro": "没有 AI：用 {{product}} Agent（高级版）",
-        "proTitle": "{{product}} Agent（高级版）",
-        "proHint": "输入激活码以激活高级版；没有激活码时可先购买。"
+        "pro": "没有 AI：用 {{product}} Agent（{{pro}}）",
+        "proTitle": "{{product}} Agent（{{pro}}）",
+        "proHint": "输入激活码以激活{{pro}}；没有激活码时可先购买。"
       },
       "start": {
         "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
@@ -2839,10 +2843,10 @@
     "busy": "正在生成…",
     "done": "已下载",
     "download": "下载这一次的诊断",
-    "expired": "这次的记录已被清理，没法再生成当时的诊断了。",
+    "expired": "这次的记录已被清理，无法再生成当时的诊断。",
     "failed": "没能生成，请稍后再试",
     "hint": "只含这一次的步骤、阶段和错误码，不含文件名、路径或参数。",
-    "notFound": "找不到这次的记录（应用可能重启过），没法生成当时的诊断。",
+    "notFound": "找不到这次的记录（应用可能重启过），无法生成当时的诊断。",
     "title": "本次问题的诊断"
   },
   "sourceReview": {
@@ -2855,7 +2859,7 @@
     "redrawnAlt": "按脚本重画的图",
     "confirm": "以重画为基础编辑",
     "keepOriginal": "保留原图",
-    "imageFailed": "有一张图没加载出来，没法对照，请选「保留原图」。"
+    "imageFailed": "有一张图未能加载，无法对照，请选择「保留原图」。"
   },
   "journal": {
     "nanophotonicsUnknownWarning": "此期刊的分辨率来源未记录或无法识别；请核对当前指南和本项目实际生效设置。",
@@ -3091,9 +3095,10 @@
       "too_large": "画面太大了，缩小图幅后再试。",
       "rate_limited": "请求太频繁，过一会儿再试。",
       "network": "连不上审阅服务，检查网络后重试。",
-      "server": "审阅服务暂时出错了，稍后再试。",
+      "server": "审阅服务暂时出现问题，请稍后再试。",
       "client_error": "没有成功，再试一次。",
-      "render_failed": "画面没生成出来，再试一次。"
+      "render_failed": "画面没生成出来，再试一次。",
+      "source_differs": "图文件与脚本当前的输出不一致。"
     },
     "retry": "重试",
     "picker": {
@@ -3199,7 +3204,7 @@
     "descDone": "改动都在项目里，可以撤销。",
     "descPending": "图 {{figs}} 选一档栏宽。",
     "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
-    "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+    "descThin": "这本期刊的要求暂时无法自动判断，请对照原文核对。",
     "figSep": "、",
     "field": {
       "journal": "期刊",
@@ -3286,7 +3291,7 @@
       "failed": "这次没核对成，图一个字没动。",
       "stale": "核对途中画布被改过，这次的结果没写进去。",
       "not_licensed": "投稿核对是{{pro}}功能。",
-      "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。",
+      "unavailable": "{{pro}}组件缺失或版本过旧，本次无法核对。",
       "journal_unknown": "期刊库里没有这本期刊。",
       "nothing": "没有能核对的图。"
     },

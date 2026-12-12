@@ -478,7 +478,23 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     assert all(m.get("jsonrpc") == "2.0" for m in replies)
     by_id = {m.get("id"): m for m in replies}
     assert by_id[1]["result"]["serverInfo"]["name"] == mcp_server.SERVER_NAME
-    assert {t["name"] for t in by_id[2]["result"]["tools"]} == set(mcp_server.HANDLERS)
+    # 「从数据到图」的三个工具跟着 `bridge.data_figure_available()` 走（ADR 0236 §二）：不带依赖装的 wheel 里引擎的数据服务导入不了，
+    # 它们如实不出现——同一个 venv、同一套环境变量里问它一次，别的工具一个不多一个不少
+    data_on = subprocess.run(
+        [str(py), "-c", "from tavotto_mcp import bridge; print(bridge.data_figure_available())"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(work),
+        env=env,
+        check=True,
+        timeout=120,
+    ).stdout.strip()
+    assert data_on in ("True", "False"), data_on
+    expected = set(mcp_server.HANDLERS) - (
+        set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
+    )
+    assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected
     # wheel 里没有画布产物：工具不挂 `_meta.ui`（如实降级，不让宿主对着白框等）
     assert not any("_meta" in t for t in by_id[2]["result"]["tools"])
 

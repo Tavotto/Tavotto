@@ -16,15 +16,17 @@
 import type { AiDataFacts, AiDataSeriesFacts } from '@/lib/api'
 
 /** 散点（relationship 一族）与折线 / 趋势（trend 一族）的画法码：族只在后端配方里，响应不带，所以按码认 */
-const SCATTER = ['scatter', 'scatter_fit']
+const SCATTER = ['scatter_identity', 'scatter', 'scatter_fit', 'field_map']
 const TREND = ['line_points', 'line_band', 'line_units']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
+/** 构成图（每行是一个整体）：堆叠柱「每行一根柱」，并排的柱「每行 K 根柱」 */
+const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsBars' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -58,7 +60,8 @@ export function basisOf(c: {
   const sf = c.series_facts
   // 多个 y 的趋势图：有 `series_facts`、或趋势画法配方的 y 不止一列、或各配各的误差列（不能只看 `error_columns`：普通折线也可以多个 y）。
   // 别的族的多列纵轴（区间 / 构成 / 把列当分组……）不在此列，照旧按 `facts` 写；旧响应的多 y 趋势图有 `facts`（第一条线的数）而没有 `series_facts`
-  const multi = !!sf || ((TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
+  // 几列是重复测量（`values.replicates`）时 `y` 也不止一列，但画的是一个量、有 `facts`：不算多个 y
+  const multi = !!sf || (c.values?.replicates !== true && (TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
   const f = multi ? null : c.facts
   if (!f && !(sf || (multi && c.facts))) return null
   const viaColumn = ERR_COLUMN.includes(c.title_code)
@@ -71,7 +74,10 @@ export function basisOf(c: {
     }
   } else if (f) {
     const trend = TREND.includes(c.title_code)
-    if (viaColumn || RANKED.includes(c.title_code)) {
+    if (COMPOSITION.includes(c.title_code)) {
+      const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
+      main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
+    } else if (viaColumn || RANKED.includes(c.title_code)) {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
@@ -178,4 +184,31 @@ export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined
   if (!Array.isArray(asked) || asked.length < 2 || !adopted || adopted.length === 0) return null
   const want = new Set(asked as string[])
   return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
+}
+
+/**
+ * 预览的这张图能不能换横轴刻度：后端说这根横轴按倍数取值（`roles.xScale`），且这张是趋势一族（散点 / 分布不跟着换）。
+ * 返回此刻的刻度；`log` 时依据行末尾多一句说明，两种都带切换按钮。不适用 = null。
+ */
+export function xScaleOf(roles: { xScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
+  return roles?.xScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.xScale : null
+}
+
+/** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */
+const X_BASIS_CODES = ['wide_first', 'grid', 'grid_named', 'design_block', 'design_levels', 'date', 'picked_user', 'picked_ai'] as const
+export type XBasisCode = (typeof X_BASIS_CODES)[number]
+
+/**
+ * 横轴依据那一句的翻译键与参数。后端点名一律给 `picked_user`（分不出是用户还是「读懂数据」点的）：横轴恰是 AI 套用的那一个（`autoPicks.x` 与 `answers.x` 同值）时改成 `picked_ai`。
+ * 用户自己点的横轴不写句子（`picked_user` = null：他自己选的，不必再说一遍）；没有横轴 / 码不认得 = null。
+ */
+export function xBasisOf(
+  roles: { x: string | null; xBasis?: string | null } | null | undefined,
+  answers: Record<string, unknown>,
+  autoPicks: Record<string, unknown>,
+): { key: `dataFigureV2.basis.xBasis.${XBasisCode}`; column: string } | null {
+  if (!roles || !roles.x || !roles.xBasis) return null
+  let code = (X_BASIS_CODES as readonly string[]).includes(roles.xBasis) ? (roles.xBasis as XBasisCode) : null
+  if (code === 'picked_user') code = autoPicks.x !== undefined && autoPicks.x === answers.x ? 'picked_ai' : null
+  return code ? { key: `dataFigureV2.basis.xBasis.${code}`, column: roles.x } : null
 }

@@ -1,8 +1,36 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { COMPLETED_ONBOARDING, expect, test } from './fixtures'
+
+// 界面词取自语言包，不在用例里写死（S11 改过措辞后这里曾按旧词红在合并组里）
+const WS = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+) as {
+  prep: {
+    convert: {
+      btn: { adopt: string }
+      files: {
+        state: { match: string; differs: string; incomparable: string }
+        chosen: { specify: string; skip: string }
+        adoptAsIs: string
+        askAdopt_other: string
+      }
+    }
+  }
+}
+const CV = WS.prep.convert
+const zh = {
+  match: CV.files.state.match,
+  differs: CV.files.state.differs,
+  incomparable: CV.files.state.incomparable,
+  adoptAsIs: CV.files.adoptAsIs,
+  adopt: CV.btn.adopt,
+  specified: CV.files.chosen.specify,
+  skipped: CV.files.chosen.skip,
+  askAdopt: (count: number) => CV.files.askAdopt_other.replace('{{count}}', String(count)),
+}
 
 // 真实界面 + 真实应用进程；转换会话与采用在 HTTP 边界上给确定的响应（与 convert-reference-retry 同口径：
 // 模型运行与后端判定由 tests/test_convert_missing_outputs.py、test_convert_output_content.py 用真 worker 钉）。
@@ -88,33 +116,33 @@ test(
       const box = await list.boundingBox()
       expect(box && box.y >= 0 && box.y + box.height <= 900 && box.x >= 0 && box.x + box.width <= 1280).toBe(true)
       const stateOf = (name: string) => card.locator(`[data-convert-file="${name}"] [data-convert-file-state]`)
-      await expect(stateOf('same.csv')).toHaveText('一致')
-      await expect(stateOf('diff.csv')).toHaveText('不同')
-      await expect(stateOf('old.xlsx')).toHaveText('没法比')
+      await expect(stateOf('same.csv')).toHaveText(zh.match)
+      await expect(stateOf('diff.csv')).toHaveText(zh.differs)
+      await expect(stateOf('old.xlsx')).toHaveText(zh.incomparable)
       await expect(stateOf('old.xlsx')).toHaveAttribute('title', '旧结果比输入数据还早，可能已经过期')
       const adopt = card.locator('[data-convert-adopt]')
-      await expect(adopt).toHaveText('照样采用')
+      await expect(adopt).toHaveText(zh.adoptAsIs)
 
       // 让 AI 再对一次：发请求、轮询到新清单（不同 → 一致），采用钮回到「采用新版本」
       await card.locator('[data-convert-realign]').click()
-      await expect(stateOf('diff.csv')).toHaveText('一致', { timeout: 15_000 })
+      await expect(stateOf('diff.csv')).toHaveText(zh.match, { timeout: 15_000 })
       expect(realigned).toBe(1)
-      await expect(adopt).toHaveText('采用新版本')
+      await expect(adopt).toHaveText(zh.adopt)
 
       // 缺的两个文件：先点采用只问一句，不采用
       await adopt.click()
       expect(adoptBody).toBeNull()
-      await expect(card).toContainText('还有 2 个文件没处理，仍要采用吗？')
+      await expect(card).toContainText(zh.askAdopt(2))
       // 「我来指定」取消选择框：那一行保持未处理
       page.once('dialog', (d) => void d.dismiss())
       await card.locator('[data-convert-file="a.csv"] [data-convert-file-specify]').click()
       await expect(card.locator('[data-convert-file="a.csv"] [data-convert-file-specify]')).toBeVisible()
       page.once('dialog', (d) => void d.accept('/somewhere/my-a.csv'))
       await card.locator('[data-convert-file="a.csv"] [data-convert-file-specify]').click()
-      await expect(stateOf('a.csv')).toHaveText('已指定')
+      await expect(stateOf('a.csv')).toHaveText(zh.specified)
       await card.locator('[data-convert-file="z.csv"] [data-convert-file-skip]').click()
-      await expect(stateOf('z.csv')).toHaveText('不需要')
-      await expect(adopt).toHaveText('采用新版本')
+      await expect(stateOf('z.csv')).toHaveText(zh.skipped)
+      await expect(adopt).toHaveText(zh.adopt)
       await adopt.click()
       await expect.poll(() => adoptBody).not.toBeNull()
       expect(adoptBody).toEqual({ specified_outputs: [{ name: 'a.csv', file: 'my-a.csv' }] })

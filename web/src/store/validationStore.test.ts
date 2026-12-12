@@ -23,7 +23,8 @@ import {
   useValidationStore,
   VALIDATION_DEBOUNCE_MS,
 } from './validationStore'
-import { emptyProject, type PanelObject } from '@/types/document'
+import { type PanelObject } from '@/types/document'
+import { strictProject } from '@/test/strictProject'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -62,7 +63,7 @@ const manifest = (pt: number) => ({
 })
 
 async function seedProject(pt = 6) {
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_validation')
+  await useDocumentStore.getState().switchDocument(strictProject(), 'd_validation')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
     d.objects = [{ ...panel }]
@@ -177,7 +178,7 @@ describe('失败不清空', () => {
     expect(useValidationStore.getState().issues.length).toBeGreaterThan(0)
     const stop = startValidation()
     await act(async () => {
-      await useDocumentStore.getState().switchDocument(emptyProject(), id)
+      await useDocumentStore.getState().switchDocument(strictProject(), id)
     })
     expect(useValidationStore.getState().ready).toBe(false)
     expect(useValidationStore.getState().issues).toEqual([])

@@ -6,6 +6,7 @@ import { Select } from '@/components/ui/Select'
 import { Spinner } from '@/components/ui/Spinner'
 import { ERROR_KINDS, figureUntouched, readPanelOrigin, type ErrorKind } from '@/lib/dataFigureOrigin'
 import { useAssetStore } from '@/store/assetStore'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useFigureOriginStore } from '@/store/figureOriginStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
@@ -28,6 +29,8 @@ export function ErrorKindRow({ panel, band = false }: { panel: PanelObject; band
   const origin = readPanelOrigin(panel)
   const dataPath = origin?.file.path ?? null
   const digest = useFigureOriginStore((s) => (dataPath ? s.digests[dataPath] : undefined))
+  // 关联文件夹换过：同名文件已是另一份数据，重新核一次
+  const linkGen = useDataFigureStore((s) => s.linkGen)
   const switching = useFigureOriginStore((s) => (s.switching?.panelId === panel.id ? s.switching : null))
   const busy = useFigureOriginStore((s) => s.switching != null)
   const doc = useDocumentStore((s) => s.doc)
@@ -42,7 +45,7 @@ export function ErrorKindRow({ panel, band = false }: { panel: PanelObject; band
   // 每次这一行要出现时都去磁盘核一次数据（回来前保留上一次的结果，不闪）
   useEffect(() => {
     if (wanted && dataPath) void useFigureOriginStore.getState().checkData(dataPath)
-  }, [wanted, dataPath])
+  }, [wanted, dataPath, linkGen])
   if (!wanted || !origin || !figureUntouched(doc, panel, origin, { runtime, bakedCount })) return null
   if (typeof digest !== 'string' || digest !== origin.dataSha256) return null
   const shown: ErrorKind = switching ? switching.kind : origin.kind

@@ -138,7 +138,7 @@ FORBIDDEN_STRENGTHS = frozenset({"firm", "strong"})
 
 # --------------------------------------------------------------------------- 画法闭集
 COMMON_STATUSES = ("coded", "legal_uncoded", "no_template", "missing")
-#: 画法 id → (状态, 族, 一句话)。`coded` 的 14 个与 `ai_data_recipe.CANDIDATE_CODES` 一一对应（测试核）。
+#: 画法 id → (状态, 族, 一句话)。`coded` 的 15 个与 `ai_data_recipe.CANDIDATE_CODES` 一一对应（测试核）。
 METHODS: dict[str, tuple[str, str, str]] = {
     # coded：default_candidates 有码
     "points_mean": ("coded", "comparison", "抖动点 + 均值线（SD）"),
@@ -151,6 +151,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_units": ("coded", "trend", "逐个体连线（需确认个体编号）"),
     "scatter_fit": ("coded", "relationship", "散点 + 描述性拟合线"),
     "scatter": ("coded", "relationship", "散点"),
+    # 平面分布图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
+    "field_map": ("coded", "relationship", "平面分布图（两个位置坐标 + 颜色量）"),
     "hist": ("coded", "distribution", "直方图"),
     "ecdf": ("coded", "distribution", "经验累积分布"),
     "density": ("coded", "distribution", "核密度"),
@@ -171,6 +173,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
     "points_mean_logy": ("legal_uncoded", "comparison", "抖动点 + 均值线，纵轴取对数"),
     "step_line": ("legal_uncoded", "trend", "阶梯线"),
+    # 下面两个没有自己的码：横轴按倍数取值时规则给的就是它们（`ai_data_recipe._geometric_x`），候选码仍是 `line_points` / `line_band`
     "line_points_logx": ("legal_uncoded", "trend", "原始点 + 连线，横轴取对数"),
     "line_band_logx": ("legal_uncoded", "trend", "汇总线 + 误差带，横轴取对数"),
     "scatter_logx": ("legal_uncoded", "relationship", "散点，横轴取对数"),
@@ -180,11 +183,12 @@ METHODS: dict[str, tuple[str, str, str]] = {
     # no_template：族有资格规则、没有模板（`RENDERABLE` 之外）
     "paired_lines": ("no_template", "paired", "配对连线 + 原始点"),
     "heatmap": ("no_template", "matrix", "热图"),
-    "stacked_bar": ("no_template", "composition", "堆叠柱（构成）"),
+    "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
+    "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
     "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
-    "scatter_identity": ("missing", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
+    "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
     "logx_with_zero_control": (
         "missing",
         "trend",
@@ -254,6 +258,10 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
             return "scatter_logxy"
         if log_x:
             return "scatter_logx"
+        if "field_map" in marks:
+            return "field_map"
+        if "identity_line" in marks:
+            return "scatter_identity"
         return "scatter_fit" if "fit_line" in marks else "scatter"
     if fam == "distribution":
         if "hist" in marks:
@@ -272,9 +280,19 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         "interval": "interval_errorbar",
         "trajectories": "trajectories",
     }
+    if fam == "composition":
+        return "stacked_bar" if "stacked_bar" in marks else "grouped_bar"
     if fam == "ranking":
         return "ranking_points" if "points" in main else "ranking_bar"
     return other.get(fam)
+
+
+def method_of(it: dict) -> str | None:
+    """响应里的一张备选 → 画法。响应的 `values` 是界面回填用的那几项，不带误差列（在 `error_column`），也不带 `order`（排序的两种按码认）。"""
+    col = it.get("error_column")
+    if it["title_code"] in ("ranking_points", "ranking_bar"):
+        return it["title_code"]
+    return classify({**it["values"], **({"err": col} if col else {})})
 
 
 # --------------------------------------------------------------------------- 一条用例的输入
@@ -360,17 +378,7 @@ def rules_run(
         },
     )
     items = resp.get("items") or []
-
-    def of(it: dict) -> str | None:
-        # 响应里的 `values` 是界面回填用的那几项，不带误差列；误差列在 `error_column`
-        col = it.get("error_column")
-        if it["title_code"] in (
-            "ranking_points",
-            "ranking_bar",
-        ):  # 响应的 `values` 不带 `order`：排序的这两种按码认
-            return it["title_code"]
-        return classify({**it["values"], **({"err": col} if col else {})})
-
+    of = method_of
     methods = [of(it) for it in items]
     rec = next((of(it) for it in items if it.get("recommended")), None)
     return {
@@ -474,12 +482,14 @@ def _shape(
         else:
             lay = [("step", "none", "main"), ("points", "none", "overlay")]
         return mk("trend", lay, x=x, scale=log, **gx)
-    if method.startswith("scatter") and method != "scatter_identity":
+    if method.startswith("scatter"):
         if not x:
             return None
         lay = [("points", "none", "main")]
         if method == "scatter_fit":
             lay.append(("fit_line", "none", "overlay"))
+        if method == "scatter_identity":
+            lay.append(("identity_line", "none", "overlay"))
         scale = {"scatter_logx": "log_x", "scatter_logxy": "log_xy"}.get(method, "linear")
         return mk("relationship", lay, ys=[y], x=x, scale=scale, **({"group": grp} if grp else {}))
     if method in ("hist", "ecdf", "density", "box_points_single"):
@@ -492,6 +502,12 @@ def _shape(
             "box_points_single": [("box", "none", "main"), ("jitter", "none", "overlay")],
         }[method]
         return mk("distribution", lay, ys=[y])
+    if method in ("stacked_bar", "grouped_bar"):
+        # 模板只画宽表这一种：一个类别列 + 几个部分列（长表的「部分列」写法规则有、模板没有）
+        if not x or len(ys) < 2 or grp:
+            return None
+        mark = "stacked_bar" if method == "stacked_bar" else "bar"
+        return mk("composition", [(mark, "none", "main")], x=x)
     if method in ("ecdf_groups", "hist_groups", "density_groups"):
         if not grp:
             return None
@@ -535,7 +551,9 @@ def _lazy_candidates(profile, values, case: dict, conf: r.Confirmed) -> r.Candid
 
 #: 取自表里现成误差列的画法：不按列角色实例化，直接取规则给出的那份配方（`legal_universe`）。新增这类画法（带 `err` 的 coded 码）必须加进来，否则它走 `_shape`、
 #: 得到 None，规则给出的候选就不在全集里（`test_every_rules_candidate_is_in_its_legal_universe` 拦）
-ERR_METHODS = frozenset({"points_err", "line_err", "bar_err", "ranking_points", "ranking_bar"})
+ERR_METHODS = frozenset(
+    {"points_err", "line_err", "bar_err", "ranking_points", "ranking_bar", "field_map"}
+)
 
 
 def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
@@ -568,7 +586,9 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
     by_err = {
         classify(c.recipe): c.recipe
         for c in cands.items
-        if c.recipe.err or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
+        if c.recipe.err
+        or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
+        or c.recipe.color  # 平面分布图的颜色列也是规则按列名配出来的，同理
     }
     for method, (status, _fam, _t) in METHODS.items():
         if status not in ("coded", "legal_uncoded"):

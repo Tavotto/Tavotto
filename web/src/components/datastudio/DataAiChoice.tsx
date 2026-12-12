@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, Plus, Sparkles, SparklesOff, Unplug } from '
 import { Menu, MenuCheckItem, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '@/components/ui/Menu'
 import { backendErrorMsg, ApiError, type AiDataUnderstandingChoice } from '@/lib/api'
 import { msg } from '@/i18n'
+import { HOSTED_AI_ID } from '@/lib/hostedAi'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
@@ -57,7 +58,7 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
       <SparklesOff size={ICON_SIZE.md} aria-hidden />
     ) : kind === 'unavailable' ? (
       <Unplug size={ICON_SIZE.md} aria-hidden />
-    ) : cur && hasBrandLogo(cur.logo) ? (
+    ) : cur && (cur.logo === HOSTED_AI_ID || hasBrandLogo(cur.logo)) ? (
       <BrandLogo logo={cur.logo} size={16} />
     ) : (
       <Sparkles size={ICON_SIZE.md} aria-hidden />

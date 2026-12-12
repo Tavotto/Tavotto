@@ -14,6 +14,12 @@ export interface ButtonProps
   loading?: boolean
   /** 忙碌时替换的文案；给了它按钮就按两种文案里较宽的那个定宽，不会跳动 */
   loadingLabel?: string
+  /**
+   * 置灰时说一句**为什么不能点、下一步做什么**（「不许无声失败」，docs/rules/frontend/ui-visual-discipline.md）。
+   * 落成原生 `title` + `aria-description`：置灰的原生按钮收不到指针事件，Radix 气泡浮不出来，只有原生 `title` 置灰时照样会出；
+   * 只在置灰（且不是忙碌转圈）时生效，可点时不带。静态扫描 `disabledReasons.test.ts` 认这个属性。
+   */
+  disabledReason?: string
   /** 返回 Promise 时按钮自动置忙并挡住重复提交，直到它 settle */
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<unknown>
 }
@@ -38,6 +44,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     type = 'button',
     loading,
     loadingLabel,
+    disabledReason,
     disabled,
     onClick,
     children,
@@ -113,6 +120,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       onClick={handleClick}
       className={buttonClass({ variant, size, active, className })}
       {...props}
+      {...(disabled && !busy && disabledReason ? { title: disabledReason, 'aria-description': disabledReason } : {})}
     >
       {content}
     </button>

@@ -44,17 +44,75 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import projectroot
+
 #: 同一进程内并发写同一个路径时临时文件不能重名（外面的锁只保证同一份数据
 #: 的顺序，不保证不同路径/不同调用点之间互斥）。
 _SEQ_LOCK = threading.Lock()
 _seq = 0
 
 
+#: 这一族对外报出的全部稳定 code（`tests/test_error_codes.py` 的门禁直接读这个元组）。
+#: 前五个是**阶段**（`AtomicWriteError.code`，消费方按它判断「replace 之前 / 之后」，不许变）；
+#: 后三个是按 errno 归出的**原因**（`AtomicWriteError.public_code`，只给 HTTP 载荷用）。
+ERROR_CODES = (
+    "write_failed",
+    "replace_failed",
+    "mkdir_failed",
+    "dir_fsync_failed",
+    "non_finite_number",
+    "disk_full",
+    "folder_read_only",
+    "file_locked",
+)
+
+#: 「磁盘满 / 配额满」的 errno。
+_NO_SPACE_ERRNOS = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
+#: 「这个位置不让写」的 errno：只读卷与没有权限。重试不会变好，用户要换位置或改权限。
+_DENIED_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
+#: Windows 的「文件被别的进程占着」：ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION。
+_WIN_BUSY = frozenset({32, 33})
+#: 只有这三个阶段的失败才按 errno 归因；`dir_fsync_failed` 表示 replace 已经成功、内容已可见，
+#: 换成「没存上」类的说法会撒谎（`scriptbackup` 也靠它区分「改了没落稳」与「没改」）。
+_CLASSIFIED_STAGES = frozenset({"write_failed", "replace_failed", "mkdir_failed"})
+
+
+def _why(exc: BaseException) -> str:
+    """给 message 用的原因：errno 名 + 系统说明，**不含路径**（`str(OSError)` 会带 filename）。"""
+    num = getattr(exc, "errno", None)
+    name = errno.errorcode.get(num, "") if isinstance(num, int) else ""
+    text = getattr(exc, "strerror", None) or type(exc).__name__
+    return f"{name} {text}".strip()
+
+
+def classify_oserror(stage: str, cause: BaseException | None) -> str:
+    """阶段 + 真实原因 → 对外的稳定 code（`AtomicWriteError.public_code` 与不经它的少数端点共用）。"""
+    if stage not in _CLASSIFIED_STAGES or not isinstance(cause, OSError):
+        return stage
+    num, win = cause.errno, getattr(cause, "winerror", None)
+    if num in _NO_SPACE_ERRNOS:
+        return "disk_full"
+    if win in _WIN_BUSY:
+        return "file_locked"
+    if win == 5:
+        # Windows 的 5（拒绝访问）既可能是「被占着」也可能是「没权限」，按阶段判：
+        # 走到 replace 说明同目录的临时文件刚写成功（目录是可写的），拒绝只能来自目标
+        # 被别的程序占着 / 只读属性——`retry_windows_replace` 同样当它是瞬时占用；
+        # 在写临时文件 / 建目录时就被拒，是这个位置本身不让写。
+        return "file_locked" if stage == "replace_failed" else "folder_read_only"
+    if num in _DENIED_ERRNOS:
+        return "folder_read_only"
+    return stage
+
+
 class AtomicWriteError(OSError):
     """写入失败的结构化形态。
 
-    `code` 是给 HTTP 层直接映射用的稳定枚举，**不要去解析 message**
-    （它是给人看的，措辞会变）。
+    `code` 是**阶段**（write / replace / mkdir / dir_fsync）：`retry_windows_replace`、
+    `scriptbackup`、`envdiag` 等消费方按它判断「replace 之前还是之后」，**不要改它的取值**。
+    `public_code` 才是给 HTTP 层的稳定枚举：同一阶段的失败按真实原因（`__cause__` 的 errno）
+    归成 `disk_full` / `folder_read_only` / `file_locked`，归不出来就是阶段本身。
+    两者都不要去解析 message（它是给人看的，措辞会变，且不含路径）。
     """
 
     def __init__(self, code: str, message: str, path: Path) -> None:
@@ -63,9 +121,13 @@ class AtomicWriteError(OSError):
         self.message = message
         self.path = path
 
+    @property
+    def public_code(self) -> str:
+        return classify_oserror(self.code, self.__cause__)
+
     def as_payload(self) -> dict[str, str]:
         """给 `jsonify` 的载荷（不含路径——路径是本机信息，不进给前端的错误体）。"""
-        return {"error": self.message, "code": self.code}
+        return {"error": self.message, "code": self.public_code}
 
 
 def retry_windows_replace(operation: Callable[[], object]) -> None:
@@ -210,7 +272,9 @@ def _fsync_dir(directory: Path) -> None:
         os.fsync(fd)
     except OSError as exc:
         if exc.errno not in _DIR_FSYNC_UNSUPPORTED:
-            raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", directory) from exc
+            raise AtomicWriteError(
+                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", directory
+            ) from exc
     finally:
         os.close(fd)
 
@@ -244,7 +308,9 @@ def fsync_dir(directory: Path) -> None:
         os.fsync(fd)
     except OSError as exc:
         if exc.errno not in _DIR_FSYNC_UNSUPPORTED:
-            raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", directory) from exc
+            raise AtomicWriteError(
+                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", directory
+            ) from exc
     finally:
         os.close(fd)
 
@@ -273,10 +339,12 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
     umask 建出来，直接 replace 会把 0755 变成 0644；ADR 0110 §五）。设不上就整次失败、原件未动。
     """
     path = Path(path)
+    # 项目根永远不由保存动作创建（B4）：根不在 / 不是同一个目录时抛 `ProjectFolderMissing`，一个字节都没写
+    projectroot.check(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise AtomicWriteError("mkdir_failed", f"无法创建目录：{exc}", path) from exc
+        raise AtomicWriteError("mkdir_failed", f"无法创建目录：{_why(exc)}", path) from exc
 
     tmp = _next_tmp(path)
     try:
@@ -286,20 +354,20 @@ def write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
             os.fsync(f.fileno())
     except OSError as exc:
         _discard(tmp)
-        raise AtomicWriteError("write_failed", f"写入失败：{exc}", path) from exc
+        raise AtomicWriteError("write_failed", f"写入失败：{_why(exc)}", path) from exc
 
     if mode is not None:
         try:
             os.chmod(tmp, mode)
         except OSError as exc:
             _discard(tmp)
-            raise AtomicWriteError("write_failed", f"权限位设不上：{exc}", path) from exc
+            raise AtomicWriteError("write_failed", f"权限位设不上：{_why(exc)}", path) from exc
 
     try:
         os.replace(tmp, path)
     except OSError as exc:
         _discard(tmp)
-        raise AtomicWriteError("replace_failed", f"替换失败：{exc}", path) from exc
+        raise AtomicWriteError("replace_failed", f"替换失败：{_why(exc)}", path) from exc
 
     _fsync_dir(path.parent)
 
@@ -365,13 +433,15 @@ def write_bytes_if_absent(path: Path, data: bytes, *, mode: int | None = None) -
         except FileExistsError as exc:
             collision = exc
         except OSError as exc:
-            raise AtomicWriteError("replace_failed", f"原子新建失败：{exc}", path) from exc
+            raise AtomicWriteError("replace_failed", f"原子新建失败：{_why(exc)}", path) from exc
         try:
             fsync_dir(path.parent)
         except AtomicWriteError:
             raise
         except OSError as exc:
-            raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", path) from exc
+            raise AtomicWriteError(
+                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", path
+            ) from exc
         if collision is not None:
             raise collision
     finally:
@@ -393,10 +463,15 @@ def publish_file(tmp: Path, dest: Path) -> None:
     tmp = Path(tmp)
     dest = Path(dest)
     try:
+        projectroot.check(dest)
+    except projectroot.ProjectFolderMissing:
+        _discard(tmp)
+        raise
+    try:
         dest.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         _discard(tmp)
-        raise AtomicWriteError("mkdir_failed", f"无法创建目录：{exc}", dest) from exc
+        raise AtomicWriteError("mkdir_failed", f"无法创建目录：{_why(exc)}", dest) from exc
     # **必须以可写方式打开。** Windows 上 `os.fsync()` 走 MSVCRT 的 `_commit()`，
     # 而它只接受**可写**句柄：对一个 `O_RDONLY` 的 fd 调用直接回
     # `[Errno 9] Bad file descriptor`。POSIX 上只读 fd 照样 fsync 得了，
@@ -408,20 +483,20 @@ def publish_file(tmp: Path, dest: Path) -> None:
         handle = open(tmp, "rb+")
     except OSError as exc:
         _discard(tmp)
-        raise AtomicWriteError("write_failed", f"临时文件读不出来：{exc}", dest) from exc
+        raise AtomicWriteError("write_failed", f"临时文件读不出来：{_why(exc)}", dest) from exc
     try:
         os.fsync(handle.fileno())
     except OSError as exc:
         handle.close()
         _discard(tmp)
-        raise AtomicWriteError("write_failed", f"临时文件落盘失败：{exc}", dest) from exc
+        raise AtomicWriteError("write_failed", f"临时文件落盘失败：{_why(exc)}", dest) from exc
     else:
         handle.close()
     try:
         os.replace(tmp, dest)
     except OSError as exc:
         _discard(tmp)
-        raise AtomicWriteError("replace_failed", f"替换失败：{exc}", dest) from exc
+        raise AtomicWriteError("replace_failed", f"替换失败：{_why(exc)}", dest) from exc
     _fsync_dir(dest.parent)
 
 
@@ -435,27 +510,30 @@ def publish_file_if_absent(tmp: Path, dest: Path) -> None:
     if tmp.resolve() == dest.resolve() or tmp.parent.resolve() != dest.parent.resolve():
         raise ValueError("临时文件必须与目标不同名并在同一个目录")
     try:
+        projectroot.check(dest)
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise AtomicWriteError("mkdir_failed", f"无法创建目录：{exc}", dest) from exc
+            raise AtomicWriteError("mkdir_failed", f"无法创建目录：{_why(exc)}", dest) from exc
         try:
             fsync_file(tmp)
         except OSError as exc:
-            raise AtomicWriteError("write_failed", f"临时文件落盘失败：{exc}", dest) from exc
+            raise AtomicWriteError("write_failed", f"临时文件落盘失败：{_why(exc)}", dest) from exc
         collision = None
         try:
             _publish_if_absent(tmp, dest)
         except FileExistsError as exc:
             collision = exc
         except OSError as exc:
-            raise AtomicWriteError("replace_failed", f"原子新建失败：{exc}", dest) from exc
+            raise AtomicWriteError("replace_failed", f"原子新建失败：{_why(exc)}", dest) from exc
         try:
             fsync_dir(dest.parent)
         except AtomicWriteError:
             raise
         except OSError as exc:
-            raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", dest) from exc
+            raise AtomicWriteError(
+                "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", dest
+            ) from exc
         if collision is not None:
             raise collision
     finally:
@@ -478,12 +556,13 @@ def publish_directory_if_absent(tmp: Path, dest: Path) -> None:
     dest = dest.parent.resolve() / dest.name
     if tmp == dest or tmp.parent != dest.parent:
         raise ValueError("临时目录与目标必须是不同名的同父目录")
+    projectroot.check(dest)
 
     def directory_identity():
         try:
             info = tmp.lstat()
         except OSError as exc:
-            raise AtomicWriteError("write_failed", f"临时目录无法读取：{exc}", tmp) from exc
+            raise AtomicWriteError("write_failed", f"临时目录无法读取：{_why(exc)}", tmp) from exc
         if (
             not stat.S_ISDIR(info.st_mode)
             or stat.S_ISLNK(info.st_mode)
@@ -499,7 +578,7 @@ def publish_directory_if_absent(tmp: Path, dest: Path) -> None:
     except AtomicWriteError:
         raise
     except OSError as exc:
-        raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", tmp) from exc
+        raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", tmp) from exc
     if directory_identity() != identity:
         raise AtomicWriteError("replace_failed", "临时目录在发布前被替换", tmp)
     try:
@@ -507,13 +586,15 @@ def publish_directory_if_absent(tmp: Path, dest: Path) -> None:
     except FileExistsError:
         raise
     except OSError as exc:
-        raise AtomicWriteError("replace_failed", f"目录原子新建失败：{exc}", dest) from exc
+        raise AtomicWriteError("replace_failed", f"目录原子新建失败：{_why(exc)}", dest) from exc
     try:
         fsync_dir(dest.parent)
     except AtomicWriteError:
         raise
     except OSError as exc:
-        raise AtomicWriteError("dir_fsync_failed", f"目录项落盘失败：{exc}", dest.parent) from exc
+        raise AtomicWriteError(
+            "dir_fsync_failed", f"目录项落盘失败：{_why(exc)}", dest.parent
+        ) from exc
 
 
 def write_json(path: Path, obj: Any, *, indent: int | None = None) -> str:

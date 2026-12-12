@@ -715,7 +715,7 @@ describe('点开一行时读不了：失败出口（失败出口三种结局）'
     expect(formatMessage(useUiStore.getState().statusAction?.label ?? null)).toBe('检查更新')
   })
 
-  it('来自更新版本、读不了（浏览器版没有更新通道）：红字带「发给我们看看」', async () => {
+  it('来自更新版本、读不了（浏览器版没有更新通道）：红字带「发送问题报告」', async () => {
     backend.putSlot('d_new', runtimeDoc('新版本存的'), PJ)
     backend.state.candidates.push({ doc_id: 'd_new', scope: 'project', name: '新版本存的' })
     await mount()

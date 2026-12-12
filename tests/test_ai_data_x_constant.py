@@ -326,7 +326,7 @@ def test_trend_with_a_single_valued_x_reports_only_the_existing_code(tmp_path):
 
 def test_the_new_codes_are_registered_and_the_family_owns_one_of_them():
     assert "x_single_valued" in R.ERROR_CODES and "x_not_usable" in R.ERROR_CODES
-    assert R.FAMILIES["relationship"].rejects == ("x_single_valued",)
+    assert R.FAMILIES["relationship"].rejects == ("x_single_valued", "field_not_planar")
     assert "x_not_usable" in R.COMMON_REJECTIONS
 
 

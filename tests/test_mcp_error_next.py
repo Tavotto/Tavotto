@@ -512,7 +512,9 @@ def _make_sid(tmp_path, script: str, stem: str) -> str:
         cwd=str(figures),
     )
     assert proc.returncode == 0, proc.stderr
-    return bridge.open_figure(str(figures), stem=stem)["session_id"]
+    return bridge.open_figure(str(figures), stem=stem, profile_id="lab-publication-v1")[
+        "session_id"
+    ]
 
 
 @pytest.fixture

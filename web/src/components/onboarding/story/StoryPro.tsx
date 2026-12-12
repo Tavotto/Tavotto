@@ -56,7 +56,7 @@ export function StoryPro() {
     }
   }
   const phase: CapsulePhase = celebrating || active ? 'done' : !entering ? 'pill' : busy ? 'verifying' : 'entry'
-  const hint = translate('onboarding.story.connect.proHint', { ns: 'dialogs' })
+  const hint = translate('onboarding.story.connect.proHint', { ns: 'dialogs', pro: PRO_NAME })
   const done = st('activated', { pro: PRO_NAME })
   const line = failure ? st(`failure.${failure}`, { defaultValue: st('failure.client_error') }) : active ? done : hint
 

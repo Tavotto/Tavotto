@@ -378,7 +378,7 @@ describe('x_measure：不对应下拉的键', () => {
     propose.mockResolvedValue(cands())
     await act(async () => store().setRole('x', 'week'))
     await settle()
-    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ x: 'week' })
+    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ x: 'week', axes: 'user' })
   })
 
   it('自动套用写进去的键不算「用户动过」：之后换了一份不同的建议仍自动套用', async () => {
@@ -429,13 +429,13 @@ describe('多列纵轴', () => {
     await settle()
     await act(async () => store().setRole('y', 'tumor_volume'))
     await settle()
-    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ y: 'tumor_volume' })
+    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ y: 'tumor_volume', axes: 'user' })
     // 回到「把列当分组」的答案，再选真横轴
     propose.mockResolvedValue(cands())
     useDataFigureStore.setState({ answers: { y: ['a', 'b'], x: 'none' } })
     await act(async () => store().setRole('x', 'week'))
     await settle()
-    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ y: 'a', x: 'week' })
+    expect(propose.mock.calls.at(-1)![0].answers).toEqual({ y: 'a', x: 'week', axes: 'user' })
   })
 
   it('动过下拉：胶囊的悬停说明把列名用「、」连起来', async () => {

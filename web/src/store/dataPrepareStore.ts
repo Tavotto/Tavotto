@@ -9,15 +9,18 @@ import {
   aiDataPrepareStart,
   aiDataPrepareTranscript,
   backendErrorMsg,
+  isLinkedDataPath,
   type AiDataUnderstandingChoice,
   type AiPrepareSession,
   type AiPrepareTranscriptItem,
 } from '@/lib/api'
+import { needsScriptByName } from '@/lib/prepareAuto'
 import { armPrepareTimer, cancelPrepareTimer } from '@/lib/prepareTimer'
 import { currentProjectId } from '@/lib/session'
+import { useDataBatchStore } from '@/store/dataBatchStore'
 import { dataFigureEpoch, useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
-import type { UiMessage } from '@/i18n'
+import { currentLocale, type UiMessage } from '@/i18n'
 
 /**
  * 「让 AI 整理数据」的页面状态（ADR 0215 接线第 1 期的接口 + 2026-12-01 修订「整理是一段对话」；界面是数据页右栏的一段对话，`PrepareThread`）。
@@ -46,6 +49,8 @@ export interface PrepareSess {
   serverRev: number
   rev: number
   items: AiPrepareTranscriptItem[]
+  /** 这个会话是自动启动的（文件格式需要脚本 / 读懂数据建议写脚本，ADR 0215 修订 2026-12-07）：右栏的隐私说明保持展开 */
+  auto?: boolean
   /** 刚交出去的这一句（对话记录还没取回来时先画一个气泡；`''` = 没写、按默认要求；`null` = 没有在途的） */
   pending: string | null
 }
@@ -57,7 +62,13 @@ interface PrepareStore {
   /** 某个文件上一次请求被拒的那句话与稳定码（起 / 接着说）；下一次提交清掉 */
   errors: Record<string, { msg: UiMessage; code: string } | null>
   probe: () => Promise<void>
-  submit: (path: string, text: string) => Promise<boolean>
+  submit: (path: string, text: string, opts?: { auto?: boolean }) => Promise<boolean>
+  /**
+   * 选中一份文件时自动启动整理（ADR 0215 修订 2026-12-07）。`pick` = 用户在清单里点选（方向键漫游不算）：文件名属于需要脚本的格式才起；
+   * `hint` = 「读懂数据」回了 `script.recommended`：只认用户点选的那份。两条路共同的条件：整理此刻可用、单份（不是合画 / 多选）、这份文件还没有任何整理会话、
+   * 每个（项目, 文件）只自动起一次（用户放下 / 采用 / 失败之后也不再自动起）。
+   */
+  autoStart: (path: string, via: 'pick' | 'hint') => Promise<void>
   cancel: (path: string) => Promise<void>
   /** 放下这个文件上的会话（预算用完想重来 / 整理失败想清掉），读回原始文件 */
   restart: (path: string) => Promise<void>
@@ -69,6 +80,16 @@ interface PrepareStore {
 }
 
 export const prepareKey = (path: string, pj: string | null = currentProjectId()): string => `${pj ?? ''}\u0000${path}`
+
+/** 已经自动起过一次的（项目, 文件）：不论后来会话怎么了（放下 / 采用 / 失败 / 取消），都不再自动起 */
+const autoStarted = new Set<string>()
+/** 用户最近一次在清单里点选的文件（方向键漫游走到的不算）：读懂数据的建议只对它生效 */
+let pickedPath: string | null = null
+/** 测试用：清掉「自动起过」与「点选」记录 */
+export function resetAutoPrepareForTests(): void {
+  autoStarted.clear()
+  pickedPath = null
+}
 
 /** 探测请求序号：只认最新一次 */
 let probeSeq = 0
@@ -144,7 +165,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       running.map(async ([key, cur]) => {
         try {
           const s = await aiDataPrepareGet(cur.sid, cur.pj)
-          if (cur.epoch !== dataFigureEpoch()) return
+          if (cur.epoch !== dataFigureEpoch() || get().sessions[key]?.sid !== cur.sid) return
           patch(key, (c) => fromServer(c, s))
           const next = get().sessions[key]
           // 已经采用：本地不留。第一轮被取消的会话留着——还能在同一个会话里接着说
@@ -154,7 +175,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
             void loadTranscript(key)
           }
         } catch (e) {
-          if (cur.epoch !== dataFigureEpoch()) return
+          if (cur.epoch !== dataFigureEpoch() || get().sessions[key]?.sid !== cur.sid) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
           const code = codeOfError(e)
           if (code === 'prepare_not_found') patch(key, () => null)
@@ -215,10 +236,40 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       set({ probed: { pj: currentProjectId(), ok: false }, sessions: {}, errors: {} })
     },
 
-    submit: async (path, text) => {
+    autoStart: async (path, via) => {
+      if (via === 'pick') pickedPath = path
+      else if (pickedPath !== path) return
+      if (via === 'pick' && !needsScriptByName(path)) return
+      const key = prepareKey(path)
+      if (autoStarted.has(key) || get().sessions[key]) return
+      // 此刻看的还是这一份单个文件（异步等待之后再核一次：用户可能已经点了别的、合画或进了多选）
+      // 并认发起时的项目、项目代际与选择对象：项目 A 点的、探测未回就切到项目 B 再点同名文件，A 的续走不许借 B 的探测结果发出
+      const pj0 = currentProjectId()
+      const ep0 = dataFigureEpoch()
+      const sel0 = useDataFigureStore.getState().selected
+      const stillMine = () => {
+        const df = useDataFigureStore.getState()
+        return currentProjectId() === pj0 && dataFigureEpoch() === ep0 && df.selected === sel0 && df.selected?.path === path && !df.group && df.drawingId == null && !useDataBatchStore.getState().pickMode
+      }
+      if (!stillMine()) return
+      await get().probe()
+      if (!stillMine() || autoStarted.has(key) || get().sessions[key]) return
+      const probed = get().probed
+      if (!prepareUsable(probed, useDataFigureStore.getState().understandingChoice)) return
+      autoStarted.add(key)
+      await get().submit(path, '', { auto: true })
+    },
+
+    submit: async (path, text, opts) => {
       const pj = currentProjectId()
       const ep = dataFigureEpoch()
       const key = prepareKey(path, pj)
+      // 关联文件夹中途换了：这个请求说的是旧文件夹里的那份，回来不再登记
+      const gen = useDataFigureStore.getState().linkGen
+      const moved = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkGen !== gen
+      // 更换的请求已发出、还没回来：后端可能已经换了，不再为旧清单上的文件起新的整理
+      const changing = () => isLinkedDataPath(path) && useDataFigureStore.getState().linkChanging
+      if (changing()) return false
       let cur: PrepareSess | undefined = get().sessions[key]
       const instruction = text.trim()
       if (cur?.state === 'running') return false
@@ -228,19 +279,26 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         // 还有这份文件的会话（整理好 / AI 在问 / 没做成 / 取消了）= 同一段对话接着说；没有或已采用 = 重新起
         if (cur && CONTINUABLE.includes(cur.state)) {
           try {
-            s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid() }, pj)
+            s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid(), locale: currentLocale() }, pj)
           } catch (e) {
             // 会话已经被后端清掉了：当没有过，退回重新起（旧记录一并丢）
             if (codeOfError(e) !== 'prepare_not_found') throw e
+            // 找不到是因为换了文件夹（后端把旧会话作废了）：不重新起——那会在同名的新文件上开一个没人要的整理，还会删掉新文件的本地会话
+            if (ep !== dataFigureEpoch() || moved() || changing()) return false
             patch(key, () => null)
             cur = undefined
-            s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
+            s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid(), locale: currentLocale() }, pj)
           }
         } else {
           cur = undefined
-          s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
+          s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid(), locale: currentLocale() }, pj)
         }
         if (ep !== dataFigureEpoch()) return false
+        if (moved()) {
+          // 后端在更换之后才处理到它：这个会话没人要。新文件上已经登记的同一个会话不动
+          if (!Object.values(get().sessions).some((x) => x.sid === s.sid)) void aiDataPrepareCancel(s.sid, pj).catch(() => undefined)
+          return false
+        }
         set((st) => ({
           sessions: {
             ...st.sessions,
@@ -259,6 +317,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
               question: s.question === true,
               serverRev: typeof s.transcript_rev === 'number' ? Math.max(cur?.sid === s.sid ? cur.serverRev : 0, s.transcript_rev) : (cur?.serverRev ?? 0),
               pending: s.state === 'running' ? instruction : null,
+              ...(opts?.auto || cur?.auto ? { auto: true } : {}),
             } as PrepareSess,
           },
         }))
@@ -266,7 +325,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         void loadTranscript(key)
         return true
       } catch (e) {
-        if (ep !== dataFigureEpoch()) return false
+        if (ep !== dataFigureEpoch() || moved()) return false
         refuse(key, e)
         return false
       }
@@ -280,7 +339,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         const s = await aiDataPrepareCancel(cur.sid, cur.pj)
         if (cur.epoch !== dataFigureEpoch()) return
         // 取消的会话留着：第一轮取消 = 没有结果、可以在同一个会话里接着说；接着说的那一轮取消 = 回到 ready（上一张表还在）
-        patch(key, (c) => fromServer(c, s))
+        patch(key, (c) => (c.sid === cur.sid ? fromServer(c, s) : c))
         void loadTranscript(key)
       } catch {
         // 没取消成：轮询会照常反映真实状态
@@ -316,14 +375,24 @@ export const PREPARE_REASON_KNOWN = ['max_turns', 'budget', 'tool_error_loop', '
 
 
 /**
- * 「让 AI 整理数据」此刻有 AI 可用吗：后端判「读懂数据」有没有在用 AI（`state === 'on'`），而整理只认 Key / 账号登录的连接、不认订阅 CLI——
- * 所以还要看在用的那个连接是不是 `key`。**演示版的近似**：正式版该由后端在清单 / 能力接口里直接给一个「整理可用」的字段（见汇报）。
+ * 「让 AI 整理数据」此刻有可用的连接吗：以后端为准（`understanding.prepare_connection`：Key / 账号登录 / 内置 AI / 用户指定的订阅命令行都算，
+ * 不另在界面里写一套规则）。旧后端没有这个字段时退回旧判据：在用的连接是 `key`。
  */
-export function usesKeyConnection(choice: AiDataUnderstandingChoice | null): boolean {
+export function hasPrepareConnection(choice: AiDataUnderstandingChoice | null): boolean {
+  if (typeof choice?.prepare_connection === 'boolean') return choice.prepare_connection
   if (choice?.state !== 'on' || !choice.connection) return false
   return choice.options.find((o) => o.id === choice.connection)?.kind === 'key'
 }
 
+/** 「让 AI 整理数据」此刻可用吗（纯函数；`usePrepareAvailable` 与 `autoStart` 共用这一处）：探测是当前项目的、探测可用、且后端说有整理能用的连接 */
+export function prepareUsable(probed: { pj: string | null; ok: boolean } | null, choice: AiDataUnderstandingChoice | null): boolean {
+  return probed?.pj === currentProjectId() && probed.ok && hasPrepareConnection(choice)
+}
+
+// 读懂数据判「写脚本能得到更深结果」：对用户点选的那份文件自动起整理（`autoStart` 里核全部条件）
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.scriptHint && st.scriptHint !== prev.scriptHint) void usePrepareStore.getState().autoStart(st.scriptHint, 'hint')
+})
 
 // 整理好的表被采用（提交落了盘）/ 读不了了：本地会话收掉——否则输入框还以为能「接着说」（后端会回「还没好」，那句话是错的）
 useDataFigureStore.subscribe((st, prev) => {
@@ -331,4 +400,16 @@ useDataFigureStore.subscribe((st, prev) => {
   if (!e || e === prev.preparedEnded) return
   const sessions = Object.fromEntries(Object.entries(usePrepareStore.getState().sessions).filter(([, s]) => s.sid !== e.sid))
   usePrepareStore.setState({ sessions })
+})
+
+// 关联文件夹换了：旧文件夹里那些文件的整理会话、报错、「自动起过」「点选过」的记录都作废（同名文件已是另一份数据；后端那头由 `POST / DELETE /api/ai/data-link` 一并收掉）
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.linkGen === prev.linkGen || st.linkGen === 0) return
+  const linked = (key: string) => isLinkedDataPath(key.slice(key.indexOf('\u0000') + 1))
+  for (const k of [...autoStarted]) if (linked(k)) autoStarted.delete(k)
+  if (pickedPath && isLinkedDataPath(pickedPath)) pickedPath = null
+  usePrepareStore.setState((s) => ({
+    sessions: Object.fromEntries(Object.entries(s.sessions).filter(([k]) => !linked(k))),
+    errors: Object.fromEntries(Object.entries(s.errors).filter(([k]) => !linked(k))),
+  }))
 })

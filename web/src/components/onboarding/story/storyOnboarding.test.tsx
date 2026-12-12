@@ -17,6 +17,7 @@ import type { LicenseStatus } from '@/lib/api'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { useAiStore } from '@/store/aiStore'
 import { useLicenseStore } from '@/store/licenseStore'
+import { PRO_NAME } from '@/lib/brand'
 import type { StageFrame as RealStageFrame } from './StageFrame'
 
 declare global {
@@ -160,6 +161,27 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
+  it('站名条是胶囊样式的进度：一条灰槽里各站等宽，当前站标 aria-current，站名条里没有能点的东西；切站时排法不变（固定另起一行）', async () => {
+    await mount()
+    // 单例：页面上只有一条站名条，下面的断言才是在说「这一条」（L-078）
+    const routes = () => host.querySelectorAll<HTMLElement>('[data-story-route]')
+    expect(routes()).toHaveLength(1)
+    const route = routes()[0]!
+    expect(route.tagName).toBe('OL')
+    expect(route.className).toContain('rounded-full')
+    expect(route.className).toContain('grid-flow-col')
+    expect(route.className).toContain('basis-full')
+    expect(route.querySelectorAll('button, a, [role="tab"], [tabindex]')).toHaveLength(0)
+    expect(route.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+    const before = route.className
+    await dataToRefineDone()
+    expect(routes()).toHaveLength(1)
+    expect(routes()[0]!.className).toBe(before)
+    const current = routes()[0]!.querySelectorAll('[aria-current="step"]')
+    expect(current).toHaveLength(1)
+    expect(current[0]!.getAttribute('data-story-station')).toBe('refine')
+  })
+
   it('助手站不留结果：站名下没有结果行，收尾回顾只列做过的几件（没有连 AI 时不出连接那一行）', async () => {
     await mount()
     await dataToRefineDone()
@@ -286,6 +308,13 @@ describe('「从数据到图」关着（进引导时固定）：只有脚本路'
     await next() // → 助手
     expect(bubble('fix')).not.toBeNull()
     expect(bubble('data')).toBeNull()
+    // 氛围气泡是装饰：对读屏隐藏；强调气泡（用户点名的四件）照常读（2026-12-12）
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-story-bubbles] [data-story-bubble]')].filter(
+      (el) => !el.closest('[aria-hidden="true"]'),
+    )
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.every((el) => el.hasAttribute('data-emph'))).toBe(true)
+    expect(document.querySelectorAll('[data-story-bubble-ambient]:not([aria-hidden="true"])')).toHaveLength(0)
     await next() // → 导出
     await next() // 导出
     await report({ legendMoved: true, exported: true })
@@ -320,7 +349,7 @@ describe('助手站', () => {
     // 内容区只有标题与「连接区 + 按钮」两块：没有四件事、选项、可粘贴的写法
     expect([...q('[data-story-step]')!.children].map((x) => x.tagName === 'H1' || x.hasAttribute('data-story-below'))).toEqual([true, true])
     expect(q('[data-story-tasks]')).toBeNull()
-    expect(q('[data-connect-outbound]')).toBeNull()
+    expect(q('[data-connect-privacy]')).toBeNull()
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
     expect(q('[data-connect-starter="key"]')).not.toBeNull()
@@ -352,7 +381,7 @@ describe('助手站', () => {
     await toAssistant()
     await click('[data-connect-layer-open="key"]')
     expect(q('[data-connect-layered="keys"]')).not.toBeNull()
-    expect(q('[data-connect-outbound]')).toBeNull()
+    expect(q('[data-connect-privacy]')).toBeNull()
     await click('[data-connect-layer-back]')
     expect(q('[data-connect-layered="root"]')).not.toBeNull()
     await click('[data-connect-layer-open="other"]')
@@ -411,8 +440,8 @@ describe('助手站', () => {
     // 未连接：全页唯一的实心按钮就是表单的「连接」，「稍后」仍是文字样式
     expect([...host.querySelectorAll('[data-story-left] [data-variant="primary"]')].length).toBe(1)
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
-    // 第三层也没有外发说明（只在真连接弹窗里）
-    expect(q('[data-connect-outbound]')).toBeNull()
+    // 第三层也没有「隐私政策」链接（只在真连接弹窗里）
+    expect(q('[data-connect-privacy]')).toBeNull()
   })
 
   it('第一行左侧是分层专用的短句「有 ChatGPT 订阅」；未连接时全页没有实心主按钮', async () => {
@@ -439,7 +468,7 @@ describe('助手站', () => {
     await toAssistant()
     const rows = [...host.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')].map((x) => x.getAttribute('data-connect-starter'))
     expect(rows).toEqual(['subscription', 'key', 'other', 'extra'])
-    expect(q('[data-connect-starter="extra"]')!.textContent).toContain(t('onboarding.story.connect.pro', { ns: 'dialogs', product: 'Tavotto' }))
+    expect(q('[data-connect-starter="extra"]')!.textContent).toContain(t('onboarding.story.connect.pro', { ns: 'dialogs', product: 'Tavotto', pro: PRO_NAME }))
     await click('[data-connect-layer-open="extra"]')
     expect(q('[data-connect-layered="extra"] [data-story-pro]')).not.toBeNull()
     expect(q('[data-license-capsule]')).not.toBeNull()
@@ -459,7 +488,7 @@ describe('助手站', () => {
 })
 
 describe('窗框让位', () => {
-  it('macOS 红绿灯（overlay 窗框）：左栏上内边距固定 24（矮窗也不收到 16），品牌标让开红绿灯；别的窗框不加', async () => {
+  it('macOS 红绿灯（overlay 窗框）：左栏上内边距固定 40（矮窗也不收），品牌标与红绿灯隔开约 19px；别的窗框不加', async () => {
     await mount()
     expect(q('[data-story-left]')!.style.paddingTop).toBe('')
     await act(async () => root.unmount())
@@ -467,7 +496,7 @@ describe('窗框让位', () => {
     vi.stubGlobal('__TAVOTTO_WINDOW_CHROME__', 'overlay')
     root = createRoot(host)
     await mount()
-    expect(q('[data-story-left]')!.style.paddingTop).toBe('24px')
+    expect(q('[data-story-left]')!.style.paddingTop).toBe('40px')
   })
 })
 

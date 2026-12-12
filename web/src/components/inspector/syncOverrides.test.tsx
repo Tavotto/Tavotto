@@ -113,7 +113,7 @@ beforeEach(() => {
   useProjectStore.setState({ project: null } as never)
   useAssetStore.setState({
     panels: ASSETS,
-    byId: Object.fromEntries(ASSETS.map((a) => [a.id, a])),
+    byId: { ...Object.fromEntries(ASSETS.map((a) => [a.id, a])), 'Fig2.png': { id: 'Fig2.png', mtime: 1 } },
   } as never)
 })
 

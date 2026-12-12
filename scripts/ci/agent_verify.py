@@ -532,6 +532,9 @@ def _base_env() -> dict[str, str]:
 def scenario_env(sdir: Path, scenario: Scenario) -> dict[str, str]:
     env = _base_env()
     env["TAVOTTO_DATA_DIR"] = str(sdir / "work" / "data")
+    # 配置目录（最近项目 / 收藏 / 同意状态）与数据目录是两个开关：只设数据目录时，
+    # 场景里打开的项目会写进真实用户 App 的「最近项目」。
+    env["TAVOTTO_CONFIG_DIR"] = str(sdir / "work" / "config")
     env["MPLCONFIGDIR"] = str(sdir / "work" / "mpl")
     # benchmark.py / lab 工具的持久化根：绝不碰 /srv/tavotto-ci 里的真基线。
     env["TAVOTTO_CI_STATE_ROOT"] = str(sdir / "work" / "ci-state")

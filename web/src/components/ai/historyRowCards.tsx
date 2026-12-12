@@ -20,6 +20,7 @@ import { supported, toWaterfall } from '@/lib/execTrace'
 import { modelBrandKey } from '@/lib/modelVendor'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { NoticeReveal, Notice } from '../ui/Notice'
 import { Popover } from '../ui/Popover'
 import { buildTree, computeMetrics, formatCost, formatSeconds, formatTokens, hasInterval, leafType, walk } from './traceWaterfall/utils'
@@ -204,8 +205,8 @@ export function HistoryDetailsCard({
       <dl className="m-0 grid grid-cols-[3.25rem_1fr] gap-x-2 gap-y-1.5">
         <dt className="text-ink-3">{t('panel.scriptLabel')}</dt>
         <dd className="m-0 min-w-0">
-          <code className="inline-block max-w-full truncate rounded-xs bg-surface-2 px-1 align-bottom font-mono text-ink-2">
-            {script || t('panel.none')}
+          <code className="block max-w-full rounded-xs bg-surface-2 px-1 font-mono text-ink-2">
+            {script ? <MiddleEllipsis text={script} kind="path" title={false} /> : t('panel.none')}
           </code>
         </dd>
         <dt className="text-ink-3">{t('history.snapshot')}</dt>

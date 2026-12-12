@@ -607,6 +607,11 @@ _workers: dict[tuple[str, ...], "EngineWorker"] = {}
 # Detached workerd handles whose supervisor close has not been confirmed. A
 # parent object's _dead flag does not prove its spawn-hash entry was removed.
 _pending_retirements: dict[tuple[str, ...], list["WorkerdWorker"]] = {}
+#: 名额被正在收尾的会话占着时，最多容忍多久**一条都没收完**（秒；每收完一条重新计）；到点才如实报「未确认关闭」。
+#: 大于 workerd 一次关闭的上限（`SHUTDOWN_TIMEOUT` + 5 s 余量）
+RETIRE_WAIT = 15.0
+#: 有会话收尾完（确认或失败）时叫醒在等名额的 `_acquire`。自带一把独立的锁，等待者不持 `_lock`
+_retire_done = threading.Condition()
 
 
 def _run_payload(run) -> dict:
@@ -1173,6 +1178,9 @@ def recovery_params(exc: "WorkerError") -> dict:
       实际证据才有）。数值一律是字符串——那是已发布的线格式。
     * TeX 工具链（`texdiag.ERROR_CODES`）：`command` / `file` / `line`，有才带。
     * `script_source_missing`：`script`（脚本文件名，不是路径）。
+    * `script_error`：出错现场 `exception`（异常类型名）、`line`（用户脚本里的行号，字符串）与 `excerpt`
+      （`[{n, text}]`，出错行前后各 2 行，至多 5 行）；worker 认不出的键不带。**`excerpt` 是用户源码，只进本机
+      界面**：遥测与诊断包逐字段挑选、从不读 `params`；敏感运行 worker 就不给它（`_attach_local_detail` 再兜一道）。
     * 其余码：空（不为凑形状捏造字段）。
     """
     extra = getattr(exc, "extra", None) or {}
@@ -1228,6 +1236,8 @@ def recovery_params(exc: "WorkerError") -> dict:
         raw = str(extra.get("script") or getattr(exc, "script_name", "") or "")
         name = raw.replace("\\", "/").rsplit("/", 1)[-1]
         return {"script": name} if name else {}
+    if exc.code == SCRIPT_ERROR_CODE:
+        return _script_site_params(extra.get("script_site"))
     if exc.code == ARGUMENTS_ERROR_CODE:
         params = {}
         if extra.get("argv_count"):
@@ -1236,6 +1246,38 @@ def recovery_params(exc: "WorkerError") -> dict:
             params["parse_kind"] = str(extra["parse_kind"])
         return params
     return {}
+
+
+#: `script_error` 现场里 `excerpt` 的形状上限（worker 已按同一组数字截过；这里是父进程再核一次，不信线上的任何东西）
+SCRIPT_SITE_EXCERPT_LINES = 5
+SCRIPT_SITE_LINE_CHARS = 200
+_SCRIPT_SITE_EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+
+def _script_site_params(fact: object) -> dict:
+    """worker 的 `script_site` 事实 → `script_error` 的恢复字段（形状关；缺了 / 不合形状的键不带）。"""
+    if not isinstance(fact, dict):
+        return {}
+    params: dict = {}
+    name = fact.get("exception")
+    if isinstance(name, str) and _SCRIPT_SITE_EXCEPTION.fullmatch(name):
+        params["exception"] = name
+    line = fact.get("line")
+    if isinstance(line, int) and not isinstance(line, bool) and line > 0:
+        params["line"] = str(line)
+        rows = fact.get("excerpt")
+        if isinstance(rows, list):
+            excerpt = [
+                {"n": row["n"], "text": row["text"][:SCRIPT_SITE_LINE_CHARS]}
+                for row in rows[:SCRIPT_SITE_EXCERPT_LINES]
+                if isinstance(row, dict)
+                and isinstance(row.get("n"), int)
+                and not isinstance(row.get("n"), bool)
+                and isinstance(row.get("text"), str)
+            ]
+            if excerpt:
+                params["excerpt"] = excerpt
+    return params
 
 
 def traceback_tail(text: str | None, limit: int = LOCAL_TRACEBACK_LIMIT) -> tuple[str, bool]:
@@ -4141,6 +4183,7 @@ class EngineWorker:
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
         data_points: list | None = None,
+        transparent: bool = False,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
@@ -4170,6 +4213,8 @@ class EngineWorker:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                # QA 1207 P1-5：位图用的透明中间 PDF；不传就一个字节不多
+                **({"transparent": True} if transparent else {}),
                 # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
                 **({"data_points": data_points} if data_points is not None else {}),
             },
@@ -5068,6 +5113,7 @@ class WorkerdWorker:
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
         data_points: list | None = None,
+        transparent: bool = False,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
@@ -5098,6 +5144,8 @@ class WorkerdWorker:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                # QA 1207 P1-5：位图用的透明中间 PDF；不传就一个字节不多
+                **({"transparent": True} if transparent else {}),
                 # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
                 **({"data_points": data_points} if data_points is not None else {}),
             },
@@ -5977,6 +6025,8 @@ def _acquire(
     watcher_synced = False
     needs_watch_sync = False
     retiring = ()
+    closing: list = []
+    retire_deadline: float | None = None
     # One acquisition owns one immutable environment decision, including a
     # caller's preparation pin. Watcher/retirement waits must not reselect from
     # a shared project record another script may have changed meanwhile.
@@ -5989,6 +6039,11 @@ def _acquire(
             with _seg("retire_wait_ms"):
                 _confirm_retirements(key, retiring)
             retiring = ()
+        if closing:
+            with _seg("retire_wait_ms"):
+                if _wait_for_retirement(closing, retire_deadline):
+                    retire_deadline = None
+            closing = []
         if needs_watch_sync:
             # Only a new/replacement execution boundary, never a hot render.
             # This must stay outside _lock (watcher -> refresh -> pool).
@@ -6144,6 +6199,18 @@ def _acquire(
                 if len(unconfirmed) >= cap:
                     # Unknown retirements count against cold-session capacity.
                     # Never drop a fence merely to admit a different script.
+                    # 其中只是**正在正常收尾**的（刚被 LRU 淘汰）不是「关不掉」：出锁等它收完再来，名额照样不超。
+                    # 图数多过上限时整画布改样式，每张图都会走到这里。
+                    closing = [
+                        old
+                        for olds in _pending_retirements.values()
+                        for old in olds
+                        if getattr(old, "_retiring", False) is True
+                    ]
+                    if retire_deadline is None:
+                        retire_deadline = time.monotonic() + RETIRE_WAIT
+                    if closing and time.monotonic() < retire_deadline:
+                        continue
                     raise WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
             if (w is None or why) and not decided:
                 force_decide = True
@@ -6289,6 +6356,7 @@ def _detach_for_retirement(keys) -> list:
             continue
         if not is_fenced(w):
             del _workers[k]
+        w._retiring = True  # 在同一把锁里立：等名额的人看见它就知道「正在收尾」，`_shutdown_retired` 收完才放下
         victims.append((k, w))
     return victims
 
@@ -6860,12 +6928,27 @@ def _forget_retirement_locked(key, worker) -> None:
 
 def _shutdown_retired(key, worker) -> None:
     try:
-        confirmed = worker.shutdown() is True
-    except Exception:  # noqa: BLE001 — retain the fence when cleanup itself fails
-        LOG.warning("worker 优雅关停失败，保留会话退役屏障: %s", worker.script_name)
-        return
-    if confirmed:
-        _forget_retirement(key, worker)
+        try:
+            confirmed = worker.shutdown() is True
+        except Exception:  # noqa: BLE001 — retain the fence when cleanup itself fails
+            LOG.warning("worker 优雅关停失败，保留会话退役屏障: %s", worker.script_name)
+            return
+        if confirmed:
+            _forget_retirement(key, worker)
+    finally:
+        # 销账之后才算收尾完：被叫醒的 `_acquire` 重数时这条已经不占名额
+        with _retire_done:
+            worker._retiring = False
+            _retire_done.notify_all()
+
+
+def _wait_for_retirement(workers, deadline: float) -> bool:
+    """（不持任何池锁）等 `workers` 里任意一条收尾完 → True；到点 → False。关成没成由调用方回锁里重数。"""
+    with _retire_done:
+        return _retire_done.wait_for(
+            lambda: any(getattr(w, "_retiring", False) is not True for w in workers),
+            timeout=max(0.0, deadline - time.monotonic()),
+        )
 
 
 def _confirm_retirements(key, workers) -> None:
@@ -6911,6 +6994,7 @@ def invalidate(
     run=None,
     *,
     only_run: bool = False,
+    any_source: bool = False,
     force: bool = False,
     spare_unbuilt: bool = False,
     targets: tuple[WorkerTarget, ...] | None = None,
@@ -6926,6 +7010,9 @@ def invalidate(
     给了 `run` = 只作废这一份配置的会话（用户重跑 / 试运行某一份参数，不该把同脚本别的参数的热会话顺手杀掉）。
     `only_run=True` 把"这一份"也用在 `run=None` 上：只作废**不带参数**的那条会话（试运行 / 重跑无参数的脚本时，
     同脚本别的配置的热态编辑不该被顺手打断）。
+    `any_source=True`（与 `only_run` 连用，用户「停止」用）：同一（项目, 脚本, 运行配置）下**所有所选产物身份**的会话都算——
+    来源图 / 已采用图幅的面板渲染带 `artifact_source`，池键多一段产物身份，按 `artifact_source=None` 匹配会漏掉真正在跑的那条。
+    运行配置仍严格相等（无参数 = 键里没有 `run:` 段），别的配置的会话不动。
     `force=True` is an explicit rerun: synchronously retire old workers before
     another acquisition can reuse workerd's spawn hash. An unconfirmed supervisor
     close refuses the rerun and retains its handle for a later retirement retry.
@@ -6939,6 +7026,19 @@ def invalidate(
     with _lock:
         if figures_dir is None:
             keys = [k for k in _workers if k[1] == script_name]
+        elif only_run and any_source:
+            run_seg = f"run:{run.key}" if run is not None else None
+            prefix = (_norm_dir(figures_dir), script_name)
+            keys = [
+                k
+                for k in _workers
+                if k[:2] == prefix
+                and (
+                    run_seg in k[2:]
+                    if run_seg is not None
+                    else not any(isinstance(seg, str) and seg.startswith("run:") for seg in k[2:])
+                )
+            ]
         elif run is not None or only_run:
             keys = [
                 k

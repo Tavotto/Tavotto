@@ -551,6 +551,7 @@ def oracle_layers(
     unjudged: dict[str, str] | None = None,
     saved_stems: dict[str, list[str]] | None = None,
     unjudged_roles: list[tuple[list[str], str]] | None = None,
+    native_figure_count: int | None = None,
 ) -> dict:
     """Judge the CG-06 layers of one executed candidate: `{"stages", "differences"}`.
 
@@ -578,8 +579,13 @@ def oracle_layers(
             saved_stems,
             unjudged_roles,
             tavotto.get("roles"),
+            (native_figure_count, len(tavotto["stems"]))
+            if isinstance(native_figure_count, int)
+            else None,
         )
         stages["fidelity"] = OR.stage("fidelity", pix["status"], pix.get("note"))
+        if pix.get("no_native_pixels"):
+            stages["fidelity"]["no_native_pixels"] = pix["no_native_pixels"]
         if pix.get("unmatched"):
             stages["fidelity"]["unmatched"] = pix["unmatched"]
         if pix.get("declared_unjudged"):
@@ -719,6 +725,7 @@ def execute_request(request: dict) -> dict:
             OR.declared_unjudged(parent),
             pixels.get("saved_stems") or {},
             OR.declared_unjudged_roles(parent),
+            native_facts(native)["figure_count"],
         )
     else:
         result["tavotto"] = {"stems": {}, "error": None, "skipped": "native reference failed"}

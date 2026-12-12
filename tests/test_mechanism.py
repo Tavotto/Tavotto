@@ -90,7 +90,7 @@ def test_unlicensed_returns_a_structured_pro_required_not_an_error(monkeypatch):
     assert res["ok"] is False and res["code"] == "pro_required"
     assert res["feature"] == "mechanism-diagram" and res["message"]
     assert res["learn_more"] == {
-        "label": "了解高级版",
+        "label": "了解Pro",
         "url": "https://www.tavotto.com/zh/premium/",
     }
     assert res["errors"] == []  # 不是错误
@@ -624,7 +624,7 @@ def test_pro_required_picks_the_link_and_label_by_interface_language(monkeypatch
     monkeypatch.setattr(engine_license, "has", lambda feature: False)
     res = ve.propose_memory(_canvas(), [_add(FRAME, MEMBRANE)], context={"locale": "en-US"})
     assert res["learn_more"] == {
-        "label": "Learn about Premium",
+        "label": "Learn about Pro",
         "url": "https://www.tavotto.com/premium/",
     }
 

@@ -5,6 +5,7 @@ import { perfCount } from '@/perf/core'
 import { useMemo, useState } from 'react'
 import { ChevronRight, Pin, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
+import { userEditCount } from '@/lib/overrideCounts'
 import { drawerMotion, type PresenceState } from '@/lib/motion'
 import { t as translate } from '@/i18n'
 import { formatMm } from '@/lib/units'
@@ -211,7 +212,10 @@ export function Inspector({
       <PageBoundsHint />
       {draftActive ? (
         // 画布标签栏里的「数据」临时标签激活时：右栏显示这份数据（不是画布上的任何对象）
-        <DataPanel />
+        // 分段控件此刻停在「属性」，它的 aria-controls 指向 `inspector-panel-properties`：数据面板也得是那个 tabpanel，否则是悬空引用
+        <TabPanel id={PANEL_ID.properties} className="flex min-h-0 flex-1 flex-col">
+          <DataPanel />
+        </TabPanel>
       ) : tab === 'assistant' ? (
         <TabPanel id={PANEL_ID.assistant} className="flex min-h-0 flex-1 flex-col">
           <AssistantPanel />
@@ -351,7 +355,7 @@ function DocumentSummary() {
   const objects = useDocumentStore((s) => s.doc.objects)
   const [open, setOpen] = useState(false)
   const figures = objects.filter((o): o is PanelObject => o.type === 'panel')
-  const changes = figures.reduce((n, p) => n + p.overrides.length, 0)
+  const changes = figures.reduce((n, p) => n + userEditCount(p.overrides), 0)
   const extra = [
     ...(objects.length > figures.length
       ? [t('docSummary.annotations', { count: objects.length - figures.length })]

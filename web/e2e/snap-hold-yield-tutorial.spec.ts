@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 test('教程：拖 Fig2 子图底边靠近 Fig1 底边，途经整图中线不被 hold 拽住，松手后底边对齐（≤ 0.05 mm）', async ({ app, page }) => {
   const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'tavotto-tut-')), 'Tutorial')
   cpSync(path.resolve(import.meta.dirname, '../../src/tavotto/resources/tutorial_project'), dir, { recursive: true })
-  const py = process.env.TAVOTTO_WORKER_PYTHON || 'python3'
+  const py = process.env.TAVOTTO_WORKER_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
   for (const s of ['fig1_kinetics', 'fig2_correlation']) execFileSync(py, ['-c', `import ${s}; ${s}.main()`], { cwd: dir, timeout: 120_000 })
   const a = await app({ figures: dir })
   // 宽 1900：≥1280 时左栏默认钉住、进图内编辑自动开「图内」抽屉（审计 B4 / A3），画布区比原来窄约 300px；

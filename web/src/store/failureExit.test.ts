@@ -24,7 +24,7 @@ describe('retryOrFeedback', () => {
     expect(run).toHaveBeenCalledWith(1)
   })
 
-  it('已经重试过 / 明确不可重试：「发给我们看看」，点下去打开反馈对话框', () => {
+  it('已经重试过 / 明确不可重试：「发送问题报告」，点下去打开反馈对话框', () => {
     for (const a of [
       retryOrFeedback({ owner: 'o', attempt: 1, run: vi.fn() })!,
       retryOrFeedback({ owner: 'o', attempt: 0, retryable: false, run: vi.fn() })!,

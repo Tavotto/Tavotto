@@ -1,6 +1,6 @@
 /// 品牌常量的唯一出处是 `web/src/lib/brand.ts`（与 `engine/brand.py` 同源）。壳要在
 /// webview 起来之前建菜单、给窗口起标题，运行时读不到它，于是在这里编译期读出来注入
-/// `TAVOTTO_REPO_URL` / `TAVOTTO_PRODUCT_NAME`——壳里不再有第二处手写的地址与产品名。
+/// `TAVOTTO_REPO_URL` / `TAVOTTO_WEBSITE_URL` / `TAVOTTO_PRODUCT_NAME`——壳里不再有第二处手写的地址与产品名。
 /// `TAVOTTO_DIST_NAME`（PyPI 包名 = 命令行名，`pip install -U …` / `… --no-browser`）
 /// 只在 `engine/brand.py` 里有，从那里读。读不到就让构建失败：一个空的地址或产品名比
 /// 编译不过更难发现。
@@ -24,6 +24,12 @@ fn inject_brand() {
         "{BRAND_TS} 的 REPO_URL 不像地址：{url}"
     );
     println!("cargo:rustc-env=TAVOTTO_REPO_URL={url}");
+    let site = brand_const(BRAND_TS, "export const WEBSITE_URL = '", '\'');
+    assert!(
+        site.starts_with("https://"),
+        "{BRAND_TS} 的 WEBSITE_URL 不像地址：{site}"
+    );
+    println!("cargo:rustc-env=TAVOTTO_WEBSITE_URL={site}");
     let product = brand_const(BRAND_TS, "export const PRODUCT_NAME = '", '\'');
     println!("cargo:rustc-env=TAVOTTO_PRODUCT_NAME={product}");
     let dist = brand_const(BRAND_PY, "DIST_NAME = \"", '"');

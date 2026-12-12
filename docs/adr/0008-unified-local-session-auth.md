@@ -114,3 +114,11 @@ guard 只在「`GET /api/handoff/render-status`」上认它，换不到 nonce / 
 桌面只在用户操作后写出项目和图形对应的 0600 发现文件。凭据与主会话 secret 独立，
 只进入本机请求头。MCP 的项目根校验先于文件发现。服务器重新核对内存授权与捕获代次，
 因此磁盘里过期或遗留的发现文件不授权访问。
+
+## 修订（2026-12-11）：发行构建不接受 `--insecure-no-auth`
+
+「显式旁路（开发专用）」在官方冻结产物里不再可用：带 `--insecure-no-auth` 或 `TAVOTTO_INSECURE_NO_AUTH=1` 启动一个**发行构建**时，进程在解析参数之后、
+任何启动副作用（数据迁移、安装清单、占端口）之前以退出码 2 退出，stderr 一句说明（`app.main`）。判据是 `engine/buildchannel.insecure_no_auth_allowed()`：
+源码 / pytest / wheel 放行；发行构建拒绝；CI 的 e2e 验收构建放行——Playwright 夹具（`web/e2e/fixtures.ts`）与 Windows Lab 的 e2e-exe 要在冻结 exe 上用这个旁路，
+所以 `ci.yml` 的 `windows-exe-smoke` 在 PyInstaller 步骤声明 `TAVOTTO_BUILD_CHANNEL=acceptance`（验收标记编进 PYZ，正式发行链拒绝它，看护 `tests/test_build_channel.py`）。
+桌面壳（`src-tauri`）、`scripts/smoke_app.py`、`scripts/ci/package_smoke.py`、安装后自检都不带这个旁路（后两者主动摘掉该变量）。

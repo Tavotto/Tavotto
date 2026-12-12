@@ -27,6 +27,10 @@ vi.mock('@/store/workspace', async (importOriginal) => ({
   openFastEdit: vi.fn(() => 'editing'),
   addFigureToLayout: vi.fn(() => 'added'),
 }))
+vi.mock('@/lib/runScriptEntry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/runScriptEntry')>()),
+  runScriptFromEntry: vi.fn(),
+}))
 
 import type { CapturedFigureDescriptor, PanelInfo, RuntimeAssetInfo } from '@/lib/api'
 import { AssetBrowser } from '@/components/left/AssetBrowser'
@@ -38,6 +42,8 @@ import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
+import { runScriptFromEntry } from '@/lib/runScriptEntry'
+import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -52,6 +58,9 @@ globalThis.ResizeObserver ??= class {
 
 const mockOpen = vi.mocked(openFastEdit)
 const mockAdd = vi.mocked(addFigureToLayout)
+const mockRun = vi.mocked(runScriptFromEntry)
+// 没跑过的卡「放进画布」= 打开准备面板运行并记下要放进的画布（出图后放进去），在这里量它被怎么调
+const mockPrepOpen = vi.fn().mockResolvedValue(undefined)
 
 const panel = (id: string, over: Partial<PanelInfo> = {}): PanelInfo => ({
   id,
@@ -155,6 +164,8 @@ const key = (card: HTMLElement, k: string, shift = false) =>
   })
 
 beforeEach(() => {
+  mockPrepOpen.mockClear()
+  useProjectPreparationStore.setState({ open: mockPrepOpen } as never)
   localStorage.clear()
   resetAssetLoadBookkeeping()
   seedPanels([])
@@ -164,6 +175,7 @@ beforeEach(() => {
   useUiStore.setState({ status: null })
   mockOpen.mockClear()
   mockAdd.mockClear()
+  mockRun.mockClear()
 })
 
 afterEach(unmount)
@@ -263,7 +275,7 @@ describe('文件卡：两个动作', () => {
     expect(mockAdd).toHaveBeenCalledWith('Fig1.pdf')
   })
 
-  it('没有描述符的运行时图选中后两颗钮仍置灰（没有可编辑 / 可添加的东西）', async () => {
+  it('没有描述符的由脚本生成选中后：编辑钮置灰；加入钮可用（运行并放进当前画布）', async () => {
     await act(async () => root?.unmount())
     host.remove()
     seedPanels([])
@@ -273,7 +285,10 @@ describe('文件卡：两个动作', () => {
     await mount()
     await act(async () => cardOf('runtime:fig.py#show').click())
     expect(host.querySelector<HTMLButtonElement>('[data-asset-open]')!.disabled).toBe(true)
-    expect(host.querySelector<HTMLButtonElement>('[data-asset-add]')!.disabled).toBe(true)
+    expect(host.querySelector<HTMLButtonElement>('[data-asset-add]')!.disabled).toBe(false)
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-asset-add]')!.click())
+    expect(mockPrepOpen).toHaveBeenCalledWith(expect.objectContaining({ script: 'fig.py' }), expect.objectContaining({ run: true, placeIn: expect.objectContaining({ canvasId: expect.any(String) }) }))
+    expect(mockAdd).not.toHaveBeenCalled()
   })
 
   it('可编辑是默认情况：文件名后不再有「可编辑」小图标', () => {
@@ -281,7 +296,7 @@ describe('文件卡：两个动作', () => {
   })
 })
 
-describe('运行时图卡', () => {
+describe('由脚本生成卡', () => {
   it('跑过的：同一对动作（Shift+Enter 添加到画布走 addFigureToLayout，不复制）', async () => {
     useRuntimeAssetStore.setState({ assets: [runtime('show')] })
     await mount()
@@ -295,7 +310,7 @@ describe('运行时图卡', () => {
     expect(mockOpen).not.toHaveBeenCalled()
   })
 
-  it('没跑过的：只有「运行」，Shift+Enter 什么都不做（没有描述符就没有可添加的东西）', async () => {
+  it('没跑过的：「运行并发现图」是主动作；Shift+Enter / 右键「添加到画布」= 运行并放进当前画布', async () => {
     useRuntimeAssetStore.setState({
       assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
     })
@@ -304,8 +319,22 @@ describe('运行时图卡', () => {
     expect(chips(card).map((c) => c.textContent?.trim())).toEqual(['运行并发现图'])
     await key(card, 'Enter', true)
     expect(mockAdd).not.toHaveBeenCalled()
+    expect(mockPrepOpen).toHaveBeenCalledTimes(1)
+    expect(mockPrepOpen.mock.calls[0][1]).toMatchObject({ run: true, placeIn: { canvasId: expect.any(String) } })
     await rightClick(card)
-    expect(menuItems()).toEqual(['运行并发现图'])
+    expect(menuItems()).toEqual(['运行并发现图', '添加到画布'])
+  })
+
+  it('没跑过的：点按占位区中央的 ▶ 与右上角「运行」同一动作（不只是选中）', async () => {
+    useRuntimeAssetStore.setState({
+      assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+    })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    const placeholder = card.querySelector<HTMLElement>('[data-card-run-placeholder]')!
+    expect(placeholder).not.toBeNull()
+    await act(async () => placeholder.click())
+    expect(mockRun).toHaveBeenCalledWith('fig.py')
   })
 })
 
@@ -325,7 +354,7 @@ describe('看大图弹窗的主按钮', () => {
     expect(mockAdd).toHaveBeenCalledWith('Fig1.pdf')
   })
 
-  it('跑过的运行时图：同一条路（按 id 走 addFigureToLayout，已在文档里就只是聚焦，绝不叠第二份）', async () => {
+  it('跑过的由脚本生成：同一条路（按 id 走 addFigureToLayout，已在文档里就只是聚焦，绝不叠第二份）', async () => {
     useRuntimeAssetStore.setState({ assets: [runtime('show')] })
     await mount()
     await key(cardOf('runtime:fig.py#show'), ' ')
@@ -335,17 +364,51 @@ describe('看大图弹窗的主按钮', () => {
     expect(mockAdd).toHaveBeenCalledWith('runtime:fig.py#show')
   })
 
-  it('没跑过的运行时图：主按钮禁用（没有描述符就没有可添加的东西）', async () => {
+  it('没跑过的由脚本生成：主按钮可用（运行并放进当前画布）', async () => {
     useRuntimeAssetStore.setState({
       assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
     })
     await mount()
     await key(cardOf('runtime:fig.py#show'), ' ')
-    expect(dialogAddButton()!.disabled).toBe(true)
+    expect(dialogAddButton()!.disabled).toBe(false)
   })
 })
 
-describe('同源的运行时图与磁盘图', () => {
+describe('素材卡拖进画布', () => {
+  const dragData = (card: HTMLElement) => {
+    const store: Record<string, string> = {}
+    const ev = new Event('dragstart', { bubbles: true, cancelable: true }) as Event & { dataTransfer: unknown }
+    ev.dataTransfer = { setData: (k: string, v: string) => (store[k] = v), effectAllowed: '' }
+    card.dispatchEvent(ev)
+    return store
+  }
+
+  it('跑过的由脚本生成卡可拖，带的是它的素材 id（与文件卡同一个拖拽类型）', async () => {
+    useRuntimeAssetStore.setState({ assets: [runtime('show')] })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    expect(card.getAttribute('draggable')).toBe('true')
+    expect(dragData(card)).toEqual({ 'application/x-panel-id': 'runtime:fig.py#show' })
+  })
+
+  it('没跑过的也可拖，带的同样是素材 id（落下后运行、出图放进那张画布）', async () => {
+    useRuntimeAssetStore.setState({
+      assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+    })
+    await mount()
+    const card = cardOf('runtime:fig.py#show')
+    expect(card.getAttribute('draggable')).toBe('true')
+    expect(dragData(card)).toEqual({ 'application/x-panel-id': 'runtime:fig.py#show' })
+  })
+
+  it('文件卡照旧可拖', async () => {
+    seedPanels([panel('Fig1.pdf')])
+    await mount()
+    expect(cardOf('Fig1.pdf').getAttribute('draggable')).toBe('true')
+  })
+})
+
+describe('同源的由脚本生成与磁盘图', () => {
   it('runtimeSiblingOf：同一脚本 + 同一 stem 才算同源', () => {
     const a = panel('sub/Fig1.pdf', { folder: 'sub' })
     expect(runtimeSiblingOf(runtime('Fig1'), [a])).toBe(a)

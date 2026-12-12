@@ -7,7 +7,7 @@
 * **没有令牌 / `license.has` 对任何功能键都不成立 / 这个平台没有组件 = 一次网络都不发**（ADR 0198 §五）。
 * **信任根是发布签名，不是服务端**：清单用独立的发布密钥（kid 前缀 `pro-`）签名，公钥内置在 `RELEASE_KEYS`；服务端被攻破也推不了恶意包。
   正式版 `RELEASE_KEYS` 里是 2026-11 生成的发布公钥（kid `pro-2026-11`，私钥只在私有仓库发布任务的受保护环境与维护者本机）。测试发布公钥只在开发 / 验收模式
-  （设了合规的 `TAVOTTO_LICENSE_ENDPOINT`，与 `license._public_key` 同一判据）经 `TAVOTTO_PRO_TEST_RELEASE_PUBKEY` 认，且只认 kid `pro-test`。
+  （`license.dev_endpoint_active()`：非冻结 + 回环开发端点，与 `license._public_key` 同一判据）经 `TAVOTTO_PRO_TEST_RELEASE_PUBKEY` 认，且只认 kid `pro-test`。
 * **下载地址钉死**：https、主机 ∈ `PRO_DOWNLOAD_HOSTS`、路径以 `/pro/` 起；开发模式（授权端点是回环开发端点）额外认 127.0.0.1 / localhost 的 http。
   出站经 `diagsend.stream_get`（平台证书校验、不跟随重定向、超时、字节上限 = 清单 `size`）。
 * **`release.json` 对账口径**：包内 `release.json` 是发布清单的负载 JSON，但**不含 `sha256` 与 `size`**（这两项描述 zip 自己，不可能写进 zip 里）。
@@ -140,7 +140,9 @@ _LOG_CODES = FAILURES | frozenset(engine_license.FAILURES) | {""}
 
 #: 宿主认得的 pro 协议版本（ADR 0198 §三）。唯一出处在这里，`SUPPORTED_PRO_API` 引用它
 #: （依赖只朝一个方向：prohost → proinstall，本模块不 import prohost）。
-SUPPORTED_PRO_API = frozenset({1})
+#: 2 = `quick_layout.plan` 认可选的 `order` / `groups` / `span` 并回 `intent`（ADR 0235 第 3 期；组件侧 tavotto-pro PR #14）。宿主两个版本都认，
+#: 但只在组件握手回 ≥ 2 时才带那三个字段（1 的组件会静默忽略它们）。
+SUPPORTED_PRO_API = frozenset({1, 2})
 
 #: 「此刻在跑的 sidecar 根目录」的查询函数，由 prohost 在导入时登记（`register_running_root`）；没登记 = 当作没在跑
 _running_root = None
@@ -199,11 +201,8 @@ def version_root(name: str) -> Path | None:
 
 
 def _dev_mode() -> bool:
-    """开发 / 验收模式：设了合规的 `TAVOTTO_LICENSE_ENDPOINT`（与 `license._public_key`、`prohost._dev_dir` 同一判据）。"""
-    return (
-        engine_license._endpoint_override() is not None
-        and engine_license.resolve_target() is not None
-    )
+    """开发 / 验收联调：`license.dev_endpoint_active()`（非冻结 + 回环开发端点；与 `license._public_key`、`prohost._dev_dir` 同一判据）。"""
+    return engine_license.dev_endpoint_active()
 
 
 # ---------------------------------------------------------------------------

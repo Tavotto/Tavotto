@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "userdata")
+        os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "config")  # 不写进真实用户的配置
         m.LAYOUT_DIR = tmp
         m.AUTOSAVE_DIR = tmp / documents.AUTOSAVE_DIRNAME
         m.VERSIONS_DIR = tmp / documents.VERSIONS_DIRNAME

@@ -124,7 +124,7 @@ datas = [
 # 两份清单由 tests/test_runtime_build.py 从**源码的 import 闭包**反推校验，
 # 不靠人记得回来改这一行。
 for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "manifest_fields.py", "overrides.py", "patchspec.py",
-             "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "figrelations.py", "mixedtext.py",
+             "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "figrelations.py", "seriesrole.py", "mixedtext.py",
              "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
              "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
              # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
@@ -401,9 +401,17 @@ if not (SKILL_SRC / "SKILL.md").is_file():
 for _skill_file in sorted(p for p in SKILL_SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
     datas.append((str(_skill_file), str(Path("skills") / "tavotto-figure" / _skill_file.parent.relative_to(SKILL_SRC))))
 
+# **构建种类标记**（`engine/buildchannel.py`）：生成顶层模块 `_tavotto_build_channel` 编进 PYZ（不是 `_internal/` 下的散文件——
+# Windows 按用户安装时那里用户可写）。缺省 = release；只有 CI 的 e2e 产物经 `TAVOTTO_BUILD_CHANNEL=acceptance` 声明验收种类，
+# 正式发行链（`scripts/build_desktop.py`）拒绝它。冻结产物里标记缺失仍按发行处理（fail closed）。
+from build_channel import prepare as _prepare_build_channel  # noqa: E402
+
+BUILD_CHANNEL_DIR, BUILD_CHANNEL = _prepare_build_channel(ROOT / "build")
+print(f"[tavotto.spec] 构建种类标记: {BUILD_CHANNEL}")
+
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
-    pathex=[str(ROOT / "src"), str(ROOT / "codex-plugin" / "mcp")],
+    pathex=[str(ROOT / "src"), str(ROOT / "codex-plugin" / "mcp"), str(BUILD_CHANNEL_DIR)],
     binaries=binaries,
     datas=datas,
     hiddenimports=[
@@ -438,6 +446,8 @@ a = Analysis(
         # 点名收 `chartprocess`，`chartwire` 随它的模块级 import 一起进。
         "tavotto.engine.chartprocess", "tavotto.engine.chartwire",
         "tavotto.engine.chartprofile",
+        # 构建种类标记（见上；生成模块，没有任何静态 import 指向它）
+        "_tavotto_build_channel",
     ],
     hookspath=[],
     # 第一个执行（自定义钩子先于 PyInstaller 自带的）：Windows 上未处理的异常不弹英文报错框，写日志后直接退出（TVD-MHQJ）

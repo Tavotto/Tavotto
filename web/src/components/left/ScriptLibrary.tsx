@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { useTranslation } from 'react-i18next'
 import { Ban, Copy, CornerDownLeft, Play, Settings, Square } from '@/components/ui/icons'
@@ -26,6 +27,8 @@ import { activateCanvas } from '@/store/canvasSession'
 import { useDocumentStore } from '@/store/documentStore'
 import type { PanelObject } from '@/types/document'
 import { preparationPanelEnabled } from '@/lib/preparationFlag'
+import { runScriptFromEntry } from '@/lib/runScriptEntry'
+import { displayTraceback, scriptErrorSummary } from '@/lib/tracebackText'
 import { prepRowKey } from '@/lib/preparationText'
 import {
   scriptTarget,
@@ -37,6 +40,7 @@ import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import {
   isBusyPhase,
   isGatePhase,
+  isScriptCodeError,
   needsNative,
   useScriptRunStore,
   type ScriptRunState,
@@ -104,6 +108,8 @@ export function groupOf(
   // 用户是术语）。超时与一般失败仍在下面那组——它们真的可能与原来的环境 / 运行方式有关
   // 「开跑前要先准备依赖」（联合准备的授权）同样能一键修好：与缺包同一组
   if (run?.phase === 'missing_dependency' || run?.phase === 'needs_preparation') return 'needsFix'
+  // 用户代码自己抛的异常：改脚本才能好，与环境无关（QA 1207 P1-4）——同样归「需要修复」
+  if (isScriptCodeError(run)) return 'needsFix'
   // 本会话 safe 运行失败且形状像环境问题的，收进「可能需要原环境」——
   // 恢复路径文案（总纲 §四）挂在组上，一眼看全
   if (needsNative(run)) return 'needsEnv'
@@ -118,6 +124,8 @@ export function groupOf(
   if (outcome?.kind === 'succeeded' && (prep?.report?.captured ?? []).length > 0) return 'linked'
   if (isLinked(entry)) return 'linked'
   if (entry.reason === 'infrastructure') return 'infra'
+  // 确认的语法错误：脚本需要改，不是「运行后才知道输出」（QA 1207 P2-11）
+  if (entry.problem?.kind === 'syntax_error') return 'needsFix'
   if (entry.reason === 'dynamic_stems' || entry.reason === 'unparseable') return 'runtimeNames'
   return 'notRun' // static_candidate / no_static_output
 }
@@ -289,8 +297,8 @@ function NotebookRow({ source }: { source: NotebookSource }) {
   return (
     <li data-notebook-row={source.notebook}>
       <div className={cn(listRowClass(), 'gap-1.5 pl-3 pr-0.5')}>
-        <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.notebook}>
-          {scriptBaseName(source.notebook)}
+        <span className="min-w-0 flex-1 text-sm text-ink" title={source.notebook}>
+          <MiddleEllipsis text={scriptBaseName(source.notebook)} title={false} />
         </span>
         <IconButton
           iconSize="sm"
@@ -318,8 +326,8 @@ function ForeignScriptRow({ source }: { source: ForeignSource }) {
         onClick={() => offerForeignConvert(source)}
         className={cn(listRowClass(), 'min-w-0 flex-1 gap-1.5 pl-3 pr-2 text-left')}
       >
-        <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.script}>
-          {scriptBaseName(source.script)}
+        <span className="min-w-0 flex-1 text-sm text-ink" title={source.script}>
+          <MiddleEllipsis text={scriptBaseName(source.script)} title={false} />
         </span>
         <span className="shrink-0 type-meta text-ink-3">{sc(`foreignLang.${source.language}`)}</span>
       </button>
@@ -408,14 +416,9 @@ function ScriptRow({
   const menu = useRowMenu()
 
   const onRunOrCancel = () => {
-    if (viaPanel) {
-      // 这颗钮就是「打开并运行」：检查完接着认领后端的 run_when_ready，准备完成后自动进入编辑
-      void useProjectPreparationStore.getState().open(scriptTarget(entry.script, { reuse: true }), { run: true })
-      return
-    }
-    const store = useScriptRunStore.getState()
-    if (busy) store.cancel(entry.script)
-    else void store.run(entry.script)
+    // 不忙：这颗钮就是「打开并运行」（与素材卡 ▷ 同一个入口，见 `runScriptFromEntry`）；忙：取消
+    if (busy) useScriptRunStore.getState().cancel(entry.script)
+    else runScriptFromEntry(entry.script)
   }
   const path = root ? joinProjectPath(root, entry.script) : null
   const copyPath = () => {
@@ -437,10 +440,15 @@ function ScriptRow({
             的视觉中心，不靠 margin 凑，换字体 / 字号也跟着走 */}
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-sm">
           <StatusDot entry={entry} run={run} prep={prep} />
-          <span className="min-w-0 flex-1 truncate text-ink" title={entry.script}>
-            {scriptBaseName(entry.script)}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 text-ink" title={entry.script}>
+            <MiddleEllipsis text={scriptBaseName(entry.script)} title={false} />
             {disambiguate && scriptParentHint(entry.script) && (
-              <span className="ml-1 type-meta">{scriptParentHint(entry.script)}</span>
+              <MiddleEllipsis
+                text={scriptParentHint(entry.script) ?? ''}
+                kind="path"
+                title={false}
+                className="max-w-[40%] shrink-0 type-meta"
+              />
             )}
           </span>
         </span>
@@ -770,14 +778,28 @@ function StatusLine({
       ? translate('prep.line.depsPlatform', { ns: 'workspace', module: String(run.error.params?.module ?? '') })
       : formatMessage(backendCodeMsg(run.error.code, run.error.params, run.error.message))
     title = text
+    // 单行状态只露第一句有内容的话（试运行失败的原因后面常跟几行 traceback 尾巴，截断后什么都看不清）；完整原文在气泡里。
+    // 用户脚本自己抛的异常：异常类型 + 文字 + 脚本里出错的行号，比「入口 __main__ 试运行失败：」有用得多（QA 1207 P1-4）
+    const summary = isScriptCodeError(run) ? scriptErrorSummary(run.error.traceback ?? '', entry.script) : null
+    const line = summary
+      ? summary.line
+        ? sc('scriptErrorAt', { error: summary.error, line: summary.line })
+        : summary.error
+      : (text.split('\n').find((l) => l.trim()) ?? text)
     // 门上的那句是「还差一个决定」，不是错误：不用危险色
-    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{text}</span>
+    body = <span className={isGatePhase(phase) ? 'text-ink-2' : 'text-danger'}>{line}</span>
   } else if (isLinked(entry)) {
     body = sc('linkedCount', { count: stems.length })
+  } else if (entry.problem?.kind === 'syntax_error') {
+    const line = entry.problem.lineno
+    // 行号不占行内位置：移入悬停（正文只说「存在语法错误」）
+    if (line) title = sc('syntaxErrorLine', { line })
+    body = <span className="text-danger">{sc('syntaxError')}</span>
   } else if (entry.reason === 'dynamic_stems' || entry.reason === 'unparseable') {
     body = sc('runtimeNamesNote')
   } else {
-    body = sc('notRunNote')
+    // 「尚未运行」已是分组标题，行内不再重复
+    body = null
   }
 
   // aria-live 挂在常驻容器上（内容只随相位变化）：loading / 完成 / 失败
@@ -913,7 +935,7 @@ function FailureRecovery({ script, run }: { script: string; run: ScriptRunState 
         )}
         {error?.traceback && (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs leading-snug text-ink-2">
-            {error.traceback}
+            {displayTraceback(error.traceback)}
           </pre>
         )}
       </div>
@@ -1031,9 +1053,7 @@ export function ProbeResultsDialog({
           <li key={d.asset_id} data-capture-row={d.stem} className="flex items-center gap-3 py-1.5">
             <CaptureThumb d={d} />
             <div className="min-w-0 flex-1">
-              <span className="block truncate font-mono text-xs text-ink" title={d.stem}>
-                {d.stem}
-              </span>
+              <MiddleEllipsis text={d.stem} className="font-mono text-xs text-ink" />
               <span className="mt-0.5 block type-meta tabular-nums">
                 {translate('measure.cmSize', {
                   w: formatCm(d.size_mm[0]),

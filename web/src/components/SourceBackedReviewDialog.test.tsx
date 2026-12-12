@@ -63,7 +63,7 @@ describe('SourceBackedReviewDialog', () => {
     expect(confirmBtn().disabled).toBe(true) // 只加载了一张
     await fire('redrawn', 'error')
     expect(confirmBtn().disabled).toBe(true)
-    expect(document.body.textContent).toMatch(/没加载出来|didn't load/)
+    expect(document.body.textContent).toMatch(/未能加载|didn't load/)
     await act(async () => confirmBtn().click())
     expect(useSourceBackedReview.getState().request).not.toBeNull() // 点了也不写
     await act(async () => q('[data-source-review-keep]')!.click())

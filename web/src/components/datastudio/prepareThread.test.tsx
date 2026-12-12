@@ -167,6 +167,15 @@ describe('对话记录按轮显示', () => {
     expect(input.placeholder).toBe('整理完成后可继续补充要求')
     expect(document.activeElement).toBe(q('[data-prepare-send="stop"]'))
   })
+  it('登录失败：对话记录里有连接名就写明是哪一个；没有（内置 AI、取不到）用通用那一句', async () => {
+    const failed: Item = { kind: 'end', round: 1, ok: false, reason: 'auth', connection: 'Claude' }
+    seedSess({ state: 'failed', reason: 'auth', items: [user(1, 'a'), failed] })
+    await mount()
+    const text = () => q('[data-prepare-round="1"]')!.textContent
+    expect(text()).toContain('Claude 连接未通过验证，请在设置中检查 API Key 或重新登录。')
+    await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'failed', reason: 'auth', items: [user(1, 'a'), end(1, false, 'auth')] }) } }))
+    expect(text()).toContain('无法连接 AI，请检查连接设置。')
+  })
   it('没做成 / 已停下后空着也能再发一次（占位「请调整要求后重试，或直接重试」）', async () => {
     seedSess({ state: 'failed', reason: 'quota', items: [user(1, 'a'), end(1, false, 'quota')] })
     await mount()

@@ -14,6 +14,7 @@ import {
   barVariant,
   bboxToScreen,
   bottomSafeFor,
+  clearOfCards,
   elementObstacles,
   freeWidthOf,
   placeToolbar,
@@ -297,5 +298,60 @@ describe('避让通知轨', () => {
     const railTop = vh - 110
     const p = placeToolbarAvoiding(big, size, vp, none, { obstacles: [], zone: big }, bottomSafeFor(railTop, vh))
     expect(bottomOf(p)).toBeLessThanOrEqual(railTop)
+  })
+})
+
+describe('clearOfCards：浮动条躲开右下角的卡', () => {
+  const card = { left: 880, top: 560, width: 320, height: 200 } // 1200×800 窗口右下角一张卡
+  const base = { x: 700, y: 600, placement: 'below' as const }
+
+  it('不相交：原样', () => {
+    const p = { x: 100, y: 300, placement: 'above' as const }
+    expect(clearOfCards(p, size, [card], none)).toEqual(p)
+  })
+
+  it('相交：先往左挪到卡左侧留 MARGIN', () => {
+    const p = clearOfCards(base, size, [card], none)
+    expect(p).toEqual({ x: card.left - MARGIN - size.w, y: 600, placement: 'below' })
+  })
+
+  it('左边不够（侧栏占掉）：挪到卡上方留 MARGIN', () => {
+    const insets = { left: 700, right: 0 }
+    const p = clearOfCards({ ...base, x: 880 }, size, [card], insets)
+    expect(p.x).toBe(880)
+    expect(p.y).toBe(card.top - MARGIN - size.h)
+  })
+
+  it('左边、上方都放不下：原样不动（宁可叠，不出界）', () => {
+    const tall = { left: 880, top: TOP_SAFE, width: 320, height: 700 }
+    const insets = { left: 700, right: 0 }
+    const p = { x: 880, y: 300, placement: 'above' as const }
+    expect(clearOfCards(p, size, [tall], insets)).toEqual(p)
+  })
+
+  it('几张卡：往左挪完会碰到别的卡就退到上方', () => {
+    const feedback = { left: 880, top: 560, width: 320, height: 200 }
+    const hint = { left: 480, top: 590, width: 320, height: 150 }
+    const far = { left: 100, top: 600, width: 360, height: 100 } // 躲开 hint 后的落点（172..472）会压到它
+    const p = clearOfCards(base, size, [feedback, hint, far], none)
+    expect(p.x).toBe(700)
+    expect(p.y).toBe(Math.min(feedback.top, hint.top) - MARGIN - size.h)
+  })
+
+  it('几张卡：躲开最左那张，落点干净就用它', () => {
+    const feedback = { left: 880, top: 560, width: 320, height: 200 }
+    const hint = { left: 480, top: 590, width: 320, height: 150 }
+    expect(clearOfCards(base, size, [feedback, hint], none).x).toBe(hint.left - MARGIN - size.w)
+  })
+
+  it('卡高度变了（换内容）：重新落位后仍不相交', () => {
+    for (const h of [120, 200, 340]) {
+      const c = { left: 880, top: 780 - h, width: 320, height: h }
+      const p = clearOfCards({ x: 900, y: 700, placement: 'below' }, size, [c], none)
+      const r = { left: p.x, top: p.y, width: size.w, height: size.h }
+      const overlap = Math.min(r.left + r.width, c.left + c.width) - Math.max(r.left, c.left) > 0 &&
+        Math.min(r.top + r.height, c.top + c.height) - Math.max(r.top, c.top) > 0
+      expect(overlap).toBe(false)
+    }
   })
 })

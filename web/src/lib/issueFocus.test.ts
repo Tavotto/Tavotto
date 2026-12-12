@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { FIELD_FLASH_MS, focusObject, HIGHLIGHT_MS, openProblems } from './issueFocus'
 import { currentFigureOf } from './problemContext'
 import { effectiveScope, issuesInScope } from './problemList'
@@ -325,11 +326,17 @@ describe('页面级问题', () => {
 })
 
 describe('openProblems', () => {
-  it('打开左侧问题面板并带上筛选', () => {
+  beforeEach(() => useInspectorPrefs.setState({ foldOpen: {} }))
+
+  it('打开左侧问题面板；不留面板里看不见、清不掉的等级筛选，警告 / 建议芯片改为展开「建议」一段', () => {
     openProblems({ severities: ['error'] })
     expect(useUiStore.getState().leftTab).toBe('problems')
     expect(useUiStore.getState().leftOpen).toBe(true)
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
+    expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBeFalsy()
+    openProblems({ severities: ['warn'] })
+    expect(useUiStore.getState().problemFilter).toBeNull()
+    expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
   })
 
   it('不带筛选时把上一次的筛选清掉——否则用户会看到一个空面板', () => {
@@ -356,7 +363,7 @@ describe('openProblems', () => {
     expect(useDocumentStore.getState().activeCanvasId).toBe(first)
     expect(panelCurrentFigure(), '面板的当前图仍是上一张').toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
-    expect(useUiStore.getState().problemFilter).toEqual(['error'])
+    expect(useUiStore.getState().problemFilter).toBeNull()
     expect(useUiStore.getState().leftTab).toBe('problems')
   })
 

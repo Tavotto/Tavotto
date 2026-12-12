@@ -343,7 +343,61 @@ manifest 带 `modified_after_save: true` + `save_moment_unavailable: <闭集原�
 Type 3）。点了提交一条 `figure.frame = "savefig"`（`lib/scriptedBitmaps.REDRAW_FRAME_OVERRIDE`）：按脚本自己存盘的图幅出图
 （ADR 0098），与磁盘 PDF 同一个框、版面不动；它本身不改任何东西，只让面板「有图内修改」，画布（`figureFrameMigration.renderedByEngine`）
 与导出（`exportroute.wants_execution`）都改走引擎重画——不需要位图那套采用与对照（原件是矢量，没有像素可比）。撤销 / 重置即回原件。
-导出对话框的「导出前重画」**不**自动处理 PDF 原件：那要在导出途中读每份原件，而重画结果没有可对照的基准。
+~~导出对话框的「导出前重画」**不**自动处理 PDF 原件：那要在导出途中读每份原件，而重画结果没有可对照的基准。~~（2026-12-08 已被下方修订推翻。）
 
 看护：`web/src/store/redrawWithScript.test.ts`、`web/src/store/bitmapRedrawPrep.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、
 `web/src/store/redrawPdfOriginal.test.ts`、`tests/test_original_font_facts.py`。
+
+## 修订（2026-12-08）：PDF 原件导出前默认重画
+
+**用户裁决（2026-12-08，QA 1.0 预发布报告 P1-1）**：上一节末句「导出前重画不自动处理 PDF 原件」作废。原因：Type 3 / 缺字的 PDF 原件
+只在**单选**时才有画布角标（`PanelView`，成组后的面板看不见），导出后才给「用脚本重画并重新导出」；用户不知道，成稿里就留着不可编辑的 Type 3
+文字或方框。
+
+**裁决**：导出对话框里，有脚本、零编辑（`pdfRedrawCandidate`）且字体事实（`GET /api/panel-font-facts`，`artifactinspect.original_font_facts`，只读、
+记忆、不跑脚本）说用了 Type 3 或有缺字的 PDF 原件，**导出前默认用脚本重画**；与位图那一条是**同一个勾选项**，措辞改为「导出前用脚本重画 N 张位图或字体不规范的原件」，
+取消勾选 = 用原文件（导出后「用脚本重画并重新导出」按钮照旧给取消了勾选的那批）。画布与原图范围、成批「每张图单独导出」都覆盖（批里先提交、再发这一批，所以每张图读到的是换过的面板）。
+
+**为什么是文档提交而不是只给导出请求夹一个路由标志**：与 `prepareScriptedBitmapsForRedraw` 一致——重画落成 `figure.frame = "savefig"`
+（`REDRAW_FRAME_OVERRIDE`，`actions.redrawPdfOriginalsWithScript`），是一次**可撤销的文档提交**，画布随之改走引擎重画，于是「画布显示 == 导出」（单一权威，
+不出现画布显示原件、导出却是另一份的分叉）；`exportroute.wants_execution` 与 `figureFrameMigration.renderedByEngine` 同一判据照旧，**后端零改动**。
+
+**流程**（`actions.prepareScriptedPdfOriginalsForRedraw`，由用户点导出触发，ADR 0013 §6——打开项目 / 打开对话框只读地问字体事实，不跑脚本）：
+① 等这几张的字体事实（`store/pdfFontFacts.ensure`，最多 8 s，超时 / 读不出 = 不重画，不让结果取决于点导出的快慢）；② 对有问题的先**试画一次**
+（`engineRender` 带同一条 override，与 `adoptBitmapForRedraw` 同一纪律）——脚本跑不通的保留原件，导出结果旁说一句「无法用脚本重画，这次照原文件导出」，
+不让一个必败的重画拖垮本来能成的导出；③ 全部成功的并进**一次**提交（项目 / 渲染纪元 / 文档 / 撤销栈在等待期间变了则一张都不换）。
+没有可对照的基准这一点不变：PDF 原件本来就是矢量，没有像素可比；重画沿用角标那一步的图幅（脚本自己存盘的框），版面不动。
+
+看护：`web/src/store/pdfRedrawPrep.test.ts`、`web/src/components/ExportDialog.test.tsx`（「导出前默认重画」一组）。
+
+## 修订（2026-12-08）：透明背景对有脚本的图连 figure / axes 底色一起去掉
+
+**问题**（同一份 QA 报告 P1-5）：「透明背景（仅 PNG / TIFF）」只让**页面**不铺白，而 matplotlib 画死的 figure / axes patch 仍是不透明白色，导出的 PNG 实际满是白。
+
+**裁决**：勾了透明背景且有 PNG / TIFF 时，**有可运行脚本**的图由脚本带着透明的 figure 与 axes 底色重画（`savefig(transparent=True)` 的语义，画完原样还原）；
+没有脚本的图只去页面底，并在开关下面补一句「没有脚本的图仅去掉画布背景，图自身的底色保留。」。PDF / SVG / EPS 与不透明路径的产物不变（看护用例比对 PDF 里的白色填充数，不是逐字节比较）。
+
+**零编辑的磁盘位图不在内**：它能不能换成脚本重画归本 ADR 的采用闸（§二，精确 / 来源驱动 + 用户对照）管，导出不绕过它；只对磁盘 PDF 原件、runtime 素材与带编辑（含采用过的位图）的图生效。
+
+**与「一次作业同一基准」的关系（明确例外）**：§五.1「零编辑 = 原像素」与导出管线「不得为某个格式重新执行脚本换来源」本是同一条纪律；这里的透明那一遍是**经用户勾选透明背景才发生**的、对**同一个活 Figure 同一回执**再序列化一份，不是换来源，但它让位图那一份的像素与同作业的 PDF 不再是同一次序列化——这是被用户裁决明确接受的例外，范围仅限「透明背景 + 位图格式 + 有脚本的磁盘 PDF / runtime 图」。两遍用的是同一个 worker，本次实现**没有**断言两遍回执 id 相同（未做）。
+
+**实现要点**：PNG / TIFF 是从 worker 序列化的**中间 PDF** 栅格化来的，同一次作业的 PDF / SVG / EPS 共用另一份——中间 PDF 一旦透明，矢量成品里的白底也会没掉。
+所以 `app._export_produce` 在「透明 + 有位图格式 + 有脚本图」时分两遍（`_export_produce_transparent_pass`）：矢量格式（及修改后的 .py）走原路、请求原样；位图格式在
+`_transparent_figure_pass` 里让同一个 worker 再序列化一份透明的中间 PDF（有脚本的面板即使零编辑也现画）。请求里本来就有 `background`，新增的只是 worker `export` 的
+可选字段 `transparent`（加字段协议，见 `worker-protocol-and-lifecycle.md`）。透明那一遍现画不成（脚本失败 / 旧 worker 不认字段）不拖垮导出：退回「只去页面底」并在 `warnings` 里留一条
+`transparent figure background unavailable`。**未做**：`exportroute` / 前端 `embedsDiskBitmap` 的 route 事实没有为「透明 + 零编辑脚本图」改写成 `redraw`（仍报磁盘原件转换），
+只影响预检面板的来源说明，不影响产物。看护：`tests/test_export_transparent_figure.py`。
+
+## 修订（2026-12-11）：PDF 原件的 Type 3 / 缺字不再在画布上说，改在用户动手渲染时静默转换
+
+**用户裁决（2026-12-11）**：小图左上角的「原文件使用 Type 3 字体 · 重新生成 ⓘ」又丑（图小时文字被挤成竖排），也不该出现在那里；「去掉左上角的提示，当用户开始渲染的时候，自动完成 type 3 的转换」。
+
+**裁决**：
+1. **角标去掉**：Type 3、暂缓（`held`：试画时引擎环境缺字、保留了原件）、缺字三种 PDF 字体角标一律不显示，也不换地方显示；单选一张 PDF 原件时不再去问 `GET /api/panel-font-facts`（该接口只留给导出前那一条与下面的静默转换）。「位图原件 · 重新生成」那一支行为不动，只是文字放不下时在 `MiddleEllipsis` 里中间省略（宽度上限 = 面板宽 × zoom，角标按 1/zoom 反向缩放，所以恰好是面板的屏幕宽度；高度不变），不再换行挤成竖排。
+2. **转换挂在哪**：`actions.autoRedrawPdfOriginals`，只由 `enterElementEdit`（用户动作进图内编辑的汇合点：双击、右键菜单、键盘、命令面板、元素树、问题定位；`openFastEdit` 的手动入口经它，带 `guard` 的自动进入与 `liveSync` 补进的进入传 `redraw: false`）调用；内部仍是 `prepareScriptedPdfOriginalsForRedraw(ids, { auto: true })` → `redrawPdfOriginalsWithScript`（试画 → 缺字闸 → 一次提交一条 `figure.frame = "savefig"`），不另写一套。
+   - **不挂在 `requestRender` / `syncEngine`**：两者分不出「用户动的手」与「绑了样式的画布打开项目就渲染」「邻居补渲染」「脚本变更」。零编辑 PDF 在 `renderTargets` 里只因 editing / styleBound / neighbours / tracked 渲染，其中只有 editing 是用户对这张图动手。
+   - **用户自己写 override 的动作**（改图内元素、套样式 / 配色、一键排版里带 override 的步骤……）提交后面板已不是零编辑（`pdfRedrawCandidate` 为假）：它本来就由引擎画、由引擎导出（`exportroute.wants_execution`），没有 Type 3 可换，也不再叠一条记号；这类动作不经缺字闸（改值那一下本来就要引擎渲染）。一键排版 / 贴字母只读一遍 manifest，面板仍显示原件，导出前默认重画（2026-12-08）照旧处理它。
+3. **守则**（ADR 0013 §6 打开零执行 + 写文档的让位）：只读窗口 / 占位文档、事务或手势进行中、撤销栈上有可重做的步（提交会清掉 redo）→ 一律不问字体事实、不跑脚本、不写文档，留给下一次用户动作；试画期间项目 / 渲染纪元 / 文档 / 撤销栈变了、或用户开始了手势 → 整次作废（不提交，也不记成定论）；失败（脚本跑不通）与缺字保留原件 → 无任何提示，并记「定论」（`pdfFontFacts.settled` / `held`，身份键 = fileId + mtime，切项目清空），同一份文件同一项目代际不再自动重试；同一份文件在途时不并发（`autoRedrawInflight`）。导出前那一条（非 auto）不受定论约束，照旧每次导出都试。
+4. **撤销约定不变**：进编辑那一步新建了面板 → 重画并进那条历史（⌘Z 一次撤掉加图连重画、redo 留得住，#2736）；图已在画布上 → 单独一步，状态行沿用「已使用脚本重新生成此图…」+「撤销」（`artifact.redrawnAuto`，仅只撤自己那一步，守卫不变）。成功路径的这句状态行是既有文案，失败与缺字不出任何一句。
+
+看护：`web/src/store/pdfRedrawOnEditEntry.test.ts`（「静默转换的守则」一组）、`pdfRedrawPrep.test.ts`、`redrawPdfOriginal.test.ts`、`web/src/canvas/panelRedrawBadge.test.tsx`、`web/e2e/single-figure-font-redraw.spec.ts`。

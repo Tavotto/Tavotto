@@ -64,12 +64,12 @@
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.0.4",
     "fast-check": "^4.10.2",
-    "i18next-cli": "^1.69.2",
+    "i18next-cli": "^1.97.0",
     "jsdom": "^30.0.1",
     "oxlint": "^1.75.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.2.4",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

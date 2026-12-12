@@ -332,6 +332,14 @@ Python 才用上。
   过」与「目标环境里已经有了」各自有 code；`_attempted` 改在 pip 退出码 0 之后
   登记，断网 / 取消的那次可以重试。
 
+## 修订（2026-12，右下角失败卡）
+
+* **缺一个包的修复入口不再只在右侧属性栏。** 图渲染失败改由窗口右下角的失败卡说（`components/RenderFailureCard`），
+  缺包时主按钮「一键修复」打开「准备环境」对话框（`RepairEnvironmentDialog`）：同一个标题与外壳，正文就是属性栏那张
+  `DependencyRepairCard`。**授权与披露一个字不变**——卡上的按钮只打开对话框、不自己调 `installNow`；披露句先显示、
+  用户在修复卡上点下去才形成计划并执行，`planMatchesDisclosure` 照旧比对。装完 `retryEnvironmentFailures()` 把所有
+  缺这个包的图一起重排，同一原因的多张图只出一张卡。细则见 `docs/rules/frontend/validation-and-problem-navigation.md`。
+
 ## 后果
 
 * 「缺依赖」这一类失败第一次有了产品化的出路，且**每一步都能说清楚改了什么**。

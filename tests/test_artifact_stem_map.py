@@ -828,3 +828,22 @@ def test_panel_stem_endpoint_answers_even_for_files_the_inventory_does_not_list(
     # 不是项目里的文件：老规矩 4xx
     assert client.get("/api/panel-stem", query_string={"id": "nothing.png"}).status_code == 404
     assert client.get("/api/panel-stem", query_string={"id": "../x.png"}).status_code in (403, 404)
+
+
+def test_panels_report_the_write_back_twin_that_the_inventory_hides(client, tmp_path):
+    """写回会一并覆盖被同名 PDF 让位隐藏的 PNG（`_write_source_files` 按磁盘选 `WRITE_BACK_EXT`）：
+    `/api/panels` 不列那张 PNG，但 PDF 条目上报 `write_back_twins`，确认框才列得全（Codex #2665）。"""
+    from tavotto import app as m
+
+    figs = _touch_pair(tmp_path, None)
+    m.reset_projects()
+    m.open_project(str(figs))
+    (entry,) = client.get("/api/panels").get_json()["panels"]
+    assert entry["id"] == "Fig1.pdf"
+    assert entry["write_back_twins"] == ["Fig1.png"]
+    # 没有同名另一后缀时不带这个键（响应与原来逐字节一致）
+    (figs / "Fig1.png").unlink()
+    m.reset_projects()
+    m.open_project(str(figs))
+    (entry,) = client.get("/api/panels").get_json()["panels"]
+    assert "write_back_twins" not in entry

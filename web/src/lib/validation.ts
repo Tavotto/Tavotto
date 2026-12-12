@@ -14,7 +14,7 @@
  *   命中、认出该跳到哪个对象/哪个字段、算出稳定指纹。它回答「谁没过、
  *   点一下去哪」。
  *
- * **阈值一个字都不在这里。** 规范来自 `lib/specBinding.resolveDocumentSpec()`
+ * **阈值一个字都不在这里。** 规范来自 `lib/specBinding.resolveCheckSpec()`（检查依据）；样式默认走 `resolveStyleSpec()`
  * ——「这个项目按哪套规范检查」的唯一判据（ADR 0029）。
  *
  * ### 三类规则（不混在一起）
@@ -193,6 +193,9 @@ const RULES: Record<
   'annotation-target-outside': { category: 'layout', context: 'document', fix: 'none' },
   // V-011 干涉（真实渲染几何上撞上了）：修法是挪图例 / 重排外边距，要真实渲染裁决、可能放不下
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
+  // ux31 第 8 条：画布文字（含序号）压住图内文字——挪文字或调图间距，目标位置不唯一；判不了的另给一条「无法核验」
+  'canvas-text-over-figure-text': { category: 'layout', context: 'document', fix: 'none' },
+  'canvas-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'text-overlap': { category: 'layout', context: 'document', fix: 'none' },
   'text-over-axes': { category: 'layout', context: 'document', fix: 'none' },
   'legend-over-data': { category: 'layout', context: 'document', fix: 'none' },

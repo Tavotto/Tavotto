@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guideBox, innerGid, manifestsPending, owningPanel, parseGuideGid } from './reviewGids'
+import { annotationObject, guideBox, innerGid, manifestsPending, owningPanel, parseGuideGid } from './reviewGids'
 import { renderKeyOf } from '@/store/renderStore'
 import type { CanvasObject } from '@/types/document'
 
@@ -70,5 +70,16 @@ describe('边框线 / 网格线 / 刻度线的合成 gid', () => {
     const hidden = { ...(els[0] as object), editable: [{ prop: 'visible', value: false }] }
     expect(guideBox([hidden] as never, 'axes_0.spine_left')).toBeNull()
     expect(owningPanel([p], at(man(hidden)), 'p1::axes_0.xgrid')).toBeNull()
+  })
+})
+
+describe('画布标注的 gid', () => {
+  it('gid = 标注对象 id；面板、隐藏的、不存在的都不是标注', () => {
+    const text = { id: 't1', type: 'text' } as unknown as CanvasObject
+    const hid = { id: 't2', type: 'text', hidden: true } as unknown as CanvasObject
+    expect(annotationObject([panel('p1'), text, hid], 't1')?.id).toBe('t1')
+    expect(annotationObject([panel('p1'), text, hid], 'p1')).toBeNull()
+    expect(annotationObject([panel('p1'), text, hid], 't2')).toBeNull()
+    expect(annotationObject([text], 'nope')).toBeNull()
   })
 })

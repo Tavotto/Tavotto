@@ -10,7 +10,7 @@
  * 全是纯函数：输入当前表与各面板的 manifest，输出下一张表与给界面看的分组。
  */
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { PALETTE_PROP } from '@/lib/stylePresets'
+import { PALETTE_PROP, barColorGroups, editableLookup } from '@/lib/stylePresets'
 import type { ColorKey, ColorKeyTable, ColorSlot, PanelObject } from '@/types/document'
 
 export type { ColorKey, ColorKeyOwned, ColorKeyTable, ColorSlot } from '@/types/document'
@@ -26,6 +26,21 @@ export interface SeriesRef {
   identity?: string
   /** manifest 里 `label` 字段此刻的文字（只拿来显示和比对，不进文档） */
   name: string
+  /**
+   * 主体（小提琴的面 / 箱线的箱体，ADR 0210 修订 2026-12-10）才有：脚本原来的填充色（小写）。同一张图里原色相同的主体是一类、共用一个槽。
+   * 缺席 = 不是主体（系列）。
+   */
+  bodyClass?: string
+  /**
+   * 跟着主体一起改的格子（伴随线组、原色相同的装饰线、图例色块）才有：它们的脚本原色（小写）。
+   * 不占自己的槽，取同一张图里原色相同的那一类主体的槽。
+   */
+  followClass?: string
+  /**
+   * 脚本逐柱分了颜色的柱组里的一种颜色（ADR 0210 修订 2026-12-11）：`gid` 仍是整条系列，颜色写到这几根柱上。
+   * 一种颜色一条 `SeriesRef`，都不带 `identity`（图例名说的是整条系列，不是某一种颜色）。
+   */
+  bars?: readonly string[]
 }
 
 /** 给界面看的一组 */
@@ -58,6 +73,119 @@ function labelOf(el: ManifestElement): string {
   return typeof v === 'string' ? v : ''
 }
 
+/** 主体（`palette_body`）承接颜色的属性 */
+const BODY_PROP = 'facecolor'
+
+/**
+ * 这个元素在配色里承接颜色的那一格：系列（装饰线除外）看 `PALETTE_PROP`；小提琴 / 箱线的主体
+ * （引擎写了 `palette_body: true` 的 `fill` / `patch`）看 `facecolor`；其余没有。
+ */
+function paletteTarget(el: ManifestElement): { prop: string; body: boolean } | null {
+  if ((el.role === 'fill' || el.role === 'patch') && el.palette_body === true) {
+    return el.editable.some((f) => f.prop === BODY_PROP) ? { prop: BODY_PROP, body: true } : null
+  }
+  const prop = PALETTE_PROP[el.role]
+  // 装饰线（小提琴 / 箱线的内部零件）不是系列；字段缺席 = 系列（旧后端行为不变）
+  if (!prop || el.palette_series === false || !el.editable.some((f) => f.prop === prop)) return null
+  return { prop, body: false }
+}
+
+/** 一个颜色字段的脚本原色（有 override 时取 `value_original`），小写；不是字符串的不当作颜色 */
+function originalColor(el: ManifestElement, prop: string): string | null {
+  const f = el.editable.find((x) => x.prop === prop)
+  const v = f?.value_original ?? f?.value
+  return typeof v === 'string' ? v.toLowerCase() : null
+}
+
+const axesOf = (gid: string): string => gid.split('.')[0]
+
+type PanelRef = Omit<SeriesRef, 'panelId'>
+
+/**
+ * 一张面板里参与配色的格子，以及这张图有没有因为「图例对不上」而放弃给主体上色（`blocked`）。
+ *
+ * 主体按脚本原色分类；跟着主体一起改的还有三种（`followClass` = 它们的原色，必须与**同一个 axes** 里某一类主体的原色相同）：
+ * 小提琴的伴随线组（`palette_body_part`）、装饰线（`palette_series === false`，原色相同才跟）、图例色块（`handle_color`）。
+ * 原色不同的（seaborn 的深灰内箱）保持不动。
+ *
+ * 安全做法（科研图里图例与图里颜色对不上就是错图）：一个 axes 里有两类以上的主体、也有图例项，却没有任何一个图例色块
+ * 与哪一类主体同色（关联不上）时，这个 axes 的主体不改色，面板记 `blocked`。
+ */
+function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
+  const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
+  // 图例项的编辑来源是另一条独立系列（线、散点、柱……）时，它跟着那条系列，不当作主体的跟随者
+  // 没有来源信息时只能靠颜色兜底，兜底也要排除已被具名系列占用的颜色（同一个 axes 里同色的具名线）
+  const namedColors = new Map<string, Set<string>>()
+  for (const el of manifest.elements) {
+    const t = paletteTarget(el)
+    const c = t && !t.body && el.identity ? originalColor(el, t.prop) : null
+    if (c !== null) namedColors.set(axesOf(el.gid), (namedColors.get(axesOf(el.gid)) ?? new Set<string>()).add(c))
+  }
+  const followsBody = (e: ManifestElement): boolean => {
+    const src = e.legend_entry?.source_gid
+    const srcEl = src ? byGid.get(src) : undefined
+    if (srcEl) return paletteTarget(srcEl)?.body === true
+    const c = originalColor(e, 'handle_color')
+    return c === null || !namedColors.get(axesOf(e.gid))?.has(c)
+  }
+  const bodiesByAxes = new Map<string, Set<string>>()
+  const legendByAxes = new Map<string, ManifestElement[]>()
+  for (const el of manifest.elements) {
+    if (paletteTarget(el)?.body) {
+      const set = bodiesByAxes.get(axesOf(el.gid)) ?? new Set<string>()
+      set.add(originalColor(el, BODY_PROP) ?? JSON.stringify(null))
+      bodiesByAxes.set(axesOf(el.gid), set)
+    } else if (el.role === 'legend_text' && el.legend_entry && followsBody(el)) {
+      const list = legendByAxes.get(axesOf(el.gid)) ?? []
+      list.push(el)
+      legendByAxes.set(axesOf(el.gid), list)
+    }
+  }
+  const blockedAxes = new Set<string>()
+  for (const [ax, classes] of bodiesByAxes) {
+    const entries = legendByAxes.get(ax) ?? []
+    const matched = entries.some((e) => {
+      const c = originalColor(e, 'handle_color')
+      return c !== null && classes.has(c)
+    })
+    if (classes.size >= 2 && entries.length > 0 && !matched) blockedAxes.add(ax)
+  }
+  const classesOf = (ax: string): Set<string> | undefined => (blockedAxes.has(ax) ? undefined : bodiesByAxes.get(ax))
+
+  const has = editableLookup(manifest)
+  const refs: PanelRef[] = []
+  for (const el of manifest.elements) {
+    const target = paletteTarget(el)
+    if (!target || (target.body && blockedAxes.has(axesOf(el.gid)))) continue
+    const bars = target.body ? null : barColorGroups(el, has)
+    if (bars) {
+      // 脚本逐柱分了颜色的柱组：一种颜色一条系列，颜色写到那几根柱上（ADR 0210 修订 2026-12-11）
+      for (const gids of bars) refs.push({ gid: el.gid, role: el.role, prop: target.prop, name: labelOf(el), bars: gids })
+      continue
+    }
+    refs.push({
+      gid: el.gid,
+      role: el.role,
+      prop: target.prop,
+      ...(target.body ? { bodyClass: originalColor(el, BODY_PROP) ?? JSON.stringify(null) } : {}),
+      // 主体不进跨图的组、不存名字（ADR 0210 修订 2026-12-10）：即使脚本给它设了 label 也不带身份，仍按原色分类取槽
+      ...(el.identity && !target.body ? { identity: el.identity } : {}),
+      name: labelOf(el),
+    })
+  }
+  for (const el of manifest.elements) {
+    let prop: string | null = null
+    if (el.role === 'linecoll' && el.palette_body_part === true) prop = 'color'
+    else if (el.role === 'line' && el.palette_series === false) prop = 'color'
+    else if (el.role === 'legend_text' && el.legend_entry && followsBody(el)) prop = 'handle_color'
+    if (!prop || !el.editable.some((f) => f.prop === prop)) continue
+    const color = originalColor(el, prop)
+    if (color === null || !classesOf(axesOf(el.gid))?.has(color)) continue
+    refs.push({ gid: el.gid, role: el.role, prop, followClass: color, name: '' })
+  }
+  return { refs, blocked: blockedAxes.size > 0 }
+}
+
 /** 按面板顺序、面板内按 manifest 顺序，列出所有参与配色的系列 */
 export function collectSeries(
   panels: readonly PanelObject[],
@@ -67,18 +195,27 @@ export function collectSeries(
   for (const panel of panels) {
     const manifest = manifestOf(panel)
     if (!manifest) continue
-    for (const el of manifest.elements) {
-      const prop = PALETTE_PROP[el.role]
-      if (!prop || !el.editable.some((f) => f.prop === prop)) continue
-      out.push({
-        panelId: panel.id,
-        gid: el.gid,
-        role: el.role,
-        prop,
-        ...(el.identity ? { identity: el.identity } : {}),
-        name: labelOf(el),
-      })
-    }
+    for (const r of panelRefs(manifest).refs) out.push({ panelId: panel.id, ...r })
+  }
+  return out
+}
+
+/**
+ * 「认不出数据系列」的面板：剔掉装饰线之后一条系列 / 主体也不剩，而这张图有数据型的面没人认领
+ * （`palette_unclaimed > 0`：半小提琴、面积图、`fill_between` 的带），或主体因为图例对不上而放弃上色（`blocked`）——
+ * 这些面板整张不上色（`collectSeries` 本来就没有给它们任何一格），界面据此说明。
+ */
+export function unidentifiedPanelIds(
+  panels: readonly PanelObject[],
+  manifestOf: (panel: PanelObject) => Manifest | null | undefined,
+): string[] {
+  const out: string[] = []
+  for (const panel of panels) {
+    const manifest = manifestOf(panel)
+    if (!manifest) continue
+    const { refs, blocked } = panelRefs(manifest)
+    const unclaimed = !!manifest.palette_unclaimed && manifest.palette_unclaimed > 0
+    if ((unclaimed || blocked) && !refs.some((r) => r.followClass === undefined)) out.push(panel.id)
   }
   return out
 }
@@ -170,6 +307,64 @@ export function reconcile(table: ColorKeyTable, series: readonly SeriesRef[]): R
     else firstByName.set(n, g)
   }
   return { table: { ...table, keys }, groups, merges, unlabeled }
+}
+
+/** 没有图例名的系列和它在本张图里分到的槽 */
+export interface UnlabeledSlot {
+  series: SeriesRef
+  slot: number
+}
+
+/**
+ * 没有显式 label 的系列（ADR 0210 §四 2026-12-07 修订）：不进跨图的组，各图各自按 manifest 里的先后顺序取槽，
+ * 从第 0 个颜色起；这张图里有名字的组已经占了的槽跳过，免得同一张图里两条线同色。槽不进色键表（不存档），
+ * 每次从此刻的 manifest 现算——图里的系列增减，颜色顺势重排，但手改过的那一格照旧不动（`planPalette` 的 owned 判断）。
+ */
+export function assignUnlabeledSlots(groups: readonly ColorGroup[], unlabeled: readonly SeriesRef[]): UnlabeledSlot[] {
+  const used = new Map<string, Set<number>>()
+  for (const g of groups) {
+    if (typeof g.slot !== 'number') continue
+    for (const s of g.series) {
+      const set = used.get(s.panelId) ?? new Set<number>()
+      set.add(g.slot)
+      used.set(s.panelId, set)
+    }
+  }
+  const next = new Map<string, number>()
+  // 主体：同一张图里原色相同的是一类，共用一个槽（ADR 0210 修订 2026-12-10）
+  const bodySlot = new Map<string, number>()
+  const classKey = (panelId: string, cls: string) => `${panelId}\u0000${cls}`
+  const own: UnlabeledSlot[] = []
+  for (const series of unlabeled) {
+    if (series.followClass !== undefined) continue
+    const bodyKey = series.bodyClass !== undefined ? classKey(series.panelId, series.bodyClass) : null
+    const known = bodyKey !== null ? bodySlot.get(bodyKey) : undefined
+    if (known !== undefined) {
+      own.push({ series, slot: known })
+      continue
+    }
+    const taken = used.get(series.panelId)
+    let n = next.get(series.panelId) ?? 0
+    while (taken?.has(n)) n += 1
+    next.set(series.panelId, n + 1)
+    if (bodyKey !== null) bodySlot.set(bodyKey, n)
+    own.push({ series, slot: n })
+  }
+  // 跟随的格子取它那一类主体的槽（找不到那一类就不写：`collectSeries` 已保证同一个 axes 里有）
+  const followers: UnlabeledSlot[] = []
+  for (const series of unlabeled) {
+    if (series.followClass === undefined) continue
+    const slot = bodySlot.get(classKey(series.panelId, series.followClass))
+    if (slot !== undefined) followers.push({ series, slot })
+  }
+  return [...own, ...followers]
+}
+
+/** 色觉判定与方案排序要看的槽：各组的槽，加上没有图例名的系列用到而组里没有的数字槽 */
+export function canvasSlots(groups: readonly ColorGroup[], unlabeled: readonly SeriesRef[]): ColorSlot[] {
+  const slots: ColorSlot[] = groups.map((g) => g.slot)
+  for (const u of assignUnlabeledSlots(groups, unlabeled)) if (!slots.includes(u.slot)) slots.push(u.slot)
+  return slots
 }
 
 /** 并入：`from` 的身份归到 `into`，`from` 这个键（和它的槽）不再存在 */

@@ -137,8 +137,8 @@
     "agent_output_truncated": "模型单次回复达到上限，没能写完。",
     "agent_max_turns": "这次修改步骤过多，已停止。",
     "agent_tool_error_loop": "AI 反复出错，已停止。",
-    "agent_internal": "AI 这次运行出错了。",
-    "agent_exit_nonzero": "AI 这次运行出错了。",
+    "agent_internal": "AI 本次运行遇到错误。",
+    "agent_exit_nonzero": "AI 本次运行遇到错误。",
     "timeout": "这次修改超时，已停止。"
   },
   "notice": {
@@ -196,6 +196,8 @@
     "ledgerUnreadable": "正在确认上一条指令的状态，请稍候片刻再发。",
     "noCli": "没有可用的改图助手。",
     "noPanelTitle": "选中一张可编辑的图",
+    "canvasTitle": "说明整张画布的要求，或选中一张图",
+    "canvasPlaceholder_other": "说明要如何整理这 {{count}} 张图",
     "none": "—",
     "notReceivedBody": "可以重新发送，不会重复执行。",
     "notReceivedTitle": "这条指令未能送达",
@@ -255,7 +257,7 @@
     "doneNoChange": "已完成，脚本没有变化",
     "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
     "reverted": "已回滚，脚本已恢复到修改前。",
-    "revertedStatus": "已回滚助手的修改，正在重建图表…",
+    "revertedStatus": "已回滚助手的修改，正在重建图…",
     "running": "正在修改脚本…",
     "answering": "正在回答…",
     "taskFailedChanged": "已改，但核对没通过",
@@ -302,19 +304,57 @@
     "timeout": "超时"
   },
   "tabLabel": "助手",
-  "dataFigure": {
-    "open": "从数据出图",
+  "dataChat": {
+    "cards": {
+      "made": "已新建，并已在画布上打开。",
+      "elsewhere": "这份数据需要先在数据页处理，才能出图。",
+      "problem": "未能新建图形，请在数据页查看原因。",
+      "now": "{{label}}：暂按「{{value}}」绘制",
+      "adjust": "在数据页调整"
+    },
+    "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
+    "reroute": {
+      "toEdit": "想改当前这张图？",
+      "toEditSelection": "想改选中的对象？",
+      "toData": "想从数据出新图？"
+    },
+    "end": "结束",
+    "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
+    "mentionLabel": "数据文件",
+    "mentionLoading": "正在读取数据文件…",
+    "mentionEmpty": "没有匹配的数据文件",
     "title": "从数据出图",
-    "empty": "项目里没有 CSV 数据文件",
-    "loadFailed": "没能读取数据文件列表",
-    "truncated": "文件太多，只列出前一部分",
-    "fileLabel": "数据文件",
-    "filePlaceholder": "选择 CSV 文件",
-    "instructionLabel": "想画什么",
-    "instructionPlaceholder": "例如：画 y 随 x 的变化",
-    "generate": "生成",
-    "cancel": "取消",
-    "unconfirmedHint": "上一次的结果还没确认，请先在对话里查询结果。"
+    "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
+    "inputLabel": "想从数据里看到什么",
+    "cancel": "停止",
+    "running": "正在看数据…",
+    "cancelled": "已停止。",
+    "open": "在数据页打开",
+    "fileSheet": "{{path}}（工作表 {{sheet}}）",
+    "recommended": "推荐：{{kind}}（共 {{count}} 种画法）",
+    "role": {
+      "x": "横轴 {{column}}",
+      "y": "纵轴 {{column}}",
+      "group": "按 {{column}} 分组"
+    },
+    "privacy": "AI 只看到文件名、列名和列的类型，看不到表里的数值。",
+    "privacyHosted": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容经 Tavotto Agent 的转发服务发给模型服务商，转发服务不保存。",
+    "privacyCli": "AI 只看到文件名、列名和列的类型，看不到表里的数值；这些内容通过你已登录的订阅账号发给对应的模型服务商。使用 GPT 订阅时，它还可能读取本机其他文件。",
+    "reason": {
+      "auth": "连接的 AI 登录已失效，请在设置里重新连接。",
+      "quota": "AI 额度用完了，稍后再试或换一个连接。",
+      "network": "连不上 AI，检查网络后再试一次。",
+      "budget": "这一轮用时太长，已停下。换个说法再试。",
+      "internal": "没能完成，再试一次。",
+      "no_options": "没找到能画的表，换个说法或点名文件和列。"
+    },
+    "error": {
+      "data_chat_no_connection": "还没有可用的 AI：在设置里连接一个，或在数据页打开「用 AI 分析」。",
+      "data_chat_busy": "同时进行的太多了，等一会儿再试。",
+      "data_chat_rounds_exhausted": "这段对话已经很长了，点「新对话」重新开始。",
+      "data_chat_input_invalid": "这句话太长了，请缩短一些。",
+      "other": "没发出去，再试一次。"
+    }
   },
   "trace": {
     "ui": {
@@ -612,6 +652,18 @@
         "title": "每个对象一条线",
         "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
       },
+      "stacked_bar": {
+        "title": "堆叠柱",
+        "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+      },
+      "grouped_bar": {
+        "title": "分组柱",
+        "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
+      },
+      "scatter_identity": {
+        "title": "散点 + y = x 参考线",
+        "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+      },
       "scatter_fit": {
         "title": "散点 + 拟合线",
         "why": "看两个量有没有关联；虚线是最小二乘直线，只描述、不下结论。"
@@ -619,6 +671,10 @@
       "scatter": {
         "title": "散点",
         "why": "每个点是一个观测，看两个量的关系。"
+      },
+      "field_map": {
+        "title": "平面分布图",
+        "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
       },
       "hist": {
         "title": "直方图",
@@ -695,9 +751,18 @@
     },
     "result": {
       "verified": "图画好了，数据和文件逐项对上。",
-      "unverifiable": "图画好了，但这类图没法逐项核对数据。",
+      "unverifiable": "图已生成，但这类图暂时无法逐项核对数据。",
       "mismatch": "画出来的图和你的数据对不上，所以没有打开它。",
       "unknown": "图画好了，数据核对没能完成。"
+    },
+    "link": {
+      "emptyLinked": "这个数据文件夹里暂时没有可用的数据文件。",
+      "invalid": "暂时无法访问已连接的数据文件夹，请重新连接。",
+      "reconnect": "重新连接",
+      "change": "更换数据文件夹",
+      "disconnect": "断开数据文件夹",
+      "pickTitle": "选择数据文件夹",
+      "menu": "数据文件夹"
     },
     "list": {
       "heading": "数据",
@@ -706,7 +771,8 @@
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
-      "empty": "这个文件夹里没找到数据文件。",
+      "empty": "这个项目里还没有数据文件，连接数据文件夹后即可在此浏览、作图。",
+      "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
       "unsureTitle": "没认准，先不用"
@@ -762,7 +828,7 @@
       "pickLead": "点一张，放进画布接着改。",
       "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
       "allText": "这张表里都是文字，没有能画的数字。",
-      "unreadable": "这个文件不是表格，读不了。",
+      "unreadable": "非表格文件，暂无法分析。",
       "failed": "这次没画出来，数据没问题。",
       "failedData": "这次没画出来。",
       "cancelled": "已取消，这个文件没读完。",
@@ -777,11 +843,19 @@
       "x": "横轴",
       "y": "纵轴",
       "group": "分组",
+      "color": "颜色",
       "noX": "不要横轴",
       "noGroup": "不分组"
     },
     "connect": {
-      "pill": "连接 AI 以供智能分析"
+      "pill": "连接 AI 以供智能分析",
+      "useSub": "用 {{name}} 分析数据"
+    },
+    "ai": {
+      "thinking": "AI 正在分析数据，稍后将给出更合适的画法",
+      "scripting": "AI 正在编写并运行分析脚本，完成后将在此给出图",
+      "applied": "已根据 AI 的分析调整画法",
+      "confirmed": "AI 已核对，当前画法合适"
     },
     "suggest": {
       "apply": "试试建议",
@@ -809,6 +883,7 @@
       "colJoin": "、",
       "countJoin": "、",
       "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
+      "rowsBars": "按 {{n}} 行绘制，每行 {{k}} 根柱",
       "errColumns": "误差棒取自{{columns}}列",
       "colQuote": "「{{column}}」",
       "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
@@ -822,6 +897,23 @@
       "etc": "等",
       "line": "依据：{{text}}。",
       "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+      "replicates": "前缀相同、编号连续的列已按重复测量合并。",
+      "replicatesSplit": "分别绘制各列",
+      "replicatesMerge": "合并重复测量",
+      "xLog": "横轴取值按倍数递增，已采用对数刻度。",
+      "xToLinear": "改用线性刻度",
+      "xToLog": "改用对数刻度",
+      "xBasis": {
+        "wide_first": "横轴采用「{{column}}」：宽表的第一列通常是横轴。",
+        "grid": "横轴采用「{{column}}」：该列按固定间隔递增。",
+        "grid_named": "横轴采用「{{column}}」：该列按固定间隔递增，适合作为时间或条件。",
+        "design_block": "横轴采用「{{column}}」：该列在各个个体内依次递增、个体之间重新开始。",
+        "design_levels": "横轴采用「{{column}}」：该列只有少数几个取值且各自重复出现，适合作为条件。",
+        "date": "横轴采用「{{column}}」：该列是日期。",
+        "picked_user": "横轴采用所选的「{{column}}」。",
+        "picked_ai": "横轴依据 AI 对数据的解读选定；可在「横轴」中更改。"
+      },
+      "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
       "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
       "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",
@@ -883,7 +975,9 @@
     "privacy": {
       "entry": "发送给 AI 的内容",
       "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；表头位置不明确时，还会发送表头附近最多 8 行原文（每行最多 120 个字符），其中可能含有数据值。",
-      "send": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
+      "send": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。",
+      "sendHosted": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会经 Tavotto Agent 的转发服务发给模型服务商；转发服务不保存这些内容。",
+      "sendCli": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会通过你已登录的订阅账号发给对应的模型服务商（OpenAI 或 Anthropic），由其按各自的条款处理。使用 GPT 订阅时，它还可能读取本机其他文件。"
     },
     "prepare": {
       "placeholder": "请输入分析需求，可留空",
@@ -920,6 +1014,7 @@
       "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
       "keptOldPlain": "当前仍为上一次整理的表格。",
       "restart": "重新开始",
+      "authNamed": "{{name}} 连接未通过验证，请在设置中检查 API Key 或重新登录",
       "reason": {
         "max_turns": "多次调整后仍未完成",
         "budget": "本次整理可用的次数已用完",
@@ -957,7 +1052,6 @@
     },
     "batch": {
       "pick": "多选",
-      "idle": "未选择",
       "selected": "已选 {{count}} 个",
       "progress": "作图中 {{done}}/{{total}}",
       "partial": "已完成 {{done}} 张，{{failed}} 张失败",
@@ -981,13 +1075,15 @@
     "unavailable": "{{name}} 暂时连不上，稍后再试。",
     "useOwnKey": "改用我自己的 Key",
     "whenDate": "{{date}}",
-    "fallbackDailyKey": "今日额度已用尽，已经切换到您的 {{name}} Key",
-    "fallbackDailySub": "今日额度已用尽，已经切换到您的 {{name}} 订阅",
-    "fallbackQuotaKey": "额度已用尽，已经切换到您的 {{name}} Key",
-    "fallbackQuotaSub": "额度已用尽，已经切换到您的 {{name}} 订阅"
+    "fallbackDailyKey": "今日额度已用尽，已切换为你的 {{name}} Key",
+    "fallbackDailySub": "今日额度已用尽，已切换为你的 {{name}} 订阅",
+    "fallbackQuotaKey": "额度已用尽，已切换为你的 {{name}} Key",
+    "fallbackQuotaSub": "额度已用尽，已切换为你的 {{name}} 订阅"
   },
   "changePlan": {
+    "sourceDiffers": { "title": "图文件与脚本当前的输出不一致", "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张", "file": "图文件", "script": "脚本输出", "useScript": "按脚本当前输出修改", "useScriptShare": "按脚本当前输出发送", "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示", "recheck": "我已运行脚本，重新检查", "recheckTitle": "再次运行脚本以更新图文件比对" },
     "batch": { "show": "看第 {{n}} 张图的方案", "prev": "上一张", "next": "下一张", "title_other": "{{count}} 张图的修改方案", "applyAll": "全部应用", "waiting": "所有图的方案生成完毕后才能一并应用" },
+    "canvas": { "applyTodos_other": "按勾选的 {{count}} 项修改", "overLimit_other": "还有 {{count}} 张图未处理，可分批说明。", "arrangeStale": "排版在生成期间有变动，请再发一次", "outcome": { "choices": "请从以下选项中选择一种排列方式，确认后将按所选方式完成排版。", "edit": "本次请求已作为图内容修改处理，排版保持不变。", "notLicensed": "排版功能需开通 {{pro}}，本次仅提供排版建议。", "busy": "当前已有排版任务正在进行，请稍候再试。", "failed": "排版未能完成，请稍后重试。", "unchanged": "排版已完成，各图的位置与大小均与原先一致。" }, "layoutGrid": "实际排版为 {{rows}} 行 {{cols}} 列。", "layoutMain": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列。", "layoutMainSide": { "left": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于左侧。", "top": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于上方。", "right": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于右侧。", "bottom": "实际排版为 {{rows}} 行 {{cols}} 列，主图（图 {{label}}）占 {{spanRows}} 行 {{spanCols}} 列，位于下方。" } },
     "vector": {
       "kind": { "text": "文字", "arrow": "箭头", "shape": "形状", "path": "路径", "object": "对象" },
       "named": "{{kind}}「{{name}}」",
@@ -1046,7 +1142,7 @@
       "version": "第 {{n}} 版",
       "summary_other": "按 {{done}}改了 {{places}}，{{count}} 条要改脚本",
       "summaryAll": "按 {{done}}改了 {{places}}",
-      "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条没法直接改",
+      "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条无法直接修改",
       "view": "查看",
       "applyNow": "直接应用",
       "undo": "撤销",
@@ -1066,7 +1162,7 @@
       "applyFailed": "没能应用，图没有改动",
       "undoFailed": "图在应用之后又改过，没有替你撤回",
       "reviseStale": "新一版出好了，上一版没能替你撤回，图没有动",
-      "empty": "这些意见没法直接改图，图没有改动",
+      "empty": "这些意见无法直接修改图，图未改动",
       "connect": "连接 AI",
       "retry": "重试",
       "dismiss": "收起",
@@ -1084,13 +1180,15 @@
       },
       "summaryAssistant": "改了 {{places}}",
       "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
-      "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
+      "summaryAssistantOther": "改了 {{places}}，其余无法直接修改",
       "appliedAssistant": "已应用 · 改了 {{places}}",
-      "emptyAssistant": "这条没法直接改图，图没有改动",
+      "emptyAssistant": "这条无法直接修改图，图未改动",
+      "emptyVector": "未能生成可添加到画布的内容，画布保持不变，你可补充描述后重试。",
       "handoff": "这条要改脚本，交给 Agent 改。",
       "runScriptRest": "剩下的改脚本来做 ›",
       "restJoin": "，",
       "canvasAnnotate": "改在画布上加",
+      "canvasUnavailable": "这条要加在画布上，但画布已变化或另有一份方案在生成，这次没有发出。",
       "runScript": "改脚本做剩下的",
       "runScriptAll": "改脚本来做",
       "scriptFailed": "没能交给 Agent 改脚本，图没有改动",
@@ -1188,7 +1286,7 @@
       "writeNote": "写批注",
       "firstHint": "觉得哪里没改好，点这里写批注",
       "lockTip": "在改好的图上点元素写批注，再改一版",
-      "lockLearn": "了解高级版 ›",
+      "lockLearn": "了解{{pro}} ›",
       "annotateHint": "点图上的元素写批注",
       "notes": "批注 · {{count}}",
       "notePlaceholder": "想怎么改？",
@@ -1207,8 +1305,8 @@
       "noteResults": "按批注改了 {{done}} / {{count}} 条",
       "noteResultScript_other": "按 {{count}} 条批注改了脚本",
       "revisingNotes_other": "正在按这 {{count}} 条批注改",
-      "reviseNotLicensed": "高级版没有解锁，没能重改",
-      "reviseUndoBlocked": "图在应用之后又改过，没法替你撤回。先在卡片上撤销，再来批注",
+      "reviseNotLicensed": "{{pro}}尚未解锁，未能重改",
+      "reviseUndoBlocked": "图在应用之后又有改动，无法替你撤回。请先在卡片上撤销，再来批注",
       "groupMetaNote_other": "按批注改过 · {{count}} 处改动",
       "noteHere": "这一处",
       "stageLabel": "看什么",
@@ -1244,6 +1342,7 @@
       "log_limit_declined": "对数轴下限没改，这次没动",
       "vector": {
         "bad_op": "这一条的写法不对，这次没动",
+        "no_reason": "此项暂无法完成，画布未作改动。",
         "unknown_object": "找不到对应的对象，这次没动",
         "not_vector": "这个不是能直接改的对象，这次没动",
         "bad_field": "这类对象没有这一项，这次没动",
@@ -1261,8 +1360,8 @@
         "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
         "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
         "bad_point": "标注的方位写得不对，这次没动",
-        "pro_required": "图元与通路图需要高级版，本次未绘制；示意图框、箭头与文字标注不受影响。",
-        "pro_unavailable": "高级版图元组件未安装或版本过旧，本次未绘制；示意图框、箭头与文字标注照常可用。",
+        "pro_required": "图元与通路图需要{{pro}}，本次未绘制；示意图框、箭头与文字标注不受影响。",
+        "pro_unavailable": "{{pro}}图元组件未安装或版本过旧，本次未绘制；示意图框、箭头与文字标注照常可用。",
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
         "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
         "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动"

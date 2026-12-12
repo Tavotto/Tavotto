@@ -217,10 +217,11 @@ def check(force: bool = False) -> dict:
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         # 离线是常态而不是错误：如实回报，不打断任何操作。
         # code + params 让前端按界面语言渲染（issue #30：英文界面不得漏出
-        # 「检查失败:」这半句中文）；error 原文照旧留作回退。
+        # 「检查失败:」这半句中文）；`error` 只作老前端的回退，也是一句正式说明，
+        # **不带 urlopen 之类的原文**——原文只放 `params.error`，界面收进「详情」。
         return {
             **base,
-            "error": f"检查失败: {exc}",
+            "error": "暂时无法检查更新，请稍后再试。",
             "code": "update_check_failed",
             "params": {"error": str(exc)},
             "update_available": False,

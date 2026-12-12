@@ -19,8 +19,25 @@ export const HOLD_MAX_MS = 20_000
  */
 export const HOLD_QUIET_MS = 800
 
+/** 此刻还钉着的那几份的「按原图当前位置重摆」；`replaceFigureHolds` 逐个调 */
+const activePlacers = new Set<() => void>()
+
+/**
+ * 现在就把所有钉住的那一帧按原图此刻的外框重摆一次（同步）。外层据「取景放好了」露出舞台之前调：钉住那一帧平时只在 rAF 里
+ * 跟位置，舞台窗口被遮着 / 刷新慢时（Windows 打包版 WebKit 上约 300ms）rAF 不跑，露出的头几帧盖着的还是换源那一刻的外框
+ * （图宽 916 → 430，issue #2614），用户看到旧大小的一张图缩一下。
+ */
+export function replaceFigureHolds(): void {
+  for (const place of [...activePlacers]) place()
+}
+
+/** rAF 之外的兜底：钉住期间每隔这么久（毫秒）用计时器再摆一次（计时器不受 rAF 节流 / 暂停影响） */
+export const HOLD_PLACE_INTERVAL_MS = 50
+
 function displayOf(panelId: string): HTMLElement | null {
-  const obj = document.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(panelId)}"]`)
+  // 画布上那一份优先（画布之外的缩略 / 列表里可能有同 id 的另一份，外框不是用户看到的那张图）
+  const sel = `[data-object-id="${CSS.escape(panelId)}"]`
+  const obj = document.querySelector<HTMLElement>(`[data-canvas-stage] ${sel}`) ?? document.querySelector<HTMLElement>(sel)
   return obj?.querySelector<HTMLElement>('[data-display]') ?? null
 }
 
@@ -53,21 +70,38 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
   document.body.appendChild(overlay)
 
   let tracked: HTMLElement | null = source
+  // 原图外框一变就同步重摆：换源、舞台取景落定都会让原图缩放 / 换尺寸，只靠 rAF 与 50 ms 计时器，Windows 打包版 WebKit 上会晚约 140 ms
+  // （issue #2712：露出的头几帧钉住的那一帧还是旧宽度 916 → 430）。没有 ResizeObserver 的环境（老内核、jsdom）退回 rAF 与计时器
+  const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place())
   // 换源的迹象：图源键（`data-display-key`）变了，或者中间出现过占位 / 空白
   const key0 = source.getAttribute('data-display-key')
   let sawGap = false
   const place = () => {
     const now = figureId()
-    const el = (now && displayOf(now)) || (tracked?.isConnected ? tracked : null)
+    // 换源那一拍新文档的那张图可能还没挂上：先认当前图 id，再认最初钉的那张，最后才认上一次跟的元素（它已被摘掉就不跟，留在原处）
+    const el = (now && displayOf(now)) || (panelId && displayOf(panelId)) || (tracked?.isConnected ? tracked : null)
     if (!el) return
-    tracked = el
+    if (el !== tracked) {
+      // 换了一个元素：重新挂尺寸观察（`ResizeObserver` 在同一帧布局之后、绘制之前回调，不依赖 rAF / 计时器排得上）
+      resizeObserver?.disconnect()
+      resizeObserver?.observe(el)
+      tracked = el
+    }
     const r = el.getBoundingClientRect()
     const w = el.offsetWidth || r.width
     const h = el.offsetHeight || r.height
     Object.assign(overlay.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
     Object.assign(clone.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${w ? r.width / w : 1})` })
   }
+  if (tracked) resizeObserver?.observe(tracked)
+  // 镜头（世界层 transform）的过渡走完 / 被打断那一刻：原图自己的布局尺寸没变，外框是被祖先的 transform 带着变的，`ResizeObserver` 看不到，
+  // 这里同步补摆一次
+  document.addEventListener('transitionend', place, true)
+  document.addEventListener('transitioncancel', place, true)
   place()
+  document.documentElement.dataset.holdCreatedAt = String(Date.now()) // 诊断：最近一次钉住的创建时刻（e2e 失败信息用）
+  activePlacers.add(place)
+  const placeTimer = window.setInterval(place, HOLD_PLACE_INTERVAL_MS)
 
   let done = false
   const started = Date.now()
@@ -77,6 +111,11 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
     if (done) return
     done = true
     cancelAnimationFrame(raf)
+    window.clearInterval(placeTimer)
+    resizeObserver?.disconnect()
+    document.removeEventListener('transitionend', place, true)
+    document.removeEventListener('transitioncancel', place, true)
+    activePlacers.delete(place)
     overlay.remove()
   }
   const tick = () => {

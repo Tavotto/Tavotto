@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { t } from '@/i18n'
 import type { AiVendor } from '@/lib/api'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { PRIVACY_DOC_URL, PRODUCT_NAME } from '@/lib/brand'
 import { useAiStore } from '@/store/aiStore'
 import { agentCaps, connection, connectCapsOf, vendor } from '../testCaps'
 import { BrandLines } from './BrandLines'
@@ -101,18 +101,18 @@ describe('版式：宽矩形 + 左侧品牌画', () => {
     expect(q('[data-connect-ai-dialog]')!.textContent).toContain(cx('subtitle'))
   })
 
-  it('外发说明：两句批准原文逐字都在（复刻那句在前、画图截图那句在后），在随列表滚动的区里（不占固定高度），二级页里也在', async () => {
+  it('外发说明已从弹窗移除（维护者 2026-12-11）：只留一个「隐私政策」小字链接，指向隐私政策文档，二级页里也在；那几句原文改由 docs/privacy.md 承载', async () => {
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
-    const note = q('[data-connect-outbound]')!
-    expect(q('[data-connect-scroll]')!.contains(note)).toBe(true)
-    const paras = [...note.querySelectorAll('p')].map((p) => p.textContent)
-    expect(paras).toEqual([
-      '「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。',
-      '画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。',
-    ])
+    expect(q('[data-connect-outbound]')).toBeNull()
+    const link = q('[data-connect-privacy]') as HTMLAnchorElement
+    expect(q('[data-connect-scroll]')!.contains(link)).toBe(true)
+    expect(link.textContent).toBe('隐私政策')
+    expect(link.getAttribute('href')).toBe(PRIVACY_DOC_URL)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(q('[data-connect-scroll]')!.textContent).not.toMatch(/截图|参考图复刻|方案请求/)
     await click(q('[data-connect-vendor="openai"] [data-connect-action="methods"]'))
     expect(q('[data-connect-step="openai"]')).toBeTruthy()
-    expect(q('[data-connect-outbound]')).toBeTruthy()
+    expect(q('[data-connect-privacy]')).toBeTruthy()
   })
 
   it('左栏背景用品牌 token（不写字面色）', async () => {
@@ -326,11 +326,13 @@ describe('多方式厂商：一种连好了不堵另一种的入口', () => {
     expect(calls.some((c) => c.url.endsWith('/api/ai/agents/codex/login') && c.method === 'POST')).toBe(true)
   })
 
-  it('已连的订阅卡只显示状态，不展开', async () => {
+  it('已连的订阅卡不展开；「更换账号」「断开」在行右（按钮不嵌在 button 里）', async () => {
     withConns(SUB)
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
     await click(q('[data-connect-vendor="openai"] [data-connect-action="methods"]'))
-    expect(q<HTMLButtonElement>('[data-connect-method="sub"]')!.disabled).toBe(true)
+    expect(q('[data-connect-method="sub"]')!.tagName).toBe('DIV')
+    expect(q('[data-connect-change-account]')!.textContent).toBe('更换账号')
+    expect(q('[data-connect-disconnect]')!.textContent).toBe('断开')
   })
 
   it('同一厂商两种 Key 方式：连接只算到它自己的方式上（method 字段 / catalog_id），不串', async () => {

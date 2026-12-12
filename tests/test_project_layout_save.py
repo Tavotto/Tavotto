@@ -181,7 +181,7 @@ def test_real_read_only_store_dir_is_reported_and_untouched(env):
 
 
 def test_other_write_failures_stay_generic(env, monkeypatch):
-    """反向那条边：磁盘满不是「只读」，照旧走 atomicio 的通用映射（500）。"""
+    """反向那条边：磁盘满不是「只读」，走 atomicio 的通用映射（500，code 按原因归为 `disk_full`）。"""
     client, project, _ = env
     pj = _open(project)
 
@@ -193,7 +193,7 @@ def test_other_write_failures_stay_generic(env, monkeypatch):
     monkeypatch.setattr(m.engine_atomicio, "write_json", full)
     r = _save(client, "排版一", pj, base_revision=m.REVISION_ABSENT)
     assert r.status_code == 500
-    assert r.get_json()["code"] == "write_failed"
+    assert r.get_json()["code"] == "disk_full"
 
 
 def test_bound_save_goes_through_atomicio_and_the_one_conflict_predicate(env, monkeypatch):

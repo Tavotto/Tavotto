@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { draftText, journalTipText, useContactStore, type ContactFailure } from '@/store/contactStore'
@@ -92,8 +93,8 @@ export function AttachTile({ file, onRemove, disabled }: { file: File; onRemove:
           </span>
         )}
       </div>
-      <span className="truncate text-xs text-ink-3" data-contact-file-name>
-        {file.name}
+      <span className="min-w-0 text-xs text-ink-3" data-contact-file-name>
+        <MiddleEllipsis text={file.name} />
       </span>
       <IconButton
         label={cs('attachRemove', { name: file.name })}

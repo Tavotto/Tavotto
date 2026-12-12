@@ -1,7 +1,7 @@
 /**
- * 「能不能编辑」胶囊筛选（全部 / 可编辑 / [待连接] / 仅版面）。
+ * 「能不能编辑」胶囊筛选（全部 / 可编辑 / [待关联脚本] / 仅可排版）。
  *
- * 归组只翻译后端的 `capability.status`：待连接的那四档不许被并进「仅版面」（卡上写着
+ * 归组只翻译后端的 `capability.status`：待关联脚本的那四档不许被并进「仅可排版」（卡上写着
  * 「需试运行」，下一步是跑一下），`capability` 缺席时不替后端补 `layout_only`。
  *
  * 下面原样沿用接入状态用例（AssetBrowser.readiness.test.tsx）的挂载与夹具。
@@ -152,15 +152,15 @@ describe('能不能编辑的胶囊筛选', () => {
     panel('Scan.png', { kind: 'raster', capability: cap('layout_only') }),
   ]
 
-  it('常驻在搜索框下：全部 / 可编辑 / 仅版面，默认「全部」', async () => {
+  it('常驻在搜索框下：全部 / 可编辑 / 仅可排版，默认「全部」', async () => {
     await mount(mixed())
     const radios = [...group()!.querySelectorAll('[role="radio"]')]
-    expect(radios.map((r) => r.textContent)).toEqual(['全部', '可编辑', '仅版面'])
+    expect(radios.map((r) => r.textContent)).toEqual(['全部', '可编辑', '仅排版'])
     expect(segment('all')!.getAttribute('aria-checked')).toBe('true')
     expect(shown()).toHaveLength(3)
   })
 
-  it('「可编辑」只留可编辑的图，「仅版面」只留仅版面的图', async () => {
+  it('「可编辑」只留可编辑的图，「仅可排版」只留仅可排版的图', async () => {
     await mount(mixed())
     await pick('editable')
     expect(shown()).toEqual(['Edit.pdf'])
@@ -170,7 +170,7 @@ describe('能不能编辑的胶囊筛选', () => {
     expect(shown()).toHaveLength(3)
   })
 
-  it('待连接的四档自成一组，不被并进「仅版面」；没有这类图时那一档不出现', async () => {
+  it('待关联脚本的四档自成一组，不被并进「仅可排版」；没有这类图时那一档不出现', async () => {
     await mount([
       ...mixed(),
       panel('Mystery.pdf', { capability: cap('needs_probe') }),
@@ -200,7 +200,7 @@ describe('能不能编辑的胶囊筛选', () => {
     expect(host.textContent).not.toContain('项目里还没有图')
   })
 
-  it('运行时图：跑过（有描述符）算可编辑，没跑过算待连接', async () => {
+  it('由脚本生成：跑过（有描述符）算可编辑，没跑过算待关联脚本', async () => {
     const rt = (stem: string, ran: boolean) =>
       ({
         id: `runtime:${stem}`, script: `${stem}.py`, stem, entry: `${stem}.py`, status: 'fresh',
@@ -227,7 +227,7 @@ describe('能不能编辑的胶囊筛选', () => {
     code: 'tiff_sample_format',
   }
 
-  it('选着「仅版面」时最后一张图消失：胶囊仍在，点「全部」能回到用不了的文件（Codex #1027）', async () => {
+  it('选着「仅可排版」时最后一张图消失：胶囊仍在，点「全部」能回到用不了的文件（Codex #1027）', async () => {
     await mount([panel('Photo.pdf', { capability: cap('layout_only') })])
     await pick('layout')
     await act(async () => {

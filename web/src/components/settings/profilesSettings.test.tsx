@@ -338,7 +338,7 @@ describe('Style 与 Spec 不混改', () => {
  * 「让本项目用选中的这一套」那颗钮。
  *
  * 文档里还没有显式绑定过任何规范时，检查走的就是内置默认那一份——**那也是「在用」**
- * （全面打磨 D03，判据改成 `resolveDocumentSpec` 算出的实际在用那份）。此时选中它，
+ * （全面打磨 D03，判据改成 `resolveCheckSpec` 算出的实际在用那份）。此时选中它，
  * 身份行给的是绿色的「本项目在用」加一颗说实话的 ghost「固定为本项目规范」：它做的事
  * 是把这一刻的回退固定成显式绑定 + 快照，而不是「现在换成用这套」。
  */
@@ -555,7 +555,8 @@ describe('规范页把边界与快照摊开（审计 T41）', () => {
     const rowFor = (label: string) => rows.find((r) => r.textContent?.startsWith(label))!
     expect(rowFor('最小字号').textContent).toContain('8 pt')
     expect(rowFor('绝对下限').textContent).toContain('8 pt')
-    expect(text()).not.toContain('检查 ')
+    // 规范名「严格检查」后面跟着「 · 」，所以不能再按「检查 」子串找；找的是判据复述（「检查 ≥ 6pt」）
+    expect(text()).not.toMatch(/检查 [≥≤><]/)
     expect(text()).not.toContain('否则记为')
   })
 

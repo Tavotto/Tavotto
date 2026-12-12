@@ -42,6 +42,8 @@ export interface PanelInfo {
   px_h?: number
   /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
   raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
+  /** 写回会一并覆盖的同名另一后缀文件名（磁盘上确有的；被同名 PDF 让位隐藏的 PNG 只能从这里知道）。没有就不发 */
+  write_back_twins?: string[]
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string
@@ -697,6 +699,29 @@ export interface RecentProject {
   /** 教程副本进最近列表但带标记（T-104）：列表显示「教程」而不是数据目录里的路径 */
   tutorial?: boolean
 }
+
+/**
+ * 主页最近项目一张卡的缩略图事实（后端 `/api/projects/thumb`，只认最近 / 收藏列表里的路径）：
+ * `sketch` = 最近一份排版的草图（画 `CanvasThumb`）；`image` = 没有排版，退到项目里第一张图（`recentThumbImageUrl`）；
+ * `none` = 什么都没有（保留斜线占位）。
+ */
+export type RecentThumb =
+  | { kind: 'sketch'; rev: string; sketch: { page: ThumbPage; objects: ThumbObject[] } }
+  | { kind: 'image'; mtime: number }
+  | { kind: 'none' }
+
+export const fetchRecentThumb = (path: string) =>
+  jsonFetch<RecentThumb>(`/api/projects/thumb?path=${encodeURIComponent(path)}`)
+
+export const recentThumbImageUrl = (path: string, mtime: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&m=${mtime}`
+
+/** 一张卡每次最多给几个图面板取真实的图（后端 `RECENT_THUMB_MAX_PANELS` 同值，其余保留空框） */
+export const RECENT_THUMB_MAX_PANELS = 6
+
+/** 草图里第 `index` 个图面板的小缩略图；`rev` 是草图响应带的排版修订标识，排版变了后端回 404（保留空框） */
+export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
+  `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
 
 export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
 
@@ -1921,7 +1946,7 @@ export const putExportDefaultsRemote = (value: unknown) =>
  */
 export type LayoutVersionKind = 'named' | 'moment' | 'auto' | 'manual'
 /** 关键时刻的闭集，与后端 `VERSION_MOMENTS` 严格同源（`tests/test_layout_timeline.py`）。 */
-export const LAYOUT_MOMENTS = ['export', 'writeback', 'open', 'close', 'before_restore', 'save'] as const
+export const LAYOUT_MOMENTS = ['export', 'writeback', 'open', 'close', 'before_restore', 'before_delete_canvas', 'save'] as const
 /**
  * 节点名字的长度上限（字符）：与后端 `app.VERSION_NAME_MAX` 严格同源（`tests/test_layout_timeline.py`
  * 对拍）。名字输入框按它截，后端超长回 `version_name_too_long`（Codex #679）。
@@ -3716,6 +3741,26 @@ export interface ManifestElement {
    * 就是同一面板里这条已画系列）。不是 `legend_entry.source_gid`（0034 的编辑绑定，可能按样式 / 标签猜出来）。
    */
   legend_style_source?: string
+  /**
+   * `false` = 装饰线（小提琴 / 箱线图里没有名字、成群出现的须线 / 箱体 / 中位数点），不是数据系列：配色与样式的配色循环跳过它
+   * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
+   */
+  palette_series?: boolean
+  /**
+   * `true` = 小提琴的面（`fill`）/ 箱线的箱体（`patch`）这类**主体**：配色按脚本原来的填充色分类、一类一色（ADR 0210 修订 2026-12-10）。
+   * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
+   */
+  palette_body?: boolean
+  /**
+   * `true` = 小提琴的伴随线组（matplotlib `violinplot` 的须 / 帽 / 均值 / 中位数，`linecoll`）：原色与同 axes 里某类主体相同时，
+   * 配色让它跟着那一类一起改。缺席 = 不是。产生者 `engine/seriesrole.palette_body_part`。
+   */
+  palette_body_part?: boolean
+  /**
+   * 脚本给这组柱逐柱分了颜色时，每根柱（`<gid>.bar_<k>`，按 k）属于第几种颜色；`-1` = 空心柱，不上色。配色据此逐柱上色
+   * （产生者 `engine/seriesrole.bar_color_groups`，ADR 0210 修订 2026-12-11）。**缺席 = 整组同色**（旧后端同义）。
+   */
+  palette_groups?: number[]
 }
 
 export interface LegendStyleMismatch {
@@ -3811,6 +3856,11 @@ export interface Manifest {
    * `TAVOTTO_NO_FIGURE_RELATIONS=1` 下也不发——缺席 = 不判。
    */
   relations?: FigureRelations
+  /**
+   * 有面、没做颜色映射、又不在配色名单里的数据型 `fill` 的个数（小提琴主体、`fill_between` 的带）。只在 > 0 时出现，老引擎不发。
+   * 配色据此判断「认不出数据系列」：有它、而剩下的系列候选全是装饰线或为空时，整张面板不上色并说明。
+   */
+  palette_unclaimed?: number
   /**
    * 这台机器上 matplotlib 认得的全部字体族（引擎 `installed_font_families()`），
    * 排好序、每一个都画得出来。**整份 manifest 只发一次**——逐条塞进每个文字
@@ -4303,6 +4353,28 @@ export interface QuickLayoutRequest {
    * 求解器原样采用，保证结果与松手前的预览一致
    */
   ratios?: { cols?: number[]; rows?: number[]; rows_mm?: number[] }
+  /** 多图排版助手的意图（ADR 0235）：面板用 `key`（画布对象 id）；后端核对，不合规整份忽略 */
+  intent?: {
+    order?: string[]
+    compare?: string[][]
+    emphasis?: string | null
+    /** 主图占几行几列（用户说了才有；上限由组件判，超了回 `span_too_big`）——ADR 0235 2026-12-09 修订 */
+    span?: [number, number]
+    /** 主图贴着哪一边（用户说了才有） */
+    placement?: LayoutPlacement
+    rationale?: string
+  }
+}
+
+/** 主图方位（闭集，与后端 `layoutintent.PLACEMENTS` 同一组词） */
+export type LayoutPlacement = 'left' | 'top' | 'right' | 'bottom'
+
+/** 按求解结果算的版面事实（后端 `layoutintent.describe`）：界面据它说一句版面，不用模型事先写的话 */
+export interface QuickLayoutFacts {
+  rows: number
+  cols: number
+  /** 有主图且它在网格里才有；`side` = 主图实际贴着的那一边，哪边都不贴 = null */
+  main?: { key: string; span: [number, number]; side: LayoutPlacement | null }
 }
 
 export type QuickLayoutFailureCode =
@@ -4325,13 +4397,26 @@ export interface QuickLayoutGrid {
   cells: Record<string, [number, number]>
   col_ratios: number[]
   row_ratios: number[]
+  /** 主图跨格（ADR 0235，组件 pro_api 2）：`{图: [占几行, 占几列]}`；没有跨格 = 缺席 */
+  spans?: Record<string, [number, number]>
+}
+
+/** 意图的处置：`applied` 排成了没有；`tier` 1 = 开源侧骨架、2 = 组件原生、0 = 核对不过；`dropped` 档 1 做不到而略去的；`reason` 没排成的原因码 */
+export interface QuickLayoutIntentResult {
+  applied: boolean
+  tier: 0 | 1 | 2
+  reason?: string
+  /** `placement`：要的方位没落实（组件不认方位，或结果里主图不贴那一边） */
+  dropped?: ('emphasis' | 'compare' | 'placement')[]
+  /** 按求解结果算的版面事实；网格说不出时缺席 */
+  layout?: QuickLayoutFacts
 }
 
 /**
  * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
- * 个别标签的偏移与别的不同（暂不出文案）
+ * 个别标签的偏移与别的不同（暂不出文案）；`columns_reduced`：原来的列数放不下文字，自动减到 `count` 列
  */
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied'
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -4348,7 +4433,7 @@ export type QuickLayoutResponse =
       ok: true
       panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
       labels: { key: string; x: number; y: number }[]
-      notes: { code: QuickLayoutNoteCode; ref: string }[]
+      notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
@@ -4357,8 +4442,11 @@ export type QuickLayoutResponse =
       replay_required: boolean
       /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
       mode?: 'figure'
+      /** 请求带了 `intent` 才有 */
+      intent?: QuickLayoutIntentResult
     }
-  | { ok: false; code: QuickLayoutFailureCode; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席 */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -4374,7 +4462,7 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'pro_outdated',
   'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -4395,7 +4483,15 @@ function isQuickLayoutGrid(g: unknown): boolean {
   if (!isRec(g) || !isCount(g.rows) || !isCount(g.cols) || !isRec(g.cells)) return false
   const rows = g.rows
   const cols = g.cols
+  const spansOk =
+    g.spans === undefined ||
+    (isRec(g.spans) &&
+      Object.values(g.spans).every(
+        (rc) =>
+          Array.isArray(rc) && rc.length === 2 && Number.isInteger(rc[0]) && rc[0] >= 1 && rc[0] <= rows && Number.isInteger(rc[1]) && rc[1] >= 1 && rc[1] <= cols,
+      ))
   return (
+    spansOk &&
     isWeights(g.col_ratios, cols) &&
     isWeights(g.row_ratios, rows) &&
     Object.values(g.cells).every(
@@ -4411,10 +4507,12 @@ function isQuickLayoutGrid(g: unknown): boolean {
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
-  if (body.ok === false) return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code)
+  if (body.ok === false)
+    return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code) && (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr)))
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
+    (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
@@ -4796,8 +4894,8 @@ export interface ChangePlanTodo {
   label: string
   /** 一个短分句「为什么」（≤ 40 字） */
   why?: string
-  /** `figure` = 图内修改（`group_key` 指 `groups` 里的那一组）；`script` = 要改脚本（`comment_id` 指 `unhandled` 里 `needs_script` 的那条） */
-  kind: 'figure' | 'script'
+  /** `figure` = 图内修改（`group_key` 指 `groups` 里的那一组）；`script` = 要改脚本（`comment_id` 指 `unhandled` 里 `needs_script` 的那条）；`layout` = 版面层面的建议（ADR 0235），只是一行提示：不可勾选、不会被执行 */
+  kind: 'figure' | 'script' | 'layout'
   group_key?: string
   comment_id?: string
   /** 「再加一条」新加的（直到下一次改完）：行尾标「新加」 */
@@ -4879,6 +4977,8 @@ export interface CreateChangePlanBody {
   previous_turn?: { user: string; assistant: string }
   /** `source: 'assistant'`：这份排版当前的出版标准（选了期刊 = 期刊名）、关键规则与「问题」里的发现；审阅来源不带 */
   standard?: ChangePlanStandard
+  /** 「图文件与脚本当前的输出不一致」的选择卡上选了「按脚本当前输出修改」：后端失败时回的 `file` / `script` 两个摘要原样带回；只图内方案 */
+  accept_source_differs?: { file: string; script: string }
   client_request_id?: string
 }
 
@@ -5072,6 +5172,84 @@ export async function getVectorEditPlan(planId: string, signal?: AbortSignal): P
   return out as unknown as VectorEditView
 }
 
+/** `/api/layout-arrange/plan` 的待办（ADR 0235）：`figure` 带 `panel_id` 与可直接发给那张图的 `instruction`；`layout` 是版面层面的，只列出来 */
+export interface LayoutArrangeTodo {
+  label: string
+  why?: string
+  kind: 'layout' | 'figure'
+  ref?: string
+  panel_id?: string
+  instruction?: string
+}
+
+export interface LayoutArrangeIntent {
+  order: string[]
+  compare: string[][]
+  emphasis: string | null
+  /** 用户说了主图大小 / 方位才有（ADR 0235 2026-12-09 修订） */
+  span?: [number, number]
+  placement?: LayoutPlacement
+  rationale: string
+}
+
+/** 画布级方案（后端 `layoutarrange`）：回答 / 排版建议文字、待办、选择题、逐图修改；全部是后端核对过的 */
+export interface LayoutArrangeResult {
+  intent: 'question' | 'arrange' | 'edit'
+  reply: string
+  choices?: { question: string; options: string[] }[]
+  todos: LayoutArrangeTodo[]
+  layout_intent?: LayoutArrangeIntent | null
+  edits: { ref: string; panel_id: string; instruction: string }[]
+  /** 超出上限没出卡的图数；0 = 没超 */
+  over_limit: number
+  unhandled: { reason: string }[]
+  /** 排版意图不合规被整份丢弃时的原因码（闭集，不回显模型原文） */
+  intent_dropped?: string
+  refs: Record<string, string>
+}
+
+export interface LayoutArrangeBody {
+  canvas: { id: string; page: unknown; objects: unknown[] }
+  instruction: string
+  scope: string[]
+  standard?: unknown
+  grid?: { rows: number; cols: number; cells: Record<string, [number, number]> }
+  connection?: string
+  model?: string
+  effort?: string
+  locale?: string
+  client_request_id: string
+}
+
+export async function createLayoutArrangePlan(body: LayoutArrangeBody & Record<string, unknown>, signal?: AbortSignal): Promise<{ plan_id: string; state: string; phase?: string }> {
+  const out = await changePlanFetch('/api/layout-arrange/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as { plan_id: string; state: string; phase?: string }
+}
+
+export type LayoutArrangeView =
+  | { plan_id: string; state: 'running'; phase?: string }
+  | { plan_id: string; state: 'failed'; code: string; error?: string; detail?: string }
+  | { plan_id: string; state: 'ready'; plan: LayoutArrangeResult }
+
+export async function getLayoutArrangePlan(planId: string, signal?: AbortSignal): Promise<LayoutArrangeView> {
+  const out = await changePlanFetch(`/api/layout-arrange/plan/${encodeURIComponent(planId)}`, { signal })
+  if (
+    !isStr(out.plan_id) ||
+    (out.state === 'ready' ? !isRec(out.plan) || !Array.isArray((out.plan as Record<string, unknown>).edits) : out.state !== 'running' && !(out.state === 'failed' && isStr(out.code)))
+  ) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as LayoutArrangeView
+}
+
 /** 批注重改的一条批注（高级版 `change-plan-rerun`）：锚点与审阅意见同形，元素锚带画面框 */
 export interface ChangePlanNoteBody {
   id: string
@@ -5195,6 +5373,27 @@ export async function discardChangePlan(planId: string): Promise<{ discarded: bo
     method: 'POST',
   })
   return { discarded: out.discarded === true }
+}
+
+/**
+ * 停止这张图正在进行的构建 / 渲染（画布角标「停止」）：后端当场硬杀这份配置的工作进程，
+ * 并作废此前发起而还在准备阶段的渲染请求。`stopped: false` 是诚实的降级（native 会话不杀、
+ * 或没有会话可杀）——调用方的「已停止」仍成立：本地在途请求已经丢弃。
+ */
+export async function engineStop(id: string): Promise<{ stopped: boolean; reason?: string }> {
+  const res = await fetch(apiUrl('/api/engine/stop'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  }))
+  const body = await res.json().catch(() => ({}) as Record<string, unknown>)
+  if (!res.ok) {
+    noteProjectGone(res.status, body)
+    throw new Error(
+      (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
+    )
+  }
+  return { stopped: body.stopped === true, reason: body.reason as string | undefined }
 }
 
 /**
@@ -5709,6 +5908,8 @@ export interface AiVendorMethod {
   key_hint_key?: string
   needs_base_url?: boolean
   available: boolean
+  /** 「Tavotto Agent」没有授权时的开通入口（ADR 0200 §一 修订）：只是展示，没有对应连接、不可选 */
+  locked?: boolean
 }
 
 /** 可连接的厂商（设置页 / 连接弹窗的一行）。`connect`：key = 填 API Key；login = 订阅登录；oauth = 账号登录（设备码） */
@@ -5731,6 +5932,8 @@ export interface AiVendor {
   key_url?: string
   /** login 类：对应 CLI 已安装才 true；oauth 类：client_id 已配置才出现 */
   available: boolean
+  /** `connect: 'hosted'` 且没有授权：这一行只是「开通 Pro 以启用」的入口，不是连接（`connections` 里没有它） */
+  locked?: boolean
 }
 
 /** 已连接 / 需要重新登录的连接（模型选择器的一级）。订阅类 id = `sub:codex` / `sub:claude`；Key / OAuth 类 = provider id */
@@ -6614,13 +6817,36 @@ export interface AiDataUnderstandingChoice {
   connection: string | null
   /** 用户指定的连接 id（只在 `mode === 'connection'` 时有；`unavailable` 时它可能已不在 `options` 里） */
   chosen?: string
-  options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
+  options: { id: string; label: string; logo: string; vendor: string; kind: 'hosted' | 'key' | 'subscription'; model: string }[]
   /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
   prepare?: boolean
+  /** 此刻有没有「让 AI 整理数据」能用的连接（Key / 账号登录 / 内置 AI / 用户在 AI 菜单里指定的订阅命令行）。后端判断，界面不另写规则；旧后端没有这个字段 */
+  prepare_connection?: boolean
+  /** 整理会用的连接种类：`hosted` = 内置 AI（Tavotto Agent），`cli` = 订阅登录（Codex / Claude Code），`key` = 自己的 Key / 账号登录，`null` = 没有；隐私说明据此选句。旧后端没有这个字段 */
+  prepare_connection_kind?: 'hosted' | 'cli' | 'key' | null
 }
 
+/** 项目关联的外部数据文件夹（ADR 0178 修订 2026-12-10）：`valid=false` = 记着、但此刻找不到；`name` 只是文件夹名。关联文件夹里的文件在清单里以 `@data/` 开头 */
+export interface DataLinkStatus {
+  linked: boolean
+  valid: boolean
+  name: string | null
+  path: string | null
+}
+
+/** 清单里关联文件夹里的文件的路径前缀（与后端 `datalink.MOUNT` 同一个字面量） */
+export const DATA_LINK_MOUNT = '@data'
+export const isLinkedDataPath = (path: string): boolean => path === DATA_LINK_MOUNT || path.startsWith(`${DATA_LINK_MOUNT}/`)
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; link?: DataLinkStatus; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 关联（或更换）外部数据文件夹：路径来自界面的选文件夹对话框；只写项目自己的 `tavottofile/`，关联文件夹只读 */
+export const aiDataLinkSet = (path: string, pj?: string | null) =>
+  jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }, pj)
+
+/** 断开：只删记录，关联文件夹里的东西一概不碰 */
+export const aiDataLinkDelete = (pj?: string | null) => jsonFetch<DataLinkStatus>('/api/ai/data-link', { method: 'DELETE' }, pj)
 
 /** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
 export const aiDataChoiceGet = (pj?: string | null) =>
@@ -6836,7 +7062,17 @@ export interface AiDataRoles {
   unit: string | null
   /** 真 = 「把列当分组」（宽表每列一个条件 / 一次重复）：`y` 是被当分组的那几列，`x` / `group` 为 null；后端没给 = 不是 */
   stack?: boolean
-  options: { x?: string[]; y?: string[]; group?: string[] }
+  /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
+  x_basis?: string
+  /** 几列被认成重复测量（`Control_1..3`）、合并画成均值 ± 误差时才有：`[[条件名, [列名…]], …]`；用户点「分别绘制各列」= `answers.replicates: 'off'` */
+  replicates?: { groups: [string, string[]][] }
+  /** 横轴按倍数取值（剂量、稀释倍数）时才有：趋势图此刻用的刻度；`linear` = 用户点了「改用线性刻度」（`answers.x_scale`） */
+  x_scale?: 'log' | 'linear'
+  /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
+  color?: string | null
+  /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
+  field?: boolean
+  options: { x?: string[]; y?: string[]; group?: string[]; color?: string[] }
 }
 
 /** 后端按规范实际用的图幅与字号（`figure_style`） */
@@ -6902,6 +7138,8 @@ export interface AiDataUnderstanding {
   header_rows?: Record<string, number>
   roles?: { column: string; role: string }[]
   dropped?: number
+  /** 模型判「写脚本能得到更深结果」（ADR 0215 修订 2026-12-07）；没有这个键 = 不建议（旧缓存 / 旧后端同） */
+  script?: { recommended: boolean; reason_code: string }
   reason?: string
 }
 
@@ -6956,7 +7194,7 @@ export interface AiDataProposeBody {
   client_request_id?: string
   /** `lazy` = 文字先到、缩略图取图时才画、不返回选择题（列角色用 `answers.y / x / group`，`none` = 不要） */
   render?: 'lazy'
-  /** 已按画布绑定解析好的出版规范全文（`resolveDocumentSpec(...).profile`，期刊覆盖已并入）：候选与落盘的图按它的栏宽与字号画；不给 = 默认规范，响应与从前逐字相同。规范不合法后端退回默认并回 `spec_fallback: true` */
+  /** 已按画布绑定解析好的出版规范全文（`resolveStyleSpec(...).profile`，期刊覆盖已并入）：候选与落盘的图按它的栏宽与字号画；不给 = 默认规范，响应与从前逐字相同。规范不合法后端退回默认并回 `spec_fallback: true` */
   spec?: Record<string, unknown>
   /** 期刊自己规定的字号上下限（pt，只放规定了的那一端；都没规定 / 没有期刊绑定就不带这个键） */
   font_range?: { min_pt?: number; max_pt?: number }
@@ -9780,6 +10018,8 @@ export interface ScriptInventoryEntry {
   entry_candidates: string[]
   reason: ScriptReason
   can_probe: boolean
+  /** 静态解析不了时是哪一种问题（`engine/discover.py`）；`syntax_error` 带行号（可能为 null）。老后端没有 */
+  problem?: { kind: 'io_error' | 'decode_error' | 'syntax_error'; lineno?: number | null } | null
 }
 
 export interface RegistryView {
@@ -10330,6 +10570,12 @@ export interface PreparationReport {
     } | null
   }
   dependency_delta?: Record<string, unknown> | null
+  /**
+   * 后端自动换用环境这一事实（ADR 0124 修订 2026-12-10）：环境在检查与认领之间被后端自己换了（用户没选、没锁）。
+   * `count` 发生了几次；`revision` 最近一次发生时的配置修订；`continued` 运行意图是不是随之继续。
+   * 只给本地界面用（据此不再把它当「设置变了」说）；没发生过 / 老后端 = null 或缺省
+   */
+  environment_auto_replaced?: { count: number; revision: number; continued: boolean } | null
   /** 运行意图（P05b）；老后端没有这个键 */
   intent?: PreparationRunIntent | null
   /** 这个会话里每次真实执行尝试的账本（V2，ADR 0127，有界）；老后端没有这个键 */
@@ -10407,7 +10653,15 @@ export interface PreparationResultError {
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string
     file?: string
+    /** `tex_*`：LaTeX 的 `! …` 那一行文字；`script_error`：出错行号（字符串，线格式一律字符串） */
     line?: string
+    /** `script_error` 的出错现场（`pool.recovery_params`）：异常类型名（`NameError`…） */
+    exception?: string
+    /**
+     * `script_error`：出错行前后各 2 行（至多 5 行）。**这是用户源码**：只给本机界面与「复制修复说明」，
+     * 遥测与诊断包不读 `error.params`（ADR 0134 白名单不含它）；敏感运行没有。
+     */
+    excerpt?: { n: number; text: string }[]
   }
   /** 脚本的完整 traceback（保尾部）；敏感运行没有 */
   traceback?: string
@@ -11070,6 +11324,7 @@ export type ReviewFailureCode =
   | 'server'
   | 'client_error'
   | 'render_failed'
+  | 'source_differs'
 
 export type ReviewBox = [number, number, number, number]
 
@@ -11134,6 +11389,8 @@ export interface ReviewStatus {
   failure: ReviewFailureCode | null
   retryable: boolean
   share: ReviewShareSummary | null
+  /** `failure === 'source_differs'`：图文件与脚本当前的输出不一致——两个短摘要与脚本名（选「按脚本当前输出」时摘要原样带回；脚本名用于「先运行脚本」） */
+  source_differs?: SourceDiffersPair & { script_name: string }
 }
 
 export interface ReviewQuota {
@@ -11167,14 +11424,47 @@ export const fetchReviewFor = (t: ReviewTarget) =>
   )
 /** `render` = 导出请求里的 `original` / `canvas` 段原样（`lib/reviewRender`）；缺它引擎回 `client_error` */
 export type ReviewRender = Pick<ExportRequest, 'original' | 'canvas'>
-export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender) =>
-  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render, line: currentReviewLine() }))
+export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender, accept?: SourceDiffersPair) =>
+  jsonFetch<{ ok: boolean }>(
+    '/api/review/share',
+    reviewPost({ target, title, note, render, line: currentReviewLine(), ...(accept ? { accept_source_differs: accept } : {}) }),
+  )
+/**
+ * 分享对话框的预览：这一对（图文件 / 脚本）已被用户确认「按脚本当前输出」时，分享会由脚本现画——引擎回那张 PNG，
+ * 对话框就画它（用户看到的 = 实际发出去的）；没有这种面板、或出不来回 `null`，调用方照旧画画布里那张。
+ */
+export async function fetchReviewPreview(target: ReviewTarget, render: ReviewRender, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(
+    apiUrl('/api/review/preview'),
+    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, render }), signal }),
+  )
+  return res.status === 200 ? res.blob() : null
+}
+/** 「图文件与脚本当前的输出不一致」的两个短摘要（引擎失败时回的 `source_differs`，选「按脚本当前输出」时原样带回） */
+export interface SourceDiffersPair {
+  file: string
+  script: string
+}
 /** `target` 只在「额度用满 → 把这张图的画面更新到别的链接上」时给；缺省 = 更新那个链接自己的画面 */
-export const updateReview = (shareId: string, note: string | undefined, render: ReviewRender, target?: ReviewTarget) =>
+export const updateReview = (
+  shareId: string,
+  note: string | undefined,
+  render: ReviewRender,
+  target?: ReviewTarget,
+  accept?: SourceDiffersPair,
+) =>
   jsonFetch<{ ok: boolean }>(
     '/api/review/update',
-    reviewPost({ share_id: shareId, ...(note ? { note } : {}), render, ...(target ? { target } : {}) }),
+    reviewPost({
+      share_id: shareId,
+      ...(note ? { note } : {}),
+      render,
+      ...(target ? { target } : {}),
+      ...(accept ? { accept_source_differs: accept } : {}),
+    }),
   )
+/** 选择卡的两张对照图（最近一次因「图文件与脚本当前的输出不一致」失败的那次，只在引擎内存里） */
+export const reviewDriftImageUrl = (which: 'file' | 'script') => apiUrl(`/api/review/drift/${which}.png`)
 /** 本机所有分享记录（额度用满选择卡列「更新已有的链接」用；local-api.md 之外的补充端点） */
 export const fetchReviewShares = () => jsonFetch<{ shares: ReviewShareSummary[] }>('/api/review/shares')
 export const fetchReviewStatus = () => jsonFetch<ReviewStatus>('/api/review/status')
@@ -11315,7 +11605,8 @@ export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
   | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
-  | { kind: 'end'; round: number; ok: boolean; reason: string }
+  /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
+  | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
   rev: number
   items: AiPrepareTranscriptItem[]
@@ -11323,7 +11614,7 @@ export interface AiPrepareTranscript {
 
 const prepareInit = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string }, pj?: string | null) =>
+export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string; locale?: string }, pj?: string | null) =>
   jsonFetch<AiPrepareSession>('/api/ai/data-prepare/start', prepareInit(body), pj)
 
 export const aiDataPrepareGet = (sid: string, pj?: string | null) => jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}`, undefined, pj)
@@ -11334,18 +11625,90 @@ export const aiDataPrepareTranscript = (sid: string, pj?: string | null) =>
 export const aiDataPrepareCancel = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
 
-export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string }, pj?: string | null) =>
+export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string; locale?: string }, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/continue`, prepareInit(body), pj)
 
 export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
 
-/** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
+// ---- 助手面板的「从数据出图」（ADR 0236 第 3b 期，`/api/ai/data-chat/*`）----
+export interface AiDataChatAvailability {
+  available: boolean
+  /** 这次会用哪种连接（隐私说明那一句按它选）；不可用 = null */
+  connection: 'hosted' | 'key' | 'cli' | null
+  reason: 'disabled' | 'no_connection' | null
+}
+
+export type AiDataChatItem =
+  | { kind: 'user'; text: string }
+  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
+
+export interface AiDataChatHandoff {
+  file: { path: string; sheet: string | null }
+  /** 只有 `x` / `y` / `group`（列名或 `none`）；确认题不在这里 */
+  picks: Record<string, string | string[]>
+  candidates: number
+  recommended: string | null
+}
+
+export interface AiDataChat {
+  id: string
+  state: 'running' | 'handoff' | 'asking' | 'answered' | 'failed' | 'cancelled'
+  /** 失败的闭集码：auth / quota / network / budget / internal / no_options */
+  reason: string | null
+  connection: 'hosted' | 'key' | 'cli' | null
+  rounds: number
+  max_rounds: number
+  rev: number
+  items: AiDataChatItem[]
+  handoff: AiDataChatHandoff | null
+}
+
+export const aiDataChatAvailability = (pj?: string | null) =>
+  jsonFetch<AiDataChatAvailability>('/api/ai/data-chat/availability', undefined, pj)
+
+export const aiDataChatStart = (body: { text: string; folder?: string | null; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>('/api/ai/data-chat/start', prepareInit(body), pj)
+
+export const aiDataChatGet = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataChatReply = (sid: string, body: { text: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/reply`, prepareInit(body), pj)
+
+export const aiDataChatCancel = (sid: string, pj?: string | null) =>
+  jsonFetch<AiDataChat>(`/api/ai/data-chat/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
+
+/** 输入框这句话去哪（规则说不清时才问，`engine/ai_data_route.py`）：模型判不成就回 `fallback`（`via: 'rule'`），从不因判不成报错 */
+export interface AiDataRouteRequest {
+  text: string
+  /** 这句话里点到的数据文件（项目相对路径） */
+  files: string[]
+  /** 当前图的脚本（选着图时）；选着画布对象时不给 */
+  script?: string | null
+  /** 「从数据出图」的 AI 正在问的那句 */
+  question?: string | null
+  target: 'figure' | 'selection'
+  fallback: 'edit' | 'data'
+}
+
+export interface AiDataRoute {
+  route: 'edit' | 'data'
+  via: 'model' | 'rule'
+  reason: string | null
+}
+
+export const aiDataChatRoute = (body: AiDataRouteRequest, pj?: string | null, signal?: AbortSignal) =>
+  jsonFetch<AiDataRoute>('/api/ai/data-chat/route', { ...prepareInit(body), signal }, pj)
+
+/** 这个后端有没有开「让 AI 整理数据」：读「读懂数据」的选择（只读、不联网，回 `prepare` = 子开关）——总开关关着回 404 `taf_disabled`，子开关关着 `prepare` 为 false。
+ * 不再对一个编出来的会话号发 GET 探测（那会在每次打开项目时让控制台出一条红色 404 `prepare_not_found`）。 */
 export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
   try {
-    await aiDataPrepareGet('000000000000', pj)
-    return true
-  } catch (e) {
-    return e instanceof ApiError && e.body?.code === 'prepare_not_found'
+    const { understanding } = await aiDataChoiceGet(pj)
+    return understanding.prepare !== false
+  } catch {
+    return false
   }
 }

@@ -61,7 +61,8 @@ order: 90
   key = `approved-font-archives-v1-` + `runner.os` + `hashFiles(fonts_allowlist.json, fetch_fonts.py)`，
   无 `restore-keys`、无跨 OS 归档开关；字体字节与架构无关，OS 用于 action 压缩格式的兼容。
   **缓存不是信任来源**：每次无条件执行原 `fetch_fonts.py` + `--check`；读取归档先重算批准 SHA，
-  坏 / 旧 / 半截归档从同一官方 URL 重取，网络返回 hash 不符当场失败不重试；提取后逐张字体与许可证再核
+  坏 / 旧 / 半截归档从同一官方 URL 重取，网络返回 hash 不符当场失败不重试；
+  传输失败重试合计约 1 分钟（2026-12-12，#2777：托管 runner 短时解析不了域名，原来约 6 秒撑不过去）；提取后逐张字体与许可证再核
   各自的 hash，cache-hit 永不作为绕过依据。仓库里仍零字体二进制、每 job 独立重建包内字体树。
   `cache-seed` 既有五腿中以 `fonts` 字段选择三个 OS 各一腿，真跑同一套 fetch/check；沿用原 push main /
   full-ci PR 条件与非门禁身份，不加 job / needs / 权限。消费者可读默认分支种子，PR ref 的缓存不进入 main。

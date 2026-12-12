@@ -35,11 +35,13 @@ vi.mock('@/store/renderStore', async (importOriginal) => {
 })
 
 import { addSubLabels, makeSubLabel } from './actions'
+import { loadProfile } from '@/lib/profile'
 import { CANVAS_TEXT_DEFAULT_FAMILY, effectiveCanvasFamily } from '@/lib/typography'
 import { useDocumentStore } from './documentStore'
 import { useRenderStore } from './renderStore'
 import { runUndoRedo } from '@/hooks/useKeyboard' // 加载它 = 把「撤销」交给一键排版的胶囊
-import { runQuickLayout, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
+import { arrangedLayoutOf, intentLine, runQuickLayout, runQuickLayoutArrange, runQuickLayoutRatios, useQuickLayoutStore } from './quickLayoutActions'
+import { useLicenseStore } from './licenseStore'
 import { setPageSize, startLayoutAutoReflow } from './actions'
 import { currentSpec } from './issueFixActions'
 
@@ -210,7 +212,7 @@ describe('应用', () => {
     // 每张返回的图都重渲染
     expect(requestRender.mock.calls.map((c) => (c[0] as PanelObject).id).sort()).toEqual(['p1', 'p2'])
     expect(takeCheckpoint).toHaveBeenCalledTimes(1)
-    expect(statusText()).toBe('已排好')
+    expect(statusText()).toBe('已完成排版')
     expect(useUiStore.getState().statusAction).toBeTruthy()
     // 开关开着（beforeEach）也不出修改方案卡
     expect(useChangePlanStore.getState().order).toEqual([])
@@ -479,7 +481,7 @@ describe('等待期间与失败', () => {
     expect(await runQuickLayout('double', 3)).toBe('stale')
     expect(s().past.length).toBe(depth + 1) // 只有用户自己那一条
     expect(texts()).toHaveLength(0)
-    expect(statusText()).toBe('图刚刚变了，再点一次一键排版')
+    expect(statusText()).toBe('图形已发生变化，请重新执行一键排版。')
     expect(requestRender).toHaveBeenCalled()
   })
 
@@ -530,11 +532,45 @@ describe('等待期间与失败', () => {
     for (const code of ['unavailable', 'invalid_plan', 'not_converged', 'render_failed'] as const) {
       quickLayoutPlan.mockResolvedValueOnce({ ok: false, code })
       expect(await runQuickLayout('double', 3)).toBe('failed')
-      expect(statusText()).toBe('这次没排好，再试一次')
+      expect(statusText()).toBe(code === 'unavailable' ? 'Pro 组件暂时没有响应，请稍后重试。' : '本次排版未能完成，图形未作改动，请稍后重试。')
       expect(useUiStore.getState().statusTone).toBe('info')
     }
     expect(JSON.stringify(s().doc)).toBe(before)
     expect(s().past.length).toBe(depth)
+  })
+
+  it('后端点了名：说清是哪张图、为什么，「查看该图」选中它；点名的图已不在就说通用的一句', async () => {
+    seed(panel('p1'), panel('p2', { fileId: 'out/a_very_long_figure_name_for_route_comparison.pdf' }))
+    for (const [code, want] of [
+      ['render_failed', '暂时无法生成，修复后即可排版。'],
+      ['not_converged', '的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。'],
+    ] as const) {
+      useSelectionStore.getState().clear()
+      quickLayoutPlan.mockResolvedValueOnce({ ok: false, code, refs: ['p2'] })
+      expect(await runQuickLayout('double', 3)).toBe('failed')
+      expect(statusText()).toMatch(/^「a_very.*….*\.pdf」/) // 中间省略，保头保尾
+      expect(statusText().endsWith(want)).toBe(true)
+      useUiStore.getState().statusAction!.run()
+      expect(useSelectionStore.getState().ids).toEqual(['p2'])
+    }
+    useSelectionStore.getState().clear()
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'render_failed', refs: ['gone'] })
+    await runQuickLayout('double', 3)
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
+  })
+
+  it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
+    seed(panel('p1'), panel('p2'))
+    setPageSize(150, 90)
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'page_too_small' })
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(lastRequest().canvas).toBe('keep')
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, notes: [{ code: 'columns_reduced', ref: '', count: 1 }] })
+    useUiStore.getState().statusAction!.run()
+    await vi.waitFor(() => expect(statusText()).toBe('已完成排版'))
+    expect(lastRequest().canvas).toBe('fit')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('文字较多，已改为 1 列排版')
   })
 
   it('请求抛了（不知道服务端走到哪）：不 commit，所有发出去的图重放', async () => {
@@ -544,7 +580,7 @@ describe('等待期间与失败', () => {
     expect(await runQuickLayout('double', 3)).toBe('failed')
     expect(s().past.length).toBe(depth)
     expect(requestRender).toHaveBeenCalledTimes(2)
-    expect(statusText()).toBe('这次没排好，再试一次')
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
   })
 
   it('not_licensed：不说话（交给 PremiumLock），不 commit', async () => {
@@ -568,19 +604,40 @@ describe('等待期间与失败', () => {
   })
 })
 
-describe('addSubLabels 没变', () => {
-  it('位置是 x+1.5 / y+1、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
+describe('「序号」之后再一键排版', () => {
+  it('不残留旧序号：按钮放的序号全在一键排版的清理半径之内，被这次排版的新标签换掉', async () => {
+    seed(panel('p1', { x: 100, y: 10 }), panel('p2', { x: 10, y: 10 }))
+    // 上方被一段文字占着：序号退到下一个候选
+    s().commit(literal('备注'), (d) => {
+      d.objects.push({ ...makeSubLabel(0, 8, 3), id: 'note', text: 'note', w: 40, h: 6 })
+    })
+    addSubLabels()
+    const mine = () => texts().filter((t) => t.text !== 'note')
+    expect(mine()).toHaveLength(2)
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    expect(await runQuickLayout('double', 3)).toBe('applied')
+    expect(mine().map((t) => t.text).sort()).toEqual(['(a)', '(b)'])
+  })
+})
+
+describe('addSubLabels 样式没变', () => {
+  it('没有精确内容外框时放在可见框外侧左上（不猜图内几何）、(a)(b) 按阅读顺序、加粗、10×5，选中新标签', async () => {
     seed(panel('p1', { x: 100, y: 10 }), panel('p2', { x: 10, y: 10 }))
     addSubLabels()
     const labels = texts()
     expect(labels.map((l) => ({ ...l, id: '' }))).toEqual([
-      { id: '', type: 'text', text: '(a)', x: 11.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', fontFamily: 'sans-serif', bold: true },
-      { id: '', type: 'text', text: '(b)', x: 101.5, y: 11, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', fontFamily: 'sans-serif', bold: true },
+      { id: '', type: 'text', text: '(a)', x: 10, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
+      { id: '', type: 'text', text: '(b)', x: 100, y: 10 - 0.5 - ((10 * 25.4) / 72) * 1.2, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true },
     ])
     expect(useSelectionStore.getState().ids).toEqual(labels.map((l) => l.id))
   })
 
-  it('子图标签画成无衬线（T-006）：不跟画布文字的衬线默认族走', () => {
+  it('子图标签画成无衬线（T-006）：规范没限定拉丁字体时不跟画布文字的衬线默认族走', async () => {
+    const base = structuredClone(loadProfile(undefined, null))
+    base.font_family = { latin: '', latin_accepted: [], latin_substitutes_flagged: [] } as typeof base.font_family
+    s().commit(literal('绑定'), (d) => {
+      d.profile = { id: 'x', snapshot: base } as never
+    })
     const a = makeSubLabel(0, 5, 6)
     expect(effectiveCanvasFamily(a)).toBe('sans-serif')
     expect(CANVAS_TEXT_DEFAULT_FAMILY).toBe('serif') // 别的画布文字的默认没动
@@ -589,7 +646,7 @@ describe('addSubLabels 没变', () => {
   it('共用构造：一键排版的标签与它是同一个形状，只有位置不同', () => {
     const a = makeSubLabel(2, 5, 6)
     expect({ ...a, id: '' }).toEqual({
-      id: '', type: 'text', text: '(c)', x: 5, y: 6, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', fontFamily: 'sans-serif', bold: true,
+      id: '', type: 'text', text: '(c)', x: 5, y: 6, w: 10, h: 5, sizePt: 10, color: '#000000', align: 'left', bold: true,
     })
   })
 })
@@ -654,7 +711,7 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     const depth = s().past.length
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     expect(await run()).toBe('failed')
-    expect(statusText()).toBe('画布放不下这几张图，可以减少列数或调大画布')
+    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
     expect(useUiStore.getState().statusTone).toBe('info')
     expect(s().past.length).toBe(depth)
     expect(s().doc.quickLayout).toBeUndefined()
@@ -786,14 +843,14 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     expect(await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })).toBe('failed')
     expect(s().past.length).toBe(depth)
     expect(useQuickLayoutStore.getState().preview).toBeNull()
-    expect(statusText()).toBe('这次没排好，再试一次')
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
   })
 
   it('page_too_small 同样一句话', async () => {
     await laidOut()
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })
-    expect(statusText()).toBe('画布放不下这几张图，可以减少列数或调大画布')
+    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
   })
 
   it('等待期间文档变了：丢弃、不 commit', async () => {
@@ -807,5 +864,118 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     })
     expect(await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })).toBe('stale')
     expect(s().past.length).toBe(depth + 1) // 只有手改那一条
+  })
+})
+
+describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
+  const grant = () =>
+    useLicenseStore.setState({ status: { enabled: true, licensed: true, features: ['quick-layout'] } as never })
+  const intent = { order: ['p2', 'p1'], compare: [['p1', 'p2']], emphasis: null, rationale: '先说结果' }
+
+  it('没有授权：不发请求、不改文档（只看建议）', async () => {
+    useLicenseStore.setState({ status: null })
+    seed(panel('p1'), panel('p2'))
+    const depth = s().past.length
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('not_licensed')
+    expect(quickLayoutPlan).not.toHaveBeenCalled()
+    expect(s().past.length).toBe(depth)
+  })
+
+  it('有授权：意图随请求发出（面板用对象 id）；一次 commit、一个自动检查点、胶囊带「撤销」，⌘Z 一步回原样', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }), panel('p3'))
+    const before = JSON.stringify(s().doc.objects)
+    const depth = s().past.length
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), intent: { applied: true, tier: 2 } })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    expect(lastRequest().intent).toEqual(intent)
+    expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2']) // 范围外的 p3 不动
+    expect(s().past.length).toBe(depth + 1)
+    expect(takeCheckpoint).toHaveBeenCalledTimes(1)
+    expect(statusText()).toBe('已完成排版')
+    expect(useUiStore.getState().statusAction).toBeTruthy()
+    s().undo()
+    expect(JSON.stringify(s().doc.objects)).toBe(before)
+  })
+
+  it('组件没排成意图（applied=false）：照常排好，并用一句话说原因', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ...okPlan(), intent: { applied: false, tier: 2, reason: 'group_not_aligned' } })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    const sub = formatMessage(useUiStore.getState().statusSubline)
+    expect(sub).toBe('要比较的几张图排不到同一行或同一列，已按位置顺序排好')
+  })
+
+  it('原因按类别各一句：主图放不下 / 组件太旧 / 档 1 略去的主图跨格与比较组；意图排成了就不说', () => {
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    const line = (it: NonNullable<typeof base.intent>) => intentLine({ ...base, intent: it })
+    expect(line({ applied: false, tier: 2, reason: 'span_too_big' })).toBe('主图放不下跨格，已按普通网格排好')
+    expect(line({ applied: false, tier: 2, reason: 'pro_outdated' })).toContain('还不能按所说的方式排版')
+    expect(line({ applied: false, tier: 0, reason: 'bad_shape' })).toContain('没能按所说的顺序排版')
+    expect(line({ applied: true, tier: 1, dropped: ['emphasis'] })).toContain('主图跨格需要更新Pro组件')
+    expect(line({ applied: true, tier: 1, dropped: ['compare'] })).toContain('排不到同一行')
+    // 方位没落实（旧组件不认 side）：沿用「需要更新高级版组件」那一句，不新增文案
+    expect(line({ applied: true, tier: 2, dropped: ['placement'] })).toContain('主图跨格需要更新Pro组件')
+    expect(line({ applied: true, tier: 2 })).toBeUndefined()
+    expect(intentLine(base)).toBeUndefined()
+  })
+
+  it('网格带主图跨格：照常落地、但不留网格记忆（分隔线还不认跨格）', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({
+      ...okPlan(),
+      grid: { rows: 1, cols: 2, cells: { p1: [0, 0], p2: [0, 1] }, col_ratios: [1, 1], row_ratios: [1], spans: { p1: [1, 2] } },
+      intent: { applied: true, tier: 2 },
+    })
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
+    expect(s().doc.quickLayout).toBeUndefined()
+  })
+
+  it('主图大小与方位随意图发出；落地后按求解结果回调版面（主图用此刻的序号字母）', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({
+      ...okPlan(),
+      intent: { applied: true, tier: 2, layout: { rows: 1, cols: 2, main: { key: 'p2', span: [1, 1], side: 'right' } } },
+    })
+    const withSide = { ...intent, emphasis: 'p2', span: [1, 1] as [number, number], placement: 'right' as const }
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], withSide, landed)).toBe('applied')
+    expect(lastRequest().intent).toEqual(withSide)
+    expect(landed).toHaveBeenCalledTimes(1)
+    expect(landed.mock.calls[0][0]).toEqual({ rows: 1, cols: 2, main: { label: 'b', span: [1, 1], side: 'right' } })
+  })
+
+  it('版面事实形状不对：说不出版面（undefined），不说错', () => {
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    const bad = (layout: unknown) => arrangedLayoutOf({ ...base, intent: { applied: true, tier: 2, layout } as never })
+    expect(bad({ rows: 0, cols: 2 })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: 'middle' } })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1], side: null } })).toBeUndefined()
+    expect(bad({ rows: 1, cols: 2, main: { key: 'p1', span: [1, 1], side: null } })).toEqual({ rows: 1, cols: 2, main: { label: 'a', span: [1, 1], side: null } })
+  })
+
+  it('不带意图（按当前位置排）：回包没有 intent.layout，版面行列取自回包的网格，不点主图', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue(okPlan())
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], undefined, landed)).toBe('applied')
+    expect(lastRequest()).not.toHaveProperty('intent')
+    expect(landed.mock.calls[0][0]).toEqual({ rows: 1, cols: 2 })
+    // 网格说不出（后端没回网格）= 说不出版面，不说错
+    const base = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    expect(arrangedLayoutOf({ ...base, grid: null })).toBeUndefined()
+  })
+
+  it('没排成（求解失败）：不回调版面', async () => {
+    grant()
+    seed(panel('p1', { nativeW: 85 }), panel('p2', { nativeW: 85 }))
+    quickLayoutPlan.mockResolvedValue({ ok: false, code: 'not_converged' })
+    const landed = vi.fn()
+    expect(await runQuickLayoutArrange(['p1', 'p2'], intent, landed)).toBe('failed')
+    expect(landed).not.toHaveBeenCalled()
   })
 })

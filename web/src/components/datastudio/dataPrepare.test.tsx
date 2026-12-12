@@ -138,6 +138,17 @@ describe('对话框出不出现', () => {
     await mount()
     expect(q('[data-data-prepare]')).not.toBeNull()
   })
+  it('内置 AI 在用（后端说整理有可用连接，清单里没有这条）：出现；后端说没有（订阅）：不出现，不看清单', async () => {
+    seed({ state: 'on', mode: 'auto', connection: 'tavotto-agent', options: [], prepare_connection: true })
+    await mount()
+    expect(q('[data-data-prepare]')).not.toBeNull()
+    await act(async () => root.unmount())
+    host.remove()
+    usePrepareStore.getState().clear()
+    seed({ ...key(), prepare_connection: false })
+    await mount()
+    expect(q('[data-data-prepare]')).toBeNull()
+  })
   it.each([
     ['没连 AI（none）', () => seed({ state: 'none', mode: 'auto', connection: null, options: [] })],
     ['用户关了（off）', () => seed({ ...key(), state: 'off' })],

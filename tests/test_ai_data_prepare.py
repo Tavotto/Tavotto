@@ -328,6 +328,29 @@ def test_reconciliation_is_a_soft_fact():
     assert not dp.reconciled({**good, "rows_in": 9})
 
 
+def test_the_prompt_teaches_how_to_analyse_not_only_how_to_tidy():
+    """ADR 0215 修订 2026-12-07：提示要让 Agent 知道怎么分析——先定科研问题、选派生量、写明口径，并给常见数据类型的要点。
+    只查要点在不在（结构测试），不是逐字金样；篇幅有上限，别把提示撑成一本手册。"""
+    p = prepare_tools.PREPARE_SYSTEM_PROMPT
+    for phrase in (
+        "How to analyse",
+        "derived quantities",  # 选派生量而不是搬运原始列
+        "last resort",  # 只搬运原始列是最后手段
+        "State the computation",  # 口径写进脚本与总结
+        "one row per frame",  # 轨迹按帧
+        "Ra = ",  # 表面粗糙度类量
+        "Rq",
+        "g(r)",
+        "mean squared displacement",
+        "Raman",  # 谱图
+        "peak positions",
+        "mean and error",  # 多次测量
+        "several blocks",  # 多块拼接
+    ):
+        assert phrase in p, phrase
+    assert len(p) < 12_000  # 超过就该挪成按需读取的参考，而不是继续往提示里堆
+
+
 def test_the_prompt_states_the_rules_the_maintainer_asked_for():
     p = prepare_tools.PREPARE_SYSTEM_PROMPT
     for phrase in (
@@ -1249,7 +1272,7 @@ def test_stdlib_mode_runs_the_ordinary_stdlib_that_full_mode_breaks():
     allow = dp.read_allow_for(sys.executable, [])
     r = _trial(STDLIB_NEEDS, allow=allow, tamper="stdlib")
     assert r["returncode"] == 0 and r["stdout"].strip() == "ok", r["stderr"][-400:]
-    assert r["blocked_reads"] == 0 and r["blocked_read_paths"] == []
+    assert r["blocked_reads"] == 0 and r["blocked_read_paths"] == [], r["blocked_read_paths"]
     full = _trial(STDLIB_NEEDS, allow=allow, tamper="full")
     assert full["returncode"] != 0, "full（实验的现状）不变：同一段在 full 下起不来"
 

@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState } from 'react'
+import { CanvasThumb } from '@/components/CanvasThumb'
+import { RetryImg } from '@/components/ui/RetryImg'
+import {
+  fetchRecentThumb,
+  RECENT_THUMB_MAX_PANELS,
+  recentThumbImageUrl,
+  recentThumbPanelUrl,
+  type RecentThumb as ThumbFacts,
+} from '@/lib/api'
+
+/**
+ * 每个项目上一次取到的事实：再进主页先画它（不闪回斜线），同时**总是重问一次**——「返回当前编辑」不改 `last_opened`，
+ * 只按它缓存的话，改完再回主页画的是旧排版，旧 `rev` 的面板图还会全部 404。内容没变就沿用同一个对象，不重画。
+ */
+const LAST = new Map<string, ThumbFacts>()
+/** 在途的请求：同一时刻同一项目只发一个 */
+const INFLIGHT = new Map<string, Promise<ThumbFacts>>()
+
+function refreshFacts(path: string): Promise<ThumbFacts> {
+  const pending = INFLIGHT.get(path)
+  if (pending) return pending
+  const req = fetchRecentThumb(path)
+    .then((f) => {
+      const prev = LAST.get(path)
+      const next = prev && JSON.stringify(prev) === JSON.stringify(f) ? prev : f
+      LAST.set(path, next)
+      return next
+    })
+    .finally(() => INFLIGHT.delete(path))
+  INFLIGHT.set(path, req)
+  return req
+}
+
+/** 测试用：清掉按项目缓存的缩略图事实 */
+export function resetRecentThumbCache() {
+  LAST.clear()
+  INFLIGHT.clear()
+}
+
+/** 卡片进入视口才开始取（事实与图都一样）；没有 IntersectionObserver 的环境（测试）当作一直可见 */
+function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = ref.current
+    if (seen || !el) return
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setSeen(true)
+        io.disconnect()
+      }
+    })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [ref, seen])
+  return seen
+}
+
+/**
+ * 最近项目卡片上的缩略图格（高 20、满宽）。先是斜线占位；卡片滚进视口后取事实，换成
+ * 最近一份排版的草图（`CanvasThumb`：图面板按位置与大小摆上各自的小缩略图，最多 `RECENT_THUMB_MAX_PANELS` 个，
+ * 其余、取不到或排版已变的保留空框）或项目里第一张图（`<img>`，object-contain，细描边与排版草图的页面同款，底色与卡片一致；左右留出 ⋯ 按钮的安全边距）。
+ * 取不到 / 没内容 / 图加载失败 → 一直是斜线，不报错、不加文案。
+ */
+export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: number }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const visible = useVisible(box)
+  const [facts, setFacts] = useState<ThumbFacts | null>(null)
+  const [imgFailed, setImgFailed] = useState(false)
+  useEffect(() => {
+    if (!visible) return
+    let alive = true
+    setFacts(LAST.get(path) ?? null)
+    setImgFailed(false)
+    refreshFacts(path).then(
+      (f) => {
+        if (!alive) return
+        setImgFailed(false)
+        setFacts(f)
+      },
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [path, lastOpened, visible])
+
+  let body = <span aria-hidden data-home-thumb-placeholder className="hatch-box h-20 w-full shrink-0 rounded-md" />
+  if (facts?.kind === 'sketch') {
+    const rev = facts.rev
+    body = (
+      <span aria-hidden data-home-thumb="sketch" className="flex h-20 w-full shrink-0 items-center justify-center px-9">
+        <CanvasThumb
+          page={facts.sketch.page}
+          objects={facts.sketch.objects}
+          media={false}
+          className="h-20 w-full"
+          panelHref={(_o, index) =>
+            rev && index < RECENT_THUMB_MAX_PANELS ? recentThumbPanelUrl(path, rev, index) : null
+          }
+        />
+      </span>
+    )
+  } else if (facts?.kind === 'image' && !imgFailed) {
+    body = (
+      <span aria-hidden data-home-thumb="image" className="flex h-20 w-full shrink-0 items-center justify-center px-9 py-1">
+        <RetryImg
+          src={recentThumbImageUrl(path, facts.mtime)}
+          alt=""
+          draggable={false}
+          onGiveUp={() => setImgFailed(true)}
+          className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
+        />
+      </span>
+    )
+  }
+  return (
+    <span ref={box} className="block h-20 w-full shrink-0">
+      {body}
+    </span>
+  )
+}

@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { useTranslation } from 'react-i18next'
 import { isRepairRunning, useDepRepairStore } from '@/store/depRepairStore'
 import { useEnvStore } from '@/store/envStore'
@@ -202,7 +203,7 @@ export function ImportOriginDialog() {
             <Summary className="text-ink-2 hover:text-ink">{translate('engine.repairDetails', { ns: 'errors' })}</Summary>
             <FieldGroup className="mt-2">
               <div className="flex flex-col gap-1.5 text-sm text-ink-2">
-                <p data-origin-trust-note>{ot('detail.trustNote')}</p>
+                <p data-origin-trust-note>{ot('detail.trustNote', { product: PRODUCT_NAME })}</p>
                 {step === 'confirm' &&
                   disclosed.map((d) => (
                     <p key={d.import_name} className="flex flex-wrap items-center gap-1.5" data-origin-disclosed={d.import_name}>
@@ -215,10 +216,10 @@ export function ImportOriginDialog() {
                     {translate('prep.detail.installTo', { ns: 'workspace' })} ·{' '}
                     {plan.modifies_user_environment
                       ? translate('prep.install.toUserLong', { ns: 'workspace' })
-                      : translate('prep.install.managedPlace', { ns: 'workspace' })}
+                      : translate('prep.install.managedPlace', { ns: 'workspace', product: PRODUCT_NAME })}
                   </p>
                 )}
-                <OriginEntryList origins={step === 'names' ? offer.plan.origins ?? [] : plan?.joint?.origins ?? []} title={ot('detail.listIntro')} />
+                <OriginEntryList origins={step === 'names' ? offer.plan.origins ?? [] : plan?.joint?.origins ?? []} title={ot('detail.listIntro', { product: PRODUCT_NAME })} />
                 {distReasons.length > 0 && <DistFailureList reasons={distReasons} />}
               </div>
             </FieldGroup>

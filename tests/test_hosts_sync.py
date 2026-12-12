@@ -122,9 +122,24 @@ def test_force_skill_never_touches_a_symlink(home, source, tmp_path):
     assert res["state"] == "modified" and not any(target.iterdir())
 
 
+def _claude_plugin(home, enabled=True):
+    """Claude Code 2.1.345 的插件记录（与 WorkBuddy 同一格式）。"""
+    from tavotto.engine import brand
+
+    root = home / ".claude"
+    (root / "plugins").mkdir(parents=True, exist_ok=True)
+    ref = brand.CLAUDE_PLUGIN_REF
+    (root / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {ref: [{"scope": "user"}]}}), encoding="utf-8"
+    )
+    (root / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {ref: enabled}}), encoding="utf-8"
+    )
+
+
 def test_claude_code_with_the_plugin_gets_no_copy_on_sync(home, source, monkeypatch):
     monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
-    monkeypatch.setattr(H, "_run", lambda argv, timeout=120: (0, "plugin:tavotto:tavotto: x - ok"))
+    _claude_plugin(home)
     res = H.sync()
     assert _row(res, "claude-code")["skill"] == "plugin"
     assert not (home / ".claude" / "skills").exists()

@@ -52,6 +52,6 @@
 | `scripts/winlab/` | Windows Lab 常驻真机 → `windows-lab.md` | 只跑维护者代码、不注册 runner；ForceCommand 只放行登记任务；构建只直连、代理无 direct 出站；凭据不进仓库 |
 | `scripts/evidencebox/` | 证据机（ADR 0166）→ `evidence-box.md` | 不是 runner、无凭据；只跑 origin/main；执行容器断网、非 root、根只读、即删；信任级同 hosted |
 | `release.yml` / `release-publish.yml`、`codex-plugin.json`、`latest.json`、遥测代理部署 | 发布链 → `release-chain.md` | 第一段不等 lab；`trust2` 不信任载荷、publish 只能压成 false；插件清单由 `build` 生成；先发代理再发客户端 |
-| `desktop-shell` job、`src-tauri` 的 cargo 三件、fast 档 job 的 `if:` | desktop-shell 与 Gate 闭集 → `desktop-shell-lane.md` | 两条腿（ubuntu + macos）都跑 fmt / clippy / test；`bundle.resources` 空目录就够；改 fast 档条件先看闭集用例 |
+| `desktop-shell` job、`src-tauri` 的 cargo 三件、fast 档 job 的 `if:` | desktop-shell 与 Gate 闭集 → `desktop-shell-lane.md` | 三条腿（ubuntu + macos + windows）都跑 fmt / clippy / test；`bundle.resources` 空目录就够；改 fast 档条件先看闭集用例 |
 | `frontend` / `plugin-candidate` job、`scripts/plugin_stage.py`、`scripts/plugin_publish.py`、`plugin-stable.yml` | Codex 插件候选（ADR 0043）→ `codex-plugin-candidate.md` | 候选只验证不发布；有产物时 `test_plugin_candidate.py` 不许 skip；`plugin_stable` 投影同一份 zip；发行分支不触发源码 CI |
 <!-- END GENERATED: agents-routes -->
