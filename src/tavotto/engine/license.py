@@ -121,6 +121,9 @@ REFRESH_MIN_S = 60
 #: 后台刷新：启动后等一会儿再试，之后每天最多一次
 STARTUP_DELAY_S = 20
 DAY_S = 86_400
+#: 过期多久之后停止**后台**每日刷新（12-12 维护者决定）：续费多半发生在过期后的头一个月；再往后长期不续的设备
+#: 每天叫醒一次服务端（CloudBase 数据库按 5 分钟一格计费）没有意义。之后只在用户打开 Pro 页或手动刷新时联系
+EXPIRED_BACKGROUND_REFRESH_S = 30 * DAY_S
 
 DIR_NAME = "license"
 KEY_FILE = "device.key"
@@ -896,13 +899,18 @@ def pro_manifest(platform: str, pro_api: list[int]) -> dict:
 
 
 def maybe_refresh() -> None:
-    """后台刷新入口（启动后调用）：每次启动最多一次、之后每天最多一次；没有令牌 / 功能关闭 / 没到 `refresh_after` 一次网络都不发。永不抛。"""
+    """后台刷新入口（启动后调用）：每次启动最多一次、之后每天最多一次；没有令牌 / 功能关闭 / 没到 `refresh_after` /
+    已过期超过 `EXPIRED_BACKGROUND_REFRESH_S` 时一次网络都不发。永不抛。"""
     try:
         if not enabled():
             return
         env, state = _load()
         if env is None or state not in ("ok", "expired"):
             return
+        if state == "expired":
+            payload = _open_token(env)
+            if payload is None or _now() - payload["exp"] > EXPIRED_BACKGROUND_REFRESH_S:
+                return  # 过期超过 30 天：后台不再联系，打开 Pro 页时前端会补一次（`refresh()` 本身不受这条限制）
         if _now() - _LAST["attempt"] < DAY_S and _LAST["attempt"] > 0:
             return
         refresh()

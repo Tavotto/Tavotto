@@ -156,6 +156,20 @@ describe('Pro 页', () => {
     expect(document.querySelectorAll('[data-pro-usage-note]').length).toBe(2)
   })
 
+  it('已过期：打开这一页就静默刷新一次授权（后台过期 30 天后不再每天刷新，续费后靠这一次生效）', async () => {
+    mockApi({ ...ACTIVE, licensed: false, state: 'expired', founding: FOUNDING }, null)
+    await render()
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
+    expect(calls.filter(([u]) => new URL(u, 'http://x').pathname.endsWith('/license/refresh')).length).toBe(1)
+  })
+
+  it('有效期内：打开这一页不刷新授权', async () => {
+    mockApi(ACTIVE, { agent_used: 0.1, review_new_left: 1 })
+    await render()
+    const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
+    expect(calls.some(([u]) => new URL(u, 'http://x').pathname.endsWith('/license/refresh'))).toBe(false)
+  })
+
   it('买断（在线期内）：类型「买断」、剩余天数写「在线服务剩余」、设备 1 台；没有续费，只有解绑', async () => {
     const perp = { features: ['quick-layout'], maint_until: EXP }
     mockApi({ ...ACTIVE, perpetual: perp }, { agent_used: 0.1, review_new_left: 1 }, {
