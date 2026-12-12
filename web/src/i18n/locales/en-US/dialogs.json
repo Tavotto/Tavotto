@@ -2232,12 +2232,6 @@
         "no_model": "That model doesn’t exist",
         "unreachable": "Can’t reach this address"
       },
-      "outbound": {
-        "drawing": "While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.",
-        "arrange": "When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and applied to the canvas directly; one undo puts everything back.",
-        "arrangeImage": "If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.",
-        "reference": "“Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else."
-      },
       "subtitle": "Connect an AI to edit figures or fix your environment.",
       "method": {
         "subscription": "Subscription",

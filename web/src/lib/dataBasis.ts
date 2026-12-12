@@ -180,6 +180,14 @@ export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined
   return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
 }
 
+/**
+ * 预览的这张图能不能换横轴刻度：后端说这根横轴按倍数取值（`roles.xScale`），且这张是趋势一族（散点 / 分布不跟着换）。
+ * 返回此刻的刻度；`log` 时依据行末尾多一句说明，两种都带切换按钮。不适用 = null。
+ */
+export function xScaleOf(roles: { xScale?: 'log' | 'linear' | null } | null | undefined, titleCode: string): 'log' | 'linear' | null {
+  return roles?.xScale && (TREND.includes(titleCode) || titleCode === 'line_err') ? roles.xScale : null
+}
+
 /** `x_basis` 里界面写句子的码（`dataFigureV2.basis.xBasis.*`）；不认得的码不写句子，免得露出键名 */
 const X_BASIS_CODES = ['wide_first', 'grid', 'grid_named', 'design_block', 'design_levels', 'date', 'picked_user', 'picked_ai'] as const
 export type XBasisCode = (typeof X_BASIS_CODES)[number]

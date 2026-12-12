@@ -72,6 +72,8 @@ def api(tmp_path, monkeypatch):
     )
     (figs / "data" / "run1.log").write_text(RAW, encoding="utf-8", newline="")
     m.open_project(str(figs))
+    # 停掉后台监视：这些用例逐字节比较图库前后，监视一旦撞上「新建又撤回」的窗口就会改写注册表（#2764）
+    project_watch.stop(str(figs))
     try:
         yield m, m.app.test_client(), figs, state
     finally:
