@@ -1896,7 +1896,10 @@ def api_svg_chart_bind():
     except engine_pool.WorkerError as exc:
         return jsonify({"code": exc.code, "error": str(exc)}), 503
     except chartbind.BindError as exc:
-        return jsonify({"code": exc.code, "error": exc.detail}), 422
+        err_body: dict = {"code": exc.code, "error": exc.detail}
+        if exc.params:
+            err_body["params"] = exc.params
+        return jsonify(err_body), 422
     except chartmodel.ChartModelError as exc:
         # legend 合同等绑定级判据在 chartmodel.validate_binding 里拒绝（闭集/
         # 唯一性/值域）；给 422 的稳定码，不落成 500。

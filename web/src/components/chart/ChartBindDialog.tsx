@@ -12,7 +12,7 @@ import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { formatTime } from '@/i18n/format'
-import { backendErrorText, fileUrl } from '@/lib/api'
+import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
@@ -75,7 +75,7 @@ export function ChartBindDialog() {
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })
     } catch (err) {
-      setConfirmError(t('chartBind.confirmFailed', { error: backendErrorText(err) }))
+      setConfirmError(t('chartBind.confirmFailed', { error: backendCodedErrorText(err, t('chartBind.dataFallback')) }))
       return
     }
     current.close()
@@ -92,14 +92,14 @@ export function ChartBindDialog() {
     { value: 'log' as const, label: t('chartBind.scaleLog') },
   ]
   const datasetText = s.form.datasetText
-  const [table, setTable] = useState<{ text: string, summary?: ChartTableSummary, error?: string } | null>(null)
+  const [table, setTable] = useState<{ text: string, summary?: ChartTableSummary, error?: unknown } | null>(null)
   useEffect(() => {
     if (!s.open || !datasetText.trim()) return
     const controller = new AbortController()
     void chartTable(datasetText, controller.signal).then(summary => {
       if (!controller.signal.aborted) setTable({ text: datasetText, summary })
     }).catch(error => {
-      if (!controller.signal.aborted) setTable({ text: datasetText, error: backendErrorText(error) })
+      if (!controller.signal.aborted) setTable({ text: datasetText, error })
     })
     return () => controller.abort()
   }, [datasetText, s.open, s.openSeq])
@@ -107,8 +107,8 @@ export function ChartBindDialog() {
   const columns = currentTable?.summary?.columns ?? []
   const rows = currentTable?.summary?.rows ?? 0
   const tableIssue = currentTable?.summary?.issue
-  const tableError = currentTable?.error ?? (tableIssue
-    ? backendErrorText({ code: tableIssue.code, message: tableIssue.detail })
+  const tableError = currentTable?.error !== undefined ? backendCodedErrorText(currentTable.error, t('chartBind.dataFallback')) : (tableIssue
+    ? backendIssueText(tableIssue.code, { row: tableIssue.row, col: tableIssue.col, column: tableIssue.column }, t('chartBind.dataFallback'))
     : null)
   // 能当「曲线」的图元：容器 <g> 放最后，真正画出来的线 / 点 / 柱排前面
   const graphics = (s.scene?.nodes ?? [])

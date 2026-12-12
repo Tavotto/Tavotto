@@ -132,16 +132,6 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "图会话的 `svg_error` 子字段：前端不读它（SVG 导出失败由导出管线自己的码说话）",
         ["svg_export_failed", "svg_text_export_failed"],
     ),
-    "engine/chartdata.py": (
-        "计算图表数据表的逐格诊断 issue，不是错误体码。**已知**：并进 `bind_evidence_invalid` 的 message 后由绑定对话框原样显示（英文原文）——另案，见 S11/S12 待定清单",
-        [
-            "data_missing",
-            "data_non_finite",
-            "data_not_numeric",
-            "data_row_length",
-            "data_thousands_separator",
-        ],
-    ),
     "engine/chartprocess.py": (
         "图表子进程的请求校验（WorkerError 英文消息）：前端发的请求结构固定，只在内部故障时才会以 500 / 503 露出原文——另案，见待定清单",
         ["svg_scaffold_invalid"],
@@ -188,10 +178,6 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
             "label_offset_varied",
             "spec_not_fixed",
         ],
-    ),
-    "rendercore/plan.py": (
-        "渲染计划的 problems（字形缺失 / 数学不可渲染等），不是错误体码：并进预检事实，同时作为导出警告字符串（`<对象>: <码> …`）被导出对话框原样列出——另案，见待定清单",
-        ["cjk_face", "glyph_missing", "math_unrenderable", "source_font_unavailable"],
     ),
 }
 

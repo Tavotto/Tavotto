@@ -2233,6 +2233,7 @@
     "menu": "Recompute from data",
     "beforeUpgrade": "Before chart upgrade ({{time}})",
     "confirmFailed": "No chart was written this time: {{error}}",
+    "dataFallback": "The data or calibration is invalid. Please check it and try again.",
     "scaleLinear": "linear",
     "scaleLog": "log",
     "dataPlaceholder": "Paste from Excel or CSV, column names on the first row",
