@@ -1,0 +1,3 @@
+## The privacy text now lists every connection Tavotto makes on its own
+
+The privacy section in Settings › About, the README and the privacy policy now name each connection Tavotto makes by itself: update checks and background downloads, the daily journal catalog sync, licence refresh while Pro is activated (stopping 30 days after expiry), Codex plugin updates and review-comment checks. The privacy policy gains a section on licence activation and the Pro account, names the servers behind package, tool and runtime downloads, and now has a Chinese version, which the About page opens when the interface is in Chinese.
