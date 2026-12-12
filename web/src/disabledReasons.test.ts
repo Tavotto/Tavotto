@@ -19,8 +19,11 @@ import { describe, expect, it } from 'vitest'
 import { scan, scanSource, type DisabledSite } from './test/disabledReasonScan'
 import ledgerJson from './disabledReasonLedger.json'
 
-/** `TODO(silent)` 条目覆盖的站点数上限：只许降不许升（补上原因就删台账条目并把这个数改小）。 */
-const SILENT_CAP = 172
+/**
+ * `TODO(silent)` 条目覆盖的站点数上限：只许降不许升（补上原因就删台账条目并把这个数改小）。
+ * 172→176：忙碌标记改成只解释与它同名的 `||` 条件（`loading={busy} disabled={busy || !ready}` 不再整体放行），新暴露 4 处。
+ */
+const SILENT_CAP = 176
 
 interface LedgerEntry { file: string; key: string; count: number; reason: string }
 const ledger = ledgerJson.entries as LedgerEntry[]
@@ -131,6 +134,15 @@ describe('扫描器反证：植入的无声置灰被抓到，说了原因的放�
     expect(bad(judge(`export function C() { const disabled = f(); return <Button disabled={disabled}>x</Button> }`)[0])).toBe(true)
     expect(judge(`export function C() { const busy = useB(); const editable = !busy && p !== 'done'; return <input disabled={!editable} /> }`)[0].exempt).toBe('form-lock')
     expect(bad(judge(`export function C() { const editable = useRights(); return <input disabled={!editable} /> }`)[0])).toBe(true)
+  })
+  it('忙碌标记只解释同名条件：`loading={busy} disabled={busy || !ready}` 不得整体放行', () => {
+    const r = judge(`export function C({ ready, busy }: any) { return <Button loading={busy} disabled={busy || !ready}>x</Button> }`)
+    expect(bad(r[0])).toBe(true)
+    // 每个条件都有交代时仍放行：同名忙碌、空值、边界
+    expect(judge(`export function C({ busy }: any) { return <Button loading={busy} disabled={busy}>x</Button> }`)[0].exempt).toBe('busy-structural')
+    expect(judge(`export function C({ busy, name }: any) { return <Button loading={busy} disabled={busy || !name.trim()}>x</Button> }`)[0].exempt).toBe('busy-structural')
+    // Spinner 条件同理
+    expect(bad(judge(`export function C({ ready, busy }: any) { return <Button disabled={busy || !ready}>{busy && <Spinner />}x</Button> }`)[0])).toBe(true)
   })
   it('「loading 只管转圈」不替别的置灰背书；false / undefined / 不可点的 aria-disabled 说明元素不进扫描', () => {
     expect(bad(judge(`export function C({ ready, busy }: any) { return <Button loading={busy} disabled={!ready}>x</Button> }`)[0])).toBe(true)

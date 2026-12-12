@@ -57,6 +57,8 @@ interface Surface {
   scope: string
   /** 枚举到的控件数下限：防「枚举器静默失效」 */
   min: number
+  /** 各子区域各自的下限：总数够了不代表检查器（右侧面板）真被枚举到了，不能只靠上下文条凑够 `min` */
+  minIn?: { scope: string; min: number }[]
   /** 最多真点多少个，默认 `MAX_PROBES` */
   max?: number
   /** 这些角色的控件再带 Shift 点一遍（数据清单里 Shift+点 = 多选，不许被吞掉） */
@@ -142,8 +144,9 @@ const SURFACES: Surface[] = [
       await page.locator(`[data-canvas-stage] [data-object-id="${id}"]`).click({ timeout: 30_000 })
       await page.waitForTimeout(600)
     },
-    scope: '[data-workspace-context-bar], [aria-label="右侧面板"]',
+    scope: '[data-workspace-context-bar], [data-inspector-panel]',
     min: 3,
+    minIn: [{ scope: '[data-inspector-panel]', min: 3 }],
   },
   {
     name: '改图助手面板',
@@ -156,7 +159,7 @@ const SURFACES: Surface[] = [
       await expect(page.locator('[data-ai-composer]')).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(600)
     },
-    scope: '[aria-label="右侧面板"]',
+    scope: '[data-inspector-panel]',
     min: 2,
   },
   {
@@ -186,6 +189,10 @@ for (const s of SURFACES) {
     await s.prepare(page, a, true)
     const all = await enumerate(page, s.scope)
     expect(all.length, `「${s.name}」一个控件都没枚举到：枚举器或界面坏了`).toBeGreaterThanOrEqual(s.min)
+    for (const sub of s.minIn ?? []) {
+      const n = (await enumerate(page, sub.scope)).length
+      expect(n, `「${s.name}」的 ${sub.scope} 里只枚举到 ${n} 个控件（下限 ${sub.min}）：这块区域没被覆盖到`).toBeGreaterThanOrEqual(sub.min)
+    }
     const skipped = all.filter((c) => skipOf(c))
     const todo = all.filter((c) => !skipOf(c)).slice(0, s.max ?? MAX_PROBES)
     const results: ProbeResult[] = []
@@ -240,6 +247,7 @@ test('探测器反证：植入的死按钮被抓到，会动的按钮放行，�
     <p id="clock">0</p>
     <button id="dead">死按钮</button>
     <button id="tipdead" onmouseenter="const t=document.createElement('div');t.setAttribute('data-tooltip','');t.textContent='合并';document.body.appendChild(t)">带气泡的死按钮</button>
+    <button id="icondead" aria-label="图标死按钮" onmouseenter="const t=document.createElement('div');t.setAttribute('data-tooltip','');t.textContent='重置';document.body.appendChild(t);this.setAttribute('aria-describedby','tip1');this.setAttribute('data-state','delayed-open')"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h16v16H2z"/></svg></button>
     <button id="live-dom" onclick="document.body.appendChild(Object.assign(document.createElement('p'),{textContent:'已处理'}))">改页面</button>
     <button id="live-focus" onclick="document.getElementById('field').focus()">只移焦点</button>
     <button id="live-net" onclick="fetch('/ping')">只发请求</button>
@@ -259,7 +267,7 @@ test('探测器反证：植入的死按钮被抓到，会动的按钮放行，�
   await open()
   const controls = await enumerate(page, 'body')
   expect(controls.map((c) => c.key).sort()).toEqual(
-    ['button|只发请求|', 'button|只写剪贴板|', 'button|只移焦点|', 'button|带气泡的死按钮|', 'button|弹框|', 'button|改页面|', 'button|死按钮|'].sort(),
+    ['button|只发请求|', 'button|图标死按钮|', 'button|只写剪贴板|', 'button|只移焦点|', 'button|带气泡的死按钮|', 'button|弹框|', 'button|改页面|', 'button|死按钮|'].sort(),
   )
   const results: ProbeResult[] = []
   for (const c of controls) {
@@ -269,19 +277,22 @@ test('探测器反证：植入的死按钮被抓到，会动的按钮放行，�
   const verdict = Object.fromEntries(results.map((r) => [r.key.split('|')[1], r.signals.length > 0 ? r.signals.join('+') : 'DEAD']))
   expect(verdict['死按钮'], JSON.stringify(verdict)).toBe('DEAD')
   expect(verdict['带气泡的死按钮'], JSON.stringify(verdict)).toBe('DEAD')
+  // 点在图标按钮里的 SVG 上：悬停气泡带来的 aria-describedby / data-state 落在外层按钮上，也要按「控件自己」排除
+  expect(verdict['图标死按钮'], JSON.stringify(verdict)).toBe('DEAD')
   expect(verdict['改页面']).toContain('dom')
   expect(verdict['只移焦点']).toContain('focus')
   expect(verdict['只发请求']).toContain('net:')
   expect(verdict['弹框']).toContain('dialog')
   expect(verdict['只写剪贴板']).toContain('clipboard')
-  // 把结果交给门禁断言：它必须红，并且点名两个死按钮
+  // 把结果交给门禁断言：它必须红，并且点名三个死按钮
   let message = ''
   try {
     assertNoDeadClicks('植入页', results)
   } catch (e) {
     message = String(e)
   }
-  expect(message).toContain('2/7')
+  expect(message).toContain('3/8')
   expect(message).toContain('死按钮')
   expect(message).toContain('带气泡的死按钮')
+  expect(message).toContain('图标死按钮')
 })

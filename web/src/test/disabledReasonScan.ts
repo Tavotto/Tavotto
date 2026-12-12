@@ -91,25 +91,46 @@ export function carriesReason(e: ts.Expression, disabledIdents: Set<string>): bo
 }
 
 /**
- * 结构性忙碌：控件自己的 `loading` / `aria-busy` 属性、或子树里「`{cond && <Spinner/>}`」的条件，与置灰表达式共用变量——
- * 也就是「这格置灰的那个状态，同一个控件正用转圈 / 忙碌态把它画出来」。只带 `loading` 属性但置灰是另一回事（`!name.trim()`）不算。
+ * 结构性忙碌的「标记」：控件自己的 `loading` / `aria-busy` 属性、或子树里「`{cond && <Spinner/>}`」的条件表达式——
+ * 也就是控件正用转圈 / 忙碌态画出来的那个状态。返回这些表达式的标识符集合（每个标记一组）。
  */
-function hasBusyMarker(el: ts.JsxOpeningLikeElement, container: ts.Node, disabledIdents: Set<string>): boolean {
-  const shares = (n: ts.Node) => [...identsIn(n)].some((i) => disabledIdents.has(i))
+function busyMarkerIdents(el: ts.JsxOpeningLikeElement, container: ts.Node): Set<string>[] {
+  const out: Set<string>[] = []
   for (const name of ['loading', 'aria-busy']) {
     const a = attrOf(el, name)
     const v = a && attrExpr(a)
-    if (v && v !== true && shares(v)) return true
+    if (v && v !== true) out.push(identsIn(v))
   }
-  let found = false
   const visit = (n: ts.Node): void => {
-    if (found) return
-    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && /Spinner/.test(n.right.getText()) && shares(n.left)) found = true
-    if (ts.isConditionalExpression(n) && /Spinner/.test(n.whenTrue.getText()) && shares(n.condition)) found = true
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && /Spinner/.test(n.right.getText())) out.push(identsIn(n.left))
+    if (ts.isConditionalExpression(n) && /Spinner/.test(n.whenTrue.getText())) out.push(identsIn(n.condition))
     ts.forEachChild(n, visit)
   }
   visit(container)
-  return found
+  return out
+}
+
+/** 把置灰表达式按顶层 `||` 拆成操作数（括号剥掉）。 */
+export function splitOr(v: ts.Expression): ts.Expression[] {
+  if (ts.isParenthesizedExpression(v)) return splitOr(v.expression)
+  if (ts.isBinaryExpression(v) && v.operatorToken.kind === ts.SyntaxKind.BarBarToken) return [...splitOr(v.left), ...splitOr(v.right)]
+  return [v]
+}
+
+/**
+ * 结构性忙碌：置灰表达式拆成 `||` 的各个条件后，**每一个**条件都得有交代——与某个忙碌标记（`loading` / Spinner 条件）共用变量，
+ * 或自己就是忙碌名 / 空值 / 边界 / 转发（`disabled` 形参）这类用户当场看得见原因的形状。忙碌标记只解释与它同名的那个条件：
+ * `loading={busy} disabled={busy || !ready}` 里 `!ready` 灰着时没有转圈，用户看不到原因，所以整体不放行、照常进台账判定。
+ */
+function isBusyStructural(el: ts.JsxOpeningLikeElement, container: ts.Node, v: ts.Expression | true): boolean {
+  if (v === true) return !!attrOf(el, 'loading')
+  const markers = busyMarkerIdents(el, container)
+  if (markers.length === 0) return false
+  return splitOr(v).every((op) => {
+    const ids = identsIn(op)
+    if ([...ids].some((i) => markers.some((m) => m.has(i)))) return true
+    return isBusyByName(op) || isEmptyValue(op) || isBoundary(op) || isForwarded(op, el)
+  })
 }
 
 /**
@@ -273,7 +294,7 @@ export function scanSource(file: string, text: string): DisabledSite[] {
       const dIdents = v === true ? new Set<string>() : identsIn(v)
       const container = ts.isJsxOpeningElement(el) ? el.parent : el
       let exempt: DisabledSite['exempt'] = null
-      if (v === true ? !!attrOf(el, 'loading') : hasBusyMarker(el, container, dIdents)) exempt = 'busy-structural'
+      if (isBusyStructural(el, container, v)) exempt = 'busy-structural'
       else if (v !== true && isBusyByName(v)) exempt = 'busy-name'
       else if (v !== true && isFormLock(v, sf)) exempt = 'form-lock'
       else if (v !== true && isForwarded(v, el)) exempt = 'forwarded'

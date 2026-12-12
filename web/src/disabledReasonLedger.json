@@ -207,6 +207,12 @@
     },
     {
       "file": "components/PreparationCard.tsx",
+      "key": "SessionCard :: <Button disabled={pending || disabled}>",
+      "count": 1,
+      "reason": "TODO(silent): 忙碌标记只解释同名条件，其余置灰条件灰着时用户看不到原因；补一句。"
+    },
+    {
+      "file": "components/PreparationCard.tsx",
       "key": "SessionDetails :: <InputDeclarationControls disabled={entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
@@ -276,6 +282,12 @@
       "key": "PanelRow :: <PrimaryAction disabled={disabled}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/RegistryDialog.tsx",
+      "key": "ReadinessBody :: <Button disabled={busy !== null || !report.project.can_rescan}>",
+      "count": 1,
+      "reason": "TODO(silent): 忙碌标记只解释同名条件，其余置灰条件灰着时用户看不到原因；补一句。"
     },
     {
       "file": "components/ScriptArgsForm.tsx",
@@ -542,6 +554,12 @@
       "reason": "TODO(silent): 置灰条件 `columns.length === 0 && !sr.yCol` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
+      "file": "components/contact/ContactDialog.tsx",
+      "key": "ContactDialog :: <Button disabled={busy || (draft.attachDiag && (s.diag.state === 'preparing' || s.diag.state === 'failed' || s.diag.state === 'tooLarge'))}>",
+      "count": 1,
+      "reason": "TODO(silent): 附带诊断包时诊断包仍在准备 / 准备失败 / 过大，发送键置灰却没说原因；补一句并指向下一步。"
+    },
+    {
       "file": "components/contact/contactParts.tsx",
       "key": "AttachmentField :: <AttachTile disabled={!editable}>",
       "count": 1,
@@ -750,6 +768,12 @@
       "key": "FontFamilyRowView :: <SearchSelect disabled={fallback.shadowed}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `fallback.shadowed` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/journal/JournalTipDialog.tsx",
+      "key": "JournalTipDialog :: <Button disabled={busy || (editor && !draft.body.trim() && draft.files.length === 0)}>",
+      "count": 1,
+      "reason": "TODO(silent): 编辑态正文与附件都为空时提交键置灰，没有说明；补一句要填什么。"
     },
     {
       "file": "components/left/AssetBrowser.tsx",

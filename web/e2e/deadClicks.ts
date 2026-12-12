@@ -262,12 +262,15 @@ export async function probe(page: Page, w: Watcher, c: Control, opts: ProbeOptio
   }
   if (!pos) return { ...c, signals: [], stale: true }
   await page.evaluate(
-    ({ x, y }) => {
+    ({ x, y, selector }) => {
       const st = (window as unknown as { __dc: { target: Element | null; before: Element | null } }).__dc
-      st.target = document.elementFromPoint(x, y)
+      // 点在图标按钮的 SVG 上时 elementFromPoint 给的是 SVG 后代，而悬停气泡带来的 aria-describedby / data-state 变化落在外层按钮上：
+      // 先归到最近的可交互祖先（就是被枚举的那个控件本身），悬停噪声才按「控件自己」排除。
+      const hit = document.elementFromPoint(x, y)
+      st.target = hit?.closest(selector) ?? hit
       st.before = document.activeElement
     },
-    pos,
+    { ...pos, selector: CONTROL_SELECTOR },
   )
   if (opts.modifier) await page.keyboard.down(opts.modifier)
   try {

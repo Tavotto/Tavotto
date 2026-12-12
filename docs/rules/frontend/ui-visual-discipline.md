@@ -239,7 +239,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
    `reason`、`tip` / `<Tip><span tabIndex><Button disabled/></span></Tip>` 的包一层写法；**置灰的原生控件收不到指针事件，直接包在外面的
    Tip 与 `IconButton` 的 `tip` 不算**。忙碌（自己转圈 / `busy`、`switching` 这类名字）、转发（`disabled={disabled}`）、空值
    （`!x.trim()`、`xs.length === 0`）、边界（`i === 0` 的上移）、表单锁定（`!editable` 且由 busy 算出）几类用户当场看得见原因，形状写死、
-   各有单测，不进台账；其余无原因的登记进 `web/src/disabledReasonLedger.json`（键 = 文件 + 外层组件 + 标签 + 表达式，不用行号；
+   各有单测，不进台账（`loading={busy}` 这类忙碌标记只解释与它同名的 `||` 条件，`busy || !ready` 里的 `!ready` 仍要各自有原因）；其余无原因的登记进 `web/src/disabledReasonLedger.json`（键 = 文件 + 外层组件 + 标签 + 表达式，不用行号；
    `reason` 以 `TODO(silent): ` 开头 = 真无声置灰、待补，站点数钉在测试的 `SILENT_CAP`，**只许降不许升**——补上原因就删条目并把上限改小）。
 2. **点了完全没反应**（Shift+点未识别的 CSV 被吞掉）。门 `web/e2e/no-dead-clicks.spec.ts`（探测器 `web/e2e/deadClicks.ts`）：
    在代表性界面（首页、有图的项目、数据页、排版选中、助手、设置）把可见可点未置灰的控件逐个在新鲜状态下真点一次，DOM / 网络 / 焦点（落在
