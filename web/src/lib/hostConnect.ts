@@ -8,7 +8,6 @@
  */
 import { t } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { codexStepLabel } from '@/lib/codexInstall'
 
 /** 引擎每一步的结论（`hostconnect._step()` 逐字段对应；Codex 一项的步骤来自 codexinstall，同形） */
 export interface HostStep {
@@ -29,6 +28,10 @@ export interface HostRow {
   label: string
   installed: boolean
   connected: boolean
+  /** 引擎给的四态；旧引擎没有这一项，按 installed / connected 推 */
+  state: 'not_installed' | 'available' | 'connected' | 'needs_repair'
+  /** 由宿主里的 Tavotto 插件带来的：这边断不开 */
+  viaPlugin?: true
   skill: HostSkillState
   /** Codex：已装插件的版本；其余：技能记录里的版本；读不到就没有 */
   version?: string
@@ -103,6 +106,15 @@ export function parseHostList(raw: string): HostList {
       label: String(h.label ?? h.id ?? ''),
       installed: h.installed === true,
       connected: h.connected === true,
+      state:
+        h.state === 'needs_repair'
+          ? ('needs_repair' as const)
+          : h.installed !== true
+            ? ('not_installed' as const)
+            : h.connected === true
+              ? ('connected' as const)
+              : ('available' as const),
+      ...(h.via_plugin === true ? { viaPlugin: true as const } : {}),
       skill: parseSkillState(h.skill),
       ...(typeof h.version === 'string' && h.version ? { version: h.version } : {}),
       ...parseUpdate(h.update),
@@ -124,19 +136,18 @@ export function parseHostResult(raw: string): HostResult {
   return d as unknown as HostResult
 }
 
-/** 宿主自己的步骤名优先，Codex 委托的那几步（marketplace / plugin / engine…）用 Codex 那一份的译名 */
-export function hostStepLabel(step: string): string {
-  const own = lookup(`step.${step}`)
-  return own ?? codexStepLabel(step)
+/** `tavotto hosts disconnect-all --json` → 没断开的那几家的 id（空 = 全部断开了） */
+export function parseDisconnectAll(raw: string): string[] {
+  const d = parseLine(raw)
+  if (d.action !== 'disconnect-all' || !Array.isArray(d.hosts)) throw new HostShellError('bad_output')
+  return (d.hosts as { id?: unknown; ok?: unknown }[]).filter((h) => h?.ok !== true).map((h) => String(h?.id ?? ''))
 }
 
-/** 技能那一步值得多说一句的情形（用户改过的副本没有覆盖 / 没有删）；其余不说 */
-export function hostStepNote(s: HostStep): string | null {
-  return s.step === 'skill' && s.skill === 'modified' ? hc('skillModified') : null
-}
-
-export function hostStepStateText(s: HostStep): string {
-  return hc(!s.ok ? 'stepState.failed' : s.skipped ? 'stepState.skipped' : 'stepState.done')
+/** 「详情」里的文字：逐步的原始结论（步骤名、错误码、路径、命令输出），给排查用，刻意不翻译 */
+export function hostDiagnostic(r: HostResult): string {
+  return r.steps
+    .map((s) => [s.step, s.ok ? (s.skipped ? 'skipped' : 'ok') : `failed ${s.error_code ?? ''}`.trim(), s.detail].filter(Boolean).join(' · '))
+    .join('\n')
 }
 
 function lookup(key: string, values?: Record<string, unknown>): string | null {
@@ -152,5 +163,5 @@ export function hostErrorText(code: string | undefined, host?: string): string {
   if (own) return own
   const codex = t(`settings.agents.codexInstall.error.${c}`, { ns: 'dialogs', defaultValue: '' })
   if (codex && codex !== `settings.agents.codexInstall.error.${c}`) return codex
-  return hc('error.other')
+  return hc('error.other', { product: PRODUCT_NAME })
 }

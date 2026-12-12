@@ -105,8 +105,6 @@ ERR_SKILL_SOURCE = hostskills.ERR_SOURCE
 ERR_SKILL_WRITE = hostskills.ERR_WRITE
 #: 已通过 Tavotto 的 Claude Code 插件接入时 register 一步的说明：插件自带技能，不再复制一份
 PLUGIN_DETAIL = "已通过 Tavotto 插件接入"
-#: `claude mcp list` 里 Tavotto 插件带来的那条 server 的名字（接入与同步判「已装插件」同一个判据）
-CLAUDE_PLUGIN_SERVER = f"plugin:{SERVER_NAME}:{SERVER_NAME}"
 #: 关闭更新的环境变量；与 `codex-plugin/.../update_check.py` 的 `DISABLE_ENV` 及真值集合同源（`tests/test_hosts_sync.py` 对拍）
 DISABLE_UPDATE_ENV = "TAVOTTO_DISABLE_UPDATE_CHECK"
 DISABLE_UPDATE_TRUTHY = ("1", "true", "yes", "on")
@@ -619,8 +617,7 @@ def _claude_code_connect(launch: dict, env: dict) -> list[dict]:
     if not claude:
         return [_step("detect", ok=False, code=ERR_NOT_INSTALLED, detail="没找到 claude 命令")]
     steps = [_step("detect", ok=True, detail=" ".join(claude))]
-    rc, out = _run([*claude, "mcp", "list"])
-    if rc == 0 and CLAUDE_PLUGIN_SERVER in out:
+    if _plugin_provides("claude-code"):
         # 已经装了 Tavotto 的 Claude Code 插件：再登记一条同名 user 服务会出现两个 Tavotto（配置生成器同一提醒）
         steps.append(_step("register", ok=True, skipped=True, detail=PLUGIN_DETAIL))
         return steps
@@ -746,14 +743,9 @@ def _codex_connected() -> bool:
 
 
 def _claude_code_connected() -> bool:
-    """Claude Code：`claude mcp get tavotto` 认得它（user 级登记或插件带来的同名 server 都算）。"""
-    claude = _claude_argv()
-    if not claude:
-        return False
-    rc, out = _run([*claude, "mcp", "list"], timeout=60)
-    # 每行「名字: 命令 - 状态」；插件那条的名字自己带冒号（plugin:tavotto:tavotto），所以按行首前缀判
-    prefixes = (f"{SERVER_NAME}:", f"plugin:{SERVER_NAME}:{SERVER_NAME}:")
-    return rc == 0 and any(line.strip().startswith(prefixes) for line in out.splitlines())
+    """Claude Code：用户级登记里有 tavotto，或装着并开着 Tavotto 插件。读它自己的记录，不跑 `claude mcp list`——
+    那条命令会把用户登记的**每个**服务都起一遍，设置页因此要等好几秒。"""
+    return _claude_code_entry() is not None or _plugin_provides("claude-code")
 
 
 def connected(host: str, launch: dict | None) -> bool:
@@ -776,23 +768,52 @@ def connected(host: str, launch: dict | None) -> bool:
 
 def _plugin_provides(host: str) -> bool:
     """这个编辑器里已经装着并开着 Tavotto 插件：插件自带服务与技能，再写一条就是两个 Tavotto。
-    WorkBuddy 的安装记录在 `plugins/installed_plugins.json`，开关在 `settings.json` 的 `enabledPlugins`（5.6.2 实测）。
-    Claude Code 问它自己的 CLI（`_claude_code_connect`），不走这里。"""
-    if host != "workbuddy":
+    安装记录在 `plugins/installed_plugins.json`，开关在 `settings.json` 的 `enabledPlugins`：WorkBuddy 5.6.2 与
+    Claude Code 2.1.345 实测同一格式。ZCode 3.14.3（程序文件静态查看）同名，但记录是数组、开关在它自己的配置里。"""
+    if host == "zcode":
+        return _zcode_plugin_on(_zcode_dir() / "cli")
+    if host == "workbuddy":
+        root = _workbuddy_dir()
+    elif host == "claude-code":
+        root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    else:
         return False
     from . import brand  # noqa: PLC0415
 
-    def read(path: Path, key: str) -> dict:
-        try:
-            box = json.loads(path.read_text(encoding="utf-8-sig")).get(key)
-        except (OSError, ValueError, AttributeError):
-            return {}
-        return box if isinstance(box, dict) else {}
-
-    ref, root = brand.CLAUDE_PLUGIN_REF, _workbuddy_dir()
-    return bool(read(root / "plugins" / "installed_plugins.json", "plugins").get(ref)) and (
-        read(root / "settings.json", "enabledPlugins").get(ref) is True
+    ref = brand.CLAUDE_PLUGIN_REF
+    had = _read_key(root / "plugins" / "installed_plugins.json", "plugins")
+    on = _read_key(root / "settings.json", "enabledPlugins")
+    return (
+        isinstance(had, dict)
+        and bool(had.get(ref))
+        and isinstance(on, dict)
+        and on.get(ref) is True
     )
+
+
+def _zcode_plugin_on(cli: Path) -> bool:
+    from . import brand  # noqa: PLC0415
+
+    ref = brand.CLAUDE_PLUGIN_REF
+    had = _read_key(cli / "plugins" / "installed_plugins.json", "plugins")
+    if isinstance(had, dict):  # 它也收 Claude 那种「名字 → 记录」的写法
+        had = [{"id": k} for k, v in had.items() if v]
+    cfg = _read_key(cli / "config.json", "plugins")
+    on = cfg.get("enabledPlugins") if isinstance(cfg, dict) else None
+    return (
+        isinstance(had, list)
+        and any(isinstance(x, dict) and x.get("id") == ref for x in had)
+        and isinstance(on, dict)
+        and on.get(ref) is True
+    )
+
+
+def _read_key(path: Path, key: str) -> object:
+    """JSON 文件顶层的一个键；没有、读不懂都算没有。"""
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig")).get(key)
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def env_for(host: str, root: str | None = None) -> dict:
@@ -995,24 +1016,29 @@ def connect(host: str, project_root: str | None = None) -> dict:
             )
         steps.append(_step("project_root", ok=True, skipped=True, detail=root))
     env = env_for(host, root)
+    if host in _FILE_HOSTS and not installed(host):
+        steps.append(_step("detect", ok=False, code=ERR_NOT_INSTALLED))
+        return _result(host, "connect", steps, state="not_installed")
+    # 先确认服务起得来再写：起不来就一个字不写，不留一条「写好了但用不了」的接入
+    alive = health(launch, env)
+    if not alive["ok"]:
+        return _result(host, "connect", [*steps, alive])
     # 没另指定文件夹、而这一家只是指向失效了：就地修，保留原来的授权范围（照默认重写会把它放宽）
     repairing = root is None and installed(host) and needs_repair(host)
     steps += repair(host, launch) if repairing else _write_host(host, launch, env)
     if repairing and all(s["ok"] for s in steps):
         # 就地修只动已有的那几条：编辑器新读的位置还空着的话接着补，补成了才记「补过」
         steps += fill_new_locations(host, launch)
-    if any(s.get("error_code") == ERR_NOT_INSTALLED for s in steps) and host != "claude-code":
-        return _result(host, "connect", steps, state="not_installed")
     mcp_ok = all(s["ok"] for s in steps)
     if mcp_ok:
         # 技能：MCP 写成了才写；技能失败不回滚 MCP，整次结果如实算失败（`mcp_connected` 说明 MCP 已经接上）
         skill = _skill_connect_step(host, steps)
         if skill:
             steps.append(skill)
-        steps.append(health(launch, env))
         if host in _FILE_HOSTS and not repairing:  # 照默认全写了一遍：新旧位置都有了
             _mark_filled(host)
-    changed = any(s["ok"] and not s["skipped"] for s in steps if s["step"] != "health")
+    changed = any(s["ok"] and not s["skipped"] for s in steps)
+    steps.append(alive)
     out = _result(host, "connect", steps, **({"project_root": root} if root else {}))
     if out["ok"]:
         out["state"] = "needs_new_session" if changed else "connected"
@@ -1242,6 +1268,8 @@ def list_hosts() -> dict:
             # 'builtin'：不需要单独复制（Codex 的插件自带；Claude 桌面版用 tavotto_guide）
             "skill": "builtin" if h == "codex" else hostskills.skill_state(h),
         }
+        if conn and _plugin_provides(h):
+            row["via_plugin"] = True  # 插件带来的，Tavotto 断不开；界面据此不给「断开」
         # 版本都是本机读（缓存目录名 / 技能校验记录），`list` 不联网、不多起进程
         if h == "codex":
             ver = _codex_plugin_version() if conn else None
@@ -1289,14 +1317,6 @@ def _set_backoff(code: str | None) -> None:
         _save_state(state)
     except OSError:
         pass
-
-
-def _claude_code_has_plugin() -> bool:
-    claude = _claude_argv()
-    if not claude:
-        return False
-    rc, out = _run([*claude, "mcp", "list"], timeout=60)
-    return rc == 0 and CLAUDE_PLUGIN_SERVER in out
 
 
 def _sync_codex_plugin(upgrade_plugins: bool) -> dict:
@@ -1373,7 +1393,7 @@ def sync(*, upgrade_plugins: bool = False) -> dict:
                 row.update(ok=True, state=done, skill="builtin")
             elif not hostskills.supports(h):
                 row.update(ok=True, state=done, skill="none")
-            elif _plugin_provides(h) or (h == "claude-code" and _claude_code_has_plugin()):
+            elif _plugin_provides(h):
                 row.update(ok=True, state=done, skill="plugin")
             else:
                 res = hostskills.install_skill(h)

@@ -46,7 +46,7 @@ Windows 卸载器删文件之前跑 `hosts disconnect-all`，把各编辑器里*
 | 11 | 什么算真卸载 | 手动下载新版覆盖安装时，安装器默认「先卸旧版再装新版」，那次卸载**不带 `/UPDATE`**。只看 `/UPDATE` 会让每次手动升级都断开全部编辑器。安装器因此多传 `/KEEPHOSTS`，卸载器看到它或 `/UPDATE` 都不断开 |
 | 12 | 时限 | 卸载器最多等 60 秒。写文件的宿主先做，要起外部命令的 Claude Code、Codex 后做；失败、超时都不影响卸载 |
 
-macOS 没有卸载器，拖进废纸篓之后条目仍在；设置页的「断开所有编辑器」随界面那份 PR 做。
+macOS 没有卸载器，拖进废纸篓之后条目仍在，所以设置页有「全部断开」，走同一条命令。
 
 ## 编辑器换了读配置的位置
 
@@ -57,9 +57,18 @@ macOS 没有卸载器，拖进废纸篓之后条目仍在；设置页的「断�
 | 15 | 新文件里给多大范围 | 官方没写新智能体在哪个目录起服务、报不报项目目录，所以给本机兜底（`TAVOTTO_MCP_SCOPE=local`）；宿主报了项目目录仍以宿主为准 |
 | 16 | 已经接过的用户 | 同步时把新位置补上，授权范围照旧位置那一条，**每家只补一次**（`hosts.json` 的 `filled_new_locations`）。补过或点过「接入」之后没有，就是用户自己删的，不再加。点「接入」时若是就地修复旧位置那条，修完接着补新位置，补成了才记 |
 | 17 | 「已接入」看哪份 | 看编辑器**正在读的**那份。旧位置（`FileTarget.legacy`）缺了不算没接，写错了仍算 |
-| 18 | WorkBuddy 已装 Tavotto 插件 | 插件装着且开着就不再写一条，也不复制技能。依据是 `~/.workbuddy/plugins/installed_plugins.json` 与 `settings.json` 的 `enabledPlugins`，按 `tavotto@tavotto` 精确匹配，不按目录名猜 |
+| 18 | WorkBuddy / ZCode 已装 Tavotto 插件 | 插件装着且开着就不再写一条，也不复制技能。依据是 `~/.workbuddy/plugins/installed_plugins.json` 与 `settings.json` 的 `enabledPlugins`，按 `tavotto@tavotto` 精确匹配，不按目录名猜。ZCode 的记录在 `~/.zcode/cli/plugins/installed_plugins.json`（数组，认 `id`），开关在 `~/.zcode/cli/config.json` 的 `plugins.enabledPlugins` |
 
-依据：Claude 官方 MSIX 18.57950.2 与本机 VS Code 1.148.0、WorkBuddy 5.6.2 的程序文件，静态查看；VS Code 另有官方文档。
+依据：Claude 官方 MSIX 18.57950.2 与本机 VS Code 1.148.0、WorkBuddy 5.6.2、ZCode 3.14.3 的程序文件，静态查看；VS Code 另有官方文档。
+
+## 接入与设置页
+
+| # | 问题 | 裁决 |
+| --- | --- | --- |
+| 19 | 接入后服务起不来 | 先确认服务起得来，再写编辑器的配置。起不来就一个字不写，所以不需要回滚 |
+| 20 | 列表要等几秒 | 原来每次都跑 `claude mcp list`，它会把用户登记的每个服务起一遍。改为读 `.claude.json` 与插件记录（2.1.345 实测），同步与接入也用同一判据 |
+| 21 | 界面 | 只显示装了的编辑器，没装的收进一行；失败说一句原因，路径与命令输出只在「详情」里，可复制。经插件接入的不给「断开」（这边断不开） |
+| 22 | 市场条目写不写版本号 | 不写。版本已在 `plugin.json`；市场条目指向 `plugin-stable`，主干先写新版本号会与它对不上 |
 
 ## 没有照方案做的一处
 
