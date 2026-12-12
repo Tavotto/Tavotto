@@ -9,7 +9,7 @@ sheet: .github/AGENTS.md
 order: 150
 改到: `desktop-shell` job、`src-tauri` 的 cargo 三件、fast 档 job 的 `if:`
 主题: desktop-shell 与 Gate 闭集 → `desktop-shell-lane.md`
-必守要点: 两条腿（ubuntu + macos）都跑 fmt / clippy / test；`bundle.resources` 空目录就够；改 fast 档条件先看闭集用例
+必守要点: 三条腿（ubuntu + macos + windows）都跑 fmt / clippy / test；`bundle.resources` 空目录就够；改 fast 档条件先看闭集用例
 -->
 
 - **`desktop-shell`（2026-09-04，issue #275）**：`src-tauri` 的
@@ -19,7 +19,11 @@ order: 150
   ——改了壳的 PR 因此一路全绿，Rust 侧判据合并前一次都不执行。
   **`tauri.conf.json` 的 `bundle.resources` 指向 `../dist/Tavotto`，空目录就够**
   （`mkdir -p dist/Tavotto`），所以这一格不必挂在完整打包之后，几十秒回来。
-  **两条腿：`ubuntu-24.04`（ci.yml 钉版，原 `ubuntu-latest`）+ `macos-latest`（2026-09-07，issue #282）。**
+  **三条腿：`ubuntu-24.04`（ci.yml 钉版，原 `ubuntu-latest`）+ `macos-latest`（2026-09-07，issue #282）+ `windows-latest`（2026-12-12，1.0 清单 S9）。**
+  Windows 腿补的是同一类缺口：`elevated_copy.rs` / `msix_breakaway.rs` / `native_drop_win.rs` 的 `cfg(windows)` 分支在前两条腿上不参与编译，
+  `desktop-tauri.yml` 的 `cargo test` 又只在 macOS arm64 跑，它们从没在 Windows 上被编译、被测过。三条 cargo 命令照旧一条不少（含 fmt）；
+  `mkdir -p dist/Tavotto` 钉 `shell: bash`（Windows 默认 pwsh）；cache-seed 有同键的 Windows 种子腿。
+  看护：`TestGates::test_desktop_shell_compiles_the_windows_cfg`。必需检查不用动：job id 仍是 `desktop-shell`，三条腿都在 `CI fast gate` 的闭集里。
   clippy 只看得见参与编译的那一支，而 `main.rs` 的应用菜单有
   `#[cfg(target_os = "macos")]` 分支——只跑 Linux 腿时，那一支的 lint 在任何
   工作流里都没有执行位置（`desktop-tauri.yml` 的 Apple Silicon 腿只跑 `cargo test`，

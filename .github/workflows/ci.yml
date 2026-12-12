@@ -1916,7 +1916,7 @@ jobs:
       # 掐掉就又回到「那一支没有执行位置」。
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -1957,6 +1957,8 @@ jobs:
         # tauri-build 校验它存在才肯生成命令清单。**空目录就够**——这一格不打包，
         # 也正因如此它不必挂在「构建完 PyInstaller sidecar 之后」，代价从
         # 「等一次完整打包」降到几十秒。
+        # `shell: bash`：Windows 腿默认是 pwsh，`mkdir -p` 在那里不是同一个意思；三条腿用同一条命令。
+        shell: bash
         run: mkdir -p dist/Tavotto
       - working-directory: src-tauri
         run: cargo fmt --check
@@ -3380,7 +3382,7 @@ jobs:
   #
   # shared-key        → 消费者 job（os）                                     → 种子腿跑什么
   #   workerd         → workerd（ubuntu）                                    → cargo clippy --all-targets -- -D warnings；cargo test（dev）
-  #   desktop-shell   → desktop-shell（ubuntu / macos）                      → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
+  #   desktop-shell   → desktop-shell（ubuntu / macos / windows）             → 同上两条，在 src-tauri（Linux 先装 Tauri 系统依赖）
   #   workerd-release → windows-exe-smoke ×2（windows）/ macos-app-smoke（macos）→ cargo build --release
   #
   # 一条腿 = 一个 (os, shared-key)，而不是一个 os 一条腿：rust-cache 的 Post 步会把整台机器
@@ -3421,6 +3423,7 @@ jobs:
           - { os: ubuntu-24.04,  rust: workerd,         workspace: workerd,   profile: dev,     pnpm: true,  cpython: false, fonts: true }
           - { os: ubuntu-24.04,  rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
+          - { os: windows-latest, rust: desktop-shell,   workspace: src-tauri, profile: dev,     pnpm: false, cpython: false, fonts: false }
           - { os: macos-latest,   rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
           - { os: windows-latest, rust: workerd-release, workspace: workerd,   profile: release, pnpm: true,  cpython: true, fonts: true }
     runs-on: ${{ matrix.os }}
