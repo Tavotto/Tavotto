@@ -146,6 +146,11 @@ async function runScriptCard(page, file) {
   await ensureAssets(page)
   const card = page.locator(SEL.card(file, file.replace(/\.py$/, '')))
   await card.scrollIntoViewIfNeeded()
+  // 这张脚本在前面的步骤里已经运行过（比如带授权码的 W1 先跑了四张柱状图）：卡上是预览图、没有「运行」图标，双击打开
+  if ((await card.locator(SEL.cardRun).count()) === 0) {
+    await card.dblclick()
+    return
+  }
   await card.locator(SEL.cardRun).first().click()
 }
 
