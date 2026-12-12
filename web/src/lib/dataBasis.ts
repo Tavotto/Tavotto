@@ -58,7 +58,8 @@ export function basisOf(c: {
   const sf = c.series_facts
   // 多个 y 的趋势图：有 `series_facts`、或趋势画法配方的 y 不止一列、或各配各的误差列（不能只看 `error_columns`：普通折线也可以多个 y）。
   // 别的族的多列纵轴（区间 / 构成 / 把列当分组……）不在此列，照旧按 `facts` 写；旧响应的多 y 趋势图有 `facts`（第一条线的数）而没有 `series_facts`
-  const multi = !!sf || ((TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
+  // 几列是重复测量（`values.replicates`）时 `y` 也不止一列，但画的是一个量、有 `facts`：不算多个 y
+  const multi = !!sf || (c.values?.replicates !== true && (TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
   const f = multi ? null : c.facts
   if (!f && !(sf || (multi && c.facts))) return null
   const viaColumn = ERR_COLUMN.includes(c.title_code)

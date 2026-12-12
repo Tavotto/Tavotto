@@ -458,8 +458,8 @@ def _clip_text(text: str) -> str:
 
 def _picks_of(roles: object) -> dict:
     """懒模式响应的 `roles` → 数据页 `answers` 的 `x` / `y` / `group`（列名或 `none`；纵轴一列时是字符串）。
-    「把列当分组」（`stack`）或形状不认识：不带（数据页按默认出，与直接点文件相同）。"""
-    if not isinstance(roles, dict) or roles.get("stack"):
+    「把列当分组」（`stack`）、「几列是重复测量」（`replicates`）或形状不认识：不带（数据页按默认出，与直接点文件相同）。"""
+    if not isinstance(roles, dict) or roles.get("stack") or roles.get("replicates"):
         return {}
     y = roles.get("y")
     if not isinstance(y, list) or not y or not all(isinstance(c, str) for c in y):
