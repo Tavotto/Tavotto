@@ -19,8 +19,10 @@ export function useStageNotes() {
   // 只拼后端给的码与数，不另作判断
   const xb = xBasisOf(roles, answers, autoPicks)
   const roleNotes = [
+    roles?.replicates ? t('dataFigureV2.basis.replicates') : null,
     xb ? t(xb.key, { column: xb.column }) : null,
     roles?.yDefault && !('y' in answers) ? t('dataFigureV2.basis.yDefault', { count: roles.yDefault.total, shown: roles.yDefault.shown }) : null,
   ].filter((x): x is string => x != null)
-  return { xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
+  const split = answers.replicates === 'off'
+  return { replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
 }

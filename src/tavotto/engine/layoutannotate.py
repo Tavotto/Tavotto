@@ -40,6 +40,7 @@ from . import (
     layoutdir,
     layoutsession,
     mechgroup,
+    projectroot,
     vectorcheck,
     vectorgeom,
     vectorscene,
@@ -602,7 +603,7 @@ def _save_undo(
     project: Path, name: str, before: bytes, before_rev: str, after_rev: str | None
 ) -> str:
     d = _undo_dir(project, name)
-    d.mkdir(parents=True, exist_ok=True)
+    projectroot.mkdirs(d)
     token = f"u{int(time.time() * 1000):x}{os.urandom(3).hex()}"
     atomicio.write_bytes(d / f"{token}.json", before)
     atomicio.write_json(d / f"{token}.meta", {"before": before_rev, "after": after_rev})

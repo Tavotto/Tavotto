@@ -179,9 +179,87 @@ describe('分级呈现', () => {
     expect(q('[data-problem-scope-trigger]')?.textContent).not.toMatch(/\d/)
   })
 
-  it('不再有「已通过」一行（求值器不回「查了哪些项」，不编数字）', async () => {
+})
+
+/** 第二张图：字号合规，不报任何问题 */
+const cleanPanel: PanelObject = { ...panel, id: 'p2', fileId: 'Fig2.pdf', script: 'fig2.py', x: 0, y: 70 }
+const cleanManifest = {
+  ...manifest,
+  stem: 'Fig2',
+  elements: [{ ...manifest.elements[0], editable: [{ prop: 'fontsize', type: 'number', value: 8 }] }],
+}
+const addCleanPanel = async (tall = true) => {
+  doc().commit(literal('加一张干净的图'), (d) => {
+    if (tall) d.page = { w: 80, h: 140 }
+    d.objects = [...d.objects, tall ? { ...cleanPanel } : { ...cleanPanel, y: 0 }]
+  })
+  useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 }, 'Fig2.pdf': { id: 'Fig2.pdf', mtime: 1 } } } as never)
+  seedExactRender(cleanPanel, cleanManifest as never)
+  await act(async () => runValidation())
+}
+const passedRow = () => q('li[data-problem-tier="passed"]')
+
+describe('已通过（检查面板第 2 期）', () => {
+  it('每张图都有问题：没有「已通过」一行', async () => {
     await mount(<ProblemPanel />)
-    expect(q('[data-problem-tier="passed"]')).toBeNull()
+    expect(passedRow()).toBeNull()
+  })
+
+  it('有一张图各档都没问题：与建议、无法自动检查并成一组摘要，默认收起，数字是图数', async () => {
+    await addCleanPanel()
+    await mount(<ProblemPanel />)
+    expect(useValidationStore.getState().issues.filter((i) => i.objectRef.objectId === 'p2').map((i) => i.ruleCode)).toEqual([])
+    const row = passedRow()!
+    expect(row.dataset.problemCardCount).toBe('1')
+    const btn = row.querySelector<HTMLButtonElement>(':scope > button')!
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    expect(btn.getAttribute('aria-label')).toBe('已通过，1 项')
+    expect(row.querySelector('[data-problem-passed-item]')).toBeNull()
+  })
+
+  it('点按就地展开：列出通过的那张图（只读、没有按钮），再点收起；不点名任何问题', async () => {
+    await addCleanPanel()
+    await mount(<ProblemPanel />)
+    await click(passedRow()!.querySelector(':scope > button'))
+    const items = [...passedRow()!.querySelectorAll('[data-problem-passed-item]')]
+    expect(items.map((e) => (e as HTMLElement).dataset.problemPassedItem)).toEqual(['p2'])
+    expect(items[0].textContent).toContain('Fig2.pdf')
+    expect(items[0].querySelector('button')).toBeNull()
+    expect(useUiStore.getState().problemDrill).toBeNull()
+    await click(passedRow()!.querySelector(':scope > button'))
+    expect(passedRow()!.querySelector('[data-problem-passed-item]')).toBeNull()
+  })
+
+  it('只有建议、没有问题的那张图不算已通过', async () => {
+    selectJournal('fx-zeta')
+    await act(async () => runValidation())
+    await mount(<ProblemPanel />)
+    expect(issueTiers()).toEqual(['suggestion'])
+    expect(passedRow()).toBeNull()
+  })
+
+  it('范围：当前图只数这一张；检查还没出结果 / 失败的一轮不给「已通过」', async () => {
+    await addCleanPanel()
+    useUiStore.setState({ problemScope: 'figure', elementPanelId: 'p1' })
+    await mount(<ProblemPanel />)
+    expect(passedRow()).toBeNull()
+    await act(async () => useUiStore.setState({ elementPanelId: 'p2' }))
+    expect(passedRow()?.dataset.problemCardCount).toBe('1')
+    await act(async () => useValidationStore.setState({ failed: true }))
+    expect(passedRow()).toBeNull()
+  })
+
+  it('全部通过：空状态下方保留「已通过」一行', async () => {
+    doc().commit(literal('去掉有问题的图'), (d) => {
+      d.objects = []
+    })
+    await addCleanPanel(false)
+    await mount(<ProblemPanel />)
+    expect(useValidationStore.getState().issues).toEqual([])
+    expect(q('[data-problem-evidence]')).not.toBeNull()
+    expect(passedRow()?.dataset.problemCardCount).toBe('1')
+    // 全部通过时没有建议 / 无法自动检查，脚注（说的是那两档）不出
+    expect(q('[data-problem-footnote]')).toBeNull()
   })
 })
 

@@ -638,6 +638,25 @@
       ]
     },
     {
+      "id": "canvas.delete-recoverable",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "删除画布：删除前先把整份排版存进版本时间线，删错了能找回",
+        "en-US": "Delete a canvas: the whole layout is saved to the version timeline first, so a mistaken delete can be recovered"
+      },
+      "entry": "元素栏 → 画布行右键 / ⋯ → 删除画布…",
+      "e2e": [
+        {
+          "spec": "canvas-delete-recoverable.spec.ts",
+          "title": "删除刚建的画布：删除前存进时间线，从「删除画布前」恢复后画布和内容都回来"
+        }
+      ],
+      "desktop_manual": [
+        "新建一张画布、写一行字后立刻删除，再从时间线的「删除画布前」恢复：画布和文字都回来"
+      ]
+    },
+    {
       "id": "canvas.zoom-to-selection",
       "status": "active",
       "platform": "both",
@@ -938,6 +957,22 @@
       ]
     },
     {
+      "id": "problems.passed-row",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "问题面板的「已通过」一行：列出检查过且没有任何问题的图，点按就地展开",
+        "en-US": "Problems panel \"Passed\" row: lists the figures that were checked with no issues; click to expand in place"
+      },
+      "entry": "左栏「问题」→「已通过」",
+      "e2e": [
+        {
+          "spec": "features.spec.ts",
+          "title": "功能：问题面板的「已通过」一行列出检查过且没有任何问题的图，点按就地展开"
+        }
+      ]
+    },
+    {
       "id": "problems.canvas-pins",
       "status": "active",
       "platform": "both",
@@ -1006,6 +1041,10 @@
         {
           "spec": "autosave-into-project.spec.ts",
           "title": "不按任何键：编辑自动写进项目的 layout.json，杀进程重开就是它；换空的本机存储也能从工作副本找回"
+        },
+        {
+          "spec": "project-folder-moved.spec.ts",
+          "title": "改名项目文件夹后继续编辑：原路径不被重建；重新选择文件夹后内容带过去"
         }
       ],
       "desktop_manual": [

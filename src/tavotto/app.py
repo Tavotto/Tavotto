@@ -97,6 +97,7 @@ from .engine import (
     bakedbaseline as engine_baked,
     bootstrap as engine_bootstrap,
     brand as engine_brand,
+    buildchannel as engine_buildchannel,
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
     cli as engine_cli,
@@ -196,7 +197,9 @@ from .engine import (
     projectenv as engine_projectenv,
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
+    projectroot as engine_projectroot,
     projscan as engine_projscan,
+    protelemetry as engine_protelemetry,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -912,6 +915,15 @@ def _document_error(exc):
     return jsonify(exc.as_payload()), exc.status
 
 
+@app.errorhandler(engine_projectroot.ProjectFolderMissing)
+def _project_folder_missing(exc):
+    """项目文件夹被改名 / 挪走（或原位已是另一个目录）：409，原件与旧路径零改动（B4）。
+
+    不是 500、不是可重试的失败：重试一百次也一样，用户要做的是重新选一次文件夹。响应里不带路径。"""
+    LOG.warning("项目文件夹不在原位，这次写入被拦下（%s）", engine_logsafe.route(request.url_rule))
+    return jsonify(exc.as_payload()), 409
+
+
 @app.errorhandler(engine_atomicio.AtomicWriteError)
 def _atomic_write_error(exc):
     """原子写失败。
@@ -1381,6 +1393,9 @@ def _import_error(code: str, status: int, params: dict | None = None):
 
 def _import_write_error(exc: BaseException):
     """落盘失败 → 稳定 code：磁盘满 / 只读或没权限 / 其它（原因只进日志，不进响应）"""
+    if isinstance(exc, engine_projectroot.ProjectFolderMissing):
+        # 项目文件夹被改名 / 挪走（B4）：不是「写不进去」，用户要做的是重新选一次文件夹
+        return _project_folder_missing(exc)
     cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
     num = getattr(cause, "errno", None)
     LOG.warning("导入素材落盘失败: %s", type(cause).__name__)
@@ -8872,6 +8887,8 @@ def _open_project(path: Path, make_default: bool) -> dict:
     with _PROJECT_LOCK:
         existing = PROJECTS.get(pid)
     if existing is not None:
+        # 用户显式（重新）打开了这个路径：它现在就是项目，根目录的身份按眼前的重记（改名改回 / 重新选了同一个文件夹）
+        engine_projectroot.rebaseline(path)
         # 配置落盘失败时前端仍留在旧项目；成功后才发布后端的默认身份。
         if not ephemeral:
             engine_config.touch_recent(str(path))
@@ -8902,6 +8919,15 @@ def _open_project(path: Path, make_default: bool) -> dict:
             reg.load_data(cfg, source="<memory>")
         drafted, conflicts = True, sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
+    # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
+    engine_projectroot.register(
+        path,
+        anchors=(
+            engine_registry.REGISTRY_NAME,
+            engine_registry.LEGACY_REGISTRY_NAME,
+            engine_config.PROJECT_STORE_DIRNAME,
+        ),
+    )
     # 上次挪走项目时本机设置没迁完（ADR 0211 第一期 5 的待办标记）：再迁一次。不抛、幂等，没有标记就什么都不做
     engine_projectmigrate.retry_pending(path)
     # 刷新基线：现在的素材长什么样、注册表是哪一份。没有它，打开项目后的
@@ -8981,6 +9007,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
+    engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
     # 桌面拥有的 native 会话是 sidecar 自己起的进程：关项目 = 真终止（含进程组 / Job），不留孤儿占着环境
@@ -9012,6 +9039,7 @@ def reset_projects(wait: bool = False) -> None:
         DEFAULT_PROJECT = None
     for pid in ids:
         close_project(pid, wait=wait)
+    engine_projectroot.forget_all()
     # 引导副本的登记表跟着清（项目都关了；目录留给下一次打开 / 启动清扫）
     _STAGE_COPIES.clear()
     _wait_svg_reclaim()
@@ -11223,11 +11251,11 @@ def api_projects_open():
             with _tutorial_operation(p):
                 p.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            # 响应里不带路径与系统原文（`str(exc)` 含绝对路径）；原因按 errno 归成稳定 code
             return jsonify(
                 {
-                    "error": f"无法创建目录: {exc}",
-                    "code": "mkdir_failed",
-                    "params": {"reason": str(exc)},
+                    "error": "无法创建目录",
+                    "code": engine_atomicio.classify_oserror("mkdir_failed", exc),
                 }
             ), 400
     try:
@@ -12712,6 +12740,8 @@ def api_runtime_remove():
         # 先删 cache 再摘登记会让"登记还在、cache 没了"的中间态被别人看到；反过来中间态是
         # "登记没了、cache 残留"，cache 本来就是可删的派生物（prune_cache 会收），所以先摘登记。
         engine_discover.unregister_stem(ctx.path, script, stem)
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 全局 409 `project_folder_missing`（B4）
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12861,6 +12891,8 @@ def api_registry_write():
             notes=str(body.get("notes") or ""),
             append=append,
         )
+    except engine_projectroot.ProjectFolderMissing:
+        raise  # 交给全局的 409 `project_folder_missing`（B4），不折成「注册表更新失败」
     except (OSError, RuntimeError) as exc:
         return jsonify(
             {"error": str(exc), "code": "registry_update_failed", "params": {"reason": str(exc)}}
@@ -12883,7 +12915,7 @@ def api_project_settings():
             if val:
                 d = Path(val).expanduser()
                 try:
-                    d.mkdir(parents=True, exist_ok=True)
+                    engine_projectroot.mkdirs(d)
                 except OSError as exc:
                     return jsonify(
                         {
@@ -15136,7 +15168,100 @@ def api_engine_specfix():
     return jsonify(out)
 
 
+# --- 高级功能运行结果的匿名统计（`pro_feature_result`，CONSENT_VERSION 7）：Flask 与发送在这里，词表与纯函数在 `engine/protelemetry.py` ---
+def _pro_run() -> "engine_protelemetry.Run | None":
+    return getattr(g, "pro_run", None) if has_request_context() else None
+
+
+def _pro_note(*, feature: str, figures: int) -> None:
+    """路由知道「实际走哪条路 / 排几张图」之后补记一次。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.feature, run.figures = feature, figures
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_note_error(exc: BaseException) -> None:
+    """路由抓到引擎的方案异常时交一下它的文字，只供 `protelemetry.unmet_flags` 对着闭表读。不抛。"""
+    try:
+        run = _pro_run()
+        if run is not None:
+            run.error_text = str(exc)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _pro_emit(run: "engine_protelemetry.Run | None", outcome: str, reason: str) -> None:
+    if run is None or not engine_telemetry.enabled():  # 没同意连属性都不算
+        return
+    try:
+        project = require_project()
+    except Exception:  # noqa: BLE001 - 认不出是哪个项目：宁可不记
+        return
+    if engine_onboardingstage.is_stage_path(str(project)):
+        return
+    engine_telemetry.capture(
+        engine_protelemetry.EVENT,
+        engine_protelemetry.event_properties(
+            run,
+            outcome,
+            reason,
+            request.get_json(force=True, silent=True),
+            time.monotonic(),
+        ),
+    )
+
+
+def _pro_recorded(kind: str):
+    """装饰 `/api/pro/…/plan` 视图：返回后按响应记一条结果（只读 `ok` / `code`）；抛出（非 HTTPException）记 `failed` / `other` 后原样再抛。
+    不算一次运行：`not_licensed`、被 4xx 拒绝、`HTTPException`。记录出任何错一律吞掉，响应不变。"""
+
+    def decorate(view):
+        @functools.wraps(view)
+        def wrapper(*args, **kwargs):
+            run = None
+            try:
+                run = engine_protelemetry.Run(kind, time.monotonic())
+                g.pro_run = run
+            except Exception:  # noqa: BLE001
+                run = None
+            try:
+                rv = view(*args, **kwargs)
+            except Exception as exc:
+                if not isinstance(exc, HTTPException):
+                    try:
+                        _pro_emit(run, "failed", "other")
+                    except Exception:  # noqa: BLE001
+                        LOG.debug("pro_feature_result (exception) failed", exc_info=True)
+                raise
+            try:
+                resp, status = (
+                    (rv[0], rv[1]) if isinstance(rv, tuple) and len(rv) >= 2 else (rv, None)
+                )
+                code = getattr(resp, "status_code", 200)
+                if isinstance(code, int) and code >= 400:
+                    status = code
+                get_json = getattr(resp, "get_json", None)
+                v = (
+                    engine_protelemetry.verdict(status, get_json(silent=True))
+                    if run is not None and callable(get_json)
+                    else None
+                )
+                if v is not None:
+                    _pro_emit(run, v[0], v[1])
+            except Exception:  # noqa: BLE001 - 统计绝不影响运行的结果
+                LOG.debug("pro_feature_result failed", exc_info=True)
+            return rv
+
+        return wrapper
+
+    return decorate
+
+
 @app.post("/api/pro/quick-layout/plan")
+@_pro_recorded("quick_layout")
 def api_pro_quick_layout_plan():
     """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
 
@@ -15250,6 +15375,10 @@ def api_pro_quick_layout_plan():
         return retired
 
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
+        feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
+        figures=len(panels),
+    )
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
@@ -15287,6 +15416,7 @@ def api_pro_quick_layout_plan():
         for st in states:
             _require_route_unchanged(st["id"])
     except engine_quicklayout.QuickLayoutError as exc:
+        _pro_note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
         return jsonify(
@@ -15400,6 +15530,7 @@ def api_pro_submission_check_report():
 
 
 @app.post("/api/pro/submission-check/plan")
+@_pro_recorded("submission_check")
 def api_pro_submission_check_plan():
     """投稿核对（ADR 0216，高级功能 `submission-pack`）。**只算不写**，照一键排版：
 
@@ -18719,7 +18850,7 @@ def _new_backup_dir(root: Path) -> Path:
     （第一次写回前的原件就此丢失），第二次备份失败时的清理还会删掉第一次的备份
     （Codex #595 P2）。`exist_ok=False` 让「建出来」本身就是占有，不存在先查后建的窗口。
     """
-    root.mkdir(parents=True, exist_ok=True)
+    engine_projectroot.mkdirs(root)
     base = time.strftime("%m%d_%H%M%S")
     n = 1
     while True:
@@ -26581,8 +26712,9 @@ _READ_ONLY_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
 
 
 def _is_read_only_failure(exc: "engine_atomicio.AtomicWriteError") -> bool:
-    cause = exc.__cause__
-    return isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS
+    # 与响应载荷同一份归因（`atomicio.classify_oserror`）：Windows 的占用（winerror 32 / 33，errno 也是
+    # EACCES）是「稍后重试」，不能被 errno 判成只读而把项目降级成本机存储
+    return exc.public_code == "folder_read_only"
 
 
 def _layout_dir_refused(code: str):
@@ -26959,7 +27091,12 @@ def api_autosave_put(doc_id):
             except OSError:
                 return _session_unavailable()
         _autosave_directory(create=True)
-        snapshot_warnings = _freeze_document_sources(body)
+        try:
+            snapshot_warnings = _freeze_document_sources(body)
+        except engine_projectroot.ProjectFolderMissing:
+            # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
+            # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
+            snapshot_warnings = []
         engine_atomicio.write_json(p, body)
         # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
         # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
@@ -27041,6 +27178,7 @@ def _autosave_into_project(
     * `saved`（`name` / `file` / `revision`）：写成了；
     * `external_change`（`revision` / `summary`）：磁盘上那份不是我上次写的那份——**不覆盖**，前端走现有冲突裁决；
     * `read_only`：这个文件夹确实写不进去（前端一行灰字，修改存在本机）；
+    * `folder_missing`：项目文件夹已被改名 / 挪走（或原位已是另一个目录）——什么都没写，前端提示「重新选择文件夹」，编辑留在本机槽位；
     * `busy`：瞬时失败（Windows 上杀毒软件 / 另一个进程占着，已退避重试）——**不是只读**，下次自动保存再写；
     * `skipped`：没内容（空白排版不建目录）/ 归属对不上；`refused`：守卫不过（链接 / 撞名 / 容器太新）；`failed`：其它写失败。
     """
@@ -27059,6 +27197,10 @@ def _autosave_into_project(
     # 否则项目里的 layout.json 停在删除之前，换电脑 / 挪走重开会把删掉的对象找回来。是不是新建要等定位到目录才知道（下面锁里）
     empty = not engine_projecthistory.doc_objects(body)
     store = project_layout_dir(ctx)
+    # 项目文件夹被改名 / 挪走（B4）：必须排在只读判断前——根不在时 `os.access` 也是 False，会被说成「只读」。
+    # 不写项目；本机槽位那一笔由调用方照常写，用户最新的编辑不丢
+    if not engine_projectroot.verify_root(ctx.path):
+        return {"state": "folder_missing"}
     if not os.access(ctx.path, os.W_OK):
         return {"state": "read_only"}
     name, base = spec.get("name"), spec.get("base")
@@ -27144,6 +27286,9 @@ def _autosave_into_project(
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
         return {"state": "refused"}
+    except engine_projectroot.ProjectFolderMissing:
+        # 检查之后、写入之间文件夹被挪走（守卫在 atomicio 里再核一次）：同样回「项目文件夹不在了」
+        return {"state": "folder_missing"}
     except (
         OSError
     ) as exc:  # `AtomicWriteError` 与暂存目录 `mkdir` 直接抛的 PermissionError 一并分档
@@ -29881,6 +30026,14 @@ def main():
         "仅供开发调试（vite dev proxy / 手工 curl），生产环境不要用",
     )
     args = ap.parse_args()
+    # 发行构建不许关会话认证（ADR 0008 修订）：在任何启动副作用（端口、清单、迁移）之前拒绝。
+    if (
+        args.insecure_no_auth or os.environ.get("TAVOTTO_INSECURE_NO_AUTH") == "1"
+    ) and not engine_buildchannel.insecure_no_auth_allowed():
+        ap.exit(
+            2,
+            "Tavotto 发行版不支持关闭本地会话认证（--insecure-no-auth / TAVOTTO_INSECURE_NO_AUTH）。\n",
+        )
     if args.desktop_sidecar:
         engine_startupphase.mark("imports_done")
     # 壳的 hello（stdin 首行）要在恢复项目之前看一眼：超时后「重新启动」带 safe_start，这一次不恢复上次项目

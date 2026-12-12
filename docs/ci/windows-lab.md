@@ -307,6 +307,7 @@ python3 scripts/winlab/winlab.py test managed-cli --mode mirror --ref HEAD   # �
 ### 打包产物上的 e2e（e2e-exe）
 
 复现只在 Windows 打包产物里才有的界面问题（例如新手引导取景）。包来自 CI 的 `windows-exe-dist-shard1`（`windows-exe-smoke` 第 1 片，merge_group / `full-ci` 才跑、保留 5 天）。
+这份包是**验收构建**（`TAVOTTO_BUILD_CHANNEL=acceptance`，`engine/buildchannel.py`）：只有它在冻结 exe 上放行 e2e 夹具用的 `TAVOTTO_INSECURE_NO_AUTH=1`；正式安装包会拒绝该开关。它只许留在 CI / Lab，绝不能签名或发布。
 
 ```sh
 # 1) Mac：取某个成功的 merge_group / full-ci run 的产物，打 zip、核散列、送进 Lab（首次约 1 GB，链路窄，要等一阵；后台跑）

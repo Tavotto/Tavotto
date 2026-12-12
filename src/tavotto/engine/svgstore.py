@@ -35,7 +35,7 @@ import threading
 import time
 from pathlib import Path, PurePosixPath
 
-from . import atomicio, config, figcapture, patchspec, svgstore_inputs
+from . import atomicio, config, figcapture, patchspec, projectroot, svgstore_inputs
 from .inputdeclaration import InputArchive, validate_public_fact
 
 VERSION = 1
@@ -178,6 +178,7 @@ def _root(
         parent = requested.parent.resolve()
         root = parent / requested.name
     if create:
+        projectroot.check(parent)  # 项目根不在 / 已不是同一个目录时不替用户把它建回来（B4）
         parent.mkdir(parents=True, exist_ok=True)
     _directory(root, create=create)
     if metadata_only:

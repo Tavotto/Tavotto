@@ -1266,6 +1266,44 @@ function writeTwoPanelProject(): string {
   return dir
 }
 
+/** 往 `writeTwoPanelProject` 的目录里再放一张没有任何问题的图（字号都在下限以上、没有小字） */
+function writeCleanFigure(dir: string) {
+  const script = [
+    'import matplotlib',
+    'matplotlib.use("Agg")',
+    'import matplotlib.pyplot as plt',
+    'from pathlib import Path',
+    '',
+    '',
+    'def main():',
+    '    fig, ax = plt.subplots(figsize=(3.2, 2.4))',
+    '    ax.plot([0, 1, 2, 3], [1, 3, 2, 4])',
+    '    ax.set_xlabel("x")',
+    '    ax.set_ylabel("y")',
+    '    fig.tight_layout()',
+    '    fig.savefig(Path(__file__).with_name("Fig_clean.pdf"))',
+    '    plt.close(fig)',
+    '',
+    '',
+    'if __name__ == "__main__":',
+    '    main()',
+    '',
+  ].join('\n')
+  writeFileSync(path.join(dir, 'fig_clean.py'), script, 'utf-8')
+  writeFileSync(
+    path.join(dir, 'tavotto_registry.json'),
+    JSON.stringify({
+      version: 1,
+      scripts: {
+        'fig_two.py': { entry: 'main', cost: 'light', stems: ['Fig_two'] },
+        'fig_clean.py': { entry: 'main', cost: 'light', stems: ['Fig_clean'] },
+      },
+    }),
+    'utf-8',
+  )
+  copyFileSync(path.join(import.meta.dirname, '..', '..', 'examples', 'figures', 'Fig1_kinetics.pdf'), path.join(dir, 'Fig_clean.pdf'))
+}
+
 /** 没绑规范的图按「通用可读性」查，字号偏小只是建议（ADR 0029 §6e）；这两条要的是阻断，先在导出对话框里选「严格检查」 */
 async function bindStrictCheck(page: Page) {
   await page.locator('[data-onboarding-anchor="export"]').click()
@@ -1336,6 +1374,40 @@ test(
         .filter({ hasText: '子图 (b)' }),
       '(b) 修复之后，不应再有带字号阻断的 (b) 卡片',
     ).toHaveCount(0, { timeout: 60_000 })
+  },
+)
+
+test(
+  '功能：问题面板的「已通过」一行列出检查过且没有任何问题的图，点按就地展开',
+  { tag: ['@feature:problems.passed-row'] },
+  async ({ app, page }) => {
+    const figures = writeTwoPanelProject()
+    writeCleanFigure(figures)
+    const a = await app({ figures })
+    await page.setViewportSize(VIEWPORT)
+    await page.goto(a.baseURL)
+    // 先打开 Fig_clean 让它按脚本重画出精确图（没有精确图的图是「无法自动检查」，不算通过），再放进 Fig_two
+    await page.locator('[data-card="Fig_clean.pdf"]').dblclick({ timeout: 30_000 })
+    await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 120_000 })
+    await waitExact(page)
+    await addSecondFigure(page, 'Fig_two.pdf')
+    const rail = page.locator('[data-rail="problems"]')
+    if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click()
+    // 默认只看当前图（Fig_two）：切到整份排版。Fig_two 里有 6 pt 的小字（没绑规范时是建议），Fig_clean 没有任何问题
+    await page.locator('[data-problem-scope-trigger]').click()
+    await page.locator('[data-problem-scope="document"]').click()
+    const passed = page.locator('li[data-problem-tier="passed"]')
+    await expect(passed, '应当有一行「已通过」').toHaveCount(1, { timeout: 60_000 })
+    await expect(passed).toHaveAttribute('data-problem-card-count', '1')
+    await expect(passed.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false')
+    await expect(passed.locator('[data-problem-passed-item]')).toHaveCount(0)
+    await passed.locator(':scope > button').click()
+    await expect(passed.locator('[data-problem-passed-item]'), '展开后列出那一张图').toHaveCount(1)
+    await expect(passed.locator('[data-problem-passed-item]')).toContainText('Fig_clean')
+    // 只读：没有按钮、也没有问题行
+    await expect(passed.locator('[data-problem-passed-item] button')).toHaveCount(0)
+    await passed.locator(':scope > button').click()
+    await expect(passed.locator('[data-problem-passed-item]')).toHaveCount(0)
   },
 )
 

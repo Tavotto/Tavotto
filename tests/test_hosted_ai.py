@@ -33,7 +33,9 @@ from tavotto.engine.agent_runner import loop, wires
 nacl_signing = pytest.importorskip("nacl.signing")
 
 GATEWAY = "http://127.0.0.1:18200"
-LICENSE_ENDPOINT = "https://license.tavotto.cn"
+LICENSE_ENDPOINT = (
+    "http://127.0.0.1:18201"  # 回环开发端点：测试公钥只在它上面认（ADR 0193 §三 修订）
+)
 KID = "test-1"
 TASK_TOKEN = "tvk_task_" + "CANARY" + "abcdefghijklmnopqrstuvwxyz0123456789"
 TOMORROW_MS = int(time.time() * 1000) + 86_400_000

@@ -2358,6 +2358,10 @@ jobs:
       - name: PyInstaller（内置 runtime 必须进包）
         env:
           TAVOTTO_REQUIRE_RUNTIME: "1"
+          # 这份产物只给本 job 的 e2e 与 Windows Lab 的 e2e-exe 用：Playwright 夹具给被测进程设 `TAVOTTO_INSECURE_NO_AUTH=1`
+          # （web/e2e/fixtures.ts），发行构建会拒绝启动，所以这里声明「验收构建」（engine/buildchannel.py）。
+          # 它只放开该开关；授权 / 高级版的开发开关在任何冻结产物里都不认。发行链（build_desktop.py）拒绝这个声明。
+          TAVOTTO_BUILD_CHANNEL: acceptance
         run: pyinstaller packaging/tavotto.spec --noconfirm
 
       # 发出去的 runtime 必须与构建时冒烟过的那一份逐字节一致：PyInstaller 6 会把 Analysis datas 里的

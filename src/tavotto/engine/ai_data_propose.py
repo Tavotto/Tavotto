@@ -133,6 +133,7 @@ _ANSWER_KEYS = (
     "color",
     "axes",
     "x_scale",
+    "replicates",
 )
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
 #: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
@@ -145,6 +146,9 @@ FEW_POINTS_ANSWERS = ("draw",)
 #: `answers.x_scale`：横轴按倍数取值、默认画成对数刻度时，用户点了「改用线性刻度」（闭集，只认 `linear`，别的值当没给；点回对数 = 去掉这个键）。
 #: **不算**接管列角色（不进 `_user_took_over`），进幂等键；判据在 `ai_data_recipe._geometric_x`，它不成立的表带了也没有作用
 X_SCALE_ANSWERS = ("linear",)
+#: `answers.replicates`：几列被认成重复测量（`roles.replicates`）时用户点了「分别绘制各列」（闭集，只认 `off`，别的值当没给；点回来 = 去掉这个键）。
+#: **不算**接管列角色（不进 `_user_took_over`），进幂等键
+REPLICATES_ANSWERS = ("off",)
 #: `answers.error`：用户点选的「误差线 / 误差带画的是什么」→ 配方里的汇总方式。**只有用户点了才有**（模型的建议不写这个键）；
 #: 没点 = 模板的默认（均值 ± 标准差），响应里 `error.confirmed` 为 False
 ERROR_SUMMARY = {"sd": "mean_sd", "sem": "mean_sem", "ci95": "mean_ci95"}
@@ -751,6 +755,9 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     `{rows: 表里的行数, drawn: 画进去的行数, groups: 组数 | None, n_min / n_max: 每组（每个类别 × 分组 × 分面格子）的观测数范围 | None,
     x_values: 不同横轴取值的个数 | None, skipped_missing: 因为缺值（某一格是空的 / NaN）没画的行数, skipped_other: 因为那一格不是数（文字）没画的行数}`。
     两个 skipped 加起来就是 `unplotted_rows` 的总数（只画分组列的几个水平时，没被选中的水平的行另数在 `skipped_unselected`，三个相加才是总数）。大表不逐行数（None）；把列当分组的也先不给。"""
+    if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
+        flat = replace(recipe, stack=(), stack_labels=(), stack_x=None)
+        return candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
@@ -975,6 +982,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "x_scale" and val not in X_SCALE_ANSWERS:
                 continue
+            if key == "replicates" and val not in REPLICATES_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -1001,6 +1010,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["few_points"] = answers["few_points"]
     if answers.get("x_scale") in X_SCALE_ANSWERS:
         picks["x_scale"] = answers["x_scale"]
+    if answers.get("replicates") in REPLICATES_ANSWERS:
+        picks["replicates"] = answers["replicates"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1047,6 +1058,22 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
     那些格子是用户明确决定过的，不在这里报（统计在 `cell_stats`）。大表只给总数与前 100 个行号，不逐行分原因（全都是横轴不是值记 `x_not_a_value`，全都是纵轴空着记 `y_missing`，混着的记 `row_not_plotted`；「有数据却没画上」的行数另记在 `Examples.unmet`）。"""
+    if recipe.stack_x is not None and recipe.family in ("trend", "relationship"):
+        # 重复测量：原表里横轴不是值的那一行，几次重复一起没画（按原表的行报，不按长表报几遍）
+        return unplotted_rows(
+            values,
+            replace(
+                recipe,
+                family="trend",
+                x=recipe.stack_x,
+                y=recipe.stack,
+                group=None,
+                facet=None,
+                stack=(),
+                stack_labels=(),
+                stack_x=None,
+            ),
+        )
     if (
         recipe.stack
     ):  # 把列当分组：被转的列都是纯数值列，空格 / NaN 是缺失（不是「没画」），没有横轴
@@ -1628,7 +1655,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "sheet": r.sheet,
             "family": r.family,
             # 把列当分组：`y` 是被当分组的那几列（与响应里 `roles.y` 一致），配方里转换后的值 / 类别列是内部的，不对外；多一项 `stack` 标明
-            "x": None if r.stack else r.x,
+            "x": r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
             "group": None if r.stack else r.group,
             "facet": r.facet,
@@ -1636,7 +1663,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "layers": [layer.to_dict() for layer in r.layers],
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
-            **({"stack": list(r.stack)} if r.stack else {}),
+            **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
+            **({"replicates": True} if r.stack_labels else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项

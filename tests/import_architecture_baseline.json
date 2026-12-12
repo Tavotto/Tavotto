@@ -9,6 +9,12 @@
   ],
   "dynamic_calls": [
     {
+      "from": "tavotto/engine/buildchannel.py",
+      "call": "importlib.import_module(MARKER_MODULE)",
+      "targets": [],
+      "reason": "打包时生成、编进冻结包的标记模块 `_tavotto_build_channel`（scripts/build_channel.py 写），源码树里没有这个文件；缺失是正常情况（按发行构建处理）。"
+    },
+    {
       "from": "tavotto/engine/bridgeboot.py",
       "call": "importlib.import_module(n)",
       "targets": [],

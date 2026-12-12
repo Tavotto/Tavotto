@@ -31,6 +31,7 @@ import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
 import { DependencyPrepareDialog } from '@/components/DependencyPrepareDialog'
 import { ImportOriginDialog } from '@/components/ImportOriginDialog'
 import { EngineEnvironmentDialog } from '@/components/EngineEnvironmentDialog'
+import { ProjectRelocateHost } from '@/components/ProjectRelocateHost'
 import { ReadOnlyProjectPrompt } from '@/components/ReadOnlyProjectPrompt'
 import { WorkdirConfirmDialog } from '@/components/WorkdirConfirmDialog'
 import { MissingInputDialog } from '@/components/MissingInputDialog'
@@ -304,6 +305,8 @@ function Workspace() {
         <WorkdirConfirmDialog />
         {/* 项目文件夹没有写入权限：打开时问一次要不要另存一份到自己的文件夹 */}
         <ReadOnlyProjectPrompt />
+        {/* 项目文件夹被改名 / 挪走后「重新选择文件夹」的浏览器版目录浏览器（桌面壳用系统选择器） */}
+        <ProjectRelocateHost />
         <MissingInputDialog />
         {/* 跑前的依赖门（U04）：同一种「需要输入」，载荷在依赖修复 store 里，这里渲染 */}
         <DependencyPrepareDialog />

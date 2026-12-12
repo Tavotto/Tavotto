@@ -1946,7 +1946,7 @@ export const putExportDefaultsRemote = (value: unknown) =>
  */
 export type LayoutVersionKind = 'named' | 'moment' | 'auto' | 'manual'
 /** 关键时刻的闭集，与后端 `VERSION_MOMENTS` 严格同源（`tests/test_layout_timeline.py`）。 */
-export const LAYOUT_MOMENTS = ['export', 'writeback', 'open', 'close', 'before_restore', 'save'] as const
+export const LAYOUT_MOMENTS = ['export', 'writeback', 'open', 'close', 'before_restore', 'before_delete_canvas', 'save'] as const
 /**
  * 节点名字的长度上限（字符）：与后端 `app.VERSION_NAME_MAX` 严格同源（`tests/test_layout_timeline.py`
  * 对拍）。名字输入框按它截，后端超长回 `version_name_too_long`（Codex #679）。
@@ -7033,6 +7033,8 @@ export interface AiDataRoles {
   stack?: boolean
   /** 有序横轴凭什么定下的码（后端 `X_BASIS`）；没有有序横轴 / 说不出依据 = 没有。点名一律 `picked_user`（界面再按自己记的 AI 套用改成 `picked_ai`） */
   x_basis?: string
+  /** 几列被认成重复测量（`Control_1..3`）、合并画成均值 ± 误差时才有：`[[条件名, [列名…]], …]`；用户点「分别绘制各列」= `answers.replicates: 'off'` */
+  replicates?: { groups: [string, string[]][] }
   /** 横轴按倍数取值（剂量、稀释倍数）时才有：趋势图此刻用的刻度；`linear` = 用户点了「改用线性刻度」（`answers.x_scale`） */
   x_scale?: 'log' | 'linear'
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */

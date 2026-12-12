@@ -1299,6 +1299,7 @@
           "mcp_tool_call": "An AI agent calling a Tavotto tool: which tool, whether it succeeded, a broad error category, a duration bucket and whether the host was Codex, Claude or something else. Never the tool's arguments or results (paths, script names, figure text).",
           "ai_fix_session": "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.",
           "data_figure_result": "Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.",
+          "pro_feature_result": "Results of {{pro}} features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.",
           "app_started": "App start: desktop or browser build.",
           "canvas_created": "A new canvas: blank, from the project, or a copy.",
           "context_bar_multi_used": "The multi-selection bar: which button, and the size bucket of the selection.",
@@ -2489,7 +2490,7 @@
     "neverScripts": "scripts and source code",
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
-    "reconsentDelta": "One new item since you last agreed: data-to-figure results (file type and size bands, the kind of figure, whether it was drawn, and a reason code); never file names, column names or data values.",
+    "reconsentDelta": "Three new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, and results of {{pro}} features. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",
@@ -2521,6 +2522,7 @@
   },
   "versions": {
     "beforeRestore": "Before restore ({{time}})",
+    "beforeDeleteCanvas": "Before deleting a canvas ({{time}})",
     "delete": "Delete point",
     "deleteBody": "Deleted points can’t be recovered. Your current layout isn’t affected.",
     "deleteTitle": "Delete point “{{name}}”?",
@@ -2614,6 +2616,7 @@
       "open": "Project opened",
       "close": "Left project",
       "before_restore": "Before restore",
+      "before_delete_canvas": "Before canvas deletion",
       "save": "Save"
     },
     "more": "Point actions",

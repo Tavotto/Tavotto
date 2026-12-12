@@ -35,6 +35,8 @@ VECTOR_CANON = (
 VECTOR_SHA = "c95af6d458b77e912bbf42a8eb51bfbd9ccd2e64a6d20f8259fc1a001c319dc4"
 
 ENDPOINT = "https://license.tavotto.cn"
+#: 联调用的回环开发端点：测试公钥只在它上面认（指向正式主机时不认，ADR 0193 §三 修订）
+DEV_ENDPOINT = "https://127.0.0.1:8788"
 KID = "test-1"
 LID = "lic_abcdefghijklmn"
 CODE = "TVK-ABCD-EFGH-JKMN"
@@ -90,7 +92,7 @@ class FakeServer:
         assert abs(self.now() * 1000 - body["ts"]) < 600_000
 
     def __call__(self, req, timeout, limit=0):
-        path = req.full_url.removeprefix(ENDPOINT)
+        path = req.full_url.removeprefix(DEV_ENDPOINT)
         body = json.loads(req.data.decode())
         self.calls.append((path, body))
         assert req.get_method() == "POST"
@@ -125,10 +127,10 @@ def err(status: int, code: str):
 
 @pytest.fixture
 def server(monkeypatch, tmp_path):
-    for name in (lic.ENV_HARD_OFF, diagsend.ENV_DEV_LOOPBACK):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(lic.ENV_HARD_OFF, raising=False)
+    monkeypatch.setenv(diagsend.ENV_DEV_LOOPBACK, "1")
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv(lic.ENV_ENDPOINT, ENDPOINT)
+    monkeypatch.setenv(lic.ENV_ENDPOINT, DEV_ENDPOINT)
     srv = FakeServer(now=lambda: lic._time())
     monkeypatch.setenv(lic.ENV_TEST_PUBKEY, srv.pubkey_b64)
     monkeypatch.setattr(diagsend, "_send", srv)
@@ -389,6 +391,9 @@ def test_hard_off_and_not_live_mean_zero_network_and_disabled(server, monkeypatc
 )
 def test_noncompliant_endpoint_disables_without_falling_back(server, monkeypatch, raw):
     monkeypatch.setattr(lic, "PRODUCTION_LIVE", True)
+    monkeypatch.delenv(
+        diagsend.ENV_DEV_LOOPBACK
+    )  # fixture 默认开着回环开发模式；这里要验的是「没开」
     monkeypatch.setenv(lic.ENV_ENDPOINT, raw)
     assert lic.resolve_target() is None and lic.enabled() is False
     with pytest.raises(lic.LicenseError):
