@@ -123,3 +123,17 @@ def test_a_long_form_composition_from_the_model_is_dropped_not_crashed(tmp_path)
         profile, {"recipes": [long_form], "extra": 0}, confirmed=R.Confirmed(), values=values
     )
     assert kept == () and [d.codes for d in dropped] == [(M.NOT_RENDERABLE,)]
+
+
+def test_a_column_named_in_the_sentence_is_honoured(project):
+    """话里只点名一个部分（Codex #2818）：照他说的画那一列，不画构成图；点名其中两个部分 = 只画这两段。"""
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(PHASES, encoding="utf-8")
+    one = propose(client, render="lazy", understand=False, hint="Plot rutile_%").get_json()
+    assert "stacked_bar" not in [i["title_code"] for i in one.get("items") or []]
+    two = propose(
+        client, render="lazy", understand=False, hint="Compare anatase_% and rutile_%"
+    ).get_json()
+    assert two["items"][0]["title_code"] == "stacked_bar"
+    assert two["items"][0]["values"]["y"] == ["anatase_%", "rutile_%"]

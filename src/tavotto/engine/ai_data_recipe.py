@@ -1263,6 +1263,12 @@ def composition_default(
     said = _hint_picks(values, hint, {})
     if said.get("x") not in (None, x) or "y" in said:
         return None
+    # 话里直接点名的列（`_hint_picks` 认不出「只点一列」的说法，所以这里再看一遍）：点的是其中 2 个以上的部分 = 只画这几段；点了别的、或只点一个部分 = 照他说的画
+    named = set(adf._mentioned(hint or "", values.columns)) - {x}
+    if named:
+        if len(named) < 2 or not named <= set(parts):
+            return None
+        parts = tuple(c for c in parts if c in named)
     return x, parts
 
 
