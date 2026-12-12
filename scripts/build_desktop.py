@@ -180,6 +180,33 @@ def _runtime_is_current() -> str:
     return ""
 
 
+NOTICES_OUT = ROOT / "build" / "THIRD_PARTY_NOTICES.txt"
+
+
+def build_notices(skip_runtime: bool) -> None:
+    """生成随安装包走的第三方许可声明（issue #182；tauri.conf.json 的 bundle.resources 指向它）。
+
+    发行构建（`TAVOTTO_REQUIRE_RUNTIME=1`）走 `--strict`：闭包解析不全、runtime 没构建、有未登记的
+    copyleft 许可证都当场失败，不产出缺一段的声明。本机开发构建（含 `--skip-runtime`）不 strict，
+    但仍要生成——Tauri 校验这个资源文件存在。
+    """
+    strict = os.environ.get("TAVOTTO_REQUIRE_RUNTIME") == "1" and not skip_runtime
+    cmd = [
+        sys.executable,
+        str(ROOT / "scripts" / "ci" / "third_party_notices.py"),
+        "--generate",
+        str(NOTICES_OUT),
+    ]
+    if strict:
+        cmd.append("--strict")
+    sites = sorted((RUNTIME_DIR / "Lib").glob("site-packages")) + sorted(
+        (RUNTIME_DIR / "lib").glob("python*/site-packages")
+    )
+    if sites:
+        cmd += ["--runtime-site", str(sites[0])]
+    run(cmd)
+
+
 def build_runtime(skip: bool, force: bool) -> None:
     """构建（或复用）内置渲染 runtime。
 
@@ -267,6 +294,7 @@ def main() -> None:
     run([sys.executable, str(ROOT / "scripts" / "fetch_fonts.py")])
     run([sys.executable, str(ROOT / "scripts" / "fetch_fonts.py"), "--check"])
     stage_private_python(args.skip_private_python)
+    build_notices(args.skip_runtime)
     run(
         [
             sys.executable,

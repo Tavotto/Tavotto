@@ -77,7 +77,7 @@ it('展开「致谢」：来源说明 + Crameri 的引用与 doi 一个字不少
   await openCredits()
   const credits = only('[data-about-palette-credits]')
   expect(credits.textContent).toContain('Okabe–Ito')
-  expect(credits.textContent).toContain('THIRD_PARTY_NOTICES.md')
+  expect(credits.textContent).toContain('THIRD_PARTY_NOTICES.txt')
   const cite = only('[data-about-palette-cite]').textContent!
   const crameri = paletteSource('crameri')!
   expect(cite).toContain(crameri.cite!)

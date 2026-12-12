@@ -1,0 +1,3 @@
+## The installer now ships a full third-party licence notice
+
+The desktop installer now includes `THIRD_PARTY_NOTICES.txt` next to `LICENSE` (the install folder on Windows, `Contents/Resources` inside the app on macOS). It lists the licence of every Python package, Rust crate and front-end package that ships with Tavotto, the native libraries they carry (PDFium, HarfBuzz, libsodium, qpdf), and where to get the source code of the few MPL-2.0 components. The file is generated from the package managers' own metadata at build time, and a new CI check fails if a GPL, AGPL or LGPL dependency appears without being reviewed.
