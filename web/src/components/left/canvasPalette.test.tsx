@@ -555,6 +555,134 @@ describe('认不出数据系列的图：整张不上色并说明（ADR 0210 修�
   })
 })
 
+describe('小提琴 / 箱线的主体按原色分类取色（ADR 0210 修订 2026-12-10）', () => {
+  const bodyEl = (gid: string, role: string, color: string): ManifestElement =>
+    ({
+      gid,
+      role,
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      palette_body: true,
+      editable: [{ prop: 'facecolor', type: 'color', value: color }],
+    }) as unknown as ManifestElement
+  /** seaborn hue 小提琴：两种原色交替的四个面 + 三条装饰线（引擎判成 palette_series=false） */
+  const hueViolin = (): Manifest => {
+    const m = noLabel(manifest(['a', 'b', 'c']))
+    m.elements = m.elements.map((e) => (e.role === 'line' ? ({ ...e, palette_series: false } as ManifestElement) : e))
+    m.elements.push(
+      bodyEl('axes_0.fill_0', 'fill', '#3274a1'),
+      bodyEl('axes_0.fill_1', 'fill', '#e1812c'),
+      bodyEl('axes_0.fill_2', 'fill', '#3274a1'),
+      bodyEl('axes_0.fill_3', 'fill', '#e1812c'),
+    )
+    return { ...m, palette_unclaimed: 1 } as Manifest
+  }
+  const faceOf = (pid: string, gid: string) =>
+    panelOf(pid).overrides.filter((o) => o.gid === gid && o.prop === 'facecolor').at(-1)?.value
+
+  it('一类一色：同原色同颜色、不同原色不同颜色；内部装饰线不动；一次撤销全部回去', async () => {
+    await seed()
+    addPanels({ ...panel('V') })
+    seedExactRender(panelOf('V'), hueViolin())
+    const okabe = paletteById('okabe-ito')!.colors
+    const r = applyPaletteScheme('okabe-ito')
+    expect(r?.skipped).toBe(0)
+    expect(faceOf('V', 'axes_0.fill_0')).toBe(okabe[0])
+    expect(faceOf('V', 'axes_0.fill_2')).toBe(okabe[0])
+    expect(faceOf('V', 'axes_0.fill_1')).toBe(okabe[1])
+    expect(faceOf('V', 'axes_0.fill_3')).toBe(okabe[1])
+    expect(panelOf('V').overrides.some((o) => o.gid.includes('.lines_'))).toBe(false)
+    expect(canvasPaletteState(s().doc).unidentifiedPanels).toBe(0)
+    s().undo()
+    expect(panelOf('V').overrides).toEqual([])
+  })
+
+  const legendEl = (gid: string, color: string): ManifestElement =>
+    ({
+      gid,
+      role: 'legend_text',
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      legend_entry: { index: 0 },
+      editable: [
+        { prop: 'text', type: 'text', value: 'x' },
+        { prop: 'handle_color', type: 'color', value: color },
+      ],
+    }) as unknown as ManifestElement
+  const collEl = (gid: string, color: string): ManifestElement =>
+    ({
+      gid,
+      role: 'linecoll',
+      label: gid,
+      bbox: [0, 0, 1, 1],
+      draggable: false,
+      palette_body_part: true,
+      editable: [{ prop: 'color', type: 'color', value: color }],
+    }) as unknown as ManifestElement
+  const colorOfProp = (pid: string, gid: string, prop: string) =>
+    panelOf(pid).overrides.filter((o) => o.gid === gid && o.prop === prop).at(-1)?.value
+
+  it('图例色块跟着主体：同一个槽、同一次 commit、一次撤销；与主体同原色的伴随线跟，深灰内箱不动', async () => {
+    await seed()
+    addPanels({ ...panel('V') })
+    const m = hueViolin()
+    m.elements.push(
+      legendEl('axes_0.legend.texts_0', '#3274a1'),
+      legendEl('axes_0.legend.texts_1', '#e1812c'),
+      collEl('axes_0.linecoll_9', '#3274a1'),
+      collEl('axes_0.linecoll_10', '#404040'),
+    )
+    seedExactRender(panelOf('V'), m)
+    const okabe = paletteById('okabe-ito')!.colors
+    applyPaletteScheme('okabe-ito')
+    expect(colorOfProp('V', 'axes_0.legend.texts_0', 'handle_color')).toBe(okabe[0])
+    expect(colorOfProp('V', 'axes_0.legend.texts_1', 'handle_color')).toBe(okabe[1])
+    expect(colorOfProp('V', 'axes_0.linecoll_9', 'color')).toBe(okabe[0])
+    expect(colorOfProp('V', 'axes_0.linecoll_10', 'color')).toBeUndefined()
+    expect(faceOf('V', 'axes_0.fill_0')).toBe(okabe[0])
+    s().undo()
+    expect(panelOf('V').overrides).toEqual([])
+  })
+
+  it('图例关联不上：这张图的主体不改色，界面说「无法确定数据系列」，别的图照常', async () => {
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    addPanels({ ...panel('V') })
+    const m = hueViolin()
+    m.elements.push(legendEl('axes_0.legend.texts_0', '#123456'))
+    seedExactRender(panelOf('V'), m)
+    applyPaletteScheme('okabe-ito')
+    expect(panelOf('V').overrides).toEqual([])
+    expect(canvasPaletteState(s().doc).unidentifiedPanels).toBe(1)
+    await mount(<CanvasPaletteSection />)
+    expect(q('[data-palette-notes]')?.textContent ?? '').toContain('有 1 张图无法确定数据系列')
+  })
+
+  it('再选一次方案：仍按脚本原色分类（不会因为已经改成新颜色而并成一类）', async () => {
+    await seed()
+    addPanels({ ...panel('V') })
+    seedExactRender(panelOf('V'), hueViolin())
+    applyPaletteScheme('okabe-ito')
+    // 重新渲染：facecolor 已是第一次写下的颜色，value_original 仍是脚本原色
+    const again = hueViolin()
+    again.elements = again.elements.map((e) =>
+      e.role === 'fill'
+        ? ({
+            ...e,
+            editable: [{ prop: 'facecolor', type: 'color', value: faceOf('V', e.gid), value_original: (e.editable[0] as { value: string }).value }],
+          } as unknown as ManifestElement)
+        : e,
+    )
+    seedExactRender(panelOf('V'), again)
+    applyPaletteScheme('tol.bright')
+    const tol = paletteById('tol.bright')!.colors
+    expect(faceOf('V', 'axes_0.fill_0')).toBe(tol[0])
+    expect(faceOf('V', 'axes_0.fill_1')).toBe(tol[1])
+  })
+})
+
 describe('后来才画好的图自动补色', () => {
   it('manifest 就绪后按当前方案补一次；不重复写、可撤销、撤销后不再补回；手改的不覆盖', async () => {
     await seed()

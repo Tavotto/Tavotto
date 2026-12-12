@@ -20,7 +20,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "erwanjun" }]
 keywords = ["matplotlib", "figure", "layout", "publication", "pdf", "科研绘图"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Web Environment",
     "Framework :: Flask",
     "Intended Audience :: Science/Research",

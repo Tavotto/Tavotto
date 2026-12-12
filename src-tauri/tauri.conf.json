@@ -27,6 +27,8 @@
   "bundle": {
     "active": true,
     "category": "Productivity",
+    "publisher": "Tavotto",
+    "copyright": "Copyright © 2026 Tavotto",
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/128x128.png",

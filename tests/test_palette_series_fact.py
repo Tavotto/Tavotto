@@ -105,9 +105,9 @@ def test_violin_inner_lines_are_decorations(man):
 
 
 @needs_worker
-def test_unclaimed_counts_the_violin_bodies_on_the_whole_manifest(man):
-    # 3 把 + 1 把小提琴 + 2 把无内部线的小提琴 + 误差带 = 7 个数据型的面（计数在整份 manifest 上）
-    assert man["palette_unclaimed"] == 7
+def test_unclaimed_counts_only_fills_that_are_not_bodies(man):
+    """第二期起小提琴的面是主体（`palette_body`），不再算「没人认领」；剩下的只有误差带那一个。"""
+    assert man["palette_unclaimed"] == 1
 
 
 @needs_worker
@@ -173,7 +173,7 @@ def test_seriesrole_is_a_leaf_module():
             mods.add(n.module.split(".")[0])
         elif isinstance(n, ast.Import):
             mods |= {a.name.split(".")[0] for a in n.names}
-    assert mods <= {"__future__", "matplotlib"}, mods
+    assert mods <= {"__future__", "matplotlib", "numpy"}, mods
 
 
 @needs_worker
@@ -206,4 +206,5 @@ if __name__ == "__main__":
         pool.discard(w)
     lines = [e for e in m["elements"] if ".lines_" in e["gid"]]
     assert lines and all(e.get("palette_series") is False for e in lines)
-    assert m["palette_unclaimed"] == 3
+    assert "palette_unclaimed" not in m  # 3 把小提琴的面都是主体，没有无人认领的面
+    assert sum(1 for e in m["elements"] if e.get("palette_body")) == 3

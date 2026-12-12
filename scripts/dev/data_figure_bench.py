@@ -57,10 +57,11 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument(
         "--suite",
-        choices=("recipes", "roles", "recommend"),
+        choices=("recipes", "roles", "recommend", "layout"),
         default="recipes",
         help="recipes = 配方排序用例（第 0 步）；roles = 读懂数据用例（第 1 步，规则 / 规则+模型两臂）；"
-        "recommend = 按科学意义推荐图型用例（第 2 步；只有规则臂，量天花板，不连模型）",
+        "recommend = 按科学意义推荐图型用例（第 2 步；只有规则臂，量天花板，不连模型）；"
+        "layout = 真实版式用例（宽表 / Excel 版式 / 一句话点名多列；什么都不答时的第一张图，只有规则臂）",
     )
     p.add_argument(
         "--arm",
@@ -111,12 +112,21 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         help="仅 --suite roles：每条用例跑 N 次（每次独立空缓存）；--real 的 --max-calls 至少 用例数 × 2 × N",
     )
     p.add_argument("--only", default="", help="只跑这些用例 id，逗号分隔")
+    p.add_argument(
+        "--write-back",
+        action="store_true",
+        help="仅 --suite layout：把这次的判定写回 layout_cases.json 的 status（改变了推荐结果的 PR 用它更新记录）",
+    )
     p.add_argument("--out", default="", help="把 JSON 报告写到这个文件")
     args = p.parse_args(argv)
     if args.repeats < 1 or args.repeats > 50:
         p.error("--repeats 要在 1 到 50 之间")
     if args.suite != "roles" and (args.repeats != 1 or args.cases != "main"):
         p.error("--repeats / --cases 只用于 --suite roles")
+    if args.write_back and (args.suite != "layout" or args.only):
+        p.error("--write-back 只用于 --suite layout，且不和 --only 同用（要量全集）")
+    if args.suite == "layout" and (args.real or args.key_file):
+        p.error("--suite layout 只有规则臂，不能和 --real / --key-file 同用")
     if args.suite == "recommend" and (
         args.real or args.key_file or args.arm == "both" and "--arm" in (argv or sys.argv)
     ):
@@ -286,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         return _main_roles(args, D, roles_mod, tmp_iso)
     if args.suite == "recommend":
         return _main_recommend(args)
+    if args.suite == "layout":
+        return _main_layout(args)
     cases = D.load_cases()
     if args.only:
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
@@ -595,6 +607,37 @@ def _main_recommend(args) -> int:
             "tally": RC.tally(rows),
             "cases": [{"id": c["id"], **m} for c, m in rows],
             "existing": existing,
+        },
+    )
+    return 0
+
+
+def _main_layout(args) -> int:
+    """真实版式用例集：什么都不答（只带那句话）时的第一张图，逐条判定并汇总（不联网、不调模型）。`--write-back` 把判定写回用例的 `status`。"""
+    import data_figure_layout as LAY  # noqa: PLC0415 — 在隔离环境变量设好之后才 import 产品模块
+
+    if args.write_back:
+        rows = LAY.write_back()
+    else:
+        cases = LAY.load_layout_cases()
+        if args.only:
+            wanted = {x.strip() for x in args.only.split(",") if x.strip()}
+            unknown = wanted - {c["id"] for c in cases}
+            if unknown:
+                print(f"未知用例：{sorted(unknown)}", file=sys.stderr)
+                return 2
+            cases = [c for c in cases if c["id"] in wanted]
+        with tempfile.TemporaryDirectory(prefix="data-figure-layout-") as work:
+            rows = LAY.run_all(cases, Path(work))
+    print(LAY.format_report(rows))
+    _write_report(
+        args,
+        {
+            "suite": "layout",
+            "tally": LAY.tally(rows),
+            "cases": [
+                {"id": c["id"], "verdict": m["verdict"], "misses": m["misses"]} for c, m in rows
+            ],
         },
     )
     return 0

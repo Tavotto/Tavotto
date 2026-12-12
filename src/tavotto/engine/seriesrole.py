@@ -7,8 +7,10 @@
 判断放在引擎（事实在后端，前端只翻译不判断），这里只回答三件事：
 
 * `palette_series(...)`：这条线是不是系列。`False` = 装饰线（成群出现的无名短线）。
-* `unclaimed_count(...)`：面板上「有面、没做颜色映射、又不在配色名单里」的数据型 `fill` 数——
-  小提琴的主体就是这类。它不是系列，也没有谁来给它上色（给主体按类别上色属于 ADR 0210 第二期）。
+* `palette_body(...)`（2026-12-10 第二期）：这个 `fill` / `patch` 是不是小提琴的面 / 箱线的箱体（主体）。
+  主体由配色按原色分类上色；误差带、置信带、面积图不是主体，一概不碰。
+* `unclaimed_count(...)`：面板上「有面、没做颜色映射、又不在配色名单里、也不是主体」的数据型 `fill` 数——
+  小提琴的半边（`split`）、面积图、`fill_between` 的带。它们不是系列，也没有谁来给它们上色。
 * `bar_color_groups(...)`：一组柱在脚本里是不是逐柱分了颜色，每根柱属于第几种（ADR 0210 修订 2026-12-11）。
 
 叶子模块：只用标准库与 matplotlib 的公开 getter，不 import 引擎里的任何别的模块，
@@ -18,9 +20,12 @@
 
 from __future__ import annotations
 
-from matplotlib.collections import PolyCollection
+import numpy as np
+from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_hex, to_rgba
+from matplotlib.container import BarContainer, ErrorbarContainer, StemContainer
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
 #: 短线的顶点上限：须线 2 点、中位数 1 点、`boxplot` 的闭合箱体 5 点（首尾重合）
 SHORT_MAX_VERTICES = 5
@@ -92,9 +97,12 @@ def _flatten(obj):
 
 
 def _container_line_ids(ax) -> set[int]:
-    """容器（误差棒 / 茎 / 柱）里的线：它们有自己的系列身份，不参与「成群的无名短线」计数。"""
+    """误差棒 / 茎容器里的线：它们有自己的系列身份，不参与「成群的无名短线」计数。
+    只认这两种：seaborn 的 `BoxPlotContainer` 装的恰恰是箱线的须 / 帽 / 中位数，那些正是要判的装饰线。"""
     ids: set[int] = set()
     for cont in getattr(ax, "containers", []) or []:
+        if not isinstance(cont, (ErrorbarContainer, StemContainer)):
+            continue
         for child in _flatten(tuple(cont)):
             if isinstance(child, Line2D):
                 ids.add(id(child))
@@ -144,21 +152,255 @@ def decorative_line_ids(ax) -> frozenset[int]:
     return frozenset(out)
 
 
-def palette_series(artist, cache: dict[int, frozenset[int]]) -> bool:
+#: 对称判据的相对容差（相对于路径在对称轴方向的全长）
+_SYM_RTOL = 1e-7
+#: 单条路径最多看这么多顶点（小提琴的密度曲线几百点；再多的不是小提琴）
+_MAX_BODY_VERTICES = 4000
+#: 半宽「会变化」：最大半宽与最小半宽之差至少占最大半宽的这个比例（排除等宽的色带）
+_MIN_WIDTH_VARIATION = 0.05
+#: 至少有这么多个不同的「高度」才谈得上轮廓（小提琴的密度曲线上百个）
+_MIN_LEVELS = 5
+
+
+def _data_transform(artist, ax) -> bool:
+    """位置是数据的（不是 `transAxes` 手画的排版）。"""
+    try:
+        return bool(artist.get_transform().contains_branch(ax.transData))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _has_visible_face(artist) -> bool:
+    try:
+        if isinstance(artist, Patch) and not artist.get_fill():
+            return False
+        fc = artist.get_facecolor()
+        arr = np.atleast_2d(np.asarray(fc, dtype=float))
+        return arr.shape[0] > 0 and bool(np.all(arr[:, 3] > 0))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mirror_axis(verts) -> int | None:
+    """路径关于哪条与坐标轴平行的直线镜像对称，且半宽会变化：返回对称轴所在的坐标维（0 = 关于竖线 x=c，1 = 关于横线 y=c）。
+
+    小提琴的面是 `fill_betweenx(y, c-h(y), c+h(y))`：关于竖线 x=c 镜像对称，半宽 h(y) 随密度变化。
+    置信带围着变化的均值（不关于任何常数线对称）、等宽的色带（半宽不变）都过不了这一关。
+    """
+    n = len(verts)
+    if n < 6 or n > _MAX_BODY_VERTICES or not np.all(np.isfinite(verts)):
+        return None
+    # `fill_between` 在路径首尾各多一个重复的顶点：先去重，再比镜像
+    verts = np.unique(verts, axis=0)
+    for d in (0, 1):
+        o = 1 - d
+        lo, hi = float(verts[:, d].min()), float(verts[:, d].max())
+        full = hi - lo
+        if full <= 0:
+            continue
+        c = (lo + hi) / 2
+        refl = verts.copy()
+        refl[:, d] = 2 * c - refl[:, d]
+        a = verts[np.lexsort((verts[:, d], verts[:, o]))]
+        b = refl[np.lexsort((refl[:, d], refl[:, o]))]
+        if not np.allclose(a, b, rtol=0, atol=_SYM_RTOL * full):
+            continue
+        # 每个「高度」（另一维的取值）上的半宽：小提琴随密度变化；等宽的色带只有两个高度、半宽不变
+        levels, inverse = np.unique(verts[:, o], return_inverse=True)
+        half = np.zeros(len(levels))
+        np.maximum.at(half, inverse, np.abs(verts[:, d] - c))
+        if (
+            len(levels) >= _MIN_LEVELS
+            and float(half.max()) > 0
+            and float(np.ptp(half)) >= _MIN_WIDTH_VARIATION * float(half.max())
+        ):
+            return d
+    return None
+
+
+def _line_along(ax, d: int, c: float, tol: float, skip: frozenset[int]) -> bool:
+    """有没有一条非装饰线沿着 `坐标维 d == c` 画（置信带围着的那条均值线）。"""
+    for ln in ax.lines:
+        if id(ln) in skip:
+            continue
+        try:
+            vals = np.asarray(ln.get_xdata() if d == 0 else ln.get_ydata(), dtype=float)
+        except Exception:  # noqa: BLE001
+            continue
+        if len(vals) >= 2 and np.all(np.isfinite(vals)) and np.all(np.abs(vals - c) <= tol):
+            return True
+    return False
+
+
+def _fill_body_geom(coll, ax, decor: frozenset[int]) -> tuple[int, float, float, float] | None:
+    """小提琴的面的几何 (对称轴所在维 d, 对称轴位置 c, 另一维的下沿, 上沿)；不是主体返回 None。"""
+    if not _is_unclaimed_fill(coll) or not _has_visible_face(coll):
+        return None
+    paths = coll.get_paths()
+    if len(paths) != 1:
+        return None
+    verts = np.asarray(paths[0].vertices, dtype=float)
+    d = _mirror_axis(verts)
+    if d is None:
+        return None
+    lo, hi = float(verts[:, d].min()), float(verts[:, d].max())
+    c = (lo + hi) / 2
+    if _line_along(ax, d, c, 1e-6 * (hi - lo), decor):
+        return None
+    o = 1 - d
+    return d, c, float(verts[:, o].min()), float(verts[:, o].max())
+
+
+def _patch_extent(p, ax):
+    """补丁在数据坐标里的包围盒 (x0, y0, x1, y1)；不是数据坐标的返回 None。"""
+    if not _data_transform(p, ax):
+        return None
+    verts = p.get_patch_transform().transform(p.get_path().vertices)
+    verts = np.asarray(verts, dtype=float)
+    if not len(verts) or not np.all(np.isfinite(verts)):
+        return None
+    return (
+        float(verts[:, 0].min()),
+        float(verts[:, 1].min()),
+        float(verts[:, 0].max()),
+        float(verts[:, 1].max()),
+    )
+
+
+def _median_spans(box, lines) -> bool:
+    """有一条装饰线正好跨过箱体的整个宽（竖放的箱）或高（横放的箱），且落在箱体内：箱线图的中位数线。"""
+    x0, y0, x1, y1 = box
+    wx, wy = x1 - x0, y1 - y0
+    if wx <= 0 or wy <= 0:
+        return False
+    for ln in lines:
+        try:
+            xs = np.asarray(ln.get_xdata(), dtype=float)
+            ys = np.asarray(ln.get_ydata(), dtype=float)
+        except Exception:  # noqa: BLE001
+            continue
+        if (
+            len(xs) != 2
+            or len(ys) != 2
+            or not (np.all(np.isfinite(xs)) and np.all(np.isfinite(ys)))
+        ):
+            continue
+        if abs(ys[0] - ys[1]) <= 1e-9 * wy and y0 <= ys[0] <= y1:
+            if abs(min(xs) - x0) <= 1e-6 * wx and abs(max(xs) - x1) <= 1e-6 * wx:
+                return True
+        if abs(xs[0] - xs[1]) <= 1e-9 * wx and x0 <= xs[0] <= x1:
+            if abs(min(ys) - y0) <= 1e-6 * wy and abs(max(ys) - y1) <= 1e-6 * wy:
+                return True
+    return False
+
+
+def body_ids(
+    ax, decor: frozenset[int]
+) -> tuple[frozenset[int], list[tuple[int, float, float, float]]]:
+    """这个 axes 上的主体（`id(artist)`）：小提琴的面（`fill`）与箱线的箱体（`patch`）；另给小提琴的面的几何（找它的伴随线用）。3D 轴一律没有。"""
+    if hasattr(ax, "get_zlim"):
+        return frozenset(), []
+    out: set[int] = set()
+    geoms: list[tuple[int, float, float, float]] = []
+    for coll in ax.collections:
+        if isinstance(coll, PolyCollection):
+            g = _fill_body_geom(coll, ax, decor)
+            if g is not None:
+                out.add(id(coll))
+                geoms.append(g)
+    decor_lines = [ln for ln in ax.lines if id(ln) in decor]
+    if decor_lines:
+        bar_ids = {
+            id(p)
+            for cont in getattr(ax, "containers", []) or []
+            if isinstance(cont, BarContainer)
+            for p in _flatten(tuple(cont))
+            if isinstance(p, Patch)
+        }
+        for p in ax.patches:
+            if id(p) in bar_ids or not p.get_visible() or not _has_visible_face(p):
+                continue
+            box = _patch_extent(p, ax)
+            if box is not None and _median_spans(box, decor_lines):
+                out.add(id(p))
+    return frozenset(out), geoms
+
+
+def body_part_ids(ax, geoms: list[tuple[int, float, float, float]]) -> frozenset[int]:
+    """小提琴的伴随线组（`LineCollection`）：matplotlib `violinplot` 的 cbars / cmins / cmaxes / cmeans / cmedians。
+
+    判据：无名、数据坐标，且**每一条线段**都以某个小提琴的对称轴为中心（线段中点落在那条轴上），
+    两端都在这把小提琴的范围内。围着别处画的 `hlines` / `vlines` 过不了这一关。
+    """
+    if not geoms:
+        return frozenset()
+    out: set[int] = set()
+    for coll in ax.collections:
+        if not isinstance(coll, LineCollection) or _is_named(coll) or not _data_transform(coll, ax):
+            continue
+        segs = coll.get_segments()
+        if not segs:
+            continue
+        ok = True
+        for seg in segs:
+            seg = np.asarray(seg, dtype=float)
+            if seg.shape != (2, 2) or not np.all(np.isfinite(seg)):
+                ok = False
+                break
+            ok = any(
+                abs(float(seg[:, d].mean()) - c) <= 1e-6 * max(1.0, abs(c))
+                and float(seg[:, 1 - d].min()) >= lo - 1e-6 * max(1.0, hi - lo)
+                and float(seg[:, 1 - d].max()) <= hi + 1e-6 * max(1.0, hi - lo)
+                for d, c, lo, hi in geoms
+            )
+            if not ok:
+                break
+        if ok:
+            out.add(id(coll))
+    return frozenset(out)
+
+
+#: 一个 axes 的事实：(装饰线 id, 主体 id, 主体的伴随线组 id)
+AxesFacts = tuple[frozenset[int], frozenset[int], frozenset[int]]
+
+
+def _facts(ax, cache: dict[int, AxesFacts]) -> AxesFacts:
+    facts = cache.get(id(ax))
+    if facts is None:
+        try:
+            decor = decorative_line_ids(ax)
+            bodies, geoms = body_ids(ax, decor)
+            facts = (decor, bodies, body_part_ids(ax, geoms))
+        except Exception:  # noqa: BLE001 — 事实只是提示：判不了就当系列、没有主体，绝不拖垮 manifest
+            facts = (frozenset(), frozenset(), frozenset())
+        cache[id(ax)] = facts
+    return facts
+
+
+def palette_series(artist, cache: dict[int, AxesFacts]) -> bool:
     """这个元素是不是配色该管的数据系列。只有 `Line2D` 会被判成装饰线；`cache` 按 axes 缓存，一次 manifest 里每个 axes 只算一遍。"""
     if not isinstance(artist, Line2D):
         return True
     ax = artist.axes
     if ax is None:
         return True
-    decor = cache.get(id(ax))
-    if decor is None:
-        try:
-            decor = decorative_line_ids(ax)
-        except Exception:  # noqa: BLE001 — 事实只是提示：判不了就当系列，绝不拖垮 manifest
-            decor = frozenset()
-        cache[id(ax)] = decor
-    return id(artist) not in decor
+    return id(artist) not in _facts(ax, cache)[0]
+
+
+def palette_body_part(artist, cache: dict[int, AxesFacts]) -> bool:
+    """这条线组是不是小提琴的伴随线（须 / 帽 / 均值 / 中位数）：配色让它跟着主体一起改（原色与主体相同时）。"""
+    ax = getattr(artist, "axes", None)
+    if ax is None:
+        return False
+    return id(artist) in _facts(ax, cache)[2]
+
+
+def palette_body(artist, cache: dict[int, AxesFacts]) -> bool:
+    """这个 `fill` / `patch` 是不是小提琴 / 箱线的主体（配色按原色分类上色）。"""
+    ax = getattr(artist, "axes", None)
+    if ax is None:
+        return False
+    return id(artist) in _facts(ax, cache)[1]
 
 
 def _is_unclaimed_fill(artist) -> bool:
@@ -174,9 +416,10 @@ def _is_unclaimed_fill(artist) -> bool:
         return False
 
 
-def unclaimed_count(artists) -> int:
-    """给定的 `fill` 元素里，有几个是数据型的面（小提琴主体、`fill_between` 的带）。"""
-    return sum(1 for a in artists if _is_unclaimed_fill(a))
+def unclaimed_count(artists, cache: dict[int, AxesFacts] | None = None) -> int:
+    """给定的 `fill` 元素里，有几个是数据型、又不是主体的面（小提琴的半边、面积图、`fill_between` 的带）。"""
+    cache = {} if cache is None else cache
+    return sum(1 for a in artists if _is_unclaimed_fill(a) and not palette_body(a, cache))
 
 
 def bar_color_groups(colors) -> list[int] | None:
