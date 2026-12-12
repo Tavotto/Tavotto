@@ -20,6 +20,7 @@ import { literal } from '@/i18n'
 import type { Manifest, ManifestElement } from '@/lib/api'
 import { MENU_ACTIONS, type MenuAction } from '@/lib/desktop'
 import { useArrangeStore } from '@/store/arrangeStore'
+import { useContactStore } from '@/store/contactStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -371,5 +372,23 @@ describe('不带加速键的几条', () => {
     const left = useUiStore.getState().leftOpen
     act(() => runMenuAction('menu-toggle-left'))
     expect(useUiStore.getState().leftOpen).toBe(!left)
+  })
+
+  it('帮助 →「报告问题…」开应用内「联系作者」（有未读先看来信）；联系作者关着时退到设置页「诊断」', () => {
+    useUiStore.setState({ settingsOpen: false })
+    const setOpen = vi.fn()
+    useContactStore.setState({ capability: { enabled: true, unread: 0 } as never, unread: 0, setOpen })
+    act(() => runMenuAction('menu-contact-author'))
+    expect(setOpen).toHaveBeenLastCalledWith(true, 'write')
+    useContactStore.setState({ unread: 2 })
+    act(() => runMenuAction('menu-contact-author'))
+    expect(setOpen).toHaveBeenLastCalledWith(true, 'letters')
+    expect(useUiStore.getState().settingsOpen).toBe(false)
+
+    useContactStore.setState({ capability: null, unread: 0 })
+    act(() => runMenuAction('menu-contact-author'))
+    expect(setOpen).toHaveBeenCalledTimes(2)
+    expect(useUiStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().settingsSection).toBe('diagnostics')
   })
 })

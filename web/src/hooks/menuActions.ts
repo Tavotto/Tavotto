@@ -7,6 +7,7 @@ import { alignSelectedPanelElements, type AlignBlocked } from '@/store/alignActi
 import { groupBlockedMessage, type GroupBlockReason } from '@/lib/elementGeom'
 import { alignRefFor } from '@/store/arrangeStore'
 import { finishFocusedRichText, runDiscreteAction, type DiscreteScope } from '@/store/gestureCoordinator'
+import { useContactStore } from '@/store/contactStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -71,6 +72,7 @@ const MENU_SCOPE: Record<MenuAction, DiscreteScope> = {
   'menu-toggle-right': 'app',
   'menu-shortcut-help': 'app',
   'menu-diagnostics': 'app',
+  'menu-contact-author': 'app',
 }
 
 /** Project Picker 上也认的几条（那里的输入框也要能 ⌘Z） */
@@ -158,6 +160,14 @@ function performMenuAction(action: MenuAction) {
     case 'menu-diagnostics':
       ui.setSettingsOpen(true, 'diagnostics')
       break
+    case 'menu-contact-author': {
+      // 帮助 →「报告问题…」（1.0 清单 S14）：开应用内「联系作者」，与顶栏那颗胶囊同一个入口——有未读回信先看来信。
+      // 引擎关了联系作者（`TAVOTTO_NO_CONTACT=1`）时退到设置页「诊断」，那里有「发送问题反馈」
+      const contact = useContactStore.getState()
+      if (contact.capability !== null) contact.setOpen(true, contact.unread > 0 ? 'letters' : 'write')
+      else ui.setSettingsOpen(true, 'diagnostics')
+      break
+    }
     case 'menu-save':
       void runManualSave()
       break
