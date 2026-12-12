@@ -12,7 +12,7 @@ const loadCaps = vi.hoisted(() => vi.fn())
 vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => ({ loadCaps }) } }))
 
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { useLicenseStore } from '@/store/licenseStore'
+import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { ProLinkRow } from '../settings/ProLinkRow'
 import { ProDialog } from './ProDialog'
@@ -183,7 +183,8 @@ describe('Pro 页', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0))
     })
-    expect(useLicenseStore.getState().status?.state).toBe('active')
+    const st = useLicenseStore.getState().status
+    expect(licenseVisible(st) && st.state).toBe('active')
     expect(loadCaps).toHaveBeenCalledWith(true)
   })
 
