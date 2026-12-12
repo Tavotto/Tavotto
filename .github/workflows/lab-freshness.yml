@@ -1,0 +1,44 @@
+name: Lab freshness
+
+# `lab/main` 有没有**成结论**（issue #287）。和 lab-ci.yml 问的不是同一件事：
+# 那边只负责把 main 档派发到 ci-infra（派发成功就绿），这边验「main 上 72 小时内
+# 到底有没有一次 lab/main 成功」。派发之后公开仓库里没有东西再看 lab 的结论——
+# 2026-12-02 至 12-11 的 200 个 main 提交里 lab/main 198 个被更新的派发挤掉、0 个成功，
+# 全程没有红灯。判据脚本：scripts/check_lab_freshness.py。
+#
+# 与 metrics-freshness.yml 同一套形状：**这道门禁自己也是 cron，所以不能只靠 cron**，
+# 同时挂 push: main——事件触发不会被 schedule 的 best-effort 丢弃。
+# 红了的处置：到 Tavotto/ci-infra 的 Actions 看 lab-qualification 的 main 档。
+
+on:
+  schedule:
+    # 每 6 小时一次，与 lab-ci.yml 的 main 档（02:41 / 08:41 / 14:41 / 20:41）错开约 3 小时，
+    # 让上一轮派发有时间落下结论。
+    - cron: "17 5,11,17,23 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 只读。读 commit statuses 要 `statuses: read`；不写仓库、不上报、不碰任何密钥。
+permissions:
+  contents: read
+  statuses: read
+
+concurrency:
+  # **刻意不叫 lab-qualification。** 观测者与被观测者绝不能共享命运（同 metrics-freshness）。
+  group: lab-freshness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freshness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - name: lab/main 是否还在给出结论
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/check_lab_freshness.py

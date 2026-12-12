@@ -1082,6 +1082,27 @@ class TestGates:
             "判据了（issue #282）"
         )
 
+    def test_desktop_shell_compiles_the_windows_cfg(self):
+        """Windows 分支必须有 clippy / test 的执行位置（1.0 清单 S9，2026-12-12）。
+
+        `elevated_copy.rs` / `msix_breakaway.rs` / `native_drop_win.rs` 的 `cfg(windows)` 分支
+        在 ubuntu / macos 腿上不参与编译，`desktop-tauri.yml` 的 cargo test 又只在 macOS arm64
+        跑——它们从没在 Windows 上被编译、被测过。这条腿是 `desktop-shell` 矩阵的一员，
+        所以自动在 `CI fast gate` 的必需闭集里（job id 不变，ruleset 不用重登记）；
+        同时 cache-seed 要有同键的 Windows 种子腿，否则这条腿永远冷编。
+        """
+        block = _code(_job(CI, "desktop-shell"))
+        m = re.search(r"(?m)^        os: \[([^\]]+)\]$", block)
+        assert m and "windows-latest" in [o.strip() for o in m.group(1).split(",")], (
+            "desktop-shell 的 matrix 里没有 windows-latest——`cfg(windows)` 又没有执行位置了"
+        )
+        mk = re.search(r"(?ms)- name: 摆一个空的 sidecar 产物目录\n(.*?)(?=^      - )", block)
+        assert mk and "shell: bash" in mk.group(1), "Windows 腿默认 pwsh，mkdir -p 必须钉 bash"
+        seed = _code(_job(CI, "cache-seed"))
+        assert re.search(
+            r"os: windows-latest,\s+rust: desktop-shell,\s+workspace: src-tauri", seed
+        ), "cache-seed 缺 Windows 的 desktop-shell 种子腿"
+
     def test_the_rust_gates_run_on_every_desktop_shell_leg(self):
         """三条 cargo 命令不许被 `if:` 收窄到某一条腿上。
 
