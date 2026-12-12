@@ -47,7 +47,8 @@ import { QuickLayoutGutters } from './QuickLayoutGutters'
 import { FigureEdgeHandles, LayoutFramePreview, PageEdgeHandles } from './PageEdgeResize'
 import { Rulers, RULER_SIZE } from './Rulers'
 import { CanvasContextMenu } from './CanvasContextMenu'
-import { placePanelInPage } from '@/lib/panelPlacement'
+import { planFigureAdd } from '@/lib/figureAutoFit'
+import { runScriptOrAdd } from '@/lib/runScriptEntry'
 import { startDraw, startMarquee, startPan } from './interactions'
 import { penHover, penPointerDown } from './penController'
 import { pencilPointerDown } from './pencilController'
@@ -335,11 +336,13 @@ export function CanvasStage() {
           // 文件卡与已运行的由脚本生成卡同一条路（`addFigureToCanvasAt`）。
           // 单图编辑里拖进来的是第二张图：落点是按这一屏（只画那一张）换算的，页面还没画出来，换成页面坐标没有意义——
           // 不带点，按常规规则摆放；放下去就切到多图排版（`startWorkspaceModeSync`）
+          // 没运行过的由脚本生成卡：运行它，出图后放进这张画布（与拖 .py 进来同一条路）
           if (fastEdit) {
-            addFigureToCanvasAt(pid)
+            runScriptOrAdd(pid, undefined, () => addFigureToCanvasAt(pid))
             return
           }
-          addFigureToCanvasAt(pid, clientToMm(e.clientX, e.clientY))
+          const at = clientToMm(e.clientX, e.clientY)
+          runScriptOrAdd(pid, at, () => addFigureToCanvasAt(pid, at))
         }}
       >
         {/* 唯一的世界变换。`data-world-transform` 是稳定选择器：e2e 靠它量
@@ -467,7 +470,9 @@ function useDropGhost(fastEdit: boolean) {
       const size = dropSizeOf(draggedAssetId)
       if (!size) return
       const at = clientToMm(clientX, clientY)
-      const next = placePanelInPage(size.w, size.h, useDocumentStore.getState().doc.page, at)
+      // 与松手后同一个计算（`planFigureAdd`）：落点压住别的图时预览框也是缩小后的那一个
+      const { doc } = useDocumentStore.getState()
+      const next = planFigureAdd({ nativeW: size.w, nativeH: size.h, page: doc.page, objects: doc.objects, at }).box
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next))
     },
     clear: () => setBox(null),

@@ -40,6 +40,7 @@ import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
+import { autoFitAnnounced } from '@/lib/figureAutoFit'
 import { copyFigureToActiveCanvas } from '@/lib/pasteMaterialize'
 import { addPanel, addRuntimePanel, enterElementEdit, type AddPanelOpts } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
@@ -343,8 +344,9 @@ function panelOnActiveCanvas(figureId: string): PanelObject | null {
 function placeCarriedPanel(
   src: { panel: PanelObject; canvasId: string },
   at?: { x: number; y: number },
+  opts?: { allowRetile?: boolean },
 ): PanelObject | null {
-  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at)
+  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at, opts)
   if (!added) return null
   if (added.fileKind !== 'runtime') useAssetStore.getState().markUsed(added.fileId)
   frameAddedPanel(added, at != null)
@@ -379,8 +381,8 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   let panel = here
   if (!panel) {
     const src = carry ? null : figureSource(figureId)
-    // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放
-    panel = carry ? placeCarriedPanel(carry) : src ? createPanel(src, 'toCanvas', batch) : null
+    // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放（但不重排：别打乱本批的格子）
+    panel = carry ? placeCarriedPanel(carry, undefined, batch ? { allowRetile: false } : undefined) : src ? createPanel(src, 'toCanvas', batch) : null
   }
   if (!panel) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
   const created = !here
@@ -391,13 +393,16 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   const name = panel.name ?? panel.fileId
   // 这一下把单图编辑切成了多图排版：说话的是「已进入多图排版」那条通知，不用「已加入」把它盖掉（单槽位 toast）
   const switched = modeBefore === 'fast_edit' && useWorkspaceStore.getState().mode === 'layout'
-  if (!switched)
+  if (!switched && !(created && autoFitAnnounced(panel.id)))
     useUiStore
       .getState()
       .setStatus(msg(created ? 'fastEdit.added' : 'fastEdit.alreadyOnCanvas', { name }, 'workspace'), created ? 'done' : 'info')
   emitActivity({ kind: 'figure.added_to_layout', outcome: created ? 'added' : 'focused' })
   return created ? 'added' : 'focused'
 }
+
+/** 还没运行过、也没有上次尺寸的脚本卡：拖动预览框用的默认尺寸（mm，3:2）；真实尺寸出图后才知道 */
+export const UNRUN_DROP_PREVIEW_MM: readonly [number, number] = [90, 60]
 
 /**
  * 这张素材现在拖进来会以多大落下（mm，放置前的尺寸；`CanvasStage` 的落点预览用）。与 `addFigureToCanvasAt` 认同一个
@@ -407,7 +412,13 @@ export function dropSizeOf(figureId: string): { w: number; h: number } | null {
   const carry = panelOnActiveCanvas(figureId) ? null : carrySourceFor(figureId)
   if (carry) return { w: carry.panel.w, h: carry.panel.h }
   const src = figureSource(figureId)
-  if (!src) return null
+  if (!src) {
+    // 还没运行过的脚本卡：落下后才运行出图，尺寸要出图才知道——预览按清单里记的上次尺寸画，没有就按默认比例画（落点一致）
+    const unrun = (useRuntimeAssetStore.getState().assets ?? []).find((a) => a.id === figureId && !a.descriptor)
+    if (!unrun) return null
+    const [w, h] = unrun.size_mm ?? UNRUN_DROP_PREVIEW_MM
+    return { w, h }
+  }
   const [w, h] = src.kind === 'file' ? [src.info.native_w_mm, src.info.native_h_mm] : src.desc.size_mm
   return { w, h }
 }

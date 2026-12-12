@@ -8,16 +8,18 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CanvasStage } from '@/canvas/CanvasStage'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { PanelInfo } from '@/lib/api'
 import { placePanelInPage } from '@/lib/panelPlacement'
+import { planFigureAdd } from '@/lib/figureAutoFit'
 import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
+import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, UNRUN_DROP_PREVIEW_MM, useWorkspaceStore } from '@/store/workspace'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyProject } from '@/types/document'
 import { literal } from '@/i18n'
@@ -242,6 +244,92 @@ describe('素材落点预览', () => {
       document.dispatchEvent(new Event('dragend'))
     })
     expect(document.querySelector('[data-drop-ghost]')).toBeNull()
+    card.remove()
+  })
+
+  it('拖着没运行过的脚本卡经过画布：也有落点虚框（默认 3:2 尺寸；有上次尺寸就按上次），松手后落点相同', async () => {
+    useRuntimeAssetStore.setState({ assets: [{ id: 'runtime:s.py#f', script: 's.py', stem: 'f', descriptor: null, size_mm: null }] } as never)
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'runtime:s.py#f' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    const fire = async (type: string) =>
+      act(async () => {
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+        Object.defineProperty(ev, 'dataTransfer', { value: dt })
+        Object.defineProperty(ev, 'clientX', { value: mmToWorld(60) })
+        Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+        ;(type === 'dragstart' ? card : stage()).dispatchEvent(ev)
+      })
+    await fire('dragstart')
+    await fire('dragover')
+    const ghost = document.querySelector<HTMLElement>('[data-drop-ghost]')
+    expect(ghost).not.toBeNull()
+    const page = useDocumentStore.getState().doc.page
+    const want = planFigureAdd({ nativeW: UNRUN_DROP_PREVIEW_MM[0], nativeH: UNRUN_DROP_PREVIEW_MM[1], page, objects: [], at: { x: 60, y: 50 } }).box
+    expect(parseFloat(ghost!.style.width)).toBeCloseTo(mmToWorld(want.w), 1)
+    expect(parseFloat(ghost!.style.left)).toBeCloseTo(mmToWorld(want.x), 1)
+    card.remove()
+  })
+
+  it('拖进一张没运行过的脚本卡：运行它，出图后放进这张画布的落点（不是静默什么都不做）', async () => {
+    const open = vi.fn().mockResolvedValue(undefined)
+    useProjectPreparationStore.setState({ open } as never)
+    useRuntimeAssetStore.setState({ assets: [{ id: 'runtime:s.py#f', script: 's.py', stem: 'f', descriptor: null }] } as never)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'runtime:s.py#f' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    await act(async () => {
+      const ev = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
+      Object.defineProperty(ev, 'dataTransfer', { value: dt })
+      Object.defineProperty(ev, 'clientX', { value: mmToWorld(60) })
+      Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+      stage().dispatchEvent(ev)
+    })
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ script: 's.py' }),
+      expect.objectContaining({ run: true, placeIn: expect.objectContaining({ canvasId: useDocumentStore.getState().activeCanvasId, at: expect.any(Object) }) }),
+    )
+    expect(useUiStore.getState().status).toMatchObject({ key: 'canvasDrop.running' })
+  })
+
+  it('落点压住已有的图：预览框是缩小后的那个，与松手后落下的完全一致', async () => {
+    // 画布上两张图 = 多图排版（单图编辑里拖入不画预览）：fig2 80 × 60，再放一张 10 × 10 的小图
+    const tiny: PanelInfo = { ...asset, id: 'tiny', name: 'tiny', native_w_mm: 10, native_h_mm: 10 }
+    useAssetStore.setState({ byId: { fig1: asset, fig2: asset2, tiny }, panels: [asset, asset2, tiny], loaded: true } as never)
+    await act(async () => void addFigureToLayout('fig2'))
+    await act(async () => void addFigureToLayout('tiny'))
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const dt = {
+      types: ['application/x-panel-id'],
+      getData: (k: string) => (k === 'application/x-panel-id' ? 'fig1' : ''),
+      setData: () => {},
+      dropEffect: 'none',
+    }
+    const fire = async (type: string, target: Element) =>
+      act(async () => {
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+        Object.defineProperty(ev, 'dataTransfer', { value: dt })
+        Object.defineProperty(ev, 'clientX', { value: mmToWorld(130) })
+        Object.defineProperty(ev, 'clientY', { value: mmToWorld(50) })
+        target.dispatchEvent(ev)
+      })
+    await fire('dragstart', card)
+    await fire('dragover', stage())
+    const ghost = parseFloat(document.querySelector<HTMLElement>('[data-drop-ghost]')!.style.width)
+    expect(ghost).toBeLessThan(mmToWorld(80) - 1) // 80 mm 的原尺寸会压住 fig2，所以缩了
+    await fire('drop', stage())
+    const dropped = useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel' && o.fileId === 'fig1')
+    expect(dropped).toHaveLength(1)
+    expect(mmToWorld(dropped[0].w)).toBeCloseTo(ghost, 1)
     card.remove()
   })
 })

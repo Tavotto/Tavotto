@@ -204,6 +204,7 @@
     "layoutResetCrop": "Reset crop",
     "layoutResetCropTip": "Restore the full figure frame and remove the crop",
     "layoutScale": "Scale {{from}}% → {{to}}%",
+    "layoutAutoFitRearranged": "Not enough room on the canvas, so the figures were resized and rearranged.",
     "layoutScalePtFull": "Scale {{from}}% → {{to}}% · Smallest text in figure {{ptFrom}} → {{ptTo}} pt",
     "layoutSideB": "bottom",
     "layoutSideL": "left",
