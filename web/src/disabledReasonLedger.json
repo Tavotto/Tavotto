@@ -777,14 +777,14 @@
     },
     {
       "file": "components/left/AssetBrowser.tsx",
-      "key": "AssetBrowser :: <Button disabled={zoomed?.kind === 'runtime' && !zoomed.asset.descriptor}>",
+      "key": "AssetBrowser :: <IconButton disabled={!activeActionable && !(activeId && unrunScriptOf(activeId))}>",
       "count": 1,
-      "reason": "TODO(silent): 置灰条件 `zoomed?.kind === 'runtime' && !zoomed.asset.descriptor` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+      "reason": "TODO(silent): 置灰条件 `!activeActionable && !(activeId && unrunScriptOf(activeId))` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/left/AssetBrowser.tsx",
       "key": "AssetBrowser :: <IconButton disabled={!activeActionable}>",
-      "count": 2,
+      "count": 1,
       "reason": "TODO(silent): 置灰条件 `!activeActionable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {

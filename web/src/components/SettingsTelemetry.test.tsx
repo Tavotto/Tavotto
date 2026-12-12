@@ -22,7 +22,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { fetchTelemetrySettings, patchTelemetryConsent } from '@/lib/api'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { t } from '@/i18n'
+import { currentLocale, t } from '@/i18n'
+import { privacyDocUrl } from '@/lib/brand'
 import { setTelemetryEnabled } from '@/lib/telemetry'
 import { TELEMETRY_DISCLOSED_EVENTS } from '@/lib/telemetryDisclosure'
 import { useTelemetryStore } from '@/store/telemetryStore'
@@ -122,7 +123,8 @@ describe('隐私承诺常驻', () => {
     const link = [...document.querySelectorAll('a')].find(
       (a) => a.textContent?.trim() === st('about.telemetry.policy'),
     )
-    expect(link?.getAttribute('href')).toContain('privacy.md')
+    // 按界面语言打开对应版本（`privacyDocUrl`）
+    expect(link?.getAttribute('href')).toBe(privacyDocUrl(currentLocale()))
   })
 })
 

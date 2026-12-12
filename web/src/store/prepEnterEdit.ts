@@ -16,7 +16,9 @@ import type { EditRender, PlaceIn } from '@/store/projectPreparationStore'
 import { renderKeyOf } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useUiStore } from '@/store/uiStore'
-import { addRuntimePanelToCanvas, openFastEdit } from '@/store/workspace'
+import { addRuntimePanelToCanvas, focusLayoutPanel, openFastEdit } from '@/store/workspace'
+import { autoFitAnnounced } from '@/lib/figureAutoFit'
+import { msg } from '@/i18n'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import type { PanelObject } from '@/types/document'
 
@@ -103,6 +105,22 @@ export async function enterEdit(host: EnterEditHost, d: CapturedFigureDescriptor
   // 拖到画布上的脚本：先切回那张画布（AI 修复期间用户可能切走了），这张图不在它上面就放上去（落点 = 放下的位置）；
   // 之后 `openFastEdit` 先找激活画布，找到的就是刚放的这一块——不会去别的画布上的旧实例，也不新建画布
   const into = host.placeIn && useDocumentStore.getState().canvases.some((c) => c.id === host.placeIn!.canvasId) ? host.placeIn : null
+  // 素材卡「添加到画布」入口（`placeIn.stay`）：只放进画布，留在画布上——选中新图并取景，不进图内编辑、左栏不变；
+  // 结尾复用「已加入画布」（做了缩小就由自动缩放那条说缩放比例）
+  if (into && host.placeIn?.stay && !host.beside) {
+    activateCanvas(into.canvasId)
+    const on = useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === d.asset_id)
+    const panel = on ?? addRuntimePanelToCanvas(d, into.at?.x, into.at?.y, host.stillWanted ? { guard: host.stillWanted } : undefined)
+    if (!panel) return 'deferred' // 上次的排版还在恢复：入口已排队，落地后才加
+    if (on) focusLayoutPanel(on.id, { reveal: true })
+    if (!(!on && autoFitAnnounced(panel.id)))
+      useUiStore
+        .getState()
+        .setStatus(msg(on ? 'fastEdit.alreadyOnCanvas' : 'fastEdit.added', { name: panel.name ?? panel.fileId }, 'workspace'), on ? 'info' : 'done')
+    noteAddedPanelFor(host, d.asset_id, panel)
+    useUiStore.getState().setGuideCard('closed')
+    return 'entered'
+  }
   let placed = false
   if (into && !host.beside) {
     activateCanvas(into.canvasId)
