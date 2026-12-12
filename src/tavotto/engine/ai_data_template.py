@@ -3369,6 +3369,11 @@ def _tail(stem: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------- composition
+def _composition_label(parts, summary) -> str:
+    """构成图的纵轴标题：几列共同的量名 / 单位（同 `_shared_label`）；没有、而每个部分的列名都写着 % → `(%)`；都没有 = 空。"""
+    return _shared_label(parts, summary) or ("(%)" if all("%" in p for p in parts) else "")
+
+
 def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     """构成图：横轴每个类别一根柱，各部分按列的顺序叠起来（`stacked_bar`）或并排（`bar`）；图例按部分上色。"""
     is_xlsx = _is_xlsx(entry)
@@ -3381,7 +3386,7 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"PARTS = {list(recipe.y)!r}",
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
-        f"YLABEL = {_shared_label(recipe.y, entry.summary)!r}",
+        f"YLABEL = {_composition_label(recipe.y, entry.summary)!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
     L += ["", "", "def main():"]
