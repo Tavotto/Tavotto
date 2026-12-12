@@ -2165,7 +2165,7 @@ class TestPackageSmokeIsolation:
             .replace("${{ matrix.python }}", e["python"])
             for e in entries
         }
-        assert len(expanded) == len(entries) == 4, expanded
+        assert len(expanded) == len(entries) == 5, expanded
 
     def test_isolation_dirs_are_owned_by_the_script_not_by_the_yml(self):
         """yml 不再另设 TAVOTTO_DATA_DIR / TAVOTTO_CONFIG_DIR（脚本会覆盖，留着是假隔离）；
@@ -2197,6 +2197,8 @@ class TestPackageSmokeIsolation:
             ("ubuntu-24.04", "3.13"),
             ("ubuntu-24.04", "3.14"),
             ("macos-latest", "3.13"),
+            # Intel Mac 的 wheel 安装腿（1.0 清单 S8 / #2740）：不装 qpdf 的干净环境里 pikepdf 要有现成 wheel
+            ("macos-26-intel", "3.13"),
             ("windows-latest", "3.13"),
         }, legs
         gate = _job(CI, "ci-integration-gate")
@@ -3928,9 +3930,15 @@ class TestApprovedFontArchiveCaches:
 
     def test_font_seed_runs_once_per_consumer_os_after_python_setup(self):
         legs = [leg for leg in TestCacheSeed._legs() if leg["fonts"] == "true"]
-        consumers = set().union(
-            *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
-        )
+        # 字体归档缓存的 key 按 `runner.os` 分（归档本身与架构无关）：Intel Mac 那条 package 腿
+        # （macos-26-intel，#2740）与 macos-latest 同为 macOS，读的是同一个 key，种子不必再加一条。
+        same_key = {"macos-26-intel": "macos-latest"}
+        consumers = {
+            same_key.get(os, os)
+            for os in set().union(
+                *(_job_oses(job) for job in TestBuildReuseAndCaches.FONT_JOBS - {"cache-seed"})
+            )
+        }
         assert len(legs) == len(consumers) == 3
         assert {leg["os"] for leg in legs} == consumers == set(_RUNNER_OS_LABEL.values())
         steps = _steps(_job(CI, "cache-seed"))

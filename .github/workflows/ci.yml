@@ -2034,6 +2034,10 @@ jobs:
           - { os: ubuntu-24.04,  python: "3.13" }
           - { os: ubuntu-24.04,  python: "3.14" }
           - { os: macos-latest,   python: "3.13" }
+          # Intel Mac（1.0 清单 S8 / issue #2740）：pikepdf 10.14 起没有 macOS x86_64 wheel，pip 会现场编译、
+          # 没有 qpdf 就失败。这一档在原生 Intel runner、**不装 qpdf** 的干净环境里把 wheel 装一遍并起服务，
+          # 看护 pyproject 里给 Intel Mac 单设的 pikepdf 上限一直有效。
+          - { os: macos-26-intel, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
     timeout-minutes: 60  # 与 windows-exe-smoke / macos-app-smoke 同档；没有上限的 job 会堵死合并队列
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。

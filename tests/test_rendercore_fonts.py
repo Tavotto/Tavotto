@@ -137,6 +137,9 @@ def test_requirements_txt_mirrors_the_runtime_dependencies_and_is_pinned():
     同名同序、后者钉死版本。两边各改一处会让「装 -e . 的人」与「装 requirements 的人」拿到不同闭包。"""
     cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     deps = _dep_names(cfg["project"]["dependencies"])
+    # 同一个包按平台分几条写（环境标记互斥，例如 pikepdf 在 Intel Mac 单设上限，#2740）：并成一个名字，
+    # requirements.txt 仍只钉一行——那一行的版本必须同时满足每条区间（下面核）。
+    deps = [n for i, n in enumerate(deps) if i == 0 or deps[i - 1] != n]
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     pins = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
     names = [ln.split("==")[0].lower() for ln in pins]
@@ -145,6 +148,46 @@ def test_requirements_txt_mirrors_the_runtime_dependencies_and_is_pinned():
         assert "==" in ln, f"requirements.txt 必须钉死版本: {ln}"
     for name in RENDERCORE_PACKAGES:
         assert name in deps, f"{name} 应当是运行时依赖（切默认后不再是 extra）"
+
+
+@needs_tomllib
+def test_a_package_split_by_platform_markers_resolves_to_exactly_one_range_everywhere():
+    """一个包分几条写时（pikepdf：Intel Mac 单设 <10.14，issue #2740），每个平台必须恰好命中一条，且
+    requirements.txt 钉的版本落在每一条里——否则某个平台装出两个互相冲突的区间、或一个都没有。"""
+    from packaging.requirements import Requirement
+
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    reqs = [Requirement(d) for d in cfg["project"]["dependencies"]]
+    pins = dict(
+        ln.split("==", 1)
+        for ln in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if ln and not ln.startswith("#")
+    )
+    envs = [
+        {"sys_platform": "darwin", "platform_machine": "x86_64"},
+        {"sys_platform": "darwin", "platform_machine": "arm64"},
+        {"sys_platform": "linux", "platform_machine": "x86_64"},
+        {"sys_platform": "linux", "platform_machine": "aarch64"},
+        {"sys_platform": "win32", "platform_machine": "AMD64"},
+    ]
+    split = {
+        r.name.lower() for r in reqs if r.marker is not None and "platform_machine" in str(r.marker)
+    }
+    assert "pikepdf" in split, "Intel Mac 的 pikepdf 上限（#2740）不见了"
+    for name in split:
+        same = [r for r in reqs if r.name.lower() == name]
+        for env in envs:
+            hit = [r for r in same if r.marker is None or r.marker.evaluate(env)]
+            assert len(hit) == 1, (name, env, [str(r) for r in hit])
+            assert hit[0].specifier.contains(pins[name], prereleases=True), (name, env, pins[name])
+    intel = [
+        r
+        for r in reqs
+        if r.name.lower() == "pikepdf"
+        and r.marker is not None
+        and r.marker.evaluate({"sys_platform": "darwin", "platform_machine": "x86_64"})
+    ]
+    assert not intel[0].specifier.contains("10.14.0"), "pikepdf 10.14 起没有 macOS x86_64 wheel"
 
 
 def test_every_source_setup_path_fetches_the_approved_fonts():
