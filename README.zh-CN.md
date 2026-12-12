@@ -137,7 +137,7 @@ Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并
 
 **会改我的脚本吗？** 不会。改动以 override 的形式存在排版里，回放到重新跑出的图上。「写回原文件」是一个明确的操作，还可以按项目锁死。可选的 AI 助手是另一个会改脚本的入口，且只在你主动发起时才改。
 
-**数据会上传吗？** 不会。渲染、排版和导出都在你的电脑上完成。除非您使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传您的图、脚本、项目或数据。你连接了 AI 时，请求只发给那个 AI，经它的命令行工具或直接发到它的 API。见[隐私](#隐私)。
+**数据会上传吗？** 不会。渲染、排版和导出都在你的电脑上完成。除非你使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传你的图、脚本、项目或数据。你连接了 AI 时，请求只发给那个 AI，经它的命令行工具或直接发到它的 API。见[隐私](#隐私)。
 
 **Claude、Codex、ChatGPT 写的绘图脚本能用吗？** 能。任何 matplotlib 脚本都行，包括 seaborn、pandas 画的图。让智能体来画时，脚本和产物放在同一个文件夹、产物存成矢量 PDF；插件会教智能体这个约定。
 
@@ -224,7 +224,7 @@ python3 <插件目录>/skills/tavotto-figure/scripts/handoff.py path/to/figure.p
 
 ## 隐私
 
-渲染、排版与导出都在本机完成。除非您使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传您的图、脚本、项目或数据。
+渲染、排版与导出都在本机完成。除非你使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传你的图、脚本、项目或数据。
 
 Tavotto 会主动：
 - 在启动时检查更新，并在后台下载新版本（来自 GitHub Releases，或按时区使用 `dl.tavotto.cn`）；
@@ -233,7 +233,7 @@ Tavotto 会主动：
 - 已接入 Codex 时，更新 Codex 插件；
 - 存在审阅链接时，查询新的审阅意见。
 
-匿名用量统计在您同意之前**保持关闭**，且从不包含图、脚本、路径或文字。诊断包保存在本机，经脱敏处理，只有在您确认后才会发送。详见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
+匿名用量统计在你同意之前**保持关闭**，且从不包含图、脚本、路径或文字。诊断包保存在本机，经脱敏处理，只有在你确认后才会发送。详见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
 
 Windows 安装包启用签名后用维护者的 Certum 代码签名证书签名（每一版的发布说明会写明这一版签没签）。完整内容见[签名政策](docs/code-signing-policy.md)。安全问题请走[私密报告](https://github.com/Tavotto/Tavotto/security/advisories/new)，不要开公开 issue。
 
