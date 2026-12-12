@@ -3747,6 +3747,16 @@ export interface ManifestElement {
    */
   palette_series?: boolean
   /**
+   * `true` = 小提琴的面（`fill`）/ 箱线的箱体（`patch`）这类**主体**：配色按脚本原来的填充色分类、一类一色（ADR 0210 修订 2026-12-10）。
+   * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
+   */
+  palette_body?: boolean
+  /**
+   * `true` = 小提琴的伴随线组（matplotlib `violinplot` 的须 / 帽 / 均值 / 中位数，`linecoll`）：原色与同 axes 里某类主体相同时，
+   * 配色让它跟着那一类一起改。缺席 = 不是。产生者 `engine/seriesrole.palette_body_part`。
+   */
+  palette_body_part?: boolean
+  /**
    * 脚本给这组柱逐柱分了颜色时，每根柱（`<gid>.bar_<k>`，按 k）属于第几种颜色；`-1` = 空心柱，不上色。配色据此逐柱上色
    * （产生者 `engine/seriesrole.bar_color_groups`，ADR 0210 修订 2026-12-11）。**缺席 = 整组同色**（旧后端同义）。
    */
