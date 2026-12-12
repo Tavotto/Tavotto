@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 
 import pytest
@@ -29,6 +30,7 @@ from tests.test_error_codes import (
     ROOT,
     _declared_codes,
     _errors,
+    _source_tree,
 )
 
 SRC = ROOT / "src" / "tavotto"
@@ -196,14 +198,24 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
 }
 
 
-def _all_declared() -> dict[str, set[str]]:
-    """模块（相对 src/tavotto）→ 它里面的字面量码。"""
-    out: dict[str, set[str]] = {}
-    for path in sorted(SRC.rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        codes = _declared_codes(text)
-        if codes:
-            out[path.relative_to(SRC).as_posix()] = set(codes)
+@functools.cache
+def _all_declared() -> dict[str, frozenset[str]]:
+    """模块（相对 src/tavotto）→ 它里面的字面量码。整棵树只扫一次，结果只留码（字符串）。
+
+    **扫完清掉 `_source_tree` 的缓存**：它是 `@cache` 的，按全文缓存 AST；这里过一遍
+    src/tavotto 的全部源码，不清的话几百个文件的 AST（app.py 一份就上百万个节点）会在
+    同一个 pytest 进程里一直留着，之后每次完整 GC 都要把它们走一遍——同片后面按
+    CPU 时间计的 svgimport 预算用例因此超时（#2830 合并组两次红在 backend-fast 第 2 片）。
+    """
+    out: dict[str, frozenset[str]] = {}
+    try:
+        for path in sorted(SRC.rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            codes = _declared_codes(text)
+            if codes:
+                out[path.relative_to(SRC).as_posix()] = frozenset(codes)
+    finally:
+        _source_tree.cache_clear()
     return out
 
 
