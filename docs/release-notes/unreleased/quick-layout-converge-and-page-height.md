@@ -1,3 +1,0 @@
-## Quick Layout settles in one go and keeps pages a sensible height
-
-Running Quick Layout a second time no longer nudges your figures again: it now keeps refining until every figure's box and size stop changing, so a layout you have already arranged stays put (previously a figure could shrink by a couple of millimetres on each click and pull the ones below it upward). When several wide figures would stack into one very tall column, Quick Layout now tries one more column, as long as the arrangement still passes its checks and the page stays within a typical journal page height. If a column count you chose yourself is in use, it is left as you set it.
