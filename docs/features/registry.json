@@ -638,6 +638,25 @@
       ]
     },
     {
+      "id": "canvas.delete-recoverable",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "删除画布：删除前先把整份排版存进版本时间线，删错了能找回",
+        "en-US": "Delete a canvas: the whole layout is saved to the version timeline first, so a mistaken delete can be recovered"
+      },
+      "entry": "元素栏 → 画布行右键 / ⋯ → 删除画布…",
+      "e2e": [
+        {
+          "spec": "canvas-delete-recoverable.spec.ts",
+          "title": "删除刚建的画布：删除前存进时间线，从「删除画布前」恢复后画布和内容都回来"
+        }
+      ],
+      "desktop_manual": [
+        "新建一张画布、写一行字后立刻删除，再从时间线的「删除画布前」恢复：画布和文字都回来"
+      ]
+    },
+    {
       "id": "canvas.zoom-to-selection",
       "status": "active",
       "platform": "both",

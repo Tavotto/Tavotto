@@ -4842,6 +4842,7 @@ export default interface Resources {
       "upgrading": "正在升级…"
     },
     "versions": {
+      "beforeDeleteCanvas": "删除画布前（{{time}}）",
       "beforeRestore": "恢复前（{{time}}）",
       "budgetOver": "命名节点已占用 {{used}} MB，超过 {{limit}} MB 的上限。它们不会被自动删除，但删掉几个之前不能再命名新节点。",
       "compareLabel": "对比这一版与现在",
@@ -4891,6 +4892,7 @@ export default interface Resources {
       "loadingList": "正在读取这份排版的时间线…",
       "loadingSnapshot": "正在载入这一刻的排版…",
       "moment": {
+        "before_delete_canvas": "删除画布前",
         "before_restore": "恢复前",
         "close": "离开项目",
         "export": "导出",
@@ -8230,9 +8232,11 @@ export default interface Resources {
       "canvasName": "画布名",
       "collapseCanvas": "收起画布",
       "delete": "删除画布…",
-      "deleteBody_other": "画布上的 {{count}} 个对象也会删除，无法撤销。",
+      "deleteBody_other": "画布上的 {{count}} 个对象也会一并删除，删除前会先存入版本时间线。",
       "deleteConfirm": "删除画布",
       "deleteTitle": "删除画布「{{name}}」",
+      "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
+      "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
       "duplicate": "复制画布",
       "expandCanvas": "展开画布",

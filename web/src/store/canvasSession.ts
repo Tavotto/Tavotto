@@ -1,9 +1,16 @@
-import { useDocumentStore } from './documentStore'
+import { useDocumentStore, writesBlocked } from './documentStore'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { type FitFrame, useViewportStore } from './viewportStore'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { finishActiveGesture } from './gestureCoordinator'
+import { takeProjectCheckpoint, captureMoment } from '@/lib/timelineCheckpoint'
+import { currentTimelineCtx } from '@/lib/timelineContext'
+import { askConfirm } from './uiStore'
+import { formatTime } from '@/i18n/format'
+import { msg, t as translate } from '@/i18n'
+import { useTimelineStore } from './timelineStore'
+import { canvasToDoc } from '@/types/document'
 
 /**
  * 每画布的 UI 会话：selection / 视口 / 图内编辑上下文 / 左右栏。
@@ -111,17 +118,98 @@ export function createCanvasAndActivate(name?: string): string {
   return id
 }
 
-/** 删除画布（数据层守卫最后一张）；删的是激活画布时恢复邻居会话 */
-export function deleteCanvasWithSession(id: string): boolean {
-  finishActiveGesture()
-  const store = useDocumentStore.getState()
-  const wasActive = id === store.activeCanvasId
-  const ok = store.deleteCanvas(id)
-  if (ok) {
-    sessions.delete(id)
-    if (wasActive) restore(useDocumentStore.getState().activeCanvasId)
+/** 正在「先存节点、再删」的画布 id：等待期间同一张不许重复发起（删除按钮 / 右键菜单 / 快速连点） */
+const pendingDeletes = new Set<string>()
+
+/** 这张画布此刻的内容引用：激活画布看活文档，其余看 `canvases` 里那一条 */
+function canvasContentRef(id: string): unknown {
+  const s = useDocumentStore.getState()
+  return id === s.activeCanvasId ? s.doc : s.canvases.find((c) => c.id === id)
+}
+
+/** 先存下要删的那张画布所在的整份项目（关键时刻 `before_delete_canvas`）。真存下（含服务端判重）才算数。 */
+async function saveBeforeDelete(id: string): Promise<boolean> {
+  const ctx = currentTimelineCtx()
+  // 内容在等待期间又变了（用户在删除确认之后还在改这张画布）就重存，直到存下的就是删掉的：最多三轮
+  for (let round = 0; round < 3; round++) {
+    const ref = canvasContentRef(id)
+    const s = useDocumentStore.getState()
+    const target = s.canvases.find((c) => c.id === id)
+    if (!ref || !target) return false
+    const project = s.buildProject()
+    // 节点记**被删的那张**画布的身份：时间线按画布分组、预览也画它；正文是整份项目（含其余画布）
+    // 缩略图画的也是它：非激活画布按它自己的数据换算成文档再取图源
+    const snapshot = captureMoment(id === s.activeCanvasId ? s.doc : canvasToDoc(target))
+    snapshot.identity.canvasId = id
+    snapshot.identity.canvasName = id === s.activeCanvasId ? s.doc.name : target.name
+    try {
+      const res = await takeProjectCheckpoint(
+        {
+          auto: true,
+          moment: 'before_delete_canvas',
+          name: translate('versions.beforeDeleteCanvas', { ns: 'dialogs', time: formatTime(Date.now()) }),
+          programName: true,
+          allowEmpty: true,
+        },
+        project,
+        snapshot,
+      )
+      if (!res?.version) return false
+    } catch {
+      return false
+    }
+    if (currentTimelineCtx() !== ctx) return false // 等待期间换了项目 / 排版：那份节点说的不是现在这份
+    // 先收掉开着的连续编辑再比：画布文字正在打的字只在输入框里，不收的话看着「没变」，删之前那次收尾才写进来，节点里就没有它
+    finishActiveGesture()
+    if (canvasContentRef(id) === ref) return true
   }
-  return ok
+  return false
+}
+
+/**
+ * 删除画布（数据层守卫最后一张）；删的是激活画布时恢复邻居会话。
+ *
+ * **先存、后删**：用户确认之后、真正删之前，把含这张画布的整份项目存成一个关键时刻节点
+ * （`before_delete_canvas`），节点落定才删——新建不久的画布不必等自动节点的 15 秒停顿，
+ * 删错了也能从版本时间线找回。存不下来（磁盘满、没有可写的时间线……）时不静默删，也不让人删不掉：
+ * 再问一次「仍要删除吗」，用户明确点头才删。等待期间同一张画布不重复发起，
+ * 且按 id 删：等待时用户切了画布、换了项目，都不会删到别的。
+ */
+export async function deleteCanvasWithSession(id: string): Promise<boolean> {
+  if (pendingDeletes.has(id) || writesBlocked()) return false
+  pendingDeletes.add(id)
+  try {
+    finishActiveGesture()
+    const before = useDocumentStore.getState()
+    const target = before.canvases.find((c) => c.id === id)
+    if (!target || before.canvases.length <= 1) return false
+    const ctx = currentTimelineCtx()
+    if (!(await saveBeforeDelete(id))) {
+      // 换了项目 / 排版：这次删除属于旧的那份，不继续
+      if (currentTimelineCtx() !== ctx) return false
+      const name = id === before.activeCanvasId ? before.doc.name : target.name
+      const goOn = await askConfirm({
+        title: msg('canvasList.deleteUnsavedTitle', { name }, 'workspace'),
+        body: msg('canvasList.deleteUnsavedBody', undefined, 'workspace'),
+        confirmLabel: msg('canvasList.deleteConfirm', undefined, 'workspace'),
+        danger: true,
+      })
+      if (!goOn || currentTimelineCtx() !== ctx) return false
+    }
+    finishActiveGesture()
+    const store = useDocumentStore.getState()
+    const wasActive = id === store.activeCanvasId
+    const ok = store.deleteCanvas(id)
+    if (ok) {
+      // 「删除前」节点记的是被删的那张画布，它已不在当前画布的视图里：时间线切到「全部画布」才看得见
+      useTimelineStore.setState((st) => ({ revealAll: st.revealAll + 1 }))
+      sessions.delete(id)
+      if (wasActive) restore(useDocumentStore.getState().activeCanvasId)
+    }
+    return ok
+  } finally {
+    pendingDeletes.delete(id)
+  }
 }
 
 /** 画布被删除后丢弃它的会话 */

@@ -2533,6 +2533,7 @@
   },
   "versions": {
     "beforeRestore": "Before restore ({{time}})",
+    "beforeDeleteCanvas": "Before deleting a canvas ({{time}})",
     "delete": "Delete point",
     "deleteBody": "Deleted points can’t be recovered. Your current layout isn’t affected.",
     "deleteTitle": "Delete point “{{name}}”?",
@@ -2626,6 +2627,7 @@
       "open": "Project opened",
       "close": "Left project",
       "before_restore": "Before restore",
+      "before_delete_canvas": "Before canvas deletion",
       "save": "Save"
     },
     "more": "Point actions",

@@ -42,7 +42,7 @@ order: 200
   **两条条数上限在 `_save_versions` 里跑，每一次写入都过**——不靠调用方记得调
   `_prune_versions`：取消命名、`auto` 开关这类改类别的写入同样会让某一档越过上限（#679）；
   这次调用交回的那一条与最新一条不参与牺牲（`_sacrifice_order` 的 `keep`）。关键时刻是闭集
-  `VERSION_MOMENTS`（与前端 `LAYOUT_MOMENTS` 严格同源），**不去重**。节点缩略图存
+  `VERSION_MOMENTS`（与前端 `LAYOUT_MOMENTS` 严格同源；含 `before_delete_canvas`——删画布前存的整份项目节点），**不去重**。节点缩略图存
   `versions/thumbs/<排版 id>/<vid>.<webp|png>`，**不进时间线 JSON**（有没有 = 文件在不在；
   记进 JSON 的话每挂一张图就多一次整写），`_sweep_version_thumbs` 按目录清孤儿、只认
   `_VERSION_ID_RE` 的名字——它在时间线 JSON 提交**之后**跑，连目录都列不出来也只记日志，
