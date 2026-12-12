@@ -32,7 +32,7 @@ from tavotto.engine import (
     managedenv,
     projectenv,
 )
-from tavotto.engine.fixtools import REGISTRY, STAGE_OF_TOOL, FixContext, candidate, run_tool
+from tavotto.engine.fixtools import REGISTRY, STAGE_OF_TOOL, FixContext, candidate, run_tool, trial
 from tests.test_dependency_transaction import (
     ALPHA,
     BETA,
@@ -538,7 +538,9 @@ def test_a_script_starting_a_process_is_blocked_even_for_the_font_probe_names(
 
 
 def test_matplotlibs_own_font_probe_does_not_count_as_a_spawn(proj, tmp_path, monkeypatch):
-    # 全新的 MPLCONFIGDIR = 空字体缓存：建字体表时 matplotlib 自己会起 fc-list / system_profiler；这不该让正常脚本被判拦截
+    # 全新的 MPLCONFIGDIR = 空字体缓存：建字体表时 matplotlib 自己会起 fc-list / system_profiler；这不该让正常脚本被判拦截。
+    # 试跑平时会先复制已有字体缓存（#2815），这里不给来源，保证走的是冷建那条路
+    monkeypatch.setattr(trial, "_font_cache_sources", lambda _env: [])
     _script(proj, _DRAW)
     r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
     assert r.code == "needs_approval", r.content
