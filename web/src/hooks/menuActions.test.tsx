@@ -21,6 +21,7 @@ import type { Manifest, ManifestElement } from '@/lib/api'
 import { MENU_ACTIONS, type MenuAction } from '@/lib/desktop'
 import { useArrangeStore } from '@/store/arrangeStore'
 import { useContactStore } from '@/store/contactStore'
+import { useDiagSendStore } from '@/store/diagSendStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -348,7 +349,7 @@ describe('不带加速键的几条', () => {
   it('项目没开时只认「打开项目」与撤销/重做', () => {
     useProjectStore.setState({ phase: 'none' })
     for (const a of MENU_ACTIONS) {
-      if (a === 'menu-open-project' || a === 'menu-undo' || a === 'menu-redo') continue
+      if (a === 'menu-open-project' || a === 'menu-undo' || a === 'menu-redo' || a === 'menu-contact-author') continue
       act(() => runMenuAction(a))
     }
     expect(useUiStore.getState().settingsOpen).toBe(false)
@@ -390,5 +391,22 @@ describe('不带加速键的几条', () => {
     expect(setOpen).toHaveBeenCalledTimes(2)
     expect(useUiStore.getState().settingsOpen).toBe(true)
     expect(useUiStore.getState().settingsSection).toBe('diagnostics')
+  })
+
+  it('主页上（还没打开项目）「报告问题…」照样开联系作者；联系作者关着时开「发送问题反馈」（Codex #2822）', () => {
+    useProjectStore.setState({ phase: 'none' })
+    useUiStore.setState({ settingsOpen: false })
+    const setOpen = vi.fn()
+    useContactStore.setState({ capability: { enabled: true, unread: 0 } as never, unread: 0, setOpen })
+    act(() => runMenuAction('menu-contact-author'))
+    expect(setOpen).toHaveBeenLastCalledWith(true, 'write')
+
+    const diagOpen = vi.fn()
+    useContactStore.setState({ capability: null })
+    useDiagSendStore.setState({ capability: { enabled: true } as never, setOpen: diagOpen })
+    act(() => runMenuAction('menu-contact-author'))
+    expect(diagOpen).toHaveBeenCalledWith(true)
+    // 主页上没有设置对话框可开
+    expect(useUiStore.getState().settingsOpen).toBe(false)
   })
 })
