@@ -809,3 +809,22 @@ def test_uninstall_writes_reinstall_marker_only_when_not_updating():
     assert end_if > write
     # 写不出来不许打断卸载
     assert "Abort" not in SECTION_UNINSTALL[guard:end_if]
+
+
+def test_installer_publisher_and_copyright_name_the_product():
+    """安装包「发布者 / 版权」写产品名（S15，2026-12-12 维护者定：Copyright © 2026 Tavotto）。
+
+    发布者进 NSIS 的 `MANUFACTURER`：卸载项的「发布者」、`HKCU\\Software\\<发布者>` 状态键都用它。
+    以前未设置时取 identifier 第二段 `tavotto`；注册表键不区分大小写，改成 `Tavotto` 仍是同一把键，
+    找已有安装走的是 `UNINSTKEY`（按产品名），不受影响。"""
+    from tavotto.engine.brand import PRODUCT_NAME
+
+    bundle = CONFIG["bundle"]
+    assert CONFIG["productName"] == PRODUCT_NAME
+    assert bundle["publisher"] == PRODUCT_NAME
+    assert bundle["publisher"].lower() == CONFIG["identifier"].split(".")[1]
+    assert re.fullmatch(rf"Copyright © \d{{4}} {re.escape(PRODUCT_NAME)}", bundle["copyright"])
+    assert (
+        'UNINSTKEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${PRODUCTNAME}"'
+        in TEXT
+    )
