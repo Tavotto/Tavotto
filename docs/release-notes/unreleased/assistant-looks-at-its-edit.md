@@ -1,3 +1,0 @@
-## The built-in assistant now looks at its own edit before showing it
-
-When you ask the built-in editing assistant to change or add things on the canvas, and its first attempt adds new objects or doesn't fully pass Tavotto's checks, it now gets one chance to look at the result and correct it. It does this by sending a picture of the edited canvas to the AI you connected. If the correction is no better, you simply get the first attempt, and nothing goes wrong if your model can't read images or your connection is a Codex or Claude Code login: it checks without the picture. The picture is used for that one request only, and Tavotto doesn't save it.

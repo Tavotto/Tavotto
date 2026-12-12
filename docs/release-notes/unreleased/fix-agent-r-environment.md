@@ -1,3 +1,0 @@
-## AI repair can now look into the R setup behind Run with R
-
-When *Run with R* fails because of the R installation rather than the script (missing packages, an unusable package library, an Rscript that cannot start, or a failed package install), the session card now offers **Fix with AI**. The repair assistant checks which R and package library are in use, which required packages are missing, leftover install locks and whether R can produce PDF output, loads the packages to see R's own error, and tells you in one sentence what to do. It does not run your script, install anything or use the network in this version.

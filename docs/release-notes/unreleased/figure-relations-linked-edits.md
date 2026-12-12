@@ -1,3 +1,0 @@
-## Edits that keep related elements in step
-
-When a change plan recolours a series or changes its marker or line style, the card now lists the elements that should follow it as sub-rows under that change: a legend marker that the script styled separately, and the error bars drawn with the same `errorbar()` call. They are ticked by default and each can be unticked. A series with the same name in another panel is listed too, unticked and marked "matched by name", because the match comes from the label alone. Elements that already looked different are left alone. Applying is still one step to undo.

@@ -1,3 +1,0 @@
-## "Fix it with your AI" can set environment variables for a project's scripts
-
-When a script only fails because it expects an environment variable (a thread count, a data or licence folder, `MPLBACKEND`) or a program or DLL that is installed but not found, "Fix it with your AI" can now set it for that project instead of asking you to edit the script. It always asks first and lists every value it will set, and a note appears if it wants to change `PYTHONPATH`. The settings apply every time Tavotto runs that project's scripts, in both the safe and the native mode, and can be undone by rolling back the repair. Names that look like passwords or keys, and variables that change how Python or the system loader starts, are never accepted.

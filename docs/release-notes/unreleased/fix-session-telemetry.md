@@ -1,3 +1,0 @@
-## Anonymous statistics can include a record of each AI repair
-
-If you have turned on anonymous usage statistics, Tavotto now also sends one short record after each "Fix it with your AI" session: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps it took, and which AI provider was connected. If the problem was in a well-known public package, its name and version are included too. It never includes file names, paths, scripts, error text, or anything you or the AI wrote. Because this widens what is collected, Tavotto asks once more for your consent; your anonymous identifier stays the same, and if you previously said no you are not asked again.

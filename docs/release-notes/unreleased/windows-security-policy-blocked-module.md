@@ -1,3 +1,0 @@
-## Scripts blocked by Windows Smart App Control now say so in one sentence
-
-On Windows with Smart App Control (or another application control or Group Policy rule) turned on, a script could fail on `import pandas` with “DLL load failed while importing … An Application Control policy has blocked this file”. The failure card used to suggest connecting an AI, and the repair agent then tried other Python versions, package installs or the Visual C++ runtime, all of which fail the same way. The card now says that a Windows security policy blocked the component (naming the package when it can) and no longer offers those repairs. It never suggests turning off a security feature.

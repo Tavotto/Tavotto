@@ -1,3 +1,0 @@
-## "Fix it with your AI" can use a new environment that passed your own script
-
-Sometimes Tavotto's quick check of a freshly built Python environment fails even though your script would run fine in it. Now, when "Fix it with your AI" builds such an environment, it keeps it until the repair ends instead of throwing it away, and runs your own script in it. Only if your script draws its figure there does it ask you whether to use that environment, and nothing is switched without your yes. If you say no, or the script does not run, the environment is removed when the repair ends. Installing packages from the app itself works as before.

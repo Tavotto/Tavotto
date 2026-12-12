@@ -1,3 +1,0 @@
-## Export resolution starts from the image types you actually have
-
-When a project follows a journal that states different resolutions for line art, photographs and combination figures, the export dialog's starting resolution now follows the image types in your figure once they are settled (you set Image type on bitmaps, and script figures without image elements count as line art), instead of always starting from the journal's highest figure. Anything unsettled behaves as before, and your own default is never lowered. Journals that only state per-type figures now also give a starting resolution where they gave none before.

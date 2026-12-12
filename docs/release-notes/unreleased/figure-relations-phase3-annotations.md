@@ -1,3 +1,0 @@
-## Annotation arrows and significance markers
-
-The Issues list now flags an annotation whose arrow points outside the axis range, as a suggestion. With Matplotlib's default settings such an annotation is not drawn at all, so the text and arrow silently disappear; the issue says so and points at the subplot. The edit assistant also notices an arrow that points at empty space far from any data, and significance markers (`*`, `ns`, `p < 0.05`) that sit below their bracket or whose bracket ends miss the bars it compares. Those two are read from position, so the assistant asks before changing anything. As before, only the rendered figure is read and nothing new is sent.

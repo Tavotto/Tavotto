@@ -1,3 +1,0 @@
-## Anonymous statistics gain one data-to-figure result record; people who already agreed are asked once more
-
-If you have agreed to anonymous usage statistics, Tavotto now also sends one record when a data-to-figure attempt ends: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. It never includes file names, paths, column names, data values, or anything you or the AI wrote. Because this widens what is collected, the consent version goes up: after updating, the agreement prompt appears once more for people who had agreed, nothing is sent until they answer, and people who had declined are not asked again.
