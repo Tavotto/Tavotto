@@ -1024,18 +1024,18 @@ def connect(host: str, project_root: str | None = None) -> dict:
     if not alive["ok"]:
         return _result(host, "connect", [*steps, alive])
     # 没另指定文件夹、而这一家只是指向失效了：就地修，保留原来的授权范围（照默认重写会把它放宽）
-    steps += (
-        repair(host, launch)
-        if root is None and installed(host) and needs_repair(host)
-        else _write_host(host, launch, env)
-    )
+    repairing = root is None and installed(host) and needs_repair(host)
+    steps += repair(host, launch) if repairing else _write_host(host, launch, env)
+    if repairing and all(s["ok"] for s in steps):
+        # 就地修只动已有的那几条：编辑器新读的位置还空着的话接着补，补成了才记「补过」
+        steps += fill_new_locations(host, launch)
     mcp_ok = all(s["ok"] for s in steps)
     if mcp_ok:
         # 技能：MCP 写成了才写；技能失败不回滚 MCP，整次结果如实算失败（`mcp_connected` 说明 MCP 已经接上）
         skill = _skill_connect_step(host, steps)
         if skill:
             steps.append(skill)
-        if host in _FILE_HOSTS:
+        if host in _FILE_HOSTS and not repairing:  # 照默认全写了一遍：新旧位置都有了
             _mark_filled(host)
     changed = any(s["ok"] and not s["skipped"] for s in steps)
     steps.append(alive)

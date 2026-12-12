@@ -55,7 +55,7 @@ macOS 没有卸载器，拖进废纸篓之后条目仍在，所以设置页有�
 | 13 | Claude 桌面端 Windows 商店版 | 数据目录先在 `%LOCALAPPDATA%\Packages\<包名>\LocalCache\Roaming\Claude`，新版搬到 `%LOCALAPPDATA%\Claude-Data\<包名>`；包名有 `Claude_*` 与 `AnthropicPBC.Claude_*` 两种。**只写真有资料的目录**（有 `ant-did`），有搬出来的就不碰包里那份：它靠文件创建时间判断哪份资料更新，往搬空的目录里新建文件会误导它。`%APPDATA%\Claude` 存在时照写 |
 | 14 | VS Code | Copilot 智能体读 `$COPILOT_HOME`（默认 `~/.copilot`）下的 `mcp-config.json`，正式版与 Insiders 共用。用户目录的 `mcp.json` 归已弃用的 Local harness，官方 2027-02 移除；到那之前照写 |
 | 15 | 新文件里给多大范围 | 官方没写新智能体在哪个目录起服务、报不报项目目录，所以给本机兜底（`TAVOTTO_MCP_SCOPE=local`）；宿主报了项目目录仍以宿主为准 |
-| 16 | 已经接过的用户 | 同步时把新位置补上，授权范围照旧位置那一条，**每家只补一次**（`hosts.json` 的 `filled_new_locations`）。补过或点过「接入」之后没有，就是用户自己删的，不再加 |
+| 16 | 已经接过的用户 | 同步时把新位置补上，授权范围照旧位置那一条，**每家只补一次**（`hosts.json` 的 `filled_new_locations`）。补过或点过「接入」之后没有，就是用户自己删的，不再加。点「接入」时若是就地修复旧位置那条，修完接着补新位置，补成了才记 |
 | 17 | 「已接入」看哪份 | 看编辑器**正在读的**那份。旧位置（`FileTarget.legacy`）缺了不算没接，写错了仍算 |
 | 18 | WorkBuddy / ZCode 已装 Tavotto 插件 | 插件装着且开着就不再写一条，也不复制技能。依据是 `~/.workbuddy/plugins/installed_plugins.json` 与 `settings.json` 的 `enabledPlugins`，按 `tavotto@tavotto` 精确匹配，不按目录名猜。ZCode 的记录在 `~/.zcode/cli/plugins/installed_plugins.json`（数组，认 `id`），开关在 `~/.zcode/cli/config.json` 的 `plugins.enabledPlugins` |
 
