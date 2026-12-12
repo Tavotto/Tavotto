@@ -667,7 +667,7 @@ export default interface Resources {
         },
         "grouped_bar": {
           "title": "分组柱",
-          "why": "同一个整体的各部分并排画，便于比较各部分的大小。"
+          "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
         },
         "hist": {
           "title": "直方图",
@@ -729,7 +729,7 @@ export default interface Resources {
         },
         "stacked_bar": {
           "title": "堆叠柱",
-          "why": "每根柱是一个整体，各段是它的组成部分，看各部分各占多少。"
+          "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
