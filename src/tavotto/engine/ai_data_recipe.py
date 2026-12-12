@@ -569,7 +569,7 @@ FAMILY_KEYS = tuple(FAMILIES)
 #: 现在真有模板、能出图的族。**唯一出处在这里**（本模块是叶子，模板模块 import 本模块，不能反过来——import 环门禁）；
 #: `ai_data_template` 在 import 时核它的 `RENDERERS` 与这张表逐项相同，多写少写当场抛。
 #: 批次 2 / 3 与批次 1 里还没写模板的族有完整的资格判定，但不在表里，模板逐族打开。
-RENDERABLE: tuple[str, ...] = ("comparison", "trend", "relationship", "distribution")
+RENDERABLE: tuple[str, ...] = ("comparison", "trend", "relationship", "distribution", "composition")
 
 
 def renderable(family: str) -> bool:
@@ -1208,6 +1208,52 @@ def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, 
     return x, tuple(
         (c, name or STACK_VALUE) for name, members in found.items() for _n, c in members
     )
+
+
+#: 每行各部分之和都等于其中一个（容差 `COMPOSITION_TOLERANCE`，按比例）：百分比（100）或比例（1）
+COMPOSITION_TOTALS = (100.0, 1.0)
+COMPOSITION_TOLERANCE = 0.02
+
+
+def composition_columns(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
+    """宽表里「每行是一个整体、其余几列是它的组成部分」（外部评审 2026-12-11 P6-3，ADR 0178 修订 2026-12-12）→ `(类别列, (部分列…))`；认不准 = None。
+    **全部满足才认**（只看取值，不看列名）：① 带行数据的小表、宽表，恰好一列文字（每行一个名字），其余 2–`MAX_COMPOSITION_PARTS` 列全是数值列；
+    ② 至少 2 行，每一格都有数、都不为负；③ 每一行各部分之和**都**等于 100（百分比）或**都**等于 1（比例），容差 2%。"""
+    if s is None or s.large is not None or not s.rows or s.layout != "wide" or len(s.rows) < 2:
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    parts = tuple(c for c in s.columns if c not in text)
+    if len(text) != 1 or not 2 <= len(parts) <= MAX_COMPOSITION_PARTS:
+        return None
+    if any(s.per_column[c].kind != "numeric" for c in parts):
+        return None
+    v = _Values(s)
+    cols = [v.nums(c) for c in parts]
+    if any(x is None or x < 0 for col in cols for x in col):
+        return None
+    names = [cell.strip() for cell in v.cells(text[0])]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    totals = [sum(row) for row in zip(*cols)]
+    for whole in COMPOSITION_TOTALS:
+        if all(abs(t - whole) <= whole * COMPOSITION_TOLERANCE for t in totals):
+            return text[0], parts
+    return None
+
+
+def composition_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[str, tuple[str, ...]] | None:
+    """此刻该不该画成构成图：`composition_columns` 认得出，用户没在右栏点名任何列角色，话里也没点名别的列（点名了就照他说的画）。"""
+    if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
+        return None
+    found = composition_columns(values)
+    if found is None:
+        return None
+    said = _hint_picks(values, hint, {})
+    if said.get("x") not in (None, found[0]) or "y" in said:
+        return None
+    return found
 
 
 def replicate_default(
@@ -2602,6 +2648,8 @@ CANDIDATE_CODES = (
     "line_points",
     "line_band",
     "line_units",
+    "stacked_bar",  # 每行是一个整体、几列是它的组成部分（`composition_columns`）：堆叠柱，排最前
+    "grouped_bar",  # 同一批部分并排的柱（堆叠柱中间的段难比较时用）
     "scatter_identity",  # 两列是同一个量（`same_quantity`）：等比例散点 + y = x 参考线，排最前
     "scatter_fit",
     "scatter",
@@ -4003,6 +4051,48 @@ def field_pick(s: adf.DataSummary, values: adf.DataSummary | None, picks: dict) 
     }
 
 
+def _composition_candidates(
+    profile: adf.FolderProfile,
+    entry: adf.TableEntry,
+    found: tuple[str, tuple[str, ...]],
+    *,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+) -> Candidates | None:
+    """构成图为主、同一批部分并排的柱为备选；都经 `validate_recipe` + `enforce_order`。一张都不合格 = None（回到原有规则，不出空备选）。"""
+    x, parts = found
+    roles = {
+        "x": x,
+        "y": list(parts),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": [x], "y": list(parts), "group": []},
+    }
+    tries = [
+        ("stacked_bar", [("stacked_bar", "none", "main")]),
+        ("grouped_bar", [("bar", "none", "main")]),
+    ]
+    picked: list[FigureRecipe] = []
+    by_code: dict[int, str] = {}
+    dropped: list[Dropped] = []
+    for gi, (code, layers) in enumerate(tries):
+        rec = _recipe(entry, code, "composition", layers, list(parts), x=x)
+        problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
+        if problems:
+            dropped.append(Dropped(gi, tuple(problems)))
+            continue
+        picked.append(rec)
+        by_code[id(rec)] = code
+    res = enforce_order(profile, picked, confirmed=confirmed, values=values)
+    items = tuple(Candidate(by_code[id(r)], r) for r in res.kept)
+    if not items:
+        return None
+    return Candidates(
+        entry.path, entry.sheet, items, tuple(dropped + list(res.dropped)), (), confirmed, roles
+    )
+
+
 def _field_candidates(
     profile: adf.FolderProfile,
     entry: adf.TableEntry,
@@ -4115,6 +4205,12 @@ def default_candidates(
         )
         if as_replicates:
             return as_replicates
+        parts = composition_default(values, hint, picks)
+        as_parts = parts and _composition_candidates(
+            profile, entry, parts, confirmed=confirmed, values=values
+        )
+        if as_parts:
+            return as_parts
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)

@@ -664,6 +664,10 @@ export default interface Resources {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
+        "grouped_bar": {
+          "title": "分组柱",
+          "why": "同一个整体的各部分并排画，便于比较各部分的大小。"
+        },
         "hist": {
           "title": "直方图",
           "why": "看这个量集中在哪、散得多开。"
@@ -721,6 +725,10 @@ export default interface Resources {
         "scatter_identity": {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+        },
+        "stacked_bar": {
+          "title": "堆叠柱",
+          "why": "每根柱是一个整体，各段是它的组成部分，看各部分各占多少。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",

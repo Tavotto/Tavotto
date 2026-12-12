@@ -654,6 +654,40 @@ def identity_limits(d):
     return [lo - pad, hi + pad]
 
 
+# ---- 构成图（composition 族：每行是一个整体，几列是它的组成部分）
+def composition_data(header, rows, x, ys):
+    """构成图的数据：类别那一格不空的行（行序）→ `{cats, parts: {部分列: [值…]}}`。部分那一格不是数（空 / 文字 / NaN）记 0——那一段没有高度，
+    整行不丢（类别还在横轴上）。"""
+    xi = header.index(x)
+    yis = [header.index(y) for y in ys]
+    cats, parts = [], {y: [] for y in ys}
+    for r in rows:
+        name = r[xi].strip()
+        if not name:
+            continue
+        cats.append(name)
+        for y, yi in zip(ys, yis):
+            kind, v = parse_cell(r[yi])
+            parts[y].append(v if kind == "numeric" and v == v else 0.0)
+    return {"cats": cats, "parts": parts}
+
+
+def composition_bars(d, ys, stacked):
+    """每个部分一组柱 `(位置, 底, 高, 宽)`：堆叠 = 同一位置按部分的顺序依次往上叠；并排 = 每个位置里各部分左右排开、底都是 0。"""
+    n, k = len(d["cats"]), len(ys)
+    out = {}
+    base = [0.0] * n
+    for j, y in enumerate(ys):
+        hs = list(d["parts"][y])
+        if stacked:
+            out[y] = ([float(i) for i in range(n)], list(base), hs, 0.7)
+            base = [b + h for b, h in zip(base, hs)]
+        else:
+            w = 0.8 / k
+            out[y] = ([i - 0.4 + w * (j + 0.5) for i in range(n)], [0.0] * n, hs, w)
+    return out
+
+
 # ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
 def field_data(header, rows, x, y, c):
     """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
@@ -1857,6 +1891,8 @@ RUNTIME_FUNCTIONS = (
     relationship_data,
     relationship_pairs,
     identity_limits,
+    composition_data,
+    composition_bars,
     field_data,
     field_key,
     field_grid,
@@ -2157,6 +2193,20 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         raise TemplateError("template_option_unsupported", "color")
     if recipe.coord != "cartesian":
         raise TemplateError("template_option_unsupported", "coord")
+    if recipe.family == "composition" and (
+        len(recipe.layers) != 1
+        or len(recipe.y) < 2
+        or recipe.scale != "linear"
+        or recipe.group
+        or recipe.facet
+        or recipe.unit
+        or recipe.stack
+        or recipe.err is not None
+        or recipe.numcat
+        or recipe.keep_levels
+        or recipe.orient == "h"
+    ):  # 构成图只有宽表这一种写法：一层、一个类别列 + 几个部分列（`validate_recipe` 同一口径）
+        raise TemplateError("template_option_unsupported", "composition")
     if recipe.paired:
         raise TemplateError("template_option_unsupported", "paired")
     marks = {layer.mark for layer in recipe.layers}
@@ -2511,6 +2561,7 @@ MARKS_COMPARISON = ("points", "jitter", "box", "violin", "bar", "errorbar", "hli
 MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_summary")
 MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
+MARKS_COMPOSITION = ("stacked_bar", "bar")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2518,6 +2569,7 @@ MARKS_RENDERED = {
     "trend": MARKS_TREND,
     "relationship": MARKS_RELATIONSHIP,
     "distribution": MARKS_DISTRIBUTION,
+    "composition": MARKS_COMPOSITION,
 }
 
 
@@ -3316,11 +3368,61 @@ def _tail(stem: str) -> list[str]:
     ]
 
 
+# --------------------------------------------------------------------------- composition
+def _render_composition(entry, recipe, data_rel, stem, style) -> str:
+    """构成图：横轴每个类别一根柱，各部分按列的顺序叠起来（`stacked_bar`）或并排（`bar`）；图例按部分上色。"""
+    is_xlsx = _is_xlsx(entry)
+    lw = style["line_widths_pt"]
+    mark = recipe.layers[0].mark
+    L = _header(entry, recipe, data_rel, "看整体由哪几部分组成", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    L += [
+        f"X = {recipe.x!r}",
+        f"PARTS = {list(recipe.y)!r}",
+        f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
+        f"YLABEL = {_shared_label(recipe.y, entry.summary)!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += [
+        "    d = composition_data(header, rows, X, PARTS)",
+        f"    bars = composition_bars(d, PARTS, {mark == 'stacked_bar'!r})",
+    ]
+    L += _rc_lines(style, False)
+    L += [
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    for j, part in enumerate(PARTS):",
+        "        xs, bottoms, heights, width = bars[part]",
+        "        drawn = ax.bar(",
+        "            xs, heights, width, bottom=bottoms, color=PALETTE[j % len(PALETTE)],",
+        f"            edgecolor='white', linewidth={lw[0]!r}, label=make_label({mark!r}, part),",
+        "        )",
+        "        # 柱高按表里的数原样设：matplotlib 按这一组第一根柱的底换算高度，叠在上面的段会差在最后一位",
+        "        for bar, h in zip(drawn, heights):",
+        "            bar.set_height(h)",
+        "    ax.set_xticks(range(len(d['cats'])))",
+        "    ax.set_xticklabels(d['cats'])",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel(YLABEL)",
+        "    ax.legend(",
+        "        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=part) for j, part in enumerate(PARTS)],",
+        f"        frameon={bool(style['legend_frame'])!r},",
+        "    )",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 RENDERERS = {
     "comparison": _render_comparison,
     "trend": _render_trend,
     "relationship": _render_relationship,
     "distribution": _render_distribution,
+    "composition": _render_composition,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -3403,8 +3505,8 @@ _UNCHECKED = {
 #: 公开别名：图表桥接层按图元查不可核原因；行为与 `_UNCHECKED` 完全相同。
 UNCHECKED_MARKS = _UNCHECKED
 _CHECKED_RAW = frozenset(
-    {"points", "jitter", "ecdf", "field_map"}
-)  # ecdf 的阶梯点就是排序后的全部原始值
+    {"points", "jitter", "ecdf", "field_map", "stacked_bar"}
+)  # ecdf 的阶梯点就是排序后的全部原始值；构成图每一段的高就是表里的那一格
 
 
 def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
@@ -3658,7 +3760,27 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         if recipe_mod.is_field_recipe(recipe):
             return _expected_field(values, recipe)
         return _expected_relationship(values, recipe)
+    if recipe.family == "composition":
+        return _expected_composition(values, recipe)
     return _expected_trend(values, recipe)
+
+
+def _expected_composition(values, recipe) -> list[dict]:
+    """构成图每个部分一组柱：`(底, 高)`，与脚本调用同一批函数。"""
+    ys = list(recipe.y)
+    d = composition_data(values.columns, values.rows, recipe.x, ys)
+    bars = composition_bars(d, ys, recipe.layers[0].mark == "stacked_bar")
+    tag = _layer_tags(recipe)[0]
+    out = []
+    for part in ys:
+        _xs, bottoms, heights, _w = bars[part]
+        if heights:
+            out.append(
+                _entry(
+                    make_label(tag, part), "bars", _interleave(bottoms, heights), (len(heights), 2)
+                )
+            )
+    return out
 
 
 #: 脚本头里「拟合线系数」那一行注释的前缀（紧跟在来源注释后面；内容是一行 ASCII JSON）

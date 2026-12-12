@@ -17,7 +17,7 @@ import { FigureThumb } from './FigureThumb'
 const KNOWN_CANDIDATES = [
   'field_map', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
-  'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
+  'line_units', 'points_err', 'line_err', 'bar_err', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
 
 /** 依据行里的行内切换（改用线性刻度 / 分别绘制各列）：跟在句子后面的带下划线文字，不另占一行 */
