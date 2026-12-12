@@ -1303,8 +1303,14 @@ def panels_default(
     else:
         return None
     said = _hint_picks(values, hint, {})
-    if said.get("x") not in (None, x) or "y" in said:
+    if said.get("x") not in (None, x):
         return None
+    # 话里直接点名的列（`_hint_picks` 认不出「只点一列」；点了几列对横轴时它给 `y`，与下面同一个口径）：点的是其中 2 列以上 = 只画这几列（仍要分得出格）；点了别的、或只点一列 = 照他说的画
+    named = set(adf._mentioned(hint or "", s.columns)) - {x}
+    if named:
+        if len(named) < 2 or not named <= set(ys):
+            return None
+        ys = [c for c in ys if c in named]
     panels = panel_columns(s, ys)
     return (x, tuple(ys), panels) if panels else None
 

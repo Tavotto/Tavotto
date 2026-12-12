@@ -86,3 +86,17 @@ def test_the_panel_shape_is_checked():
     assert not R._panel_problems(replace(rec, panels=(1, 0)))
     with pytest.raises(R.RecipeError):  # 模型写不出这个键
         R.FigureRecipe.from_dict({**rec.to_dict(), "panels": [0, 1]})
+
+
+def test_a_column_named_in_the_sentence_is_honoured(project):
+    """话里只点名一列：照他说的画那一列，不分格；点名分在两格的两列 = 只画这两列、仍分格。"""
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(LOG, encoding="utf-8")
+    one = propose(client, render="lazy", understand=False, hint="Plot val_loss").get_json()
+    assert "trend_facets" not in [i["title_code"] for i in one.get("items") or []]
+    two = propose(
+        client, render="lazy", understand=False, hint="Plot val_loss and val_acc"
+    ).get_json()
+    assert two["items"][0]["title_code"] == "trend_facets"
+    assert two["items"][0]["values"]["y"] == ["val_loss", "val_acc"]
