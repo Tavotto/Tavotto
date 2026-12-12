@@ -791,6 +791,9 @@ class FigureRecipe:
     #: 平面分布图（`field_map`）里用颜色表示的数值列：`x` / `y[0]` 是两个坐标，`color` 是每个位置的量。只有 `field_map` 配方有它，别的配方不许带
     #: （`validate_recipe` 判 `roles_invalid`）；空 = 与从前逐字相同（`to_dict` 不出这个键，来源注释与脚本文本都不变）。
     color: str | None = None
+    #: 上下分格（ADR 0178 修订 2026-12-12，`panel_columns`）：与 `y` 等长，每个纵轴列画在第几格（0 起、自上而下，共 2–`MAX_PANELS` 格、共用横轴，
+    #: 各格各有自己的纵轴）。只有趋势类、只有规则自己写（模型写不出这个键，与 `stack_labels` 同理）；空 = 与从前逐字相同。
+    panels: tuple[int, ...] = ()
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -909,6 +912,7 @@ class FigureRecipe:
             **({"keep_column": self.keep_column} if self.keep_column is not None else {}),
             **({"keep_levels": list(self.keep_levels)} if self.keep_levels else {}),
             **({"color": self.color} if self.color is not None else {}),
+            **({"panels": list(self.panels)} if self.panels else {}),
         }
 
 
@@ -1239,6 +1243,99 @@ def composition_columns(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]
         if all(abs(t - whole) <= whole * COMPOSITION_TOLERANCE for t in totals):
             return text[0], parts
     return None
+
+
+#: 上下分格最多几格、最多几个纵轴列（再多一张图里看不清）
+MAX_PANELS = 3
+PANEL_MAX_Y = 6
+
+
+def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[int, ...] | None:
+    """几个纵轴列该不该上下分格（外部评审 2026-12-11 P6-4，ADR 0178 修订 2026-12-12）→ 与 `ys` 等长的格号（按第一次出现的顺序从 0 编）；不该 = None。
+    **只认两种、从紧**（只看取值与列名里的单位）：① 每列都认得出单位、单位不止一种 → 按单位分格；② 每列都认不出单位、有的列全部取值在 [0, 1] 里、
+    有的不全在 → 按「是不是全在 [0, 1]」分两格（训练日志里的损失与准确率）。格数 2–`MAX_PANELS`、列数 2–`PANEL_MAX_Y`；有一列一个数都没有 = None。
+    「取值范围相差 10 倍」不在判据里：它会把同一个量的几条宽表曲线拆开（ADR 修订节写明）。"""
+    if not 2 <= len(ys) <= PANEL_MAX_Y:
+        return None
+    units = [_unit_of(c, s) for c in ys]
+    if all(units):
+        keys: list = list(units)
+    elif any(units):
+        return None
+    else:
+        v = _Values(s)
+        cols = [[x for x in v.nums(c) if x is not None] for c in ys]
+        if any(not col for col in cols):
+            return None
+        keys = [min(col) >= 0 and max(col) <= 1 for col in cols]
+    order = list(dict.fromkeys(keys))
+    if not 2 <= len(order) <= MAX_PANELS:
+        return None
+    return tuple(order.index(k) for k in keys)
+
+
+def panels_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[str, tuple[str, ...], tuple[int, ...]] | None:
+    """此刻该不该上下分格画趋势 → `(横轴, 纵轴列, 格号)`。表：带行数据的小表、宽表，第一列是有序横轴（数值严格递增或日期），其余全是数值列（没有文字列、编号列）；
+    纵轴 = 其余各列，或右栏点名的其中 2 列以上；横轴没点或点的就是第一列，不分组；话里没点名别的列。分不出格（`panel_columns`）= None，回到原有规则。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "wide" or len(s.rows) < 2:
+        return None
+    x, rest = s.columns[0], list(s.columns[1:])
+    if any(c in s.id_like or s.per_column[c].kind != "numeric" for c in rest):
+        return None
+    if s.per_column[x].kind != "date":
+        xs = _Values(s).nums(x)
+        if s.per_column[x].kind != "numeric" or any(a is None for a in xs):
+            return None
+        if any(b <= a for a, b in zip(xs, xs[1:])):  # type: ignore[operator]
+            return None
+    if picks.get("x") not in (None, "unsure", x):
+        return None
+    if any(picks.get(k) not in (None, "unsure", "none") for k in ("group", "unit")):
+        return None
+    y = picks.get("y")
+    if isinstance(y, list) and len(y) >= 2 and len(set(y)) == len(y) and set(y) <= set(rest):
+        ys = [c for c in rest if c in y]
+    elif y in (None, "unsure"):
+        ys = rest
+    else:
+        return None
+    said = _hint_picks(values, hint, {})
+    if said.get("x") not in (None, x) or "y" in said:
+        return None
+    panels = panel_columns(s, ys)
+    return (x, tuple(ys), panels) if panels else None
+
+
+def _panel_groups(recipe: FigureRecipe) -> list[tuple[str, ...]]:
+    """每一格里的纵轴列（不分格 = 整个 `y` 一格）。"""
+    if not recipe.panels or len(recipe.panels) != len(recipe.y):
+        return [tuple(recipe.y)]
+    k = max(recipe.panels) + 1
+    return [tuple(c for c, p in zip(recipe.y, recipe.panels) if p == i) for i in range(k)]
+
+
+def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
+    """分格的形状：只给趋势类；与 `y` 等长、格号从 0 连续、2–`MAX_PANELS` 格；不分组 / 分面 / 个体 / 误差列 / 把列当分组 / 只画几个水平，线性或对数横轴。"""
+    pn = recipe.panels
+    k = max(pn) + 1 if pn else 0
+    if (
+        recipe.family != "trend"
+        or len(pn) != len(recipe.y)
+        or not 2 <= k <= MAX_PANELS
+        or set(pn) != set(range(k))
+        or any(
+            v is not None
+            for v in (recipe.group, recipe.facet, recipe.unit, recipe.err, recipe.keep_column)
+        )
+        or recipe.stack
+        or recipe.numcat
+        or recipe.scale not in ("linear", "log_x")
+    ):
+        return [Problem("roles_invalid", "panels")]
+    return []
 
 
 def composition_default(
@@ -2291,10 +2388,14 @@ def validate_recipe(
         P.append(Problem("group_limit_exceeded", "group", str(s.groups[recipe.group])))
     if recipe.coord == "polar" and not spec.polar:
         P.append(Problem("coord_not_allowed", "coord"))
+    if recipe.panels:
+        P += _panel_problems(recipe)
     if len(recipe.y) > 1 and cols_ok:
-        units = {u for u in (_unit_of(c, s) for c in recipe.y) if u}
-        if len(units) > 1:
-            P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
+        # 分格时每一格是一根纵轴：同一格里的几列单位不能不同，不同格之间不管
+        for cols in _panel_groups(recipe):
+            units = {u for u in (_unit_of(c, s) for c in cols) if u}
+            if len(units) > 1:
+                P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
     if spec.key == "matrix":
         rows = s.row_count if s.row_count is not None else len(s.rows)
         if rows > MAX_MATRIX_ROWS or len(recipe.y) > MAX_MATRIX_COLS:
@@ -2658,6 +2759,7 @@ CANDIDATE_CODES = (
     "line_points",
     "line_band",
     "line_units",
+    "trend_facets",  # 几个纵轴列单位不同 / 有的是 [0, 1] 的比例：上下分格、共用横轴（`panel_columns`）
     "stacked_bar",  # 每行是一个整体、几列是它的组成部分（`composition_columns`）：堆叠柱，排最前
     "grouped_bar",  # 同一批部分并排的柱（堆叠柱中间的段难比较时用）
     "scatter_identity",  # 两列是同一个量（`same_quantity`）：等比例散点 + y = x 参考线，排最前
@@ -4103,6 +4205,46 @@ def _composition_candidates(
     )
 
 
+def _panel_candidates(
+    profile: adf.FolderProfile,
+    entry: adf.TableEntry,
+    found: tuple[str, tuple[str, ...], tuple[int, ...]],
+    *,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+    rest: tuple[str, ...],
+) -> Candidates | None:
+    """上下分格的点 + 折线（与 `line_points` 同一套图元）；经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则）。"""
+    x, ys, panels = found
+    roles = {
+        "x": x,
+        "y": list(ys),
+        "group": None,
+        "facet": None,
+        "unit": None,
+        "options": {"x": [x], "y": list(rest), "group": []},
+    }
+    rec = replace(
+        _recipe(
+            entry,
+            "trend_facets",
+            "trend",
+            [("points", "none", "main"), ("line", "none", "overlay")],
+            list(ys),
+            x=x,
+        ),
+        panels=panels,
+    )
+    problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
+    if problems:
+        return None
+    res = enforce_order(profile, [rec], confirmed=confirmed, values=values)
+    items = tuple(Candidate("trend_facets", r) for r in res.kept)
+    if not items:
+        return None
+    return Candidates(entry.path, entry.sheet, items, tuple(res.dropped), (), confirmed, roles)
+
+
 def _field_candidates(
     profile: adf.FolderProfile,
     entry: adf.TableEntry,
@@ -4221,6 +4363,17 @@ def default_candidates(
         )
         if as_parts:
             return as_parts
+        split = panels_default(values, hint, picks)
+        as_panels = split and _panel_candidates(
+            profile,
+            entry,
+            split,
+            confirmed=confirmed,
+            values=values,
+            rest=tuple(values.columns[1:]),
+        )
+        if as_panels:
+            return as_panels
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)
