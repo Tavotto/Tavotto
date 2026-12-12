@@ -58,6 +58,15 @@ TARGETS = ("single", "double", "page")
 #: 画布：keep = 在用户定好的画布里排；fit = 页宽取期刊栏宽、页高跟着内容（ADR 0199 §一，维护者 2026-11-20）
 CANVAS_MODES = ("keep", "fit")
 MAX_COLUMNS = 6
+#: 「排稳了」的门槛（ADR 0199 2026-12-12 修订）：相邻两轮每张图的盒子（x / y / 宽 / 高）与图幅各边的变化都不超过它才算稳。
+#: 求解器把刻度 / 柱顶数字占的 mm 当常数，按数据坐标放的文字却随绘图区高度变，一轮只逼近一步；只看「合格」就停，
+#: 再点一次一键排版图还会再缩 1.5–3 mm。取 0.05 mm（与 `EDGE_TOL_MM` 同量级）：远小于 `RESIDUAL_MM`、
+#: 也小于 500 dpi 的一个像素，肉眼与导出都看不出，同时比真机每轮的 1.5–3 mm 漂移小两个量级。
+BOX_STABLE_MM = 0.05
+#: 页高上限（mm），多图一键排版、跟着内容、没指定列数时用：超过就加一列重排。规范里没有页高字段
+#: （`journals.json` 只有展示项 `info.max_height_mm`，56 家里 5 家写了，最小 210、其余 232.8–240，且不进 profile），
+#: 所以取一个保守的版心高度；一列排下四张宽图曾把页高拉到约 470 mm。
+MAX_PAGE_H_MM = 240.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
 
@@ -402,6 +411,15 @@ def _negligible(bad: list[dict]) -> bool:
     )
 
 
+def _better(a: tuple, b: tuple) -> bool:
+    """一轮的排名 `(没过, 合格但还在漂, 差多少, 盒子变动)` 是否好过当前最好的：前两项按序比，之后先比差多少（1e-3 内算平），平了再比变动。"""
+    if a[:2] != b[:2]:
+        return a[:2] < b[:2]
+    if a[2] < b[2] - 1e-3:
+        return True
+    return abs(a[2] - b[2]) <= 1e-3 and a[3] < b[3] - 1e-3
+
+
 def _box_rect(p: Panel) -> list[float]:
     axes = _main_axes(p.manifest or {})
     return (
@@ -730,6 +748,7 @@ def plan(
         labels: list[dict] = []
         best = None
         stalled = 0
+        prev_geo: dict[str, list[float]] | None = None
         for rnd in range(1, MAX_ROUNDS + 1):
             payload = {
                 "round": rnd,
@@ -795,13 +814,20 @@ def plan(
                 label_pt,
                 page_h=float(page["h"]) if canvas == "keep" else None,
             )
-            # 先看合不合格、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉
-            rank = (bool(bad) and not _negligible(bad), _badness(bad))
-            if (
-                best is None
-                or rank[0] < best[0][0]
-                or (rank[0] == best[0][0] and rank[1] < best[0][1] - 1e-3)
-            ):
+            # 盒子与图幅相比上一轮各边变了多少（第 1 轮没有上一轮 = 还没稳）
+            geo = {p.key: [*map(float, p.box), *map(float, p.size_mm)] for p in panels}
+            move = (
+                max(abs(a - b) for k, v in geo.items() for a, b in zip(v, prev_geo[k], strict=True))
+                if prev_geo is not None
+                else math.inf
+            )
+            prev_geo = geo
+            stable = move <= BOX_STABLE_MM
+            # 先看合不合格、再看稳不稳、再看差多少：合格线按指标各有容差（间距差 0.2 mm 合格、对齐差 0.04 mm 不合格），只比总分会把合格的一轮扔掉；
+            # 合格但还在漂的一轮比不上合格且稳的（再点一次一键排版会再变）；都在漂时「漂得少」算有进展，不被当成停滞
+            failed = bool(bad) and not _negligible(bad)
+            rank = (failed, not failed and not stable, _badness(bad), move)
+            if best is None or _better(rank, best[0]):
                 best = (
                     rank,
                     bad,
@@ -812,7 +838,7 @@ def plan(
                 stalled = 0
             else:
                 stalled += 1
-            if not bad or stalled >= STALL_ROUNDS:
+            if (not bad and stable) or stalled >= STALL_ROUNDS:
                 break
         # 最好的一轮不是最后一轮：热态要停在回给前端的那份列表上
         assert best is not None
@@ -866,6 +892,41 @@ def plan(
                 best = got
     if best is None:
         raise first_error or QuickLayoutError("invalid_plan", "no plan")
+
+    def page_height() -> float:
+        """页高 = 最低的文字外沿 + 留白（含原地不动的固定盒子）；热态停在哪一轮就按哪一轮量。"""
+        bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
+        bottoms += [f["box"][1] + f["box"][3] for f in fixed]
+        return max(bottoms) + padding
+
+    # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
+    # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
+    cur_cols = int((best[3] or {}).get("cols") or 0)
+    if (
+        may_reduce
+        and reduced is None
+        and cur_cols
+        and (not best[1] or _negligible(best[1]))
+        and page_height() > MAX_PAGE_H_MM
+    ):
+        kept = best
+        for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
+            _each(panels, rewind, bind)
+            try:
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels))
+            except QuickLayoutError as exc:
+                if exc.code != "invalid_plan":
+                    raise
+                continue
+            if (not got[1] or _negligible(got[1])) and page_height() <= MAX_PAGE_H_MM:
+                best = got
+                break
+        else:
+            for p in panels:  # 一列都没有更好：热态回到原来那份
+                patches, box = kept[4][p.key]
+                p.box = list(box)
+                p.patches = list(patches)
+            _each(panels, lambda p: _render(p, p.patches), bind)
     _rank, bad, labels, grid, _state = best
     LOG.info(
         "一键排版计时 总 %.2fs：%s",
@@ -889,12 +950,10 @@ def plan(
     notes += [{"code": "spec_not_fixed", "ref": p.key} for p in panels if p.specfix_ok is False]
     by_ref = {ref: p.key for ref, p in refs.items()}
     # 一键排版的结果就是最终那张图：页宽 = 目标宽度；页高收紧到「最低的文字外沿 + 留白」（含原地不动的固定盒子）
-    bottoms = [_page_rect(p, _ink(p.manifest or {}))[3] for p in panels]
-    bottoms += [f["box"][1] + f["box"][3] for f in fixed]
     page_out = (
         {"w": round(float(page["w"]), 3), "h": round(float(page["h"]), 3)}
         if canvas == "keep"
-        else {"w": round(tw, 3), "h": round(max(bottoms) + padding, 3)}
+        else {"w": round(tw, 3), "h": round(page_height(), 3)}
     )
     grid_out = _grid_out(grid, by_ref)
     if intent_info is not None and clean_intent is not None:
