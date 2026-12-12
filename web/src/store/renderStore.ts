@@ -15,6 +15,7 @@ import {
   EngineError,
   engineErrorMsg,
   engineRender,
+  engineStop,
   verifyFigureOriginRender,
   enginePreviewPngSnapshot,
   enginePreviewPng,
@@ -46,6 +47,9 @@ import type { ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, Pan
 import { fileHash, recordDiagnosticEvent, variantHash } from '@/diagnostics'
 import { notifyReconstructionReview } from '@/store/sourceBackedReview'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
+
+/** 回包到达时用户已点「停止」：内部信号，走 `render()` 的 catch 统一收尾，不外露 */
+class RenderStoppedError extends Error {}
 
 export type RenderStatus = 'idle' | 'rendering' | 'ready' | 'error'
 
@@ -348,6 +352,19 @@ export interface RenderState {
    */
   building: Record<string, BuildingInfo>
   noteBuilding: (fileId: string, info: BuildingInfo | null) => void
+  /**
+   * 文件级：用户点了角标上的「停止」，这个文件的构建被放弃（`stopBuild`）。角标据此说「已停止」并给「重新运行」。
+   * 任何一次新的渲染起跑、脚本变更（`markStale`）、`reset` 都清它——它只回答「用户停掉之后，有没有人再叫它动过」。
+   */
+  stopped: Record<string, boolean>
+  /**
+   * 停止这个文件正在进行的构建：丢掉在途请求与排队的待办、撤掉「构建中」，并通知后端硬杀工作进程。
+   * 变体条目回到发请求之前的样子（有过一版就仍是那一版，没有就 idle）；**`wantPatches` 保留**——同步器据此
+   * 不会把刚停掉的这一版又自动发出去，要等「重新运行」（`resumeBuild`）或下一次真实的改动。
+   */
+  stopBuild: (fileId: string) => void
+  /** 「重新运行」：清掉已停止并按脚本变更同一条路径重排（`markStale`），同步器随即重新渲染 */
+  resumeBuild: (fileId: string) => void
   /** 响应落定的兜底：这个文件没有变体还在渲染 / 在途时撤掉文件级「构建中」（SSE 终局事件丢了也不会一直挂着） */
   settleBuilding: (fileId: string) => void
   /** 渲染并取回 SVG（与 manifest 同一响应）；同键渲染中重复调用只保留最后一次待办。
@@ -423,6 +440,8 @@ const inflight = new Map<
     queued: { patches: unknown[]; previewDpi?: number; seq: number; purpose: RenderPurpose } | null
     /** 此刻那次尝试的 abort（`invalidateInflight` 用；看门狗用的是同一个） */
     abort?: () => void
+    /** 用户点了「停止」：这一次尝试的结局（无论回包还是中止）都不是失败，也不接着跑排队的 */
+    stopped?: boolean
   }
 >()
 
@@ -685,6 +704,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   adoptedManifest: {},
   recent: {},
   building: {},
+  stopped: {},
   inconsistent: {},
 
   get: (key) => get().byKey[key] ?? EMPTY,
@@ -696,6 +716,9 @@ export const useRenderStore = create<RenderState>((set, get) => ({
 
   noteBuilding: (fileId, info) =>
     set((s) => {
+      // 已停止：被杀掉的那次渲染在途的 SSE（preparing / started / progress）晚到时不许把「构建中」重新挂上；
+      // 要等 `render()` 真的起跑新的一次（它先清掉 `stopped`）
+      if (info && s.stopped[fileId]) return {}
       if (!info) {
         if (!(fileId in s.building)) return {}
         const building = { ...s.building }
@@ -717,6 +740,24 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     )
     if (!live) get().noteBuilding(fileId, null)
   },
+
+  stopBuild: (fileId) => {
+    for (const [key, v] of Object.entries(get().byKey)) {
+      if (v.fileId !== fileId) continue
+      const slot = inflight.get(key)
+      if (!slot?.busy) continue
+      // 排队的待办一并丢掉：用户要的是「停」，不是「这一次作罢、下一次接着跑」
+      slot.queued = null
+      slot.stopped = true
+      slot.abort?.()
+    }
+    set((s) => ({ stopped: { ...s.stopped, [fileId]: true } }))
+    get().noteBuilding(fileId, null)
+    // 后端硬杀工作进程；失败也不改变「已停止」——本地在途请求已经丢弃，重新运行时后端会再收拾旧会话
+    void engineStop(fileId).catch(() => {})
+  },
+
+  resumeBuild: (fileId) => get().markStale([fileId]),
 
   render: async (fileId, patches, previewDpi, policy, epoch, artifactValidation, purpose = 'foreground', chart, chartSource, figureOrigin, renderProfile) => {
     // 排渲染时的项目已经不是当前项目：连请求都不发（发出去 pj 是新项目的，
@@ -763,6 +804,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       let dpi = previewDpi
       let currentPurpose = purpose
       for (;;) {
+        // 起跑新的一次：「已停止」到此为止（它只回答「停掉之后有没有人再叫它动过」）
+        if (get().stopped[fileId]) set((s) => ({ stopped: { ...s.stopped, [fileId]: false } }))
         patch(key, {
           fileId,
           ...(figureOrigin !== undefined ? { figureOrigin } : {}),
@@ -811,6 +854,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           const res = transport
             ? await transport.render(fileId, current, opts)
             : await engineRender(fileId, current, opts)
+          // 回包与「停止」赛跑、回包先到（传输层不认 abort 时也走这里）：用户已经说停，这一版不上屏，按停止收尾
+          if (slot.stopped) throw new RenderStoppedError()
           const sentOrigin = figureOrigin
           const adoptedOrigin = sentOrigin !== undefined ? verifyFigureOriginRender(sentOrigin, res) : undefined
           if (chart && (typeof res.chart_revision !== 'string' || !res.chart_revision || !res.manifest ||
@@ -960,10 +1005,26 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             duration_ms: Date.now() - startedAt,
             // **机器可读的 code**，不是 traceback、不是报错原文——
             // 那两样里装着用户的脚本与路径
-            code: watchdog.timedOut() ? 'timeout' : err instanceof EngineError ? err.code : 'unknown',
+            code: watchdog.timedOut() ? 'timeout' : slot.stopped ? 'stopped' : err instanceof EngineError ? err.code : 'unknown',
           })
           // 换过项目：旧项目的失败同样不落进当前项目（条目、确认框、排队的重试都不要）
           if (epochAtStart !== projectEpoch) return
+          // 用户点了「停止」：不是失败，不留错误块、不弹提示。变体条目回到发请求之前的样子（有过一版就仍是那一版，没有就 idle），
+          // `wantPatches` 记成这一版——同步器据此不会立刻把它又发出去。停止之后才排进来的新请求照常往下跑
+          if (slot.stopped) {
+            slot.stopped = false
+            if (slot.queued == null) {
+              patch(key, {
+                fileId,
+                status: get().byKey[key]?.lastPatches != null ? 'ready' : 'idle',
+                error: null,
+                code: '',
+                traceback: '',
+                wantPatches: renderRequestIdentity(current, chart, chartSource, figureOrigin, renderProfile),
+              })
+              return
+            }
+          }
           if (err instanceof EngineError && executionOwner.still()) observeFigureExecution(err.figureSnapshotInvalidation, projectAtStart)
           // 后端说这一版是按旧改指表画的、表已经变了（ADR 0106 §五；别的窗口改的也算）：不是失败，
           // 不留错误块——标 stale，同步器按新表重排（本窗口自己改的表，`invalidateInflight` 通常已先丢掉它）
@@ -1116,7 +1177,9 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       const byKey = { ...s.byKey }
       const tracked = { ...s.tracked }
       const recent = { ...s.recent }
+      const stopped = { ...s.stopped }
       for (const id of fileIds) {
+        delete stopped[id]
         // 脚本变了：近期档里那几张已经不是这个脚本的样子，留着只占内存。
         // `latest` 那一张仍留作显示退路（画布别闪白），但它已经不是权威
         // ——lastPatches 一并清掉，`exactPanelRender` 会当场拒绝它。
@@ -1138,7 +1201,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           variant_count: touched,
         })
       }
-      return { byKey, tracked, recent }
+      return { byKey, tracked, recent, stopped }
     }),
 
   reset: (fileId) =>
@@ -1160,13 +1223,15 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         delete recent[family]
       }
       delete tracked[fileId]
+      const stopped = { ...s.stopped }
+      delete stopped[fileId]
       delete latest[fileId]
       delete latestSeq[fileId]
       delete recent[fileId]
       const inconsistent = { ...s.inconsistent }
       delete inconsistent[fileId]
       const adoptedManifest = Object.fromEntries(Object.entries(s.adoptedManifest).filter(([k]) => !k.startsWith(`${fileId}\u0000`)))
-      return { byKey, tracked, latest, latestSeq, adoptedManifest, recent, inconsistent }
+      return { byKey, tracked, latest, latestSeq, adoptedManifest, recent, inconsistent, stopped }
     }),
 
   prune: (live) => {
@@ -1256,6 +1321,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       adoptedManifest: {},
       recent: {},
       building: {},
+      stopped: {},
       inconsistent: {},
     })
   },

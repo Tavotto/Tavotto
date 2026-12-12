@@ -34,6 +34,8 @@ export const INTERACTIVE_PREVIEW_DPI = 100
  * 也不能按文件——同文件的两个副本各调各的，互相取消就会有一个永远渲染不出来。
  */
 const timers = new Map<string, number>()
+/** 面板 → 它的文件：「停止」要按文件取消该文件各面板已排的防抖计时器 */
+const timerFiles = new Map<string, string>()
 
 /** 该面板的图里有没有位图元素（imshow / 图片）——降质预览只对它们有收益 */
 function hasImageElement(panel: PanelObject): boolean {
@@ -65,6 +67,17 @@ const policyOf = (p: boolean | RenderPolicy | undefined): RenderPolicy =>
 export function cancelScheduledRender(panelId: string): void {
   window.clearTimeout(timers.get(panelId))
   timers.delete(panelId)
+  timerFiles.delete(panelId)
+}
+
+/**
+ * 用户点「停止」：先撤掉这个文件各面板已排的防抖渲染，再停构建（`renderStore.stopBuild`）。
+ * 只停 store 的话，停止之后到点的计时器会调 `render()`、清掉「已停止」并把脚本重新跑起来。
+ * 占位的 wantPatches 不动——同步器据此不会替用户重发。调度 / 取消归本模块，所以入口放在这里。
+ */
+export function stopBuildOf(fileId: string): void {
+  for (const [panelId, file] of [...timerFiles]) if (file === fileId) cancelScheduledRender(panelId)
+  useRenderStore.getState().stopBuild(fileId)
 }
 
 /** 有没有面板还挂着防抖计时器（测试与诊断用；产品路径不读它）。 */
@@ -114,6 +127,7 @@ export function requestRender(
   const epoch = renderEpoch()
   const fire = () => {
     timers.delete(panel.id)
+    timerFiles.delete(panel.id)
     // 前台请求的调用形状一字不变（只有邻居补渲染多一个实参）
     void (origin !== undefined
       ? store.render(fileId, patches, dpi, policy, epoch, undefined, purpose, chart, chartSource, snapshot!.figure_origin)
@@ -128,7 +142,10 @@ export function requestRender(
   cancelScheduledRender(panel.id)
   if (policy === 'none') return
   if (policy === 'immediate') fire()
-  else timers.set(panel.id, window.setTimeout(fire, DEBOUNCE_MS))
+  else {
+    timers.set(panel.id, window.setTimeout(fire, DEBOUNCE_MS))
+    timerFiles.set(panel.id, panel.fileId)
+  }
 }
 
 /**

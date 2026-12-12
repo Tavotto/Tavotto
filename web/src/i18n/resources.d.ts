@@ -5431,6 +5431,7 @@ export default interface Resources {
       "recipe_why_invalid": "那句说明要写一句话，不超过 80 字、不换行。",
       "registry_reload_failed": "无法重新读取项目的源脚本记录。项目仍在使用上次成功加载的版本：{{reason}}",
       "registry_update_failed": "注册表更新失败：{{reason}}",
+      "render_stopped": "这张图的构建已停止。",
       "repair_cancelled": "你取消了管理员确认，权限没有改动。",
       "repair_failed": "修复没有成功，文件夹仍然读不了。",
       "repair_has_links": "这个文件夹里有指向别处的链接，为避免改到别的地方，Tavotto 没有动它。",
@@ -8942,6 +8943,8 @@ export default interface Resources {
       "redraw": "重新生成",
       "redrawHint": "此图由脚本存为位图，导出 PDF 时会原样嵌入。点「重新生成」可重跑脚本改用矢量图，有差异时会先让你对照，支持撤销。",
       "rendering": "渲染中…",
+      "resume": "重新运行",
+      "resumeHint": "重新运行脚本，生成这张图。",
       "runtimeMissingEnvironment": "找不到可用的渲染环境",
       "runtimeMissingSource": "脚本已不在磁盘上",
       "runtimeNeedsRerun": "尚未在本机运行，进入编辑即重新生成",
@@ -8949,7 +8952,10 @@ export default interface Resources {
       "runtimeRerunFailed": "重新运行失败",
       "sourceMissing": "原文件缺失",
       "sourceMissingHint": "项目中已找不到这张图的素材文件。",
-      "stale": "脚本已更新"
+      "stale": "脚本已更新",
+      "stop": "停止",
+      "stopHint": "停止本次构建，之后可重新运行。",
+      "stopped": "已停止"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

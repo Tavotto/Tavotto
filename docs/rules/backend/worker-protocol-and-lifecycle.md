@@ -277,6 +277,16 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 文案正是这么说的「装完重启 Tavotto」；宏包装上后同一会话重跑即重新验证（kpathsea 每次编译现查，
 不依赖环境代）。看护 `tests/test_loginpath.py`（PATH 补全与 worker / 探测同一份）、`tests/test_tex_diagnostics.py`（stub）与 `tests/test_tex_toolchain_real.py`（真 TeX，没有时 environment-blocked）。
 
+## 用户停止构建（`POST /api/engine/stop`，画布角标「停止」）
+
+与 `/api/engine/invalidate` 共用目标解析（`app._engine_session_target`）与原语（`pool.invalidate`），差别三处：`any_source=True`（同一项目、脚本、运行配置下，来源图 / 已采用图幅那类带「所选产物身份」的会话一并杀，否则停止找不到真正在跑的 worker——Codex #2827）、`force=True`（当场 `force_kill`，
+不抢 `w.lock`——死循环脚本占着它时优雅关停永远走不到 kill）与**作废在途请求**。后者靠 `_STOP_MARKS[(项目, 脚本, 运行配置)]`（按运行配置区分：停 A 不让同脚本另一份配置 B 的准备阶段渲染跟着 409）：渲染请求起跑时记 `time.monotonic()`，
+取到会话后若停止标记比它新，回 409 `render_stopped` 并发 `render.failed`、不起跑脚本（准备阶段池里没有会话可杀，只能由请求自己认账；
+不杀它取到的会话——可能已被停止之后的「重新运行」共用）。只作用于**这一份**运行配置；native 会话不杀（`stopped: false, reason: native_session`）；
+没有会话可杀仍 200（与「跑完」赛跑，输了不是错误）；关停未确认回 `stopped: false, reason: session_dead`、不抛。前端入口是 `renderScheduler.stopBuildOf`：先撤掉这个文件各面板已排的防抖渲染（否则定时器触发后会自己重开构建），再调 `renderStore.stopBuild`——它先 abort 在途请求再调端点，
+变体条目回到发请求之前的样子（不是 error）、`wantPatches` 保留（同步器不自动重发）；`resumeBuild` = `markStale`。看护：`tests/test_engine_stop.py`、
+`web/src/store/renderStopBuild.test.ts`、`web/src/canvas/panelStopBadge.test.tsx`。
+
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `src/tavotto/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。

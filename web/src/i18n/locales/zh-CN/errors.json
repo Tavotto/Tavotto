@@ -35,6 +35,7 @@
     "undoRedraw": "撤销"
   },
   "backend": {
+    "render_stopped": "这张图的构建已停止。",
     "chart_engine_unavailable": "计算图表的渲染引擎正忙，请稍后重试。",
     "chart_engine_mismatch": "当前绘图环境与计算图表要求不一致。请使用匹配的绘图环境后重试。",
     "chart_model_invalid": "计算图表的模型或来源引用无效，无法应用本次操作。",
