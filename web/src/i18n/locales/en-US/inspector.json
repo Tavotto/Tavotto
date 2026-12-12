@@ -402,7 +402,7 @@
     "textBatchHintMixed_other": "Different element kinds: only shared text styles are listed.",
     "textBatchTitle_one": "Shared style of {{count}} text element",
     "textBatchTitle_other": "Shared style of {{count}} text elements",
-    "traceback": "traceback",
+    "traceback": "Error details",
     "useAssistant": "Do it with the assistant",
     "waiting": "Waiting for the engine to render…",
     "pairColorScale": "Colour scale",

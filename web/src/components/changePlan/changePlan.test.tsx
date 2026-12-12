@@ -157,7 +157,7 @@ it('方案卡：生成中没有按钮；待确认「查看」实心 +「直接�
   expect(q('[data-plot-sketch]')).toBeNull()
   expect(q('[data-change-plan-body]')!.className).toContain('min-h-21.5')
   // 有一条要改脚本、一条没法直接改 → 「没法直接改」那一句
-  expect(card().textContent).toContain('按 1 条意见改了 1 处，2 条没法直接改')
+  expect(card().textContent).toContain('按 1 条意见改了 1 处，2 条无法直接修改')
 })
 
 it('方案卡：已应用（还是我们写的那份才给「撤销」）· 已放弃 · 图已改过（基线对不上）', () => {
@@ -220,7 +220,7 @@ it('「没有一条意见能落成修改」：一句话 + 并列列出没处理�
   put(entry('a', { status: 'failed', failure: { code: 'change_plan_empty' }, plan: { ...PLAN, groups: [] } }))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   const card = q('[data-change-plan-card]')!
-  expect(card.textContent).toContain('这些意见没法直接改图')
+  expect(card.textContent).toContain('这些意见无法直接修改图')
   expect(card.querySelectorAll('[data-change-plan-unhandled]')).toHaveLength(2)
   expect(card.textContent).toContain('图例挡住了曲线')
 })

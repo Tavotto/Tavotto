@@ -913,10 +913,10 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     expect(line({ applied: false, tier: 2, reason: 'span_too_big' })).toBe('主图放不下跨格，已按普通网格排好')
     expect(line({ applied: false, tier: 2, reason: 'pro_outdated' })).toContain('还不能按所说的方式排版')
     expect(line({ applied: false, tier: 0, reason: 'bad_shape' })).toContain('没能按所说的顺序排版')
-    expect(line({ applied: true, tier: 1, dropped: ['emphasis'] })).toContain('主图跨格需要更新高级版组件')
+    expect(line({ applied: true, tier: 1, dropped: ['emphasis'] })).toContain('主图跨格需要更新Pro组件')
     expect(line({ applied: true, tier: 1, dropped: ['compare'] })).toContain('排不到同一行')
     // 方位没落实（旧组件不认 side）：沿用「需要更新高级版组件」那一句，不新增文案
-    expect(line({ applied: true, tier: 2, dropped: ['placement'] })).toContain('主图跨格需要更新高级版组件')
+    expect(line({ applied: true, tier: 2, dropped: ['placement'] })).toContain('主图跨格需要更新Pro组件')
     expect(line({ applied: true, tier: 2 })).toBeUndefined()
     expect(intentLine(base)).toBeUndefined()
   })

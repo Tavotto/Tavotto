@@ -46,7 +46,17 @@ DEFAULT_COLOR = "#4a4842"
 DEFAULT_STROKE_PT = 1.0
 FRAME_STROKE_PT = 0.75
 FRAME_COLOR = "#8a8780"
-LEARN_MORE = {"zh": "了解高级版", "en": "Learn about Premium"}
+#: 付费版的名字只有 `brand.PRO_NAME`（中英文都叫 Pro，2026-12-09），这里不手写
+LEARN_MORE = {"zh": f"了解{brand.PRO_NAME}", "en": f"Learn about {brand.PRO_NAME}"}
+
+_PRO_REQUIRED_TEXT = {
+    "zh": f"机理图的语义图元与通路图是{brand.PRO_NAME}功能；示意图框和免费的箭头、文字、括号、外框等标注不受影响。",
+    "en": f"Semantic glyphs and pathway diagrams are {brand.PRO_NAME} features; frames and the free arrows, text, brackets and outlines are unaffected.",
+}
+_PRO_UNAVAILABLE_TEXT = {
+    "zh": f"{brand.PRO_NAME}图元组件没装好或版本太旧，图元清单读不到；示意图框、箭头、文字等免费条目照常可用。",
+    "en": f"The {brand.PRO_NAME} glyph component is not installed or is out of date, so the glyph catalog cannot be read; frames, arrows and text still work.",
+}
 
 _FRAME_KEYS = {"kind", "name", "title", "at_mm", "size_mm", "fill", "color", "strokePt"}
 _GLYPH_KEYS = {
@@ -110,14 +120,14 @@ def licensed() -> bool:
 
 
 def pro_required_result(locale: str | None = "zh") -> dict:
-    """未授权时工具层回给 Agent / 桌面的结构化结果（**不是错误**）：一句话 + 「了解高级版」。插件与改图助手共用这一处翻译
+    """未授权时工具层回给 Agent / 桌面的结构化结果（**不是错误**）：一句话 + 「了解 Pro」。插件与改图助手共用这一处翻译
     （一键排版的 MCP 工具，ADR 0199 §十三，以后复用它）。"""
     return {
         "ok": False,
         "code": "pro_required",
         "feature": FEATURE,
-        "message": "机理图的语义图元与通路图是高级版功能；示意图框和免费的箭头、文字、括号、外框等标注不受影响。",
-        # 「了解高级版」指向官网的高级版介绍页（维护者 2026-11-28）；地址的单一出处是 `brand.premium_page_url`，按界面语言选中英
+        "message": _PRO_REQUIRED_TEXT[mechgroup.locale_of(locale or "zh")],
+        # 「了解 Pro」指向官网的 Pro 介绍页（维护者 2026-11-28）；地址的单一出处是 `brand.premium_page_url`，按界面语言选中英
         "learn_more": {
             "label": LEARN_MORE[mechgroup.locale_of(locale)],
             "url": brand.premium_page_url(locale),
@@ -263,7 +273,12 @@ def catalog_prompt(ask: Ask | None = None, max_chars: int = CATALOG_PROMPT_MAX_C
     return "\n".join(lines)
 
 
-def catalog_view(family: object = None, ask: Ask | None = None, search: object = None) -> dict:
+def catalog_view(
+    family: object = None,
+    ask: Ask | None = None,
+    search: object = None,
+    locale: str | None = "zh",
+) -> dict:
     """Agent 读的图元清单（只读、**免费、不判权益**——清单本来就是免费命令）：每个图元的名字（中英）、家族、能不能嵌膜、端口名、
     默认尺寸、参数规格。组件不在 / 太旧 → `{ok: False, code: "pro_unavailable"}`（不是错误：免费的示意图框与箭头 / 文字仍可用）。
     `family` 给了就只列这个家族（不认识的家族回 `bad_family` 并列出认得的）。"""
@@ -274,7 +289,7 @@ def catalog_view(family: object = None, ask: Ask | None = None, search: object =
             return {
                 "ok": False,
                 "code": "pro_unavailable",
-                "message": "高级版图元组件没装好或版本太旧，图元清单读不到；示意图框、箭头、文字等免费条目照常可用。",
+                "message": _PRO_UNAVAILABLE_TEXT[mechgroup.locale_of(locale or "zh")],
             }
         raise
     kinds = []

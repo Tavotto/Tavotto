@@ -399,9 +399,9 @@ def _coerce(entry: object, kind: str) -> dict | None:
         pid,
         kind,
         data,
-        display_name=(
-            name.strip()[:MAX_NAME_LEN] if isinstance(name, str) and name.strip() else pid
-        ),
+        # 空名是合法的「未命名」（S11：默认名由前端按界面语言给），读回来也要保持空串；
+        # 只有字段缺失 / 不是字符串（坏记录）才退回记录 id（Codex #2830）
+        display_name=(name.strip()[:MAX_NAME_LEN] if isinstance(name, str) else pid),
         built_in=False,
         version=str(entry.get("version") or ""),
         revision=revision if isinstance(revision, int) and revision > 0 else 1,
@@ -487,9 +487,12 @@ def _new_id(kind: str, existing: set[str]) -> str:
 
 def _unique_name(name: str, taken: set[str]) -> str:
     """重名策略：加「(2)」直到不撞。**不静默合并、也不拒绝**——名字是给人看的，
-    两个「投稿用」并存不是错误，但列表里两行一模一样是。"""
-    name = name.strip()[:MAX_NAME_LEN] or "未命名"
-    if name not in taken:
+    两个「投稿用」并存不是错误，但列表里两行一模一样是。
+
+    **空名原样返回空串**：默认名属于界面语言（前端 `profileName()` 按语言给），
+    后端不替用户写死一个中文名——英文界面会看到它。"""
+    name = name.strip()[:MAX_NAME_LEN]
+    if not name or name not in taken:
         return name
     n = 2
     while f"{name} ({n})" in taken:

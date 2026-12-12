@@ -20,7 +20,7 @@
  * `tests/test_e2e_leg_topology.py` 看住：**每条 skip 都必须点得出一条会执行
  * 它的腿**，配不上当场红——收得到不等于跑得过（issue #30）。
  */
-import { copyFileSync, chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -231,7 +231,7 @@ test('导出目录不可写：导出失败给英文报错，且不丢项目', as
    * 断言陈旧了没有任何门禁会说话，只有本机全量跑才看得见。
    */
   const err = dialog
-    .getByText(/Couldn't create a temporary file in the export folder|Operation failed|Couldn’t finish/i)
+    .getByText(/Couldn['’]t create a temporary file in the export folder|Operation failed|Couldn’t finish/i)
     .first()
   await expect(err).toBeVisible({ timeout: 120_000 })
   await expectNoCjk(err, '导出失败错误')
@@ -379,8 +379,13 @@ test('updater 离线：检查更新失败给英文报错，界面可继续', asy
 
   const err = dialog.getByRole('alert').first()
   await expect(err).toBeVisible({ timeout: 60_000 })
-  // 产品自己的包装串必须是英文（issue #30）
-  await expect(err).toContainText(/Check failed/i)
+  // 产品自己的包装串必须是英文（issue #30）。文案取自语言包（S12 起只说一句正式说明、原文收进「详情」），不写死
+  const checkFailed = (
+    JSON.parse(
+      readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'en-US', 'errors.json'), 'utf-8'),
+    ) as { update: { checkFailed: string } }
+  ).update.checkFailed
+  await expect(err).toContainText(checkFailed)
   // 整块不得有中文——**只**放行上面那份诊断原文：`params.error` 是原样透传的
   // OS 消息，本机 OS 语言是中文时它就是中文，那是诊断事实、不是 i18n 泄漏。
   // 豁免量取自本次响应，扣不干净就退回整块判据；CI（英文系统）上它等于是空操作，

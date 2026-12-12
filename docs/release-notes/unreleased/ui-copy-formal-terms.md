@@ -1,0 +1,3 @@
+## Interface wording is now formal and consistent
+
+Around a hundred messages in the Chinese interface were reworded from casual phrasing to formal wording ("could not" in place of colloquial "can't", "run finished" in place of "ran through"), and the second person is now addressed the same way everywhere. Internal terms no longer appear on screen: the inspector shows "Error details" instead of a raw traceback label, diagnostics refer to the engine rather than a sidecar process, and the Codex canvas placeholder no longer names internal tools. Layout groups are now called arrangement groups, and a profile saved without a name is shown as "Untitled" in the language of the interface instead of a fixed Chinese label.

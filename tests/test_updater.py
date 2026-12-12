@@ -96,7 +96,11 @@ def test_check_offline_is_not_fatal(monkeypatch):
 
     monkeypatch.setattr(updater, "_fetch_latest_release", boom)
     out = updater.check(force=True)
-    assert out["update_available"] is False and "检查失败" in out["error"]
+    assert out["update_available"] is False
+    # 界面句子不带原文（原文只在 params.error，界面收进「详情」）
+    assert out["error"] == "暂时无法检查更新，请稍后再试。"
+    assert "no network" not in out["error"]
+    assert out["code"] == "update_check_failed" and out["params"] == {"error": "no network"}
 
 
 def test_auto_check_off_means_no_network(monkeypatch):

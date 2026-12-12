@@ -180,7 +180,7 @@ it('快照：冻结 / 运行时的子图只带「有没有」的布尔，不带�
   expect(snap.panelLabels.get('p2')).toBe('第 1 张图')
 })
 
-it('差异：快照里没有的是新增、有的是改、删的取快照原样；布局组没变就不带', () => {
+it('差异：快照里没有的是新增、有的是改、删的取快照原样；排列组没变就不带', () => {
   const snap = snapshotOf(doc().doc, 'c1')
   const d = diffOf(snap, { ...RESULT, objects: [...RESULT.objects!, obj({ id: 'new1', type: 'path', x: 1, y: 1, w: 1, h: 1 })] })
   expect(d.added.map((o) => o.id)).toEqual(['new1'])
@@ -359,7 +359,7 @@ it('几何内核没装好：一条都做不了时卡上一句人话，图没有�
   expect(card.textContent).not.toContain('这台机器上的几何内核没装上') // 后端那句是写给模型的，不上界面
 })
 
-it('没有高级版时画语义图元：没能照做的一行人话（pro_required）末尾带行内「了解高级版 ›」，后端那句不上界面', async () => {
+it('没有高级版时画语义图元：没能照做的一行人话（pro_required）末尾带行内「了解Pro ›」，后端那句不上界面', async () => {
   useLicenseStore.setState({ status: { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false } })
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   try {
@@ -374,11 +374,11 @@ it('没有高级版时画语义图元：没能照做的一行人话（pro_requir
     render(<Live k={key} />)
     const rows = qa('[data-change-plan-unhandled]')
     expect(rows).toHaveLength(1)
-    expect(rows[0].textContent).toContain('需要高级版')
+    expect(rows[0].textContent).toContain('需要Pro')
     expect(rows[0].textContent).not.toContain('示意图框……')
     // 链接在同一行的原因末尾（行内，不另起一行）
     const link = rows[0].querySelector('[data-change-plan-learn-premium]') as HTMLButtonElement
-    expect(link.textContent).toContain('了解高级版')
+    expect(link.textContent).toContain('了解Pro')
     expect(link.closest('span')?.textContent?.endsWith(link.textContent ?? '?')).toBe(true)
     act(() => link.click())
     expect(open).toHaveBeenCalledWith(expect.stringContaining('/premium/'), '_blank', 'noopener,noreferrer')
@@ -398,7 +398,7 @@ it('not_editable：普通改图方案显示通用句，矢量编辑（机理图�
   expect(unhandledViews(vector)[0].text).not.toContain('不能直接改')
 })
 
-it('授权入口没上线时：pro_required 那一行只有原因、没有「了解高级版」链接', async () => {
+it('授权入口没上线时：pro_required 那一行只有原因、没有「了解Pro」链接', async () => {
   useLicenseStore.setState({ status: { enabled: false } })
   try {
     const key = await runToReady({
@@ -439,7 +439,7 @@ it('模型一条能画的都没有、也没写原因：卡上一句话说清没�
   render(<Live k={key} />)
   const card = q('[data-change-plan-card]')!
   expect(card.dataset.changePlanCode).toBe('change_plan_empty')
-  expect(card.textContent).toContain('未能生成可添加到画布的内容，画布保持不变，您可补充描述后重试。')
+  expect(card.textContent).toContain('未能生成可添加到画布的内容，画布保持不变，你可补充描述后重试。')
   expect(qa('[data-change-plan-unhandled]')).toHaveLength(0)
 })
 

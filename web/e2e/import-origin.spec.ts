@@ -6,6 +6,23 @@ import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
 import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
 
+// 界面词取自语言包，不在用例里写死（S11 改过措辞）
+const ORIGIN_UNKNOWN_ONE = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { line: { originUnknown_other: string } } }
+).prep.line.originUnknown_other.replace('{{count}}', '1')
+// 「{{product}} 不会替你安装：」这一半：取 {{product}} 之后的部分，避开品牌占位
+const ORIGIN_LIST_INTRO_TAIL = (
+  JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+  ) as { prep: { origin: { detail: { listIntro: string } } } }
+).prep.origin.detail.listIntro
+  .split('{{product}}')
+  .pop()!
+  .replace(/[：:]\s*$/, '')
+  .trim()
+
 /**
  * Import Origin Resolver 的最终验收（PR7，计划 P7.6）——真后端、真 worker、真浏览器，经产品的正式入口（右下准备引导卡）。
  *
@@ -354,7 +371,7 @@ test(
       await startToWorkdir(page, a)
       await expect(card(page)).toHaveAttribute('data-prep-state', 'origin_unknown', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'undetermined')
-      await expect(card(page).locator('[data-prep-line]')).toHaveText('有 1 个库的来源还没法确定')
+      await expect(card(page).locator('[data-prep-line]')).toHaveText(ORIGIN_UNKNOWN_ONE)
       // 一句话 + 一个主按钮；主按钮是后端报告里的「运行」改口的「仍然运行」，不是安装
       await expect(primary(page)).toHaveCount(1)
       await expect(primary(page)).toHaveText('仍然运行')
@@ -364,7 +381,7 @@ test(
       const reason = details.locator('[data-origin-reasons] li')
       await expect(reason).toHaveCount(1)
       await expect(reason).toHaveAttribute('data-origin-reason', 'unverified')
-      await expect(details.locator('[data-origin-reasons]')).toContainText('不会替你装')
+      await expect(details.locator('[data-origin-reasons]')).toContainText(ORIGIN_LIST_INTRO_TAIL)
       await expect(reason).toContainText('查不清它是从哪来的')
       // 后端的同一份事实：只有计数与闭集原因码，没有名字
       const dep = reports()

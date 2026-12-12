@@ -888,7 +888,7 @@ export function ProfilesSettings({
           )
         }).concat(
           // 从期刊条目复制 / 导入失败（如自定义规范满了）：原因照样摆出来，不只在普通条目的分支里（Codex #1849 P2）
-          error ? [<Notice key="journal-error" tone="danger">{conflict ? st('conflict', { name: conflict.display_name }) : error.message}</Notice>] : [],
+          error ? [<Notice key="journal-error" tone="danger">{conflict ? st('conflict', { name: profileName(conflict) }) : error.message}</Notice>] : [],
         )
       ) : !selected ? (
         /* 一条都没有时不摆一整套禁用的输入框，只给出口（审计 T42）。
@@ -1017,7 +1017,7 @@ export function ProfilesSettings({
           </FieldGroup>
 
           {/* 只读那份没有保存条：错误落在编辑区末尾 */}
-          {!editable && conflict && <Notice tone="danger">{st('conflict', { name: conflict.display_name })}</Notice>}
+          {!editable && conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
           {!editable && error && !conflict && <Notice tone="danger">{error.message}</Notice>}
 
           {/* 吸底保存条（2026-10-07 设计审计 §9.1 P0）：可编辑那份常驻、钉在内容区底边——字段清单再长，
@@ -1029,7 +1029,7 @@ export function ProfilesSettings({
               data-profile-savebar
               className="sticky bottom-0 z-sticky -mb-5 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
             >
-              {conflict && <Notice tone="danger">{st('conflict', { name: conflict.display_name })}</Notice>}
+              {conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
               {error && !conflict && <Notice tone="danger">{error.message}</Notice>}
               <div className="flex items-center justify-end gap-2">
                 <span className="type-caption mr-auto">

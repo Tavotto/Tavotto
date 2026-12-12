@@ -8,7 +8,7 @@ import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
 import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } from '@/lib/api'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { PRO_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { dragRegionProps, windowChrome } from '@/lib/desktop'
 import { prefersReducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
@@ -1053,8 +1053,8 @@ function ConnectArea({
             extra={
               pro
                 ? {
-                    label: t('onboarding.story.connect.pro', { product: PRODUCT_NAME }),
-                    title: t('onboarding.story.connect.proTitle', { product: PRODUCT_NAME }),
+                    label: t('onboarding.story.connect.pro', { product: PRODUCT_NAME, pro: PRO_NAME }),
+                    title: t('onboarding.story.connect.proTitle', { product: PRODUCT_NAME, pro: PRO_NAME }),
                     render: () => <StoryPro />,
                   }
                 : null

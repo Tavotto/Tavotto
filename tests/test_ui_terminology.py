@@ -71,6 +71,60 @@ EXEMPT: dict[tuple[str, str], str] = {
 }
 
 
+#: 语气与技术词（1.0 清单 S11，2026-12-12）：正式、官方、亲切，不用大白话，不露内部词。
+#: 规范全文与替换写法在 `docs/rules/frontend/i18n.md`「界面语气与术语表」。
+#: 只扫**翻译值**（key 名、注释不看）。中文禁用词：
+#:   没法 / 跑完 / 出错了   → 无法 / 暂时无法、运行完成、遇到错误（未能…）
+#:   您                     → 你（界面一律称「你」）
+#:   traceback / sidecar    → 错误详情 / 引擎
+#:   MCP Apps / tavotto_*   → 内部协议与工具名不上界面（`tavotto_figures` 是用户磁盘上真实存在的文件夹名，见 EXEMPT）
+#:   布局组                 → 排列组（「排版」是整份文件，不拿来命名别的）
+#:   图表（计算图表除外）    → 图；「计算图表」是登记的功能名，保留
+#:   codex doctor           → 终端命令不当作面向用户的补救步骤
+#: `tavotto_` 大小写敏感：`TAVOTTO_*` 环境变量名是用户要去设置的真实名字，不是内部工具名。
+REGISTER_ZH = re.compile(
+    r"没法|跑完|出错了|您|(?i:traceback|sidecar|MCP Apps|codex doctor)|tavotto_|布局组|(?<!计算)图表"
+)
+#: 英文：口语与内部词。`TAVOTTO_*` 环境变量名是用户要去设置的真实名字（大小写敏感，故只认小写的工具前缀）。
+REGISTER_EN_CASE = re.compile(r"tavotto_")
+REGISTER_EN_NOCASE = re.compile(r"\boops\b|\buh-oh\b|sidecar|MCP Apps|codex doctor", re.IGNORECASE)
+
+#: (来源, 位置) → 理由；同样必须仍然命中（过期豁免会红）。
+REGISTER_EXEMPT: dict[tuple[str, str], str] = {
+    (
+        "web:zh-CN",
+        "ai:dataFigureV2.reason.figures_dir_unusable",
+    ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
+    (
+        "web:en-US",
+        "ai:dataFigureV2.reason.figures_dir_unusable",
+    ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
+    (
+        "web:zh-CN",
+        "dialogs:settings.about.tagline",
+    ): "品牌口号「参数化图表编辑」，措辞待用户定（见 S11 待定清单）",
+}
+
+
+#: S10（2026-12-12）：付费版中英文都叫 Pro（维护者 2026-12-09），名字只来自 `{{pro}}`
+#: （`brand.PRO_NAME` / `PRO_NAME`）。旧叫法「高级版」「Premium」「premium edition」「paid edition」不上界面，
+#: 也不手写 Pro。**只扫翻译值与引擎交给用户的字符串**（日志、docstring、注释、给模型的提示词不算）。
+PRO_OLD_NAMES = re.compile(r"高级版|premium|paid[- ]edition", re.IGNORECASE)
+PRO_HANDWRITTEN = re.compile(r"(?<![{\w])Pro(?![\w}])")
+
+
+def _pro_hits(text: str) -> bool:
+    return bool(PRO_OLD_NAMES.search(text) or PRO_HANDWRITTEN.search(text))
+
+
+def _register_hits(source: str, text: str) -> bool:
+    if source == "web:zh-CN":
+        return bool(REGISTER_ZH.search(text))
+    if source == "web:en-US":
+        return bool(REGISTER_EN_CASE.search(text) or REGISTER_EN_NOCASE.search(text))
+    return False
+
+
 def _flatten(node: object, prefix: str = "") -> dict[str, str]:
     out: dict[str, str] = {}
     if isinstance(node, dict):
@@ -200,3 +254,122 @@ def test_every_exemption_is_still_live(where: tuple[str, str]):
     strings = _all_strings()
     assert where in strings, f"豁免指向的位置已经不存在：{where}"
     assert BANNED.search(strings[where]), f"豁免的那句话里已经没有「文档」了，删掉这条豁免：{where}"
+
+
+def test_register_no_colloquial_or_technical_wording_in_ui_text():
+    """S11：口语（没法 / 跑完 / 出错了）、「您」、内部技术词、旧名词（布局组、图表）不上界面。"""
+    hits = {
+        f"{src} {loc}": text
+        for (src, loc), text in _web_strings().items()
+        if _register_hits(src, text) and (src, loc) not in REGISTER_EXEMPT
+    }
+    assert not hits, (
+        "界面文案里又出现了口语 / 技术词（规范见 docs/rules/frontend/i18n.md「界面语气与术语表」）："
+        f"{json.dumps(hits, ensure_ascii=False, indent=1)}"
+    )
+
+
+@pytest.mark.parametrize("where", sorted(REGISTER_EXEMPT), ids=lambda w: f"{w[0]} {w[1]}")
+def test_every_register_exemption_is_still_live(where: tuple[str, str]):
+    strings = _web_strings()
+    assert where in strings, f"豁免指向的位置已经不存在：{where}"
+    assert _register_hits(where[0], strings[where]), (
+        f"这句话里已经没有被豁免的词，删掉这条豁免：{where}"
+    )
+
+
+def test_register_guard_catches_the_words_it_claims_to():
+    """尺子自检：每个禁用词都真的命中，豁免与计算图表不误伤。"""
+    for word in (
+        "没法",
+        "跑完了",
+        "出错了",
+        "您的",
+        "traceback",
+        "sidecar",
+        "MCP Apps",
+        "tavotto_open_figure",
+        "布局组",
+        "图表",
+        "tavotto codex doctor",
+    ):
+        assert REGISTER_ZH.search(word), word
+    assert not REGISTER_ZH.search("计算图表来源缺失")
+    assert not REGISTER_ZH.search("无法确认；运行完成；你的项目")
+    assert _register_hits("web:en-US", "Oops, tavotto_open_figure failed")
+    assert not _register_hits("web:en-US", "Set TAVOTTO_WORKER_PYTHON first")
+
+
+#: 引擎里经 MCP / 改图助手交给用户看的付费版字符串（模块, 取值方式）。
+_ENGINE_PRO_PROBE = """
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from tavotto.engine import brand
+brand.PRO_NAME = sys.argv[1]  # 先换名字、再导入：模块级 f-string 在导入时取值
+from tavotto.engine import layoutarrangeapply, mechanism, referenceimage
+out = {}
+for loc in ("zh", "en"):
+    pr = mechanism.pro_required_result(loc)
+    out[f"mechanism.pro_required_result[{loc}].message"] = pr["message"]
+    out[f"mechanism.pro_required_result[{loc}].label"] = pr["learn_more"]["label"]
+    out[f"mechanism.LEARN_MORE[{loc}]"] = mechanism.LEARN_MORE[loc]
+    out[f"mechanism.pro_unavailable[{loc}]"] = mechanism._PRO_UNAVAILABLE_TEXT[loc]
+    ar = layoutarrangeapply.pro_required_result(loc)
+    out[f"layoutarrangeapply.pro_required_result[{loc}].message"] = ar["message"]
+    out[f"layoutarrangeapply.pro_required_result[{loc}].label"] = ar["learn_more"]["label"]
+    for i, flag in enumerate(({"used_pro": True, "licensed": True}, {"used_pro": False, "licensed": True}, {"used_pro": False, "licensed": False})):
+        out[f"referenceimage.edition[{loc},{i}]"] = referenceimage.edition(locale=loc, **flag)["scope"]
+for code, text in layoutarrangeapply.FAILURE_TEXT.items():
+    out[f"layoutarrangeapply.FAILURE_TEXT[{code}]"] = text
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def _engine_pro_strings(name: str = "Pro") -> dict[str, str]:
+    """引擎里经 MCP / 改图助手交给用户看的付费版字符串；在子进程里取，以便先把 `brand.PRO_NAME` 换成别的名字。"""
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", _ENGINE_PRO_PROBE, name, str(ROOT / "src")],
+        capture_output=True, text=True, encoding="utf-8", check=True, cwd=str(ROOT),
+        # 子进程按 UTF-8 写 stdout（Windows 默认是系统代码页，中文会乱码）
+        env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"},
+    )  # fmt: skip
+    return json.loads(done.stdout)
+
+
+def test_pro_is_called_pro_everywhere_users_read_it():
+    """S10：翻译值里没有旧叫法、没有手写的 Pro；引擎交给用户的字符串也没有旧叫法。"""
+    web = {
+        f"{src} {loc}": text
+        for (src, loc), text in _web_strings().items()
+        if _pro_hits(text) and (src, loc) not in PRO_EXEMPT
+    }
+    engine = {k: v for k, v in _engine_pro_strings().items() if PRO_OLD_NAMES.search(v)}
+    assert not web and not engine, json.dumps({**web, **engine}, ensure_ascii=False, indent=1)
+
+
+def test_engine_pro_strings_take_the_name_from_brand_only():
+    """名字换成别的之后，引擎字符串里一个「Pro」也不剩（没有手写的），而新名字确实出现过。"""
+    strings = _engine_pro_strings("ZZNAME")
+    assert not {k: v for k, v in strings.items() if PRO_HANDWRITTEN.search(v)}
+    assert any("ZZNAME" in v for v in strings.values())
+
+
+#: 翻译值里确实要写出 Pro 字样、不能走 `{{pro}}` 的位置（按条，写理由；必须仍命中）。目前没有。
+PRO_EXEMPT: dict[tuple[str, str], str] = {}
+
+
+def test_pro_guard_catches_what_it_claims_to():
+    for bad in (
+        "了解高级版",
+        "Learn about Premium",
+        "the premium edition",
+        "paid-edition component",
+        "开通 Pro 以启用",
+    ):
+        assert _pro_hits(bad), bad
+    for ok in ("了解{{pro}}", "{{pro}} members", "Progress", "Provide"):
+        assert not _pro_hits(ok), ok
+    assert len(_engine_pro_strings()) >= 20  # 尺子是活的：引擎侧确实取到了字符串

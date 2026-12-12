@@ -140,7 +140,7 @@ it('授权入口没出现（上线开关关着）：「对比 / 批注」切换�
   expect(qa('[role="radiogroup"]').some((g) => g.textContent?.includes('批注'))).toBe(false)
 })
 
-it('免费用户：切换项与「写批注」都带锁，点了不进入批注、不跳设置，只在原地弹一句话 +「了解高级版 ›」', () => {
+it('免费用户：切换项与「写批注」都带锁，点了不进入批注、不跳设置，只在原地弹一句话 +「了解Pro ›」', () => {
   status(FREE)
   put(entry())
   render()
@@ -149,9 +149,9 @@ it('免费用户：切换项与「写批注」都带锁，点了不进入批注�
   expect(useUiStore.getState().settingsOpen).toBe(false)
   const ask = q('[data-premium-lock-ask]')!
   expect(ask.textContent).toContain('在改好的图上点元素写批注，再改一版')
-  expect(ask.textContent).toContain('了解高级版')
+  expect(ask.textContent).toContain('了解Pro')
   expect(view()).toBe('compare')
-  // 点「了解高级版 ›」才去 Pro 页，浮层收起
+  // 点「了解Pro ›」才去 Pro 页，浮层收起
   act(() => q('[data-premium-lock-learn]')!.click())
   expect(useUiStore.getState().proOpen).toBe(true)
   expect(q('[data-premium-lock-ask]')).toBeNull()
@@ -536,7 +536,7 @@ it('卡片入口：高级版待确认卡点铅笔钮 → 弹窗直接以批注�
   expect(view()).toBe('compare')
 })
 
-it('卡片入口：免费用户铅笔钮带锁，点了不开弹窗、不跳设置，只弹一句话 +「了解高级版 ›」', () => {
+it('卡片入口：免费用户铅笔钮带锁，点了不开弹窗、不跳设置，只弹一句话 +「了解Pro ›」', () => {
   status(FREE)
   putCard(entry())
   renderBoth()
@@ -546,7 +546,7 @@ it('卡片入口：免费用户铅笔钮带锁，点了不开弹窗、不跳设�
   expect(q('[data-change-plan-dialog]')).toBeNull()
   expect(useChangePlanStore.getState().dialogKey).toBeNull()
   expect(useUiStore.getState().settingsOpen).toBe(false)
-  expect(q('[data-premium-lock-ask]')!.textContent).toContain('了解高级版')
+  expect(q('[data-premium-lock-ask]')!.textContent).toContain('了解Pro')
 })
 
 it('卡片入口：授权入口没上线时不画铅笔钮', () => {
@@ -655,7 +655,7 @@ it('已应用但撤不回（之后又改过图）：点「按批注重改」不�
   expect(reviseApi).not.toHaveBeenCalled()
   expect(overridesNow()).toEqual(before)
   expect(overridesNow()).toEqual(CANDIDATE)
-  expect(q('[data-change-plan-dialog]')!.textContent).toContain('没法替你撤回')
+  expect(q('[data-change-plan-dialog]')!.textContent).toContain('无法替你撤回')
   expect(useChangePlanStore.getState().entries.a.status).toBe('applied')
 })
 

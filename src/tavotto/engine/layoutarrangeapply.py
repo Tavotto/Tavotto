@@ -53,12 +53,12 @@ FEATURE = quicklayout.FEATURE
 
 #: 失败码 → 给 Agent 的一句话（稳定码在 `BridgeError.code` 里：`arrange_<码>`）
 FAILURE_TEXT = {
-    "unavailable": "高级版组件此刻不可用（没安装或起不来），这次没排；稍后再试，或让用户在 Tavotto 里更新高级版。",
+    "unavailable": f"{brand.PRO_NAME}组件此刻不可用（没安装或起不来），这次没排；稍后再试，或让用户在 {brand.PRODUCT_NAME} 里更新{brand.PRO_NAME}。",
     "too_few": "能参与排版的图不足两张（位图、旋转 / 翻转、冻结的图和没有脚本的图只当固定盒子）。",
     "invalid_plan": "求解器给的方案没通过核对，整份作废、没写。",
     "not_converged": "这几张图没能排出一个稳妥的版面，没写；可以减少张数或先统一各图的尺寸再试。",
     "render_failed": "有图渲染失败，没写。",
-    "pro_outdated": "已安装的高级版组件太旧，不认这条命令；请用户更新高级版。",
+    "pro_outdated": f"已安装的{brand.PRO_NAME}组件太旧，不认这条命令；请用户更新{brand.PRO_NAME}。",
     "bad_intent": "意图没通过核对（order / compare / emphasis 必须引用范围内的短号，每张图恰好一次），整份没用；改正后重出方案。",
     "figure_obstacle": "有图里放不开的元素，没写。",
     "page_too_small": "页面放不下这几张图，没写。",
@@ -75,9 +75,13 @@ def pro_required_result(locale: str | None = "zh") -> dict:
         "ok": False,
         "code": "pro_required",
         "feature": FEATURE,
-        "message": "直接排版是高级版功能；排版建议、逐图修改和读排版摘要仍然免费。",
+        "message": (
+            f"Direct arranging is a {brand.PRO_NAME} feature; layout suggestions, per-figure edits and reading the layout digest remain free."
+            if locale == "en"
+            else f"直接排版是{brand.PRO_NAME}功能；排版建议、逐图修改和读排版摘要仍然免费。"
+        ),
         "learn_more": {
-            "label": "了解高级版" if locale != "en" else "Learn about Pro",
+            "label": f"了解{brand.PRO_NAME}" if locale != "en" else f"Learn about {brand.PRO_NAME}",
             "url": brand.premium_page_url(locale),
         },
     }

@@ -33,16 +33,16 @@ afterEach(async () => {
   host.remove()
 })
 
-describe('实际版面一句（按求解结果，不按模型的话）', () => {
+describe('实际排版一句（按求解结果，不按模型的话）', () => {
   it('排好后在回答下面说一句；主图贴哪边、占几格、没有主图各一种说法', async () => {
     const layout = { rows: 2, cols: 4, main: { label: 'a', span: [2, 2] as [number, number], side: 'left' as const } }
     await show(turn({ arranged: 'applied', layout }))
-    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际版面为 2 行 4 列，主图（图 a）占 2 行 2 列，位于左侧。')
-    expect(layoutText({ rows: 2, cols: 2, main: { label: 'a', span: [1, 2], side: 'top' } })).toBe('实际版面为 2 行 2 列，主图（图 a）占 1 行 2 列，位于上方。')
-    expect(layoutText({ rows: 3, cols: 3, main: { label: 'b', span: [1, 1], side: null } })).toBe('实际版面为 3 行 3 列，主图（图 b）占 1 行 1 列。')
-    expect(layoutText({ rows: 1, cols: 3 })).toBe('实际版面为 1 行 3 列。')
+    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际排版为 2 行 4 列，主图（图 a）占 2 行 2 列，位于左侧。')
+    expect(layoutText({ rows: 2, cols: 2, main: { label: 'a', span: [1, 2], side: 'top' } })).toBe('实际排版为 2 行 2 列，主图（图 a）占 1 行 2 列，位于上方。')
+    expect(layoutText({ rows: 3, cols: 3, main: { label: 'b', span: [1, 1], side: null } })).toBe('实际排版为 3 行 3 列，主图（图 b）占 1 行 1 列。')
+    expect(layoutText({ rows: 1, cols: 3 })).toBe('实际排版为 1 行 3 列。')
   })
-  it('没排（没授权 / 过期）：不说版面', async () => {
+  it('没排（没授权 / 过期）：不说排版', async () => {
     const layout = { rows: 1, cols: 2 }
     await show(turn({ arranged: 'not_licensed', layout }))
     expect(q('[data-layout-arrange-layout]')).toBeNull()
@@ -92,7 +92,7 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
   const note = () => q('[data-layout-arrange-outcome]')?.textContent ?? null
   const cases: [string, Partial<ArrangeTurn>, string | null, string | null][] = [
     ['出了选择题', { plan: plan({ intent: 'arrange', refs, choices: [{ question: '谁是主图？', options: ['P1', '按位置排'] }] }) }, 'choices', '请从以下选项中选择一种排列方式，确认后将按所选方式完成排版。'],
-    ['判成了修改', { plan: plan({ intent: 'edit', refs, edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }] }) }, 'edit', '本次请求已作为图内容修改处理，版面保持不变。'],
+    ['判成了修改', { plan: plan({ intent: 'edit', refs, edits: [{ ref: 'P1', panel_id: 'a', instruction: 'x' }] }) }, 'edit', '本次请求已作为图内容修改处理，排版保持不变。'],
     ['没有授权', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'not_licensed' }, 'notLicensed', '排版功能需开通 Pro，本次仅提供排版建议。'],
     ['另一次排版在进行', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'busy' }, 'busy', '当前已有排版任务正在进行，请稍候再试。'],
     ['没排成', { plan: plan({ intent: 'arrange', refs, layout_intent: intent }), arranged: 'failed' }, 'failed', '排版未能完成，请稍后重试。'],
@@ -104,13 +104,13 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
       expect(outcomeKey(t)).toBe(key)
       await show(t)
       expect(note()).toBe(text)
-      expect(q('[data-layout-arrange-layout]')).toBeNull() // 与「实际版面」那句不同时出现
+      expect(q('[data-layout-arrange-layout]')).toBeNull() // 与「实际排版」那句不同时出现
     })
   }
-  it('按位置兜底排好：版面变了说「实际版面为 …」（无主图），没变说 unchanged', async () => {
+  it('按位置兜底排好：排版变了说「实际排版为 …」（无主图），没变说 unchanged', async () => {
     const t = turn({ plan: plan({ intent: 'arrange', refs }), arranged: 'applied', layout: { rows: 1, cols: 2 } })
     await show(t)
-    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际版面为 1 行 2 列。')
+    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际排版为 1 行 2 列。')
     expect(note()).toBeNull()
     await show({ ...t, unchanged: true })
     expect(q('[data-layout-arrange-layout]')).toBeNull()
@@ -123,7 +123,7 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
     await show(turn({ plan: plan({ intent: 'question', refs }) }))
     expect(note()).toBeNull()
   })
-  it('排好了且位置变了 / 正在排 / 版面已变 / 选择题点过：不另说（已有「实际版面」或别的句子）', async () => {
+  it('排好了且位置变了 / 正在排 / 排版已变 / 选择题点过：不另说（已有「实际排版」或别的句子）', async () => {
     const ok = plan({ intent: 'arrange', refs, layout_intent: intent })
     expect(outcomeKey(turn({ plan: ok, arranged: 'applied', layout: { rows: 1, cols: 2 } }))).toBeNull()
     expect(outcomeKey(turn({ plan: ok }))).toBeNull()
@@ -131,6 +131,6 @@ describe('这一轮的结果一句（没排的原因 / 排了没变）', () => {
     expect(outcomeKey(turn({ plan: plan({ intent: 'arrange', refs, choices: [{ question: 'q', options: ['a', 'b'] }] }), chosen: 'a' }))).toBeNull()
     await show(turn({ plan: ok, arranged: 'applied', layout: { rows: 1, cols: 2 } }))
     expect(note()).toBeNull()
-    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际版面为 1 行 2 列。')
+    expect(q('[data-layout-arrange-layout]')!.textContent).toBe('实际排版为 1 行 2 列。')
   })
 })

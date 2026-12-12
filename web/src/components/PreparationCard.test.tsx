@@ -5,7 +5,7 @@
  *   * 主按钮就是报告里后端给的那件事：没有 `run` 动作就没有「运行」；
  *   * 必填参数没填齐时任何卡都不说「可以运行」：换成参数卡、主按钮置灰；填齐了才是「继续」；
  *   * 运行目录在卡里直接选：推荐项预选，确认只回答目录（同一次 PATCH），不运行；
- *   * 执行结束 ≠ 首图成功：跑完没图说「跑完了，没有出图」，主按钮「知道了」；失败详情第一行是脚本的错误原文；
+ *   * 执行结束 ≠ 首图成功：跑完没图说「运行完成，没有出图」，主按钮「知道了」；失败详情第一行是脚本的错误原文；
  *   * 进入编辑直接用这次捕获的图（加进画布），不发任何运行请求；之后卡片自动收起；
  *   * 运行中主按钮「放到后台」（缩成角标），「停止」是文字按钮；
  *   * 同一问只有一个展示面：卡片展示那一问时认领，原对话框让开；卡片收起就放手，对话框接着显示同一问；缩成角标时脚本一发问就自动展开。
@@ -1101,7 +1101,7 @@ describe('主按钮就是后端给的那件事', () => {
     expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('plot 需要安装 numpy 等 2 个组件')
     expect(primary()?.dataset.prepPrimary).toBe('prepare_dependencies')
     expect(primary()?.textContent).toBe('安装')
-    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络），不会改动您自己的 Python。')
+    expect(panel().querySelector('[data-prep-install]')?.textContent).toBe('将安装到 Tavotto 管理的环境（需要连接网络），不会改动你自己的 Python。')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-row="installs"]')?.textContent).toContain('numpy, pandas')
     mockAct.mockResolvedValueOnce({ claimed: true, report: report({ phase: 'preparing_environment', observation_seq: 2 }) })
@@ -1451,12 +1451,12 @@ describe('运行目录在卡里选', () => {
 })
 
 describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
-  it('跑完没图：「跑完了，没有出图」+「知道了」（收起卡片）；原因在详情', async () => {
+  it('跑完没图：「运行完成，没有出图」+「知道了」（收起卡片）；原因在详情', async () => {
     await mount()
     useUiStore.setState({ guideCard: 'card' })
     await openWith(report(STATES.noFigure))
     expect(panel().dataset.prepState).toBe('no_figure')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('跑完了，没有出图')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行完成，没有出图')
     expect(primary()?.textContent).toBe('知道了')
     await toggleDetails()
     expect(details()?.querySelector('[data-prep-nofigure-why]')).not.toBeNull()
@@ -1705,7 +1705,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       const primary = () => foreignCard()?.querySelector('[data-convert-adopt]') as HTMLButtonElement
       const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click())
 
-      it('每个状态一个词；没法比的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
+      it('每个状态一个词；无法比较的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
         await ready([
           { name: 'a.csv', line: 1, state: 'match' },
           { name: 'b.csv', line: 2, state: 'differs', diff_count: 1, diffs: [{ row: 2, col: 1 }] },
@@ -1718,11 +1718,11 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         const state = (n: string) => row(n).querySelector('[data-convert-file-state]') as HTMLElement
         expect(state('a.csv').textContent).toBe('一致')
         expect(state('b.csv').textContent).toBe('不同')
-        expect(state('c.xlsx').textContent).toBe('没法比')
+        expect(state('c.xlsx').textContent).toBe('无法比较')
         expect(state('c.xlsx').title).toBe('旧结果比输入数据还早，可能已经过期')
         expect(state('d.csv').title).toBe('项目里没有这个文件的旧结果')
         expect(state('e.csv').title).toBe('不知道读了哪些数据')
-        expect(state('f.rds').title).toBe('这种格式没法比')
+        expect(state('f.rds').title).toBe('这种格式无法比较')
         expect(state('g.csv').title).toBe('文件太大没比')
         const block = foreignCard()?.querySelector('[data-convert-output-evidence]') as HTMLElement
         expect(block.title).toContain('不能证明')
@@ -1864,7 +1864,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     })
 
     it.each([
-      ['missing_dependency', '新版本要用的 Python 包没装上（自动安装已关闭，或这些包没法自动装），请手动装好后重试'],
+      ['missing_dependency', '新版本要用的 Python 包未能装上（自动安装已关闭，或这些包无法自动安装），请手动安装后重试'],
       ['dependency_install_failed', '新版本要用的 Python 包没装成功，请稍后重试'],
     ])('失败原因 %s 有自己的一句话；可以重试', async (reason, sentence) => {
       vi.mocked(fetchAiSession).mockResolvedValue({
@@ -2377,7 +2377,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await act(async () => primary()!.click())
       await settle()
       expect(panel().dataset.convertPhase).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('生成的脚本跑完没有画出 Matplotlib 图')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('生成的脚本运行完成，但没有画出 Matplotlib 图')
       expect(primary()?.textContent).toBe('重试')
       await act(async () => primary()!.click())
       expect(startConvert).toHaveBeenCalledTimes(2)
@@ -2681,7 +2681,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
     await toggleDetails()
     // 原始码不进句子：有 errors:backend.<code> 的人话说人话
     expect(details()?.querySelector('[data-prep-failed-figures]')?.textContent).toBe(
-      '没画出来的图：bad。画这些图时脚本出错了，没能捕获。其余的图可以照常编辑。',
+      '没画出来的图：bad。绘制这些图时脚本发生错误，未能捕获。其余的图可以照常编辑。',
     )
   })
 
@@ -2929,7 +2929,7 @@ describe('进入编辑：清单请求在途时连点', () => {
 })
 
 describe('进入编辑：挂起期间换了项目，续延整个丢弃', () => {
-  it('loadAssets 之后项目已换：不把 A 的面板加进 B 的版面，也不打开编辑、不记录', async () => {
+  it('loadAssets 之后项目已换：不把 A 的面板加进 B 的排版，也不打开编辑、不记录', async () => {
     await mount()
     await openWith(report(STATES.completed))
     let release!: () => void
@@ -3090,7 +3090,7 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     await mount()
     await openWith(report(STATES.originUnknown))
     expect(panel().dataset.prepState).toBe('origin_unknown')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 3 个库的来源还没法确定')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 3 个库的来源暂时无法确定')
     expect(primary()?.dataset.prepPrimary).toBe('run')
     expect(primary()?.textContent).toBe('仍然运行')
     await openWith(report({ ...STATES.originUnknown, actions: [action('recheck')], observation_seq: 2 }))
@@ -3701,7 +3701,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(confirmReport())
       expect(panel().dataset.prepState).toBe('file_ops_confirm')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个脚本要真的把文件写到磁盘上才能跑完')
+      expect(line).toBe('这个脚本需要真正把文件写到磁盘上，才能运行完成')
       expect(line + (primary()?.textContent ?? '')).not.toMatch(/safe|native|沙盒|执行器|安全运行|原样运行/i)
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('允许并运行')
@@ -3919,7 +3919,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(denied())
       expect(panel().dataset.prepState).toBe('cache_denied')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('这个 Python 环境没法在 Tavotto 的缓存里新建文件夹，脚本没能运行')
+      expect(line).toBe('这个 Python 环境无法在 Tavotto 的缓存中新建文件夹，脚本未能运行')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('use_builtin_python')
       expect(primary()?.textContent).toBe('改用 Tavotto 自带的 Python')
@@ -4111,7 +4111,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(panel().dataset.prepState).toBe('failed')
       // 脚本出错卡（UX 3.1）：标题「{{script}} 未能生成」，原因句仍说清是 AI 改过之后坏的
       expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('plot 未能生成')
-      expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('AI 改过之后运行出错了')
+      expect(panel().querySelector('[data-prep-script-error-reason]')!.textContent).toBe('AI 修改之后运行失败')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('revert_ai_edit')
       expect(primary()?.textContent).toBe('回滚 AI 的修改')
@@ -4266,7 +4266,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(report(STATES.failedAfterFallback))
       expect(panel().dataset.prepState).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('安全运行不能照常执行，改用原样运行后又出错了')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('安全运行无法照常执行，改用原样运行后仍然失败')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('再试一次')
       expect(panel().textContent).not.toContain('safe_file_operation_blocked')

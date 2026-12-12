@@ -68,7 +68,7 @@ describe('导出项目包失败', () => {
     createPackage.mockResolvedValueOnce({ name: 'x.tavotto', assets: 1, missing_chart_sources: ['bad'] })
     await exportPackage()
     expect(statusKey()).toBe('status.packageFailed')
-    expect(formatMessage(ui().status)).toContain('图表来源缺失或损坏')
+    expect(formatMessage(ui().status)).toContain('计算图表来源缺失或损坏')
   })
   it('提示带「再试一次」，点下去重做同一次导出，成功后收掉失败提示', async () => {
     createPackage.mockRejectedValueOnce(new Error('磁盘满了'))

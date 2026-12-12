@@ -31,7 +31,7 @@ def test_unlicensed_glyph_is_dropped_with_pro_required_and_free_ops_stay(monkeyp
     out = _validate([FREE_SET, _add(FRAME, MEMBRANE)])
     assert out["ops"] == [FREE_SET]
     (u,) = out["unhandled"]
-    assert u["code"] == "pro_required" and "高级版" in u["reason"]
+    assert u["code"] == "pro_required" and "Pro" in u["reason"]
     assert "还不收" not in u["reason"]
     # 同一条 add 里的 frame 也不收（整条拒，不写一半）；只有 frame 的 add 免费收下
     assert _validate([_add(FRAME)])["ops"] == [_add(FRAME)]

@@ -534,7 +534,7 @@ def test_edition_wording_follows_the_existing_licence_and_what_was_actually_used
     pro_idle = ri.edition(licensed=True, used_pro=False)
     assert "只用了免费的" in pro_idle["scope"]
     used = ri.edition(licensed=True, used_pro=True)
-    assert used["used_pro_parts"] is True and "高级版功能" in used["scope"]
+    assert used["used_pro_parts"] is True and "Pro功能" in used["scope"]
 
 
 # ------------------------------------------------------------------ 账本：只在内存、随账本过期、换图作废清单
@@ -1011,7 +1011,7 @@ def test_a_write_with_a_paid_item_is_recorded_by_the_bridge_and_reaches_the_fini
     out = tool("tavotto_reference_finish", coverage=[{"part": "膜", "status": "replicated"}])
     sc = out["structuredContent"]
     assert sc["edition"]["licensed"] is True and sc["edition"]["used_pro_parts"] is True
-    assert "高级版功能" in sc["edition"]["scope"]
+    assert "Pro功能" in sc["edition"]["scope"]
 
 
 def test_a_free_only_write_is_not_counted_as_pro(tool, project, monkeypatch):

@@ -612,7 +612,8 @@ class TestErrorModel:
             engine_probe.ERROR_INVALID_ENTRY: {"entry"},
             engine_probe.ERROR_STEM_CONFLICT: {"detail"},
             engine_probe.ERROR_NEEDS_ARGUMENTS: set(),
-            engine_probe.ERROR_SCRIPT_EXITED: {"error"},
+            # {{product}} 由前端 defaultVariables 补（S11：文案里不再手写产品名）
+            engine_probe.ERROR_SCRIPT_EXITED: {"error", "product"},
             engine_probe.ERROR_MISSING_INPUT: {"error"},
         }
         for locale in ("zh-CN", "en-US"):

@@ -68,7 +68,8 @@ interface UpdateState {
    */
   dismissedVersion: string | null
   /** 手动「立即检查」在 fetch 层就失败时的提示（连不上后端等）；自动检查不写 */
-  checkError: string | null
+  /** 手动检查连不上后端时的失败；`detail` 是原始原文，只进「详情」，界面句子由 `update.checkFailed` 给 */
+  checkError: { detail: string } | null
   check: (force?: boolean) => Promise<void>
   apply: () => Promise<void>
   autoCheckSaving: boolean
@@ -185,10 +186,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       // 走到这里说明 fetch 层就失败了（后端联网失败会以 status.error 正常返回）
       if (force) {
         set({
-          checkError:
-            e instanceof Error
-              ? t('update.checkFailed', { ns: 'errors', error: e.message })
-              : t('update.checkFailedOffline', { ns: 'errors' }),
+          checkError: { detail: e instanceof Error ? e.message : '' },
         })
       }
     } finally {
