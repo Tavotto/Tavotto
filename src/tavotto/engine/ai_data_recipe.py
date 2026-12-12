@@ -1285,9 +1285,14 @@ def panels_default(
     x, rest = s.columns[0], list(s.columns[1:])
     if any(c in s.id_like or s.per_column[c].kind != "numeric" for c in rest):
         return None
-    if error_columns(s) or sample_size_columns(
-        s
-    ):  # 已汇总的表（均值 + 误差 / 样本量列）：误差列不是另一个量，交给现成误差列那条路
+    # 已汇总的表（均值 + 误差 / 样本量列）：误差列不是另一个量，交给现成误差列那条路
+    if error_columns(s) or sample_size_columns(s):
+        return None
+    # 行号列（`index`、`#`）不当横轴也不当量；其余列里有像条件 / 顺序的列（`_effective_design`）= 不是「几个量对同一个横轴」，交给原有规则
+    if x in s.row_index or any(c in s.row_index for c in rest):
+        return None
+    design = _effective_design(s)
+    if any(c in design for c in rest):
         return None
     if s.per_column[x].kind != "date":
         xs = _Values(s).nums(x)
@@ -1310,7 +1315,10 @@ def panels_default(
     if said.get("x") not in (None, x):
         return None
     # 话里直接点名的列（`_hint_picks` 认不出「只点一列」；点了几列对横轴时它给 `y`，与下面同一个口径）：点的是其中 2 列以上 = 只画这几列（仍要分得出格）；点了别的、或只点一列 = 照他说的画
+    # 点了几列却没说对着第一列画（「A 和 B 的相关性」这类两列之间的关系）= 不是分格的请求，交给原有规则
     named = set(adf._mentioned(hint or "", s.columns)) - {x}
+    if named and said.get("x") != x:
+        return None
     if named:
         if len(named) < 2 or not named <= set(ys):
             return None

@@ -104,7 +104,32 @@ def test_a_column_named_in_the_sentence_is_honoured(project):
     one = propose(client, render="lazy", understand=False, hint="Plot val_loss").get_json()
     assert "trend_facets" not in [i["title_code"] for i in one.get("items") or []]
     two = propose(
-        client, render="lazy", understand=False, hint="Plot val_loss and val_acc"
+        client, render="lazy", understand=False, hint="Plot val_loss and val_acc over epoch"
     ).get_json()
     assert two["items"][0]["title_code"] == "trend_facets"
     assert two["items"][0]["values"]["y"] == ["val_loss", "val_acc"]
+
+
+LEADING = "index,epoch,loss,accuracy\n" + "".join(
+    f"{i},{i + 1},{2.0 / (i + 1):.3f},{1 - 0.5 / (i + 1):.3f}\n" for i in range(8)
+)
+TRAILING = "epoch,loss,accuracy,index\n" + "".join(
+    f"{i + 1},{2.0 / (i + 1):.3f},{1 - 0.5 / (i + 1):.3f},{i}\n" for i in range(8)
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "hint"),
+    [
+        (LEADING, None),  # 带行号列的导出（Codex #2819）：行号不当横轴，epoch 不当成一个量
+        (TRAILING, None),
+        (UNITS, "Plot the correlation between glucose_mM and insulin_pM"),  # 问两列之间的关系
+    ],
+    ids=["leading_index", "trailing_index", "pairwise"],
+)
+def test_indexed_exports_and_pairwise_questions_are_not_split(project, text, hint):
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(text, encoding="utf-8")
+    out = propose(client, render="lazy", understand=False, hint=hint).get_json()
+    assert "trend_facets" not in [i["title_code"] for i in out.get("items") or []]
