@@ -1040,7 +1040,6 @@
     },
     "batch": {
       "pick": "多选",
-      "idle": "未选择",
       "selected": "已选 {{count}} 个",
       "progress": "作图中 {{done}}/{{total}}",
       "partial": "已完成 {{done}} 张，{{failed}} 张失败",
