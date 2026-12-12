@@ -340,7 +340,7 @@ _STEP_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "build",
         re.compile(
             r"^Run pnpm build|^构建|^打 wheel|^PyInstaller|^组装并验证|^浏览器 playground 构建|"
-            r"^摆一个空的 sidecar|^让消费者那组 cargo 命令|^种 CPython 归档"
+            r"^摆一个空的 sidecar|^摆一个空的第三方声明文件|^让消费者那组 cargo 命令|^种 CPython 归档"
         ),
     ),
     (
@@ -356,7 +356,9 @@ _STEP_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             # U10（ADR 0072）：退役扫描是对产物的判定
             r"^退役扫描|"
             # ADR 0097：功能登记表的三步（静态核对 / 与 base 比 / 合并态真跑的报告）都是判定
-            r"^功能登记表"
+            r"^功能登记表|"
+            # 第三方许可证门禁（#2814）：对依赖闭包许可证的判定
+            r"^第三方许可证门禁"
         ),
     ),
 )
