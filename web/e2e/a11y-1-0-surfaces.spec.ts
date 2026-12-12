@@ -69,6 +69,7 @@ async function openDataDrawer(page: Page, baseURL: string) {
   await rail.focus()
   await page.keyboard.press('Enter') // 键盘打开
   await expect(rail).toHaveAttribute('aria-expanded', 'true')
+  // first-ok: 抽屉里任一份数据文件都行（扫的是抽屉整体），这里只要一份可见的来点开
   const file = page.locator('[data-studio-file]').first()
   await expect(file).toBeVisible({ timeout: 30_000 })
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
@@ -173,6 +174,7 @@ test('情景提示卡（拖边后出「按住 ⌥ 裁剪」卡）：axe 干净 +
   await expect(page.locator('[data-figure-edge]')).toHaveCount(4, { timeout: 90_000 })
   await addSecondFigure(page)
   await expect(page.locator('[data-view-tweening]')).toHaveCount(0)
+  // first-ok: 两张图任选一张都行，选中后拖它的右边触发提示卡
   await page.locator('[data-object-id]').first().click()
   const handle = page.locator('[data-handle="e"]')
   await expect(handle).toHaveCount(1)
@@ -275,10 +277,13 @@ test.describe('新手引导', () => {
     expect(inside.length, '没有扫进 iframe：判据是空的').toBeGreaterThan(0)
     const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
-    // 防把要操作的那一处也藏掉：「内容」那一行与画布不在 inert 里
-    await expect(stage.locator('[data-inspector-panel] [data-prop="text"]').first()).not.toHaveAttribute('inert', /.*/)
-    expect(await stage.locator('[data-prop="text"]').first().evaluate((el) => el.closest('[inert]') === null)).toBe(true)
-    expect(await stage.locator('[data-canvas-stage]').first().evaluate((el) => el.closest('[inert]') === null)).toBe(true)
+    // 压淡标记不能把要操作的那一处也藏掉：画布照常可用；点中 y 轴标题后，右栏的「内容」那一行也照常可用
+    const inInert = (els: Element[]) => els.map((el) => el.closest('[inert]') !== null)
+    expect(await stage.locator('[data-canvas-stage]').evaluateAll(inInert)).toEqual([false])
+    await stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]').click()
+    const textRows = stage.locator('[data-inspector-panel] [data-prop="text"]')
+    await expect.poll(() => textRows.count(), { timeout: 15_000 }).toBeGreaterThan(0)
+    expect((await textRows.evaluateAll(inInert)).every((x) => !x)).toBe(true)
     // 压淡的确实标上了（判据不是空的）
     expect(await stage.locator('[data-stage-dim-inert]').count()).toBeGreaterThan(0)
   })
