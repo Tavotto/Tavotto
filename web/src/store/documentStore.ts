@@ -53,7 +53,11 @@ import {
   canvasToDoc,
   docToCanvas,
   emptyProject,
+  futureSchemaOf,
   migrateToProject,
+  projectMetaOf,
+  unknownCanvasKeys,
+  type ProjectMeta,
 } from '@/types/document'
 import { remapLineIds } from '@/lib/pathText'
 import { pruneLiveCorners } from '@/lib/liveCornerRecord'
@@ -559,7 +563,7 @@ interface DocumentState {
   /** 本次编辑会话的项目文档身份；自动保存槽位、最近文档、版本都按它索引 */
   documentId: string
   /** 项目级元数据（schema 3 顶层）；画布名在 doc.name / canvases[].name */
-  projectMeta: { id: string; name: string; createdAt: number }
+  projectMeta: ProjectMeta
   /** 全部画布（数组序 = 显示顺序）；激活画布的内容以 doc 为准，此处为最后同步的快照 */
   canvases: CanvasData[]
   activeCanvasId: string
@@ -840,9 +844,11 @@ const INITIAL = emptyProject()
 export function projectFromState(
   s: Pick<DocumentState, 'projectMeta' | 'canvases' | 'activeCanvasId' | 'doc'>,
 ): ProjectDocument {
+  // 不认识的键（顶层 / project）先铺、已知字段后写：未知键压不过已知字段；`requires` 原样带回
   const project: ProjectDocument = {
+    ...s.projectMeta.extras,
     schema: SCHEMA_PROJECT,
-    project: { id: s.projectMeta.id, name: s.projectMeta.name },
+    project: { ...s.projectMeta.infoExtras, id: s.projectMeta.id, name: s.projectMeta.name },
     canvases: s.canvases.map((c) =>
       c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
     ),
@@ -1288,6 +1294,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         order: g.order.map((x) => idMap.get(x)).filter((x): x is string => !!x),
       }))
     const copy: CanvasData = {
+      // 不认识的键跟着复制（深拷贝：两张画布不共享引用）；已知字段后写、压得过它
+      ...structuredClone(unknownCanvasKeys(synced)),
       id: nid,
       name: t('history.duplicateCanvasSuffix', { ns: 'workspace', name: synced.name }),
       page: { ...synced.page },
@@ -1402,7 +1410,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       set({
         doc: canvasToDoc(active),
         documentId: nextId,
-        projectMeta: { id: pd.project.id, name: pd.project.name, createdAt: pd.createdAt },
+        projectMeta: projectMetaOf(pd),
         canvases: pd.canvases,
         activeCanvasId: active.id,
         canvasSessions: {},
@@ -2575,14 +2583,6 @@ export interface LoadedDoc {
   kind: ProbeResult['kind']
 }
 
-/** `migrateToProject` 认不出的载荷里，是不是一份"来自更新的 Tavotto"？ */
-function futureSchemaOf(raw: unknown): number | null {
-  const d = raw as { schema?: unknown } | null
-  if (!d || typeof d !== 'object') return null
-  const schema = d.schema
-  return typeof schema === 'number' && schema > SCHEMA_CURRENT ? schema : null
-}
-
 /**
  * 一次只读探测的结果（零副作用：不记 revision / 基线，不挪恢复副本，不 `dropRecovery`，不排队写盘）。
  * 选中并且仍有提交权的那一份再交给 `acceptProbe` 落账。
@@ -2853,7 +2853,7 @@ function applyProject(pd: ProjectDocument, id: string, opts: { dirty: boolean })
   useDocumentStore.setState({
     doc: canvasToDoc(active),
     documentId: id,
-    projectMeta: { id: pd.project.id, name: pd.project.name, createdAt: pd.createdAt },
+    projectMeta: projectMetaOf(pd),
     canvases: pd.canvases,
     activeCanvasId: active.id,
     canvasSessions: {},

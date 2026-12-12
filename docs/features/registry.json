@@ -471,6 +471,38 @@
       ]
     },
     {
+      "id": "canvas.welcome-batch",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "首次打开：空画布中央列出此文件夹的全部图，「全部添加到画布」一步加入，尚未生成的在后台逐张生成并放进同一张画布；只有 1 张图时主按钮是「打开」直接进单图编辑",
+        "en-US": "First open: the empty canvas lists every figure in the folder; “Add all to canvas” adds them in one step and draws the not-yet-generated ones in the background into the same canvas; a folder with a single figure shows “Open” and goes straight to single-figure editing"
+      },
+      "entry": "打开含绘图脚本或图的文件夹 → 空画布中央的欢迎状态",
+      "e2e": [
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "首次打开：欢迎状态列出 9 张图、不弹准备卡；全部添加后已有的立即出现、其余逐张出现在同一张画布，出错的不挡别人；撤销一次回到点击之前"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "只有 1 张图的文件夹：主按钮是「打开」，点它直接进单图编辑（不先放进画布）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：出错的脚本改好后从卡片重新运行，图回到原画布的原格（不新建画布、不进图内编辑、不选中），九张两两不相交"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "批后补落：要先选运行目录的脚本，处理完后图回到它自己的格（不真装依赖）"
+        },
+        {
+          "spec": "first-open-welcome.spec.ts",
+          "title": "拖动中有图生成完：不并进那次拖动，松手后图落进自己的格；撤销先撤图、再撤拖动"
+        }
+      ]
+    },
+    {
       "id": "canvas.multi-context-bar-align",
       "status": "active",
       "platform": "both",

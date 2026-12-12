@@ -532,11 +532,45 @@ describe('等待期间与失败', () => {
     for (const code of ['unavailable', 'invalid_plan', 'not_converged', 'render_failed'] as const) {
       quickLayoutPlan.mockResolvedValueOnce({ ok: false, code })
       expect(await runQuickLayout('double', 3)).toBe('failed')
-      expect(statusText()).toBe('这次没排好，再试一次')
+      expect(statusText()).toBe(code === 'unavailable' ? 'Pro 组件暂时没有响应，请稍后重试。' : '本次排版未能完成，图形未作改动，请稍后重试。')
       expect(useUiStore.getState().statusTone).toBe('info')
     }
     expect(JSON.stringify(s().doc)).toBe(before)
     expect(s().past.length).toBe(depth)
+  })
+
+  it('后端点了名：说清是哪张图、为什么，「查看该图」选中它；点名的图已不在就说通用的一句', async () => {
+    seed(panel('p1'), panel('p2', { fileId: 'out/a_very_long_figure_name_for_route_comparison.pdf' }))
+    for (const [code, want] of [
+      ['render_failed', '暂时无法生成，修复后即可排版。'],
+      ['not_converged', '的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。'],
+    ] as const) {
+      useSelectionStore.getState().clear()
+      quickLayoutPlan.mockResolvedValueOnce({ ok: false, code, refs: ['p2'] })
+      expect(await runQuickLayout('double', 3)).toBe('failed')
+      expect(statusText()).toMatch(/^「a_very.*….*\.pdf」/) // 中间省略，保头保尾
+      expect(statusText().endsWith(want)).toBe(true)
+      useUiStore.getState().statusAction!.run()
+      expect(useSelectionStore.getState().ids).toEqual(['p2'])
+    }
+    useSelectionStore.getState().clear()
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'render_failed', refs: ['gone'] })
+    await runQuickLayout('double', 3)
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
+  })
+
+  it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {
+    seed(panel('p1'), panel('p2'))
+    setPageSize(150, 90)
+    quickLayoutPlan.mockResolvedValueOnce({ ok: false, code: 'page_too_small' })
+    expect(await runQuickLayout('double', 3)).toBe('failed')
+    expect(lastRequest().canvas).toBe('keep')
+    const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
+    quickLayoutPlan.mockResolvedValueOnce({ ...plan, notes: [{ code: 'columns_reduced', ref: '', count: 1 }] })
+    useUiStore.getState().statusAction!.run()
+    await vi.waitFor(() => expect(statusText()).toBe('已完成排版'))
+    expect(lastRequest().canvas).toBe('fit')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('文字较多，已改为 1 列排版')
   })
 
   it('请求抛了（不知道服务端走到哪）：不 commit，所有发出去的图重放', async () => {
@@ -546,7 +580,7 @@ describe('等待期间与失败', () => {
     expect(await runQuickLayout('double', 3)).toBe('failed')
     expect(s().past.length).toBe(depth)
     expect(requestRender).toHaveBeenCalledTimes(2)
-    expect(statusText()).toBe('这次没排好，再试一次')
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
   })
 
   it('not_licensed：不说话（交给 PremiumLock），不 commit', async () => {
@@ -677,7 +711,7 @@ describe('排列 / 画布 / 网格记忆（ADR 0199 修订）', () => {
     const depth = s().past.length
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     expect(await run()).toBe('failed')
-    expect(statusText()).toBe('画布放不下这几张图，可以减少列数或调大画布')
+    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
     expect(useUiStore.getState().statusTone).toBe('info')
     expect(s().past.length).toBe(depth)
     expect(s().doc.quickLayout).toBeUndefined()
@@ -809,14 +843,14 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     expect(await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })).toBe('failed')
     expect(s().past.length).toBe(depth)
     expect(useQuickLayoutStore.getState().preview).toBeNull()
-    expect(statusText()).toBe('这次没排好，再试一次')
+    expect(statusText()).toBe('本次排版未能完成，图形未作改动，请稍后重试。')
   })
 
   it('page_too_small 同样一句话', async () => {
     await laidOut()
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'page_too_small' })
     await runQuickLayoutRatios({ cols: [1, 2], rows: [1] })
-    expect(statusText()).toBe('画布放不下这几张图，可以减少列数或调大画布')
+    expect(statusText()).toBe('当前画布放不下这几张图，可让画布随内容调整。')
   })
 
   it('等待期间文档变了：丢弃、不 commit', async () => {

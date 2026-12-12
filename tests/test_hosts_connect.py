@@ -255,6 +255,7 @@ def test_list_reports_each_host(home):
         "label": "Cursor",
         "installed": True,
         "connected": True,
+        "state": "connected",
         "skill": "current",
         "version": H.hostskills._version(),  # 技能校验记录里的版本（本机读）
     }
@@ -355,6 +356,7 @@ def test_antigravity_writes_both_config_files_and_disconnect_drops_both(home, pr
         "label": "Antigravity",
         "installed": True,
         "connected": True,
+        "state": "connected",
         "skill": "current",
         "version": H.hostskills._version(),  # 技能校验记录里的版本（本机读）
     }

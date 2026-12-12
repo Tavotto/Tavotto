@@ -998,9 +998,9 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
     return any(_type_ok(t, s, col, mixed_ok) for t in tokens)
 
 
-def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
-    return adf.unit_key(col)
+def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
+    """这一列的单位，供「是不是同一个单位」的判定用（`ai_data_figure.column_unit`：列名后缀优先，其次单位行——不给摘要就只看列名）；认不出 → None。"""
+    return adf.column_unit(col, s)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -1012,7 +1012,7 @@ def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
         c not in s.per_column or c in s.id_like or not numeric_like(s.per_column[c]) for c in cols
     ):
         return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def id_group_ok(s: adf.DataSummary, col: str) -> bool:
@@ -1117,7 +1117,7 @@ def stack_ok(s: adf.DataSummary, cols) -> bool:
         col = s.per_column.get(c) if isinstance(c, str) else None
         if col is None or c in s.id_like or col.kind != "numeric" or col.numeric < STACK_MIN_N:
             return False
-    return len({u for u in (_unit_of(c) for c in cols) if u}) <= 1
+    return len({u for u in (_unit_of(c, s) for c in cols) if u}) <= 1
 
 
 def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
@@ -1178,7 +1178,7 @@ def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         P.append(Problem("roles_invalid", "stack", "2+"))
     if P:
         return P
-    if len({u for u in (_unit_of(c) for c in recipe.stack) if u}) > 1:
+    if len({u for u in (_unit_of(c, s) for c in recipe.stack) if u}) > 1:
         return [Problem("dual_axis_unsupported", "stack")]
     vname, cname = stack_names(recipe.stack)
     if recipe.y != (vname,):
@@ -1975,7 +1975,7 @@ def validate_recipe(
     if recipe.coord == "polar" and not spec.polar:
         P.append(Problem("coord_not_allowed", "coord"))
     if len(recipe.y) > 1 and cols_ok:
-        units = {u for u in (_unit_of(c) for c in recipe.y) if u}
+        units = {u for u in (_unit_of(c, s) for c in recipe.y) if u}
         if len(units) > 1:
             P.append(Problem("dual_axis_unsupported", "y", ",".join(sorted(units))))
     if spec.key == "matrix":
@@ -2646,9 +2646,80 @@ def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles
     return _Roles(tuple(ys), (), None, False, options, (), tuple(ys))
 
 
+def _structural_x(s: adf.DataSummary, cols: list[str]) -> str | None:
+    """没人说横轴是谁时，结构上认得出的那一列（`cols` = 可当横轴的列，表里的列顺序；次序与 `_resolve_roles_raw` 的默认相同）：
+    日期 > 等距网格 > `design` 线索 > 宽表第一列；都没有 = None（不按位置猜）。"""
+    dates = [c for c in cols if s.per_column[c].kind == "date"]
+    if dates:
+        return dates[0]
+    dz = _effective_design(s)
+    gx = _grid_pick(s, cols, dz)
+    if gx is not None:
+        return gx[0]
+    ranked = [c for c in cols if _design_rank(s, c, dz) is not None]
+    if ranked:
+        return min(ranked, key=lambda c: _design_rank(s, c, dz))
+    return cols[0] if s.layout == "wide" and cols and cols[0] == s.columns[0] else None
+
+
+#: 话里说的是**两列之间的关系**（散点），不是两条线：只用来让「点名两列」保持「第一列对第二列」，不凭它认任何角色
+_PAIR_WORDS = re.compile(r"correlat|scatter|relationship|相关|散点|关系", re.I)
+
+
+def _hint_picks(s: adf.DataSummary, hint: str | None, picks: dict) -> dict:
+    """把整句话里点名的列落成 `picks` 的形状（**只补没有的键**，用户 / 模型给的 `picks` 一律优先），交给同一套校验：
+
+    * 横轴：话里明说的那一列（`ai_data_figure._x_from_phrase`），得是日期 / 数值列（文字列仍走分组 / 类别横轴的既有规则）；
+    * 纵轴：点名的数值列去掉横轴，**两列以上就一起当纵轴**（`multi_y_ok`：同单位、至多 `MULTI_Y_MAX` 列）。没明说横轴时先认结构上的横轴
+      （`_structural_x`）——它也被点名了就是横轴，不算纵轴；结构上也认不出、或说的是两列的相关（`_PAIR_WORDS`）就不补，走原来的「第一列对第二列」；
+    * 明说了横轴、而几列不能同轴（单位不同、太多）：横轴照认，纵轴只取点名的第一列，不再拿第二列去当横轴。"""
+    if not hint or s.layout == "matrix":
+        return picks
+    plottable = [
+        c
+        for c in s.columns
+        if c not in s.id_like and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
+    ]
+    # 整列一个值的列当不了横轴，但点名要画的仍是一条线（恒为 1 的对照）：只在挑横轴时排除，不从纵轴里悄悄丢掉
+    usable = [c for c in plottable if not single_valued(s, c)]
+    out = dict(picks)
+    px = picks.get("x")
+    x = adf._x_from_phrase(hint, s.columns)
+    x = x if x in usable else None
+    if x is not None and "x" not in picks and x not in _as_list(picks.get("y")):
+        out["x"] = x
+    if "y" in picks or x_text_pick(s, px) is not None or px == "none":
+        return out
+    axis = px if px in usable else x
+    named = [c for c in adf._mentioned(hint, s.columns) if c in plottable and c != axis]
+    ys = [c for c in named if s.per_column[c].kind != "date" and c != picks.get("group")]
+    # 误差列 / 样本量列与测量值一起被点名（`plot mean and sd over dose`）：它们说的是误差线，不是另外几条线
+    aside = {*error_columns(s), *sample_size_columns(s)}
+    ys = [c for c in ys if c not in aside] or ys
+    if axis is None:
+        axis = _structural_x(s, [c for c in usable if not _counter_col(s, c)])
+        if axis is None or len(named) < 2:
+            return out
+        if axis in named:
+            out["x"] = axis
+            ys = [c for c in ys if c != axis]
+        elif len(ys) < 2 or not multi_y_ok(s, ys) or (len(ys) == 2 and _PAIR_WORDS.search(hint)):
+            return (
+                out  # 没说横轴、这几列又不能同轴，或说的就是两列之间的关系：照旧「第一列对第二列」
+            )
+    if ys:
+        out["y"] = ys if len(ys) >= 2 and multi_y_ok(s, ys) else ys[0]
+    return out
+
+
+def _as_list(v) -> list:
+    return v if isinstance(v, list) else [v]
+
+
 def _resolve_roles(
     entry: adf.TableEntry, hint: str | None, picks: dict
 ) -> _Roles | NeedsChoice | str:
+    picks = _hint_picks(entry.summary, hint, picks)
     stacked = _stack_roles(entry, hint, picks)
     if stacked is not None:
         return stacked
@@ -2907,6 +2978,7 @@ def _resolve_roles_raw(
     `dates` = 日期列；`cats` = `groups` 里的列（去掉 ids，列顺序）。`hint` 里按词点名的列（`ai_data_figure._mentioned`，
     不做语义猜测）和选择题的回答 `picks`（键 `y` / `group` / `x`，值是列名或 `unsure`）都算「指定」。
 
+    0. 话里的点名先由 `_hint_picks` 落成 `picks`（明说的横轴、点名的多列纵轴），下面的「点名」是它没补时的退路（散点的两列、只点名一列）。
     1. **y（测的量）**：`picks.y` → 点名的第一个数值列 → 只有一个 `nums` 就是它 → 宽表（layout `wide`、第一列是数值 / 日期）：
        第一列是 x、其余数值列都是 y（至多 3 个，更多就问）→ 其它情况有多个数值列：**问**（选项 = 前 4 个数值列）；
        `unsure` 的默认 = 最后一个数值列（惯例：条件 / 时间在前、测量值在后）；没有数值列 → 画不了（`no_numeric_column`）。
@@ -3004,7 +3076,7 @@ def _resolve_roles_raw(
         else:
             multi = list(p) if all(isinstance(c, str) for c in p) and multi_y_ok(s, p) else None
             p = None
-    named_y = [c for c in named if c in nums]
+    named_y = [c for c in named if c in nums and c != picks.get("x")]  # 已定为横轴的不再当纵轴
     if multi is not None:
         ys = multi
     elif p in nums:
@@ -3257,6 +3329,10 @@ def _y_pairs(
 
 #: 排序点图改用对数纵轴的门槛：画出来的值全是正数、最大 / 最小 ≥ 这个倍数（三个数量级）
 RANKING_LOG_RATIO = 1000.0
+#: 趋势图横轴改对数的判据（`_geometric_x`）：至少几个不同取值、最大 / 最小至少多少倍、相邻对数间距的变异系数上限
+LOG_X_MIN_LEVELS = 4
+LOG_X_MIN_RATIO = 1000.0
+LOG_X_MAX_CV = 0.3
 
 
 def _label_columns(
@@ -3273,6 +3349,35 @@ def _label_columns(
         if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
             labels.append(c)
     return labels
+
+
+def _geometric_x(
+    values: adf.DataSummary | None, roles: _Roles, cells: dict[str, CellRule] | None = None
+) -> bool:
+    """有序横轴是不是「按倍数取的」几档（0.001、0.01 … 100 µM 这样的剂量）：线性轴上小的几档会挤成一点，趋势图改对数横轴（ADR 0178 修订 2026-12-11）。
+    **只看取值、不看列名，全部满足才是**：①要有行数据的小表，横轴是数值（不是日期）；②真会画的点（横轴与任一纵轴都有数）的横坐标全部 > 0——
+    含 0 的对照组在对数轴上画不出来，整张保持线性、一个点不丢（准则 G-001）；③不同取值至少 `LOG_X_MIN_LEVELS` 个；④最大 / 最小 ≥ `LOG_X_MIN_RATIO`；
+    ⑤相邻两档的对数间距大致相同（变异系数 < `LOG_X_MAX_CV`）——随手量到的、只是跨度大的横轴不算。"""
+    if values is None or not values.rows or not roles.x_numeric or roles.x_ord is None:
+        return False
+    # 按**真会画的值**判（与 `_ranking_shape` 同理）：夹着文字的格子先套上用户定的处理规则
+    rules = [cells[c].args() for c in (roles.x_ord, *roles.ys) if c in (cells or {})]
+    if rules:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+        values = replace(values, rows=rows)
+    v = _Values(values)
+    xs = v.nums(roles.x_ord)
+    if any(
+        x is not None and x <= 0 for x in xs
+    ):  # 与 `validate_recipe` 的 `log_nonpositive` 同一口径
+        return False
+    drawn = {x for c in roles.ys for x, y in zip(xs, v.nums(c)) if x is not None and y is not None}
+    if len(drawn) < LOG_X_MIN_LEVELS or max(drawn) / min(drawn) < LOG_X_MIN_RATIO:
+        return False
+    logs = [math.log10(x) for x in sorted(drawn)]
+    gaps = [b - a for a, b in zip(logs, logs[1:])]
+    mean = sum(gaps) / len(gaps)
+    return math.sqrt(sum((g - mean) ** 2 for g in gaps) / len(gaps)) / mean < LOG_X_MAX_CV
 
 
 def _ranking_shape(
@@ -4013,6 +4118,18 @@ def default_candidates(
         groups.append(list(alts))
 
     cats = roles.cats
+    # 按倍数取的横轴（剂量、稀释倍数）：趋势类默认对数横轴；用户点了「改用线性刻度」（`picks.x_scale == "linear"`）就照线性画。
+    # 响应报 `x_scale` 只在判据成立时有（`log` / `linear`），界面据此写依据与切换；别的表逐字不变
+    log_x: dict = {}
+    if (
+        view_entry is entry
+        and "trend" in ok_families
+        and not x_independent
+        and _geometric_x(values, roles, cells)
+    ):
+        role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
+        if role_info["x_scale"] == "log":
+            log_x = {"scale": "log_x"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:
@@ -4044,6 +4161,7 @@ def default_candidates(
                             [("points", "none", "main"), ("line", "none", "overlay")],
                             roles.ys,
                             x=summ["x"],
+                            **log_x,
                             **({"group": summ["group"]} if summ["group"] else {}),
                             **({"facet": summ["facet"]} if summ["facet"] else {}),
                             **err_roles,
@@ -4165,6 +4283,7 @@ def default_candidates(
                             roles.ys,
                             x=x,
                             unit=unit,
+                            **log_x,
                             **gx,
                         ),
                     )
@@ -4179,6 +4298,7 @@ def default_candidates(
                         [("points", "none", "main"), ("line", "none", "overlay")],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),
@@ -4195,6 +4315,7 @@ def default_candidates(
                         ],
                         roles.ys,
                         x=x,
+                        **log_x,
                         **gx,
                     ),
                 ),

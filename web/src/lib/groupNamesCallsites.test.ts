@@ -22,6 +22,7 @@ const rel = (p: string) => path.relative(SRC, p).split(path.sep).join('/')
 /** 改链（拆组 / 成组 / 孤儿蒙版 / 复制换 id）：setGroupPath 清链外键，不需要继承；`derive` = 派生新对象，必须同时调 `inheritGroupNames` */
 const CALLERS: Record<string, 'chain' | 'derive'> = {
   'store/actions.ts': 'chain', // groupUnits / releaseOrphanMasks / ungroupSelected；复制走 remapGroupPath（键跟着换）
+  'lib/pasteMaterialize.ts': 'chain', // 把别的画布上的图加到当前画布：副本清空组路径（组不在这张画布上）
   'store/pathTextActions.ts': 'derive',
   'store/textOutlineActions.ts': 'derive',
   'store/svgImportActions.ts': 'derive',

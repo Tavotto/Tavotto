@@ -702,7 +702,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 2. **只在原读法读不成时才猜**：XLSX 没有「猜的 → 让用户点一行」的界面（`header_rows` 的点行只给文本表），所以不拿猜测改写现在读得对的表：v2 读 XLSX 时，第一条非空行读不成表头（`data_header_invalid`，与文本表「猜的表头读不出合格的表」同一个信号）才调 `xlsx_header_guess`；猜不出（没有成块的数据 / 没有候选 / 猜的还是第一行 / 候选里有单位行）或猜的行也读不成，仍报原来的错。读得对的表（常态）一个字节都不变。
 3. **行号的往返**：`inspect_data_source(…, header_row=N)` 现在对 XLSX 生效（工作表里的行号，与文本表同一口径）：跳过 N 之前的行；N 落在空行上读它之后的第一条非空行；超出末尾 `data_header_row_invalid`。**真的跳过了行**才把真正的表头行号记进摘要（`header_row` = `header_line`），常态两者仍是 None；出图 / 合画 / 提交那几处把 `header_line` 当 `header_row` 传回来重读，读出同一张表。
 4. **脚本同源**：运行时函数 `read_xlsx(path, sheet, header_row=None)` 多一个可选参数，按 `xlsxread` 的行号跳过标题行；模板只在摘要记了行号时才把它写进 `read_xlsx(DATA, SHEET, 3)`（`_xlsx_reader_expr`，含合画每一份），其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 追加一行。
-5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
+5. **没做**：XLSX 不切单位行（候选里有单位行就不猜）（**2026-12-11 已做，见文末修订**）；不给 XLSX 做「没有表头」（第 3 项的纯数字表只管文本表）；不改界面、不加点行的入口；v1 的 XLSX 读法逐字不变（标题行在前仍是 `data_header_invalid`）。
 
 ## 修订（2026-11-27）：读脏表之三——第一行整行都是数值 = 没有表头（`iter_table(no_header=)`）
 
@@ -1309,3 +1309,37 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **4. 文案**：候选卡标题「平面分布图」/ Field map；说明「按数值为每个位置着色，直观呈现该量在平面上的分布。」/ Colors each position by its value to show how the quantity varies across the plane.；`field_not_planar`：「平面分布图需要两个坐标均有变化，且几乎每个位置仅对应一行数据；当前数据不满足条件，因此未绘制。」/ A field map needs both coordinates to vary and nearly every position to appear only once. This data doesn't meet those conditions, so no map was drawn.
 * **改回坐标就回到平面分布图**：点名的横轴 / 纵轴本身是一对位置坐标（纵轴改成高度后又改回 y 时就是这样）时仍画平面分布图，颜色取点名的列或缺省的那一列（`_picked_pair`）——两个位置互画的散点没有意义，也不算改写用户的选择。
+
+## 修订（2026-12-11）：一句话点名多列——点名的列一起当纵轴，「随 X 变化 / over X / vs X」里的 X 当横轴（`ai_data_recipe._hint_picks` / `_structural_x`、`ai_data_figure._x_from_phrase`）
+
+**问题**（外部评审 2026-12-11，8 句中英文请求 8 句都错）：`plot ctrl, drugA, drugB and drugC against time_h` 画成「ctrl 对 drugA」一条线。`_resolve_roles_raw` 里话中点名的列，纵轴只取第一个、横轴取剩下的第一个；v1 就有的「against / 随…变化」识别没有接到 v2。助手的 `propose_figures(hint)` 又正要求模型把列名写进一句话，所以这是主路径。
+
+1. **先落成 `picks`，再走原来的校验**：`_resolve_roles` 开头由 `_hint_picks` 把话里的点名补成 `picks.x` / `picks.y`（只补没有的键；右栏 / 模型给的 `picks` 一律优先），之后 `multi_y_ok`、「没有横轴就不画多列」的回退、`multi_y_not_drawn` 全部照旧，不另开一条路。
+2. **横轴**：`_x_from_phrase` 认列名原文紧跟在关键词后面的写法（列名可以带空格、括号：`Time (min)`、`Sample A`），先认「随 / 横轴是 / 以 X 为横轴 / over / across / as a function of」，再认「vs / versus / against」。`averaged over X`、`across A, B and C`（在列举）不认；`by X` 不认（多半是分组）。文字列不走这里。
+3. **没明说横轴**：先看结构上的横轴（日期 > 等距网格 > `design` 线索 > 宽表第一列，与默认横轴同一次序）。它也被点名了就是横轴、不算纵轴。结构上认不出、几列不能同轴、或说的是两列的相关 / 散点（`_PAIR_WORDS`）时不补，照旧「第一列对第二列」。
+4. **不能同轴**（单位不同、超过 `MULTI_Y_MAX` 列）而横轴明说了：横轴照认，纵轴只画点名的第一列，不拿第二列去当横轴。分面是另一件事，没做。误差列 / 样本量列与测量值一起点名时不另画成线。
+5. **没采纳评审的一条**：「纵轴拿不准时取第一列而不是最后一列」。实测会把身高 / 体重 / 性别这类现在画对的表横纵轴对调。
+6. **度量**：`data_figure_bench.py --suite roles --arm rules --cases all` 与 `--suite recommend` 改动前后逐字相同。看护 `tests/test_ai_data_hint_columns.py`（断言推荐那张图实际画的列）。
+
+## 修订（2026-12-11）：按倍数取值的横轴默认画成对数刻度（`ai_data_recipe._geometric_x`）
+
+**问题**（外部评审 2026-12-11 P5，题库 RC-P04A）：剂量 0.001–100 µM 跨 5 个数量级，线性横轴把小的四档挤在最左边不到 1% 的宽度里。模板本来就会画对数横轴，规则从不选。维护者同意做。
+
+1. **判据只看取值、不看列名**，五条全满足：有行数据的小表且横轴是数值；真会画的点横坐标全部 > 0；不同取值 ≥ 4；最大 / 最小 ≥ 1000；相邻对数间距的变异系数 < 0.3。最后一条挡住「随手量到、只是跨度大」的横轴。
+2. **含 0 的对照组一律线性**（RC-H09、准则 G-001）：对数轴画不出 0，不许悄悄丢点。评审建议的「对数版当备选并注明 0 对照不画」没做——那仍是丢点；要等「0 对照标在轴外」的模板。
+3. **只管趋势一族**（`line_points` / `line_band` / `line_units` / `line_err`，整族刻度一致），**不新增画法码**：码不变，配方 `scale="log_x"`。散点不跟着换：它的拟合线在对数轴上是另一个模型（对 log₁₀x 的直线），不替用户换。
+4. **先判再建配方**：不先给对数再让 `validate_recipe` 拒——那会让同组的折线与折线带一起落进 dropped。
+5. **响应**：`roles.x_scale`（`log` / `linear`，判据成立时才有）、候选 `values.scale`（非线性才有）；其余响应逐字不变。**改回线性**：依据行上的文字按钮 → `answers.x_scale = "linear"`（闭集；点回对数 = 去掉这个键；不算接管列角色、进幂等键；换了横轴就清掉）。
+6. **度量**：`data_figure_bench.py --suite recommend` 规则第一名 32/41 → 33/41，只有 RC-P04A 由错变对，RC-H09 不变；`--suite roles` 逐字相同。看护 `tests/test_ai_data_log_x.py`、`tests/test_data_figure_recommend_cases.py`、`web/src/components/datastudio/dataXScale.test.tsx`。
+
+## 修订（2026-12-11）：XLSX 列名行下面的单位行切掉，单位进轴标题（`ai_data_figure._units_below` / `DataSummary.col_units` / `column_unit`、`read_xlsx(…, units_row)`）
+
+**问题**（外部评审 2026-12-11）：「列名行 + 单位行」的工作表，单位行让每一列都成了「混合」，版式判不出，默认只画最后一列一条线；前面再有一行标题时，`xlsx_header_guess` 遇到单位行直接放弃，报「表头有空列名或重复列名」——用户的表头并没有错。
+
+1. **切单位行**（只在 v2）：列名行像名字、下一条整行都是裸写的单位（空格子不算；括号包着的仍不认）、再下一条里对应的列是数，三条都成立才切（`_units_below`）。第三条是护栏：`M | （空）`（性别 M、数值缺失）是观测，不许当单位行丢掉。`xlsx_header_guess` 不再因单位行放弃，标题 + 列名 + 单位三行的导出读得成。v1 逐字不变。
+2. **脚本同源**：运行时函数 `read_xlsx` 多一个可选参数 `units_row`，只在认出单位行时写进脚本；其余脚本逐字不变。公共模块换名，`PINNED_RUNTIME_NAME` 更新。
+3. **单位记下来**：`DataSummary.col_units`（文本表与 XLSX 都有；不进 `to_dict`）。轴标题补成 `Time (min)`；几列共用一根轴、没有共同量名但单位行里同一个单位时写 `(a.u.)`，图例不再逐条重复。列名自己带单位时以列名为准；判能不能同轴时，列名末尾括号里的单位（`Mass (g)`）同样算数。合画只在每一份写得一样时才用。
+4. **能不能同轴也看它**：`multi_y_ok` / `stack_ok` / `validate_recipe` 的「单位至多一种」改看 `column_unit`（列名优先，其次单位行）——单位行里一列 g、一列 mm 时不再画到同一根轴上。
+5. **认得的单位写法变宽**（`_unit_cell`，文本表与 XLSX 共用，只用来认「这一行是单位行」）：`kN`、`mg/mL`、`µM`、`cm⁻¹`、`1/cm`、`mol·L-1` 等，按 `/`、`·`、空格拆开后逐节都得是认得的记号。列名后缀的闭集 `UNITS` 没动。
+6. **没做**：括号写法的单位行；XLSX 点行选表头的界面；「某列开头夹着一两格文字就当数值列」（评审的另一条建议）——切掉单位行后已无必要，而它会改动许多表的版式判定。
+7. **看护**：`tests/test_ai_data_xlsx_units.py`（父进程与脚本读出同一张表、护栏反例、出图 → 提交整条链）。

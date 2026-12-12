@@ -19,7 +19,7 @@ import {
   type RecoveryCandidateItem,
   type SessionIndexStatus,
 } from '@/lib/api'
-import { SCHEMA_CURRENT, migrateToProject, type ProjectDocument } from '@/types/document'
+import { SCHEMA_CURRENT, futureSchemaOf, migrateToProject, type ProjectDocument } from '@/types/document'
 
 /** 每页读多少行（后端上限 100） */
 export const CANDIDATE_PAGE = 50
@@ -236,7 +236,7 @@ async function doRecover(
   if (src.kind === 'unavailable') return { kind: 'issue', reason: 'unavailable' }
   if (src.kind === 'invalid') return { kind: 'issue', reason: src.code === 'chart_source_mismatch' ? 'chart_source_mismatch' : 'invalid' }
   const raw = src.doc as { schema?: unknown; updatedAt?: unknown } | null
-  if (raw && typeof raw.schema === 'number' && raw.schema > SCHEMA_CURRENT) {
+  if (futureSchemaOf(raw) !== null) {
     return { kind: 'issue', reason: 'too_new' }
   }
   // 预览之后源正文是不是变了：有 hash 比 hash；拿不到 hash（旧后端 / 代理吃了响应头）退回文档自报的 updatedAt

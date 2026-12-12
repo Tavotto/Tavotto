@@ -341,7 +341,7 @@ describe('助手站', () => {
     // 内容区只有标题与「连接区 + 按钮」两块：没有四件事、选项、可粘贴的写法
     expect([...q('[data-story-step]')!.children].map((x) => x.tagName === 'H1' || x.hasAttribute('data-story-below'))).toEqual([true, true])
     expect(q('[data-story-tasks]')).toBeNull()
-    expect(q('[data-connect-outbound]')).toBeNull()
+    expect(q('[data-connect-privacy]')).toBeNull()
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
     expect(q('[data-connect-starter="key"]')).not.toBeNull()
@@ -373,7 +373,7 @@ describe('助手站', () => {
     await toAssistant()
     await click('[data-connect-layer-open="key"]')
     expect(q('[data-connect-layered="keys"]')).not.toBeNull()
-    expect(q('[data-connect-outbound]')).toBeNull()
+    expect(q('[data-connect-privacy]')).toBeNull()
     await click('[data-connect-layer-back]')
     expect(q('[data-connect-layered="root"]')).not.toBeNull()
     await click('[data-connect-layer-open="other"]')
@@ -432,8 +432,8 @@ describe('助手站', () => {
     // 未连接：全页唯一的实心按钮就是表单的「连接」，「稍后」仍是文字样式
     expect([...host.querySelectorAll('[data-story-left] [data-variant="primary"]')].length).toBe(1)
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
-    // 第三层也没有外发说明（只在真连接弹窗里）
-    expect(q('[data-connect-outbound]')).toBeNull()
+    // 第三层也没有「隐私政策」链接（只在真连接弹窗里）
+    expect(q('[data-connect-privacy]')).toBeNull()
   })
 
   it('第一行左侧是分层专用的短句「有 ChatGPT 订阅」；未连接时全页没有实心主按钮', async () => {

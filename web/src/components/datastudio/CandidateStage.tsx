@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
-import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
+import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
@@ -105,6 +106,7 @@ export function CandidateStage({
   xNotes,
   yNote,
   roleNotes,
+  xScale,
   ai,
   compact = false,
 }: {
@@ -143,6 +145,8 @@ export function CandidateStage({
   yNote?: string[] | null
   /** 依据行末尾的两句：横轴凭什么定下（`x_basis`）、宽表系列多于默认列数时只画了前几列；已翻译好，没有 = 空 */
   roleNotes?: string[]
+  /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
+  xScale?: 'log' | 'linear' | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -197,6 +201,7 @@ export function CandidateStage({
   // 依据行末尾可以依次接多句各自成句的话（中文句号后直接连、英文空一格，`joinBasisSentences`）；后面再有新的一句只往这个数组里加
   const groupBasis = groupBasisOf(groupLevels)
   const groupSentence = groupBasis && (groupLevels!.status === 'rejected' || Array.isArray(sel.values?.group_keep)) ? t(groupBasis.key, groupBasis.params) : null
+  const scale = xScaleOf({ xScale }, sel.title_code)
   // 算出来的误差线缺了哪几处：只放在整句的 title 里（最多 8 个，多了加「等」），灰字本身仍是一行
   // 只有一处时句子里已经点了名，不再用 title 重复一遍
   const missingTip = basis && basis.missingFor.length > 1
@@ -235,7 +240,7 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -262,8 +267,20 @@ export function CandidateStage({
                 yNote ? t('dataFigureV2.basis.yNotAdopted', { columns: yNote.join(t('dataFigureV2.basis.listJoin')) }) : null,
                 ...(roleNotes ?? []),
                 groupSentence,
+                scale === 'log' ? t('dataFigureV2.basis.xLog') : null,
               ],
               i18n.language,
+            )}
+            {scale && (
+              <button
+                type="button"
+                data-candidate-x-scale={scale}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().setXScale(scale === 'log' ? 'linear' : 'log')}
+                className="ml-1.5 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring"
+              >
+                {t(scale === 'log' ? 'dataFigureV2.basis.xToLinear' : 'dataFigureV2.basis.xToLog')}
+              </button>
             )}
           </p>
         )}

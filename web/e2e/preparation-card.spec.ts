@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import os from 'node:os'
 import path from 'node:path'
 import { expect, startApp, test } from './fixtures'
-import { card, expectPageNotShifted, openDetails, pill, primary, workPanelRect } from './prepCard'
+import { openScanResultsFromPalette, card, expectPageNotShifted, openDetails, pill, primary, workPanelRect } from './prepCard'
 
 /**
  * 准备引导卡（T13b，取代 T09 的准备面板；ADR 0116）——真后端、真 worker、真浏览器，待测项目开始时**只有脚本与数据**（没有图、没有注册表）。
@@ -87,7 +87,7 @@ function script(log: string, hold: string, readsData: boolean, twin = false): st
   ].join('\n')
 }
 
-test('首跑闭环：只有脚本与数据 → 页面不下移、右下卡自动弹出 → 打开并运行、卡里选目录、答 input → 自动进入编辑，执行恰好一次', async ({
+test('首跑闭环：只有脚本与数据 → 欢迎状态列出它、卡不自动弹，从「显示项目检查结果」打开 → 页面不下移 → 打开并运行、卡里选目录、答 input → 自动进入编辑，执行恰好一次', async ({
   app,
   page,
 }) => {
@@ -110,7 +110,9 @@ test('首跑闭环：只有脚本与数据 → 页面不下移、右下卡自动
     await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 30_000 })
     const before = await workPanelRect(page)
 
-    // 导入即扫描发现了绘图脚本：右下引导卡自动弹出；页面不下移（工作面板不动）；弹出时**不建会话**（扫描零执行）
+    // 导入即扫描发现了绘图脚本：空画布中央的欢迎状态已经列出它，右下角的卡不再自动弹出（两处不叠在一起）；
+    // 扫描结果从命令面板「显示项目检查结果」进入：页面不下移（工作面板不动）；打开时**不建会话**（扫描零执行）
+    await openScanResultsFromPalette(page)
     await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
     expect(await workPanelRect(page)).toEqual(before)
     await expect(card(page).locator('[data-prep-line]')).toHaveText('找到绘图脚本 tools/plot.py')
@@ -333,8 +335,10 @@ test('脚本出错卡：标题、原因句、复制修复说明（剪贴板内�
     a = await app({ figures: project })
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.goto(a.baseURL)
-    await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
-    await primary(page).click() // 打开并运行
+    // 单脚本：欢迎状态的主按钮是「打开」（= 打开并运行，认领一次）；点它之后准备卡自动出现在对应状态
+    await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({ timeout: 30_000 })
+    await expect(card(page)).toHaveCount(0)
+    await page.locator('[data-welcome-primary="open"]').click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
     await expect(card(page).locator('[data-prep-line]')).toHaveText('fig8_broken 未能生成')
     await expect(card(page).locator('[data-prep-script-error-reason]')).toHaveText('脚本第 6 行引用了尚未定义的名称。')

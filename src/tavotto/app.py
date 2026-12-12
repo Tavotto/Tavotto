@@ -8289,6 +8289,16 @@ def _open_package_contents(z, doc, manifest):
                 "params": {"schema": schema},
             }
         ), 400
+    # schema 没变、只是用到了本版本满足不了的必需功能（ADR 0238 requires）：同样是「来自更新的版本」，
+    # 在落任何东西之前拒绝；不带格式号（这里没有可报的版本）
+    if engine_documents.requires_unsupported(doc):
+        return jsonify(
+            {
+                "error": "这个项目包用到了更新版本的功能，请升级后再打开",
+                "code": "package_requires_newer",
+                "params": {},
+            }
+        ), 400
     if "document_format" in manifest:
         if (
             schema != engine_documents.SCHEMA_CHART_PROJECT
@@ -15207,6 +15217,11 @@ def api_pro_quick_layout_plan():
         except NativeWorkerRefused:
             fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
             continue
+        except engine_pool.WorkerError as exc:  # 这张图此刻起不来（缺包等）：点名回去，不是 500
+            LOG.warning("一键排版：有一张图起不来: %s", exc.code)
+            return jsonify(
+                {"ok": False, "code": "render_failed", "refs": [str(raw.get("key") or "")]}
+            )
         seen.add(rel_id)
         state = {
             "id": rel_id,
@@ -15218,17 +15233,23 @@ def api_pro_quick_layout_plan():
 
         def render(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
-            try:
-                wk, st, resp = _engine_attempt(
-                    state["id"],
-                    state["worker"],
-                    state["stem"],
-                    lambda w, s: w.override(s, patches, None),
-                    safe_only=True,
-                )
-            except BaseException:
-                state["clean"] = False
-                raise
+            for left in (2, 1, 0):
+                try:
+                    wk, st, resp = _engine_attempt(
+                        state["id"],
+                        state["worker"],
+                        state["stem"],
+                        lambda w, s: w.override(s, patches, None),
+                        safe_only=True,
+                    )
+                    break
+                except BaseException as exc:
+                    # 画布上同一张图恰好也在重渲，把这条从队列里顶掉了：不是失败，重排一次即可（2026-12-11 用户实例）
+                    if left and getattr(exc, "code", None) == "queue_superseded":
+                        continue
+                    state["clean"] = False
+                    state["failed"] = True
+                    raise
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
@@ -15298,11 +15319,16 @@ def api_pro_quick_layout_plan():
     except engine_quicklayout.QuickLayoutError as exc:
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
-        return jsonify({"ok": False, "code": exc.code, "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": exc.code, "refs": list(exc.refs), "replay_required": retired}
+        )
     except (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError) as exc:
         LOG.warning("一键排版途中渲染失败: %s", exc)
+        failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
         retired = rollback()
-        return jsonify({"ok": False, "code": "render_failed", "replay_required": retired})
+        return jsonify(
+            {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
+        )
     except BaseException:
         rollback()
         raise
@@ -26520,6 +26546,9 @@ def api_layout_save(name):
                 return _revision_unreadable()
             if _revision_conflict(base_revision, current):
                 return _external_change(current, located.read_path if located is not None else path)
+        # 盘上现有那份含本构建满足不了的 `requires`：不覆盖（`base_revision` 对得上也一样）
+        if _disk_requires_newer(located.read_path if located is not None else path):
+            return _requires_newer_refusal()
         _named_layout_dir(ctx, create=True)
         snapshot_warnings = _freeze_document_sources(body)
         try:
@@ -26827,6 +26856,32 @@ def _external_change(current: str | None, path: Path | None):
     ), 409
 
 
+def _disk_requires_newer(path: Path | None) -> bool:
+    """磁盘上现有的那份文件含本构建满足不了的 `requires`（必需功能清单，ADR 0238）。
+
+    写入的**目标**是否「来自更新的 Tavotto」：载荷自己的判据在 `validate_document`，这里管的是盘上那份——
+    旧版窗口里一份旧内容的自动保存 / 另存为，不许把新版写下的、带必需功能的文件整份盖掉。
+    读不出来（不在、非 JSON、IO 错误）按「不是」放行：那是另一套规则（`external_change` / 坏槽位）的事，不在这里加新卡点。
+    """
+    if path is None:
+        return False
+    try:
+        on_disk = engine_documents.loads_document(path.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return False
+    return engine_documents.requires_unsupported(on_disk)
+
+
+def _requires_newer_refusal():
+    """盘上那份用到了更新版本的功能：409、一个字节没写（`document_requires_newer`）。"""
+    return jsonify(
+        {
+            "error": "磁盘上的这份排版用到了更新版本的 Tavotto 才有的功能，这次没有覆盖它",
+            "code": "document_requires_newer",
+        }
+    ), 409
+
+
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
@@ -26875,6 +26930,9 @@ def api_autosave_put(doc_id):
                 return _tutorial_error(
                     engine_tutorial.TutorialError("tutorial_reset_incomplete", "旧教程排版没清掉")
                 )
+        # 盘上现有那份用到了更新版本的功能：一律不覆盖，放在任何会动会话状态 / 基线的步骤之前
+        if _disk_requires_newer(p):
+            return _requires_newer_refusal()
         current = None
         if base_revision or has_project_file_edit:
             try:
@@ -27116,6 +27174,8 @@ def _autosave_into_project(
                     on_disk = engine_documents.loads_document(located.read_path.read_bytes())
                 except (OSError, ValueError):
                     on_disk = None
+                if engine_documents.requires_unsupported(on_disk):
+                    return {"state": "refused"}  # 盘上那份用到了更新版本的功能：不覆盖
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)

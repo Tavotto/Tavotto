@@ -2099,6 +2099,12 @@ def _scrub_redirects(d: Path) -> None:
             _scrub_redirects(child)
 
 
+def _put_back(target: Path, source: Path) -> None:
+    """放回一个文件。轮询 `status()` 不持锁地读候选：Windows 上它正开着目标时替换会被拒（WinError 5 / 32），短暂重试。"""
+    data = source.read_bytes()
+    atomicio.retry_windows_replace(lambda: atomicio.write_bytes(target, data))
+
+
 def _restore_candidate(src: Path, cdir: Path) -> None:
     """把备份的候选放回 `cdir`，**还原期间目录与 meta 始终存在、始终可读**（轮询 `status()` 不持锁，不许看到 404 / 409）：
     不删整个目录，备份里的文件逐个原子覆盖（先写临时文件再 `os.replace`），备份里没有的多余文件最后才删；meta 最后换。
@@ -2122,11 +2128,11 @@ def _restore_candidate(src: Path, cdir: Path) -> None:
             target = dst_l / rel
             if target.is_dir():  # 修正期间同名位置被换成了目录：先让位，否则原子替换会失败
                 shutil.rmtree(target, ignore_errors=True)
-            atomicio.write_bytes(target, (Path(dirpath) / name).read_bytes())
+            _put_back(target, Path(dirpath) / name)
     if (src_l / META_NAME).is_file():
         if (dst_l / META_NAME).is_dir():
             shutil.rmtree(dst_l / META_NAME, ignore_errors=True)
-        atomicio.write_bytes(dst_l / META_NAME, (src_l / META_NAME).read_bytes())
+        _put_back(dst_l / META_NAME, src_l / META_NAME)
     for dirpath, dirs, files in os.walk(dst_l, topdown=False):
         rel_dir = Path(dirpath).relative_to(dst_l)
         for name in files:
@@ -2185,7 +2191,12 @@ def run_realign(
                 remove_dir(cdir)
             elif cand is None or not cand.ready:
                 # 修正没有产生新的可采用候选：把备份原样放回
-                _restore_candidate(backup / "cand", cdir)
+                try:
+                    _restore_candidate(backup / "cand", cdir)
+                except OSError:
+                    # 重试后仍放不回（目标一直被占用 / 磁盘满）：候选可能只还原了一部分。采用时逐字节核摘要，对不上就拒绝，
+                    # 所以不会把半份写进项目；这里只收尾，不让线程带着未处理异常结束
+                    LOG.warning("realign %s could not restore the candidate", sid, exc_info=True)
             _RESUMES.pop(sid, None)
         return {"state": "cancelled" if cancelled else "ready"}
     finally:
