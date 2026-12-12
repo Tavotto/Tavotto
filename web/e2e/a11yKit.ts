@@ -155,10 +155,13 @@ export async function waitForStillUi(page: Page): Promise<void> {
  *  颜色对比的取样会撞上过渡态，产出不可复现的假阳性；应用本来就支持
  *  prefers-reduced-motion，这也是它的一次真实行使。已经在跑的过渡不受它影响，
  *  所以还要 `waitForStillUi` 等它们走完。 */
-export async function axeReport(page: Page): Promise<AxeReport> {
+export async function axeReport(page: Page, { include, exclude }: { include?: string; exclude?: string } = {}): Promise<AxeReport> {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await waitForStillUi(page)
-  const results = await new AxeBuilder({ page }).analyze()
+  let builder = new AxeBuilder({ page })
+  if (include) builder = builder.include(include)
+  if (exclude) builder = builder.exclude(exclude)
+  const results = await builder.analyze()
   return {
     violations: results.violations
       .filter((v) => v.impact === 'critical' || v.impact === 'serious')
@@ -191,9 +194,14 @@ export async function axeReport(page: Page): Promise<AxeReport> {
  */
 export async function expectAccessible(
   page: Page,
-  { allow = [] as IncompleteAllowance[], root = 'body' } = {},
+  {
+    allow = [] as IncompleteAllowance[],
+    root = 'body',
+    include,
+    exclude,
+  }: { allow?: IncompleteAllowance[]; root?: string; include?: string; exclude?: string } = {},
 ) {
-  const report = await axeReport(page)
+  const report = await axeReport(page, { include, exclude })
   expect(report.violations).toEqual([])
 
   const byRule = new Map(allow.map((a) => [a.rule, a]))
@@ -223,7 +231,7 @@ export async function expectAccessible(
 const tabKey = () => (test.info().project.name.includes('webkit') ? 'Alt+Tab' : 'Tab')
 
 /**
- * 键盘可达：从 `root` 里的第一个可聚焦元素起连按 Tab，直到焦点走出 `root` 或走满 `limit` 次；
+ * 键盘可达：从 `root` 紧前面按 Tab 走进 `root`，再连按 Tab，直到焦点走出 `root` 或走满 `limit` 次；
  * 每个落脚点都必须是真看得见的（有尺寸、没被 display/visibility 藏起来），且至少有 `min` 个。
  * 「焦点环」这一层的像素判据另有全局样式门禁，这里只守「Tab 真能走进这块界面、且不落在看不见的东西上」。
  */
@@ -238,20 +246,27 @@ export async function expectKeyboardReach(page: Page, root: string, { min = 1, l
       const visible = r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'
       return `${visible ? 'ok' : 'HIDDEN'} ${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.getAttribute('aria-label') ? `[${el.getAttribute('aria-label')}]` : ''}`
     }, sel)
-  const focusedFirst = await page.evaluate((root) => {
-    // 第一个**看得见**的可聚焦元素（藏起来的按钮 focus() 会静默失败，焦点留在原地）
-    const first = [
-      ...(document.querySelector<HTMLElement>(root)?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"]), summary',
-      ) ?? []),
-    ].find((el) => {
-      const r = el.getBoundingClientRect()
-      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
-    })
-    first?.focus()
-    return !!first
+  // 从区域**外面**按 Tab 走进去（Codex #2817）：在区域前面临时放一个可聚焦的哨兵，聚焦它再按 Tab。
+  // 直接 focus() 区域里的第一个按钮证明不了键盘走得进——`tabindex="-1"` 的按钮照样 focus 得上，
+  // 而 Tab 会整块跳过。哨兵放在区域在 Tab 顺序里的紧前面（DOM 上的前一个兄弟位置），用完即删。
+  const placed = await page.evaluate((root) => {
+    const host = document.querySelector<HTMLElement>(root)
+    if (!host?.parentElement) return 'none' as const
+    const s = document.createElement('span')
+    s.tabIndex = 0
+    s.setAttribute('data-a11y-tab-sentinel', '')
+    s.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden'
+    host.parentElement.insertBefore(s, host)
+    s.focus()
+    if (document.activeElement === s) return 'sentinel'
+    // 焦点陷阱（模态）会立刻把焦点拉回区域里：键盘到得了由陷阱保证，从里面接着走
+    return host.contains(document.activeElement) ? 'trapped' : 'none'
   }, root)
-  expect(focusedFirst, `${root} 里没有任何可聚焦的元素`).toBe(true)
+  expect(placed, `${root} 不存在，或前面放不下 Tab 起点`).not.toBe('none')
+  if (placed === 'sentinel') await page.keyboard.press(tabKey())
+  await page.evaluate(() => document.querySelector('[data-a11y-tab-sentinel]')?.remove())
+  const entered = await page.evaluate((root) => !!document.querySelector(root)?.contains(document.activeElement), root)
+  expect(entered, `从 ${root} 前面按 Tab 没有走进 ${root}（焦点落在 ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}）`).toBe(true)
   const stops: string[] = []
   for (let i = 0; i < limit; i++) {
     const here = await describe(root)

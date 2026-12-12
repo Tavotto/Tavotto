@@ -28,6 +28,7 @@ import {
   expectKeyboardReach,
   headingOrderCheckedByOurselves,
 } from './a11yKit'
+import { lowContrastNodes } from './contrast'
 import { addSecondFigure, expect, ONBOARDING_FLOW_VERSION, test, waitForFigureEdit } from './fixtures'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
@@ -209,9 +210,15 @@ test.describe('新手引导', () => {
   async function scanHost(page: Page, label: string, { keys = true } = {}) {
     // 进场动画（逐项淡入）放完再扫：半透明的那几帧会被算成对比度不够
     await expect(step(page)).toHaveAttribute('data-entered', /.*/, { timeout: 10_000 })
-    const r = await new AxeBuilder({ page }).include('[data-story-host]').exclude('iframe').analyze()
-    const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
-    expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), label).toEqual([])
+    // 同一套判据（Codex #2817 / L-068）：axe 违规 + 「查不了」逐条交代并核对 + 自算对比度；舞台 iframe 另有一条用例
+    await test.step(label, () =>
+      expectAccessible(page, {
+        include: '[data-story-host]',
+        exclude: 'iframe',
+        root: '[data-story-host]',
+        allow: [contrastCoveredByOurOwnRuler, headingOrderCheckedByOurselves],
+      }),
+    )
     // 起始站的两个来源是单选行：焦点一落上去就选中，Tab 走一圈会把路线从「数据」换成「脚本」，后面的站就不是要扫的那一路了——只扫 axe
     if (keys) await expectKeyboardReach(page, '[data-story-host]', { min: 1 })
   }
@@ -277,6 +284,13 @@ test.describe('新手引导', () => {
     expect(inside.length, '没有扫进 iframe：判据是空的').toBeGreaterThan(0)
     const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    // axe「查不了」的（Codex #2817 / L-068）：iframe 里只允许 color-contrast 一类，由下面在 iframe 文档里直接量的自算对比度覆盖
+    const undecided = r.incomplete.filter((v) => v.nodes.some((n) => n.target.length > 1) && v.id !== 'color-contrast')
+    expect(undecided.map((v) => `${v.id}/${v.impact}/${v.nodes.length}`), 'iframe 里冒出了没有交代的「axe 查不了」').toEqual([])
+    const frame = page.frames().find((f) => f.url().includes('stage=1'))
+    expect(frame, '找不到舞台 iframe').toBeTruthy()
+    // 压淡区已标 inert（当前不可用的界面部分，WCAG 1.4.3 不要求；2026-12-12 维护者定），只量其余的字
+    expect(await lowContrastNodes(frame!, 'body', { skipInert: true }), '舞台里自算对比度不达标').toEqual([])
     // 压淡标记不能把要操作的那一处也藏掉：画布照常可用；点中 y 轴标题后，右栏的「内容」那一行也照常可用
     const inInert = (els: Element[]) => els.map((el) => el.closest('[inert]') !== null)
     expect(await stage.locator('[data-canvas-stage]').evaluateAll(inInert)).toEqual([false])
