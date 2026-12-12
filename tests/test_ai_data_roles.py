@@ -1474,10 +1474,16 @@ def test_every_candidate_draws_exactly_roles_y_for_every_source_of_multi_y(tmp_p
 
 
 def test_when_no_candidate_can_draw_all_the_columns_fall_back_to_the_first_one(tmp_path):
-    # 量纲不同的几列（a_mg / b_mm）画不到同一张图：不出零备选，退回单列，roles.y 与图一致
+    # 量纲不同的几列画不到同一根纵轴：两三种单位时上下分格（ADR 0178 修订 2026-12-12），两列都画；
+    # 分不了格（单位多于 `MAX_PANELS` 种）时不出零备选，退回单列（与从前同一条规则），roles.y 与图一致
     csv = "t,a_mg,b_mm\n" + "".join(f"{i},{i + 1.0},{i * 2 + 0.5}\n" for i in range(1, 9))
     r = propose_in(tmp_path, "units", csv)
-    assert r["roles"]["y"] == ["a_mg"]
+    assert r["items"][0]["title_code"] == "trend_facets" and r["roles"]["y"] == ["a_mg", "b_mm"]
+    four = "t,a_mg,b_mm,c_mV,d_K\n" + "".join(
+        f"{i},{i + 1.0},{i * 2 + 0.5},{i * 3.0},{i + 270.0}\n" for i in range(1, 9)
+    )
+    r = propose_in(tmp_path, "units4", four)
+    assert len(r["roles"]["y"]) == 1 and r["items"]
     assert_every_candidate_draws_roles_y(r)
 
 

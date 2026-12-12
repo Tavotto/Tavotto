@@ -1285,6 +1285,10 @@ def panels_default(
     x, rest = s.columns[0], list(s.columns[1:])
     if any(c in s.id_like or s.per_column[c].kind != "numeric" for c in rest):
         return None
+    if error_columns(s) or sample_size_columns(
+        s
+    ):  # 已汇总的表（均值 + 误差 / 样本量列）：误差列不是另一个量，交给现成误差列那条路
+        return None
     if s.per_column[x].kind != "date":
         xs = _Values(s).nums(x)
         if s.per_column[x].kind != "numeric" or any(a is None for a in xs):

@@ -62,8 +62,16 @@ def test_echoing_the_roles_back_keeps_the_panels(project):
         "wavelength_nm,A_mV,B_mV\n400,1,2\n500,2,3\n600,3,4\n",  # 单位相同
         "t,a_mV,b\n0,1,0.2\n1,2,0.3\n2,3,0.4\n",  # 只有一列认得出单位
         "t,a,b\n2,0.1,5\n1,0.2,6\n3,0.3,7\n",  # 横轴不递增
+        "t,mean,sd\n0,2.1,0.3\n1,2.9,0.4\n2,3.6,0.2\n",  # 已汇总：误差列不是另一个量
     ],
-    ids=["same_quantity", "fraction_split", "same_unit", "half_units", "unordered_x"],
+    ids=[
+        "same_quantity",
+        "fraction_split",
+        "same_unit",
+        "half_units",
+        "unordered_x",
+        "error_column",
+    ],
 )
 def test_what_is_and_is_not_split(project, text):
     codes = [i["title_code"] for i in top(project, text)["items"]]
