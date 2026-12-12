@@ -5076,7 +5076,7 @@ export default interface Resources {
       "batch_start_failed": "{{message}}",
       "bind_column_missing": "所选数据列不存在，或数据中没有纯数值的列，请检查数据。",
       "bind_degenerate_span": "两个参考点的位置重合，无法确定坐标范围，请重新选取。",
-      "bind_evidence_invalid": "校准参考值不完整或相互矛盾，请重新设置后重试。",
+      "bind_evidence_invalid": "绑定所需的信息不完整或相互矛盾，请检查校准参考值与所选数据列后重试。",
       "bind_log_needs_positive": "对数坐标轴的参考值必须是正数。",
       "bind_node_not_graphic": "所选元素不是可用于计算的图形，请重新选择。",
       "bind_series_count": "系列数与所选图形数不一致，请逐一对应后重试。",
