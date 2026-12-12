@@ -139,7 +139,7 @@ A vector editor is the more powerful drawing tool. It does not know that the thi
 
 **Does Tavotto change my script?** No. Edits are stored as overrides in the layout and replayed onto a fresh run. "Write back to the original file" is an explicit action, and it can be locked off per project. The optional AI assistant is the other way your script can change, and only when you ask.
 
-**Is my data uploaded?** No. Rendering, layout and export run on your machine. Tavotto makes two requests on its own: a daily update check, and anonymous usage statistics that are off until you opt in. If you connect an AI, your request goes to that AI, through its command-line tool or straight to its API, and nowhere else. See [Privacy](#privacy).
+**Is my data uploaded?** No. Rendering, layout and export run on your machine. Tavotto does not upload your figures, scripts, projects or data unless you choose a feature that does, such as a review link or Tavotto Agent. If you connect an AI, your request goes to that AI, through its command-line tool or straight to its API, and nowhere else. See [Privacy](#privacy).
 
 **Does it work with figures written by Claude, Codex or ChatGPT?** Yes. Any matplotlib script works, including seaborn and pandas plots. For agents, keep the script and its output in one folder and save the output as vector PDF; the plugin teaches the agent this shape.
 
@@ -226,7 +226,16 @@ Send Codex this message, in full:
 
 ## Privacy
 
-Rendering, composition and export are local; Tavotto does not upload your figures, scripts, projects or data. It makes two requests on its own: a once-a-day check of GitHub Releases for a new version (or the project's China mirror, `dl.tavotto.cn`, depending on your time zone; switch it off under **Settings → About & updates**), and anonymous usage statistics that stay **off until you say yes** and can never contain figures, scripts, paths or text. Diagnostics bundles are saved locally, redacted, and sent only if you confirm. Details: [docs/privacy.md](docs/privacy.md) and the [event contract](docs/analytics/telemetry-events.md). Where Tavotto keeps its files: [docs/guide/files-and-data.md](docs/guide/files-and-data.md).
+Rendering, composition and export are local; Tavotto does not upload your figures, scripts, projects or data unless you choose a feature that does, such as a review link or Tavotto Agent.
+
+On its own, Tavotto:
+- checks for updates at startup and downloads new versions in the background (from GitHub Releases, or `dl.tavotto.cn` depending on your time zone);
+- syncs the journal standards catalog at most once a day;
+- refreshes your licence once a day while Pro is activated (stopping 30 days after it expires);
+- updates the Codex plugin when Codex is connected;
+- checks for new review comments while you have a review link.
+
+Anonymous usage statistics stay **off until you say yes** and never contain figures, scripts, paths or text. Diagnostics bundles are saved locally, redacted, and sent only if you confirm. Details: [docs/privacy.md](docs/privacy.md) and the [event contract](docs/analytics/telemetry-events.md). Where Tavotto keeps its files: [docs/guide/files-and-data.md](docs/guide/files-and-data.md).
 
 Windows installers are signed with the maintainer's Certum code signing certificate once signing is enabled for a release (each release's notes say whether it is); see the [code signing policy](docs/code-signing-policy.md). Report security issues through [private reporting](https://github.com/Tavotto/Tavotto/security/advisories/new), not a public issue.
 

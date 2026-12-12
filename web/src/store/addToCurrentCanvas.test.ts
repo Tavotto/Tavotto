@@ -200,8 +200,8 @@ describe('拖放（addFigureToCanvasAt）', () => {
     expect(addFigureToCanvasAt('rt_bar', { x: 100, y: 80 })).toBe('added')
     expect(s().doc.objects.length).toBe(before + 1)
     const p = panelsOn(s().activeCanvasId).find((x) => x.fileId === 'rt_bar')!
-    expect(p.x + p.w / 2).toBeCloseTo(100, 0)
-    expect(p.y + p.h / 2).toBeCloseTo(80, 0)
+    // 落点压住 b.pdf 时新图缩小避开，但仍盖着落点（2026-12-11 加图自动缩放）
+    expect(p.x <= 100 && 100 <= p.x + p.w && p.y <= 80 && 80 <= p.y + p.h, JSON.stringify(p)).toBe(true)
   })
 
   it('图在别的画布上：拖进来是带着改动的副本，落在落点，留在当前画布', () => {
