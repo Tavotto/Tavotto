@@ -636,6 +636,49 @@ _DF_CANDIDATES_MAX = 50
 _DF_RANK_MAX = 50
 _DF_ROUNDS_MAX = 20
 
+# ---- pro_feature_result（客户端 CONSENT_VERSION 7）的闭集词表：与 `engine/protelemetry.py` 逐条对拍
+# （`tests/test_telemetry_proxy.py::test_client_and_proxy_contracts_match`）。全是闭集枚举、布尔与有界整数，白名单仍没有 dict / list。
+_PRO_FEATURES = (
+    "quick_layout_multi",
+    "quick_layout_figure",
+    "submission_check",
+)
+_PRO_OUTCOMES = (
+    "done",
+    "failed",
+)
+_PRO_REASONS = (
+    "none",
+    "other",
+    "figure_obstacle",
+    "invalid_plan",
+    "journal_unknown",
+    "not_converged",
+    "page_too_small",
+    "pro_outdated",
+    "render_failed",
+    "too_few",
+    "unavailable",
+)
+_PRO_ELAPSED = (
+    "lt_1s",
+    "1_5s",
+    "5_30s",
+    "30_120s",
+    "gt_120s",
+)
+_PRO_UNMET = (
+    "edge",
+    "page_edge",
+    "gap",
+    "overlap",
+    "label_overlap",
+    "align",
+    "scale",
+    "other",
+)
+_PRO_FIGURES_MAX = 100
+
 EVENTS: dict[str, dict[str, dict]] = {
     "telemetry_enabled": {"source": enum("first_run", "settings")},
     "app_started": {"app_mode": enum("desktop", "browser")},
@@ -813,6 +856,14 @@ EVENTS: dict[str, dict[str, dict]] = {
         "merged": BOOL,
         "large": BOOL,
         "rounds": integer(_DF_ROUNDS_MAX),
+    },
+    "pro_feature_result": {
+        "feature": enum(*_PRO_FEATURES),
+        "outcome": enum(*_PRO_OUTCOMES),
+        "reason": enum(*_PRO_REASONS),
+        "figures": integer(_PRO_FIGURES_MAX),
+        "elapsed_bucket": enum(*_PRO_ELAPSED),
+        **{f"unmet_{_m}": BOOL for _m in _PRO_UNMET},
     },
 }
 

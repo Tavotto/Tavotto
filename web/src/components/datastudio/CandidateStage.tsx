@@ -20,6 +20,9 @@ const KNOWN_CANDIDATES = [
   'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
 
+/** 依据行里的行内切换（改用线性刻度 / 分别绘制各列）：跟在句子后面的带下划线文字，不另占一行 */
+const BASIS_SWITCH = 'ml-2 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring'
+
 /** 出图超过这么久还没回来：换一句话，让人知道没卡住 */
 const SLOW_MS = 8000
 
@@ -107,6 +110,7 @@ export function CandidateStage({
   yNote,
   roleNotes,
   xScale,
+  replicates,
   ai,
   compact = false,
 }: {
@@ -147,6 +151,8 @@ export function CandidateStage({
   roleNotes?: string[]
   /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
   xScale?: 'log' | 'linear' | null
+  /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
+  replicates?: 'merged' | 'split' | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -240,7 +246,7 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -271,13 +277,24 @@ export function CandidateStage({
               ],
               i18n.language,
             )}
+            {replicates && (
+              <button
+                type="button"
+                data-candidate-replicates={replicates}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().setReplicates(replicates === 'split')}
+                className={BASIS_SWITCH}
+              >
+                {t(replicates === 'merged' ? 'dataFigureV2.basis.replicatesSplit' : 'dataFigureV2.basis.replicatesMerge')}
+              </button>
+            )}
             {scale && (
               <button
                 type="button"
                 data-candidate-x-scale={scale}
                 disabled={busy}
                 onClick={() => useDataFigureStore.getState().setXScale(scale === 'log' ? 'linear' : 'log')}
-                className="ml-1.5 whitespace-nowrap rounded-sm text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:focus-ring"
+                className={BASIS_SWITCH}
               >
                 {t(scale === 'log' ? 'dataFigureV2.basis.xToLinear' : 'dataFigureV2.basis.xToLog')}
               </button>

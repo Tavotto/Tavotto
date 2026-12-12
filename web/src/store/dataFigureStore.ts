@@ -295,6 +295,8 @@ interface DataFigureStore {
   drawAnyway: () => void
   /** 依据行上的「改用线性刻度 / 改用对数刻度」（横轴按倍数取值时才有）：对数是后端的缺省，所以只有 `linear` 写进 `answers.x_scale`。不算动了列角色下拉 */
   setXScale: (scale: 'log' | 'linear') => void
+  /** 依据行上的「分别绘制各列 / 合并重复测量」：合并是后端的缺省，所以只有「分别绘制」写进 `answers.replicates`。不算动了列角色下拉 */
+  setReplicates: (merged: boolean) => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -1567,6 +1569,14 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     drawAnyway: () => {
       if (get().drawingId || get().phase !== 'nothing') return
       reask((a) => ({ ...a, few_points: 'draw' }))
+    },
+
+    setReplicates: (merged) => {
+      if (get().drawingId) return
+      reask((a) => {
+        const { replicates: _was, ...rest } = a
+        return merged ? rest : { ...rest, replicates: 'off' }
+      })
     },
 
     setXScale: (scale) => {

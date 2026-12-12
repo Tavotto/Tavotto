@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { currentLocale, t as translate } from '@/i18n'
 import { fetchBuildVersion, type TelemetrySettings } from '@/lib/api'
-import { PRIVACY_DOC_URL, PRODUCT_NAME, REPO_URL, supportPageUrl } from '@/lib/brand'
+import { PRIVACY_DOC_URL, PRO_NAME, PRODUCT_NAME, REPO_URL, supportPageUrl } from '@/lib/brand'
 import { paletteSource } from '@/lib/palette/catalog'
 import { paletteUi } from '@/lib/paletteUi'
 import { TELEMETRY_DISCLOSED_EVENTS } from '@/lib/telemetryDisclosure'
@@ -274,7 +274,7 @@ function TelemetryDataDisclosure() {
       >
         {TELEMETRY_DISCLOSED_EVENTS.map((event) => (
           <li key={event} data-telemetry-event={event}>
-            {st(`about.telemetry.sends.${event}`)}
+            {st(`about.telemetry.sends.${event}`, { pro: PRO_NAME })}
           </li>
         ))}
       </ul>

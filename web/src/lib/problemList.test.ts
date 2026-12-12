@@ -16,6 +16,7 @@ import {
   issuesInScope,
   itemKeyOf,
   itemsOf,
+  passedFigures,
   problemContextKey,
   splitByTier,
   tierOf,
@@ -246,5 +247,30 @@ describe('条目行（一行 = 一条规则在一张图 / 一个子图上的问�
     expect(drillOf(G1)).toEqual({ kind: 'item', key: itemKeyOf(G1) })
     expect(drillKeysOf(G1)).toEqual([`item:${itemKeyOf(G1)}`])
     expect(drillIssues([G1, G3], drillOf(G1)).map((i) => i.issueId)).toEqual(['g1'])
+  })
+})
+
+describe('已通过（检查面板第 2 期）', () => {
+  const panel = (id: string, extra: object = {}) => ({ id, type: 'panel', fileId: `${id}.pdf`, ...extra }) as never
+  const canvases = [
+    { id: 'c1', objects: [panel('a'), panel('b', { name: '图 B' }), panel('h', { hidden: true }), { id: 't', type: 'text' } as never] },
+    { id: 'c2', objects: [panel('c')] },
+  ]
+  const issues = [issue('1', 'font-below-absolute-floor', 'error', 'a'), issue('2', 'page-aspect', 'warn', null)]
+
+  it('各档都没有问题的图才算：有建议 / 无法核验的也不算；隐藏的面板与非面板对象不数；名字取面板名，没有就取文件名', () => {
+    expect(passedFigures(canvases, issues, 'document', null, 'c1')).toEqual([
+      { objectId: 'b', canvasId: 'c1', name: '图 B' },
+      { objectId: 'c', canvasId: 'c2', name: 'c.pdf' },
+    ])
+    const soft = [...issues, issue('3', 'x', 'suggestion', 'b'), issue('4', 'y', 'not_verifiable', 'c')]
+    expect(passedFigures(canvases, soft, 'document', null, 'c1')).toEqual([])
+  })
+
+  it('按范围裁：当前画布只数激活的那张，当前图只数那一张；页面级问题不让任何图落选', () => {
+    expect(passedFigures(canvases, issues, 'canvas', null, 'c1').map((f) => f.objectId)).toEqual(['b'])
+    expect(passedFigures(canvases, issues, 'canvas', null, 'c2').map((f) => f.objectId)).toEqual(['c'])
+    expect(passedFigures(canvases, issues, 'figure', 'c', 'c1').map((f) => f.objectId)).toEqual(['c'])
+    expect(passedFigures(canvases, issues, 'figure', 'a', 'c1')).toEqual([])
   })
 })

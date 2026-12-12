@@ -1319,6 +1319,7 @@
     "tierNeedsAria_one": "Needs attention, {{count}} item",
     "tierNeedsAria_other": "Needs attention, {{count}} items",
     "tierSuggest": "Suggestions",
+    "tierPassed": "Passed",
     "tierRowAria_one": "{{name}}, {{count}} item",
     "tierRowAria_other": "{{name}}, {{count}} items",
     "itemObjects_one": "{{count}} object",
