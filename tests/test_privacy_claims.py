@@ -205,9 +205,7 @@ NOT_OUTBOUND: dict[str, str] = {
 
 #: 目前 `docs/privacy.md` 里**没有**点名的主机（B6 调查 2026-12-12）。隐私文案获准合入后逐项删除；
 #: 删晚了 strict xfail 会因 XPASS 红灯提醒。
-UNDOCUMENTED: dict[str, str] = {
-    "api.github.com": "浏览器 / pip 版检查更新与 AI 修复查 issue 走它，文案只写「GitHub Releases」",
-}
+UNDOCUMENTED: dict[str, str] = {}
 
 _HOST_CHARS = r"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}"
 _URL_HOST = re.compile(rf"https?://({_HOST_CHARS})")

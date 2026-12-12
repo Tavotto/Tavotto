@@ -32,7 +32,7 @@ Tavotto 不会向 Tavotto 项目或维护者运营的任何服务上传图文件
 
 ## 更新检查
 
-启用时，Tavotto 会向 GitHub Releases 查询最新的公开版本。请求包含公开的仓库端点以及由 GitHub 处理的标准网络元数据；不会有意包含用户的项目文件、图、脚本、导出文件或账户凭据。在浏览器模式下，**每天自动检查**开关控制自动检查；仍可手动发起检查。`TAVOTTO_NO_UPDATE_CHECK=1` 只会抑制 Python 后端启动时的后台检查，并不会关闭所有更新请求。
+启用时，Tavotto 会向 GitHub Releases 查询最新的公开版本。请求包含公开的仓库端点以及由 GitHub 处理的标准网络元数据；不会有意包含用户的项目文件、图、脚本、导出文件或账户凭据。在浏览器模式下，**每天自动检查**开关控制自动检查；仍可手动发起检查。`TAVOTTO_NO_UPDATE_CHECK=1` 只会抑制 Python 后端启动时的后台检查，并不会关闭所有更新请求。浏览器版与 pip 版的更新检查，以及修复时查询报错，使用 `api.github.com`。
 
 AI 编辑器启动的 MCP 服务器，也会在后台至多每 24 小时检查一次是否有较新的插件：读取 GitHub Releases 上的公开版本文件；当无法访问 GitHub 时，改为读取 `dl.tavotto.cn` 上的公开版本索引。这些请求不含任何项目数据。设置 `TAVOTTO_NO_UPDATE_CHECK=1`、`TAVOTTO_DISABLE_UPDATE_CHECK=1`，或关闭**每天自动检查**，即可停止该检查。
 

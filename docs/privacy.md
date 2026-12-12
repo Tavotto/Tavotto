@@ -58,7 +58,7 @@ request contains the public repository endpoint and standard network metadata
 handled by GitHub; it does not intentionally include the user's project files,
 figures, scripts, exports, or account credentials. In browser mode, the **Check
 daily** toggle controls automatic checks; a manual check can still be requested. `TAVOTTO_NO_UPDATE_CHECK=1` suppresses the Python
-backend's startup background check, not every update request.
+backend's startup background check, not every update request. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
 
 The MCP server that AI editors start also checks for a newer plugin at most once every
 24 hours, in the background, by reading a public version file from GitHub Releases, and
