@@ -149,6 +149,26 @@ def test_an_editor_never_connected_is_not_filled(home):
     assert not (home / ".copilot").exists()
 
 
+def test_connect_that_repairs_the_old_file_also_fills_the_new_one(home, tmp_path, monkeypatch):
+    """点「接入」时旧位置那条正好失效：就地修完还要补新位置，不能只修旧的就记成「补过」。"""
+    (H._appdata() / "Code" / "User").mkdir(parents=True)
+    gone, new = tmp_path / "A" / "tavotto-cli", tmp_path / "B" / "tavotto-cli"
+    new.parent.mkdir()
+    new.write_text("x", encoding="utf-8")
+    old_launch = {"command": str(gone), "args": ["mcp"]}
+    legacy = next(t for t in H._FILE_HOSTS["vscode"].targets() if t.legacy)
+    env = {H.ROOTS_ENV: "/p"}
+    H.merge_json_file(
+        legacy.path, H._target_mutate(legacy, legacy.entry(old_launch, env)), what="config"
+    )
+    monkeypatch.setattr(H, "mcp_launch", lambda: {"command": str(new), "args": ["mcp"]})
+    assert H.connect("vscode")["ok"]
+    copilot = home / ".copilot" / "mcp-config.json"
+    got = _tavotto(copilot)
+    assert got and got["command"] == str(new) and got.get("env") == env
+    assert _row(H.list_hosts(), "vscode")["connected"]
+
+
 # ------------------------------------------------------------------ WorkBuddy 插件
 def _workbuddy_plugin(home, *, enabled=True, ref=brand.CLAUDE_PLUGIN_REF, installed=True):
     root = home / ".workbuddy"

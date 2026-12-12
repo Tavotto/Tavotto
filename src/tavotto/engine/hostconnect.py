@@ -996,11 +996,11 @@ def connect(host: str, project_root: str | None = None) -> dict:
         steps.append(_step("project_root", ok=True, skipped=True, detail=root))
     env = env_for(host, root)
     # 没另指定文件夹、而这一家只是指向失效了：就地修，保留原来的授权范围（照默认重写会把它放宽）
-    steps += (
-        repair(host, launch)
-        if root is None and installed(host) and needs_repair(host)
-        else _write_host(host, launch, env)
-    )
+    repairing = root is None and installed(host) and needs_repair(host)
+    steps += repair(host, launch) if repairing else _write_host(host, launch, env)
+    if repairing and all(s["ok"] for s in steps):
+        # 就地修只动已有的那几条：编辑器新读的位置还空着的话接着补，补成了才记「补过」
+        steps += fill_new_locations(host, launch)
     if any(s.get("error_code") == ERR_NOT_INSTALLED for s in steps) and host != "claude-code":
         return _result(host, "connect", steps, state="not_installed")
     mcp_ok = all(s["ok"] for s in steps)
@@ -1010,7 +1010,7 @@ def connect(host: str, project_root: str | None = None) -> dict:
         if skill:
             steps.append(skill)
         steps.append(health(launch, env))
-        if host in _FILE_HOSTS:
+        if host in _FILE_HOSTS and not repairing:  # 照默认全写了一遍：新旧位置都有了
             _mark_filled(host)
     changed = any(s["ok"] and not s["skipped"] for s in steps if s["step"] != "health")
     out = _result(host, "connect", steps, **({"project_root": root} if root else {}))
