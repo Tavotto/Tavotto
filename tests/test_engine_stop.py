@@ -234,7 +234,9 @@ except m.engine_pool.WorkerError:
     _WORKER_PY = None
 
 
-@pytest.mark.skipif(_WORKER_PY is None, reason="找不到装有 matplotlib 的解释器（TAVOTTO_WORKER_PYTHON）")
+@pytest.mark.skipif(
+    _WORKER_PY is None, reason="找不到装有 matplotlib 的解释器（TAVOTTO_WORKER_PYTHON）"
+)
 def test_stop_ends_a_real_busy_loop_worker_within_two_seconds(client, tmp_path, monkeypatch):
     """验收：脚本 `while True: print()`，渲染卡在 build 里；POST /api/engine/stop 之后工作进程 2 秒内退出，
     卡着的那次渲染请求随之返回（不是等超时），之后「重新运行」不被旧的停止标记误伤。"""
