@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
@@ -186,3 +188,40 @@ def test_the_model_does_not_split_them_again(project, tmp_path):
     }
     got = roles.interpret(entry, adf.inspect_data_source(p, None, v2=True), shape, None)
     assert got.picks == {}
+
+
+def test_a_position_where_every_replicate_is_missing_breaks_the_line():
+    """某个条件在中间一个横轴位置上几次重复全空：长表留一行空值，折线 / 误差带在那里断开，不把两侧直接连起来（Codex #2799）。"""
+    header = ["time_min", *TWO]
+    rows = [
+        ["0", "1", "2", "3", "4", "5", "6"],
+        ["5", "", "", "", "4", "5", "6"],
+        ["10", "1", "2", "3", "4", "5", "6"],
+    ]
+    labels = ["Control"] * 3 + ["Drug"] * 3
+    head, long = adf.apply_stack(header, rows, TWO, "value", "group", "time_min", labels)
+    assert head == ["time_min", "value", "group"]
+    assert ["5", "", "Control"] in long and len(long) == 3 * 3 + 3 * 2 + 1
+    from tavotto.engine import ai_data_template as T
+
+    xs, vals = T.trend_data(head, long, "time_min", ["value"], "group", None, None, False)[
+        "series"
+    ][("", "Control", "value", "")]
+    assert xs[3] == 5.0 and math.isnan(vals[3])  # 0 处三个值之后，5 处是一个空值
+
+
+def test_the_units_row_reaches_the_axis_title_of_the_merged_values(project):
+    """单位行写了 MPa：合并后的纵轴是合成的值列，标题仍带共同单位（Codex #2799）。"""
+    _m, client, figs, _state = project
+    text = csv(TWO)
+    head, rest = text.split("\n", 1)
+    out = draw(project, head + "\nmin," + ",".join(["MPa"] * len(TWO)) + "\n" + rest)
+    top = out["items"][0]
+    assert top["title_code"] == "line_band" and "replicates" in out["roles"]
+    assert commit(client, out["session"], top["id"]).status_code == 200
+    (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
+    assert "(MPa)" in next(
+        line
+        for line in script.read_text(encoding="utf-8").splitlines()
+        if line.startswith("YLABEL")
+    )

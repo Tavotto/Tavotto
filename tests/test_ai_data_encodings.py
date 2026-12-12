@@ -247,10 +247,14 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-11 等比例散点 + y = x（ADR 0178 修订）：公共模块多了 `identity_limits`（只有这一种画法的脚本才调它；别的图一个像素不变）→ 这一个
 #: 2026-12-12 重复测量列合并（ADR 0178 修订）：`apply_stack` 多了可选的 `x` / `labels` 参数（只在合并重复测量的脚本里写；别的脚本文本与图都不变）→ 这一个
 <<<<<<< HEAD
-PINNED_RUNTIME_NAME = "tavotto_plot_1270803e.py"
+<<<<<<< HEAD
+PINNED_RUNTIME_NAME = "tavotto_plot_3c3ed4f9.py"
 =======
-PINNED_RUNTIME_NAME = "tavotto_plot_1270803e.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_3c3ed4f9.py"
 >>>>>>> c717ddb61 (feat(ai-data): 重复测量列：文案、记录与发布说明)
+=======
+PINNED_RUNTIME_NAME = "tavotto_plot_3c3ed4f9.py"
+>>>>>>> 8ad69d5b5 (fix(ai-data): 合并的重复测量——某处几次重复全空时线断开；单位行的单位进合成纵轴的标题（Codex）)
 
 
 # =========================================================================== 接口

@@ -2867,7 +2867,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     ylabel = (
         _shared_label(recipe.y, entry.summary)
         if len(recipe.y) > 1
-        else adf.axis_label(recipe.y[0], entry.summary)
+        else _value_label(
+            recipe, entry.summary
+        )  # 合并的重复测量：值列是合成的，单位取那几列在单位行里共同的
     )
     # 单位行里的共同单位已经写在纵轴标题上：图例只留名字，不逐条重复
     legend_units = (
@@ -3076,7 +3078,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
-        f"YLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"YLABEL = {_value_label(recipe, entry.summary)!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
