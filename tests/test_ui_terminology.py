@@ -106,6 +106,17 @@ REGISTER_EXEMPT: dict[tuple[str, str], str] = {
 }
 
 
+#: S10（2026-12-12）：付费版中英文都叫 Pro（维护者 2026-12-09），名字只来自 `{{pro}}`
+#: （`brand.PRO_NAME` / `PRO_NAME`）。旧叫法「高级版」「Premium」「premium edition」「paid edition」不上界面，
+#: 也不手写 Pro。**只扫翻译值与引擎交给用户的字符串**（日志、docstring、注释、给模型的提示词不算）。
+PRO_OLD_NAMES = re.compile(r"高级版|premium|paid[- ]edition", re.IGNORECASE)
+PRO_HANDWRITTEN = re.compile(r"(?<![{\w])Pro(?![\w}])")
+
+
+def _pro_hits(text: str) -> bool:
+    return bool(PRO_OLD_NAMES.search(text) or PRO_HANDWRITTEN.search(text))
+
+
 def _register_hits(source: str, text: str) -> bool:
     if source == "web:zh-CN":
         return bool(REGISTER_ZH.search(text))
@@ -287,3 +298,76 @@ def test_register_guard_catches_the_words_it_claims_to():
     assert not REGISTER_ZH.search("无法确认；运行完成；你的项目")
     assert _register_hits("web:en-US", "Oops, tavotto_open_figure failed")
     assert not _register_hits("web:en-US", "Set TAVOTTO_WORKER_PYTHON first")
+
+
+#: 引擎里经 MCP / 改图助手交给用户看的付费版字符串（模块, 取值方式）。
+_ENGINE_PRO_PROBE = """
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from tavotto.engine import brand
+brand.PRO_NAME = sys.argv[1]  # 先换名字、再导入：模块级 f-string 在导入时取值
+from tavotto.engine import layoutarrangeapply, mechanism, referenceimage
+out = {}
+for loc in ("zh", "en"):
+    pr = mechanism.pro_required_result(loc)
+    out[f"mechanism.pro_required_result[{loc}].message"] = pr["message"]
+    out[f"mechanism.pro_required_result[{loc}].label"] = pr["learn_more"]["label"]
+    out[f"mechanism.LEARN_MORE[{loc}]"] = mechanism.LEARN_MORE[loc]
+    out[f"mechanism.pro_unavailable[{loc}]"] = mechanism._PRO_UNAVAILABLE_TEXT[loc]
+    ar = layoutarrangeapply.pro_required_result(loc)
+    out[f"layoutarrangeapply.pro_required_result[{loc}].message"] = ar["message"]
+    out[f"layoutarrangeapply.pro_required_result[{loc}].label"] = ar["learn_more"]["label"]
+    for i, flag in enumerate(({"used_pro": True, "licensed": True}, {"used_pro": False, "licensed": True}, {"used_pro": False, "licensed": False})):
+        out[f"referenceimage.edition[{loc},{i}]"] = referenceimage.edition(locale=loc, **flag)["scope"]
+for code, text in layoutarrangeapply.FAILURE_TEXT.items():
+    out[f"layoutarrangeapply.FAILURE_TEXT[{code}]"] = text
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def _engine_pro_strings(name: str = "Pro") -> dict[str, str]:
+    """引擎里经 MCP / 改图助手交给用户看的付费版字符串；在子进程里取，以便先把 `brand.PRO_NAME` 换成别的名字。"""
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", _ENGINE_PRO_PROBE, name, str(ROOT / "src")],
+        capture_output=True, text=True, check=True, cwd=str(ROOT),
+    )  # fmt: skip
+    return json.loads(done.stdout)
+
+
+def test_pro_is_called_pro_everywhere_users_read_it():
+    """S10：翻译值里没有旧叫法、没有手写的 Pro；引擎交给用户的字符串也没有旧叫法。"""
+    web = {
+        f"{src} {loc}": text
+        for (src, loc), text in _web_strings().items()
+        if _pro_hits(text) and (src, loc) not in PRO_EXEMPT
+    }
+    engine = {k: v for k, v in _engine_pro_strings().items() if PRO_OLD_NAMES.search(v)}
+    assert not web and not engine, json.dumps({**web, **engine}, ensure_ascii=False, indent=1)
+
+
+def test_engine_pro_strings_take_the_name_from_brand_only():
+    """名字换成别的之后，引擎字符串里一个「Pro」也不剩（没有手写的），而新名字确实出现过。"""
+    strings = _engine_pro_strings("ZZNAME")
+    assert not {k: v for k, v in strings.items() if PRO_HANDWRITTEN.search(v)}
+    assert any("ZZNAME" in v for v in strings.values())
+
+
+#: 翻译值里确实要写出 Pro 字样、不能走 `{{pro}}` 的位置（按条，写理由；必须仍命中）。目前没有。
+PRO_EXEMPT: dict[tuple[str, str], str] = {}
+
+
+def test_pro_guard_catches_what_it_claims_to():
+    for bad in (
+        "了解高级版",
+        "Learn about Premium",
+        "the premium edition",
+        "paid-edition component",
+        "开通 Pro 以启用",
+    ):
+        assert _pro_hits(bad), bad
+    for ok in ("了解{{pro}}", "{{pro}} members", "Progress", "Provide"):
+        assert not _pro_hits(ok), ok
+    assert len(_engine_pro_strings()) >= 20  # 尺子是活的：引擎侧确实取到了字符串

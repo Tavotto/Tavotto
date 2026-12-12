@@ -2217,7 +2217,7 @@
         "hintChatgpt": "用 ChatGPT 订阅登录",
         "hintClaude": "用 Claude 订阅登录",
         "hosted": "内置",
-        "hintHosted": "Pro 会员专享"
+        "hintHosted": "{{pro}} 会员专享"
       },
       "back": "返回",
       "savedRefreshFailed": "已保存，但没能刷新状态。",
@@ -2246,7 +2246,7 @@
       },
       "hostedUse": "使用",
       "hostedInUse": "使用中",
-      "hostedUnlock": "开通 Pro 以启用",
+      "hostedUnlock": "开通 {{pro}} 以启用",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "取消",
@@ -2769,9 +2769,9 @@
         "later": "稍后",
         "connectedLine": "已连接 {{name}}",
         "change": "更换",
-        "pro": "没有 AI：用 {{product}} Agent（高级版）",
-        "proTitle": "{{product}} Agent（高级版）",
-        "proHint": "输入激活码以激活高级版；没有激活码时可先购买。"
+        "pro": "没有 AI：用 {{product}} Agent（{{pro}}）",
+        "proTitle": "{{product}} Agent（{{pro}}）",
+        "proHint": "输入激活码以激活{{pro}}；没有激活码时可先购买。"
       },
       "start": {
         "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
