@@ -265,8 +265,11 @@ function BubbleRow({ row, index, depth, speed, still }: { row: readonly Bubble[]
         data-story-bubble={b.id}
         data-kind={b.kind}
         data-emph={b.emph || undefined}
+        // 非强调的气泡是背景氛围（12-03：小一号、对比更低、不要求读）：当装饰，对读屏隐藏（2026-12-12 维护者定）；
+        // 无障碍用例的自算对比度只对带这个标记的跳过，四条强调气泡照常量
+        data-story-bubble-ambient={b.emph ? undefined : ''}
         className="story-bubble"
-        aria-hidden={copyIndex > 0 || undefined}
+        aria-hidden={copyIndex > 0 || !b.emph || undefined}
       >
         {b.icon && <span className="story-bubble-icon">{b.icon}</span>}
         <span className="whitespace-nowrap">

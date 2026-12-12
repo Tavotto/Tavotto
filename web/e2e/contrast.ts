@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Frame, Page } from '@playwright/test'
 
 /**
  * 自己算 WCAG 文字对比度，返回不达标的元素描述。
@@ -25,7 +25,13 @@ import type { Page } from '@playwright/test'
  * 的范围内；把它算进来，同一批节点就会在「有没有模态」之间给出两个结论。
  * 半透明前景先与背景合成再算比值，否则算出来偏乐观。
  */
-export async function lowContrastNodes(page: Page, root = 'body'): Promise<string[]> {
+export async function lowContrastNodes(
+  page: Page | Frame,
+  root = 'body',
+  /** `skipInert`：跳过 `inert` 子树（当前不可用的界面部分，WCAG 1.4.3「inactive」）。`skip`：跳过命中这个选择器的子树（纯装饰，WCAG 1.4.3「decoration」，且必须已对读屏隐藏）。
+   *  默认都不跳，只给明确声明过的场景用 */
+  { skipInert = false, skip = '' }: { skipInert?: boolean; skip?: string } = {},
+): Promise<string[]> {
   // **先等动效落定**（issue #210）：对比度是**稳定态**的属性，淡入淡出中间那一
   // 帧不是。本仓库的气泡/抽屉走 CSS 淡入淡出动画与 WAAPI，
   // 扫描撞进去就会把有效 alpha 量成 0.12、0.42 这种中间值，报出一条下一帧就消失
@@ -42,7 +48,7 @@ export async function lowContrastNodes(page: Page, root = 'body'): Promise<strin
       new Promise((r) => setTimeout(r, 2000)),
     ])
   })
-  return page.evaluate((rootSelector) => {
+  return page.evaluate(({ rootSelector, skipInert, skip }) => {
     // 1×1 画布：把**任何** CSS 颜色语法解析成 sRGB。
     // 只认 `rgb()/rgba()` 是个静默的盲点——Tailwind 的 `bg-ink/[.72]` 在现代
     // Chromium 里会以 `oklab(0.22 … / 0.72)` 的形态从 getComputedStyle 回来，
@@ -268,6 +274,9 @@ export async function lowContrastNodes(page: Page, root = 'body'): Promise<strin
         // 不排除它们，每一个灰掉的按钮都会变成一条假红，而误报比漏报更糟：它逼人
         // 去「修」一件标准上根本不要求的事。
         if (e.closest('[disabled], [aria-disabled="true"], fieldset[disabled]')) continue
+        if (skipInert && e.closest('[inert]')) continue
+        // 声明为装饰的子树：必须同时对读屏隐藏，否则不算装饰，照量
+        if (skip && e.closest(skip)?.closest('[aria-hidden="true"]')) continue
         // **纯装饰的记号不在 WCAG 1.4.3 的范围内**（"Decoration: text … that is
         // pure decoration … has no contrast requirement"）。本仓库的装饰记号是
         // `当前 → 要求` 里的箭头、`状态 · 时间` 里的间隔点这一类：按 Design
@@ -321,7 +330,7 @@ export async function lowContrastNodes(page: Page, root = 'body'): Promise<strin
       peOverride.remove()
     }
     return out
-  }, root)
+  }, { rootSelector: root, skipInert, skip })
 }
 
 /**
