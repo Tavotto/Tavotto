@@ -591,7 +591,7 @@ FunctionEnd
   LangString finishText        ${LANG_SIMPCHINESE} "Tavotto 已经装到这台电脑上。"
   LangString openTavotto       ${LANG_SIMPCHINESE} "打开 Tavotto"
   LangString registeringTavotto ${LANG_SIMPCHINESE} "正在登记 Tavotto 命令行入口"
-  LangString disconnectingEditors ${LANG_SIMPCHINESE} "正在断开 AI 编辑器"
+  LangString disconnectingEditors ${LANG_SIMPCHINESE} "正在断开与 AI 编辑器的连接"
   LangString installDirText    ${LANG_SIMPCHINESE} "Tavotto 将安装到下面这个文件夹。要换位置，请点「浏览」。"
   LangString installDirNotWritable ${LANG_SIMPCHINESE} "没有管理员权限写不进这个文件夹。请换一个用户目录下或其他磁盘上的位置。"
 !endif
