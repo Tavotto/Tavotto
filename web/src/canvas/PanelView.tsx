@@ -62,6 +62,7 @@ import {
   usePanelRender,
   useRenderStore,
 } from '@/store/renderStore'
+import { stopBuildOf } from '@/store/renderScheduler'
 import { frameSwitchAvailable, frameSwitchPatch } from '@/lib/figureFrame'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useRuntimePreview } from '@/hooks/useRuntimePreview'
@@ -1698,7 +1699,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
-                useRenderStore.getState().stopBuild(obj.fileId)
+                stopBuildOf(obj.fileId)
               }}
               className="pointer-events-auto -my-0.5 shrink-0 rounded-full px-1.5 font-medium underline underline-offset-[3px] outline-none hover:opacity-80 focus-visible:focus-ring"
             >

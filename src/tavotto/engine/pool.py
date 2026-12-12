@@ -6994,6 +6994,7 @@ def invalidate(
     run=None,
     *,
     only_run: bool = False,
+    any_source: bool = False,
     force: bool = False,
     spare_unbuilt: bool = False,
     targets: tuple[WorkerTarget, ...] | None = None,
@@ -7009,6 +7010,9 @@ def invalidate(
     给了 `run` = 只作废这一份配置的会话（用户重跑 / 试运行某一份参数，不该把同脚本别的参数的热会话顺手杀掉）。
     `only_run=True` 把"这一份"也用在 `run=None` 上：只作废**不带参数**的那条会话（试运行 / 重跑无参数的脚本时，
     同脚本别的配置的热态编辑不该被顺手打断）。
+    `any_source=True`（与 `only_run` 连用，用户「停止」用）：同一（项目, 脚本, 运行配置）下**所有所选产物身份**的会话都算——
+    来源图 / 已采用图幅的面板渲染带 `artifact_source`，池键多一段产物身份，按 `artifact_source=None` 匹配会漏掉真正在跑的那条。
+    运行配置仍严格相等（无参数 = 键里没有 `run:` 段），别的配置的会话不动。
     `force=True` is an explicit rerun: synchronously retire old workers before
     another acquisition can reuse workerd's spawn hash. An unconfirmed supervisor
     close refuses the rerun and retains its handle for a later retirement retry.
@@ -7022,6 +7026,19 @@ def invalidate(
     with _lock:
         if figures_dir is None:
             keys = [k for k in _workers if k[1] == script_name]
+        elif only_run and any_source:
+            run_seg = f"run:{run.key}" if run is not None else None
+            prefix = (_norm_dir(figures_dir), script_name)
+            keys = [
+                k
+                for k in _workers
+                if k[:2] == prefix
+                and (
+                    run_seg in k[2:]
+                    if run_seg is not None
+                    else not any(isinstance(seg, str) and seg.startswith("run:") for seg in k[2:])
+                )
+            ]
         elif run is not None or only_run:
             keys = [
                 k

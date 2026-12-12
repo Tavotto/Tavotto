@@ -74,6 +74,24 @@ def _seed(figs, script, runs):
     return seeded
 
 
+def _seed_artifact(figs, script, run=None):
+    """带「所选产物身份」段的池键：来源图 / 已采用图幅那类面板渲染时用的就是它。"""
+    from tavotto.engine import figcapture
+
+    src = {
+        "render_policy": figcapture.SELECTED_ARTIFACT_POLICY,
+        "source_id": "p1.pdf",
+        "kind": "pdf",
+        "bytes_sha256": "a" * 64,
+        "size_bytes": 10,
+    }
+    key = m.engine_pool._worker_key(str(figs), script, src, run)
+    sess = _FakeSession()
+    with m.engine_pool._lock:
+        m.engine_pool._workers[key] = sess
+    return key, sess
+
+
 def _drop(seeded):
     with m.engine_pool._lock:
         for key, _ in seeded.values():
@@ -283,3 +301,76 @@ def test_stop_ends_a_real_busy_loop_worker_within_two_seconds(client, tmp_path, 
         if proc is not None and proc.poll() is None:
             proc.kill()
         m.engine_pool.shutdown_all(str(figs), wait=True)
+
+
+def test_stop_also_kills_the_artifact_source_session_of_the_same_run(client, tmp_path, monkeypatch):
+    """Codex #2827 P2-1：来源图 / 已采用图幅的面板渲染带 `artifact_source`，池键多一段产物身份；
+    停止必须连它一起杀，否则界面说「已停止」、脚本还在跑。别的运行配置的同类会话不动。"""
+    figs = _open(client, tmp_path)
+    _registered(monkeypatch)
+    key, sess = _seed_artifact(figs, "x.py")
+    other_key, other = _seed_artifact(figs, "x.py", execspec.RunSelection("rc_a", ("--k", "rc_a")))
+    try:
+        assert client.post("/api/engine/stop", json={"id": "p1.pdf"}).get_json() == {
+            "stopped": True
+        }
+        assert sess.killed and key not in m.engine_pool._workers
+        assert not other.killed and other_key in m.engine_pool._workers
+    finally:
+        with m.engine_pool._lock:
+            m.engine_pool._workers.pop(key, None)
+            m.engine_pool._workers.pop(other_key, None)
+
+
+def test_stop_mark_is_per_run_configuration(client, tmp_path, monkeypatch):
+    """Codex #2827 P2-3：停 A 配置不能让同脚本 B 配置准备阶段的渲染拿到 409。"""
+    _open(client, tmp_path)
+    pj = m.current_ctx().id
+    run_a = execspec.RunSelection("rc_a", ("--k", "a"))
+    run_b = execspec.RunSelection("rc_b", ("--k", "b"))
+    started = time.monotonic() - 1
+    m._note_build_stopped(pj, "x.py", run_a)
+    assert m._stopped_since(pj, "x.py", run_a, started)
+    assert not m._stopped_since(pj, "x.py", run_b, started)
+    assert not m._stopped_since(pj, "x.py", None, started)
+    m._note_build_stopped(pj, "x.py", None)
+    assert m._stopped_since(pj, "x.py", None, started)
+
+
+@pytest.mark.parametrize("same_run, refused", [(True, True), (False, False)])
+def test_render_refusal_follows_the_stopped_run_configuration(
+    client, tmp_path, monkeypatch, same_run, refused
+):
+    """渲染端点端到端：停了 A 配置，只有取到 A 配置会话的在途渲染被拒；B 配置的照常。"""
+    _open(client, tmp_path)
+    _registered(monkeypatch)
+    run_a = execspec.RunSelection("rc_a", ("--k", "a"))
+    run_b = execspec.RunSelection("rc_b", ("--k", "b"))
+    ran: list[str] = []
+
+    class _Worker:
+        script_name = "x.py"
+        built = False
+        rev = 1
+        figures_dir = None
+        run = run_a if same_run else run_b
+
+        def override(self, *a, **kw):
+            ran.append("override")
+            return {"manifest": {"elements": []}, "svg": "<svg/>"}
+
+        def alive(self):
+            return True
+
+    def acquiring(rel_id, **kw):
+        time.sleep(0.01)
+        m._note_build_stopped(m.current_ctx().id, "x.py", run_a)
+        return _Worker(), "p1"
+
+    monkeypatch.setattr(m, "_engine_worker", acquiring)
+    monkeypatch.setattr(
+        m, "_engine_attempt", lambda rel_id, w, stem, action, **kw: (w, stem, action(w, stem))
+    )
+    res = client.post("/api/engine/render", json={"id": "p1.pdf", "patches": []})
+    assert (res.get_json().get("code") == "render_stopped") is refused
+    assert ran == ([] if refused else ["override"])

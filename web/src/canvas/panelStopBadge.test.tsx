@@ -20,6 +20,7 @@ vi.mock('@/lib/api', async (orig) => {
 import { t } from '@/i18n'
 import { PanelView } from '@/canvas/PanelView'
 import { useRenderStore } from '@/store/renderStore'
+import { hasScheduledRender, requestRender } from '@/store/renderScheduler'
 import type { PanelObject } from '@/types/document'
 
 declare global {
@@ -128,5 +129,20 @@ describe('构建中的「停止」', () => {
     draw(panel([]))
     act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: false, cost: 'light' }))
     expect(q('[data-panel-badge]')).toBeNull()
+  })
+
+  it('点「停止」连这个文件已排的防抖渲染一起撤掉：到点后不会清掉「已停止」重新开跑', async () => {
+    const render = vi.fn(async () => {})
+    useRenderStore.setState({ render })
+    useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' })
+    const p = panel()
+    draw(p)
+    requestRender(p, 'defer') // 构建在跑时又改了值：排了一次延时渲染
+    expect(hasScheduledRender('p1')).toBe(true)
+    act(() => q('[data-badge-stop]')!.click())
+    expect(hasScheduledRender('p1')).toBe(false)
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)) })
+    expect(render).not.toHaveBeenCalled()
+    expect(useRenderStore.getState().stopped['Fig1.pdf']).toBe(true)
   })
 })

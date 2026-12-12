@@ -14805,7 +14805,9 @@ def _api_engine_render_body(body, *, include_figure_execution=False):
         raise
     # 用户在这次请求还在准备（取会话）时点了「停止」：那一刻池里没有会话可杀，到这里认账——
     # 不起跑脚本。会话本身没有 build 过就留着（懒构建，闲着无害）；不动它，免得误伤停止之后新发起的重新运行
-    if _stopped_since(pj, getattr(worker, "script_name", ""), req_started):
+    if _stopped_since(
+        pj, getattr(worker, "script_name", ""), getattr(worker, "run", None), req_started
+    ):
         sse_publish("render.failed", {"pj": pj, "id": rel_id, "error": "render_stopped"})
         return jsonify({"error": "构建已被停止", "code": "render_stopped"}), 409
     # 进度与终局事件都得带 pj：前端 renderStore 按 fileId 索引且不分项目，不带的话
@@ -17888,21 +17890,22 @@ def _engine_session_target(rel_id: str):
 
 # 用户点过「停止」的时刻：(项目 id, 脚本) → time.monotonic()。渲染请求在取到会话之后与它比较：
 # 比这一刻**更早**发起的请求若还在准备阶段（那时池里没有会话可杀），停止就只能由请求自己在取到会话后认账。
-_STOP_MARKS: dict[tuple[str, str], float] = {}
+_STOP_MARKS: dict[tuple[str, str, str | None], float] = {}
 _STOP_MARKS_LOCK = threading.Lock()
 
 
-def _note_build_stopped(pj: str, script: str) -> None:
+def _note_build_stopped(pj: str, script: str, run=None) -> None:
+    """标记按（项目, 脚本, 运行配置）记：停 A 配置不能让同脚本 B 配置准备阶段的渲染也拿到 409。"""
     with _STOP_MARKS_LOCK:
-        _STOP_MARKS[(pj, script)] = time.monotonic()
+        _STOP_MARKS[(pj, script, getattr(run, "key", None))] = time.monotonic()
         if len(_STOP_MARKS) > 256:  # 只为比较「谁更早」：留最近的就够，不让它无限长
             for key in sorted(_STOP_MARKS, key=_STOP_MARKS.get)[:128]:
                 del _STOP_MARKS[key]
 
 
-def _stopped_since(pj: str, script: str, started: float) -> bool:
+def _stopped_since(pj: str, script: str, run, started: float) -> bool:
     with _STOP_MARKS_LOCK:
-        return _STOP_MARKS.get((pj, script), 0.0) > started
+        return _STOP_MARKS.get((pj, script, getattr(run, "key", None)), 0.0) > started
 
 
 @app.post("/api/engine/stop")
@@ -17924,9 +17927,9 @@ def api_engine_stop():
     root, script, run = _engine_session_target(rel_id)
     if script is None:
         return jsonify({"stopped": False, "reason": "native_session"})
-    _note_build_stopped(current_ctx().id, script)
+    _note_build_stopped(current_ctx().id, script, run)
     try:
-        engine_pool.invalidate(script, root, run, only_run=True, force=True)
+        engine_pool.invalidate(script, root, run, only_run=True, any_source=True, force=True)
     except engine_pool.WorkerError as exc:
         # 旧会话正在被别处关闭 / 关停未能确认：如实说，前端的「已停止」仍成立（请求已作废），重新运行时会重试关闭
         LOG.warning("停止构建未能确认关闭会话: %s: %s", script, exc)

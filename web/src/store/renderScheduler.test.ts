@@ -12,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
-import { cancelScheduledRender, hasScheduledRender, requestRender } from './renderScheduler'
+import { cancelScheduledRender, hasScheduledRender, requestRender, stopBuildOf } from './renderScheduler'
 
 const schedulerSource = Object.values(
   import.meta.glob('/src/store/renderScheduler.ts', { query: '?raw', import: 'default', eager: true }),
@@ -86,5 +86,47 @@ describe('cancelScheduledRender', () => {
   it('没挂计时器时取消是 no-op', () => {
     expect(() => cancelScheduledRender('nobody')).not.toThrow()
     expect(hasScheduledRender('nobody')).toBe(false)
+  })
+})
+
+describe('stopBuildOf（点「停止」）', () => {
+  let renders = 0
+  const stopped: string[] = []
+  beforeEach(() => {
+    vi.useFakeTimers()
+    renders = 0
+    stopped.length = 0
+    useRenderStore.getState().clear()
+    useRenderStore.setState({
+      render: async () => {
+        renders += 1
+      },
+      stopBuild: (fileId: string) => {
+        stopped.push(fileId)
+      },
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('这个文件各面板已排的防抖渲染一并撤掉（否则到点会清掉「已停止」重新开跑）；别的文件不动', () => {
+    requestRender(panel('a', 'Fig1.pdf'), 'defer')
+    requestRender(panel('b', 'Fig1.pdf'), 'defer') // 同文件的另一个副本
+    requestRender(panel('c', 'Fig2.pdf'), 'defer')
+    stopBuildOf('Fig1.pdf')
+    expect(stopped).toEqual(['Fig1.pdf'])
+    expect(hasScheduledRender('a')).toBe(false)
+    expect(hasScheduledRender('b')).toBe(false)
+    expect(hasScheduledRender('c')).toBe(true)
+    vi.advanceTimersByTime(1000)
+    expect(renders).toBe(1) // 只有 Fig2 那一次
+  })
+
+  it('占位的 wantPatches 原样留着：同步器据此不会替用户重发', () => {
+    const p = panel('a', 'Fig1.pdf')
+    requestRender(p, 'defer')
+    stopBuildOf('Fig1.pdf')
+    expect(useRenderStore.getState().get(renderKeyOf(p)).wantPatches).toBe(JSON.stringify(p.overrides))
   })
 })
