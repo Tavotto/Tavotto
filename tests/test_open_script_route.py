@@ -480,6 +480,7 @@ def test_cli_probe_executes_once_and_handoff_never_reruns(tmp_path, monkeypatch)
 
 def test_raw_script_name_preserves_leading_whitespace(tmp_path):
     from types import SimpleNamespace
+
     from tavotto import app as m
 
     assert m._raw_script_name(" plot.py") == " plot.py"
@@ -498,3 +499,28 @@ def test_raw_script_name_preserves_leading_whitespace(tmp_path):
         assert script_blank is None
         assert rejected_blank[1] == 404
         assert rejected_blank[0].get_json()["code"] == "script_not_found"
+
+
+@needs_worker
+def test_registry_probe_runs_the_exact_script_name(tmp_path):
+    from tavotto import app as m
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": "pass\n"})
+    client = m.app.test_client()
+    opened = client.post("/api/projects/open", json={"path": str(figs)})
+    assert opened.status_code == 200
+    project_id = opened.get_json()["id"]
+    try:
+        response = client.post(
+            "/api/registry/probe", query_string={"pj": project_id}, json={"script": " plot.py"}
+        )
+        assert response.status_code == 200
+        result = response.get_json()
+        assert result["error"] is None
+        assert result["registered"] is True
+
+        registry = json.loads((figs / "tavotto_registry.json").read_text(encoding="utf-8"))
+        assert registry["scripts"][" plot.py"]["stems"] == result["stems"]
+        assert "plot.py" not in registry["scripts"]
+    finally:
+        m.close_project(project_id, wait=True)
