@@ -441,7 +441,9 @@ test(
         const p = (await outline.boundingBox())!
         return Math.max(o.width / p.width, o.height / p.height)
       }, { message: '图应当等比缩进页面（原图约 1.9 倍页面；2026-12-08 起不再允许伸出）' })
-      .toBeGreaterThan(0.8)
+      // 页面上已有一张图：加图自动缩放（#2808）不再让新图压住它，而是两张一起重排进页面，新图约占页宽一半——
+      // 这里只要求它确实缩进来了、仍是像样的大小（下限 FLOOR_SCALE = 0.4 量的是原尺寸，不是页面）
+      .toBeGreaterThan(0.3)
     // 取景是一段补间：等页面轮廓连续两次读数一样再量，否则图与色带是在不同帧量的
     let last = ''
     await expect
@@ -465,6 +467,11 @@ test(
     expect(o.y, '图上边不出页面').toBeGreaterThanOrEqual(p.y - 1)
     expect(o.x + o.width, '图右边不出页面').toBeLessThanOrEqual(p.x + p.width + 1)
     expect(o.y + o.height, '图下边不出页面').toBeLessThanOrEqual(p.y + p.height + 1)
+    // 新图不压住页面上原有的那张（加图自动缩放：缩进空区或重排，#2808）
+    const f = (await all.first().boundingBox())!
+    const ix = Math.min(o.x + o.width, f.x + f.width) - Math.max(o.x, f.x)
+    const iy = Math.min(o.y + o.height, f.y + f.height) - Math.max(o.y, f.y)
+    expect(ix <= 1 || iy <= 1, '新加的图不压住原有的图').toBe(true)
 
     // 取景矩形跟着画布会话走（#706 评审 P2）：切到新画布再切回，图仍整张在舞台里；
     // 之后窗口缩放按同一块矩形重算，图也仍整张在舞台里。只记「在适应模式」的话切回来
