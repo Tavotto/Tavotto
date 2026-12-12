@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
-import { PRIVACY_DOC_URL } from '@/lib/brand'
+import { PRIVACY_DOC_URL, PRO_NAME } from '@/lib/brand'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { ConsentArt, type ConsentArtId } from './telemetry/ConsentArt'
 import { Button } from './ui/Button'
@@ -125,7 +125,7 @@ export function TelemetryConsentDialog() {
           {detailsOpen && (
             <div data-telemetry-details className="flex flex-col gap-2.5 pb-1">
               {/* 重新同意（升版后）：「比上次多了什么」放在展开区最上面；首启不显示 */}
-              {reconsent && <p data-telemetry-reconsent-delta className="text-ink-2">{tt('reconsentDelta')}</p>}
+              {reconsent && <p data-telemetry-reconsent-delta className="text-ink-2">{tt('reconsentDelta', { pro: PRO_NAME })}</p>}
               {/* 发什么 / 绝不发什么：两行「标签 + 一句话」，细线隔开，不再用卡片和圆点清单（11-04 用户：简洁） */}
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-border pt-3 type-meta">
                 <dt className="text-ink-3">{tt('sendsTitle')}</dt>
