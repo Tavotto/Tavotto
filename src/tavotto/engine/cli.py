@@ -23,12 +23,12 @@ from .brand import PRODUCT_NAME
 
 #: 面向用户的子命令及一行说明（`tavotto --help` 的 epilog 从这里生成，新增子命令在此登记才会被列出）
 USER_COMMANDS: dict[str, str] = {
-    "open": "Open a figure you just drew in Tavotto",
-    "run": "Run your own Python script and hand its Matplotlib figures to Tavotto (Beta)",
+    "open": f"Open a figure you just drew in {PRODUCT_NAME}",
+    "run": f"Run your own Python script and hand its Matplotlib figures to {PRODUCT_NAME} (Beta)",
     "doctor": "Check this installation and maintain the install manifest",
     "codex": "Install, diagnose or remove the Codex integration",
     "hosts": "Connect or disconnect AI editors (Cursor, VS Code and others)",
-    "mcp": "Run the Tavotto MCP server (called from an AI editor's configuration)",
+    "mcp": f"Run the {PRODUCT_NAME} MCP server (called from an AI editor's configuration)",
 }
 
 #: 内部子命令：由 Tavotto 自己或宿主程序拉起，不在 `--help` 里列出
@@ -245,7 +245,7 @@ def doctor(argv: list[str]) -> int:
         "--migrate",
         action="store_true",
         help="copy user data from Magplot 0.7 (settings, layouts, version history, "
-        "AI records) into Tavotto; existing files are never overwritten and the old data is left untouched",
+        f"AI records) into {PRODUCT_NAME}; existing files are never overwritten and the old data is left untouched",
     )
     ap.add_argument(
         "--dry-run",
@@ -291,7 +291,7 @@ def doctor(argv: list[str]) -> int:
     me = locate.describe_self()
     report = {
         "ok": True,
-        "product": "Tavotto",
+        "product": PRODUCT_NAME,
         "version": __version__,
         "protocol": locate.PROTOCOL_VERSION,
         "executable": sys.executable,
@@ -354,7 +354,7 @@ def doctor(argv: list[str]) -> int:
     if (
         sys.platform == "darwin"
         and install_dir.endswith(".app")
-        and not install_dir.endswith("/Tavotto.app")
+        and not install_dir.endswith(f"/{PRODUCT_NAME}.app")
     ):
         notes.append(
             {
