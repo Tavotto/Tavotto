@@ -193,3 +193,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 **wheel 判非发行的理由与残留**：仓库是 AGPL，wheel 里的源码本来就能改，site-packages 里的标记文件用户可写，写了也没有防护力，反而挡住对 wheel 的联调；
 所以 wheel 上「回环端点 + `TAVOTTO_DIAG_DEV_LOOPBACK` + 自己的公钥」仍能让本机 `has()` 为真，这是已知并接受的残留——真正的权益判断在服务端（§六）。
 目标是「官方冻结产物不能靠环境变量绕过」。
+
+## 修订（2026-12-12）：过期 30 天后停止后台刷新
+
+维护者决定：授权过期后，客户端**过期 30 天内**照常每天在后台刷新一次（续费多半发生在这段时间，付款后无需重新激活即可生效）；**超过 30 天**不再在后台联系服务端（`license.EXPIRED_BACKGROUND_REFRESH_S`）。之后只在用户打开 Pro 页（前端 `refreshQuietly`，失败静默）或手动点「刷新」时联系，续费后打开 Pro 页即恢复。原因：长期不续费的设备每天一次请求会持续叫醒服务端数据库（CloudBase 按 5 分钟一格计费），对用户没有好处。作废（`revoked`）的行为不变：不再刷新，只能重新激活。看护 `tests/test_license.py::test_background_refresh_stops_30_days_after_expiry_*`、`web/src/components/pro/proPage.test.tsx`「已过期：打开这一页就静默刷新一次授权」。

@@ -57,6 +57,12 @@ export function ProPage() {
   useEffect(() => {
     if (status === null) void load()
   }, [status, load])
+  const refreshQuietly = useLicenseStore((s) => s.refreshQuietly)
+  const openedExpired = state === 'expired'
+  useEffect(() => {
+    // 已过期：后台过期 30 天后不再每天刷新，续费之后打开这一页就刷新一次拿到新授权
+    if (openedExpired) void refreshQuietly()
+  }, [openedExpired, refreshQuietly])
   useEffect(() => {
     if (state === 'active' || state === 'expired' || state === 'perpetual') void loadAccount()
     if (state !== 'active') return
