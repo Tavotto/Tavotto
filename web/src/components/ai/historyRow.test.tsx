@@ -88,7 +88,7 @@ describe('任务历史行', () => {
     expect(card.firstElementChild!.hasAttribute('data-ai-history-error')).toBe(true)
     // 认不出的错误串不原样露出，换成通用句
     expect(card.textContent).not.toContain('找不到包 zz9')
-    expect(card.textContent).toContain('AI 这次运行出错了。')
+    expect(card.textContent).toContain('AI 本次运行遇到错误。')
     expect(card.textContent).toContain('fig1.py')
     expect(q('[data-ai-history-trace]', card as HTMLElement)).not.toBeNull()
     // 再点一次收起

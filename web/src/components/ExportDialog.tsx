@@ -1306,7 +1306,7 @@ export function ExportDialog() {
     if (journalRef && entry0) {
       const ok = await askConfirm({
         title: msg("profiles.leaveJournalTitle", { journal: journalRef.label }, "dialogs"),
-        body: msg("profiles.leaveJournalBody", { name: entry0.display_name }, "dialogs"),
+        body: msg("profiles.leaveJournalBody", { name: profileName(entry0) }, "dialogs"),
         confirmLabel: msg("profiles.leaveJournalConfirm", undefined, "dialogs"),
       });
       if (!ok) return;
@@ -2464,7 +2464,7 @@ export function ExportDialog() {
                       : []),
                     ...catalog.map((p) => ({
                       value: p.id,
-                      label: p.display_name,
+                      label: profileName(p),
                     })),
                   ]}
                   ariaLabel={ex("profileAria")}

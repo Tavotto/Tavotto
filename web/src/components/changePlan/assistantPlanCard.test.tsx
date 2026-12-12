@@ -212,7 +212,7 @@ it('空方案（不全是要改脚本）：助手来源的那句话不提「意�
   await put(assistant('a', { status: 'failed', failure: { code: 'change_plan_empty' }, plan: { ...PLAN_A, groups: [], unhandled: [{ comment_id: 'a1', reason: 'unclear' }] } }))
   await render(<ChangePlanTranscript panelId="p1" />)
   const card = q('[data-change-plan-card="failed"]')!
-  expect(card.textContent).toContain('这条没法直接改图')
+  expect(card.textContent).toContain('这条无法直接修改图')
   expect(card.textContent).toContain('指令不够具体') // 原因行用的是指令原话 + 一句原因（不说「意见」）
   expect(card.textContent).not.toContain('意见')
   expect(card.textContent).toContain('把线条加粗')

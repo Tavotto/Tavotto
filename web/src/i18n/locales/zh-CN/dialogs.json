@@ -29,7 +29,7 @@
     "diagPreparing": "正在准备诊断包…",
     "diagReady": "诊断包 · {{size}}",
     "diagFailedPrepare": "诊断包没准备好，请取消勾选或稍后再试。",
-    "diagTooLarge": "诊断包太大了，没法一起发送，请取消勾选。",
+    "diagTooLarge": "诊断包过大，无法一并发送，请取消勾选。",
     "diagContents": "查看会发送的内容",
     "diagKindsTitle": "包含",
     "emailLabel": "回信邮箱（选填）",
@@ -185,7 +185,7 @@
     "previewModeFigure": "原图预览",
     "previewModeLayout": "版面预览",
     "previewLayoutCycle": "换位置",
-    "previewLayoutCycleHint": "切换图表在论文版面中的排布位置",
+    "previewLayoutCycleHint": "切换图在论文版面中的排布位置",
     "previewLayoutSampleNote": "仅作为排版参考，版面预览不会被导出",
     "previewLayoutUnavailable": "当前无法读取图幅尺寸，暂不支持按真实比例入版预览",
     "previewLayoutSlotSpec": "{{w}} × {{h}} mm · {{spec}} · {{column}} {{colW}} mm",
@@ -241,7 +241,7 @@
     "checkScopeCanvasNamed": "查整个画布「{{name}}」",
     "checkScopeFigureNamed": "仅查原图「{{name}}」",
     "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
-    "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（版面按画布，保真度较低）。",
+    "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（排版按画布，保真度较低）。",
     "exportAsCanvas": "改按画布导出",
     "checkingFigure": "正在确认这张图……",
     "conflict": "导出目录里已经有 {{files}}。",
@@ -412,7 +412,7 @@
     "recoverFailUnavailable": "暂时读不到这份排版，请稍后重试。",
     "recoverFailForeign": "这份副本不属于当前项目，没有打开。",
     "recoverIssueInvalid": "读不了",
-    "recoverIssueChartSource": "图表来源缺失或损坏",
+    "recoverIssueChartSource": "计算图表来源缺失或损坏",
     "recoverIssueTooLarge": "文件太大，没有读取",
     "recoverIssueTooNew": "来自更新版本的 Tavotto，这个版本读不了",
     "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
@@ -427,7 +427,7 @@
     "recoverStale": "这份排版在你查看之后又变了，列表已刷新。请再看一眼再恢复。",
     "recoverTruncated": "只扫描了一部分，可能还有更多没列出来。",
     "recoverUnavailable": "本机排版暂时读不出来。",
-    "recoverUnverified": "现在没法确认这份排版有没有被改过，没有打开。请稍后重试，列表已刷新。",
+    "recoverUnverified": "暂时无法确认这份排版是否被改动过，未予打开。请稍后重试，列表已刷新。",
     "recoverUnnamed": "未命名排版",
     "saveAs": "另存为",
     "saveTitle": "另存为新排版",
@@ -461,10 +461,10 @@
     "splashConnecting": "正在连接 Codex…",
     "splashFetchFailed": "取回会话状态失败。重新打开这张图；仍然如此请连同下面的诊断一起报告。",
     "splashFetching": "正在从 Tavotto 取回会话状态…",
-    "splashNoHost": "此画布需在支持 MCP Apps 的 Codex 中打开。没有界面的宿主里，同一套 tavotto_* 工具同样可以打开、编辑、检查和导出。",
+    "splashNoHost": "此画布需在支持交互画布的 Codex 中打开。在没有界面的环境中，同样可以通过 {{product}} 的工具完成打开、编辑、检查和导出。",
     "splashStripped": "宿主交给画布的工具结果里没有会话（structuredContent 为空）。多半是结果超过了宿主的体积上限被清空——升级 Tavotto 插件后重新打开这张图；仍然如此请连同下面的诊断一起报告。",
-    "splashWaiting": "正在等待 tavotto_open_figure 的结果…",
-    "splashWaitingLong": "还没有收到 tavotto_open_figure 的结果（已等 {{seconds}} 秒）。工具已经返回成功的话，是宿主没把结果交给画布：重新打开这张图；仍然如此请连同下面的诊断一起报告。",
+    "splashWaiting": "正在等待打开结果…",
+    "splashWaitingLong": "尚未收到打开结果（已等待 {{seconds}} 秒）。若工具已显示成功，则是宿主未将结果交给画布：请重新打开这张图；仍然如此，请连同下方的诊断信息一并反馈。",
     "synced": "已同步",
     "inspectionUnknown": "（{{files}} 未核验）",
     "inspectionFailed": "（{{files}} 核验未通过）"
@@ -848,7 +848,7 @@
     "loadAnother": "换一个脚本",
     "mobileNote": "精确编辑更适合桌面浏览器。这里可以查看画布；元素树与属性页需要更宽的屏幕。",
     "noFigureBody": "pyplot 里没有留下 figure。下面的脚本输出可能说明了原因。",
-    "noFigureTitle": "脚本跑完了，但没有产生 Matplotlib figure。",
+    "noFigureTitle": "脚本已运行完成，但没有产生 Matplotlib 图。",
     "overrides_other": "{{count}} 条修改",
     "panelGone": "图不见了。重新加载脚本。",
     "pendingEdits": "有改动待应用",
@@ -1063,7 +1063,8 @@
     "journalBadge": "期刊要求 · 只读",
     "leaveJournalTitle": "不再按「{{journal}}」检查？",
     "leaveJournalBody": "改用「{{name}}」后，期刊要求与出处会一起移除，可以撤销。",
-    "leaveJournalConfirm": "改用这套规范"
+    "leaveJournalConfirm": "改用这套规范",
+    "unnamed": "未命名"
   },
   "readiness": {
     "addToCanvas": "添加到画布",
@@ -1325,7 +1326,7 @@
         "doneNewSession": "装好了。请新开一个 Codex 会话，旧会话看不到新工具。",
         "error": {
           "bad_action": "不允许此操作。",
-          "bad_output": "命令跑完了，但没有可读结果，可能被中断。重试一次；仍然如此，就在终端里跑 tavotto codex doctor 看原文。",
+          "bad_output": "命令已结束，但没有可读取的结果，可能被中断。请重试一次；仍然如此，请发送诊断信息。",
           "canvas_incomplete": "插件不完整：内嵌画布缺失或损坏，或与随包清单不符。Codex 里的工具照常可用，只是没有画布。重装插件（先 codex plugin remove tavotto@tavotto，再 codex plugin add tavotto@tavotto），再点一次安装。这次没有改动文件。",
           "cli_not_found": "找不到本机的 Tavotto 命令行（tavotto-cli）。安装包可能不完整，重装桌面版即可。",
           "codex_cli_missing": "找不到 codex 命令。请先自行安装 Codex CLI，装好后再点一次。",
@@ -1684,7 +1685,7 @@
           "other": "其他诊断文件",
           "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
           "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
-          "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
+          "detail_logs": "应用、引擎与渲染进程日志的末尾（原文）",
           "detail_state": "会话状态文件（含损坏副本清单）",
           "detail_requests": "最近的后端请求记录（只有方法、路由、状态码、耗时、错误码）",
           "detail_overrides": "正在编辑的图的样式改动",
@@ -1873,7 +1874,7 @@
         "privatePythonAction": "继续"
       },
       "disabled": {
-        "noBasePython": "这台电脑没有 {{product}} 能用的 Python（需要 {{min}}–{{max}}），也没法自动准备。请安装后回到这里。",
+        "noBasePython": "这台电脑没有 {{product}} 能用的 Python（需要 {{min}}–{{max}}），也无法自动准备。请安装后回到这里。",
         "noProject": "打开一个项目后才能管理它的 {{product}} 环境。",
         "other": "包管理暂时不可用。"
       },
@@ -2842,10 +2843,10 @@
     "busy": "正在生成…",
     "done": "已下载",
     "download": "下载这一次的诊断",
-    "expired": "这次的记录已被清理，没法再生成当时的诊断了。",
+    "expired": "这次的记录已被清理，无法再生成当时的诊断。",
     "failed": "没能生成，请稍后再试",
     "hint": "只含这一次的步骤、阶段和错误码，不含文件名、路径或参数。",
-    "notFound": "找不到这次的记录（应用可能重启过），没法生成当时的诊断。",
+    "notFound": "找不到这次的记录（应用可能重启过），无法生成当时的诊断。",
     "title": "本次问题的诊断"
   },
   "sourceReview": {
@@ -2858,7 +2859,7 @@
     "redrawnAlt": "按脚本重画的图",
     "confirm": "以重画为基础编辑",
     "keepOriginal": "保留原图",
-    "imageFailed": "有一张图没加载出来，没法对照，请选「保留原图」。"
+    "imageFailed": "有一张图未能加载，无法对照，请选择「保留原图」。"
   },
   "journal": {
     "nanophotonicsUnknownWarning": "此期刊的分辨率来源未记录或无法识别；请核对当前指南和本项目实际生效设置。",
@@ -3094,7 +3095,7 @@
       "too_large": "画面太大了，缩小图幅后再试。",
       "rate_limited": "请求太频繁，过一会儿再试。",
       "network": "连不上审阅服务，检查网络后重试。",
-      "server": "审阅服务暂时出错了，稍后再试。",
+      "server": "审阅服务暂时出现问题，请稍后再试。",
       "client_error": "没有成功，再试一次。",
       "render_failed": "画面没生成出来，再试一次。",
       "source_differs": "图文件与脚本当前的输出不一致。"
@@ -3203,7 +3204,7 @@
     "descDone": "改动都在项目里，可以撤销。",
     "descPending": "图 {{figs}} 选一档栏宽。",
     "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
-    "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+    "descThin": "这本期刊的要求暂时无法自动判断，请对照原文核对。",
     "figSep": "、",
     "field": {
       "journal": "期刊",
@@ -3290,7 +3291,7 @@
       "failed": "这次没核对成，图一个字没动。",
       "stale": "核对途中画布被改过，这次的结果没写进去。",
       "not_licensed": "投稿核对是{{pro}}功能。",
-      "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。",
+      "unavailable": "{{pro}}组件缺失或版本过旧，本次无法核对。",
       "journal_unknown": "期刊库里没有这本期刊。",
       "nothing": "没有能核对的图。"
     },

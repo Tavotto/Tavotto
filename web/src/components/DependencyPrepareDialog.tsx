@@ -302,7 +302,7 @@ export function DependencyPrepareDialog() {
           // 认不出的 import 改读后端的 `origins`（每个名字 + 为什么不装）；老后端没有 `origins` 时照旧只列名字
           (plan.origins && plan.origins.length > 0 ? (
             <div className="text-sm text-ink-2" data-dependency-unknown>
-              <OriginEntryList origins={plan.origins} title={og('detail.listIntro')} />
+              <OriginEntryList origins={plan.origins} title={og('detail.listIntro', { product: PRODUCT_NAME })} />
             </div>
           ) : (
             <p className="text-sm text-ink-2" data-dependency-unknown>

@@ -248,7 +248,7 @@ export function StyleDialog() {
     // 下次打开它对着新基线显示「未保存」，再存一次就把刚存的盖掉。也不替用户接着离开：
     // 他点的是「保存」不是「保存并关闭」，草稿干净了，再点关闭 / 别的样式就直接走。
     setPendingLeave(null)
-    useUiStore.getState().setStatus(msg('style.saved', { name: stored.display_name }, 'dialogs'), 'done')
+    useUiStore.getState().setStatus(msg('style.saved', { name: profileName(stored) }, 'dialogs'), 'done')
   }
 
   const entries = presetEntries(draft)

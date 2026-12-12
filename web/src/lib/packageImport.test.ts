@@ -41,7 +41,7 @@ it('已核实附件独立于图库原件，不弹普通重链接框', async () =
 
 it('附件缺失显式失败，不宣布打开成功', async () => {
   vi.mocked(openPackage).mockResolvedValue({ ...response(), missing_chart_sources: ['a'.repeat(64)], verified_chart_sources: [] })
-  await expect(openPackageFile(new File([], 'chart.tavotto'))).rejects.toThrow('图表来源缺失或损坏')
+  await expect(openPackageFile(new File([], 'chart.tavotto'))).rejects.toThrow('计算图表来源缺失或损坏')
   expect(useDocumentStore.getState().documentId).toBe('before-package')
 })
 

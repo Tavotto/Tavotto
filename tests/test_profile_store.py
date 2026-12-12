@@ -198,6 +198,14 @@ def test_duplicate_names_get_a_suffix_instead_of_merging(data_dir):
     assert b["display_name"] == "投稿用 (2)"
 
 
+def test_empty_name_stays_empty_so_the_ui_picks_the_language(data_dir):
+    """后端不替没有名字的配置写死中文「未命名」（英文界面会看到）：空名原样返回，
+    默认名由前端 `profileName()` 按界面语言给；两条空名也不互相加后缀。"""
+    a = store.create_profile(store.KIND_STYLE, {"element": {}}, "   ")
+    b = store.create_profile(store.KIND_STYLE, {"element": {}}, "")
+    assert a["display_name"] == "" and b["display_name"] == ""
+
+
 def test_builtins_cannot_be_changed_or_deleted(data_dir):
     with pytest.raises(store.ProfileStoreError) as exc:
         store.update_profile(store.KIND_SPEC, "lab-publication-v1", {"data": {}}, 1)

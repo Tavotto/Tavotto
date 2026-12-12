@@ -4,6 +4,7 @@ import { installIconMotion } from '@/components/ui/iconMotion'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { applyLocale, t as translate } from '@/i18n'
 import { normalizeLocale } from '@/i18n/locale'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { AppsBridge, hostFallback } from './appsBridge'
 import { resolveToolResult, WAITING_NOTICE_MS } from './boot'
 import { McpApp } from './McpApp'
@@ -166,7 +167,7 @@ function Splash({
     translate(`mcp.${key}`, { ns: 'dialogs', ...values })
   let text: string
   let detail: string | null = null
-  if (state === 'nohost') text = tr('splashNoHost')
+  if (state === 'nohost') text = tr('splashNoHost', { product: PRODUCT_NAME })
   else if (state === 'connecting') text = tr('splashConnecting')
   else if (state === 'fetching') text = tr('splashFetching')
   else if (state === 'failed' && failure) {

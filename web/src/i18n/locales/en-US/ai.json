@@ -142,8 +142,8 @@
     "agent_output_truncated": "The model hit its reply limit before finishing.",
     "agent_max_turns": "This edit took too many steps and stopped.",
     "agent_tool_error_loop": "The AI kept failing and stopped.",
-    "agent_internal": "Something went wrong while the AI was running.",
-    "agent_exit_nonzero": "Something went wrong while the AI was running.",
+    "agent_internal": "The AI run encountered an error.",
+    "agent_exit_nonzero": "The AI run encountered an error.",
     "timeout": "This edit timed out and stopped."
   },
   "notice": {

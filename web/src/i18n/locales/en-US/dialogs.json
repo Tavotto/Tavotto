@@ -478,10 +478,10 @@
     "splashConnecting": "Connecting to Codex…",
     "splashFetchFailed": "Could not fetch the session state. Reopen the figure; if it persists, report it with the diagnostics below.",
     "splashFetching": "Fetching the session state from Tavotto…",
-    "splashNoHost": "This canvas runs inside a Codex that supports MCP Apps. In a host without a UI, the same tavotto_* tools still open, edit, check and export figures.",
+    "splashNoHost": "This canvas must be opened in a Codex that supports interactive canvases. Without a graphical interface, the same {{product}} tools can still open, edit, check and export figures.",
     "splashStripped": "The tool result the host handed to the canvas has no session (structuredContent is empty). Most likely the result exceeded the host's size cap and was cleared — update the Tavotto plugin and reopen the figure; if it persists, report it with the diagnostics below.",
-    "splashWaiting": "Waiting for the result of tavotto_open_figure…",
-    "splashWaitingLong": "No result from tavotto_open_figure yet ({{seconds}} s). If the tool already returned, the host did not hand its result to the canvas: reopen the figure; if it persists, report it with the diagnostics below.",
+    "splashWaiting": "Waiting for the result…",
+    "splashWaitingLong": "No result received yet ({{seconds}} s). If the tool already reported success, the host did not hand its result to the canvas: reopen the figure; if the problem persists, report it with the diagnostics below.",
     "synced": "In sync",
     "inspectionUnknown": "({{files}} not checked)",
     "inspectionFailed": "({{files}} failed the file check)"
@@ -1082,7 +1082,8 @@
     "journalBadge": "Journal requirements · read-only",
     "leaveJournalTitle": "Stop checking against “{{journal}}”?",
     "leaveJournalBody": "Switching to “{{name}}” removes the journal requirements and their sources. You can undo this.",
-    "leaveJournalConfirm": "Use this spec"
+    "leaveJournalConfirm": "Use this spec",
+    "unnamed": "Untitled"
   },
   "readiness": {
     "addToCanvas": "Add to canvas",
@@ -1349,7 +1350,7 @@
         "doneNewSession": "Installed. Start a new Codex session — an open one can't see the new tools.",
         "error": {
           "bad_action": "That action isn't allowed.",
-          "bad_output": "The command finished without a readable result; it may have been interrupted. Try again, and if it keeps happening, run tavotto codex doctor in a terminal for the raw output.",
+          "bad_output": "The command finished without a readable result; it may have been interrupted. Try again; if the problem persists, send the diagnostics.",
           "canvas_incomplete": "The installed plugin is incomplete: its embedded canvas is missing or damaged, or doesn't match the bundled manifest. The tools still work in Codex, just without a canvas. Reinstall the plugin (codex plugin remove tavotto@tavotto, then codex plugin add tavotto@tavotto), then run the install again. Nothing was changed this time.",
           "cli_not_found": "Couldn't find the Tavotto command line (tavotto-cli) on this machine. The install may be incomplete — reinstalling the desktop app fixes it.",
           "codex_cli_missing": "Couldn't find the codex command. Install the Codex CLI yourself first, then try again.",
@@ -1713,7 +1714,7 @@
           "other": "Other diagnostic files",
           "detail_data_figure": "Data-to-figure result summary (column names, each column's type and counts, result status; no cell contents)",
           "detail_errors": "Error messages with full stack traces (engine, render process, interface)",
-          "detail_logs": "Tails of the app, sidecar and render-process logs (verbatim)",
+          "detail_logs": "Tails of the app, engine and render-process logs (verbatim)",
           "detail_state": "Session state files (with a list of corrupted copies)",
           "detail_requests": "Recent backend requests (method, route, status, duration, error code only)",
           "detail_overrides": "Style edits of the figure being edited",

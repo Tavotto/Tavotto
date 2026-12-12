@@ -62,8 +62,8 @@ describe('跨过冷启动取会话与脚本执行的持久进度', () => {
     const shown = surface === 'panel' ? 1 : 2
     await act(async () => event('render.preparing'))
     expect(progress()).toHaveLength(shown)
-    if (surface === 'panel') expect(host.querySelector('[data-panel-engine-status]')?.textContent).not.toContain('正在准备图表')
-    for (const node of progress()) expect(node.textContent).toContain('正在准备图表')
+    if (surface === 'panel') expect(host.querySelector('[data-panel-engine-status]')?.textContent).not.toContain('正在准备图')
+    for (const node of progress()) expect(node.textContent).toContain('正在准备图')
     await act(async () => vi.advanceTimersByTime(15000))
     expect(progress()).toHaveLength(shown)
     for (const node of progress()) expect(node.textContent).toContain('已用时 15 秒')
@@ -102,7 +102,7 @@ describe('跨过冷启动取会话与脚本执行的持久进度', () => {
   it('冷启动按三步走：找运行环境 → 启动 Python → 运行脚本并生成可编辑元素；乱序的早一步不倒回去', async () => {
     await act(async () => root.render(<TooltipProvider><ElementInspector panel={panel} /><ElementTree /></TooltipProvider>))
     await act(async () => event('render.preparing'))
-    for (const node of progress()) expect(node.textContent).toContain('正在准备图表')
+    for (const node of progress()) expect(node.textContent).toContain('正在准备图')
     await act(async () => event('render.preparing', { stage: 'environment' }))
     for (const node of progress()) expect(node.textContent).toContain('正在找运行环境（1/3）')
     expect(host.textContent).not.toMatch(/。\s+正在/)

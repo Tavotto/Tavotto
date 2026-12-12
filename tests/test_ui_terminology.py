@@ -71,6 +71,49 @@ EXEMPT: dict[tuple[str, str], str] = {
 }
 
 
+#: 语气与技术词（1.0 清单 S11，2026-12-12）：正式、官方、亲切，不用大白话，不露内部词。
+#: 规范全文与替换写法在 `docs/rules/frontend/i18n.md`「界面语气与术语表」。
+#: 只扫**翻译值**（key 名、注释不看）。中文禁用词：
+#:   没法 / 跑完 / 出错了   → 无法 / 暂时无法、运行完成、遇到错误（未能…）
+#:   您                     → 你（界面一律称「你」）
+#:   traceback / sidecar    → 错误详情 / 引擎
+#:   MCP Apps / tavotto_*   → 内部协议与工具名不上界面（`tavotto_figures` 是用户磁盘上真实存在的文件夹名，见 EXEMPT）
+#:   布局组                 → 排列组（「排版」是整份文件，不拿来命名别的）
+#:   图表（计算图表除外）    → 图；「计算图表」是登记的功能名，保留
+#:   codex doctor           → 终端命令不当作面向用户的补救步骤
+#: `tavotto_` 大小写敏感：`TAVOTTO_*` 环境变量名是用户要去设置的真实名字，不是内部工具名。
+REGISTER_ZH = re.compile(
+    r"没法|跑完|出错了|您|(?i:traceback|sidecar|MCP Apps|codex doctor)|tavotto_|布局组|(?<!计算)图表"
+)
+#: 英文：口语与内部词。`TAVOTTO_*` 环境变量名是用户要去设置的真实名字（大小写敏感，故只认小写的工具前缀）。
+REGISTER_EN_CASE = re.compile(r"tavotto_")
+REGISTER_EN_NOCASE = re.compile(r"\boops\b|\buh-oh\b|sidecar|MCP Apps|codex doctor", re.IGNORECASE)
+
+#: (来源, 位置) → 理由；同样必须仍然命中（过期豁免会红）。
+REGISTER_EXEMPT: dict[tuple[str, str], str] = {
+    (
+        "web:zh-CN",
+        "ai:dataFigureV2.reason.figures_dir_unusable",
+    ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
+    (
+        "web:en-US",
+        "ai:dataFigureV2.reason.figures_dir_unusable",
+    ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
+    (
+        "web:zh-CN",
+        "dialogs:settings.about.tagline",
+    ): "品牌口号「参数化图表编辑」，措辞待用户定（见 S11 待定清单）",
+}
+
+
+def _register_hits(source: str, text: str) -> bool:
+    if source == "web:zh-CN":
+        return bool(REGISTER_ZH.search(text))
+    if source == "web:en-US":
+        return bool(REGISTER_EN_CASE.search(text) or REGISTER_EN_NOCASE.search(text))
+    return False
+
+
 def _flatten(node: object, prefix: str = "") -> dict[str, str]:
     out: dict[str, str] = {}
     if isinstance(node, dict):
@@ -200,3 +243,47 @@ def test_every_exemption_is_still_live(where: tuple[str, str]):
     strings = _all_strings()
     assert where in strings, f"豁免指向的位置已经不存在：{where}"
     assert BANNED.search(strings[where]), f"豁免的那句话里已经没有「文档」了，删掉这条豁免：{where}"
+
+
+def test_register_no_colloquial_or_technical_wording_in_ui_text():
+    """S11：口语（没法 / 跑完 / 出错了）、「您」、内部技术词、旧名词（布局组、图表）不上界面。"""
+    hits = {
+        f"{src} {loc}": text
+        for (src, loc), text in _web_strings().items()
+        if _register_hits(src, text) and (src, loc) not in REGISTER_EXEMPT
+    }
+    assert not hits, (
+        "界面文案里又出现了口语 / 技术词（规范见 docs/rules/frontend/i18n.md「界面语气与术语表」）："
+        f"{json.dumps(hits, ensure_ascii=False, indent=1)}"
+    )
+
+
+@pytest.mark.parametrize("where", sorted(REGISTER_EXEMPT), ids=lambda w: f"{w[0]} {w[1]}")
+def test_every_register_exemption_is_still_live(where: tuple[str, str]):
+    strings = _web_strings()
+    assert where in strings, f"豁免指向的位置已经不存在：{where}"
+    assert _register_hits(where[0], strings[where]), (
+        f"这句话里已经没有被豁免的词，删掉这条豁免：{where}"
+    )
+
+
+def test_register_guard_catches_the_words_it_claims_to():
+    """尺子自检：每个禁用词都真的命中，豁免与计算图表不误伤。"""
+    for word in (
+        "没法",
+        "跑完了",
+        "出错了",
+        "您的",
+        "traceback",
+        "sidecar",
+        "MCP Apps",
+        "tavotto_open_figure",
+        "布局组",
+        "图表",
+        "tavotto codex doctor",
+    ):
+        assert REGISTER_ZH.search(word), word
+    assert not REGISTER_ZH.search("计算图表来源缺失")
+    assert not REGISTER_ZH.search("无法确认；运行完成；你的项目")
+    assert _register_hits("web:en-US", "Oops, tavotto_open_figure failed")
+    assert not _register_hits("web:en-US", "Set TAVOTTO_WORKER_PYTHON first")

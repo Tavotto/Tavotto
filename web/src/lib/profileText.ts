@@ -20,8 +20,10 @@ export function profileName(record: {
   display_name: string
 }): string {
   const key = record.name_key
-  if (key) return t(`profiles.${key}`, { ns: 'dialogs', defaultValue: record.display_name })
-  return record.display_name
+  // 后端不再替没有名字的配置写死「未命名」：空名由这里按界面语言给默认名
+  const fallback = record.display_name || t('profiles.unnamed', { ns: 'dialogs' })
+  if (key) return t(`profiles.${key}`, { ns: 'dialogs', defaultValue: fallback })
+  return fallback
 }
 
 /** Current UI name; a historical built-in label is translated, while custom names stay intact. */

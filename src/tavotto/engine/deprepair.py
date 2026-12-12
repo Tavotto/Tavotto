@@ -6960,7 +6960,7 @@ def recheck_user_environment(project: str | Path, script: str, env_id: str) -> d
         plan = joint_plan_for(root, script)[0].to_payload()
     except pool.WorkerError as exc:
         raise pool.WorkerError(
-            "现在算不出这个脚本需要哪些包，没法确认这个环境装齐了，请重新检查",
+            "暂时无法确定这个脚本需要哪些包，也就无法确认这个环境已装齐，请重新检查",
             code=ERROR_USER_ENV_UNVERIFIABLE,
         ) from exc
     needed, unknown = _plan_imports(plan)

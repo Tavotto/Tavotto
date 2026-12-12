@@ -119,7 +119,7 @@ describe('智能修复（ADR 0148）：主按钮读 remedy，每张失败卡都�
     expect(v.sentence.key).toBe('aiEditBroke')
     expect(v.primary).toEqual({ kind: 'revert_ai_edit', session: 'ai-s1' })
     expect(v.aiFix).toBe(true)
-    expect(t('prep.line.aiEditBroke', { ns: 'workspace' })).toBe('AI 改过之后运行出错了')
+    expect(t('prep.line.aiEditBroke', { ns: 'workspace' })).toBe('AI 修改之后运行失败')
     expect(t('prep.btn.revertAiEdit', { ns: 'workspace' })).toBe('回滚 AI 的修改')
   })
 
@@ -402,7 +402,7 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
       expect(v.primary).toMatchObject({ kind: 'missing_input' })
       expect(v.aiFix).toBe(true)
     })
-    it('没有 input_location：仍是「跑完了，没有出图」', () => {
+    it('没有 input_location：仍是「运行完成，没有出图」', () => {
       expect(view(noFigure({ requirements: [] })).state).toBe('no_figure')
     })
     it('只复制现成图片的判断优先（#1823 不回退）', () => {

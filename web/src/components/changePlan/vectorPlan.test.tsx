@@ -180,7 +180,7 @@ it('快照：冻结 / 运行时的子图只带「有没有」的布尔，不带�
   expect(snap.panelLabels.get('p2')).toBe('第 1 张图')
 })
 
-it('差异：快照里没有的是新增、有的是改、删的取快照原样；布局组没变就不带', () => {
+it('差异：快照里没有的是新增、有的是改、删的取快照原样；排列组没变就不带', () => {
   const snap = snapshotOf(doc().doc, 'c1')
   const d = diffOf(snap, { ...RESULT, objects: [...RESULT.objects!, obj({ id: 'new1', type: 'path', x: 1, y: 1, w: 1, h: 1 })] })
   expect(d.added.map((o) => o.id)).toEqual(['new1'])
@@ -439,7 +439,7 @@ it('模型一条能画的都没有、也没写原因：卡上一句话说清没�
   render(<Live k={key} />)
   const card = q('[data-change-plan-card]')!
   expect(card.dataset.changePlanCode).toBe('change_plan_empty')
-  expect(card.textContent).toContain('未能生成可添加到画布的内容，画布保持不变，您可补充描述后重试。')
+  expect(card.textContent).toContain('未能生成可添加到画布的内容，画布保持不变，你可补充描述后重试。')
   expect(qa('[data-change-plan-unhandled]')).toHaveLength(0)
 })
 

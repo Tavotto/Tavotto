@@ -8,6 +8,7 @@ import {
 } from '@/lib/importOrigin'
 import type { EnvCoverageDetail, JointOrigin, PreparationOriginFacts } from '@/lib/api'
 import { t as translate } from '@/i18n'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 /**
  * Import Origin Resolver 的**折叠详情**里的几块列表（PR6）。它们只被放进默认收起的「详情」——卡片 / 对话框默认可见区只有
@@ -23,7 +24,7 @@ export function OriginReasonCounts({ facts }: { facts: PreparationOriginFacts })
   if (rows.length === 0) return null
   return (
     <div className="flex flex-col gap-1" data-origin-reasons>
-      <p>{og('detail.listIntro')}</p>
+      <p>{og('detail.listIntro', { product: PRODUCT_NAME })}</p>
       <ul className="flex flex-col gap-0.5">
         {rows.map(([reason, n]) => (
           <li key={reason} data-origin-reason={reason}>

@@ -821,7 +821,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     propose.mockRejectedValueOnce(new ApiError('tables_labels_collide', 400, { code: 'tables_labels_collide' }))
     await groupTwo()
     const p = q('[data-studio-group-problem="mergeFailed"]')!
-    expect(p.textContent).toContain('这几个文件的名字分不开，没法合并作图。')
+    expect(p.textContent).toContain('这几个文件的名称无法区分，无法合并作图。')
     expect(p.querySelector('button')!.textContent).toBe('分别作图')
     expect(q('[data-studio-retry]')).toBeNull()
   })

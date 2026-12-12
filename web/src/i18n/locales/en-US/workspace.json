@@ -238,7 +238,7 @@
   "crash": {
     "blank": "Open a blank layout",
     "body": "Your layout is saved on this computer; reload to resume from the last snapshot. If it fails again, choose “Open a blank layout” — nothing is deleted.",
-    "title": "Something went wrong",
+    "title": "The interface ran into a problem",
     "details": "Details"
   },
   "docBanner": {
@@ -368,7 +368,7 @@
     "alignWithRef": "{{mode}} ({{ref}})",
     "applyStyle": "Apply style “{{name}}”",
     "arrowEndpoint": "Adjust arrow endpoint",
-    "autoReflow": "Auto re-flow layout group",
+    "autoReflow": "Auto re-flow arrangement group",
     "cancelCrop": "Cancel crop",
     "clearGuides": "Clear guides",
     "clearProp": "Reset {{prop}}",
@@ -377,7 +377,7 @@
     "deleteFigureCopies": "Delete figure copy",
     "deleteObject": "Delete {{name}}",
     "deleteObjects": "Delete {{count}} objects",
-    "dissolveLayoutGroup": "Dissolve layout group",
+    "dissolveLayoutGroup": "Dissolve arrangement group",
     "duplicateCanvasSuffix": "{{name}} copy",
     "duplicateFigureElements": "Duplicate figure text",
     "duplicateObjects": "Duplicate objects",
@@ -410,7 +410,7 @@
     "pinLayout": "Pin position",
     "playgroundOpenFigure": "Open figure",
     "playgroundResetEdits": "Reset edits",
-    "reflowLayoutGroup": "Re-flow layout group",
+    "reflowLayoutGroup": "Re-flow arrangement group",
     "relinkAssets_one": "Relink {{count}} asset",
     "relinkAssets_other": "Relink {{count}} assets",
     "renameCanvas": "Rename canvas",
@@ -474,7 +474,7 @@
     "unlockElement": "Unlock figure element",
     "unlockObject": "Unlock object",
     "unpinLayout": "Follow layout constraints",
-    "updateLayoutGroup": "Adjust layout group",
+    "updateLayoutGroup": "Adjust arrangement group",
     "zBottom": "Send to back",
     "zDown": "Send backward",
     "zTop": "Bring to front",
@@ -1118,13 +1118,13 @@
     "grouped_one": "Grouped {{count}} object. Clicking any member selects the group.",
     "grouped_other": "Grouped {{count}} objects; clicking any member selects the whole group",
     "inserted": "Inserted {{name}} ({{undo}} to undo)",
-    "layoutAutoReflowed": "Layout group re-flowed automatically ({{undo}} to undo)",
+    "layoutAutoReflowed": "Arrangement group re-flowed automatically ({{undo}} to undo)",
     "layoutGroupCreated_one": "Created {{kind}} with {{count}} member",
     "layoutGroupCreated_other": "Created {{kind}} with {{count}} members",
-    "layoutGroupDissolved": "Layout group dissolved; object positions unchanged",
+    "layoutGroupDissolved": "Arrangement group dissolved; object positions unchanged",
     "needThreeForDistribute": "Select at least 3 objects to distribute evenly.",
     "needTwoForGroup": "Select at least 2 objects to group.",
-    "needTwoForLayoutGroup": "Select at least 2 objects to create a layout group.",
+    "needTwoForLayoutGroup": "Select at least 2 objects to create an arrangement group.",
     "noPanels": "No figures on the canvas yet.",
     "notInAnyGroup": "The selected objects aren’t in a group.",
     "nothingToRedo": "Nothing to redo",
@@ -1751,12 +1751,12 @@
       "unavailable": "Couldn't load the package names right now; try again in a moment.",
       "distFailed": "After installing, the packages didn't match what you confirmed.",
       "detail": {
-        "listIntro": "Tavotto can't tell where these come from, so it won't install them for you:",
+        "listIntro": "{{product}} can't tell where these come from, so it won't install them for you:",
         "notPip": "This script needs {{name}}, which the built-in Python can’t install; use an environment that has it.",
         "notPipAiSandbox": "This script needs {{name}}, which only exists inside ChatGPT on the web and can’t be installed here.",
         "localMissing": "Can’t find local module {{name}} (the script added {{dirs}} to the search path; check that folder is there).",
         "userSpecifiedBadge": "Named by you, not verified",
-        "trustNote": "A name you type isn't a trusted source: Tavotto can't verify it, so it asks you once more before installing.",
+        "trustNote": "A name you type isn't a trusted source: {{product}} can't verify it, so it asks you once more before installing.",
         "alternatives": "Several packages can provide it; {{distribution}} is installed first, and to use another, switch to your own Python environment."
       },
       "dialog": {
@@ -1780,8 +1780,8 @@
       "reason": {
         "distribution_unresolved": "Tavotto doesn't recognise it, so it can't tell which package to install.",
         "module_origin_ambiguous": "Several packages could provide it, and Tavotto won't pick one for you.",
-        "editable_dependency_not_reproducible": "It's a library you're developing on this computer; Tavotto can't reproduce it in a new environment.",
-        "installed_source_not_reproducible": "It was installed from a local file or a web address, so Tavotto can't install the same thing again.",
+        "editable_dependency_not_reproducible": "It's a library you're developing on this computer; {{product}} can't reproduce it in a new environment.",
+        "installed_source_not_reproducible": "It was installed from a local file or a web address, so {{product}} can't install the same thing again.",
         "conda_package_not_pypi": "It came from Conda, and pip may not give you the same thing.",
         "unverified": "Where it comes from can't be verified yet, so it's left alone.",
         "module_import_failed_in_target_environment": "It's installed but fails to import, so installing it again won't help.",
@@ -1857,7 +1857,7 @@
         "convert_project_changed": "Project files changed in the meantime. Please generate it again",
         "convert_candidate_changed": "The new version's file was modified. Please generate it again",
         "resume_unreachable": "Can’t connect right now. Try again in a moment",
-        "resume_error": "Something went wrong while continuing. Please try again"
+        "resume_error": "An error occurred while continuing. Please try again"
       },
       "foreign": {
         "r": "This is an R script; {{product}} can write a separate, directly editable Matplotlib version and leave the original untouched.",

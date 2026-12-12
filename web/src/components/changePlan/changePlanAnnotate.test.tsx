@@ -655,7 +655,7 @@ it('已应用但撤不回（之后又改过图）：点「按批注重改」不�
   expect(reviseApi).not.toHaveBeenCalled()
   expect(overridesNow()).toEqual(before)
   expect(overridesNow()).toEqual(CANDIDATE)
-  expect(q('[data-change-plan-dialog]')!.textContent).toContain('没法替你撤回')
+  expect(q('[data-change-plan-dialog]')!.textContent).toContain('无法替你撤回')
   expect(useChangePlanStore.getState().entries.a.status).toBe('applied')
 })
 
