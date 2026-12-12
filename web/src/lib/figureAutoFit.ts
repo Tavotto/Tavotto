@@ -234,7 +234,9 @@ export function planFigureAdd(i: {
   if (safe) {
     const figs = visible.filter((o): o is PanelObject => o.type === 'panel').sort((a, b) => a.y - b.y || a.x - b.x)
     const items: Item[] = figs.map((p) => {
-      const fit = placePanelInPage(p.nativeW, p.nativeH, page, undefined, [])
+      // 旋转 90° / 270° 的面板：w/h 已互换而 nativeW/nativeH 还是旋转前的——算上限时按旋转后的原生宽高
+      const quarter = ((p.rotation ?? 0) / 90) % 2 !== 0
+      const fit = placePanelInPage(quarter ? p.nativeH : p.nativeW, quarter ? p.nativeW : p.nativeH, page, undefined, [])
       const cap = Math.max(p.w, fit.w) / p.w
       return { id: p.id, w: p.w * cap, h: p.h * cap, y: p.y, x: p.x, baseW: p.w * cap }
     })

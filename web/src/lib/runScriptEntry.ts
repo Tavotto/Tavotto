@@ -6,6 +6,9 @@ import type { CanvasDropPlace } from '@/lib/canvasScriptDrop'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useUiStore } from '@/store/uiStore'
+import { autoFitAnnounced } from '@/lib/figureAutoFit'
+import { activateCanvas } from '@/store/canvasSession'
+import { addRuntimePanelToCanvas } from '@/store/workspace'
 
 /**
  * 「运行这个脚本」的唯一入口：素材库脚本行、素材卡 ▷ / 菜单、运行时图卡都走这里，行为一致。
@@ -34,13 +37,27 @@ export function runScriptIntoCanvas(script: string, place: CanvasDropPlace): voi
   const run = useScriptRunStore.getState().byScript[script]
   if (run && isBusyPhase(run.phase)) return // 已经在跑：不重入，卡片上本来就显示「运行中」
   if (!preparationPanelEnabled()) {
-    void useScriptRunStore.getState().run(script)
+    // 准备面板关着的旧路径：运行成功、出图之后照样按 `place` 放进那张画布（自动缩放照常）；失败什么都不加，失败提示照旧
+    void useScriptRunStore.getState().run(script).then(() => placeCapturedInto(script, place))
     return
   }
   useScriptRunStore.getState().reset(script)
   void useProjectPreparationStore.getState().open(scriptTarget(script, { reuse: true }), { run: true, placeIn: { ...place, stay: true } })
   // 进行中，不是「做成了」：转圈而不是 ✓；出图放进画布后由「已加入画布」收尾
   useUiStore.getState().setStatus(msg('canvasDrop.running', { name: script.split('/').pop() ?? script }, 'workspace'), 'progress')
+}
+
+/** 旧路径（准备面板关闭）里一次试运行成功之后：把捕获到的图放进 `place` 那张画布；没成功 / 没捕获到就什么都不做 */
+function placeCapturedInto(script: string, place: CanvasDropPlace): void {
+  const st = useScriptRunStore.getState().byScript[script]
+  if (!st || (st.phase !== 'captured_one' && st.phase !== 'captured_many') || !st.descriptors.length) return
+  // 画布已经被关掉：放进此刻激活的那张（与准备面板路径「画布已不在就加到激活画布」同一规则）
+  if (useDocumentStore.getState().canvases.some((c) => c.id === place.canvasId)) activateCanvas(place.canvasId)
+  st.descriptors.forEach((d, i) => {
+    const panel = addRuntimePanelToCanvas(d, i === 0 ? place.at?.x : undefined, i === 0 ? place.at?.y : undefined)
+    if (panel && st.descriptors.length === 1 && !autoFitAnnounced(panel.id))
+      useUiStore.getState().setStatus(msg('fastEdit.added', { name: panel.name ?? panel.fileId }, 'workspace'), 'done')
+  })
 }
 
 /** 素材 id 是不是「还没运行过」的由脚本生成卡（没有描述符：尺寸与内容运行后才知道）；是就返回它的脚本 */

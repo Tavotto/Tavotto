@@ -51,6 +51,18 @@ describe('planFigureAdd', () => {
     expect(p.box.w / p.box.h).toBeCloseTo(170 / 110, 6)
   })
 
+  it('已有的图旋转了 90°/270°：重排上限按旋转后的原生宽高算，新图不压旧图（Codex #2808）', () => {
+    // 200 × 200 页面；原 180 × 60 的图转成 60 × 180（w/h 已互换、nativeW/nativeH 仍是旋转前），放在 (70, 10)
+    const page = { w: 200, h: 200 }
+    const rot = panel('r', { x: 70, y: 10, w: 60, h: 180 }, { nativeW: 180, nativeH: 60, rotation: 270 })
+    const p = planFigureAdd({ nativeW: 180, nativeH: 60, page, objects: [rot] })
+    expect(p.how).not.toBe('fallback')
+    const boxes = [p.box, ...p.moves]
+    boxes.forEach((b) => expect(b.x >= -1e-6 && b.y >= -1e-6 && b.x + b.w <= 200 + 1e-6 && b.y + b.h <= 200 + 1e-6).toBe(true))
+    const old = p.moves.find((m) => m.id === 'r') ?? rot
+    expect(overlaps(p.box, old)).toBe(false)
+  })
+
   it('已能放下的小图不被缩（也不触发重排）', () => {
     const objs = [panel('a', { x: 3, y: 3, w: 50, h: 40 }), panel('b', { x: 60, y: 3, w: 50, h: 40 })]
     const p = planFigureAdd({ nativeW: 30, nativeH: 20, page: PAGE, objects: objs })
