@@ -233,11 +233,33 @@ describe('有更新', () => {
 
 describe('离线', () => {
   it('浏览器通道：手动检查连不上后端时说出来，且还能再点一次', async () => {
-    seed({ checkError: '连不上更新服务' })
+    seed({ checkError: { detail: 'URLError: connection refused' } })
     await render()
-    expect(text()).toContain('连不上更新服务')
+    // 界面只有一句正式说明，后端原文收进「详情」（折叠，不直接露出）
+    expect(text()).toContain(t('update.checkFailed', { ns: 'errors' }))
+    expect(text()).not.toContain('URLError')
     const btn = byLabel(st('update.checkNow'))!
     expect(btn.disabled).toBe(false)
+  })
+
+  it('浏览器通道：后端联网失败（status.error）也只给一句正式说明，urlopen 原文不直接露出', async () => {
+    seed({
+      status: {
+        current: '0.13.0',
+        auto_check: true,
+        update_available: false,
+        error: '暂时无法检查更新，请稍后再试。',
+        code: 'update_check_failed',
+        params: { error: '<urlopen error [Errno 8] nodename nor servname provided>' },
+      } as never,
+    })
+    await render()
+    const notice = document.querySelector('[data-update-check-failed]')
+    expect(notice?.textContent).toContain(t('update.checkFailed', { ns: 'errors' }))
+    expect(notice?.textContent).not.toContain('Check failed')
+    expect(notice?.textContent).not.toContain('检查失败')
+    // 原文在折叠的「详情」里，没有展开前不露出
+    expect(notice?.querySelector('[aria-expanded="false"]')).not.toBeNull()
   })
 
   it('桌面通道：说不出话的按钮不算反馈——错误 + 手动下载 + 可重试', async () => {

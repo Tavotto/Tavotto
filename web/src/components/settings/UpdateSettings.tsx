@@ -197,17 +197,21 @@ export function UpdateSettings() {
       </SettingRow>
 
       {status?.error && (
-        <GroupNotice tone="danger">
-          {/* code 有本地文案时按界面语言渲染；error 中文原文只作回退（issue #30） */}
-          {status.code === 'update_check_failed'
-            ? translate('update.checkFailed', {
-                ns: 'errors',
-                error: String(status.params?.error ?? ''),
-              })
-            : status.error}
+        // 有稳定 code 时界面只说一句正式的话，后端原文（urlopen 之类）收进「详情」；
+        // 没有 code 的老后端才把 error 当句子（issue #30）
+        <GroupNotice
+          tone="danger"
+          data-update-check-failed
+          detail={status.code === 'update_check_failed' ? String(status.params?.error ?? '') || undefined : undefined}
+        >
+          {status.code === 'update_check_failed' ? translate('update.checkFailed', { ns: 'errors' }) : status.error}
         </GroupNotice>
       )}
-      {checkError && <GroupNotice tone="danger">{checkError}</GroupNotice>}
+      {checkError && (
+        <GroupNotice tone="danger" data-update-check-failed detail={checkError.detail || undefined}>
+          {translate('update.checkFailed', { ns: 'errors' })}
+        </GroupNotice>
+      )}
 
       {status?.update_available && (
         <UpdateAvailable

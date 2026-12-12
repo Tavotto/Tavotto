@@ -49,6 +49,9 @@ _SOURCE_FILES = (
     "engine/project_refresh.py",
     "engine/atomicio.py",
     "engine/profilestore.py",
+    # `DocumentError("<code>")`（排版读写 / 命名）由 app 的 `DocumentError` 漏斗转成 JSON；S12 补进来：
+    # 它的三个码（`reserved_name` / `figure_snapshot_invalid` / `schema_too_new`）此前没有任何文案
+    "engine/documents.py",
     "engine/exportreq.py",
     "engine/exportjob.py",
     # 离线教程（ADR 0039）：`TutorialError("<code>")` 由 app._tutorial_error 转成 JSON
@@ -289,6 +292,11 @@ USER_VISIBLE_CODES = {
     "backend_unavailable": {"reason"},
     "export_render_failed": {"id", "name", "reason"},
     "invalid_document": set(),
+    "reserved_name": {"product"},
+    "figure_snapshot_invalid": set(),
+    "chart_source_mismatch": set(),
+    "non_finite_on_disk": set(),
+    "schema_too_new": {"product"},
     "package_file_missing": set(),
     "package_invalid": {"reason"},
     "package_destination_invalid": set(),
@@ -992,6 +1000,16 @@ DATA_ONLY_PARAMS = {
     "siwc_login_failed": {"reason"},  # 闭集原因码（siwc_login.REASONS），前端按它挑具体文案
     # 闭集策略类别挑句子、错误号给诊断与 AI，都不进文案
     "module_blocked_by_os_policy": {"policy", "winerror"},
+    # S12：后端异常原文（OSError / str(exc)）只留在 params 里给有「详情」位的界面用，不再插进那一句话
+    "export_failed": {"error"},
+    "format_failed": {"error"},
+    "export_dir_unwritable": {"error"},
+    "tmp_dir_failed": {"error"},
+    "publish_failed": {"error"},
+    "report_failed": {"error"},
+    "report_write_failed": {"error"},
+    "internal_error": {"reason"},
+    "read_failed": {"reason"},
 }
 
 
