@@ -2,7 +2,7 @@ import { useContext, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '@/i18n/react'
 import { t as translate } from '@/i18n'
-import { ChevronRight, CircleQuestionMark, Info, ShieldCheck } from '@/components/ui/icons'
+import { ChevronRight, CircleCheck, CircleQuestionMark, Info, ShieldCheck } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Card } from '@/components/ui/Card'
 import { JournalPicker } from '@/components/journal/JournalPicker'
@@ -166,23 +166,26 @@ export function SummaryTierRow({
   tier,
   title,
   issues,
+  count = issues?.length ?? 0,
   children,
 }: {
   drill: ProblemDrill
   tier: 'suggest' | 'unverifiable' | 'passed'
   title: string
-  issues: readonly ValidationIssue[]
+  /** 「已通过」装的是图不是问题：不给 issues，改给 count */
+  issues?: readonly ValidationIssue[]
+  count?: number
   children?: ReactNode
 }) {
   const tree = useContext(ProblemTreeContext)
   if (!tree) throw new Error('ProblemTreeContext missing')
   const open = tree.isOpen(drill, false)
-  const Icon = tier === 'suggest' ? Info : CircleQuestionMark
+  const Icon = tier === 'suggest' ? Info : tier === 'passed' ? CircleCheck : CircleQuestionMark
   return (
     <li
       data-problem-card={drill.kind}
       data-problem-card-key={drillKey(drill)}
-      data-problem-card-count={issues.length}
+      data-problem-card-count={count}
       data-problem-tier={tier}
       // 摘要行之间的分隔线从文字起点 44 起（附录 C §3）
       className={cn('relative', ROW_DIVIDER, 'before:left-11')}
@@ -191,7 +194,7 @@ export function SummaryTierRow({
         type="button"
         onClick={() => tree.toggle(drill, false)}
         aria-expanded={open}
-        aria-label={pr('tierRowAria', { name: title, count: issues.length })}
+        aria-label={pr('tierRowAria', { name: title, count })}
         className={SUMMARY_ROW}
       >
         <IconSlot>
@@ -199,7 +202,7 @@ export function SummaryTierRow({
         </IconSlot>
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <span aria-hidden className="tabular-nums text-ink-3">
-          {issues.length}
+          {count}
         </span>
         <IconSlot className="w-4">
           <ChevronRight

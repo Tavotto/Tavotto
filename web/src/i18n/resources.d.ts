@@ -6254,6 +6254,7 @@ export default interface Resources {
       "tierFootnote": "建议与无法自动检查的项目不影响导出。",
       "tierNeeds": "需要处理",
       "tierNeedsAria_other": "需要处理，{{count}} 项",
+      "tierPassed": "已通过",
       "tierRowAria_other": "{{name}}，{{count}} 项",
       "tierSuggest": "建议",
       "tierUnverifiable": "无法自动检查",

@@ -25,6 +25,7 @@ import { SEVERITIES, type Severity } from './profile'
 import { ruleEntry, type ProblemCategory, type ValidationIssue } from './validation'
 import type { SubplotPart } from './subplotParts'
 import { drillKey } from './drillKey'
+import type { CanvasObject } from '@/types/document'
 
 /* --------------------------------- 范围 ----------------------------------- */
 
@@ -208,8 +209,8 @@ export function splitByTier(issues: readonly ValidationIssue[]): Record<ProblemT
 export type ProblemDrill =
   /** 一行条目：一条规则在一张图（或一个子图）上的问题组（附录 C §8「一行对应一条规则在一张图上的问题组」） */
   | { kind: 'item'; key: string }
-  /** 摘要行（「建议」「无法自动检查」）里装的全部条目 */
-  | { kind: 'tier'; key: 'suggest' | 'unverifiable' }
+  /** 摘要行（「建议」「无法自动检查」「已通过」）里装的全部条目 */
+  | { kind: 'tier'; key: 'suggest' | 'unverifiable' | 'passed' }
 
 /** 子图分组里「不属于任何一个子图」的那份（渲染失败、位图分辨率、suptitle…） */
 export const WHOLE = ''
@@ -346,4 +347,41 @@ export function problemContextKey(c: {
     c.scope === 'figure' ? (c.figureId ?? '') : c.scope === 'canvas' ? (c.canvasId ?? '') : '',
     c.view,
   ].join('|')
+}
+
+/* ------------------------------- 已通过 ----------------------------------- */
+
+/** 一张「检查过、没有任何问题」的图 */
+export interface PassedFigure {
+  /** 面板对象 id */
+  objectId: string
+  canvasId: string
+  /** 图名：面板名，没有就是素材文件名（与问题行的主语同一写法） */
+  name: string
+}
+
+/**
+ * 「已通过」= 范围内、被检查过、**各档都没有问题**的图。求值器只回问题、不回「查了哪些项」，
+ * 所以这里说的是「查过哪几张图」，不编检查项的名字与数字（`preflight.runSpec` 跳过隐藏的面板，这里同样不数）。
+ * `canvases` 的 objects 须是现值（激活画布取 `doc.objects`，不取 `canvases[]` 里的旧快照）。
+ */
+export function passedFigures(
+  canvases: ReadonlyArray<{ id: string; objects: readonly CanvasObject[] }>,
+  issues: readonly ValidationIssue[],
+  scope: ProblemScope,
+  figureId: string | null,
+  activeCanvasId: string | null,
+): PassedFigure[] {
+  const withIssues = new Set<string>()
+  for (const i of issues) if (i.objectRef.objectId) withIssues.add(i.objectRef.objectId)
+  const out: PassedFigure[] = []
+  for (const c of canvases) {
+    if (scope === 'canvas' && c.id !== activeCanvasId) continue
+    for (const o of c.objects) {
+      if (o.type !== 'panel' || o.hidden || withIssues.has(o.id)) continue
+      if (scope === 'figure' && figureId && o.id !== figureId) continue
+      out.push({ objectId: o.id, canvasId: c.id, name: o.name ?? o.fileId })
+    }
+  }
+  return out
 }

@@ -939,10 +939,14 @@ describe('范围：当前图 / 整份排版（审计 T09）', () => {
     useUiStore.setState({ elementPanelId: 'p1' })
     await mount(<ProblemPanel />)
     await chooseScope('document')
-    // 页面级的 page-aspect 是 warn，归「建议」（平铺的规则组、不分画布）：两张画布各一行，行数不丢；
-    // 画布名只在分桶卡片里带（page-width 这类 error 走卡片，见 FigureCards），这是第 1 期已知的取舍
+    // 页面级的 page-aspect 是 warn，归「建议」：两张画布各一行，行数不丢，画布名写在第二行
     const rowsOfPage = container.querySelectorAll('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-issue-row]')
     expect(rowsOfPage.length).toBe(2)
+    // 每一行的第二行都带上自己的画布名（建议里的页面级行与需要处理里的一样，不都叫「整张画布」）
+    const metas = [...container.querySelectorAll('[data-problem-card-key="tier:suggest"] [data-issue-group="page-aspect"] [data-problem-item-meta]')].map((e) => e.textContent ?? '')
+    expect(metas.length).toBe(2)
+    expect(metas[0]).toContain('整张画布 · Figure 1')
+    expect(metas[1]).toContain('整张画布 · 第二页')
   })
 
   it('快速编辑中的那张图也算「当前图」（没有进图内编辑也一样）', async () => {
