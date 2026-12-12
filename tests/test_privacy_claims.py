@@ -206,19 +206,7 @@ NOT_OUTBOUND: dict[str, str] = {
 #: 目前 `docs/privacy.md` 里**没有**点名的主机（B6 调查 2026-12-12）。隐私文案获准合入后逐项删除；
 #: 删晚了 strict xfail 会因 XPASS 红灯提醒。
 UNDOCUMENTED: dict[str, str] = {
-    "license.tavotto.cn": "激活 / 每日刷新（含过期后）/ Pro 页账户与用量查询 / 结账：没有任何一处点名这个主机，也没有对应小节",
     "api.github.com": "浏览器 / pip 版检查更新与 AI 修复查 issue 走它，文案只写「GitHub Releases」",
-    "pypi.org": "文案只写「PyPI」，没写主机（装包、包查找、AI 修复查资料都走它）",
-    "pypi.tuna.tsinghua.edu.cn": "文案写「the supported PyPI mirror」，没点名清华镜像主机",
-    "registry.npmjs.org": "一键安装 Codex 命令行工具的下载：整份隐私文案没有这一项",
-    "registry.npmmirror.com": "一键安装 Codex / Claude 命令行工具、私有 Python 备用下载：整份隐私文案没有这一项",
-    "downloads.claude.ai": "一键安装 Claude Code 命令行工具的下载：整份隐私文案没有这一项",
-    "mirrors.tuna.tsinghua.edu.cn": "文案写「the Tsinghua University mirror」，没写主机",
-    "auth.openai.com": "「用 ChatGPT 登录」的授权与令牌交换，文案只写 api.openai.com",
-    "conda-forge.org": "AI 修复查资料，文案只写「conda-forge」",
-    "aka.ms": "VC++ 运行库下载的入口与重定向，文案只写「Microsoft's official installer」",
-    "download.visualstudio.microsoft.com": "同上",
-    "myqcloud.com": "诊断包 / 联系作者附件的上传落点，文案只写「Tencent Cloud COS (Shanghai)」",
 }
 
 _HOST_CHARS = r"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}"
@@ -268,8 +256,11 @@ def _hosts_in_code() -> dict[str, set[str]]:
 
 
 def _named_in_privacy(host: str, text: str) -> bool:
-    pat = rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)"
-    return re.search(pat, text, re.IGNORECASE) is not None
+    """主机名本身，或以通配符写出的子域形式（`*.cos.*.myqcloud.com` 点名的是 `myqcloud.com` 下的一族主机）。"""
+    end = r"(?![\w-]|\.\w)"
+    exact = rf"(?<![\w.-]){re.escape(host)}{end}"
+    wildcard = rf"(?<![\w.-])\*(?:\.[\w*-]+)*\.{re.escape(host)}{end}"
+    return any(re.search(p, text, re.IGNORECASE) for p in (exact, wildcard))
 
 
 @pytest.mark.parametrize("host", sorted(OUTBOUND))

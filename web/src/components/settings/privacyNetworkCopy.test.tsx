@@ -38,23 +38,27 @@ it.each(['en-US', 'zh-CN'] as const)('discloses package and assistant networking
     const control = disclosure().querySelector('button')!
     if (control.getAttribute('aria-expanded') === 'false') act(() => control.click())
     const text = host.querySelector('[data-privacy-network-summary]')?.textContent ?? ''
+    // 2026-12-12 维护者批准的「关于」页隐私说明：主动联网逐项点名、授权过期 30 天后停止、Agent 经中转
     if (locale === 'en-US') {
       expect(text).toContain('server when you connect to a remote instance')
-      expect(text).toContain('Package lookups, environment preparation and dependency installation')
-      expect(text).toContain('download packages')
-      expect(text).toContain('Codex / Claude tools you invoke may contact their own services')
-      expect(text).toContain('only after you opt in')
-      expect(text).toContain('In browser mode, “Check daily”')
-      expect(text).toContain('desktop app checks at startup and has no in-app switch')
+      expect(text).toContain('download new versions in the background')
+      expect(text).toContain('sync the journal standards catalog once a day')
+      expect(text).toContain('while Pro is activated (stopping 30 days after it expires)')
+      expect(text).toContain('downloads when you install packages or tools')
+      expect(text).toContain('When you use Tavotto Agent')
+      expect(text).toContain('the relay does not store them')
+      expect(text).toContain('desktop app checks for updates at startup and has no in-app switch')
     } else {
-      expect(text).toContain('连接远程实例时则是对应的服务器')
-      expect(text).toContain('查找软件包、准备环境和安装依赖')
-      expect(text).toContain('下载软件包')
-      expect(text).toContain('Codex / Claude 工具可能按其自身隐私设置连接各自的服务')
-      expect(text).toContain('经你同意后才发送')
-      expect(text).toContain('浏览器模式可用“每天自动检查”')
-      expect(text).toContain('桌面版在启动时检查，目前没有应用内关闭开关')
+      expect(text).toContain('连接远程实例时为对应的服务器')
+      expect(text).toContain('默认在后台下载新版本')
+      expect(text).toContain('每天同步一次期刊规范目录')
+      expect(text).toContain('已激活 Pro 时，每天刷新一次授权（授权过期 30 天后停止）')
+      expect(text).toContain('安装软件包或工具时的下载请求')
+      expect(text).toContain('使用 Tavotto Agent 时')
+      expect(text).toContain('中转不保存内容')
+      expect(text).toContain('桌面版在启动时检查更新，目前没有应用内关闭开关')
     }
+    expect(text).not.toContain('{{')
     // 自动检查开关只在浏览器通道有（桌面版启动必查、关不掉，2026-11-04 起那颗停用的开关去掉了——
     // 这件事由上面那句「桌面版在启动时检查，目前没有应用内关闭开关」如实交代）
     const auto = host.querySelector<HTMLButtonElement>('#setting-update-auto')
@@ -87,4 +91,19 @@ it.each([
   expect(heart.querySelector('path')!.getAttribute('fill'), '实心').not.toBe('none')
   expect(link.querySelectorAll('svg').length, '爱心 + 外链箭头').toBe(2)
   expect(link.lastElementChild!.tagName.toLowerCase()).toBe('svg')
+})
+
+// 「隐私政策」链接按界面语言打开对应版本（中文版是英文版的译本）
+it.each([
+  ['en-US', 'https://github.com/Tavotto/Tavotto/blob/main/docs/privacy.md'],
+  ['zh-CN', 'https://github.com/Tavotto/Tavotto/blob/main/docs/privacy.zh-CN.md'],
+] as const)('opens the privacy policy in the interface language (%s)', async (locale, href) => {
+  initI18n(locale)
+  useUpdateStore.setState({
+    status: { current: '0.17.0', auto_check: true, desktop: false, repo_url: '', releases_url: '' } as never,
+    desktopChecked: true, desktopPhase: 'idle', desktopUpdate: null,
+  })
+  await act(async () => { root.render(<TooltipProvider><PrivacyAboutSettings /></TooltipProvider>) })
+  const hrefs = [...host.querySelectorAll<HTMLAnchorElement>('a')].map((a) => a.getAttribute('href'))
+  expect(hrefs).toContain(href)
 })
