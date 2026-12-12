@@ -199,3 +199,31 @@ def test_a_disabled_or_unrelated_plugin_does_not_count(home, kw):
     assert not _row(H.list_hosts(), "workbuddy")["connected"]
     assert H.connect("workbuddy")["ok"]
     assert _tavotto(root / "mcp.json")
+
+
+# ------------------------------------------------------------------ ZCode 插件
+@pytest.mark.parametrize(
+    ("enabled", "installed", "as_map", "counts"),
+    [
+        (True, True, False, True),
+        (True, True, True, True),
+        (False, True, False, False),
+        (True, False, False, False),
+    ],
+)
+def test_zcode_with_the_plugin_gets_no_second_tavotto(home, enabled, installed, as_map, counts):
+    cli = home / ".zcode" / "cli"
+    (cli / "plugins").mkdir(parents=True)
+    ref = brand.CLAUDE_PLUGIN_REF
+    records = [{"id": "other@x"}, *([{"id": ref}] if installed else [])]
+    (cli / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"plugins": {r["id"]: [r] for r in records} if as_map else records}),
+        encoding="utf-8",
+    )
+    cfg = cli / "config.json"
+    cfg.write_text(json.dumps({"plugins": {"enabledPlugins": {ref: enabled}}}), encoding="utf-8")
+    before = cfg.read_bytes()
+    assert _row(H.list_hosts(), "zcode")["connected"] is counts
+    assert H.connect("zcode")["ok"]
+    assert (cfg.read_bytes() == before) is counts
+    assert _row(H.list_hosts(), "zcode").get("via_plugin", False) is counts
