@@ -114,10 +114,19 @@ type PanelRef = Omit<SeriesRef, 'panelId'>
 function panelRefs(manifest: Manifest): { refs: PanelRef[]; blocked: boolean } {
   const byGid = new Map(manifest.elements.map((e) => [e.gid, e]))
   // 图例项的编辑来源是另一条独立系列（线、散点、柱……）时，它跟着那条系列，不当作主体的跟随者
+  // 没有来源信息时只能靠颜色兜底，兜底也要排除已被具名系列占用的颜色（同一个 axes 里同色的具名线）
+  const namedColors = new Map<string, Set<string>>()
+  for (const el of manifest.elements) {
+    const t = paletteTarget(el)
+    const c = t && !t.body && el.identity ? originalColor(el, t.prop) : null
+    if (c !== null) namedColors.set(axesOf(el.gid), (namedColors.get(axesOf(el.gid)) ?? new Set<string>()).add(c))
+  }
   const followsBody = (e: ManifestElement): boolean => {
     const src = e.legend_entry?.source_gid
     const srcEl = src ? byGid.get(src) : undefined
-    return !srcEl || paletteTarget(srcEl)?.body === true
+    if (srcEl) return paletteTarget(srcEl)?.body === true
+    const c = originalColor(e, 'handle_color')
+    return c === null || !namedColors.get(axesOf(e.gid))?.has(c)
   }
   const bodiesByAxes = new Map<string, Set<string>>()
   const legendByAxes = new Map<string, ManifestElement[]>()

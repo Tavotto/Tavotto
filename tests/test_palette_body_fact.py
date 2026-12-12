@@ -213,3 +213,66 @@ def test_real_seaborn_counterexamples(sns_man):
     assert _bodies(m, 5, "fill") == [False]  # lineplot 的置信带
     assert not any(_bodies(m, 6, "patch"))  # barplot 的柱（bar_series，不是主体）
     assert m["palette_unclaimed"] == 7  # split 6 + lineplot 带 1
+
+
+LEGEND_CASES = """\
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+def main():
+    fig, axs = plt.subplots(1, 2, figsize=(8, 4))
+    ys = np.linspace(-2, 2, 40)
+    half = 0.35 * np.exp(-(ys**2) / 2)
+    # 带显式 label 的小提琴主体（set_label）+ 图例
+    for i, c in enumerate(["#4c72b0", "#dd8452"]):
+        poly = axs[0].fill_betweenx(ys, i - half, i + half, facecolor=c, edgecolor="0.2")
+        poly.set_label("Control" if i == 0 else "Treated")
+        axs[0].plot([i, i], [-1.2, 1.2], lw=1.0, color="0.25")
+    axs[0].legend()
+    # 无名蓝色小提琴 + 同色的具名线：线的图例必须仍绑定那条线
+    axs[1].fill_betweenx(ys, -half, half, facecolor="#4c72b0", edgecolor="0.2")
+    axs[1].plot([0, 0], [-1.2, 1.2], lw=1.0, color="0.25")
+    axs[1].plot([-1, 1], [0, 1], color="#4c72b0", label="Fit")
+    axs[1].legend()
+    fig.savefig("Fig.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.fixture(scope="module")
+def legend_man(tmp_path_factory):
+    return _manifest(tmp_path_factory, "pbl", LEGEND_CASES)
+
+
+@needs_worker
+def test_labeled_bodies_stay_bodies_and_legend_entries_exist(legend_man):
+    els = legend_man["elements"]
+    bodies = [e for e in els if e["gid"].startswith("axes_0.") and e.get("palette_body")]
+    assert len(bodies) == 2
+    assert all(
+        e.get("identity") for e in bodies
+    )  # 带名主体有 identity：前端要靠 palette_body 而不是没有 identity 来认
+    entries = [
+        e
+        for e in els
+        if e["gid"].startswith("axes_0.") and e["role"] == "legend_text" and "legend_entry" in e
+    ]
+    assert len(entries) == 2
+
+
+@needs_worker
+def test_legend_entry_of_named_line_binds_to_the_line_not_the_body(legend_man):
+    els = {e["gid"]: e for e in legend_man["elements"]}
+    fit = next(
+        e
+        for e in els.values()
+        if e["gid"].startswith("axes_1.") and e["role"] == "legend_text" and "legend_entry" in e
+    )
+    src = fit["legend_entry"].get("source_gid")
+    assert src is not None and not els[src].get("palette_body", False)

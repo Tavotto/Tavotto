@@ -696,4 +696,13 @@ describe('主体带 label、图例项另有来源（Codex 评审 #2810）', () =
     )
     expect(got.map((x) => x[0])).not.toContain('axes_0.legend.texts_0')
   })
+
+  it('图例项没有来源信息时靠颜色兜底，但同色的具名线占用了该颜色就不认作主体的跟随者', () => {
+    const line = { ...series('axes_0.lines_0', 'Fit'), editable: [{ prop: 'color', type: 'color', value: '#3274a1' }, { prop: 'label', type: 'text', value: 'Fit' }] } as ManifestElement
+    const { got } = slots(
+      manifestOf([body('axes_0.fill_0', '#3274a1'), body('axes_0.fill_1', '#e1812c'), line, legend('axes_0.legend.texts_0', '#3274a1'), legend('axes_0.legend.texts_1', '#e1812c')]),
+    )
+    expect(got.map((x) => x[0])).not.toContain('axes_0.legend.texts_0')
+    expect(got.map((x) => x[0])).toContain('axes_0.legend.texts_1')
+  })
 })
