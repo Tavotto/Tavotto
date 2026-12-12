@@ -206,7 +206,11 @@ def test_empty_name_stays_empty_so_the_ui_picks_the_language(data_dir):
     assert a["display_name"] == "" and b["display_name"] == ""
     # 读回来也还是空串，不变成记录 id（Codex #2830：刷新目录 / 重开应用后不能露出内部 id）
     assert store.get_profile(store.KIND_STYLE, a["id"])["display_name"] == ""
-    assert {p["display_name"] for p in store.list_profiles(store.KIND_STYLE) if p["id"] in (a["id"], b["id"])} == {""}
+    assert {
+        p["display_name"]
+        for p in store.list_profiles(store.KIND_STYLE)
+        if p["id"] in (a["id"], b["id"])
+    } == {""}
 
 
 def test_builtins_cannot_be_changed_or_deleted(data_dir):
