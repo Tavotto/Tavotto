@@ -75,13 +75,14 @@ def run(case: dict, root: Path, answers: dict | None = None) -> dict:
     )
     items = resp.get("items") or []
     top = next((it for it in items if it.get("recommended")), items[0] if items else None)
-    roles = resp.get("roles") or {}
+    # 横轴 / 纵轴 / 合并与否都读**第一张图自己的配方**（`values`），不读 `roles`：出图时丢掉或换掉了列，`roles` 不会跟着变
+    drawn = (top or {}).get("values") or {}
     return {
         "kind": resp.get("kind"),
         "top": RC.method_of(top) if top else None,
-        "x": roles.get("x"),
-        "y": list(roles.get("y") or []),
-        "replicates": "replicates" in roles,
+        "x": drawn.get("x"),
+        "y": list(drawn.get("y") or []),
+        "replicates": bool(drawn.get("replicates")),
         "reasons": resp.get("reasons"),
     }
 

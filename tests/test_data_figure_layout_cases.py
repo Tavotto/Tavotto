@@ -46,3 +46,19 @@ def test_a_wrong_first_figure_is_reported_as_wrong(tmp_path):
     harm = next(c for c in CASES if c["id"] == "LC-09")
     assert L.judge(harm, tmp_path / "b")["verdict"] == "wrong"
     assert L.judge({**harm, "expect": {}}, tmp_path / "c")["verdict"] == "needs"
+
+
+def test_the_columns_are_read_from_the_first_figure_not_from_the_roles(tmp_path, monkeypatch):
+    """反证（Codex #2811）：`roles` 报了 4 列纵轴、推荐的那张图只画了 1 列 → 判 `wrong`。"""
+    case = next(c for c in CASES if c["id"] == "LH-00")
+    real = L.P.propose
+
+    def drops_columns(*a, **kw):
+        out = real(*a, **kw)
+        top = out["items"][0]
+        top["values"] = {**top["values"], "y": top["values"]["y"][:1]}
+        return out
+
+    monkeypatch.setattr(L.P, "propose", drops_columns)
+    got = L.judge(case, tmp_path)
+    assert got["verdict"] == "wrong" and any("y=" in m for m in got["misses"]), got
