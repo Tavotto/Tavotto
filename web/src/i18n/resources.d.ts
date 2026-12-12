@@ -8231,7 +8231,7 @@ export default interface Resources {
       "deleteConfirm": "删除画布",
       "deleteTitle": "删除画布「{{name}}」",
       "deleteUnsavedBody": "继续删除后，将无法从版本时间线找回这张画布。仍要删除吗？",
-      "deleteUnsavedTitle": "没能先保存「{{name}}」的历史版本",
+      "deleteUnsavedTitle": "未能先保存「{{name}}」的历史版本",
       "deleted": "已删除画布「{{name}}」",
       "duplicate": "复制画布",
       "expandCanvas": "展开画布",
