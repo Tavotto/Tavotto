@@ -236,7 +236,7 @@
       "reason": "剪贴板读取被拒（窗口有焦点时才说），权限在宿主那边，应用内没有按钮能授权；句子已说明。"
     },
     {
-      "file": "lib/clipboard.ts",
+      "file": "lib/pasteMaterialize.ts",
       "key": "pasteNothing",
       "count": 1,
       "reason": "粘贴的内容里没有能放进当前画布的对象；句子说明了，用户复制别的内容再粘贴即可。"
@@ -370,8 +370,8 @@
     {
       "file": "store/workspace.ts",
       "key": "fastEdit.figureMissing",
-      "count": 2,
-      "reason": "要打开 / 添加的图已不在素材清单里（被删或改名），原动作无从继续；素材库会随文件变化刷新，用户另选一张即可（两处同一句）。"
+      "count": 1,
+      "reason": "要打开 / 添加 / 拖入的图已不在素材清单里（被删或改名），原动作无从继续；素材库会随文件变化刷新，用户另选一张即可（三个入口经 reportFigureMissing 说同一句）。"
     }
   ]
 }

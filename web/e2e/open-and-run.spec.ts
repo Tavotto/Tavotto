@@ -108,10 +108,13 @@ test('要先回答运行目录：停在目录卡上，答完是「打开并运�
     await page.setViewportSize({ width: 1400, height: 900 })
     const seen = watchSessions(page)
     await page.goto(a.baseURL)
-    // 引导卡「打开并运行」：弹出时不建会话；点它才建。有要先答的事（运行目录）时不代认领，停在目录卡上
-    await expect(card(page)).toHaveAttribute('data-prep-state', 'discover', { timeout: 30_000 })
+    // 欢迎状态的「打开」（单脚本的主按钮 = 打开并运行）：出现时不建会话；点它才建。有要先答的事（运行目录）时不代认领，
+    // 准备卡自动出现在目录卡上
+    await expect(page.locator('[data-welcome-primary="open"]')).toBeVisible({ timeout: 30_000 })
+    await expect(card(page)).toHaveCount(0)
     expect(seen.created).toEqual([])
-    await primary(page).click()
+    expect(logLines(log)).toEqual([])
+    await page.locator('[data-welcome-primary="open"]').click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'workdir', { timeout: 60_000 })
     expect(logLines(log)).toEqual([]) // 问目录之前不执行
     expect(seen.actions).toEqual([]) // 也没有认领任何动作

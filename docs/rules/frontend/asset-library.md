@@ -317,7 +317,9 @@ order: 220
   「带着内容整个插入」的活动区各家 AT 行为不一致、很可能一声不吭，等于用一个
   role 承诺了一件它并没有做的事。区先在、内容后变，由
   `fastEditStage.test.tsx`「播报区常驻」那条钉着。「添加到画布」（Shift+Enter / 就近入口 / 看大图弹窗）一律走
-  `addFigureToLayout`（文件与 runtime 同一条路，已在文档里只聚焦）——加图分层链的第 1 层；
+  `addFigureToLayout`（文件与 runtime 同一条路；**只在当前画布去重**——当前画布上已有只聚焦，只在别的画布上有就带着改动复制过来、
+  留在当前画布，2026-12-11）——加图分层链的第 1 层；**素材卡可拖进画布**：文件卡与「跑过的」由脚本生成卡（有描述符）同一个拖拽类型
+  `application/x-panel-id`、同一条落地路径（`addFigureToCanvasAt`，落在松手那一点）；没跑过的没有尺寸，不可拖；
   哪个入口走哪一层以 `canvas-objects-and-workspace.md` 的「加图是一条分层链」为准。抽屉标题行的
   工具区给一对 listbox 之外的真按钮（`IconButton`「编辑原图」「添加到画布」，`data-asset-open` /
   `data-asset-add`，作用于当前选中的卡，没选中时置灰）——位置固定，选中不同卡时抽屉几何不变；
@@ -425,7 +427,7 @@ BooleanOptional 仅在有长名反向选项时提供三态，短名只有「用�
 - 同脚本防并发、取消等原请求以 `execution_cancelled` 落地
 - 多 Figure 结果绝不只显示第一张
 - runtime 卡没有假值
-- 「编辑原图」必然加进文档并说出口、素材卡的「添加到画布」走 `addFigureToLayout`（哪个入口走加图分层链哪一层以 `canvas-objects-and-workspace.md` 为准）
+- 「编辑原图」必然加进文档并说出口、素材卡的「添加到画布」走 `addFigureToLayout`（只在当前画布去重，别的画布上的带改动复制过来；哪个入口走加图分层链哪一层以 `canvas-objects-and-workspace.md` 为准）
 - `role="option"` 里不嵌可 Tab 控件
 - TIFF 经 `panelSrc` 走 `/api/render`
 

@@ -55,11 +55,23 @@ def test_guidance_table_covers_the_54_entries():
 
 
 def test_classify_maps_default_candidates_back_to_their_codes(tmp_path):
-    """每个 `default_candidates` 实际给出的候选，归到的画法 id 与它的 `title_code` 一致（`classify` 不靠字符串，但对这 14 个码必须对得上）。"""
+    """每个 `default_candidates` 实际给出的候选，归到的画法 id 与它的 `title_code` 一致（`classify` 不靠字符串，但对这 14 个码必须对得上）。
+    横轴按倍数取值时折线两个码自动用对数横轴（ADR 0178 修订 2026-12-11）：码不变，画法 id 多 `_logx`——只认这一种差别。"""
     for case in CASES:
         run = RC.rules_run(case, tmp_path / case["id"])
         for method, title in zip(run["methods"], run["titles"], strict=True):
-            assert method == title, (case["id"], method, title)
+            want = {title, f"{title}_logx"} if title in ("line_points", "line_band") else {title}
+            assert method in want, (case["id"], method, title)
+
+
+def test_a_dose_axis_is_log_unless_it_holds_a_zero_control(tmp_path):
+    """RC-P04A（0.01–1000 µM）第一张就是对数横轴；RC-H09 多了剂量 0 的对照，仍是线性、不丢点。"""
+    tops = {
+        case["id"]: RC.rules_run(case, tmp_path / case["id"])["recommended"]
+        for case in CASES
+        if case["id"] in ("RC-P04A", "RC-H09")
+    }
+    assert tops == {"RC-P04A": "line_band_logx", "RC-H09": "line_band"}
 
 
 def test_ideal_column_roles_remove_every_recommended_forbidden_trend_line(tmp_path):

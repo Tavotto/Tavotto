@@ -26,6 +26,7 @@
     {"path": "tests/test_legal_contribution_policy.py", "why": "CLA 判定链的看护"},
     {"path": "tests/test_cla_workflow_service_mode.py", "why": "cla-check 步骤原样执行的看护（含合并组 budget_deferred 的等待步：只延后不判定）"},
     {"path": "tests/test_judge_guard.py", "why": "本分类器的看护"},
+    {"path": "tests/test_rerun_lost_runners.py", "why": "失联自动重跑的看护：只有失联才重跑、只一次、写权限只给 main 上的代码"},
     {"path": "tests/test_windows_pe_signing.py", "why": "Windows 逐个 PE 签名与复验（ADR 0228）的看护：上游闭集、豁免表、下限、会话不外泄"},
     {"path": "tests/test_compat_guardian*", "why": "Guardian 判据与 workflow 的看护"},
     {"path": "tests/test_compat_explore*", "why": "Guardian 探索的看护"},

@@ -57,5 +57,8 @@ export function pickPackageFile(onFile: (file: File) => void = (file) => void op
 
 /** 包来自更新的 Tavotto（排版 schema 比本版本新）：调用方给「检查更新」，不说成坏包（#1921） */
 export function isPackageTooNew(e: unknown): boolean {
-  return e instanceof ApiError && e.body?.code === 'package_schema_too_new'
+  return (
+    e instanceof ApiError &&
+    (e.body?.code === 'package_schema_too_new' || e.body?.code === 'package_requires_newer')
+  )
 }

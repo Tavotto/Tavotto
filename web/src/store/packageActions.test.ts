@@ -198,6 +198,16 @@ describe('打开更新版本打出的项目包', () => {
     expect(label()).toBe('检查更新')
   })
 
+  it('版本号没变、只多了不认识的必需功能（package_requires_newer）：同样说「来自更新的版本」', async () => {
+    desktop = true
+    openPackageFile.mockRejectedValueOnce(
+      new ApiError('这个项目包用到了更新版本的功能', 400, { code: 'package_requires_newer', params: {} }),
+    )
+    await openPackageWithRetry(new File(['x'], 'new.tavotto'), 0)
+    expect(statusKey()).toBe('status.packageTooNew')
+    expect(label()).toBe('检查更新')
+  })
+
   it('浏览器版没有更新通道：换成「发送问题反馈」', async () => {
     openPackageFile.mockRejectedValueOnce(tooNew())
     await openPackageWithRetry(new File(['x'], 'new.tavotto'), 0)
