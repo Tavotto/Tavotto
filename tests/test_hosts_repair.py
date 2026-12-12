@@ -455,3 +455,138 @@ def test_a_vanished_interpreter_counts_as_gone(tmp_path):
     args = ["-m", "tavotto", "mcp"]
     assert H._points_nowhere({"command": str(tmp_path / "venv" / "python"), "args": args})
     assert not H._points_nowhere({"command": sys.executable, "args": args})
+
+
+# ------------------------------------------------------------------ 卸载清理
+def test_uninstalling_removes_what_it_wrote_everywhere(home, app):
+    _make_hosts(home)
+    app.install("A")
+    (home / ".cursor" / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"other": {"command": "x"}}}), encoding="utf-8"
+    )
+    for h in FILE_HOSTS:
+        H.connect(h)
+    _edit_cursor(home, disabled=True)  # 用户改过别的字段也一样：程序没了它就起不来
+    res = H.disconnect_all()
+    assert res["ok"] and {r["id"] for r in res["hosts"]} == set(FILE_HOSTS)
+    for h in FILE_HOSTS:
+        assert not any(_entries(h)), h
+    d = json.loads((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+    assert d["mcpServers"] == {"other": {"command": "x"}}
+    assert not (home / ".cursor" / "skills" / "tavotto-figure").exists()
+    assert H.disconnect_all()["hosts"] == []  # 再跑一次没有可做的
+
+
+def test_uninstalling_one_copy_leaves_the_other_copys_editors_alone(home, app, monkeypatch):
+    _make_hosts(home)
+    first = app.install("Tavotto")
+    for h in FILE_HOSTS:
+        H.connect(h)
+    app.install("TavottoBeta")
+    monkeypatch.setattr(H, "_codex_connected", lambda: True)
+    from tavotto.engine import locate
+
+    monkeypatch.setattr(locate, "read_manifest", lambda: {"cli": first["command"]})
+    monkeypatch.setattr(H, "_codex_disconnect", lambda: pytest.fail("插件归另一份"))
+    before = _snapshot(home)
+    assert H.disconnect_all()["hosts"] == []
+    assert _snapshot(home) == before
+
+
+def test_the_skill_stays_while_the_other_copy_is_still_connected_there(home, app):
+    """TRAE 连着一份、TRAE CN 连着另一份：技能按家删，卸载一份不许让另一份没了说明。"""
+    for d in (H._appdata() / "Trae" / "User", H._appdata() / "Trae CN" / "User"):
+        d.mkdir(parents=True)
+    skills = [home / d / "skills" / "tavotto-figure" for d in (".trae", ".trae-cn")]
+    for s in skills:
+        s.parent.parent.mkdir()
+    first = app.install("Tavotto")
+    H.connect("trae")
+    beta = app.install("TavottoBeta")
+    f = H._appdata() / "Trae CN" / "User" / "mcp.json"
+    d = json.loads(f.read_text(encoding="utf-8"))
+    d["mcpServers"]["tavotto"]["command"] = beta["command"]
+    f.write_text(json.dumps(d), encoding="utf-8")
+    app.mp.setattr(H, "mcp_launch", lambda: first)
+    assert [r["id"] for r in H.disconnect_all()["hosts"]] == ["trae"]
+    assert sorted(bool(e) for e in _entries("trae")) == [False, True]
+    assert all(s.exists() for s in skills)
+    app.mp.setattr(H, "mcp_launch", lambda: beta)
+    H.disconnect_all()
+    assert not any(s.exists() for s in skills)
+
+
+def test_uninstalling_leaves_edited_skills_and_foreign_entries(home, app):
+    _make_hosts(home)
+    app.install("A")
+    H.connect("cursor")
+    H.connect("workbuddy")
+    skill = home / ".cursor" / "skills" / "tavotto-figure" / "SKILL.md"
+    skill.write_text("mine", encoding="utf-8")
+    f = home / ".workbuddy" / "mcp.json"
+    f.write_text('{"mcpServers": {"tavotto": {"command": "npx", "args": ["w"]}}}', encoding="utf-8")
+    before = f.read_bytes()
+    assert [r["id"] for r in H.disconnect_all()["hosts"]] == ["cursor"]
+    assert skill.read_text(encoding="utf-8") == "mine" and f.read_bytes() == before
+
+
+def test_uninstalling_covers_claude_code_and_the_codex_plugin(home, app, monkeypatch):
+    from tavotto.engine import locate
+
+    launch = app.install("A")
+    (home / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"tavotto": launch}}), encoding="utf-8"
+    )
+    calls = []
+    monkeypatch.setattr(H, "_claude_argv", lambda: ["claude"])
+    monkeypatch.setattr(H, "_run", lambda argv, timeout=120: calls.append(argv) or (0, ""))
+    monkeypatch.setattr(H, "_codex_connected", lambda: True)
+    monkeypatch.setattr(locate, "read_manifest", lambda: {"cli": launch["command"]})
+    monkeypatch.setattr(H, "_codex_disconnect", lambda: [H._step("plugin", ok=True)])
+    assert [r["id"] for r in H.disconnect_all()["hosts"]] == ["claude-code", "codex"]
+    assert ["claude", "mcp", "remove", "--scope", "user", "tavotto"] in calls
+
+
+def test_one_broken_host_does_not_stop_the_uninstall(home, app, monkeypatch, capsys):
+    _make_hosts(home)
+    app.install("A")
+    for h in FILE_HOSTS:
+        H.connect(h)
+    real = H._disconnect_own
+
+    def boom(host, launch):
+        if host == "cursor":
+            raise RuntimeError("x")
+        return real(host, launch)
+
+    monkeypatch.setattr(H, "_disconnect_own", boom)
+    capsys.readouterr()
+    assert H.cli(["disconnect-all", "--json"]) == 1
+    rows = _rows(json.loads(capsys.readouterr().out))
+    assert rows.pop("cursor")["state"] == "failed"
+    assert all(r["state"] == "disconnected" for r in rows.values()) and len(rows) == 6
+
+
+def test_uninstalling_leaves_the_users_own_script_run_by_the_same_interpreter(
+    home, app, monkeypatch
+):
+    """从源码 / pip 跑时命令是 Python 解释器：路径相同不等于是 Tavotto 那一条。"""
+    _make_hosts(home)
+    monkeypatch.setattr(
+        H, "mcp_launch", lambda: {"command": sys.executable, "args": ["-m", "tavotto", "mcp"]}
+    )
+    f = home / ".cursor" / "mcp.json"
+    mine = {"command": sys.executable, "args": ["my_server.py"]}
+    f.write_text(json.dumps({"mcpServers": {"tavotto": mine}}), encoding="utf-8")
+    assert H.disconnect_all()["hosts"] == []
+    assert _entries("cursor") == [mine]
+
+
+def test_uninstalling_also_forgets_an_unfinished_claude_code_repair(claude, app):
+    app.move("B")
+    claude.broken = True
+    H.sync()
+    claude.broken = False
+    H.disconnect_all()
+    H.sync()  # 重装后第一次打开
+    assert claude.entry() is None

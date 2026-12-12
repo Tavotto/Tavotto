@@ -142,7 +142,7 @@ python3 scripts/winlab/winlab.py test installer --package <新包>.exe [--from <
 ```
 
 检查与 nightly `windows-install` 同一组（`scripts/winlab/installer-check.ps1`，nightly 是权威），另加升级保留
-用户数据与卸载干净。**`--ref` 要指向与安装包同源的提交**：冒烟用的是仓库里的 `scripts/smoke_app.py`，新脚本会
+用户数据与卸载干净，以及手动升级不断开 AI 编辑器、真卸载才断开（ADR 0237；用临时用户目录，不碰机器上的真配置）。**`--ref` 要指向与安装包同源的提交**：冒烟用的是仓库里的 `scripts/smoke_app.py`，新脚本会
 调旧 sidecar 不认识的参数（0.18.0 不认 `--ssl-selftest`，2026-10-24 实测）。源码在不可信分支（如带他人
 cherry-pick 的 beta 分支）上时用 main 的冒烟脚本，报告的 `commit` 如实记下。
 

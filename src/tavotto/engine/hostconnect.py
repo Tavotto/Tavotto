@@ -741,21 +741,26 @@ def _same_launch(got: dict | None, want: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------- 自愈
-def _points_nowhere(entry: dict | None) -> bool:
-    """这一条是 Tavotto 的启动命令，而那个程序已经不在了。
-
-    **命令还在就一律不算**，哪怕不是这一份：机器上可能并存两份 Tavotto（正式版与测试版、桌面版与 pip 装的），
-    按「和我不一样」来修，两份会在每次启动时互相抢同一条。认不出的命令是用户自己写的，也不算。"""
+def _is_tavotto_launch(entry: dict | None) -> bool:
+    """这一条的命令是 Tavotto 自己写得出来的形状（不管是哪一份 Tavotto）。认不出的是用户自己写的。"""
     if not entry:
         return False
     cmd, args = entry.get("command"), entry.get("args")
     if not isinstance(cmd, str) or not cmd:
         return False
     if args == ["mcp"]:
-        if Path(cmd).name.lower() not in ("tavotto-cli", "tavotto-cli.exe"):
-            return False
-    elif args != ["-m", "tavotto", "mcp"]:
+        return Path(cmd).name.lower() in ("tavotto-cli", "tavotto-cli.exe")
+    return args == ["-m", "tavotto", "mcp"]
+
+
+def _points_nowhere(entry: dict | None) -> bool:
+    """这一条是 Tavotto 的启动命令，而那个程序已经不在了。
+
+    **命令还在就一律不算**，哪怕不是这一份：机器上可能并存两份 Tavotto（正式版与测试版、桌面版与 pip 装的），
+    按「和我不一样」来修，两份会在每次启动时互相抢同一条。认不出的命令是用户自己写的，也不算。"""
+    if not _is_tavotto_launch(entry):
         return False
+    cmd = entry["command"]
     if not Path(cmd).is_absolute():
         return shutil.which(cmd) is None
     try:
@@ -1007,6 +1012,78 @@ def disconnect(host: str) -> dict:
     return out
 
 
+# ----------------------------------------------------------------------------- 卸载清理（ADR 0237）
+def _same_path(a: str | None, b: str) -> bool:
+    return bool(a) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(
+        os.path.normpath(b)
+    )
+
+
+def _goes_away_with(entry: dict | None, launch: dict) -> bool:
+    """卸载**这一份**之后这一条就起不来了：命令就是这一份，或者早已指向不存在的程序。
+    另一份还活着的 Tavotto 写的、用户自己写的都不算。"""
+    return _is_tavotto_launch(entry) and (
+        _same_path(entry["command"], launch["command"]) or _points_nowhere(entry)
+    )
+
+
+def _codex_plugin_goes_away(launch: dict) -> bool:
+    """Codex 插件靠安装清单找 Tavotto：清单登记的就是这一份，卸载后插件才没了着落。"""
+    from . import locate  # noqa: PLC0415
+
+    return _same_path((locate.read_manifest() or {}).get("cli"), launch["command"])
+
+
+def _disconnect_own(host: str, launch: dict) -> list[dict]:
+    if host == "codex":
+        if not (_codex_plugin_goes_away(launch) and _codex_connected()):
+            return []
+        return _codex_disconnect()
+    if host == "claude-code":
+        _forget_claude_pending()  # 没修完的那条也不留：重装之后不许自己接回来
+        claude = _claude_argv()
+        if not claude or not _goes_away_with(_claude_code_entry(), launch):
+            return []
+        rc, out = _run([*claude, "mcp", "remove", "--scope", "user", SERVER_NAME], timeout=20)
+        return [
+            _step(
+                "unregister", ok=rc == 0, detail=out.strip()[-300:], code="" if rc == 0 else ERR_CLI
+            )
+        ]
+    return [
+        merge_json_file(t.path, _target_drop(t), what="config")
+        for t in _FILE_HOSTS[host].targets()
+        if _goes_away_with(_target_entry_now(t), launch)
+    ]
+
+
+def disconnect_all() -> dict:
+    """卸载这一份 Tavotto 之前，把各编辑器里靠它起的那一条撤走（Windows 卸载器调）。一家出错不影响别家。
+
+    写文件的在前、要起外部命令的在后：卸载器有总时限，被打断时快的那些已经做完了。"""
+    launch = mcp_launch()
+    rows = []
+    order = [*_FILE_HOSTS, "claude-code", "codex"]
+    for h in order if launch else []:
+        try:
+            steps = _disconnect_own(h, launch)
+            if not steps:
+                continue
+            # 同一家还留着一条（如 TRAE 与 TRAE CN 各连着一份 Tavotto）：技能按家删，删了那条就没有说明了
+            kept = h in _FILE_HOSTS and any(map(_target_entry_now, _FILE_HOSTS[h].targets()))
+            if all(s["ok"] for s in steps) and not kept and h != "codex" and hostskills.supports(h):
+                steps.append(_skill_step(hostskills.remove_skill(h)))
+            bad = next((s for s in steps if not s["ok"]), None)
+            row = {"id": h, "ok": bad is None, "state": "failed" if bad else "disconnected"}
+            if bad:
+                row["error_code"] = bad.get("error_code", "failed")
+        except Exception as exc:  # noqa: BLE001 — 卸载流程里绝不抛
+            row = {"id": h, "ok": False, "state": "failed", "error_code": "disconnect_failed"}
+            row["detail"] = str(exc)[-200:]
+        rows.append(row)
+    return {"ok": all(r["ok"] for r in rows), "action": "disconnect-all", "hosts": rows}
+
+
 def _codex_plugin_version() -> str | None:
     """Codex 里已装插件的版本（缓存目录名，本机读，不起 codex 进程）；多份并存或读不出就是 None。"""
     from . import codexinstall, pluginmanifest  # noqa: PLC0415
@@ -1199,7 +1276,7 @@ def _emit(result: dict, as_json: bool) -> int:
             mark = "跳过" if s.get("skipped") else ("通过" if s["ok"] else "失败")
             print(f"[{mark}] {s['step']}: {s.get('detail', '')}")
         for h in result.get("hosts", []):
-            if result.get("action") == "sync":
+            if result.get("action") in ("sync", "disconnect-all"):
                 print(f"{h['id']}: {h['state']}")
                 continue
             mark = "已接入" if h["connected"] else ("可接入" if h["installed"] else "未检测到")
@@ -1211,7 +1288,7 @@ def cli(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         prog="tavotto hosts", description="把 Tavotto 接入本机的 AI 编辑器（写配置前先备份）"
     )
-    ap.add_argument("action", choices=("list", "connect", "disconnect", "sync"))
+    ap.add_argument("action", choices=("list", "connect", "disconnect", "disconnect-all", "sync"))
     ap.add_argument("host", nargs="?", choices=HOST_IDS)
     ap.add_argument(
         "--project-root",
@@ -1231,6 +1308,8 @@ def cli(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     if args.action == "sync":
         return _emit(sync(upgrade_plugins=args.upgrade_plugins), args.json)
+    if args.action == "disconnect-all":
+        return _emit(disconnect_all(), args.json)
     if args.action == "list":
         return _emit(list_hosts(), args.json)
     if not args.host:
