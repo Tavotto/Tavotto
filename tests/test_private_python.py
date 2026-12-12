@@ -1003,8 +1003,59 @@ class TestConsumers:
         assert _launch_count(launches) in (1, None)
         assert _runtime_dirs() == {privatepython.runtime_dir(src).name}
 
-    @pytest.mark.parametrize("_rep", range(30))
-    def test_two_processes_provisioning_the_same_runtime_both_succeed(self, tmp_path, launches, _rep):
+    def test_a_failed_attempt_uses_the_runtime_another_process_finished(
+        self, tmp_path, launches, monkeypatch
+    ):
+        """#2800：本进程这次失败，但另一个进程同时已把完整的一份放到最终目录——用那一份，不报错。"""
+        archive, sha, rel = _make(tmp_path, launches)
+        src = _source(None, archive, sha, rel)
+
+        def _lost_the_race(source, job):
+            python = privatepython.runtime_python(source)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_bytes(b"")
+            python.chmod(0o755)
+            raise privatepython.ProvisionError(privatepython.ERROR_INVALID_ARCHIVE, "归档读不了")
+
+        monkeypatch.setattr(privatepython, "_provision_attempt", _lost_the_race)
+        assert privatepython.provision(src) == str(privatepython.runtime_python(src))
+
+    def test_a_failed_attempt_with_no_finished_runtime_still_fails(
+        self, tmp_path, launches, monkeypatch
+    ):
+        """反面：最终目录里没有，就照实报这次的失败，不掩盖。"""
+        archive, sha, rel = _make(tmp_path, launches)
+        src = _source(None, archive, sha, rel)
+
+        def _broken(source, job):
+            raise privatepython.ProvisionError(privatepython.ERROR_INVALID_ARCHIVE, "归档读不了")
+
+        monkeypatch.setattr(privatepython, "_provision_attempt", _broken)
+        with pytest.raises(privatepython.ProvisionError) as info:
+            privatepython.provision(src)
+        assert info.value.code == privatepython.ERROR_INVALID_ARCHIVE
+
+    def test_a_staging_whose_age_cannot_be_read_is_left_alone_when_its_owner_is_unknown(
+        self, monkeypatch
+    ):
+        """#2800：Windows 上量不了 pid；那时 stat 失败不能当「过期」，否则会删掉别的进程正在解包的 staging。"""
+        runtimes = privatepython.runtimes_dir()
+        busy = runtimes / f"{privatepython.STAGING_PREFIX}cpython-x-{os.getpid() + 1}"
+        busy.mkdir(parents=True)
+        monkeypatch.setattr(privatepython, "_pid_alive", lambda pid: None)
+        real_stat = Path.stat
+
+        def _stat(self, *a, **kw):
+            if self == busy:
+                raise PermissionError(13, "in use")
+            return real_stat(self, *a, **kw)
+
+        monkeypatch.setattr(Path, "stat", _stat)
+        privatepython._reap_orphans(runtimes)
+        monkeypatch.setattr(Path, "stat", real_stat)
+        assert busy.is_dir()
+
+    def test_two_processes_provisioning_the_same_runtime_both_succeed(self, tmp_path, launches):
         """跨进程：两个 Tavotto 进程同时供应同一份——各写各的 `.part`、各自 staging，先就位的赢，后来的复用；
         两个都退出 0、同一个路径、一个最终目录、没有 `.part` 残留（Codex #464 P2）。"""
         archive, sha, rel = _make(tmp_path, launches)
@@ -1037,8 +1088,11 @@ class TestConsumers:
             server.gate.set()
             outs = [p.communicate(timeout=180) for p in procs]
             if [p.returncode for p in procs] != [0, 0]:
+                # 断言信息里的 outs 会被 pytest 截掉中间，失败进程的原因恰好在中间（#2800）：先整段打出来
                 for i, o in enumerate(outs):
-                    print(f"=== proc {i} rc={procs[i].returncode} STDOUT ===\n{o[0]}\n=== STDERR ===\n{o[1]}")
+                    print(
+                        f"=== proc {i} rc={procs[i].returncode} STDOUT ===\n{o[0]}\n=== STDERR ===\n{o[1]}"
+                    )
             assert [p.returncode for p in procs] == [0, 0], outs
             paths = {o[0].strip() for o in outs}
             assert paths == {str(privatepython.runtime_python(src))}
