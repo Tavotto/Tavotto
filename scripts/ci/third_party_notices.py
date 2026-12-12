@@ -35,6 +35,7 @@ import hashlib
 import importlib.metadata as md
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -411,9 +412,14 @@ def rust_closure(strict: bool = False, offline: bool = False) -> tuple[list[Entr
 # ---- 前端 -----------------------------------------------------------------
 def frontend_closure() -> tuple[list[Entry], list[str]]:
     web = ROOT / "web"
+    # Windows 上 npm / Corepack 装的是 `pnpm.cmd` 垫片：shell=False 直接起裸 `pnpm` 找不到它
+    # （FileNotFoundError）。与前端构建脚本一样先 which 出完整路径（Codex #2814）。
+    pnpm = shutil.which("pnpm")
+    if pnpm is None:
+        return [], ["web: pnpm not found on PATH"]
     try:
         res = subprocess.run(
-            ["pnpm", "licenses", "list", "--prod", "--json"],
+            [pnpm, "licenses", "list", "--prod", "--json"],
             cwd=web,
             capture_output=True,
             text=True,
@@ -437,7 +443,11 @@ def frontend_closure() -> tuple[list[Entry], list[str]]:
                     section="frontend",
                     name=p["name"],
                     version=ver,
-                    license=lic,
+                    # pnpm 把没有许可证元数据的包归到 "Unknown" 组：与 Python 一侧同一个哨兵，
+                    # 交给下面的「缺元数据」门禁（Codex #2814）
+                    license=lic
+                    if lic.strip() and lic.strip() != "Unknown"
+                    else "(no license metadata)",
                     url=p.get("homepage") or "",
                     texts=texts,
                 )

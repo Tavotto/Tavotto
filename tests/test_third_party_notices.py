@@ -112,6 +112,42 @@ def test_generate_refuses_to_write_when_the_gate_is_red(monkeypatch, tmp_path):
     assert not out.exists()
 
 
+def _fake_pnpm(monkeypatch, payload, which="/opt/bin/pnpm.cmd"):
+    import subprocess
+
+    seen = {}
+
+    def run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+
+    monkeypatch.setattr(tpn.shutil, "which", lambda name: which if name == "pnpm" else None)
+    monkeypatch.setattr(tpn.subprocess, "run", run)
+    return seen
+
+
+def test_frontend_launches_the_resolved_pnpm_path(monkeypatch):
+    """Windows 上是 pnpm.cmd 垫片：shell=False 起裸 `pnpm` 会 FileNotFoundError（Codex #2814 P1）。"""
+    seen = _fake_pnpm(monkeypatch, {})
+    tpn.frontend_closure()
+    assert seen["cmd"][0] == "/opt/bin/pnpm.cmd"
+
+
+def test_frontend_without_pnpm_is_a_problem_not_a_crash(monkeypatch):
+    monkeypatch.setattr(tpn.shutil, "which", lambda name: None)
+    entries, problems = tpn.frontend_closure()
+    assert entries == [] and problems and "pnpm" in problems[0]
+
+
+@pytest.mark.parametrize("bucket", ["Unknown", ""])
+def test_frontend_unknown_license_counts_as_missing_metadata(monkeypatch, tmp_path, bucket):
+    """pnpm 把没有许可证元数据的包归到 "Unknown"：必须进「缺元数据」门禁（Codex #2814 P2）。"""
+    pkg = {"name": "mystery", "versions": ["0.1.0"], "paths": [str(tmp_path)], "homepage": ""}
+    _fake_pnpm(monkeypatch, {bucket: [pkg]})
+    entries, _ = tpn.frontend_closure()
+    assert [e["license"] for e in entries] == ["(no license metadata)"]
+
+
 def test_render_lists_mpl_source_and_dedupes_texts():
     a = _entry("cssparser", "MPL-2.0", url="https://github.com/servo/rust-cssparser")
     a["texts"] = [("LICENSE", "Mozilla text")]
