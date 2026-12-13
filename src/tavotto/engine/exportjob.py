@@ -265,6 +265,9 @@ class ExportJob:
     status: str = STATUS_PENDING
     outputs: list[Output] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    #: `warnings` 里**渲染计划 problems** 那几条的结构化形态（`code` / `object_id` / `chars` …，加 `message` = 对应的警告原句）。
+    #: 界面按 `code` 取正式文案；`warnings` 原句保留给 CLI / MCP / 日志，也是老前端的回退。
+    warning_items: list[dict] = field(default_factory=list)
     error_code: str | None = None
     error_params: dict = field(default_factory=dict)
     #: 结构化错误可不可重试。`False` 的典型是"格式不支持"，重试一百次也一样
@@ -339,6 +342,7 @@ class ExportJob:
             "request": self.request.to_payload(),
             "outputs": outputs,
             "warnings": list(self.warnings),
+            "warning_items": [dict(i) for i in self.warning_items],
             "validation_summary": dict(self.validation_summary),
             "conflicts": list(self.conflicts),
             "export_dir": str(self.export_dir),

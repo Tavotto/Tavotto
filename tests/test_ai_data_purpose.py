@@ -360,5 +360,6 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     # 28 → 30 / 31 → 33：排名题 RC-P05B、RC-H08 的标准答案是 `ranking_points` / `ranking_bar`，规则现在给出 `ranking_points`（ADR 0178 修订 2026-11-28）
     # 32 / 33 → 33 / 34：RC-P04A（剂量按倍数递增）规则现在默认画对数横轴（ADR 0178 修订 2026-12-11）
     # 33 / 34 → 35 / 36：RC-P03B、RC-H01 规则现在给等比例散点 + y = x（ADR 0178 修订 2026-12-11）
-    assert (len(ok_plain), len(ok_arm)) == (35, 36)
+    # 35 / 36 → 36 / 37：RC-H06（单位不同的两列）规则现在上下分格（ADR 0178 修订 2026-12-12）
+    assert (len(ok_plain), len(ok_arm)) == (36, 37)
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30

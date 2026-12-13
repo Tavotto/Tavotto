@@ -94,6 +94,9 @@ def test_bind_endpoint_refuses_dirty_data_and_missing_file(project):
     bad = _bind(client, dataset_text="x,y1\noops\n")
     assert bad.status_code == 422
     assert bad.json["code"] == "bind_evidence_invalid"
+    # 诊断以结构化参数给界面：码 + 行列；英文 error 不是界面文案
+    assert bad.json["params"]["issue_code"].startswith("data_")
+    assert isinstance(bad.json["params"]["row"], int)
     missing = client.post("/api/svg/chart/bind", json={**BIND_REQUEST, "file": ""})
     assert missing.status_code == 422
 

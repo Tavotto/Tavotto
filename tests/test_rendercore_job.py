@@ -469,6 +469,12 @@ def test_a_text_only_canvas_exports_a_vector_pdf_and_a_png_from_the_same_canonic
     assert (export_dir / "Fig 1.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     # 编译期事实进 warnings：图 / ∇ 由 CJK 脸画、hidden 对象被丢；没有静默
     assert "t1: cjk_face 图∇" in payload["warnings"] and "h: hidden" in payload["warnings"]
+    # 渲染计划的 problems 另有结构化形态：界面按 `code` 取文案，`message` 与 warnings 原句配对
+    items = payload["warning_items"]
+    cjk = [i for i in items if i["code"] == "cjk_face"]
+    assert cjk and cjk[0]["object_id"] == "t1" and cjk[0]["chars"] == ["图", "∇"]
+    assert cjk[0]["message"] == "t1: cjk_face 图∇" and cjk[0]["message"] in payload["warnings"]
+    assert all(set(i) <= {"code", "object_id", "chars", "font", "reason", "message"} for i in items)
     assert not any(p.name.startswith(exportjob.TMP_PREFIX) for p in export_dir.iterdir())
 
 

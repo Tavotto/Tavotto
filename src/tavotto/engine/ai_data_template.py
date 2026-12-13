@@ -2137,6 +2137,13 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
+    if recipe.panels and (
+        recipe_mod._panel_problems(recipe)
+        or recipe.cells
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+    ):  # 上下分格只有小表、不分组的趋势图实现
+        raise TemplateError("template_option_unsupported", "panels")
     if recipe.keep_levels and (
         recipe.stack
         or recipe.numcat
@@ -2905,6 +2912,10 @@ def _trend_legend_handle_lines(with_line: bool, with_points: bool, width: float)
     ]
 
 
+#: 上下分格时每多一格，图高多出单图高度的这么多倍（两格 = 1.6 倍高）
+PANEL_EXTRA_HEIGHT = 0.6
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
@@ -2947,6 +2958,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"PALETTE = {list(PALETTE)!r}",
         f"LINESTYLES = {list(styles)!r}",
     ]
+    if recipe.panels:
+        groups_of = recipe_mod._panel_groups(recipe)
+        L += [
+            f"PANELS = {list(recipe.panels)!r}",
+            f"PANEL_YLABELS = {[_shared_label(list(cols), entry.summary) if len(cols) > 1 else adf.axis_label(cols[0], entry.summary) for cols in groups_of]!r}",
+        ]
     if is_xlsx:
         reader = _xlsx_reader_expr(entry, "DATA", "SHEET")
     elif large:
@@ -2971,13 +2988,31 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
+    if (
+        recipe.panels
+    ):  # 上下分格：每个纵轴列画在自己那一格，几格共用横轴、各有纵轴（`FigureRecipe.panels`）
+        ws = style["width_single_mm"] / _MM
+        k = max(recipe.panels) + 1
+        tall = ws * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (k - 1))
+        L += [
+            f"    fig, axes = plt.subplots({k}, 1, sharex=True, figsize=({ws!r}, {tall!r}), squeeze=False)",
+            "    pools = []",
+            "    for pi, p in enumerate(panels):",
+            "        for gi, g in enumerate(groups):",
+            "            for yi, y in enumerate(YS):",
+            "                ax = axes[PANELS[yi]][0]",
+            "                color = PALETTE[yi % len(PALETTE)]",
+        ]
+    else:
+        L += [
+            f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
+            "    pools = []",
+            "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
+            "        for gi, g in enumerate(groups):",
+            "            for yi, y in enumerate(YS):",
+            "                color = PALETTE[(gi if GROUP else yi) % len(PALETTE)]",
+        ]
     L += [
-        f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
-        "    pools = []",
-        "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
-        "        for gi, g in enumerate(groups):",
-        "            for yi, y in enumerate(YS):",
-        "                color = PALETTE[(gi if GROUP else yi) % len(PALETTE)]",
         "                ls = LINESTYLES[yi % len(LINESTYLES)] if GROUP else '-'",
         "                ytag = y if len(YS) > 1 else ''",
         "                pool = trend_pool(d, p, g, y)",
@@ -2999,6 +3034,41 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             f"                        ex, ey, yerr=ee, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p, ytag)",
             "                    )",
         ]
+    if recipe.panels:
+        # 每格的纵轴标题（那一格几列共同的量名 / 单位，一列就是它自己）；横轴标题只写在最下面一格；一格里不止一列才有图例
+        kw = _trend_marker_kwargs(with_line, with_points, mid_lw)
+        if not with_line:
+            kw = ", marker='o', markersize=3, markeredgewidth=0"
+        ls = "LINESTYLES[0]" if with_line else "''"
+        L += [
+            "    for k, row in enumerate(axes):",
+            "        ax = row[0]",
+            "        ax.set_ylabel(PANEL_YLABELS[k])",
+        ]
+        if x_is_date:
+            L.append("        ax.xaxis_date()")
+        if recipe.scale == "log_x":
+            L.append('        ax.set_xscale("log")')
+        L += [
+            "        mine = [i for i in range(len(YS)) if PANELS[i] == k]",
+            "        if len(mine) > 1:",
+            "            handles = [",
+            f"                plt.Line2D([], [], color=PALETTE[i % len(PALETTE)], linestyle={ls}{kw}, label=YLABELS[i])",
+            "                for i in mine",
+            "            ]",
+            f"            ax.legend(handles=handles, frameon={bool(style['legend_frame'])!r})",
+            "    axes[-1][0].set_xlabel(XLABEL)",
+        ]
+        L += _footer(recipe, style)
+        L += [
+            f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
+            "",
+            "",
+            'if __name__ == "__main__":',
+            "    main()",
+            "",
+        ]
+        return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
     L += [
         "        ax.set_xlabel(XLABEL)",
         "        if FACET:",

@@ -35,7 +35,7 @@ FAMILY_PURPOSE = {
     "distribution": "distribution",
 }
 
-_LINES = frozenset({"line_units", "line_points", "line_band", "line_err"})
+_LINES = frozenset({"line_units", "line_points", "line_band", "line_err", "trend_facets"})
 _SCATTERS = frozenset(
     {"scatter_identity", "scatter_fit", "scatter", "field_map"}
 )  # 平面分布图是「位置上的量」的关系图，同属看关系

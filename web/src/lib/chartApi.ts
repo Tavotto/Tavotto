@@ -136,7 +136,8 @@ export async function chartInspect(file: string, source?: ChartSourceRef): Promi
 export interface ChartTableSummary {
   columns: string[]
   rows: number
-  issue: { code: string, detail: string } | null
+  /** 第一处阻断诊断：`code` 是 `data_*`，`row` / `col`（及列名）给界面定位；`detail` 是英文诊断原文，不显示 */
+  issue: { code: string, detail: string, row?: number, col?: number, column?: string } | null
 }
 
 /** 列名沿用绑定端点的表格解析规则。 */

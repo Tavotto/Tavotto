@@ -381,6 +381,21 @@ def test_dirty_dataset_blocks_confirmation():
     assert ei.value.code == "bind_evidence_invalid"
 
 
+def test_dirty_dataset_error_carries_structured_issue_params():
+    """数据表诊断以结构化参数交给界面（码 + 行列），英文 detail 只给日志。"""
+    ragged = "x,y\n1.0,2.0\n2.0"
+    with pytest.raises(chartbind.BindError) as ei:
+        chartbind.build_model_and_binding(base_request(dataset_text=ragged), engine_identity=ENGINE)
+    assert ei.value.params == {"issue_code": "data_row_length", "row": 3, "col": 2}
+    # 与证据 / 选择类错误无关的路径不带 params
+    with pytest.raises(chartbind.BindError) as ei2:
+        chartbind.build_model_and_binding(
+            base_request(series=[{"node": "curve", "x_col": "ghost", "y_col": "y"}]),
+            engine_identity=ENGINE,
+        )
+    assert ei2.value.params == {}
+
+
 def test_ragged_columns_block_confirmation():
     ragged = "x,y\n1.0,2.0\n2.0"
     with pytest.raises(chartbind.BindError) as ei:

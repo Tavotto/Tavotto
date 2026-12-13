@@ -82,8 +82,8 @@ def drawn(tmp_path, csv, hint, answers=None):
             "conc_uM",
             ["rep1", "rep2", "rep3"],
         ),
-        # 单位不同不能同轴：横轴照认，只画点名的第一列，不拿第二列当横轴
-        (UNITS, "plot mass_g and length_cm over time_h", "time_h", ["mass_g"]),
+        # 单位不同不能同轴：横轴照认，点名的两列上下分格都画（ADR 0178 修订 2026-12-12），不拿第二列当横轴
+        (UNITS, "plot mass_g and length_cm over time_h", "time_h", ["mass_g", "length_cm"]),
     ],
 )
 def test_every_named_column_is_drawn_against_the_named_axis(tmp_path, csv, hint, x, y):
