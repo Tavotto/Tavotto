@@ -1823,7 +1823,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 
     noteUserText: (path, text) => {
       const said = text.trim().slice(0, 400)
-      if (said && get().selected?.path === path) set({ userText: said })
+      if (!said || get().selected?.path !== path || said === get().userText) return
+      set({ userText: said })
+      // 这份表正挂着「配对测量 · 还不确定」（后端替用户答了不确定）：那句话可能就是答案，立刻带着它重出一次（不起「读懂数据」）；别的情况什么都不动
+      if (get().phase === 'ready' && get().designAsked === 'paired' && get().answers.design === undefined && !get().drawingId) reask((a) => a, {}, true)
     },
 
     setConfirm: (key, value) => {

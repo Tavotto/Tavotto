@@ -2014,7 +2014,10 @@ def _propose(
     hint = _text(hint, "hint", _HINT_MAX)
     # 应用里用户在这份文件上亲手打的那句话（只有应用的数据页填，Codex 插件不传；`hint` 由 Agent 写，不能当用户的确认）。只在本机判
     # 「是不是说了同一批对象」（`recipe_mod.said_paired`），不进模型请求
-    user_text = _text(user_text, "user_text", _HINT_MAX)
+    # 不合格（不是字符串 / 带 NUL）当没给、过长截断：这句话跟着这份文件的每次请求发，绝不因为它让出候选失败
+    user_text = (
+        user_text[:_HINT_MAX] if isinstance(user_text, str) and "\x00" not in user_text else None
+    )
     table = _text(table, "table")
     sheet = _text(sheet, "sheet")
     ans = parse_answers(answers)

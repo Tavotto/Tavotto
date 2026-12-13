@@ -249,6 +249,8 @@ describe('AI 在等回复', () => {
     expect(cont.mock.calls[0]![0]).toBe(SID)
     expect(cont.mock.calls[0]![1]).toMatchObject({ instruction: '按每一帧' })
     expect(start).not.toHaveBeenCalled()
+    // 用户亲手打的这句话同时记在出图草稿上（之后出候选作 `user_text` 带给规则，只判「是不是说了同一批对象」）
+    expect(useDataFigureStore.getState().userText).toBe('按每一帧')
   })
 })
 

@@ -242,3 +242,29 @@ def test_the_agents_hint_is_not_the_users_confirmation(project):
         hint="同一批小鼠给药前后各称一次",
     ).get_json()
     assert "paired_lines" not in codes(out)
+
+
+@pytest.mark.parametrize("said", ["同一批小鼠\n给药前后", "x" * 2000, 42])
+def test_an_odd_user_text_never_fails_the_request(project, said):
+    out = user_said(project, LONG, said, y="weight_g", group="timepoint")
+    assert out["items"]
+
+
+@pytest.mark.parametrize(
+    "text, answers",
+    [
+        (
+            "sample,anatase_%,rutile_%,brookite_%\nS1,80,15,5\nS2,65,30,5\nS3,40,55,5\nS4,20,78,2\n",
+            {},
+        ),
+        (
+            "epoch,train_loss,val_loss,train_acc,val_acc\n1,2.1,2.3,0.3,0.28\n2,1.6,1.9,0.5,0.45\n3,1.2,1.5,0.62,0.57\n4,0.9,1.3,0.7,0.63\n5,0.7,1.2,0.75,0.66\n",
+            {},
+        ),
+    ],
+    ids=["composition", "panels"],
+)
+def test_the_sentence_changes_nothing_on_other_tables(project, text, answers):
+    plain = codes(user_said(project, text, None, **answers))
+    said = codes(user_said(project, text, "这是配对数据", **answers))
+    assert said == plain
