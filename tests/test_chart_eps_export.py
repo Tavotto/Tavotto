@@ -372,3 +372,55 @@ def test_worker_failure_preserves_the_requested_format(project, monkeypatch):
     assert rows["pdf"]["status"] == "failed"
     assert rows["pdf"]["error"]["code"] == "worker_failed"
     assert rows["svg"]["status"] == "done" and set(paths) == {"svg"}
+
+
+@pytest.mark.parametrize(
+    "look",
+    [{"rotation": 90}, {"crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0}, "flip_h": True}],
+)
+def test_original_look_keeps_the_chart_bundle_in_svg(project, look):
+    """画布上的裁剪 / 旋转 / 翻转（ADR 0028 §6，Codex #2850 P1）：合成路径出的 SVG 仍带完整 ChartBundle。"""
+    client, root, source, chart = bind_scene(project)
+    patches = edits()
+    status, body, rows, paths = export(
+        client,
+        _original(chart, patches, w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
+        name="look-bundle",
+        formats=("svg", "pdf"),
+    )
+    assert status == 200 and body["status"] == "done", body
+    bundle = chartbundle.extract_chart(paths["svg"].read_bytes())
+    assert bundle is not None and bundle.render_profile == chartprofile.NATIVE_PROFILE
+    assert bundle.source_svg == source and bundle.chart == chart and bundle.overrides == patches
+    # 外观是画布那样的：转 90° 时页面宽高对调（这张图是 100 × 100，裁剪时宽 60）
+    if "crop" in look:
+        size, *_ = pdf_pixels(paths["pdf"])
+        assert size == pytest.approx((60, 100), abs=0.05)
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_original_translucent_chart_eps_honours_the_opaque_choice(project, opaque):
+    """图本身半透明（Codex #2850 P2）：不选「按不透明」EPS 逐项失败（group_opacity）；选了就出 EPS，SVG 仍半透明。"""
+    client, root, source, chart = bind_scene(project)
+    original = _original(chart, edits(), w_mm=100 * PT_MM, h_mm=100 * PT_MM, opacity=0.5)
+    response = client.post(
+        "/api/export",
+        json={
+            "scope": "original",
+            "formats": ["svg", "eps"],
+            "filename": f"translucent-{opaque}",
+            "overwrite": "replace",
+            "original": original,
+            **({"eps_opaque": True} if opaque else {}),
+        },
+    )
+    body = response.get_json()
+    rows = {o["format"]: o for o in body["outputs"]}
+    assert rows["svg"]["status"] == "done", body
+    if opaque:
+        assert rows["eps"]["status"] == "done", body
+        eps = (Path(body["export_dir"]) / rows["eps"]["name"]).read_bytes()
+        assert eps.startswith(b"%!PS-Adobe")
+    else:
+        assert rows["eps"]["status"] != "done", body
+        assert rows["eps"]["error"]["code"] == "eps_annotations_unsupported", body

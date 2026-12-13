@@ -4523,6 +4523,7 @@ def _export_produce_original_annotated(
 
     req = job.request
     src = req.original
+    snapshot = None
     if src.chart is not None and not src.objects and not src.clip:
         # 没有标注与剪切蒙版时，原图页面按计算图捕获的显示框取尺寸（不信请求里的图幅）；有标注时标注坐标
         # 与剪切蒙版几何都落在请求的面板尺寸上，保持请求尺寸。快照进作业缓存，后面合成与 EPS 复用同一份。
@@ -4662,10 +4663,30 @@ def _export_produce_original_annotated(
             scene_formats, stacked(list(src.objects), panel), w_mm, h_mm, ppi, "ann_scene", target
         )
     if wants_eps:
-        if src.chart is not None:
+        if src.chart is not None and src.opacity < 1.0 and not req.eps_opaque:
+            # 图本身半透明（ADR 0028 §6）：PostScript 表达不了，与非计算图同一条逐项失败，由导出前的提醒兜住
+            produced.append(
+                engine_exportjob.Produced(
+                    format=engine_exportreq.FORMAT_EPS,
+                    error_code="eps_annotations_unsupported",
+                    error_params={"operation": "group_opacity", "object_id": src.figure_id},
+                )
+            )
+        elif src.chart is not None:
             # 完整合成页面承担缩放、标注z序和留白；同一份SVG再交EPS契约，
             # 不把未缩放的原图EPS嵌到另一尺寸的页面上。
             scene = next(item for item in produced if item.format == engine_exportreq.FORMAT_SVG)
+            if src.opacity < 1.0:
+                # 「EPS 按不透明导出」：EPS 这一份按图 100% 不透明另合成一张，其余格式仍是半透明的那张
+                opaque = {**panel, "opacity": 1.0}
+                scene = run(
+                    (engine_exportreq.FORMAT_SVG,),
+                    stacked(list(src.objects), opaque),
+                    w_mm,
+                    h_mm,
+                    ppi,
+                    "ann_scene_eps",
+                )[0]
             if scene.tmp_path is None:
                 produced.append(dataclasses.replace(scene, format=engine_exportreq.FORMAT_EPS))
             else:
@@ -4718,10 +4739,43 @@ def _export_produce_original_annotated(
             except (engine_pool.WorkerError, engine_exportreq.ExportRequestError) as exc:
                 eps = _chart_conversion_failure(exc, engine_exportreq.FORMAT_EPS)
             produced.append(eps)
+    if snapshot is not None and engine_exportreq.FORMAT_SVG in req.formats:
+        # 计算图表的 SVG 仍带可再编辑的 ChartBundle（与不带呈现时 `_export_produce_chart_original` 同一份数据）：
+        # 套用画布上的裁剪 / 旋转 / 留白只改外观，不能把数据集、绑定与编辑记录丢掉
+        produced = [_embed_chart_bundle(item, snapshot, tmp_dir) for item in produced]
     # EPS 的内部表示不增加用户未选择的 SVG 产物。
     return [
         item for item in produced if not internal_svg or item.format != engine_exportreq.FORMAT_SVG
     ]
+
+
+def _embed_chart_bundle(item, snapshot, tmp_dir: Path):
+    """合成出的 SVG 嵌入计算快照的 ChartBundle；不是 SVG 或没有产物的原样返回，嵌不进去的逐项失败。"""
+    import dataclasses
+
+    from . import chartbundle
+    from .engine import chartprofile
+
+    if item.format != engine_exportreq.FORMAT_SVG or item.tmp_path is None:
+        return item
+    try:
+        data = Path(item.tmp_path).read_bytes()
+        embedded = (
+            chartbundle.embed_chart(data, snapshot.source_svg, snapshot.chart)
+            if snapshot.render_profile == chartprofile.LEGACY_PROFILE
+            else chartbundle.embed_chart(
+                data,
+                snapshot.source_svg,
+                snapshot.chart,
+                render_profile=snapshot.render_profile,
+                overrides=snapshot.overrides,
+            )
+        )
+    except chartbundle.ChartBundleError as exc:
+        return _chart_conversion_failure(exc, engine_exportreq.FORMAT_SVG)
+    target = tmp_dir / "out_annotated_bundle.svg"
+    target.write_bytes(embedded)
+    return dataclasses.replace(item, tmp_path=target)
 
 
 def _produce_annotated_eps(
