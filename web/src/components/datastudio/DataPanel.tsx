@@ -16,6 +16,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import type { CellMode } from '@/lib/dataFigure'
+import type { AiDataWide } from '@/lib/api'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
 import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
 import { PrepareThread } from './PrepareThread'
@@ -54,6 +55,8 @@ const rowLabel = (text: string) => (
 const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
 /** 「不要横轴 / 不分组」的取值：不会和任何列名撞（列名里不会有控制字符） */
 const NONE = '\u0000none'
+/** 横轴下拉里「数据排布」两项的取值前缀（同理不会和列名撞） */
+const WIDE = '\u0000wide:'
 
 /** 标题行右端的小胶囊（「试试建议」） */
 const CAPSULE = 'h-6 shrink-0 rounded-full border border-border bg-surface-hover px-2.5 text-xs font-medium text-ink outline-none hover:bg-border focus-visible:focus-ring'
@@ -209,15 +212,19 @@ export function DataPanel() {
       )}
       {roles && (
         <div data-data-roles className="flex flex-col gap-1">
-          {roles.options.x.length > 0 && (
+          {(roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
             <div data-data-role="x" className="contents">
               <Row label={rowLabel(t('dataFigureV2.panel.x'))} labelWidth={LABEL_W}>
+                {/* 「数据排布」两项（外部评审 P7）放在横轴下拉的末尾一组：只由用户点选，不加新行；选了别的横轴 = 回到按列选 */}
                 <Select
-                  value={roles.x ?? NONE}
+                  value={roles.wide ? `${WIDE}${roles.wide}` : (roles.x ?? NONE)}
                   disabled={busy}
                   ariaLabel={t('dataFigureV2.panel.x')}
-                  onChange={pick('x')}
-                  options={asOptions(roles.options.x, t('dataFigureV2.panel.noX'))}
+                  onChange={(v) => (v.startsWith(WIDE) ? useDataFigureStore.getState().setWide(v.slice(WIDE.length) as AiDataWide) : pick('x')(v))}
+                  options={[
+                    ...asOptions(roles.options.x, t('dataFigureV2.panel.noX')),
+                    ...(roles.wideOptions ?? []).map((w) => ({ value: `${WIDE}${w}`, label: t(`dataFigureV2.panel.wide.${w}`), group: t('dataFigureV2.panel.wide.heading') })),
+                  ]}
                 />
               </Row>
             </div>

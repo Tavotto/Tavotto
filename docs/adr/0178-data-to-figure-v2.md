@@ -1398,3 +1398,14 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **只做长表**：宽表（`patient, SBP_before, SBP_after`，LC-12）要先转长表并带个体列，现在不做，那一条仍是「按裁决待用户确认」；三个及以上条件仍走重复测量（`line_units`）。
 5. **数据核对**：每条连线、全部原始点、均值短线都逐项核。公共模块多 `paired_data` / `paired_points` / `paired_segments` / `paired_cells`，换名，`PINNED_RUNTIME_NAME` 更新；别的图脚本逐字不变。
 6. **度量**：三套评测（`layout` / `recommend` / `roles`）与基线逐字相同（没确认时不变）。看护 `tests/test_ai_data_paired.py`、`web/src/components/datastudio/dataStageConfirm.test.tsx`。
+
+## 修订（2026-12-13）：右栏「数据排布」——用户点选「每列是一组」/「每两列是一组 x / y」（`answers.wide`、`ai_data_recipe.wide_options`、`FigureRecipe.stack_xs`）
+
+外部评审 2026-12-11 P7，维护者裁决：**只加选项，不自动改**。
+
+1. **入口**：横轴下拉末尾一组「数据排布」，两项「每列是一组」（`groups`）/「每两列是一组 x / y」（`xy_pairs`）。不加新行；后端在 `roles.wide_options` 里给出此刻能选的几项（形状判据：`wide_groups` = 每一列都能当分组，`xy_pairs` = 偶数列、2–6 对、全是纯数值列、横轴几列与纵轴几列各自单位至多一种；只看形状、不看列名），都不能选就不出这一组，响应逐字照旧。
+2. **生效**：`answers.wide` 是闭集，别的值当没给；形状不成立当没点。选了就让开四条按形状自动认的捷径（重复测量 / 构成 / 分格 / 平面场），算接管列角色（不再起「读懂数据」）。前端选它时清掉横轴 / 纵轴 / 分组与它们绑定的键；之后换任何一个列角色就去掉 `wide`，回到按列选。
+3. **每列是一组**：等于「不要横轴 + 全部列当纵轴」，走既有「把列当分组」。
+4. **每两列是一组 x / y**：转成长表（横轴、值、哪一对），用同一个 `default_candidates` 出趋势 / 散点（按对分组），再把 `stack` / `stack_labels` / `stack_xs` 写回配方、对原表重新校验。`apply_stack` 多一种按对转换的写法（横轴那一格不是数的点不进长表，纵轴空着的留空值让线断开），公共模块换名、`PINNED_RUNTIME_NAME` 更新；别的图脚本逐字不变。长表横轴列名：几个横轴列去掉重复序号后同名就用它（`strain_1..3` → `strain`），否则 `x`。
+5. **没画的计数**：按原表逐对数——纵轴有数、横轴不是数记 `x_not_a_value`；散点的横轴有数、纵轴空着记 `y_missing`；两格都空是这一对比别的对短，不算。每行只记第一个原因，`candidate_facts` 的跳过数与它同一份。
+6. **度量**：`recommend` / `roles` 与基线逐字相同；`layout` 默认判定不变（LC-09、LC-18 仍「错」，裁决就是不自动改），两条都接上点选后的期望并量过：都对。看护 `tests/test_ai_data_wide.py`、`web/src/components/datastudio/dataWideLayout.test.tsx`。

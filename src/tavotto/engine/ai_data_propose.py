@@ -134,6 +134,7 @@ _ANSWER_KEYS = (
     "axes",
     "x_scale",
     "replicates",
+    "wide",
 )
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
 #: 有它时，`ai_data_recipe.field_pick` 不把「空间坐标对一个量」自动改写成平面分布图——按用户选的画（散点）；没有它才改写。
@@ -149,6 +150,8 @@ X_SCALE_ANSWERS = ("linear",)
 #: `answers.replicates`：几列被认成重复测量（`roles.replicates`）时用户点了「分别绘制各列」（闭集，只认 `off`，别的值当没给；点回来 = 去掉这个键）。
 #: **不算**接管列角色（不进 `_user_took_over`），进幂等键
 REPLICATES_ANSWERS = ("off",)
+#: `answers.wide`：右栏「数据排布」用户点选的「每列是一组」（`groups`）/「每两列是一组 x / y」（`xy_pairs`）（闭集 `ai_data_recipe.WIDE_ANSWERS`，别的值当没给；
+#: 点回「自动识别」= 去掉这个键）。算接管列角色（进 `_user_took_over`：用户定了排布就不再起「读懂数据」），进幂等键；形状不成立时当没点
 #: `answers.error`：用户点选的「误差线 / 误差带画的是什么」→ 配方里的汇总方式。**只有用户点了才有**（模型的建议不写这个键）；
 #: 没点 = 模板的默认（均值 ± 标准差），响应里 `error.confirmed` 为 False
 ERROR_SUMMARY = {"sd": "mean_sd", "sem": "mean_sem", "ci95": "mean_ci95"}
@@ -756,8 +759,15 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     x_values: 不同横轴取值的个数 | None, skipped_missing: 因为缺值（某一格是空的 / NaN）没画的行数, skipped_other: 因为那一格不是数（文字）没画的行数}`。
     两个 skipped 加起来就是 `unplotted_rows` 的总数（只画分组列的几个水平时，没被选中的水平的行另数在 `skipped_unselected`，三个相加才是总数）。大表不逐行数（None）；把列当分组的也先不给。"""
     if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
-        flat = replace(recipe, stack=(), stack_labels=(), stack_x=None)
-        return candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
+        flat = replace(recipe, stack=(), stack_labels=(), stack_x=None, stack_xs=())
+        out = candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
+        if (
+            recipe.stack_xs and out is not None
+        ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
+            skipped = unplotted_rows(values, recipe)
+            idx = {c: i for i, c in enumerate(values.columns)}
+            out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
+        return out
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
@@ -984,6 +994,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "replicates" and val not in REPLICATES_ANSWERS:
                 continue
+            if key == "wide" and val not in recipe_mod.WIDE_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -1012,6 +1024,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["x_scale"] = answers["x_scale"]
     if answers.get("replicates") in REPLICATES_ANSWERS:
         picks["replicates"] = answers["replicates"]
+    if answers.get("wide") in recipe_mod.WIDE_ANSWERS:
+        picks["wide"] = answers["wide"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1064,6 +1078,24 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
     那些格子是用户明确决定过的，不在这里报（统计在 `cell_stats`）。大表只给总数与前 100 个行号，不逐行分原因（全都是横轴不是值记 `x_not_a_value`，全都是纵轴空着记 `y_missing`，混着的记 `row_not_plotted`；「有数据却没画上」的行数另记在 `Examples.unmet`）。"""
+    if recipe.stack_xs:
+        # 每两列是一组 x / y：逐对看，纵轴有数、横轴不是数 = 这个点画不到坐标里（`x_not_a_value`）；散点的横轴有数、纵轴空着 = 没有这个点（`y_missing`）。
+        # 两格都空是这一对比别的对短（常见），不算；按原表的行报、每行只记第一个原因
+        out = []
+        idx = {c: i for i, c in enumerate(values.columns)}
+        for n, row in enumerate(values.rows):
+            for xc, yc in zip(recipe.stack_xs, recipe.stack):
+                x_ok = adf.parse_cell(row[idx[xc]])[0] == "numeric"
+                y_kind, y_v = adf.parse_cell(row[idx[yc]])
+                y_ok = y_kind == "numeric" and y_v == y_v
+                if y_ok and not x_ok:
+                    out.append(_unplotted(values, n, xc, "x_not_a_value"))
+                    break
+                if x_ok and not y_ok and recipe.family == "relationship":
+                    why = "not_a_number" if y_kind == "text" else "y_missing"
+                    out.append(_unplotted(values, n, yc, why))
+                    break
+        return out
     if recipe.stack_x is not None and recipe.family in ("trend", "relationship"):
         # 重复测量：原表里横轴不是值的那一行，几次重复一起没画（按原表的行报，不按长表报几遍）
         return unplotted_rows(
@@ -2316,6 +2348,17 @@ def _propose(
         if res.roles and "group_levels" in res.roles
         else res.roles
     )
+    # 右栏「数据排布」：这张表能选哪几种（`wide_options`），用户点了且生效的是哪一种（`wide`）；都没有就不出这两项（其余响应逐字不变）
+    wide_opts = recipe_mod.wide_options(values) if merged is None and values.large is None else []
+    if wide_opts and roles_out is not None:
+        roles_out = {**roles_out, "wide_options": wide_opts}
+        if ans.get("wide") == "groups" and roles_out.get("stack"):
+            roles_out["wide"] = "groups"
+            # 每列是一组时没有横轴可换；横轴那一行仍要能换回按列选，所以给原表的数值列
+            opts = dict(roles_out.get("options") or {})
+            if not opts.get("x"):
+                opts["x"] = list(recipe_mod.wide_groups(values) or ())
+                roles_out["options"] = opts
 
     def merged_info() -> dict:
         """合画：各份是哪几份（路径与请求里一致）、各自的标签、合成的分组列名；单份没有这两项。"""
@@ -2679,7 +2722,7 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
 
 def _user_took_over(ans: dict) -> bool:
     """请求里已有用户（或前端替用户带上的模型建议）定下的列角色 / 处理规则：不再起模型任务，也避免「采纳建议 → 再来一次 → 再起任务」的循环。"""
-    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure", "color"))
+    return any(k in ans for k in ("y", "x", "group", "cells", "x_measure", "color", "wide"))
 
 
 def _answers_digest(ans: dict) -> dict:

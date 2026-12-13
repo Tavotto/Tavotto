@@ -784,6 +784,9 @@ class FigureRecipe:
     #: 空 = 上面那种「每列自成一组」。`stack_x`：转成长表时一起带过去的横轴列（没有 = 比较 / 分布类）。只有规则自己写，脚本里是 `STACK_LABELS` / `STACK_X` 字面量。
     stack_labels: tuple[str, ...] = ()
     stack_x: str | None = None
+    #: 每两列是一组 x / y（用户在右栏点选，`answers.wide == "xy_pairs"`）：与 `stack` 等长，`stack[i]` 的横轴列是 `stack_xs[i]`，长表的横轴列名是 `x`
+    #: （`stack_x_name`）。与 `stack_x` 互斥；只有规则自己写。空 = 与从前逐字相同
+    stack_xs: tuple[str, ...] = ()
     #: 「误差线取自表里这一列」：被点名的现成误差列（数值列，名字在说「我是误差量」或用户点了它；每个位置只有一行，已汇总的表）。这一条事实贯穿
     #: 校验（`validate_recipe`：列要存在、是数值列、不是别的角色、画的行里非负、每个位置一行）→ 脚本（读表后按同一份行过滤取值，`ax.errorbar(..., yerr=列的值)`）→
     #: 来源注释。空 = 与从前逐字相同；规则只在 `paired_error` 配上了一列、且表是「每个位置一行」时才写它，模型 / 用户点名不写。
@@ -917,6 +920,7 @@ class FigureRecipe:
             **({"stack": list(self.stack)} if self.stack else {}),
             **({"stack_labels": list(self.stack_labels)} if self.stack_labels else {}),
             **({"stack_x": self.stack_x} if self.stack_x is not None else {}),
+            **({"stack_xs": list(self.stack_xs)} if self.stack_xs else {}),
             **({"err": _listed(self.err)} if self.err is not None else {}),
             **({"err_kind": _listed(self.err_kind)} if self.err_kind is not None else {}),
             **({"keep_column": self.keep_column} if self.keep_column is not None else {}),
@@ -1490,7 +1494,119 @@ def _replicate_candidates(
     )
 
 
-def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=()) -> adf.DataSummary:
+#: `answers.wide`（右栏「数据排布」，ADR 0178 修订 2026-12-13）：用户点选「每列是一组」/「每两列是一组 x / y」。闭集，别的值当没给；不自动生效
+WIDE_ANSWERS = ("groups", "xy_pairs")
+#: 每两列是一组 x / y 最多几对
+MAX_XY_PAIRS = 6
+
+
+def stack_x_name(xs) -> str:
+    """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，否则 `x`。"""
+    stems = set()
+    for c in xs:
+        m = _REP_SUFFIX.match(c)
+        stems.add(m.group("name").strip(" _-.") if m else c)
+    name = stems.pop() if len(stems) == 1 else ""
+    return name if name and name not in (STACK_VALUE, STACK_CAT) else "x"
+
+
+def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
+    """「每列是一组」可选吗：带行数据的小表，每一列都是纯数值列、合起来能当分组（`stack_ok`）→ 那几列；否则 None。"""
+    cols = tuple(s.columns)
+    return cols if s.rows and stack_ok(s, cols) else None
+
+
+def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
+    """「每两列是一组 x / y」可选吗：带行数据的小表，列数是偶数（2–`MAX_XY_PAIRS` 对）、每一列都是纯数值列（不是编号样的列）、
+    横轴那几列与纵轴那几列各自认得出的单位至多一种 → `((x1, y1), (x2, y2), …)`；否则 None。只看形状、不看列名，也不看单调——它只在用户点选后才用。"""
+    cols = list(s.columns)
+    if (
+        not s.rows
+        or s.large is not None
+        or len(cols) % 2
+        or not 2 <= len(cols) // 2 <= MAX_XY_PAIRS
+    ):
+        return None
+    for c in cols:
+        col = s.per_column.get(c)
+        if col is None or col.kind != "numeric" or c in s.id_like or col.numeric < 2:
+            return None
+    xs, ys = cols[0::2], cols[1::2]
+    for group in (xs, ys):
+        if len({u for u in (_unit_of(c, s) for c in group) if u}) > 1:
+            return None
+    return tuple(zip(xs, ys))
+
+
+def wide_options(s: adf.DataSummary) -> list[str]:
+    """右栏「数据排布」此刻能选哪几种（`WIDE_ANSWERS` 的子集，顺序固定）。"""
+    return [
+        k
+        for k, ok in (("groups", wide_groups(s) is not None), ("xy_pairs", xy_pairs(s) is not None))
+        if ok
+    ]
+
+
+def _xy_pair_candidates(
+    profile: adf.FolderProfile, entry: adf.TableEntry, pairs, confirmed, values, picks: dict
+) -> Candidates | None:
+    """按「每两列是一组 x / y」画：先转成长表（横轴、值、哪一对），用**同一个** `default_candidates` 出趋势 / 散点备选（按对分组），再把「从哪几列转来」写回
+    每个配方、对着原表重新校验。没有一个画得了 = None（调用方照原样画）。"""
+    xs, cols = tuple(x for x, _y in pairs), tuple(y for _x, y in pairs)
+    long_values = stack_view(values, cols, None, cols, xs)
+    vname, cname = stack_names(cols)
+    xname = stack_x_name(xs)
+    long_entry = replace(
+        entry, summary=replace(long_values, rows=[], row_count=len(long_values.rows))
+    )
+    inner = default_candidates(
+        replace(profile, tables=[long_entry]),
+        table=entry.path,
+        sheet=entry.sheet,
+        confirmed=Confirmed(),
+        values=long_values,
+        picks={
+            **{
+                k: v
+                for k, v in picks.items()
+                if k not in ("x", "y", "group", "design", "unit", "wide", "said_paired")
+            },
+            "y": vname,
+            "x": xname,
+            "group": cname,
+            "replicates": "off",
+        },
+    )
+    if not isinstance(inner, Candidates) or not inner.items:
+        return None
+    kept = []
+    for item in inner.items:
+        if item.recipe.family not in ("trend", "relationship") or item.recipe.group != cname:
+            continue
+        rec = replace(item.recipe, stack=cols, stack_labels=cols, stack_xs=xs)
+        if not validate_recipe(profile, rec, confirmed=Confirmed(), values=values):
+            kept.append(replace(item, recipe=rec))
+    if not kept:
+        return None
+    return replace(
+        inner,
+        items=tuple(kept),
+        confirmed=confirmed,
+        roles={
+            **{k: v for k, v in (inner.roles or {}).items() if k != "x_basis"},
+            "x": None,
+            "y": list(cols),
+            "group": None,
+            "facet": None,
+            "wide": "xy_pairs",
+            "pairs": [list(p) for p in pairs],
+            # 可换成的列按原表给（长表里的合成列不能点名）：用户换任何一个角色 = 回到按列选
+            "options": {"y": list(values.columns), "group": [], "x": list(values.columns)},
+        },
+    )
+
+
+def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=(), xs=()) -> adf.DataSummary:
     """把 `cols` 当分组之后的长表摘要：两列 `[值, 类别]`（`stack_names`），类别是一个分组列（取值个数 = 列数）、值列是数值列；`s` 带行数据就同时转出行
     （`adf.apply_stack`，脚本读表后调用的同一个函数；按列逐列、类别顺序 = `cols` 顺序）。校验 / 资格判定里所有「是不是类别列」「每组 n」的判据都读这张表。
     调用方先过 `stack_ok`。`labels` 给了 = 几列是重复测量（`FigureRecipe.stack_labels`）：类别是条件名（只有一个条件时没有这一列），`x` 原样带在最前面。"""
@@ -1498,8 +1614,13 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=()) -> adf
     n = sum(s.per_column[c].numeric for c in cols)
     cats = list(dict.fromkeys(labels or cols))
     split = not labels or len(cats) > 1
+    if xs:  # 每两列是一组 x / y：横轴列是合成的（几个横轴列的数值合在一起）
+        x = stack_x_name(xs)
+        xcol = replace(
+            s.per_column[xs[0]], name=x, numeric=sum(s.per_column[c].numeric for c in xs)
+        )
     per = {
-        **({x: s.per_column[x]} if x is not None else {}),
+        **({x: (xcol if xs else s.per_column[x])} if x is not None else {}),
         vname: adf.ColumnSummary(vname, numeric=n),
         **(
             {cname: adf.ColumnSummary(cname, text_count=n, text=cats[: adf.TEXT_SAMPLES])}
@@ -1515,7 +1636,7 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=()) -> adf
             list(cols),
             vname,
             cname,
-            *([x, list(labels)] if labels else []),
+            *([list(xs), list(labels), x] if xs else ([x, list(labels)] if labels else [])),
         )
     return replace(
         s,
@@ -1541,8 +1662,26 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=()) -> adf
 def _stack_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
     """`recipe.stack` 的结构校验（`s` 是原表摘要）：族、与别的事实互斥、每一列客观合格、`y` / 类别角色与转换后的长表对得上。有问题就不再往下判（长表不存在）。"""
     P: list[Problem] = []
-    if recipe.family not in ("comparison", "distribution") and recipe.stack_x is None:
+    if (
+        recipe.family not in ("comparison", "distribution")
+        and recipe.stack_x is None
+        and not recipe.stack_xs
+    ):
         P.append(Problem("roles_invalid", "stack", "family"))
+    if recipe.stack_xs:  # 每两列是一组 x / y：横轴列与被转的列一一对应、都在原表里、都是纯数值列、不与被转的列重叠；只给趋势 / 散点
+        if (
+            recipe.stack_x is not None
+            or len(recipe.stack_xs) != len(recipe.stack)
+            or recipe.stack_labels != recipe.stack
+            or recipe.family not in ("trend", "relationship")
+            or recipe.x != stack_x_name(recipe.stack_xs)
+            or set(recipe.stack_xs) & set(recipe.stack)
+        ):
+            P.append(Problem("roles_invalid", "stack_xs"))
+        elif any(
+            c not in s.per_column or s.per_column[c].kind != "numeric" for c in recipe.stack_xs
+        ):
+            P.append(Problem("column_type_mismatch", "stack_xs", "num"))
     if recipe.stack_labels and (
         len(recipe.stack_labels) != len(recipe.stack)
         or not all(isinstance(v, str) and v for v in recipe.stack_labels)
@@ -2094,7 +2233,9 @@ def with_cells_applied(values: adf.DataSummary, recipe: FigureRecipe) -> adf.Dat
     `stack` 与前两者互斥（`validate_recipe` 判），转换后是只有 `[值, 类别]` 两列的长表摘要（`stack_view`）。
     `keep_levels`（只画分组列的几个水平）最后套：只留被选水平的行。"""
     if recipe.stack:
-        return stack_view(values, recipe.stack, recipe.stack_x, recipe.stack_labels)
+        return stack_view(
+            values, recipe.stack, recipe.stack_x, recipe.stack_labels, recipe.stack_xs
+        )
     rows = values.rows
     if recipe.cells:
         rows, _notes, _stats = adf.apply_cells(
@@ -2277,7 +2418,7 @@ def validate_recipe(
         bad = _stack_problems(recipe, s)
         if bad:
             return bad
-        s = stack_view(s, recipe.stack, recipe.stack_x, recipe.stack_labels)
+        s = stack_view(s, recipe.stack, recipe.stack_x, recipe.stack_labels, recipe.stack_xs)
     if recipe.numcat:
         cat_roles = {recipe.group, recipe.facet} | (
             {recipe.x} if "cat" in spec.x_types and "ord" not in spec.x_types else set()
@@ -4449,11 +4590,32 @@ def default_candidates(
         summary=replace(entry.summary, constant=constant_with_cells(entry.summary, values, cells)),
     )
     s = entry.summary
+    # 右栏「数据排布」（用户点选，`picks.wide`）：选了就照它画，下面几条按形状自动认的捷径都让路；形状不成立当没点
+    wide = picks.get("wide") if picks.get("wide") in WIDE_ANSWERS else None
+    if wide is not None and (cells or values is None or getattr(entry, "merge", None) is not None):
+        wide = None
+    if wide == "xy_pairs":
+        pairs = xy_pairs(values)
+        as_pairs = pairs and _xy_pair_candidates(profile, entry, pairs, confirmed, values, picks)
+        if as_pairs:
+            return as_pairs
+        wide = None
+    if wide == "groups":
+        cols = wide_groups(values)
+        if cols:
+            picks = {**picks, "x": "none", "y": list(cols), "group": "none"}
+        else:
+            wide = None
     # 平面场（两个空间坐标 + 一个数值量）：形状成立就首推场图，不再走「空间坐标 对 量」的散点 + 拟合线
-    field = field_pick(s, values, picks) if not cells else None
+    field = field_pick(s, values, picks) if not cells and wide is None else None
     if field is not None:
         return _field_candidates(profile, entry, field, confirmed=confirmed, values=values)
-    if confirmed.design is None and not cells and getattr(entry, "merge", None) is None:
+    if (
+        confirmed.design is None
+        and not cells
+        and getattr(entry, "merge", None) is None
+        and wide is None
+    ):
         found = replicate_default(values, hint, picks)
         as_replicates = found and _replicate_candidates(
             profile, entry, found, confirmed, values, picks

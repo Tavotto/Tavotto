@@ -7084,6 +7084,9 @@ export interface AiDataGroupLevelsRejected {
 }
 export type AiDataGroupLevels = AiDataGroupLevelsSubset | AiDataGroupLevelsRejected
 
+/** 右栏「数据排布」（外部评审 P7，ADR 0178 修订 2026-12-13）：只由用户点选，不自动生效 */
+export type AiDataWide = 'groups' | 'xy_pairs'
+
 /** 懒模式（`render: "lazy"`）响应里说清这次用了什么：列角色与每个角色可换成的列 */
 export interface AiDataRoles {
   x: string | null
@@ -7103,6 +7106,12 @@ export interface AiDataRoles {
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
   field?: boolean
+  /** 右栏「数据排布」此刻能选的（`groups` 每列是一组 / `xy_pairs` 每两列是一组 x / y）；都不能选 = 没有 */
+  wide_options?: AiDataWide[]
+  /** 用户点了且生效的那一种（`answers.wide`）；没点 / 形状不成立 = 没有 */
+  wide?: AiDataWide
+  /** 每两列是一组 x / y 时每一对的 `[横轴列, 纵轴列]` */
+  pairs?: [string, string][]
   options: { x?: string[]; y?: string[]; group?: string[]; color?: string[] }
 }
 

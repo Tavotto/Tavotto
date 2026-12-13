@@ -2171,7 +2171,11 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
     cols = entry.summary.per_column
     if recipe.stack:  # 把列当分组：被转的列在原表里，作图用的列在转换后的长表里（`stack_view`）
         if (
-            (recipe.family not in ("comparison", "distribution") and recipe.stack_x is None)
+            (
+                recipe.family not in ("comparison", "distribution")
+                and recipe.stack_x is None
+                and not recipe.stack_xs
+            )
             or recipe.cells
             or recipe.numcat
             or recipe.unit is not None
@@ -2181,7 +2185,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(
-            entry.summary, recipe.stack, recipe.stack_x, recipe.stack_labels
+            entry.summary, recipe.stack, recipe.stack_x, recipe.stack_labels, recipe.stack_xs
         ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
@@ -2515,7 +2519,11 @@ def _read_lines(recipe, reader: str) -> list[str]:
     if recipe.keep_levels:  # 只画分组列的几个水平（ADR 0178 修订 2026-12-03）：别的水平的行不画，没画的行数在响应里如实报（`group_not_selected`）
         out.append("    rows = apply_group_keep(header, rows, KEEP_COLUMN, KEEP)")
     if recipe.stack:  # 把列当分组：宽表转长表（只剩 值 / 类别 两列），之后与别的长表一样画
-        more = ", STACK_X, STACK_LABELS" if recipe.stack_labels else ""
+        more = (
+            ", STACK_XS, STACK_LABELS, STACK_X_NAME"
+            if recipe.stack_xs
+            else (", STACK_X, STACK_LABELS" if recipe.stack_labels else "")
+        )
         out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
@@ -2562,7 +2570,13 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
     ):  # 把这几列当分组：被转成长表的列（顺序 = 类别顺序）与转换后「值 / 类别」两列的名字
         cells.append(f"STACK = {list(recipe.stack)!r}")
         cells.append(f"STACK_NAMES = {list(recipe_mod.stack_names(recipe.stack))!r}")
-        if recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
+        if (
+            recipe.stack_xs
+        ):  # 每两列是一组 x / y：每个纵轴列配的横轴列（顺序与 STACK 一一对应）与转换后横轴列的名字
+            cells.append(f"STACK_XS = {list(recipe.stack_xs)!r}")
+            cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
+            cells.append(f"STACK_X_NAME = {recipe.x!r}")
+        elif recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
             cells.append(f"STACK_X = {recipe.stack_x!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
     return [
@@ -3651,6 +3665,17 @@ def render_recipe_script(
     if style is None:
         style = style_from_profile()
     name, data = runtime_module()
+    if recipe.stack_xs:  # 每两列是一组 x / y：横轴是转换后合成的那一列（原表里没有），渲染读它的类型 / 单位时给出合成后的摘要
+        view = recipe_mod.stack_view(
+            entry.summary, recipe.stack, None, recipe.stack_labels, recipe.stack_xs
+        )
+        entry = replace(
+            entry,
+            summary=replace(
+                entry.summary,
+                per_column={**entry.summary.per_column, recipe.x: view.per_column[recipe.x]},
+            ),
+        )
     script = RENDERERS[recipe.family](entry, recipe, data_rel, stem, style)
     if fits:  # 拟合线的系数写在来源注释下面一行（`fit_report` 给的；内容是 ASCII JSON，不会把数据里的文字带出注释）
         lines = script.split("\n")
