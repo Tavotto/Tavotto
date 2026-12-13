@@ -20,7 +20,7 @@ type Guard = { version: 1; requiredFrame: 'figsize'; sourceId: string; bytesSha2
 type Panel = {
   id: string; type: 'panel'; fileId: string; fileKind: 'raster'; script: string; cost: string
   x: number; y: number; w: number; h: number; nativeW: number; nativeH: number
-  pxW: number; pxH: number; crop: { x: number; y: number; w: number; h: number }
+  pxW: number; pxH: number; crop?: { x: number; y: number; w: number; h: number }
   figureFrame: 1; overrides: Patch[]; artifactValidation?: Guard
 }
 type Saved = { canvases: { id: string; objects: Panel[] }[] }
@@ -202,9 +202,12 @@ async function seed(request: APIRequestContext, baseURL: string, ids: string[], 
   const objects: Panel[] = ids.map((id, index) => ({
     id, type: 'panel', fileId: FILE, fileKind: 'raster', script: info.script, cost: info.cost,
     nativeW: info.native_w_mm, nativeH: info.native_h_mm, pxW: info.px_w, pxH: info.px_h,
-    x: 15 + 105 * index, y: 20, w: 84, h: 63,
-    crop: { x: 0.025, y: 0.015, w: 0.95, h: 0.95 }, figureFrame: 1, overrides: [],
-  })).map((p) => (opts.uncropped ? (({ crop: _crop, ...rest }) => ({ ...rest, w: rest.nativeW * 0.84, h: rest.nativeH * 0.84 }))(p) as Panel : p))
+    x: 15 + 105 * index, y: 20,
+    ...(opts.uncropped
+      ? { w: info.native_w_mm * 0.84, h: info.native_h_mm * 0.84 }
+      : { w: 84, h: 63, crop: { x: 0.025, y: 0.015, w: 0.95, h: 0.95 } }),
+    figureFrame: 1, overrides: [],
+  }))
   const doc = {
     schema: 3, project: { id: docId, name: 'Guarded PNG acceptance' },
     canvases: [{ id: 'c1', name: 'Guarded PNG', page: { w: 225, h: 110 }, objects, guides: [] }],
@@ -538,6 +541,7 @@ test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and origin
   // 所见即所得（ADR 0028 §6，维护者 12-13 裁决）：这张图在画布上裁过（crop 0.95），导出的是裁剪那块——源像素网格不变、
   // 不重采样，四边吸附到源像素。原样照抄磁盘 PNG 只在画布上没有呈现时成立（`copiesSourceVerbatim`）
   const panel = data.objects[0]
+  const crop = panel.crop!
   const span = (start: number, len: number, n: number) => {
     const a = Math.min(n - 1, Math.max(0, Math.round(start * n)))
     return Math.max(a + 1, Math.min(n, Math.round((start + len) * n))) - a
@@ -546,8 +550,8 @@ test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and origin
   const out = readFileSync(path.join(job.export_dir, pngOutputs[0].name))
   expect(out.subarray(1, 4).toString('latin1')).toBe('PNG')
   expect([out.readUInt32BE(16), out.readUInt32BE(20)]).toEqual([
-    span(panel.crop.x, panel.crop.w, panel.pxW),
-    span(panel.crop.y, panel.crop.h, panel.pxH),
+    span(crop.x, crop.w, panel.pxW),
+    span(crop.y, crop.h, panel.pxH),
   ])
   source.expectUnchanged()
 })
