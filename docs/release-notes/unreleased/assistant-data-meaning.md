@@ -1,3 +1,0 @@
-## The assistant knows what the data behind each curve is
-
-When you ask the assistant to change a figure, it now also receives a short description of the data behind each curve, worked out on your computer while the script runs: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values compared with the file. This helps it notice a y axis that does not match what the data is. The data values themselves are never sent, and reviewers' comments and agents connected through the plugin do not get this description. Setting `TAVOTTO_NO_FIGURE_RELATIONS=1` turns it off together with the other figure-relation checks.

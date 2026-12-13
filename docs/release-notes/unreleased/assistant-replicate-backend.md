@@ -1,3 +1,0 @@
-## The built-in assistant can redraw a picture you attach
-
-The editing assistant can now take a picture you give it, such as a diagram from a paper or a sketch, and redraw it on your canvas as editable shapes, text and arrows rather than tracing it. It first writes down what it sees in the picture, then draws, then looks at its own result next to your picture and corrects it once. When it finishes, it tells you honestly which parts it could not reproduce. The picture is used only for that one request and is kept in memory, so Tavotto does not save it to disk. If your connected AI cannot read images, or the picture cannot be opened, the assistant still works from your written instruction and says that it did not use the picture.

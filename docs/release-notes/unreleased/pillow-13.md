@@ -1,3 +1,0 @@
-## Security: Pillow updated to 13
-
-The image library bundled with Tavotto (Pillow) is updated from 12.3 to 13.0. It fixes a batch of security issues in how TIFF, JPEG and EXIF data are read and written, including buffer overflows and memory exhaustion triggered by a malformed image file. Tavotto reads images you place on the canvas through this library, so a crafted image could previously crash the render process or use up memory. Nothing changes in how your figures look. Python 3.10 installs from PyPI keep Pillow 12.3 because Pillow 13 no longer supports Python 3.10; the desktop app is not affected.

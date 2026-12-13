@@ -1,3 +1,0 @@
-## Colour scales, twin axes, units and panel labels
-
-The Issues list now flags two more mismatches as suggestions: a colour scale that cuts off part of the data without extension arrows on the colorbar, and a twin-axis label or tick labels coloured like the data on the other axis. The edit assistant also knows which series belongs to which axis in a twin-axis plot, notices colorbars with the same label but different ranges, axis labels that may be missing a unit, and panel labels that skip or repeat a letter, run out of reading order, or use mixed styles. For these last cases the assistant asks before changing anything, because they are read from text and position rather than confirmed by Matplotlib. As before, only the rendered figure is read and nothing new is sent.

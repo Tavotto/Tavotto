@@ -1,3 +1,0 @@
-## Every program file in the Windows version now carries a digital signature
-
-On Windows 11 with Smart App Control turned on, Tavotto could fail to render because Windows blocked an unsigned module of the built-in rendering runtime (for example a pandas or pikepdf component) with a message that an Application Control policy has blocked the file. Every executable file and native module that the Windows installer puts on disk is now digitally signed, either by its original publisher (Python, Microsoft) or by Tavotto, which makes such blocks less likely. Windows can still block a newly signed file in some cases, for example while the signature has little reputation yet.

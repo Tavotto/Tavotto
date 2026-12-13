@@ -1,3 +1,0 @@
-## Failures now read as one formal sentence, with the technical text kept out of the way
-
-When the update check cannot reach the update service, Settings now says "Unable to check for updates right now. Please try again later." instead of showing the raw network error; the original message is kept under a collapsed "Details" line. Export and file-read failures no longer paste operating-system error text into the message, and a few layout-saving errors that used to appear in Chinese in the English interface now have proper wording in both languages. Any backend error that has no wording yet falls back to a single neutral sentence instead of exposing the backend's own text.
