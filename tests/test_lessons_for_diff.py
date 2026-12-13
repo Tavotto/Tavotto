@@ -143,7 +143,9 @@ def test_changed_paths_uses_name_only_without_renames(tmp_path):
 
 
 def test_runs_under_isolated_interpreter_against_the_real_book(tmp_path):
-    """`python3 -I`：无 PYTHONPATH、无脚本目录入 sys.path，仍能读真错题本并按路径命中。"""
+    """`python3 -I`：无 PYTHONPATH、无脚本目录入 sys.path，仍能读真错题本（导入写错会在这里才红）。
+
+    2026-12-13 起层文件只留已升级指针，按路径命中的条目为空；输出须与解析结果一致。"""
     pf = tmp_path / "p.txt"
     pf.write_text("README.md\n", encoding="utf-8")
     r = subprocess.run(
@@ -157,17 +159,6 @@ def test_runs_under_isolated_interpreter_against_the_real_book(tmp_path):
     real = D.L.load()
     universal = [x.id for x in real if x.universal]
     assert [ln.split("\t")[0] for ln in r.stdout.splitlines()] == sorted(universal)
-    # 真路径真命中：L-101 的触发就是它守的那个文件
-    pf.write_text("tests/test_tracked_paths_are_windows_safe.py\n", encoding="utf-8")
-    r = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "--paths-file", str(pf)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        cwd=tmp_path,
-    )
-    assert r.returncode == 0, r.stderr
-    assert "L-101\tdocs/rules/repo/lessons/ci.md\t" in r.stdout
 
 
 # ---- --hook：编码 agent 改完文件后注入命中的条目 ----
@@ -201,6 +192,28 @@ def test_hook_injects_hits_once_per_session(repo, books):
     assert "L-001" in _hook(repo, books, "scripts/ci/gate.py", session="s2")["additionalContext"]
 
 
+PATTERNS = """# 普适模式
+
+### M-01 说修好前在真产品里走一遍
+- 自查: 走过吗？
+- 为什么: 单测绿不代表好了。
+- 例子: 情形一 L-001；情形二
+- 看护: 只靠人记
+- 起始: 2026-12-13
+- 再犯: 无
+"""
+
+
+def test_hook_injects_patterns_on_first_repo_edit_only(repo, books):
+    """普适模式不按路径命中：会话第一次改仓库文件就整份注入（连同自查），之后不再重复。"""
+    (books / "patterns.md").write_text(PATTERNS, encoding="utf-8")
+    ctx = _hook(repo, books, "README.md")["additionalContext"]
+    assert "普适模式" in ctx and "- M-01 说修好前在真产品里走一遍——自查：走过吗？" in ctx
+    ctx = _hook(repo, books, "scripts/ci/gate.py")["additionalContext"]
+    assert "L-001" in ctx and "M-01" not in ctx
+    assert "M-01" in _hook(repo, books, "README.md", session="s3")["additionalContext"]
+
+
 def test_hook_ignores_files_outside_the_repo_and_bad_payloads(repo, books, tmp_path_factory):
     outside = tmp_path_factory.mktemp("elsewhere") / "scripts" / "ci" / "gate.py"
     assert (
@@ -229,23 +242,31 @@ def test_hook_cli_never_fails(tmp_path):
 
 
 def test_hook_against_the_real_book(tmp_path):
-    """真错题本、真起 `python3 -I`：改 L-101 守的那个文件，提示里点名 L-101。"""
-    payload = {
-        "session_id": f"real-{tmp_path.name}",
-        "tool_input": {"file_path": str(ROOT / "tests" / "test_tracked_paths_are_windows_safe.py")},
+    """真错题本、真起 `python3 -I`：会话第一次改仓库文件时整份注入普适模式，第二次不再注入。"""
+    env = {
+        **__import__("os").environ,
+        "TMPDIR": str(tmp_path),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
     }
-    r = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "--hook"],
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env={
-            **__import__("os").environ,
-            "TMPDIR": str(tmp_path),
-            "TEMP": str(tmp_path),
-            "TMP": str(tmp_path),
-        },
-    )
+
+    def run(path):
+        payload = {"session_id": f"real-{tmp_path.name}", "tool_input": {"file_path": str(path)}}
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--hook"],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+
+    r = run(ROOT / "tests" / "test_tracked_paths_are_windows_safe.py")
     assert r.returncode == 0, r.stderr
-    assert "L-101" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+    ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+    pats = D.L.load_patterns()
+    assert pats, "普适模式为空：注入检查在空集上恒真"
+    for p in pats:
+        assert f"- {p.id} {p.rule}——自查：{p.check}" in ctx
+    r = run(ROOT / "README.md")
+    assert r.returncode == 0 and r.stdout == "", r

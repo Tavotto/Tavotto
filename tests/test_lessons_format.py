@@ -71,16 +71,19 @@ def test_the_real_book_passes():
     assert L.check_all() == []
 
 
-def test_the_real_book_triggers_are_backed_by_git_ls_files():
-    """真文件：每条未升级条目都有触发，每个路径条目匹配至少一个已跟踪文件（空条目 = 空转）。"""
-    tracked = L.tracked_files(ROOT)
-    active = [x for x in L.load() if x.status == "active"]
-    assert active, "错题本里一条未升级的都没有：这条检查在空集上恒真"
-    for x in active:
-        assert x.triggers, x.id
-        for t in x.triggers:
-            if t != L.UNIVERSAL:
-                assert any(L.trigger_matches(t, p) for p in tracked), (x.id, t)
+def test_the_real_book_keeps_only_promoted_pointers_in_layers():
+    """2026-12-13 起层文件只留已升级指针：单个功能的经验换个地方就用不上，普适的写进 patterns.md。"""
+    lessons = L.load()
+    assert lessons, "层文件一条都没有：这条检查在空集上恒真"
+    assert [x.id for x in lessons if x.status == "active"] == []
+
+
+def test_the_real_patterns_are_universal_and_injectable():
+    """真普适模式：条数在上限内、每条有自查与至少两个不同功能的例子。"""
+    pats = L.load_patterns()
+    assert 0 < len(pats) <= L.MAX_PATTERNS
+    for p in pats:
+        assert p.check and len(p.examples) >= L.MIN_EXAMPLES, p.id
 
 
 def test_universal_triggers_stay_rare():
@@ -252,19 +255,131 @@ def test_size_cap_is_per_layer_and_goes_red(root):
     assert any("体积" in e for e in _problems(big, root))
 
 
-def _write_books(directory, ci):
+def _write_books(directory, ci, patterns=None):
     directory.mkdir(exist_ok=True)
     for x in L.LAYERS:
         (directory / f"{x}.md").write_text("# 空\n", encoding="utf-8")
     (directory / "ci.md").write_text(ci, encoding="utf-8")
+    (directory / "patterns.md").write_text(
+        PATTERNS if patterns is None else patterns, encoding="utf-8"
+    )
+
+
+POINTER = "# 错题本 · ci\n\n### L-002 只在 Windows 生效的改动入队前整文件跑 Lab → docs/rules/ci/windows-lab.md\n"
 
 
 def test_numbers_are_unique_across_files(root, tmp_path):
     books = tmp_path / "lessons"
-    _write_books(books, GOOD)
+    _write_books(books, POINTER)
     assert L.check_all(books, root=root, today=TODAY, tracked=TRACKED) == []
-    (books / "repo.md").write_text(GOOD.split("### L-002")[0], encoding="utf-8")
+    (books / "repo.md").write_text(POINTER, encoding="utf-8")
     assert any("编号重复" in e for e in L.check_all(books, root=root, today=TODAY, tracked=TRACKED))
+
+
+def test_layer_files_reject_new_active_entries(root, tmp_path):
+    """层文件里新写一条未升级条目（单个功能的经验）：--check 红，指路 patterns.md。"""
+    books = tmp_path / "lessons"
+    _write_books(books, GOOD)
+    errs = L.check_all(books, root=root, today=TODAY, tracked=TRACKED)
+    assert any("L-001" in e and "patterns.md" in e for e in errs), errs
+
+
+def test_missing_patterns_file_goes_red(root, tmp_path):
+    books = tmp_path / "lessons"
+    _write_books(books, POINTER)
+    (books / "patterns.md").unlink()
+    assert any(
+        "patterns.md" in e for e in L.check_all(books, root=root, today=TODAY, tracked=TRACKED)
+    )
+
+
+# ---- 普适模式 patterns.md ----
+
+PATTERNS = """# 错题本 · 普适模式
+
+> 引用行不算条目。
+
+### M-01 说修好前在真产品里按用户步骤走一遍
+- 自查: 我在真产品里照原步骤复现过吗？
+- 为什么: 单测和假数据绿，
+  真产品里同一现象还在。
+- 例子: 卡片仍闪现 L-073；入口没出来；已连接仍提示未连接
+- 看护: `tests/test_a.py`（一半）
+- 起始: 2026-10-30
+- 再犯: 2026-10-31, 2026-11-02
+
+### M-02 结论取自退出码
+- 自查: 依据是退出码吗？
+- 为什么: 汇总行会骗人。
+- 例子: 提交前 L-002；看 CI L-093
+- 看护: 只靠人记
+- 起始: 2026-10-30
+- 再犯: 无
+"""
+
+
+def _pp(text):
+    return L.pattern_problems(text, today=TODAY, tracked=TRACKED)
+
+
+def test_good_patterns_parse():
+    pats = L.parse_patterns(PATTERNS)
+    assert [p.id for p in pats] == ["M-01", "M-02"]
+    assert pats[0].why.endswith("真产品里同一现象还在。")
+    assert len(pats[0].examples) == 3
+    assert pats[0].recurrences == ("2026-10-31", "2026-11-02") and pats[1].recurrences == ()
+    assert L.pattern_guards(pats[0], TRACKED) == ("tests/test_a.py",)
+    assert _pp(PATTERNS) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "needle"),
+    [
+        ("- 自查: 依据是退出码吗？\n", "", "缺字段"),
+        ("- 看护: 只靠人记", "- 看护:", "不能空"),
+        ("提交前 L-002；看 CI L-093", "提交前 L-002 L-093", "例子只有 1 个"),
+        ("结论取自退出码", "结论" * 21, "超过 40 字"),
+        ("- 看护: 只靠人记", "- 看护: 大概有", "看护没点名"),
+        ("`tests/test_a.py`", "`tests/test_gone.py`", "看护没点名"),
+        ("2026-10-31, 2026-11-02", "2026-11-02, 2026-10-31", "升序"),
+        ("2026-10-31, 2026-11-02", "2026-10-29", "晚于起始"),
+        ("2026-10-31, 2026-11-02", "10-31", "YYYY-MM-DD"),
+        ("- 起始: 2026-10-30\n- 再犯: 无", "- 起始: 2026-11-09\n- 再犯: 无", "未来"),
+        ("### M-02", "### M-01", "编号"),
+        ("### M-02", "### X-02", "标题须是"),
+        ("- 再犯: 无\n", "- 再犯: 无\n- 证据: #1\n", "认不出的行"),
+    ],
+)
+def test_each_pattern_rule_goes_red(old, new, needle):
+    bad = PATTERNS.replace(old, new, 1)
+    assert bad != PATTERNS, old
+    errs = _pp(bad)
+    assert any(needle in e for e in errs), errs
+
+
+def test_pattern_count_and_size_caps():
+    block = PATTERNS.split("### M-02")[1]
+    many = PATTERNS + "".join(f"\n### M-{n:02d}" + block for n in range(3, L.MAX_PATTERNS + 2))
+    assert any("超过上限" in e for e in _pp(many))
+    big = PATTERNS.replace("> 引用行不算条目。", "填充一行。\n" * (L.CAP_BYTES // 10), 1)
+    assert any("体积" in e for e in _pp(big))
+    leak = PATTERNS.replace("汇总行会骗人。", "汇总行会骗人。TVD-AB12", 1)
+    assert any("私有信息" in e for e in _pp(leak))
+
+
+def test_patterns_cli_reports_recurrence_and_todo(tmp_path, capsys):
+    d = tmp_path / "docs" / "rules" / "repo" / "lessons"
+    d.parent.mkdir(parents=True)
+    _write_books(d, "# 空\n", PATTERNS.replace("`tests/test_a.py`（一半）", "只靠人记"))
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    assert L.main(["--patterns", "--dir", str(d)]) == 0
+    out = capsys.readouterr().out
+    assert "M-01\t再犯 2（2026-10-31、2026-11-02）" in out
+    assert "2 条普适模式，起始后再犯 2 次、涉及 1 条；再犯过仍只靠人记 1 条（M-01）" in out
+    assert L.main(["--patterns", "--dir", str(d), "--since", "2026-11-01"]) == 0
+    assert "2026-11-01 起再犯 1 次" in capsys.readouterr().out
+    assert L.main(["--patterns", "--dir", str(d), "--since", "11-01"]) == 2
 
 
 def test_stray_or_missing_book_goes_red(root, tmp_path):
