@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyRestoredPresentation } from '@/lib/chartPresentation'
+import { applyRestoredPresentation, restoreFramePad } from '@/lib/chartPresentation'
 import { originalExportBox, type PanelObject } from '@/types/document'
 
 // 导出的文件：100 × 100 mm 的计算图，裁掉左 10% 与右 30%（框 60 × 100）、转 90°（框 100 × 60），四边留白 2 mm → 文件 104 × 64 mm
@@ -36,5 +36,22 @@ describe('applyRestoredPresentation（ADR 0240）', () => {
     applyRestoredPresentation(p, { frame_mm: [100, 60], pad_mm: [2, 2, 2, 2] }, null)
     expect([p.x, p.y, p.w, p.h]).toEqual([11, 21, 50, 30])
     expect([p.crop, p.rotation, p.flipH, p.opacity, p.chartFrame]).toEqual([undefined, undefined, undefined, undefined, undefined])
+  })
+})
+
+describe('restoreFramePad（Codex #2851 P1）', () => {
+  it('单图画布：导出时的留白写回 framePad（含负值），紧凑记号清掉', () => {
+    const doc = { objects: [opened()], framePad: undefined, framePadTight: ['l' as const] }
+    restoreFramePad(doc, { frame_mm: [10, 10], pad_mm: [3, -1, 2, 0] })
+    expect(doc.framePad).toEqual({ l: 3, t: -1, r: 2, b: 0 })
+    expect(doc.framePadTight).toBeUndefined()
+  })
+  it('多图排版不用单图留白：不写；没有留白也不写', () => {
+    const two = { objects: [opened(), { ...opened(), id: 'p2' }], framePad: undefined as never }
+    restoreFramePad(two, { frame_mm: [10, 10], pad_mm: [3, 3, 3, 3] })
+    expect(two.framePad).toBeUndefined()
+    const one = { objects: [opened()], framePad: undefined as never }
+    restoreFramePad(one, { frame_mm: [10, 10] })
+    expect(one.framePad).toBeUndefined()
   })
 })

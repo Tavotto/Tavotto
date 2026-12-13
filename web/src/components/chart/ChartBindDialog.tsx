@@ -12,7 +12,7 @@ import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { formatTime } from '@/i18n/format'
-import { applyRestoredPresentation } from '@/lib/chartPresentation'
+import { applyRestoredPresentation, restoreFramePad } from '@/lib/chartPresentation'
 import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
@@ -74,7 +74,10 @@ export function ChartBindDialog() {
         if (target?.type === 'panel' && target.fileId === current.file) {
           target.chart = chart
           if (overrides) target.overrides = overrides
-          if (presentation) applyRestoredPresentation(target, presentation, frame?.frame ?? null)
+          if (presentation) {
+            applyRestoredPresentation(target, presentation, frame?.frame ?? null)
+            restoreFramePad(d, presentation)
+          }
         }
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })

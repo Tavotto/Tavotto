@@ -1,4 +1,4 @@
-import type { PanelObject, PanelRotation } from '@/types/document'
+import type { FigureDocument, PanelObject, PanelRotation } from '@/types/document'
 import { originalExportBox } from '@/types/document'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
 
@@ -49,4 +49,17 @@ export function applyRestoredPresentation(panel: PanelObject, p: ChartPresentati
   if (p.opacity != null && p.opacity < 1) panel.opacity = p.opacity
   else delete panel.opacity
   if (frame) panel.chartFrame = { version: 1, renderProfile: 'native-manifest/2', originPt: [frame.rect_pt[0], frame.rect_pt[1]] }
+}
+
+/**
+ * 留白还给单图画布（ADR 0161 / 0240）：画布与导出都只从 `doc.framePad` 取留白，面板收回到图的框之后不写回
+ * 就会在下次导出时丢掉正留白、露出负留白原本裁掉的部分。只在这张图是画布上唯一的图时写——多图排版不用单图留白。
+ * 写的是导出时的生效值，所以「紧凑」停靠记号一并清掉（不再按内容边缘重算）。
+ */
+export function restoreFramePad(doc: Pick<FigureDocument, 'objects' | 'framePad' | 'framePadTight'>, p: ChartPresentation): void {
+  if (!p.pad_mm) return
+  if (doc.objects.filter((o) => o.type === 'panel').length !== 1) return
+  const [l, t, r, b] = p.pad_mm
+  doc.framePad = { l, t, r, b }
+  delete doc.framePadTight
 }
