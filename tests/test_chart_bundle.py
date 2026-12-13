@@ -154,7 +154,7 @@ def test_digest_is_consistency_only_and_does_not_claim_replayed_appearance():
 @pytest.mark.parametrize(
     ("mutation", "code"),
     [
-        (lambda p: p.update(schema="tavotto.chart-bundle/3"), "chart_model_unsupported"),
+        (lambda p: p.update(schema="tavotto.chart-bundle/4"), "chart_model_unsupported"),
         (lambda p: p.update(schema="other/1"), "chart_model_invalid"),
         (lambda p: p.update(script="run.py"), "chart_model_invalid"),
         (lambda p: p["source"].update(path="C:/private/figure.svg"), "chart_model_invalid"),
@@ -622,3 +622,87 @@ print(json.dumps({{'svg':base64.b64encode(visible).decode('ascii')}}))
         )
         with pytest.raises(ChartBundleError, match="chart_source_mismatch"):
             verify_replay(modified, base64.b64decode(replay["svg"]))
+
+
+# ADR 0240：可见图是套用了画布呈现的合成图（v3）
+COMPOSED = (
+    RENDERED.replace(b'viewBox="0 0 100 100"', b'viewBox="0 0 100 100" data-composed="1"')
+    .replace(b"<path", b'<g transform="rotate(90 50 50)"><path')
+    .replace(b'stroke="blue"/>', b'stroke="blue"/></g>')
+)
+LOOK = {
+    "frame_mm": [35.28, 35.28],
+    "rotation": 90,
+    "crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0},
+}
+
+
+def test_v3_replays_against_the_uncomposed_artwork_and_returns_the_presentation():
+    exported = embed_chart(COMPOSED, SOURCE, chart(), artwork_svg=RENDERED, presentation=LOOK)
+    payload = _payload(exported)
+    assert payload["schema"] == chartbundle.BUNDLE_SCHEMA_V3
+    restored = extract_chart(exported)
+    assert restored.presentation == LOOK
+    assert restored.chart == chart() and restored.source_svg == SOURCE
+    # 冷重放核未合成图；拿合成图本身去核反而不对
+    verify_replay(restored, RENDERED)
+    with pytest.raises(ChartBundleError, match="chart_source_mismatch"):
+        verify_replay(restored, COMPOSED)
+    # 可见图被外部改过（保留了元数据）照旧拒绝
+    tampered = exported.replace(b'stroke="blue"', b'stroke="red"')
+    with pytest.raises(ChartBundleError, match="chart_source_mismatch"):
+        extract_chart(tampered)
+
+
+def test_without_presentation_bytes_stay_v1_v2():
+    assert embed_chart(RENDERED, SOURCE, chart()) == embed_chart(RENDERED, SOURCE, chart())
+    assert _payload(embed_chart(RENDERED, SOURCE, chart()))["schema"] == chartbundle.BUNDLE_SCHEMA
+    assert extract_chart(embed_chart(RENDERED, SOURCE, chart())).presentation is None
+
+
+def test_neutral_presentation_values_are_dropped():
+    exported = embed_chart(
+        COMPOSED,
+        SOURCE,
+        chart(),
+        artwork_svg=RENDERED,
+        presentation={
+            "frame_mm": [10, 20],
+            "rotation": 0,
+            "flip_h": False,
+            "opacity": 1.0,
+            "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+        },
+    )
+    assert extract_chart(exported).presentation == {"frame_mm": [10.0, 20.0]}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"rotation": 90},  # 缺 frame_mm
+        {"frame_mm": [0, 10]},
+        {"frame_mm": [10, 10], "rotation": 45},
+        {"frame_mm": [10, 10], "rotation": True},
+        {"frame_mm": [10, 10], "flip_h": 1},
+        {"frame_mm": [10, 10], "opacity": 1.5},
+        {"frame_mm": [10, 10], "crop": {"x": 0.5, "y": 0, "w": 0.6, "h": 1}},
+        {"frame_mm": [10, 10], "scale": 2},
+    ],
+)
+def test_presentation_is_closed_and_validated(bad):
+    with pytest.raises(ChartBundleError, match="chart_model_invalid"):
+        embed_chart(COMPOSED, SOURCE, chart(), artwork_svg=RENDERED, presentation=bad)
+    # 读侧同一判据：手改包里的呈现也拒绝
+    good = embed_chart(COMPOSED, SOURCE, chart(), artwork_svg=RENDERED, presentation=LOOK)
+    payload = _payload(good)
+    payload["presentation"] = bad
+    with pytest.raises(ChartBundleError, match="chart_model_invalid"):
+        extract_chart(_replace_payload(good, payload))
+
+
+def test_artwork_and_presentation_come_together():
+    with pytest.raises(ChartBundleError, match="chart_model_invalid"):
+        embed_chart(COMPOSED, SOURCE, chart(), artwork_svg=RENDERED)
+    with pytest.raises(ChartBundleError, match="chart_model_invalid"):
+        embed_chart(COMPOSED, SOURCE, chart(), presentation=LOOK)

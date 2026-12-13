@@ -1,3 +1,4 @@
+import type { ChartPresentation } from '@/lib/chartPresentation'
 // SVG 计算图表的服务调用（ADR-XXXX，SG10）。判据在后端（chartmodel/chartbind/
 // svgcompose）；这里只做形状化的请求/响应与稳定错误码透传，不做第二份判定。
 import type { ApiError, Manifest } from './api'
@@ -24,6 +25,8 @@ export interface SceneInventory {
   restored_chart?: PanelChartState
   /** 仅 v2 完整编辑包提供，模型仍与渲染编辑状态分开。 */
   restored_render?: Pick<ChartComputeOptions, 'render_profile' | 'overrides'>
+  /** v3 包（ADR 0240）：导出时画布上的呈现；确认绑定时还给面板。 */
+  restored_presentation?: ChartPresentation
   /** 新图才有：后端从 matplotlib 结构里读出的绘图区（SVG 用户单位）与两轴刻度；读不出的轴缺席。 */
   axes_guess?: { rect: [number, number, number, number], x?: ChartAxisEvidence, y?: ChartAxisEvidence }
 }

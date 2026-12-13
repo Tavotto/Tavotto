@@ -12,6 +12,7 @@ import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { formatTime } from '@/i18n/format'
+import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
@@ -63,6 +64,8 @@ export function ChartBindDialog() {
       const chart = { model: current.result.model, binding: current.result.binding }
       const overrides = current.resultRender ? structuredClone(current.resultRender.overrides) : null
       const frame = current.resultFrame
+      // 由 v3 包恢复（ADR 0240）且是首次绑定：导出时画布上的呈现还给面板，与导出时看起来一样
+      const presentation = !panel.chart ? current.draftPresentation : null
       // 一次 commit = 一条历史：model/binding/overrides 与 /2 的显示框原点、原生尺寸、
       // 面板几何在同一事务采纳（ADR 0182 §2）；采纳原语失败时整个 produce 回滚，零写入
       useDocumentStore.getState().commit(msg('chartBind.apply', undefined, 'workspace'), d => {
@@ -71,6 +74,7 @@ export function ChartBindDialog() {
         if (target?.type === 'panel' && target.fileId === current.file) {
           target.chart = chart
           if (overrides) target.overrides = overrides
+          if (presentation) applyRestoredPresentation(target, presentation, frame?.frame ?? null)
         }
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })
