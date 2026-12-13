@@ -155,6 +155,24 @@ describe('setConfirm：只由用户点击写 error / design', () => {
     expect(st().designAsked).toBe('paired')
   })
 
+  it('用户在输入框打的那句话作 user_text 带上；后端按它认了配对（defaults 里 pick_pairing = paired）→ answers.design = paired，之后可改回', async () => {
+    propose.mockResolvedValueOnce(cands('S1')).mockResolvedValue(cands('S2', undefined, { defaults: [{ question_code: 'pick_pairing', answer: { design: 'paired' } }] }))
+    await run()
+    expect(bodyOf(0).user_text).toBeUndefined()
+    st().noteUserText(st().selected!.path, '  同一批小鼠给药前后各称一次  ')
+    expect(st().userText).toBe('同一批小鼠给药前后各称一次')
+    st().noteUserText('别的文件.csv', '不是这份') // 不是当前这份文件：不记
+    expect(st().userText).toBe('同一批小鼠给药前后各称一次')
+    st().setConfirm('error', 'sd') // 任意一次重出候选
+    await flush()
+    expect(bodyOf(1).user_text).toBe('同一批小鼠给药前后各称一次')
+    expect(st().answers.design).toBe('paired')
+    expect(st().designAsked).toBe('paired')
+    st().setConfirm('design', 'independent')
+    await flush()
+    expect(bodyOf(2).answers).toMatchObject({ design: 'independent' })
+  })
+
   it('不算动了列角色下拉：autoPicks / 建议判据不受影响；和已有的列角色答案并存；出图中不接受', async () => {
     propose.mockResolvedValue(cands('S1'))
     await run()
