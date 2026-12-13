@@ -9,6 +9,8 @@
 能力全由父进程经 `RunEnvelope.hooks`（:class:`DataFigureHooks`）注入，没有 hooks = 启动即 `no_hooks`（零次模型请求）。
 
 结构性保证（ADR 0236 §四、ADR 0178）：`propose_figures` 没有 `answers` 参数，模型给不出确认题（数据设计 / 样本编号 / 误差类型 / 看图目的）的答案；
+它只多了三个**列角色**参数 `x` / `y` / `group`（逐字列名，外部评审 2026-12-11 P1 改法 6，ADR 0236 修订 2026-12-13）：与用户在右栏下拉里选列同一条路，
+父进程照列角色规则核，不合格的当没给——它们不是确认题，给不出配对 / 样本编号 / 误差类型；
 父进程用懒模式出画法（每个问题先用默认、不渲染缩略图），所以这里也不会有要用户回答的确认题——那些出在对话里的备选卡片 / 数据页右栏上，只有用户点了才算（模型拿不到、也答不了）。
 模型看到的只有表名、列名、列类型、行数和画法的名字；**没有单元格的值，也没有缩略图**。
 """
@@ -26,6 +28,11 @@ TASK_TYPE = "data_figure_chat"
 
 #: 一轮的默认预算。内置 AI 走网关的 `data_roles` 档（2 轮 / 4 万 token），所以父进程把数据清单直接放进第一条消息：第 1 轮就能出画法
 DATA_FIGURE_LIMITS = Limits(max_turns=6, max_total_tokens=120_000, max_seconds=180.0)
+
+#: `propose_figures` 的纵轴最多几列（与引擎 `ai_data_recipe.MAX_GROUP_LEVELS` 同一个数；这里纯标准库、不 import 引擎）
+PROPOSE_Y_MAX = 8
+#: 列名的长度上限（不可信输入：超长当参数错）
+COLUMN_NAME_MAX = 200
 
 #: `ask_user` 的问题与选项上限（与整理任务同一套口径）
 ASK_MAX_CHARS = 300
@@ -56,7 +63,8 @@ class DataFigureHooks:
     """`RunEnvelope.hooks` 的形状。回调都不抛（失败用 `ok=False` + 稳定短码）。
 
     * ``inspect(folder)``：数据文件与列摘要（`ai_data_service.inspect`，只有列名 / 类型 / 行数）；
-    * ``propose(args)``：`{folder?, table?, sheet?, hint?}` → 出画法；有画法时父进程记下交接（表 + 列），这一轮结束。
+    * ``propose(args)``：`{folder?, table?, sheet?, hint?, x?, y?, group?}` → 出画法；有画法时父进程记下交接（表 + 列），这一轮结束。
+      `x` / `group` 是列名字符串（`x` 可为 `none` = 不要横轴），`y` 是 1–`PROPOSE_Y_MAX` 个列名的列表。
     """
 
     inspect: Callable[[str | None], HookReply]
@@ -70,8 +78,11 @@ You are the data-to-figure assistant built into Tavotto, a desktop editor for sc
 The user has data files (CSV, TSV, XLSX ...) and wants a figure. You never write plotting code and never pick numbers:
 Tavotto draws every figure from its own templates. Your job is to turn the user's words into one call:
 
-propose_figures(table, hint): `table` is the file (as listed), `hint` is ONE short sentence that names the columns
-the user means, using the exact column names from the list (for example "compare value_mV across group").
+propose_figures(table, hint, x, y, group): `table` is the file (as listed), `hint` is ONE short sentence that names the
+columns the user means, using the exact column names from the list (for example "compare value_mV across group").
+When the user's words make the roles clear, also pass them: `x` (the X axis column, or "none"), `y` (a list of the
+columns to plot) and `group` (the grouping column), each with exact column names. Tavotto checks them with its own rules
+and ignores any it cannot use. Leave them out when unsure: Tavotto then picks from the hint.
 If Tavotto finds ways to draw it, the round ends and the app opens the figure options for the user to pick from.
 
 Rules:
@@ -113,6 +124,35 @@ class DataFigureSession:
 
     def propose_figures(self, args: dict, call_id: str = "") -> ToolResult:
         clean: dict = {}
+        # 列角色（逐字列名）：形状不对 = 参数错，让模型改；取值合不合格由父进程按列角色规则判（不合格当没给）
+        for key in ("x", "group"):
+            value = args.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str) or not value.strip() or len(value) > COLUMN_NAME_MAX:
+                return _err(
+                    "propose_figures", call_id, "bad_arguments", f"`{key}` must be one column name."
+                )
+            clean[key] = value
+        y = args.get("y")
+        if isinstance(y, str):
+            y = [y]
+        if y is not None:
+            if (
+                not isinstance(y, list)
+                or not 1 <= len(y) <= PROPOSE_Y_MAX
+                or not all(
+                    isinstance(c, str) and c.strip() and len(c) <= COLUMN_NAME_MAX for c in y
+                )
+                or len(set(y)) != len(y)
+            ):
+                return _err(
+                    "propose_figures",
+                    call_id,
+                    "bad_arguments",
+                    f"`y` must be a list of 1-{PROPOSE_Y_MAX} different column names.",
+                )
+            clean["y"] = list(y)
         for key in ("folder", "table", "sheet", "hint"):
             value = args.get(key)
             if value is None:
@@ -208,6 +248,19 @@ class DataFigureToolset:
                         "hint": {
                             "type": "string",
                             "description": "One sentence naming the columns to compare, with their exact names.",
+                        },
+                        "x": {
+                            "type": "string",
+                            "description": 'Optional. X axis column, exact name, or "none" for no X axis.',
+                        },
+                        "y": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": f"Optional. Columns to plot (1-{PROPOSE_Y_MAX}), exact names.",
+                        },
+                        "group": {
+                            "type": "string",
+                            "description": "Optional. Grouping column, exact name.",
                         },
                     },
                     ["table"],
