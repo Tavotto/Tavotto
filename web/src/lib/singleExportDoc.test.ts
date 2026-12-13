@@ -73,11 +73,22 @@ describe('singleAnnotatedDocument（QA-WIN-20）', () => {
     expect('borderPt' in t).toBe(false)
   })
 
-  it('画布上的裁剪 / 旋转 / 翻转 / 透明度不套用（与不带标注的原图导出同一张图）', () => {
-    const odd = { ...panel, crop: { x: 0, y: 0, w: 1, h: 1 }, rotation: 0, opacity: 0.5, flipH: true } as PanelObject
-    const out = singleAnnotatedDocument(docOf([odd, text()]), odd, spec())!
+  it('画布上的裁剪 / 旋转 / 翻转 / 透明度套用（所见即所得，ADR 0028 §6）：页面 = 图幅 × 裁剪、转 90° 对调；标注按面板框映射', () => {
+    // 图幅 80 × 60，裁掉左半、转 90°：画布上面板框 30 × 40（= 60 × 0.5 转过来）摆在 (30, 20)
+    const odd = { ...panel, crop: { x: 0.5, y: 0, w: 0.5, h: 1 }, rotation: 90, opacity: 0.5, flipH: true, w: 60, h: 40 } as PanelObject
+    const out = singleAnnotatedDocument(docOf([odd, text({ x: 45, y: 30 })]), odd, spec())!
+    expect([out.page.w, out.page.h]).toEqual([60, 40])
     const p = out.objects[0] as PanelObject
-    expect([p.crop, p.rotation, p.opacity, p.flipH, p.flipV]).toEqual([undefined, undefined, undefined, undefined, undefined])
+    expect([p.x, p.y, p.w, p.h]).toEqual([0, 0, 60, 40])
+    expect([p.crop, p.rotation, p.opacity, p.flipH]).toEqual([odd.crop, 90, 0.5, true])
+    // 标注相对面板框的位置不变（比例 1）
+    expect([out.objects[1].x, out.objects[1].y]).toEqual([15, 10])
+  })
+
+  it('只有裁剪 / 旋转、没有标注与留白也合成（预览画这份）', () => {
+    const cropped = { ...panel, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, w: 40, h: 60 } as PanelObject
+    const out = singleAnnotatedDocument(docOf([cropped]), cropped, spec())!
+    expect([out.page.w, out.page.h]).toEqual([40, 60])
   })
 
   it('图幅外的标注保留坐标（页面就是图幅，由合成裁掉），不扩大页面', () => {

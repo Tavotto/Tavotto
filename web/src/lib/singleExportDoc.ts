@@ -1,5 +1,5 @@
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
-import { panelFullSize, panelRotation } from '@/types/document'
+import { originalExportBox, panelRotation } from '@/types/document'
 import type { OriginalOutputSpec } from './originalSpec'
 import { isZeroPad, ZERO_PAD } from './framePad'
 import type { FramePad } from '@/types/document'
@@ -17,9 +17,9 @@ import { clipChainOf, groupMasks, isActiveMask } from './groupTree'
  * 把标注画在原图上（`app._export_produce_original_annotated`），没有第二套标注绘制。
  *
  * 合成口径（与 ADR 0028 §2.3「原图导出」一致）：
- * * 页面 = 原图图幅（`OriginalOutputSpec` 的 mm，即请求里的 `w_mm` / `h_mm`；没有规格不合成），面板落在 (0, 0)，
- *   且**不套用**画布上的缩放 / 裁剪 / 旋转 / 翻转 / 透明度——与不带标注的原图导出是同一张图；
- * * 标注位置从画布映射到原图坐标：以「图内容原点」为原点、按 图幅 / 画布上图的完整显示尺寸 的比例缩放 x / y / w / h；
+ * * 页面 = 这张图在导出页面上的框（`originalExportBox`：原图图幅 × 画布裁剪，转 90° 对调；没有规格不合成），面板落在 (0, 0)，
+ *   **套用**画布上的裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6），**不套用**缩放——与不带标注的原图导出是同一张图；
+ * * 标注位置从画布映射到导出页面：以画布上的面板框左上角为原点、按 导出框 / 画布面板框 的比例缩放 x / y / w / h；
  *   字号、线宽、内边距、圆角这些长度量**同比缩放**（两轴不等比时取均值，与 `lib/writeBackAnnotations.toFigureMm`
  *   同一口径）：标注是用户对着画布上那张图摆的，导出后它与图的相对大小必须和画布上一样。图被缩小显示时
  *   （例如 figsize=(12,8) 的大图缩进页面），对齐图内文字设的 8 pt 文字框在原图里就是 16 pt——不缩的话导出后
@@ -42,37 +42,29 @@ export function singleAnnotatedDocument(
   if (visible.filter((o) => o.type === 'panel').length !== 1) return null
   // 图被剪切蒙版裁着（ADR 0191）：蒙版本身是隐藏的，但这一张图要裁，同样走合成路径
   const clipped = clipChainOf(panel, groupMasks(doc.objects)).length > 0
-  if (!visible.some((o) => o.type !== 'panel') && isZeroPad(pad) && !clipped) return null
+  // 画布上的裁剪 / 旋转 / 翻转 / 透明度同样走合成路径（所见即所得，ADR 0028 §6）
+  const look = !!panel.crop || panelRotation(panel) !== 0 || !!panel.flipH || !!panel.flipV || (panel.opacity != null && panel.opacity < 1)
+  if (!visible.some((o) => o.type !== 'panel') && isZeroPad(pad) && !clipped && !look) return null
   if (!visible.some((o) => o.id === panel.id)) return null
 
-  const full = panelFullSize(panel)
   // 页面 = 请求里 `original.w_mm / h_mm` 的那个图幅（同一份 spec，含占位规格）：没有规格就没有图幅，不合成
   if (!spec || !(spec.widthMm > 0) || !(spec.heightMm > 0)) return null
-  const frame = { w: spec.widthMm, h: spec.heightMm }
+  // 图在导出页面上的框：图幅 × 裁剪（转 90° 对调）——与请求、后端 `box_mm` 同一个框（`originalExportBox`）
+  const box = originalExportBox(panel, spec)
 
-  // 图内容（未裁剪、未旋转）左上角在画布上的位置；旋转 / 翻转时内容原点无法由 x/y 单独还原，退回面板框左上角
-  const plain = panelRotation(panel) === 0 && !panel.flipH && !panel.flipV
-  const ox = plain ? panel.x - (panel.crop?.x ?? 0) * full.w : panel.x
-  const oy = plain ? panel.y - (panel.crop?.y ?? 0) * full.h : panel.y
-  const sx = full.w > 0 ? frame.w / full.w : 1
-  const sy = full.h > 0 ? frame.h / full.h : 1
+  // 画布上的面板框（裁后、转后的包围盒）↔ 导出页面上的框：按比例映射，标注相对这张图的位置不变
+  const sx = panel.w > 0 ? box.w / panel.w : 1
+  const sy = panel.h > 0 ? box.h / panel.h : 1
 
   const mapped: CanvasObject[] = doc.objects.map((o) => {
-    if (o.id === panel.id) {
-      const rest: PanelObject = { ...panel, x: pad.l, y: pad.t, w: frame.w, h: frame.h }
-      delete rest.crop
-      delete rest.rotation
-      delete rest.opacity
-      delete rest.flipH
-      delete rest.flipV
-      return rest
-    }
+    // 图保留它在画布上的裁剪 / 旋转 / 翻转 / 透明度，只换落位（与请求里同一组字段）
+    if (o.id === panel.id) return { ...panel, x: pad.l, y: pad.t, w: box.w, h: box.h }
     return scaleLengths(
-      { ...o, x: (o.x - ox) * sx + pad.l, y: (o.y - oy) * sy + pad.t, w: o.w * sx, h: o.h * sy },
+      { ...o, x: (o.x - panel.x) * sx + pad.l, y: (o.y - panel.y) * sy + pad.t, w: o.w * sx, h: o.h * sy },
       (sx + sy) / 2,
     )
   })
-  const page = { w: frame.w + pad.l + pad.r, h: frame.h + pad.t + pad.b }
+  const page = { w: box.w + pad.l + pad.r, h: box.h + pad.t + pad.b }
   return { ...doc, page: { ...doc.page, ...page }, objects: mapped }
 }
 

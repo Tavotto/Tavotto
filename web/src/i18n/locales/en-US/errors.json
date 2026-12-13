@@ -123,6 +123,7 @@
     "bad_overrides": "The in-figure edits were malformed. Reload the page and try again.",
     "bad_overwrite": "Unknown overwrite policy: {{value}}.",
     "bad_pad": "The padding is invalid: the page size must stay positive. Reduce the crop.",
+    "bad_look": "This figure's crop, rotation or transparency on the canvas is invalid, so it can't be exported as shown. Reset it on the canvas and try again.",
     "bad_policy": "Unknown validation policy: {{value}}.",
     "bad_ppi": "Resolution isn’t a number: {{value}}.",
     "bad_request": "The export request was malformed. Reload the page and try again.",

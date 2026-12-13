@@ -213,7 +213,7 @@ describe('原图规格忽略 layout 变换', () => {
     expect(spec.ignored).toContain('scale')
   })
 
-  it('落位、旋转、翻转、透明度都进 ignored（顺序固定）；裁剪套用、不进（所见即所得，ADR 0028 §2.3 修订）', () => {
+  it('只有缩放进 ignored；裁剪 / 旋转 / 翻转 / 透明度套用、不进（所见即所得，ADR 0028 §6）', () => {
     const o = panel({
       x: 12,
       y: 34,
@@ -224,7 +224,7 @@ describe('原图规格忽略 layout 变换', () => {
       flipH: true,
       opacity: 0.5,
     })
-    expect(ignoredTransforms(o)).toEqual(['scale', 'rotation', 'flip', 'opacity'])
+    expect(ignoredTransforms(o)).toEqual(['scale'])
   })
 
   it('没动过的面板 ignored 是空的——不无中生有地吓唬用户', () => {
@@ -240,7 +240,7 @@ describe('原图规格忽略 layout 变换', () => {
 
   it('90° 旋转的面板按内容长宽比对，不按页面包围盒', () => {
     const rotated = panel({ w: 60, h: 80, rotation: 90 })
-    expect(ignoredTransforms(rotated)).toEqual(['rotation'])
+    expect(ignoredTransforms(rotated)).toEqual([])
   })
 })
 

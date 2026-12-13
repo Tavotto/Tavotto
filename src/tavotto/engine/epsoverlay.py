@@ -83,6 +83,7 @@ def compose(
     offset_pt: tuple[float, float] | None = None,
     clip_page: bool = False,
     figure_clip: str = "",
+    placement: tuple | None = None,
 ) -> bytes:
     """原图 EPS + 叠加层 → 外层 EPS 字节。外层 BoundingBox = 图幅（向上取整），原图按其包围盒左下角对齐图幅左下角。
     `underlay` = 图层树里放在图**下面**的标注，写在嵌入段之前；`overlay` 在嵌入段之后（图上面）。
@@ -110,6 +111,13 @@ def compose(
         f"gsave {_n(dx - x0)} {_n(dy - y0)} translate newpath "
         f"{_n(x0)} {_n(y0)} {_n(ix1 - x0)} {_n(iy1 - y0)} rectclip\n"
     )
+    if placement is not None:
+        # 画布上的裁剪 / 翻转 / 旋转（ADR 0028 §6）：`rendercore.placement.place` 的矩阵（内嵌 EPS 坐标 → 页面）与源空间裁剪框
+        matrix, (cx, cy, cw, ch) = placement
+        place = (
+            f"gsave [{' '.join(_n(v) for v in matrix)}] concat newpath "
+            f"{_n(cx)} {_n(cy)} {_n(cw)} {_n(ch)} rectclip\n"
+        )
     page_open = f"gsave newpath 0 0 {_n(width_pt)} {_n(height_pt)} rectclip\n" if clip_page else ""
     page_close = "grestore\n" if clip_page else ""
     body = inner if inner.endswith(b"\n") else inner + b"\n"

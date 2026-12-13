@@ -165,7 +165,7 @@
     "title": "渲染环境"
   },
   "epsOpacity": {
-    "body_other": "这张图有 {{count}} 个半透明标注。",
+    "body_other": "这张图有 {{count}} 处半透明内容。",
     "opaque": "EPS 按不透明导出",
     "pdf": "改导出 PDF",
     "title": "EPS 不支持半透明"

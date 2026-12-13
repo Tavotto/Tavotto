@@ -23,7 +23,6 @@ import type { ExportableFigure } from '@/lib/exportFigures'
 import { findExportPanel } from '@/lib/exportFigures'
 import { copiesSourceVerbatim, type ExportRoute } from '@/lib/exportRoute'
 import { buildProofPayload } from '@/lib/preflight'
-import { originalExportPad } from '@/lib/framePad'
 import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { resolveCheckSpec, type SpecCatalogEntry } from '@/lib/specBinding'
 import { exportContextIssues, exportContextRaw, rawIssuesForObject, summaryFor } from '@/lib/validation'
@@ -89,8 +88,6 @@ export function buildBatchInput(
           heightMm: originalHeightMm,
           formats,
           route,
-          // 裁剪折成的负留白（所见即所得，ADR 0028 §2.3 修订）：检查判的是交付的那块；请求里由 `buildExportRequest` 同一函数折出
-          pad: originalExportPad(panel, [originalWidthMm, originalHeightMm], null),
         })
       : null
   const v = useValidationStore.getState()

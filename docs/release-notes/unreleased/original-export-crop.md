@@ -1,3 +1,3 @@
-## Exporting each figure separately now keeps your crop
+## Exporting each figure separately now matches the canvas
 
-When you cropped a figure on the canvas, **Export each figure separately** (and export from single-figure editing) still saved the whole original image. It now saves only the cropped part, the same as what you see on the canvas and in the preview. Raster images keep their original pixel grid; nothing is resampled. Rotation, flips and transparency set on the canvas are still not applied to these exports.
+When you cropped, rotated, flipped or faded a figure on the canvas, **Export each figure separately** (and export from single-figure editing, including multi-page PDFs) still saved the original image unchanged. It now saves the figure exactly as it appears on the canvas and in the export preview. The figure keeps its own size and font sizes; only resizing on the canvas is still not applied. Cropped raster images keep their original pixel grid, so nothing is resampled. EPS cannot store transparency: for a semi-transparent figure, Tavotto asks whether to export the EPS opaque or switch to PDF.

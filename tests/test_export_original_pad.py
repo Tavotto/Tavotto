@@ -242,9 +242,8 @@ def test_raster_source_keeps_its_pixel_grid_inside_a_padded_page(env):
     assert pix.pixel(170, 40)[0] > 200  # 右留白
 
 
-def test_raster_crop_as_negative_pad_keeps_the_pixel_grid(env):
-    """画布上的裁剪折成负留白（所见即所得，ADR 0028 §2.3 修订）：300 dpi 位图裁掉左边 5.08 mm = 60 px →
-    只剩右半 60 × 80 px，源像素一一对应、不重采样（黑色左半不见了）。"""
+def test_negative_pad_on_a_raster_keeps_the_pixel_grid(env):
+    """负留白裁进位图：300 dpi 位图左边 -5.08 mm = 60 px → 只剩右半 60 × 80 px，源像素一一对应、不重采样（黑色左半不见了）。"""
     client, _ = env
     status, body = _post(client, _raster(["png"], [-5.08, 0, 0, 0]))
     assert status == 200, body

@@ -20,8 +20,9 @@ import { artifactRequestFields, artifactValidationIssue, isAdoptedPanel, origina
  * ### `scope=original` 里没有布局
  *
  * `original` 段里**根本没有** x/y/w/h、页面尺寸、裁切字段——不是"记得别填"，
- * 是这个类型里没有那几个键。唯一的例外是 `pad_mm`：用户在单图画布上显式加的留白（ADR 0161），
- * 加上画布上的**裁剪**折成的负留白（所见即所得，ADR 0028 §2.3 修订）——它们不是画布变换的漏网，是导出页面本身的定义。想让画布缩放漏进原图导出，得先改这个结构，
+ * 是这个类型里没有那几个键。例外只有两类，都是导出页面本身的定义、不是画布变换的漏网：用户在单图画布上显式加的
+ * 留白 `pad_mm`（ADR 0161）；这张图在画布上的**呈现**——裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6）。
+ * 缩放仍不进：图幅是图自己的。想让画布缩放漏进原图导出，得先改这个结构，
  * 而改它会当场撞上 `exportRequest.test.ts` 与 `tests/test_export_original.py`。
  * 被忽略的变换逐项进 `ignored`：**忽略而不说等于骗人**（ADR 0028）。
  */
@@ -30,11 +31,12 @@ import type { ExportClipPath, ExportObject, ExportOriginalSource, ExportRequest 
 import { checkFilename, stripOutputExtension, type FilenameReason } from './exportName'
 import { epsFromOffers, epsFromRoute, scriptFromRoute, type ExportOffers, type ExportRoute } from './exportRoute'
 import { getOriginalOutputSpec, type OriginalOutputSpec } from './originalSpec'
-import { originalExportPad } from './framePad'
+import { isZeroPad } from './framePad'
 import { originalSourceFacts, useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { newerObjectCount, toExportObjects } from './exportPayload'
-import type { CanvasObject, FigureDocument, FramePad, PanelObject } from '@/types/document'
+import type { CanvasObject, CropRect, FigureDocument, FramePad, PanelObject } from '@/types/document'
+import { cropInBounds, panelRotation } from '@/types/document'
 import type { WorkspaceMode } from '@/store/workspace'
 
 export type ExportScope = 'original' | 'canvas'
@@ -408,9 +410,11 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
         px_h: spec?.pixelHeight ?? null,
         source_kind: spec?.sourceKind ?? 'unknown',
         ignored: spec?.ignored ? [...spec.ignored] : [],
-        // 页面 = 图幅 + 留白（ADR 0161）；画布上的裁剪折成负留白一并进来（所见即所得，ADR 0028 §2.3 修订）。
-        // 多页 PDF 的每一页同样带：每页各自走单页原图导出。全 0 时不带这个键（请求与从前逐字节相同）
-        ...padField(originalExportPad(panel?.fileId === figureId ? panel : null, specSizeOf(spec), framePad)),
+        // 画布上的裁剪 / 旋转 / 翻转 / 透明度原样交给 RenderCore（所见即所得，ADR 0028 §6）；多页 PDF 的每一页同样带
+        // （每页各自走单页原图导出）。都没有时不带这些键（请求与从前逐字节相同）
+        ...lookFields(panel?.fileId === figureId ? panel : null, spec),
+        // 单图留白（ADR 0161）：页面 = 图在页面上的框 + 留白；全 0 时不带这个键
+        ...padField(framePad),
       }
     }
     if (input.mergePages?.length) {
@@ -427,7 +431,7 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
     }
   }
   // 「EPS 按不透明导出」：这次真会发 EPS 且单图带标注才带；不带时请求与从前逐字节相同
-  if (input.epsOpaque && formats.includes('eps') && request.original?.objects?.length) {
+  if (input.epsOpaque && formats.includes('eps') && (request.original?.objects?.length || (request.original?.opacity ?? 1) < 1)) {
     request.eps_opaque = true
   }
   if (input.report) request.style_check_report = input.report
@@ -537,13 +541,42 @@ export function pixelPreview(
   return translate('measure.pxSize', { w: px(spec.widthMm), h: px(spec.heightMm) })
 }
 
-/** 原图规格的图幅（mm）；没有规格时 null（没有图幅就不折裁剪） */
-function specSizeOf(spec: OriginalOutputSpec | null): [number, number] | null {
-  return spec && spec.widthMm > 0 && spec.heightMm > 0 ? [spec.widthMm, spec.heightMm] : null
+/**
+ * 画布上的呈现 → `original.crop / rotation / flip_h / flip_v / opacity`（只带非缺省的）。没有图幅（spec）就不带：
+ * 后端要按图幅算裁后 / 转后的页面。位图源的裁剪**吸附到源像素**：页面像素 = 裁剪那块的源像素、一一对应，不重采样。
+ */
+function lookFields(panel: PanelObject | null, spec: OriginalOutputSpec | null): Pick<
+  ExportOriginalSource, 'crop' | 'rotation' | 'flip_h' | 'flip_v' | 'opacity'
+> {
+  if (!panel || !spec || !(spec.widthMm > 0) || !(spec.heightMm > 0)) return {}
+  const out: Pick<ExportOriginalSource, 'crop' | 'rotation' | 'flip_h' | 'flip_v' | 'opacity'> = {}
+  const c = panel.crop && cropInBounds(panel.crop) ? snapCrop(panel.crop, spec) : null
+  if (c && !(c.x === 0 && c.y === 0 && c.w === 1 && c.h === 1)) out.crop = c
+  const rot = panelRotation(panel)
+  if (rot) out.rotation = rot
+  if (panel.flipH) out.flip_h = true
+  if (panel.flipV) out.flip_v = true
+  if (panel.opacity != null && Number.isFinite(panel.opacity) && panel.opacity < 1) out.opacity = Math.max(0, panel.opacity)
+  return out
+}
+
+/** 位图源：裁剪四边吸附到源像素网格（至少留 1 px）；不知道像素网格就原样 */
+function snapCrop(c: CropRect, spec: OriginalOutputSpec): CropRect {
+  const pw = spec.sourceKind === 'raster' ? spec.pixelWidth : null
+  const ph = spec.sourceKind === 'raster' ? spec.pixelHeight : null
+  const axis = (start: number, len: number, n: number | null): [number, number] => {
+    if (!n || n <= 0) return [start, len]
+    const a = Math.min(n - 1, Math.max(0, Math.round(start * n)))
+    const b = Math.max(a + 1, Math.min(n, Math.round((start + len) * n)))
+    return [a / n, (b - a) / n]
+  }
+  const [x, w] = axis(c.x, c.w, pw)
+  const [y, h] = axis(c.y, c.h, ph)
+  return { x, y, w, h }
 }
 
 function padField(pad: FramePad | null): { pad_mm?: [number, number, number, number] } {
-  if (!pad) return {}
+  if (!pad || isZeroPad(pad)) return {}
   const r2 = (v: number) => Math.round(v * 100) / 100
   return { pad_mm: [r2(pad.l), r2(pad.t), r2(pad.r), r2(pad.b)] }
 }

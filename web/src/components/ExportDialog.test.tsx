@@ -3751,34 +3751,36 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     expect(inBatch).toEqual(single)
   })
 
-  it('画布上裁过的图：每张图单独导出也只出裁剪那块（pad_mm 与单张导出相同），缩略图只露裁剪那块（所见即所得）', async () => {
+  it('画布上裁过、转过的图：每张图单独导出也按画布那样出（与单张导出同一组字段），缩略图同样（所见即所得）', async () => {
     await setupTwo({ select: [] })
     useDocumentStore.getState().commit(literal('裁剪'), (d) => {
       const p1 = d.objects.find((o) => o.id === 'p1') as PanelObject
       p1.crop = { x: 0.25, y: 0, w: 0.5, h: 1 }
+      p1.rotation = 90
     })
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await act(async () => useUiStore.getState().setExportOpen(false))
     await act(async () => useUiStore.getState().setExportOpen(true))
     await click(button('开始导出')!)
-    const single = exportBodies[0].original as { figure_id: string; pad_mm?: number[]; w_mm: number }
+    const single = exportBodies[0].original as { figure_id: string; crop?: object; rotation?: number }
     expect(single.figure_id).toBe('Fig1.pdf')
-    expect(single.pad_mm).toBeDefined()
-    expect(single.pad_mm![0]).toBeCloseTo(-0.25 * single.w_mm, 1)
-    expect(single.pad_mm![2]).toBeCloseTo(-0.25 * single.w_mm, 1)
+    expect(single.crop).toEqual({ x: 0.25, y: 0, w: 0.5, h: 1 })
+    expect(single.rotation).toBe(90)
     exportBodies.length = 0
     resetExportState()
     useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
     await act(async () => useUiStore.getState().setExportOpen(false))
     await act(async () => useUiStore.getState().setExportOpen(true))
     await click(originalRadio())
-    expect(document.body.querySelectorAll('[data-export-thumb-crop]').length).toBeGreaterThan(0)
+    expect(document.body.querySelectorAll('[data-export-thumb-look] [data-export-thumb-crop]').length).toBeGreaterThan(0)
     await click(button('开始导出')!)
     await batchDone(20_000)
     const inBatch = exportBodies.find((b) => (b.original as { figure_id: string }).figure_id === 'Fig1.pdf')!
-    expect((inBatch.original as { pad_mm?: number[] }).pad_mm).toEqual(single.pad_mm)
+    expect(inBatch.original).toEqual(single)
+    expect((inBatch.original as { crop?: object }).crop).toEqual(single.crop)
+    expect((inBatch.original as { rotation?: number }).rotation).toBe(90)
     const other = exportBodies.find((b) => (b.original as { figure_id: string }).figure_id === 'Fig2.pdf')!
-    expect(Object.keys(other.original as object)).not.toContain('pad_mm')
+    for (const k of ['crop', 'rotation', 'pad_mm']) expect(Object.keys(other.original as object)).not.toContain(k)
   })
 
   it('冻结段里什么都没动：route 慢也照常整批发出，且每张用同一个文档版本', async () => {

@@ -117,11 +117,11 @@ const click = async (el: Element) => {
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 400)) })
 
 /** 单图档：图在 (30,20)、一个标注；EPS 勾上（其余格式用默认），route 说 EPS 给得出 */
-async function open(annotations: CanvasObject[], formats: string[] = ['pdf', 'eps']) {
+async function open(annotations: CanvasObject[], formats: string[] = ['pdf', 'eps'], panelLook: Record<string, unknown> = {}) {
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_eps_opacity')
   useDocumentStore.getState().commit(literal('准备'), (d) => {
     d.page = { w: 180, h: 120 }
-    d.objects = [{ ...panel }, ...annotations]
+    d.objects = [{ ...panel, ...panelLook } as never, ...annotations]
   })
   useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1 } } } as never)
   const key = renderKey('Fig1.pdf', [])
@@ -177,11 +177,22 @@ describe('选了 EPS 且标注里有半透明', () => {
     await click(button('开始导出')!)
     expect(prompt(), '出提示').toBeTruthy()
     expect(prompt()!.textContent).toContain('EPS 不支持半透明')
-    expect(prompt()!.textContent).toContain('这张图有 1 个半透明标注')
+    expect(prompt()!.textContent).toContain('这张图有 1 处半透明内容')
     expect(choice('pdf').textContent).toBe('改导出 PDF')
     expect(choice('opaque').textContent).toBe('EPS 按不透明导出')
     expect(choice('cancel').textContent).toBe('取消')
     expect(exportBodies, '还没选，什么都没发').toHaveLength(0)
+  })
+
+  it('图本身在画布上半透明（所见即所得，ADR 0028 §6）：同样先问；选「按不透明导出」请求带 eps_opaque', async () => {
+    await open([], ['pdf', 'eps'], { opacity: 0.5 })
+    await click(button('开始导出')!)
+    expect(prompt()!.textContent).toContain('这张图有 1 处半透明内容')
+    expect(exportBodies).toHaveLength(0)
+    await click(choice('opaque'))
+    expect(exportBodies).toHaveLength(1)
+    expect(exportBodies[0].eps_opaque).toBe(true)
+    expect((exportBodies[0].original as { opacity?: number }).opacity).toBe(0.5)
   })
 
   it('主按钮是「EPS 按不透明导出」（最右、默认焦点，Enter 触发）；「改导出 PDF」在左；后面的导出对话框再压暗一点', async () => {
@@ -236,7 +247,7 @@ describe('选了 EPS 且标注里有半透明', () => {
     } as CanvasObject
     await open([shape({ fillOpacity: 0.5 }), arrow, shape({ id: 's2' })])
     await click(button('开始导出')!)
-    expect(prompt()!.textContent).toContain('这张图有 2 个半透明标注')
+    expect(prompt()!.textContent).toContain('这张图有 2 处半透明内容')
   })
 })
 

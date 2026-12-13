@@ -117,6 +117,11 @@ order: 210
     （没有标注也）走 `_export_produce_original_annotated`：页面 = `w_mm + l + r` × `h_mm + t + b`（`OriginalSource.page_mm`），面板落在 `(l, t)`，`objects` 坐标以**页面**左上为原点；
     位图源的有效 ppi 仍按**图幅**（源像素网格与图幅一一对应），横纵密度不同时 `raster_target` 取整个页面的像素数；EPS 经 `epsoverlay.compose(offset_pt=…, clip_page=True)` 把原图 EPS 嵌在 `(l, b)`、整页裁到 BoundingBox。
     非零时 `w_mm` / `h_mm` 必填；四元组不合法或页面 ≤ 0 → `bad_pad`（碰磁盘之前拒绝，`web/src/i18n` errors 中英两份）。看护 `tests/test_export_original_pad.py`。
+    **画布上的呈现 `original.crop / rotation / flip_h / flip_v / opacity`**（ADR 0028 §6，2026-12-13，所见即所得）：只带非缺省的，全缺省 = 请求 / 身份 / 输出与从前逐字节相同。
+    任一存在时走同一条 `_export_produce_original_annotated`：面板节点原样带这五个字段（`plan._panel_node` → `placement.place`，几何唯一出处），
+    面板框 = `OriginalSource.box_mm`（图幅 × 裁剪，90°/270° 对调；前端同源 `originalExportBox`），页面 = 框 + 留白；位图横纵密度不同且转 90° 时 `raster_target` 的两轴密度对调；
+    EPS 经 `epsoverlay.compose(placement=(matrix, clip))` 用同一个 placement 矩阵嵌原图；`opacity < 1` 的 EPS 不带 `eps_opaque` 时逐项失败 `eps_annotations_unsupported`（`group_opacity`）。
+    不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（原图导出 == 页面恰为框的整版导出，逐像素）。
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；
     `original` 与 `canvas` 都走既有作业，不另开发布通道。SVG 是矢量格式，PPI 规则不变，文字**默认保留为 `<text>`**（ADR 0144，取代 X03 起的「一律转轮廓」；

@@ -28,7 +28,7 @@ import {
   pyFixed,
 } from './interference'
 import type { CanvasObject, FigureDocument, FramePad, PanelObject, TextObject } from '@/types/document'
-import { panelFullSize, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
+import { originalExportBox, panelFullSize, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
 import { panelFullRect } from './elementGeom'
 import { strokeOpacityOf } from './shapeGeometry'
 import { effectiveStrokeGradient } from './gradient'
@@ -2132,7 +2132,7 @@ export function buildSpec(
 /**
  * **按原图导出**时那份产物的 spec：页面 = 这张图的图幅、margin 0、面板铺满、**scale = 1**。
  *
- * 原图导出不带画布上的缩放 / 裁剪 / 旋转（ADR 0028：画布变换只进 `spec.ignored`），
+ * 原图导出不带画布上的缩放（ADR 0028：只进 `spec.ignored`；裁剪 / 旋转 / 翻转 / 透明度自 §6 起套用），
  * 读者量到的就是脚本里写的那个字号。拿画布那份 spec（`scale = panelScale()`）去判原图，
  * 160 mm 的图在画布上缩到 80 mm 时，8 pt 的刻度会被报成 4 pt 的阻断——而导出的文件里
  * 它仍是 8 pt。位图 PPI 同理：按图幅算，不按画布上的摆放宽度。
@@ -2153,10 +2153,14 @@ export function buildOriginalSpec(
   sources?: PanelSourceEvidence,
 ): PreflightSpec {
   const p = pad ?? { l: 0, t: 0, r: 0, b: 0 }
-  const rect_mm: [number, number, number, number] = [p.l, p.t, size.widthMm, size.heightMm]
+  // 图在导出页面上的框 = 图幅 × 裁剪（转 90° 对调），裁剪 / 旋转 / 翻转随图一起套用（所见即所得，ADR 0028 §6）；
+  // 判的是交付的那一页：面板按导出页坐标摆（scale 1），整图矩形 / transformed 由 panelSpec 照画布那样算
+  const box = originalExportBox(panel, size)
+  const rect_mm: [number, number, number, number] = [p.l, p.t, box.w, box.h]
+  const placed: PanelObject = { ...panel, x: p.l, y: p.t, w: box.w, h: box.h }
   return {
-    page: { w_mm: size.widthMm + p.l + p.r, h_mm: size.heightMm + p.t + p.b, margin_mm: 0 },
-    panels: [panelSpec(panel, assets, render, rect_mm, 1, 'original', formats, route, sources)],
+    page: { w_mm: box.w + p.l + p.r, h_mm: box.h + p.t + p.b, margin_mm: 0 },
+    panels: [panelSpec(placed, assets, render, rect_mm, 1, 'original', formats, route, sources)],
     texts: [],
     objects: [{ id: panel.id, type: panel.type, rect_mm, hidden: !!panel.hidden }],
   }
