@@ -387,3 +387,19 @@ def test_unusable_roles_fall_back_to_the_sentence_alone(proj, args):
     got, state = _propose_cb(proj, {"hint": "plot ctrl over time_h", **args})
     assert got.ok and got.kind == "handoff", got
     assert state.handoff.picks == plain_state.handoff.picks
+
+
+@pytest.mark.parametrize("y", [["batch"], ["nope"]])
+def test_an_unusable_y_does_not_drop_the_columns_the_sentence_names(proj, y):
+    """Codex #2844 P1：那句话点名了两列纵轴，模型另给的 `y` 不能用时，交接的仍是那两列（与只给那句话相同）。"""
+    hint = "plot drugA and drugB over time_h"
+    plain, plain_state = _propose_cb(proj, {"hint": hint})
+    got, state = _propose_cb(proj, {"hint": hint, "y": y})
+    assert got.ok and got.kind == "handoff", got
+    assert state.handoff.picks == plain_state.handoff.picks
+    assert plain_state.handoff.picks["y"] == ["drugA", "drugB"]
+
+
+def test_an_unusable_y_keeps_the_usable_x(proj):
+    _r, state = _propose_cb(proj, {"x": "time_h", "y": ["nope"], "hint": "plot drugA and drugB"})
+    assert state.handoff.picks["x"] == "time_h" and state.handoff.picks["y"] == ["drugA", "drugB"]
