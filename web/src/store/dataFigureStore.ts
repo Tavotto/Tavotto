@@ -28,6 +28,7 @@ import {
   type AiDataOverview,
   type AiDataUnderstanding,
   type AiDataUnderstandingChoice,
+  type AiDataWide,
 } from '@/lib/api'
 import { setCanvasCovered } from '@/store/canvasCover'
 import { runExclusive } from '@/lib/dataCommitQueue'
@@ -297,6 +298,8 @@ interface DataFigureStore {
   setXScale: (scale: 'log' | 'linear') => void
   /** 依据行上的「分别绘制各列 / 合并重复测量」：合并是后端的缺省，所以只有「分别绘制」写进 `answers.replicates`。不算动了列角色下拉 */
   setReplicates: (merged: boolean) => void
+  /** 右栏横轴下拉里的「每列是一组」/「每两列是一组 x / y」（`answers.wide`）：选了就清掉横轴 / 纵轴 / 分组与它们绑定的键，照这种排布重出；算动了列角色 */
+  setWide: (wide: AiDataWide) => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -1592,6 +1595,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       })
     },
 
+    setWide: (wide) => {
+      if (get().drawingId) return
+      const auto = { ...get().autoPicks }
+      for (const k of ['x', 'y', 'group', 'x_measure']) delete auto[k]
+      reask((a) => {
+        const { x: _x, y: _y, group: _g, group_keep: _k, x_measure: _m, x_scale: _s, axes: _a, ...rest } = a
+        return { ...rest, wide }
+      }, { autoPicks: auto })
+    },
+
     setXScale: (scale) => {
       if (get().drawingId) return
       reask((a) => {
@@ -1605,6 +1618,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 用户改了哪一项，就清掉与那一项绑定的自动键：改横轴 → 清 `x_measure`（它说的就是「原来那个横轴」）；原来是「不要横轴 + 多列纵轴」
       // （把列当分组）而用户选了真横轴 → 纵轴收回第一列（数组只在没有横轴时才是分组）；用户选单列纵轴 → 放掉那个「不要横轴」的绑定。
       const a: Record<string, unknown> = { ...get().answers, [key]: value }
+      // 换了任何一个列角色 = 回到按列选（「数据排布」只在用户没点名列时生效）
+      const wasWide = a.wide !== undefined
+      delete a.wide
       // 用户亲手选了横轴 / 纵轴：后端不再把「空间坐标对一个量」自动改写成平面分布图（模型建议和自动套用的不带这个键）
       if (key === 'x' || key === 'y') a.axes = 'user'
       // 换了分组列（或不分组）：原来选的水平属于另一列，一并清掉
@@ -1618,7 +1634,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         delete a.x_measure
         delete auto.x_measure
         delete a.x_scale // 刻度是为原来那根横轴选的
-        if (was.x === 'none' && Array.isArray(was.y) && value !== 'none') {
+        if (wasWide) delete a.y // 纵轴是那种排布替他定的：换横轴后由后端按新横轴重挑
+        else if (was.x === 'none' && Array.isArray(was.y) && value !== 'none') {
           a.y = was.y[0]
           delete auto.y
         }
@@ -1635,6 +1652,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (names.length === 1) return get().setRole('y', names[0]!)
       if (get().drawingId) return
       const a: Record<string, unknown> = { ...get().answers, y: [...names] }
+      delete a.wide
       const auto = { ...get().autoPicks }
       delete auto.y
       // 多列 → 多列：横轴（含用户明确选的「不要横轴」、点名的文字横轴）原样保留——「不要横轴 + 几列」是几列当分组，再加一列不该让它变成以别的列为横轴的折线图。

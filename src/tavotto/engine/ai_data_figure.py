@@ -3618,7 +3618,7 @@ def apply_numcat(header, rows, cols):
     return out
 
 
-def apply_stack(header, rows, cols, value_name, cat_name, x=None, labels=None):
+def apply_stack(header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None):
     """「把这几列当分组」读表后的转换（宽表 → 长表，只在内存里的副本上做，不碰文件）：返回 `([value_name, cat_name], 行)`——一列「值」、一列「类别」（= 原来的列名原文）。
     **按列逐列**取（先 `cols[0]` 的全部、再 `cols[1]` 的……），所以类别的首次出现顺序恒等于 `cols` 的顺序，与哪一行先有值无关；只取数值格（空格子 / `nan` 不是观测，
     那一格不产生行），值保留去首尾空白的原文（之后与别的路径一样由 `parse_cell` 解析）。其余列不进结果。**这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。
@@ -3626,6 +3626,16 @@ def apply_stack(header, rows, cols, value_name, cat_name, x=None, labels=None):
     有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
+    if isinstance(x, (list, tuple)):
+        # 每两列是一组 x / y（ADR 0178 修订 2026-12-13）：每个被转的列带自己的横轴列（`x[i]` 配 `cols[i]`），长表的横轴列叫 `x_name`。
+        # 横轴那一格不是数的行不进长表（那个点画不到坐标里）；横轴有数、纵轴空着的留一行空值（线在那里断开）
+        for col, xc, label in zip(cols, x, labels):
+            for r in rows:
+                if parse_cell(r[idx[xc]])[0] != "numeric":
+                    continue
+                yv = r[idx[col]].strip() if parse_cell(r[idx[col]])[0] == "numeric" else ""
+                out.append([r[idx[xc]].strip(), yv, label])
+        return [x_name, value_name, cat_name], out
     if labels is not None:
         split = len(set(labels)) > 1
         for col, label in zip(cols, labels):

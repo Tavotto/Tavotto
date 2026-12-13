@@ -152,7 +152,14 @@
    "needs": {
     "kind": "option",
     "ruling": "2026-12-11 P7：不自动改，只在右栏加「每两列是一组 x / y」",
-    "after": null
+    "after": {
+     "answers": {
+      "wide": "xy_pairs"
+     },
+     "acceptable_top": [
+      "line_points"
+     ]
+    }
    },
    "status": "wrong"
   },
@@ -502,12 +509,7 @@
     "ruling": "2026-12-11 P7：不自动改，只在右栏加「每列是一组」",
     "after": {
      "answers": {
-      "y": [
-       "Vehicle",
-       "Low dose",
-       "High dose"
-      ],
-      "x": "none"
+      "wide": "groups"
      },
      "acceptable_top": [
       "points_mean",

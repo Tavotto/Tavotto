@@ -6,7 +6,7 @@
  * `pending`（骨架，`<img>` 在取）→ `ready`（到了，淡入）/ `failed`（这张静默去掉，推荐标记挪给剩下的第一张）。
  * 响应还说清这次用了什么：列角色（`roles`，含下拉的 `options`）、表头行（`header_row`）、非数字格（`mixed_cells`）——界面只认这里的形状。
  */
-import { aiDataThumbnailUrl, type AiDataGroupLevels, type AiDataProposeItem, type AiDataProposeResponse } from '@/lib/api'
+import { aiDataThumbnailUrl, type AiDataGroupLevels, type AiDataProposeItem, type AiDataProposeResponse, type AiDataWide } from '@/lib/api'
 
 export type ThumbState = 'pending' | 'ready' | 'failed'
 
@@ -66,6 +66,9 @@ export interface ColumnRoles {
   xScale?: 'log' | 'linear' | null
   /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
   yDefault?: { shown: number; total: number } | null
+  /** 右栏「数据排布」：此刻能选的几种与生效的那一种（只由用户点选）；没有 = 空数组 / null */
+  wideOptions?: AiDataWide[]
+  wide?: AiDataWide | null
   options: { x: string[]; y: string[]; group: string[]; color?: string[] }
 }
 export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | null {
@@ -88,6 +91,8 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     replicates: r.replicates ? r.replicates.groups.map(([label, columns]) => ({ label, columns })) : null,
     xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
     yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
+    wideOptions: (r.wide_options ?? []).filter((w): w is AiDataWide => w === 'groups' || w === 'xy_pairs'),
+    wide: r.wide === 'groups' || r.wide === 'xy_pairs' ? r.wide : null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },
   }
 }

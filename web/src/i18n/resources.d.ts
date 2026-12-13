@@ -859,6 +859,11 @@ export default interface Resources {
         "noGroup": "不分组",
         "noX": "不要横轴",
         "note": "原文件不会改。",
+        "wide": {
+          "groups": "每列是一组",
+          "heading": "数据排布",
+          "xy_pairs": "每两列是一组 x / y"
+        },
         "x": "横轴",
         "y": "纵轴"
       },

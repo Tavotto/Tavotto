@@ -853,6 +853,11 @@
       "group": "分组",
       "color": "颜色",
       "noX": "不要横轴",
+      "wide": {
+        "heading": "数据排布",
+        "groups": "每列是一组",
+        "xy_pairs": "每两列是一组 x / y"
+      },
       "noGroup": "不分组"
     },
     "connect": {
