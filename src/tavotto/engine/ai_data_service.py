@@ -508,6 +508,9 @@ def agent_hooks(root: Path, *, state: AgentState):
 
     def propose_cb(args: dict):
         kwargs = {k: args[k] for k in ("table", "sheet", "hint") if k in args}
+        # 模型给的列角色（P1 改法 6）：与右栏下拉选列同一种 `answers`，引擎按列角色规则核、不合格当没给；
+        # 不带 `axes: user`（那是用户亲手选的标记，模型给的与自动套用的都不带）。确认题的答案这里永远没有（ADR 0236 §四）
+        asked = {k: args[k] for k in ("x", "y", "group") if k in args}
         # 与数据页同一种写法：不给文件夹、`table` 是项目相对路径（清单里列的就是它）；模型另给了文件夹而表名是相对它的，拼成项目相对
         folder = args.get("folder")
         table = kwargs.get("table")
@@ -515,8 +518,23 @@ def agent_hooks(root: Path, *, state: AgentState):
             prefix = folder.strip("/") + "/"
             if not table.startswith(prefix):
                 kwargs["table"] = prefix + table
+
+        def run(answers: dict | None) -> dict:
+            return propose(
+                root, folder=None, render="lazy", understand=False, answers=answers, **kwargs
+            )
+
         try:
-            out = propose(root, folder=None, render="lazy", understand=False, **kwargs)
+            out = None
+            if asked:
+                try:
+                    out = run(asked)
+                except errors():
+                    out = None
+            # 没给列角色，或照它出不了画法（报错 / 问题 / 一个都没有）：只按那句话出（与没给这三个参数逐字相同），
+            # 不让多给的参数把能画的表变成画不出
+            if out is None or out.get("kind") != "candidates" or not out.get("items"):
+                out = run(None)
         except errors() as exc:
             return dft.ProposeReply(False, text="Tavotto could not read this table.", code=exc.code)
         if out.get("kind") != "candidates" or not out.get("items"):

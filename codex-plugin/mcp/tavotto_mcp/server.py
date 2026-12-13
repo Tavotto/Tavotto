@@ -1026,7 +1026,7 @@ def _data_figure_tools() -> list[dict]:
                     },
                     "answers": {
                         "type": "object",
-                        "description": "用户对之前 ask 的回答：把用户所选选项的 answer 对象原样合并进来（多次回答累加）。",
+                        "description": "用户对之前 ask 的回答：把用户所选选项的 answer 对象原样合并进来（多次回答累加）。用户已说清列角色时也可放 x / y（列表）/ group（逐字列名），Tavotto 按规则核、不合格当没给。",
                     },
                     "include_thumbnails": {
                         "type": "boolean",

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from tavotto.engine import ai_data_task
 from tavotto.engine.agent_runner import data_figure_tools as dft, loop, tools
 
@@ -76,3 +78,58 @@ def test_missing_hooks_fail_closed(tmp_path):
         threading.Event(),
     )
     assert not res.ok and res.detail == "no_hooks"
+
+
+def _call(tmp_path, args: dict) -> tuple[list, object]:
+    seen: list = []
+    res = loop.run(
+        loop.DemoModel({"turns": [{"tool_calls": [{"name": "propose_figures", "args": args}]}]}),
+        tools.TOOLSETS[dft.TASK_TYPE],
+        _env(tmp_path, _hooks(seen)),
+        lambda e: None,
+        threading.Event(),
+    )
+    return seen, res
+
+
+def test_column_roles_reach_the_parent_but_confirmation_answers_do_not(tmp_path):
+    """P1 改法 6（ADR 0236 修订 2026-12-13）：模型可以给列角色 `x` / `y` / `group`（逐字列名），确认题的答案仍然一个都传不过去。"""
+    schema = {t.name: t for t in tools.TOOLSETS[dft.TASK_TYPE].tools(_env(tmp_path, _hooks([])))}[
+        "propose_figures"
+    ].schema["properties"]
+    assert {"x", "y", "group"} <= set(schema)
+    assert not {"design", "unit", "error", "purpose", "answers"} & set(schema)
+    seen, res = _call(
+        tmp_path,
+        {
+            "table": "data/a.csv",
+            "x": "time_h",
+            "y": ["ctrl", "drugA"],
+            "group": "batch",
+            "design": "paired",
+            "unit": "mouse",
+        },
+    )
+    assert res.ok, res
+    assert seen == [
+        {"table": "data/a.csv", "x": "time_h", "y": ["ctrl", "drugA"], "group": "batch"}
+    ]
+    seen, _res = _call(tmp_path, {"table": "data/a.csv", "y": "ctrl"})
+    assert seen == [{"table": "data/a.csv", "y": ["ctrl"]}]  # 一列也写成列表
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"x": 3},
+        {"x": "  "},
+        {"group": ["a"]},
+        {"y": []},
+        {"y": ["a", "a"]},
+        {"y": [f"c{i}" for i in range(dft.PROPOSE_Y_MAX + 1)]},
+        {"y": [1, 2]},
+    ],
+)
+def test_misshapen_column_roles_are_an_argument_error(tmp_path, bad):
+    seen, _res = _call(tmp_path, {"table": "data/a.csv", **bad})
+    assert seen == [], "形状不对不调父进程，让模型改"

@@ -351,3 +351,39 @@ def test_picks_of_writes_several_y_columns_as_a_list():
     }
     assert svc._picks_of({"x": "t", "y": ["a"], "group": "g"}) == {"y": "a", "x": "t", "group": "g"}
     assert svc._picks_of({"y": ["a"], "stack": True}) == {}
+
+
+WIDE = "time_h,ctrl,drugA,drugB,batch\n" + "".join(
+    f"{i},{i + 1},{2 * i + 1},{3 * i + 1},{'AB'[i % 2]}\n" for i in range(8)
+)
+
+
+def _propose_cb(proj, args):
+    from tavotto.engine import ai_data_service as svc
+
+    (proj / "data" / "w.csv").write_text(WIDE, encoding="utf-8")
+    state = svc.AgentState(folder="data")
+    reply = svc.agent_hooks(proj, state=state).propose({"table": "data/w.csv", **args})
+    return reply, state
+
+
+def test_the_model_can_name_the_column_roles(proj):
+    """P1 改法 6：模型给的 `x` / `y` 与用户在右栏选列同一条路，交接的就是这几列。"""
+    reply, state = _propose_cb(proj, {"x": "time_h", "y": ["drugA", "drugB"]})
+    assert reply.ok and reply.kind == "handoff", reply
+    picks = state.handoff.picks
+    assert picks["x"] == "time_h" and picks["y"] == ["drugA", "drugB"], picks
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"x": "no_such_column", "y": ["nope"]},  # 不是列名：当没给
+        {"y": ["batch"]},  # 文字列当纵轴：列角色规则不收，当没给
+    ],
+)
+def test_unusable_roles_fall_back_to_the_sentence_alone(proj, args):
+    plain, plain_state = _propose_cb(proj, {"hint": "plot ctrl over time_h"})
+    got, state = _propose_cb(proj, {"hint": "plot ctrl over time_h", **args})
+    assert got.ok and got.kind == "handoff", got
+    assert state.handoff.picks == plain_state.handoff.picks
