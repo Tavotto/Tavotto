@@ -2775,15 +2775,18 @@ _SAID_PAIRED = re.compile(
     r"\bpaired\b|\bmatched\b|\bsame\s+(?:subjects?|mice|mouse|rats?|animals?|patients?|participants?|samples?|individuals?|people|donors?)\b",
     re.IGNORECASE,
 )
+# 话里有任何否定、疑问、条件说法就不算（宁可再问一次，也不把「不要配对」「是否配对？」当成确认，Codex #2839 P1）：
+# 否定字 / 疑问字 / 问号一律算，不去分辨它否定的是不是「配对」
 _SAID_NOT_PAIRED = re.compile(
-    r"不是配对|非配对|不配对|不成对|不是同一|并非同一|不同的(?:对象|动物|小鼠|大鼠|样本|病人|患者|受试者|个体|人)|独立|"
-    r"\bunpaired\b|\bnot\s+(?:paired|matched|the\s+same)\b|\bdifferent\s+(?:subjects?|mice|rats?|animals?|patients?|participants?|samples?|individuals?|people|donors?)\b|\bindependent\b",
+    r"[不没非别勿无否吗呢?？]|是否|如果|假如|独立|"
+    r"\b(?:no|not|never|without|unpaired|independent|whether|if|instead)\b|n['’]t\b",
     re.IGNORECASE,
 )
 
 
 def said_paired(text: str | None) -> bool:
-    """用户亲手打的那句话里说了「同一批对象 / 配对」（闭集短语，从紧）；话里同时有否定或「独立 / 不同的对象」一律不算。
+    """用户亲手打的那句话里肯定地说了「同一批对象 / 配对」（闭集短语，从紧）；话里有任何否定字、疑问（问号、「是否」「吗」、whether / if）
+    或「独立」一律不算——宁可再问一次。
     只用来替用户答 `pick_pairing`（维护者 2026-12-13 裁决）；表的形状认不出配对时不生效。"""
     if not text:
         return False

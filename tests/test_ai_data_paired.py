@@ -194,6 +194,14 @@ def test_saying_it_is_the_same_subjects_counts_as_confirming(text):
         "not paired: different mice in each group",
         "两组是独立的样本，不是配对",
         "plot SBP_before and SBP_after",
+        "不要配对，画两组散点",
+        "别画配对连线",
+        "这些数据是否配对？",
+        "是同一批小鼠吗",
+        "Do not use paired lines",
+        "Don't treat them as paired",
+        "Are these the same mice?",
+        "if paired, draw lines",
     ],
 )
 def test_anything_else_does_not(text):
