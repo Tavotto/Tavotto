@@ -213,7 +213,7 @@ describe('原图规格忽略 layout 变换', () => {
     expect(spec.ignored).toContain('scale')
   })
 
-  it('落位、裁剪、旋转、翻转、透明度都进 ignored（顺序固定）', () => {
+  it('落位、旋转、翻转、透明度都进 ignored（顺序固定）；裁剪套用、不进（所见即所得，ADR 0028 §2.3 修订）', () => {
     const o = panel({
       x: 12,
       y: 34,
@@ -224,18 +224,18 @@ describe('原图规格忽略 layout 变换', () => {
       flipH: true,
       opacity: 0.5,
     })
-    expect(ignoredTransforms(o)).toEqual(['scale', 'crop', 'rotation', 'flip', 'opacity'])
+    expect(ignoredTransforms(o)).toEqual(['scale', 'rotation', 'flip', 'opacity'])
   })
 
   it('没动过的面板 ignored 是空的——不无中生有地吓唬用户', () => {
     expect(ignoredTransforms(panel())).toEqual([])
   })
 
-  it('只裁剪没缩放的面板不许被报成"缩放过"', () => {
+  it('只裁剪没缩放的面板不许被报成"缩放过"（裁剪本身套用，ignored 为空）', () => {
     // 裁一半之后 w 天生就是图幅的一半；拿 w 直接比图幅的话每一张裁过的图
     // 都会被报成缩放过
     const cropped = panel({ w: 40, h: 30, crop: { x: 0, y: 0, w: 0.5, h: 0.5 } })
-    expect(ignoredTransforms(cropped)).toEqual(['crop'])
+    expect(ignoredTransforms(cropped)).toEqual([])
   })
 
   it('90° 旋转的面板按内容长宽比对，不按页面包围盒', () => {

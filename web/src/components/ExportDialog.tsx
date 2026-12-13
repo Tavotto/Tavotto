@@ -187,10 +187,10 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type CropRect, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
-import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
+import { frameCanvasOf, isZeroPad, originalExportPad } from "@/lib/framePad";
 import {
   getValidationSummary,
   originalValidationFor,
@@ -550,12 +550,23 @@ export function ExportDialog() {
         : null,
     [single, scope, panel, doc, exactManifest],
   );
+  /**
+   * 原图导出此刻的页面留白：用户的留白 + 画布裁剪折成的负留白（所见即所得，ADR 0028 §2.3 修订）。
+   * 预览（合成文档）与检查读这一份；请求里由 `buildExportRequest` 从同一个 `originalExportPad` 折出，不在这里重复写进 `framePad`。
+   */
+  const exportPad = useMemo(
+    () =>
+      scope === "original" && availability.spec
+        ? originalExportPad(panel, [availability.spec.widthMm, availability.spec.heightMm], framePad)
+        : framePad,
+    [scope, availability.spec, panel, framePad],
+  );
   const annotatedDoc = useMemo(
     () =>
       single && scope === "original" && availability.ok
-        ? singleAnnotatedDocument(doc, panel, availability.spec, framePad ?? undefined)
+        ? singleAnnotatedDocument(doc, panel, availability.spec, exportPad ?? undefined)
         : null,
-    [single, scope, availability.ok, availability.spec, doc, panel, framePad],
+    [single, scope, availability.ok, availability.spec, doc, panel, exportPad],
   );
   const annotations = useMemo(() => (annotatedDoc ? annotationsOf(annotatedDoc) : undefined), [annotatedDoc]);
   const annotationsUnder = useMemo(() => (annotatedDoc ? annotationsBelow(annotatedDoc) : 0), [annotatedDoc]);
@@ -867,11 +878,11 @@ export function ExportDialog() {
             heightMm: originalHeightMm,
             formats,
             route,
-            pad: framePad,
+            pad: exportPad,
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [validationIssues, checkCanvasId, targetObjectId, originalWidthMm, originalHeightMm, formats, route, framePad],
+    [validationIssues, checkCanvasId, targetObjectId, originalWidthMm, originalHeightMm, formats, route, exportPad],
   );
   /**
    * 原图范围、选中的图只在素材 / 运行时清单里（`panel` 为 null）：它不在任何画布上，
@@ -2588,8 +2599,10 @@ interface FigureThumbSource {
   plainSrc: (bucket: number) => string | null;
   svgMarkup: { __html: string } | undefined;
   src: string | null;
-  /** 图幅宽高比（读不到时 4:3） */
+  /** 露出部分的宽高比：图幅宽高比 × 画布裁剪（读不到图幅时 4:3） */
   ratio: number;
+  /** 画布上的裁剪（只露这一块，所见即所得，ADR 0028 §2.3 修订）；没裁 = undefined */
+  crop?: CropRect;
   /**
    * `src` 是不是磁盘原图那条 `figureThumbSrc`：只有它能按舞台放大换档。按 overrides 现出的变体 /
    * runtime 按状态取的预览换档会退回「最近一次渲染」，撤销后显示撤销前（QA-WIN-21）
@@ -2652,9 +2665,10 @@ function useFigureThumbSource(
       : archived || panel?.figureOrigin !== undefined || panel?.chart || panel?.chartSource !== undefined ? null : figureThumbSrc(figure, bucket, owner.pj));
   const plain = active && !archived && panel?.figureOrigin === undefined && !panel?.chart && panel?.chartSource === undefined && !variant.url && !runtimeByState;
   const sizeMm = render?.manifest?.size_mm ?? figure.sizeMm;
+  const crop = panel?.crop;
   const ratio =
-    sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0 ? sizeMm[0] / sizeMm[1] : 4 / 3;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, plain,
+    (sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0 ? sizeMm[0] / sizeMm[1] : 4 / 3) * cropAspect(crop);
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, crop, plain,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
@@ -2710,9 +2724,17 @@ function FigureThumbArt({
     maxWidth: "100%",
     maxHeight: "100%",
   };
+  const inner = cropInnerStyle(source.crop);
   if (source.svgMarkup) {
     // store 里的 SVG 已被 `prepareSvg` 改成 width/height 100%，得给它一个
     // 按图幅比例定好的盒子，否则会被拉成缩略格的形状
+    if (inner) {
+      return (
+        <span className="relative block overflow-hidden" style={fit} data-export-thumb-crop>
+          <span data-export-thumb="svg" className="absolute block" style={inner} dangerouslySetInnerHTML={source.svgMarkup} />
+        </span>
+      );
+    }
     return (
       <span
         data-export-thumb="svg"
@@ -2724,13 +2746,14 @@ function FigureThumbArt({
   }
   if (source.src) {
     return (
-      <span className="block" style={fit}>
+      <span className={cn("block", inner && "relative overflow-hidden")} style={fit} data-export-thumb-crop={inner ? "" : undefined}>
         <RetryImg
           data-export-thumb="file"
           src={source.src}
           alt=""
           draggable={false}
-          className="h-full w-full object-contain"
+          className={inner ? "absolute block" : "h-full w-full object-contain"}
+          style={inner ?? undefined}
         />
       </span>
     );
@@ -2804,9 +2827,14 @@ function ExportPreviewPane({
     shownFigure && shownFigure.figureId === figureId && spec && !spec.fallback
       ? ([spec.widthMm, spec.heightMm] as const)
       : null;
+  // 单张图：露出的那块（图幅 × 画布裁剪）——与导出的文件同一尺寸（所见即所得，ADR 0028 §2.3 修订）
+  const figureMm = specMm ?? shownFigure?.sizeMm ?? null;
+  const shownCrop = shownFigure?.panel?.crop;
   const sizeMm = showPage
     ? ([(fallbackCrop?.page ?? doc.page).w, (fallbackCrop?.page ?? doc.page).h] as const)
-    : (specMm ?? shownFigure?.sizeMm ?? null);
+    : figureMm && shownCrop
+      ? ([figureMm[0] * shownCrop.w, figureMm[1] * shownCrop.h] as const)
+      : figureMm;
   const sizeW = sizeMm?.[0] ?? 0;
   const sizeH = sizeMm?.[1] ?? 0;
   const hasContent = showPage || !!shownFigure;
@@ -3109,7 +3137,15 @@ function PreviewFigureSurface({
   px: number;
   shadow: boolean;
 }) {
+  const inner = cropInnerStyle(source.crop);
   if (source.svgMarkup) {
+    if (inner) {
+      return (
+        <span className={cn("relative block h-full w-full overflow-hidden bg-paper", shadow && "shadow-page")} data-export-thumb-crop>
+          <span data-export-thumb="svg" className="absolute block" style={inner} dangerouslySetInnerHTML={source.svgMarkup} />
+        </span>
+      );
+    }
     return (
       <span
         data-export-thumb="svg"
@@ -3118,7 +3154,16 @@ function PreviewFigureSurface({
       />
     );
   }
-  const src = px && source.plain ? source.plainSrc(px) : source.src;
+  // 舞台宽度是露出那块的宽度：换档按整图（未裁剪）宽度取，与画布同一口径
+  const fullPx = px && source.crop ? px / source.crop.w : px;
+  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
+  if (src && inner) {
+    return (
+      <span className={cn("relative block h-full w-full overflow-hidden bg-paper", shadow && "shadow-page")} data-export-thumb-crop>
+        <RetryImg data-export-thumb="file" src={src} alt="" draggable={false} className="absolute block" style={inner} />
+      </span>
+    );
+  }
   if (src) {
     return (
       <RetryImg
@@ -4083,4 +4128,24 @@ function SubmitCheckEntry({ onOpen }: { onOpen: () => void }) {
       </Button>
     </PremiumLock>
   );
+}
+
+/** 裁剪让露出部分的宽高比变成 图幅比 × (crop.w / crop.h) */
+function cropAspect(crop: CropRect | undefined): number {
+  return crop && crop.w > 0 && crop.h > 0 ? crop.w / crop.h : 1;
+}
+
+/**
+ * 只露裁剪那块：外框按露出部分定盒（`overflow-hidden`），里面整图按未裁剪尺寸摆放——与画布 `PanelView` 同一套几何。
+ * 没裁剪 → null（DOM 与从前逐字节相同）。
+ */
+function cropInnerStyle(crop: CropRect | undefined): React.CSSProperties | null {
+  if (!crop || !(crop.w > 0) || !(crop.h > 0)) return null;
+  return {
+    width: `${100 / crop.w}%`,
+    height: `${100 / crop.h}%`,
+    left: `${(-crop.x / crop.w) * 100}%`,
+    top: `${(-crop.y / crop.h) * 100}%`,
+    maxWidth: "none",
+  };
 }

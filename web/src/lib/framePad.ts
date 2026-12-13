@@ -365,3 +365,41 @@ export interface FrameCanvas {
   exact: boolean
   box: { x: number; y: number; w: number; h: number }
 }
+
+/**
+ * 画布上的裁剪折成原图导出的留白（导出 mm，≤ 0 = 往图幅里裁）：所见即所得——裁过的图单独导出时也只出裁剪那块
+ * （ADR 0028 §2.3 修订，2026-12-13）。`crop` 是相对源图的归一化框（顶原点，与 RenderCore `placement` 同一约定），
+ * 与旋转 / 翻转无关（原图导出不套用那两样）。没有裁剪 / 裁剪不合法 / 没有图幅 → null。
+ */
+export function cropPadMm(
+  panel: Pick<PanelObject, 'crop'> | null | undefined,
+  sizeMm: readonly [number, number] | null | undefined,
+): FramePad | null {
+  const c = panel?.crop
+  if (!c || !sizeMm || !(sizeMm[0] > 0) || !(sizeMm[1] > 0)) return null
+  if (!(c.w > 0) || !(c.h > 0) || c.x < 0 || c.y < 0 || c.x + c.w > 1 + 1e-9 || c.y + c.h > 1 + 1e-9) return null
+  const [w, h] = sizeMm
+  const pad = {
+    l: -c.x * w,
+    t: -c.y * h,
+    r: -Math.max(0, 1 - c.x - c.w) * w,
+    b: -Math.max(0, 1 - c.y - c.h) * h,
+  }
+  return isZeroPad(pad) ? null : pad
+}
+
+/**
+ * 原图导出此刻生效的留白：用户在单图画布上加的留白 + 裁剪折成的负留白（`cropPadMm`）。
+ * 预览、检查、请求都读这一份（`pad_mm`）；全 0 → null（请求与从前逐字节相同）。
+ */
+export function originalExportPad(
+  panel: Pick<PanelObject, 'crop'> | null | undefined,
+  sizeMm: readonly [number, number] | null | undefined,
+  framePad: FramePad | null | undefined,
+): FramePad | null {
+  const crop = cropPadMm(panel, sizeMm)
+  const base = framePad ?? ZERO_PAD
+  if (!crop) return isZeroPad(base) ? null : { ...base }
+  const sum = { l: base.l + crop.l, t: base.t + crop.t, r: base.r + crop.r, b: base.b + crop.b }
+  return isZeroPad(sum) ? null : sum
+}

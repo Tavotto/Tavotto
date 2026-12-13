@@ -20,8 +20,8 @@ import { artifactRequestFields, artifactValidationIssue, isAdoptedPanel, origina
  * ### `scope=original` 里没有布局
  *
  * `original` 段里**根本没有** x/y/w/h、页面尺寸、裁切字段——不是"记得别填"，
- * 是这个类型里没有那几个键。唯一的例外是用户在单图画布上显式加的留白 `pad_mm`（ADR 0161）：
- * 它不是画布变换的漏网，是导出页面本身的定义。想让画布缩放漏进原图导出，得先改这个结构，
+ * 是这个类型里没有那几个键。唯一的例外是 `pad_mm`：用户在单图画布上显式加的留白（ADR 0161），
+ * 加上画布上的**裁剪**折成的负留白（所见即所得，ADR 0028 §2.3 修订）——它们不是画布变换的漏网，是导出页面本身的定义。想让画布缩放漏进原图导出，得先改这个结构，
  * 而改它会当场撞上 `exportRequest.test.ts` 与 `tests/test_export_original.py`。
  * 被忽略的变换逐项进 `ignored`：**忽略而不说等于骗人**（ADR 0028）。
  */
@@ -30,7 +30,7 @@ import type { ExportClipPath, ExportObject, ExportOriginalSource, ExportRequest 
 import { checkFilename, stripOutputExtension, type FilenameReason } from './exportName'
 import { epsFromOffers, epsFromRoute, scriptFromRoute, type ExportOffers, type ExportRoute } from './exportRoute'
 import { getOriginalOutputSpec, type OriginalOutputSpec } from './originalSpec'
-import { isZeroPad } from './framePad'
+import { originalExportPad } from './framePad'
 import { originalSourceFacts, useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { newerObjectCount, toExportObjects } from './exportPayload'
@@ -384,7 +384,12 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
     }
     request.canvas = canvasSegmentOf(input.doc, canvasPdf)
   } else {
-    const sourceOf = (figureId: string, panel: PanelObject | null, spec: OriginalOutputSpec | null): ExportOriginalSource => {
+    const sourceOf = (
+      figureId: string,
+      panel: PanelObject | null,
+      spec: OriginalOutputSpec | null,
+      framePad: FramePad | null = null,
+    ): ExportOriginalSource => {
       const chart = panel?.fileId === figureId && panel.chart ? panel.chart : null
       const patches = panel && (chart || figureOriginFor(panel) !== undefined) ? structuredClone(panel.overrides) : panel ? originalArtifactOverrides(panel) : []
       return {
@@ -403,12 +408,15 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
         px_h: spec?.pixelHeight ?? null,
         source_kind: spec?.sourceKind ?? 'unknown',
         ignored: spec?.ignored ? [...spec.ignored] : [],
+        // 页面 = 图幅 + 留白（ADR 0161）；画布上的裁剪折成负留白一并进来（所见即所得，ADR 0028 §2.3 修订）。
+        // 多页 PDF 的每一页同样带：每页各自走单页原图导出。全 0 时不带这个键（请求与从前逐字节相同）
+        ...padField(originalExportPad(panel?.fileId === figureId ? panel : null, specSizeOf(spec), framePad)),
       }
     }
     if (input.mergePages?.length) {
       request.merge_pdf = { pages: input.mergePages.map((p) => sourceOf(p.figureId, p.panel, p.spec)) }
     } else {
-      request.original = sourceOf(input.figureId ?? '', input.panel ?? null, input.spec ?? null)
+      request.original = sourceOf(input.figureId ?? '', input.panel ?? null, input.spec ?? null, input.framePad ?? null)
       const objects = input.annotations?.length ? toExportObjects([...input.annotations]) : []
       if (objects.length) {
         request.original.objects = objects
@@ -416,11 +424,6 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
         if (below > 0) request.original.objects_below = below
       }
       if (input.figureClip?.length) request.original.clip = [...input.figureClip]
-      const pad = input.framePad
-      if (pad && !isZeroPad(pad)) {
-        const r2 = (v: number) => Math.round(v * 100) / 100
-        request.original.pad_mm = [r2(pad.l), r2(pad.t), r2(pad.r), r2(pad.b)]
-      }
     }
   }
   // 「EPS 按不透明导出」：这次真会发 EPS 且单图带标注才带；不带时请求与从前逐字节相同
@@ -532,4 +535,15 @@ export function pixelPreview(
     return translate('measure.pxSize', { w: spec.pixelWidth, h: spec.pixelHeight })
   }
   return translate('measure.pxSize', { w: px(spec.widthMm), h: px(spec.heightMm) })
+}
+
+/** 原图规格的图幅（mm）；没有规格时 null（没有图幅就不折裁剪） */
+function specSizeOf(spec: OriginalOutputSpec | null): [number, number] | null {
+  return spec && spec.widthMm > 0 && spec.heightMm > 0 ? [spec.widthMm, spec.heightMm] : null
+}
+
+function padField(pad: FramePad | null): { pad_mm?: [number, number, number, number] } {
+  if (!pad) return {}
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  return { pad_mm: [r2(pad.l), r2(pad.t), r2(pad.r), r2(pad.b)] }
 }

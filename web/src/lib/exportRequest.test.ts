@@ -273,6 +273,52 @@ describe('scope', () => {
     expect(request.original!.h_mm).toBe(60)
   })
 
+  describe('画布上的裁剪：原图导出也只出裁剪那块（所见即所得，ADR 0028 §2.3 修订）', () => {
+    const specOf = (id: string) => ({
+      figureId: id, sourceKind: 'raster' as const, widthMm: 80, heightMm: 60, pixelWidth: 800, pixelHeight: 600,
+      dpi: 254, dpiSource: 'metadata' as const, viewportPt: null, transparent: null, origin: 'document' as const,
+      stale: false, fallback: false, ignored: [],
+    })
+    const cropped = () => {
+      useDocumentStore.getState().commit(literal('裁剪'), (d) => {
+        const p0 = d.objects[0] as PanelObject
+        p0.crop = { x: 0.25, y: 0.1, w: 0.5, h: 0.6 }
+      })
+      return useDocumentStore.getState().doc.objects[0] as PanelObject
+    }
+
+    it('裁剪折成负留白进 pad_mm：页面 = 图幅里裁剪那块（80×0.5 × 60×0.6）', () => {
+      const p = cropped()
+      const { request } = buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId) }))
+      expect(request.original!.pad_mm).toEqual([-20, -6, -20, -18])
+      expect(request.original!.w_mm).toBe(80)
+      expect(80 + -20 + -20).toBe(40)
+      expect(request.original!.ignored).toEqual([])
+    })
+
+    it('与单图画布的留白相加（同一份 pad_mm）', () => {
+      const p = cropped()
+      const { request } = buildExportRequest(
+        inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId), framePad: { l: 2, t: 2, r: 2, b: 2 } }),
+      )
+      expect(request.original!.pad_mm).toEqual([-18, -4, -18, -16])
+    })
+
+    it('多页 PDF 的每一页同样带裁剪', () => {
+      const p = cropped()
+      const { request } = buildExportRequest(
+        inputOf({ scope: 'original', formats: ['pdf'], mergePages: [{ figureId: p.fileId, panel: p, spec: specOf(p.fileId) }] }),
+      )
+      expect(request.merge_pdf!.pages[0].pad_mm).toEqual([-20, -6, -20, -18])
+    })
+
+    it('没裁剪：不带 pad_mm（请求与从前逐字节相同）', () => {
+      const p = useDocumentStore.getState().doc.objects[0] as PanelObject
+      const { request } = buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId) }))
+      expect(Object.keys(request.original!)).not.toContain('pad_mm')
+    })
+  })
+
   it('画布范围发的是页面 + z 序对象，隐藏对象不发', () => {
     useDocumentStore.getState().commit(literal('藏一个'), (d) => {
       d.objects = [

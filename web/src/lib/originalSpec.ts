@@ -27,7 +27,8 @@ import { figureOriginFor } from './figureSnapshot'
  *
  * * **不读 x/y/w/h 来当尺寸**。用户把面板在画布上缩到 40 mm，图还是原来那么
  *   大；跟着缩的话字号会一起缩，那正是共享规则 §8 要挡的「原图导出偷偷套用
- *   画布缩放」。缩放/裁剪/旋转/翻转/透明度只进 `ignored`，让界面说出来。
+ *   画布缩放」。缩放/旋转/翻转/透明度只进 `ignored`，让界面说出来；**裁剪套用**
+ *   （所见即所得，ADR 0028 §2.3 修订：折成 `pad_mm` 的负留白，`framePad.originalExportPad`）。
  * * **不猜密度**。位图的 dpi 由后端按文件格式解析（`engine/originalspec.py`），
  *   文件没写就报 `assumed` 并带着这个标记一路到界面。
  * * **不发明一张不存在的图**：`getOriginalOutputSpec()` 对文档与素材清单都不
@@ -56,7 +57,7 @@ export type DpiSource = 'metadata' | 'assumed' | 'derived' | 'unknown'
 export type SpecOrigin = 'render_metadata' | 'document' | 'asset' | 'fallback'
 
 /** 画布上设了、但原图导出不套用的变换 */
-export type IgnoredTransform = 'scale' | 'crop' | 'rotation' | 'flip' | 'opacity'
+export type IgnoredTransform = 'scale' | 'rotation' | 'flip' | 'opacity'
 
 export interface OriginalOutputSpec {
   /** 素材 id（文件相对路径，或 `runtime:` 前缀的稳定 id） */
@@ -263,7 +264,7 @@ export function ignoredTransforms(panel: PanelObject | null): IgnoredTransform[]
   ) {
     out.push('scale')
   }
-  if (panel.crop) out.push('crop')
+  // 裁剪**套用**（所见即所得，ADR 0028 §2.3 修订，2026-12-13）：折成 `pad_mm` 的负留白，不再列为忽略
   if (panel.rotation) out.push('rotation')
   if (panel.flipH || panel.flipV) out.push('flip')
   if (panel.opacity != null && panel.opacity < 1) out.push('opacity')
