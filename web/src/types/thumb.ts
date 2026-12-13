@@ -31,6 +31,15 @@ export interface ThumbObject {
   shape?: string
   /** 自由路径（ADR 0185）：子路径（比例坐标）。草图里锚点太多时后端不带它，缩略图退回外框 */
   subpaths?: PathSubpath[]
+  /**
+   * 面板：画布上的裁剪 / 90° 旋转 / 翻转 / 透明度（字段名与 `PanelObject` 逐字相同，内存里的对象直接满足）。
+   * 缩略图按画布那样画（导出预览要和画布一致）；草图不带它们时就是整图、不旋转。
+   */
+  crop?: { x: number; y: number; w: number; h: number }
+  rotation?: number
+  flipH?: boolean
+  flipV?: boolean
+  opacity?: number
 }
 
 /** 缩略图的页面比例（mm）。 */
