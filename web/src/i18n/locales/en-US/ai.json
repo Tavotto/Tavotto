@@ -869,7 +869,7 @@
       "color": "Color",
       "noX": "No X axis",
       "wide": {
-        "heading": "Table layout",
+        "heading": "Data layout",
         "groups": "Each column is a group",
         "xy_pairs": "Each column pair is x / y"
       },

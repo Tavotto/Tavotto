@@ -66,6 +66,7 @@ def test_xy_pairs_draw_one_line_per_pair_and_verify(project):
     text = script.read_text(encoding="utf-8")
     assert "STACK_XS = ['strain_1', 'strain_2', 'strain_3']" in text
     assert "STACK_X_NAME = 'strain'" in text
+    assert "YLABEL = 'stress (MPa)'" in text  # 不是合成的 `value`
 
 
 def test_each_column_is_a_group(project):
