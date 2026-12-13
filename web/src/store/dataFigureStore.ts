@@ -300,7 +300,7 @@ interface DataFigureStore {
   setReplicates: (merged: boolean) => void
   /** 右栏横轴下拉里的「每列是一组」/「每两列是一组 x / y」（`answers.wide`）：选了就清掉横轴 / 纵轴 / 分组与它们绑定的键，照这种排布重出；算动了列角色 */
   setWide: (wide: AiDataWide) => void
-  /** 依据行上的「改为按列绘制」：去掉「读懂数据」自动套用的排布（ADR 0178 修订 2026-12-13）；同一份建议不再自动套用 */
+  /** 依据行上的「改为手动选列」：去掉「读懂数据」自动套用的排布（ADR 0178 修订 2026-12-13）；同一份建议不再自动套用 */
   revertWide: () => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
@@ -1614,7 +1614,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 
     revertWide: () => {
       if (get().drawingId) return
-      // 依据行上的「改为按列绘制」：去掉自动套用的排布；`autoPicks.wide` 留着，同一份建议不会再自动套一次
+      // 依据行上的「改为手动选列」：去掉自动套用的排布；`autoPicks.wide` 留着，同一份建议不会再自动套一次
       reask((a) => {
         const { wide: _w, ...rest } = a
         return rest

@@ -154,7 +154,7 @@ export function CandidateStage({
   xScale?: 'log' | 'linear' | null
   /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
   replicates?: 'merged' | 'split' | null
-  /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为按列绘制」；没有 = null */
+  /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为手动选列」；没有 = null */
   wideAuto?: AiDataWide | null
 }) {
   const { t, i18n } = useTranslation('ai')

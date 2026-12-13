@@ -1,6 +1,6 @@
 /**
  * 「读懂数据」判的数据排布自动套用（维护者 2026-12-13 裁决，ADR 0178 修订）：后端两边都同意才在建议里给 `answers.wide`；
- * 前端与别的建议一样，用户没动过列角色 / 排布就直接套用（请求带 `answers.wide`、记进 `autoPicks`）；依据行「改为按列绘制」去掉它，
+ * 前端与别的建议一样，用户没动过列角色 / 排布就直接套用（请求带 `answers.wide`、记进 `autoPicks`）；依据行「改为手动选列」去掉它，
  * 同一份建议不再自动套第二次；用户自己动过就只留给胶囊。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

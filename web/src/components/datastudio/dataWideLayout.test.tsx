@@ -138,13 +138,13 @@ describe('横轴下拉里的「数据排布」', () => {
 })
 
 describe('依据行：读懂数据自动套用的排布', () => {
-  it('自动套用的排布写明一句，点「改为按列绘制」去掉 answers.wide；用户自己选的不说', async () => {
+  it('自动套用的排布写明一句，点「改为手动选列」去掉 answers.wide；用户自己选的不说', async () => {
     seed({ answers: { wide: 'xy_pairs' }, autoPicks: { wide: 'xy_pairs' }, roles: rolesOf('xy_pairs') as never })
     propose.mockResolvedValue(ok(null))
     await mount(<DataDraft />)
-    expect(document.body.textContent).toContain('已按 AI 的判断，将每两列作为一组 x / y 绘制。')
+    expect(document.body.textContent).toContain('已由 AI 识别为每两列一组 x / y。')
     const btn = one<HTMLButtonElement>('[data-candidate-wide-revert]')
-    expect(btn.textContent).toBe('改为按列绘制')
+    expect(btn.textContent).toBe('改为手动选列')
     await act(async () => btn.click())
     await flush()
     expect(propose).toHaveBeenCalledTimes(1)
@@ -154,7 +154,7 @@ describe('依据行：读懂数据自动套用的排布', () => {
   it('用户自己在下拉里选的排布：不出这一句，也没有改回按钮', async () => {
     seed({ answers: { wide: 'xy_pairs' }, autoPicks: {}, roles: rolesOf('xy_pairs') as never })
     await mount(<DataDraft />)
-    expect(document.body.textContent).not.toContain('已按 AI 的判断')
+    expect(document.body.textContent).not.toContain('已由 AI 识别')
     expect(qa('[data-candidate-wide-revert]')).toHaveLength(0)
   })
 })
