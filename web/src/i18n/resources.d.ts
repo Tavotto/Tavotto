@@ -597,6 +597,11 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "wideAuto": {
+          "groups": "已按 AI 的判断，将每列作为一组绘制。",
+          "xy_pairs": "已按 AI 的判断，将每两列作为一组 x / y 绘制。"
+        },
+        "wideRevert": "改为按列绘制",
         "xAlso": "横轴有 {{x}} 个不同取值",
         "xBasis": {
           "date": "横轴采用「{{column}}」：该列是日期。",

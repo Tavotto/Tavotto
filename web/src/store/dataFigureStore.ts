@@ -36,7 +36,7 @@ import { isCommitInProgress, pollCommit } from '@/lib/dataCommitPoll'
 import { currentProjectId } from '@/lib/session'
 import { candidateIdentity, candidatesFromResponse, sameDrawing, groupLevelsFromResponse, headerRowFromResponse, mixedFromResponse, rolesFromResponse, sourcesFromResponse, unitsRowFromResponse, type Candidate, type GroupSource, type ColumnRoles, type MixedColumn, type ThumbState } from '@/lib/dataFigureAdapter'
 import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, isStaleProposeCode, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
-import { SUGGEST_KEYS, diffSuggestion, suggestionFrom, type Suggestion, type SuggestionDiff } from '@/lib/dataUnderstanding'
+import { SUGGEST_KEYS, diffSuggestion, patchOf, suggestionFrom, type Suggestion, type SuggestionDiff } from '@/lib/dataUnderstanding'
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
 import { makeOrigin } from '@/lib/dataFigureOrigin'
 import { useFigureOriginStore } from '@/store/figureOriginStore'
@@ -300,6 +300,8 @@ interface DataFigureStore {
   setReplicates: (merged: boolean) => void
   /** 右栏横轴下拉里的「每列是一组」/「每两列是一组 x / y」（`answers.wide`）：选了就清掉横轴 / 纵轴 / 分组与它们绑定的键，照这种排布重出；算动了列角色 */
   setWide: (wide: AiDataWide) => void
+  /** 依据行上的「改为按列绘制」：去掉「读懂数据」自动套用的排布（ADR 0178 修订 2026-12-13）；同一份建议不再自动套用 */
+  revertWide: () => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -821,13 +823,18 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     return sel ? get().headerRows[sel.path] != null : false
   }
 
+  /** 用户自己动过列角色（横轴 / 纵轴 / 分组）或数据排布：自动套用写进 `answers` 的键（值还是套用时的那个）不算 */
+  function userTouched(answers: Record<string, unknown>, autoPicks: Record<string, unknown>): boolean {
+    return [...SUGGEST_KEYS, 'wide'].some((k) => k in answers && !(k in autoPicks && sameValue(answers[k], autoPicks[k])))
+  }
+
   /** 套用一份（已核过与此刻不同的）建议：等同用户自己改了映射 / 指了表头行，再出候选 */
   function applyDiff(d: SuggestionDiff): void {
     stopUnderstanding()
     set({ understanding: false, suggestion: null })
     const sel = get().selected
     // 套进 `answers` 的补丁（含 `x_measure`，它不对应任何下拉）；记下来：这些键不算用户动过，也不会因同一份建议再套一次
-    const patch: Record<string, unknown> = { ...d.picks, ...(d.xMeasure !== undefined ? { x_measure: d.xMeasure } : {}) }
+    const patch = patchOf(d)
     set((s) => ({ autoPicks: { ...s.autoPicks, ...patch } }))
     if (d.headerRow !== null && sel && !get().group) {
       // 换了表头行：列也跟着变，列名建议是按重读后的表给的——和 `setHeaderRow` 同一条路，但把建议的列一起带上
@@ -862,10 +869,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     }
     const { answers, autoPicks } = get()
     // 自动套用写进去的键不算「动过」（值还是套用时的那个）；用户自己改过的才算
-    const touched = SUGGEST_KEYS.some((k) => k in answers && !(k in autoPicks && sameValue(answers[k], autoPicks[k])))
-    // 同一份补丁已经自动套用过一次、这里仍不同（后端没采纳）：不再套第二遍，也不弹胶囊——点了也是同一个结果
-    const again = d.headerRow === null && Object.keys(d.picks).length + (d.xMeasure !== undefined ? 1 : 0) > 0 &&
-      Object.entries({ ...d.picks, ...(d.xMeasure !== undefined ? { x_measure: d.xMeasure } : {}) }).every(([k, v]) => k in autoPicks && sameValue(autoPicks[k], v))
+    const touched = userTouched(answers, autoPicks)
+    // 同一份补丁已经自动套用过一次、这里仍不同（后端没采纳 / 用户点了改回）：不再套第二遍，也不弹胶囊——点了也是同一个结果
+    const patch = patchOf(d)
+    const again = d.headerRow === null && Object.keys(patch).length > 0 && Object.entries(patch).every(([k, v]) => k in autoPicks && sameValue(autoPicks[k], v))
     if (again) return
     if (!touched && !get().drawingId) {
       applyDiff(d)
@@ -1605,6 +1612,15 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }, { autoPicks: auto })
     },
 
+    revertWide: () => {
+      if (get().drawingId) return
+      // 依据行上的「改为按列绘制」：去掉自动套用的排布；`autoPicks.wide` 留着，同一份建议不会再自动套一次
+      reask((a) => {
+        const { wide: _w, ...rest } = a
+        return rest
+      })
+    },
+
     setXScale: (scale) => {
       if (get().drawingId) return
       reask((a) => {
@@ -1790,7 +1806,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
       if (phase !== 'ready' && phase !== 'nothing') return
       // 「用户动过下拉」与 `onUnderstood` 同一口径：自动套用写进 `answers` 的键（`autoPicks`）不算
-      if (SUGGEST_KEYS.some((k) => k in answers && !(k in autoPicks && sameValue(answers[k], autoPicks[k])))) return
+      if (userTouched(answers, autoPicks)) return
       // 上一个 AI 自动填的答案要拿掉再发：后端见到 x / y / group / x_measure 就认为用户定了、不再问模型，新的 AI 就永远问不到；用户自己定的（上面已经拦下）才保留
       const strip = (a: Record<string, unknown>) => {
         const o = { ...a }

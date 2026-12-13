@@ -6,7 +6,7 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
-import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
+import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
@@ -111,6 +111,7 @@ export function CandidateStage({
   roleNotes,
   xScale,
   replicates,
+  wideAuto,
   ai,
   compact = false,
 }: {
@@ -153,6 +154,8 @@ export function CandidateStage({
   xScale?: 'log' | 'linear' | null
   /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
   replicates?: 'merged' | 'split' | null
+  /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为按列绘制」；没有 = null */
+  wideAuto?: AiDataWide | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -246,7 +249,7 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -276,6 +279,17 @@ export function CandidateStage({
                 scale === 'log' ? t('dataFigureV2.basis.xLog') : null,
               ],
               i18n.language,
+            )}
+            {wideAuto && (
+              <button
+                type="button"
+                data-candidate-wide-revert={wideAuto}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().revertWide()}
+                className={BASIS_SWITCH}
+              >
+                {t('dataFigureV2.basis.wideRevert')}
+              </button>
             )}
             {replicates && (
               <button
