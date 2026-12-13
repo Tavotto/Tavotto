@@ -83,6 +83,7 @@ def produce(
         msg = f"{p['object_id']}: {p['code']} {''.join(p.get('chars', []))}".rstrip()
         if msg not in job.warnings:
             job.warnings.append(msg)
+            job.warning_items.append(_warning_item(p, msg))
     for oid in rp.dropped_hidden:
         msg = f"{oid}: hidden"
         if msg not in job.warnings:
@@ -596,6 +597,18 @@ def plan_facts(rp: plan.RenderPlan) -> dict:
 
 def _raster_gaps(rp: plan.RenderPlan) -> list[dict]:
     return [g for fmt in exportreq.RASTER_FORMATS for g in (rp.unsupported.get(fmt) or [])]
+
+
+#: 渲染计划 problem 里进界面文案的键（`chars` 是字符 / 公式源码，`font` / `reason` 只 `source_font_unavailable` 有）。
+_WARNING_ITEM_KEYS = ("code", "object_id", "chars", "font", "reason")
+
+
+def _warning_item(problem: dict, message: str) -> dict:
+    """渲染计划 problem → 导出警告的结构化形态：界面按 `code` + 参数取文案，不显示 `message` 原句。"""
+    item = {k: problem[k] for k in _WARNING_ITEM_KEYS if k in problem}
+    item["chars"] = [str(c) for c in item.get("chars", [])]
+    item["message"] = message
+    return item
 
 
 def _svg_panel_gap(

@@ -274,6 +274,21 @@ export function backendErrorText(e: unknown): string {
 }
 
 /**
+ * 同 `backendErrorText`，但后端给了 code、本前端却没有这个 code 的文案时，显示调用方给的一句正式说明，
+ * 而不是后端原文（原文是英文诊断句，不给用户看）。没有 code 的失败（网络中断等）照旧透出。
+ */
+export function backendIssueText(code: string, params: Record<string, unknown>, fallback: string): string {
+  const m = backendCodeMsg(code, params, '')
+  return m.key === 'literal' ? fallback : formatMessage(m)
+}
+
+export function backendCodedErrorText(e: unknown, fallback: string): string {
+  const m = backendErrorMsg(e)
+  const coded = e instanceof ApiError && typeof e.body?.code === 'string' && e.body.code !== ''
+  return m.key === 'literal' && coded ? fallback : formatMessage(m)
+}
+
+/**
  * 同一条错误的**描述符**版本，给活得比一次渲染长的地方用（常驻错误 toast、
  * 确认框、历史标签）。
  *
@@ -365,6 +380,10 @@ export function backendCodeMsg(
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"
   if (code === 'script_needs_arguments' && Number(params?.argv_count) > 0) {
     return msg('backend.script_rejected_arguments', params ?? {}, 'errors')
+  }
+  // 数据表的逐格诊断（`chartdata` 的 `data_*`）并进了 `bind_evidence_invalid`：按诊断自己的码说话（第几行第几列、什么问题）
+  if (code === 'bind_evidence_invalid' && typeof params?.issue_code === 'string' && i18n.exists(`backend.${params.issue_code}`, { ns: 'errors' })) {
+    return msg(backendTextKey(params.issue_code, params), params, 'errors')
   }
   if (code && i18n.exists(`backend.${code}`, { ns: 'errors' })) {
     return msg(backendTextKey(code, params), params ?? {}, 'errors')
@@ -2824,12 +2843,24 @@ export type ExportJobStatus =
   | 'conflict'
   | 'unknown'
 
+/** 渲染计划 problems 的结构化形态（后端 `warning_items`）：界面按 `code` 取文案，`message` 只用来与 `warnings` 里的原句配对 */
+export interface ExportWarningItem {
+  code: string
+  object_id?: string
+  chars?: string[]
+  font?: string
+  reason?: string
+  message: string
+}
+
 export interface ExportJob {
   job_id: string
   status: ExportJobStatus
   request?: Record<string, unknown>
   outputs: ExportOutput[]
   warnings: string[]
+  /** 老服务端没有 */
+  warning_items?: ExportWarningItem[]
   /** `overwrite: 'ask'` 撞上已有文件时，撞的是哪几个名字 */
   conflicts: string[]
   export_dir?: string

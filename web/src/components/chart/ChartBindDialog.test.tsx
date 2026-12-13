@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChartBindDialog } from './ChartBindDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { ApiError } from '@/lib/api'
 import { chartBind, chartCompute, chartInspect, chartTable } from '@/lib/chartApi'
 import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
 import { literal } from '@/i18n'
@@ -447,5 +448,38 @@ describe('axes read from the original chart', () => {
     expect(document.querySelector('[data-chart-axes-read]')!.getAttribute('data-chart-axes-read')).toBe('one')
     expect(document.querySelector('[data-chart-axes-read]')!.textContent).toContain('X 轴请填')
     expect(step3()).toBe('todo')
+  })
+})
+
+describe('数据表诊断显示正式文案，不露英文原文与码名', () => {
+  it('已登记的 data_* 码按行列取文案', async () => {
+    vi.mocked(chartTable).mockResolvedValueOnce({ columns: ['x', 'a'], rows: 2, issue: { code: 'data_not_numeric', detail: "column 'a': 'abc'", row: 3, col: 2, column: 'a' } })
+    await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x,a\n0,1\n1,abc' }))
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('第 3 行第 2 列')
+    expect(text).not.toContain("column 'a'")
+    expect(text).not.toContain('data_not_numeric')
+  })
+
+  it('未登记的诊断码走通用正式句，不显示后端原文', async () => {
+    vi.mocked(chartTable).mockResolvedValueOnce({ columns: ['x'], rows: 1, issue: { code: 'data_from_the_future', detail: 'raw english detail' } })
+    await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x\n1' }))
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('数据或校准信息有误')
+    expect(text).not.toContain('raw english detail')
+    expect(text).not.toContain('data_from_the_future')
+  })
+
+  it('确认被 422 拒绝：bind_evidence_invalid + 诊断参数 → 按行列取文案；未知码 → 通用句', async () => {
+    const coded = (body: Record<string, unknown>) => new ApiError('dataset has issues: [{...}]', 422, body)
+    vi.mocked(chartBind).mockRejectedValueOnce(coded({ code: 'bind_evidence_invalid', error: 'dataset has issues: []', params: { issue_code: 'data_thousands_separator', row: 4, col: 2 } }))
+    await fillMinimal()
+    await act(async () => button('preview').click())
+    expect(document.body.textContent).toContain('第 4 行第 2 列')
+    expect(document.body.textContent).not.toContain('dataset has issues')
+    vi.mocked(chartBind).mockRejectedValueOnce(coded({ code: 'bind_from_the_future', error: 'raw english detail' }))
+    await act(async () => button('preview').click())
+    expect(document.body.textContent).toContain('数据或校准信息有误')
+    expect(document.body.textContent).not.toContain('bind_from_the_future')
   })
 })

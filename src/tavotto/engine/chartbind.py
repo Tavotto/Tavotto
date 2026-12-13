@@ -45,12 +45,25 @@ ERROR_CODES = (
 
 
 class BindError(ValueError):
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", params: dict | None = None) -> None:
         if code not in ERROR_CODES:
             raise AssertionError(f"undisclosed bind error: {code}")
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
+        #: 结构化参数（界面按码取文案、填占位符；`detail` 的英文原文只给日志 / 诊断）
+        self.params = dict(params or {})
+
+
+def _issue_params(issue: dict) -> dict:
+    """数据表第一条阻断诊断 → 错误体 params：`issue_code` 是 `chartdata` 的 `data_*` 码，其余是定位。"""
+    out: dict = {"issue_code": str(issue.get("code", ""))}
+    for key in ("row", "col"):
+        if isinstance(issue.get(key), int):
+            out[key] = issue[key]
+    if isinstance(issue.get("column"), str):
+        out["column"] = issue["column"]
+    return out
 
 
 def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
@@ -126,7 +139,11 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
             if i.get("column") not in (parsed.get("text_columns") or {})
         ]
         if blocking:
-            raise BindError("bind_evidence_invalid", f"dataset has issues: {blocking[:3]}")
+            raise BindError(
+                "bind_evidence_invalid",
+                f"dataset has issues: {blocking[:3]}",
+                _issue_params(blocking[0]),
+            )
     elif image_only and not (request.get("dataset_text") or "").strip():
         # 纯网格绑定：没有标量数据表是合法的
         parsed = {"columns": {}, "text_columns": {}, "issues": []}
@@ -135,7 +152,11 @@ def build_model_and_binding(request: dict, *, engine_identity: dict) -> dict:
         text_cols = parsed.get("text_columns") or {}
         blocking = [i for i in parsed["issues"] if i.get("column") not in text_cols]
         if blocking:
-            raise BindError("bind_evidence_invalid", f"dataset has issues: {blocking[:3]}")
+            raise BindError(
+                "bind_evidence_invalid",
+                f"dataset has issues: {blocking[:3]}",
+                _issue_params(blocking[0]),
+            )
     columns = parsed["columns"]
     if not columns and not image_only:
         raise BindError("bind_column_missing", "no fully numeric columns in the dataset")
