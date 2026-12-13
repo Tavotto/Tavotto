@@ -185,7 +185,7 @@ function watchReopenAdmission(page: Page, guard: Guard) {
   }
 }
 
-async function seed(request: APIRequestContext, baseURL: string, ids: string[], docId: string) {
+async function seed(request: APIRequestContext, baseURL: string, ids: string[], docId: string, opts: { uncropped?: boolean } = {}) {
   const projects = await request.get(`${baseURL}/api/projects`)
   expect(projects.ok()).toBe(true)
   const { default: pj } = await projects.json() as { default: string }
@@ -204,7 +204,7 @@ async function seed(request: APIRequestContext, baseURL: string, ids: string[], 
     nativeW: info.native_w_mm, nativeH: info.native_h_mm, pxW: info.px_w, pxH: info.px_h,
     x: 15 + 105 * index, y: 20, w: 84, h: 63,
     crop: { x: 0.025, y: 0.015, w: 0.95, h: 0.95 }, figureFrame: 1, overrides: [],
-  }))
+  })).map((p) => (opts.uncropped ? (({ crop: _crop, ...rest }) => ({ ...rest, w: rest.nativeW * 0.84, h: rest.nativeH * 0.84 }))(p) as Panel : p))
   const doc = {
     schema: 3, project: { id: docId, name: 'Guarded PNG acceptance' },
     canvases: [{ id: 'c1', name: 'Guarded PNG', page: { w: 225, h: 110 }, objects, guides: [] }],
@@ -550,6 +550,36 @@ test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and origin
     span(panel.crop.y, panel.crop.h, panel.pxH),
   ])
   source.expectUnchanged()
+})
+
+test('guarded PNG: not cropped on the canvas → original export copies the disk PNG byte for byte', async ({ app, page }, testInfo) => {
+  // 所见即所得的另一半（ADR 0028 §6）：画布上没有任何呈现时，原图导出仍原样照抄磁盘 PNG（`copiesSourceVerbatim`）
+  test.setTimeout(240_000)
+  const source = sourceProject(testInfo.outputPath('source'), false)
+  const a = await app({ figures: source.figures })
+  const data = await seed(page.request, a.baseURL, ['a'], 'guarded-png-verbatim', { uncropped: true })
+  await page.goto(`${a.baseURL}/${data.query}`)
+  await expect(await only(object(page, 'a'))).toBeVisible({ timeout: 60_000 })
+  await paintedOriginal(page, 'a', source.png)
+  const dialog = await openOriginalExport(page, 'a')
+  const started = page.waitForResponse(r => endpoint(r, '/api/export/start'))
+  await dialog.locator('[data-export-start]').click()
+  const start = await started
+  expect(start.ok()).toBe(true)
+  const original = start.request().postDataJSON().original
+  for (const k of ['crop', 'rotation', 'flip_h', 'flip_v', 'opacity']) expect(original).not.toHaveProperty(k)
+  const job = await start.json() as { job_id: string; export_dir: string }
+  let result: { status: string; outputs: { status: string; format: string; name: string }[] } | undefined
+  await expect.poll(async () => {
+    const r = await page.request.get(`${a.baseURL}/api/export/state${data.query}&job_id=${encodeURIComponent(job.job_id)}`)
+    expect(r.ok()).toBe(true)
+    result = await r.json()
+    return result!.status
+  }, { timeout: 120_000 }).toBe('done')
+  const png = result!.outputs.find(o => o.format === 'png')!
+  expect(png.status).toBe('done')
+  expect(readFileSync(path.join(job.export_dir, png.name))).toEqual(source.png)
+  expect(readFileSync(path.join(source.figures, FILE))).toEqual(source.png)
 })
 
 test('guarded PNG: independent A→B→A variants survive empty-context reopen and refuse changed bytes', async ({ app, browser }, testInfo) => {
