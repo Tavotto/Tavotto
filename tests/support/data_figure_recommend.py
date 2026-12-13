@@ -181,7 +181,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "hist_groups": ("legal_uncoded", "distribution", "分组直方图"),
     "density_groups": ("legal_uncoded", "distribution", "分组核密度"),
     # no_template：族有资格规则、没有模板（`RENDERABLE` 之外）
-    "paired_lines": ("no_template", "paired", "配对连线 + 原始点"),
+    "paired_lines": ("coded", "paired", "配对连线 + 原始点"),
     "heatmap": ("no_template", "matrix", "热图"),
     "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
     "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
@@ -504,6 +504,15 @@ def _shape(
             "box_points_single": [("box", "none", "main"), ("jitter", "none", "overlay")],
         }[method]
         return mk("distribution", lay, ys=[y])
+    if method == "paired_lines":
+        if not grp or not unit:
+            return None
+        lay = [
+            ("paired_lines", "none", "main"),
+            ("points", "none", "overlay"),
+            ("hline_summary", "mean_sd", "overlay"),
+        ]
+        return mk("paired", lay, ys=[y], x=grp, unit=unit, paired=True)
     if method == "trend_facets":
         if not x or len(ys) < 2 or grp:
             return None
@@ -531,6 +540,7 @@ _QUESTION_PICK = {
     "pick_group": "group",
     "pick_x": "x",
     "pick_design": "design",
+    "pick_pairing": "design",
     "pick_unit": "unit",
 }
 
@@ -573,8 +583,8 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
     profile, entry, values = table_inputs(case, root / "uni")
     picks = case["picks"]
     conf = r.Confirmed()
-    if picks.get("design") == "repeated":
-        conf = r.Confirmed("repeated", picks.get("unit"))
+    if picks.get("design") in ("repeated", "paired"):
+        conf = r.Confirmed(picks["design"], picks.get("unit"))
     cands = _lazy_candidates(profile, values, case, conf)
     if cands is None or not cands.items:
         return set(), None

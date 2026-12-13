@@ -312,8 +312,9 @@ interface DataFigureStore {
   dataSha256: string | null
   /** 这批候选按什么看图目的排的（响应的 `purpose`）；右栏「目的」一行显示它的 `code`，没有 / `code` 为 null / 选项不足两个 = 不出这一行 */
   purpose: AiDataPurpose | null
-  /** 「是不是同一对象重复测量」这个问题出现过（`defaults` 里有 `pick_design`）：确认之后后端不再问，但那一行要留着（可再改），所以只增不减，直到换文件 */
-  designAsked: boolean
+  /** 「是不是同一对象重复测量」这个问题出现过（`defaults` 里有 `pick_design` = true；有 `pick_pairing`「两个条件下是不是同一批对象」= `'paired'`）：
+   *  确认之后后端不再问，但那一行要留着（可再改），所以只增不减，直到换文件 */
+  designAsked: boolean | 'paired'
   /** 只换预览，不发请求、不创建 */
   selectPreview: (id: string) => void
   /** 读「让 AI 整理数据」整理好的表：会话号 + 第几轮（同一轮不重复出）；null = 读原始文件 */
@@ -460,7 +461,7 @@ const initial = {
   /** 这批候选读的数据文件原始字节的 sha256（响应的 `data_sha256`；合画 / 旧后端没有 = null）：画成后记进图的来历 */
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
-  designAsked: false,
+  designAsked: false as boolean | 'paired',
   // 草稿自己的规范绑定只在 `initial`：换文件 / 关标签（`idleDraft`）不清它，项目代际（`clear()`）与重新进入（`enter()`）才清
   specBinding: null as DocumentProfile | null,
   bindingCaptured: false,
@@ -501,7 +502,7 @@ const idleDraft = {
   errorConfirmed: false,
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
-  designAsked: false,
+  designAsked: false as boolean | 'paired',
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
   prepared: null as string | null,
@@ -1031,7 +1032,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       dataSha256: res.data_sha256 ?? null,
       preparedInfo: prepared && 'prepared' in res ? (res.prepared ?? null) : null,
       purpose: res.purpose && res.purpose.code ? res.purpose : null,
-      designAsked: get().designAsked || (res.defaults ?? []).some((d) => d.question_code === 'pick_design'),
+      designAsked:
+        ((res.defaults ?? []).some((d) => d.question_code === 'pick_pairing') ? 'paired' : (res.defaults ?? []).some((d) => d.question_code === 'pick_design')) ||
+        get().designAsked,
     }
     if (res.kind === 'candidates' && Array.isArray(res.items) && res.items.length > 0) {
       restoredSession = null

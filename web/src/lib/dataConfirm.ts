@@ -7,6 +7,8 @@ import type { Candidate } from '@/lib/dataFigureAdapter'
 
 export const ERROR_KINDS = ['sd', 'sem', 'ci95'] as const
 export const DESIGNS = ['unsure', 'independent', 'repeated'] as const
+/** 「两个条件下是不是同一批对象」（`pick_pairing`）的选项：答案键同是 `design`，文案另一组（`confirm.pairingOption`） */
+export const PAIRINGS = ['unsure', 'independent', 'paired'] as const
 export const isErrorKind = (v: unknown): v is (typeof ERROR_KINDS)[number] => typeof v === 'string' && (ERROR_KINDS as readonly string[]).includes(v)
 
 export interface ConfirmState {
@@ -29,9 +31,12 @@ export interface ConfirmState {
   designDone: boolean
   /** 重复测量问过、还没答 */
   pendingDesign: boolean
+  /** 这一行问的是哪一题：重复测量（`design`）还是配对（`pairing`）——行名与选项文案按它取 */
+  designTopic: 'design' | 'pairing'
+  designOptions: readonly string[]
 }
 
-export function confirmStateOf(shown: Candidate | null, answers: Record<string, unknown>, errorConfirmed: boolean, designAsked: boolean): ConfirmState {
+export function confirmStateOf(shown: Candidate | null, answers: Record<string, unknown>, errorConfirmed: boolean, designAsked: boolean | 'paired'): ConfirmState {
   const errKind = shown?.error ?? null
   const colFacts = shown?.error_columns && shown.error_columns.length > 1 ? shown.error_columns : null
   // 多个 y 各配各的误差列：各列都由列名自己说明才算「说明了」（单个 y 看 `error_stated`）
@@ -40,7 +45,7 @@ export function confirmStateOf(shown: Candidate | null, answers: Record<string, 
   const mixedUnsure = kindsDiffer && colFacts!.some((c) => c.kind === 'unknown' || (!c.stated && !errorConfirmed))
   // 点选过（`error_confirmed` / `answers.error`）或列名自己说明了（`error_stated`）都算已知；现成的误差列没说明是哪一种（`unknown`）且没点选 = 待确认
   const errorDone = errKind != null && (errorConfirmed || isErrorKind(answers.error) || (statedAll && errKind !== 'unknown'))
-  const designDone = answers.design === 'independent' || answers.design === 'repeated'
+  const designDone = answers.design === 'independent' || answers.design === 'repeated' || answers.design === 'paired'
   const pendingError = (errKind != null && !errorDone) || mixedUnsure
   return {
     errKind,
@@ -52,6 +57,8 @@ export function confirmStateOf(shown: Candidate | null, answers: Record<string, 
     errorNow: pendingError ? (mixedUnsure ? 'mixed' : errKind === 'unknown' ? 'unsure' : errKind) : null,
     errorLocked: shown?.error_source === 'column' && statedAll,
     designDone,
-    pendingDesign: designAsked && !designDone,
+    pendingDesign: designAsked !== false && !designDone,
+    designTopic: designAsked === 'paired' ? 'pairing' : 'design',
+    designOptions: designAsked === 'paired' ? PAIRINGS : DESIGNS,
   }
 }

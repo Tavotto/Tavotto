@@ -10,7 +10,7 @@ import { draftClearJournal, draftPickJournal, draftPickV2Only, specParts } from 
 import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
 import { previewOf } from '@/lib/dataFigureAdapter'
-import { confirmStateOf, DESIGNS, ERROR_KINDS } from '@/lib/dataConfirm'
+import { confirmStateOf, ERROR_KINDS } from '@/lib/dataConfirm'
 import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, type RoleKey } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
@@ -120,25 +120,26 @@ export function DataPanel() {
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
   const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
-  const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
+  const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign, designTopic, designOptions } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
   const usedKinds = kindsDiffer && !mixedUnsure
     ? [...new Set(colFacts!.map((c) => c.kind))].map((k) => t(`dataFigureV2.confirm.short.${k}`)).join(t('dataFigureV2.confirm.join'))
     : undefined
   const confirm = (key: ConfirmKey) => (v: string) => useDataFigureStore.getState().setConfirm(key, v)
-  const optLabel = (v: string) => t(`dataFigureV2.confirm.option.${v}`)
+  const optLabel = (v: string, key?: ConfirmKey) =>
+    key === 'design' && designTopic === 'pairing' ? t(`dataFigureV2.confirm.pairingOption.${v}`) : t(`dataFigureV2.confirm.option.${v}`)
   /** 一行确认项：待确认时控件是空值 + 把当前取值写在触发器上（选任何一项，包括仍选当前这个，才算确认） */
   const confirmRow = (key: ConfirmKey, kinds: readonly string[], now: string, done: boolean, nowLabel?: string, locked = false) => (
     <div key={key} data-data-role={key} className="contents">
-      <Row label={rowLabel(t(`dataFigureV2.confirm.${key}`))} labelWidth={LABEL_W}>
+      <Row label={rowLabel(t(`dataFigureV2.confirm.${key === 'design' ? designTopic : key}`))} labelWidth={LABEL_W}>
         <Select
           value={done ? now : ''}
           disabled={busy || locked}
-          ariaLabel={t(`dataFigureV2.confirm.${key}`)}
+          ariaLabel={t(`dataFigureV2.confirm.${key === 'design' ? designTopic : key}`)}
           onChange={confirm(key)}
-          options={kinds.map((k) => ({ value: k, label: optLabel(k) }))}
-          title={nowLabel ?? optLabel(now)}
+          options={kinds.map((k) => ({ value: k, label: optLabel(k, key) }))}
+          title={nowLabel ?? optLabel(now, key)}
           // 待确认时值是空的（选「当前这个」也要算一次选择），当前取值写在占位上
-          placeholder={done ? undefined : (nowLabel ?? optLabel(now))}
+          placeholder={done ? undefined : (nowLabel ?? optLabel(now, key))}
         />
       </Row>
     </div>
@@ -312,7 +313,7 @@ export function DataPanel() {
           {/* 现成的误差列只确认未知的含义；列名已声明的种类只读。候选的实际种类优先于旧选择。 */}
           {kindsDiffer && !mixedUnsure && confirmRow('error', ERROR_KINDS, 'mixed', false, usedKinds, errorLocked)}
           {errorDone && confirmRow('error', ERROR_KINDS, errKind!, true, undefined, errorLocked)}
-          {designAsked && designDone && confirmRow('design', DESIGNS, String(answers.design), true)}
+          {designAsked && designDone && confirmRow('design', designOptions, String(answers.design), true)}
         </div>
       )}
       {(pendingError || pendingDesign) && (
@@ -321,7 +322,7 @@ export function DataPanel() {
             {t('dataFigureV2.confirm.title')}
           </p>
           {pendingError && confirmRow('error', ERROR_KINDS, errorNow!, false)}
-          {pendingDesign && confirmRow('design', DESIGNS, 'unsure', false)}
+          {pendingDesign && confirmRow('design', designOptions, 'unsure', false)}
         </div>
       )}
       {mixed && count > 0 && (

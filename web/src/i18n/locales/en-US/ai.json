@@ -665,6 +665,10 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "paired_lines": {
+        "title": "Paired lines",
+        "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."
+      },
       "trend_facets": {
         "title": "Stacked line panels",
         "why": "The columns have different units or scales, so each gets its own panel and y-axis, sharing one x-axis."
@@ -970,6 +974,7 @@
       "error": "Error bars",
       "errorBand": "Error band",
       "design": "Repeated measures",
+      "pairing": "Pairing",
       "option": {
         "sd": "Standard deviation (SD)",
         "sem": "Standard error (SEM)",
@@ -978,6 +983,11 @@
         "unsure": "Not sure yet",
         "independent": "No, each row is a different sample",
         "repeated": "Yes, the same sample measured again"
+      },
+      "pairingOption": {
+        "unsure": "Not sure yet",
+        "independent": "No, different subjects",
+        "paired": "Yes, the same subjects"
       }
     },
     "aiChoice": {

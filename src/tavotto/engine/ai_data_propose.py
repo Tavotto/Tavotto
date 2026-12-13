@@ -1016,6 +1016,12 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
         ), picks
+    if (
+        design == "paired"
+    ):  # 同一批对象在两个条件下各测一次（右栏点选确认）；个体列同 `repeated` 的取法
+        return recipe_mod.Confirmed(
+            "paired", answers.get("unit") if "unit" in answers else None
+        ), picks
     if design == "independent":
         return recipe_mod.Confirmed("independent"), picks
     return recipe_mod.Confirmed(), picks
