@@ -1,4 +1,11 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from './fixtures'
+
+// 文案从 locale JSON 读（与看门狗构建时嵌入的是同一份），定位一律走 data-*（web/AGENTS.md）
+const LOAD_FAILED: string = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, '..', 'src', 'i18n', 'locales', 'zh-CN', 'workspace.json'), 'utf-8'),
+).boot.loadFailed
 
 /**
  * 开机看门狗（index.html 内联脚本）：应用入口依赖的某个 JS 分块加载失败时，不再整窗白屏。
@@ -20,17 +27,18 @@ test('开机时应用分块加载失败：静默重载一次，仍失败给出�
 
   await page.goto(a.baseURL)
 
-  const alert = page.getByRole('alert')
-  await expect(alert).toContainText('界面未能完整加载。')
+  const failure = page.locator('[data-boot-failure="load"]')
+  await expect(failure).toBeVisible()
+  await expect(failure).toContainText(LOAD_FAILED)
   // 先自动重载过一次（同一个分块被请求了两次），才停在提示上；不会无限重载
   expect(blocked).toBe(2)
   await page.waitForTimeout(1500)
   expect(blocked).toBe(2)
-  await expect(page.locator('[data-boot-failure="load"]')).toBeVisible()
 
   await page.unroute(appMain)
-  await page.getByRole('button', { name: '重新加载' }).click()
-  await expect(page.getByRole('main', { name: '选择项目' })).toBeVisible()
+  await failure.locator('[data-boot-reload]').click()
+  // 进了应用：项目选择器（新手版主页）挂出来，失败卡不在了
+  await expect(page.locator('main[data-home-variant]')).toBeVisible()
   await expect(page.locator('[data-boot-failure]')).toHaveCount(0)
 
   // 成功挂载后计次清零：之后再出一次故障，仍先静默重载一次，而不是直接停在提示上
