@@ -38,6 +38,8 @@ import { canvasFontStack, effectiveCanvasFamily, WRITING_MODE_VERTICAL } from '@
 import { MM_PER_PT } from '@/lib/units'
 import { ThumbShape } from '@/components/ThumbShape'
 import type { ArrowObject, PanelObject, PathObject, ShapeObject, TextObject } from '@/types/document'
+import { panelRotation, rotationSwaps } from '@/types/document'
+import { panelContentTransform, panelTransformSvg } from '@/lib/panelTransform'
 import { pathD, pathGeometry } from '@/lib/pathGeom'
 import type { ThumbObject, ThumbPage } from '@/types/thumb'
 
@@ -203,7 +205,8 @@ export function CanvasThumb({
           if (o.type === 'panel' && o.fileId) panelIndex++
           if (o.type === 'panel' && o.fileId) {
             if (media) {
-              const bucket = pxWidth && w > 0 ? bucketFor((o.w / w) * pxWidth) : 200
+              // 取图档位按整图（未裁剪、未旋转）的显示宽度算——与画布 `PanelView` 同一口径
+              const bucket = pxWidth && w > 0 ? bucketFor((thumbFullWidth(o) / w) * pxWidth) : 200
               const href =
                 o.fileKind === 'runtime'
                   ? runtimePreviewUrl(o.fileId, nonce[o.fileId])
@@ -217,6 +220,7 @@ export function CanvasThumb({
                     bucket={bucket}
                     rev={o.fileKind === 'runtime' ? (nonce[o.fileId] ?? 0) : (byId[o.fileId]?.mtime ?? 0)}
                     fallbackHref={href}
+                    look={o}
                     x={o.x}
                     y={o.y}
                     width={o.w}
@@ -229,6 +233,7 @@ export function CanvasThumb({
                   key={key}
                   fileId={o.fileId}
                   href={href}
+                  look={o}
                   x={o.x}
                   y={o.y}
                   width={o.w}
@@ -293,7 +298,7 @@ export function CanvasThumb({
           return (
             <g key={key}>
               {frame}
-              <ThumbImage fileId={o.fileId} href={overlayHref} x={o.x} y={o.y} width={o.w} height={o.h} />
+              <ThumbImage fileId={o.fileId} href={overlayHref} look={o} x={o.x} y={o.y} width={o.w} height={o.h} />
             </g>
           )
         })
@@ -429,6 +434,7 @@ function EditedThumbImage({
   /** 缓存版本号：runtime 面板没有磁盘 mtime，取 previewNonce（重跑成功 bump），其余取素材 mtime——与 exportFigures 的 stamp 同一口径 */
   rev: number
   fallbackHref: string
+  look?: ThumbObject
   x: number
   y: number
   width: number
@@ -454,6 +460,7 @@ function EditedThumbImage({
 function ThumbImage({
   fileId,
   href,
+  look,
   x,
   y,
   width,
@@ -461,6 +468,8 @@ function ThumbImage({
 }: {
   fileId: string
   href: string | null
+  /** 面板的裁剪 / 旋转 / 翻转 / 透明度（见 `ThumbObject`）；都没有时与从前逐字节相同 */
+  look?: ThumbObject
   x: number
   y: number
   width: number
@@ -468,6 +477,46 @@ function ThumbImage({
 }) {
   const retry = useRetryingSrc(href ?? '')
   if (!href) return null
+  const crop = look?.crop
+  const rot = look ? panelRotation(look as PanelObject) : 0
+  const flip = !!(look?.flipH || look?.flipV)
+  const faded = look?.opacity != null && look.opacity < 1
+  if (crop || rot || flip || faded) {
+    // 与画布 `PanelView` 同一套几何：内容（未旋转）框居中于包围盒，里面只露裁剪那块，再绕中心先翻转后旋转
+    const cw = rotationSwaps(rot) ? height : width
+    const ch = rotationSwaps(rot) ? width : height
+    const cx = x + width / 2
+    const cy = y + height / 2
+    const c = crop ?? { x: 0, y: 0, w: 1, h: 1 }
+    return (
+      <g
+        transform={panelTransformSvg(panelContentTransform(look as PanelObject), cx, cy)}
+        opacity={faded ? Math.max(0, look!.opacity!) : undefined}
+      >
+        <svg
+          x={cx - cw / 2}
+          y={cy - ch / 2}
+          width={cw}
+          height={ch}
+          viewBox={`${c.x} ${c.y} ${c.w} ${c.h}`}
+          preserveAspectRatio="none"
+          overflow="hidden"
+        >
+          <image
+            data-thumb-panel={fileId}
+            data-thumb-crop={crop ? '' : undefined}
+            href={retry.src}
+            onError={retry.onError}
+            x={0}
+            y={0}
+            width={1}
+            height={1}
+            preserveAspectRatio="none"
+          />
+        </svg>
+      </g>
+    )
+  }
   return (
     <image
       data-thumb-panel={fileId}
@@ -480,4 +529,10 @@ function ThumbImage({
       preserveAspectRatio="none"
     />
   )
+}
+
+/** 面板整图（未裁剪、未旋转）的显示宽度（mm）：取图档位用 */
+function thumbFullWidth(o: ThumbObject): number {
+  const swaps = rotationSwaps(panelRotation(o as PanelObject))
+  return (swaps ? o.h : o.w) / (o.crop?.w || 1)
 }

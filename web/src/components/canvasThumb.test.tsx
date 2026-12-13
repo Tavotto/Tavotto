@@ -426,3 +426,43 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
     expect(/--font-glance:\s*([^;]+);/.exec(css)?.[1].trim()).toBe("'Segoe UI', var(--font-sans)")
   })
 })
+
+describe('面板的裁剪 / 旋转 / 翻转：导出预览与画布一致（用户反馈：裁短的照片在整版预览里仍是整张）', () => {
+  const draw = async (objs: unknown) => {
+    await teardown()
+    return render(<CanvasThumb page={PAGE} objects={objs as never} flush pxWidth={600} />)
+  }
+
+  it('裁剪：只露裁剪那块（嵌套 svg 的 viewBox = 裁剪框），落位不变；取图档位按整图宽度', async () => {
+    const svg = await draw([
+      { id: 'p', type: 'panel', fileId: 'Fig1.pdf', x: 10, y: 20, w: 30, h: 40, crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.8 } },
+    ])
+    const img = svg.querySelector('image[data-thumb-panel]') as SVGImageElement
+    expect(img.hasAttribute('data-thumb-crop')).toBe(true)
+    const frame = img.parentElement as unknown as SVGSVGElement
+    expect(frame.tagName.toLowerCase()).toBe('svg')
+    expect(frame.getAttribute('viewBox')).toBe('0.25 0.1 0.5 0.8')
+    expect([frame.getAttribute('x'), frame.getAttribute('y'), frame.getAttribute('width'), frame.getAttribute('height')]).toEqual(['10', '20', '30', '40'])
+    // 面板占页宽 30/150、整图宽 60 → 600 px 舞台上整图约 240 px：比按裁后宽度（120 px）取的档位高
+    const crisp = Number(/w=(\d+)/.exec(img.getAttribute('href') ?? '')?.[1])
+    const plainSvg = await draw([{ id: 'p', type: 'panel', fileId: 'Fig1.pdf', x: 10, y: 20, w: 30, h: 40 }])
+    const plainW = Number(/w=(\d+)/.exec(plainSvg.querySelector('image')?.getAttribute('href') ?? '')?.[1])
+    expect(crisp).toBeGreaterThan(plainW)
+  })
+
+  it('旋转 90°：内容框宽高对调、绕包围盒中心旋转；翻转在中心处镜像', async () => {
+    const svg = await draw([{ id: 'p', type: 'panel', fileId: 'Fig1.pdf', x: 0, y: 0, w: 40, h: 20, rotation: 90, flipH: true }])
+    const frame = svg.querySelector('image[data-thumb-panel]')!.parentElement!
+    expect([frame.getAttribute('width'), frame.getAttribute('height')]).toEqual(['20', '40'])
+    const t = frame.parentElement!.getAttribute('transform') ?? ''
+    expect(t).toContain('rotate(90 20 10)')
+    expect(t).toContain('scale(-1 1)')
+  })
+
+  it('没有裁剪 / 旋转 / 翻转 / 透明度：仍是一张平铺的 image（与从前逐字节相同）', async () => {
+    const svg = await draw([{ id: 'p', type: 'panel', fileId: 'Fig1.pdf', x: 1, y: 2, w: 30, h: 40 }])
+    const img = svg.querySelector('image[data-thumb-panel]')!
+    expect(img.parentElement!.tagName.toLowerCase()).toBe('g')
+    expect(img.getAttribute('x')).toBe('1')
+  })
+})
