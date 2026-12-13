@@ -519,6 +519,9 @@ function fnv1a(text: string, seed: number): string {
  *   图幅 mm × ppi；
  * * 规格还没解析出来：不报一个编出来的数（回空串）。
  *
+ * 画布上的呈现（ADR 0028 §6）：原图按「这张图在导出页面上的框」算（`box`，图幅 × 裁剪、转 90° 对调）；
+ * 位图源保留源像素网格时报裁剪那块的源像素（`sourcePixels`，同样对调）——与导出的文件同一组数（所见即所得）。
+ *
  * `copiesVerbatim` 必须由调用方给：这个模块看不见面板有没有 override，而
  * "是不是照抄"恰恰取决于它——单看 `sourceKind === 'raster'` 的话，一张带
  * override 的位图会被报成源像素网格，而它其实要被重画（PR #214 第四轮评审）。
@@ -529,6 +532,7 @@ export function pixelPreview(
   page: { w: number; h: number },
   spec: OriginalOutputSpec | null,
   copiesVerbatim = false,
+  look?: { box?: { w: number; h: number }; sourcePixels?: { w: number; h: number } },
 ): string {
   const px = (mm: number) => Math.round((mm / 25.4) * ppi)
   if (scope === 'canvas') {
@@ -538,7 +542,9 @@ export function pixelPreview(
   if (copiesVerbatim && spec.pixelWidth && spec.pixelHeight) {
     return translate('measure.pxSize', { w: spec.pixelWidth, h: spec.pixelHeight })
   }
-  return translate('measure.pxSize', { w: px(spec.widthMm), h: px(spec.heightMm) })
+  if (look?.sourcePixels) return translate('measure.pxSize', look.sourcePixels)
+  const box = look?.box ?? { w: spec.widthMm, h: spec.heightMm }
+  return translate('measure.pxSize', { w: px(box.w), h: px(box.h) })
 }
 
 /**

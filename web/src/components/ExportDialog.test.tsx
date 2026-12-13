@@ -746,6 +746,9 @@ describe('像素预览按范围算', () => {
     expect(pixelPreview('original', 300, page, raster, true)).toContain('120')
     // 规格还没解析出来时不报一个编出来的数
     expect(pixelPreview('original', 600, page, null)).toBe('')
+    // 画布上裁过 / 转过（ADR 0028 §6）：按导出框；保留源像素网格时报裁剪那块的源像素
+    expect(pixelPreview('original', 254, page, vector, false, { box: { w: 20, h: 10 } })).toContain('200 × 100')
+    expect(pixelPreview('original', 600, page, raster, false, { box: { w: 1, h: 1 }, sourcePixels: { w: 40, h: 60 } })).toContain('40 × 60')
   })
 })
 
@@ -3761,8 +3764,11 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
     await act(async () => useUiStore.getState().setExportOpen(false))
     await act(async () => useUiStore.getState().setExportOpen(true))
+    // 头部尺寸报导出页面上的框（图幅 × 裁剪、转 90° 对调），与导出的文件同一组数
+    const w = (single0: { w_mm: number; h_mm: number }) => `${Math.round(single0.h_mm * 10) / 10} × ${Math.round(single0.w_mm * 0.5 * 10) / 10} mm`
     await click(button('开始导出')!)
-    const single = exportBodies[0].original as { figure_id: string; crop?: object; rotation?: number }
+    const single = exportBodies[0].original as { figure_id: string; crop?: object; rotation?: number; w_mm: number; h_mm: number }
+    expect(document.body.querySelector('[data-export-target]')!.textContent!.replace(/\s/g, ' ')).toContain(w(single))
     expect(single.figure_id).toBe('Fig1.pdf')
     expect(single.crop).toEqual({ x: 0.25, y: 0, w: 0.5, h: 1 })
     expect(single.rotation).toBe(90)

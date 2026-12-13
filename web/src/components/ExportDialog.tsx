@@ -968,6 +968,35 @@ export function ExportDialog() {
     guardOk: !panel || !artifactValidationIssue(panel),
   });
 
+  /**
+   * 画布上裁过 / 转过的图（ADR 0028 §6）：像素数与尺寸按导出页面上的框报。位图源除呈现外本可照抄时，
+   * 后端保留源像素网格——报裁剪那块的源像素（转 90° 对调），与导出的文件同一组数。
+   */
+  const originalLook = useMemo(() => {
+    const spec = availability.spec;
+    const look = panelLookOf(panel);
+    if (scope !== "original" || !spec || spec.fallback || !look) return undefined;
+    const box = originalExportBox(panel, spec);
+    const keepsGrid =
+      spec.sourceKind === "raster" &&
+      !!spec.pixelWidth &&
+      !!spec.pixelHeight &&
+      copiesVerbatimFromRoute({
+        scope,
+        specIsRaster: true,
+        panel: panel ? { ...panel, crop: undefined, rotation: undefined, flipH: undefined, flipV: undefined, opacity: undefined } : panel,
+        assets,
+        formats,
+        route,
+        guardOk: !panel || !artifactValidationIssue(panel),
+      });
+    if (!keepsGrid) return { box };
+    const c = look.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    const cw = Math.round(c.w * spec.pixelWidth!);
+    const ch = Math.round(c.h * spec.pixelHeight!);
+    return { box, sourcePixels: rotationSwaps(panelRotation(panel!)) ? { w: ch, h: cw } : { w: cw, h: ch } };
+  }, [scope, availability.spec, panel, assets, formats, route]);
+
   /** 透明背景这次起不起作用：要有位图格式，且不是「照抄源位图」那条路 */
   const transparentApplies = raster && !copiesSourceVerbatim;
   /**
@@ -994,6 +1023,7 @@ export function ExportDialog() {
         exportPage,
         availability.spec,
         copiesSourceVerbatim,
+        originalLook,
       )
     : null;
 
@@ -3354,7 +3384,11 @@ function TargetHeader({
     : doc.name;
   const size = original
     ? spec && !spec.fallback
-      ? ex("mmSize", { w: round1(spec.widthMm), h: round1(spec.heightMm) })
+      ? (() => {
+          // 画布上裁过 / 转过：报导出页面上的框（所见即所得，ADR 0028 §6）
+          const box = originalExportBox(figure?.panel, spec);
+          return ex("mmSize", { w: round1(box.w), h: round1(box.h) });
+        })()
       : ex("sizeUnknownShort")
     : ex("mmSize", { w: round1(page.w), h: round1(page.h) });
   const originNote =
