@@ -2031,6 +2031,9 @@ def _inspect_chart_source(
                 "overrides": snapshot.overrides,
             },
         }
+    if bundle.presentation is not None:
+        # 导出时画布上的呈现（ADR 0240）：绑定确认时还给面板，重新打开后与导出时看起来一样
+        inventory = {**inventory, "restored_presentation": bundle.presentation}
     return inventory, snapshot.chart
 
 
@@ -4739,13 +4742,44 @@ def _export_produce_original_annotated(
             except (engine_pool.WorkerError, engine_exportreq.ExportRequestError) as exc:
                 eps = _chart_conversion_failure(exc, engine_exportreq.FORMAT_EPS)
             produced.append(eps)
-    # 计算图表套用画布呈现（裁剪 / 旋转 / 翻转 / 留白）后的 SVG 是外观导出，与「整版」同一口径、不嵌 ChartBundle：
-    # 包的重放合同要求可见图 == 按包重算的未合成图（`chartbundle.verify_replay`），嵌进合成图会产出重新打开必失败的包
-    # （Codex #2850 定向复核）。要保留可再编辑，需要包里带上呈现并在重放时套用——格式改动，另议。
+    if snapshot is not None and engine_exportreq.FORMAT_SVG in req.formats:
+        # 计算图表套用画布呈现（裁剪 / 旋转 / 翻转 / 透明度 / 留白）后仍可再编辑（ADR 0240）：可见图是合成图，
+        # 包里另带按包重算的未合成图（冷重放核它）与呈现（重新打开时还给面板）
+        presentation = {
+            "frame_mm": [src.w_mm, src.h_mm],
+            **src.look_fields(),
+            **({"pad_mm": list(src.pad_mm)} if src.pad_mm else {}),
+        }
+        produced = [_embed_chart_bundle(item, snapshot, tmp_dir, presentation) for item in produced]
     # EPS 的内部表示不增加用户未选择的 SVG 产物。
     return [
         item for item in produced if not internal_svg or item.format != engine_exportreq.FORMAT_SVG
     ]
+
+
+def _embed_chart_bundle(item, snapshot, tmp_dir: Path, presentation: dict):
+    """合成出的 SVG 嵌入 v3 ChartBundle（ADR 0240）；不是 SVG 或没有产物的原样返回，嵌不进去的逐项失败。"""
+    import dataclasses
+
+    from . import chartbundle
+
+    if item.format != engine_exportreq.FORMAT_SVG or item.tmp_path is None:
+        return item
+    try:
+        embedded = chartbundle.embed_chart(
+            Path(item.tmp_path).read_bytes(),
+            snapshot.source_svg,
+            snapshot.chart,
+            render_profile=snapshot.render_profile,
+            overrides=snapshot.overrides,
+            artwork_svg=snapshot.svg,
+            presentation=presentation,
+        )
+    except chartbundle.ChartBundleError as exc:
+        return _chart_conversion_failure(exc, engine_exportreq.FORMAT_SVG)
+    target = tmp_dir / "out_annotated_bundle.svg"
+    target.write_bytes(embedded)
+    return dataclasses.replace(item, tmp_path=target)
 
 
 def _produce_annotated_eps(

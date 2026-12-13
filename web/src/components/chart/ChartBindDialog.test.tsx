@@ -483,3 +483,37 @@ describe('数据表诊断显示正式文案，不露英文原文与码名', () =
     expect(document.body.textContent).not.toContain('bind_from_the_future')
   })
 })
+
+it('v3 包恢复（ADR 0240）：首次确认时导出时的呈现还给面板，与帧采纳同一条历史、裁剪不被帧适配挪动', async () => {
+  const MM = 25.4 / 72
+  // 重新打开的是导出的文件：100 × 100 pt 的计算图裁掉右 40%、转 90°（框 100 × 60 pt），按原大摆放
+  useDocumentStore.getState().commit(literal('尺寸'), d => {
+    const p = d.objects[0]
+    if (p.type === 'panel') { p.x = 10; p.y = 20; p.nativeW = 100 * MM + 4; p.nativeH = 60 * MM + 2; p.w = 100 * MM + 4; p.h = 60 * MM + 2 }
+  })
+  const frame = { version: 1 as const, source: 'computed-svg' as const,
+    source_viewport_pt: [100, 100] as [number, number], rect_pt: [0, 0, 100, 100] as [number, number, number, number], edit_basis: 'source-viewport-pt' as const }
+  const crop = { x: 0, y: 0, w: 0.6, h: 1 }
+  vi.mocked(chartInspect).mockResolvedValue({ scene_digest: restoredChart.model.scene_digest,
+    w_pt: 100, h_pt: 100, view_box: [0, 0, 100, 100], nodes: [{ id: 'curve-a', tag: 'path' }],
+    truncated: false, restored_chart: restoredChart,
+    restored_render: { render_profile: 'native-manifest/2' as const, overrides: [] },
+    restored_presentation: { frame_mm: [100 * MM, 100 * MM], crop, rotation: 90, flip_v: true, pad_mm: [2, 1, 2, 1] } })
+  vi.mocked(chartCompute).mockResolvedValue({ ...preview, manifest: { render_frame: frame } as never })
+  const history = useDocumentStore.getState().past.length
+  await act(async () => useChartBindStore.getState().openFor(panel))
+  await act(async () => button('preview').click())
+  await act(async () => button('confirm').click())
+  const p = currentPanel()
+  expect(p.chart).toEqual(restoredChart)
+  expect([p.crop, p.rotation, p.flipV]).toEqual([crop, 90, true])
+  expect(p.nativeW).toBeCloseTo(100 * MM, 6)
+  expect(p.nativeH).toBeCloseTo(100 * MM, 6)
+  // 面板收回留白里面（文件按原大摆放：留白 2 / 1 mm），留白写回单图画布（Codex #2851 P1）
+  expect(p.x).toBeCloseTo(12, 6)
+  expect(p.y).toBeCloseTo(21, 6)
+  expect(useDocumentStore.getState().doc.framePad).toEqual({ l: 2, t: 1, r: 2, b: 1 })
+  expect(p.w).toBeCloseTo(100 * MM, 6)
+  expect(p.h).toBeCloseTo(60 * MM, 6)
+  expect(useDocumentStore.getState().past.length).toBe(history + 1)
+})

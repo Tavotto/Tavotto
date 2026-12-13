@@ -31,6 +31,11 @@ from tavotto.svgscene import SceneError, build_node_index, scene_inventory
 
 BUNDLE_SCHEMA = "tavotto.chart-bundle/1"
 BUNDLE_SCHEMA_V2 = "tavotto.chart-bundle/2"
+# v3（ADR 0240）：可见图是套用了画布呈现（裁剪 / 旋转 / 翻转 / 透明度 / 留白）的合成图。
+# `rendered` 仍只核「保留元数据却改了图」；冷重放改核 `artwork`（按包重算的未合成图），
+# `presentation` 是重新打开时还给面板的呈现。只有带呈现的导出写 v3，其余字节与 v1/v2 相同。
+BUNDLE_SCHEMA_V3 = "tavotto.chart-bundle/3"
+_PRESENTATION_KEYS = {"crop", "rotation", "flip_h", "flip_v", "opacity", "frame_mm", "pad_mm"}
 BUNDLE_ATTRIBUTE = "data-tavotto-chart"
 _SVG_BUDGET = SVGBudget()
 # 双层 base64（源字节在 JSON 中、JSON 在 XML 属性中）仍须留在静态 SVG 预算内。
@@ -60,6 +65,14 @@ class ChartBundle:
     rendered_svg_digest: str
     render_profile: str = chartprofile.LEGACY_PROFILE
     overrides: list[dict] = field(default_factory=list)
+    # v3：冷重放比对的未合成图摘要（v1/v2 = 可见图摘要）与重新打开时还给面板的呈现
+    artwork_digest: str | None = None
+    presentation: dict | None = None
+
+    @property
+    def replay_digest(self) -> str:
+        """`verify_replay` 比对的摘要：v3 是未合成图，v1/v2 是可见图本身。"""
+        return self.artwork_digest or self.rendered_svg_digest
 
     @property
     def chart(self) -> dict:
@@ -194,6 +207,72 @@ def _render_state(
     return profile, edits
 
 
+def _finite(value, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        _invalid(f"{where} must be a finite number")
+    if value in (float("inf"), float("-inf")):
+        _invalid(f"{where} must be a finite number")
+    return float(value)
+
+
+def _presentation(value) -> dict:
+    """呈现的闭集与取值（与导出请求 `original` 的同名字段同一判据；crop 判据即 RenderCore `ir._crop`）。"""
+    from tavotto.rendercore.ir import IRError, _crop as ir_crop
+
+    if (
+        not isinstance(value, dict)
+        or not set(value) <= _PRESENTATION_KEYS
+        or "frame_mm" not in value
+    ):
+        _invalid("chart presentation has an invalid field set")
+    out: dict = {}
+    frame = value["frame_mm"]
+    if not isinstance(frame, list) or len(frame) != 2:
+        _invalid("chart presentation frame must be [w, h]")
+    w, h = (_finite(v, "chart presentation frame") for v in frame)
+    if not (w > 0 and h > 0):
+        _invalid("chart presentation frame must be positive")
+    out["frame_mm"] = [w, h]
+    if "crop" in value:
+        c = value["crop"]
+        if not isinstance(c, dict) or set(c) != {"x", "y", "w", "h"}:
+            _invalid("chart presentation crop must be {x, y, w, h}")
+        crop = tuple(_finite(c[k], "chart presentation crop") for k in ("x", "y", "w", "h"))
+        try:
+            ir_crop(crop, "presentation.crop")
+        except IRError as exc:
+            raise ChartBundleError("chart_model_invalid", str(exc)) from exc
+        if crop != (0.0, 0.0, 1.0, 1.0):
+            out["crop"] = dict(zip(("x", "y", "w", "h"), crop))
+    if "rotation" in value:
+        r = value["rotation"]
+        if isinstance(r, bool) or not isinstance(r, int) or r % 90:
+            _invalid("chart presentation rotation must be a multiple of 90")
+        if r % 360:
+            out["rotation"] = r % 360
+    for key in ("flip_h", "flip_v"):
+        if key in value:
+            if not isinstance(value[key], bool):
+                _invalid(f"chart presentation {key} must be a boolean")
+            if value[key]:
+                out[key] = True
+    if "opacity" in value:
+        o = _finite(value["opacity"], "chart presentation opacity")
+        if not 0.0 <= o <= 1.0:
+            _invalid("chart presentation opacity must be within [0, 1]")
+        if o < 1.0:
+            out["opacity"] = o
+    if "pad_mm" in value:
+        # 单图留白（ADR 0161）：只用来在重新打开时把面板摆回留白里面，不参与重放
+        pad = value["pad_mm"]
+        if not isinstance(pad, list) or len(pad) != 4:
+            _invalid("chart presentation pad must be [l, t, r, b]")
+        pad = [_finite(v, "chart presentation pad") for v in pad]
+        if any(pad):
+            out["pad_mm"] = pad
+    return out
+
+
 def embed_chart(
     rendered_svg: bytes,
     source_svg: bytes,
@@ -201,8 +280,13 @@ def embed_chart(
     *,
     render_profile: str = chartprofile.LEGACY_PROFILE,
     overrides: object = (),
+    artwork_svg: bytes | None = None,
+    presentation: dict | None = None,
 ) -> bytes:
     """显式将自包含编辑数据嵌入产物；普通外观导出不应调用本函数。
+
+    `artwork_svg` + `presentation`（ADR 0240）：`rendered_svg` 是套用了画布呈现的合成图时，
+    另给按包重算的未合成图与呈现，写 v3；冷重放核 `artwork_svg` 的摘要。两者必须同给。
 
     原场景以精确字节保留，故模型/绑定继续引用同一来源摘要。产物再次经过
     静态 SVG 校验；超出完整产物预算时失败，绝不输出无法再次导入的包。
@@ -212,6 +296,14 @@ def embed_chart(
         raise ChartBundleError("svg_resource_limit", "chart source budget exceeded")
     profile, edits = _render_state(chart, render_profile, overrides)
     model, binding = _validate_chart(source_svg, chart)
+    if (artwork_svg is None) != (presentation is None):
+        _invalid("chart artwork and presentation must be given together")
+    look = _presentation(presentation) if presentation is not None else None
+    artwork = None
+    if artwork_svg is not None:
+        art_root = _svg(artwork_svg)
+        _check_markers(art_root, source=True)
+        artwork = _visible_digest(art_root)
     root = _svg(rendered_svg)
     _check_markers(root)
     root.attrib.pop(BUNDLE_ATTRIBUTE, None)
@@ -229,6 +321,14 @@ def embed_chart(
     }
     if profile in chartprofile.NATIVE_PROFILES:
         payload.update(schema=BUNDLE_SCHEMA_V2, render_profile=profile, overrides=edits)
+    if artwork is not None:
+        payload.update(
+            schema=BUNDLE_SCHEMA_V3,
+            render_profile=profile,
+            overrides=edits,
+            artwork={"canonical_sha256": artwork},
+            presentation=look,
+        )
     raw = _json_bytes(payload)
     if len(raw) > MAX_PAYLOAD_BYTES:
         raise ChartBundleError("svg_resource_limit", "chart bundle budget exceeded")
@@ -256,21 +356,32 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     if isinstance(payload, dict) and set(payload) == {"model", "binding"}:
         return None
     keys = {"schema", "model", "binding", "source", "rendered"}
-    if isinstance(payload, dict) and payload.get("schema") == BUNDLE_SCHEMA_V2:
+    if isinstance(payload, dict) and payload.get("schema") in (BUNDLE_SCHEMA_V2, BUNDLE_SCHEMA_V3):
         keys |= {"render_profile", "overrides"}
+    if isinstance(payload, dict) and payload.get("schema") == BUNDLE_SCHEMA_V3:
+        keys |= {"artwork", "presentation"}
     _keys(payload, keys, "chart bundle")
     schema = payload["schema"]
     match = _SCHEMA.fullmatch(schema) if isinstance(schema, str) else None
     if match is None:
         _invalid("invalid chart bundle schema")
-    if schema not in (BUNDLE_SCHEMA, BUNDLE_SCHEMA_V2):
+    if schema not in (BUNDLE_SCHEMA, BUNDLE_SCHEMA_V2, BUNDLE_SCHEMA_V3):
         raise ChartBundleError("chart_model_unsupported", "unsupported chart bundle schema")
+    versioned = schema in (BUNDLE_SCHEMA_V2, BUNDLE_SCHEMA_V3)
     profile, edits = _render_state(
         {"model": payload["model"], "binding": payload["binding"]},
-        payload["render_profile"] if schema == BUNDLE_SCHEMA_V2 else chartprofile.LEGACY_PROFILE,
-        payload["overrides"] if schema == BUNDLE_SCHEMA_V2 else [],
-        version2=schema == BUNDLE_SCHEMA_V2,
+        payload["render_profile"] if versioned else chartprofile.LEGACY_PROFILE,
+        payload["overrides"] if versioned else [],
+        version2=versioned,
     )
+    artwork_digest = presentation = None
+    if schema == BUNDLE_SCHEMA_V3:
+        artwork = payload["artwork"]
+        _keys(artwork, {"canonical_sha256"}, "chart artwork identity")
+        artwork_digest = artwork["canonical_sha256"]
+        if not isinstance(artwork_digest, str) or not _SHA256.fullmatch(artwork_digest):
+            _invalid("invalid chart artwork digest")
+        presentation = _presentation(payload["presentation"])
     source = payload["source"]
     _keys(source, {"encoding", "bytes", "sha256", "svg"}, "chart source")
     if source["encoding"] != "base64":
@@ -293,7 +404,9 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     model, binding = _validate_chart(
         source_svg, {"model": payload["model"], "binding": payload["binding"]}
     )
-    return ChartBundle(source_svg, model, binding, digest, profile, edits)
+    return ChartBundle(
+        source_svg, model, binding, digest, profile, edits, artwork_digest, presentation
+    )
 
 
 def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
@@ -304,5 +417,5 @@ def verify_replay(bundle: ChartBundle, rendered_svg: bytes) -> None:
     """
     root = _svg(rendered_svg)
     _check_markers(root)
-    if _visible_digest(root) != bundle.rendered_svg_digest:
+    if _visible_digest(root) != bundle.replay_digest:
         raise ChartBundleError("chart_source_mismatch", "computed SVG differs from bundled artwork")

@@ -376,22 +376,58 @@ def test_worker_failure_preserves_the_requested_format(project, monkeypatch):
 
 @pytest.mark.parametrize(
     "look",
-    [{"rotation": 90}, {"crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0}, "flip_h": True}],
+    [
+        {"rotation": 90},
+        {"crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0}, "flip_h": True, "opacity": 0.5},
+        {"pad_mm": [3 * PT_MM, 2 * PT_MM, 3 * PT_MM, 2 * PT_MM]},
+    ],
 )
-def test_original_look_on_a_chart_is_an_appearance_export(project, look):
-    """画布上的裁剪 / 旋转 / 翻转（ADR 0028 §6）：外观照画布出；SVG 不嵌 ChartBundle（与「整版」同一口径）——
-    嵌进合成图的包重新打开必然 chart_source_mismatch（Codex #2850 定向复核），宁可不嵌也不产出打不开的包。"""
+def test_original_look_on_a_chart_reopens_editable_and_reexports_the_same(project, look):
+    """画布上的呈现（ADR 0028 §6 / ADR 0240，Codex #2850）：SVG 带 v3 包；经 /api/svg/chart/inspect 冷重放重新打开，
+    模型、原序编辑与呈现都回来；按回来的状态再导出，外观与第一次逐像素相同。"""
     client, root, source, chart = bind_scene(project)
+    patches = edits()
+    size_pt = (60, 100) if "crop" in look else (106, 104) if "pad_mm" in look else (100, 100)
     status, body, rows, paths = export(
         client,
-        _original(chart, edits(), w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
-        name="look-appearance",
+        _original(chart, patches, w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
+        name="look-first",
         formats=("svg", "pdf"),
     )
     assert status == 200 and body["status"] == "done", body
-    assert chartbundle.extract_chart(paths["svg"].read_bytes()) is None
-    size, *_ = pdf_pixels(paths["pdf"])
-    assert size == pytest.approx((60, 100) if "crop" in look else (100, 100), abs=0.05)
+    first_svg = paths["svg"].read_bytes()
+    bundle = chartbundle.extract_chart(first_svg)
+    assert bundle is not None and bundle.source_svg == source and bundle.overrides == patches
+    first_size, first_pdf, *_ = pdf_pixels(paths["pdf"])
+    assert first_size == pytest.approx(size_pt, abs=0.05)
+
+    (root / "reopened.svg").write_bytes(first_svg)
+    inspected = client.get("/api/svg/chart/inspect?id=reopened.svg")
+    assert inspected.status_code == 200, inspected.get_json()
+    scene = inspected.get_json()
+    assert scene["restored_chart"] == chart
+    assert scene["restored_render"]["overrides"] == patches
+    presentation = scene["restored_presentation"]
+    restored = {k: v for k, v in presentation.items() if k != "frame_mm"}
+    assert restored.keys() == look.keys()
+    for key, value in look.items():
+        assert restored[key] == (pytest.approx(value) if key == "pad_mm" else value)
+    assert presentation["frame_mm"] == pytest.approx([100 * PT_MM, 100 * PT_MM])
+
+    # 面板按回来的状态再导出：图幅 = frame_mm，呈现原样
+    again = {
+        **_original(
+            chart, patches, w_mm=presentation["frame_mm"][0], h_mm=presentation["frame_mm"][1]
+        ),
+        "figure_id": "reopened.svg",
+        **{k: v for k, v in presentation.items() if k != "frame_mm"},
+    }
+    status, body, rows, paths = export(client, again, name="look-again", formats=("svg", "pdf"))
+    assert status == 200 and body["status"] == "done", body
+    second_size, second_pdf, *_ = pdf_pixels(paths["pdf"])
+    assert second_size == pytest.approx(first_size, abs=0.01)
+    assert list(second_pdf.getdata()) == list(first_pdf.getdata())
+    assert chartbundle.extract_chart(paths["svg"].read_bytes()).presentation == presentation
 
 
 @pytest.mark.parametrize("opaque", [False, True])
