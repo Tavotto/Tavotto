@@ -1656,6 +1656,12 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=(), xs=())
         row_numbers=[],
         row_sources=[],
         units_row=s.units_row,
+        # 每两列是一组 x / y：合成的横轴列带上那几个横轴列在单位行里共同的单位（轴标题不丢单位，Codex #2843）
+        **(
+            {"col_units": {**s.col_units, x: unit}}
+            if xs and (unit := adf.shared_row_unit(xs, s))
+            else {}
+        ),
     )
 
 

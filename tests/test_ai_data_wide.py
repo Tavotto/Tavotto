@@ -111,3 +111,19 @@ def test_apply_stack_pairs_drop_points_without_an_x():
 def test_stack_x_name():
     assert R.stack_x_name(["strain_1", "strain_2"]) == "strain"
     assert R.stack_x_name(["time", "t"]) == "x"
+
+
+def test_xy_pairs_keep_the_units_row(project):
+    """单位写在表头下一行（`s,N,s,N`）：合成的横轴与值轴标题都带上共同单位（Codex #2843）。"""
+    _m, client, figs, _state = project
+    text = "time_1,load_1,time_2,load_2\ns,N,s,N\n" + "".join(
+        f"{i},{i * 2 + 1},{i + 0.5},{i * 3}\n" for i in range(8)
+    )
+    out = run(project, text, wide="xy_pairs")
+    assert out["roles"]["wide"] == "xy_pairs"
+    first = out["items"][0]
+    done = commit(client, out["session"], first["id"])
+    assert done.status_code == 200, done.get_json()
+    (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
+    body = script.read_text(encoding="utf-8")
+    assert "XLABEL = 'time (s)'" in body and "YLABEL = 'load (N)'" in body

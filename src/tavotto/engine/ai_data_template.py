@@ -3450,13 +3450,14 @@ def _shared_label(ys, summary) -> str:
 
 def _value_label(recipe, summary) -> str:
     """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
-    if (
-        recipe.stack_xs
-    ):  # 每两列是一组 x / y：值列是合成的，标题按那几个纵轴列的共同量名与单位（与多条纵轴同一套）
-        stem = recipe_mod.stack_x_name(
-            recipe.stack
-        )  # 去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套
-        return adf.axis_label(stem) if stem != "x" else _shared_label(recipe.stack, summary)
+    # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
+    # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
+    if recipe.stack_xs:
+        stem = recipe_mod.stack_x_name(recipe.stack)
+        if stem == "x":
+            return _shared_label(recipe.stack, summary)
+        unit = adf.shared_row_unit(recipe.stack, summary) if adf.unit_key(stem) is None else None
+        return f"{stem} ({unit})" if unit else adf.axis_label(stem)
     if recipe.stack and adf.unit_key(recipe.y[0]) is None:
         unit = adf.shared_row_unit(recipe.stack, summary)
         if unit:
@@ -3681,6 +3682,7 @@ def render_recipe_script(
             summary=replace(
                 entry.summary,
                 per_column={**entry.summary.per_column, recipe.x: view.per_column[recipe.x]},
+                col_units=view.col_units,
             ),
         )
     script = RENDERERS[recipe.family](entry, recipe, data_rel, stem, style)
