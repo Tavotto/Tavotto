@@ -15,7 +15,7 @@
 - 用户明确要求修改 Tavotto：根据改动目录读取**最近的**子目录 `AGENTS.md`
   （索引见文末），它是那一层的速查表，每一行指向 `docs/rules/` 里的细则与
   `docs/adr/` 里的架构决策——动手前先读对应的那几份。再读错题本
-  `docs/rules/repo/lessons/` 本层那份，或 `python scripts/dev/lessons_for_diff.py` 只看命中的条目。
+  `docs/rules/repo/lessons/patterns.md`（普适模式，每条带一句「自查」），提交前逐条自问。
 
 ## 不可破坏的跨仓库不变量
 
@@ -96,8 +96,8 @@ python scripts/smoke_app.py --python .venv/bin/python   # 端到端冒烟
   往返）；用户 Python / venv 发现、内置 runtime 回退、缺依赖说清（用户依赖不在内置 runtime）；
   数据不一定在脚本旁（相对路径基准、改 cwd、别处打开项目、盘符 / 大小写 / 非 ASCII）；与用户原
   matplotlib 输出无理由的差异（元素位置、axes 几何、文字、字体、图例、刻度、图幅）；同源对只改一侧。
-- 错题本：按 diff 的文件取命中条目（`python3 -I scripts/dev/lessons_for_diff.py`，或读
-  `docs/rules/repo/lessons/` 里「触发」匹配的条目），这次又犯了哪条就按它报，并点名 `L-xxx`。
+- 错题本：对照 `docs/rules/repo/lessons/patterns.md` 的普适模式，这次又犯了哪条就按它报，并点名
+  `M-xx`（已升级进细则的 `L-xxx` 照旧按细则报）。
 - 定向复核（评论点名了上次的 commit / 意见）：只核那几条修好没有、修复有没有引入回归。
 
 ## 子系统索引（改哪里，先读哪份）

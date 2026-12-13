@@ -11,6 +11,11 @@
     python scripts/dev/lessons.py --stats   # 每层体积与余量、下一个可用编号
     python scripts/dev/lessons.py --recurrence [--since YYYY-MM-DD]
                                             # 已升级条目：看护在哪、升级后又犯了几次
+    python scripts/dev/lessons.py --patterns [--since YYYY-MM-DD]
+                                            # 普适模式：每条犯过几次、看护在哪、哪些该补看护
+
+普适模式 `patterns.md`（`M-xx`）是错题本的主体：去掉功能名词仍成立、在任何功能上都用得上的
+错误思路；层文件（`L-xxx`）只留已升级条目的指针（2026-12-13 起不再记单个功能的经验）。
 
 按改动文件取命中的条目见同目录 `lessons_for_diff.py`（匹配规则 `trigger_matches` 在本模块）。
 
@@ -74,6 +79,34 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _TICKED = re.compile(r"`([^`\s]+)`")
 #: 另一条升级的标记（可能折行：`错题本 L-072` 行尾、`升级` 在下一行）：一段到这里为止。
 _OTHER_MARK = re.compile(r"错题本\s*L-\d{3,}(?:\s*升级|\s*$)")
+
+
+#: 普适模式：错题本的主体（2026-12-13 起），每个会话第一次改仓库文件时整份注入。
+PATTERNS_FILE = "patterns.md"
+PATTERN_HEAD = re.compile(r"^### (M-(\d{2,}))\s+(\S.*)$")
+PATTERN_FIELDS = ("自查", "为什么", "例子", "看护", "起始", "再犯")
+#: 「再犯」里没有日期时写这个。
+NO_RECURRENCE = "无"
+#: 条数上限：每个会话整份注入，多了就没人读；新模式先看能不能并进已有的一条。
+MAX_PATTERNS = 30
+#: 规则一句的字数上限（照做的人一眼读完）。
+PATTERN_RULE_CHARS = 40
+#: 普适的判据之一：例子至少来自这么多个不同的功能或子系统（单个功能的经验不进来）。
+MIN_EXAMPLES = 2
+
+
+@dataclass(frozen=True)
+class Pattern:
+    id: str
+    number: int
+    rule: str
+    check: str  # 自查：动手 / 提交前问自己的一句
+    why: str
+    examples: tuple[str, ...]  # 「；」分隔，各来自不同功能
+    guard: str  # 看护原文
+    since: str  # 这条成为普适模式那天；之后的日子记进「再犯」
+    recurrences: tuple[str, ...]  # 起始之后又犯的日子（升序、不重复）：错题本有没有用的效果数
+    line: int
 
 
 @dataclass(frozen=True)
@@ -458,9 +491,166 @@ def trigger_problems(
     return out
 
 
+def parse_patterns(text: str) -> list[Pattern]:
+    """解析 `patterns.md`；格式不对抛 `LessonsError`，消息带行号。"""
+    out: list[Pattern] = []
+    cur: dict | None = None
+
+    def close() -> None:
+        nonlocal cur
+        if cur is None:
+            return
+        f = cur["fields"]
+        where = f"第 {cur['line']} 行 {cur['id']}"
+        missing = [k for k in PATTERN_FIELDS if k not in f]
+        if missing:
+            raise LessonsError(f"{where}: 缺字段 {missing}")
+        if any(not f[k] for k in PATTERN_FIELDS):
+            raise LessonsError(f"{where}: 字段不能空")
+        since = f["起始"]
+        try:
+            dt.date.fromisoformat(since)
+        except ValueError:
+            raise LessonsError(f"{where}: 起始「{since}」不是 YYYY-MM-DD") from None
+        seen: tuple[str, ...] = ()
+        if f["再犯"] != NO_RECURRENCE:
+            seen = tuple(x.strip() for x in re.split(r"[,，、]", f["再犯"]) if x.strip())
+            for d in seen:
+                try:
+                    dt.date.fromisoformat(d)
+                except ValueError:
+                    raise LessonsError(
+                        f"{where}: 再犯里「{d}」不是 YYYY-MM-DD（没有就写「{NO_RECURRENCE}」）"
+                    ) from None
+            if list(seen) != sorted(set(seen)):
+                raise LessonsError(f"{where}: 再犯须升序且同一天只记一次")
+            if seen[0] <= since:
+                raise LessonsError(f"{where}: 再犯的日子须晚于起始 {since}")
+        out.append(
+            Pattern(
+                id=cur["id"],
+                number=cur["number"],
+                rule=cur["rule"],
+                check=f["自查"],
+                why=f["为什么"],
+                examples=tuple(x.strip() for x in re.split(r"[；;]", f["例子"]) if x.strip()),
+                guard=f["看护"],
+                since=since,
+                recurrences=seen,
+                line=cur["line"],
+            )
+        )
+        cur = None
+
+    for n, raw in enumerate(text.splitlines(), start=1):
+        line = raw.rstrip()
+        m = PATTERN_HEAD.match(line)
+        if m:
+            close()
+            cur = {"id": m.group(1), "number": int(m.group(2)), "rule": m.group(3).strip(),
+                   "line": n, "fields": {}}  # fmt: skip
+            continue
+        if line.startswith("### "):
+            raise LessonsError(f"第 {n} 行: 普适模式标题须是 `### M-xx 规则`：{line[:60]}")
+        if cur is None:
+            continue
+        f = FIELD.match(line)
+        if f and f.group(1).strip() in PATTERN_FIELDS:
+            key = f.group(1).strip()
+            if key in cur["fields"]:
+                raise LessonsError(f"第 {n} 行 {cur['id']}: 字段「{key}」重复")
+            cur["fields"][key] = f.group(2).strip()
+        elif line.startswith("  ") and cur["fields"]:
+            last = list(cur["fields"])[-1]
+            cur["fields"][last] += " " + line.strip()
+        elif line.strip():
+            raise LessonsError(f"第 {n} 行 {cur['id']}: 认不出的行：{line[:60]}")
+    close()
+    return out
+
+
+def pattern_guards(p: Pattern, tracked: list[str]) -> tuple[str, ...]:
+    return block_guards(p.guard, tracked)
+
+
+def pattern_problems(
+    text: str,
+    *,
+    today: dt.date | None = None,
+    tracked: list[str] | None = None,
+    root: Path = ROOT,
+) -> list[str]:
+    """`patterns.md` 的检查：格式、编号、条数与体积上限、规则长度、例子数、看护、日期、脱敏。"""
+    try:
+        pats = parse_patterns(text)
+    except LessonsError as e:
+        return [str(e)]
+    out: list[str] = []
+    if not pats:
+        out.append("一条普适模式都没有")
+    nums = [p.number for p in pats]
+    if nums != sorted(set(nums)):
+        out.append("编号须升序且不重复")
+    if len(pats) > MAX_PATTERNS:
+        out.append(f"{len(pats)} 条超过上限 {MAX_PATTERNS}：先合并同类，别加新条")
+    size = len(text.encode("utf-8"))
+    if size > CAP_BYTES:
+        out.append(f"体积 {size} B 超过上限 {CAP_BYTES} B：先合并或压缩")
+    for n, line in enumerate(text.splitlines(), start=1):
+        m = PRIVATE.search(line)
+        if m:
+            out.append(f"第 {n} 行有私有信息形状「{m.group(0)}」（公开仓库）")
+    today = today or beijing_today()
+    if tracked is None:
+        tracked = tracked_files(root)
+    for p in pats:
+        if len(p.rule) > PATTERN_RULE_CHARS:
+            out.append(f"{p.id}: 规则 {len(p.rule)} 字，超过 {PATTERN_RULE_CHARS} 字")
+        if len(p.examples) < MIN_EXAMPLES:
+            out.append(
+                f"{p.id}: 例子只有 {len(p.examples)} 个——普适模式要至少 {MIN_EXAMPLES} 个不同功能的例子"
+                "（「；」分隔）；单个功能的经验不进错题本"
+            )
+        if not pattern_guards(p, tracked) and MANUAL_GUARD.split("：")[1] not in p.guard:
+            out.append(
+                f"{p.id}: 看护没点名找得到的测试 / 门禁文件（反引号），写不出就明写「只靠人记」"
+            )
+        last = p.recurrences[-1] if p.recurrences else p.since
+        if dt.date.fromisoformat(last) > today:
+            out.append(f"{p.id}: 有未来的日期 {last}")
+    return out
+
+
+def layer_active_problems(books: list[tuple[str, Path]]) -> list[tuple[str, str]]:
+    """层文件不再收未升级条目（2026-12-13 起）：普适的写进 patterns.md，单个功能的经验不进错题本。"""
+    out: list[tuple[str, str]] = []
+    for layer, path in books:
+        try:
+            lessons = parse(path.read_text(encoding="utf-8"), layer)
+        except LessonsError:
+            continue  # `problems` 已报
+        for x in lessons:
+            if x.status == "active":
+                out.append(
+                    (
+                        path.name,
+                        f"{x.id}: 层文件只留已升级条目的指针——普适的错误思路写进 {PATTERNS_FILE}"
+                        "（M-xx），单个功能的经验不进错题本",
+                    )
+                )
+    return out
+
+
+def load_patterns(directory: Path = LESSONS) -> list[Pattern]:
+    path = directory / PATTERNS_FILE
+    if not path.is_file():
+        raise LessonsError(f"缺 {PATTERNS_FILE}")
+    return parse_patterns(path.read_text(encoding="utf-8"))
+
+
 def _book_paths(directory: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     """目录里每层的文件；目录里多出来的 .md（README 除外）没人读，算问题。"""
-    known = {f"{x}.md" for x in LAYERS} | {"README.md"}
+    known = {f"{x}.md" for x in LAYERS} | {"README.md", PATTERNS_FILE}
     stray = sorted(p.name for p in directory.glob("*.md") if p.name not in known)
     errs = [f"{name}: 不是层名（须是 {LAYERS} 之一）" for name in stray]
     missing = [x for x in LAYERS if not (directory / f"{x}.md").is_file()]
@@ -509,6 +699,17 @@ def check_all(
     dup = sorted({n for n in numbers if numbers.count(n) > 1})
     if dup:
         out.append(f"编号重复: {dup}")
+    out += [f"{name} {e}" for name, e in layer_active_problems(books)]
+    ppath = directory / PATTERNS_FILE
+    if not ppath.is_file():
+        out.append(f"缺 {PATTERNS_FILE}（错题本的主体：普适模式）")
+    else:
+        out += [
+            f"{PATTERNS_FILE} {e}"
+            for e in pattern_problems(
+                ppath.read_text(encoding="utf-8"), today=today, tracked=tracked, root=root
+            )
+        ]
     return out
 
 
@@ -522,7 +723,10 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument(
         "--recurrence", action="store_true", help="已升级条目的看护与升级后再犯（复盘的效果数）"
     )
-    ap.add_argument("--since", help="--recurrence 只数这天及以后的再犯（YYYY-MM-DD）")
+    g.add_argument(
+        "--patterns", action="store_true", help="普适模式：犯过几次、看护、待补看护（复盘的效果数）"
+    )
+    ap.add_argument("--since", help="--recurrence / --patterns 只数这天及以后（YYYY-MM-DD）")
     ap.add_argument("--dir", type=Path, default=LESSONS)
     args = ap.parse_args(argv)
     if args.recurrence:
@@ -532,6 +736,14 @@ def main(argv: list[str] | None = None) -> int:
             print(e, file=sys.stderr)
             return 1
         return _print_recurrence(ups, errs, args.since)
+    if args.patterns:
+        try:
+            pats = load_patterns(args.dir)
+            tracked = tracked_files(args.dir.parents[3])
+        except LessonsError as e:
+            print(e, file=sys.stderr)
+            return 1
+        return _print_patterns(pats, tracked, args.since)
     if args.json or args.due or args.stats:
         try:
             lessons = load(args.dir)
@@ -553,11 +765,50 @@ def main(argv: list[str] | None = None) -> int:
                 size = len((args.dir / f"{layer}.md").read_text(encoding="utf-8").encode("utf-8"))
                 print(f"{layer}\t{size}\t余 {CAP_BYTES - size}")
             print(f"下一个编号\tL-{max(x.number for x in lessons) + 1:03d}")
+            try:
+                pats = load_patterns(args.dir)
+                psize = len((args.dir / PATTERNS_FILE).read_bytes())
+                nxt = max((p.number for p in pats), default=0) + 1
+                print(
+                    f"{PATTERNS_FILE}\t{psize}\t余 {CAP_BYTES - psize}\t{len(pats)}/{MAX_PATTERNS} 条"
+                )
+                print(f"下一个模式\tM-{nxt:02d}")
+            except (LessonsError, OSError):
+                pass
         return 0
     errs = check_all(args.dir)
     for e in errs:
         print(e, file=sys.stderr)
     return 1 if errs else 0
+
+
+def _print_patterns(pats: list[Pattern], tracked: list[str], since: str | None) -> int:
+    """每条普适模式起始后再犯几次、看护；再犯过仍只靠人记的 = 待补看护（下一次复盘优先做成机械检查）。"""
+    if since is not None:
+        try:
+            dt.date.fromisoformat(since)
+        except ValueError:
+            print(f"--since 须是 YYYY-MM-DD，得到「{since}」", file=sys.stderr)
+            return 2
+    total = 0
+    hit = 0
+    todo: list[str] = []
+    for p in sorted(pats, key=lambda p: (-len(p.recurrences), p.number)):
+        dates = [d for d in p.recurrences if since is None or d >= since]
+        total += len(dates)
+        hit += bool(dates)
+        guards = pattern_guards(p, tracked)
+        g = "、".join(guards) if guards else "只靠人记"
+        if not guards and p.recurrences:
+            todo.append(p.id)
+        again = f"再犯 {len(dates)}（{'、'.join(dates)}）" if dates else "再犯 0"
+        print(f"{p.id}\t{again}\t看护 {g}\t{p.rule}")
+    scope = f"{since} 起" if since else "起始后"
+    print(
+        f"合计\t{len(pats)} 条普适模式，{scope}再犯 {total} 次、涉及 {hit} 条；"
+        f"再犯过仍只靠人记 {len(todo)} 条（{'、'.join(todo) or '无'}）"
+    )
+    return 0
 
 
 def _print_recurrence(ups: list[Upgrade], errs: list[str], since: str | None) -> int:

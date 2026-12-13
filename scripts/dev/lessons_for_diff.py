@@ -118,12 +118,28 @@ def hook(payload: dict, *, root: Path = ROOT, directory: Path | None = None) -> 
         state.write_text(json.dumps(sorted(shown)), encoding="utf-8")
     except OSError:
         pass
-    if not hits:
+    patterns = []
+    if first:
+        try:
+            patterns = L.load_patterns(directory or root / "docs" / "rules" / "repo" / "lessons")
+        except L.LessonsError:
+            patterns = []
+    if not hits and not patterns:
         return None
-    lines = [
-        f"错题本：刚改的 {rel} 命中下面几条（同一会话每条只提示一次）。"
-        "提交前对照一遍这次有没有再犯；全文在 docs/rules/repo/lessons/<层>.md。"
-    ]
+    lines = []
+    if patterns:
+        # 普适模式：每个会话整份注入一次。这是维护者纠正过、在各个功能上反复出现的错误思路，
+        # 比按文件命中的条目更要紧——单个功能的经验换个地方就用不上。
+        lines.append(
+            "错题本 · 普适模式（维护者纠正过、在各功能上反复出现的错；本会话只提示这一次）。"
+            "动手和提交前逐条问自己「自查」那一句；全文 docs/rules/repo/lessons/patterns.md。"
+        )
+        lines += [f"- {p.id} {p.rule}——自查：{p.check}" for p in patterns]
+    if hits:
+        lines.append(
+            f"错题本：刚改的 {rel} 命中下面几条（同一会话每条只提示一次）。"
+            "提交前对照一遍这次有没有再犯；全文在 docs/rules/repo/lessons/<层>.md。"
+        )
     for x in (x for x in hits if not x.universal):
         why = x.why if len(x.why) <= HOOK_WHY_CHARS else x.why[:HOOK_WHY_CHARS] + "…"
         lines.append(f"- {x.id}（{x.layer}）{x.rule}\n  为什么：{why}")
