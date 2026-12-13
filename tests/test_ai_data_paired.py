@@ -125,3 +125,46 @@ def test_a_row_without_a_subject_id_is_reported_as_not_drawn(project):
     assert first["title_code"] == "paired_lines"
     # LONG 里 M6 的 post 本来就是空的（1 行）；没有对象编号的那一行再记 1 行
     assert first["unplotted"]["count"] == 2, first.get("unplotted")
+
+
+def test_subjects_missing_their_value_do_not_count_towards_the_question(project):
+    # 4 个对象里 2 个缺后测的值：完整的只有 2 对，不够画配对，也就不问
+    text = (
+        "subject_id,timepoint,weight_g\n"
+        "M1,pre,1\nM1,post,2\nM2,pre,3\nM2,post,4\nM3,pre,5\nM3,post,\nM4,pre,7\nM4,post,\n"
+    )
+    out = run(project, text, y="weight_g", group="timepoint")
+    assert not any(d["question_code"] == "pick_pairing" for d in out["defaults"])
+
+
+def test_a_faceted_pairing_from_the_model_is_dropped_not_crashed(tmp_path):
+    """模型交的分面配对：规则认、模板只画不分面的长表 → 解析时就丢掉并带原因码。"""
+    from tavotto.engine import ai_data_figure as adf, ai_data_model as M, ai_data_recipe as R
+
+    rows = ["phase,mouse,site,v"] + [
+        f"{ph},m{m},{site},{m}"
+        for site in ("s1", "s2")
+        for m in range(1, 6)
+        for ph in ("pre", "post")
+    ]
+    (tmp_path / "t.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    profile = adf.profile_folder(tmp_path)
+    values = adf.inspect_data_source(tmp_path / "t.csv", None, v2=True)
+    faceted = {
+        "table": "t.csv",
+        "family": "paired",
+        "layers": [{"mark": "paired_lines", "summary": "none", "role": "main"}],
+        "x": "phase",
+        "y": ["v"],
+        "unit": "mouse",
+        "facet": "site",
+        "paired": True,
+        "why": "前后",
+    }
+    kept, dropped, _moves = M.parse_recipes(
+        profile,
+        {"recipes": [faceted], "extra": 0},
+        confirmed=R.Confirmed("paired", "mouse"),
+        values=values,
+    )
+    assert kept == () and [d.codes for d in dropped] == [(M.NOT_RENDERABLE,)]

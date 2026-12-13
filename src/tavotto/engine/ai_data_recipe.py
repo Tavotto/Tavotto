@@ -2769,13 +2769,23 @@ def enforce_order(
     return OrderResult(kept, tuple(dropped), tuple(moves), len(kept) < MIN_CANDIDATES)
 
 
-def _pairing_unit(values: adf.DataSummary | None, cat: str, ids: list[str]) -> str | None:
+def _finite_cell(cell: str) -> bool:
+    kind, v = adf.parse_cell(cell)
+    return kind == "numeric" and v == v
+
+
+def _pairing_unit(
+    values: adf.DataSummary | None, cat: str, ids: list[str], y: str | None = None
+) -> str | None:
     """表的形状像配对吗：类别列恰好两个取值、某一个编号列里每个编号在每个取值下至多一行，且至少 `MIN_PAIRS` 个编号两个取值都有。
+    给了纵轴列 `y` 时只数那一格是数的行（与 `validate_recipe` 的 `paired_incomplete` 同一口径：问了、答「是」就画得出）。
     像就返回那一列（只用来**问**，绝不当成已确认）；不像 / 有两列都像 = None。"""
     if values is None or not values.rows or cat not in values.columns:
         return None
     ci = values.columns.index(cat)
-    levels = {r[ci].strip() for r in values.rows if r[ci].strip()}
+    yi = values.columns.index(y) if y is not None and y in values.columns else None
+    rows = [r for r in values.rows if yi is None or _finite_cell(r[yi])]
+    levels = {r[ci].strip() for r in rows if r[ci].strip()}
     if len(levels) != 2:
         return None
     hits = []
@@ -2785,7 +2795,7 @@ def _pairing_unit(values: adf.DataSummary | None, cat: str, ids: list[str]) -> s
         ui = values.columns.index(col)
         seen: dict[str, set[str]] = {}
         clean = True
-        for r in values.rows:
+        for r in rows:
             u, lv = r[ui].strip(), r[ci].strip()
             if not u or not lv:
                 continue
@@ -4544,7 +4554,9 @@ def default_candidates(
         c for c in roles.cats if c in s.id_like
     ]  # 被点名当分组的编号样文字列：不再兼作「重复测量的个体编号」
     pair_pick = (
-        _pairing_unit(values, roles.cats[0], [c for c in s.id_like if c not in promoted])
+        _pairing_unit(
+            values, roles.cats[0], [c for c in s.id_like if c not in promoted], roles.ys[0]
+        )
         if confirmed.design == "paired"
         and confirmed.unit_col is None
         and len(roles.cats) == 1
@@ -4593,7 +4605,9 @@ def default_candidates(
     can_trend = roles.x_ord is not None and not x_independent
     repeats = s.repeats and not (promoted and set(s.id_like) <= set(promoted))
     pair_unit = (
-        _pairing_unit(values, roles.cats[0], [c for c in s.id_like if c not in promoted])
+        _pairing_unit(
+            values, roles.cats[0], [c for c in s.id_like if c not in promoted], roles.ys[0]
+        )
         if eff.design is None
         and roles.x_ord is None
         and not roles.stack
