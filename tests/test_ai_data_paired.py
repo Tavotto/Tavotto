@@ -95,3 +95,25 @@ def test_tables_that_do_not_look_paired_are_not_asked(project, text):
     grp = "treatment" if text.startswith("well") else "timepoint"
     out = run(project, text, y=y, group=grp)
     assert not any(d["question_code"] == "pick_pairing" for d in out["defaults"])
+
+
+def test_two_id_like_columns_still_pair_on_the_one_that_fits(project):
+    # 笼号也像编号，但同一笼在同一时间点有两只：配对编号只能是 subject_id
+    text = "subject_id,cage_id,timepoint,weight_g\n" + "".join(
+        f"M{i},C{(i + 1) // 2},{tp},{20 + i + (0 if tp == 'pre' else -1)}\n"
+        for i in range(1, 9)
+        for tp in ("pre", "post")
+    )
+    out = run(project, text, y="weight_g", group="timepoint", design="paired")
+    assert codes(out)[0] == "paired_lines", codes(out)
+
+
+def test_without_lazy_rendering_the_pairing_question_is_asked(project):
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(LONG, encoding="utf-8")
+    out = propose(
+        client, understand=False, answers={"y": "weight_g", "group": "timepoint"}
+    ).get_json()
+    assert out["kind"] == "ask" and out["question_code"] == "pick_pairing", out
+    assert [o["code"] for o in out["options"]] == ["design_independent", "design_paired"]

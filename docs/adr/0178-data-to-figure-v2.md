@@ -1392,8 +1392,8 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **问题**（外部评审 2026-12-11 P6-1，题库 RC-P01A）：同一批小鼠给药前后各称一次的长表（`subject_id, timepoint, weight_g`），只能画成两组独立的点 + 均值，看不出每只小鼠各自的变化。配对族的资格规则（`unit="required"`、`paired_unconfirmed`、`paired_incomplete`）早已写好，只缺模板与确认入口。维护者 2026-12-11 给新画法 1.0 豁免。
 
-1. **不猜**：表的形状像配对（类别列恰好两个取值；某一个编号列里每个编号在每个取值下至多一行，且至少 `MIN_PAIRS` = 3 个编号两个取值都有）只用来**问**：新问题码 `pick_pairing`（选项 `design_independent` / `design_paired`、还不确定）。懒模式照常替用户答「还不确定」，默认画法逐字不变；右栏「需要你确认」多一行「配对测量」，选「是」才发 `answers.design = "paired"`（`confirmed_from` 产出 `Confirmed("paired", …)`，个体列与重复测量同一套取法）。
-2. **一句话里说「同一批」暂不当确认**：应用输入框与 Codex 插件的 `hint` 走同一条路，分不出是不是用户亲口说的；等维护者裁决后再加。
+1. **不猜**：表的形状像配对（类别列恰好两个取值；某一个编号列里每个编号在每个取值下至多一行，且至少 `MIN_PAIRS` = 3 个编号两个取值都有）只用来**问**：新问题码 `pick_pairing`（选项 `design_independent` / `design_paired`、还不确定）。懒模式照常替用户答「还不确定」，默认画法逐字不变；右栏「需要你确认」多一行「配对测量」，选「是」才发 `answers.design = "paired"`（`confirmed_from` 产出 `Confirmed("paired", …)`；没点个体列时取 `_pairing_unit` 认出的那一列，几个编号样的列也不会落到「先问个体列」再被懒模式答成不确定）。不走懒模式的调用方（Codex 插件的 `propose`）照常先收到这道选择题（`kind: "ask"`）。
+2. **一句话里说「同一批」**：维护者 2026-12-13 裁决算确认，但只认应用里用户亲手打的那句话；`hint` 现在只有 Codex 插件的 Agent 在写，不能当确认。另开通道在后续 PR 里做（只当作替用户答 `pick_pairing`）。
 3. **画法**：`paired_lines`（每个对象一条灰线连起两个条件下的值 + 原始点 + 每个条件的均值短线），确认后排第一，原有的比较类备选照旧排在后面。只缺一个条件的对象只画它那一个点、不连线。`paired` 进 `RENDERABLE`；族的图元有意收窄成 `paired_lines` / `points` / `hline_summary`（箱线、误差线叠在两个条件上会遮住连线）。`paired_incomplete` 放宽为「每个对象每个条件至多一个值、至少 3 个完整对象」。
 4. **只做长表**：宽表（`patient, SBP_before, SBP_after`，LC-12）要先转长表并带个体列，现在不做，那一条仍是「按裁决待用户确认」；三个及以上条件仍走重复测量（`line_units`）。
 5. **数据核对**：每条连线、全部原始点、均值短线都逐项核。公共模块多 `paired_data` / `paired_points` / `paired_segments` / `paired_cells`，换名，`PINNED_RUNTIME_NAME` 更新；别的图脚本逐字不变。

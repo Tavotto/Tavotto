@@ -263,7 +263,9 @@ def test_renderable_is_a_subset_of_batch_one():
         "paired",  # 外部评审 2026-12-11 P6-1：用户确认是同一批对象后才画
     }
     assert all(
-        R.FAMILIES[k].batch == 1 for k in R.FAMILIES if R.renderable(k) and k != "composition"
+        R.FAMILIES[k].batch == 1
+        for k in R.FAMILIES
+        if R.renderable(k) and k not in ("composition", "paired")
     )
     with pytest.raises(ValueError):
         R.renderable("sankey")
@@ -754,7 +756,7 @@ def test_eligible_lists_all_twelve_in_table_order(profile):
     el = R.eligible(entry(profile, "long.csv"), NONE)
     assert [e.family for e in el] == list(R.FAMILIES)
     assert fam(el, "comparison").status == "ok" and fam(el, "comparison").renderable
-    assert not fam(el, "paired").renderable
+    assert not fam(el, "matrix").renderable
 
 
 def test_eligible_structure_reasons(profile):
@@ -1070,12 +1072,12 @@ def test_paired_completeness_is_judged_per_facet_cell(tmp_path):
     # 不分面时同一个个体在每个条件下有两个值：仍然不完整
     nofacet = rec("pf.csv", "paired", ["paired_lines"], ["v"], x="phase", unit="mouse", paired=True)
     assert "paired_incomplete" in codes(R.validate_recipe(p, nofacet, confirmed=conf, values=v))
-    # 分面内缺一个条件：仍然被拒
+    # 分面内缺一个条件：那个个体只画一个点、不连线（ADR 0178 修订 2026-12-13），其余完整个体仍够 `MIN_PAIRS`
     rows2 = [r_ for r_ in rows if not (r_[2] == "s2" and r_[1] == "m3" and r_[0] == "post")]
     _write(tmp_path, "pf.csv", rows2)
     p2 = adf.profile_folder(tmp_path)
     v2 = adf.inspect_data_source(tmp_path / "pf.csv")
-    assert "paired_incomplete" in codes(R.validate_recipe(p2, r, confirmed=conf, values=v2))
+    assert R.validate_recipe(p2, r, confirmed=conf, values=v2) == []
 
 
 def test_trajectory_count_limit_is_per_panel(tmp_path):

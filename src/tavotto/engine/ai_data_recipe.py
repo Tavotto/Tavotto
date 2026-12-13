@@ -434,7 +434,7 @@ FAMILIES: dict[str, FamilySpec] = {
             "paired",
             "前后 / 配对比较",
             2,
-            when_use="同一对象在两个条件下各测一次（给药前后、左右侧），读者要看每个对象各自的变化：用配对连线加原始点。",
+            when_use="同一对象在两个条件下各测一次（给药前后、左右侧），读者要看每个对象各自的变化：用配对连线加原始点。现在能出图的只有长表写法：`x` 是两个取值的条件列、`unit` 是对象编号列、`y` 一个数值列，不给 `group` / `facet`；用户确认过是配对才能用。",
             when_not="没有用户确认的配对关系（先问，不猜；列名像编号只是线索）；条件多于两个（用 trajectories）；各组不同对象（用 comparison）。",
             x_types=("cat",),
             x_required=True,
@@ -4543,7 +4543,18 @@ def default_candidates(
     promoted = [
         c for c in roles.cats if c in s.id_like
     ]  # 被点名当分组的编号样文字列：不再兼作「重复测量的个体编号」
-    if confirmed.design in ("repeated", "paired") and confirmed.unit_col is None:
+    pair_pick = (
+        _pairing_unit(values, roles.cats[0], [c for c in s.id_like if c not in promoted])
+        if confirmed.design == "paired"
+        and confirmed.unit_col is None
+        and len(roles.cats) == 1
+        and values is not None
+        else None
+    )
+    if pair_pick is not None:
+        # 配对确认了、没点个体列：形状认得出唯一的配对编号列就用它（几个编号样的列时不会落到下面的「先问」再被懒模式答成不确定）
+        eff = Confirmed("paired", pair_pick)
+    elif confirmed.design in ("repeated", "paired") and confirmed.unit_col is None:
         ids = [c for c in s.id_like if c not in promoted]
         if len(ids) == 1:
             eff = Confirmed(confirmed.design, ids[0])
