@@ -1319,6 +1319,25 @@ export function panelFullSize(o: PanelObject): { w: number; h: number } {
   return { w: c.w / (o.crop?.w ?? 1), h: c.h / (o.crop?.h ?? 1) }
 }
 
+/**
+ * 原图导出时这张图在页面上占的框（导出 mm）：图幅 × 画布裁剪，90°/270° 时宽高对调——所见即所得（ADR 0028 §6）。
+ * **与后端 `exportreq.OriginalSource.box_mm` 同源**（两侧各自算，判别用例 `tests/test_export_original_look.py`）。
+ * 页面 = 这个框 + 单图留白；预览、检查、尺寸读数都读它。
+ */
+export function originalExportBox(
+  panel: Pick<PanelObject, 'crop' | 'rotation'> | null | undefined,
+  sizeMm: { widthMm: number; heightMm: number },
+): { w: number; h: number } {
+  let w = sizeMm.widthMm
+  let h = sizeMm.heightMm
+  const c = panel?.crop
+  if (c && cropInBounds(c)) {
+    w *= c.w
+    h *= c.h
+  }
+  return panel && rotationSwaps(panelRotation(panel as PanelObject)) ? { w: h, h: w } : { w, h }
+}
+
 /** 未裁剪的完整内容尺寸对应的原生长宽比（mm 口径，与 nativeW/H 同源） */
 export const panelAspect = (o: PanelObject) => o.nativeW / o.nativeH
 

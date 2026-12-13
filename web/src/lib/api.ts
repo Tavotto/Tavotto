@@ -2640,6 +2640,12 @@ export type ExportOriginalSource = ArtifactRequestFields & {
    * `objects` 的坐标以**页面**左上为原点；非零时 `w_mm` / `h_mm` 必填；页面不再为正则 `bad_pad`。
    */
   pad_mm?: [number, number, number, number]
+  /** 画布上的呈现（所见即所得，ADR 0028 §6）：裁剪（归一化、顶原点、相对源图）/ 90° 步进顺时针旋转 / 翻转 / 透明度；缺省 = 不套用 */
+  crop?: { x: number; y: number; w: number; h: number }
+  rotation?: number
+  flip_h?: boolean
+  flip_v?: boolean
+  opacity?: number
 }
 
 export interface ExportRequest {

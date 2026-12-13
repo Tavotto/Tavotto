@@ -242,6 +242,16 @@ def test_raster_source_keeps_its_pixel_grid_inside_a_padded_page(env):
     assert pix.pixel(170, 40)[0] > 200  # 右留白
 
 
+def test_negative_pad_on_a_raster_keeps_the_pixel_grid(env):
+    """负留白裁进位图：300 dpi 位图左边 -5.08 mm = 60 px → 只剩右半 60 × 80 px，源像素一一对应、不重采样（黑色左半不见了）。"""
+    client, _ = env
+    status, body = _post(client, _raster(["png"], [-5.08, 0, 0, 0]))
+    assert status == 200, body
+    pix = pymupdf.Pixmap(str(_path(body, "png")))
+    assert (pix.width, pix.height) == (60, 80)
+    assert all(pix.pixel(x, 40)[0] > 200 for x in (0, 30, 59))
+
+
 def test_unequal_density_raster_scales_the_whole_page_to_the_grid(env):
     figs = env[1]
     pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 300, 150), False)

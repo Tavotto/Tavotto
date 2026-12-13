@@ -273,6 +273,54 @@ describe('scope', () => {
     expect(request.original!.h_mm).toBe(60)
   })
 
+  describe('画布上的呈现：原图导出也带裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6）', () => {
+    const specOf = (id: string) => ({
+      figureId: id, sourceKind: 'raster' as const, widthMm: 80, heightMm: 60, pixelWidth: 800, pixelHeight: 600,
+      dpi: 254, dpiSource: 'metadata' as const, viewportPt: null, transparent: null, origin: 'document' as const,
+      stale: false, fallback: false, ignored: [],
+    })
+    const looked = (look: Partial<PanelObject>) => {
+      useDocumentStore.getState().commit(literal('呈现'), (d) => {
+        Object.assign(d.objects[0] as PanelObject, look)
+      })
+      return useDocumentStore.getState().doc.objects[0] as PanelObject
+    }
+
+    it('五个字段原样进 original（只带非缺省的）；图幅仍是它自己的', () => {
+      const p = looked({ crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.6 }, rotation: 90, flipH: true, opacity: 0.4 })
+      const { request } = buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId) }))
+      expect(request.original).toMatchObject({ crop: { x: 0.25, y: 0.1, w: 0.5, h: 0.6 }, rotation: 90, flip_h: true, opacity: 0.4, w_mm: 80 })
+      expect(Object.keys(request.original!)).not.toContain('flip_v')
+      expect(Object.keys(request.original!)).not.toContain('pad_mm')
+    })
+
+    it('位图源的裁剪吸附到源像素（800 × 600 px）：页面像素与源像素一一对应、不重采样', () => {
+      const p = looked({ crop: { x: 0.33333, y: 0.10007, w: 0.5, h: 0.6 } })
+      const { request } = buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId) }))
+      const c = request.original!.crop!
+      expect([c.x * 800, c.w * 800, c.y * 600, c.h * 600].map((v) => Math.abs(v - Math.round(v)) < 1e-9)).toEqual([true, true, true, true])
+    })
+
+    it('单图留白照旧进 pad_mm；多页 PDF 的每一页同样带呈现', () => {
+      const p = looked({ rotation: 270 })
+      const one = buildExportRequest(
+        inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId), framePad: { l: 2, t: 2, r: 2, b: 2 } }),
+      ).request
+      expect(one.original!.pad_mm).toEqual([2, 2, 2, 2])
+      expect(one.original!.rotation).toBe(270)
+      const merged = buildExportRequest(
+        inputOf({ scope: 'original', formats: ['pdf'], mergePages: [{ figureId: p.fileId, panel: p, spec: specOf(p.fileId) }] }),
+      ).request
+      expect(merged.merge_pdf!.pages[0].rotation).toBe(270)
+    })
+
+    it('没有呈现：一个新键都不带（请求与从前逐字节相同）', () => {
+      const p = useDocumentStore.getState().doc.objects[0] as PanelObject
+      const { request } = buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec: specOf(p.fileId) }))
+      for (const k of ['crop', 'rotation', 'flip_h', 'flip_v', 'opacity', 'pad_mm']) expect(Object.keys(request.original!)).not.toContain(k)
+    })
+  })
+
   it('画布范围发的是页面 + z 序对象，隐藏对象不发', () => {
     useDocumentStore.getState().commit(literal('藏一个'), (d) => {
       d.objects = [

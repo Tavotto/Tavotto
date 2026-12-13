@@ -1,0 +1,271 @@
+"""ADR 0028 §6（2026-12-13）：原图导出套用画布上的裁剪 / 旋转 / 翻转 / 透明度——所见即所得。
+
+`original.crop / rotation / flip_h / flip_v / opacity` 原样落进合成路径的面板节点（`plan._panel_node`），顺序只在
+`rendercore.placement.place`。判别用例：同一张图按原图导出，与「页面 = 图在页面上的框、面板铺满」的整版导出
+逐像素相同（两条路是同一条 RenderCore 合成，几何只有一份）。全缺省 = 请求与输出与从前逐字节相同。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pymupdf
+import pytest
+
+from tavotto import app as m
+from tavotto.engine import epsoverlay, exportjob, exportreq
+
+PX_W, PX_H = 120, 80
+DPI = 300.0
+W_MM, H_MM = PX_W * 25.4 / DPI, PX_H * 25.4 / DPI
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """不对称的 120 × 80 位图（300 dpi）：左上 40 × 20 红、右下 40 × 20 蓝，其余白——旋转 / 翻转错了一眼看得出。"""
+    figs = tmp_path / "figs"
+    figs.mkdir()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, PX_W, PX_H), False)
+    pix.set_rect(pix.irect, (255, 255, 255))
+    pix.set_rect(pymupdf.IRect(0, 0, 40, 20), (255, 0, 0))
+    pix.set_rect(pymupdf.IRect(80, 60, 120, 80), (0, 0, 255))
+    pix.set_dpi(int(DPI), int(DPI))
+    pix.save(figs / "r1.png")
+    monkeypatch.setattr(m, "EXPORT_DIR", tmp_path / "exports")
+    m.open_project(str(figs))
+    exportjob.reset_for_tests()
+    m.app.config["TESTING"] = True
+    return m.app.test_client(), figs
+
+
+def _original(formats, **look):
+    return {
+        "scope": "original",
+        "filename": "R",
+        "formats": formats,
+        "original": {
+            "figure_id": "r1.png",
+            "w_mm": W_MM,
+            "h_mm": H_MM,
+            "px_w": PX_W,
+            "px_h": PX_H,
+            "source_kind": "raster",
+            **look,
+        },
+    }
+
+
+def _canvas(formats, box, ppi, **look):
+    w, h = box
+    panel = {"type": "panel", "id": "r1.png", "x_mm": 0, "y_mm": 0, "w_mm": w, "h_mm": h, **look}
+    return {
+        "scope": "canvas",
+        "filename": "C",
+        "formats": formats,
+        "ppi": ppi,
+        "canvas": {"page_w_mm": w, "page_h_mm": h, "objects": [panel]},
+    }
+
+
+def _post(client, spec):
+    resp = client.post("/api/export", json=spec)
+    return resp.status_code, resp.get_json()
+
+
+def _out(body, fmt):
+    return next(o for o in body["outputs"] if o["format"] == fmt)
+
+
+def _path(body, fmt) -> Path:
+    return Path(body["export_dir"]) / _out(body, fmt)["name"]
+
+
+def _pixels(path: Path) -> tuple[int, int, bytes]:
+    pix = pymupdf.Pixmap(str(path))
+    if pix.alpha:
+        pix = pymupdf.Pixmap(pix, 0)
+    return pix.width, pix.height, bytes(pix.samples)
+
+
+# ------------------------------- 请求 --------------------------------------
+
+
+def test_absent_look_parses_to_the_same_request_and_identity():
+    base = {"figure_id": "r1.png", "w_mm": 10, "h_mm": 5}
+    a = exportreq._original_source(base)
+    assert not a.has_look and a.look_fields() == {}
+    neutral = {
+        "crop": {"x": 0, "y": 0, "w": 1, "h": 1},
+        "rotation": 0,
+        "flip_h": False,
+        "opacity": 1,
+    }
+    assert exportreq._original_source({**base, **neutral}) == a
+    mk = lambda extra: exportreq.normalize(  # noqa: E731
+        {"scope": "original", "filename": "F", "formats": ["pdf"], "original": {**base, **extra}}
+    )
+    ref = exportreq.render_plan_ref(mk({}), [])
+    assert exportreq.render_plan_ref(mk(neutral), []) == ref
+    for extra in (
+        {"crop": {"x": 0.1, "y": 0, "w": 0.5, "h": 1}},
+        {"rotation": 90},
+        {"flip_v": True},
+        {"opacity": 0.5},
+    ):
+        assert exportreq.render_plan_ref(mk(extra), []) != ref, extra
+
+
+def test_merge_page_identity_carries_the_look():
+    page = {"figure_id": "r1.png", "w_mm": 10, "h_mm": 5}
+    mk = lambda extra: exportreq.normalize(  # noqa: E731
+        {
+            "scope": "original",
+            "filename": "F",
+            "formats": ["pdf"],
+            "merge_pdf": {"pages": [{**page, **extra}]},
+        }
+    )
+    assert exportreq.render_plan_ref(mk({"rotation": 90}), []) != exportreq.render_plan_ref(
+        mk({}), []
+    )
+
+
+def test_page_is_the_cropped_rotated_box_plus_pad():
+    src = exportreq._original_source(
+        {
+            "figure_id": "r1.png",
+            "w_mm": 10,
+            "h_mm": 6,
+            "crop": {"x": 0.5, "y": 0, "w": 0.5, "h": 0.5},
+            "rotation": 270,
+            "pad_mm": [1, 0, 1, 0],
+        }
+    )
+    assert src.box_mm == pytest.approx((3.0, 5.0))
+    assert src.page_mm == pytest.approx((5.0, 5.0))
+
+
+@pytest.mark.parametrize(
+    "look",
+    [
+        {"crop": {"x": 0.6, "y": 0, "w": 0.5, "h": 1}},  # 越界（与 ir._crop 同一判据）
+        {"crop": {"x": 0, "y": 0, "w": 0, "h": 1}},
+        {"crop": [0, 0, 1, 1]},
+        {"crop": {"x": "a", "y": 0, "w": 1, "h": 1}},
+        {"rotation": 45},
+        {"rotation": True},
+        {"flip_h": "yes"},
+        {"opacity": 1.5},
+        {"opacity": float("nan")},
+    ],
+)
+def test_bad_look_is_a_structured_request_error(look):
+    with pytest.raises(exportreq.ExportRequestError) as e:
+        exportreq._original_source({"figure_id": "r1.png", "w_mm": 10, "h_mm": 5, **look})
+    assert e.value.code == "bad_look"
+    assert "bad_look" in exportreq.ERROR_CODES
+
+
+def test_look_needs_the_figure_size():
+    with pytest.raises(exportreq.ExportRequestError) as e:
+        exportreq._original_source({"figure_id": "r1.png", "rotation": 90})
+    assert e.value.code == "bad_look"
+
+
+# ------------------------------- 导出 --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "look",
+    [
+        {"crop": {"x": 40 / PX_W, "y": 0, "w": 0.5, "h": 0.75}},
+        {"rotation": 90, "flip_h": True},
+        {
+            "crop": {"x": 40 / PX_W, "y": 20 / PX_H, "w": 80 / PX_W, "h": 60 / PX_H},
+            "rotation": 270,
+            "flip_v": True,
+        },
+    ],
+)
+def test_original_with_look_equals_the_canvas_export_pixel_for_pixel(env, look):
+    """所见即所得的判别：原图导出 == 页面恰为这张图的框的整版导出（源像素网格，不重采样）。"""
+    client, _ = env
+    status, body = _post(client, _original(["png"], **look))
+    assert status == 200, body
+    src = exportreq._original_source(_original(["png"], **look)["original"])
+    status, cbody = _post(client, _canvas(["png"], src.box_mm, DPI, **look))
+    assert status == 200, cbody
+    a, b = _pixels(_path(body, "png")), _pixels(_path(cbody, "png"))
+    assert a[:2] == b[:2]
+    assert a == b
+
+
+def test_crop_keeps_the_source_pixel_grid(env):
+    """左边裁掉 40 px（像素对齐的裁剪）：输出 80 × 80 px，第 0 列是源第 40 列（白），右下角仍是蓝块。"""
+    client, _ = env
+    status, body = _post(
+        client, _original(["png"], crop={"x": 40 / PX_W, "y": 0, "w": 80 / PX_W, "h": 1})
+    )
+    assert status == 200, body
+    pix = pymupdf.Pixmap(str(_path(body, "png")))
+    assert (pix.width, pix.height) == (80, 80)
+    assert pix.pixel(0, 5)[:3] == (255, 255, 255)  # 红块（源 0–39 列）被裁掉
+    assert pix.pixel(79, 79)[2] > 200 and pix.pixel(79, 79)[0] < 60  # 蓝块（源 80–119 列）在右下
+
+
+def test_rotation_swaps_the_page_and_moves_the_corners(env):
+    """顺时针 90°：页面 80 × 120 px；源左上的红块转到右上。"""
+    client, _ = env
+    status, body = _post(client, _original(["png"], rotation=90))
+    assert status == 200, body
+    pix = pymupdf.Pixmap(str(_path(body, "png")))
+    assert (pix.width, pix.height) == (PX_H, PX_W)
+    assert pix.pixel(PX_H - 5, 5)[:3] == (255, 0, 0)
+    assert pix.pixel(5, 5)[:3] == (255, 255, 255)
+
+
+def test_pdf_page_is_the_box(env):
+    client, _ = env
+    status, body = _post(
+        client, _original(["pdf"], crop={"x": 0, "y": 0, "w": 0.5, "h": 1}, rotation=90)
+    )
+    assert status == 200, body
+    with pymupdf.open(_path(body, "pdf")) as d:
+        assert d[0].rect.width == pytest.approx(H_MM * 72 / 25.4, abs=0.1)
+        assert d[0].rect.height == pytest.approx(W_MM / 2 * 72 / 25.4, abs=0.1)
+
+
+def test_eps_compose_uses_the_placement_matrix():
+    """EPS：内嵌原图经 `placement.place` 的矩阵落位（与 PDF / 位图同一份几何），不另算偏移。"""
+    inner = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 50\n%%HiResBoundingBox: 0 0 100 50\n%%EndComments\n"
+    out = epsoverlay.compose(
+        inner,
+        "",
+        50,
+        100,
+        placement=((0.0, -1.0, 1.0, 0.0, 0.0, 100.0), (0, 0, 100, 50)),
+        clip_page=True,
+    ).decode("ascii")
+    assert "[0 -1 1 0 0 100] concat newpath 0 0 100 50 rectclip" in out
+
+
+def test_translucent_figure_in_eps_asks_instead_of_dropping_alpha(tmp_path, monkeypatch):
+    """PostScript 没有透明：半透明的图与半透明标注同一条（`eps_annotations_unsupported`，导出前由「EPS 按不透明导出」兜住）；
+    选了按不透明导出时照常嵌入（经 placement 矩阵）。"""
+    inner = tmp_path / "inner.eps"
+    inner.write_bytes(
+        b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 50\n%%HiResBoundingBox: 0 0 100 50\n%%EndComments\n"
+    )
+    monkeypatch.setattr(
+        m, "_produce_original_eps", lambda *a, **k: exportjob.Produced(format="eps", tmp_path=inner)
+    )
+    spec = _original(["eps"], opacity=0.5)
+    spec["original"]["figure_id"] = "fig.py"
+    req = exportreq.normalize(spec)
+    got = m._produce_annotated_eps(None, req, tmp_path)
+    assert got.error_code == "eps_annotations_unsupported"
+    assert got.error_params["operation"] == "group_opacity"
+    opaque = exportreq.normalize({**spec, "eps_opaque": True})
+    got = m._produce_annotated_eps(None, opaque, tmp_path)
+    assert got.error_code is None and got.tmp_path is not None
+    assert "] concat newpath" in Path(got.tmp_path).read_text("ascii", errors="replace")

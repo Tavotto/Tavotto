@@ -145,6 +145,10 @@ describe('有 route：只读它，不推算', () => {
     expect(copiesSourceVerbatim({ ...base, formats: ['pdf'], route: redraw })).toBe(false)
     expect(copiesSourceVerbatim({ ...base, formats: ['pdf'], guardOk: false })).toBe(false)
     expect(copiesSourceVerbatim({ ...base, scope: 'canvas', formats: ['pdf'] })).toBe(false)
+    // 画布上裁过 / 转过 / 翻过 / 半透明：按画布那样合成，不是照抄（所见即所得，ADR 0028 §6）
+    for (const look of [{ crop: { x: 0.1, y: 0, w: 0.5, h: 1 } }, { rotation: 90 as const }, { flipV: true }, { opacity: 0.5 }]) {
+      expect(copiesSourceVerbatim({ ...base, panel: { ...o, ...look }, formats: ['pdf'] }), JSON.stringify(look)).toBe(false)
+    }
   })
 })
 

@@ -32,6 +32,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..rendercore.ir import IRError, _crop as ir_crop
 from . import chartmodel, chartprofile, documents, figcapture
 
 # ------------------------------- 枚举 ---------------------------------------
@@ -153,6 +154,7 @@ ERROR_CODES = (
     "bad_inspection",
     "bad_merge",
     "bad_pad",
+    "bad_look",
 )
 
 
@@ -318,14 +320,54 @@ class OriginalSource:
     #: 裁这张图的剪切蒙版轮廓（ADR 0191），外 → 内；坐标与 `objects` 同一套（页面 mm）。为空 = 不裁（请求与输出与从前
     #: 逐字节相同）。非空时走带标注的合成路径（没有标注也走），图外面包同样的 `Group(clip=…)`（`plan._clipped`）。
     clip: tuple[dict, ...] = ()
+    #: 画布上这张图的呈现（所见即所得，ADR 0028 §6，2026-12-13）：裁剪（归一化、顶原点、相对源图，与 RenderCore
+    #: `placement` 同一约定）/ 90° 步进顺时针旋转 / 翻转 / 透明度。原样落进合成路径的面板节点（`plan._panel_node`），
+    #: 顺序只在 `placement.place` 一处。全缺省 = 不套用（请求与输出与从前逐字节相同）。缩放不在此列：图幅仍是 `w_mm` × `h_mm`。
+    crop: tuple[float, float, float, float] | None = None
+    rotation: int = 0
+    flip_h: bool = False
+    flip_v: bool = False
+    opacity: float = 1.0
+
+    @property
+    def has_look(self) -> bool:
+        """带了画布上的裁剪 / 旋转 / 翻转 / 透明度（任一）。"""
+        return (
+            self.crop is not None
+            or self.rotation != 0
+            or self.flip_h
+            or self.flip_v
+            or self.opacity < 1.0
+        )
+
+    @property
+    def box_mm(self) -> tuple[float, float] | None:
+        """这张图在导出页面上占的框（mm）：图幅 × 裁剪，90°/270° 时宽高对调；没有图幅时 `None`。"""
+        if not (self.w_mm and self.h_mm):
+            return None
+        w, h = float(self.w_mm), float(self.h_mm)
+        if self.crop is not None:
+            w, h = w * self.crop[2], h * self.crop[3]
+        return (h, w) if self.rotation in (90, 270) else (w, h)
+
+    def look_fields(self) -> dict:
+        """面板节点 / 身份 / 回显里的呈现字段：只带非缺省的（全缺省 = 空 dict）。"""
+        return {
+            **({"crop": dict(zip("xywh", self.crop))} if self.crop is not None else {}),
+            **({"rotation": self.rotation} if self.rotation else {}),
+            **({"flip_h": True} if self.flip_h else {}),
+            **({"flip_v": True} if self.flip_v else {}),
+            **({"opacity": self.opacity} if self.opacity < 1.0 else {}),
+        }
 
     @property
     def page_mm(self) -> tuple[float, float] | None:
-        """页面尺寸（mm）：图幅 + 留白；没有图幅时 `None`。无留白时就是图幅。"""
-        if not (self.w_mm and self.h_mm):
+        """页面尺寸（mm）：图在页面上的框（`box_mm`）+ 留白；没有图幅时 `None`。无留白、无呈现时就是图幅。"""
+        box = self.box_mm
+        if box is None:
             return None
         left, top, right, bottom = self.pad_mm or (0.0, 0.0, 0.0, 0.0)
-        return float(self.w_mm) + left + right, float(self.h_mm) + top + bottom
+        return box[0] + left + right, box[1] + top + bottom
 
 
 #: 多页 PDF 一次最多合几页。上限不是审美：每页各走一次单页导出，几百页的作业是在卡住 worker。
@@ -542,6 +584,7 @@ def render_plan_ref(req: ExportRequest, resources: list[dict]) -> dict:
                 else {}
             ),
             **({"pad_mm": list(req.original.pad_mm)} if req.original.pad_mm else {}),
+            **req.original.look_fields(),
             **({"chart": req.original.chart} if req.original.chart is not None else {}),
             **(
                 {"chart_render_profile": req.original.chart_render_profile}
@@ -577,6 +620,8 @@ def render_plan_ref(req: ExportRequest, resources: list[dict]) -> dict:
             {
                 "figure_id": p.figure_id,
                 "overrides": p.overrides,
+                **({"pad_mm": list(p.pad_mm)} if p.pad_mm else {}),
+                **p.look_fields(),
                 **({"chart": p.chart} if p.chart is not None else {}),
                 **(
                     {"chart_render_profile": p.chart_render_profile}
@@ -783,6 +828,68 @@ def _pad_mm(source: dict) -> tuple[float, float, float, float] | tuple[()]:
     return tuple(vals)
 
 
+def _original_look(source: dict) -> tuple:
+    """`crop` / `rotation` / `flip_h` / `flip_v` / `opacity`（画布上的呈现，ADR 0028 §6）。
+
+    缺席 = 不套用。不合法一律 `bad_look`（碰磁盘之前）：crop 的判据与 RenderCore `ir._crop` 同一条
+    （同源对 `tests/golden/crop_bounds_vectors.json`），rotation 只收 90° 倍数，opacity 在 [0, 1]。
+    带呈现时必须给图幅（页面要按裁后 / 转后的框算）。
+    """
+    bad = ExportRequestError("bad_look", "original 的裁剪 / 旋转 / 翻转 / 透明度不合法", {})
+    raw_crop = source.get("crop")
+    crop = None
+    if raw_crop is not None:
+        if not isinstance(raw_crop, dict):
+            raise bad
+        vals = []
+        for k in "xywh":
+            v = raw_crop.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise bad
+            vals.append(float(v))
+        try:
+            ir_crop(tuple(vals), "original.crop")
+        except IRError as exc:
+            raise bad from exc
+        crop = None if tuple(vals) == (0.0, 0.0, 1.0, 1.0) else tuple(vals)
+    rot_raw = source.get("rotation", 0) or 0
+    if (
+        isinstance(rot_raw, bool)
+        or not isinstance(rot_raw, (int, float))
+        or not math.isfinite(rot_raw)
+    ):
+        raise bad
+    if float(rot_raw) % 90 != 0:
+        raise bad
+    rotation = int(float(rot_raw)) % 360
+    flips = []
+    for k in ("flip_h", "flip_v"):
+        v = source.get(k, False)
+        if v is None:
+            v = False
+        if not isinstance(v, bool):
+            raise bad
+        flips.append(v)
+    op_raw = source.get("opacity", 1.0)
+    if op_raw is None:
+        op_raw = 1.0
+    if (
+        isinstance(op_raw, bool)
+        or not isinstance(op_raw, (int, float))
+        or not math.isfinite(op_raw)
+    ):
+        raise bad
+    if not 0.0 <= float(op_raw) <= 1.0:
+        raise bad
+    opacity = float(op_raw)
+    look = crop is not None or rotation or any(flips) or opacity < 1.0
+    if look and not (source.get("w_mm") and source.get("h_mm")):
+        raise ExportRequestError(
+            "bad_look", "带裁剪 / 旋转 / 翻转 / 透明度的原图导出必须给出图幅 w_mm / h_mm", {}
+        )
+    return crop, rotation, flips[0], flips[1], opacity
+
+
 def _objects_below(source: dict, count: int) -> int:
     raw = source.get("objects_below")
     if raw is None:
@@ -896,7 +1003,13 @@ def _original_source(source: Any) -> OriginalSource:
             raise ExportRequestError("bad_overrides", "overrides 必须是一个列表", {})
         frozen_overrides = [o for o in overrides if isinstance(o, dict)]
     objects = _original_objects(source)
-    return OriginalSource(
+    crop, rotation, flip_h, flip_v, opacity = _original_look(source)
+    out = OriginalSource(
+        crop=crop,
+        rotation=rotation,
+        flip_h=flip_h,
+        flip_v=flip_v,
+        opacity=opacity,
         objects=objects,
         clip=_original_clip(source),
         objects_below=_objects_below(source, len(objects)),
@@ -918,6 +1031,10 @@ def _original_source(source: Any) -> OriginalSource:
         chart_render_profile=profile,
         chart_source=_chart_source(source, chart, figure_id),
     )
+    page = out.page_mm
+    if (out.pad_mm or out.has_look) and page is not None and not (page[0] > 0 and page[1] > 0):
+        raise ExportRequestError("bad_pad", "留白（负值为裁切）让页面尺寸不再是正数", {})
+    return out
 
 
 def _merge_pdf(spec: dict, formats: tuple[str, ...]) -> MergePdf | None:

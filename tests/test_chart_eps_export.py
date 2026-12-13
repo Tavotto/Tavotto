@@ -372,3 +372,51 @@ def test_worker_failure_preserves_the_requested_format(project, monkeypatch):
     assert rows["pdf"]["status"] == "failed"
     assert rows["pdf"]["error"]["code"] == "worker_failed"
     assert rows["svg"]["status"] == "done" and set(paths) == {"svg"}
+
+
+@pytest.mark.parametrize(
+    "look",
+    [{"rotation": 90}, {"crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0}, "flip_h": True}],
+)
+def test_original_look_on_a_chart_is_an_appearance_export(project, look):
+    """画布上的裁剪 / 旋转 / 翻转（ADR 0028 §6）：外观照画布出；SVG 不嵌 ChartBundle（与「整版」同一口径）——
+    嵌进合成图的包重新打开必然 chart_source_mismatch（Codex #2850 定向复核），宁可不嵌也不产出打不开的包。"""
+    client, root, source, chart = bind_scene(project)
+    status, body, rows, paths = export(
+        client,
+        _original(chart, edits(), w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
+        name="look-appearance",
+        formats=("svg", "pdf"),
+    )
+    assert status == 200 and body["status"] == "done", body
+    assert chartbundle.extract_chart(paths["svg"].read_bytes()) is None
+    size, *_ = pdf_pixels(paths["pdf"])
+    assert size == pytest.approx((60, 100) if "crop" in look else (100, 100), abs=0.05)
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_original_translucent_chart_eps_honours_the_opaque_choice(project, opaque):
+    """图本身半透明（Codex #2850 P2）：不选「按不透明」EPS 逐项失败（group_opacity）；选了就出 EPS，SVG 仍半透明。"""
+    client, root, source, chart = bind_scene(project)
+    original = _original(chart, edits(), w_mm=100 * PT_MM, h_mm=100 * PT_MM, opacity=0.5)
+    response = client.post(
+        "/api/export",
+        json={
+            "scope": "original",
+            "formats": ["svg", "eps"],
+            "filename": f"translucent-{opaque}",
+            "overwrite": "replace",
+            "original": original,
+            **({"eps_opaque": True} if opaque else {}),
+        },
+    )
+    body = response.get_json()
+    rows = {o["format"]: o for o in body["outputs"]}
+    assert rows["svg"]["status"] == "done", body
+    if opaque:
+        assert rows["eps"]["status"] == "done", body
+        eps = (Path(body["export_dir"]) / rows["eps"]["name"]).read_bytes()
+        assert eps.startswith(b"%!PS-Adobe")
+    else:
+        assert rows["eps"]["status"] != "done", body
+        assert rows["eps"]["error"]["code"] == "eps_annotations_unsupported", body

@@ -187,10 +187,11 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { cropInBounds, isRuntimePanel, objectLabel, originalExportBox, panelRotation, rotationSwaps, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
+import { panelContentTransform, panelTransformCss } from "@/lib/panelTransform";
 import {
   getValidationSummary,
   originalValidationFor,
@@ -967,6 +968,35 @@ export function ExportDialog() {
     guardOk: !panel || !artifactValidationIssue(panel),
   });
 
+  /**
+   * 画布上裁过 / 转过的图（ADR 0028 §6）：像素数与尺寸按导出页面上的框报。位图源除呈现外本可照抄时，
+   * 后端保留源像素网格——报裁剪那块的源像素（转 90° 对调），与导出的文件同一组数。
+   */
+  const originalLook = useMemo(() => {
+    const spec = availability.spec;
+    const look = panelLookOf(panel);
+    if (scope !== "original" || !spec || spec.fallback || !look) return undefined;
+    const box = originalExportBox(panel, spec);
+    const keepsGrid =
+      spec.sourceKind === "raster" &&
+      !!spec.pixelWidth &&
+      !!spec.pixelHeight &&
+      copiesVerbatimFromRoute({
+        scope,
+        specIsRaster: true,
+        panel: panel ? { ...panel, crop: undefined, rotation: undefined, flipH: undefined, flipV: undefined, opacity: undefined } : panel,
+        assets,
+        formats,
+        route,
+        guardOk: !panel || !artifactValidationIssue(panel),
+      });
+    if (!keepsGrid) return { box };
+    const c = look.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    const cw = Math.round(c.w * spec.pixelWidth!);
+    const ch = Math.round(c.h * spec.pixelHeight!);
+    return { box, sourcePixels: rotationSwaps(panelRotation(panel!)) ? { w: ch, h: cw } : { w: cw, h: ch } };
+  }, [scope, availability.spec, panel, assets, formats, route]);
+
   /** 透明背景这次起不起作用：要有位图格式，且不是「照抄源位图」那条路 */
   const transparentApplies = raster && !copiesSourceVerbatim;
   /**
@@ -993,6 +1023,7 @@ export function ExportDialog() {
         exportPage,
         availability.spec,
         copiesSourceVerbatim,
+        originalLook,
       )
     : null;
 
@@ -2588,8 +2619,10 @@ interface FigureThumbSource {
   plainSrc: (bucket: number) => string | null;
   svgMarkup: { __html: string } | undefined;
   src: string | null;
-  /** 图幅宽高比（读不到时 4:3） */
+  /** 导出页面上这张图的框的宽高比：图幅 × 画布裁剪、转 90° 取倒数（读不到图幅时 4:3） */
   ratio: number;
+  /** 画布上的裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6）；都没有 = undefined */
+  look?: PanelLook;
   /**
    * `src` 是不是磁盘原图那条 `figureThumbSrc`：只有它能按舞台放大换档。按 overrides 现出的变体 /
    * runtime 按状态取的预览换档会退回「最近一次渲染」，撤销后显示撤销前（QA-WIN-21）
@@ -2652,9 +2685,11 @@ function useFigureThumbSource(
       : archived || panel?.figureOrigin !== undefined || panel?.chart || panel?.chartSource !== undefined ? null : figureThumbSrc(figure, bucket, owner.pj));
   const plain = active && !archived && panel?.figureOrigin === undefined && !panel?.chart && panel?.chartSource === undefined && !variant.url && !runtimeByState;
   const sizeMm = render?.manifest?.size_mm ?? figure.sizeMm;
-  const ratio =
-    sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0 ? sizeMm[0] / sizeMm[1] : 4 / 3;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, plain,
+  const look = panelLookOf(panel);
+  const box = originalExportBox(panel, sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0
+    ? { widthMm: sizeMm[0], heightMm: sizeMm[1] } : { widthMm: 4, heightMm: 3 });
+  const ratio = box.w / box.h;
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
@@ -2713,6 +2748,13 @@ function FigureThumbArt({
   if (source.svgMarkup) {
     // store 里的 SVG 已被 `prepareSvg` 改成 width/height 100%，得给它一个
     // 按图幅比例定好的盒子，否则会被拉成缩略格的形状
+    if (source.look) {
+      return (
+        <LookFrame look={source.look} ratio={r} className="block" style={fit}>
+          <span data-export-thumb="svg" className="block h-full w-full" dangerouslySetInnerHTML={source.svgMarkup} />
+        </LookFrame>
+      );
+    }
     return (
       <span
         data-export-thumb="svg"
@@ -2723,16 +2765,19 @@ function FigureThumbArt({
     );
   }
   if (source.src) {
-    return (
-      <span className="block" style={fit}>
-        <RetryImg
-          data-export-thumb="file"
-          src={source.src}
-          alt=""
-          draggable={false}
-          className="h-full w-full object-contain"
-        />
-      </span>
+    const img = (
+      <RetryImg
+        data-export-thumb="file"
+        src={source.src}
+        alt=""
+        draggable={false}
+        className={source.look ? "block h-full w-full" : "h-full w-full object-contain"}
+      />
+    );
+    return source.look ? (
+      <LookFrame look={source.look} ratio={r} className="block" style={fit}>{img}</LookFrame>
+    ) : (
+      <span className="block" style={fit}>{img}</span>
     );
   }
   return <span data-export-thumb="none" className="h-full w-full bg-surface-2" />;
@@ -2804,9 +2849,14 @@ function ExportPreviewPane({
     shownFigure && shownFigure.figureId === figureId && spec && !spec.fallback
       ? ([spec.widthMm, spec.heightMm] as const)
       : null;
+  // 单张图：这张图在导出页面上的框（图幅 × 画布裁剪、转 90° 对调）——与导出的文件同一尺寸（所见即所得，ADR 0028 §6）
+  const figureMm = specMm ?? shownFigure?.sizeMm ?? null;
+  const shownBox = figureMm ? originalExportBox(shownFigure?.panel, { widthMm: figureMm[0], heightMm: figureMm[1] }) : null;
   const sizeMm = showPage
     ? ([(fallbackCrop?.page ?? doc.page).w, (fallbackCrop?.page ?? doc.page).h] as const)
-    : (specMm ?? shownFigure?.sizeMm ?? null);
+    : shownBox
+      ? ([shownBox.w, shownBox.h] as const)
+      : null;
   const sizeW = sizeMm?.[0] ?? 0;
   const sizeH = sizeMm?.[1] ?? 0;
   const hasContent = showPage || !!shownFigure;
@@ -3109,16 +3159,33 @@ function PreviewFigureSurface({
   px: number;
   shadow: boolean;
 }) {
+  const surface = cn("block h-full w-full bg-paper", shadow && "shadow-page");
   if (source.svgMarkup) {
+    if (source.look) {
+      return (
+        <LookFrame look={source.look} ratio={source.ratio} className={surface}>
+          <span data-export-thumb="svg" className="block h-full w-full" dangerouslySetInnerHTML={source.svgMarkup} />
+        </LookFrame>
+      );
+    }
     return (
       <span
         data-export-thumb="svg"
-        className={cn("block h-full w-full bg-paper", shadow && "shadow-page")}
+        className={surface}
         dangerouslySetInnerHTML={source.svgMarkup}
       />
     );
   }
-  const src = px && source.plain ? source.plainSrc(px) : source.src;
+  // 舞台宽度是导出框的宽度：换档按整图（未裁剪、未旋转）宽度取，与画布同一口径
+  const fullPx = px && source.look ? px * lookFullWidthFactor(source.look, source.ratio) : px;
+  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
+  if (src && source.look) {
+    return (
+      <LookFrame look={source.look} ratio={source.ratio} className={surface}>
+        <RetryImg data-export-thumb="file" src={src} alt="" draggable={false} className="block h-full w-full" />
+      </LookFrame>
+    );
+  }
   if (src) {
     return (
       <RetryImg
@@ -3317,7 +3384,11 @@ function TargetHeader({
     : doc.name;
   const size = original
     ? spec && !spec.fallback
-      ? ex("mmSize", { w: round1(spec.widthMm), h: round1(spec.heightMm) })
+      ? (() => {
+          // 画布上裁过 / 转过：报导出页面上的框（所见即所得，ADR 0028 §6）
+          const box = originalExportBox(figure?.panel, spec);
+          return ex("mmSize", { w: round1(box.w), h: round1(box.h) });
+        })()
       : ex("sizeUnknownShort")
     : ex("mmSize", { w: round1(page.w), h: round1(page.h) });
   const originNote =
@@ -4082,5 +4153,76 @@ function SubmitCheckEntry({ onOpen }: { onOpen: () => void }) {
         {translate("submissionCheck.entry", { ns: "dialogs" })}
       </Button>
     </PremiumLock>
+  );
+}
+
+/** 画布上这张图的呈现（所见即所得，ADR 0028 §6）：字段名与 `PanelObject` 相同；都没有 → undefined（DOM 与从前逐字节相同） */
+type PanelLook = Pick<PanelObject, "crop" | "rotation" | "flipH" | "flipV" | "opacity">;
+
+function panelLookOf(panel: PanelObject | null | undefined): PanelLook | undefined {
+  if (!panel) return undefined;
+  const crop = panel.crop && cropInBounds(panel.crop) ? panel.crop : undefined;
+  const rotation = panelRotation(panel);
+  const faded = panel.opacity != null && panel.opacity < 1;
+  if (!crop && !rotation && !panel.flipH && !panel.flipV && !faded) return undefined;
+  return { crop, rotation, flipH: panel.flipH, flipV: panel.flipV, opacity: faded ? panel.opacity : undefined };
+}
+
+/** 舞台宽度（导出框宽）→ 整图（未裁剪、未旋转）宽度的倍数：取图换档用 */
+function lookFullWidthFactor(look: PanelLook, ratio: number): number {
+  const swaps = rotationSwaps(panelRotation(look as PanelObject));
+  // 转 90° 时内容宽 = 框高 = 框宽 / ratio
+  const contentW = swaps ? 1 / ratio : 1;
+  return contentW / (look.crop?.w || 1);
+}
+
+/**
+ * 按画布那样画一张图（与 `PanelView` 同一套几何）：外框 = 导出框（`overflow-hidden`）；内容框（未旋转）居中、
+ * 先翻转后旋转（`panelTransformCss`，画布同一份）；内容框里整图按未裁剪尺寸摆放，只露裁剪那块。
+ */
+function LookFrame({
+  look,
+  ratio,
+  className,
+  style,
+  children,
+}: {
+  look: PanelLook;
+  /** 外框（导出框）宽高比 */
+  ratio: number;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const swaps = rotationSwaps(panelRotation(look as PanelObject));
+  const c = look.crop;
+  return (
+    <span className={cn("relative overflow-hidden", className)} style={style} data-export-thumb-look>
+      <span
+        className="absolute block"
+        style={{
+          left: "50%",
+          top: "50%",
+          // 转 90° 时内容框的宽 = 外框高 = 外框宽 / ratio（百分比宽高都相对外框的宽 / 高）
+          width: swaps ? `${100 / ratio}%` : "100%",
+          height: swaps ? `${100 * ratio}%` : "100%",
+          transform: ["translate(-50%, -50%)", panelTransformCss(panelContentTransform(look as PanelObject))].filter(Boolean).join(" "),
+          opacity: look.opacity,
+          overflow: "hidden",
+        }}
+      >
+        <span
+          className="absolute block"
+          style={
+            c
+              ? { width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` }
+              : { inset: 0 }
+          }
+          data-export-thumb-crop={c ? "" : undefined}
+        >
+          {children}
+        </span>
+      </span>
+    </span>
   );
 }

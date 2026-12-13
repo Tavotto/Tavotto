@@ -165,8 +165,8 @@
     "title": "Rendering environment"
   },
   "epsOpacity": {
-    "body_one": "This figure has {{count}} semi-transparent annotation.",
-    "body_other": "This figure has {{count}} semi-transparent annotations.",
+    "body_one": "This figure has {{count}} semi-transparent element.",
+    "body_other": "This figure has {{count}} semi-transparent elements.",
     "opaque": "Export EPS opaque",
     "pdf": "Export PDF instead",
     "title": "EPS can’t do transparency"

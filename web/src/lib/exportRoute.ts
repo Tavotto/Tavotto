@@ -178,6 +178,9 @@ export function copiesSourceVerbatim(args: {
   if (args.scope !== 'original' || !args.specIsRaster) return false
   if (!args.panel) return true
   if (!args.guardOk) return false
+  // 画布上裁过 / 转过 / 翻过 / 半透明的图按画布那样合成（所见即所得，ADR 0028 §6），不是照抄源文件
+  const p = args.panel
+  if (p.crop || p.rotation || p.flipH || p.flipV || (p.opacity != null && p.opacity < 1)) return false
   return embedsDiskBitmap(args.panel, args.assets, 'original', args.formats, args.route)
 }
 

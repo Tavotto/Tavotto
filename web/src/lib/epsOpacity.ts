@@ -61,7 +61,9 @@ export function translucentAnnotationCount(objects: readonly ExportObject[]): nu
 export function epsTranslucentCount(input: ExportRequestInput): number {
   const { request } = buildExportRequest({ ...input, epsOpaque: false })
   if (request.scope !== 'original' || request.merge_pdf || !request.formats.includes('eps')) return 0
-  return translucentAnnotationCount(request.original?.objects ?? [])
+  // 图本身在画布上半透明（所见即所得，ADR 0028 §6）：后端同一条 `eps_annotations_unsupported`（group_opacity）
+  const figure = translucent(request.original?.opacity) ? 1 : 0
+  return figure + translucentAnnotationCount(request.original?.objects ?? [])
 }
 
 /** 「改导出 PDF」：EPS 换成 PDF（PDF 已在就只是去掉 EPS），其余格式与次序不动 */

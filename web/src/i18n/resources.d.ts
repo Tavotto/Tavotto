@@ -1791,7 +1791,7 @@ export default interface Resources {
       "title": "渲染环境"
     },
     "epsOpacity": {
-      "body_other": "这张图有 {{count}} 个半透明标注。",
+      "body_other": "这张图有 {{count}} 处半透明内容。",
       "opaque": "EPS 按不透明导出",
       "pdf": "改导出 PDF",
       "title": "EPS 不支持半透明"
@@ -5086,6 +5086,7 @@ export default interface Resources {
       "bad_formats": "请至少选择一种有效的导出格式。",
       "bad_geometry": "{{field}} 需要是大于零的有效数值。",
       "bad_inspection": "不认识的导出检查设置：{{value}}。",
+      "bad_look": "这张图在画布上的裁剪、旋转或透明度设置有误，无法按画布导出。请在画布上重置后再试。",
       "bad_merge": "多页 PDF 的导出设置有误，请刷新页面后重试。",
       "bad_objects": "画布内容格式有误，请刷新页面后重试。",
       "bad_overrides": "图内修改格式有误，请刷新页面后重试。",

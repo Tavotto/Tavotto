@@ -4523,6 +4523,7 @@ def _export_produce_original_annotated(
 
     req = job.request
     src = req.original
+    snapshot = None
     if src.chart is not None and not src.objects and not src.clip:
         # 没有标注与剪切蒙版时，原图页面按计算图捕获的显示框取尺寸（不信请求里的图幅）；有标注时标注坐标
         # 与剪切蒙版几何都落在请求的面板尺寸上，保持请求尺寸。快照进作业缓存，后面合成与 EPS 复用同一份。
@@ -4538,8 +4539,11 @@ def _export_produce_original_annotated(
         src = dataclasses.replace(
             src, w_mm=width * 25.4 / 72, h_mm=height * 25.4 / 72, source_kind="vector"
         )
-    # 单图留白（ADR 0161 §3）：页面 = 图幅 + 留白，面板落在 (l, t)；无留白时 pad = 0，与从前逐字节相同
+    # 单图留白（ADR 0161 §3）：页面 = 图在页面上的框 + 留白，面板落在 (l, t)；无留白时 pad = 0，与从前逐字节相同。
+    # 画布上的裁剪 / 旋转 / 翻转 / 透明度（ADR 0028 §6）原样落进面板节点：框 = 图幅 × 裁剪（90°/270° 对调），
+    # crop → 翻转 → 旋转的顺序只在 `rendercore.placement.place`；没有这些时框就是图幅、面板字段与从前相同
     pad_l, pad_t, _pad_r, _pad_b = src.pad_mm or (0.0, 0.0, 0.0, 0.0)
+    box_w, box_h = src.box_mm or (src.w_mm, src.h_mm)
     panel = {
         **({"chart": src.chart} if src.chart is not None else {}),
         **(
@@ -4552,8 +4556,9 @@ def _export_produce_original_annotated(
         "id": src.figure_id,
         "x_mm": pad_l,
         "y_mm": pad_t,
-        "w_mm": src.w_mm,
-        "h_mm": src.h_mm,
+        "w_mm": box_w,
+        "h_mm": box_h,
+        **src.look_fields(),
         **({"overrides": src.overrides} if src.overrides else {}),
         # 剪切蒙版裁这张图（ADR 0191）：与画布上被裁的对象同一条路（`plan._clipped`）
         **({"clip": list(src.clip)} if src.clip else {}),
@@ -4639,7 +4644,10 @@ def _export_produce_original_annotated(
                     # 横纵密度不同：先按逻辑图幅各向同性画对（取两轴中较大的密度，两轴都不小于源像素），
                     # 再整张面积平均缩到恰好 px_w × px_h（带留白时是整个页面的像素数）；元数据写源的 x / y 密度
                     ppi = max(dpi_x, dpi_y)
-                    if src.pad_mm:
+                    if src.rotation in (90, 270):
+                        # 转了 90°：源的 x 密度落在页面的纵向
+                        dpi_x, dpi_y = dpi_y, dpi_x
+                    if src.pad_mm or src.has_look:
                         target = (
                             max(1, round(w_mm * dpi_x / 25.4)),
                             max(1, round(h_mm * dpi_y / 25.4)),
@@ -4655,10 +4663,30 @@ def _export_produce_original_annotated(
             scene_formats, stacked(list(src.objects), panel), w_mm, h_mm, ppi, "ann_scene", target
         )
     if wants_eps:
-        if src.chart is not None:
+        if src.chart is not None and src.opacity < 1.0 and not req.eps_opaque:
+            # 图本身半透明（ADR 0028 §6）：PostScript 表达不了，与非计算图同一条逐项失败，由导出前的提醒兜住
+            produced.append(
+                engine_exportjob.Produced(
+                    format=engine_exportreq.FORMAT_EPS,
+                    error_code="eps_annotations_unsupported",
+                    error_params={"operation": "group_opacity", "object_id": src.figure_id},
+                )
+            )
+        elif src.chart is not None:
             # 完整合成页面承担缩放、标注z序和留白；同一份SVG再交EPS契约，
             # 不把未缩放的原图EPS嵌到另一尺寸的页面上。
             scene = next(item for item in produced if item.format == engine_exportreq.FORMAT_SVG)
+            if src.opacity < 1.0:
+                # 「EPS 按不透明导出」：EPS 这一份按图 100% 不透明另合成一张，其余格式仍是半透明的那张
+                opaque = {**panel, "opacity": 1.0}
+                scene = run(
+                    (engine_exportreq.FORMAT_SVG,),
+                    stacked(list(src.objects), opaque),
+                    w_mm,
+                    h_mm,
+                    ppi,
+                    "ann_scene_eps",
+                )[0]
             if scene.tmp_path is None:
                 produced.append(dataclasses.replace(scene, format=engine_exportreq.FORMAT_EPS))
             else:
@@ -4711,6 +4739,9 @@ def _export_produce_original_annotated(
             except (engine_pool.WorkerError, engine_exportreq.ExportRequestError) as exc:
                 eps = _chart_conversion_failure(exc, engine_exportreq.FORMAT_EPS)
             produced.append(eps)
+    # 计算图表套用画布呈现（裁剪 / 旋转 / 翻转 / 留白）后的 SVG 是外观导出，与「整版」同一口径、不嵌 ChartBundle：
+    # 包的重放合同要求可见图 == 按包重算的未合成图（`chartbundle.verify_replay`），嵌进合成图会产出重新打开必失败的包
+    # （Codex #2850 定向复核）。要保留可再编辑，需要包里带上呈现并在重放时套用——格式改动，另议。
     # EPS 的内部表示不增加用户未选择的 SVG 产物。
     return [
         item for item in produced if not internal_svg or item.format != engine_exportreq.FORMAT_SVG
@@ -4801,7 +4832,31 @@ def _produce_annotated_eps(
     else:  # 只有留白、没有标注：页面尺寸直接由图幅 + 留白算
         page_w_pt, page_h_pt = page_w_mm * 72.0 / 25.4, page_h_mm * 72.0 / 25.4
     pad_extra = {}
-    if src.pad_mm:
+    if src.opacity < 1.0 and not req.eps_opaque:
+        # PostScript 没有透明：半透明的图与半透明标注同一条（导出前由「EPS 按不透明导出」提醒兜住）
+        return engine_exportjob.Produced(
+            format=fmt,
+            error_code="eps_annotations_unsupported",
+            error_params={"operation": "group_opacity", "object_id": src.figure_id},
+        )
+    if src.has_look:
+        # 裁剪 / 翻转 / 旋转：内嵌原图 EPS 的包围盒经 `placement.place`（与 PDF / SVG / 位图同一个矩阵）落进页面上的框
+        from .rendercore import placement as rc_placement
+
+        pad_l, pad_t, _r, _b = src.pad_mm or (0.0, 0.0, 0.0, 0.0)
+        box_w, box_h = src.box_mm
+        k = 72.0 / 25.4
+        x0, y0, x1, y1 = engine_epsoverlay.embedded_hires_bbox(Path(inner.tmp_path).read_bytes())
+        placed = rc_placement.place(
+            (x0, y0, x1 - x0, y1 - y0),
+            (pad_l * k, page_h_pt - (pad_t + box_h) * k, box_w * k, box_h * k),
+            crop=src.crop,
+            rotate_cw_deg=float(src.rotation),
+            flip_h=src.flip_h,
+            flip_v=src.flip_v,
+        )
+        pad_extra = {"placement": (placed.matrix, placed.clip), "clip_page": True}
+    elif src.pad_mm:
         # 内嵌原图 EPS 的落点：左 = l、上 = t（PostScript 原点在左下，所以 y = 页高 − 上 − 图高）
         pad_l, pad_t, _r, _b = src.pad_mm
         pad_extra = {
@@ -5291,7 +5346,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     """
     req = job.request
     src = req.original
-    if src.objects or src.pad_mm or src.clip:
+    if src.objects or src.pad_mm or src.clip or src.has_look:
         return _export_produce_original_annotated(job, tmp_dir, artifact_sources=artifact_sources)
     if src.chart is not None:
         return _export_produce_chart_original(job, src, req, tmp_dir)
