@@ -25576,6 +25576,7 @@ def api_ai_data_figure_propose():
                 header_rows=body.get("header_rows"),
                 client_request_id=rid,
                 render=body.get("render"),
+                user_text=body.get("user_text"),
                 tables=body.get("tables"),
                 spec=body.get("spec"),
                 font_range=body.get("font_range"),

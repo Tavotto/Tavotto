@@ -155,6 +155,39 @@ describe('setConfirm：只由用户点击写 error / design', () => {
     expect(st().designAsked).toBe('paired')
   })
 
+  it('用户在输入框打的那句话作 user_text 带上；挂着「配对测量 · 还不确定」时立刻重出一次；后端按它认了配对 → answers.design = paired，之后可改回', async () => {
+    propose
+      .mockResolvedValueOnce(cands('S1', undefined, { defaults: [{ question_code: 'pick_pairing', answer: { design: 'unsure' } }] }))
+      .mockResolvedValue(cands('S2', undefined, { defaults: [{ question_code: 'pick_pairing', answer: { design: 'paired' } }] }))
+    await run()
+    expect(bodyOf(0).user_text).toBeUndefined()
+    expect(st().designAsked).toBe('paired')
+    st().noteUserText('别的文件.csv', '同一批小鼠') // 不是当前这份文件：不记、不重出
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(1)
+    st().noteUserText(st().selected!.path, '  同一批小鼠给药前后各称一次  ')
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(2)
+    expect(bodyOf(1).user_text).toBe('同一批小鼠给药前后各称一次')
+    expect(st().answers.design).toBe('paired')
+    st().noteUserText(st().selected!.path, '同一批小鼠给药前后各称一次') // 同一句话：不再重出
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(2)
+    st().setConfirm('design', 'independent')
+    await flush()
+    expect(bodyOf(2).answers).toMatchObject({ design: 'independent' })
+    expect(bodyOf(2).user_text).toBe('同一批小鼠给药前后各称一次')
+  })
+
+  it('没挂配对那一行：记下那句话但不重出', async () => {
+    propose.mockResolvedValue(cands('S1'))
+    await run()
+    st().noteUserText(st().selected!.path, '同一批小鼠')
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(1)
+    expect(st().userText).toBe('同一批小鼠')
+  })
+
   it('不算动了列角色下拉：autoPicks / 建议判据不受影响；和已有的列角色答案并存；出图中不接受', async () => {
     propose.mockResolvedValue(cands('S1'))
     await run()

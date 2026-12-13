@@ -2769,6 +2769,30 @@ def enforce_order(
     return OrderResult(kept, tuple(dropped), tuple(moves), len(kept) < MIN_CANDIDATES)
 
 
+_SAID_PAIRED = re.compile(
+    r"配对|成对|同一批|同一组(?:对象|动物|小鼠|大鼠|样本|病人|患者|受试者|个体)|"
+    r"同一(?:只|个|位|名|些)?(?:小鼠|大鼠|动物|对象|样本|病人|患者|受试者|个体)|"
+    r"\bpaired\b|\bmatched\b|\bsame\s+(?:subjects?|mice|mouse|rats?|animals?|patients?|participants?|samples?|individuals?|people|donors?)\b",
+    re.IGNORECASE,
+)
+# 话里有任何否定、疑问、条件说法就不算（宁可再问一次，也不把「不要配对」「是否配对？」当成确认，Codex #2839 P1）：
+# 否定字 / 疑问字 / 问号一律算，不去分辨它否定的是不是「配对」
+_SAID_NOT_PAIRED = re.compile(
+    r"[不没非别勿无否吗呢?？]|是否|如果|假如|独立|"
+    r"\b(?:no|not|never|without|unpaired|independent|whether|if|instead)\b|n['’]t\b",
+    re.IGNORECASE,
+)
+
+
+def said_paired(text: str | None) -> bool:
+    """用户亲手打的那句话里肯定地说了「同一批对象 / 配对」（闭集短语，从紧）；话里有任何否定字、疑问（问号、「是否」「吗」、whether / if）
+    或「独立」一律不算——宁可再问一次。
+    只用来替用户答 `pick_pairing`（维护者 2026-12-13 裁决）；表的形状认不出配对时不生效。"""
+    if not text:
+        return False
+    return bool(_SAID_PAIRED.search(text)) and not _SAID_NOT_PAIRED.search(text)
+
+
 def _finite_cell(cell: str) -> bool:
     kind, v = adf.parse_cell(cell)
     return kind == "numeric" and v == v
@@ -4617,7 +4641,10 @@ def default_candidates(
         and not cells
         else None
     )
-    if pair_unit is not None and picks.get("design") != "unsure":
+    if pair_unit is not None and picks.get("said_paired") is True:
+        # 用户亲手打的那句话里说了是同一批对象：当作替用户答了 `pick_pairing`（响应的 `defaults` 如实报出，右栏那一行显示「是」、可改回）
+        eff = Confirmed("paired", pair_unit)
+    elif pair_unit is not None and picks.get("design") != "unsure":
         return NeedsChoice(
             "pick_pairing",
             (

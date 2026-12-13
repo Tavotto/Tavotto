@@ -191,6 +191,7 @@ export function PrepareThread() {
     }
     const sentPath = path
     const sent = text
+    useDataFigureStore.getState().noteUserText(sentPath, sent)
     const ok = await usePrepareStore.getState().submit(sentPath, sent)
     if (ok) usePrepareNoticeStore.getState().markSeen() // 发出过一次整理要求：隐私说明以后默认折叠
     // 请求在途时输入框可能又被改过、或已经切到别的文件：只在当前文件仍是发出去的那份、输入框仍是发出去的那段时才清空

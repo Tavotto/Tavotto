@@ -1968,6 +1968,7 @@ def _propose(
     header_rows=None,
     client_request_id: str | None = None,
     render: str | None = None,
+    user_text: str | None = None,
     tables=None,
     spec=None,
     font_range=None,
@@ -2011,6 +2012,12 @@ def _propose(
         raise ProposeError("propose_input_invalid", "understand")
     folder = _text(folder, "folder", 1024)
     hint = _text(hint, "hint", _HINT_MAX)
+    # 应用里用户在这份文件上亲手打的那句话（只有应用的数据页填，Codex 插件不传；`hint` 由 Agent 写，不能当用户的确认）。只在本机判
+    # 「是不是说了同一批对象」（`recipe_mod.said_paired`），不进模型请求
+    # 不合格（不是字符串 / 带 NUL）当没给、过长截断：这句话跟着这份文件的每次请求发，绝不因为它让出候选失败
+    user_text = (
+        user_text[:_HINT_MAX] if isinstance(user_text, str) and "\x00" not in user_text else None
+    )
     table = _text(table, "table")
     sheet = _text(sheet, "sheet")
     ans = parse_answers(answers)
@@ -2033,6 +2040,8 @@ def _propose(
         folder = prepared.folder_rel
     # 幂等键 = (项目, 请求号, 请求内容的摘要)：同一请求号带了不同的回答（换了处理方式）必须重新出图，不回旧的
     digest_parts = [folder, table, sheet, hint, _answers_digest(ans), hrows]
+    if user_text:
+        digest_parts.append(user_text)
     if auto:
         digest_parts.append("lazy")
     if tabs is not None:
@@ -2187,6 +2196,8 @@ def _propose(
 
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
         confirmed, picks = confirmed_from(ans)
+        if "design" not in ans and recipe_mod.said_paired(user_text):
+            picks["said_paired"] = True
         if file_group is not None and "group" not in picks:
             picks["group"] = file_group
         chosen = recipe_mod.pick_table(profile, table, sheet, hint)
@@ -2257,6 +2268,13 @@ def _propose(
             break
         ans.update(opt.answer)
         defaults.append({"question_code": res.question_code, "answer": dict(opt.answer)})
+    if (
+        isinstance(res, recipe_mod.Candidates)
+        and picks.get("said_paired") is True
+        and res.confirmed.design == "paired"
+        and "design" not in ans
+    ):  # 按用户那句话认的配对：报成替用户答了 `pick_pairing`，前端据此把右栏那一行显示成「是」（可改回）
+        defaults.append({"question_code": "pick_pairing", "answer": {"design": "paired"}})
     if (
         res is None
         or isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells))
