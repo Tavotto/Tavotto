@@ -127,7 +127,11 @@ def reorder(items: Sequence[Candidate], purpose: str) -> tuple[Candidate, ...]:
 _SAID_DISTRIBUTION = re.compile(
     r"(?<![平空]面)(?<!空间)分布|\bdistributions?\b|\bhistograms?\b|直方图", re.I
 )
-_SAID_NOT = re.compile(r"[不没别勿无非]|是否|\b(?:no|not|without)\b|n['’]t\b", re.I)
+#: 只认真正的否定说法（「不同」「分别」「非正态」不是否定，Codex #2845 P2）
+_SAID_NOT = re.compile(
+    r"不(?:用|要|想|需|必|看|画)|没(?:有|必要)|(?<!分)别(?:看|画|用)|勿|无[需须]|是否|\b(?:no|not|without)\b|n['’]t\b",
+    re.I,
+)
 _CLAUSE = re.compile(r"[，,。.;；!！?？\n]")
 
 

@@ -50,6 +50,15 @@ def test_shape_disagrees_so_nothing_is_applied(tmp_path, text, layout):
     assert "wide" not in u.to_payload("t.csv")["answers"]
 
 
+def test_a_column_subset_keeps_the_picks_instead_of_the_layout(tmp_path):
+    """Codex #2845 P1：「只比 Vehicle 和 Low dose」——模型给了排布也给了部分列，排布会把整张表画进去，所以不采纳，照旧给列选择。"""
+    u = _derive(
+        tmp_path, GROUPS, {"layout": "groups", "picks": {"y": ["Vehicle", "Low dose"], "x": "none"}}
+    )
+    assert u.wide is None
+    assert u.to_payload("t.csv")["answers"].get("y") == ["Vehicle", "Low dose"]
+
+
 def test_without_a_layout_the_answer_is_unchanged(tmp_path):
     with_none = _derive(tmp_path, XY, {})
     assert with_none.wide is None and "wide" not in with_none.to_payload("t.csv")["answers"]

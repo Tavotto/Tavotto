@@ -484,6 +484,14 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
     layout = shape.get("layout")
     if layout not in recipe_mod.WIDE_ANSWERS or out.cells:
         return None
+    # 模型同时选了部分列（「只比 Vehicle 和 Low dose」）或点名了横轴 / 分组：排布会把整张表都画进去，丢掉这个选择——不采纳排布，
+    # 照旧给列选择（Codex #2845 P1）
+    picks = out.picks
+    if any(picks.get(k) not in (None, "none") for k in ("x", "group")):
+        return None
+    y = picks.get("y")
+    if y is not None and set([y] if isinstance(y, str) else y) != set(values.columns):
+        return None
     if layout not in recipe_mod.wide_options(values):
         return None
     if layout == "groups" and (
