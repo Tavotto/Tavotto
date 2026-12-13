@@ -378,24 +378,20 @@ def test_worker_failure_preserves_the_requested_format(project, monkeypatch):
     "look",
     [{"rotation": 90}, {"crop": {"x": 0.1, "y": 0.0, "w": 0.6, "h": 1.0}, "flip_h": True}],
 )
-def test_original_look_keeps_the_chart_bundle_in_svg(project, look):
-    """画布上的裁剪 / 旋转 / 翻转（ADR 0028 §6，Codex #2850 P1）：合成路径出的 SVG 仍带完整 ChartBundle。"""
+def test_original_look_on_a_chart_is_an_appearance_export(project, look):
+    """画布上的裁剪 / 旋转 / 翻转（ADR 0028 §6）：外观照画布出；SVG 不嵌 ChartBundle（与「整版」同一口径）——
+    嵌进合成图的包重新打开必然 chart_source_mismatch（Codex #2850 定向复核），宁可不嵌也不产出打不开的包。"""
     client, root, source, chart = bind_scene(project)
-    patches = edits()
     status, body, rows, paths = export(
         client,
-        _original(chart, patches, w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
-        name="look-bundle",
+        _original(chart, edits(), w_mm=100 * PT_MM, h_mm=100 * PT_MM, **look),
+        name="look-appearance",
         formats=("svg", "pdf"),
     )
     assert status == 200 and body["status"] == "done", body
-    bundle = chartbundle.extract_chart(paths["svg"].read_bytes())
-    assert bundle is not None and bundle.render_profile == chartprofile.NATIVE_PROFILE
-    assert bundle.source_svg == source and bundle.chart == chart and bundle.overrides == patches
-    # 外观是画布那样的：转 90° 时页面宽高对调（这张图是 100 × 100，裁剪时宽 60）
-    if "crop" in look:
-        size, *_ = pdf_pixels(paths["pdf"])
-        assert size == pytest.approx((60, 100), abs=0.05)
+    assert chartbundle.extract_chart(paths["svg"].read_bytes()) is None
+    size, *_ = pdf_pixels(paths["pdf"])
+    assert size == pytest.approx((60, 100) if "crop" in look else (100, 100), abs=0.05)
 
 
 @pytest.mark.parametrize("opaque", [False, True])
