@@ -693,6 +693,10 @@ export default interface Resources {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
         },
+        "paired_lines": {
+          "title": "配对连线",
+          "why": "同一对象在两种条件下的测量值以线段相连，便于观察各对象的变化。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -752,6 +756,12 @@ export default interface Resources {
           "repeated": "是，同一个样本测了多次",
           "sd": "标准差 (SD)",
           "sem": "标准误 (SEM)",
+          "unsure": "还不确定"
+        },
+        "pairing": "配对测量",
+        "pairingOption": {
+          "independent": "不是，两组为不同的对象",
+          "paired": "是，同一批对象在两种条件下各测一次",
           "unsure": "还不确定"
         },
         "short": {

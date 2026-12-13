@@ -1409,15 +1409,7 @@ def test_unsupported_recipes_raise_instead_of_drawing_an_approximation(folder, p
     with pytest.raises(T.TemplateError) as ei:
         rs(
             e,
-            mk(
-                "cmp.csv",
-                "paired",
-                ["paired_lines"],
-                ["response_mV"],
-                x="condition",
-                unit="subject",
-                paired=True,
-            ),
+            mk("cmp.csv", "matrix", ["heatmap"], ["response_mV"], x="condition"),
             data_rel="cmp.csv",
             stem="f",
         )
@@ -1465,6 +1457,7 @@ def test_renderable_follows_the_template_registry():
         "relationship",
         "distribution",
         "composition",
+        "paired",
     }
     assert {k for k in R.FAMILIES if R.renderable(k)} == set(T.RENDERERS)
     # 每个渲染得了的族，允许的图元全部有实现（renderable 与 FAMILIES 口径一致，不留「允许但画不出」的图元）
@@ -1472,7 +1465,7 @@ def test_renderable_follows_the_template_registry():
         assert set(marks) == set(R.FAMILIES[fam].marks), fam
     text = ai_prompt_pack.data_figure_guidance()
     assert (
-        "现在能出图的只有：`comparison`、`trend`、`relationship`、`distribution`、`composition`；"
+        "现在能出图的只有：`comparison`、`trend`、`relationship`、`distribution`、`paired`、`composition`；"
         in text
     )
 

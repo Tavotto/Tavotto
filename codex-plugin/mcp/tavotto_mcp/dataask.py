@@ -16,6 +16,7 @@ QUESTIONS = {
     "pick_group": "按哪一列分组？",
     "pick_x": "横轴用哪一列？",
     "pick_design": "同一个样本（个体）是不是被测了多次（重复测量 / 配对）？",
+    "pick_pairing": "两个条件下测的是不是同一批对象（配对）？",
     "pick_unit": "哪一列是样本（个体）编号？",
     "mixed_cells": "有数值列里夹着文字，这几行怎么处理？",
 }
@@ -28,6 +29,7 @@ OPTIONS = {
     "unsure": "还不确定（用安全的默认）",
     "design_independent": "不是，每行是不同的样本",
     "design_repeated": "是，同一个样本测了多次",
+    "design_paired": "是，同一批对象在两个条件下各测一次（按 {column} 配对）",
     "skip": "不画这几行",
     "extract": "只用里面的数字",
     "describe": "我来说明怎么处理",
@@ -50,6 +52,7 @@ CANDIDATES = {
     "line_points": "折线 + 数据点",
     "line_band": "折线 + 误差带",
     "line_units": "每个样本一条线（重复测量）",
+    "paired_lines": "配对连线（每个对象一条线连起两个条件下的值）",
     "trend_facets": "上下分格的折线（几列单位或量级不同，各用各的纵轴、共用横轴）",
     "stacked_bar": "堆叠柱（每行是一个整体，几列是它的组成部分）",
     "grouped_bar": "分组柱（同一整体的各部分并排）",

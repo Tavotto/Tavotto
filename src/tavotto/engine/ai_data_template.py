@@ -688,6 +688,50 @@ def composition_bars(d, ys, stacked):
     return out
 
 
+# ---- 配对（paired 族：同一批对象在两个条件下各测一次）
+def paired_data(header, rows, x, y, unit):
+    """配对的数据：条件（横轴那一列的取值，按第一次出现的顺序）与每个对象在各条件下的值（对象按第一次出现的顺序）。
+    条件 / 对象那一格为空、值不是数（空 / 文字 / NaN）的行不算。"""
+    xi, yi, ui = header.index(x), header.index(y), header.index(unit)
+    levels, order, vals = [], [], {}
+    for r in rows:
+        lv, u = r[xi].strip(), r[ui].strip()
+        kind, v = parse_cell(r[yi])
+        if not lv or not u or kind != "numeric" or v != v:
+            continue
+        if lv not in levels:
+            levels.append(lv)
+        if u not in vals:
+            order.append(u)
+            vals[u] = {}
+        vals[u][lv] = v
+    return {"levels": levels, "units": [(u, vals[u]) for u in order]}
+
+
+def paired_points(d):
+    """每个对象在每个条件下的点 `(位置, 值)`（位置 = 条件的序号；只缺一个条件的对象也画它那一个点）。"""
+    xs, ys = [], []
+    for i, lv in enumerate(d["levels"]):
+        for _u, m in d["units"]:
+            if lv in m:
+                xs.append(float(i))
+                ys.append(m[lv])
+    return xs, ys
+
+
+def paired_segments(d):
+    """两个条件都有值的对象各一条连线 `(对象, [0, 1], [前, 后])`。"""
+    if len(d["levels"]) < 2:
+        return []
+    a, b = d["levels"][:2]
+    return [(u, [0.0, 1.0], [m[a], m[b]]) for u, m in d["units"] if a in m and b in m]
+
+
+def paired_cells(d):
+    """每个条件的全部值（给 `comparison_hlines` 画均值短线）。"""
+    return [(i, [m[lv] for _u, m in d["units"] if lv in m]) for i, lv in enumerate(d["levels"])]
+
+
 # ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
 def field_data(header, rows, x, y, c):
     """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
@@ -1893,6 +1937,10 @@ RUNTIME_FUNCTIONS = (
     identity_limits,
     composition_data,
     composition_bars,
+    paired_data,
+    paired_points,
+    paired_segments,
+    paired_cells,
     field_data,
     field_key,
     field_grid,
@@ -2137,6 +2185,19 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
+    if recipe.family == "paired" and (
+        recipe.unit is None
+        or recipe.x is None
+        or len(recipe.y) != 1
+        or any(v is not None for v in (recipe.group, recipe.facet, recipe.err, recipe.keep_column))
+        or recipe.stack
+        or recipe.numcat
+        or recipe.cells
+        or recipe.scale != "linear"
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+    ):  # 配对只有长表（对象、条件、值）一种实现
+        raise TemplateError("template_option_unsupported", "paired")
     if recipe.panels and (
         recipe_mod._panel_problems(recipe)
         or recipe.cells
@@ -2214,7 +2275,9 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or recipe.orient == "h"
     ):  # 构成图只有宽表这一种写法：一层、一个类别列 + 几个部分列（`validate_recipe` 同一口径）
         raise TemplateError("template_option_unsupported", "composition")
-    if recipe.paired:
+    if recipe.paired != (
+        recipe.family == "paired"
+    ):  # 配对标记只属于配对族（`validate_recipe` 同一口径）
         raise TemplateError("template_option_unsupported", "paired")
     marks = {layer.mark for layer in recipe.layers}
     if recipe.family == "comparison" or (
@@ -2569,6 +2632,7 @@ MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_
 MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 MARKS_COMPOSITION = ("stacked_bar", "bar")
+MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2577,6 +2641,7 @@ MARKS_RENDERED = {
     "relationship": MARKS_RELATIONSHIP,
     "distribution": MARKS_DISTRIBUTION,
     "composition": MARKS_COMPOSITION,
+    "paired": MARKS_PAIRED,
 }
 
 
@@ -3492,12 +3557,65 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
 
+def _render_paired(entry, recipe, data_rel, stem, style) -> str:
+    """配对：横轴是两个条件，每个对象一条灰色连线连起它的两个值，原始点叠在上面，每个条件一条均值短线。"""
+    is_xlsx = _is_xlsx(entry)
+    lw = style["line_widths_pt"]
+    thin, thick = lw[0], lw[-1]
+    L = _header(entry, recipe, data_rel, "前后 / 配对比较", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    L += [
+        f"X = {recipe.x!r}",
+        f"Y = {recipe.y[0]!r}",
+        f"UNIT = {recipe.unit!r}",
+        f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
+        f"YLABEL = {_value_label(recipe, entry.summary)!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += ["    d = paired_data(header, rows, X, Y, UNIT)", "    levels = d['levels']"]
+    L += _rc_lines(style, False)
+    L += [f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})"]
+    for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "paired_lines":
+            L += [
+                "    for u, xs, ys in paired_segments(d):",
+                f"        ax.plot(xs, ys, color='0.65', linewidth={thin!r}, zorder=1, label=make_label({tag!r}, u))",
+            ]
+        elif layer.mark == "points":
+            L += [
+                "    xs, ys = paired_points(d)",
+                "    if ys:",
+                f"        ax.scatter(xs, ys, s=14, color=PALETTE[0], edgecolors='white', linewidths={min(lw)!r}, zorder=3, label=make_label({tag!r}))",
+            ]
+        elif layer.mark == "hline_summary":
+            L += [
+                f"    xs, ys = comparison_hlines(paired_cells(d), 0, 1, {layer.summary!r})",
+                "    if ys:",
+                f"        ax.plot(xs, ys, color='#333333', linewidth={thick!r}, zorder=4, label=make_label({tag!r}))",
+            ]
+    L += [
+        "    ax.set_xticks(range(len(levels)))",
+        "    ax.set_xticklabels(levels)",
+        "    ax.set_xlim(-0.5, len(levels) - 0.5)",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel(YLABEL)",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 RENDERERS = {
     "comparison": _render_comparison,
     "trend": _render_trend,
     "relationship": _render_relationship,
     "distribution": _render_distribution,
     "composition": _render_composition,
+    "paired": _render_paired,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -3843,7 +3961,28 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_relationship(values, recipe)
     if recipe.family == "composition":
         return _expected_composition(values, recipe)
+    if recipe.family == "paired":
+        return _expected_paired(values, recipe)
     return _expected_trend(values, recipe)
+
+
+def _expected_paired(values, recipe) -> list[dict]:
+    """配对：每个对象的连线、全部原始点、均值短线——与脚本调用同一批函数。"""
+    d = paired_data(values.columns, values.rows, recipe.x, recipe.y[0], recipe.unit)
+    out = []
+    for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "paired_lines":
+            for u, xs, ys in paired_segments(d):
+                out.append(_entry(make_label(tag, u), "xy", _interleave(xs, ys), (2, 2)))
+        elif layer.mark == "points":
+            xs, ys = paired_points(d)
+            if ys:
+                out.append(_entry(make_label(tag), "offsets", _interleave(xs, ys), (len(ys), 2)))
+        elif layer.mark == "hline_summary":
+            xs, ys = comparison_hlines(paired_cells(d), 0, 1, layer.summary)
+            if ys:
+                out.append(_entry(make_label(tag), "xy", _interleave(xs, ys), (len(ys), 2)))
+    return out
 
 
 def _expected_composition(values, recipe) -> list[dict]:

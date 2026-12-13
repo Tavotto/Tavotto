@@ -145,6 +145,16 @@ describe('setConfirm：只由用户点击写 error / design', () => {
     expect(bodyOf(2).answers).toEqual({ design: 'unsure' })
   })
 
+  it('pick_pairing：记成 designAsked = paired，选「同一批对象」发 design = paired', async () => {
+    propose.mockResolvedValue(cands('S1', undefined, { defaults: [{ question_code: 'pick_pairing', answer: { design: 'unsure' } }] }))
+    await run()
+    expect(st().designAsked).toBe('paired')
+    st().setConfirm('design', 'paired')
+    await flush()
+    expect(bodyOf(1).answers).toEqual({ design: 'paired' })
+    expect(st().designAsked).toBe('paired')
+  })
+
   it('不算动了列角色下拉：autoPicks / 建议判据不受影响；和已有的列角色答案并存；出图中不接受', async () => {
     propose.mockResolvedValue(cands('S1'))
     await run()

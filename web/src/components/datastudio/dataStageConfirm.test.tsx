@@ -319,6 +319,18 @@ describe('DataPanel：需要你确认', () => {
     expect(q('[data-data-roles] [data-data-role="design"]')!.textContent).toContain('是，同一个样本测了多次')
   })
 
+  it('配对：defaults 里有 pick_pairing 时行名是「配对测量」、选项是配对那一组；选「同一批对象」写 answers.design = paired', async () => {
+    seed({ designAsked: 'paired', candidates: candidatesFromResponse([item('c1', 'points_mean')], 'pa'), thumbs: { c1: 'ready' } })
+    propose.mockResolvedValue(resp({ items: [item('n1', 'paired_lines')], defaults: [] }))
+    await mountPanel()
+    const row = q('[data-data-confirm] [data-data-role="design"]')!
+    expect(row.textContent).toContain('配对测量')
+    expect(row.textContent).toContain('还不确定')
+    await choose('design', '是，同一批对象在两种条件下各测一次')
+    expect(propose.mock.calls[0]![0].answers).toEqual({ design: 'paired' })
+    expect(q('[data-data-roles] [data-data-role="design"]')!.textContent).toContain('是，同一批对象在两种条件下各测一次')
+  })
+
   it('读表 / 出图中禁用', async () => {
     seed({ drawingId: 'c0' })
     await mountPanel()

@@ -14,7 +14,6 @@ import { useUiStore } from '@/store/uiStore'
 type Handoff = Extract<AiDataChatItem, { kind: 'handoff' }>
 
 /** 对话里只给明确的答案：「不确定」是没人答过时的默认，点它什么都不变（数据页右栏照样可选） */
-const DESIGN_ANSWERS = ['independent', 'repeated'] as const
 
 /**
  * 助手对话里的备选卡片（ADR 0236 §三，用户 2026-12-09：「把结果的几个备选直接在对话框内用卡片的形式展示出来」，确认题选 B「也搬进对话里」）。
@@ -85,7 +84,7 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
   }
   const option = (key: ConfirmKey, v: string) => (
     <Button key={v} data-chat-confirm-option={`${key}:${v}`} variant="secondary" size="sm" disabled={busy || phase === 'loading'} onClick={() => confirm(key, v)}>
-      {t(`dataFigureV2.confirm.option.${v}`)}
+      {t(key === 'design' && c.designTopic === 'pairing' ? `dataFigureV2.confirm.pairingOption.${v}` : `dataFigureV2.confirm.option.${v}`)}
     </Button>
   )
 
@@ -133,9 +132,9 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
           {c.pendingDesign && (
             <div data-chat-confirm-row="design" className="flex flex-col gap-1">
               <p className="text-sm text-ink-2">
-                {t('dataChat.cards.now', { label: t('dataFigureV2.confirm.design'), value: t('dataFigureV2.confirm.option.unsure') })}
+                {t('dataChat.cards.now', { label: t(`dataFigureV2.confirm.${c.designTopic}`), value: t('dataFigureV2.confirm.option.unsure') })}
               </p>
-              <div className="flex flex-wrap gap-1.5">{DESIGN_ANSWERS.map((v) => option('design', v))}</div>
+              <div className="flex flex-wrap gap-1.5">{c.designOptions.filter((v) => v !== 'unsure').map((v) => option('design', v))}</div>
             </div>
           )}
         </div>

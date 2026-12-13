@@ -29,6 +29,8 @@ from . import ai_data_figure as adf
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
 MIN_N_BOX = 5
+#: 配对连线至少要几个两个条件都有值的对象
+MIN_PAIRS = 3
 #: 直方图 / 核密度每组至少多少个值
 MIN_N_HIST = 10
 #: 拟合线每组至少多少个点
@@ -245,7 +247,7 @@ REJECTIONS: dict[str, str] = {
     "error_cells_not_unique": "误差线取自现成的误差列时，每个位置（类别 × 分组 × 分面，趋势是分组 × 分面 × 横轴取值）只能有一行；有重复测量的表不画现成的误差列。",
     # 族专属
     "trend_too_few_x": f"不同的横轴取值少于 {MIN_X_TREND} 个时画不出趋势，改画分组比较。",
-    "paired_incomplete": "配对要求横轴恰好两个条件、每个个体在两个条件下各一个值。",
+    "paired_incomplete": f"配对要求横轴恰好两个条件、每个个体在每个条件下至多一个值，且至少 {MIN_PAIRS} 个个体两个条件都有值。",
     "matrix_too_large": f"矩阵最多 {MAX_MATRIX_ROWS} 行、{MAX_MATRIX_COLS} 列。",
     "composition_negative": "构成图的各部分不能为负。",
     "composition_total_not_positive": "构成图每个位置的各部分之和必须为正。",
@@ -432,14 +434,15 @@ FAMILIES: dict[str, FamilySpec] = {
             "paired",
             "前后 / 配对比较",
             2,
-            when_use="同一对象在两个条件下各测一次（给药前后、左右侧），读者要看每个对象各自的变化：用配对连线加原始点。",
+            when_use="同一对象在两个条件下各测一次（给药前后、左右侧），读者要看每个对象各自的变化：用配对连线加原始点。现在能出图的只有长表写法：`x` 是两个取值的条件列、`unit` 是对象编号列、`y` 一个数值列，不给 `group` / `facet`；用户确认过是配对才能用。",
             when_not="没有用户确认的配对关系（先问，不猜；列名像编号只是线索）；条件多于两个（用 trajectories）；各组不同对象（用 comparison）。",
             x_types=("cat",),
             x_required=True,
             y_types=("num",),
             y_min=1,
             y_max=1,
-            marks=("paired_lines", "points", "box", "errorbar", "hline_summary"),
+            # 模板只实现连线 + 原始点 + 均值短线（ADR 0178 修订 2026-12-13 有意收窄：箱线 / 误差线叠在两个条件上遮住连线）
+            marks=("paired_lines", "points", "hline_summary"),
             primary=("paired_lines",),
             group=False,
             unit="required",
@@ -569,7 +572,14 @@ FAMILY_KEYS = tuple(FAMILIES)
 #: 现在真有模板、能出图的族。**唯一出处在这里**（本模块是叶子，模板模块 import 本模块，不能反过来——import 环门禁）；
 #: `ai_data_template` 在 import 时核它的 `RENDERERS` 与这张表逐项相同，多写少写当场抛。
 #: 批次 2 / 3 与批次 1 里还没写模板的族有完整的资格判定，但不在表里，模板逐族打开。
-RENDERABLE: tuple[str, ...] = ("comparison", "trend", "relationship", "distribution", "composition")
+RENDERABLE: tuple[str, ...] = (
+    "comparison",
+    "trend",
+    "relationship",
+    "distribution",
+    "composition",
+    "paired",
+)
 
 
 def renderable(family: str) -> bool:
@@ -1985,8 +1995,12 @@ def _value_problems(
             levels.add(lv)
             d = per_unit.setdefault((f, u), {})
             d[lv] = d.get(lv, 0) + 1
-        ok = len(levels) == 2 and all(
-            set(d) == levels and all(n == 1 for n in d.values()) for d in per_unit.values()
+        # 每个对象在每个条件下至多一个值；只缺一个条件的对象不连线（它那一个点照画），两个条件都有的对象至少 `MIN_PAIRS` 个
+        complete = sum(1 for d in per_unit.values() if set(d) == levels)
+        ok = (
+            len(levels) == 2
+            and all(n == 1 for d in per_unit.values() for n in d.values())
+            and complete >= MIN_PAIRS
         )
         if not ok or not per_unit:
             P.append(Problem("paired_incomplete", "unit"))
@@ -2755,6 +2769,45 @@ def enforce_order(
     return OrderResult(kept, tuple(dropped), tuple(moves), len(kept) < MIN_CANDIDATES)
 
 
+def _finite_cell(cell: str) -> bool:
+    kind, v = adf.parse_cell(cell)
+    return kind == "numeric" and v == v
+
+
+def _pairing_unit(
+    values: adf.DataSummary | None, cat: str, ids: list[str], y: str | None = None
+) -> str | None:
+    """表的形状像配对吗：类别列恰好两个取值、某一个编号列里每个编号在每个取值下至多一行，且至少 `MIN_PAIRS` 个编号两个取值都有。
+    给了纵轴列 `y` 时只数那一格是数的行（与 `validate_recipe` 的 `paired_incomplete` 同一口径：问了、答「是」就画得出）。
+    像就返回那一列（只用来**问**，绝不当成已确认）；不像 / 有两列都像 = None。"""
+    if values is None or not values.rows or cat not in values.columns:
+        return None
+    ci = values.columns.index(cat)
+    yi = values.columns.index(y) if y is not None and y in values.columns else None
+    rows = [r for r in values.rows if yi is None or _finite_cell(r[yi])]
+    levels = {r[ci].strip() for r in rows if r[ci].strip()}
+    if len(levels) != 2:
+        return None
+    hits = []
+    for col in ids:
+        if col not in values.columns or col == cat:
+            continue
+        ui = values.columns.index(col)
+        seen: dict[str, set[str]] = {}
+        clean = True
+        for r in rows:
+            u, lv = r[ui].strip(), r[ci].strip()
+            if not u or not lv:
+                continue
+            if lv in seen.setdefault(u, set()):
+                clean = False
+                break
+            seen[u].add(lv)
+        if clean and sum(1 for v in seen.values() if v == levels) >= MIN_PAIRS:
+            hits.append(col)
+    return hits[0] if len(hits) == 1 else None
+
+
 # --------------------------------------------------------------------------- 确定性备选（不调模型；模型路径的底座）
 #: 选择题的稳定码（前端 `errors` 之外的 `dataFigure.question.<码>`）与备选的标题 / 理由码（`dataFigure.candidate.<码>.title|why`）。
 #: 后端不写界面文案；这两张表就是前端中英文文案要覆盖的闭集（`tests/test_ai_data_propose.py` 对着 locale 核）。
@@ -2764,6 +2817,7 @@ QUESTION_CODES = (
     "pick_group",
     "pick_x",
     "pick_design",
+    "pick_pairing",  # 表的形状像「同一批对象、两个条件各测一次」：问是不是配对（不猜；懒模式默认「还不确定」= 照独立分组画）
     "pick_unit",
     "mixed_cells",
 )
@@ -2784,6 +2838,7 @@ CANDIDATE_CODES = (
     "line_band",
     "line_units",
     "trend_facets",  # 几个纵轴列单位不同 / 有的是 [0, 1] 的比例：上下分格、共用横轴（`panel_columns`）
+    "paired_lines",  # 用户确认是同一批对象、两个条件各测一次：每个对象一条连线（`Confirmed.design == "paired"`）
     "stacked_bar",  # 每行是一个整体、几列是它的组成部分（`composition_columns`）：堆叠柱，排最前
     "grouped_bar",  # 同一批部分并排的柱（堆叠柱中间的段难比较时用）
     "scatter_identity",  # 两列是同一个量（`same_quantity`）：等比例散点 + y = x 参考线，排最前
@@ -4489,21 +4544,34 @@ def default_candidates(
     # 重复测量：只有用户确认过才带编号列
     eff = confirmed
     if (
-        confirmed.design == "repeated"
+        confirmed.design in ("repeated", "paired")
         and confirmed.unit_col is not None
         and confirmed.unit_col not in s.per_column
     ):
-        eff = Confirmed("repeated")  # 回答里的列名不是这张表的列：当没给，走下面的唯一 / 提问
+        eff = Confirmed(confirmed.design)  # 回答里的列名不是这张表的列：当没给，走下面的唯一 / 提问
         confirmed = eff
     promoted = [
         c for c in roles.cats if c in s.id_like
     ]  # 被点名当分组的编号样文字列：不再兼作「重复测量的个体编号」
-    if confirmed.design == "repeated" and confirmed.unit_col is None:
+    pair_pick = (
+        _pairing_unit(
+            values, roles.cats[0], [c for c in s.id_like if c not in promoted], roles.ys[0]
+        )
+        if confirmed.design == "paired"
+        and confirmed.unit_col is None
+        and len(roles.cats) == 1
+        and values is not None
+        else None
+    )
+    if pair_pick is not None:
+        # 配对确认了、没点个体列：形状认得出唯一的配对编号列就用它（几个编号样的列时不会落到下面的「先问」再被懒模式答成不确定）
+        eff = Confirmed("paired", pair_pick)
+    elif confirmed.design in ("repeated", "paired") and confirmed.unit_col is None:
         ids = [c for c in s.id_like if c not in promoted]
         if len(ids) == 1:
-            eff = Confirmed("repeated", ids[0])
+            eff = Confirmed(confirmed.design, ids[0])
         elif picks.get("unit") in ids:
-            eff = Confirmed("repeated", picks["unit"])
+            eff = Confirmed(confirmed.design, picks["unit"])
         elif picks.get("unit") == "unsure" or not ids:
             eff = Confirmed()
         else:
@@ -4536,6 +4604,30 @@ def default_candidates(
     x_independent = x_independent or identity
     can_trend = roles.x_ord is not None and not x_independent
     repeats = s.repeats and not (promoted and set(s.id_like) <= set(promoted))
+    pair_unit = (
+        _pairing_unit(
+            values, roles.cats[0], [c for c in s.id_like if c not in promoted], roles.ys[0]
+        )
+        if eff.design is None
+        and roles.x_ord is None
+        and not roles.stack
+        and len(roles.cats) == 1
+        and len(roles.ys) == 1
+        and values is not None
+        and not cells
+        else None
+    )
+    if pair_unit is not None and picks.get("design") != "unsure":
+        return NeedsChoice(
+            "pick_pairing",
+            (
+                Option("design_independent", {}, {"design": "independent"}),
+                Option(
+                    "design_paired", {"column": pair_unit}, {"design": "paired", "unit": pair_unit}
+                ),
+            ),
+            _unsure("design"),
+        )
     if eff.design is None and repeats and can_trend and picks.get("design") != "unsure":
         return NeedsChoice(
             "pick_design",
@@ -4947,6 +5039,27 @@ def default_candidates(
                         ),
                     )
                 )
+    if cats and eff.design == "paired" and eff.unit_col is not None and "paired" in ok_families:
+        # 用户确认了「同一批对象在两个条件下各测一次」：每个对象一条连线 + 原始点 + 每个条件的均值线，排最前（ADR 0178 修订 2026-12-13）
+        grp(
+            (
+                "paired_lines",
+                _recipe(
+                    entry,
+                    "paired_lines",
+                    "paired",
+                    [
+                        ("paired_lines", "none", "main"),
+                        ("points", "none", "overlay"),
+                        ("hline_summary", "mean_sd", "overlay"),
+                    ],
+                    [y],
+                    x=cats[0],
+                    unit=eff.unit_col,
+                    paired=True,
+                ),
+            )
+        )
     if cats and "comparison" in ok_families:
         xc = cats[0]
         g2 = cats[1] if len(cats) == 2 else None
