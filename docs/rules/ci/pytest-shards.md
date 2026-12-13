@@ -112,3 +112,8 @@ order: 50
   每条都关会让下一条重起 child，test_rendercore_app 实测慢约 20%。按模块收同样保证共享 child 不跨模块活下去。
   `describe_children()` 的 `ps` 带 `-ww`：Linux procps 在 stdout 非终端时把命令行截在 80 列。反证见
   `tests/test_render_children_guard.py`。
+- **只在合并组红、PR 绿、几个 Python 版本同一片整齐地红：先查同片的进程内副作用**（2026-12-13，#2830）。
+  分片按权重重排后，合并组那棵树可能把新文件与某个按 `process_time` 计预算的用例排进同一片；新文件经测试辅助函数的
+  `functools.cache` 把整棵源码 AST 留在进程里（约 346 万对象），之后每次完整 GC 都走一遍，计时用例超预算。复现：下载合并组
+  该片的 `shard-manifest.json` 拿到同片文件清单，同进程先跑可疑文件再跑计时用例，在用例前打印 `len(gc.get_objects())`。
+  修法是缓存只留小结果、用完 `cache_clear()`，不抬预算。测试辅助函数上的 `cache` / `lru_cache` 不缓存 AST、大文本或大结构。
