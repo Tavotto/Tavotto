@@ -248,6 +248,8 @@ AI the user chose, in one of two ways:
   messages (a one-word prompt, at most 16 tokens of reply) to find out which chat protocol it
   speaks; this uses a tiny amount of your quota, and the replies are not stored or logged.
 
+There is one exception to "invoked only by the user": when you select a single file in the Data view and it is a simulation trajectory, structure or log file (for example `.lammpstrj`, `.dump`, `.xyz`, `.gro`, `.log`, `.out`, or VASP files such as POSCAR and OUTCAR), or "Understand data" finds that the file needs a script before it can give a meaningful figure, "Prepare data with AI" starts on its own, once per file. It sends the same content as when you start it yourself (the file's path, size and contents) to the connection chosen in its AI menu. It does not start if "Prepare data with AI" is turned off or "Don't analyze with AI" is chosen in its AI menu.
+
 What is sent is the user's instruction plus whatever the assistant reads from the
 project to do the job, which can include the script and files in the project folder,
 and any files you attach to an instruction (pictures or data files). Attached files are kept
