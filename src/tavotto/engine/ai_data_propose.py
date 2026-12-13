@@ -1102,13 +1102,14 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     keep_at = idx[recipe.keep_column] if recipe.keep_levels else None
     kept = set(recipe.keep_levels)
     x = recipe.x if recipe.family in ("trend", "relationship") else None
-    category = recipe.x if recipe.family == "comparison" else None
+    # 配对（`paired_data`）：条件那一格 / 对象编号那一格空着的行与比较图的类别格一样画不进去
+    category = recipe.x if recipe.family in ("comparison", "paired") else None
     keys = [
         (category, "category_empty"),
         (recipe.group, "group_empty"),
         (recipe.facet, "facet_empty"),
     ]
-    if recipe.family == "trend":
+    if recipe.family in ("trend", "paired"):
         keys.append((recipe.unit, "unit_empty"))
     keys = [(c, why) for c, why in keys if c and c in idx]
     # 比较 / 分布（都走 `comparison_data`）与散点：一行一个点，纵轴没有数就没有这个点；折线的缺失是断开，不在此列

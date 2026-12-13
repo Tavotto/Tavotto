@@ -117,3 +117,11 @@ def test_without_lazy_rendering_the_pairing_question_is_asked(project):
     ).get_json()
     assert out["kind"] == "ask" and out["question_code"] == "pick_pairing", out
     assert [o["code"] for o in out["options"]] == ["design_independent", "design_paired"]
+
+
+def test_a_row_without_a_subject_id_is_reported_as_not_drawn(project):
+    out = run(project, LONG + ",pre,99\n", y="weight_g", group="timepoint", design="paired")
+    first = out["items"][0]
+    assert first["title_code"] == "paired_lines"
+    # LONG 里 M6 的 post 本来就是空的（1 行）；没有对象编号的那一行再记 1 行
+    assert first["unplotted"]["count"] == 2, first.get("unplotted")
