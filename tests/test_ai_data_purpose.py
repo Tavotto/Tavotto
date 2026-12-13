@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import socket
 import sys
 import tempfile
@@ -309,6 +310,11 @@ def test_without_a_purpose_the_response_is_the_old_one_plus_the_new_keys(sweep, 
     def strip(it):
         return {k: v for k, v in it.items() if k not in ("why_not", "id", "thumbnail_url")}
 
+    if PU.said_purpose(case.get("hint")):
+        # 那句话里明说了「看分布」（`said_purpose`，P8 / RC-P02B）：与点选同一档，只重排——同一批备选、换了次序
+        key = lambda it: json.dumps(strip(it) | {"recommended": None}, sort_keys=True)  # noqa: E731
+        assert sorted(map(key, new)) == sorted(map(key, old))
+        return
     assert [strip(i) for i in new] == [strip(i) for i in old]
     assert [i["recommended"] for i in new] == [i["recommended"] for i in old]
 
@@ -317,6 +323,13 @@ def test_no_purpose_is_always_a_data_hypothesis_and_names_the_first_candidate_fa
     for cid, runs in sweep.items():
         base = runs[None]
         if base["kind"] != "candidates":
+            continue
+        if PU.said_purpose(BY_ID[cid].get("hint")):
+            assert base["purpose"] == {
+                **base["purpose"],
+                "code": "distribution",
+                "source": "user",
+            }, cid
             continue
         assert base["purpose"]["source"] == "data", cid
         first = base["raw_items"][0]["values"]["family"]
@@ -356,10 +369,31 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     ok_plain = {c["id"] for c, m in plain if m["rules_top_ok"]}
     ok_arm = {c["id"] for c, m in arm if m["rules_top_ok"]}
     assert ok_plain <= ok_arm, sorted(ok_plain - ok_arm)
-    assert ok_arm - ok_plain == {"RC-P02B"}  # RC-P04B / RC-N03 现在规则臂自己就对（band_n_small）
+    # RC-P04B / RC-N03 现在规则臂自己就对（band_n_small）；RC-P02B 那句话里明说「看分布」，规则臂自己就按看分布排（`said_purpose`，2026-12-13）
+    assert ok_arm - ok_plain == set()
     # 28 → 30 / 31 → 33：排名题 RC-P05B、RC-H08 的标准答案是 `ranking_points` / `ranking_bar`，规则现在给出 `ranking_points`（ADR 0178 修订 2026-11-28）
     # 32 / 33 → 33 / 34：RC-P04A（剂量按倍数递增）规则现在默认画对数横轴（ADR 0178 修订 2026-12-11）
     # 33 / 34 → 35 / 36：RC-P03B、RC-H01 规则现在给等比例散点 + y = x（ADR 0178 修订 2026-12-11）
     # 35 / 36 → 36 / 37：RC-H06（单位不同的两列）规则现在上下分格（ADR 0178 修订 2026-12-12）
-    assert (len(ok_plain), len(ok_arm)) == (36, 37)
+    # 36 / 37 → 37 / 37：RC-P02B 见上
+    assert (len(ok_plain), len(ok_arm)) == (37, 37)
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30
+
+
+@pytest.mark.parametrize(
+    ("hint", "want"),
+    [
+        ("想看每组数值的分布形状", "distribution"),
+        ("两组得分的分布形状一样吗", "distribution"),
+        ("Show the distribution per alloy", "distribution"),
+        ("画个直方图", "distribution"),
+        ("看平面分布", None),
+        ("温度的空间分布", None),
+        ("不用看分布，比均值就行", None),
+        ("I don't need the distribution", None),
+        ("两组的平均水平有没有差别", None),
+        (None, None),
+    ],
+)
+def test_said_purpose_only_reads_an_explicit_distribution(hint, want):
+    assert PU.said_purpose(hint) == want
