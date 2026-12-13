@@ -731,6 +731,10 @@ export default interface Resources {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
         },
+        "trend_facets": {
+          "title": "上下分格折线",
+          "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
+        },
         "violin_points": {
           "title": "小提琴 + 原始点",
           "why": "看每组数值分布的形状，点保留了每个观测。"

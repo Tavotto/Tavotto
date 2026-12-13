@@ -1669,6 +1669,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
+            # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
+            **({"panels": list(r.panels)} if r.panels else {}),
         },
         "recommended": recommended,
         "coverage": item.coverage,
