@@ -19,6 +19,7 @@
  * 回答「那一版长什么样」——后者是版本详情里的 `LayoutSnapshot`，它会在出不来
  * 时明确标「近似预览」。
  */
+import { useId } from 'react'
 import { useRuntimePreview } from '@/hooks/useRuntimePreview'
 import { useVariantPng } from '@/hooks/useVariantPng'
 import { useFigureSnapshotPreview } from '@/hooks/useFigureSnapshotPreview'
@@ -476,44 +477,42 @@ function ThumbImage({
   height: number
 }) {
   const retry = useRetryingSrc(href ?? '')
+  const clipId = `thumb-crop-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   if (!href) return null
   const crop = look?.crop
   const rot = look ? panelRotation(look as PanelObject) : 0
   const flip = !!(look?.flipH || look?.flipV)
   const faded = look?.opacity != null && look.opacity < 1
   if (crop || rot || flip || faded) {
-    // 与画布 `PanelView` 同一套几何：内容（未旋转）框居中于包围盒，里面只露裁剪那块，再绕中心先翻转后旋转
+    // 与画布 `PanelView` 同一套几何：内容（未旋转）框居中于包围盒，整图按未裁剪尺寸摆放、只露裁剪那块，
+    // 再绕中心先翻转后旋转
     const cw = rotationSwaps(rot) ? height : width
     const ch = rotationSwaps(rot) ? width : height
-    const cx = x + width / 2
-    const cy = y + height / 2
+    const cx0 = x + width / 2 - cw / 2
+    const cy0 = y + height / 2 - ch / 2
     const c = crop ?? { x: 0, y: 0, w: 1, h: 1 }
     return (
       <g
-        transform={panelTransformSvg(panelContentTransform(look as PanelObject), cx, cy)}
+        transform={panelTransformSvg(panelContentTransform(look as PanelObject), x + width / 2, y + height / 2)}
         opacity={faded ? Math.max(0, look!.opacity!) : undefined}
       >
-        <svg
-          x={cx - cw / 2}
-          y={cy - ch / 2}
-          width={cw}
-          height={ch}
-          viewBox={`${c.x} ${c.y} ${c.w} ${c.h}`}
+        {crop && (
+          <clipPath id={clipId}>
+            <rect x={cx0} y={cy0} width={cw} height={ch} />
+          </clipPath>
+        )}
+        <image
+          data-thumb-panel={fileId}
+          data-thumb-crop={crop ? '' : undefined}
+          href={retry.src}
+          onError={retry.onError}
+          clipPath={crop ? `url(#${clipId})` : undefined}
+          x={cx0 - (c.x / c.w) * cw}
+          y={cy0 - (c.y / c.h) * ch}
+          width={cw / c.w}
+          height={ch / c.h}
           preserveAspectRatio="none"
-          overflow="hidden"
-        >
-          <image
-            data-thumb-panel={fileId}
-            data-thumb-crop={crop ? '' : undefined}
-            href={retry.src}
-            onError={retry.onError}
-            x={0}
-            y={0}
-            width={1}
-            height={1}
-            preserveAspectRatio="none"
-          />
-        </svg>
+        />
       </g>
     )
   }
