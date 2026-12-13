@@ -74,11 +74,24 @@ export function bootFailureView(
  * nonce 已被用过（用户把终端里打印的链接点了第二次）时同一浏览器往往已经
  * 持有有效 cookie：bootstrap 403 后再 ping 一次，通了照样 'ok'。
  */
+/**
+ * 开机会话请求（ping / bootstrap）的时限。本机请求偶尔会一直没有回应（Windows 上曾见整窗白屏）：
+ * 超时按网络失败处理——ping 走「交给正常的 API 错误路径」，bootstrap 走会话失败页（带「重新加载」），
+ * 不再无限等待。
+ */
+export const BOOT_REQUEST_TIMEOUT_MS = 15_000
+
+function bootFetch(url: string, init?: RequestInit): Promise<Response> {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), BOOT_REQUEST_TIMEOUT_MS)
+  return fetch(url, { ...init, signal: ctl.signal }).finally(() => clearTimeout(timer))
+}
+
 export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
   const m = /[#&]dnonce=([A-Za-z0-9_-]+)/.exec(window.location.hash)
   if (!m) {
     try {
-      const ping = await fetch('/api/session/ping')
+      const ping = await bootFetch('/api/session/ping')
       if (ping.status === 401) return 'unauthenticated'
     } catch {
       /* 网络层失败交给正常的 API 错误路径 */
@@ -87,13 +100,13 @@ export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
   }
   history.replaceState(null, '', window.location.pathname + window.location.search)
   try {
-    const res = await fetch('/api/session/bootstrap', {
+    const res = await bootFetch('/api/session/bootstrap', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nonce: m[1] }),
     })
     if (res.ok) return 'ok'
-    const ping = await fetch('/api/session/ping')
+    const ping = await bootFetch('/api/session/ping')
     return ping.ok ? 'ok' : 'failed'
   } catch {
     return 'failed'

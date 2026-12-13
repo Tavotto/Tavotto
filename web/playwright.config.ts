@@ -72,6 +72,8 @@ export default defineConfig({
         // Delayed renders exercise pointer routing and resize status in WKWebView as well as Chromium.
         'drag-sync.spec.ts',
         'golden-paths.spec.ts',
+        // 开机看门狗：动态 import 失败的拒绝、整页重载与 sessionStorage 计次在 WKWebView 里要亲自量（macOS 桌面壳）
+        'boot-recovery.spec.ts',
         'dark-draft-arrow.spec.ts',
         'a11y.spec.ts',
         // 1.0 新界面的无障碍门禁（S16）：助手 / 数据 / Pro / 提示卡 / 引导 / 救援页；axe 与键盘走得进在 WKWebView 里要亲自量一遍

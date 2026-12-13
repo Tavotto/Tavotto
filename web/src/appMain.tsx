@@ -64,6 +64,9 @@ if (windowChrome() === 'menu-button') {
   )
 }
 
+// 走到这里 = 应用的整个模块图都已加载：撤销 index.html 的开机看门狗计时（之后的会话交换有自己的请求时限）
+window.__tavottoBoot?.done()
+
 // 桌面模式先换会话（fragment nonce → HttpOnly cookie）再挂载：store 一挂载就会
 // 发 API，会话没建立时全是 401。浏览器模式下 bootstrap 立即返回 skipped。
 void bootstrapDesktopSession().then((r) => {

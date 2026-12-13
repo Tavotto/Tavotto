@@ -9,4 +9,6 @@
 import './index.css'
 
 if (new URLSearchParams(window.location.search).get('stage') === '1') void import('./onboardingStage/entry')
-else void import('./appMain')
+// 应用入口或它依赖的任一分块加载失败：交给 index.html 的开机看门狗（静默重载一次，仍不行就给一句话 +「重新加载」），
+// 不留一整窗白屏
+else import('./appMain').catch(() => window.__tavottoBoot?.fail())

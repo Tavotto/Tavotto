@@ -24,6 +24,114 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      开机看门狗：入口模块或它依赖的任何一个分块没加载成功（Windows 上本机请求被网络层拒掉，
+      net::ERR_NO_BUFFER_SPACE），整个模块图就停在那里，#root 永远是空的——用户看到的是一整窗白屏，
+      没有提示也不会重试。这段经典脚本不依赖任何外部模块：
+      - 应用入口 appMain 求值到（= 整个模块图都已加载）时调 `__tavottoBoot.done()` 撤销计时；之后的会话交换
+        由 lib/desktop.ts 自己的请求时限兜底，渲染异常由 ErrorBoundary 兜底，都不归这里；
+      - main.tsx 的动态 import 被拒时立即调 `__tavottoBoot.fail()`；入口自己都没到时靠 20 秒计时；
+      - 第一次失败静默重载一次（这类网络错误通常是瞬时的），本标签页里再失败就显示一句话和「重新加载」，
+        不会无限重载（计次放 sessionStorage，成功挂载后清掉）。
+      舞台（`/?stage=1`）不装：它嵌在已经打开的外层页面里，有自己的启动流程。
+      文案由 vite 插件 scripts/boot-copy.mjs 在构建时从 locale JSON 嵌进来（bootWatchdog.test 拿这段原文逐例执行）。
+    -->
+    <script>
+      (function () {
+        var COPY = /*__TAVOTTO_BOOT_COPY__*/ null
+        var KEY = 'tavotto.bootRetry'
+        var settled = false
+        var timer = null
+        try {
+          if (new URLSearchParams(location.search).get('stage') === '1') return
+        } catch (e) {}
+        function pick() {
+          var tags = []
+          try {
+            tags.push(localStorage.getItem('tavotto.locale'))
+          } catch (e) {}
+          try {
+            tags.push(new URLSearchParams(location.search).get('lang'))
+          } catch (e) {}
+          var nav = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) || []
+          for (var i = 0; i < nav.length; i++) tags.push(nav[i])
+          for (var j = 0; j < tags.length; j++) {
+            var p = String(tags[j] || '').trim().toLowerCase().split(/[-_]/)[0]
+            if (p === 'zh') return 'zh-CN'
+            if (p === 'en') return 'en-US'
+          }
+          return nav.length ? 'en-US' : 'zh-CN'
+        }
+        function show() {
+          var root = document.getElementById('root')
+          if (!root || !COPY) return
+          var c = COPY[pick()] || COPY['zh-CN']
+          var wrap = document.createElement('div')
+          wrap.setAttribute('data-boot-failure', 'load')
+          wrap.setAttribute('data-tauri-drag-region', '')
+          wrap.setAttribute(
+            'style',
+            'display:flex;height:100%;align-items:center;justify-content:center;padding:16px;' +
+              'background:var(--color-bg,#f7f7f4);font-family:var(--font-sans,system-ui,sans-serif)',
+          )
+          var card = document.createElement('div')
+          card.setAttribute('role', 'alert')
+          card.setAttribute(
+            'style',
+            'display:flex;flex-direction:column;gap:16px;width:420px;max-width:100%;padding:20px;' +
+              'border-radius:var(--radius-panel,12px);background:var(--color-surface,#fff);' +
+              'box-shadow:var(--shadow-dialog,0 8px 32px rgba(0,0,0,.12))',
+          )
+          var body = document.createElement('p')
+          body.setAttribute('style', 'margin:0;font-size:13px;line-height:1.6;color:var(--color-ink-2,#4a4a45)')
+          body.textContent = c.text
+          var btn = document.createElement('button')
+          btn.type = 'button'
+          btn.setAttribute('data-boot-reload', '')
+          btn.textContent = c.reload
+          btn.setAttribute(
+            'style',
+            'align-self:flex-end;height:32px;padding:0 14px;border:0;border-radius:9999px;' +
+              'font:13px var(--font-sans,system-ui,sans-serif);background:var(--color-ink,#1b1b18);color:var(--color-surface,#fff)',
+          )
+          btn.addEventListener('click', function () {
+            location.reload()
+          })
+          card.appendChild(body)
+          card.appendChild(btn)
+          wrap.appendChild(card)
+          while (root.firstChild) root.removeChild(root.firstChild)
+          root.appendChild(wrap)
+        }
+        function fail() {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          var tried = null
+          try {
+            tried = sessionStorage.getItem(KEY)
+          } catch (e) {}
+          if (!tried) {
+            try {
+              sessionStorage.setItem(KEY, '1')
+              location.reload()
+              return
+            } catch (e) {}
+          }
+          show()
+        }
+        function done() {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          try {
+            sessionStorage.removeItem(KEY)
+          } catch (e) {}
+        }
+        timer = setTimeout(fail, 20000)
+        window.__tavottoBoot = { fail: fail, done: done }
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -2,13 +2,14 @@
  * 桌面适配层的浏览器回退契约：非 Tauri 环境下每个能力都必须安全降级，
  * 且不触碰任何 @tauri-apps 动态 import（那些包在浏览器里根本不存在）。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import {
   DesktopUpdateError,
   bootFailureView,
   ENGINE_EXITED_EVENT,
   __resetDesktopUpdate,
+  BOOT_REQUEST_TIMEOUT_MS,
   bootstrapDesktopSession,
   canRevealInFileManager,
   dragRegionProps,
@@ -249,7 +250,7 @@ describe('bootstrapDesktopSession', () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true, status: 200 })
     vi.stubGlobal('fetch', fetchSpy)
     expect(await bootstrapDesktopSession()).toBe('skipped')
-    expect(fetchSpy).toHaveBeenCalledWith('/api/session/ping')
+    expect(fetchSpy).toHaveBeenCalledWith('/api/session/ping', expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
 
   it('无 fragment 且 ping 401（认证开着但没有会话）→ unauthenticated', async () => {
@@ -298,6 +299,64 @@ describe('bootstrapDesktopSession', () => {
     history.replaceState(null, '', '/#dnonce=x')
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('boom')))
     expect(await bootstrapDesktopSession()).toBe('failed')
+  })
+
+  describe('请求一直没有回应：到时限按网络失败处理，不无限等待（Windows 整窗白屏）', () => {
+    /** 永不 resolve、只在 signal 中止时以 AbortError 拒绝的 fetch——与浏览器对中止请求的行为一致 */
+    const hangingFetch = () =>
+      vi.fn((_url: string, init?: RequestInit) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      })
+
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('无 fragment、ping 不回 → 时限到后 skipped（交给正常错误路径）', async () => {
+      vi.stubGlobal('fetch', hangingFetch())
+      const r = bootstrapDesktopSession()
+      await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS)
+      expect(await r).toBe('skipped')
+    })
+
+    it('带 nonce、bootstrap 不回 → 时限到后 failed（会话失败页带「重新加载」）', async () => {
+      history.replaceState(null, '', '/#dnonce=slow')
+      vi.stubGlobal('fetch', hangingFetch())
+      const r = bootstrapDesktopSession()
+      await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS)
+      expect(await r).toBe('failed')
+    })
+
+    it('bootstrap 被拒后回退的 ping 不回 → 时限到后 failed', async () => {
+      history.replaceState(null, '', '/#dnonce=used')
+      const hang = hangingFetch()
+      const fetchSpy = vi.fn((url: string, init?: RequestInit) =>
+        url === '/api/session/bootstrap' ? Promise.resolve({ ok: false, status: 403 } as Response) : hang(url, init),
+      )
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS)
+      expect(await r).toBe('failed')
+    })
+
+    it('时限之内回来就照常：不提前中止', async () => {
+      // 带 nonce：提前中止会落成 failed，按时回来才是 ok
+      history.replaceState(null, '', '/#dnonce=late')
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init?: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+              setTimeout(() => resolve({ ok: true, status: 200 } as Response), BOOT_REQUEST_TIMEOUT_MS - 1)
+            }),
+        ),
+      )
+      const r = bootstrapDesktopSession()
+      await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS - 1)
+      expect(await r).toBe('ok')
+    })
   })
 })
 
