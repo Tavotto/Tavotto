@@ -440,7 +440,7 @@ function replaceAncillaryText(figures: string) {
   return readFileSync(path.join(figures, FILE))
 }
 
-test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and exact original copy', async ({ app, page }, testInfo) => {
+test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and original export as cropped on the canvas', async ({ app, page }, testInfo) => {
   test.setTimeout(300_000)
   const source = sourceProject(testInfo.outputPath('source'), false)
   const a = await app({ figures: source.figures })
@@ -535,7 +535,20 @@ test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and exact 
   await expect(dialog.locator('[data-export-result]')).toBeVisible()
   await dialog.locator('[data-export-result] [data-notice-detail-toggle]').click()
   await expect(dialog.locator('[data-export-result]')).toContainText(pngOutputs[0].name)
-  expect(readFileSync(path.join(job.export_dir, pngOutputs[0].name))).toEqual(source.png)
+  // 所见即所得（ADR 0028 §6，维护者 12-13 裁决）：这张图在画布上裁过（crop 0.95），导出的是裁剪那块——源像素网格不变、
+  // 不重采样，四边吸附到源像素。原样照抄磁盘 PNG 只在画布上没有呈现时成立（`copiesSourceVerbatim`）
+  const panel = data.objects[0]
+  const span = (start: number, len: number, n: number) => {
+    const a = Math.min(n - 1, Math.max(0, Math.round(start * n)))
+    return Math.max(a + 1, Math.min(n, Math.round((start + len) * n))) - a
+  }
+  expect(start.request().postDataJSON().original.crop).toBeTruthy()
+  const out = readFileSync(path.join(job.export_dir, pngOutputs[0].name))
+  expect(out.subarray(1, 4).toString('latin1')).toBe('PNG')
+  expect([out.readUInt32BE(16), out.readUInt32BE(20)]).toEqual([
+    span(panel.crop.x, panel.crop.w, panel.pxW),
+    span(panel.crop.y, panel.crop.h, panel.pxH),
+  ])
   source.expectUnchanged()
 })
 

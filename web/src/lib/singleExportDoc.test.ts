@@ -85,10 +85,12 @@ describe('singleAnnotatedDocument（QA-WIN-20）', () => {
     expect([out.objects[1].x, out.objects[1].y]).toEqual([15, 10])
   })
 
-  it('只有裁剪 / 旋转、没有标注与留白也合成（预览画这份）', () => {
-    const cropped = { ...panel, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, w: 40, h: 60 } as PanelObject
-    const out = singleAnnotatedDocument(docOf([cropped]), cropped, spec())!
-    expect([out.page.w, out.page.h]).toEqual([40, 60])
+  it('只有裁剪 / 旋转、没有标注与留白：不合成（预览走单图预览按画布几何画，请求里照样带呈现）', () => {
+    const cropped = { ...panel, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, rotation: 90, w: 60, h: 40 } as PanelObject
+    expect(singleAnnotatedDocument(docOf([cropped]), cropped, spec())).toBeNull()
+    // 有留白时合成，框按图幅 × 裁剪、转 90° 对调
+    const out = singleAnnotatedDocument(docOf([cropped]), cropped, spec(), { l: 1, t: 1, r: 1, b: 1 })!
+    expect([out.page.w, out.page.h]).toEqual([62, 42])
   })
 
   it('图幅外的标注保留坐标（页面就是图幅，由合成裁掉），不扩大页面', () => {

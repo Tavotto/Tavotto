@@ -1,5 +1,5 @@
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
-import { originalExportBox, panelRotation } from '@/types/document'
+import { originalExportBox } from '@/types/document'
 import type { OriginalOutputSpec } from './originalSpec'
 import { isZeroPad, ZERO_PAD } from './framePad'
 import type { FramePad } from '@/types/document'
@@ -42,9 +42,9 @@ export function singleAnnotatedDocument(
   if (visible.filter((o) => o.type === 'panel').length !== 1) return null
   // 图被剪切蒙版裁着（ADR 0191）：蒙版本身是隐藏的，但这一张图要裁，同样走合成路径
   const clipped = clipChainOf(panel, groupMasks(doc.objects)).length > 0
-  // 画布上的裁剪 / 旋转 / 翻转 / 透明度同样走合成路径（所见即所得，ADR 0028 §6）
-  const look = !!panel.crop || panelRotation(panel) !== 0 || !!panel.flipH || !!panel.flipV || (panel.opacity != null && panel.opacity < 1)
-  if (!visible.some((o) => o.type !== 'panel') && isZeroPad(pad) && !clipped && !look) return null
+  // 只有画布上的裁剪 / 旋转 / 翻转 / 透明度（没有标注、留白、蒙版）不合成：预览由单图预览按画布几何画
+  // （`LookFrame`，与每张图的缩略图同一套），请求里照样带这些字段（ADR 0028 §6）；合成时下面保留它们
+  if (!visible.some((o) => o.type !== 'panel') && isZeroPad(pad) && !clipped) return null
   if (!visible.some((o) => o.id === panel.id)) return null
 
   // 页面 = 请求里 `original.w_mm / h_mm` 的那个图幅（同一份 spec，含占位规格）：没有规格就没有图幅，不合成
