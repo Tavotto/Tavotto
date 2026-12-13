@@ -2769,6 +2769,27 @@ def enforce_order(
     return OrderResult(kept, tuple(dropped), tuple(moves), len(kept) < MIN_CANDIDATES)
 
 
+_SAID_PAIRED = re.compile(
+    r"配对|成对|同一批|同一组(?:对象|动物|小鼠|大鼠|样本|病人|患者|受试者|个体)|"
+    r"同一(?:只|个|位|名|些)?(?:小鼠|大鼠|动物|对象|样本|病人|患者|受试者|个体)|"
+    r"\bpaired\b|\bmatched\b|\bsame\s+(?:subjects?|mice|mouse|rats?|animals?|patients?|participants?|samples?|individuals?|people|donors?)\b",
+    re.IGNORECASE,
+)
+_SAID_NOT_PAIRED = re.compile(
+    r"不是配对|非配对|不配对|不成对|不是同一|并非同一|不同的(?:对象|动物|小鼠|大鼠|样本|病人|患者|受试者|个体|人)|独立|"
+    r"\bunpaired\b|\bnot\s+(?:paired|matched|the\s+same)\b|\bdifferent\s+(?:subjects?|mice|rats?|animals?|patients?|participants?|samples?|individuals?|people|donors?)\b|\bindependent\b",
+    re.IGNORECASE,
+)
+
+
+def said_paired(text: str | None) -> bool:
+    """用户亲手打的那句话里说了「同一批对象 / 配对」（闭集短语，从紧）；话里同时有否定或「独立 / 不同的对象」一律不算。
+    只用来替用户答 `pick_pairing`（维护者 2026-12-13 裁决）；表的形状认不出配对时不生效。"""
+    if not text:
+        return False
+    return bool(_SAID_PAIRED.search(text)) and not _SAID_NOT_PAIRED.search(text)
+
+
 def _finite_cell(cell: str) -> bool:
     kind, v = adf.parse_cell(cell)
     return kind == "numeric" and v == v
@@ -4617,7 +4638,10 @@ def default_candidates(
         and not cells
         else None
     )
-    if pair_unit is not None and picks.get("design") != "unsure":
+    if pair_unit is not None and picks.get("said_paired") is True:
+        # 用户亲手打的那句话里说了是同一批对象：当作替用户答了 `pick_pairing`（响应的 `defaults` 如实报出，右栏那一行显示「是」、可改回）
+        eff = Confirmed("paired", pair_unit)
+    elif pair_unit is not None and picks.get("design") != "unsure":
         return NeedsChoice(
             "pick_pairing",
             (

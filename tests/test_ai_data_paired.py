@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_template as T
+from tavotto.engine import ai_data_recipe as R, ai_data_template as T
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 LONG = (
@@ -168,3 +168,77 @@ def test_a_faceted_pairing_from_the_model_is_dropped_not_crashed(tmp_path):
         values=values,
     )
     assert kept == () and [d.codes for d in dropped] == [(M.NOT_RENDERABLE,)]
+
+
+# --------------------------------------------------------------------------- 用户亲手打的那句话（维护者 2026-12-13 裁决：说了同一批对象算确认）
+@pytest.mark.parametrize(
+    "text",
+    [
+        "同一批小鼠给药前后各称一次体重",
+        "这是配对数据",
+        "Body weight of the same mice before and after treatment",
+        "paired design, pre vs post",
+    ],
+)
+def test_saying_it_is_the_same_subjects_counts_as_confirming(text):
+    assert R.said_paired(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "比较给药前后的体重",
+        "compare before and after",
+        "不是同一批小鼠，前后是不同的小鼠",
+        "not paired: different mice in each group",
+        "两组是独立的样本，不是配对",
+        "plot SBP_before and SBP_after",
+    ],
+)
+def test_anything_else_does_not(text):
+    assert not R.said_paired(text)
+
+
+def user_said(project, text, said, **answers):
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(text, encoding="utf-8")
+    out = propose(
+        client, render="lazy", understand=False, answers=answers, user_text=said
+    ).get_json()
+    assert out["kind"] == "candidates", out
+    return out
+
+
+def test_the_users_own_sentence_draws_the_paired_lines(project):
+    out = user_said(project, LONG, "同一批小鼠给药前后各称一次", y="weight_g", group="timepoint")
+    assert codes(out)[0] == "paired_lines", codes(out)
+    assert {"question_code": "pick_pairing", "answer": {"design": "paired"}} in out["defaults"]
+
+
+def test_an_explicit_answer_beats_the_sentence(project):
+    out = user_said(
+        project, LONG, "同一批小鼠", y="weight_g", group="timepoint", design="independent"
+    )
+    assert "paired_lines" not in codes(out)
+
+
+def test_the_sentence_alone_does_not_pair_a_table_that_is_not_shaped_like_pairs(project):
+    wells = "well_id,treatment,v\nW1,a,1\nW2,a,2\nW3,a,3\nW4,b,4\nW5,b,5\nW6,b,6\n"
+    out = user_said(project, wells, "这是配对数据", y="v", group="treatment")
+    assert "paired_lines" not in codes(out)
+
+
+def test_the_agents_hint_is_not_the_users_confirmation(project):
+    _m, client, figs, _state = project
+    (figs / "data").mkdir(exist_ok=True)
+    (figs / "data" / "t.csv").write_text(LONG, encoding="utf-8")
+    out = propose(
+        client,
+        render="lazy",
+        understand=False,
+        answers={"y": "weight_g", "group": "timepoint"},
+        hint="同一批小鼠给药前后各称一次",
+    ).get_json()
+    assert "paired_lines" not in codes(out)

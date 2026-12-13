@@ -315,6 +315,9 @@ interface DataFigureStore {
   /** 「是不是同一对象重复测量」这个问题出现过（`defaults` 里有 `pick_design` = true；有 `pick_pairing`「两个条件下是不是同一批对象」= `'paired'`）：
    *  确认之后后端不再问，但那一行要留着（可再改），所以只增不减，直到换文件 */
   designAsked: boolean | 'paired'
+  /** 用户在这份文件的输入框里亲手打的最后一句话（发出整理要求时记下）：出候选时作 `user_text` 带给后端，只用来判「是不是说了同一批对象」（ADR 0178 修订 2026-12-13）；换文件清空 */
+  userText: string | null
+  noteUserText: (path: string, text: string) => void
   /** 只换预览，不发请求、不创建 */
   selectPreview: (id: string) => void
   /** 读「让 AI 整理数据」整理好的表：会话号 + 第几轮（同一轮不重复出）；null = 读原始文件 */
@@ -462,6 +465,7 @@ const initial = {
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
   designAsked: false as boolean | 'paired',
+  userText: null as string | null,
   // 草稿自己的规范绑定只在 `initial`：换文件 / 关标签（`idleDraft`）不清它，项目代际（`clear()`）与重新进入（`enter()`）才清
   specBinding: null as DocumentProfile | null,
   bindingCaptured: false,
@@ -503,6 +507,7 @@ const idleDraft = {
   dataSha256: null as string | null,
   purpose: null as AiDataPurpose | null,
   designAsked: false as boolean | 'paired',
+  userText: null as string | null,
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
   prepared: null as string | null,
@@ -546,7 +551,7 @@ export function effectiveGroupOf(answers: Record<string, unknown>, roles: { grou
   return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'glyphGaps', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'glyphGaps', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'userText', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -978,6 +983,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
               ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
               : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
           render: 'lazy',
+          ...(get().userText ? { user_text: get().userText! } : {}),
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
           ...(Object.keys(answers).length ? { answers } : {}),
           // 只有一两行的表：用户点「仍然绘图」重出时不起「读懂数据」（为这样的表多发一次模型出站没有意义）
@@ -1016,6 +1022,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       return
     }
     settleKeep(true)
+    // 后端按用户那句话认了配对（`defaults` 里 `pick_pairing` 答成 paired）：右栏那一行显示「是」，之后照这个答案发、用户可改回
+    if ((res.defaults ?? []).some((d) => d.question_code === 'pick_pairing' && d.answer?.design === 'paired') && get().answers.design === undefined) {
+      set((st) => ({ answers: { ...st.answers, design: 'paired' } }))
+    }
     const mixedCols = mixedFromResponse(res)
     const common = {
       xNotes: xNotesOf(res.dropped),
@@ -1809,6 +1819,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     clearPrepared: () => {
       if (get().prepared == null) return
       void run()
+    },
+
+    noteUserText: (path, text) => {
+      const said = text.trim().slice(0, 400)
+      if (said && get().selected?.path === path) set({ userText: said })
     },
 
     setConfirm: (key, value) => {
