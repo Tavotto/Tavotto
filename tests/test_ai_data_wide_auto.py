@@ -17,6 +17,7 @@ GROUPS = "Vehicle,Low dose,High dose\n" + "".join(
     f"{10 + i % 3},{12 + i % 2},{15 + i % 4}\n" for i in range(8)
 )
 LONG = "time,value\n" + "".join(f"{i},{i * 2}\n" for i in range(10))
+TWO = "method_A,method_B\n" + "".join(f"{10 + i % 3},{11 + i % 4}\n" for i in range(8))
 TEXT = "sample,value\n" + "".join(f"S{i},{i * 2}\n" for i in range(10))
 
 
@@ -40,8 +41,8 @@ def test_model_and_shape_agree_so_the_layout_is_suggested(tmp_path, text, layout
 
 @pytest.mark.parametrize(
     ("text", "layout"),
-    [(GROUPS, "xy_pairs"), (TEXT, "xy_pairs"), (TEXT, "groups"), (LONG, "groups")],
-    ids=["odd-columns", "text-pairs", "text-groups", "ordered-column"],
+    [(GROUPS, "xy_pairs"), (TEXT, "xy_pairs"), (TEXT, "groups"), (LONG, "groups"), (TWO, "groups")],
+    ids=["odd-columns", "text-pairs", "text-groups", "ordered-column", "two-columns"],
 )
 def test_shape_disagrees_so_nothing_is_applied(tmp_path, text, layout):
     u = _derive(tmp_path, text, {"layout": layout})

@@ -486,8 +486,11 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
         return None
     if layout not in recipe_mod.wide_options(values):
         return None
-    if layout == "groups" and any(_ordered(values, c) for c in values.columns):
-        # 「每列是一组」的形状判据很宽（全是数值列就算）：表里有一列像横轴（逐行单调、不是常数）就不自动套用，宁可照旧
+    if layout == "groups" and (
+        len(values.columns) < 3 or any(_ordered(values, c) for c in values.columns)
+    ):
+        # 「每列是一组」的形状判据很宽（全是数值列就算），自动套用另要两条：至少三列（两列的表也可能是同一批样品的两种测法，
+        # 规则的成对散点 / y = x 更稳；真机跑分 RC-P03B 误判过），且没有一列像横轴（逐行单调、不是常数）。都不满足就照旧
         return None
     return layout
 
