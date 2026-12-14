@@ -52,7 +52,7 @@
 ### Desktop app in three steps
 
 1. **Install it.** Open the `.dmg` or run the `.exe` from the buttons above. The installer carries its own Python with numpy, matplotlib, pandas, scipy, seaborn and Pillow, so you do not install Python. The download is about 230 MB on macOS (240 MB for Intel) and 200 MB on Windows.
-2. **Open your figures or your data.** Drag a matplotlib script (`.py`) onto the window, open the folder that holds your figure scripts, or pick a data file with **Draw from data**. A short guided tour, run in the real workspace on an example copy, takes one figure from data to export.
+2. **Open your figures or your data.** Drag a matplotlib script (`.py`) onto the window, open the folder that holds your figure scripts, or pick a data file with **Figure from data**. A short guided tour, run in the real workspace on an example copy, takes one figure from data to export.
 3. **Edit and export.** Double-click a panel to edit inside it, arrange panels on the page, then press Export. The pre-submission check runs before anything is written.
 
 The Windows installer and every program file it installs are code signed. While the signature is still building reputation, SmartScreen may show a prompt on first run: choose *More info → Run anyway*, or check the file against `SHA256SUMS.txt` on the release page first. More: [installation details](docs/guide/install-advanced.md).
@@ -87,7 +87,7 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ### Start from a data file
 
-Pick a CSV, TSV or Excel file with **Draw from data** and Tavotto shows a few ways to plot it in one large preview. A line under the preview states what the figure was drawn from (groups, values, rows left out and why), and a short list asks only what needs your confirmation, such as whether error bars show SD, SEM or 95% CI. Nothing is created until you press **Create editable figure**. With an AI connected, **Understand data** suggests figures from the column names and a statistical summary, and **Prepare data with AI** can tidy a messy file into a table; what each one sends, and how to turn it off, is in [docs/privacy.md](docs/privacy.md).
+Pick a CSV, TSV or Excel file with **Figure from data** and Tavotto shows a few ways to plot it in one large preview. A line under the preview states what the figure was drawn from (groups, values, rows left out and why), and a short list asks only what needs your confirmation, such as whether error bars show SD, SEM or 95% CI. No figure is created until you press **Create editable figure**. With an AI connected (with Pro, Tavotto Agent by default), **Understand data** runs when you open a data file and sends the table name, column names and summary statistics to that AI; when the header is unclear, it may send a few raw lines that contain data values. **Prepare data with AI** sends the file's contents to tidy it into a table, and starts on its own for simulation trajectory, structure and log files. What each one sends, and how to turn it off: [docs/privacy.md](docs/privacy.md).
 
 ### Edit inside the figure
 
@@ -111,7 +111,7 @@ Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at
 
 ### Ask your AI to change the figure, and review the plan first
 
-Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. This is the only path that touches your script, and you have to start it.
+Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. Apart from an explicit write-back, this is the only path that changes your script, and you have to start it.
 
 ![The Connect an AI dialog: DeepSeek, Kimi, Zhipu GLM, MiniMax and Alibaba Bailian, each with a Connect button, and More AI… below.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 

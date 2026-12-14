@@ -85,7 +85,7 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ### 从数据文件开始
 
-在**从数据出图**中选择一个 CSV、TSV 或 Excel 文件，Tavotto 会在大图预览中给出几种画法。预览下方写明这张图依据哪些数据画成（分组、数值、未纳入的行及原因），另有一份简短清单只询问需要你确认的事项，例如误差棒表示 SD、SEM 还是 95% CI。点击**创建可编辑图**之前，不会生成任何文件。连接 AI 后，**读懂数据**会依据列名与统计摘要推荐画法，**让 AI 整理数据**可将不规整的文件整理成表；各自发送哪些内容、如何关闭，见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md)。
+在**从数据出图**中选择一个 CSV、TSV 或 Excel 文件，Tavotto 会在大图预览中给出几种画法。预览下方写明这张图依据哪些数据画成（分组、数值、未纳入的行及原因），另有一份简短清单只询问需要你确认的事项，例如误差棒表示 SD、SEM 还是 95% CI。点击**创建可编辑图**之前，不会生成任何图。连接 AI 后（激活 Pro 后默认使用 Tavotto Agent），打开数据文件时**读懂数据**会自动运行，把表名、列名与统计摘要发给所用的 AI；表头不明确时，可能发送少量含数据值的原文。**让 AI 整理数据**会发送文件内容以整理成表，选中模拟轨迹、结构或日志文件时会自动开始。各自发送哪些内容、如何关闭，见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md)。
 
 ### 在图里改
 
@@ -109,7 +109,7 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ### 让 AI 改图，先看修改方案
 
-向助手说明要改什么（「把图例移到左上角，7 pt」）。助手会先给出**修改方案**：改后的图与具体改动，可对比前后、逐项取消勾选，一次应用且可一步撤销。需要改脚本的请求会在私有副本上完成；点击**应用**后，Tavotto 先自动保留两份备份，再写入你的脚本。可以用 ChatGPT 订阅（**Continue with ChatGPT**）或 Claude 订阅登录，也可以用 DeepSeek、Kimi、智谱 GLM、MiniMax、阿里云百炼、OpenAI、Anthropic 等的 API Key，或任何兼容的自定义地址；激活 [Pro](#pro) 后，内置的 Tavotto Agent 无需自备 Key 即可使用。这是**唯一**会改动你脚本的路径，而且须由你发起。
+向助手说明要改什么（「把图例移到左上角，7 pt」）。助手会先给出**修改方案**：改后的图与具体改动，可对比前后、逐项取消勾选，一次应用且可一步撤销。需要改脚本的请求会在私有副本上完成；点击**应用**后，Tavotto 先自动保留两份备份，再写入你的脚本。可以用 ChatGPT 订阅（**Continue with ChatGPT**）或 Claude 订阅登录，也可以用 DeepSeek、Kimi、智谱 GLM、MiniMax、阿里云百炼、OpenAI、Anthropic 等的 API Key，或任何兼容的自定义地址；激活 [Pro](#pro) 后，内置的 Tavotto Agent 无需自备 Key 即可使用。除明确的「写回原文件」外，这是**唯一**会改动你脚本的路径，而且须由你发起。
 
 ![「连接 AI」弹窗：DeepSeek、Kimi、智谱 GLM、MiniMax、百炼，每家一个「连接」按钮，下方是「更多 AI…」。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.zh.png)
 
