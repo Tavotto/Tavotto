@@ -2358,10 +2358,10 @@ function FieldRow({
     setOverrides(panel.id, elMsg('editProp', { label }), gids.map((gid) => ({ gid, prop: 'facecolor', value: v })), previewed ? 'none' : true)
     gesture.touch()
   }
-  /** 一根柱此刻的填充色（override 优先） */
+  /** 一根柱此刻的填充色（override 优先）；`barColorGroups` 只收暴露 facecolor 的柱，取不到只在清单换代的瞬间 */
   const barFace = (gid: string) => {
     const own = rowManifest?.elements.find((e) => e.gid === gid)?.editable.find((f) => f.prop === 'facecolor')
-    return own ? String(currentValue(panel, gid, own) ?? '#000000') : '#000000'
+    return own ? String(currentValue(panel, gid, own) ?? '') : ''
   }
 
   /** 一次性的离散动作（开关）：写一次当场收尾，一条历史 + 一次权威渲染 */
