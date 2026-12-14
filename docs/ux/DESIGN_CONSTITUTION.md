@@ -785,7 +785,8 @@ UI 正文 14 / 控件字最小 12、台阶 2px；强调至少高一档且配深�
   保持实底）、墨底的按钮与胶囊（修改计划胶囊是 primary 按钮）、多行卡片（准备卡、依赖修复卡、会话卡、提示卡）、
   菜单 / popover、对话框、属性栏与导出页、`MeasureChip` 与 Tooltip（墨色实底）。淡入淡出只能做在带 `glass-chrome` 的
   元素自己身上（外层做 opacity / transform / filter 时背景模糊取不到画布）；不支持背景模糊或系统开了「减少透明度」时回到
-  surface 实底。不做折射（SVG 位移滤镜进 backdrop-filter 在 WKWebView 不成立）。
+  surface 实底。不做折射：维护者 2026-12-14 看过真页面演示后决定不做（中间透明处背后的图会搅乱浮条上的字；
+  SVG 位移滤镜进 backdrop-filter 在 WKWebView 不成立，两端做不一致）。
 - **真的是一张卡的东西才有抬升**：`--shadow-card` = 1px 环 4% + 0 2px 8px 4%（Codex 浅色抬升的前两层），比 `shadow-pop` 低一档（卡在面上，
   不是浮在面上）。给谁：素材卡（`left/AssetBrowser` 的 cardClass：hover `ring-1 ring-border`、选中
   `ring-border-strong` + 名字加粗，环走 ring 不走 border，三种状态卡片尺寸不变）、改图助手的**一轮对话**
