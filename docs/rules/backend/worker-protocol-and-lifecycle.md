@@ -68,6 +68,11 @@ order: 60
   旧 worker 不认字段、应答里没有，调用方（`app._serialize_figure_with_worker`）据此退回「只去页面底」并记 warning。给位图用的中间 PDF；矢量成品不走它
   （`app._export_produce_transparent_pass` 分两遍）。Python 池、workerd、bridge、native 四处 `export(..., transparent=)` 只在传了时带上，workerd 原样透传。
   看护 `tests/test_export_transparent_figure.py`。
+- **复现所选原件时的背景（ADR 0046 §6）**。协议 v1 的可选字段 `saved_background_from` 只传源格式。
+  仅限现成的无编辑 Figure，和去底的 `transparent` 请求互斥。worker 按该图同格式的第一次保存选择
+  `transparent`、`facecolor`、`edgecolor`，只用于本次序列化，并回传源格式。已按来源建立编辑基准的会话沿用已有背景。
+  磁盘 PDF 需要独立背景时另存一对同次绘制的 PDF 和 SVG，运行时素材的预览和导出照旧。
+  看护 `tests/test_export_transparent_figure.py`、`tests/test_export_svg.py`、`tests/bridge/test_bridge_savefig_params.py`。
 - **export 的 `data_points`（ADR 0208 §二，加字段协议，2026-11-24）**：`[{axes: gid, x, y}]`（数或串，至多
   `wireproto.MAX_DATA_POINTS` = 256 个；不与 `snapshot_only`、`svg_path` / `svg_text_path` 同用——配对 SVG 的单次绘制与测量钩子叠用没验证过），回包多 `data_points` 与 `draw_manifest`（**这次导出绘制**
   量出的 manifest，锚点的元素框也取它）。逐点 `{status: "ok", xy: [x, y], in_view}`（图幅分数、top-origin）或

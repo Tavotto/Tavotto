@@ -300,6 +300,8 @@ order: 50
     里先在 `show()` 屏障按 pyplot 兜底捕获、之后又被按同一个 stem 存盘的图，来源升级为 savefig
     （钩子与会话同步各一处），调用照记，不再报「从没存过盘」。
     看护 `tests/test_savefig_capture_params.py`、`tests/bridge/test_bridge_savefig_params.py`。
+    复现磁盘原件背景由 `figcapture.savefig_background` 选同格式的第一次调用。找不到时不借用其他格式的保存参数。
+    图幅沿用 ADR 0098 的回退规则。
   * **图幅（frame，ADR 0098）**：定义这张图的那次 savefig（`figcapture.frame_call`：与原件
     同格式的第一次，否则第一次）会裁到的框就是这张图。**不复刻 tight 算法**：
     `pathgeom.savefig_frame` 用记下的参数真跑一遍 savefig 到内存、读它交给

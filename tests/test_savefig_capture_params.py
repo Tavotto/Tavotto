@@ -115,6 +115,24 @@ def test_transparent_makes_unset_backgrounds_none(fake_mpl):
     )
 
 
+def test_saved_background_uses_the_matching_format_without_the_frame_fallback(fake_mpl):
+    calls = [
+        figcapture.savefig_call("plot.pdf", {"facecolor": "white"}),
+        figcapture.savefig_call("plot.tif", {"transparent": True}),
+        figcapture.savefig_call("plot.jpg", {"facecolor": (1, 0, 0)}),
+    ]
+    assert figcapture.savefig_background(calls, "TIFF") == {
+        "transparent": True,
+        "facecolor": "none",
+        "edgecolor": "none",
+    }
+    assert figcapture.savefig_background(calls, "jpeg")["facecolor"] == "#ff0000ff"
+    assert figcapture.savefig_background(calls, "pdf")["facecolor"] == "#ffffffff"
+    assert figcapture.savefig_background(calls, "png") == {}
+    assert figcapture.savefig_background(None, "png") == {}
+    assert figcapture.frame_call(calls, "plot.png") is calls[0]
+
+
 def test_explicit_format_beats_the_suffix(fake_mpl):
     assert figcapture.savefig_call("a.pdf", {"format": "SVG"})["format"] == "svg"
 

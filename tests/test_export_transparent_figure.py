@@ -202,7 +202,7 @@ def test_a_figure_without_a_script_keeps_page_only_transparency(project):
 
 
 def test_the_transparent_flag_reaches_every_control_plane_only_when_asked():
-    """pool / workerd / bridge / native 四个 `export` 只在传了 `transparent` 时才带它（旧调用逐字节不变）。"""
+    """各控制面区分导出时去底和复现原件底色，旧调用不带新字段。"""
     import threading
 
     from tavotto.engine import bridge, nativesession, pool
@@ -235,8 +235,11 @@ def test_the_transparent_flag_reaches_every_control_plane_only_when_asked():
         worker._call = call
         worker.export("F", [], "out.pdf", dpi=300)
         worker.export("F", [], "out.pdf", dpi=300, transparent=True)
+        worker.export("F", [], "out.eps", "eps", require_built=True, saved_background_from="png")
         assert "transparent" not in sent[0], worker_type
         assert sent[1]["transparent"] is True, worker_type
+        assert all("saved_background_from" not in row for row in sent[:2]), worker_type
+        assert sent[2]["saved_background_from"] == "png" and "transparent" not in sent[2]
 
 
 WIRE_PROBE = r"""
@@ -262,6 +265,12 @@ for i, bad in enumerate([
     {"format": "pdf", "transparent": 1},
     {"format": "png", "transparent": True},
     {"format": "pdf", "svg_path": str(svg), "transparent": True},
+    {"format":"eps", "saved_background_from":"png"},
+    {"format":"eps", "require_built":True, "saved_background_from":{"facecolor":"red"}},
+    {"format":"eps", "require_built":True, "saved_background_from":"unknown"},
+    {"format":"pdf", "require_built":True, "saved_background_from":"png", "transparent":True},
+    {"format":"eps", "require_built":True, "saved_background_from":"pdf",
+        "patches":[{"gid":"figure","prop":"facecolor","value":"red"}]},
 ]):
     response = wireproto.respond(handler, {"protocol_version": 1, "request_id": f"t{i}",
         "cmd": "export", "stem": "F", "payload": {"path": str(pdf), **bad}})
@@ -283,7 +292,7 @@ def test_the_wire_protocol_only_accepts_a_strict_boolean_for_pdf_without_svg(tmp
         timeout=120,
     )
     assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout.strip().splitlines()[-1]) == ["bad_request"] * 4
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == ["bad_request"] * 9
 
 
 def _write_disk_figure(root):

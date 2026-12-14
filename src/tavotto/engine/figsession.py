@@ -642,6 +642,22 @@ def _check_export_raster_budget(fig, fmt: str, dpi: int, kwargs: dict) -> None:
     figcapture.check_export_raster(fmt, *_export_raster_px(fig, dpi, kwargs))
 
 
+def _check_eps_background(fig, background):
+    """PS can omit an unpainted patch, but it would silently make a translucent fill opaque."""
+    if not fig.get_frameon() or not fig.patch.get_visible():
+        return
+    for key in ("facecolor", "edgecolor"):
+        if key == "edgecolor" and not fig.patch.get_linewidth():
+            continue
+        value = background.get(key, "auto")
+        if value == "auto":
+            value = getattr(fig.patch, "get_" + key)()
+        if 0 < matplotlib.colors.to_rgba(value)[3] < 1:
+            raise figcapture.EpsBackgroundUnsupported(
+                "EPS cannot preserve the saved background opacity."
+            )
+
+
 def export_format_kwargs(fmt: str) -> dict:
     """`savefig` 按格式额外要带的参数。只有 TIFF 需要（压缩方式）。"""
     if str(fmt).lower() in ("tif", "tiff"):
@@ -2178,6 +2194,7 @@ class LiveFigureSession:
         svg_text_path: str | None = None,
         data_points: list | None = None,
         transparent: bool = False,
+        saved_background_from: str | None = None,
     ) -> dict:
         """全质量导出（供画布合成 / 按原图导出）。
 
@@ -2223,7 +2240,17 @@ class LiveFigureSession:
         out = Path(path)
         companion = Path(svg_path) if svg_path is not None else None
         result = {"path": str(out)}
+        background = {}
+        if saved_background_from is not None:
+            if patches or transparent:
+                raise ValueError("saved_background_from requires the unedited Figure")
+            if self.artifact_source is None:
+                background = figcapture.savefig_background(
+                    self.savefig_calls.get(stem), saved_background_from
+                )
+            result["saved_background_from"] = saved_background_from
         if transparent:
+            background = {"transparent": True, "facecolor": "none", "edgecolor": "none"}
             # 应答里点名：旧 worker 没有这个键，调用方据此如实退回「只去页面底」
             result["transparent"] = True
         # `try` 从 apply 之前起（见 do_preview_png 的同款说明）：apply 与
@@ -2233,6 +2260,8 @@ class LiveFigureSession:
         try:
             t0 = time.perf_counter()
             warnings = overrides_mod.apply(state, patches)
+            if saved_background_from is not None and fmt == "eps":
+                _check_eps_background(state.fig, background)
             # 下面 finally 里还原那一次 apply 会把它清掉：现在取（写回据此拒绝，见 app.WriteBackFutureError）
             future_props = list(state.future_props)
             t1 = time.perf_counter()
@@ -2311,15 +2340,7 @@ class LiveFigureSession:
                                     dpi=int(dpi),
                                     # 位图用的中间 PDF：figure / axes 底色一并去掉（matplotlib 自己的 transparent，
                                     # 画完原样还原）；显式给 none，不让用户的 savefig.facecolor 抢先
-                                    **(
-                                        {
-                                            "transparent": True,
-                                            "facecolor": "none",
-                                            "edgecolor": "none",
-                                        }
-                                        if transparent
-                                        else {}
-                                    ),
+                                    **background,
                                     **export_format_kwargs(fmt),
                                     **pathgeom.output_kwargs(state.fig),
                                 )
@@ -2368,6 +2389,7 @@ class LiveFigureSession:
                                 fh,
                                 format="svg",
                                 dpi=int(dpi),
+                                **background,
                                 **pathgeom.output_kwargs(state.fig),
                             )
                     digest = hashlib.sha256()

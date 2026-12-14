@@ -131,3 +131,11 @@ PDF、PNG、TIFF、SVG 继续使用这份来源。只有要写 EPS 时才检查�
 核验与序列化之间运行了新脚本，或候选图不符，只让 EPS 一项报告 `eps_source_unverified`。不启动冷脚本。
 
 上述规则也适用于加了留白、蒙版和标注的原图。由 `tests/test_script_backed_policy.py` 用真实脚本和原件对拍。
+
+磁盘 PDF 自动配上的 SVG 只负责 SVG 那一项。用户明确选了文档快照时才以快照中的 PDF 为准。
+核对 PDF 时保留 RGBA，防止白底遮住下层标注。读取旧的自动配对时也要核对，因为早期记录只在白底上比过。
+
+若脚本只在保存某种格式时指定了底色，复现原件时沿用那次保存的底色、边色与透明设置。
+未填色处在 EPS 里也可留空。半透明的画纸会被 PostScript 画成实色，这一项报告
+`eps_background_unsupported`，其余格式继续交付。由 `tests/test_export_svg.py` 覆盖多格式、
+替换磁盘原件和旧版透明度核对。

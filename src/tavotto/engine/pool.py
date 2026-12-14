@@ -4184,12 +4184,15 @@ class EngineWorker:
         svg_text_path: str | None = None,
         data_points: list | None = None,
         transparent: bool = False,
+        saved_background_from: str | None = None,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
             build = None
         else:
-            if (require_built or snapshot_only) and not self.built:
+            if (
+                require_built or snapshot_only or saved_background_from is not None
+            ) and not self.built:
                 raise WorkerError(
                     "An already built Figure session is required for SVG capture.",
                     code="svg_source_unavailable",
@@ -4215,6 +4218,11 @@ class EngineWorker:
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
                 # QA 1207 P1-5：位图用的透明中间 PDF；不传就一个字节不多
                 **({"transparent": True} if transparent else {}),
+                **(
+                    {"saved_background_from": saved_background_from}
+                    if saved_background_from is not None
+                    else {}
+                ),
                 # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
                 **({"data_points": data_points} if data_points is not None else {}),
             },
@@ -5114,12 +5122,15 @@ class WorkerdWorker:
         svg_text_path: str | None = None,
         data_points: list | None = None,
         transparent: bool = False,
+        saved_background_from: str | None = None,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
             build = None
         else:
-            if (require_built or snapshot_only) and not self.built:
+            if (
+                require_built or snapshot_only or saved_background_from is not None
+            ) and not self.built:
                 raise WorkerError(
                     "An already built Figure session is required for SVG capture.",
                     code="svg_source_unavailable",
@@ -5146,6 +5157,11 @@ class WorkerdWorker:
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
                 # QA 1207 P1-5：位图用的透明中间 PDF；不传就一个字节不多
                 **({"transparent": True} if transparent else {}),
+                **(
+                    {"saved_background_from": saved_background_from}
+                    if saved_background_from is not None
+                    else {}
+                ),
                 # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
                 **({"data_points": data_points} if data_points is not None else {}),
             },

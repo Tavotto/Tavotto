@@ -2962,6 +2962,12 @@ class Worker(wireproto.V1Handler):
                     }
                 },
             }
+        if cmd == "export" and req.get("saved_background_from") is not None:
+            return {
+                "ok": False,
+                "code": "bad_request",
+                "error": "Saved backgrounds require protocol v1.",
+            }
         if cmd == "export" and (req.get("require_built") or req.get("snapshot_only")):
             if not self.built or req.get("stem") not in self.session.states:
                 return {

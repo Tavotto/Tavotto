@@ -719,6 +719,7 @@ USER_VISIBLE_CODES = {
     "eps_needs_script": {"figure"},
     "eps_source_unverified": {"figure"},
     "eps_needs_live_figure": {"figure"},
+    "eps_background_unsupported": {"figure"},
     "eps_annotations_unsupported": {"operation"},
     "export_basis_mismatch": {"format"},
     "svg_source_unsupported": {"id"},

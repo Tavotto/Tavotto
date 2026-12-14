@@ -2470,6 +2470,7 @@ def _serialize_figure(
     expect_receipt_id: str | None = None,
     source_path_required: bool = True,
     figure_origin=None,
+    saved_background_from: str | None = None,
 ) -> Path | None:
     """让引擎按 `fmt` **直接序列化**一张图（matplotlib `savefig`，worker 侧）。
 
@@ -2495,6 +2496,11 @@ def _serialize_figure(
         **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
         **({"source_path_required": False} if not source_path_required else {}),
         **({"figure_origin": figure_origin} if figure_origin is not None else {}),
+        **(
+            {"saved_background_from": saved_background_from}
+            if saved_background_from is not None
+            else {}
+        ),
     )
     return rendered[0] if rendered is not None else None
 
@@ -2949,6 +2955,7 @@ def _serialize_figure_with_worker(
     figure_origin=None,
     execution_profile: str | None = None,
     transparent: bool = False,
+    saved_background_from: str | None = None,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -3030,6 +3037,10 @@ def _serialize_figure_with_worker(
             _admit_script_backed(worker, artifact_source)
     if existing_only:
         companion_args["require_built"] = True
+    if saved_background_from is not None:
+        companion_args.update(
+            _supported_export_kwargs(worker, saved_background_from=saved_background_from)
+        )
     text_svg = tmp.with_suffix(".text.svg") if (svg_text and svg_path is not None) else None
     if svg_text:
         # 「按原图导出」的 SVG 默认保留文字（ADR 0144）：独立的一路 `svg.fonttype=none`，只写成品，
@@ -3091,6 +3102,11 @@ def _serialize_figure_with_worker(
     if resp is None:
         resp = dispatch(companion_args)
     assert_expected_execution()
+    if (
+        "saved_background_from" in companion_args
+        and resp.get("saved_background_from") != saved_background_from
+    ):
+        raise FigureIdentityChanged(rel_id)
     if (
         native_receipt is not None
         and _execution_receipt(worker, script).receipt_id != native_receipt.receipt_id
@@ -4158,8 +4174,9 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
     directory = engine_config.data_path("svg-snapshot-staging")
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="capture-", dir=directory) as temporary:
-        pdf, svg = Path(temporary) / "figure.pdf", Path(temporary) / "figure.svg"
-        try:
+
+        def capture_pair(leaf, **kwargs):
+            pdf, svg = Path(temporary) / f"{leaf}.pdf", Path(temporary) / f"{leaf}.svg"
             response = worker.export(
                 stem,
                 [],
@@ -4169,19 +4186,26 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
                 svg_path=str(svg),
                 require_built=True,
                 snapshot_only=True,
+                **kwargs,
             )
             if (
                 _execution_receipt(worker, str(desc.get("script", ""))).receipt_id
                 != rcpt.receipt_id
             ):
-                return
+                raise FigureIdentityChanged(source_id)
+            if response.get("saved_background_from") != kwargs.get("saved_background_from"):
+                raise FigureIdentityChanged(source_id)
             info = response.get("svg") or {}
             if info.get("path") != str(svg):
-                return
+                raise ValueError("SVG companion unavailable")
             _normalize_worker_svg(svg, info)
+            return pdf, svg, response
+
+        try:
+            pdf, svg, response = capture_pair("figure")
             patch_hash = engine_patchspec.patch_hash([])
 
-            def freeze(sid):
+            def freeze(sid, pdf=pdf, svg=svg):
                 return rc_sources.FrozenSource(
                     engine_receipt.source_artifact_for(
                         rcpt, pdf, source_id=sid, patch_hash=patch_hash
@@ -4207,9 +4231,23 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
             if original and str(original).lower().endswith(".pdf"):
                 path = safe_resolve(original)
                 context = engine_artifactcontext.create_context(path, original)
-                engine_artifactcontext.validate_candidate(path, pdf, context)
+                # Keep the runtime pair unchanged. The disk PDF may have a
+                # different background set only on that save. Each pair still
+                # comes from a single draw, with no script execution or edits.
+                selected_pdf, selected_svg = pdf, svg
+                background = engine_figcapture.savefig_background(desc.get("savefig_calls"), "pdf")
+                if (
+                    background.get("transparent")
+                    or any(
+                        background.get(key, "auto") != "auto" for key in ("facecolor", "edgecolor")
+                    )
+                ) and not response.get("svg_strict_blocker"):
+                    selected_pdf, selected_svg, _ = capture_pair(
+                        "original", **_supported_export_kwargs(worker, saved_background_from="pdf")
+                    )
+                engine_artifactcontext.validate_candidate(path, selected_pdf, context)
                 _save_svg_snapshot(
-                    freeze(original),
+                    freeze(original, selected_pdf, selected_svg),
                     static_sha256=context["bytes_sha256"],
                     project_root=root,
                     execution_owner=identity,
@@ -5988,6 +6026,7 @@ def _verify_disk_eps(src, frozen, dpi, tmp_dir, artifact_source, receipt_id):
         # export forces Type 42, which changes pixels on Type 3 originals.
         include_svg=kind == "pdf",
         snapshot_only=kind == "pdf",
+        saved_background_from=kind,
         expect_receipt_id=receipt_id,
         **_artifact_kwargs(artifact_source),
     )
@@ -6054,9 +6093,22 @@ def _produce_original_eps(
             job.warnings,
             tmp_dir,
             **_artifact_kwargs(artifact_source),
+            **(
+                {"saved_background_from": disk_figure.artifact.kind}
+                if disk_figure is not None
+                else {}
+            ),
             **({"existing_only": True} if existing_only else {}),
             **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
             **({"figure_origin": figure_origin} if figure_origin is not None else {}),
+        )
+    except engine_pool.WorkerError as exc:
+        if exc.code != engine_figcapture.EpsBackgroundUnsupported.code:
+            raise
+        return engine_exportjob.Produced(
+            format=engine_exportreq.FORMAT_EPS,
+            error_code="eps_background_unsupported",
+            error_params={"figure": src.figure_id},
         )
     except (FigureIdentityChanged, NotFound) as exc:
         if isinstance(exc, NotFound) and disk_figure is None:

@@ -451,6 +451,76 @@ def test_implicit_disk_svg_admitted_on_white_must_still_match_the_pdf_alpha(proj
     assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
 
 
+@pytest.mark.parametrize("extension", ["pdf", "png"])
+@pytest.mark.parametrize(
+    "options", ["facecolor='magenta'", "transparent=True", "facecolor='#ff008080'"]
+)
+def test_disk_export_respects_the_selected_save_background_while_the_script_stays_live(
+    project, extension, options
+):
+    import shutil
+    import subprocess
+
+    from PIL import Image
+
+    client, root = project
+    name = f"F.{extension}"
+    script = SCRIPT.replace('fig.savefig("F.pdf")', f"fig.savefig('{name}', dpi=100, {options})")
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    _run_script_on_disk(root)
+    original = (root / name).read_bytes()
+    runtime = run_script(client)
+    request = spec(name, scope="original", formats=("pdf", "png", "svg", "eps"))
+    if extension == "png":
+        request["original"]["source_kind"] = "raster"
+    body, outputs = output(client, request)
+    directory = Path(body["export_dir"])
+    partial = options == "facecolor='#ff008080'"
+    assert body["status"] == ("partial" if partial else "done"), body
+    assert all(outputs[fmt]["status"] == "done" for fmt in ("pdf", "png", "svg"))
+    assert (root / name).read_bytes() == original
+    if extension == "png":
+        assert (directory / outputs["png"]["name"]).read_bytes() == original
+    if partial:
+        # PostScript would silently turn a half-transparent background opaque.
+        assert outputs["eps"]["error"] == {
+            "code": "eps_background_unsupported",
+            "params": {"figure": name},
+        }
+        assert not list(directory.glob("*.eps"))
+    else:
+        assert outputs["eps"]["status"] == "done"
+        if gs := shutil.which("gs"):
+            png = root / "check.png"
+            subprocess.run(
+                [
+                    gs,
+                    "-q",
+                    "-dSAFER",
+                    "-dBATCH",
+                    "-dNOPAUSE",
+                    "-dEPSCrop",
+                    "-sDEVICE=pngalpha",
+                    "-r100",
+                    f"-sOutputFile={png}",
+                    str(directory / outputs["eps"]["name"]),
+                ],
+                check=True,
+                timeout=60,
+            )
+            with Image.open(png) as actual:
+                corner = actual.convert("RGBA").getpixel((2, 2))
+            if options == "transparent=True":
+                assert corner[3] == 0
+            else:
+                assert corner == (255, 0, 255, 255)
+    # A save-specific background never becomes a Figure edit. Export the
+    # runtime panel in the same project and check its ordinary white fill.
+    body, outputs = output(client, spec(runtime, scope="original", formats=("png",)))
+    with Image.open(Path(body["export_dir"]) / outputs["png"]["name"]) as image:
+        assert image.convert("RGBA").getpixel((2, 2)) == (255, 255, 255, 255)
+
+
 def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     client, root = project
     source = run_script(client)
