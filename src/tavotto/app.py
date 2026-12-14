@@ -3215,6 +3215,44 @@ def _execution_receipt(worker, script: str):
     )
 
 
+def _transparent_from_archive(saved, rel_id: str, sink: list | None, out_dir: Path):
+    """活 Figure 不在、只能用存档图时的「透明那一遍」（用户 12-14 选 A）：不重跑脚本，
+    从存档 PDF 里摘掉**确认**是页面底 / 图区底的矩形（依据是配对 SVG，见 `engine/archivebg`），别的白色元素保留。
+    一个都摘不成、或没摘干净，就给原来那条提示；摘不成时沿用原存档（只去页面底）。"""
+    from .engine import archivebg
+    from .rendercore import sources as rc_sources
+
+    def note():
+        if sink is not None:
+            sink.append(f"{rel_id}: transparent figure background unavailable")
+
+    try:
+        companion = saved.svg_representation()
+        if companion is None:
+            raise rc_sources.SourceError("source_needs_execution", "no svg", {"figure": rel_id})
+        pdf_bytes = rc_sources.read_frozen(saved)
+        svg_bytes = rc_sources.read_frozen(companion)
+        stripped, removed, wanted = archivebg.strip_backgrounds(pdf_bytes, svg_bytes)
+    except (rc_sources.SourceError, OSError, ValueError):
+        note()
+        return saved
+    if stripped is None:
+        note()
+        return saved
+    target = Path(out_dir) / f"snapshot-transparent-{uuid.uuid4().hex}.pdf"
+    target.write_bytes(stripped)
+    artifact = dataclasses.replace(
+        saved.artifact,
+        bytes_sha256=hashlib.sha256(stripped).hexdigest(),
+        size_bytes=len(stripped),
+    )
+    if removed < wanted:
+        note()
+    elif (done := _TRANSPARENT_FIGURE_DONE.get()) is not None:
+        done.add(rel_id)
+    return dataclasses.replace(saved, artifact=artifact, path=target)
+
+
 def _execution_source(
     obj: dict,
     dpi: int,
@@ -3299,9 +3337,7 @@ def _execution_source(
         )
     except (FigureIdentityChanged, engine_pool.WorkerError) as exc:
         if snapshot_live:
-            if sink is not None:
-                sink.append(f"{rel_id}: transparent figure background unavailable")
-            return saved
+            return _transparent_from_archive(saved, rel_id, sink, out_dir)
         if isinstance(exc, FigureIdentityChanged):
             raise
         if origin is not None:
@@ -3321,9 +3357,7 @@ def _execution_source(
             {"id": rel_id, "name": _export_figure_name(rel_id), "reason": str(exc)},
         ) from exc
     if rendered is None and snapshot_live:
-        if sink is not None:
-            sink.append(f"{rel_id}: transparent figure background unavailable")
-        return saved
+        return _transparent_from_archive(saved, rel_id, sink, out_dir)
     if rendered is None and include_svg and origin is None:
         saved = _load_svg_snapshot(rel_id, overrides, out_dir)
         if saved is not None:

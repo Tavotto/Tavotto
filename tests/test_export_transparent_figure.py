@@ -484,19 +484,90 @@ def test_transparent_png_of_a_panel_with_a_saved_snapshot_drops_the_figure_fills
     assert _alpha_share(out / items["png"]["name"]) == 0.0
 
 
-def test_transparent_png_with_a_snapshot_falls_back_to_the_archive_when_the_live_figure_is_gone(
-    project,
-):
-    """活 Figure 不在了（重开项目 / 会话被回收）：不重跑脚本换一张别的版本，退回存档只去页面底，并说一声。"""
+def test_transparent_png_with_a_snapshot_is_transparent_when_the_live_figure_is_gone(project):
+    """活 Figure 不在了（重开项目 / 会话被回收）：不重跑脚本，直接去掉存档图的页面底与图区底（用户 12-14 选 A）。"""
     client, root = project
     source = _run_script(client)
     patches, reference = _mint_snapshot(client, source, edited=True)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     m.reset_projects()
     m.open_project(str(root))
-    out, items = _export(
-        client, _snapshot_spec(source, "canvas", patches, reference, "transparent")
-    )
+    spec = _snapshot_spec(source, "canvas", patches, reference, "transparent")
+    # 面板铺满整页，四角就是图的四角
+    spec["canvas"]["page_w_mm"], spec["canvas"]["page_h_mm"] = 76.2, 50.8
+    obj = spec["canvas"]["objects"][0]
+    obj["x_mm"], obj["y_mm"] = 0, 0
+    out, items = _export(client, spec)
     assert items["png"]["status"] == "done"
-    # 存档的 figure 底色还在：面板左上角的空白处不透明（画布页面底本身是透明的，不能用整体占比判）
-    assert _alpha_at(out / items["png"]["name"], 8 / 120, 8 / 90) == 255
+    png = out / items["png"]["name"]
+    for fx, fy in ((0.002, 0.002), (0.998, 0.002), (0.002, 0.998), (0.998, 0.998)):
+        assert _alpha_at(png, fx, fy) == 0, (fx, fy)
+    # 图区底也去掉了：绘图区里远离曲线的空白处同样透明
+    assert _alpha_at(png, 0.6, 0.2) == 0
+    # 曲线 / 文字仍在
+    assert _alpha_share(png) < 1.0
+
+
+def test_archive_background_strip_keeps_other_white_elements():
+    """只摘 SVG 确认的页面底 / 图区底；图里白色的柱与图例框保留。"""
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from tavotto.engine import archivebg
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(4, 2))
+    a1.bar([0, 1], [3, 4], color="white", edgecolor="black")
+    a2.plot([0, 1], [0, 1], label="x")
+    a2.legend()
+    pdf, svg = io.BytesIO(), io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    fig.savefig(svg, format="svg")
+    plt.close(fig)
+
+    def white_rects(data):
+        doc = pymupdf.open(stream=data, filetype="pdf")
+        try:
+            return len(
+                [
+                    d
+                    for d in doc[0].get_drawings()
+                    if d.get("fill") == (1.0, 1.0, 1.0) and d.get("fill_opacity", 1) > 0
+                ]
+            )
+        finally:
+            doc.close()
+
+    before = white_rects(pdf.getvalue())
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf.getvalue(), svg.getvalue())
+    assert wanted == 3 and removed == 3  # 页面底 + 两个图区底
+    after = white_rects(stripped)
+    assert after == before - 3  # 白柱（2 根）与图例框原样在
+    assert after >= 3
+
+
+def test_archive_background_strip_does_nothing_it_cannot_confirm():
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from tavotto.engine import archivebg
+
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1], [0, 1])
+    pdf = io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    plt.close(fig)
+    assert archivebg.strip_backgrounds(pdf.getvalue(), b"<svg/>") == (None, 0, 0)
+    other = io.BytesIO()
+    fig2, ax2 = plt.subplots(figsize=(5, 4))
+    fig2.savefig(other, format="svg")
+    plt.close(fig2)
+    # 配对 SVG 的几何对不上 PDF：一个也不摘
+    assert archivebg.strip_backgrounds(pdf.getvalue(), other.getvalue())[:2] == (None, 0)
