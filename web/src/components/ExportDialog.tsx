@@ -90,6 +90,7 @@ import {
 import { artifactValidationIssue, isSourceBackedZeroEdit } from "@/lib/artifactValidation";
 import { inspectionState, knownAdvisories, textSizeNote } from "@/lib/artifactInspection";
 import { RetryImg } from "@/components/ui/RetryImg";
+import { SUBTLE_LINK_CLASS } from "@/components/ui/subtleLink";
 import {
   contextFigureId,
   findExportPanel,
@@ -155,6 +156,7 @@ import { groupMasks } from "@/lib/groupTree";
 import { annotationsBelow, annotationsOf, clippedFigureDocument, figureClipOf, singleAnnotatedDocument } from "@/lib/singleExportDoc";
 import { useOriginalAvailability, useOriginalSpec } from "@/hooks/useOriginalSpec";
 import { useExportPanelPreview } from "@/hooks/useExportPanelPreview";
+import { ExportPreviewScope, useExportPreviewImage, useExportPreviewStatus } from "@/hooks/useExportPreviewStatus";
 import { figureSnapshotFor } from "@/lib/figureSnapshot";
 import { engineTransport } from "@/lib/engineTransport";
 import { hasFigureSnapshotPreview } from "@/lib/figureSnapshotPreview";
@@ -2611,6 +2613,7 @@ const EXPORT_DIALOG_HEIGHT = "min(760px, 86vh)";
 /** `useFigureThumbSource` 的结果：清单行与对象头共用，取图只有这一处 */
 interface FigureThumbSource {
   plainSrc: (bucket: number) => string | null;
+  pending: boolean;
   svgMarkup: { __html: string } | undefined;
   src: string | null;
   /** 导出页面上这张图的框的宽高比：图幅 × 画布裁剪、转 90° 取倒数（读不到图幅时 4:3） */
@@ -2664,7 +2667,7 @@ function useFigureThumbSource(
     ? { widthMm: sizeMm[0], heightMm: sizeMm[1] } : { widthMm: 4, heightMm: 3 });
   const ratio = box.w / box.h;
   const fitRaster = spec?.sourceKind === "raster" && !spec.fallback;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain, fitRaster,
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain, fitRaster, pending: preview.pending,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
@@ -2815,6 +2818,7 @@ function ExportPreviewPane({
   onShow: (id: string) => void;
 }) {
   useTranslation("dialogs");
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const shownFigure =
     shownId && shownId !== "page" ? (figures.find((f) => f.figureId === shownId) ?? null) : null;
   const masks = useMemo(() => groupMasks(doc.objects), [doc.objects]);
@@ -2965,9 +2969,11 @@ function ExportPreviewPane({
           </Button>
         )}
       </div>
+      <ExportPreviewScope>
       {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，
           不再由图的高度反过来决定卡片多高。单栏（窄屏）给一个固定高度 */}
       <div
+        key={previewAttempt}
         data-export-preview-box
         className="flex h-[min(320px,45vh)] flex-col overflow-hidden rounded-md bg-canvas p-3 [container-type:size] md:h-auto md:min-h-0 md:flex-1"
       >
@@ -3053,6 +3059,7 @@ function ExportPreviewPane({
         <span className="min-w-0 truncate">
           {sizeLabel}
         </span>
+        <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
         {signoffFormats && (
           <span data-export-signoff className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-2">
             <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
@@ -3060,8 +3067,27 @@ function ExportPreviewPane({
           </span>
         )}
       </p>
+      </ExportPreviewScope>
      </div>
     </div>
+  );
+}
+
+/** 提示在纸外，只重取当前预览。绝不重交导出作业。 */
+function PreviewLoadStatus({ onRetry }: { onRetry: () => void }) {
+  const status = useExportPreviewStatus();
+  if (!status) return null;
+  return (
+    <span data-export-preview-status={status} aria-live="polite" className="inline-flex shrink-0 items-center gap-1">
+      {status === "loading" ? ex("previewLoading") : (
+        <>
+          <span className="text-warn-content">{ex("previewIncomplete")}</span>
+          <button type="button" data-export-preview-retry onClick={onRetry} className={SUBTLE_LINK_CLASS}>
+            {ex("retry")}
+          </button>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -3154,6 +3180,10 @@ function PreviewFigureSurface({
   transparent?: boolean;
 }) {
   const surface = cn("block h-full w-full", !transparent && "bg-paper", shadow && "shadow-page");
+  // 舞台宽度是导出框的宽度：换档按整图（未裁剪、未旋转）宽度取，与画布同一口径
+  const fullPx = px && source.look ? px * lookFullWidthFactor(source.look, source.ratio) : px;
+  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
+  const image = useExportPreviewImage(src, source.svgMarkup ? null : source.pending ? "loading" : "incomplete");
   if (source.svgMarkup) {
     if (source.look) {
       return (
@@ -3170,19 +3200,18 @@ function PreviewFigureSurface({
       />
     );
   }
-  // 舞台宽度是导出框的宽度：换档按整图（未裁剪、未旋转）宽度取，与画布同一口径
-  const fullPx = px && source.look ? px * lookFullWidthFactor(source.look, source.ratio) : px;
-  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
   if (src && source.look) {
     return (
       <LookFrame look={source.look} ratio={source.ratio} className={surface}>
-        <RetryImg data-export-thumb="file" src={src} alt="" draggable={false} className="block h-full w-full" />
+        <RetryImg key={src} {...image} data-export-thumb="file" src={src} alt="" draggable={false} className="block h-full w-full" />
       </LookFrame>
     );
   }
   if (src) {
     return (
       <RetryImg
+        key={src}
+        {...image}
         data-export-thumb="file"
         src={src}
         alt=""

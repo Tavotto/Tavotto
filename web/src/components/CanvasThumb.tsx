@@ -13,6 +13,7 @@ import { useExportTextOutlines } from '@/hooks/useExportTextOutlines'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
 import { useExportPanelPreview } from '@/hooks/useExportPanelPreview'
+import { useExportPreviewImage } from '@/hooks/useExportPreviewStatus'
 import { needsTransparentPreview } from '@/lib/scriptedBitmaps'
 import { panelSrc, renderUrl, runtimePreviewUrl } from '@/lib/api'
 import { useRetryingSrc } from '@/lib/imgRetry'
@@ -471,13 +472,14 @@ function EditedThumbImage({
 }) {
   const preview = useExportPanelPreview(panel, owner, bucket, rev, { enabled: true, runtimeCached: true, transparent })
   const href = preview.url ?? (owner.still() && preview.allowDisk ? fallbackHref : null)
-  return <ThumbImage fileId={panel.fileId} href={href} {...box} />
+  return <ThumbImage fileId={panel.fileId} href={href} pending={preview.pending} {...box} />
 }
 
 /** 缩略图里的一张面板图：`/api/render` 的一次失败按 `lib/imgRetry` 有界重试（候选后端的背压） */
 function ThumbImage({
   fileId,
   href,
+  pending,
   look,
   x,
   y,
@@ -486,6 +488,7 @@ function ThumbImage({
 }: {
   fileId: string
   href: string | null
+  pending?: boolean
   /** 面板的裁剪 / 旋转 / 翻转 / 透明度（见 `ThumbObject`）；都没有时与从前逐字节相同 */
   look?: ThumbObject
   x: number
@@ -493,7 +496,8 @@ function ThumbImage({
   width: number
   height: number
 }) {
-  const retry = useRetryingSrc(href ?? '')
+  const { onLoad, onGiveUp } = useExportPreviewImage(href, pending ? 'loading' : 'incomplete')
+  const retry = useRetryingSrc(href ?? '', onGiveUp)
   const clipId = `thumb-crop-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   if (!href) return null
   const crop = look?.crop
@@ -515,9 +519,11 @@ function ThumbImage({
           </clipPath>
         )}
         <image
+          key={onLoad ? href : undefined}
           data-thumb-panel={fileId}
           data-thumb-crop={crop ? '' : undefined}
           href={retry.src}
+          onLoad={onLoad}
           onError={retry.onError}
           clipPath={crop ? `url(#${clipId})` : undefined}
           x={cx0 + image.left}
@@ -531,8 +537,10 @@ function ThumbImage({
   }
   return (
     <image
+      key={onLoad ? href : undefined}
       data-thumb-panel={fileId}
       href={retry.src}
+      onLoad={onLoad}
       onError={retry.onError}
       x={x}
       y={y}

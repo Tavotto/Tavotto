@@ -128,6 +128,9 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
     SVG 的「默认保留文字…」说明已删（导出对话框与设置页都没有，`svgNote` 不再存在）。
   * **预览画的是改过的那张**：同一素材放多次时，`exportFigures` 与导出请求按同一规则选取面板。规格与单图 SVG 只认当前项目、当前修改对应的精确渲染。
     `useExportPanelPreview` 给单图与整版共用，按面板取归档、历史回执、图表或当前 overrides 对应的图。等待重画时不借用旧磁盘图。
+    大预览用 `ExportPreviewScope` 汇总本页的取图、图像解码和标注排字状态。等待与失败在纸面外明确提示。
+    `/api/render` 仍走有界重试。解码失败的变体退出缓存，手动重试只重新加载预览，不提交导出作业。
+    切页撤销上一页的状态，页签和列表缩略图不影响大预览。看护 `ExportDialog.test.tsx`、`e2e/export-parity.spec.ts`。
     脚本重建后，素材时间、overrides 和 worker 的 rev 都可能没变。导出预览只复用当前副本同一次绘制（精确 manifest 同一引用）的位图，未确认时按当前输入重新取图。
     没有图内修改的 PDF 也可能在画布上显示重建后的脚本图。`exportSources.livePdfFrame` 只认本项目已跟踪、已画出且未停止的当前变体。
     预览与 `captureExportSources` 共用这条判据，沿用既有的 savefig 重画记号。路由与导出在冻结输入时取它，不写文档或撤销栈。普通磁盘原件仍按原件处理。

@@ -57,10 +57,15 @@ export function useExportPanelPreview(
   const explicit = archived || panel?.figureOrigin !== undefined || !!panel?.chart || panel?.chartSource !== undefined
   const runtime = !explicit && panel?.fileKind === 'runtime' && !engineTransport()
   const cached = useRuntimePreview(id, overrides, active && runtime && runtimeCached && !transparent, rev, undefined, owner)
-  if (transparentCanvas) return { url: variant.url, allowDisk: false }
-  return {
-    url: historical.url ?? variant.url ?? (cached.exact ? cached.url : null),
-    // 在 effect 发请求之前就挡住旧图，不能等 loading 变成 true。
-    allowDisk: !explicit && !runtime && (rejected || (!variant.approximate && !(active && variantNeedsRender(overrides, guard, panel?.showsRedraw)))),
-  }
+  const failed = variant.approximate && !variant.loading
+  if (transparentCanvas) return { url: variant.url, allowDisk: false, pending: !variant.url && !failed }
+  const needsRender = variantNeedsRender(overrides, guard, panel?.showsRedraw)
+  // 在 effect 发请求之前就挡住旧图，不能等 loading 变成 true。
+  const allowDisk = !explicit && !runtime && (rejected || (!variant.approximate && !(active && needsRender)))
+  // runtime 的精确缓存和实时变体任一成功即可。缓存未命中也不能借用另一版图。
+  const url = historical.url ?? variant.url ?? (cached.exact ? cached.url : null)
+  const pending = active && !url && !allowDisk && (archived ? historical.loading
+    : runtime ? cached.loading || (needsRender && !failed)
+    : !failed)
+  return { url, allowDisk, pending }
 }

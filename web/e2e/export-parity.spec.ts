@@ -331,6 +331,7 @@ for (const [scope, fileId] of [
       img.src = image.getAttribute('href')!
       await img.decode()
     })))
+    await expect(dialog.locator('[data-export-preview-status]')).toHaveCount(0)
     await check('preview', await preview.screenshot({ animations: 'disabled' }))
     const dimensions = await dialog.locator('#export-pixel-preview').textContent()
     const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
@@ -409,8 +410,34 @@ test('transparent PNG preview reveals annotations below both the saved plot and 
   const readPreview = async () => colors(await preview.screenshot({ animations: 'disabled' }))
   const toggle = dialog.getByRole('switch', { name: /透明背景|transparent/i })
   await expect.poll(readPreview, { timeout: 30_000 }).toEqual(white)
-  await toggle.click()
+  // The yellow layer remains visible when the plots are absent. Do not present that as the finished preview.
+  const status = dialog.locator('[data-export-preview-status]')
+  const previewRoute = (url: URL) => url.pathname === '/api/change-plans/layout-preview'
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let waiting = 0
+  let submitted = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/export/start' && request.method() === 'POST') submitted++
+  })
+  await page.route(previewRoute, async route => {
+    waiting++
+    await gate
+    await route.fulfill({ status: 503, json: { error: 'render busy' } })
+  })
+  try {
+    await toggle.click()
+    await expect.poll(() => waiting).toBeGreaterThanOrEqual(2)
+    await expect(status).toHaveAttribute('data-export-preview-status', 'loading')
+  } finally {
+    release()
+  }
+  await expect(status).toHaveAttribute('data-export-preview-status', 'incomplete')
+  await page.unroute(previewRoute)
+  await dialog.locator('[data-export-preview-retry]').click()
   await expect.poll(readPreview, { timeout: 60_000 }).toEqual(yellow)
+  await expect(status).toHaveCount(0)
+  expect(submitted).toBe(0)
   const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
   await dialog.locator('[data-export-start]').click()
   const job = await (await started).json()

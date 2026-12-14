@@ -187,6 +187,8 @@
     "resultWarnings_other": "{{count}} notes; see details",
     "partialSummary": "{{ok}} succeeded, {{failed}} failed",
     "previewFit": "Fit to view",
+    "previewLoading": "Loading preview…",
+    "previewIncomplete": "Preview incomplete",
     "previewModeLabel": "Preview mode",
     "previewModeFigure": "Figure",
     "previewModeLayout": "In-page",

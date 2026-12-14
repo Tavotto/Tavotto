@@ -9,7 +9,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearVariantPngCache, useVariantPng, variantNeedsRender } from './useVariantPng'
+import { clearVariantPngCache, discardFailedVariant, useVariantPng, variantNeedsRender } from './useVariantPng'
 import { SCRIPT_BACKED_SOURCE_POLICY, type AdoptionGuard } from '@/lib/artifactValidation'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from '@/store/documentStore'
@@ -102,6 +102,18 @@ describe('缓存键：项目 + 素材版本 + 变体，少一个都会串图', (
     expect(a).toBe(b)
     expect(a).not.toBeNull()
     expect(previewPng).toHaveBeenCalledTimes(1)
+  })
+
+  it('解码失败后重取这一张，不提前回收仍被引用的地址或清除其他图', async () => {
+    const other = await fetchOnce('other.pdf', OV)
+    const broken = await fetchOnce('fig1.pdf', OV)
+    discardFailedVariant(broken!)
+    expect(revoked).not.toContain(broken)
+    await act(async () => root.render(null))
+    expect(revoked).toContain(broken)
+    expect(await fetchOnce('fig1.pdf', OV)).not.toBe(broken)
+    expect(await fetchOnce('other.pdf', OV)).toBe(other)
+    expect(previewPng).toHaveBeenCalledTimes(3)
   })
 
   it('换项目之后同名同 overrides 不得命中旧项目的图', async () => {

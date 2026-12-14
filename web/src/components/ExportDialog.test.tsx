@@ -4469,7 +4469,17 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     await act(async () => useUiStore.getState().setExportOpen(true))
     const preview = q('[data-export-preview-stage]')!
     expect(preview.querySelector('[data-marker="other"]')).toBeNull()
-    expect(preview.querySelector('[data-export-thumb="file"]')?.getAttribute('src')).toBe('blob:my-version')
+    const image = preview.querySelector('[data-export-thumb="file"]')!
+    expect(image.getAttribute('src')).toBe('blob:my-version')
+    const status = () => q('[data-export-preview-status]')?.getAttribute('data-export-preview-status')
+    expect(status()).toBe('loading')
+    await act(async () => { image.dispatchEvent(new Event('error')) })
+    expect(status()).toBe('incomplete')
+    await click(q('[data-export-preview-retry]')!)
+    expect(status()).toBe('loading')
+    await act(async () => { stage().querySelector('[data-export-thumb="file"]')!.dispatchEvent(new Event('load')) })
+    expect(status()).toBeUndefined()
+    expect(exportBodies).toHaveLength(0)
   })
 
   it('同一个 PNG 只有结构性 FRAME 时保留源像素，用户明确选择脚本重画后才切到重画版', async () => {

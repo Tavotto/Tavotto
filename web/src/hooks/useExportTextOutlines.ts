@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useExportPreviewPart } from './useExportPreviewStatus'
 import { outlineText } from '@/lib/api'
 import { engineTransport } from '@/lib/engineTransport'
 import { toExportObjects } from '@/lib/exportPayload'
@@ -65,5 +66,9 @@ export function useExportTextOutlines(objects: readonly CanvasObject[], owner: P
     })
     return () => { live = false }
   }, [objects, owner, enabled])
-  return enabled && drawing?.objects === objects && drawing.owner === owner.key ? drawing.paths : undefined
+  const paths = enabled && drawing?.objects === objects && drawing.owner === owner.key ? drawing.paths : undefined
+  // 本地 SVG 仍可读，但未取到的自动折行 / 竖排字形不能当作完整预览。
+  const missing = enabled && objects.some(o => needsLayout(o) && !paths?.has(o))
+  useExportPreviewPart(!missing ? null : paths ? 'incomplete' : 'loading')
+  return paths
 }

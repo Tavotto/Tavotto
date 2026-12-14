@@ -83,6 +83,17 @@ function remember(key: string, url: string) {
   }
 }
 
+/** HTTP 成功但图片解码失败。重试不能复用坏地址，仍在看的组件卸载时再回收它。 */
+export function discardFailedVariant(url: string) {
+  let removed = false
+  for (const [key, saved] of cache) {
+    if (saved !== url) continue
+    cache.delete(key)
+    removed = true
+  }
+  if (removed && url.startsWith('blob:') && !readers.has(url)) URL.revokeObjectURL(url)
+}
+
 /** 换项目 / 测试隔离：整表释放 */
 export function clearVariantPngCache(): void {
   for (const url of new Set([...cache.values(), ...readers.keys()])) {
