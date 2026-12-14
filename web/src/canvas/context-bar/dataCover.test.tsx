@@ -52,7 +52,12 @@ function Keys() {
 let root: Root
 let mountEl: HTMLDivElement
 
-const bar = () => document.querySelector<HTMLElement>('[data-context-bar]')
+/** 工具条是单例：可见时恰好一条、让位时零条；多于一条就在这里红，不取第一个匹配 */
+const bar = () => {
+  const all = document.querySelectorAll<HTMLElement>('[data-context-bar]')
+  expect(all.length).toBeLessThanOrEqual(1)
+  return all[0] ?? null
+}
 
 beforeEach(async () => {
   localStorage.clear()
@@ -107,20 +112,22 @@ afterEach(async () => {
 
 describe('数据页盖住画布时让位', () => {
   it('选着一张图时，数据临时标签激活 → 单选浮动条不画；切回画布又回来', async () => {
-    expect(bar()).not.toBeNull()
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
     await act(async () => useDataFigureStore.setState({ draftActive: true }))
-    expect(bar()).toBeNull()
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(0)
     expect(useSelectionStore.getState().ids).toEqual(['p1'])
     await act(async () => useDataFigureStore.setState({ draftActive: false }))
-    expect(bar()).not.toBeNull()
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
   })
 
   it('裁剪条同样让位（正在裁剪时切到数据页）', async () => {
     await act(async () => beginCrop('p1'))
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
     expect(bar()!.getAttribute('data-context-bar-mode')).toBe('crop')
     await act(async () => useDataFigureStore.setState({ draftActive: true }))
-    expect(bar()).toBeNull()
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(0)
     await act(async () => useDataFigureStore.setState({ draftActive: false }))
+    expect(document.querySelectorAll('[data-context-bar]')).toHaveLength(1)
     expect(bar()!.getAttribute('data-context-bar-mode')).toBe('crop')
   })
 })
