@@ -323,7 +323,7 @@
     "mentionLabel": "数据文件",
     "mentionLoading": "正在读取数据文件…",
     "mentionEmpty": "没有匹配的数据文件",
-    "dropNotProjectData": "该文件不在当前项目目录中，移入后可用 @ 选取。",
+    "dropNotProjectData": "未能复制到项目文件夹，请手动放入后用 @ 选入。",
     "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
     "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
     "dropCopied": "文件已复制到项目的 data 文件夹。",

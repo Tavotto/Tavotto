@@ -504,7 +504,7 @@ export default interface Resources {
       "dropCopied": "文件已复制到项目的 data 文件夹。",
       "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
       "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
-      "dropNotProjectData": "该文件不在当前项目目录中，移入后可用 @ 选取。",
+      "dropNotProjectData": "未能复制到项目文件夹，请手动放入后用 @ 选入。",
       "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
       "end": "结束",
       "error": {

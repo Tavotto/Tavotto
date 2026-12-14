@@ -333,7 +333,7 @@
     "mentionLabel": "Data files",
     "mentionLoading": "Reading data files…",
     "mentionEmpty": "No matching data files",
-    "dropNotProjectData": "This file isn’t in the current project folder; move it in, then use @ to select it.",
+    "dropNotProjectData": "Couldn’t copy the file to the project folder. Please add it manually, then select it with @.",
     "dropNotImage": "Reference images must be PNG, JPEG or WebP.",
     "dropImageNeedsFigure": "Select a figure first, then add a reference image.",
     "dropCopied": "The file was copied to the project’s data folder.",

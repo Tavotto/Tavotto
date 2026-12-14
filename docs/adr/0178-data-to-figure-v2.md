@@ -1445,5 +1445,5 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 4. **同名不覆盖**：同名（不分大小写、NFC）异内容改 `名 (2).ext`；同名同内容复用已有那份（200，`reused`）。
 5. **大小上限沿用素材导入的 100 MiB**（整份字节在内存里过一遍：验证 + 哈希 + 写盘）。比读表自己的 `MAX_BYTES`（500 MiB）严：更大的表放进项目文件夹或关联数据文件夹即可；超限 413 `data_import_too_large`。
 6. **原子落盘**：先写隐藏临时文件（`atomicio`）、验证，再用硬链接放到最终名（目标已存在由内核拒绝）；不支持硬链接的文件系统退到 `atomicio.publish_file`。失败路径不留临时文件。
-7. **前端**（`AiPanel.addLooseFiles`）：位图进矢量助手的参考图；其余先按数据文件清单认（同名 + 同字节数 = 项目里那一份，直接 `@`），认不到的才调本端点，成功后重读清单、把 `@<相对路径>` 接进输入框并说一句「文件已复制到项目的 data 文件夹。」；复制不成才说「该文件不在当前项目目录中，移入后可用 @ 选取。」。
+7. **前端**（`AiPanel.addLooseFiles`）：位图进矢量助手的参考图；其余先按数据文件清单认（同名 + 同字节数 = 项目里那一份，直接 `@`），认不到的才调本端点，成功后重读清单、把 `@<相对路径>` 接进输入框并说一句「文件已复制到项目的 data 文件夹。」；复制不成才说「未能复制到项目文件夹，请手动放入后用 @ 选入。」。
 8. 错误码：`data_import_too_large`(413，`limit_mb`) / `_not_data`(415) / `_empty`(400) / `_not_writable`(403) / `_disk_full`(507) / `_write_failed`(500) / `_name_exhausted`(409)，中英文案齐全（`tests/test_error_codes.py` 看护）。看护用例：`tests/test_data_import.py`、`tests/test_project_folder_moved.py`、`web/src/components/ai/assistantDataChat.test.tsx`。
