@@ -190,6 +190,32 @@ def test_legend_over_axis_label_and_title_are_flagged_too():
         assert quicklayout.legend_issues(m) == [{"legend": "axes_0.legend", "kind": "text"}], role
 
 
+def test_legend_inside_another_subplots_plot_area_is_flagged_and_inside_own_is_not():
+    """上下叠放的两个子图：下面那个的图例被摆到轴外上方时落进了上面子图的绘图区——`legend-over-data` 只查自己子图，要靠 text-over-axes。"""
+
+    def fig(legend_bbox):
+        return _manifest(
+            {
+                "gid": "axes_0",
+                "role": "axes",
+                "bbox": [0.1, 0.05, 0.8, 0.4],
+                "editable": [{"prop": "position", "value": [0.1, 0.55, 0.8, 0.4]}],
+            },
+            {
+                "gid": "axes_1",
+                "role": "axes",
+                "bbox": [0.1, 0.55, 0.8, 0.4],
+                "editable": [{"prop": "position", "value": [0.1, 0.05, 0.8, 0.4]}],
+            },
+            _text("axes_1.legend", "legend", legend_bbox),
+        )
+
+    assert quicklayout.legend_issues(fig([0.15, 0.3, 0.3, 0.1])) == [
+        {"legend": "axes_1.legend", "kind": "axes"}
+    ]
+    assert quicklayout.legend_issues(fig([0.15, 0.6, 0.3, 0.1])) == []  # 在自己子图里
+
+
 def test_check_reports_legend_overlap_as_a_hard_metric():
     p = quicklayout.Panel(
         key="k", rel_id="k.pdf", base=[], box=[1.5, 1.5, 50, 40], render=lambda _p: {}

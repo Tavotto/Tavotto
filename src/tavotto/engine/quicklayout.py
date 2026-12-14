@@ -319,11 +319,12 @@ def _render(p: Panel, patches: list) -> None:
 # 图内重叠：图例压住数据 / 刻度 / 轴标题（ADR 0199 §六，2026-12-14 修订）
 # ---------------------------------------------------------------------------
 def legend_issues(manifest: dict | None) -> list[dict]:
-    """图里「图例压住了什么」：`[{"legend": 图例 gid, "kind": "data" | "text"}]`，空 = 没有。
+    """图里「图例压住了什么」：`[{"legend": 图例 gid, "kind": "data" | "text" | "axes"}]`，空 = 没有。
 
     判据不另写——就是预检用的干涉检测（`interference.detect`，真实渲染几何）：
     * `legend-over-data` 且**确定**（有真实几何，不是只有包围盒的风险档）→ 压住数据墨迹；
     * `text-overlap` 的一方是图例（框或条目）、另一方是刻度文字 / 轴标题 / 标题 → 压住刻度或轴标题。
+    * `text-over-axes` 的文字是图例：图例落进了别的子图的绘图区（跨子图，`legend-over-data` 只查自己子图）。
     风险档（只有包围盒相交，量不出几何）不当硬条件：那是「可能」，不是「确定」，与预检的阻断口径一致。"""
     if not isinstance(manifest, dict):
         return []
@@ -347,6 +348,10 @@ def legend_issues(manifest: dict | None) -> list[dict]:
         if it.get("id") == interference.CHECK_LEGEND_OVER_DATA:
             if detail.get("certain") and gids:
                 out.append({"legend": str(gids[0]), "kind": "data"})
+        elif it.get("id") == interference.CHECK_TEXT_OVER_AXES and len(gids) == 2:
+            # 图例落进了**别的**子图的绘图区（图幅里上下叠放的子图，挪到轴外上方时会压到上一个子图的数据）：同样是压住东西
+            if (it.get("detail") or {}).get("roles", [None])[0] == "legend":
+                out.append({"legend": str(gids[0]), "kind": "axes"})
         elif it.get("id") == interference.CHECK_TEXT_OVERLAP and len(gids) == 2:
             roles = list(detail.get("roles") or [])
             for i, role in enumerate(roles[:2]):
