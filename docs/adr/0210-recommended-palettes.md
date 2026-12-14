@@ -186,7 +186,7 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
 
 ## 修订（2026-12-14）：取色面板底部的「配色 ›」入口
 
-新手夜跑里给柱形图换配色走了 20 步，主因之一是方案住在「样式 → 画布 → 配色」，从属性页的取色面板找不过去。维护者批「加」：属性栏取色面板（`ColorField` 的 `onPalette`，只在带面板的宿主里）在「系统取色器…」下面隔一道细线多一行「配色 ›」（`common:colorField.palette`，与样式面板那一节同名），点了关面板、左栏切到「样式」、档位切到「画布」，等「配色」一节（`data-palette-section`）挂上后滚到可见区（`components/left/revealPaletteSection.ts`）。**只给配色方案会去上色的那条颜色**（`PALETTE_PROP`：曲线 `color`、散点 / 柱形系列 `facecolor`；`palette_series === false` 的除外；多选时每个成员都满足才给）——文字、坐标轴、单根柱的颜色不归方案管，不给入口。总开关 `paletteUi()` 关着时也没有。
+新手夜跑里给柱形图换配色走了 20 步，主因之一是方案住在「样式 → 画布 → 配色」，从属性页的取色面板找不过去。维护者批「加」：属性栏取色面板（`ColorField` 的 `onPalette`，只在带面板的宿主里）在「系统取色器…」下面隔一道细线多一行「配色 ›」（`common:colorField.palette`，与样式面板那一节同名），点了关面板、左栏切到「样式」、档位切到「画布」，等「配色」一节（`data-palette-section`）挂上后滚到可见区（`components/left/revealPaletteSection.ts`）。**只给配色方案会去上色的那条颜色**（`PALETTE_PROP`：曲线 `color`、散点 / 柱形系列 `facecolor`，外加单根柱的 `facecolor`——新手多半先点到一根柱；`palette_series === false` 的除外；多选时每个成员都满足才给）——文字、坐标轴的颜色不归方案管，不给入口。总开关 `paletteUi()` 关着时也没有。
 
 ## 不做（留给后续期）
 

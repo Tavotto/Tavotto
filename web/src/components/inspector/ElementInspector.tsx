@@ -2210,10 +2210,12 @@ function containerLabelOf(
 
 /**
  * 取色面板底部「配色 ›」的去处：只给推荐配色会去上色的那条颜色字段（`PALETTE_PROP`：曲线的 color、
- * 散点 / 柱形系列的 facecolor；引擎标了「不是系列」的除外）——文字、坐标轴这些颜色不归配色方案管，不给入口。
+ * 散点 / 柱形系列的 facecolor，外加单根柱的 facecolor；引擎标了「不是系列」的除外）——文字、坐标轴这些颜色不归配色方案管，不给入口。
  */
 function paletteLink(element: ManifestElement, prop: string): (() => void) | undefined {
-  if (!paletteUi() || PALETTE_PROP[element.role] !== prop || element.palette_series === false) return undefined
+  // 单根柱（系列里的一根）也给：新手多半先点到一根柱上；配色方案照样按类别逐柱上色（ADR 0210 修订 2026-12-11）
+  const target = element.role === 'bar' ? 'facecolor' : PALETTE_PROP[element.role]
+  if (!paletteUi() || target !== prop || element.palette_series === false) return undefined
   return revealPaletteSection
 }
 

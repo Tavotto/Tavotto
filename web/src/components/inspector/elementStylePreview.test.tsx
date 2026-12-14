@@ -640,6 +640,11 @@ await act(async () => rowByLabel(label)!.querySelector<HTMLButtonElement>('[data
     expect(useUiStore.getState().leftTab).toBe('style')
     expect(useStyleScopeStore.getState().scope).toBe('canvas')
   })
+  it('单根柱的填充色：有（新手多半先点到一根柱）', async () => {
+    await mount('axes_0.barseries_0.bar_0')
+    await openPanel('填充色')
+    expect(document.querySelector('[data-color-palette-link]')).not.toBeNull()
+  })
   it('标题的颜色：没有', async () => {
     await mount('axes_0.title')
     await openPanel('颜色')
