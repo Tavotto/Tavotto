@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { msg, t as translate } from '@/i18n'
+import { useLocale } from '@/i18n/react'
 import { cn } from '@/lib/utils'
 import {
   DEFAULT_INTERPRETATION,
@@ -58,6 +59,7 @@ export function TextView({
   /** 仅用于结构缩略图：保留相同字形，但不测量并写回不存在的文档对象。 */
   preview?: boolean
 }) {
+  useLocale()
   const editing = useUiStore((s) => s.editingTextId === obj.id)
   const pageBg = useDocumentStore((s) => s.doc.page.bg)
   const pageTransparent = useDocumentStore((s) => s.doc.page.transparent)
