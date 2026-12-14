@@ -605,6 +605,8 @@ export function ColorField({
           // （2026-10-13 用户：「左侧的颜色可以改成圆形了」；输入框同一条规则在 fieldBox）
           'in-data-capsule:size-7 in-data-capsule:rounded-full',
           disabled ? 'cursor-not-allowed' : 'hover:border-border-strong',
+          // 取色面板开着时焦点在面板里：色块留着同一道环，一行好几个色块时看得出改的是哪一个（agy 审，2026-12-14）
+          open && 'focus-ring',
         )}
       >
         {swatchFill}
