@@ -3794,7 +3794,9 @@ def test_canvas_font_name_gives_one_font_in_the_mixed_pdf(tmp_path):
         )
         assert field["value"] == TNR and field["resolved_family"] == TNR
         assert field["drawn_family"] == TNR
-        assert family_field["drawn_family"] != TNR  # the generic default resolves to the system's own family
+        assert (
+            family_field["drawn_family"] != TNR
+        )  # the generic default resolves to the system's own family
         assert "Times New Roman" in styled["svg"]
         w, h = styled["manifest"]["size_mm"]
         mpl_original = _render(app, mpl["asset_id"], [])
