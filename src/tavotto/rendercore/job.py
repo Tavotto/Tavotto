@@ -256,21 +256,25 @@ def produce(
             max(1, int(round(rp.page.width_pt * dpi / 72.0))),
             max(1, int(round(rp.page.height_pt * dpi / 72.0))),
         ]
+        native_grid = None
+        resample = False
         if raster_target is not None:
-            # 先按逻辑图幅各向同性画对，再整张面积平均缩到源像素宽高（横纵密度不同的位图，QA-WIN-20）；
-            # 计划里的期望像素就是目标尺寸
-            planned_px = [raster_target[0], raster_target[1]]
+            # 源图像素与留白已确定最终网格。PDFium 读到的页框只有单精度，半像素处
+            # 重新推算既会偏一行，也可能让下采样的输入小于目标。
+            width, height, dx, dy = raster_target
+            resample = dx != dy
+            native_grid = (
+                (max(width, planned_px[0]), max(height, planned_px[1]))
+                if resample
+                else (width, height)
+            )
+            planned_px = [width, height]
         h = host if host is not None else _shared_host()
         try:
-            if raster_target is not None and banded.needs_bands(
-                h,
-                [
-                    max(1, int(round(rp.page.width_pt * dpi / 72.0))),
-                    max(1, int(round(rp.page.height_pt * dpi / 72.0))),
-                ],
-            ):
-                raise ValueError("resampled raster export is not supported for banded sizes")
-            if raster_target is None and banded.needs_bands(h, planned_px):
+            render_grid = native_grid or (planned_px[0], planned_px[1])
+            if banded.needs_bands(h, render_grid):
+                if resample:
+                    raise ValueError("resampled raster export is not supported for banded sizes")
                 # 超出单张预算：按行带渲染、边收边写（ADR 0077 P2）；预算以内的照旧整页一次（逐字节同从前）
                 banded_files = {
                     fmt: tmp_dir / f"out.{fmt}"
@@ -281,7 +285,8 @@ def produce(
                     h,
                     pdf_tmp,
                     dpi=float(dpi),
-                    size_px=(planned_px[0], planned_px[1]),
+                    size_px=render_grid,
+                    native_grid=native_grid is not None,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
                     transparent=rp.page.background is None,
                     png=banded_files.get(exportreq.FORMAT_PNG),
@@ -300,8 +305,9 @@ def produce(
                     dpi=float(dpi),
                     transparent=rp.page.background is None,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
+                    **({"native_grid": native_grid} if native_grid is not None else {}),
                 )
-                if raster_target is not None:
+                if resample and raster_target is not None:
                     buf = raster.resample_area(
                         buf,
                         raster_target[0],

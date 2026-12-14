@@ -4643,22 +4643,24 @@ def _export_produce_original_annotated(
             ppi = dpi_x  # 图幅 w_mm 对应 px_w 个像素
             if src.px_h:
                 dpi_y = float(src.px_h) * 25.4 / fig_h
-                if abs(dpi_y - dpi_x) > 0.005 * dpi_x:
-                    # 横纵密度不同：先按逻辑图幅各向同性画对（取两轴中较大的密度，两轴都不小于源像素），
-                    # 再整张面积平均缩到恰好 px_w × px_h（带留白时是整个页面的像素数）；元数据写源的 x / y 密度
+                # 素材图幅读数按 0.001 mm 取整。用短边反推的密度去乘长边会多出整行像素，
+                # 等密度时取更精确的长边，并核对它确实能还原裁后（含留白）的两轴网格。
+                ppi = dpi_y if fig_h > fig_w else dpi_x
+                if src.rotation in (90, 270):
+                    dpi_x, dpi_y = dpi_y, dpi_x
+                width = max(1, round(w_mm * dpi_x / 25.4))
+                height = max(1, round(h_mm * dpi_y / 25.4))
+                # 相同密度直接渲染到原图网格，包括恰好半像素的留白。横纵密度确实不同
+                # 才要先在高密度合成、再面积平均。分辨率取整差超过 1 px 也按后一种处理。
+                if (
+                    abs(dpi_y - dpi_x) > 0.005 * min(dpi_x, dpi_y)
+                    or abs(w_mm * ppi / 25.4 - width) > 1
+                    or abs(h_mm * ppi / 25.4 - height) > 1
+                ):
                     ppi = max(dpi_x, dpi_y)
-                    if src.rotation in (90, 270):
-                        # 转了 90°：源的 x 密度落在页面的纵向
-                        dpi_x, dpi_y = dpi_y, dpi_x
-                    if src.pad_mm or src.has_look:
-                        target = (
-                            max(1, round(w_mm * dpi_x / 25.4)),
-                            max(1, round(h_mm * dpi_y / 25.4)),
-                            dpi_x,
-                            dpi_y,
-                        )
-                    else:
-                        target = (int(src.px_w), int(src.px_h), dpi_x, dpi_y)
+                    target = (width, height, dpi_x, dpi_y)
+                else:
+                    target = (width, height, ppi, ppi)
     if scene_formats:
         # 只编译/冻结一次：PDF/SVG 与栅格消费同一场景及 Canonical PDF。
         # ppi/target 仍只决定栅格网格，矢量图幅与标注保持逻辑 mm。

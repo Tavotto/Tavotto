@@ -56,6 +56,7 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -114,11 +115,29 @@ class WriteFacts:
     versions: dict = field(default_factory=dict)
 
 
-def _num(v: float) -> str:
+def _num(v: float, digits: int = 4) -> str:
     if not math.isfinite(v):  # validate() 已经挡过；这里是最后一道
         raise ValueError(f"非有限数进了内容流: {v!r}")
-    s = f"{v:.4f}".rstrip("0").rstrip(".")
+    s = f"{v:.{digits}f}".rstrip("0").rstrip(".")
     return s if s not in ("", "-0") else "0"
+
+
+def _image_numbers(values: tuple[float, ...]) -> str:
+    # 单位正方形内的数会放大到整张源图，沿用页面 pt 的四位小数会抹掉窄裁剪。
+    return " ".join(_num(v, 10) for v in values)
+
+
+def _image_sampling_matrix(width: int, height: int) -> ir.Matrix:
+    """让对齐到像素的图像边界在 PDFium 单精度运算后仍落在原来的像素内。
+
+    PDFium 把图像的设备包围盒向外取整。落位、页面缩放和翻转的浮点误差会把
+    例如 -10 变成 -10.000001，凭空多采一列，裁剪后整张照片都可能偏移。
+    仅在裁剪完成后给图像两端各留 8 个 float32 epsilon 的舍入余量，
+    最多 1/64 个源像素。页面、裁剪路径和标注坐标不动，JPEG 仍然直通。
+    """
+    inset = min(8 * 2**-23, 1 / (64 * max(width, height)))
+    scale = 1 - 2 * inset
+    return scale, 0, 0, scale, inset, inset
 
 
 def glyph_width_1000(face, gid: int) -> float:
@@ -289,7 +308,7 @@ class PdfWriter:
             placed = self._imported_page(node, rec, ctm)
             return placed if node.opacity > 0 else None
         elif isinstance(node, ir.Image):
-            placed = self._image(node, rec)
+            placed = self._image(node, rec, ctm)
             return placed if node.opacity > 0 else None
         else:  # validate() 已经挡住不认识的节点；这里是最后一道
             raise UnsupportedCapability(type(node).__name__.lower(), "不认识的节点", "")
@@ -589,7 +608,7 @@ class PdfWriter:
         self._image_objs[node.resource] = hit
         return hit
 
-    def _image(self, node: ir.Image, rec: _Recorder) -> placement.Placement:
+    def _image(self, node: ir.Image, rec: _Recorder, ctm: ir.Matrix) -> placement.Placement:
         res, data = self._source_bytes(node)
         obj, fact = self._image_xobject(node, res, data)
         # Image XObject 画进单位正方形：可见框就是 (0, 0, 1, 1)
@@ -606,13 +625,17 @@ class PdfWriter:
         parts = ["q"]
         if node.opacity < 1.0:
             parts.append(f"/{self._gs(rec, node.opacity, node.opacity)} gs")
-        parts.append(" ".join(_num(v) for v in pl.matrix) + " cm")
+        parts.append(_image_numbers(pl.matrix) + " cm")
         # An Image XObject already owns its unit-square boundary. Repeating it
         # as a clip multiplies edge coverage after shear/rotation (and SMask).
         # A genuine crop still needs its independently chosen clip.
         if node.crop not in (None, (0, 0, 1, 1)):
-            cx, cy, cw, ch = pl.clip
-            parts.append(f"{_num(cx)} {_num(cy)} {_num(cw)} {_num(ch)} re W n")
+            parts.append(_image_numbers(pl.clip) + " re W n")
+        # 只处理与页面轴平行的图。斜切 / 任意角度放置仍由图像自身决定边缘覆盖率。
+        if ctm == ir.IDENTITY and node.rotate_cw_deg % 90 == 0:
+            parts.append(
+                _image_numbers(_image_sampling_matrix(fact["width"], fact["height"])) + " cm"
+            )
         # 直通的 JPEG 带方向标记：单位正方形 → 单位正方形的摆正矩阵排在裁剪之后（裁剪框是按摆正后的图算的）、
         # `Do` 之前，字节不重编码（`rasterio.ORIENTATION_MATRIX`）
         orientation = int(fact.get("orientation", 1))
@@ -1219,7 +1242,16 @@ class PdfWriter:
             resources.Properties = pikepdf.Dictionary(groups)
         page = pikepdf.Dictionary(
             Type=pikepdf.Name.Page,
-            MediaBox=pikepdf.Array([0, 0, float(self.page.width_pt), float(self.page.height_pt)]),
+            # pikepdf 默认把 float 写到小数点后六位。一行像素的裁剪可能只有 0.06 pt，
+            # 页框的量化误差会在整图的采样矩阵里放大。与图像矩阵用同一精度。
+            MediaBox=pikepdf.Array(
+                [
+                    0,
+                    0,
+                    Decimal(_num(self.page.width_pt, 10)),
+                    Decimal(_num(self.page.height_pt, 10)),
+                ]
+            ),
             Resources=resources,
             Contents=self.pdf.make_indirect(pikepdf.Stream(self.pdf, content)),
         )

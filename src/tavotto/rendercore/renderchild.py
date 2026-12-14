@@ -170,9 +170,26 @@ def _size(pdfium, req: dict) -> dict:
     return {"pages": n, "page": page_index, "width_pt": w_pt * uu, "height_pt": h_pt * uu}
 
 
+def dpi_grid(width_pt: float, height_pt: float, dpi: float, native_grid=None) -> tuple[int, int]:
+    """父侧按计划图幅、child 按实际页框分别校验。原图网格只允许消除一像素内的取整分歧。"""
+    nominal = (max(1, round(width_pt * dpi / 72)), max(1, round(height_pt * dpi / 72)))
+    if native_grid is None:
+        return nominal
+    if (
+        not isinstance(native_grid, (tuple, list))
+        or len(native_grid) != 2
+        or any(
+            type(n) is not int or n < 1 or abs(n - expected) > 1
+            for n, expected in zip(native_grid, nominal)
+        )
+    ):
+        raise RenderChildError("bad_request", "原图像素网格与页面尺寸不符")
+    return native_grid[0], native_grid[1]
+
+
 def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
     """页 → RGBA 原样字节写进 `out`。尺寸规则只有一条：`width_px` 给了就按宽定比例（画布预览的桶），
-    否则按 `dpi`（导出）——两者都是 `round()`，产物尺寸就是响应里报的尺寸。"""
+    否则按 `dpi`（导出）。原图可带 `native_grid` 消除单精度页框的取整误差，像素预算按实际分配判。"""
     pdf_path = Path(req["pdf"])
     out_path = Path(req["out"])
     page_index = int(req.get("page", 0))
@@ -186,6 +203,8 @@ def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
         try:
             w_pt, h_pt = page.get_size()
             if req.get("width_px") is not None:
+                if req.get("native_grid") is not None:
+                    raise RenderChildError("bad_request", "按宽预览不能指定原图网格")
                 width_px = int(req["width_px"])
                 scale = width_px / w_pt
                 height_px = max(1, int(round(h_pt * scale)))
@@ -194,8 +213,7 @@ def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
                 # Codex #471 第三轮 P2），位图按物理尺寸定，PDFium 把页拉伸到这块位图上
                 dpi = float(req["dpi"])
                 uu = _user_unit(pdf_path, page_index)
-                width_px = max(1, int(round(w_pt * uu * dpi / 72.0)))
-                height_px = max(1, int(round(h_pt * uu * dpi / 72.0)))
+                width_px, height_px = dpi_grid(w_pt * uu, h_pt * uu, dpi, req.get("native_grid"))
             if width_px <= 0 or height_px <= 0:
                 raise RenderChildError("bad_request", "尺寸必须为正")
             # 条带（ADR 0077 P2）：整页尺寸照上面算，位图只有 [band_y0, band_y0 + band_rows) 这几行；预算按**这一带**判，

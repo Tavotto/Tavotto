@@ -96,6 +96,31 @@ def test_banded_pixels_match_a_whole_page_render_within_antialiasing_noise(
     assert _tiff_pixels(tmp_path / "b.tiff") == pixels
 
 
+def test_bands_keep_the_source_grid_across_rounding_boundaries(host, tmp_path, monkeypatch):
+    """整张与逐带按同一原图网格出图。上下重叠不增加最终行数，两个容器共用同一组像素。"""
+    (w, h), page_pt = _size(U06_PDF, host)
+    grid = (w + 1, h - 1)
+    whole = host.render(U06_PDF, dpi=DPI, page_size_pt=page_pt, native_grid=grid)
+    assert (whole.width, whole.height) == grid
+    _small_bands(monkeypatch, host, grid)
+    facts = banded.write_banded(
+        host,
+        U06_PDF,
+        dpi=DPI,
+        size_px=grid,
+        page_size_pt=page_pt,
+        native_grid=True,
+        transparent=False,
+        png=tmp_path / "grid.png",
+        tiff=tmp_path / "grid.tiff",
+    )
+    assert facts["bands"] > 1
+    width, height, channels, pixels = pdfread.decode_png_any((tmp_path / "grid.png").read_bytes())
+    assert (width, height) == grid and channels == 3
+    assert _tiff_pixels(tmp_path / "grid.tiff") == pixels
+    assert max(abs(a - b) for a, b in zip(pixels, whole.packed())) <= 8
+
+
 def _tiff_pixels(path: Path) -> bytes:
     import struct
     import zlib

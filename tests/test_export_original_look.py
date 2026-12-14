@@ -213,6 +213,92 @@ def test_crop_keeps_the_source_pixel_grid(env):
     assert pix.pixel(79, 79)[2] > 200 and pix.pixel(79, 79)[0] < 60  # 蓝块（源 80–119 列）在右下
 
 
+@pytest.mark.parametrize(
+    "orientation,rotation,flip_h,flip_v",
+    [(1, 0, True, False), (1, 90, True, True), (6, 270, False, True), (8, 180, True, False)],
+)
+def test_crop_and_flip_preserve_every_source_pixel(env, orientation, rotation, flip_h, flip_v):
+    """直接对照摆正后的源像素。两条导出路径共用的偏移，拿它们互相比发现不了。"""
+    from PIL import Image, ImageOps
+
+    client, figs = env
+    # 奇数边长、非居中裁剪，红绿两通道分别标识每一列和每一行。
+    image = Image.frombytes(
+        "RGB", (191, 113), bytes(c for y in range(113) for x in range(191) for c in (x, y, 0))
+    )
+    if orientation == 1:
+        path = figs / "grid.png"
+        image.save(path, dpi=(DPI, DPI))
+    else:
+        path = figs / "camera.jpg"
+        exif = Image.Exif()
+        exif[274] = orientation
+        # 灰度 JPEG 排除不同解码器的色度上采样差异。
+        image.convert("L").save(path, quality=95, dpi=(DPI, DPI), exif=exif)
+    m.open_project(str(figs))
+    with Image.open(path) as saved:
+        upright = ImageOps.exif_transpose(saved).convert("RGB")
+    w, h = upright.size
+    expected = upright.crop((17, 13, w - 10, h - 19))
+    if flip_h:
+        expected = ImageOps.mirror(expected)
+    if flip_v:
+        expected = ImageOps.flip(expected)
+    expected = expected.rotate(-rotation, expand=True)
+    request = _original(
+        ["png", "tiff"],
+        figure_id=path.name,
+        w_mm=w * 25.4 / DPI,
+        h_mm=h * 25.4 / DPI,
+        px_w=w,
+        px_h=h,
+        crop={"x": 17 / w, "y": 13 / h, "w": (w - 27) / w, "h": (h - 32) / h},
+        rotation=rotation,
+        flip_h=flip_h,
+        flip_v=flip_v,
+    )
+    status, body = _post(client, request)
+    assert status == 200, body
+    for fmt in ("png", "tiff"):
+        with Image.open(_path(body, fmt)) as exported:
+            assert exported.size == expected.size
+            assert exported.convert("RGB").tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize(
+    "w,h,box,rotation", [(63, 3987, (0, 0, 57, 3655), 90), (13, 29, (1, 6, 7, 7), 180)]
+)
+def test_native_crop_grid_survives_rounded_physical_size(env, w, h, box, rotation):
+    """毫米保留三位小数。窄边的舍入误差不能放大到长边，也不能让一行裁剪混入相邻行。"""
+    from PIL import Image
+
+    client, figs = env
+    path = figs / "strip.png"
+    image = Image.frombytes(
+        "L", (w, h), bytes((127 * x + 59 * y) % 256 for y in range(h) for x in range(w))
+    )
+    image.save(path, dpi=(1200, 1200))
+    m.open_project(str(figs))
+    info = next(p for p in client.get("/api/panels").json["panels"] if p["id"] == path.name)
+    left, top, right, bottom = box
+    req = _original(
+        ["png"],
+        figure_id=path.name,
+        w_mm=info["native_w_mm"],
+        h_mm=info["native_h_mm"],
+        px_w=w,
+        px_h=h,
+        crop={"x": left / w, "y": top / h, "w": (right - left) / w, "h": (bottom - top) / h},
+        rotation=rotation,
+    )
+    status, body = _post(client, req)
+    assert status == 200, body
+    expected = image.crop(box).rotate(-rotation, expand=True)
+    with Image.open(_path(body, "png")) as exported:
+        assert exported.size == expected.size
+        assert exported.convert("L").tobytes() == expected.tobytes()
+
+
 def test_rotation_swaps_the_page_and_moves_the_corners(env):
     """顺时针 90°：页面 80 × 120 px；源左上的红块转到右上。"""
     client, _ = env
@@ -222,6 +308,36 @@ def test_rotation_swaps_the_page_and_moves_the_corners(env):
     assert (pix.width, pix.height) == (PX_H, PX_W)
     assert pix.pixel(PX_H - 5, 5)[:3] == (255, 0, 0)
     assert pix.pixel(5, 5)[:3] == (255, 255, 255)
+
+
+@pytest.mark.parametrize(("pad", "expected"), [(0.05, (102, 210)), (0.35, (104, 212))])
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_half_pixel_padding_renders_on_the_native_grid(env, pad, expected, rotation):
+    """254 dpi，每毫米 10 个像素。两轴都落在半像素处，页面浮点误差不能让输出多一行或少一行。"""
+    from PIL import Image
+
+    client, figs = env
+    Image.new("RGB", (101, 209), "red").save(figs / "pad.png", dpi=(254, 254))
+    m.open_project(str(figs))
+    req = _original(
+        ["png", "tiff"],
+        figure_id="pad.png",
+        w_mm=10.1,
+        h_mm=20.9,
+        px_w=101,
+        px_h=209,
+        pad_mm=[0, 0, pad, pad],
+        rotation=rotation,
+        flip_h=True,
+    )
+    status, body = _post(client, req)
+    assert status == 200, body
+    size = expected[::-1] if rotation else expected
+    for fmt in req["formats"]:
+        assert _out(body, fmt)["status"] == "done", body
+        with Image.open(_path(body, fmt)) as file:
+            assert file.size == size
+            assert file.convert("RGB").getpixel((20, 20)) == (255, 0, 0)
 
 
 def test_pdf_page_is_the_box(env):
