@@ -1079,6 +1079,8 @@
   },
   "preflight": {
     "axisLabelFormat": "The axis title “{{label}}” isn't in the profile's “{{want}}” form.",
+    "axisLabelMissingX": "The horizontal axis has no title, so readers have to guess what it shows and in which unit.",
+    "axisLabelMissingY": "The vertical axis has no title, so readers have to guess what it shows and in which unit.",
     "barBaselineTruncatedX": "The bars are drawn from {{baseline}}, but the horizontal axis only shows {{low}} to {{high}}, so {{baseline}} is off the plot and every bar is cut short: bar lengths no longer match the values",
     "barBaselineTruncatedY": "The bars are drawn from {{baseline}}, but the vertical axis only shows {{low}} to {{high}}, so {{baseline}} is off the plot and every bar is cut short: bar heights no longer match the values",
     "barWithoutErrorbar": "The bar chart has no error bars. If the bars are means of repeated measurements, the profile expects the error shown.",
@@ -1277,6 +1279,7 @@
     "techTitle": "Technical details",
     "title": {
       "axis-label-format": "Axis label format off spec",
+      "axis-label-missing": "Axis without a title",
       "bar-baseline-truncated": "Bars cut off at the base",
       "bar-without-errorbar": "Bars without error bars",
       "cjk-fallback-missing": "CJK fallback missing",

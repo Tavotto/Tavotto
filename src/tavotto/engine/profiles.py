@@ -41,6 +41,7 @@ SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
 #: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
 UNREGISTERED_SEVERITY = {
     "raster-dpi-kind-hint": "suggestion",
+    "axis-label-missing": "suggestion",
     "canvas-text-not-verifiable": "not_verifiable",
 }
 

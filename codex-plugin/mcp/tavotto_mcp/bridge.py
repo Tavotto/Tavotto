@@ -5378,6 +5378,7 @@ FIX_MANUAL_HINTS = {
     "discouraged-colormap": "换掉不推荐的 colormap，回脚本改。",
     "palette-line-markers": "给曲线加不同的线型或标记，回脚本改。",
     "axis-label-format": "把轴标题改成「量名 (单位)」的写法，回脚本改。",
+    "axis-label-missing": "给这根坐标轴补一个「量名 (单位)」形式的标题，回脚本改。",
     "tick-label-count": "减少刻度数，回脚本改。",
     "bar-without-errorbar": "给柱状图加误差棒，回脚本改。",
     "fit-without-ci": "给拟合曲线加置信区间，回脚本改。",

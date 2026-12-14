@@ -849,6 +849,75 @@ export function axisNum(v: number): string {
   return text === '-0' ? '0' : text
 }
 
+/** 「画了数据」的元素角色：坐标轴标题缺失只对画着这些的坐标轴判（与 engine/preflight.py `_AXIS_LABEL_DATA_ROLES` 同源） */
+const AXIS_LABEL_DATA_ROLES = new Set(['line', 'scatter', 'bar_series', 'errorbar'])
+/** 刻度文字是不是数字（与 engine/preflight.py `_NUMERIC_TICK` / `_YEAR_TICK` 逐字同源） */
+const NUMERIC_TICK =
+  /^[+\-\u2212]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)?(?:\.[0-9]+)?(?:[eE][+\-\u2212]?[0-9]+)?%?$|^\$?(?:\\mathdefault\{)?10\^\{?[+\-\u2212]?[0-9]+\}?\}?\$?$/
+const YEAR_TICK = /^(?:1[89]|2[01])[0-9]{2}$/
+const HAS_DIGIT = /[0-9]/
+
+function numericTicks(texts: string[]): boolean {
+  const shown = texts.map((t) => t.trim()).filter((t) => t)
+  if (shown.length < 2 || !shown.every((t) => NUMERIC_TICK.test(t) && HAS_DIGIT.test(t))) return false
+  return !shown.every((t) => YEAR_TICK.test(t))
+}
+
+/**
+ * V-018：画着数据、刻度是数字的坐标轴没有标题（G-032）。主语、事实与例外见 `engine/preflight.py` 的
+ * `_check_axis_label_missing`（golden `axis-label-missing-*`）；这里逐条同源。
+ */
+function checkAxisLabelMissing(
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  const elements = manifest.elements ?? []
+  const labelled = new Set<string>()
+  const ticks = new Map<string, string[]>()
+  const hasData = new Set<string>()
+  for (const el of elements) {
+    const ax = axesOf(el.gid)
+    if (!ax || !isDrawn(el, hidden)) continue
+    if (el.role === 'axis_label') {
+      const text = field(el, 'text')
+      if ((el.gid === `${ax}.xlabel` || el.gid === `${ax}.ylabel`) && typeof text === 'string' && text.trim()) {
+        labelled.add(el.gid)
+      }
+    } else if (el.role === 'ticklabel') {
+      const m = /^([^.]+)\.([xy])ticklabels_/.exec(el.gid)
+      const text = field(el, 'text')
+      if (m && m[1] === ax && typeof text === 'string') {
+        const key = `${ax}|${m[2]}`
+        if (!ticks.has(key)) ticks.set(key, [])
+        ticks.get(key)!.push(text)
+      }
+    } else if (AXIS_LABEL_DATA_ROLES.has(el.role) && el.gid.includes('.')) {
+      hasData.add(ax)
+    }
+  }
+  for (const el of elements) {
+    if (el.role !== 'axes' || !isDrawn(el, hidden) || el.inset_of) continue
+    const ax = el.gid
+    if (!hasData.has(ax)) continue
+    const peers = el.autoscale && typeof el.autoscale === 'object' ? el.autoscale.peers : undefined
+    for (const dim of ['y', 'x'] as const) {
+      if (!numericTicks(ticks.get(`${ax}|${dim}`) ?? [])) continue
+      const group = new Set<string>([ax])
+      const shared = peers && typeof peers === 'object' ? peers[dim] : undefined
+      if (Array.isArray(shared)) for (const g of shared) group.add(String(g))
+      const first = [...group].sort()[0]
+      if ([...group].some((g) => labelled.has(`${g}.${dim}label`)) || ax !== first) continue
+      sink.add(
+        'axis-label-missing',
+        pf(dim === 'y' ? 'axisLabelMissingY' : 'axisLabelMissingX'),
+        { objectIds: [pid], gids: [ax] },
+      )
+    }
+  }
+}
+
 /**
  * V-002：线性轴上柱的共同基线落在可见范围之外（柱底被截，柱长不再和数值成比例）。事实读 axes 元素的
  * `bar_baseline`（产生者只有 `engine/manifest.bar_baseline`）：那一维 `status` 是 `ok`，且同一元素 editable 里
@@ -1342,6 +1411,8 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkLegendStyleMismatch(manifest, pid, hidden, sink)
   // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
   checkFigureRelations(panel, manifest, pid, hidden, sink)
+  // V-018 画着数据、刻度是数字的坐标轴没有标题（G-032）：只给建议，不替用户起标题
+  checkAxisLabelMissing(manifest, pid, hidden, sink)
 
   // --- 数据语义：只给建议，绝不替用户裁决 ---
   for (const ax of [...rolesByAxes.keys()].sort()) {
