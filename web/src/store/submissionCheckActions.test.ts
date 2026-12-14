@@ -25,7 +25,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
   requestRender: (...a: unknown[]) => requestRender(...a),
 }))
 
-import { useDocumentStore } from './documentStore'
+import { invalidateFigureSnapshots, useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 import {
   closeSubmitDialog,
@@ -255,6 +255,29 @@ describe('落地', () => {
     expect(s().doc.page.w).toBe(81.3)
     expect(requestRender).toHaveBeenCalled()
     expect(useSubmitStore.getState()).toMatchObject({ phase: 'setup', failure: 'stale', busy: false })
+  })
+
+  it('重开后挂着存档预览的图：后端第一次真跑脚本摘掉存档是核对自己引起的，不算「核对途中被改过」（#2866）', async () => {
+    const ids = await seedTwo()
+    // 重开后的样子：面板带着存档引用（只是存档预览，没真渲染过）
+    s().commit(literal('存档'), (d) => {
+      const pa = d.objects.find((o) => o.id === 'pa') as PanelObject
+      pa.figureSnapshot = { version: 1, sourceId: 'f_pa.pdf', patchHash: 'h1', receiptId: 'r1', snapshotId: 's1' }
+    })
+    // 引擎真跑脚本 = 存档作废（与 `figure.snapshot_invalidated` 同一个写入口）；核对请求里同样会跑
+    const execute = (ids_: string[]) => invalidateFigureSnapshots(ids_)
+    requestRender.mockImplementation((p: PanelObject) => execute([p.fileId]))
+    submissionCheckPlan.mockImplementation(async () => {
+      execute(['f_pa.pdf'])
+      return widened(ids)
+    })
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    expect((s().doc.objects.find((o) => o.id === 'pa') as PanelObject).figureSnapshot).toBeDefined()
+    expect(await runSubmitCheck()).toBeNull()
+    expect(useSubmitStore.getState()).toMatchObject({ phase: 'result', failure: null })
+    expect((s().doc.objects.find((o) => o.id === 'pa') as PanelObject).figureSnapshot).toBeUndefined()
+    expect(s().doc.page.w).toBe(89)
   })
 
   it('停止之后回来的结果丢弃', async () => {
