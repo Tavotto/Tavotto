@@ -28,6 +28,7 @@ import { formatMessage, msg, t as translate, type UiMessage } from '@/i18n'
 import { ENVIRONMENT_CODES } from '@/lib/api'
 import type { EditableField, Manifest, ManifestElement, MarkerShape } from '@/lib/api'
 import { requestRender } from '@/store/renderScheduler'
+import { takeCopyFocusSkip } from '@/store/figureCopySelect'
 import { useQuickEdit } from '@/canvas/quickEditStore'
 import { formatNumberList, parseNumberList } from '@/lib/numberList'
 import { isStaleIdentityOverride } from '@/lib/overrideIdentity'
@@ -2235,6 +2236,8 @@ function FieldRow({
       // 只在切到新元素的那一次抢焦点，后续重渲染不打断用户
       if (!el || gidRef.current === element.gid) return
       gidRef.current = element.gid
+      // ⌘V / ⌘D 建出的副本是程序替用户选中的：不抢焦点（抢了，紧接着的 ⌘Z 会被「内容」框吃掉，#2864）
+      if (takeCopyFocusSkip(element.gid)) return
       // 双击弹出的快捷编辑正开着：焦点属于弹层里的内容框，这里不抢
       if (useQuickEdit.getState().target) return
       // 键盘用户正在元素树里漫游（焦点在树行上，漫游即选中）：抢过来会把

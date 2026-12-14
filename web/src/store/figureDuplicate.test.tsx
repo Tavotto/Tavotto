@@ -21,7 +21,7 @@ import {
 } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { copySelectPending } from '@/store/figureCopySelect'
-import { cancelCopySelect } from '@/store/figureCopySelect'
+import { cancelCopySelect, takeCopyFocusSkip } from '@/store/figureCopySelect'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -177,6 +177,15 @@ describe('建完后选中副本：等下一份权威 manifest 里出现才选', 
     expect(useUiStore.getState().selectedGids).toEqual(made)
     expect(copySelectPending()).toBe(false)
     expect(useUiStore.getState().elementPanelId).toBe('p1') // 仍在图内编辑
+  })
+
+  it('程序选中的副本记为「别抢焦点」（#2864）：属性页取一次就清；用户自己选的不记', () => {
+    const made = duplicateFigureElements('p1', ['axes_0.title'])
+    expect(takeCopyFocusSkip(made[0])).toBe(false) // 还没选中
+    seedExact(panelNow(), withCopies(made), 2)
+    expect(takeCopyFocusSkip(made[0])).toBe(true)
+    expect(takeCopyFocusSkip(made[0])).toBe(false)
+    expect(takeCopyFocusSkip('axes_0.ylabel')).toBe(false)
   })
 
   it('撤销：取消待选中，之后清单里即使再出现也不选（撤销回来的那一版还没画好时也一样）', () => {

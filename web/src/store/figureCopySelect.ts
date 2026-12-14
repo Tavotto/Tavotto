@@ -24,6 +24,19 @@ interface PendingSelect {
   selected: string[]
 }
 
+/**
+ * 刚被「建副本」自动选中的副本 gid（#2864）：属性页「内容」框的「选中即可打字」只服务**用户自己点选**文字元素；
+ * ⌘V / ⌘D 之后副本是程序替他选中的，此时把焦点抢进「内容」框并全选，紧接着的 ⌘Z 就被输入框吃掉、副本留着。
+ * 属性页的 `autoFocus` 对这些 gid 取一次、跳过。
+ */
+const selectedByCopy = new Set<string>()
+/** 属性页挂载 / 切到这个 gid 时问一次：true = 它是刚建完副本程序选中的，别抢焦点（取走即清） */
+export const takeCopyFocusSkip = (gid: string): boolean => selectedByCopy.delete(gid)
+/** 测试用：登记「程序选中了这些副本」 */
+export const noteCopySelected = (gids: readonly string[]): void => {
+  for (const g of gids) selectedByCopy.add(g)
+}
+
 let pending: PendingSelect | null = null
 let unsubscribe: (() => void) | null = null
 
@@ -61,6 +74,7 @@ function evaluate(): void {
   if (!exact) return // 还在画：下一次状态变化再验
   if (p.gids.every((g) => exact.elements.some((e) => e.gid === g))) {
     cancel()
+    noteCopySelected(p.gids)
     ui.setSelectedGids(p.gids)
   } else cancel() // 这一版画好了、而副本不在里面：没建出来，选区不动
 }
@@ -68,6 +82,7 @@ function evaluate(): void {
 /** 登记「等副本出现后选中它们」。再登记一次 = 换成新的（连按 ⌘D 时只跟最后一批） */
 export function selectCopiesWhenDrawn(panelId: string, gids: readonly string[]): void {
   cancel()
+  selectedByCopy.clear()
   pending = {
     documentId: useDocumentStore.getState().documentId,
     panelId,
@@ -85,7 +100,10 @@ export function selectCopiesWhenDrawn(panelId: string, gids: readonly string[]):
 }
 
 /** 测试与换项目用：丢掉待选中 */
-export const cancelCopySelect = cancel
+export const cancelCopySelect = (): void => {
+  cancel()
+  selectedByCopy.clear()
+}
 
 /** 有没有在等（测试用） */
 export const copySelectPending = (): boolean => pending !== null
