@@ -274,6 +274,40 @@ def test_api_render_under_the_candidate_serves_a_png_of_the_bucket_width_from_th
     assert len(files) == 1
 
 
+@pytest.mark.parametrize("extension", ["tiff", "pdf"])
+def test_panel_render_retains_source_alpha_without_changing_white_thumbnails(
+    client, tmp_path, extension
+):
+    import io
+
+    import pikepdf
+    from PIL import Image
+
+    path = _project(tmp_path) / f"alpha.{extension}"
+    if extension == "pdf":
+        with pikepdf.new() as doc:
+            page = doc.add_blank_page(page_size=(200, 100))
+            page.Contents = doc.make_stream(b"1 0 0 rg 100 0 100 100 re f")
+            doc.save(path)
+    else:
+        image = Image.new("RGBA", (200, 100))
+        image.paste((255, 0, 0, 255), (100, 0, 200, 100))
+        image.save(path)
+    url = f"/api/render?id={path.name}&w=200"
+    for query, background in [
+        ("", (255, 255, 255, 255)),
+        ("&transparent=1", (0, 0, 0, 0)),
+        ("", (255, 255, 255, 255)),
+    ]:
+        response = client.get(url + query)
+        assert response.status_code == 200
+        rendered = Image.open(io.BytesIO(response.data)).convert("RGBA")
+        assert rendered.getpixel((50, 50))[3] == background[3]
+        if background[3]:
+            assert rendered.getpixel((50, 50)) == background
+        assert rendered.getpixel((150, 50)) == (255, 0, 0, 255)
+
+
 def test_api_render_under_the_candidate_reports_backpressure_as_503_and_other_failures_as_500(
     client, tmp_path, monkeypatch
 ):

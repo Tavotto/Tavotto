@@ -970,8 +970,12 @@ export const saveProjectAs = (parent: string, pj?: string | null) =>
  */
 const stamp = (mtime?: number) => (mtime ? `&m=${mtime}` : '')
 
-export const renderUrl = (id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId()) =>
-  apiUrlFor(`/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}`, pj)
+export const renderUrl = (
+  id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId(),
+  background: 'white' | 'transparent' = 'white',
+) => apiUrlFor(
+  `/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}${background === 'transparent' ? '&transparent=1' : ''}`, pj,
+)
 
 export const fileUrl = (id: string, mtime?: number, pj: string | null = currentProjectId()) =>
   apiUrlFor(`/api/file?id=${encodeURIComponent(id)}${stamp(mtime)}`, pj)
@@ -1037,9 +1041,9 @@ export const panelSrc = (
   pj: string | null = currentProjectId(),
 ): string | null => {
   if (kind === 'raster')
-    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj)
+    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj, 'transparent')
   if (kind === 'svg') return fileUrl(id, mtime, pj)
-  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj)
+  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj, 'transparent')
   if (kind === 'runtime') return runtimePreviewUrl(id, mtime, pj)
   return null
 }

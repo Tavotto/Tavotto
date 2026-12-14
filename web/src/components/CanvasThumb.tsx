@@ -184,7 +184,7 @@ export function CanvasThumb({
               const stamp = o.fileKind === 'runtime' ? nonce[o.fileId] : byId[o.fileId]?.mtime
               const href = exportPreview
                 ? owner.still() ? panelSrc(o.fileId, o.fileKind ?? '', bucket, stamp, owner.pj) : null
-                : o.fileKind === 'runtime' ? runtimePreviewUrl(o.fileId, stamp) : renderUrl(o.fileId, bucket, stamp)
+                : o.fileKind === 'runtime' ? runtimePreviewUrl(o.fileId, stamp) : renderUrl(o.fileId, bucket, stamp, undefined, 'transparent')
               const edited = editedPanel?.(o)
               if (edited) {
                 return (

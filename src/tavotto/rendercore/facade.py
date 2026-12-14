@@ -347,8 +347,8 @@ def pdf_fonts(path: Path) -> list[str]:
     return names
 
 
-def render_preview_png(path: Path, width_px: int, out: Path) -> None:
-    """面板 → 指定像素宽度的 PNG（白底）。缓存归 `preview_cache()`；这里只是那一次栅格。
+def render_preview_png(path: Path, width_px: int, out: Path, *, transparent: bool = False) -> None:
+    """面板 → 指定像素宽度的 PNG（默认白底，叠放或核对来源时保留透明度）。缓存归 `preview_cache()`。
 
     PDF 首页交给 render child 里的 PDFium；**位图素材在本进程解码缩放**（`rasterio.preview`）——
     PDFium 不认 PNG / JPEG / TIFF，交过去就是 `Data format error`。"""
@@ -358,11 +358,11 @@ def render_preview_png(path: Path, width_px: int, out: Path) -> None:
             Path(path).read_bytes(),
             kind,
             int(width_px),
-            transparent=False,
+            transparent=transparent,
             max_pixels=raster.SOURCE_MAX_PIXELS,
         )
     else:
-        buf = host().render(Path(path), width_px=int(width_px), transparent=False)
+        buf = host().render(Path(path), width_px=int(width_px), transparent=transparent)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(raster.encode_png(buf))

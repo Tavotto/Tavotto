@@ -183,8 +183,10 @@ def _compare_candidate(source_path, candidate_path, context, *, adopt):
                 return _adoption_verdict(a, b, kind, fa, data_b)
             if kind == "pdf":
                 pa, pb = a.with_suffix(".png"), b.with_suffix(".png")
-                pdfbackend.render_preview_png(a, fa["validation_width_px"], pa)
-                pdfbackend.render_preview_png(b, fa["validation_width_px"], pb)
+                # Flattening to white would let a white patch and a hole
+                # through to the layer underneath pass as the same image.
+                pdfbackend.render_preview_png(a, fa["validation_width_px"], pa, transparent=True)
+                pdfbackend.render_preview_png(b, fa["validation_width_px"], pb, transparent=True)
                 a, b = pa, pb
             metrics = pdfbackend.compare_png(a, b)
             _require(

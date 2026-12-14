@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { extOf, panelSrc } from '@/lib/api'
+import { extOf, panelSrc, renderUrl } from '@/lib/api'
 
 describe('panelSrc 的位图分支', () => {
   it.each(['a.png', 'b.jpg', 'c.JPEG', 'sub/dir/d.PNG'])('%s：浏览器解得开，走原文件', (id) => {
@@ -28,6 +28,12 @@ describe('panelSrc 的位图分支', () => {
     expect(panelSrc('diagram.svg', 'svg', 400, 7)).toContain('/api/file?id=diagram.svg&m=7')
     expect(panelSrc('a.pdf', 'pdf', 400)).toContain('/api/render?id=')
     expect(panelSrc('a.tif', 'mystery', 400)).toBeNull()
+  })
+
+  it('叠放的面板保留源文件透明区域，素材库缩略图仍可独立使用白底', () => {
+    expect(panelSrc('a.pdf', 'pdf', 400)).toContain('&transparent=1')
+    expect(panelSrc('a.tiff', 'raster', 400)).toContain('&transparent=1')
+    expect(renderUrl('a.pdf', 400)).not.toContain('&transparent=1')
   })
 })
 

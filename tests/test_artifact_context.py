@@ -106,6 +106,14 @@ def test_pdf_frame_or_content_mismatch(tmp_path, options):
     failure("source_mismatch", lambda: ac.validate_candidate(a, b, ac.create_context(a, "a.pdf")))
 
 
+def test_white_and_transparent_pdf_patches_cannot_share_a_source_binding(tmp_path):
+    # A white thumbnail hides the change. An annotation below the PDF does not.
+    patch = b"1 0 0 rg 10 10 20 20 re f"
+    a = pdf(tmp_path / "a.pdf", content=patch)
+    b = pdf(tmp_path / "b.pdf", content=b"1 g 0 0 72 48 re f " + patch)
+    failure("source_mismatch", lambda: ac.validate_candidate(a, b, ac.create_context(a, "a.pdf")))
+
+
 def test_source_change_before_validation_and_publication_gate(tmp_path):
     a, b = png(tmp_path / "a.png"), png(tmp_path / "b.png")
     ctx = ac.create_context(a, "a.png")
@@ -206,7 +214,7 @@ def test_renderer_timeout_is_a_budget_refusal(tmp_path, monkeypatch):
     a, b = pdf(tmp_path / "a.pdf"), pdf(tmp_path / "b.pdf")
     from tavotto.rendercore.renderhost import RenderChildError
 
-    def timeout(*args):
+    def timeout(*args, **kwargs):
         raise RenderChildError("render_child_timeout", "test deadline")
 
     monkeypatch.setattr(pdfbackend, "render_preview_png", timeout)

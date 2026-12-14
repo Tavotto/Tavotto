@@ -1666,7 +1666,11 @@ def api_render():
     try:
         # hold：交出来的文件一直钉到响应关闭——从 get() 返回到 send_file 打开它之间，别的请求发布新预览触发的
         # prune() 不许把它删掉（Codex #539：否则那次请求 404 / 500）
-        cached = cache.get(rel_id, path, w, hold=True)
+        # Composited panels need the original alpha so lower layers remain
+        # visible. Standalone library thumbnails retain their white backing.
+        cached = cache.get(
+            rel_id, path, w, transparent=request.args.get("transparent") == "1", hold=True
+        )
     except rc_preview.PreviewError as exc:
         if exc.code == "render_queue_full":
             resp = jsonify({"error": str(exc), "code": exc.code})
@@ -2327,7 +2331,7 @@ def _api_chart_render_body(body, *, png: bool = False):
                 directory = Path(temp)
                 canonical, notes = _chart_canonical(snapshot, directory)
                 target = directory / "preview.png"
-                pdfbackend.render_preview_png(canonical.path, width, target)
+                pdfbackend.render_preview_png(canonical.path, width, target, transparent=True)
                 pixels = target.read_bytes()
             _assert_chart_source(snapshot.path, snapshot.source_sha256)
             response = (
@@ -2759,9 +2763,13 @@ def _verify_replayed_figure_pair(frozen, record):
         archived_pdf = directory / "archived.pdf"
         archived_pdf.write_bytes(record["pdf"])
         archived_png = directory / "archived.png"
-        pdfbackend.render_preview_png(archived_pdf, REPLAY_PIXEL_WIDTH, archived_png)
+        pdfbackend.render_preview_png(
+            archived_pdf, REPLAY_PIXEL_WIDTH, archived_png, transparent=True
+        )
         replay_png = directory / "replay.png"
-        pdfbackend.render_preview_png(Path(frozen.path), REPLAY_PIXEL_WIDTH, replay_png)
+        pdfbackend.render_preview_png(
+            Path(frozen.path), REPLAY_PIXEL_WIDTH, replay_png, transparent=True
+        )
         if archived_png.read_bytes() == replay_png.read_bytes():
             return
         metrics = pdfbackend.compare_png(archived_png, replay_png)
@@ -4041,6 +4049,19 @@ def _svg_snapshot_source(record, out_dir, *, static_source=None, reference=None)
 
     companion = rc_sources.FrozenSource(artifact(record["svg_artifact"]), svg, record["receipt"])
     if static_source is not None and reference is None:
+        # Older implicit bindings compared PDF pages on white. Recheck the
+        # archived pair against the current bytes with alpha intact. An
+        # explicit document snapshot instead owns its archived PDF directly.
+        if (
+            static_source.artifact.kind == "pdf"
+            and static_source.artifact.bytes_sha256 != record["pdf_artifact"]["bytes_sha256"]
+        ):
+            try:
+                engine_artifactcontext.validate_candidate(
+                    static_source.path, pdf, static_source.artifact.to_payload()
+                )
+            except engine_artifactcontext.ArtifactContextError:
+                return None
         return rc_sources.FrozenSource(
             static_source.artifact,
             static_source.path,
@@ -18380,7 +18401,7 @@ def _figure_snapshot_png_preview(body):
         directory = Path(temporary)
         source, reference, _size_mm = _figure_preview_source(body, directory, png=True)
         path = directory / "preview.png"
-        pdfbackend.render_preview_png(source.path, width, path)
+        pdfbackend.render_preview_png(source.path, width, path, transparent=True)
         png_bytes = path.read_bytes()
     response = Response(png_bytes, mimetype="image/png")
     response.headers["Cache-Control"] = "no-store"

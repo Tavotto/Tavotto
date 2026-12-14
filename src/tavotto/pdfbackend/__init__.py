@@ -10,7 +10,7 @@
 
   probe_asset(path, kind)           → 素材原始尺寸，供图库列表换算物理尺寸
   pdf_fonts(path)                   → PDF 首页真正用到的字体名（最终产物验收的唯一依据）
-  render_preview_png(path, w, out)  → 画布显示用的位图预览（带磁盘缓存）
+  render_preview_png(path, w, out, *, transparent=False)  → 面板预览与核验图
   text_width(s, size_pt, ...)       → 中英混排字符串宽度（pt；`family` 与落笔同族）
   text_plan(s, family, ...)         → 字形归属计划 [(片段, 层)]；层见 glyphplan.GLYPH_LAYERS
   missing_glyphs(s, family, ...)    → 这段文字里画不出来的字符（预检的唯一依据）
@@ -196,8 +196,8 @@ def pdf_fonts(path):
     return _impl().pdf_fonts(path)
 
 
-def render_preview_png(path, width_px, out):
-    return _impl().render_preview_png(path, width_px, out)
+def render_preview_png(path, width_px, out, *, transparent=False):
+    return _impl().render_preview_png(path, width_px, out, transparent=transparent)
 
 
 def text_width(s, size_pt, bold=False, italic=False, family="serif"):

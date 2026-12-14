@@ -428,6 +428,29 @@ def test_static_svg_companion_does_not_replace_the_disk_pdf_or_its_eps_check(
     assert_svg(body, outputs["svg"], text=False)
 
 
+def test_implicit_disk_svg_admitted_on_white_must_still_match_the_pdf_alpha(project, monkeypatch):
+    client, root = project
+    script = root / "plot.py"
+    script.write_text(SCRIPT.replace('"F.pdf")', '"F.pdf", transparent=True)'), encoding="utf-8")
+    _run_script_on_disk(root)
+    script.write_text(SCRIPT, encoding="utf-8")
+    render = m.pdfbackend.render_preview_png
+    with monkeypatch.context() as legacy:
+        # Simulate a pre-upgrade cache where the white Figure covered the
+        # same pixels as an unpainted PDF page on a white viewer background.
+        legacy.setattr(m.pdfbackend, "render_preview_png", lambda *a, **kw: render(*a))
+        run_script(client)
+        body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "svg")))
+        assert outputs["svg"]["status"] == "done", body
+    for scope in ("original", "canvas"):
+        body, outputs = output(client, spec("F.pdf", scope=scope, formats=("pdf", "svg")))
+        assert body["status"] == "partial", body
+        assert outputs["pdf"]["status"] == "done"
+        assert outputs["svg"]["status"] == "failed"
+    body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "eps")))
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
+
+
 def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     client, root = project
     source = run_script(client)

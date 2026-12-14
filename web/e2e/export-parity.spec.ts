@@ -33,6 +33,9 @@ async function makeImage(page: Page, fileId: string, storedXDpi = 300) {
     'from pathlib import Path',
     'from PIL import Image',
     'image = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB")',
+    'if sys.argv[1] == "scan.tiff":',
+    '    image = image.convert("RGBA")',
+    '    image.paste((0, 0, 0, 0), (220, 30, 280, 70))',
     'mirrored = sys.argv[1] == "mirrored.png"',
     'image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT if mirrored else Image.Transpose.ROTATE_90)',
     'exif = Image.Exif()',
@@ -178,6 +181,12 @@ for (const [scope, fileId] of [
     const objects = uncut
       ? [{ ...photo, h: 80, crop: undefined, flipH: false, rotation: 0, groupId: undefined }]
       : plain ? [{ ...photo, flipH: false, flipV: true, groupId: undefined }] : [
+      // A cyan annotation behind the rotated TIFF is visible through its
+      // transparent cutout. A preview flattened onto white would hide it.
+      ...(fileId === 'scan.tiff' ? [{
+        id: 'underlay', type: 'shape', shape: 'rect', x: 55, y: 16, w: 18, h: 32,
+        strokePt: 0.5, color: '#00ffff', fill: '#00ffff',
+      }] : []),
       photo,
       { id: 'mask', type: 'shape', shape: 'rect', x: 24, y: 11.25, w: 51, h: 90, strokePt: 0.5,
         color: '#000000', fill: null, groupId: 'clip', hidden: true, clipMask: true },
@@ -242,6 +251,7 @@ for (const [scope, fileId] of [
       : plain
       ? [[1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 1, 0]]
       : [[1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 1]]
+    if (fileId === 'scan.tiff') expected[1] = [0, 1, 1]
     if (framePad) {
       points.push([0.96, 0.4], [0.5, 0.025])
       expected.push([1, 1, 1], [1, 1, 1])

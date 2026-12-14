@@ -348,6 +348,8 @@ order: 220
   的位图分支按**浏览器能力的允许清单**（`BROWSER_RASTER_EXTS` = png / jpg / jpeg）判，清单之外一律走
   `/api/render` 分档渲染（后端转 PNG）；新加一种素材格式时默认落在这条安全的路上。这张表不是素材清单，
   不与 `project_refresh.IMG_EXT` 成对。卡片格式名按扩展名说实话（`formatOf`：JPEG / TIFF 不再叫 PNG）。
+  画布与导出预览的 PDF / TIFF 面板带 `transparent=1` 保留源文件透明区域，所以下层图形可见。
+  素材库独立缩略图继续用默认白底，两种背景各用自己的预览缓存。
   范围之外的 TIFF（`/api/panels` 的 `unsupported`）不给卡片、也不静默消失：图区末尾逐个一行
   （`UnsupportedAssets`，`data-asset-unsupported`），跟着同一组搜索 / 来源 / 类型筛选走，文案取
   `errors:backend.<code>`；它非空时不出空态 / 「没有匹配」（空态与清单不同时出现）；刷新失败时与素材卡
