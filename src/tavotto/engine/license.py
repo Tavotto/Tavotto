@@ -645,8 +645,9 @@ def _plate_sync() -> None:
                 )
             except _Failure as fail:
                 if getattr(fail, "http_status", 0) == 409:
-                    now = _plate_rec()
-                    _plate_write(now["name"], False, True)
+                    with _STORE_LOCK:  # 读改写一气呵成，不与用户同时的勾选交错
+                        now = _plate_rec()
+                        _plate_write(now["name"], False, True)
                     _log("plate_name", "client_error")
                 else:
                     _log("plate_name", fail.code if fail.code in FAILURES else "client_error")
@@ -654,10 +655,12 @@ def _plate_sync() -> None:
             if got.get("state") != "ok":
                 _log("plate_name", "revoked" if got.get("state") == "revoked" else "server")
                 return
-            now = _plate_rec()
-            # 请求发出期间用户又改了：不标已同步，下一轮重发
-            if now["public"] == rec["public"] and now["name"] == rec["name"]:
-                _plate_write(now["name"], now["public"], True)
+            # 比较与确认必须原子：请求发出期间用户又改了（如取消勾选）就不标已同步，留给下一轮重发；
+            # 否则「比较完、写回前」插进来的取消会被这次确认覆盖成已同步，撤下永远发不出去
+            with _STORE_LOCK:
+                now = _plate_rec()
+                if now["public"] == rec["public"] and now["name"] == rec["name"]:
+                    _plate_write(now["name"], now["public"], True)
             _log("plate_name", "ok")
     except Exception:  # noqa: BLE001 — 铭牌同步不允许影响调用方
         LOG.warning("高级版授权: 铭牌同步出错", exc_info=False)
@@ -670,14 +673,15 @@ def set_plate_name(name: object) -> dict:
     if not isinstance(name, str):
         raise LicenseError("client_error")
     clean = _clean_plate_name(name)
-    rec = _plate_rec()
-    public, synced = rec["public"], rec["synced"]
-    if public and not clean:
-        public, synced = False, False  # 清空 = 撤下
-    elif public and clean != rec["name"]:
-        synced = False
     try:
-        _plate_write(clean, public, synced)
+        with _STORE_LOCK:  # 读改写与后台同步的确认互斥
+            rec = _plate_rec()
+            public, synced = rec["public"], rec["synced"]
+            if public and not clean:
+                public, synced = False, False  # 清空 = 撤下
+            elif public and clean != rec["name"]:
+                synced = False
+            _plate_write(clean, public, synced)
     except OSError:
         LOG.warning("高级版授权: 铭牌名字写入失败")
         raise LicenseError("client_error") from None
@@ -692,11 +696,12 @@ def set_plate_public(public: object) -> dict:
     _target()
     if not isinstance(public, bool):
         raise LicenseError("client_error")
-    rec = _plate_rec()
-    if public == rec["public"] and rec["synced"]:
-        return {"ok": True, **status()}
     try:
-        _plate_write(rec["name"], public, False)
+        with _STORE_LOCK:  # 读改写与后台同步的确认互斥
+            rec = _plate_rec()
+            if public == rec["public"] and rec["synced"]:
+                return {"ok": True, **status()}
+            _plate_write(rec["name"], public, False)
     except OSError:
         LOG.warning("高级版授权: 铭牌设置写入失败")
         raise LicenseError("client_error") from None

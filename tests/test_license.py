@@ -1104,6 +1104,31 @@ def test_plate_rename_while_public_resyncs_and_clear_withdraws(server):
     assert not lic._plate_path().exists()  # 撤下成功后回到出厂状态
 
 
+def test_plate_uncheck_during_publish_ack_is_not_lost(server, monkeypatch):
+    """勾选的确认正要写回时用户取消勾选（比较完、写回前那一下）：取消不得被覆盖成「已同步的公开」，撤下要照样发出去。"""
+    import threading
+
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [(200, {"state": "ok", "shown": True}), (200, {"state": "ok", "shown": False})]
+    real_write, done, worker = lic._plate_write, threading.Event(), []
+
+    def write(name, public, synced):
+        if public and synced and not worker:
+            # 界面线程恰在此刻取消勾选；修好后它要等这次确认写完才能落盘
+            t = threading.Thread(target=lambda: (lic.set_plate_public(False), done.set()))
+            worker.append(t)
+            t.start()
+            t.join(0.3)
+        return real_write(name, public, synced)
+
+    monkeypatch.setattr(lic, "_plate_write", write)
+    lic.set_plate_public(True)
+    assert done.wait(5)
+    assert [b["name"] for _, b in _plate_calls(server)] == ["林小雨", None]
+    assert lic.plate_public() is False and lic.plate_sync_pending() is False
+
+
 def test_plate_sync_failure_stays_pending_and_refresh_loop_retries(server):
     _founder(server)
     lic.set_plate_name("林小雨")
