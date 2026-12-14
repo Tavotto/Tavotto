@@ -2573,6 +2573,31 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     expect(hrefs('Fig2.pdf').every((h) => h?.includes('/api/render?id=Fig2.pdf'))).toBe(true)
   })
 
+  it('重新构建脚本但没改 PDF 和 overrides，整版预览也要换图；别的副本重画不影响它', async () => {
+    clearVariantPngCache()
+    let version = 'before'
+    URL.createObjectURL = vi.fn(() => 'blob:' + version)
+    URL.revokeObjectURL = vi.fn()
+    const edited = { ...panel, overrides: [{ gid: 'legend_0', prop: 'fontsize', value: 9 }] }
+    const key = renderKey(edited.fileId, edited.overrides)
+    await stage({ panels: [edited], renders: { [edited.fileId]: manifestWithTicks(1, 9) } })
+    const store = useRenderStore.getState()
+    store.patch(key, { lastPatches: JSON.stringify(edited.overrides) })
+    await mountDialogs()
+    await openDialog()
+    const href = () => document.querySelector('[data-export-preview-stage] [data-thumb-panel="Fig1.pdf"]')?.getAttribute('href')
+    expect(href()).toBe('blob:before')
+    version = 'after'
+    // worker 重建后 rev 可能又从 1 开始。两次图幅、可编辑元素也可以相同。
+    const next = { ...store.byKey[key], lastPatches: JSON.stringify(edited.overrides), manifest: structuredClone(store.byKey[key].manifest) }
+    await act(async () => {
+      store.patch(renderKey(edited.fileId, []), { ...next, lastPatches: '[]' })
+    })
+    expect(href()).toBe('blob:before')
+    await act(async () => { store.patch(key, next) })
+    expect(href()).toBe('blob:after')
+  })
+
   it('整版预览里的序号按导出出来的样子画：字体、字号、粗细取文字对象自己的，不是缩略图的灰字估号', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 9) }, page: { w: 150, h: 112.5 } })
     useDocumentStore.getState().commit(literal('序号'), (d) => {

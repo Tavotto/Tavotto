@@ -22,7 +22,7 @@ import type { PreviewOwner } from '@/lib/previewOwner'
  *     就是几十次 matplotlib 往返。
  */
 import { useEffect, useState } from 'react'
-import { EngineError, enginePreviewPng, enginePreviewPngSnapshot, type EnginePngOptions } from '@/lib/api'
+import { EngineError, enginePreviewPng, enginePreviewPngSnapshot, type EnginePngOptions, type Manifest } from '@/lib/api'
 import { engineTransport } from '@/lib/engineTransport'
 import { usePreviewOwner } from './usePreviewOwner'
 
@@ -33,6 +33,16 @@ const CACHE_MAX = 24
 const cache = new Map<string, string>()
 const readers = new Map<string, number>()
 let cacheEpoch = 0
+
+// worker 重建后 rev 会重用。按本轮 manifest 的引用区分实际绘制，不把整份清单留在位图缓存里。
+const draws = new WeakMap<Manifest, number>()
+let nextDraw = 0
+function drawKey(draw: Manifest | null | undefined): string {
+  if (draw === undefined) return '' // 时间线等只按相应版本的输入取图
+  if (draw === null) return '\0pending'
+  if (!draws.has(draw)) draws.set(draw, ++nextDraw)
+  return '\0draw:' + draws.get(draw)
+}
 
 /**
  * 缓存键**必须带项目与素材版本**。
@@ -114,21 +124,25 @@ export function useVariantPng(
   /** 素材版本（mtime）：磁盘上那份被改过时旧缩略图必须作废 */
   rev = 0,
   artifactValidation?: AdoptionGuard | null,
-  options?: Pick<EnginePngOptions, 'chart' | 'chart_source' | 'render_profile' | 'figure_origin'> & Pick<PanelObject, 'showsRedraw'>,
+  options?: Pick<EnginePngOptions, 'chart' | 'chart_source' | 'render_profile' | 'figure_origin'>
+    & Pick<PanelObject, 'showsRedraw'> & { draw?: Manifest | null },
   captured?: PreviewOwner,
 ): VariantPng {
   const current = usePreviewOwner()
   const owner = captured ?? current
-  const { showsRedraw, ...source } = options ?? {}
+  const { showsRedraw, draw, ...source } = options ?? {}
   const origin = source.figure_origin
   const active = enabled && owner.still()
+  // 画布版本尚未确认时可以按此刻的输入取图，但不能跨次复用。受保护的 PNG 每次都要校验。
+  const cacheable = artifactValidation === undefined && draw !== null
   const key = keyOf(owner.key, fileId, overrides, bucket, rev) + artifactKeySuffix(artifactValidation)
     + (chartRequestIdentity(source.chart, source.chart_source, source.render_profile) ?? '')
     + (origin !== undefined ? figureOriginIdentity(origin) : '')
     + (showsRedraw ? '\0redraw' : '')
+    + drawKey(draw)
   const [state, setState] = useState<VariantPng & { key: string }>(() => ({
     key,
-    url: artifactValidation !== undefined ? null : cache.get(key) ?? null,
+    url: cacheable ? cache.get(key) ?? null : null,
     loading: false,
     approximate: false,
   }))
@@ -150,7 +164,7 @@ export function useVariantPng(
       setState({ key, url: null, loading: false, approximate: false })
       return
     }
-    const hit = artifactValidation !== undefined ? undefined : cache.get(key)
+    const hit = cacheable ? cache.get(key) : undefined
     if (hit) {
       setState({ key, url: hit, loading: false, approximate: false })
       return retain(key, hit)
@@ -196,7 +210,7 @@ export function useVariantPng(
     void pending
       .then((url) => {
         if (!live || epoch !== cacheEpoch || !owner.still()) { if (url.startsWith('blob:')) URL.revokeObjectURL(url); return }
-        if (artifactValidation === undefined) remember(key, url)
+        if (cacheable) remember(key, url)
         release = retain(key, url)
         setState({ key, url, loading: false, approximate: false })
       })

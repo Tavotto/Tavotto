@@ -2,7 +2,7 @@ import { adoptionGuardOf } from '@/lib/artifactValidation'
 import { engineTransport } from '@/lib/engineTransport'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import type { PreviewOwner } from '@/lib/previewOwner'
-import { panelRender, useRenderStore } from '@/store/renderStore'
+import { exactPanelRender, panelRender, previewRenderForProject, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { useFigureSnapshotPreview } from './useFigureSnapshotPreview'
 import { useRuntimePreview } from './useRuntimePreview'
@@ -23,6 +23,9 @@ export function useExportPanelPreview(
   const id = panel?.fileId ?? ''
   const overrides = panel?.overrides ?? []
   const guard = panel && panel.figureOrigin === undefined ? adoptionGuardOf(panel) : undefined
+  // 重新构建脚本可以不改磁盘原件和 overrides。和画布一样，只用自己本轮的 manifest 认图。
+  const draw = useRenderStore(s => active && !archived && panel
+    ? previewRenderForProject(exactPanelRender(s, panel), owner.pj)?.manifest ?? null : null)
   // 源文件校验已经拒绝该版本时，保留与画布一致的磁盘图。发布仍由导出校验阻止。
   const rejected = useRenderStore(s => !!guard && !!panel && panelRender(s, panel, owner.pj)?.code === 'artifact_source_unavailable')
   const variant = useVariantPng(
@@ -30,7 +33,7 @@ export function useExportPanelPreview(
     guard,
     {
       chart: panel?.chart, chart_source: panel?.chartSource, render_profile: panel?.chartFrame?.renderProfile,
-      figure_origin: panel?.figureOrigin, showsRedraw: panel?.showsRedraw,
+      figure_origin: panel?.figureOrigin, showsRedraw: panel?.showsRedraw, draw,
     },
     owner,
   )
