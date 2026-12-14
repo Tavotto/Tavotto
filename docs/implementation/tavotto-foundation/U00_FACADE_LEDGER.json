@@ -983,8 +983,18 @@
         },
         {
           "file": "src/tavotto/app.py",
-          "symbol": "_declared_density",
-          "role": "TIFF 分辨率标签的来源判据（只认 dpi_source == metadata）"
+          "symbol": "_export_produce_original",
+          "role": "从实际导出的 PDF 读取页面尺寸，确保历史快照与位图导出按同一图幅计量"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_export_inspect",
+          "role": "导出验收将探针传给成品检查器，缺少 pikepdf 时仍能读取页面尺寸"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_figure_preview_source",
+          "role": "预览存档 Figure 时校验 PDF 只有一页并读取图幅"
         },
         {
           "file": "src/tavotto/app.py",
