@@ -118,6 +118,9 @@ SEVERITY_BUMP = {
     "text_weight_policy": "text-weight-policy",
     "page_columns": "page-width",
 }
+#: 被抬级的检查顺带抬哪些检查：期刊对正文字体写了要求（`font-family-substituted` 被抬）时，「各图字体不一致」
+#: （ADR 0224 修订）同样升级。严格同源对：`journals.ts` 的 `SEVERITY_BUMP_COMPANIONS`。
+SEVERITY_BUMP_COMPANIONS = {"font-family-substituted": ("figure-font-inconsistent",)}
 #: 不折进 override 字段、只生成建议性提示（`advisories`，suggestion 级，不是判据）的规则路径 → 角色。
 #: `min_script_font_size_pt`（上下标最小字号）求值器分不出上下标，所以**只进提示不进判据**；
 #: `min_effective_font_size_pt` 的 `recommended` / `typical` 值同理（正文最小字号的说明）。
@@ -657,8 +660,11 @@ def _override_of(catalog: dict, journal_id: str) -> dict:
         check = SEVERITY_BUMP.get(path)
         if check is None or check in (out.get("severity") or {}):
             continue
-        if base_sev.get(check, profiles_mod.DEFAULT_SEVERITY) == "suggestion":
-            out.setdefault("severity", {})[check] = BUMPED_SEVERITY
+        for target in (check, *SEVERITY_BUMP_COMPANIONS.get(check, ())):
+            if target in (out.get("severity") or {}) and target != check:
+                continue
+            if base_sev.get(target, profiles_mod.DEFAULT_SEVERITY) == "suggestion":
+                out.setdefault("severity", {})[target] = BUMPED_SEVERITY
     return out
 
 

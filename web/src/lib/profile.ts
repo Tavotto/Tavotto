@@ -23,6 +23,7 @@ export const DEFAULT_SEVERITY: Severity = 'warn'
 export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'raster-dpi-kind-hint': 'suggestion',
   'canvas-text-not-verifiable': 'not_verifiable',
+  'figure-font-inconsistent': 'suggestion',
 }
 
 /**

@@ -126,6 +126,7 @@ describe('等级', () => {
     expect(UNREGISTERED_SEVERITY).toEqual({
       'raster-dpi-kind-hint': 'suggestion',
       'canvas-text-not-verifiable': 'not_verifiable',
+      'figure-font-inconsistent': 'suggestion',
     })
   })
 

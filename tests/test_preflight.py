@@ -152,6 +152,7 @@ def test_kind_hint_stays_suggestion_in_old_profile_snapshots():
     assert profiles.UNREGISTERED_SEVERITY == {
         "raster-dpi-kind-hint": "suggestion",
         "canvas-text-not-verifiable": "not_verifiable",
+        "figure-font-inconsistent": "suggestion",
     }
     # 「画布文字压住图内文字判不了」在旧快照里也不能被当成 warn 兜底：判不了不是有问题，也不是通过
     old2 = {**p, "severity": {}}

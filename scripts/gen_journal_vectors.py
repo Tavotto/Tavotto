@@ -776,6 +776,7 @@ def build() -> dict:
             "coverages": list(journals.COVERAGES),
             "exact_only_paths": list(journals.EXACT_ONLY_PATHS),
             "severity_bump": journals.SEVERITY_BUMP,
+            "severity_bump_companions": {k: list(v) for k, v in journals.SEVERITY_BUMP_COMPANIONS.items()},
             "bumped_severity": journals.BUMPED_SEVERITY,
             "kind_overrides": journals.KIND_OVERRIDES,
             "qualifier_direction": journals.QUALIFIER_DIRECTION,
