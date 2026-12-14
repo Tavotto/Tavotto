@@ -5,7 +5,7 @@
  * editedPanel 允许调用方为有图内修改的面板提供图片。
  * 导出传完整文档，按当前项目与面板变体取图，画全对象、裁剪链和文字轮廓。
  */
-import { useId, type ReactElement } from 'react'
+import { Fragment, useId, type ReactElement } from 'react'
 import { clipChainOf, groupMasks, isActiveMask } from '@/lib/groupTree'
 import { maskOutline } from '@/lib/clipMask'
 import { PathTextPreviewFallback } from '@/canvas/PathTextView'
@@ -23,8 +23,8 @@ import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { bucketFor } from '@/lib/previewBuckets'
 import { layerOf } from '@/lib/glyphPlan'
-import { DEFAULT_INTERPRETATION, glanceText, interpretRuns, runLines } from '@/lib/richText'
-import { ThumbMathLine, ThumbRun } from '@/components/ThumbMathLine'
+import { DEFAULT_INTERPRETATION, glanceText, interpretRuns, parseRuns, runLines } from '@/lib/richText'
+import { ThumbMathLine, ThumbMathStatus, ThumbRun } from '@/components/ThumbMathLine'
 import { canvasFontStack, effectiveCanvasFamily, textFrameInsets, WRITING_MODE_VERTICAL } from '@/lib/typography'
 import { MM_PER_PT } from '@/lib/units'
 import { horizontalBaseline } from '@/lib/lineBox'
@@ -336,6 +336,15 @@ function ExportLayer({ objects, owner, draw }: {
         }
         for (const mask of clipChainOf(o, masks).reverse()) {
           node = <g key={o.id} clipPath={`url(#${ids.get(mask.id)})`}>{node}</g>
+        }
+        if (o.type === 'text' && o.textFormat === 'latex') {
+          const srcs = parseRuns(o.text, o.textFormat).filter(run => run.math).map(run => run.text)
+          if (srcs.length) return (
+            <Fragment key={o.id}>
+              <ThumbMathStatus srcs={srcs} family={effectiveCanvasFamily(o)} />
+              {node}
+            </Fragment>
+          )
         }
         return node
       })}

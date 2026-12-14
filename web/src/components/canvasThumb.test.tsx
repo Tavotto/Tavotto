@@ -22,7 +22,8 @@ import { literal } from '@/i18n'
 import { TEXT_BASELINE_BELOW_CENTER_PER_MILLE } from '@/lib/typography'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { CanvasThumb } from '@/components/CanvasThumb'
-import { ExportPreviewScope, useExportPreviewStatus } from '@/hooks/useExportPreviewStatus'
+import { ExportPreviewScope } from '@/components/ExportPreviewScope'
+import { useExportPreviewStatus } from '@/hooks/useExportPreviewStatus'
 import { MathFormula } from '@/components/ui/MathFormula'
 import { TimelinePanel } from '@/components/VersionDialog'
 import { useAssetStore } from '@/store/assetStore'
@@ -404,9 +405,10 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
     w: 60,
     h: 5,
     sizePt: 9,
+    bold: false,
     color: '#112233',
     align: 'left',
-  } as CanvasObject
+  } as const
   const okBox = { ok: true, width: 2, ascent: 0.8, descent: 0.2, segments: [['M', 0, 0], ['L', 2, 0], ['Z']] }
   const stub = (result: unknown) =>
     vi.stubGlobal('fetch', async () =>
@@ -464,9 +466,12 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
     return <output>{useExportPreviewStatus()}</output>
   }
 
-  it.each(['offline', 'no_runtime', 'child_failed: TimeoutExpired', 'missing'])(
-    '公式排版中断（%s）：标记未完成，重试成功后画布和预览一起恢复',
-    async reason => {
+  it.each([
+    ['offline', 'single'], ['no_runtime', 'single'], ['child_failed: TimeoutExpired', 'single'], ['missing', 'single'],
+    ['offline', 'multiline'], ['offline', 'vertical'],
+  ])(
+    '公式排版中断（%s / %s）：标记未完成，重试成功后画布和预览一起恢复',
+    async (reason, layout) => {
       function request() {
         let resolve!: (response: Response) => void
         let reject!: (reason: unknown) => void
@@ -477,17 +482,30 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
       const retry = request()
       const fetch = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
       vi.stubGlobal('fetch', fetch)
+      const outlined = layout !== 'single'
+      // 竖排和多行会提前收到独立的导出轮廓，此时画布仍在等同一条公式。
+      const objects: CanvasObject[] = [layout === 'multiline' ? { ...formula, text: 'Line 1\nk = $x^2$ ok', h: 14 }
+        : layout === 'vertical' ? { ...formula, writingMode: 'vertical', h: 36 } : formula]
+      if (outlined) {
+        const stroke = {
+          type: 'path', x: 2, y: 3, w: 4, h: 4, strokePt: 1, color: formula.color, fill: null,
+          subpaths: [{ closed: false, nodes: [{ p: [0, 1] }, { p: [1, 0] }] }],
+        }
+        const reply = { ok: true, results: [{ paths: [stroke] }] }
+        vi.mocked(outlineText).mockResolvedValueOnce(reply).mockResolvedValueOnce(reply)
+      }
       const view = (attempt: number) => (
         <>
           <MathFormula src="x^2" family="serif" sizePx={12} />
           <ExportPreviewScope>
-            <CanvasThumb key={attempt} page={PAGE} objects={[formula]} exportPreview />
+            <CanvasThumb key={attempt} page={PAGE} objects={objects} exportPreview />
             <MathStatus />
           </ExportPreviewScope>
         </>
       )
       const status = () => container.querySelector('output')?.textContent
       await render(view(0))
+      expect(container.querySelectorAll('[data-thumb-outlined="text"] path')).toHaveLength(outlined ? 1 : 0)
       expect(status()).toBe('loading')
       expect(fetch).toHaveBeenCalledTimes(1)
       await act(async () => {
@@ -503,7 +521,8 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
       await act(async () => retry.resolve(Response.json({ ok: true, results: [okBox] })))
       expect(status()).toBe('')
       expect(container.querySelector('[data-math-state="ok"]')).not.toBeNull()
-      expect(container.querySelector('path[data-thumb-math]')?.getAttribute('d')).toBe('M 0 0 L 2 0 Z')
+      if (outlined) expect(container.querySelectorAll('[data-thumb-outlined="text"] path')).toHaveLength(1)
+      else expect(container.querySelector('path[data-thumb-math]')?.getAttribute('d')).toBe('M 0 0 L 2 0 Z')
     },
   )
 

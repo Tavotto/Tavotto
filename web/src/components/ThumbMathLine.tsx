@@ -45,6 +45,18 @@ function estimateWidth(runs: TextRun[], size: number): number {
   return w
 }
 
+/**
+ * 公式仍由画布按源文排版。多行与竖排会改用导出轮廓，不能让行组件的卸载
+ * 提前撤销整段标注的等待状态，也不能在切到轮廓时隐式重试。
+ */
+export function ThumbMathStatus({ srcs, family }: { srcs: string[]; family: string }) {
+  const boxes = useMathBoxes(srcs, family)
+  // 语法错误时文件也会保留源码。等待结果或排版中断时，源码还不能代表导出结果。
+  useExportPreviewPart(srcs.some(src => mathInterrupted(src, family)) ? 'incomplete'
+    : boxes.some(box => !box) ? 'loading' : null)
+  return null
+}
+
 export function ThumbMathLine({
   runs,
   family,
@@ -67,9 +79,6 @@ export function ThumbMathLine({
 }) {
   const srcs = runs.filter((r) => r.math).map((r) => r.text)
   const boxes = useMathBoxes(srcs, family)
-  // 语法错误时文件也会保留源码。等待结果或排版中断时，源码还不能代表导出结果。
-  useExportPreviewPart(srcs.some(src => mathInterrupted(src, family)) ? 'incomplete'
-    : boxes.some(box => !box) ? 'loading' : null)
   const segs: Seg[] = []
   let k = 0
   for (const r of runs) {
