@@ -11,6 +11,7 @@ worker 在此转换为各 artist 自己的坐标系。
 from __future__ import annotations
 
 import contextlib
+import copy
 import filecmp
 import hashlib
 import json
@@ -2748,10 +2749,34 @@ def _boxstyle_info(p) -> tuple[float, bool]:
     return float(getattr(bs, "pad", 0.3)), isinstance(bs, BoxStyle.Round)
 
 
+#: 框上记一份**脚本原样**的框样式（首次改内边距 / 圆角之前那一刻）：`_boxstyle_set` 一律从它派生，不从「此刻」派生。
+_SCRIPT_BOXSTYLE = "_mm_script_boxstyle"
+
+
+def _script_boxstyle(p):
+    """这个框脚本原样的框样式（没记过就是此刻的，并记下）。图内副本建框时也取它（`_ensure_copy`）。"""
+    style = getattr(p, _SCRIPT_BOXSTYLE, None)
+    if style is None:
+        style = p.get_boxstyle()
+        setattr(p, _SCRIPT_BOXSTYLE, style)
+    return style
+
+
 def _boxstyle_set(p, pad=None, rounded=None) -> None:
+    """改内边距 / 圆角（TVM-R4SA）。圆角与脚本原样相同时**保留脚本原样的框样式类型**，只换 `pad`：脚本自定义的
+    `BoxStyle.Round` 子类（如按字形居中的框）、`larrow` 等形状，改一下内边距不能被冲成普通 round / square。
+
+    **从脚本原样派生、不从此刻派生**：否则「关圆角 → 再开圆角」在热态落成普通 round，冷重放（只有终值）却留着
+    自定义样式——热态 ≠ 全量重放。改的是拷贝，原样对象不动（图内副本按引用共用它）。同源：`scriptadjust._bbox`。"""
+    base = _script_boxstyle(p)
     cur_pad, cur_round = _boxstyle_info(p)
     pad = cur_pad if pad is None else max(0.0, float(pad))
     rounded = cur_round if rounded is None else bool(rounded)
+    if rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+        kept = copy.copy(base)
+        kept.pad = pad
+        p.set_boxstyle(kept)
+        return
     p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
 
 
@@ -6375,7 +6400,8 @@ def _ensure_copy(state: FigState, gid: str, value, warnings: list[str]):
     if bp is not None and not getattr(src, "_mm_bbox_created", False):
         t.set_bbox(
             {
-                "boxstyle": bp.get_boxstyle(),
+                # 脚本原样的框样式：热会话里源的样式可能已被改过（冷重放里副本先于样式修改建出）
+                "boxstyle": _script_boxstyle(bp),
                 "facecolor": bp.get_facecolor(),
                 "edgecolor": bp.get_edgecolor(),
                 "linewidth": bp.get_linewidth(),
