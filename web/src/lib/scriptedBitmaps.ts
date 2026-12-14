@@ -1,8 +1,15 @@
 import type { PanelFontFacts, PanelInfo } from './api'
 import { isAdoptedPanel, isSourceBackedZeroEdit, isUnadoptedPngSource } from './artifactValidation'
+import { engineTransport } from './engineTransport'
 import { embedsDiskBitmap, type ExportRoute } from './exportRoute'
 import { figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import type { CanvasObject, PanelObject, PanelOverride } from '@/types/document'
+
+/** 磁盘 PNG 仍是原件。脚本变动或同文件的其他副本出过图，都没有核对过这张图。 */
+export function needsPngAdmission(o: PanelObject): boolean {
+  return isUnadoptedPngSource(o) && !isAdoptedPanel(o) && !engineTransport() &&
+    figureOriginFor(o) === undefined && o.figureSnapshot === undefined && !o.chart && o.chartSource === undefined
+}
 
 /**
  * 画布导出里，哪些面板会把磁盘上的整张位图嵌进去、却其实有脚本能把它重画成矢量（T-005）。

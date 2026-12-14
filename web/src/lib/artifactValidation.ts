@@ -299,12 +299,12 @@ export function refuseArtifactOperation(panel: Subject): void {
 
 // These two transient intents own no document state and are never serialized.
 let entryEpoch = 0
-let entryPanel: string | null = null
+let entryPanel: Pick<PanelObject, 'id' | 'fileId'> | null = null
 type EntryRenderEpochChange = { from: number; to: number }
 let entryRetry: ((renderEpochChange?: EntryRenderEpochChange) => void) | null = null
-export function beginArtifactEntry(panelId: string): number {
+export function beginArtifactEntry({ id, fileId }: Pick<PanelObject, 'id' | 'fileId'>): number {
   entryRetry = null
-  entryPanel = panelId
+  entryPanel = { id, fileId }
   return ++entryEpoch
 }
 export function cancelArtifactEntry(): void {
@@ -312,8 +312,12 @@ export function cancelArtifactEntry(): void {
   entryPanel = null
   entryEpoch++
 }
+/** 文件已在跟踪中时再次改脚本，旧的比对结果同样作废。环境问答有自己的重试入口。 */
+export function invalidateArtifactEntry(fileIds: readonly string[]): void {
+  if (entryPanel && fileIds.includes(entryPanel.fileId)) cancelArtifactEntry()
+}
 export const artifactEntryCurrent = (epoch: number): boolean => epoch === entryEpoch
-export const artifactEntryPending = (panelId: string): boolean => entryPanel === panelId
+export const artifactEntryPending = (panelId: string): boolean => entryPanel?.id === panelId
 
 /** Keep the explicit edit intent while the existing environment dialog awaits an answer. */
 export function deferArtifactEntry(epoch: number, retry: NonNullable<typeof entryRetry>): void {

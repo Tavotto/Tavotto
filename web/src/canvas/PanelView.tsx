@@ -44,7 +44,7 @@ import {
 } from '@/lib/tickSides'
 import { diagnosticHash } from '@/diagnostics'
 import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/store/actions'
-import { redrawOffered } from '@/lib/scriptedBitmaps'
+import { needsPngAdmission, redrawOffered } from '@/lib/scriptedBitmaps'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -225,7 +225,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 超大图（raster / evicted 档）同理：只有编辑态才用引擎位图，编辑外一律原像素。
   const origin = figureOriginFor(obj)
   const currentArtifactIssue = origin === undefined ? artifactValidationIssue(obj) : null
-  const originalPixels = origin === undefined && isSourceBackedZeroEdit(obj) && !editing
+  const originalPixels = !editing && origin === undefined && (isSourceBackedZeroEdit(obj) || needsPngAdmission(obj))
   const needsEngine = !archiveDisplay && !originalPixels &&
     (obj.figureOrigin !== undefined || !!obj.chart || (obj.overrides.length > 0 && !isJustBakedBaseline(obj)) || tracked || runtime)
   // raster 档下**编辑态也要位图**——否则画布上什么都没有。复用的是同一条

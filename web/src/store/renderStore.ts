@@ -3,7 +3,7 @@ import { validComputedFrame, type ComputedRenderFrame } from '@/lib/chartFrame'
 import { chartRequestIdentity, chartSourceFields, type ChartRenderProfile } from '@/lib/chartSource'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { figureOriginFor, figureOriginIdentity, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
-import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf } from '@/lib/artifactValidation'
+import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf, invalidateArtifactEntry } from '@/lib/artifactValidation'
 import { useMemo } from 'react'
 import { perfRenderApplied, perfRenderBegin, perfRenderResponse } from '@/perf/core'
 import { msg, type UiMessage } from '@/i18n'
@@ -45,7 +45,7 @@ import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
 import { fileHash, recordDiagnosticEvent, variantHash } from '@/diagnostics'
-import { notifyReconstructionReview } from '@/store/sourceBackedReview'
+import { notifyReconstructionReview, useSourceBackedReview } from '@/store/sourceBackedReview'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 
 /** 回包到达时用户已点「停止」：内部信号，走 `render()` 的 catch 统一收尾，不外露 */
@@ -1177,7 +1177,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     retryArtifactEntry()
   },
 
-  markStale: (fileIds) =>
+  markStale: (fileIds) => {
+    invalidateArtifactEntry(fileIds)
+    const review = useSourceBackedReview.getState()
+    if (review.request && fileIds.includes(review.request.fileId)) review.clear()
     set((s) => {
       const byKey = { ...s.byKey }
       const tracked = { ...s.tracked }
@@ -1207,7 +1210,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         })
       }
       return { byKey, tracked, recent, stopped }
-    }),
+    })
+  },
 
   reset: (fileId) =>
     set((s) => {
