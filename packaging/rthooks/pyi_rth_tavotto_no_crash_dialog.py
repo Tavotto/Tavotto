@@ -10,8 +10,16 @@ bootloader 在弹框之前先调 `PyErr_Print()`，后者对非 `SystemExit` 的
 stderr（壳把它重定向到 `sidecar.log`；流已是 None 时写 fd 2），跑完已登记的退出清理，然后 `os._exit(1)`——
 与 bootloader 原本的退出码一致，只是没有那个框、不再白等。`SystemExit` 不经过这里（照常退出）。
 
+桌面 sidecar（`--desktop-sidecar`）在写堆栈之前先往 fd 2 写一行出错类别（`startupphase.mark_error`，TVD-3HE6）：
+堆栈进 app.log、不进最小诊断包，壳只认这行闭集标记。连 `tavotto.engine.startupphase` 都 import 不进来时写 `other`
+（与 `tests/golden/desktop_startup_error.json` 的闭集对得上，`tests/test_no_crash_dialog_rthook.py` 看护）——
+「一行都没有」留给壳解释成「没有未处理异常、多半被外部结束」，不能被钩子自己的失败冒充。
+
 只在 Windows 冻结产物里生效：macOS 的窗口化 bootloader 不弹框（只写 syslog），源码树上不动 `sys.excepthook`。
 """
+
+#: 分类模块装载不了时写的那一行（前缀 + `other`）
+FALLBACK_MARKER = b"TAVOTTO_STARTUP_ERROR=other"
 
 
 def _tavotto_install_no_crash_dialog() -> None:
@@ -22,6 +30,16 @@ def _tavotto_install_no_crash_dialog() -> None:
     import os
 
     def hook(exc_type, exc, tb):
+        try:
+            try:
+                from tavotto.engine import startupphase
+
+                startupphase.mark_error(exc)
+            except Exception:  # noqa: BLE001 —— 连分类模块都装载不了：只写一个闭集里的「其他」
+                if "--desktop-sidecar" in sys.argv[1:]:
+                    os.write(2, b"\n" + FALLBACK_MARKER + b"\n")
+        except Exception:  # noqa: BLE001
+            pass
         try:
             import traceback
 

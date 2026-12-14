@@ -80,3 +80,104 @@ def test_the_frozen_entry_marks_interpreter_before_any_heavy_import():
         and any(a.name != "startupphase" for a in n.names)
     ]
     assert heavy and mark_line < min(heavy)
+
+
+# ---- 启动出错类别（TVD-3HE6）----
+
+ERROR_GOLDEN = json.loads(
+    (Path(__file__).parent / "golden" / "desktop_startup_error.json").read_text("utf-8")
+)
+
+
+def test_error_kinds_and_marker_are_the_golden_pair():
+    assert startupphase.ERROR_MARKER_PREFIX == ERROR_GOLDEN["marker_prefix"]
+    assert list(startupphase.ERROR_KINDS) == ERROR_GOLDEN["kinds"]
+    assert ERROR_GOLDEN["none_value"] not in startupphase.ERROR_KINDS, (
+        "none 是壳的『没有标记』，sidecar 不写它"
+    )
+
+
+def _raised(make):
+    try:
+        make()
+    except BaseException as e:  # noqa: BLE001
+        return e
+    raise AssertionError("没抛")
+
+
+def test_classify_by_shape(monkeypatch):
+    from tavotto.engine import bridgeboot
+
+    monkeypatch.setattr(bridgeboot, "os_policy_block_facts", lambda exc: {})
+
+    def missing():
+        raise ModuleNotFoundError("No module named '_socket'")
+
+    def dll():
+        raise ImportError("DLL load failed while importing _ssl: 找不到指定的模块。")
+
+    def denied():
+        raise PermissionError(13, "denied")
+
+    def wrapped_dll():
+        try:
+            dll()
+        except ImportError as e:
+            raise RuntimeError("init failed") from e
+
+    def plain_import():
+        raise ImportError("cannot import name 'x' from 'y'")
+
+    assert startupphase.classify(_raised(missing)) == "module_missing"
+    assert startupphase.classify(_raised(dll)) == "dll_load"
+    assert startupphase.classify(_raised(wrapped_dll)) == "dll_load", "沿 cause 认"
+    assert startupphase.classify(_raised(denied)) == "permission"
+    assert startupphase.classify(_raised(plain_import)) == "other"
+    assert startupphase.classify(ValueError("x")) == "other"
+
+
+def test_classify_os_policy_uses_the_4h2m_recognizer_first(monkeypatch):
+    from tavotto.engine import bridgeboot
+
+    seen = []
+
+    def facts(exc):
+        seen.append(exc)
+        return {"winerror": 4551, "policy": "app_control"}
+
+    monkeypatch.setattr(bridgeboot, "os_policy_block_facts", facts)
+    e = ImportError("DLL load failed while importing x: 应用程序控制策略已阻止此文件。")
+    assert startupphase.classify(e) == "os_policy"
+    assert seen == [e]
+
+
+def test_classify_never_raises(monkeypatch):
+    from tavotto.engine import bridgeboot
+
+    def boom(exc):
+        raise OSError("ctypes blocked")
+
+    monkeypatch.setattr(bridgeboot, "os_policy_block_facts", boom)
+    assert startupphase.classify(ModuleNotFoundError("x")) == "module_missing"
+    assert all(k in startupphase.ERROR_KINDS for k in ("other",))
+
+
+def test_mark_error_writes_one_line_only_for_the_desktop_sidecar(tmp_path, monkeypatch):
+    import sys
+
+    log = tmp_path / "sidecar.log"
+    exc = ModuleNotFoundError("No module named 'flask'")
+    monkeypatch.setattr(sys, "argv", ["Tavotto.exe", "--figures", "x"])
+    with open(log, "ab", buffering=0) as f:
+        startupphase.mark_error(exc, fd=f.fileno())
+    assert log.read_bytes() == b"", "render child / 命令行入口不写"
+    monkeypatch.setattr(sys, "argv", ["Tavotto.exe", "--desktop-sidecar"])
+    with open(log, "ab", buffering=0) as f:
+        f.write(b"half a line")
+        startupphase.mark_error(exc, fd=f.fileno())
+    lines = log.read_text("ascii").splitlines()
+    assert lines == ["half a line", ERROR_GOLDEN["marker_prefix"] + "module_missing"]
+    r, w = os.pipe()
+    os.close(w)
+    os.close(r)
+    startupphase.mark_error(exc, fd=r)  # 已关闭的 fd：吞掉 OSError

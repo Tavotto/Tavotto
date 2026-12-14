@@ -82,7 +82,13 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
   由 `rescue::spawn_error_kind` 按平台错误号归类；不记错误号以外的任何原文），其余为 `null`。同样两种失败（`rescue::install_check_applies`）另有 `failure.install_check`（见「三之二」增补）。握手超时与握手前提前退出（`sidecar_exited`，TVD-MHQJ 2026-11-18；判据 `rescue::startup_phase_applies`）时 `failure.startup_phase` 记 sidecar 卡在 / 崩在启动的哪一步（闭集 `sidecar::startup_phase::PHASES`：
   `interpreter` / `imports_done` / `housekeeping` / `pdf_backend` / `project_open` / `serving`，加 `none` = 本次启动没留下任何标记，多半是解释器根本没跑起来、杀软在扫 / 拦）：
   sidecar 往 fd 2（= `sidecar.log`）写独占一行的 `TAVOTTO_STARTUP_PHASE=<阶段>`，壳 spawn 前记下日志长度，超时或发现退出后只读**本次新增**的末尾至多 64 KiB、取最后一个合法标记；
-  其余失败码为 `null`，闭集外的值归 `none`。error.html 的 `msg` / `log` 只显示、不进任何 invoke 参数；
+  其余失败码为 `null`，闭集外的值归 `none`。握手前提前退出（判据 `rescue::startup_error_applies`，只有 `sidecar_exited`；TVD-3HE6 增补，2026-12-14）时
+  `failure.startup_error` 另记退出前那个未处理异常的类别（闭集 `sidecar::startup_error::KINDS`：`os_policy`（应用程序控制策略 / 组策略拒绝装载，与 TVD-4H2M 同一判据
+  `bridgeboot.os_policy_block_facts`）/ `module_missing` / `dll_load` / `permission` / `other`，加 `none` = 没有 Python 层面的未处理异常，多半是被外部结束）：
+  Windows 冻结产物的运行时钩子在写堆栈之前往 fd 2 写独占一行的 `TAVOTTO_STARTUP_ERROR=<类别>`（`startupphase.mark_error`，只在 `--desktop-sidecar` 下；分类模块装载不了时写 `other`），
+  壳与启动阶段同一读法取本次新增部分里最后一个合法标记。堆栈本身在入口改道之后进 app.log，不进包。钩子只装在 Windows，所以壳只在 Windows 上收集
+  （`sidecar::startup_error::collected_here`），别的平台为 `null`——那里「没有标记」说明不了任何事。闭集两侧读 `tests/golden/desktop_startup_error.json`。
+  error.html 的 `msg` / `log` 只显示、不进任何 invoke 参数；
   不读项目目录、不依赖 Python；stderr、日志路径、nonce、token、环境变量、堆栈都不在。
 * **协议**：与引擎 `diagsend.py` 同一套外层协议——`init`（`client_request_id` = 每次新生成的 UUIDv4）→ multipart 上传（字段按服务端顺序、文件字段最后）→ `complete`
   （丢响应 / `in_progress` / `upload_missing` 有界重试）→ 回执 `TVD-…`；失败码归并同一张表；上传地址只认 `https://<桶>-<appid>.cos.<区域>.myqcloud.com/`；
