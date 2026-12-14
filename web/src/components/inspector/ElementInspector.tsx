@@ -74,7 +74,9 @@ import {
 import { readAxesTickModel, type SidePlan } from '@/lib/tickSides'
 import { useDocumentStore } from '@/store/documentStore'
 import { previewStyle } from '@/store/svgPreviewStore'
-import { barColorGroups, editableLookup, pagePtLens } from '@/lib/stylePresets'
+import { PALETTE_PROP, barColorGroups, editableLookup, pagePtLens } from '@/lib/stylePresets'
+import { paletteUi } from '@/lib/paletteUi'
+import { revealPaletteSection } from '@/components/left/revealPaletteSection'
 import { canPreviewStyle } from '@/lib/svgStyle'
 import { useSelectionStore } from '@/store/selectionStore'
 import { renderKeyOf, useExactPanelManifest, usePanelInspectorManifest, usePanelRender } from '@/store/renderStore'
@@ -1981,6 +1983,7 @@ function BatchFieldRow({
             value={String(first ?? '#000000')}
             onChange={(v) => write(v, true)}
             onGestureEnd={gesture.end}
+            onPalette={elements.every((el) => paletteLink(el, field.prop)) ? revealPaletteSection : undefined}
           />
         )
       case 'gradient': {
@@ -2204,6 +2207,17 @@ function containerLabelOf(
   const m = element.gid.match(/^(.+)\.[^.]+$/)
   const host = m ? manifest?.elements.find((e) => e.gid === m[1]) : undefined
   return host ? engineLabel(host.label) : undefined
+}
+
+/**
+ * 取色面板底部「配色 ›」的去处：只给推荐配色会去上色的那条颜色字段（`PALETTE_PROP`：曲线的 color、
+ * 散点 / 柱形系列的 facecolor，外加单根柱的 facecolor；引擎标了「不是系列」的除外）——文字、坐标轴这些颜色不归配色方案管，不给入口。
+ */
+function paletteLink(element: ManifestElement, prop: string): (() => void) | undefined {
+  // 单根柱（系列里的一根）也给：新手多半先点到一根柱上；配色方案照样按类别逐柱上色（ADR 0210 修订 2026-12-11）
+  const target = element.role === 'bar' ? 'facecolor' : PALETTE_PROP[element.role]
+  if (!paletteUi() || target !== prop || element.palette_series === false) return undefined
+  return revealPaletteSection
 }
 
 function FieldRow({
@@ -2765,6 +2779,7 @@ function FieldRow({
             value={String(value ?? '#000000')}
             onChange={(v) => write(v, true)}
             onGestureEnd={gesture.end}
+            onPalette={paletteLink(element, field.prop)}
           />
         </>
       )
