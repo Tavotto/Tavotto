@@ -301,14 +301,23 @@ def test_save_anthropic_entry_whose_model_list_is_only_at_the_root(client, gw, m
         ),
     )
     gw.routes = {"https://api.deepseek.com/anthropic/v1/messages": _j(ANTH_OK)}
-    resp = _post(client, vendor="custom", api_key=KEY, base_url="https://api.deepseek.com/anthropic")
+    resp = _post(
+        client, vendor="custom", api_key=KEY, base_url="https://api.deepseek.com/anthropic"
+    )
     body = resp.get_json()
     assert resp.status_code == 200, body
     conn = body["connection"]
-    assert conn["state"] == "ready" and conn["protocol"] == "anthropic" and conn["protocol_checked"] is True
+    assert (
+        conn["state"] == "ready"
+        and conn["protocol"] == "anthropic"
+        and conn["protocol_checked"] is True
+    )
     assert body["probe"]["protocol"] == "anthropic"
     rec = ai_providers.get(conn["id"])
-    assert rec["base_url"] == "https://api.deepseek.com/anthropic" and rec["default_model"] == "deepseek-flash"
+    assert (
+        rec["base_url"] == "https://api.deepseek.com/anthropic"
+        and rec["default_model"] == "deepseek-flash"
+    )
 
 
 def test_openai_host_with_gpt_prefers_responses(gw):

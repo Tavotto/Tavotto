@@ -263,8 +263,14 @@ def test_model_list_falls_back_to_the_root_for_an_anthropic_entry(monkeypatch):
         return None, "bad_response"
 
     monkeypatch.setattr(ai_catalog, "_fetch_models_at", fake)
-    assert ai_catalog.fetch_models("https://api.deepseek.com/anthropic", KEY) == (["deepseek-flash"], None)
-    assert asked == ["https://api.deepseek.com/anthropic/v1/models", "https://api.deepseek.com/v1/models"]
+    assert ai_catalog.fetch_models("https://api.deepseek.com/anthropic", KEY) == (
+        ["deepseek-flash"],
+        None,
+    )
+    assert asked == [
+        "https://api.deepseek.com/anthropic/v1/models",
+        "https://api.deepseek.com/v1/models",
+    ]
 
 
 def test_model_list_failure_reports_the_informative_reason(monkeypatch):
@@ -275,7 +281,9 @@ def test_model_list_failure_reports_the_informative_reason(monkeypatch):
 
 def test_plain_address_gets_a_single_model_list_attempt(monkeypatch):
     asked: list[str] = []
-    monkeypatch.setattr(ai_catalog, "_fetch_models_at", lambda b, u, k: (asked.append(u), (None, "bad_response"))[1])
+    monkeypatch.setattr(
+        ai_catalog, "_fetch_models_at", lambda b, u, k: (asked.append(u), (None, "bad_response"))[1]
+    )
     assert ai_catalog.fetch_models("https://gw.example", KEY) == (None, "bad_response")
     assert asked == ["https://gw.example/v1/models"]
 

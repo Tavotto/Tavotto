@@ -499,7 +499,9 @@ def anthropic_entry_root(base_url: str) -> str | None:
     if not segments or segments[-1].lower() != _ANTHROPIC_SEGMENT:
         return None
     rest = "/".join(segments[:-1])
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, ("/" + rest) if rest else "", "", ""))
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc, ("/" + rest) if rest else "", "", "")
+    )
 
 
 def model_list_urls(base_url: str) -> list[str]:
