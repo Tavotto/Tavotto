@@ -11,6 +11,7 @@ import {
   visualBounds,
 } from '@/lib/geometry'
 import { cn } from '@/lib/utils'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { hasActivePointerGesture } from '@/store/gestureCoordinator'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -132,6 +133,8 @@ function ContextBarBody() {
   const leftOpen = useUiStore((s) => s.leftOpen)
   const leftWidth = useUiStore((s) => s.leftWidth)
   const layout = useUiStore((s) => s.layout)
+  // 「数据」临时标签盖住画布时：选区还在，但画布上的浮动条不能漏到数据页预览上（#2860）；回到画布选区一个字没动，条自己回来
+  const dataDraftActive = useDataFigureStore((s) => s.draftActive)
 
   const [dragging, setDragging] = useState(false)
   const [dismissed, setDismissed] = useState(false)
@@ -255,6 +258,7 @@ function ContextBarBody() {
     !quickOpen &&
     !overlayDrawerOpen &&
     !modalOpen &&
+    !dataDraftActive &&
     !paletteOpen &&
     tool === 'select' &&
     !dismissed
