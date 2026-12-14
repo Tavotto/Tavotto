@@ -845,7 +845,10 @@ def test_eps_checks_encoded_pixels_at_source_density_not_output_ppi(sb_env, open
 
 @needs_worker
 @pytest.mark.parametrize("phase", ["freeze", "match"])
-def test_eps_rechecks_the_execution_for_the_selected_png(sb_env, opened, monkeypatch, phase):
+@pytest.mark.parametrize("change", ["rerun", "missing"])
+def test_eps_rechecks_the_execution_for_the_selected_png(
+    sb_env, opened, monkeypatch, phase, change
+):
     root = project(sb_env)
     client = opened(root)
     png = (root / "same.png").read_bytes()
@@ -854,19 +857,29 @@ def test_eps_rechecks_the_execution_for_the_selected_png(sb_env, opened, monkeyp
         (m, "_freeze_original_source") if phase == "freeze" else (ac, "validate_candidate")
     )
     operation = getattr(owner, name)
-    reruns = []
+    changes = []
 
-    def rerun_after_step(*args, **kwargs):
+    def lose_script(*args, **kwargs):
+        assert kwargs["existing_only"]
+        changes.append("missing")
+        raise m.NotFound()
+
+    def change_after_step(*args, **kwargs):
         result = operation(*args, **kwargs)
+        if change == "missing":
+            # The registry entry disappears while resolving the worker.
+            monkeypatch.setattr(m, "_engine_worker", lose_script)
+            return result
         # Even a rebuild of the very same script replaces the verified live Figure.
         with ThreadPoolExecutor(max_workers=1) as executor:
             rerun = executor.submit(
                 m.app.test_client().post, "/api/registry/probe", json={"script": "figure.py"}
             ).result(timeout=60)
-        reruns.append(rerun.get_json().get("registered"))
+        assert rerun.get_json().get("registered")
+        changes.append("rerun")
         return result
 
-    monkeypatch.setattr(owner, name, rerun_after_step)
+    monkeypatch.setattr(owner, name, change_after_step)
     payload = {
         "scope": "original",
         "filename": "rerun",
@@ -874,12 +887,22 @@ def test_eps_rechecks_the_execution_for_the_selected_png(sb_env, opened, monkeyp
         "ppi": 300,
         "original": {"figure_id": "same.png"},
     }
+    if change == "missing":
+        payload["original"].update(
+            w_mm=101.6, h_mm=76.2, px_w=400, px_h=300, source_kind="raster", flip_h=True
+        )
     response = client.post("/api/export", json=payload)
     data = response.get_json()
-    assert reruns == [True], data
+    assert changes == [change], data
+    assert response.status_code == 200, data
     assert data["status"] == "partial", data
     files = {item["format"]: item for item in data["outputs"]}
-    assert (Path(data["export_dir"]) / files["png"]["name"]).read_bytes() == png
+    assert files["png"]["status"] == "done"
+    delivered = Path(data["export_dir"]) / files["png"]["name"]
+    assert delivered.is_file()
+    if change == "rerun":
+        assert delivered.read_bytes() == png
+    assert (root / "same.png").read_bytes() == png
     assert files["eps"]["error"]["code"] == "eps_source_unverified"
 
 

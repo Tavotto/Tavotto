@@ -508,9 +508,12 @@ def test_all_formats_follow_the_canvas_choice_when_eps_is_requested(
         _path(body, "pdf")
     )
     assert calls
-    # 同选 EPS 但没有重画帧时，PDF 仍来自磁盘原件。
+    # 这次没有重画帧。即使脚本清单报有脚本、解析 worker 时已找不到它，
+    # 也只让 EPS 报无法取得 Figure，仍按磁盘原件合成带标注的 PDF。
     calls.clear()
-    _, plain = _post(client, _vector(["pdf", "eps"], [_label()], filename="disk"))
+    status, plain = _post(client, _vector(["pdf", "eps"], [_label()], filename="disk"))
+    assert status == 200 and plain["status"] == "partial", plain
+    assert _out(plain, "eps")["error"]["code"] == "eps_needs_live_figure"
     assert "PanelText" in _pdf_text(_path(plain, "pdf")) and not calls
 
 

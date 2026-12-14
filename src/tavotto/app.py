@@ -5913,7 +5913,14 @@ def _declared_density(source_path: Path) -> tuple[float, float] | None:
 
 def _disk_eps_execution_id(rel_id, artifact_sources):
     """Pin the live execution before freezing the file, including a cold start's absence."""
-    existing = _existing_export_figure(rel_id, artifact_source=(artifact_sources or {}).get(rel_id))
+    try:
+        existing = _existing_export_figure(
+            rel_id, artifact_source=(artifact_sources or {}).get(rel_id)
+        )
+    except NotFound:
+        # A registry refresh can remove the script between lookup and worker
+        # resolution. The selected file still has its own required read below.
+        return None
     if existing is None:
         return None
     worker, _, script = existing
@@ -6018,7 +6025,11 @@ def _produce_original_eps(
             **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
             **({"figure_origin": figure_origin} if figure_origin is not None else {}),
         )
-    except FigureIdentityChanged:
+    except (FigureIdentityChanged, NotFound) as exc:
+        if isinstance(exc, NotFound) and disk_figure is None:
+            raise
+        # The disk image has already been captured. A vanished script can
+        # invalidate EPS, but cannot invalidate the other formats.
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_source_unverified",
