@@ -54,15 +54,18 @@ from . import (
     launchscript,
     libmodule,
     nativesession,
+    onboardingstage,
     pool,
     preparation,
     projectenv,
     pyversionfix,
     rasterhint,
     registry,
+    runtelemetry,
     scriptargs,
     sourcelang,
     taskdiag,
+    telemetry,
     userenvs,
 )
 from .preparation import TARGET_SCRIPT
@@ -1095,6 +1098,8 @@ class Session:
     env_auto_replaced: dict | None = None
     #: 这个会话里每次真实执行尝试的账本（V2，ADR 0127）：原因码 · 与上次相比变了什么 · 结局
     ledger: execpolicy.AttemptLedger = dataclasses.field(default_factory=execpolicy.AttemptLedger)
+    #: 这次运行的匿名统计记录（`script_run_result`，CONSENT_VERSION 8；`runtelemetry.RunNote`）：每次 `begin_run` 换一份，只活在内存里
+    run_note: runtelemetry.RunNote | None = None
     #: 用户在本次运行里点过取消：之后到的失败不再触发任何额外执行（回退也不）
     cancel_requested: bool = False
     #: 最近一次自动换 Python 版本（`pyversionfix`）；None = 没发生过
@@ -2186,7 +2191,13 @@ class SessionService:
             epoch=nativesession.REGISTRY.project_epoch(sess.project_root),
         )
         # 新的一次用户发起的运行：回退预算与取消标记都从头算（ADR 0127）
+        self._flush_pending_run(
+            sess
+        )  # 上一次运行停在「等用户作答」没人答：它的失败终态在这里补发（一次运行至多一条）
         sess.ledger.begin_run()
+        sess.run_note = runtelemetry.RunNote(
+            run=sess.ledger.run, t0=time.monotonic(), desktop=bool(desktop)
+        )
         sess.cancel_requested = False
         sess.python_change_cancel = threading.Event()  # 新的一次运行用新事件：上次的取消不带过来
         sess.ledger.record(plan.plan_id, spec_key_of(plan))
@@ -2314,6 +2325,7 @@ class SessionService:
             except Exception:  # noqa: BLE001 — 换版本出错不能改写这次尝试已经发生的终局
                 LOG.exception("自动换 Python 版本失败 %s", done_plan.script)
             # native 成功的启动记录 + 运行默认值已在 app 的成功收口里同一次写入提交（`launchctx.basis_of`）——这里不再补写
+            run_props = None
             with sess.lock:
                 sess.ledger.close(attempt.attempt_id, outcome, code)
                 if done_plan.interpreter != sess.plan.interpreter:
@@ -2356,6 +2368,7 @@ class SessionService:
                         desktop=desktop,
                     )
                 attempt.finalized = True
+                run_props = self._run_ended(sess, attempt, done_result)
                 if refresh is not None:
                     sess.plan = refresh
                     sess.fingerprint = _fingerprint(refresh)
@@ -2366,9 +2379,86 @@ class SessionService:
                         for k, v in sess.actions.items()
                         if v.kind in (ACTION_RUN, ACTION_PREPARE, ACTION_ARM) and v.attempt_id
                     }
+            self._emit_run(sess.project_root, run_props)
             self._notify(sess)
 
         return _done
+
+    # ---- 一次运行的匿名统计（`script_run_result`，CONSENT_VERSION 8）：出处只有 `_done` 里「这次运行最后一次尝试落定」这一处 ----
+    @staticmethod
+    def _run_telemetry_active(sess: Session) -> bool:
+        """没同意（当前版本）/ 硬开关 / 引导舞台副本：连属性都不算。"""
+        try:
+            return telemetry.enabled() and not onboardingstage.is_stage_path(sess.project_root)
+        except Exception:  # noqa: BLE001 — 统计绝不影响运行
+            return False
+
+    def _run_ended(self, sess: Session, attempt: _Attempt, done_result) -> dict | None:
+        """会话锁内、`attempt.finalized` 落下之后调：这次运行走到终态了吗？是 → 回要发的属性（并立一次性标记），否则回 None。
+
+        不是终态：接上了下一次尝试（换入口 / native 回退 / 换版本重跑）；这次尝试不属于当前运行（被更新的重跑取代）；
+        结果是「需要输入」（等用户答）；失败卡上正等用户点「允许并运行」——只记 `pending`，由用户确认后接上的尝试或下一次运行补发。"""
+        try:
+            note = sess.run_note
+            if note is None or note.emitted or note.run != sess.ledger.run:
+                return None
+            records = sess.ledger.current()
+            if not records or not any(r.attempt_id == attempt.attempt_id for r in records):
+                return None  # 这次尝试不属于当前运行（被更新的重跑取代）
+            if not self._run_telemetry_active(sess):
+                note.emitted = True  # 这次运行不记（没同意）：此后也不再试
+                return None
+            note.note_fidelity(
+                done_result.failure_fidelity
+            )  # 被拦的类别在失败的那次尝试上，回退之后的终态里已经没有了：每次落定都先收进来
+            if (
+                not (sess.attempts and sess.attempts[-1] is attempt)
+                or records[-1].attempt_id != attempt.attempt_id
+            ):
+                return None  # 接上了下一次尝试（换入口 / native 回退 / 换版本重跑）：还没到终态
+            if done_result.status == preparation.STATUS_NEEDS_INPUT:
+                return None
+            if self._native_confirm_offered(sess):
+                note.asked, note.pending = True, True
+                note.t_end = time.monotonic()
+                return None
+            props = runtelemetry.properties(
+                [r.public() for r in records], note, now=time.monotonic()
+            )
+            if props is not None:
+                note.emitted = True
+            return props
+        except Exception:  # noqa: BLE001 — 统计绝不影响运行
+            LOG.debug("script_run_result 记录失败", exc_info=True)
+            return None
+
+    def _flush_pending_run(self, sess: Session) -> None:
+        """新的一次运行开始前（会话锁内）：上一次运行停在失败卡上没人作答，按那时的失败终态补发它那一条。"""
+        try:
+            note = sess.run_note
+            if note is None or note.emitted or not note.pending or note.run != sess.ledger.run:
+                return
+            note.emitted = True
+            if not self._run_telemetry_active(sess):
+                return
+            props = runtelemetry.properties(
+                [r.public() for r in sess.ledger.current()],
+                note,
+                now=note.t_end if note.t_end is not None else time.monotonic(),
+            )
+            self._emit_run(sess.project_root, props)
+        except Exception:  # noqa: BLE001
+            LOG.debug("script_run_result 补发失败", exc_info=True)
+
+    @staticmethod
+    def _emit_run(project_root: str, props: dict | None) -> None:
+        if props is None:
+            return
+        try:
+            if telemetry.enabled() and not onboardingstage.is_stage_path(project_root):
+                telemetry.capture(runtelemetry.EVENT, props)
+        except Exception:  # noqa: BLE001 — 遥测不是运行的一部分
+            LOG.debug("script_run_result 发送失败", exc_info=True)
 
     # ---- 执行回退（V2，ADR 0127）----
     def _decline(self, sess: Session, attempt: _Attempt, reason: str) -> None:

@@ -650,6 +650,24 @@ def test_every_client_event_is_accepted_end_to_end(upstream):
             "unmet_scale": False,
             "unmet_other": False,
         },
+        "script_run_result": {
+            "outcome": "succeeded",
+            "executions": 2,
+            "native_runs": 1,
+            "fell_back": True,
+            "asked_user": False,
+            "code": "none",
+            "declined": "none",
+            "app_mode": "desktop",
+            "elapsed_bucket": "5_30s",
+            "blocked_savefig": True,
+            "blocked_write": False,
+            "blocked_delete": False,
+            "blocked_rename": False,
+            "blocked_probe": True,
+            "blocked_listdir": False,
+            "blocked_other": False,
+        },
     }
     assert set(samples) == set(client.EVENTS), "新增事件要在这里补一条样例"
     auto = {"app_version": "0.8.0", "platform": "linux", "arch": "x86_64", "distribution": "pip"}

@@ -679,6 +679,90 @@ _PRO_UNMET = (
 )
 _PRO_FIGURES_MAX = 100
 
+# ---- script_run_result（客户端 CONSENT_VERSION 8）的闭集词表：与 `engine/runtelemetry.py` 逐条对拍
+# （`tests/test_telemetry_proxy.py::test_client_and_proxy_contracts_match`）。全是闭集枚举、布尔与有界整数，白名单仍没有 dict / list。
+_RUN_OUTCOMES = (
+    "succeeded",
+    "failed",
+    "cancelled",
+)
+_RUN_CODES = (
+    "none",
+    "other",
+    "cancelled",
+    "missing_dependency",
+    "missing_input",
+    "script_error",
+    "script_exited",
+    "script_needs_arguments",
+    "script_entry_missing",
+    "script_source_missing",
+    "safe_file_operation_blocked",
+    "write_outside_roots",
+    "no_figures_captured",
+    "no_figures_captured_silent",
+    "worker_build_timeout",
+    "output_folder_read_only",
+    "interpreter_cache_denied",
+    "explicit_python_unusable",
+    "project_python_unusable",
+    "engine_files_incomplete",
+    "import_folder_unreadable",
+    "import_folder_abi_mismatch",
+    "image_format_mismatch",
+    "module_blocked_by_os_policy",
+    "registration_failed",
+    "multiple_stem_conflict",
+    "script_needs_input",
+    "script_uses_gui_dialog",
+    "script_is_library",
+    "relative_import",
+    "env_var_missing",
+    "input_eof",
+    "installed_import_fails",
+)
+_RUN_DECLINED = (
+    "none",
+    "other",
+    "project_reopened",
+    "superseded",
+    "not_desktop_initiated",
+    "fallback_disabled",
+    "policy_safe_only",
+    "not_blocked",
+    "cancelled",
+    "plan_stale",
+    "already_fell_back",
+    "native_to_safe",
+    "no_new_root_cause",
+    "not_runnable",
+    "interpreter_changed",
+    "plan_unavailable",
+    "launch_failed",
+    "attempt_cap",
+)
+_RUN_APP_MODES = (
+    "desktop",
+    "browser",
+)
+_RUN_ELAPSED = (
+    "lt_1s",
+    "1_5s",
+    "5_30s",
+    "30_120s",
+    "gt_120s",
+)
+_RUN_BLOCKED = (
+    "savefig",
+    "write",
+    "delete",
+    "rename",
+    "probe",
+    "listdir",
+    "other",
+)
+_RUN_COUNT_MAX = 20
+
 EVENTS: dict[str, dict[str, dict]] = {
     "telemetry_enabled": {"source": enum("first_run", "settings")},
     "app_started": {"app_mode": enum("desktop", "browser")},
@@ -864,6 +948,18 @@ EVENTS: dict[str, dict[str, dict]] = {
         "figures": integer(_PRO_FIGURES_MAX),
         "elapsed_bucket": enum(*_PRO_ELAPSED),
         **{f"unmet_{_m}": BOOL for _m in _PRO_UNMET},
+    },
+    "script_run_result": {
+        "outcome": enum(*_RUN_OUTCOMES),
+        "executions": integer(_RUN_COUNT_MAX),
+        "native_runs": integer(_RUN_COUNT_MAX),
+        "fell_back": BOOL,
+        "asked_user": BOOL,
+        "code": enum(*_RUN_CODES),
+        "declined": enum(*_RUN_DECLINED),
+        "app_mode": enum(*_RUN_APP_MODES),
+        "elapsed_bucket": enum(*_RUN_ELAPSED),
+        **{f"blocked_{_b}": BOOL for _b in _RUN_BLOCKED},
     },
 }
 
