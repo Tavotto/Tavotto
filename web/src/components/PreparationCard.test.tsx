@@ -752,7 +752,7 @@ describe('safe → native 回退成功：默认句子不变，详情里补一行
     const line = panel().querySelector('[data-prep-line]')!.textContent
     expect(panel().textContent).not.toContain('真实文件')
     await toggleDetails()
-    expect(details()!.textContent).toContain('已自动换成按真实文件运行')
+    expect(details()!.textContent).toContain('已改用原样运行')
     expect(details()!.textContent).toContain('不会写回脚本')
     expect(panel().querySelector('[data-prep-line]')!.textContent).toBe(line) // 默认句子没动
     expect(note()).not.toBeNull()
@@ -766,7 +766,7 @@ describe('safe → native 回退成功：默认句子不变，详情里补一行
     )
     await toggleDetails()
     expect(note()).not.toBeNull()
-    expect(details()!.textContent).toContain('已自动换成按真实文件运行')
+    expect(details()!.textContent).toContain('已改用原样运行')
   })
 
   it('描述符说能写回就不说「不会写回」（事实读后端，不在前端推）', async () => {
@@ -774,7 +774,7 @@ describe('safe → native 回退成功：默认句子不变，详情里补一行
     useUiStore.setState({ guideCard: 'card' })
     await openWith(report({ ...STATES.completedFallback, captured: [{ ...fig('a'), execution_profile: 'native', can_writeback_source: true }] }))
     await toggleDetails()
-    expect(details()!.textContent).toContain('已自动换成按真实文件运行')
+    expect(details()!.textContent).toContain('已改用原样运行')
     expect(details()!.textContent).not.toContain('不会写回脚本')
   })
 
@@ -3646,7 +3646,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
   describe('safe 被自己的守卫拦下、后端没有回退（file_ops_blocked 的死胡同只剩这一种成因）', () => {
     it.each([
       ['fileOpsBlockedSafeOnly', '只用安全运行'],
-      ['fileOpsBlockedOff', '原样运行被关掉了'],
+      ['fileOpsBlockedOff', '原样运行已关闭'],
     ] as const)('%s：按账本里的闭集理由说一句具体的话，没有主按钮', async (name, snippet) => {
       await mount()
       await openWith(report(STATES[name]))
@@ -4266,7 +4266,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(report(STATES.failedAfterFallback))
       expect(panel().dataset.prepState).toBe('failed')
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('安全运行无法照常执行，改用原样运行后仍然失败')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('已改用原样运行，仍然失败')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.textContent).toBe('再试一次')
       expect(panel().textContent).not.toContain('safe_file_operation_blocked')
@@ -4995,7 +4995,7 @@ describe('脚本出错卡（UX 3.1）：标题 + 一句原因 + 折叠的「技�
     expect(text).toContain('位置：第 6 行')
     expect(text).toContain('6 | ax.plot(x, y)')
     expect(panel().querySelector('[data-prep-fix-copied]')!.textContent).toBe(
-      '修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。',
+      '修复说明已复制，可粘贴到编写此脚本的 AI 工具（如 ChatGPT、Claude 或 Codex），修改后点按「重新运行」。',
     )
     expect(primary()?.textContent).toBe('重新运行')
     expect(primary()?.dataset.prepPrimary).toBe('run')
