@@ -159,6 +159,7 @@ ggplot_serve <- function(spec, token, plot_for) {
   if (is.null(captured)) return(1L)
   send(list(bridge_event = "barrier", reason = "script_end", stems = list(spec$stem)))
 
+  font_notes <- character()
   edits_from <- function(request) {
     if (!identical(request$stem, spec$stem)) stop("Unknown ggplot object.")
     patches <- request$payload$patches
@@ -180,7 +181,9 @@ ggplot_serve <- function(spec, token, plot_for) {
       }
       edits[[patch$gid]][[patch$prop]] <- patch$value
     }
-    edits
+    sanitized <- adapter$ggplot_font_edits(captured$state, edits)
+    font_notes <<- sanitized$unavailable
+    sanitized$edits
   }
 
   repeat {
@@ -211,6 +214,9 @@ ggplot_serve <- function(spec, token, plot_for) {
           edits <- edits_from(request)
           result <- list(ok = TRUE, svg = adapter$render_ggplot(captured$state, edits),
                          manifest = adapter$ggplot_manifest(captured$state, spec$stem, edits))
+          if (length(font_notes)) {
+            result$warnings <- as.list(sprintf("native_font_unavailable: %s", font_notes))
+          }
           if (isTRUE(request$payload$include_fonts)) {
             result$fonts <- as.list(unique(systemfonts::system_fonts()$path))
           }

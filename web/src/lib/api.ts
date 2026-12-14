@@ -3300,6 +3300,8 @@ export interface EditableField {
   options?: string[]
   /** This renderer only accepts the listed values for this field. */
   strict_options?: boolean
+  /** 接受本机已安装的具体字体名（原生 R 图的 fontfamily，ADR 0224 修订）：引擎核对，不在 options 里也可写 */
+  installed_family?: boolean
   /**
    * `options` 里**这个运行时画不出来**的那几个。
    *

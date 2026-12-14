@@ -2218,6 +2218,38 @@ ggplot_installed_text_fonts <- function() {
   stats::setNames(fonts$family[valid], names(ggplot_font_families)[valid])
 }
 
+# A concrete family name is usable only when the native font system really owns
+# a family of that name. systemfonts silently answers an unknown name with some
+# other face, so the answer's family must equal the request (case-insensitive);
+# "closest match" is never accepted. Returns the system's spelling, or NULL.
+ggplot_named_family <- function(name) {
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(name)) return(NULL)
+  info <- tryCatch(systemfonts::font_info(family = name), error = function(error) NULL)
+  if (is.null(info) || !nrow(info)) return(NULL)
+  found <- info$family[[1L]]
+  if (is.na(found) || !identical(tolower(found), tolower(name))) return(NULL)
+  found
+}
+
+# Drop font-family edits that cannot be honoured on this machine instead of
+# failing the whole render: the element keeps its original family and the
+# caller reports `native_font_unavailable`. The stored override keeps its name.
+ggplot_font_edits <- function(state, edits) {
+  unavailable <- character()
+  for (gid in names(edits)) {
+    value <- edits[[gid]]$fontfamily
+    if (!is.character(value) || length(value) != 1L || is.na(value)) next
+    target <- state$text_targets[[gid]]
+    ok <- value %in% names(ggplot_font_families) || value %in% ggplot_text_family(target) ||
+      !is.null(ggplot_named_family(value))
+    if (!ok) {
+      edits[[gid]]$fontfamily <- NULL
+      unavailable <- c(unavailable, value)
+    }
+  }
+  list(edits = Filter(length, edits), unavailable = unique(unavailable))
+}
+
 ggplot_text_family <- function(target) {
   if (!length(target$font_families)) return(NULL)
   family <- target$paint$fontfamily
@@ -2276,6 +2308,8 @@ ggplot_text_paint <- function(target, edits) {
     } else if (prop == "fontfamily" && !is.null(family) &&
                value %in% c(family, names(target$font_families))) {
       if (value != family) paint$fontfamily <- target$font_families[[value]]
+    } else if (prop == "fontfamily" && !is.null(family) && !is.null(named <- ggplot_named_family(value))) {
+      paint$fontfamily <- named
     } else if (!is.null(face[[prop]]) && value %in% ggplot_face_options[[prop]]) {
       face[[prop]] <- value
     } else {
@@ -3013,10 +3047,14 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       family <- list(prop = "fontfamily", type = "enum",
                      value = if (is.null(requested)) family_original else requested,
                      options = as.list(unique(c(family_original, names(target$font_families)))),
-                     strict_options = TRUE)
+                     strict_options = TRUE, installed_family = TRUE)
       if (!is.null(requested)) {
         family$value_original <- family_original
-        if (requested != family_original) family$resolved_family <- target$font_families[[requested]]
+        if (requested != family_original) {
+          family$resolved_family <- if (requested %in% names(target$font_families)) {
+            target$font_families[[requested]]
+          } else ggplot_named_family(requested)
+        }
       }
       editable[[length(editable) + 1L]] <- family
     }

@@ -35,6 +35,7 @@ if (identical(request$operation, "anchor")) {
   captured <- adapter$capture_ggplot(plot, frame, palettes)
   edits <- list()
   for (patch in request$residual) edits[[patch$gid]][[patch$prop]] <- patch$value
+  edits <- adapter$ggplot_font_edits(captured$state, edits)$edits
   measured <- NULL
   if (!is.null(request$png)) {
     measured <- adapter$preview_ggplot_png(captured$state, edits, request$png, request$width, TRUE)

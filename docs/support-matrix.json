@@ -75,6 +75,7 @@
         "plain-text axis title RGB color",
         "plain-text plot title, subtitle, caption and axis title text and font size",
         "generic sans-serif, serif and monospace fonts for supported plot and axis titles",
+        "installed font family names and the canvas style font and size for supported plot titles, axis titles and axis tick labels, kept as figure overrides without source writeback",
         "single-group plain-text axis tick labels RGB color per side on a single-panel plot",
         "number format for axis, continuous colorbar and binned colorbar labels that match the trained numeric values",
         "fixed tick positions in data units on supported linear and base-10 logarithmic continuous colorbars, including verified R source writeback",
