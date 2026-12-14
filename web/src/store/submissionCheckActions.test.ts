@@ -25,7 +25,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
   requestRender: (...a: unknown[]) => requestRender(...a),
 }))
 
-import { invalidateFigureSnapshots, useDocumentStore } from './documentStore'
+import { captureFigureSnapshotSave, invalidateFigureSnapshots, mergeSavedFigureSnapshots, useDocumentStore } from './documentStore'
 import { renderKeyOf, useRenderStore } from './renderStore'
 import { useUiStore } from './uiStore'
 import {
@@ -256,6 +256,41 @@ describe('落地', () => {
     expect(s().doc.page.w).toBe(81.3)
     expect(requestRender).toHaveBeenCalled()
     expect(useSubmitStore.getState()).toMatchObject({ phase: 'setup', failure: 'stale', busy: false })
+  })
+
+  it('核对开始前已排队的自动保存在等待期间落盘（回执写回 figureSnapshot）：不算用户改过，第一次就写进去（#2919）', async () => {
+    // 复现：导出 → 投稿核对。顶栏「正在保存…」那一次自动保存的回执，恰好在计划请求在路上时回来，
+    // 把 `figureSnapshot` 合进面板对象。它是保存链写回的派生证据，不是用户编辑；
+    // 旧判据拿整个对象 JSON 比，第一次必报「画布被改过」，第二次回执已合入才过。
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    submissionCheckPlan.mockImplementation(async () => {
+      mergeSavedFigureSnapshots(captureFigureSnapshotSave(s().buildProject()), {
+        pa: { version: 1, sourceId: 'f_pa.pdf', patchHash: 'h', receiptId: 'r', snapshotId: 's' },
+      })
+      return widened(ids)
+    })
+    expect(await runSubmitCheck()).toBeNull()
+    expect(s().doc.page.w).toBe(89)
+    expect(useSubmitStore.getState()).toMatchObject({ phase: 'result', failure: null, busy: false })
+  })
+
+  it('同样的自动保存回执落盘时用户也真的改了图：照样报「画布被改过」', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    submissionCheckPlan.mockImplementation(async () => {
+      mergeSavedFigureSnapshots(captureFigureSnapshotSave(s().buildProject()), {
+        pa: { version: 1, sourceId: 'f_pa.pdf', patchHash: 'h', receiptId: 'r', snapshotId: 's' },
+      })
+      s().commit(literal('手改'), (d) => {
+        d.page.h = 70
+      })
+      return widened(ids)
+    })
+    expect(await runSubmitCheck()).toBe('stale')
+    expect(s().doc.page.w).toBe(81.3)
   })
 
   it('重开后挂着存档预览的图：后端第一次真跑脚本摘掉存档是核对自己引起的，不算「核对途中被改过」（#2866）', async () => {
