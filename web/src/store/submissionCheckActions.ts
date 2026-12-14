@@ -92,6 +92,25 @@ export const useSubmitStore = create<SubmitState>(() => ({ ...INITIAL, open: fal
 const hist = (): UiMessage => msg('history.submissionCheck', undefined, 'workspace')
 const same = (v: unknown): string => JSON.stringify(v ?? null)
 
+/**
+ * 「画布还是出发时那样」的比对键：这块画布上用户的内容 = 全部对象（去掉保存链写回的回执）+ 页面。
+ *
+ * 面板上的 `figureSnapshot` / `chartSource` 是**自动保存的回执**（`mergeSavedDocumentSources` 在保存响应回来时合进对象），
+ * 不是用户编辑，也不进撤销历史。顶栏还写着「正在保存…」时开始核对，那次保存的回执恰好在计划请求在路上时回来，
+ * 整个对象 JSON 就对不上了：第一次必报「核对途中画布被改过」，回执合入后再点才过（#2919）。
+ * 只去掉这两个回执字段；覆盖、位置、尺寸、文字、页面、图表模型等用户内容一个都不放宽——真改过照样报。
+ */
+function contentKey(c: Pick<CanvasData, 'objects' | 'page'>): string {
+  return same({
+    objects: c.objects.map((o) => {
+      if (o.type !== 'panel' || (o.figureSnapshot === undefined && o.chartSource === undefined)) return o
+      const { figureSnapshot: _f, chartSource: _c, ...rest } = o
+      return rest
+    }),
+    page: c.page,
+  })
+}
+
 /** 打开对话框：期刊默认取当前画布绑定的那本（没绑定 = 只突出「选一本期刊」） */
 export function openSubmitDialog(from: 'export' | null = null): void {
   const doc = useDocumentStore.getState().doc
@@ -155,7 +174,7 @@ function prepare(c: CanvasData): Prepared | SubmitSkipReason {
   if (!panels.every((p) => resizable(p) && !p.locked)) return 'not_editable'
   const texts = shown.filter((o): o is TextObject => o.type === 'text')
   return {
-    b0: same({ objects: c.objects, page: c.page }),
+    b0: contentKey(c),
     body: {
       key: c.id,
       page: { w: c.page.w, h: c.page.h },
@@ -247,7 +266,7 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
     const moved =
       !sameLoad ||
       now.txn != null ||
-      allCanvases().some((c) => prepared.has(c.id) && same({ objects: c.objects, page: c.page }) !== prepared.get(c.id)!.b0) ||
+      allCanvases().some((c) => prepared.has(c.id) && contentKey(c) !== prepared.get(c.id)!.b0) ||
       useSubmitStore.getState().journal !== journal
     if (moved) {
       if (sameLoad) replay(sent)
