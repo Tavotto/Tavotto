@@ -724,6 +724,15 @@ def test_background_polling_slows_down_for_quiet_shares(
     assert _background_rounds(monkeypatch, start, 24) == expected_per_day
 
 
+def test_fake_server_expiry_follows_the_clock_not_a_calendar_date(on, renders):
+    """2026-12-14 main 红的根因：假服务端把到期日写死成 2026-12-25，过了那天附近，
+    按「安静 N 天」推演时间的测试里分享先到期、不再被轮询。到期必须像真服务端一样是「此刻 + 30 天」。"""
+    sid = share_ok()["share"]["share_id"]
+    assert reviewinbox.get(sid)["expires_ts"] >= time.time() + 29 * 86400
+    assert reviewshare.poll_once(force=True)["polled"] == 1
+    assert reviewinbox.get(sid)["expires_ts"] >= time.time() + 29 * 86400
+
+
 def test_new_comment_and_manual_refresh_are_not_held_back_by_the_slowdown(on, renders, monkeypatch):
     sid = share_ok()["share"]["share_id"]
     now = reviewinbox.get(sid)["updated_ts"] + 10 * 86400
