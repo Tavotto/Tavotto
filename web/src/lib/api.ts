@@ -11056,6 +11056,17 @@ export interface RuntimeAssetInfo {
 export const runtimeAssetName = (asset: Pick<RuntimeAssetInfo, 'stem' | 'display_name'>): string =>
   asset.display_name || asset.stem
 
+/**
+ * 捕获进画布的图叫什么：R 图（`capture_source: 'ggplot2'`）的 `stem` 是 `ggplot2-<哈希>` 的内部身份，
+ * 不给用户看，改用脚本名（去目录去扩展名，与 Python 图「用脚本名」一致）；其余捕获仍用 `stem`（#2891）。
+ */
+export const descriptorName = (d: Pick<CapturedFigureDescriptor, 'capture_source' | 'script' | 'stem'>): string => {
+  if (d.capture_source !== 'ggplot2') return d.stem
+  const base = d.script.split(/[/\\]/).pop() ?? d.script
+  const dot = base.lastIndexOf('.')
+  return (dot > 0 ? base.slice(0, dot) : base) || d.stem
+}
+
 /** runtime 素材清单。**只读**：后端绝不因此执行脚本。 */
 export const fetchRuntimeAssets = () =>
   jsonFetch<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')

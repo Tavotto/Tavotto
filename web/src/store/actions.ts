@@ -50,6 +50,7 @@ import {
   panelSrc,
   engineErrorMsg,
   EngineError,
+  descriptorName,
   type CapturedFigureDescriptor,
   type ManifestElement,
   type PanelInfo,
@@ -328,12 +329,12 @@ export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, at
       ...(desc.run_config ? { runConfig: desc.run_config } : {}),
     },
     overrides: [],
-    name: desc.stem,
+    name: descriptorName(desc),
     figureFrame: FIGURE_FRAME_VERSION,
     ...box,
   }
   const statusBefore = useUiStore.getState().status
-  commit(hist('addPanel', { name: desc.stem }), (d) => {
+  commit(hist('addPanel', { name: descriptorName(desc) }), (d) => {
     applyMoves(d.objects, plan.moves)
     d.objects.push(obj)
   })
@@ -4507,11 +4508,11 @@ export function replaceRuntimeFigure(panelId: string, desc: CapturedFigureDescri
   if (panel?.type !== 'panel' || panel.fileKind !== 'runtime' || panel.fileId === desc.asset_id) return false
   if (useUiStore.getState().elementPanelId === panelId) useUiStore.getState().setElementPanel(null)
   const [w, h] = desc.size_mm
-  commit(hist('replaceAsset', { name: desc.stem }), (d) => {
+  commit(hist('replaceAsset', { name: descriptorName(desc) }), (d) => {
     const o = d.objects.find((x) => x.id === panelId)
     if (o?.type !== 'panel') return
     // 画布名还是旧图当初自动起的名字（`figureCanvasName` = 图名；用户没改过）：同一条历史里跟着改成新图名；改过名就不动
-    if (o.source?.stem && d.name === o.source.stem) d.name = desc.stem
+    if (o.source?.stem && d.name === o.source.stem) d.name = descriptorName(desc)
     clearAdoption(o)
     o.fileId = desc.asset_id
     o.fileKind = 'runtime'
@@ -4531,7 +4532,7 @@ export function replaceRuntimeFigure(panelId: string, desc: CapturedFigureDescri
       ...(desc.run_config ? { runConfig: desc.run_config } : {}),
     }
     delete o.cost
-    o.name = desc.stem
+    o.name = descriptorName(desc)
     o.overrides = []
     // 这两份都钉在旧素材的 fileId 上（`validFigureSnapshot(snapshot, fileId)`），换了图源就是无效记录
     delete o.figureSnapshot
