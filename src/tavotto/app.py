@@ -17354,7 +17354,9 @@ def _vector_measure_precheck(panel: dict) -> tuple[str, list]:
     # 判据只有一份：`layoutannotate.panel_script`（插件的量与排版绑定同它）。冻结 = `figureOrigin` 与对不上的快照；
     # 脚本图带的输出归档收据、运行时捕获的图在注册表里有脚本就是活图
     _info, why = la.panel_script(panel, current_registry())
-    if why is not None:
+    # `no_script`（注册表里没有这张图的脚本）由取 worker 那一步照实报（`_VectorFresh.worker_for`，读同一份注册表），
+    # 而且没有脚本的图 `_vector_measure_key` 本来就不缓存、冒充不了活图——这里只拦「冻结 / runtime 标记不一致」这类先于缓存键必须判的
+    if why is not None and why != "no_script":
         raise la.PanelUnavailable(why)
     fid = panel.get("fileId")
     if not isinstance(fid, str) or not fid:
