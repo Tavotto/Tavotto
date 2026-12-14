@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertMention, matchFiles, mentionAt, mentionsDataFile, namedDataFiles } from './dataMention'
+import { appendMentions, insertMention, matchDroppedFiles, matchFiles, mentionAt, mentionsDataFile, namedDataFiles } from './dataMention'
 
 const FILES = ['data/patch_clamp.csv', 'data/growth.csv', 'raw/2024/Growth-curve.xlsx']
 
@@ -54,5 +54,25 @@ describe('namedDataFiles：点到了哪些文件、是不是用 @ 点的', () =>
     ['把图例移到左上角', []],
   ])('%s', (text, want) => {
     expect(namedDataFiles(text, FILES)).toEqual(want)
+  })
+})
+
+describe('拖入文件认成项目里的数据文件', () => {
+  const entries = [
+    { path: 'data/Growth.csv', size: 10 },
+    { path: '@data/runs/growth.csv', size: 10 },
+    { path: 'data/other.dat', size: 7 },
+  ]
+  it('同名（不分大小写）且字节数相同才算；同名的两处都带上；不看后缀', () => {
+    expect(matchDroppedFiles([{ name: 'growth.csv', size: 10 }], entries)).toEqual({ matched: ['data/Growth.csv', '@data/runs/growth.csv'], unmatched: 0 })
+    expect(matchDroppedFiles([{ name: 'other.dat', size: 7 }], entries)).toEqual({ matched: ['data/other.dat'], unmatched: 0 })
+  })
+  it('大小不同 / 清单里没有：记为认不到，一个都不 @', () => {
+    expect(matchDroppedFiles([{ name: 'growth.csv', size: 11 }, { name: 'x.csv', size: 1 }], entries)).toEqual({ matched: [], unmatched: 2 })
+  })
+  it('接在已有文字后面，已 @ 过的不重复', () => {
+    expect(appendMentions('', ['a.csv'])).toBe('@a.csv ')
+    expect(appendMentions('画图', ['a.csv'])).toBe('画图 @a.csv ')
+    expect(appendMentions('画图 @a.csv ', ['a.csv', 'b.csv'])).toBe('画图 @a.csv @b.csv ')
   })
 })

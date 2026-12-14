@@ -102,7 +102,7 @@ let host: HTMLDivElement
 
 const textObj = () => ({ id: 't1', type: 'text', x: 10, y: 80, w: 20, h: 6, text: 'A', sizePt: 8 }) as unknown as PanelObject
 
-async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean } = {}) {
+async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean; plan?: boolean } = {}) {
   await useDocumentStore.getState().switchDocument(emptyProject(), 'd_data_chat')
   const objects = [...(opts.panel ? [panelObj()] : []), ...(opts.vector ? [textObj()] : [])]
   if (objects.length) useDocumentStore.setState((s) => ({ doc: { ...s.doc, objects } }) as never)
@@ -110,7 +110,7 @@ async function mount(enabled: boolean, opts: { panel?: boolean; vector?: boolean
   useUiStore.setState({ elementPanelId: null, selectedGids: [] } as never)
   useAiStore.setState({
     sessions: [],
-    caps: capsOf([agentCaps()], { data_figure_enabled: enabled, ...(opts.vector ? { change_plan_enabled: true } : {}) }),
+    caps: capsOf([agentCaps()], { data_figure_enabled: enabled, ...(opts.vector || opts.plan ? { change_plan_enabled: true } : {}) }),
     agent: 'codex',
     start: editStart,
   } as never)
@@ -671,5 +671,89 @@ describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话�
     await mountHandoff()
     await act(async () => q<HTMLButtonElement>('[data-chat-cards-adjust]')!.click())
     expect(showChatDraft).toHaveBeenCalled()
+  })
+})
+
+/**
+ * 没选中图时把文件拖进输入框（1.0.0 验收 F29，#2918）：放下区亮着就必须有结果。
+ * 判据的主语：松手之后输入框里的文字（项目里的数据文件 = 等同于 `@` 它）与那一句说明（`data-ai-drop-note`）——不许什么都不发生。
+ */
+describe('没选图时拖入文件：认到就 @，认不到说一句', () => {
+  const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))
+  const drop = async (files: File[]) => {
+    const ev = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'dataTransfer', { value: { files, types: ['Files'] } })
+    await act(async () => {
+      q('[data-ai-composer]')!.dispatchEvent(ev)
+    })
+    await flush()
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await flush()
+  }
+  const data = (name: string, size: number) => new File([new Uint8Array(size)], name, { type: 'text/csv' })
+
+  it('项目里的数据文件（同名同大小，不按后缀）：输入框里多出 @路径，没有说明', async () => {
+    await mount(true, { plan: true })
+    await drop([data('growth.csv', 10)])
+    expect(input().value).toBe('@data/growth.csv ')
+    expect(q('[data-ai-drop-note]')).toBeNull()
+  })
+
+  it('已经打了字：接在后面；同一份再拖一次不重复', async () => {
+    await mount(true, { plan: true })
+    await type('比较各组')
+    await drop([data('growth.csv', 10)])
+    expect(input().value).toBe('比较各组 @data/growth.csv ')
+    await drop([data('growth.csv', 10)])
+    expect(input().value).toBe('比较各组 @data/growth.csv ')
+  })
+
+  it('项目里没有的文件（同名但大小不同也算）：不动输入框，说一句原因', async () => {
+    await mount(true, { plan: true })
+    await drop([data('growth.csv', 99)])
+    expect(input().value).toBe('')
+    expect(q('[data-ai-drop-note="notProjectData"]')?.textContent).toBe(ai('dataChat.dropNotProjectData'))
+  })
+
+  it('一批里有认到的也有认不到的：认到的 @，认不到的照样说一句；再打字说明收起', async () => {
+    await mount(true, { plan: true })
+    await drop([data('patch_clamp.csv', 20), data('other.xlsx', 5)])
+    expect(input().value).toBe('@data/patch_clamp.csv ')
+    expect(q('[data-ai-drop-note="notProjectData"]')).not.toBeNull()
+    await type('@data/patch_clamp.csv 画图')
+    expect(q('[data-ai-drop-note]')).toBeNull()
+  })
+
+  it('清单还没读回来时拖入：等清单读完再认，不会因为「还没读」误说不在项目里', async () => {
+    let release: ((v: unknown) => void) | undefined
+    filesAll.mockImplementation(() => new Promise((r) => (release = r)) as never)
+    await mount(true, { plan: true })
+    useDataFigureStore.getState().clear()
+    const pending = drop([data('growth.csv', 10)])
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await act(async () => release!({ files: [{ path: 'data/growth.csv', size: 10 }], truncated: false }))
+    await pending
+    expect(input().value).toBe('@data/growth.csv ')
+    expect(q('[data-ai-drop-note]')).toBeNull()
+  })
+
+  it('位图仍进矢量助手的参考图，不当数据文件', async () => {
+    await mount(true, { plan: true })
+    await drop([new File([PNG], 'ref.png', { type: 'image/png' })])
+    expect(q('[data-ai-vector-ref]')).not.toBeNull()
+    expect(input().value).toBe('')
+    expect(q('[data-ai-drop-note]')).toBeNull()
+  })
+
+  it('只有「从数据出图」、没有矢量助手：位图也不静默丢，说先选一张图', async () => {
+    await mount(true)
+    await drop([new File([PNG], 'ref.png', { type: 'image/png' })])
+    expect(q('[data-ai-drop-note="imageNeedsFigure"]')?.textContent).toBe(ai('dataChat.dropImageNeedsFigure'))
+  })
+
+  it('只有矢量助手、没有「从数据出图」：非位图文件说一句只收哪几种参考图', async () => {
+    await mount(false, { plan: true })
+    await drop([data('growth.csv', 10)])
+    expect(q('[data-ai-drop-note="notImage"]')?.textContent).toBe(ai('dataChat.dropNotImage'))
   })
 })

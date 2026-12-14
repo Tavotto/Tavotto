@@ -501,6 +501,9 @@ export default interface Resources {
         "now": "{{label}}：暂按「{{value}}」绘制",
         "problem": "未能新建图形，请在数据页查看原因。"
       },
+      "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
+      "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
+      "dropNotProjectData": "该文件不在当前项目目录中，移入后可用 @ 选取。",
       "emptyHint": "也可以直接在下面说想从数据里看到什么，输入 @ 选数据文件。",
       "end": "结束",
       "error": {

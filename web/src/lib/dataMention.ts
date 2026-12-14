@@ -58,3 +58,31 @@ export function namedDataFiles(text: string, paths: readonly string[]): { path: 
 export function mentionsDataFile(text: string, paths: readonly string[]): boolean {
   return namedDataFiles(text, paths).length > 0
 }
+
+/**
+ * 拖进输入框的文件认成项目里的哪些数据文件：同名（不分大小写）且字节数相同。
+ * 浏览器给的 `File` 没有路径，所以「是不是项目里那一份」只能这样认；清单本身是后端按内容认出来的数据文件，不按后缀。
+ */
+export function matchDroppedFiles(
+  files: readonly { name: string; size: number }[],
+  entries: readonly { path: string; size: number }[],
+): { matched: string[]; unmatched: number } {
+  const matched: string[] = []
+  let unmatched = 0
+  for (const f of files) {
+    const name = f.name.toLowerCase()
+    const hits = entries.filter((e) => e.size === f.size && e.path.slice(e.path.lastIndexOf('/') + 1).toLowerCase() === name)
+    if (hits.length === 0) unmatched += 1
+    for (const h of hits) if (!matched.includes(h.path)) matched.push(h.path)
+  }
+  return { matched, unmatched }
+}
+
+/** 把一批 `@路径` 接在输入框文字后面（已经 `@` 过的不重复）；前面有字时空一格 */
+export function appendMentions(text: string, paths: readonly string[]): string {
+  const have = new Set(Array.from(text.matchAll(/(?:^|\s)@(\S+)/g), (m) => m[1]!))
+  const add = paths.filter((p) => !have.has(p))
+  if (add.length === 0) return text
+  const head = text.length === 0 || /\s$/.test(text) ? text : `${text} `
+  return `${head}${add.map((p) => `@${p}`).join(' ')} `
+}
