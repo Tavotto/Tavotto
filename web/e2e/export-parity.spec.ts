@@ -133,6 +133,8 @@ for (const [scope, fileId] of [
 ] as const) {
   // A single unannotated image takes the LookFrame path, not the composite page renderer.
   const plain = fileId === 'plain.jpg'
+  // At 300 dpi each 1.27 mm is 15 pixels. Trim left and bottom, add space above and right.
+  const framePad = fileId === 'camera.jpg' ? { l: -1.27, t: 1.27, r: 2.54, b: -1.27 } : undefined
   test(`${scope} ${fileId} keeps crop and transforms${plain ? '' : ', mask and annotation'} on canvas, preview and disk`, async ({ app, page }, testInfo) => {
     const figures = testInfo.outputPath('figures')
     mkdirSync(figures, { recursive: true })
@@ -168,7 +170,7 @@ for (const [scope, fileId] of [
     const id = 'image-parity'
     const doc = {
       schema: 3, project: { id, name: 'Lab' }, activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
-      canvases: [{ id: 'c1', name: 'Lab', page: { w: pageWidth, h: pageHeight }, objects, guides: [] }],
+      canvases: [{ id: 'c1', name: 'Lab', page: { w: pageWidth, h: pageHeight }, objects, guides: [], framePad }],
     }
     const put = async (url: string, data: object) => expect((await page.request.put(baseURL + url, { data })).ok()).toBe(true)
     await put(`/api/autosave/${id}${query}`, doc)
@@ -182,11 +184,20 @@ for (const [scope, fileId] of [
     // The pink label is vertical, so a point above its centre must still be pink.
     const local = plain
       ? [[0.04, 0.04], [0.96, 0.04], [0.04, 0.96], [0.96, 0.96]]
-      : [[0.3, 0.2], [0.8, 0.2], [0.3, 0.8], [0.8, 0.8], [0.08, 0.3], [0.5, 0.4], [0.97, 0.025], [0.3, 0.975]]
-    const points = scope === 'original' ? local : local.map(([x, y]) => [(15 + 60 * x) / pageWidth, (11.25 + 90 * y) / pageHeight])
+      : [[0.3, 0.2], [0.8, 0.2], [0.3, 0.8], [0.8, 0.8], [framePad ? 0.12 : 0.08, 0.3],
+         [0.5, 0.4], [0.97, 0.025], [0.3, framePad ? 0.88 : 0.975]]
+    const points = local.map(([x, y]) => {
+      if (scope === 'canvas') return [(15 + 60 * x) / pageWidth, (11.25 + 90 * y) / pageHeight]
+      if (framePad) return [(160 * x - 15) / 175, (240 * y + 15) / 240]
+      return [x, y]
+    })
     const expected = plain
       ? [[1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 1, 0]]
       : [[1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 1]]
+    if (framePad) {
+      points.push([0.96, 0.4], [0.5, 0.025])
+      expected.push([1, 1, 1], [1, 1, 1])
+    }
     if (scope === 'canvas') {
       // The flipped copy still has its black left edge. The right edge is gone.
       points.push([0.69, 0.16], [0.79, 0.26], [0.62, 0.26], [0.86, 0.26])
@@ -251,6 +262,7 @@ for (const [scope, fileId] of [
     expect(source).toMatchObject({
       crop: { x: 60 / 360, y: 20 / 240, w: 240 / 360, h: 160 / 240 }, rotation: 90,
       ...(plain ? { flip_v: true } : { flip_h: true }),
+      ...(framePad ? { pad_mm: [-1.27, 1.27, 2.54, -1.27] } : {}),
     })
     if (scope === 'canvas') {
       const copy = payload.canvas.objects.find((p: { id: string; x_mm: number }) => p.id === fileId && p.x_mm > 80)
@@ -268,7 +280,7 @@ for (const [scope, fileId] of [
       const file = readFileSync(path.join(job.export_dir, out.name))
       if (format === 'png') {
         const width = file.readUInt32BE(16), height = file.readUInt32BE(20)
-        expect([width, height]).toEqual(scope === 'original' ? [160, 240] : [752, 563])
+        expect([width, height]).toEqual(scope === 'original' ? [framePad ? 175 : 160, 240] : [752, 563])
         expect(dimensions).toContain(`${width} × ${height}`)
       }
       await check('export', file, format === 'png' ? 'image/png' : 'image/svg+xml')
