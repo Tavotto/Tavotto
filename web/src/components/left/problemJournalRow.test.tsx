@@ -30,6 +30,11 @@ Element.prototype.hasPointerCapture ??= () => false
 
 const ui = vi.hoisted(() => ({ on: true }))
 vi.mock('@/lib/journalUi', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/journalUi')>()), journalCatalogUi: () => ui.on }))
+const gate = vi.hoisted(() => ({ fn: null as null | ((id: string) => Promise<{ state: string; retryAfterS: number | null }>) }))
+vi.mock('@/lib/journalCatalogSync', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/journalCatalogSync')>()
+  return { ...orig, ensureJournalReady: (id: string) => (gate.fn ? gate.fn(id) : orig.ensureJournalReady(id)) }
+})
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/api')>()), engineRender: () => new Promise(() => {}) }))
 
 const panel: PanelObject = { id: 'p1', type: 'panel', fileId: 'Fig1.pdf', fileKind: 'pdf', nativeW: 80, nativeH: 60, overrides: [], x: 0, y: 0, w: 80, h: 60, script: 'fig1.py' }
@@ -63,6 +68,7 @@ const doc = () => useDocumentStore.getState()
 
 beforeEach(async () => {
   ui.on = true
+  gate.fn = null
   localStorage.clear()
   useJournalCatalogStore.setState({ catalog: loadCatalog(vectors.catalog) })
   useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
@@ -106,6 +112,24 @@ describe('问题栏顶部「期刊」一行', () => {
     await click(q('[data-journal-option="fx-zeta"]'))
     expect(q('[data-issues-journal-picker]')!.textContent).toContain('Fixture Zeta')
     expect(q('[data-problem-basis-hint]')?.textContent).toContain('按《Fixture Zeta》投稿要求检查')
+  })
+
+  it('点选之后等取刊包的几秒里：行上的箭头换成转圈、标「还在取」，取到提交后恢复（#2867）', async () => {
+    let resolve!: (v: { state: string; retryAfterS: number | null }) => void
+    gate.fn = () => new Promise((r) => (resolve = r))
+    await mount()
+    expect(q('[data-basis-pending]')).toBeNull()
+    await click(q('[data-issues-journal-picker]'))
+    await act(async () => void (q('[data-journal-option="fx-zeta"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(q('[data-journal-list]')).toBeNull() // 浮层立刻收起，不等网络
+    expect(q('[data-issues-journal-picker]')!.getAttribute('aria-busy')).toBe('true')
+    expect(q('[data-issues-journal-picker] [data-basis-pending]')).not.toBeNull()
+    expect(q('[data-issues-journal-picker]')!.textContent).toContain('Fixture Zeta')
+    expect(doc().doc.profile?.journalRef).toBeUndefined() // 还没取到：不提前写
+    await act(async () => resolve({ state: 'ready', retryAfterS: null }))
+    expect(doc().doc.profile?.journalRef?.id).toBe('fx-zeta')
+    expect(q('[data-basis-pending]')).toBeNull()
+    expect(q('[data-issues-journal-picker]')!.getAttribute('aria-busy')).toBeNull()
   })
 
   it('点选 = 改当前画布的绑定（一次提交、可撤销）；问题清单按新规范重判', async () => {
