@@ -417,3 +417,20 @@ def test_volume_without_either_publication_primitive_preserves_existing_bytes(
     assert raised.value.code == "replace_failed"
     assert target.read_bytes() == b"keep"
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_pid_alive_returns_none_for_out_of_range_pid():
+    # #624: `os.kill` raises `OverflowError` (not `OSError`) for a pid
+    # outside the platform range; the probe must report "unmeasurable".
+    assert atomicio._pid_alive(999999999999999999999) is None
+
+
+def test_reap_orphan_tmps_keeps_oversized_pid_tmp(tmp_path):
+    # #624: a tmp whose pid is out of range, aged 2 hours, must neither
+    # fail the reap nor be deleted (unknown liveness keeps the file).
+    stale = tmp_path / "doc.json.999999999999999999999.1.tmp"
+    stale.write_bytes(b"keep")
+    old = time.time() - 2 * 3600
+    os.utime(stale, (old, old))
+    assert atomicio.reap_orphan_tmps(tmp_path) == []
+    assert stale.exists()

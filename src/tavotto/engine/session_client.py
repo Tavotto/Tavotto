@@ -180,6 +180,10 @@ def _pid_alive(pid: int) -> bool | None:
         return False
     except PermissionError:
         return True
+    except OverflowError:
+        # pid 超出平台范围：`os.kill` 抛 `OverflowError` 而非 `OSError`，
+        # 量不了，按未知处理（#624 同形状）。
+        return None
     except OSError:
         return None
     return True
