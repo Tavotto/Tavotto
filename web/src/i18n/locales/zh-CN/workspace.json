@@ -211,7 +211,7 @@
   },
   "unexpectedError": {
     "text": "Tavotto 遇到了意外状况",
-    "body": "你的项目文件完好无损。方便的话发一份脱敏诊断，帮我们尽快定位原因。"
+    "body": "方便的话请发送一份脱敏诊断，协助我们尽快定位原因。"
   },
   "exitNotice": {
     "engine": {
@@ -226,7 +226,7 @@
   },
   "crash": {
     "blank": "打开空白排版",
-    "body": "排版已自动保存在本机，刷新后从最后一次快照继续。仍然出错可选「打开空白排版」，原排版不会删除。",
+    "body": "排版已自动保存在本机，刷新后可从最近一次快照继续。",
     "title": "界面遇到问题",
     "details": "详情"
   },
@@ -1393,10 +1393,10 @@
       "folderUnreadable": "脚本用到的文件夹“{{folder}}”读不了，需要修复它的权限",
       "folderAbi": "脚本自带的“{{folder}}”文件夹是为 Python {{abi}} 装的，和当前环境（Python {{current}}）不兼容",
       "cacheDenied": "这个 Python 环境无法在 {{product}} 的缓存中新建文件夹，脚本未能运行",
-      "fileOpsBlocked": "脚本改了项目里的文件又去读，安全运行不会真改，结果会不同，所以没有出图",
-      "fileOpsBlockedSafeOnly": "这个项目设成了只用安全运行；脚本改了文件又去读，结果会不同，所以没有出图",
-      "fileOpsBlockedOff": "原样运行被关掉了；脚本改了项目里的文件又去读，安全运行结果会不同，所以没有出图",
-      "failedAfterFallback": "安全运行无法照常执行，改用原样运行后仍然失败",
+      "fileOpsBlocked": "脚本需要先写入文件再读取，安全运行下无法完成，所以没有出图",
+      "fileOpsBlockedSafeOnly": "这个项目设为只用安全运行，而脚本需要先写入文件再读取，所以没有出图",
+      "fileOpsBlockedOff": "原样运行已关闭，而脚本需要先写入文件再读取，所以没有出图",
+      "failedAfterFallback": "已改用原样运行，仍然失败",
       "argsRejected_other": "已传入 {{count}} 个参数，脚本仍无法继续",
       "inputUnanswered": "脚本中途要你回答，再运行一次就能答",
       "inputUnansweredSecret": "脚本要口令，再运行一次时输入（口令不会被记住）",
@@ -1509,7 +1509,7 @@
       "handOff": "交给 AI 修复",
       "connectAi": "连接 AI…",
       "sendReport": "发送问题报告",
-      "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。",
+      "copiedNotice": "修复说明已复制，可粘贴到编写此脚本的 AI 工具（如 ChatGPT、Claude 或 Codex），修改后点按「重新运行」。",
       "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按「交给 AI 修复」。",
       "copyFailed": "未能复制修复说明，请稍后重试。",
       "errorType": "错误类型",
@@ -1620,8 +1620,8 @@
           "attempt_cap": "这次运行已经试过多次，没有再试"
         }
       },
-      "nativeFallback": "安全模式拦下了脚本的文件操作，已自动换成按真实文件运行。",
-      "nativeFallbackNoWriteback": "安全模式拦下了脚本的文件操作，已自动换成按真实文件运行。这样出的图，改动不会写回脚本。",
+      "nativeFallback": "安全运行下无法完成脚本的文件操作，已改用原样运行。",
+      "nativeFallbackNoWriteback": "安全运行下无法完成脚本的文件操作，已改用原样运行；这张图的修改不会写回脚本。",
       "notUsedTitle": "没用到的环境",
       "pythonChanged": "换成了",
       "pythonChangedTo": "Python {{version}}"
@@ -1917,7 +1917,7 @@
       "useIt": "用它",
       "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
       "other": "我自己填…",
-      "sourceBuildTitle": "这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。",
+      "sourceBuildTitle": "这个包需要在本机编译，约需几分钟。",
       "willInstall": "将要安装：{{packages}}",
       "rInstallTitle": "AI 需要向你的 R 包库安装以下 R 包，是否允许？",
       "rInstallPackages": "将要安装：{{packages}}",
@@ -2000,8 +2000,8 @@
         "stalled": "AI 暂时没有响应"
       },
       "stalledWhy": {
-        "cli_waiting_approval": "Codex 或 Claude Code 在等待批准，Tavotto 无法代为确认。停止后可以重试。",
-        "cli_tool_not_delivered": "AI 的请求没有送达，可能在等待批准。停止后可以重试。",
+        "cli_waiting_approval": "Codex 或 Claude Code 正在等待批准，请在其中确认，或停止后重试。",
+        "cli_tool_not_delivered": "AI 的请求没有送达，可停止后重试。",
         "stalled": "AI 暂时没有响应，稍后会自动停止。"
       },
       "notFixed": "这次没能修好",
