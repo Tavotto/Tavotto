@@ -2750,6 +2750,8 @@ function FieldRow({
                   mixed={faces.some((f) => f.toLowerCase() !== faces[0]!.toLowerCase())}
                   onChange={(v) => writeGroup(gids, v)}
                   onGestureEnd={gesture.end}
+                  // 每一块都给「配色 ›」：换整套颜色走配色方案（各组仍各是一种颜色）
+                  onPalette={paletteLink(element, field.prop)}
                 />
               )
             })}

@@ -615,6 +615,15 @@ describe('柱形系列逐柱分了颜色：填充色是每种颜色一个色块�
     expect(overrideOf('axes_0.barseries_0.bar_2', 'facecolor')).toBeUndefined()
   })
 
+  it('每个色块的取色面板里也有「配色 ›」，点了跳到样式 · 画布', async () => {
+    await mount('axes_0.barseries_0')
+    await act(async () => swatches()[1]!.closest('[data-color-field]')!.querySelector<HTMLElement>('[data-color-swatch]')!.click())
+    const links = document.querySelectorAll<HTMLButtonElement>('[data-color-palette-link]')
+    expect(links).toHaveLength(1)
+    await act(async () => links[0]!.click())
+    expect(useUiStore.getState().leftTab).toBe('style')
+  })
+
   it('整组填充色已被改成一种颜色：照旧一个色值框', async () => {
     useDocumentStore.getState().commit(literal('整组'), (d) => {
       const p = d.objects.find((o) => o.id === 'p1') as PanelObject
