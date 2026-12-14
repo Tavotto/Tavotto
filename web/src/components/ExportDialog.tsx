@@ -125,7 +125,8 @@ import {
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { captureExportSources } from "@/lib/exportSources";
-import { pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { needsTransparentPreview, pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { TRANSPARENT_PAPER } from "@/lib/paperBackground";
 import { exportWarningLines } from "@/lib/exportWarnings";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
@@ -311,7 +312,7 @@ interface ParkedState {
   filenameTouched: boolean;
   withReport: boolean;
   withScript: boolean;
-  transparent: boolean;
+  transparentFor: string | null;
   strict: boolean;
 }
 
@@ -400,7 +401,10 @@ export function ExportDialog() {
   const [withReport, setWithReport] = useState(
     () => readExportDefaults().withProof,
   );
-  const [transparent, setTransparent] = useState(false);
+  // 勾选可能启动脚本去底色。只在勾选时所在的项目和文档有效，不能等换图后的 effect 再清空。
+  const documentOwner = useDocumentPreviewOwner(doc);
+  const [transparentFor, setTransparentFor] = useState<string | null>(null);
+  const transparent = transparentFor === documentOwner.key && documentOwner.still();
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
@@ -743,7 +747,7 @@ export function ExportDialog() {
       setFilenameTouched(restore.filenameTouched);
       setWithReport(restore.withReport);
       setWithScript(restore.withScript);
-      setTransparent(restore.transparent);
+      setTransparentFor(restore.transparentFor);
       setStrict(restore.strict);
       return;
     }
@@ -1701,7 +1705,7 @@ export function ExportDialog() {
       filenameTouched,
       withReport,
       withScript,
-      transparent,
+      transparentFor,
       strict,
     };
     setOpen(false);
@@ -2454,7 +2458,7 @@ export function ExportDialog() {
                 <Toggle
                   aria-label={ex("transparent")}
                   checked={transparent && transparentApplies}
-                  onChange={setTransparent}
+                  onChange={(checked) => setTransparentFor(checked ? documentOwner.key : null)}
                   disabled={!transparentApplies}
                 />
               </label>
@@ -2631,22 +2635,29 @@ interface FigureThumbSource {
 function useFigureThumbSource(
   figure: ExportableFigure,
   bucket: number,
+  transparent = false,
 ): FigureThumbSource {
   const owner = useDocumentPreviewOwner(figure);
   const active = owner.still();
   const panel = figure.panel;
+  const assets = useAssetStore((s) => s.byId);
+  const spec = useOriginalSpec(figure.figureId, panel);
+  // 素材清单里的原图可能还没放上画布。只为这次取图构造全幅面板，不写回文档。
+  const previewPanel = transparent ? originalPreviewPanel(figure, spec) : panel;
+  const clear = transparent && !!previewPanel && needsTransparentPreview(previewPanel, assets);
   const archived = !!panel && hasFigureSnapshotPreview(panel);
   const tracked = useRenderStore((s) => !!s.tracked[figure.figureId]);
   // 画布等待重画时能暂挂上一版。导出预览只能取这个项目、这个实例当前修改对应的那一版。
   const exact = useRenderStore((s) => panel && !archived ? exactPanelRender(s, panel) : null);
   const render = previewRenderForProject(exact, owner.pj);
   const needsEngine = !!panel && (showsEdits(panel) || figure.kind === "runtime" || (tracked && !isSourceBackedZeroEdit(panel)));
-  const svg = active && needsEngine ? render?.svg : null;
+  const svg = active && needsEngine && !clear ? render?.svg : null;
   const svgMarkup = useHtmlMarkup(svg ?? null);
-  const preview = useExportPanelPreview(panel, owner, bucket, figure.stamp ?? 0, needsEngine && !svg, figure.cached);
+  const preview = useExportPanelPreview(clear ? previewPanel : panel, owner, bucket, figure.stamp ?? 0, {
+    enabled: clear || (needsEngine && !svg), runtimeCached: figure.cached, transparent: clear,
+  });
   const plain = active && !svg && preview.allowDisk;
   const src = !active ? null : preview.url ?? (plain ? figureThumbSrc(figure, bucket, owner.pj) : null);
-  const spec = useOriginalSpec(figure.figureId, panel);
   const sizeMm = figure.sizeMm;
   const look = panelLookOf(panel, spec);
   const box = originalExportBox(panel, spec && !spec.fallback ? spec : sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0
@@ -2655,6 +2666,18 @@ function useFigureThumbSource(
   const fitRaster = spec?.sourceKind === "raster" && !spec.fallback;
   return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain, fitRaster,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
+}
+
+function originalPreviewPanel(figure: ExportableFigure, spec: ReturnType<typeof useOriginalSpec>): PanelObject | null {
+  if (figure.panel) return figure.panel.hidden ? { ...figure.panel, hidden: false } : figure.panel;
+  if (figure.kind !== "pdf" && figure.kind !== "runtime") return null;
+  const w = spec?.widthMm ?? figure.sizeMm?.[0];
+  const h = spec?.heightMm ?? figure.sizeMm?.[1];
+  if (!w || !h) return null;
+  return {
+    type: "panel", id: figure.figureId, fileId: figure.figureId, fileKind: figure.kind,
+    x: 0, y: 0, w, h, nativeW: w, nativeH: h, overrides: [],
+  };
 }
 
 /**
@@ -2971,7 +2994,8 @@ function ExportPreviewPane({
                     page={pageSize}
                     objects={previewDoc.objects}
                     className="h-full w-full"
-                    transparent={false}
+                    transparent={transparent}
+                    onPaper
                     flush
                     pxWidth={px || undefined}
                     editedPanel={editedPanelOf}
@@ -2983,6 +3007,7 @@ function ExportPreviewPane({
                 key={`manuscript-${shownFigure.figureId}`}
                 figure={shownFigure}
                 layout={manuscriptLayout}
+                transparent={transparent}
               />
             ) : null
           ) : showPage ? (
@@ -3004,6 +3029,7 @@ function ExportPreviewPane({
             <PreviewStageArt
               key={shownFigure.figureId}
               figure={shownFigure}
+              transparent={transparent}
               ratio={sizeMm ? sizeMm[0] / sizeMm[1] : undefined}
             />
           ) : (
@@ -3119,13 +3145,15 @@ function PreviewFigureSurface({
   source,
   px,
   shadow,
+  transparent = false,
 }: {
   figure: ExportableFigure;
   source: FigureThumbSource;
   px: number;
   shadow: boolean;
+  transparent?: boolean;
 }) {
-  const surface = cn("block h-full w-full bg-paper", shadow && "shadow-page");
+  const surface = cn("block h-full w-full", !transparent && "bg-paper", shadow && "shadow-page");
   if (source.svgMarkup) {
     if (source.look) {
       return (
@@ -3166,11 +3194,15 @@ function PreviewFigureSurface({
   return <span data-export-thumb="none" className="block h-full w-full bg-surface-2" />;
 }
 
-function PreviewStageArt({ figure, ratio }: { figure: ExportableFigure; ratio: number | undefined }) {
-  const source = useFigureThumbSource(figure, 480);
+function PreviewStageArt({ figure, ratio, transparent }: { figure: ExportableFigure; ratio: number | undefined; transparent: boolean }) {
+  const source = useFigureThumbSource(figure, 480, transparent);
   return (
     <ExportZoomStage ratio={ratio ?? source.ratio}>
-      {(px) => <PreviewFigureSurface figure={figure} source={source} px={px} shadow />}
+      {(px) => transparent ? (
+        <span data-thumb-transparent="" className="block h-full w-full shadow-page" style={{ background: TRANSPARENT_PAPER }}>
+          <PreviewFigureSurface figure={figure} source={source} px={px} shadow={false} transparent />
+        </span>
+      ) : <PreviewFigureSurface figure={figure} source={source} px={px} shadow />}
     </ExportZoomStage>
   );
 }
@@ -3178,11 +3210,13 @@ function PreviewStageArt({ figure, ratio }: { figure: ExportableFigure; ratio: n
 function ManuscriptFigureStage({
   figure,
   layout,
+  transparent,
 }: {
   figure: ExportableFigure;
   layout: ManuscriptLayout;
+  transparent: boolean;
 }) {
-  const source = useFigureThumbSource(figure, 480);
+  const source = useFigureThumbSource(figure, 480, transparent);
   return (
     <ExportManuscriptPreview
       stageKey={`manuscript-${figure.figureId}`}

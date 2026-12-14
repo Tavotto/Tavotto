@@ -23,6 +23,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   // 预览里「带图内修改的那一版」按 overrides 出图（`useVariantPng`）
   enginePreviewPng: vi.fn(() => Promise.resolve(new Blob(['png']))),
   enginePreviewPngSnapshot: vi.fn(),
+  fetchLayoutPreviewPng: vi.fn(() => Promise.resolve(new Blob(['png']))),
   // 准备会话（默认的「准备并运行」）：多页 PDF 合并项的集成用例从它的完成回报出发
   createPreparationSession: vi.fn(),
   fetchRuntimeAssets: vi.fn(),
@@ -46,7 +47,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke }))
 import { ExportDialog, diskSizeDiffSignificant } from '@/components/ExportDialog'
 import { pixelPreview } from '@/lib/exportRequest'
 import { hydrateExportDefaults, readExportDefaults, writeExportDefaults } from '@/lib/exportDefaults'
-import { createPreparationSession, enginePreviewPng, enginePreviewPngSnapshot, engineRender, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
+import { createPreparationSession, enginePreviewPng, enginePreviewPngSnapshot, engineRender, fetchLayoutPreviewPng, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { clearVariantPngCache } from '@/hooks/useVariantPng'
 import { setTelemetryEnabled } from '@/lib/telemetry'
@@ -4362,6 +4363,80 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     await click(toggle)
     expect(stage().querySelector('[data-thumb-transparent]')).toBeNull()
     expect(stage().querySelector('[data-thumb-page]')!.getAttribute('fill')).toBe('var(--color-paper)')
+  })
+
+  it('原图透明预览只为大图去底色，裁剪、翻转和不透明度在原来的外框生效一次', async () => {
+    await setup(9)
+    clearVariantPngCache()
+    const preview = vi.mocked(fetchLayoutPreviewPng)
+    preview.mockClear()
+    URL.createObjectURL = vi.fn(() => 'blob:transparent-plot')
+    URL.revokeObjectURL = vi.fn()
+    await act(async () => {
+      useUiStore.getState().setExportOpen(false)
+      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      useDocumentStore.getState().commit(literal('裁剪后翻转'), d => {
+        Object.assign(d.objects[0], {
+          script: 'fig1.py', flipV: true, opacity: 0.5, rotation: 90,
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, w: 60, h: 40,
+        })
+      })
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+    })
+    await act(async () => useUiStore.getState().setExportOpen(true))
+    const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
+    const image = () => stage().querySelector('img[data-export-thumb="file"]')?.getAttribute('src')
+    const original = image()
+    expect(original).toBeTruthy()
+    expect(preview).not.toHaveBeenCalled()
+    await click(toggle)
+    expect(stage().querySelector('[data-thumb-transparent]')).toBeTruthy()
+    expect(image()).toBe('blob:transparent-plot')
+    expect(preview).toHaveBeenCalledTimes(1)
+    const [canvas, , options] = preview.mock.calls[0]
+    expect(options?.background).toBe('transparent')
+    expect(JSON.parse(JSON.stringify(canvas))).toEqual({
+      page_w_mm: 80, page_h_mm: 60,
+      objects: [{ id: 'Fig1.pdf', type: 'panel', x_mm: 0, y_mm: 0, w_mm: 80, h_mm: 60 }],
+    })
+    await click(toggle)
+    expect(stage().querySelector('[data-thumb-transparent]')).toBeNull()
+    expect(image()).toBe(original)
+  })
+
+  it('取消透明预览后只显示原图。迟到的去底色响应不能替换它，换文档也不能沿用上一次勾选', async () => {
+    await setup(9)
+    const preview = vi.mocked(fetchLayoutPreviewPng)
+    preview.mockClear()
+    let finish!: (blob: Blob) => void
+    preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    URL.createObjectURL = vi.fn(() => 'blob:late')
+    URL.revokeObjectURL = vi.fn()
+    const script = { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' }
+    await act(async () => {
+      useAssetStore.setState({ byId: { 'Fig1.pdf': script } } as never)
+    })
+    const toggle = () => document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
+    const image = () => stage().querySelector('[data-thumb-panel="Fig1.pdf"]')?.getAttribute('href')
+    const original = image()
+    expect(original).toBeTruthy()
+    await click(toggle())
+    expect(preview).toHaveBeenCalledTimes(1)
+    expect(image()).toBeFalsy()
+    await click(toggle())
+    expect(preview.mock.calls[0][1]?.aborted).toBe(true)
+    await act(async () => { finish(new Blob(['late'])) })
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:late')
+    expect(image()).toBe(original)
+    await click(toggle())
+    expect(preview).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
+      useDocumentStore.getState().commit(literal('另一张图'), d => { d.objects = [{ ...panel, script: script.script }] })
+      useAssetStore.setState({ byId: { 'Fig1.pdf': script } } as never)
+    })
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(preview).toHaveBeenCalledTimes(2)
   })
 
   it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {

@@ -17632,9 +17632,9 @@ def api_change_plans_agent_applied(plan_id: str):
 
 @app.post("/api/change-plans/layout-preview")
 def api_change_plans_layout_preview():
-    """方案卡的整版预览（矢量编辑方案卡出前后两张图用；一键排版 2026-11-30 起不出卡，ADR 0206 修订；前端算好方案、后端只出图）：`{canvas: {page_w_mm, page_h_mm, objects}, long_edge?}`
+    """方案卡整版预览与透明导出预览：`{canvas: {page_w_mm, page_h_mm, objects}, long_edge?, background?}`
     → 一张 PNG。走导出管线（与外部审阅出排版图同一处 `_export_png_bytes`），**不写项目导出目录、不登记、不提交**；
-    前端把「修改前」「修改后」两份画布各发一次。失败回稳定码 `change_plan_render_failed`，图一个字没动。"""
+    方案卡发修改前后两份画布，导出预览发要去底色的那一张图。失败回稳定码 `change_plan_render_failed`。"""
     body = request.get_json(force=True, silent=True)
     seg = body.get("canvas") if isinstance(body, dict) else None
     objs = seg.get("objects") if isinstance(seg, dict) else None
@@ -17649,11 +17649,16 @@ def api_change_plans_layout_preview():
     ):
         return _change_plan_error("invalid_change_plan")
     edge = body.get("long_edge", 1600)
-    if not isinstance(edge, int) or isinstance(edge, bool):
+    background = body.get("background", engine_exportreq.BACKGROUND_WHITE)
+    if (
+        not isinstance(edge, int)
+        or isinstance(edge, bool)
+        or background not in engine_exportreq.BACKGROUNDS
+    ):
         return _change_plan_error("invalid_change_plan")
     edge = max(400, min(2400, edge))
     long_mm = max(float(seg["page_w_mm"]), float(seg["page_h_mm"]))
-    spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": dict(seg)}
+    spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": dict(seg), "background": background}
     pdfbackend.selected()
     try:
         data, _job = _export_png_bytes(spec, long_mm, edge)

@@ -369,3 +369,55 @@ for (const [scope, fileId] of [
     }
   })
 }
+
+test('transparent PNG preview reveals annotations below both the saved plot and its edited copy', async ({ app, page }, testInfo) => {
+  const figures = testInfo.outputPath('figures')
+  mkdirSync(figures, { recursive: true })
+  makePlot(figures)
+  const { baseURL } = await app({ figures })
+  const pj = (await (await page.request.get(`${baseURL}/api/projects`)).json()).default
+  const query = `?pj=${encodeURIComponent(pj)}`
+  const id = 'transparent-parity'
+  const plot = {
+    type: 'panel', fileId: 'trace.pdf', fileKind: 'pdf', script: 'plot.py', cost: 'light',
+    y: pageHeight / 2 - 20, w: 60, h: 40, nativeW: 76.2, nativeH: 50.8, flipV: true,
+  }
+  const objects = [
+    { id: 'below', type: 'shape', shape: 'rect', x: 5, y: 30, w: 140, h: 55, strokePt: 0.5, color: '#ffff00', fill: '#ffff00' },
+    { ...plot, id: 'disk', x: pageWidth / 4 - 30, overrides: [] },
+    { ...plot, id: 'edited', x: 3 * pageWidth / 4 - 30, overrides: [{ gid: 'axes_0.lines_0', prop: 'color', value: '#00ffff' }] },
+  ]
+  const put = async (url: string, data: object) => expect((await page.request.put(baseURL + url, { data })).ok()).toBe(true)
+  await put(`/api/autosave/${id}${query}`, {
+    schema: 3, project: { id, name: 'Lab' }, activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
+    canvases: [{ id: 'c1', name: 'Lab', page: { w: pageWidth, h: pageHeight }, objects, guides: [] }],
+  })
+  await put(`/api/layout-session/last${query}`, { doc_id: id, name: 'Lab' })
+  await put('/api/preferences/export-defaults', { formats: ['png'], dpi: '127', withProof: false, strictInspection: false })
+  await page.goto(`${baseURL}/${query}`)
+  const paper = page.locator('[data-page-sheet]')
+  await expect(paper).toBeVisible({ timeout: 30_000 })
+  const points = [0.25, 0.75].flatMap(x => [[x, 0.5 - 10 / pageHeight], [x, 0.5]])
+  const expected = (background: number[]) => [[1, 0, 0], background, [0, 1, 1], background]
+  const white = expected([1, 1, 1])
+  const yellow = expected([1, 1, 0])
+  const colors = async (bytes: Buffer) => (await sample(page, bytes, points)).colors
+  await expect.poll(async () => colors(await paper.screenshot({ animations: 'disabled' })), { timeout: 60_000 }).toEqual(white)
+  await page.keyboard.press('ControlOrMeta+e')
+  const dialog = page.locator('[data-dialog="export"]')
+  const preview = dialog.locator('[data-export-preview-stage] [data-canvas-thumb]')
+  const readPreview = async () => colors(await preview.screenshot({ animations: 'disabled' }))
+  const toggle = dialog.getByRole('switch', { name: /透明背景|transparent/i })
+  await expect.poll(readPreview, { timeout: 30_000 }).toEqual(white)
+  await toggle.click()
+  await expect.poll(readPreview, { timeout: 60_000 }).toEqual(yellow)
+  const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
+  await dialog.locator('[data-export-start]').click()
+  const job = await (await started).json()
+  await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
+  const result = await (await page.request.get(`${baseURL}/api/export/state${query}&job_id=${encodeURIComponent(job.job_id)}`)).json()
+  expect(result.status).toBe('done')
+  const out = result.outputs.find((o: { format: string }) => o.format === 'png')
+  expect(out?.status).toBe('done')
+  expect(await colors(readFileSync(path.join(job.export_dir, out.name)))).toEqual(yellow)
+})

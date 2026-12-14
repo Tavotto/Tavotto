@@ -1,15 +1,8 @@
 import { perfCount } from '@/perf/core'
+import { PAPER, TRANSPARENT_PAPER } from '@/lib/paperBackground'
 import { mmToWorld } from '@/store/viewportStore'
 import { GridDots } from './GridDots'
 
-/** 纸的默认底色：**页面内容**（导出时就是这个白），不是界面的 surface——`--color-paper` 两套主题同值 */
-const PAPER = 'var(--color-paper)'
-/**
- * 透明页面棋盘格的深格：**不透明**、从纸派生（`--color-paper-checker` = paper-ink 6% 混进纸）。不能是
- * `GRID_INK(6)`——那是半透明的，页面这一层自己就是底，格子会透出下面的画布色：暗色里画布近黑，
- * 棋盘格就成了黑白相间、盖过透明图的内容（Codex P2，2026-10-07）。
- */
-const CHECKER = 'var(--color-paper-checker)'
 interface PageSheetProps {
   w: number
   h: number
@@ -59,9 +52,7 @@ export function PageSheet({
         width: wPx,
         height: hPx,
         // 透明背景用棋盘格表示「导出时这里没有底色」
-        background: transparent
-          ? `repeating-conic-gradient(${CHECKER} 0% 25%, ${PAPER} 0% 50%) 0 0 / 12px 12px`
-          : (bg ?? PAPER),
+        background: transparent ? TRANSPARENT_PAPER : (bg ?? PAPER),
       }}
     >
       {/* 网格：屏幕空间的 canvas（点 / 小十字，整设备像素；吸附时那一行 / 列短暂亮选中蓝），见 GridDots */}

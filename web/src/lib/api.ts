@@ -5094,20 +5094,25 @@ export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
 }
 
 /**
- * 一键排版方案卡的整版预览（状态中立，走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
+ * 矢量编辑方案卡和透明导出预览（走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
  * 失败抛带稳定 code 的 `EngineError`（`change_plan_render_failed` 等）；调用方一律兜底，不卡住。
  */
 export async function fetchLayoutPreviewPng(
   canvas: { page_w_mm: number; page_h_mm: number; objects: unknown[] },
   signal?: AbortSignal,
+  options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
+  const pj = options ? options.pj : currentProjectId()
   const res = await fetch(
-    apiUrl('/api/change-plans/layout-preview'),
-    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvas }), signal }),
+    apiUrlFor('/api/change-plans/layout-preview', pj),
+    withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canvas, background: options?.background }), signal,
+    }, pj),
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, pj)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()

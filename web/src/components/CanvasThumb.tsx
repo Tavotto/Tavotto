@@ -13,6 +13,7 @@ import { useExportTextOutlines } from '@/hooks/useExportTextOutlines'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
 import { useExportPanelPreview } from '@/hooks/useExportPanelPreview'
+import { needsTransparentPreview } from '@/lib/scriptedBitmaps'
 import { panelSrc, renderUrl, runtimePreviewUrl } from '@/lib/api'
 import { useRetryingSrc } from '@/lib/imgRetry'
 import { cn } from '@/lib/utils'
@@ -56,6 +57,7 @@ export function CanvasThumb({
   exportPreview,
   className,
   transparent = false,
+  onPaper = false,
   flush = false,
   pxWidth,
   media = true,
@@ -69,10 +71,12 @@ export function CanvasThumb({
   /** 尺寸由调用方给，默认与画布列表一致 */
   className?: string
   /**
-   * 页面画成棋盘格（导出勾了透明背景时用）：只换页面底色，别的一概不动。
+   * 页面画成棋盘格。仅导出大预览同时请求能去底色的图。
    * 默认 false 时 DOM 与不带这个 prop 之前逐字相同（画布列表 / 版本列表共用，`canvasThumb.test.tsx` 钉着）。
    */
   transparent?: boolean
+  /** 稿件预览把去底色的图印在白纸上，不画棋盘格。 */
+  onPaper?: boolean
   /**
    * 页面顶满盒子：不留四周的边、不画圆角与外框（导出预览的缩放舞台用，图在预览区里不留边距）。
    * 默认 false 时 DOM 与不带这个 prop 之前逐字相同。
@@ -121,6 +125,7 @@ export function CanvasThumb({
   const vh = h + 2 * pad
   const unitsPerPx = 1 / Math.min(BOX_W / vw, BOX_H / vh)
   const radius = flush ? 0 : 4 * unitsPerPx
+  const showChecker = transparent && !onPaper
   return (
     <svg
       viewBox={`${-pad} ${-pad} ${vw} ${vh}`}
@@ -147,7 +152,7 @@ export function CanvasThumb({
         <clipPath id={clip}>
           <rect x={0} y={0} width={w} height={h} rx={radius} />
         </clipPath>
-        {transparent && (
+        {showChecker && (
           // 纸白底 + 纸墨 10% 的格：纸上的记号用纸上的墨，两套主题同值，不抢画面
           <pattern id={checker} width={2 * cell} height={2 * cell} patternUnits="userSpaceOnUse">
             <rect width={2 * cell} height={2 * cell} fill="var(--color-paper)" />
@@ -164,8 +169,8 @@ export function CanvasThumb({
         width={w}
         height={h}
         rx={radius}
-        fill={transparent ? `url(#${checker})` : 'var(--color-paper)'}
-        data-thumb-transparent={transparent ? '' : undefined}
+        fill={showChecker ? `url(#${checker})` : 'var(--color-paper)'}
+        data-thumb-transparent={showChecker ? '' : undefined}
         stroke={flush ? 'none' : 'var(--color-border-strong)'}
         strokeWidth={1}
         vectorEffect="non-scaling-stroke"
@@ -185,13 +190,15 @@ export function CanvasThumb({
               const href = exportPreview
                 ? owner.still() ? panelSrc(o.fileId, o.fileKind ?? '', bucket, stamp, owner.pj) : null
                 : o.fileKind === 'runtime' ? runtimePreviewUrl(o.fileId, stamp) : renderUrl(o.fileId, bucket, stamp, undefined, 'transparent')
-              const edited = editedPanel?.(o)
+              const clear = exportPreview && transparent && needsTransparentPreview(o as PanelObject, byId)
+              const edited = clear ? o as PanelObject : editedPanel?.(o)
               if (edited) {
                 return (
                   <EditedThumbImage
                     key={key}
                     owner={owner}
                     panel={edited}
+                    transparent={!!clear}
                     bucket={bucket}
                     rev={stamp ?? 0}
                     fallbackHref={href}
@@ -443,6 +450,7 @@ function ExportedText({ obj }: { obj: TextObject }) {
 function EditedThumbImage({
   owner,
   panel,
+  transparent,
   bucket,
   rev,
   fallbackHref,
@@ -450,6 +458,7 @@ function EditedThumbImage({
 }: {
   owner: PreviewOwner
   panel: PanelObject
+  transparent: boolean
   bucket: number
   /** 缓存版本号：runtime 面板没有磁盘 mtime，取 previewNonce（重跑成功 bump），其余取素材 mtime——与 exportFigures 的 stamp 同一口径 */
   rev: number
@@ -460,7 +469,7 @@ function EditedThumbImage({
   width: number
   height: number
 }) {
-  const preview = useExportPanelPreview(panel, owner, bucket, rev, true, true)
+  const preview = useExportPanelPreview(panel, owner, bucket, rev, { enabled: true, runtimeCached: true, transparent })
   const href = preview.url ?? (owner.still() && preview.allowDisk ? fallbackHref : null)
   return <ThumbImage fileId={panel.fileId} href={href} {...box} />
 }

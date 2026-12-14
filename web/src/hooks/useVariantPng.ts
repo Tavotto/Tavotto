@@ -22,7 +22,7 @@ import type { PreviewOwner } from '@/lib/previewOwner'
  *     就是几十次 matplotlib 往返。
  */
 import { useEffect, useState } from 'react'
-import { EngineError, enginePreviewPng, enginePreviewPngSnapshot, type EnginePngOptions, type Manifest } from '@/lib/api'
+import { EngineError, enginePreviewPng, enginePreviewPngSnapshot, fetchLayoutPreviewPng, type EnginePngOptions, type ExportRequest, type Manifest } from '@/lib/api'
 import { engineTransport } from '@/lib/engineTransport'
 import { usePreviewOwner } from './usePreviewOwner'
 
@@ -125,20 +125,23 @@ export function useVariantPng(
   rev = 0,
   artifactValidation?: AdoptionGuard | null,
   options?: Pick<EnginePngOptions, 'chart' | 'chart_source' | 'render_profile' | 'figure_origin'>
-    & Pick<PanelObject, 'showsRedraw'> & { draw?: Manifest | null },
+    & Pick<PanelObject, 'showsRedraw'> & { draw?: Manifest | null; transparentCanvas?: ExportRequest['canvas'] },
   captured?: PreviewOwner,
 ): VariantPng {
   const current = usePreviewOwner()
   const owner = captured ?? current
-  const { showsRedraw, draw, ...source } = options ?? {}
+  const { showsRedraw, draw, transparentCanvas, ...source } = options ?? {}
   const origin = source.figure_origin
   const active = enabled && owner.still()
   // 画布版本尚未确认时可以按此刻的输入取图，但不能跨次复用。受保护的 PNG 每次都要校验。
-  const cacheable = artifactValidation === undefined && draw !== null
-  const key = keyOf(owner.key, fileId, overrides, bucket, rev) + artifactKeySuffix(artifactValidation)
+  // 磁盘原件能否重画去底色还取决于当前脚本和数据，不能复用上一次的核对结果。
+  const cacheable = !transparentCanvas && artifactValidation === undefined && draw !== null
+  // 透明预览由导出器按固定长边出图，缩放舞台不应再次执行脚本。
+  const key = keyOf(owner.key, fileId, overrides, transparentCanvas ? 0 : bucket, rev) + artifactKeySuffix(artifactValidation)
     + (chartRequestIdentity(source.chart, source.chart_source, source.render_profile) ?? '')
     + (origin !== undefined ? figureOriginIdentity(origin) : '')
     + (showsRedraw ? '\0redraw' : '')
+    + (transparentCanvas ? '\0transparent:' + JSON.stringify(transparentCanvas) : '')
     + drawKey(draw)
   const [state, setState] = useState<VariantPng & { key: string }>(() => ({
     key,
@@ -160,7 +163,7 @@ export function useVariantPng(
     }
     // 没有 override 的面板与磁盘图一模一样，白跑一次引擎没有意义
     // 来源驱动面板零编辑（只有结构性 FRAME）显示磁盘原像素，同样不出引擎图（ADR 0139 §五.1）
-    if (origin === undefined && !source.chart && !variantNeedsRender(overrides, artifactValidation, showsRedraw)) {
+    if (!transparentCanvas && origin === undefined && !source.chart && !variantNeedsRender(overrides, artifactValidation, showsRedraw)) {
       setState({ key, url: null, loading: false, approximate: false })
       return
     }
@@ -197,7 +200,10 @@ export function useVariantPng(
       }
       return frame.url
     }
-    const pending = origin !== undefined || source.chart
+    const pending = transparentCanvas
+      ? fetchLayoutPreviewPng(transparentCanvas, ctrl.signal, { background: 'transparent', pj: owner.pj })
+          .then(blob => URL.createObjectURL(blob))
+      : origin !== undefined || source.chart
       ? pairedPreview()
       : artifactValidation
       ? transport ? Promise.reject(new ArtifactValidationError('unsupported_render_state'))
