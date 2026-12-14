@@ -49,6 +49,12 @@ const manifest = {
 let container: HTMLDivElement
 let root: Root
 const q = <T extends Element = HTMLElement>(sel: string) => container.querySelector<T>(sel) ?? document.body.querySelector<T>(sel)
+/** 指代单例：必须恰好一个匹配，重复渲染在这里就红（不取第一个匹配） */
+const one = <T extends Element = HTMLElement>(sel: string) => {
+  const all = new Set<T>([...container.querySelectorAll<T>(sel), ...document.body.querySelectorAll<T>(sel)])
+  expect(all.size, sel).toBe(1)
+  return [...all][0]
+}
 const click = async (el: Element | null) => {
   expect(el).not.toBeNull()
   await act(async () => {
@@ -119,17 +125,17 @@ describe('问题栏顶部「期刊」一行', () => {
     gate.fn = () => new Promise((r) => (resolve = r))
     await mount()
     expect(q('[data-basis-pending]')).toBeNull()
-    await click(q('[data-issues-journal-picker]'))
-    await act(async () => void (q('[data-journal-option="fx-zeta"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await click(one('[data-issues-journal-picker]'))
+    await act(async () => void one('[data-journal-option="fx-zeta"]').dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(q('[data-journal-list]')).toBeNull() // 浮层立刻收起，不等网络
-    expect(q('[data-issues-journal-picker]')!.getAttribute('aria-busy')).toBe('true')
-    expect(q('[data-issues-journal-picker] [data-basis-pending]')).not.toBeNull()
-    expect(q('[data-issues-journal-picker]')!.textContent).toContain('Fixture Zeta')
+    expect(one('[data-issues-journal-picker]').getAttribute('aria-busy')).toBe('true')
+    expect(one('[data-issues-journal-picker] [data-basis-pending]')).not.toBeNull()
+    expect(one('[data-issues-journal-picker]').textContent).toContain('Fixture Zeta')
     expect(doc().doc.profile?.journalRef).toBeUndefined() // 还没取到：不提前写
     await act(async () => resolve({ state: 'ready', retryAfterS: null }))
     expect(doc().doc.profile?.journalRef?.id).toBe('fx-zeta')
     expect(q('[data-basis-pending]')).toBeNull()
-    expect(q('[data-issues-journal-picker]')!.getAttribute('aria-busy')).toBeNull()
+    expect(one('[data-issues-journal-picker]').getAttribute('aria-busy')).toBeNull()
   })
 
   it('点选 = 改当前画布的绑定（一次提交、可撤销）；问题清单按新规范重判', async () => {
