@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { sameTable, tableKey, withOverview, type DataFileRow, type DataRow, type RowStatus, type TableRef } from '@/lib/dataFigure'
 import { DATA_LINK_MOUNT, type AiDataOverview } from '@/lib/api'
 import { useDataFigureStore } from '@/store/dataFigureStore'
+import { MenuItem, PointMenu } from '@/components/ui/Menu'
 import { DataBatchMenu } from './DataBatchMenu'
 import { useFormatMessage } from '@/i18n/react'
 import type { UiMessage } from '@/i18n'
@@ -146,6 +147,20 @@ export function DataList({
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
   }
   const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
+  /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
+  const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
+  const openCtx = (e: MouseEvent, r: DataRow) => {
+    e.preventDefault()
+    setCtx({ row: r, at: { x: e.clientX, y: e.clientY } })
+  }
+  /** 键盘开菜单：贴着这一行的左下角 */
+  const ctxKey = (e: KeyboardEvent<HTMLElement>, r: DataRow): boolean => {
+    if (e.target !== e.currentTarget || !((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu')) return false
+    e.preventDefault()
+    const b = e.currentTarget.getBoundingClientRect()
+    setCtx({ row: r, at: { x: b.left + 24, y: b.bottom } })
+    return true
+  }
 
   const isOpen = (n: Node): boolean => {
     const key = n.kind === 'dir' ? `d:${n.key}` : `f:${n.key}`
@@ -317,6 +332,39 @@ export function DataList({
     return -1
   }
 
+  /**
+   * 数据行的右键菜单：打开 / 加入选择 / 移出选择（与 ⌘ 点同一套多选）。
+   * 「加入选择」在还没有多选、又开着另一份可选的数据时，把开着的那份一起带上——右键第二份就是「这两份一起」，
+   * 与 DataBatchMenu 的「已选 N 个」直接接上。不能选的行（读不了 / 没读 / 这一批自己的行）两项都置灰。
+   */
+  const rowMenu = (r: DataRow, at: { x: number; y: number }) => {
+    const inSel = !!multi?.selected.has(tableKey(r.ref))
+    const canAdd = !!multi && isTable(r) && !locked(r) && !inSel
+    const add = () => {
+      if (!multi) return
+      const open = selected && !sameTable(selected, r.ref) ? rows.flatMap((f) => f.rows).find((x) => sameTable(x.ref, selected)) : undefined
+      if (multi.selected.size === 0 && open && isTable(open) && !locked(open)) multi.onToggle(open.ref)
+      multi.onToggle(r.ref)
+    }
+    return (
+      <PointMenu open onOpenChange={(o) => !o && setCtx(null)} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={176} data-studio-row-menu>
+        <MenuItem data-studio-row-menu-open onSelect={() => onSelect(r.ref, true)}>
+          {t('dataFigureV2.list.menu.open')}
+        </MenuItem>
+        {multi && (
+          <>
+            <MenuItem data-studio-row-menu-add disabled={!canAdd} onSelect={add}>
+              {t('dataFigureV2.list.menu.add')}
+            </MenuItem>
+            <MenuItem data-studio-row-menu-remove disabled={!inSel || locked(r)} onSelect={() => multi.onToggle(r.ref)}>
+              {t('dataFigureV2.list.menu.remove')}
+            </MenuItem>
+          </>
+        )}
+      </PointMenu>
+    )
+  }
+
   const renderNode = (n: Node, parentKey: string, i: number): React.ReactNode => {
     const st = stagger(parentKey, i)
     if (n.kind === 'dir') {
@@ -404,7 +452,8 @@ export function DataList({
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
                     onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
-                    onKeyDown={(e) => onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
+                    onContextMenu={(e) => openCtx(e, sh)}
+                    onKeyDown={(e) => ctxKey(e, sh) || onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -439,7 +488,8 @@ export function DataList({
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
         onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
-        onKeyDown={(e) => onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
+        onContextMenu={(e) => openCtx(e, only)}
+        onKeyDown={(e) => ctxKey(e, only) || onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >
@@ -496,6 +546,7 @@ export function DataList({
       {tree.map((n, i) => renderNode(n, '', i))}
     </ul>
     {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} />}
+    {ctx && rowMenu(ctx.row, ctx.at)}
     </div>
   )
 }

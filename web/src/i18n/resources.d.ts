@@ -842,12 +842,18 @@ export default interface Resources {
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
+        "menu": {
+          "add": "加入选择",
+          "label": "数据文件操作",
+          "open": "打开",
+          "remove": "移出选择"
+        },
         "rows": "{{rows}} 行",
         "sheets_other": "{{count}} 张工作表",
         "unread": "没读",
         "unreadable": "读不了",
         "unsure": "没认准",
-        "unsureTitle": "没认准，先不用"
+        "unsureTitle": "表头位置尚未确认，点开后可以核对。"
       },
       "nothing": {
         "drawAnyway": "仍然绘图",

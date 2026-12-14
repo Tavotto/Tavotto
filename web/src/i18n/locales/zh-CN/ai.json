@@ -783,7 +783,13 @@
       "connect": "连接数据文件夹",
       "loadFailed": "没能看清这个文件夹里有什么。",
       "rows": "{{rows}} 行",
-      "unsureTitle": "没认准，先不用"
+      "unsureTitle": "表头位置尚未确认，点开后可以核对。",
+      "menu": {
+        "label": "数据文件操作",
+        "open": "打开",
+        "add": "加入选择",
+        "remove": "移出选择"
+      }
     },
     "working": {
       "reading": "正在读…",

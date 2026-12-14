@@ -797,7 +797,13 @@
       "connect": "Connect data folder",
       "loadFailed": "Couldn’t look through this folder.",
       "rows": "{{rows}} rows",
-      "unsureTitle": "Not sure about this one, skipped for now"
+      "unsureTitle": "Header row not confirmed yet. Open it to check.",
+      "menu": {
+        "label": "Data file actions",
+        "open": "Open",
+        "add": "Add to selection",
+        "remove": "Remove from selection"
+      }
     },
     "working": {
       "reading": "Reading…",
