@@ -6097,7 +6097,7 @@ export default interface Resources {
       "elementOutsideFigure": "有元素超出图幅 {{mm}} mm，导出时会裁掉超出的部分。",
       "errorbarColorMismatch": "误差棒为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
-      "figureFontInconsistent": "排版里各图的正文字体不一致：{{families}}。",
+      "figureFontInconsistent": "当前版面中各图的正文字体不一致：{{families}}。",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
       "fontFamilySubstituted": "图内文字用 {{family}}，规范要求 {{want}}。",
