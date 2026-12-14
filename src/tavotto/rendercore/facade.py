@@ -732,7 +732,22 @@ def _original_banded(
     return {"px_w": facts["px"][0], "px_h": facts["px"][1]}
 
 
-def original_png(src: Path, out: Path, ppi: int | None, transparent: bool = False) -> dict:
+def _with_declared_density(
+    buf: raster.RasterBuffer, dpi_meta: float | tuple[float, float] | None
+) -> raster.RasterBuffer:
+    """两轴密度与解码后摆正的像素对应。接受旧调用方的单一密度。"""
+    dx, dy = dpi_meta if isinstance(dpi_meta, tuple) else (dpi_meta, None)
+    return dataclasses.replace(buf, dpi=dx, dpi_y=dy)
+
+
+def original_png(
+    src: Path,
+    out: Path,
+    ppi: int | None,
+    transparent: bool = False,
+    *,
+    dpi_meta: float | tuple[float, float] | None = None,
+) -> dict:
     """矢量源按 `ppi` 栅格（child）；PNG 源**逐字节复制**；其它位图转码不重采样（像素网格不变）。"""
     src, out = Path(src), Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -756,7 +771,8 @@ def original_png(src: Path, out: Path, ppi: int | None, transparent: bool = Fals
             "resampled": False,
             "transcoded": False,
         }
-    buf = rasterio.decode(data, kind)
+    # 仅有方向信息的 EXIF 也可能被解码库补成 72 dpi。与 TIFF 一样只用冻结源声明的密度。
+    buf = _with_declared_density(rasterio.decode(data, kind), dpi_meta)
     out.write_bytes(raster.encode_png(buf))
     return {"px_w": buf.width, "px_h": buf.height, "resampled": False, "transcoded": True}
 
@@ -767,7 +783,7 @@ def original_tiff(
     ppi: int | None,
     transparent: bool = False,
     *,
-    dpi_meta: float | None = None,
+    dpi_meta: float | tuple[float, float] | None = None,
 ) -> dict:
     """同 `original_png` 一套规则，容器换 TIFF：矢量源分辨率标签 = ppi；位图源只写 `dpi_meta`
     （源文件自己声明过的），没给就写「没有绝对单位」。"""
@@ -783,7 +799,7 @@ def original_tiff(
         raster.write_tiff(buf, out)
         return {"px_w": buf.width, "px_h": buf.height, "resampled": False, "transcoded": True}
     buf = rasterio.decode(src.read_bytes(), _kind_of(src))
-    buf = dataclasses.replace(buf, dpi=float(dpi_meta) if dpi_meta else None)
+    buf = _with_declared_density(buf, dpi_meta)
     raster.write_tiff(buf, out)
     return {"px_w": buf.width, "px_h": buf.height, "resampled": False, "transcoded": True}
 

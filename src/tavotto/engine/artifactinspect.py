@@ -228,7 +228,10 @@ def plan_half(job: exportjob.ExportJob, p: exportjob.Produced, *, backend: str) 
     if p.width_px and p.height_px:
         plan["px"] = [int(p.width_px), int(p.height_px)]
     if p.format in exportreq.RASTER_FORMATS:
-        plan["ppi"] = float(req.ppi) if req.ppi else None
+        if p.source_dpi is not None:
+            plan["ppi"], plan["ppi_y"] = p.source_dpi
+        elif p.background != exportjob.BG_AS_SOURCE:
+            plan["ppi"] = float(req.ppi) if req.ppi else None
     return plan
 
 

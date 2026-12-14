@@ -5558,6 +5558,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         raster_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
         source_path = raster_frozen.path
     page_pt = _original_page_pt(source_path, src) if raster_source else None
+    source_dpi = _declared_density(source_path) if raster_source and req.has_raster else None
     captured_source = frozen or raster_frozen or pdf_frozen
     disk_source = (
         {"provenance": {"sources": [captured_source.artifact.to_payload()]}}
@@ -5657,16 +5658,12 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 # 透明背景只对"矢量源栅格化"那一档有意义——位图源出来的就是
                 # 那张图本身，背景是它自己的（界面上那个开关跟着这条纪律禁用）
                 transparent = req.background == engine_exportreq.BACKGROUND_TRANSPARENT
-                if fmt == engine_exportreq.FORMAT_TIFF:
-                    facts = pdfbackend.original_tiff(
-                        source_path,
-                        tmp,
-                        dpi,
-                        transparent=transparent,
-                        dpi_meta=_declared_density(source_path) if raster_source else None,
-                    )
-                else:
-                    facts = pdfbackend.original_png(source_path, tmp, dpi, transparent=transparent)
+                writer = (
+                    pdfbackend.original_tiff
+                    if fmt == engine_exportreq.FORMAT_TIFF
+                    else pdfbackend.original_png
+                )
+                facts = writer(source_path, tmp, dpi, transparent=transparent, dpi_meta=source_dpi)
                 produced.append(
                     engine_exportjob.Produced(
                         format=fmt,
@@ -5677,6 +5674,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         height_mm=page_mm_override[1] if page_mm_override else src.h_mm,
                         vector=False,
                         manifest=disk_source,
+                        source_dpi=source_dpi,
                         # 位图源出来的就是那张图本身（PNG 逐字节复制、其它只转码）：透明请求没有生效
                         background=engine_exportjob.BG_AS_SOURCE
                         if raster_source
@@ -5776,21 +5774,17 @@ def _original_page_pt(source_path: Path, src) -> tuple[float, float]:
     )
 
 
-def _declared_density(source_path: Path) -> float | None:
-    """位图源文件**自己声明**的密度（pHYs / JFIF / Exif），供 TIFF 的分辨率标签。
+def _declared_density(source_path: Path) -> tuple[float, float] | None:
+    """冻结位图文件**自己声明**的密度，供 PNG / TIFF 转码与成品检查。按方向标记摆正后取两轴。
 
     只认 `dpi_source == "metadata"`：`assumed` 是我们按扩展名猜的（PNG 600 /
     其余 300），猜的数不进用户的文件——写进去之后它就成了"文件说的"，下一个
     读它的人再也分不出来。解析仍然只有 `engine/originalspec` 一处。
     """
     try:
-        probe = pdfbackend.probe_asset(source_path, "raster")
-        spec = engine_originalspec.asset_spec(source_path, "raster", probe)
+        return engine_originalspec.raster_dpi(source_path)
     except Exception:  # noqa: BLE001 —— 读不出元数据 = 不知道，不是导出失败
         return None
-    if spec.get("dpi_source") != "metadata" or not spec.get("dpi"):
-        return None
-    return float(spec["dpi"])
 
 
 def _produce_original_eps(

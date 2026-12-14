@@ -32,7 +32,7 @@
                                        只有 engine/originalspec 一处）
   concat_pdf(singles, out)          → 把若干单页 PDF 按顺序拼成一个多页 PDF（不重画；回页数；
                                        输入不是恰好一页 → `PdfConcatError`；#1370）
-  original_png(src, out, ppi, transparent)
+  original_png(src, out, ppi, transparent, dpi_meta=)
                                     → 按原图出 PNG（位图**永远**保源像素网格；
                                        JPEG 源换容器不换像素）
   original_tiff(src, out, ppi, transparent, dpi_meta=)
@@ -248,8 +248,8 @@ def concat_pdf(singles, out):
         raise PdfConcatError(str(exc)) from exc
 
 
-def original_png(src, out, ppi, transparent=False):
-    return _impl().original_png(src, out, ppi, transparent)
+def original_png(src, out, ppi, transparent=False, *, dpi_meta=None):
+    return _impl().original_png(src, out, ppi, transparent, dpi_meta=dpi_meta)
 
 
 def original_tiff(src, out, ppi, transparent=False, *, dpi_meta=None):

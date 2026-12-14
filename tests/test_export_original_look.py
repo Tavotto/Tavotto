@@ -386,6 +386,66 @@ def test_margins_keep_native_pixels_and_never_reveal_the_cropped_edge(env, rotat
             assert exported.convert("RGB").tobytes() == page.tobytes()
 
 
+@pytest.mark.parametrize("name", ["source.png", "camera.jpg", "scan.tiff"])
+@pytest.mark.parametrize("fmt", ["png", "tiff"])
+def test_unchanged_photo_keeps_the_upright_resolution_when_transcoded(env, name, fmt):
+    """同一张照片原样导出或转码，按文件摆正后的两轴核对，不能拿导出框里矢量图的 ppi 检查它。"""
+    from PIL import Image, ImageOps
+
+    client, figs = env
+    path = figs / name
+    image = Image.frombytes("L", (120, 80), bytes((i * 97) % 256 for i in range(120 * 80)))
+    rotated = name.endswith(".jpg")
+    exif = Image.Exif()
+    if rotated:
+        exif[274] = 6
+    image.save(path, dpi=(300, 150), exif=exif)
+    m.open_project(str(figs))
+    with Image.open(path) as saved:
+        upright = ImageOps.exif_transpose(saved).convert("L")
+    req = _original(
+        [fmt],
+        figure_id=name,
+        w_mm=H_MM * 2 if rotated else W_MM,
+        h_mm=W_MM if rotated else H_MM * 2,
+        px_w=upright.width,
+        px_h=upright.height,
+    )
+    req["ppi"] = 600
+    status, body = _post(client, req)
+    assert status == 200, body
+    exported = _path(body, fmt)
+    if name.endswith(".png") and fmt == "png":
+        assert exported.read_bytes() == path.read_bytes()
+    with Image.open(exported) as result:
+        assert result.size == upright.size
+        assert result.convert("L").tobytes() == upright.tobytes()
+        assert result.info.get("dpi") == pytest.approx(
+            (150, 300) if rotated else (300, 150), abs=0.03
+        )
+    assert _out(body, fmt)["manifest"]["checks"]["dpi_tag"] == "verified"
+
+
+def test_exif_orientation_alone_does_not_declare_a_print_resolution(env):
+    """仅有 EXIF 方向的 JPEG。解码器可能补一个 72 dpi，不能把它当成文件自己的声明。"""
+    from PIL import Image
+
+    from tavotto.rendercore import inspector
+
+    client, figs = env
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (80, 120), "blue").save(figs / "upright.jpg", exif=exif)
+    m.open_project(str(figs))
+    status, body = _post(client, _original(["png", "tiff"], figure_id="upright.jpg"))
+    assert status == 200, body
+    for fmt, observe in (("png", inspector.observe_png), ("tiff", inspector.observe_tiff)):
+        facts = observe(_path(body, fmt))
+        assert facts["px"] == [120, 80]
+        assert facts["dpi"] is None and facts.get("dpi_y") is None
+        assert _out(body, fmt)["manifest"]["checks"]["dpi_tag"] == "unknown"
+
+
 @pytest.mark.parametrize("banded", [False, True])
 @pytest.mark.parametrize("rotation", [0, 90])
 def test_different_axis_densities_keep_pixels_and_physical_size(env, monkeypatch, rotation, banded):

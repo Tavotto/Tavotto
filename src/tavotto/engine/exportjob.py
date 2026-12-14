@@ -251,6 +251,8 @@ class Produced:
     script_report: dict | None = None
     #: 见 `Output.background`：生产者如实声明，不由请求推断。
     background: str | None = None
+    #: 原样复制 / 转码的照片只认冻结源自己声明的两轴密度，供成品检查使用。
+    source_dpi: tuple[float, float] | None = None
 
 
 class Cancelled(Exception):
