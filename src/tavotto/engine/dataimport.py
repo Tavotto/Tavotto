@@ -51,6 +51,10 @@ _TEXT_SUFFIX_GROUPS = {
 }
 
 
+#: 兜底读法认的后缀：文本表 + JSON Lines（嗅探刻意不认 `{` 开头的文本，但数据出图有现成的 JSONL 读取器）
+_FALLBACK_GROUPS = {**_TEXT_SUFFIX_GROUPS, "jsonl": tuple(ai_data_figure.JSONL_SUFFIXES)}
+
+
 class ImportRefused(ValueError):
     def __init__(self, code: str, status: int, params: dict | None = None) -> None:
         super().__init__(code)
@@ -83,7 +87,7 @@ def judge(path: Path, given_suffix: str) -> tuple[str, str] | None:
         if kind == "xlsx":
             return kind, ".xlsx"
         return kind, given_suffix if given_suffix in group else _DEFAULT_EXT[kind]
-    for k, group in _TEXT_SUFFIX_GROUPS.items():
+    for k, group in _FALLBACK_GROUPS.items():
         if given_suffix in group:
             got = ai_data_figure.read_text_table(path, keep_rows=False)
             # 至少两列：单列的「表」（一行行的代码 / 散文）认不出是数据，宁可拒收

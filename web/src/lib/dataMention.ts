@@ -59,25 +59,6 @@ export function mentionsDataFile(text: string, paths: readonly string[]): boolea
   return namedDataFiles(text, paths).length > 0
 }
 
-/**
- * 拖进输入框的文件认成项目里的哪些数据文件：同名（不分大小写）且字节数相同。
- * 浏览器给的 `File` 没有路径，所以「是不是项目里那一份」只能这样认；清单本身是后端按内容认出来的数据文件，不按后缀。
- */
-export function matchDroppedFiles<T extends { name: string; size: number }>(
-  files: readonly T[],
-  entries: readonly { path: string; size: number }[],
-): { matched: string[]; unmatched: T[] } {
-  const matched: string[] = []
-  const unmatched: T[] = []
-  for (const f of files) {
-    const name = f.name.toLowerCase()
-    const hits = entries.filter((e) => e.size === f.size && e.path.slice(e.path.lastIndexOf('/') + 1).toLowerCase() === name)
-    if (hits.length === 0) unmatched.push(f)
-    for (const h of hits) if (!matched.includes(h.path)) matched.push(h.path)
-  }
-  return { matched, unmatched }
-}
-
 /** 把一批 `@路径` 接在输入框文字后面（已经 `@` 过的不重复）；前面有字时空一格 */
 export function appendMentions(text: string, paths: readonly string[]): string {
   const have = new Set(Array.from(text.matchAll(/(?:^|\s)@(\S+)/g), (m) => m[1]!))

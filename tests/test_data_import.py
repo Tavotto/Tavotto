@@ -86,6 +86,16 @@ def test_kind_and_extension_come_from_content(project, tmp_path, data, name, exp
     assert resp.json["file"] == expect
 
 
+@pytest.mark.parametrize("name", ["records.jsonl", "records.ndjson"])
+def test_json_lines_table_is_accepted_by_suffix_and_content(project, name):
+    client, root = project
+    rows = b"".join(b'{"day": %d, "od": %.2f}\n' % (i, i * 0.5) for i in range(6))
+    resp = _post(client, rows, name)
+    assert resp.status_code == 201, resp.json
+    assert resp.json["file"] == name
+    assert (root / "data" / name).read_bytes() == rows
+
+
 def test_path_traversal_in_name_cannot_choose_the_directory(project):
     client, root = project
     resp = _post(client, CSV, "../../etc/evil.csv")

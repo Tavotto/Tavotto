@@ -70,7 +70,7 @@ import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './Mode
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
 import { aiDataChatRoute, deleteAiDraftIf, importDataFile } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
-import { appendMentions, insertMention, matchDroppedFiles, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
+import { appendMentions, insertMention, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
 import { useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { holdAssistantTabForNextSelection } from '@/hooks/useSelectionRouting'
@@ -644,8 +644,7 @@ function AssistantPanelBody() {
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
-  // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余按项目里的数据文件认（同名同大小），认到的等同于在输入框里 `@` 它；
-  // 认不到的、收不下的说一句——不静默丢弃（#2918）。拖入的 `File` 没有路径，所以只能按名字与字节数认
+  // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余复制进项目的 data/ 后 `@` 它；收不下的说一句——不静默丢弃（#2918）
   const [dropNote, setDropNote] = useState<'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null>(null)
   const dropSeq = useRef(0)
   const composerTextRef = useRef('')
@@ -655,12 +654,13 @@ function AssistantPanelBody() {
   const addLooseFiles = (files: File[]) => {
     if (files.length === 0) return
     const ticket = ++dropSeq.current
+    const pj = currentProjectId() // 在任何异步之前定下这次拖入属于哪个项目：中途切项目，这批文件不会写进别的项目
     setDropNote(null)
     void (async () => {
       const rasters: File[] = []
       const others: File[] = []
       for (const f of files) (await isReferenceRaster(f) ? rasters : others).push(f)
-      if (ticket !== dropSeq.current) return
+      if (ticket !== dropSeq.current || currentProjectId() !== pj) return
       let note: 'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null = null
       if (rasters.length > 0) {
         if (vectorAssistantOn) addVectorRef(rasters)
@@ -669,29 +669,22 @@ function AssistantPanelBody() {
       if (others.length > 0) {
         if (!dataEntry) note = 'notImage'
         else {
-          const store = useDataFigureStore.getState()
-          if (store.files.status === 'idle') void store.loadFiles()
-          await waitForDataFiles()
-          if (ticket !== dropSeq.current) return
-          const f = useDataFigureStore.getState().files
-          const { matched, unmatched } = matchDroppedFiles(others, 'entries' in f && f.entries ? f.entries : [])
-          // 项目里没有的：按内容判过是数据文件就复制进项目的 data/（只在本机，不经过 AI），再当作项目里的文件 @ 它；复制不成的说一句
-          const pj = currentProjectId()
+          // 拖入的 `File` 没有路径，没法断定项目里哪一份「就是它」（同名同大小也可能内容不同）：一律交给后端按内容判、复制进项目的
+          // data/（内容相同的复用已有那份、不同的改名不覆盖），再 `@` 复制后的路径。只在本机，不经过 AI。复制不成的说一句
           const copied: string[] = []
           let failed = false
-          for (const file of unmatched) {
+          for (const file of others) {
             try {
               copied.push((await importDataFile(file, file.name, pj)).path)
             } catch {
               failed = true
             }
+            if (ticket !== dropSeq.current || currentProjectId() !== pj) return // 换了项目 / 又拖了新的：这批结果不属于现在的输入框
           }
-          if (currentProjectId() !== pj) return // 复制期间换了项目：这批结果不属于现在的项目
           if (copied.length > 0) await useDataFigureStore.getState().loadFiles()
-          if (ticket !== dropSeq.current) return
-          const paths = [...matched, ...copied]
-          if (paths.length > 0) {
-            setComposerTextRef.current(appendMentions(composerTextRef.current, paths))
+          if (ticket !== dropSeq.current || currentProjectId() !== pj) return
+          if (copied.length > 0) {
+            setComposerTextRef.current(appendMentions(composerTextRef.current, copied))
             inputRef.current?.focus()
           }
           if (failed) note = 'notProjectData'
@@ -1744,23 +1737,6 @@ const DROP_NOTE_KEY = {
 } as const
 
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
-/** 数据文件清单还在读（`loading`）时等它读完（至多 4 秒）：刚拖进来就认不到，往往只是清单还没回来 */
-function waitForDataFiles(): Promise<void> {
-  return new Promise((resolve) => {
-    if (useDataFigureStore.getState().files.status !== 'loading') return resolve()
-    let off = () => {}
-    const done = () => {
-      off()
-      clearTimeout(timer)
-      resolve()
-    }
-    const timer = setTimeout(done, 4000)
-    off = useDataFigureStore.subscribe((st) => {
-      if (st.files.status !== 'loading') done()
-    })
-  })
-}
-
 /** 参考图只收位图（后端 `referenceimage` 认 PNG / JPEG / WebP 位图）：按文件头判，不看 `File.type` / 后缀 */
 async function isReferenceRaster(file: File): Promise<boolean> {
   try {

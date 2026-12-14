@@ -681,7 +681,7 @@ describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话�
  * 没选中图时把文件拖进输入框（1.0.0 验收 F29，#2918）：放下区亮着就必须有结果。
  * 判据的主语：松手之后输入框里的文字（项目里的数据文件 = 等同于 `@` 它）与那一句说明（`data-ai-drop-note`）——不许什么都不发生。
  */
-describe('没选图时拖入文件：认到就 @，认不到说一句', () => {
+describe('没选图时拖入文件：复制进项目再 @，复制不成说一句', () => {
   const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))
   const drop = async (files: File[]) => {
     const ev = new Event('drop', { bubbles: true, cancelable: true })
@@ -695,51 +695,59 @@ describe('没选图时拖入文件：认到就 @，认不到说一句', () => {
   }
   const data = (name: string, size: number) => new File([new Uint8Array(size)], name, { type: 'text/csv' })
 
-  it('项目里的数据文件（同名同大小，不按后缀）：输入框里多出 @路径，没有说明', async () => {
+  const copied = (path: string, extra: Partial<{ reused: boolean; renamed: boolean }> = {}) =>
+    importFile.mockImplementation(async (_f, name) => ({ path, file: String(name), reused: false, renamed: false, bytes: 1, ...extra }))
+
+  it('拖入的数据文件：交给后端复制进项目 data/，输入框里 @ 复制后的路径，并说一句已复制', async () => {
+    copied('data/growth.csv')
     await mount(true, { plan: true })
     await drop([data('growth.csv', 10)])
+    expect(importFile).toHaveBeenCalledTimes(1)
+    expect(importFile.mock.calls[0]![1]).toBe('growth.csv')
     expect(input().value).toBe('@data/growth.csv ')
-    expect(q('[data-ai-drop-note]')).toBeNull()
+    expect(q('[data-ai-drop-note="copied"]')?.textContent).toBe(ai('dataChat.dropCopied'))
   })
 
-  it('已经打了字：接在后面；同一份再拖一次不重复', async () => {
+  it('不按「同名同大小」就当成项目里那一份：内容不同的同名同大小文件照样交给后端，@ 的是后端给的路径', async () => {
+    // 项目里已有 data/growth.csv（10 字节）；拖进来的同名同大小但内容不同：后端改名为 `growth (2).csv`，绝不能 @ 到旧文件上
+    copied('data/growth (2).csv', { renamed: true })
+    await mount(true, { plan: true })
+    await drop([data('growth.csv', 10)])
+    expect(importFile).toHaveBeenCalledTimes(1)
+    expect(input().value).toBe('@data/growth (2).csv ')
+  })
+
+  it('已经打了字：接在后面；同一份再拖一次（后端复用同一路径）不重复', async () => {
+    copied('data/growth.csv')
     await mount(true, { plan: true })
     await type('比较各组')
     await drop([data('growth.csv', 10)])
     expect(input().value).toBe('比较各组 @data/growth.csv ')
+    copied('data/growth.csv', { reused: true })
     await drop([data('growth.csv', 10)])
     expect(input().value).toBe('比较各组 @data/growth.csv ')
   })
 
-  it('项目里没有的文件：先复制进项目的 data/（后端按内容判），刷新清单后输入框里 @ 它，并说一句已复制', async () => {
-    importFile.mockResolvedValue({ path: 'data/growth (2).csv', file: 'growth (2).csv', reused: false, renamed: true, bytes: 99 })
-    await mount(true, { plan: true })
-    await drop([data('growth.csv', 99)]) // 同名但大小不同：不是项目里那一份
-    expect(importFile).toHaveBeenCalledTimes(1)
-    expect(importFile.mock.calls[0]![1]).toBe('growth.csv')
-    filesAll.mockClear()
-    expect(input().value).toBe('@data/growth (2).csv ')
-    expect(q('[data-ai-drop-note="copied"]')?.textContent).toBe(ai('dataChat.dropCopied'))
-  })
-
   it('复制成功后会重读数据文件清单（`@` 列表里要有它）', async () => {
-    importFile.mockResolvedValue({ path: 'data/new.csv', file: 'new.csv', reused: false, renamed: false, bytes: 5 })
+    copied('data/new.csv')
     await mount(true, { plan: true })
-    await drop([data('seen.csv', 1)]) // 先让清单读过一次
     filesAll.mockClear()
     await drop([data('new.csv', 5)])
     expect(filesAll).toHaveBeenCalled()
   })
 
-  it('项目里已有的不复制；一批里有的复制有的不复制', async () => {
-    importFile.mockResolvedValue({ path: 'data/other.csv', file: 'other.csv', reused: false, renamed: false, bytes: 5 })
+  it('一批里有的复制成功、有的被拒：成功的 @ 上，再说一句失败', async () => {
+    importFile.mockImplementation(async (_f, name) => {
+      if (name === 'notes.csv') throw new ApiError('no', 415, { code: 'data_import_not_data' })
+      return { path: `data/${name}`, file: String(name), reused: false, renamed: false, bytes: 1 }
+    })
     await mount(true, { plan: true })
-    await drop([data('patch_clamp.csv', 20), data('other.csv', 5)])
-    expect(importFile).toHaveBeenCalledTimes(1)
-    expect(input().value).toBe('@data/patch_clamp.csv @data/other.csv ')
+    await drop([data('a.csv', 5), data('notes.csv', 9)])
+    expect(input().value).toBe('@data/a.csv ')
+    expect(q('[data-ai-drop-note="notProjectData"]')).not.toBeNull()
   })
 
-  it('后端拒收（不是数据 / 超大 / 写不进）：不动输入框，说原来的那一句；再打字说明收起', async () => {
+  it('后端拒收（不是数据 / 超大 / 写不进）：不动输入框，说一句；再打字说明收起', async () => {
     importFile.mockRejectedValue(new ApiError('no', 415, { code: 'data_import_not_data' }))
     await mount(true, { plan: true })
     await drop([data('notes.csv', 99)])
@@ -749,17 +757,32 @@ describe('没选图时拖入文件：认到就 @，认不到说一句', () => {
     expect(q('[data-ai-drop-note]')).toBeNull()
   })
 
-  it('清单还没读回来时拖入：等清单读完再认，不会因为「还没读」误说不在项目里', async () => {
-    let release: ((v: unknown) => void) | undefined
-    filesAll.mockImplementation(() => new Promise((r) => (release = r)) as never)
+  it('复制期间换了项目：文件按拖入那一刻的项目复制，结果不写进现在的输入框', async () => {
+    setCurrentProjectId('pj-a')
+    let finish: ((v: unknown) => void) | undefined
+    importFile.mockImplementation(() => new Promise((r) => (finish = r)) as never)
     await mount(true, { plan: true })
-    useDataFigureStore.getState().clear()
     const pending = drop([data('growth.csv', 10)])
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
-    await act(async () => release!({ files: [{ path: 'data/growth.csv', size: 10 }], truncated: false }))
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    expect(importFile.mock.calls[0]![2]).toBe('pj-a') // 复制属于拖入时的项目
+    setCurrentProjectId('pj-b')
+    await act(async () => finish!({ path: 'data/growth.csv', file: 'growth.csv', reused: false, renamed: false, bytes: 1 }))
     await pending
-    expect(input().value).toBe('@data/growth.csv ')
+    expect(input().value).toBe('')
     expect(q('[data-ai-drop-note]')).toBeNull()
+  })
+
+  it('换项目发生在读文件头的异步过程中：一个字节都不复制', async () => {
+    setCurrentProjectId('pj-a')
+    await mount(true, { plan: true })
+    const f = data('growth.csv', 10)
+    const slice = f.slice.bind(f)
+    f.slice = ((...a: Parameters<Blob['slice']>) => {
+      setCurrentProjectId('pj-b') // 拖入处理刚开始、还在读文件头时用户切走了
+      return slice(...a)
+    }) as typeof f.slice
+    await drop([f])
+    expect(importFile).not.toHaveBeenCalled()
   })
 
   it('位图仍进矢量助手的参考图，不当数据文件', async () => {
