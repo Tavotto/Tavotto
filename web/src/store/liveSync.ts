@@ -191,7 +191,12 @@ export async function refreshProjectNow(): Promise<void> {
       if (owner.still()) {
         // 脚本库的清单（`/api/registry`，含 R / MATLAB 的 `foreign_scripts`）与素材清单是同一份磁盘的两个投影：
         // 后端这一轮之后才取，才看得到刚放进项目的 .R / .m（#2893）。load() 自带在途去重与补问。
-        void useScriptLibraryStore.getState().load()
+        // 它是旁路：不进素材清单的忙碌态认领（#902 / #904），也不许因为它同步抛错 / 拒绝而拖累下面的素材清单。
+        try {
+          void Promise.resolve(useScriptLibraryStore.getState().load()).catch(() => {})
+        } catch {
+          /* 脚本库这一份取不到就保持旧的，素材清单照常刷新 */
+        }
         await refreshAssetsAndSync({ force: true })
       }
     }
