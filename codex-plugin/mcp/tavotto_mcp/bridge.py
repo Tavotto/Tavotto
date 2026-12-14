@@ -7723,7 +7723,9 @@ def _arrange_run(fn, target, layout, intent, scope, *, canvas_id, base_revision,
     except aa.ArrangeApplyError as exc:
         if exc.code == "not_licensed":
             return {**aa.pro_required_result(), "opened_sessions": opened}
-        raise BridgeError(aa.failure_text(exc.code), code=f"arrange_{exc.code}") from exc
+        raise BridgeError(
+            aa.failure_text(exc.code, getattr(exc, "why", "")), code=f"arrange_{exc.code}"
+        ) from exc
     out["opened_sessions"] = opened
     out["panels_by_ref"] = refs
     return out

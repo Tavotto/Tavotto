@@ -44,9 +44,11 @@ class ArrangeApplyError(Exception):
     """方案作废。`code`：`not_licensed` / `unavailable` / `too_few` / `invalid_plan` / `not_converged` / `render_failed` /
     `pro_outdated` / `bad_intent` / `no_figures`（`quicklayout.QuickLayoutError` 的码原样带出）。"""
 
-    def __init__(self, code: str, detail: str = "") -> None:
+    def __init__(self, code: str, detail: str = "", why: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        #: 同一个码下的具体原因（`quicklayout.QuickLayoutError.why`：目前只有 `legend_overlap`）
+        self.why = why
 
 
 FEATURE = quicklayout.FEATURE
@@ -65,7 +67,9 @@ FAILURE_TEXT = {
 }
 
 
-def failure_text(code: str) -> str:
+def failure_text(code: str, why: str = "") -> str:
+    if code == "not_converged" and why == "legend_overlap":
+        return "有图的图例压住了数据或刻度，自动挪位后仍有重叠，没写；可以先缩短图例文字或调整图例再试。"
     return FAILURE_TEXT.get(code, "这次没能直接排，没写。")
 
 
@@ -398,7 +402,7 @@ def solve(
             pro_caps=pro_caps,
         )
     except quicklayout.QuickLayoutError as exc:
-        raise ArrangeApplyError(exc.code, str(exc)) from exc
+        raise ArrangeApplyError(exc.code, str(exc), exc.why) from exc
 
 
 #: 主图方位 → 复述里的说法（插件 Agent 读；界面那句在前端 i18n）

@@ -55,10 +55,12 @@ def small(size=5, labels=("Catalyst, k = 0.125", "Blank")):
     return fig
 
 def wide():
-    fig, ax = plt.subplots(figsize=(48 / 25.4, 40 / 25.4))
+    # 图例（9 pt）比轴宽：tight 布局把轴挤窄，图例压住 y 轴刻度和曲线（issue #2857 的 (e)）；轴外上方有地方放
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
     x = np.linspace(0, 1, 50)
-    ax.plot(x, x ** 2, label="Catalyst, 0.125 per min and more"); ax.plot(x, x, label="Blank")
-    ax.set_ylim(0, 1.05); ax.legend(loc="lower right")
+    ax.plot(x, x ** 3, label="Catalyst k = 0.125"); ax.plot(x, x ** 2 * 0.5, label="Blank")
+    ax.set_ylim(0, 1.05); ax.legend(loc="lower right", fontsize=9)
+    ax.set_xlabel("t"); ax.set_ylabel("y")
     return fig
 
 def hopeless():
@@ -72,50 +74,68 @@ def hopeless():
     return fig
 
 def bars():
-    fig, ax = plt.subplots(figsize=(48 / 25.4, 40 / 25.4))
-    ax.bar(["A", "B", "C"], [3, 5, 4], label="Series one is long"); ax.bar(["A", "B", "C"], [2, 3, 1], label="Second")
-    ax.legend(loc="upper right")
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
+    ax.bar(["A", "B", "C", "D"], [3, 5, 4, 6], label="Series one"); ax.bar(["A", "B", "C", "D"], [2, 3, 1, 5], label="Second")
+    ax.legend(loc="upper right", fontsize=9); ax.set_xlabel("g"); ax.set_ylabel("v")
     return fig
 
 def logaxis():
-    fig, ax = plt.subplots(figsize=(48 / 25.4, 40 / 25.4))
+    fig, ax = plt.subplots(figsize=(60 / 25.4, 45 / 25.4), layout="tight")
     x = np.logspace(0, 3, 30)
-    ax.loglog(x, x ** 1.5, label="Power law fit, long"); ax.loglog(x, x, label="Linear")
-    ax.legend(loc="lower right")
+    ax.loglog(x, x ** 1.5, label="Power law fit"); ax.loglog(x, x, label="Linear")
+    ax.legend(loc="upper left", fontsize=9); ax.set_xlabel("x"); ax.set_ylabel("y")
     return fig
 
 mode = sys.argv[3]
 name = sys.argv[4]
 fig = globals()[name]()
 r = render_of(fig)
-p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 48, 40], render=r)
+p = ql.Panel(key="k", rel_id="s.py", base=[], box=[0, 0, 60, 45], render=r)
 ql._render(p, [])
 if mode == "fix":
     before = ql.legend_issues(p.manifest)
     moved = ql._fix_legends(p)
     after = ql.legend_issues(p.manifest)
-    cold = r(p.patches)
-    hot = {e["gid"]: e.get("bbox") for e in p.manifest["elements"]}
-    same = all(hot.get(e["gid"]) == e.get("bbox") for e in cold["manifest"]["elements"])
-    print(json.dumps({"before": before, "after": after, "moved": moved, "patches": p.patches, "same": same}))
+    # 冷启动：换一张新图把最终的全量覆盖重放一遍（前端最后看到的就是它）。tight 布局下轴外图例让热态与冷启动的轴宽差几个百分点，
+    # 所以这里不比 bbox，只看冷启动那份里图例还压不压东西
+    cold = render_of(globals()[name]())(p.patches)["manifest"]
+    same = ql.legend_issues(cold) == []
+    lg = next(e for e in p.manifest["elements"] if e["role"] == "legend")
+    print(json.dumps({"before": before, "after": after, "moved": moved, "patches": p.patches, "same": same, "bbox": lg["bbox"]}))
+elif mode == "memo":
+    calls = []
+    inner = p.render
+    p.render = lambda patches: (calls.append(1), inner(patches))[1]
+    ql._fix_legends(p)
+    first = len(calls)
+    ql._fix_legends(p)
+    print(json.dumps({"first": first, "second": len(calls) - first}))
 elif mode == "plan":
     def solver(payload):
-        tw = payload["target"]["width_mm"]; gap = payload["target"]["gap_mm"]; w = (tw - gap) / 2
+        # 两张图上下叠放、各占满栏宽（假求解器：只管图幅与摆放，轴位置原样）
+        tw = payload["target"]["width_mm"]; gap = payload["target"]["gap_mm"]
         ops = []
         for i, q in enumerate(payload["panels"]):
+            y = i * (45 + gap)
             ops += [
-                {"op": "panel.place", "ref": q["ref"], "x": i * (w + gap), "y": 0, "w": w, "h": 45},
-                {"op": "figure.size", "ref": q["ref"], "w": w, "h": 45},
-                {"op": "label.place", "ref": q["ref"], "x": 2 + i * (w + gap), "y": 2},
+                {"op": "panel.place", "ref": q["ref"], "x": 0, "y": y, "w": tw, "h": 45},
+                {"op": "figure.size", "ref": q["ref"], "w": tw, "h": 45},
+                {"op": "label.place", "ref": q["ref"], "x": 2, "y": y + 2},
             ]
         return {"ops": ops}
     fn = globals()[name]
-    ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[i * 80, 0, 70, 45], render=render_of(fn())) for i in range(2)]
+    ps = [ql.Panel(key=f"k{i}", rel_id="s.py", base=[], box=[0, i * 50, 70, 45], render=render_of(fn())) for i in range(2)]
     try:
         out = ql.plan(ps, [], page={"w": 85, "h": 200, "margin": 0}, target="single", gap_mm=3,
                       profile=profiles.load(), label_pt=8, fix_spec=sys.argv[5] == "spec", solver=solver)
+        floor = profiles.load()["absolute_min_font_size_pt"]
+        def legend_el(q):
+            return next(e for e in q.manifest["elements"] if e["role"] == "legend")
         print(json.dumps({"ok": True, "after": [ql.legend_issues(q.manifest) for q in ps],
-                          "patches": [q["patches"] for q in out["panels"]]}))
+                          "notes": out["notes"], "floor": floor,
+                          "legend_fonts": [[x["value"] for x in q["patches"] if x["prop"] == "fontsize" and ".legend" in x["gid"]] for q in out["panels"]],
+                          "legend_bbox": [legend_el(q)["bbox"] for q in ps],
+                          "legend_pos": [[(x["prop"], x["value"]) for x in q["patches"] if x["gid"].endswith(".legend") and x["prop"] in ("loc", "loc_anchor")] for q in out["panels"]]}))
     except ql.QuickLayoutError as e:
         print(json.dumps({"ok": False, "code": e.code, "refs": list(e.refs), "why": e.why,
                           "after": [ql.legend_issues(q.manifest) for q in ps]}))
@@ -195,19 +215,21 @@ def test_check_reports_legend_overlap_as_a_hard_metric():
 # ---------------------------------------------------------------------------
 @needs_worker
 @pytest.mark.parametrize("name", ["wide", "bars", "logaxis"])
-def test_overlapping_legend_is_moved_clear_and_replays_identically(name):
+def test_overlapping_legend_is_moved_clear_in_hot_state_and_in_cold_replay(name):
     got = _run("fix", name)
     assert got["before"], "复现图本身就该有图例重叠，否则这条用例什么都没证明"
     assert got["moved"] and got["after"] == []
     assert any(x["prop"] == "loc" for x in got["patches"])
-    assert got["same"]  # 热态 == 冷启动全量重放
+    x, y, w, h = got["bbox"]  # 放到轴外上方也不许飞出图幅（出了图幅就不「压住」什么，那是假的通过）
+    assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+    assert got["same"]  # 冷启动全量重放出来的那份里，图例同样不压任何东西
 
 
 @needs_worker
 def test_unmovable_legend_stays_put_and_check_names_it():
     got = _run("fix", "hopeless")
     assert got["before"] and got["after"], "挪不开的图例不许被硬挪到别处假装解决"
-    assert got["same"]  # 试过的候选不成，热态已渲回当前列表
+    assert got["patches"] == []  # 试过的候选都不成：覆盖列表原样，不留半截位置
 
 
 @needs_worker
@@ -216,6 +238,16 @@ def test_spec_fix_widening_the_legend_is_caught_and_moved_in_a_real_plan():
     got = _run("plan", "small", "spec")
     assert got["ok"] is True, got
     assert got["after"] == [[], []]
+    # 字号确实修到了规范（图例字号 ≥ 下限、没有「还有几处字号没修到规范」的备注）：不是靠把字号留小才不重叠
+    assert not [n for n in got["notes"] if n["code"] == "spec_not_fixed"]
+    assert (
+        all(v >= got["floor"] for fonts in got["legend_fonts"] for v in fonts)
+        and got["legend_fonts"][0]
+    )
+    # 图例换过位置，且外框都落在图幅里
+    assert all(pos for pos in got["legend_pos"])
+    for x, y, w, h in got["legend_bbox"]:
+        assert x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
 
 
 @needs_worker
@@ -224,3 +256,10 @@ def test_a_plan_whose_legend_cannot_be_moved_is_void_and_names_the_figure():
     assert got["ok"] is False and got["code"] == "not_converged"
     assert got["why"] == "legend_overlap"
     assert got["refs"] == ["k0", "k1"]
+
+
+@needs_worker
+def test_a_legend_that_could_not_be_moved_is_not_retried_on_the_same_geometry():
+    """挪不开的图例每轮每图重试一遍候选会拖慢排版（9 次真渲染）：同样的几何下只试一次。"""
+    got = _run("memo", "hopeless")
+    assert got["first"] >= 8 and got["second"] == 0

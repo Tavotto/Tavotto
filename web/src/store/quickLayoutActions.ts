@@ -243,7 +243,7 @@ const SIDES: ReadonlySet<unknown> = new Set(['left', 'top', 'right', 'bottom'])
 
 export function arrangedLayoutOf(res: Extract<QuickLayoutResponse, { ok: true }>): ArrangedLayout | undefined {
   // 没有意图（按当前位置排）时回包里没有 `intent.layout`：行列取自回包的网格，不点主图
-  const f = res.intent?.layout ?? (res.grid ? { rows: res.grid.rows, cols: res.grid.cols } : undefined)
+  const f = res.intent?.layout ?? (res.grid ? { rows: res.grid.rows, cols: res.grid.per_row?.length ? Math.max(...res.grid.per_row) : res.grid.cols } : undefined)
   const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
   // 形状不对 = 说不出版面（不说比说错强），不是「版面为空」
   if (!f || !count(f.rows) || !count(f.cols)) return undefined

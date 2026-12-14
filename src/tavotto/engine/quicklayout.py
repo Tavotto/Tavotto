@@ -127,6 +127,8 @@ class Panel:
     gid_of: dict[str, str] = field(default_factory=dict)  # 元素短号 → gid
     equal_aspect: bool = False
     specfix_ok: bool | None = None
+    #: 试过、图例挪不开的 (图例, 几何) ——同样的几何不再重试（每轮每图 9 次真渲染）
+    legend_failed: set = field(default_factory=set)
 
 
 def licensed() -> bool:
@@ -356,12 +358,29 @@ def legend_issues(manifest: dict | None) -> list[dict]:
     return out
 
 
+#: 图例位置的三条 prop 共用一个位置模型（`legendmodel`）：换位置要一起写、一起清
+POS_PROPS = ("loc", "loc_anchor", "loc_frac")
+
+
+def _legend_el(manifest: dict | None, gid: str) -> dict | None:
+    return next((e for e in (manifest or {}).get("elements") or [] if e.get("gid") == gid), None)
+
+
+def _with_pos(patches: list, gid: str, pos: list[dict]) -> list:
+    """去掉这个图例原有的位置覆盖（`loc` / `loc_anchor` / `loc_frac`），再落上新的。"""
+    out = [x for x in patches if not (x.get("gid") == gid and x.get("prop") in POS_PROPS)]
+    for patch in pos:
+        out = _upsert(out, patch["gid"], patch["prop"], patch["value"])
+    return out
+
+
 def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
     """一个图例的候选摆法（每个是要写的几个 patch）：轴内八个位置，最后一个是轴外上方。
 
-    都只用现成的键：`loc`（预设档位）与 `loc_anchor`（外侧锚点；manifest 没发这条字段 = 这个图例放不到轴外，只试轴内）。"""
-    el = next((e for e in manifest.get("elements") or [] if e.get("gid") == gid), None)
-    if el is None:
+    都只用现成的键：`loc`（预设档位）与 `loc_anchor`（外侧锚点；manifest 没发这条字段 = 这个图例放不到轴外，只试轴内）。
+    只给坐标轴自己的图例（`axes_*`）：图级图例（`fig.legend`）的锚点是图幅分数，套轴分数的锚点会飞出图幅。"""
+    el = _legend_el(manifest, gid)
+    if el is None or not gid.startswith("axes_"):
         return []
     props = {f.get("prop"): f.get("value") for f in el.get("editable") or []}
     if "loc" not in props:
@@ -371,10 +390,10 @@ def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
     for loc in LEGEND_INSIDE:
         if loc == props.get("loc") and not (has_anchor and props.get("loc_anchor")):
             continue  # 现在就在这儿（且没有外侧锚点）：不用试
-        patches = [{"gid": gid, "prop": "loc", "value": loc}]
+        pos = [{"gid": gid, "prop": "loc", "value": loc}]
         if has_anchor:
-            patches.append({"gid": gid, "prop": "loc_anchor", "value": None})
-        out.append(patches)
+            pos.append({"gid": gid, "prop": "loc_anchor", "value": None})
+        out.append(pos)
     if has_anchor:
         out.append(
             [
@@ -385,33 +404,87 @@ def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
     return out
 
 
-def _fix_legends(p: Panel) -> bool:
+def _legend_inside_figure(manifest: dict | None, gid: str) -> bool:
+    """图例外框完整落在图幅里：放到轴外上方时不许飞出图幅（出了图幅就不「压住」任何东西，那是假的通过）。"""
+    bbox = (_legend_el(manifest, gid) or {}).get("bbox")
+    if not (isinstance(bbox, list) and len(bbox) == 4 and _finite(*bbox)):
+        return True
+    x, y, w, h = bbox
+    return x >= -0.001 and y >= -0.001 and x + w <= 1.001 and y + h <= 1.001
+
+
+def _fix_legends(p: Panel, force: dict[str, list[dict]] | None = None) -> bool:
     """这张图里压住数据 / 刻度 / 轴标题的图例，逐个换位置：轴内空白处优先，不行放到轴外上方。返回有没有挪动过。
 
-    每个候选都真渲染、真量（同一个 `legend_issues`），第一个这个图例不再压东西的就用。挪不开的原样留着，由 `check` 报
-    `legend_overlap`、最终整份作废并点名这张图。拖动留下的绝对位置（`loc_frac`）盖过 `loc`，换位置时一并去掉（前端选预设时同样）。
-    结束时热态一定与 `p.patches` 一致：试过没成的候选渲回当前列表。"""
+    每个候选都真渲染、真量（同一个 `legend_issues`，并要求外框在图幅里），第一个这个图例不再压东西的就用。挪不开的原样留着，
+    由 `check` 报 `legend_overlap`、最终整份作废并点名这张图。拖动留下的绝对位置（`loc_frac`）盖过 `loc`，换位置时一并去掉
+    （前端选预设时同样）。结束时热态一定与 `p.patches` 一致：试过没成的候选渲回当前列表。
+
+    `force`：`{图例 gid: 原来的位置覆盖}`——规范修正前被临时停到轴外上方的图例（`_park_legends`）：就算没压东西也要重新找位置，
+    先试放回原位，再按上面的顺序。同一张图、同样的几何（图幅与非图例覆盖）下试过没成的图例不再重试（`Panel.legend_failed`）。"""
+    force = force or {}
     moved = False
-    for gid in sorted({b["legend"] for b in legend_issues(p.manifest)}):
-        if not any(b["legend"] == gid for b in legend_issues(p.manifest)):
+    for gid in sorted({b["legend"] for b in legend_issues(p.manifest)} | set(force)):
+
+        def clear(gid: str = gid) -> bool:
+            return not any(b["legend"] == gid for b in legend_issues(p.manifest)) and (
+                _legend_inside_figure(p.manifest, gid)
+            )
+
+        if gid not in force and clear():
             continue  # 前一个图例挪开时顺带解决了
-        base = [x for x in p.patches if not (x.get("gid") == gid and x.get("prop") == "loc_frac")]
+        key = (
+            gid,
+            repr(
+                sorted(
+                    (x.get("gid"), x.get("prop"), repr(x.get("value")))
+                    for x in p.patches
+                    if x.get("prop") not in POS_PROPS
+                )
+            ),
+        )
+        if key in p.legend_failed and gid not in force:
+            continue
+        cands = _legend_candidates(p.manifest or {}, gid)
+        if gid in force:
+            cands = [force[gid], *cands]
         placed = False
-        for cand in _legend_candidates(p.manifest or {}, gid):
-            trial = base
-            for patch in cand:
-                trial = _upsert(trial, patch["gid"], patch["prop"], patch["value"])
+        for cand in cands:
+            trial = _with_pos(p.patches, gid, cand)
             try:
                 _render(p, trial)
             except QuickLayoutError:
                 continue
-            if not any(b["legend"] == gid for b in legend_issues(p.manifest)):
+            if clear():
+                moved = moved or trial != p.patches
                 p.patches = trial
-                placed = moved = True
+                placed = True
                 break
         if not placed:
             _render(p, p.patches)  # 热态与列表一致
+            if gid not in force:
+                p.legend_failed.add(key)
     return moved
+
+
+def _park_legends(p: Panel) -> dict[str, list[dict]]:
+    """把能放到轴外的图例先停到轴外上方（那里不压数据）：规范修正会因为「字号提上去图例压住数据」整张拒绝，先让出地方。
+
+    返回 `{图例 gid: 原来的位置覆盖}`，修正之后交给 `_fix_legends(force=…)` 重新找位置（先试放回原位）。"""
+    parked: dict[str, list[dict]] = {}
+    for el in (p.manifest or {}).get("elements") or []:
+        gid = el.get("gid") or ""
+        if el.get("role") != "legend" or not gid.startswith("axes_"):
+            continue
+        if "loc_anchor" not in {f.get("prop") for f in el.get("editable") or []}:
+            continue
+        parked[gid] = [x for x in p.patches if x.get("gid") == gid and x.get("prop") in POS_PROPS]
+        outside = [
+            {"gid": gid, "prop": "loc", "value": "lower left"},
+            {"gid": gid, "prop": "loc_anchor", "value": list(LEGEND_OUTSIDE_ANCHOR)},
+        ]
+        p.patches = _with_pos(p.patches, gid, outside)
+    return parked
 
 
 # ---------------------------------------------------------------------------
@@ -679,20 +752,16 @@ def _grid_out(grid: dict | None, by_ref: dict[str, str]) -> dict | None:
         if any(a < 1 or b < 1 or a > rows or b > cols for a, b in spans.values()):
             return None
         out["spans"] = spans
-    return out
-
-
-def _grid_columns(grid: dict | None) -> int:
-    """网格每行最多几张图（减列 / 加列从它出发）。每行各自撑满栏宽的网格（`per_row`）列数是最小公倍数拆出来的刻度，不是张数。"""
-    grid = grid or {}
+    # 每行撑满栏宽的网格（ADR 0199 2026-12-14 修订）：每行几张；形状不对 / 与张数对不上就不带（界面按 `cols` 说）
     per_row = grid.get("per_row")
     if (
         isinstance(per_row, list)
-        and per_row
+        and len(per_row) == rows
         and all(isinstance(k, int) and not isinstance(k, bool) and k >= 1 for k in per_row)
+        and sum(per_row) == len(cells)
     ):
-        return max(per_row)
-    return int(grid.get("cols") or 0)
+        out["per_row"] = list(per_row)
+    return out
 
 
 def _intent_refs(intent: dict, by_key: dict[str, str]) -> dict | None:
@@ -916,9 +985,9 @@ def plan(
                     "columns": cols,
                     "canvas": canvas,
                     "ratios": _clean_ratios(ratios),
-                    # 自动减 / 加列数重排时，列数只是「每行至多几张」：张数填不满时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）；
-                    # 用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
-                    **({"fill_rows": True} if auto else {}),
+                    # 张数填不满网格时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）：用户没指定列数、或自动减 / 加列数重排
+                    # （此时列数只是「每行至多几张」）才带；用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
+                    **({"fill_rows": True} if auto or cols is None else {}),
                 },
                 "panels": [_panel_input(ref, p) for ref, p in refs.items()],
                 "fixed": [
@@ -969,12 +1038,15 @@ def plan(
                 # 字号修到规范后图例变宽、被挤出轴外压住刻度，或本来就压着数据：先给图例换位置，挪不开留给 `check` 判（ADR 0199 §六）。
                 # 放在每一轮渲染之后：换到轴外上方会多占一条装饰，下一轮求解器按真实占位重排
                 phase_of[id(p)] = f"legend{rnd}"
-                moved = _fix_legends(p)
-                if moved and rnd == 1 and do_spec and p.specfix_ok is False:
-                    # 规范修正原先因为图例压数据整张拒绝；图例挪开之后再试一次
-                    spec_fix()
-                    _render(p, p.patches)
-                    _fix_legends(p)
+                _fix_legends(p)
+                if rnd == 1 and do_spec and p.specfix_ok is False:
+                    # 规范修正没修成：多半是「字号提上去图例会压住数据」被它自己的核对拦下。图例先停到轴外上方（不压数据）、
+                    # 让规范修正放开手脚，修完再给图例找位置（先试放回原位）
+                    parked = _park_legends(p)
+                    if parked:
+                        spec_fix()
+                        _render(p, p.patches)
+                        _fix_legends(p, force=parked)
                 if rnd == 1:
                     spec_done[p.key] = list(p.patches)
                 return changed
@@ -1053,7 +1125,7 @@ def plan(
     may_reduce = columns is None and canvas == "fit" and not ratios and not intent
     reduced: int | None = None
     if may_reduce and (best is None or (best[1] and not _negligible(best[1]))):
-        tried = _grid_columns(best[3]) if best else math.ceil(math.sqrt(len(panels)))
+        tried = layoutintent.grid_columns(best[3]) if best else math.ceil(math.sqrt(len(panels)))
         for cols in range(tried - 1, 0, -1):
             _each(panels, rewind, bind)
             try:
@@ -1078,7 +1150,7 @@ def plan(
 
     # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
     # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
-    cur_cols = _grid_columns(best[3])
+    cur_cols = layoutintent.grid_columns(best[3])
     if (
         may_reduce
         and reduced is None

@@ -616,3 +616,20 @@ def test_route_names_the_figure_that_cannot_render(monkeypatch):
         "render_failed",
         ["b"],
     )
+
+
+def test_plan_asks_the_solver_to_fill_rows_only_when_columns_are_not_user_chosen(licensed):
+    """每行撑满栏宽（ADR 0199 2026-12-14 修订）只在没指定列数时请求；用户指定列数照旧（求解器收不到这个标记）。"""
+    seen: list = []
+
+    def spy(payload):
+        seen.append(dict(payload["arrange"]))
+        return _grid_solver(payload)
+
+    a, _ = _shrinking("a", lambda _n, _w: 0.0)
+    b, _ = _shrinking("b", lambda _n, _w: 0.0)
+    _plan([a, b], solver=spy)
+    assert seen and all(x.get("fill_rows") is True and x["columns"] is None for x in seen)
+    seen.clear()
+    _plan([a, b], columns=2, solver=spy)
+    assert seen and all("fill_rows" not in x for x in seen)

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import quicklayout
+from tavotto.engine import layoutintent, quicklayout
 
 PT = quicklayout.PT_MM
 AXES = [0.2, 0.15, 0.75, 0.7]
@@ -257,9 +257,27 @@ def test_vertical_gap_is_measured_between_panels_that_overlap_horizontally_not_o
 
 
 def test_grid_columns_reads_the_widest_row_not_the_lcm_columns():
-    assert quicklayout._grid_columns({"rows": 2, "cols": 6, "per_row": [3, 2]}) == 3
+    assert layoutintent.grid_columns({"rows": 2, "cols": 6, "per_row": [3, 2]}) == 3
     assert (
-        quicklayout._grid_columns({"rows": 2, "cols": 3}) == 3
+        layoutintent.grid_columns({"rows": 2, "cols": 3}) == 3
     )  # 没有 per_row（旧组件）：就是列数
-    assert quicklayout._grid_columns({"cols": 4, "per_row": [True]}) == 4  # 形状不对：不信
-    assert quicklayout._grid_columns(None) == 0
+    assert layoutintent.grid_columns({"cols": 4, "per_row": [True]}) == 4  # 形状不对：不信
+    assert layoutintent.grid_columns(None) == 0
+
+
+def test_grid_out_keeps_per_row_only_when_it_agrees_with_the_cells_and_describe_says_the_visible_columns():
+    grid = {
+        "rows": 2,
+        "cols": 6,
+        "cells": {"p1": [0, 0], "p2": [0, 2], "p3": [0, 4], "p4": [1, 0], "p5": [1, 3]},
+        "col_ratios": [1.0] * 6,
+        "row_ratios": [1.0, 1.0],
+        "per_row": [3, 2],
+    }
+    by_ref = {f"p{i}": f"k{i}" for i in range(1, 6)}
+    out = quicklayout._grid_out(grid, by_ref)
+    assert out["per_row"] == [3, 2]
+    assert layoutintent.describe(out, None) == {"rows": 2, "cols": 3}  # 「3 列」，不是 6
+    assert "per_row" not in quicklayout._grid_out(
+        {**grid, "per_row": [3, 3]}, by_ref
+    )  # 与张数对不上：不带

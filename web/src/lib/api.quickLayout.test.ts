@@ -91,3 +91,20 @@ describe('quickLayoutPlan 形状核对', () => {
     await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
   })
 })
+
+describe('quickLayoutPlan grid.per_row', () => {
+  const grid = (extra: Record<string, unknown>) => ({
+    rows: 2,
+    cols: 6,
+    cells: { a: [0, 0], b: [0, 2], c: [0, 4], d: [1, 0], e: [1, 3] },
+    col_ratios: [1, 1, 1, 1, 1, 1],
+    row_ratios: [1, 1],
+    ...extra,
+  })
+  it('每行几张：与行数对得上才通过', async () => {
+    serve(okBody({ grid: grid({ per_row: [3, 2] }) }))
+    expect(await quickLayoutPlan(req)).toMatchObject({ ok: true, grid: { per_row: [3, 2] } })
+    serve(okBody({ grid: grid({ per_row: [3] }) }))
+    await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+  })
+})

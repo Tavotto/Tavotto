@@ -272,6 +272,20 @@ def sides_of(grid: dict, main: str) -> list[str]:
     return [s for s in PLACEMENTS if test[s]]
 
 
+def grid_columns(grid: dict | None) -> int:
+    """网格每行最多几张图。每行各自撑满栏宽的网格（`per_row`，ADR 0199 2026-12-14 修订）的 `cols` 是各行张数的最小公倍数拆出来的刻度，
+    不是用户看到的列数（3 + 2 是「3 列」不是「6 列」）；没有 `per_row`（整齐网格、旧组件）就是 `cols`。"""
+    grid = grid or {}
+    per_row = grid.get("per_row")
+    if (
+        isinstance(per_row, list)
+        and per_row
+        and all(isinstance(k, int) and not isinstance(k, bool) and k >= 1 for k in per_row)
+    ):
+        return max(per_row)
+    return int(grid.get("cols") or 0)
+
+
 def describe(grid: dict | None, main: str | None, prefer: str | None = None) -> dict | None:
     """求解结果 → 版面事实（给界面 / 插件按固定句式说一句，**不经模型**）：
 
@@ -284,6 +298,8 @@ def describe(grid: dict | None, main: str | None, prefer: str | None = None) -> 
         out: dict = {"rows": int(grid["rows"]), "cols": int(grid["cols"])}
     except (KeyError, TypeError, ValueError):
         return None
+    if grid.get("per_row"):
+        out["cols"] = grid_columns(grid) or out["cols"]  # 每行撑满的网格：说用户看到的最大列数
     cells = grid.get("cells") or {}
     if main and main in cells:
         try:
