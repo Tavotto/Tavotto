@@ -1153,3 +1153,80 @@ def test_hand_off_to_the_desktop_cli_points_it_at_the_plugins_canvas(tmp_path, m
     monkeypatch.setattr(launcher, "PLUGIN_WIDGET", str(tmp_path / "absent.html"))
     launcher._hand_off_cmd(["tavotto-cli", "mcp"])
     assert seen[-1] is None
+
+
+# ---- #2883：PATH 上遗留的旧引擎不许压过同机更新的桌面版 ----
+
+
+def _stale_engine_main(monkeypatch, *, source, desktop_cmd, handed: list):
+    """让 `main()` 走到「resolve 选中了一个引擎」那一步，记录它交棒给了谁。"""
+    monkeypatch.setattr(launcher.sys, "argv", ["server.py"])
+    monkeypatch.setattr(launcher, "_current_engine_ok", lambda: False)
+    # 先 setenv 再 delenv：交棒前 `main()` 会写 _EXECED_ENV，不先登记就漏给后面起子进程的用例
+    monkeypatch.setenv(launcher._EXECED_ENV, "")
+    monkeypatch.delenv(launcher._EXECED_ENV)
+    monkeypatch.setattr(launcher._plugin_locator(), "find_tavotto", lambda *a, **k: {"cmd": None})
+    monkeypatch.setattr(
+        launcher,
+        "resolve",
+        lambda found: {"python": "/old/pipx/python", "source": source, "tried": []},
+    )
+    monkeypatch.setattr(launcher, "_plugin_version", lambda: "1.0.0")
+    monkeypatch.setattr(launcher, "_dist_version", lambda python: "0.18.0")
+    monkeypatch.setattr(launcher, "newer_desktop_mcp_command", lambda have: desktop_cmd)
+    monkeypatch.setattr(launcher, "_hand_off", lambda py, argv: handed.append(("engine", py)) or 0)
+    monkeypatch.setattr(launcher, "_hand_off_cmd", lambda cmd: handed.append(("desktop", cmd)) or 0)
+
+
+def test_a_stale_discovered_engine_yields_to_the_newer_desktop_cli(monkeypatch):
+    """复现 #2883：PATH 上的 pipx 0.18.0 被选中，插件 1.0.0 的 `tavotto_share_review` 等工具被悄悄丢掉。"""
+    handed: list = []
+    _stale_engine_main(
+        monkeypatch, source="discovered", desktop_cmd=["/App/tavotto-cli", "mcp"], handed=handed
+    )
+    assert launcher.main() == 0
+    assert handed == [("desktop", ["/App/tavotto-cli", "mcp"])]
+
+
+def test_a_stale_engine_stays_when_no_newer_desktop_is_there(monkeypatch):
+    handed: list = []
+    _stale_engine_main(monkeypatch, source="discovered", desktop_cmd=None, handed=handed)
+    launcher.main()
+    assert handed == [("engine", "/old/pipx/python")]
+
+
+@pytest.mark.parametrize("source", ["mcp_env", "worker_env", "configured", "managed"])
+def test_an_engine_the_user_pointed_at_is_never_swapped(monkeypatch, source):
+    handed: list = []
+    _stale_engine_main(
+        monkeypatch, source=source, desktop_cmd=["/App/tavotto-cli", "mcp"], handed=handed
+    )
+    launcher.main()
+    assert handed == [("engine", "/old/pipx/python")]
+
+
+def test_engine_behind_plugin_needs_both_versions(monkeypatch):
+    monkeypatch.setattr(launcher, "_plugin_version", lambda: "1.0.0")
+    monkeypatch.setattr(launcher, "_dist_version", lambda python: "0.18.0")
+    assert launcher.engine_behind_plugin("p") == ("0.18.0", "1.0.0")
+    monkeypatch.setattr(launcher, "_dist_version", lambda python: "1.0.0")
+    assert launcher.engine_behind_plugin("p") is None
+    monkeypatch.setattr(launcher, "_dist_version", lambda python: "10.0.0")  # 不按字符串比
+    assert launcher.engine_behind_plugin("p") is None
+    monkeypatch.setattr(launcher, "_dist_version", lambda python: None)
+    assert launcher.engine_behind_plugin("p") is None
+
+
+def test_newer_desktop_cli_must_be_newer_and_serve_mcp(tmp_path, monkeypatch):
+    new = _fake_cli(tmp_path, supports_mcp=True)
+    old = _fake_cli(tmp_path, supports_mcp=False)
+    monkeypatch.setattr(launcher, "desktop_cli_candidates", lambda: [old[1], new[1]])
+    # 假 CLI 是 `python script`：按路径取版本、按整条命令判 mcp，这里只验选择逻辑
+    monkeypatch.setattr(launcher, "_tavotto_cli_version", lambda cmd: "1.0.0")
+    monkeypatch.setattr(
+        launcher,
+        "desktop_mcp_command",
+        lambda found: [*found["cmd"], "mcp"] if found["cmd"] == [new[1]] else None,
+    )
+    assert launcher.newer_desktop_mcp_command("0.18.0") == [new[1], "mcp"]
+    assert launcher.newer_desktop_mcp_command("1.0.0") is None  # 同版不换

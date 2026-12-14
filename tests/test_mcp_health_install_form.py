@@ -72,3 +72,42 @@ def test_mcp_launch_in_wheel_without_source_tree(monkeypatch):
     assert launch == {"command": sys.executable, "args": ["-m", "tavotto", "mcp"]}
     monkeypatch.setattr(H.importlib.util, "find_spec", lambda name: None)
     assert H.mcp_launch() is None  # 真没有服务端才是 None
+
+
+def test_health_tells_how_to_recover_when_the_engine_is_older_than_the_plugin(monkeypatch):
+    """#2883：旧引擎能起来却缺 `tavotto_share_review`；体检要给一句能照做的恢复办法，且不只是「缺模块」。"""
+    monkeypatch.setattr(server, "_version", lambda: "0.18.0")
+    monkeypatch.setattr(server.bridge, "optional_engine_missing", lambda: ["reviewshare"])
+    monkeypatch.setattr(widget, "_PLUGIN_DIR", ROOT / "codex-plugin")
+    monkeypatch.setattr(
+        server,
+        "_package_identity",
+        lambda: {
+            "plugin_version": "1.0.0",
+            "install": "plugin",
+            "release_build": True,
+            "python": "p",
+        },
+    )
+    res = server._call_health({})
+    check = res["structuredContent"]["checks"]["engine_current"]
+    assert check["ok"] is False and check["engine"] == "0.18.0" and check["plugin"] == "1.0.0"
+    assert (
+        "tavotto_share_review" in check["recovery"] and "pipx upgrade tavotto" in check["recovery"]
+    )
+    assert "! " + check["recovery"] in res["content"][0]["text"]
+
+
+def test_health_stays_quiet_when_engine_matches_the_plugin(monkeypatch):
+    monkeypatch.setattr(server, "_version", lambda: "1.0.0")
+    monkeypatch.setattr(
+        server,
+        "_package_identity",
+        lambda: {
+            "plugin_version": "1.0.0",
+            "install": "plugin",
+            "release_build": True,
+            "python": "p",
+        },
+    )
+    assert "engine_current" not in server._call_health({})["structuredContent"]["checks"]

@@ -1983,6 +1983,52 @@ def desktop_mcp_command(found: dict) -> "list[str] | None":
     return None
 
 
+def engine_behind_plugin(python: str) -> "tuple[str, str] | None":
+    """这个解释器里的引擎比插件还旧吗？是则回 (引擎版本, 插件版本)。
+
+    与 `engine_too_old` 是两把尺：那把量「低于下限就连桥都 import 不全」，这把量「能起来，
+    但比插件旧，较新的工具（如 `tavotto_share_review`）被 `_optional_engine` 悄悄丢掉」（#2883：
+    PATH 上遗留的 pipx 0.18.0 压过了同机的桌面版 1.0.0）。任一版本问不出来回 None（= 不知道）。"""
+    plugin = _plugin_version()
+    have = _dist_version(python)
+    compare = _plugin_update_check()
+    if not plugin or not have or compare is None or compare.is_newer(plugin, have) is not True:
+        return None
+    return have, plugin
+
+
+def desktop_cli_candidates() -> "list[str]":
+    """桌面版的 `tavotto-cli`（安装清单里的 + 已知安装位置），**不看 PATH**：PATH 上的 `tavotto` 才是
+    被怀疑旧了的那个。只收真实存在的文件。"""
+    h = _plugin_locator()
+    out: "list[str]" = []
+    try:
+        manifest = h.read_manifest()
+        if manifest and manifest.get("cli"):
+            out.append(manifest["cli"])
+        for root in h.install_roots(extra=tuple(h.hkcu_install_dirs())):
+            cli = h.cli_exe_for(root)
+            if os.path.isfile(cli) and cli not in out:
+                out.append(cli)
+    except Exception:  # noqa: BLE001 — 找不到就当没有，这一步只是「有更好的就换」
+        return out
+    return out
+
+
+def newer_desktop_mcp_command(have: str) -> "list[str] | None":
+    """同机有没有比 `have` 更新、又自带 `mcp` 服务端的桌面版 CLI？有则回要交棒的命令。"""
+    compare = _plugin_update_check()
+    if compare is None:
+        return None
+    for cli in desktop_cli_candidates():
+        version = _tavotto_cli_version([cli])
+        if version and compare.is_newer(version, have) is True:
+            cmd = desktop_mcp_command({"cmd": [cli]})
+            if cmd:
+                return cmd
+    return None
+
+
 #: 服务端找画布产物的环境变量（与 `tavotto_mcp.widget.WIDGET_ENV` 同名，用例核对）与插件里那一份的位置
 WIDGET_ENV = "TAVOTTO_MCP_WIDGET"
 PLUGIN_WIDGET = os.path.join(HERE, "widget", "canvas.html")
@@ -2090,6 +2136,18 @@ def main() -> int:
     if os.environ.get(_EXECED_ENV) != "1":
         t0 = time.monotonic()
         resolution = resolve(found)
+        if resolution["python"] and resolution["source"] == "discovered":
+            # 自己发现的（PATH / CLI shebang）引擎比插件旧、同机桌面版更新：交给桌面版，别让遗留的旧引擎
+            # 悄悄吃掉审阅等新工具（#2883）。用户显式指的解释器（mcp_env / worker_env / configured）不动。
+            behind = engine_behind_plugin(resolution["python"])
+            newer = newer_desktop_mcp_command(behind[0]) if behind else None
+            if newer:
+                print(
+                    f"tavotto-mcp: PATH 上的引擎 {behind[0]} 比插件 {behind[1]} 旧，"
+                    f"改用桌面版的 {newer[0]}，交棒。",
+                    file=sys.stderr,
+                )
+                return _hand_off_cmd(newer)
         if resolution["python"]:
             print(
                 f"tavotto-mcp: 引擎解释器 {resolution['python']}"
