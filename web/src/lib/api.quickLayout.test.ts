@@ -83,4 +83,11 @@ describe('quickLayoutPlan 形状核对', () => {
     serve({ ok: false, code: 'nope' })
     await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
   })
+
+  it('失败体的 why：只认 legend_overlap，其余整份当形状不对', async () => {
+    serve({ ok: false, code: 'not_converged', refs: ['p1'], why: 'legend_overlap' })
+    expect(await quickLayoutPlan(req)).toEqual({ ok: false, code: 'not_converged', refs: ['p1'], why: 'legend_overlap' })
+    serve({ ok: false, code: 'not_converged', refs: ['p1'], why: 'something_else' })
+    await expect(quickLayoutPlan(req)).rejects.toMatchObject({ code: 'bad_shape' })
+  })
 })

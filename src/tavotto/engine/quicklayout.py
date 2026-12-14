@@ -18,7 +18,15 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import layoutintent, license as engine_license, profiles, prohost, quicklayoutfig, specfix
+from . import (
+    interference,
+    layoutintent,
+    license as engine_license,
+    profiles,
+    prohost,
+    quicklayoutfig,
+    specfix,
+)
 
 LOG = logging.getLogger("tavotto.quicklayout")
 
@@ -69,17 +77,38 @@ BOX_STABLE_MM = 0.05
 MAX_PAGE_H_MM = 240.0
 OPS = frozenset({"panel.place", "figure.size", "axes.position", "label.place"})
 MAX_PAGE_MM = 2000.0
+#: 图内重叠（ADR 0199 §六，2026-12-14 修订）：图例压住数据墨迹、压住刻度 / 轴标题 / 标题是硬条件，先自动挪图例、挪不开才整份作废
+LEGEND_ROLES = frozenset({"legend", "legend_text"})
+LEGEND_CLASH_ROLES = frozenset({"ticklabel", "axis_label", "title"})
+#: 图例在坐标轴里的候选位置（九宫格去掉正中，顺序同 `ai_data_template` 的试位：先角落、后边中）
+LEGEND_INSIDE = (
+    "upper right",
+    "upper left",
+    "lower right",
+    "lower left",
+    "center right",
+    "center left",
+    "upper center",
+    "lower center",
+)
+#: 轴内放不下时放到坐标轴外上方：图例左下角对着坐标轴左上角往上 0.02 个轴高（轴分数坐标）
+LEGEND_OUTSIDE_ANCHOR = [0.0, 1.02]
 
 
 class QuickLayoutError(Exception):
     """方案作废。`code` 给前端选一句话：`not_licensed` / `unavailable` / `too_few` / `invalid_plan` / `not_converged` / `render_failed`；
     图内排版另有 `pro_outdated`（组件太旧、不认图内排版的命令）与 `figure_obstacle`（图里有放不开的元素）。"""
 
-    def __init__(self, code: str, detail: str = "", refs: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, code: str, detail: str = "", refs: tuple[str, ...] = (), why: str = ""
+    ) -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         #: 是哪几张图造成的（面板 key）：界面据此点名，不让用户猜
         self.refs = refs
+        #: 同一个码下的具体原因（闭集，目前只有 `legend_overlap`：图例压住数据 / 刻度、挪不开）：界面据此换一句话；
+        #: 不另立失败码，使遥测的失败码闭集（`protelemetry.REASONS`）不变
+        self.why = why
 
 
 Render = Callable[[list], dict]
@@ -285,6 +314,107 @@ def _render(p: Panel, patches: list) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 图内重叠：图例压住数据 / 刻度 / 轴标题（ADR 0199 §六，2026-12-14 修订）
+# ---------------------------------------------------------------------------
+def legend_issues(manifest: dict | None) -> list[dict]:
+    """图里「图例压住了什么」：`[{"legend": 图例 gid, "kind": "data" | "text"}]`，空 = 没有。
+
+    判据不另写——就是预检用的干涉检测（`interference.detect`，真实渲染几何）：
+    * `legend-over-data` 且**确定**（有真实几何，不是只有包围盒的风险档）→ 压住数据墨迹；
+    * `text-overlap` 的一方是图例（框或条目）、另一方是刻度文字 / 轴标题 / 标题 → 压住刻度或轴标题。
+    风险档（只有包围盒相交，量不出几何）不当硬条件：那是「可能」，不是「确定」，与预检的阻断口径一致。"""
+    if not isinstance(manifest, dict):
+        return []
+    by_gid = {
+        e.get("gid"): e
+        for e in manifest.get("elements") or []
+        if isinstance(e, dict) and e.get("gid")
+    }
+
+    def legend_of(gid: str) -> str:
+        el = by_gid.get(gid) or {}
+        if el.get("role") == "legend":
+            return gid
+        parent = el.get("parent_gid")
+        return parent if isinstance(parent, str) else interference.legend_of(gid)
+
+    out: list[dict] = []
+    for it in interference.detect(manifest):
+        gids = it.get("gids") or []
+        detail = it.get("detail") or {}
+        if it.get("id") == interference.CHECK_LEGEND_OVER_DATA:
+            if detail.get("certain") and gids:
+                out.append({"legend": str(gids[0]), "kind": "data"})
+        elif it.get("id") == interference.CHECK_TEXT_OVERLAP and len(gids) == 2:
+            roles = list(detail.get("roles") or [])
+            for i, role in enumerate(roles[:2]):
+                other = roles[1 - i] if len(roles) == 2 else None
+                if role in LEGEND_ROLES and other in LEGEND_CLASH_ROLES:
+                    lg = legend_of(str(gids[i]))
+                    if lg:
+                        out.append({"legend": lg, "kind": "text"})
+    return out
+
+
+def _legend_candidates(manifest: dict, gid: str) -> list[list[dict]]:
+    """一个图例的候选摆法（每个是要写的几个 patch）：轴内八个位置，最后一个是轴外上方。
+
+    都只用现成的键：`loc`（预设档位）与 `loc_anchor`（外侧锚点；manifest 没发这条字段 = 这个图例放不到轴外，只试轴内）。"""
+    el = next((e for e in manifest.get("elements") or [] if e.get("gid") == gid), None)
+    if el is None:
+        return []
+    props = {f.get("prop"): f.get("value") for f in el.get("editable") or []}
+    if "loc" not in props:
+        return []
+    has_anchor = "loc_anchor" in props
+    out = []
+    for loc in LEGEND_INSIDE:
+        if loc == props.get("loc") and not (has_anchor and props.get("loc_anchor")):
+            continue  # 现在就在这儿（且没有外侧锚点）：不用试
+        patches = [{"gid": gid, "prop": "loc", "value": loc}]
+        if has_anchor:
+            patches.append({"gid": gid, "prop": "loc_anchor", "value": None})
+        out.append(patches)
+    if has_anchor:
+        out.append(
+            [
+                {"gid": gid, "prop": "loc", "value": "lower left"},
+                {"gid": gid, "prop": "loc_anchor", "value": list(LEGEND_OUTSIDE_ANCHOR)},
+            ]
+        )
+    return out
+
+
+def _fix_legends(p: Panel) -> bool:
+    """这张图里压住数据 / 刻度 / 轴标题的图例，逐个换位置：轴内空白处优先，不行放到轴外上方。返回有没有挪动过。
+
+    每个候选都真渲染、真量（同一个 `legend_issues`），第一个这个图例不再压东西的就用。挪不开的原样留着，由 `check` 报
+    `legend_overlap`、最终整份作废并点名这张图。拖动留下的绝对位置（`loc_frac`）盖过 `loc`，换位置时一并去掉（前端选预设时同样）。
+    结束时热态一定与 `p.patches` 一致：试过没成的候选渲回当前列表。"""
+    moved = False
+    for gid in sorted({b["legend"] for b in legend_issues(p.manifest)}):
+        if not any(b["legend"] == gid for b in legend_issues(p.manifest)):
+            continue  # 前一个图例挪开时顺带解决了
+        base = [x for x in p.patches if not (x.get("gid") == gid and x.get("prop") == "loc_frac")]
+        placed = False
+        for cand in _legend_candidates(p.manifest or {}, gid):
+            trial = base
+            for patch in cand:
+                trial = _upsert(trial, patch["gid"], patch["prop"], patch["value"])
+            try:
+                _render(p, trial)
+            except QuickLayoutError:
+                continue
+            if not any(b["legend"] == gid for b in legend_issues(p.manifest)):
+                p.patches = trial
+                placed = moved = True
+                break
+        if not placed:
+            _render(p, p.patches)  # 热态与列表一致
+    return moved
+
+
+# ---------------------------------------------------------------------------
 # 验收指标（开源侧判，不信求解器自己的结论）
 # ---------------------------------------------------------------------------
 def _page_rect(p: Panel, rect: list[float]) -> list[float]:
@@ -360,9 +490,19 @@ def check(
             d = ink_of[id(b)][0] - ink_of[id(a)][2]
             if d < gap - GAP_TOL_MM:
                 bad.append({"metric": "gap", "delta_mm": round(d - gap, 4)})
-    for col in _groups(panels, 0):
-        col = sorted(col, key=lambda q: q.box[1])
-        for a, b in zip(col, col[1:]):
+    # 上下相邻：每张图与「正上方最近的那张」比。按横向区间相交认，不按左沿相等分列——每行各自撑满栏宽时，
+    # 下一行的图与上一行的图左沿不同、却照样上下相邻
+    for b in panels:
+        above = [
+            a
+            for a in panels
+            if a is not b
+            and ink_of[id(a)][1] < ink_of[id(b)][1]
+            and ink_of[id(a)][0] < ink_of[id(b)][2] - 0.05
+            and ink_of[id(b)][0] < ink_of[id(a)][2] - 0.05
+        ]
+        if above:
+            a = max(above, key=lambda q: ink_of[id(q)][3])
             d = ink_of[id(b)][1] - ink_of[id(a)][3]
             if d < gap - GAP_TOL_MM:
                 bad.append({"metric": "gap", "delta_mm": round(d - gap, 4)})
@@ -386,6 +526,10 @@ def check(
         for pk, a in inks:
             if r[0] < a[2] and a[0] < r[2] and r[1] < a[3] and a[1] < r[3]:
                 bad.append({"metric": "label_overlap", "refs": [lab["ref"], pk.key]})
+    # 图内重叠（硬条件）：图例不许压住数据墨迹、刻度、轴标题；先由 `_fix_legends` 挪，这里量挪完还剩什么
+    for p in panels:
+        for it in legend_issues(p.manifest):
+            bad.append({"metric": "legend_overlap", "ref": p.key, "kind": it["kind"]})
     return bad
 
 
@@ -398,7 +542,7 @@ def _badness(bad: list[dict]) -> float:
         elif "delta_mm" in b:
             total += abs(b["delta_mm"])
         else:
-            total += 100.0 if b["metric"] in ("overlap", "scale") else 5.0
+            total += 100.0 if b["metric"] in ("overlap", "scale", "legend_overlap") else 5.0
     return total
 
 
@@ -536,6 +680,19 @@ def _grid_out(grid: dict | None, by_ref: dict[str, str]) -> dict | None:
             return None
         out["spans"] = spans
     return out
+
+
+def _grid_columns(grid: dict | None) -> int:
+    """网格每行最多几张图（减列 / 加列从它出发）。每行各自撑满栏宽的网格（`per_row`）列数是最小公倍数拆出来的刻度，不是张数。"""
+    grid = grid or {}
+    per_row = grid.get("per_row")
+    if (
+        isinstance(per_row, list)
+        and per_row
+        and all(isinstance(k, int) and not isinstance(k, bool) and k >= 1 for k in per_row)
+    ):
+        return max(per_row)
+    return int(grid.get("cols") or 0)
 
 
 def _intent_refs(intent: dict, by_key: dict[str, str]) -> dict | None:
@@ -742,7 +899,7 @@ def plan(
     }
     spec_done: dict[str, list] = {}
 
-    def attempt(cols: int | None, do_spec: bool):
+    def attempt(cols: int | None, do_spec: bool, auto: bool = False):
         """按给定列数跑到收敛 / 停滞，返回最好的一轮 `((不合格?, 差多少), 没过的条目, 标签, 网格, {key: (覆盖, 摆放)})`。"""
         nonlocal intent_info, spec_changed
         labels: list[dict] = []
@@ -755,7 +912,14 @@ def plan(
                 "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
                 "target": {"width_mm": tw, "gap_mm": float(gap_mm), "padding_mm": padding},
                 "label": {"pt": float(label_pt)},
-                "arrange": {"columns": cols, "canvas": canvas, "ratios": _clean_ratios(ratios)},
+                "arrange": {
+                    "columns": cols,
+                    "canvas": canvas,
+                    "ratios": _clean_ratios(ratios),
+                    # 自动减 / 加列数重排时，列数只是「每行至多几张」：张数填不满时每行各自撑满栏宽（ADR 0199 2026-12-14 修订）；
+                    # 用户自己指定的列数不带，组件照旧。旧组件不认这个字段 = 照旧排
+                    **({"fill_rows": True} if auto else {}),
+                },
                 "panels": [_panel_input(ref, p) for ref, p in refs.items()],
                 "fixed": [
                     {"ref": f"f{i + 1}", "box": [float(v) for v in f["box"]]}
@@ -788,7 +952,8 @@ def plan(
 
             def advance(p: Panel, rnd: int = rnd) -> set[str]:
                 changed: set[str] = set()
-                if rnd == 1 and do_spec:
+
+                def spec_fix() -> None:
                     phase_of[id(p)] = "spec"
                     before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
                     _spec_fix(p, profile)
@@ -796,10 +961,22 @@ def plan(
                         k = (x.get("gid"), x.get("prop"))
                         if k not in before or before[k] != x.get("value"):
                             changed.add(SPEC_CATEGORY.get(str(x.get("prop"))) or "other")
-                if rnd == 1:
-                    spec_done[p.key] = list(p.patches)
+
+                if rnd == 1 and do_spec:
+                    spec_fix()
                 phase_of[id(p)] = f"round{rnd}"
                 _render(p, p.patches)
+                # 字号修到规范后图例变宽、被挤出轴外压住刻度，或本来就压着数据：先给图例换位置，挪不开留给 `check` 判（ADR 0199 §六）。
+                # 放在每一轮渲染之后：换到轴外上方会多占一条装饰，下一轮求解器按真实占位重排
+                phase_of[id(p)] = f"legend{rnd}"
+                moved = _fix_legends(p)
+                if moved and rnd == 1 and do_spec and p.specfix_ok is False:
+                    # 规范修正原先因为图例压数据整张拒绝；图例挪开之后再试一次
+                    spec_fix()
+                    _render(p, p.patches)
+                    _fix_legends(p)
+                if rnd == 1:
+                    spec_done[p.key] = list(p.patches)
                 return changed
 
             # 各张图有各自的 worker：按图并行（ADR 0199 §二「提速」）
@@ -876,11 +1053,11 @@ def plan(
     may_reduce = columns is None and canvas == "fit" and not ratios and not intent
     reduced: int | None = None
     if may_reduce and (best is None or (best[1] and not _negligible(best[1]))):
-        tried = int((best[3] or {}).get("cols") or 0) if best else math.ceil(math.sqrt(len(panels)))
+        tried = _grid_columns(best[3]) if best else math.ceil(math.sqrt(len(panels)))
         for cols in range(tried - 1, 0, -1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels))
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code != "invalid_plan":
                     raise
@@ -901,7 +1078,7 @@ def plan(
 
     # 页高越过上限（四张宽图排成 4 行 1 列曾到约 470 mm）：加一列重排，取第一个合格且不超限的；都不行就留原结果（宁可高也不排坏）。
     # 前提与减列相同；减过列的不再加（更多列已经试过、放不下）
-    cur_cols = int((best[3] or {}).get("cols") or 0)
+    cur_cols = _grid_columns(best[3])
     if (
         may_reduce
         and reduced is None
@@ -913,7 +1090,7 @@ def plan(
         for cols in range(cur_cols + 1, min(MAX_COLUMNS, len(panels)) + 1):
             _each(panels, rewind, bind)
             try:
-                got = attempt(cols, fix_spec and len(spec_done) < len(panels))
+                got = attempt(cols, fix_spec and len(spec_done) < len(panels), True)
             except QuickLayoutError as exc:
                 if exc.code != "invalid_plan":
                     raise
@@ -936,6 +1113,12 @@ def plan(
     if bad and not _negligible(bad):
         # 等比例轴的图本来就不计对齐（`check` 已排除），所以这里任何一条没过都是真没排好
         refs_bad: list[str] = []
+        # 图例挪不开（图内重叠是硬条件）：只点名这几张图，界面换一句「图例压住了……」（`why`）
+        legend_refs = tuple(dict.fromkeys(b["ref"] for b in bad if b["metric"] == "legend_overlap"))
+        if legend_refs:
+            raise QuickLayoutError(
+                "not_converged", "legend_overlap", legend_refs, why="legend_overlap"
+            )
         for b in bad:
             for k in [b.get("ref"), *(b.get("refs") or [])]:
                 k = by_short.get(k, k)

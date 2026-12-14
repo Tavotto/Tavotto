@@ -221,3 +221,45 @@ def test_a_missing_ink_box_falls_back_to_the_whole_frame_and_fails_the_edge_chec
     del a.manifest["elements"][0]["ink_bbox"]
     b = _panel("b", B_BOX, [_axes("axes_0", AXES)])
     assert "edge" in _metrics([a, b])
+
+
+# ---------------------------------------------------------------------------
+# 每行各自撑满栏宽（ADR 0199 2026-12-14 修订，issue #2857）：5 张图 = 上排 3 张 + 下排 2 张，下排与上排左沿不同
+# ---------------------------------------------------------------------------
+def _full_row(keys, y, h=45.0, page_w=150.0, gap=3.0, padding=2.0):
+    """一行 len(keys) 张图撑满栏宽（图框 = 文字格子 + 两侧各 0.5 mm）；轴的四周装饰固定 mm，所以同一行等高等位、跨行也对得上。"""
+    n = len(keys)
+    cell = (page_w - 2 * padding - (n - 1) * gap) / n
+    w = cell + 1.0
+    out = []
+    for i, key in enumerate(keys):
+        x = padding - 0.5 + i * (cell + gap)
+        axes = [_axes("axes_0", [8.0 / w, 6.0 / h, (w - 10.0) / w, (h - 12.0) / h])]
+        out.append(_panel(key, [x, y, w, h], axes))
+    return out
+
+
+def test_rows_with_different_counts_each_spanning_the_column_pass_the_check():
+    panels = _full_row(["a", "b", "c"], 1.5) + _full_row(["d", "e"], 46.5)
+    labels = [{"ref": p.key, "x": p.box[0] + 0.5, "y": p.box[1] + 0.5} for p in panels]
+    assert quicklayout.check(panels, 150, 3, 2, labels, 9) == []
+    # 每一行的宽 = 栏宽（左右文字外沿正好落在页边留白上）
+    for row in (panels[:3], panels[3:]):
+        assert row[0].box[0] + 0.5 == pytest.approx(2.0)
+        assert row[-1].box[0] + row[-1].box[2] - 0.5 == pytest.approx(150 - 2.0)
+
+
+def test_vertical_gap_is_measured_between_panels_that_overlap_horizontally_not_only_in_the_same_column():
+    panels = _full_row(["a", "b", "c"], 1.5) + _full_row(["d", "e"], 46.5)
+    panels[4].box[1] = 42.0  # 下排右边那张顶到上排两张的下面：它与上排任何一张的左沿都不相等
+    metrics = {m["metric"] for m in quicklayout.check(panels, 150, 3, 2, [], 9)}
+    assert "gap" in metrics
+
+
+def test_grid_columns_reads_the_widest_row_not_the_lcm_columns():
+    assert quicklayout._grid_columns({"rows": 2, "cols": 6, "per_row": [3, 2]}) == 3
+    assert (
+        quicklayout._grid_columns({"rows": 2, "cols": 3}) == 3
+    )  # 没有 per_row（旧组件）：就是列数
+    assert quicklayout._grid_columns({"cols": 4, "per_row": [True]}) == 4  # 形状不对：不信
+    assert quicklayout._grid_columns(None) == 0

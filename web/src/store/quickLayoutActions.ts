@@ -707,6 +707,8 @@ function sayFailure(res: Extract<QuickLayoutResponse, { ok: false }>, run: PlanR
     return say(note('quickLayoutPageTooSmall'), 'info', { action: refit })
   }
   if (culprit && res.code === 'render_failed') return say(note('quickLayoutRenderFailed', { name }), 'info', { action: show })
+  if (culprit && res.code === 'not_converged' && res.why === 'legend_overlap')
+    return say(note('quickLayoutLegendOverlap', { name }), 'info', { action: show })
   if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
   const key =
     res.code === 'too_few'

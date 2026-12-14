@@ -1151,6 +1151,7 @@
     "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
     "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
     "quickLayoutCrowded": "「{{name}}」的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。",
+    "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
     "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
     "quickLayoutShowFigure": "查看该图",
     "quickLayoutRefit": "自动调整画布",

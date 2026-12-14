@@ -1222,6 +1222,7 @@
     "quickLayoutFailed": "The layout could not be completed. Nothing was changed. Please try again later.",
     "quickLayoutRenderFailed": "“{{name}}” cannot be generated right now. Repair it, then run the layout again.",
     "quickLayoutCrowded": "“{{name}}” has too much text for this width. Try a wider layout or fewer columns.",
+    "quickLayoutLegendOverlap": "The legend in “{{name}}” still overlaps its data or tick labels after being moved, so nothing was changed.",
     "quickLayoutUnavailable": "The {{pro}} component is not responding. Please try again later.",
     "quickLayoutShowFigure": "Show figure",
     "quickLayoutRefit": "Resize canvas to fit",
