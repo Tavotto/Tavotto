@@ -1790,6 +1790,7 @@ function ContextBand(props: TargetProps) {
         width={288}
         align="start"
         side="top"
+        returnFocusTo={composerInput}
         trigger={
           <button
             type="button"
@@ -1841,6 +1842,9 @@ const COMPOSER_PILL_CLASS = cn(
   'focus-visible:focus-ring data-[state=open]:bg-surface-hover data-[state=open]:text-ink',
 )
 
+/** 输入框（模型菜单收起后焦点回到这里）；稳定锚点 `data-ai-input` */
+const composerInput = (): HTMLElement | null => document.querySelector<HTMLElement>('textarea[data-ai-input]')
+
 function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & { panel: PanelObject | null; modelOnly: boolean }) {
   useTranslation('ai')
   const { active, cur, model, activeConn } = useAgentChoice()
@@ -1852,6 +1856,7 @@ function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & 
         width={288}
         align="start"
         side="top"
+        returnFocusTo={composerInput}
         trigger={
           <button
             type="button"

@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronRight, Download, Plus } from '@/components/u
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Radio } from '@/components/ui/Radio'
 import { cn } from '@/lib/utils'
+import { usePopoverClose } from '@/components/ui/Popover'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub } from '@/components/ui/Menu'
 import { BrandLogo } from '@/components/settings/BrandLogo'
 import { t as translate } from '@/i18n'
@@ -332,6 +333,8 @@ export function ConnectionModelList({
 }) {
   useTranslation('ai')
   const [open, setOpen] = useState<string | null>(active || null)
+  // 选中一个型号就收起所在的弹层（焦点由弹层交回输入框，见 `AgentPills`）；不在弹层里（单测 / 别处复用）= 不收
+  const closePopover = usePopoverClose()
   return (
     <div data-ai-model-menu="connections" className="-mx-1.5 flex max-h-80 flex-col overflow-y-auto">
       {connections.map((c) => {
@@ -380,6 +383,7 @@ export function ConnectionModelList({
                           onChange={() => {
                             useAiStore.getState().setConnection(c.id)
                             useAiStore.getState().setModel(c.id, m)
+                            closePopover?.()
                           }}
                         />
                       </IconSlot>
