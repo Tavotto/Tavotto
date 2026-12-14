@@ -17,11 +17,11 @@ native 适配层：**Pillow 只在这里 import，且在函数里按需 import**
 * **JPEG 直通**（`jpeg_passthrough()`）：8 bit RGB / 灰度的 JPEG 可以不解码、原字节以 `/DCTDecode`
   进 PDF（与旧后端 `insert_image` 保持 JPEG 不重编码同一取舍）；CMYK / 12 bit 等一律走解码路。
 * **方向标记（EXIF / TIFF 的 Orientation，标签 0x0112）一律照办**：手机照片常是「横着存像素 + 标记显示时转
-  90°」。画布上 JPEG 由浏览器 `<img>` 直接显示（`web/src/lib/api.ts` 的 `panelSrc`），浏览器默认按标记摆正；这里
+  90°」。画布上 JPEG / PNG 由浏览器 `<img>` 直接显示（`web/src/lib/api.ts` 的 `panelSrc`），浏览器默认按标记摆正；这里
   若不照办，导出 / 预览就是横着的原始像素被塞进画布上那个竖框——转 90° 还变形（TVM-22EE / TVD-1KN2）。所以
   `header_size()` / `header_info()` 报**摆正后**的宽高，`decode()` / `preview()` 回**摆正后**的像素；JPEG 直通
-  不改字节，`jpeg_passthrough()` 把方向值交给调用方（PDF 写入器把它折进绘制矩阵，SVG 写入器改走解码）。只认
-  JPEG 与 TIFF：PNG 的 eXIf 浏览器并不一致地照办，画布上不转的这里也不转。
+  不改字节，`jpeg_passthrough()` 把方向值交给调用方（PDF 写入器把它折进绘制矩阵，SVG 写入器改走解码）。
+  PNG 按 Chromium 与 WebKit 的实测口径，只认第一个 IDAT 前的 eXIf。
 * 认不出 / 解不开的文件抛 `RasterDecodeError(code)`，code 闭集见 `RASTER_DECODE_CODES`；不返回
   一张空图。
 """
@@ -31,7 +31,7 @@ from __future__ import annotations
 import io
 import struct
 
-from .raster import RasterBuffer
+from .raster import PNG_SIGNATURE, RasterBuffer
 
 RASTER_DECODE_CODES = (
     "raster_unreadable",  # Pillow 认不出 / 解码抛错
@@ -145,7 +145,7 @@ def header_size(data: bytes, kind: str) -> tuple[int, int]:
         w, h = int(sof["width"]), int(sof["height"])
         return (h, w) if swaps_axes(_jpeg_orientation(data)) else (w, h)
     im = _open(data, kind)
-    return _upright_size(im, kind)
+    return _upright_size(im, data, kind)
 
 
 def _has_alpha(im) -> bool:
@@ -164,7 +164,7 @@ def header_info(data: bytes, kind: str) -> dict:
             w, h = h, w
         return {"width": w, "height": h, "alpha": False}
     im = _open(data, kind)
-    w, h = _upright_size(im, kind)
+    w, h = _upright_size(im, data, kind)
     return {"width": w, "height": h, "alpha": _has_alpha(im)}
 
 
@@ -284,9 +284,21 @@ def verified_jpeg(data: bytes, header: dict) -> bool:
 
 
 def orientation(data: bytes, kind: str) -> int:
-    """文件里的方向标记（1–8；没有 / 读不出 / 非 JPEG、TIFF 一律 1）。不解码像素。"""
+    """文件里的方向标记（1–8；没有 / 读不出一律 1）。不解码像素。"""
     if kind in ("jpg", "jpeg"):
         return _jpeg_orientation(data)
+    if kind == "png" and data.startswith(PNG_SIGNATURE):
+        # 两种画布引擎都在 IDAT 之前定方向。不能用 getexif()，它会解码像素，
+        # 还会读到 IDAT 后浏览器没有应用的标记。跨过无关块，不复制大块元数据。
+        pos = len(PNG_SIGNATURE)
+        while pos + 12 <= len(data):
+            size, name = struct.unpack_from(">I4s", data, pos)
+            end = pos + 12 + size
+            if end > len(data) or name in (b"IDAT", b"IEND"):
+                break
+            if name == b"eXIf":
+                return _tiff_orientation(memoryview(data)[pos + 8 : end - 4])
+            pos = end
     if kind in ("tif", "tiff"):
         return _tiff_tag_orientation(_open(data, kind))
     return 1
@@ -299,7 +311,7 @@ def _tiff_tag_orientation(im) -> int:
         return 1
 
 
-def _upright_size(im, kind: str) -> tuple[int, int]:
+def _upright_size(im, data: bytes, kind: str) -> tuple[int, int]:
     """懒打开（不解码）的非 JPEG 图摆正后的宽高。TIFF 从标签算（存储宽高 + 方向）：Pillow 12 打开时已经按方向
     报尺寸，更老的不一定——不依赖它的口径。"""
     if kind in ("tif", "tiff"):
@@ -308,18 +320,18 @@ def _upright_size(im, kind: str) -> tuple[int, int]:
         except Exception:  # noqa: BLE001 —— 标签不全就信 Pillow 报的
             return int(im.width), int(im.height)
         return (h, w) if swaps_axes(_tiff_tag_orientation(im)) else (w, h)
+    if swaps_axes(orientation(data, kind)):
+        return int(im.height), int(im.width)
     return int(im.width), int(im.height)
 
 
 def _pending_orientation(im, data: bytes, kind: str) -> int:
-    """解码时**还要我们来做**的摆正。JPEG：Pillow 不动，按 APP1 里的标记来。TIFF：先 `load()`——Pillow 12 加载时
+    """解码时**还要我们来做**的摆正。JPEG / PNG：Pillow 不动，按 APP1 / eXIf 的标记来。TIFF：先 `load()`——Pillow 12 加载时
     自己摆正并删掉方向标签（`TiffImageFile.load_end`），更老的不做；加载后标签还在才轮到我们，免得转两次。"""
-    if kind in ("jpg", "jpeg"):
-        return _jpeg_orientation(data)
     if kind in ("tif", "tiff"):
         im.load()
         return _tiff_tag_orientation(im)
-    return 1
+    return orientation(data, kind)
 
 
 def _jpeg_orientation(data: bytes) -> int:
@@ -347,11 +359,11 @@ def _jpeg_orientation(data: bytes) -> int:
     return 1
 
 
-def _tiff_orientation(tiff: bytes) -> int:
+def _tiff_orientation(tiff: bytes | memoryview) -> int:
     """TIFF 结构（Exif 载荷）IFD0 里的 Orientation：SHORT、值 1–8，其余一律当没有。"""
     if len(tiff) < 8:
         return 1
-    endian = {b"II": "<", b"MM": ">"}.get(tiff[:2])
+    endian = {b"II": "<", b"MM": ">"}.get(bytes(tiff[:2]))
     if endian is None or struct.unpack(endian + "H", tiff[2:4])[0] != 42:
         return 1
     (offset,) = struct.unpack(endian + "I", tiff[4:8])

@@ -98,7 +98,8 @@ order: 210
     `pdfbackend.original_tiff`），编码器是纯标准库的 `tavotto/tiffwrite.py`
     （Deflate 无损；父进程没有 Pillow，**别为它引进 Pillow**；条带经 `tavotto/deflate.py` 并行压、产物逐字节同串行，ADR 0077）；位图源的分辨率
     标签只写源文件自己声明过的密度。原样导出位图时，`_declared_density` 从冻结源读取 `originalspec.raster_dpi` 摆正后的横纵密度。
-    PNG 原件仍逐字节复制。转码 PNG / TIFF 及检查计划共用这两个数，缺失时保持未知，不能把解码器补出的 72 dpi 或矢量栅格化的 ppi 当作照片声明。
+    PNG 原件仍逐字节复制。检查器用成品自身的 eXIf 把 IHDR 尺寸和 pHYs 密度一起换到显示轴。
+    转码 PNG / TIFF 及检查计划共用这两个数，缺失时保持未知，不能把解码器补出的 72 dpi 或矢量栅格化的 ppi 当作照片声明。
     EPS **只有 worker 的 matplotlib 写得出**
     （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
     没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF

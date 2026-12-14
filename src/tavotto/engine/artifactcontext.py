@@ -87,7 +87,7 @@ def _png_density(data):
     # Pillow can accept a missing IEND or damaged ancillary CRC. Admission requires
     # a complete PNG; 16-bit normalization and animated PNG would lose source pixels.
     _require(data.startswith(b"\x89PNG\r\n\x1a\n"), "source_unreadable", "Invalid PNG signature.")
-    pos, ended, ppm = 8, False, None
+    pos, ended, phys = 8, False, b""
     while pos + 12 <= len(data):
         size, kind = struct.unpack_from(">I4s", data, pos)
         end = pos + 12 + size
@@ -108,14 +108,13 @@ def _png_density(data):
                 size == 13 and data[pos + 16] <= 8, "source_unreadable", "Unsupported PNG depth."
             )
         if kind == b"pHYs" and size == 9:
-            x, y, unit = struct.unpack_from(">IIB", data, pos + 8)
-            ppm = (x, y) if unit == 1 and x > 0 and y > 0 else None
+            phys = data[pos + 8 : end - 4]
         pos = end
         if kind == b"IEND":
             ended = size == 0 and pos == len(data)
             break
     _require(ended, "source_unreadable", "Incomplete PNG.")
-    return originalspec._png_dpi(data), ppm
+    return originalspec.png_frame_density(data, phys)
 
 
 def _frame(path, kind, data):

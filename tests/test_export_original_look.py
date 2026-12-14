@@ -386,7 +386,9 @@ def test_margins_keep_native_pixels_and_never_reveal_the_cropped_edge(env, rotat
             assert exported.convert("RGB").tobytes() == page.tobytes()
 
 
-@pytest.mark.parametrize("name", ["source.png", "camera.jpg", "scan.tiff"])
+@pytest.mark.parametrize(
+    "name", ["source.png", "oriented.png", "camera.jpg", "scan.tiff", "rotated.tif"]
+)
 @pytest.mark.parametrize("fmt", ["png", "tiff"])
 def test_unchanged_photo_keeps_the_upright_resolution_when_transcoded(env, name, fmt):
     """同一张照片原样导出或转码，按文件摆正后的两轴核对，不能拿导出框里矢量图的 ppi 检查它。"""
@@ -395,14 +397,18 @@ def test_unchanged_photo_keeps_the_upright_resolution_when_transcoded(env, name,
     client, figs = env
     path = figs / name
     image = Image.frombytes("L", (120, 80), bytes((i * 97) % 256 for i in range(120 * 80)))
-    rotated = name.endswith(".jpg")
+    rotated = name in ("camera.jpg", "oriented.png", "rotated.tif")
     exif = Image.Exif()
     if rotated:
         exif[274] = 6
     image.save(path, dpi=(300, 150), exif=exif)
     m.open_project(str(figs))
-    with Image.open(path) as saved:
-        upright = ImageOps.exif_transpose(saved).convert("L")
+    # 对无损照片直接用写入前的像素作参考。Pillow 对文件映射的灰度 TIFF 和内存流
+    # 有不同的自动旋转行为。只有 JPEG 需要重新读回压缩后的像素。
+    if name == "camera.jpg":
+        with Image.open(path) as saved:
+            image = saved.convert("L")
+    upright = image.transpose(Image.Transpose.ROTATE_270) if rotated else image
     req = _original(
         [fmt],
         figure_id=name,
@@ -418,12 +424,15 @@ def test_unchanged_photo_keeps_the_upright_resolution_when_transcoded(env, name,
     if name.endswith(".png") and fmt == "png":
         assert exported.read_bytes() == path.read_bytes()
     with Image.open(exported) as result:
-        assert result.size == upright.size
-        assert result.convert("L").tobytes() == upright.tobytes()
-        assert result.info.get("dpi") == pytest.approx(
-            (150, 300) if rotated else (300, 150), abs=0.03
-        )
-    assert _out(body, fmt)["manifest"]["checks"]["dpi_tag"] == "verified"
+        displayed = ImageOps.exif_transpose(result)
+        assert displayed.size == upright.size
+        assert displayed.convert("L").tobytes() == upright.tobytes()
+        density = result.info.get("dpi")
+        if name == "oriented.png" and fmt == "png":
+            density = density[::-1]  # 原件未转码，pHYs 仍对应储存轴
+        assert density == pytest.approx((150, 300) if rotated else (300, 150), abs=0.03)
+    checks = _out(body, fmt)["manifest"]["checks"]
+    assert checks["size"] == "verified" and checks["dpi_tag"] == "verified"
 
 
 def test_exif_orientation_alone_does_not_declare_a_print_resolution(env):

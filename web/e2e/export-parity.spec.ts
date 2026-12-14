@@ -11,7 +11,7 @@ const pageHeight = 112.5
 
 // The four corners are distinct. The black surround must disappear when cropped.
 // Use a real PNG with no associated script, generated in the test browser.
-async function makeImage(page: Page, camera: boolean, storedXDpi = 300) {
+async function makeImage(page: Page, fileId: string, storedXDpi = 300) {
   const data = await page.evaluate(() => {
     const image = document.createElement('canvas')
     image.width = 360
@@ -25,16 +25,24 @@ async function makeImage(page: Page, camera: boolean, storedXDpi = 300) {
     return image.toDataURL()
   })
   const pixels = Buffer.from(data.split(',')[1], 'base64')
-  if (!camera) return pixels
-  // Camera JPEG: the encoded pixels are portrait, EXIF 6 displays them as landscape.
+  if (fileId === 'lab.png') return pixels
+  // Store the inverse of the display transform. Browsers orient JPEG and
+  // pre-IDAT eXIf PNG directly. TIFF goes through the server's preview path.
   return execFileSync(python, ['-c', [
     'import io, sys',
+    'from pathlib import Path',
     'from PIL import Image',
-    'image = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB").transpose(Image.Transpose.ROTATE_90)',
-    'exif = image.getexif()',
-    'exif[274] = 6',
-    'image.save(sys.stdout.buffer, format="JPEG", exif=exif, quality=99, subsampling=0, dpi=(int(sys.argv[1]), 300))',
-  ].join('\n'), String(storedXDpi)], { input: pixels })
+    'image = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB")',
+    'mirrored = sys.argv[1] == "mirrored.png"',
+    'image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT if mirrored else Image.Transpose.ROTATE_90)',
+    'exif = Image.Exif()',
+    'exif[274] = 2 if mirrored else 6',
+    'fmt = {".jpg":"JPEG", ".png":"PNG", ".tiff":"TIFF"}[Path(sys.argv[1]).suffix]',
+    'options = {"quality":99, "subsampling":0} if fmt == "JPEG" else {}',
+    'output = io.BytesIO()',
+    'image.save(output, format=fmt, exif=exif, dpi=(int(sys.argv[2]), 300), **options)',
+    'sys.stdout.buffer.write(output.getvalue())',
+  ].join('\n'), fileId, String(storedXDpi)], { input: pixels })
 }
 
 // The saved line is red and low. The live edit is cyan and mirrored to the top.
@@ -134,6 +142,9 @@ async function editSecondCopy(page: Page) {
 
 for (const [scope, fileId] of [
   ['original', 'lab.png'],
+  ['original', 'mirrored.png'],
+  ['original', 'portrait.png'],
+  ['original', 'scan.tiff'],
   ['original', 'camera.jpg'],
   ['original', 'plain.jpg'],
   ['original', 'uncut.jpg'],
@@ -148,7 +159,7 @@ for (const [scope, fileId] of [
   test(`${scope} ${fileId} keeps ${content} on canvas, preview and disk`, async ({ app, page }, testInfo) => {
     const figures = testInfo.outputPath('figures')
     mkdirSync(figures, { recursive: true })
-    writeFileSync(path.join(figures, fileId), await makeImage(page, fileId.endsWith('.jpg'), uncut ? 150 : 300))
+    writeFileSync(path.join(figures, fileId), await makeImage(page, fileId, uncut ? 150 : 300))
     if (scope === 'canvas') makePlot(figures)
     const { baseURL } = await app({ figures })
     const pj = (await (await page.request.get(`${baseURL}/api/projects`)).json()).default

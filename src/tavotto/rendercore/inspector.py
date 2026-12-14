@@ -123,7 +123,7 @@ _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 
 def observe_png(path: Path) -> dict:
-    """签名、逐块 CRC、IHDR、pHYs、IEND。坏一块就是 `integrity: failed`，不猜。"""
+    """签名、逐块 CRC、IHDR、pHYs、方向、IEND。坏一块就是 `integrity: failed`，不猜。"""
     data = Path(path).read_bytes()
     out: dict = {"format": "png", "bytes": len(data), "integrity": FAILED, "problems": []}
     if data[:8] != _PNG_SIG:
@@ -160,6 +160,13 @@ def observe_png(path: Path) -> dict:
     if not (saw_ihdr and saw_iend):
         out["problems"].append("missing_ihdr_or_iend")
         return out
+    # PNG 原件逐字节复制，IHDR 和 pHYs 仍按存储轴。用成品自身的方向标记核对显示轴。
+    from . import rasterio
+
+    if rasterio.swaps_axes(rasterio.orientation(data, "png")):
+        out["px"].reverse()
+        if "dpi_y" in out:
+            out["dpi"], out["dpi_y"] = out["dpi_y"], out["dpi"]
     out["integrity"] = VERIFIED
     out.setdefault("dpi", None)
     return out

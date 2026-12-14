@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import BinaryIO
 
 from .. import tiffprobe
 
@@ -80,31 +81,50 @@ def _unquantize(dpi: float) -> float:
     return float(nearest) if abs(dpi - nearest) <= 0.02 else round(dpi, 3)
 
 
-def _png_dpi(data: bytes) -> tuple[float, float] | None:
-    """PNG `pHYs` 块 → (x_dpi, y_dpi)。没有该块、或单位是"未指定"时回 None。
+def _phys_ppm(body: bytes) -> tuple[int, int] | None:
+    if len(body) != 9:
+        return None
+    x, y, unit = struct.unpack(">IIB", body)
+    return (x, y) if unit == 1 and x > 0 and y > 0 else None
+
+
+def _png_ppm(fh: BinaryIO) -> tuple[int, int] | None:
+    """PNG `pHYs` 块 → 存储轴的每米像素。没有该块、或单位是"未指定"时回 None。
 
     单位字节为 0 的 pHYs 只声明**像素长宽比**，不声明物理尺寸（PNG 规范
     11.3.5.3）。那种文件在物理密度这件事上与"没有 pHYs"完全一样，不能把
     比例数字当 dpi 用。
     """
-    pos = len(_PNG_MAGIC)
-    n = len(data)
-    while pos + 8 <= n:
-        (length,) = struct.unpack_from(">I", data, pos)
-        ctype = data[pos + 4 : pos + 8]
-        body = pos + 8
+    # 相机元数据可以把 pHYs 推到头 4 KiB 以外。跳过这些块，不加载像素或缩略图。
+    fh.seek(len(_PNG_MAGIC))
+    while len(header := fh.read(8)) == 8:
+        length, ctype = struct.unpack(">I4s", header)
         if ctype == b"pHYs":
-            if length < 9 or body + 9 > n:
-                return None
-            ppu_x, ppu_y, unit = struct.unpack_from(">IIB", data, body)
-            if unit != 1 or ppu_x <= 0 or ppu_y <= 0:
-                return None  # 单位未指定 = 只有长宽比，没有物理密度
-            return (_unquantize(ppu_x * _M_PER_INCH), _unquantize(ppu_y * _M_PER_INCH))
+            return _phys_ppm(fh.read(9)) if length == 9 else None
         # pHYs 规范上必须在 IDAT 之前；扫到像素数据就可以停了
         if ctype == b"IDAT" or ctype == b"IEND":
             return None
-        pos = body + length + 4  # 数据 + CRC
+        fh.seek(length + 4, 1)  # 数据 + CRC
     return None
+
+
+def _ppm_dpi(ppm: tuple[int, int] | None) -> tuple[float, float] | None:
+    if ppm is None:
+        return None
+    return _unquantize(ppm[0] * _M_PER_INCH), _unquantize(ppm[1] * _M_PER_INCH)
+
+
+def png_frame_density(
+    data: bytes, phys: bytes
+) -> tuple[tuple[float, float] | None, tuple[int, int] | None]:
+    """已逐块校验的 PNG。图幅与像素按显示轴核对，每米像素保留原始整数精度。"""
+    ppm = _phys_ppm(phys)
+    if ppm is not None and ppm[0] != ppm[1]:
+        from ..rendercore import rasterio
+
+        if rasterio.swaps_axes(rasterio.orientation(data, "png")):
+            ppm = ppm[::-1]
+    return _ppm_dpi(ppm), ppm
 
 
 def _exif_dpi(seg: bytes) -> tuple[float, float] | None:
@@ -182,7 +202,7 @@ def _jpeg_dpi(data: bytes) -> tuple[float, float] | None:
 
 
 def raster_dpi(path: Path) -> tuple[float, float] | None:
-    """位图文件自己写下的物理密度 (x, y)，没写就回 None。按方向标记**摆正后**的轴：JPEG / TIFF 带 5–8 的方向时
+    """位图文件自己写下的物理密度 (x, y)，没写就回 None。按方向标记**摆正后**的轴：PNG / JPEG / TIFF 带 5–8 的方向时
     像素宽高互换（`rendercore.rasterio.header_info`），密度的 x / y 也跟着换，否则 x≠y 的照片算出的毫米尺寸是错的。
 
     **读不动不等于没有**：本函数把 I/O 失败一并回成 None，调用方因此会退到
@@ -209,7 +229,7 @@ def _stored_axis_dpi(path: Path) -> tuple[float, float] | None:
         with path.open("rb") as fh:
             head = fh.read(4096)
             if head.startswith(_PNG_MAGIC):
-                return _png_dpi(head)
+                return _ppm_dpi(_png_ppm(fh))
             if head[:2] == b"\xff\xd8":
                 # Exif 缩略图能把 APP1 顶到几十 KB，头 4 KB 不一定装得下
                 return _jpeg_dpi(head + fh.read(262144))

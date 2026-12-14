@@ -239,6 +239,21 @@ assert not any(n.endswith(('.worker', '.figsession')) for n in sys.modules)
     assert result.returncode == 0, result.stderr
 
 
+def test_a_png_reconstruction_must_match_upright_pixels_and_both_physical_axes(tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    image = Image.new("RGB", (73, 47), "white")
+    image.putpixel((5, 3), (0, 0, 0))
+    exif = Image.Exif()
+    exif[274] = 6
+    image.save(a, dpi=(300, 150), exif=exif)
+    context = ac.create_context(a, a.name)
+    upright = image.transpose(Image.Transpose.ROTATE_270)
+    upright.save(b, dpi=(150, 300))
+    assert ac.validate_candidate(a, b, context)["pixels_equal"]
+    upright.save(b, dpi=(300, 150))
+    failure("source_mismatch", lambda: ac.validate_candidate(a, b, context))
+
+
 @pytest.mark.parametrize("delta,accepted", [(1, True), (2, False)])
 def test_png_density_tolerance_is_exactly_one_metadata_quantum(tmp_path, delta, accepted):
     a, b = png(tmp_path / "a.png"), png(tmp_path / "b.png")

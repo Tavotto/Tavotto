@@ -533,7 +533,7 @@ occurrence/figure ordinal/result。看护：`tests/bridge/test_bridge_savefig_ob
 - 先按该次保存的 DPI/crop 定图幅，再由**初始化后、任何 patch 之前**的源格式候选验证
   实际文件的像素/图幅；不另画 pre-instrument 探针。PDF 经父进程 pdfbackend，科学 worker
   不新增 PDF 库。32 MiB、1600 万像素、单页 PDF 与既有 worker/renderer 超时是硬界。
-  PNG pHYs 只容许一个整数像素/米量化步，色彩管理块拒绝，不拿宽松阈值掩盖差异。
+  PNG 尺寸、像素和 pHYs 都按 eXIf 摆正后的轴比较。pHYs 每轴只容许一个整数像素/米量化步，色彩管理块拒绝，不拿宽松阈值掩盖差异。
 - 所选保存的背景在采集 FigState originals 前落到该 worker 私有 Figure/axes 的既有属性：
   默认透明背景用 Figure patch 可见性与 axes 的 none 填充/边线，保留 Figure 潜在颜色供切回不透明。
   显式 facecolor/edgecolor 按保存记录应用，auto 保留当前属性；随后仅此 selected worker 把

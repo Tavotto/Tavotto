@@ -126,6 +126,21 @@ def _spec(path: Path, kind: str) -> dict:
 # 一、位图：量得到就报 metadata
 # ---------------------------------------------------------------------------
 class TestRasterDpi:
+    def test_png_density_after_large_exif_follows_the_upright_axes(self, tmp_path):
+        # Both pHYs and eXIf can occur well past the first 4 KiB, before IDAT.
+        path = write_png(tmp_path / "oriented.png", 120, 80)
+        data = path.read_bytes()
+        ifd = struct.pack("<2sHIHHHIH6x", b"II", 42, 8, 1, 0x0112, 3, 1, 6)
+        header = _chunk(b"tEXt", b"memo\x00" + b"x" * 5000)
+        header += _chunk(b"eXIf", ifd)
+        header += _chunk(b"pHYs", struct.pack(">IIB", 11811, 5906, 1))
+        path.write_bytes(data[:33] + header + data[33:])
+        spec = _spec(path, "raster")
+        assert (spec["px_w"], spec["px_h"]) == (80, 120)
+        assert originalspec.raster_dpi(path) == (150.0, 300.0)
+        assert spec["logical_w_mm"] == pytest.approx(80 / 150 * 25.4, abs=1e-3)
+        assert spec["logical_h_mm"] == pytest.approx(120 / 300 * 25.4, abs=1e-3)
+
     def test_png_phys_is_read_as_metadata(self, tmp_path):
         spec = _spec(write_png(tmp_path / "a.png", 600, 400, dpi=300), "raster")
         assert (spec["dpi"], spec["dpi_source"]) == (300.0, "metadata")
