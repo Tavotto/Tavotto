@@ -19,6 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { autoOffsetOf, rememberAutoOffset } from '@/store/pathTextActions'
 import { fetchVersionDoc, fetchTimeline, outlineText, type LayoutVersionMeta } from '@/lib/api'
 import { literal } from '@/i18n'
+import { TEXT_BASELINE_BELOW_CENTER_PER_MILLE } from '@/lib/typography'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { CanvasThumb } from '@/components/CanvasThumb'
 import { TimelinePanel } from '@/components/VersionDialog'
@@ -348,9 +349,10 @@ describe('exportPreview（导出预览用）：文字按导出出来的样子画
     }
     const left = await at('left')
     expect(left.anchor).toBe('start')
+    const shift = size * TEXT_BASELINE_BELOW_CENTER_PER_MILLE / 1000
     expect(left.spans).toEqual([
-      [3, expect.closeTo(3 + 1 + 0.5 * 1.5 * size, 9), '第一行'],
-      [3, expect.closeTo(3 + 1 + 1.5 * 1.5 * size, 9), '第二行'],
+      [3, expect.closeTo(3 + 1 + 0.5 * 1.5 * size + shift, 9), '第一行'],
+      [3, expect.closeTo(3 + 1 + 1.5 * 1.5 * size + shift, 9), '第二行'],
     ])
     expect((await at('center')).anchor).toBe('middle')
     expect((await at('center')).spans[0][0]).toBe(6)

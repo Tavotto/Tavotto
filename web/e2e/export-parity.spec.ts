@@ -82,6 +82,7 @@ async function sample(page: Page, bytes: Buffer, points: number[][], mime = 'ima
     // Count separate bands of dark ink in the annotation box. An unwrapped
     // label has one band, even when its overflow is cut off by the page.
     let lines = 0
+    const capitals: number[] = []
     if (checkWrap) {
       const x = Math.floor(canvas.width * 90 / pageWidth)
       const w = Math.floor(canvas.width * 26 / pageWidth)
@@ -92,8 +93,14 @@ async function sample(page: Page, bytes: Buffer, points: number[][], mime = 'ima
         if (ink && !inLine) lines++
         inLine = ink
       }
+      // The neighbouring single-line label must sit in the middle of its box.
+      // WebKit used to put its baseline there, shifting the ink up by ~2 mm.
+      for (let y = Math.floor(canvas.height * 87 / pageHeight); y < canvas.height * 101 / pageHeight; y++) {
+        const row = ctx.getImageData(Math.floor(canvas.width * 120 / pageWidth), y, w, 1).data
+        if (row.some((v, i) => i % 4 === 0 && v < 120)) capitals.push((y + 0.5) * pageHeight / canvas.height)
+      }
     }
-    return { colors, lines }
+    return { colors, lines, center: capitals.length ? (capitals[0] + capitals[capitals.length - 1]) / 2 : null }
   }, { url: `data:${mime};base64,${bytes.toString('base64')}`, points, checkWrap, pageWidth, pageHeight })
 }
 
@@ -169,6 +176,8 @@ for (const [scope, fileId] of [
         { ...photo, id: 'copy', groupId: undefined, crop: undefined, x: 90, w: 45, h: 30, flipH: false, rotation: 0 },
         { id: 'label', type: 'text', x: 90, y: 90, w: 26, h: 12.35, sizePt: 14,
           bold: false, color: '#000000', text: 'MMMM MMMM', align: 'left' },
+        { id: 'capitals', type: 'text', x: 120, y: 90, w: 26, h: 7.9375, sizePt: 18,
+          bold: false, color: '#000000', text: 'HH', align: 'center' },
         { id: 'plot', type: 'panel', fileId: 'trace.pdf', fileKind: 'pdf', script: 'plot.py', cost: 'light',
           x: 90, y: 56.25, w: 45, h: 30, nativeW: 76.2, nativeH: 50.8, flipV: true,
           overrides: [{ gid: 'axes_0.lines_0', prop: 'color', value: '#00ffff' }] },
@@ -242,7 +251,10 @@ for (const [scope, fileId] of [
       if (uncut && name !== 'export') {
         expect(image.readUInt32BE(16) / image.readUInt32BE(20), name).toBeCloseTo(0.75, 1)
       }
-      if (scope === 'canvas') expect(actual.lines, name + ' wrapped label').toBe(2)
+      if (scope === 'canvas') {
+        expect(actual.lines, name + ' wrapped label').toBe(2)
+        expect(Math.abs((actual.center ?? 0) - 94), name + ' capital letters').toBeLessThan(0.8)
+      }
     }
     await expect.poll(() => page.locator('[data-object-id="lab"] img').evaluateAll(
       images => images.some(img => (img as HTMLImageElement).naturalWidth > 0),

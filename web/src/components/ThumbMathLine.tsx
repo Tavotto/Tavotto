@@ -6,7 +6,7 @@
  *   - 文字段的宽度用 `getComputedTextLength()` 在挂载后量（字体到齐后再量一次）；量不到（jsdom / 老引擎）
  *     用字数估：CJK 满字宽、其余半字宽。估值只影响公式的横向落点，不影响文字本身；
  *   - 对齐（左 / 中 / 右）按一行的总宽算起点，每段都是 `text-anchor: start`，不依赖浏览器对多个 anchor 块的处理；
- *   - 竖直：段内用字母基线（`y` = 行盒中线 + 0.34 em，Liberation / Times 的 (ascent − descent)/2），公式的基线也在这条线上。
+ *   - 竖直：文字与公式共用 CanvasThumb 传入的字母基线（ADR 0073）。
  * 没排好 / 排不出的公式按源码 `$…$` 并进相邻文字段——与画布 `MathFormula`、导出的退路相同。
  *
  * 为什么不用 foreignObject：WebKit（桌面壳是 WKWebView）对带 transform 的 foreignObject 有已知问题，
@@ -15,9 +15,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
 import { mathPathData, useMathBoxes } from '@/lib/mathtext'
 import { SCRIPT_SIZE, SUB_DROP, SUP_RISE, type TextRun } from '@/lib/richText'
-
-/** 字母基线比行盒中线低多少（em）：(ascent − descent) / 2 */
-const BASELINE_BELOW_MID = 0.34
 
 /** 一段文字片段 → tspan（上下标 / 斜体 / 粗体）；纯文字原样 */
 export function ThumbRun({ r, size }: { r: TextRun; size: number }): ReactNode {
@@ -52,7 +49,7 @@ export function ThumbMathLine({
   family,
   size,
   x,
-  mid,
+  baseline,
   align,
   textProps,
 }: {
@@ -61,8 +58,8 @@ export function ThumbMathLine({
   size: number
   /** 对齐锚点：左对齐 = 起点，居中 = 中心，右对齐 = 终点 */
   x: number
-  /** 行盒中线 */
-  mid: number
+  /** 字母基线 */
+  baseline: number
   align: 'left' | 'center' | 'right'
   /** 字体 / 颜色等，每个文字段共用 */
   textProps: SVGProps<SVGTextElement> & { style?: CSSProperties }
@@ -117,7 +114,6 @@ export function ThumbMathLine({
   const widths = segs.map((s, i) => (s.kind === 'math' ? s.width : (measured[i] ?? estimateWidth(s.runs, size))))
   const total = widths.reduce((a, b) => a + b, 0)
   let cursor = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x
-  const baseline = mid + BASELINE_BELOW_MID * size
   return (
     <g data-thumb-math-line>
       {segs.map((s, i) => {

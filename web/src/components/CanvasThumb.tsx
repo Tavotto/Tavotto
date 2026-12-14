@@ -24,6 +24,7 @@ import { DEFAULT_INTERPRETATION, glanceText, interpretRuns, runLines } from '@/l
 import { ThumbMathLine, ThumbRun } from '@/components/ThumbMathLine'
 import { canvasFontStack, effectiveCanvasFamily, WRITING_MODE_VERTICAL } from '@/lib/typography'
 import { MM_PER_PT } from '@/lib/units'
+import { horizontalBaseline } from '@/lib/lineBox'
 import { ThumbShape } from '@/components/ThumbShape'
 import type { CanvasObject, PanelObject, TextObject } from '@/types/document'
 import { objectRotation, panelFullSize, panelRotation } from '@/types/document'
@@ -336,8 +337,7 @@ function ExportLayer({ objects, owner, draw }: {
 /**
  * 导出预览里的一个文字对象，按它自己的排印画（与画布 `TextView` 同一套取值；单位是页面 mm）。
  *
- * 行的竖直位置照 CSS 行盒：第 i 行占 `[i, i+1) × 行距`，字形居中在行盒里——`dominant-baseline="central"`
- * 取的正是字体 ascent / descent 的中线，与 CSS 把半行距上下均分的结果相同。
+ * 横排文字和公式用与画布、导出相同的字母基线（ADR 0073）。WebKit 会把嵌套 tspan 的 central 当作字母基线。
  * 先画显式换行，画布上自动折行的多行框在 ExportLayer 收到导出字形后按实际位置画。
  */
 function ExportedText({ obj }: { obj: TextObject }) {
@@ -366,7 +366,7 @@ function ExportedText({ obj }: { obj: TextObject }) {
       mode: obj.interpretation ?? DEFAULT_INTERPRETATION,
     }),
   )
-  const mid = (i: number) => obj.y + pad + (i + 0.5) * lead
+  const baseline = (i: number) => horizontalBaseline(obj.y + pad + (i + 0.5) * lead, size)
   if (obj.writingMode === WRITING_MODE_VERTICAL) {
     // 竖排（ADR 0163）：每一行是一列，第 i 列的中线在框右边往左 (i + 0.5) × 行距；`align` 左 / 中 / 右 = 列内 上 / 中 / 下。
     // 与横排同一条口径：不折行（显式换行才换列）；公式按源码画（缩略图不排公式）
@@ -418,9 +418,9 @@ function ExportedText({ obj }: { obj: TextObject }) {
         />
       )}
       {plainLines.length > 0 && (
-        <text {...textProps} x={x} textAnchor={anchor} dominantBaseline="central">
+        <text {...textProps} x={x} textAnchor={anchor} dominantBaseline="alphabetic">
           {plainLines.map(([runs, i]) => (
-            <tspan key={i} x={x} y={mid(i)}>
+            <tspan key={i} x={x} y={baseline(i)}>
               {runs.map((r, j) => (
                 <ThumbRun key={j} r={r} size={size} />
               ))}
@@ -438,7 +438,7 @@ function ExportedText({ obj }: { obj: TextObject }) {
               family={family}
               size={size}
               x={x}
-              mid={mid(i)}
+              baseline={baseline(i)}
               align={obj.align === 'center' ? 'center' : obj.align === 'right' ? 'right' : 'left'}
               textProps={textProps}
             />
