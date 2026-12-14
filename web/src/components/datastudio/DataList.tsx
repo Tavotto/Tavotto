@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, OctagonAlert, File, FileExclamationPoint, Folder, Layers2, LayoutGrid } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -147,6 +147,8 @@ export function DataList({
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
   }
   const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
+  /** 右键菜单关掉时焦点还回那一行：这不是「键盘走到这一行」，不换预览（否则「加入选择」之后标签页跳到被右键的那份） */
+  const fromRowMenu = (e: FocusEvent) => !!(e.relatedTarget as Element | null)?.closest?.('[data-studio-row-menu]')
   /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
   const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
   const openCtx = (e: MouseEvent, r: DataRow) => {
@@ -451,7 +453,7 @@ export function DataList({
                     data-kind={s.kind}
                     title={`${sh.ref.sheet} · ${m.title}`}
                     onClick={(e) => clickRow(e, sh)}
-                    onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(sh.ref)}
+                    onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(sh.ref)}
                     onContextMenu={(e) => openCtx(e, sh)}
                     onKeyDown={(e) => ctxKey(e, sh) || onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
@@ -487,7 +489,7 @@ export function DataList({
         data-kind={s.kind}
         title={`${baseName(f.path)} · ${m.title}`}
         onClick={(e) => clickRow(e, only)}
-        onFocus={(e) => e.target === e.currentTarget && !pointing.current && onFocusRow?.(only.ref)}
+        onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(only.ref)}
         onContextMenu={(e) => openCtx(e, only)}
         onKeyDown={(e) => ctxKey(e, only) || onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
