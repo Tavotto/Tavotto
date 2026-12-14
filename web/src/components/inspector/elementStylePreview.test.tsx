@@ -634,16 +634,16 @@ await act(async () => rowByLabel(label)!.querySelector<HTMLButtonElement>('[data
   it('曲线的颜色：有；点了左栏切到样式 · 画布档', async () => {
     await mount('axes_0.lines_0')
     await openPanel('颜色')
-    const link = document.querySelector<HTMLButtonElement>('[data-color-palette-link]')
-    expect(link).not.toBeNull()
-    await act(async () => link!.click())
+    const links = document.querySelectorAll<HTMLButtonElement>('[data-color-palette-link]')
+    expect(links).toHaveLength(1) // 单例：重复渲染也要抓得到，不取第一个
+    await act(async () => links[0]!.click())
     expect(useUiStore.getState().leftTab).toBe('style')
     expect(useStyleScopeStore.getState().scope).toBe('canvas')
   })
   it('单根柱的填充色：有（新手多半先点到一根柱）', async () => {
     await mount('axes_0.barseries_0.bar_0')
     await openPanel('填充色')
-    expect(document.querySelector('[data-color-palette-link]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-color-palette-link]')).toHaveLength(1)
   })
   it('标题的颜色：没有', async () => {
     await mount('axes_0.title')

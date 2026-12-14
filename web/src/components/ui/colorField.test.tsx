@@ -258,10 +258,14 @@ describe('取色面板底部的「配色」入口', () => {
   it('给了 onPalette：面板最下面一行「配色」，点了关面板再跳', async () => {
     const onPalette = vi.fn()
     await mountRich(onPalette)
-    const link = document.querySelector<HTMLButtonElement>('[data-color-palette-link]')!
+    const links = document.querySelectorAll<HTMLButtonElement>('[data-color-palette-link]')
+    expect(links).toHaveLength(1) // 单例：重复渲染也要抓得到，不取第一个
+    const link = links[0]!
     expect(link.textContent).toBe('配色')
     // 在「系统取色器…」之后
-    const sys = document.querySelector('[data-color-system]')!
+    const systems = document.querySelectorAll('[data-color-system]')
+    expect(systems).toHaveLength(1)
+    const sys = systems[0]!
     expect(sys.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await act(async () => link.click())
     expect(onPalette).toHaveBeenCalledTimes(1)
