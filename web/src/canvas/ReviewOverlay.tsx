@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { t as translate } from '@/i18n'
+import { useLocale } from '@/i18n/react'
 import { annotationObject, innerGid, owningPanel } from '@/lib/reviewGids'
 import { useReviewPlacements, type PlacedComment } from '@/components/review/useReviewPlacements'
 import { useDocumentStore } from '@/store/documentStore'
@@ -42,6 +43,7 @@ export function ReviewOverlay({ objects, t }: { objects: readonly CanvasObject[]
 const R = 8
 
 function ReviewPin({ p, objects, t }: { p: PlacedComment; objects: readonly CanvasObject[]; t: ViewTransform }) {
+  useLocale()
   const a = p.comment.anchor
   const render = useRenderStore((s) => s.byKey)
   const latest = useRenderStore((s) => s.latest)
