@@ -57,6 +57,10 @@ const okResponse = () => ({
     render_policy: SCRIPT_BACKED_SOURCE_POLICY, origin: 'static', kind: 'png',
     source_id: 'plot.png', bytes_sha256: SHA('a'), size_bytes: 10,
   },
+  source_backed: {
+    status: 'needs_confirmation', reconstruction_sha256: guard('1').reconstructionSha256,
+    metrics: { differing_pixels: 1, differing_ratio: 0.01, total_pixels: 100, bbox: [0, 0, 1, 1] },
+  },
 })
 /** 走真实的 store.render（带采用 guard）完成一次成功渲染 */
 const renderAdopted = (p: PanelObject) =>
