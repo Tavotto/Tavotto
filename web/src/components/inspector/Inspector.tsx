@@ -1,5 +1,5 @@
 import { DataPanel } from '../datastudio/DataPanel'
-import { DataSelectionPanel, useSelectionPanelShown } from '../datastudio/DataSelectionPanel'
+import { DataSelectionPanel, useRaiseSelectionPanel, useSelectionPanelShown } from '../datastudio/DataSelectionPanel'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useTranslation } from 'react-i18next'
 import { perfCount } from '@/perf/core'
@@ -86,6 +86,7 @@ export function Inspector({
   const draftActive = useDataFigureStore((s) => s.draftActive)
   // 数据页选了几份：右栏讲「这几份可以画成一张图」（维护者 2026-12-14：不往画布加按钮，交互放右侧）
   const selectionPanel = useSelectionPanelShown()
+  useRaiseSelectionPanel()
   // 「数据」临时标签激活时右栏显示这份数据：分段控件停在「属性」
   const tab: RightTab = draftActive || selectionPanel ? 'properties' : rawTab === 'review' && !reviewShare ? 'properties' : rawTab
   const tabs = reviewShare ? REVIEW_TABS : TABS

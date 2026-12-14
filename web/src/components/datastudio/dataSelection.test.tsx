@@ -15,7 +15,7 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { DataDrawer } from './DataDrawer'
-import { DataSelectionPanel, useSelectionPanelShown } from './DataSelectionPanel'
+import { DataSelectionPanel, useRaiseSelectionPanel, useSelectionPanelShown } from './DataSelectionPanel'
 import { MAX_MERGE_TABLES } from '@/lib/dataFigure'
 
 declare global {
@@ -99,11 +99,12 @@ afterEach(async () => {
 
 /** 右栏：照 Inspector 的判法，hook 为真才挂面板 */
 function Probe() {
+  useRaiseSelectionPanel()
   return useSelectionPanelShown() ? <DataSelectionPanel /> : null
 }
 const panel = () => q('[data-data-selection-panel]')
 const sel = () => useDataBatchStore.getState().selection.map((r) => r.path)
-const dataSide = (right = true) => act(async () => useUiStore.setState({ leftOpen: true, leftTab: 'data', rightOpen: right }))
+const dataSide = (right = true) => act(async () => useUiStore.setState({ layout: 'wide', leftOpen: true, leftTab: 'data', rightOpen: right, rightTab: 'properties' }))
 
 describe('⌘ 点在开着一份时把它一起带上', () => {
   it('开着 a，⌘ 点 b：a、b 一起选上', async () => {
@@ -191,6 +192,32 @@ describe('右栏「已选 N 个」', () => {
     const m = q<HTMLButtonElement>('[data-selection-merge]')!
     expect(m.disabled).toBe(true)
     expect(m.getAttribute('title')).toContain(String(MAX_MERGE_TABLES))
+  })
+
+  it('右栏切到别的页签：面板让开、浮动小清单回来；只在选到第二份的那一下切回属性一次（Codex #2936）', async () => {
+    await dataSide()
+    await act(async () => useUiStore.getState().setRightTab('canvas'))
+    expect(useUiStore.getState().leftOpen).toBe(true) // 宽布局：切右栏页签不收数据清单
+    await mount()
+    await click(row('a.csv'), { metaKey: true })
+    await click(row('c.csv'), { metaKey: true })
+    expect(useUiStore.getState().rightTab).toBe('properties') // 选到第二份：切回属性一次
+    expect(panel()).not.toBeNull()
+    await act(async () => useUiStore.getState().setRightTab('timeline'))
+    expect(panel()).toBeNull()
+    expect(menu()!.textContent).toContain('已选 2 个')
+    await click(row('e.csv'), { metaKey: true }) // 已经 ≥ 2 份：不再抢页签
+    expect(useUiStore.getState().rightTab).toBe('timeline')
+  })
+
+  it('窄布局（左右栏互斥）：选到第二份不切右栏页签，数据清单不被收掉', async () => {
+    await act(async () => useUiStore.setState({ layout: 'narrow', leftOpen: true, leftTab: 'data', rightOpen: false, rightTab: 'canvas' }))
+    await mount()
+    await click(row('a.csv'), { metaKey: true })
+    await click(row('c.csv'), { metaKey: true })
+    expect(useUiStore.getState().leftOpen).toBe(true)
+    expect(useUiStore.getState().rightTab).toBe('canvas')
+    expect(menu()!.textContent).toContain('已选 2 个')
   })
 
   it('作图中：面板让给浮动小清单报进度', async () => {

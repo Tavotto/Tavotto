@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
@@ -15,9 +15,23 @@ import { useUiStore } from '@/store/uiStore'
  * 显示时清单旁的浮动小清单不再出「已选 N 个」那一态（同一组按钮不出现两处）；窄布局左右栏互斥、右栏不在时浮动小清单照旧兜底。
  */
 export function useSelectionPanelShown(): boolean {
-  const ui = useUiStore((s) => s.leftOpen && s.leftTab === 'data' && s.rightOpen)
+  // 只占「属性」页签：切到画布 / 时间线 / 助手照常换内容（Codex #2936），刚选到第二份时由 `useRaiseSelectionPanel` 切回属性一次
+  const ui = useUiStore((s) => s.leftOpen && s.leftTab === 'data' && s.rightOpen && s.rightTab === 'properties')
   const picked = useDataBatchStore((s) => s.selection.length >= 2 && !s.running && !Object.values(s.rows).some((r) => r.state === 'failed'))
   return ui && picked
+}
+
+/**
+ * 选择从不到 2 份变成 ≥ 2 份的那一下（数据抽屉开着）：右栏切到「属性」一次，让「已选 N 个」露出来；
+ * 之后用户切走就随他（不再抢页签），浮动小清单照旧兜底。只在宽布局、右栏开着时；挂在 Inspector 里（右栏在才有意义）。
+ */
+export function useRaiseSelectionPanel(): void {
+  const many = useDataBatchStore((s) => s.selection.length >= 2)
+  useEffect(() => {
+    const ui = useUiStore.getState()
+    // 只在宽布局：窄布局左右栏互斥，`setRightTab` 会把数据清单收掉——那里照旧由浮动小清单兜底
+    if (many && ui.layout === 'wide' && ui.leftOpen && ui.leftTab === 'data' && ui.rightOpen && ui.rightTab !== 'properties') ui.setRightTab('properties')
+  }, [many])
 }
 
 const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
