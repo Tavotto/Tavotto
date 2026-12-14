@@ -2624,7 +2624,9 @@ def open_figure(
                 else _capture_worker(project, info["script"], chosen)
             )
             capture_target = _capture_layout_target(capture)
-        resolved = _resolve_binding(project, chosen, layout, panel, capture_target=capture_target)
+        resolved = _resolve_binding(
+            project, chosen, layout, panel, capture_target=capture_target, run_config=run_config_id
+        )
     bound = resolved if resolved is not None and resolved["state"] == "bound" else None
     seed = list(bound["overrides"]) if bound is not None else None
     superseded = False
@@ -3515,9 +3517,15 @@ def _mismatch(message: str, reason: str, **extra) -> BridgeError:
     return BridgeError(message, code=LAYOUT_BINDING_MISMATCH, reason=reason, **extra)
 
 
-def _binding_panel_script(obj: dict, registry, capture_target: dict | None):
+def _binding_panel_script(
+    obj: dict, registry, capture_target: dict | None, run_config: str | None = None
+):
+    """能不能绑 + 绑的是哪张图。运行时素材带着产出它的运行配置：会话用的配置不同，画出来是另一张图，不绑（`other_figure`）。"""
     if capture_target is None:
-        return _panel_script(obj, registry)
+        info, why = _panel_script(obj, registry)
+        if why is None and "run_config" in info and info["run_config"] != (run_config or ""):
+            return None, "other_figure"
+        return info, why
     if capture_target and _optional_engine("nativeedit").matches_layout_panel(obj, capture_target):
         return {"stem": capture_target["stem"]}, None
     return None, "other_capture"
@@ -3530,6 +3538,7 @@ def _resolve_binding(
     panel: str | None,
     *,
     capture_target: dict | None = None,
+    run_config: str | None = None,
 ) -> dict | None:
     """这张图能绑到哪个子图。回 `{state, binding?, overrides?, locked?, ref?, candidates?, count?}`；
     引擎没有排版读取能力且没显式要求时回 None（回包里就没有 `binding`）。
@@ -3561,7 +3570,7 @@ def _resolve_binding(
                 obj.get("id") == panel or (ref == panel and canvas.get("id") == active)
             ):
                 continue
-            info, why = _binding_panel_script(obj, registry, capture_target)
+            info, why = _binding_panel_script(obj, registry, capture_target, run_config)
             if why is None and info["stem"] != stem:
                 why = "other_figure"
             if why is not None:
@@ -3705,6 +3714,9 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
                 and obj.get("id") == binding["panel_id"]
             ):
                 obj["overrides"] = canonical
+                # 改了输入，旧的输出归档收据就不是这张图现在的样子：与桌面 `clearChangedDocumentSources` 同一处置——摘掉，
+                # 桌面下一次保存按新输入重新挂一份（撤销还原整份文件，收据随之回来）。留着它 = 排版里一份对不上输入的收据
+                obj.pop("figureSnapshot", None)
                 return
         raise la.LayoutError("layout_changed")  # 子图在这期间没了：当作排版变了，让宿主重读
 
@@ -3813,7 +3825,12 @@ def _sync_binding(session: Session) -> tuple[dict | None, dict | None]:
     capture_target = (
         _capture_layout_target(session.acquire()) if _is_r_source(session.script) else None
     )
-    info, why = _binding_panel_script(obj, _open_registry_quiet(session.project), capture_target)
+    info, why = _binding_panel_script(
+        obj,
+        _open_registry_quiet(session.project),
+        capture_target,
+        getattr(session.run, "config_id", None),
+    )
     if why is not None or info["stem"] != session.stem:
         return None, _unbind(session, why or "other_figure")
     new_binding, canonical, locked = _panel_state(lay, canvas, obj)
@@ -7350,7 +7367,8 @@ LAYOUT_PANEL_UNAVAILABLE = (
 def layout_annotate_available() -> bool:
     la = _optional_engine("layoutannotate")
     return la is not None and all(
-        hasattr(la, n) for n in ("read_scene", "propose", "commit", "undo", "preview")
+        hasattr(la, n)
+        for n in ("read_scene", "propose", "commit", "undo", "preview", "panel_script")
     )
 
 
@@ -7388,19 +7406,21 @@ def _layout_pdf_dir() -> Path:
 def _panel_script(panel: dict, registry) -> tuple[dict | None, str | None]:
     """子图对应的登记脚本：`(注册表条目, None)`；量不了 / 不能绑回 `(None, 原因码)`。
 
-    `_layout_measure`（量子图）与排版绑定（ADR 0217 §二）共用这一份判定：冻结快照 / 运行时素材 / 没有脚本的
-    子图在成品里不是现画的，也就不能量、不能绑。"""
-    if panel.get("figureSnapshot") is not None or panel.get("figureOrigin") is not None:
-        return None, "composed_from_snapshot"
-    if panel.get("source") is not None or panel.get("fileKind") == "runtime":
-        return None, "runtime_panel"
-    fid = str(panel.get("fileId") or panel.get("id") or "")
-    # 「磁盘文件 → 图」只经注册表的 `for_artifact`（登记的产物表 + 文件名 stem 兜底，#1251）：子目录里的产物、
-    # 产物名与 stem 不同的，按路径自己拆都会误判成没有脚本（Codex #2213）
-    info = registry.for_artifact(fid) if registry is not None and fid else None
-    if info is None:
-        return None, "no_script"
-    return info, None
+    `_layout_measure`（量子图）与排版绑定（ADR 0217 §二）共用这一份判定：真正冻结的（`figureOrigin` / 对不上的快照）、
+    没有登记脚本的、R 捕获以外的 R 图在成品里不是现画的，也就不能量、不能绑。判据全文只在引擎的
+    `layoutannotate.panel_script`（桌面量子图也调它），桥里不留第二份。"""
+    return require_layout_annotate().panel_script(panel, registry)
+
+
+def _panel_open_target(project: str, panel: dict, info: dict) -> tuple[str, dict]:
+    """打开这张子图的脚本图：`(open_figure 的 target, 额外参数)`。运行时素材（桌面脚本捕获的图）的 `fileId` 不是文件路径，
+    target 取脚本、运行配置原样带上；磁盘素材照旧取 `fileId` 路径。"""
+    if "run_config" in info:
+        return (
+            os.path.join(project, str(info["script"])),
+            {"run_config": info["run_config"]} if info["run_config"] else {},
+        )
+    return os.path.join(project, str(panel.get("fileId") or panel.get("id") or "")), {}
 
 
 def _layout_measure(project: str, registry, la, opened: list, pdfs: dict):
@@ -7414,8 +7434,9 @@ def _layout_measure(project: str, registry, la, opened: list, pdfs: dict):
             raise la.PanelUnavailable(why)
         fid = str(panel.get("fileId") or panel.get("id") or "")
         stem = info["stem"]
+        target, extra = _panel_open_target(project, panel, info)
         try:
-            sid = open_figure(os.path.join(project, fid), stem=stem, bind=False)["session_id"]
+            sid = open_figure(target, stem=stem, bind=False, **extra)["session_id"]
             session = get_session(sid)
         except BridgeError as exc:
             raise la.PanelUnavailable("open_failed") from exc
@@ -7673,10 +7694,9 @@ def _layout_render_for(project: str, registry, la, opened: list):
         if why is not None:
             return None
         fid = str(panel.get("fileId") or panel.get("id") or "")
+        target, extra = _panel_open_target(project, panel, info)
         try:
-            sid = open_figure(os.path.join(project, fid), stem=info["stem"], bind=False)[
-                "session_id"
-            ]
+            sid = open_figure(target, stem=info["stem"], bind=False, **extra)["session_id"]
             session = get_session(sid)
         except BridgeError:
             return None

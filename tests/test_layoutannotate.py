@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import atomicio, layoutannotate as la
+from tavotto.engine import atomicio, figcapture, layoutannotate as la, patchspec, registry
 
 PANEL = {"x": 10.0, "y": 20.0, "w": 80.0, "h": 40.0}
 MANIFEST = {
@@ -270,6 +270,10 @@ def test_failed_checks_are_not_written(project):
     ]
     plan = la.propose(project, "组图", items, measure, base_revision=s["base_revision"])
     assert not plan["ok"] and any(f["check"] == "page" for f in plan["failed"])
+    page_fact = next(f for f in plan["failed"] if f["check"] == "page")
+    assert (
+        page_fact["detail"]["overflow_mm"] and page_fact["detail"]["page_mm"]
+    )  # 说清超出哪一边、多少
     out = la.commit(
         project,
         "组图",
@@ -831,3 +835,63 @@ def _legacy_layout_file_form(monkeypatch):
 
     monkeypatch.setattr(layoutdir, "WRITER_ENABLED", False)
     monkeypatch.setenv(layoutdir.WRITER_ENV, "0")
+
+
+# ---- 子图能不能量 / 绑（全产品唯一一份判据，#2914） ------------------------------------------------------------
+
+
+def _script_panel(script="fig.py", stem="Fig", overrides=(), **over):
+    fid = figcapture.runtime_asset_id(script, stem)
+    ovr = list(overrides)
+    return {
+        "id": "o_p",
+        "type": "panel",
+        "fileId": fid,
+        "fileKind": "runtime",
+        "overrides": ovr,
+        "source": {"script": script, "entry": "main", "stem": stem},
+        "figureSnapshot": {
+            "version": 1,
+            "sourceId": fid,
+            "patchHash": patchspec.patch_hash(ovr),
+            "receiptId": "sha256:" + "a" * 64,
+            "snapshotId": "b" * 64,
+        },
+        **over,
+    }
+
+
+def _registry(tmp_path, **scripts):
+    (tmp_path / "tavotto_registry.json").write_text(
+        json.dumps(
+            {
+                "scripts": {
+                    k: {"entry": "main", "cost": "light", "stems": v} for k, v in scripts.items()
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    return registry.open_registry(tmp_path)
+
+
+def test_panel_script_treats_the_receipt_as_live_and_the_origin_as_frozen(tmp_path):
+    reg = _registry(tmp_path, **{"fig.py": ["Fig"], "fig.R": ["gg"]})
+    info, why = la.panel_script(_script_panel(), reg)
+    assert why is None and info["stem"] == "Fig" and info["script"] == "fig.py"
+    assert info["run_config"] == ""
+    live = _script_panel()
+    frozen = {
+        **live,
+        "figureOrigin": {"version": 1, "snapshot": live["figureSnapshot"], "patches": []},
+    }
+    assert la.panel_script(frozen, reg) == (None, "composed_from_snapshot")
+    assert la.panel_script(_script_panel(figureSnapshot={"svg": "x"}), reg) == (
+        None,
+        "composed_from_snapshot",
+    )
+    # R 脚本的活图只经桌面持有的捕获会话
+    assert la.panel_script(_script_panel("fig.R", "gg"), reg) == (None, "runtime_panel")
+    # 注册表里没有的 runtime 素材 / 没有注册表
+    assert la.panel_script(_script_panel("x.py", "X"), reg) == (None, "no_script")
+    assert la.panel_script(_script_panel(), None) == (None, "no_script")

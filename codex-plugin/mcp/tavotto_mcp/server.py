@@ -2782,7 +2782,7 @@ def _call_layout_arrange_plan(args: dict) -> dict:
     intent, scope = _arrange_args(args)
     out = bridge.layout_arrange_plan(
         project, layout, intent, scope, canvas_id=canvas_id,
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
     )  # fmt: skip
     needs_pro = _pro_required(out)
     if needs_pro:
@@ -2802,7 +2802,7 @@ def _call_layout_arrange_apply(args: dict) -> dict:
     intent, scope = _arrange_args(args)
     out = bridge.layout_arrange_commit(
         project, layout, intent, scope, canvas_id=canvas_id,
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
         echo_digest=str(args.get("echo_digest") or ""),
     )  # fmt: skip
     needs_pro = _pro_required(out)
@@ -2828,7 +2828,7 @@ def _call_layout_plan(args: dict) -> dict:
         project,
         layout,
         _layout_items(args),
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
         fingerprint=args.get("fingerprint") if isinstance(args.get("fingerprint"), str) else None,
         canvas_id=canvas_id,
     )
@@ -2865,7 +2865,7 @@ def _call_layout_apply(args: dict) -> dict:
         project,
         layout,
         _layout_items(args),
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
         echo_digest=str(args.get("echo_digest") or ""),
         fingerprint=args.get("fingerprint") if isinstance(args.get("fingerprint"), str) else None,
         canvas_id=canvas_id,
@@ -2916,6 +2916,19 @@ def _edit_error_lines(errors: list) -> list[str]:
     return out
 
 
+def _base_revision(args: dict) -> str:
+    """方案 / 写入工具必带的 `base_revision`（`tavotto_layout_scene` / `tavotto_layout_story` 回的）。缺了就直说缺参数：
+    不能拿空串去核修订号——那会回 `layout_changed`，Agent 以为是桌面改了排版、白白重读一遍还是缺。"""
+    value = args.get("base_revision")
+    if not isinstance(value, str) or not value:
+        raise bridge.BridgeError(
+            "缺少 base_revision：先调 tavotto_layout_scene（或 tavotto_layout_story）取当前的 base_revision，再原样带上它。",
+            code="bad_arguments",
+            missing="base_revision",
+        )
+    return value
+
+
 def _failed_text(out: dict) -> str:
     """核对没过的点名：`检查·对象`，压住它的那个对象也写在文字里（`detail.with`，结构化字段里本来就有，只是 Agent 常常只读文字）。
     对象带上显示名（从这次回的 `changed` / `objects` 里取）；`canvas:` 开头的是画布上原有的对象。中英各一句。"""
@@ -2939,6 +2952,17 @@ def _failed_text(out: dict) -> str:
             zh = "、".join(tag(str(w)) for w in with_)
             en = ", ".join(str(w) for w in with_)
             base += f"（被 {zh} 压住 / overlapped by {en}）"
+        detail = f.get("detail") or {}
+        if f["check"] == "page" and detail.get("overflow_mm"):
+            sides = {"left": "左", "top": "上", "right": "右", "bottom": "下"}
+            over = "、".join(f"{sides.get(k, k)} {v} mm" for k, v in detail["overflow_mm"].items())
+            pw = detail.get("page_mm") or []
+            base += (
+                f"（超出页面：{over}；对象占 {detail.get('bounds_mm')}，页面 {pw[0]}×{pw[1]} mm。"
+                "形状的 at 指的是中心而不是左上角，核对一下坐标的含义）"
+                if len(pw) == 2
+                else f"（超出页面：{over}）"
+            )
         parts.append(base)
     return "、".join(parts)
 
@@ -3056,7 +3080,7 @@ def _call_layout_edit_plan(args: dict) -> dict:
         project,
         layout,
         _layout_ops(args),
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
         canvas_id=canvas_id,
     )
     needs_pro = _pro_required(out)
@@ -3095,7 +3119,7 @@ def _call_layout_edit_apply(args: dict) -> dict:
         project,
         layout,
         _layout_ops(args),
-        base_revision=str(args.get("base_revision") or ""),
+        base_revision=_base_revision(args),
         echo_digest=str(args.get("echo_digest") or ""),
         canvas_id=canvas_id,
     )

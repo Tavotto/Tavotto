@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import pool, project_watch, vectormeasure
+from tavotto.engine import figcapture, patchspec, pool, project_watch, vectormeasure
 from test_vectorscene_e2e_support import red_marker_center_mm
 
 try:
@@ -603,3 +603,73 @@ def test_a_frozen_or_runtime_panel_never_hits_the_live_figures_cache(project):
         assert r["errors"][0]["code"] == "needs_measurement" and r["unmeasured"] == {"P1": code}, (
             code
         )
+
+
+def _runtime_panel(overrides=None, **over):
+    """桌面从素材栏拖进排版的脚本图（前端真实保存的形状，#2914）：`runtime:` fileId + `source` + 输出归档收据。"""
+    fid = figcapture.runtime_asset_id("figm.py", "FigM")
+    ovr = overrides or []
+    return _panel(
+        fileId=fid,
+        fileKind="runtime",
+        overrides=ovr,
+        source={
+            "script": "figm.py",
+            "entry": "main",
+            "stem": "FigM",
+            "captureSource": "savefig",
+            "fingerprint": "sha256:" + "c" * 64,
+            "sizeMm": [80, 60],
+        },
+        figureSnapshot={
+            "version": 1,
+            "sourceId": fid,
+            "patchHash": patchspec.patch_hash(ovr),
+            "receiptId": "sha256:" + "a" * 64,
+            "snapshotId": "b" * 64,
+            "executionOwner": {"script": "figm.py", "run_config": None},
+        },
+        **over,
+    )
+
+
+def test_a_runtime_script_panel_with_a_receipt_is_measured_live(project):
+    """脚本图带运行快照引用 + runtime 标记是素材栏拖进排版的常规形状：照样量（量到的是带覆盖项现跑的图），不退外框。"""
+    client, _root = project
+    r = client.post(
+        "/api/vector-edit/plan",
+        json={
+            "canvas": _canvas(_runtime_panel(OVERRIDE)),
+            "ops": [{"op": "add", "items": [PEAK_ARROW]}],
+        },
+    ).get_json()
+    assert r["unmeasured"] == {}, r
+    arrow = next(o for o in r["objects"] if o["type"] == "arrow")
+    tx, ty = _tip(arrow)
+    ex, ey = _truth(OVERRIDE)
+    assert abs(tx - ex) <= 0.005 and abs(ty - ey) <= 0.005, ((tx, ty), (ex, ey))
+
+
+def test_a_frozen_runtime_panel_never_hits_the_live_runtime_panels_cache(project):
+    """同一个 runtime `fileId` 的活图量过、进了缓存之后，真正冻结的（`figureOrigin` / 对不上的快照）仍判量不了。"""
+    client, _root = project
+    live = _runtime_panel()
+    assert (
+        client.post(
+            "/api/vector-edit/plan",
+            json={"canvas": _canvas(live), "ops": [{"op": "add", "items": [PEAK_ARROW]}]},
+        ).get_json()["unmeasured"]
+        == {}
+    )
+    stale = {**live, "overrides": OVERRIDE}  # 收据的 patchHash 对不上子图此刻的输入
+    origin = {
+        **live,
+        "figureOrigin": {"version": 1, "snapshot": live["figureSnapshot"], "patches": []},
+    }
+    for bad in (stale, origin):
+        r = client.post(
+            "/api/vector-edit/plan",
+            json={"canvas": _canvas(bad), "ops": [{"op": "add", "items": [PEAK_ARROW]}]},
+        ).get_json()
+        assert r["errors"][0]["code"] == "needs_measurement"
+        assert r["unmeasured"] == {"P1": "composed_from_snapshot"}
