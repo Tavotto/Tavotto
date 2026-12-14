@@ -21,7 +21,7 @@
 
 # Tavotto: make AI-drawn research figures publication-ready
 
-**AI drew your research figure. Tavotto™ makes it publication-ready.** Tavotto is a free, open-source tool for finishing scientific figures. It opens the figure that an AI assistant or your own Python script already drew (matplotlib; ggplot2 is experimental), or draws one from your data file, and you change titles, legends, curves and the page layout on a canvas. The script stays untouched, your edits are saved in the project folder, and before export the figure is checked against a publication profile (font floor, column width, dpi).
+**AI drew your research figure. Tavotto™ makes it publication-ready.** Tavotto is a free, open-source tool for finishing scientific figures. It opens the figure that an AI assistant or your own script already drew (matplotlib, and experimentally ggplot2), or draws one from your data file, and you change titles, legends, curves and the page layout on a canvas. The script stays untouched, your edits are saved in the project folder, and before export the figure is checked against a publication profile (font floor, column width, dpi).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
@@ -87,7 +87,7 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ### Start from a data file
 
-Pick a CSV, TSV or Excel file with **Draw from data** and Tavotto shows a few ways to plot it in one large preview. A line under the preview states what the figure was drawn from (groups, values, rows left out and why), and a short list asks only what you know, such as whether error bars show SD, SEM or 95% CI. Nothing is created until you press **Create editable figure**. With an AI connected, **Understand data** suggests figures from the column names and a statistical summary, and **Prepare data with AI** can tidy a messy file into a table; what each one sends, and how to turn it off, is in [docs/privacy.md](docs/privacy.md).
+Pick a CSV, TSV or Excel file with **Draw from data** and Tavotto shows a few ways to plot it in one large preview. A line under the preview states what the figure was drawn from (groups, values, rows left out and why), and a short list asks only what needs your confirmation, such as whether error bars show SD, SEM or 95% CI. Nothing is created until you press **Create editable figure**. With an AI connected, **Understand data** suggests figures from the column names and a statistical summary, and **Prepare data with AI** can tidy a messy file into a table; what each one sends, and how to turn it off, is in [docs/privacy.md](docs/privacy.md).
 
 ### Edit inside the figure
 
@@ -111,13 +111,13 @@ Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at
 
 ### Ask your AI to change the figure, and review the plan first
 
-Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the Agent works on a private copy, and your script is written only when you press **Apply**, after two backups. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. This is the only path that touches your script, and you have to start it.
+Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. This is the only path that touches your script, and you have to start it.
 
 ![The Connect an AI dialog: DeepSeek, Kimi, Zhipu GLM, MiniMax and Alibaba Bailian, each with a Connect button, and More AI… below.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Let Codex or Claude Code work on your layout
 
-Connected through the plugin or **Settings → Figure assistants → AI editors**, an agent can arrange figures, restyle and align the arrows, text and shapes on your layout, and add arrows, labels and significance brackets placed against your data. Each batch is checked before it is saved (inside the page, not covering data or text, within the journal's font size and line width), and the change appears in your open layout as one undoable step. [Setup for each assistant](docs/guide/ai-hosts.md).
+Connected through the plugin or **Settings → Figure assistants → AI editors**, an agent can arrange figures, restyle and align the arrows, text and shapes on your layout, and add arrows, labels and significance brackets placed against your data. Each batch is checked before saving (inside the page, not covering data or text, within the journal's font size and line width) and appears in your open layout as one undoable step. [Setup for each assistant](docs/guide/ai-hosts.md).
 
 ### Open a script in the environment it already runs in
 
@@ -145,7 +145,7 @@ A dedicated vector editor still has the larger set of drawing tools. It does not
 
 ## Pro
 
-Everything that is free today stays free. Pro adds new features on top: **Tavotto Agent**, a built-in AI with an allowance, so you need no API key of your own; **Submission check**, which checks every figure against a journal's author guidelines, adjusts what the guidelines state explicitly and saves the files to send with a report; **Auto layout**, which arranges the figures on a page, or the plots inside one figure, in one step; notes on a change plan's revised figure; and 20 new review links a day instead of one. Licences, including a lifetime option, are described on [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto makes no licence requests until you activate a code.
+Everything that is free today stays free. Pro adds new features on top: **Tavotto Agent**, a built-in AI with an allowance, so you need no API key of your own; **Submission check**, which checks every figure against a journal's author guidelines, adjusts what the guidelines state explicitly and saves the files to send with a report; **Auto layout**, which arranges the figures on a page, or the plots inside one figure, in one step; notes on a change plan's revised figure to have it redone; and 20 new review links a day instead of one. Licences, including a lifetime option, are described on [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto makes no licence requests until you activate a code.
 
 ## Common questions
 
@@ -159,7 +159,7 @@ Everything that is free today stays free. Pro adds new features on top: **Tavott
 
 **Do I need to install Python?** Not for the desktop app, which carries its own. The PyPI install needs Python 3.10 to 3.14.
 
-**Does it work with R and ggplot2?** Experimentally. Single-panel ggplot2 figures can sit in a layout next to matplotlib figures, and their titles, axis ranges and scales, colours, bars, points, lines and error bars can be edited. R itself is your own installation; **Run with R** finds it. What is covered is listed in [`docs/support-matrix.json`](docs/support-matrix.json).
+**Does it work with R and ggplot2?** Experimentally. Single-panel ggplot2 figures can sit in a layout next to matplotlib figures, and their titles, axis ranges and scales, colours, bars, points, lines and error bars can be edited. It uses your own R installation, which **Run with R** finds. What is covered is listed in [`docs/support-matrix.json`](docs/support-matrix.json).
 
 **What about plotly or Pillow figures?** They are not matplotlib objects, so they cannot be edited inside. Tavotto says so and can ask your connected AI for an editable matplotlib version as a new script, leaving the original alone.
 
