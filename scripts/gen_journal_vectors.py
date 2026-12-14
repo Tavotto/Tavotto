@@ -335,6 +335,77 @@ def fixture_catalog() -> dict:
                     }
                 },
             },
+            # 期刊要求无衬线字体的建议性提示（`font-family-serif`）：原话明说 sans-serif / 名单里有衬线字体 /
+            # 原话两种都提（serif or sans-serif）——只有第一种出提示；名单全是无衬线（fx-zeta）也出
+            "fx-sans-text": {
+                "label": "Fixture Sans Text",
+                "publisher": "fx-bare",
+                "sources": {
+                    "s21": {
+                        "url": "https://example.invalid/fx-sans/lettering",
+                        "kind": "html",
+                        "retrieved": "2000-08-08",
+                    }
+                },
+                "rules": {
+                    "info.font_names_raw": {
+                        "value": "sans-serif, preferably Helvetica or Arial",
+                        "src": "s21",
+                        "quote": "FIXTURE lettering should be in a sans-serif typeface, preferably Helvetica or Arial",
+                        "qualifier": "recommended",
+                    }
+                },
+            },
+            "fx-sans-serif-list": {
+                "label": "Fixture Serif In List",
+                "publisher": "fx-bare",
+                "sources": {
+                    "s22": {
+                        "url": "https://example.invalid/fx-serif/lettering",
+                        "kind": "html",
+                        "retrieved": "2000-08-08",
+                    }
+                },
+                "rules": {
+                    "font_family.latin_accepted": {
+                        "value": ["Arial", "Times New Roman"],
+                        "src": "s22",
+                        "quote": "FIXTURE use Arial or Times New Roman",
+                        "qualifier": "recommended",
+                    },
+                    "info.font_names_raw": {
+                        "value": "serif or sans-serif",
+                        "src": "s22",
+                        "quote": "FIXTURE serif or sans-serif fonts are both fine",
+                        "qualifier": "recommended",
+                    },
+                },
+            },
+            # exact 名单已折进判据：原话再明说 sans-serif 也不重复出 font-family-serif（Codex #2884 P2）
+            "fx-sans-exact-list": {
+                "label": "Fixture Exact List",
+                "publisher": "fx-bare",
+                "sources": {
+                    "s23": {
+                        "url": "https://example.invalid/fx-exact/lettering",
+                        "kind": "html",
+                        "retrieved": "2000-08-08",
+                    }
+                },
+                "rules": {
+                    "font_family.latin_accepted": {
+                        "value": ["Arial"],
+                        "src": "s23",
+                        "quote": "FIXTURE use Arial only",
+                    },
+                    "info.font_names_raw": {
+                        "value": "sans-serif only",
+                        "src": "s23",
+                        "quote": "FIXTURE sans-serif only",
+                        "qualifier": "recommended",
+                    },
+                },
+            },
             "fx-epsilon": {
                 "label": "Fixture Epsilon",
                 "publisher": "fx-press",
@@ -782,6 +853,8 @@ def build() -> dict:
             "advisory_paths": journals.ADVISORY_PATHS,
             "advisory_qualifiers": list(journals.ADVISORY_QUALIFIERS),
             "advisory_check": journals.ADVISORY_CHECK,
+            "sans_advisory_paths": list(journals.SANS_ADVISORY_PATHS),
+            "family_advisory_check": journals.FAMILY_ADVISORY_CHECK,
             "advisory_roles": list(profiles.ADVISORY_ROLES),
             "error_codes": list(journals.ERROR_CODES),
         },

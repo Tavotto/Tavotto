@@ -114,9 +114,15 @@
    "typical"
   ],
   "advisory_check": "font-size-recommended",
+  "sans_advisory_paths": [
+   "font_family.latin_accepted",
+   "info.font_names_raw"
+  ],
+  "family_advisory_check": "font-family-serif",
   "advisory_roles": [
    "body_min",
-   "script_min"
+   "script_min",
+   "sans_required"
   ],
   "error_codes": [
    "journal_catalog_schema",
@@ -490,6 +496,79 @@
      }
     }
    },
+   "fx-sans-text": {
+    "label": "Fixture Sans Text",
+    "publisher": "fx-bare",
+    "sources": {
+     "s21": {
+      "url": "https://example.invalid/fx-sans/lettering",
+      "kind": "html",
+      "retrieved": "2000-08-08"
+     }
+    },
+    "rules": {
+     "info.font_names_raw": {
+      "value": "sans-serif, preferably Helvetica or Arial",
+      "src": "s21",
+      "quote": "FIXTURE lettering should be in a sans-serif typeface, preferably Helvetica or Arial",
+      "qualifier": "recommended"
+     }
+    }
+   },
+   "fx-sans-serif-list": {
+    "label": "Fixture Serif In List",
+    "publisher": "fx-bare",
+    "sources": {
+     "s22": {
+      "url": "https://example.invalid/fx-serif/lettering",
+      "kind": "html",
+      "retrieved": "2000-08-08"
+     }
+    },
+    "rules": {
+     "font_family.latin_accepted": {
+      "value": [
+       "Arial",
+       "Times New Roman"
+      ],
+      "src": "s22",
+      "quote": "FIXTURE use Arial or Times New Roman",
+      "qualifier": "recommended"
+     },
+     "info.font_names_raw": {
+      "value": "serif or sans-serif",
+      "src": "s22",
+      "quote": "FIXTURE serif or sans-serif fonts are both fine",
+      "qualifier": "recommended"
+     }
+    }
+   },
+   "fx-sans-exact-list": {
+    "label": "Fixture Exact List",
+    "publisher": "fx-bare",
+    "sources": {
+     "s23": {
+      "url": "https://example.invalid/fx-exact/lettering",
+      "kind": "html",
+      "retrieved": "2000-08-08"
+     }
+    },
+    "rules": {
+     "font_family.latin_accepted": {
+      "value": [
+       "Arial"
+      ],
+      "src": "s23",
+      "quote": "FIXTURE use Arial only"
+     },
+     "info.font_names_raw": {
+      "value": "sans-serif only",
+      "src": "s23",
+      "quote": "FIXTURE sans-serif only",
+      "qualifier": "recommended"
+     }
+    }
+   },
    "fx-epsilon": {
     "label": "Fixture Epsilon",
     "publisher": "fx-press",
@@ -602,6 +681,30 @@
    "label": "Fixture Gamma",
    "publisher": "fx-press",
    "publisher_label": "Fixture Press",
+   "issn": "",
+   "aliases": []
+  },
+  {
+   "journal_id": "fx-sans-exact-list",
+   "label": "Fixture Exact List",
+   "publisher": "fx-bare",
+   "publisher_label": "Fixture Bare",
+   "issn": "",
+   "aliases": []
+  },
+  {
+   "journal_id": "fx-sans-serif-list",
+   "label": "Fixture Serif In List",
+   "publisher": "fx-bare",
+   "publisher_label": "Fixture Bare",
+   "issn": "",
+   "aliases": []
+  },
+  {
+   "journal_id": "fx-sans-text",
+   "label": "Fixture Sans Text",
+   "publisher": "fx-bare",
+   "publisher_label": "Fixture Bare",
    "issn": "",
    "aliases": []
   },
@@ -2185,6 +2288,191 @@
    ]
   },
   {
+   "journal_id": "fx-sans-exact-list",
+   "override": {
+    "font_family": {
+     "latin_accepted": [
+      "Arial"
+     ]
+    },
+    "severity": {
+     "font-family-substituted": "warn"
+    }
+   },
+   "sources": {
+    "font_family.latin_accepted": {
+     "value": [
+      "Arial"
+     ],
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE use Arial only",
+     "src": "s23",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-exact/lettering",
+     "link": "https://example.invalid/fx-exact/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    },
+    "info.font_names_raw": {
+     "value": "sans-serif only",
+     "value_alt": null,
+     "qualifier": "recommended",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE sans-serif only",
+     "src": "s23",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-exact/lettering",
+     "link": "https://example.invalid/fx-exact/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    }
+   },
+   "merged_fields": {
+    "font_family.latin_accepted": [
+     "Arial"
+    ],
+    "severity.font-family-substituted": "warn"
+   },
+   "page_columns": []
+  },
+  {
+   "journal_id": "fx-sans-serif-list",
+   "override": {},
+   "sources": {
+    "font_family.latin_accepted": {
+     "value": [
+      "Arial",
+      "Times New Roman"
+     ],
+     "value_alt": null,
+     "qualifier": "recommended",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE use Arial or Times New Roman",
+     "src": "s22",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-serif/lettering",
+     "link": "https://example.invalid/fx-serif/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    },
+    "info.font_names_raw": {
+     "value": "serif or sans-serif",
+     "value_alt": null,
+     "qualifier": "recommended",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE serif or sans-serif fonts are both fine",
+     "src": "s22",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-serif/lettering",
+     "link": "https://example.invalid/fx-serif/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    }
+   },
+   "merged_fields": {},
+   "page_columns": []
+  },
+  {
+   "journal_id": "fx-sans-text",
+   "override": {
+    "advisories": [
+     {
+      "check": "font-family-serif",
+      "role": "sans_required",
+      "fonts": [],
+      "qualifier": "recommended",
+      "journal": "Fixture Sans Text",
+      "quote": "FIXTURE lettering should be in a sans-serif typeface, preferably Helvetica or Arial"
+     }
+    ]
+   },
+   "sources": {
+    "info.font_names_raw": {
+     "value": "sans-serif, preferably Helvetica or Arial",
+     "value_alt": null,
+     "qualifier": "recommended",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE lettering should be in a sans-serif typeface, preferably Helvetica or Arial",
+     "src": "s21",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-sans/lettering",
+     "link": "https://example.invalid/fx-sans/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    }
+   },
+   "merged_fields": {
+    "advisories": [
+     {
+      "check": "font-family-serif",
+      "role": "sans_required",
+      "fonts": [],
+      "qualifier": "recommended",
+      "journal": "Fixture Sans Text",
+      "quote": "FIXTURE lettering should be in a sans-serif typeface, preferably Helvetica or Arial"
+     }
+    ]
+   },
+   "page_columns": []
+  },
+  {
    "journal_id": "fx-zeta",
    "override": {
     "widths_mm": {
@@ -2211,6 +2499,16 @@
       "qualifier": "typical",
       "journal": "Fixture Zeta",
       "quote": "FIXTURE about 7 pt, not smaller than 5"
+     },
+     {
+      "check": "font-family-serif",
+      "role": "sans_required",
+      "fonts": [
+       "Arial"
+      ],
+      "qualifier": "recommended",
+      "journal": "Fixture Zeta",
+      "quote": "FIXTURE preferably Arial"
      }
     ]
    },
@@ -2508,6 +2806,16 @@
       "qualifier": "typical",
       "journal": "Fixture Zeta",
       "quote": "FIXTURE about 7 pt, not smaller than 5"
+     },
+     {
+      "check": "font-family-serif",
+      "role": "sans_required",
+      "fonts": [
+       "Arial"
+      ],
+      "qualifier": "recommended",
+      "journal": "Fixture Zeta",
+      "quote": "FIXTURE preferably Arial"
      }
     ]
    },

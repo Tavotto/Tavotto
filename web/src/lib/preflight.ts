@@ -6,8 +6,10 @@ import {
   FALLBACK_MIN_FONT_SIZE_PT,
   FONT_FLOOR_TOL_PT,
   derivePageColumns,
+  isSerifFontName,
   profileStamp,
   severityOf,
+  type Advisory,
   type PublicationProfile,
   type Severity,
 } from './profile'
@@ -615,7 +617,7 @@ function adviseFont(
   const body = adv.find((a) => a.role === 'body_min')
   const script = adv.find((a) => a.role === 'script_min')
   const lead = body ?? script
-  if (!lead) return
+  if (!lead || lead.value_pt == null) return
   if (!(eff < lead.value_pt - FONT_FLOOR_TOL_PT)) return
   const quote = [body, script]
     .filter((a) => !!a)
@@ -626,20 +628,45 @@ function adviseFont(
     'font-size-recommended',
     pf(key, {
       journal: lead.journal,
-      body: body ? g(body.value_pt) : '',
-      script: script ? g(script.value_pt) : '',
+      body: body?.value_pt != null ? g(body.value_pt) : '',
+      script: script?.value_pt != null ? g(script.value_pt) : '',
       quote,
     }),
     {
       ...ids,
       detail: {
         effective_pt: r2(eff),
-        body_min_pt: body ? body.value_pt : null,
-        script_min_pt: script ? script.value_pt : null,
+        body_min_pt: body?.value_pt ?? null,
+        script_min_pt: script?.value_pt ?? null,
       },
       worse: -eff,
       prop,
     },
+  )
+}
+
+/** 期刊要求无衬线字体的提示（`advisories` 里 `font-family-serif`，只产生 suggestion 级提示，不是判据）。同源对：`preflight.py` 的 `_sans_advice`。 */
+function sansAdvice(profile: PublicationProfile): Advisory | undefined {
+  return (profile.advisories ?? []).find((a) => a.check === 'font-family-serif')
+}
+
+/** 图里用了衬线字体而期刊要求无衬线：suggestion，引用期刊原文。同源对：`preflight.py` 的 `_add_serif_advice`。 */
+function addSerifAdvice(
+  advice: Advisory,
+  family: string,
+  sink: Sink,
+  ids: { objectIds: string[]; gids?: string[] },
+  canvas: boolean,
+  prop: string,
+): void {
+  sink.add(
+    'font-family-serif',
+    pf(canvas ? 'textFontFamilySerifAdvised' : 'fontFamilySerifAdvised', {
+      family,
+      journal: advice.journal,
+      quote: advice.quote,
+    }),
+    { ...ids, detail: { family }, prop },
   )
 }
 
@@ -661,6 +688,8 @@ function checkPanelFonts(
   const cjk = profile.cjk_fallback
   const cjkOk = new Set((cjk.accepted ?? []).map((s) => s.toLowerCase()))
   const weights = profile.text_weight_policy ?? {}
+  const sans = sansAdvice(profile)
+  const serifGids = new Map<string, { family: string; gids: string[] }>() // 小写族名 → 原样族名 + 用它的元素 gid
 
   const hidden = hiddenLegends(manifest)
   for (const [el, size, sizeProp] of fontElements(manifest, hidden)) {
@@ -696,6 +725,11 @@ function checkPanelFonts(
     const text = field(el, 'text')
     if (typeof family === 'string' && family) {
       const low = family.toLowerCase()
+      if (sans && isSerifFontName(family)) {
+        const hit = serifGids.get(low) ?? { family, gids: [] }
+        hit.gids.push(gid)
+        serifGids.set(low, hit)
+      }
       if (accepted.size && !accepted.has(low)) {
         sink.add(
           'font-family-substituted',
@@ -761,6 +795,12 @@ function checkPanelFonts(
           prop: 'weight',
         })
       }
+    }
+  }
+  // 期刊要求无衬线、图里用了衬线：每个（面板，字体）一条，gids 列出用它的全部文字。同源对：`preflight.py` `_check_panel_fonts` 的收尾。
+  if (sans) {
+    for (const { family, gids } of serifGids.values()) {
+      addSerifAdvice(sans, family, sink, { objectIds: [pid], gids }, false, 'fontfamily')
     }
   }
 }
@@ -1481,6 +1521,7 @@ function checkTexts(spec: PreflightSpec, profile: PublicationProfile, sink: Sink
   const fam = profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   const flagged = new Set((fam?.latin_substitutes_flagged ?? []).map((s) => s.toLowerCase()))
+  const sans = sansAdvice(profile)
   for (const t of spec.texts) {
     if (t.hidden) continue
     const size = num(t.size_pt) ?? 0
@@ -1504,6 +1545,7 @@ function checkTexts(spec: PreflightSpec, profile: PublicationProfile, sink: Sink
     // 字体族：画布文字现在也能各设各的，规范里那条族约束必须看得见它们
     // ——**新增一条能违反规则的路，就要同时把检查的范围扩到那条路上**。
     const family = String(t.font_family ?? '')
+    if (family && sans && isSerifFontName(family)) addSerifAdvice(sans, family, sink, { objectIds: [t.id] }, true, 'fontFamily')
     if (family && accepted.size && !accepted.has(family.toLowerCase())) {
       const known = flagged.has(family.toLowerCase())
       sink.add(
