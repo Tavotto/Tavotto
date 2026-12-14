@@ -43,6 +43,7 @@ async function runScriptScene() {
   const d = driver(p, S)
   try {
     await d.pause(3500)
+    await d.dismissTutorialChip()
     await d.renameLayout()
     await p.locator('li:has-text("fig1_kinetic") button').first().click()
     // The run ends by opening the produced figure for editing; step back out to the canvas,
@@ -68,6 +69,7 @@ async function runScriptScene() {
     await p.mouse.move(1900, 1100) // off the canvas, so nothing is hovered
     await p.evaluate(() => document.activeElement?.blur())
     await d.pause(30_000) // let the toasts expire
+    await d.closeToasts()
     const file = `run-script${SUFFIX}.png`
     await p.screenshot({ path: path.join(OUT, file) })
     console.log('→', path.join('assets/readme', file))
@@ -79,7 +81,7 @@ if (wants('run-script')) await runScriptScene()
 
 const app = await boot(LOCALE)
 const { page } = app
-const { pause, setField, selectPanel, quickSave, buildLayout } = driver(page, S)
+const { pause, setField, selectPanel, quickSave, closeToasts, buildLayout } = driver(page, S)
 
 async function shot(name, clip) {
   const file = `${name}${SUFFIX}.png`
@@ -104,12 +106,14 @@ async function nameMoment(text) {
 try {
   await buildLayout()
 
-  // ── connect-ai · the assistant tab and the "Connect an AI" dialog ──
+  // ── connect-ai · Settings → Figure assistants: Tavotto Agent and the providers ──
+  // (With no AI connected, the 1.0 AI tab shows a disabled input and Continue with ChatGPT,
+  // not the provider list; this page lists every provider.)
   if (wants('connect-ai')) {
-    await page.getByRole('tab', { name: S.assistant }).click()
-    await pause(600)
-    await page.getByRole('button', { name: S.connectAi }).click()
-    await pause(1800)
+    await page.getByRole('button', { name: S.settings, exact: true }).click()
+    await pause(1200)
+    await page.getByRole('dialog').getByRole('button', { name: S.aiSettings, exact: true }).click()
+    await pause(2500)
     await shot('connect-ai', await dialogClip(0))
     await page.keyboard.press('Escape')
     await pause(600)
@@ -144,14 +148,14 @@ try {
     await page.keyboard.press('Escape')
     await page.getByRole('tab', { name: S.timeline }).click()
     await pause(4500) // the "saved as named point" toast
+    await closeToasts()
     await shot('timeline')
   }
 
   // ── preflight · the checks block of the export dialog, in a real state ──
   if (wants('preflight')) {
-    // Panel (a) drawn at 58 mm (79 % of its script's size): its tick text lands
-    // below what the default spec accepts — a finding to review, not a wall of
-    // red, and not a staged all-clear either.
+    // Panel (a) drawn at 58 mm (79 % of its script's size): a real state for the checks to
+    // report on, not a staged all-clear (in 1.0, against General readability: 1 suggestion).
     await selectPanel(0)
     await setField('W', 58)
     await setField('X', 46)
@@ -190,6 +194,8 @@ try {
     await page.locator('li[role="treeitem"]', { hasText: /Title|标题/ }).first().click()
     await quickSave()
     await pause(4500) // the "created a canvas for editing" toast
+    await closeToasts()
+    await pause(600)
     await shot('canvas-edit')
     await page.keyboard.press('Escape')
     await pause(1200)

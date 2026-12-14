@@ -100,11 +100,11 @@ off in Settings, and is disabled entirely by `TAVOTTO_NO_TELEMETRY=1`
 
 ## A note on unsigned Windows installers
 
-Windows installers are built by GitHub Actions from this repository and signed
-with the maintainer's Certum code signing certificate once signing is enabled for
-a release. Installers are described as signed only once they have actually been
-through that process — see the
-[code signing policy](docs/code-signing-policy.md). A release whose installer has
-not been signed will still show a SmartScreen warning; that is expected, and is not
-a vulnerability. If you want to verify what you downloaded, every release is built
+Windows installers are built by GitHub Actions from this repository and, since
+v1.0.0, signed with the maintainer's Certum code signing certificate. Installers
+are described as signed only once they have actually been through that process —
+see the [code signing policy](docs/code-signing-policy.md). Releases up to and
+including v0.21.3 were not signed and show a SmartScreen warning; a signed
+installer can still show one while its signature builds reputation. Neither is a
+vulnerability. If you want to verify what you downloaded, every release is built
 in public and the build logs are readable.
