@@ -530,7 +530,7 @@
     },
     "execution": {
       "safe": "Safe mode",
-      "native": "Native mode"
+      "native": "Run as-is"
     },
     "approvedBy": {
       "policy": "Automatic by policy",

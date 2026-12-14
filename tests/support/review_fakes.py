@@ -23,6 +23,12 @@ from dataclasses import dataclass, field
 _B32 = "abcdefghijklmnopqrstuvwxyz234567"
 
 
+def _expires_at() -> str:
+    """分享到期时刻：像真服务端一样按「此刻 + 30 天」算。
+    写死的日历日期会在某天过去，让依赖时间推演的测试在那天之后稳定变红（2026-12-14 main 红的根因）。"""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * 86400))
+
+
 def b64u_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
@@ -269,7 +275,7 @@ class FakeReviewServer:
                     "version": 1,
                     "upload": self._upload_spec(sh, 1),
                     "quota": self._quota(device),
-                    "expires_at": "2026-12-15T00:00:00Z",
+                    "expires_at": _expires_at(),
                 },
             )
         if method == "GET" and bare == "/v1/quota":
@@ -306,7 +312,7 @@ class FakeReviewServer:
                         "version": n,
                         "upload": self._upload_spec(sh, n),
                         "quota": self._quota(device, sh),
-                        "expires_at": "2026-12-20T00:00:00Z",
+                        "expires_at": _expires_at(),
                     },
                 )
             if (
@@ -325,7 +331,7 @@ class FakeReviewServer:
                 ):
                     return self._error(h, 422, "invalid")
                 ver["complete"] = True
-                return self._reply(h, 200, {"version": v, "expires_at": "2026-12-25T00:00:00Z"})
+                return self._reply(h, 200, {"version": v, "expires_at": _expires_at()})
             if method == "GET" and rest == ["feed"]:
                 q = full.split("?since=", 1)[1] if "?since=" in full else ""
                 from urllib.parse import unquote
@@ -338,7 +344,7 @@ class FakeReviewServer:
                         "cursor": str(len(sh.events)),
                         "events": sh.events[since:],
                         "share": {
-                            "expires_at": "2026-12-25T00:00:00Z",
+                            "expires_at": _expires_at(),
                             "revoked": False,
                             "latest_version": max(sh.versions),
                         },
