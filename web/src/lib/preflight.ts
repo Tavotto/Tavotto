@@ -33,6 +33,7 @@ import { panelFullRect } from './elementGeom'
 import { strokeOpacityOf } from './shapeGeometry'
 import { effectiveStrokeGradient } from './gradient'
 import type { Manifest, ManifestElement } from './api'
+import { hasFigureSnapshotPreview } from './figureSnapshotPreview'
 import { needsFigureArchiveSource, figureSnapshotSourceKey, type PanelSourceEvidence } from './panelSourceEvidence'
 
 /**
@@ -1974,6 +1975,7 @@ function panelSpec(
   const archived = needsFigureArchiveSource(o)
   const archiveKey = archived ? figureSnapshotSourceKey(o) : null
   const verifiedArchive = archiveKey !== null && sources?.figureSnapshots[archiveKey] === true
+  const snapshotProvesOverrides = verifiedArchive && o.figureOrigin === undefined && hasFigureSnapshotPreview(o)
   const verifiedDisk = !o.chart && o.chartSource === undefined && sources?.originalSources[o.fileId]?.id === o.fileId
   // manifest 是借来的：自己那份还没画出（或没有 manifest），显示回退给了别的变体 / 面板的那份。
   // 与 unapplied_overrides 互补——后者在面板没有 override 时恒为 0（ADR 0017）
@@ -2001,8 +2003,15 @@ function panelSpec(
     // 有 override 但引擎那边还没画出这一版：成图会与画布不一致。
     // 比的是完整请求身份（matchesRequestIdentity）：chart / chartSource / figureOrigin /
     // renderProfile 都参与，裸比 overrides 会把已画好的 chart 面板永远报成未应用
+    //
+    // 例外：存档配对**已被后端验证**且证明的正是面板此刻的整张 overrides（1.0.0 真机：全部添加 + 一键排版
+    // 后退出重开，渲染态是空的，`lastPatches` 缺席，5 条「修改还没应用」不消）。存档预览端点要求
+    // 引用的 patchHash == hash(面板当前 overrides)，对不上就 422；`verifiedArchive` 的键又含 overrides 内容，
+    // 改一下就换键、证据落空、回到照报。所以「画布显示的存档图」本来就是带这些修改画的，
+    // 重开不自动执行脚本（ADR 0013 §6），也就不存在要等的渲染。figureOrigin 面板不适用：它验的是
+    // 历史执行输入（origin.patches），不是当前整张 overrides。
     unapplied_overrides:
-      o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches)
+      o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches) && !snapshotProvesOverrides
         ? o.overrides.length
         : 0,
     // 只在为真时写键：旧输入 / golden 形状不变
