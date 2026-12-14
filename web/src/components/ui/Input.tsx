@@ -865,7 +865,7 @@ function ColorPanel({
             className="-mx-1 flex h-7 items-center justify-between rounded-md px-1 text-left text-sm text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring"
           >
             {t('colorField.palette')}
-            <ChevronRight size={ICON_SIZE.sm} aria-hidden className="text-ink-3" />
+            <ChevronRight size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
           </button>
         </>
       )}
