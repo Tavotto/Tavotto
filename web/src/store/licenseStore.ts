@@ -152,10 +152,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
       }
     },
     setPlatePublic: async (isPublic) => {
+      // 先勾上（引擎那头要联网同步，可能要几秒）；引擎回来以它为准，失败就退回原状
+      const before = get().status
+      if (before?.founding) set({ status: { ...before, founding: { ...before.founding, public: isPublic } } })
       try {
         set({ status: await setLicensePlatePublic(isPublic) })
       } catch {
-        /* 没设上就保持原状，不打扰 */
+        set({ status: before })
       }
     },
     clearFailure: () => set({ failure: null }),

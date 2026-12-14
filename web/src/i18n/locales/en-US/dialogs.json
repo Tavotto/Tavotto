@@ -2400,7 +2400,7 @@
         "nameTitle": "The name stays on this computer",
         "engrave": "Engrave your name",
         "rename": "Change name",
-        "publicLabel": "Show this name on the website's support page",
+        "publicLabel": "Show on the support page",
         "publicTitle": "When checked, the name on your plate is shown publicly on the tavotto.com support page, together with your seat number and date. Unchecking removes it within about 10 minutes.",
         "turnTitle": "Drag to turn it over",
         "issued": "ISSUED ON"

@@ -215,7 +215,8 @@ export function FoundingPlate({
         type="button"
         data-founding-name
         data-default={name ? undefined : ''}
-        title={st('nameTitle')}
+        // 「名字只保存在这台电脑上」只在没公开时成立
+        title={isPublic ? undefined : st('nameTitle')}
         onClick={() => setEditing(true)}
         className={cn(
           'type-caption rounded-sm px-1 underline-offset-4 decoration-current/35 hover:underline focus-visible:underline focus-visible:focus-ring outline-none',
@@ -273,15 +274,20 @@ export function FoundingPlate({
         {action}
         {name && !editing && (
           <>
-            <span aria-hidden="true" className="type-caption text-ink-3">
+            {/* 分隔点比两边的字再淡一阶；复选框缩到 14 px，不比小字高出一截（agy 审稿） */}
+            <span aria-hidden="true" className="type-caption text-ink-faint">
               ·
             </span>
             <label
               title={st('publicTitle')}
-              className="type-caption inline-flex items-center gap-1.5 text-ink-3 hover:text-ink-2"
+              className={cn(
+                'type-caption inline-flex items-center gap-1.5 hover:text-ink-2',
+                isPublic ? 'text-ink-2' : 'text-ink-3',
+              )}
             >
               <Checkbox
                 data-founding-public
+                className="h-3.5 w-3.5"
                 checked={isPublic}
                 onChange={(e) => onPublic(e.currentTarget.checked)}
               />
