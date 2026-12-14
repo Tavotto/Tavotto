@@ -775,6 +775,18 @@ UI 正文 14 / 控件字最小 12、台阶 2px；强调至少高一档且配深�
   2.4%，Codex 浅色 `--elevation-composer` 的三层）、无边线、圆角 lg。整个输入区 `absolute` 在滚动区底部，
   `ResizeObserver` 把它的高度写成 `--composer-h`，滚动区用它做底边距、「回到底部」钮站在它上面。玻璃只在
   浮着的时候成立——排在流里的输入框糊不到任何东西。聚焦仍是不透明 accent 边。
+- **画布浮层玻璃**（2026-12-14 用户要求，依据「液态玻璃评估」报告）：浮在画布上、内容为一行的浮条——底部工具条
+  （`CanvasToolbar`）、选区浮栏（`ContextBar`）、工作区上下文条（`WorkspaceContextBar`，带第二行「进不了图内编辑」
+  的圆角 12 形态同样适用）、快速编辑的缩放胶囊、画布通知轨的 toast 与 HUD、「换个画法」胶囊、拖动状态条——用工具类
+  `glass-chrome`：`--color-glass-chrome`（surface 86%，暗色 90%）+ 16px 背景模糊 + 饱和度 1.15 + 上沿 1px 高光
+  `--color-glass-rim`，投影仍是 `shadow-pop`。和 composer 同一个道理：玻璃只在画面从下面经过时才看得出，静止在空画布上
+  与实底一致。评估报告原定 78% / 82% + 饱和度 1.5，agy 审阅真页面后收紧：彩图会把浅色玻璃染色、暗色玻璃压在白纸上发浑。底色百分比也守对比度：最坏背景（浅色按纯黑、暗色按纸白）上 ink ≥7:1、ink-2 ≥4.5:1，所以玻璃上的
+  **文字**最浅到 ink-2（ink-3 只给图标），`tokenContrast.test` 守着。不用玻璃的：**错误 toast**（常驻到用户关掉、要读完，
+  保持实底）、墨底的按钮与胶囊（修改计划胶囊是 primary 按钮）、多行卡片（准备卡、依赖修复卡、会话卡、提示卡）、
+  菜单 / popover、对话框、属性栏与导出页、`MeasureChip` 与 Tooltip（墨色实底）。淡入淡出只能做在带 `glass-chrome` 的
+  元素自己身上（外层做 opacity / transform / filter 时背景模糊取不到画布）；不支持背景模糊或系统开了「减少透明度」时回到
+  surface 实底。不做折射：维护者 2026-12-14 看过真页面演示后决定不做（中间透明处背后的图会搅乱浮条上的字；
+  SVG 位移滤镜进 backdrop-filter 在 WKWebView 不成立，两端做不一致）。
 - **真的是一张卡的东西才有抬升**：`--shadow-card` = 1px 环 4% + 0 2px 8px 4%（Codex 浅色抬升的前两层），比 `shadow-pop` 低一档（卡在面上，
   不是浮在面上）。给谁：素材卡（`left/AssetBrowser` 的 cardClass：hover `ring-1 ring-border`、选中
   `ring-border-strong` + 名字加粗，环走 ring 不走 border，三种状态卡片尺寸不变）、改图助手的**一轮对话**
@@ -860,7 +872,7 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
   effect 都调它；仍只在 `stick` 时滚。不需要 beUI 的 programmatic 守卫——Tavotto 是即时 `scrollTop`
   赋值，没有 smooth 竞态。
 - **看到了但不学**：spring + blur 的进出场、gooey popover、clip-morph 菜单、morphing modal / tabs /
-  search、到处玻璃（第二十二节只给浮在流上的 composer）、diff 完成即自动收起（改动直接落盘，diff 是
+  search、到处玻璃（第二十二节只给浮在流上的 composer 与画布浮层的浮条）、diff 完成即自动收起（改动直接落盘，diff 是
   唯一证据）、消息导航 rail、Loader 十七种（第十八节：进行中只有一个信号）、shiki 高亮、toast 堆叠
   （第二十三节刚把单轨做对）、Approval Card（协议没有这一环）。
 - 看护：`components/CommandPalette.test`「高亮行按身份记」四条（换查询回首行 / ↓↓ 后再打字回车不执行

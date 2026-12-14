@@ -84,7 +84,7 @@ export function WorkspaceFrame() {
             >
               {!showTabs && (
                 // data-capsule：胶囊里的输入框跟着变成胶囊（fieldBox 的 in-data-capsule）
-                <div data-capsule className="pointer-events-auto rounded-full bg-surface shadow-pop">
+                <div data-capsule className="pointer-events-auto rounded-full glass-chrome shadow-pop">
                   <ZoomControls />
                 </div>
               )}
