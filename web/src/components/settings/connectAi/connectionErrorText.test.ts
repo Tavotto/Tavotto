@@ -7,7 +7,7 @@ const conn = (error: string): AiConnection => ({ id: 'custom', vendor: 'custom',
 
 describe('connectionErrorText', () => {
   it('bad_response：说清是地址 / 型号清单的问题', () => {
-    expect(connectionErrorText(conn('bad_response'))).toBe('没有读到这个地址的型号清单，请核对地址。')
+    expect(connectionErrorText(conn('bad_response'))).toBe('未能获取该地址的型号列表，请核对后重试。')
   })
   it('其余未认得的码仍是通用一句', () => {
     expect(connectionErrorText(conn('something_else'))).toBe('连接异常')
