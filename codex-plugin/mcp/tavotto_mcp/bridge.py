@@ -7414,11 +7414,12 @@ def _panel_script(panel: dict, registry) -> tuple[dict | None, str | None]:
 
 def _panel_open_target(project: str, panel: dict, info: dict) -> tuple[str, dict]:
     """打开这张子图的脚本图：`(open_figure 的 target, 额外参数)`。运行时素材（桌面脚本捕获的图）的 `fileId` 不是文件路径，
-    target 取脚本、运行配置原样带上；磁盘素材照旧取 `fileId` 路径。"""
+    target 取脚本；运行配置**必须显式给**：有配置带 `run_config`，没有（无参数的那张图）带 `argv=[]`——不给的话 `_choose_run`
+    会沿用脚本最近一次明确运行的默认配置，量到 / 渲到另一次运行的图（M-03）。磁盘素材照旧取 `fileId` 路径。"""
     if "run_config" in info:
         return (
             os.path.join(project, str(info["script"])),
-            {"run_config": info["run_config"]} if info["run_config"] else {},
+            {"run_config": info["run_config"]} if info["run_config"] else {"argv": []},
         )
     return os.path.join(project, str(panel.get("fileId") or panel.get("id") or "")), {}
 

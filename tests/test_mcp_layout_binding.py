@@ -520,3 +520,18 @@ def test_runtime_id_never_reaches_the_disk_artifact_fallback(project, worker):
     panel["figureSnapshot"]["sourceId"] = fid
     _write_layout(project, "组图", [panel])
     assert _open(project)["binding"] == {"state": "none"}
+
+
+def test_opening_a_runtime_panel_pins_its_own_run_config(project, worker):
+    """Codex #2917 P1：无参数的那张图要显式 `argv=[]`（否则 `_choose_run` 沿用脚本的默认配置，量到另一次运行的图）；有配置的带 `run_config`。"""
+    panel = _runtime_panel()
+    info = {"run_config": "", "script": "fig1.py", "stem": "Fig1"}
+    target, extra = bridge._panel_open_target(str(project), panel, info)
+    assert target.endswith("fig1.py") and extra == {"argv": []}
+    info = {**info, "run_config": "rc_0123456789ab"}
+    assert bridge._panel_open_target(str(project), panel, info)[1] == {
+        "run_config": "rc_0123456789ab"
+    }
+    # 磁盘素材照旧：取 fileId 路径、不加参数
+    disk = bridge._panel_open_target(str(project), _panel(), {"stem": "Fig1"})
+    assert disk[0].endswith("Fig1.pdf") and disk[1] == {}
