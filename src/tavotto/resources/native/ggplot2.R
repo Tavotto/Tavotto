@@ -3048,6 +3048,11 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
                      value = if (is.null(requested)) family_original else requested,
                      options = as.list(unique(c(family_original, names(target$font_families)))),
                      strict_options = TRUE, installed_family = TRUE)
+      shown <- requested %||% family_original
+      # The concrete family this element is drawn with; the layout check compares figures by it.
+      family$drawn_family <- if (shown %in% names(target$font_families)) {
+        target$font_families[[shown]]
+      } else ggplot_named_family(shown) %||% shown
       if (!is.null(requested)) {
         family$value_original <- family_original
         if (requested != family_original) {
