@@ -37,7 +37,8 @@ CHAT_OK = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
 RESP_OK = {"status": "completed", "output": [{"type": "message", "content": []}]}
 ANTH_OK = {"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}
 
-_REAL_DETECT = ai_probe.detect  # conftest 的 autouse 夹具在用例开始前才换掉它
+_REAL_DETECT = ai_probe.detect
+_REAL_FETCH = ai_catalog.fetch_models  # conftest 的 autouse 夹具在用例开始前才换掉它
 
 
 def _j(obj, status=200):
@@ -260,6 +261,54 @@ def test_claude_model_tries_anthropic_first_and_strips_v1(gw):
     assert r["protocol"] == "anthropic" and r["base_url"] == "https://gw.example.org"
     assert gw.urls[-1] == "https://gw.example.org/v1/messages", "找到就停，不再试别的协议（省额度）"
     assert "x-api-key" in gw.calls[-1]["headers"]
+
+
+@pytest.mark.parametrize(
+    "base,first",
+    [
+        ("https://api.deepseek.com/anthropic", "anthropic"),
+        ("https://api.deepseek.com/anthropic/", "anthropic"),
+        ("https://gw.example.org/anthropic/v1", "anthropic"),
+        ("https://gw.example.org/Anthropic", "anthropic"),
+        ("https://gw.example.org/anthropic-proxy", "openai-chat"),
+        ("https://anthropic.example.org", "openai-chat"),
+        ("https://gw.example.org/v1", "openai-chat"),
+    ],
+)
+def test_anthropic_entry_path_is_tried_as_anthropic_first(base, first):
+    """地址路径以 `/anthropic`（`/anthropic/v1`）结尾 = Anthropic 兼容入口（#2896）；只看路径末段，主机名 / 前缀相像不算。"""
+    assert ai_probe.order(base, "deepseek-flash")[0] == first
+
+
+def test_anthropic_entry_address_detects_anthropic_and_keeps_the_address(gw):
+    gw.routes = {"https://api.deepseek.com/anthropic/v1/messages": _j(ANTH_OK)}
+    r = ai_probe.detect("https://api.deepseek.com/anthropic", KEY, "deepseek-flash")
+    assert r["protocol"] == "anthropic" and r["base_url"] == "https://api.deepseek.com/anthropic"
+    assert gw.urls == ["https://api.deepseek.com/anthropic/v1/messages"], "第一发就是对的协议"
+
+
+def test_save_anthropic_entry_whose_model_list_is_only_at_the_root(client, gw, monkeypatch):
+    """#2896：`/anthropic/v1/models` 是 404、根上才有清单，用户也没填型号：清单取得到、按 Anthropic 协议存，
+    不再因为没有型号而不探测、停在 openai-chat 上。"""
+    monkeypatch.setattr(ai_catalog, "fetch_models", _REAL_FETCH)
+    monkeypatch.setattr(
+        ai_catalog,
+        "_fetch_models_at",
+        lambda base, url, key: (
+            (["deepseek-flash", "deepseek-v4-pro"], None)
+            if url == "https://api.deepseek.com/v1/models"
+            else (None, "bad_response")
+        ),
+    )
+    gw.routes = {"https://api.deepseek.com/anthropic/v1/messages": _j(ANTH_OK)}
+    resp = _post(client, vendor="custom", api_key=KEY, base_url="https://api.deepseek.com/anthropic")
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    conn = body["connection"]
+    assert conn["state"] == "ready" and conn["protocol"] == "anthropic" and conn["protocol_checked"] is True
+    assert body["probe"]["protocol"] == "anthropic"
+    rec = ai_providers.get(conn["id"])
+    assert rec["base_url"] == "https://api.deepseek.com/anthropic" and rec["default_model"] == "deepseek-flash"
 
 
 def test_openai_host_with_gpt_prefers_responses(gw):

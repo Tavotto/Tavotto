@@ -482,17 +482,39 @@ def api_root_fix(base_url: str, api_key: str) -> str:
     return base + "/v1" if there == "json" else ROOT_OK
 
 
-def fetch_models(base_url: str, api_key: str) -> tuple[list[str] | None, str | None]:
-    """→ (型号列表, None) 或 (None, 原因码)。不抛。"""
-    base_url = (base_url or "").strip()
-    api_key = (api_key or "").strip()
-    if not base_url or not api_key:
-        return None, "no_key"
-    refusal = url_refusal(base_url)
-    if refusal:
-        return None, refusal
+_ANTHROPIC_SEGMENT = "anthropic"
+
+
+def anthropic_entry_root(base_url: str) -> str | None:
+    """地址的路径以 `/anthropic`（或 `/anthropic/v1`）结尾 = 服务商的 Anthropic 兼容入口（DeepSeek 的
+    `https://api.deepseek.com/anthropic` 一类）→ 去掉这一段后的同主机根（`https://api.deepseek.com`）；不是 → None。
+    协议顺序（`ai_probe.order`）与型号清单的换协议重试（`fetch_models`）共用这一个判据，不各写一份路径判断。"""
     try:
-        req = _get_request(base_url, models_url(base_url), api_key)
+        parts = urllib.parse.urlsplit((base_url or "").strip())
+    except ValueError:
+        return None
+    segments = [seg for seg in parts.path.split("/") if seg]
+    if segments and segments[-1].lower() == "v1":
+        segments = segments[:-1]
+    if not segments or segments[-1].lower() != _ANTHROPIC_SEGMENT:
+        return None
+    rest = "/".join(segments[:-1])
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, ("/" + rest) if rest else "", "", ""))
+
+
+def model_list_urls(base_url: str) -> list[str]:
+    """取型号清单依次试的地址：原地址在前；Anthropic 兼容入口（见 `anthropic_entry_root`）自己常常没有清单，
+    就再试它去掉 `/anthropic` 之后的同主机根（那里通常是 OpenAI 系的清单）。同源，密钥不换主机。"""
+    urls = [models_url(base_url)]
+    root = anthropic_entry_root(base_url)
+    if root:
+        urls.append(models_url(root))
+    return urls
+
+
+def _fetch_models_at(base_url: str, url: str, api_key: str) -> tuple[list[str] | None, str | None]:
+    try:
+        req = _get_request(base_url, url, api_key)
     except ValueError:
         return None, "insecure_url"
     try:
@@ -514,6 +536,27 @@ def fetch_models(base_url: str, api_key: str) -> tuple[list[str] | None, str | N
         return None, "bad_response"
     except OSError:
         return None, "network"
+
+
+def fetch_models(base_url: str, api_key: str) -> tuple[list[str] | None, str | None]:
+    """→ (型号列表, None) 或 (None, 原因码)。不抛。
+
+    原地址取不到时，Anthropic 兼容入口再换同主机的根试一次（`model_list_urls`）；都不行就报第一个**有信息量**的原因
+    （「服务商返回的内容看不懂」排在 Key 被拒 / 超时 / 连不上之后：那几条说明地址是通的）。"""
+    base_url = (base_url or "").strip()
+    api_key = (api_key or "").strip()
+    if not base_url or not api_key:
+        return None, "no_key"
+    refusal = url_refusal(base_url)
+    if refusal:
+        return None, refusal
+    reasons: list[str] = []
+    for url in model_list_urls(base_url):
+        models, reason = _fetch_models_at(base_url, url, api_key)
+        if models is not None:
+            return models, None
+        reasons.append(reason or "bad_response")
+    return None, next((r for r in reasons if r != "bad_response"), "bad_response")
 
 
 def _fingerprint(api_key: str) -> str:

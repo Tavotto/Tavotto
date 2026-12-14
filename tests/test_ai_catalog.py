@@ -241,6 +241,45 @@ def test_models_probe_identifies_itself_not_as_python_urllib(gateway):
     assert g.hits[0]["headers"]["user-agent"] == f"{brand.PRODUCT_NAME}/{__version__}"
 
 
+def test_anthropic_entry_root_only_for_a_trailing_anthropic_segment():
+    root = ai_catalog.anthropic_entry_root
+    assert root("https://api.deepseek.com/anthropic") == "https://api.deepseek.com"
+    assert root("https://api.deepseek.com/anthropic/") == "https://api.deepseek.com"
+    assert root("https://gw.example/anthropic/v1") == "https://gw.example"
+    assert root("https://gw.example/a/anthropic") == "https://gw.example/a"
+    assert root("https://gw.example/anthropic-proxy") is None
+    assert root("https://anthropic.example/v1") is None
+    assert root("https://gw.example") is None
+
+
+def test_model_list_falls_back_to_the_root_for_an_anthropic_entry(monkeypatch):
+    """#2896：`/anthropic/v1/models` 回 404，同主机根上的清单是通的 → 取到清单，不报「返回的内容看不懂」。"""
+    asked: list[str] = []
+
+    def fake(base_url, url, key):
+        asked.append(url)
+        if url == "https://api.deepseek.com/v1/models":
+            return ["deepseek-flash"], None
+        return None, "bad_response"
+
+    monkeypatch.setattr(ai_catalog, "_fetch_models_at", fake)
+    assert ai_catalog.fetch_models("https://api.deepseek.com/anthropic", KEY) == (["deepseek-flash"], None)
+    assert asked == ["https://api.deepseek.com/anthropic/v1/models", "https://api.deepseek.com/v1/models"]
+
+
+def test_model_list_failure_reports_the_informative_reason(monkeypatch):
+    results = iter([(None, "bad_response"), (None, "unauthorized")])
+    monkeypatch.setattr(ai_catalog, "_fetch_models_at", lambda *_a: next(results))
+    assert ai_catalog.fetch_models("https://gw.example/anthropic", KEY) == (None, "unauthorized")
+
+
+def test_plain_address_gets_a_single_model_list_attempt(monkeypatch):
+    asked: list[str] = []
+    monkeypatch.setattr(ai_catalog, "_fetch_models_at", lambda b, u, k: (asked.append(u), (None, "bad_response"))[1])
+    assert ai_catalog.fetch_models("https://gw.example", KEY) == (None, "bad_response")
+    assert asked == ["https://gw.example/v1/models"]
+
+
 def test_base_url_already_ending_in_v1_is_not_doubled():
     assert ai_catalog.models_url("https://gw.example/v1/") == "https://gw.example/v1/models"
     assert (
