@@ -31,6 +31,40 @@ page.on('request', (r) => {
 })
 for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => inflight.delete(r))
 
+// ── 机器记录（只进 results.json，**不发给模型**）：渲染 / 准备请求的时刻与结局、准备会话账本里的执行尝试 ──
+// 尝试账本（`attempt_history`）只有闭集码与摘要，没有路径；这里只留 run / seq / profile / outcome / code / declined / changed
+const net = []
+const attempts = new Map()
+const WATCH = /^\/api\/(engine\/render|runtime\/preview|figure-preview|engine\/preparation-sessions)/
+const findHistory = (j) => j?.attempt_history ?? j?.report?.attempt_history ?? null
+page.on('response', async (r) => {
+  let p
+  try { p = new URL(r.url()).pathname } catch { return }
+  if (!WATCH.test(p)) return
+  const req = r.request()
+  const path = p.replace(/\/preparation-sessions\/[^/]+/, '/preparation-sessions/:id')
+  net.push({ t: Date.now(), method: req.method(), path, status: r.status() })
+  if (!p.startsWith('/api/engine/preparation-sessions') || r.status() >= 400) return
+  try {
+    for (const a of findHistory(await r.json()) ?? []) {
+      if (!a?.attempt_id) continue
+      const { run, seq, profile, outcome, code, declined, changed } = a
+      attempts.set(a.attempt_id, { run, seq, profile, outcome, code, declined, changed })
+    }
+  } catch { /* 不是 JSON / 流已读过：这一条不记，不影响操作 */ }
+})
+
+/** 此刻画面上的对话框标题与准备卡状态：只认稳定的 `role` / `data-*`，不发给模型 */
+const machineView = () => page.evaluate(() => {
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const dialogs = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].filter(visible).map((d) => {
+    const h = d.querySelector('h1, h2, h3, [data-dialog-title]')
+    return ((h?.innerText || d.getAttribute('aria-label') || d.innerText || '').trim().split('\n')[0] || '').slice(0, 60)
+  })
+  const prep = [...document.querySelectorAll('[data-prep-state]')].map((e) => e.getAttribute('data-prep-state'))
+  return { dialogs, prep, native_fallback: !!document.querySelector('[data-prep-native-fallback]') }
+}).catch(() => ({ dialogs: [], prep: [], native_fallback: false }))
+
 async function settle(first = 350) {
   await page.waitForTimeout(first)
   // 真人会等转圈停下；连着两次都闲才算停，最多 20 秒（到点仍在忙就照实拍下来）
@@ -80,7 +114,8 @@ async function observe(shot) {
     return out
   })
   await page.screenshot({ path: shot })
-  return { controls: controls.map((c, i) => ({ id: i + 1, ...c })), downloads, errors: errors.splice(0) }
+  const machine = { ...(await machineView()), net: net.splice(0), attempts: [...attempts.values()] }
+  return { controls: controls.map((c, i) => ({ id: i + 1, ...c })), downloads, errors: errors.splice(0), machine }
 }
 
 /** 点击前后画面有没有变化：用来认「点了没反应」 */
