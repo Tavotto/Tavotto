@@ -104,6 +104,12 @@ order: 210
     （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
     没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF
     按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
+    **选中的磁盘位图和 PDF** 以冻结的原件为准。勾选 EPS 不替用户采用脚本，不改变 PNG / PDF / TIFF / SVG。
+    `_disk_eps_execution_id` 在冻结文件前锁定已有的活 Figure，冷会话不接纳稍后才出现的运行。
+    `_verify_disk_eps` 按原件密度画出未裁剪的候选位图（JPEG 先按 JPEG 编码），
+    两边都保留原像素网格。PDF 沿用原始保存策略（`snapshot_only`），避免强制嵌入 Type 42 字体改变对照。
+    `artifactcontext.validate_candidate` 核对图幅与像素，再绑定同一执行回执序列化矢量 EPS。
+    核对失败或中途重跑只让 EPS 报 `eps_source_unverified`。带裁剪 / 蒙版 / 标注也按这一顺序。
     **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape / path / pathText，坐标已由前端换算到导出页面、
     图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 面板框 + 留白，面板在左、上留白处，标注按层叠顺序摆放」的
     画布请求交给 `_export_produce_rendercore`——标注绘制只有 RenderCore 一份。PDF / SVG / PNG / TIFF 直接出自这份合成（SVG 能力与整版一致：同一个源整版给不出 SVG 时这里给同一个稳定码）；
@@ -113,8 +119,8 @@ order: 210
     放进外层 EPS（BoundingBox = 图幅），再叠 `rendercore/epswriter.overlay_ps` 把 `plan.compile_page` 为同一组标注编出的 IR 写成的 PostScript 运算符（路径 / 填充 / 描边 / 线型 / 裁剪 / 变换；
     文字是批准字体的字形轮廓路径）。PostScript 没有透明：标注含 alpha<1、透明组、位图、外来页时这一项逐项失败 `eps_annotations_unsupported`（params `operation`），
     其余格式照常交付，**不静默丢标注**；用户在导出前选了「EPS 按不透明导出」时请求带 `eps_opaque: true`（`ExportRequest.eps_opaque`，只认严格的 `true`、只对 `scope=original`、缺省不进请求 / 计划身份 / 产物，逐字节不变），`_produce_annotated_eps` 在写 EPS 前用 `epswriter.flatten_alpha` 把这一页 IR 的常量 alpha 与组不透明度压成 1（只压 EPS 这一份，其它格式用的页面不动；位图 / 外来页仍拒绝）；原图 EPS 本身给不出（没有脚本等）沿用 `eps_needs_script` 等原码。没有标注（缺键 / 空）时走旧分支，请求语义与输出逐字节不变。
-    **单一来源 / 图层次序 / 横纵密度**（#1551 评审）：要 EPS 且不要 SVG 时（`exportroute.original_rerender`），有脚本的磁盘图在合成路径里也由 worker 现画（`_export_produce_rendercore(rerender_ids=…)`），PDF / PNG / TIFF 与 EPS 内层出自同一次运行，
-    与无标注的 `_resolve_panel_source(rerender=True)` 同一判定；`original.objects_below` = `objects` 里前几个画在图下面（z 序保留；EPS 里写在嵌入段之前）；位图源横纵密度不同（逻辑 mm 宽高比 ≠ 像素宽高比）时，
+    **单一来源 / 图层次序 / 横纵密度**（#1551 评审）：标注与未加标注的原图共享上面的来源判定。
+    `original.objects_below` = `objects` 里前几个画在图下面（z 序保留，EPS 里写在嵌入段之前）。位图源横纵密度不同（逻辑 mm 宽高比 ≠ 像素宽高比）时，
     文字、行距、描边和照片统一按逻辑图幅合成，PNG / TIFF 按两轴密度一次栅格化，避免把照片拉伸后再缩小。pHYs / TIFF 分辨率写源的 x / y 密度（`RasterBuffer.dpi_y`），成品检查分别核对两轴。PDF / SVG 仍按逻辑 mm。
     看护 `tests/test_export_original_annotations.py`、`tests/test_export_original_look.py`、`tests/test_rendercore_inspector.py`。
     **单图留白 `original.pad_mm`**（ADR 0161 §3）：`[l, t, r, b]` mm，可为负，缺席或全 0 = 解析为 `()`，请求 / 计划身份 / 输出与从前逐字节相同。非零时
@@ -182,10 +188,9 @@ order: 210
     摘要相同（`svgcheck.canonical_digest`）才写；文件名只提名候选、不构成证明；不同就不写。
   * **来源成为值：`engine/exportroute.py`（#1209 / A2a）**：「这次导出这张图用哪份来源」只在这一个纯标准库模块里回答
     （不执行、不读文件、只收调用方给的事实）。`wants_execution()` 是 `_resolve_panel_source`、原图范围的
-    `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词，`original_rerender()` 是
-    `app._original_rerender` 的本体——**不许在这三处之外再写一遍「有 override / runtime / 要 EPS 就现画」**。
+    `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词。仅加选格式不能改变来源。
     `/api/export/validate` 在响应里带 `route`（`panels[id].source / embeds_disk_bitmap / formats[fmt] = {how: copy|convert|redraw|unavailable, reason?, conditions?}`），
-    只回事实、不拦导出；`conditions`（`live_figure` / `svg_asset_binding` / `figure_snapshot`）是 route 给不出、导出时才核的前提。
+    只回事实、不拦导出；`conditions`（`live_figure` / `disk_source_match` / `svg_asset_binding` / `figure_snapshot`）是 route 给不出、导出时才核的前提。
     route 算不出时响应不带 `route`（附加事实，validate 不因此失败）。原图范围里嵌入磁盘原件的 PDF / PNG / TIFF，
     产物 manifest 的 `provenance.sources` 记那份原件的 SourceArtifact（现画的临时 PDF 没有可独立核对的回执，不编）。
     与前端 `exportRoute.ts` 的 `embedsDiskBitmap` 同源对：`tests/golden/export_route_vectors.json`；看护 `tests/test_export_route.py`、

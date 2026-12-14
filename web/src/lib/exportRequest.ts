@@ -181,7 +181,7 @@ function canValidateOriginalSource(figureId: string, panel?: PanelObject | null)
  * * `figure_not_ready`：单图档（没有范围选择）里这张图此刻按原图导不出（还没运行过 / 源文件不在），
  *   于是静默按画布导，而画布没有 EPS——此时再说「选每张图单独导出」是指向一个不存在的选项，改说「先运行这张图」。
  *
- * 旧脚本退路只判「有没有脚本」；未绑定 SVG 素材的 EPS 另需后端的字节绑定证明（`_produce_svg_asset_eps`，#1185），
+ * 旧脚本退路只判「有没有脚本」。磁盘原件另需后端核验图幅与像素，SVG 素材另核字节绑定（#1185）。
  * 前端拿不到这个事实，**不预先禁用**——后端逐项失败并给真实原因（`eps_source_unverified` /
  * `eps_needs_live_figure`），界面显示逐项失败。
  *

@@ -466,10 +466,10 @@ def _pixel(path: Path, x_mm: float, y_mm: float, ppi: float):
     return tuple(pix.samples[off : off + 3])
 
 
-def test_all_formats_come_from_one_source_when_eps_is_requested(
+def test_all_formats_follow_the_canvas_choice_when_eps_is_requested(
     env, inner_eps, tmp_path, monkeypatch
 ):
-    """要 EPS 时 EPS 的内层是活 Figure 现画的；PDF 不许取磁盘旧文件——两者必须出自同一个来源（与无标注的原图导出同一判定）。"""
+    """选了重新生成的帧才用活 Figure。勾选 EPS 不能把叠在原件上的标注挪到另一张图上。"""
     import hashlib
 
     from tavotto.engine import figcapture
@@ -499,16 +499,18 @@ def test_all_formats_come_from_one_source_when_eps_is_requested(
     monkeypatch.setattr(m, "_execution_source", fake_execution_source)
     monkeypatch.setattr(m, "_has_runnable_script", lambda rel: True)
     client, _ = env
-    status, body = _post(client, _vector(["pdf", "eps"], [_label()]))
+    spec = _vector(["pdf", "eps"], [_label()])
+    spec["original"]["overrides"] = [{"gid": "figure", "prop": "frame", "value": "figsize"}]
+    status, body = _post(client, spec)
     assert status == 200, body
     assert _out(body, "pdf")["status"] == "done", body
     assert "LivePanel" in _pdf_text(_path(body, "pdf")) and "PanelText" not in _pdf_text(
         _path(body, "pdf")
     )
     assert calls
-    # 不要 EPS：照旧取磁盘文件，不去跑脚本
+    # 同选 EPS 但没有重画帧时，PDF 仍来自磁盘原件。
     calls.clear()
-    _, plain = _post(client, _vector(["pdf"], [_label()], filename="disk"))
+    _, plain = _post(client, _vector(["pdf", "eps"], [_label()], filename="disk"))
     assert "PanelText" in _pdf_text(_path(plain, "pdf")) and not calls
 
 

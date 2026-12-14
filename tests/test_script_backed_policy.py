@@ -15,6 +15,7 @@ import re
 import subprocess
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -661,6 +662,225 @@ def test_zero_edit_export_copies_disk_bytes_and_edited_export_needs_confirmation
     out = edited.get_json()
     assert (Path(out["export_dir"]) / out["files"][0]["name"]).read_bytes() != original
     assert (root / "same.png").read_bytes() == original
+
+
+@needs_worker
+@pytest.mark.parametrize("guarded", [False, True], ids=["script", "reviewed"])
+@pytest.mark.parametrize("matches", [False, True], ids=["different", "exact"])
+def test_eps_never_substitutes_a_live_reconstruction_for_selected_disk_pixels(
+    sb_env, opened, guarded, matches
+):
+    root = project(
+        sb_env,
+        original_prelude=""
+        if matches
+        else "import matplotlib; matplotlib.rcParams['figure.facecolor']='magenta'",
+    )
+    client = opened(root)
+    png = (root / "same.png").read_bytes()
+    source = {
+        "figure_id": "same.png",
+        "overrides": [],
+        "w_mm": 101.6,
+        "h_mm": 76.2,
+        "px_w": 400,
+        "px_h": 300,
+        "source_kind": "raster",
+    }
+    if guarded:
+        verdict = render(client, []).get_json()["source_backed"]
+        assert verdict["status"] == ("exact" if matches else "needs_confirmation")
+        source.update(source_policy=SB, expected_source=identity(root))
+    else:
+        assert post(client, "render", id="same.png", patches=[], inline_svg=True).status_code == 200
+
+    def export(name, formats):
+        response = client.post(
+            "/api/export",
+            json={
+                "scope": "original",
+                "filename": name,
+                "formats": formats,
+                "ppi": 300,
+                "original": source,
+            },
+        )
+        data = response.get_json()
+        if not matches and formats == ["eps"]:
+            assert response.status_code >= 400
+            assert data["code"] == "eps_source_unverified"
+            assert data["status"] == "failed"
+            assert [item["status"] for item in data["outputs"]] == ["failed"]
+            assert not any(Path(data["export_dir"]).glob("*.eps"))
+            return
+        assert response.status_code == 200, data
+        assert data["status"] == ("partial" if not matches and "eps" in formats else "done")
+        files = {item["format"]: item for item in data["outputs"]}
+        if "eps" in files:
+            if matches:
+                assert files["eps"]["status"] == "done", files
+                assert (
+                    (Path(data["export_dir"]) / files["eps"]["name"])
+                    .read_bytes()
+                    .startswith(b"%!PS")
+                )
+            else:
+                assert files["eps"]["status"] == "failed"
+                assert files["eps"]["error"]["code"] == "eps_source_unverified", files
+                assert not any(Path(data["export_dir"]).glob("*.eps"))
+        if "png" in files:
+            assert files["png"]["status"] == "done"
+            return Path(data["export_dir"]) / files["png"]["name"]
+
+    assert export("plain", ["png", "eps"]).read_bytes() == png
+    source.update(crop={"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8}, flip_h=True)
+    expected = export("crop", ["png"])
+    actual = export("crop-with-eps", ["png", "eps"])
+    assert m.pdfbackend.compare_png_extent(expected, actual)["differing_pixels"] == 0
+    export("only-eps", ["eps"])
+    assert (root / "same.png").read_bytes() == png
+
+
+@needs_worker
+@pytest.mark.parametrize("matches", [False, True], ids=["different", "exact"])
+def test_eps_never_changes_the_selected_pdf_even_with_a_live_script(
+    sb_env, opened, matches, tmp_path
+):
+    name = "same.pdf"
+    root = project(
+        sb_env,
+        source=PLAIN.replace("same.png", name),
+        original_prelude=""
+        if matches
+        else "import matplotlib; matplotlib.rcParams['figure.facecolor']='magenta'",
+    )
+    client = opened(root)
+    original = (root / name).read_bytes()
+    assert post(client, "render", id=name, patches=[], inline_svg=True).status_code == 200
+    source = {"figure_id": name, "source_kind": "vector", "w_mm": 101.6, "h_mm": 76.2}
+
+    def export(filename, formats):
+        response = client.post(
+            "/api/export",
+            json={
+                "scope": "original",
+                "filename": filename,
+                "formats": formats,
+                "ppi": 100,
+                "original": source,
+            },
+        )
+        data = response.get_json()
+        assert response.status_code == 200, data
+        files = {item["format"]: item for item in data["outputs"]}
+        if "eps" in formats:
+            if matches:
+                assert files["eps"]["status"] == "done", data
+                assert (
+                    (Path(data["export_dir"]) / files["eps"]["name"])
+                    .read_bytes()
+                    .startswith(b"%!PS")
+                )
+            else:
+                assert data["status"] == "partial", data
+                assert files["eps"]["error"]["code"] == "eps_source_unverified"
+                assert not any(Path(data["export_dir"]).glob("*.eps"))
+        return {
+            fmt: Path(data["export_dir"]) / item["name"]
+            for fmt, item in files.items()
+            if item["status"] == "done"
+        }
+
+    plain = export("plain", ["eps", "pdf", "png"])
+    # PDF delivery copies page 1 to a fresh container, so compare the page.
+    disk = tmp_path / "selected.png"
+    delivered = tmp_path / "delivered.png"
+    m.pdfbackend.render_preview_png(root / name, 800, disk)
+    m.pdfbackend.render_preview_png(plain["pdf"], 800, delivered)
+    assert m.pdfbackend.compare_png_extent(disk, delivered)["differing_pixels"] == 0
+    source.update(crop={"x": 0.1, "y": 0.2, "w": 0.7, "h": 0.8}, flip_v=True, rotation=90)
+    expected = export("single", ["png"])
+    mixed = export("mixed", ["png", "pdf", "eps"])
+    assert m.pdfbackend.compare_png_extent(expected["png"], mixed["png"])["differing_pixels"] == 0
+    assert (root / name).read_bytes() == original
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("extension", "dpi"), [("jpeg", 100), ("tiff", 100), ("png", 20), ("png", 1500)]
+)
+def test_eps_checks_encoded_pixels_at_source_density_not_output_ppi(sb_env, opened, extension, dpi):
+    name = f"same.{extension}"
+    script = (
+        PLAIN.replace("same.png", name).replace("(4, 3)", "(1, 1)").replace("dpi=100", f"dpi={dpi}")
+    )
+    root = project(sb_env, source=script)
+    client = opened(root)
+    assert post(client, "render", id=name, patches=[], inline_svg=True).status_code == 200
+    response = client.post(
+        "/api/export",
+        json={
+            "scope": "original",
+            "filename": "native",
+            "formats": ["png", "eps"],
+            "ppi": 300,
+            "original": {
+                "figure_id": name,
+                "overrides": [],
+                "w_mm": 25.4,
+                "h_mm": 25.4,
+                "px_w": dpi,
+                "px_h": dpi,
+                "source_kind": "raster",
+            },
+        },
+    )
+    data = response.get_json()
+    assert response.status_code == 200 and data["status"] == "done", data
+    files = {item["format"]: Path(data["export_dir"]) / item["name"] for item in data["outputs"]}
+    assert files["eps"].read_bytes().startswith(b"%!PS")
+    png = m.pdfbackend.probe_asset(files["png"], "raster")
+    assert (png["px_w"], png["px_h"]) == (dpi, dpi)
+
+
+@needs_worker
+@pytest.mark.parametrize("phase", ["freeze", "match"])
+def test_eps_rechecks_the_execution_for_the_selected_png(sb_env, opened, monkeypatch, phase):
+    root = project(sb_env)
+    client = opened(root)
+    png = (root / "same.png").read_bytes()
+    assert post(client, "render", id="same.png", patches=[], inline_svg=True).status_code == 200
+    owner, name = (
+        (m, "_freeze_original_source") if phase == "freeze" else (ac, "validate_candidate")
+    )
+    operation = getattr(owner, name)
+    reruns = []
+
+    def rerun_after_step(*args, **kwargs):
+        result = operation(*args, **kwargs)
+        # Even a rebuild of the very same script replaces the verified live Figure.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            rerun = executor.submit(
+                m.app.test_client().post, "/api/registry/probe", json={"script": "figure.py"}
+            ).result(timeout=60)
+        reruns.append(rerun.get_json().get("registered"))
+        return result
+
+    monkeypatch.setattr(owner, name, rerun_after_step)
+    payload = {
+        "scope": "original",
+        "filename": "rerun",
+        "formats": ["png", "eps"],
+        "ppi": 300,
+        "original": {"figure_id": "same.png"},
+    }
+    response = client.post("/api/export", json=payload)
+    data = response.get_json()
+    assert reruns == [True], data
+    assert data["status"] == "partial", data
+    files = {item["format"]: item for item in data["outputs"]}
+    assert (Path(data["export_dir"]) / files["png"]["name"]).read_bytes() == png
+    assert files["eps"]["error"]["code"] == "eps_source_unverified"
 
 
 @needs_worker

@@ -1620,12 +1620,8 @@ _FAKE_EPS = (
 )
 
 
-def test_original_eps_comes_from_the_worker_and_the_pdf_is_rerendered_in_the_same_run(
-    env, monkeypatch
-):
-    """有脚本的图：EPS 由 worker 的 matplotlib 直接序列化；**同一次作业里 PDF 也让
-    worker 重画**（哪怕没有 override），四个格式才出自同一次脚本运行。尺寸事实
-    从 EPS 自己的 `%%BoundingBox` 读。"""
+def test_selected_redraw_and_eps_are_serialized_by_the_worker_in_the_same_run(env, monkeypatch):
+    """画布已选重画帧时，PDF 和 EPS 都从这份 Figure 出。EPS 尺寸从自身的 BoundingBox 读。"""
     client, figs = env
     calls: list[tuple[str, list]] = []
 
@@ -1663,9 +1659,12 @@ def test_original_eps_comes_from_the_worker_and_the_pdf_is_rerendered_in_the_sam
         "current_registry",
         lambda: stem_registry({"script": "s.py", "entry": "main"}),
     )
-    _, body = _post(client, _original(formats=["pdf", "eps"]))
+    spec = _original(formats=["pdf", "eps"])
+    frame = {"gid": "figure", "prop": "frame", "value": "figsize"}
+    spec["original"]["overrides"] = [frame]
+    _, body = _post(client, spec)
     assert body["status"] == "done", body
-    assert [f for f, _ in calls] == ["pdf", "eps"], calls
+    assert calls == [("pdf", [frame]), ("eps", [frame])]
     eps = _out(body, "eps")
     assert eps["vector"] is True
     assert eps["dimensions"]["px"] is None
@@ -1752,10 +1751,12 @@ def test_validate_route_names_the_reason_the_export_then_reports(env, scope):
     assert _out(body, "pdf")["status"] == "done" and panel["formats"]["pdf"]["how"] != "unavailable"
 
 
-def test_source_rewritten_during_conversion_is_not_recorded_as_the_source(env, monkeypatch):
+@pytest.mark.parametrize("figure", ["p1.pdf", "r1.png"])
+def test_source_rewritten_during_conversion_is_not_recorded_as_the_source(env, monkeypatch, figure):
     """转换期间原件被改写：manifest 不能说产物出自转换前算过 hash 的那份——不记来源，导出本身照常成功。"""
     client, figs = env
     real = m.pdfbackend.original_png
+    selected = (figs / figure).read_bytes()
 
     def rewriting(source, tmp, dpi, **kw):
         facts = real(source, tmp, dpi, **kw)
@@ -1763,6 +1764,9 @@ def test_source_rewritten_during_conversion_is_not_recorded_as_the_source(env, m
         return facts
 
     monkeypatch.setattr(m.pdfbackend, "original_png", rewriting)
-    status, body = _post(client, _original(formats=["png"]))
+    spec = _original(formats=["png"])
+    spec["original"]["figure_id"] = figure
+    status, body = _post(client, spec)
     assert status == 200 and body["status"] == "done", body
     assert _out(body, "png")["manifest"]["provenance"]["sources"] == []
+    assert (figs / figure).read_bytes() == selected

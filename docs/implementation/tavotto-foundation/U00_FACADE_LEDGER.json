@@ -17,7 +17,7 @@
     "annotation_writeback": "写回原图携带画布标注（PDF 矢量 + 由同一份 PDF 栅格化的 PNG）",
     "compare_png": "写回像素门的比较器（逐 RGBA 通道）",
     "identity": "后端身份 / 单位换算 / 闭集常量（进缓存键、严格同源对）",
-    "worker_direct": "**不经 facade**：worker 的 matplotlib 直接序列化（SVG / EPS，及要了 EPS 时的 PDF/PNG/TIFF）",
+    "worker_direct": "worker 的 matplotlib 直接序列化 SVG / EPS。磁盘原件另核成图与同次执行回执",
     "cancel_partial": "**不经 facade**：导出作业的取消 / partial / 终局字段顺序（engine/exportjob.py）"
   },
   "test_classes": {
@@ -802,12 +802,17 @@
       "name": "original_png",
       "kind": "function",
       "category": "original_png_byte_copy",
-      "signature": "original_png(src, out, ppi, transparent=False) -> {px_w, px_h, resampled, transcoded}",
+      "signature": "original_png(src, out, ppi, transparent=False, *, dpi_meta=None) -> {px_w, px_h, resampled, transcoded}",
       "callers": [
         {
           "file": "src/tavotto/app.py",
           "symbol": "_export_produce_original",
           "role": "scope=original 的 PNG：PNG 源逐字节复制；JPEG 换容器不换像素；矢量源按 ppi 栅格化（transparent 带 alpha）"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_verify_disk_eps",
+          "role": "为原件 EPS 核验转码未裁剪的 JPEG / TIFF，保留源网格、方向和原件声明的密度"
         }
       ],
       "tests": [
@@ -1334,7 +1339,7 @@
       {
         "path": "src/tavotto/app.py::_serialize_figure",
         "category": "worker_direct",
-        "detail": "worker 的 matplotlib savefig：SVG / EPS 只从这里出；要了 EPS 时 PDF/PNG/TIFF 也让 worker 现画（_resolve_panel_source(rerender=True)），四个格式出自同一次脚本运行。"
+        "detail": "脚本图由 worker 的 matplotlib savefig 序列化。选择磁盘原件时，EPS 只接受与冻结原件图幅和像素一致的活 Figure。重画与历史快照按原有执行回执核对。"
       },
       {
         "path": "src/tavotto/app.py::_produce_original_eps",

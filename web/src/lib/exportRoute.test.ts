@@ -153,7 +153,7 @@ describe('有 route：只读它，不推算', () => {
     expect(unavailablePanels({ ...r, scope: 'original' }, ['pdf'])).toEqual([])
   })
 
-  it('照抄源位图：route 说重画就不照抄；没有 route 的退路把 EPS 重画也算进去', () => {
+  it('照抄源位图：采用后端 route，没有 route 时勾选 EPS 不改变 PNG 来源', () => {
     const v = vectors.find((x) => x.scope === 'original' && x.file_kind === 'raster' && x.has_script && x.overrides.length === 0 && x.guard === 'none')!
     const o = panelOf(v)
     const base = { scope: 'original' as const, spec: { sourceKind: 'raster' as const, pixelWidth: 100, pixelHeight: 80 }, panel: o, assets: assetsOf(v), guardOk: true }
@@ -161,8 +161,7 @@ describe('有 route：只读它，不推算', () => {
     // 四条边都吸附到了原边界，请求不发 crop，透明背景仍按直通原件处理。
     const tinyTrim = { ...o, crop: { x: 0.002, y: 0, w: 0.997, h: 1 } }
     expect(copiesSourceVerbatim({ ...base, panel: tinyTrim, formats: ['png'] })).toBe(true)
-    // 旧的对话框内联判据在这里恒为 true；退路现在与后端一致：要 EPS 且不要 SVG 时有脚本的图会被重画
-    expect(copiesSourceVerbatim({ ...base, formats: ['eps', 'png'] })).toBe(false)
+    expect(copiesSourceVerbatim({ ...base, formats: ['eps', 'png'] })).toBe(true)
     const redraw = routeOf('original', ['pdf'], { [fileId(v)]: pr({ source: 'redraw', embeds_disk_bitmap: false }) })
     expect(copiesSourceVerbatim({ ...base, formats: ['pdf'], route: redraw })).toBe(false)
     expect(copiesSourceVerbatim({ ...base, formats: ['pdf'], guardOk: false })).toBe(false)

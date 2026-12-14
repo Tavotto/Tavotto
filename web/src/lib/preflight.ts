@@ -2196,7 +2196,7 @@ export function buildOriginalSpec(
   assets: Record<string, PanelInfo>,
   render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
   size: { widthMm: number; heightMm: number },
-  /** 本次所选格式：要 EPS 且不要 SVG 时有脚本的图会被重画成矢量（`exportRoute.originalRerenders`） */
+  /** 本次所选格式用于匹配后端 route。勾选 EPS 仍须按用户选择的原位图预检。 */
   formats: readonly string[],
   route?: ExportRoute | null,
   /** 单图画布留白（ADR 0161，导出 mm）：页面 = 图幅 + 留白、图落在 (左, 上)——栏宽等页面规则按导出的页面判 */

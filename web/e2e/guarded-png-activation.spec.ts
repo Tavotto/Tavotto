@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, openElementsTab, test } from './fixtures'
+import { expect, openElementsTab, test, type AppOptions, type RunningApp } from './fixtures'
 
 /** Real saved PNGs, real UI admission, and real disk identity. No injected stores or mocked routes. */
 const FILE = 'same.png'
@@ -882,14 +882,14 @@ async function inkIn(page: Page, src: string, rel: { x: number; y: number; w: nu
   }, { src, rel })
 }
 
-test('source-backed PNG: menu redraw of a cropped original is reviewed, exported and undone as one change',
-  { tag: '@feature:assets.source-backed-adoption' }, async ({ app, page }, testInfo) => {
-  test.setTimeout(240_000)
-  const source = sourceProject(testInfo.outputPath('source'), false, true)
+async function reviewMenuRedraw(
+  app: (o?: AppOptions) => Promise<RunningApp>, page: Page, directory: string, uncropped: boolean,
+) {
+  const source = sourceProject(directory, false, true)
   const script = path.join(source.figures, 'figure.py')
   writeFileSync(script, readFileSync(script, 'utf8').replace('Guarded source', 'Changed in script'))
   const a = await app({ figures: source.figures })
-  const data = await seed(page.request, a.baseURL, ['a'], 'source-menu-redraw')
+  const data = await seed(page.request, a.baseURL, ['a'], 'source-menu-redraw', { uncropped })
   await page.goto(`${a.baseURL}/${data.query}`)
   const host = object(page, 'a')
   await expect(host).toBeVisible({ timeout: 60_000 })
@@ -899,6 +899,52 @@ test('source-backed PNG: menu redraw of a cropped original is reviewed, exported
   const review = page.locator('[data-source-review="adopt"]')
   await expect(review).toBeVisible({ timeout: 90_000 })
   expect(await data.savedPanel('a')).toEqual(data.objects[0])
+  return { a, source, data, review }
+}
+
+test('source-backed PNG: keeping the original survives adding EPS to a PNG export',
+  { tag: '@feature:assets.source-backed-adoption' }, async ({ app, page }, testInfo) => {
+  test.setTimeout(240_000)
+  const { a, source, data, review } = await reviewMenuRedraw(app, page, testInfo.outputPath('source'), true)
+  await (await only(page.locator('[data-source-review-keep]'))).click()
+  await expect(review).toHaveCount(0)
+  await paintedOriginal(page, 'a', source.png)
+  // A second view can have a live Figure for the same script. It must not
+  // replace this panel's explicit choice when only the format list changes.
+  const live = await page.request.post(`${a.baseURL}/api/engine/render${data.query}`, {
+    data: { id: FILE, patches: [], inline_svg: true },
+  })
+  expect(live.ok()).toBe(true)
+  const dialog = await openOriginalExport(page, 'a')
+  await dialog.locator('[data-export-format="eps"]').click()
+  await expect(dialog.locator('[data-export-preview-stage] [data-export-thumb="file"]')).toBeVisible()
+  const started = page.waitForResponse(r => endpoint(r, '/api/export/start'))
+  await dialog.locator('[data-export-start]').click()
+  const start = await started
+  expect(start.ok()).toBe(true)
+  expect(start.request().postDataJSON().formats.sort()).toEqual(['eps', 'png'])
+  const job = await start.json()
+  const state = async () => {
+    const result = await page.request.get(`${a.baseURL}/api/export/state${data.query}&job_id=${job.job_id}`)
+    expect(result.ok()).toBe(true)
+    return result.json()
+  }
+  await expect.poll(async () => (await state()).status, { timeout: 60_000 }).toMatch(/^(partial|failed|done)$/)
+  const { outputs, status } = await state()
+  expect(status).toBe('partial')
+  expect(outputs).toContainEqual(expect.objectContaining({
+    format: 'eps', status: 'failed', error: expect.objectContaining({ code: 'eps_source_unverified' }),
+  }))
+  const png = outputs.find((file: { format: string }) => file.format === 'png')
+  expect(png.status).toBe('done')
+  expect(readFileSync(path.join(job.export_dir, png.name))).toEqual(source.png)
+  expect(await data.savedPanel('a')).toEqual(data.objects[0])
+})
+
+test('source-backed PNG: menu redraw of a cropped original is reviewed, exported and undone as one change',
+  { tag: '@feature:assets.source-backed-adoption' }, async ({ app, page }, testInfo) => {
+  test.setTimeout(240_000)
+  const { a, source, data } = await reviewMenuRedraw(app, page, testInfo.outputPath('source'), false)
   await (await only(page.locator('[data-source-review-confirm]'))).click()
   const saved = async () => await data.savedPanel('a') as Panel & {
     showsRedraw?: true; sourceBackedFigure?: SourceBackedGuard; figureSnapshot?: { snapshotId: string }

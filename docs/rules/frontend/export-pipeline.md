@@ -43,6 +43,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   （`offers.eps`）、`unavailablePanels`（画布范围画不出的图，点导出前就说）。**缺 route**（validate 还没回来、旧后端、
   算不出）时退回 `exportRoute.ts` 里的 `legacyEmbedsDiskBitmap`——后端判据的镜像，金向量
   `tests/golden/export_route_vectors.json` 看护同源——这是前端里**唯一**还在推算来源的地方，且不比旧行为乐观。
+  勾选 EPS 不替换已选的 PDF 或位图。原图尺寸、透明背景和预检仍按该来源，EPS 在导出时另核 `disk_source_match`。
   画布范围的问题面板（`validationStore`，不在对话框里）不带 route，走退路。看护 `lib/exportRoute.test.ts`、
   `store/exportRouteStore.test.ts`、`components/ExportDialog.test.tsx`（「来源读后端 route」）。
 - **作业活在 `store/exportStore.ts`，不活在对话框里**：关掉弹窗不取消作业。

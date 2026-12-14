@@ -22,22 +22,14 @@ export type ExportRouteScope = 'canvas' | 'original'
  *   就要 worker 现画；没有脚本时后端报 `source_needs_execution` 而不是退回磁盘文件，
  *   所以画布范围下「有无脚本」不影响结论。
  *
- * - 原图范围还受**所选格式**影响：要 EPS 且不要 SVG 时后端 `_export_produce_original` 传
- *   `rerender=True`（`app._original_rerender`），有脚本就重画，哪怕没有 override——此时
- *   未编辑的 PNG 嵌入的也是重画的矢量。画布范围与格式无关。
+ * - 只加 EPS 不改变磁盘位图的选择。EPS 要由同图的活 Figure 单独核验、序列化。
  *
  * 有无脚本看 `assets[fileId].script`，与 `epsAvailability` 同源，不读文档里可能陈旧的 `o.script`。
  */
-/** 镜像 `app._original_rerender`：原图范围里所选格式是否让有脚本的图现画（要 EPS 且不要 SVG） */
-export function originalRerenders(formats: readonly string[]): boolean {
-  return formats.includes('eps') && !formats.includes('svg')
-}
-
 function legacyEmbedsDiskBitmap(
   o: PanelObject,
   assets: Record<string, PanelInfo>,
   scope: ExportRouteScope,
-  formats: readonly string[],
 ): boolean {
   // A historical input is re-rendered from its own execution, never copied
   // from whatever same-name file the current source resolves to.
@@ -53,7 +45,7 @@ function legacyEmbedsDiskBitmap(
     return true
   }
   const hasScript = !!assets[o.fileId]?.script
-  return !hasScript || (sent.length === 0 && !originalRerenders(formats))
+  return !hasScript || sent.length === 0
 }
 
 /* ------------------------- 后端发布的 route（#1209） -------------------------- */
@@ -98,7 +90,7 @@ const sameSet = (a: readonly string[], b: readonly string[]) =>
 
 /**
  * 取某个面板在这份 route 里的那一项。**取不到就是 null**（调用方走退路）：
- * route 不是这个范围的、所选格式与算 route 时不同（格式决定来源：要 EPS 不要 SVG 会让有脚本的图重画）、
+ * route 不是这个范围的、所选格式与算 route 时不同（逐项条件可能不同）、
  * 或同一张图在画布上摆了好几个实例且各自 route 不同（后端以 `id#n` 区分，这里分不出是哪一个，不替它们裁决）。
  */
 export function panelRouteOf(
@@ -133,7 +125,7 @@ export function embedsDiskBitmap(
   if (figureOriginFor(o) !== undefined) return false
   const fromRoute = panelRouteOf(route, scope, o.fileId, formats)
   if (fromRoute) return fromRoute.embeds_disk_bitmap
-  return legacyEmbedsDiskBitmap(o, assets, scope, formats)
+  return legacyEmbedsDiskBitmap(o, assets, scope)
 }
 
 /** 这个面板的 route 是否说「画不出」（画布范围：带编辑的图找不到脚本，后端会报 `source_needs_execution`） */
@@ -163,8 +155,7 @@ export function svgNeedsRunPanels(
 
 /**
  * 「原图范围这次会不会照抄源位图」（对话框的像素预览 / 透明背景开关读它）。
- * route 在手：读它；没有 route：`embedsDiskBitmap` 的退路——它把「要 EPS 且不要 SVG 时有脚本的图会被重画」也算进去
- * （旧的对话框内联判据漏了这一条，会对着一张即将被重画的图报源像素网格）。
+ * 优先读本次请求的 route。等待 route 时也按用户选中的原件或重画帧判断。
  */
 export function copiesSourceVerbatim(args: {
   scope: ExportRouteScope
