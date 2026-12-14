@@ -530,12 +530,25 @@ export const POLL_TIMEOUT = 'change_plan_poll_timeout'
 const hist = (key: string, values?: Record<string, unknown>) => msg(`history.${key}`, values, 'workspace')
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** 文档里的这张图（只认当前这份文档、当前这张画布） */
-export function panelOf(e: Pick<PlanEntry, 'panelId' | 'documentId' | 'loadSeq' | 'canvasId'>): PanelObject | null {
-  const s = useDocumentStore.getState()
-  if (s.documentId !== e.documentId || s.loadSeq !== e.loadSeq || s.activeCanvasId !== e.canvasId) return null
+/**
+ * 这份方案对应的那张图。**待确认**的卡只认发起时的那份文档、那张画布、那一次载入（落地要写这张图，不借别份文档的）。
+ * **已应用**的卡是文档里的既成事实（修改已经写在排版文件里）：回首页再进同一个项目、同一份排版重新载入后，
+ * 载入代与文档 id 都换了，但图的 id 与它的修改还在文件里——按「同 id、同一个素材」认回当前文档里的那张图，
+ * 好让卡片据「这张图此刻的修改是否仍是应用时写下的那份」推出状态，而不是因为找不到图就报「原图改过了」（#2892）。
+ */
+export function locatePlanPanel(
+  s: Pick<ReturnType<typeof useDocumentStore.getState>, 'documentId' | 'loadSeq' | 'activeCanvasId' | 'doc'>,
+  e: Pick<PlanEntry, 'panelId' | 'documentId' | 'loadSeq' | 'canvasId'> & Partial<Pick<PlanEntry, 'status' | 'source'>>,
+): PanelObject | null {
   const o = s.doc.objects.find((x) => x.id === e.panelId)
-  return o?.type === 'panel' ? o : null
+  if (o?.type !== 'panel') return null
+  if (s.documentId === e.documentId && s.loadSeq === e.loadSeq && s.activeCanvasId === e.canvasId) return o
+  return e.status === 'applied' && e.source && o.fileId === e.source.fileId && (o.script ?? null) === (e.source.script ?? null) ? o : null
+}
+
+/** 文档里的这张图（见 `locatePlanPanel`） */
+export function panelOf(e: Parameters<typeof locatePlanPanel>[1]): PanelObject | null {
+  return locatePlanPanel(useDocumentStore.getState(), e)
 }
 
 const pending = new Set<string>()
