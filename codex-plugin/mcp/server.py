@@ -2147,7 +2147,9 @@ def main() -> int:
                     f"改用桌面版的 {newer[0]}，交棒。",
                     file=sys.stderr,
                 )
-                return _hand_off_cmd(newer)
+                return _hand_off_cmd(
+                    [*newer, *argv]
+                )  # 带上启动参数（`--self-check` 等），与解释器交棒一致
         if resolution["python"]:
             print(
                 f"tavotto-mcp: 引擎解释器 {resolution['python']}"
@@ -2168,7 +2170,7 @@ def main() -> int:
             print(
                 f"tavotto-mcp: 桌面版的 {desktop_cmd[0]} 自带 MCP 服务端，交棒。", file=sys.stderr
             )
-            return _hand_off_cmd(desktop_cmd)
+            return _hand_off_cmd([*desktop_cmd, *argv])
     if diag.get("engine"):
         resolution = {**resolution, "found_engine": diag["engine"]}
     if "index" in diag:

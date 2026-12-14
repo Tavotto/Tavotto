@@ -1158,9 +1158,9 @@ def test_hand_off_to_the_desktop_cli_points_it_at_the_plugins_canvas(tmp_path, m
 # ---- #2883：PATH 上遗留的旧引擎不许压过同机更新的桌面版 ----
 
 
-def _stale_engine_main(monkeypatch, *, source, desktop_cmd, handed: list):
+def _stale_engine_main(monkeypatch, *, source, desktop_cmd, handed: list, argv=None):
     """让 `main()` 走到「resolve 选中了一个引擎」那一步，记录它交棒给了谁。"""
-    monkeypatch.setattr(launcher.sys, "argv", ["server.py"])
+    monkeypatch.setattr(launcher.sys, "argv", ["server.py", *(argv or [])])
     monkeypatch.setattr(launcher, "_current_engine_ok", lambda: False)
     # 先 setenv 再 delenv：交棒前 `main()` 会写 _EXECED_ENV，不先登记就漏给后面起子进程的用例
     monkeypatch.setenv(launcher._EXECED_ENV, "")
@@ -1176,6 +1176,20 @@ def _stale_engine_main(monkeypatch, *, source, desktop_cmd, handed: list):
     monkeypatch.setattr(launcher, "newer_desktop_mcp_command", lambda have: desktop_cmd)
     monkeypatch.setattr(launcher, "_hand_off", lambda py, argv: handed.append(("engine", py)) or 0)
     monkeypatch.setattr(launcher, "_hand_off_cmd", lambda cmd: handed.append(("desktop", cmd)) or 0)
+
+
+def test_handing_off_to_the_desktop_cli_forwards_launcher_arguments(monkeypatch):
+    """`server.py --self-check` 交棒给桌面版时参数不能丢，否则冒烟检查会卡在等 MCP 输入。"""
+    handed: list = []
+    _stale_engine_main(
+        monkeypatch,
+        source="discovered",
+        desktop_cmd=["/App/tavotto-cli", "mcp"],
+        handed=handed,
+        argv=["--self-check"],
+    )
+    assert launcher.main() == 0
+    assert handed == [("desktop", ["/App/tavotto-cli", "mcp", "--self-check"])]
 
 
 def test_a_stale_discovered_engine_yields_to_the_newer_desktop_cli(monkeypatch):
