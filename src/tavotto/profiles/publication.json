@@ -143,6 +143,7 @@
         "palette-semantic": "suggestion",
         "palette-line-markers": "suggestion",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -222,6 +223,7 @@
         "text-weight-policy": "suggestion",
         "palette-semantic": "suggestion",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -335,6 +337,7 @@
         "text-overlap": "warn",
         "unapplied-override": "warn",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -464,6 +467,7 @@
         "text-overlap": "warn",
         "unapplied-override": "error",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     }

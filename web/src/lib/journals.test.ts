@@ -168,6 +168,8 @@ describe('golden 向量（与 Python 同一份）', () => {
       advisory_paths: ADVISORY_PATHS,
       advisory_qualifiers: ['recommended', 'typical'],
       advisory_check: 'font-size-recommended',
+      sans_advisory_paths: ['font_family.latin_accepted', 'info.font_names_raw'],
+      family_advisory_check: 'font-family-serif',
       advisory_roles: [...ADVISORY_ROLES],
       error_codes: [...JOURNAL_ERROR_CODES],
     })

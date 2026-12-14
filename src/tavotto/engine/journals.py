@@ -128,6 +128,11 @@ ADVISORY_PATHS = {
 }
 ADVISORY_QUALIFIERS = ("recommended", "typical")
 ADVISORY_CHECK = "font-size-recommended"
+#: 期刊要求无衬线字体的建议性提示（suggestion 级）：从这两条规则里认——`font_family.latin_accepted`（名单里**全是**无衬线）
+#: 或 `info.font_names_raw`（原话明说 sans-serif）。名单是 exact 时已折进判据（`font-family-substituted` 对名单外的
+#: 一律报），不再重复提示。严格同源对：`journals.ts` 的 `SANS_ADVISORY_PATHS` / `FAMILY_ADVISORY_CHECK`。
+SANS_ADVISORY_PATHS = ("font_family.latin_accepted", "info.font_names_raw")
+FAMILY_ADVISORY_CHECK = "font-family-serif"
 BUMPED_SEVERITY = "warn"
 #: 底里值是 null 的字段，类型本来无从比；这几个得是数（栏宽 null = 没规定，写了就是毫米数）
 KIND_OVERRIDES = {
@@ -603,6 +608,44 @@ def load_catalog(catalog: dict | None = None) -> dict:
     return validate_catalog(_read_document() if catalog is None else catalog)
 
 
+def _sans_advisory(catalog: dict, journal_id: str) -> dict | None:
+    """期刊要求无衬线字体时的建议性提示（只产生 suggestion 级提示，不是判据）；没有就 None。
+
+    先看 `font_family.latin_accepted`（非 exact、名单非空且没有一个是衬线），再看 `info.font_names_raw` 的原话。
+    带期刊名（出版社声明的归出版社）与原话，预检提示里要引用。
+    """
+    effective = _effective_rules(catalog, journal_id)
+    journal = catalog["journals"][journal_id]
+    pub = catalog["publishers"][journal["publisher"]]
+    for path in SANS_ADVISORY_PATHS:
+        eff = effective.get(path)
+        if eff is None or eff["unset"]:
+            continue
+        rule = eff["rule"]
+        value = rule["value"]
+        fonts: list[str] = []
+        if path == "font_family.latin_accepted":
+            if _folds(path, rule) or not isinstance(value, list) or not value:
+                continue
+            if not all(isinstance(f, str) and f.strip() for f in value):
+                continue
+            if any(profiles_mod.is_serif_font_name(f) for f in value):
+                continue
+            fonts = [f for f in value]
+        elif not profiles_mod.text_requires_sans_serif(value):
+            continue
+        owner = pub if eff["rule_scope"] == "publisher" else journal
+        return {
+            "check": FAMILY_ADVISORY_CHECK,
+            "role": "sans_required",
+            "fonts": fonts,
+            "qualifier": rule.get("qualifier", "exact"),
+            "journal": owner["label"],
+            "quote": rule["quote"],
+        }
+    return None
+
+
 def _override_of(catalog: dict, journal_id: str) -> dict:
     """折成嵌套覆盖；再按 `SEVERITY_BUMP` 把期刊填了值的检查从 suggestion 抬到 warn。
 
@@ -637,6 +680,9 @@ def _override_of(catalog: dict, journal_id: str) -> dict:
             continue
         _fold(path, rule["value"], out)
         folded.append(path)
+    sans = _sans_advisory(catalog, journal_id)
+    if sans:
+        advisories.append(sans)
     if "page_columns" in out:
         # 元素形状不对时这里不抛：交给折叠后的整体校验报 journal_merge_invalid
         exact = sorted(

@@ -125,6 +125,7 @@ describe('等级', () => {
     expect(severityOf({ ...old, severity: { ...rest, 'raster-dpi-kind-hint': 'warn' } }, 'raster-dpi-kind-hint')).toBe('warn')
     expect(UNREGISTERED_SEVERITY).toEqual({
       'raster-dpi-kind-hint': 'suggestion',
+      'font-family-serif': 'suggestion',
       'canvas-text-not-verifiable': 'not_verifiable',
     })
   })

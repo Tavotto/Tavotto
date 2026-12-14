@@ -543,6 +543,35 @@ def _advise_font(profile: dict, eff: float, sink: _Sink, ids: dict, detail_eff: 
     )
 
 
+def _sans_advice(profile: dict) -> dict | None:
+    """期刊要求无衬线字体的提示（`advisories` 里 `font-family-serif`，只产生 suggestion 级提示，不是判据）。"""
+    for a in profile.get("advisories") or []:
+        if isinstance(a, dict) and a.get("check") == "font-family-serif":
+            return a
+    return None
+
+
+def _add_serif_advice(
+    advice: dict, family: str, sink: _Sink, ids: dict, *, canvas: bool = False
+) -> None:
+    """图里用了衬线字体而期刊要求无衬线：suggestion，引用期刊原文。"""
+    journal, quote = advice["journal"], advice["quote"]
+    text = (
+        f"{'画布文字' if canvas else '图内文字'}用的是衬线字体 {family}；"
+        f"{journal} 的作者指南要求无衬线字体（原文：{quote}）"
+    )
+    sink.add(
+        "font-family-serif",
+        text,
+        message=(
+            "textFontFamilySerifAdvised" if canvas else "fontFamilySerifAdvised",
+            {"family": family, "journal": journal, "quote": quote},
+        ),
+        detail={"family": family},
+        **ids,
+    )
+
+
 def _check_panel_fonts(panel: dict, profile: dict, sink: _Sink) -> None:
     manifest = panel.get("manifest")
     if not isinstance(manifest, dict):
@@ -563,6 +592,8 @@ def _check_panel_fonts(panel: dict, profile: dict, sink: _Sink) -> None:
     cjk_ok = {str(x).lower() for x in (cjk.get("accepted") or [])}
     weights = profile.get("text_weight_policy") or {}
 
+    sans = _sans_advice(profile)
+    serif_gids: dict[str, tuple[str, list[str]]] = {}  # 小写族名 → (原样族名, 用它的元素 gid)
     hidden_legends = _hidden_legends(manifest)
     for el, size in _iter_font_elements(manifest, hidden_legends):
         gid = el.get("gid", "")
@@ -607,6 +638,8 @@ def _check_panel_fonts(panel: dict, profile: dict, sink: _Sink) -> None:
         text = _field(el, "text")
         if isinstance(family, str) and family:
             low = family.lower()
+            if sans is not None and profiles_mod.is_serif_font_name(family):
+                serif_gids.setdefault(low, (family, []))[1].append(gid)
             if accepted and low not in accepted:
                 sink.add(
                     "font-family-substituted",
@@ -692,6 +725,11 @@ def _check_panel_fonts(panel: dict, profile: dict, sink: _Sink) -> None:
                     gids=[gid],
                     detail={"role": role, "want": want, "got": got},
                 )
+    # 期刊要求无衬线、图里用了衬线：每个（面板，字体）一条，gids 列出用它的全部文字——
+    # 一张图的 40 个刻度标签都是 Times，用户要看到的是「这个字体」，不是 40 行同样的话
+    if sans is not None:
+        for family, gids in serif_gids.values():
+            _add_serif_advice(sans, family, sink, {"object_ids": [pid], "gids": gids})
 
 
 #: 「数据线」线宽下限判的图元（`min_line_width_pt`）。严格同源对：`preflight.ts` 的 `DATA_LINE_ROLES`。
@@ -1594,6 +1632,7 @@ def _check_texts(spec: dict, profile: dict, sink: _Sink) -> None:
     fam = profile.get("font_family") or {}
     accepted = {str(x).lower() for x in (fam.get("latin_accepted") or [])}
     flagged = {str(x).lower() for x in (fam.get("latin_substitutes_flagged") or [])}
+    sans = _sans_advice(profile)
     for t in spec.get("texts") or []:
         if t.get("hidden"):
             continue
@@ -1623,6 +1662,8 @@ def _check_texts(spec: dict, profile: dict, sink: _Sink) -> None:
         # 于是规范里那条族约束必须看得见它们——**新增一条能违反规则的路，
         # 就要同时把检查的范围扩到那条路上**，否则规范窄过了它想守的东西。
         family = str(t.get("font_family") or "")
+        if family and sans is not None and profiles_mod.is_serif_font_name(family):
+            _add_serif_advice(sans, family, sink, {"object_ids": [tid]}, canvas=True)
         if family and accepted and family.lower() not in accepted:
             known = family.lower() in flagged
             sink.add(
