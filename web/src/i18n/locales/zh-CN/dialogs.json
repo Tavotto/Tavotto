@@ -1603,11 +1603,11 @@
           "launcher": "加启动脚本",
           "launcherEnv": "启动脚本里设 {{env}}",
           "data_link": "把 {{asked}} 指到 {{linked}}",
-          "execution": "改用{{mode}}运行"
+          "execution": "改用{{mode}}"
         },
         "mode": {
-          "safe": "安全模式",
-          "native": "本机 Python"
+          "safe": "安全运行",
+          "native": "本机 Python 运行"
         },
         "shape": {
           "env_var_missing": "缺环境变量",
@@ -1620,7 +1620,7 @@
           "script_is_library": "只定义了函数",
           "missing_dependency": "缺少包",
           "script_uses_gui_dialog": "会弹文件对话框",
-          "safe_file_operation_blocked": "安全模式拦下了文件操作",
+          "safe_file_operation_blocked": "安全运行下无法完成文件操作",
           "other": "其他问题"
         },
         "clearBody_other": "删掉全部 {{count}} 条？删了找不回。",
