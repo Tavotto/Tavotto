@@ -722,7 +722,12 @@ def test_native_grid_cannot_override_page_geometry_or_pixel_budgets(real_host, t
         ((270, 161), "pixel_budget_exceeded"),
     ):
         with pytest.raises(rc.RenderChildError) as exc:
-            real_host.render(pdf, dpi=72, page_size_pt=(270, 160), native_grid=grid)
+            real_host.render(
+                pdf,
+                dpi=72,
+                page_size_pt=(270, 160),
+                native_grid=rc.NativeGrid(size_px=grid, sampling=None),
+            )
         assert exc.value.code == code and real_host.requests == before
     target = tmp_path / "bad.rgba"
     for grid, code in (((272, 160), "bad_request"), ((270, 161), "pixel_budget_exceeded")):
@@ -732,10 +737,16 @@ def test_native_grid_cannot_override_page_geometry_or_pixel_budgets(real_host, t
                 pdf=str(pdf),
                 out=str(target),
                 dpi=72,
-                native_grid=grid,
+                native_grid=rc.NativeGrid(size_px=grid, sampling=None),
                 max_pixels=real_host.max_pixels,
             )
         assert exc.value.code == code
+        assert not target.exists()
+    for sampling in ((1, 1, 1.5, 0), (1, -1, 0, 0), (2, 1, 0, 0), (1, 1, 0, "x")):
+        native = {"size_px": (270, 160), "sampling": sampling}
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.request("render", pdf=str(pdf), out=str(target), dpi=72, native_grid=native)
+        assert exc.value.code == "bad_request"
         assert not target.exists()
 
 

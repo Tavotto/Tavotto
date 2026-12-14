@@ -104,7 +104,7 @@ order: 210
     **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape / path / pathText，坐标已由前端换算到导出页面、
     图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 面板框 + 留白，面板在左、上留白处，标注按层叠顺序摆放」的
     画布请求交给 `_export_produce_rendercore`——标注绘制只有 RenderCore 一份。PDF / SVG / PNG / TIFF 直接出自这份合成（SVG 能力与整版一致：同一个源整版给不出 SVG 时这里给同一个稳定码）；
-    位图按各轴的源像素数与图幅反推密度。等密度时优先取长边减小图幅读数取整误差。按裁后图幅与留白确定两轴的原图网格，
+    位图由 `raster.original_grid` 按各轴的源像素数与图幅反推密度。等密度时优先取长边减小图幅读数取整误差。按裁后图幅与留白确定两轴的原图网格，
     整页与分带均按这个网格渲染，只有横纵密度不同才做面积平均。**EPS**（自写叠加，ADR 0046 补记；**不用 Ghostscript / 任何外部程序**）：
     worker 的 matplotlib 照旧出原图 EPS，`engine/epsoverlay.compose` 把它按 EPSF 嵌入惯例（保存状态 + `/showpage {} def` + `%%BeginDocument`…`%%EndDocument` 原样嵌入 + 恢复）
     放进外层 EPS（BoundingBox = 图幅），再叠 `rendercore/epswriter.overlay_ps` 把 `plan.compile_page` 为同一组标注编出的 IR 写成的 PostScript 运算符（路径 / 填充 / 描边 / 线型 / 裁剪 / 变换；
@@ -122,7 +122,8 @@ order: 210
     任一存在时走同一条 `_export_produce_original_annotated`：面板节点原样带这五个字段（`plan._panel_node` → `placement.place`，几何唯一出处），
     面板框 = `OriginalSource.box_mm`（图幅 × 裁剪，90°/270° 对调；前端同源 `originalExportBox`），页面 = 框 + 留白；位图横纵密度不同且转 90° 时 `raster_target` 的两轴密度对调；
     EPS 经 `epsoverlay.compose(placement=(matrix, clip))` 用同一个 placement 矩阵嵌原图；`opacity < 1` 的 EPS 不带 `eps_opaque` 时逐项失败 `eps_annotations_unsupported`（`group_opacity`）。
-    PDF 图像变换、裁剪路径与页面框保留十位小数。与页面轴平行的图像在裁剪后为 PDFium 的向外取整留出至多 1/64 源像素的舍入余量。
+    PDF 图像变换、裁剪路径与页面框保留十位小数。与页面轴平行的图像和裁剪框各为 PDFium 的向外取整留出至多 1/64 源像素的舍入余量。
+    原图等密度位图带正负留白时，按源像素间距采样整页，面板原点对齐像素边界，标注与面板一起移动。页面取整不拉伸照片。
     合并 PDF 的计划身份逐页包含 `clip`，变化一页的蒙版也会改变计划。
     不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（分别比对已知源像素与等尺寸整版导出）。
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。

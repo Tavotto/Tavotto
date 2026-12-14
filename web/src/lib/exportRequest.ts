@@ -521,7 +521,7 @@ function fnv1a(text: string, seed: number): string {
 /** 与 RenderCore 及原图网格的 Python round 一致，恰好半像素取偶数，最小一像素。 */
 const rasterCount = (value: number) => Math.max(1, pyRound(value, 0))
 
-/** 位图原件合成后的两轴像素数。与 _export_produce_original_annotated 一样按源图密度算，90° 对调。 */
+/** 位图原件合成后的两轴像素数。与 raster.original_grid 一样按源图密度算，90° 对调。 */
 export function originalRasterGrid(
   box: { w: number; h: number },
   spec: Pick<OriginalOutputSpec, 'sourceKind' | 'widthMm' | 'heightMm' | 'pixelWidth' | 'pixelHeight'>,

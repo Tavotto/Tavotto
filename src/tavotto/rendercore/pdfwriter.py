@@ -127,17 +127,15 @@ def _image_numbers(values: tuple[float, ...]) -> str:
     return " ".join(_num(v, 10) for v in values)
 
 
-def _image_sampling_matrix(width: int, height: int) -> ir.Matrix:
+def _image_inset(width: int, height: int) -> float:
     """让对齐到像素的图像边界在 PDFium 单精度运算后仍落在原来的像素内。
 
     PDFium 把图像的设备包围盒向外取整。落位、页面缩放和翻转的浮点误差会把
     例如 -10 变成 -10.000001，凭空多采一列，裁剪后整张照片都可能偏移。
-    仅在裁剪完成后给图像两端各留 8 个 float32 epsilon 的舍入余量，
-    最多 1/64 个源像素。页面、裁剪路径和标注坐标不动，JPEG 仍然直通。
+    图像与裁剪框两端各留 8 个 float32 epsilon 的舍入余量，最多 1/64 个源像素。
+    否则带留白时，裁剪框向外取整还可能把已裁掉的一列画回留白。JPEG 仍然直通。
     """
-    inset = min(8 * 2**-23, 1 / (64 * max(width, height)))
-    scale = 1 - 2 * inset
-    return scale, 0, 0, scale, inset, inset
+    return min(8 * 2**-23, 1 / (64 * max(width, height)))
 
 
 def glyph_width_1000(face, gid: int) -> float:
@@ -626,16 +624,22 @@ class PdfWriter:
         if node.opacity < 1.0:
             parts.append(f"/{self._gs(rec, node.opacity, node.opacity)} gs")
         parts.append(_image_numbers(pl.matrix) + " cm")
+        # 只处理与页面轴平行的图。斜切 / 任意角度放置仍由图像自身决定边缘覆盖率。
+        inset = (
+            _image_inset(fact["width"], fact["height"])
+            if ctm == ir.IDENTITY and node.rotate_cw_deg % 90 == 0
+            else 0
+        )
         # An Image XObject already owns its unit-square boundary. Repeating it
         # as a clip multiplies edge coverage after shear/rotation (and SMask).
         # A genuine crop still needs its independently chosen clip.
         if node.crop not in (None, (0, 0, 1, 1)):
-            parts.append(_image_numbers(pl.clip) + " re W n")
-        # 只处理与页面轴平行的图。斜切 / 任意角度放置仍由图像自身决定边缘覆盖率。
-        if ctm == ir.IDENTITY and node.rotate_cw_deg % 90 == 0:
-            parts.append(
-                _image_numbers(_image_sampling_matrix(fact["width"], fact["height"])) + " cm"
-            )
+            x, y, w, h = pl.clip
+            d = min(inset, w / 64, h / 64)
+            parts.append(_image_numbers((x + d, y + d, w - 2 * d, h - 2 * d)) + " re W n")
+        if inset:
+            scale = 1 - 2 * inset
+            parts.append(_image_numbers((scale, 0, 0, scale, inset, inset)) + " cm")
         # 直通的 JPEG 带方向标记：单位正方形 → 单位正方形的摆正矩阵排在裁剪之后（裁剪框是按摆正后的图算的）、
         # `Do` 之前，字节不重编码（`rasterio.ORIENTATION_MATRIX`）
         orientation = int(fact.get("orientation", 1))

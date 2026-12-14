@@ -31,6 +31,7 @@ from pathlib import Path
 from ..engine import artifactinspect, exportjob, exportreq
 from . import BACKEND_NAME, banded, identity, ir, pdfwriter, plan, raster, svgwriter
 from .hbshaper import HbFaceProvider
+from .renderchild import NativeGrid
 from .renderhost import RenderChildError, RenderHost
 from .sources import SourceError, SourceResolver, read_frozen
 
@@ -50,7 +51,7 @@ def produce(
     provider: HbFaceProvider,
     host: RenderHost | None = None,
     math: dict | None = None,
-    raster_target: tuple[int, int, float, float] | None = None,
+    raster_target: raster.OriginalGrid | None = None,
 ) -> list[exportjob.Produced]:
     req = job.request
     job.check_cancelled()
@@ -256,24 +257,25 @@ def produce(
             max(1, int(round(rp.page.width_pt * dpi / 72.0))),
             max(1, int(round(rp.page.height_pt * dpi / 72.0))),
         ]
+        render_grid = (planned_px[0], planned_px[1])
         native_grid = None
-        resample = False
+        resample_dpi = None
         if raster_target is not None:
             # 源图像素与留白已确定最终网格。PDFium 读到的页框只有单精度，半像素处
             # 重新推算既会偏一行，也可能让下采样的输入小于目标。
-            width, height, dx, dy = raster_target
-            resample = dx != dy
-            native_grid = (
-                (max(width, planned_px[0]), max(height, planned_px[1]))
-                if resample
+            width, height = raster_target.size_px
+            resample_dpi = raster_target.resample_dpi
+            render_grid = (
+                (max(width, render_grid[0]), max(height, render_grid[1]))
+                if resample_dpi
                 else (width, height)
             )
+            native_grid = NativeGrid(size_px=render_grid, sampling=raster_target.sampling)
             planned_px = [width, height]
         h = host if host is not None else _shared_host()
         try:
-            render_grid = native_grid or (planned_px[0], planned_px[1])
             if banded.needs_bands(h, render_grid):
-                if resample:
+                if resample_dpi:
                     raise ValueError("resampled raster export is not supported for banded sizes")
                 # 超出单张预算：按行带渲染、边收边写（ADR 0077 P2）；预算以内的照旧整页一次（逐字节同从前）
                 banded_files = {
@@ -286,7 +288,7 @@ def produce(
                     pdf_tmp,
                     dpi=float(dpi),
                     size_px=render_grid,
-                    native_grid=native_grid is not None,
+                    native_grid=native_grid,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
                     transparent=rp.page.background is None,
                     png=banded_files.get(exportreq.FORMAT_PNG),
@@ -307,13 +309,13 @@ def produce(
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
                     **({"native_grid": native_grid} if native_grid is not None else {}),
                 )
-                if resample and raster_target is not None:
+                if resample_dpi:
                     buf = raster.resample_area(
                         buf,
-                        raster_target[0],
-                        raster_target[1],
-                        dpi=raster_target[2],
-                        dpi_y=raster_target[3],
+                        planned_px[0],
+                        planned_px[1],
+                        dpi=resample_dpi[0],
+                        dpi_y=resample_dpi[1],
                     )
                 raster_facts = {
                     "renderer": "pdfium",

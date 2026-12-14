@@ -96,11 +96,16 @@ def test_banded_pixels_match_a_whole_page_render_within_antialiasing_noise(
     assert _tiff_pixels(tmp_path / "b.tiff") == pixels
 
 
-def test_bands_keep_the_source_grid_across_rounding_boundaries(host, tmp_path, monkeypatch):
+@pytest.mark.parametrize("padded", [False, True])
+def test_bands_keep_the_source_grid_across_rounding_boundaries(host, tmp_path, monkeypatch, padded):
     """整张与逐带按同一原图网格出图。上下重叠不增加最终行数，两个容器共用同一组像素。"""
     (w, h), page_pt = _size(U06_PDF, host)
     grid = (w + 1, h - 1)
-    whole = host.render(U06_PDF, dpi=DPI, page_size_pt=page_pt, native_grid=grid)
+    native = renderchild.NativeGrid(
+        size_px=grid,
+        sampling=(grid[0] / page_pt[0], grid[1] / page_pt[1], 0.25, -0.125) if padded else None,
+    )
+    whole = host.render(U06_PDF, dpi=DPI, page_size_pt=page_pt, native_grid=native)
     assert (whole.width, whole.height) == grid
     _small_bands(monkeypatch, host, grid)
     facts = banded.write_banded(
@@ -109,7 +114,7 @@ def test_bands_keep_the_source_grid_across_rounding_boundaries(host, tmp_path, m
         dpi=DPI,
         size_px=grid,
         page_size_pt=page_pt,
-        native_grid=True,
+        native_grid=native,
         transparent=False,
         png=tmp_path / "grid.png",
         tiff=tmp_path / "grid.tiff",

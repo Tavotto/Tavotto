@@ -49,6 +49,49 @@ class RasterError(ValueError):
 
 
 @dataclass(frozen=True)
+class OriginalGrid:
+    """单图合成的目标网格。页面与所有标注保留逻辑坐标，栅格化时统一换算成像素。"""
+
+    size_px: tuple[int, int]
+    dpi: float
+    resample_dpi: tuple[float, float] | None = None
+    sampling: tuple[float, float, float, float] | None = None
+
+
+def original_grid(
+    source_px: tuple[int, int],
+    figure_mm: tuple[float, float],
+    page_mm: tuple[float, float],
+    pad_mm: tuple[float, float, float, float] | None,
+    *,
+    swaps: bool,
+) -> OriginalGrid:
+    """各轴像素数以源图密度为准，转 90° 时对调。与前端 originalRasterGrid 同源。"""
+    fw, fh = figure_mm
+    dx, dy = source_px[0] * 25.4 / fw, source_px[1] * 25.4 / fh
+    # 素材宽高按 0.001 mm 取整，短边反推的密度误差乘到长边可能多出整行像素。
+    dpi = dy if fh > fw else dx
+    if swaps:
+        dx, dy = dy, dx
+    w, h = page_mm
+    size = (max(1, round(w * dx / 25.4)), max(1, round(h * dy / 25.4)))
+    if (
+        abs(dy - dx) > 0.005 * min(dx, dy)
+        or abs(w * dpi / 25.4 - size[0]) > 1
+        or abs(h * dpi / 25.4 - size[1]) > 1
+    ):
+        # 两轴密度确实不同：先按高密度等比合成，再面积平均到源像素网格。
+        return OriginalGrid(size, max(dx, dy), resample_dpi=(dx, dy))
+    if not pad_mm:
+        return OriginalGrid(size, dpi)
+
+    # 留白可以是任意 mm（含负值）。把整页拉伸到取整后的宽高会连照片也缩放，
+    # 裁剪边缘就会多出一列。整页按源图采样，只把图像左上角移到最近的像素边界。
+    x, y = pad_mm[0] * dx / 25.4, pad_mm[1] * dy / 25.4
+    return OriginalGrid(size, dpi, sampling=(dx / 72, dy / 72, round(x) - x, round(y) - y))
+
+
+@dataclass(frozen=True)
 class RasterBuffer:
     width: int
     height: int
@@ -342,6 +385,8 @@ def resample_area(
 
 
 __all__ = [
+    "OriginalGrid",
+    "original_grid",
     "resample_area",
     "DOCUMENT_MAX_PIXELS",
     "SOURCE_MAX_PIXELS",

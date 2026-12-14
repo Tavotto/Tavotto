@@ -36,6 +36,7 @@ from .renderchild import (
     DEFAULT_MAX_PIXELS,
     DEFAULT_MAX_TOTAL_PIXELS,
     ERROR_CODES,
+    NativeGrid,
     RenderChildError,
     band_rows_for,
     child_argv,
@@ -324,7 +325,7 @@ class RenderHost:
         page_size_pt: tuple[float, float] | None = None,
         timeout: float | None = None,
         band: tuple[int, int] | None = None,
-        native_grid: tuple[int, int] | None = None,
+        native_grid: NativeGrid | None = None,
     ) -> RasterBuffer:
         """页 → `RasterBuffer`（RGBA，straight alpha，父进程自己的字节）。
 
@@ -332,7 +333,7 @@ class RenderHost:
         调用）：`page_size_pt` 已知时精确判；未知时只能粗判（按宽的方形上界），精确的那一次由 child 在
         打开页面之后再判——两侧都判，父侧判不了的 child 兜底。
         """
-        if native_grid is not None and (dpi is None or page_size_pt is None):
+        if native_grid is not None and (dpi is None or not page_size_pt):
             raise RenderChildError("bad_request", "原图像素网格需要图幅和 dpi")
         if (width_px is None) == (dpi is None):
             raise RenderChildError("bad_request", "width_px 与 dpi 二选一")
@@ -402,7 +403,7 @@ class RenderHost:
             if (
                 band is None
                 and native_grid is not None
-                and (resp.get("width"), resp.get("height")) != native_grid
+                and (resp.get("width"), resp.get("height")) != full
             ):
                 raise RenderChildError("render_child_protocol", "child 响应与原图像素网格不符")
             if band is not None and (resp.get("band_y0"), resp.get("height")) != (

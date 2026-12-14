@@ -341,6 +341,51 @@ def test_rotation_swaps_the_page_and_moves_the_corners(env):
     assert pix.pixel(5, 5)[:3] == (255, 255, 255)
 
 
+@pytest.mark.parametrize(
+    ("rotation", "margins"),
+    [(0, (-15, 0, 30, 15)), (90, (-15, 0, 30, 15)), (270, (15, 30, 15, 0))],
+)
+def test_margins_keep_native_pixels_and_never_reveal_the_cropped_edge(env, rotation, margins):
+    """量照片本身与留白交界处的每个像素。只核对页面尺寸会放过错列、裁掉的像素漏出来。"""
+    from PIL import Image, ImageOps
+
+    client, figs = env
+    w, h = 191, 113
+    pixels = bytes(c for y in range(h) for x in range(w) for c in (x, y, (127 * x + 59 * y) % 256))
+    image = Image.frombytes("RGB", (w, h), pixels)
+    image.save(figs / "margin.png", dpi=(300, 300))
+    m.open_project(str(figs))
+    asset = next(
+        p for p in client.get("/api/panels").get_json()["panels"] if p["id"] == "margin.png"
+    )
+    x, y, right, bottom = (27, 22, 172, 104) if rotation else (0, 0, w, h)
+    request = _original(
+        ["png", "tiff"],
+        figure_id=asset["id"],
+        w_mm=asset["native_w_mm"],
+        h_mm=asset["native_h_mm"],
+        px_w=w,
+        px_h=h,
+        crop={"x": x / w, "y": y / h, "w": (right - x) / w, "h": (bottom - y) / h},
+        flip_h=not rotation,
+        rotation=rotation,
+        pad_mm=[round(n * 25.4 / 300, 3) for n in margins],
+    )
+    expected = image.crop((x, y, right, bottom))
+    expected = expected.rotate(-rotation, expand=True) if rotation else ImageOps.mirror(expected)
+    left, top, right, bottom = margins
+    page = Image.new(
+        "RGB", (expected.width + left + right, expected.height + top + bottom), "white"
+    )
+    page.paste(expected, (left, top))
+    status, body = _post(client, request)
+    assert status == 200, body
+    for fmt in ("png", "tiff"):
+        with Image.open(_path(body, fmt)) as exported:
+            assert exported.size == page.size
+            assert exported.convert("RGB").tobytes() == page.tobytes()
+
+
 @pytest.mark.parametrize(("pad", "expected"), [(0.05, (102, 210)), (0.35, (104, 212))])
 @pytest.mark.parametrize("rotation", [0, 90])
 def test_half_pixel_padding_renders_on_the_native_grid(env, pad, expected, rotation):
