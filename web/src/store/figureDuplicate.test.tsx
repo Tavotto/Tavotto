@@ -188,6 +188,15 @@ describe('建完后选中副本：等下一份权威 manifest 里出现才选', 
     expect(takeCopyFocusSkip('axes_0.ylabel')).toBe(false)
   })
 
+  it('程序选中的标记没被属性页取走（批量选中时它不挂载）：用户随后改选区，旧标记作废，之后显式点这个副本照常抢焦点（#2864）', () => {
+    const made = duplicateFigureElements('p1', ['axes_0.title'])
+    seedExact(panelNow(), withCopies(made), 2)
+    expect(useUiStore.getState().selectedGids).toEqual(made)
+    useUiStore.getState().setSelectedGids(['axes_0.ylabel']) // 用户点了别的
+    useUiStore.getState().setSelectedGids(made) // 又点回这个副本：这是显式选中
+    expect(takeCopyFocusSkip(made[0])).toBe(false)
+  })
+
   it('撤销：取消待选中，之后清单里即使再出现也不选（撤销回来的那一版还没画好时也一样）', () => {
     const made = duplicateFigureElements('p1', ['axes_0.title'])
     // 撤销后的那一版此刻还没有权威清单：只靠「copy_of 已不在」这一条才能取消，不能等到清单回来再发现

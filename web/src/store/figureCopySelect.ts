@@ -37,6 +37,19 @@ export const noteCopySelected = (gids: readonly string[]): void => {
   for (const g of gids) selectedByCopy.add(g)
 }
 
+/** 程序选中之后盯着选区：只要选区离开了这一批（用户点了别的 / 其中一个副本），没被属性页取走的跳过标记就作废，别扣到之后的显式选中上 */
+let stopMarkerWatch: (() => void) | null = null
+function expireMarkersOnSelectionChange(auto: readonly string[]): void {
+  stopMarkerWatch?.()
+  const stop = useUiStore.subscribe((s) => {
+    if (same(s.selectedGids, auto)) return
+    selectedByCopy.clear()
+    stop()
+    if (stopMarkerWatch === stop) stopMarkerWatch = null
+  })
+  stopMarkerWatch = stop
+}
+
 let pending: PendingSelect | null = null
 let unsubscribe: (() => void) | null = null
 
@@ -76,6 +89,7 @@ function evaluate(): void {
     cancel()
     noteCopySelected(p.gids)
     ui.setSelectedGids(p.gids)
+    expireMarkersOnSelectionChange(p.gids)
   } else cancel() // 这一版画好了、而副本不在里面：没建出来，选区不动
 }
 
@@ -83,6 +97,8 @@ function evaluate(): void {
 export function selectCopiesWhenDrawn(panelId: string, gids: readonly string[]): void {
   cancel()
   selectedByCopy.clear()
+  stopMarkerWatch?.()
+  stopMarkerWatch = null
   pending = {
     documentId: useDocumentStore.getState().documentId,
     panelId,
@@ -103,6 +119,8 @@ export function selectCopiesWhenDrawn(panelId: string, gids: readonly string[]):
 export const cancelCopySelect = (): void => {
   cancel()
   selectedByCopy.clear()
+  stopMarkerWatch?.()
+  stopMarkerWatch = null
 }
 
 /** 有没有在等（测试用） */
