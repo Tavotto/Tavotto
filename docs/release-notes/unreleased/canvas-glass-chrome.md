@@ -1,3 +1,3 @@
 ## Floating bars on the canvas are now frosted glass
 
-The bottom toolbar, the bar that appears above a selection, the figure-name bar at the top of the canvas, the zoom capsule in quick edit, canvas notifications, the "try another chart" capsule and the drag status bar now use a lightly frosted, semi-transparent background. When you pan a figure underneath one of them you can still see it faintly through the bar instead of it disappearing behind a solid block; over an empty canvas they look the same as before. Error notifications keep a solid background so they stay easy to read. If you turn on "Reduce transparency" in macOS accessibility settings, the bars return to a solid background.
+The toolbars, capsules and notifications that float over the canvas now use a lightly frosted background, so a figure panned underneath stays faintly visible. Error notifications stay solid, and turning on "Reduce transparency" in macOS makes all of them solid again.
