@@ -311,3 +311,111 @@ def test_unrelated_props_are_untouched():
     man["elements"][0]["editable"].append({"prop": "linewidth", "type": "number", "value": 1.0})
     prop = _proposal(("axes_0.lines_0", "linewidth", 2.0))
     assert changeplan.route_partial_series(prop, man) is prop
+
+
+def _two_series_manifest():
+    """A（线 + 点层）与 B（线 + 未被覆盖的代理图例示意）。"""
+    el = lambda gid, role, label, sib=None: {  # noqa: E731
+        "gid": gid,
+        "role": role,
+        "label": label,
+        "editable": [{"prop": "color", "type": "color", "value": "#1f77b4"}],
+        **({"same_label_gids": sib} if sib else {}),
+    }
+    return {
+        "elements": [
+            el("axes_0.lines_0", "line", "A", ["axes_0.collections_0"]),
+            el("axes_0.collections_0", "scatter", "A", ["axes_0.lines_0"]),
+            el("axes_0.lines_1", "line", "B"),
+            {
+                "gid": "axes_0.legend.texts_0",
+                "role": "legend_text",
+                "label": "B",
+                "editable": [{"prop": "handle_color", "type": "color", "value": "#1f77b4"}],
+                "legend_proxy_source": "axes_0.lines_1",
+            },
+        ]
+    }
+
+
+def test_removing_a_partial_group_also_removes_groups_that_relied_on_it():
+    # C1 只改 A 的线，靠 C2 顺带改了 A 的点层才算齐；C2 因 B 的示意线没改被转去脚本 → C1 也必须跟着转
+    prop = {
+        "groups": [
+            {
+                "comment_id": "c1",
+                "changes": [{"gid": "axes_0.lines_0", "prop": "color", "value": GREY}],
+            },
+            {
+                "comment_id": "c2",
+                "changes": [
+                    {"gid": "axes_0.collections_0", "prop": "color", "value": GREY},
+                    {"gid": "axes_0.lines_1", "prop": "color", "value": GREY},
+                ],
+            },
+        ],
+        "unhandled": [],
+    }
+    out = changeplan.route_partial_series(prop, _two_series_manifest())
+    assert out["groups"] == []
+    assert {u["comment_id"] for u in out["unhandled"]} == {"c1", "c2"}
+    assert all(u["note"] == "partial_series" for u in out["unhandled"])
+
+
+def _linked_proposal(certain):
+    return {
+        "groups": [
+            {
+                "comment_id": "a1",
+                "changes": [
+                    {"gid": "axes_0.lines_0", "prop": "color", "value": GREY},
+                    {"gid": "axes_0.collections_0", "prop": "color", "value": GREY},
+                    {
+                        "gid": "axes_1.lines_0",
+                        "prop": "color",
+                        "value": GREY,
+                        "link": {
+                            "from": "axes_0.lines_0",
+                            "prop": "color",
+                            "via": "same_name",
+                            "certain": certain,
+                        },
+                    },
+                ],
+            }
+        ],
+        "unhandled": [],
+    }
+
+
+def _linked_manifest():
+    man = _manifest_for_plan(proxy=False)
+    man["elements"].append(
+        {
+            "gid": "axes_1.lines_0",
+            "role": "line",
+            "label": "line",
+            "editable": [{"prop": "color", "type": "color", "value": "#1f77b4"}],
+            "same_label_gids": ["axes_1.collections_0"],
+        }
+    )
+    man["elements"].append(
+        {
+            "gid": "axes_1.collections_0",
+            "role": "scatter",
+            "label": "points",
+            "editable": [{"prop": "color", "type": "color", "value": "#1f77b4"}],
+            "same_label_gids": ["axes_1.lines_0"],
+        }
+    )
+    return man
+
+
+def test_default_off_inferred_link_row_is_not_mandatory_coverage():
+    prop = _linked_proposal(certain=False)
+    assert changeplan.route_partial_series(prop, _linked_manifest()) is prop
+
+
+def test_certain_link_row_still_counts_as_required():
+    out = changeplan.route_partial_series(_linked_proposal(certain=True), _linked_manifest())
+    assert out["groups"] == []

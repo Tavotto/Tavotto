@@ -1401,20 +1401,36 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
     for el in m.get("elements") or []:
         if isinstance(el, dict) and isinstance(el.get("legend_proxy_source"), str):
             proxy_of.setdefault(el["legend_proxy_source"], []).append(str(el.get("gid")))
-    touched = {(c["gid"], c["prop"]) for g in proposal["groups"] for c in g["changes"]}
+
+    def _required(ch: dict) -> bool:
+        # 按名字推断的联动行（`link.certain` 为假）卡上默认不勾，不算「必须改」，也不算已覆盖
+        link = ch.get("link")
+        return not (isinstance(link, dict) and not link.get("certain"))
+
+    # 不动点：拿掉一条意见会让它改的部件不再算「已覆盖」，别的意见可能因此变成半截，要重算到不再变化（M-02）
+    live = list(proposal["groups"])
     partial: set[str] = set()
-    for g in proposal["groups"]:
-        for ch in g["changes"]:
-            spec = _PARTIAL_PROPS.get(ch["prop"])
-            el = by_gid.get(ch["gid"])
-            if spec is None or el is None or el.get("role") not in ("line", "scatter"):
-                continue
-            part_props, handle_prop = spec
-            siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
-            if any(not any((x, p) in touched for p in part_props) for x in siblings) or any(
-                (h, handle_prop) not in touched for h in proxy_of.get(ch["gid"], ())
-            ):
-                partial.add(g["comment_id"])
+    while True:
+        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if _required(c)}
+        newly: set[str] = set()
+        for g in live:
+            for ch in g["changes"]:
+                spec = _PARTIAL_PROPS.get(ch["prop"])
+                el = by_gid.get(ch["gid"])
+                if spec is None or el is None or el.get("role") not in ("line", "scatter"):
+                    continue
+                if not _required(ch):
+                    continue
+                part_props, handle_prop = spec
+                siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
+                if any(not any((x, p) in touched for p in part_props) for x in siblings) or any(
+                    (h, handle_prop) not in touched for h in proxy_of.get(ch["gid"], ())
+                ):
+                    newly.add(g["comment_id"])
+        if not newly:
+            break
+        partial |= newly
+        live = [g for g in live if g["comment_id"] not in newly]
     if not partial:
         return proposal
     unhandled = list(proposal["unhandled"])
