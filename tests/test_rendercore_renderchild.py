@@ -742,6 +742,16 @@ def test_native_grid_cannot_override_page_geometry_or_pixel_budgets(real_host, t
             )
         assert exc.value.code == code
         assert not target.exists()
+    for axes in ((72, 72.1), (71.9, 71.9), (72, 36), (72, 0), (72, "x"), (72,)):
+        native = {"size_px": (270, 160), "dpi_xy": axes}
+        before = real_host.requests
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.render(pdf, dpi=72, page_size_pt=(270, 160), native_grid=native)
+        assert exc.value.code == "bad_request" and real_host.requests == before
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.request("render", pdf=str(pdf), out=str(target), dpi=72, native_grid=native)
+        assert exc.value.code == "bad_request"
+        assert not target.exists()
     for sampling in ((1, 1, 1.5, 0), (1, -1, 0, 0), (2, 1, 0, 0), (1, 1, 0, "x")):
         native = {"size_px": (270, 160), "sampling": sampling}
         with pytest.raises(rc.RenderChildError) as exc:

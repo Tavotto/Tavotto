@@ -386,6 +386,55 @@ def test_margins_keep_native_pixels_and_never_reveal_the_cropped_edge(env, rotat
             assert exported.convert("RGB").tobytes() == page.tobytes()
 
 
+@pytest.mark.parametrize("banded", [False, True])
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_different_axis_densities_keep_pixels_and_physical_size(env, monkeypatch, rotation, banded):
+    """300 × 150 dpi 的照片裁剪、翻转后，细线不能被先放大再缩小。转向后两轴的密度也要交换。"""
+    from PIL import Image, ImageOps
+
+    from tavotto.rendercore import facade
+
+    client, figs = env
+    w, h = 300, 150
+    image = Image.frombytes(
+        "L", (w, h), bytes((127 * x + 59 * y) % 256 for y in range(h) for x in range(w))
+    )
+    image.save(figs / "wide.png", dpi=(300, 150))
+    m.open_project(str(figs))
+    req = _original(
+        ["png", "tiff"],
+        figure_id="wide.png",
+        w_mm=25.4,
+        h_mm=25.4,
+        px_w=w,
+        px_h=h,
+        crop={"x": 31 / w, "y": 16 / h, "w": 255 / w, "h": 98 / h},
+        flip_h=True,
+        rotation=rotation,
+    )
+    expected = ImageOps.mirror(image.crop((31, 16, 286, 114)))
+    if rotation:
+        # 横向共 2.6 mm → 15 列，左侧 1.3 mm → 8 列。纵向 2.5 mm → 30 行。
+        req["original"]["pad_mm"] = [1.3, 2.5, 1.3, 0]
+        page = Image.new("L", (98 + 15, 255 + 30), 255)
+        page.paste(expected.rotate(-90, expand=True), (8, 30))
+        expected = page
+    if banded:
+        monkeypatch.setattr(facade.host(), "max_pixels", expected.width * 32)
+    status, body = _post(client, req)
+    assert status == 200, body
+    for fmt in ("png", "tiff"):
+        output = _out(body, fmt)
+        assert output["status"] == "done", output
+        assert output["manifest"]["checks"]["dpi_tag"] == "verified"
+        with Image.open(_path(body, fmt)) as exported:
+            assert exported.size == expected.size
+            assert exported.info["dpi"] == pytest.approx(
+                (150, 300) if rotation else (300, 150), abs=0.03
+            )
+            assert exported.convert("L").tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize(("pad", "expected"), [(0.05, (102, 210)), (0.35, (104, 212))])
 @pytest.mark.parametrize("rotation", [0, 90])
 def test_half_pixel_padding_renders_on_the_native_grid(env, pad, expected, rotation):

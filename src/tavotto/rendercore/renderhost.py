@@ -41,6 +41,7 @@ from .renderchild import (
     band_rows_for,
     child_argv,
     dpi_grid,
+    grid_density,
 )
 
 __all__ = [
@@ -431,13 +432,15 @@ class RenderHost:
                     f"{band_full[0]}×{band_full[1]}",
                 )
             try:
+                dx, dy = grid_density(dpi, native_grid) if dpi is not None else (None, None)
                 got["buf"] = RasterBuffer(
                     width=int(resp["width"]),
                     height=int(resp["height"]),
                     channels=int(resp["channels"]),
                     samples=samples,
                     stride=int(resp["stride"]),
-                    dpi=float(dpi) if dpi is not None else None,
+                    dpi=dx,
+                    dpi_y=dy,
                 )
             except (RasterError, KeyError, TypeError, ValueError) as exc:
                 raise RenderChildError(

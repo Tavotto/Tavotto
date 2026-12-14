@@ -149,6 +149,7 @@ def observe_png(path: Path) -> dict:
         elif tag == b"pHYs":
             x, y, unit = struct.unpack(">IIB", body[:9])
             out["dpi"] = round(x * 0.0254, 2) if unit == 1 else None
+            out["dpi_y"] = round(y * 0.0254, 2) if unit == 1 else None
             out["dpi_unit"] = "meter" if unit == 1 else "unknown"
         elif tag == b"tRNS":
             out["alpha"] = True
@@ -241,6 +242,7 @@ def observe_tiff(path: Path) -> dict:
         alpha=bool(extra) and (extra[0] if isinstance(extra, list) else extra) in (1, 2),
         alpha_premultiplied=bool(extra) and (extra[0] if isinstance(extra, list) else extra) == 1,
         dpi=(round(float(one(282)), 2) if unit == 2 and one(282) else None),
+        dpi_y=(round(float(one(283)), 2) if unit == 2 and one(283) else None),
         dpi_unit={1: "none", 2: "inch", 3: "cm"}.get(unit, "unknown"),
         strips=len(offsets),
     )
@@ -1303,15 +1305,18 @@ def _check_raster(observed: dict, plan: dict, profile: dict | None) -> tuple[dic
         checks["size"] = VERIFIED if ok else FAILED
     ppi = plan.get("ppi")
     dpi = observed.get("dpi")
-    if dpi is None:
+    ppi_y = plan.get("ppi_y", ppi)
+    dpi_y = observed.get("dpi_y")
+    if dpi is None or dpi_y is None:
         checks["dpi_tag"] = UNKNOWN
-        notes.append("文件没有声明密度（没有 pHYs / 分辨率标签）")
-    elif ppi is None:
+        notes.append("文件没有声明完整的横纵密度（pHYs / 分辨率标签）")
+    elif ppi is None or ppi_y is None:
         checks["dpi_tag"] = UNKNOWN
     else:
-        checks["dpi_tag"] = VERIFIED if abs(float(dpi) - float(ppi)) <= DPI_TOL else FAILED
+        ok = abs(float(dpi) - float(ppi)) <= DPI_TOL and abs(float(dpi_y) - float(ppi_y)) <= DPI_TOL
+        checks["dpi_tag"] = VERIFIED if ok else FAILED
         if checks["dpi_tag"] == FAILED:
-            notes.append(f"文件声明的密度 {dpi} 与本次请求的 {ppi} dpi 不符")
+            notes.append(f"文件声明的密度 {dpi} × {dpi_y} 与本次请求的 {ppi} × {ppi_y} dpi 不符")
     min_ppi = (
         float(profile.get("min_raster_dpi")) if profile and profile.get("min_raster_dpi") else None
     )

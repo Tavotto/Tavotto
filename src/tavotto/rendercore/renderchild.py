@@ -172,18 +172,38 @@ def _size(pdfium, req: dict) -> dict:
     return {"pages": n, "page": page_index, "width_pt": w_pt * uu, "height_pt": h_pt * uu}
 
 
-class NativeGrid(TypedDict):
-    """原图的整页网格。sampling 是两轴 px/pt 和左上角对齐到像素边界所需的平移量（px）。"""
-
+class _GridSize(TypedDict):
     size_px: tuple[int, int]
+
+
+class NativeGrid(_GridSize, total=False):
+    """原图的整页网格。dpi_xy 仅在两轴密度不同时指定，sampling 是两轴 px/pt 和像素对齐平移量。"""
+
+    dpi_xy: tuple[float, float] | None
     sampling: tuple[float, float, float, float] | None
+
+
+def grid_density(dpi: float, native_grid: NativeGrid | None) -> tuple[float, float | None]:
+    """实际要写入图像的横、纵密度。单密度沿用原约定，纵向留空。"""
+    axes = native_grid.get("dpi_xy") if isinstance(native_grid, dict) else None
+    if axes is None:
+        return dpi, None
+    if (
+        not isinstance(axes, (tuple, list))
+        or len(axes) != 2
+        or not all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in axes)
+        or max(axes) != dpi
+    ):
+        raise RenderChildError("bad_request", "原图两轴密度与渲染密度不符")
+    return axes[0], axes[1]
 
 
 def dpi_grid(
     width_pt: float, height_pt: float, dpi: float, native_grid: NativeGrid | None = None
 ) -> tuple[int, int]:
     """父侧按计划图幅、child 按实际页框分别校验。原图网格只允许消除一像素内的取整分歧。"""
-    nominal = (max(1, round(width_pt * dpi / 72)), max(1, round(height_pt * dpi / 72)))
+    dx, dy = grid_density(dpi, native_grid)
+    nominal = (max(1, round(width_pt * dx / 72)), max(1, round(height_pt * (dy or dx) / 72)))
     if native_grid is None:
         return nominal
     size = native_grid.get("size_px") if isinstance(native_grid, dict) else None

@@ -156,7 +156,8 @@ order: 330
   dpi 是**物理**密度：位图尺寸 = PDFium 尺寸 × `/UserUnit` × dpi / 72（与 probe 同一次乘）。
   原图合成时请求可带 `native_grid`。原图网格已经计入裁剪、转向与留白，`dpi_grid` 在父侧按计划图幅、child 侧按实际页框分别核对，
   允许每轴最多一个像素的取整差。预算按实际要分配的网格判，响应尺寸必须精确相等。普通按宽预览不接受该参数。
-  等密度原图带留白时，`native_grid.sampling` 给出两个方向的 px/pt 和整页平移量。采样跨度与目标尺寸的误差每轴至多一个像素，
+  原图像素的两个方向物理尺寸不同时，`native_grid.dpi_xy` 分别给出密度，必须为正、有限且较大者等于请求的 dpi。父子两侧按各轴计算期望尺寸，分带与整页都写入这两个密度。
+  原图带留白时，`native_grid.sampling` 给出两个方向的 px/pt 和整页平移量。采样跨度与目标尺寸的误差每轴至多一个像素，
   原点平移每轴至多半像素。带与整页共用该矩阵，每带只额外减去起始行（含重叠）。看护 `test_rendercore_renderchild.py`、
   `test_rendercore_banded.py`、`test_export_original_look.py`。
   child 里 doc / page / bitmap 在 `finally` 关，像素在关之前**直接从 native 缓冲写进文件**（ADR 0077 P1，不再先复制成
@@ -225,7 +226,7 @@ order: 330
   可选项 `glyphs`（`.notdef` / LastResort = 缺字方块）与不影响 verdict 的 `advisories`（Type 3 字体、有脚本的图整张是位图）
   见 ADR 0068 §6。
 - **四身份、来源段与公开投影（U09，ADR 0070）**：`rendercore/identity.py`——`semantic` = `plan_identity`、`render` =
-  semantic + 后端 build + 栅格器与版本 + 字体政策版本（`identity.fonts_policy_version()`，与预览缓存键同一份）+ 像素参数、
+  semantic + 后端 build + 栅格器与版本 + 字体政策版本（`identity.fonts_policy_version()`，与预览缓存键同一份）+ 像素参数（含两轴密度与原图采样矩阵）、
   `artifact` = 封口字节 sha256（**绝不**再写进文件）、`run` = 作业 id（不进前三个）；不知道的一维写 None 不省略键。
   manifest 多 `identity` 与 `provenance`（源产物公开身份、回执公开事实 `receipt.public_facts()`、节点表：画布对象 id +
   实例序号，同一份源放两次是两个实例，外来页 `internal=unknown` 不编造，有界 `job.NODES_LIMIT`）；执行侧源随附

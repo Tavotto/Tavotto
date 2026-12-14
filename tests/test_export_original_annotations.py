@@ -595,9 +595,9 @@ def _raster_spec(fid: str, w: int, h: int, formats):
     }
 
 
-def test_unequal_axis_densities_draw_right_then_scale_to_source_pixels(env):
-    """300 × 150 px、25.4 × 25.4 mm（横纵密度 300 / 150 dpi）：先按逻辑图幅各向同性画对（文字不被压扁、基线不错位），
-    再整张缩到 300 × 150。标注墨迹的相对位置 / 相对高度与等密度（300 × 300）参照一致。"""
+def test_unequal_axis_densities_keep_annotation_geometry_on_source_pixels(env):
+    """300 × 150 px、25.4 × 25.4 mm（横纵密度 300 / 150 dpi）。按物理图幅比较时，
+    标注墨迹的相对位置 / 相对高度与等密度（300 × 300）参照一致。"""
     client, figs = env
     _white_png(figs / "wide.png", 300, 150)
     _white_png(figs / "square.png", 300, 300)
