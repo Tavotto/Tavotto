@@ -5,10 +5,11 @@ This policy applies to Tavotto releases published from
 
 Windows installers are signed with the project maintainer's own Certum
 code signing certificate ("Standard Code Signing in the Cloud", issued by
-Certum Code Signing 2021 CA) once signing is enabled for releases. The private
-key stays in Certum's cloud HSM and cannot be exported. Earlier releases were
-published unsigned under the per-tag waiver below; the notes of every release
-state whether its Windows installer is signed. The decision records are
+Certum Code Signing 2021 CA). Releases have been signed this way since
+v1.0.0. The private key stays in Certum's cloud HSM and cannot be exported.
+Earlier releases, up to and including v0.21.3, were published unsigned under
+the per-tag waiver below; the notes of every release state whether its Windows
+installer is signed. The decision records are
 [ADR 0202](adr/0202-windows-signing-certum-ssign.md) (tool and environment) and
 [ADR 0228](adr/0228-windows-inner-binary-signing.md) (which files are signed).
 

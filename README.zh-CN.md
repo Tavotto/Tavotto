@@ -23,7 +23,7 @@
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.zh.gif" width="100%"
-       alt="图内编辑的演示：双击图 (a) 进入图内，选中图例，把字号从 8 pt 调到 10 pt，再拖动图例到新位置，图随即重画。">
+       alt="图内编辑的演示：双击图 (a) 进入图内，选中图例，把它拖到新位置，再把字号从 8 pt 调到 10 pt，图随即重画。">
 </p>
 
 <p align="center">
@@ -91,27 +91,27 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 双击一张图，Tavotto 把你的脚本跑一遍，并把那个 matplotlib `Figure` 留在内存里。从左边的树里选，或直接在画布上点标题、刻度、曲线、图例、箭头，改字号、颜色、线型或位置；拖动时图跟着光标走，松手时 matplotlib 才跑一次。[能改什么](docs/guide/editing-reference.zh-CN.md)。
 
-![在图 (a) 内部编辑：左边是元素树，整个页面都在视野里，选中标题，上方是字号、粗体、斜体工具条，右栏是字体、字号和颜色。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.zh.png)
+![在图 (a) 内部编辑：左边是元素树，页面在视野里，选中标题，右栏是它的内容、字体、字号和颜色。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.zh.png)
 
 ### 把多张图排进一页
 
 图按脚本画出来的尺寸放在以毫米计的版面上，可吸附、对齐，编成行、列或网格，一键加 (a)(b)(c) 标注，再在上面画箭头、比例尺和放大框。绘制示意图与收尾时，画布还提供钢笔与铅笔、锚点编辑、路径查找器、渐变与剪切蒙版；画布上绘制的内容导出为 PDF、SVG、EPS 和 PNG 时与画布所见一致。
 
-![多图排版：三幅图排在 150 × 125 毫米的页面上，选中 (a)，右栏以毫米显示它的 X、Y、宽、高。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.zh.png)
+![画布：三幅图排在 150 × 125 毫米的页面上，选中 (a)，右栏以毫米显示它的 X、Y、宽、高。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.zh.png)
 
 ### 投稿前检查并导出
 
-导出 PDF 时文字保持为真正的矢量文字，另可导出 PNG、TIFF 和 SVG（PNG、TIFF 可选 300 到 1200 ppi；单独导出一张有脚本的图时还有 EPS）。同时，图会按**最终物理尺寸**对照出版规范检查：字号低于下限、栏宽不对、位图分辨率不够。结果分为要改、需留意、无法核验和建议四类，不会锁住导出按钮；导出时仍未处理的项会记进随成图写出的投稿前检查报告。整页导出的 PDF 为每张分图附带书签与图层。[格式、等级与规范](docs/guide/export-and-preflight.zh-CN.md)。
+导出 PDF 时文字保持为真正的矢量文字，另可导出 PNG、TIFF 和 SVG（PNG、TIFF 可选 300 到 1200 dpi；单独导出一张有脚本的图时还有 EPS）。同时，图会按**最终物理尺寸**对照出版规范检查：字号低于下限、栏宽不对、位图分辨率不够。结果分为要改、需留意、无法核验和建议四类，不会锁住导出按钮；导出时仍未处理的项会记进随成图写出的投稿前检查报告。整页导出的 PDF 为每张分图附带书签与图层。[格式、等级与规范](docs/guide/export-and-preflight.zh-CN.md)。
 
 **分享审阅**可为单张图或整份排版生成一个链接，合作者无需安装任何软件，在浏览器中即可针对具体元素留下意见。意见会回到**审阅**页签，助手可据此生成修改方案。
 
-![导出弹窗：整页或逐图导出，PDF 与 PNG 600 ppi，按默认规范的导出前检查显示 1 项需留意、3 项无法核验。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.zh.png)
+![导出弹窗：整版或每张图单独导出，PDF 与 PNG 600 dpi，按「通用可读性」检查显示 1 条建议。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.zh.png)
 
 ### 让 AI 改图，先看修改方案
 
 向助手说明要改什么（「把图例移到左上角，7 pt」）。助手会先给出**修改方案**：改后的图与具体改动，可对比前后、逐项取消勾选，一次应用且可一步撤销。需要改脚本的请求会在私有副本上完成；点击**应用**后，Tavotto 先自动保留两份备份，再写入你的脚本。可以用 ChatGPT 订阅（**Continue with ChatGPT**）或 Claude 订阅登录，也可以用 DeepSeek、Kimi、智谱 GLM、MiniMax、阿里云百炼、OpenAI、Anthropic 等的 API Key，或任何兼容的自定义地址；激活 [Pro](#pro) 后，内置的 Tavotto Agent 无需自备 Key 即可使用。除明确的「写回原文件」外，这是**唯一**会改动你脚本的路径，而且须由你发起。
 
-![「连接 AI」弹窗：DeepSeek、Kimi、智谱 GLM、MiniMax、百炼，每家一个「连接」按钮，下方是「更多 AI…」。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.zh.png)
+![设置里的「改图助手」：最上面是 Pro 会员专享的 Tavotto Agent，下面是 DeepSeek、Kimi、智谱 GLM、MiniMax、百炼等，每家一个「连接」按钮。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.zh.png)
 
 ### 让 Codex 或 Claude Code 直接修改排版
 
@@ -121,13 +121,13 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并在那里运行。找不到的包会点名告诉你，你自己的环境从不被修改。在终端里，`tavotto run -- python figure.py` 会接管你平时那条命令画出的图（[Beta](docs/compatibility/tavotto-run.md)）。
 
-![运行关联脚本之后：素材库里 fig1_kinetics.py 显示「已捕获 1 张图」，产出的图已放在画布上，右栏显示它的位置、尺寸和原始尺寸。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.zh.png)
+![运行关联脚本之后：素材库里 fig1_kinetics.py 显示「已生成 1 张图」，产出的图在新画布里打开，右栏显示它的尺寸和原始尺寸。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.zh.png)
 
 ### 排版随项目保存，早先的版本都能找回
 
 排版在编辑过程中持续保存在项目文件夹内，移动或复制文件夹时，排版也会一并保留。时间线会在你停下编辑后（最多每两分钟一个）、以及导出、写回、打开和离开项目时自动留一个节点；⌘S（Ctrl+S）为当前版本命名。任一节点都可以和当前画布对比，再恢复；恢复之前的状态也会先保存下来。
 
-![右栏的时间线页签，列出两个命名时刻「三幅图」「下排 52 mm」，下面是「打开项目」。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.zh.png)
+![右栏的时间线页签，列出两个命名的版本「三幅图」「下排 52 mm」，下面是一条自动保存的版本。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.zh.png)
 
 ## 为什么用它
 
@@ -167,7 +167,7 @@ Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并
 
 ### 在 Codex 里用 Tavotto（插件）
 
-只想在 Tavotto 里用 AI，不需要这一节：在应用里点「连接 AI」即可。
+只想在 Tavotto 里用 AI，不需要这一节：在应用里打开**设置 → 改图助手**即可。
 
 > **普通用户不要克隆或构建这个仓库。** 源码安装只用于参与 Tavotto 开发。
 

@@ -25,7 +25,7 @@
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
-       alt="Walkthrough of editing inside a figure: double-click figure (a) to enter it, select the legend, raise its font size from 8 to 10 pt, then drag the legend to a new spot while the figure redraws.">
+       alt="Walkthrough of editing inside a figure: double-click figure (a) to enter it, select the legend, drag it to a new spot, then raise its font size from 8 to 10 pt while the figure redraws.">
 </p>
 
 <p align="center">
@@ -93,27 +93,27 @@ Pick a CSV, TSV or Excel file with **Figure from data** and Tavotto shows a few 
 
 Double-click a panel and Tavotto runs your script once and keeps the matplotlib `Figure` in memory. Pick the title, a tick, a curve, the legend or an arrow from the tree or on the canvas, then change its size, colour, dash pattern or position; dragging follows the cursor, and matplotlib runs once when you let go. [What can be edited](docs/guide/editing-reference.md).
 
-![Editing inside figure (a): the element tree on the left, the whole page in view with the title selected and its size, bold and italic controls above it, and font, size and colour on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
+![Editing inside figure (a): the element tree on the left, the page in view with the title selected, and its content, font, size and colour on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/canvas-edit.png)
 
 ### Lay out several figures on one page
 
 Place panels on a page measured in millimetres at the size their script drew them, snap and align them, bind them into rows and grids, add (a)(b)(c) labels, and draw arrows, scale bars and zoom boxes on top. For diagrams and finishing touches the canvas also has a pen and pencil, anchor editing, pathfinder operations, gradients and clipping masks, and everything you draw exports to PDF, SVG, EPS and PNG as it looks on the canvas.
 
-![Layout mode: figures (a), (b) and (c) arranged on a 150 × 125 mm page, with (a) selected and its X, Y, W, H in millimetres on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
+![The canvas: figures (a), (b) and (c) arranged on a 150 × 125 mm page, with (a) selected and its X, Y, W and H in millimetres on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
 
 ### Check and export for submission
 
-Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at 300 to 1200 ppi; EPS too when you export a single figure that has a script). Alongside, the figure is checked against a publication profile at its final physical size: text under the font floor, the wrong column width, low-dpi rasters. Findings are sorted into to fix, to review, not verifiable and suggestions. They never lock the Export button; anything still unresolved is recorded in a pre-submission check report written with the files. A whole-canvas PDF carries a bookmark and a layer for each panel. [Formats, levels and profile](docs/guide/export-and-preflight.md).
+Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at 300 to 1200 dpi; EPS too when you export a single figure that has a script). Alongside, the figure is checked against a publication profile at its final physical size: text under the font floor, the wrong column width, low-dpi rasters. Findings are sorted into to fix, to review, not verifiable and suggestions. They never lock the Export button; anything still unresolved is recorded in a pre-submission check report written with the files. A whole-canvas PDF carries a bookmark and a layer for each panel. [Formats, levels and profile](docs/guide/export-and-preflight.md).
 
 **Share for review** turns a figure or a layout into a link that co-authors can open in a browser, without installing anything, to comment on individual elements. Their comments come back to the **Review** tab, where the assistant can turn them into a change plan.
 
-![The export dialog: output as whole page or each figure, PDF and PNG at 600 ppi, and the pre-export checks against the default spec showing 1 to review and 3 not verifiable.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png)
+![The export dialog: the whole page or each figure separately, PDF and PNG at 600 dpi, and the checks against General readability showing 1 suggestion.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png)
 
 ### Ask your AI to change the figure, and review the plan first
 
 Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the assistant works on a private copy, and your script is written only when you press **Apply**, once two backups are saved. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. Apart from an explicit write-back, this is the only path that changes your script, and you have to start it.
 
-![The Connect an AI dialog: DeepSeek, Kimi, Zhipu GLM, MiniMax and Alibaba Bailian, each with a Connect button, and More AI… below.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
+![Settings, Figure assistants: Tavotto Agent for Pro members at the top, then OpenAI, Claude, MiniMax, Z.AI and other providers, each with a Connect button.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
 
 ### Let Codex or Claude Code work on your layout
 
@@ -123,13 +123,13 @@ Connected through the plugin or **Settings → Figure assistants → AI editors*
 
 Tavotto looks for the conda, venv or system Python your script was written for and runs it there. A package it cannot find is named, and your own environments are never modified. From a terminal, `tavotto run -- python figure.py` attaches to figures made by the command you already use ([Beta](docs/compatibility/tavotto-run.md)).
 
-![After running a linked script: the asset library shows fig1_kinetics.py as Captured 1 figure, and the figure it produced sits on the canvas, with its position, size and original size on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.png)
+![After running a linked script: the asset library shows fig1_kinetics.py with 1 figure generated, and the figure it produced is open on a canvas of its own, with its size and original size on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.png)
 
 ### Keep the layout with the project, and go back to any earlier version
 
 Your layout is saved into the project folder as you work, so moving or copying the folder takes the layout with it. The timeline keeps a node automatically after you pause editing (at most one every two minutes) and on export, write-back, and project open or close; ⌘S (Ctrl+S) names the current version. Compare a node with the current canvas and restore it; the state before the restore is saved too.
 
-![The Timeline tab in the right column listing two named moments, "Three panels" and "Bottom row 52 mm", above "Project opened".](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
+![The Timeline tab in the right column listing two named versions, "Three panels" and "Bottom row 52 mm", above an automatic one.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
 
 ## Why use it
 
@@ -169,7 +169,7 @@ The Codex install without the desktop app's Connect button. Every other assistan
 
 ### Using Tavotto in Codex (plugin)
 
-Just want AI inside Tavotto? You don't need this section: click "Connect AI" in the app.
+Just want AI inside Tavotto? You don't need this section: open **Settings → Figure assistants** in the app.
 
 > **Regular users: do not clone or build this repository.** Installing from source is only for people working on Tavotto itself.
 
