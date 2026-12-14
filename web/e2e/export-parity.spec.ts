@@ -125,6 +125,17 @@ async function sample(page: Page, bytes: Buffer, points: number[][], mime = 'ima
   }, { url: `data:${mime};base64,${bytes.toString('base64')}`, points, checkWrap, pageWidth, pageHeight })
 }
 
+async function dragCrop(page: Page, corner: 'e' | 'se' | 'nw', dx: number, dy: number) {
+  const handle = page.locator('[data-crop-handle="' + corner + '"]')
+  await expect(handle).toBeVisible()
+  const b = (await handle.boundingBox())!
+  const x = b.x + b.width / 2, y = b.y + b.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx, y + dy, { steps: 8 })
+  await page.mouse.up()
+}
+
 async function editSecondCopy(page: Page) {
   const copy = page.locator('[data-object-id="copy"]')
   await copy.click()
@@ -134,15 +145,8 @@ async function editSecondCopy(page: Page) {
   // Crop the visible right edge of an already mirrored photo.
   await copy.click({ button: 'right' })
   await page.locator('[data-quick-item="crop"]').click()
-  const handle = page.locator('[data-crop-handle="e"]')
-  await expect(handle).toBeVisible()
   const before = (await copy.boundingBox())!
-  const b = (await handle.boundingBox())!
-  const x = b.x + b.width / 2, y = b.y + b.height / 2
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x - before.width / 4, y, { steps: 8 })
-  await page.mouse.up()
+  await dragCrop(page, 'e', -before.width / 4, 0)
   await page.locator('[data-crop-action="done"]').click()
   const width = async () => (await copy.boundingBox())!.width
   await expect.poll(width).toBeLessThan(before.width * 0.8)
@@ -447,4 +451,99 @@ test('transparent PNG preview reveals annotations below both the saved plot and 
   const out = result.outputs.find((o: { format: string }) => o.format === 'png')
   expect(out?.status).toBe('done')
   expect(await colors(readFileSync(path.join(job.export_dir, out.name)))).toEqual(yellow)
+})
+
+test('a camera photo cropped on all four sides after flipping and rotating survives redo and reopen', async ({ app, page }, testInfo) => {
+  const figures = testInfo.outputPath('figures')
+  mkdirSync(figures, { recursive: true })
+  const fileId = 'camera.jpg'
+  writeFileSync(path.join(figures, fileId), await makeImage(page, fileId))
+  const { baseURL } = await app({ figures })
+  const pj = (await (await page.request.get(baseURL + '/api/projects')).json()).default
+  const query = '?pj=' + encodeURIComponent(pj)
+  const panels = (await (await page.request.get(baseURL + '/api/panels' + query)).json()).panels
+  const info = panels.find((p: { id: string }) => p.id === fileId)
+  expect(info).toMatchObject({ px_w: 360, px_h: 240 })
+  // Start with an untouched photo and a smaller copy. All edits below are real UI gestures.
+  const photo = {
+    id: 'lab', type: 'panel', fileKind: 'raster', fileId, x: 36, y: 30, w: 90, h: 60,
+    nativeW: info.native_w_mm, nativeH: info.native_h_mm, pxW: 360, pxH: 240, overrides: [], figureFrame: 1,
+  }
+  const objects = [photo, { ...photo, id: 'copy', x: 6, y: 6, w: 27, h: 18 }]
+  const id = 'crop-reopen'
+  const saved = '/api/autosave/' + id + query
+  const put = async (url: string, data: object) => expect((await page.request.put(baseURL + url, { data })).ok()).toBe(true)
+  await put(saved, {
+    schema: 3, project: { id, name: 'Lab' }, activeCanvasId: 'c1', createdAt: 1756800000000, updatedAt: 1756800000000,
+    canvases: [{ id: 'c1', name: 'Lab', page: { w: pageWidth, h: pageHeight }, objects, guides: [] }],
+  })
+  await put('/api/layout-session/last' + query, { doc_id: id, name: 'Lab' })
+  await put('/api/preferences/export-defaults', { formats: ['png'], dpi: '127', withProof: false, strictInspection: false })
+  await page.setViewportSize({ width: 1500, height: 960 })
+  await page.goto(baseURL + '/' + query)
+  const paper = page.locator('[data-page-sheet]')
+  const target = page.locator('[data-object-id="lab"]')
+  const ready = async () => {
+    await expect(paper).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('[data-view-tweening]')).toHaveCount(0)
+    for (const id of ['lab', 'copy']) {
+      await expect.poll(() => page.locator('[data-object-id="' + id + '"] img')
+        .evaluateAll(images => images.some(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    }
+  }
+  await ready()
+  await target.click()
+  const more = page.locator('[data-panel-more]')
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
+  await page.locator('[data-panel-flip="h"]').click()
+  const rotation = page.locator('[data-inspector-panel] input:is([aria-label="旋转"],[aria-label="Rotation"]):enabled')
+  await rotation.fill('90')
+  await rotation.press('Enter')
+  await expect.poll(async () => {
+    const box = (await target.boundingBox())!
+    return box.height / box.width
+  }).toBeCloseTo(1.5, 1)
+  const before = (await target.boundingBox())!
+  await page.locator('[data-crop-toggle]').click()
+  await dragCrop(page, 'se', -before.width / 12, -before.height / 6)
+  await dragCrop(page, 'nw', before.width / 4, before.height / 6)
+  await page.locator('[data-crop-action="done"]').click()
+  const width = async () => (await target.boundingBox())!.width / before.width
+  await expect.poll(width).toBeCloseTo(2 / 3, 1)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(width).toBeCloseTo(11 / 12, 1)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(width).toBeCloseTo(2 / 3, 1)
+  await paper.click({ position: { x: 7, y: 7 } })
+
+  // Remaining rectangle is x=66..106, y=30..90 mm. Probe all four corners, the four
+  // removed strips and a red patch in the untouched copy, independently of the saved crop.
+  const points = [[70, 36], [91, 48], [70, 84], [101, 84], [63, 55], [109, 65], [78, 26], [78, 94], [13, 11]]
+    .map(([x, y]) => [x / pageWidth, y / pageHeight])
+  const check = async (bytes: Buffer) => expect((await sample(page, bytes, points)).colors).toEqual([
+    [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 0, 0],
+  ])
+  await check(await paper.screenshot({ animations: 'disabled' }))
+  await expect.poll(async () => {
+    const doc = await (await page.request.get(baseURL + saved)).json()
+    const p = doc.canvases[0].objects.find((o: { id: string }) => o.id === 'lab')
+    return p.rotation === 90 && p.flipH === true && p.crop?.w < 0.7 && p.crop?.h < 0.7
+  }).toBe(true)
+  await page.reload()
+  await ready()
+  await check(await paper.screenshot({ animations: 'disabled' }))
+  await page.keyboard.press('ControlOrMeta+e')
+  const dialog = page.locator('[data-dialog="export"]')
+  const preview = dialog.locator('[data-export-preview-stage] [data-canvas-thumb]')
+  await expect(preview.locator('[data-thumb-panel]')).toHaveCount(2)
+  await expect(dialog.locator('[data-export-preview-status]')).toHaveCount(0)
+  await check(await preview.screenshot({ animations: 'disabled' }))
+  const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
+  await dialog.locator('[data-export-start]').click()
+  const job = await (await started).json()
+  await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
+  const result = await (await page.request.get(baseURL + '/api/export/state' + query + '&job_id=' + encodeURIComponent(job.job_id))).json()
+  const out = result.outputs.find((o: { format: string }) => o.format === 'png')
+  expect(out?.status).toBe('done')
+  await check(readFileSync(path.join(job.export_dir, out.name)))
 })
