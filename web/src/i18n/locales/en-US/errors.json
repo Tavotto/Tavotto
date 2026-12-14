@@ -509,7 +509,7 @@
     "data_path_outside_project": "This data file isn’t in the current project.",
     "data_link_invalid": "The selected path is unavailable. Please choose again.",
     "data_link_not_found": "The selected folder could not be found. Please choose again.",
-    "data_link_overlaps_project": "The selected folder is inside the project or contains it. Please choose a folder outside the project.",
+    "data_link_overlaps_project": "The selected folder contains the current project. Please choose a folder outside the project.",
     "data_link_unwritable": "The data folder connection could not be saved. Please check that the project folder is writable.",
     "data_not_found": "The data file can’t be found.",
     "data_not_csv": "Only CSV data files are supported for now.",

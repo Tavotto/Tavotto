@@ -5199,7 +5199,7 @@ export default interface Resources {
       "data_header_row_invalid": "指定的那一行不能当列名，换一行试试。",
       "data_link_invalid": "所选路径不可用，请重新选择。",
       "data_link_not_found": "未能找到所选文件夹，请重新选择。",
-      "data_link_overlaps_project": "所选文件夹位于项目之内或包含当前项目，请选择项目之外的文件夹。",
+      "data_link_overlaps_project": "所选文件夹包含当前项目，请选择项目之外的文件夹。",
       "data_link_unwritable": "暂时无法保存数据文件夹的连接，请检查项目文件夹是否可写。",
       "data_malformed": "这份文本表格的格式有误，读不出来。",
       "data_missing": "第 {{row}} 行第 {{col}} 列是空值，请补全数据或删去该行。",
