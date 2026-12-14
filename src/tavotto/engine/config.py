@@ -103,16 +103,66 @@ def normalize_path_identity(path: str | Path) -> str:
     return text.lower() if path_is_case_insensitive(text) else text
 
 
+class RealUserDirInTest(RuntimeError):
+    """测试进程走到了真实用户的配置 / 数据目录（见 `_refuse_real_user_dir_under_test`）。"""
+
+
+def _under_pytest() -> bool:
+    """这个进程是 pytest 进程吗。主语是**本进程**：`sys.modules` 里有 pytest 才算（产品自己从不 import 它）；
+    `PYTEST_CURRENT_TEST` 只在用例运行期间由 pytest 设置，两者取其一，覆盖「收集期」与「用例期」。"""
+    return "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ
+
+
+def _temp_roots() -> list[Path]:
+    roots: list[Path] = []
+    for raw in (
+        tempfile.gettempdir(),
+        os.environ.get("TMPDIR"),
+        os.environ.get("TEMP"),
+        os.environ.get("TMP"),
+    ):
+        if not raw:
+            continue
+        for cand in (Path(raw), Path(raw).resolve()):
+            if cand not in roots:
+                roots.append(cand)
+    return roots
+
+
+def _refuse_real_user_dir_under_test(path: Path, var: str) -> Path:
+    """测试进程里，**没有**环境变量覆盖、落到平台默认位置的配置 / 数据目录必须在系统临时目录下，否则直接失败。
+
+    为什么放在产品里：测试隔离原本全靠 `tests/conftest.py` 在 collection 前把 `TAVOTTO_CONFIG_DIR` /
+    `TAVOTTO_DATA_DIR` 钉到临时目录；测试文件被拷到仓库外跑、`--noconftest`、换了 rootdir，conftest 就没加载，
+    `touch_recent` 之类照样写进开发机上**真实**的 `~/Library/Application Support/Tavotto/config.json`
+    （#2869：正式版「最近项目」里满是 pytest / tmp 目录）。守卫跟着进程走、不跟着 conftest 走。
+    用例自己把 HOME / LOCALAPPDATA 等改到临时目录再走默认分支是合法的（路径落在临时根下就放行）。
+    只对 pytest 进程生效；开发者自己 `./run.sh` / 脚本直跑不在此列（不改产品行为）。
+    """
+    if not _under_pytest():
+        return path
+    probe = Path(os.path.abspath(path))
+    for root in _temp_roots():
+        if probe == root or root in probe.parents:
+            return path
+    raise RealUserDirInTest(
+        f"测试进程要使用真实的用户目录 {path}（{var} 没设）。测试必须把 TAVOTTO_CONFIG_DIR 与 TAVOTTO_DATA_DIR "
+        "一并指到临时目录——只设一个不够：macOS 上配置目录不跟着 TAVOTTO_DATA_DIR 走。"
+    )
+
+
 def config_dir() -> Path:
     override = os.environ.get("TAVOTTO_CONFIG_DIR")
     if override:
         return Path(override)
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Tavotto"
-    if os.name == "nt":
-        return Path(os.environ.get("APPDATA", str(Path.home()))) / "Tavotto"
-    base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
-    return Path(base) / "tavotto"
+        path = Path.home() / "Library" / "Application Support" / "Tavotto"
+    elif os.name == "nt":
+        path = Path(os.environ.get("APPDATA", str(Path.home()))) / "Tavotto"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+        path = Path(base) / "tavotto"
+    return _refuse_real_user_dir_under_test(path, "TAVOTTO_CONFIG_DIR")
 
 
 def config_path() -> Path:
@@ -125,12 +175,14 @@ def data_dir() -> Path:
     if override:
         return Path(override)
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Tavotto"
-    if os.name == "nt":
+        path = Path.home() / "Library" / "Application Support" / "Tavotto"
+    elif os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-        return Path(base or Path.home()) / "Tavotto"
-    base = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
-    return Path(base) / "tavotto"
+        path = Path(base or Path.home()) / "Tavotto"
+    else:
+        base = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
+        path = Path(base) / "tavotto"
+    return _refuse_real_user_dir_under_test(path, "TAVOTTO_DATA_DIR")
 
 
 def data_path(*parts: str) -> Path:

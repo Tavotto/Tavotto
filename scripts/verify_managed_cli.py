@@ -47,6 +47,9 @@ def verify_one(name: str, key: str, base: Path) -> dict:
     one = dataclasses.replace(cli, sources=(cli.sources[keys.index(key)],))
     data = base / f"data-{key}"
     os.environ["TAVOTTO_DATA_DIR"] = str(data)
+    os.environ["TAVOTTO_CONFIG_DIR"] = str(
+        base / f"config-{key}"
+    )  # 配置目录不跟着数据目录走（#2869）
     out: dict = {"source": key, "host": one.sources[0].host, "expected_id": cli.id}
     # root_dir 在 `cli/<名>/` 不存在时会去 MSIX 宿主私有区搬已有安装（Windows），那样 provision 不下载就回「已装」，
     # 不通的来源也会被报成通过。先建好这个目录（路径与 root_dir 同源：data_dir()/DIRNAME/名）挡住搬迁。

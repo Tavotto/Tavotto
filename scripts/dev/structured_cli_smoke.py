@@ -69,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
 
     tmp = tempfile.TemporaryDirectory(prefix="tavotto-cli-smoke-")
     os.environ["TAVOTTO_DATA_DIR"] = str(Path(tmp.name) / "data")
+    os.environ["TAVOTTO_CONFIG_DIR"] = str(
+        Path(tmp.name) / "config"
+    )  # 配置目录不跟着数据目录走（#2869）
     os.environ["TAVOTTO_NO_TELEMETRY"] = "1"
     sys.path.insert(0, str(ROOT / "src"))
     from tavotto.engine import ai_data_figure as adf, ai_data_roles as R, ai_structured as S

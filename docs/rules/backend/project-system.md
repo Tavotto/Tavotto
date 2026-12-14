@@ -203,4 +203,5 @@ order: 220
   脚本里两个都 `os.environ.setdefault` 到临时目录再 import 应用；起预览或往里塞演示数据前先打印 `config.config_path()` 核落点，收工核对用户配置没变。
   pytest 有 conftest 全局隔离，脚本、`run.sh` 起的服务和演示实例都没有。为什么：2026-09-21 复现时把测试 venv 写进真实配置的全局解释器，
   次日正式 App 装了包仍报缺依赖（#469）；2026-09-22 造假项目的开发脚本没设数据目录，每跑一次往用户最近列表塞一条（#497）；
-  2026-11-25 界面演示只设了 `TAVOTTO_DATA_DIR`，塞的两条假 Key 落进用户真实配置。看护：只靠人记。
+  2026-11-25 界面演示只设了 `TAVOTTO_DATA_DIR`，塞的两条假 Key 落进用户真实配置；2026-12-14 正式版「最近项目」里满是 pytest / tmp 目录（#2869，测试文件在仓库外跑、没有 conftest）。
+  看护：**pytest 进程**由 `engine/config.py` 的 `RealUserDirInTest` 守卫挡住（没设环境变量覆盖、默认目录又不在系统临时目录下就直接失败；`tests/test_real_user_dir_guard.py`，conftest 的 `TAVOTTO_DATA_DIR` 也无条件覆盖）；脚本、`run.sh` 起的服务和演示实例仍只靠人记。
