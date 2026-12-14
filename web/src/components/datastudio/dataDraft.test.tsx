@@ -100,7 +100,7 @@ describe('清单 DataList（文件树）', () => {
     expect(row('a.csv').textContent).not.toContain('3 列')
     // 完整信息进 title
     expect(row('a.csv').getAttribute('title')).toContain('32 行 · 3 列')
-    expect(row('g.txt').getAttribute('title')).toContain('没认准，先不用')
+    expect(row('g.txt').getAttribute('title')).toContain('表头位置尚未确认，点开后可以核对。')
   })
 
   it('子文件夹默认：文件总数少于规则线全展开；多了只展开顶层', async () => {
