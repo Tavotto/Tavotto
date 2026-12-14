@@ -114,8 +114,8 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
   - 验签走 PyNaCl，延后到用的时候才 import（与 `journalremote._ed25519_verify` 同一个函数，提出来共用，不复制）。
   - `has(feature)` 成立的条件：签名有效、`kid` 已知、`device` 是本机、`now < offline_until`、`now < exp`。任何一项不满足都当作免费版，不报错。另一条成立路径：功能键在令牌的 `perpetual.features` 里（买断，不看 `exp` / `offline_until`，[ADR 0230](0230-pro-perpetual-license.md) §四）。
 - 联网时机：只有用户点「激活」，或本机已有令牌且过了 `refresh_after` 时（每次启动最多一次，之后每天最多一次）。**没有令牌时一次网络都不发。** 出站全走 `diagsend._send`，目的地钉死在 `LICENSE_HOSTS = {"license.tavotto.cn"}`。
-- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew | pro_manifest | me | ai_usage`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
-- `/api/license/*`（会话认证照旧）：`status`、`activate`、`refresh`、`release`、`checkout`（返回付款页地址，由前端在系统浏览器打开）；Pro 页另有只读的 `account`（包 `/v1/me`：类型、设备名额）与 `usage`（包 `/v1/ai/usage`：内置 AI 已用比例），打开 Pro 页才取、缓存 60 秒，**失败一律静默降级**（`{ok:false}` / `{agent_used:null}`），没有令牌零网络；`plate-name` 写本机 `license/plate.json`（创始铭牌的刻字，不联网）。
+- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew | pro_manifest | me | ai_usage | review_pass | plate_name`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
+- `/api/license/*`（会话认证照旧）：`status`、`activate`、`refresh`、`release`、`checkout`（返回付款页地址，由前端在系统浏览器打开）；Pro 页另有只读的 `account`（包 `/v1/me`：类型、设备名额）与 `usage`（包 `/v1/ai/usage`：内置 AI 已用比例），打开 Pro 页才取、缓存 60 秒，**失败一律静默降级**（`{ok:false}` / `{agent_used:null}`），没有令牌零网络；`plate-name` 写本机 `license/plate.json`（创始铭牌的刻字；默认不联网，勾选「在官网支持页展示」后才同步，见文末 2026-12-14 修订）、`plate-public` 记录这个勾选。
 - 编辑器经 MCP 接入时与桌面版共用同一个数据目录，所以应用里激活一次，编辑器那边也生效。
 - 诊断包与遥测：`license/` 目录整个排除；激活码、令牌、`email_hint` 列入脱敏规则。
 - 逃生口：`TAVOTTO_NO_LICENSE=1` 时整个功能不出现、不联网，`has()` 恒为假。
@@ -197,3 +197,13 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 ## 修订（2026-12-12）：过期 30 天后停止后台刷新
 
 维护者决定：授权过期后，客户端**过期 30 天内**照常每天在后台刷新一次（续费多半发生在这段时间，付款后无需重新激活即可生效）；**超过 30 天**不再在后台联系服务端（`license.EXPIRED_BACKGROUND_REFRESH_S`）。之后只在用户打开 Pro 页（前端 `refreshQuietly`，失败静默）或手动点「刷新」时联系，续费后打开 Pro 页即恢复。原因：长期不续费的设备每天一次请求会持续叫醒服务端数据库（CloudBase 按 5 分钟一格计费），对用户没有好处。作废（`revoked`）的行为不变：不再刷新，只能重新激活。看护 `tests/test_license.py::test_background_refresh_stops_30_days_after_expiry_*`、`web/src/components/pro/proPage.test.tsx`「已过期：打开这一页就静默刷新一次授权」。
+
+## 修订（2026-12-14）：创始铭牌名字可选公开到官网支持页
+
+维护者批准：创始会员可以勾选「在官网支持页展示此名字」，让刻在铭牌上的名字与席位号、颁发日期一起显示在 tavotto.com 支持页。此前铭牌名字只存本机（`license/plate.json`，不联网），本节只在**用户主动勾选**时打开一条出机路径，默认仍是零网络。
+
+- **默认关、零网络**：勾选框默认不勾；从没勾过（也没有「取消勾选后待撤下」）时，改名、清空都只写本机，一次请求都不发。旧 `plate.json`（没有新键）读作「不公开」。
+- **请求**：`POST /v1/founding/name`，设备签名（同 `/v1/me`），`op` 闭集加 `plate_name`（客户端 `license.OPS`、服务端 `devicesig.ts` 同步），负载 `{license_id, name}`，`name` 是字符串（公开 / 更新）或 `null`（撤下）。应答：200 `{state:"ok", shown}`、200 `{state:"revoked"}`、409「不是创始会员」、400 / 401。服务端清洗名字（≤ 24 字符）；取消勾选后官网约 10 分钟内撤下。
+- **本机状态**：`plate.json` 保持 `"v": 1`，新增 `public`（期望状态）与 `synced`（服务端是否已反映）；`synced` 不暴露给界面，`status().founding` 只多一个 `public`。
+- **同步时机**：勾选 / 取消（`POST /api/license/plate-public`，`{public: bool}`）时立刻一次；公开中改名同步新名字；公开中清空名字 = 撤下并取消勾选。失败（断网、`revoked`、服务端错误）不报错，只留 `synced = false`，由既有后台刷新线程每轮最多重试一次，不新增定时器 / 线程。409 = 不是创始会员：把「公开」关掉、记为已同步。
+- **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「Licence activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。

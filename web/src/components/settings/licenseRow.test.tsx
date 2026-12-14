@@ -309,4 +309,33 @@ describe('创始会员铭牌', () => {
     await typeAndEnter('')
     expect(q('[data-founding-name]')?.hasAttribute('data-default')).toBe(true)
   })
+
+  it('没刻名字时没有「在官网支持页展示」复选框', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json(FOUNDER)))
+    await render()
+    expect(q('[data-founding-public]')).toBeNull()
+  })
+
+  it('刻了名字才出现复选框：默认不勾，且与改名按钮在同一行', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json({ ...FOUNDER, founding: { ...FOUNDER.founding, name: '林小雨' } })))
+    await render()
+    const box = q('[data-founding-public]') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(box.closest('div')).toBe(q('[data-founding-name]')!.closest('div'))
+  })
+
+  it('勾选：只 POST plate-public {public:true}，别的端点都不碰', async () => {
+    let isPublic = false
+    const fetchMock = vi.fn((u: string, init?: RequestInit) => {
+      if (u.includes('/api/license/plate-public')) isPublic = JSON.parse(String(init?.body)).public
+      return json({ ...FOUNDER, founding: { ...FOUNDER.founding, name: '林小雨', public: isPublic } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await render()
+    await act(async () => (q('[data-founding-public]') as HTMLInputElement).click())
+    const posts = fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')
+    expect(posts.map((c) => new URL(String(c[0]), 'http://x').pathname)).toEqual(['/api/license/plate-public'])
+    expect(JSON.parse(String((posts[0][1] as RequestInit).body))).toEqual({ public: true })
+    expect((q('[data-founding-public]') as HTMLInputElement).checked).toBe(true)
+  })
 })
