@@ -119,10 +119,8 @@ describe('数据行的右键菜单', () => {
     expect(menu()!.textContent).toContain('已选 2 个')
     // 菜单关掉、焦点还回 b 那一行：开着的仍是 a（不当成键盘走到 b）
     const b = row('b.csv')
-    const inMenu = document.createElement('div')
-    inMenu.setAttribute('data-studio-row-menu', '')
-    document.body.appendChild(inMenu)
-    await act(async () => b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: inMenu })))
+    // 菜单卸载后才还焦点：relatedTarget 已经是 null
+    await act(async () => b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null })))
     expect(useDataFigureStore.getState().selected).toEqual({ path: 'a.csv', sheet: null })
     // 对照：真正的键盘走到 b（焦点不是从菜单回来的）照旧换预览
     await act(async () => row('c.csv').dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: b })))

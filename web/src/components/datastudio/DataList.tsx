@@ -147,8 +147,22 @@ export function DataList({
     for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, end, { capture: true, signal: off.signal })
   }
   const rowElOf = useCallback((k: string) => rowEls.current.get(k), [])
-  /** 右键菜单关掉时焦点还回那一行：这不是「键盘走到这一行」，不换预览（否则「加入选择」之后标签页跳到被右键的那份） */
-  const fromRowMenu = (e: FocusEvent) => !!(e.relatedTarget as Element | null)?.closest?.('[data-studio-row-menu]')
+  /**
+   * 右键菜单关掉时焦点还回那一行：这不是「键盘走到这一行」，不换预览（否则「加入选择」之后标签页跳到被右键的那份）。
+   * 焦点是菜单卸载后才还回来的，`relatedTarget` 常常已经是 null，所以关菜单时立一个一次性的标记：紧接着的那一次聚焦吃掉它。
+   */
+  const menuReturn = useRef(false)
+  const fromRowMenu = (e: FocusEvent) => {
+    if ((e.relatedTarget as Element | null)?.closest?.('[data-studio-row-menu]')) return true
+    if (!menuReturn.current) return false
+    menuReturn.current = false
+    return true
+  }
+  const closeCtx = () => {
+    menuReturn.current = true
+    setTimeout(() => (menuReturn.current = false), 500) // 焦点没有回到行上（点到了别处）：标记不留到下一次
+    setCtx(null)
+  }
   /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
   const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
   const openCtx = (e: MouseEvent, r: DataRow) => {
@@ -349,7 +363,7 @@ export function DataList({
       multi.onToggle(r.ref)
     }
     return (
-      <PointMenu open onOpenChange={(o) => !o && setCtx(null)} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={176} data-studio-row-menu>
+      <PointMenu open onOpenChange={(o) => !o && closeCtx()} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={176} data-studio-row-menu>
         <MenuItem data-studio-row-menu-open onSelect={() => onSelect(r.ref, true)}>
           {t('dataFigureV2.list.menu.open')}
         </MenuItem>
