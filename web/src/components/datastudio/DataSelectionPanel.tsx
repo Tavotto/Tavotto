@@ -22,43 +22,46 @@ export function useSelectionPanelShown(): boolean {
 
 const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
 
-/** 示意图里每一组的走势（0–1，越大越高）：不是用户的数据，只说「几份数据各是一组、画在同一张图里」 */
-const SHAPES: readonly ((x: number) => number)[] = [
-  (x) => 0.18 + 0.62 * (1 - Math.exp(-3.2 * x)),
-  (x) => 0.12 + 0.48 * x ** 1.4,
-  (x) => 0.3 + 0.5 * (1 - Math.exp(-1.6 * x)),
-  (x) => 0.08 + 0.3 * x,
-  (x) => 0.24 + 0.58 * (1 - Math.exp(-5 * x)),
-  (x) => 0.16 + 0.36 * x ** 0.7,
-  (x) => 0.4 + 0.35 * (1 - Math.exp(-2.4 * x)),
-  (x) => 0.05 + 0.2 * x ** 1.8,
+/** 示意图里每一组的点（0–1，越大越高）：直线段 + 空心点，一眼是示意、不是用户的数据，只说「几份数据各是一组、画在同一张图里」 */
+const SHAPES: readonly (readonly number[])[] = [
+  [0.3, 0.55, 0.7, 0.78, 0.82],
+  [0.15, 0.25, 0.38, 0.5, 0.62],
+  [0.45, 0.42, 0.5, 0.56, 0.6],
+  [0.08, 0.12, 0.18, 0.22, 0.3],
+  [0.62, 0.72, 0.8, 0.86, 0.9],
+  [0.22, 0.34, 0.3, 0.4, 0.46],
+  [0.5, 0.6, 0.64, 0.7, 0.72],
+  [0.05, 0.06, 0.1, 0.12, 0.16],
 ]
 
 /** 一组的颜色：Okabe–Ito（色觉友好的默认方案），只用来区分「第几组」，不是这张图最终的配色 */
 const groupColor = (i: number) => OKABE_ITO[i % OKABE_ITO.length] ?? 'currentColor'
 
-/** 合并后的样子：几条走势各一种颜色，叠在同一副坐标轴里（线条画法，不放字、不放刻度） */
+/** 合并后的样子：几组各一种颜色，叠在同一副坐标轴里（示意画法：直线段、空心点、淡虚线网格，不放字、不放刻度） */
 function MergeSketch({ count }: { count: number }) {
   const W = 240
-  const H = 104
-  const pad = { l: 10, r: 8, t: 8, b: 10 }
+  const H = 84
+  const pad = { l: 8, r: 8, t: 8, b: 8 }
   const n = Math.min(count, SHAPES.length)
-  const path = (f: (x: number) => number) => {
-    const pts: string[] = []
-    for (let k = 0; k <= 24; k++) {
-      const x = k / 24
-      const px = pad.l + x * (W - pad.l - pad.r)
-      const py = H - pad.b - f(x) * (H - pad.t - pad.b)
-      pts.push(`${k === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`)
-    }
-    return pts.join(' ')
-  }
+  const px = (k: number) => pad.l + (k / 4) * (W - pad.l - pad.r)
+  const py = (v: number) => H - pad.b - v * (H - pad.t - pad.b)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" aria-hidden data-selection-sketch>
+      <g className="stroke-border" strokeWidth={1} strokeDasharray="2 3">
+        {[0.33, 0.66].map((v) => <line key={v} x1={pad.l} x2={W - pad.r} y1={py(v)} y2={py(v)} />)}
+      </g>
       <path d={`M${pad.l},${pad.t} V${H - pad.b} H${W - pad.r}`} fill="none" className="stroke-border-strong" strokeWidth={1} />
-      {Array.from({ length: n }, (_, i) => (
-        <path key={i} d={path(SHAPES[i]!)} fill="none" stroke={groupColor(i)} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-      ))}
+      <g>
+        {Array.from({ length: n }, (_, i) => {
+          const pts = SHAPES[i]!.map((v, k) => [px(k), py(v)] as const)
+          return (
+            <g key={i} stroke={groupColor(i)}>
+              <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" strokeWidth={1.5} strokeLinejoin="round" />
+              {pts.map(([x, y], k) => <circle key={k} cx={x} cy={y} r={2.5} strokeWidth={1.25} className="fill-surface" />)}
+            </g>
+          )
+        })}
+      </g>
     </svg>
   )
 }
@@ -85,7 +88,7 @@ export function DataSelectionPanel() {
     <div data-data-selection-panel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pt-2">
       <header className="mb-3 flex flex-col">
         <p className="flex h-6 items-center type-caption">{t('dataFigureV2.list.heading')}</p>
-        <h2 className="type-heading py-1">{t('dataFigureV2.batch.groupTitle', { count: selection.length })}</h2>
+        <h2 className="type-heading py-1">{t('dataFigureV2.batch.selected', { count: selection.length })}</h2>
       </header>
       <div className="mb-3 px-1">
         <MergeSketch count={selection.length} />
@@ -108,10 +111,10 @@ export function DataSelectionPanel() {
           )
         })}
       </ul>
-      <div className="flex flex-col gap-2">
+      <div className="flex gap-2">
         <Button
           variant="primary"
-          size="lg"
+          className="flex-1"
           data-selection-merge
           disabled={overLimit}
           title={overLimit ? limitText : undefined}
@@ -119,7 +122,7 @@ export function DataSelectionPanel() {
         >
           {t('dataFigureV2.batch.merge')}
         </Button>
-        <Button variant="secondary" size="lg" data-selection-each onClick={() => void b().run('all')}>
+        <Button variant="secondary" className="flex-1" data-selection-each onClick={() => void b().run('all')}>
           {t('dataFigureV2.batch.draw')}
         </Button>
       </div>
