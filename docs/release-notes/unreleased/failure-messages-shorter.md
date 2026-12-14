@@ -1,0 +1,3 @@
+## Failure and repair messages are shorter, and "safe mode" and "run as-is" are named consistently
+
+When a script fails to render, falls back to running as-is, needs a package installed, or cannot download Python because of a certificate problem, the message now states the result in one sentence. It no longer repeats that nothing was changed, and it no longer mentions internal terms such as "pyplot Figure" or a dropped request. The two ways a script can run are now always called "safe mode" and "run as-is" (in Chinese, 安全运行 and 原样运行); earlier wording such as "run on your real files" or "native mode" is gone.
