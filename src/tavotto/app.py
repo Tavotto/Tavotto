@@ -103,6 +103,7 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
+    dataimport as engine_dataimport,
     datalink as engine_datalink,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
@@ -1480,6 +1481,98 @@ def api_assets_import():
             return _import_error("asset_import_not_visible", 409)
         finally:
             engine_assetimport.discard(tmp)
+
+
+def _data_import_error(code: str, status: int, params: dict | None = None):
+    text = engine_dataimport.ERRORS.get(code, code)
+    resp = jsonify({"error": text, "code": code, "params": params or {}})
+    resp.status_code = status
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _data_import_write_error(exc: BaseException):
+    if isinstance(exc, engine_projectroot.ProjectFolderMissing):
+        return _project_folder_missing(exc)
+    cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
+    num = getattr(cause, "errno", None)
+    LOG.warning("导入数据文件落盘失败: %s", type(cause).__name__)
+    if num in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
+        return _data_import_error("data_import_disk_full", 507)
+    if num in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return _data_import_error("data_import_not_writable", 403)
+    return _data_import_error("data_import_write_failed", 500)
+
+
+@app.post("/api/data/import")
+def api_data_import():
+    """把拖进助手输入框的、项目外的数据文件**复制**进当前项目的 `data/` 目录（ADR 0178 修订 2026-12-14）。
+
+    请求：`POST /api/data/import?name=<文件名>`，body 是文件的原始字节。`name` 只取 basename 并清洗，客户端不能指定目录；
+    是不是数据文件按**内容**判（`ai_data_figure` 的判据），后缀只是名字；扩展名由内容决定（用户给的是同类扩展名才沿用）。
+    响应：`{path, file, reused, renamed, bytes}`——`path` 是项目相对 POSIX 路径，与 `/api/ai/data-files` 清单里的路径同一种写法。
+    不是数据 415、超限 413、空 400；同名不覆盖（`名 (2).ext`）；落盘前先在隐藏临时文件上验证，用硬链接放到最终名（不留半个文件）。
+    **只做本地复制，不经过 AI、不上传**；会话认证走全局 guard。
+    """
+    root = require_project().resolve()
+    limit = engine_dataimport.MAX_BYTES
+    too_large = {"limit_mb": limit // (1024 * 1024)}
+    if request.content_length is not None and request.content_length > limit:
+        return _data_import_error("data_import_too_large", 413, too_large)
+    try:
+        data = _read_body_capped(limit)
+    except Exception:  # noqa: BLE001 — 读流失败不该 500：当作没收到
+        return _data_import_error("data_import_empty", 400)
+    if len(data) > limit:
+        return _data_import_error("data_import_too_large", 413, too_large)
+    if not data:
+        return _data_import_error("data_import_empty", 400)
+    stem, given_suffix = engine_dataimport.split_name(request.args.get("name", ""))
+    digest = hashlib.sha256(data).hexdigest()
+    target_dir = root / engine_dataimport.DIR_NAME
+    with engine_assetimport.LOCK:
+        tmp = engine_assetimport.temp_path(root, given_suffix if given_suffix.isascii() else "")
+        try:
+            try:
+                engine_assetimport.write_temp(tmp, data)
+            except (OSError, engine_atomicio.AtomicWriteError) as exc:
+                return _data_import_write_error(exc)
+            verdict = engine_dataimport.judge(tmp, given_suffix)
+            if verdict is None:
+                return _data_import_error("data_import_not_data", 415)
+            _, ext = verdict
+            try:
+                plan = engine_dataimport.choose(target_dir, stem, ext, digest, len(data))
+            except engine_dataimport.ImportRefused as exc:
+                return _data_import_error(exc.code, exc.status, exc.params)
+            if plan.reuse is not None:
+                return jsonify(_data_import_result(root, plan.reuse, reused=True, renamed=False))
+            dest = target_dir / plan.name
+            try:
+                if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+                    return _data_import_error("data_import_not_writable", 403)
+                target_dir.mkdir(exist_ok=True)
+                engine_assetimport.place_exclusive(tmp, dest)
+            except FileExistsError:
+                return _data_import_error("data_import_name_exhausted", 409)
+            except (OSError, engine_atomicio.AtomicWriteError) as exc:
+                return _data_import_write_error(exc)
+            resp = jsonify(_data_import_result(root, dest, reused=False, renamed=dest.stem != stem))
+            resp.status_code = 201
+            return resp
+        finally:
+            engine_assetimport.discard(tmp)
+
+
+def _data_import_result(root: Path, path: Path, *, reused: bool, renamed: bool) -> dict:
+    resp = {
+        "path": path.relative_to(root).as_posix(),
+        "file": path.name,
+        "reused": reused,
+        "renamed": renamed,
+        "bytes": path.stat().st_size,
+    }
+    return resp
 
 
 def _import_result(path: Path, kind: str, *, reused: bool, renamed: bool) -> dict:

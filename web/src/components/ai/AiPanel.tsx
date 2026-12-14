@@ -68,7 +68,7 @@ import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
-import { aiDataChatRoute, deleteAiDraftIf } from '@/lib/api'
+import { aiDataChatRoute, deleteAiDraftIf, importDataFile } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { appendMentions, insertMention, matchDroppedFiles, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
 import { useDataChatStore } from '@/store/dataChatStore'
@@ -645,7 +645,7 @@ function AssistantPanelBody() {
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余按项目里的数据文件认（同名同大小），认到的等同于在输入框里 `@` 它；
   // 认不到的、收不下的说一句——不静默丢弃（#2918）。拖入的 `File` 没有路径，所以只能按名字与字节数认
-  const [dropNote, setDropNote] = useState<'notProjectData' | 'notImage' | 'imageNeedsFigure' | null>(null)
+  const [dropNote, setDropNote] = useState<'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null>(null)
   const dropSeq = useRef(0)
   const composerTextRef = useRef('')
   composerTextRef.current = composerText
@@ -660,7 +660,7 @@ function AssistantPanelBody() {
       const others: File[] = []
       for (const f of files) (await isReferenceRaster(f) ? rasters : others).push(f)
       if (ticket !== dropSeq.current) return
-      let note: 'notProjectData' | 'notImage' | 'imageNeedsFigure' | null = null
+      let note: 'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null = null
       if (rasters.length > 0) {
         if (vectorAssistantOn) addVectorRef(rasters)
         else note = 'imageNeedsFigure'
@@ -674,11 +674,27 @@ function AssistantPanelBody() {
           if (ticket !== dropSeq.current) return
           const f = useDataFigureStore.getState().files
           const { matched, unmatched } = matchDroppedFiles(others, 'entries' in f && f.entries ? f.entries : [])
-          if (matched.length > 0) {
-            setComposerTextRef.current(appendMentions(composerTextRef.current, matched))
+          // 项目里没有的：按内容判过是数据文件就复制进项目的 data/（只在本机，不经过 AI），再当作项目里的文件 @ 它；复制不成的说一句
+          const pj = currentProjectId()
+          const copied: string[] = []
+          let failed = false
+          for (const file of unmatched) {
+            try {
+              copied.push((await importDataFile(file, file.name, pj)).path)
+            } catch {
+              failed = true
+            }
+          }
+          if (currentProjectId() !== pj) return // 复制期间换了项目：这批结果不属于现在的项目
+          if (copied.length > 0) await useDataFigureStore.getState().loadFiles()
+          if (ticket !== dropSeq.current) return
+          const paths = [...matched, ...copied]
+          if (paths.length > 0) {
+            setComposerTextRef.current(appendMentions(composerTextRef.current, paths))
             inputRef.current?.focus()
           }
-          if (unmatched > 0) note = 'notProjectData'
+          if (failed) note = 'notProjectData'
+          else if (copied.length > 0) note = 'copied'
         }
       }
       setDropNote(note)
@@ -1478,8 +1494,8 @@ function AssistantPanelBody() {
             </p>
           )}
           {!panel && dropNote && (
-            <p data-ai-drop-note={dropNote} className="mx-[15px] mb-1.5 text-xs text-ink-2">
-              {ai(dropNote === 'notImage' ? 'dataChat.dropNotImage' : dropNote === 'imageNeedsFigure' ? 'dataChat.dropImageNeedsFigure' : 'dataChat.dropNotProjectData')}
+            <p data-ai-drop-note={dropNote} className={cn('mx-[15px] mb-1.5 text-xs', dropNote === 'copied' ? 'text-ink-3' : 'text-ink-2')}>
+              {ai(DROP_NOTE_KEY[dropNote])}
             </p>
           )}
           {panel && refItems.length > 0 && (
@@ -1713,6 +1729,14 @@ function SendStopGlyph({ stop, busy }: { stop: boolean; busy: boolean }) {
 }
 
 const NO_REFS: readonly AttachItem[] = []
+
+/** 拖入文件之后输入框上方那一句说明的文案键（`dropNote` 的闭集） */
+const DROP_NOTE_KEY = {
+  notProjectData: 'dataChat.dropNotProjectData',
+  notImage: 'dataChat.dropNotImage',
+  imageNeedsFigure: 'dataChat.dropImageNeedsFigure',
+  copied: 'dataChat.dropCopied',
+} as const
 
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
 /** 数据文件清单还在读（`loading`）时等它读完（至多 4 秒）：刚拖进来就认不到，往往只是清单还没回来 */

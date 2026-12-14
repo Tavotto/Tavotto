@@ -15,7 +15,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, aiDataChatAvailability, aiDataChatGet, aiDataChatReply, aiDataChatRoute, aiDataChatStart, aiDataFilesAll, type AiDataChat } from '@/lib/api'
+import { ApiError, aiDataChatAvailability, aiDataChatGet, aiDataChatReply, aiDataChatRoute, aiDataChatStart, aiDataFilesAll, importDataFile, type AiDataChat } from '@/lib/api'
 import { t } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { agentCaps, capsOf } from '@/components/settings/testCaps'
@@ -46,6 +46,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   aiDataChatCancel: vi.fn(),
   aiDataChatRoute: vi.fn(),
   aiDataFilesAll: vi.fn(),
+  importDataFile: vi.fn(),
   fetchAiHistory: vi.fn(async () => ({ sessions: [], total: 0 })),
 }))
 
@@ -65,6 +66,7 @@ const start = vi.mocked(aiDataChatStart)
 const get = vi.mocked(aiDataChatGet)
 const reply = vi.mocked(aiDataChatReply)
 const filesAll = vi.mocked(aiDataFilesAll)
+const importFile = vi.mocked(importDataFile)
 const judge = vi.mocked(aiDataChatRoute)
 const editStart = vi.fn(async () => {})
 const previewSpy = vi.fn((..._a: unknown[]) => false)
@@ -166,6 +168,7 @@ beforeEach(() => {
   availability.mockReset()
   availability.mockResolvedValue({ available: true, connection: 'key', reason: null })
   filesAll.mockReset()
+  importFile.mockReset()
   filesAll.mockResolvedValue({ files: [{ path: 'data/growth.csv', size: 10 }, { path: 'data/patch_clamp.csv', size: 20 }], truncated: false } as never)
   start.mockReset()
   get.mockReset()
@@ -708,19 +711,41 @@ describe('没选图时拖入文件：认到就 @，认不到说一句', () => {
     expect(input().value).toBe('比较各组 @data/growth.csv ')
   })
 
-  it('项目里没有的文件（同名但大小不同也算）：不动输入框，说一句原因', async () => {
+  it('项目里没有的文件：先复制进项目的 data/（后端按内容判），刷新清单后输入框里 @ 它，并说一句已复制', async () => {
+    importFile.mockResolvedValue({ path: 'data/growth (2).csv', file: 'growth (2).csv', reused: false, renamed: true, bytes: 99 })
     await mount(true, { plan: true })
-    await drop([data('growth.csv', 99)])
-    expect(input().value).toBe('')
-    expect(q('[data-ai-drop-note="notProjectData"]')?.textContent).toBe(ai('dataChat.dropNotProjectData'))
+    await drop([data('growth.csv', 99)]) // 同名但大小不同：不是项目里那一份
+    expect(importFile).toHaveBeenCalledTimes(1)
+    expect(importFile.mock.calls[0]![1]).toBe('growth.csv')
+    filesAll.mockClear()
+    expect(input().value).toBe('@data/growth (2).csv ')
+    expect(q('[data-ai-drop-note="copied"]')?.textContent).toBe(ai('dataChat.dropCopied'))
   })
 
-  it('一批里有认到的也有认不到的：认到的 @，认不到的照样说一句；再打字说明收起', async () => {
+  it('复制成功后会重读数据文件清单（`@` 列表里要有它）', async () => {
+    importFile.mockResolvedValue({ path: 'data/new.csv', file: 'new.csv', reused: false, renamed: false, bytes: 5 })
     await mount(true, { plan: true })
-    await drop([data('patch_clamp.csv', 20), data('other.xlsx', 5)])
-    expect(input().value).toBe('@data/patch_clamp.csv ')
-    expect(q('[data-ai-drop-note="notProjectData"]')).not.toBeNull()
-    await type('@data/patch_clamp.csv 画图')
+    await drop([data('seen.csv', 1)]) // 先让清单读过一次
+    filesAll.mockClear()
+    await drop([data('new.csv', 5)])
+    expect(filesAll).toHaveBeenCalled()
+  })
+
+  it('项目里已有的不复制；一批里有的复制有的不复制', async () => {
+    importFile.mockResolvedValue({ path: 'data/other.csv', file: 'other.csv', reused: false, renamed: false, bytes: 5 })
+    await mount(true, { plan: true })
+    await drop([data('patch_clamp.csv', 20), data('other.csv', 5)])
+    expect(importFile).toHaveBeenCalledTimes(1)
+    expect(input().value).toBe('@data/patch_clamp.csv @data/other.csv ')
+  })
+
+  it('后端拒收（不是数据 / 超大 / 写不进）：不动输入框，说原来的那一句；再打字说明收起', async () => {
+    importFile.mockRejectedValue(new ApiError('no', 415, { code: 'data_import_not_data' }))
+    await mount(true, { plan: true })
+    await drop([data('notes.csv', 99)])
+    expect(input().value).toBe('')
+    expect(q('[data-ai-drop-note="notProjectData"]')?.textContent).toBe(ai('dataChat.dropNotProjectData'))
+    await type('画图')
     expect(q('[data-ai-drop-note]')).toBeNull()
   })
 

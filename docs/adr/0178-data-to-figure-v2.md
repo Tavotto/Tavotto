@@ -1434,3 +1434,16 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 1. **只认明说**：那句话里有「分布」/「直方图」/ distribution / histogram 才算；「平面分布」「空间分布」是位置上的量，不算；同一分句里这个词之前带否定说法（「不用 / 不要 / 没有 / 别看 / 无需……」）或「是否」的不算；「不同」「分别」「非正态」这类普通词不算否定（Codex #2845 P2）。只认这一种目的。
 2. **与点选同一档**：没点 `answers.purpose` 时用它，`purpose.source` 记 `user`（12-13 维护者：用户自己打的话算确认），走既有 `resolve` / `reorder`——纯重排，不新增 / 不复活备选；每组值太少、箱线 / 小提琴已被规则拿掉时照旧不重排（RC-P02A 不变）。
 3. **度量**：推荐集规则臂 36 → 37 / 41（RC-P02B 改为箱线 + 点；RC-P07B 同句式也改为箱线 + 点，仍在可接受之列）；版式集、roles 集与基线逐字相同。看护 `tests/test_ai_data_purpose.py`。
+
+## 修订（2026-12-14）：助手输入框拖入项目外的数据文件 = 复制进项目 `data/` 再 `@`（`POST /api/data/import`）
+
+1.0.0 验收 F29（#2918）：没选图时把数据文件拖进助手输入框，放下区亮起、松手后什么都没有。维护者 2026-12-14 选 B：项目外的数据文件先**复制进项目**，再按项目里的文件 `@` 它。
+
+1. **新端点只做本地复制**：`POST /api/data/import?name=<文件名>`，body 是原始字节；不经过任何模型、不上传、不起 worker（用户附上的数据 AI 一律不读：这条链路上没有 AI 调用，内容也不交给别的模块）。会话认证走全局 guard。
+2. **只写项目根下的 `data/`**（不存在才建；`data` 是个文件或链接就拒收）。数据发现本来遍历整个项目（`discover.walk_files`），`data/` 只是科研项目里最常见的约定位置，不是第二套数据目录。客户端不能指定目录，`name` 只取 basename 并清洗（与素材导入同一道清洗）。
+3. **按内容判是不是数据，不认后缀**：判据只有 `ai_data_figure` 那一份——`sniff_content_kind`（与 `table_kind` 的内容嗅探同一套 `_sniff_uncached`，只是不拒隐藏临时名、不缓存）；嗅探不认、而用户给的后缀是文本表后缀时，整份按那个后缀 `read_text_table` 一遍，至少两列才收。判不出 415 `data_import_not_data`，一个字节都不留。最终扩展名由内容决定，用户给的是同类别写法才沿用。
+4. **同名不覆盖**：同名（不分大小写、NFC）异内容改 `名 (2).ext`；同名同内容复用已有那份（200，`reused`）。
+5. **大小上限沿用素材导入的 100 MiB**（整份字节在内存里过一遍：验证 + 哈希 + 写盘）。比读表自己的 `MAX_BYTES`（500 MiB）严：更大的表放进项目文件夹或关联数据文件夹即可；超限 413 `data_import_too_large`。
+6. **原子落盘**：先写隐藏临时文件（`atomicio`）、验证，再用硬链接放到最终名（目标已存在由内核拒绝）；不支持硬链接的文件系统退到 `atomicio.publish_file`。失败路径不留临时文件。
+7. **前端**（`AiPanel.addLooseFiles`）：位图进矢量助手的参考图；其余先按数据文件清单认（同名 + 同字节数 = 项目里那一份，直接 `@`），认不到的才调本端点，成功后重读清单、把 `@<相对路径>` 接进输入框并说一句「文件已复制到项目的 data 文件夹。」；复制不成才说「该文件不在当前项目目录中，移入后可用 @ 选取。」。
+8. 错误码：`data_import_too_large`(413，`limit_mb`) / `_not_data`(415) / `_empty`(400) / `_not_writable`(403) / `_disk_full`(507) / `_write_failed`(500) / `_name_exhausted`(409)，中英文案齐全（`tests/test_error_codes.py` 看护）。看护用例：`tests/test_data_import.py`、`tests/test_project_folder_moved.py`、`web/src/components/ai/assistantDataChat.test.tsx`。

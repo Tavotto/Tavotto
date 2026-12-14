@@ -326,6 +326,7 @@
     "dropNotProjectData": "该文件不在当前项目目录中，移入后可用 @ 选取。",
     "dropNotImage": "参考图仅支持 PNG、JPEG 或 WebP 格式。",
     "dropImageNeedsFigure": "请先选中一张图，再添加参考图片。",
+    "dropCopied": "文件已复制到项目的 data 文件夹。",
     "title": "从数据出图",
     "placeholder": "想从数据里看到什么？输入 @ 选数据文件",
     "inputLabel": "想从数据里看到什么",

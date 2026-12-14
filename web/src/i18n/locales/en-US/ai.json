@@ -336,6 +336,7 @@
     "dropNotProjectData": "This file isn’t in the current project folder; move it in, then use @ to select it.",
     "dropNotImage": "Reference images must be PNG, JPEG or WebP.",
     "dropImageNeedsFigure": "Select a figure first, then add a reference image.",
+    "dropCopied": "The file was copied to the project’s data folder.",
     "title": "Figure from data",
     "placeholder": "What do you want to see in your data? Type @ to pick a data file",
     "inputLabel": "What do you want to see in your data",

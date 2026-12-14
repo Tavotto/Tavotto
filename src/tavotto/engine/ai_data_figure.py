@@ -2128,6 +2128,20 @@ def sniff_kind(path: Path) -> str | None:
     return out
 
 
+def sniff_content_kind(path: str | Path) -> str | None:
+    """**只按内容**判一份文件是不是数据文件（`xlsx` / `csv` / `tsv` / `text` / None），不看名字与后缀、不缓存。
+    与 `sniff_kind` 同一套判据（`_sniff_uncached`），区别只在不拒隐藏名 / 不读缓存——拖入数据文件的导入（`engine/dataimport`）要对着
+    隐藏的临时文件验证。不抛异常、只读。"""
+    p = Path(path)
+    try:
+        st = os.lstat(p)
+        if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= MAX_BYTES:
+            return None
+        return _sniff_uncached(p, st.st_size)
+    except Exception:  # noqa: BLE001 - 任何意外只是「不是数据文件」
+        return None
+
+
 def _sniff_uncached(path: Path, size: int) -> str | None:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:

@@ -63,16 +63,16 @@ export function mentionsDataFile(text: string, paths: readonly string[]): boolea
  * 拖进输入框的文件认成项目里的哪些数据文件：同名（不分大小写）且字节数相同。
  * 浏览器给的 `File` 没有路径，所以「是不是项目里那一份」只能这样认；清单本身是后端按内容认出来的数据文件，不按后缀。
  */
-export function matchDroppedFiles(
-  files: readonly { name: string; size: number }[],
+export function matchDroppedFiles<T extends { name: string; size: number }>(
+  files: readonly T[],
   entries: readonly { path: string; size: number }[],
-): { matched: string[]; unmatched: number } {
+): { matched: string[]; unmatched: T[] } {
   const matched: string[] = []
-  let unmatched = 0
+  const unmatched: T[] = []
   for (const f of files) {
     const name = f.name.toLowerCase()
     const hits = entries.filter((e) => e.size === f.size && e.path.slice(e.path.lastIndexOf('/') + 1).toLowerCase() === name)
-    if (hits.length === 0) unmatched += 1
+    if (hits.length === 0) unmatched.push(f)
     for (const h of hits) if (!matched.includes(h.path)) matched.push(h.path)
   }
   return { matched, unmatched }

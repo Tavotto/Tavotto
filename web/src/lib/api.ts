@@ -3111,6 +3111,27 @@ export function importAsset(file: Blob, name: string, pj?: string | null): Promi
   )
 }
 
+/**
+ * 把拖进助手输入框的、项目外的数据文件**复制**进当前项目的 `data/` 目录（ADR 0178 修订 2026-12-14，`POST /api/data/import`）。
+ * 后端按**内容**判是不是数据文件（不认后缀）、同名不覆盖（`名 (2).ext`）、同名同内容复用；`path` 是项目相对 POSIX 路径，与数据文件清单里的同一种写法。
+ * 只做本地复制，不经过 AI、不上传。`pj` = 发起那一刻的项目。
+ */
+export interface ImportedDataFile {
+  path: string
+  file: string
+  reused: boolean
+  renamed: boolean
+  bytes: number
+}
+
+export function importDataFile(file: Blob, name: string, pj?: string | null): Promise<ImportedDataFile> {
+  return jsonFetch<ImportedDataFile>(
+    `/api/data/import?name=${encodeURIComponent(name)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    pj,
+  )
+}
+
 /** `.ipynb` 抽成同名 `.py` 的结果（ADR 0179）：`script` 是项目相对路径；`status` 见后端 `notebookscript.Placed` */
 export interface NotebookScript {
   notebook: string
