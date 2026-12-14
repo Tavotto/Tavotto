@@ -176,6 +176,19 @@ describe('脚本入口的项目也有「数据」', () => {
     }
   })
 
+  it('进入数据流程时清单还在读、抽屉这时才挂上：不触发尾随重读，单表项目照样自动选中（#2859）', async () => {
+    let release!: (v: Awaited<ReturnType<typeof aiDataFilesAll>>) => void
+    files.mockImplementation(() => new Promise((r) => (release = r)))
+    useDataFigureStore.getState().enter()
+    await mount() // 抽屉在读取进行中挂上
+    expect(files).toHaveBeenCalledTimes(1)
+    await act(async () => release({ files: [own], truncated: false, link: NONE }))
+    await settle()
+    await settle()
+    expect(files).toHaveBeenCalledTimes(1)
+    expect(useDataFigureStore.getState().selected?.path).toBe('mine.csv')
+  })
+
   it('选择器取消：什么都不发生，空态还在', async () => {
     pick.mockResolvedValue(null)
     await mount()

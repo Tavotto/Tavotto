@@ -148,7 +148,8 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
   useEffect(() => {
     const st = useDataFigureStore.getState()
     if (st.files.status === 'idle') void st.loadFiles()
-    else st.invalidateFiles()
+    // 正在读的那次（进入数据流程时刚发出）就是新的：别再标「读完补读」，否则进入后的自动选表会撞上尾随读而被跳过
+    else if (st.files.status !== 'loading') st.invalidateFiles()
   }, [])
 
   const entries = files.status === 'ready' || files.status === 'error' || files.status === 'loading' ? files.entries : null
