@@ -38,7 +38,7 @@
  */
 import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
-import type { CapturedFigureDescriptor, PanelInfo } from '@/lib/api'
+import { descriptorName, type CapturedFigureDescriptor, type PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
 import { autoFitAnnounced } from '@/lib/figureAutoFit'
 import { copyFigureToActiveCanvas } from '@/lib/pasteMaterialize'
@@ -189,7 +189,7 @@ function figureSource(figureId: string, fallback?: CapturedFigureDescriptor): Fi
 
 /** 新画布的名字：图名（磁盘图的 `name`，runtime 图的 `stem`），不叫「新排版」 */
 function figureCanvasName(src: FigureSource): string {
-  return src.kind === 'file' ? src.info.name : src.desc.stem
+  return src.kind === 'file' ? src.info.name : descriptorName(src.desc)
 }
 
 /**

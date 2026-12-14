@@ -14,15 +14,15 @@
 每个安装包锁的都是同一组版本，同一个脚本在哪台机器上都画出同一张图。装完立刻就能渲染：
 不联网、不需要 Homebrew / Conda / Xcode，也不碰你已有的任何 Python。
 
-这套内置环境也是安装包偏大的原因：**macOS 下载约 195 MB（Apple Silicon 版实测），
-Windows 约 89 MB，装完约半个 GB**。只付一次，而且完全离线。
+这套内置环境也是安装包偏大的原因：**macOS 下载约 230 MB（Intel 版约 240 MB），
+Windows 约 200 MB，装完约半个 GB**。只付一次，而且完全离线。
 
 > macOS 版**按架构各发一个 `.dmg`**，各自在对应架构的机器上原生构建和冒烟；
 > 按你的 Mac 选（Apple 菜单 →「关于本机」：写「芯片」的是 Apple Silicon，写「处理器 … Intel」的是
 > Intel）。系统要求：**Apple Silicon 需 macOS 14 及以上，Intel 需 macOS 15 及以上**——这条下限来自
 > 渲染器自带的 PDF 库（pikepdf / PDFium）。没有 Linux 安装包；Linux 走 PyPI（浏览器模式，beta）。
-> Windows 安装包是否经过代码签名，以各版 Release 页的说明为准；未签名的安装包
-> 首次运行会弹 **SmartScreen** 提示（点「更多信息 → 仍要运行」，或先对照
+> Windows 安装包及其安装的全部程序文件均已代码签名；签名信誉尚在积累期间，
+> 首次运行时仍可能弹出 **SmartScreen** 提示（点「更多信息 → 仍要运行」，或先对照
 > Release 页的 `SHA256SUMS.txt` 核验下载）。支持 / beta / 不支持的唯一权威
 > 清单是 [`docs/support-matrix.json`](../support-matrix.json)——发行页、
 > 官网与应用内文案都以它为准（可机器核对的部分有测试看护）。

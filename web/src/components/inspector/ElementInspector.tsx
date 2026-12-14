@@ -28,6 +28,7 @@ import { formatMessage, msg, t as translate, type UiMessage } from '@/i18n'
 import { ENVIRONMENT_CODES } from '@/lib/api'
 import type { EditableField, Manifest, ManifestElement, MarkerShape } from '@/lib/api'
 import { requestRender } from '@/store/renderScheduler'
+import { takeCopyFocusSkip } from '@/store/figureCopySelect'
 import { useQuickEdit } from '@/canvas/quickEditStore'
 import { formatNumberList, parseNumberList } from '@/lib/numberList'
 import { isStaleIdentityOverride } from '@/lib/overrideIdentity'
@@ -73,7 +74,7 @@ import {
 import { readAxesTickModel, type SidePlan } from '@/lib/tickSides'
 import { useDocumentStore } from '@/store/documentStore'
 import { previewStyle } from '@/store/svgPreviewStore'
-import { pagePtLens } from '@/lib/stylePresets'
+import { barColorGroups, editableLookup, pagePtLens } from '@/lib/stylePresets'
 import { canPreviewStyle } from '@/lib/svgStyle'
 import { useSelectionStore } from '@/store/selectionStore'
 import { renderKeyOf, useExactPanelManifest, usePanelInspectorManifest, usePanelRender } from '@/store/renderStore'
@@ -2235,6 +2236,8 @@ function FieldRow({
       // 只在切到新元素的那一次抢焦点，后续重渲染不打断用户
       if (!el || gidRef.current === element.gid) return
       gidRef.current = element.gid
+      // ⌘V / ⌘D 建出的副本是程序替用户选中的：不抢焦点（抢了，紧接着的 ⌘Z 会被「内容」框吃掉，#2864）
+      if (takeCopyFocusSkip(element.gid)) return
       // 双击弹出的快捷编辑正开着：焦点属于弹层里的内容框，这里不抢
       if (useQuickEdit.getState().target) return
       // 键盘用户正在元素树里漫游（焦点在树行上，漫游即选中）：抢过来会把
@@ -2267,11 +2270,30 @@ function FieldRow({
    */
   const ownedProps: readonly string[] =
     kind === 'legend-position' ? LEGEND_PLACEMENT_PROPS : [field.prop]
-  const overridden = ownedProps.some((prop) => !!readPanelOverride(panel, element.gid, prop))
+  /**
+   * 脚本逐柱分了颜色的柱组（manifest `palette_groups`，≥ 2 种颜色）：填充色一行不再是一个色值框，
+   * 而是每种颜色一个色块、各自能改，改一个 = 那一种颜色的几根柱一起换（维护者 2026-12-14：
+   * 「四个不同的组就希望是四个不同的颜色，可以单独修改」）。整组填充色已被改成一个颜色时照旧一个框。
+   */
+  const barGroups =
+    field.prop === 'facecolor' && element.role === 'bar_series' && rowManifest && !readPanelOverride(panel, element.gid, 'facecolor')
+      ? barColorGroups(element, editableLookup(rowManifest))
+      : null
+  const groupMode = !!barGroups && barGroups.length >= 2
+  const overridden = groupMode
+    ? barGroups.flat().some((gid) => !!readPanelOverride(panel, gid, 'facecolor'))
+    : ownedProps.some((prop) => !!readPanelOverride(panel, element.gid, prop))
   /** 恢复到脚本：这个控件拥有的**全部** override 进同一次修改（一条历史、一次渲染） */
   const resettable = !(element.gid === 'figure' && field.prop === 'transparent' &&
     backgroundOriginal !== undefined && value === backgroundOriginal)
   const resetOwned = () => {
+    if (groupMode) {
+      return clearOverrides(
+        panel.id,
+        elMsg('resetProp', { label }),
+        barGroups.flat().map((gid) => ({ gid, prop: 'facecolor' })),
+      )
+    }
     // 色阶组整组换色：回到脚本原样也要整组清——同组别的成员（例如多选时一起写过的那个）还留着
     // cmap override 的话，它会立刻把改过的色图广播回来，重置看起来没生效（#1159 评审）
     if (field.prop === 'cmap') {
@@ -2330,6 +2352,19 @@ function FieldRow({
       setOverride(panel.id, element.gid, field.prop, v, previewed ? 'none' : immediate)
     }
     gesture.touch()
+  }
+
+  /** 逐柱分色的一种颜色：这几根柱一起写（一条历史）；能贴 SVG 的先贴、这一轮不发后端，同 `write` */
+  const writeGroup = (gids: string[], v: string) => {
+    if (!gesture.isOpen()) gesture.start()
+    const previewed = gids.map((gid) => previewStyle(gid, 'bar', 'facecolor', v)).every(Boolean)
+    setOverrides(panel.id, elMsg('editProp', { label }), gids.map((gid) => ({ gid, prop: 'facecolor', value: v })), previewed ? 'none' : true)
+    gesture.touch()
+  }
+  /** 一根柱此刻的填充色（override 优先）；`barColorGroups` 只收暴露 facecolor 的柱，取不到只在清单换代的瞬间 */
+  const barFace = (gid: string) => {
+    const own = rowManifest?.elements.find((e) => e.gid === gid)?.editable.find((f) => f.prop === 'facecolor')
+    return own ? String(currentValue(panel, gid, own) ?? '') : ''
   }
 
   /** 一次性的离散动作（开关）：写一次当场收尾，一条历史 + 一次权威渲染 */
@@ -2686,6 +2721,27 @@ function FieldRow({
       )
     }
     case 'color':
+      if (groupMode) {
+        // 每种颜色一个色块（与图里的顺序一致）；一种颜色里的柱被分别改过而不一致时，那一块画「多个值」
+        return wrap(
+          <div data-bar-group-colors className="flex flex-wrap items-center gap-1.5">
+            {barGroups.map((gids, k) => {
+              const faces = gids.map(barFace)
+              return (
+                <ColorField
+                  key={gids[0]}
+                  swatchOnly
+                  ariaLabel={`${label} ${k + 1}`}
+                  value={faces[0]!}
+                  mixed={faces.some((f) => f.toLowerCase() !== faces[0]!.toLowerCase())}
+                  onChange={(v) => writeGroup(gids, v)}
+                  onGestureEnd={gesture.end}
+                />
+              )
+            })}
+          </div>,
+        )
+      }
       if (hasFollowEdge(field)) {
         const read = hatchColorReading(value, field, overridden)
         return wrap(

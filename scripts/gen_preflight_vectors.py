@@ -489,6 +489,77 @@ def cases() -> list[dict]:
             }
         )
 
+    # 9i-2. 期刊要求无衬线字体、图里用了衬线（`font-family-serif`，用户 2026-12-14 同意）：suggestion、引用期刊原文，
+    #       不是判据。每个（面板，字体）一条、gids 列出用它的全部文字；画布文字每个对象一条；没有这条提示的期刊不报
+    def _sans_adv(fonts: list[str], journal: str = "Nature") -> dict:
+        return {
+            "check": "font-family-serif",
+            "role": "sans_required",
+            "fonts": fonts,
+            "qualifier": "recommended",
+            "journal": journal,
+            "quote": "Lettering should be in a sans-serif typeface, preferably Helvetica or Arial, "
+            "the same font throughout all figures in the paper.",
+        }
+
+    def _with_family(manifest: dict, **by_gid: str) -> dict:
+        for el in manifest["elements"]:
+            if el["gid"] in by_gid:
+                el["editable"] = [e for e in el["editable"] if e["prop"] != "fontfamily"] + [
+                    {"prop": "fontfamily", "type": "string", "value": by_gid[el["gid"]]}
+                ]
+        return manifest
+
+    nature_adv = [_sans_adv(["Helvetica", "Arial"])]
+    arial_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "Arial", "axes_0.ylabel": "Arial"}
+    )
+    mixed_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "Liberation Serif", "axes_0.ylabel": "Arial"}
+    )
+    generic_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "serif", "axes_0.ylabel": "sans-serif"}
+    )
+    for name, adv, manifest in (
+        ("font-serif-advice-times-reported", nature_adv, _clean_manifest()),
+        ("font-serif-advice-arial-silent", nature_adv, arial_m),
+        ("font-serif-advice-per-family-one-issue", nature_adv, mixed_m),
+        ("font-serif-advice-generic-families", nature_adv, generic_m),
+        ("font-serif-advice-from-original-text-only", [_sans_adv([])], _clean_manifest()),
+        ("font-serif-no-advice-times-silent", [], _clean_manifest()),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": {"advisories": adv} if adv else {},
+                "spec": _spec([_panel("p1", manifest=manifest)]),
+            }
+        )
+    for name, family in (
+        ("font-serif-advice-canvas-text-serif", "Times New Roman"),
+        ("font-serif-advice-canvas-text-sans", "Arial"),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": {"advisories": nature_adv},
+                "spec": _spec(
+                    [
+                        _panel(
+                            "p1",
+                            manifest=_with_family(
+                                _clean_manifest(),
+                                **{"axes_0.xlabel": "Arial", "axes_0.ylabel": "Arial"},
+                            ),
+                        )
+                    ],
+                    texts=[_text("t1", 9.0, font_family=family)],
+                ),
+            }
+        )
+
     # 9j. 数据线线宽下限（`min_line_width_pt`，ADR 0155 §14 修订）：只判数据线——折线 / 线集 / 误差棒 /
     #     有可见描边的柱；坐标轴脊线、刻度、图例示意线、只画点的线、散点 / 填充（manifest 分不出有没有描边）不判。
     #     按最终有效值（线宽 × 面板缩放）比，等于下限不报

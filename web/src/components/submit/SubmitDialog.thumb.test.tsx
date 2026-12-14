@@ -1,0 +1,65 @@
+/**
+ * 投稿核对对话框里各块画布的缩略图（#2865）：重开后的脚本图只挂着存档预览、从没真渲染过，
+ * 缩略图要和导出对话框一样按存档取图；拿 runtime 的「最近一次渲染」缓存地址去取只会 404，显示成破图「?」。
+ */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { literal } from '@/i18n'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { useDocumentStore } from '@/store/documentStore'
+import { openSubmitDialog } from '@/store/submissionCheckActions'
+import { emptyProject, type PanelObject } from '@/types/document'
+import { SubmitDialog } from './SubmitDialog'
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+let container: HTMLDivElement | undefined
+let root: Root | undefined
+
+const snapshot = { version: 1, sourceId: 'runtime:r1', snapshotId: 'saved', receiptId: 'receipt', patchHash: 'patch' } as const
+
+beforeEach(async () => {
+  document.body.innerHTML = ''
+  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_submit_thumb')
+  useDocumentStore.getState().commit(literal('放入'), (d) => {
+    d.page.w = 81.3
+    d.page.h = 60
+    d.objects.push({
+      id: 'p1', type: 'panel', x: 0, y: 0, w: 40, h: 30, nativeW: 40, nativeH: 30,
+      fileId: 'runtime:r1', fileKind: 'runtime', script: 'a.py', overrides: [], figureSnapshot: snapshot,
+    } as PanelObject)
+  })
+})
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount())
+  container?.remove()
+  vi.restoreAllMocks()
+})
+
+it('存档预览的图：缩略图取存档（figure-preview），不拿 runtime 缓存地址冒充', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:saved-thumb')
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+    String(url).includes('/api/figure-preview')
+      ? Response.json({ preview_source: 'figure_snapshot', figure_snapshot: snapshot, size_mm: [40, 30], svg: '<svg viewBox="0 0 40 30"></svg>' })
+      : Response.json({}),
+  )
+  openSubmitDialog()
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root!.render(<TooltipProvider><SubmitDialog /></TooltipProvider>)
+  })
+  await act(async () => {
+    await Promise.resolve()
+  })
+  const href = document.querySelector('[data-submit-figure] [data-thumb-panel]')?.getAttribute('href') ?? ''
+  expect(href).toBe('blob:saved-thumb')
+  expect(href).not.toContain('/api/')
+})

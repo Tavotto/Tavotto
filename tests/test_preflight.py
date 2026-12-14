@@ -148,10 +148,11 @@ def test_kind_hint_stays_suggestion_in_old_profile_snapshots():
         )
         == "warn"
     )
-    # 只钉这两项：别的没登记的检查项照旧 warn
+    # 只钉这几项：别的没登记的检查项照旧 warn
     assert profiles.UNREGISTERED_SEVERITY == {
         "raster-dpi-kind-hint": "suggestion",
         "axis-label-missing": "suggestion",
+        "font-family-serif": "suggestion",
         "canvas-text-not-verifiable": "not_verifiable",
     }
     # 「坐标轴缺标题」同样只是建议：旧快照里没登记也不能被当成 warn（#2861）

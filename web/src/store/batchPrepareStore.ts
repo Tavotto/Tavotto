@@ -28,7 +28,7 @@
 import { create } from 'zustand'
 import { msg } from '@/i18n/message'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
-import { type Cell } from '@/lib/batchGrid'
+import { splitCell, type Cell } from '@/lib/batchGrid'
 import { activateCanvas } from '@/store/canvasSession'
 import { useDocumentStore } from '@/store/documentStore'
 import { hasActiveGesture, hasActivePointerGesture, subscribeGestureCoordinator } from '@/store/gestureCoordinator'
@@ -269,13 +269,15 @@ function place(run: BatchRun, script: string, descriptors: readonly CapturedFigu
   const g = captureProjectEpoch()
   const before = useDocumentStore.getState().past.length
   let n = 0
-  // 一个脚本占一格：它的第一张图放进自己的格，同一脚本多出来的图走常规摆放（避让、不重叠）；都不选中（整页留给用户看）
-  let first = true
-  for (const d of descriptors) {
+  // 一个脚本占一格：它画出几张图，就把这一格再切成几个小格、各占一个（#2858：多出来的图以前走常规摆放，压在已放好的格上）；都不选中（整页留给用户看）
+  const fresh = descriptors.filter(
     // 同一张图已经在这张画布上（用户自己拖过 / 上一次落地过）：不重复加
-    if (useDocumentStore.getState().doc.objects.some((o) => o.type === 'panel' && o.fileId === d.asset_id)) continue
-    const cell = first ? run.cells[script] : undefined
-    first = false
+    (d) => !useDocumentStore.getState().doc.objects.some((o) => o.type === 'panel' && o.fileId === d.asset_id),
+  )
+  const home = run.cells[script]
+  const subCells = home ? splitCell(home, fresh.length) : []
+  for (const [i, d] of fresh.entries()) {
+    const cell = subCells[i]
     if (addRuntimePanelToCanvas(d, undefined, undefined, { guard: () => g.still(), cell, select: false })) n += 1
   }
   if (n === 0) return 0

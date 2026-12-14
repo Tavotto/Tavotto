@@ -10328,8 +10328,14 @@ def api_license_usage():
 
 @app.post("/api/license/plate-name")
 def api_license_plate_name():
-    """创始会员铭牌上的刻字：只写本机 `license/plate.json`，不联网（ADR 0193）。"""
+    """创始会员铭牌上的刻字：写本机 `license/plate.json`；只有勾选过「在官网支持页展示」才会同步给授权服务（ADR 0193）。"""
     return _license_result(engine_license.set_plate_name, _review_body().get("name"))
+
+
+@app.post("/api/license/plate-public")
+def api_license_plate_public():
+    """勾选 / 取消「在官网支持页展示此名字」：`{public: bool}`；勾选才把名字发给授权服务，取消即撤下（ADR 0193 修订 2026-12-14）。"""
+    return _license_result(engine_license.set_plate_public, _review_body().get("public"))
 
 
 @app.post("/api/license/checkout")

@@ -506,8 +506,8 @@ function ProjectDetail({
 export function useProjectEntry(
   openPath: (path: string, create?: boolean) => void,
   initialPath?: string,
-  /** 浏览器模式目录浏览器的标题（缺省「打开项目目录」）；桌面壳用系统选择器，不用它 */
-  browserTitle?: string,
+  /** 「打开」那一步选文件夹的标题（缺省：桌面壳「选择项目文件夹…」/ 浏览器「打开项目目录」）：选的不是项目文件夹时（如数据文件夹）调用方自己给，两种形态同一个标题 */
+  pickTitle?: string,
 ) {
   const { t } = useTranslation('project')
   const [browse, setBrowse] = useState<null | 'open' | 'create'>(null)
@@ -516,7 +516,7 @@ export function useProjectEntry(
 
   const startOpen = () => {
     if (isDesktop()) {
-      void pickDirectory(t('picker.nativePickerTitle')).then((dir) => {
+      void pickDirectory(pickTitle ?? t('picker.nativePickerTitle')).then((dir) => {
         if (dir) openPath(dir)
       })
     } else setBrowse('open')
@@ -535,7 +535,7 @@ export function useProjectEntry(
         <DirBrowser
           mode={browse}
           initialPath={initialPath}
-          title={browserTitle}
+          title={pickTitle}
           onClose={() => setBrowse(null)}
           onPick={(path, create) => {
             setBrowse(null)

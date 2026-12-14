@@ -126,6 +126,7 @@ describe('等级', () => {
     expect(UNREGISTERED_SEVERITY).toEqual({
       'raster-dpi-kind-hint': 'suggestion',
       'axis-label-missing': 'suggestion',
+      'font-family-serif': 'suggestion',
       'canvas-text-not-verifiable': 'not_verifiable',
     })
     // 「坐标轴缺标题」旧快照里没登记：也是建议，不按 warn 兜底（#2861）

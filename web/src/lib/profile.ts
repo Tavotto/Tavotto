@@ -23,6 +23,7 @@ export const DEFAULT_SEVERITY: Severity = 'warn'
 export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = {
   'raster-dpi-kind-hint': 'suggestion',
   'axis-label-missing': 'suggestion',
+  'font-family-serif': 'suggestion',
   'canvas-text-not-verifiable': 'not_verifiable',
 }
 
@@ -45,8 +46,25 @@ export const FONT_FLOOR_TOL_PT = 0.005
 /** 规则限定词闭集（期刊库与栏位 `page_columns[].qualifier` 共用）。同源对：`profiles.py` 的 `QUALIFIERS`。 */
 export const QUALIFIERS = ['exact', 'max', 'min', 'typical', 'range', 'recommended'] as const
 /** 建议性提示的检查 id / 角色闭集。同源对：`profiles.py` 的 `ADVISORY_CHECKS` / `ADVISORY_ROLES`。 */
-export const ADVISORY_CHECKS = ['font-size-recommended'] as const
-export const ADVISORY_ROLES = ['body_min', 'script_min'] as const
+export const ADVISORY_CHECKS = ['font-size-recommended', 'font-family-serif'] as const
+export const ADVISORY_ROLES = ['body_min', 'script_min', 'sans_required'] as const
+/** 字体类建议（`fonts` 可选）用的角色；其余是字号类（`value_pt` 必填）。同源对：`profiles.py` 的 `FAMILY_ADVISORY_ROLES`。 */
+export const FAMILY_ADVISORY_ROLES = ['sans_required'] as const
+
+/**
+ * 名字里带这些词的字体算衬线（只按名字认；通用族 `serif` 自己就是衬线，`sans-serif` 不是）。
+ * 与 `engine/overrides.py` 的 `_SERIF_NAME` 同一张线索表；严格同源对：`profiles.py` 的 `SERIF_FONT_NAME`。
+ * （`styleSample.genericFamilyOf` 是样式示例回退栈用的另一张粗表，不判期刊要求。）
+ */
+export const SERIF_FONT_NAME = /(?<!sans )(?<!sans-)serif|times|stix|roman|georgia|garamond|palatino|cambria|tinos|minion|charter|song|ming|mincho/i
+export function isSerifFontName(name: unknown): boolean {
+  return typeof name === 'string' && SERIF_FONT_NAME.test(name.trim())
+}
+/** 期刊原话是不是明说「无衬线」：出现 sans-serif / sans serif，且去掉这些之后没有别的 serif。同源对：`profiles.py` 的 `text_requires_sans_serif`。 */
+export function textRequiresSansSerif(text: unknown): boolean {
+  if (typeof text !== 'string' || !/sans[\s-]?serif/i.test(text)) return false
+  return !/serif/i.test(text.replace(/sans[\s-]?serif/gi, ''))
+}
 
 /** 期刊自有栏位（有序）。 */
 export interface PageColumnSpec {
@@ -60,7 +78,10 @@ export interface PageColumnSpec {
 export interface Advisory {
   check: (typeof ADVISORY_CHECKS)[number]
   role: (typeof ADVISORY_ROLES)[number]
-  value_pt: number
+  /** 字号类建议必填；字体类（`sans_required`）没有 */
+  value_pt?: number
+  /** 字体类建议：期刊点名的字体名（可空） */
+  fonts?: string[]
   qualifier?: string
   journal: string
   quote: string
@@ -353,7 +374,17 @@ function validateAdvisories(adv: unknown): string | null {
     ) {
       return `${w}.check / role 不在闭集里`
     }
-    if (!isNumber(a.value_pt) || a.value_pt <= 0) return `${w}.value_pt 必须是正数`
+    if (((a.check === 'font-family-serif') as boolean) !== (FAMILY_ADVISORY_ROLES as readonly unknown[]).includes(a.role)) {
+      return `${w}.check 与 role 不配套`
+    }
+    if ((FAMILY_ADVISORY_ROLES as readonly unknown[]).includes(a.role)) {
+      const fonts = a.fonts
+      if (fonts != null && (!Array.isArray(fonts) || !fonts.every((f) => typeof f === 'string' && f.trim()))) {
+        return `${w}.fonts 必须是非空字符串数组`
+      }
+    } else if (!isNumber(a.value_pt) || a.value_pt <= 0) {
+      return `${w}.value_pt 必须是正数`
+    }
     for (const k of ['journal', 'quote']) {
       if (typeof a[k] !== 'string' || !(a[k] as string).trim()) return `${w}.${k} 必须是非空字符串`
     }
