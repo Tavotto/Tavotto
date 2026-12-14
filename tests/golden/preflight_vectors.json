@@ -43489,6 +43489,3028 @@
    ]
   },
   {
+   "name": "line-markers-companion-scatter-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#D55E00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-companion-on-one-line-only-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-scatter-other-color-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#009e73"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#cc79a7"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-scatter-other-data-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "xx",
+            "shape": [
+             10,
+             2
+            ],
+            "finite": 20
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "yy",
+            "shape": [
+             10,
+             2
+            ],
+            "finite": 20
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-hidden-scatter-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-transparent-scatter-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 0.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 0.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-broken-line-finite-count-silences",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "zz",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "ww",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
+  },
+  {
+   "name": "line-markers-scatter-without-fingerprint-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "line-markers-scatter-on-another-axes-reports",
+   "profile_id": "lab-publication-v1",
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "a"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "None"
+          },
+          {
+           "prop": "linestyle",
+           "type": "number",
+           "value": "-"
+          },
+          {
+           "prop": "color",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "b"
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "xy": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_1.scatter_0",
+         "role": "scatter",
+         "label": "axes_0.scatter_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#0072b2"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "aa",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        },
+        {
+         "gid": "axes_1.scatter_1",
+         "role": "scatter",
+         "label": "axes_0.scatter_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "facecolor",
+           "type": "number",
+           "value": "#d55e00"
+          },
+          {
+           "prop": "visible",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "alpha",
+           "type": "number",
+           "value": 1.0
+          }
+         ],
+         "data_fingerprint": {
+          "status": "ok",
+          "parts": {
+           "offsets": {
+            "sha256": "bb",
+            "shape": [
+             13,
+             2
+            ],
+            "finite": 26
+           }
+          }
+         }
+        }
+       ]
+      },
+      "px_w": null,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "palette-line-markers",
+     "severity": "suggestion",
+     "message": {
+      "key": "paletteLineMarkers",
+      "params": {
+       "count": 2
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0"
+     ],
+     "detail": {
+      "lines": 2
+     }
+    }
+   ]
+  },
+  {
    "name": "panel-states",
    "profile_id": "lab-publication-v1",
    "spec": {

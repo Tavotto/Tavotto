@@ -3784,6 +3784,14 @@ export interface ManifestElement {
    */
   palette_series?: boolean
   /**
+   * 数据指纹（`engine/manifest.data_fingerprint`，TAF L2）：数据类元素才有。预检只读它判「散点是不是这条曲线的 marker」
+   * （`status: 'ok'` 才算数；`parts` 只有一份数据：曲线 `xy` / 散点 `offsets`）。**缺席 = 判不了**。
+   */
+  data_fingerprint?: {
+    status?: string
+    parts?: Record<string, { sha256?: string; shape?: number[]; finite?: number }>
+  }
+  /**
    * `true` = 小提琴的面（`fill`）/ 箱线的箱体（`patch`）这类**主体**：配色按脚本原来的填充色分类、一类一色（ADR 0210 修订 2026-12-10）。
    * 误差带、置信带、面积图不是主体。**缺席 = 不是主体**（旧后端同义：不参与配色）；引擎不写 `false`。产生者 `engine/seriesrole.palette_body`。
    */
