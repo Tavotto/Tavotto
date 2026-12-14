@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { cn } from '@/lib/utils'
+import { Checkbox } from '../ui/Checkbox'
 import { TextInput } from '../ui/Input'
 import { LOGO_ACCENT, LOGO_MAIN } from './plate/plateLogo'
 import { nameCqw, overflowRatio } from './plate/plateName'
@@ -66,18 +67,24 @@ function Emblem({ cls, tag }: { cls: string; tag: string }) {
  * 换成 WebGL 版（金属环境反光）；加载或建上下文失败就一直是 CSS 版。三个文件（Hand / Faces / Gl）逐字移植自官网。
  *
  * 名字：没刻时刻「早期同行者」；铭牌下面一个小字按钮刻 / 改（名字由 `onName` 写本机，铭牌这边不碰存储）。
+ * 刻了名字之后，同一行再多一个小复选框「在官网支持页展示此名字」（默认不勾；不新增一行，说明只放 title）。
  */
 export function FoundingPlate({
   no,
   since,
   name,
   onName,
+  isPublic,
+  onPublic,
 }: {
   no: number
   since: number
   /** 已刻的名字（引擎里的本机文件）；没刻 = 空串 */
   name: string
   onName: (name: string) => void
+  /** 是否已勾选「在官网支持页展示此名字」（默认否；勾选才会把名字发给授权服务） */
+  isPublic: boolean
+  onPublic: (isPublic: boolean) => void
 }) {
   useTranslation('dialogs')
   const tag = useId().replace(/:/g, '')
@@ -208,7 +215,8 @@ export function FoundingPlate({
         type="button"
         data-founding-name
         data-default={name ? undefined : ''}
-        title={st('nameTitle')}
+        // 「名字只保存在这台电脑上」只在没公开时成立
+        title={isPublic ? undefined : st('nameTitle')}
         onClick={() => setEditing(true)}
         className={cn(
           'type-caption rounded-sm px-1 underline-offset-4 decoration-current/35 hover:underline focus-visible:underline focus-visible:focus-ring outline-none',
@@ -262,7 +270,32 @@ export function FoundingPlate({
           </div>
         </div>
       </div>
-      <div className="flex h-7 items-center justify-center">{action}</div>
+      <div className="flex h-7 items-center justify-center gap-2">
+        {action}
+        {name && !editing && (
+          <>
+            {/* 分隔点比两边的字再淡一阶；复选框缩到 14 px，不比小字高出一截（agy 审稿） */}
+            <span aria-hidden="true" className="type-caption text-ink-faint">
+              ·
+            </span>
+            <label
+              title={st('publicTitle')}
+              className={cn(
+                'type-caption inline-flex items-center gap-1.5 hover:text-ink-2',
+                isPublic ? 'text-ink-2' : 'text-ink-3',
+              )}
+            >
+              <Checkbox
+                data-founding-public
+                className="h-3.5 w-3.5"
+                checked={isPublic}
+                onChange={(e) => onPublic(e.currentTarget.checked)}
+              />
+              {st('publicLabel')}
+            </label>
+          </>
+        )}
+      </div>
     </div>
   )
 }

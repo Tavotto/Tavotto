@@ -8,6 +8,8 @@
  *   不在当前打开的画布走 `commitCanvas`，切过去 ⌘Z 照常撤回。
  * * **等待期间文档被改过就丢弃**：发请求前记下每块画布的对象与页面，回来对不上就不写，并把共享 worker 按此刻的覆盖重放
  *   （后端通过时 worker 停在候选上）。
+ * * **出发前先让存档预览的图真跑一遍**（`settleArchivedFigures`）：重开后面板只挂存档预览，后端第一次真跑会让存档作废并从面板摘掉——
+ *   那是核对自己引起的文档变化，要在取「出发时的样子」之前落定，否则被当成「核对途中被改」（#2866）。
  * * **失败什么都不改**：一句话，不弹窗、不报红；请求抛了 / 形状不对是「不知道」，同样重放。
  * * **这里没有任何权益判断**：置灰只是画法，权威在后端（`engine/submissioncheck.licensed`）。
  * * 「逐条一键改」= 把那一条的稳定 id 放进 `accept` 再算一次（只给某块画布：`<id>@<画布 id>`）；每点一次多一条历史。
@@ -22,6 +24,7 @@ import {
 } from '@/lib/api'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { engineTransport } from '@/lib/engineTransport'
+import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
 import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
@@ -32,6 +35,7 @@ import { fullBoxOf, landPanelResult, resizable, runQuickLayoutToWidth } from './
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { requestRender } from './renderScheduler'
+import { exactPanelManifest, renderKeyOf, useRenderStore } from './renderStore'
 
 export type SubmitPhase = 'setup' | 'running' | 'result'
 
@@ -199,6 +203,69 @@ function replay(ids: Iterable<string>): void {
   }
 }
 
+/** 等存档预览的图真跑一遍的最长时间（与一键排版等第一张图同一档） */
+const SETTLE_MS = 30_000
+
+/**
+ * 重开后面板只挂着存档预览（ADR 0013 §6：重开不自动执行脚本）。点「开始」后后端第一次真跑脚本，会让它们的存档作废并从面板上摘掉
+ * （`invalidateFigureSnapshots`，经 `figure.snapshot_invalidated`）——文档确实变了，但是核对自己引起的，不是用户改了画布。
+ * 出发前先让这几张图真跑一遍、等存档摘掉、再等派生写回（原生图幅同步）落定，之后取出发时的样子才稳。返回 false = 等待期间换了文档。
+ */
+async function settleArchivedFigures(ctx: { documentId: string; loadSeq: number }): Promise<boolean> {
+  const sameDoc = () => {
+    const now = useDocumentStore.getState()
+    return now.loadSeq === ctx.loadSeq && now.documentId === ctx.documentId
+  }
+  const archived = (): PanelObject[] =>
+    allCanvases().flatMap((c) => {
+      if (typeof prepare(c) === 'string') return []
+      return c.objects.filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && hasFigureSnapshotPreview(o))
+    })
+  const pending = archived()
+  if (!pending.length) return true
+  const ids = new Set(pending.map((p) => p.id))
+  const settled = (): boolean =>
+    allCanvases()
+      .flatMap((c) => c.objects)
+      .filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
+      .every((o) => {
+        const render = useRenderStore.getState()
+        const status = render.byKey[renderKeyOf(o)]?.status
+        if (status === 'error') return true
+        // 存档摘掉只说明脚本开始跑了（`figure.snapshot_invalidated` 在用户代码起跑时就发），请求的那次渲染还在途中就不算落定：
+        // 它回来时原生图幅写回才会发生，必须等它进入终态
+        if (status === 'rendering') return false
+        return !hasFigureSnapshotPreview(o) || !!exactPanelManifest(render, o)
+      })
+  for (const p of pending) requestRender(p, true)
+  if (!settled()) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        unsubscribe()
+        resolve()
+      }, SETTLE_MS)
+      const check = () => {
+        if (!settled()) return
+        clearTimeout(timer)
+        unsubscribe()
+        resolve()
+      }
+      const unsubs = [useRenderStore.subscribe(check), useDocumentStore.subscribe(check)]
+      const unsubscribe = () => unsubs.forEach((u) => u())
+    })
+  }
+  // 渲染回来后，同步器在下一轮 effect 里按新图幅静默写回面板尺寸：等它们写完（连着两次取样一样）再取出发时的样子
+  let last = ''
+  for (let i = 0; i < 5; i++) {
+    if (!sameDoc()) return false
+    const now = same(allCanvases().map((c) => ({ objects: c.objects, page: c.page })))
+    if (now === last) break
+    last = now
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  }
+  return sameDoc()
+}
+
 /**
  * 算一次并落地。`accept` = 这次用户点了哪几条（第一次核对为空：只落判过的那些）。
  * 返回 null = 写好了；否则是为什么没写（文档一个字没动）。
@@ -210,29 +277,39 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
   if (engineTransport()) return fail('failed')
   const doc0 = useDocumentStore.getState()
   const ctx = { documentId: doc0.documentId, loadSeq: doc0.loadSeq }
-  const all = allCanvases()
-  const prepared = new Map<string, Prepared>()
-  const skipped = new Map<string, SubmitSkipReason>()
-  for (const c of all) {
-    const p = prepare(c)
-    if (typeof p === 'string') skipped.set(c.id, p)
-    else prepared.set(c.id, p)
+  const collect = () => {
+    const all = allCanvases()
+    const prepared = new Map<string, Prepared>()
+    const skipped = new Map<string, SubmitSkipReason>()
+    for (const c of all) {
+      const p = prepare(c)
+      if (typeof p === 'string') skipped.set(c.id, p)
+      else prepared.set(c.id, p)
+    }
+    return { all, prepared, skipped }
   }
-  if (!prepared.size) return fail('nothing')
+  if (!collect().prepared.size) return fail('nothing')
   const profile = resolveCheckSpec(journal.binding, useProfileStore.getState().catalog()).profile
-  const body: SubmissionCheckRequest = {
-    journal_id: journal.id,
-    profile,
-    accept,
-    canvases: [...prepared.values()].map((p) => p.body),
-  }
   const first = st.phase !== 'result'
   const seq = st.seq + 1
   useSubmitStore.setState({ seq, busy: true, pendingId, failure: null, ...(first ? { phase: 'running' as const } : {}) })
   const stopped = () => useSubmitStore.getState().seq !== seq
-  const sent = [...prepared.keys()]
-  let res: SubmissionCheckResponse | null = null
   try {
+    // 重开后的图只挂着存档预览，后端第一次真跑脚本会让存档作废、从面板上摘掉（`invalidateFigureSnapshots`）：
+    // 这是核对自己引起的、文档合法的变化，不是「核对途中被改」。所以出发前先让它们真跑一遍、落定，再取出发时的样子
+    const settled = await settleArchivedFigures(ctx)
+    if (stopped()) return 'stale'
+    if (!settled) return fail('stale', first)
+    const { all, prepared, skipped } = collect()
+    if (!prepared.size) return fail('nothing', first)
+    const body: SubmissionCheckRequest = {
+      journal_id: journal.id,
+      profile,
+      accept,
+      canvases: [...prepared.values()].map((p) => p.body),
+    }
+    const sent = [...prepared.keys()]
+    let res: SubmissionCheckResponse | null = null
     try {
       res = await submissionCheckPlan(body)
     } catch {

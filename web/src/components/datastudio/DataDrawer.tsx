@@ -73,6 +73,26 @@ function LinkInvalid() {
   )
 }
 
+const DATA_FILES_WATCH_MS = 5000
+
+/** 数据文件夹里的文件会被用户在外面增删：回到窗口时重读清单；`poll`（清单是空的）时再每几秒读一次。读清单本身是只读、不读文件内容以外的东西 */
+function useDataFilesWatch(poll: boolean) {
+  useEffect(() => {
+    const visible = () => document.visibilityState !== 'hidden'
+    const refresh = () => {
+      if (visible()) useDataFigureStore.getState().invalidateFiles()
+    }
+    const timer = poll ? window.setInterval(refresh, DATA_FILES_WATCH_MS) : null
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      if (timer !== null) window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [poll])
+}
+
 /** 标题行的「⋯」：更换 / 断开关联的数据文件夹（关联了才出现；用现有菜单样式，不加新界面） */
 function LinkMenu() {
   const { t } = useTranslation('ai')
@@ -123,12 +143,19 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
   const headerRows = useDataFigureStore((s) => s.headerRows)
   const link = useDataFigureStore((s) => s.link)
 
-  // 抽屉开着时清单没读过就读一次（`LeftRail` 为了决定「数据」项出不出现已经读过的话这里什么都不做）
+  // 抽屉开着时清单没读过就读一次；读过的（`LeftRail` 为了决定「数据」项出不出现已经读过）每次打开也重读一次——
+  // 上次读完之后用户可能往项目里放了新文件（#2859）：旧清单先照常显示，读完再换
   useEffect(() => {
-    if (useDataFigureStore.getState().files.status === 'idle') void useDataFigureStore.getState().loadFiles()
+    const st = useDataFigureStore.getState()
+    if (st.files.status === 'idle') void st.loadFiles()
+    // 正在读的那次（进入数据流程时刚发出）就是新的：别再标「读完补读」，否则进入后的自动选表会撞上尾随读而被跳过
+    else if (st.files.status !== 'loading') st.invalidateFiles()
   }, [])
 
   const entries = files.status === 'ready' || files.status === 'error' || files.status === 'loading' ? files.entries : null
+  // 回到这个窗口时重读一次（用户在访达 / 资源管理器里把文件放进项目文件夹再切回来）；还没有数据文件时每几秒也读一次，
+  // 同屏摆着两个窗口的人不用切换（#2859）。其余时候不轮询
+  useDataFilesWatch(entries !== null && entries.length === 0)
   const rows = useMemo(() => (entries ? fileRows(entries) : []), [entries])
   // 用户改过表头行的那几个文件：清单里这一行说重读后的行数
   const listOverviews = useMemo(() => {
@@ -185,7 +212,8 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
       </div>
     )
   const linkInvalid = link?.linked === true && !link.valid
-  if (files.status === 'ready' && rows.length === 0) return linkInvalid ? <LinkInvalid /> : <NoDataFiles link={link} />
+  // 重读中（`loading` 带着旧的空清单）也按空态画：轮询不让空态闪成空白列表
+  if ((files.status === 'ready' || (files.status === 'loading' && entries)) && rows.length === 0) return linkInvalid ? <LinkInvalid /> : <NoDataFiles link={link} />
   if (!entries) return <ProgressBar pct={null} label={t('dataFigureV2.working.reading')} className="m-3 w-40" />
   return (
     <div data-studio-data className="relative flex min-h-0 flex-1 flex-col">

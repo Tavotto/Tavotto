@@ -19,7 +19,7 @@
 
 # Tavotto：AI 画好的科研图，改到能直接投稿
 
-**AI 画好了你的科研图，Tavotto™ 把它改到能直接投稿。** Tavotto 是免费开源的科研绘图排版工具：AI 或你的 Python 脚本已经画好的图（目前支持 matplotlib），标题、图例、曲线和版面都在画布上改，还能按毫米拼成多图版面。脚本一行不动，每处改动单独保存；导出之前，再按期刊规范（字号下限、栏宽、dpi）检查一遍。
+**AI 画好了你的科研图，Tavotto™ 把它改到能直接投稿。** Tavotto 是免费开源的科研绘图排版工具：它可以打开 AI 或你的脚本已经画好的图（matplotlib；ggplot2 为实验性支持），也可以由数据文件直接出图，并在画布上修改标题、图例、曲线和版面，还能按毫米拼成多图版面。脚本一行不动，改动保存在项目文件夹内；导出之前，再按期刊规范（字号下限、栏宽、dpi）检查一遍。
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.zh.gif" width="100%"
@@ -40,7 +40,7 @@
   <br>
   <a href="#pypi-安装linux-与服务器"><img alt="用 PyPI 安装" src="https://img.shields.io/badge/PyPI-pipx%20install-2868b7?style=for-the-badge&logo=pypi&logoColor=white&labelColor=1b1b18"></a>
   <a href="#在-codex-里用-tavotto插件"><img alt="安装 Codex 插件" src="https://img.shields.io/badge/Codex-plugin-2868b7?style=for-the-badge&logo=openai&logoColor=white&labelColor=1b1b18"></a>
-  <a href="#在-claude-code-中使用-tavottobeta"><img alt="安装 Claude Code 插件" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
+  <a href="docs/guide/ai-hosts.zh-CN.md#在-claude-code-中使用-tavottobeta"><img alt="安装 Claude Code 插件" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
 </p>
 
 <p align="center"><sub>系统要求：Apple Silicon 需 <b>macOS 14</b> 及以上，Intel 需 <b>macOS 15</b> 及以上，或 Windows x64（Windows ARM 没有构建、也没有验证过）。Linux 走 PyPI（beta）。什么算支持，唯一出处是 <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>。</sub></p>
@@ -49,11 +49,11 @@
 
 ### 桌面版，三步
 
-1. **安装。** 点上面的按钮下载，打开 `.dmg` 或运行 `.exe`。安装包自带 Python 和 numpy、matplotlib、pandas、scipy、seaborn、Pillow，不用自己装 Python。下载约 195 MB（macOS）/ 89 MB（Windows）。
-2. **打开你的图。** 把 matplotlib 脚本（`.py`）拖进窗口，或打开存放绘图脚本的文件夹。主页上还有一个带引导的示例。
+1. **安装。** 点上面的按钮下载，打开 `.dmg` 或运行 `.exe`。安装包自带 Python 和 numpy、matplotlib、pandas、scipy、seaborn、Pillow，不用自己装 Python。下载约 230 MB（macOS；Intel 版约 240 MB）/ 200 MB（Windows）。
+2. **打开你的图或数据。** 把 matplotlib 脚本（`.py`）拖进窗口，打开存放绘图脚本的文件夹，或在**从数据出图**中选择一个数据文件。新手导览在真实工作台中以示例副本进行，带你完成一张图从数据到导出的完整流程。
 3. **改图并导出。** 双击一张图进入图内编辑，在版面上排好，再点导出。写出任何文件之前都会先跑一遍投稿前检查。
 
-Windows 安装包未签名时，首次运行会弹 SmartScreen 提示：点「更多信息 → 仍要运行」，或先对照 Release 页的 `SHA256SUMS.txt` 核验下载。更多见[安装详解](docs/guide/install-advanced.zh-CN.md)。
+Windows 安装包及其安装的全部程序文件均已代码签名。签名信誉尚在积累期间，首次运行时 SmartScreen 仍可能弹出提示：请点「更多信息 → 仍要运行」，或先对照 Release 页的 `SHA256SUMS.txt` 核验下载。更多见[安装详解](docs/guide/install-advanced.zh-CN.md)。
 
 ### 在 AI 编程助手里用
 
@@ -83,6 +83,10 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ## 能做什么
 
+### 从数据文件开始
+
+在**从数据出图**中选择一个 CSV、TSV 或 Excel 文件，Tavotto 会在大图预览中给出几种画法。预览下方写明这张图依据哪些数据画成（分组、数值、未纳入的行及原因），另有一份简短清单只询问需要你确认的事项，例如误差棒表示 SD、SEM 还是 95% CI。点击**创建可编辑图**之前，不会生成任何图。连接 AI 后（激活 Pro 后默认使用 Tavotto Agent），打开数据文件时**读懂数据**会自动运行，把表名、列名与统计摘要发给所用的 AI；表头不明确时，可能发送少量含数据值的原文。**让 AI 整理数据**会发送文件内容以整理成表，选中模拟轨迹、结构或日志文件时会自动开始。各自发送哪些内容、如何关闭，见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md)。
+
 ### 在图里改
 
 双击一张图，Tavotto 把你的脚本跑一遍，并把那个 matplotlib `Figure` 留在内存里。从左边的树里选，或直接在画布上点标题、刻度、曲线、图例、箭头，改字号、颜色、线型或位置；拖动时图跟着光标走，松手时 matplotlib 才跑一次。[能改什么](docs/guide/editing-reference.zh-CN.md)。
@@ -91,21 +95,27 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ### 把多张图排进一页
 
-图按脚本画出来的尺寸放在以毫米计的版面上，可吸附、对齐，编成行、列或网格，一键加 (a)(b)(c) 标注，再在上面画箭头、比例尺和放大框。
+图按脚本画出来的尺寸放在以毫米计的版面上，可吸附、对齐，编成行、列或网格，一键加 (a)(b)(c) 标注，再在上面画箭头、比例尺和放大框。绘制示意图与收尾时，画布还提供钢笔与铅笔、锚点编辑、路径查找器、渐变与剪切蒙版；画布上绘制的内容导出为 PDF、SVG、EPS 和 PNG 时与画布所见一致。
 
 ![多图排版：三幅图排在 150 × 125 毫米的页面上，选中 (a)，右栏以毫米显示它的 X、Y、宽、高。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.zh.png)
 
 ### 投稿前检查并导出
 
-导出 PDF 时文字保持为真正的矢量文字，另可导出 PNG、TIFF 和 SVG（PNG、TIFF 可选 300 到 1200 ppi；单独导出一张有脚本的图时还有 EPS）。同时，图会按**最终物理尺寸**对照出版规范检查：字号低于下限、栏宽不对、位图分辨率不够。结果分为要改、需留意、无法核验和建议四类，不会锁住导出按钮；导出时仍未处理的项会记进随成图写出的投稿前检查报告。[格式、等级与规范](docs/guide/export-and-preflight.zh-CN.md)。
+导出 PDF 时文字保持为真正的矢量文字，另可导出 PNG、TIFF 和 SVG（PNG、TIFF 可选 300 到 1200 ppi；单独导出一张有脚本的图时还有 EPS）。同时，图会按**最终物理尺寸**对照出版规范检查：字号低于下限、栏宽不对、位图分辨率不够。结果分为要改、需留意、无法核验和建议四类，不会锁住导出按钮；导出时仍未处理的项会记进随成图写出的投稿前检查报告。整页导出的 PDF 为每张分图附带书签与图层。[格式、等级与规范](docs/guide/export-and-preflight.zh-CN.md)。
+
+**分享审阅**可为单张图或整份排版生成一个链接，合作者无需安装任何软件，在浏览器中即可针对具体元素留下意见。意见会回到**审阅**页签，助手可据此生成修改方案。
 
 ![导出弹窗：整页或逐图导出，PDF 与 PNG 600 ppi，按默认规范的导出前检查显示 1 项需留意、3 项无法核验。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.zh.png)
 
-### 连接你自己的 AI 来改图
+### 让 AI 改图，先看修改方案
 
-助手面板可以替你改脚本（「把图例移到左上角，7 pt」）。可以用 ChatGPT（Codex）或 Claude 的订阅登录，也可以用 DeepSeek、Kimi、智谱 GLM、MiniMax、阿里云百炼、OpenAI、Anthropic 等的 API Key，或任何兼容的自定义地址。改动前先给脚本存快照，你能看到 diff，一键回滚。这是**唯一**会碰到你脚本的路径，而且要由你发起。
+向助手说明要改什么（「把图例移到左上角，7 pt」）。助手会先给出**修改方案**：改后的图与具体改动，可对比前后、逐项取消勾选，一次应用且可一步撤销。需要改脚本的请求会在私有副本上完成；点击**应用**后，Tavotto 先自动保留两份备份，再写入你的脚本。可以用 ChatGPT 订阅（**Continue with ChatGPT**）或 Claude 订阅登录，也可以用 DeepSeek、Kimi、智谱 GLM、MiniMax、阿里云百炼、OpenAI、Anthropic 等的 API Key，或任何兼容的自定义地址；激活 [Pro](#pro) 后，内置的 Tavotto Agent 无需自备 Key 即可使用。除明确的「写回原文件」外，这是**唯一**会改动你脚本的路径，而且须由你发起。
 
 ![「连接 AI」弹窗：DeepSeek、Kimi、智谱 GLM、MiniMax、百炼，每家一个「连接」按钮，下方是「更多 AI…」。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.zh.png)
+
+### 让 Codex 或 Claude Code 直接修改排版
+
+通过插件或**设置 → 改图助手 → AI 编辑器**接入后，Agent 可以排列多张图，调整版面上箭头、文字与形状的样式和对齐，并添加依据数据定位的箭头、标签与显著性括线。每批改动保存前都会经过检查（不超出页面、不遮挡数据与文字、符合期刊的字号与线宽要求），并直接应用到你已打开的排版中（可一步撤销）。[各助手的接入方法](docs/guide/ai-hosts.zh-CN.md)。
 
 ### 在脚本原本能跑的环境里打开
 
@@ -113,9 +123,9 @@ Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并
 
 ![运行关联脚本之后：素材库里 fig1_kinetics.py 显示「已捕获 1 张图」，产出的图已放在画布上，右栏显示它的位置、尺寸和原始尺寸。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.zh.png)
 
-### 回到任何一个早先的版面
+### 排版随项目保存，早先的版本都能找回
 
-排版时间线会在你停下编辑后（最多每两分钟一个）、以及导出、写回、保存、打开和离开项目时自动留一个节点。想留住的可以起名，可以和当前画布对比，再恢复；恢复之前的状态也会先存下来。
+排版在编辑过程中持续保存在项目文件夹内，移动或复制文件夹时，排版也会一并保留。时间线会在你停下编辑后（最多每两分钟一个）、以及导出、写回、打开和离开项目时自动留一个节点；⌘S（Ctrl+S）为当前版本命名。任一节点都可以和当前画布对比，再恢复；恢复之前的状态也会先保存下来。
 
 ![右栏的时间线页签，列出两个命名时刻「三幅图」「下排 52 mm」，下面是「打开项目」。](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.zh.png)
 
@@ -129,19 +139,25 @@ Tavotto 会找到你写这个脚本时用的 conda、venv 或系统 Python，并
 | 以毫米排多图版面 | 在代码里手排 | 可以 | 可以 |
 | 导出前按期刊规范检查 | 没有 | 没有 | 有 |
 
-矢量编辑器是更强的绘图工具。它只是不知道你点中的那个东西是图例，也让图和画出它的代码分了家。
+专业矢量编辑器的绘图工具仍然更全。它只是不知道你点中的那个东西是图例，也让图和画出它的代码分了家。
+
+## Pro
+
+现有的免费功能将始终免费。Pro 在此之上增加新功能：**Tavotto Agent**（内置 AI 并附带额度，无需自备 API Key）、**投稿核对**（按期刊作者指南核对每张图，调整指南明确规定的项目，并保存待投文件与核对报告）、**一键排版**（一步排好整页的多张图或单图内的多个子图），支持在修改方案的预览图上批注以继续调整，每天还可新建 20 个审阅链接（免费版为 1 个）。授权方式（含买断）见 [tavotto.com/zh/premium](https://www.tavotto.com/zh/premium/)。激活授权码之前，Tavotto 不会发出任何授权请求。
 
 ## 常见问题
 
 **能直接改 matplotlib 生成的 PDF 吗？** 能，前提是画出它的脚本就在旁边：`tavotto open figures/Fig1.pdf` 会对应到同一项目里的脚本、重新运行，让你改图本身，而不是一张压平的图片。项目里找不到脚本的 PDF 仍然可以放进版面、排版、加标注和导出，但不能在图内编辑。
 
-**会改我的脚本吗？** 不会。改动以 override 的形式存在排版里，回放到重新跑出的图上。「写回原文件」是一个明确的操作，还可以按项目锁死。可选的 AI 助手是另一个会改脚本的入口，且只在你主动发起时才改。
+**会改我的脚本吗？** 不会。改动以 override 的形式存在排版里，回放到重新跑出的图上。「写回原文件」是一个明确的操作，还可以按项目锁死。可选的 AI 助手是另一个会改脚本的入口，且只在你主动发起时才改：它会先给出修改方案，点击「应用」后才写入脚本。
 
 **数据会上传吗？** 不会。渲染、排版和导出都在你的电脑上完成。除非你使用审阅链接、Tavotto Agent 等本身需要上传的功能，Tavotto 不会上传你的图、脚本、项目或数据。你连接了 AI 时，请求只发给那个 AI，经它的命令行工具或直接发到它的 API。见[隐私](#隐私)。
 
 **Claude、Codex、ChatGPT 写的绘图脚本能用吗？** 能。任何 matplotlib 脚本都行，包括 seaborn、pandas 画的图。让智能体来画时，脚本和产物放在同一个文件夹、产物存成矢量 PDF；插件会教智能体这个约定。
 
 **要自己装 Python 吗？** 桌面版不用，它自带。PyPI 安装需要 Python 3.10 到 3.14。
+
+**支持 R 与 ggplot2 吗？** 实验性支持。单面板的 ggplot2 图可以与 matplotlib 图放进同一版面，标题、坐标轴范围与刻度类型、颜色、柱、点、线和误差棒均可编辑。R 使用你本机已安装的版本，**用 R 运行**会自动查找。具体范围见 [`docs/support-matrix.json`](docs/support-matrix.json)。
 
 **plotly、Pillow 画的图呢？** 它们不是 matplotlib 对象，不能在图内编辑。Tavotto 会如实说明，并可以请你连接的 AI 另存一份可编辑的 matplotlib 版新脚本，原脚本不动。
 
@@ -235,11 +251,11 @@ Tavotto 会主动：
 
 匿名用量统计在你同意之前**保持关闭**，且从不包含图、脚本、路径或文字。诊断包保存在本机，经脱敏处理，只有在你确认后才会发送。详见 [docs/privacy.zh-CN.md](docs/privacy.zh-CN.md) 与[事件契约](docs/analytics/telemetry-events.md)。Tavotto 把文件放在哪：[docs/guide/files-and-data.zh-CN.md](docs/guide/files-and-data.zh-CN.md)。
 
-Windows 安装包启用签名后用维护者的 Certum 代码签名证书签名（每一版的发布说明会写明这一版签没签）。完整内容见[签名政策](docs/code-signing-policy.md)。安全问题请走[私密报告](https://github.com/Tavotto/Tavotto/security/advisories/new)，不要开公开 issue。
+Windows 安装包及其安装的全部程序文件均已代码签名，签名来自维护者的 Certum 代码签名证书或原发布者（Python、Microsoft）。完整内容见[签名政策](docs/code-signing-policy.md)。安全问题请走[私密报告](https://github.com/Tavotto/Tavotto/security/advisories/new)，不要开公开 issue。
 
 ## 参与开发
 
-欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。报 bug 时，**设置 → 帮助与诊断 → 导出诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。
+欢迎提 issue 与 PR，改动怎么验、代码库刻意守着哪些边界，见 [CONTRIBUTING.md](CONTRIBUTING.md)。提交 PR 需签署贡献者许可协议（CLA）：首次提 PR 时 CI 会提示，到 [cla.tavotto.com](https://cla.tavotto.com) 使用 GitHub 账号在线签署即可。反馈问题时，**设置 → 帮助与诊断 → 导出诊断包**会把通常需要的信息一次收齐（密钥与个人路径已脱敏）。在桌面版中，**帮助 → 报告问题**无需 GitHub 账号即可联系作者。
 
 **贡献者：从源码开发。** 这条路只用于修改 Tavotto 本身，不是普通安装失败后的退路（构建界面需要 node 和 pnpm）：
 
@@ -253,7 +269,7 @@ python scripts/build_frontend.py
 
 ## 基于 Tavotto 的项目
 
-以下项目基于 Tavotto 的开源代码开发，由各自的作者维护，并非 Tavotto 官方项目。如需收录您的项目，欢迎提交 PR。
+以下项目基于 Tavotto 的开源代码开发，由各自的作者维护，并非 Tavotto 官方项目。如需收录你的项目，欢迎提交 PR。
 
 | 项目 | 简介 |
 | --- | --- |
@@ -268,7 +284,7 @@ python scripts/build_frontend.py
 
 ## 支持项目
 
-Tavotto 免费开源，由一个人维护。如果它帮你省了时间，可以支持它的持续开发：在 **爱发电** 用支付宝或微信支付，或在 **Ko-fi** 一次性或按月支持。支持完全自愿，不解锁任何功能；钱用在哪里、支持者墙，见 [tavotto.com/zh/support](https://www.tavotto.com/zh/support/)。
+Tavotto 免费开源，由一个人维护。如果它为你节省了时间，欢迎支持它的持续开发：在 **爱发电** 用支付宝或微信支付，或在 **Ko-fi** 一次性或按月支持。支持完全自愿，不解锁任何功能；钱用在哪里、支持者墙，见 [tavotto.com/zh/support](https://www.tavotto.com/zh/support/)。
 
 <p>
   <a href="https://afdian.com/a/Tavotto"><img alt="在爱发电支持 Tavotto" src="https://img.shields.io/badge/%E5%9C%A8%E7%88%B1%E5%8F%91%E7%94%B5%E6%94%AF%E6%8C%81-946CE6?style=for-the-badge"></a>
@@ -299,4 +315,4 @@ Tavotto 免费开源，由一个人维护。如果它帮你省了时间，可以
 
 ---
 
-如果 Tavotto 帮你省了一个下午，欢迎给仓库点个 star。
+如果 Tavotto 为你节省了一个下午，欢迎为仓库点亮 Star。

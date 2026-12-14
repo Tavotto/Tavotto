@@ -71,6 +71,25 @@ const barEl: ManifestElement = {
   editable: [f('facecolor', 'color', '#ff7f0e'), f('visible', 'bool', true)],
 }
 
+/** 逐柱分了颜色的柱组（`palette_groups`）：bar_0、bar_2 是第一种颜色，bar_1 是第二种 */
+const barMember = (k: number, hex: string): ManifestElement => ({
+  gid: `axes_0.barseries_0.bar_${k}`,
+  role: 'bar',
+  label: `柱 ${k + 1}`,
+  bbox: [0.2 + k * 0.15, 0.2, 0.1, 0.5],
+  draggable: false,
+  editable: [f('facecolor', 'color', hex), f('visible', 'bool', true)],
+})
+const barSeriesEl: ManifestElement = {
+  gid: 'axes_0.barseries_0',
+  role: 'bar_series',
+  label: '柱形系列 1',
+  bbox: [0.2, 0.2, 0.5, 0.5],
+  draggable: false,
+  palette_groups: [0, 1, 0],
+  editable: [f('facecolor', 'color', '#888888'), f('edgecolor', 'color', '#333333')],
+}
+
 const titleEl: ManifestElement = {
   gid: 'axes_0.title',
   role: 'title',
@@ -140,6 +159,9 @@ const manifest: Manifest = {
     { gid: 'figure', role: 'figure', label: '整图', bbox: [0, 0, 1, 1], editable: [], draggable: false },
     lineEl,
     barEl,
+    barMember(1, '#56b4e9'),
+    barMember(2, '#ff7f0e'),
+    barSeriesEl,
     titleEl,
     errorbarEl,
     patchEl,
@@ -544,5 +566,57 @@ describe('historyMode', () => {
       useDocumentStore.getState().undo()
     })
     expect(overrideOf('axes_0.lines_0', 'color')).toBe('#ff0000')
+  })
+})
+
+/* ===================== 逐柱分色的柱组：每种颜色一个色块 ====================== */
+
+describe('柱形系列逐柱分了颜色：填充色是每种颜色一个色块，各自能改（维护者 2026-12-14）', () => {
+  const swatches = () => [...host.querySelectorAll<HTMLInputElement>('[data-bar-group-colors] input[type="color"]')]
+
+  it('两种颜色 = 两个色块、各显示那一种颜色的真色；没有整组的色值框', async () => {
+    await mount('axes_0.barseries_0')
+    expect(swatches().map((i) => i.value)).toEqual(['#ff7f0e', '#56b4e9'])
+    expect(rowByLabel('填充色')!.querySelector('input[type="text"]')).toBeNull()
+  })
+
+  it('改第一种颜色：只写那几根柱（bar_0、bar_2），SVG 当场变、后端等到手势结束，一条历史', async () => {
+    await mount('axes_0.barseries_0')
+    const first = swatches()[0]!
+    await act(async () => typeInto(first, '#00aa00'))
+    flushPreviewFrame()
+    expect(engineRender).not.toHaveBeenCalled()
+    expect(styleOf('axes_0.barseries_0.bar_0', 'path', 'fill')).toBe(css('#00aa00'))
+    expect(styleOf('axes_0.barseries_0.bar_2', 'path', 'fill')).toBe(css('#00aa00'))
+    expect(styleOf('axes_0.barseries_0.bar_1', 'path', 'fill')).toBe(css('#ff7f0e'))
+    expect(overrideOf('axes_0.barseries_0.bar_0', 'facecolor')).toBe('#00aa00')
+    expect(overrideOf('axes_0.barseries_0.bar_2', 'facecolor')).toBe('#00aa00')
+    expect(overrideOf('axes_0.barseries_0.bar_1', 'facecolor')).toBeUndefined()
+    expect(overrideOf('axes_0.barseries_0', 'facecolor')).toBeUndefined()
+    await act(async () => first.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+    expect(useDocumentStore.getState().past).toHaveLength(1)
+    expect(engineRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('同一种颜色里的柱被分别改过而不一致：那一块显示「多个值」；恢复钮把这几根柱一起清掉', async () => {
+    useDocumentStore.getState().commit(literal('改一根'), (d) => {
+      const p = d.objects.find((o) => o.id === 'p1') as PanelObject
+      p.overrides.push({ gid: 'axes_0.barseries_0.bar_2', prop: 'facecolor', value: '#123456' })
+    })
+    await mount('axes_0.barseries_0')
+    const row = rowByLabel('填充色')!
+    expect(row.querySelector('[data-bar-group-colors] [title="多个值"]')).not.toBeNull()
+    await act(async () => (row.querySelector('[data-reset-prop]') as HTMLElement).click())
+    expect(overrideOf('axes_0.barseries_0.bar_2', 'facecolor')).toBeUndefined()
+  })
+
+  it('整组填充色已被改成一种颜色：照旧一个色值框', async () => {
+    useDocumentStore.getState().commit(literal('整组'), (d) => {
+      const p = d.objects.find((o) => o.id === 'p1') as PanelObject
+      p.overrides.push({ gid: 'axes_0.barseries_0', prop: 'facecolor', value: '#222222' })
+    })
+    await mount('axes_0.barseries_0')
+    expect(swatches()).toHaveLength(0)
+    expect(colorInput('填充色').value).toBe('#222222')
   })
 })

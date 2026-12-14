@@ -1344,8 +1344,8 @@ export default interface Resources {
         "user": "你批准了"
       },
       "execution": {
-        "native": "原生模式",
-        "safe": "安全模式"
+        "native": "原样运行",
+        "safe": "安全运行"
       },
       "fact": {
         "agent": "Agent",
@@ -3661,7 +3661,7 @@ export default interface Resources {
           "help": "修好脚本后，在本机记下这次的做法；别的项目遇到同类问题时可直接参考。只存在本机，不上传，也不进诊断包。",
           "kind": {
             "data_link": "把 {{asked}} 指到 {{linked}}",
-            "execution": "改用{{mode}}运行",
+            "execution": "改用{{mode}}",
             "launcher": "加启动脚本",
             "launcherEnv": "启动脚本里设 {{env}}",
             "run_args": "传入运行参数 {{args}}"
@@ -3670,8 +3670,8 @@ export default interface Resources {
           "launcherText": "查看脚本",
           "meta_other": "{{date}} · 用过 {{count}} 次",
           "mode": {
-            "native": "本机 Python",
-            "safe": "安全模式"
+            "native": "本机 Python 运行",
+            "safe": "安全运行"
           },
           "none": "还没有记住的做法",
           "shape": {
@@ -3682,7 +3682,7 @@ export default interface Resources {
             "no_figure_captured": "没画出图",
             "other": "其他问题",
             "relative_import": "相对导入失败",
-            "safe_file_operation_blocked": "安全模式拦下了文件操作",
+            "safe_file_operation_blocked": "安全运行下无法完成文件操作",
             "script_is_library": "只定义了函数",
             "script_needs_arguments": "需要命令行参数",
             "script_needs_input": "等待键盘输入",
@@ -4246,6 +4246,8 @@ export default interface Resources {
           "label": "创始会员",
           "nameLabel": "刻在铭牌上的名字",
           "nameTitle": "名字只保存在这台电脑上",
+          "publicLabel": "在官网支持页展示此名字",
+          "publicTitle": "勾选后，铭牌上的名字会与编号、颁发日期一同公开展示在 tavotto.com 支持页；取消勾选后约 10 分钟内撤下。",
           "rename": "重新刻名",
           "turnTitle": "拖一下可以翻面"
         },
@@ -5199,7 +5201,7 @@ export default interface Resources {
       "data_header_row_invalid": "指定的那一行不能当列名，换一行试试。",
       "data_link_invalid": "所选路径不可用，请重新选择。",
       "data_link_not_found": "未能找到所选文件夹，请重新选择。",
-      "data_link_overlaps_project": "所选文件夹位于项目之内或包含当前项目，请选择项目之外的文件夹。",
+      "data_link_overlaps_project": "所选文件夹包含当前项目，请选择项目之外的文件夹。",
       "data_link_unwritable": "暂时无法保存数据文件夹的连接，请检查项目文件夹是否可写。",
       "data_malformed": "这份文本表格的格式有误，读不出来。",
       "data_missing": "第 {{row}} 行第 {{col}} 列是空值，请补全数据或删去该行。",
@@ -5350,7 +5352,7 @@ export default interface Resources {
       "native_session_not_at_barrier": "脚本正在运行，等待下一个 Matplotlib figure。停下来后才能编辑。",
       "native_session_offline": "这张图的那次运行已经结束。重新运行脚本即可继续编辑。",
       "native_session_unknown": "没有此 Tavotto Run 会话。",
-      "no_figures_captured": "脚本已运行完毕，但没有产生图：没有留下 pyplot Figure。展开输出查看原因，常见的是数据文件缺失或分析提前结束。",
+      "no_figures_captured": "脚本已运行完毕，但没有生成图，可展开输出查看原因。",
       "no_figures_captured_silent": "脚本已运行完成，却没有产生图，也没有输出：没有留下 pyplot Figure。",
       "no_format": "至少要选一种输出格式。",
       "no_output": "这次导出没有产出任何文件。",
@@ -5503,7 +5505,7 @@ export default interface Resources {
       "runtime_asset_unknown": "运行时素材没有记录：{{id}}。重新运行该脚本即可重新建立关联；若它来自带参数的运行，请用原参数重新运行。",
       "runtime_cache_missing": "该运行时素材尚未生成预览。运行脚本后会自动生成。",
       "runtime_source_writeback_unsupported": "暂不支持把修改写回脚本源码。运行时素材的编辑只保存在排版中。",
-      "safe_file_operation_blocked": "脚本改了项目里的文件或读了刚存的图，而安全运行不会真改文件、读到的会和直接运行不同，所以这次没有出图；这类脚本需要按真实文件运行（终端里的「tavotto run」就是这样跑的）。",
+      "safe_file_operation_blocked": "脚本需要先写入文件再读取，安全运行下无法完成，所以没有出图；这类脚本需要原样运行（与终端里的「tavotto run」相同）。",
       "scan_failed": "扫描失败：{{reason}}",
       "schema_too_new": "这份排版用到了更新版本的 {{product}} 才有的功能，请升级后再打开。",
       "script_backup_failed": "备份写不进去，脚本没有被修改：{{script}}。请检查磁盘空间和目录权限。",
@@ -5623,7 +5625,7 @@ export default interface Resources {
       "workdir_confirmation_required": "要先选择脚本的运行目录",
       "workdir_mode_invalid": "不认识的工作目录模式：{{mode}}",
       "worker_build_timeout": "脚本 20 分钟没有任何输出（或已连续运行满 4 小时），已停止，请重试；展开输出可以看到停在哪一步。",
-      "worker_timeout": "渲染超时，已重新启动，可以直接重试。每次都超时的话，检查脚本里耗时的那一段。",
+      "worker_timeout": "渲染超时，已重新启动，可直接重试。",
       "workerd_dead": "渲染意外中断，已经自动重启。再操作一次就行。",
       "workerd_unavailable": "加速渲染反复出问题，已经改用普通方式渲染。",
       "workspace_path_too_long": "项目里有文件路径太长，转换没能开始。",
@@ -5705,7 +5707,7 @@ export default interface Resources {
         "managed_cli_launch_failed": "装好的 {{product}} 无法启动，已拒绝使用。",
         "managed_cli_offline": "无法下载 {{product}}。检查网络后重试；已有的 {{product}} 不受影响。",
         "managed_cli_source_unavailable": "下载地址上没有这份 {{product}}。请升级应用后再试。",
-        "managed_cli_tls": "无法验证下载地址的安全证书，已停止下载 {{product}}。这不是断网：可能是这台电脑缺少根证书，或网络代理替换了证书。请更新系统或联系网络管理员后重试。",
+        "managed_cli_tls": "无法验证下载地址的安全证书，已停止下载 {{product}}。请更新系统或检查网络代理后重试。",
         "managed_cli_unsupported_platform": "这台电脑的系统或芯片暂不支持应用内安装 {{product}}。",
         "managed_cli_write_failed": "无法写入应用的数据目录。腾出空间或检查权限后重试。"
       },
@@ -5728,7 +5730,7 @@ export default interface Resources {
       "missingInputProbe": "脚本会先检查数据是否存在，这类检查无法自动改指到别处。请把数据放回脚本中写明的位置（相对路径从脚本所在的文件夹算起）。",
       "missingInputReadOnly": "只影响读取：不会移动、复制你的数据，也不会修改脚本。位置只对本项目记住，可在 设置 →「环境诊断」里删除。",
       "missingInputRemembered": "已记住数据位置，正在重新运行",
-      "missingInputRewriteHint": "可以把脚本里的这个路径改成数据现在的位置：改之前会先给你看每一处改动并备份，随时能恢复。也可以把数据放回脚本写的位置（相对路径从脚本所在的文件夹算起）。",
+      "missingInputRewriteHint": "可以把脚本里的路径改成数据现在的位置（改前会逐处预览并备份），也可以把数据放回脚本写的位置（相对路径从脚本所在的文件夹算起）。",
       "missingInputSentence": "脚本要读的 {{name}} 不在原来的位置了，请指给 {{product}} 看它现在在哪。",
       "missingInputSentenceProbe": "脚本要读的 {{name}} 不在原来的位置了，请把它放回脚本写的位置。",
       "missingInputStep": "{{n}}/{{total}}",
@@ -5783,7 +5785,7 @@ export default interface Resources {
       "repairCancelledManaged": "{{product}} 环境已标记为未完成，下次会重新创建。",
       "repairCancelledProjectEnv": "项目的 Python 环境可能已有部分改动。",
       "repairClose": "知道了",
-      "repairConfirmManaged": "会创建一个独立的 Python 环境并装在那里，不改动你的源码和现有环境。",
+      "repairConfirmManaged": "将创建一个独立的 Python 环境并安装在其中。",
       "repairConfirmProject": "安装到项目现有的 Python 环境（{{path}}）。",
       "repairConfirmTitle": "将安装 {{module}}",
       "repairContinue": "继续",
@@ -5796,7 +5798,7 @@ export default interface Resources {
       "repairDownloadUnpacking": "正在解压 Python…",
       "repairEnvNotApplied": "切换没有生效：这个项目此刻用的还不是那个 Python，脚本没有重跑。",
       "repairError": {
-        "dependency_already_attempted": "这个包已经往这个环境装过一次了，再装不会有变化。重启后可再试。",
+        "dependency_already_attempted": "这个包已在此环境中安装过，重启后可再试。",
         "dependency_already_present": "这个环境里已经有它了，但当前渲染用的不是这个环境。",
         "dependency_conflict": "与环境中已有包的版本冲突。可以改用 {{product}} 隔离环境。",
         "dependency_consistency_failed": "装好后检查发现有的包缺依赖或版本互相不匹配，环境没有切换。",
@@ -5844,7 +5846,7 @@ export default interface Resources {
         "private_python_offline": "无法下载 Python。检查网络后重试；已有的环境不受影响。",
         "private_python_source_changed": "你确认之后，Python 的来源变了。请重新确认一次。",
         "private_python_source_unavailable": "下载地址上没有这份 Python。请升级 {{product}} 后再试。",
-        "private_python_tls": "无法验证下载地址的安全证书，已停止下载 Python。这不是断网：可能是这台电脑缺少根证书，或网络代理替换了证书。请更新系统或联系网络管理员后重试；已有的环境不受影响。",
+        "private_python_tls": "无法验证下载地址的安全证书，已停止下载 Python。请更新系统或检查网络代理后重试。",
         "private_python_write_failed": "无法写入 {{product}} 的数据目录。",
         "repair_plan_stale": "确认期间，Python 环境发生了变化。请重新开始。"
       },
@@ -6099,6 +6101,7 @@ export default interface Resources {
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
+      "fontFamilySerifAdvised": "图内文字用了衬线字体 {{family}}；{{journal}} 的作者指南要求无衬线字体：“{{quote}}”",
       "fontFamilySubstituted": "图内文字用 {{family}}，规范要求 {{want}}。",
       "fontFamilySubstitutedKnown": "图内文字用 {{family}}，规范要求 {{want}}；该字体是常见替代品，说明目标字体未安装。",
       "fontSizeAdvisedBody": "{{journal}} 的参考记录以 {{body}} pt 作为正文比较值；该数值不一定是期刊规定的下限，投稿前检查未区分文字类型（原文：{{quote}}）",
@@ -6146,6 +6149,7 @@ export default interface Resources {
       "staleRender": "这张图的脚本已更新，还没重建。导出的是旧图。",
       "textBelowFloor": "画布文字 {{size}} pt，低于绝对下限 {{floor}} pt。",
       "textCjkFallbackMissing": "画布中文没有可用的中文字体 fallback。",
+      "textFontFamilySerifAdvised": "画布文字用了衬线字体 {{family}}；{{journal}} 的作者指南要求无衬线字体：“{{quote}}”",
       "textFontFamilySubstituted": "画布文字用的是{{family}}，规范要求 {{want}}",
       "textFontFamilySubstitutedKnown": "画布文字用的是{{family}}，规范要求 {{want}}。该字体是常见替代品。",
       "textGlyphMissing": "画布文字里有 {{count}} 个字符画不出来，导出后是方框：{{chars}}",
@@ -6320,6 +6324,7 @@ export default interface Resources {
         "errorbar-color-mismatch": "误差棒颜色与所属数据不一致",
         "fit-without-ci": "拟合曲线没有置信区间",
         "font-below-absolute-floor": "字号低于绝对下限",
+        "font-family-serif": "期刊要求无衬线字体",
         "font-family-substituted": "字体被替换",
         "font-size-recommended": "字号低于参考比较值",
         "font-too-large": "字号偏大",
@@ -6371,7 +6376,7 @@ export default interface Resources {
       "failed": "图没能画出来（错误码 {{status}}）",
       "previewPngFailed": "无法获取预览位图（HTTP {{status}}）",
       "projectEnvSwitched": "已自动使用项目的 Python 环境（{{path}}）",
-      "timeout": "渲染超过 {{minutes}} 分钟无响应，已断开请求。服务可能仍在后台运行，可稍后重试。"
+      "timeout": "渲染超过 {{minutes}} 分钟仍无响应，已停止等待，可稍后重试。"
     },
     "scriptError": {
       "attributeError": "脚本第 {{line}} 行使用了对象不具备的属性。",
@@ -8485,7 +8490,7 @@ export default interface Resources {
     },
     "crash": {
       "blank": "打开空白排版",
-      "body": "排版已自动保存在本机，刷新后从最后一次快照继续。仍然出错可选「打开空白排版」，原排版不会删除。",
+      "body": "排版已自动保存在本机，刷新后可从最近一次快照继续。",
       "details": "详情",
       "title": "界面遇到问题"
     },
@@ -9115,15 +9120,15 @@ export default interface Resources {
         "sendSource": "需要附上脚本时，可在下一步勾选。",
         "sendTitle": "没修好，把情况发给我们？",
         "skip": "跳过",
-        "sourceBuildTitle": "这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。",
+        "sourceBuildTitle": "这个包需要在本机编译，约需几分钟。",
         "stalled": {
           "cli_tool_not_delivered": "AI 的请求没有送达",
           "cli_waiting_approval": "AI 在等待批准",
           "stalled": "AI 暂时没有响应"
         },
         "stalledWhy": {
-          "cli_tool_not_delivered": "AI 的请求没有送达，可能在等待批准。停止后可以重试。",
-          "cli_waiting_approval": "Codex 或 Claude Code 在等待批准，Tavotto 无法代为确认。停止后可以重试。",
+          "cli_tool_not_delivered": "AI 的请求没有送达，可停止后重试。",
+          "cli_waiting_approval": "Codex 或 Claude Code 正在等待批准，请在其中确认，或停止后重试。",
           "stalled": "AI 暂时没有响应，稍后会自动停止。"
         },
         "steps": {
@@ -9402,8 +9407,8 @@ export default interface Resources {
         },
         "installTo": "装到",
         "installs": "将安装",
-        "nativeFallback": "安全模式拦下了脚本的文件操作，已自动换成按真实文件运行。",
-        "nativeFallbackNoWriteback": "安全模式拦下了脚本的文件操作，已自动换成按真实文件运行。这样出的图，改动不会写回脚本。",
+        "nativeFallback": "安全运行下无法完成脚本的文件操作，已改用原样运行。",
+        "nativeFallbackNoWriteback": "安全运行下无法完成脚本的文件操作，已改用原样运行；这张图的修改不会写回脚本。",
         "noFigureWhy": "没有留下 Figure。",
         "notUsedTitle": "没用到的环境",
         "parseKind": "参数问题",
@@ -9564,11 +9569,11 @@ export default interface Resources {
         "envLockedMissing": "设置里固定的 Python 缺 {{names}}",
         "expired": "上次的记录没了",
         "failed": "未能生成图",
-        "failedAfterFallback": "安全运行无法照常执行，改用原样运行后仍然失败",
+        "failedAfterFallback": "已改用原样运行，仍然失败",
         "feedback": "此脚本暂时无法运行，可将问题报告发送给我们。",
-        "fileOpsBlocked": "脚本改了项目里的文件又去读，安全运行不会真改，结果会不同，所以没有出图",
-        "fileOpsBlockedOff": "原样运行被关掉了；脚本改了项目里的文件又去读，安全运行结果会不同，所以没有出图",
-        "fileOpsBlockedSafeOnly": "这个项目设成了只用安全运行；脚本改了文件又去读，结果会不同，所以没有出图",
+        "fileOpsBlocked": "脚本需要先写入文件再读取，安全运行下无法完成，所以没有出图",
+        "fileOpsBlockedOff": "原样运行已关闭，而脚本需要先写入文件再读取，所以没有出图",
+        "fileOpsBlockedSafeOnly": "这个项目设为只用安全运行，而脚本需要先写入文件再读取，所以没有出图",
         "fileOpsConfirm": "这个脚本需要真正把文件写到磁盘上，才能运行完成",
         "folderAbi": "脚本自带的“{{folder}}”文件夹是为 Python {{abi}} 装的，和当前环境（Python {{current}}）不兼容",
         "folderUnreadable": "脚本用到的文件夹“{{folder}}”读不了，需要修复它的权限",
@@ -9708,7 +9713,7 @@ export default interface Resources {
         "codeAria": "出错代码",
         "connectAi": "连接 AI…",
         "copiedFix": "已复制",
-        "copiedNotice": "修复说明已复制。请将其粘贴到编写此脚本的 AI 工具（例如 ChatGPT、Claude 或 Codex），修改完成后点按「重新运行」。",
+        "copiedNotice": "修复说明已复制，可粘贴到编写此脚本的 AI 工具（如 ChatGPT、Claude 或 Codex），修改后点按「重新运行」。",
         "copiedNoticeAi": "修复说明已复制。可将其粘贴到编写此脚本的 AI 工具，或直接点按「交给 AI 修复」。",
         "copyFailed": "未能复制修复说明，请稍后重试。",
         "copyFix": "复制修复说明",
@@ -10491,7 +10496,7 @@ export default interface Resources {
       "label": "新手教程"
     },
     "unexpectedError": {
-      "body": "你的项目文件完好无损。方便的话发一份脱敏诊断，帮我们尽快定位原因。",
+      "body": "方便的话请发送一份脱敏诊断，协助我们尽快定位原因。",
       "text": "Tavotto 遇到了意外状况"
     },
     "update": {

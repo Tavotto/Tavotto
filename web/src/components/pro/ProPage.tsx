@@ -144,6 +144,8 @@ export function ProPage() {
           since={status.founding.since}
           name={status.founding.name}
           onName={(n) => void useLicenseStore.getState().setPlateName(n)}
+          isPublic={status.founding.public === true}
+          onPublic={(v) => void useLicenseStore.getState().setPlatePublic(v)}
         />
       )}
       <LicenseRow
