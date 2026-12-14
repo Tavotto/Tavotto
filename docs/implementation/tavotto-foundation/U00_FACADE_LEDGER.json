@@ -811,7 +811,7 @@
         },
         {
           "file": "src/tavotto/app.py",
-          "symbol": "_verify_disk_eps",
+          "symbol": "_verify_disk_figure",
           "role": "为原件 EPS 核验转码未裁剪的 JPEG / TIFF，保留源网格、方向和原件声明的密度"
         }
       ],

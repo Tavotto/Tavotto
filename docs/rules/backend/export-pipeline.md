@@ -64,7 +64,9 @@ order: 210
     重开产物并核对计划中的文字。看护 `tests/test_export_endpoint.py` 与 `web/e2e/chart-document.spec.ts`。
   * **透明背景（QA 1207 P1-5）**：`background=transparent` 且有 PNG / TIFF 且有带可运行脚本的图时，作业分两遍（`_export_produce_transparent_pass`）：矢量格式与修改后的 .py 走原路，
     位图格式在 `_transparent_figure_pass` 里让 worker 序列化带透明 figure / axes 底色的中间 PDF（有脚本的面板零编辑也现画）。PDF / SVG / EPS 与不透明路径的产物不变（用例比对 PDF 里的白色填充数）；零编辑的磁盘位图不在内（采用闸，ADR 0139）；这是对「一次作业里同一张图的所有格式出自同一个基准」的**明确例外**（经用户勾选才发生、同一活 Figure 再序列化一份，ADR 0139 修订 2026-12-08）；
-    没有脚本的图仍只去页面底；现画不成退回页面底 + warning `transparent figure background unavailable`。worker 侧字段见 `worker-protocol-and-lifecycle.md`。
+    两遍共用一次冻结的磁盘原件。保留原件的 PDF 只有在同一次脚本执行也能复现未裁剪的原件（含原有底色和透明度）时，才采用那一版去底色的输出。
+    没有脚本的图只去页面底。现画不成、执行中途变更或原件核对失败时保留原件、只去页面底，提示 `transparent figure background unavailable`。
+    已编辑和用户明确要求重画的实例仍按其选择导出。worker 侧字段见 `worker-protocol-and-lifecycle.md`。
     看护 `tests/test_export_transparent_figure.py`。
   * **PPI 只在有位图格式时是数字**，否则 `None`；`partial` 是独立一档
     （成功的照常交付，失败的带自己的 `error.code`）；覆盖策略闭集
@@ -106,7 +108,7 @@ order: 210
     按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
     **选中的磁盘位图和 PDF** 以冻结的原件为准。勾选 EPS 不替用户采用脚本，不改变 PNG / PDF / TIFF / SVG。
     `_disk_eps_execution_id` 在冻结文件前锁定已有的活 Figure，冷会话不接纳稍后才出现的运行。
-    `_verify_disk_eps` 按原件密度画出未裁剪的候选位图（JPEG 先按 JPEG 编码），
+    `_verify_disk_figure` 按原件密度画出未裁剪的候选位图（JPEG 先按 JPEG 编码），
     两边都保留原像素网格。PDF 沿用原始保存策略（`snapshot_only`），避免强制嵌入 Type 42 字体改变对照。
     `artifactcontext.validate_candidate` 核对图幅与像素，再绑定同一执行回执序列化矢量 EPS。
     核对失败或中途重跑只让 EPS 报 `eps_source_unverified`。带裁剪 / 蒙版 / 标注也按这一顺序。

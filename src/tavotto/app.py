@@ -4670,8 +4670,17 @@ def _original_svg_result(path, artifact, receipt):
     )
 
 
+@dataclasses.dataclass
+class _OriginalFiles:
+    """共用的磁盘原件。EPS 只认读文件前就存在的执行，None 也要保留。"""
+
+    files: dict = dataclasses.field(default_factory=dict)
+    verify: set[str] = dataclasses.field(default_factory=set)
+    eps_receipt_id: str | None = None
+
+
 def _export_produce_original_annotated(
-    job, tmp_dir: Path, *, artifact_sources=None, frozen_sources=None
+    job, tmp_dir: Path, *, artifact_sources=None, originals: _OriginalFiles | None = None
 ) -> list:
     """`scope=original` 且带画布标注（QA-WIN-20）：图 + 标注由**整版导出那条 RenderCore 合成路径**画。
 
@@ -4753,10 +4762,8 @@ def _export_produce_original_annotated(
         if src.figure_origin is not None
         or (
             Path(src.figure_id).suffix.lower() not in SVG_EXT
-            and (
-                (src.figure_id in job.rerender_sources and _has_runnable_script(src.figure_id))
-                or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
-            )
+            and src.figure_id in job.rerender_sources
+            and _has_runnable_script(src.figure_id)
         )
         else ()
     )
@@ -4764,8 +4771,8 @@ def _export_produce_original_annotated(
     execution_sources = {}
     dir_arg = {"artifact_sources": artifact_sources} if artifact_sources else {}
     dir_arg["execution_sources"] = execution_sources
-    if frozen_sources:
-        dir_arg["frozen_sources"] = frozen_sources
+    if originals:
+        dir_arg["frozen_sources"] = originals.files
     if rerender_ids:
         dir_arg["rerender_ids"] = rerender_ids
     # 页面与 EPS 各读同一份原件。即使只选了 EPS，也要核对当前 Figure 的出处。
@@ -4780,10 +4787,14 @@ def _export_produce_original_annotated(
         and _panel_file_kind(src.figure_id)
         in (engine_exportroute.KIND_RASTER, engine_exportroute.KIND_PDF)
     ):
-        source_path = _resolve_panel_source(panel, req.ppi or engine_exportreq.PPI_DEFAULT)
-        disk_receipt_id = _disk_eps_execution_id(src.figure_id, artifact_sources)
-        disk_figure = _freeze_original_source(source_path, src.figure_id, tmp_dir)
-        dir_arg["frozen_sources"] = {src.figure_id: disk_figure}
+        if originals:
+            disk_figure = originals.files[src.figure_id]
+            disk_receipt_id = originals.eps_receipt_id
+        else:
+            disk_receipt_id = _disk_eps_execution_id(src.figure_id, artifact_sources)
+            source_path = _resolve_panel_source(panel, req.ppi or engine_exportreq.PPI_DEFAULT)
+            disk_figure = _freeze_original_source(source_path, src.figure_id, tmp_dir)
+            dir_arg["frozen_sources"] = {src.figure_id: disk_figure}
 
     def run(fmts, objects, w_mm, h_mm, ppi, sub, target=None):
         # 各自的子目录：两次合成都写 out.pdf，同目录会互相覆盖
@@ -5541,7 +5552,9 @@ def _freeze_original_source(source_path: Path, source_id: str, tmp_dir: Path):
         ) from exc
 
 
-def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+def _export_produce_original(
+    job, tmp_dir: Path, *, artifact_sources=None, originals: _OriginalFiles | None = None
+) -> list:
     """`scope=original`：这张图**按它自己的尺寸**出。
 
     这里**没有一行**读得到 x/y/w/h、页面尺寸或裁切——不是"记得别用"，是那些
@@ -5554,7 +5567,9 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     req = job.request
     src = req.original
     if src.objects or src.pad_mm or src.clip or src.has_look:
-        return _export_produce_original_annotated(job, tmp_dir, artifact_sources=artifact_sources)
+        return _export_produce_original_annotated(
+            job, tmp_dir, artifact_sources=artifact_sources, originals=originals
+        )
     if src.chart is not None:
         return _export_produce_chart_original(job, src, req, tmp_dir)
     if (
@@ -5625,11 +5640,17 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         )
         or origin is not None
     )
-    frozen = None
+    pdf_frozen = originals.files[src.figure_id] if originals else None
+    frozen = (
+        pdf_frozen
+        if pdf_frozen is not None
+        and pdf_frozen.artifact.origin == engine_figcapture.ORIGIN_EXECUTION
+        else None
+    )
     try_live = (
         execution_source
         or (src.figure_id in job.rerender_sources and _has_runnable_script(src.figure_id))
-        or (_TRANSPARENT_FIGURE.get() and _transparent_redraws_zero_edit(src.figure_id))
+        or (_TRANSPARENT_FIGURE.get() and src.figure_snapshot is not None)
     )
     if try_live:
         from .rendercore import sources as rc_sources
@@ -5671,6 +5692,8 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         source_path = frozen.path
         svg_source = frozen.svg_representation()
         svg_text_source = frozen.svg_text_representation()
+    elif pdf_frozen is not None:
+        source_path = pdf_frozen.path
     else:
         source_path = _resolve_panel_source(
             {"id": src.figure_id, "overrides": src.overrides},
@@ -5693,8 +5716,11 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         and src.figure_snapshot is None
         and engine_exportreq.FORMAT_EPS in req.formats
     ):
-        execution_receipt_id = _disk_eps_execution_id(src.figure_id, artifact_sources)
-    pdf_frozen = None
+        execution_receipt_id = (
+            originals.eps_receipt_id
+            if originals
+            else _disk_eps_execution_id(src.figure_id, artifact_sources)
+        )
     if (
         wants_snapshot
         and svg_source is None
@@ -5704,7 +5730,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         if src.figure_snapshot is None:
             # An implicit companion supplies only SVG. Its static hash must
             # identify the same staged bytes read by every other format.
-            pdf_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
+            pdf_frozen = pdf_frozen or _freeze_original_source(source_path, src.figure_id, tmp_dir)
             source_path = pdf_frozen.path
             static = pdf_frozen
         else:
@@ -5806,7 +5832,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     produced += _export_produce_original_annotated(
                         _PageJob(job, svg_req),
                         tmp_dir / "original_svg",
-                        frozen_sources={src.figure_id: raster_frozen},
+                        originals=_OriginalFiles({src.figure_id: raster_frozen}),
                     )
                 elif svg_source is None:
                     produced.append(
@@ -5999,13 +6025,13 @@ def _disk_eps_execution_id(rel_id, artifact_sources):
     return _execution_receipt(worker, script).receipt_id
 
 
-def _verify_disk_eps(src, frozen, dpi, tmp_dir, artifact_source, receipt_id):
-    """Only a live Figure reproducing the selected original can supply its EPS.
+def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id):
+    """Only a Figure reproducing the selected original can supply EPS or a transparent redraw.
 
     Compare the full, uncropped source before applying any panel transforms.
     Pin both serializations to the same execution, even during a script rebuild.
     """
-    rel_id = src.figure_id
+    rel_id = frozen.artifact.source_id
     kind = frozen.artifact.kind
     fmt = "pdf"
     if kind != "pdf":
@@ -6018,7 +6044,7 @@ def _verify_disk_eps(src, frozen, dpi, tmp_dir, artifact_source, receipt_id):
         fmt = "jpeg" if kind in ("jpg", "jpeg") else "png"
     candidate = _serialize_figure_with_worker(
         rel_id,
-        src.overrides,
+        [],
         fmt,
         dpi,
         out_dir=tmp_dir,
@@ -6085,7 +6111,7 @@ def _produce_original_eps(
                     error_code="eps_needs_script",
                     error_params={"figure": src.figure_id},
                 )
-            _verify_disk_eps(src, disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
+            _verify_disk_figure(disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
         path = _serialize_figure(
             src.figure_id,
             src.overrides,
@@ -6176,7 +6202,7 @@ def _wants_transparent_figure(req) -> bool:
 
 
 def _transparent_redraws_zero_edit(rel_id: str) -> bool:
-    """零编辑的这张图，「透明那一遍」要不要硬让脚本现画：磁盘 PDF 原件与 runtime 素材要（底色是脚本画死在里面的）。
+    """零编辑的这张图能否尝试由脚本去掉底色。磁盘 PDF 还要核对重画与原件是否一致。
 
     磁盘**位图**不在此列：它能不能换成脚本重画归 ADR 0139 的采用闸（精确 / 来源驱动 + 用户对照）管，
     导出不绕过它——采用过的位图带着编辑，本来就由脚本现画，透明标志照样跟着。静态 SVG 素材是字节基准，同样不碰。
@@ -6186,19 +6212,93 @@ def _transparent_redraws_zero_edit(rel_id: str) -> bool:
     return engine_runtimeasset.is_runtime_id(rel_id) or Path(rel_id).suffix.lower() in PDF_EXT
 
 
-def _transparent_panel_ids(objects) -> frozenset:
-    """画布上哪些零编辑面板在「透明那一遍」里要由脚本现画（`_transparent_redraws_zero_edit`）：
-    不是图表 / 历史快照 / 保存快照、没隐藏。带编辑的面板本来就由脚本现画，不用这里点名。"""
+def _zero_edit_panel_ids(objects) -> frozenset:
+    """可见且没有编辑、历史版本、快照或计算图表的面板。相同文件的其他实例可有自己的编辑。"""
     ids = set()
     for o in objects or ():
-        if o.get("type") != "panel" or o.get("hidden") or o.get("chart") is not None:
+        if (
+            o.get("type") != "panel"
+            or o.get("hidden")
+            or o.get("chart") is not None
+            or o.get("overrides")
+        ):
             continue
-        rel_id = str(o.get("id", ""))
         if o.get("figure_snapshot") is not None or o.get("figure_origin") is not None:
             continue
-        if _transparent_redraws_zero_edit(rel_id):
-            ids.add(rel_id)
+        ids.add(str(o.get("id", "")))
     return frozenset(ids)
+
+
+def _transparent_panel_ids(objects) -> frozenset:
+    return frozenset(
+        key for key in _zero_edit_panel_ids(objects) if _transparent_redraws_zero_edit(key)
+    )
+
+
+def _freeze_transparent_originals(job, tmp_dir: Path, artifact_sources) -> _OriginalFiles:
+    """矢量与透明两遍共用同一版磁盘原件。只有带脚本的 PDF 还要核对透明候选。"""
+    req = job.request
+    if req.canvas is not None:
+        objects = req.canvas.objects
+    else:
+        src = req.original
+        objects = [
+            {
+                **_artifact_object(src),
+                "type": "panel",
+                "chart": src.chart,
+                "figure_snapshot": src.figure_snapshot,
+            }
+        ]
+    originals = _OriginalFiles()
+    for rel_id in sorted(_zero_edit_panel_ids(objects) - job.rerender_sources):
+        if engine_runtimeasset.is_runtime_id(rel_id):
+            continue
+        if _transparent_redraws_zero_edit(rel_id):
+            originals.verify.add(rel_id)
+        elif not req.has_vector:
+            continue
+        job.check_cancelled()
+        if req.original is not None and engine_exportreq.FORMAT_EPS in req.formats:
+            originals.eps_receipt_id = _disk_eps_execution_id(rel_id, artifact_sources)
+        path = _resolve_panel_source({"id": rel_id}, req.ppi)
+        work = tmp_dir / f"original-{len(originals.files)}"
+        work.mkdir()
+        originals.files[rel_id] = _freeze_original_source(path, rel_id, work)
+    return originals
+
+
+def _transparent_disk_pdf(job, source, tmp_dir: Path, artifact_source, redrawn):
+    """去掉底色前先保留原件。只有同一次执行能复现它，才采用这次执行的透明版本。"""
+    from .rendercore import sources as rc_sources
+
+    job.check_cancelled()
+    rel_id = source.artifact.source_id
+    dpi = job.request.ppi
+    # 未核准的候选不能把整个作业标成 figure_transparent，也不能覆盖原件。
+    warnings = []
+    try:
+        with _transparent_figure_pass() as confirmed:
+            candidate = _execution_source(
+                {"id": rel_id, "overrides": []},
+                dpi,
+                warnings,
+                tmp_dir,
+                **_artifact_kwargs(artifact_source),
+            )
+            receipt_id = candidate.artifact.receipt_id
+            if rel_id in confirmed and receipt_id:
+                _verify_disk_figure(source, dpi, tmp_dir, artifact_source, receipt_id)
+                redrawn.add(rel_id)
+                job.warnings.extend(warnings)
+                return candidate
+    except engine_exportreq.ExportRequestError as exc:
+        if exc.code != "export_render_failed":
+            raise
+    except (FigureIdentityChanged, engine_pool.WorkerError, rc_sources.SourceError, NotFound):
+        pass
+    job.warnings.append(f"{rel_id}: transparent figure background unavailable")
+    return source
 
 
 def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=None) -> list:
@@ -6214,6 +6314,9 @@ def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=Non
     rest = tuple(f for f in req.formats if f not in engine_exportreq.RASTER_FORMATS)
     produced: list = []
     kw = {"artifact_sources": artifact_sources} if artifact_sources else {}
+    originals = _freeze_transparent_originals(job, tmp_dir, artifact_sources)
+    if originals.files:
+        kw["originals"] = originals
     if rest or req.include_script:
         sub_req = dataclasses.replace(req, formats=rest)
         vector_dir = tmp_dir / "vector_pass"
@@ -6224,6 +6327,10 @@ def _export_produce_transparent_pass(job, tmp_dir: Path, *, artifact_sources=Non
     raster_dir = tmp_dir / "transparent_pass"
     raster_dir.mkdir(parents=True, exist_ok=True)
     with _transparent_figure_pass() as redrawn:
+        for key in sorted(originals.verify):
+            originals.files[key] = _transparent_disk_pdf(
+                job, originals.files[key], raster_dir, (artifact_sources or {}).get(key), redrawn
+            )
         raster_items = _export_produce_plain(_PageJob(job, raster_req), raster_dir, **kw)
     if redrawn:
         # 报告如实说：这几张位图里，有脚本的图连自己的底色也去掉了（不只是页面底）
@@ -6649,17 +6756,16 @@ def _transparent_figure_applies(req) -> bool:
     return _transparent_redraws_zero_edit(src.figure_id)
 
 
-def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+def _export_produce_plain(
+    job, tmp_dir: Path, *, artifact_sources=None, originals: _OriginalFiles | None = None
+) -> list:
     if job.request.merge_pdf is not None:
         return _export_produce_merged_pdf(job, tmp_dir, artifact_sources=artifact_sources)
+    sources = {"artifact_sources": artifact_sources} if artifact_sources else {}
     if job.request.scope == engine_exportreq.SCOPE_ORIGINAL:
-        produced = (
-            _export_produce_original(
-                job, tmp_dir, **({"artifact_sources": artifact_sources} if artifact_sources else {})
-            )
-            if job.request.formats
-            else []
-        )
+        if originals:
+            sources["originals"] = originals
+        produced = _export_produce_original(job, tmp_dir, **sources) if job.request.formats else []
         # 原图的矢量文件沿用来源底色。没有额外铺白时，报告也不能把位图的缺省值写在这些文件上。
         for item in produced:
             if (
@@ -6673,17 +6779,9 @@ def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
             job.check_cancelled()
             produced.append(_produce_edited_script(job, tmp_dir))
         return produced
-    return _export_produce_rendercore(
-        job,
-        tmp_dir,
-        **({"artifact_sources": artifact_sources} if artifact_sources else {}),
-        # 「透明那一遍」：有脚本的面板即使没有编辑也由 worker 现画（磁盘文件里的底色是脚本画死的）
-        **(
-            {"rerender_ids": _transparent_panel_ids(job.request.canvas.objects)}
-            if _TRANSPARENT_FIGURE.get() and job.request.canvas is not None
-            else {}
-        ),
-    )
+    if originals:
+        sources["frozen_sources"] = originals.files
+    return _export_produce_rendercore(job, tmp_dir, **sources)
 
 
 def _edited_script_worker(figure_id: str) -> tuple:

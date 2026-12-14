@@ -407,15 +407,15 @@ def test_static_svg_companion_does_not_replace_the_disk_pdf_or_its_eps_check(
             changed.save(root / "F.pdf")
         return saved
 
-    verify = m._verify_disk_eps
+    verify = m._verify_disk_figure
 
     def check(*args, **kwargs):
-        checked.append(args[1].artifact.bytes_sha256)
+        checked.append(args[0].artifact.bytes_sha256)
         return verify(*args, **kwargs)
 
     original_hash = figcapture.hash_file(root / "F.pdf")[0]
     monkeypatch.setattr(m, "_load_svg_snapshot", replace_on_disk)
-    monkeypatch.setattr(m, "_verify_disk_eps", check)
+    monkeypatch.setattr(m, "_verify_disk_figure", check)
     request = spec("F.pdf", scope="original", formats=("pdf", "png", "tiff", "svg", "eps"))
     if flipped:
         request["original"].update(w_mm=76.2, h_mm=50.8, flip_h=True)
