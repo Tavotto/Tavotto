@@ -319,7 +319,7 @@ async function screenGeometry(page: Page, id: string, content: Locator) {
     transform: await world.evaluate(n => getComputedStyle(n).transform),
   }
 }
-async function openOriginalExport(page: Page, id: string) {
+async function openOriginalExport(page: Page, id: string, snapshot = false) {
   await (await only(object(page, id))).click()
   await page.keyboard.press('ControlOrMeta+e')
   const dialog = await only(page.locator('[data-dialog="export"]'))
@@ -334,7 +334,17 @@ async function openOriginalExport(page: Page, id: string) {
   const thumb = await only(dialog.locator('[data-export-preview-stage] [data-export-thumb]'))
   const kind = await thumb.getAttribute('data-export-thumb')
   expect(['file', 'svg'], `缩略图形态 ${kind}`).toContain(kind)
-  if (kind === 'file') {
+  if (snapshot) {
+    // A saved redraw is displayed as a separate Blob URL in each view.
+    // Compare the actual image bytes, not the two temporary URLs.
+    const svg = async (img: Locator) => {
+      await expect(img).toHaveAttribute('src', /^blob:/)
+      return img.evaluate(async node => (await fetch((node as HTMLImageElement).src)).text())
+    }
+    const onCanvas = await svg(currentImage(page, id))
+    expect(onCanvas).toContain('<svg')
+    expect(await svg(thumb)).toBe(onCanvas)
+  } else if (kind === 'file') {
     await expect.poll(async () => {
       const src = await thumb.getAttribute('src')
       return src ? new URL(src, page.url()).searchParams.get('id') : null
@@ -872,6 +882,57 @@ async function inkIn(page: Page, src: string, rel: { x: number; y: number; w: nu
   }, { src, rel })
 }
 
+test('source-backed PNG: menu redraw of a cropped original is reviewed, exported and undone as one change',
+  { tag: '@feature:assets.source-backed-adoption' }, async ({ app, page }, testInfo) => {
+  test.setTimeout(240_000)
+  const source = sourceProject(testInfo.outputPath('source'), false, true)
+  const script = path.join(source.figures, 'figure.py')
+  writeFileSync(script, readFileSync(script, 'utf8').replace('Guarded source', 'Changed in script'))
+  const a = await app({ figures: source.figures })
+  const data = await seed(page.request, a.baseURL, ['a'], 'source-menu-redraw')
+  await page.goto(`${a.baseURL}/${data.query}`)
+  const host = object(page, 'a')
+  await expect(host).toBeVisible({ timeout: 60_000 })
+  await paintedOriginal(page, 'a', source.png)
+  await host.click({ button: 'right' })
+  await (await only(page.locator('[data-quick-item="rebuild"]'))).click()
+  const review = page.locator('[data-source-review="adopt"]')
+  await expect(review).toBeVisible({ timeout: 90_000 })
+  expect(await data.savedPanel('a')).toEqual(data.objects[0])
+  await (await only(page.locator('[data-source-review-confirm]'))).click()
+  const saved = async () => await data.savedPanel('a') as Panel & {
+    showsRedraw?: true; sourceBackedFigure?: SourceBackedGuard; figureSnapshot?: { snapshotId: string }
+  }
+  await expect.poll(async () => (await saved()).figureSnapshot?.snapshotId, { timeout: 60_000 }).toMatch(/^[0-9a-f]{64}$/)
+  const panel = await saved()
+  expect(panel.showsRedraw).toBe(true)
+  expect(placement(panel)).toEqual(placement(data.objects[0]))
+  expect(panel.sourceBackedFigure?.status).toBe('reconstructed')
+  const dialog = await openOriginalExport(page, 'a', true)
+  const started = page.waitForResponse(r => endpoint(r, '/api/export/start'))
+  await dialog.locator('[data-export-start]').click()
+  const start = await started
+  expect(start.ok()).toBe(true)
+  expect(start.request().postDataJSON().original).toMatchObject({
+    figure_id: FILE, overrides: [FRAME], source_policy: SB_POLICY, crop: expect.any(Object),
+    figure_snapshot: panel.figureSnapshot,
+    confirmed_reconstruction_sha256: panel.sourceBackedFigure!.reconstructionSha256,
+  })
+  const job = await start.json()
+  await expect.poll(async () => {
+    const result = await page.request.get(`${a.baseURL}/api/export/state${data.query}&job_id=${job.job_id}`)
+    return (await result.json()).status
+  }, { timeout: 60_000 }).toBe('done')
+  await expect(dialog.locator('[data-export-result]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await (await only(page.locator('[data-canvas-stage]'))).focus()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(saved, { timeout: 30_000 }).toEqual(data.objects[0])
+  await paintedOriginal(page, 'a', source.png)
+  expect(readFileSync(path.join(source.figures, FILE))).toEqual(source.png)
+})
+
 test('source-backed PNG: legend + pixel difference → compare dialog → confirm → edit shows the engine redraw with no old legend → undo returns the disk pixels',
   { tag: '@feature:assets.source-backed-adoption' }, async ({ app, page }, testInfo) => {
   test.setTimeout(420_000)
@@ -947,19 +1008,16 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   await expect(row).toHaveCount(1, { timeout: 30_000 })
   await row.click()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  // Hold the real save until the live PNG has been measured. When it completes,
+  // the same edit must survive the switch to the archived PDF/SVG pair.
+  let resumeSave!: () => void
+  const ready = new Promise<void>(resolve => { resumeSave = resolve })
+  await page.route(/\/api\/autosave\//, async route => {
+    if (route.request().method() === 'PUT') await ready
+    await route.continue()
+  })
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight')
   for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowDown')
-  await expect.poll(async () => (await data.savedPanel('a')).overrides.length, { timeout: 60_000 }).toBeGreaterThan(1)
-  const edited = await data.savedPanel('a') as unknown as Panel & { sourceBackedFigure: SourceBackedGuard }
-  expect(edited.sourceBackedFigure).toEqual(adopted.sourceBackedFigure) // 编辑不换基
-  await expect.poll(() => traffic.records.some(r => r.endpoint === '/api/engine/render' && r.status === 200 &&
-    JSON.stringify(r.request.patches) === JSON.stringify(edited.overrides)), { timeout: 120_000 }).toBe(true)
-  const editRequest = traffic.records.filter(r => r.endpoint === '/api/engine/render' && r.status === 200 &&
-    JSON.stringify(r.request.patches) === JSON.stringify(edited.overrides)).at(-1)!.request as RenderRequest & { confirmed_reconstruction_sha256?: string }
-  expect(editRequest).toMatchObject({
-    source_policy: SB_POLICY, expected_source: { bytes_sha256: sha256(source.png), size_bytes: source.png.length },
-    confirmed_reconstruction_sha256: adopted.sourceBackedFigure.reconstructionSha256,
-  })
   // The engine redraw is on screen (visible SVG, no original on top), and the legend really moved.
   await expect(host.locator('img[data-original-pixels]')).toHaveCount(0, { timeout: 60_000 })
   await expect(host.locator(`[data-element-svg="a"]`)).not.toHaveCSS('visibility', 'hidden')
@@ -976,6 +1034,25 @@ test('source-backed PNG: legend + pixel difference → compare dialog → confir
   const engineInk = await inkIn(page, engineSrc, rel)
   expect(originalInk, 'the original has the legend at its old spot').toBeGreaterThan(0.08)
   expect(engineInk, 'the redraw has no ghost of the old legend').toBeLessThan(originalInk * 0.5)
+  resumeSave()
+  const savedEdit = async () => await data.savedPanel('a') as Panel & {
+    sourceBackedFigure: SourceBackedGuard; figureSnapshot?: { snapshotId: string }
+  }
+  await expect.poll(async () => (await savedEdit()).figureSnapshot?.snapshotId, { timeout: 60_000 }).toMatch(/^[0-9a-f]{64}$/)
+  const edited = await savedEdit()
+  expect(edited.overrides.length).toBeGreaterThan(1)
+  expect(edited.sourceBackedFigure).toEqual(adopted.sourceBackedFigure) // 编辑不换基
+  await expect.poll(() => traffic.records.some(r => r.endpoint === '/api/engine/render' && r.status === 200 &&
+    JSON.stringify(r.request.patches) === JSON.stringify(edited.overrides)), { timeout: 120_000 }).toBe(true)
+  const editRequest = traffic.records.filter(r => r.endpoint === '/api/engine/render' && r.status === 200 &&
+    JSON.stringify(r.request.patches) === JSON.stringify(edited.overrides)).at(-1)!.request as RenderRequest & { confirmed_reconstruction_sha256?: string }
+  expect(editRequest).toMatchObject({
+    source_policy: SB_POLICY, expected_source: { bytes_sha256: sha256(source.png), size_bytes: source.png.length },
+    confirmed_reconstruction_sha256: adopted.sourceBackedFigure.reconstructionSha256,
+  })
+  await expect(img).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  const archivedInk = await inkIn(page, (await img.getAttribute('src'))!, rel)
+  expect(archivedInk, 'the saved redraw has no ghost of the old legend').toBeLessThan(originalInk * 0.5)
 
   // 5. Undo back to zero edits → the disk pixels again, and the file was never touched.
   await (await only(object(page, 'a'))).click()

@@ -152,7 +152,7 @@ export function useVariantPng(
       setState({ key, url: null, loading: false, approximate: false })
       return
     }
-    const subject = subjectOf(fileId, overrides as PanelOverride[], artifactValidation)
+    const subject = { ...subjectOf(fileId, overrides as PanelOverride[], artifactValidation), showsRedraw }
     const issue = artifactValidationIssue(subject)
     if (issue || (source.chart_source !== undefined && !source.chart)) {
       setState({ key, url: null, loading: false, approximate: true })

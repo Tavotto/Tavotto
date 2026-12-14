@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import random
 import re
 import subprocess
 import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -661,6 +663,125 @@ def test_zero_edit_export_copies_disk_bytes_and_edited_export_needs_confirmation
     assert (root / "same.png").read_bytes() == original
 
 
+@needs_worker
+@pytest.mark.parametrize(
+    ("fmt", "patches"),
+    [("png", [FRAME]), ("svg", [FRAME]), ("svg", [FRAME, COLOR])],
+)
+def test_redraw_export_requires_the_reviewed_pixels_even_with_a_hot_worker(
+    sb_env, opened, fmt, patches
+):
+    root = project(sb_env)
+    client = opened(root)
+    current = render(client, []).get_json()["source_backed"]["reconstruction_sha256"]
+    source = {
+        "figure_id": "same.png",
+        "source_policy": SB,
+        "expected_source": identity(root),
+        "overrides": patches,
+        "confirmed_reconstruction_sha256": "0" * 64,
+    }
+    payload = {"scope": "original", "filename": "redrawn", "formats": [fmt], "original": source}
+    refused(client.post("/api/export", json=payload), "reconstruction_changed")
+    del source["confirmed_reconstruction_sha256"]
+    refused(client.post("/api/export", json=payload), "confirmation_required")
+    source["confirmed_reconstruction_sha256"] = current
+    response = client.post("/api/export", json=payload)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["status"] == "done"
+
+
+@needs_worker
+def test_redraw_snapshot_is_saved_only_for_the_displayed_reconstruction(
+    sb_env, opened, monkeypatch
+):
+    root = project(sb_env)
+    client = opened(root)
+    original = (root / "same.png").read_bytes()
+    current = render(client, []).get_json()["source_backed"]["reconstruction_sha256"]
+    guard = {
+        "version": 1,
+        "policy": SB,
+        "sourceId": "same.png",
+        "bytesSha256": identity(root)["bytes_sha256"],
+        "sizeBytes": len(original),
+        "status": "exact",
+        "reconstructionSha256": current,
+    }
+    panel = {
+        "type": "panel",
+        "id": "redrawn",
+        "fileId": "same.png",
+        "overrides": [FRAME],
+        "sourceBackedFigure": guard,
+        "showsRedraw": True,
+    }
+    with m.app.test_request_context():
+
+        def freeze(obj):
+            return m._freeze_document_svg_sources({"schema": 2, "objects": [obj]})
+
+        assert freeze(panel) == []
+        assert panel["figureSnapshot"]["sourceId"] == "same.png"
+        # The same structural FRAME on a sibling still showing the original
+        # must not pick up the current script's PDF/SVG pair.
+        disk = {**panel, "id": "original"}
+        del disk["showsRedraw"]
+        assert freeze(disk) == []
+        assert "figureSnapshot" not in disk
+        stale = {**panel, "sourceBackedFigure": {**guard, "reconstructionSha256": "0" * 64}}
+        del stale["figureSnapshot"]
+        assert freeze(stale) == ["same.png"]
+        assert "figureSnapshot" not in stale
+        # Packing must preserve the immutable ID including the redraw binding.
+        ref = panel["figureSnapshot"]
+        contents = io.BytesIO()
+        with zipfile.ZipFile(contents, "w") as archive:
+            assert (
+                m._package_svg_assets({"schema": 2, "objects": [panel, disk]}, root, archive) == 1
+            )
+        prefix = m._svg_storage_root(root).relative_to(root).as_posix()
+        with zipfile.ZipFile(contents) as archive:
+            name = f"assets/{prefix}/snapshots/{ref['snapshotId']}.json"
+            assert json.loads(archive.read(name))["payload"]["png_redraw"] == {
+                "bytes_sha256": guard["bytesSha256"],
+                "reconstruction_sha256": current,
+            }
+
+    # After a cold reopen, neither format may silently execute the script or
+    # use the on-disk original instead of the reviewed pair.
+    for pid in list(m.PROJECTS):
+        m.close_project(pid, wait=True)
+    client = opened(root)
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", lambda *a, **k: pytest.fail("rerun"))
+    # A missing source during a later autosave must not destroy the valid
+    # explicit reference. Actual export still has to recheck the disk bytes.
+    moved = (root / "same.png").rename(root / "away.png")
+    with m.app.test_request_context():
+        resaved = dict(panel)
+        assert freeze(resaved) == []
+        assert resaved["figureSnapshot"] == ref
+    moved.rename(root / "same.png")
+    src = {
+        "figure_id": "same.png",
+        "source_policy": SB,
+        "expected_source": identity(root),
+        "overrides": [FRAME],
+        "figure_snapshot": panel["figureSnapshot"],
+        "confirmed_reconstruction_sha256": "0" * 64,
+    }
+    spec = {"scope": "original", "filename": "cold", "formats": ["pdf", "svg"], "original": src}
+    refused(client.post("/api/export", json=spec), "reconstruction_changed")
+    src["confirmed_reconstruction_sha256"] = current
+    (root / "same.png").write_bytes(original + b"changed")
+    refused(client.post("/api/export", json=spec), "source_changed")
+    (root / "same.png").write_bytes(original)
+    response = client.post("/api/export", json=spec)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["status"] == "done"
+    assert (root / "same.png").read_bytes() == original
+
+
 # ----------------------------------------------------------------------------- 假 worker：闸门
 
 
@@ -880,13 +1001,14 @@ def _canvas_export(objects):
     }
 
 
+@pytest.mark.parametrize("patches", [[FRAME], [FRAME, COLOR]], ids=["redraw", "edited"])
 @pytest.mark.parametrize("edited_first", [True, False], ids=["edited-first", "zero-edit-first"])
-def test_canvas_instances_keep_their_own_confirmation(fake, edited_first):
+def test_canvas_instances_keep_their_own_confirmation(fake, edited_first, patches):
     """同一源在画布上出现多次：带编辑实例的过期摘要不能被零编辑实例盖掉（两种顺序都要拒）。"""
     expected = basis_of(fake)
     edited = {
         "expected_source": expected,
-        "overrides": [FRAME, COLOR],
+        "overrides": patches,
         "confirmed_reconstruction_sha256": "9" * 64,
     }  # fixture 的重画摘要是 "a"*64
     zero = {"expected_source": expected, "overrides": []}

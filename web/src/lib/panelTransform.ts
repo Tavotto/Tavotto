@@ -1,4 +1,4 @@
-import { artifactValidationIssue, originalArtifactOverrides } from './artifactValidation'
+import { artifactValidationIssue, isAdoptedPanel, originalArtifactOverrides } from './artifactValidation'
 import { originalExportCrop, panelContentSize, panelFullSize, panelRotation, rotateVec, unrotateVec, type PanelObject, type PanelRotation } from '@/types/document'
 
 /**
@@ -27,7 +27,7 @@ export function panelContentTransform(
 /** 磁盘照片用同一组源像素边界显示和导出。不改文档中的手势值，脚本重绘的图保留连续坐标。 */
 export function canvasPanelCrop(panel: PanelObject) {
   if (!panel.crop || panel.fileKind !== 'raster' || panel.figureOrigin !== undefined ||
-    panel.figureSnapshot !== undefined || panel.chart || panel.chartSource !== undefined) return panel.crop
+    (panel.figureSnapshot !== undefined && !isAdoptedPanel(panel)) || panel.chart || panel.chartSource !== undefined) return panel.crop
   // 进入图内编辑只加结构性 FRAME 时仍是原像素。采用前后要用同一扇裁剪窗。
   if (panel.overrides?.length && (artifactValidationIssue(panel) || originalArtifactOverrides(panel).length)) return panel.crop
   return originalExportCrop(panel, { sourceKind: 'raster', pixelWidth: panel.pxW, pixelHeight: panel.pxH })

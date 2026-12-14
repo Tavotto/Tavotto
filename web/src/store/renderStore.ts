@@ -3,7 +3,7 @@ import { validComputedFrame, type ComputedRenderFrame } from '@/lib/chartFrame'
 import { chartRequestIdentity, chartSourceFields, type ChartRenderProfile } from '@/lib/chartSource'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { figureOriginFor, figureOriginIdentity, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
-import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf, invalidateArtifactEntry } from '@/lib/artifactValidation'
+import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, verdictFromResponse, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf, invalidateArtifactEntry } from '@/lib/artifactValidation'
 import { useMemo } from 'react'
 import { perfRenderApplied, perfRenderBegin, perfRenderResponse } from '@/perf/core'
 import { msg, type UiMessage } from '@/i18n'
@@ -867,7 +867,15 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             (res.preview?.mode !== 'raster' && !res.svg))) {
             throw new EngineError('The chart response has no paired SVG and geometry.', '', 'chart_render_pair_missing')
           }
-          if (artifactValidation) verifiedSource(res.artifact_source, fileId, policyOfGuard(artifactValidation), artifactValidation)
+          if (artifactValidation) {
+            verifiedSource(res.artifact_source, fileId, policyOfGuard(artifactValidation), artifactValidation)
+            // FRAME 渲染也给对照窗口提供几何，允许取回新结论。只有仍是用户核对过
+            // 的那一版才能进入这把缓存键，不能用新的像素配旧的确认。
+            if ('policy' in artifactValidation &&
+                verdictFromResponse(res.source_backed).reconstructionSha256 !== artifactValidation.reconstructionSha256) {
+              throw new ArtifactValidationError('reconstruction_changed')
+            }
+          }
           perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏

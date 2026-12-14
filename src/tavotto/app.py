@@ -3014,6 +3014,9 @@ def _serialize_figure_with_worker(
             raise engine_artifactcontext.ArtifactContextError(
                 "capture_incomplete", "Export requires the already admitted Figure snapshot."
             )
+        # 热会话的 PDF/SVG 配对跳过 _engine_attempt。这里也要核对本次请求的每一份确认。
+        if artifact_source["render_policy"] == engine_figcapture.SCRIPT_BACKED_POLICY:
+            _admit_script_backed(worker, artifact_source)
     if existing_only:
         companion_args["require_built"] = True
     text_svg = tmp.with_suffix(".text.svg") if (svg_text and svg_path is not None) else None
@@ -3242,10 +3245,11 @@ def _execution_source(
 
     rel_id = str(obj.get("id", ""))
     overrides = obj.get("overrides") or []
+    redraw = _png_redraw_binding(artifact_source)
     reference = obj.get("figure_snapshot")
     origin = _figure_origin_request(obj)
     if engine_exportroute.executes_from_snapshot(has_reference=reference is not None):
-        saved = _load_svg_snapshot(rel_id, overrides, out_dir, reference=reference)
+        saved = _load_svg_snapshot(rel_id, overrides, out_dir, reference=reference, **redraw)
         if saved is None:
             raise engine_exportreq.ExportRequestError(
                 "svg_snapshot_missing",
@@ -3291,7 +3295,7 @@ def _execution_source(
             and include_svg
             and getattr(exc, "code", None) == "svg_source_unavailable"
         ):
-            saved = _load_svg_snapshot(rel_id, overrides, out_dir)
+            saved = _load_svg_snapshot(rel_id, overrides, out_dir, **redraw)
             if saved is not None:
                 return saved
         LOG.error("导出失败: %s 重渲染出错: %s", rel_id, exc)
@@ -3301,7 +3305,7 @@ def _execution_source(
             {"id": rel_id, "name": _export_figure_name(rel_id), "reason": str(exc)},
         ) from exc
     if rendered is None and include_svg and origin is None:
-        saved = _load_svg_snapshot(rel_id, overrides, out_dir)
+        saved = _load_svg_snapshot(rel_id, overrides, out_dir, **redraw)
         if saved is not None:
             return saved
     if rendered is None and include_svg:
@@ -3353,10 +3357,18 @@ def _execution_source(
         svg_text=text_variant,
     )
     if companion is not None:
+        owner = _svg_worker_owner(worker, script)
+        # PNG 准入从 render 进入，不经过显式运行的描述符捕获。只有执行账本
+        # 仍认这一个 worker 和这一次执行，才为已核对的 PDF/SVG 配对登记回执。
+        if redraw and not _admit_svg_receipt(_request_ctx(), owner, worker, rcpt):
+            raise engine_artifactcontext.ArtifactContextError(
+                "capture_incomplete", "The admitted Figure is no longer current."
+            )
         try:
             _save_svg_snapshot(
                 frozen,
-                execution_owner=_svg_worker_owner(worker, script),
+                execution_owner=owner,
+                **redraw,
                 **_svg_input_archive_kwargs(getattr(rcpt, "captured_input_archive", None)),
             )
         except (ValueError, OSError):
@@ -3385,6 +3397,7 @@ def _save_svg_snapshot(
     frozen,
     *,
     static_sha256=None,
+    png_redraw=None,
     project_root=None,
     execution_owner=None,
     captured_input_archive=None,
@@ -3411,6 +3424,7 @@ def _save_svg_snapshot(
             artifact=frozen.artifact.to_payload(),
             receipt=frozen.receipt,
             static_sha256=static_sha256,
+            **({"png_redraw": png_redraw} if png_redraw is not None else {}),
             execution_owner=execution_owner,
             remap_fingerprint=engine_inputremap.fingerprint(root),
             storage_root=_svg_storage_root(root),
@@ -3931,7 +3945,40 @@ def _svg_snapshot_matches_current(
     return expected == record["receipt"].get("receipt_id")
 
 
-def _load_svg_snapshot(rel_id, overrides, out_dir, *, static_source=None, reference=None):
+def _png_redraw_binding(context):
+    """同一个文件和 FRAME 可以表示不同的重画。只有核对过的 PNG 才带这对摘要。"""
+    if not isinstance(context, _SourceContext) or not context.edit_confirmations:
+        return {}
+    if len(set(context.edit_confirmations)) > 1:
+        raise engine_artifactcontext.ArtifactContextError(
+            "reconstruction_changed", "Conflicting PNG reconstructions.", retryable=False
+        )
+    return _png_redraw_kwargs(context, context.edit_confirmations[0])
+
+
+def _png_redraw_kwargs(expected, confirmed):
+    return {
+        "png_redraw": {
+            "bytes_sha256": expected["bytes_sha256"],
+            "reconstruction_sha256": confirmed,
+        }
+    }
+
+
+def _snapshot_matches_redraw(record, *, explicit=False, png_redraw=None):
+    if record is None:
+        return False
+    saved = record.get("png_redraw")
+    # 旧文档的显式引用本身指定了唯一画面。没有明确引用时，绝不凭同名文件和
+    # 同一组 patches 把普通脚本的快照与核对过的 PNG 重画互换。
+    if explicit and (saved is None or png_redraw is None):
+        return True
+    return saved == png_redraw
+
+
+def _load_svg_snapshot(
+    rel_id, overrides, out_dir, *, static_source=None, reference=None, png_redraw=None
+):
     from .engine import svgstore
 
     root = require_project()
@@ -3951,6 +3998,14 @@ def _load_svg_snapshot(rel_id, overrides, out_dir, *, static_source=None, refere
         )
     else:
         record = svgstore.load(root, rel_id, engine_patchspec.patch_hash(overrides), **kwargs)
+    if record is not None and not _snapshot_matches_redraw(
+        record, explicit=reference is not None, png_redraw=png_redraw
+    ):
+        if png_redraw is None:
+            return None
+        raise engine_artifactcontext.ArtifactContextError(
+            "reconstruction_changed", "The snapshot belongs to another PNG redraw.", retryable=False
+        )
     if not _svg_snapshot_matches_current(
         root,
         rel_id,
@@ -4002,6 +4057,17 @@ def _capture_svg_snapshot(worker, desc) -> None:
         LOG.info("Cannot capture export-grade SVG snapshot", exc_info=True)
 
 
+def _admit_svg_receipt(ctx, identity, worker, rcpt) -> bool:
+    if ctx is None or identity is None:
+        return True
+    execution_id = (
+        getattr(worker, "execution_id", None)
+        if engine_enginesession.is_native(worker)
+        else rcpt.instance
+    )
+    return ctx.svg_executions.admit(identity, worker, execution_id, rcpt.receipt_id)
+
+
 def _capture_svg_snapshot_best_effort(worker, desc) -> None:
     """After an explicit successful run, freeze export-grade sources while hot.
 
@@ -4025,20 +4091,7 @@ def _capture_svg_snapshot_best_effort(worker, desc) -> None:
     original = desc.get("original_artifact")
     identity = _svg_worker_owner(worker, str(desc.get("script", "")))
     ctx = _request_ctx()
-    if (
-        ctx is not None
-        and identity is not None
-        and not ctx.svg_executions.admit(
-            identity,
-            worker,
-            (
-                getattr(worker, "execution_id", None)
-                if engine_enginesession.is_native(worker)
-                else rcpt.instance
-            ),
-            rcpt.receipt_id,
-        )
-    ):
+    if not _admit_svg_receipt(ctx, identity, worker, rcpt):
         return
 
     if ctx is not None and Path(root).resolve() == ctx.path.resolve():
@@ -4332,6 +4385,29 @@ def _document_save_extras(document: dict) -> dict:
     }
 
 
+def _document_png_redraw(obj, patches):
+    """Read a document's saved selection without granting access to the current file."""
+    guard = obj["sourceBackedFigure"]
+    if (
+        not isinstance(guard, dict)
+        or guard.get("version") != 1
+        or guard.get("sourceId") != obj["fileId"]
+        or guard.get("policy") != engine_figcapture.SCRIPT_BACKED_POLICY
+        or "artifactValidation" in obj
+        or not patches
+    ):
+        raise ValueError("Invalid PNG redraw selection")
+    expected = engine_artifactcontext.artifact_request(
+        guard["policy"],
+        {"bytes_sha256": guard.get("bytesSha256"), "size_bytes": guard.get("sizeBytes")},
+        patches,
+    )
+    confirmed = guard.get("reconstructionSha256")
+    if not isinstance(confirmed, str) or not _CONFIRMATION.fullmatch(confirmed):
+        raise ValueError("Invalid PNG redraw confirmation")
+    return {"expected": expected, "confirmed": confirmed}
+
+
 def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
     """Bind the saved document to immutable export-grade Figure versions.
 
@@ -4369,6 +4445,13 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
             execution = bool(patches) or engine_runtimeasset.is_runtime_id(source_id)
             try:
                 patch_hash = engine_patchspec.patch_hash(patches)
+                selection = {}
+                if "sourceBackedFigure" in obj and "figureOrigin" not in obj:
+                    if obj.get("showsRedraw") is not True and not _real_edits(patches):
+                        # 磁盘原像素：结构性 FRAME 不能借走另一个副本的重画。
+                        continue
+                    selection = _document_png_redraw(obj, patches)
+                redraw = _png_redraw_kwargs(**selection) if selection else {}
                 if reference is not None:
                     saved = svgstore.load_document_snapshot(
                         root,
@@ -4378,7 +4461,9 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         remap_fingerprint=engine_inputremap.fingerprint(root),
                         storage_root=_svg_storage_root(root),
                     )
-                    if saved is not None and _svg_snapshot_matches_current(
+                    if _snapshot_matches_redraw(
+                        saved, explicit=True, **redraw
+                    ) and _svg_snapshot_matches_current(
                         root, source_id, saved, explicit=True, static=not execution
                     ):
                         obj["figureSnapshot"] = saved["snapshot_ref"]
@@ -4423,16 +4508,26 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                     remap_fingerprint=engine_inputremap.fingerprint(root),
                     storage_root=_svg_storage_root(root),
                 )
-                saved = None
-                if saved is None:
-                    saved = svgstore.load(root, source_id, patch_hash, **kwargs)
-                    if not _svg_snapshot_matches_current(
-                        root, source_id, saved, static=not execution
-                    ):
-                        saved = None
+                # An explicit archive above may survive a moved original. Selecting
+                # a current pair or producing a new one requires the actual bytes.
+                context = None
+                if selection:
+                    context = _artifact_source(
+                        source_id,
+                        engine_figcapture.SCRIPT_BACKED_POLICY,
+                        patches=patches,
+                        for_output=True,
+                        **selection,
+                    )
+                saved = svgstore.load(root, source_id, patch_hash, **kwargs)
+                if not _snapshot_matches_redraw(
+                    saved, **redraw
+                ) or not _svg_snapshot_matches_current(
+                    root, source_id, saved, static=not execution
+                ):
+                    saved = None
                 if saved is None and execution:
                     guard = obj.get("artifactValidation")
-                    context = None
                     if guard is not None:
                         context = _artifact_source(
                             source_id,
@@ -4453,7 +4548,9 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         **_artifact_kwargs(context),
                     )
                     saved = svgstore.load(root, source_id, patch_hash, **kwargs)
-                    if not _svg_snapshot_matches_current(root, source_id, saved):
+                    if not _snapshot_matches_redraw(
+                        saved, **redraw
+                    ) or not _svg_snapshot_matches_current(root, source_id, saved):
                         saved = None
                 if saved is not None and saved.get("snapshot_ref"):
                     obj["figureSnapshot"] = saved["snapshot_ref"]
@@ -6900,7 +6997,7 @@ def _artifact_object(src) -> dict:
     }
 
 
-def _export_artifact_sources(req):
+def _export_artifact_sources(req, *, for_output=True):
     if req.canvas:
         objects = req.canvas.objects
     elif req.merge_pdf:
@@ -6920,6 +7017,7 @@ def _export_artifact_sources(req):
             obj.get("expected_source"),
             obj.get("overrides"),
             obj.get("confirmed_reconstruction_sha256"),
+            for_output,
         )
         if rel_id in contexts and contexts[rel_id] != context:
             raise engine_artifactcontext.ArtifactContextError(
@@ -7408,7 +7506,7 @@ def api_export_validate():
         ), 200
     # Acknowledge recognized policies and current disk identities, not Figure admission.
     # Reuse export's authority without a worker, including untouched original copies.
-    artifact_sources = _export_artifact_sources(req)
+    artifact_sources = _export_artifact_sources(req, for_output=False)
     offer = _edited_r_script_offer(req.original)
     probe = engine_exportjob.ExportJob(
         id="probe",
@@ -7578,6 +7676,9 @@ def _package_svg_assets(
                 destination = obj["figureOrigin"] if role == "figureOrigin" else obj
                 field = "snapshot" if role == "figureOrigin" else "figureSnapshot"
                 source_id = obj["fileId"]
+                if reference is None and "sourceBackedFigure" in obj:
+                    # 该面板要么显示磁盘原像素，要么在上一步没找到已核对的配对。
+                    continue
                 static_hash = None
                 if (
                     reference is None
@@ -7622,6 +7723,8 @@ def _package_svg_assets(
                         static_hash = record["snapshot_identity"]["static_sha256"]
                 else:
                     record = svgstore.load(root, source_id, patch_hash, **kwargs)
+                    if not _snapshot_matches_redraw(record):
+                        continue
                 if record is None or (
                     role != "figureOrigin"
                     and not _svg_snapshot_matches_current(
@@ -7647,6 +7750,7 @@ def _package_svg_assets(
                     receipt=record["receipt"],
                     execution_owner=record.get("execution_owner"),
                     static_sha256=static_hash,
+                    **({"png_redraw": record["png_redraw"]} if "png_redraw" in record else {}),
                     remap_fingerprint=engine_inputremap.fingerprint(root),
                     storage_root=staging,
                     **({"archive_only": True} if role == "figureOrigin" else {"activate": True}),
@@ -14047,10 +14151,10 @@ def _artifact_kwargs(context):
 
 class _SourceContext(dict):
     """`_artifact_source` 的返回值：就是那份控制面上下文（字典相等、JSON 形状、池键都不变），
-    多带两个**不进池键、不发给 worker** 的请求事实——这次请求有没有真实编辑、带的确认摘要。
+    多带**不进池键、不发给 worker** 的请求事实——哪些实例选择重画或带有真实编辑、各自的确认摘要。
     来源驱动策略（ADR 0139 §五）在准入处用它们核对确认绑定。"""
 
-    #: 每个**带真实编辑的实例**自己带的确认摘要（同一张源在画布上出现多次时按实例累积，不被后来者覆盖）
+    #: 每个选择重画或带真实编辑的实例自己的确认摘要（同一张源按实例累积，不被后来者覆盖）
     edit_confirmations: tuple = ()
 
     @property
@@ -14086,7 +14190,9 @@ def _policy_disabled(policy):
         )
 
 
-def _artifact_source(rel_id: str, policy, expected=None, patches=(), confirmed=None):
+def _artifact_source(
+    rel_id: str, policy, expected=None, patches=(), confirmed=None, for_output=False
+):
     _policy_disabled(policy)
     expected = engine_artifactcontext.artifact_request(policy, expected, patches)
     if policy is None:
@@ -14103,9 +14209,14 @@ def _artifact_source(rel_id: str, policy, expected=None, patches=(), confirmed=N
             "not_untouched", "This source has a saved edit baseline."
         )
     scripted = policy == engine_figcapture.SCRIPT_BACKED_POLICY
-    edits = _real_edits(patches) if scripted else False
-    if edits and not (isinstance(confirmed, str) and _CONFIRMATION.fullmatch(confirmed)):
-        # 没有用户确认过的那份重画，就不许在它上面做真实编辑（准入处再核与本次重画是否一致）
+    # 只有 FRAME 的渲染也可能是为了对照，允许它先取新结论。导出保留 FRAME
+    # 则明确选择了重画，和编辑一样必须绑定那份确认。原像素的导出不带 patches。
+    needs_confirmation = (
+        scripted and bool(patches) and (for_output or confirmed is not None or _real_edits(patches))
+    )
+    if needs_confirmation and not (
+        isinstance(confirmed, str) and _CONFIRMATION.fullmatch(confirmed)
+    ):
         raise engine_artifactcontext.ArtifactContextError(
             "confirmation_required",
             "Edits on a source-backed figure need the confirmed reconstruction.",
@@ -14120,7 +14231,7 @@ def _artifact_source(rel_id: str, policy, expected=None, patches=(), confirmed=N
     result = _SourceContext(
         engine_figcapture.selected_artifact_context({**context, "render_policy": policy})
     )
-    if scripted and edits:
+    if needs_confirmation:
         result.edit_confirmations = (confirmed,)
     return result
 

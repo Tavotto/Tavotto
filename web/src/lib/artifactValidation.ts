@@ -17,7 +17,7 @@ export interface ArtifactValidation {
  * 来源驱动采用的 guard（面板上的**并列可选字段** `sourceBackedFigure`，ADR 0139 §六）。
  * 不复用 `ArtifactValidation` 的形状或字段名：旧前端读到它会忽略，把面板当未采用 PNG 显示原像素。
  * - `exact`：重画与原件逐像素相同；`reconstructed`：用户对照过原图 / 重画后确认以这份重画为编辑基础。
- * - `reconstructionSha256`：确认（或准入）时那份**零编辑重画**的字节摘要——带真实编辑的请求必须原样带回。
+ * - `reconstructionSha256`：确认（或准入）时那份**零编辑重画**的字节摘要——显示重画或带真实编辑的请求必须原样带回。
  */
 export interface SourceBackedFigure {
   version: 1
@@ -183,8 +183,9 @@ export function artifactRequestFields(panel: Subject): ArtifactRequestFields {
   return {
     source_policy: SCRIPT_BACKED_SOURCE_POLICY,
     expected_source: { bytes_sha256: ctx.guard.bytesSha256, size_bytes: ctx.guard.sizeBytes },
-    // 零编辑 = 原像素，不需要确认；有真实编辑就必须带用户确认的那份重画的摘要
-    ...(hasRealEdits(panel.overrides) ? { confirmed_reconstruction_sha256: ctx.guard.reconstructionSha256 } : {}),
+    // 原像素不需要确认。选择了重画，即使只剩结构性 FRAME 也要绑定用户看过的那份图。
+    ...(panel.showsRedraw || hasRealEdits(panel.overrides)
+      ? { confirmed_reconstruction_sha256: ctx.guard.reconstructionSha256 } : {}),
   }
 }
 

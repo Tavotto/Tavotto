@@ -208,6 +208,16 @@ describe('edits carry the confirmation; a changed reconstruction never swaps the
     expect(render.mock.calls.at(-1)![1]).toEqual([FRAME, TITLE])
     expect(render.mock.calls.at(-1)![2]).toMatchObject({ source_policy: SCRIPT_BACKED_SOURCE_POLICY, confirmed_reconstruction_sha256: SHA1 })
   })
+  it('does not install a different reconstruction when the panel only shows the reviewed redraw', async () => {
+    await adopted('needs_confirmation')
+    S().commit(literal('redraw'), (d) => { (d.objects[0] as PanelObject).showsRedraw = true })
+    const reviewed = structuredClone(P())
+    world.sha = SHA2
+    await useRenderStore.getState().render('plot.png', [FRAME], undefined, undefined, undefined, adoptionGuardOf(P()))
+    expect(P()).toEqual(reviewed)
+    expect(ui().status).toEqual({ key: 'artifact.reconstructionChanged', ns: 'errors' })
+    expect(ui().statusAction?.label).toEqual({ key: 'artifact.reviewReconstruction', ns: 'errors' })
+  })
   it('reconstruction_changed keeps the edits, offers one button, and re-confirming updates only the digest', async () => {
     await adopted('exact')
     S().commit(literal('edit'), (d) => { (d.objects[0] as PanelObject).overrides.push({ ...TITLE }) })
