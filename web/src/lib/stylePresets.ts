@@ -89,7 +89,8 @@ export interface StylePreset extends StyleProfileData {
  * 字体族按 manifest 真实暴露的位置登记：`ticks` 有 `fontfamily`（引擎的
  * `("ticks", "fontfamily")`，ADR 0051）；**图例容器没有**，字体在每条图例项
  * （`legend_text`）上；图例标题没有 override 入口，应用时如实进 `unmappable`
- * （见 `planStyle`），不假装改了。
+ * （见 `planStyle`），不假装改了。原生 R 图例例外：标题与条目都带字体族与字号入口
+ * （ADR 0224 修订第 4 期），样式的图例字号由 `planStyle` 落到它们身上。
  */
 export const STYLE_ROLE_PROPS: Record<string, string[]> = {
   text: ['fontsize', 'color', 'fontfamily', 'weight', 'style'],
@@ -440,11 +441,27 @@ export function planStyle(
     // 样式里的 pt 是页面上的 pt：按这张面板的缩放比换回脚本坐标系再写（与属性页同一个透镜）。
     // 不带 `pt_basis` 的旧样式存的是脚本值，原样写
     const lens = styleLens(preset, panel)
+    // 原生 R 图的图例容器没有字号：标题与条目各自带字号入口（引擎按图例主题重排）。
+    // matplotlib 的图例标题默认跟图例字号，所以样式的图例字号落到每个标题与条目上，各写一次
+    const legendTexts = new Set<string>()
     for (const [role, props] of Object.entries(preset.element)) {
       const els = manifest.elements.filter((e) => e.role === role)
       for (const el of els) {
         for (const [prop, value] of Object.entries(props)) {
           const field = el.editable.find((f) => f.prop === prop)
+          if (!field && role === 'legend' && prop === 'fontsize' && typeof value === 'number') {
+            const texts = manifest.elements.filter(
+              (e) => e.role === 'legend_text' && e.editable.some((f) => f.prop === 'fontsize'),
+            )
+            if (texts.length) {
+              for (const text of texts) {
+                if (legendTexts.has(text.gid)) continue
+                legendTexts.add(text.gid)
+                patches.push({ gid: text.gid, prop, value: lens.toScript(prop, value) })
+              }
+              continue
+            }
+          }
           // 原生 R 图的字体族接受本机已安装的具体名（引擎核对）；样式里的「主字体 + 备选」只取主字体，备选不传
           const named = prop === 'fontfamily' && !!field?.installed_family
           let written = value
