@@ -224,7 +224,7 @@
   },
   "unexpectedError": {
     "text": "Tavotto ran into an unexpected issue",
-    "body": "Your project files are untouched. Sending redacted diagnostics helps us track down the cause."
+    "body": "Sending redacted diagnostics helps us track down the cause."
   },
   "exitNotice": {
     "engine": {
@@ -239,7 +239,7 @@
   },
   "crash": {
     "blank": "Open a blank layout",
-    "body": "Your layout is saved on this computer; reload to resume from the last snapshot. If it fails again, choose “Open a blank layout” — nothing is deleted.",
+    "body": "Your layout is saved on this computer. Reload to resume from the last snapshot.",
     "title": "The interface ran into a problem",
     "details": "Details"
   },
@@ -1477,10 +1477,10 @@
       "folderUnreadable": "The script uses a folder, “{{folder}}”, that this account can’t read; its permissions need repairing",
       "folderAbi": "The script’s own “{{folder}}” folder was installed for Python {{abi}}, which doesn’t match this environment (Python {{current}})",
       "cacheDenied": "This Python environment can’t create folders in {{product}}’s cache, so the script couldn’t run",
-      "fileOpsBlocked": "The script changes project files, then reads them; safe mode doesn't change them, so the result would differ and no figure was made",
-      "fileOpsBlockedSafeOnly": "This project is set to safe mode only; the script changes files, then reads them, so the result would differ and no figure was made",
-      "fileOpsBlockedOff": "Running as-is is turned off; the script changes project files, then reads them, so safe mode's result would differ and no figure was made",
-      "failedAfterFallback": "Safe mode couldn't run the script as written, and running it as-is failed too",
+      "fileOpsBlocked": "The script writes files and then reads them back, which safe mode can’t do, so no figure was made",
+      "fileOpsBlockedSafeOnly": "This project is set to safe mode only, and the script writes files and then reads them back, so no figure was made",
+      "fileOpsBlockedOff": "Running as-is is turned off, and the script writes files and then reads them back, so no figure was made",
+      "failedAfterFallback": "Ran the script as-is instead, and it still failed",
       "argsRejected_one": "The script could not continue with the argument supplied",
       "argsRejected_other": "The script could not continue with the {{count}} arguments supplied",
       "inputUnanswered": "The script stopped to ask you something; run it again to answer",
@@ -1598,7 +1598,7 @@
       "handOff": "Fix with AI",
       "connectAi": "Connect AI…",
       "sendReport": "Send problem report",
-      "copiedNotice": "The fix instructions have been copied. Paste them into the AI tool that wrote this script, such as ChatGPT, Claude or Codex, then select “Run again”.",
+      "copiedNotice": "Fix instructions copied. Paste them into the AI tool that wrote this script, such as ChatGPT, Claude or Codex, then select “Run again”.",
       "copiedNoticeAi": "The fix instructions have been copied. Paste them into the AI tool that wrote this script, or select “Fix with AI”.",
       "copyFailed": "The fix instructions could not be copied. Please try again.",
       "errorType": "Error type",
@@ -1714,8 +1714,8 @@
           "attempt_cap": "Already tried several times in this run; not trying again"
         }
       },
-      "nativeFallback": "Safe mode blocked the script's file operations, so it was run on your real files instead.",
-      "nativeFallbackNoWriteback": "Safe mode blocked the script's file operations, so it was run on your real files instead. Changes to a figure made this way aren't written back to the script.",
+      "nativeFallback": "Safe mode couldn’t complete the script’s file operations, so it was run as-is.",
+      "nativeFallbackNoWriteback": "Safe mode couldn’t complete the script’s file operations, so it was run as-is; changes to this figure aren’t written back to the script.",
       "notUsedTitle": "Environments not used",
       "pythonChanged": "Switched to",
       "pythonChangedTo": "Python {{version}}"
@@ -2014,7 +2014,7 @@
       "useIt": "Use it",
       "adoptCandidate": "Your script draws its figure in the new environment. Use it?",
       "other": "Type your own…",
-      "sourceBuildTitle": "This package has no ready-made installer, so it has to be built on your computer, which can take a few minutes and may fail.",
+      "sourceBuildTitle": "This package has to be built on your computer, which takes a few minutes.",
       "willInstall": "Will install: {{packages}}",
       "rInstallTitle": "Allow the AI to install the following R packages into your R package library?",
       "rInstallPackages": "To install: {{packages}}",
@@ -2097,8 +2097,8 @@
         "stalled": "The AI isn’t responding"
       },
       "stalledWhy": {
-        "cli_waiting_approval": "Codex or Claude Code is waiting for approval, and Tavotto can’t approve it for you. Stop to try again.",
-        "cli_tool_not_delivered": "The AI’s request didn’t arrive. It may be waiting for approval. Stop to try again.",
+        "cli_waiting_approval": "Codex or Claude Code is waiting for approval. Approve it there, or stop and try again.",
+        "cli_tool_not_delivered": "The AI’s request didn’t arrive. Stop to try again.",
         "stalled": "The AI isn’t responding. It will stop automatically soon."
       },
       "notFixed": "Couldn't fix it this time",
