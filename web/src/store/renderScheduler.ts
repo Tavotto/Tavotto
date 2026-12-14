@@ -1,19 +1,19 @@
 import { artifactValidationIssue, ArtifactValidationError, adoptionGuardOf } from '@/lib/artifactValidation'
 import { engineErrorMsg } from '@/lib/api'
 import { figureOriginFor } from '@/lib/figureSnapshot'
+import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 /**
  * 引擎渲染的**调度器**：把「什么时候麻烦 matplotlib」这件事从 React 里拿出来。
  *
- * 只做四件事：合并同一面板的连续请求（防抖）、立即发、本轮不发只占位、手势结束时
- * 定稿（flush）。状态只有一张按面板索引的计时器表；渲染态本身仍只在 `renderStore`
- * 一份，文档改动仍只经 `documentStore.commit`——这里不建第二套渲染状态。
+ * 合并同一面板的连续请求（防抖）、立即发、本轮不发只占位、手势结束时定稿（flush）。
+ * 同文件各变体轮流送到 worker；渲染态本身仍只在 `renderStore` 一份。
  *
  * 依赖方向是单向的：`store/actions` 与检查器调这里，这里只调 `renderStore` /
  * `documentStore`，**绝不 import `actions`**（否则只是把 actions ↔ useEngineSync 那个
  * 两节点环换成三节点环）。`hooks/useEngineSync` 只剩订阅与生命周期装配。
  */
 import { useDocumentStore } from '@/store/documentStore'
-import { panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore } from '@/store/renderStore'
+import { hasRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore, type PanelRender } from '@/store/renderStore'
 import type { PanelChartState, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 
@@ -36,6 +36,54 @@ export const INTERACTIVE_PREVIEW_DPI = 100
 const timers = new Map<string, number>()
 /** 面板 → 它的文件：「停止」要按文件取消该文件各面板已排的防抖计时器 */
 const timerFiles = new Map<string, string>()
+
+// workerd 会把同一 stem 排队中的 render 合并成最后一条（ADR 0004）。
+// 画布上不同副本却都要拿到自己的 SVG + manifest。按文件轮流发送，等候位按完整
+// 变体键去重；不同文件之间、独立的 chart 操作之间不互等。
+type RenderJob = { reservation: PanelRender; loadSeq: number; send: () => Promise<void> }
+const sending = new Map<string, { owner: ProjectEpochGuard; active: string; waiting: Map<string, RenderJob> }>()
+
+function liveVariant(fileId: string, key: string) {
+  return hasRenderVariant(useDocumentStore.getState().doc.objects, fileId, key)
+}
+
+async function sendVariant(fileId: string, key: string, owner: ProjectEpochGuard, job: RenderJob) {
+  const current = sending.get(fileId)
+  if (current?.owner.still()) {
+    // 同键的定稿仍交给 renderStore 的 busy/queued 合并，第一次调用等到整条链完成。
+    if (key === current.active) return job.send()
+    const { byKey } = useRenderStore.getState()
+    for (const [k, old] of current.waiting) if (old.reservation !== byKey[k]) current.waiting.delete(k)
+    // 同一面板连续拖动：旧值已经没人用时，立即送出新值，让 worker 合并过时请求。
+    if (current.waiting.size || liveVariant(fileId, current.active)) {
+      current.waiting.set(key, job)
+      return
+    }
+  }
+  const first = job.send()
+  if (useRenderStore.getState().byKey[key]?.status !== 'rendering') return first
+  const queue = { owner, active: key, waiting: new Map<string, RenderJob>() }
+  sending.set(fileId, queue)
+  try {
+    await first
+    for (const [nextKey, next] of queue.waiting) {
+      if (!owner.still() || sending.get(fileId) !== queue) break
+      queue.waiting.delete(nextKey)
+      const store = useRenderStore.getState()
+      // 占位已被撤销或替换（源失效、重建、prune 等），旧请求不能再发。
+      if (store.byKey[nextKey] !== next.reservation || store.stopped[fileId]) continue
+      // 等待期间副本可能被改动、删除或切到别的画布。只要仍有任一个副本用这一版就要画。
+      if (next.loadSeq !== useDocumentStore.getState().loadSeq || !liveVariant(fileId, nextKey)) {
+        store.patch(nextKey, { wantPatches: null })
+        continue
+      }
+      queue.active = nextKey
+      await next.send()
+    }
+  } finally {
+    if (sending.get(fileId) === queue) sending.delete(fileId)
+  }
+}
 
 /** 该面板的图里有没有位图元素（imshow / 图片）——降质预览只对它们有收益 */
 function hasImageElement(panel: PanelObject): boolean {
@@ -77,6 +125,7 @@ export function cancelScheduledRender(panelId: string): void {
  */
 export function stopBuildOf(fileId: string): void {
   for (const [panelId, file] of [...timerFiles]) if (file === fileId) cancelScheduledRender(panelId)
+  sending.delete(fileId)
   useRenderStore.getState().stopBuild(fileId)
 }
 
@@ -99,6 +148,7 @@ export function requestRender(
   const store = useRenderStore.getState()
   const key = renderKeyOf(panel)
   const origin = figureOriginFor(panel)
+  const guard = origin === undefined ? adoptionGuardOf(panel) : undefined
   const want = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, origin, panel.chartFrame?.renderProfile)
   cancelScheduledRender(panel.id)
   const issue = origin === undefined ? artifactValidationIssue(panel) : null
@@ -111,8 +161,9 @@ export function requestRender(
   // 值没变就别写 store：patch() 会换掉 byKey 的引用，把依赖它的 effect
   // 全部重跑一遍——白白多一轮渲染，也是同步循环的燃料
   if (store.get(key).wantPatches !== want) {
-    store.patch(key, { fileId: panel.fileId, wantPatches: want })
+    store.patch(key, { fileId: panel.fileId, wantPatches: want, ...(guard ? { artifactValidation: guard } : {}) })
   }
+  if (policy === 'none') return
 
   // 防抖那一路是「还在调」，可以先给一张低清；immediate 是定稿，永远默认 dpi
   const dpi = policy !== 'defer' || !hasImageElement(panel) ? undefined : INTERACTIVE_PREVIEW_DPI
@@ -125,22 +176,33 @@ export function requestRender(
   const renderProfile = panel.chartFrame?.renderProfile
   // 项目代际在**排渲染这一刻**取：防抖窗口里切了项目的话，到点那一次整个作废
   const epoch = renderEpoch()
+  const owner = captureProjectEpoch(renderEpoch)
+  const loadSeq = useDocumentStore.getState().loadSeq
+  const reservation = store.get(key)
+  const render = store.render
   const fire = () => {
     timers.delete(panel.id)
     timerFiles.delete(panel.id)
+    if (!owner.still()) return
+    const entry = useRenderStore.getState().byKey[key]
+    if (loadSeq !== useDocumentStore.getState().loadSeq) {
+      if (entry === reservation) useRenderStore.getState().patch(key, { wantPatches: null })
+      return
+    }
+    if (!entry || (entry !== reservation && entry.code === 'artifact_source_unavailable')) return
     // 前台请求的调用形状一字不变（只有邻居补渲染多一个实参）
-    void (origin !== undefined
-      ? store.render(fileId, patches, dpi, policy, epoch, undefined, purpose, chart, chartSource, snapshot!.figure_origin)
+    const send = () => (origin !== undefined
+      ? render(fileId, patches, dpi, policy, epoch, undefined, purpose, chart, chartSource, snapshot!.figure_origin)
       : chartSource !== undefined
-      ? store.render(fileId, patches, dpi, policy, epoch, adoptionGuardOf(panel), purpose, chart, chartSource, undefined, renderProfile)
+      ? render(fileId, patches, dpi, policy, epoch, guard, purpose, chart, chartSource, undefined, renderProfile)
       : chart
-      ? store.render(fileId, patches, dpi, policy, epoch, adoptionGuardOf(panel), purpose, chart, undefined, undefined, renderProfile)
+      ? render(fileId, patches, dpi, policy, epoch, guard, purpose, chart, undefined, undefined, renderProfile)
       : purpose === 'foreground'
-      ? store.render(fileId, patches, dpi, policy, epoch, adoptionGuardOf(panel))
-      : store.render(fileId, patches, dpi, policy, epoch, adoptionGuardOf(panel), purpose))
+      ? render(fileId, patches, dpi, policy, epoch, guard)
+      : render(fileId, patches, dpi, policy, epoch, guard, purpose))
+    if (chart) void send()
+    else void sendVariant(fileId, key, owner, { reservation: entry, loadSeq, send })
   }
-  cancelScheduledRender(panel.id)
-  if (policy === 'none') return
   if (policy === 'immediate') fire()
   else {
     timers.set(panel.id, window.setTimeout(fire, DEBOUNCE_MS))

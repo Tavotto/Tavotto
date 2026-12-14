@@ -165,6 +165,11 @@ for (const [scope, fileId] of [
         { id: 'plot', type: 'panel', fileId: 'trace.pdf', fileKind: 'pdf', script: 'plot.py', cost: 'light',
           x: 90, y: 56.25, w: 45, h: 30, nativeW: 76.2, nativeH: 50.8, flipV: true,
           overrides: [{ gid: 'axes_0.lines_0', prop: 'color', value: '#00ffff' }] },
+        ...['#00ff00', '#ff00ff'].map((value, i) => ({
+          id: 'variant-' + i, type: 'panel', fileId: 'trace.pdf', fileKind: 'pdf', script: 'plot.py', cost: 'light',
+          x: 90 + i * 23, y: 43, w: 18, h: 12, nativeW: 76.2, nativeH: 50.8, flipV: i === 1,
+          overrides: [{ gid: 'axes_0.lines_0', prop: 'color', value }],
+        })),
       ] : []),
     ]
     const id = 'image-parity'
@@ -176,6 +181,16 @@ for (const [scope, fileId] of [
     await put(`/api/autosave/${id}${query}`, doc)
     await put(`/api/layout-session/last${query}`, { doc_id: id, name: 'Lab' })
     await put('/api/preferences/export-defaults', { formats: ['png', 'svg'], dpi: '127', withProof: false, strictInspection: false })
+    // A bitmap can look right even if the request for its editable SVG and geometry failed.
+    const renders: { color: string; status: number }[] = []
+    page.on('response', res => {
+      if (new URL(res.url()).pathname !== '/api/engine/render') return
+      const body = res.request().postDataJSON()
+      if (body?.id === 'trace.pdf') {
+        const color = body.patches.find((p: { prop: string }) => p.prop === 'color')?.value
+        renders.push({ color, status: res.status() })
+      }
+    })
     await page.goto(`${baseURL}/${query}`)
     const paper = page.locator(scope === 'original' ? '[data-fast-edit-paper]' : '[data-page-sheet]')
     await expect(paper).toBeVisible({ timeout: 30_000 })
@@ -204,6 +219,8 @@ for (const [scope, fileId] of [
       expected.push([0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 1, 1])
       points.push([0.75, 63.75 / pageHeight], [0.75, 78.75 / pageHeight])
       expected.push([0, 1, 1], [1, 1, 1])
+      points.push([99 / pageWidth, 52 / pageHeight], [122 / pageWidth, 46 / pageHeight])
+      expected.push([0, 1, 0], [1, 0, 1])
     }
     const check = async (name: string, image: Buffer, mime = 'image/png') => {
       const output = testInfo.outputPath(name + (mime === 'image/png' ? '.png' : '.svg'))
@@ -218,9 +235,12 @@ for (const [scope, fileId] of [
     )).toBe(true)
     if (scope === 'canvas') {
       // The canvas can use an inline vector or a high-resolution engine bitmap.
-      await expect.poll(async () => (await sample(page, await paper.screenshot({ animations: 'disabled' }), points.slice(-2))).colors, {
+      await expect.poll(() => renders.map(r => r.color), { timeout: 60_000 })
+        .toEqual(expect.arrayContaining(['#00ffff', '#00ff00', '#ff00ff']))
+      expect(renders.filter(r => r.status !== 200)).toEqual([])
+      await expect.poll(async () => (await sample(page, await paper.screenshot({ animations: 'disabled' }), points.slice(-4))).colors, {
         timeout: 60_000,
-      }).toEqual(expected.slice(-2))
+      }).toEqual(expected.slice(-4))
       await editSecondCopy(page)
     } else {
       // In fast edit the source status bar can cover the top edge of a fitted
@@ -243,7 +263,7 @@ for (const [scope, fileId] of [
       await expect(preview.locator(`[data-thumb-panel="${fileId}"]`)).toHaveCount(scope === 'original' ? 1 : 2)
     }
     if (scope === 'canvas') {
-      await expect(preview.locator('[data-thumb-panel="trace.pdf"]')).toHaveCount(1, { timeout: 60_000 })
+      await expect(preview.locator('[data-thumb-panel="trace.pdf"]')).toHaveCount(3, { timeout: 60_000 })
       await expect(preview.locator('[data-thumb-outlined="text"]')).toHaveCount(1)
     }
     await preview.locator('[data-thumb-panel]').evaluateAll(images => Promise.all(images.map(async image => {

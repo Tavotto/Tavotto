@@ -19,7 +19,14 @@ order: 20
 「两个同文件不同 override 的副本互顶 wantPatches → React #185」，代价是输家
 永远显示赢家的图；现在各存各的，去重只剩「完全相同的两个副本共用一次渲染」
 （`renderTargets`）。live figure 仍是一个 stem 一份，靠轮流全量重放
-（patch_apply≈0ms、热画 17–28ms，数据见 perf-baseline）。配套：
+（patch_apply≈0ms、热画 17–28ms，数据见 perf-baseline）。
+workerd 会合并同一 stem 等待中的渲染（ADR 0004）。`renderScheduler` 按文件轮流发各副本，
+同键沿用原有的合并机制，不同文件并行。轮到副本时须仍在同一项目和文档代际、占位有效且当前画布
+仍有面板引用完整变体键。停止时一并丢弃等候请求。画布非编辑态不能把同页另一个副本的
+SVG 当作当前面板的上一版。位图只用自己的渲染版本号与清单配对，别的副本完成渲染不触发重取。
+看护用例见
+`store/renderSchedulerVariants.test.ts` 与 `web/e2e/export-parity.spec.ts`。
+配套：
 ① **SVG 与 manifest 必须同一次响应**（render 请求带 `inline_svg`，worker
 在响应里内联刚写完的那份）——第二跳 GET `/api/engine/svg` 读磁盘，另一个
 变体插进来就会图框错配（端点保留兼容，前端不再用）；

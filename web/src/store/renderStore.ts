@@ -43,7 +43,7 @@ import { resolvePreview, VECTOR_PREVIEW, type PreviewMetadata } from '@/lib/prev
 import { useAssetStore } from '@/store/assetStore'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
-import type { ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
 import { fileHash, recordDiagnosticEvent, variantHash } from '@/diagnostics'
 import { notifyReconstructionReview } from '@/store/sourceBackedReview'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
@@ -262,6 +262,11 @@ export function renderKey(fileId: string, patches: unknown[], guard?: unknown, c
 export function renderKeyOf(panel: PanelObject): string {
   const origin = figureOriginFor(panel)
   return renderKey(panel.fileId, panel.overrides, origin === undefined ? adoptionGuardOf(panel) : undefined, panel.chart, panel.chartSource, origin, panel.chartFrame?.renderProfile)
+}
+
+/** 这个变体是否仍属于画布上的某个副本（不含只留作撤销或显示退路的旧值）。 */
+export function hasRenderVariant(objects: readonly CanvasObject[], fileId: string, key: string): boolean {
+  return objects.some(o => o.type === 'panel' && o.fileId === fileId && renderKeyOf(o) === key)
 }
 
 /** Display history is confined to one historical input; ordinary Python keeps its original index. */

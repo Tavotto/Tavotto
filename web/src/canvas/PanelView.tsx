@@ -47,6 +47,7 @@ import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/stor
 import { redrawOffered } from '@/lib/scriptedBitmaps'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
+import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import {
   nativePanelState,
@@ -56,9 +57,11 @@ import {
 import {
   renderKeyOf,
   activeRenderKey,
+  hasRenderVariant,
   previewRenderForProject,
   rejectArtifactRenders,
   useExactPanelManifest,
+  useExactPanelRender,
   usePanelDisplayView,
   usePanelRender,
   useRenderStore,
@@ -150,6 +153,12 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const render = usePanelRender(obj)
   const displayRender = previewRenderForProject(render, owner.pj)
   const displayView = usePanelDisplayView(obj, owner.pj)
+  // 同一面板改值时可接着显示上一版。整版初开时，另一个副本刚完成的 SVG
+  // 却不是这张图的上一版，不能把整页都临时换成第一个副本的样子。
+  const siblingFallback = useDocumentStore(s =>
+    !editing && displayView?.kind === 'fallback' && displayView.sourceKey !== displayView.currentKey &&
+    hasRenderVariant(s.doc.objects, obj.fileId, displayView.sourceKey),
+  )
   const bucketRef = useRef(0)
 
   const rot = panelRotation(obj)
@@ -225,19 +234,22 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const useEnginePng = !archiveDisplay && !currentArtifactIssue && !originalPixels &&
     (origin !== undefined || !isAdoptedPanel(obj) || (render?.status !== 'error' && !render?.stale && !!render?.manifest)) &&
     (bitmapOnly ? editing || needsEngine : !editing && needsEngine) && (render?.rev ?? 0) > 0
-  const renderRev = render?.rev ?? 0
-  const pngSource = render?.manifest ?? null
-  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng, renderRev, pngSource)
-  const variantNow = renderKeyOf(obj)
+  // latest 可以暂时显示，却不属于这个副本。把它的 rev / manifest 作为取图依赖，
+  // 会让每个还在等候的副本随别人完成再取一遍 PNG，还把别人的清单登记为配对来源。
+  // 自己的渲染落地前仍可按当前 overrides 取图显示，不能据此开放几何操作。
+  const pngRender = previewRenderForProject(useExactPanelRender(obj), owner.pj)
+  const pngSource = pngRender?.manifest ?? null
+  const renderRev = pngRender?.rev ?? 0
+  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng && !siblingFallback, renderRev, pngSource)
   // 位图与配对 SVG 渲染必须在同一项目里（document owner ≠ 活动项目时，PNG 按文档归属
   // 项目取、渲染按活动项目落账——不一致就不收，退 SVG / 近似角标）
-  const pngIsCurrent = pngBlob.source === pngSource && pngBlob.fileId === obj.fileId &&
-    pngBlob.variant === variantNow && pngBlob.rev === renderRev && pngBlob.pj === (render?.projectId ?? null)
+  const pngIsCurrent = pngSource !== null && pngBlob.source === pngSource && pngBlob.fileId === obj.fileId &&
+    pngBlob.variant === docKey && pngBlob.rev === renderRev && pngBlob.pj === (pngRender?.projectId ?? null)
   // 位图这一格挂什么：当前变体的那张最好；**上一变体的那张只在新图还在路上时
   // 暂挂**（与 Phase F 的 latest 显示退路同一条纪律）。取图一旦失败，就不能再
   // 拿上一变体的位图冒充当前变体——那正是「预览 ≠ 当前 overrides 且不吵」。
   const enginePng =
-    pngBlob.url && !(isAdoptedPanel(obj) && pngBlob.failed) && !currentArtifactIssue &&
+    pngBlob.url && pngBlob.fileId === obj.fileId && !(isAdoptedPanel(obj) && pngBlob.failed) && !currentArtifactIssue &&
     (pngIsCurrent || (pngBlob.chartRequest === (chartRequestIdentity(obj.chart, obj.chartSource, obj.chartFrame?.renderProfile) ?? null) && sameFigureOrigin(origin, pngBlob.figureOrigin) && !isAdoptedPanel(obj) && !pngBlob.failed && pngBlob.pj === (render?.projectId ?? null))) ? pngBlob.url : null
   // 性能探针（ADR 0075）：位图这一格（raster / evicted / 非编辑态的引擎位图）没有
   // 「SVG 换进 DOM」那一刻，松手 → 图落定要一直量到**这一版自己的位图**加载完
@@ -296,7 +308,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // runtime 面板不在图内编辑时例外（QA-WIN-30）：自己这一版没画过、`render` 退回同文件 `latest` 的另一版
   // （恢复的草稿、刚关掉的排版）时，那份 SVG 是**别的状态的图**——挂上去既压过按此刻 overrides 取的 cache 预览，
   // 又让「近似预览」角标不出声。此时让位给 `fileSrc`（取到之前是占位，取到不是这个状态的图时带角标）。
-  const foreignStandby = runtime && !editing && displayView?.kind === 'fallback'
+  const foreignStandby = siblingFallback || (runtime && !editing && displayView?.kind === 'fallback')
   const engineSvgStandby =
     needsEngine && !bitmapOnly && !foreignStandby && !(useEnginePng && enginePng) ? (displayRender?.svg ?? null) : null
   // 一个可寻址地址都拿不到时**退回这一版的权威 SVG**，绝不留一个空 src。
