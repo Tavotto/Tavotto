@@ -366,5 +366,7 @@ def test_macos_info_plist_declares_both_ui_languages():
     import plistlib
     from pathlib import Path
 
-    plist = plistlib.loads((Path(__file__).resolve().parents[1] / "src-tauri" / "Info.plist").read_bytes())
+    plist = plistlib.loads(
+        (Path(__file__).resolve().parents[1] / "src-tauri" / "Info.plist").read_bytes()
+    )
     assert {"en", "zh-Hans"} <= set(plist["CFBundleLocalizations"])
