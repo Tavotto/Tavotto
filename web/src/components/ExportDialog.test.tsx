@@ -2579,23 +2579,43 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     URL.createObjectURL = vi.fn(() => 'blob:' + version)
     URL.revokeObjectURL = vi.fn()
     const edited = { ...panel, overrides: [{ gid: 'legend_0', prop: 'fontsize', value: 9 }] }
-    const key = renderKey(edited.fileId, edited.overrides)
     await stage({ panels: [edited], renders: { [edited.fileId]: manifestWithTicks(1, 9) } })
-    const store = useRenderStore.getState()
-    store.patch(key, { lastPatches: JSON.stringify(edited.overrides) })
+    seedExactRender(edited, manifestWithTicks(1, 9) as never)
     await mountDialogs()
     await openDialog()
     const href = () => document.querySelector('[data-export-preview-stage] [data-thumb-panel="Fig1.pdf"]')?.getAttribute('href')
     expect(href()).toBe('blob:before')
     version = 'after'
     // worker 重建后 rev 可能又从 1 开始。两次图幅、可编辑元素也可以相同。
-    const next = { ...store.byKey[key], lastPatches: JSON.stringify(edited.overrides), manifest: structuredClone(store.byKey[key].manifest) }
-    await act(async () => {
-      store.patch(renderKey(edited.fileId, []), { ...next, lastPatches: '[]' })
-    })
+    await act(async () => { seedExactRender(panel, manifestWithTicks(1, 9) as never) })
     expect(href()).toBe('blob:before')
-    await act(async () => { store.patch(key, next) })
+    await act(async () => { seedExactRender(edited, manifestWithTicks(1, 9) as never) })
     expect(href()).toBe('blob:after')
+  })
+
+  it.each(['canvas', 'single', 'batch'])('未改过图内属性的 PDF 重新构建后，%s 的预览和请求都沿用画布的脚本图', async (mode) => {
+    const live = { ...panel, script: 'plot.py', flipV: true }
+    await stage({ panels: [live], renders: { [live.fileId]: manifestWithTicks(1, 9) } })
+    if (mode === 'single') useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: live.id })
+    URL.createObjectURL = vi.fn(() => 'blob:rebuilt')
+    URL.revokeObjectURL = vi.fn()
+    await mountDialogs()
+    await openDialog()
+    if (mode === 'batch') await click(originalRadio())
+    const preview = () => {
+      const root = document.querySelector('[data-export-preview-stage]')!
+      return root.querySelector('img')?.getAttribute('src') ?? root.querySelector('[data-thumb-panel]')?.getAttribute('href')
+    }
+    // 仅为邻居对齐等原因取了清单，未跟踪脚本时保留磁盘原件。
+    expect(preview()).toContain('/api/render')
+    await act(async () => { useRenderStore.setState({ tracked: { [live.fileId]: true } }) })
+    expect(preview()).toBe('blob:rebuilt')
+    await click(button('开始导出')!)
+    expect(exportBodies).toHaveLength(1)
+    const body = exportBodies[0]
+    const sent = mode === 'canvas' ? (body.canvas as { objects: unknown[] }).objects[0] : body.original
+    expect(sent).toMatchObject({ flip_v: true, overrides: [{ gid: 'figure', prop: 'frame', value: 'savefig' }] })
+    expect(useDocumentStore.getState().doc.objects[0]).toMatchObject({ overrides: [] })
   })
 
   it('整版预览里的序号按导出出来的样子画：字体、字号、粗细取文字对象自己的，不是缩略图的灰字估号', async () => {

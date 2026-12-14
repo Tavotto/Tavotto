@@ -1,5 +1,6 @@
 import { adoptionGuardOf } from '@/lib/artifactValidation'
 import { engineTransport } from '@/lib/engineTransport'
+import { livePdfFrame } from '@/lib/exportSources'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { exactPanelRender, panelRender, previewRenderForProject, useRenderStore } from '@/store/renderStore'
@@ -21,7 +22,8 @@ export function useExportPanelPreview(
   const archived = !!panel && hasFigureSnapshotPreview(panel)
   const historical = useFigureSnapshotPreview(panel ?? undefined, active && archived, owner)
   const id = panel?.fileId ?? ''
-  const overrides = panel?.overrides ?? []
+  const frame = useRenderStore(s => active && panel ? livePdfFrame(panel, s, owner.pj) : null)
+  const overrides = frame ? [frame] : panel?.overrides ?? []
   const guard = panel && panel.figureOrigin === undefined ? adoptionGuardOf(panel) : undefined
   // 重新构建脚本可以不改磁盘原件和 overrides。和画布一样，只用自己本轮的 manifest 认图。
   const draw = useRenderStore(s => active && !archived && panel

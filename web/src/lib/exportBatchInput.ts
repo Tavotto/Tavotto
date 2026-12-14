@@ -21,6 +21,7 @@ import {
 } from '@/lib/exportRequest'
 import type { ExportableFigure } from '@/lib/exportFigures'
 import { findExportPanel } from '@/lib/exportFigures'
+import { captureExportSources } from '@/lib/exportSources'
 import { copiesSourceVerbatim, type ExportRoute } from '@/lib/exportRoute'
 import { clippedFigureDocument, figureClipOf } from '@/lib/singleExportDoc'
 import { buildProofPayload } from '@/lib/preflight'
@@ -158,9 +159,8 @@ export function buildBatchInput(
     profileId: checkProfileId,
     acknowledged: [...new Set(errors.map((i) => i.ruleCode))],
     documentId,
-    doc,
+    ...captureExportSources(doc, panel),
     figureId,
-    panel,
     spec,
     ...(clipped ? { figureClip: figureClipOf(clipped) } : {}),
     route,

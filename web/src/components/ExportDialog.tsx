@@ -124,7 +124,8 @@ import {
   type ExportRequestInput,
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
-import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { captureExportSources } from "@/lib/exportSources";
+import { pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
 import { exportWarningLines } from "@/lib/exportWarnings";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
@@ -603,8 +604,15 @@ export function ExportDialog() {
     store.ensure(panel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, checkedPanelId, checkedFileId]);
-  const routeKey = routeKeyOf({ scope, formats, doc, panel, figureId });
-  const offerKey = offerKeyOf({ scope, doc, panel, figureId });
+  const renderByKey = useRenderStore((s) => s.byKey);
+  const tracked = useRenderStore((s) => s.tracked);
+  const stopped = useRenderStore((s) => s.stopped);
+  const sources = useMemo(
+    () => captureExportSources(exportDoc, panel, { byKey: renderByKey, tracked, stopped }),
+    [exportDoc, panel, renderByKey, tracked, stopped],
+  );
+  const routeKey = routeKeyOf({ scope, formats, ...sources, figureId });
+  const offerKey = offerKeyOf({ scope, ...sources, figureId });
   const route = useExportRouteStore((s) => (s.key === routeKey ? s.route : null));
   const offers = useExportRouteStore((s) => (s.offerKey === offerKey ? s.offers : null));
   const refreshRoute = useExportRouteStore((s) => s.refresh);
@@ -808,7 +816,6 @@ export function ExportDialog() {
   /* -------------------------------- 检查 --------------------------------- */
   const raster = hasRaster(formats);
   /** 期刊对导出的要求（气泡与分辨率选项用；初值在打开时已经套过） */
-  const renderByKey = useRenderStore((s) => s.byKey);
   const journalAdvice = useMemo(
     () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
     [doc.profile, doc.objects, renderByKey],
@@ -1077,9 +1084,8 @@ export function ExportDialog() {
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
       acknowledged: [...new Set(errors.map((i) => i.ruleCode))],
       documentId,
-      doc: exportDoc,
+      ...sources,
       figureId,
-      panel,
       spec: availability.spec,
       annotations,
       annotationsBelow: annotationsUnder,
@@ -1144,8 +1150,8 @@ export function ExportDialog() {
    * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。「每张图单独导出」同样覆盖（画布上的全部面板）。
    */
   const pdfCandidates = useMemo(
-    () => pdfRedrawPanels(scope === "original" && !batchMode ? (panel ? [panel] : []) : exportDoc.objects),
-    [batchMode, scope, panel, exportDoc.objects],
+    () => pdfRedrawPanels(scope === "original" && !batchMode ? (sources.panel ? [sources.panel] : []) : sources.doc.objects),
+    [batchMode, scope, sources],
   );
   const pdfFactsByKey = usePdfFontFacts((s) => s.byKey);
   const pdfCandidateFiles = pdfCandidates.map((p) => p.fileId).join("\0");
@@ -2661,7 +2667,7 @@ function editedPanelOf(o: ThumbObject): PanelObject | null {
   const obj = o as CanvasObject;
   // runtime 面板即使没有图内修改也走这条：它没有磁盘原图，后端 GET 版给的是「最近一次渲染」（可能是别的排版 /
   // 草稿的状态，QA-WIN-30），按此刻的 overrides（含空）取才是「这个状态的图」
-  return obj.type === "panel" && (showsEdits(obj) || (!engineTransport() &&
+  return obj.type === "panel" && (showsEdits(obj) || pdfRedrawCandidate(obj) || (!engineTransport() &&
     (obj.fileKind === "runtime" || !!figureSnapshotFor(obj)))) ? obj : null;
 }
 

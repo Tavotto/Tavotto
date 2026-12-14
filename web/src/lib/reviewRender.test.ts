@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import { buildExportRequest, originalAvailability } from '@/lib/exportRequest'
+import { captureExportSources } from '@/lib/exportSources'
 import { buildReviewRender } from '@/lib/reviewRender'
 import { useDocumentStore } from '@/store/documentStore'
+import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
+import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type CanvasObject, type PanelObject } from '@/types/document'
 
 const panel: PanelObject = {
@@ -23,6 +26,33 @@ const base = (documentId: string | null, doc: ReturnType<typeof useDocumentStore
 
 describe('buildReviewRender：取自导出请求，不另拼', () => {
   beforeEach(() => useWorkspaceStore.setState({ mode: 'layout', activePanelId: null }))
+
+  it('审阅和导出冻结重建后的 PDF，不能采用另一项目、已过期或停止的渲染', async () => {
+    const p: PanelObject = { ...panel, fileId: 'photo.pdf', fileKind: 'pdf', script: 'plot.py', flipH: true }
+    await seed([p])
+    const { doc, documentId } = useDocumentStore.getState()
+    const store = useRenderStore.getState()
+    try {
+      store.markStale([p.fileId])
+      seedExactRender(p, { stem: 'photo', size_mm: [80, 60], elements: [] } as never)
+      const frozen = captureExportSources(doc, p)
+      const expected = { overrides: [{ gid: 'figure', prop: 'frame', value: 'savefig' }], flip_h: true }
+      expect(buildReviewRender()?.canvas?.objects[0]).toMatchObject(expected)
+      expect(frozen.panel?.overrides).toEqual(expected.overrides)
+      expect(p.overrides).toEqual([])
+      store.patch(renderKeyOf(p), { projectId: 'other' })
+      expect(captureExportSources(doc, p).panel).toBe(p)
+      store.patch(renderKeyOf(p), { projectId: undefined })
+      useRenderStore.setState({ stopped: { [p.fileId]: true } })
+      expect(captureExportSources(doc, p).doc).toBe(doc)
+      store.markStale([p.fileId])
+      expect(captureExportSources(doc, p).doc).toBe(doc)
+      const { request } = buildExportRequest({ ...base(documentId, doc), ...frozen, scope: 'canvas' })
+      expect(request.canvas?.objects[0]).toMatchObject(expected)
+    } finally {
+      store.clear()
+    }
+  })
 
   it('排版：canvas 段与导出给的那一段逐字相等', async () => {
     await seed([panel])
