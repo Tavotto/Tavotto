@@ -617,6 +617,13 @@ def _sans_advisory(catalog: dict, journal_id: str) -> dict | None:
     effective = _effective_rules(catalog, journal_id)
     journal = catalog["journals"][journal_id]
     pub = catalog["publishers"][journal["publisher"]]
+    names = effective.get("font_family.latin_accepted")
+    if (
+        names is not None
+        and not names["unset"]
+        and _folds("font_family.latin_accepted", names["rule"])
+    ):
+        return None  # 名单已折进判据：名单外的字体由 font-family-substituted 报，不再重复提示
     for path in SANS_ADVISORY_PATHS:
         eff = effective.get(path)
         if eff is None or eff["unset"]:

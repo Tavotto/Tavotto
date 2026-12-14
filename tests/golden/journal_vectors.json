@@ -543,6 +543,32 @@
      }
     }
    },
+   "fx-sans-exact-list": {
+    "label": "Fixture Exact List",
+    "publisher": "fx-bare",
+    "sources": {
+     "s23": {
+      "url": "https://example.invalid/fx-exact/lettering",
+      "kind": "html",
+      "retrieved": "2000-08-08"
+     }
+    },
+    "rules": {
+     "font_family.latin_accepted": {
+      "value": [
+       "Arial"
+      ],
+      "src": "s23",
+      "quote": "FIXTURE use Arial only"
+     },
+     "info.font_names_raw": {
+      "value": "sans-serif only",
+      "src": "s23",
+      "quote": "FIXTURE sans-serif only",
+      "qualifier": "recommended"
+     }
+    }
+   },
    "fx-epsilon": {
     "label": "Fixture Epsilon",
     "publisher": "fx-press",
@@ -655,6 +681,14 @@
    "label": "Fixture Gamma",
    "publisher": "fx-press",
    "publisher_label": "Fixture Press",
+   "issn": "",
+   "aliases": []
+  },
+  {
+   "journal_id": "fx-sans-exact-list",
+   "label": "Fixture Exact List",
+   "publisher": "fx-bare",
+   "publisher_label": "Fixture Bare",
    "issn": "",
    "aliases": []
   },
@@ -2252,6 +2286,78 @@
      "qualifier": "exact"
     }
    ]
+  },
+  {
+   "journal_id": "fx-sans-exact-list",
+   "override": {
+    "font_family": {
+     "latin_accepted": [
+      "Arial"
+     ]
+    },
+    "severity": {
+     "font-family-substituted": "warn"
+    }
+   },
+   "sources": {
+    "font_family.latin_accepted": {
+     "value": [
+      "Arial"
+     ],
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE use Arial only",
+     "src": "s23",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-exact/lettering",
+     "link": "https://example.invalid/fx-exact/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    },
+    "info.font_names_raw": {
+     "value": "sans-serif only",
+     "value_alt": null,
+     "qualifier": "recommended",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE sans-serif only",
+     "src": "s23",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-exact/lettering",
+     "link": "https://example.invalid/fx-exact/lettering",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-08-08",
+     "archive_url": "",
+     "overrides": null
+    }
+   },
+   "merged_fields": {
+    "font_family.latin_accepted": [
+     "Arial"
+    ],
+    "severity.font-family-substituted": "warn"
+   },
+   "page_columns": []
   },
   {
    "journal_id": "fx-sans-serif-list",

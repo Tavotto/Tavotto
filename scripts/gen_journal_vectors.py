@@ -381,6 +381,31 @@ def fixture_catalog() -> dict:
                     },
                 },
             },
+            # exact 名单已折进判据：原话再明说 sans-serif 也不重复出 font-family-serif（Codex #2884 P2）
+            "fx-sans-exact-list": {
+                "label": "Fixture Exact List",
+                "publisher": "fx-bare",
+                "sources": {
+                    "s23": {
+                        "url": "https://example.invalid/fx-exact/lettering",
+                        "kind": "html",
+                        "retrieved": "2000-08-08",
+                    }
+                },
+                "rules": {
+                    "font_family.latin_accepted": {
+                        "value": ["Arial"],
+                        "src": "s23",
+                        "quote": "FIXTURE use Arial only",
+                    },
+                    "info.font_names_raw": {
+                        "value": "sans-serif only",
+                        "src": "s23",
+                        "quote": "FIXTURE sans-serif only",
+                        "qualifier": "recommended",
+                    },
+                },
+            },
             "fx-epsilon": {
                 "label": "Fixture Epsilon",
                 "publisher": "fx-press",

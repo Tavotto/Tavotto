@@ -418,6 +418,7 @@ def test_env_override_points_at_another_catalog(tmp_path, monkeypatch):
         "fx-delta",
         "fx-epsilon",
         "fx-gamma",
+        "fx-sans-exact-list",
         "fx-sans-serif-list",
         "fx-sans-text",
         "fx-zeta",

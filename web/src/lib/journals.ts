@@ -574,6 +574,9 @@ function sansAdvisory(cat: JournalCatalog, journalId: string): Advisory | null {
   const effective = effectiveRules(cat, journalId)
   const journal = cat.journals[journalId]
   const pub = cat.publishers[journal.publisher]
+  const names = effective.get('font_family.latin_accepted')
+  // 名单已折进判据：名单外的字体由 font-family-substituted 报，不再重复提示
+  if (names && !names.unset && folds('font_family.latin_accepted', names.rule)) return null
   for (const path of SANS_ADVISORY_PATHS) {
     const eff = effective.get(path)
     if (!eff || eff.unset) continue
