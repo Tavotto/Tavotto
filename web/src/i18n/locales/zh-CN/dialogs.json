@@ -273,6 +273,7 @@
     "formatLabel": "格式",
     "jobLost": "这次导出在中途中断。部分文件可能已写出，请检查导出文件夹或重新导出。",
     "mmSize": "{{w}} × {{h}} mm",
+    "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
     "openProblems": "在问题面板中查看",
     "operationFailed": "无法完成：{{error}}",
     "outputFailed": "无法导出 {{format}}：{{reason}}",

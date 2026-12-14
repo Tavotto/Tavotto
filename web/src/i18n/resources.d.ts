@@ -1595,6 +1595,7 @@ export default interface Resources {
       "mm": "{{value}} mm",
       "mmPair": "{{a}}, {{b}} mm",
       "mmSize": "{{w}} × {{h}} mm",
+      "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
       "ppi": "{{value}} dpi",
       "pxSize": "{{w}} × {{h}} px"
     },
