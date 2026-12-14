@@ -5627,38 +5627,50 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
             "source_missing", "这张图的源文件现在不可用", {"figure": src.figure_id}
         )
     if (
+        frozen is None
+        and not try_live
+        and src.figure_snapshot is None
+        and engine_exportreq.FORMAT_EPS in req.formats
+    ):
+        execution_receipt_id = _disk_eps_execution_id(src.figure_id, artifact_sources)
+    pdf_frozen = None
+    if (
         wants_snapshot
         and svg_source is None
         and not execution_source
         and source_path.suffix.lower() == ".pdf"
     ):
-        from .rendercore import sources as rc_sources
+        if src.figure_snapshot is None:
+            # An implicit companion supplies only SVG. Its static hash must
+            # identify the same staged bytes read by every other format.
+            pdf_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
+            source_path = pdf_frozen.path
+            static = pdf_frozen
+        else:
+            from .rendercore import sources as rc_sources
 
-        static = rc_sources.FrozenSource(
-            rc_sources.static_artifact(source_path, src.figure_id), source_path
-        )
+            static = rc_sources.FrozenSource(
+                rc_sources.static_artifact(source_path, src.figure_id), source_path
+            )
         saved = _load_svg_snapshot(
             src.figure_id, [], tmp_dir, static_source=static, reference=src.figure_snapshot
         )
         if saved is not None:
-            # 显式引用 = 保存时那一版：PDF/PNG/TIFF 与 SVG 必须都从它出，不能换成
-            # 此刻同名的磁盘文件（`layout-versions-and-documents.md` 的引用一节）。
-            source_path = saved.path
             svg_source = saved.svg_representation()
-            frozen = saved
-            execution_receipt_id = saved.artifact.receipt_id
+            if src.figure_snapshot is not None:
+                # 显式引用指定保存时那一版，所有格式都从这一次执行出。
+                source_path = saved.path
+                frozen = saved
+                execution_receipt_id = saved.artifact.receipt_id
         elif src.figure_snapshot is not None:
             raise engine_exportreq.ExportRequestError(
                 "svg_source_unsupported",
                 "Saved Figure snapshot no longer matches the static source",
                 {"id": src.figure_id},
             )
-    if frozen is None and not try_live and engine_exportreq.FORMAT_EPS in req.formats:
-        execution_receipt_id = _disk_eps_execution_id(src.figure_id, artifact_sources)
     # Every format reads a staged copy, including static PDFs; replacement between
     # formats must not alter either content or dimensions within this job.
-    pdf_frozen = None
-    if source_path.suffix.lower() == ".pdf":
+    if pdf_frozen is None and source_path.suffix.lower() == ".pdf":
         pdf_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
         source_path = pdf_frozen.path
     # 有明确快照引用时，source_path 是存档那一页；位图格式的回报尺寸也必须来自它，
@@ -6284,7 +6296,9 @@ def _export_produce_rendercore(
                     obj["id"], [], tmp_dir, static_source=fs, reference=obj.get("figure_snapshot")
                 )
                 if saved is not None:
-                    if execution_sources is not None:
+                    # An implicit static companion has no execution receipt
+                    # of its own. Keep EPS on the frozen disk verification path.
+                    if execution_sources is not None and obj.get("figure_snapshot") is not None:
                         execution_sources[str(obj["id"])] = saved
                     return saved
                 if obj.get("figure_snapshot") is not None:

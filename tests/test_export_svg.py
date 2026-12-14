@@ -385,6 +385,49 @@ def test_matching_disk_pdf_gets_same_figure_svg_without_reexecution(project, mon
     assert outputs["svg"]["status"] == "failed"
 
 
+@pytest.mark.parametrize("flipped", [False, True])
+def test_static_svg_companion_does_not_replace_the_disk_pdf_or_its_eps_check(
+    project, monkeypatch, flipped
+):
+    import pikepdf
+
+    client, root = project
+    _run_script_on_disk(root)
+    run_script(client)
+    load = m._load_svg_snapshot
+    checked = []
+
+    def replace_on_disk(*args, **kwargs):
+        saved = load(*args, **kwargs)
+        assert saved and saved.svg_source_sha256
+        # The SVG is tied to the bytes seen on entry. A concurrent save must
+        # not change which PDF gets copied or compared with the live Figure.
+        with pikepdf.new() as changed:
+            changed.add_blank_page(page_size=(360, 360))
+            changed.save(root / "F.pdf")
+        return saved
+
+    verify = m._verify_disk_eps
+
+    def check(*args, **kwargs):
+        checked.append(args[1].artifact.bytes_sha256)
+        return verify(*args, **kwargs)
+
+    original_hash = figcapture.hash_file(root / "F.pdf")[0]
+    monkeypatch.setattr(m, "_load_svg_snapshot", replace_on_disk)
+    monkeypatch.setattr(m, "_verify_disk_eps", check)
+    request = spec("F.pdf", scope="original", formats=("pdf", "png", "tiff", "svg", "eps"))
+    if flipped:
+        request["original"].update(w_mm=76.2, h_mm=50.8, flip_h=True)
+    body, outputs = output(client, request)
+    assert body["status"] == "done", body
+    assert checked == [original_hash]
+    assert all(item["status"] == "done" for item in outputs.values())
+    with pikepdf.open(Path(body["export_dir"]) / outputs["pdf"]["name"]) as doc:
+        assert [float(n) for n in doc.pages[0].MediaBox] == pytest.approx([0, 0, 216, 144])
+    assert_svg(body, outputs["svg"], text=False)
+
+
 def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     client, root = project
     source = run_script(client)
