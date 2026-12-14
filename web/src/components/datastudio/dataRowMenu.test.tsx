@@ -135,9 +135,11 @@ describe('数据行的右键菜单', () => {
     await act(async () => mi('add').click())
     expect(sel()).toEqual(['a.csv', 'c.csv', 'e.csv'])
     await rightClick(row('c.csv'))
+    expect(menu()).toBeNull() // 右键菜单开着时「已选 N 个」先让开
     expect(mi('add').getAttribute('data-disabled')).not.toBeNull()
     await act(async () => mi('remove').click())
     expect(sel()).toEqual(['a.csv', 'e.csv'])
+    expect(menu()!.textContent).toContain('已选 2 个') // 菜单关了，它回来
   })
 
   it('「打开」= 开它的临时标签，不清掉已有的多选', async () => {

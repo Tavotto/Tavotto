@@ -32,6 +32,7 @@ export function DataBatchMenu({
   scrollRef,
   rowEl,
   bottomInset,
+  hidden = false,
 }: {
   /** 浮层的定位父级（清单外那层 `relative`） */
   wrapRef: RefObject<HTMLElement | null>
@@ -41,6 +42,8 @@ export function DataBatchMenu({
   rowEl: (key: string) => HTMLElement | null | undefined
   /** 底部不能压的高度（淡出带：左下角的 AI 图标 / 胶囊所在的那一带） */
   bottomInset: number
+  /** 行的右键菜单开着：先让开（两块浮层挨着会互相压住），菜单关掉后照原样回来 */
+  hidden?: boolean
 }) {
   const { t } = useTranslation('ai')
   const fm = useFormatMessage()
@@ -90,9 +93,9 @@ export function DataBatchMenu({
   }, [wrapRef, scrollRef, rowEl, last, bottomInset])
 
   useLayoutEffect(() => {
-    if (!phase) return
+    if (!phase || hidden) return
     place()
-  }, [phase, count, done, failed, running, progress.done, place])
+  }, [phase, hidden, count, done, failed, running, progress.done, place])
   useLayoutEffect(() => {
     const list = scrollRef.current
     if (!phase || !list) return
@@ -107,7 +110,7 @@ export function DataBatchMenu({
     }
   }, [phase, scrollRef, place])
 
-  if (!phase) return null
+  if (!phase || hidden) return null
 
   const line =
     phase === 'running'

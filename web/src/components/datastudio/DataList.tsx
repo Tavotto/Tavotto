@@ -363,7 +363,7 @@ export function DataList({
       multi.onToggle(r.ref)
     }
     return (
-      <PointMenu open onOpenChange={(o) => !o && closeCtx()} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={176} data-studio-row-menu>
+      <PointMenu open onOpenChange={(o) => !o && closeCtx()} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={144} data-studio-row-menu>
         <MenuItem data-studio-row-menu-open onSelect={() => onSelect(r.ref, true)}>
           {t('dataFigureV2.list.menu.open')}
         </MenuItem>
@@ -561,7 +561,7 @@ export function DataList({
     >
       {tree.map((n, i) => renderNode(n, '', i))}
     </ul>
-    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} />}
+    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} hidden={!!ctx} />}
     {ctx && rowMenu(ctx.row, ctx.at)}
     </div>
   )
