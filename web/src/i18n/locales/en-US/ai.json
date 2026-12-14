@@ -250,6 +250,9 @@
     "attachNoVisionOnly": "This model can't see images",
     "attachSwitch": "switch to {{model}}",
     "attachAria": "Attach files",
+    "attachOffNoAgent": "Connect an AI first, then attach files.",
+    "attachOffFull": "The limit of {{max}} attached files has been reached.",
+    "attachOffNoTarget": "Select a figure first, then attach files.",
     "kindSubscription": "Plan"
   },
   "process": {

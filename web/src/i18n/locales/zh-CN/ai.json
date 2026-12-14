@@ -241,6 +241,9 @@
     "attachNoVisionOnly": "这个模型看不了图",
     "attachSwitch": "换成 {{model}}",
     "attachAria": "附文件",
+    "attachOffNoAgent": "请先连接 AI，再附加文件。",
+    "attachOffFull": "已附满 {{max}} 个文件。",
+    "attachOffNoTarget": "请先选中一张图，再附加文件。",
     "kindSubscription": "订阅"
   },
   "process": {

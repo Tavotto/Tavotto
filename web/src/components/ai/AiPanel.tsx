@@ -643,6 +643,7 @@ function AssistantPanelBody() {
   const noAgent = caps !== null && !hasUsableAi(caps)
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
+  const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
   // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余按项目里的数据文件认（同名同大小），认到的等同于在输入框里 `@` 它；
   // 认不到的、收不下的说一句——不静默丢弃（#2918）。拖入的 `File` 没有路径，所以只能按名字与字节数认
   const [dropNote, setDropNote] = useState<'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null>(null)
@@ -1658,7 +1659,11 @@ function AssistantPanelBody() {
               )}
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
-              <AttachButton disabled={dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addLooseFiles} />
+              <AttachButton
+                disabled={attachOff}
+                title={attachOff ? (noAgent ? ai('panel.attachOffNoAgent') : panel ? ai('panel.attachOffFull', { max: ATTACH_MAX }) : ai('panel.attachOffNoTarget')) : undefined}
+                onFiles={panel ? addRefFiles : addLooseFiles}
+              />
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
@@ -1782,7 +1787,7 @@ function noteRefAdd(r: AddSummary): void {
 }
 
 /** 输入框工具行里的回形针：点开选文件（任意格式）。粘贴 / 拖入由输入框自己接，走同一个 `onFiles`；已附的文件在输入框上方的预览行里 */
-function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+function AttachButton({ disabled, title, onFiles }: { disabled: boolean; title?: string; onFiles: (files: File[]) => void }) {
   useTranslation('ai')
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -1803,6 +1808,7 @@ function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (file
           type="button"
           data-ai-attach-btn
           disabled={disabled}
+          title={title}
           aria-label={ai('panel.attachAria')}
           onClick={() => input.current?.click()}
           className={cn(
