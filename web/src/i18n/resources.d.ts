@@ -1576,6 +1576,7 @@ export default interface Resources {
       "hex": "{{label}}：色号",
       "none": "无",
       "open": "{{label}}：选色",
+      "palette": "配色",
       "picker": "{{label}}：取色盘",
       "recent": "最近使用",
       "recommended": "推荐配色",

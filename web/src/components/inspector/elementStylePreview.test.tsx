@@ -17,9 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MATPLOTLIB_SVG } from '@/lib/__fixtures__/matplotlibSvg'
 import type { EditableField, EngineRenderOptions, Manifest, ManifestElement } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { ColorFieldContext } from '@/components/ui/colorPalette'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
+import { useStyleScopeStore } from '@/components/left/styleScope'
 import { useUiStore } from '@/store/uiStore'
 import { flushPreviewFrame, resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -202,7 +204,10 @@ function Harness() {
   const panel = useDocumentStore((s) => s.doc.objects.find((o) => o.id === 'p1')) as PanelObject
   return (
     <TooltipProvider>
-      <ElementInspector panel={panel} />
+      {/* 带取色面板的宿主（属性栏真实形态）：hex 框与取色面板只在这时出现 */}
+      <ColorFieldContext.Provider value={{ rich: true, documentColors: [] }}>
+        <ElementInspector panel={panel} />
+      </ColorFieldContext.Provider>
     </TooltipProvider>
   )
 }
@@ -620,3 +625,26 @@ describe('柱形系列逐柱分了颜色：填充色是每种颜色一个色块�
     expect(colorInput('填充色').value).toBe('#222222')
   })
 })
+/* ===================== 取色面板的「配色 ›」只给数据系列的颜色 ===================== */
+
+describe('「配色」入口只出现在配色方案会上色的那条颜色上', () => {
+  const openPanel = async (label: string) => {
+await act(async () => rowByLabel(label)!.querySelector<HTMLButtonElement>('[data-color-swatch]')!.click())
+  }
+  it('曲线的颜色：有；点了左栏切到样式 · 画布档', async () => {
+    await mount('axes_0.lines_0')
+    await openPanel('颜色')
+    const link = document.querySelector<HTMLButtonElement>('[data-color-palette-link]')
+    expect(link).not.toBeNull()
+    await act(async () => link!.click())
+    expect(useUiStore.getState().leftTab).toBe('style')
+    expect(useStyleScopeStore.getState().scope).toBe('canvas')
+  })
+  it('标题的颜色：没有', async () => {
+    await mount('axes_0.title')
+    await openPanel('颜色')
+    expect(document.querySelector('[data-color-panel]')).not.toBeNull()
+    expect(document.querySelector('[data-color-palette-link]')).toBeNull()
+  })
+})
+
