@@ -48,7 +48,16 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import brand, config, datafigtelemetry, fixtelemetry, logsafe, protelemetry, tlstrust
+from . import (
+    brand,
+    config,
+    datafigtelemetry,
+    fixtelemetry,
+    logsafe,
+    protelemetry,
+    runtelemetry,
+    tlstrust,
+)
 
 LOG = logging.getLogger("tavotto.telemetry")
 
@@ -76,7 +85,10 @@ SCHEMA_VERSION = 1
 #: 是否合画 / 大表、整理会话轮数，全是闭集枚举、布尔与有界整数，不含文件名、路径、列名、单元格内容、用户或 AI 写的文字、脚本、会话 id、模型名。
 #: 7 = 新事件 `pro_feature_result`：高级功能（一键排版 / 投稿核对）一次运行走到终点一条——哪一项、完成与否、未完成时的原因代码
 #: （一键排版没排好时还有哪几类指标没达标）、图的数量、耗时分档，全是闭集枚举、布尔与有界整数，不含文件名、路径、图内文字、数据、图 / 画布 id、报错原文。
-CONSENT_VERSION = 7
+#: 8 = 新事件 `script_run_result`（ADR 0239 的基线）：用户发起的一次脚本运行走到终态一条——结局、执行了几次、是否改用了原样运行、问没问过用户、
+#: 被安全运行拦下的是哪一类文件操作（摊平成布尔）、失败码、没有回退的理由、桌面或浏览器、耗时分档，全是闭集枚举、布尔与有界整数，
+#: 不含文件名、路径、脚本与数据内容、报错原文、被拦操作的名字。
+CONSENT_VERSION = 8
 
 #: 生产默认投递地址。**只发到 Tavotto 自己的代理**，应用里没有、也不该有
 #: 任何 PostHog 项目密钥：开源桌面应用里嵌的东西一律是公开的。
@@ -322,6 +334,19 @@ EVENTS: dict[str, dict[str, dict]] = {
         "figures": _int(protelemetry.FIGURES_MAX),
         "elapsed_bucket": _enum(*protelemetry.ELAPSED_BUCKETS),
         **{prop: BOOL for prop in protelemetry.UNMET_PROPS},
+    },
+    # ---- CONSENT_VERSION 8：用户发起的一次脚本运行的结果（出处只有 `prepsession.SessionService._done_callback` 里这次运行最后一次尝试落定那一处；词表与纯函数在 `engine/runtelemetry.py`）----
+    "script_run_result": {
+        "outcome": _enum(*runtelemetry.OUTCOMES),
+        "executions": _int(runtelemetry.COUNT_MAX),
+        "native_runs": _int(runtelemetry.COUNT_MAX),
+        "fell_back": BOOL,
+        "asked_user": BOOL,
+        "code": _enum(*runtelemetry.CODES),
+        "declined": _enum(*runtelemetry.DECLINED),
+        "app_mode": _enum(*runtelemetry.APP_MODES),
+        "elapsed_bucket": _enum(*runtelemetry.ELAPSED_BUCKETS),
+        **{prop: BOOL for prop in runtelemetry.BLOCKED_PROPS},
     },
 }
 

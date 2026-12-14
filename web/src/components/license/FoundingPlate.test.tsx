@@ -39,7 +39,7 @@ async function render(name: string) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  await act(async () => root.render(<FoundingPlate no={37} since={1_763_000_000} name={name} onName={() => {}} />))
+  await act(async () => root.render(<FoundingPlate no={37} since={1_763_000_000} name={name} onName={() => {}} isPublic={false} onPublic={() => {}} />))
 }
 const nameEl = () => document.querySelector<HTMLElement>('[data-founding-shown]')!
 

@@ -597,6 +597,21 @@
       "width": 801
      }
     },
+    "font_family.latin_accepted": {
+     "value": [
+      "Helvetica",
+      "Arial"
+     ],
+     "qualifier": "recommended",
+     "stage": "production",
+     "src": "s1",
+     "quote": "Lettering should be in a sans-serif typeface, preferably Helvetica or Arial, the same font throughout all figures in the paper.",
+     "snapshot": {
+      "file": "snapshots/f564d86266677df24cdfe4c6384302413ba4f9bc617d742585e7a6b282c131a8.webp",
+      "height": 456,
+      "width": 801
+     }
+    },
     "info.panel_label": {
      "value": "8 pt bold, upright (not italic) a, b, c",
      "strength": "recommended",

@@ -110,6 +110,7 @@ OPS = frozenset(
         "ai_usage",
         "review_pass",
         "ai_task",
+        "plate_name",
     }
 )
 #: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
@@ -561,14 +562,14 @@ def _founding_of(payload: dict) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
-# 铭牌刻字（只存本机）
+# 铭牌刻字（默认只存本机；勾选「在官网支持页展示」后才同步给授权服务）
 # ---------------------------------------------------------------------------
 PLATE_FILE = "plate.json"
 PLATE_NAME_MAX = 24
 
 
 def _plate_path():
-    # 放在 `license/` 里：这个目录整个不进诊断包 / 遥测，名字绝不出机
+    # 放在 `license/` 里：这个目录整个不进诊断包 / 遥测；名字只在用户勾选公开后经授权服务出机
     return config.data_path(DIR_NAME, PLATE_FILE)
 
 
@@ -579,38 +580,138 @@ def _clean_plate_name(raw: object) -> str:
     return " ".join(text.split())[:PLATE_NAME_MAX]
 
 
-def plate_name() -> str:
-    """用户刻在铭牌上的名字；没有 / 文件坏了 = 空串。永不抛。"""
+def _plate_rec() -> dict:
+    """铭牌文件的当前内容：`{name, public, synced}`。缺键（旧文件）= `public` 假、`synced` 真；文件坏了 = 全默认。永不抛。
+    `synced` = 服务端已反映期望状态（公开则是这个名字，否则已撤下）。"""
     with _STORE_LOCK:
         try:
             rec = json.loads(_plate_path().read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return ""
-    return _clean_plate_name(rec.get("name")) if isinstance(rec, dict) else ""
+            rec = None
+    if not isinstance(rec, dict):
+        return {"name": "", "public": False, "synced": True}
+    return {
+        "name": _clean_plate_name(rec.get("name")),
+        "public": rec.get("public") is True,
+        "synced": rec.get("synced") is not False,
+    }
+
+
+def _plate_write(name: str, public: bool, synced: bool) -> None:
+    """落盘；没有名字且无需再告诉服务端时直接删文件（回到出厂状态）。调用方自己处理 OSError。"""
+    p = _plate_path()
+    with _STORE_LOCK:
+        if not name and not public and synced:
+            p.unlink(missing_ok=True)
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        rec: dict = {"v": 1, "name": name}
+        if public or not synced:
+            rec["public"], rec["synced"] = public, synced
+        atomicio.write_bytes(p, json.dumps(rec, ensure_ascii=False).encode("utf-8"), mode=0o600)
+
+
+def plate_name() -> str:
+    """用户刻在铭牌上的名字；没有 / 文件坏了 = 空串。永不抛。"""
+    return _plate_rec()["name"]
+
+
+def plate_public() -> bool:
+    """用户是否勾选了「在官网支持页展示此名字」（默认假）。永不抛。"""
+    return _plate_rec()["public"]
+
+
+def _plate_sync() -> None:
+    """把铭牌的期望状态告诉授权服务（`POST /v1/founding/name`，`op = "plate_name"`，`name` 为字符串 = 公开 / `null` = 撤下）。
+    已同步 / 没有令牌 / 没开授权时什么都不发；失败（含服务端回 `revoked`）只留 `synced = false`，由后台刷新那一轮重试；
+    服务端回 409（不是创始会员）就把「公开」关掉。永不抛。"""
+    try:
+        target = resolve_target()
+        if target is None:
+            return
+        with _OP_LOCK:
+            rec = _plate_rec()
+            if rec["synced"]:
+                return
+            payload, state = _read_token()
+            if payload is None or state not in ("ok", "expired"):
+                return
+            sent = rec["name"] if rec["public"] and rec["name"] else None
+            try:
+                got = _call(
+                    target,
+                    "/v1/founding/name",
+                    _signed("plate_name", {"license_id": payload["lid"], "name": sent}),
+                )
+            except _Failure as fail:
+                if getattr(fail, "http_status", 0) == 409:
+                    with _STORE_LOCK:  # 读改写一气呵成，不与用户同时的勾选交错
+                        now = _plate_rec()
+                        _plate_write(now["name"], False, True)
+                    _log("plate_name", "client_error")
+                else:
+                    _log("plate_name", fail.code if fail.code in FAILURES else "client_error")
+                return
+            if got.get("state") != "ok":
+                _log("plate_name", "revoked" if got.get("state") == "revoked" else "server")
+                return
+            # 比较与确认必须原子：请求发出期间用户又改了（如取消勾选）就不标已同步，留给下一轮重发；
+            # 否则「比较完、写回前」插进来的取消会被这次确认覆盖成已同步，撤下永远发不出去
+            with _STORE_LOCK:
+                now = _plate_rec()
+                if now["public"] == rec["public"] and now["name"] == rec["name"]:
+                    _plate_write(now["name"], now["public"], True)
+            _log("plate_name", "ok")
+    except Exception:  # noqa: BLE001 — 铭牌同步不允许影响调用方
+        LOG.warning("高级版授权: 铭牌同步出错", exc_info=False)
 
 
 def set_plate_name(name: object) -> dict:
-    """刻名字（空串 = 清掉，回到默认）。只写本机文件，不联网；返回新的 `status()`。"""
+    """刻名字（空串 = 清掉，回到默认）。默认只写本机文件、不联网；只有用户勾选过「在官网支持页展示」时，名字变了才同步给授权服务
+    （清空 = 撤下并取消勾选）。返回新的 `status()`。"""
     _target()  # 入口没开：404
     if not isinstance(name, str):
         raise LicenseError("client_error")
     clean = _clean_plate_name(name)
-    p = _plate_path()
-    with _STORE_LOCK:
-        try:
-            if clean:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                atomicio.write_bytes(
-                    p,
-                    json.dumps({"v": 1, "name": clean}, ensure_ascii=False).encode("utf-8"),
-                    mode=0o600,
-                )
-            else:
-                p.unlink(missing_ok=True)
-        except OSError:
-            LOG.warning("高级版授权: 铭牌名字写入失败")
-            raise LicenseError("client_error") from None
+    try:
+        with _STORE_LOCK:  # 读改写与后台同步的确认互斥
+            rec = _plate_rec()
+            public, synced = rec["public"], rec["synced"]
+            if public and not clean:
+                public, synced = False, False  # 清空 = 撤下
+            elif public and clean != rec["name"]:
+                synced = False
+            _plate_write(clean, public, synced)
+    except OSError:
+        LOG.warning("高级版授权: 铭牌名字写入失败")
+        raise LicenseError("client_error") from None
+    if not synced:
+        _plate_sync()
     return {"ok": True, **status()}
+
+
+def set_plate_public(public: object) -> dict:
+    """勾选 / 取消「在官网支持页展示此名字」（只收布尔）：先记下期望状态，再立刻同步一次；网络失败不报错，留待后台重试。
+    返回 `{ok: true, **status()}`。"""
+    _target()
+    if not isinstance(public, bool):
+        raise LicenseError("client_error")
+    try:
+        with _STORE_LOCK:  # 读改写与后台同步的确认互斥
+            rec = _plate_rec()
+            if public == rec["public"] and rec["synced"]:
+                return {"ok": True, **status()}
+            _plate_write(rec["name"], public, False)
+    except OSError:
+        LOG.warning("高级版授权: 铭牌设置写入失败")
+        raise LicenseError("client_error") from None
+    _plate_sync()
+    return {"ok": True, **status()}
+
+
+def plate_sync_pending() -> bool:
+    """还有没告诉服务端的铭牌变更（后台刷新那一轮用）。永不抛。"""
+    return not _plate_rec()["synced"]
 
 
 def status() -> dict:
@@ -639,7 +740,8 @@ def status() -> dict:
         # 创始身份是永久的：active / expired / lapsed 都给，吊销（state 记为 revoked）不给；形状不对当没有
         founding = _founding_of(payload) if state != "revoked" else None
         if founding is not None:
-            out["founding"] = {**founding, "name": plate_name()}
+            rec = _plate_rec()
+            out["founding"] = {**founding, "name": rec["name"], "public": rec["public"]}
         if state != "ok":
             out["state"] = state
         elif now >= payload["exp"]:
@@ -716,7 +818,9 @@ def _call(target: diagsend.Target, path: str, payload: dict) -> dict:
             "network" if fail.code in ("network", "timeout", "tls") else fail.code
         ) from None
     if not 200 <= resp.status < 300:
-        raise _Failure(classify(resp.status, _server_code(resp)), diagsend._retry_after(resp))
+        failure = _Failure(classify(resp.status, _server_code(resp)), diagsend._retry_after(resp))
+        failure.http_status = resp.status  # type: ignore[attr-defined] — 铭牌同步要认 409
+        raise failure
     try:
         obj = json.loads(resp.body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
@@ -940,6 +1044,8 @@ def start_background_refresh() -> None:
                 # 这轮没有刷新（还没到 refresh_after / 没有令牌）：令牌有效时也查一次高级版组件
                 # （启动后一次、之后每天最多一次，ADR 0198 §五）；刷新成功的那轮已在 `refresh()` 里触发过
                 _notify_after_license()
+            if plate_sync_pending():
+                _plate_sync()  # 铭牌公开状态上次没告诉成：每轮重试一次（没勾选过时 plate_sync_pending 恒假，零网络）
             _wake.wait(DAY_S)
 
     threading.Thread(target=loop, name="tavotto-license-refresh", daemon=True).start()

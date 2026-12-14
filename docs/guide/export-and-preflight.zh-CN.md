@@ -16,7 +16,7 @@ PDF 里的内容。两处明示的例外：图设了小于 1 的透明度、或�
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.zh.png" width="82%"
-       alt="导出弹窗：整页或逐图导出，PDF 与 PNG 600 ppi，按默认规范的导出前检查显示 1 项需留意、3 项无法核验。">
+       alt="导出弹窗：整版或每张图单独导出，PDF 与 PNG 600 dpi，按「通用可读性」检查显示 1 条建议。">
 </p>
 
 字号一律按**最终物理尺寸**判——图摆成 60% 时比的是 `fontsize × 0.6`，

@@ -7,6 +7,7 @@ import { perfCount, perfRenderPainted } from '@/perf/core'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { listJoin } from '@/i18n/format'
+import { useLocale } from '@/i18n/react'
 import { enginePreviewPngSnapshot, EngineError, panelSrc, type Manifest, type ManifestElement } from '@/lib/api'
 import { useDecodedSvg } from '@/lib/useDecodedSvg'
 import { useHtmlMarkup } from '@/lib/useHtmlMarkup'
@@ -124,6 +125,8 @@ const badge = (key: string) => translate(`panelBadge.${key}`, { ns: 'workspace' 
 
 export function PanelView({ obj }: { obj: PanelObject }) {
   perfCount('render.PanelView')
+  // 订阅界面语言：本组件被 memo 的 ObjectView 包着，切语言时父级不会重渲染它（#2920）
+  useLocale()
   const zoom = useViewportStore((s) => s.zoom)
   // 「写回原始文件」后 mtime 变化 → URL 变化 → 画布上已放置的同源面板自动重取
   const mtime = useAssetStore((s) => s.byId[obj.fileId]?.mtime)
@@ -758,6 +761,7 @@ type Layout = { width: number; height: number; left: number; top: number }
  * 还没在本机跑」，双击进入编辑即触发 lazy build（现有交互，不另设按钮）。
  */
 function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout }) {
+  useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
   const rp = (key: string, values?: Record<string, unknown>) =>
     translate(`runtimePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -1237,6 +1241,7 @@ function SpineZoneFeedback({
   rot: PanelRotation
   contentStyle: CSSProperties
 }) {
+  useLocale()
   const labelRef = useRef<HTMLDivElement>(null)
   const [feedbackRoot, setFeedbackRoot] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -1434,6 +1439,8 @@ function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
 }
 
 function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
+  // 角标文字在 useMemo 里成文：语言必须进依赖，否则切语言后停在旧语言（#2920）
+  const locale = useLocale()
   const render = usePanelRender(obj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
   // 「这一份变体正在渲染」才是变体级的
@@ -1599,7 +1606,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw])
+  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

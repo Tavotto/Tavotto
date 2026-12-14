@@ -320,8 +320,8 @@ def _saved_v6(consent: str) -> None:
     )
 
 
-def test_the_version_is_7():
-    assert telemetry.CONSENT_VERSION == 7
+def test_the_version_is_at_least_7():
+    assert telemetry.CONSENT_VERSION >= 7
 
 
 def test_v6_consent_needs_reconsent_and_sends_nothing_after_the_v7_upgrade(sent):
@@ -351,5 +351,74 @@ def test_a_user_who_declined_at_v6_is_not_reprompted_at_v7(sent):
     pub = telemetry.public_settings()
     assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
     assert telemetry.capture("pro_feature_result", PRO_FEATURE_RESULT) is False
+    _flush()
+    assert sent == []
+
+
+# --------------------------------------------------------------------------- 7 -> 8（`script_run_result`；v1.0.0 公开发行的是 7）
+V7_ID = "77777777-aaaa-4bbb-8ccc-333333333333"
+SCRIPT_RUN_RESULT = {
+    "outcome": "succeeded",
+    "executions": 2,
+    "native_runs": 1,
+    "fell_back": True,
+    "asked_user": False,
+    "code": "none",
+    "declined": "none",
+    "app_mode": "desktop",
+    "elapsed_bucket": "1_5s",
+    "blocked_savefig": True,
+    "blocked_write": False,
+    "blocked_delete": False,
+    "blocked_rename": False,
+    "blocked_probe": False,
+    "blocked_listdir": False,
+    "blocked_other": False,
+}
+
+
+def _saved_v7(consent: str) -> None:
+    telemetry._save(
+        {
+            "consent": consent,
+            "consent_version": 7,
+            "ever_enabled": consent == "enabled",
+            "install_id": V7_ID,
+        }
+    )
+
+
+def test_the_version_is_8():
+    assert telemetry.CONSENT_VERSION == 8
+
+
+def test_v7_consent_needs_reconsent_and_sends_nothing_after_the_v8_upgrade(sent):
+    """v1.0.0 公开发行的是 7：同意过 7 的人升级后被重新征求，之前一个字节都不发（包括 7 时就在发的老事件）。"""
+    _saved_v7("enabled")
+    assert telemetry.enabled() is False
+    assert telemetry.capture("script_run_result", SCRIPT_RUN_RESULT) is False
+    assert telemetry.capture("pro_feature_result", PRO_FEATURE_RESULT) is False
+    assert telemetry.capture("export_result", EXPORT_RESULT) is False
+    _flush()
+    assert sent == []
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is True and pub["saved_consent_version"] == 7
+
+
+def test_v8_reconsent_keeps_the_id_and_sends_the_script_run_result(sent):
+    _saved_v7("enabled")
+    telemetry.set_consent(telemetry.CONSENT_ENABLED, source="first_run")
+    assert telemetry.install_id() == V7_ID, "重新同意不换 install_id"
+    assert telemetry.capture("script_run_result", SCRIPT_RUN_RESULT) is True
+    _flush()
+    assert [p["event"] for p in sent] == ["script_run_result"]
+    assert {p["distinct_id"] for p in sent} == {V7_ID}
+
+
+def test_a_user_who_declined_at_v7_is_not_reprompted_at_v8(sent):
+    _saved_v7("disabled")
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
+    assert telemetry.capture("script_run_result", SCRIPT_RUN_RESULT) is False
     _flush()
     assert sent == []

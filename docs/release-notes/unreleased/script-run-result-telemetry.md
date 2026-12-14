@@ -1,0 +1,3 @@
+## Anonymous statistics also record how script runs end
+
+If you have agreed to anonymous usage statistics, Tavotto now also sends one record when a script run you started ends: how many times it executed, whether it switched to run as-is, whether you were asked, which kind of file operation the safe run blocked (saving a figure, writing, deleting, renaming, probing a path, listing a folder), a reason code if it failed, and a duration range. Counts and category codes only; never file names, paths, scripts or data. Because this widens what is collected, the consent version goes up: after updating, the agreement prompt appears once more for people who had agreed, nothing is sent until they answer, and people who had declined are not asked again.

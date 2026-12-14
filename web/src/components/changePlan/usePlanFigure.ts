@@ -7,18 +7,14 @@ import { engineTransport } from '@/lib/engineTransport'
 import { useAssetStore } from '@/store/assetStore'
 import { applyGroups, checkedKeys, isDefaultSelection, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { enginePreviewPngSnapshot, fetchChangePlanManifest, type Manifest } from '@/lib/api'
-import { useChangePlanStore, sourceOf, isCanvasPlan, type PlanEntry } from '@/store/changePlanStore'
+import { useChangePlanStore, sourceOf, isCanvasPlan, locatePlanPanel, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import type { PanelObject } from '@/types/document'
 
-/** 这份方案对应的那张图（只认发起时的文档与画布）；图不在了 = undefined */
-export function usePlanPanel(e: Pick<PlanEntry, 'panelId' | 'documentId' | 'loadSeq' | 'canvasId'>): PanelObject | undefined {
-  return useDocumentStore((s) => {
-    if (s.documentId !== e.documentId || s.loadSeq !== e.loadSeq || s.activeCanvasId !== e.canvasId) return undefined
-    const o = s.doc.objects.find((x) => x.id === e.panelId)
-    return o?.type === 'panel' ? o : undefined
-  })
+/** 这份方案对应的那张图（待确认只认发起时的文档与画布；已应用的认回重新载入后的同一张图，见 `locatePlanPanel`）；图不在了 = undefined */
+export function usePlanPanel(e: Parameters<typeof locatePlanPanel>[1]): PanelObject | undefined {
+  return useDocumentStore((s) => locatePlanPanel(s, e) ?? undefined)
 }
 
 /**

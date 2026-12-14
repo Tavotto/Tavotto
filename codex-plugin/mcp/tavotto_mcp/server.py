@@ -4166,6 +4166,29 @@ def _call_close(args: dict) -> dict:
     }
 
 
+def _engine_behind_plugin_check(
+    plugin: "str | None", have: str, missing: "list[str]"
+) -> "dict | None":
+    """引擎比插件旧（常见：PATH 上遗留的旧 pipx 引擎）时的体检项：较新的工具被悄悄藏起来，
+    健康检查要给一句能照做的恢复办法（#2883）。版本比较与更新提醒同一份（`updatenotice`）；比不了 = 不报。"""
+    if not plugin or not have or have == "0":
+        return None
+    mod = updatenotice._load()
+    if mod is None or mod.is_newer(plugin, have) is not True:
+        return None
+    hidden = "，其中包括发审阅的 tavotto_share_review" if "reviewshare" in missing else ""
+    return {
+        "ok": False,
+        "engine": have,
+        "plugin": plugin,
+        "recovery": (
+            f"当前连着的引擎 {have} 比插件 {plugin} 旧，部分新工具不可用{hidden}。"
+            "请把引擎升到同一版（终端运行 pipx upgrade tavotto），"
+            "或只用桌面版：卸掉旧的 tavotto 命令，插件会自动改用桌面版；然后新开一次会话。"
+        ),
+    }
+
+
 def _call_health(args: dict) -> dict:
     """能力自检：引擎 / 画布 / 项目根，一次说清。**先体检再出图**（便宜）。"""
     import time as _time
@@ -4220,6 +4243,17 @@ def _call_health(args: dict) -> dict:
         ),
         "host_ui_rendered": {"status": "unknown_to_server"},
     }
+    behind = (
+        None
+        if wheel
+        else _engine_behind_plugin_check(
+            out["server"]["plugin_version"],
+            out["engine"]["version"],
+            out["engine_optional_missing"],
+        )
+    )
+    if behind is not None:
+        out["checks"]["engine_current"] = behind
     if args.get("probe_worker"):
         try:
             from tavotto.engine import pool as _pool
@@ -4240,6 +4274,8 @@ def _call_health(args: dict) -> dict:
         "允许的项目根: " + (os.pathsep.join(out["roots"]) or "（未配置）"),
         "根来源: " + root_info["source"],
     ]
+    if behind is not None:
+        lines.append("! " + behind["recovery"])
     if update is not None:
         lines.append(update["message"])
     return {"content": _text(*lines), "structuredContent": out}

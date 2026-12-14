@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,3 +54,118 @@ def test_worker_logs_survive_the_isolated_directory(tmp_path):
     log.write_text("KeyError: '_items'", encoding="utf-8")
     nw.keep_worker_logs(tmp_path / "work", tmp_path / "kept.log")
     assert "KeyError: '_items'" in (tmp_path / "kept.log").read_text(encoding="utf-8")
+
+
+def _net(t, path, status=200, method="POST"):
+    return {"t": t * 1000, "path": path, "status": status, "method": method}
+
+
+def test_metrics_count_machine_facts_not_model_clicks():
+    t0 = 1000.0
+    net = [
+        _net(1010, "/api/engine/preparation-sessions/:id/actions"),
+        _net(1012, "/api/engine/render", status=500),
+        _net(1030, "/api/engine/render"),
+        _net(1050, "/api/engine/render"),
+    ]
+    attempts = [
+        {
+            "run": 1,
+            "seq": 1,
+            "profile": "safe",
+            "outcome": "blocked",
+            "code": "safe_file_operation_blocked",
+            "changed": [],
+        },
+        {
+            "run": 1,
+            "seq": 2,
+            "profile": "native",
+            "outcome": "succeeded",
+            "code": "",
+            "changed": ["profile"],
+        },
+    ]
+    log = [
+        {"dialogs": ["找到 12 个绘图脚本"]},
+        {"dialogs": ["找到 12 个绘图脚本"]},
+        {"dialogs": []},
+        {"dialogs": ["连接一个 AI"]},
+    ]
+    m = nw.metrics(t0, net, attempts, log)
+    assert m["first_figure_s"] == 30.0
+    assert m["run_to_figure_s"] == 20.0  # 从认领动作算起，不含之前的模型思考
+    assert (m["render_ok"], m["render_failed"], m["prep_actions"]) == (2, 1, 1)
+    assert (m["executions"], m["native"], m["fallbacks"]) == (2, 1, 1)
+    assert m["blocked_codes"] == ["safe_file_operation_blocked"]
+    assert m["dialogs"] == ["找到 12 个绘图脚本", "连接一个 AI"]
+
+
+def test_run_to_figure_starts_at_the_last_action_before_the_figure():
+    # 点运行 → 被问 → 模型想了 60 秒才作答 → 出图：等待只算作答之后那 5 秒
+    net = [
+        _net(10, "/api/engine/preparation-sessions/:id/actions"),
+        _net(75, "/api/engine/preparation-sessions/:id/actions"),
+        _net(80, "/api/engine/render"),
+        _net(200, "/api/engine/preparation-sessions/:id/actions"),
+    ]
+    assert nw.metrics(0.0, net, [], [])["run_to_figure_s"] == 5.0
+
+
+def test_metrics_without_any_figure_say_so():
+    m = nw.metrics(0.0, [], [], [])
+    assert m["first_figure_s"] is None and m["run_to_figure_s"] is None and m["executions"] == 0
+
+
+def test_regression_needs_two_consecutive_worse_nights(tmp_path):
+    def night(name, execs):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "results.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "write-then-read",
+                        "metrics": {
+                            "executions": execs,
+                            "fallbacks": 0,
+                            "run_to_figure_s": 5,
+                            "render_ok": 1,
+                        },
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+    night("20261201-060000", 1)
+    night("20261202-060000", 2)
+    out = tmp_path / "20261203-060000"
+    out.mkdir()
+    rows = [
+        {
+            "id": "write-then-read",
+            "metrics": {"executions": 3, "fallbacks": 0, "run_to_figure_s": 5, "render_ok": 1},
+        }
+    ]
+    nights = nw.previous_nights(out)
+    assert [n["write-then-read"]["executions"] for n in nights] == [2, 1]
+    assert nw.regressions(rows, nights) == ["write-then-read：脚本执行次数 2→3"]
+    # 只差一晚（上一晚没比再上一晚差）不报
+    flat = [{"write-then-read": {"executions": 2}}, {"write-then-read": {"executions": 2}}]
+    assert nw.regressions(rows, flat) == []
+
+
+def test_small_timing_jitter_is_not_a_regression():
+    assert nw._worse({"run_to_figure_s": 9}, {"run_to_figure_s": 4}) == []
+    assert nw._worse({"run_to_figure_s": 40}, {"run_to_figure_s": 12}) == ["点运行到出图 12s→40s"]
+
+
+def test_task_files_stay_out_of_the_shared_kit():
+    shared = set(nw.bw._load_generate().STATIC_SCRIPTS)
+    for tid, files in nw.TASK_FILES.items():
+        assert tid in nw.TASKS
+        assert not shared & {Path(p).name for p in files}
+        for rel, text in files.items():
+            if rel.endswith(".py"):
+                compile(text, rel, "exec")

@@ -19,7 +19,7 @@ and tells you what a reviewer would have told you three weeks later:
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png" width="82%"
-       alt="The export dialog: output as whole page or each figure, PDF and PNG at 600 ppi, and the pre-export checks against the default spec showing 1 to review and 3 not verifiable.">
+       alt="The export dialog: the whole page or each figure separately, PDF and PNG at 600 dpi, and the checks against General readability showing 1 suggestion.">
 </p>
 
 Font sizes are judged at their **final physical size** — a panel placed at 60% is

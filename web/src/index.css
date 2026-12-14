@@ -17,7 +17,8 @@
    持久表面里只有「真的是一张卡」的东西有投影（--shadow-card，2026-09-15 学 Beautiful UI）；
    浮层只有两种投影：--shadow-pop（菜单 / popover / 气泡以外的浮条）
    与 --shadow-dialog（对话框 / 命令面板），都是「1px 环 + 一层大模糊」，不再画实色边（2026-09-15 打磨批次 A）；
-   改图助手的输入框是浮在对话流上的玻璃（--color-glass + blur + --shadow-composer，参考 Codex）。
+   改图助手的输入框是浮在对话流上的玻璃（--color-glass + blur + --shadow-composer，参考 Codex）；
+   画布上的浮条是画布浮层玻璃（glass-chrome，2026-12-14）。
    可编辑框是比面板深一级的底（--color-field），静态无边。
 
    分层（2026-10-07 设计审计 P2 #13 / #14）：
@@ -242,6 +243,12 @@
   /* 改图助手输入框：浮在对话流上的玻璃（2026-09-15 参考 Codex 的 _ComposerLayoutBody，用户拍板）。
      底 = field 90% 不透明 + backdrop-filter blur、无边、三层投影；内容从它底下滚过时被糊掉——玻璃只在它浮着的时候成立。 */
   --color-glass: color-mix(in srgb, var(--color-field) 90%, transparent);
+  /* 画布浮层玻璃（宪法第二十二节「画布浮层玻璃」，2026-12-14）：浮在画布上的浮条（工具条、选区浮栏、上下文条、缩放胶囊、
+     画布通知、换画法胶囊、拖动状态条）= surface 86% + 背景模糊（工具类 glass-chrome）。对比度下限是最坏背景（纯黑的照片 / 热图）上
+     ink-2 ≥4.5:1（tokenContrast.test）；86% 是 agy 审阅后的取值——78% 时彩图会把玻璃染色。静止在空画布上时与实底几乎一致。 */
+  --color-glass-chrome: color-mix(in srgb, var(--color-surface) 86%, transparent);
+  /* 玻璃上沿 1px 高光 */
+  --color-glass-rim: color-mix(in srgb, var(--color-surface) 70%, transparent);
   /* 拖放接收态的外发光（ui/dropZone）：accent 14% 的 4px 环，不透明度走 color-mix，不在组件里手写任意投影 */
   --shadow-drop: 0 0 0 4px color-mix(in srgb, var(--color-accent) 14%, transparent);
   /* 定位舞台灯（`canvas/IssueSpotlight`）的暗幕颜色：压在画布内容上，两档主题同值 */
@@ -1013,6 +1020,26 @@
 @utility z-canvas-chrome {
   z-index: var(--z-canvas-chrome);
 }
+/* 画布浮层玻璃（宪法第二十二节，2026-12-14）：替换浮条上的 `bg-surface`，元素上的 `shadow-pop` 保留——这里只经
+   Tailwind 的 --tw-inset-shadow 槽加一道上沿高光，与 shadow-pop 的三层投影拼在同一个 box-shadow 里，不互相覆盖。
+   backdrop-filter 只取得到「背景根」以下的画面：祖先有 opacity < 1 / transform / filter 时取不到画布，
+   所以淡入淡出只能做在带 glass-chrome 的元素自己身上。暗色底 90%（纸在暗色里仍是白，透得多了压在纸上会变成发浑的灰褐）；饱和度 1.15 不放大图的颜色。
+   不支持背景模糊、或系统开了「减少透明度」：回到 surface 实底。 */
+@utility glass-chrome {
+  background-color: var(--color-glass-chrome);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+  --tw-inset-shadow: inset 0 1px 0 var(--color-glass-rim);
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: var(--color-surface);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--color-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 @utility z-drawer {
   z-index: var(--z-drawer);
 }
@@ -1551,6 +1578,8 @@
     --color-shadow: #000000;
     --color-shadow-edge: #ffffff;
     --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
+    --color-glass-chrome: color-mix(in srgb, var(--color-surface) 90%, transparent);
+    --color-glass-rim: color-mix(in srgb, var(--color-ink) 8%, transparent);
   }
 }
 
@@ -1593,6 +1622,8 @@
   --color-shadow: #000000;
   --color-shadow-edge: #ffffff;
   --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
+  --color-glass-chrome: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  --color-glass-rim: color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
 
 /* ---------------------------------------------------------------------------

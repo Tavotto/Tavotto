@@ -34,21 +34,23 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) =>
     ? new Response(JSON.stringify({ version: { id: 'v_before_delete' } }), { status: 200 })
     : new Response('{}', { status: 200 })) as typeof fetch
 
-const desc = (script: string): CapturedFigureDescriptor => ({
-  asset_id: `runtime:${script}#fig`,
+const desc = (script: string, stem = 'fig', size: [number, number] = [80, 60]): CapturedFigureDescriptor => ({
+  asset_id: `runtime:${script}#${stem}`,
   script,
   entry: '__main__',
-  stem: 'fig',
+  stem,
   capture_source: 'savefig',
   execution_profile: 'safe',
   original_artifact: null,
-  size_mm: [80, 60],
+  size_mm: size,
   source_fingerprint: 'sha256:x',
   can_writeback_artifact: false,
   can_writeback_source: false,
 })
 
 type Mode = 'running' | 'done' | 'failed' | 'attention' | 'waiting'
+/** 脚本 → 它这次画出的图（默认 1 张 80×60）；个别用例设成多张 / 大图 */
+let figuresOf: Record<string, CapturedFigureDescriptor[]> = {}
 const report = (script: string, mode: Mode, attempt = 'a1'): PreparationReport =>
   ({
     session_id: `s-${script}`,
@@ -58,7 +60,7 @@ const report = (script: string, mode: Mode, attempt = 'a1'): PreparationReport =
     outcome: { kind: mode === 'done' ? 'succeeded' : mode === 'failed' ? 'failed' : 'pending' },
     actions: [],
     provider: { plan_id: 'p', attempt_id: attempt, attempts: 1, dependency: null },
-    captured: mode === 'done' ? [desc(script)] : [],
+    captured: mode === 'done' ? (figuresOf[script] ?? [desc(script)]) : [],
     intent:
       mode === 'running' || mode === 'waiting'
         ? { id: 'i', status: 'active', waiting_on: mode === 'waiting' ? 'workdir' : '', steps: 0, max_steps: 5 }
@@ -88,6 +90,9 @@ const setEntry = (script: string, e: PrepEntry) =>
 const finish = (script: string, mode: Mode) => setEntry(script, entryOf(script, mode))
 
 let opened: string[] = []
+beforeEach(() => {
+  figuresOf = {}
+})
 /** 脚本 → 一次 open 之后条目落在什么状态（默认：运行中，等测试用 finish 收尾） */
 let onOpen: Record<string, (script: string) => void> = {}
 let serverLimit = Infinity
@@ -524,6 +529,29 @@ describe('按格放：N 张图占 N 个固定的格，先来后到不影响位�
     expect([user.x, user.y, user.w, user.h]).toEqual([cell.x, cell.y, cell.w, cell.h])
     const d = boxes().find((b) => b.id.includes('runtime:d.py'))!
     expect(rectsOverlap(d, user)).toBe(false)
+  })
+})
+
+describe('一个脚本画出多张图：切分它自己的那一格（#2858）', () => {
+  it('4 个脚本、其中一个画出 2 张大图：5 张图两两不相交、都在页面内，第二张不去压别的格', async () => {
+    figuresOf['b.py'] = [desc('b.py', 'f1', [160, 120]), desc('b.py', 'f2', [160, 120])]
+    for (const n of ['a', 'c', 'd']) figuresOf[`${n}.py`] = [desc(`${n}.py`, 'fig', [160, 120])]
+    addWelcomeItems(['a', 'b', 'c', 'd'].map((n) => ({ kind: 'script' as const, script: `${n}.py` })))
+    await ready()
+    for (const n of ['a', 'b', 'c', 'd']) {
+      finish(`${n}.py`, 'done')
+      await ready()
+    }
+    expect(panels()).toHaveLength(5)
+    const bs = panels().map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h }))
+    const page = st().doc.page
+    for (const b of bs) {
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.y).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.w).toBeLessThanOrEqual(page.w + 1e-6)
+      expect(b.y + b.h).toBeLessThanOrEqual(page.h + 1e-6)
+    }
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) expect(rectsOverlap(bs[i], bs[j])).toBe(false)
   })
 })
 

@@ -285,6 +285,7 @@ export function sourceHost(url: string): string {
 /** 预检的检查 id → 它背后的期刊规则路径（`SEVERITY_BUMP` 反查；建议性字号提示单列）。 */
 export function pathsForCheck(checkId: string): string[] {
   if (checkId === 'font-size-recommended') return ['min_effective_font_size_pt', 'min_script_font_size_pt']
+  if (checkId === 'font-family-serif') return ['font_family.latin_accepted', 'info.font_names_raw']
   return Object.entries(SEVERITY_BUMP)
     .filter(([, check]) => check === checkId)
     .map(([path]) => path)

@@ -461,6 +461,17 @@ for (const theme of THEMES) {
       }
     })
 
+    it('画布浮层玻璃（glass-chrome，宪法第二十二节）：底按最坏背景合成（浅色压在纯黑的照片 / 热图上、暗色压在纸白上）后，ink ≥7:1、ink-2 ≥4.5:1、ink-3 ≥3:1（只给图标）', () => {
+      // 主语：玻璃底（surface N% 半透明）合成到「最坏的那块背景」上之后的颜色——模糊把背景平均掉，真实情况比纯色温和，这里按纯色兜底
+      const [base, alpha] = srgbAlphaOf(theme, 'glass-chrome')
+      expect(base).toBe('surface')
+      const worst = theme === 'light' ? '#000000' : t('paper')
+      const ground = mixOver(t('surface'), alpha, worst)
+      expect(contrast(t('ink'), ground), 'ink on glass').toBeGreaterThanOrEqual(7)
+      expect(contrast(t('ink-2'), ground), 'ink-2 on glass').toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t('ink-3'), ground), 'ink-3 (icons) on glass').toBeGreaterThanOrEqual(3)
+    })
+
     it('透明棋盘格的深格与纸的差别两套主题一样（看得出、但不抢图）：合成后对纸 1.05–1.2:1', () => {
       const c = contrast(paperCheckerIn(theme), t('paper'))
       expect(c).toBeCloseTo(contrast(paperCheckerIn('light'), tokenIn('light', 'paper')), 6)
