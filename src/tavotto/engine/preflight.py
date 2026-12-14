@@ -826,6 +826,12 @@ def _numeric_ticks(texts: list[str]) -> bool:
     return not all(_YEAR_TICK.match(t) for t in shown)
 
 
+def _categorical_ticks(texts: list[str]) -> bool:
+    """这根轴画着刻度文字、且不全是数字：类别 / 组别（也含日期）轴。分组的图整张不判（用户 12-14 裁决）。"""
+    shown = [t.strip() for t in texts if t.strip()]
+    return bool(shown) and not all(_NUMERIC_TICK.match(t) and _HAS_DIGIT.search(t) for t in shown)
+
+
 def _check_axis_label_missing(
     manifest: dict, pid: str, hidden_legends: set[str], sink: _Sink
 ) -> None:
@@ -836,6 +842,7 @@ def _check_axis_label_missing(
     * 这个 axes 下至少有一个画出来的数据元素（`_AXIS_LABEL_DATA_ROLES`），且不是内嵌小图（`inset_of`）；
     * 这一维画出来的刻度文字全是数字（`_numeric_ticks`）——类别 / 日期 / 年份 / 隐藏了刻度的轴（共享轴里面的格子）不判；
     * 共享这一维范围的轴（`autoscale.peers`）合起来算：组里任何一根有标题就不报，没有的只在组里排第一的那根上报一次。
+    * **分组的图整张不判**：任意一根轴是类别 / 组别轴（`_categorical_ticks`，如分组柱图、箱线、小提琴、按组的点图），两根轴都不报；
     x 与 y 各判各的，y 先于 x。与 `preflight.ts` 的 `checkAxisLabelMissing` 同源（golden `axis-label-missing-*`）。"""
     elements = manifest.get("elements") or []
     labelled: set[str] = set()
@@ -862,6 +869,10 @@ def _check_axis_label_missing(
             continue
         ax = str(el.get("gid", ""))
         if ax not in has_data:
+            continue
+        if _categorical_ticks(ticks.get((ax, "x"), [])) or _categorical_ticks(
+            ticks.get((ax, "y"), [])
+        ):
             continue
         peers = (
             (el.get("autoscale") or {}).get("peers")

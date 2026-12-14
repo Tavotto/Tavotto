@@ -3440,11 +3440,11 @@ def _merged_reader_expr(merge) -> str:
 
 
 def _shared_label(ys, summary) -> str:
-    """几个数值列共用一根值轴时的轴标题：共同的量名 + 单位；没有共同量名、但单位行里或列名后缀写的是同一个单位 → `(a.u.)` / `(mM)`（说得出单位就别留空）；都没有 = 空。"""
+    """几个数值列共用一根值轴时的轴标题：共同的量名 + 单位；没有共同量名、但单位行里写的是同一个单位 → `(a.u.)`（说得出单位就别留空）；都没有 = 空。"""
     shared = adf.shared_axis_label(ys)
     if shared:
         return shared
-    unit = adf.shared_row_unit(ys, summary) or adf.shared_suffix_unit(ys)
+    unit = adf.shared_row_unit(ys, summary)
     return f"({unit})" if unit else ""
 
 

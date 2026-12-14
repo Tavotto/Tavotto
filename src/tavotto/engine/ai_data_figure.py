@@ -3861,16 +3861,6 @@ def shared_row_unit(columns, summary: DataSummary | None) -> str | None:
     return next(iter(units)) if len(units) == 1 else None
 
 
-def shared_suffix_unit(columns) -> str | None:
-    """几列的**列名后缀**写的是同一个单位（`control_mM` / `treated_mM`）→ 它的显示写法；任何一列没有后缀单位、复合单位、单位不一样 = None。
-    没有共同量名（`shared_axis_label` 给不出）时，纵轴标题至少写单位 `(mM)`：说得出单位就别留空（#2861）。只看列名，不看数据。"""
-    found = [unit_suffix(c) for c in columns]
-    if len(columns) < 2 or any(m is None for m in found):
-        return None
-    units = {UNITS[m.group("unit")] for m in found if m}
-    return next(iter(units)) if len(units) == 1 else None
-
-
 #: 多条纵轴共用一个量名时，这个量名至少这么长（`x` / `v` 这类一个字母的共同后缀不是量名）
 SHARED_NAME_MIN = 3
 _NAME_WORD = re.compile(r"[^_\s]+")

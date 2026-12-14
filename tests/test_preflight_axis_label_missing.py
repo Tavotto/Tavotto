@@ -65,9 +65,18 @@ CASES = {
         'fig, ax = plt.subplots()\nax.bar(["WT", "KO", "OE"], [3, 5, 4])\nax.set_ylabel("count")',
         [],
     ),
-    "categorical_bar_y_missing": (
+    # 分组的图整张不报（用户 12-14 裁决）：类别轴一根就够，两根轴都不判
+    "categorical_bar_y_missing_grouped_no_report": (
         'fig, ax = plt.subplots()\nax.bar(["WT", "KO", "OE"], [3, 5, 4])',
-        ["axisLabelMissingY"],
+        [],
+    ),
+    "grouped_boxplot_no_report": (
+        'fig, ax = plt.subplots()\nax.boxplot([[1, 2, 3, 4], [2, 3, 4, 8]], tick_labels=["A", "B"])',
+        [],
+    ),
+    "grouped_violin_no_report": (
+        'fig, ax = plt.subplots()\nax.violinplot([[1, 2, 3, 4], [2, 3, 4, 8]])\nax.set_xticks([1, 2], ["A", "B"])',
+        [],
     ),
     "year_axis": (
         'fig, ax = plt.subplots()\nax.plot([2018, 2019, 2020, 2021], [1, 2, 4, 3])\nax.set_xticks([2018, 2019, 2020, 2021])\nax.set_ylabel("papers")',
@@ -177,10 +186,10 @@ def test_the_data_figure_without_a_shared_quantity_is_reported_on_the_y_axis(tmp
     assert _reported(manifest) == ["axisLabelMissingY"]
 
 
-def test_the_data_figure_titles_the_y_axis_when_the_columns_share_a_unit(tmp_path):
-    """多系列单位相同（列名后缀 `_mM`）而没有共同量名：纵轴标题写单位 `(mM)`，不留空，也就不用报。"""
+def test_the_data_figure_never_writes_a_bare_unit_as_the_y_title(tmp_path):
+    """同单位（列名后缀 `_mM`）但没有共同量名：照 12-08 的口径留空，不写单位 `(mM)`；留空的轴由问题栏报。"""
     script, manifest = _render_growth(
         tmp_path, ["control_mM", "treated_mM"], "time_h,control_mM,treated_mM"
     )
-    assert "YLABEL = '(mM)'" in script
-    assert _reported(manifest) == []
+    assert "YLABEL = ''" in script
+    assert _reported(manifest) == ["axisLabelMissingY"]

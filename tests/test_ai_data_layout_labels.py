@@ -180,7 +180,7 @@ UNITLESS = [
     "mean_squared_displacement_carbon",
     "radial_distribution_peak_height",
 ]
-NO_COMMON = [  # 同一个单位（ns），但没有共同的量名：纵轴标题只写单位 `(ns)`（#2861；此前留空）
+NO_COMMON = [  # 同一个单位（ns），但没有共同的量名：退到逐列罗列
     "alpha_particle_residence_time_ns",
     "beta_particle_diffusion_lag_ns",
     "gamma_burst_recovery_interval_ns",
@@ -193,9 +193,8 @@ NO_COMMON = [  # 同一个单位（ns），但没有共同的量名：纵轴标�
     ids=["unitless", "unitless-with-journal-spec", "same-unit-no-common-name"],
 )
 def test_unshared_multi_y_axis_title_is_left_empty(tmp_path, cols, spec):
-    """② 找不到共同量名（没有单位、或同单位但没有共同的词；不同单位的列画不到一根轴上，`multi_y_ok`）：不再把列名罗列在竖着的标题上，
-    各系列由图例命名。没有单位 = 纵轴标题留空（问题栏另报「坐标轴缺少标题」）；同单位 = 只写单位 `(ns)`（#2861：说得出单位就别留空，
-    与单位行里的共同单位同一个写法）。"""
+    """② 找不到共同量名（没有单位、或同单位但没有共同的词；不同单位的列画不到一根轴上，`multi_y_ok`）：纵轴标题留空，
+    不再把列名罗列在竖着的标题上；各系列由图例命名。"""
     kw = {}
     if spec:
         from tests.test_ai_data_spec import NATURE_LIKE, journal_spec
@@ -209,8 +208,8 @@ def test_unshared_multi_y_axis_title_is_left_empty(tmp_path, cols, spec):
         **kw,
     )
     m = _measure(scripts["line_points"], tmp_path)
-    # 2026-12-08：找不到共同量名时不再逐列罗列（每个系列叫什么在图例里）；没有单位 = 留空，同单位 = 只写单位（#2861）
-    assert m["ylabel"] == ("(ns)" if cols is NO_COMMON else ""), m
+    # 2026-12-08：找不到共同量名时纵轴标题留空（每个系列叫什么在图例里），不再逐列罗列；图例里三个列名一个不少
+    assert m["ylabel"] == "", m
     assert _ylabel_inside(m), m
 
 
@@ -288,25 +287,6 @@ def test_a_label_that_fits_is_left_alone(tmp_path):
 )
 def test_shared_axis_label(cols, want):
     assert adf.shared_axis_label(cols) == want
-
-
-@pytest.mark.parametrize(
-    ("cols", "want"),
-    [
-        (
-            ["voltage_mV", "current_mV"],
-            "mV",
-        ),  # 没有共同量名、但后缀是同一个单位：纵轴标题至少写单位（#2861）
-        (["control_mM", "treated_mM"], "mM"),
-        (["a_mV", "b_V"], None),  # 单位不同
-        (["dose_mg_kg", "x_mg_kg"], None),  # 复合单位不拆
-        (["control", "treated"], None),  # 没有单位
-        (["control_mM", "treated"], None),  # 只有一列写了单位
-        (["temperature_K"], None),  # 只有一条：不是这一档
-    ],
-)
-def test_shared_suffix_unit(cols, want):
-    assert adf.shared_suffix_unit(cols) == want
 
 
 # =========================================================================== B. 类别刻度

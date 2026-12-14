@@ -1607,6 +1607,28 @@ def cases() -> list[dict]:
     )
     out.append(
         _label_case(
+            "axis-label-grouped-x-numeric-y-no-report",
+            [
+                base_axes,
+                LINE0,
+                *_ticks("axes_0", "x", ["WT", "KO", "OE"]),
+                *_ticks("axes_0", "y", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-grouped-y-numeric-x-no-report",
+            [
+                base_axes,
+                LINE0,
+                *_ticks("axes_0", "y", ["WT", "KO", "OE"]),
+                *_ticks("axes_0", "x", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
             "axis-label-year-ticks-no-report",
             [base_axes, LINE0, YL, *_ticks("axes_0", "x", ["2018", "2019", "2020"])],
         )

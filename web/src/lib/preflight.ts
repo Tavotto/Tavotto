@@ -863,6 +863,11 @@ function numericTicks(texts: string[]): boolean {
   return !shown.every((t) => YEAR_TICK.test(t))
 }
 
+function categoricalTicks(texts: string[]): boolean {
+  const shown = texts.map((t) => t.trim()).filter((t) => t)
+  return shown.length > 0 && !shown.every((t) => NUMERIC_TICK.test(t) && HAS_DIGIT.test(t))
+}
+
 /**
  * V-018：画着数据、刻度是数字的坐标轴没有标题（G-032）。主语、事实与例外见 `engine/preflight.py` 的
  * `_check_axis_label_missing`（golden `axis-label-missing-*`）；这里逐条同源。
@@ -901,6 +906,8 @@ function checkAxisLabelMissing(
     if (el.role !== 'axes' || !isDrawn(el, hidden) || el.inset_of) continue
     const ax = el.gid
     if (!hasData.has(ax)) continue
+    // 分组的图整张不判：任意一根轴是类别 / 组别轴，两根轴都不报
+    if (categoricalTicks(ticks.get(`${ax}|x`) ?? []) || categoricalTicks(ticks.get(`${ax}|y`) ?? [])) continue
     const peers = el.autoscale && typeof el.autoscale === 'object' ? el.autoscale.peers : undefined
     for (const dim of ['y', 'x'] as const) {
       if (!numericTicks(ticks.get(`${ax}|${dim}`) ?? [])) continue
