@@ -8,10 +8,16 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_figure as adf, ai_data_roles as R
+from tavotto.engine import ai_data_figure as adf, ai_data_propose as P, ai_data_roles as R
 
 XY = "strain_1,stress_MPa_1,strain_2,stress_MPa_2\n" + "".join(
     f"{i / 100},{i * 3 + 1},{i / 90},{i * 4 - 1}\n" for i in range(10)
+)
+XY_PAIRS = [["strain_1", "stress_MPa_1"], ["strain_2", "stress_MPa_2"]]
+BLOCKED = (
+    "before_A,before_B,after_A,after_B\nnm,nm,nm,nm\n"
+    "0.44,0.62,0.39,0.56\n0.51,0.47,0.36,0.42\n0.40,0.58,0.33,0.45\n"
+    "0.49,0.54,0.38,0.49\n0.45,0.50,0.34,0.44\n"
 )
 GROUPS = "Vehicle,Low dose,High dose\n" + "".join(
     f"{10 + i % 3},{12 + i % 2},{15 + i % 4}\n" for i in range(8)
@@ -33,7 +39,8 @@ def _derive(tmp_path, text, shape_extra):
 
 @pytest.mark.parametrize(("text", "layout"), [(XY, "xy_pairs"), (GROUPS, "groups")])
 def test_model_and_shape_agree_so_the_layout_is_suggested(tmp_path, text, layout):
-    u = _derive(tmp_path, text, {"layout": layout})
+    extra = {"xy_pairs": XY_PAIRS} if layout == "xy_pairs" else {}
+    u = _derive(tmp_path, text, {"layout": layout, **extra})
     assert u.wide == layout
     assert u.to_payload("t.csv")["answers"] == {"wide": layout}  # 排布定了列角色，不另带列选择
     assert not u.empty
@@ -45,7 +52,8 @@ def test_model_and_shape_agree_so_the_layout_is_suggested(tmp_path, text, layout
     ids=["odd-columns", "text-pairs", "text-groups", "ordered-column", "two-columns"],
 )
 def test_shape_disagrees_so_nothing_is_applied(tmp_path, text, layout):
-    u = _derive(tmp_path, text, {"layout": layout})
+    extra = {"xy_pairs": [["sample", "value"], ["sample", "value"]]} if layout == "xy_pairs" else {}
+    u = _derive(tmp_path, text, {"layout": layout, **extra})
     assert u.wide is None
     assert "wide" not in u.to_payload("t.csv")["answers"]
 
@@ -74,3 +82,55 @@ def test_a_bad_layout_value_drops_only_that_item():
 def test_the_prompt_describes_both_layouts():
     p = R.system_prompt()
     assert "`layout`" in p and '"groups"' in p and '"xy_pairs"' in p
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"xy_pairs": [["before_A", "after_A"], ["before_B", "after_B"]]},
+        {"xy_pairs": [["before_A", "before_B"]]},
+        {"xy_pairs": [["before_B", "before_A"], ["after_A", "after_B"]]},
+        {"xy_pairs": [["before_A", "before_B"], ["before_A", "before_B"]]},
+        {"xy_pairs": "before_A,before_B,after_A,after_B"},
+    ],
+    ids=["layout-only", "nonadjacent", "partial", "reversed-axis", "duplicate", "malformed"],
+)
+def test_auto_xy_pairing_does_not_infer_column_identities(tmp_path, monkeypatch, extra):
+    u = _derive(tmp_path, BLOCKED, {"layout": "xy_pairs", **extra})
+    assert u.roles
+    answers = u.to_payload("t.csv")["answers"]
+    assert "wide" not in answers
+    monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "candidates")
+    out = P.propose(
+        tmp_path,
+        project="regression",
+        folder=None,
+        table="t.csv",
+        render="lazy",
+        understand=False,
+        answers=answers,
+    )
+    assert out["kind"] == "candidates"
+    assert "xy_pairs" in out["roles"]["wide_options"]  # 提供手动排布，不要禁用
+    assert "pairs" not in out["roles"]
+
+
+def test_agreed_xy_pairs_reach_the_proposed_recipe(tmp_path, monkeypatch):
+    u = _derive(tmp_path, XY, {"layout": "xy_pairs", "xy_pairs": XY_PAIRS})
+    monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "candidates")
+    out = P.propose(
+        tmp_path,
+        project="control",
+        folder=None,
+        table="t.csv",
+        render="lazy",
+        understand=False,
+        answers=u.to_payload("t.csv")["answers"],
+    )
+    assert out["kind"] == "candidates"
+    assert out["roles"]["pairs"] == XY_PAIRS
+    recipes = [i.recipe for i in P._SESSIONS[out["session"]].items.values()]
+    assert recipes
+    for recipe in recipes:
+        assert list(zip(recipe.stack_xs, recipe.stack)) == [tuple(pair) for pair in XY_PAIRS]
