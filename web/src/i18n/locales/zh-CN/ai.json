@@ -514,8 +514,8 @@
       "builtin": "内置执行器"
     },
     "execution": {
-      "safe": "安全模式",
-      "native": "原生模式"
+      "safe": "安全运行",
+      "native": "原样运行"
     },
     "approvedBy": {
       "policy": "按规则自动",
