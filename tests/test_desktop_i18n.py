@@ -358,3 +358,15 @@ def test_connect_page_never_handwrites_the_brand():
     # 反向：页面真的从壳带来的参数取名字，且文案真的用到了占位符
     assert "q.get('product')" in html and "q.get('dist')" in html
     assert "{product}" in html and "{dist}" in html
+
+
+def test_macos_info_plist_declares_both_ui_languages():
+    """#2868：AppKit 在「文件」菜单里自己加的系统项（Close All / 全部关闭）按 Info.plist 声明的语言本地化；
+    不声明 `CFBundleLocalizations` 就全落回英文。壳的两种界面语言都要在里面。Tauri 构建会把 src-tauri/Info.plist 并进应用的 Info.plist。"""
+    import plistlib
+    from pathlib import Path
+
+    plist = plistlib.loads(
+        (Path(__file__).resolve().parents[1] / "src-tauri" / "Info.plist").read_bytes()
+    )
+    assert {"en", "zh-Hans"} <= set(plist["CFBundleLocalizations"])
