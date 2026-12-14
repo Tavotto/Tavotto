@@ -11,7 +11,7 @@ const pageHeight = 112.5
 
 // The four corners are distinct. The black surround must disappear when cropped.
 // Use a real PNG with no associated script, generated in the test browser.
-async function makeImage(page: Page, camera: boolean) {
+async function makeImage(page: Page, camera: boolean, storedXDpi = 300) {
   const data = await page.evaluate(() => {
     const image = document.createElement('canvas')
     image.width = 360
@@ -33,8 +33,8 @@ async function makeImage(page: Page, camera: boolean) {
     'image = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB").transpose(Image.Transpose.ROTATE_90)',
     'exif = image.getexif()',
     'exif[274] = 6',
-    'image.save(sys.stdout.buffer, format="JPEG", exif=exif, quality=99, subsampling=0, dpi=(300, 300))',
-  ].join('\n')], { input: pixels })
+    'image.save(sys.stdout.buffer, format="JPEG", exif=exif, quality=99, subsampling=0, dpi=(int(sys.argv[1]), 300))',
+  ].join('\n'), String(storedXDpi)], { input: pixels })
 }
 
 // The saved line is red and low. The live edit is cyan and mirrored to the top.
@@ -129,16 +129,19 @@ for (const [scope, fileId] of [
   ['original', 'lab.png'],
   ['original', 'camera.jpg'],
   ['original', 'plain.jpg'],
+  ['original', 'uncut.jpg'],
   ['canvas', 'lab.png'],
 ] as const) {
-  // A single unannotated image takes the LookFrame path, not the composite page renderer.
-  const plain = fileId === 'plain.jpg'
+  // An unedited photo uses a plain img. The transformed one uses LookFrame.
+  const uncut = fileId === 'uncut.jpg'
+  const plain = uncut || fileId === 'plain.jpg'
   // At 300 dpi each 1.27 mm is 15 pixels. Trim left and bottom, add space above and right.
   const framePad = fileId === 'camera.jpg' ? { l: -1.27, t: 1.27, r: 2.54, b: -1.27 } : undefined
-  test(`${scope} ${fileId} keeps crop and transforms${plain ? '' : ', mask and annotation'} on canvas, preview and disk`, async ({ app, page }, testInfo) => {
+  const content = uncut ? 'physical proportions' : plain ? 'crop and transforms' : 'crop and transforms, mask and annotation'
+  test(`${scope} ${fileId} keeps ${content} on canvas, preview and disk`, async ({ app, page }, testInfo) => {
     const figures = testInfo.outputPath('figures')
     mkdirSync(figures, { recursive: true })
-    writeFileSync(path.join(figures, fileId), await makeImage(page, fileId.endsWith('.jpg')))
+    writeFileSync(path.join(figures, fileId), await makeImage(page, fileId.endsWith('.jpg'), uncut ? 150 : 300))
     if (scope === 'canvas') makePlot(figures)
     const { baseURL } = await app({ figures })
     const pj = (await (await page.request.get(`${baseURL}/api/projects`)).json()).default
@@ -152,7 +155,11 @@ for (const [scope, fileId] of [
       // Both edges are fractional. Rounding the span would produce 241 × 161.
       crop: { x: 59.7 / 360, y: 19.7 / 240, w: 240.6 / 360, h: 160.6 / 240 }, flipH: true, rotation: 90, groupId: 'clip',
     }
-    const objects = plain ? [{ ...photo, flipH: false, flipV: true, groupId: undefined }] : [
+    // Upright pixels are 360 × 240 at 300 × 150 dpi. The physical photo is portrait.
+    if (uncut) expect(info).toMatchObject({ native_w_mm: 30.48, native_h_mm: 40.64 })
+    const objects = uncut
+      ? [{ ...photo, h: 80, crop: undefined, flipH: false, rotation: 0, groupId: undefined }]
+      : plain ? [{ ...photo, flipH: false, flipV: true, groupId: undefined }] : [
       photo,
       { id: 'mask', type: 'shape', shape: 'rect', x: 24, y: 11.25, w: 51, h: 90, strokePt: 0.5,
         color: '#000000', fill: null, groupId: 'clip', hidden: true, clipMask: true },
@@ -197,7 +204,9 @@ for (const [scope, fileId] of [
     await expect(page.locator('[data-view-tweening]')).toHaveCount(0)
     // Mirror left/right, then rotate clockwise. The left strip is clipped to white.
     // The pink label is vertical, so a point above its centre must still be pink.
-    const local = plain
+    const local = uncut
+      ? [[0.3, 0.2], [0.7, 0.2], [0.3, 0.65], [0.7, 0.65], [0.5, 0.91]]
+      : plain
       ? [[0.04, 0.04], [0.96, 0.04], [0.04, 0.96], [0.96, 0.96]]
       : [[0.3, 0.2], [0.8, 0.2], [0.3, 0.8], [0.8, 0.8], [framePad ? 0.12 : 0.08, 0.3],
          [0.5, 0.4], [0.97, 0.025], [0.3, framePad ? 0.88 : 0.975]]
@@ -206,7 +215,9 @@ for (const [scope, fileId] of [
       if (framePad) return [(160 * x - 15) / 175, (240 * y + 15) / 240]
       return [x, y]
     })
-    const expected = plain
+    const expected = uncut
+      ? [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 0, 0]]
+      : plain
       ? [[1, 0, 0], [0, 0, 1], [0, 1, 0], [1, 1, 0]]
       : [[1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 1]]
     if (framePad) {
@@ -228,6 +239,9 @@ for (const [scope, fileId] of [
       await testInfo.attach(name, { path: output, contentType: mime })
       const actual = await sample(page, image, points, mime, scope === 'canvas')
       expect(actual.colors, name).toEqual(expected)
+      if (uncut && name !== 'export') {
+        expect(image.readUInt32BE(16) / image.readUInt32BE(20), name).toBeCloseTo(0.75, 1)
+      }
       if (scope === 'canvas') expect(actual.lines, name + ' wrapped label').toBe(2)
     }
     await expect.poll(() => page.locator('[data-object-id="lab"] img').evaluateAll(
@@ -254,7 +268,7 @@ for (const [scope, fileId] of [
     await page.keyboard.press('ControlOrMeta+e')
     const dialog = page.locator('[data-dialog="export"]')
     const stage = dialog.locator('[data-export-preview-stage]')
-    const preview = plain ? stage : stage.locator('[data-canvas-thumb]')
+    const preview = uncut ? stage.locator('img[data-export-thumb="file"]') : plain ? stage : stage.locator('[data-canvas-thumb]')
     if (plain) {
       const image = stage.locator('img[data-export-thumb="file"]')
       await expect(image).toBeVisible()
@@ -279,7 +293,8 @@ for (const [scope, fileId] of [
     const payload = response.request().postDataJSON()
     expect(payload.scope).toBe(scope)
     const source = scope === 'original' ? payload.original : payload.canvas.objects[0]
-    expect(source).toMatchObject({
+    if (uncut) expect(source.crop).toBeUndefined()
+    else expect(source).toMatchObject({
       crop: { x: 60 / 360, y: 20 / 240, w: 240 / 360, h: 160 / 240 }, rotation: 90,
       ...(plain ? { flip_v: true } : { flip_h: true }),
       ...(framePad ? { pad_mm: [-1.27, 1.27, 2.54, -1.27] } : {}),
@@ -300,7 +315,8 @@ for (const [scope, fileId] of [
       const file = readFileSync(path.join(job.export_dir, out.name))
       if (format === 'png') {
         const width = file.readUInt32BE(16), height = file.readUInt32BE(20)
-        expect([width, height]).toEqual(scope === 'original' ? [framePad ? 175 : 160, 240] : [752, 563])
+        expect([width, height]).toEqual(scope === 'original' ? [uncut ? 360 : framePad ? 175 : 160, 240] : [752, 563])
+        if (uncut) expect(out.manifest.checks.dpi_tag).toBe('verified')
         expect(dimensions).toContain(`${width} × ${height}`)
       }
       await check('export', file, format === 'png' ? 'image/png' : 'image/svg+xml')

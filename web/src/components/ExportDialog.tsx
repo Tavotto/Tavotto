@@ -2611,6 +2611,8 @@ interface FigureThumbSource {
   src: string | null;
   /** 导出页面上这张图的框的宽高比：图幅 × 画布裁剪、转 90° 取倒数（读不到图幅时 4:3） */
   ratio: number;
+  /** 外框已按位图的物理尺寸定好。横纵密度不同时，像素宽高比不能再参与一次适配。 */
+  fitRaster: boolean;
   /** 画布上的裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6）；都没有 = undefined */
   look?: PanelLook;
   /**
@@ -2650,7 +2652,8 @@ function useFigureThumbSource(
   const box = originalExportBox(panel, spec && !spec.fallback ? spec : sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0
     ? { widthMm: sizeMm[0], heightMm: sizeMm[1] } : { widthMm: 4, heightMm: 3 });
   const ratio = box.w / box.h;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain,
+  const fitRaster = spec?.sourceKind === "raster" && !spec.fallback;
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain, fitRaster,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
@@ -2718,7 +2721,7 @@ function FigureThumbArt({
         src={source.src}
         alt=""
         draggable={false}
-        className={source.look ? "block h-full w-full" : "h-full w-full object-contain"}
+        className={cn("block h-full w-full", !source.look && !source.fitRaster && "object-contain")}
       />
     );
     return source.look ? (
@@ -3156,7 +3159,7 @@ function PreviewFigureSurface({
         src={src}
         alt=""
         draggable={false}
-        className={cn("block h-full w-full bg-paper object-contain", shadow && "shadow-page")}
+        className={cn(surface, !source.fitRaster && "object-contain")}
       />
     );
   }
