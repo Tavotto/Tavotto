@@ -21,7 +21,7 @@
 
 # Tavotto: make AI-drawn research figures publication-ready
 
-**AI drew your research figure. Tavotto™ makes it publication-ready.** Tavotto is a free, open-source tool for finishing scientific figures: it opens the figure that an AI assistant or your own Python script already drew (matplotlib today), and you change titles, legends, curves and the page layout on a canvas. The script stays untouched, every edit is saved separately, and before export the figure is checked against a publication profile (font floor, column width, dpi).
+**AI drew your research figure. Tavotto™ makes it publication-ready.** Tavotto is a free, open-source tool for finishing scientific figures. It opens the figure that an AI assistant or your own Python script already drew (matplotlib; ggplot2 is experimental), or draws one from your data file, and you change titles, legends, curves and the page layout on a canvas. The script stays untouched, your edits are saved in the project folder, and before export the figure is checked against a publication profile (font floor, column width, dpi).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/demo.gif" width="100%"
@@ -42,7 +42,7 @@
   <br>
   <a href="#pip-linux-and-servers"><img alt="Install from PyPI" src="https://img.shields.io/badge/PyPI-pipx%20install-2868b7?style=for-the-badge&logo=pypi&logoColor=white&labelColor=1b1b18"></a>
   <a href="#using-tavotto-in-codex-plugin"><img alt="Install the Codex plugin" src="https://img.shields.io/badge/Codex-plugin-2868b7?style=for-the-badge&logo=openai&logoColor=white&labelColor=1b1b18"></a>
-  <a href="#using-tavotto-with-claude-code-beta"><img alt="Install the Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
+  <a href="docs/guide/ai-hosts.md#using-tavotto-with-claude-code-beta"><img alt="Install the Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin%20(Beta)-2868b7?style=for-the-badge&logo=claude&logoColor=white&labelColor=1b1b18"></a>
 </p>
 
 <p align="center"><sub>Needs <b>macOS 14+</b> on Apple Silicon, <b>macOS 15+</b> on Intel, or Windows x64 (Windows on ARM is neither built nor verified). Linux runs from PyPI (beta). What is supported is decided in one place, <a href="docs/support-matrix.json"><code>docs/support-matrix.json</code></a>.</sub></p>
@@ -51,11 +51,11 @@
 
 ### Desktop app in three steps
 
-1. **Install it.** Open the `.dmg` or run the `.exe` from the buttons above. The installer carries its own Python with numpy, matplotlib, pandas, scipy, seaborn and Pillow, so you do not install Python. The download is about 195 MB on macOS and 89 MB on Windows.
-2. **Open your figures.** Drag a matplotlib script (`.py`) onto the window, or open the folder that holds your figure scripts. The home page also offers a guided example.
+1. **Install it.** Open the `.dmg` or run the `.exe` from the buttons above. The installer carries its own Python with numpy, matplotlib, pandas, scipy, seaborn and Pillow, so you do not install Python. The download is about 230 MB on macOS (240 MB for Intel) and 200 MB on Windows.
+2. **Open your figures or your data.** Drag a matplotlib script (`.py`) onto the window, open the folder that holds your figure scripts, or pick a data file with **Draw from data**. A short guided tour, run in the real workspace on an example copy, takes one figure from data to export.
 3. **Edit and export.** Double-click a panel to edit inside it, arrange panels on the page, then press Export. The pre-submission check runs before anything is written.
 
-On Windows, an unsigned installer makes SmartScreen show a prompt on first run: choose *More info → Run anyway*, or check the file against `SHA256SUMS.txt` on the release page first. More: [installation details](docs/guide/install-advanced.md).
+The Windows installer and every program file it installs are code signed. While the signature is still building reputation, SmartScreen may show a prompt on first run: choose *More info → Run anyway*, or check the file against `SHA256SUMS.txt` on the release page first. More: [installation details](docs/guide/install-advanced.md).
 
 ### Use it from an AI coding assistant
 
@@ -85,6 +85,10 @@ pipx install "tavotto[worker]" --index-url https://mirrors.aliyun.com/pypi/simpl
 
 ## What it does
 
+### Start from a data file
+
+Pick a CSV, TSV or Excel file with **Draw from data** and Tavotto shows a few ways to plot it in one large preview. A line under the preview states what the figure was drawn from (groups, values, rows left out and why), and a short list asks only what you know, such as whether error bars show SD, SEM or 95% CI. Nothing is created until you press **Create editable figure**. With an AI connected, **Understand data** suggests figures from the column names and a statistical summary, and **Prepare data with AI** can tidy a messy file into a table; what each one sends, and how to turn it off, is in [docs/privacy.md](docs/privacy.md).
+
 ### Edit inside the figure
 
 Double-click a panel and Tavotto runs your script once and keeps the matplotlib `Figure` in memory. Pick the title, a tick, a curve, the legend or an arrow from the tree or on the canvas, then change its size, colour, dash pattern or position; dragging follows the cursor, and matplotlib runs once when you let go. [What can be edited](docs/guide/editing-reference.md).
@@ -93,21 +97,27 @@ Double-click a panel and Tavotto runs your script once and keeps the matplotlib 
 
 ### Lay out several figures on one page
 
-Place panels on a page measured in millimetres at the size their script drew them, snap and align them, bind them into rows and grids, add (a)(b)(c) labels, and draw arrows, scale bars and zoom boxes on top.
+Place panels on a page measured in millimetres at the size their script drew them, snap and align them, bind them into rows and grids, add (a)(b)(c) labels, and draw arrows, scale bars and zoom boxes on top. For diagrams and finishing touches the canvas also has a pen and pencil, anchor editing, pathfinder operations, gradients and clipping masks, and everything you draw exports to PDF, SVG, EPS and PNG as it looks on the canvas.
 
 ![Layout mode: figures (a), (b) and (c) arranged on a 150 × 125 mm page, with (a) selected and its X, Y, W, H in millimetres on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/layout.png)
 
 ### Check and export for submission
 
-Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at 300 to 1200 ppi; EPS too when you export a single figure that has a script). Alongside, the figure is checked against a publication profile at its final physical size: text under the font floor, the wrong column width, low-dpi rasters. Findings are sorted into to fix, to review, not verifiable and suggestions. They never lock the Export button; anything still unresolved is recorded in a pre-submission check report written with the files. [Formats, levels and profile](docs/guide/export-and-preflight.md).
+Export writes PDF with real vector text, plus PNG, TIFF and SVG (PNG and TIFF at 300 to 1200 ppi; EPS too when you export a single figure that has a script). Alongside, the figure is checked against a publication profile at its final physical size: text under the font floor, the wrong column width, low-dpi rasters. Findings are sorted into to fix, to review, not verifiable and suggestions. They never lock the Export button; anything still unresolved is recorded in a pre-submission check report written with the files. A whole-canvas PDF carries a bookmark and a layer for each panel. [Formats, levels and profile](docs/guide/export-and-preflight.md).
+
+**Share for review** turns a figure or a layout into a link that co-authors can open in a browser, without installing anything, to comment on individual elements. Their comments come back to the **Review** tab, where the assistant can turn them into a change plan.
 
 ![The export dialog: output as whole page or each figure, PDF and PNG at 600 ppi, and the pre-export checks against the default spec showing 1 to review and 3 not verifiable.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/preflight.png)
 
-### Connect your own AI to change the figure
+### Ask your AI to change the figure, and review the plan first
 
-The assistant panel edits the script for you ("move the legend to the top left, 7 pt"). Connect a ChatGPT (Codex) or Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI or Anthropic and others, or any compatible custom endpoint. Your script is snapshotted first, you see the diff, and one click reverts it. This is the only path that touches your script, and you have to start it.
+Tell the assistant what to change ("move the legend to the top left, 7 pt"). It first returns a **change plan**: the revised figure and the exact changes, which you can compare before and after, untick item by item, and apply as one undoable step. When a request needs your script, the Agent works on a private copy, and your script is written only when you press **Apply**, after two backups. Connect a ChatGPT subscription (**Continue with ChatGPT**) or a Claude subscription, an API key from DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian, OpenAI, Anthropic and others, or any compatible custom endpoint; with [Pro](#pro), the built-in Tavotto Agent works without a key of your own. This is the only path that touches your script, and you have to start it.
 
 ![The Connect an AI dialog: DeepSeek, Kimi, Zhipu GLM, MiniMax and Alibaba Bailian, each with a Connect button, and More AI… below.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/connect-ai.png)
+
+### Let Codex or Claude Code work on your layout
+
+Connected through the plugin or **Settings → Figure assistants → AI editors**, an agent can arrange figures, restyle and align the arrows, text and shapes on your layout, and add arrows, labels and significance brackets placed against your data. Each batch is checked before it is saved (inside the page, not covering data or text, within the journal's font size and line width), and the change appears in your open layout as one undoable step. [Setup for each assistant](docs/guide/ai-hosts.md).
 
 ### Open a script in the environment it already runs in
 
@@ -115,9 +125,9 @@ Tavotto looks for the conda, venv or system Python your script was written for a
 
 ![After running a linked script: the asset library shows fig1_kinetics.py as Captured 1 figure, and the figure it produced sits on the canvas, with its position, size and original size on the right.](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/run-script.png)
 
-### Go back to any earlier layout
+### Keep the layout with the project, and go back to any earlier version
 
-The layout timeline keeps a node automatically after you pause editing (at most one every two minutes) and on export, write-back, save, and project open or close. Name the ones you want to keep, compare a node with the current canvas, and restore it; the state before the restore is saved too.
+Your layout is saved into the project folder as you work, so moving or copying the folder takes the layout with it. The timeline keeps a node automatically after you pause editing (at most one every two minutes) and on export, write-back, and project open or close; ⌘S (Ctrl+S) names the current version. Compare a node with the current canvas and restore it; the state before the restore is saved too.
 
 ![The Timeline tab in the right column listing two named moments, "Three panels" and "Bottom row 52 mm", above "Project opened".](https://raw.githubusercontent.com/Tavotto/Tavotto/main/assets/readme/timeline.png)
 
@@ -131,19 +141,25 @@ The layout timeline keeps a node automatically after you pause editing (at most 
 | Several panels on a page in mm | By hand in code | Yes | Yes |
 | Journal rules checked before export | No | No | Yes |
 
-A vector editor is the more powerful drawing tool. It does not know that the thing you clicked is a legend, and it cuts the figure off from the code that drew it.
+A dedicated vector editor still has the larger set of drawing tools. It does not know that the thing you clicked is a legend, and it cuts the figure off from the code that drew it.
+
+## Pro
+
+Everything that is free today stays free. Pro adds new features on top: **Tavotto Agent**, a built-in AI with an allowance, so you need no API key of your own; **Submission check**, which checks every figure against a journal's author guidelines, adjusts what the guidelines state explicitly and saves the files to send with a report; **Auto layout**, which arranges the figures on a page, or the plots inside one figure, in one step; notes on a change plan's revised figure; and 20 new review links a day instead of one. Licences, including a lifetime option, are described on [tavotto.com/premium](https://www.tavotto.com/premium/). Tavotto makes no licence requests until you activate a code.
 
 ## Common questions
 
 **Can I edit a PDF that matplotlib generated?** Yes, when the script that produced it is next to it: `tavotto open figures/Fig1.pdf` matches it to the script in the same project, re-runs it and lets you edit the figure itself, not a flattened picture. A PDF with no script in its project folder can still be placed on a page, arranged, annotated and exported, but not edited inside.
 
-**Does Tavotto change my script?** No. Edits are stored as overrides in the layout and replayed onto a fresh run. "Write back to the original file" is an explicit action, and it can be locked off per project. The optional AI assistant is the other way your script can change, and only when you ask.
+**Does Tavotto change my script?** No. Edits are stored as overrides in the layout and replayed onto a fresh run. "Write back to the original file" is an explicit action, and it can be locked off per project. The optional AI assistant is the other way your script can change, and only when you ask: it shows a change plan first and writes the script only when you press Apply.
 
 **Is my data uploaded?** No. Rendering, layout and export run on your machine. Tavotto does not upload your figures, scripts, projects or data unless you choose a feature that does, such as a review link or Tavotto Agent. If you connect an AI, your request goes to that AI, through its command-line tool or straight to its API, and nowhere else. See [Privacy](#privacy).
 
 **Does it work with figures written by Claude, Codex or ChatGPT?** Yes. Any matplotlib script works, including seaborn and pandas plots. For agents, keep the script and its output in one folder and save the output as vector PDF; the plugin teaches the agent this shape.
 
 **Do I need to install Python?** Not for the desktop app, which carries its own. The PyPI install needs Python 3.10 to 3.14.
+
+**Does it work with R and ggplot2?** Experimentally. Single-panel ggplot2 figures can sit in a layout next to matplotlib figures, and their titles, axis ranges and scales, colours, bars, points, lines and error bars can be edited. R itself is your own installation; **Run with R** finds it. What is covered is listed in [`docs/support-matrix.json`](docs/support-matrix.json).
 
 **What about plotly or Pillow figures?** They are not matplotlib objects, so they cannot be edited inside. Tavotto says so and can ask your connected AI for an editable matplotlib version as a new script, leaving the original alone.
 
@@ -237,11 +253,11 @@ On its own, Tavotto:
 
 Anonymous usage statistics stay **off until you say yes** and never contain figures, scripts, paths or text. Diagnostics bundles are saved locally, redacted, and sent only if you confirm. Details: [docs/privacy.md](docs/privacy.md) and the [event contract](docs/analytics/telemetry-events.md). Where Tavotto keeps its files: [docs/guide/files-and-data.md](docs/guide/files-and-data.md).
 
-Windows installers are signed with the maintainer's Certum code signing certificate once signing is enabled for a release (each release's notes say whether it is); see the [code signing policy](docs/code-signing-policy.md). Report security issues through [private reporting](https://github.com/Tavotto/Tavotto/security/advisories/new), not a public issue.
+The Windows installer and every program file it installs are code signed, with the maintainer's Certum code signing certificate or by the original publisher (Python, Microsoft); see the [code signing policy](docs/code-signing-policy.md). Report security issues through [private reporting](https://github.com/Tavotto/Tavotto/security/advisories/new), not a public issue.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change, which boundaries the codebase keeps, and how the Contributor License Agreement works. When you open your first PR, CI will prompt you to sign online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). When reporting a bug, **Settings → Help & diagnostics → Export diagnostics** collects what is usually needed, with keys and personal paths redacted.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers how to verify a change, which boundaries the codebase keeps, and how the Contributor License Agreement works. When you open your first PR, CI will prompt you to sign online with your GitHub account at [cla.tavotto.com](https://cla.tavotto.com). When reporting a bug, **Settings → Help & diagnostics → Export diagnostics** collects what is usually needed, with keys and personal paths redacted. In the desktop app, **Help → Report an Issue** reaches the author without a GitHub account.
 
 **Contributors: developing from source.** This is for changing Tavotto itself, never a fallback for a failed regular install (needs node and pnpm to build the interface):
 
