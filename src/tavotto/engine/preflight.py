@@ -879,7 +879,7 @@ def _check_axis_label_missing(
     * 坐标轴标题元素 `<axes>.xlabel` / `<axes>.ylabel`（`role == axis_label`）；文字为空的标题 manifest 不登记，所以「没有这个元素」就是没有标题；
     * 这个 axes 下至少有一个画出来的数据元素（`_AXIS_LABEL_DATA_ROLES`），且不是内嵌小图（`inset_of`）；
     * 这一维画出来的刻度文字全是数字（`_numeric_ticks`）——类别 / 日期 / 年份 / 隐藏了刻度的轴（共享轴里面的格子）不判；
-    * 共享这一维范围的轴（`autoscale.peers`）合起来算：组里任何一根有标题就不报，没有的只在组里排第一的那根上报一次。
+    * 共享这一维范围的轴（`autoscale.peers`）合起来算：组里任何一根有标题就不报，没有的只在**组里满足本检查条件的成员**中排第一的那根上报一次。
     * **分组的图整张不判**：任意一根轴是类别 / 组别轴（`_categorical_ticks`，如分组柱图、箱线、小提琴、按组的点图），两根轴都不报；
     x 与 y 各判各的，y 先于 x。与 `preflight.ts` 的 `checkAxisLabelMissing` 同源（golden `axis-label-missing-*`）。"""
     elements = manifest.get("elements") or []
@@ -902,6 +902,9 @@ def _check_axis_label_missing(
                 ticks.setdefault((ax, m.group(1)), []).append(text)
         elif role in _AXIS_LABEL_DATA_ROLES and "." in gid:
             has_data.add(ax)
+    # 先筛出「满足本检查条件」的（axes, 维）：画出来、非内嵌、有数据、非分组图、这一维刻度全是数字
+    eligible: dict[str, set[str]] = {"x": set(), "y": set()}
+    axes_els = []
     for el in elements:
         if el.get("role") != "axes" or not _is_drawn(el, hidden_legends) or el.get("inset_of"):
             continue
@@ -912,19 +915,27 @@ def _check_axis_label_missing(
             ticks.get((ax, "y"), [])
         ):
             continue
+        axes_els.append((ax, el))
+        for dim in ("x", "y"):
+            if _numeric_ticks(ticks.get((ax, dim), [])):
+                eligible[dim].add(ax)
+    for ax, el in axes_els:
         peers = (
             (el.get("autoscale") or {}).get("peers")
             if isinstance(el.get("autoscale"), dict)
             else None
         )
         for dim in ("y", "x"):
-            if not _numeric_ticks(ticks.get((ax, dim), [])):
+            if ax not in eligible[dim]:
                 continue
             group = {ax}
             shared = peers.get(dim) if isinstance(peers, dict) else None
             if isinstance(shared, list):
                 group |= {str(g) for g in shared}
-            if any(f"{g}.{dim}label" in labelled for g in group) or ax != min(group):
+            # 有标题看整组；代表只从组里满足条件的成员里挑（`sharex` 时只有底下一格画刻度，不能让没刻度的那格占着代表位）
+            if any(f"{g}.{dim}label" in labelled for g in group):
+                continue
+            if ax != min(group & eligible[dim]):
                 continue
             word = "纵轴" if dim == "y" else "横轴"
             sink.add(

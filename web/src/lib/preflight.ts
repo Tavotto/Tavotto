@@ -943,20 +943,31 @@ function checkAxisLabelMissing(
       hasData.add(ax)
     }
   }
+  // 先筛出「满足本检查条件」的（axes, 维）：画出来、非内嵌、有数据、非分组图、这一维刻度全是数字
+  const eligible = { x: new Set<string>(), y: new Set<string>() }
+  const axesEls: Array<{ ax: string; el: (typeof elements)[number] }> = []
   for (const el of elements) {
     if (el.role !== 'axes' || !isDrawn(el, hidden) || el.inset_of) continue
     const ax = el.gid
     if (!hasData.has(ax)) continue
     // 分组的图整张不判：任意一根轴是类别 / 组别轴，两根轴都不报
     if (categoricalTicks(ticks.get(`${ax}|x`) ?? []) || categoricalTicks(ticks.get(`${ax}|y`) ?? [])) continue
+    axesEls.push({ ax, el })
+    for (const dim of ['x', 'y'] as const) {
+      if (numericTicks(ticks.get(`${ax}|${dim}`) ?? [])) eligible[dim].add(ax)
+    }
+  }
+  for (const { ax, el } of axesEls) {
     const peers = el.autoscale && typeof el.autoscale === 'object' ? el.autoscale.peers : undefined
     for (const dim of ['y', 'x'] as const) {
-      if (!numericTicks(ticks.get(`${ax}|${dim}`) ?? [])) continue
+      if (!eligible[dim].has(ax)) continue
       const group = new Set<string>([ax])
       const shared = peers && typeof peers === 'object' ? peers[dim] : undefined
       if (Array.isArray(shared)) for (const g of shared) group.add(String(g))
-      const first = [...group].sort()[0]
-      if ([...group].some((g) => labelled.has(`${g}.${dim}label`)) || ax !== first) continue
+      // 有标题看整组；代表只从组里满足条件的成员里挑（sharex 时只有底下一格画刻度）
+      if ([...group].some((g) => labelled.has(`${g}.${dim}label`))) continue
+      const first = [...group].filter((g) => eligible[dim].has(g)).sort()[0]
+      if (ax !== first) continue
       sink.add(
         'axis-label-missing',
         pf(dim === 'y' ? 'axisLabelMissingY' : 'axisLabelMissingX'),

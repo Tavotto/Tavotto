@@ -1770,6 +1770,23 @@ def cases() -> list[dict]:
     ]
     out.append(_label_case("axis-label-shared-y-one-titled-no-report", two([YL], [])))
     out.append(_label_case("axis-label-shared-y-none-titled-reports-once", two([], [])))
+    # Codex P2：sharex 上下两格，只有下格画 x 刻度；两格都没有 x 标题 → 在下格（唯一满足条件的成员）上报
+    out.append(
+        _label_case(
+            "axis-label-shared-x-only-bottom-ticks-reports",
+            [
+                _axes_el("axes_0", peers={"x": ["axes_1"], "y": []}),
+                _axes_el("axes_1", peers={"x": ["axes_0"], "y": []}),
+                _el("axes_0.lines_0", "line", linewidth=1.0, marker="o", label="a"),
+                _el("axes_1.lines_0", "line", linewidth=1.0, marker="o", label="b"),
+                YL,
+                _el("axes_1.ylabel", "axis_label", text="b (a.u.)"),
+                *_ticks("axes_0", "y", NUM),
+                *_ticks("axes_1", "y", NUM),
+                *_ticks("axes_1", "x", NUM),
+            ],
+        )
+    )
     out.append(
         _label_case(
             "axis-label-unshared-second-axes-reports",

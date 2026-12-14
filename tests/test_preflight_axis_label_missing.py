@@ -98,6 +98,11 @@ CASES = {
         'fig, axs = plt.subplots(2, 1, sharex=True)\naxs[0].plot([0, 5, 10], [1, 2, 4])\naxs[1].plot([0, 5, 10], [2, 3, 1])\naxs[0].set_ylabel("a (a.u.)")\naxs[1].set_ylabel("b (a.u.)")\naxs[1].set_xlabel("time (h)")',
         [],
     ),
+    # Codex P2：sharex 时只有底下一格画 x 刻度，两格都没有 x 标题也要报（代表只从满足条件的成员里挑）
+    "shared_x_stacked_none_titled": (
+        'fig, axs = plt.subplots(2, 1, sharex=True)\naxs[0].plot([0, 5, 10], [1, 2, 4])\naxs[1].plot([0, 5, 10], [2, 3, 1])\naxs[0].set_ylabel("a (a.u.)")\naxs[1].set_ylabel("b (a.u.)")',
+        ["axisLabelMissingX"],
+    ),
     "unshared_second_panel": (
         'fig, axs = plt.subplots(1, 2)\naxs[0].plot([0, 5, 10], [1, 2, 4])\naxs[1].plot([0, 5, 10], [2, 3, 1])\naxs[0].set_ylabel("a (a.u.)")\naxs[0].set_xlabel("time (h)")\naxs[1].set_xlabel("time (h)")',
         ["axisLabelMissingY"],
