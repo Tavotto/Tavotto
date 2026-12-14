@@ -556,6 +556,16 @@ for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: Box
         ns["_bbox"](blk, "rounded", v)
     ns["_bbox"](blk, "pad", 0.9)
     out["seq_" + name] = [look(hot), look(cold), look(blk)]
+# 改过内边距之后脚本自己又 set_boxstyle（native 会话脚本继续跑、rebase 后重放）：脚本新设的才是原样，重放不许换回旧的
+a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+for t in (a, b):
+    t.get_bbox_patch().set_boxstyle("square,pad=0.3")
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+out["rescripted"] = [look(a), look(b)]
 print(json.dumps(out))
 """
 
@@ -588,6 +598,7 @@ def test_block_bbox_matches_the_engine():
     assert got["reshape"][0][5:] == ["Square", 0.5]
     assert got["seq_custom"][0][5:] == ["Centered", 0.9]
     assert got["seq_larrow"][0][5:] == ["LArrow", 0.9]
+    assert got["rescripted"][0][5:] == ["Square", 0.9]
 
 
 # ---------------------------------------------------------------------- 表态

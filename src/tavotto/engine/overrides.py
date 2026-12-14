@@ -2749,17 +2749,20 @@ def _boxstyle_info(p) -> tuple[float, bool]:
     return float(getattr(bs, "pad", 0.3)), isinstance(bs, BoxStyle.Round)
 
 
-#: 框上记一份**脚本原样**的框样式（首次改内边距 / 圆角之前那一刻）：`_boxstyle_set` 一律从它派生，不从「此刻」派生。
+#: 框上记一份**脚本原样**的框样式与**我们最后写上去的**那个：`(原样, 已写)`。`_boxstyle_set` 一律从原样派生。
+#: 框上此刻的样式两者都不是 = 脚本自己又 `set_boxstyle` 过（native 会话里脚本继续跑、rebase 重新插桩后重放）：
+#: 那才是新的脚本原样，旧记录作废——不然重放会把脚本新设的样式换回旧的（Codex #2935 P1）。
 _SCRIPT_BOXSTYLE = "_mm_script_boxstyle"
 
 
 def _script_boxstyle(p):
-    """这个框脚本原样的框样式（没记过就是此刻的，并记下）。图内副本建框时也取它（`_ensure_copy`）。"""
-    style = getattr(p, _SCRIPT_BOXSTYLE, None)
-    if style is None:
-        style = p.get_boxstyle()
-        setattr(p, _SCRIPT_BOXSTYLE, style)
-    return style
+    """这个框脚本原样的框样式（记录失效或没记过就取此刻的，并记下）。图内副本建框时也取它（`_ensure_copy`）。"""
+    cur = p.get_boxstyle()
+    orig, written = getattr(p, _SCRIPT_BOXSTYLE, None) or (None, None)
+    if orig is None or (cur is not orig and cur is not written):
+        orig = cur
+        setattr(p, _SCRIPT_BOXSTYLE, (orig, None))
+    return orig
 
 
 def _boxstyle_set(p, pad=None, rounded=None) -> None:
@@ -2776,8 +2779,9 @@ def _boxstyle_set(p, pad=None, rounded=None) -> None:
         kept = copy.copy(base)
         kept.pad = pad
         p.set_boxstyle(kept)
-        return
-    p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
+    else:
+        p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
+    setattr(p, _SCRIPT_BOXSTYLE, (base, p.get_boxstyle()))
 
 
 def _set_bbox_visible(t: Text, v) -> None:
