@@ -13,7 +13,8 @@
  * 浏览器的最小字号钳制（部分中文环境 12 px）在缩略图的小字号下又会让字比例失真。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from 'react'
-import { mathPathData, useMathBoxes } from '@/lib/mathtext'
+import { useExportPreviewPart } from '@/hooks/useExportPreviewStatus'
+import { mathInterrupted, mathPathData, useMathBoxes } from '@/lib/mathtext'
 import { SCRIPT_SIZE, SUB_DROP, SUP_RISE, type TextRun } from '@/lib/richText'
 
 /** 一段文字片段 → tspan（上下标 / 斜体 / 粗体）；纯文字原样 */
@@ -66,6 +67,9 @@ export function ThumbMathLine({
 }) {
   const srcs = runs.filter((r) => r.math).map((r) => r.text)
   const boxes = useMathBoxes(srcs, family)
+  // 语法错误时文件也会保留源码。等待结果或排版中断时，源码还不能代表导出结果。
+  useExportPreviewPart(srcs.some(src => mathInterrupted(src, family)) ? 'incomplete'
+    : boxes.some(box => !box) ? 'loading' : null)
   const segs: Seg[] = []
   let k = 0
   for (const r of runs) {

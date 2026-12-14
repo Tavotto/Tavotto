@@ -113,17 +113,33 @@ test(
     const objects = page.locator('[data-canvas-stage] [data-object-id]')
     await expect(objects).toHaveCount(1)
     const field = page.locator('[data-text-content]')
+    const typeset = (url: URL) => url.pathname === '/api/mathtext'
+    let release!: () => void
+    const delayed = new Promise<void>(resolve => { release = resolve })
+    await page.route(typeset, async route => {
+      await delayed
+      await route.fulfill({ status: 503, json: { error: 'busy' } })
+    })
     await field.locator('[data-rich-action="mode"]').click()
     await field.locator('[data-rich-source]').fill('k = $\\frac{a}{b}$ mol')
     await field.locator('[data-rich-action="mode"]').click()
-    await expect(objects.first().locator('[data-math-state="ok"]')).toHaveCount(1, { timeout: 60_000 })
-
-    await page.locator('[data-canvas-stage]').click({ position: { x: 5, y: 5 } })
-    await page.keyboard.press('ControlOrMeta+e')
     const dialog = page.getByRole('dialog')
-    await expect(dialog).toBeVisible()
     const line = dialog.locator('[data-export-preview-stage] [data-thumb-math-line]')
-    await expect(line).toHaveCount(1, { timeout: 30_000 })
+    const status = dialog.locator('[data-export-preview-status]')
+    try {
+      await expect(objects.locator('[data-math-state="pending"]')).toHaveCount(1)
+      await page.locator('[data-canvas-stage]').click({ position: { x: 5, y: 5 } })
+      await page.keyboard.press('ControlOrMeta+e')
+      await expect(line).toContainText('frac')
+      await expect(status).toHaveAttribute('data-export-preview-status', 'loading')
+    } finally {
+      release()
+    }
+    await expect(status).toHaveAttribute('data-export-preview-status', 'incomplete')
+    await page.unroute(typeset)
+    await dialog.locator('[data-export-preview-retry]').click()
+    await expect(objects.locator('[data-math-state="ok"]')).toHaveCount(1, { timeout: 60_000 })
+    await expect(status).toHaveCount(0)
     const formula = line.locator('[data-thumb-math]')
     await expect(formula).toHaveCount(1)
     await expect(line).not.toContainText('frac')

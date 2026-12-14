@@ -22,6 +22,8 @@ import { literal } from '@/i18n'
 import { TEXT_BASELINE_BELOW_CENTER_PER_MILLE } from '@/lib/typography'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { CanvasThumb } from '@/components/CanvasThumb'
+import { ExportPreviewScope, useExportPreviewStatus } from '@/hooks/useExportPreviewStatus'
+import { MathFormula } from '@/components/ui/MathFormula'
 import { TimelinePanel } from '@/components/VersionDialog'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -189,13 +191,16 @@ describe('透明背景（导出对话框用）：默认行为一字不变', () =
     expect(plain).toContain('fill="var(--color-paper)"')
   })
 
-  it('transparent：页面填棋盘格图案，图案只用纸白与纸墨（两套主题同值）；对象照画', async () => {
+  it('transparent：页面和画布用同一对不透明纸色画棋盘格；对象照画', async () => {
     const svg = await draw(<CanvasThumb page={PAGE} objects={objs} transparent />)
     const page = svg.querySelector('[data-thumb-page]')!
     const id = svg.querySelector('pattern')!.id
     expect(page.getAttribute('fill')).toBe(`url(#${id})`)
-    expect(svg.querySelector('pattern')!.innerHTML).toContain('var(--color-paper-ink)')
-    expect(svg.querySelector('pattern')!.innerHTML).not.toMatch(/#[0-9a-f]{3,6}/i)
+    const squares = [...svg.querySelectorAll('pattern rect')]
+    expect(squares.map(r => r.getAttribute('fill'))).toEqual([
+      'var(--color-paper)', 'var(--color-paper-checker)', 'var(--color-paper-checker)',
+    ])
+    for (const square of squares) expect(square.getAttribute('fill-opacity') ?? '1').toBe('1')
     expect(svg.textContent).toContain('标题')
   })
 })
@@ -453,6 +458,60 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
     const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportPreview />)
     expect(svg.querySelector('[data-thumb-math-line]')!.textContent).toBe('k = $x^2$ ok')
     expect(svg.querySelector('path[data-thumb-math]')).toBeNull()
+  })
+
+  function MathStatus() {
+    return <output>{useExportPreviewStatus()}</output>
+  }
+
+  it.each(['offline', 'no_runtime', 'child_failed: TimeoutExpired', 'missing'])(
+    '公式排版中断（%s）：标记未完成，重试成功后画布和预览一起恢复',
+    async reason => {
+      function request() {
+        let resolve!: (response: Response) => void
+        let reject!: (reason: unknown) => void
+        const promise = new Promise<Response>((done, fail) => { resolve = done; reject = fail })
+        return { promise, resolve, reject }
+      }
+      const first = request()
+      const retry = request()
+      const fetch = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
+      vi.stubGlobal('fetch', fetch)
+      const view = (attempt: number) => (
+        <>
+          <MathFormula src="x^2" family="serif" sizePx={12} />
+          <ExportPreviewScope>
+            <CanvasThumb key={attempt} page={PAGE} objects={[formula]} exportPreview />
+            <MathStatus />
+          </ExportPreviewScope>
+        </>
+      )
+      const status = () => container.querySelector('output')?.textContent
+      await render(view(0))
+      expect(status()).toBe('loading')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        if (reason === 'offline') first.reject(new TypeError('offline'))
+        else first.resolve(Response.json({ ok: true, results: reason === 'missing' ? [] : [{ ok: false, error: reason }] }))
+      })
+      expect(status()).toBe('incomplete')
+      await act(async () => root.render(<TooltipProvider>{view(0)}</TooltipProvider>))
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await act(async () => root.render(<TooltipProvider>{view(1)}</TooltipProvider>))
+      expect(status()).toBe('loading')
+      expect(fetch).toHaveBeenCalledTimes(2)
+      await act(async () => retry.resolve(Response.json({ ok: true, results: [okBox] })))
+      expect(status()).toBe('')
+      expect(container.querySelector('[data-math-state="ok"]')).not.toBeNull()
+      expect(container.querySelector('path[data-thumb-math]')?.getAttribute('d')).toBe('M 0 0 L 2 0 Z')
+    },
+  )
+
+  it('公式语法错误在预览和导出都保留原文，不提示重试', async () => {
+    stub({ ok: false, error: 'syntax' })
+    await render(<ExportPreviewScope><CanvasThumb page={PAGE} objects={[formula]} exportPreview /><MathStatus /></ExportPreviewScope>)
+    expect(container.querySelector('[data-thumb-math-line]')?.textContent).toBe('k = $x^2$ ok')
+    expect(container.querySelector('output')?.textContent).toBe('')
   })
 
   it('排不出来：照源码画（$…$），与画布同一个退路', async () => {

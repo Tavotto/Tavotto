@@ -17,6 +17,7 @@ import { useExportPreviewImage } from '@/hooks/useExportPreviewStatus'
 import { needsTransparentPreview } from '@/lib/scriptedBitmaps'
 import { panelSrc, renderUrl, runtimePreviewUrl } from '@/lib/api'
 import { useRetryingSrc } from '@/lib/imgRetry'
+import { PAPER, PAPER_CHECKER } from '@/lib/paperBackground'
 import { cn } from '@/lib/utils'
 import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
@@ -154,11 +155,11 @@ export function CanvasThumb({
           <rect x={0} y={0} width={w} height={h} rx={radius} />
         </clipPath>
         {showChecker && (
-          // 纸白底 + 纸墨 10% 的格：纸上的记号用纸上的墨，两套主题同值，不抢画面
+          // 与画布和单图预览共用不透明的纸色，避免缩略图另叠一层半透明的墨。
           <pattern id={checker} width={2 * cell} height={2 * cell} patternUnits="userSpaceOnUse">
-            <rect width={2 * cell} height={2 * cell} fill="var(--color-paper)" />
-            <rect width={cell} height={cell} fill="var(--color-paper-ink)" fillOpacity={0.1} />
-            <rect x={cell} y={cell} width={cell} height={cell} fill="var(--color-paper-ink)" fillOpacity={0.1} />
+            <rect width={2 * cell} height={2 * cell} fill={PAPER} />
+            <rect width={cell} height={cell} fill={PAPER_CHECKER} />
+            <rect x={cell} y={cell} width={cell} height={cell} fill={PAPER_CHECKER} />
           </pattern>
         )}
       </defs>
@@ -170,7 +171,7 @@ export function CanvasThumb({
         width={w}
         height={h}
         rx={radius}
-        fill={showChecker ? `url(#${checker})` : 'var(--color-paper)'}
+        fill={showChecker ? `url(#${checker})` : PAPER}
         data-thumb-transparent={showChecker ? '' : undefined}
         stroke={flush ? 'none' : 'var(--color-border-strong)'}
         strokeWidth={1}

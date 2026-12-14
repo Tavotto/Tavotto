@@ -26,7 +26,6 @@
   "web/e2e/error-recovery-en.spec.ts": 21,
   "web/e2e/exec-trace-perf.spec.ts": 1,
   "web/e2e/exec-trace.spec.ts": 5,
-  "web/e2e/export-preview.spec.ts": 1,
   "web/e2e/fake-realtime.spec.ts": 1,
   "web/e2e/features.spec.ts": 15,
   "web/e2e/figure-edge-resize.spec.ts": 1,
