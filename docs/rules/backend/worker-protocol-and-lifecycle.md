@@ -86,6 +86,9 @@ order: 60
   （test_export_is_state_neutral 看护）。**中立的是 override 状态，不是 matplotlib 的
   绘制缓存**：那次别的 dpi 的 savefig 会把图例文字的像素偏移留在 figure 上，manifest
   对此的防线在自己那边（隐藏图例按文档 dpi 现排，`legend-model.md`），不在这里补 draw。
+  `/api/engine/preview_png` 的常驻 worker 路径按请求分配临时文件。页签与主预览即使取同一面板、
+  同一变体、同一宽度也不能共享可写文件。会话内读完字节后只回收本次在输出目录生成的文件，
+  HTTP 响应直接持有字节（`tests/test_engine_variants.py`）。
 - **worker 请求一律有超时**（`pool.BUILD_TIMEOUT/REQUEST_TIMEOUT/EXPORT_TIMEOUT`；
   build 用**静默看门狗**而不是平坦上限（ADR 0050）：`worker.log` 还在长就一直等，
   连着 `BUILD_IDLE_TIMEOUT`（20 分钟）没长才判死，`BUILD_HARD_TIMEOUT`（4 小时）

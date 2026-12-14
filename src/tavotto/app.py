@@ -18176,9 +18176,9 @@ def api_engine_preview_png():
     另一个面板的图」。这里走 worker 的 `preview_png`（应用 patches → 出图 →
     还原，状态中立），每个变体各拿各的。
 
-    落盘文件名带 patches 哈希前 12 位：同一 stem 的多个变体、多个标签页并发
-    取图时不会互相覆盖对方的临时文件。哈希前缀（`sha256:`）**必须去掉**——
-    冒号在 Windows 上不是合法文件名字符。
+    文件名带 patches 哈希前 12 位和请求自己的随机后缀。即使同一变体同时
+    请求多份图片，也不能在上一次响应取走像素前覆盖文件。去掉 `sha256:`
+    前缀，冒号在 Windows 上不是合法文件名字符。
     """
     body = request.get_json(force=True)
     origin = _figure_origin_request(body)
@@ -18243,18 +18243,32 @@ def api_engine_preview_png():
         )
         resp.headers["Cache-Control"] = "no-store"
         return resp
-    tag = "v" + engine_patchspec.patch_hash(patches).split(":")[-1][:12]
+
+    def read_preview(wk, st):
+        # 页签和大预览常在同一帧取同一个变体。即使宽度相同，下一次 savefig
+        # 也会先截断前一个文件。握着会话时取走本次的像素，响应不再依赖缓存路径。
+        digest = engine_patchspec.patch_hash(patches).split(":")[-1][:12]
+        tag = f"v{digest}-{uuid.uuid4().hex[:16]}"
+        path = Path(wk.preview_png(st, patches, w, tag=tag))
+        try:
+            return path.read_bytes()
+        finally:
+            # worker 可能返回解析过软链接的路径。核对目录实体和本次请求的文件名。
+            out_dir = getattr(wk, "out_dir", None)
+            if (
+                out_dir is not None
+                and path.name == f"{st}__{tag}.png"
+                and (path.parent == out_dir or path.parent.samefile(out_dir))
+            ):
+                path.unlink(missing_ok=True)
+
     try:
-        worker, stem, path = _engine_attempt(
-            body.get("id", ""),
-            worker,
-            stem,
-            lambda wk, st: wk.preview_png(st, patches, w, tag=tag),
-            artifact_source=artifact_source,
+        _, _, pixels = _engine_attempt(
+            rel_id, worker, stem, read_preview, artifact_source=artifact_source
         )
     except engine_pool.WorkerError as exc:
         return jsonify(_worker_error_payload(exc)), 500
-    resp = send_file(path, mimetype="image/png")
+    resp = send_file(io.BytesIO(pixels), mimetype="image/png")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
