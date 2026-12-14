@@ -193,3 +193,73 @@ def write_back(path: Path = LAYOUT_FILE) -> list[tuple[dict, dict]]:
         c["status"] = m["verdict"]
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return rows
+
+
+# --------------------------------------------------------------------------- 模型臂（连了 AI 的用户看到的第一张图）
+def run_model(case: dict, root: Path, *, conn: dict, post=None, request_budget=None) -> dict:
+    """连了 AI 时用户最终看到的第一张图：先出一次（规则臂）→ 同步等「读懂数据」→ 用户什么都没动，前端把建议直接并进 `answers` / 表头行
+    （`dataFigureStore.onUnderstood` 的自动套用）→ 再出一次。返回与 `run` 同形，另带 `understanding`（任务结局）与 `wide`（建议里的排布）。"""
+    from tavotto.engine import ai_data_roles as R  # noqa: PLC0415
+
+    folder = materialize(case, root)
+    extra = {"post": post} if post is not None else {}
+    if request_budget is not None:
+        extra["request_budget"] = request_budget
+    old = R.set_overrides(conn=conn, sync=True, **extra)
+    try:
+        first = P.propose(
+            root, project=PROJECT, folder=folder, hint=case.get("hint"), render="lazy"
+        )
+        und = first.get("understanding") or {}
+        answers = und.get("answers") or {} if und.get("state") == "ready" else {}
+        header_rows = und.get("header_rows") or {} if und.get("state") == "ready" else {}
+        if answers or header_rows:
+            resp = P.propose(
+                root,
+                project=PROJECT,
+                folder=folder,
+                hint=case.get("hint"),
+                render="lazy",
+                answers=dict(answers),
+                header_rows=dict(header_rows),
+                understand=False,
+            )
+        else:
+            resp = first
+    finally:
+        R.restore_overrides(old)
+    items = resp.get("items") or []
+    top = next((it for it in items if it.get("recommended")), items[0] if items else None)
+    drawn = (top or {}).get("values") or {}
+    return {
+        "kind": resp.get("kind"),
+        "top": RC.method_of(top) if top else None,
+        "x": drawn.get("x"),
+        "y": list(drawn.get("y") or []),
+        "replicates": bool(drawn.get("replicates")),
+        "reasons": resp.get("reasons"),
+        "understanding": und.get("state") or "off",
+        "wide": answers.get("wide"),
+    }
+
+
+def judge_model(case: dict, got: dict) -> dict:
+    """模型臂的判定：先判「不许」（任何用例都判）；再按期望判对错——按裁决要用户点选的用例，期望取点选后的那一份（自动套用就是替用户点了）；
+    确认类（配对等）没有点选后的期望，只判不许。"""
+    if got["kind"] != "candidates":
+        return {
+            "verdict": "asks" if got["kind"] == "ask" else "unreadable",
+            "misses": [str(got["kind"])],
+        }
+    harm = _misses(case.get("expect") or {}, got, harm_only=True)
+    if harm:
+        return {"verdict": "wrong", "misses": harm}
+    needs = case.get("needs")
+    if needs:
+        after = needs.get("after")
+        if not after:
+            return {"verdict": "needs", "misses": []}
+        misses = _misses({"acceptable_top": after["acceptable_top"]}, got)
+    else:
+        misses = _misses(case.get("expect") or {}, got)
+    return {"verdict": "wrong" if misses else "ok", "misses": misses}

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -119,6 +120,33 @@ def reorder(items: Sequence[Candidate], purpose: str) -> tuple[Candidate, ...]:
     """稳定分区：这个目的对应的那几个码排到前面，其余与每一类内部都保持原来的相对顺序。是 `items` 的一个排列。"""
     front = _front(purpose, items)
     return tuple([c for c in items if c.code in front] + [c for c in items if c.code not in front])
+
+
+#: 用户那句话里明说「看分布」（外部评审 2026-12-11 P8 的结论：唯一能由规则补回的一条，RC-P02B「想看每组数值的分布形状」）。
+#: 只认这一种目的、只认明说的词：「平面 / 空间分布」是位置上的量（看关系的平面分布图），不算；前面带否定 / 是否的不算
+_SAID_DISTRIBUTION = re.compile(
+    r"(?<![平空]面)(?<!空间)分布|\bdistributions?\b|\bhistograms?\b|直方图", re.I
+)
+#: 只认真正的否定说法（「不同」「分别」「非正态」不是否定，Codex #2845 P2）
+_SAID_NOT = re.compile(
+    r"不(?:用|要|想|需|必|看|画)|没(?:有|必要)|(?<!分)别(?:看|画|用)|勿|无[需须]|是否|\b(?:no|not|without)\b|n['’]t\b",
+    re.I,
+)
+_CLAUSE = re.compile(r"[，,。.;；!！?？\n]")
+
+
+def said_purpose(hint: str | None) -> str | None:
+    """那句话里明说的看图目的（目前只有 `distribution`）；没说 / 拿不准 = None。与用户点选同一档（12-13 维护者：用户自己打的话算确认）。"""
+    if not isinstance(hint, str):
+        return None
+    m = _SAID_DISTRIBUTION.search(hint)
+    if m is None:
+        return None
+    # 同一分句里、这个词之前带否定 / 是否的不算（「不用看分布，比均值就行」）
+    before = _CLAUSE.split(hint[: m.start()])[-1]
+    if _SAID_NOT.search(before):
+        return None
+    return "distribution"
 
 
 def resolve(items: Sequence[Candidate], requested: str | None) -> Resolved:

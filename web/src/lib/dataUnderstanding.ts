@@ -1,4 +1,4 @@
-import type { AiDataUnderstanding } from '@/lib/api'
+import type { AiDataUnderstanding, AiDataWide } from '@/lib/api'
 import type { ColumnRoles } from '@/lib/dataFigureAdapter'
 
 /**
@@ -26,6 +26,8 @@ export interface Suggestion {
   xMeasure?: string
   /** 建议的表头物理行号（后端只在「表头没认准」时才给）；没有 = null */
   headerRow: number | null
+  /** `answers.wide`：模型判的数据排布、形状判据也认（后端两边都同意才给，ADR 0178 修订 2026-12-13）；有它时 `picks` 为空 */
+  wide?: AiDataWide
 }
 
 /** 此刻与建议不同的几项（已按右栏下拉真能选到的列过滤） */
@@ -34,6 +36,8 @@ export interface SuggestionDiff {
   /** 当前请求的 `answers` 里还没有这个值的 `x_measure` 才有 */
   xMeasure?: string
   headerRow: number | null
+  /** 此刻不是这种排布、右栏也能选它、当前请求里还没发过才有 */
+  wide?: AiDataWide
 }
 
 const NONE = 'none'
@@ -64,10 +68,11 @@ export function suggestionFrom(u: AiDataUnderstanding, tablePath: string | null,
     if (v !== null) picks[k] = v
   }
   const xMeasure = typeof a.x_measure === 'string' && a.x_measure !== '' ? a.x_measure : undefined
+  const wide = a.wide === 'groups' || a.wide === 'xy_pairs' ? a.wide : undefined
   const h = withHeader && tablePath !== null ? u.header_rows?.[tablePath] : undefined
   const headerRow = typeof h === 'number' && Number.isInteger(h) && h >= 1 ? h : null
-  if (Object.keys(picks).length === 0 && headerRow === null && xMeasure === undefined) return null
-  return { picks, ...(xMeasure !== undefined ? { xMeasure } : {}), headerRow }
+  if (Object.keys(picks).length === 0 && headerRow === null && xMeasure === undefined && wide === undefined) return null
+  return { picks, ...(xMeasure !== undefined ? { xMeasure } : {}), ...(wide !== undefined ? { wide } : {}), headerRow }
 }
 
 /**
@@ -85,7 +90,10 @@ export function diffSuggestion(
 ): SuggestionDiff | null {
   const picks: SuggestionDiff['picks'] = {}
   let xMeasure: string | undefined
+  let wide: AiDataWide | undefined
   const headerRow = !headerFixed && s.headerRow !== null && s.headerRow !== headerUsed ? s.headerRow : null
+  // 数据排布：此刻不是这一种、右栏能选它（换表头行时列要重读，原样带上）、当前请求里还没发过（后端没采纳就不反复重发）
+  if (s.wide !== undefined && answers.wide !== s.wide && (headerRow !== null || (roles && roles.wide !== s.wide && (roles.wideOptions ?? []).includes(s.wide)))) wide = s.wide
   if (headerRow !== null) {
     // 换表头行 = 列要重读，建议的列名是按重读后的表给的：此刻右栏的列不是比对依据，原样带上
     for (const k of SUGGEST_KEYS) if (s.picks[k] !== undefined) picks[k] = s.picks[k]
@@ -121,6 +129,11 @@ export function diffSuggestion(
     // x_measure：这一列得是这张表里的列；当前请求里没有同值的才算不同
     if (s.xMeasure !== undefined && answers.x_measure !== s.xMeasure && known.has(s.xMeasure)) xMeasure = s.xMeasure
   }
-  if (Object.keys(picks).length === 0 && headerRow === null && xMeasure === undefined) return null
-  return { picks, ...(xMeasure !== undefined ? { xMeasure } : {}), headerRow }
+  if (Object.keys(picks).length === 0 && headerRow === null && xMeasure === undefined && wide === undefined) return null
+  return { picks, ...(xMeasure !== undefined ? { xMeasure } : {}), ...(wide !== undefined ? { wide } : {}), headerRow }
+}
+
+/** 一份建议差异套进 `answers` 的补丁（`x_measure` / `wide` 不对应列下拉，也一并带上） */
+export function patchOf(d: SuggestionDiff): Record<string, unknown> {
+  return { ...d.picks, ...(d.xMeasure !== undefined ? { x_measure: d.xMeasure } : {}), ...(d.wide !== undefined ? { wide: d.wide } : {}) }
 }

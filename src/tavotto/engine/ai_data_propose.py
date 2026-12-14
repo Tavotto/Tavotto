@@ -2330,7 +2330,9 @@ def _propose(
         res = replace(res, items=tuple(swapped))
 
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
-    purpose = purpose_mod.resolve(res.items, ans.get("purpose")) if res.items else None
+    # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
+    asked_purpose = ans.get("purpose") or purpose_mod.said_purpose(hint)
+    purpose = purpose_mod.resolve(res.items, asked_purpose) if res.items else None
     if purpose is not None:
         res = replace(res, items=purpose.items)
 

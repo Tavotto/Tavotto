@@ -291,16 +291,16 @@
     "t.csv": "alloy,hardness_HV\nA,10.2\nA,8.3\nA,9.3\nA,10.4\nA,8.6\nA,7.2\nA,7.9\nA,11.0\nA,11.4\nA,10.3\nA,10.4\nA,11.3\nA,8.2\nA,8.5\nA,7.6\nA,9.7\nA,9.7\nA,10.6\nA,8.1\nA,10.4\nA,9.9\nA,9.7\nA,10.0\nA,10.9\nA,7.7\nA,10.4\nA,10.0\nA,10.4\nA,11.9\nA,8.6\nA,10.0\nA,9.7\nA,9.9\nA,10.7\nA,10.5\nA,9.7\nA,10.6\nA,10.6\nA,10.2\nA,9.2\nA,11.0\nA,9.9\nA,9.5\nA,9.4\nA,9.4\nA,12.3\nA,10.9\nA,10.0\nA,9.8\nA,10.3\nA,10.4\nA,11.1\nA,8.4\nA,9.8\nA,9.6\nA,10.6\nA,9.0\nA,9.6\nA,8.2\nA,12.7\nA,9.8\nA,9.9\nA,13.1\nA,9.2\nA,7.4\nA,12.1\nA,12.1\nA,11.6\nA,11.2\nA,12.1\nA,8.7\nA,7.3\nA,9.4\nA,11.7\nA,10.6\nA,9.8\nA,10.6\nA,11.4\nA,10.3\nA,10.3\nA,11.1\nA,10.1\nA,9.2\nA,8.9\nA,9.8\nA,9.8\nA,11.2\nA,10.9\nA,10.1\nA,10.2\nA,11.6\nA,10.7\nA,11.4\nA,9.6\nA,10.8\nA,10.0\nA,9.1\nA,8.1\nA,10.4\nA,11.3\nA,11.5\nA,10.3\nA,10.1\nA,8.6\nA,10.2\nA,9.1\nA,9.3\nA,8.8\nA,9.6\nA,9.7\nA,8.4\nA,10.5\nA,10.2\nA,11.5\nA,11.2\nA,10.2\nA,11.6\nA,9.4\nA,7.6\nA,9.9\nA,9.5\nA,8.7\nA,8.3\nA,11.7\nA,8.7\nA,9.5\nA,9.5\nA,10.5\nA,10.6\nA,11.5\nA,8.0\nA,9.5\nA,8.9\nA,10.4\nA,9.1\nA,9.7\nA,11.7\nA,9.6\nA,9.6\nA,11.3\nA,11.6\nA,7.5\nA,9.2\nA,7.7\nA,10.4\nA,8.9\nA,8.8\nA,10.7\nA,11.5\nA,10.5\nA,8.0\nA,9.3\nA,8.2\nA,12.8\nA,9.9\nA,8.4\nA,10.4\nA,12.8\nA,9.3\nA,8.4\nA,10.3\nA,10.7\nA,10.9\nA,12.5\nA,8.3\nA,10.7\nA,9.2\nA,8.0\nA,9.8\nA,10.8\nA,10.6\nA,9.8\nA,11.2\nA,10.0\nA,11.0\nA,10.1\nA,10.1\nA,8.8\nA,10.3\nA,10.4\nA,11.5\nA,10.5\nA,8.8\nA,11.3\nA,10.7\nA,10.7\nA,9.0\nA,9.6\nA,9.7\nA,9.1\nA,10.0\nA,8.2\nA,8.4\nA,11.0\nA,8.5\nA,12.2\nA,9.9\nA,9.0\nA,11.0\nA,8.6\nB,13.2\nB,10.6\nB,13.3\nB,11.2\nB,10.9\nB,13.6\nB,13.3\nB,11.3\nB,11.7\nB,10.4\nB,11.6\nB,12.7\nB,11.5\nB,11.5\nB,10.0\nB,12.7\nB,11.1\nB,12.9\nB,13.6\nB,11.7\nB,11.2\nB,11.8\nB,12.0\nB,10.8\nB,11.4\nB,9.1\nB,12.4\nB,11.3\nB,13.6\nB,11.2\nB,12.2\nB,12.3\nB,12.0\nB,13.6\nB,11.9\nB,12.0\nB,12.4\nB,11.9\nB,12.7\nB,10.8\nB,12.7\nB,9.9\nB,11.6\nB,10.9\nB,11.2\nB,11.9\nB,12.0\nB,12.3\nB,10.3\nB,13.9\nB,11.9\nB,11.6\nB,11.3\nB,13.1\nB,10.6\nB,11.8\nB,12.4\nB,11.3\nB,10.9\nB,10.7\nB,12.7\nB,12.1\nB,13.2\nB,13.1\nB,13.6\nB,10.1\nB,12.8\nB,10.7\nB,10.7\nB,10.8\nB,11.6\nB,13.3\nB,12.7\nB,12.8\nB,10.0\nB,14.2\nB,12.4\nB,13.3\nB,12.4\nB,12.2\nB,10.4\nB,11.8\nB,8.5\nB,11.5\nB,10.3\nB,12.3\nB,12.4\nB,11.6\nB,12.1\nB,11.4\nB,13.5\nB,10.6\nB,12.5\nB,9.7\nB,12.5\nB,12.1\nB,11.6\nB,12.2\nB,12.6\nB,11.6\nB,12.2\nB,13.9\nB,13.9\nB,13.5\nB,11.1\nB,13.2\nB,12.2\nB,11.6\nB,12.0\nB,13.2\nB,11.7\nB,11.0\nB,11.3\nB,12.4\nB,10.9\nB,11.3\nB,11.9\nB,11.9\nB,9.3\nB,11.0\nB,12.1\nB,12.9\nB,12.1\nB,11.3\nB,10.8\nB,11.9\nB,12.5\nB,12.9\nB,12.5\nB,10.4\nB,12.0\nB,13.6\nB,12.7\nB,12.0\nB,11.9\nB,11.4\nB,12.0\nB,12.6\nB,10.5\nB,11.2\nB,11.6\nB,10.4\nB,11.4\nB,11.5\nB,11.9\nB,12.6\nB,12.5\nB,11.9\nB,12.7\nB,11.0\nB,12.8\nB,11.0\nB,13.8\nB,11.3\nB,12.1\nB,11.6\nB,11.9\nB,11.7\nB,11.1\nB,11.2\nB,12.8\nB,13.1\nB,11.5\nB,13.3\nB,11.6\nB,11.6\nB,10.8\nB,12.2\nB,14.4\nB,10.5\nB,11.8\nB,13.1\nB,11.0\nB,12.3\nB,14.2\nB,11.2\nB,13.0\nB,14.0\nB,13.3\nB,10.0\nB,11.8\nB,12.1\nB,11.7\nB,11.3\nB,11.9\nB,11.4\nB,11.5\nB,11.8\nB,11.3\nB,11.5\nB,14.2\nB,12.8\nB,12.0\nB,10.3\nB,11.3\nB,13.0\nB,11.2\nB,11.7\nB,11.8\nB,11.5\nC,9.5\nC,9.7\nC,8.7\nC,7.7\nC,10.9\nC,8.8\nC,10.7\nC,9.6\nC,9.7\nC,8.0\nC,8.3\nC,11.2\nC,9.4\nC,9.0\nC,12.0\nC,7.6\nC,7.7\nC,8.9\nC,11.6\nC,7.6\nC,6.8\nC,13.3\nC,7.8\nC,11.2\nC,9.2\nC,9.6\nC,7.7\nC,12.7\nC,7.1\nC,10.5\nC,12.5\nC,6.3\nC,12.6\nC,8.4\nC,9.4\nC,10.4\nC,8.8\nC,8.2\nC,8.7\nC,10.7\nC,7.4\nC,8.9\nC,11.2\nC,9.4\nC,10.3\nC,9.0\nC,9.9\nC,9.3\nC,9.6\nC,12.9\nC,8.8\nC,7.3\nC,12.4\nC,7.6\nC,9.4\nC,10.1\nC,9.4\nC,9.1\nC,11.3\nC,8.6\nC,9.0\nC,13.1\nC,9.1\nC,8.3\nC,8.7\nC,6.8\nC,12.7\nC,13.7\nC,9.6\nC,11.2\nC,9.2\nC,9.2\nC,10.1\nC,8.7\nC,9.4\nC,9.6\nC,10.1\nC,12.4\nC,9.9\nC,9.3\nC,8.5\nC,10.3\nC,10.7\nC,9.6\nC,10.1\nC,9.7\nC,9.7\nC,12.1\nC,8.2\nC,12.1\nC,8.6\nC,9.1\nC,9.3\nC,8.1\nC,10.0\nC,12.7\nC,12.6\nC,8.3\nC,8.8\nC,9.4\nC,8.6\nC,8.6\nC,8.8\nC,13.1\nC,8.8\nC,9.7\nC,10.8\nC,8.8\nC,9.5\nC,9.4\nC,12.5\nC,9.6\nC,10.1\nC,8.8\nC,12.2\nC,8.9\nC,12.5\nC,8.3\nC,9.9\nC,8.3\nC,9.3\nC,9.5\nC,8.8\nC,12.4\nC,8.5\nC,14.5\nC,8.6\nC,11.1\nC,8.0\nC,10.3\nC,11.8\nC,11.2\nC,11.6\nC,13.2\nC,8.3\nC,9.7\nC,9.5\nC,13.5\nC,10.0\nC,8.8\nC,12.9\nC,10.0\nC,11.1\nC,9.5\nC,12.7\nC,10.4\nC,8.4\nC,8.4\nC,13.1\nC,9.0\nC,9.3\nC,11.9\nC,9.5\nC,8.0\nC,10.2\nC,10.0\nC,7.8\nC,12.1\nC,9.7\nC,9.9\nC,8.9\nC,8.8\nC,9.8\nC,6.9\nC,10.1\nC,6.1\nC,7.6\nC,10.6\nC,13.2\nC,8.6\nC,9.1\nC,10.4\nC,12.4\nC,9.9\nC,9.5\nC,10.5\nC,11.8\nC,12.0\nC,10.0\nC,7.3\nC,9.7\nC,6.5\nC,8.7\nC,12.3\nC,10.1\nC,9.0\nC,11.3\nC,9.2\nC,8.4\nC,12.3\nC,11.2\nC,7.7\nC,8.9\nC,11.2\nC,10.0\nC,10.5\nC,11.9\nC,10.0\nC,9.0\nC,9.3\n"
    },
    "expressible": {
-    "rules_top": "points_mean",
+    "rules_top": "box_points",
     "rules_candidates": [
-     "points_mean",
      "box_points",
+     "points_mean",
      "ecdf_groups",
      "bar_error"
     ],
-    "rules_top_ok": false,
+    "rules_top_ok": true,
     "acceptable_in_candidates": {
-     "box_points": 2,
+     "box_points": 1,
      "ecdf_groups": 3
     },
     "acceptable_in_universe": [
@@ -1004,18 +1004,18 @@
     "t.csv": "group,score\ncontrol,49.9\ncontrol,42.9\ncontrol,55.8\ncontrol,54.9\ncontrol,50.4\ncontrol,57.4\ncontrol,57.5\ncontrol,49.9\ncontrol,53.6\ncontrol,51.0\ncontrol,52.8\ncontrol,47.9\ncontrol,48.7\ncontrol,51.2\ncontrol,47.5\ncontrol,55.1\ncontrol,63.9\ncontrol,48.2\ncontrol,57.7\ncontrol,56.8\ncontrol,49.9\ncontrol,57.5\ncontrol,42.3\ncontrol,49.2\ncontrol,44.1\ncontrol,47.7\ncontrol,44.3\ncontrol,52.0\ncontrol,51.3\ncontrol,53.6\ntreated,64.0\ntreated,56.0\ntreated,69.7\ntreated,46.5\ntreated,53.6\ntreated,45.8\ntreated,54.2\ntreated,44.3\ntreated,55.7\ntreated,62.0\ntreated,52.5\ntreated,56.0\ntreated,63.1\ntreated,50.9\ntreated,54.1\ntreated,46.5\ntreated,67.8\ntreated,66.5\ntreated,67.5\ntreated,61.8\ntreated,54.6\ntreated,62.1\ntreated,59.6\ntreated,51.9\ntreated,68.9\ntreated,41.3\ntreated,51.5\ntreated,75.7\ntreated,70.6\ntreated,51.8\n"
    },
    "expressible": {
-    "rules_top": "points_mean",
+    "rules_top": "box_points",
     "rules_candidates": [
-     "points_mean",
      "box_points",
+     "points_mean",
      "ecdf_groups",
      "bar_error"
     ],
     "rules_top_ok": true,
     "acceptable_in_candidates": {
-     "box_points": 2,
+     "box_points": 1,
      "ecdf_groups": 3,
-     "points_mean": 1
+     "points_mean": 2
     },
     "acceptable_in_universe": [
      "box_points",

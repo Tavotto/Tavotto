@@ -18,11 +18,14 @@ export function useStageNotes() {
   const groupLevels = useDataFigureStore((s) => s.groupLevels)
   // 只拼后端给的码与数，不另作判断
   const xb = xBasisOf(roles, answers, autoPicks)
+  // 「读懂数据」自动套用的数据排布（ADR 0178 修订 2026-12-13）：此刻生效的排布就是自动套用写进去的那一种才说；用户自己在下拉里选的不说
+  const wideAuto = roles?.wide && autoPicks.wide === roles.wide && answers.wide === roles.wide ? roles.wide : null
   const roleNotes = [
+    wideAuto ? t(`dataFigureV2.basis.wideAuto.${wideAuto}`) : null,
     roles?.replicates ? t('dataFigureV2.basis.replicates') : null,
     xb ? t(xb.key, { column: xb.column }) : null,
     roles?.yDefault && !('y' in answers) ? t('dataFigureV2.basis.yDefault', { count: roles.yDefault.total, shown: roles.yDefault.shown }) : null,
   ].filter((x): x is string => x != null)
   const split = answers.replicates === 'off'
-  return { replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
+  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
 }

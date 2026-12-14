@@ -11,6 +11,7 @@ import { aiDataFigurePropose, type AiDataProposeResponse } from '@/lib/api'
 import { candidatesFromResponse } from '@/lib/dataFigureAdapter'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
+import { DataDraft } from './DataDraft'
 import { DataPanel } from './DataPanel'
 
 declare global {
@@ -133,5 +134,27 @@ describe('横轴下拉里的「数据排布」', () => {
     const a = propose.mock.calls[0]![0].answers as Record<string, unknown>
     expect(a).toMatchObject({ x: 'strain_2' })
     expect('wide' in a || 'y' in a).toBe(false)
+  })
+})
+
+describe('依据行：读懂数据自动套用的排布', () => {
+  it('自动套用的排布写明一句，点「改为手动选列」去掉 answers.wide；用户自己选的不说', async () => {
+    seed({ answers: { wide: 'xy_pairs' }, autoPicks: { wide: 'xy_pairs' }, roles: rolesOf('xy_pairs') as never })
+    propose.mockResolvedValue(ok(null))
+    await mount(<DataDraft />)
+    expect(document.body.textContent).toContain('已由 AI 识别为每两列一组 x / y。')
+    const btn = one<HTMLButtonElement>('[data-candidate-wide-revert]')
+    expect(btn.textContent).toBe('改为手动选列')
+    await act(async () => btn.click())
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(1)
+    expect('wide' in ((propose.mock.calls[0]![0].answers ?? {}) as Record<string, unknown>)).toBe(false)
+  })
+
+  it('用户自己在下拉里选的排布：不出这一句，也没有改回按钮', async () => {
+    seed({ answers: { wide: 'xy_pairs' }, autoPicks: {}, roles: rolesOf('xy_pairs') as never })
+    await mount(<DataDraft />)
+    expect(document.body.textContent).not.toContain('已由 AI 识别')
+    expect(qa('[data-candidate-wide-revert]')).toHaveLength(0)
   })
 })

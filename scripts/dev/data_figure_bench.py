@@ -121,12 +121,18 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if args.repeats < 1 or args.repeats > 50:
         p.error("--repeats 要在 1 到 50 之间")
-    if args.suite != "roles" and (args.repeats != 1 or args.cases != "main"):
-        p.error("--repeats / --cases 只用于 --suite roles")
+    if args.suite not in ("roles", "layout") and (args.repeats != 1 or args.cases != "main"):
+        p.error(
+            "--repeats / --cases 只用于 --suite roles（--repeats 另可用于 --suite layout --real）"
+        )
+    if args.suite == "layout" and (args.cases != "main" or (args.repeats != 1 and not args.real)):
+        p.error("--suite layout 不用 --cases；--repeats 只和 --real 同用")
     if args.write_back and (args.suite != "layout" or args.only):
         p.error("--write-back 只用于 --suite layout，且不和 --only 同用（要量全集）")
-    if args.suite == "layout" and (args.real or args.key_file):
-        p.error("--suite layout 只有规则臂，不能和 --real / --key-file 同用")
+    if args.suite == "layout" and args.real and (args.write_back or args.only):
+        p.error(
+            "--suite layout --real 量全集（版式 + 推荐两套用例的表），不和 --write-back / --only 同用"
+        )
     if args.suite == "recommend" and (
         args.real or args.key_file or args.arm == "both" and "--arm" in (argv or sys.argv)
     ):
@@ -297,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.suite == "recommend":
         return _main_recommend(args)
     if args.suite == "layout":
+        if args.real:
+            return _main_layout_model(args, D, roles_mod, tmp_iso)
         return _main_layout(args)
     cases = D.load_cases()
     if args.only:
@@ -641,6 +649,88 @@ def _main_layout(args) -> int:
         },
     )
     return 0
+
+
+def _main_layout_model(args, D, DR, tmp_iso) -> int:
+    """`--suite layout --real`：连了 AI 的用户最终看到的第一张图（「读懂数据」的建议被自动套用之后）。
+    版式用例（27）逐条判对错（按裁决要点选的用例，期望取点选后那一份——自动套用就是替用户点了）；
+    推荐用例（41，普通的表）只看模型有没有误判出数据排布、套用后第一张图还在不在可接受之列（误套用）。
+    每次运行用独立空缓存（重复跑每次都真的再问一次）；`--max-calls` 是实际 HTTP 请求数硬上限。"""
+    import data_figure_layout as LAY  # noqa: PLC0415
+    import data_figure_recommend as RC  # noqa: PLC0415
+
+    layout_cases = LAY.load_layout_cases()
+    rec_cases = RC.load_recommend_cases()
+    n = len(layout_cases) + len(rec_cases)
+    conn, rc = _real_connection(args, n, "layout", args.repeats)
+    if rc:
+        return rc
+    budget = [args.max_calls]
+    rows = []
+    with tempfile.TemporaryDirectory(prefix="data-figure-layout-model-") as work:
+        for rep in range(args.repeats):
+            for kind, case in [("layout", c) for c in layout_cases] + [
+                ("recommend", c) for c in rec_cases
+            ]:
+                if budget[0] < 1:
+                    break
+                root = Path(work) / f"r{rep}-{case['id']}"
+                with DR.isolated_cache(), DR.record_calls() as calls:
+                    if kind == "layout":
+                        got = LAY.run_model(case, root, conn=conn, request_budget=budget)
+                        verdict = LAY.judge_model(case, got)
+                    else:
+                        got = _recommend_model(RC, LAY, case, root, conn, budget)
+                        verdict = got.pop("verdict")
+                usage = [getattr(c, "cost_usd", None) for c in calls]
+                rows.append(
+                    {
+                        "rep": rep,
+                        "kind": kind,
+                        "id": case["id"],
+                        "got": got,
+                        **verdict,
+                        "cost_usd": sum(u for u in usage if u) if usage else 0.0,
+                    }
+                )
+                print(
+                    f"{rep} {case['id']:8s} {got['understanding']:8s} wide={got.get('wide') or '-':9s} "
+                    f"top={got['top']!s:16s} {verdict['verdict']:6s} {'；'.join(verdict['misses'])}"
+                )
+    lay = [r for r in rows if r["kind"] == "layout"]
+    rec = [r for r in rows if r["kind"] == "recommend"]
+    summary = {
+        "layout_runs": len(lay),
+        "layout_ok": sum(r["verdict"] == "ok" for r in lay),
+        "layout_wrong": sum(r["verdict"] == "wrong" for r in lay),
+        "layout_wide_applied": sum(bool(r["got"].get("wide")) for r in lay),
+        "recommend_runs": len(rec),
+        "recommend_wide_suggested": sum(bool(r["got"].get("wide")) for r in rec),
+        "recommend_harmed": sum(r["verdict"] == "harmed" for r in rec),
+        "not_ready": sum(r["got"]["understanding"] != "ready" for r in rows),
+        "requests_used": args.max_calls - budget[0],
+        "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
+    }
+    print("\n" + json.dumps(summary, ensure_ascii=False))
+    _write_report(
+        args, {"suite": "layout-model", "model": conn["model"], "summary": summary, "runs": rows}
+    )
+    if tmp_iso is not None:
+        tmp_iso.cleanup()
+    return 0
+
+
+def _recommend_model(RC, LAY, case: dict, root: Path, conn: dict, budget: list) -> dict:
+    """推荐用例的表（普通的表）走一遍模型臂：建议里出了数据排布、且套用后第一张图不在可接受之列 = `harmed`。"""
+    lay_case = {"id": case["id"], "tables": case["tables"], "hint": case.get("hint")}
+    got = LAY.run_model(lay_case, root, conn=conn, request_budget=budget)
+    ok = set(case.get("acceptable") or case.get("acceptable_top") or ())
+    harmed = bool(got.get("wide")) and bool(ok) and got["top"] not in ok
+    got["verdict"] = {
+        "verdict": "harmed" if harmed else ("wide" if got.get("wide") else "ok"),
+        "misses": [],
+    }
+    return got
 
 
 def _print_gate(gate: dict) -> None:
