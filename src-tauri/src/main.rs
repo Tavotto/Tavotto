@@ -2009,7 +2009,7 @@ fn boot_engine(app: &tauri::AppHandle, first: bool) -> bool {
             let log = log_dir.join("sidecar.log");
             show_error(
                 &win,
-                e.info,
+                *e.info,
                 &e.message,
                 &log.display().to_string(),
                 menu_locale,

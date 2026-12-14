@@ -125,6 +125,9 @@ pub struct FailureInfo {
     /// 只在 [`install_check_applies`] 的失败码上有值：安装文件核对的结论（[`crate::sidecar::install_check::CHECKS`]）；
     /// 其余为 `None`。
     pub install_check: Option<&'static str>,
+    /// 只在 [`startup_error_applies`] 的失败码上、且本平台收集它时（[`crate::sidecar::startup_error::collected_here`]）有值：
+    /// 未处理异常的类别（[`crate::sidecar::startup_error::KINDS`]，或 `none` = 没有 Python 层面的未处理异常）；其余为 `None`。
+    pub startup_error: Option<&'static str>,
 }
 
 impl FailureInfo {
@@ -137,6 +140,7 @@ impl FailureInfo {
             spawn_error: None,
             startup_phase: None,
             install_check: None,
+            startup_error: None,
         }
     }
 
@@ -157,6 +161,11 @@ impl FailureInfo {
 
     pub fn with_install_check(mut self, verdict: &'static str) -> Self {
         self.install_check = Some(verdict);
+        self
+    }
+
+    pub fn with_startup_error(mut self, kind: &'static str) -> Self {
+        self.startup_error = Some(kind);
         self
     }
 }
@@ -278,6 +287,12 @@ pub fn safe_start_applies(code: &str) -> bool {
 /// 往日志写过阶段标记；别的失败码 sidecar 没跑起来或已握手，阶段没有意义。
 pub fn startup_phase_applies(code: &str) -> bool {
     code == code::SIDECAR_TIMEOUT || code == code::SIDECAR_EXITED
+}
+
+/// shell 报告带 `startup_error`（未处理异常的类别，闭集，TVD-3HE6）的失败码。判据只有这一个出处。
+/// 只有握手前提前退出：sidecar 以未处理异常结束时钩子才写类别；握手超时时进程还活着，没有异常可分。
+pub fn startup_error_applies(code: &str) -> bool {
+    code == code::SIDECAR_EXITED
 }
 
 /// 纯判据：在 [`decide`]（可信页面 + 从未进入编辑态）之上再要求当前失败满足 [`reinstall_reason`]。
@@ -485,6 +500,7 @@ fn ensure_prepared(app: &tauri::AppHandle, state: &RescueState) -> Prepared {
         spawn_error: info.spawn_error,
         startup_phase: info.startup_phase,
         install_check: info.install_check,
+        startup_error: info.startup_error,
         created_at: now_iso(),
     });
     *slot = Some(p.clone());
@@ -948,6 +964,7 @@ mod tests {
             spawn_error: None,
             startup_phase: None,
             install_check: None,
+            startup_error: None,
             created_at: "2026-01-01T00:00:00Z".into(),
         }));
         s.set_failure(FailureInfo::new("launch", "sidecar_spawn_failed"));
