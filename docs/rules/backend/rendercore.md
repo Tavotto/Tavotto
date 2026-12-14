@@ -105,6 +105,8 @@ order: 330
   所以 `header_size` / `header_info` 报摆正后的宽高、`decode` / `preview` 回摆正后的像素；直通的 JPEG 字节不动，`jpeg_passthrough` 回
   `orientation`，PDF 写入器在裁剪之后、`Do` 之前补 `rasterio.ORIENTATION_MATRIX`（单位正方形映到自身），SVG 写入器遇方向标记改嵌摆正后的 PNG。
   PNG 只应用首个 IDAT 前的 eXIf，与 Chromium 和 WebKit 的画布一致，见 `web/e2e/export-parity.spec.ts`。
+  PNG 的 tRNS 透明色按原始位深匹配。16 位灰度和 RGB 先判透明再取高八位，大端与小端灰度 TIFF 取样相同。
+  看护 `tests/test_rendercore_raster_color.py`。
   TIFF：Pillow 12 加载时自己摆正并删标签，解码后标签还在才补；尺寸从标签算。位图解码口径变了就加
   `preview.RASTER_DECODE_REVISION`（进 `/api/render` 缓存键），不动 `BACKEND_VERSION`。看护 `tests/test_rendercore_raster_orientation.py`。
   像素网格不变，缩放只在 `cm` 里。`raster.RasterBuffer` 是本包里一块像素的唯一形状（栅格输出也用它，ADR 0066）。

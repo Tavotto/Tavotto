@@ -8,7 +8,7 @@ native 适配层：**Pillow 只在这里 import，且在函数里按需 import**
 ## 合同
 
 * 输出恒是 8 bit sRGB 的 RGB / RGBA（`RasterBuffer`）：灰度 / 调色板 / 16 bit / CMYK 都在这里归一
-  （16 bit 取高 8 位；调色板的 tRNS 变成 alpha；CMYK 交给 Pillow 转 RGB）。alpha straight。
+  （16 bit 取高 8 位；tRNS 按源位深转成 alpha；CMYK 交给 Pillow 转 RGB）。alpha straight。
 * 像素网格不变：不重采样、不按 DPI 缩放（RC-055 那句「native pixel grid」在画布放置上同样成立：
   缩放发生在 `cm` 矩阵里，不在像素上）。唯一的例外是 `preview()`：它只喂 `/api/render` 的预览缓存，
   从不进 PDF。
@@ -168,6 +168,50 @@ def header_info(data: bytes, kind: str) -> dict:
     return {"width": w, "height": h, "alpha": _has_alpha(im)}
 
 
+def _rgb16_keyed_png(im, data: bytes, key: tuple):
+    """PNG 的 tRNS 匹配完整的 16 位值。高八位相同的邻近颜色不能一起变透明。"""
+    from PIL import ImageChops
+
+    # Pillow 的 PNG 解码器负责滤波、交错与边界检查。RGB;16B 只保留高八位，
+    # 同一份数据用 RGB;16L 解出低八位，只取其键色蒙版。两个蒙版都命中才挖空。
+    with _open(data, "png") as low:
+        (tile,) = low.tile
+        codec, bounds, offset, raw = tile
+        if codec != "zip" or raw != "RGB;16B":
+            raise ValueError("unexpected 16-bit RGB PNG decoder")
+        low.tile = [(codec, bounds, offset, "RGB;16L")]
+        low.info["transparency"] = tuple(v & 255 for v in key)
+        low_alpha = low.convert("RGBA").getchannel("A")
+    im.info["transparency"] = tuple(v >> 8 for v in key)
+    rgba = im.convert("RGBA")
+    rgba.putalpha(ImageChops.lighter(rgba.getchannel("A"), low_alpha))
+    return rgba
+
+
+def _normalize_depth(im, data: bytes):
+    key = im.info.get("transparency")
+    if key is not None and data.startswith(PNG_SIGNATURE):
+        depth, color = data[24:26]  # IHDR，已由 Pillow 读过
+        if color == 0 and depth in (2, 4):
+            # Pillow 把低位深灰度放大到 0–255，透明值却仍以原始位深计。
+            im.info["transparency"] = key * (255 // ((1 << depth) - 1))
+        if color == 2 and depth == 16:
+            return _rgb16_keyed_png(im, data, key)
+    if im.mode not in ("I;16", "I;16B", "I;16L", "I;16N", "I"):
+        return im
+    # 大端 TIFF 不能直接 point。带 tRNS 的灰度 PNG 先在原始精度判透明，
+    # 再按 16 位灰度合同取高八位。直接 convert("L") 会把超过 255 的值截成白色。
+    if im.mode not in ("I;16", "I") or key is not None:
+        im = im.convert("I")
+    gray = im.point(lambda v: v * (1.0 / 256.0)).convert("L")
+    if isinstance(key, int) and 0 <= key < 65536:
+        opacity = [255] * 65536
+        opacity[key] = 0
+        gray.info.pop("transparency", None)
+        gray.putalpha(im.point(opacity, mode="L"))
+    return gray
+
+
 def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBuffer:
     """字节 → RasterBuffer（RGB 或 RGBA，紧凑 stride，alpha straight），像素按方向标记摆正。"""
     im = _open(data, kind)
@@ -178,9 +222,7 @@ def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBu
     dpi = _dpi(im)
     try:
         orientation = _pending_orientation(im, data, kind)
-        if im.mode in ("I;16", "I;16B", "I;16L", "I;16N", "I"):
-            # 16 bit 灰度：取高 8 位（Pillow 的 convert("L") 会把 >255 的值截断成 255）
-            im = im.point(lambda v: v * (1.0 / 256.0)).convert("L")
+        im = _normalize_depth(im, data)
         # 预乘（associated）alpha 的 `RGBa` / `La` 先反预乘成 straight（Pillow 只认 RGBa→RGBA、La→LA 这两步）：
         # 漏掉它们就会走 `convert("RGB")`，alpha 静默丢掉、颜色带着预乘的暗（Codex #463 第八轮 P2）。
         # Pillow 12.3 的 TIFF 读取器对 ExtraSamples=1 已经在加载时反预乘、报 RGBA，这里是兜底
