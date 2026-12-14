@@ -1,4 +1,5 @@
 import { DataPanel } from '../datastudio/DataPanel'
+import { DataSelectionPanel, useSelectionPanelShown } from '../datastudio/DataSelectionPanel'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useTranslation } from 'react-i18next'
 import { perfCount } from '@/perf/core'
@@ -83,8 +84,10 @@ export function Inspector({
   // 「审阅」页签只在这张图 / 排版有分享记录时存在；记录没了（删除 / 换了图）而页签还停在它上面，就落回属性页
   const reviewShare = useReviewStore((s) => reviewTabVisible(s.enabled, s.share) ? s.share : null)
   const draftActive = useDataFigureStore((s) => s.draftActive)
+  // 数据页选了几份：右栏讲「这几份可以画成一张图」（维护者 2026-12-14：不往画布加按钮，交互放右侧）
+  const selectionPanel = useSelectionPanelShown()
   // 「数据」临时标签激活时右栏显示这份数据：分段控件停在「属性」
-  const tab: RightTab = draftActive ? 'properties' : rawTab === 'review' && !reviewShare ? 'properties' : rawTab
+  const tab: RightTab = draftActive || selectionPanel ? 'properties' : rawTab === 'review' && !reviewShare ? 'properties' : rawTab
   const tabs = reviewShare ? REVIEW_TABS : TABS
   const setTab = useUiStore((s) => s.setRightTab)
   const width = useUiStore((s) => s.rightWidth)
@@ -210,7 +213,11 @@ export function Inspector({
       </div>
 
       <PageBoundsHint />
-      {draftActive ? (
+      {selectionPanel ? (
+        <TabPanel id={PANEL_ID.properties} className="flex min-h-0 flex-1 flex-col">
+          <DataSelectionPanel />
+        </TabPanel>
+      ) : draftActive ? (
         // 画布标签栏里的「数据」临时标签激活时：右栏显示这份数据（不是画布上的任何对象）
         // 分段控件此刻停在「属性」，它的 aria-controls 指向 `inspector-panel-properties`：数据面板也得是那个 tabpanel，否则是悬空引用
         <TabPanel id={PANEL_ID.properties} className="flex min-h-0 flex-1 flex-col">

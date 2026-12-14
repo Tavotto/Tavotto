@@ -14,6 +14,7 @@ import { DATA_LINK_MOUNT, type AiDataOverview } from '@/lib/api'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { MenuItem, PointMenu } from '@/components/ui/Menu'
 import { DataBatchMenu } from './DataBatchMenu'
+import { useSelectionPanelShown } from './DataSelectionPanel'
 import { useFormatMessage } from '@/i18n/react'
 import type { UiMessage } from '@/i18n'
 
@@ -165,6 +166,8 @@ export function DataList({
   }
   /** 右键（或 ⇧F10 / ContextMenu 键）在哪一行、贴着哪一点开出菜单 */
   const [ctx, setCtx] = useState<{ row: DataRow; at: { x: number; y: number } } | null>(null)
+  // 右栏正显示「已选 N 个文件」：浮动小清单不再重复那一组按钮（作图中 / 有失败时照旧由它报进度、给重试）
+  const selectionPanel = useSelectionPanelShown()
   const openCtx = (e: MouseEvent, r: DataRow) => {
     e.preventDefault()
     setCtx({ row: r, at: { x: e.clientX, y: e.clientY } })
@@ -561,7 +564,7 @@ export function DataList({
     >
       {tree.map((n, i) => renderNode(n, '', i))}
     </ul>
-    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} hidden={!!ctx} />}
+    {multi && <DataBatchMenu wrapRef={wrap} scrollRef={nav} rowEl={rowElOf} bottomInset={fade.solid > 0 ? fade.solid + 4 : 0} hidden={!!ctx || selectionPanel} />}
     {ctx && rowMenu(ctx.row, ctx.at)}
     </div>
   )
