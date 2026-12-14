@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import inspect
 import math
+import re
 import sys
 from typing import Protocol
 
@@ -804,6 +805,83 @@ def _patch_style_diffs(cur: Patch, src: Patch) -> list[dict]:
         if a and b and a != b:
             out.append({"prop": "edgecolor", "legend": a, "source": b})
     return out
+
+
+#: 代理句柄（没确证来源的 `plt.Line2D([], [], …)`）只比这两项：颜色与线型。线宽 / 标记常有意不同，不误报优先
+PROXY_MISMATCH_PROPS = ("color", "linestyle")
+#: 数据出图模板的 label 是「图元 | 分组 | …」（`make_label`）：同一个分组的线层、点层共用「分组」这一段
+_LABEL_SEP = re.compile(r"(?<!\\) \| ")
+
+
+def series_label_key(label) -> str | None:
+    """系列 label 里「它是谁」的那一段：`line | treated` → `treated`，没有 ` | ` 的 label 就是它自己；
+    空 / 以 `_` 开头（不进图例）→ None。同一个逻辑系列的线层与点层给出同一个 key。"""
+    if not isinstance(label, str) or not label.strip() or label.startswith("_"):
+        return None
+    parts = _LABEL_SEP.split(label)
+    key = " | ".join(parts[1:]) if len(parts) > 1 else label
+    return key.strip() or None
+
+
+def series_parts_index(elements) -> dict[str, list[tuple[str, object, str, int]]]:
+    """`series_label_key` → 该系列的各部件 `[(gid, artist, role, 所在 axes 的 id)]`（只收看得见的线 / 散点）；
+    不同子图里的同名系列不是同一个系列的部件，使用方按 axes 过滤。
+
+    给两处用：代理图例句柄对上哪条系列（`proxy_series_match`），以及改系列样式时同一系列还有哪些部件
+    （`manifest` 的 `same_label_gids`，改图方案据此判断图内改不全）。"""
+    out: dict[str, list[tuple[str, object, str, int]]] = {}
+    for el in elements:
+        role = el.get("role")
+        if role not in ("line", "scatter"):
+            continue
+        art = el["artist"]
+        try:
+            if not art.get_visible():
+                continue
+            key = series_label_key(art.get_label())
+        except Exception:  # noqa: BLE001 — 用户的 artist：量不了就不进表
+            continue
+        if key:
+            out.setdefault(key, []).append((el["gid"], art, role, id(getattr(art, "axes", None))))
+    return out
+
+
+def proxy_series_match(t: Text, index) -> tuple[str, list[dict]] | None:
+    """代理图例句柄（没确证来源、示意线是 `Line2D`）按**文字**唯一对上哪条画出来的线（ADR 0219 修订 2026-12-14）。
+
+    只在三件事都成立时给结果：这一项没有确证来源（确证了的归 `legend_style_mismatch`）；示意线画了线；图例文字
+    恰好对上**一条**线系列（`series_parts_index` 里 role 为 line 的部件，点层不算候选——它们不是这根示意线的对象）。
+    对不上 / 对上多条 → None（宁可不说）。结果 `(线的 gid, 颜色 / 线型不一致的几处)`，一致时第二项是空表；
+    调用方用它既报不一致（`legend-handle-style-mismatch`），也知道改这条线时这根示意线不会跟着变。"""
+    entry = getattr(t, "_mm_legend_entry", None)
+    if entry is None:
+        return None
+    leg, j = entry
+    model = legend_entries(leg)
+    if model is None or not leg.get_visible() or j in model.hidden:
+        return None
+    if model.verified_sources[j] is not None or model.ramps[j] is not None or model.is_frozen(j):
+        return None
+    cur = model.handle_of(j)
+    if not isinstance(cur, Line2D) or not _line_drawn(cur):
+        return None
+    text = " ".join(str(t.get_text()).split())
+    ax = getattr(leg, "axes", None)
+    lines = [
+        (g, a)
+        for g, a, role, axid in index.get(text, ())
+        if role == "line" and (ax is None or axid == id(ax))
+    ]
+    if len(lines) != 1:
+        return None
+    gid, src = lines[0]
+    if not isinstance(src, Line2D) or not _line_drawn(src):
+        return None
+    try:
+        diffs = [d for d in _line_style_diffs(cur, src) if d["prop"] in PROXY_MISMATCH_PROPS]
+    except Exception:  # noqa: BLE001 — 比不了就是没比
+        return None
+    return gid, diffs
 
 
 def legend_style_mismatch(t: Text) -> list[dict] | None:

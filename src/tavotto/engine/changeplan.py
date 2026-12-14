@@ -1375,6 +1375,59 @@ def link_changes(proposal: dict, manifest: object) -> dict:
     return {**proposal, "groups": out_groups}
 
 
+#: 改了它们就要看同一系列的其它部件有没有跟着改的属性（颜色 / 线型）：属性 → 同一系列其它部件上算「跟着改了」的属性、代理图例示意的属性
+_PARTIAL_PROPS = {
+    "color": (
+        ("color", "facecolor", "edgecolor", "markerfacecolor", "markeredgecolor"),
+        "handle_color",
+    ),
+    "linestyle": (("linestyle",), "handle_linestyle"),
+}
+#: `unhandled` 条目的 `note`：这一条交给脚本，不是模型自己说要改脚本，而是图内改不全（界面给一句专门的话）
+NOTE_PARTIAL_SERIES = "partial_series"
+
+
+def route_partial_series(proposal: dict, manifest: object) -> dict:
+    """改一个系列的颜色 / 线型，而图内覆盖**改不全**这个系列时，整条意见改走脚本（ADR 0219 修订 2026-12-14）。
+
+    「改不全」= 同一系列还有别的部件（同一子图里 label 的分组段相同的线层 / 点层，`same_label_gids`），或有代理图例示意
+    按文字唯一对上这条线（`legend_proxy_source`），而这一份提议没有同时改它们（点层任一颜色类属性、示意线的 `handle_*`）。
+    不然用户得到的是线变了、点和图例还是旧样子的半截方案。处理：这一条意见的全部组拿掉，`unhandled` 记
+    `{comment_id, reason: needs_script, note: partial_series}`——`needs_script` 本来就会转给脚本修改方案，直接改
+    PALETTE / LINESTYLES 一类的源头。没有这类系列部件的提议原样返回（逐字节不变）。"""
+    by_gid = _by_gid(manifest)
+    m = manifest if isinstance(manifest, dict) else {}
+    proxy_of: dict[str, list[str]] = {}
+    for el in m.get("elements") or []:
+        if isinstance(el, dict) and isinstance(el.get("legend_proxy_source"), str):
+            proxy_of.setdefault(el["legend_proxy_source"], []).append(str(el.get("gid")))
+    touched = {(c["gid"], c["prop"]) for g in proposal["groups"] for c in g["changes"]}
+    partial: set[str] = set()
+    for g in proposal["groups"]:
+        for ch in g["changes"]:
+            spec = _PARTIAL_PROPS.get(ch["prop"])
+            el = by_gid.get(ch["gid"])
+            if spec is None or el is None or el.get("role") not in ("line", "scatter"):
+                continue
+            part_props, handle_prop = spec
+            siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
+            if any(not any((x, p) in touched for p in part_props) for x in siblings) or any(
+                (h, handle_prop) not in touched for h in proxy_of.get(ch["gid"], ())
+            ):
+                partial.add(g["comment_id"])
+    if not partial:
+        return proposal
+    unhandled = list(proposal["unhandled"])
+    for cid in sorted(partial):
+        unhandled = [u for u in unhandled if u.get("comment_id") != cid]
+        unhandled.append({"comment_id": cid, "reason": "needs_script", "note": NOTE_PARTIAL_SERIES})
+    return {
+        **proposal,
+        "groups": [g for g in proposal["groups"] if g["comment_id"] not in partial],
+        "unhandled": unhandled,
+    }
+
+
 def default_link_keys(groups: list[dict]) -> set[str]:
     """组里默认勾上的联动行 key（不是 `default_off` 的）；不含组自己的 key。"""
     return {

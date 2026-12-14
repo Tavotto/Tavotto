@@ -929,6 +929,9 @@ const LEGEND_STYLE_MESSAGE: Record<string, string> = {
   edgecolor: 'legendStyleMismatchFill',
 }
 
+/** 代理图例句柄只比这两项（与 `engine/preflight.py` / `engine/legendmodel.PROXY_MISMATCH_PROPS` 同值） */
+const PROXY_MISMATCH_PROPS: readonly string[] = ['color', 'linestyle']
+
 /** 图例项此刻显示的文字（一行、至多 30 字）。与 `engine/preflight.py::legend_entry_text` 同源。 */
 function legendEntryText(el: ManifestElement): string {
   const v = field(el, 'text')
@@ -965,6 +968,44 @@ function checkLegendStyleMismatch(
     const keys = new Set(props.map((p) => LEGEND_STYLE_MESSAGE[p]))
     const key = keys.size === 1 ? [...keys][0] : 'legendStyleMismatchMany'
     sink.add('legend-style-mismatch', pf(key, { label: legendEntryText(el) }), {
+      objectIds: [pid],
+      gids: [el.gid],
+      detail: { props, source_gid: source },
+      worse: props.length,
+    })
+  }
+}
+
+/**
+ * 代理图例句柄（脚本自己画的 `plt.Line2D`，没确证来源）的颜色 / 线型与它按文字唯一对上的那条线不一致（ADR 0219 修订 2026-12-14）。
+ * 事实读图例项元素的 `legend_proxy_source` 与 `legend_proxy_mismatch`（对不上 / 对上多条时 worker 不给，这里不报）；
+ * 已有 `legend_style_source`（来源确证）的项归 `legend-style-mismatch`。与 `engine/preflight.py` 的
+ * `_check_legend_handle_style_mismatch` 同源。
+ */
+function checkLegendHandleStyleMismatch(
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  for (const el of manifest.elements ?? []) {
+    if (el.role !== 'legend_text' || !isDrawn(el, hidden)) continue
+    const verified: unknown = el.legend_style_source
+    if (typeof verified === 'string' && verified) continue
+    const source: unknown = el.legend_proxy_source
+    const raw: unknown = el.legend_proxy_mismatch
+    if (typeof source !== 'string' || !source || !Array.isArray(raw)) continue
+    const props: string[] = []
+    for (const d of raw as unknown[]) {
+      if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+      const prop = (d as { prop?: unknown }).prop
+      if (typeof prop !== 'string' || !PROXY_MISMATCH_PROPS.includes(prop) || props.includes(prop)) continue
+      props.push(prop)
+    }
+    if (!props.length) continue
+    const keys = new Set(props.map((p) => LEGEND_STYLE_MESSAGE[p]))
+    const key = keys.size === 1 ? [...keys][0] : 'legendStyleMismatchMany'
+    sink.add('legend-handle-style-mismatch', pf(key, { label: legendEntryText(el) }), {
       objectIds: [pid],
       gids: [el.gid],
       detail: { props, source_gid: source },
@@ -1340,6 +1381,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkBarBaselineTruncated(manifest, pid, hidden, sink)
   // 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修
   checkLegendStyleMismatch(manifest, pid, hidden, sink)
+  checkLegendHandleStyleMismatch(manifest, pid, hidden, sink)
   // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
   checkFigureRelations(panel, manifest, pid, hidden, sink)
 

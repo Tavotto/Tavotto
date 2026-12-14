@@ -3779,6 +3779,15 @@ export interface ManifestElement {
    */
   legend_style_source?: string
   /**
+   * 代理图例句柄（脚本自己画的 `plt.Line2D`，没确证来源）按文字**唯一**对上的那条线的 gid；对不上 / 对上多条时缺席（ADR 0219 修订 2026-12-14）。
+   * 改这条线的样式时这根示意线不会跟着变。产生者 `engine/legendmodel.proxy_series_match`。
+   */
+  legend_proxy_source?: string
+  /** 同上那根示意线与那条线颜色 / 线型对不上的几处（`prop` 只有 `color` / `linestyle`）；消费者 `lib/preflight.ts` 的 `checkLegendHandleStyleMismatch` */
+  legend_proxy_mismatch?: LegendStyleMismatch[]
+  /** 同一子图里与这条线 / 散点同属一个逻辑系列的其它部件的 gid（线层 + 点层，按 label 的「分组」段对上）；没有别的部件时缺席 */
+  same_label_gids?: string[]
+  /**
    * `false` = 装饰线（小提琴 / 箱线图里没有名字、成群出现的须线 / 箱体 / 中位数点），不是数据系列：配色与样式的配色循环跳过它
    * （产生者 `engine/seriesrole.palette_series`，ADR 0210 修订 2026-12-09）。**缺席 = 系列**（旧后端同义，行为不变）；引擎不写 `true`。
    */
@@ -4961,7 +4970,8 @@ export interface ChangePlan {
   /** B0 ⊕ 全部组的 `patch`（规范化后）：「全部应用」直接写它；逐组取消勾选时前端用 `base_patches` ⊕ 勾选组的 `patch` 重算（与后端 `changeplan.apply_groups` 同源） */
   candidate_patches: ChangePlanPatch[]
   groups: ChangePlanGroup[]
-  unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason }[]
+  /** `note = 'partial_series'`：服务端判定图内覆盖改不全这个系列（点层 / 代理图例不跟着变），整条意见已改走脚本（`reason` 仍是 `needs_script`） */
+  unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason; note?: 'partial_series' }[]
   /** 审阅来源的方案里后端存的意见原文（`{id, text}` 之外还有锚点）：「改脚本做剩下的」按它取，前端只传 id */
   comments?: { id: string; text: string }[]
   /**
