@@ -497,6 +497,8 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
     layout = shape.get("layout")
     if layout not in recipe_mod.WIDE_ANSWERS or out.cells:
         return None
+    if layout == "xy_pairs":
+        return _xy_pairs_of(values, shape, out)
     # 模型同时选了部分列（「只比 Vehicle 和 Low dose」）或点名了横轴 / 分组：排布会把整张表都画进去，丢掉这个选择——不采纳排布，
     # 照旧给列选择（Codex #2845 P1）
     picks = out.picks
@@ -505,13 +507,6 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
     y = picks.get("y")
     if y is not None and set([y] if isinstance(y, str) else y) != set(values.columns):
         return None
-    if layout == "xy_pairs":
-        # 形状只允许按相邻列堆叠，不证明这些列有对应关系。只有模型明确给出的完整映射
-        # 与运行时采用的映射一致才自动套用；不从位置替模型补列，也不在这里重排原表。
-        actual = recipe_mod.xy_pairs(values)
-        if actual is None or shape.get("xy_pairs") != [list(pair) for pair in actual]:
-            return None
-        return layout
     if layout not in recipe_mod.wide_options(values):
         return None
     if layout == "groups" and (
@@ -521,6 +516,35 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
         # 规则的成对散点 / y = x 更稳；真机跑分 RC-P03B 误判过），且没有一列像横轴（逐行单调、不是常数）。都不满足就照旧
         return None
     return layout
+
+
+def _cols(v) -> set[str]:
+    if v in (None, "none", "unsure"):
+        return set()
+    return {v} if isinstance(v, str) else {c for c in v if isinstance(c, str)}
+
+
+def _xy_pairs_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | None:
+    """「每两列是一组 x / y」：形状只允许按相邻列堆叠，不证明这些列有对应关系。只有模型明确给出的完整映射
+    与运行时采用的映射一致才自动套用；不从位置替模型补列，也不在这里重排原表（#2854）。
+
+    选列只拦**与配对不一致**的：横轴只能是各对的横轴列、纵轴只能是各对的纵轴列，分组不许有；模型自己点名纵轴时
+    必须正好是全部纵轴列（或全部列）——少几对 = 用户只要其中几组，照旧给列选择。按列角色推出来的选择（横轴列标成
+    横轴 → 纵轴只剩测量列）是配对的自然结果，不当成部分选择（真机评测 LC-09 因此一次没套上，2026-12-14）。"""
+    actual = recipe_mod.xy_pairs(values)
+    if actual is None or shape.get("xy_pairs") != [list(pair) for pair in actual]:
+        return None
+    xs, ys = {x for x, _y in actual}, {y for _x, y in actual}
+    raw = shape.get("picks") or {}
+    for picks in (raw, out.picks):
+        if _cols(picks.get("group")) or not _cols(picks.get("x")) <= xs:
+            return None
+        if not _cols(picks.get("y")) <= ys and _cols(picks.get("y")) != set(values.columns):
+            return None
+    said_y = _cols(raw.get("y"))
+    if said_y and said_y not in (ys, set(values.columns)):
+        return None
+    return "xy_pairs"
 
 
 def _ordered(values: adf.DataSummary, col: str) -> bool:

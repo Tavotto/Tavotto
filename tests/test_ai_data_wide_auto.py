@@ -134,3 +134,53 @@ def test_agreed_xy_pairs_reach_the_proposed_recipe(tmp_path, monkeypatch):
     assert recipes
     for recipe in recipes:
         assert list(zip(recipe.stack_xs, recipe.stack)) == [tuple(pair) for pair in XY_PAIRS]
+
+
+def _derive_roles(tmp_path, text, roles, shape_extra):
+    p = tmp_path / "t.csv"
+    p.write_text(text, encoding="utf-8")
+    entry = adf.profile_folder(tmp_path).tables[0]
+    values = adf.inspect_data_source(p, v2=True)
+    cols = [{"name": c, "role": roles.get(c, "measure")} for c in values.columns]
+    shape = R.validate_roles_shape({"columns": cols, "cells": [], **shape_extra})
+    return R.derive(entry, values, R.Judgement(shape), None)
+
+
+XY_X = {"strain_1": "ordered_x", "strain_2": "ordered_x"}
+XY_Y = ["stress_MPa_1", "stress_MPa_2"]
+
+
+@pytest.mark.parametrize(
+    ("roles", "picks"),
+    [
+        (XY_X, {}),
+        (XY_X, {"x": "strain_1", "y": XY_Y}),
+        ({}, {"x": "none", "y": XY_Y}),
+        ({}, {"y": XY_Y}),
+    ],
+    ids=["x-roles", "x-and-y-picks", "no-x-all-y", "all-y"],
+)
+def test_picks_consistent_with_the_pairs_still_apply_the_layout(tmp_path, roles, picks):
+    """真机评测 LC-09（2026-12-14）：模型把 strain 列标成横轴、或点名全部应力列，按角色推出的选择只是配对的自然结果——照样套用。"""
+    u = _derive_roles(
+        tmp_path, XY, roles, {"picks": picks, "layout": "xy_pairs", "xy_pairs": XY_PAIRS}
+    )
+    assert u.wide == "xy_pairs"
+    assert u.to_payload("t.csv")["answers"] == {"wide": "xy_pairs"}
+
+
+@pytest.mark.parametrize(
+    "picks",
+    [
+        {"y": ["stress_MPa_1"]},
+        {"x": "stress_MPa_1"},
+        {"y": ["strain_2", "stress_MPa_2"]},
+        {"group": "strain_1"},
+    ],
+    ids=["one-pair-only", "x-is-a-y-column", "y-includes-an-x-column", "group"],
+)
+def test_picks_that_disagree_with_the_pairs_keep_the_picks(tmp_path, picks):
+    u = _derive_roles(
+        tmp_path, XY, {}, {"picks": picks, "layout": "xy_pairs", "xy_pairs": XY_PAIRS}
+    )
+    assert u.wide is None
