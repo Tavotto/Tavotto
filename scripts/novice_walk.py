@@ -368,6 +368,12 @@ def run_task(
             what = f"{a['action']}「{name or (a.get('x'), a.get('y'))}」{typed}"
             result = got.get("error") or ("画面有变化" if got.get("changed") else "画面没有变化")
             history.append(f"{n}. {what} → {result}")
+        if ended == "步数用完":
+            # 最后一步的动作也会触发请求与执行；不再看一眼就关浏览器，这些机器记录就丢了（画面也留给评审）
+            seen = ui(cmd="observe", shot=str(d / f"{max_steps + 1:02d}.png"))
+            m = seen.get("machine") or {}
+            net += m.get("net") or []
+            attempts = m.get("attempts") or attempts
     finally:
         ui.close()
     last = sorted(d.glob("*.png"))[-1]
@@ -404,7 +410,8 @@ def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[di
     """机器记的数（ADR 0239 P0），报警只看这些：模型的点击数会被它自己点错放大，不作数。
 
     * ``first_figure_s``：任务开始到第一次渲染成功（含模型思考时间，所以只和自己前几晚比）；
-    * ``run_to_figure_s``：第一次认领准备动作（点了运行 / 作答）到其后第一次渲染成功——不含模型思考，最接近用户等待；
+    * ``run_to_figure_s``：第一次渲染成功之前**最后一次**认领准备动作（点了运行 / 作答）到这次出图——中间被问、被拦时模型的思考与操作
+      都在那次动作之前，所以不算进来，最接近用户点下最后一下之后的等待；
     * ``executions`` / ``native`` / ``fallbacks``：准备会话账本里的真实执行尝试、其中原样运行几次、执行语义换了几次；
     * ``dialogs``：先后出现过的对话框标题（同一个连着出现只算一次）。
     """
@@ -415,7 +422,7 @@ def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[di
         if n["method"] == "POST" and n["path"].endswith("/actions") and n["status"] < 400
     ]
     first = min(ok) if ok else None
-    after = [t for t in ok if acts and t >= acts[0]]
+    before = [t for t in acts if first is not None and t <= first]
     dialogs: list[str] = []
     for r in log:
         for d in r.get("dialogs") or []:
@@ -423,7 +430,7 @@ def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[di
                 dialogs.append(d)
     return {
         "first_figure_s": None if first is None else round(first - t0_epoch, 1),
-        "run_to_figure_s": round(min(after) - acts[0], 1) if after else None,
+        "run_to_figure_s": round(first - max(before), 1) if before else None,
         "render_ok": len(ok),
         "render_failed": sum(
             1 for n in net if n["path"] == "/api/engine/render" and n["status"] >= 400

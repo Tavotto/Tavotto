@@ -101,6 +101,17 @@ def test_metrics_count_machine_facts_not_model_clicks():
     assert m["dialogs"] == ["找到 12 个绘图脚本", "连接一个 AI"]
 
 
+def test_run_to_figure_starts_at_the_last_action_before_the_figure():
+    # 点运行 → 被问 → 模型想了 60 秒才作答 → 出图：等待只算作答之后那 5 秒
+    net = [
+        _net(10, "/api/engine/preparation-sessions/:id/actions"),
+        _net(75, "/api/engine/preparation-sessions/:id/actions"),
+        _net(80, "/api/engine/render"),
+        _net(200, "/api/engine/preparation-sessions/:id/actions"),
+    ]
+    assert nw.metrics(0.0, net, [], [])["run_to_figure_s"] == 5.0
+
+
 def test_metrics_without_any_figure_say_so():
     m = nw.metrics(0.0, [], [], [])
     assert m["first_figure_s"] is None and m["run_to_figure_s"] is None and m["executions"] == 0
