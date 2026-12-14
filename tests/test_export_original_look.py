@@ -159,6 +159,8 @@ def test_merge_identity_and_output_include_the_mask_on_a_later_page(env):
         assert first.pixel(100, 10) == (255, 0, 0)
         assert second.pixel(100, 10) == (255, 255, 255)
         assert first.pixel(20, 70) == second.pixel(20, 70) == (0, 0, 255)
+        # 白纸上看不出蒙版外是否被填白。把第二页叠到别的图上时，这里也要留空。
+        assert pdf[1].get_pixmap(dpi=int(DPI), alpha=True).pixel(100, 10)[3] == 0
 
 
 def test_page_is_the_cropped_rotated_box_plus_pad():
@@ -229,6 +231,61 @@ def test_original_with_look_equals_the_canvas_export_pixel_for_pixel(env, look):
     a, b = _pixels(_path(body, "png")), _pixels(_path(cbody, "png"))
     assert a[:2] == b[:2]
     assert a == b
+
+
+@pytest.mark.parametrize("transparent", [False, True])
+@pytest.mark.parametrize("banded", [False, True])
+def test_original_look_keeps_alpha_in_vectors_and_applies_the_raster_background_once(
+    env, monkeypatch, transparent, banded
+):
+    """裁剪、翻转后再把原图放在别的底色上，透明和半透明区域都应留在原位。"""
+    from PIL import Image
+
+    from tavotto.rendercore import facade
+
+    client, figs = env
+    source = Image.new("RGBA", (PX_W, PX_H))
+    source.paste((255, 0, 128, 128), (PX_W // 2, 0, PX_W, PX_H))
+    source.save(figs / "cutout.png", dpi=(DPI, DPI))
+    m.open_project(str(figs))
+    look = {
+        "crop": {"x": 0.1, "y": 0.125, "w": 0.8, "h": 0.75},
+        "flip_h": True,
+        "rotation": 90,
+    }
+    req = _original(["pdf", "svg", "png", "tiff"], figure_id="cutout.png", **look)
+    if transparent:
+        req["background"] = "transparent"
+    if banded:
+        monkeypatch.setattr(facade.host(), "max_pixels", 60 * 32)
+    status, body = _post(client, req)
+    assert status == 200 and body["status"] == "done", body
+    # 裁后 96 × 60，水平翻转把右侧色块放到左侧，顺时针转后应位于顶部。
+    for fmt in ("pdf", "svg"):
+        assert _out(body, fmt)["background"] == ("page_transparent" if transparent else "as_source")
+        with pymupdf.open(_path(body, fmt)) as doc:
+            pix = doc[0].get_pixmap(dpi=int(DPI), alpha=True)
+            assert pix.pixel(30, 72)[3] == 0, fmt
+            assert pix.pixel(30, 24)[3] == pytest.approx(128, abs=2), fmt
+    for fmt in ("png", "tiff"):
+        with Image.open(_path(body, fmt)) as image:
+            rgba = image.convert("RGBA")
+            assert rgba.size == (60, 96)
+            assert rgba.getpixel((30, 72))[3] == (0 if transparent else 255)
+            top = (255, 0, 128, 128) if transparent else (255, 127, 191, 255)
+            assert rgba.getpixel((30, 24)) == pytest.approx(top, abs=2)
+
+    # 整版有自己的页面底色，不能跟着单图的默认策略变化。
+    canvas = _canvas(
+        ["pdf", "svg"], (60 * 25.4 / DPI, 96 * 25.4 / DPI), DPI, id="cutout.png", **look
+    )
+    canvas["background"] = "transparent" if transparent else "white"
+    status, body = _post(client, canvas)
+    assert status == 200 and body["status"] == "done", body
+    for fmt in ("pdf", "svg"):
+        with pymupdf.open(_path(body, fmt)) as doc:
+            pix = doc[0].get_pixmap(dpi=int(DPI), alpha=True)
+            assert pix.pixel(30, 72)[3] == (0 if transparent else 255), fmt
 
 
 def test_crop_keeps_the_source_pixel_grid(env):

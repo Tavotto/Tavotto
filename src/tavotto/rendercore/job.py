@@ -26,6 +26,7 @@ U08 起 `app._export_produce` 把 `scope=canvas` 交给这里（U08 时只在候
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from ..engine import artifactinspect, exportjob, exportreq
@@ -52,12 +53,16 @@ def produce(
     host: RenderHost | None = None,
     math: dict | None = None,
     raster_target: raster.OriginalGrid | None = None,
+    original_page: bool = False,
 ) -> list[exportjob.Produced]:
     req = job.request
     job.check_cancelled()
     job.trace.mark("compile")
     try:
-        rp = plan.compile_plan(req, sources=sources, faces=provider, math=math)
+        # 原图裁剪、翻转等只借用画布的排版。给这张临时页面铺白会永久遮住
+        # 来源的 alpha。保留一份无额外底色的矢量场景，位图在栅格化时再按请求铺底。
+        scene = replace(req, background=exportreq.BACKGROUND_TRANSPARENT) if original_page else req
+        rp = plan.compile_plan(scene, sources=sources, faces=provider, math=math)
     except plan.PlanError as exc:
         # reason 里带上里层的 code（source_* / font_*）：读者据它分类，不必解析文案
         inner = exc.params.get("source_code") or exc.params.get("font_code") or ""
@@ -268,6 +273,7 @@ def produce(
             )
             planned_px = list(render_grid)
         h = host if host is not None else _shared_host()
+        transparent = req.background == exportreq.BACKGROUND_TRANSPARENT
         try:
             dpi_x, dpi_y = grid_density(float(dpi), native_grid)
             if banded.needs_bands(h, render_grid):
@@ -284,7 +290,7 @@ def produce(
                     size_px=render_grid,
                     native_grid=native_grid,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
-                    transparent=rp.page.background is None,
+                    transparent=transparent,
                     png=banded_files.get(exportreq.FORMAT_PNG),
                     tiff=banded_files.get(exportreq.FORMAT_TIFF),
                 )
@@ -299,7 +305,7 @@ def produce(
                 buf = h.render(
                     pdf_tmp,
                     dpi=float(dpi),
-                    transparent=rp.page.background is None,
+                    transparent=transparent,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
                     **({"native_grid": native_grid} if native_grid is not None else {}),
                 )
@@ -318,7 +324,7 @@ def produce(
                 ppi=dpi_x,
                 ppi_y=dpi_y,
                 sampling=raster_target.sampling if raster_target is not None else None,
-                transparent=rp.page.background is None,
+                transparent=transparent,
             )
         except RenderChildError as exc:
             raster_error = exc

@@ -4799,7 +4799,9 @@ def _export_produce_original_annotated(
             original=None,
         )
         extra = {"raster_target": target} if target else {}
-        return _export_produce_rendercore(_PageJob(job, canvas_req), work, **dir_arg, **extra)
+        return _export_produce_rendercore(
+            _PageJob(job, canvas_req), work, original_page=True, **dir_arg, **extra
+        )
 
     w_mm, h_mm = src.page_mm  # 页面尺寸（无留白 = 图幅）
     ppi = req.ppi
@@ -5797,7 +5799,6 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     svg_req = dataclasses.replace(
                         req,
                         formats=(engine_exportreq.FORMAT_SVG,),
-                        background=engine_exportreq.BACKGROUND_TRANSPARENT,
                         original=dataclasses.replace(
                             src, w_mm=page_pt[0] * MM_PER_PT, h_mm=page_pt[1] * MM_PER_PT
                         ),
@@ -6308,6 +6309,7 @@ def _export_produce_rendercore(
     job,
     tmp_dir: Path,
     *,
+    original_page: bool = False,
     artifact_sources=None,
     rerender_ids=frozenset(),
     raster_target=None,
@@ -6495,12 +6497,13 @@ def _export_produce_rendercore(
             provider=rc_facade.provider(),
             host=rc_facade.host(),
             math=math,
+            original_page=original_page,
             **({"raster_target": raster_target} if raster_target else {}),
         )
     except engine_exportreq.ExportRequestError as exc:
         # RenderCore 不认注册表：图名在这里补（`figure` / `id` 是画布面板的文件 id）
         raise _name_export_failure(exc)
-    # 页面底整体由 RenderPlan 的 background 决定：PDF / PNG / TIFF / SVG 一致
+    # 请求透明的页面没有额外铺底。原图的矢量文件默认沿用来源底色，见 _export_produce_plain。
     transparent = job.request.background == engine_exportreq.BACKGROUND_TRANSPARENT
     for item in produced:
         if transparent and item.tmp_path is not None and item.error_code is None:
@@ -6601,6 +6604,9 @@ def _export_produce_merged_pdf(job, tmp_dir: Path, *, artifact_sources=None) -> 
             width_mm=first.width_mm,
             height_mm=first.height_mm,
             vector=all(vectors),
+            background=engine_exportjob.BG_PAGE_TRANSPARENT
+            if any(p.background == engine_exportjob.BG_PAGE_TRANSPARENT for p in page_products)
+            else engine_exportjob.BG_AS_SOURCE,
             # 检查器只读首页：逐页的单页文件交给 inspect 钩子各检查一遍（见 artifactinspect.inspect_produced）
             parts=page_products,
         )
@@ -6654,6 +6660,15 @@ def _export_produce_plain(job, tmp_dir: Path, *, artifact_sources=None) -> list:
             if job.request.formats
             else []
         )
+        # 原图的矢量文件沿用来源底色。没有额外铺白时，报告也不能把位图的缺省值写在这些文件上。
+        for item in produced:
+            if (
+                item.format in engine_exportreq.VECTOR_FORMATS
+                and item.tmp_path is not None
+                and item.error_code is None
+                and item.background is None
+            ):
+                item.background = engine_exportjob.BG_AS_SOURCE
         if job.request.include_script:
             job.check_cancelled()
             produced.append(_produce_edited_script(job, tmp_dir))
@@ -7022,14 +7037,15 @@ def _style_check_delivery(request, files: list[dict]) -> dict:
     * `background`：实际生效的背景。`white` = 按白底；`page_transparent` = 只去掉了**页面底**
       （位图不画页面白底 / 画布页面不铺底），图里脚本自己画的 Figure 底色原样保留，**不等于**
       图内容透明；`figure_transparent` = 位图里有脚本的图由脚本连 figure / axes 底色一起去掉了（没能去掉的
-      图另有警告）；`as_source` = 请求了透明，但交付的格式里没有哪一项能应用它（按原样复制的
-      PDF / SVG / EPS），文件保持来源本来的样子。`background_requested` 记请求值。
+      图另有警告）；`as_source` = 交付的文件都保持来源的底色。`background_requested` 记请求值。
     """
     delivered = {f["format"] for f in files}
     formats = [f for f in request.formats if f in delivered]
     failed = [f for f in request.formats if f not in delivered]
     requested = request.background
-    if requested != engine_exportreq.BACKGROUND_TRANSPARENT:
+    if files and all(f.get("background") == engine_exportjob.BG_AS_SOURCE for f in files):
+        effective = engine_exportjob.BG_AS_SOURCE
+    elif requested != engine_exportreq.BACKGROUND_TRANSPARENT:
         effective = requested
     elif any(f.get("background") == engine_exportjob.BG_FIGURE_TRANSPARENT for f in files):
         effective = engine_exportjob.BG_FIGURE_TRANSPARENT

@@ -86,7 +86,7 @@ order: 210
     `files[]`/`export_dir`/`warnings`，报告照旧叫 `_proof.json`。
     新路径的报告叫 `<基名>_style-check.json`（v3，`kind` 不变）。
     报告里「交付了什么」只认真正落盘的文件（`app._style_check_delivery`）：`formats` = 实际交付的格式、`failed_formats` = 请求了没交付的；
-    `background` = 实际生效的背景（`white` / `figure_transparent` 位图「透明那一遍」里有脚本的图由脚本连 figure / axes 底色一起去掉〔worker 回了 `transparent: True`；没去掉的图另有警告〕 / `page_transparent` 只去掉页面底、图里脚本自己画的底色保留 / `as_source` 请求了透明但交付的格式都没法应用），
+    `background` = 实际生效的背景（`white` / `figure_transparent` 位图「透明那一遍」里有脚本的图由脚本连 figure / axes 底色一起去掉〔worker 回了 `transparent: True`；没去掉的图另有警告〕 / `page_transparent` 只去掉页面底、图里脚本自己画的底色保留 / `as_source` 文件沿用来源底色），
     `background_requested` 才是请求值。**`background` 由各生产路径通过 `Produced.background` → `Output.background` 如实声明，不许按请求 + 格式推断**
     （位图源逐字节复制 = `as_source`；矢量源栅格化与走 RenderCore 合成的路径〔画布、带留白 / 标注的原图〕= `page_transparent`；没声明 = `as_source`，如 EPS、合并 PDF、原样复制的 PDF / SVG）；
     `files[]` 每项带自己的 `background`。新增会处理透明的生产路径必须同时声明它。前端不读这份报告。
@@ -134,6 +134,8 @@ order: 210
     PDF 图像变换、裁剪路径与页面框保留十位小数。与页面轴平行的图像和裁剪框各为 PDFium 的向外取整留出至多 1/64 源像素的舍入余量。
     原图位图带正负留白时，按源像素间距采样整页，面板原点对齐像素边界，标注与面板一起移动。页面取整不拉伸照片。
     合并 PDF 的计划身份逐页包含 `clip`，变化一页的蒙版也会改变计划。
+    单图合成（`original_page`）用无额外底色的场景生成 PDF 与 SVG。PNG / TIFF 栅格化时应用请求的背景，
+    整页、分带和渲染身份共用这个值。防止单图裁剪、翻转后透明处被临时页面的白底填满。整版按页面设置铺底。
     不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（分别比对已知源像素与等尺寸整版导出）。
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；

@@ -596,6 +596,22 @@ def test_report_background_for_a_plain_original_pdf_is_as_source(env):
     assert data["background"] == "as_source"
 
 
+@pytest.mark.parametrize("flip", [False, True])
+def test_original_vector_report_does_not_claim_the_raster_white_fill(env, flip):
+    client, _ = env
+    page = {"figure_id": "p1.pdf", "w_mm": 70.6, "h_mm": 52.9, "flip_h": flip}
+    spec = _original(formats=["pdf"], original=page)
+    data = _report_for(client, spec)
+    assert data["background_requested"] == "white"
+    assert data["background"] == data["files"][0]["background"] == "as_source"
+    mixed = _report_for(client, {**spec, "formats": ["pdf", "png"], "filename": "mixed"})
+    assert mixed["background"] == "white"
+    assert {f["format"]: f["background"] for f in mixed["files"]} == {
+        "pdf": "as_source",
+        "png": "white",
+    }
+
+
 def test_report_background_for_a_vector_source_png_is_page_transparent(env):
     client, _ = env
     data = _report_for(client, _original(formats=["pdf", "png"], background="transparent"))
