@@ -35,6 +35,11 @@ describe('panelSrc 的位图分支', () => {
     expect(panelSrc('a.tiff', 'raster', 400)).toContain('&transparent=1')
     expect(renderUrl('a.pdf', 400)).not.toContain('&transparent=1')
   })
+
+  it.each([['a.pdf', 'pdf'], ['scan.tif', 'raster']])('裁过的 %s 按整图宽度向上取整，不能发小数或取到偏小的一档', (id, kind) => {
+    const url = new URL(panelSrc(id, kind, 800.012, 3)!, 'http://localhost')
+    expect(url.searchParams.get('w')).toBe('801')
+  })
 })
 
 describe('extOf', () => {

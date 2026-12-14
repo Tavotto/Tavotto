@@ -274,6 +274,15 @@ def test_api_render_under_the_candidate_serves_a_png_of_the_bucket_width_from_th
     assert len(files) == 1
 
 
+def test_render_rounds_a_fractional_uncropped_width_up_to_the_next_bucket(client, tmp_path):
+    _project(tmp_path)
+    # 裁剪后的显示宽度除以裁剪比例常常不是整数。旧版客户端会直接发小数。
+    resp = client.get("/api/render?id=p1.pdf&w=200.25&transparent=1")
+    assert resp.status_code == 200
+    assert pdfread.decode_png_any(resp.get_data())[0] == 400
+    assert resp.get_data() == client.get("/api/render?id=p1.pdf&w=400&transparent=1").get_data()
+
+
 @pytest.mark.parametrize("extension", ["tiff", "pdf"])
 def test_panel_render_retains_source_alpha_without_changing_white_thumbnails(
     client, tmp_path, extension

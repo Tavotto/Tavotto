@@ -974,7 +974,7 @@ export const renderUrl = (
   id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId(),
   background: 'white' | 'transparent' = 'white',
 ) => apiUrlFor(
-  `/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}${background === 'transparent' ? '&transparent=1' : ''}`, pj,
+  `/api/render?id=${encodeURIComponent(id)}&w=${Math.ceil(bucket)}${stamp(mtime)}${background === 'transparent' ? '&transparent=1' : ''}`, pj,
 )
 
 export const fileUrl = (id: string, mtime?: number, pj: string | null = currentProjectId()) =>

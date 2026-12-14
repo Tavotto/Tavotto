@@ -1657,7 +1657,10 @@ def api_render():
     # 在预览路上也当场 `BackendSelectionError`，而不是因为这条路直接走 PreviewCache 就绕过了它
     pdfbackend.selected()
     rel_id = request.args.get("id", "")
-    want_w = int(request.args.get("w", 400))
+    # 旧前端从裁剪窗宽度反推整图宽度，会发小数。直接比较，截断可能选到偏小的一档。
+    want_w = request.args.get("w", 400, type=float)
+    if not math.isfinite(want_w):
+        want_w = 400
     w = next((b for b in RENDER_BUCKETS if b >= want_w), RENDER_BUCKETS[-1])
     path = safe_resolve(rel_id)
     if path.suffix.lower() in SVG_EXT:
