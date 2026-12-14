@@ -6,6 +6,7 @@ import type { FramePad } from '@/types/document'
 import type { ExportClipPath } from './api'
 import { toExportClip } from './exportPayload'
 import { clipChainOf, groupMasks, isActiveMask } from './groupTree'
+import { DEFAULT_TEXT_BORDER_PT } from './typography'
 
 /**
  * 单图编辑（原图口径）带入画布上的标注（QA-WIN-20）。
@@ -94,7 +95,7 @@ function scaleLengths(o: CanvasObject, k: number): CanvasObject {
         sizePt: o.sizePt * k,
         ...(o.padding != null ? { padding: o.padding * k } : {}),
         // 有描边却没写 borderPt = 缺省 0.75 pt（`exportPayload` / `TextView` 同一缺省）：缺省值也要跟着缩
-        ...(o.borderColor ? { borderPt: (o.borderPt ?? 0.75) * k } : o.borderPt != null ? { borderPt: o.borderPt * k } : {}),
+        ...(o.borderColor ? { borderPt: (o.borderPt ?? DEFAULT_TEXT_BORDER_PT) * k } : o.borderPt != null ? { borderPt: o.borderPt * k } : {}),
       }
     case 'arrow':
     case 'path':

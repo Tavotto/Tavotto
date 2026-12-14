@@ -622,6 +622,13 @@ def _math_text_piece(face: Face, src: str, width_pt: float, size: float) -> Shap
     return ShapedPiece(face, "primary", text, tuple(glyphs), size, 0.0, text, invisible=True)
 
 
+def text_border_pt(t: dict) -> float:
+    """TextView 的边框占框内空间。没有边框颜色时，旧文档残留的宽度不参与排字。"""
+    if not t.get("border_color"):
+        return 0.0
+    return max(float(t.get("border_pt") or 0.75), 0.05)
+
+
 def text_params(
     t: dict, math: dict | None = None
 ) -> tuple[MathSlots | None, float, float, float, str, str | None]:
@@ -629,7 +636,7 @@ def text_params(
     竖排（`vertical.layout_text`）与横排（`layout_text`）都从这里取，二者对字段的理解不会分叉。"""
     size = float(t.get("size_pt", 9))
     line_h = float(t.get("line_height") or 1.25)
-    pad = mm2pt(float(t.get("padding_mm") or 0))
+    pad = mm2pt(float(t.get("padding_mm") or 0)) + text_border_pt(t)
     interp = str(t.get("interpretation") or richtext.DEFAULT_INTERPRETATION)
     fmt = t.get("text_format") if t.get("text_format") in richtext.TEXT_FORMATS else None
     fam = latin_family(t.get("font_family"))

@@ -87,7 +87,7 @@ async function sample(page: Page, bytes: Buffer, points: number[][], mime = 'ima
       const x = Math.floor(canvas.width * 90 / pageWidth)
       const w = Math.floor(canvas.width * 26 / pageWidth)
       let inLine = false
-      for (let y = Math.floor(canvas.height * 90 / pageHeight); y < canvas.height * 104 / pageHeight; y++) {
+      for (let y = Math.floor(canvas.height * 90 / pageHeight); y < canvas.height * 106 / pageHeight; y++) {
         const row = ctx.getImageData(x, y, w, 1).data
         const ink = row.some((v, i) => i % 4 === 0 && v < 120)
         if (ink && !inLine) lines++
@@ -174,8 +174,10 @@ for (const [scope, fileId] of [
         text: 'A', bg: '#ff00ff', align: 'center', rotationDeg: 90 },
       ...(scope === 'canvas' ? [
         { ...photo, id: 'copy', groupId: undefined, crop: undefined, x: 90, w: 45, h: 30, flipH: false, rotation: 0 },
-        { id: 'label', type: 'text', x: 90, y: 90, w: 26, h: 12.35, sizePt: 14,
-          bold: false, color: '#000000', text: 'MMMM MMMM', align: 'left' },
+        // Without the border the text fits in one line. Its red border is
+        // excluded by the dark-ink probe, which counts only the black letters.
+        { id: 'label', type: 'text', x: 90, y: 90, w: 29.8, h: 14.88, sizePt: 14,
+          bold: false, color: '#000000', text: 'MMM MMM', align: 'left', padding: 1, borderColor: '#ff0000' },
         { id: 'capitals', type: 'text', x: 120, y: 90, w: 26, h: 7.9375, sizePt: 18,
           bold: false, color: '#000000', text: 'HH', align: 'center' },
         { id: 'plot', type: 'panel', fileId: 'trace.pdf', fileKind: 'pdf', script: 'plot.py', cost: 'light',

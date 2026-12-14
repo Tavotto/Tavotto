@@ -10,6 +10,7 @@ import type { CanvasObject, Gradient, PathTextObject } from '@/types/document'
 import { DEFAULT_STAR_POINTS, DEFAULT_STAR_RATIO, isKnownObject, isStrokeOnlyShape, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
 import { DEFAULT_LINE_CAP, defaultLineJoin, miterLimitOf, STROKE_MITER_LIMIT, strokeOpacityOf, validDashPattern } from './shapeGeometry'
 import { PATH_DEFAULT_JOIN } from './pathGeom'
+import { DEFAULT_TEXT_BORDER_PT } from './typography'
 
 /**
  * 画布对象 → 导出载荷。
@@ -175,7 +176,7 @@ function toExportObject(o: CanvasObject, includePanelTitles: boolean): ExportObj
         padding_mm: o.padding || undefined,
         bg: o.bg || undefined,
         border_color: o.borderColor || undefined,
-        border_pt: o.borderColor ? (o.borderPt ?? 0.75) : undefined,
+        border_pt: o.borderColor ? (o.borderPt ?? DEFAULT_TEXT_BORDER_PT) : undefined,
         rotation_deg: o.rotationDeg || undefined,
       }
     case 'arrow':

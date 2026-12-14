@@ -360,6 +360,21 @@ describe('exportPreview（导出预览用）：文字按导出出来的样子画
     expect((await at('right')).spans[0][0]).toBe(9)
   })
 
+  it('单行文字与竖排退路都将描边画在框内，内边距从描边内缘起算', async () => {
+    const border = 0.75 * 25.4 / 72
+    for (const writingMode of [undefined, 'vertical'] as const) {
+      const framed = { ...label, padding: 0.5, borderColor: '#123456', writingMode } as CanvasObject
+      const svg = await draw(<CanvasThumb page={PAGE} objects={[framed]} exportPreview />)
+      const rect = svg.querySelector('[data-thumb-text] rect')!
+      const letters = textOf(svg).querySelector('tspan')!
+      expect(Number(rect.getAttribute('x'))).toBeCloseTo(label.x + border / 2)
+      expect(Number(rect.getAttribute('width'))).toBeCloseTo(label.w - border)
+      expect(Number(letters.getAttribute(writingMode ? 'y' : 'x'))).toBeCloseTo(
+        (writingMode ? label.y : label.x) + 0.5 + border,
+      )
+    }
+  })
+
   it('上下标与画布同一份 richText 解析：^{…} 画成小号抬高的一段，记号本身不画出来', async () => {
     const svg = await draw(
       <CanvasThumb page={PAGE} objects={[{ ...label, text: 'h^{-1}' } as CanvasObject]} exportPreview />,

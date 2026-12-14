@@ -136,6 +136,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
     画布、命中、预览与请求共用有效裁剪窗，先在源图中裁剪，再在内容框内翻转，最后绕中心旋转。
     位图图幅已知时，即使没有任何裁剪和标注，也按物理图幅铺满缩略图和预览框。像素宽高比与物理宽高比可能不同，再按像素做一次 contain 会凭空加白边。
     整版和带标注的原图共用 `CanvasThumb` 的导出预览。横排字与公式按 `lineBox.horizontalBaseline` 明确落在画布和 RenderCore 约定的基线上（ADR 0073），避免 WebKit 将嵌套 tspan 的基线误放到行盒中线。路径文字、竖排、原图字体和自动折行的标注复用导出轮廓。
+    文字框的宽高含描边。`textFrameInsets` 给画布和预览同一份框内距离（内边距加线宽），对应 RenderCore 的 `text_params`。画布用 padding 预留小数线宽，避免浏览器把边框取整后改变折行。横排与竖排遵循同一规则。
     看护 `ExportDialog.test.tsx`、`e2e/export-parity.spec.ts`（实际取样画布、预览与写出的 PNG、SVG）。
   * **单图**：左栏是导出后的大预览（真实图幅比例 + mm 尺寸）；右栏**没有「输出范围」**，固定 `scope=original`
     （标注 / 序号照常带入），没有要导哪一张的清单。

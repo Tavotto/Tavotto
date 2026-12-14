@@ -44,6 +44,7 @@ order: 330
   换行单元里用户原文侧补 `typography.ELIDED` 占位保持逐字符对齐（交给 `ShapedPiece.logical` 前 `user_text()` 去掉）。
   换行 / 对齐 / 行高 / 上下标 /
   下划线的用户合同逐句来自旧 `_draw_text`，改这些先改前端 TextView 那一侧的同一语义。
+  画布文字框是含描边的外框。横排和竖排在 `typography.text_params` 中各边扣除内边距和线宽（对应 Web 的 `textFrameInsets`），按剩余空间换行、定位。`plan._text_node` 将描边中心线内移半个线宽，保证外缘与画布对齐。看护 `test_rendercore_plan.py`、`test_rendercore_vertical.py` 和浏览器实测 `export-parity.spec.ts`。
 - **源产物冻结一次、核两次**：`sources.StaticSourceResolver` 只认「磁盘原件 + 无 override」，
   不跑脚本（RC-019）；带 override / runtime 素材抛 `source_needs_execution`（U08 接 worker + 回执，
   RC-017：绝不拿 materialized cache 冒充）；`read_frozen()` 在读字节那一刻核 sha256，不符就是

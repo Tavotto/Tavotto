@@ -22,7 +22,7 @@ import { bucketFor } from '@/lib/previewBuckets'
 import { layerOf } from '@/lib/glyphPlan'
 import { DEFAULT_INTERPRETATION, glanceText, interpretRuns, runLines } from '@/lib/richText'
 import { ThumbMathLine, ThumbRun } from '@/components/ThumbMathLine'
-import { canvasFontStack, effectiveCanvasFamily, WRITING_MODE_VERTICAL } from '@/lib/typography'
+import { canvasFontStack, effectiveCanvasFamily, textFrameInsets, WRITING_MODE_VERTICAL } from '@/lib/typography'
 import { MM_PER_PT } from '@/lib/units'
 import { horizontalBaseline } from '@/lib/lineBox'
 import { ThumbShape } from '@/components/ThumbShape'
@@ -345,11 +345,22 @@ function ExportedText({ obj }: { obj: TextObject }) {
   const transform = rotation ? `rotate(${rotation} ${obj.x + obj.w / 2} ${obj.y + obj.h / 2})` : undefined
   const size = obj.sizePt * MM_PER_PT
   const lead = (obj.lineHeight ?? 1.25) * size
-  const pad = obj.padding ?? 0
+  const { borderMm, insetMm: pad } = textFrameInsets(obj)
   const x = obj.align === 'center' ? obj.x + obj.w / 2 : obj.align === 'right' ? obj.x + obj.w - pad : obj.x + pad
   const anchor = obj.align === 'center' ? 'middle' : obj.align === 'right' ? 'end' : 'start'
   const family = effectiveCanvasFamily(obj)
-  const border = obj.borderColor ? (obj.borderPt ?? 0.75) * MM_PER_PT : 0
+  const border = Math.min(borderMm, obj.w / 2, obj.h / 2)
+  const frame = (obj.bg || border > 0) && (
+    <rect
+      x={obj.x + border / 2}
+      y={obj.y + border / 2}
+      width={obj.w - border}
+      height={obj.h - border}
+      fill={obj.bg ?? 'none'}
+      stroke={border > 0 ? (obj.borderColor ?? undefined) : undefined}
+      strokeWidth={border || undefined}
+    />
+  )
   const textProps = {
     fontSize: size,
     fontWeight: obj.bold ? 700 : 400,
@@ -374,17 +385,7 @@ function ExportedText({ obj }: { obj: TextObject }) {
     const top = obj.align === 'center' ? obj.y + obj.h / 2 : obj.align === 'right' ? obj.y + obj.h - pad : obj.y + pad
     return (
       <g data-thumb-text data-thumb-vertical transform={transform}>
-        {(obj.bg || border > 0) && (
-          <rect
-            x={obj.x}
-            y={obj.y}
-            width={obj.w}
-            height={obj.h}
-            fill={obj.bg ?? 'none'}
-            stroke={border > 0 ? (obj.borderColor ?? undefined) : undefined}
-            strokeWidth={border > 0 ? border : undefined}
-          />
-        )}
+        {frame}
         <text
           {...textProps}
           // SVG2 竖排：直立 / 侧躺的判据与 CSS 的 `text-orientation: mixed` 同一条
@@ -406,17 +407,7 @@ function ExportedText({ obj }: { obj: TextObject }) {
   const plainLines = lines.map((l, i) => [l, i] as const).filter(([l]) => !l.some((r) => r.math))
   return (
     <g data-thumb-text transform={transform}>
-      {(obj.bg || border > 0) && (
-        <rect
-          x={obj.x}
-          y={obj.y}
-          width={obj.w}
-          height={obj.h}
-          fill={obj.bg ?? 'none'}
-          stroke={border > 0 ? (obj.borderColor ?? undefined) : undefined}
-          strokeWidth={border > 0 ? border : undefined}
-        />
-      )}
+      {frame}
       {plainLines.length > 0 && (
         <text {...textProps} x={x} textAnchor={anchor} dominantBaseline="alphabetic">
           {plainLines.map(([runs, i]) => (

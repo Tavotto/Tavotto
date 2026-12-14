@@ -3,6 +3,7 @@ import { outlineText } from '@/lib/api'
 import { engineTransport } from '@/lib/engineTransport'
 import { toExportObjects } from '@/lib/exportPayload'
 import type { PreviewOwner } from '@/lib/previewOwner'
+import { textFrameInsets } from '@/lib/typography'
 import { MM_PER_PT } from '@/lib/units'
 import type { CanvasObject, PathObject } from '@/types/document'
 
@@ -19,8 +20,8 @@ function needsLayout(o: CanvasObject) {
   if (o.sourceFont || o.writingMode === 'vertical') return true
   // TextView 将浏览器测得的总高度写回对象。多行框可能含自动折行，SVG tspan 只认显式换行。
   const line = o.sizePt * MM_PER_PT * (o.lineHeight ?? 1.25)
-  const inset = (o.padding ?? 0) + (o.borderColor ? (o.borderPt ?? 0.75) * MM_PER_PT : 0)
-  return line > 0 && Math.round((o.h - 2 * inset) / line) > 1
+  const { insetMm } = textFrameInsets(o)
+  return line > 0 && Math.round((o.h - 2 * insetMm) / line) > 1
 }
 
 async function layout(objects: readonly CanvasObject[], owner: PreviewOwner): Promise<Outlines> {
