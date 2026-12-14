@@ -406,3 +406,97 @@ def test_an_edited_panel_and_an_opaque_bitmap_on_one_canvas(project):
     assert "transparent figure background unavailable" not in " ".join(
         items["png"].get("warnings", [])
     )
+
+
+# ---- 带保存快照（figureSnapshot）的面板（#2863）-----------------------------------------------
+# 排版保存时每个有脚本的面板都会铸一份快照；之后画布里的导出走「按快照出」，快照里的 PDF 是不透明的存档。
+# 以前「透明那一遍」把带快照的面板整个排除在外，PNG 仍是满屏不透明白。
+
+
+def _snapshot_document(source, patches):
+    return {
+        "schema": 3,
+        "project": {"id": "p", "name": "Saved figure"},
+        "canvases": [
+            {
+                "id": "c",
+                "name": "Figure 1",
+                "page": {"w": 120, "h": 90},
+                "objects": [
+                    {"id": "panel", "type": "panel", "fileId": source, "overrides": patches}
+                ],
+                "guides": [],
+            }
+        ],
+        "activeCanvasId": "c",
+        "createdAt": 0,
+        "updatedAt": 1,
+    }
+
+
+def _mint_snapshot(client, source, *, edited):
+    """走真实的保存路径铸一份快照；返回 `(patches, reference)`。`edited` 时带一条真实编辑（线色）。"""
+    patches = []
+    if edited:
+        manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+            "manifest"
+        ]
+        gid = next(
+            el["gid"]
+            for el in manifest["elements"]
+            if el.get("role") == "line"
+            and any(p["prop"] == "color" for p in el.get("editable", []))
+        )
+        patches = [{"gid": gid, "prop": "color", "value": "#005585"}]
+    rendered = client.post("/api/engine/render", json={"id": source, "patches": patches})
+    assert rendered.status_code == 200, rendered.get_json()
+    saved = client.post(
+        "/api/layouts/first?target=project", json=_snapshot_document(source, patches)
+    )
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    assert reference and reference["receiptId"], saved.get_json()
+    return patches, reference
+
+
+def _snapshot_spec(source, scope, patches, reference, background):
+    spec = _spec(source, scope, ["png"], background)
+    target = spec["original"] if scope == "original" else spec["canvas"]["objects"][0]
+    target["overrides"] = patches
+    target["figure_snapshot"] = reference
+    return spec
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["zero-edit", "with-overrides"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_transparent_png_of_a_panel_with_a_saved_snapshot_drops_the_figure_fills(
+    project, scope, edited
+):
+    client, _ = project
+    source = _run_script(client)
+    patches, reference = _mint_snapshot(client, source, edited=edited)
+    out, items = _export(client, _snapshot_spec(source, scope, patches, reference, "transparent"))
+    assert _alpha_share(out / items["png"]["name"]) > 0.5
+    if scope == "canvas":
+        assert _alpha_at(out / items["png"]["name"], 8 / 120, 8 / 90) == 0
+    # 白底照旧不透明：只有勾了透明背景才变
+    out, items = _export(client, _snapshot_spec(source, scope, patches, reference, "white"))
+    assert _alpha_share(out / items["png"]["name"]) == 0.0
+
+
+def test_transparent_png_with_a_snapshot_falls_back_to_the_archive_when_the_live_figure_is_gone(
+    project,
+):
+    """活 Figure 不在了（重开项目 / 会话被回收）：不重跑脚本换一张别的版本，退回存档只去页面底，并说一声。"""
+    client, root = project
+    source = _run_script(client)
+    patches, reference = _mint_snapshot(client, source, edited=True)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    out, items = _export(
+        client, _snapshot_spec(source, "canvas", patches, reference, "transparent")
+    )
+    assert items["png"]["status"] == "done"
+    # 存档的 figure 底色还在：面板左上角的空白处不透明（画布页面底本身是透明的，不能用整体占比判）
+    assert _alpha_at(out / items["png"]["name"], 8 / 120, 8 / 90) == 255

@@ -3244,6 +3244,16 @@ def _execution_source(
     overrides = obj.get("overrides") or []
     reference = obj.get("figure_snapshot")
     origin = _figure_origin_request(obj)
+    # 「透明那一遍」里带保存快照的图：快照里的 PDF 是不透明的存档，不能直接拿来出位图。
+    # 只在活 Figure 仍是快照那一次执行（回执相同）时，才由它带着透明标志再序列化一份；
+    # 活 Figure 不在 / 已换过就退回存档（只去页面底）并说一声——不重跑脚本去换一张「别的版本」。
+    snapshot_live = (
+        reference is not None
+        and origin is None
+        and not include_svg
+        and _TRANSPARENT_FIGURE.get()
+        and _has_runnable_script(rel_id)
+    )
     if engine_exportroute.executes_from_snapshot(has_reference=reference is not None):
         saved = _load_svg_snapshot(rel_id, overrides, out_dir, reference=reference)
         if saved is None:
@@ -3267,7 +3277,10 @@ def _execution_source(
                     "Historical and saved Figure inputs conflict.",
                     {"id": rel_id},
                 )
-        return saved
+        if not snapshot_live:
+            return saved
+    if snapshot_live:
+        existing_only = True
     try:
         rendered = _serialize_figure_with_worker(
             rel_id,
@@ -3282,8 +3295,15 @@ def _execution_source(
             **({"figure_origin": origin} if origin is not None else {}),
             **({"execution_profile": execution_profile} if execution_profile is not None else {}),
             **({"existing_only": True} if existing_only else {}),
+            **({"expect_receipt_id": reference["receiptId"]} if snapshot_live else {}),
         )
-    except engine_pool.WorkerError as exc:
+    except (FigureIdentityChanged, engine_pool.WorkerError) as exc:
+        if snapshot_live:
+            if sink is not None:
+                sink.append(f"{rel_id}: transparent figure background unavailable")
+            return saved
+        if isinstance(exc, FigureIdentityChanged):
+            raise
         if origin is not None:
             raise engine_exportreq.ExportRequestError(exc.code, str(exc), {"id": rel_id}) from exc
         if (
@@ -3300,6 +3320,10 @@ def _execution_source(
             f"{rel_id} 重渲染失败: {exc}",
             {"id": rel_id, "name": _export_figure_name(rel_id), "reason": str(exc)},
         ) from exc
+    if rendered is None and snapshot_live:
+        if sink is not None:
+            sink.append(f"{rel_id}: transparent figure background unavailable")
+        return saved
     if rendered is None and include_svg and origin is None:
         saved = _load_svg_snapshot(rel_id, overrides, out_dir)
         if saved is not None:
@@ -6342,7 +6366,7 @@ def _transparent_figure_applies(req) -> bool:
         objects = req.canvas.objects if req.canvas else ()
         return bool(_transparent_panel_ids(objects)) or any(
             o.get("type") == "panel"
-            and o.get("overrides")
+            and (o.get("overrides") or o.get("figure_snapshot") is not None)
             and not o.get("hidden")
             and o.get("chart") is None
             and _has_runnable_script(str(o.get("id", "")))
@@ -6351,8 +6375,10 @@ def _transparent_figure_applies(req) -> bool:
     src = req.original
     if src is None or src.chart is not None or Path(src.figure_id).suffix.lower() in SVG_EXT:
         return False
-    if src.figure_snapshot is not None or src.figure_origin is not None:
+    if src.figure_origin is not None:
         return False
+    if src.figure_snapshot is not None:
+        return _has_runnable_script(src.figure_id)
     if src.overrides:
         return _has_runnable_script(src.figure_id)
     return _transparent_redraws_zero_edit(src.figure_id)
