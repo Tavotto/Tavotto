@@ -17290,42 +17290,46 @@ class _VectorFresh:
     一次方案里同一个脚本复用一条（量出提示前 / 干跑 / 出方案共用）；项目文件指纹变了（模型答题期间数据变了）就换一条新的。`close()` 全部收掉。"""
 
     def __init__(self) -> None:
-        self._held: dict[str, tuple[str | None, object, str]] = {}
+        self._held: dict[tuple[str, str], tuple[str | None, object, str]] = {}
         self._lock = threading.Lock()
         self._closed = False
 
     def meaning_for(self, fid: str):
         """量过这张图之后，它旁边的数据含义（ADR 0219 §九；与单图助手同一个读法）；没有 / 读不出 → None。只读、不重跑脚本。"""
         try:
-            stem, info = _disk_panel_rel(fid)
-        except (NotFound, HTTPException):
+            stem, info = _measure_panel_stem_info(fid)
+        except (NotFound, HTTPException, engine_layoutannotate.PanelUnavailable):
             return None
         script = (info or {}).get("script")
         with self._lock:
-            held = self._held.get(script) if isinstance(script, str) else None
+            held = (
+                self._held.get((script, (info or {}).get("run_config") or ""))
+                if isinstance(script, str)
+                else None
+            )
         if held is None:
             return None
         return engine_figcapture.read_data_meaning(getattr(held[1], "out_dir", None), stem)
 
     def worker_for(self, fid: str, digest: str | None):
-        stem, info = _disk_panel_rel(fid)
+        stem, info = _measure_panel_stem_info(fid)
         script, entry = (info or {}).get("script"), (info or {}).get("entry")
         if not script or not entry:
             raise engine_layoutannotate.PanelUnavailable("no_script")
         root = str(require_project())
+        run = _measure_panel_run(script, info)
+        # 同一脚本的不同运行配置是不同的图：各持一条
+        key = (script, (info or {}).get("run_config") or "")
         with self._lock:
             if self._closed:
                 raise engine_layoutannotate.PanelUnavailable("measure_failed")
-            held = self._held.get(script)
+            held = self._held.get(key)
             if held is not None and held[0] == digest:
                 return held[1], stem
             if held is not None:
                 engine_pool.discard(held[1])  # 数据变了：旧的那条吃的是旧数据
-                self._held.pop(script, None)
-            peek = engine_pool.peek(
-                script, root, run=_disk_panel_run(script)
-            )  # 只读：借热会话答过的 input()
-            run = _disk_panel_run(script)
+                self._held.pop(key, None)
+            peek = engine_pool.peek(script, root, run=run)  # 只读：借热会话答过的 input()
             worker = engine_pool.one_shot(
                 script,
                 root,
@@ -17333,7 +17337,7 @@ class _VectorFresh:
                 script_inputs=getattr(peek, "last_build_script_inputs", None) or [],
                 **({"run": run} if run is not None else {}),
             )
-            self._held[script] = (digest, worker, stem)
+            self._held[key] = (digest, worker, stem)
             return worker, stem
 
     def close(self) -> None:
@@ -17353,10 +17357,13 @@ def _vector_measure_precheck(panel: dict) -> tuple[str, list]:
     **缓存键之前就要判**（`_vector_measure_key` 先调它）：冻结图 / runtime 素材与同一个 `fileId` 的活图缓存键相同，
     先查缓存会让冻结图命中活图的量、冒充量过。"""
     la = engine_layoutannotate
-    if panel.get("figureSnapshot") is not None or panel.get("figureOrigin") is not None:
-        raise la.PanelUnavailable("composed_from_snapshot")
-    if panel.get("source") is not None or panel.get("fileKind") == "runtime":
-        raise la.PanelUnavailable("runtime_panel")
+    # 判据只有一份：`layoutannotate.panel_script`（插件的量与排版绑定同它）。冻结 = `figureOrigin` 与对不上的快照；
+    # 脚本图带的输出归档收据、运行时捕获的图在注册表里有脚本就是活图
+    _info, why = la.panel_script(panel, current_registry())
+    # `no_script`（注册表里没有这张图的脚本）由取 worker 那一步照实报（`_VectorFresh.worker_for`，读同一份注册表），
+    # 而且没有脚本的图 `_vector_measure_key` 本来就不缓存、冒充不了活图——这里只拦「冻结 / runtime 标记不一致」这类先于缓存键必须判的
+    if why is not None and why != "no_script":
+        raise la.PanelUnavailable(why)
     fid = panel.get("fileId")
     if not isinstance(fid, str) or not fid:
         raise la.PanelUnavailable("memory_snapshot")  # 快照里没有量的输入（旧前端）：只有外框
@@ -17417,11 +17424,36 @@ def _vector_project_digest(root: str) -> str | None:
     ).hexdigest()[:24]
 
 
+def _measure_panel_stem_info(fid: str) -> tuple[str, dict | None]:
+    """子图 `fileId` → `(stem, 注册表信息)`。运行时素材（`runtime:` id）经 `runtimeasset.resolve`（id 是不透明标识，绝不拆字符串）；
+    其余是磁盘文件，走 `_disk_panel_rel`。判能不能量在 `layoutannotate.panel_script`，这里只取已经判过的那张图的信息。"""
+    if engine_runtimeasset.is_runtime_id(fid):
+        info = _resolve_runtime_asset(fid)
+        if info is None:
+            raise engine_layoutannotate.PanelUnavailable("no_script")
+        return str(info["stem"]), {"run_config": "", **info}
+    return _disk_panel_rel(fid)
+
+
+def _measure_panel_run(script: str, info: dict | None):
+    """量这张图用的运行配置：运行时素材冻结在资产 id 里（`run_selection`）；磁盘素材取脚本最近一次明确运行用的那份。
+    配置本机没有 / 读不出绝不回落成空参数（会画出另一张图）：当量不了。"""
+    if (info or {}).get("run_config") is None:
+        return _disk_panel_run(script)
+    try:
+        return engine_runtimeasset.run_selection(require_project(), info)
+    except engine_runconfig.RunConfigError:
+        raise engine_layoutannotate.PanelUnavailable("measure_failed") from None
+
+
 def _vector_measure_script(panel: dict) -> str | None:
     fid = panel.get("fileId")
     if not isinstance(fid, str) or not fid:
         return None
-    _stem, info = _disk_panel_rel(fid)
+    try:
+        _stem, info = _measure_panel_stem_info(fid)
+    except engine_layoutannotate.PanelUnavailable:
+        return None
     script = (info or {}).get("script")
     return script if isinstance(script, str) and script else None
 

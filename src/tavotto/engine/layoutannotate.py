@@ -86,6 +86,64 @@ class PanelUnavailable(Exception):
         self.code = code
 
 
+def _snapshot_receipt_is_current(panel: dict) -> bool:
+    """子图上的 `figureSnapshot` 是不是「这张活图此刻输入的收据」：引用形状合法、属于这张图、修改指纹与子图 `overrides` 一致。
+
+    桌面每次跑完脚本都给子图挂一份输出归档的引用（前端 `mergeSavedFigureSnapshots`）；输入变了前端就把它摘掉
+    （`clearChangedDocumentSources`）。形状不对 / 不属于这张图 / 指纹对不上 = 它不是这张图现在的样子，当冻结，不量不绑。"""
+    from . import patchspec, svgstore
+
+    try:
+        ref = svgstore.validate_reference(panel.get("figureSnapshot"))
+    except ValueError:
+        return False
+    return ref["sourceId"] == panel.get("fileId") and ref["patchHash"] == patchspec.patch_hash(
+        panel.get("overrides") or []
+    )
+
+
+def panel_script(panel: dict, registry) -> tuple[dict | None, str | None]:
+    """子图对应的登记脚本：`(信息, None)`；量不了 / 不能绑回 `(None, 原因码)`。
+
+    **全产品只有这一份判据**：插件的量与排版绑定（`bridge._panel_script`）、桌面量子图（`app._vector_measure_precheck`）都调它。
+    信息至少有 `stem` / `script` / `entry`；运行时素材另带 `run_config`（没有 = 空串）。
+
+    * 冻结 = **`figureOrigin`**（显式的历史输入，没有「现在的输出」）与**对不上的 `figureSnapshot`**。`figureSnapshot` 本身只是
+      输出归档的收据，每张跑过的脚本图都带；它与子图此刻的输入对得上（`_snapshot_receipt_is_current`）就不是冻结。
+    * 运行时素材（`fileKind: "runtime"` / `source` / `runtime:` 前缀）是**桌面用脚本现跑捕获的图**（ADR 0013），不是没有出处的位图：
+      `runtimeasset.resolve` 在注册表里找得到它的脚本就是活图；三个标记不一致 = `runtime_panel`，找不到脚本 = `no_script`。
+      R 脚本的活图只经桌面持有的捕获会话（ADR 0217），这里不认（`runtime_panel`）。
+    * 磁盘素材走注册表的 `for_artifact`（登记的产物表 + 文件名 stem 兜底，#1251），认不得 = `no_script`。
+      **`runtime:` id 绝不进 `for_artifact`**：它的 stem 兜底会把 `runtime:a/fig.py#x` 读成别的图。
+
+    量的缓存键之前必须先过它：冻结图与活图的 `fileId` 相同，先查缓存会让冻结图冒充活图。"""
+    from . import runtimeasset
+
+    if panel.get("figureOrigin") is not None:
+        return None, "composed_from_snapshot"
+    if panel.get("figureSnapshot") is not None and not _snapshot_receipt_is_current(panel):
+        return None, "composed_from_snapshot"
+    fid = str(panel.get("fileId") or panel.get("id") or "")
+    marks = (
+        panel.get("fileKind") == "runtime",
+        panel.get("source") is not None,
+        runtimeasset.is_runtime_id(fid),
+    )
+    if any(marks):
+        if not all(marks):
+            return None, "runtime_panel"
+        info = runtimeasset.resolve(fid, registry) if registry is not None else None
+        if info is None:
+            return None, "no_script"
+        if Path(str(info["script"])).suffix.lower() == ".r":
+            return None, "runtime_panel"
+        return {"run_config": "", **info}, None
+    info = registry.for_artifact(fid) if registry is not None and fid else None
+    if info is None:
+        return None, "no_script"
+    return info, None
+
+
 Measure = Callable[[dict, list], dict]
 
 

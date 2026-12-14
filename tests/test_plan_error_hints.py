@@ -11,6 +11,8 @@ import copy
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "codex-plugin" / "mcp"))
 
 from tavotto.engine import vectoredit as ve  # noqa: E402
@@ -147,3 +149,32 @@ def test_edit_error_lines_append_the_engine_hint():
     err = {"code": "unknown_ref", "index": 0, "field": "flux", "target": "later", "forward": True}
     line = server._edit_error_lines([copy.deepcopy(err)])[0]
     assert "unknown_ref" in line and "later" in line and "放在前面" in line
+
+
+def test_failed_text_says_which_side_runs_off_the_page():
+    """#2914 F27：`page` 核对失败要说超出哪一边、多少（`at` 取中心还是左上角这类误会，只看检查名看不出来）。"""
+    out = {
+        "failed": [
+            {
+                "check": "page",
+                "status": "fail",
+                "item": "s_aaa",
+                "detail": {
+                    "page_mm": [180, 90],
+                    "bounds_mm": [-5.0, 10.0, 75.0, 70.0],
+                    "overflow_mm": {"left": 5.0},
+                },
+            }
+        ]
+    }
+    text = server._failed_text(out)
+    assert text.startswith("page·s_aaa") and "左 5.0 mm" in text and "180×90" in text
+
+
+def test_missing_base_revision_is_a_missing_argument_not_a_changed_layout():
+    """#2914 F28：没带 `base_revision` 回 `bad_arguments`（说缺参数），不是 `layout_changed`。"""
+    for args in ({}, {"base_revision": ""}, {"base_revision": 3}):
+        with pytest.raises(server.bridge.BridgeError) as exc:
+            server._base_revision(args)
+        assert exc.value.code == "bad_arguments" and exc.value.extra["missing"] == "base_revision"
+    assert server._base_revision({"base_revision": "abc"}) == "abc"
