@@ -58,6 +58,13 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 清单比当前旧或拿不到：`reinstall_unavailable` / `all_sources_failed`，不降级；清单比当前新则装新版（同样修好）。无论成败，结束时清掉候选句柄，
 同版本候选不会留给 `rescue_update_install`。正文一句话：「Tavotto 的部分文件丢失，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」
 
+**按出错类别给出路（TVD-3HE6 增补，2026-12-14）**：握手前提前退出时壳在 Windows 上收集未处理异常的类别（`failure.startup_error`，见下「报告」）。
+① 文件完好（`intact`）却以 `module_missing` / `dll_load` 退出 → `reinstall_reason` 为 `damaged`（内容坏了：核对只看在不在、读不读得了），主按钮「重新安装」，
+正文「Tavotto 的部分文件损坏，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」；② 不重装时 `rescue::startup_hint` 给 `rescue_status.hint`，
+页面只按它挑正文：`os_policy` → `policy`（「Windows 的应用程序控制策略阻止了 Tavotto 组件的加载，因此无法启动。如电脑由单位统一管理，请联系管理员；否则请在“其他选项”中发送启动诊断。」——
+重启、重装都修不好，不引导用户改系统安全设置：智能应用控制关掉后无法再开）；`none` + 退出码 1 + `intact` → `killed`（「Tavotto 的渲染服务在启动时被终止，可能是杀毒软件所致。请把 Tavotto 加入杀毒软件的信任列表，然后重新启动。」，
+主按钮仍是「重新启动」）；别的类别（`permission` / `other`）与不收集的平台用默认正文。按钮与布局不变。
+
 ### 四、重新尝试 = 重启整个应用
 
 不做同进程重试：收 sidecar（`shutdown_sidecar`，幂等）→ 写 `clean`（`restart()` 不走 `RunEvent::Exit`）→ `restart()`。
