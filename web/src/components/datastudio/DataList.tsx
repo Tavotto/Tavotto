@@ -238,6 +238,18 @@ export function DataList({
     if (pickable(r)) multi!.onToggle(r.ref)
     else if (!(on && onConfirm?.(r.ref))) (keep ? onSelect(r.ref, true) : onSelect(r.ref))
   }
+  /**
+   * 加选一份（⌘ / Ctrl 点、⌘ / Ctrl + 空格、右键「加入选择」同一条规矩）：还没有多选、又开着另一份可选的数据时，
+   * 把开着的那份一起带上——「开着 a、再点 b」就是「这两份一起」（维护者 2026-12-14）。已在选择里的行照旧是移出。
+   */
+  const pickWithOpen = (r: DataRow) => {
+    if (!multi) return
+    if (!multi.selected.has(tableKey(r.ref)) && multi.selected.size === 0 && selected && !sameTable(selected, r.ref)) {
+      const open = rows.flatMap((f) => f.rows).find((x) => sameTable(x.ref, selected))
+      if (open && isTable(open) && !locked(open)) multi.onToggle(open.ref)
+    }
+    multi.onToggle(r.ref)
+  }
   /** 点一行：⌘ / Ctrl / Shift 是多选（不可选的行没有反应；整批进行中也没有），其余是原来的单击；
    * 点的时候不让浏览器顺手选中文字（Shift + 点会拉出一片蓝底） */
   const clickRow = (e: MouseEvent, r: DataRow) => {
@@ -246,7 +258,7 @@ export function DataList({
       // 点在不能选的行（读不了 / 没读）上：当普通单击，由单份流程说清它为什么画不了；不悄悄没反应
       if (!isTable(r) || locked(r)) return activate(r, false, true)
       if (e.shiftKey && !(e.metaKey || e.ctrlKey)) multi.onRange(r.ref, visibleTables())
-      else multi.onToggle(r.ref)
+      else pickWithOpen(r)
       return
     }
     activate(r, false)
@@ -359,12 +371,7 @@ export function DataList({
   const rowMenu = (r: DataRow, at: { x: number; y: number }) => {
     const inSel = !!multi?.selected.has(tableKey(r.ref))
     const canAdd = !!multi && isTable(r) && !locked(r) && !inSel
-    const add = () => {
-      if (!multi) return
-      const open = selected && !sameTable(selected, r.ref) ? rows.flatMap((f) => f.rows).find((x) => sameTable(x.ref, selected)) : undefined
-      if (multi.selected.size === 0 && open && isTable(open) && !locked(open)) multi.onToggle(open.ref)
-      multi.onToggle(r.ref)
-    }
+    const add = () => pickWithOpen(r)
     return (
       <PointMenu open onOpenChange={(o) => !o && closeCtx()} at={at} ariaLabel={t('dataFigureV2.list.menu.label')} width={144} data-studio-row-menu>
         <MenuItem data-studio-row-menu-open onSelect={() => onSelect(r.ref, true)}>
@@ -472,7 +479,7 @@ export function DataList({
                     onClick={(e) => clickRow(e, sh)}
                     onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(sh.ref)}
                     onContextMenu={(e) => openCtx(e, sh)}
-                    onKeyDown={(e) => ctxKey(e, sh) || onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => multi.onToggle(sh.ref) : undefined)}
+                    onKeyDown={(e) => ctxKey(e, sh) || onKeyDown(e, (k) => activate(sh, on, k), undefined, multi && canPick(s) && !locked(sh) ? () => pickWithOpen(sh) : undefined)}
                     className={cn(rowShell(on, isCard(sh)), sst.className)}
                     style={{ paddingLeft: 8 + (n.depth + 1) * 12, ...sst.style }}
                   >
@@ -508,7 +515,7 @@ export function DataList({
         onClick={(e) => clickRow(e, only)}
         onFocus={(e) => e.target === e.currentTarget && !pointing.current && !fromRowMenu(e) && onFocusRow?.(only.ref)}
         onContextMenu={(e) => openCtx(e, only)}
-        onKeyDown={(e) => ctxKey(e, only) || onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => multi.onToggle(only.ref) : undefined)}
+        onKeyDown={(e) => ctxKey(e, only) || onKeyDown(e, (k) => activate(only, on, k), undefined, multi && canPick(s) && !locked(only) ? () => pickWithOpen(only) : undefined)}
         className={cn(rowShell(on, isCard(only)), st.className)}
         style={{ paddingLeft: flat ? 4 : 8 + n.depth * 12, ...st.style }}
       >
