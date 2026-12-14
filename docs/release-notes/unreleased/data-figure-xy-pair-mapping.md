@@ -1,3 +1,3 @@
-## Automatic x/y layout checks which columns form each pair
+## Automatic x / y pairing waits for an exact match
 
-Tavotto no longer infers x/y pairs from table shape alone. It applies the layout automatically only when the AI identifies every exact x/y pair and those pairs match the table's alternating column order. If the mapping is uncertain, column selection stays available and the table is not reordered.
+Tavotto pairs x / y columns for you only when the AI names every pair and they line up with the table's columns. Otherwise the table stays as it is, and you can pick the columns yourself.
