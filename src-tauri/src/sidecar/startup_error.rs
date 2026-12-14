@@ -21,6 +21,9 @@ pub const KINDS: &[&str] = &[
     "permission",
     "other",
 ];
+pub const OS_POLICY: &str = "os_policy";
+pub const MODULE_MISSING: &str = "module_missing";
+pub const DLL_LOAD: &str = "dll_load";
 /// 本次新增部分里没有任何合法标记。
 pub const NONE: &str = "none";
 
@@ -76,6 +79,9 @@ mod tests {
             .collect();
         assert_eq!(KINDS, want.as_slice());
         assert!(!KINDS.contains(&NONE));
+        for k in [OS_POLICY, MODULE_MISSING, DLL_LOAD] {
+            assert!(KINDS.contains(&k), "{k}");
+        }
     }
 
     #[test]

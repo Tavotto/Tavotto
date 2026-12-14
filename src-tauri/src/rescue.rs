@@ -253,6 +253,12 @@ pub const REINSTALL_DENY_NOT_APPLICABLE: &str = "reinstall_not_applicable";
 /// 重装理由：页面据此挑正文（文件丢失 / 被系统阻止）。
 pub const REASON_MISSING: &str = "missing";
 pub const REASON_BLOCKED: &str = "blocked";
+/// 文件都在、可读，但引擎导入时缺模块 / 原生组件装载失败（TVD-3HE6）：内容坏了，重装同一个版本最可能修好。
+pub const REASON_DAMAGED: &str = "damaged";
+
+/// 不重装时页面正文换哪一句（[`startup_hint`]）。
+pub const HINT_POLICY: &str = "policy";
+pub const HINT_KILLED: &str = "killed";
 
 /// 安装文件核对（`sidecar::install_check`）适用的失败码：引擎起来了却没握手——握手前提前退出与握手超时。
 /// Windows Lab 实测：文件被隔离 / 锁住时 PyInstaller 在入口之前就导入失败，弹框挂住（= 超时）或被关掉后退出码 1（= 提前退出）。
@@ -269,8 +275,39 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
             Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
+            // 文件齐全却缺模块 / 装载失败：只有握手前退出才有出错类别（TVD-3HE6）
+            Some(v) if v == install_check::INTACT && damaged_files(info) => Some(REASON_DAMAGED),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+/// 引擎以「缺模块」或「原生组件装载失败」退出（且不是系统策略拦截——那一类由 `os_policy` 先认走）。
+fn damaged_files(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_error::{DLL_LOAD, MODULE_MISSING};
+    startup_error_applies(info.code)
+        && matches!(info.startup_error, Some(k) if k == MODULE_MISSING || k == DLL_LOAD)
+}
+
+/// 不重装时页面正文换哪一句（TVD-3HE6）。判据只有这一个出处，页面不按码自己猜：
+/// - 系统的应用程序控制策略 / 组策略拒绝装载（`os_policy`）→ [`HINT_POLICY`]：重启、重装都修不好，说明原因与去向；
+/// - 握手前退出、退出码 1、安装文件完好、且没有任何 Python 层面的未处理异常（`none`）→ [`HINT_KILLED`]：
+///   多半是被外部结束（杀软），加入信任列表后重启。`none` 只在收集它的平台上有值（Windows），别处为 `None`，不给这句。
+pub fn startup_hint(info: &FailureInfo) -> Option<&'static str> {
+    use crate::sidecar::{install_check, startup_error};
+    if !startup_error_applies(info.code) || reinstall_reason(info).is_some() {
+        return None;
+    }
+    match info.startup_error {
+        Some(k) if k == startup_error::OS_POLICY => Some(HINT_POLICY),
+        Some(k)
+            if k == startup_error::NONE
+                && info.exit_code == Some(1)
+                && info.install_check == Some(install_check::INTACT) =>
+        {
+            Some(HINT_KILLED)
+        }
         _ => None,
     }
 }
@@ -346,8 +383,10 @@ pub struct Status {
     /// 页面主按钮该是「重新安装」：可用 + 更新通道已配置 + 失败满足 [`reinstall_reason`]（文件丢失 /
     /// 系统拒绝运行，重启修不好）。判据只有 [`reinstall_reason`] 这一个出处，页面不自己猜。
     reinstall: bool,
-    /// 重装时正文说哪一种（[`REASON_MISSING`] / [`REASON_BLOCKED`]）；不重装为 `None`。
+    /// 重装时正文说哪一种（[`REASON_MISSING`] / [`REASON_BLOCKED`] / [`REASON_DAMAGED`]）；不重装为 `None`。
     reinstall_reason: Option<&'static str>,
+    /// 不重装时正文换哪一句（[`startup_hint`]：[`HINT_POLICY`] / [`HINT_KILLED`]）；其余为 `None`，页面用默认正文。
+    hint: Option<&'static str>,
 }
 
 fn update_configured(app: &tauri::AppHandle) -> bool {
@@ -388,6 +427,7 @@ pub fn rescue_status(
         upload: eligible && shell_report::upload_enabled(),
         reinstall: eligible && reinstall_reason(&info).is_some() && update_configured(&app),
         reinstall_reason: reinstall_reason(&info),
+        hint: startup_hint(&info),
     })
 }
 
@@ -660,6 +700,111 @@ mod tests {
         let mut f = FailureInfo::new("handshake", c);
         f.install_check = check;
         f
+    }
+
+    fn exited(
+        check: Option<&'static str>,
+        kind: Option<&'static str>,
+        exit: Option<i32>,
+    ) -> FailureInfo {
+        let mut f = failed(code::SIDECAR_EXITED, check);
+        f.startup_error = kind;
+        f.exit_code = exit;
+        f
+    }
+
+    #[test]
+    fn intact_files_that_fail_to_import_are_reinstalled_as_damaged() {
+        use crate::sidecar::install_check::{INTACT, MISSING, UNKNOWN};
+        use crate::sidecar::startup_error::{DLL_LOAD, KINDS, MODULE_MISSING, NONE};
+        let page = u("tauri://localhost/error.html");
+        for kind in [MODULE_MISSING, DLL_LOAD] {
+            let f = exited(Some(INTACT), Some(kind), Some(1));
+            assert_eq!(reinstall_reason(&f), Some(REASON_DAMAGED), "{kind}");
+            assert_eq!(
+                decide_reinstall("main", Some(&page), false, Some(&f)),
+                Ok(()),
+                "{kind}"
+            );
+            assert_eq!(startup_hint(&f), None, "重装时不另换正文");
+            // 文件缺时仍按「丢失」说；核对不出（unknown）不放行
+            assert_eq!(
+                reinstall_reason(&exited(Some(MISSING), Some(kind), Some(1))),
+                Some(REASON_MISSING)
+            );
+            assert_eq!(
+                reinstall_reason(&exited(Some(UNKNOWN), Some(kind), Some(1))),
+                None
+            );
+            // 握手超时没有出错类别：即便带了也不算
+            let mut t = exited(Some(INTACT), Some(kind), None);
+            t.code = code::SIDECAR_TIMEOUT;
+            assert_eq!(reinstall_reason(&t), None);
+        }
+        for kind in KINDS
+            .iter()
+            .chain([&NONE])
+            .filter(|k| ![MODULE_MISSING, DLL_LOAD].contains(k))
+        {
+            assert_eq!(
+                reinstall_reason(&exited(Some(INTACT), Some(kind), Some(1))),
+                None,
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_hint_is_policy_for_an_os_policy_block_and_killed_only_for_a_silent_exit_1_with_intact_files(
+    ) {
+        use crate::sidecar::install_check::{INTACT, MISSING, UNKNOWN};
+        use crate::sidecar::startup_error::{NONE, OS_POLICY};
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), Some(OS_POLICY), Some(1))),
+            Some(HINT_POLICY)
+        );
+        assert_eq!(
+            startup_hint(&exited(Some(UNKNOWN), Some(OS_POLICY), Some(1))),
+            Some(HINT_POLICY)
+        );
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), Some(NONE), Some(1))),
+            Some(HINT_KILLED)
+        );
+        // 「被结束」只在退出码 1 + 文件完好 + 确知没有未处理异常时说
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), Some(NONE), Some(-1073741819))),
+            None
+        );
+        assert_eq!(startup_hint(&exited(Some(INTACT), Some(NONE), None)), None);
+        assert_eq!(
+            startup_hint(&exited(Some(UNKNOWN), Some(NONE), Some(1))),
+            None
+        );
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), None, Some(1))),
+            None,
+            "不收集的平台不说"
+        );
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), Some("other"), Some(1))),
+            None
+        );
+        assert_eq!(
+            startup_hint(&exited(Some(INTACT), Some("permission"), Some(1))),
+            None
+        );
+        // 文件缺 / 读不了走重装，不另换正文
+        assert_eq!(
+            startup_hint(&exited(Some(MISSING), Some(NONE), Some(1))),
+            None
+        );
+        // 别的失败码一律没有
+        for c in CODES.iter().filter(|c| **c != code::SIDECAR_EXITED) {
+            let mut f = exited(Some(INTACT), Some(OS_POLICY), Some(1));
+            f.code = c;
+            assert_eq!(startup_hint(&f), None, "{c}");
+        }
     }
 
     #[test]
