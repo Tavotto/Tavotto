@@ -28,6 +28,7 @@ import { useProjectScanStore } from './projectScanStore'
 import { useProjectStore } from './projectStore'
 import { useRenderStore } from './renderStore'
 import { useRuntimeAssetStore } from './runtimeAssetStore'
+import { useScriptLibraryStore } from './scriptLibraryStore'
 import { useSelectionStore } from './selectionStore'
 import { previewSession, resetPreview } from './svgPreviewStore'
 import { useUiStore } from './uiStore'
@@ -187,7 +188,12 @@ export async function refreshProjectNow(): Promise<void> {
       await refreshProject('manual')
     } finally {
       // 后端失败时也取清单；换项目后不再替旧刷新向新项目发请求。
-      if (owner.still()) await refreshAssetsAndSync({ force: true })
+      if (owner.still()) {
+        // 脚本库的清单（`/api/registry`，含 R / MATLAB 的 `foreign_scripts`）与素材清单是同一份磁盘的两个投影：
+        // 后端这一轮之后才取，才看得到刚放进项目的 .R / .m（#2893）。load() 自带在途去重与补问。
+        void useScriptLibraryStore.getState().load()
+        await refreshAssetsAndSync({ force: true })
+      }
     }
     // 导入即扫描的快照也要跟着磁盘走：脚本在外面改名 / 恢复原名之后，旧快照里「待准备」的路径已经不存在，
     // 不重扫它会一直挂着（零执行、有界、后端单飞，QA-WIN-44）。不 await：卡片晚一拍更新没关系
