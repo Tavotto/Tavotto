@@ -100,7 +100,8 @@ order: 330
   （它会把带 predictor 的 Flate 图片流解码重压），只压确实没有过滤器的流（`_compress_unfiltered` → `deflate.zlib_compress`，
   XMP /Metadata 保持明文）。
 - **位图源经 `rasterio.decode()`（Pillow，U07 起是 `rendercore` extra 的直接依赖）成 `RasterBuffer`**：8 bit RGB / RGBA、
-  紧凑 stride、**alpha 一律 straight**（Pillow 报 `RGBa` / `La` 的预乘图先反预乘，不许静默丢 alpha）；写成 DeviceRGB Image XObject + /SMask；8 bit RGB / 灰度 JPEG 原字节直通 `/DCTDecode`。
+  紧凑 stride、**alpha 一律 straight**（Pillow 报 `RGBa` / `La` 的预乘图先反预乘，不许静默丢 alpha）；写成 DeviceRGB Image XObject + /SMask。
+  颜色在位图源解码时按嵌入 ICC 或 PNG 的 sRGB / gAMA 转成 sRGB。8 bit RGB / 灰度 JPEG 转换不改变样本时才原字节直通 `/DCTDecode`。
   **方向标记（JPEG / PNG 的 Exif 和 TIFF 的 Orientation）一律照办**（TVM-22EE）：画布上 JPEG / PNG 由浏览器 `<img>` 显示、浏览器按标记摆正，
   所以 `header_size` / `header_info` 报摆正后的宽高、`decode` / `preview` 回摆正后的像素；直通的 JPEG 字节不动，`jpeg_passthrough` 回
   `orientation`，PDF 写入器在裁剪之后、`Do` 之前补 `rasterio.ORIENTATION_MATRIX`（单位正方形映到自身），SVG 写入器遇方向标记改嵌摆正后的 PNG。

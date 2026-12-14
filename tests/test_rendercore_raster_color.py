@@ -64,3 +64,83 @@ def test_interlaced_rgb16_checks_both_bytes_and_the_original_pixel_budget():
     with pytest.raises(rasterio.RasterDecodeError, match="2×1"):
         rasterio.decode(data, "png", max_pixels=1)
     assert rasterio.decode(data, "png", max_pixels=2).samples == b"GGG\0HGG\xff"
+
+
+def _profile(*, swap_red_green=False):
+    from PIL import ImageCms
+
+    icc = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    if swap_red_green:
+        # 合成一份不依赖系统文件的有效 RGB 配置。只交换红绿原色，答案可手算，
+        # 配置名称仍是 sRGB，不能看名字跳过转换。
+        red, green = icc.index(b"rXYZ"), icc.index(b"gXYZ")
+        icc[red : red + 4], icc[green : green + 4] = b"gXYZ", b"rXYZ"
+    return bytes(icc)
+
+
+@pytest.mark.parametrize("kind", ["png", "tiff", "jpeg"])
+def test_tagged_photos_reach_the_same_srgb_in_preview_and_composition(kind):
+    out = io.BytesIO()
+    im = Image.new("RGBA", (32, 16), (60, 150, 30, 177))
+    if kind == "jpeg":
+        im = im.convert("RGB")
+    im.save(out, format=kind, icc_profile=_profile(swap_red_green=True))
+    data = out.getvalue()
+    # 以原文件解码后的每个样本为准。JPEG 编码会改变样本值。
+    raw = Image.open(io.BytesIO(data))
+    r, g, b, *alpha = raw.split()
+    expected = Image.merge(raw.mode, (g, r, b, *alpha)).tobytes()
+    assert raw.tobytes() != expected
+    assert rasterio.decode(data, kind).samples == expected
+    assert rasterio.preview(data, kind, im.width, transparent=True).samples == expected
+    if kind == "jpeg":
+        assert rasterio.jpeg_passthrough(data, kind) is None
+
+
+def test_a_valid_srgb_jpeg_keeps_its_compressed_pixels():
+    out = io.BytesIO()
+    im = Image.new("RGB", (32, 16), (60, 150, 30))
+    im.save(out, format="JPEG", icc_profile=_profile())
+    assert rasterio.jpeg_passthrough(out.getvalue(), "jpeg") is not None
+
+
+@pytest.mark.filterwarnings("error:Palette images with Transparency")
+def test_a_palette_is_expanded_with_alpha_before_applying_the_profile():
+    im = Image.new("P", (2, 1))
+    im.putpalette([60, 150, 30, 100, 208, 156])
+    im.putdata([0, 1])
+    out = io.BytesIO()
+    im.save(
+        out, format="PNG", icc_profile=_profile(swap_red_green=True), transparency=bytes([155, 0])
+    )
+    assert rasterio.decode(out.getvalue(), "png").samples == bytes(
+        [150, 60, 30, 155, 208, 100, 156, 0]
+    )
+
+
+def test_a_broken_icc_profile_does_not_make_the_image_unreadable():
+    out = io.BytesIO()
+    rgba = (60, 150, 30, 177)
+    Image.new("RGBA", (1, 1), rgba).save(out, format="PNG", icc_profile=b"invalid")
+    assert rasterio.decode(out.getvalue(), "png").samples == bytes(rgba)
+
+
+@pytest.mark.parametrize(
+    "gamma,srgb,expected",
+    [
+        (100000, False, (168, 233, 205)),
+        (60000, False, (126, 220, 177)),
+        (45455, False, (100, 208, 156)),
+        (100000, True, (100, 208, 156)),
+    ],
+)
+def test_png_transfer_curve_is_applied_to_color_only(gamma, srgb, expected):
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add(b"gAMA", struct.pack(">I", gamma))
+    if srgb:
+        info.add(b"sRGB", b"\0")
+    out = io.BytesIO()
+    Image.new("RGBA", (1, 1), (100, 208, 156, 72)).save(out, format="PNG", pnginfo=info)
+    assert rasterio.decode(out.getvalue(), "png").samples == bytes((*expected, 72))

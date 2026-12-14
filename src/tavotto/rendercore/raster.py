@@ -15,8 +15,8 @@
   PDF `/SMask` 同一语义；PDFium 的 `FPDFBitmap_BGRA` 也是非预乘（`BGRA_Premul` 才是预乘，
   我们不请求它）。`premultiplied` 字段恒 False，留着是让「把 premultiplied 当 straight」这条
   must_fail 有一个能断言的主语。
-* `colorspace = "srgb"`：8 bit sRGB / DeviceRGB，不做色彩管理（源 PNG 的 gAMA / iCCP 不解释，
-  与旧后端相同）。
+* `colorspace = "srgb"`：8 bit sRGB / DeviceRGB。位图源的 ICC / PNG gAMA 由 `rasterio` 在进入
+  本层之前转换，写入器与像素编码器不再做第二次转换。
 * `dpi`：物理密度；`None` = 不知道（TIFF 写「没有绝对单位」，PNG 不写 pHYs）——不编一个数。
 * **所有权**：`samples` 是本对象自己的 `bytes`（不可变），构造时从 PDFium / Pillow 的缓冲**复制**
   出来；native 对象在复制完成后就可以释放，本对象的生命周期与它无关（RC-050 must_fail：

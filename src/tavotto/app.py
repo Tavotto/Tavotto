@@ -1651,8 +1651,6 @@ def api_render():
     render child 的有界队列满了是**背压**不是故障：回 503 + `Retry-After`，前端按既有的图片重试
     走；别的 child 错误（超时 / 崩溃 / 打不开）回 500 并带稳定 code。
     """
-    from .rendercore import facade as rc_facade, preview as rc_preview
-
     # 开关只有一处（ADR 0067 / 0072）：这里先问一句，让 `TAVOTTO_RENDER_BACKEND=pymupdf` 那类退役 / 写错的取值
     # 在预览路上也当场 `BackendSelectionError`，而不是因为这条路直接走 PreviewCache 就绕过了它
     pdfbackend.selected()
@@ -1665,15 +1663,21 @@ def api_render():
     path = safe_resolve(rel_id)
     if path.suffix.lower() in SVG_EXT:
         return _svg_asset_response(path)
+    return _cached_preview_response(
+        rel_id, path, w, transparent=request.args.get("transparent") == "1"
+    )
+
+
+def _cached_preview_response(rel_id: str, path: Path, w: int | None, *, transparent: bool):
+    from .rendercore import facade as rc_facade, preview as rc_preview
+
     cache = rc_facade.preview_cache(CACHE_DIR, max_bytes=RENDER_CACHE_MAX_BYTES)
     try:
         # hold：交出来的文件一直钉到响应关闭——从 get() 返回到 send_file 打开它之间，别的请求发布新预览触发的
         # prune() 不许把它删掉（Codex #539：否则那次请求 404 / 500）
         # Composited panels need the original alpha so lower layers remain
         # visible. Standalone library thumbnails retain their white backing.
-        cached = cache.get(
-            rel_id, path, w, transparent=request.args.get("transparent") == "1", hold=True
-        )
+        cached = cache.get(rel_id, path, w, transparent=transparent, hold=True)
     except rc_preview.PreviewError as exc:
         if exc.code == "render_queue_full":
             resp = jsonify({"error": str(exc), "code": exc.code})
@@ -1721,10 +1725,17 @@ def _svg_asset_response(path):
 
 @app.get("/api/file")
 def api_file():
-    """静态图片直接回传；SVG 先校验同一份字节，禁止活动内容与外部引用。"""
-    path = safe_resolve(request.args.get("id", ""))
+    """默认回传原件。显示 CMYK 照片时沿用导出的颜色转换。SVG 先校验同一份字节。"""
+    rel_id = request.args.get("id", "")
+    path = safe_resolve(rel_id)
     if path.suffix.lower() in SVG_EXT:
         return _svg_asset_response(path)
+    if request.args.get("display") == "1":
+        from .rendercore import rasterio
+
+        if rasterio.needs_color_preview(path):
+            pdfbackend.selected()
+            return _cached_preview_response(rel_id, path, None, transparent=True)
     resp = send_file(path, conditional=True)
     resp.headers["Cache-Control"] = "no-cache"
     return resp

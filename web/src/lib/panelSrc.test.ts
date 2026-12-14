@@ -7,11 +7,18 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { extOf, panelSrc, renderUrl } from '@/lib/api'
+import { extOf, fileUrl, panelSrc, renderUrl } from '@/lib/api'
 
 describe('panelSrc 的位图分支', () => {
   it.each(['a.png', 'b.jpg', 'c.JPEG', 'sub/dir/d.PNG'])('%s：浏览器解得开，走原文件', (id) => {
     expect(panelSrc(id, 'raster', 800, 5)).toContain('/api/file?id=')
+  })
+
+  it.each(['b.jpg', 'sub/c.JPEG'])('只有 %s 显示时要核对 CMYK，下载仍取原件，缩放不重读照片', id => {
+    const url = panelSrc(id, 'raster', 800, 5)
+    expect(url).toContain('&display=1')
+    expect(panelSrc(id, 'raster', 1600, 5)).toBe(url)
+    expect(fileUrl(id, 5)).not.toContain('display')
   })
 
   it.each(['a.tif', 'b.tiff', 'c.TIF', 'sub/dir/d.Tiff', 'win\\dir\\e.tif'])(

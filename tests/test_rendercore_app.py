@@ -283,6 +283,30 @@ def test_render_rounds_a_fractional_uncropped_width_up_to_the_next_bucket(client
     assert resp.get_data() == client.get("/api/render?id=p1.pdf&w=400&transparent=1").get_data()
 
 
+@pytest.mark.parametrize("mode", ["RGB", "CMYK"])
+def test_jpeg_panel_display_handles_cmyk_without_changing_the_download(client, tmp_path, mode):
+    from PIL import Image
+
+    path = _project(tmp_path) / "Camera.JPG"
+    color = (127, 22, 33, 40) if mode == "CMYK" else (121, 85, 200)
+    Image.new(mode, (48, 32), color).save(path, quality=96)
+    original = path.read_bytes()
+    url = f"/api/file?id={path.name}"
+    display = client.get(url + "&display=1")
+    assert display.status_code == 200
+    if mode == "CMYK":
+        # WebKit 与 Chromium 对同一张 CMYK 照片自行猜测的 RGB 不同。
+        assert display.mimetype == "image/png"
+        w, h, channels, pixels = pdfread.decode_png_any(display.get_data())
+        assert (w, h, channels) == (48, 32, 3)
+        with Image.open(path) as im:
+            assert pixels == im.convert("RGB").tobytes()
+    else:
+        assert display.get_data() == original
+    assert client.get(url).get_data() == original
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("extension", ["tiff", "pdf"])
 def test_panel_render_retains_source_alpha_without_changing_white_thumbnails(
     client, tmp_path, extension

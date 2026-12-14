@@ -1040,8 +1040,12 @@ export const panelSrc = (
   mtime?: number,
   pj: string | null = currentProjectId(),
 ): string | null => {
-  if (kind === 'raster')
-    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj, 'transparent')
+  if (kind === 'raster') {
+    const ext = extOf(id)
+    if (!BROWSER_RASTER_EXTS.has(ext)) return renderUrl(id, bucket, mtime, pj, 'transparent')
+    // CMYK JPEG 在两个画布引擎中呈色不同。仅显示时允许后端转为原分辨率的 sRGB。
+    return fileUrl(id, mtime, pj) + (ext === 'jpg' || ext === 'jpeg' ? '&display=1' : '')
+  }
   if (kind === 'svg') return fileUrl(id, mtime, pj)
   if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj, 'transparent')
   if (kind === 'runtime') return runtimePreviewUrl(id, mtime, pj)

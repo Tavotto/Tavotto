@@ -14,8 +14,8 @@ native 适配层：**Pillow 只在这里 import，且在函数里按需 import**
   从不进 PDF。
 * 密度只从文件自己声明过的信息取（PNG pHYs / JPEG JFIF / TIFF 分辨率标签，Pillow 的 `info["dpi"]`），
   没有就是 `None`——不编一个数（与 `engine/originalspec` 同一口径）。
-* **JPEG 直通**（`jpeg_passthrough()`）：8 bit RGB / 灰度的 JPEG 可以不解码、原字节以 `/DCTDecode`
-  进 PDF（与旧后端 `insert_image` 保持 JPEG 不重编码同一取舍）；CMYK / 12 bit 等一律走解码路。
+* **JPEG 直通**（`jpeg_passthrough()`）：8 bit RGB / 灰度的 JPEG 在颜色不变时原字节以 `/DCTDecode`
+  进 PDF。ICC 会改变颜色、CMYK / 12 bit 等走解码路，和 PNG、TIFF 一样在此转成 sRGB。
 * **方向标记（EXIF / TIFF 的 Orientation，标签 0x0112）一律照办**：手机照片常是「横着存像素 + 标记显示时转
   90°」。画布上 JPEG / PNG 由浏览器 `<img>` 直接显示（`web/src/lib/api.ts` 的 `panelSrc`），浏览器默认按标记摆正；这里
   若不照办，导出 / 预览就是横着的原始像素被塞进画布上那个竖框——转 90° 还变形（TVM-22EE / TVD-1KN2）。所以
@@ -212,6 +212,61 @@ def _normalize_depth(im, data: bytes):
     return gray
 
 
+def _icc_transform(im):
+    """仅从内存读嵌入配置。无效或与通道不符的配置不能给原像素另指定一个色域。"""
+    profile = im.info.get("icc_profile")
+    if not profile:
+        return None
+    from .hbshaper import require as require_native
+
+    require_native("PIL._imagingcms")
+    from PIL import ImageCms
+
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+        space = src.profile.xcolor_space.strip()
+        if space == "GRAY" and im.mode in ("1", "L", "LA"):
+            mode = "L"
+        elif space == "CMYK" and im.mode == "CMYK":
+            mode = "CMYK"
+        elif space == "RGB" and im.mode != "CMYK":
+            mode = "RGB"
+        else:
+            return None
+        return ImageCms.buildTransform(src, ImageCms.createProfile("sRGB"), mode, "RGB")
+    except (OSError, ValueError, ImageCms.PyCMSError):
+        # 损坏的 ICC 不是一张损坏的照片，浏览器同样忽略不可用的颜色描述。
+        return None
+
+
+def _srgb(im, kind: str):
+    """先按原颜色判透明，再转换颜色，alpha 不参与色彩转换。"""
+    alpha = _has_alpha(im)
+    transform = _icc_transform(im)
+    if transform is not None:
+        if alpha and im.mode != "RGBA":
+            im = im.convert("RGBA")
+        source = im if im.mode == transform.inputMode else im.convert(transform.inputMode)
+        rgb = transform.apply(source)
+        if alpha:
+            rgb.putalpha(im.getchannel("A"))
+        return rgb
+
+    rgb = im.convert("RGBA" if alpha else "RGB")
+    gamma = im.info.get("gamma")
+    if kind != "png" or "srgb" in im.info or not gamma or gamma <= 0 or gamma == 0.45455:
+        return rgb
+
+    # gAMA 只描述源的传递函数。0.45455 是 PNG 的常规 sRGB 声明。
+    def channel(sample):
+        linear = (sample / 255) ** (1 / gamma)
+        v = 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055
+        return round(255 * v)
+
+    lut = [channel(i) for i in range(256)]
+    return rgb.point(lut * 3 + (list(range(256)) if alpha else []))
+
+
 def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBuffer:
     """字节 → RasterBuffer（RGB 或 RGBA，紧凑 stride，alpha straight），像素按方向标记摆正。"""
     im = _open(data, kind)
@@ -230,7 +285,7 @@ def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBu
             im = im.convert("RGBA")
         elif im.mode == "La":
             im = im.convert("LA")
-        rgb = im.convert("RGBA" if _has_alpha(im) else "RGB")
+        rgb = _srgb(im, kind)
         if orientation != 1:
             from PIL import Image
 
@@ -249,16 +304,31 @@ def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBu
     )
 
 
+def needs_color_preview(path) -> bool:
+    """两个浏览器对 CMYK JPEG 的 RGB 换算不同。只读文件头，不解码像素。"""
+    if kind_of(path) != "jpg":
+        return False
+    require()
+    from PIL import Image
+
+    try:
+        with Image.open(path, formats=("JPEG",)) as im:
+            return im.mode == "CMYK"
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        # 保留不可识别文件原有的读取行为，交给实际显示 / 导出路径报错。
+        return False
+
+
 def preview(
     data: bytes,
     kind: str,
-    width_px: int,
+    width_px: int | None,
     *,
     transparent: bool = False,
     max_pixels: int | None = None,
 ) -> RasterBuffer:
     """位图素材的预览：解码（同 `decode()` 的预算与模式处理）→ 等比缩放到 `width_px` 宽 → 白底 RGB
-    （`transparent=True` 时保留 alpha）。
+    （`transparent=True` 时保留 alpha；`width_px=None` 沿用实际解码出的像素网格）。
 
     与 PDF 预览（render child 里 PDFium 画的白底页）同一个出口形状：`/api/render` 对 PNG / JPEG / TIFF
     素材也要回一张给定宽度的白底 PNG。旧后端（PyMuPDF）能直接打开位图，候选后端以前把它们也交给
@@ -267,9 +337,11 @@ def preview(
     from PIL import Image
 
     buf = decode(data, kind, max_pixels=max_pixels)
+    if width_px is None and (buf.channels == 3 or transparent):
+        return buf
     mode = "RGBA" if buf.channels == 4 else "RGB"
     im = Image.frombytes(mode, (buf.width, buf.height), buf.samples, "raw", mode, buf.stride)
-    w = max(1, int(width_px))
+    w = buf.width if width_px is None else max(1, int(width_px))
     h = max(1, round(buf.height * w / buf.width))
     if (w, h) != im.size:
         im = im.resize((w, h), Image.Resampling.LANCZOS)
@@ -288,7 +360,7 @@ def preview(
 
 def jpeg_passthrough(data: bytes, kind: str, *, max_pixels: int | None = None) -> dict | None:
     """8 bit RGB / 灰度 JPEG：回 `{width, height, components, bit_depth, orientation}`，字节可原样进 `/DCTDecode`；
-    其它（CMYK、12 bit、不是 JPEG）回 None，调用方改走 `decode()`。
+    其它（ICC 转换改变样本、CMYK、12 bit、不是 JPEG）回 None，调用方改走 `decode()`。
 
     尺寸 / 分量数从 SOF 段自己读（Pillow 的 `mode` 只说 RGB / L / CMYK，不说 bit 深）；Adobe 的 CMYK
     JPEG 还带反相约定，避开它比写 /Decode 数组更稳。**直通之前整张真解一遍**（`verified_jpeg`）：只看
@@ -303,14 +375,14 @@ def jpeg_passthrough(data: bytes, kind: str, *, max_pixels: int | None = None) -
         raise RasterDecodeError(
             "raster_too_large", f"{header['width']}×{header['height']} > 像素预算 {max_pixels}"
         )
-    if not verified_jpeg(data, header):
+    if not verified_jpeg(data, header, device_color=True):
         return None
     # 字节不动、`width` / `height` 仍是 SOF 里**存储的**尺寸（`/Width` `/Height` 要的就是它）；摆正交给调用方
     return {**header, "orientation": _jpeg_orientation(data)}
 
 
-def verified_jpeg(data: bytes, header: dict) -> bool:
-    """Pillow 把整张 JPEG 解到底（`load()`），且 format / 尺寸 / 模式与 SOF 一致才算「读取器解得开」。"""
+def verified_jpeg(data: bytes, header: dict, *, device_color: bool = False) -> bool:
+    """解码核对 SOF；直通还要保证把原样本写成 DeviceRGB / DeviceGray 不会变色。"""
     require()
     from PIL import Image, UnidentifiedImageError
 
@@ -322,7 +394,23 @@ def verified_jpeg(data: bytes, header: dict) -> bool:
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
         return False
     want_mode = "RGB" if header["components"] == 3 else "L"
-    return im.size == (header["width"], header["height"]) and im.mode == want_mode
+    if im.size != (header["width"], header["height"]) or im.mode != want_mode:
+        return False
+    transform = _icc_transform(im) if device_color else None
+    if transform is None:
+        return True
+    # 只比较实际使用的颜色，不能按 ICC 的描述名猜。分带检查，避免为一张带 sRGB
+    # 配置的大照片再分配两张整图。普通 sRGB 照片继续原字节直通，不重编码。
+    from PIL import ImageChops
+
+    rows = max(1, 1_048_576 // im.width)
+    for y in range(0, im.height, rows):
+        strip = im.crop((0, y, im.width, min(y + rows, im.height)))
+        rgb = strip if im.mode == "RGB" else strip.convert("RGB")
+        source = strip if transform.inputMode == im.mode else rgb
+        if ImageChops.difference(rgb, transform.apply(source)).getbbox():
+            return False
+    return True
 
 
 def orientation(data: bytes, kind: str) -> int:
@@ -469,6 +557,7 @@ __all__ = [
     "header_info",
     "header_size",
     "jpeg_passthrough",
+    "needs_color_preview",
     "orientation",
     "require",
     "swaps_axes",

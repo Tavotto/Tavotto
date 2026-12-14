@@ -348,6 +348,8 @@ order: 220
   的位图分支按**浏览器能力的允许清单**（`BROWSER_RASTER_EXTS` = png / jpg / jpeg）判，清单之外一律走
   `/api/render` 分档渲染（后端转 PNG）；新加一种素材格式时默认落在这条安全的路上。这张表不是素材清单，
   不与 `project_refresh.IMG_EXT` 成对。卡片格式名按扩展名说实话（`formatOf`：JPEG / TIFF 不再叫 PNG）。
+  JPEG 显示地址另带 `display=1`。两个浏览器各自换算 CMYK 会出现不同的颜色，后端只对这类 JPEG 回原分辨率
+  的 sRGB PNG。普通 JPEG 继续回原字节，缩放无需重取照片。下载用的 `fileUrl` 不带显示参数。
   画布与导出预览的 PDF / TIFF 面板带 `transparent=1` 保留源文件透明区域，所以下层图形可见。
   素材库独立缩略图继续用默认白底，两种背景各用自己的预览缓存。
   范围之外的 TIFF（`/api/panels` 的 `unsupported`）不给卡片、也不静默消失：图区末尾逐个一行
