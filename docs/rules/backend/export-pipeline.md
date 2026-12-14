@@ -101,27 +101,30 @@ order: 210
     （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
     没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF
     按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
-    **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape，坐标已由前端换算到原图图幅、
-    图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 图幅、面板在 (0,0) + 标注」的
+    **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape / path / pathText，坐标已由前端换算到导出页面、
+    图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 面板框 + 留白，面板在左、上留白处，标注按层叠顺序摆放」的
     画布请求交给 `_export_produce_rendercore`——标注绘制只有 RenderCore 一份。PDF / SVG / PNG / TIFF 直接出自这份合成（SVG 能力与整版一致：同一个源整版给不出 SVG 时这里给同一个稳定码）；
-    位图源取有效 ppi = `px_w` × 25.4 / `w_mm`，页面像素数 = 源像素网格（尺寸一致，不保证逐像素）。**EPS**（自写叠加，ADR 0046 补记；**不用 Ghostscript / 任何外部程序**）：
+    位图按各轴的源像素数与图幅反推密度。等密度时优先取长边减小图幅读数取整误差。按裁后图幅与留白确定两轴的原图网格，
+    整页与分带均按这个网格渲染，只有横纵密度不同才做面积平均。**EPS**（自写叠加，ADR 0046 补记；**不用 Ghostscript / 任何外部程序**）：
     worker 的 matplotlib 照旧出原图 EPS，`engine/epsoverlay.compose` 把它按 EPSF 嵌入惯例（保存状态 + `/showpage {} def` + `%%BeginDocument`…`%%EndDocument` 原样嵌入 + 恢复）
     放进外层 EPS（BoundingBox = 图幅），再叠 `rendercore/epswriter.overlay_ps` 把 `plan.compile_page` 为同一组标注编出的 IR 写成的 PostScript 运算符（路径 / 填充 / 描边 / 线型 / 裁剪 / 变换；
     文字是批准字体的字形轮廓路径）。PostScript 没有透明：标注含 alpha<1、透明组、位图、外来页时这一项逐项失败 `eps_annotations_unsupported`（params `operation`），
     其余格式照常交付，**不静默丢标注**；用户在导出前选了「EPS 按不透明导出」时请求带 `eps_opaque: true`（`ExportRequest.eps_opaque`，只认严格的 `true`、只对 `scope=original`、缺省不进请求 / 计划身份 / 产物，逐字节不变），`_produce_annotated_eps` 在写 EPS 前用 `epswriter.flatten_alpha` 把这一页 IR 的常量 alpha 与组不透明度压成 1（只压 EPS 这一份，其它格式用的页面不动；位图 / 外来页仍拒绝）；原图 EPS 本身给不出（没有脚本等）沿用 `eps_needs_script` 等原码。没有标注（缺键 / 空）时走旧分支，请求语义与输出逐字节不变。
     **单一来源 / 图层次序 / 横纵密度**（#1551 评审）：要 EPS 且不要 SVG 时（`exportroute.original_rerender`），有脚本的磁盘图在合成路径里也由 worker 现画（`_export_produce_rendercore(rerender_ids=…)`），PDF / PNG / TIFF 与 EPS 内层出自同一次运行，
     与无标注的 `_resolve_panel_source(rerender=True)` 同一判定；`original.objects_below` = `objects` 里前几个画在图下面（z 序保留；EPS 里写在嵌入段之前）；位图源横纵密度不同（逻辑 mm 宽高比 ≠ 像素宽高比）时，
-    PNG / TIFF 先按逻辑图幅各向同性合成（ppi 取两轴中较大的密度，文字 / 行距 / 描边不被压扁），再由 `raster.resample_area`（纯标准库面积平均，RGBA 按预乘权重）整张缩到恰好 `px_w × px_h`，pHYs / TIFF 分辨率写源的 x / y 密度（`RasterBuffer.dpi_y`）；等密度位图不重采样；PDF / SVG 仍按逻辑 mm。
+    PNG / TIFF 先按逻辑图幅各向同性合成（ppi 取两轴中较大的密度，文字 / 行距 / 描边不被压扁），再由 `raster.resample_area`（纯标准库面积平均，RGBA 按预乘权重）整张缩到裁剪、旋转、留白后的目标网格，pHYs / TIFF 分辨率写源的 x / y 密度（`RasterBuffer.dpi_y`）；等密度且网格一致时不重采样；PDF / SVG 仍按逻辑 mm。
     看护 `tests/test_export_original_annotations.py`。
     **单图留白 `original.pad_mm`**（ADR 0161 §3）：`[l, t, r, b]` mm，可为负，缺席或全 0 = 解析为 `()`，请求 / 计划身份 / 输出与从前逐字节相同。非零时
-    （没有标注也）走 `_export_produce_original_annotated`：页面 = `w_mm + l + r` × `h_mm + t + b`（`OriginalSource.page_mm`），面板落在 `(l, t)`，`objects` 坐标以**页面**左上为原点；
+    （没有标注也）走 `_export_produce_original_annotated`：页面 = `box_w + l + r` × `box_h + t + b`（`OriginalSource.page_mm`），面板落在 `(l, t)`，`objects` 坐标以**页面**左上为原点；
     位图源的有效 ppi 仍按**图幅**（源像素网格与图幅一一对应），横纵密度不同时 `raster_target` 取整个页面的像素数；EPS 经 `epsoverlay.compose(offset_pt=…, clip_page=True)` 把原图 EPS 嵌在 `(l, b)`、整页裁到 BoundingBox。
     非零时 `w_mm` / `h_mm` 必填；四元组不合法或页面 ≤ 0 → `bad_pad`（碰磁盘之前拒绝，`web/src/i18n` errors 中英两份）。看护 `tests/test_export_original_pad.py`。
     **画布上的呈现 `original.crop / rotation / flip_h / flip_v / opacity`**（ADR 0028 §6，2026-12-13，所见即所得）：只带非缺省的，全缺省 = 请求 / 身份 / 输出与从前逐字节相同。
     任一存在时走同一条 `_export_produce_original_annotated`：面板节点原样带这五个字段（`plan._panel_node` → `placement.place`，几何唯一出处），
     面板框 = `OriginalSource.box_mm`（图幅 × 裁剪，90°/270° 对调；前端同源 `originalExportBox`），页面 = 框 + 留白；位图横纵密度不同且转 90° 时 `raster_target` 的两轴密度对调；
     EPS 经 `epsoverlay.compose(placement=(matrix, clip))` 用同一个 placement 矩阵嵌原图；`opacity < 1` 的 EPS 不带 `eps_opaque` 时逐项失败 `eps_annotations_unsupported`（`group_opacity`）。
-    不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（原图导出 == 页面恰为框的整版导出，逐像素）。
+    PDF 图像变换、裁剪路径与页面框保留十位小数。与页面轴平行的图像在裁剪后为 PDFium 的向外取整留出至多 1/64 源像素的舍入余量。
+    合并 PDF 的计划身份逐页包含 `clip`，变化一页的蒙版也会改变计划。
+    不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（分别比对已知源像素与等尺寸整版导出）。
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；
     `original` 与 `canvas` 都走既有作业，不另开发布通道。SVG 是矢量格式，PPI 规则不变，文字**默认保留为 `<text>`**（ADR 0144，取代 X03 起的「一律转轮廓」；

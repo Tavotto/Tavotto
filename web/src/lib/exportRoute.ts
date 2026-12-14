@@ -1,7 +1,8 @@
 import type { PanelInfo } from './api'
-import { originalArtifactOverrides } from './artifactValidation'
+import { canvasArtifactOverrides, originalArtifactOverrides } from './artifactValidation'
 import { figureOriginFor, figureSnapshotFor } from './figureSnapshot'
-import type { PanelObject } from '@/types/document'
+import { originalExportCrop, panelRotation, type PanelObject } from '@/types/document'
+import type { OriginalOutputSpec } from './originalSpec'
 
 /** 这次导出落在哪个范围：画布合成，还是单图「原图」导出。 */
 export type ExportRouteScope = 'canvas' | 'original'
@@ -17,7 +18,7 @@ export type ExportRouteScope = 'canvas' | 'original'
  *   就由 worker 重画成临时 PDF；没脚本退回磁盘文件。发给后端的是
  *   `originalArtifactOverrides()`（受守卫 PNG 仅 FRAME = 未编辑 = 空）。守卫无效时
  *   这次导出本身会被拒，按位图口径（保守，不抛）。
- * - 画布范围：`rendercore.sources.needs_execution`——overrides 非空（原样发，含仅 FRAME）
+ * - 画布范围：`rendercore.sources.needs_execution`——`canvasArtifactOverrides()` 非空
  *   就要 worker 现画；没有脚本时后端报 `source_needs_execution` 而不是退回磁盘文件，
  *   所以画布范围下「有无脚本」不影响结论。
  *
@@ -44,7 +45,7 @@ function legacyEmbedsDiskBitmap(
   // 引用了历史快照的面板由那次执行的归档出图（后端 source=snapshot），不嵌入磁盘位图
   if (figureSnapshotFor(o) !== undefined) return false
   if (o.fileKind !== 'raster') return false
-  if (scope === 'canvas') return o.overrides.length === 0
+  if (scope === 'canvas') return canvasArtifactOverrides(o).length === 0
   let sent = o.overrides
   try {
     sent = originalArtifactOverrides(o)
@@ -167,7 +168,7 @@ export function svgNeedsRunPanels(
  */
 export function copiesSourceVerbatim(args: {
   scope: ExportRouteScope
-  specIsRaster: boolean
+  spec: Pick<OriginalOutputSpec, 'sourceKind' | 'pixelWidth' | 'pixelHeight'> | null
   panel: PanelObject | null
   assets: Record<string, PanelInfo>
   formats: readonly string[]
@@ -175,12 +176,12 @@ export function copiesSourceVerbatim(args: {
   /** 面板的受守卫 PNG 没有问题；有问题时本次导出会被拒，不承诺照抄 */
   guardOk: boolean
 }): boolean {
-  if (args.scope !== 'original' || !args.specIsRaster) return false
+  if (args.scope !== 'original' || args.spec?.sourceKind !== 'raster') return false
   if (!args.panel) return true
   if (!args.guardOk) return false
   // 画布上裁过 / 转过 / 翻过 / 半透明的图按画布那样合成（所见即所得，ADR 0028 §6），不是照抄源文件
   const p = args.panel
-  if (p.crop || p.rotation || p.flipH || p.flipV || (p.opacity != null && p.opacity < 1)) return false
+  if (originalExportCrop(p, args.spec) || panelRotation(p) || p.flipH || p.flipV || (p.opacity != null && p.opacity < 1)) return false
   return embedsDiskBitmap(args.panel, args.assets, 'original', args.formats, args.route)
 }
 

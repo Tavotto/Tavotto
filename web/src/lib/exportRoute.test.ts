@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import file from '../../../tests/golden/export_route_vectors.json'
-import { originalArtifactOverrides } from './artifactValidation'
+import { originalArtifactOverrides, SCRIPT_BACKED_SOURCE_POLICY } from './artifactValidation'
+import { toExportObjects } from './exportPayload'
 import {
   copiesSourceVerbatim,
   embedsDiskBitmap,
@@ -29,7 +30,8 @@ interface Vector {
   scope: 'canvas' | 'original'
   file_kind: 'raster' | 'pdf' | 'runtime'
   has_script: boolean
-  guard: 'none' | 'valid' | 'invalid'
+  guard: 'none' | 'valid' | 'invalid' | 'source'
+  shows_redraw?: boolean
   overrides: PanelOverride[]
   backend_overrides: PanelOverride[] | null
   embeds_disk_bitmap: boolean
@@ -47,17 +49,23 @@ function panelOf(v: Vector): PanelObject {
     id: 'p1', type: 'panel', fileId: fileId(v), fileKind: v.file_kind, nativeW: 160, nativeH: 120,
     overrides: v.overrides, x: 0, y: 0, w: 160, h: 120,
   } as unknown as PanelObject
-  if (v.guard !== 'none') (o as { artifactValidation?: unknown }).artifactValidation = GUARDS[v.guard]
+  if (v.guard === 'source') {
+    o.sourceBackedFigure = {
+      version: 1, policy: SCRIPT_BACKED_SOURCE_POLICY, sourceId: o.fileId, bytesSha256: 'a'.repeat(64), sizeBytes: 10,
+      status: 'reconstructed', reconstructionSha256: 'b'.repeat(64), confirmedAt: '2026-10-20T10:00:00.000Z',
+    }
+    if (v.shows_redraw) o.showsRedraw = true
+  } else if (v.guard !== 'none') (o as { artifactValidation?: unknown }).artifactValidation = GUARDS[v.guard]
   return o
 }
 const assetsOf = (v: Vector): Record<string, PanelInfo> =>
   ({ [fileId(v)]: { id: fileId(v), mtime: 1, ...(v.has_script ? { script: 's.py' } : {}) } as unknown as PanelInfo })
 
 describe('embedsDiskBitmap：与共享向量一致', () => {
-  it('向量覆盖两个范围、三种文件、三种守卫', () => {
+  it('向量覆盖两个范围、三种文件、四种守卫状态', () => {
     expect(new Set(vectors.map((v) => v.scope))).toEqual(new Set(['canvas', 'original']))
     expect(new Set(vectors.map((v) => v.file_kind))).toEqual(new Set(['raster', 'pdf', 'runtime']))
-    expect(new Set(vectors.map((v) => v.guard))).toEqual(new Set(['none', 'valid', 'invalid']))
+    expect(new Set(vectors.map((v) => v.guard))).toEqual(new Set(['none', 'valid', 'invalid', 'source']))
     expect(new Set(vectors.map((v) => v.embeds_disk_bitmap))).toEqual(new Set([true, false]))
   })
 
@@ -78,8 +86,19 @@ describe('embedsDiskBitmap：与共享向量一致', () => {
     },
   )
   it.each(vectors.filter((v) => v.scope === 'canvas').map((v) => [v.name, v] as const))(
-    '画布范围原样发 overrides：%s',
-    (_n, v) => expect(v.backend_overrides).toEqual(v.overrides),
+    '画布范围发给后端的 overrides：%s',
+    (_n, v) => {
+      const payload = () => toExportObjects([panelOf(v)])[0]
+      if (v.guard === 'invalid') {
+        expect(payload).toThrow()
+        return
+      }
+      const sent = payload()
+      expect(sent.type === 'panel' && (sent.overrides ?? [])).toEqual(v.backend_overrides)
+      if (v.guard === 'source') expect(sent).toMatchObject({
+        source_policy: SCRIPT_BACKED_SOURCE_POLICY, expected_source: { bytes_sha256: 'a'.repeat(64), size_bytes: 10 },
+      })
+    },
   )
 })
 
@@ -137,8 +156,11 @@ describe('有 route：只读它，不推算', () => {
   it('照抄源位图：route 说重画就不照抄；没有 route 的退路把 EPS 重画也算进去', () => {
     const v = vectors.find((x) => x.scope === 'original' && x.file_kind === 'raster' && x.has_script && x.overrides.length === 0 && x.guard === 'none')!
     const o = panelOf(v)
-    const base = { scope: 'original' as const, specIsRaster: true, panel: o, assets: assetsOf(v), guardOk: true }
+    const base = { scope: 'original' as const, spec: { sourceKind: 'raster' as const, pixelWidth: 100, pixelHeight: 80 }, panel: o, assets: assetsOf(v), guardOk: true }
     expect(copiesSourceVerbatim({ ...base, formats: ['pdf'] })).toBe(true)
+    // 四条边都吸附到了原边界，请求不发 crop，透明背景仍按直通原件处理。
+    const tinyTrim = { ...o, crop: { x: 0.002, y: 0, w: 0.997, h: 1 } }
+    expect(copiesSourceVerbatim({ ...base, panel: tinyTrim, formats: ['png'] })).toBe(true)
     // 旧的对话框内联判据在这里恒为 true；退路现在与后端一致：要 EPS 且不要 SVG 时有脚本的图会被重画
     expect(copiesSourceVerbatim({ ...base, formats: ['eps', 'png'] })).toBe(false)
     const redraw = routeOf('original', ['pdf'], { [fileId(v)]: pr({ source: 'redraw', embeds_disk_bitmap: false }) })

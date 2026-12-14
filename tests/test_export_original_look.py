@@ -130,6 +130,37 @@ def test_merge_page_identity_carries_the_look():
     )
 
 
+def test_merge_identity_and_output_include_the_mask_on_a_later_page(env):
+    """同一张翻转的照片在两页上，只有第二页裁掉右半边。"""
+    client, _ = env
+    base = _original(["pdf"], flip_h=True)
+    page = base.pop("original")
+    mask = {
+        "type": "path",
+        "x_mm": 0,
+        "y_mm": 0,
+        "w_mm": W_MM / 2,
+        "h_mm": H_MM,
+        "subpaths": [
+            {"closed": True, "nodes": [{"p": [0, 0]}, {"p": [1, 0]}, {"p": [1, 1]}, {"p": [0, 1]}]}
+        ],
+    }
+    plain = {**base, "merge_pdf": {"pages": [page, page]}}
+    clipped = {**base, "merge_pdf": {"pages": [page, {**page, "clip": [mask]}]}}
+
+    def plan(request):
+        return exportreq.render_plan_ref(exportreq.normalize(request), [])["plan_identity"]
+
+    assert plan(plain) != plan(clipped)
+    status, body = _post(client, clipped)
+    assert status == 200, body
+    with pymupdf.open(_path(body, "pdf")) as pdf:
+        first, second = [p.get_pixmap(dpi=int(DPI), alpha=False) for p in pdf]
+        assert first.pixel(100, 10) == (255, 0, 0)
+        assert second.pixel(100, 10) == (255, 255, 255)
+        assert first.pixel(20, 70) == second.pixel(20, 70) == (0, 0, 255)
+
+
 def test_page_is_the_cropped_rotated_box_plus_pad():
     src = exportreq._original_source(
         {

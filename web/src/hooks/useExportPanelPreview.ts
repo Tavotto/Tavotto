@@ -1,0 +1,45 @@
+import { adoptionGuardOf } from '@/lib/artifactValidation'
+import { engineTransport } from '@/lib/engineTransport'
+import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
+import type { PreviewOwner } from '@/lib/previewOwner'
+import { panelRender, useRenderStore } from '@/store/renderStore'
+import type { PanelObject } from '@/types/document'
+import { useFigureSnapshotPreview } from './useFigureSnapshotPreview'
+import { useRuntimePreview } from './useRuntimePreview'
+import { useVariantPng, variantNeedsRender } from './useVariantPng'
+
+/** 单图、整版和页签共用同一个来源。归档只读快照，历史输入带回执重放，runtime 缓存只收当前修改。 */
+export function useExportPanelPreview(
+  panel: PanelObject | null,
+  owner: PreviewOwner,
+  bucket: number,
+  rev: number,
+  enabled: boolean,
+  runtimeCached: boolean,
+) {
+  const active = owner.still() && enabled && !!panel
+  const archived = !!panel && hasFigureSnapshotPreview(panel)
+  const historical = useFigureSnapshotPreview(panel ?? undefined, active && archived, owner)
+  const id = panel?.fileId ?? ''
+  const overrides = panel?.overrides ?? []
+  const guard = panel && panel.figureOrigin === undefined ? adoptionGuardOf(panel) : undefined
+  // 源文件校验已经拒绝该版本时，保留与画布一致的磁盘图。发布仍由导出校验阻止。
+  const rejected = useRenderStore(s => !!guard && !!panel && panelRender(s, panel, owner.pj)?.code === 'artifact_source_unavailable')
+  const variant = useVariantPng(
+    id, overrides, bucket, active && !archived && !rejected, rev,
+    guard,
+    {
+      chart: panel?.chart, chart_source: panel?.chartSource, render_profile: panel?.chartFrame?.renderProfile,
+      figure_origin: panel?.figureOrigin, showsRedraw: panel?.showsRedraw,
+    },
+    owner,
+  )
+  const explicit = archived || panel?.figureOrigin !== undefined || !!panel?.chart || panel?.chartSource !== undefined
+  const runtime = !explicit && panel?.fileKind === 'runtime' && !engineTransport()
+  const cached = useRuntimePreview(id, overrides, active && runtime && runtimeCached, rev, undefined, owner)
+  return {
+    url: historical.url ?? variant.url ?? (cached.exact ? cached.url : null),
+    // 在 effect 发请求之前就挡住旧图，不能等 loading 变成 true。
+    allowDisk: !explicit && !runtime && (rejected || (!variant.approximate && !(active && variantNeedsRender(overrides, guard, panel?.showsRedraw)))),
+  }
+}

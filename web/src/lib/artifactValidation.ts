@@ -279,6 +279,18 @@ export function originalArtifactOverrides(panel: Subject): PanelOverride[] {
   return isAdoptedPanel(panel) && !hasRealEdits(panel.overrides) && panel.showsRedraw !== true ? [] : panel.overrides
 }
 
+/**
+ * 来源驱动的 PNG 撤销到只剩 FRAME 时，画布显示磁盘原像素。导出仍要核对来源，
+ * 但不能让这条结构性记录触发脚本。用户明确选了重画、或有实际修改时保留 overrides。
+ * 归档和图表按各自的来源重放，不能抽掉补丁。
+ */
+export function canvasArtifactOverrides(panel: PanelObject): PanelOverride[] {
+  if (panel.figureOrigin !== undefined || panel.figureSnapshot !== undefined || panel.chart || panel.chartSource !== undefined) {
+    return panel.overrides
+  }
+  return isSourceBackedZeroEdit(panel) ? [] : panel.overrides
+}
+
 export function refuseArtifactOperation(panel: Subject): void {
   artifactRequestFields(panel)
   // 严格与来源驱动两种上下文同样拒绝：原件永远不被写（ADR 0139 §五.3）

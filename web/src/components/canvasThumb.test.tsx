@@ -12,10 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   fetchTimeline: vi.fn(),
+  outlineText: vi.fn(),
   fetchVersionDoc: vi.fn(),
 }))
 
-import { fetchVersionDoc, fetchTimeline, type LayoutVersionMeta } from '@/lib/api'
+import { autoOffsetOf, rememberAutoOffset } from '@/store/pathTextActions'
+import { fetchVersionDoc, fetchTimeline, outlineText, type LayoutVersionMeta } from '@/lib/api'
 import { literal } from '@/i18n'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { CanvasThumb } from '@/components/CanvasThumb'
@@ -249,7 +251,51 @@ describe('flush / pxWidth（导出预览的缩放舞台用）：默认行为一�
   })
 })
 
-describe('exportedText（导出预览用）：文字按导出出来的样子画；不给时一字不变', () => {
+it('页签和预览合用排字请求，切文档后晚到的旧文字不能覆盖当前预览', async () => {
+  const label = {
+    id: 'wide', type: 'text', text: 'MMMM MMMM', x: 10, y: 20, w: 26, h: 12.35,
+    sizePt: 14, bold: false, color: '#112233', align: 'left',
+  } as const
+  const objects = [label, { ...label, id: 'off', hidden: true }]
+  let resolve!: (response: Awaited<ReturnType<typeof outlineText>>) => void
+  vi.mocked(outlineText).mockReturnValueOnce(new Promise(done => { resolve = done }))
+  const svg = await render(<>
+    <CanvasThumb exportPreview page={PAGE} objects={objects} />
+    <CanvasThumb exportPreview page={PAGE} objects={objects} />
+    <CanvasThumb page={PAGE} objects={objects} />
+  </>)
+  expect(outlineText).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(outlineText).mock.calls[0][0]).toHaveLength(1)
+  expect(svg.querySelector('[data-thumb-text]')?.textContent).toBe(label.text)
+  await act(async () => { await useDocumentStore.getState().switchDocument(emptyProject(), 'new-doc') })
+  await act(async () => resolve({ ok: true, results: [{ paths: [] }] }))
+  expect(container.querySelectorAll('[data-thumb-outlined]')).toHaveLength(0)
+  expect(outlineText).toHaveBeenCalledTimes(1)
+})
+
+it('导出预览的路径文字读取导出尺寸的轮廓，不改画布上的自动离线', async () => {
+  const line = {
+    id: 'line', type: 'path', x: 2, y: 3, w: 70, h: 10, strokePt: 3, color: '#112233',
+    subpaths: [{ closed: false, nodes: [{ p: [0, 1] }, { p: [1, 0] }] }],
+  } as CanvasObject & { type: 'path' }
+  const label: CanvasObject = {
+    id: 'export-on-path', type: 'pathText', text: 'Label', lineId: line.id, subpaths: line.subpaths,
+    x: 2, y: 3, w: 70, h: 10, sizePt: 12, bold: false, color: '#112233', rotationDeg: 60,
+  }
+  rememberAutoOffset(label.id, 1)
+  let resolve!: (response: Awaited<ReturnType<typeof outlineText>>) => void
+  vi.mocked(outlineText).mockReturnValueOnce(new Promise(done => { resolve = done }))
+  const svg = await render(<CanvasThumb exportPreview page={PAGE} objects={[line, label]} />)
+  expect(svg.querySelector('textPath')?.textContent).toBe('Label')
+  expect(svg.querySelector('[data-thumb-path-text]')?.getAttribute('transform')).toContain('rotate(60 37 8)')
+  expect(vi.mocked(outlineText).mock.calls[0][0][0]).toMatchObject({ x_mm: 2, y_mm: 3, line_width_pt: 3, rotation_deg: 60 })
+  await act(async () => resolve({ ok: true, results: [{ paths: [line], auto_offset_pt: 4 }] }))
+  expect(svg.querySelector('[data-thumb-outlined="pathText"] path')).toBeTruthy()
+  expect(svg.querySelector('textPath')).toBeNull()
+  expect(autoOffsetOf(label.id)).toBe(1)
+})
+
+describe('exportPreview（导出预览用）：文字按导出出来的样子画；不给时一字不变', () => {
   const label = {
     id: 'l',
     type: 'text',
@@ -263,22 +309,21 @@ describe('exportedText（导出预览用）：文字按导出出来的样子画�
     color: '#112233',
     align: 'left',
   } as CanvasObject
-  const asText = (o: unknown) => ((o as CanvasObject).type === 'text' ? (o as never) : null)
   const draw = async (el: React.ReactElement) => {
     await teardown()
     return render(el)
   }
   const textOf = (svg: SVGElement) => svg.querySelector('[data-thumb-text] text') as SVGTextElement
 
-  it('不传、或对这个对象返回 null：DOM 逐字相同（画布列表 / 版本列表的示意画法）', async () => {
+  it('不传、或显式关闭导出预览：DOM 逐字相同（画布列表 / 版本列表的示意画法）', async () => {
     const plain = (await draw(<CanvasThumb page={PAGE} objects={[label]} />)).outerHTML
-    const off = (await draw(<CanvasThumb page={PAGE} objects={[label]} exportedText={() => null} />)).outerHTML
+    const off = (await draw(<CanvasThumb page={PAGE} objects={[label]} exportPreview={false} />)).outerHTML
     expect(off).toBe(plain)
     expect(plain).not.toContain('data-thumb-text')
   })
 
   it('给了：字号按 pt 折成页面 mm，粗细、颜色、字体族都取对象自己的（没设过字体族 = 文档衬线）', async () => {
-    const svg = await draw(<CanvasThumb page={PAGE} objects={[label]} exportedText={asText} />)
+    const svg = await draw(<CanvasThumb page={PAGE} objects={[label]} exportPreview />)
     const t = textOf(svg)
     expect(Number(t.getAttribute('font-size'))).toBeCloseTo((9 * 25.4) / 72, 9)
     expect(t.getAttribute('font-weight')).toBe('700')
@@ -287,7 +332,7 @@ describe('exportedText（导出预览用）：文字按导出出来的样子画�
     expect(t.getAttribute('style')).toContain('var(--font-doc)')
     expect(t.textContent).toBe('(a)')
     const sans = await draw(
-      <CanvasThumb page={PAGE} objects={[{ ...label, fontFamily: 'sans-serif', italic: true } as CanvasObject]} exportedText={asText} />,
+      <CanvasThumb page={PAGE} objects={[{ ...label, fontFamily: 'sans-serif', italic: true } as CanvasObject]} exportPreview />,
     )
     expect(textOf(sans).getAttribute('style')).toContain('Helvetica')
     expect(textOf(sans).getAttribute('font-style')).toBe('italic')
@@ -297,7 +342,7 @@ describe('exportedText（导出预览用）：文字按导出出来的样子画�
     const lines = { ...label, text: '第一行\n第二行', padding: 1, lineHeight: 1.5 } as CanvasObject
     const size = (9 * 25.4) / 72
     const at = async (align: string) => {
-      const svg = await draw(<CanvasThumb page={PAGE} objects={[{ ...lines, align } as CanvasObject]} exportedText={asText} />)
+      const svg = await draw(<CanvasThumb page={PAGE} objects={[{ ...lines, align } as CanvasObject]} exportPreview />)
       const t = textOf(svg)
       return { anchor: t.getAttribute('text-anchor'), spans: [...t.children].map((s) => [Number(s.getAttribute('x')), Number(s.getAttribute('y')), s.textContent]) }
     }
@@ -315,7 +360,7 @@ describe('exportedText（导出预览用）：文字按导出出来的样子画�
 
   it('上下标与画布同一份 richText 解析：^{…} 画成小号抬高的一段，记号本身不画出来', async () => {
     const svg = await draw(
-      <CanvasThumb page={PAGE} objects={[{ ...label, text: 'h^{-1}' } as CanvasObject]} exportedText={asText} />,
+      <CanvasThumb page={PAGE} objects={[{ ...label, text: 'h^{-1}' } as CanvasObject]} exportPreview />,
     )
     const t = textOf(svg)
     expect(t.textContent).toBe('h-1')
@@ -340,7 +385,6 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
     color: '#112233',
     align: 'left',
   } as CanvasObject
-  const asText = (o: unknown) => ((o as CanvasObject).type === 'text' ? (o as never) : null)
   const okBox = { ok: true, width: 2, ascent: 0.8, descent: 0.2, segments: [['M', 0, 0], ['L', 2, 0], ['Z']] }
   const stub = (result: unknown) =>
     vi.stubGlobal('fetch', async () =>
@@ -356,7 +400,7 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
   it('排好后：公式是 <path>（轮廓与画布同一份），两侧文字各一段，源码不再出现', async () => {
     stub(okBox)
     await teardown()
-    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportedText={asText} />)
+    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportPreview />)
     await act(async () => {
       await vi.waitFor(() => expect(svg.querySelector('path[data-thumb-math]')).not.toBeNull())
     })
@@ -374,7 +418,7 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
   it('公式落在前一段文字之后，后一段文字紧接公式之后（宽度累计）', async () => {
     stub(okBox)
     await teardown()
-    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportedText={asText} />)
+    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportPreview />)
     await act(async () => {
       await vi.waitFor(() => expect(svg.querySelector('path[data-thumb-math]')).not.toBeNull())
     })
@@ -389,7 +433,7 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
   it('还没排好：照源码画（$…$）', async () => {
     vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
     await teardown()
-    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportedText={asText} />)
+    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportPreview />)
     expect(svg.querySelector('[data-thumb-math-line]')!.textContent).toBe('k = $x^2$ ok')
     expect(svg.querySelector('path[data-thumb-math]')).toBeNull()
   })
@@ -397,7 +441,7 @@ describe('标注里的公式（ADR 0152 §七）：缩略图 / 导出预览不�
   it('排不出来：照源码画（$…$），与画布同一个退路', async () => {
     stub({ ok: false, error: 'bad', width: 2, segments: [['M', 0, 0], ['Z']] })
     await teardown()
-    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportedText={asText} />)
+    const svg = await render(<CanvasThumb page={PAGE} objects={[formula]} exportPreview />)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30))
     })

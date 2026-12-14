@@ -72,6 +72,18 @@ describe('buildReviewRender：取自导出请求，不另拼', () => {
     expect(buildReviewRender()).toEqual({ original: want })
   })
 
+  it('单图审阅预览也带上裁这张图的蒙版，坐标原点是裁剪旋转后的图框', async () => {
+    const mask: CanvasObject = {
+      id: 'mask', type: 'shape', shape: 'rect', groupId: 'clip', clipMask: true, hidden: true,
+      x: 15, y: 10, w: 20, h: 15, color: '#000', strokePt: 1, stroke: false, fill: '#000',
+    }
+    await seed([{ ...panel, groupId: 'clip', rotation: 90, flipV: true, w: 30, h: 20, crop: { x: 0.25, y: 0, w: 0.5, h: 1 } }, mask])
+    useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+    const input = buildReviewRender()!.original!
+    expect(input).toMatchObject({ rotation: 90, flip_v: true, clip: [{ type: 'path', x_mm: 10, y_mm: 10, w_mm: 40, h_mm: 30 }] })
+    expect(input.objects).toBeUndefined()
+  })
+
   it('单图编辑但图不在画布上：取不出，回 null', async () => {
     await seed([])
     useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'gone' })

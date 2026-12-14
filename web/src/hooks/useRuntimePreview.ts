@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePreviewOwner } from './usePreviewOwner'
 import { fetchFigureSnapshotPreview, fetchRuntimePreviewForState } from '@/lib/api'
 import { figureSnapshotPreviewIdentity } from '@/lib/figureSnapshotPreview'
+import type { PreviewOwner } from '@/lib/previewOwner'
 import type { FigureSnapshot } from '@/types/document'
 
 /**
@@ -31,9 +32,11 @@ export function useRuntimePreview(
   enabled: boolean,
   nonce = 0,
   snapshot?: FigureSnapshot,
+  captured?: PreviewOwner,
 ): RuntimePreview {
   // 变体串（文件 + overrides 内容），与 `renderKeyOf` 同口径：runtime 面板没有来源驱动的 guard 后缀
-  const owner = usePreviewOwner()
+  const current = usePreviewOwner()
+  const owner = captured ?? current
   const snapshotKey = snapshot ? figureSnapshotPreviewIdentity(snapshot) : null
   const variant = JSON.stringify([owner.key, nonce, fileId, overrides, snapshotKey])
   const [state, setState] = useState<RuntimePreview & { key: string | null }>({ ...IDLE, key: null })

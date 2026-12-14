@@ -2,7 +2,7 @@ import type { ExportRequest } from '@/lib/api'
 import { buildExportRequest, originalAvailability } from '@/lib/exportRequest'
 import { isKnownObject } from '@/types/document'
 import { frameCanvasOf, isZeroPad } from '@/lib/framePad'
-import { annotationsBelow, annotationsOf, singleAnnotatedDocument } from '@/lib/singleExportDoc'
+import { annotationsBelow, annotationsOf, figureClipOf, singleAnnotatedDocument } from '@/lib/singleExportDoc'
 import { useDocumentStore } from '@/store/documentStore'
 import { exactPanelManifest, useRenderStore } from '@/store/renderStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
@@ -43,6 +43,7 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
         panel,
         spec: av.spec,
         annotations: annotated ? annotationsOf(annotated) : undefined,
+        figureClip: annotated ? figureClipOf(annotated) : undefined,
         annotationsBelow: annotated ? annotationsBelow(annotated) : 0,
         framePad,
       })

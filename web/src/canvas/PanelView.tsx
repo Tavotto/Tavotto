@@ -84,7 +84,6 @@ import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import type { FigureOrigin, PanelObject, PanelRotation } from '@/types/document'
 import {
-  panelFullSize,
   panelKind,
   panelRotation,
   rotationSwaps,
@@ -104,7 +103,7 @@ import {
   trackPointer,
 } from './interactions'
 import { openQuickEdit } from './quickEditStore'
-import { pageToContentVec, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
+import { canvasPanelCrop, pageToContentVec, panelContentLayout, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
 import { Info, RefreshCw, Square } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -153,26 +152,14 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const displayView = usePanelDisplayView(obj, owner.pj)
   const bucketRef = useRef(0)
 
-  const crop = obj.crop
   const rot = panelRotation(obj)
-  const boxW = mmToWorld(obj.w)
-  const boxH = mmToWorld(obj.h)
-  // 内容（未旋转）占的世界像素；90/270 与包围盒互换
-  const contentW = rotationSwaps(rot) ? boxH : boxW
-  const contentH = rotationSwaps(rot) ? boxW : boxH
-  // 裁剪后画布上只露一部分，整图仍按未裁剪尺寸摆放
-  const layout = crop
-    ? {
-        width: contentW / crop.w,
-        height: contentH / crop.h,
-        left: -(crop.x / crop.w) * contentW,
-        top: -(crop.y / crop.h) * contentH,
-      }
-    : { width: contentW, height: contentH, left: 0, top: 0 }
+  const { content, image: layout } = panelContentLayout({
+    w: mmToWorld(obj.w), h: mmToWorld(obj.h), rotation: rot, crop: canvasPanelCrop(obj),
+  })
 
   const dpr = window.devicePixelRatio || 1
   // 取图档位按整图（未裁剪、未旋转）的显示宽度算
-  const needed = panelFullSize(obj).w * mmToWorld(1) * zoom * dpr
+  const needed = layout.width * zoom * dpr
   const bucket = Math.max(bucketRef.current, pickBucket(needed))
   bucketRef.current = bucket
 
@@ -428,10 +415,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const figureFramePending = useInteractionStore((s) => s.figureFramePending?.id === panelId)
   // The canvas feedback portal consumes this same transform/opacity chain.
   const contentStyle: CSSProperties = {
-    width: contentW,
-    height: contentH,
-    left: (boxW - contentW) / 2,
-    top: (boxH - contentH) / 2,
+    ...content,
     transform: panelTransformCss(panelContentTransform(obj)),
     opacity: obj.opacity ?? undefined,
   }

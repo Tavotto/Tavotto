@@ -1,10 +1,11 @@
 import { effectiveFillGradient, effectiveStrokeGradient, type ReadGradient } from './gradient'
 import { chartSourceFields } from './chartSource'
 import { figureOriginFields, figureOriginFor, figureSnapshotFor } from './figureSnapshot'
-import { artifactRequestFields } from './artifactValidation'
+import { artifactRequestFields, canvasArtifactOverrides } from './artifactValidation'
 import type { ExportClipPath, ExportObject } from './api'
 import { clipEntriesOf, groupMasks, groupNameMap, groupPathOf, isActiveMask } from './groupTree'
 import { maskAsPath } from './clipMask'
+import { canvasPanelCrop } from './panelTransform'
 import type { CanvasObject, Gradient, PathTextObject } from '@/types/document'
 import { DEFAULT_STAR_POINTS, DEFAULT_STAR_RATIO, isKnownObject, isStrokeOnlyShape, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
 import { DEFAULT_LINE_CAP, defaultLineJoin, miterLimitOf, STROKE_MITER_LIMIT, strokeOpacityOf, validDashPattern } from './shapeGeometry'
@@ -121,6 +122,7 @@ function toExportObject(o: CanvasObject, includePanelTitles: boolean): ExportObj
     case 'panel': {
       // 缺省值不发：老后端与老布局文件的载荷保持一模一样
       const rotation = panelRotation(o)
+      const overrides = canvasArtifactOverrides(o)
       const opacity = o.opacity != null && o.opacity < 1 ? Math.max(0, o.opacity) : undefined
       return {
         ...box,
@@ -138,8 +140,8 @@ function toExportObject(o: CanvasObject, includePanelTitles: boolean): ExportObj
         ...figureOriginFields(o),
         ...(includePanelTitles && o.name ? { bookmark_title: o.name } : {}),
         ...(figureSnapshotFor(o) ? { figure_snapshot: figureSnapshotFor(o) } : {}),
-        overrides: o.overrides.length ? o.overrides : undefined,
-        crop: o.crop,
+        overrides: overrides.length ? overrides : undefined,
+        crop: canvasPanelCrop(o),
         rotation: rotation || undefined,
         opacity,
         flip_h: o.flipH || undefined,

@@ -622,6 +622,7 @@ def render_plan_ref(req: ExportRequest, resources: list[dict]) -> dict:
                 "overrides": p.overrides,
                 **({"pad_mm": list(p.pad_mm)} if p.pad_mm else {}),
                 **p.look_fields(),
+                **({"clip": list(p.clip)} if p.clip else {}),
                 **({"chart": p.chart} if p.chart is not None else {}),
                 **(
                     {"chart_render_profile": p.chart_render_profile}
