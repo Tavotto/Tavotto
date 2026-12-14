@@ -535,6 +535,13 @@ def _xy_pairs_of(values: adf.DataSummary, shape: dict, out: Understanding) -> st
     if actual is None or shape.get("xy_pairs") != [list(pair) for pair in actual]:
         return None
     xs, ys = {x for x, _y in actual}, {y for _x, y in actual}
+    # 模型给的列角色也要与配对一致：纵轴列必须是测量值，横轴列只能是测量值 / 横轴量 / 时间。纵轴列被标成误差 / 其它
+    # （`suggest` 会把它从推出的纵轴里拿掉）时套用排布会把它当测量值画回去（Codex #2926 P1）
+    roles = dict(out.roles)
+    if any(roles.get(c, "measure") != "measure" for c in ys) or any(
+        roles.get(c, "measure") not in ("measure", "ordered_x", "time") for c in xs
+    ):
+        return None
     raw = shape.get("picks") or {}
     for picks in (raw, out.picks):
         if _cols(picks.get("group")) or not _cols(picks.get("x")) <= xs:

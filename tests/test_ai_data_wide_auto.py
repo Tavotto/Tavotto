@@ -184,3 +184,21 @@ def test_picks_that_disagree_with_the_pairs_keep_the_picks(tmp_path, picks):
         tmp_path, XY, {}, {"picks": picks, "layout": "xy_pairs", "xy_pairs": XY_PAIRS}
     )
     assert u.wide is None
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [
+        {**XY_X, "stress_MPa_2": "error"},
+        {**XY_X, "stress_MPa_2": "other"},
+        {"strain_1": "ordered_x", "strain_2": "ordered_x", "stress_MPa_1": "ordered_x"},
+        {"strain_1": "note"},
+    ],
+    ids=["y-is-error", "y-is-other", "y-is-ordered-x", "x-is-note"],
+)
+def test_roles_that_disagree_with_the_pairs_keep_the_picks(tmp_path, roles):
+    """Codex #2926 P1：模型把某对的纵轴列标成误差 / 其它，套用排布会把它当测量值画回去——不套用。"""
+    u = _derive_roles(
+        tmp_path, XY, roles, {"picks": {}, "layout": "xy_pairs", "xy_pairs": XY_PAIRS}
+    )
+    assert u.wide is None
