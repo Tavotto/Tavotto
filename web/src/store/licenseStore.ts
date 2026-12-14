@@ -9,6 +9,7 @@ import {
   refreshLicense,
   releaseLicense,
   setLicensePlateName,
+  setLicensePlatePublic,
   type LicenseFailureCode,
   type LicenseAccount,
   type LicenseStatus,
@@ -59,6 +60,7 @@ interface LicenseState {
   buy: () => Promise<boolean>
   /** 铭牌刻字：写本机（引擎 license/plate.json），不联网；失败就保持原名 */
   setPlateName: (name: string) => Promise<void>
+  setPlatePublic: (isPublic: boolean) => Promise<void>
   clearFailure: () => void
 }
 
@@ -147,6 +149,13 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
         set({ status: await setLicensePlateName(name) })
       } catch {
         /* 刻不上就保持原名，不打扰 */
+      }
+    },
+    setPlatePublic: async (isPublic) => {
+      try {
+        set({ status: await setLicensePlatePublic(isPublic) })
+      } catch {
+        /* 没设上就保持原状，不打扰 */
       }
     },
     clearFailure: () => set({ failure: null }),

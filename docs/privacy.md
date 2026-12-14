@@ -856,6 +856,8 @@ When you open the Pro page, Tavotto asks the same server for your account status
 
 After a licence is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
 
+Founding member plate name: only after you tick "Show this name on the website's support page" does the app send the name on your plate to the license service, to be shown publicly on the website's support page; unticking it deletes the name from the server.
+
 If you have never activated Pro, none of these requests are made. Setting `TAVOTTO_NO_LICENSE=1` turns all of them off.
 
 ## Paid edition components

@@ -4246,6 +4246,8 @@ export default interface Resources {
           "label": "创始会员",
           "nameLabel": "刻在铭牌上的名字",
           "nameTitle": "名字只保存在这台电脑上",
+          "publicLabel": "在官网支持页展示此名字",
+          "publicTitle": "勾选后，铭牌上的名字会与编号、颁发日期一同公开展示在 tavotto.com 支持页；取消勾选后约 10 分钟内撤下。",
           "rename": "重新刻名",
           "turnTitle": "拖一下可以翻面"
         },

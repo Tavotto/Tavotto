@@ -11573,7 +11573,14 @@ export type LicenseStatus =
       email_hint: string
       needs_refresh: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
-      founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
+      founding?: {
+        no: number
+        since: number
+        /** 刻在铭牌上的名字（默认只存本机；没刻 = 空串） */
+        name: string
+        /** 是否勾选了「在官网支持页展示此名字」（默认假；引擎旧版本没有这个键） */
+        public?: boolean
+      }
       /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */
       perpetual?: { features: string[]; maint_until: number }
     }
@@ -11589,6 +11596,8 @@ export const activateLicense = (code: string) =>
   jsonFetch<LicenseStatus>('/api/license/activate', licenseBody({ code }))
 export const setLicensePlateName = (name: string) =>
   jsonFetch<LicenseStatus>('/api/license/plate-name', licenseBody({ name }))
+export const setLicensePlatePublic = (isPublic: boolean) =>
+  jsonFetch<LicenseStatus>('/api/license/plate-public', licenseBody({ public: isPublic }))
 export const refreshLicense = () => jsonFetch<LicenseStatus>('/api/license/refresh', licenseBody())
 export const releaseLicense = () => jsonFetch<LicenseStatus>('/api/license/release', licenseBody())
 export const licenseCheckout = (lookupKey: string, locale: string, renew = false) =>

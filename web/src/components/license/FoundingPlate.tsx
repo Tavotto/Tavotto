@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { cn } from '@/lib/utils'
+import { Checkbox } from '../ui/Checkbox'
 import { TextInput } from '../ui/Input'
 import { LOGO_ACCENT, LOGO_MAIN } from './plate/plateLogo'
 import { nameCqw, overflowRatio } from './plate/plateName'
@@ -66,18 +67,24 @@ function Emblem({ cls, tag }: { cls: string; tag: string }) {
  * 换成 WebGL 版（金属环境反光）；加载或建上下文失败就一直是 CSS 版。三个文件（Hand / Faces / Gl）逐字移植自官网。
  *
  * 名字：没刻时刻「早期同行者」；铭牌下面一个小字按钮刻 / 改（名字由 `onName` 写本机，铭牌这边不碰存储）。
+ * 刻了名字之后，同一行再多一个小复选框「在官网支持页展示此名字」（默认不勾；不新增一行，说明只放 title）。
  */
 export function FoundingPlate({
   no,
   since,
   name,
   onName,
+  isPublic,
+  onPublic,
 }: {
   no: number
   since: number
   /** 已刻的名字（引擎里的本机文件）；没刻 = 空串 */
   name: string
   onName: (name: string) => void
+  /** 是否已勾选「在官网支持页展示此名字」（默认否；勾选才会把名字发给授权服务） */
+  isPublic: boolean
+  onPublic: (isPublic: boolean) => void
 }) {
   useTranslation('dialogs')
   const tag = useId().replace(/:/g, '')
@@ -262,7 +269,27 @@ export function FoundingPlate({
           </div>
         </div>
       </div>
-      <div className="flex h-7 items-center justify-center">{action}</div>
+      <div className="flex h-7 items-center justify-center gap-2">
+        {action}
+        {name && !editing && (
+          <>
+            <span aria-hidden="true" className="type-caption text-ink-3">
+              ·
+            </span>
+            <label
+              title={st('publicTitle')}
+              className="type-caption inline-flex items-center gap-1.5 text-ink-3 hover:text-ink-2"
+            >
+              <Checkbox
+                data-founding-public
+                checked={isPublic}
+                onChange={(e) => onPublic(e.currentTarget.checked)}
+              />
+              {st('publicLabel')}
+            </label>
+          </>
+        )}
+      </div>
     </div>
   )
 }

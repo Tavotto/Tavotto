@@ -766,6 +766,7 @@ def test_failure_codes_are_the_adr_closed_set():
         "ai_usage",  # Pro 页的两个只读接口
         "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
         "ai_task",  # 内置 AI 网关开任务（ADR 0200 §四之一 A1）
+        "plate_name",  # 创始铭牌名字公开（ADR 0193 修订 2026-12-14）
     }
     assert (
         lic.FEATURES
@@ -847,6 +848,7 @@ ROUTES = [
     ("POST", "/api/license/refresh"),
     ("POST", "/api/license/release"),
     ("POST", "/api/license/checkout"),
+    ("POST", "/api/license/plate-public"),
 ]
 
 
@@ -924,7 +926,10 @@ def test_status_carries_founding_when_the_signed_token_has_it(server, clock):
 
     server.extra = dict(FOUNDING)
     activated(server)
-    assert lic.status() == {**regular, "founding": {"no": 37, "since": 1_763_000_000, "name": ""}}
+    assert lic.status() == {
+        **regular,
+        "founding": {"no": 37, "since": 1_763_000_000, "name": "", "public": False},
+    }
 
 
 def test_founding_survives_expiry_and_lapse_but_not_revocation(server, clock):
@@ -973,7 +978,7 @@ def test_founding_bounds_are_inclusive(server):
     for no in (1, 999):
         server.extra = {"founding_no": no, "founding_since": 1}
         lic.activate(CODE)
-        assert lic.status()["founding"] == {"no": no, "since": 1, "name": ""}
+        assert lic.status()["founding"] == {"no": no, "since": 1, "name": "", "public": False}
 
 
 def test_unsigned_founding_cannot_be_forged_by_editing_the_token(server):
@@ -1043,6 +1048,139 @@ def test_plate_name_is_not_in_status_for_non_founders_and_route_is_gated(
     assert r.status_code == 200 and r.get_json()["ok"] is True
     monkeypatch.setenv(lic.ENV_HARD_OFF, "1")
     assert client.post("/api/license/plate-name", json={"name": "x"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# 铭牌公开（默认关；勾选才把名字发给授权服务，取消即撤下）
+# ---------------------------------------------------------------------------
+def _founder(server):
+    server.extra = dict(FOUNDING)
+    activated(server)
+
+
+def _plate_calls(server):
+    return [(p, b) for p, b in server.calls if p == "/v1/founding/name"]
+
+
+def test_plate_public_defaults_off_with_zero_network(server):
+    _founder(server)
+    assert lic.status()["founding"]["public"] is False
+    lic.set_plate_name("林小雨")
+    lic.set_plate_name("林小雨2")
+    lic.set_plate_name("")
+    assert server.calls == []
+    lic._plate_sync()
+    assert lic.plate_sync_pending() is False and server.calls == []
+
+
+def test_plate_public_check_sends_name_and_uncheck_sends_null(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [(200, {"state": "ok", "shown": True})]
+    out = lic.set_plate_public(True)
+    assert out["ok"] is True and out["founding"]["public"] is True
+    (path, body) = _plate_calls(server)[-1]
+    assert path == "/v1/founding/name" and body["op"] == "plate_name"
+    assert body["license_id"] == LID and body["name"] == "林小雨"
+    assert lic.plate_sync_pending() is False
+    server.script = [(200, {"state": "ok", "shown": False})]
+    out = lic.set_plate_public(False)
+    assert out["founding"]["public"] is False
+    assert _plate_calls(server)[-1][1]["name"] is None
+    assert lic.plate_sync_pending() is False
+    assert lic.plate_name() == "林小雨"  # 本机名字还在
+
+
+def test_plate_rename_while_public_resyncs_and_clear_withdraws(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [(200, {"state": "ok"}), (200, {"state": "ok"}), (200, {"state": "ok"})]
+    lic.set_plate_public(True)
+    lic.set_plate_name("小雨")
+    assert _plate_calls(server)[-1][1]["name"] == "小雨"
+    out = lic.set_plate_name("")
+    assert _plate_calls(server)[-1][1]["name"] is None
+    assert out["founding"]["public"] is False and out["founding"]["name"] == ""
+    assert not lic._plate_path().exists()  # 撤下成功后回到出厂状态
+
+
+def test_plate_sync_failure_stays_pending_and_refresh_loop_retries(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [err(500, "server")]
+    out = lic.set_plate_public(True)  # 不因网络失败报错
+    assert out["ok"] is True and out["founding"]["public"] is True
+    assert lic.plate_sync_pending() is True
+    server.script = [(200, {"state": "revoked"})]
+    lic._plate_sync()
+    assert lic.plate_sync_pending() is True
+    server.script = [(200, {"state": "ok"})]
+    lic._plate_sync()  # 后台刷新每轮做的就是这个
+    assert lic.plate_sync_pending() is False
+    n = len(server.calls)
+    lic._plate_sync()
+    assert len(server.calls) == n
+
+
+def test_plate_pending_withdraw_is_retried_after_uncheck_failure(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [(200, {"state": "ok"}), (200, {"state": "x"})]
+    lic.set_plate_public(True)
+    lic.set_plate_public(False)
+    assert lic.plate_sync_pending() is True and lic.plate_public() is False
+    server.script = [(200, {"state": "ok"})]
+    lic._plate_sync()
+    assert _plate_calls(server)[-1][1]["name"] is None and lic.plate_sync_pending() is False
+
+
+def test_plate_not_a_founding_member_409_turns_public_off(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [err(409, "client_error")]
+    out = lic.set_plate_public(True)
+    assert out["founding"]["public"] is False
+    assert lic.plate_sync_pending() is False and lic.plate_name() == "林小雨"
+
+
+def test_plate_server_400_does_not_uncheck(server):
+    _founder(server)
+    lic.set_plate_name("林小雨")
+    server.script = [err(400, "client_error")]
+    lic.set_plate_public(True)
+    assert lic.plate_public() is True and lic.plate_sync_pending() is True
+
+
+def test_old_plate_file_without_new_keys_reads_public_false(server):
+    _founder(server)
+    p = lic._plate_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"v": 1, "name": "老用户"}), encoding="utf-8")
+    assert lic.plate_public() is False and lic.plate_name() == "老用户"
+    assert lic.status()["founding"] == {
+        **lic.status()["founding"],
+        "name": "老用户",
+        "public": False,
+    }
+    assert lic.plate_sync_pending() is False and server.calls == []
+
+
+def test_set_plate_public_rejects_non_bool_and_route_works(server, client):
+    _founder(server)
+    for bad in ("true", 1, None):
+        with pytest.raises(lic.LicenseError) as e:
+            lic.set_plate_public(bad)  # type: ignore[arg-type]
+        assert e.value.code == "client_error"
+    assert server.calls == []
+    client.post("/api/license/plate-name", json={"name": "林小雨"})
+    server.script = [(200, {"state": "ok"})]
+    r = client.post("/api/license/plate-public", json={"public": True})
+    assert r.status_code == 200 and r.get_json()["founding"]["public"] is True
+    assert client.post("/api/license/plate-public", json={"public": "yes"}).status_code == 400
+
+
+def test_plate_op_is_in_the_signing_closed_set():
+    assert "plate_name" in lic.OPS
 
 
 # ---------------------------------------------------------------------------
