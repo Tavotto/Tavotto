@@ -1039,6 +1039,8 @@
     "upgradedLegacy": "Style “{{name}}” was saved by an older version — its sizes now count as they appear on the page",
     "detached": "Detached from “{{name}}”",
     "detachedHint": "This canvas no longer follows the style; select it again to resume.",
+    "nativeGaps": "The canvas style could not be applied to {{count}} text elements in R figures (hover for details).",
+    "nativeGapOffline": "{{count}} R figures are no longer running; run them with R again to apply the style.",
     "mismatch_one": "{{count}} place differs from the style",
     "mismatch_other": "{{count}} places differ from the style",
     "align": "Match",

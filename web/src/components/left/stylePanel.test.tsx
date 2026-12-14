@@ -322,6 +322,42 @@ it('画布样式同时调整 Matplotlib 与原生 ggplot2 的轴标题字号、�
   expect(rCurrent().overrides).toHaveLength(1)
 })
 
+it('R 图里样式没能作用到的地方，用一句话说明（悬停给明细）；R 会话结束后改说要重新运行（#2902）', async () => {
+  await seed(panel, manifest())
+  const rPanel: PanelObject = {
+    ...panel, id: 'r', fileId: 'runtime:r', fileKind: 'runtime', script: 'fuel.R', w: 64, h: 48,
+    source: { script: 'fuel.R', entry: '__main__', stem: 'plot', captureSource: 'ggplot2', sizeMm: [80, 60], fingerprint: 'source' },
+  }
+  const priorSessions = useNativeSessionStore.getState().sessions
+  const session = { state: 'barrier', editable: true, descriptors: [{ asset_id: rPanel.fileId }] } as typeof priorSessions[string]
+  useNativeSessionStore.setState({ sessions: { r: session } })
+  onTestFinished(() => useNativeSessionStore.setState({ sessions: priorSessions }))
+  const rManifest = {
+    ...manifest(),
+    elements: [
+      { ...el('axis.x.bottom.title', 'axis_label', [{ prop: 'fontfamily', type: 'enum', value: 'sans-serif', installed_family: true }]), identity: 'r1:t' },
+      // 图例条目：适配器没有字体入口
+      el('legend.right.1.entry.1.2', 'legend_text', [{ prop: 'color', type: 'color', value: '#000000' }]),
+    ],
+  }
+  const record = { ...styleRecord, data: { element: { axis_label: { fontfamily: 'Times New Roman' }, legend_text: { fontfamily: 'Times New Roman' } }, pt_basis: 'page' } }
+  useProfileStore.setState({ styles: [record as never], save: async () => record as never })
+  resetStyleBindingSession()
+  s().commit(literal('混排'), (doc) => {
+    doc.objects.push(rPanel)
+    doc.style = { id: record.id, snapshot: record.data }
+  })
+  seedExactRender(rPanel, rManifest as never)
+  useSelectionStore.getState().clear()
+  await mount()
+  const note = () => container.querySelector('[data-style-native-gaps]')
+  expect(note()?.textContent).toBe('R 图形中有 1 处文字未能应用画布样式，悬停可查看详情。')
+  await act(async () => {
+    useNativeSessionStore.setState({ sessions: { r: { ...session, state: 'ended', editable: false } } })
+  })
+  expect(note()?.textContent).toBe('1 张 R 图已结束运行，请重新「用 R 运行」以应用样式。')
+})
+
 describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定后改值 = 改样式本身', () => {
   /** 同一张画布上第二张图：原生 80 mm、页面上 80 mm（缩放比 1），轴标题脚本值 9 pt */
   const other: PanelObject = { ...panel, id: 'p2', fileId: 'Fig2.pdf', name: 'Fig2', w: 80, h: 60, x: 60 }

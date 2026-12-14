@@ -10317,6 +10317,8 @@ export default interface Resources {
       "modeFigure": "单图",
       "modeFigureTip": "只改选中的那张图，不动画布样式",
       "modeLabel": "样式范围",
+      "nativeGapOffline": "{{count}} 张 R 图已结束运行，请重新「用 R 运行」以应用样式。",
+      "nativeGaps": "R 图形中有 {{count}} 处文字未能应用画布样式，悬停可查看详情。",
       "needRender": "要读出这张图的样式，需要渲染一次。",
       "noManifest": "这张图还没有可读的图内元素。",
       "pendingSizeCancelled": "字号调整未应用：图形状态已变化或渲染失败，请重试。",

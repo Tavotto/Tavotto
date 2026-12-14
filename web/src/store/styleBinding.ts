@@ -1129,6 +1129,26 @@ export function styleMismatchPlan(doc: FigureDocument = docNow()): StylePlan | n
   }
 }
 
+/** 原生 R（ggplot2）捕获的面板 */
+const isNativeR = (p: PanelObject): boolean => p.fileKind === 'runtime' && p.source?.captureSource === 'ggplot2'
+
+/**
+ * 画布样式没能作用到的 R 图内容（ADR 0224 修订，#2902）：`entries` 是样式里写了、但 R 图的这个元素没有对应入口的那些
+ * （与 `planStyle` 的 `unmappable` 同一份）；`offline` 是 R 会话已结束、拿不到精确 manifest 的 R 图张数。
+ * 没绑 / 已脱离 / 没有 R 图 = null。界面只用它说一句话，不改任何东西。
+ */
+export function nativeStyleGaps(doc: FigureDocument = docNow()): { entries: string[]; offline: number } | null {
+  const binding = canvasStyle(doc)
+  if (!binding) return null
+  const natives = panelsOf(doc).filter(isNativeR)
+  if (!natives.length) return null
+  const live = natives.filter((p) => manifestOf(p))
+  const plan = planStyle(presetDelta(null, resolvedStyle(binding)), live, manifestOf, doc, false)
+  const entries = [...new Set(plan.panels.flatMap((pp) => pp.unmappable))]
+  const offline = natives.length - live.length
+  return entries.length || offline ? { entries, offline } : null
+}
+
 /**
  * 这张图上与画布样式**不一样**的地方（含用户手改的）：单图模式的「跟回画布」按它给每一行判断
  * 要不要出按钮。只认精确 manifest；没绑 / 已脱离 / 还没渲染出来 = 空。
