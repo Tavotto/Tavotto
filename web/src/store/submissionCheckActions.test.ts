@@ -26,6 +26,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 }))
 
 import { invalidateFigureSnapshots, useDocumentStore } from './documentStore'
+import { renderKeyOf, useRenderStore } from './renderStore'
 import { useUiStore } from './uiStore'
 import {
   closeSubmitDialog,
@@ -278,6 +279,30 @@ describe('落地', () => {
     expect(useSubmitStore.getState()).toMatchObject({ phase: 'result', failure: null })
     expect((s().doc.objects.find((o) => o.id === 'pa') as PanelObject).figureSnapshot).toBeUndefined()
     expect(s().doc.page.w).toBe(89)
+  })
+
+  it('存档摘掉但请求的那次渲染还在途中：等它进入终态再出发，不提前取起步样子（#2866）', async () => {
+    const ids = await seedTwo()
+    s().commit(literal('存档'), (d) => {
+      const pa = d.objects.find((o) => o.id === 'pa') as PanelObject
+      pa.figureSnapshot = { version: 1, sourceId: 'f_pa.pdf', patchHash: 'h1', receiptId: 'r1', snapshotId: 's1' }
+    })
+    const pa = () => s().doc.objects.find((o) => o.id === 'pa') as PanelObject
+    // 用户代码一起跑存档就作废，但这次渲染还没回来
+    requestRender.mockImplementation((p: PanelObject) => {
+      invalidateFigureSnapshots([p.fileId])
+      useRenderStore.getState().patch(renderKeyOf(pa()), { status: 'rendering' })
+    })
+    submissionCheckPlan.mockResolvedValue(widened(ids))
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    const run = runSubmitCheck()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(pa().figureSnapshot).toBeUndefined()
+    expect(submissionCheckPlan).not.toHaveBeenCalled() // 渲染没回来：还在等
+    useRenderStore.getState().patch(renderKeyOf(pa()), { status: 'error' })
+    expect(await run).toBeNull()
+    expect(submissionCheckPlan).toHaveBeenCalledTimes(1)
   })
 
   it('停止之后回来的结果丢弃', async () => {

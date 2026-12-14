@@ -211,7 +211,12 @@ async function settleArchivedFigures(ctx: { documentId: string; loadSeq: number 
       .filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id))
       .every((o) => {
         const render = useRenderStore.getState()
-        return !hasFigureSnapshotPreview(o) || render.byKey[renderKeyOf(o)]?.status === 'error' || !!exactPanelManifest(render, o)
+        const status = render.byKey[renderKeyOf(o)]?.status
+        if (status === 'error') return true
+        // 存档摘掉只说明脚本开始跑了（`figure.snapshot_invalidated` 在用户代码起跑时就发），请求的那次渲染还在途中就不算落定：
+        // 它回来时原生图幅写回才会发生，必须等它进入终态
+        if (status === 'rendering') return false
+        return !hasFigureSnapshotPreview(o) || !!exactPanelManifest(render, o)
       })
   for (const p of pending) requestRender(p, true)
   if (!settled()) {
