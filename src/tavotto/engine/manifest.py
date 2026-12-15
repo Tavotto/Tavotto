@@ -5759,9 +5759,11 @@ def preview_font_paths():
         # 脚本回调若保留了临时的绑定方法，出作用域后也必须回到原始解析。
         thread = None
         memo.clear()
-        if cls._find_fonts_by_props is lookup:
-            cls._find_fonts_by_props = original
-        _FONT_LOOKUP_SCOPE.release()
+        try:
+            if getattr(cls, "_find_fonts_by_props", None) is lookup:
+                cls._find_fonts_by_props = original
+        finally:
+            _FONT_LOOKUP_SCOPE.release()
 
 
 @contextmanager
@@ -5916,7 +5918,11 @@ def _layout_legends_for_measure(state: FigState, fig, vector_metrics: bool = Tru
             # 与 manifest 其余部分同一把尺（`vector_text_metrics`）；一次性的，用完即弃
             if vector_metrics:
                 _measure_like_vector(scratch)
-        el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
+        # 和 Figure.draw_without_rendering 用相同的测量模式。OffsetBox 仍须完整
+        # 走 draw 以更新每个子项的偏移。一次性画布的像素没有读者，尤其别为
+        # 已按矢量度量排过的公式再解析一遍 Agg 位图。真实 SVG / 导出照常画。
+        with scratch._draw_disabled():  # noqa: SLF001
+            el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
 
 
 def _intersect_frac(a: list[float], b: list[float]) -> list[float] | None:

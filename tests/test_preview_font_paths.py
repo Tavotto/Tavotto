@@ -52,3 +52,13 @@ def test_cleanup_after_failure_and_next_render(counts):
     assert counts["restored"] and counts["retained"]
     assert counts["outside"] >= 2 and counts["next_frame"] >= 2
     assert counts["next_hit"] == 0
+
+
+def test_callback_does_not_lose_its_change_or_leak_the_lookup_lock(counts):
+    assert counts["callback_kept"] and counts["hit_after_callback"] == 0
+
+
+def test_hidden_legend_still_repositions_without_painting_scratch_pixels(counts):
+    facts = counts["legend"]
+    assert facts["control"] > 0 and facts["moved"]
+    assert facts["painted"] == 0 and facts["same"]

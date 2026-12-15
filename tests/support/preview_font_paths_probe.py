@@ -38,6 +38,54 @@ def measure(prop, *args):
     return count, paths
 
 
+def legend_layout():
+    """Observe actual scratch draws without intercepting the SVG or figure canvas."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(3, 2), dpi=96)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    ax.plot([1, 2], label=r"$x^2$")
+    legend = ax.legend()
+    fig.canvas.draw()
+    legend.set_visible(False)
+    state = SimpleNamespace(elements=[{"role": "legend", "artist": legend}])
+    label = legend.get_texts()[0]
+    calls = []
+    original = RendererAgg.draw_text
+
+    def observe(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+
+    def measure():
+        calls.clear()
+        # Perturb the old offset. A skipped layout must not pass.
+        legend.set_bbox_to_anchor((0.25, 0.5))
+        manifest._layout_legends_for_measure(state, fig)
+        before = label.get_window_extent().bounds
+        legend.set_bbox_to_anchor((0.75, 0.7))
+        manifest._layout_legends_for_measure(state, fig)
+        after = label.get_window_extent().bounds
+        return len(calls), before, after
+
+    with patch.object(RendererAgg, "draw_text", observe):
+        with patch.object(RendererAgg, "_draw_disabled", lambda self: nullcontext()):
+            control = measure()
+        actual = measure()
+    return {
+        "control": control[0],
+        "painted": actual[0],
+        "moved": control[1] != control[2],
+        "same": control[1:] == actual[1:],
+    }
+
+
 def main():
     original = fm.FontManager._find_fonts_by_props
     family = ["sans-serif", "DejaVu Serif"]
@@ -93,6 +141,18 @@ def main():
         facts["next_frame"], _ = measure(prop)
         facts["next_hit"], _ = measure(prop)
     facts["retained"] = retained(prop) == original(manager, prop)
+    facts["legend"] = legend_layout()
+    try:
+        with manifest.preview_font_paths():
+            del fm.FontManager._find_fonts_by_props
+        facts["callback_kept"] = not hasattr(fm.FontManager, "_find_fonts_by_props")
+    except AttributeError:
+        facts["callback_kept"] = False
+    finally:
+        fm.FontManager._find_fonts_by_props = original
+    with manifest.preview_font_paths():
+        measure(prop)
+        facts["hit_after_callback"], _ = measure(prop)
     print(json.dumps(facts))
 
 
