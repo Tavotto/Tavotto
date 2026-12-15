@@ -11,15 +11,18 @@ test(
   async ({ app, page }) => {
     const a = await app()
     let activations = 0
+    const activeStatus = {
+      enabled: true, licensed: true, state: 'active', features: ['hosted-ai'],
+      exp: Math.floor(Date.now() / 1000) + 200 * 86_400, email_hint: 'a***@example.com', needs_refresh: false,
+    }
     await page.route(/\/api\/license\/activate/, async (route) => {
       activations += 1
-      await route.fulfill({
-        json: {
-          enabled: true, licensed: true, state: 'active', features: ['hosted-ai'],
-          exp: Math.floor(Date.now() / 1000) + 200 * 86_400, email_hint: 'a***@example.com', needs_refresh: false,
-        },
-      })
+      await route.fulfill({ json: activeStatus })
     })
+    // 激活之后任何重读授权状态的请求都回「已激活」（真引擎没有激活服务端，会回「未激活」）
+    await page.route(/\/api\/license\/status/, (route) =>
+      activations > 0 ? route.fulfill({ json: activeStatus }) : route.fallback(),
+    )
     await page.goto(a.baseURL)
     await expect(page.locator('[data-rail="pro"]')).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('[data-pro-page]')).toHaveCount(0)

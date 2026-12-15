@@ -2807,7 +2807,6 @@ fn main() {
         .expect("Tavotto 桌面壳初始化失败");
 
     app.run(|app_handle, event| {
-        // 应用级退出（⌘Q / 「退出」菜单 / app.exit）：先让前端冲刷防抖窗口里的编辑，两条看门狗兜底
         // macOS：系统把 `tavotto://` 链接交给应用（冷启动与已运行都走这里，ADR 0242）
         #[cfg(target_os = "macos")]
         {
@@ -2820,6 +2819,7 @@ fn main() {
                 }
             }
         }
+        // 应用级退出（⌘Q / 「退出」菜单 / app.exit）：先让前端冲刷防抖窗口里的编辑，两条看门狗兜底
         if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
             on_exit_requested(app_handle, *code, api);
         }
