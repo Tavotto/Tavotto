@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -46,15 +45,21 @@ def load_tasks(only: set[str] | None = None) -> list[dict]:
 
 # --------------------------------------------------------------------------- worker
 def _rpc(proc, obj: dict, timeout: float = 180) -> dict:
+    """一问一答的行协议。worker 的 stdout 落在文件里（仓库守卫：scripts/ 里不许开没人读的管道），这里轮询读新行。"""
     proc.stdin.write(json.dumps(obj) + "\n")
     proc.stdin.flush()
-    box: list = []
-    th = threading.Thread(target=lambda: box.append(proc.stdout.readline()), daemon=True)
-    th.start()
-    th.join(timeout)
-    if th.is_alive() or not box or not box[0]:
+    end = time.time() + timeout
+    line = ""
+    while time.time() < end:
+        line += proc.out_reader.readline()
+        if line.endswith("\n"):
+            break
+        if proc.poll() is not None and not line:
+            raise RuntimeError(f"worker 已退出：{obj.get('cmd')}")
+        time.sleep(0.01)
+    else:
         raise RuntimeError(f"worker 无响应：{obj.get('cmd')}")
-    resp = json.loads(box[0])
+    resp = json.loads(line)
     if not resp.get("ok"):
         raise RuntimeError(f"worker 报错：{resp.get('error', resp)}")
     return resp
@@ -69,6 +74,7 @@ def spawn_worker(work: Path, script: str):
     figs.mkdir(parents=True)
     shutil.copyfile(CORPUS / f"{script}.py", figs / "fig.py")
     log = open(work / "worker-stderr.log", "w", encoding="utf-8")  # noqa: SIM115 - 跟着进程活
+    out_log = open(work / "worker-stdout.log", "w", encoding="utf-8")  # noqa: SIM115 - 跟着进程活
     proc = subprocess.Popen(
         [
             py,
@@ -85,7 +91,7 @@ def spawn_worker(work: Path, script: str):
             "main",
         ],
         stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
+        stdout=out_log,
         stderr=log,
         text=True,
         bufsize=1,
@@ -93,6 +99,8 @@ def spawn_worker(work: Path, script: str):
         errors="replace",
     )
     log.close()
+    out_log.close()
+    proc.out_reader = open(work / "worker-stdout.log", encoding="utf-8")  # noqa: SIM115
     _rpc(proc, {"cmd": "build"})
 
     def render(patches: list) -> dict:

@@ -194,6 +194,8 @@ def _run(fixture_set: str, tmp_path: Path, tasks: str = SMOKE) -> list[dict]:
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
         env=env,
         cwd=str(tmp_path),
@@ -231,6 +233,8 @@ def test_real_model_needs_an_explicit_spend_flag(tmp_path):
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=60,
         cwd=str(tmp_path),
     )
