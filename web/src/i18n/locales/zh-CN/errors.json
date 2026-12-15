@@ -1286,7 +1286,7 @@
       "legend-frame": "图例带边框",
       "legend-over-data": "图例压住数据",
       "legend-style-mismatch": "图例与曲线对不上",
-      "legend-handle-style-mismatch": "图例示意与曲线对不上",
+      "legend-handle-style-mismatch": "图例样式与曲线不一致",
       "line-width-below-min": "线条太细",
       "line-width-off-preset": "线宽不在规范档位上",
       "canvas-text-over-figure-text": "画布文字压住图内文字",

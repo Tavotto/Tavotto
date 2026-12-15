@@ -1362,7 +1362,7 @@
       "size_locked": "图幅受期刊栏宽约束，这次没动",
       "dense_curve": "这是连续曲线，逐点加标记会糊成一串，这次没动",
       "render_warning": "这样改会让图出问题，这处没动",
-      "partialSeries": "此项改动无法在图中完整调整，已改为通过脚本修改",
+      "partialSeries": "此项改动无法在图内完整应用，已改为修改脚本。",
       "unclearAssistant": "指令不够具体，这次没动",
       "log_limit_declined": "对数轴下限没改，这次没动",
       "vector": {

@@ -1296,7 +1296,7 @@
       "legend-frame": "Legend has a frame",
       "legend-over-data": "Legend covers data",
       "legend-style-mismatch": "Legend doesn't match the plot",
-      "legend-handle-style-mismatch": "Legend handle doesn't match the plot",
+      "legend-handle-style-mismatch": "Legend style does not match the plot",
       "line-width-below-min": "Line too thin",
       "line-width-off-preset": "Line width off preset",
       "canvas-text-over-figure-text": "Canvas text covers figure text",
