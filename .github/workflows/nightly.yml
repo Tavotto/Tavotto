@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       cold_opens:
-        description: "Collect 60 extra process-cold WebView2 opens on the installed Windows app"
+        description: "Measure 60 process-cold opens and 60 panel drags in the installed Windows WebView2"
         type: boolean
         default: false
 
@@ -1085,6 +1085,7 @@ jobs:
         timeout-minutes: ${{ inputs.cold_opens && 40 || 25 }}
         shell: pwsh
         env:
+          TAVOTTO_DW_GESTURES: ${{ inputs.cold_opens && '1' || '0' }}
           COLLECT_COLD_OPENS: ${{ inputs.cold_opens && 'true' || 'false' }}
           TAVOTTO_DESKTOP_WINDOW_REQUIRED: "1"
           TAVOTTO_WEBVIEW2_DEBUG_PORT: "9222"
@@ -1163,7 +1164,7 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 27) { throw "真窗口用例执行了 $($cases.Count) 条，预期 27 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 28) { throw "真窗口用例执行了 $($cases.Count) 条，预期 28 条（加减用例时同步这里）" }
 
       - name: 真窗口冷启动记录
         if: always() && matrix.python == 'none'
@@ -1183,6 +1184,16 @@ jobs:
           name: nightly-render-edit-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/desktop-window/render-edit.json
           if-no-files-found: warn
+          retention-days: 14
+
+      # 只留固定画布的指针与几何时间序列。正常夜测 3 次，手动冷启动专项 60 次。
+      - name: 真窗口面板选择与拖动记录
+        if: always() && matrix.python == 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-panel-drag-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/panel-drag.json
+          if-no-files-found: error
           retention-days: 14
 
       - name: 真窗口用例的取证（失败时）

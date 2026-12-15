@@ -8,7 +8,6 @@ gate checks every edit, including the actual mounted SVG, independent of load.
 from __future__ import annotations
 
 import json
-import math
 import os
 import platform
 import shutil
@@ -19,7 +18,11 @@ import pytest
 
 from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
-from support.installed_render import installed_panel_edits, installed_render_stages
+from support.installed_render import (
+    installed_panel_edits,
+    installed_render_stages,
+    timing_distribution,
+)
 
 # One observer per edit. Register before the trusted key event, so the first
 # synchronous transform cannot be missed by a WebDriver round trip.
@@ -351,6 +354,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
         what="title inspector",
     )
     rows = []
+    summary = {}
     replay = {}
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
     try:
@@ -366,6 +370,10 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 row["first"] is not None
                 and 0 <= row["delivery"] <= row["first"] <= row["exact"] <= row["afterFrames"]
             )
+        summary = {
+            k: timing_distribution(row[k] for row in rows)
+            for k in ("delivery", "first", "exact", "afterFrames")
+        }
         _check_title_replay(desktop_app, project_dir, d, rows[-1]["size"], replay)
     finally:
         if target:
@@ -377,6 +385,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 "clock": "trusted Enter to SVG DOM and two animation frames, excludes display",
                 "requested": 60,
                 "rows": rows,
+                "summary": summary,
                 "replay": replay,
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
@@ -397,7 +406,6 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
     print(
         "Title already transformed at blur", sum(row["transformedAtBlur"] is True for row in rows)
     )
-    for key in ("delivery", "first", "exact", "afterFrames"):
-        times = sorted(row[key] for row in rows)
-        print(key, {f"p{p}": times[math.ceil(p * len(times) / 100) - 1] for p in [50, 95, 99]})
+    for key, timings in summary.items():
+        print(key, timings)
     assert not missed, f"No immediate geometry feedback at rows {missed}"

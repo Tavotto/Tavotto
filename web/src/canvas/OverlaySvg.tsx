@@ -580,6 +580,7 @@ function ObjectOutline({
     return (
       <rect
         {...anchor}
+        data-selected-panel-outline={obj.type === 'panel' && !hover ? obj.id : undefined}
         {...rectAttrs(box)}
         transform={spinOf(obj, box)}
         fill="none"

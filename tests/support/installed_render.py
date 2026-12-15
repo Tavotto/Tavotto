@@ -70,3 +70,47 @@ def installed_panel_edits(slot: Path, panel: str, *, title_size: float | None = 
         if sizes != [title_size]:
             raise ValueError(f"Expected one title edit of {title_size} pt, found {sizes}")
     return edits
+
+
+def timing_distribution(values) -> dict:
+    """Nearest rank, milliseconds. No observations is distinct from a zero-duration sample."""
+    ordered = sorted(values)
+    if not ordered:
+        return {"n": 0}
+    if any(type(t) not in (int, float) or not math.isfinite(t) or t < 0 for t in ordered):
+        raise ValueError("Invalid installed timing")
+    return {
+        "n": len(ordered),
+        **{f"p{p}": ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (50, 95, 99)},
+        "max": ordered[-1],
+    }
+
+
+def panel_drag_summary(rows: list[dict]) -> dict:
+    """Count only consecutive callback intervals overlapping movement in the same drag."""
+    gaps, tasks = [], []
+    missing_tasks = missing_frames = 0
+    for row in rows:
+        first, last = row["firstMove"], row["moves"][-1][0]
+        if not (row["down"] <= first == row["moves"][0][0] <= last <= row["up"]):
+            raise ValueError("Inconsistent pointer timestamps")
+        # The input driver holds still before and after the movement. A long frame
+        # straddling either boundary still affects the user and must count in full.
+        observed = [frame[1] for frame in row["frames"]]
+        intervals = [b - a for a, b in zip(observed, observed[1:]) if a < last and b > first]
+        gaps.extend(intervals)
+        missing_frames += not intervals
+        if row["tasks"] is None:
+            missing_tasks += 1
+        else:
+            tasks.extend(
+                ms for start, ms in row["tasks"] if start < row["up"] and start + ms > row["down"]
+            )
+    return {
+        "selection_ms": timing_distribution(row["selectionMs"] for row in rows),
+        "drag_ms": timing_distribution(row["dragMs"] for row in rows),
+        "callback_gaps_ms": timing_distribution(gaps),
+        "without_frame_interval": missing_frames,
+        "long_tasks_ms": timing_distribution(tasks),
+        "without_long_task_api": missing_tasks,
+    }

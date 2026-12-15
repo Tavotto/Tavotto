@@ -654,3 +654,32 @@ def test_installed_saved_title_belongs_to_one_panel_on_disk(tmp_path):
         save(*objects)
         with pytest.raises(ValueError):
             installed_panel_edits(slot, "p", title_size=14)
+
+
+def test_installed_drag_keeps_stalls_separate_from_tasks_and_between_gesture_gaps():
+    from support.installed_render import panel_drag_summary, timing_distribution
+
+    def movement(start):
+        return {
+            "down": start,
+            "firstMove": start + 80,
+            "up": start + 300,
+            "selectionMs": 8,
+            "dragMs": 12,
+            "moves": [[start + 80], [start + 201]],
+            "frames": [[0, start + t] for t in (0, 77, 90, 195, 210, 290)],
+            "tasks": [[start - 100, 99], [start - 1, 64], [start + 301, 90]],
+        }
+
+    rows = [movement(200), movement(5200), dict(movement(7200), frames=[], tasks=None)]
+    report = panel_drag_summary(rows)
+    assert report["callback_gaps_ms"] == {"n": 6, "p50": 15, "p95": 105, "p99": 105, "max": 105}
+    assert report["long_tasks_ms"]["n"] == 2 and report["long_tasks_ms"]["max"] == 64
+    assert report["without_frame_interval"] == report["without_long_task_api"] == 1
+    assert timing_distribution(range(1, 101))["p95"] == 95
+    assert timing_distribution([]) == {"n": 0}
+    with pytest.raises(ValueError):
+        panel_drag_summary([dict(rows[0], up=208)])
+    for invalid in (-1, True, float("nan")):
+        with pytest.raises(ValueError):
+            panel_drag_summary([dict(rows[0], dragMs=invalid)])
