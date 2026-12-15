@@ -65,3 +65,59 @@ cases:
     head: e5cc76ad388041bc3924a429beb539778ddabc56
     expected_findings: []
     source: healthy control for pr-2163
+
+  - name: pr-2651
+    base: 0ed42d0b0c7c8f09967810db0ad3f3a00d71b965
+    head: 1f40408848fcd923d2334bbf2919df51296497eb
+    expected_findings:
+      - file: web/src/components/ai/AiPanel.tsx
+        line: 478
+        severity: important
+        summary: "The layout-assistant turns shown in the panel are filtered by documentId, canvasId and also t.loadSeq === the document store's current loadSeq. Reloading the same document from disk (for example after a spec fix or an external edit to the layout) keeps documentId but increments loadSeq, so every earlier layout turn and its plan cards disappear from the conversation."
+        failure_scenario: "The layout assistant has produced 3 plan cards on a canvas; the user applies a spec fix that reloads the same layout from disk, loadSeq goes from 4 to 5, and the right panel no longer lists those turns or the user's own request."
+    source: fixed in PR 2693
+  - name: pr-2360
+    base: a755f11baa4c34e49d0b8ff9eddef41ed1be0e62
+    head: 93e29439259bb6a09c730578b596eef0ab0af9d6
+    expected_findings:
+      - file: web/src/components/license/CodeCapsule.tsx
+        line: 241
+        severity: important
+        summary: "The activation-code input only replaces the whole value with the pasted text when the cells are full or just showed an error. When a few characters are already typed and the user pastes a complete TVK-XXXX-XXXX-XXXX code, normalizeCode receives \"existing chars + TVK...\", the TVK prefix is no longer at the start so it is not stripped, and the result is truncated into a wrong 12-character code."
+        failure_scenario: "The box already holds \"AB\"; the user pastes \"TVK-7Q2M-K4PD-9XWR\" from the purchase email. The value becomes \"ABTVK7Q2MK4P\", activation fails, and the user has to clear the box before pasting again."
+    source: fixed in PR 2639
+  - name: pr-1695
+    base: d88f7c1b9464865f3b55ef7d889c90911c12a8e5
+    head: 92c24eb4d4e82f6709bb4f76e2d2248114041a28
+    expected_findings: []
+    source: healthy control for pr-2360
+  - name: pr-2344
+    base: 36e1a3378f83886815a259423c0555b56bb2a63a
+    head: aaf4571939b485a52f1b80a439f9abae437d65e6
+    expected_findings:
+      - file: src/tavotto/app.py
+        line: 13428
+        severity: important
+        summary: "The measurement cache key (_vector_measure_key) is built from project, fileId, overrides digest, script revision and inputs, and the cache is consulted before _vector_measure_panel runs its \"cannot measure\" checks (frozen figureSnapshot / figureOrigin, runtime assets). A frozen panel that shares a fileId with a live panel therefore hits the live panel's cached measurement and is treated as measured."
+        failure_scenario: "A canvas holds a live panel and a frozen snapshot of the same figure (same fileId). The live one is measured first; when the agent annotates the frozen one, the cache returns the live geometry and the new arrow points at a peak position the frozen image does not have."
+    source: fixed in PR 2349
+  - name: pr-1216
+    base: a9ac5882f03d6222d6bc365d1d39ad41497e2cde
+    head: a2885152d7b704c5283ef2b58c0cd1ef1920d024
+    expected_findings: []
+    source: healthy control for pr-2344
+  - name: pr-1295
+    base: 5f1278714a7105856bd424b8aeba8a0e5023c4b3
+    head: 72136527720c4260b60367c9c0d41ee890775733
+    expected_findings:
+      - file: web/src/components/ExportDialog.tsx
+        line: 1072
+        severity: important
+        summary: "In the batch export driver, the \"send\" effect calls runExport and the \"settle\" effect runs in the same commit with the render's stale values: running is still false and storeJob is still the previous job's terminal result. The settle effect records that old result as the current item's outcome, and when the real result arrives it is skipped, so the export receipt lists files from the previous export and drops the current one."
+        failure_scenario: "The last export wrote a.png. The user batch-exports 3 figures; the receipt's first line says a.png and the first new file, b.png, is missing from it."
+    source: fixed in PR 1696 (QA-WIN-24)
+  - name: pr-1670
+    base: 2e278aeee5bf68394a589714af2d9f1e4b69589c
+    head: 89a424fc0b582bae9617414848ff2e51feeb5b26
+    expected_findings: []
+    source: healthy control for pr-1295
