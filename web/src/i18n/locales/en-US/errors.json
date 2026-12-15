@@ -1079,8 +1079,8 @@
   },
   "preflight": {
     "axisLabelFormat": "The axis title “{{label}}” isn't in the profile's “{{want}}” form.",
-    "axisLabelMissingX": "The horizontal axis has no title, so readers have to guess what it shows and in which unit.",
-    "axisLabelMissingY": "The vertical axis has no title, so readers have to guess what it shows and in which unit.",
+    "axisLabelMissingX": "The horizontal axis has no title, so readers cannot tell which quantity and unit it shows.",
+    "axisLabelMissingY": "The vertical axis has no title, so readers cannot tell which quantity and unit it shows.",
     "barBaselineTruncatedX": "The bars are drawn from {{baseline}}, but the horizontal axis only shows {{low}} to {{high}}, so {{baseline}} is off the plot and every bar is cut short: bar lengths no longer match the values",
     "barBaselineTruncatedY": "The bars are drawn from {{baseline}}, but the vertical axis only shows {{low}} to {{high}}, so {{baseline}} is off the plot and every bar is cut short: bar heights no longer match the values",
     "barWithoutErrorbar": "The bar chart has no error bars. If the bars are means of repeated measurements, the profile expects the error shown.",
