@@ -4,6 +4,7 @@
  *
  * 上一轮 = 这张图上**最近一次已完成**的对话轮：普通助手会话（`AiSession`，取最后一段助手文字）与方案卡（`PlanEntry`）里更新的那个。
  */
+import type { ChangePlan } from '@/lib/api'
 import type { PlanEntry } from '@/store/changePlanStore'
 import type { AiSession } from '@/store/aiStore'
 
@@ -31,7 +32,18 @@ export function planReply(e: Pick<PlanEntry, 'plan'>): string {
   const p = e.plan
   if (!p) return ''
   const rows = p.todos?.length ? p.todos.map((t) => t.label) : p.groups.map((g) => g.label)
-  return [p.reply ?? '', ...rows].filter(Boolean).join('\n')
+  return [p.reply ?? '', ...rows, ...checkLines(p)].filter(Boolean).join('\n')
+}
+
+/**
+ * 上一版方案的实际结果（后端核对出的数字）：用户追问「你确定改了吗」时模型按它如实回答，不再出一张相同的方案。
+ * 只有属性名与数字——不含图内文字；系统提示认「核对：」开头的行。批量改动给 `共 N 处，已达到 M 处`，其余给改动总数。
+ */
+export function checkLines(p: Pick<ChangePlan, 'groups' | 'coverage'>): string[] {
+  const rows = p.coverage ?? []
+  if (rows.length) return rows.map((r) => `核对：${r.prop}${typeof r.value === 'number' ? ` → ${r.value}` : ''}：共 ${r.matched} 处，已达到 ${Math.min(r.reached, r.matched)} 处`)
+  const n = p.groups.reduce((a, g) => a + g.changes.length, 0)
+  return n > 0 ? [`核对：共改了 ${n} 处`] : []
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s)

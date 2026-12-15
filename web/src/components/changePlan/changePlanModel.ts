@@ -513,8 +513,55 @@ export function planTally(e: PlanEntry) {
   }
 }
 
+/** 批量改动覆盖率那一句的数据：合起来选中几处、达到几处；一条规则时带属性与目标值（拼「已改为 7 pt」），多条规则只给总数 */
+export interface CoverageView {
+  matched: number
+  reached: number
+  prop?: string
+  value?: unknown
+}
+
+export function coverageOf(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): CoverageView | null {
+  // 用户取消勾选过组：覆盖率说的是整份方案，不再适用
+  if (Object.values(e.unchecked ?? {}).some(Boolean)) return null
+  const rows = (e.plan?.coverage ?? []).filter((r) => Number.isFinite(r.matched) && r.matched > 0)
+  if (!rows.length) return null
+  const matched = rows.reduce((a, r) => a + r.matched, 0)
+  const reached = rows.reduce((a, r) => a + Math.min(r.reached, r.matched), 0)
+  return rows.length === 1 ? { matched, reached, prop: rows[0].prop, value: rows[0].value } : { matched, reached }
+}
+
+/** 有批量规则没改到的元素（要改脚本才能做到）：卡上给「剩下的改脚本来做」 */
+export const coverageShort = (e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): boolean => {
+  const c = coverageOf(e)
+  return !!c && c.reached < c.matched
+}
+
+const FONT_PROPS = new Set(['fontsize', 'tick_fontsize', 'title_fontsize', 'fontfamily', 'weight', 'style'])
+
+/** 目标值的说法：字号 `7 pt`、字体名原样；别的属性没有统一说法，返回 null（用「已改到位」的通用句） */
+function coverageValueText(prop: string | undefined, value: unknown): string | null {
+  if (!prop) return null
+  if (/fontsize$/.test(prop) && typeof value === 'number' && Number.isFinite(value)) return `${Number(value.toFixed(2))} pt`
+  if (prop === 'fontfamily' && typeof value === 'string' && value) return value
+  return null
+}
+
+/** 批量改动覆盖率那一行：部分达到 / 全部达到；没有批量规则 = null（用原来的摘要） */
+export function coverageLine(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): string | null {
+  const c = coverageOf(e)
+  if (!c) return null
+  const noun = cp(c.prop && FONT_PROPS.has(c.prop) ? 'card.coverageNounText' : 'card.coverageNounElement', { count: c.matched })
+  const value = coverageValueText(c.prop, c.value)
+  const full = c.reached >= c.matched
+  const key = `card.coverage${full ? 'All' : 'Partial'}${value ? '' : 'Generic'}`
+  return cp(key, { count: c.matched, noun, reached: c.reached, rest: c.matched - c.reached, ...(value ? { value } : {}) })
+}
+
 /** 卡片上那一句：按几条意见改了几处（还有几条没改） */
 export function summaryLine(e: PlanEntry): string {
+  const covered = coverageLine(e)
+  if (covered && e.kind !== 'vector') return covered
   const script = scriptInfo(e)
   if (script) return cp('card.summaryScript', { added: script.added, removed: script.removed })
   const t = planTally(e)

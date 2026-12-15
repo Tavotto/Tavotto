@@ -414,12 +414,13 @@ def after_manifest(before, values):
     return out
 
 
-def test_coverage_reports_only_the_rules_that_fell_short_from_the_real_manifests():
+def test_coverage_reports_every_rule_with_matched_and_reached_from_the_real_manifests():
     man = grid_manifest(n_axes=1, per_axes=4)
     out = propose([bulk()], man)
     got = changed(out)
     after = after_manifest(man, got)
-    assert cp.bulk_coverage(man, after, out["bulk"]) == []
+    (full_row,) = cp.bulk_coverage(man, after, out["bulk"])
+    assert full_row["reached"] == full_row["matched"] > 0
     # 一个元素渲染后没生效：覆盖率靠改后的真实值，不是提议里的值
     miss = next(iter(got))
     after = after_manifest(man, {**got, miss: 8.0})
@@ -434,7 +435,7 @@ def test_coverage_reports_only_the_rules_that_fell_short_from_the_real_manifests
     assert row2["reached"] == row2["matched"] - 1
 
 
-def test_the_plan_carries_coverage_only_when_a_bulk_rule_fell_short():
+def test_the_plan_carries_coverage_for_bulk_rules_and_nothing_without_bulk():
     man = grid_manifest(n_axes=1, per_axes=4)
     comments = [{"id": "a1", "anchor": {"kind": "overall"}, "text": "所有字号改 7"}]
     out = propose([bulk()], man)
@@ -456,7 +457,10 @@ def test_the_plan_carries_coverage_only_when_a_bulk_rule_fell_short():
         )
 
     full = plan_for(got)
-    assert "coverage" not in full and len(full["groups"][0]["changes"]) == len(got)
+    (full_row,) = full["coverage"]  # 全达到也带：前端据此说「全部已改」
+    assert full_row["reached"] == full_row["matched"] and len(full["groups"][0]["changes"]) == len(
+        got
+    )
     assert all("coverage" not in g for g in full["groups"])
     miss = next(iter(got))
     short = plan_for({**got, miss: 8.0})
@@ -581,3 +585,17 @@ def test_twin_axes_follow_is_bidirectional_not_ownership():
         "axes_2.ylabel",
         "axes_3.ylabel",
     }
+
+
+def test_a_followup_about_the_result_gets_the_check_line_and_a_rule_to_answer_from_it():
+    man = grid_manifest(n_axes=1, per_axes=4)
+    check = "核对：fontsize → 7：共 62 处，已达到 11 处"
+    turn = {"user": "所有的字体都改为7pt大小", "assistant": check}
+    comments = [{"id": "a1", "anchor": {"kind": "overall"}, "text": "你确定改成 7pt 了吗"}]
+    system, user = cp.build_review_prompt(
+        comments, cp.element_table(man), "assistant", previous_turn=turn
+    )
+    block = user.split("\n<previous_turn>\n")[1].split("\n</previous_turn>")[0]
+    assert check in block  # 只有属性名与数字，进上一轮的数据块
+    assert "核对：" in system and "question" in system.split("核对：")[1][:400]
+    assert "核对：" not in cp.build_review_prompt(comments, cp.element_table(man), "review")[0]
