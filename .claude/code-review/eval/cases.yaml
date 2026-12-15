@@ -1,0 +1,31 @@
+cases:
+  - name: pr-994
+    base: cf5c48f62f6f7e441b795ddc2f3548104513d992
+    head: c1cc675590a9358b773b7cedaaace5d44efa5756
+    expected_findings:
+      - file: web/src/components/home/HomeView.tsx
+        line: 124
+        severity: important
+        summary: "AppMenuButton renders an IconButton whose tooltip is a Radix Tooltip, which must sit inside a TooltipProvider. ProjectPicker wraps only the AllProjects view in TooltipProvider and App's provider only covers the workspace, so HomeView has none. When windowChrome() is 'menu-button' (Windows desktop) the home screen throws on its first render and the whole UI falls into the error boundary."
+        failure_scenario: "On the Windows desktop build with no project open, the app starts on the home screen; rendering AppMenuButton throws \"Tooltip must be used within TooltipProvider\" and the user only sees the \"something went wrong\" screen."
+    source: fixed in PR 1083 (issue 1080)
+  - name: pr-1694
+    base: 2c1843f568d815b57bdfe20d09f2bfe159092c05
+    head: b8e233da6a68366526a8ca1530ec81e97df0e867
+    expected_findings: []
+    source: healthy control for pr-994
+  - name: pr-2409
+    base: f15bdcb80821f52acfec967fd4920120f597e6be
+    head: e4c36a8c3adcc8c84ed422edea68d5020be10b1d
+    expected_findings:
+      - file: web/src/store/submissionCheckActions.ts
+        line: 254
+        severity: important
+        summary: "runSubmitCheck calls landPanelResult for figures on every returned canvas, including ones that are not the active canvas. landPanelResult writes a transitional box (w = new full box width x old nativeW / new size_mm) that only becomes correct after the re-rendered figure returns and native size syncs. Non-active canvases are not re-rendered, so the box stays transitional and export places the resized figure by it, overflowing the page."
+        failure_scenario: "Canvas 2 is not open; its figure has nativeW 120 mm and the check resizes it to an 85 mm column. After landing, the box width is 85 x 120 / 85 = 120 mm on an 85 mm wide page, so the exported figure runs off the page."
+    source: fixed in PR 2431
+  - name: pr-1838
+    base: e59068b76cef4f6afa79c98e268116af704268f0
+    head: 3afbae5bfe7fa7f9594cde052e1efd76f5beae69
+    expected_findings: []
+    source: healthy control for pr-2409
