@@ -480,6 +480,18 @@ class FigureEditAdapter:
             return []
         if not text:
             return [_check("font.uniform", "precommit", "integrity", VERIFIED)]
+        # 只要一轮有界修正：修正已用过 / 预算没了 / 这条已经报过一次，就不再拦——照常出方案，由 app 在改后渲染里量出覆盖率挂在方案上
+        if cand.extras.get("font_uniform_tried") or not _can_correct(run):
+            return [
+                _check(
+                    "font.uniform",
+                    "precommit",
+                    "integrity",
+                    NOT_APPLICABLE,
+                    "uneven_after_correction",
+                )
+            ]
+        cand.extras["font_uniform_tried"] = True
         return [
             _check("font.uniform", "precommit", "integrity", FAILED, "size_uneven", report=text)
         ]
@@ -1154,6 +1166,14 @@ def legend_label_suggestions(cand: object, outcome: str | None) -> list[dict]:
             }
         )
     return sorted(out, key=lambda s: (s["stem"], s["gid"]))[:LABEL_SUGGESTION_MAX]
+
+
+def _can_correct(run) -> bool:
+    """这次任务还有一轮有界修正的余量（量不出来按没有算：宁可不拦，也不让这条核对把整个方案拦成失败）。"""
+    try:
+        return run.used["corrections"] < run.envelope.budget.limit("corrections")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _font_uniform_report(cand: Candidate, after: object) -> str | None:

@@ -4,11 +4,19 @@
 合成脚本（2×2 子图 + rcParams + 多处写死字号 + 色条 + 图例 + 图内文字）走**真 worker 的真 manifest**，
 Agent 用假的（直接给候选字节），永不调模型。"""
 
+# ruff: noqa: F811
 from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_bridge, ai_convert, ai_figure_edit, ai_prompt_pack, fontuniform
+from tavotto.engine import (
+    ai_bridge,
+    ai_convert,
+    ai_figure_edit,
+    ai_prompt_pack,
+    ai_tasks,
+    fontuniform,
+)
 from tests.test_ai_edit_check_app import world  # noqa: F401
 from tests.test_changeplan_script import _real_render, cp as changeplan, plan_env, sc  # noqa: F401
 
@@ -160,6 +168,8 @@ def _precommit(m, figs, new_src):
         }
     )
     run = type("R", (), {"cancel_event": None})()
+    run.used = {"corrections": 0}
+    run.envelope = type("E", (), {"budget": type("B", (), {"limit": lambda self, k: 1})()})()
     return run, cand, ai_figure_edit.ADAPTER.verify("precommit", run, cand)
 
 
@@ -187,26 +197,115 @@ def test_precommit_passes_a_complete_edit(world):  # noqa: F811
 
 
 # --------------------------------------------------------------------------- app 接线：目标值进 hooks、改后渲染仍不齐就如实失败
-def _man_fonts(**sizes):
-    return {
-        "elements": [
-            {"gid": g, "role": "text", "editable": [{"prop": "fontsize", "value": v}]}
-            for g, v in sizes.items()
-        ]
-    }
+def _man_fonts(hidden=(), empty=(), **sizes):
+    out = []
+    for g, v in sizes.items():
+        fields = [{"prop": "fontsize", "value": v}]
+        if g in hidden:
+            fields.append({"prop": "visible", "value": False})
+        if g in empty:
+            fields.append({"prop": "text", "value": "  "})
+        out.append({"gid": g, "role": "text", "editable": fields})
+    return {"elements": out}
 
 
-def test_final_render_fails_honestly_when_sizes_are_still_uneven(sc, monkeypatch, tmp_path):  # noqa: F811
+def test_final_render_still_gives_a_plan_with_coverage_when_sizes_are_uneven(
+    sc, monkeypatch, tmp_path
+):  # noqa: F811
     m, _client, _figs, state = sc
     ok = {"fig": _man_fonts(a=7.0, b=7.0)}
-    png, _confirm, _after = _real_render(m, state, monkeypatch, tmp_path, ok, ok, font_pt=7.0)
-    assert png
-    bad = {"fig": _man_fonts(a=7.0, b=5.6)}
-    with pytest.raises(changeplan.PlanFailure) as err:
-        _real_render(m, state, monkeypatch, tmp_path, bad, bad, font_pt=7.0)
-    assert err.value.code == "change_plan_script_check_failed"
+    png, _confirm, _after, cov = _real_render(m, state, monkeypatch, tmp_path, ok, ok, font_pt=7.0)
+    assert png and cov == [
+        {"comment_id": "a1", "prop": "fontsize", "value": 7.0, "matched": 2, "reached": 2}
+    ], "做过核对就总带，全部达到时 reached == matched"
+    bad = {"fig": _man_fonts(a=7.0, b=5.6, c=5.6)}
+    png, _confirm, _after, cov = _real_render(
+        m, state, monkeypatch, tmp_path, bad, bad, font_pt=7.0
+    )
+    assert png, "没统一也照常出方案，不再整张失败"
+    assert cov == [
+        {"comment_id": "a1", "prop": "fontsize", "value": 7.0, "matched": 3, "reached": 1}
+    ]
     # 没有目标字号就不核
-    _real_render(m, state, monkeypatch, tmp_path, bad, bad)
+    assert _real_render(m, state, monkeypatch, tmp_path, bad, bad)[3] is None
+
+
+def test_hidden_and_empty_texts_count_neither_as_matched_nor_as_reached():
+    man = {"fig": _man_fonts(hidden=("h",), empty=("e",), a=7.0, b=5.6, h=5.6, e=5.6)}
+    assert fontuniform.coverage(man, 7.0) == (2, 1)
+    assert [(i["role"], i["size"], i["count"]) for i in fontuniform.uneven(man, 7.0)] == [
+        ("text", 5.6, 1)
+    ]
+    only_hidden = {"fig": _man_fonts(hidden=("h",), empty=("e",), h=5.6, e=5.6)}
+    assert fontuniform.coverage(only_hidden, 7.0) == (0, 0)
+    assert fontuniform.uneven(only_hidden, 7.0) == []
+
+
+HIDDEN_TICKS = SCRIPT.replace(
+    "    plt.show()",
+    "    for ax in axs.flat:\n        ax.tick_params(labelleft=False, labelbottom=False)\n    plt.show()",
+).replace(
+    "'xtick.labelsize': 7, 'ytick.labelsize': 7", "'xtick.labelsize': 5, 'ytick.labelsize': 5"
+)
+
+
+def test_real_manifest_hidden_tick_labels_do_not_trigger_the_check(world):  # noqa: F811
+    """刻度文字关了显示（`labelbottom=False`）的轴，刻度字号再不对也不算、不触发修正；其余文字都改对了就通过。"""
+    m, figs = world
+    src = (
+        ALL_CHANGED.replace(
+            "    plt.show()",
+            "    for ax in axs.flat:\n        ax.tick_params(labelleft=False, labelbottom=False)\n"
+            "    plt.show()",
+        )
+        .replace(
+            "'xtick.labelsize': 7, 'ytick.labelsize': 7",
+            "'xtick.labelsize': 5, 'ytick.labelsize': 5",
+        )
+        .replace("labelsize=7", "labelsize=7")
+    )
+    cand, (ok, report) = _check(m, figs, src, 7.0)
+    try:
+        # 色条刻度仍显示且已是 7：只有 4 个子图的刻度被隐藏
+        assert ok, report
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+def test_precommit_asks_for_one_correction_only_then_lets_the_plan_through(world):  # noqa: F811
+    m, figs = world
+    run, cand, checks = _precommit(m, figs, ONLY_RCPARAMS)
+    try:
+        run.used = {"corrections": 0}
+        run.envelope = type("E", (), {"budget": type("B", (), {"limit": lambda self, k: 1})()})()
+        cand.extras.pop("font_uniform_tried", None)  # _precommit 的那次校验已经报过一次
+        first = ai_figure_edit.ADAPTER.verify("precommit", run, cand)
+        assert [(c.id, c.verdict) for c in first if c.id == "font.uniform"] == [
+            ("font.uniform", "failed")
+        ]
+        again = ai_figure_edit.ADAPTER.verify("precommit", run, cand)
+        assert [(c.verdict, c.reason_code) for c in again if c.id == "font.uniform"] == [
+            ("not_applicable", "uneven_after_correction")
+        ]
+        assert ai_tasks.precommit_admits(again)
+        # 修正预算没有了：第一次就不拦
+        cand.extras.pop("font_uniform_tried")
+        run.used = {"corrections": 1}
+        spent = ai_figure_edit.ADAPTER.verify("precommit", run, cand)
+        assert ai_tasks.precommit_admits(spent)
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+def test_the_plan_carries_the_coverage_fact_at_top_level(sc):  # noqa: F811
+    from tests.test_changeplan_script import _make
+
+    _m, client, _figs, state = sc
+    cov = [{"comment_id": "a1", "prop": "fontsize", "value": 7.0, "matched": 40, "reached": 31}]
+    state["coverage"] = cov
+    assert _make(client)["plan"]["coverage"] == cov
+    state["coverage"] = None
+    assert "coverage" not in _make(client)["plan"]
 
 
 @pytest.mark.parametrize(

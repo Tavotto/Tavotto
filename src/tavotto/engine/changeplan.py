@@ -2521,6 +2521,7 @@ def build_script_plan(
     confirm: dict | None = None,
     version: int = 1,
     parent: str | None = None,
+    coverage: list[dict] | None = None,
 ) -> dict:
     """脚本修改方案：一个 `atomic` 的脚本组，没有图内改动。候选字节另存（`CANDIDATE_FILE`），应用只认它。
     `confirm`：数据指纹变了时挂在脚本组上（`data_confirm`），卡片先问、应用端点要显式确认。
@@ -2534,6 +2535,8 @@ def build_script_plan(
         "id": plan_id,
         "version": version,
         **({"parent": parent} if parent else {}),
+        # 没全达到的覆盖率事实（与图内方案的批量规则同形状 `{comment_id, prop, value, matched, reached}`；全达到 / 没有 = 不带这个键）
+        **({"coverage": coverage} if coverage else {}),
         "kind": "script",
         "source": source,
         "base": {

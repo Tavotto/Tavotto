@@ -1,0 +1,3 @@
+## Unifying font sizes through a script edit now reaches hard-coded sizes
+
+When you asked the assistant to edit the script so that every font was one size (for example "make all fonts 7 pt"), it could change only the defaults at the top of the script and leave the sizes written directly on individual labels, legends, colorbars and text, so the finished figure still mixed several sizes. The assistant is now told to change those explicit sizes as well, and the result is checked against the figure that is actually drawn: if some text still differs after one automatic correction, the plan card is still produced and records how many pieces of text reached the requested size.

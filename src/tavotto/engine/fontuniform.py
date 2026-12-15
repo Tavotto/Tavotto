@@ -102,6 +102,23 @@ def uneven(manifests: object, pt: float) -> list[dict]:
     ]
 
 
+def coverage(manifests: object, pt: float) -> tuple[int, int]:
+    """`(matched, reached)`：画出来的可见文字元素总数，以及其中字号已等于 `pt` 的个数。
+    隐藏的（`visible=false`、图例整体藏起来、刻度文字关了显示）与空文字不计入两者——它们画不出东西，既不算没做到，也不触发修正。"""
+    if not isinstance(manifests, dict):
+        return 0, 0
+    matched = reached = 0
+    for man in manifests.values():
+        if not isinstance(man, dict):
+            continue
+        for el, size in preflight._iter_font_elements(man, preflight._hidden_legends(man)):
+            if _empty_text(el):
+                continue
+            matched += 1
+            reached += abs(size - pt) <= TOLERANCE_PT
+    return matched, reached
+
+
 def report(items: list[dict], pt: float) -> str:
     """`uneven` 的结果 → 给 Agent 的一段话（英文，与内置执行器 `check` 的其余报告同一语言）；没有不一致 = 空串。
     只有角色、字号、个数与 gid，没有图内文字。"""
