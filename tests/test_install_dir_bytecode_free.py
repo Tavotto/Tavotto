@@ -70,9 +70,18 @@ def _pycs(root: Path) -> list[str]:
 
 
 @pytest.fixture
-def install(tmp_path) -> Path:
+def install(tmp_path, request) -> Path:
     """模拟的安装目录：`<install>/tavotto/…`，拷完先证明里面一个 .pyc 都没有。"""
-    root = tmp_path / "Fake.app" / "Contents" / "Resources" / "_internal"
+    if os.name == "nt":
+        # WinLab 默认未开长路径。pytest 在 TEMP 下又套了三层目录，连同
+        # 应用内的图快照文件名会超过 MAX_PATH。照搬完整资源，只缩短安装前缀。
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory(prefix="ti")
+        request.addfinalizer(folder.cleanup)
+        root = Path(folder.name).resolve() / "_internal"
+    else:
+        root = tmp_path / "Fake.app" / "Contents" / "Resources" / "_internal"
     root.mkdir(parents=True)
     shutil.copytree(
         SRC_PKG,
