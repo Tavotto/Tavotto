@@ -38,7 +38,6 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -71,25 +70,34 @@ def _pycs(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob("*.pyc"))
 
 
-@pytest.fixture
-def install(tmp_path) -> Iterator[Path]:
-    """模拟的安装目录：`<install>/tavotto/…`，拷完先证明里面一个 .pyc 都没有。"""
-    # WinLab 没开长路径。完整资源 + pytest 自动生成的目录层次会超过 MAX_PATH。
-    parent = (
-        windows_temp.python_tree("ti")
-        if os.name == "nt"
-        else nullcontext(tmp_path / "Fake.app" / "Contents" / "Resources")
+def _copy_install(folder: Path) -> Path:
+    root = folder / "_internal"
+    root.mkdir(parents=True)
+    shutil.copytree(
+        SRC_PKG,
+        root / "tavotto",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "web"),
     )
-    with parent as folder:
-        root = folder / "_internal"
-        root.mkdir(parents=True)
-        shutil.copytree(
-            SRC_PKG,
-            root / "tavotto",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "web"),
-        )
-        assert _pycs(root) == [], "前提：拷出来的安装目录是干净的"
-        yield root
+    return root
+
+
+@pytest.fixture(scope="module")
+def _windows_install() -> Iterator[Path | None]:
+    # WinLab 刚拷完的资源还可能被 Windows 占用。像真实安装一样只铺一次包，
+    # 各个入口用独立进程和项目，逐个检查安装目录，最后统一回收。
+    if os.name != "nt":
+        yield None
+        return
+    with windows_temp.python_tree("ti") as folder:
+        yield _copy_install(folder)
+
+
+@pytest.fixture
+def install(_windows_install, tmp_path) -> Path:
+    """每个用例都先检查模拟安装目录干净，子进程退出后仍然逐例验证。"""
+    root = _windows_install or _copy_install(tmp_path / "Fake.app" / "Contents" / "Resources")
+    assert _pycs(root) == [], "前提：启动子进程前安装目录是干净的"
+    return root
 
 
 def test_python_tree_cleanup_waits_only_for_transient_windows_sharing_locks(monkeypatch, tmp_path):
