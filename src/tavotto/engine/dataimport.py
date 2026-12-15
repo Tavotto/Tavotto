@@ -30,13 +30,13 @@ MAX_BYTES = assetimport.MAX_BYTES
 
 #: 本模块与 `POST /api/data/import` 会发出的**全部**错误码及其中文原文（`error` 字段的回退；文案归前端 errors.json）。
 ERRORS = {
-    "data_import_too_large": "文件太大，放不进项目",
-    "data_import_not_data": "这不是能识别的数据文件",
-    "data_import_empty": "文件是空的",
-    "data_import_not_writable": "项目文件夹不允许写入",
-    "data_import_disk_full": "磁盘空间不够",
+    "data_import_too_large": "文件过大，无法导入",
+    "data_import_not_data": "无法识别为数据文件",
+    "data_import_empty": "文件内容为空",
+    "data_import_not_writable": "项目文件夹不可写入",
+    "data_import_disk_full": "磁盘空间不足",
     "data_import_write_failed": "写入项目文件夹时出错",
-    "data_import_name_exhausted": "项目里同名的文件太多了",
+    "data_import_name_exhausted": "项目中同名文件过多，请先重命名",
 }
 ERROR_CODES = tuple(ERRORS)
 
