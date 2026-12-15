@@ -15,7 +15,7 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { useDepRepairStore } from '@/store/depRepairStore'
 import { usePackageStore } from '@/store/packageStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { useEnvStore } from '@/store/envStore'
+import { refreshOnStreamOpen, useEnvStore } from '@/store/envStore'
 import { applyExportJob } from '@/store/exportStore'
 import { recoverAfterReconnect, refreshAssetsAndSync, refreshProjectNow } from '@/store/liveSync'
 import { retryOrFeedback } from '@/store/failureExit'
@@ -456,7 +456,7 @@ export function useServerEvents() {
         // 准备会话（T09）：断线期间的进展以 GET 为准补拉；后端重启过的会话 404 → 重建只读检查，不重跑
         useProjectPreparationStore.getState().refreshAll()
         // 断线期间可能丢了 `input_remap_changed`：拉一次此刻的代次，落后就补一次作废（ADR 0106 §五）
-        catchUpInputRemap()
+        if (useProjectStore.getState().phase === 'open') void refreshOnStreamOpen()
         // 依赖安装 / 引擎 bootstrap 的进度也只走 SSE：丢了终态事件就以实况为准收尾
         reconcileInstalls()
         // 后端仍在跑的 AI 会话接回来；断线期间结束的收尾（`ai.done` 没收到）

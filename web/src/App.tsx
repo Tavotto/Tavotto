@@ -60,7 +60,7 @@ import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectStore } from '@/store/projectStore'
 import '@/lib/dataFigureHost'
-import { useEnvStore } from '@/store/envStore'
+import { refreshStartupEnvironment } from '@/store/envStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { checkUpdateOnStartup } from '@/store/updateStore'
@@ -89,14 +89,16 @@ export function App() {
   const phase = useProjectStore((s) => s.phase)
 
   useEffect(() => {
-    void useProjectStore.getState().init()
+    // 先认领项目再查环境，避免未绑定项目的旧快照落到这次打开的项目里。
+    let mounted = true
+    void useProjectStore.getState().init().then(() => {
+      if (mounted) void refreshStartupEnvironment()
+    })
     // 静默取一次版本状态（有新版本才弹 UpdateNoticeDialog、点顶栏圆点）。
     // 桌面与浏览器是两条互斥的升级通道，由 checkUpdateOnStartup 决定查哪一条
     checkUpdateOnStartup()
     // 远程期刊索引：静默同步一次（入口关着时什么都不发；失败退回缓存 / 种子，不弹错）
     void syncJournalCatalog()
-    // 渲染环境状态：缺 matplotlib 时属性栏与设置里都要能给出引导
-    void useEnvStore.getState().refresh()
     // 匿名用量统计的同意态。**只是读一下**——没同意之前后端一个事件都不发，
     // 连 install_id 都不会生成；同意态还是 unset 时由 TelemetryConsentDialog
     // 问一次（问之前同样什么都没发）。
@@ -119,6 +121,7 @@ export function App() {
     // 导出对话框 / 设置页同步读本机缓存，这一步在它们打开之前就落地了
     void hydrateExportDefaults()
     return () => {
+      mounted = false
       stopContactWatch()
       stopReviewWatch()
       stopAgentMergeWatch()
