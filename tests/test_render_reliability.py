@@ -148,6 +148,35 @@ def test_repeated_fault_at_one_phase_invalidates_a_large_draw_run():
     assert rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
 
 
+def test_inline_preview_checks_visible_glyphs_and_both_curves():
+    import xml.etree.ElementTree as ET
+
+    import bench_render
+
+    patch = {"gid": "axes_0.title", "prop": "fontsize", "value": 9.5}
+    svg = """<svg xmlns="http://www.w3.org/2000/svg">
+       <defs><path id="g" d="M 1 0 L 2 1" /></defs>
+       <g id="axes_0.lines_0"><path d="M 0 1 L 2 3" /></g>
+       <g id="axes_0.lines_1"><path d="M 0 1 L 2 4" /></g>
+       <g id="axes_0.title"><g transform="translate(14 15) scale(0.095 -0.095)"><use href="#g" /></g></g>
+    </svg>"""
+    paths = bench_render.curve_paths(ET.fromstring(svg))
+    assert bench_render.paired_preview({"svg": svg}, patch, paths)
+    for bad in (
+        None,
+        "",
+        "<svg>",
+        "<svg/>",
+        svg.replace("0.095", "0.085"),
+        svg.replace("lines_1", "lines_0"),
+        svg.replace("L 2 4", "L 2 3"),
+        svg.replace("axes_0.title", "axes_1.title"),
+        svg.replace("use ", "path "),
+        svg.replace("#g", "#missing"),
+    ):
+        assert not bench_render.paired_preview({"svg": bad}, patch, paths)
+
+
 def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
     import bench_render
     import benchmark as bm
@@ -164,6 +193,7 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
         "id": "Fig1_kinetics.pdf",
         "hot_n": 60,
         "confirmed_hot_edits": 60,
+        "paired_previews": 60,
         "svg_bytes": 42,
         "export_ok": True,
         "patch": "axes_0.title.fontsize",
@@ -172,6 +202,7 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
     assert bm.hot_budget({"rows": [row]}, 60)["p95"] == 57
     for bad in [
         {"confirmed_hot_edits": 59},
+        {"paired_previews": 59},
         {"svg_bytes": 0},
         {"export_ok": False},
         {"id": "other.pdf"},
@@ -198,6 +229,7 @@ def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, mo
         "id": "Fig1_kinetics.pdf",
         "hot_n": 60,
         "confirmed_hot_edits": 60,
+        "paired_previews": 60,
         "patch": "axes_0.title.fontsize",
         "svg_bytes": 42,
         "export_ok": True,

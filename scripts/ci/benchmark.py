@@ -100,7 +100,9 @@ def check_environment() -> tuple[bool, dict]:
 
 
 # ---------------------------------------------------------------- 测量
-def measure(python: str, figures: Path, repeat: int, out_json: Path) -> dict:
+def measure(
+    python: str, figures: Path, repeat: int, out_json: Path, inline_svg: bool = False
+) -> dict:
     """跑 bench_render.py，拿它的原始 JSON。
 
     只跑 **Python 池** 一条控制面（`--plane python`）：workerd 那条也值得看，
@@ -121,6 +123,8 @@ def measure(python: str, figures: Path, repeat: int, out_json: Path) -> dict:
         "--json",
         str(out_json),
     ]
+    if inline_svg:
+        cmd.append("--inline-svg")
     print(f"$ {' '.join(cmd)}", flush=True)
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=5400)
     if r.returncode != 0:
@@ -171,6 +175,7 @@ def hot_budget(raw: dict, repeat: int) -> dict:
         row.get("patch") != "axes_0.title.fontsize"
         or row.get("hot_n") != repeat
         or row.get("confirmed_hot_edits") != repeat
+        or row.get("paired_previews") != repeat
         or row.get("export_ok") is not True
         or not row.get("svg_bytes", 0) > 0
         or len(samples) != repeat
@@ -302,7 +307,9 @@ def main(argv: list[str] | None = None) -> int:
 
     tmp = Path(tempfile.mkdtemp(prefix="artifact-bench-", dir=str(root / "tmp")))
     try:
-        raw = measure(args.python, Path(args.figures), args.repeat, tmp / "raw.json")
+        raw = measure(
+            args.python, Path(args.figures), args.repeat, tmp / "raw.json", args.check_render_budget
+        )
         metrics = extract_metrics(raw)
         budget = hot_budget(raw, args.repeat) if args.check_render_budget else None
         if budget:

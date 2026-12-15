@@ -1175,5 +1175,5 @@ done
 
 PR 的 pytest 和 Vitest 覆盖调度、撤销、取消、关闭、无效输出、重试边界和度量反例。
 受信实验室的 `_lab-qualification.yml` 额外执行上述故障试验和
-`scripts/ci/benchmark.py --check-render-budget --repeat 60`。热渲染要求完整样本、修改后的字号、
-有效预览和导出，并检查绝对预算和相对变化。资格检查通过仍需补齐桌面端到端、长稳及支持矩阵的独立证据。
+`scripts/ci/benchmark.py --check-render-budget --repeat 60`。热渲染用 `--inline-svg` 请求与桌面相同的响应。要求完整样本、清单中的新字号与 SVG 字形缩放一致、
+字形引用可解析、双曲线路径与首绘逐一相同、导出成功，并检查绝对预算和相对变化。早期 HTTP 对照组采用渲染后另取 SVG 的协议，单独记录。资格检查通过仍需补齐桌面端到端、长稳及支持矩阵的独立证据。

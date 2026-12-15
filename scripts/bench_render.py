@@ -36,6 +36,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import socket
 import statistics
@@ -46,6 +47,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 for _stream in (sys.stdout, sys.stderr):
@@ -228,13 +230,61 @@ def confirmed_edit(response: dict, patches: list[dict]) -> bool:
     )
 
 
+def paired_preview(response: dict, patch: dict, paths: tuple[str, ...]) -> bool:
+    """Check the actual path-font glyphs and both unchanged curves in this reply."""
+    svg = response.get("svg")
+    if not paths or not isinstance(svg, str) or patch.get("prop") != "fontsize":
+        return False
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError:
+        return False
+    if root.tag != "{http://www.w3.org/2000/svg}svg" or curve_paths(root) != paths:
+        return False
+    titles = [g for g in root.findall(".//{*}g") if g.get("id") == patch.get("gid")]
+    if len(titles) != 1:
+        return False
+    groups = titles[0].findall("{*}g")
+    if len(groups) != 1 or groups[0].find("{*}use") is None:
+        return False
+    definitions = {p.get("id") for p in root.findall(".//{*}path[@id]")}
+    for glyph in groups[0].findall("{*}use"):
+        href = glyph.get("{http://www.w3.org/1999/xlink}href", glyph.get("href", ""))
+        if not href.startswith("#") or href[1:] not in definitions:
+            return False
+    match = re.fullmatch(
+        r"translate\([^)]+\)\s*scale\((\d*\.?\d+)\s+(-\d*\.?\d+)\)",
+        groups[0].get("transform", ""),
+    )
+    if not match:
+        return False
+    x, y = map(float, match.groups())
+    return x == -y and math.isclose(x * 100, patch["value"], rel_tol=1e-15)
+
+
+def curve_paths(root: ET.Element) -> tuple[str, ...]:
+    """The checked two-line fixture has fixed axes. Random clip-path IDs are irrelevant."""
+    paths = []
+    for index in range(2):
+        match = root.findall(f".//{{*}}g[@id='axes_0.lines_{index}']/{{*}}path")
+        if len(match) != 1 or "L" not in match[0].get("d", ""):
+            return ()
+        paths.append(match[0].get("d"))
+    return tuple(paths)
+
+
 def _median(samples: list[dict], key: str) -> float | None:
     vals = [s[key] for s in samples if isinstance(s.get(key), (int, float))]
     return round(statistics.median(vals), 1) if vals else None
 
 
 def bench_panel(
-    base: str, panel: dict, repeat: int, export_stem: str, preview_dpi: int | None = None
+    base: str,
+    panel: dict,
+    repeat: int,
+    export_stem: str,
+    preview_dpi: int | None = None,
+    inline_svg: bool = False,
 ) -> dict:
     """单个面板：冷启动 → 热 override×repeat（取中位）→ 导出。
 
@@ -243,6 +293,8 @@ def bench_panel(
     """
     pid = panel["id"]
     extra = {"preview_dpi": preview_dpi} if preview_dpi else {}
+    if inline_svg:
+        extra["inline_svg"] = True
     rec: dict = {"id": pid, "cost": panel.get("cost", ""), "preview_dpi": preview_dpi or "(默认)"}
 
     t0 = time.perf_counter()
@@ -259,7 +311,13 @@ def bench_panel(
     rec["patch"] = f"{patch['gid']}.{patch['prop']}" if patch else "(空列表)"
     rev = res["rev"]  # --repeat 0 时下面的循环一次都不跑
     samples: list[dict] = []
-    confirmed = 0
+    paths = ()
+    if inline_svg and res.get("svg"):
+        try:
+            paths = curve_paths(ET.fromstring(res["svg"]))
+        except ET.ParseError as exc:
+            raise BenchError("无效的首绘 SVG") from exc
+    confirmed = paired = 0
     for i in range(repeat):
         patches = _variant(patch, i)
         t = time.perf_counter()
@@ -273,10 +331,15 @@ def bench_panel(
         samples.append(s)
         if "script_build_ms" not in s and confirmed_edit(r, patches):
             confirmed += 1
+            if inline_svg and paired_preview(r, patches[0], paths):
+                paired += 1
         rev = r["rev"]  # 取 SVG 要带上（服务端拿它做缓存穿透）
     rec["hot"] = {k: _median(samples, k) for k in [*TIMING_KEYS, "wall_ms"]}
     rec["hot_n"] = repeat
     rec["confirmed_hot_edits"] = confirmed
+    if inline_svg:
+        # The paired curve check is defined only for the two-line fixture.
+        rec["paired_previews"] = paired if paths else None
     # 过去只保存中位数，Agent 无法识别偶发 P95 卡顿，也无法证明样本足够。
     # 仅保留固定数字键，不包含用户脚本、路径、文字、异常细节。
     rec["hot_samples"] = [numeric_hot_sample(s) for s in samples]
@@ -322,6 +385,7 @@ def run_plane(
     repeat: int,
     fresh_home: bool = False,
     preview_dpi: int | None = None,
+    inline_svg: bool = False,
 ) -> list[dict]:
     """起一次服务，测完整个图库，干净退出。`plane` 只用于命名与报告。
 
@@ -383,7 +447,7 @@ def run_plane(
         rows = []
         for i, panel in enumerate(panels):
             print(f"  · {panel['id']} …", end="", flush=True)
-            rec = bench_panel(base, panel, repeat, f"bench{i}", preview_dpi)
+            rec = bench_panel(base, panel, repeat, f"bench{i}", preview_dpi, inline_svg)
             rec["plane"] = plane
             rows.append(rec)
             print(
@@ -475,6 +539,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--exe", default=None, help="打包产物（与 --python 二选一）")
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES))
+    ap.add_argument(
+        "--inline-svg",
+        action="store_true",
+        help="与桌面相同，在每个渲染响应中带回 SVG，并核对双曲线样图",
+    )
     ap.add_argument("--repeat", type=int, default=7, help="热 override 采样次数")
     ap.add_argument("--plane", choices=["both", "python", "workerd"], default="both")
     ap.add_argument(
@@ -528,7 +597,15 @@ def main(argv: list[str] | None = None) -> int:
         workdir = Path(tempfile.mkdtemp(prefix="tavotto-bench-"))
         try:
             rows += run_plane(
-                launch, figures, workdir, label, exe, args.repeat, args.fresh_home, args.preview_dpi
+                launch,
+                figures,
+                workdir,
+                label,
+                exe,
+                args.repeat,
+                args.fresh_home,
+                args.preview_dpi,
+                args.inline_svg,
             )
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
@@ -538,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
         "figures": str(figures),
         "python": launch[0],
         "repeat": args.repeat,
+        "inline_svg": args.inline_svg,
         "fresh_home": args.fresh_home,
         "preview_dpi": args.preview_dpi,
     }
