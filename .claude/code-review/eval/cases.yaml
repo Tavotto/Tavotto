@@ -178,3 +178,18 @@ cases:
     head: 6b5718c0cc65b3fefa96540148a20a4892978926
     expected_findings: []
     source: healthy control for pr-2646
+
+  - name: pr-1130
+    base: adb125fa46c8da99881bbc8caf75c0588b442889
+    head: 77e2cab77597318859f874d9319c47f15da0e1dd
+    expected_findings:
+      - file: src/tavotto/engine/handoff.py
+        line: 1148
+        severity: important
+        summary: "The CLI only accepts a render conclusion recorded after `since`, but when the desktop is already showing the handed-off figure, the frontend (applyOpenRequest / openFastEdit) only selects the existing panel and triggers no render. No new entry ever reaches the handoffreceipt ledger, so every repeat handoff of a displayed figure waits the full render-wait budget and reports unverified/timeout."
+        failure_scenario: "The desktop is showing fig_a. An agent runs `tavotto open fig_a` again: the handoff is forwarded in about 150 ms, but the CLI waits the full 20 s default and returns unverified/timeout instead of confirming the figure is displayed."
+    source: "issue 1154, fixed in PR 1166"
+  - name: pr-1730
+    base: af4da7f8f22d45c0e8179dff16221878c4ed2f01
+    head: e3c1d2c89d296753e2937869f66b1f56fa4a39b3
+    expected_findings: []
