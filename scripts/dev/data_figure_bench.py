@@ -7,7 +7,7 @@
 
 * **默认（假回答，不联网、不花钱）**：`--fake good|trap|mixed` 用用例里录好的回答（`reference` / 踩坑的 `trap`）经假传输跑通整条链，用来自测评分与报告；
   `--wire` 选假回答走哪种协议的回复体。数据目录与配置目录指到临时目录，不碰用户的任何配置。
-* **`--real`（真模型，要花钱）**：用你当前连着的 API 连接（连接视图里第一个内置执行器能用的，与 AI 修复同一口径；订阅登录 Codex / Claude Code 不走这个脚本：它们的真跑入口是 `scripts/dev/structured_cli_smoke.py`）。
+* **`--real`（真模型，要花钱）**：用你当前连着的 API 连接（连接视图里第一个内置执行器能用的，与 AI 修复同一口径；应用里的订阅登录不自动选用——要走订阅登录用下面的 `--cli`）。
   必须同时给 `--max-calls N`（**实际 HTTP 请求数**上限，在传输层数——换协议 / 字段降级的恢复请求也算；每条用例至少 1 次、回复不是合法 JSON 时重试一次，
   所以开跑前要求 N ≥ 用例数 × 2 作为下限核）；运行中到上限就不再发，并在报告里记「没跑完」（`stopped_early`），最后一条可能因此被截成 `over_budget`。**读你本机的连接配置，可能刷新账号登录令牌；用例的表格摘要会发给该连接的服务商。**
   开跑前自己先和维护者报预算——真实跑分花的是你的额度。
@@ -15,6 +15,10 @@
 **`--real --key-file PATH --model NAME [--base-url URL] [--effort minimal|low|medium|high]`**：不用应用里配置的连接，从文件读一把单独的 API key（默认 OpenAI 官方、`openai-responses` 协议）
 组一个**临时**连接——不读、不写应用配置与 provider 存储（数据 / 配置目录指到临时目录），不落盘；key 文件权限必须是仅本人可读写（600，比这宽就拒绝），
 key 不出现在 stdout / stderr / 报告 / 错误文字里（输出流与报告统一做一遍替换）。`--key-file` 只能和 `--real` 同用，仍然强制 `--max-calls`。
+
+**`--real --cli codex|claude --model NAME`**（仅 `--suite roles` / `--suite layout`）：走产品自己的订阅登录路径（`sub:codex` = ChatGPT 账号、`sub:claude` = Claude 账号；
+`ai_structured` 起本机已登录的 CLI 做无工具单轮），花的是**订阅额度**、不按 token 计费（报告里花费记 0）。同 `--key-file` 一样把数据 / 配置目录指到临时目录、
+不读应用配置；用例的表格摘要照样发给该 CLI 背后的服务商。只在本机跑：Lab / CI 不跑 OpenAI / Anthropic 官方模型。仍然强制 `--max-calls`（每次 CLI 调用算一次请求）。
 
 **`--suite roles` 的统计口径**（`--repeats N` 每条用例跑 N 次；每次都用独立的空缓存目录并清负缓存，所以重复跑每次都真的再问一次模型，不读不写应用缓存）：
 * **完成** = 模型任务 `state == ready`，且并进建议后的默认横轴 / 纵轴 / 分组与标准答案（或用例的 `also_ok`）三项全部一致。没起任务 / 失败都不算。
@@ -78,7 +82,13 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--key-file", default="", help="仅 --real：从这个文件读 API key（600 权限，单行）组临时连接"
     )
-    p.add_argument("--model", default="", help="--key-file 的型号（必填）")
+    p.add_argument(
+        "--cli",
+        choices=("codex", "claude"),
+        default="",
+        help="仅 --real 且 --suite roles / layout：走本机已登录的订阅 CLI（codex = ChatGPT 账号，claude = Claude 账号），花订阅额度",
+    )
+    p.add_argument("--model", default="", help="--key-file / --cli 的型号（必填）")
     p.add_argument("--base-url", default=OPENAI_BASE, help="--key-file 的地址（默认 OpenAI 官方）")
     p.add_argument(
         "--effort",
@@ -141,7 +151,18 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     if args.arm == "rules" and (args.real or args.key_file):
         # 在解析任何连接 / 读任何 key 文件之前就拒绝：`--arm rules` 的意思是「不连模型、不花钱」
         p.error("--arm rules 不连模型，不能和 --real / --key-file 同用")
-    if args.key_file:
+    if args.cli:
+        if not args.real:
+            p.error("--cli 只能和 --real 同用")
+        if args.key_file:
+            p.error("--cli 与 --key-file 二选一")
+        if args.suite not in ("roles", "layout"):
+            p.error("--cli 只用于 --suite roles / layout")
+        if not args.model:
+            p.error("--cli 要同时给 --model")
+        if args.effort or args.auto_small or args.base_url != OPENAI_BASE:
+            p.error("--cli 不用 --effort / --auto-small / --base-url（型号之外由 CLI 自己定）")
+    elif args.key_file:
         if not args.real:
             p.error("--key-file 只能和 --real 同用")
         if not args.model:
@@ -212,7 +233,15 @@ def _real_connection(args, n_cases: int, label: str, repeats: int = 1):
             file=sys.stderr,
         )
         return None, 2
-    if args.key_file:
+    if args.cli:
+        # 产品订阅登录连接的形状（`ai_structured.find_cli_connection` 的结果），直接组好——不探测、不读应用配置
+        conn = {
+            "kind": "cli",
+            "agent": args.cli,
+            "model": args.model,
+            "conn_id": f"sub:{args.cli}",
+        }
+    elif args.key_file:
         key, why = read_key_file(args.key_file)
         if key is None:
             print(f"{why}。没有发出任何请求。", file=sys.stderr)
@@ -246,7 +275,7 @@ def _real_connection(args, n_cases: int, label: str, repeats: int = 1):
     print(
         f"真实模式（{label}）：{n_cases} 条用例"
         + (f" × {repeats} 次" if repeats > 1 else "")
-        + f"，请求数上限 {args.max_calls}，连接协议 {conn['wire']}、型号 {conn['model']}"
+        + f"，请求数上限 {args.max_calls}，连接 {conn.get('wire') or 'cli:' + conn['agent']}、型号 {conn['model']}"
         + (f"、思考强度 {conn['effort']}" if conn.get("effort") else ""),
         file=sys.stderr,
     )
@@ -258,6 +287,8 @@ def _connection_info(args, conn) -> dict | None:
         return None
     from urllib.parse import urlsplit
 
+    if args.cli:
+        return {"source": f"cli:{args.cli}", "model": conn["model"]}
     return {
         "source": "key-file" if args.key_file else "app",
         "wire": conn["wire"],
@@ -296,7 +327,7 @@ def _load_modules(real: bool, isolate: bool = False):
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
-    cases_mod, roles_mod, tmp_iso = _load_modules(args.real, bool(args.key_file))
+    cases_mod, roles_mod, tmp_iso = _load_modules(args.real, bool(args.key_file or args.cli))
     D = cases_mod
     if args.suite == "roles":
         return _main_roles(args, D, roles_mod, tmp_iso)
