@@ -3857,6 +3857,7 @@ export default interface Resources {
         "disconnectSubscriptionTitle": "断开 {{name}} 订阅？",
         "disconnectTitle": "断开 {{name}}？",
         "err": {
+          "badResponse": "未能获取该地址的型号列表，请核对后重试。",
           "network": "连不上服务商。",
           "planUsageDisabled": "未允许使用订阅额度",
           "timeout": "连接超时。",

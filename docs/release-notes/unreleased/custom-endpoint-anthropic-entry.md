@@ -1,0 +1,3 @@
+## Custom endpoints ending in /anthropic are connected with the Anthropic protocol
+
+If you entered an Anthropic-compatible address such as `https://api.deepseek.com/anthropic` under "Other compatible endpoints", Tavotto could try the OpenAI protocol against it and only show "Connection error". It now recognises an address whose path ends in `/anthropic` (or `/anthropic/v1`), tries the Anthropic protocol first, and, when the model list is not available at that address, looks for it on the provider's main address. If the list still cannot be read, the connection card says to check the address instead of showing a generic error.
