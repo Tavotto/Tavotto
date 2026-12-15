@@ -1,0 +1,81 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.title",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.texts_0",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.legend.texts_0",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.legend.texts_1",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.title",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.texts_0",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.xticks",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    },
+    {
+     "gid": "axes_1.yticks",
+     "prop": "fontfamily",
+     "value": "Times New Roman"
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

@@ -1,0 +1,612 @@
+{
+ "版本": 1,
+ "说明": "每条任务：id / script（corpus/ 下的脚本）/ kind / instruction（原话）/ checks（改后 manifest 的断言，见 checks.py）。",
+ "tasks": [
+  {
+   "id": "fontsize7_single",
+   "script": "single_line",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_2x2",
+   "script": "grid_2x2",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_rcparams",
+   "script": "rcparams_mixed",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_loglog",
+   "script": "loglog_axes",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_bar",
+   "script": "bar_grouped",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "id": "fontsize10_en_2x2",
+   "script": "grid_2x2",
+   "kind": "fontsize",
+   "instruction": "Set all text in the figure to 10 pt.",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 10
+    }
+   ]
+  },
+  {
+   "id": "fontsize_ticks6_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "fontsize",
+   "instruction": "刻度文字都改成 6pt，其他文字不要动",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 6,
+     "scope": {
+      "roles": [
+       "ticklabel"
+      ]
+     }
+    },
+    {
+     "check": "text_unchanged",
+     "scope": {
+      "exclude_roles": [
+       "ticklabel"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fontsize_levels_rcparams",
+   "script": "rcparams_mixed",
+   "kind": "fontsize",
+   "instruction": "标题 12pt，坐标轴标题 9pt，刻度 7pt，图例 8pt，图内文字 8pt",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 12,
+     "scope": {
+      "roles": [
+       "title"
+      ]
+     }
+    },
+    {
+     "check": "text_size",
+     "value": 9,
+     "scope": {
+      "roles": [
+       "axis_label"
+      ]
+     }
+    },
+    {
+     "check": "text_size",
+     "value": 7,
+     "scope": {
+      "roles": [
+       "ticklabel"
+      ]
+     }
+    },
+    {
+     "check": "text_size",
+     "value": 8,
+     "scope": {
+      "roles": [
+       "legend_text",
+       "text"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fontsize_legend8_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "fontsize",
+   "instruction": "图例文字统一成 8pt",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 8,
+     "scope": {
+      "roles": [
+       "legend_text"
+      ]
+     }
+    },
+    {
+     "check": "text_unchanged",
+     "scope": {
+      "exclude_roles": [
+       "legend_text"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fontsize_plus1_2x2",
+   "script": "grid_2x2",
+   "kind": "fontsize",
+   "instruction": "把图里所有文字都放大 1pt",
+   "checks": [
+    {
+     "check": "text_size_delta",
+     "delta": 1
+    }
+   ]
+  },
+  {
+   "id": "axis_titles_bold_2x2",
+   "script": "grid_2x2",
+   "kind": "fontsize",
+   "instruction": "坐标轴标题改成 9pt 加粗，刻度文字 7pt，别的不要动",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 9,
+     "scope": {
+      "roles": [
+       "axis_label"
+      ]
+     }
+    },
+    {
+     "check": "text_weight",
+     "value": "bold",
+     "scope": {
+      "roles": [
+       "axis_label"
+      ]
+     }
+    },
+    {
+     "check": "text_size",
+     "value": 7,
+     "scope": {
+      "roles": [
+       "ticklabel"
+      ]
+     }
+    },
+    {
+     "check": "text_unchanged",
+     "scope": {
+      "roles": [
+       "title",
+       "text",
+       "legend_text"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "font_arial_single",
+   "script": "single_line",
+   "kind": "fontfamily",
+   "instruction": "所有字体都改成 Arial",
+   "checks": [
+    {
+     "check": "text_face",
+     "value": "Arial"
+    }
+   ]
+  },
+  {
+   "id": "font_arial_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "fontfamily",
+   "instruction": "所有字体都改成 Arial",
+   "checks": [
+    {
+     "check": "text_face",
+     "value": "Arial"
+    }
+   ]
+  },
+  {
+   "id": "font_arial_rcparams",
+   "script": "rcparams_mixed",
+   "kind": "fontfamily",
+   "instruction": "所有字体都改成 Arial",
+   "checks": [
+    {
+     "check": "text_face",
+     "value": "Arial"
+    }
+   ]
+  },
+  {
+   "id": "font_times_2x2",
+   "script": "grid_2x2",
+   "kind": "fontfamily",
+   "instruction": "全部字体换成 Times New Roman",
+   "checks": [
+    {
+     "check": "text_face",
+     "value": "Times New Roman"
+    }
+   ]
+  },
+  {
+   "id": "linewidth15_single",
+   "script": "single_line",
+   "kind": "line",
+   "instruction": "把所有曲线的线宽统一成 1.5",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "linewidth",
+     "value": 1.5,
+     "scope": {
+      "roles": [
+       "line"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "linewidth15_2x2",
+   "script": "grid_2x2",
+   "kind": "line",
+   "instruction": "把所有曲线的线宽统一成 1.5",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "linewidth",
+     "value": 1.5,
+     "scope": {
+      "roles": [
+       "line"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "linewidth15_loglog",
+   "script": "loglog_axes",
+   "kind": "line",
+   "instruction": "把所有曲线的线宽统一成 1.5",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "linewidth",
+     "value": 1.5,
+     "scope": {
+      "roles": [
+       "line"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "color_black_lines_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "line",
+   "instruction": "所有曲线都改成黑色",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "color",
+     "value": "#000000",
+     "scope": {
+      "roles": [
+       "line"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "color_uniform_loglog",
+   "script": "loglog_axes",
+   "kind": "line",
+   "instruction": "两张图里的曲线颜色统一，都用同一种红色 #d62728",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "color",
+     "value": "#d62728",
+     "scope": {
+      "roles": [
+       "line"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "legend_topleft_single",
+   "script": "single_line",
+   "kind": "legend",
+   "instruction": "把图例挪到左上角",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "loc",
+     "value": "upper left",
+     "scope": {
+      "roles": [
+       "legend"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "legend_topleft_all_2x3",
+   "script": "grid_2x3_colorbar",
+   "kind": "legend",
+   "instruction": "所有图例都放到左上角",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "loc",
+     "value": "upper left",
+     "scope": {
+      "roles": [
+       "legend"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "legend_hide_bar",
+   "script": "bar_grouped",
+   "kind": "legend",
+   "instruction": "去掉图例",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "visible",
+     "value": false,
+     "scope": {
+      "roles": [
+       "legend"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "grid_off_loglog",
+   "script": "loglog_axes",
+   "kind": "grid",
+   "instruction": "去掉网格",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "grid_x",
+     "value": false,
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    },
+    {
+     "check": "prop",
+     "prop": "grid_y",
+     "value": false,
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "grid_off_bar",
+   "script": "bar_grouped",
+   "kind": "grid",
+   "instruction": "把网格线去掉",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "grid_y",
+     "value": false,
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "grid_on_2x2",
+   "script": "grid_2x2",
+   "kind": "grid",
+   "instruction": "给所有子图都加上网格",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "grid_x",
+     "value": true,
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    },
+    {
+     "check": "prop",
+     "prop": "grid_y",
+     "value": true,
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "xlabel_text_2x2",
+   "script": "grid_2x2",
+   "kind": "text",
+   "instruction": "把第二个子图的 x 轴标题改成 Category",
+   "checks": [
+    {
+     "check": "text_is",
+     "gid": "axes_1.xlabel",
+     "value": "Category"
+    }
+   ],
+   "allow_text_change": [
+    "axes_1.xlabel"
+   ]
+  },
+  {
+   "id": "ylabel_text_loglog",
+   "script": "loglog_axes",
+   "kind": "text",
+   "instruction": "把右边那张图的纵轴标题改成 PSD (a.u.)",
+   "checks": [
+    {
+     "check": "text_is",
+     "gid": "axes_1.ylabel",
+     "value": "PSD (a.u.)"
+    }
+   ],
+   "allow_text_change": [
+    "axes_1.ylabel"
+   ]
+  },
+  {
+   "id": "title_hide_2x2",
+   "script": "grid_2x2",
+   "kind": "text",
+   "instruction": "去掉所有子图的标题",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "visible",
+     "value": false,
+     "scope": {
+      "roles": [
+       "title"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "yscale_linear_loglog",
+   "script": "loglog_axes",
+   "kind": "axis",
+   "instruction": "左边那张图的纵轴改回线性坐标",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "yscale",
+     "value": "linear",
+     "scope": {
+      "gids": [
+       "axes_0"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "yscale_log_single",
+   "script": "single_line",
+   "kind": "axis",
+   "instruction": "纵轴改成对数坐标",
+   "checks": [
+    {
+     "check": "prop",
+     "prop": "yscale",
+     "value": "log",
+     "scope": {
+      "roles": [
+       "axes"
+      ]
+     }
+    },
+    {
+     "check": "lim_positive",
+     "gid": "axes_0",
+     "prop": "ylim"
+    }
+   ]
+  },
+  {
+   "id": "fontsize7_3x4_dense",
+   "script": "grid_3x4_dense",
+   "kind": "fontsize",
+   "instruction": "所有的字体都改为7pt大小",
+   "checks": [
+    {
+     "check": "text_size",
+     "value": 7
+    }
+   ],
+   "known_gap": "12 个子图 × (标题 + 两个轴标题 + 两组刻度 + 图例项 + 图内文字) 逐条列出要 60 条以上，超过单次提议的改动上限（MAX_ASSISTANT_CHANGES_PER_GROUP / MAX_CHANGES = 60）：理想回答在现格式下也写不下；批量改动（bulk）合入后应转绿"
+  }
+ ]
+}
