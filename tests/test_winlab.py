@@ -5850,3 +5850,17 @@ def test_driver_baseline_reaches_serving_and_restores_nothing_it_did_not_touch(t
     assert not (work / "Tavotto").exists()
     assert (dist / "_internal" / SF.VICTIM).read_bytes() == b"MZ"
     assert (out / "baseline-sidecar.log").is_file()
+
+
+def test_driver_hello_carries_the_fields_the_shell_sends():
+    msg = json.loads(SF.hello_line())
+    sidecar = (ROOT / "src-tauri" / "src" / "sidecar.rs").read_text(encoding="utf-8")
+    port_memory = (ROOT / "src-tauri" / "src" / "sidecar" / "port_memory.rs").read_text(
+        encoding="utf-8"
+    )
+    assert '"nonce": nonce' in sidecar and '"parent_pid"' in sidecar
+    assert (
+        f'pub const HELLO_FIELD: &str = "{sorted(set(msg) - {"nonce", "parent_pid"})[0]}";'
+        in port_memory
+    )
+    assert isinstance(msg["preferred_port"], int) and len(msg["nonce"]) == 32

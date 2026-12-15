@@ -29,7 +29,9 @@ import argparse
 import contextlib
 import json
 import os
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -168,8 +170,17 @@ def isolated_env(base: dict, work: Path, handshake: Path) -> dict:
     return env
 
 
+def hello_line() -> bytes:
+    """壳写进 stdin 的首行（`src-tauri/src/sidecar.rs`）：引擎在 `imports_done` 之后读它，读不到就一直等。"""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    msg = {"nonce": secrets.token_hex(16), "parent_pid": os.getpid(), "preferred_port": port}
+    return (json.dumps(msg) + "\n").encode("ascii")
+
+
 def launch(exe: Path, log_path: Path, env: dict) -> tuple[subprocess.Popen, object]:
-    """照壳的样子起 sidecar：stdin 管道（壳靠它判父进程还在），stdout / stderr 进同一个日志文件。"""
+    """照壳的样子起 sidecar：stdin 管道写一行 hello（壳靠管道判父进程还在），stdout / stderr 进同一个日志文件。"""
     log = open(log_path, "ab")  # noqa: SIM115 — 由调用方在进程结束后关
     flags = CREATE_NO_WINDOW if os.name == "nt" else 0
     proc = subprocess.Popen(
@@ -181,6 +192,11 @@ def launch(exe: Path, log_path: Path, env: dict) -> tuple[subprocess.Popen, obje
         cwd=str(exe.parent),
         creationflags=flags,
     )
+    try:
+        proc.stdin.write(hello_line())
+        proc.stdin.flush()
+    except OSError:
+        pass  # 进程一起来就退了（故障场景正是如此）：与壳一样，退出码与日志说明一切
     return proc, log
 
 
