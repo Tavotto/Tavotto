@@ -108,7 +108,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
       data-change-plan-card={generating ? 'generating' : status}
     >
       {/* 标题在图上面、三步清单在图下面（用户 2026-11-26） */}
-      <div className="flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5">
+      <div className={cn('flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-0.5', status === 'stale' && 'opacity-60')}>
         <span className="text-base font-medium text-ink">{cp('card.title')}</span>
         {!generating && plan && <span className="type-meta">{cp('card.version', { n: versionNumber(entry) })}</span>}
       </div>

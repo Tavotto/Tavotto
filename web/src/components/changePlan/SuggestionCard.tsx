@@ -315,8 +315,8 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
         )}
       </div>
       <div className="mx-auto w-full" style={{ maxWidth: `${Math.round(THUMB_MAX_H * Math.min(aspect, MAX_THUMB_ASPECT)) + 12}px` }}>
-        <FigureThumb src={null} alt={cp('card.thumbAlt')} aspect={Math.min(aspect, MAX_THUMB_ASPECT)}>
-          <span className={cn('absolute inset-0', stale && 'opacity-50')} data-suggestion-thumb={shown ?? undefined}>
+        <FigureThumb src={null} alt={cp('card.thumbAlt')} aspect={Math.min(aspect, MAX_THUMB_ASPECT)} dim={stale}>
+          <span className="absolute inset-0" data-suggestion-thumb={shown ?? undefined}>
             <FadeSwap src={shown} />
           </span>
         </FigureThumb>
