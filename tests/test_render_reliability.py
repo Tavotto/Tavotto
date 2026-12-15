@@ -244,6 +244,7 @@ def test_lab_runs_benchmark_on_every_mode_including_scheduled_main():
     assert step.get("continue-on-error", False) is False
     assert "scripts/ci/benchmark.py" in step["run"]
     assert "--check-render-budget" in step["run"]
+    assert "--check-render-matrix" in step["run"]
 
 
 def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, monkeypatch):
@@ -343,3 +344,70 @@ def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, mo
     row["hot_samples"][-4]["wall_ms"] = 29
     assert bm.main([*args, "--allow-contaminated"]) == 1
     assert bm.load_baseline(tmp_path)["metrics"]["Fig1_kinetics.pdf::hot_wall_p95_ms"] == 300
+
+
+@pytest.mark.parametrize(
+    "name,counts", [("decay_series.pdf", (6,)), ("multi_panel.pdf", (1, 1, 1, 1))]
+)
+def test_fixed_matrix_requires_every_curve_at_its_original_axis(name, counts):
+    import xml.etree.ElementTree as ET
+
+    import bench_render as br
+
+    curves = [
+        f'<g id="axes_{i}.lines_{j}"><path d="M 0 1 L {i + 2} {j + 1}"/></g>'
+        for i, n in enumerate(counts)
+        for j in range(n)
+    ]
+    xml = '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(curves) + "</svg>"
+    paths = br.curve_paths(ET.fromstring(xml), name)
+    assert len(paths) == sum(counts)
+    for last in ("", curves[0], curves[-1] + curves[0], curves[-1].replace("M 0 1", "M 0 2")):
+        assert br.curve_paths(ET.fromstring(xml.replace(curves[-1], last)), name) != paths
+
+
+def test_lab_cannot_average_away_missing_or_over_budget_panels(tmp_path, monkeypatch):
+    import benchmark as bm
+
+    monkeypatch.setattr(bm, "ensure_layout", lambda: tmp_path)
+    monkeypatch.setattr(bm, "run_metadata", lambda mode: {"sha": "abc"})
+    monkeypatch.setattr(bm, "check_environment", lambda: (True, {}))
+    monkeypatch.setattr(bm, "summary", lambda *_: None)
+    (tmp_path / "tmp").mkdir()
+    panels = ("Fig1_kinetics.pdf", "decay_series.pdf", "multi_panel.pdf")
+    rows = [
+        dict(
+            id=panel,
+            hot_n=60,
+            confirmed_hot_edits=60,
+            paired_previews=60,
+            distinct_hot_edits=60,
+            patch="axes_0.title.fontsize",
+            svg_bytes=42,
+            export_ok=True,
+            hot_samples=[{"wall_ms": ms} for _ in range(60)],
+        )
+        for panel, ms in zip(panels, (300, 800, 1500))
+    ]
+    monkeypatch.setattr(bm, "measure", lambda *_: {"rows": rows[:1]})
+    monkeypatch.setattr(bm, "measure_matrix", lambda *_: {"rows": rows[1:]})
+    args = ["--mode", "main", "--repeat", "60", "--check-render-budget", "--check-render-matrix"]
+    report = tmp_path / "reports/benchmark.json"
+    for row in rows[1:]:
+        row["paired_previews"] -= 1
+        assert bm.main(args) == 1
+        fail = json.loads(report.read_text(encoding="utf-8"))
+        assert fail["matrix_evidence"][row["id"]]["render_counts"]["paired_previews"] == 59
+        row["paired_previews"] += 1
+        for sample in row["hot_samples"][-4:]:
+            sample["wall_ms"] += 1
+        assert bm.main(args) == 1
+        assert bm.load_baseline(tmp_path) is None
+        for sample in row["hot_samples"][-4:]:
+            sample["wall_ms"] -= 1
+    assert bm.main(args) == 0
+    snapshot = bm.load_baseline(tmp_path)
+    assert snapshot["matrix_budgets"]["multi_panel.pdf"]["p95"] == 1500
+    rows.pop()
+    assert bm.main(args) == 1
+    assert bm.load_baseline(tmp_path) == snapshot

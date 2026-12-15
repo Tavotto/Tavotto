@@ -164,12 +164,33 @@ def extract_metrics(raw: dict) -> dict[str, float]:
 # ---------------------------------------------------------------- 基线
 SIMPLE_PANEL = "Fig1_kinetics.pdf"
 HOT_P95_LIMIT_MS = 300
-HOT_METRIC = f"{SIMPLE_PANEL}::hot_wall_p95_ms"
+MATRIX_LIMITS_MS = {p: case.limit_ms for p, case in bench_render.EDIT_MATRIX.items()}
 
 
-def render_evidence(raw: dict) -> dict:
+def measure_matrix(python: str, repeat: int, tmp: Path) -> dict:
+    """Build only repository fixtures in a fresh project, outside timed requests."""
+    executable = Path(shutil.which(python) or python).absolute()
+    project = tmp / "figures"
+    try:
+        project.mkdir()
+        for panel, case in bench_render.EDIT_MATRIX.items():
+            script = (project / panel).with_suffix(".py")
+            shutil.copyfile(case.script, script)
+            subprocess.run(
+                [str(executable), script.name],
+                cwd=project,
+                check=True,
+                env={**os.environ, "MPLBACKEND": "Agg"},
+                timeout=120,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CiError("matrix_fixture_failed", f"无法生成热编辑测试项目 {exc}") from exc
+    return measure(python, project, repeat, tmp / "matrix.json", True)
+
+
+def render_evidence(raw: dict, panel: str = SIMPLE_PANEL) -> dict:
     """Keep the original order, including incomplete timings on failures. No source metadata."""
-    rows = [r for r in raw.get("rows", []) if r.get("id") == SIMPLE_PANEL]
+    rows = [r for r in raw.get("rows", []) if r.get("id") == panel]
     if len(rows) != 1:
         return {"render_panel_count": len(rows)}
     row = rows[0]
@@ -183,11 +204,13 @@ def render_evidence(raw: dict) -> dict:
     }
 
 
-def hot_budget(raw: dict, repeat: int) -> dict:
-    """Necessary HTTP budget for the fixed two-curve fixture. This excludes WebView paint."""
-    rows = [r for r in raw.get("rows", []) if r.get("id") == SIMPLE_PANEL]
+def hot_budget(
+    raw: dict, repeat: int, panel: str = SIMPLE_PANEL, limit_ms: int = HOT_P95_LIMIT_MS
+) -> dict:
+    """Necessary HTTP budget for one fixed fixture. This excludes WebView paint."""
+    rows = [r for r in raw.get("rows", []) if r.get("id") == panel]
     if len(rows) != 1 or repeat < 60:
-        raise CiError("invalid_render_corpus", "需要唯一的双曲线样图和至少 60 次热渲染")
+        raise CiError("invalid_render_corpus", f"需要唯一的 {panel} 样图和至少 60 次热渲染")
     row = rows[0]
     samples = row.get("hot_samples") or []
     distinct = row.get("distinct_hot_edits")
@@ -204,13 +227,13 @@ def hot_budget(raw: dict, repeat: int) -> dict:
         or len(samples) != repeat
         or not all(isinstance(s, dict) for s in samples)
     ):
-        raise CiError("unverified_render", "样本数、热态字号、预览或导出未通过核对")
+        raise CiError("unverified_render", f"{panel} 样本数、热态字号、预览或导出未通过核对")
     wall = [sample.get("wall_ms") for sample in samples]
     if not all(type(t) in (int, float) and 0 < t < 120_000 for t in wall):
         raise CiError("missing_render_latency", "热渲染缺少有效的完整 HTTP 计时")
     return {
-        "panel": SIMPLE_PANEL,
-        "limit_ms": HOT_P95_LIMIT_MS,
+        "panel": panel,
+        "limit_ms": limit_ms,
         "confirmed_hot_edits": row["confirmed_hot_edits"],
         "distinct_hot_edits": row["distinct_hot_edits"],
         "paired_previews": row["paired_previews"],
@@ -299,6 +322,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="校验固定双曲线图的编辑与 HTTP P95（最少 60 次）",
     )
+    ap.add_argument(
+        "--check-render-matrix", action="store_true", help="固定机追加六条曲线与四个子图的独立门禁"
+    )
     ap.add_argument("--no-update", action="store_true", help="只比不写。release 模式下强制生效")
     ap.add_argument(
         "--gate", default=None, help="true/false 覆盖 LAB_PERF_GATE；不传时读环境变量，默认不阻断"
@@ -310,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     hosted = args.mode == "pr"
+    if args.check_render_matrix and (hosted or not args.check_render_budget):
+        ap.error("扩展语料用于固定机，需要 --check-render-budget")
     if hosted and (not args.check_render_budget or args.repeat < 60):
         ap.error("PR 快检要求 --check-render-budget 和至少 60 次热渲染")
 
@@ -350,8 +378,16 @@ def main(argv: list[str] | None = None) -> int:
             evidence = render_evidence(raw)
         metrics = extract_metrics(raw)
         budget = hot_budget(raw, args.repeat) if args.check_render_budget else None
-        if budget:
-            metrics[HOT_METRIC] = budget["p95"]
+        matrix = {}
+        if args.check_render_matrix:
+            extra = measure_matrix(args.python, args.repeat, tmp)
+            evidence["matrix_evidence"] = {p: render_evidence(extra, p) for p in MATRIX_LIMITS_MS}
+            matrix = {
+                p: hot_budget(extra, args.repeat, p, limit) for p, limit in MATRIX_LIMITS_MS.items()
+            }
+        budgets = {SIMPLE_PANEL: budget, **matrix} if budget else {}
+        hot_metrics = {f"{panel}::hot_wall_p95_ms": b["p95"] for panel, b in budgets.items()}
+        metrics.update(hot_metrics)
         if not metrics:
             raise CiError(
                 "no_metrics", "bench_render 没产出任何可比指标（示例项目里没有可参数化面板？）"
@@ -376,9 +412,8 @@ def main(argv: list[str] | None = None) -> int:
 
     baseline = None if hosted else load_baseline(root)
     ok, findings = compare(metrics, baseline)
-    budget_failed = budget is not None and (
-        budget["p95"] > HOT_P95_LIMIT_MS
-        or any(f["metric"] == HOT_METRIC and f["verdict"] == "regression" for f in findings)
+    budget_failed = any(b["p95"] > b["limit_ms"] for b in budgets.values()) or any(
+        f["metric"] in hot_metrics and f["verdict"] == "regression" for f in findings
     )
     ok = ok and not budget_failed
 
@@ -392,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "metrics": metrics,
                 "render_budget": budget,
+                "matrix_budgets": matrix,
                 "metadata": run_metadata(args.mode),
                 "environment": env_facts,
                 "regression_pct_threshold": REGRESSION_PCT,
@@ -404,6 +440,8 @@ def main(argv: list[str] | None = None) -> int:
         "gate_enforced": gate,
         "render_budget_enforced": args.check_render_budget,
         "render_budget": budget,
+        "matrix_budgets": matrix,
+        "baseline_matrix_budgets": (baseline or {}).get("matrix_budgets", {}),
         "baseline_render_budget": (baseline or {}).get("render_budget"),
         "baseline_metadata": (baseline or {}).get("metadata"),
         **evidence,
@@ -419,25 +457,30 @@ def main(argv: list[str] | None = None) -> int:
     }
     write_report("benchmark.json", payload, root)
 
-    if budget:
+    for panel, checked in budgets.items():
         line = (
-            f"双曲线图热编辑 HTTP（不含画布显示） · n={budget['n']} · "
-            f"P50 {budget['p50']} ms · P95 {budget['p95']} ms · P99 {budget['p99']} ms"
+            f"{panel} 热编辑 HTTP（不含画布显示） · n={checked['n']} · "
+            f"P50 {checked['p50']} ms · P95 {checked['p95']} ms · P99 {checked['p99']} ms · "
+            f"P95 上限 {checked['limit_ms']} ms"
         )
-        previous = payload["baseline_render_budget"]
+        summary(f"\n### {line}\n")
+        print(line)
+        previous = (
+            payload["baseline_render_budget"]
+            if panel == SIMPLE_PANEL
+            else payload["baseline_matrix_budgets"].get(panel)
+        )
         if previous:
             summary(
                 f"\n基线 `{payload['baseline_sha'][:12]}` · n={previous['n']} · "
                 f"P50 {previous['p50']} ms · P95 {previous['p95']} ms · P99 {previous['p99']} ms\n"
             )
-        summary(f"\n### {line}\n")
-        print(line)
-        if budget_failed:
-            print(
-                f"::error::双曲线 HTTP P95 超过 {HOT_P95_LIMIT_MS} ms 或相对基线退化超过 {REGRESSION_PCT}%",
-                file=sys.stderr,
-            )
-            return 1
+    if budget_failed:
+        print(
+            f"::error::热编辑 HTTP P95 超过对应上限或相对基线退化超过 {REGRESSION_PCT}%",
+            file=sys.stderr,
+        )
+        return 1
 
     if hosted:
         summary("\nPR 快检仅验证 HTTP 绝对预算和返回内容，跨版本对照由固定实验机执行。\n")

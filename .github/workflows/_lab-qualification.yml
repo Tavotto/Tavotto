@@ -595,7 +595,7 @@ jobs:
             fi
           fi
           ${{ steps.venv.outputs.python }} scripts/ci/benchmark.py \
-            --check-render-budget --repeat 60 \
+            --check-render-budget --check-render-matrix --repeat 60 \
             --python ${{ steps.venv.outputs.python }} \
             "${flags[@]}"
 

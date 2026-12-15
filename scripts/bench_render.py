@@ -16,7 +16,7 @@
   取中位不取均值：偶发的一次 GC / 磁盘抖动会把均值拉走，而我们要的是
   「常态下有多快」。
 * **导出**：带 override 的单面板 `/api/export`（走 worker 的全质量出图 +
-  PyMuPDF 合成）。
+  RenderCore 合成）。
 
 两条控制面各跑一遍（Python 池 `TAVOTTO_WORKERD=0` / Rust supervisor），
 数据目录每次都是全新的临时目录——引擎缓存留在上一轮里的话，「冷启动」量到的
@@ -49,6 +49,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import NamedTuple
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -232,8 +233,8 @@ def confirmed_edit(response: dict, patches: list[dict]) -> bool:
     )
 
 
-def paired_preview(response: dict, patch: dict, paths: tuple[str, ...]) -> bool:
-    """Check the actual path-font glyphs and both unchanged curves in this reply."""
+def paired_preview(response: dict, patch: dict, paths: tuple[str, ...], panel: str = "") -> bool:
+    """Check the actual path-font glyphs and all fixture curves in this reply."""
     svg = response.get("svg")
     if not paths or not isinstance(svg, str):
         return False
@@ -241,7 +242,7 @@ def paired_preview(response: dict, patch: dict, paths: tuple[str, ...]) -> bool:
         root = ET.fromstring(svg)
     except ET.ParseError:
         return False
-    return curve_paths(root) == paths and matching_glyphs(root, patch)
+    return curve_paths(root, panel) == paths and matching_glyphs(root, patch)
 
 
 def matching_glyphs(root: ET.Element, patch: dict) -> bool:
@@ -269,14 +270,38 @@ def matching_glyphs(root: ET.Element, patch: dict) -> bool:
     return x == -y and math.isclose(x * 100, patch["value"], rel_tol=1e-15)
 
 
-def curve_paths(root: ET.Element) -> tuple[str, ...]:
-    """The checked two-line fixture has fixed axes. Random clip-path IDs are irrelevant."""
+class RenderCase(NamedTuple):
+    script: Path
+    curves_per_axis: tuple[int, ...]
+    limit_ms: int
+
+
+# The title edit must leave every series on its original axes. Ignore random clip IDs.
+EDIT_MATRIX = {
+    "decay_series.pdf": RenderCase(REPO / "tests/support/decay_series.py", (6,), 800),
+    "multi_panel.pdf": RenderCase(
+        REPO / "tests/fixtures/figurebench/multi_panel/figure.py", (1, 1, 1, 1), 1500
+    ),
+}
+
+
+def curve_paths(root: ET.Element, panel: str = "") -> tuple[str, ...]:
+    counts = EDIT_MATRIX[panel].curves_per_axis if panel in EDIT_MATRIX else (2,)
+    groups = [g for g in root.iter() if re.fullmatch(r"axes_\d+\.lines_\d+", g.get("id", ""))]
+    if len(groups) != sum(counts):
+        return ()
+    by_id = {g.get("id"): g for g in groups if g.tag == "{http://www.w3.org/2000/svg}g"}
     paths = []
-    for index in range(2):
-        match = root.findall(f".//{{*}}g[@id='axes_0.lines_{index}']/{{*}}path")
-        if len(match) != 1 or "L" not in match[0].get("d", ""):
-            return ()
-        paths.append(match[0].get("d"))
+    for axis, count in enumerate(counts):
+        for index in range(count):
+            gid = f"axes_{axis}.lines_{index}"
+            group = by_id.get(gid)
+            if group is None:
+                return ()
+            match = group.findall("{*}path")
+            if len(match) != 1 or "L" not in match[0].get("d", ""):
+                return ()
+            paths.append(match[0].get("d"))
     return tuple(paths)
 
 
@@ -321,7 +346,7 @@ def bench_panel(
     paths = ()
     if inline_svg and res.get("svg"):
         try:
-            paths = curve_paths(ET.fromstring(res["svg"]))
+            paths = curve_paths(ET.fromstring(res["svg"]), pid)
         except ET.ParseError as exc:
             raise BenchError("无效的首绘 SVG") from exc
     confirmed = paired = 0
@@ -340,7 +365,7 @@ def bench_panel(
         if "script_build_ms" not in s and confirmed_edit(r, patches):
             confirmed += 1
             distinct.add(patches[0]["value"])
-            if inline_svg and paired_preview(r, patches[0], paths):
+            if inline_svg and paired_preview(r, patches[0], paths, pid):
                 paired += 1
         rev = r["rev"]  # 取 SVG 要带上（服务端拿它做缓存穿透）
     rec["hot"] = {k: _median(samples, k) for k in [*TIMING_KEYS, "wall_ms"]}

@@ -1174,6 +1174,21 @@ done
 ### 自动检查
 
 PR 的 pytest 和 Vitest 覆盖调度、撤销、取消、关闭、无效输出、重试边界和度量反例。
-受信实验室的 `_lab-qualification.yml` 额外执行上述故障试验和
-`scripts/ci/benchmark.py --check-render-budget --repeat 60`。热渲染用 `--inline-svg` 请求与桌面相同的响应。要求完整样本、清单中的新字号与 SVG 字形缩放一致、
-字形引用可解析、双曲线路径与首绘逐一相同、导出成功，并检查绝对预算和相对变化。早期 HTTP 对照组采用渲染后另取 SVG 的协议，单独记录。资格检查通过仍需补齐桌面端到端、长稳及支持矩阵的独立证据。
+PR 在临时 Runner 上检验双曲线图。受信实验室的 `_lab-qualification.yml` 另执行上述故障试验和下列性能检查。
+
+```sh
+python scripts/ci/benchmark.py --mode release --check-render-budget --check-render-matrix --repeat 60
+```
+
+| 固定语料 | 改动 | HTTP P95 上限 |
+| --- | --- | ---: |
+| `examples/figures/fig1_kinetics.py` | 标题字号，保留两条曲线 | 300 ms |
+| `tests/support/decay_series.py` | 标题字号，保留六条衰减曲线 | 800 ms |
+| `tests/fixtures/figurebench/multi_panel/figure.py` | 左上标题字号，保留四个子图各自的曲线 | 1,500 ms |
+
+后两例在临时目录生成 PDF 后打开，生成耗时不计入热请求。`--inline-svg` 请求与桌面相同的响应。要求完整样本、
+清单中新字号与 SVG 字形缩放一致、字形引用可解析、每条曲线的路径与首绘逐一相同、导出成功。每图独立计算
+P50、P95、P99，任一图超预算或相对基线退化超过 25% 都会失败，且不更新基线。原始顺序与核对计数见
+`benchmark.json` 的 `render_samples` 和 `matrix_evidence`。此处看的是同图热编辑的一致性，独立的科学正确性
+由 CompatBench 等验证。早期 HTTP 对照组采用渲染后另取 SVG 的协议，单独记录。资格检查通过仍需补齐桌面端到端、
+长稳及支持矩阵的独立证据。
