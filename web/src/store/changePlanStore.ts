@@ -717,6 +717,20 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     return true
   }
 
+  /**
+   * 方案到手这一刻重取图源的磁盘修订（mtime）。生成要几十秒，期间素材文件被别处刷新（脚本在别处重跑、云盘同步、监视重载）
+   * mtime 就变了，而这张图的脚本与 override 没有变——卡片一出来就判「图已改过」只能点重新生成，方案根本没法应用。
+   * 后端在任务里已核过脚本修订（`change_plan_figure_changed`），所以生成这段窗口里的 mtime 变化不算图变了。
+   * 只在「同一个文件 + 同一份脚本 + override 还是请求时那份」时重取；换了素材 / 脚本 / 改过属性仍按原样判 stale。
+   */
+  const arrivalSource = (e: PlanEntry, plan: ChangePlan): { source: PlanSource } | Record<string, never> => {
+    const p = panelOf(e)
+    if (!p || !e.source || e.plan?.kind === 'script' || plan.kind === 'script') return {}
+    if (p.fileId !== e.source.fileId || (p.script ?? null) !== (e.source.script ?? null)) return {}
+    if (!samePatches(p.overrides, plan.base_patches)) return {}
+    return { source: sourceOf(p) }
+  }
+
   const poll = async (key: string, planId: string, guard: ProjectEpochGuard, mode: 'create' | 'revise' | 'add' = 'create') => {
     const t0 = Date.now()
     let errors = 0
@@ -774,7 +788,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         const prev = versionsOf(e).map((v) => (v.planId === e.planId ? { ...v, unchecked: e.unchecked, answers: e.answers } : v))
         const unchecked = seedUnchecked(e0.unchecked, e0.plan, plan)
         const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked, answers: e0.answers }
-        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked, adding: undefined, addingText: undefined, addError: undefined, notice: undefined })
+        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked, adding: undefined, addingText: undefined, addError: undefined, notice: undefined, ...arrivalSource(e0, plan) })
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
       }
@@ -796,7 +810,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           const e0 = get().entries[key] ?? e
           const prev = versionsOf(e0).map((v) => (v.planId === e0.planId ? { ...v, unchecked: e0.unchecked, answers: e0.answers } : v))
           const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan), answers: {}, ...(e0.revisingNotes?.length ? { fromNotes: e0.revisingNotes } : {}) }
-          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
+          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(stale ? {} : arrivalSource(e0, plan)), ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
         }
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
@@ -846,6 +860,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         unchecked: initialUnchecked(plan),
         beforeSrc: src(plan.preview.before),
         afterSrc: src(plan.preview.after),
+        ...arrivalSource(e, plan),
         ...(view.code === 'change_plan_empty' && !todoPlan
           ? { status: 'failed' as const, failure: { code: 'change_plan_empty' } }
           : { status: 'ready' as const, failure: undefined }),

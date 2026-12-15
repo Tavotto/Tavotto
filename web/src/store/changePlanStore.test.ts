@@ -27,6 +27,8 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useReviewStore } from './reviewStore'
+import { useAssetStore } from './assetStore'
+import { sourceOf } from './changePlanStore'
 import { nextPhase, POLL_TIMEOUT, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
 import { effectiveStatus, failureAction } from '@/components/changePlan/changePlanModel'
@@ -372,5 +374,50 @@ describe('应用 / 撤销', () => {
     expect(cps().dialogKey).toBeNull()
     expect(discardChangePlan).toHaveBeenCalledTimes(1)
     expect(cps().apply(key)).toBe('failed')
+  })
+})
+
+describe('方案刚到手就判「图已改过」（生成期间素材 mtime 被别处刷新）', () => {
+  const setMtime = (m: number) =>
+    useAssetStore.setState((s) => ({ byId: { ...s.byId, f_p1: { ...(s.byId.f_p1 ?? {}), id: 'f_p1', mtime: m } as never } }))
+
+  it('生成期间文件 mtime 变了、脚本与 override 都没变：到手是待确认、能应用', async () => {
+    setMtime(100)
+    getChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'running' }).mockResolvedValueOnce(ready())
+    const key = await request()
+    expect(cps().entries[key].source.mtime).toBe(100)
+    setMtime(200) // 脚本在别处重跑 / 云盘同步，素材刷新
+    await tick()
+    await tick()
+    const e = cps().entries[key]
+    expect(e.status).toBe('ready')
+    expect(effectiveStatus(e, overridesNow(), sourceOf(ds().doc.objects[0] as PanelObject))).toBe('ready')
+    expect(cps().apply(key)).toBe('applied')
+  })
+
+  it('反证：到手之后素材才变（用户在外面换了图）仍是「图已改过」，不写', async () => {
+    setMtime(100)
+    getChangePlan.mockResolvedValue(ready())
+    const key = await request()
+    await tick()
+    setMtime(300)
+    expect(effectiveStatus(cps().entries[key], overridesNow(), sourceOf(ds().doc.objects[0] as PanelObject))).toBe('stale')
+    expect(cps().apply(key)).toBe('stale')
+    expect(overridesNow()).toEqual(BASE)
+  })
+
+  it('反证：生成期间用户改了属性：到手不重取图源，基线对不上仍 stale', async () => {
+    setMtime(100)
+    getChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'running' }).mockResolvedValueOnce(ready())
+    const key = await request()
+    ds().commit(literal('手改'), (d) => {
+      ;(d.objects.find((x) => x.id === 'p1') as PanelObject).overrides = [{ gid: 'ax.title', prop: 'fontsize', value: 20 }]
+    })
+    setMtime(200)
+    await tick()
+    await tick()
+    const e = cps().entries[key]
+    expect(e.source.mtime).toBe(100)
+    expect(effectiveStatus(e, overridesNow(), sourceOf(ds().doc.objects[0] as PanelObject))).toBe('stale')
   })
 })
