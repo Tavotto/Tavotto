@@ -100,7 +100,7 @@ import {
 } from "@/lib/exportFigures";
 import { openProblems } from "@/lib/issueFocus";
 import type { Severity } from "@/lib/profile";
-import type { OriginalOutputSpec } from "@/lib/originalSpec";
+import { ignoredTransforms, type OriginalOutputSpec } from "@/lib/originalSpec";
 import {
   exportContextIssues,
   exportContextRaw,
@@ -187,7 +187,7 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { cropInBounds, isRuntimePanel, objectLabel, originalExportBox, panelRotation, rotationSwaps, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { cropInBounds, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, rotationSwaps, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
@@ -2888,9 +2888,12 @@ function ExportPreviewPane({
   // 单图原图导出按原尺寸（缩放不套用，12-13 决定）：画布上缩放过的图，用一句小字说清缩放比例
   const canvasScalePercent = (() => {
     const p = single && !showPage ? shownFigure?.panel : undefined;
-    if (!p || !(p.nativeW > 0) || !(p.w > 0)) return null;
-    const ratio = p.w / p.nativeW;
-    return Math.abs(ratio - 1) >= 0.01 ? Math.round(ratio * 100) : null;
+    if (!p || !(p.nativeW > 0)) return null;
+    // 「是否缩放」只认 ignoredTransforms 的判据（同一判据一个出处）；比例按未裁剪的完整尺寸算，
+    // 只裁剪 / 旋转的面板 `w` 不是完整内容宽度，直接除会误报
+    if (!ignoredTransforms(p).includes("scale")) return null;
+    const full = panelFullSize(p);
+    return full.w > 0 ? Math.round((full.w / p.nativeW) * 100) : null;
   })();
   const canvasScaleNote =
     canvasScalePercent === null ? null : ex("canvasScaleNote", { percent: canvasScalePercent });
