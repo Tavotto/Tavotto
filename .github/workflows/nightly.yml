@@ -1127,7 +1127,18 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 25) { throw "真窗口用例执行了 $($cases.Count) 条，预期 25 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 26) { throw "真窗口用例执行了 $($cases.Count) 条，预期 26 条（加减用例时同步这里）" }
+
+      # 只上传固定样图每次按 Enter 后的几何和 SVG DOM 计时。截图等只在下方失败取证时上传。
+      - name: 真窗口渲染记录
+        if: always() && matrix.python == 'none'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-render-edit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/render-edit.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: 真窗口用例的取证（失败时）
         if: failure() && matrix.python == 'none'

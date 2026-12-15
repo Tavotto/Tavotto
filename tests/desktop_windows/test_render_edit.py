@@ -1,0 +1,137 @@
+"""Installed NSIS application, bundled runtime, real WebView2 and the example curves.
+
+Timings are Enter -> visible SVG geometry in the DOM. The subsequent frame is an
+opportunity to paint, not confirmation by the display compositor. The nightly
+gate checks every edit, including the actual mounted SVG, independent of load.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import platform
+import shutil
+from pathlib import Path
+
+from _webdriver import KEY_ENTER
+
+# One observer per edit. Register before the trusted key event, so the first
+# synchronous transform cannot be missed by a WebDriver round trip.
+ARM = r"""
+const size = arguments[0];
+const one = (selector, root = document) => {
+  const all = root.querySelectorAll(selector);
+  if (all.length > 1) throw new Error('ambiguous ' + selector);
+  return all[0];
+};
+const title = () => one('[data-element-svg] [id="axes_0.title"]');
+const curves = () => [0, 1].map(i =>
+  one('[data-element-svg] [id="axes_0.lines_' + i + '"] > path')?.getAttribute('d'));
+const input = one('[data-inspector-prop="fontsize"]');
+const before = title();
+const width = before.getBoundingClientRect().width;
+const previous = curves();
+if (!(width > 0) || !previous.every(d => d?.includes('L'))) throw new Error('missing title or series');
+input.focus();
+input.select();
+window.__editResult = new Promise(resolve => {
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !event.isTrusted || Number(input.value) !== size) {
+      resolve({problem: 'wrong input'});
+      return;
+    }
+    const start = event.timeStamp;
+    let first = null;
+    const observer = new MutationObserver(() => {
+      const current = title();
+      if (!current || !current.getClientRects().length) return;
+      if (first === null && Math.abs(current.getBoundingClientRect().width - width) > 1)
+        first = performance.now() - start;
+      if (current === before || !one('[data-authority="ready"]')) return;
+      observer.disconnect();
+      clearTimeout(timer);
+      const transform = one(':scope > g[transform]', current)?.getAttribute('transform');
+      const scale = /scale\(([\d.]+)\s+(-[\d.]+)\)/.exec(transform || '');
+      const paths = curves();
+      if (!scale || !current.querySelector('use') || +scale[1] !== -scale[2] ||
+          Math.abs(+scale[1] * 100 - size) > 1e-6 || !paths.every((p,i) => p === previous[i])) {
+        resolve({problem: 'wrong glyph size or changed curve'});
+        return;
+      }
+      const exact = performance.now() - start;
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve({
+        size, first, exact, afterFrames: performance.now() - start,
+        stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
+      })));
+    });
+    observer.observe(document.body, {subtree:true, childList:true, attributes:true,
+      attributeFilter:['transform', 'data-authority']});
+    const timer = setTimeout(() => {
+      observer.disconnect();
+      resolve({problem: 'no new authoritative SVG'});
+    }, 15000);
+  }, {once:true, capture:true});
+});
+"""
+
+
+def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
+    source = Path(__file__).resolve().parents[2] / "examples" / "figures"
+    for name in (
+        "fig1_kinetics.py",
+        "fig2_comparison.py",
+        "paper_style.py",
+        "tavotto_registry.json",
+    ):
+        shutil.copy2(source / name, project_dir / name)
+    d = desktop_app.launch("--open", str(project_dir))
+    d.wait_js(
+        """const card = document.querySelector('[data-card="Fig1_kinetics.pdf"]');
+        if (card) card.focus(); return !!card && document.activeElement === card""",
+        timeout=60,
+        what="focus example card",
+    )
+    d.chord(KEY_ENTER)
+    pos = d.wait_js(
+        """const title = document.querySelector('[data-element-svg] [id="axes_0.title"]');
+        const r = title?.getBoundingClientRect();
+        return r?.width && document.querySelector('[data-authority="ready"]')
+            ? [r.x+r.width/2,r.y+r.height/2] : null""",
+        timeout=90,
+        what="ready title",
+    )
+    d.click_at(*pos)
+    d.wait_js(
+        """return !!document.querySelector('[data-inspector-prop="fontsize"]')""",
+        what="title inspector",
+    )
+    rows = []
+    target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
+    try:
+        for i in range(60):
+            size = (81 + 30 * (i % 2) + i // 2) / 10
+            d.js(ARM, size)
+            d.cdp("Input.insertText", {"text": str(size)})
+            d.chord(KEY_ENTER)
+            row = d.js_async("window.__editResult.then(arguments[arguments.length - 1])")
+            rows.append(row)
+            assert row.get("size") == size and row.get("stable"), (i, row)
+            assert (
+                row["first"] is not None and 0 <= row["first"] <= row["exact"] <= row["afterFrames"]
+            )
+    finally:
+        if target:
+            out = Path(target)
+            out.mkdir(exist_ok=True, parents=True)
+            report = {
+                "sha": os.environ.get("GITHUB_SHA"),
+                "os": platform.platform(),
+                "clock": "trusted Enter to SVG DOM and two animation frames, excludes display",
+                "requested": 60,
+                "rows": rows,
+            }
+            (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
+    for key in ("first", "exact", "afterFrames"):
+        times = sorted(row[key] for row in rows)
+        print(key, {f"p{p}": times[math.ceil(p * len(times) / 100) - 1] for p in [50, 95, 99]})
