@@ -236,7 +236,7 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     expect(previewSession()!.awaitKey).toBe(renderKeyOf(livePanel()))
   })
 
-  it('子图整体拖动、箭头整体拖动同样是「零后端 → 一次定稿」', () => {
+  it('子图整体拖动、箭头整体拖动同样是「零后端 → 一次定稿」', async () => {
     startAxesDrag(down(0, 0), livePanel(), axesEl, layout, 'move')
     dragTo(40, 20, 100)
     expect(engineRender).not.toHaveBeenCalled()
@@ -249,8 +249,11 @@ describe('pointerup：一次权威渲染，用最后一帧的值', () => {
     dragTo(30, 15, 100)
     expect(engineRender).not.toHaveBeenCalled()
     fire('pointerup', 30, 15)
-    expect(engineRender).toHaveBeenCalledTimes(1)
     expect(overrideOf('axes_0.arrows_3', 'endpoints_frac')).toBeDefined()
+    // 上一次松手的回包还在微任务里。编辑立即提交，定稿在上一张完成后发送，必须包含两次拖动。
+    expect(engineRender).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(engineRender).toHaveBeenCalledTimes(1))
+    expect(engineRender.mock.calls[0][1]).toEqual(livePanel().overrides)
   })
 
   it('子图**缩放**不做 SVG 假预览，但最终 patch 与覆盖层线框仍然正确', () => {

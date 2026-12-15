@@ -17,7 +17,7 @@ import {
   type TxnAnchor,
 } from '@/store/documentStore'
 import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
-import { requestRender } from '@/store/renderScheduler'
+import { hasScheduledRender, pruneScheduledRenders, requestRender } from '@/store/renderScheduler'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
@@ -212,7 +212,8 @@ function liveRenderKeys(objects: readonly CanvasObject[]): Set<string> {
   }
   add(objects)
   // 非激活画布的面板也在渲染（常驻图层），它们的条目同样不能被清掉
-  for (const c of useDocumentStore.getState().canvases) add(c.objects)
+  const { canvases, activeCanvasId } = useDocumentStore.getState()
+  for (const c of canvases) if (c.id !== activeCanvasId) add(c.objects)
   return keys
 }
 
@@ -256,7 +257,8 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     liveNativeAssets,
   )) {
     const want = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, figureOriginFor(panel), panel.chartFrame?.renderProfile)
-    const state = store.byKey[renderKeyOf(panel)]
+    const key = renderKeyOf(panel)
+    const state = store.byKey[key]
     // `svgEvicted` 打断这条跳过：这一版确实画出来过（lastPatches 对得上、
     // manifest 与几何权威都在），但它的 SVG payload 被内存预算清掉了。撤销
     // 回到这一档时**不重画就没有矢量图可挂**——桌面 / playground 还能走引擎
@@ -264,8 +266,11 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     // 档有缓存位图），画面会直接空掉。ADR 0022 §8 允许「重新请求」，这就是它。
     // 重画成功后 `svgEvicted` 归 false，而那一版此刻已经 live，被 pin 住不会
     // 再被驱逐——不会来回拉锯。
-    if (state && !state.svgEvicted && (state.lastPatches === want || state.wantPatches === want))
-      continue
+    if (state && (state.lastPatches === want || state.wantPatches === want)) {
+      // 被驱逐的 payload 只补一次。传输失败后留给显式重试，不让同步 effect 自我触发。
+      if (!state.svgEvicted || state.status === 'rendering' || state.status === 'error' || hasScheduledRender(panel.id, key))
+        continue
+    }
     // 进入编辑态的首次渲染立即发出，其余（打字等）走防抖
     const purpose = renderPurposeOf(
       panel,
@@ -283,7 +288,9 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     else requestRender(panel, !state)
   }
   // 编辑期每改一个值就多一条变体（各带一份 SVG）：没人再引用的当场清掉
-  useRenderStore.getState().prune(liveRenderKeys(objects))
+  const live = liveRenderKeys(objects)
+  pruneScheduledRenders(live)
+  useRenderStore.getState().prune(live)
   // 诊断：三个变体身份的采样点就挂在这里——同步这一轮**本来就只在真状态
   // 变化时跑**，而 sampleDisplayState 载荷没变就不记，于是稳态下它一条都不写。
   // 不挂在 React render 里：那会在每一帧算一遍 JSON（ADR 0016 §15）

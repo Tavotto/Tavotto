@@ -111,11 +111,65 @@ export type RenderPolicy = 'immediate' | 'defer' | 'none'
 const policyOf = (p: boolean | RenderPolicy | undefined): RenderPolicy =>
   p === true ? 'immediate' : p === false || p == null ? 'defer' : p
 
+// 变体键包含每次编辑的值，单靠同键 busy 不能限制同一面板的连续定稿。
+// 一个面板只保留正在执行的一次和最后一个待发任务，不阻塞其他面板。
+type Pending = { key: string; run: () => void }
+type Active = { key: string; fileId: string; epoch: number; load: number; next?: Pending }
+const active = new Map<string, Active>()
+const timerKeys = new Map<string, { key: string; epoch: number }>()
+
+function panelRequests(panel: PanelObject, key: string) {
+  const { get, patch, render } = useRenderStore.getState()
+  const { id, fileId } = panel
+  const epoch = renderEpoch()
+  const load = useDocumentStore.getState().loadSeq
+
+  const send: typeof render = async (...args) => {
+    if (epoch !== renderEpoch() || load !== useDocumentStore.getState().loadSeq) return
+    const running = active.get(id)
+    if (running?.epoch === epoch && running.load === load && running.fileId === fileId && get(running.key).status === 'rendering') {
+      // 同键的低清 → 定稿、后台 → 前台仍由 renderStore 自己合并。
+      if (running.key === key) return render(...args)
+      const reservation = get(key)
+      running.next = { key, run: () => {
+        if (get(key) === reservation && !useRenderStore.getState().stopped[fileId]) void send(...args)
+      } }
+      return
+    }
+    const request = render(...args)
+    if (get(key).status !== 'rendering') return request
+    const owner: Active = { key, fileId, epoch, load }
+    active.set(id, owner)
+    try {
+      await request
+    } finally {
+      if (active.get(id) === owner) {
+        active.delete(id)
+        owner.next?.run()
+      }
+    }
+  }
+  return { get, patch, render: send }
+}
+
+/** 同一变体可能仍被另一画布引用，按所有活面板一起判断。 */
+export function pruneScheduledRenders(live: Set<string>) {
+  for (const [id, timer] of timerKeys) {
+    if (timer.epoch !== renderEpoch() || !live.has(timer.key)) cancelScheduledRender(id)
+  }
+  for (const running of active.values()) {
+    if (running.next && !live.has(running.next.key)) running.next = undefined
+  }
+}
+
 /** 取消该面板挂起的防抖渲染（占位的 wantPatches 不动——那是同步器的跳过判据）。 */
 export function cancelScheduledRender(panelId: string): void {
   window.clearTimeout(timers.get(panelId))
   timers.delete(panelId)
   timerFiles.delete(panelId)
+  timerKeys.delete(panelId)
+  const running = active.get(panelId)
+  if (running) running.next = undefined
 }
 
 /**
@@ -130,8 +184,12 @@ export function stopBuildOf(fileId: string): void {
 }
 
 /** 有没有面板还挂着防抖计时器（测试与诊断用；产品路径不读它）。 */
-export function hasScheduledRender(panelId: string): boolean {
-  return timers.has(panelId)
+export function hasScheduledRender(panelId: string, key?: string): boolean {
+  const timer = timerKeys.get(panelId)
+  const running = active.get(panelId)
+  const scheduled = timer?.epoch === renderEpoch() ? timer.key
+    : running?.epoch === renderEpoch() ? running.next?.key : undefined
+  return scheduled !== undefined && (key === undefined || scheduled === key)
 }
 
 /**
@@ -145,8 +203,8 @@ export function requestRender(
   purpose: RenderPurpose = 'foreground',
 ) {
   const policy = policyOf(immediate)
-  const store = useRenderStore.getState()
   const key = renderKeyOf(panel)
+  const store = panelRequests(panel, key)
   const origin = figureOriginFor(panel)
   const guard = origin === undefined ? adoptionGuardOf(panel) : undefined
   const want = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, origin, panel.chartFrame?.renderProfile)
@@ -182,6 +240,7 @@ export function requestRender(
   const render = store.render
   const fire = () => {
     timers.delete(panel.id)
+    timerKeys.delete(panel.id)
     timerFiles.delete(panel.id)
     if (!owner.still()) return
     const entry = useRenderStore.getState().byKey[key]
@@ -207,6 +266,7 @@ export function requestRender(
   else {
     timers.set(panel.id, window.setTimeout(fire, DEBOUNCE_MS))
     timerFiles.set(panel.id, panel.fileId)
+    timerKeys.set(panel.id, { key, epoch })
   }
 }
 

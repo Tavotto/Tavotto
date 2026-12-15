@@ -51,6 +51,19 @@ import { classifyArtifactFailure } from '@/lib/artifactReason'
 /** 回包到达时用户已点「停止」：内部信号，走 `render()` 的 catch 统一收尾，不外露 */
 class RenderStoppedError extends Error {}
 
+/** 即使替代传输不实现 abort，看门狗和「停止」也必须能结束本地等待。 */
+function untilAbort<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(new RenderStoppedError())
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
+    request.then(
+      (value) => { signal.removeEventListener('abort', cancel); resolve(value) },
+      (error) => { signal.removeEventListener('abort', cancel); reject(error) },
+    )
+  })
+}
+
 export type RenderStatus = 'idle' | 'rendering' | 'ready' | 'error'
 
 const PREPARING_STAGES: readonly PreparingStage[] = ['environment', 'starting']
@@ -285,12 +298,17 @@ function renderSourceOf(render: PanelRender): string { return sourceKey(render.f
  * preserveAspectRatio=none 才能精确铺满面板框（面板宽高由文档决定）。
  */
 function prepareSvg(text: string): string {
-  return text.replace(/<svg([^>]*)>/, (_m, attrs: string) => {
-    // 要写的三个属性先全部拿掉再写：原文已经带着其中哪个的话，拼上去就是重复属性，
-    // 整份 SVG 在 XML 解析里是错的（Codex #679：时间线缩略图就栽在这上面）
-    const cleaned = attrs.replace(/\s(?:width|height|preserveAspectRatio|style)="[^"]*"/g, '')
-    return `<svg${cleaned} preserveAspectRatio="none" style="width:100%;height:100%;display:block">`
-  })
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+  const root = doc.documentElement
+  if (root?.nodeName !== 'svg' || (root.namespaceURI && root.namespaceURI !== 'http://www.w3.org/2000/svg') ||
+      doc.getElementsByTagName('parsererror').length) {
+    throw new EngineError('The rendered SVG preview is invalid.', '', 'render_preview_invalid')
+  }
+  root.removeAttribute('width')
+  root.removeAttribute('height')
+  root.setAttribute('preserveAspectRatio', 'none')
+  root.setAttribute('style', 'width:100%;height:100%;display:block')
+  return new XMLSerializer().serializeToString(root)
 }
 
 /** 通知轨提醒（`lib/workdirHintNotice`）要的两个 store 句柄：由持有它们的这一层递进去，lib 不 import store */
@@ -442,6 +460,13 @@ const inflight = new Map<
   string,
   {
     busy: boolean
+    fileId: string
+    /** 只有调度器的画布预览才随消费者离开而失效；显式请求（写回等）有自己的所有者。 */
+    previewOnly: boolean
+    unused?: boolean
+    /** 同键排在后面的调用方也要等整条链落定，不能把「已经排队」当成渲染完成。 */
+    settled?: Promise<void>
+    finish?: () => void
     queued: { patches: unknown[]; previewDpi?: number; seq: number; purpose: RenderPurpose } | null
     /** 此刻那次尝试的 abort（`invalidateInflight` 用；看门狗用的是同一个） */
     abort?: () => void
@@ -449,6 +474,15 @@ const inflight = new Map<
     stopped?: boolean
   }
 >()
+
+/** 先撤销回包资格，再中止传输。同键立即重建时，旧请求的 finally 不得释放新的槽位。 */
+function discardRender(key: string) {
+  const slot = inflight.get(key)
+  if (!slot) return
+  inflight.delete(key)
+  slot.queued = null
+  slot.abort?.()
+}
 
 /**
  * 每个文件保留的近期精确变体档数。撤销一步、版本恢复一格几乎总落在这几档里，
@@ -670,7 +704,10 @@ const lastRenderProgress = new Map<string, number>()
 
 /** `render.progress` 到达：续上该文件所有在等的渲染请求（含排在同一次 build 后面的重试） */
 export function noteRenderProgress(fileId: string): void {
-  lastRenderProgress.set(fileId, Date.now())
+  for (const slot of inflight.values()) if (slot.fileId === fileId) {
+    lastRenderProgress.set(fileId, Date.now())
+    break
+  }
 }
 
 /**
@@ -743,7 +780,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     const live = Object.entries(get().byKey).some(
       ([key, r]) => r.fileId === fileId && (r.status === 'rendering' || inflight.get(key)?.busy === true),
     )
-    if (!live) get().noteBuilding(fileId, null)
+    if (!live) {
+      lastRenderProgress.delete(fileId)
+      if (get().building[fileId]) get().noteBuilding(fileId, null)
+    }
   },
 
   stopBuild: (fileId) => {
@@ -783,8 +823,11 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 而显得最新，把 latest 拽回去（撤销之后画面弹回对齐后的样子）。
     let seq = ++requestSeq
     const epochAtStart = projectEpoch
-    const slot = inflight.get(key) ?? { busy: false, queued: null }
+    const slot = inflight.get(key) ?? { fileId, busy: false, previewOnly: epoch !== undefined, queued: null }
+    const ownsSlot = () => epochAtStart === projectEpoch && inflight.get(key) === slot
     inflight.set(key, slot)
+    if (epoch === undefined) slot.previewOnly = false
+    slot.unused = false
     if (slot.busy) {
       // 同一变体的重复请求：只有 dpi 可能不同（patches 相同才是同一个键），
       // 排在后面的那次说了算——松手后的定稿渲染必须盖住拖动中的低清那次
@@ -795,7 +838,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         seq,
         purpose: purpose === 'foreground' || slot.queued?.purpose === 'foreground' ? 'foreground' : 'neighbour',
       }
-      return
+      slot.settled ??= new Promise<void>((resolve) => { slot.finish = resolve })
+      return slot.settled
     }
     slot.busy = true
     const patch = get().patch
@@ -856,11 +900,12 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           }
           // 性能探针（ADR 0075）：松手 → 图落定那段时间的第一个时刻
           perfHandle = perfRenderBegin(key, current.length)
-          const res = transport
-            ? await transport.render(fileId, current, opts)
-            : await engineRender(fileId, current, opts)
+          const res = await untilAbort(transport
+            ? transport.render(fileId, current, opts)
+            : engineRender(fileId, current, opts), ctrl.signal)
+          if (!ownsSlot() || slot.unused) return
           // 回包与「停止」赛跑、回包先到（传输层不认 abort 时也走这里）：用户已经说停，这一版不上屏，按停止收尾
-          if (slot.stopped) throw new RenderStoppedError()
+          if (slot.stopped || watchdog.timedOut()) throw new RenderStoppedError()
           const sentOrigin = figureOrigin
           const adoptedOrigin = sentOrigin !== undefined ? verifyFigureOriginRender(sentOrigin, res) : undefined
           if (chart && (typeof res.chart_revision !== 'string' || !res.chart_revision || !res.manifest ||
@@ -876,10 +921,13 @@ export const useRenderStore = create<RenderState>((set, get) => ({
               throw new ArtifactValidationError('reconstruction_changed')
             }
           }
+          // 先过字节闸（ADR 0022），再验 XML。损坏的图不能推进几何、历史来源或执行凭证。
+          const guarded = resolvePreview(res)
+          const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg)
           perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏
-          if (epochAtStart !== projectEpoch || ctrl.signal.aborted) return
+          if (!ownsSlot() || ctrl.signal.aborted) return
           if (executionOwner.still()) observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart)
           if (adoptedOrigin !== undefined && sentOrigin !== undefined && executionOwner.still()) {
             // The cold replay adopted the replayed receipt: re-point the
@@ -935,16 +983,12 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           noticeWorkdirHint(workdirHintOwner(projectAtStart, key), res.workdir_hint, projectAtStart, workdirHintDeps())
           // 脚本写已有文件被拒（别的程序占着 / 只读），图照常出：通知轨一枚胶囊说这次没写进去，同一组文件只提醒一次
           noticeLockedWrites(lockedWriteOwner(projectAtStart, key), res.locked_writes, { ui: useUiStore.getState() })
-          // 二道闸（ADR 0022）：后端的 pre-read 闸才是第一道保护，这里拦的是
-          // 「字节已经进了浏览器进程」之后的那一步——绝不 prepareSvg + 存进
-          // store + 塞进 DOM。判据收在 `resolvePreview` 一处。
-          const guarded = resolvePreview(res)
           next.preview = guarded.preview
           // 这一版刚画完，无论拿没拿到 SVG，它都不再是「被预算清掉的那一版」
           // ——留着 true 会让同步器一轮一轮地重排渲染（老后端从不返回 svg）。
           next.svgEvicted = false
           if (guarded.svg != null) {
-            next.svg = prepareSvg(guarded.svg)
+            next.svg = prepared
             // 记账用**原文**的字节数：`prepareSvg` 只改了 <svg> 头上那几十字节，
             // 而后端给的 `preview.svg_bytes` 与硬闸量的是同一个东西
             next.svgBytes = svgPayloadBytes(guarded.svg, guarded.preview)
@@ -1021,7 +1065,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             code: watchdog.timedOut() ? 'timeout' : slot.stopped ? 'stopped' : err instanceof EngineError ? err.code : 'unknown',
           })
           // 换过项目：旧项目的失败同样不落进当前项目（条目、确认框、排队的重试都不要）
-          if (epochAtStart !== projectEpoch) return
+          if (!ownsSlot() || slot.unused) return
           // 用户点了「停止」：不是失败，不留错误块、不弹提示。变体条目回到发请求之前的样子（有过一版就仍是那一版，没有就 idle），
           // `wantPatches` 记成这一版——同步器据此不会立刻把它又发出去。停止之后才排进来的新请求照常往下跑
           if (slot.stopped) {
@@ -1104,7 +1148,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             failSeq: ++failureSeq,
             // 计算图的来源/配对可能已失效；终态失败后旧图只能显示。
             // 保留 lastPatches，避免同步器把这次失败当作尚未请求而自动重试。
-            ...(chart || figureOrigin !== undefined ? { stale: true } : {}),
+            ...(chart || figureOrigin !== undefined || (err instanceof EngineError && err.code === 'render_preview_invalid')
+              ? { stale: true } : {}),
             ...(artifactValidation ? { stale: true, manifest: null, svg: null, svgBytes: 0, svgSeq: 0 } : {}),
             code: err instanceof EngineError || err instanceof ArtifactValidationError ? err.code : '',
             module: err instanceof EngineError ? err.module : '',
@@ -1127,7 +1172,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         } finally {
           watchdog.clear()
         }
-        if (slot.queued == null) break
+        if (!ownsSlot() || slot.queued == null) break
         current = slot.queued.patches
         dpi = slot.queued.previewDpi
         seq = slot.queued.seq
@@ -1136,6 +1181,14 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       }
     } finally {
       slot.busy = false
+      slot.finish?.()
+      if (ownsSlot()) {
+        inflight.delete(key)
+        // 无人再要的中间值既不推进 latest，也不能永远钉在 rendering。
+        if (slot.unused) {
+          patch(key, { status: get().byKey[key]?.lastPatches != null ? 'ready' : 'idle', wantPatches: null })
+        }
+      }
       // **松手之后再收一趟**：上面每一次成功都在自己的 busy pin 底下跑的
       // 驱逐，漏掉的恰好是自己这一份。晚到的旧变体（12 MiB）+ 已上屏的最新
       // 版（12 MiB）= 24 MiB 卡在 16 MiB 的每文件预算之上，而在下一次渲染
@@ -1144,7 +1197,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       // 排队链（`slot.queued`）里每一轮也各漏一份，同样由这一趟兜底：busy
       // 在整条链上一直是 true，那是对的（该键确实还在渲染），所以收敛点只能
       // 放在链走完之后。没超预算时它一个 set 都不发，代价是一次纯读。
-      get().evictSvgBudget()
+      if (epochAtStart === projectEpoch) get().evictSvgBudget()
       // 这个变体落定了（busy 已松开）。右下角的失败卡（`RenderFailureCard`）直接读这里的条目，成功后条目不再是
       // error，卡自己消失，不需要在这里撤什么
       if (epochAtStart === projectEpoch) {
@@ -1207,7 +1260,9 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         for (const [k, v] of Object.entries(byKey)) {
           if (v.fileId !== id) continue
           delete recent[renderSourceOf(v)]
+          discardRender(k)
           byKey[k] = { ...v, stale: true, lastPatches: null, wantPatches: null, deferredPatches: null,
+            ...(v.status === 'rendering' ? { status: 'idle' as const } : {}),
             ...(v.artifactValidation ? { manifest: null, svg: null, svgBytes: 0, svgSeq: 0 } : {}) }
           touched++
         }
@@ -1227,7 +1282,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       for (const [k, v] of Object.entries(byKey)) {
         if (v.fileId !== fileId) continue
         delete byKey[k]
-        inflight.delete(k)
+        discardRender(k)
       }
       const tracked = { ...s.tracked }
       const latest = { ...s.latest }
@@ -1256,6 +1311,23 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 那几个变体，而驱逐正是靠它认「哪份 payload 现在有人在看」
     liveKeys.clear()
     for (const k of live) liveKeys.add(k)
+    // 正在改同一个文件时让当前请求收尾，避免 abort HTTP 后服务端仍在画，
+    // 前端却误以为可以一直送新任务。最后一个面板关掉才主动取消本地等待。
+    const consumers = new Set<string>()
+    for (const key of live) {
+      const entry = get().byKey[key]
+      if (entry) consumers.add(entry.fileId)
+    }
+    for (const [key, slot] of inflight) {
+      if (!slot.previewOnly) continue
+      slot.unused = !live.has(key)
+      if (!slot.unused) continue
+      slot.queued = null
+      if (!consumers.has(slot.fileId)) {
+        discardRender(key)
+        get().patch(key, { status: get().byKey[key]?.lastPatches != null ? 'ready' : 'idle', wantPatches: null })
+      }
+    }
     const s = get()
     const keep = (key: string, v: PanelRender) =>
       live.has(key) ||
@@ -1321,14 +1393,14 @@ export const useRenderStore = create<RenderState>((set, get) => ({
 
   invalidateInflight: () => {
     projectEpoch += 1
-    for (const slot of inflight.values()) slot.abort?.()
-    inflight.clear()
+    for (const key of inflight.keys()) discardRender(key)
+    lastRenderProgress.clear()
   },
 
   clear: () => {
     projectEpoch += 1
     lastRenderProgress.clear()
-    inflight.clear()
+    for (const key of inflight.keys()) discardRender(key)
     liveKeys.clear()
     set({
       byKey: {},
@@ -1356,8 +1428,7 @@ export function rejectArtifactRenders(fileId: string, guard: AdoptionGuard, erro
     if ('policy' in guard && classifyArtifactFailure(error).recoverability === 'needs_review' &&
         r.artifactValidation && 'policy' in r.artifactValidation &&
         r.artifactValidation.reconstructionSha256 !== guard.reconstructionSha256) continue
-    const slot = inflight.get(key)
-    if (slot) { slot.queued = null; slot.abort?.() }
+    discardRender(key)
     store.patch(key, {status:'error',code:'artifact_source_unavailable',error:message,
       stale:true,manifest:null,svg:null,svgBytes:0,svgSeq:0})
     for (const [id, png] of Object.entries(useMountedPngStore.getState().byPanel)) {
