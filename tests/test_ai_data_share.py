@@ -128,3 +128,43 @@ def test_shares_are_percent_of_each_whole():
     assert two["parts"] == {"p": [25.0, 100.0], rest: [75.0, 0.0]}
     bars = T.composition_bars(two, two["order"], True)
     assert bars[rest][1] == [25.0, 100.0]
+
+
+def _answers(tmp_path, text, hint, columns, picks):
+    from tavotto.engine import ai_data_figure as adf, ai_data_roles as R
+
+    p = tmp_path / "t.csv"
+    p.write_text(text, encoding="utf-8")
+    entry = adf.profile_folder(tmp_path).tables[0]
+    values = adf.inspect_data_source(p, v2=True)
+    cols = [{"name": c, "role": r} for c, r in columns.items()]
+    shape = R.validate_roles_shape({"columns": cols, "picks": picks, "cells": []})
+    return R.derive(entry, values, R.Judgement(shape), hint).to_payload("t.csv")["answers"]
+
+
+POS_ROLES = {"treatment": "group", "positive": "measure", "total": "measure"}
+
+
+def test_ai_picking_part_and_whole_as_y_does_not_undo_the_shares(tmp_path):
+    """真机评测 RC-H04：模型把部分与整体都点成纵轴（6 次里 2 次）→ 不采纳这两项，仍画占比。"""
+    a = _answers(
+        tmp_path,
+        POSITIVE,
+        "各处理组阳性所占的比例",
+        POS_ROLES,
+        {"y": ["positive", "total"], "x": "none"},
+    )
+    assert "y" not in a and a.get("x") != "none"
+
+
+def test_without_share_wording_the_ai_picks_are_adopted(tmp_path):
+    a = _answers(
+        tmp_path, POSITIVE, "比较各组", POS_ROLES, {"y": ["positive", "total"], "x": "none"}
+    )
+    assert a.get("y") == ["positive", "total"]
+
+
+def test_an_explicit_veto_of_the_whole_is_respected(tmp_path):
+    roles = {**POS_ROLES, "total": "other"}
+    a = _answers(tmp_path, POSITIVE, "阳性所占的比例", roles, {"y": ["positive"], "x": "none"})
+    assert a.get("y") in ("positive", ["positive"]) and a.get("x") == "none"  # 照旧采纳
