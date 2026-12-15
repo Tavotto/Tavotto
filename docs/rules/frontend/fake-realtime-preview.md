@@ -53,6 +53,10 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
   缩放的钉对角用它（见 `legend-entries-and-binding.md`）。
 * **重放预览用 `useLayoutEffect`**（`PanelView` 的 `mountedEditSvg` 那个 effect）：新 DOM 挂上与重放
   在同一帧绘制之前完成；passive effect 可能先画出一帧没有预览的新图。
+* **撤销与失败**。手势收尾或切换面板后，仍显示的预览按面板保留每项修改的最终依据。
+  文档撤销其依据时，在下一次绘制前还原原始节点并清掉该面板未写入的帧。一般渲染失败可继续
+  显示有依据的预览。收到损坏的 SVG 时必须显示上一份完整有效图，保留正式编辑、历史和错误提示。
+  由 `dragReleaseSnapback.test.tsx` 与 `svgPreviewStore.test.ts` 覆盖。
 * **换一版 SVG 先解码它嵌着的位图**（`lib/useDecodedSvg`，2026-09-25 用户报「松手后整张图
   糊一下」）：imshow / pcolormesh 在预览 SVG 里是 `<image href="data:…">`，innerHTML 一换
   浏览器异步解码，那一两帧是空白 / 低清的中间态。新字符串到了先用离屏 `Image.decode()`

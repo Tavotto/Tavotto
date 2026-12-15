@@ -201,19 +201,19 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 文档里，就地还原（QA STATE-04-B1）。依赖是渲染键（= overrides 的内容），不是 obj
   // 引用；判据收在 svgPreviewStore。
   const docKey = renderKeyOf(obj)
-  useEffect(() => {
+  useLayoutEffect(() => {
     settleUnbackedCommit(panelId, obj.overrides)
     settleUnbackedPalettePreview(panelId, obj.overrides)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey, panelId])
 
   // 权威渲染失败：等不到那一版 SVG 了，会话就地收尾。
-  // **预览留在画布上**——文档里已经是用户要的值，把预览撤掉会让画布与属性页
-  // 各说各话；渲染失败本身由角标表达，用户可以继续编辑或重试。
+  // 响应损坏时，第一帧就应显示上一张未被临时变换的有效 SVG。正式编辑留在文档。
   const renderStatus = displayRender?.status
-  useEffect(() => {
-    if (renderStatus === 'error') settleFailedAuthority(panelId)
-  }, [renderStatus, panelId])
+  const renderCode = displayRender?.code
+  useLayoutEffect(() => {
+    if (renderStatus === 'error') settleFailedAuthority(panelId, renderCode)
+  }, [renderStatus, renderCode, panelId])
   // 有图内修改、或脚本已领先磁盘文件时，显示都必须走引擎产物。
   // 只带基线的面板除外——磁盘文件已经是那个样子，继续用 /api/render 更省。
   // runtime 面板（ADR 0013）没有磁盘文件：本会话跑过（rev>0）就走引擎产物。

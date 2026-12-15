@@ -21,7 +21,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
-import { flushPreviewFrame, resetPreview } from '@/store/svgPreviewStore'
+import { flushPreviewFrame, previewPanelIds, previewSession, resetPreview } from '@/store/svgPreviewStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -130,6 +130,42 @@ afterEach(() => {
 })
 
 describe('松手之后、新图到达之前', () => {
+  it.each(['render_preview_invalid', 'worker_exited'])('失败 %s 后撤销，画面与文档一起恢复', async code => {
+    await show()
+    const original = titleNode()
+    expect(original).not.toBeNull()
+    const base = tf()
+    let finish!: (value: unknown) => void
+    engineRender.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    startElementDrag(down(), livePanel(), textEl, layout)
+    fire('pointermove', 180, 90)
+    flushPreviewFrame()
+    const moved = tf()
+    expect(moved).not.toBe(base)
+    fire('pointerup', 180, 90)
+    await show()
+    const key = renderKeyOf(livePanel())
+    expect(livePanel().overrides).toHaveLength(1)
+    if (code === 'render_preview_invalid') {
+      await act(async () => finish({ rev: 2, manifest, svg: '<svg><g></svg>' }))
+    } else {
+      await act(async () => useRenderStore.getState().patch(key, { status: 'error', code, error: 'worker exited' }))
+    }
+    await show()
+    expect(useRenderStore.getState().get(key)).toMatchObject({ status: 'error', code })
+    expect(previewSession()).toBeNull()
+    expect(titleNode()).toBe(original)
+    expect(livePanel().overrides).toHaveLength(1)
+    expect(tf()).toBe(code === 'render_preview_invalid' ? base : moved)
+    await act(async () => { useDocumentStore.getState().undo() })
+    await show()
+    flushPreviewFrame()
+    expect(livePanel().overrides).toEqual([])
+    expect(titleNode()).toBe(original)
+    expect(tf()).toBe(base)
+    expect(previewPanelIds()).toEqual([])
+  })
+
   it('提交让面板重渲：SVG 节点不重建，预览位移一直挂着（不弹回原位）', async () => {
     await show()
     const before = titleNode()
