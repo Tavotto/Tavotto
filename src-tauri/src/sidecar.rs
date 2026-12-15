@@ -665,6 +665,27 @@ mod tests {
     }
 
     #[test]
+    fn setup_failure_or_closed_window_reaps_an_already_started_engine() {
+        for setup_finished in [false, true] {
+            #[cfg(unix)]
+            let sc = fake(&["cat >/dev/null"]);
+            #[cfg(windows)]
+            let sc = fake(&["more >nul"]);
+            let (ready, window) = std::sync::mpsc::channel();
+            if setup_finished {
+                ready.send(()).unwrap();
+            }
+            drop(ready);
+            let win =
+                crate::main_after_setup(Some(window), || (!setup_finished).then_some(1), Some(&sc));
+            let reaped = sc.child.lock().unwrap().is_none() && sc.stdin.lock().unwrap().is_none();
+            sc.shutdown();
+            assert_eq!(win, None);
+            assert!(reaped, "setup_finished={setup_finished}");
+        }
+    }
+
+    #[test]
     fn poll_exit_after_shutdown_is_none_not_a_crash() {
         #[cfg(unix)]
         let sc = fake(&["cat >/dev/null"]);
