@@ -61,6 +61,7 @@ ENGINE_FILES = [
     "colorscale.py",
     "figcapture.py",
     "figrelations.py",
+    "glyphbox.py",
     "legendmodel.py",
     "manifest.py",
     "manifest_fields.py",

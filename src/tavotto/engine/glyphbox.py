@@ -20,13 +20,13 @@ matplotlib 的文字背景框包的是**排版框** `[末行基线 − descent, 
 
 from __future__ import annotations
 
-import functools
-
 from matplotlib.font_manager import findfont, get_font
 from matplotlib.patches import BoxStyle
 from matplotlib.text import Text
 from matplotlib.textpath import TextToPath
 from matplotlib.transforms import IdentityTransform
+
+import mixedtext
 
 _T2P = TextToPath()
 
@@ -35,26 +35,24 @@ CENTERINGS = ("glyph", "layout")
 
 
 def _kind(ch: str) -> str | None:
-    """`cjk` / `west` / `other`（不认识的文字）；空白、标点、符号不计（None）。"""
-    o = ord(ch)
-    if (
-        0x2E80 <= o <= 0x9FFF
-        or 0xAC00 <= o <= 0xD7AF
-        or 0xF900 <= o <= 0xFAFF
-        or 0xFF00 <= o <= 0xFFEF
-        or 0x20000 <= o <= 0x3FFFF
-    ):
+    """`cjk` / `west` / `other`（不认识的文字）；空白、标点、符号不计（None）。
+
+    中日韩字的判据是 `mixedtext.CJK_CHAR`（分段排与此处同一份，唯一出处）；谚文等不在里面的落到 `other`、退回排版框。"""
+    if mixedtext.CJK_CHAR.match(ch):
         return "cjk" if ch.isalnum() else None
     if ch.isdigit():
         return "west"
     if ch.isalpha():
+        o = ord(ch)
         return "west" if o < 0x0530 or 0x1E00 <= o <= 0x1FFF else "other"
     return None
 
 
-@functools.lru_cache(maxsize=1024)
 def _ink(s: str, fp) -> tuple[float, float]:
-    """参考字形的墨迹 (height, descent)，单位是点（`fp` 字号下）。`fp` 是调用方给的拷贝，缓存后不会再被改。"""
+    """参考字形的墨迹 (height, descent)，单位是点（`fp` 字号下）。
+
+    **不缓存**：`FontProperties` 的哈希不含 `rcParams` 的字体回退表，同一进程里脚本重跑 / `rc_context` 换了字体，
+    缓存会拿旧字体的 `H` / `中`，而全新 worker 没有缓存——热态 ≠ 重放。"""
     _, h, d = _T2P.get_text_width_height_descent(s, fp, ismath=False)
     return float(h), float(d)
 
@@ -65,22 +63,19 @@ def _root(fig):
     return fig
 
 
-def _probe(text, s: str, fig, linespacing):
+def _probe(text, s: str, fig):
     """matplotlib 自己排出来的排版框，在**末行基线**坐标里（像素，y 向上）：转角 0、左 / 基线对齐、原点处的探针。
 
     只用公开 API（与 `manifest` 的同类探针同口径）：`_get_layout` 的返回形状、3.11 起改用字体 OS/2 表定行高，
     每个版本都变过，照着重写一份必漂。"""
-    p = Text(
-        0,
-        0,
-        s,
-        fontproperties=text.get_fontproperties().copy(),
-        linespacing=linespacing,
-        parse_math=text.get_parse_math(),
-        rotation=0,
-        horizontalalignment="left",
-        verticalalignment="baseline",
-    )
+    p = Text(0, 0, s)
+    p.update_from(
+        text
+    )  # 字体、行距、公式解析：3.8–3.11 都能公开带过去（行距在 3.11 之前没有公开读法）
+    p.set_parse_math(text.get_parse_math())  # `update_from` 不抄这一项
+    p.set_rotation(0)
+    p.set_horizontalalignment("left")
+    p.set_verticalalignment("baseline")
     p.set_transform(IdentityTransform())
     p.set_figure(fig)
     return Text.get_window_extent(p)
@@ -107,12 +102,12 @@ def _span(text, y0: float, height: float) -> tuple[float, float]:
     fig = _root(text.get_figure())
     if fig is None or height <= 0:
         return y0, height
-    # `get_linespacing` 是 3.11 才有的公开读法；更早只有私有属性 `_linespacing`（构造参数名两边一样）
+    # `"normal"` 行距只在 3.11 起有（同时有了公开读法 `get_linespacing`）；更早的版本没有行距补的那半行
     ls = getattr(text, "get_linespacing", None)
-    ls = ls() if callable(ls) else getattr(text, "_linespacing", None)
+    ls = ls() if callable(ls) else None
     lines = s.split("\n")
-    below = -_probe(text, s, fig, ls).y0  # 末行基线到框底
-    above = _probe(text, lines[0], fig, ls).y1  # 首行基线到框顶（单行的排法）
+    below = -_probe(text, s, fig).y0  # 末行基线到框底
+    above = _probe(text, lines[0], fig).y1  # 首行基线到框顶（单行的排法）
     if len(lines) > 1 and ls == "normal":
         above += _line_gap(text.get_fontproperties(), fig.dpi) / 2
     refs = [r for r, k in (("H", "west"), ("中", "cjk")) if k in kinds] or ["H"]
@@ -135,7 +130,10 @@ def glyph_span(text, y0: float, height: float) -> tuple[float, float]:
 
 
 class GlyphRound(BoxStyle.Round):
-    """圆角框，按字形中线上下对称。`text` 是框所属的 `Text`（画的时候现取文字与字体）。"""
+    """圆角框，按字形中线上下对称。`text` 是框所属的 `Text`（画的时候现取文字与字体）。
+
+    不改 pickle：类不在 matplotlib 里，存档快照（`figcapture`，只收 matplotlib / numpy 的类）照用户自定义框样式
+    的老路放弃、编辑基础退回脚本跑完的样子。悄悄落成普通框反而更糟——快照与脚本自己存出来的图对不上。"""
 
     def __init__(self, pad=0.3, rounding_size=None, text=None):
         super().__init__(pad=pad, rounding_size=rounding_size)
@@ -144,18 +142,6 @@ class GlyphRound(BoxStyle.Round):
     def __call__(self, x0, y0, width, height, mutation_size):
         y0, height = glyph_span(self.text, y0, height)
         return super().__call__(x0, y0, width, height, mutation_size)
-
-    def __copy__(self):
-        return type(self)(self.pad, self.rounding_size, self.text)
-
-    def __deepcopy__(self, memo):
-        import copy
-
-        return type(self)(self.pad, self.rounding_size, copy.deepcopy(self.text, memo))
-
-    def __reduce__(self):
-        # pickle（存档快照）只收 matplotlib 的类（`figcapture.save_moment_module_allowed`）：落成普通圆角框
-        return (BoxStyle.Round, (self.pad, self.rounding_size))
 
 
 class GlyphSquare(BoxStyle.Square):
@@ -168,17 +154,6 @@ class GlyphSquare(BoxStyle.Square):
     def __call__(self, x0, y0, width, height, mutation_size):
         y0, height = glyph_span(self.text, y0, height)
         return super().__call__(x0, y0, width, height, mutation_size)
-
-    def __copy__(self):
-        return type(self)(self.pad, self.text)
-
-    def __deepcopy__(self, memo):
-        import copy
-
-        return type(self)(self.pad, copy.deepcopy(self.text, memo))
-
-    def __reduce__(self):
-        return (BoxStyle.Square, (self.pad,))
 
 
 GLYPH_STYLES = (GlyphRound, GlyphSquare)

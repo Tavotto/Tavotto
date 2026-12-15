@@ -370,8 +370,10 @@ print(json.dumps(out))
 
 
 def test_glyph_box_is_the_same_in_every_export_format():
-    """PNG（两个分辨率）/ SVG / PDF 真存一次：框相对 matplotlib 排版框挪的量一样（点，±0.3）——
-    矢量后端自己量字排排版框，居中的探针仍走公开 API，两者对得上。"""
+    """PNG（两个分辨率）/ SVG / PDF 真存一次：框相对 matplotlib 排版框挪的量一样（点，±0.4）。
+
+    矢量后端按自己的量字排排版框，居中的探针走公开 API（Agg 量字）：3.11 上两者逐点一致；3.8 / 3.10 的 SVG
+    差 0.38 pt（约 0.13 mm，补高量约 1.8 pt），容差按这个定。"""
     import json
     import os
     import subprocess
@@ -386,7 +388,7 @@ def test_glyph_box_is_the_same_in_every_export_format():
         ref = by_fmt["png@72"]
         assert ref[1] > 1, s  # 真的补高了
         for fmt, shift in by_fmt.items():
-            assert abs(shift[0] - ref[0]) <= 0.3 and abs(shift[1] - ref[1]) <= 0.3, (
+            assert abs(shift[0] - ref[0]) <= 0.4 and abs(shift[1] - ref[1]) <= 0.4, (
                 s,
                 fmt,
                 shift,

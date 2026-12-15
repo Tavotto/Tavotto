@@ -1681,38 +1681,29 @@ def _stroke(t, enabled, color, width):
 
 def _tv_glyph_kind(ch):
     # "cjk" / "west" / "other" (a script we cannot center); spaces, punctuation and symbols do not count.
-    o = ord(ch)
-    if (
-        0x2E80 <= o <= 0x9FFF
-        or 0xAC00 <= o <= 0xD7AF
-        or 0xF900 <= o <= 0xFAFF
-        or 0xFF00 <= o <= 0xFFEF
-        or 0x20000 <= o <= 0x3FFFF
-    ):
+    import re
+
+    if re.match("[\\u2e80-\\u2eff\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]", ch):
         return "cjk" if ch.isalnum() else None
     if ch.isdigit():
         return "west"
     if ch.isalpha():
+        o = ord(ch)
         return "west" if o < 0x0530 or 0x1E00 <= o <= 0x1FFF else "other"
     return None
 
 
-def _tv_glyph_probe(text, s, fig, linespacing):
+def _tv_glyph_probe(text, s, fig):
     # matplotlib's own layout box, in pixels, relative to the baseline of the last line.
     from matplotlib.text import Text
     from matplotlib.transforms import IdentityTransform
 
-    p = Text(
-        0,
-        0,
-        s,
-        fontproperties=text.get_fontproperties().copy(),
-        linespacing=linespacing,
-        parse_math=text.get_parse_math(),
-        rotation=0,
-        horizontalalignment="left",
-        verticalalignment="baseline",
-    )
+    p = Text(0, 0, s)
+    p.update_from(text)  # font, line spacing, math parsing: the public way to carry them over on 3.8-3.11
+    p.set_parse_math(text.get_parse_math())  # update_from does not copy it
+    p.set_rotation(0)
+    p.set_horizontalalignment("left")
+    p.set_verticalalignment("baseline")
     p.set_transform(IdentityTransform())
     p.set_figure(fig)
     return Text.get_window_extent(p)
@@ -1749,10 +1740,10 @@ def _tv_glyph_span(text, y0, height):
         if fig is None or height <= 0:
             return y0, height
         ls = getattr(text, "get_linespacing", None)
-        ls = ls() if callable(ls) else getattr(text, "_linespacing", None)
+        ls = ls() if callable(ls) else None
         lines = s.split("\\n")
-        below = -_tv_glyph_probe(text, s, fig, ls).y0
-        above = _tv_glyph_probe(text, lines[0], fig, ls).y1
+        below = -_tv_glyph_probe(text, s, fig).y0
+        above = _tv_glyph_probe(text, lines[0], fig).y1
         if len(lines) > 1 and ls == "normal":
             above += _tv_glyph_gap(text.get_fontproperties(), fig.dpi) / 2
         refs = [r for r, k in (("H", "west"), ("\\u4e2d", "cjk")) if k in kinds] or ["H"]
@@ -1769,7 +1760,7 @@ def _tv_glyph_span(text, y0, height):
 
 
 def _tv_glyph_style(rounded, pad, text):
-    # Box style centred on the letters (see _tv_glyph_span); pickles as matplotlib's plain round / square.
+    # Box style centred on the letters (see _tv_glyph_span).
     from matplotlib.patches import BoxStyle
 
     parent = BoxStyle.Round if rounded else BoxStyle.Square
@@ -1780,9 +1771,6 @@ def _tv_glyph_style(rounded, pad, text):
         def __call__(self, x0, y0, width, height, mutation_size):
             y0, height = _tv_glyph_span(text, y0, height)
             return parent.__call__(self, x0, y0, width, height, mutation_size)
-
-        def __reduce__(self):
-            return (parent, (self.pad,))
 
     return Glyph(pad=pad)
 

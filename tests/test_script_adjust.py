@@ -608,6 +608,14 @@ fresh = ax.text(0.5, 0.5, "Late\\nedit", fontsize=17, bbox=dict(boxstyle=Centere
 for prop, v in (("pad", 0.9), ("centering", "glyph")):
     o.HANDLERS[("text", "bbox_" + prop)][1](fresh, v)
 out["seq_center"] = [look(hot, True), look(cold, True), look(blk, True), look(fresh, True)]
+# 存档快照不收居中样式（类不在 matplotlib 里）：照用户自定义框样式的老路放弃、退回脚本跑完的样子，不悄悄落成普通框
+import figcapture
+out["snapshot_allowed"] = [figcapture.save_moment_module_allowed(type(x).__module__, type(x).__qualname__)
+                           for x in (hot.get_bbox_patch().get_boxstyle(), blk.get_bbox_patch().get_boxstyle())]
+# 字符归类逐码位一致（块里另写一份 CJK 区间，引擎取 mixedtext.CJK_CHAR）
+import glyphbox
+out["kind_mismatch"] = [chr(c) for c in range(0x20, 0x30000)
+                        if chr(c).isprintable() and ns["_tv_glyph_kind"](chr(c)) != glyphbox._kind(chr(c))][:5]
 print(json.dumps(out))
 """
 
@@ -630,7 +638,7 @@ def test_block_bbox_matches_the_engine():
     for prop, pair in got.items():
         if prop.startswith("seq_"):
             assert all(x == pair[0] for x in pair), prop
-        elif not prop.startswith("untouched_"):
+        elif not prop.startswith(("untouched_", "kind_", "snapshot_")):
             engine, block = pair
             assert engine == block, prop
     assert got["off"] == [None, None]
@@ -649,6 +657,8 @@ def test_block_bbox_matches_the_engine():
     assert got["center_off_custom"][0][5:] == ["Centered", 0.5]
     assert got["center_off_larrow"][0][5:] == ["LArrow", 0.5]
     assert got["seq_center"][0][5:7] == ["glyph-round", 0.9]
+    assert got["kind_mismatch"] == []
+    assert got["snapshot_allowed"] == [False, False]
 
 
 # ---------------------------------------------------------------------- 表态
