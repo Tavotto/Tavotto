@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 import _win32 as w
-from _webdriver import Driver
+from _webdriver import Driver, WebDriverError
 
 SHELL_WINDOW_CLASS = "Tauri Window"
 POLICY_KEY = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
@@ -73,6 +73,7 @@ class DesktopApp:
         self.inject_js: str | None = None
         #: 这条用例还没起过应用：第一次起来时先清掉 WebView2 里这个 origin 的本机存储（见 `launch`）
         self.fresh = True
+        self.close_save_clicked = False
 
     # ---------------------------------------------------------------- 环境
 
@@ -166,7 +167,12 @@ class DesktopApp:
         root = w.open_process(self.proc.pid, self.exe.name)  # Popen 自己也持着句柄：PID 此刻可信
         assert root is not None, "壳刚起来就没了"
         try:
-            self.tree = w.descendants(root)
+            known = {p.pid for p in self.tree}
+            for child in w.descendants(root):
+                if child.pid in known:
+                    child.close()
+                else:
+                    self.tree.append(child)
         finally:
             root.close()
 
@@ -211,17 +217,43 @@ class DesktopApp:
             self.driver.close()
             self.driver = None
 
-    def close_window(self, timeout: float = 60.0) -> int:
-        """与点标题栏 × 同一条消息（WM_CLOSE），等壳自己退出。回壳的退出码。"""
+    def close_window(self, timeout: float = 60.0, *, save_if_prompted: bool = False) -> int:
+        """发 WM_CLOSE，等壳退出。只有显式要求保存的用例才接手关窗询问。"""
         hwnd = self.hwnd()
-        self._detach()
+        self.close_save_clicked = False
+        if save_if_prompted:
+            # 在 WebView 就绪后才按需启动的渲染进程也要检查清理。早先的句柄保留到退出。
+            self._capture_tree()
+        else:
+            self._detach()
         w.post_close(hwnd)
+        deadline = time.monotonic() + timeout
+        if save_if_prompted:
+            assert self.driver is not None
+            # 落盘与新一轮重画之间仍可能有编辑。保持驱动连接，看到真实的保存按钮才点一次。
+            while self.proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    self.close_save_clicked = self.driver.js("""
+                        const buttons = document.querySelectorAll('[data-close-guard="save"]');
+                        if (buttons.length !== 1 || !buttons[0].checkVisibility() ||
+                            buttons[0].disabled) return false;
+                        buttons[0].click();
+                        return true;
+                    """)
+                except (OSError, WebDriverError):
+                    # 窗口正常退出也会让正在执行的 WebDriver 命令中断，仍须核对进程退出码。
+                    break
+                if self.close_save_clicked:
+                    break
+                time.sleep(0.2)
         try:
-            return self.proc.wait(timeout=timeout)
+            code = self.proc.wait(timeout=max(0.0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             raise AssertionError(
                 f"WM_CLOSE 之后 {timeout:.0f}s 壳还没退（关窗询问闸卡住？）"
             ) from None
+        self._detach()
+        return code
 
     def kill(self) -> None:
         """强杀壳（TerminateProcess）：没有关窗询问闸、没有 beforeunload、没有最后一次冲刷。"""

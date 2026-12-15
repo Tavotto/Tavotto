@@ -227,10 +227,19 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
         row["stage"] = "autosave"
         panel = d.js("return document.querySelector('[data-element-svg]')?.dataset.elementSvg")
         assert panel
-        wait_on_disk(desktop_app.data_dir, panel)
+        slot = wait_on_disk(desktop_app.data_dir, panel)
         row["stage"] = "close"
-        assert desktop_app.close_window() == 0
+        try:
+            assert desktop_app.close_window(save_if_prompted=True) == 0
+        finally:
+            row["save_clicked"] = desktop_app.close_save_clicked
         assert not desktop_app.leftovers()
+        row["stage"] = "saved_panel"
+        doc = json.loads(slot.read_text(encoding="utf-8"))
+        (saved,) = [
+            obj for canvas in doc["canvases"] for obj in canvas["objects"] if obj["id"] == panel
+        ]
+        assert saved["type"] == "panel" and saved["fileId"] == "Fig1_kinetics.pdf"
         row.update(stage="complete", ok=True)
     finally:
         if target:
