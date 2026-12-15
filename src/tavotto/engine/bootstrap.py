@@ -189,9 +189,11 @@ def status() -> dict:
 
     rt = _runtime_block()
     try:
-        python = pool.find_worker_python()
+        with pool.collect_status_versions() as versions:
+            python = pool.find_worker_python()
         source = pool.source_of(python)
-        mpl = matplotlib_version(python, bundled=source == pool.SOURCE_BUNDLED)
+        bundled = source == pool.SOURCE_BUNDLED
+        mpl = versions.get((python, bundled)) or matplotlib_version(python, bundled=bundled)
         # {attempt, state, error} 一次取成一致的快照，且放在探测之后、组装响应之前：
         # 探测期间安装若已走到终态，GET 要报这个终态——丢了终态 SSE 的重连对账全靠它
         snap = _snapshot()

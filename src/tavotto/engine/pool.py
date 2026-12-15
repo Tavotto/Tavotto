@@ -2325,6 +2325,23 @@ def worker_env(python: str, source: str, *, base: dict | None = None) -> dict | 
 _HAS_MPL_BUDGET_S = 30.0
 
 
+# 同一次状态查询恰好要选解释器时，从那次真实 import 顺带取版本。
+# 只交给发起探针的调用者，不进入解释器缓存，也不跨并行请求传播。
+_STATUS_VERSIONS: contextvars.ContextVar[dict[tuple[str, bool], str] | None] = (
+    contextvars.ContextVar("status_versions", default=None)
+)
+
+
+@contextlib.contextmanager
+def collect_status_versions():
+    versions: dict[tuple[str, bool], str] = {}
+    token = _STATUS_VERSIONS.set(versions)
+    try:
+        yield versions
+    finally:
+        _STATUS_VERSIONS.reset(token)
+
+
 @_timed_probe("probe_matplotlib_ms")
 def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
     """真去 import 一次。manifest 说装了不算数——DLL 缺失、被杀毒软件隔离了
@@ -2347,9 +2364,20 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
     # 激活取环境失败 → `LauncherUnavailable` 原样抛出（不是“没有 matplotlib”，不进体检缓存）。
     # 激活与探针共用一个 30s 预算；激活把它用完同样是瞬时的不可用，不是“没有 matplotlib”
     deadline = time.monotonic() + _HAS_MPL_BUDGET_S
-    env = launcher_mod.activate_env(
-        python, runtime.probe_env(python, bundled=bundled), timeout=_HAS_MPL_BUDGET_S
-    )
+    base_env = runtime.probe_env(python, bundled=bundled)
+    env = launcher_mod.activate_env(python, base_env, timeout=_HAS_MPL_BUDGET_S)
+    # 状态页的版本探针使用原始 probe_env，激活另一个环境后不能代答。
+    versions = _STATUS_VERSIONS.get() if env == base_env else None
+    expr = "import matplotlib"
+    prefix = "mpl-version="
+    if versions is not None:
+        # 只有 import 失败才判环境不可用。取不到版本仍由原版本探针处理。
+        # 用标记区分版本与 sitecustomize、用户包等自己打到 stdout 的文字。
+        expr += (
+            "\ntry:\n"
+            f" print({prefix!r} + str(matplotlib.__version__))\n"
+            "except (Exception, SystemExit):\n pass"
+        )
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise launcher_mod.LauncherUnavailable(
@@ -2360,7 +2388,7 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
         # 绝不能被子进程继承（Windows 上实测继承它会让子解释器启动挂死 30s，
         # 症状是桌面版「渲染环境不可用」而同一解释器在终端里探测秒过）
         probe = subprocess.run(
-            [python, *args, "-c", "import matplotlib"],
+            [python, *args, "-c", expr],
             capture_output=True,
             timeout=remaining,
             stdin=subprocess.DEVNULL,
@@ -2372,6 +2400,10 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
         return False
     if probe.returncode != 0:
         launcher_mod.raise_if_unlocated(python)
+    elif versions is not None and probe.stdout:
+        output = probe.stdout.decode("utf-8", errors="replace").strip()
+        if output.startswith(prefix) and len(output.splitlines()) == 1:
+            versions[python, bundled] = output.removeprefix(prefix)
     return probe.returncode == 0
 
 

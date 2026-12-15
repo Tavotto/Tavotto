@@ -23,6 +23,62 @@ def _clean(monkeypatch, tmp_path):
 
 
 # ---------------- 状态 --------------------------------------------------------
+def test_status_reuses_only_its_own_import_probe(tmp_path, monkeypatch):
+    """真实解释器先探可用性，再问状态，不要为同一次状态读取连起两次 Python。"""
+    import os
+    import sys
+
+    marker = tmp_path / "imports"
+    (tmp_path / "matplotlib.py").write_text(
+        "import os\n"
+        f"with open({str(marker)!r}, 'a') as out: out.write('i')\n"
+        "__version__ = os.environ['PROBE_VERSION']\n",
+        encoding="utf-8",
+    )
+    py = sys.executable
+    monkeypatch.setattr(pool, "_prioritized_candidates", lambda: [(py, pool.SOURCE_CURRENT)])
+    monkeypatch.setattr(
+        pool.runtime, "probe_env", lambda *a, **kw: dict(os.environ, PYTHONPATH=str(tmp_path))
+    )
+    monkeypatch.setattr(pool.launcher_mod, "activate_env", lambda _, base, **kw: base)
+    monkeypatch.setenv("PROBE_VERSION", "3.9.1")
+    st = bootstrap.status()
+    assert st["ok"] and st["python"] == py and st["matplotlib"] == "3.9.1"
+    assert marker.read_text() == "i"
+
+    # 已选解释器命中池缓存时，这次没有做过体检。不能跨调用沿用旧版本。
+    monkeypatch.setenv("PROBE_VERSION", "3.10.2")
+    assert bootstrap.status()["matplotlib"] == "3.10.2"
+    assert marker.read_text() == "ii"
+
+    # 激活后与状态探针的环境不同，不能把另一套环境的版本塞给状态页。
+    pool.reset_worker_python()
+    monkeypatch.setattr(
+        pool.launcher_mod, "activate_env", lambda _, base, **kw: dict(base, PROBE_VERSION="3.8.0")
+    )
+    assert bootstrap.status()["matplotlib"] == "3.10.2"
+    assert marker.read_text() == "iiii"
+
+
+def test_status_version_error_does_not_reject_importable_worker(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    (tmp_path / "matplotlib.py").write_text(
+        "print('loading scientific packages')\n"
+        "def __getattr__(name): raise RuntimeError('unavailable version')\n",
+        encoding="utf-8",
+    )
+    py = sys.executable
+    monkeypatch.setattr(pool, "_prioritized_candidates", lambda: [(py, pool.SOURCE_CURRENT)])
+    monkeypatch.setattr(
+        pool.runtime, "probe_env", lambda *a, **kw: dict(os.environ, PYTHONPATH=str(tmp_path))
+    )
+    monkeypatch.setattr(pool.launcher_mod, "activate_env", lambda _, base, **kw: base)
+    st = bootstrap.status()
+    assert st["ok"] and st["python"] == py and st["matplotlib"] is None
+
+
 def test_status_ok_when_interpreter_found(monkeypatch):
     monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
