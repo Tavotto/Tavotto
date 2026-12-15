@@ -160,3 +160,65 @@ def test_shared_unit_without_shared_name_leaves_the_axis_title_empty(tmp_path):
     named = ["temperature_K", "carbon_temperature_K", "titanium_temperature_K"]
     assert tpl._shared_label(named, s) == "temperature (K)"
     assert tpl._composition_label(["A (%)", "B (%)", "C (%)"], s) == ""
+
+
+def _script(tmp_path, names, units, family, mark, y, **kw):
+    book(
+        tmp_path,
+        names,
+        units,
+        data=[[f"S{k}", 40 + k, 35 - k, 25] for k in range(6)],
+    )
+    (entry,) = adf.profile_folder(tmp_path).tables
+    recipe = R.FigureRecipe.from_dict(
+        {
+            "table": entry.path,
+            "sheet": entry.sheet,
+            "family": family,
+            "layers": [{"mark": mark}],
+            "y": y,
+            "x": names[0],
+            "why": "说明",
+            **kw,
+        }
+    )
+    return tpl.render_recipe_script(entry, recipe, data_rel=entry.path, stem="fig").script
+
+
+PHASES_NAMES = ["sample", "anatase", "rutile", "brookite"]
+
+
+def test_composition_legend_keeps_the_unit_when_the_title_is_empty(tmp_path):
+    """#2944 Codex P2：单位只写在单位行里、轴标题留空 → 图例带单位（`anatase (%)`）；轴标题有量名时图例不重复单位。"""
+    text = _script(
+        tmp_path,
+        PHASES_NAMES,
+        [None, "%", "%", "%"],
+        "composition",
+        "stacked_bar",
+        PHASES_NAMES[1:],
+    )
+    assert "YLABEL = ''" in text
+    assert "PART_NAMES = ['anatase (%)', 'rutile (%)', 'brookite (%)']" in text
+    assert "enumerate(PART_NAMES)" in text
+    named = ["anatase_mass_g", "rutile_mass_g", "brookite_mass_g"]
+    sub = tmp_path / "named"
+    sub.mkdir()
+    text = _script(
+        sub, ["sample", *named], [None, "g", "g", "g"], "composition", "stacked_bar", named
+    )
+    assert "YLABEL = 'mass (g)'" in text and "PART_NAMES" not in text
+
+
+def test_comparison_legend_keeps_the_unit_when_the_title_is_empty(tmp_path):
+    text = _script(
+        tmp_path, PHASES_NAMES, [None, "%", "%", "%"], "comparison", "points", PHASES_NAMES[1:]
+    )
+    assert "YLABEL = ''" in text
+    assert "YS_NAMES = ['anatase (%)', 'rutile (%)', 'brookite (%)']" in text
+    assert "enumerate(YS_NAMES)" in text
+    named = ["anatase_mass_g", "rutile_mass_g", "brookite_mass_g"]
+    sub = tmp_path / "named"
+    sub.mkdir()
+    text = _script(sub, ["sample", *named], [None, "g", "g", "g"], "comparison", "points", named)
+    assert "YLABEL = 'mass (g)'" in text and "YS_NAMES" not in text

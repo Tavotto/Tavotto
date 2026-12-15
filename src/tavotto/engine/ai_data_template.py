@@ -2746,11 +2746,13 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         # 没有共同量名时轴标题留空：每个系列叫什么在图例里，不再把列名罗列在竖着的标题上（2026-12-08）
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
+    ys_names = _legend_names(recipe.y, entry.summary, ylabel) if multi else []
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
         # 排序点图画几个数值列（同一行多个颜色的点）：第一个 `Y` 定排序，`YS` 是全部、图例写列名，值轴标题取共同的量名 + 单位（趋势图多条纵轴同一件事）
         *([f"YS = {list(recipe.y)!r}"] if multi else []),
+        *([f"YS_NAMES = {ys_names!r}"] if multi and ys_names != list(recipe.y) else []),
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
@@ -2856,9 +2858,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         "        )",
     ]
     if multi:  # 图例标列名（颜色 = 列）
+        names = "YS_NAMES" if ys_names != list(recipe.y) else "YS"
         L += [
             "    axes[0][0].legend(",
-            "        handles=[plt.Line2D([], [], marker='o', linestyle='none', markersize=4, color=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(YS)],",
+            f"        handles=[plt.Line2D([], [], marker='o', linestyle='none', markersize=4, color=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate({names})],",
             f"        frameon={bool(style['legend_frame'])!r},",
             "    )",
         ]
@@ -3445,6 +3448,14 @@ def _shared_label(ys, summary) -> str:
     return adf.shared_axis_label(ys) or ""
 
 
+def _legend_names(ys, summary, ylabel) -> list[str]:
+    """轴标题留空（只有共同单位、没有共同量名，#2944）而单位行写着共同单位时，图例名补上单位（`anatase (%)`），单位不丢；
+    轴标题已写「量名 (单位)」或没有单位行的共同单位 → 列名原样。"""
+    if not ylabel and adf.shared_row_unit(ys, summary):
+        return [adf.axis_label(y, summary) for y in ys]
+    return list(ys)
+
+
 def _value_label(recipe, summary) -> str:
     """单个数值列的轴标题；「把几列当分组」时值列是合成的（`value`），单位取这几列在单位行里共同的那一个。"""
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
@@ -3534,15 +3545,19 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     lw = style["line_widths_pt"]
     mark = recipe.layers[0].mark
     L = _header(entry, recipe, data_rel, "看整体由哪几部分组成", is_xlsx)
+    ylabel = _composition_label(recipe.y, entry.summary)
+    part_names = _legend_names(recipe.y, entry.summary, ylabel)
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
     L += [
         f"X = {recipe.x!r}",
         f"PARTS = {list(recipe.y)!r}",
+        *([f"PART_NAMES = {part_names!r}"] if part_names != list(recipe.y) else []),
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
-        f"YLABEL = {_composition_label(recipe.y, entry.summary)!r}",
+        f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
+    legend_src = "PART_NAMES" if part_names != list(recipe.y) else "PARTS"
     L += ["", "", "def main():"]
     main_at = len(L)
     L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
@@ -3567,7 +3582,7 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         "    ax.set_xlabel(XLABEL)",
         "    ax.set_ylabel(YLABEL)",
         "    ax.legend(",
-        "        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=part) for j, part in enumerate(PARTS)],",
+        f"        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=name) for j, name in enumerate({legend_src})],",
         f"        frameon={bool(style['legend_frame'])!r},",
         "    )",
     ]
