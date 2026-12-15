@@ -1760,12 +1760,15 @@ class TestRunEnvOwnership:
         assert deprepair._run_env_ours(project, facts(str(gen_python)))
 
     def test_a_users_system_interpreter_is_only_recorded_never_replaced(
-        self, tmp_path, audit_house, offline_managed_env
+        self, tmp_path, audit_house, offline_managed_env, monkeypatch
     ):
         """跑脚本的是用户的 Python（这里是测试宿主），项目声明了 auditroot、脚本动态 import 它：门不弹、不建代，
         偏差如实记录；缺了模块由运行后的有界修复接手（既有路径）。"""
         project = _project(tmp_path, requirements=f"{AUDIT_ROOT[0]}==1.0\n", script=_ROOT_SCRIPT)
-        plan, _kind, _py = deprepair.joint_plan_for(project, "figure.py")
+        # 有随包 runtime 时自动选择会优先命中内置环境。显式选择宿主，确认量的确是用户的解释器。
+        monkeypatch.setenv(engine_pool.WORKER_PYTHON_ENV, sys.executable)
+        plan, _kind, python = deprepair.joint_plan_for(project, "figure.py")
+        assert engine_pool.same_python(python, sys.executable)
         assert plan.status == depplan.STATUS_NOTHING_NEEDED
         (gap,) = plan.declared_gaps
         assert gap["distribution"] == AUDIT_ROOT[0] and gap["action"] == "recorded"
