@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { expect, freePort, test } from './fixtures'
 
 // 这里量的是「位移严格等于鼠标位移 Δs」（独立模型）。图内拖动吸附（#575）会有意把落点
@@ -384,6 +384,28 @@ test('STATE-02 取消入口：pointercancel / lostpointercapture 还原 DOM 且�
   expect(net.log.renders, '松开之后的移动不许再触发渲染').toHaveLength(1)
 })
 
+/** 数据键只允许从正在显示的版本切换到终值，连一帧内的瞬间覆盖也记录。 */
+async function observeDisplayKey(display: Locator) {
+  const changes = await display.evaluateHandle(node => {
+    const keys: (string | null)[] = []
+    const observer = new MutationObserver(records => {
+      for (const record of records) keys.push(record.oldValue)
+    })
+    observer.observe(node, { attributes: true, attributeFilter: ['data-display-key'], attributeOldValue: true })
+    return { keys, observer, node }
+  })
+  return async (initial: string | null, final: string | null) => {
+    expect(final).toBeTruthy()
+    expect(final).not.toBe(initial)
+    const observed = await changes.evaluate(({ keys, observer, node }) => {
+      observer.disconnect()
+      return { keys, mounted: node.isConnected, final: node.getAttribute('data-display-key') }
+    })
+    await changes.dispose()
+    expect(observed).toEqual({ keys: [initial], mounted: true, final })
+  }
+}
+
 // 同一文件只发送一个预览。普通编辑在队列中等 V1 收尾；源文件变化会作废整代，
 // V2 可以立即开始。两种顺序都让真实 worker 画出 V1，在 HTTP 回包处设屏障。
 async function verifySupersededRender(page: Page, baseURL: string, sourceChanged: boolean) {
@@ -439,14 +461,7 @@ async function verifySupersededRender(page: Page, baseURL: string, sourceChanged
     overridesOf(body, t.id, 'visible').includes(false),
   )).toBe(true)
   expect(net.log.renders).toHaveLength(1)
-  const changes = await display.evaluateHandle(node => {
-    const keys: (string | null)[] = []
-    const observer = new MutationObserver(records => {
-      for (const record of records) keys.push(record.oldValue)
-    })
-    observer.observe(node, { attributes: true, attributeFilter: ['data-display-key'], attributeOldValue: true })
-    return { keys, observer, node }
-  })
+  const assertSwap = await observeDisplayKey(display)
   if (sourceChanged) {
     await page.evaluate(() => window.dispatchEvent(new Event('test-source-changed')))
   } else {
@@ -470,11 +485,7 @@ async function verifySupersededRender(page: Page, baseURL: string, sourceChanged
   expect(await locateGid(page, t.id), '晚到的 V1 把画布拽回了旧变体').toBeNull()
   expect(net.log.renders, 'V1 到达不应再引出新的渲染').toHaveLength(2)
   // MutationObserver 同时捕捉一帧内的短暂回退。唯一的换图应当是 V0 → V2。
-  expect(await changes.evaluate(({ keys, observer, node }) => {
-    observer.disconnect()
-    return { keys, mounted: node.isConnected, final: node.getAttribute('data-display-key') }
-  })).toEqual({ keys: [initialKey], mounted: true, final: latestKey })
-  await changes.dispose()
+  await assertSwap(initialKey, latestKey)
 }
 
 test('STATE-05 乱序回包：旧变体晚于新变体返回，不把画布拽回旧版', async ({ app, page }) => {
@@ -595,4 +606,79 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   }
   expect(a2.proc.exitCode !== null || a2.proc.signalCode !== null, '第二个实例应当已经退出').toBe(true)
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+})
+
+// 让 V1 真实发出再屏住响应。随后连续提交，最后一次自动保存是释放屏障。
+// 共享 CI 的墙钟只作记录；按请求、保存内容和实际换图序列判定，慢机器也能复现竞争。
+test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接渲染终值', async ({ app, page }, testInfo) => {
+  const net = netLog(page)
+  const title = await openKineticsTitle(page, (await app()).baseURL)
+  await page.mouse.click(title.x, title.y)
+  const size = page.locator('[data-inspector-prop="fontsize"]')
+  await expect(size).toBeVisible()
+  const display = page.locator('[data-display-key]:has([data-element-svg])')
+  const initial = await display.getAttribute('data-display-key')
+  expect(initial).toBeTruthy()
+  const assertSwap = await observeDisplayKey(display)
+  const held: Route[] = []
+  await page.route('**/api/engine/render**', route => { held.push(route) })
+  net.reset()
+  const amounts = Array.from({ length: 20 }, (_, i) => (101 + i) / 10)
+  const final = amounts.at(-1)!
+  await size.focus()
+  const start = await page.evaluate(() => performance.now())
+  await size.fill(String(amounts[0]))
+  await size.press('Enter')
+  await expect.poll(() => held.length).toBe(1)
+  const end = await page.evaluate(async values => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    const epoch = performance.now()
+    for (const [index, value] of values.entries()) {
+      const wait = epoch + index * 16 - performance.now()
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+      const nodes = document.querySelectorAll<HTMLInputElement>('[data-inspector-prop="fontsize"]')
+      if (nodes.length !== 1) throw new Error('字号控件不唯一或在等待渲染时消失')
+      set.call(nodes[0], String(value))
+      nodes[0].dispatchEvent(new InputEvent('input', { bubbles: true, data: String(value), inputType: 'insertText' }))
+      nodes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+    }
+    return performance.now()
+  }, amounts.slice(1))
+  await testInfo.attach('font-burst.json', {
+    body: JSON.stringify({ values: amounts, elapsed_ms: end - start }), contentType: 'application/json',
+  })
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, title.id, 'fontsize').includes(final),
+  )).toBe(true)
+  expect(held).toHaveLength(1)
+  expect(overridesOf(net.log.renders[0], title.id, 'fontsize')).toEqual([amounts[0]])
+  await held[0].continue()
+  await expect.poll(() => held.length).toBe(2)
+  await expect(display).toHaveAttribute('data-display-key', initial!)
+  const last = held[1].request().postDataJSON()
+  const patches = [{ gid: title.id, prop: 'fontsize', value: final }]
+  expect(last.patches).toEqual(patches)
+  const queued = await held[1].fetch()
+  expect(queued.ok()).toBe(true)
+  await held[1].fulfill({ response: queued })
+  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 60_000 })
+  await expect(display).not.toHaveAttribute('data-display-key', initial!)
+  const direct = await page.request.fetch(held[1].request(), { data: { ...last, patches } })
+  expect(direct.ok()).toBe(true)
+  const [shown, expected] = await Promise.all([queued.json(), direct.json()])
+  expect(shown.manifest.elements.length).toBeGreaterThan(0)
+  expect(shown.manifest).toEqual(expected.manifest)
+  const sameTitle = await page.evaluate(({ svg, gid }) => {
+    const shape = (root: ParentNode) => {
+      const n = root.querySelector(`[id="${gid}"]`)
+      if (!n) throw new Error('渲染结果中缺少标题')
+      return n
+    }
+    // 与画布一样按 SVG 解析，逐个比较字形引用、路径和变换，避免 HTML/XML 序列化差异。
+    const ref = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    return shape(document.querySelector('[data-element-svg]')!).isEqualNode(shape(ref))
+  }, { svg: expected.svg as string, gid: title.id })
+  expect(sameTitle).toBe(true)
+  await assertSwap(initial, await display.getAttribute('data-display-key'))
+  expect(net.log.renders).toHaveLength(2)
 })
