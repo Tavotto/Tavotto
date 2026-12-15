@@ -193,6 +193,7 @@ export function TypographyControls({
             max={size.max}
             step={size.step ?? 0.5}
             onChange={(v) => adapter.write('sizePt', v)}
+            onSubmitValue={(v) => adapter.writeOnce('sizePt', v)}
             onScrubStart={adapter.beginGesture}
             onScrubEnd={adapter.endGesture}
             overridden={dirty('sizePt')}
