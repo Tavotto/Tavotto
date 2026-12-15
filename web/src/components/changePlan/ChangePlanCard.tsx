@@ -157,7 +157,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             <span>{busyText}</span>
           </p>
         ) : (
-          <p className={cn('flex items-center gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
+          <p className={cn('flex items-start gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
             {/* 部分达到不用表示成功的绿勾（与待办行「没做完」同一个点状圈） */}
             {status === 'applied' && (coverageShort(entry) ? <CircleDashed size={ICON_SIZE.sm} className="shrink-0 text-ink-faint" /> : <Check size={ICON_SIZE.sm} className="shrink-0 text-ok" />)}
             {/* 文字与行内链接在同一个 span 里：窄栏下一起折行，不另占按钮位 */}
