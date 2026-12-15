@@ -93,11 +93,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   { id: 'packages.autoInstall', section: 'packages', label: () => st('packages.autoInstall.title') },
   { id: 'packages.builtin', section: 'packages', label: () => st('packages.builtinTitle') },
   // ---- 帮助与诊断 ----
-  { id: 'diagnostics.health', section: 'diagnostics', label: () => st('diagnostics.healthTitle') },
+  { id: 'diagnostics.health', section: 'diagnostics', label: () => st('diagnostics.verdictLabel'), keywords: () => st('search.kw.health') },
   { id: 'diagnostics.report', section: 'diagnostics', label: () => st('diagnostics.reportTitle'), keywords: () => st('search.kw.diagnostics') },
   // 「联系维护者」只在中文界面显示（判据与 `useWeComContactVisible` 同一个：界面语言），搜索也只在中文界面登记
   { id: 'diagnostics.contact', section: 'diagnostics', label: () => st('diagnostics.send.contact.row'), keywords: () => st('search.kw.contact'), when: () => currentLocale() === 'zh-CN' },
-  { id: 'diagnostics.perf', section: 'diagnostics', label: () => st('diagnostics.perfRow'), anchors: ['diagnostics.perf', 'diagnostics.dev'] },
+  { id: 'diagnostics.perf', section: 'diagnostics', label: () => st('diagnostics.perfRow'), keywords: () => st('search.kw.dev'), anchors: ['diagnostics.perf', 'diagnostics.dev'] },
   // ---- 关于与更新 ----
   { id: 'about.updates', section: 'about', label: () => st('update.check'), keywords: () => st('search.kw.updates') },
   { id: 'about.telemetry', section: 'about', label: () => st('about.telemetry.title'), keywords: () => st('search.kw.telemetry') },

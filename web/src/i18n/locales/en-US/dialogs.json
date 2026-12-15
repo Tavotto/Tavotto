@@ -1667,37 +1667,34 @@
     "copied": "Copied",
     "copy": "Copy",
     "diagnostics": {
-      "copyReport": "Copy diagnostics",
+      "copyReport": "Copy summary",
       "envNote": "The rendering environment that ships with {{product}} is read-only. Installing packages creates a separate “this project’s {{product}} environment”; the two track state separately.",
-      "fetchedAt": "Data on this page was read at {{time}}",
-      "fetchFailed": "Couldn’t read the check results. Choose “Fetch again” to retry.",
-      "healthTitle": "Health",
+      "fetchFailed": "Couldn’t read the check results. Choose “Check again” to retry.",
       "hidePreview": "Hide",
       "nextStep": {
         "engine": "The rendering engine won’t start. The environment card below lets you install or switch Python environments.",
         "project_open": "Open a project first. Project checks have nothing to check until then.",
         "project_readable": "This folder can’t be read right now. Reopen this project, or pick another under All projects.",
-        "project_writable": "Writing back to original files needs this folder to be writable. Fix its permissions, then come back and choose “Fetch again”."
+        "project_writable": "Writing back to original files needs this folder to be writable. Fix its permissions, then come back and choose “Check again”."
       },
-      "okDetails": "Check results",
       "prepareFailed": "Couldn’t generate the diagnostic report. Try again.",
       "preparing": "Preparing…",
       "previewNote": "This is what will be copied; secrets and personal paths are redacted. Review it, then copy.",
-      "refetch": "Fetch again",
+      "refetch": "Check again",
       "reportTitle": "Diagnostic report",
       "summaryFailing_one": "{{count}} problem",
       "summaryFailing_other": "{{count}} problem(s)",
-      "summaryOk": "Runtime environment checks passed",
+      "summaryOk": "Runtime environment is healthy",
       "summaryUnavailable": "Couldn’t check",
       "perfRow": "Record drag performance",
       "perfStart": "Start",
-      "devTitle": "For developers",
+      "devTitle": "Developer options",
       "verdictLabel": "Runtime environment",
       "resultsTitle": "Check results",
-      "okCount_other": "{{count}} OK",
-      "bundleLabel": "Diagnostics bundle",
+      "okSummary_other": "{{count}} checks passed",
+      "bundleLabel": "Local diagnostics bundle",
       "summaryLabel": "Diagnostics summary",
-      "okCount_one": "{{count}} OK",
+      "okSummary_one": "{{count}} check passed",
       "send": {
         "row": "Send problem report",
         "rowHint": "Send the diagnostics bundle to the maintainers. Nothing uploads until you press Send.",
@@ -1856,10 +1853,9 @@
         "contact": {
           "hintNoId": "Want to talk directly? ",
           "link": "Contact us on WeCom",
-          "showQr": "Show QR code",
           "qrAlt": "WeCom QR code for the Tavotto maintainer; scan it with WeChat on your phone",
           "row": "Contact the maintainer",
-          "rowHint": "For a direct conversation, add us on WeCom (shown in Chinese only)."
+          "channel": "WeCom"
         },
         "attachmentTitle": "Diagnostics bundle attached",
         "notePlaceholder": "What happened? Please leave out names, emails, paths and data.",
@@ -1880,9 +1876,7 @@
       "groupSidebars": "Sidebars",
       "groupCanvas": "Canvas",
       "groupLearning": "Learning",
-      "layoutDesc": "Panel widths, open panels and canvas preferences go back to their defaults right away",
       "theme": "Appearance",
-      "themeDesc": "In dark mode the canvas paper stays white, matching the export",
       "themeSystem": "System",
       "themeLight": "Light",
       "themeDark": "Dark"
@@ -2148,14 +2142,12 @@
       "system": "System"
     },
     "pageDesc": {
-      "general": "Language, sidebars, canvas and the tutorial.",
       "project": "Where this project lives, how it runs, and write-back.",
       "style": "How figures look: fonts, sizes and line widths.",
       "spec": "What figures must meet: the rules checked before you submit.",
       "export": "What the export dialog starts with.",
       "ai": "Connect an AI to edit figures and fix scripts with it.",
       "packages": "What is installed in this project’s Python environment.",
-      "diagnostics": "Whether the runtime is healthy, and reports to send us.",
       "about": "Version, updates and privacy."
     },
     "search": {
@@ -2165,7 +2157,7 @@
       "noResults": "No matching settings",
       "kw": {
         "language": "language locale chinese english",
-        "layout": "layout reset restore panel width interface",
+        "layout": "layout reset restore panel width open panels canvas preferences default interface",
         "shortcuts": "keyboard shortcuts hotkeys cheat sheet",
         "tutorial": "tutorial onboarding hints tips",
         "scripts": "scripts sources registry",
@@ -2177,11 +2169,13 @@
         "agents": "assistant codex claude agent default",
         "packages": "packages install pip pypi libraries",
         "diagnostics": "diagnostics report logs export bug",
+        "health": "runtime environment health status check ok diagnostics",
+        "dev": "developer options performance drag technical details",
         "support": "support donate sponsor ko-fi",
         "contact": "wecom wechat contact maintainer",
         "updates": "updates version upgrade",
         "telemetry": "privacy statistics telemetry data",
-        "theme": "theme dark light mode appearance night colour color"
+        "theme": "theme dark light mode appearance night colour color canvas paper white"
       }
     },
     "connectAi": {
