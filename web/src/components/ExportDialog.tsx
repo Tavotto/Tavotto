@@ -87,9 +87,10 @@ import {
   readExportDefaults,
   writeExportDefaults,
 } from "@/lib/exportDefaults";
-import { adoptionGuardOf, artifactValidationIssue } from "@/lib/artifactValidation";
+import { artifactValidationIssue, isSourceBackedZeroEdit } from "@/lib/artifactValidation";
 import { inspectionState, knownAdvisories, textSizeNote } from "@/lib/artifactInspection";
 import { RetryImg } from "@/components/ui/RetryImg";
+import { SUBTLE_LINK_CLASS } from "@/components/ui/subtleLink";
 import {
   contextFigureId,
   findExportPanel,
@@ -115,6 +116,7 @@ import {
   scriptAvailability,
   runtimeRegistration,
   pixelPreview,
+  originalRasterGrid,
   PPI_DEFAULT,
   hasRaster,
   exportTargetKey,
@@ -123,7 +125,9 @@ import {
   type ExportRequestInput,
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, svgNeedsRunPanels, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
-import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { captureExportSources } from "@/lib/exportSources";
+import { needsTransparentPreview, pdfRedrawCandidate, pdfRedrawPanels, redrawOffered, scriptedBitmapPanels, transparentFillRedrawable } from "@/lib/scriptedBitmaps";
+import { TRANSPARENT_PAPER } from "@/lib/paperBackground";
 import { exportWarningLines } from "@/lib/exportWarnings";
 import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
@@ -148,19 +152,20 @@ import { boundedCount, captureTelemetry } from "@/lib/telemetry";
 import { cn } from "@/lib/utils";
 import { canRevealInFileManager, isDesktop, revealExportedFile } from "@/lib/desktop";
 import { useEpsOpacityGate } from "./EpsOpacityPrompt";
-import { annotationsBelow, annotationsOf, figureClipOf, singleAnnotatedDocument } from "@/lib/singleExportDoc";
-import { useOriginalAvailability } from "@/hooks/useOriginalSpec";
-import { useRuntimePreview } from "@/hooks/useRuntimePreview";
+import { groupMasks } from "@/lib/groupTree";
+import { annotationsBelow, annotationsOf, clippedFigureDocument, figureClipOf, singleAnnotatedDocument } from "@/lib/singleExportDoc";
+import { useOriginalAvailability, useOriginalSpec } from "@/hooks/useOriginalSpec";
+import { useExportPanelPreview } from "@/hooks/useExportPanelPreview";
+import { ExportPreviewScope } from "@/components/ExportPreviewScope";
+import { useExportPreviewImage, useExportPreviewStatus } from "@/hooks/useExportPreviewStatus";
 import { figureSnapshotFor } from "@/lib/figureSnapshot";
 import { engineTransport } from "@/lib/engineTransport";
 import { hasFigureSnapshotPreview } from "@/lib/figureSnapshotPreview";
-import { useFigureSnapshotPreview } from "@/hooks/useFigureSnapshotPreview";
 import { useDocumentPreviewOwner } from "@/hooks/useDocumentPreviewOwner";
-import { useVariantPng } from "@/hooks/useVariantPng";
 import { isJustBakedBaseline, prepareScriptedBitmapsForRedraw, prepareScriptedPdfOriginalsForRedraw, redrawPdfOriginalsWithScript } from "@/store/actions";
 import { pdfFontFactsOf, usePdfFontFacts } from "@/store/pdfFontFacts";
 import { useAssetStore } from "@/store/assetStore";
-import { previewRenderForProject, renderKeyOf, useExactPanelManifest, usePanelRender, useRenderStore } from "@/store/renderStore";
+import { exactPanelRender, previewRenderForProject, useExactPanelManifest, useRenderStore } from "@/store/renderStore";
 import { useRuntimeAssetStore } from "@/store/runtimeAssetStore";
 import { useSelectionStore } from "@/store/selectionStore";
 import {
@@ -187,11 +192,11 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { cropInBounds, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, rotationSwaps, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
-import { panelContentTransform, panelTransformCss } from "@/lib/panelTransform";
+import { panelContentLayout, panelContentTransform, panelTransformCss } from "@/lib/panelTransform";
 import {
   getValidationSummary,
   originalValidationFor,
@@ -310,7 +315,7 @@ interface ParkedState {
   filenameTouched: boolean;
   withReport: boolean;
   withScript: boolean;
-  transparent: boolean;
+  transparentFor: string | null;
   strict: boolean;
 }
 
@@ -399,7 +404,10 @@ export function ExportDialog() {
   const [withReport, setWithReport] = useState(
     () => readExportDefaults().withProof,
   );
-  const [transparent, setTransparent] = useState(false);
+  // 勾选可能启动脚本去底色。只在勾选时所在的项目和文档有效，不能等换图后的 effect 再清空。
+  const documentOwner = useDocumentPreviewOwner(doc);
+  const [transparentFor, setTransparentFor] = useState<string | null>(null);
+  const transparent = transparentFor === documentOwner.key && documentOwner.still();
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
@@ -454,7 +462,7 @@ export function ExportDialog() {
   const figures = useMemo(
     () => listExportableFigures(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc.objects, canvases, assets, assetPanels, runtimeAssets, runtimeById, runtimePreviewNonce],
+    [doc.objects, canvases, activePanelId, selectedIds, assets, assetPanels, runtimeAssets, runtimeById, runtimePreviewNonce],
   );
   /**
    * 多图排版里「每张图」= **当前激活画布上**的图面板（用户 10-21 裁决，设计稿左栏的「整版 / 图 a / 图 b」）。
@@ -560,7 +568,10 @@ export function ExportDialog() {
   );
   const annotations = useMemo(() => (annotatedDoc ? annotationsOf(annotatedDoc) : undefined), [annotatedDoc]);
   const annotationsUnder = useMemo(() => (annotatedDoc ? annotationsBelow(annotatedDoc) : 0), [annotatedDoc]);
-  const figureClip = useMemo(() => (annotatedDoc ? figureClipOf(annotatedDoc) : undefined), [annotatedDoc]);
+  const figureClip = useMemo(() => {
+    const clipped = !single && scope === "original" ? clippedFigureDocument(doc, panel, availability.spec) : annotatedDoc;
+    return clipped ? figureClipOf(clipped) : undefined;
+  }, [single, scope, doc, panel, availability.spec, annotatedDoc]);
   /** 单图退路导出的区域 = 可见对象并集包围盒（`lib/exportCrop`）；预览与尺寸读它，与请求同一份 */
   const fallbackCrop = useMemo(
     () =>
@@ -600,8 +611,15 @@ export function ExportDialog() {
     store.ensure(panel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, checkedPanelId, checkedFileId]);
-  const routeKey = routeKeyOf({ scope, formats, doc, panel, figureId });
-  const offerKey = offerKeyOf({ scope, doc, panel, figureId });
+  const renderByKey = useRenderStore((s) => s.byKey);
+  const tracked = useRenderStore((s) => s.tracked);
+  const stopped = useRenderStore((s) => s.stopped);
+  const sources = useMemo(
+    () => captureExportSources(exportDoc, panel, { byKey: renderByKey, tracked, stopped }),
+    [exportDoc, panel, renderByKey, tracked, stopped],
+  );
+  const routeKey = routeKeyOf({ scope, formats, ...sources, figureId });
+  const offerKey = offerKeyOf({ scope, ...sources, figureId });
   const route = useExportRouteStore((s) => (s.key === routeKey ? s.route : null));
   const offers = useExportRouteStore((s) => (s.offerKey === offerKey ? s.offers : null));
   const refreshRoute = useExportRouteStore((s) => s.refresh);
@@ -732,7 +750,7 @@ export function ExportDialog() {
       setFilenameTouched(restore.filenameTouched);
       setWithReport(restore.withReport);
       setWithScript(restore.withScript);
-      setTransparent(restore.transparent);
+      setTransparentFor(restore.transparentFor);
       setStrict(restore.strict);
       return;
     }
@@ -805,7 +823,6 @@ export function ExportDialog() {
   /* -------------------------------- 检查 --------------------------------- */
   const raster = hasRaster(formats);
   /** 期刊对导出的要求（气泡与分辨率选项用；初值在打开时已经套过） */
-  const renderByKey = useRenderStore((s) => s.byKey);
   const journalAdvice = useMemo(
     () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
     [doc.profile, doc.objects, renderByKey],
@@ -958,9 +975,10 @@ export function ExportDialog() {
    * PPI 重新变得有意义。少了这一条，界面会对着一张即将被重画的图报源像素
    * 网格、还说 PPI 无关（PR #214 第四轮评审）。
    */
-  const copiesSourceVerbatim = copiesVerbatimFromRoute({
+  const composed = !!annotatedDoc || !!figureClip?.length;
+  const copiesSourceVerbatim = !composed && copiesVerbatimFromRoute({
     scope,
-    specIsRaster: availability.spec?.sourceKind === "raster",
+    spec: availability.spec,
     panel,
     assets,
     formats,
@@ -968,34 +986,14 @@ export function ExportDialog() {
     guardOk: !panel || !artifactValidationIssue(panel),
   });
 
-  /**
-   * 画布上裁过 / 转过的图（ADR 0028 §6）：像素数与尺寸按导出页面上的框报。位图源除呈现外本可照抄时，
-   * 后端保留源像素网格——报裁剪那块的源像素（转 90° 对调），与导出的文件同一组数。
-   */
+  // 有呈现、标注、剪切或留白时，后端按图幅反推源的两轴密度，像素数取整个输出页（转 90° 对调两轴）。
   const originalLook = useMemo(() => {
     const spec = availability.spec;
-    const look = panelLookOf(panel);
-    if (scope !== "original" || !spec || spec.fallback || !look) return undefined;
-    const box = originalExportBox(panel, spec);
-    const keepsGrid =
-      spec.sourceKind === "raster" &&
-      !!spec.pixelWidth &&
-      !!spec.pixelHeight &&
-      copiesVerbatimFromRoute({
-        scope,
-        specIsRaster: true,
-        panel: panel ? { ...panel, crop: undefined, rotation: undefined, flipH: undefined, flipV: undefined, opacity: undefined } : panel,
-        assets,
-        formats,
-        route,
-        guardOk: !panel || !artifactValidationIssue(panel),
-      });
-    if (!keepsGrid) return { box };
-    const c = look.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-    const cw = Math.round(c.w * spec.pixelWidth!);
-    const ch = Math.round(c.h * spec.pixelHeight!);
-    return { box, sourcePixels: rotationSwaps(panelRotation(panel!)) ? { w: ch, h: cw } : { w: cw, h: ch } };
-  }, [scope, availability.spec, panel, assets, formats, route]);
+    if (scope !== "original" || !spec || spec.fallback) return undefined;
+    const box = annotatedDoc?.page ?? originalExportBox(panel, spec);
+    if (!composed && !panelLookOf(panel, spec)) return { box };
+    return { box, sourcePixels: originalRasterGrid(box, spec, panel) };
+  }, [scope, availability.spec, panel, annotatedDoc, composed]);
 
   /** 透明背景这次起不起作用：要有位图格式，且不是「照抄源位图」那条路 */
   const transparentApplies = raster && !copiesSourceVerbatim;
@@ -1093,9 +1091,8 @@ export function ExportDialog() {
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
       acknowledged: [...new Set(errors.map((i) => i.ruleCode))],
       documentId,
-      doc: exportDoc,
+      ...sources,
       figureId,
-      panel,
       spec: availability.spec,
       annotations,
       annotationsBelow: annotationsUnder,
@@ -1160,8 +1157,8 @@ export function ExportDialog() {
    * 一次可撤销的文档提交）；同一个勾选项取消 = 用原文件。「每张图单独导出」同样覆盖（画布上的全部面板）。
    */
   const pdfCandidates = useMemo(
-    () => pdfRedrawPanels(scope === "original" && !batchMode ? (panel ? [panel] : []) : exportDoc.objects),
-    [batchMode, scope, panel, exportDoc.objects],
+    () => pdfRedrawPanels(scope === "original" && !batchMode ? (sources.panel ? [sources.panel] : []) : sources.doc.objects),
+    [batchMode, scope, sources],
   );
   const pdfFactsByKey = usePdfFontFacts((s) => s.byKey);
   const pdfCandidateFiles = pdfCandidates.map((p) => p.fileId).join("\0");
@@ -1711,7 +1708,7 @@ export function ExportDialog() {
       filenameTouched,
       withReport,
       withScript,
-      transparent,
+      transparentFor,
       strict,
     };
     setOpen(false);
@@ -2134,7 +2131,7 @@ export function ExportDialog() {
             scope={scope}
             figure={figure}
             spec={availability.spec}
-            page={exportPage}
+            page={originalLook?.box ?? exportPage}
             doc={doc}
             asset={figureId ? assets[figureId] : undefined}
           />
@@ -2464,7 +2461,7 @@ export function ExportDialog() {
                 <Toggle
                   aria-label={ex("transparent")}
                   checked={transparent && transparentApplies}
-                  onChange={setTransparent}
+                  onChange={(checked) => setTransparentFor(checked ? documentOwner.key : null)}
                   disabled={!transparentApplies}
                 />
               </label>
@@ -2617,10 +2614,13 @@ const EXPORT_DIALOG_HEIGHT = "min(760px, 86vh)";
 /** `useFigureThumbSource` 的结果：清单行与对象头共用，取图只有这一处 */
 interface FigureThumbSource {
   plainSrc: (bucket: number) => string | null;
+  pending: boolean;
   svgMarkup: { __html: string } | undefined;
   src: string | null;
   /** 导出页面上这张图的框的宽高比：图幅 × 画布裁剪、转 90° 取倒数（读不到图幅时 4:3） */
   ratio: number;
+  /** 外框已按位图的物理尺寸定好。横纵密度不同时，像素宽高比不能再参与一次适配。 */
+  fitRaster: boolean;
   /** 画布上的裁剪 / 旋转 / 翻转 / 透明度（所见即所得，ADR 0028 §6）；都没有 = undefined */
   look?: PanelLook;
   /**
@@ -2639,68 +2639,57 @@ interface FigureThumbSource {
 function useFigureThumbSource(
   figure: ExportableFigure,
   bucket: number,
+  transparent = false,
 ): FigureThumbSource {
   const owner = useDocumentPreviewOwner(figure);
   const active = owner.still();
   const panel = figure.panel;
+  const assets = useAssetStore((s) => s.byId);
+  const spec = useOriginalSpec(figure.figureId, panel);
+  // 素材清单里的原图可能还没放上画布。只为这次取图构造全幅面板，不写回文档。
+  const previewPanel = transparent ? originalPreviewPanel(figure, spec) : panel;
+  const clear = transparent && !!previewPanel && needsTransparentPreview(previewPanel, assets);
   const archived = !!panel && hasFigureSnapshotPreview(panel);
-  const cachedRender = usePanelRender(panel);
-  const render = archived ? undefined : previewRenderForProject(cachedRender, owner.pj);
   const tracked = useRenderStore((s) => !!s.tracked[figure.figureId]);
-  const needsEngine =
-    !!panel && (showsEdits(panel) || tracked || figure.kind === "runtime");
-  // runtime 图只认**自己这一版**的 SVG（QA-WIN-30）：`usePanelRender` 在自己这版没画过时退回同文件 `latest`
-  // 的另一版（恢复的草稿、刚关掉的排版），那是别的状态的图——预览不许拿它冒充；没有就走下面按状态取的 cache 预览
-  const ownSvg = useRenderStore((s) => (panel ? (s.byKey[renderKeyOf(panel)]?.svg ?? null) : null));
-  const svg = active && needsEngine ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
-  // 同一份字符串复用同一个 `{__html}`：缩略格随对话框重渲时不必把整张 SVG 重新解析一遍
-  const svgMarkup = useHtmlMarkup(svg);
-  // 引擎 SVG 不在手边（位图档没有矢量 payload、或被字节预算清掉了）：按 overrides 现出一张位图，
-  // 不拿磁盘原图冒充改过的那张（整版预览 `CanvasThumb` 的 `editedPanel` 同一条 `useVariantPng`）
-  const historical = useFigureSnapshotPreview(panel ?? undefined, active && archived, owner);
-  const variant = useVariantPng(
-    panel?.fileId ?? figure.figureId,
-    panel?.overrides ?? NO_OVERRIDES,
-    bucket,
-    active && !!panel && !archived && panel.figureOrigin === undefined && !svg && showsEdits(panel),
-    figure.stamp ?? 0,
-    panel ? adoptionGuardOf(panel) : undefined,
-    { chart: panel?.chart, chart_source: panel?.chartSource, render_profile: panel?.chartFrame?.renderProfile },
-  );
-  // runtime 图的退路是 cache 预览：后端 GET 版给的是「最近一次渲染」，撤销回一个前端已画过的变体时它停在
-  // 撤销前（QA-WIN-21）。按此刻的 overrides 取，不是这个状态的图就不挂（预览只是示意，空着比旧图诚实）
-  const runtimeByState = !archived && panel?.figureOrigin === undefined && figure.kind === "runtime" && !!panel && !!figure.cached && !engineTransport();
-  const runtimePreview = useRuntimePreview(
-    figure.figureId,
-    panel?.overrides ?? NO_OVERRIDES,
-    runtimeByState,
-    figure.stamp ?? 0,
-  );
-  const src = !active ? null :
-    historical.url ?? variant.url ??
-    (runtimeByState
-      ? runtimePreview.exact === true
-        ? runtimePreview.url
-        : null
-      : archived || panel?.figureOrigin !== undefined || panel?.chart || panel?.chartSource !== undefined ? null : figureThumbSrc(figure, bucket, owner.pj));
-  const plain = active && !archived && panel?.figureOrigin === undefined && !panel?.chart && panel?.chartSource === undefined && !variant.url && !runtimeByState;
-  const sizeMm = render?.manifest?.size_mm ?? figure.sizeMm;
-  const look = panelLookOf(panel);
-  const box = originalExportBox(panel, sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0
+  // 画布等待重画时能暂挂上一版。导出预览只能取这个项目、这个实例当前修改对应的那一版。
+  const exact = useRenderStore((s) => panel && !archived ? exactPanelRender(s, panel) : null);
+  const render = previewRenderForProject(exact, owner.pj);
+  const needsEngine = !!panel && (showsEdits(panel) || figure.kind === "runtime" || (tracked && !isSourceBackedZeroEdit(panel)));
+  const svg = active && needsEngine && !clear ? render?.svg : null;
+  const svgMarkup = useHtmlMarkup(svg ?? null);
+  const preview = useExportPanelPreview(clear ? previewPanel : panel, owner, bucket, figure.stamp ?? 0, {
+    enabled: clear || (needsEngine && !svg), runtimeCached: figure.cached, transparent: clear,
+  });
+  const plain = active && !svg && preview.allowDisk;
+  const src = !active ? null : preview.url ?? (plain ? figureThumbSrc(figure, bucket, owner.pj) : null);
+  const sizeMm = figure.sizeMm;
+  const look = panelLookOf(panel, spec);
+  const box = originalExportBox(panel, spec && !spec.fallback ? spec : sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0
     ? { widthMm: sizeMm[0], heightMm: sizeMm[1] } : { widthMm: 4, heightMm: 3 });
   const ratio = box.w / box.h;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain,
+  const fitRaster = spec?.sourceKind === "raster" && !spec.fallback;
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, look, plain, fitRaster, pending: preview.pending,
     plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
-const NO_OVERRIDES: PanelObject["overrides"] = [];
+function originalPreviewPanel(figure: ExportableFigure, spec: ReturnType<typeof useOriginalSpec>): PanelObject | null {
+  if (figure.panel) return figure.panel.hidden ? { ...figure.panel, hidden: false } : figure.panel;
+  if (figure.kind !== "pdf" && figure.kind !== "runtime") return null;
+  const w = spec?.widthMm ?? figure.sizeMm?.[0];
+  const h = spec?.heightMm ?? figure.sizeMm?.[1];
+  if (!w || !h) return null;
+  return {
+    type: "panel", id: figure.figureId, fileId: figure.figureId, fileKind: figure.kind,
+    x: 0, y: 0, w, h, nativeW: w, nativeH: h, overrides: [],
+  };
+}
 
 /**
  * 预览要不要画「带图内修改」的那一版：有自己的 overrides、且不只是磁盘上已经烙好的基线。
  * 单图预览（`useFigureThumbSource`）与整版预览（`CanvasThumb` 的 `editedPanel`）共用这一份。
  */
 function showsEdits(panel: PanelObject): boolean {
-  return hasFigureSnapshotPreview(panel) || panel.figureOrigin !== undefined || !!panel.chart || panel.chartSource !== undefined || panel.overrides.length > 0 && !isJustBakedBaseline(panel);
+  return hasFigureSnapshotPreview(panel) || panel.figureOrigin !== undefined || !!panel.chart || panel.chartSource !== undefined || panel.overrides.length > 0 && !isSourceBackedZeroEdit(panel) && !isJustBakedBaseline(panel);
 }
 
 /** 整版预览里的一个对象若是带图内修改的面板，返回它（喂给 `CanvasThumb` 的 `editedPanel`） */
@@ -2708,20 +2697,8 @@ function editedPanelOf(o: ThumbObject): PanelObject | null {
   const obj = o as CanvasObject;
   // runtime 面板即使没有图内修改也走这条：它没有磁盘原图，后端 GET 版给的是「最近一次渲染」（可能是别的排版 /
   // 草稿的状态，QA-WIN-30），按此刻的 overrides（含空）取才是「这个状态的图」
-  return obj.type === "panel" && (showsEdits(obj) || (!engineTransport() &&
+  return obj.type === "panel" && (showsEdits(obj) || pdfRedrawCandidate(obj) || (!engineTransport() &&
     (obj.fileKind === "runtime" || !!figureSnapshotFor(obj)))) ? obj : null;
-}
-
-/** 整版预览里的文字按导出出来的样子画：字体、字号、粗细都取对象自己的（喂给 `CanvasThumb` 的 `exportedText`） */
-function exportedTextOf(o: ThumbObject): TextObject | null {
-  const obj = o as CanvasObject;
-  return obj.type === "text" ? obj : null;
-}
-
-/** 整版预览里的箭头 / 形状按导出出来的样子画：端点、填色、线型、旋转都取对象自己的（喂给 `CanvasThumb` 的 `exportedShape`） */
-function exportedShapeOf(o: ThumbObject): ArrowObject | ShapeObject | PathObject | null {
-  const obj = o as CanvasObject;
-  return obj.type === "arrow" || obj.type === "shape" || obj.type === "path" ? obj : null;
 }
 
 /**
@@ -2771,7 +2748,7 @@ function FigureThumbArt({
         src={source.src}
         alt=""
         draggable={false}
-        className={source.look ? "block h-full w-full" : "h-full w-full object-contain"}
+        className={cn("block h-full w-full", !source.look && !source.fitRaster && "object-contain")}
       />
     );
     return source.look ? (
@@ -2842,18 +2819,25 @@ function ExportPreviewPane({
   onShow: (id: string) => void;
 }) {
   useTranslation("dialogs");
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const shownFigure =
     shownId && shownId !== "page" ? (figures.find((f) => f.figureId === shownId) ?? null) : null;
-  const showPage = fallbackPage || (!single && !shownFigure);
-  const specMm =
-    shownFigure && shownFigure.figureId === figureId && spec && !spec.fallback
-      ? ([spec.widthMm, spec.heightMm] as const)
-      : null;
-  // 单张图：这张图在导出页面上的框（图幅 × 画布裁剪、转 90° 对调）——与导出的文件同一尺寸（所见即所得，ADR 0028 §6）
-  const figureMm = specMm ?? shownFigure?.sizeMm ?? null;
-  const shownBox = figureMm ? originalExportBox(shownFigure?.panel, { widthMm: figureMm[0], heightMm: figureMm[1] }) : null;
+  const masks = useMemo(() => groupMasks(doc.objects), [doc.objects]);
+  // 页签可以预览另一张图。读这一实例的规格，不能借用当前导出对象或同源的另一版。
+  const tabSpec = useOriginalSpec(shownFigure && shownId !== figureId ? shownId : null, shownFigure?.panel);
+  const shownSpec = shownId === figureId ? spec : tabSpec;
+  const figureMm = shownFigure?.sizeMm;
+  const shownBox = shownSpec && !shownSpec.fallback
+    ? originalExportBox(shownFigure?.panel, shownSpec)
+    : figureMm ? originalExportBox(shownFigure?.panel, { widthMm: figureMm[0], heightMm: figureMm[1] }) : null;
+  const clipped = useMemo(
+    () => !single && shownFigure ? clippedFigureDocument(doc, shownFigure.panel, shownSpec, masks) : null,
+    [doc, masks, shownFigure, shownSpec, single],
+  );
+  const previewDoc = fallbackCrop ?? clipped ?? doc;
+  const showPage = fallbackPage || !!clipped || (!single && !shownFigure);
   const sizeMm = showPage
-    ? ([(fallbackCrop?.page ?? doc.page).w, (fallbackCrop?.page ?? doc.page).h] as const)
+    ? ([previewDoc.page.w, previewDoc.page.h] as const)
     : shownBox
       ? ([shownBox.w, shownBox.h] as const)
       : null;
@@ -2871,7 +2855,7 @@ function ExportPreviewPane({
     [effectiveMode, sizeW, sizeH, profile, slotStep],
   );
   const flagged = (f: ExportableFigure) => !!f.panel && flaggedObjectIds.has(f.panel.id);
-  const pageSize = fallbackCrop?.page ?? doc.page;
+  const pageSize = previewDoc.page;
   // 预览按图幅比例定高（舞台内仍是 contain，不改导出几何）：灰底面板只包住图，不再被右栏的高度撑出上下大块空白；
   // 比例未知（读不到图幅）才退回铺满整列的旧做法；切到「版面预览」时按论文整页取景比例立起纸面
   const stageRatio = manuscriptLayout
@@ -2935,19 +2919,18 @@ function ExportPreviewPane({
             <PreviewTab
               id="page"
               label={ex("previewWhole")}
-              selected={showPage}
+              selected={!shownFigure}
               flagged={pageFlagged}
               onShow={onShow}
             >
               {/* flush：不画页框与内边距（卡片自己有边），页面在缩略图区里 contain 铺满 */}
               <CanvasThumb
+                exportPreview
                 page={doc.page}
                 objects={doc.objects}
                 className="h-full w-full"
                 flush
                 editedPanel={editedPanelOf}
-                exportedText={exportedTextOf}
-                exportedShape={exportedShapeOf}
               />
             </PreviewTab>
             {figures.map((f) => (
@@ -2959,7 +2942,7 @@ function ExportPreviewPane({
                 flagged={flagged(f)}
                 onShow={onShow}
               >
-                <PreviewTabArt figure={f} />
+                <PreviewTabArt figure={f} doc={doc} masks={masks} />
               </PreviewTab>
             ))}
           </div>
@@ -2999,9 +2982,11 @@ function ExportPreviewPane({
           </Button>
         )}
       </div>
+      <ExportPreviewScope>
       {/* 灰底框占满左栏剩下的高度（md 起），自己是尺寸容器：舞台按图幅比例在里面等比放大到「恰好放得下」，
           不再由图的高度反过来决定卡片多高。单栏（窄屏）给一个固定高度 */}
       <div
+        key={previewAttempt}
         data-export-preview-box
         className="flex h-[min(320px,45vh)] flex-col overflow-hidden rounded-md bg-canvas p-3 [container-type:size] md:h-auto md:min-h-0 md:flex-1"
       >
@@ -3024,15 +3009,15 @@ function ExportPreviewPane({
                 layout={manuscriptLayout}
                 renderFigure={(px) => (
                   <CanvasThumb
+                    exportPreview
                     page={pageSize}
-                    objects={fallbackCrop?.objects ?? doc.objects}
+                    objects={previewDoc.objects}
                     className="h-full w-full"
-                    transparent={false}
+                    transparent={transparent}
+                    onPaper
                     flush
                     pxWidth={px || undefined}
                     editedPanel={editedPanelOf}
-                    exportedText={exportedTextOf}
-                    exportedShape={exportedShapeOf}
                   />
                 )}
               />
@@ -3041,21 +3026,21 @@ function ExportPreviewPane({
                 key={`manuscript-${shownFigure.figureId}`}
                 figure={shownFigure}
                 layout={manuscriptLayout}
+                transparent={transparent}
               />
             ) : null
           ) : showPage ? (
-            <ExportZoomStage key="page" ratio={pageSize.w / pageSize.h}>
+            <ExportZoomStage key={shownFigure?.figureId ?? "page"} ratio={pageSize.w / pageSize.h}>
               {(px) => (
                 <CanvasThumb
+                  exportPreview
                   page={pageSize}
-                  objects={fallbackCrop?.objects ?? doc.objects}
+                  objects={previewDoc.objects}
                   className="h-full w-full shadow-page"
                   transparent={transparent}
                   flush
                   pxWidth={px || undefined}
                   editedPanel={editedPanelOf}
-                  exportedText={exportedTextOf}
-                  exportedShape={exportedShapeOf}
                 />
               )}
             </ExportZoomStage>
@@ -3063,6 +3048,7 @@ function ExportPreviewPane({
             <PreviewStageArt
               key={shownFigure.figureId}
               figure={shownFigure}
+              transparent={transparent}
               ratio={sizeMm ? sizeMm[0] / sizeMm[1] : undefined}
             />
           ) : (
@@ -3089,6 +3075,7 @@ function ExportPreviewPane({
             <span data-export-canvas-scale-note> · {canvasScaleNote}</span>
           )}
         </span>
+        <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
         {signoffFormats && (
           <span data-export-signoff className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-2">
             <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
@@ -3096,8 +3083,27 @@ function ExportPreviewPane({
           </span>
         )}
       </p>
+      </ExportPreviewScope>
      </div>
     </div>
+  );
+}
+
+/** 提示在纸外，只重取当前预览。绝不重交导出作业。 */
+function PreviewLoadStatus({ onRetry }: { onRetry: () => void }) {
+  const status = useExportPreviewStatus();
+  if (!status) return null;
+  return (
+    <span data-export-preview-status={status} aria-live="polite" className="inline-flex shrink-0 items-center gap-1">
+      {status === "loading" ? ex("previewLoading") : (
+        <>
+          <span className="text-warn-content">{ex("previewIncomplete")}</span>
+          <button type="button" data-export-preview-retry onClick={onRetry} className={SUBTLE_LINK_CLASS}>
+            {ex("retry")}
+          </button>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -3153,7 +3159,20 @@ function PreviewTab({
   );
 }
 
-function PreviewTabArt({ figure }: { figure: ExportableFigure }) {
+function PreviewTabArt({ figure, doc, masks }: {
+  figure: ExportableFigure;
+  doc: FigureDocument;
+  masks: ReturnType<typeof groupMasks>;
+}) {
+  const spec = useOriginalSpec(masks.size ? figure.figureId : null, figure.panel);
+  const clipped = spec && clippedFigureDocument(doc, figure.panel, spec, masks);
+  if (clipped) {
+    return <CanvasThumb exportPreview page={clipped.page} objects={clipped.objects} className="h-full w-full" flush editedPanel={editedPanelOf} />;
+  }
+  return <PlainTabArt figure={figure} />;
+}
+
+function PlainTabArt({ figure }: { figure: ExportableFigure }) {
   const source = useFigureThumbSource(figure, 160);
   return <FigureThumbArt source={source} boxRatio={80 / 48} />;
 }
@@ -3168,13 +3187,19 @@ function PreviewFigureSurface({
   source,
   px,
   shadow,
+  transparent = false,
 }: {
   figure: ExportableFigure;
   source: FigureThumbSource;
   px: number;
   shadow: boolean;
+  transparent?: boolean;
 }) {
-  const surface = cn("block h-full w-full bg-paper", shadow && "shadow-page");
+  const surface = cn("block h-full w-full", !transparent && "bg-paper", shadow && "shadow-page");
+  // 舞台宽度是导出框的宽度：换档按整图（未裁剪、未旋转）宽度取，与画布同一口径
+  const fullPx = px && source.look ? px * lookFullWidthFactor(source.look, source.ratio) : px;
+  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
+  const image = useExportPreviewImage(src, source.svgMarkup ? null : source.pending ? "loading" : "incomplete");
   if (source.svgMarkup) {
     if (source.look) {
       return (
@@ -3191,35 +3216,38 @@ function PreviewFigureSurface({
       />
     );
   }
-  // 舞台宽度是导出框的宽度：换档按整图（未裁剪、未旋转）宽度取，与画布同一口径
-  const fullPx = px && source.look ? px * lookFullWidthFactor(source.look, source.ratio) : px;
-  const src = fullPx && source.plain ? source.plainSrc(fullPx) : source.src;
   if (src && source.look) {
     return (
       <LookFrame look={source.look} ratio={source.ratio} className={surface}>
-        <RetryImg data-export-thumb="file" src={src} alt="" draggable={false} className="block h-full w-full" />
+        <RetryImg key={src} {...image} data-export-thumb="file" src={src} alt="" draggable={false} className="block h-full w-full" />
       </LookFrame>
     );
   }
   if (src) {
     return (
       <RetryImg
+        key={src}
+        {...image}
         data-export-thumb="file"
         src={src}
         alt=""
         draggable={false}
-        className={cn("block h-full w-full bg-paper object-contain", shadow && "shadow-page")}
+        className={cn(surface, !source.fitRaster && "object-contain")}
       />
     );
   }
   return <span data-export-thumb="none" className="block h-full w-full bg-surface-2" />;
 }
 
-function PreviewStageArt({ figure, ratio }: { figure: ExportableFigure; ratio: number | undefined }) {
-  const source = useFigureThumbSource(figure, 480);
+function PreviewStageArt({ figure, ratio, transparent }: { figure: ExportableFigure; ratio: number | undefined; transparent: boolean }) {
+  const source = useFigureThumbSource(figure, 480, transparent);
   return (
     <ExportZoomStage ratio={ratio ?? source.ratio}>
-      {(px) => <PreviewFigureSurface figure={figure} source={source} px={px} shadow />}
+      {(px) => transparent ? (
+        <span data-thumb-transparent="" className="block h-full w-full shadow-page" style={{ background: TRANSPARENT_PAPER }}>
+          <PreviewFigureSurface figure={figure} source={source} px={px} shadow={false} transparent />
+        </span>
+      ) : <PreviewFigureSurface figure={figure} source={source} px={px} shadow />}
     </ExportZoomStage>
   );
 }
@@ -3227,11 +3255,13 @@ function PreviewStageArt({ figure, ratio }: { figure: ExportableFigure; ratio: n
 function ManuscriptFigureStage({
   figure,
   layout,
+  transparent,
 }: {
   figure: ExportableFigure;
   layout: ManuscriptLayout;
+  transparent: boolean;
 }) {
-  const source = useFigureThumbSource(figure, 480);
+  const source = useFigureThumbSource(figure, 480, transparent);
   return (
     <ExportManuscriptPreview
       stageKey={`manuscript-${figure.figureId}`}
@@ -3384,7 +3414,7 @@ function TargetHeader({
   /** 原图范围下这次导的那张（候选清单里的那一条；还没上画布的素材 `panel` 为 null 也是它） */
   figure: ExportableFigure | null;
   spec: OriginalOutputSpec | null;
-  /** 画布范围下导出的页面尺寸（单图退路裁掉白边后是包围盒尺寸） */
+  /** 导出的页面尺寸，包含原图裁剪、旋转、留白或单图退路的包围盒。 */
   page: { w: number; h: number };
   doc: FigureDocument;
   /** 素材清单里的那一条（缩略图换代的 mtime + 磁盘原件的尺寸）；不在清单里就是 undefined */
@@ -3397,14 +3427,8 @@ function TargetHeader({
       ? figure.name
       : ex("targetNoFigure")
     : doc.name;
-  const size = original
-    ? spec && !spec.fallback
-      ? (() => {
-          // 画布上裁过 / 转过：报导出页面上的框（所见即所得，ADR 0028 §6）
-          const box = originalExportBox(figure?.panel, spec);
-          return ex("mmSize", { w: round1(box.w), h: round1(box.h) });
-        })()
-      : ex("sizeUnknownShort")
+  const size = original && (!spec || spec.fallback)
+    ? ex("sizeUnknownShort")
     : ex("mmSize", { w: round1(page.w), h: round1(page.h) });
   const originNote =
     original && spec ? diskSizeNote(spec, asset?.original_spec) : null;
@@ -4174,9 +4198,9 @@ function SubmitCheckEntry({ onOpen }: { onOpen: () => void }) {
 /** 画布上这张图的呈现（所见即所得，ADR 0028 §6）：字段名与 `PanelObject` 相同；都没有 → undefined（DOM 与从前逐字节相同） */
 type PanelLook = Pick<PanelObject, "crop" | "rotation" | "flipH" | "flipV" | "opacity">;
 
-function panelLookOf(panel: PanelObject | null | undefined): PanelLook | undefined {
+function panelLookOf(panel: PanelObject | null | undefined, spec: OriginalOutputSpec | null): PanelLook | undefined {
   if (!panel) return undefined;
-  const crop = panel.crop && cropInBounds(panel.crop) ? panel.crop : undefined;
+  const crop = originalExportCrop(panel, spec);
   const rotation = panelRotation(panel);
   const faded = panel.opacity != null && panel.opacity < 1;
   if (!crop && !rotation && !panel.flipH && !panel.flipV && !faded) return undefined;
@@ -4185,10 +4209,7 @@ function panelLookOf(panel: PanelObject | null | undefined): PanelLook | undefin
 
 /** 舞台宽度（导出框宽）→ 整图（未裁剪、未旋转）宽度的倍数：取图换档用 */
 function lookFullWidthFactor(look: PanelLook, ratio: number): number {
-  const swaps = rotationSwaps(panelRotation(look as PanelObject));
-  // 转 90° 时内容宽 = 框高 = 框宽 / ratio
-  const contentW = swaps ? 1 / ratio : 1;
-  return contentW / (look.crop?.w || 1);
+  return panelContentLayout({ ...look, w: 1, h: 1 / ratio }).image.width;
 }
 
 /**
@@ -4209,8 +4230,7 @@ function LookFrame({
   style?: React.CSSProperties;
   children: React.ReactNode;
 }) {
-  const swaps = rotationSwaps(panelRotation(look as PanelObject));
-  const c = look.crop;
+  const { content, image } = panelContentLayout({ ...look, w: ratio, h: 1 });
   return (
     <span className={cn("relative overflow-hidden", className)} style={style} data-export-thumb-look>
       <span
@@ -4219,9 +4239,9 @@ function LookFrame({
           left: "50%",
           top: "50%",
           // 转 90° 时内容框的宽 = 外框高 = 外框宽 / ratio（百分比宽高都相对外框的宽 / 高）
-          width: swaps ? `${100 / ratio}%` : "100%",
-          height: swaps ? `${100 * ratio}%` : "100%",
-          transform: ["translate(-50%, -50%)", panelTransformCss(panelContentTransform(look as PanelObject))].filter(Boolean).join(" "),
+          width: `${(content.width / ratio) * 100}%`,
+          height: `${content.height * 100}%`,
+          transform: ["translate(-50%, -50%)", panelTransformCss(panelContentTransform(look))].filter(Boolean).join(" "),
           opacity: look.opacity,
           overflow: "hidden",
         }}
@@ -4229,11 +4249,16 @@ function LookFrame({
         <span
           className="absolute block"
           style={
-            c
-              ? { width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%` }
+            look.crop
+              ? {
+                  width: `${(image.width / content.width) * 100}%`,
+                  height: `${(image.height / content.height) * 100}%`,
+                  left: `${(image.left / content.width) * 100}%`,
+                  top: `${(image.top / content.height) * 100}%`,
+                }
               : { inset: 0 }
           }
-          data-export-thumb-crop={c ? "" : undefined}
+          data-export-thumb-crop={look.crop ? "" : undefined}
         >
           {children}
         </span>

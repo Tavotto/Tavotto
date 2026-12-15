@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { t as translate } from '@/i18n'
+import { useLocale } from '@/i18n/react'
 import { geomTarget, isElementHidden, panelFullRect } from '@/lib/elementGeom'
 import { guideBox } from '@/lib/reviewGids'
 import { openProblemAt, focusFailureMessage } from '@/lib/issueFocus'
@@ -172,6 +173,7 @@ const rank = (s: Severity) => SEVERITIES.indexOf(s)
 const PIN_OFFSET = 10
 
 function IssuePins({ objects, t }: { objects: readonly CanvasObject[]; t: ViewTransform }) {
+  useLocale()
   const issues = useValidationStore((s) => s.issues)
   const canvasId = useDocumentStore((s) => s.activeCanvasId)
   const byObject = useMemo(() => {

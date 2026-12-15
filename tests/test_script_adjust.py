@@ -521,6 +521,51 @@ a, b = ax.text(0.5, 0.5, "x"), ax.text(0.5, 0.5, "x")
 o.HANDLERS[("text", "bbox_visible")][1](a, False)
 ns["_bbox"](b, "visible", False)
 out["off"] = [look(a), look(b)]
+# 改内边距保留脚本自己的框样式（TVM-R4SA）：自定义 Round 子类、larrow 只换 pad，不被冲成 round / square；
+# 改的是拷贝，脚本原来的样式对象不动（图内副本按引用共用它）
+from matplotlib.patches import BoxStyle
+
+class Centered(BoxStyle.Round):
+    pass
+
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    sa, sb = make(), make()
+    a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=sa))
+    b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=sb))
+    o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+    ns["_bbox"](b, "pad", 0.9)
+    out["keep_" + name] = [look(a), look(b)]
+    out["untouched_" + name] = [sa.pad, sb.pad]
+# 换圆角就是换形状：照旧落到 round / square
+a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=Centered(pad=0.5)))
+b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=Centered(pad=0.5)))
+o.HANDLERS[("text", "bbox_rounded")][1](a, False)
+ns["_bbox"](b, "rounded", False)
+out["reshape"] = [look(a), look(b)]
+# 热态 == 全量重放：「关圆角 → 再开」与「只有终值」落到同一个框（都从脚本原样派生，不从此刻派生）
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    hot, cold = (ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=make())) for _ in range(2))
+    was_round = isinstance(hot.get_bbox_patch().get_boxstyle(), BoxStyle.Round)
+    for v in (not was_round, was_round):
+        o.HANDLERS[("text", "bbox_rounded")][1](hot, v)
+    o.HANDLERS[("text", "bbox_pad")][1](hot, 0.9)
+    o.HANDLERS[("text", "bbox_rounded")][1](cold, was_round)
+    o.HANDLERS[("text", "bbox_pad")][1](cold, 0.9)
+    blk = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=make()))
+    for v in (not was_round, was_round):
+        ns["_bbox"](blk, "rounded", v)
+    ns["_bbox"](blk, "pad", 0.9)
+    out["seq_" + name] = [look(hot), look(cold), look(blk)]
+# 改过内边距之后脚本自己又 set_boxstyle（native 会话脚本继续跑、rebase 后重放）：脚本新设的才是原样，重放不许换回旧的
+a = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+b = ax.text(0.5, 0.5, "x", bbox=dict(boxstyle=BoxStyle.LArrow(pad=0.5)))
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+for t in (a, b):
+    t.get_bbox_patch().set_boxstyle("square,pad=0.3")
+o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
+ns["_bbox"](b, "pad", 0.9)
+out["rescripted"] = [look(a), look(b)]
 print(json.dumps(out))
 """
 
@@ -540,9 +585,20 @@ def test_block_bbox_matches_the_engine():
         env=env,
     )
     got = json.loads(done.stdout.strip().splitlines()[-1])
-    for prop, (engine, block) in got.items():
-        assert engine == block, prop
+    for prop, pair in got.items():
+        if prop.startswith("seq_"):
+            assert pair[0] == pair[1] == pair[2], prop
+        elif not prop.startswith("untouched_"):
+            engine, block = pair
+            assert engine == block, prop
     assert got["off"] == [None, None]
+    assert got["keep_custom"][0][5:] == ["Centered", 0.9]
+    assert got["keep_larrow"][0][5:] == ["LArrow", 0.9]
+    assert got["untouched_custom"] == got["untouched_larrow"] == [0.5, 0.5]
+    assert got["reshape"][0][5:] == ["Square", 0.5]
+    assert got["seq_custom"][0][5:] == ["Centered", 0.9]
+    assert got["seq_larrow"][0][5:] == ["LArrow", 0.9]
+    assert got["rescripted"][0][5:] == ["Square", 0.9]
 
 
 # ---------------------------------------------------------------------- 表态

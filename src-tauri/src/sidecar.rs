@@ -12,6 +12,7 @@
 pub mod install_check;
 mod port_memory;
 pub mod safe_start;
+pub mod startup_error;
 pub mod startup_phase;
 
 use std::fs::OpenOptions;
@@ -41,34 +42,40 @@ struct Handshake {
 /// 进 shell 最小报告，见 `rescue.rs`）。两者分开，报告里就没有任何自由文本的入口。
 pub struct StartError {
     pub message: String,
-    pub info: crate::rescue::FailureInfo,
+    /// 装箱：事实字段多了之后 `Result<_, StartError>` 的 Err 变体过大（clippy `result_large_err`）。
+    pub info: Box<crate::rescue::FailureInfo>,
 }
 
 impl StartError {
     fn with_install_files(mut self, files: Option<crate::rescue::InstallFiles>) -> Self {
-        self.info = self.info.with_install_files(files);
+        *self.info = self.info.with_install_files(files);
         self
     }
 
     fn with_spawn_error(mut self, kind: &'static str) -> Self {
-        self.info = self.info.with_spawn_error(kind);
+        *self.info = self.info.with_spawn_error(kind);
         self
     }
 
     fn with_startup_phase(mut self, phase: &'static str) -> Self {
-        self.info = self.info.with_startup_phase(phase);
+        *self.info = self.info.with_startup_phase(phase);
         self
     }
 
     fn with_install_check(mut self, verdict: &'static str) -> Self {
-        self.info = self.info.with_install_check(verdict);
+        *self.info = self.info.with_install_check(verdict);
+        self
+    }
+
+    fn with_startup_error(mut self, kind: &'static str) -> Self {
+        *self.info = self.info.with_startup_error(kind);
         self
     }
 
     fn new(stage: &'static str, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            info: crate::rescue::FailureInfo::new(stage, code),
+            info: Box::new(crate::rescue::FailureInfo::new(stage, code)),
         }
     }
 }
@@ -230,7 +237,13 @@ fn exited_error(
             .replace("{tail}", &tail),
     );
     e.info.exit_code = status.code();
-    e.with_startup_phase(startup_phase::from_log(log_path, log_start))
+    let e = e.with_startup_phase(startup_phase::from_log(log_path, log_start));
+    // 未处理异常的类别（TVD-3HE6）：只有装了钩子的平台上「没有标记」才说明问题
+    if startup_error::collected_here() {
+        e.with_startup_error(startup_error::from_log(log_path, log_start))
+    } else {
+        e
+    }
 }
 
 /// 把 hello 行写进 sidecar 的 stdin。

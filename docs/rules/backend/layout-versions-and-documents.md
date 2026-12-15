@@ -124,6 +124,9 @@ order: 200
   项目 `tavottofile/figure_snapshots/`；缺省仍是数据目录下带 TTL 的缓存，不能把二者混为永久项目资产。
   项目身份可搬迁（不要求旧机器绝对路径相等），源 / patch / 静态原件 hash / 输入改指仍逐项核对。
   `snapshots/` 的内容寻址 ID 覆盖完整来源 identity、执行回执身份及 generation、PDF/SVG 两份字节 hash与可选 owner；
+  来源驱动 PNG 在显示重画或已有图内编辑时，归档元数据 `png_redraw` 同时绑定原件与确认过的零编辑重画的 SHA-256，
+  参与内容 ID 并随项目包保留。仍显示原件的副本即便有相同的 FRAME 也不接收重画引用。
+  旧文档显式引用仍可按原版本读档，隐式查找不借用其他来源或另一次确认的配对。
   归档与 blob 读回均核完整性。新运行 `activate` 只撤销旧代 current lookup，**不删除不可变 archive**，
   历史文档的明确引用仍可在其授权条件下读到保存版本；archive 的保留不等于旧图获准冒充当前运行。
   项目资产**没有 TTL，也不为新资产驱逐被引用的 archive**。容量先判再写，`MAX_SNAPSHOTS=256` 数的是

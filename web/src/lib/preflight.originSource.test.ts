@@ -69,12 +69,12 @@ describe('预检的面板 kind 跟着「本次导出嵌入的产物」走', () =
     }
   })
 
-  it('未编辑 + 有脚本 + 要 EPS 不要 SVG（原图范围）：后端 rerender 重画成矢量，不报无法核验，字号检查出场', () => {
+  it('未编辑的磁盘位图同选 EPS 时仍按原件预检，不用脚本字号替它过检查', () => {
     for (const formats of [['eps', 'pdf'], ['eps'], ['eps', 'pdf', 'png']]) {
       const r = check(png(), 'original', true, formats)
-      expect(r.kind).toBe('pdf')
-      expect(r.ids).not.toContain(NOT_VERIFIABLE)
-      expect(r.ids).toContain('font-below-absolute-floor')
+      expect(r.kind).toBe('raster')
+      expect(r.ids).toContain(NOT_VERIFIABLE)
+      expect(r.ids).not.toContain('font-below-absolute-floor')
     }
   })
 

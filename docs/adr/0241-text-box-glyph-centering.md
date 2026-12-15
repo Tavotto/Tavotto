@@ -1,0 +1,105 @@
+# ADR 0241：图内文字的背景框默认按字形上下居中
+
+日期：2026-12-14 · 状态：**Proposed**（维护者 2026-12-14 同意方向：「默认按字形居中」；「待维护者裁决」三条待定）
+编号：0241，已用 `adr-reserve.py` 预留。
+相关：[0171](0171-export-edited-script.md)（修改后的 .py 块，`_bbox` 同源对）、[0238](0238-document-forward-compat.md)（文档前向兼容）、
+[0028](0028-original-output-spec.md)（画布 = 预览 = 导出）。来信 TVM-R4SA。
+
+## 问题
+
+matplotlib 的文字背景框（`Text.set_bbox` / `FancyBboxPatch`）包的是文字的**排版框**：`[基线 − descent, 基线 + ascent]`，
+descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大写字母与数字的可见部分只在基线到大写高度之间，于是字形
+**整体偏上、框的下半截空着**。几乎所有带框的标注（`Pristine Cu$_2$O(111)  |  $E_f(\mathrm{V_O})$ = 2.40 eV`）都这样。
+
+用户在 Tavotto 里能做的都无效：内边距 `pad` 四边同量增减，行距只影响多行。来信用户只好让 AI 在脚本里写了一个
+`BoxStyle.Round` 子类按大写字母中线重摆框——而改一下内边距，旧的 `_boxstyle_set` 又把子类冲成普通 `round`
+（这一处已单独修：改 `pad` 时保留原样式类型，PR 见「分期」第 1 条）。
+
+「上下内边距分开设」是用户提的临时方案：每个字号、每段文字都要重新试数，新手做不到。用户要的是「框里的字居中」本身。
+
+## 决定
+
+### 一、居中口径
+
+框按**字形的视觉中线**上下对称，同时仍包住全部墨迹（下标、下沿字母不出框）：
+
+* 西文与数字：中线 = 基线 + ½ 大写高度（量本字体的 `H`）。
+* 中日韩文字：中线 = 表意字框（量本字体的 `中` 的墨迹框）的中点——大写高度对中文不成立，套用会让中文偏下。
+* 混排：按字符数多的一类取中线；两类各半按中文。
+* 多行：上取首行的大写顶（或表意字顶），下取末行基线，中线取两者中点。
+* 框高 = 2 × max（中线到排版框上沿，中线到排版框下沿）+ 原 `pad`，即只会**向一侧补高**，不会裁掉任何墨迹。
+
+测量只用公开 API（`TextToPath.get_text_width_height_descent`），比值与字号无关；mathtext 走 `ismath`。
+
+### 二、谁默认打开
+
+| 情形 | 默认 |
+| --- | --- |
+| 新建项目（本版起）里，脚本自带的 `round` / `square` 背景框 | **按字形居中** |
+| 新建项目里，在 Tavotto 里给文字现建的背景框 | **按字形居中** |
+| 本版之前保存的项目 | **不变**（保持排版框），属性栏一键切换 |
+| 脚本用了自定义框样式（`BoxStyle` 子类、`larrow` / `sawtooth` 等形状） | **不动**——用户已经自己处理过，再补一次就是双重补偿 |
+
+新旧项目靠文档里一个项目级字段区分：`text_box_centering: "glyph" | "layout"`，新建项目写 `"glyph"`；字段缺失 = `"layout"`
+（旧项目）。按 ADR 0238，旧版本读到这个未知字段原样保留、不报错。
+
+### 三、单个框的开关
+
+背景框一节加一个开关「文字上下居中」（override `bbox_centering`，取值 `glyph` / `layout`，缺省跟项目字段）。文案、位置先过
+agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有的那一行。
+
+* 自定义框样式上打开：换成引擎的居中样式（圆角按原样式是不是 `Round` 定，`pad` 不变）；关掉回到脚本原样的样式。
+  框样式一律从脚本原样派生（`_SCRIPT_BOXSTYLE`，与分期 1 同一口径），开关来回切热态 == 全量重放。
+* 来信用户（旧项目 + 自定义样式）按本稿默认什么都不变：他的 `RoundCapCentered` 在分期 1 之后不再被冲掉，本来就居中；
+  想换成 Tavotto 的口径点一下开关。
+
+### 四、实现落点与不变量
+
+* **应用时机**：作为 override 在 `overrides.apply` 里按序应用（与 `bbox_pad` 同档），不在脚本运行时改图——存档快照（save-moment）
+  在脚本跑完那一刻拍、只收 matplotlib / numpy 的类（`figcapture.save_moment_module_allowed`），引擎自己的框样式类不能进快照。
+  热态 == 全量重放：项目字段在文档里，重放时同样展开成 override。
+* **框样式**：引擎一个 `BoxStyle.Round` / `BoxStyle.Square` 的子类，把 `__call__` 收到的 `(y0, height)` 换成对称的版本；
+  `pad`、圆角照旧由 `bbox_pad` / `bbox_rounded` 管（`_boxstyle_set` 已保留样式类型）。
+* **修改后的 .py（ADR 0171）**：块里带同一个框样式类（ASCII、只用公开 API），每个居中的框写一句 `_bbox(t, "centering", "glyph")`；
+  `_bbox` ↔ `overrides` 的同源对拍（`test_block_bbox_matches_the_engine`）加这一项。导出脚本在别处直接跑，框也是居中的。
+* **manifest / 命中几何 / 预检**：框是真 patch，manifest 的墨迹框、`interference` 的文字压图判据量到的就是新框，不另立口径。
+
+### 五、对比与看护
+
+* Compatibility Guardian 与「和 matplotlib 原样输出逐像素比」的夜跑：新项目的背景框本来就与原生 matplotlib 不同，比对时按
+  `text_box_centering` 跳过背景框 patch（只这一类，文字本身照比）。
+* 用例：西文 / 中文 / 混排 / mathtext 下标 / 多行各一，断言「中线到框上下沿等距（±0.5 px）」且「墨迹全在框内」；
+  旧项目（字段缺失）断言框与原生 matplotlib 逐像素一致；自定义样式断言类型不变。每条做撤修复必红的反证。
+
+### 六、要改到的消费点（分期 2–4 逐个核）
+
+* 引擎：`overrides.HANDLERS` / `_BBOX_PROPS` / `BBOX_DEFAULTS`、`_ensure_copy`（图内副本按引用抄底框，取脚本原样）、
+  `manifest` 的 bbox 字段（`_boxstyle_info`）。
+* 修改后的 .py：`scriptadjust.WRITES` 表态（`test_every_override_key_has_taken_a_side`）、`_RUNTIME` 块与 `_bbox` 对拍。
+* 前端：`web/src/lib/textEffects.ts` 的 `bbox_visible` 组、`inspector/presentation/roleProfiles.ts` / `foldSummary.ts`、
+  i18n 两份 `inspector.json`。
+* 比对：Compatibility Guardian、夜跑像素基线（只豁免背景框 patch）。
+
+## 待维护者裁决
+
+1. **「默认」按什么划**：本稿按**项目**划（新建项目居中、旧项目不变，旧项目里重新运行脚本也不变）。另一种是按**运行**划
+   （本版起任何一次运行都居中，旧项目重跑后也变）——更贴近「新运行的脚本默认居中」，但旧项目一升级就动版面。推荐按项目。
+2. 中文中线的实测：原型已在西文 / 下标 / 多行上对过（框按大写中线对称、墨迹不出框）；中文与混排要用内置的中文字体在分期 2
+   实测后再定口径，不先写死。
+3. 开关文案与位置：分期 4 先过 agy，再给真页面。
+
+## 代价与风险
+
+* 新项目里的带框标注与用户在纯 matplotlib 里 `savefig` 出来的不再逐像素相同（框高最多多出约一个 descent）。导出 .py
+  带着居中类，所以「Tavotto 导出的脚本」与 Tavotto 一致；用户**原始**脚本在别处跑仍是 matplotlib 原样。这是有意的差异，
+  在发版说明里写一句。
+* 框会向一侧长高，排得很挤的图注可能碰到邻近元素——只影响新项目，预检的文字压图检查会提示。
+* 字形中线是按字体量的，换字体自动重算；不认识的书写系统（阿拉伯文等）退回排版框，不猜。
+
+## 分期
+
+1. 单独先修（与本 ADR 无关、不等它）：`_boxstyle_set` / 块 `_bbox` 改内边距保留原框样式类型。
+2. 引擎框样式类 + `bbox_centering` override + 块写回 + 同源对拍 + 用例。
+3. 项目字段 `text_box_centering` + 新建项目默认 + Guardian 比对豁免。
+4. 属性栏开关（agy 审 → 维护者看真页面）。
+5. 发版后回信 TVM-R4SA。

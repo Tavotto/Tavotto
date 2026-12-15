@@ -12,7 +12,6 @@ import {
   type Rect4,
 } from './axesLayout'
 import {
-  panelContentSize,
   panelRotation,
   type CanvasObject,
   type PanelObject,
@@ -20,7 +19,7 @@ import {
 } from '@/types/document'
 import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
 import { chartFrameBaseline } from '@/lib/chartFrameAuthority'
-import { contentToPageVec, panelContentTransform } from '@/lib/panelTransform'
+import { canvasPanelCrop, contentToPageVec, panelContentLayout, panelContentTransform } from '@/lib/panelTransform'
 import { structuralParent } from '@/components/inspector/roles/hierarchy'
 import { displayText } from './richText'
 
@@ -70,15 +69,14 @@ export function sameKindGids(
  * 中心，所以这里统一按中心推算；调用方画框时整组再绕同一个中心转回去。
  */
 export function panelFullRect(panel: PanelObject): { x: number; y: number; w: number; h: number } {
-  const c = panel.crop
-  const content = panelContentSize(panel)
-  const cx = panel.x + panel.w / 2
-  const cy = panel.y + panel.h / 2
+  const { content, image } = panelContentLayout({
+    w: panel.w, h: panel.h, rotation: panel.rotation, crop: canvasPanelCrop(panel),
+  })
   return {
-    x: cx - content.w / 2 - (c ? (c.x / c.w) * content.w : 0),
-    y: cy - content.h / 2 - (c ? (c.y / c.h) * content.h : 0),
-    w: content.w / (c?.w ?? 1),
-    h: content.h / (c?.h ?? 1),
+    x: panel.x + content.left + image.left,
+    y: panel.y + content.top + image.top,
+    w: image.width,
+    h: image.height,
   }
 }
 

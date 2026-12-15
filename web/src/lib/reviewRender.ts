@@ -1,8 +1,9 @@
 import type { ExportRequest } from '@/lib/api'
 import { buildExportRequest, originalAvailability } from '@/lib/exportRequest'
+import { captureExportSources } from '@/lib/exportSources'
 import { isKnownObject } from '@/types/document'
 import { frameCanvasOf, isZeroPad } from '@/lib/framePad'
-import { annotationsBelow, annotationsOf, singleAnnotatedDocument } from '@/lib/singleExportDoc'
+import { annotationsBelow, annotationsOf, figureClipOf, singleAnnotatedDocument } from '@/lib/singleExportDoc'
 import { useDocumentStore } from '@/store/documentStore'
 import { exactPanelManifest, useRenderStore } from '@/store/renderStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
@@ -40,9 +41,10 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
         ...base,
         scope: 'original',
         figureId: panel.fileId,
-        panel,
+        ...captureExportSources(doc, panel),
         spec: av.spec,
         annotations: annotated ? annotationsOf(annotated) : undefined,
+        figureClip: annotated ? figureClipOf(annotated) : undefined,
         annotationsBelow: annotated ? annotationsBelow(annotated) : 0,
         framePad,
       })
@@ -56,7 +58,7 @@ export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> 
       }
       return { original: request.original }
     }
-    const { request } = buildExportRequest({ ...base, scope: 'canvas' })
+    const { request } = buildExportRequest({ ...base, ...captureExportSources(doc), scope: 'canvas' })
     if (!request.canvas) return null
     // 排版里每个面板带文档对象自己的不透明 id：导出请求里的 `id` 是图的项目内路径，不能出机（引擎只认 object_id）。
     // 与 `toExportObjects` 同一条过滤（隐藏的、不认识的不进载荷），所以按下标对应；面板名不含路径分隔符时一并带作显示名

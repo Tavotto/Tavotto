@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EditableField, Manifest, ManifestElement } from '@/lib/api'
 import { focusObject } from '@/lib/issueFocus'
+import { cancelCopySelect, noteCopySelected } from '@/store/figureCopySelect'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
@@ -208,5 +209,30 @@ describe('定位落点在真的属性页里', () => {
   it('不是定位来的（点选文字元素）：选中即可打字的便利照旧', async () => {
     await mount(TITLE)
     expect((document.activeElement as HTMLElement | null)?.dataset.richText).toBe('field')
+  })
+
+  // #2864：⌘V / ⌘D 建出的副本是程序选中的，「选中即可打字」不适用——抢了焦点，紧接着的 ⌘Z 就被「内容」框吃掉
+  it('刚粘出来的副本（程序选中）：焦点不进「内容」框，⌘Z 仍归画布', async () => {
+    noteCopySelected([TITLE])
+    try {
+      await mount(TITLE)
+      expect((document.activeElement as HTMLElement | null)?.dataset.richText).not.toBe('field')
+    } finally {
+      cancelCopySelect()
+    }
+  })
+
+  it('跳过只用一次：之后用户自己点选同一个元素，照旧选中即可打字', async () => {
+    noteCopySelected([TITLE])
+    try {
+      await mount(TITLE)
+      expect((document.activeElement as HTMLElement | null)?.dataset.richText).not.toBe('field')
+      await act(async () => root.unmount())
+      host.remove()
+      await mount(TITLE)
+      expect((document.activeElement as HTMLElement | null)?.dataset.richText).toBe('field')
+    } finally {
+      cancelCopySelect()
+    }
   })
 })

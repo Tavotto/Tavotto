@@ -12,7 +12,7 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { usePathTextGlyphStore } from '@/store/pathTextGlyphStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
-import type { PathObject, PathTextObject } from '@/types/document'
+import { objectRotation, type PathObject, type PathTextObject } from '@/types/document'
 import { PathBody } from './PathView'
 
 /**
@@ -171,6 +171,22 @@ export function PathTextView({ obj, hit = 'none' }: { obj: PathTextObject; hit?:
       )}
     </svg>
     </>
+  )
+}
+
+/** 等导出字形时与画布共用文字沿线的画法，不挂编辑器、命中带和溢出标记。 */
+export function PathTextPreviewFallback({ obj }: { obj: PathTextObject }) {
+  const id = `ptext-${useId().replace(/:/g, '')}`
+  const { x, y, w, h } = obj
+  const d = pathD(pathGeometry({ subpaths: obj.subpaths }, w, h, 0).fill)
+  const rot = objectRotation(obj)
+  if (!d) return null
+  return (
+    <g data-thumb-path-text="" transform={rot ? `rotate(${rot} ${x + w / 2} ${y + h / 2})` : undefined}>
+      <g transform={`translate(${x} ${y})`}>
+        <FallbackText obj={obj} id={id} d={d} sizeW={obj.sizePt * MM_PER_PT} w={w} h={h} />
+      </g>
+    </g>
   )
 }
 

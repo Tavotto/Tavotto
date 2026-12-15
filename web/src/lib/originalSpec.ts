@@ -38,7 +38,8 @@ import type { PanelInfo, AssetOriginalSpec } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { isVectorFileKind, panelFullSize } from '@/types/document'
 import { originalSourceFacts, useAssetStore } from '@/store/assetStore'
-import { useRenderStore, renderKeyOf, exactPanelRender } from '@/store/renderStore'
+import { useRenderStore, exactPanelRender, previewRenderForProject } from '@/store/renderStore'
+import { captureDocumentPreviewOwner } from '@/store/documentStore'
 import { artifactValidationIssue, isAdoptedPanel, originalArtifactOverrides } from './artifactValidation'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { findFigurePanel } from '@/store/workspace'
@@ -296,7 +297,7 @@ export function getOriginalOutputSpec(
   const originalPng = guarded && !artifactValidationIssue(panel) &&
     originalArtifactOverrides(panel).length === 0
   const render = panel && !originalPng
-    ? (guarded || historical ? exactPanelRender(renders, panel) : renders.byKey[renderKeyOf(panel)])
+    ? previewRenderForProject(exactPanelRender(renders, panel), captureDocumentPreviewOwner().pj)
     : null
   const renderSizeMm = render?.manifest?.size_mm ?? null
   // runtime 素材从来不在 `/api/panels` 里；它的图幅在清单里，描述符是兜底

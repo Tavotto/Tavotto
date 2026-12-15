@@ -329,6 +329,15 @@ def _validate_record(record, *, expected: dict | None = None) -> dict:
         fields = fields | {"input_archive"}
     elif version != VERSION:
         raise ValueError("unknown Figure snapshot metadata version")
+    if "png_redraw" in payload:
+        redraw = payload["png_redraw"]
+        if (
+            not isinstance(redraw, dict)
+            or set(redraw) != {"bytes_sha256", "reconstruction_sha256"}
+            or not all(_hash(value) for value in redraw.values())
+        ):
+            raise ValueError("invalid PNG redraw binding")
+        fields = fields | {"png_redraw"}
     if set(payload) not in (fields, fields | {"execution_owner"}):
         raise ValueError("unknown Figure snapshot metadata version")
     if version == CAPTURE_METADATA_VERSION:
@@ -410,6 +419,8 @@ def _snapshot_id(payload: dict) -> str:
     # owner is bound to this exact receipt and pair, never attached retroactively.
     if "execution_owner" in payload:
         identity["execution_owner"] = _execution_owner(payload["execution_owner"])
+    if "png_redraw" in payload:
+        identity["png_redraw"] = payload["png_redraw"]
     if "input_archive" in payload:
         identity["input_archive"] = svgstore_inputs.validate_descriptor(payload["input_archive"])
     return _digest(_json(identity))
@@ -536,6 +547,8 @@ def _result(
         "svg": svg,
         "snapshot_ref": reference,
     }
+    if "png_redraw" in payload:
+        result["png_redraw"] = payload["png_redraw"]
     if "input_archive" in payload:
         result["captured_input_archive"] = _read_inputs(root, payload, input_budget)
     return result
@@ -1085,6 +1098,7 @@ def save(
     captured_input_archive: InputArchive | None = None,
     input_budget: InputStoreBudget | None = None,
     archive_only: bool = False,
+    png_redraw: dict | None = None,
 ) -> dict:
     """Persist an already validated same-Figure pair; invalid input raises ValueError.
 
@@ -1094,6 +1108,8 @@ def save(
     is a project-contained directory validated by the application, never an
     arbitrary request path. Durable additions fail before changing established
     records when their final state would exceed the storage budget.
+    ``png_redraw`` binds a reviewed script reconstruction to its original
+    PNG. It is not evidence that this pair reproduces the original pixels.
     ``execution_owner`` is optional, explicit script/run-configuration provenance
     bound to this receipt; it cannot include a launch spec or raw arguments.
     ``captured_input_archive`` is an optional private, capture-verified input
@@ -1143,6 +1159,8 @@ def save(
     }
     if execution_owner is not None:
         payload["execution_owner"] = _execution_owner(execution_owner)
+    if png_redraw is not None:
+        payload["png_redraw"] = png_redraw
     if captured_input_archive is not None:
         payload["input_archive"] = svgstore_inputs.descriptor(
             captured_input_archive,
@@ -1384,6 +1402,8 @@ def inspect_portable_snapshot(
     }
     if "captured_input_archive" in result:
         inspected["captured_input_archive"] = result["captured_input_archive"]
+    if "png_redraw" in result:
+        inspected["png_redraw"] = result["png_redraw"]
     return inspected
 
 

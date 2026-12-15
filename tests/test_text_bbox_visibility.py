@@ -175,3 +175,62 @@ def test_undo_of_everything_removes_the_box_we_created(worker):
     assert _field(back, PLAIN, "bbox_visible") is False
     assert _field(back, PLAIN, "bbox_facecolor") == _field(base, PLAIN, "bbox_facecolor")
     assert _png(worker, [], "back") == base_png
+
+
+# ---- 改内边距 / 圆角保留脚本自己的框样式（TVM-R4SA）----
+#: 脚本自定义的 `BoxStyle.Round` 子类（来信用户写的是「按字形居中」的框；这里把框整体下移半个框高，像素上一眼可分）。
+_CUSTOM_LIBRARY = """\
+import matplotlib.pyplot as plt
+from matplotlib.patches import BoxStyle
+
+
+class Lowered(BoxStyle.Round):
+    def __call__(self, x0, y0, width, height, mutation_size):
+        return super().__call__(x0, y0 - 0.5 * height, width, height, mutation_size)
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(3.6, 2.4))
+    ax.plot([0, 1, 2], [0, 1, 0.5])
+    ax.text(0.6, 0.6, "Cu$_2$O (72 atoms)", bbox=dict(boxstyle=Lowered(pad=PAD), facecolor="#ffee88", edgecolor="black"))
+    fig.savefig("Custom.png")
+"""
+
+
+def _custom_pair(tmp_path, pad, patches, steps=()):
+    """脚本里写 `pad` 的自定义框，先在热态走过 `steps`、再应用 `patches`：(manifest, 像素)。"""
+    figs = tmp_path / f"pad-{pad}"
+    figs.mkdir(exist_ok=True)
+    (figs / "fig_custom.py").write_text(_CUSTOM_LIBRARY.replace("PAD", repr(pad)), encoding="utf-8")
+    w = pool.one_shot("fig_custom.py", str(figs), ENTRY)
+    w.ensure_built()
+    try:
+        for step in steps:
+            w.override("Custom", list(step))
+        resp = w.override("Custom", list(patches))
+        assert not (resp.get("warnings") or []), resp["warnings"]
+        png = w.preview_png("Custom", list(patches), 360, f"custom-{pad}-{len(steps)}")
+        return resp["manifest"], hashlib.sha1(png.read_bytes()).hexdigest()
+    finally:
+        pool.discard(w)
+
+
+def test_editing_the_pad_keeps_the_scripts_own_box_style(tmp_path):
+    """在 Tavotto 里把内边距改成 0.5 = 脚本自己写 `pad=0.5`：自定义框样式不被冲成普通 round。"""
+    box = "axes_0.texts_0"
+    _, edited = _custom_pair(tmp_path, 0.2, [_p(box, "bbox_pad", 0.5)])
+    _, native = _custom_pair(tmp_path, 0.5, [])
+    _, untouched = _custom_pair(tmp_path, 0.2, [])
+    assert edited == native
+    assert edited != untouched  # 内边距确实改了
+
+
+def test_toggling_rounded_off_and_on_matches_a_fresh_replay(tmp_path):
+    """热态「关圆角 → 再开 → 改内边距」与只见终值的全新重放同一张图（都从脚本原样派生）。"""
+    box = "axes_0.texts_0"
+    final = [_p(box, "bbox_rounded", True), _p(box, "bbox_pad", 0.5)]
+    hot_man, hot = _custom_pair(tmp_path, 0.2, final, steps=[[_p(box, "bbox_rounded", False)]])
+    fresh_man, fresh = _custom_pair(tmp_path, 0.2, final)
+    _, native = _custom_pair(tmp_path, 0.5, [])
+    assert hot_man == fresh_man
+    assert hot == fresh == native

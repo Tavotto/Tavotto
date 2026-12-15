@@ -22,6 +22,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchExportDefaultsRemote: vi.fn(() => Promise.resolve(undefined)),
   // 预览里「带图内修改的那一版」按 overrides 出图（`useVariantPng`）
   enginePreviewPng: vi.fn(() => Promise.resolve(new Blob(['png']))),
+  enginePreviewPngSnapshot: vi.fn(),
+  fetchLayoutPreviewPng: vi.fn(() => Promise.resolve(new Blob(['png']))),
   // 准备会话（默认的「准备并运行」）：多页 PDF 合并项的集成用例从它的完成回报出发
   createPreparationSession: vi.fn(),
   fetchRuntimeAssets: vi.fn(),
@@ -45,7 +47,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke }))
 import { ExportDialog, diskSizeDiffSignificant } from '@/components/ExportDialog'
 import { pixelPreview } from '@/lib/exportRequest'
 import { hydrateExportDefaults, readExportDefaults, writeExportDefaults } from '@/lib/exportDefaults'
-import { createPreparationSession, enginePreviewPng, engineRender, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
+import { createPreparationSession, enginePreviewPng, enginePreviewPngSnapshot, engineRender, fetchLayoutPreviewPng, fetchRuntimeAssets, fetchRuntimePreviewForState, fetchExportDefaultsRemote, postTelemetryEvent, type PreparationReport } from '@/lib/api'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { clearVariantPngCache } from '@/hooks/useVariantPng'
 import { setTelemetryEnabled } from '@/lib/telemetry'
@@ -69,6 +71,7 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
+import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
 import { type ArrowObject, type CanvasObject, type PanelObject } from '@/types/document'
 import { strictProject } from '@/test/strictProject'
@@ -728,6 +731,50 @@ describe('单图档带入画布上的标注（QA-WIN-20）', () => {
     expect(original.objects).toHaveLength(1)
     expect(original.objects![0].text).toBe('Label QA')
     expect([original.objects![0].x_mm, original.objects![0].y_mm], '文字坐标映射到原图坐标系').toEqual([10, 10])
+  })
+
+  it('大预览画完第 40 个对象之后的标注，文字围绕自己的框旋转', async () => {
+    await setup(9)
+    useDocumentStore.getState().commit(literal('加标注'), (d) => {
+      for (let i = 0; i < 41; i++) {
+        d.objects.push(textAt(10, 10, { id: `t${i}`, text: `T${i}`, rotationDeg: 30 }))
+      }
+    })
+    await openSingle()
+    const labels = document.body.querySelectorAll('[data-export-preview-stage] [data-thumb-text]')
+    expect(labels).toHaveLength(41)
+    expect(labels[40].textContent).toContain('T40')
+    expect(labels[40].getAttribute('transform')).toBe('rotate(30 20 13)')
+    await click(button('开始导出')!)
+    const objects = (exportBodies[0].original as { objects: { text: string }[] }).objects
+    expect(objects).toHaveLength(41)
+    expect(objects.at(-1)?.text).toBe('T40')
+  })
+
+  it('预览与原图请求用同一对嵌套蒙版裁图，组外的文字不裁', async () => {
+    await setup(9)
+    useDocumentStore.getState().commit(literal('嵌套剪切'), (d) => {
+      const mask = (id: string, path: string[]) => ({
+        id, type: 'shape', shape: 'ellipse', hidden: true, clipMask: true,
+        groupId: path.at(-1), groupPath: path, x: 2, y: 3, w: 40, h: 30, strokePt: 1, color: '#000',
+      }) as CanvasObject
+      d.objects = [
+        { ...d.objects[0], groupId: 'inner', groupPath: ['g', 'inner'] },
+        mask('mi', ['g', 'inner']), mask('mo', ['g']), textAt(50, 10),
+      ]
+    })
+    await openSingle()
+    const preview = document.body.querySelector('[data-export-preview-stage] [data-canvas-thumb]')!
+    const image = preview.querySelector('[data-thumb-panel]')!
+    const inner = image.closest('g[clip-path]')!
+    const outer = inner.parentElement!.closest('g[clip-path]')
+    for (const group of [inner, outer]) {
+      const id = group?.getAttribute('clip-path')?.slice(5, -1)
+      expect(preview.querySelector(`clipPath[id="${id}"] path`)).toBeTruthy()
+      expect(group?.querySelector('[data-thumb-text]')).toBeNull()
+    }
+    await click(button('开始导出')!)
+    expect((exportBodies[0].original as { clip: unknown[] }).clip).toHaveLength(2)
   })
 
   it('图下面的标注：objects_below 带上图层次序；都在图上时没有这个键', async () => {
@@ -2573,6 +2620,51 @@ describe('T33 · 导出对象头部：名字 · 范围 · 尺寸只出现一次'
     expect(hrefs('Fig2.pdf').every((h) => h?.includes('/api/render?id=Fig2.pdf'))).toBe(true)
   })
 
+  it('重新构建脚本但没改 PDF 和 overrides，整版预览也要换图；别的副本重画不影响它', async () => {
+    clearVariantPngCache()
+    let version = 'before'
+    URL.createObjectURL = vi.fn(() => 'blob:' + version)
+    URL.revokeObjectURL = vi.fn()
+    const edited = { ...panel, overrides: [{ gid: 'legend_0', prop: 'fontsize', value: 9 }] }
+    await stage({ panels: [edited], renders: { [edited.fileId]: manifestWithTicks(1, 9) } })
+    seedExactRender(edited, manifestWithTicks(1, 9) as never)
+    await mountDialogs()
+    await openDialog()
+    const href = () => document.querySelector('[data-export-preview-stage] [data-thumb-panel="Fig1.pdf"]')?.getAttribute('href')
+    expect(href()).toBe('blob:before')
+    version = 'after'
+    // worker 重建后 rev 可能又从 1 开始。两次图幅、可编辑元素也可以相同。
+    await act(async () => { seedExactRender(panel, manifestWithTicks(1, 9) as never) })
+    expect(href()).toBe('blob:before')
+    await act(async () => { seedExactRender(edited, manifestWithTicks(1, 9) as never) })
+    expect(href()).toBe('blob:after')
+  })
+
+  it.each(['canvas', 'single', 'batch'])('未改过图内属性的 PDF 重新构建后，%s 的预览和请求都沿用画布的脚本图', async (mode) => {
+    const live = { ...panel, script: 'plot.py', flipV: true }
+    await stage({ panels: [live], renders: { [live.fileId]: manifestWithTicks(1, 9) } })
+    if (mode === 'single') useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: live.id })
+    URL.createObjectURL = vi.fn(() => 'blob:rebuilt')
+    URL.revokeObjectURL = vi.fn()
+    await mountDialogs()
+    await openDialog()
+    if (mode === 'batch') await click(originalRadio())
+    const preview = () => {
+      const root = document.querySelector('[data-export-preview-stage]')!
+      return root.querySelector('img')?.getAttribute('src') ?? root.querySelector('[data-thumb-panel]')?.getAttribute('href')
+    }
+    // 仅为邻居对齐等原因取了清单，未跟踪脚本时保留磁盘原件。
+    expect(preview()).toContain('/api/render')
+    await act(async () => { useRenderStore.setState({ tracked: { [live.fileId]: true } }) })
+    expect(preview()).toBe('blob:rebuilt')
+    await click(button('开始导出')!)
+    expect(exportBodies).toHaveLength(1)
+    const body = exportBodies[0]
+    const sent = mode === 'canvas' ? (body.canvas as { objects: unknown[] }).objects[0] : body.original
+    expect(sent).toMatchObject({ flip_v: true, overrides: [{ gid: 'figure', prop: 'frame', value: 'savefig' }] })
+    expect(useDocumentStore.getState().doc.objects[0]).toMatchObject({ overrides: [] })
+  })
+
   it('整版预览里的序号按导出出来的样子画：字体、字号、粗细取文字对象自己的，不是缩略图的灰字估号', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 9) }, page: { w: 150, h: 112.5 } })
     useDocumentStore.getState().commit(literal('序号'), (d) => {
@@ -3232,6 +3324,53 @@ describe('画布模式下选中的图就是要导的那张（用户反馈 06）'
       'Fig1.pdf',
       'Fig2.pdf',
     ])
+  })
+
+  it('同一源图放两次时，预览和每张图单独导出都取选中的裁剪翻转副本', async () => {
+    await setupTwo({ select: ['p2'], open: false })
+    const crop = { x: 0.25, y: 0, w: 0.5, h: 1 }
+    useDocumentStore.getState().commit(literal('裁剪第二份'), (d) => {
+      d.objects[1] = { ...panel, id: 'p2', x: 82, w: 40, crop, flipH: true }
+    })
+    await act(async () => useUiStore.getState().setExportOpen(true))
+    await click(originalRadio())
+    const preview = document.body.querySelector('[data-export-preview-stage] [data-export-thumb-look]')
+    expect(preview?.querySelector('[data-export-thumb-crop]')).toBeTruthy()
+    expect(preview?.firstElementChild?.getAttribute('style')).toContain('scale(-1, 1)')
+    expect(document.body.querySelector('[data-export-preview-size]')?.textContent).toMatch(/40\s×\s60\smm/)
+    await click(button('开始导出')!)
+    await batchDone(20_000)
+    expect(exportBodies).toHaveLength(1)
+    expect(exportBodies[0].original).toMatchObject({ figure_id: 'Fig1.pdf', crop, flip_h: true })
+  })
+
+  it('每张图单独导出保留裁这张图的蒙版，不能带上别的图或页面标注', async () => {
+    await setupTwo({ select: ['p2'], open: false })
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('第二张图剪切蒙版'), (d) => {
+        const p = d.objects[1] as PanelObject
+        p.groupId = 'masked'
+        p.w = 32.5
+        p.h = 25
+        d.objects.push({
+          id: 'mask', type: 'shape', shape: 'ellipse', groupId: 'masked', hidden: true, clipMask: true,
+          x: p.x + 5, y: p.y + 2, w: 20, h: 10, strokePt: 1, stroke: false, color: '#000000', fill: null,
+        } as CanvasObject)
+      })
+      useUiStore.getState().setExportOpen(true)
+    })
+    await click(originalRadio())
+    const preview = document.body.querySelector('[data-export-preview-stage]')!
+    expect(preview.querySelectorAll('[data-thumb-panel]')).toHaveLength(1)
+    expect(preview.querySelector('[data-thumb-panel="Fig2.pdf"]')?.closest('g[clip-path]')?.getAttribute('clip-path')).toContain('thumb-mask-')
+    await click(button('开始导出')!)
+    await batchDone()
+    const items = exportBodies.map(o => o.original as { figure_id: string; clip?: unknown[] })
+    const second = items.find(o => o.figure_id === 'Fig2.pdf')
+    expect(second?.clip).toHaveLength(1)
+    expect(second?.clip?.[0]).toMatchObject({ x_mm: 10, y_mm: 4, w_mm: 40, h_mm: 20 })
+    expect(second).not.toHaveProperty('objects')
+    expect(items.find(o => o.figure_id === 'Fig1.pdf')).not.toHaveProperty('clip')
   })
 
   it('主选是文字、多选里混着一张图：导的是那张图', async () => {
@@ -4272,6 +4411,80 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(stage().querySelector('[data-thumb-page]')!.getAttribute('fill')).toBe('var(--color-paper)')
   })
 
+  it('原图透明预览只为大图去底色，裁剪、翻转和不透明度在原来的外框生效一次', async () => {
+    await setup(9)
+    clearVariantPngCache()
+    const preview = vi.mocked(fetchLayoutPreviewPng)
+    preview.mockClear()
+    URL.createObjectURL = vi.fn(() => 'blob:transparent-plot')
+    URL.revokeObjectURL = vi.fn()
+    await act(async () => {
+      useUiStore.getState().setExportOpen(false)
+      useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
+      useDocumentStore.getState().commit(literal('裁剪后翻转'), d => {
+        Object.assign(d.objects[0], {
+          script: 'fig1.py', flipV: true, opacity: 0.5, rotation: 90,
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, w: 60, h: 40,
+        })
+      })
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+    })
+    await act(async () => useUiStore.getState().setExportOpen(true))
+    const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
+    const image = () => stage().querySelector('img[data-export-thumb="file"]')?.getAttribute('src')
+    const original = image()
+    expect(original).toBeTruthy()
+    expect(preview).not.toHaveBeenCalled()
+    await click(toggle)
+    expect(stage().querySelector('[data-thumb-transparent]')).toBeTruthy()
+    expect(image()).toBe('blob:transparent-plot')
+    expect(preview).toHaveBeenCalledTimes(1)
+    const [canvas, , options] = preview.mock.calls[0]
+    expect(options?.background).toBe('transparent')
+    expect(JSON.parse(JSON.stringify(canvas))).toEqual({
+      page_w_mm: 80, page_h_mm: 60,
+      objects: [{ id: 'Fig1.pdf', type: 'panel', x_mm: 0, y_mm: 0, w_mm: 80, h_mm: 60 }],
+    })
+    await click(toggle)
+    expect(stage().querySelector('[data-thumb-transparent]')).toBeNull()
+    expect(image()).toBe(original)
+  })
+
+  it('取消透明预览后只显示原图。迟到的去底色响应不能替换它，换文档也不能沿用上一次勾选', async () => {
+    await setup(9)
+    const preview = vi.mocked(fetchLayoutPreviewPng)
+    preview.mockClear()
+    let finish!: (blob: Blob) => void
+    preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    URL.createObjectURL = vi.fn(() => 'blob:late')
+    URL.revokeObjectURL = vi.fn()
+    const script = { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' }
+    await act(async () => {
+      useAssetStore.setState({ byId: { 'Fig1.pdf': script } } as never)
+    })
+    const toggle = () => document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
+    const image = () => stage().querySelector('[data-thumb-panel="Fig1.pdf"]')?.getAttribute('href')
+    const original = image()
+    expect(original).toBeTruthy()
+    await click(toggle())
+    expect(preview).toHaveBeenCalledTimes(1)
+    expect(image()).toBeFalsy()
+    await click(toggle())
+    expect(preview.mock.calls[0][1]?.aborted).toBe(true)
+    await act(async () => { finish(new Blob(['late'])) })
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:late')
+    expect(image()).toBe(original)
+    await click(toggle())
+    expect(preview).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
+      useDocumentStore.getState().commit(literal('另一张图'), d => { d.objects = [{ ...panel, script: script.script }] })
+      useAssetStore.setState({ byId: { 'Fig1.pdf': script } } as never)
+    })
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(preview).toHaveBeenCalledTimes(2)
+  })
+
   it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
     await setup(9)
     const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
@@ -4284,6 +4497,85 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
       useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
     })
     expect(caption()).toBeNull()
+  })
+
+  it('同源别的版本已有 SVG、本次副本还未渲染：单图预览按这份修改取图', async () => {
+    await setup(9)
+    clearVariantPngCache()
+    URL.createObjectURL = vi.fn(() => 'blob:my-version')
+    URL.revokeObjectURL = vi.fn()
+    seedExactRender(panel, manifest(9) as never, { svg: '<svg data-marker="other"></svg>' })
+    await act(async () => {
+      useUiStore.getState().setExportOpen(false)
+      useDocumentStore.getState().commit(literal('副本改字'), (d) => {
+        ;(d.objects[0] as PanelObject).overrides = [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 14 }]
+      })
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+    })
+    await act(async () => useUiStore.getState().setExportOpen(true))
+    const preview = q('[data-export-preview-stage]')!
+    expect(preview.querySelector('[data-marker="other"]')).toBeNull()
+    const image = preview.querySelector('[data-export-thumb="file"]')!
+    expect(image.getAttribute('src')).toBe('blob:my-version')
+    const status = () => q('[data-export-preview-status]')?.getAttribute('data-export-preview-status')
+    expect(status()).toBe('loading')
+    await act(async () => { image.dispatchEvent(new Event('error')) })
+    expect(status()).toBe('incomplete')
+    await click(q('[data-export-preview-retry]')!)
+    expect(status()).toBe('loading')
+    await act(async () => { stage().querySelector('[data-export-thumb="file"]')!.dispatchEvent(new Event('load')) })
+    expect(status()).toBeUndefined()
+    expect(exportBodies).toHaveLength(0)
+  })
+
+  it('同一个 PNG 只有结构性 FRAME 时保留源像素，用户明确选择脚本重画后才切到重画版', async () => {
+    await setup(9)
+    const png = vi.mocked(enginePreviewPngSnapshot)
+    const href = 'data:image/png;base64,YWJj'
+    png.mockReset().mockResolvedValue({ url: href, manifest: manifest(9) as never })
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('采用脚本'), d => {
+        const p = d.objects[0] as PanelObject
+        p.fileId = 'plot.png'
+        p.fileKind = 'raster'
+        p.script = 'plot.py'
+        p.overrides = [{ gid: 'figure', prop: 'frame', value: 'figsize' }]
+        p.sourceBackedFigure = {
+          version: 1, policy: SCRIPT_BACKED_SOURCE_POLICY, sourceId: p.fileId, bytesSha256: 'a'.repeat(64), sizeBytes: 123,
+          status: 'reconstructed', reconstructionSha256: 'b'.repeat(64), confirmedAt: '2026-10-20T10:00:00.000Z',
+        }
+      })
+    })
+    const preview = () => stage().querySelector('[data-thumb-panel="plot.png"]')?.getAttribute('href')
+    expect(preview()).toContain('plot.png')
+    expect(png).not.toHaveBeenCalled()
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('用脚本重画'), d => {
+        ;(d.objects[0] as PanelObject).showsRedraw = true
+      })
+    })
+    expect(preview()).toBe(href)
+    expect(png.mock.calls[0][4]).toMatchObject({
+      source_policy: SCRIPT_BACKED_SOURCE_POLICY, expected_source: { bytes_sha256: 'a'.repeat(64), size_bytes: 123 },
+    })
+  })
+
+  it('历史脚本图继续编辑后没有输出快照：整版预览带正确的历史输入，不读同名磁盘图', async () => {
+    await setup(9)
+    const figureOrigin = {
+      version: 1 as const, patches: [],
+      snapshot: { version: 1 as const, sourceId: 'Fig1.pdf', snapshotId: 'archive', receiptId: 'receipt', patchHash: 'hash' },
+    }
+    const png = vi.mocked(enginePreviewPngSnapshot)
+    png.mockReset().mockResolvedValue({ url: 'data:image/png;base64,aQ==', manifest: manifest(9) as never, figureOrigin })
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('从历史版本改图'), (d) => {
+        ;(d.objects[0] as PanelObject).figureOrigin = figureOrigin
+      })
+    })
+    expect(png.mock.calls.some(call => call[4]?.figure_origin?.snapshot.snapshotId === 'archive')).toBe(true)
+    const image = q('[data-export-preview-stage] [data-thumb-panel="Fig1.pdf"]')
+    expect(image?.getAttribute('href')).toBe('data:image/png;base64,aQ==')
   })
 
   it('原图范围：左栏大预览取编辑后的那一份图——有图内修改就都是引擎 SVG（导出的正是重渲那一版）', async () => {

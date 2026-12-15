@@ -1,3 +1,4 @@
+import { adoptionGuardOf, artifactKeySuffix } from '@/lib/artifactValidation'
 import { figureExecutionProofFor } from '@/lib/figureExecutionProof'
 import type { FigureOrigin, FigureSnapshot, PanelObject, ProjectDocument } from '@/types/document'
 
@@ -103,8 +104,11 @@ export function figureOriginFields(panel: Parameters<typeof figureOriginFor>[0])
   return origin === undefined ? {} : { figure_origin: structuredClone(origin) }
 }
 
-/** Geometry changes do not change the captured Figure; source and overrides do. */
+/** The same FRAME can show disk pixels or a particular confirmed redraw.
+ * Placement, crop and flips leave that choice intact. */
 export function sameFigureInputs(a: PanelObject, b: PanelObject): boolean {
   return sameFigureSource(a, b) && sameFigureOrigin(figureOriginFor(a), figureOriginFor(b)) &&
+    a.showsRedraw === b.showsRedraw &&
+    artifactKeySuffix(adoptionGuardOf(a)) === artifactKeySuffix(adoptionGuardOf(b)) &&
     JSON.stringify(a.overrides) === JSON.stringify(b.overrides)
 }

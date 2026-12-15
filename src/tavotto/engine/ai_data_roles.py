@@ -497,6 +497,8 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
     layout = shape.get("layout")
     if layout not in recipe_mod.WIDE_ANSWERS or out.cells:
         return None
+    if layout == "xy_pairs":
+        return _xy_pairs_of(values, shape, out)
     # 模型同时选了部分列（「只比 Vehicle 和 Low dose」）或点名了横轴 / 分组：排布会把整张表都画进去，丢掉这个选择——不采纳排布，
     # 照旧给列选择（Codex #2845 P1）
     picks = out.picks
@@ -505,13 +507,6 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
     y = picks.get("y")
     if y is not None and set([y] if isinstance(y, str) else y) != set(values.columns):
         return None
-    if layout == "xy_pairs":
-        # 形状只允许按相邻列堆叠，不证明这些列有对应关系。只有模型明确给出的完整映射
-        # 与运行时采用的映射一致才自动套用；不从位置替模型补列，也不在这里重排原表。
-        actual = recipe_mod.xy_pairs(values)
-        if actual is None or shape.get("xy_pairs") != [list(pair) for pair in actual]:
-            return None
-        return layout
     if layout not in recipe_mod.wide_options(values):
         return None
     if layout == "groups" and (
@@ -521,6 +516,42 @@ def _wide_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | 
         # 规则的成对散点 / y = x 更稳；真机跑分 RC-P03B 误判过），且没有一列像横轴（逐行单调、不是常数）。都不满足就照旧
         return None
     return layout
+
+
+def _cols(v) -> set[str]:
+    if v in (None, "none", "unsure"):
+        return set()
+    return {v} if isinstance(v, str) else {c for c in v if isinstance(c, str)}
+
+
+def _xy_pairs_of(values: adf.DataSummary, shape: dict, out: Understanding) -> str | None:
+    """「每两列是一组 x / y」：形状只允许按相邻列堆叠，不证明这些列有对应关系。只有模型明确给出的完整映射
+    与运行时采用的映射一致才自动套用；不从位置替模型补列，也不在这里重排原表（#2854）。
+
+    选列只拦**与配对不一致**的：横轴只能是各对的横轴列、纵轴只能是各对的纵轴列，分组不许有；模型自己点名纵轴时
+    必须正好是全部纵轴列（或全部列）——少几对 = 用户只要其中几组，照旧给列选择。按列角色推出来的选择（横轴列标成
+    横轴 → 纵轴只剩测量列）是配对的自然结果，不当成部分选择（真机评测 LC-09 因此一次没套上，2026-12-14）。"""
+    actual = recipe_mod.xy_pairs(values)
+    if actual is None or shape.get("xy_pairs") != [list(pair) for pair in actual]:
+        return None
+    xs, ys = {x for x, _y in actual}, {y for _x, y in actual}
+    # 模型给的列角色也要与配对一致：纵轴列必须是测量值，横轴列只能是测量值 / 横轴量 / 时间。纵轴列被标成误差 / 其它
+    # （`suggest` 会把它从推出的纵轴里拿掉）时套用排布会把它当测量值画回去（Codex #2926 P1）
+    roles = dict(out.roles)
+    if any(roles.get(c, "measure") != "measure" for c in ys) or any(
+        roles.get(c, "measure") not in ("measure", "ordered_x", "time") for c in xs
+    ):
+        return None
+    raw = shape.get("picks") or {}
+    for picks in (raw, out.picks):
+        if _cols(picks.get("group")) or not _cols(picks.get("x")) <= xs:
+            return None
+        if not _cols(picks.get("y")) <= ys and _cols(picks.get("y")) != set(values.columns):
+            return None
+    said_y = _cols(raw.get("y"))
+    if said_y and said_y not in (ys, set(values.columns)):
+        return None
+    return "xy_pairs"
 
 
 def _ordered(values: adf.DataSummary, col: str) -> bool:
@@ -687,6 +718,66 @@ def _multi_y_without_x(
     return not (isinstance(res, recipe_mod.Roles) and res.x_ord is not None)
 
 
+def _rule_default(entry: adf.TableEntry, hint: str | None, loop: dict):
+    """规则问到的项都按「拿不准」走规则默认——即不连 AI 时用户什么都不点看到的那张。→ `Roles` / `NeedsChoice` / 原因码。"""
+    trial = dict(loop)
+    res = recipe_mod.resolve_roles(entry, hint, trial)
+    for _round in range(len(_QUESTION_KEY) + 3):
+        key = _QUESTION_KEY.get(getattr(res, "question_code", None))
+        if not isinstance(res, recipe_mod.NeedsChoice) or key is None or key in trial:
+            break
+        trial[key] = "unsure"
+        res = recipe_mod.resolve_roles(entry, hint, trial)
+    return res
+
+
+def _drops_own_measures(
+    entry: adf.TableEntry, hint: str | None, loop: dict, roles: dict[str, str], y: list
+) -> bool:
+    """模型点的多列纵轴比规则默认的少，而少掉的那几列模型自己也判成测量值、话里也没点名（真机评测 LC-14：loss + acc 四列只点了两列 loss，
+    acc 被丢掉，2026-12-15）——自相矛盾，不采纳这个子集、按规则默认。少掉的列被判成别的角色（误差 / 编号……）= 有理由，照旧采纳。"""
+    if adf._mentioned(hint or "", entry.summary.columns):
+        return False
+    res = _rule_default(entry, hint, loop)
+    if not isinstance(res, recipe_mod.Roles) or res.stack:
+        return False
+    gone = set(res.ys) - set(y)
+    return bool(gone) and set(y) < set(res.ys) and all(roles.get(c) == "measure" for c in gone)
+
+
+def _objective_layout(
+    entry: adf.TableEntry,
+    values: adf.DataSummary | None,
+    hint: str | None,
+    loop: dict,
+    y_pick: list | None = None,
+    roles: dict[str, str] | None = None,
+) -> bool:
+    """规则此刻按**取值**认出了一种结构（每行合计 100 的构成 `composition_default`；两列是同一个量的两次测量 `same_quantity`）：
+    模型「几列都是测量值、没有横轴」的笼统说法不推翻它——按列比较会丢掉这层关系（真机评测 LC-15 / LC-13 被改成 points_mean，
+    2026-12-15）。模型明确否决某一列的照旧走下面的逐项判断。"""
+    if values is None:
+        return False
+    roles = roles or {}
+    comp = recipe_mod.composition_default(values, hint, loop)
+    if comp is not None:
+        # 模型明确否决了某个组成部分（判成误差 / 备注……）= 它看出了别的结构，交给下面逐项的否决判断（Codex #2947 P1）
+        return not any(_vetoed("y", roles.get(c)) for c in comp[1])
+    res = _rule_default(entry, hint, loop)
+    return (
+        isinstance(res, recipe_mod.Roles)
+        and bool(res.x_ord)
+        and len(res.ys) == 1
+        and not res.cats
+        and recipe_mod.same_quantity(values, res.x_ord, res.ys[0])
+        # 模型点的纵轴正好就是这一对（两列的表）；点了更多列（rep1 / rep2 / rep3 三次重复，HO-17）= 把列当分组更合适，照旧采纳
+        and (y_pick is None or set(y_pick) <= {res.x_ord, res.ys[0]})
+        # 模型明确否决了这一对里的某一列（横轴判成备注 / 编号，纵轴判成非测量值）：不保护，照旧走逐项否决（Codex #2947 P1）
+        and not _vetoed("x", roles.get(res.x_ord))
+        and not _vetoed("y", roles.get(res.ys[0]))
+    )
+
+
 def suggest(
     entry: adf.TableEntry,
     hint: str | None,
@@ -694,6 +785,7 @@ def suggest(
     model_picks: dict,
     fixed: dict | None = None,
     continuous: frozenset[str] = frozenset(),
+    values: adf.DataSummary | None = None,
 ) -> tuple[dict, int]:
     """规则此刻会怎么选 / 问什么，再决定采纳模型的哪几个选择 → `(要交给规则的 picks, 丢弃个数)`。**规则无歧义且没被明确否决的，保持规则结果。**
 
@@ -728,6 +820,18 @@ def suggest(
         valid[key] = v
     loop: dict = dict(fixed or {})  # 喂给规则的（含占位的 unsure）
     emit: dict = {}
+    y_pick = valid.get("y") if isinstance(valid.get("y"), list) else None
+    if _objective_layout(entry, values, hint, loop, y_pick, roles):
+        # 规则按取值认出了构成 / 同一个量两次测量：模型笼统的「没有横轴」「几列都当纵轴」不采纳（按列比较会丢掉这层关系），
+        # 这两项按规则默认；模型明确否决某一列的照旧走下面的逐项判断
+        if valid.get("x") == "none":
+            valid.pop("x")
+        if isinstance(valid.get("y"), list):
+            valid.pop("y")
+    if isinstance(valid.get("y"), list) and _drops_own_measures(
+        entry, hint, loop, roles, valid["y"]
+    ):
+        valid.pop("y")
     # 「把列当分组」：模型把几列都判成测量值、且说没有有序横轴（或没提横轴而这几列之外没有横轴候选）——规则即使已落定了别的默认（如宽表第一列当横轴）也采纳；
     # 条件各一处实现（`stack_ok` / `_stack_roles`），不满足 = 不采纳、回规则结果
     y_stack = valid.get("y")
@@ -864,7 +968,7 @@ def interpret(
     s = entry.summary
     roles, dropped = valid_roles(s, shape)
     picks, d2 = suggest(
-        entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values)
+        entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values), values
     )
     dropped += d2
     if (

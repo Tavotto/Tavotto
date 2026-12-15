@@ -186,6 +186,10 @@ deduplicate on it explicitly (see `docs/analytics/yc-dashboard.json`).
 > that sends it, or it is silently 400'd. Expected `contract_fingerprint()` after the deploy: `1ce366477328527b`
 > (before: `39ab989f5ccb7861`, i.e. `main` at the time of writing).
 
+> `script_run_result` (2026-12-14), client `CONSENT_VERSION` 8, is likewise a new allowlisted event with its closed lists
+> written out in `contract.py`; deploy the proxy before the client that sends it, or it is silently 400'd.
+> Expected `contract_fingerprint()` after the deploy: `f22c7e88590c1b19` (before: `6f8566731642ecd9`, i.e. `main` at the time of writing).
+
 ### Deployment order (matters)
 
 ```

@@ -385,6 +385,142 @@ def test_matching_disk_pdf_gets_same_figure_svg_without_reexecution(project, mon
     assert outputs["svg"]["status"] == "failed"
 
 
+@pytest.mark.parametrize("flipped", [False, True])
+def test_static_svg_companion_does_not_replace_the_disk_pdf_or_its_eps_check(
+    project, monkeypatch, flipped
+):
+    import pikepdf
+
+    client, root = project
+    _run_script_on_disk(root)
+    run_script(client)
+    load = m._load_svg_snapshot
+    checked = []
+
+    def replace_on_disk(*args, **kwargs):
+        saved = load(*args, **kwargs)
+        assert saved and saved.svg_source_sha256
+        # The SVG is tied to the bytes seen on entry. A concurrent save must
+        # not change which PDF gets copied or compared with the live Figure.
+        with pikepdf.new() as changed:
+            changed.add_blank_page(page_size=(360, 360))
+            changed.save(root / "F.pdf")
+        return saved
+
+    verify = m._verify_disk_figure
+
+    def check(*args, **kwargs):
+        checked.append(args[0].artifact.bytes_sha256)
+        return verify(*args, **kwargs)
+
+    original_hash = figcapture.hash_file(root / "F.pdf")[0]
+    monkeypatch.setattr(m, "_load_svg_snapshot", replace_on_disk)
+    monkeypatch.setattr(m, "_verify_disk_figure", check)
+    request = spec("F.pdf", scope="original", formats=("pdf", "png", "tiff", "svg", "eps"))
+    if flipped:
+        request["original"].update(w_mm=76.2, h_mm=50.8, flip_h=True)
+    body, outputs = output(client, request)
+    assert body["status"] == "done", body
+    assert checked == [original_hash]
+    assert all(item["status"] == "done" for item in outputs.values())
+    with pikepdf.open(Path(body["export_dir"]) / outputs["pdf"]["name"]) as doc:
+        assert [float(n) for n in doc.pages[0].MediaBox] == pytest.approx([0, 0, 216, 144])
+    assert_svg(body, outputs["svg"], text=False)
+
+
+def test_implicit_disk_svg_admitted_on_white_must_still_match_the_pdf_alpha(project, monkeypatch):
+    client, root = project
+    script = root / "plot.py"
+    script.write_text(SCRIPT.replace('"F.pdf")', '"F.pdf", transparent=True)'), encoding="utf-8")
+    _run_script_on_disk(root)
+    script.write_text(SCRIPT, encoding="utf-8")
+    render = m.pdfbackend.render_preview_png
+    with monkeypatch.context() as legacy:
+        # Simulate a pre-upgrade cache where the white Figure covered the
+        # same pixels as an unpainted PDF page on a white viewer background.
+        legacy.setattr(m.pdfbackend, "render_preview_png", lambda *a, **kw: render(*a))
+        run_script(client)
+        body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "svg")))
+        assert outputs["svg"]["status"] == "done", body
+    for scope in ("original", "canvas"):
+        body, outputs = output(client, spec("F.pdf", scope=scope, formats=("pdf", "svg")))
+        assert body["status"] == "partial", body
+        assert outputs["pdf"]["status"] == "done"
+        assert outputs["svg"]["status"] == "failed"
+    body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "eps")))
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
+
+
+@pytest.mark.parametrize("extension", ["pdf", "png"])
+@pytest.mark.parametrize(
+    "options", ["facecolor='magenta'", "transparent=True", "facecolor='#ff008080'"]
+)
+def test_disk_export_respects_the_selected_save_background_while_the_script_stays_live(
+    project, extension, options
+):
+    import shutil
+    import subprocess
+
+    from PIL import Image
+
+    client, root = project
+    name = f"F.{extension}"
+    script = SCRIPT.replace('fig.savefig("F.pdf")', f"fig.savefig('{name}', dpi=100, {options})")
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    _run_script_on_disk(root)
+    original = (root / name).read_bytes()
+    runtime = run_script(client)
+    request = spec(name, scope="original", formats=("pdf", "png", "svg", "eps"))
+    if extension == "png":
+        request["original"]["source_kind"] = "raster"
+    body, outputs = output(client, request)
+    directory = Path(body["export_dir"])
+    partial = options == "facecolor='#ff008080'"
+    assert body["status"] == ("partial" if partial else "done"), body
+    assert all(outputs[fmt]["status"] == "done" for fmt in ("pdf", "png", "svg"))
+    assert (root / name).read_bytes() == original
+    if extension == "png":
+        assert (directory / outputs["png"]["name"]).read_bytes() == original
+    if partial:
+        # PostScript would silently turn a half-transparent background opaque.
+        assert outputs["eps"]["error"] == {
+            "code": "eps_background_unsupported",
+            "params": {"figure": name},
+        }
+        assert not list(directory.glob("*.eps"))
+    else:
+        assert outputs["eps"]["status"] == "done"
+        if gs := shutil.which("gs"):
+            png = root / "check.png"
+            subprocess.run(
+                [
+                    gs,
+                    "-q",
+                    "-dSAFER",
+                    "-dBATCH",
+                    "-dNOPAUSE",
+                    "-dEPSCrop",
+                    "-sDEVICE=pngalpha",
+                    "-r100",
+                    f"-sOutputFile={png}",
+                    str(directory / outputs["eps"]["name"]),
+                ],
+                check=True,
+                timeout=60,
+            )
+            with Image.open(png) as actual:
+                corner = actual.convert("RGBA").getpixel((2, 2))
+            if options == "transparent=True":
+                assert corner[3] == 0
+            else:
+                assert corner == (255, 0, 255, 255)
+    # A save-specific background never becomes a Figure edit. Export the
+    # runtime panel in the same project and check its ordinary white fill.
+    body, outputs = output(client, spec(runtime, scope="original", formats=("png",)))
+    with Image.open(Path(body["export_dir"]) / outputs["png"]["name"]) as image:
+        assert image.convert("RGBA").getpixel((2, 2)) == (255, 255, 255, 255)
+
+
 def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     client, root = project
     source = run_script(client)

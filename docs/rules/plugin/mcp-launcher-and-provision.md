@@ -92,6 +92,14 @@ order: 20
   `widget_not_in_install`、文字不带「!」、不叫人重装插件；`tavotto_health` 的 `checks.package` /
   `canvas_resource` 报 `{ok: true, applicable: false}`。
   看护 `tests/test_mcp_resolver.py` + `tests/test_mcp_stdio.py` + `tests/test_mcp_health_install_form.py`。
+- **发现到的旧引擎不许压过同机更新的桌面版（#2883）**：解析器选中的引擎来源是 `discovered`（PATH / CLI shebang）、
+  且它的分发版本比插件旧时（`engine_behind_plugin`），先找同机**更新**且自带 `mcp` 的桌面版 `tavotto-cli`
+  （`desktop_cli_candidates` 读安装清单与已知安装位置、不看 PATH；`newer_desktop_mcp_command`），有就交棒给它。
+  否则 PATH 上遗留的旧 pipx 引擎（0.18.0）能 import、却缺 `reviewshare` 等可选模块，`tavotto_share_review` 等工具被
+  `_optional_engine` 悄悄丢掉，而插件下限（`min_tavotto_version`）只量「桥能不能 import」。用户显式指的解释器
+  （`mcp_env` / `worker_env` / `configured`）与自管环境不动。换不了时 `tavotto_health` 多一项
+  `checks.engine_current`（`ok: false`、`recovery` 一句话：升级引擎或卸掉旧命令、新开会话），文字里带 `! `。
+  看护 `tests/test_mcp_resolver.py`（`stale_*`）、`tests/test_mcp_health_install_form.py`。
 - **降级诊断窄的先判、宽的兜底（#285、#721）**：`found["cmd"]` 有东西时依次判
   `engine_too_old`（清单有下限、版本低于它）→ `engine_incompatible`（CLI 背后**有**装着 tavotto
   的解释器，桥却 import 不全，而说不出是不是太旧：插件没带 `plugin-build.json`，或版本够了却

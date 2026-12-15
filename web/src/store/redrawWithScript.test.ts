@@ -100,6 +100,36 @@ describe('redrawOffered：画布上挂的是有脚本的位图原件', () => {
 })
 
 describe('redrawWithScript', () => {
+  it('脚本已经变动的 PNG 原件只在明确要求重画并核对后切换，撤销回到原件', async () => {
+    const before = structuredClone(P())
+    useRenderStore.getState().markStale([P().fileId])
+    const pending = redrawWithScript('p')
+    await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+    expect(policies()).toEqual([FIGSIZE_SOURCE_POLICY, SCRIPT_BACKED_SOURCE_POLICY])
+    useRenderStore.getState().markStale(['another.png'])
+    expect(review().request?.fileId).toBe(P().fileId)
+    expect(P()).toEqual(before)
+    review().answer(true)
+    expect(await pending).toBe(true)
+    expect(P().showsRedraw).toBe(true)
+    expect(originalArtifactOverrides(P())).toEqual([FRAME])
+    S().undo()
+    expect(P()).toEqual(before)
+  })
+
+  it('在核对期间脚本再次变化，先前的确认不能切换原件', async () => {
+    const before = structuredClone(P())
+    useRenderStore.getState().markStale([P().fileId])
+    const pending = redrawWithScript('p')
+    await vi.waitFor(() => expect(review().request?.mode).toBe('adopt'))
+    useRenderStore.getState().markStale([P().fileId])
+    expect(review().request).toBeNull()
+    review().answer(true)
+    expect(await pending).toBe(false)
+    expect(P()).toEqual(before)
+    expect(S().past).toHaveLength(0)
+  })
+
   it('重画与原件有差异：先对照，确认后一次提交——来源驱动采用 + showsRedraw，不进图内编辑', async () => {
     const pending = redrawWithScript('p')
     await vi.waitFor(() => expect(review().request).not.toBeNull())

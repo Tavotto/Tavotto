@@ -11,6 +11,8 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject } from '@/types/document'
 import { literal } from '@/i18n'
+import { seedExactRender } from '@/test/renderFixtures'
+import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 
 /**
  * 原图规格（ADR 0028）。判据打在**纯函数核心**上，绑定层只是把三个 store 里
@@ -270,6 +272,16 @@ describe('绑定层：从三个 store 取输入', () => {
     globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
     useAssetStore.setState({ panels: [info], byId: { 'figs/a.pdf': info } })
     await useDocumentStore.getState().switchDocument(emptyProject(), 'd_spec')
+  })
+
+  it('脚本图拿不到当前项目和当前修改的图幅时保留这份文档的尺寸', () => {
+    const p = panel({ fileId: 'figs/script.pdf', overrides: [{ gid: 'xlabel', prop: 'fontsize', value: 12 }] })
+    seedExactRender(p, { size_mm: [105, 72] } as never)
+    expect(getOriginalOutputSpec(p.fileId, p)).toMatchObject({ origin: 'render_metadata', widthMm: 105 })
+    useRenderStore.getState().patch(renderKeyOf(p), { projectId: 'different-project' })
+    expect(getOriginalOutputSpec(p.fileId, p)).toMatchObject({ origin: 'document', widthMm: 80 })
+    useRenderStore.getState().patch(renderKeyOf(p), { projectId: undefined, stale: true })
+    expect(getOriginalOutputSpec(p.fileId, p)).toMatchObject({ origin: 'document', widthMm: 80 })
   })
 
   it('文档与素材清单都不认识的 id 回 null——不发明一张不存在的图', () => {

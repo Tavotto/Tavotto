@@ -44,6 +44,7 @@ order: 330
   换行单元里用户原文侧补 `typography.ELIDED` 占位保持逐字符对齐（交给 `ShapedPiece.logical` 前 `user_text()` 去掉）。
   换行 / 对齐 / 行高 / 上下标 /
   下划线的用户合同逐句来自旧 `_draw_text`，改这些先改前端 TextView 那一侧的同一语义。
+  画布文字框是含描边的外框。横排和竖排在 `typography.text_params` 中各边扣除内边距和线宽（对应 Web 的 `textFrameInsets`），按剩余空间换行、定位。`plan._text_node` 将描边中心线内移半个线宽，保证外缘与画布对齐。看护 `test_rendercore_plan.py`、`test_rendercore_vertical.py` 和浏览器实测 `export-parity.spec.ts`。
 - **源产物冻结一次、核两次**：`sources.StaticSourceResolver` 只认「磁盘原件 + 无 override」，
   不跑脚本（RC-019）；带 override / runtime 素材抛 `source_needs_execution`（U08 接 worker + 回执，
   RC-017：绝不拿 materialized cache 冒充）；`read_frozen()` 在读字节那一刻核 sha256，不符就是
@@ -99,11 +100,15 @@ order: 330
   （它会把带 predictor 的 Flate 图片流解码重压），只压确实没有过滤器的流（`_compress_unfiltered` → `deflate.zlib_compress`，
   XMP /Metadata 保持明文）。
 - **位图源经 `rasterio.decode()`（Pillow，U07 起是 `rendercore` extra 的直接依赖）成 `RasterBuffer`**：8 bit RGB / RGBA、
-  紧凑 stride、**alpha 一律 straight**（Pillow 报 `RGBa` / `La` 的预乘图先反预乘，不许静默丢 alpha）；写成 DeviceRGB Image XObject + /SMask；8 bit RGB / 灰度 JPEG 原字节直通 `/DCTDecode`。
-  **方向标记（JPEG Exif / TIFF 的 Orientation）一律照办**（2026-11-18，TVM-22EE）：画布上 JPEG 由浏览器 `<img>` 显示、浏览器按标记摆正，
+  紧凑 stride、**alpha 一律 straight**（Pillow 报 `RGBa` / `La` 的预乘图先反预乘，不许静默丢 alpha）；写成 DeviceRGB Image XObject + /SMask。
+  颜色在位图源解码时按嵌入 ICC 或 PNG 的 sRGB / gAMA 转成 sRGB。8 bit RGB / 灰度 JPEG 转换不改变样本时才原字节直通 `/DCTDecode`。
+  **方向标记（JPEG / PNG 的 Exif 和 TIFF 的 Orientation）一律照办**（TVM-22EE）：画布上 JPEG / PNG 由浏览器 `<img>` 显示、浏览器按标记摆正，
   所以 `header_size` / `header_info` 报摆正后的宽高、`decode` / `preview` 回摆正后的像素；直通的 JPEG 字节不动，`jpeg_passthrough` 回
   `orientation`，PDF 写入器在裁剪之后、`Do` 之前补 `rasterio.ORIENTATION_MATRIX`（单位正方形映到自身），SVG 写入器遇方向标记改嵌摆正后的 PNG。
-  PNG 的 eXIf 不认（浏览器不一致）。TIFF：Pillow 12 加载时自己摆正并删标签，解码后标签还在才补；尺寸从标签算。位图解码口径变了就加
+  PNG 只应用首个 IDAT 前的 eXIf，与 Chromium 和 WebKit 的画布一致，见 `web/e2e/export-parity.spec.ts`。
+  PNG 的 tRNS 透明色按原始位深匹配。16 位灰度和 RGB 先判透明再取高八位，大端与小端灰度 TIFF 取样相同。
+  看护 `tests/test_rendercore_raster_color.py`。
+  TIFF：Pillow 12 加载时自己摆正并删标签，解码后标签还在才补；尺寸从标签算。位图解码口径变了就加
   `preview.RASTER_DECODE_REVISION`（进 `/api/render` 缓存键），不动 `BACKEND_VERSION`。看护 `tests/test_rendercore_raster_orientation.py`。
   像素网格不变，缩放只在 `cm` 里。`raster.RasterBuffer` 是本包里一块像素的唯一形状（栅格输出也用它，ADR 0066）。
 - **写入器再核一次字节身份**：`files`（`job` 里是 `sources.read_frozen()` 核过 hash 的那一份）交进来的每份字节按 sha256
@@ -153,7 +158,14 @@ order: 330
   OSError 翻译成 `render_child_spawn_failed`（结构化，job 落到该格式的 `format_failed`）；像素文件的长度核对与
   整个 `RasterBuffer` 的构造都在 `request()` 的**锁内**做（`verify` 回调），bytes 对得上而尺寸不成一张图同样是
   `render_child_protocol`，说谎的 child 在释放锁之前就被 kill + reap；`close()` 之后一定 reap。
-  dpi 是**物理**密度：位图尺寸 = PDFium 尺寸 × `/UserUnit` × dpi / 72（与 probe 同一次乘）。child 里 doc / page / bitmap 在 `finally` 关，像素在关之前**直接从 native 缓冲写进文件**（ADR 0077 P1，不再先复制成
+  dpi 是**物理**密度：位图尺寸 = PDFium 尺寸 × `/UserUnit` × dpi / 72（与 probe 同一次乘）。
+  原图合成时请求可带 `native_grid`。原图网格已经计入裁剪、转向与留白，`dpi_grid` 在父侧按计划图幅、child 侧按实际页框分别核对，
+  允许每轴最多一个像素的取整差。预算按实际要分配的网格判，响应尺寸必须精确相等。普通按宽预览不接受该参数。
+  原图像素的两个方向物理尺寸不同时，`native_grid.dpi_xy` 分别给出密度，必须为正、有限且较大者等于请求的 dpi。父子两侧按各轴计算期望尺寸，分带与整页都写入这两个密度。
+  原图带留白时，`native_grid.sampling` 给出两个方向的 px/pt 和整页平移量。采样跨度与目标尺寸的误差每轴至多一个像素，
+  原点平移每轴至多半像素。带与整页共用该矩阵，每带只额外减去起始行（含重叠）。看护 `test_rendercore_renderchild.py`、
+  `test_rendercore_banded.py`、`test_export_original_look.py`。
+  child 里 doc / page / bitmap 在 `finally` 关，像素在关之前**直接从 native 缓冲写进文件**（ADR 0077 P1，不再先复制成
   `bytes`）——父进程读回的是它自己的字节，`RasterBuffer` 不共享 native 句柄。`RLIMIT_AS` 只在 Linux 生效（macOS 内核不强制、Windows 无 resource），像素预算是那两处唯一护栏——不假装。
   child 是应用运行时的一部分，绝不装进用户的科学环境；冻结产物里同一个 exe 以 `--render-child` 再起自己
   （`renderchild.child_argv()`；配方 `scripts/dev/u07_freeze_child.py`，产品打包 / 签名归 U10 / U11）。
@@ -170,7 +182,7 @@ order: 330
   锁表封顶，淘汰只看登记使用者数——拿到手还没 acquire 的也算在用）；临时文件（.png 后缀）+ `os.replace`、Windows 撞读者句柄退让、零字节重建；`prune()` 只删成品 `<sha1>.png`（在飞的
   `.part.png` / `stage.*.src.part` 不碰；任何线程的 `get()` 正要交出去的那张从算出键到 return 都钉着、谁的 prune 都不删，pruner 串行）；hash 与渲染绑在同一份字节上——源先一次读成缓存目录里
   的不可变副本（边抄边算 sha256，`.src.part`，用完即删），child 渲染的是副本，算键与渲染之间源被换掉哪怕又换回去都影响
-  不到这张预览；**位图素材（PNG / JPEG / TIFF）不交给 PDFium**（它不认，`Data format error`）：副本没有扩展名，类型从源路径取（`rasterio.kind_of`），在父进程经 `rasterio.preview()` 解码（解码前按 `SOURCE_MAX_PIXELS` 记账）缩放、白底合成，只有 PDF 进 child；身份分块算不整个读进内存；**命中快路**（ADR 0077）：文件指纹（`sources.file_fingerprint`）与上次抄副本时相同**且**成品在，
+  不到这张预览；**位图素材（PNG / JPEG / TIFF）不交给 PDFium**（它不认，`Data format error`）：副本没有扩展名，类型从源路径取（`rasterio.kind_of`），在父进程经 `rasterio.preview()` 解码（解码前按 `SOURCE_MAX_PIXELS` 记账）缩放，画布及导出预览保留素材透明度（`transparent=1`），独立缩略图默认白底，只有 PDF 进 child；身份分块算不整个读进内存；**命中快路**（ADR 0077）：文件指纹（`sources.file_fingerprint`）与上次抄副本时相同**且**成品在，
   就用那次副本上算出的 sha256 算键、直接交出成品——不抄、不读源；快路**从不渲染**，其余一切走副本路；**同一个源的副本路串行**（每源一把 staging 锁、与每键锁同表，锁序 staging → 每键；#489 第 4 条）：拿到锁先复查快路，排在前面的刚渲完的直接交出，同一时刻一个源最多一份副本；**异常抛出**，不返回空白图 / 旧图。U07 不接 `app.py`；U08 把候选下的 `/api/render` 接到这里（ADR 0067），`source_sha1` 的 (mtime, size) memo 留在 PyMuPDF 路——这里的身份从副本上算；指纹快路复用的是副本上算出的那个 sha256，不是 memo 出来的身份。
 - **派生值按文件指纹复用，身份仍是字节 hash**（ADR 0077，`sources.FingerprintMemo`）：`file_fingerprint` = (设备, inode, 字节数,
   mtime_ns, ctime_ns)，**Windows 上不复用**（`st_ctime` 是创建时间，看不见改写；指纹恒为 None），只决定「能不能复用已经算出来的派生值」（`probe_asset` 的尺寸、预览键里的内容 sha256），从不进身份——冻结 / 写入 /
@@ -219,7 +231,7 @@ order: 330
   可选项 `glyphs`（`.notdef` / LastResort = 缺字方块）与不影响 verdict 的 `advisories`（Type 3 字体、有脚本的图整张是位图）
   见 ADR 0068 §6。
 - **四身份、来源段与公开投影（U09，ADR 0070）**：`rendercore/identity.py`——`semantic` = `plan_identity`、`render` =
-  semantic + 后端 build + 栅格器与版本 + 字体政策版本（`identity.fonts_policy_version()`，与预览缓存键同一份）+ 像素参数、
+  semantic + 后端 build + 栅格器与版本 + 字体政策版本（`identity.fonts_policy_version()`，与预览缓存键同一份）+ 像素参数（含两轴密度与原图采样矩阵）、
   `artifact` = 封口字节 sha256（**绝不**再写进文件）、`run` = 作业 id（不进前三个）；不知道的一维写 None 不省略键。
   manifest 多 `identity` 与 `provenance`（源产物公开身份、回执公开事实 `receipt.public_facts()`、节点表：画布对象 id +
   实例序号，同一份源放两次是两个实例，外来页 `internal=unknown` 不编造，有界 `job.NODES_LIMIT`）；执行侧源随附

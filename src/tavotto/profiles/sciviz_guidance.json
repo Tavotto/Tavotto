@@ -872,9 +872,12 @@
       "principles": [
         "P5"
       ],
-      "spec": [],
+      "spec": [
+        "V-018"
+      ],
       "checks": [
-        "axis-label-format"
+        "axis-label-format",
+        "axis-label-missing"
       ]
     },
     {

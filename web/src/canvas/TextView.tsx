@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { msg, t as translate } from '@/i18n'
+import { useLocale } from '@/i18n/react'
 import { cn } from '@/lib/utils'
 import {
   DEFAULT_INTERPRETATION,
@@ -26,7 +27,7 @@ import { mmToWorld, worldToMm } from '@/store/viewportStore'
 import { isSourceFont } from '@/lib/sourceFont'
 import { useSourceFonts } from '@/lib/sourceFontCache'
 import { approvedCjkBoldFor, previewStackOf } from '@/lib/sourceFontPreview'
-import { canvasFontStack, effectiveCanvasFamily, WRITING_MODE_VERTICAL } from '@/lib/typography'
+import { canvasFontStack, effectiveCanvasFamily, textFrameInsets, WRITING_MODE_VERTICAL } from '@/lib/typography'
 import { horizontalBaselineFixPx } from '@/lib/lineBox'
 import type { TextObject } from '@/types/document'
 
@@ -58,6 +59,7 @@ export function TextView({
   /** 仅用于结构缩略图：保留相同字形，但不测量并写回不存在的文档对象。 */
   preview?: boolean
 }) {
+  useLocale()
   const editing = useUiStore((s) => s.editingTextId === obj.id)
   const pageBg = useDocumentStore((s) => s.doc.page.bg)
   const pageTransparent = useDocumentStore((s) => s.doc.page.transparent)
@@ -71,6 +73,7 @@ export function TextView({
   const widthRef = useRef(obj.w)
   widthRef.current = obj.w
   const sizePx = mmToWorld(obj.sizePt * MM_PER_PT)
+  const { borderMm, insetMm } = textFrameInsets(obj)
   // 竖排（ADR 0163）：框高是行长（用户定），框宽由列数撑开——与横排「宽用户定、高由内容撑」对称
   const vertical = obj.writingMode === WRITING_MODE_VERTICAL
   const columnPx = sizePx * (obj.lineHeight ?? 1.25)
@@ -235,13 +238,12 @@ export function TextView({
         cursor: editing ? 'text' : 'inherit',
         // 插入点是界面的东西，不是正文的颜色：accent（与所有可编辑框同一条规矩，宪法第二十六节）
         caretColor: editing ? 'var(--color-accent)' : undefined,
-        // 背景 / 描边 / 内边距（内容盒不变：宽度扣除 padding 由 border-box 承担）
+        // CSS border 会先按屏幕像素取整，缩放过的线宽因此能多挤进一个词。
+        // 用 padding 留出精确的版面宽度，描边单独画在框内，测量与导出取同一份尺寸。
         boxSizing: 'border-box',
-        padding: obj.padding ? mmToWorld(obj.padding) : undefined,
+        padding: insetMm ? mmToWorld(insetMm) : undefined,
         backgroundColor: obj.bg ?? undefined,
-        border: obj.borderColor
-          ? `${Math.max(mmToWorld((obj.borderPt ?? 0.75) * MM_PER_PT), 0.5)}px solid ${obj.borderColor}`
-          : undefined,
+        boxShadow: borderMm ? `inset 0 0 0 ${mmToWorld(borderMm)}px ${obj.borderColor}` : undefined,
       }}
     >
       {lineBox ? (

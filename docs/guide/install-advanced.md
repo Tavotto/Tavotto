@@ -15,8 +15,8 @@ seaborn, Pillow — pinned to the same versions in every installer, so the same 
 draws the same figure. Rendering works the moment the installer finishes: offline,
 without Homebrew, Conda or Xcode, and without touching a Python you already have.
 
-That runtime is also why the installers are large: **195 MB to download on macOS
-(measured on the Apple Silicon build), 89 MB on Windows, around half a gigabyte once
+That runtime is also why the installers are large: **about 230 MB to download on macOS
+(240 MB for the Intel build) and 200 MB on Windows, around half a gigabyte once
 installed.** Paid once, and offline.
 
 > macOS ships **one `.dmg` per architecture**, each built and smoke-tested natively on
@@ -24,8 +24,8 @@ installed.** Paid once, and offline.
 > means Apple Silicon, *Processor … Intel* means Intel). They need **macOS 14 or later on
 > Apple Silicon and macOS 15 or later on Intel** — the floor set by the PDF libraries the
 > renderer ships with (pikepdf / PDFium). There is no Linux installer; Linux runs from
-> PyPI (browser mode, beta). On Windows, each release page states whether its
-> installer is code signed; an unsigned installer makes Windows show a
+> PyPI (browser mode, beta). On Windows, the installer and every program file it
+> installs are code signed; while the signature is still building reputation, Windows may show a
 > **SmartScreen** prompt on first run (choose *More info → Run anyway*, or verify
 > the download against `SHA256SUMS.txt` on the release page first).
 > The single source of truth for what is supported,

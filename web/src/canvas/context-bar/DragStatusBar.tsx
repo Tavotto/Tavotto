@@ -57,7 +57,7 @@ export function DragStatusBar() {
       style={pos ? { left: pos.x, top: pos.y } : { left: -9999, top: -9999 }}
       className={cn(
         // 只读读数：不吃指针（不挡住正在拖的手柄）
-        'pointer-events-none fixed z-overlay flex w-max items-center gap-1.5 rounded-full bg-surface px-3 py-2 text-sm shadow-pop',
+        'pointer-events-none fixed z-overlay flex w-max items-center gap-1.5 rounded-full glass-chrome px-3 py-2 text-sm shadow-pop',
         pos ? 'animate-pop-in' : 'invisible',
       )}
     >
@@ -71,7 +71,7 @@ export function DragStatusBar() {
       >
         {main}
       </span>
-      {detail && <span className="whitespace-nowrap text-ink-3">· {detail}</span>}
+      {detail && <span className="whitespace-nowrap text-ink-2">· {detail}</span>}
     </div>,
     document.body,
   )

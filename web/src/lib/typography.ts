@@ -31,6 +31,7 @@
 
 import type { EditableField } from './api'
 import { normalizeRotationDeg } from './geometry'
+import { MM_PER_PT } from './units'
 import {
   DEFAULT_INTERPRETATION,
   TEXT_INTERPRETATIONS,
@@ -93,6 +94,14 @@ export const WRITING_MODE_VERTICAL = 'vertical' as const
  * 画布预览量出差值补齐（`lib/lineBox.horizontalBaselineFixPx`）。
  */
 export const TEXT_BASELINE_BELOW_CENTER_PER_MILLE = 350
+
+export const DEFAULT_TEXT_BORDER_PT = 0.75
+
+/** 横排与竖排的文字框都把描边算在框内。对应 RenderCore 的 text_border_pt / text_params。 */
+export function textFrameInsets(o: Pick<TextObject, 'borderColor' | 'borderPt' | 'padding'>) {
+  const borderMm = o.borderColor ? Math.max(o.borderPt || DEFAULT_TEXT_BORDER_PT, 0.05) * MM_PER_PT : 0
+  return { borderMm, insetMm: (o.padding ?? 0) + borderMm }
+}
 
 /**
  * matplotlib 字重名 → 数值（`font_manager.weight_dict`）。从图里提取的样式可能写着

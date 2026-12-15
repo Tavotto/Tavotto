@@ -189,7 +189,12 @@ def test_enum_values_are_short_and_closed():
             assert spec["values"], (event, prop)
             # `ai_fix_session` 的结果码 / 工具名词表是各工具的稳定错误码原名（最长 33），比别的事件的枚举长；仍是固定闭集。
             # `data_figure_result` 只放宽 `reason` 这一个属性（出图任务的稳定码原名，最长 34），它的其余枚举仍守 24
-            wide = event == "ai_fix_session" or (event, prop) == ("data_figure_result", "reason")
+            # `script_run_result` 同样只放宽 `code` 这一个属性（运行失败的稳定码原名，最长 27，如 `safe_file_operation_blocked`）
+            wide = (
+                event == "ai_fix_session"
+                or (event, prop) == ("data_figure_result", "reason")
+                or (event, prop) == ("script_run_result", "code")
+            )
             limit = 40 if wide else 24
             for value in spec["values"]:
                 assert isinstance(value, str) and 0 < len(value) <= limit

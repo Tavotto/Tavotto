@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BATCH_MIN_INSET, batchGridCells, fitInCell, rectsOverlap } from '@/lib/batchGrid'
+import { BATCH_MIN_INSET, batchGridCells, fitInCell, rectsOverlap, splitCell } from '@/lib/batchGrid'
 
 const PAGES = [
   { w: 150, h: 100, margin: 0 },
@@ -55,5 +55,23 @@ describe('批量添加的格子：按本批总数与纸面一次算好', () => {
     expect(f.h).toBe(10)
     expect(f.x + f.w / 2).toBeCloseTo(cell.x + cell.w / 2, 6)
     expect(f.y + f.h / 2).toBeCloseTo(cell.y + cell.h / 2, 6)
+  })
+})
+
+describe('一格再切：同一个脚本画出多张图（#2858）', () => {
+  it('k = 1 原样；k > 1 切成 k 个互不相交、都在原格之内的小格', () => {
+    const [cell] = batchGridCells(PAGES[0], 4)
+    expect(splitCell(cell, 1)).toEqual([cell])
+    for (const k of [2, 3, 5]) {
+      const subs = splitCell(cell, k)
+      expect(subs).toHaveLength(k)
+      for (const c of subs) {
+        expect(c.x).toBeGreaterThanOrEqual(cell.x - 1e-6)
+        expect(c.y).toBeGreaterThanOrEqual(cell.y - 1e-6)
+        expect(c.x + c.w).toBeLessThanOrEqual(cell.x + cell.w + 1e-6)
+        expect(c.y + c.h).toBeLessThanOrEqual(cell.y + cell.h + 1e-6)
+      }
+      for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) expect(rectsOverlap(subs[i], subs[j])).toBe(false)
+    }
   })
 })

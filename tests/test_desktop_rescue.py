@@ -142,3 +142,26 @@ def test_error_page_never_sends_the_raw_error_text_anywhere():
 def test_the_engine_pages_code_does_not_know_the_rescue_commands():
     src = (ROOT / "web" / "src" / "lib" / "desktop.ts").read_text(encoding="utf-8")
     assert "rescue_" not in src
+
+
+def test_every_status_field_and_value_the_page_reads_comes_from_the_shell():
+    """页面读的 `status.<字段>` 都是壳 `rescue::Status` 的字段；按值挑正文的那几个字面量（重装理由、hint）都是壳的常量。
+
+    页面不在前端构建里，字段改名 / 常量改值没有别的东西会报——页面会静默退回默认正文（TVD-3HE6）。"""
+    import re
+
+    page = ERROR_HTML.read_text(encoding="utf-8")
+    rust = (TAURI / "src" / "rescue.rs").read_text(encoding="utf-8")
+    struct = re.search(r"pub struct Status \{(.*?)\n\}", rust, re.S)
+    assert struct, "rescue.rs 里找不到 Status"
+    fields = set(re.findall(r"^\s+(\w+): ", struct.group(1), re.M))
+    read = set(re.findall(r"\bstatus\.(\w+)", page))
+    assert read and read <= fields, sorted(read - fields)
+    consts = dict(re.findall(r'pub const (REASON_\w+|HINT_\w+): &str = "(\w+)";', rust))
+    hints = set(re.findall(r"status\.hint === '(\w+)'", page))
+    assert hints == {consts["HINT_POLICY"], consts["HINT_KILLED"]}, hints
+    reasons = re.search(r"\{ blocked: s\.bodyBlocked, damaged: s\.bodyDamaged \}", page)
+    assert reasons and {"blocked", "damaged"} <= {
+        consts["REASON_BLOCKED"],
+        consts["REASON_DAMAGED"],
+    }

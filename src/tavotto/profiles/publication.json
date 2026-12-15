@@ -142,7 +142,9 @@
         "fit-without-ci": "suggestion",
         "palette-semantic": "suggestion",
         "palette-line-markers": "suggestion",
+        "axis-label-missing": "suggestion",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -217,11 +219,13 @@
         "source-font-unavailable": "warn",
         "element-outside-figure": "error",
         "palette-line-markers": "suggestion",
+        "axis-label-missing": "suggestion",
         "axis-label-format": "suggestion",
         "tick-label-count": "suggestion",
         "text-weight-policy": "suggestion",
         "palette-semantic": "suggestion",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -309,6 +313,7 @@
         "source-font-unavailable": "warn",
         "element-outside-figure": "error",
         "palette-line-markers": "suggestion",
+        "axis-label-missing": "suggestion",
         "axis-label-format": "suggestion",
         "tick-label-count": "suggestion",
         "text-weight-policy": "suggestion",
@@ -335,6 +340,7 @@
         "text-overlap": "warn",
         "unapplied-override": "warn",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     },
@@ -440,6 +446,7 @@
         "source-font-unavailable": "warn",
         "element-outside-figure": "error",
         "palette-line-markers": "suggestion",
+        "axis-label-missing": "suggestion",
         "axis-label-format": "suggestion",
         "tick-label-count": "suggestion",
         "text-weight-policy": "suggestion",
@@ -464,6 +471,7 @@
         "text-overlap": "warn",
         "unapplied-override": "error",
         "font-size-recommended": "suggestion",
+        "font-family-serif": "suggestion",
         "raster-dpi-kind-hint": "suggestion"
       }
     }

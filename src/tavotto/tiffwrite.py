@@ -280,13 +280,16 @@ class TiffStreamWriter:
 
     _LIMIT = 0xFFFF_FFFF
 
-    def __init__(self, path, width: int, height: int, channels: int, *, dpi=None) -> None:
+    def __init__(
+        self, path, width: int, height: int, channels: int, *, dpi=None, dpi_y=None
+    ) -> None:
         width, height, channels = int(width), int(height), int(channels)
         if width <= 0 or height <= 0:
             raise TiffWriteError(f"尺寸必须为正：{width}×{height}")
         if channels not in (3, 4):
             raise TiffWriteError(f"只写 RGB / RGBA（3 或 4 通道），收到 {channels}")
         self.width, self.height, self.channels, self.dpi = width, height, channels, dpi
+        self.dpi_y = dpi_y
         self._rb = width * channels
         self._rows_per_strip = max(1, STRIP_TARGET_BYTES // self._rb)
         self._pending: list = []
@@ -338,7 +341,13 @@ class TiffStreamWriter:
                 self._flush()
             self._write_strips(self._pool.finish())
             entries = _entries(
-                self.width, self.height, self.channels, self._rows_per_strip, self._counts, self.dpi
+                self.width,
+                self.height,
+                self.channels,
+                self._rows_per_strip,
+                self._counts,
+                self.dpi,
+                self.dpi_y,
             )
             ifd_offset = self._fh.tell()  # strip 都按字对齐写，这里一定是偶数
             self._fh.write(_ifd_bytes(entries, ifd_offset, self._offsets))

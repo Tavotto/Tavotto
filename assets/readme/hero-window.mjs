@@ -9,7 +9,10 @@
  *    real saved layout session, not a staged picture), then stops it.
  * 2. Starts the desktop shell (`TAVOTTO_DESKTOP_BIN`, a debug build of src-tauri/
  *    made with a throwaway bundle identifier so it shares no WebKit storage with an
- *    installed Tavotto) with the sidecar pointed at this worktree's engine, on
+ *    installed Tavotto: `TAURI_CONFIG='{"identifier":"com.tavotto.readmeshots"}' cargo build`
+ *    in src-tauri/. A plain `cargo build` keeps the production identifier, and the debug
+ *    shell then writes into the installed app's session-state.json and logs) with the
+ *    sidecar pointed at this worktree's engine, on
  *    the same directories.
  *    The page is driven by `hero-driver.js`, which is added to the built frontend
  *    (src/tavotto/web/, git-ignored) for the run and removed again: it dismisses
@@ -87,6 +90,11 @@ const env = {
   TAVOTTO_CONFIG_DIR: path.join(workdir, 'config'),
   TAVOTTO_NO_TELEMETRY: '1',
 }
+// The shell keeps its "did the last session exit cleanly" marker under the bundle identifier, not
+// TAVOTTO_CONFIG_DIR; this script ends the shell with a signal, so without this the next run opens
+// on "Tavotto did not exit normally last time".
+const marker = path.join(os.homedir(), 'Library', 'Application Support', 'com.tavotto.readmeshots', 'session-state.json')
+rmSync(marker, { force: true })
 execFileSync('open', [
   '-g', '-n', '-a', appDir,
   ...Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`]),
@@ -112,6 +120,8 @@ try {
   }
   if (!id) throw new Error('the desktop window never appeared')
   // sidecar start, engine warm-up, first render; TAVOTTO_HERO_SNAPS=<dir> keeps a frame every 4 s to watch it settle
+  // A locked screen (or a window fully covered by others) is never drawn: every frame comes out one flat
+  // colour. Run this with the screen unlocked; the window opens behind your work and needs no focus.
   const STEP = Number(process.env.TAVOTTO_HERO_STEP ?? 4000)
   const total = Number(process.env.TAVOTTO_HERO_WAIT ?? 25_000)
   for (let t = 0; t < total; t += STEP) {
@@ -128,4 +138,5 @@ try {
   rmSync(path.join(webDir, 'assets', 'hero-ls.js'), { force: true })
   await wait(1500)
   rmSync(workdir, { recursive: true, force: true })
+  rmSync(marker, { force: true })
 }

@@ -240,3 +240,41 @@ describe('ColorField 的 hex 框：同一个颜色不提交', () => {
     expect(onChange).toHaveBeenCalledWith('#1f77b5')
   })
 })
+
+/* ---------------- 取色面板底部的「配色 ›」（新手夜跑 2026-12-14，维护者批「加」） ---------------- */
+
+describe('取色面板底部的「配色」入口', () => {
+  const mountRich = async (onPalette?: () => void) => {
+    await act(async () => {
+      root.render(
+        <ColorFieldContext.Provider value={{ rich: true, documentColors: [] }}>
+          <ColorField value="#1f77b4" onChange={() => {}} onPalette={onPalette} ariaLabel="填充色" />
+        </ColorFieldContext.Provider>,
+      )
+    })
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-color-swatch]')!.click())
+  }
+
+  it('给了 onPalette：面板最下面一行「配色」，点了关面板再跳', async () => {
+    const onPalette = vi.fn()
+    await mountRich(onPalette)
+    const links = document.querySelectorAll<HTMLButtonElement>('[data-color-palette-link]')
+    expect(links).toHaveLength(1) // 单例：重复渲染也要抓得到，不取第一个
+    const link = links[0]!
+    expect(link.textContent).toBe('配色')
+    // 在「系统取色器…」之后
+    const systems = document.querySelectorAll('[data-color-system]')
+    expect(systems).toHaveLength(1)
+    const sys = systems[0]!
+    expect(sys.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await act(async () => link.click())
+    expect(onPalette).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-color-panel]')).toBeNull()
+  })
+
+  it('不给就没有这一行', async () => {
+    await mountRich()
+    expect(document.querySelector('[data-color-panel]')).not.toBeNull()
+    expect(document.querySelector('[data-color-palette-link]')).toBeNull()
+  })
+})
