@@ -1089,7 +1089,7 @@ def _bundled_faces() -> dict[str, list[str]]:
 
 def _gbk_chars() -> frozenset[int]:
     """GBK 双字节编码里的全部字符：GB 2312 的 6763 个汉字、日常的全角标点与符号、GBK 扩展的汉字。
-    用 Python 自带的编码表，不另存名单。「一台机器的中文字体够不够用」按它量（`_system_lacks_bundled_chars`）。"""
+    用 Python 自带的编码表，不另存名单。「一台机器的中文字体够不够用」按它量（`_needed_bundled_faces`）。"""
     out: set[int] = set()
     for hi in range(0x81, 0xFF):
         for lo in range(0x40, 0xFF):
@@ -1108,39 +1108,40 @@ def _charmap_of(path, index: int = 0) -> set[int]:
     return set(open_font_face(str(path), index).get_charmap())
 
 
-def _system_lacks_bundled_chars(system: tuple[str, ...], faces: dict[str, list[str]]) -> bool:
-    """已装的系统中文字体**合起来**，有没有 GBK 范围内、随包字体画得出而它们画不出的字。
-
-    量的对象是字形覆盖（cmap），不是「装没装」：只装了日文 / 韩文那一张（Yu Gothic、Malgun Gothic）、或装了一张
-    不全的（Droid Sans Fallback）的机器，简体字会掉成方框，而「装了任意一张」的判据看不见。读不出的字体按「什么也画不出」算。
-    """
-    try:
-        bundled: set[int] = set()
-        for paths in faces.values():
-            bundled |= _charmap_of(paths[0])
-    except (OSError, RuntimeError, ValueError, IndexError):
-        return True  # 随包字体读不了：后面注册同样会失败，不影响结论
-    need = bundled & _gbk_chars()
-    have: set[int] = set()
+def _needed_bundled_faces(system: tuple[str, ...]) -> dict[str, list[str]]:
+    """仅在系统字体缺少 GBK 字符时检查随包字体能否补足其中的字形。"""
+    if not system:
+        return _bundled_faces()
     from matplotlib import font_manager
 
+    # 原判据是 (随包覆盖 ∩ GBK) − 系统覆盖。先求 GBK − 系统覆盖，
+    # 已为空时就无需读取四个大字体。集合按实际解析到的文件和面逐张扣。
+    missing = set(_gbk_chars())
     for name in system:
         try:
             path = font_manager.findfont(
                 font_manager.FontProperties(family=[name]), fallback_to_default=False
             )
-            have |= _charmap_of(path, font_face_index(path))
+            missing.difference_update(_charmap_of(path, font_face_index(path)))
         except (OSError, RuntimeError, ValueError):
             continue
-        if not (need - have):
-            return False
-    return bool(need - have)
+        if not missing:
+            return {}
+
+    # 有缺口仍先核对两种字重的 SHA-256，只有经过核验的脸才参与判定及注册。
+    faces = _bundled_faces()
+    try:
+        if any(not missing.isdisjoint(_charmap_of(paths[0])) for paths in faces.values()):
+            return faces
+    except (OSError, RuntimeError, ValueError, IndexError):
+        return faces  # 与原来一样，读不出随包字形表时交给注册步骤处理
+    return {}
 
 
 def _decide_bundled(system: tuple[str, ...]) -> tuple[str, ...]:
     """随包中文字体注册不注册——**每进程只定一次**，之后的回退尾巴与注册表都按这一次的结论。
 
-    系统中文字体画得全（`_system_lacks_bundled_chars` 为假）就什么都不注册：这台机器的行为与没有随包字体时逐字相同。
+    系统中文字体画得全（`_needed_bundled_faces` 返回空表）就什么都不注册：这台机器的行为与没有随包字体时逐字相同。
     一张系统字体都没有、或有但缺字，就注册随包的 Noto Sans / Serif SC；它们排在系统字体**后面**（`cjk_fallback_tail`），
     系统字体画得出的字照旧由它画，只有它缺的字才由 Noto 接手（matplotlib 逐字形回退）。
     """
@@ -1149,8 +1150,8 @@ def _decide_bundled(system: tuple[str, ...]) -> tuple[str, ...]:
         return _BUNDLED_CJK
     _SYSTEM_AT_DECISION = frozenset(system)
     found: list[str] = []
-    faces = _bundled_faces()
-    if faces and not (system and not _system_lacks_bundled_chars(system, faces)):
+    faces = _needed_bundled_faces(system)
+    if faces:
         try:
             from matplotlib import font_manager
 

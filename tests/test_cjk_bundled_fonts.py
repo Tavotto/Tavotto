@@ -501,6 +501,73 @@ def test_the_decision_is_made_once_before_the_first_registry_read_in_every_order
     assert seen[0] == seen[1] == seen[2]
 
 
+@pytest.mark.parametrize("combine", [False, True])
+def test_full_gbk_coverage_needs_no_bundled_font_reads(tmp_path, combine):
+    """任何随包覆盖都只是 GBK 的子集。系统已覆盖全集时，首开不应读那四个大文件。"""
+    got = run_in_worker(
+        f"combine = {combine!r}\n"
+        + r"""
+checked = []
+real_hash = overrides._sha256_of
+def digest(path):
+    checked.append(os.path.basename(path))
+    return real_hash(path)
+overrides._sha256_of = digest
+gbk = overrides._gbk_chars()
+assert len(gbk) > 20000
+system = ("First", "Second")
+asked = []
+def locate(props, *, fallback_to_default):
+    assert fallback_to_default is False
+    name, = props.get_family()
+    asked.append(name)
+    return name
+fm.findfont = locate
+real_map = overrides._charmap_of
+def codepoints(path, index=0):
+    if path == "First":
+        return set(gbk) - ({ord("浓")} if combine else set())
+    if path == "Second":
+        return {ord("浓")}
+    return real_map(path, index)
+overrides._charmap_of = codepoints
+tail = overrides._decide_bundled(system)
+print(json.dumps({"tail": tail, "checked": checked, "asked": asked}))
+""",
+        tmp_path,
+    )
+    assert got == {
+        "tail": [],
+        "checked": [],
+        "asked": ["First", "Second"] if combine else ["First"],
+    }
+
+
+def test_unreadable_system_face_still_requires_verified_bundled_fonts(tmp_path):
+    got = run_in_worker(
+        r"""
+        checked = []
+        real_hash = overrides._sha256_of
+        def digest(path):
+            checked.append(os.path.basename(path))
+            return real_hash(path)
+        overrides._sha256_of = digest
+        real_map = overrides._charmap_of
+        def codepoints(path, index=0):
+            if str(path).endswith(".ttf"):
+                raise OSError("cannot read the system font")
+            return real_map(path, index)
+        overrides._charmap_of = codepoints
+        tail = overrides.cjk_fallback_tail()
+        print(json.dumps({"checked": sorted(checked), "tail": tail}))
+        """,
+        tmp_path,
+        fake_system_cjk="Malgun Gothic",
+    )
+    assert got["checked"] == sorted(NOTO_FILES)
+    assert got["tail"] == ["Malgun Gothic", "Noto Sans SC", "Noto Serif SC"]
+
+
 def test_cjk_candidate_lookup_tracks_registration_and_aliases(tmp_path, fake_fonts):
     """从空的系统列表开始，精确解析已登记的候选与通用族。后装的系统字体要生效。"""
     result = run_in_worker(
