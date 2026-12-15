@@ -73,3 +73,30 @@ def test_a_subset_is_adopted_when_the_dropped_columns_are_not_measures(tmp_path,
         {"y": ["train_loss", "val_loss"]},
     )
     assert a.get("y") == ["train_loss", "val_loss"]
+
+
+@pytest.mark.parametrize(
+    ("cid", "columns", "picks"),
+    [
+        (
+            "LC-13",
+            {"measured_MPa": "note", "predicted_MPa": "measure"},
+            {"x": "none", "y": ["predicted_MPa"]},
+        ),
+        (
+            "LC-15",
+            {
+                "sample": "replicate_unit",
+                "anatase_%": "error",
+                "rutile_%": "measure",
+                "brookite_%": "measure",
+            },
+            {"x": "none", "y": ["rutile_%", "brookite_%"]},
+        ),
+    ],
+    ids=["identity-x-vetoed", "composition-part-vetoed"],
+)
+def test_an_explicit_veto_is_not_overridden_by_the_structure(tmp_path, cid, columns, picks):
+    """Codex #2947 P1：模型明确否决了结构里的某一列，保护不生效，逐项否决照旧（与 main 同）。"""
+    a = _answers(tmp_path, cid, columns, picks)
+    assert a.get("x") == "none"

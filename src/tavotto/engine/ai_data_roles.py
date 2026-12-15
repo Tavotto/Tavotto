@@ -751,14 +751,18 @@ def _objective_layout(
     hint: str | None,
     loop: dict,
     y_pick: list | None = None,
+    roles: dict[str, str] | None = None,
 ) -> bool:
     """规则此刻按**取值**认出了一种结构（每行合计 100 的构成 `composition_default`；两列是同一个量的两次测量 `same_quantity`）：
     模型「几列都是测量值、没有横轴」的笼统说法不推翻它——按列比较会丢掉这层关系（真机评测 LC-15 / LC-13 被改成 points_mean，
     2026-12-15）。模型明确否决某一列的照旧走下面的逐项判断。"""
     if values is None:
         return False
-    if recipe_mod.composition_default(values, hint, loop) is not None:
-        return True
+    roles = roles or {}
+    comp = recipe_mod.composition_default(values, hint, loop)
+    if comp is not None:
+        # 模型明确否决了某个组成部分（判成误差 / 备注……）= 它看出了别的结构，交给下面逐项的否决判断（Codex #2947 P1）
+        return not any(_vetoed("y", roles.get(c)) for c in comp[1])
     res = _rule_default(entry, hint, loop)
     return (
         isinstance(res, recipe_mod.Roles)
@@ -768,6 +772,9 @@ def _objective_layout(
         and recipe_mod.same_quantity(values, res.x_ord, res.ys[0])
         # 模型点的纵轴正好就是这一对（两列的表）；点了更多列（rep1 / rep2 / rep3 三次重复，HO-17）= 把列当分组更合适，照旧采纳
         and (y_pick is None or set(y_pick) <= {res.x_ord, res.ys[0]})
+        # 模型明确否决了这一对里的某一列（横轴判成备注 / 编号，纵轴判成非测量值）：不保护，照旧走逐项否决（Codex #2947 P1）
+        and not _vetoed("x", roles.get(res.x_ord))
+        and not _vetoed("y", roles.get(res.ys[0]))
     )
 
 
@@ -814,7 +821,7 @@ def suggest(
     loop: dict = dict(fixed or {})  # 喂给规则的（含占位的 unsure）
     emit: dict = {}
     y_pick = valid.get("y") if isinstance(valid.get("y"), list) else None
-    if _objective_layout(entry, values, hint, loop, y_pick):
+    if _objective_layout(entry, values, hint, loop, y_pick, roles):
         # 规则按取值认出了构成 / 同一个量两次测量：模型笼统的「没有横轴」「几列都当纵轴」不采纳（按列比较会丢掉这层关系），
         # 这两项按规则默认；模型明确否决某一列的照旧走下面的逐项判断
         if valid.get("x") == "none":
