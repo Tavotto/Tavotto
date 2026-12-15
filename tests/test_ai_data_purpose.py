@@ -331,8 +331,12 @@ def test_no_purpose_is_always_a_data_hypothesis_and_names_the_first_candidate_fa
                 "source": "user",
             }, cid
             continue
-        assert base["purpose"]["source"] == "data", cid
         first = base["raw_items"][0]["values"]["family"]
+        if base["purpose"] is None:
+            # 第一名不在四个目的族里（占比图 = 构成族，RC-P05A / RC-H04，ADR 0178 修订 2026-12-15）：不给目的行
+            assert first not in PU.FAMILY_PURPOSE, cid
+            continue
+        assert base["purpose"]["source"] == "data", cid
         assert base["purpose"]["code"] == PU.FAMILY_PURPOSE.get(first), cid
 
 
@@ -376,7 +380,8 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     # 33 / 34 → 35 / 36：RC-P03B、RC-H01 规则现在给等比例散点 + y = x（ADR 0178 修订 2026-12-11）
     # 35 / 36 → 36 / 37：RC-H06（单位不同的两列）规则现在上下分格（ADR 0178 修订 2026-12-12）
     # 36 / 37 → 37 / 37：RC-P02B 见上
-    assert (len(ok_plain), len(ok_arm)) == (37, 37)
+    # 37 / 37 → 39 / 39：RC-P05A、RC-H04 话里明说看占比，规则现在画占比图（ADR 0178 修订 2026-12-15）
+    assert (len(ok_plain), len(ok_arm)) == (39, 39)
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30
 
 
