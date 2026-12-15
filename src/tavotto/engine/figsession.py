@@ -1976,8 +1976,15 @@ class LiveFigureSession:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
         with _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext():
+            layout_entered = time.perf_counter()
             manifest_mod.prepare_preview(state, timings=timings)
+            layout_leaving = time.perf_counter()
         t1 = time.perf_counter()
+        if timings is not None:
+            # 固定布局的逐对象资格检查和 Renderer 恢复都在 prepare_preview 外。
+            # 两端各自实测，保留中间 layout draw 与 measure 的独立计时。
+            guard_ms = ((layout_entered - t0) + (t1 - layout_leaving)) * 1000
+            timings["manifest_layout_ms"] = round(timings["manifest_layout_ms"] + guard_ms, 3)
         # **传文件对象、且 `newline=""`，不许传路径。** matplotlib 拿到路径时走
         # `cbook.to_filehandle` → `open(fname, "w", encoding=…)`——**没有
         # `newline` 参数**，于是 Windows 上每个 `\n` 被翻成 `\r\n`。
