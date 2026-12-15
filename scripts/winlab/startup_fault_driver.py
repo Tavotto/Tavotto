@@ -38,6 +38,11 @@ import sys
 import time
 from pathlib import Path
 
+# 执行器把 stdout / stderr 重定向进日志：Lab 是 cp936，报告里带中文路径或异常原文时不钉 UTF-8 就会编码失败
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 MODES = ("all", "dll-corrupt", "kill-mid-import", "deny-load")
 FAULTS = ("dll-corrupt", "kill-mid-import", "deny-load")
 #: 故障打在这个扩展模块上：`app.py` 顶层 `import lzma`；`shutil` 对它的导入包在 try 里，吞掉第一次失败
