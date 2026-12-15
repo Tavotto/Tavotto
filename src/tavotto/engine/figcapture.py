@@ -1066,16 +1066,18 @@ def preview_generation_dir(out_dir, seq: int) -> str:
 
 
 def _replace_with_retry(src: str, dst: str, attempts: int = 12) -> None:
-    """`os.replace`，Windows 上目标正被读方短时打开时会被拒（`PermissionError`，共享冲突）：有界退避重试，
-    总时长不超过约 1 秒，仍失败就把最后的错误抛出去（发布失败，不无限等）。读方（`_load_preview_ledger`）
-    读完立刻关，所以冲突是瞬时的。"""
+    """Windows 上源临时文件或目标账本都可能被短暂占用。
+
+    持账本锁只重试这一次移动，退避总计不到 1 秒。和 atomicio.retry_windows_replace
+    一样只认 Windows 占用相关错误码，其他错误和用尽预算时的最后一次错误原样抛出。
+    """
     delay = 0.005
     for attempt in range(attempts):
         try:
             os.replace(src, dst)
             return
-        except PermissionError:
-            if os.name != "nt" or attempt == attempts - 1:
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == attempts - 1:
                 raise
             time.sleep(delay)
             delay = min(delay * 1.6, 0.15)
@@ -1119,10 +1121,10 @@ def publish_preview(
             gen = preview_generation_dir(out_dir, seq)
             shutil.rmtree(gen, ignore_errors=True)  # 账本丢过时留下的同序号孤儿
             os.makedirs(gen)
-            os.replace(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
-            os.replace(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
+            _replace_with_retry(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
+            _replace_with_retry(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
             for suffix, part in (extra_parts or {}).items():
-                os.replace(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
+                _replace_with_retry(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）

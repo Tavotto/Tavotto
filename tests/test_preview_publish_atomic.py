@@ -619,6 +619,109 @@ def test_a_user_stem_cannot_collide_with_the_ledger():
 # ===========================================================================
 # 写失败：旧预览整套原封不动（#969 原子指针）
 # ===========================================================================
+@pytest.mark.parametrize("suffix", [".svg", ".json", figcapture.DATA_MEANING_SUFFIX])
+def test_preview_retries_only_the_blocked_part_before_switching(tmp_path, monkeypatch, suffix):
+    assert _publish(tmp_path, "fig") == 1
+    previous = figcapture.usable_preview_generation(tmp_path, "fig")
+    extra = figcapture.DATA_MEANING_SUFFIX
+    parts = {key: tmp_path / f".fig{key}.part" for key in (".svg", ".json", extra)}
+    for key, part in parts.items():
+        part.write_text(key)
+    replace = os.replace
+    moves = []
+
+    def blocked_once(src, dst):
+        name = Path(dst).name
+        moves.append(name)
+        if name == f"fig{suffix}" and moves.count(name) == 1:
+            error = PermissionError("scanner holds the new file")
+            error.winerror = 32
+            raise error
+        assert figcapture.usable_preview_generation(tmp_path, "fig") == previous
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", blocked_once)
+    assert (
+        figcapture.publish_preview(
+            tmp_path, "fig", parts[".svg"], parts[".json"], 4, extra_parts={extra: parts[extra]}
+        )
+        == 2
+    )
+    assert moves == [
+        *(f"fig{key}" for key in parts for _ in range(2 if key == suffix else 1)),
+        figcapture.PREVIEW_LEDGER,
+    ]
+    seq, svg, man = figcapture.usable_preview_generation(tmp_path, "fig")
+    assert seq == 2 and Path(svg).parent == Path(man).parent
+    for key in parts:
+        assert Path(svg).with_suffix(key).read_text() == key
+
+
+@pytest.mark.parametrize("winerror, attempts", [(32, 12), (33, 12), (5, 12), (19, 1), (None, 1)])
+def test_preview_persistent_lock_is_bounded_and_preserves_old_pair(
+    tmp_path, monkeypatch, winerror, attempts
+):
+    from types import SimpleNamespace
+
+    assert _publish(tmp_path, "fig") == 1
+    seq, svg, man = figcapture.usable_preview_generation(tmp_path, "fig")
+    files = [Path(svg), Path(man), tmp_path / figcapture.PREVIEW_LEDGER]
+    before = [p.read_bytes() for p in files]
+    replace = os.replace
+    errors, delays = [], []
+
+    def blocked(src, dst):
+        if Path(dst).name == "fig.json":
+            error = PermissionError("locked")
+            if winerror is not None:
+                error.winerror = winerror
+            errors.append(error)
+            raise error
+        replace(src, dst)
+
+    clock = figcapture.time
+    monkeypatch.setattr(
+        figcapture,
+        "time",
+        SimpleNamespace(time=clock.time, monotonic=clock.monotonic, sleep=delays.append),
+    )
+    monkeypatch.setattr(os, "replace", blocked)
+    with pytest.raises(PermissionError) as raised:
+        _publish(tmp_path, "fig", svg=b"new")
+    assert len(errors) == attempts and raised.value is errors[-1]
+    assert len(delays) == attempts - 1 and all(delay > 0 for delay in delays)
+    assert sum(delays) < 1
+    assert [p.read_bytes() for p in files] == before
+    assert not Path(figcapture.preview_generation_dir(tmp_path, seq + 1)).exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file handle without delete sharing")
+def test_preview_survives_a_real_windows_reader_on_the_new_manifest(tmp_path, monkeypatch):
+    svg = tmp_path / ".fig.svg.part"
+    man = tmp_path / ".fig.json.part"
+    svg.write_bytes(b"<svg/>")
+    man.write_bytes(b"{}")
+    replace = os.replace
+    conflicts = []
+    with man.open("rb") as reader:
+
+        def release_after_conflict(src, dst):
+            try:
+                replace(src, dst)
+            except PermissionError as exc:
+                assert Path(src) == man
+                conflicts.append(exc.winerror)
+                reader.close()
+                raise
+
+        monkeypatch.setattr(os, "replace", release_after_conflict)
+        assert figcapture.publish_preview(tmp_path, "fig", svg, man, 6) == 1
+    assert conflicts == [32]
+    _, current_svg, current_man = figcapture.usable_preview_generation(tmp_path, "fig")
+    assert Path(current_svg).read_bytes() == b"<svg/>"
+    assert Path(current_man).read_bytes() == b"{}"
+
+
 @needs_mpl
 @pytest.mark.parametrize("scenario", ["manifest_move_fails", "ledger_commit_fails"])
 def test_a_write_failure_before_the_commit_keeps_the_whole_previous_generation(scenario):
