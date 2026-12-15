@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { CloseGuardDialog } from '@/components/CloseGuardDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ExportDialog } from '@/components/ExportDialog'
@@ -259,7 +259,9 @@ function Workspace() {
     }
   }, [])
 
-  return (
+  // 选中、拖动、编辑都会更新上面的同步器。工作台骨架不读取这些值，
+  // 保持它的 JSX 引用稳定，让各面板和对话框只随自己的订阅、状态和上下文更新。
+  return useMemo(() => (
     <TooltipProvider>
       {/* 顶栏坐在灰色桌面上（2026-09-30 重设计）：底色是它自己给的 `bg`（2026-10-07 起不再由这里级联覆盖）。
           工作面板里没有任何提示条：长期状态在顶栏的芯片里，一次性消息在画布底部的浮动通知轨 */}
@@ -321,7 +323,7 @@ function Workspace() {
         <PrewarmSync />
       </div>
     </TooltipProvider>
-  )
+  ), [])
 }
 
 /**
