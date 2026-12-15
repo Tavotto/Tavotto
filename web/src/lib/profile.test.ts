@@ -125,9 +125,12 @@ describe('等级', () => {
     expect(severityOf({ ...old, severity: { ...rest, 'raster-dpi-kind-hint': 'warn' } }, 'raster-dpi-kind-hint')).toBe('warn')
     expect(UNREGISTERED_SEVERITY).toEqual({
       'raster-dpi-kind-hint': 'suggestion',
+      'axis-label-missing': 'suggestion',
       'font-family-serif': 'suggestion',
       'canvas-text-not-verifiable': 'not_verifiable',
     })
+    // 「坐标轴缺标题」旧快照里没登记：也是建议，不按 warn 兜底（#2861）
+    expect(severityOf({ ...p, severity: {} }, 'axis-label-missing')).toBe('suggestion')
   })
 
   it('free-form 把版式类降级，技术性检查照旧', () => {

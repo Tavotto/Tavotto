@@ -202,6 +202,7 @@ const RULES: Record<
   'text-over-axes': { category: 'layout', context: 'document', fix: 'none' },
   'legend-over-data': { category: 'layout', context: 'document', fix: 'none' },
   'axis-label-format': { category: 'text', context: 'document', fix: 'none' },
+  'axis-label-missing': { category: 'text', context: 'document', fix: 'none' },
   'discouraged-colormap': { category: 'color', context: 'document', fix: 'none' },
   'palette-semantic': { category: 'color', context: 'document', fix: 'none' },
   'tick-label-count': { category: 'lines', context: 'document', fix: 'none' },

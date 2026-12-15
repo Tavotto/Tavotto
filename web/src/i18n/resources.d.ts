@@ -6105,6 +6105,8 @@ export default interface Resources {
       "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
       "annotationTargetOutside": "箭头指向坐标范围之外的位置，未指向图中的任何数据。",
       "axisLabelFormat": "坐标轴标题「{{label}}」不是规范的「{{want}}」形式",
+      "axisLabelMissingX": "横轴未设置标题，读者无法确定所示的量与单位。",
+      "axisLabelMissingY": "纵轴未设置标题，读者无法确定所示的量与单位。",
       "barBaselineTruncatedX": "柱子从 {{baseline}} 画起，但横轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，长短看起来和数值不成比例了",
       "barBaselineTruncatedY": "柱子从 {{baseline}} 画起，但纵轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，高矮看起来和数值不成比例了",
       "barWithoutErrorbar": "柱状图没有误差棒。柱子若是多次测量的均值，规范要求标出误差。",
@@ -6335,6 +6337,7 @@ export default interface Resources {
       "title": {
         "annotation-target-outside": "标注指向坐标范围之外",
         "axis-label-format": "坐标轴标题格式不符",
+        "axis-label-missing": "坐标轴缺少标题",
         "bar-baseline-truncated": "柱子的起点被截掉",
         "bar-without-errorbar": "柱状图没有误差棒",
         "canvas-text-not-verifiable": "画布文字与图内文字的关系无法核验",

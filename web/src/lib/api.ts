@@ -3730,6 +3730,11 @@ export interface ManifestElement {
    */
   inset_of?: string
   /**
+   * 坐标轴的只读事实（产生者 `engine/manifest`）：范围此刻是不是自动缩放算出的，以及共享该方向范围的其他轴 `peers`
+   * （空列表 = 实际观测到没有共享，缺键 = 没取得证据）。预检的「坐标轴缺标题」按它把共享轴合成一组。
+   */
+  autoscale?: { x?: boolean; y?: boolean; peers?: { x?: string[]; y?: string[] } }
+  /**
    * 框（`AnnotationBbox` / `AnchoredText` …）里的文字：外框的 gid。文字自己的落位归打包器、不可拖，
    * 按住它拖起来时改拖外框（`inFigureMoveOf`）；点一下仍是选中这段字。
    */

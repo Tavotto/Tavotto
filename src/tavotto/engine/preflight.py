@@ -844,6 +844,109 @@ def _axis_num(value: float) -> str:
     return "0" if text == "-0" else text
 
 
+#: 「画了数据」的元素角色：坐标轴标题缺失只对画着这些的坐标轴判（图像 / 色条 / 纯装饰的轴不判）
+_AXIS_LABEL_DATA_ROLES = frozenset({"line", "scatter", "bar_series", "errorbar"})
+#: 刻度文字是不是数字：普通数（含负号 U+2212、千分位逗号、百分号、科学计数）与对数轴的 10^n
+_NUMERIC_TICK = re.compile(
+    r"^[+\-\u2212]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)?(?:\.[0-9]+)?(?:[eE][+\-\u2212]?[0-9]+)?%?$"
+    r"|^\$?(?:\\mathdefault\{)?10\^\{?[+\-\u2212]?[0-9]+\}?\}?\$?$"
+)
+_YEAR_TICK = re.compile(r"^(?:1[89]|2[01])[0-9]{2}$")
+_HAS_DIGIT = re.compile(r"[0-9]")
+
+
+def _numeric_ticks(texts: list[str]) -> bool:
+    """这根轴的刻度文字全是数字（至少两个）、且不是年份：只有这样的轴才由读者去猜量与单位。
+    类别名、日期、年份这类一看就懂的（G-032 的例外）一律不判。"""
+    shown = [t.strip() for t in texts if t.strip()]
+    if len(shown) < 2 or not all(_NUMERIC_TICK.match(t) and _HAS_DIGIT.search(t) for t in shown):
+        return False
+    return not all(_YEAR_TICK.match(t) for t in shown)
+
+
+def _categorical_ticks(texts: list[str]) -> bool:
+    """这根轴画着刻度文字、且不全是数字：类别 / 组别（也含日期）轴。分组的图整张不判（用户 12-14 裁决）。"""
+    shown = [t.strip() for t in texts if t.strip()]
+    return bool(shown) and not all(_NUMERIC_TICK.match(t) and _HAS_DIGIT.search(t) for t in shown)
+
+
+def _check_axis_label_missing(
+    manifest: dict, pid: str, hidden_legends: set[str], sink: _Sink
+) -> None:
+    """V-018：画着数据、刻度是数字的坐标轴没有标题（读者要猜这根轴量的是什么、什么单位；G-032）。
+
+    主语是**这根坐标轴**（某个 axes 的某一维），事实只读 manifest 里的元素：
+    * 坐标轴标题元素 `<axes>.xlabel` / `<axes>.ylabel`（`role == axis_label`）；文字为空的标题 manifest 不登记，所以「没有这个元素」就是没有标题；
+    * 这个 axes 下至少有一个画出来的数据元素（`_AXIS_LABEL_DATA_ROLES`），且不是内嵌小图（`inset_of`）；
+    * 这一维画出来的刻度文字全是数字（`_numeric_ticks`）——类别 / 日期 / 年份 / 隐藏了刻度的轴（共享轴里面的格子）不判；
+    * 共享这一维范围的轴（`autoscale.peers`）合起来算：组里任何一根有标题就不报，没有的只在**组里满足本检查条件的成员**中排第一的那根上报一次。
+    * **分组的图整张不判**：任意一根轴是类别 / 组别轴（`_categorical_ticks`，如分组柱图、箱线、小提琴、按组的点图），两根轴都不报；
+    x 与 y 各判各的，y 先于 x。与 `preflight.ts` 的 `checkAxisLabelMissing` 同源（golden `axis-label-missing-*`）。"""
+    elements = manifest.get("elements") or []
+    labelled: set[str] = set()
+    ticks: dict[tuple[str, str], list[str]] = {}
+    has_data: set[str] = set()
+    for el in elements:
+        gid, role = str(el.get("gid", "")), el.get("role", "")
+        ax = _axes_of(gid)
+        if not ax or not _is_drawn(el, hidden_legends):
+            continue
+        if role == "axis_label":
+            text = _field(el, "text")
+            if gid in (f"{ax}.xlabel", f"{ax}.ylabel") and isinstance(text, str) and text.strip():
+                labelled.add(gid)
+        elif role == "ticklabel":
+            m = re.match(rf"^{re.escape(ax)}\.([xy])ticklabels_", gid)
+            text = _field(el, "text")
+            if m and isinstance(text, str):
+                ticks.setdefault((ax, m.group(1)), []).append(text)
+        elif role in _AXIS_LABEL_DATA_ROLES and "." in gid:
+            has_data.add(ax)
+    # 先筛出「满足本检查条件」的（axes, 维）：画出来、非内嵌、有数据、非分组图、这一维刻度全是数字
+    eligible: dict[str, set[str]] = {"x": set(), "y": set()}
+    axes_els = []
+    for el in elements:
+        if el.get("role") != "axes" or not _is_drawn(el, hidden_legends) or el.get("inset_of"):
+            continue
+        ax = str(el.get("gid", ""))
+        if ax not in has_data:
+            continue
+        if _categorical_ticks(ticks.get((ax, "x"), [])) or _categorical_ticks(
+            ticks.get((ax, "y"), [])
+        ):
+            continue
+        axes_els.append((ax, el))
+        for dim in ("x", "y"):
+            if _numeric_ticks(ticks.get((ax, dim), [])):
+                eligible[dim].add(ax)
+    for ax, el in axes_els:
+        peers = (
+            (el.get("autoscale") or {}).get("peers")
+            if isinstance(el.get("autoscale"), dict)
+            else None
+        )
+        for dim in ("y", "x"):
+            if ax not in eligible[dim]:
+                continue
+            group = {ax}
+            shared = peers.get(dim) if isinstance(peers, dict) else None
+            if isinstance(shared, list):
+                group |= {str(g) for g in shared}
+            # 有标题看整组；代表只从组里满足条件的成员里挑（`sharex` 时只有底下一格画刻度，不能让没刻度的那格占着代表位）
+            if any(f"{g}.{dim}label" in labelled for g in group):
+                continue
+            if ax != min(group & eligible[dim]):
+                continue
+            word = "纵轴" if dim == "y" else "横轴"
+            sink.add(
+                "axis-label-missing",
+                f"{ax} 的{word}没有标题，读者要猜它量的是什么、单位是什么",
+                message=(f"axisLabelMissing{dim.upper()}", {}),
+                object_ids=[pid],
+                gids=[ax],
+            )
+
+
 def _check_bar_baseline_truncated(
     manifest: dict, pid: str, hidden_legends: set[str], sink: _Sink
 ) -> None:
@@ -1462,6 +1565,8 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
     _check_legend_style_mismatch(manifest, pid, hidden_legends, sink)
     # ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
     _check_figure_relations(panel, manifest, pid, hidden_legends, sink)
+    # V-018 画着数据、刻度是数字的坐标轴没有标题（G-032）：只给建议，不替用户起标题
+    _check_axis_label_missing(manifest, pid, hidden_legends, sink)
 
     # --- 数据语义：只给建议，绝不替用户裁决 ---
     for ax, roles in sorted(roles_by_axes.items()):
