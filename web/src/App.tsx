@@ -54,7 +54,6 @@ import { RenderFailureCard } from '@/components/RenderFailureCard'
 import { RepairEnvironmentDialog } from '@/components/RepairEnvironmentDialog'
 import { startHintEngine } from '@/lib/onboarding/hints'
 import { useAiStore } from '@/store/aiStore'
-import { useAssetStore } from '@/store/assetStore'
 import { startDocumentLoadSync, syncLoadedDocument } from '@/store/liveSync'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
@@ -77,7 +76,7 @@ import { reportAutosaveFailure } from '@/store/saveFailureActions'
 import { startValidation } from '@/store/validationStore'
 import { startWorkspaceModeSync } from '@/store/workspace'
 import { dragRegionProps, onDesktopMenu, onDesktopOpen } from '@/lib/desktop'
-import { applyOpenRequest, claimUrlOpenRequest } from '@/lib/openRequest'
+import { applyOpenRequest, loadWorkspacePanels } from '@/lib/openRequest'
 import { hydrateExportDefaults } from '@/lib/exportDefaults'
 import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe } from '@/lib/startupProbe'
@@ -183,7 +182,7 @@ function Workspace() {
 
 
   useEffect(() => {
-    const assets = useAssetStore.getState().load()
+    const assets = loadWorkspacePanels()
     // 项目接入就绪度：与素材清单同一次后端计算的两个投影，一起取回来。
     // **只读诊断**——后端不跑用户脚本、不 probe、不写盘。
     void useProjectReadinessStore.getState().load()
@@ -333,9 +332,7 @@ function Workspace() {
  * 外部交接（`tavotto open` / Codex 插件）→ 打开项目 + 定位面板。
  *
  * 两条入口、一个执行体（lib/openRequest.ts）：
- *   * 地址栏 `?open=<stem>` —— 浏览器模式与桌面**首启**都走它。只认一次，
- *     且必须等 `phase === 'open'`：素材是从项目里扫出来的，项目还没就位时
- *     去找面板必然「找不到」，用户得到的就是一条假错误。
+ *   * 地址栏 `?open=<stem>` 在项目打开、Workspace 挂载时由 loadWorkspacePanels 认领。
  *   * Tauri 事件 `tavotto:open` —— 桌面**再次**交接（单实例转发 argv）。
  *     它自带项目路径，所以在 Project Picker 上也能直接落地。
  *
@@ -343,14 +340,6 @@ function Workspace() {
  * 它与「打开哪张图」不互斥，落地后交给 nativeSessionStore 的确认队列。
  */
 function useHandoff() {
-  const phase = useProjectStore((s) => s.phase)
-
-  useEffect(() => {
-    if (phase !== 'open') return
-    const req = claimUrlOpenRequest()
-    if (req) void applyOpenRequest(req)
-  }, [phase])
-
   useEffect(() => {
     let unlisten: (() => void) | undefined
     let disposed = false

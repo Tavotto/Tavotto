@@ -31,7 +31,7 @@ import { useScriptRunStore, whenScriptIdle } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { backendErrorText, postHandoffDisplayAck } from '@/lib/api'
 import type { HandoffDisplayAck } from '@/lib/api'
-import type { PanelInfo, RuntimeAssetInfo } from '@/lib/api'
+import type { PanelInfo, PanelsResponse, RuntimeAssetInfo } from '@/lib/api'
 import { panelStemOf } from '@/lib/panelStem'
 
 // 「这个磁盘文件属于哪张图」的判据只在 `lib/panelStem.ts`；这里转出给老的 import 路径
@@ -219,7 +219,23 @@ async function runThenLand(asset: RuntimeAssetInfo, pj: string | null): Promise<
 }
 
 /** 执行一次交接。返回值给测试与调用方看，用户看到的是选中的面板或一条 toast。 */
-export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
+export function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
+  return resolveOpenRequest(req)
+}
+
+// 工作台挂载时项目已就绪。先认领 URL，再向这个项目发起新扫描，工作台和
+// URL 交接等同一份结果。后来的 Tauri 事件仍走 applyOpenRequest，独立重扫。
+export function loadWorkspacePanels(): Promise<PanelsResponse | null> {
+  const request = claimUrlOpenRequest()
+  const panels = useAssetStore.getState().load()
+  if (request) void resolveOpenRequest(request, panels)
+  return panels
+}
+
+async function resolveOpenRequest(
+  req: OpenRequest,
+  startupPanels?: Promise<PanelsResponse | null>,
+): Promise<OpenOutcome> {
   const stem = (req.stem ?? '').trim()
   const pick = (req.pick ?? '').trim()
   const native = (req.native ?? '').trim()
@@ -275,8 +291,9 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
       queueNative()
       ui.setStatus(msg('handoff.noProject', undefined, 'project'), 'error')
       return native ? 'native-pending' : 'no-project'
-    } else {
-      await useAssetStore.getState().load()
+    } else if (!startupPanels || !(await startupPanels)) {
+      // 首次加载失败时仍保留交接自己的那次读取，切项目后不再补问。
+      if (targetPj === currentProjectId()) await useAssetStore.getState().load()
     }
   } catch (err) {
     queueNative()
