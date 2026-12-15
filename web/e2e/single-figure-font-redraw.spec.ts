@@ -181,15 +181,20 @@ test.describe('自动重画落地前后的点击（#2736）', () => {
     })
     const midpoint = () => page.evaluate(() => {
       const svg = document.querySelector('[data-element-svg] svg')
-      const g = [...(svg?.querySelectorAll('g[id]') ?? [])].find((n) => /\.lines_\d+$/.test(n.id))
+      const lines = [...(svg?.querySelectorAll('g[id]') ?? [])].filter((n) => /\.lines_\d+$/.test(n.id))
+      if (lines.length !== 1) return null
+      const [g] = lines
       const path = g?.querySelector('path') as SVGPathElement | null
       const ctm = path?.getScreenCTM()
       if (!g || !path || !ctm) return null
       const p = path.getPointAtLength(path.getTotalLength() / 2)
       return { gid: g.id, x: p.x * ctm.a + p.y * ctm.c + ctm.e, y: p.x * ctm.b + p.y * ctm.d + ctm.f }
     })
-    const selected = (gid: string) => expect(page.locator(`[data-inspector-panel] [data-prop][data-gid="${gid}"]`).first())
-      .toBeVisible({ timeout: 15_000 })
+    const selected = async (gid: string, prop: 'linewidth' | 'text') => {
+      const field = page.locator(`[data-inspector-panel] [data-prop="${prop}"][data-gid="${gid}"]`)
+      await expect(field).toHaveCount(1, { timeout: 15_000 })
+      await expect(field).toBeVisible({ timeout: 15_000 })
+    }
     const ready = page.locator('[data-authority="ready"]')
     await openProject(app, page)
     await page.locator(CARD).dblclick()
@@ -201,17 +206,17 @@ test.describe('自动重画落地前后的点击（#2736）', () => {
     const first = await midpoint()
     expect(first).not.toBeNull()
     await page.mouse.click(first!.x, first!.y)
-    await selected(first!.gid)
+    await selected(first!.gid, 'linewidth')
     await held.shift()!.continue()
     await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
     await expect(ready).toHaveCount(1)
-    await selected(first!.gid)
+    await selected(first!.gid, 'linewidth')
     expect(held).toHaveLength(0)
 
     // #2736 的补选仍要覆盖。用户确实改变字号时，新几何尚未到达。
     const title = await liveElementBox(page, 'axes_0.title')
     await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
-    await selected('axes_0.title')
+    await selected('axes_0.title', 'text')
     const input = page.locator('[data-inspector-prop="fontsize"]')
     await input.fill('16')
     await input.press('Enter')
@@ -225,7 +230,7 @@ test.describe('自动重画落地前后的点击（#2736）', () => {
     await page.mouse.click(hit!.x, hit!.y)
     await held.shift()!.continue()
     await expect(ready).toHaveCount(1, { timeout: 30_000 })
-    await selected(hit!.gid)
+    await selected(hit!.gid, 'linewidth')
     expect(held).toHaveLength(0)
   })
 })
