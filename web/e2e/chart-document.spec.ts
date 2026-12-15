@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, startApp, test, waitForDocumentReady } from './fixtures'
+import { showExportResult } from './exportResult'
 
 test.use({ actionTimeout: 20_000 })
 
@@ -160,7 +161,7 @@ test('packages only the active canvas and reopens it in a fresh project', {
     expect(job.ok(), await job.text()).toBe(true)
     expect(job.request().postDataJSON().scope).toBe('canvas')
     const { export_dir } = await job.json()
-    await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 60_000 })
+    await showExportResult(page, 60_000)
     const files = readdirSync(export_dir).filter(file => file.endsWith('.pdf'))
     expect(files).toHaveLength(1)
     expect(readFileSync(path.join(export_dir, files[0])).subarray(0, 5).toString()).toBe('%PDF-')
@@ -324,7 +325,7 @@ test('canvas PDF export adds bookmarks to two instances of the same figure', {
     expect(request.canvas.objects.map((o: { bookmark_title: string }) => o.bookmark_title))
       .toEqual(['Left panel', 'Right panel'])
     const { export_dir } = await job.json()
-    await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 60_000 })
+    await showExportResult(page, 60_000)
     const files = readdirSync(export_dir).filter(name => name.endsWith('.pdf'))
     expect(files).toHaveLength(1)
     const published = readFileSync(path.join(export_dir, files[0])).toString('latin1')
@@ -393,7 +394,7 @@ test('canvas PDF export adds an annotation layer and a text attachment', {
     expect(job.request().postDataJSON().pdf_annotation_layer).toBe(true)
     expect(job.request().postDataJSON().pdf_text_attachment).toBe(true)
     const { export_dir } = await job.json()
-    await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 60_000 })
+    await showExportResult(page, 60_000)
     const files = readdirSync(export_dir).filter(file => file.endsWith('.pdf'))
     expect(files).toHaveLength(1)
     const published = readFileSync(path.join(export_dir, files[0])).toString('latin1')

@@ -7,6 +7,7 @@ import { expect, test } from './fixtures'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
+import { showExportResult } from './exportResult'
 
 const FEATURE = '@feature:export.eps-opacity-prompt'
 // 截图用：TAVOTTO_E2E_SCHEME=dark 时按深色拍（默认跟系统 = 浅色）；文件名带 light / dark
@@ -69,7 +70,7 @@ test('选了 EPS 且标注半透明：点导出先问；选「EPS 按不透明�
   const body = (await sent).postDataJSON() as { formats: string[]; eps_opaque?: boolean }
   expect(body.formats).toContain('eps')
   expect(body.eps_opaque).toBe(true)
-  await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
+  await showExportResult(page, 120_000)
   // EPS 真的落盘了：是 PostScript、没有透明（PS 没有 /ca 这类透明图形状态）
   const found = findFile(a.figures, 'eps-opaque-e2e.eps')
   expect(found, 'EPS 落盘').not.toBeNull()

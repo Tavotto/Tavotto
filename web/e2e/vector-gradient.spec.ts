@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test, waitForDocumentReady } from './fixtures'
+import { showExportResult } from './exportResult'
 
 /**
  * 渐变填充（ADR 0186）：给矩形把填充类型改成「线性」，画布上这个矩形的填充真的变成
@@ -92,7 +93,7 @@ test.describe('渐变填充', () => {
       await expect(svg).toBeChecked()
       await page.locator('#export-filename').fill('gradient-e2e')
       await page.locator('[data-export-start]').click()
-      await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
+      await showExportResult(page, 120_000)
       const found = findFile(a.figures, 'gradient-e2e.svg')
       expect(found, 'SVG 落盘').not.toBeNull()
       const text = readFileSync(found!, 'utf8')

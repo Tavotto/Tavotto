@@ -350,6 +350,8 @@ interface UiState extends Persisted {
    */
   statusOwner: string | null
   statusAction: StatusAction | null
+  /** 第二个动作（`setStatus` 的 `secondaryAction`，如导出回执的「再次导出」）；null = 没有 */
+  statusSecondaryAction: StatusAction | null
   /** 发出这条状态时的模态层代际（`dialogLayerStore.epoch`）：代际落后于当前打开的模态 = 弹窗前画布遗留提示 */
   statusModalEpoch: number
   /** 「复制详情」额外附在界面句子后面的一行（`setStatus` 的 `copyDetail`，如后端原话）；不显示，只进剪贴板 */
@@ -536,6 +538,8 @@ interface UiState extends Persisted {
       passive?: boolean
       owner?: string
       action?: StatusAction
+      /** 排在 `action` 后面的第二个动作；没有 `action` 时不画 */
+      secondaryAction?: StatusAction
       /** 错误胶囊上「复制」要多带的一行（后端原话）：复制出来是「界面句子 + 换行 + 它」；界面不显示 */
       copyDetail?: string
       /** 主句下面一行灰字（描述符，显示时才翻）；错误语气不画 */
@@ -670,6 +674,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   statusModalEpoch: 0,
   statusCopyDetail: null,
   statusSubline: null,
+  statusSecondaryAction: null,
   editingTextId: null,
   cropTargetId: null,
   cropBaseline: null,
@@ -863,6 +868,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       statusPassive: passive,
       statusOwner: status ? (opts?.owner ?? null) : null,
       statusAction: status ? (opts?.action ?? null) : null,
+      statusSecondaryAction: status ? (opts?.secondaryAction ?? null) : null,
       statusModalEpoch: status ? useDialogLayerStore.getState().epoch : 0,
       statusCopyDetail: status ? (opts?.copyDetail ?? null) : null,
       statusSubline: status ? (opts?.subline ?? null) : null,
@@ -876,7 +882,7 @@ export const useUiStore = create<UiState>((set, get) => ({
           statusTone: 'info',
           statusPassive: false,
           statusOwner: null,
-          statusAction: null,
+          statusAction: null, statusSecondaryAction: null,
           statusModalEpoch: 0,
           statusCopyDetail: null,
           statusSubline: null,
@@ -888,14 +894,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearStatusOwnedBy: (owner) => {
     if (!get().status || get().statusOwner !== owner) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
   },
 
   clearStatusOwnedByPrefix: (prefix) => {
     const owner = get().statusOwner
     if (!get().status || owner === null || !owner.startsWith(prefix)) return
     statusDismissTimer.cancel()
-    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
+    set({ status: null, statusTone: 'info', statusPassive: false, statusOwner: null, statusAction: null, statusSecondaryAction: null, statusModalEpoch: 0, statusCopyDetail: null, statusSubline: null })
   },
 
   // 不按值短路：值相同的新对象也要换上，否则后来者拿不到主人身份，`releaseIssueHover` 会认错人

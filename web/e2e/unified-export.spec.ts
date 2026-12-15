@@ -1,6 +1,7 @@
 import { writeFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test, waitForDocumentReady } from './fixtures'
+import { showExportResult } from './exportResult'
 
 const source = '<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100"><rect width="100" height="100" fill="white"/><g id="old_axis"><path d="M10 10L10 90L90 90" fill="none" stroke="black"/></g><path id="curve" d="M10 90L90 10" fill="none" stroke="blue"/></svg>'
 
@@ -69,7 +70,7 @@ for (const scope of ['original', 'canvas'] as const) {
     expect(sent.chart_render_profile).toBe('native-manifest/2')
     expect(sent.overrides).toEqual(panel.overrides)
     const job = await response.json()
-    await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
+    await showExportResult(page, 120_000)
     const state = await (await fetch(`${a.baseURL}/api/export/state?job_id=${encodeURIComponent(job.job_id)}`)).json()
     expect(state.status).toBe('done')
     expect(state.outputs.filter((o: { status: string; format: string }) => o.status === 'done' && o.format !== 'report')).toHaveLength(scope === 'original' ? 5 : 4)

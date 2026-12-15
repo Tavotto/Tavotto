@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, openElementsTab, test, type AppOptions, type RunningApp } from './fixtures'
+import { showExportResult } from './exportResult'
 
 /** Real saved PNGs, real UI admission, and real disk identity. No injected stores or mocked routes. */
 const FILE = 'same.png'
@@ -545,7 +546,7 @@ test('guarded PNG: hidden companion, stable adoption, undo, re-entry, and origin
   const pngOutputs = result!.outputs.filter(o => o.format === 'png')
   expect(pngOutputs).toHaveLength(1)
   // 结果现在是一句摘要，逐个文件在折叠的「详情」里：先展开再认文件名
-  await expect(dialog.locator('[data-export-result]')).toBeVisible()
+  await showExportResult(page)
   await dialog.locator('[data-export-result] [data-notice-detail-toggle]').click()
   await expect(dialog.locator('[data-export-result]')).toContainText(pngOutputs[0].name)
   // 所见即所得（ADR 0028 §6，维护者 12-13 裁决）：这张图在画布上裁过（crop 0.95），导出的是裁剪那块——源像素网格不变、
@@ -969,7 +970,7 @@ test('source-backed PNG: menu redraw of a cropped original is reviewed, exported
     const result = await page.request.get(`${a.baseURL}/api/export/state${data.query}&job_id=${job.job_id}`)
     return (await result.json()).status
   }, { timeout: 60_000 }).toBe('done')
-  await expect(dialog.locator('[data-export-result]')).toBeVisible()
+  await showExportResult(page)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await (await only(page.locator('[data-canvas-stage]'))).focus()

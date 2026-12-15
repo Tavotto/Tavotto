@@ -2032,6 +2032,7 @@ export default interface Resources {
       "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
       "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
       "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
+      "viewFiles": "查看文件",
       "viewResult": "查看",
       "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致："
     },
