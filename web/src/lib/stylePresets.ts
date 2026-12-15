@@ -404,6 +404,8 @@ export interface PanelPlan {
   overwrites: number
   /** 无法映射的项：元素没有该字段（如 3D 刻度无 direction） */
   unmappable: string[]
+  /** `unmappable` 涉及的元素身份（元素 gid；图例标题记 `gid:title`），数「几处」时按它数，不按文字去重 */
+  unmappableEls: string[]
 }
 
 export interface StylePlan {
@@ -437,6 +439,7 @@ export function planStyle(
     }
     const patches: PanelOverride[] = []
     const unmappable: string[] = []
+    const unmappableEls: string[] = []
     // 样式里的 pt 是页面上的 pt：按这张面板的缩放比换回脚本坐标系再写（与属性页同一个透镜）。
     // 不带 `pt_basis` 的旧样式存的是脚本值，原样写
     const lens = styleLens(preset, panel)
@@ -451,6 +454,7 @@ export function planStyle(
             unmappable.push(
               t('style.unmappableEntry', { ns: 'dialogs', label: el.label, prop }),
             )
+            unmappableEls.push(el.gid)
             continue
           }
           patches.push({ gid: el.gid, prop, value: lens.toScript(prop, value) })
@@ -463,6 +467,7 @@ export function planStyle(
     if (legendFamily !== undefined) {
       for (const el of manifest.elements) {
         if (el.role !== 'legend' || !legendTitle(el)) continue
+        unmappableEls.push(`${el.gid}:title`)
         unmappable.push(
           t('style.unmappableEntry', {
             ns: 'dialogs',
@@ -502,7 +507,7 @@ export function planStyle(
       const cur = effectiveOverride(panel.overrides, p.gid, p.prop)
       return cur !== undefined && JSON.stringify(cur.value) !== JSON.stringify(p.value)
     }).length
-    plans.push({ panel, patches, overwrites, unmappable })
+    plans.push({ panel, patches, overwrites, unmappable, unmappableEls })
   }
 
   const annotationIds: string[] = []
