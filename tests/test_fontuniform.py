@@ -10,7 +10,6 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import (
-    ai_bridge,
     ai_convert,
     ai_figure_edit,
     ai_prompt_pack,
@@ -321,7 +320,10 @@ def test_only_a_clear_instruction_puts_the_target_into_the_task_hooks(sc, instru
     assert hooks.get("uniform_font_pt") == want
 
 
-def test_every_edit_prompt_tells_the_agent_to_change_hardcoded_font_literals():
+def test_the_font_note_is_attached_only_when_the_instruction_mentions_fonts():
     note = ai_prompt_pack.font_literals_note()
     assert "rcParams" in note and "fontsize" in note and "labelsize" in note
-    assert ai_bridge  # 追加位置见 `ai_bridge.run`；提示词由 sciviz_note 同一处拼接
+    assert fontuniform.mentions_font("所有字体改为7pt") and fontuniform.mentions_font(
+        "make fonts 7 pt"
+    )
+    assert not fontuniform.mentions_font("把标题改成 new") and not fontuniform.mentions_font(None)

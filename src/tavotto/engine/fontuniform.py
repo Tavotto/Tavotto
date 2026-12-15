@@ -67,6 +67,16 @@ def target_pt(instruction: object) -> float | None:
     return value
 
 
+_MENTIONS = re.compile(
+    r"字体|字号|文字|磅|\bpt\b|\bfonts?\b|fontsize|font size|typeface", re.IGNORECASE
+)
+
+
+def mentions_font(instruction: object) -> bool:
+    """指令里提到了字体 / 字号（宽口径，只用来决定要不要附「写死字号一起改」那句提示；不提就不附，其余指令的提示词逐字不变）。"""
+    return isinstance(instruction, str) and bool(_MENTIONS.search(instruction))
+
+
 def _empty_text(el: dict) -> bool:
     """文字元素的字是空的（空标题 / 没写标签的轴 / 色条）：画不出东西，字号多少都不算。"""
     for f in el.get("editable") or []:
