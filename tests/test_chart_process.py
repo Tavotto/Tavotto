@@ -36,14 +36,13 @@ def task(request, tmp_path, monkeypatch):
     monkeypatch.setattr(pool, "MAX_ALIVE", 2)
     monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
-    binary = (
-        ROOT
-        / "workerd"
-        / "target"
-        / "debug"
-        / ("tavotto-workerd.exe" if os.name == "nt" else "tavotto-workerd")
-    )
     if request.param == "workerd":
+        # Windows qualification supplies its just-built release supervisor. Ordinary
+        # pytest runs opt out of auto-discovery and use this checkout's debug build.
+        binary = Path(
+            workerd_client.find_workerd()
+            or ROOT / "workerd" / "target" / "debug" / workerd_client.EXE_NAME
+        )
         if not binary.is_file():
             pytest.skip(
                 "workerd not built (not-run); build this checkout to exercise this control plane"

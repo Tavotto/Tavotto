@@ -372,6 +372,24 @@ jobs:
             --figures "$dst" --expect-source $expect `
             --expect-control-plane $plane
 
+      # 复用官方 CPython 腿刚构建的发行版 supervisor。源码 pytest 通常不含 debug
+      # 可执行文件，图表故障与取消的 workerd 参数组会整组跳过。安装冒烟仍由上一步独立自动发现。
+      - name: Windows workerd 图表恢复、取消和重试边界
+        if: matrix.python == 'cpython'
+        shell: pwsh
+        run: |
+          $env:TAVOTTO_WORKERD = (Resolve-Path -LiteralPath 'workerd\target\release\tavotto-workerd.exe' -ErrorAction Stop).Path
+          python -m pip install --disable-pip-version-check pytest
+          if ($LASTEXITCODE -ne 0) { throw "pytest 安装失败" }
+          $junit = Join-Path $env:RUNNER_TEMP 'workerd-chart.xml'
+          python -m pytest tests/test_chart_process.py -p no:cacheprovider -k workerd -v -rA --junitxml $junit
+          if ($LASTEXITCODE -ne 0) { throw "workerd 图表测试失败" }
+          $x = [xml](Get-Content $junit -Raw -Encoding utf8)
+          $cases = @($x.SelectNodes('//testcase'))
+          if (!$cases.Count -or $x.SelectNodes('//testcase/skipped').Count) {
+            throw "workerd 图表用例缺失或跳过"
+          }
+
       - name: 无 Python：确认整套内置科学栈都能用
         # 装完即用是产品承诺的全部内容。这里不只看「起得来」，而是逐个 import
         # 并要求报出版本——文件都在但某个 .pyd 被杀毒软件隔离时，只看启动会漏。
