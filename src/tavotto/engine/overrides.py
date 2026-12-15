@@ -1022,6 +1022,13 @@ def font_installed(name: str) -> bool:
     sync_font_caches()
     hit = _FONT_PRESENT.get(name)
     if hit is None:
+        # 下拉首选项也会包含本机没有的具体字体。用与 CJK 候选相同的判据
+        # 避免逐个穷举所有字重；仍按原来的注册表代次失效，绝不把“在表里”
+        # 当作“画得出来”。通用族、用户自定的解析器照常实际查询。
+        registered = _registered_font_names()
+        if registered is not None and type(name) is str and name.lower() not in registered:
+            _FONT_PRESENT[name] = False
+            return False
         from matplotlib import font_manager
 
         try:
@@ -1206,6 +1213,43 @@ def ensure_bundled_cjk() -> None:
     cjk_fallback_tail()
 
 
+def _registered_font_names() -> set[str] | None:
+    """原版解析器的实际注册名和通用族。只用于排除不可能命中的名字。"""
+    from matplotlib import font_manager as fm
+
+    manager = fm.fontManager
+    aliases = getattr(fm, "font_family_aliases", None)
+
+    # 自定义解析器或没有公开族名清单的旧版本仍逐个问。具体名字来自
+    # FontProperties(family=[name])，通用族还要查 rcParams，不能排除。
+    def stock(owner, method: str) -> bool:
+        fn = getattr(owner, method, None)
+        cls = "FontManager" if owner is manager else "FontProperties"
+        return (
+            (owner is not manager or getattr(fn, "__self__", None) is manager)
+            and getattr(fn, "__module__", None) == fm.__name__
+            and getattr(fn, "__qualname__", None) == f"{cls}.{method}"
+        )
+
+    if not (
+        type(manager) is fm.FontManager
+        and fm.findfont == manager.findfont
+        and aliases is not None
+        and getattr(fm.FontProperties, "__module__", None) == fm.__name__
+        and all(
+            stock(fm.FontProperties, method) for method in ("__init__", "set_family", "get_family")
+        )
+        and all(
+            stock(manager, method)
+            for method in ("findfont", "_findfont_cached", "score_family", "get_font_names")
+        )
+    ):
+        return None
+    names = {name.lower() for name in manager.get_font_names()}
+    names.update(aliases)
+    return names
+
+
 def _installed_cjk_candidates() -> tuple[str, ...]:
     """先排除注册表中不存在的具体族名，剩下的逐一经 findfont 最终确认。"""
     from matplotlib import font_manager as fm
@@ -1213,33 +1257,11 @@ def _installed_cjk_candidates() -> tuple[str, ...]:
     register_font_name_aliases()
     candidates = cjk_fallback_candidates()
     manager = fm.fontManager
-    aliases = getattr(fm, "font_family_aliases", None)
-
-    # 自定义解析器或没有公开族名清单的旧版本仍逐个问。具体名字来自
-    # FontProperties(family=[name])，通用族还要查 rcParams，不能排除。
-    def stock(method: str) -> bool:
-        fn = getattr(manager, method, None)
-        return (
-            getattr(fn, "__self__", None) is manager
-            and getattr(fn, "__module__", None) == fm.__name__
-            and getattr(fn, "__qualname__", None) == f"FontManager.{method}"
-        )
-
-    if not (
-        type(manager) is fm.FontManager
-        and fm.findfont == manager.findfont
-        and aliases is not None
-        and all(
-            stock(method)
-            for method in ("findfont", "_findfont_cached", "score_family", "get_font_names")
-        )
-    ):
-        return tuple(n for n in candidates if font_installed(n))
-
     registry = manager.ttflist
     generation = font_generation()
-    names = {name.lower() for name in manager.get_font_names()}
-    names.update(aliases)
+    names = _registered_font_names()
+    if names is None:
+        return tuple(n for n in candidates if font_installed(n))
     # findfont 遇到已移走的字体文件时可能原地重建管理器、替换整个
     # ttflist。此后不再用这份名单，也不跨调用缓存任何未命中。
     return tuple(
