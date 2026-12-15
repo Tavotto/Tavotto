@@ -37,6 +37,13 @@ export function useKeepVersionButtonShown(): boolean {
   return wide && hasContent
 }
 
+/** 窄窗口：排版菜单里的「保留版本…」。命名框锚到菜单触发按钮；没开成（没写成）就撤掉标记，免得串到下一次 ⌘S */
+export async function keepVersionFromMenu(): Promise<void> {
+  useKeepVersionAnchor.getState().setFromMenu(true)
+  await runManualSave()
+  if (!useTimelineStore.getState().namingOpen) useKeepVersionAnchor.getState().setFromMenu(false)
+}
+
 /**
  * 顶栏「保留版本 ⌄」（界面精简提案第 9 条）：保存状态只报告存到了哪，留版本是它旁边单独的一颗。
  * 点击 = ⌘S（`runManualSave`：该写的先写完，写成了才弹命名框；没写成就把话说完，不开框）；

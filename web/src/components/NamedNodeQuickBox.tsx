@@ -109,6 +109,13 @@ function QuickBox() {
   const busyRef = useRef(false)
   const close = closeQuickName
   const headingId = useId()
+  // 从排版菜单点出来的（窄窗口）：锚到菜单触发按钮下沿（`data-document-menu`），弹层跟着实际触发点；
+  // 其余（⌘S / ⌥⌘S / 命令面板）仍是工作面板顶部居中。位置只在打开那一刻量一次
+  const [menuRect] = useState(() => {
+    if (!useKeepVersionAnchor.getState().fromMenu) return null
+    return document.querySelector('[data-document-menu]')?.getBoundingClientRect() ?? null
+  })
+  useEffect(() => () => useKeepVersionAnchor.getState().setFromMenu(false), [])
 
   // 关闭（Esc / 点外面 / 保存成功）后把焦点还给打开前的元素，键盘用户不落到 body。
   // 这是没有触发器时的退路（按钮收起）：`ui/Popover` 必须有触发器、焦点还给触发器；`ui/Dialog` 是模态，
@@ -157,7 +164,12 @@ function QuickBox() {
         close()
       }}
       // 多行浮动面板 = 圆角 12（浮动外观三档）
-      className="absolute left-1/2 top-12 z-overlay w-[360px] max-w-[92vw] -translate-x-1/2 rounded-lg bg-surface p-3 shadow-pop"
+      style={menuRect ? { left: Math.max(8, Math.min(menuRect.left, window.innerWidth - 368)), top: menuRect.bottom + 4 } : undefined}
+      className={
+        menuRect
+          ? 'fixed z-overlay w-[360px] max-w-[92vw] rounded-lg bg-surface p-3 shadow-pop'
+          : 'absolute left-1/2 top-12 z-overlay w-[360px] max-w-[92vw] -translate-x-1/2 rounded-lg bg-surface p-3 shadow-pop'
+      }
     >
       <QuickNameBody busyRef={busyRef} headingId={headingId} />
     </div>

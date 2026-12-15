@@ -98,3 +98,23 @@ describe('保留版本按钮', () => {
     expect(host.querySelector('[data-timeline-quick-name]')).not.toBeNull()
   })
 })
+
+describe('窄窗口：从排版菜单点出来', () => {
+  it('命名框锚到菜单触发按钮下沿；关掉后标记清掉，⌘S 回到浮动居中位置', async () => {
+    const { useKeepVersionAnchor } = await import('@/store/keepVersionAnchor')
+    const trigger = document.createElement('button')
+    trigger.setAttribute('data-document-menu', '')
+    trigger.getBoundingClientRect = () => ({ left: 120, bottom: 40, top: 10, right: 200, width: 80, height: 30, x: 120, y: 10, toJSON() {} })
+    document.body.appendChild(trigger)
+    await render(false)
+    useKeepVersionAnchor.getState().setFromMenu(true)
+    await act(async () => useTimelineStore.getState().setNamingOpen(true))
+    const box = host.querySelector<HTMLElement>('[data-timeline-quick-name]')!
+    expect(box.style.left).toBe('120px')
+    expect(box.style.top).toBe('44px')
+    await act(async () => useTimelineStore.getState().setNamingOpen(false))
+    expect(useKeepVersionAnchor.getState().fromMenu).toBe(false)
+    await act(async () => useTimelineStore.getState().setNamingOpen(true))
+    expect(host.querySelector<HTMLElement>('[data-timeline-quick-name]')!.style.left).toBe('')
+  })
+})

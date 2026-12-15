@@ -49,8 +49,8 @@ import {
   saveNow,
   useDocumentStore,
 } from '@/store/documentStore'
-import { runManualSave, runStatusSave } from '@/store/actions'
-import { KeepVersionButton, useKeepVersionButtonShown } from '@/components/KeepVersionButton'
+import { runStatusSave } from '@/store/actions'
+import { KeepVersionButton, keepVersionFromMenu, useKeepVersionButtonShown } from '@/components/KeepVersionButton'
 import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
@@ -874,7 +874,7 @@ export function DocumentMenu() {
       <MenuSeparator />
       <MenuLabel>{t('topbar.projectDocuments')}</MenuLabel>
       {!keepVersionInBar && (
-        <MenuItem data-keep-version-item onSelect={() => void runManualSave()} shortcut={keyOf('save')}>
+        <MenuItem data-keep-version-item onSelect={() => void keepVersionFromMenu()} shortcut={keyOf('save')}>
           {t('topbar.keepVersionMenu')}
         </MenuItem>
       )}
