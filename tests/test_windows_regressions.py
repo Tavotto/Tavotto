@@ -4995,3 +4995,126 @@ def test_pro_activation_works_when_install_dir_ships_LICENSE(tmp_path, monkeypat
         assert (data / "LICENSE").read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
     finally:
         lic.reset_for_tests()
+=======
+# ---------------------------------------------------------------------------
+# 设备密钥写不下去（TVM-VCKA）：真 Windows 上哪些本机状态会让 license/device.key 写失败，
+# 其中确定无效的自愈、有效 / 读不出来的一律不碰。实测的阶段码 / errno / winerror 写在各用例注释里（Lab 2026-12-15）。
+# ---------------------------------------------------------------------------
+def _key_slot(tmp_path, monkeypatch):
+    pytest.importorskip("nacl.signing")
+    from tavotto.engine import license as lic
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    lic.reset_for_tests()
+    return lic, lic._key_path()
+
+
+def _attrib(*flags_and_path):
+    subprocess.run(["attrib", *flags_and_path], check=True, capture_output=True)
+
+
+def _held_open(path, *, access, share):
+    """另一个「进程」（这里是同进程的另一个句柄，Windows 共享语义一样）以给定共享方式占着文件。"""
+    import ctypes
+    from ctypes import wintypes
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    h = k.CreateFileW(str(path), access, share, None, 3, 0x80, None)
+    assert h not in (None, wintypes.HANDLE(-1).value), ctypes.get_last_error()
+    return lambda: k.CloseHandle(h)
+
+
+def _broken(directory):
+    return sorted(x.name for x in directory.iterdir() if ".broken-" in x.name)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只有 Windows 有这些文件属性 / 共享语义")
+class TestDeviceKeyWriteStates:
+    def test_license_is_a_plain_file(self, tmp_path, monkeypatch):
+        # 实测：mkdir 抛 FileExistsError（errno 17 / winerror 183），不是 AtomicWriteError
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.parent.mkdir(parents=True)
+        key.parent.write_bytes(b"x")
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32
+        assert [n for n in _broken(key.parent.parent) if n.startswith("license.broken-")]
+
+    @pytest.mark.parametrize("junk", [b"", b"abc"])
+    def test_readonly_bad_length_key(self, tmp_path, monkeypatch, junk):
+        # 实测（带 +R 的 3 字节）：replace_failed，EACCES / winerror 5；0 字节但可写的本来就能直接覆盖
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(junk)
+        _attrib("+R", str(key))
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32
+        assert len(_broken(key.parent)) == 1
+
+    def test_zero_byte_key_and_tmp_pile_need_no_heal(self, tmp_path, monkeypatch):
+        # 实测：0 字节密钥、3000 个残留 device.key.*.tmp 都不挡写入（OK，无需自愈）
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(b"")
+        for i in range(3000):
+            (key.parent / f"device.key.{i}.{i}.tmp").write_bytes(b"x")
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32 and _broken(key.parent) == []
+
+    def test_key_slot_is_a_directory(self, tmp_path, monkeypatch):
+        # 实测：replace_failed，EACCES / winerror 5
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.mkdir(parents=True)
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert len(key.read_bytes()) == 32 and len(_broken(key.parent)) == 1
+
+    @pytest.mark.parametrize("share", [0, 1], ids=["no-share", "share-read"])
+    def test_held_open_key_is_never_replaced(self, tmp_path, monkeypatch, share):
+        # 实测：被别的句柄占着（不共享 / 只共享读），读与 replace 都失败（replace_failed，EACCES / winerror 5）。
+        # 占着的可能是有效密钥：不覆盖、不改名，回 local_storage；释放后原密钥仍可用。
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+        release = _held_open(key, access=0x80000000, share=share)
+        try:
+            with pytest.raises(lic.diagsend._Failure) as e:
+                lic.sign_body({"op": "activate", "ts": 1})
+            assert e.value.code == "local_storage"
+        finally:
+            release()
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_valid_readonly_key_is_used_as_is(self, tmp_path, monkeypatch):
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        _attrib("+R", "+H", "+S", str(key))
+        lic.sign_body({"op": "activate", "ts": 1})
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_directory_acl_denying_write_stays_local_storage(self, tmp_path, monkeypatch):
+        # 实测：write_failed（建临时文件阶段），EACCES、无 winerror；这是真被拦，不自愈
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        user = os.environ["USERNAME"]
+        subprocess.run(
+            ["icacls", str(key.parent), "/deny", f"{user}:(WD,AD)"], check=True, capture_output=True
+        )
+        try:
+            with pytest.raises(lic.diagsend._Failure) as e:
+                lic.sign_body({"op": "activate", "ts": 1})
+            assert e.value.code == "local_storage"
+        finally:
+            subprocess.run(["icacls", str(key.parent), "/remove:d", user], capture_output=True)
+        assert not key.exists() and _broken(key.parent) == []
+>>>>>>> 7e85f2b97 (fix(license): 设备密钥写不下去时的自愈——同名文件 / 目录、长度不对的旧密钥改名挪开后重试一次；读不出来的密钥一律不碰（TVM-VCKA）)

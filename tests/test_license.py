@@ -278,6 +278,133 @@ def test_device_key_write_failure_is_local_storage_and_logs_the_reason_without_p
     assert str(lic._key_path().parent) not in text and "Access is denied" not in text
 
 
+def _broken_siblings(directory):
+    return sorted(x.name for x in directory.iterdir() if ".broken-" in x.name)
+
+
+def test_device_key_heals_when_license_is_a_plain_file(server, caplog):
+    """`license` 被同名文件顶替：挪开成 license.broken-*（不删），重建目录、生成密钥；日志只有动作名、没有路径。"""
+    key_path = lic._key_path()
+    key_path.parent.parent.mkdir(parents=True, exist_ok=True)
+    key_path.parent.write_bytes(b"not a dir")
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    lic.sign_body({"op": "activate", "ts": 1})
+    assert len(key_path.read_bytes()) == 32
+    moved = _broken_siblings(key_path.parent.parent)
+    assert len(moved) == 1 and moved[0].startswith("license.broken-")
+    assert (key_path.parent.parent / moved[0]).read_bytes() == b"not a dir"
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "license_file_moved" in text and str(key_path.parent) not in text
+
+
+def test_device_key_heals_when_key_slot_is_a_directory(server):
+    key_path = lic._key_path()
+    key_path.mkdir(parents=True)
+    (key_path / "x").write_bytes(b"1")
+    lic.sign_body({"op": "activate", "ts": 1})
+    assert len(key_path.read_bytes()) == 32
+    assert len(_broken_siblings(key_path.parent)) == 1
+
+
+@pytest.mark.parametrize("junk", [b"", b"abc", b"x" * 64])
+def test_device_key_heals_a_bad_length_key_that_blocks_the_replace(server, monkeypatch, junk):
+    """长度不是 32 的残留（0 字节 / 损坏）挡住写入：改名 .broken-*（不删），重试一次后成功。"""
+    key_path = lic._key_path()
+    key_path.parent.mkdir(parents=True)
+    key_path.write_bytes(junk)
+    real = lic.atomicio.write_bytes
+    calls = []
+
+    def blocked_once(path, data, *, mode=None):
+        calls.append(path)
+        if len(calls) == 1:  # 模拟 Windows 上「目标带只读属性，replace 被拒」
+            raise lic.atomicio.AtomicWriteError("replace_failed", "x", path) from PermissionError(
+                13, "d"
+            )
+        return real(path, data, mode=mode)
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", blocked_once)
+    lic.sign_body({"op": "activate", "ts": 1})
+    assert len(calls) == 2 and len(key_path.read_bytes()) == 32
+    moved = _broken_siblings(key_path.parent)
+    assert len(moved) == 1 and (key_path.parent / moved[0]).read_bytes() == junk
+
+
+def test_device_key_heal_retries_at_most_once(server, monkeypatch):
+    key_path = lic._key_path()
+    key_path.parent.mkdir(parents=True)
+    key_path.write_bytes(b"abc")
+    calls = []
+
+    def always(path, data, *, mode=None):
+        calls.append(path)
+        raise lic.atomicio.AtomicWriteError("replace_failed", "x", path) from PermissionError(
+            13, "d"
+        )
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", always)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "activate", "ts": 1})
+    assert e.value.code == "local_storage" and len(calls) == 2
+
+
+def test_valid_device_key_is_never_moved_or_replaced_when_a_write_would_fail(server, monkeypatch):
+    """有效的 32 字节密钥读得出来就直接用，根本不写；换密钥 = 换设备。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    lic.sign_body({"op": "refresh", "ts": 2})
+    assert key_path.read_bytes() == before and _broken_siblings(key_path.parent) == []
+
+
+def test_unreadable_device_key_is_not_overwritten_nor_moved(server, monkeypatch, caplog):
+    """读不出来（多半被安全软件占着）的密钥可能是有效的：等一下再读一次，仍读不出就回 local_storage，不覆盖、不改名。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    reads = []
+    real_read = type(key_path).read_bytes
+
+    def locked(self):
+        if self == key_path:
+            reads.append(1)
+            raise PermissionError(13, "sharing violation")
+        return real_read(self)
+
+    monkeypatch.setattr(type(key_path), "read_bytes", locked)
+    monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "refresh", "ts": 2})
+    assert e.value.code == "local_storage" and len(reads) == 2
+    monkeypatch.undo()
+    assert key_path.read_bytes() == before and _broken_siblings(key_path.parent) == []
+
+
+def test_unreadable_then_readable_device_key_is_used(server, monkeypatch):
+    """第一次读被占着、第二次读得出：用原来的密钥（设备不变）。"""
+    lic.sign_body({"op": "activate", "ts": 1})
+    key_path = lic._key_path()
+    before = key_path.read_bytes()
+    real_read = type(key_path).read_bytes
+    n = []
+
+    def flaky(self):
+        if self == key_path and not n:
+            n.append(1)
+            raise PermissionError(13, "sharing violation")
+        return real_read(self)
+
+    monkeypatch.setattr(type(key_path), "read_bytes", flaky)
+    monkeypatch.setattr(lic.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lic.atomicio, "write_bytes", lambda *a, **k: pytest.fail("不该写"))
+    lic.sign_body({"op": "refresh", "ts": 2})
+    monkeypatch.undo()
+    assert key_path.read_bytes() == before
+
+
 def test_server_cannot_claim_local_storage():
     assert lic.classify(500, "local_storage") == "server"
     assert lic.classify(400, "local_storage") == "client_error"
