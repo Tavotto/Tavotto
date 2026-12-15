@@ -5754,7 +5754,25 @@ def preview_font_paths():
         )
         if key in memo:
             return list(memo[key])
-        paths = original(self, prop)
+        # 只在全部 TTF 均可缩放时复用 Matplotlib 自己的选脸缓存。
+        # 这种注册表上 score_size 恒为零；每次改字号会白白重扫每个回退族。
+        # 仅路径查询的副本改用默认字号，度量、字形和实际绘制仍用原属性。
+        query = prop
+        if (
+            prop.get_size() != mpl.rcParams["font.size"]
+            and "_findfont_cached" not in vars(self)
+            and "score_size" not in vars(self)
+            and getattr(vars(cls).get("_findfont_cached"), "__module__", None)
+            == font_manager.__name__
+            and getattr(vars(cls).get("score_size"), "__module__", None) == font_manager.__name__
+            and all(
+                type(face) is font_manager.FontEntry and face.size == "scalable"
+                for face in self.ttflist
+            )
+        ):
+            query = prop.copy()
+            query.set_size(mpl.rcParams["font.size"])
+        paths = original(self, query)
         # 有族找不到时每次都让 matplotlib 自己报告；不缓存失败或不完整的链。
         if len(memo) < 256 and len(paths) == len(prop.get_family()):
             memo[key] = tuple(paths)

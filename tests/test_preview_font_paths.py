@@ -43,6 +43,13 @@ def test_every_property_and_font_registration_invalidates_the_lookup(counts):
     assert counts["registered"] >= 2
 
 
+def test_size_change_reuses_only_scalable_face_searches_across_draws(counts):
+    facts = counts["resolution"]
+    assert facts["same"] and facts["size"] == 23.5
+    assert facts["fixed"] and facts["scores"] == [23.5]
+    assert facts["rescans"] == 0
+
+
 def test_explicit_requests_missing_fonts_and_other_threads_use_original_lookup(counts):
     for field in ("locked", "explicit", "missing", "other_thread"):
         assert counts[field] >= 2, field

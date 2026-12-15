@@ -86,6 +86,59 @@ def legend_layout():
     }
 
 
+def size_resolution():
+    """Count actual searches on two scalable faces, then make size matter."""
+    from unittest.mock import patch
+
+    first = fm.findfont(fm.FontProperties(family=["DejaVu Sans"]))
+    second = fm.findfont(fm.FontProperties(family=["DejaVu Serif"]))
+    faces = [
+        fm.FontEntry(fname=first, name="ProbeOne", size="scalable"),
+        fm.FontEntry(fname=second, name="ProbeTwo", size="scalable"),
+    ]
+    prop = fm.FontProperties(family=["ProbeOne", "ProbeTwo"], size=11.5)
+    cache = manager._findfont_cached
+    resolve = manager._find_fonts_by_props
+    facts = {}
+    try:
+        with patch.object(manager, "ttflist", faces), mpl.rc_context({"font.size": 10}):
+            cache.cache_clear()
+            with manifest.preview_font_paths():
+                initial = manager._find_fonts_by_props(prop)
+            prop.set_size(23.5)
+            before = cache.cache_info().misses
+            with manifest.preview_font_paths():
+                edited = manager._find_fonts_by_props(prop)
+            facts["rescans"] = cache.cache_info().misses - before
+            facts["same"] = initial == edited == resolve(prop) == [first, second]
+            facts["size"] = prop.get_size()
+            # A callback can install its own scorer even on an all-scalable list.
+            observed = []
+            original = manager.score_size
+
+            def score(size, face_size):
+                observed.append(size)
+                return original(size, face_size)
+
+            cache.cache_clear()
+            with patch.object(manager, "score_size", score), manifest.preview_font_paths():
+                manager._find_fonts_by_props(prop)
+            facts["scores"] = sorted(set(observed))
+
+            # Register fixed sizes where the selected file actually changes.
+            faces[0] = fm.FontEntry(fname=first, name="ProbeOne", size="10")
+            faces.append(fm.FontEntry(fname=second, name="ProbeOne", size="23.5"))
+            cache.cache_clear()
+            with manifest.preview_font_paths():
+                edited = manager._find_fonts_by_props(prop)
+                prop.set_size(10)
+                small = manager._find_fonts_by_props(prop)
+            facts["fixed"] = edited == [second, second] and small == [first, second]
+    finally:
+        cache.cache_clear()
+    return facts
+
+
 def main():
     original = fm.FontManager._find_fonts_by_props
     family = ["sans-serif", "DejaVu Serif"]
@@ -142,6 +195,7 @@ def main():
         facts["next_hit"], _ = measure(prop)
     facts["retained"] = retained(prop) == original(manager, prop)
     facts["legend"] = legend_layout()
+    facts["resolution"] = size_resolution()
     try:
         with manifest.preview_font_paths():
             del fm.FontManager._find_fonts_by_props
