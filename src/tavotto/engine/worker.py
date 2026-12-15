@@ -434,6 +434,7 @@ _ENGINE_MODULES = (
     "legendmodel",
     "manifest_fields",
     "mixedtext",
+    "glyphbox",
     "overrides",
     "seriesrole",
     "manifest",

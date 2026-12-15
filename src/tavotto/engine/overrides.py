@@ -51,6 +51,7 @@ from matplotlib.transforms import ScaledTranslation
 from mpl_toolkits.mplot3d import art3d, proj3d
 
 import colorbarmodel
+import glyphbox
 import legendmodel
 import pathgeom
 import spinemodel
@@ -2608,6 +2609,8 @@ BBOX_DEFAULTS = {
     "bbox_alpha": 1.0,
     "bbox_pad": 0.3,
     "bbox_rounded": False,
+    # ADR 0241：`glyph` 按字形上下居中 / `layout` matplotlib 原样。缺省 = 脚本原样（项目级默认在分期 3）
+    "bbox_centering": "layout",
 }
 
 #: 现建的框**不可见**：显隐只归 `bbox_visible` 管（见 `_bbox_handler` 抬头的「语义」）。
@@ -2636,7 +2639,13 @@ def _bbox_ensure(t: Text):
         t._mm_bbox_created = True  # noqa: SLF001 — 见上
         t.set_bbox(dict(_BBOX_CREATE))
         patch = t.get_bbox_patch()
+    # 按字形居中的框样式要量**这段文字**（`_boxstyle_set`）：patch 自己不知道它属于哪个 Text
+    setattr(patch, _BBOX_TEXT, t)
     return patch
+
+
+#: 框上记它所属的 Text（见 `_bbox_ensure`）。
+_BBOX_TEXT = "_mm_bbox_text"
 
 
 class _NoBbox:
@@ -2765,9 +2774,19 @@ def _script_boxstyle(p):
     return orig
 
 
-def _boxstyle_set(p, pad=None, rounded=None) -> None:
-    """改内边距 / 圆角（TVM-R4SA）。圆角与脚本原样相同时**保留脚本原样的框样式类型**，只换 `pad`：脚本自定义的
-    `BoxStyle.Round` 子类（如按字形居中的框）、`larrow` 等形状，改一下内边距不能被冲成普通 round / square。
+def _boxstyle_centering(p) -> str:
+    """`glyph`（引擎的按字形居中样式）/ `layout`（matplotlib 原样的排版框）。"""
+    return "glyph" if isinstance(p.get_boxstyle(), glyphbox.GLYPH_STYLES) else "layout"
+
+
+def _boxstyle_set(p, pad=None, rounded=None, centering=None) -> None:
+    """改内边距 / 圆角 / 上下居中（TVM-R4SA、ADR 0241）。三条写的是同一个框样式，终态只由
+    （脚本原样，pad，圆角，居中）决定：没给的两条取框上此刻的值（上一条写下的），所以落下与还原的先后不影响终态。
+
+    * 居中（`glyph`）：引擎的 `GlyphRound` / `GlyphSquare`，绑这个框的文字（`_bbox_ensure` 记在框上）。
+    * 不居中、圆角与脚本原样相同：**保留脚本原样的框样式类型**，只换 `pad`——脚本自定义的 `BoxStyle.Round`
+      子类（如按字形居中的框）、`larrow` 等形状，改一下内边距不能被冲成普通 round / square。
+    * 其余：普通 `round` / `square`。
 
     **从脚本原样派生、不从此刻派生**：否则「关圆角 → 再开圆角」在热态落成普通 round，冷重放（只有终值）却留着
     自定义样式——热态 ≠ 全量重放。改的是拷贝，原样对象不动（图内副本按引用共用它）。同源：`scriptadjust._bbox`。"""
@@ -2775,13 +2794,25 @@ def _boxstyle_set(p, pad=None, rounded=None) -> None:
     cur_pad, cur_round = _boxstyle_info(p)
     pad = cur_pad if pad is None else max(0.0, float(pad))
     rounded = cur_round if rounded is None else bool(rounded)
-    if rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+    centering = _boxstyle_centering(p) if centering is None else str(centering)
+    text = getattr(p, _BBOX_TEXT, None)
+    if centering == "glyph" and text is not None:
+        p.set_boxstyle(
+            glyphbox.GlyphRound(pad, text=text) if rounded else glyphbox.GlyphSquare(pad, text=text)
+        )
+    elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
         kept = copy.copy(base)
         kept.pad = pad
         p.set_boxstyle(kept)
     else:
         p.set_boxstyle(("round" if rounded else "square") + f",pad={pad}")
     setattr(p, _SCRIPT_BOXSTYLE, (base, p.get_boxstyle()))
+
+
+def _centering_value(v) -> str:
+    if v not in glyphbox.CENTERINGS:
+        raise ValueError(f"bbox_centering 只收 {glyphbox.CENTERINGS}，收到 {v!r}")
+    return v
 
 
 def _set_bbox_visible(t: Text, v) -> None:
@@ -6234,6 +6265,10 @@ _BBOX_PROPS = {
     "bbox_alpha": (lambda p: p.get_alpha(), _set_alpha_pinned),
     "bbox_pad": (lambda p: _boxstyle_info(p)[0], lambda p, v: _boxstyle_set(p, pad=v)),
     "bbox_rounded": (lambda p: _boxstyle_info(p)[1], lambda p, v: _boxstyle_set(p, rounded=v)),
+    "bbox_centering": (
+        _boxstyle_centering,
+        lambda p, v: _boxstyle_set(p, centering=_centering_value(v)),
+    ),
 }
 for _bp, (_bread, _bwrite) in _BBOX_PROPS.items():
     _bpair, _brestore = _bbox_handler(_bread, _bwrite, BBOX_DEFAULTS[_bp])
