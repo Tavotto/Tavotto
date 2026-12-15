@@ -1215,7 +1215,7 @@ def test_auto_adopting_a_user_environment_does_not_stale_the_first_preparation(
         "satisfies": True,
     }
 
-    def door(p, s):
+    def door(p, s, *, include_inactive_targets=False):
         missing = resolve(str(p))[0] == before
         plan = {
             "status": "ready" if missing else "nothing_needed",
