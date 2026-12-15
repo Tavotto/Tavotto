@@ -121,6 +121,7 @@ _PHASE2 = (
     "legendmodel",
     "manifest_fields",
     "mixedtext",
+    "glyphbox",
     "overrides",
     "figrelations",
     "seriesrole",

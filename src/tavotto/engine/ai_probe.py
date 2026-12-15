@@ -9,7 +9,7 @@
 **结果是闭集**（`REASONS`），响应体原文只在本模块内被读来分类，**不进返回值、日志、诊断包**；Key 只在请求头里。
 
 **预算**：每条请求 ≤ `PER_REQUEST_S`，整次探测 ≤ `TOTAL_S`；同一主机连不上（传输层失败）就不再试剩下的。
-为省额度与时间，按优先级排好序、**第一个通过的就停**（等价于「都通时按优先级选」）：Claude 型号先试 anthropic；
+为省额度与时间，按优先级排好序、**第一个通过的就停**（等价于「都通时按优先级选」）：Claude 型号、或地址路径以 `/anthropic`（`/anthropic/v1`）结尾的先试 anthropic；
 OpenAI 自家型号（api.openai.com + gpt / o 系列）先试 responses；其余先试 chat（与 magpie `usable()` 一致）；
 调用方明确给了协议（`preferred`）就先试它，它通过就尊重用户。
 
@@ -23,6 +23,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
+from . import ai_catalog
 from .agent_runner import fallback, wires
 
 #: 三种对话协议（与 ai_providers 的 PROTOCOLS 相同，测试对拍）。不 import ai_providers：它在运行期反过来用本模块，两边互引会成环
@@ -103,7 +104,8 @@ def candidates(protocol: str, base_url: str) -> list[str]:
 def order(base_url: str, model: str, preferred: str | None = None) -> list[str]:
     """试的顺序（见模块说明）；`preferred` 排最前。"""
     m = (model or "").strip()
-    if "claude" in m.lower():
+    if "claude" in m.lower() or ai_catalog.anthropic_entry_root(base_url):
+        # Claude 型号，或地址本身就是服务商的 Anthropic 兼容入口（路径以 `/anthropic` 结尾）：先试 Anthropic 协议
         base = ["anthropic", "openai-chat", "openai-responses"]
     elif _host(base_url) == _OPENAI_HOST and _OPENAI_MODEL.match(m):
         base = ["openai-responses", "openai-chat", "anthropic"]

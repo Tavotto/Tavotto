@@ -46,9 +46,11 @@ export const connectionErrorText = (c: AiConnection): string =>
     ? probeReasonText(c.error_reason) // 地址跑不了对话：按探测原因说一句（没有原因就是通用一句）
     : c.error === 'plan_usage_disabled'
       ? cx('err.planUsageDisabled') // SIWC：账号没允许 Tavotto 用订阅额度
-      : c.error && ['unauthorized', 'network', 'timeout'].includes(c.error)
-        ? cx(`err.${c.error}`)
-        : cx('error')
+      : c.error === 'bad_response'
+        ? cx('err.badResponse') // 清单取不到、对话也没验证通过：说是地址的问题，不只一句「连接异常」（#2896）
+        : c.error && ['unauthorized', 'network', 'timeout'].includes(c.error)
+          ? cx(`err.${c.error}`)
+          : cx('error')
 
 /** 这家厂商的连接方式；没有 `methods`（老后端）就按旧的 `connect` 合成唯一一种 */
 export const methodsOf = (v: AiVendor): AiVendorMethod[] =>

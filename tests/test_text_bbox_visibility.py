@@ -234,3 +234,163 @@ def test_toggling_rounded_off_and_on_matches_a_fresh_replay(tmp_path):
     _, native = _custom_pair(tmp_path, 0.5, [])
     assert hot_man == fresh_man
     assert hot == fresh == native
+
+
+# ---------------------------------------------------------------- 按字形上下居中（ADR 0241 分期 2）
+def test_centering_changes_the_box_and_undoing_it_matches_a_fresh_replay(tmp_path):
+    """`bbox_centering=glyph` 真的动了框；撤掉它（还原路径）= 只见终值的全新重放 = 脚本原样。"""
+    box = "axes_0.texts_0"
+    on = [_p(box, "bbox_centering", "glyph"), _p(box, "bbox_pad", 0.5)]
+    _, centered = _custom_pair(tmp_path, 0.2, [_p(box, "bbox_centering", "glyph")])
+    _, untouched = _custom_pair(tmp_path, 0.2, [])
+    assert centered != untouched
+    hot_man, hot = _custom_pair(tmp_path, 0.2, [_p(box, "bbox_pad", 0.5)], steps=[on])
+    fresh_man, fresh = _custom_pair(tmp_path, 0.2, [_p(box, "bbox_pad", 0.5)])
+    _, native = _custom_pair(tmp_path, 0.5, [])
+    assert hot_man == fresh_man
+    assert hot == fresh == native  # 关掉居中回到脚本自己的框样式（自定义子类），内边距照改
+
+
+def test_centering_pad_and_rounded_land_the_same_in_any_order(tmp_path):
+    """三条写同一个框样式：热态先后来回切，终态 = 只见终值的全新重放。"""
+    box = "axes_0.texts_0"
+    final = [
+        _p(box, "bbox_rounded", False),
+        _p(box, "bbox_centering", "glyph"),
+        _p(box, "bbox_pad", 0.6),
+    ]
+    steps = [
+        [_p(box, "bbox_centering", "glyph")],
+        [_p(box, "bbox_centering", "glyph"), _p(box, "bbox_rounded", False)],
+        [_p(box, "bbox_rounded", False)],
+        [_p(box, "bbox_pad", 0.6), _p(box, "bbox_centering", "layout")],
+    ]
+    hot_man, hot = _custom_pair(tmp_path, 0.2, final, steps=steps)
+    fresh_man, fresh = _custom_pair(tmp_path, 0.2, final)
+    assert hot_man == fresh_man
+    assert hot == fresh
+
+
+_SPAN_PROBE = r"""
+import json, sys
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import glyphbox
+
+out = []
+for dpi in (100, 300):
+    for s in ("HEIGHT 240", "TOP\nBOTTOM", "Cu$_2$O 2.40", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"):
+        fig = plt.figure(figsize=(3, 1), dpi=dpi)
+        t = fig.text(0.5, 0.5, s, ha="center", va="center", fontsize=12)
+        fig.canvas.draw()
+        rows = np.where((np.asarray(fig.canvas.buffer_rgba())[..., :3].min(-1) < 128).any(1))[0]
+        h = fig.canvas.get_width_height()[1]
+        ink = [float(h - rows.max() - 1), float(h - rows.min())]
+        t.set_bbox(dict(boxstyle=glyphbox.GlyphSquare(pad=0, text=t), fc="none", ec="none"))
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        e = t.get_bbox_patch().get_window_extent(r)
+        lay = t.get_window_extent(r)
+        out.append([dpi, s, ink, [lay.y0, lay.y1], [e.y0, e.y1]])
+        plt.close(fig)
+print(json.dumps(out))
+"""
+
+
+def _span():
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+
+    env = {**os.environ, "PYTHONPATH": str(Path(pool.__file__).parent)}
+    done = subprocess.run(
+        [WORKER_PY, "-c", _SPAN_PROBE],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+        env=env,
+    )
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def test_glyph_box_is_centred_on_the_letters_and_never_clips_ink():
+    """西文 / 多行 / 公式下标：框的中线落在大写字母中线上（±0.6 px），墨迹全在框内，框只长不缩；
+    不认识的书写系统（阿拉伯文）退回 matplotlib 原样的排版框。"""
+    for dpi, s, ink, lay, box in _span():
+        if s.startswith("ا"):
+            assert box == lay, (dpi, s)
+            continue
+        assert box[0] <= lay[0] + 1e-6 and box[1] >= lay[1] - 1e-6, (dpi, s)  # 只向一侧补高
+        assert box[0] <= ink[0] + 0.5 and ink[1] <= box[1] + 0.5, (dpi, s)  # 墨迹不出框
+        if "$" not in s:  # 下标在基线下多出一截，按设计不算进中线
+            assert abs((ink[0] + ink[1]) / 2 - (box[0] + box[1]) / 2) <= 0.6 + 0.5, (dpi, s)
+        assert (box[1] - box[0]) - (lay[1] - lay[0]) > 1, (
+            dpi,
+            s,
+        )  # 默认字体下排版框确实偏了，居中真的动了框
+
+
+_SAVE_PROBE = r"""
+import io, json
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
+import glyphbox
+
+seen = []
+draw = FancyBboxPatch.draw
+
+
+def record(self, renderer):
+    t = getattr(self, "_probe_text", None)
+    if t is not None:
+        seen.append((t.get_window_extent(renderer).intervaly.tolist(), self.get_window_extent(renderer).intervaly.tolist()))
+    return draw(self, renderer)
+
+
+FancyBboxPatch.draw = record
+out = {}
+for fmt, dpi in (("png", 72), ("png", 300), ("svg", 72), ("pdf", 72)):
+    for s in ("HEIGHT 240", "TOP\nBOTTOM", "Cu$_2$O 2.40"):
+        fig = plt.figure(figsize=(3, 1))
+        t = fig.text(0.5, 0.5, s, ha="center", va="center", fontsize=12)
+        t.set_bbox(dict(boxstyle=glyphbox.GlyphSquare(pad=0, text=t), fc="none", ec="k"))
+        t.get_bbox_patch()._probe_text = t
+        fig.savefig(io.BytesIO(), format=fmt, dpi=dpi)
+        lay, box = seen[-1]
+        k = 72 / dpi  # 换成点，各分辨率可比
+        out.setdefault(s, {})[f"{fmt}@{dpi}"] = [(box[0] - lay[0]) * k, (box[1] - lay[1]) * k]
+        plt.close(fig)
+print(json.dumps(out))
+"""
+
+
+def test_glyph_box_is_the_same_in_every_export_format():
+    """PNG（两个分辨率）/ SVG / PDF 真存一次：框相对 matplotlib 排版框挪的量一样（点，±0.4）。
+
+    矢量后端按自己的量字排排版框，居中的探针走公开 API（Agg 量字）：3.11 上两者逐点一致；3.8 / 3.10 的 SVG
+    差 0.38 pt（约 0.13 mm，补高量约 1.8 pt），容差按这个定。"""
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+
+    env = {**os.environ, "PYTHONPATH": str(Path(pool.__file__).parent)}
+    done = subprocess.run(
+        [WORKER_PY, "-c", _SAVE_PROBE], capture_output=True, encoding="utf-8", check=True, env=env
+    )
+    got = json.loads(done.stdout.strip().splitlines()[-1])
+    for s, by_fmt in got.items():
+        ref = by_fmt["png@72"]
+        assert ref[1] > 1, s  # 真的补高了
+        for fmt, shift in by_fmt.items():
+            assert abs(shift[0] - ref[0]) <= 0.4 and abs(shift[1] - ref[1]) <= 0.4, (
+                s,
+                fmt,
+                shift,
+                ref,
+            )

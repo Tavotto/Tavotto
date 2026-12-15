@@ -2219,6 +2219,7 @@
         "unauthorized": "The key is invalid or expired.",
         "network": "Can’t reach the provider.",
         "timeout": "The connection timed out.",
+        "badResponse": "Couldn't retrieve the model list from this address. Please check it and try again.",
         "planUsageDisabled": "Plan usage not allowed"
       },
       "checkConnection": "Check connection",

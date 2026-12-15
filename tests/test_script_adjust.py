@@ -493,21 +493,29 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import overrides as o
+from matplotlib.patches import BoxStyle
 
 ns = {}
 exec(sys.argv[1], ns)  # the block's `_bbox`
 SAMPLES = {
     "visible": True, "facecolor": "#ff0000", "edgecolor": "#00ff00", "linewidth": 2.5,
-    "alpha": 0.4, "pad": 0.9, "rounded": True,
+    "alpha": 0.4, "pad": 0.9, "rounded": True, "centering": "glyph",
 }
 
-def look(t):
+def look(t, draw=False):
     p = t.get_bbox_patch()
     if p is None:
         return None
     bs = p.get_boxstyle()
-    return [p.get_visible(), list(p.get_facecolor()), list(p.get_edgecolor()), p.get_linewidth(),
-            p.get_alpha(), type(bs).__name__, getattr(bs, "pad", None)]
+    name = type(bs).__name__
+    if name.startswith("Glyph"):  # 引擎 GlyphRound / GlyphSquare ↔ 块里工厂造的 Glyph
+        name = "glyph-" + ("round" if isinstance(bs, BoxStyle.Round) else "square")
+    out = [p.get_visible(), list(p.get_facecolor()), list(p.get_edgecolor()), p.get_linewidth(),
+           p.get_alpha(), name, getattr(bs, "pad", None)]
+    if draw:  # 画出来的框（像素，保留两位）：居中的量法两边逐行同源
+        t.figure.canvas.draw()
+        out.append([round(v, 2) for v in p.get_window_extent().extents])
+    return out
 
 out = {}
 fig, ax = plt.subplots()
@@ -566,6 +574,48 @@ for t in (a, b):
 o.HANDLERS[("text", "bbox_pad")][1](a, 0.9)
 ns["_bbox"](b, "pad", 0.9)
 out["rescripted"] = [look(a), look(b)]
+# 按字形居中（ADR 0241）：西文 / 多行 / 公式 / 中文 / 不认识的文字，画出来的框两边一样
+for i, s in enumerate(("HEIGHT 240", "TOP\\nBOTTOM", "Cu$_2$O 2.40", "\\u6c27\\u7a7a\\u4f4d E 2.4", "\\u0627\\u0644\\u0639")):
+    a = ax.text(0.5, 0.5, s, bbox=dict(boxstyle="round,pad=0.3"))
+    b = ax.text(0.5, 0.5, s, bbox=dict(boxstyle="round,pad=0.3"))
+    o.HANDLERS[("text", "bbox_centering")][1](a, "glyph")
+    ns["_bbox"](b, "centering", "glyph")
+    out["center_%d" % i] = [look(a, True), look(b, True)]
+# 自定义样式上打开 → 引擎的居中样式（圆角按原样式定、pad 不变）；关掉 → 回到脚本原样的类型
+for name, make in (("custom", lambda: Centered(pad=0.5)), ("larrow", lambda: BoxStyle.LArrow(pad=0.5))):
+    a = ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=make()))
+    b = ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=make()))
+    o.HANDLERS[("text", "bbox_centering")][1](a, "glyph")
+    ns["_bbox"](b, "centering", "glyph")
+    on = [look(a), look(b)]
+    o.HANDLERS[("text", "bbox_centering")][1](a, "layout")
+    ns["_bbox"](b, "centering", "layout")
+    out["center_on_" + name] = on
+    out["center_off_" + name] = [look(a), look(b)]
+# 先后来回切三条 == 只见终值 == 块；居中之后再改文字 / 字号，框跟着现量（不冻结在打开那一刻）
+hot, cold, blk = (ax.text(0.5, 0.5, "Hx", bbox=dict(boxstyle=Centered(pad=0.5))) for _ in range(3))
+for prop, v in (("centering", "glyph"), ("rounded", False), ("pad", 0.9), ("centering", "layout"),
+                ("rounded", True), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](hot, v)
+    ns["_bbox"](blk, prop, v)
+for prop, v in (("pad", 0.9), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](cold, v)
+fig.canvas.draw()  # 先按旧文字画过一次：之后的改动必须重新量（不许把第一次量的结果留着）
+for t in (hot, cold, blk):
+    t.set_text("Late\\nedit")
+    t.set_fontsize(17)
+fresh = ax.text(0.5, 0.5, "Late\\nedit", fontsize=17, bbox=dict(boxstyle=Centered(pad=0.5)))
+for prop, v in (("pad", 0.9), ("centering", "glyph")):
+    o.HANDLERS[("text", "bbox_" + prop)][1](fresh, v)
+out["seq_center"] = [look(hot, True), look(cold, True), look(blk, True), look(fresh, True)]
+# 存档快照不收居中样式（类不在 matplotlib 里）：照用户自定义框样式的老路放弃、退回脚本跑完的样子，不悄悄落成普通框
+import figcapture
+out["snapshot_allowed"] = [figcapture.save_moment_module_allowed(type(x).__module__, type(x).__qualname__)
+                           for x in (hot.get_bbox_patch().get_boxstyle(), blk.get_bbox_patch().get_boxstyle())]
+# 字符归类逐码位一致（块里另写一份 CJK 区间，引擎取 mixedtext.CJK_CHAR）
+import glyphbox
+out["kind_mismatch"] = [chr(c) for c in range(0x20, 0x30000)
+                        if chr(c).isprintable() and ns["_tv_glyph_kind"](chr(c)) != glyphbox._kind(chr(c))][:5]
 print(json.dumps(out))
 """
 
@@ -573,9 +623,9 @@ print(json.dumps(out))
 @real_worker
 def test_block_bbox_matches_the_engine():
     """严格同源对：块里的 `_bbox`（现建的框不可见、只有 visible 显示、默认值）↔ `overrides` 的 bbox_* handler。"""
-    tree = ast.parse(scriptadjust._RUNTIME)
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_bbox")
-    src = ast.get_source_segment(scriptadjust._RUNTIME, node)
+    src = scriptadjust._needed(
+        "_bbox"
+    )  # `_bbox` 连同它用到的居中样式（块里的闭包，与导出脚本同一份）
     env = {**os.environ, "PYTHONPATH": str(Path(exportjob.__file__).parent)}
     done = subprocess.run(
         [WORKER_PY, "-c", _BBOX_PAIR, src],
@@ -587,8 +637,8 @@ def test_block_bbox_matches_the_engine():
     got = json.loads(done.stdout.strip().splitlines()[-1])
     for prop, pair in got.items():
         if prop.startswith("seq_"):
-            assert pair[0] == pair[1] == pair[2], prop
-        elif not prop.startswith("untouched_"):
+            assert all(x == pair[0] for x in pair), prop
+        elif not prop.startswith(("untouched_", "kind_", "snapshot_")):
             engine, block = pair
             assert engine == block, prop
     assert got["off"] == [None, None]
@@ -599,6 +649,16 @@ def test_block_bbox_matches_the_engine():
     assert got["seq_custom"][0][5:] == ["Centered", 0.9]
     assert got["seq_larrow"][0][5:] == ["LArrow", 0.9]
     assert got["rescripted"][0][5:] == ["Square", 0.9]
+    assert got["centering"][0][5:] == ["glyph-square", 0.3]  # 现建的框是方框
+    for i in range(4):  # 居中真的动了框（不是两边都没生效而相等）
+        assert got[f"center_{i}"][0][5] == "glyph-round", i
+    assert got["center_on_custom"][0][5:] == ["glyph-round", 0.5]
+    assert got["center_on_larrow"][0][5:] == ["glyph-square", 0.5]
+    assert got["center_off_custom"][0][5:] == ["Centered", 0.5]
+    assert got["center_off_larrow"][0][5:] == ["LArrow", 0.5]
+    assert got["seq_center"][0][5:7] == ["glyph-round", 0.9]
+    assert got["kind_mismatch"] == []
+    assert got["snapshot_allowed"] == [False, False]
 
 
 # ---------------------------------------------------------------------- 表态

@@ -162,12 +162,20 @@ def latest_session(data_dir: Path | None) -> str | None:
     return best[1] if best else None
 
 
+def _isolated_dirs_env(data_dir: Path) -> dict:
+    """数据目录与配置目录一并隔离：macOS 上配置目录（最近项目等）不跟着 TAVOTTO_DATA_DIR 走（#2869）。"""
+    return {
+        "TAVOTTO_DATA_DIR": str(data_dir),
+        "TAVOTTO_CONFIG_DIR": str(data_dir.parent / (data_dir.name + "-config")),
+    }
+
+
 def judge(run_dir: Path, journal_id: str, data_dir: Path | None = None) -> dict:
     """对 run_dir/fig.py 现在画出来的图按 journal_id 判分。
 
     给了 `data_dir`（B 组）且 agent 在 Tavotto 里留下过会话：按落盘记录恢复**最后那个会话**判分——
     脚本现状 + 会话里的修改，就是用户在 Tavotto 里导出会得到的图；没有会话就照常只跑 fig.py。"""
-    m = Mcp(run_dir, {"TAVOTTO_DATA_DIR": str(data_dir)} if data_dir else None)
+    m = Mcp(run_dir, _isolated_dirs_env(data_dir) if data_dir else None)
     try:
         sid = latest_session(data_dir)
         via = "session"
@@ -462,7 +470,7 @@ def cmd_run(args) -> None:
             data_dir = RUNS / args.cond / "_data" / f"{item}__{jid}"
             shutil.rmtree(data_dir, ignore_errors=True)
             data_dir.mkdir(parents=True)
-            write_config(work, mcp_cmd(), {"TAVOTTO_DATA_DIR": str(data_dir)})
+            write_config(work, mcp_cmd(), _isolated_dirs_env(data_dir))
             prompt = PROMPT_B.format(label=label, jid=jid, rules=rules)
             rec["prompt_rev"] = PROMPT_B_REV
         rec["agent"] = opencode(work, prompt)
