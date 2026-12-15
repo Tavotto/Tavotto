@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Spinner } from '@/components/ui/Spinner'
 import { SummaryRow } from '@/components/ui/SummaryRow'
@@ -28,7 +29,7 @@ function BuildRow({ fileId }: { fileId: string }) {
   const title = useFileTitle(fileId)
   return (
     <li data-build-row={fileId} className="flex h-9 items-center gap-2 px-3">
-      <Spinner size={14} className="text-ink-3" />
+      <Spinner size={ICON_SIZE.sm} className="text-ink-3" />
       <span className="min-w-0 flex-1 text-sm text-ink" title={title}>
         <MiddleEllipsis text={title} title={false} />
       </span>

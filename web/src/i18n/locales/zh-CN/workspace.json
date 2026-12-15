@@ -618,9 +618,7 @@
   "panelBadge": {
     "approxPreview": "近似预览",
     "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
-    "cold": "冷启动中，可能需要几分钟…",
     "error": "渲染失败",
-    "firstBuild": "首次构建中…",
     "memoryEfficientPreview": "低内存编辑预览",
     "memoryEfficientPreviewHint": "图形较复杂，Tavotto 已改用低内存编辑预览。导出质量不受影响。",
     "nativeInconsistent": "有改动没能还原，重新运行原命令可继续编辑",
