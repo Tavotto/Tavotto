@@ -43,9 +43,20 @@ window.__editResult = new Promise(resolve => {
     }
     const start = event.timeStamp;
     const delivery = performance.now() - start;
+    // Chrome and WebView2 can dispatch the same key promptly but present
+    // very different frames. A blur happens inside the Enter handler, after
+    // submit. Observe the transform there without forcing a synchronous layout.
+    let blur = null, transformedAtBlur = null, mutation = null, frame = null;
+    input.addEventListener('blur', () => {
+      blur = performance.now() - start;
+      transformedAtBlur = before.isConnected && before.hasAttribute('transform');
+    }, {once:true, capture:true});
+    requestAnimationFrame(() => { frame = performance.now() - start; });
     let first = null;
     let preview = null;
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver(records => {
+      if (mutation === null && records.some(r => r.target === before && r.attributeName === 'transform'))
+        mutation = performance.now() - start;
       const current = title();
       if (!current || !current.getClientRects().length) return;
       if (first === null && Math.abs(current.getBoundingClientRect().width - width) > 1)
@@ -76,7 +87,7 @@ window.__editResult = new Promise(resolve => {
           new URL(entry.name, location.href).pathname === '/api/engine/render');
         const resource = entries.length === 1 ? entries[0] : null;
         resolve({
-          size, delivery, first, preview, exact, afterFrames,
+          size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame,
           requestStart: resource ? resource.startTime - start : null,
           responseEnd: resource ? resource.responseEnd - start : null,
           stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
@@ -152,6 +163,9 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
     print("SVG transform before replacement", sum(row["preview"] is not None for row in rows))
+    print(
+        "Title already transformed at blur", sum(row["transformedAtBlur"] is True for row in rows)
+    )
     for key in ("delivery", "first", "exact", "afterFrames"):
         times = sorted(row[key] for row in rows)
         print(key, {f"p{p}": times[math.ceil(p * len(times) / 100) - 1] for p in [50, 95, 99]})
