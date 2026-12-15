@@ -1397,7 +1397,7 @@ def plan(
     dists: distmeta.Index | None | object = _AUTO,
     coverage: Callable[[tuple[str, ...]], dict | None] | None = None,
     user_specified: Mapping[str, str] | None = None,
-    run_env_replaceable: bool | None = None,
+    run_env_replaceable: bool | Callable[[], bool] | None = None,
     extra_imports: tuple[str, ...] = (),
 ) -> JointPlan:
     """拼一份联合计划。`facts` 是**此刻会跑脚本的**解释器的事实（缺什么按它量——门问的是
@@ -1421,6 +1421,7 @@ def plan(
     不必有一条被 AST 认出的 import 指到它；目标里没有、或装着的版本不满足声明的约束，就进 `requirements`。`run_env_replaceable`
     说此刻跑脚本的环境是不是 Tavotto 自己的（受管代 / 内置 runtime / 尚未落盘的新一代）：是，**相关的**差集（见 `declared_gaps`）才让计划
     `ready`；不是（用户交给我们的系统解释器；缺省 None = 受管目标一律视为是）只记录偏差、不为它动手。用户自己的 venv 目标永不并入 roots。
+    也可传只读查询，仅当相关差集足以改变计划状态时求值一次。
     `extra_imports`：运行时观察到缺了的顶层模块名（转换校验运行报 `missing_dependency` 点名的、静态看不见的惰性依赖），
     并入扫描当作入口脚本的顶层 import，之后走与静态 import 完全相同的来源判决（`importscan.scan(extra_imports=)`）。
     同一个 import 名有多个互斥发行包（`cv2`）时，项目声明点名的那个胜出，点名了两个 = `dependency_conflict`（roots 不与 curated 取并集）。"""
@@ -1474,10 +1475,6 @@ def plan(
     hash_mode = any(it.hashes for it in selection.requirements)
     # 声明 roots 只服务受管环境（用户自己的 venv 是只进不退的原地安装，不为声明多几项去改它）；hash 模式下整份选中集合本来就都装
     roots_active = target_kind == TARGET_MANAGED and not hash_mode
-    # 「计划能不能因声明而 ready」只看目标是不是受管环境：hash 模式整份锁本来就都装，相关缺口同样值得启动一次安装
-    replaceable = target_kind == TARGET_MANAGED and (
-        True if run_env_replaceable is None else bool(run_env_replaceable)
-    )
     arbitrated, _ = _arbitrate_providers(scan.classes, by_name, None)
 
     # ---- 每个第三方 import 的来源判决（present / absent / open）-----------------------------
@@ -1853,13 +1850,22 @@ def plan(
     # blocked 优先于「没缺的」：选中的声明里有 unsupported / 矛盾 / 缺 hash / 目标量不出，这份
     # 计划就不能自称完整——哪怕此刻什么都不缺（Codex #459 P2）。要不要装看 `missing`。
     gaps = _declared_gaps(by_name, installed if facts is not None else None, relevant)
+
     # 相关的差集 + 此刻跑脚本的是我们自己的环境 + 目标里确实没有 → 值得启动一次真实的安装任务（不只是改 requirements 数组）
-    root_trigger = replaceable and any(
-        g["relevant"] and g["distribution"] in declared_install for g in gaps
-    )
+    # 判断运行环境归属可能要探测系统、读取私有 Python 的清单。只在它决定
+    # ready 与否时才问。hash 模式同样要问，不能用 roots_active 代替受管目标。
+    def trigger_for_declared_gap() -> bool:
+        if target_kind != TARGET_MANAGED or not any(
+            g["relevant"] and g["distribution"] in declared_install for g in gaps
+        ):
+            return False
+        if callable(run_env_replaceable):
+            return run_env_replaceable()
+        return True if run_env_replaceable is None else run_env_replaceable
+
     if blocked:
         status = STATUS_BLOCKED
-    elif missing or root_trigger:
+    elif missing or trigger_for_declared_gap():
         status = STATUS_READY
     else:
         status = STATUS_NOTHING_NEEDED

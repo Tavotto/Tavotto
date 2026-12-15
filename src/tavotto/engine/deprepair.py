@@ -1345,7 +1345,7 @@ def _fresh_generation_joint(project: str, script: str) -> depplan.JointPlan | No
         groups=depplan.selected_groups_setting(project),
         install_facts=install,
         coverage=_coverage_reader(facts),
-        run_env_replaceable=_run_env_ours(project, facts),
+        run_env_replaceable=lambda: _run_env_ours(project, facts),
     )
 
 
@@ -4843,7 +4843,7 @@ def joint_plan_for(
         groups=groups,
         install_facts=install_facts,
         coverage=_coverage_reader(facts),
-        run_env_replaceable=_run_env_ours(root, facts),
+        run_env_replaceable=lambda: _run_env_ours(root, facts),
         extra_imports=extra_imports,
     )
     return _with_scope_check(root, script, plan, target_kind, scope_policy), target_kind, python
@@ -4995,7 +4995,7 @@ def create_joint_plan(
             install_facts=install_facts,
             coverage=_coverage_reader(facts),
             user_specified=user_specified,
-            run_env_replaceable=_run_env_ours(root, facts),
+            run_env_replaceable=lambda: _run_env_ours(root, facts),
             extra_imports=extra_imports,
         )
     except depplan.UserSpecifiedRejected as exc:
