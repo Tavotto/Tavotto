@@ -137,6 +137,7 @@ const RULES: Rule[] = [
     spares: '<div className="hover:bg-surface-hover" />',
     exempt: {
       '/src/components/ai/AttachCards.tsx': { count: 4, why: '改图助手附件卡的悬停摆正 + 抬起（translateY -2px，motion-reduce 下回 0；用户 2026-11-11 裁决，ADR 0175）' },
+      '/src/components/ui/Toggle.tsx': { count: 1, why: '开关按住时钮朝行进方向拉长 2px（开态同时左移 2px，让远端不动；用户 2026-12-15 选定 A1 原型）' },
       '/src/components/ui/Card.tsx': { count: 6, why: 'lift 变体（用户 2026-10-15 裁决）：hover / 聚焦各 -translate-y-0.5 + scale-(--card-lift-scale)（≤2px、≤1.02，读 index.css 变量，foundationPrimitives.test 钉上限）、按下 translate-y-0 / scale-100' },
     },
   },
