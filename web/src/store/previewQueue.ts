@@ -2,7 +2,7 @@ import type { ProjectEpochGuard } from '@/lib/projectEpoch'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import type { FigureDocument } from '@/types/document'
 
-// 只管理尚未发出的工作。已发送请求的取消、错误和结果一律归 renderStore。
+// 负责预览排队和静默试画的生命周期。画布请求发出后的取消、错误和结果归 renderStore。
 // 独立于两个 store，切项目、换环境及源失效都能同步释放闭包和定时器。
 type Ticket = { fileId: string; panelId: string; key: string }
 type Job = Ticket & {
@@ -175,12 +175,13 @@ export function trialAfterPreviews<T>(
 async function drain(group: string, job: Job | Trial) {
   const previous = sending.get(group)
   if (previous) releaseTrials(previous)
-  const first = job.send()
-  if (!first) return
+  // send 会同步发布 rendering，订阅者可能立刻为同源副本排期。
+  // 在发布前占好位置，否则新队列会被首个请求覆盖。
   const queue: Queue = { active: job, waiting: new Map() }
   sending.set(group, queue)
   try {
-    await first
+    const first = job.send()
+    if (first) await first
     while (job.owner.still() && sending.get(group) === queue) {
       const next = takeNext(queue.waiting) ?? queue.trial
       if (!next) break

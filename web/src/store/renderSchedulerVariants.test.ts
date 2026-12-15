@@ -47,6 +47,28 @@ describe('同源副本的渲染顺序', () => {
     useDocumentStore.setState({ doc: original })
   })
 
+  it('首个请求同步发布绘制状态时，订阅者重入仍排在同一队列', async () => {
+    let requested = false
+    const unsubscribe = useRenderStore.subscribe(() => {
+      if (!requested && entry(a).status === 'rendering') {
+        requested = true
+        send(b)
+      }
+    })
+    try {
+      send(a)
+      expect(requested).toBe(true)
+      expect(sent()).toEqual(['red'])
+      send(c)
+      finish()
+      await settled()
+      expect(sent()).toEqual(['red', 'blue', 'green'])
+      for (const p of [a, b, c]) expect(entry(p).status).toBe('ready')
+    } finally {
+      unsubscribe()
+    }
+  })
+
   it('同文件轮流画，重复的等候变体只画一次，其他文件不等', async () => {
     const other = panel('other', 'black', 'other.pdf')
     send(a, b, c, b, other)
