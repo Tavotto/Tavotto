@@ -774,17 +774,25 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   const [shown, expected] = await Promise.all([queued.json(), direct.json()])
   expect(shown.manifest.elements.length).toBeGreaterThan(0)
   expect(shown.manifest).toEqual(expected.manifest)
-  const sameTitle = await page.evaluate(({ svg, gid }) => {
+  const sameTitle = await page.evaluate(({ svg, response, gid }) => {
     const shape = (root: ParentNode) => {
       const n = root.querySelector(`[id="${gid}"]`)
       if (!n) throw new Error('渲染结果中缺少标题')
       return n
     }
-    // 与画布一样按 SVG 解析，逐个比较字形引用、路径和变换，避免 HTML/XML 序列化差异。
-    const ref = new DOMParser().parseFromString(svg, 'image/svg+xml')
-    return shape(document.querySelector('[data-element-svg]')!).isEqualNode(shape(ref))
-  }, { svg: expected.svg as string, gid: title.id })
-  expect(sameTitle).toBe(true)
+    // XML 会把属性换行读成空格，画布按 HTML 挂载会保留。分别要求两条路径逐节点完全相同。
+    const xml = (value: string) => new DOMParser().parseFromString(value, 'image/svg+xml')
+    const direct = shape(xml(svg))
+    const display = document.querySelector('[data-element-svg] svg')!
+    const template = document.createElement('template')
+    template.innerHTML = svg
+    return {
+      response: shape(xml(response)).isEqualNode(direct),
+      canvas: shape(xml(display.outerHTML)).isEqualNode(direct),
+      mounted: shape(display).isEqualNode(shape(template.content)),
+    }
+  }, { svg: expected.svg as string, response: shown.svg as string, gid: title.id })
+  expect(sameTitle).toEqual({ response: true, canvas: true, mounted: true })
   await assertSwap(initial, await display.getAttribute('data-display-key'))
   expect(net.log.renders).toHaveLength(2)
 })
