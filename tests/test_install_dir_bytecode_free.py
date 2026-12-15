@@ -37,11 +37,13 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
-from support import bridgekit
+from support import bridgekit, windows_temp
 from tavotto.engine import discover, execspec, pool, projectenv, runtime
 
 SRC_PKG = Path(projectenv.__file__).resolve().parents[1]  # …/src/tavotto
@@ -70,33 +72,57 @@ def _pycs(root: Path) -> list[str]:
 
 
 @pytest.fixture
-def install(tmp_path, request) -> Path:
+def install(tmp_path) -> Iterator[Path]:
     """模拟的安装目录：`<install>/tavotto/…`，拷完先证明里面一个 .pyc 都没有。"""
-    if os.name == "nt":
-        # WinLab 默认未开长路径。pytest 在 TEMP 下又套了三层目录，连同
-        # 应用内的图快照文件名会超过 MAX_PATH。照搬完整资源，只缩短安装前缀。
-        import tempfile
-
-        from tavotto.engine import atomicio
-
-        folder = Path(tempfile.mkdtemp(prefix="ti")).resolve()
-
-        def cleanup() -> None:
-            # 等系统在进程退出后释放读句柄。用同一份有限的重试预算，仍占用则上报。
-            atomicio.retry_windows_replace(lambda: shutil.rmtree(folder))
-
-        request.addfinalizer(cleanup)
-        root = folder / "_internal"
-    else:
-        root = tmp_path / "Fake.app" / "Contents" / "Resources" / "_internal"
-    root.mkdir(parents=True)
-    shutil.copytree(
-        SRC_PKG,
-        root / "tavotto",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "web"),
+    # WinLab 没开长路径。完整资源 + pytest 自动生成的目录层次会超过 MAX_PATH。
+    parent = (
+        windows_temp.python_tree("ti")
+        if os.name == "nt"
+        else nullcontext(tmp_path / "Fake.app" / "Contents" / "Resources")
     )
-    assert _pycs(root) == [], "前提：拷出来的安装目录是干净的"
-    return root
+    with parent as folder:
+        root = folder / "_internal"
+        root.mkdir(parents=True)
+        shutil.copytree(
+            SRC_PKG,
+            root / "tavotto",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "web"),
+        )
+        assert _pycs(root) == [], "前提：拷出来的安装目录是干净的"
+        yield root
+
+
+def test_python_tree_cleanup_waits_only_for_transient_windows_sharing_locks(monkeypatch, tmp_path):
+    original = shutil.rmtree
+    calls = []
+    delays = []
+    failures = [32, 33]
+
+    def blocked(path):
+        calls.append(path)
+        if failures:
+            error = PermissionError("busy")
+            error.winerror = failures.pop(0)
+            raise error
+        original(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(windows_temp.tempfile, "tempdir", str(tmp_path))
+        patch.setattr(windows_temp.shutil, "rmtree", blocked)
+        patch.setattr(windows_temp.time, "sleep", delays.append)
+        with windows_temp.python_tree("ok") as first:
+            (first / "probe").touch()
+        assert not first.exists() and calls == [first] * 3
+        failures[:] = [5]
+        with pytest.raises(PermissionError), windows_temp.python_tree("denied") as denied:
+            pass
+        assert calls.count(denied) == 1
+        failures[:] = [32] * 20
+        with pytest.raises(PermissionError), windows_temp.python_tree("busy") as busy:
+            pass
+        assert calls.count(busy) == 11 and sum(delays[2:]) == pytest.approx(2.75)
+    original(denied)
+    original(busy)
 
 
 @pytest.fixture
