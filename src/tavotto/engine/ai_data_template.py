@@ -3366,6 +3366,7 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         f"COLS = {list(recipe.y)!r}",
         f"CLABEL = {(next(iter(units)) if len(units) == 1 else '')!r}",
         f"CMAP = {FIELD_SEQUENTIAL_CMAP!r}",
+        f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
     ]
     L += ["", "", "def main():"]
     main_at = len(L)
@@ -3374,10 +3375,12 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     L += ["    d = matrix_data(header, rows, X, COLS)"]
     L += _rc_lines(style, False)
     L += [
+        # 色阵栅格化（坐标轴、文字仍是矢量）：矢量的相邻色块在阅读器里会被抗锯齿出不规则的细白缝
+        '    plt.rcParams["savefig.dpi"] = RASTER_DPI',
         f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
         "    art = ax.pcolormesh(",
         '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,',
-        f"        label=make_label({tag!r}),",
+        f"        rasterized=True, label=make_label({tag!r}),",
         "    )",
         "    ax.set_xticks([i + 0.5 for i in range(len(d['cols']))])",
         "    ax.set_xticklabels(d['cols'])",
@@ -3386,6 +3389,8 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         "    ax.tick_params(length=0)",
         "    ax.invert_yaxis()",
         "    bar = fig.colorbar(art, cax=make_axes_locatable(ax).append_axes('right', size='4%', pad=0.08))",
+        "    bar.ax.tick_params(direction='out')  # 刻度朝外，不压在色带上",
+        "    bar.solids.set_rasterized(True)",
         "    if CLABEL:",
         "        bar.set_label(CLABEL)",
     ]
