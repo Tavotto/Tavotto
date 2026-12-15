@@ -125,7 +125,7 @@ it('部分达到：一行替换原来的摘要句（待确认时没有「改脚�
   await put(entry('a'))
   await render(<ChangePlanTranscript panelId="p1" />)
   const card = q('[data-change-plan-card="ready"]')!
-  expect(card.textContent).toContain('62 处文字中，已改为 7 pt 的有 11 处；其余 51 处需修改脚本。')
+  expect(card.textContent).toContain('已将 11 处文字改为 7 pt，另有 51 处未能改到。')
   expect(card.textContent).not.toContain('改了')
   expect(q('[data-change-plan-run-script]')).toBeNull()
 })
@@ -136,7 +136,7 @@ it('部分达到且已应用：同一句后面接「剩下的改脚本来做 ›
   const link = q('[data-change-plan-card="applied"] [data-change-plan-run-script]')!
   // 部分达到：不用表示成功的绿勾
   expect(q('[data-change-plan-card="applied"] svg.text-ok')).toBeNull()
-  expect(link.closest('p')!.textContent).toBe('62 处文字中，已改为 7 pt 的有 11 处；其余 51 处需修改脚本。 剩下的改脚本来做 ›')
+  expect(link.closest('p')!.textContent).toBe('已将 11 处文字改为 7 pt，另有 51 处未能改到。 剩下的改脚本来做 ›')
   await act(async () => link.click())
   expect(run).toHaveBeenCalledWith('a')
   await put(entry('a', { ...applied, scriptStarted: true }))
@@ -159,14 +159,14 @@ it('没有批量规则：卡片原样（改了 N 处）', async () => {
 
 it('说法：字号 7 pt、字体名原样、别的属性用通用句、多条规则合计；取消勾选过的组不再适用', () => {
   const e = (cov: ChangePlan['coverage'], over: Partial<PlanEntry> = {}) => entry('x', { plan: PLAN_C(cov), ...over })
-  expect(coverageLine(e([COV({ value: 6.5 })]))).toBe('62 处文字中，已改为 6.5 pt 的有 11 处；其余 51 处需修改脚本。')
+  expect(coverageLine(e([COV({ value: 6.5 })]))).toBe('已将 11 处文字改为 6.5 pt，另有 51 处未能改到。')
   expect(coverageLine(e([COV({ prop: 'fontfamily', value: 'Arial', reached: 62 })]))).toBe('62 处文字已全部改为 Arial。')
   expect(coverageLine(e([COV({ prop: 'tick_fontsize', reached: 62 })]))).toBe('62 处文字已全部改为 7 pt。')
-  expect(coverageLine(e([COV({ prop: 'linewidth', value: 1.5, matched: 18, reached: 12 })]))).toBe('18 处元素中，已改到位的有 12 处；其余 6 处需修改脚本。')
+  expect(coverageLine(e([COV({ prop: 'linewidth', value: 1.5, matched: 18, reached: 12 })]))).toBe('已将 12 处元素改到位，另有 6 处未能改到。')
   expect(coverageLine(e([COV({ prop: 'linewidth', matched: 3, reached: 3 })]))).toBe('3 处元素已全部改到位。')
   const two = e([COV({ matched: 10, reached: 10 }), COV({ prop: 'fontfamily', value: 'Arial', matched: 5, reached: 2 })])
   expect(coverageOf(two)).toEqual({ matched: 15, reached: 12 })
-  expect(coverageLine(two)).toBe('15 处元素中，已改到位的有 12 处；其余 3 处需修改脚本。')
+  expect(coverageLine(two)).toBe('已将 12 处元素改到位，另有 3 处未能改到。')
   expect(coverageShort(two)).toBe(true)
   expect(coverageShort(e([COV({ reached: 62 })]))).toBe(false)
   expect(coverageLine(e([COV()], { unchecked: { g1: true } }))).toBeNull()
@@ -177,10 +177,10 @@ it('说法：字号 7 pt、字体名原样、别的属性用通用句、多条�
 it('英文：自然的说法与单复数', async () => {
   await setLocale('en-US')
   const e = (cov: ChangePlan['coverage']) => entry('x', { plan: PLAN_C(cov) })
-  expect(coverageLine(e([COV()]))).toBe('Of 62 text items, 11 are set to 7 pt; the other 51 need a script change.')
+  expect(coverageLine(e([COV()]))).toBe('11 text items are set to 7 pt; the other 51 could not be changed.')
   expect(coverageLine(e([COV({ reached: 62 })]))).toBe('All 62 text items are set to 7 pt.')
   expect(coverageLine(e([COV({ matched: 1, reached: 1 })]))).toBe('The text item is set to 7 pt.')
-  expect(coverageLine(e([COV({ prop: 'linewidth', matched: 18, reached: 12 })]))).toBe('Of 18 elements, 12 are updated; the other 6 need a script change.')
+  expect(coverageLine(e([COV({ prop: 'linewidth', matched: 18, reached: 12 })]))).toBe('12 elements are updated; the other 6 could not be changed.')
   expect(coverageLine(e([COV({ prop: 'linewidth', matched: 18, reached: 18 })]))).toBe('All 18 elements are updated.')
 })
 

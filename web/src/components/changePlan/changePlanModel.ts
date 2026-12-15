@@ -551,11 +551,13 @@ function coverageValueText(prop: string | undefined, value: unknown): string | n
 export function coverageLine(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'unchecked'>>): string | null {
   const c = coverageOf(e)
   if (!c) return null
-  const noun = cp(c.prop && FONT_PROPS.has(c.prop) ? 'card.coverageNounText' : 'card.coverageNounElement', { count: c.matched })
-  const value = coverageValueText(c.prop, c.value)
   const full = c.reached >= c.matched
+  // 部分达到时句子数的是「已改到的」，单复数跟 reached；全部达到时跟总数
+  const n = full ? c.matched : c.reached
+  const noun = cp(c.prop && FONT_PROPS.has(c.prop) ? 'card.coverageNounText' : 'card.coverageNounElement', { count: n })
+  const value = coverageValueText(c.prop, c.value)
   const key = `card.coverage${full ? 'All' : 'Partial'}${value ? '' : 'Generic'}`
-  return cp(key, { count: c.matched, noun, reached: c.reached, rest: c.matched - c.reached, ...(value ? { value } : {}) })
+  return cp(key, { count: n, noun, reached: c.reached, rest: c.matched - c.reached, ...(value ? { value } : {}) })
 }
 
 /** 卡片上那一句：按几条意见改了几处（还有几条没改） */
