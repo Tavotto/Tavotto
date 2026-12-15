@@ -700,3 +700,76 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   await assertSwap(initial, await display.getAttribute('data-display-key'))
   expect(net.log.renders).toHaveLength(2)
 })
+
+test('渲染和写盘都在途时关闭页面，重开保留主版本并允许恢复本机编辑', async ({ app, page }) => {
+  const { baseURL } = await app()
+  const title = await openKineticsTitle(page, baseURL)
+  await page.mouse.click(title.x, title.y)
+  const size = page.locator('[data-inspector-prop="fontsize"]')
+  const hasSize = (json: string | null, value: number) =>
+    !!json && overridesOf(json, title.id, 'fontsize').includes(value)
+  const setSize = async (value: number) => {
+    await size.fill(String(value))
+    await size.press('Enter')
+  }
+  const saved = page.waitForResponse(r => r.url().includes('/api/autosave/') &&
+    r.request().method() === 'PUT' && hasSize(r.request().postData(), 12.7))
+  await setSize(12.7)
+  const durable = await saved
+  expect(durable.ok()).toBe(true)
+  const slot = new URL(durable.url()).pathname
+  const docId = decodeURIComponent(slot.split('/').at(-1)!)
+  const readSizes = async (p: Page) => {
+    const result = await p.request.get(baseURL + slot)
+    expect(result.ok()).toBe(true)
+    return overridesOf(await result.text(), title.id, 'fontsize')
+  }
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  expect(await readSizes(page)).toEqual([12.7])
+
+  // 两个屏障都消费到这次修改。旧版写盘已成功，这次 PUT 和 render 都不交给后端。
+  const held: Route[] = []
+  const holdEdit = async (route: Route) => {
+    if (hasSize(route.request().postData(), 13.4)) held.push(route)
+    else await route.continue()
+  }
+  await page.route('**/api/engine/render**', holdEdit)
+  await page.route('**/api/autosave/**', holdEdit)
+  await setSize(13.4)
+  await expect.poll(() => held.map(r => r.request().method()).sort()).toEqual(['POST', 'PUT'])
+  const copy = await page.evaluate(id => localStorage.getItem('tavotto.autosave.' + id), docId)
+  expect(hasSize(copy, 13.4)).toBe(true)
+  const context = page.context()
+  await page.close({ runBeforeUnload: false })
+
+  // 第一次只恢复到内存，模拟确认保存前再次退出。第二次仍须有同一份可恢复的编辑。
+  for (const confirm of [false, true]) {
+    const reopened = await context.newPage()
+    try {
+      await reopened.goto(baseURL)
+      const notice = reopened.locator('[data-doc-status-pill="recovery"]')
+      await expect(notice).toBeVisible({ timeout: 30_000 })
+      expect(await readSizes(reopened)).toEqual([12.7])
+      const recover = reopened.locator('[data-recovery-action="recover"]')
+      if (!(await recover.isVisible())) await notice.click()
+      await recover.click()
+      await expect(notice).toHaveCount(0)
+      expect(await readSizes(reopened)).toEqual([12.7])
+      if (!confirm) continue
+
+      const persisted = reopened.waitForResponse(r => new URL(r.url()).pathname === slot &&
+        r.request().method() === 'PUT' && hasSize(r.request().postData(), 13.4), { timeout: 15_000 })
+      await reopened.keyboard.press('ControlOrMeta+s')
+      expect((await persisted).ok()).toBe(true)
+      await reopened.keyboard.press('Escape')
+      expect(await readSizes(reopened)).toEqual([13.4])
+      await reopened.locator('[data-canvas-stage] [data-object-id]').click()
+      await reopened.keyboard.press('Enter')
+      await expectSingleElementSvg(reopened)
+      await expect(reopened.locator('[data-element-svg] [id="axes_0.title"] > g'))
+        .toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/, { timeout: 60_000 })
+    } finally {
+      await reopened.close({ runBeforeUnload: false })
+    }
+  }
+})

@@ -780,7 +780,7 @@ describe('崩溃恢复', () => {
     expect(s().doc.objects).toHaveLength(5)
     expect(s().saveState).toBe('dirty')
     // 两根轴都要置上：`dirty` 是「有改动尚未写入本机自动保存」，恢复进来的
-    // 内容此刻只在恢复槽位里，而那个槽位马上就要被丢掉。只置 saveState 的话
+    // 内容此刻仍靠恢复槽位保管。只置 saveState 的话
     // 画布标签上的未保存圆点不亮，顶栏却说「有未保存修改」。
     expect(s().dirty).toBe(true)
     expect(s().docNotice).toBeNull()
