@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useTimelineStore } from '@/store/timelineStore'
 
 /**
  * 顶栏「保留版本」按钮此刻看得见吗（界面精简提案第 9 条）：看得见时命名框是它的 Popover，
@@ -17,3 +18,23 @@ export const useKeepVersionAnchor = create<{
   fromMenu: false,
   setFromMenu: (fromMenu) => set({ fromMenu }),
 }))
+
+type CtxText = { ctx: string; text: string } | null
+
+/**
+ * 命名框里的草稿 / 失败 / 在途：放在组件外面。窗口宽窄跨过 900px 时，命名框从「保留版本」按钮的 Popover
+ * 换到浮动位置（或反过来），两处各挂一个 `QuickNameBody`——状态放组件里就会随卸载丢掉，打了一半的名字清空
+ * （Codex #2968 P2）。框关上时清草稿与错误（下次打开是空的，与原先卸载即清一致）；在途标记不清，由保存本身收尾。
+ */
+export const useQuickNameDraft = create<{
+  draft: CtxText
+  failure: CtxText
+  busyCtx: string | null
+}>(() => ({ draft: null, failure: null, busyCtx: null }))
+
+export const resetQuickNameDraft = () => useQuickNameDraft.setState({ draft: null, failure: null })
+
+// 框一关（Esc / 点外面 / 存成 / 换项目）就清：不管从哪条路关的
+useTimelineStore.subscribe((s, prev) => {
+  if (prev.namingOpen && !s.namingOpen) resetQuickNameDraft()
+})

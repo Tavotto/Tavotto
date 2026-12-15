@@ -90,6 +90,24 @@ describe('保留版本按钮', () => {
     expect(boxes()).toHaveLength(0)
   })
 
+  it('打了一半的名字跨锚点保留（按钮收起 → 浮动框），关上后再开是空的（Codex #2968 P2）', async () => {
+    await render(true)
+    await act(async () => useTimelineStore.getState().setNamingOpen(true))
+    const type = (el: HTMLInputElement, v: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await act(async () => type(boxes()[0]!.querySelector('input')!, '投稿前'))
+    // 按钮收起（窄窗口 / 排版清空同一条路）：命名框换到浮动位置，草稿还在
+    await act(async () => useDocumentStore.getState().silent((d) => void d.objects.splice(0)))
+    expect(button()).toBeNull()
+    expect(host.querySelector('[data-timeline-quick-name]')).not.toBeNull()
+    expect(host.querySelector<HTMLInputElement>('[data-timeline-quick-name-input]')!.value).toBe('投稿前')
+    await act(async () => useTimelineStore.getState().setNamingOpen(false))
+    await act(async () => useTimelineStore.getState().setNamingOpen(true))
+    expect(host.querySelector<HTMLInputElement>('[data-timeline-quick-name-input]')!.value).toBe('')
+  })
+
   it('空排版：按钮收起，命名框退回浮动位置（总有地方落）', async () => {
     await render(false)
     expect(button()).toBeNull()

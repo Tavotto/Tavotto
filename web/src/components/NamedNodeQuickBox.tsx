@@ -8,7 +8,7 @@ import { saveNamedNode } from '@/lib/timelineCheckpoint'
 import { afterAwait, timelineCtxKey } from '@/lib/timelineContext'
 import { useInFlight } from '@/hooks/useInFlight'
 import { useDocumentStore } from '@/store/documentStore'
-import { useKeepVersionAnchor } from '@/store/keepVersionAnchor'
+import { useKeepVersionAnchor, useQuickNameDraft } from '@/store/keepVersionAnchor'
 import { useTimelineStore } from '@/store/timelineStore'
 
 /**
@@ -37,12 +37,16 @@ export function QuickNameBody({ busyRef, headingId }: { busyRef: MutableRefObjec
   const gen = useTimelineStore((s) => s.gen)
   const docId = useDocumentStore((s) => s.documentId)
   const ctx = timelineCtxKey(gen, docId)
-  const [draft, setDraft] = useState<{ ctx: string; text: string } | null>(null)
+  // 草稿 / 失败 / 在途在组件外（`useQuickNameDraft`）：按钮 Popover 与浮动框之间换锚点时不丢
+  const draft = useQuickNameDraft((s) => s.draft)
   const name = draft?.ctx === ctx ? draft.text : ''
-  const [failure, setFailure] = useState<{ ctx: string; text: string } | null>(null)
+  const failure = useQuickNameDraft((s) => s.failure)
   const error = failure?.ctx === ctx ? failure.text : null
-  const [busyCtx, setBusyCtx] = useState<string | null>(null)
-  const busy = busyCtx === ctx
+  const busy = useQuickNameDraft((s) => s.busyCtx) === ctx
+  const setDraft = (draft: { ctx: string; text: string }) => useQuickNameDraft.setState({ draft })
+  const setFailure = (failure: { ctx: string; text: string }) => useQuickNameDraft.setState({ failure })
+  const setBusyCtx = (f: (c: string | null) => string | null) =>
+    useQuickNameDraft.setState((s) => ({ busyCtx: f(s.busyCtx) }))
   const submitOnce = useInFlight()
   busyRef.current = busy
 
@@ -52,7 +56,7 @@ export function QuickNameBody({ busyRef, headingId }: { busyRef: MutableRefObjec
     // 在途时回车 / 再点一次都不再发（`useInFlight`：与时间线抽屉同一份）
     await submitOnce(at, async () => {
       const after = afterAwait(at)
-      setBusyCtx(at)
+      setBusyCtx(() => at)
       try {
         await saveNamedNode(name)
         // 换走之后才回来的，不关 B 里开着的小框
