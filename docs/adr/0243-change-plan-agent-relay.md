@@ -79,6 +79,10 @@
    接力用最后一次运行的 `coverage` 填；不另加第二行。用户指令不涉及字号时这一行不出现。
    卡片有这一行时不再加第三节「部分要求可能尚未完成」的灰字，只留一行。
 
+接口（#2987 `engine/fontuniform.py`，纯函数，不含图内文字）：`target_pt(instruction)` 识别不了 = None（不核、也不作接力理由）；
+`uneven(manifests, pt)` → `[{role, size, count, gids}]`，不齐个数 = `sum(count)`，「连续两次不减」比这个数；
+续做说明附的清单用 `report(items, pt)` 生成，与单次运行内的修正反馈同形状；卡片那一行与 `coverage(manifests, pt)` 同口径。
+
 保住核对生效的三处（每次接力运行都要）：
 
 1. 传给 `fontuniform.target_pt(...)` 的 `instruction` 是**用户原话**；续做说明另起一段，不替换、不拼接进原话；
