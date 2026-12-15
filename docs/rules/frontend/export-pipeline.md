@@ -43,6 +43,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   （`offers.eps`）、`unavailablePanels`（画布范围画不出的图，点导出前就说）。**缺 route**（validate 还没回来、旧后端、
   算不出）时退回 `exportRoute.ts` 里的 `legacyEmbedsDiskBitmap`——后端判据的镜像，金向量
   `tests/golden/export_route_vectors.json` 看护同源——这是前端里**唯一**还在推算来源的地方，且不比旧行为乐观。
+  勾选 EPS 不替换已选的 PDF 或位图。原图尺寸、透明背景和预检仍按该来源，EPS 在导出时另核 `disk_source_match`。
   画布范围的问题面板（`validationStore`，不在对话框里）不带 route，走退路。看护 `lib/exportRoute.test.ts`、
   `store/exportRouteStore.test.ts`、`components/ExportDialog.test.tsx`（「来源读后端 route」）。
 - **作业活在 `store/exportStore.ts`，不活在对话框里**：关掉弹窗不取消作业。
@@ -118,24 +119,45 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   「完成」（唯一主动作，关对话框）；新的一次导出必须是显式的「再次导出」。重新打开对话框时上一回的
   完成态不留在脚部（回到「开始导出」）。只改呈现，载荷与作业逻辑不动。
 - **两档对话框：左栏预览 + 右栏表单**（2026-10-21，渐进式画布改版）：档位由工作区 `mode` 定（`fast_edit` = 单图，
-  `layout` = 多图；以后改成按图数推出时只换 `ExportDialog` 里 `single` 那一行）。左栏 `ExportPreviewPane` 复用对象头 /
-  缩略图同一份取图（`useFigureThumbSource`），不新起渲染，且显示「预览仅为示意」。
+  `layout` = 多图；以后改成按图数推出时只换 `ExportDialog` 里 `single` 那一行）。左栏 `ExportPreviewPane` 与页签按本次导出选中的面板取图。
   * **整列都是预览区**（2026-10-23，beta 0.19.0b3 反馈「导出页很丑」）：灰底面板从上到下铺满左栏，图在里面按比例 contain、
     **不留边距**（上下或左右顶满，`ExportZoomStage`）；滚轮 / 触控板捏合以指针为中心缩放、放大后可拖动（夹在内容范围内）、双击或右下角小按钮回到适合大小。
     缩放是 CSS 视图状态（不进文档 / 撤销 / 后端）；位图跟着放大换更高档的 `/api/render`（`lib/previewBuckets`，镜像后端 `RENDER_BUCKETS`，
     `px` 只增不减），整版缩略图（`CanvasThumb` 的 `flush` + `pxWidth`）同理按每张面板自己的显示宽度挑档。顶部说明只有一行「名字 · 尺寸」
-    （不复述范围词 / 对象数 / 文件名清单——右栏的文件名输入框与格式勾选已经说了）；「示意 · 非最终文件」与预览尺寸是预览左下角的一枚小标。
+    （不复述范围词 / 对象数 / 文件名清单——右栏的文件名输入框与格式勾选已经说了）；预览角标只标尺寸。
     SVG 的「默认保留文字…」说明已删（导出对话框与设置页都没有，`svgNote` 不再存在）。
-  * **预览画的是改过的那张**（2026-10-26，宣传片录制时发现）：有图内修改的面板（`showsEdits`：有自己的 overrides 且不只是
-    已烙好的基线）在整版预览（页签 + 大预览）里经 `CanvasThumb` 的 `editedPanel` 走 `useVariantPng` 按 overrides 出图；单图预览
-    先用 store 里的引擎 SVG，SVG 不在手边（raster 档 / 被字节预算清掉）也走 `useVariantPng`。出图之前 / 出不来时才挂磁盘图。
-    此前整版预览一律挂 `/api/render`（地址里 `m=` / `pj=` 不随编辑变），改完图打开导出看到的还是旧图。
-    看护：`ExportDialog.test.tsx`「整版预览画的是改过的那张」。
+  * **预览画的是改过的那张**：同一素材放多次时，`exportFigures` 与导出请求按同一规则选取面板。规格与单图 SVG 只认当前项目、当前修改对应的精确渲染。
+    `useExportPanelPreview` 给单图与整版共用，按面板取归档、历史回执、图表或当前 overrides 对应的图。等待重画时不借用旧磁盘图。
+    大预览用 `ExportPreviewScope` 汇总本页的取图、图像解码和标注排字状态。等待与失败在纸面外明确提示。
+    `/api/render` 仍走有界重试。解码失败的变体退出缓存，手动重试只重新加载预览，不提交导出作业。
+    切页撤销上一页的状态，页签和列表缩略图不影响大预览。看护 `ExportDialog.test.tsx`、`e2e/export-parity.spec.ts`。
+    公式未排好时暂时显示源码并提示加载中。网络或排版进程中断时提示重试，新一轮只补排中断的公式，
+    画布与预览共同更新。多行或竖排标注先收到导出轮廓时，仍跟踪画布上的公式是否排好。
+    语法错误按 ADR 0152 保留原文并交预检提示。看护 `canvasThumb.test.tsx`、`e2e/export-preview.spec.ts`。
+    脚本重建后，素材时间、overrides 和 worker 的 rev 都可能没变。导出预览只复用当前副本同一次绘制（精确 manifest 同一引用）的位图，未确认时按当前输入重新取图。
+    没有图内修改的 PDF 也可能在画布上显示重建后的脚本图。`exportSources.livePdfFrame` 只认本项目已跟踪、已画出且未停止的当前变体。
+    预览与 `captureExportSources` 共用这条判据，沿用既有的 savefig 重画记号。路由与导出在冻结输入时取它，不写文档或撤销栈。普通磁盘原件仍按原件处理。
+    变体缓存淘汰不撤销正在显示的图片地址，最后一个使用者离开后再释放。
+    透明背景只对勾选时的项目和文档生效。大预览在 PNG / TIFF 需要去底色时，按面板把全图交给
+    `fetchLayoutPreviewPng`，由导出管线判断能否去底色。保留归档引用、来源约束和本次修改。
+    裁剪、翻转、旋转、透明度和蒙版由预览外框应用一次。缩放不重跑脚本，关闭透明预览后丢弃迟到的响应。
+    原件位图、图表等保持自身透明区域。画布、单图与整版预览共用 `lib/paperBackground` 的两种纸色画棋盘格，
+    稿件预览仍以白纸为底。棋盘格只在屏幕上显示，不写入导出文件。
+    看护见 `ExportDialog.test.tsx` 和 `web/e2e/export-parity.spec.ts` 中的下层标注用例。
+    采用脚本的 PNG 仅有结构性 FRAME 时保留源像素和裁剪像素网格，明确切到重画版（`showsRedraw`）时才用重画结果。来源缓存键与请求使用同一份有效修改。源文件校验失败时沿用画布能显示的磁盘图，导出仍由校验阻止。
+    右键「重新生成」与画布角标共用准入和对照。选定重画后，预览、导出和保存的快照都绑定用户确认的 `reconstructionSha256`，即使只带 FRAME 也一样。重画变更后须重新对照，撤销回原件不挂重画引用。
+    脚本已更新、仍显示未采用 PNG 原件的面板，导出前保留原件，不自动切到磁盘上同组的矢量主文件。用户通过「重新生成」确认新版后才用重画图。
+    静态位图按 `originalExportCrop` 分别对齐四条边到源像素，至少保留一个像素。文档保留连续手势值。
+    画布、命中、预览与请求共用有效裁剪窗，先在源图中裁剪，再在内容框内翻转，最后绕中心旋转。
+    位图图幅已知时，即使没有任何裁剪和标注，也按物理图幅铺满缩略图和预览框。像素宽高比与物理宽高比可能不同，再按像素做一次 contain 会凭空加白边。
+    整版和带标注的原图共用 `CanvasThumb` 的导出预览。横排字与公式按 `lineBox.horizontalBaseline` 明确落在画布和 RenderCore 约定的基线上（ADR 0073），避免 WebKit 将嵌套 tspan 的基线误放到行盒中线。路径文字、竖排、原图字体和自动折行的标注复用导出轮廓。
+    文字框的宽高含描边。`textFrameInsets` 给画布和预览同一份框内距离（内边距加线宽），对应 RenderCore 的 `text_params`。画布用 padding 预留小数线宽，避免浏览器把边框取整后改变折行。横排与竖排遵循同一规则。
+    看护 `ExportDialog.test.tsx`、`e2e/export-parity.spec.ts`（实际取样画布、预览与写出的 PNG、SVG）。
   * **单图**：左栏是导出后的大预览（真实图幅比例 + mm 尺寸）；右栏**没有「输出范围」**，固定 `scope=original`
     （标注 / 序号照常带入），没有要导哪一张的清单。
   * **单图带标注 = `original.objects`**（2026-10-31，QA-WIN-20）：`scope=original` 的请求原本只有图自己，画布上的文字 / 箭头 / 形状进不去。
-    原图口径可用且画布上有**可见**标注（非面板对象）时，`lib/singleExportDoc.singleAnnotatedDocument` 把「图 + 标注」合成一份**页面 = 原图图幅**的文档
-    （面板落 (0,0)、不套用画布缩放 / 裁剪 / 旋转 / 翻转 / 透明度；标注 x/y/w/h 以图内容原点平移、按 图幅 / 画布显示尺寸 缩放，字号 / 线宽 / 内边距 / 描边 / 圆角同比缩放——标注与图的相对大小同画布，与写回 `writeBackAnnotations` 同一口径；图自己的字号照旧不碰）。
+    原图口径可用且画布上有**可见**标注（非面板对象）时，`lib/singleExportDoc.singleAnnotatedDocument` 把「图 + 标注」合成一份**页面 = `originalExportBox` + 留白**的文档
+    （面板落在左、上留白处，保留裁剪 / 旋转 / 翻转 / 透明度，忽略画布缩放。标注 x/y/w/h 以面板左上角平移、按 导出框 / 画布显示尺寸 缩放，字号 / 线宽 / 内边距 / 虚线 / 圆角同比缩放——标注与图的相对大小同画布，与写回 `writeBackAnnotations` 同一口径；图自己的字号照旧不碰）。
     **预览画这份；请求仍是 `scope=original`，`original.objects` 取这份里的标注（`annotationsOf`，z 序；排在图下面的个数进 `objects_below`）**——同一个来源，后端用整版导出那条 RenderCore 合成路径画
     （没有第二套标注绘制，细则见 `docs/rules/backend/export-pipeline.md`）。图幅之外的标注被页面裁掉，不扩大页面。**所有格式照常可选**：EPS 在后端把原图 EPS 嵌进外层 EPS 再叠标注 PostScript，
     标注含半透明等 PS 画不出的效果时该项逐项失败 `eps_annotations_unsupported`（不在前端禁用）；但**点导出前先问**：`lib/epsOpacity.epsTranslucentCount` 数出会进 EPS 叠加层的半透明标注，命中就由 `EpsOpacityPrompt`（`ExportDialog.start()` 里 `epsGate.intercept`）弹「改导出 PDF / EPS 按不透明导出 / 取消」，后者请求带 `eps_opaque: true`（`ExportRequestInput.epsOpaque`，不命中时请求逐字节不变；判据与后端 IR 对齐，看护 `epsOpacity.test.ts` / `EpsOpacityPrompt.test.tsx`）。没有可见标注时请求与从前逐字节相同。
@@ -144,6 +166,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   * **多图**：左栏顶部缩略图条「整版 / 每张图」，有检查提示（除建议级以外的问题所指的对象）的缩略图带橙点；右栏「导出内容」
     = 整版（`scope=canvas`，默认）/ 每张图单独导出（`scope=original`）。**点缩略图只换预览，不改导出内容**；仅在
     「每张图单独导出」下点图只换预览与右栏检查摘要对准的那张。
+    每张图的预览、独立请求和多页 PDF 都由 `clippedFigureDocument` 保留该面板的组蒙版，不带入旁边的标注。
   * **冻结 = 先取齐 route、再在一个同步块里整批建输入**（`ExportDialog.freezeBatch` + `lib/exportBatchInput.buildBatchInput`）：
     ① 逐张 await 它的 export route（只取后端的回答，1.5 s 超时按退路；不读文档、不生成请求输入）；② 之后在**同一个同步块**里
     （没有 await / then / 定时器）对整批图连着调 `buildBatchInput`——同一个同步块里活 store 不可能被用户或后台（`useEngineSync` 一类）改动，
@@ -218,7 +241,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
 带完整 PNG guard 的导出先经既有 `/api/export/validate` 确认 `artifact_sources`，再发同步/
 后台导出；不认识策略的旧服务端不能靠忽略字段发布 legacy 输出。两次请求绑定发起项目。
 确认只表示策略/磁盘字节，不冒充 Figure 准入；有编辑的输出仍由 worker 做初始化验证。
-FRAME 是唯一有效 override 时原图导出保持静态复制语义。畸形 guard 必须变成 prepared
+FRAME 是唯一有效 override 且未选择重画版时，原图导出保持静态复制语义。畸形 guard 必须变成 prepared
 refusal，不能在常驻导出对话框的 React render 中抛出并弄坏文档。每个变体用自己的 guard。
 同 stem PDF 可让仍存在的 PNG 不出现在素材清单；合法且匹配的 PNG guard 可进入既有导出
 预检，由后端校验文件/策略/字节，不能把清单去重当成原件丢失。无 guard 的旧路径不放宽。

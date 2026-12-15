@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import struct
 import subprocess
 import sys
 import time
@@ -272,6 +273,112 @@ def test_api_render_under_the_candidate_serves_a_png_of_the_bucket_width_from_th
     assert cache.renders == renders, "同键第二次请求不该再渲染"
     files = [p for p in (tmp_path / "_cache").glob("*.png") if not p.name.endswith(".part.png")]
     assert len(files) == 1
+
+
+def test_render_rounds_a_fractional_uncropped_width_up_to_the_next_bucket(client, tmp_path):
+    _project(tmp_path)
+    # 裁剪后的显示宽度除以裁剪比例常常不是整数。旧版客户端会直接发小数。
+    resp = client.get("/api/render?id=p1.pdf&w=200.25&transparent=1")
+    assert resp.status_code == 200
+    assert pdfread.decode_png_any(resp.get_data())[0] == 400
+    assert resp.get_data() == client.get("/api/render?id=p1.pdf&w=400&transparent=1").get_data()
+
+
+@pytest.mark.parametrize("mode", ["RGB", "CMYK"])
+def test_jpeg_panel_display_handles_cmyk_without_changing_the_download(client, tmp_path, mode):
+    from PIL import Image
+
+    path = _project(tmp_path) / "Camera.JPG"
+    color = (127, 22, 33, 40) if mode == "CMYK" else (121, 85, 200)
+    Image.new(mode, (48, 32), color).save(path, quality=96)
+    original = path.read_bytes()
+    url = f"/api/file?id={path.name}"
+    display = client.get(url + "&display=1")
+    assert display.status_code == 200
+    if mode == "CMYK":
+        # WebKit 与 Chromium 对同一张 CMYK 照片自行猜测的 RGB 不同。
+        assert display.mimetype == "image/png"
+        w, h, channels, pixels = pdfread.decode_png_any(display.get_data())
+        assert (w, h, channels) == (48, 32, 3)
+        with Image.open(path) as im:
+            assert pixels == im.convert("RGB").tobytes()
+    else:
+        assert display.get_data() == original
+    assert client.get(url).get_data() == original
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("tagged", ["before_idat", "after_idat", "none"])
+def test_png_panel_display_is_upright_without_relying_on_the_browser(client, tmp_path, tagged):
+    """Windows 版 WebKit 不照办 PNG 的 eXIf：带方向的 PNG 显示时由后端摆正，其余回原字节。"""
+    import zlib
+
+    from PIL import Image
+
+    path = _project(tmp_path) / "Mirrored.PNG"
+    stored = Image.new("RGB", (4, 2), (0, 0, 255))
+    stored.putpixel((0, 0), (255, 0, 0))
+    exif = Image.Exif()
+    exif[0x0112] = 2  # 左右镜像
+    stored.save(path, exif=exif.tobytes() if tagged == "before_idat" else None)
+    if tagged == "after_idat":
+        # 浏览器与导出都只认首个 IDAT 前的 eXIf；IDAT 之后的标记不改变显示。
+        data = path.read_bytes()
+        body = exif.tobytes()[6:] if exif.tobytes().startswith(b"Exif") else exif.tobytes()
+        chunk = struct.pack(">I", len(body)) + b"eXIf" + body
+        chunk += struct.pack(">I", zlib.crc32(b"eXIf" + body) & 0xFFFFFFFF)
+        iend = data.rindex(b"IEND") - 4
+        path.write_bytes(data[:iend] + chunk + data[iend:])
+    original = path.read_bytes()
+    url = f"/api/file?id={path.name}"
+    display = client.get(url + "&display=1")
+    assert display.status_code == 200
+    if tagged == "before_idat":
+        assert display.mimetype == "image/png"
+        w, h, channels, pixels = pdfread.decode_png_any(display.get_data())
+        assert (w, h) == (4, 2)
+        step = channels
+        # 镜像后红点在右上角，左上角是蓝色。
+        assert tuple(pixels[(w - 1) * step : (w - 1) * step + 3]) == (255, 0, 0)
+        assert tuple(pixels[0:3]) == (0, 0, 255)
+    else:
+        assert display.get_data() == original
+    assert client.get(url).get_data() == original
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("extension", ["tiff", "pdf"])
+def test_panel_render_retains_source_alpha_without_changing_white_thumbnails(
+    client, tmp_path, extension
+):
+    import io
+
+    import pikepdf
+    from PIL import Image
+
+    path = _project(tmp_path) / f"alpha.{extension}"
+    if extension == "pdf":
+        with pikepdf.new() as doc:
+            page = doc.add_blank_page(page_size=(200, 100))
+            page.Contents = doc.make_stream(b"1 0 0 rg 100 0 100 100 re f")
+            doc.save(path)
+    else:
+        image = Image.new("RGBA", (200, 100))
+        image.paste((255, 0, 0, 255), (100, 0, 200, 100))
+        image.save(path)
+    url = f"/api/render?id={path.name}&w=200"
+    for query, background in [
+        ("", (255, 255, 255, 255)),
+        ("&transparent=1", (0, 0, 0, 0)),
+        ("", (255, 255, 255, 255)),
+    ]:
+        response = client.get(url + query)
+        assert response.status_code == 200
+        rendered = Image.open(io.BytesIO(response.data)).convert("RGBA")
+        assert rendered.getpixel((50, 50))[3] == background[3]
+        if background[3]:
+            assert rendered.getpixel((50, 50)) == background
+        assert rendered.getpixel((150, 50)) == (255, 0, 0, 255)
 
 
 def test_api_render_under_the_candidate_reports_backpressure_as_503_and_other_failures_as_500(
@@ -580,14 +687,14 @@ def test_a_panel_with_overrides_is_rendered_by_the_worker_and_carries_a_receipt(
     seen: dict = {}
     real_produce = rc_job.produce
 
-    def spy(job, tmp_dir, *, sources, provider, host=None, math=None):
+    def spy(job, tmp_dir, *, sources, **kwargs):
         class Spy:
             def resolve(self, obj):
                 fs = sources.resolve(obj)
                 seen[str(obj.get("id"))] = fs
                 return fs
 
-        return real_produce(job, tmp_dir, sources=Spy(), provider=provider, host=host, math=math)
+        return real_produce(job, tmp_dir, sources=Spy(), **kwargs)
 
     monkeypatch.setattr(rc_job, "produce", spy)
     spec = _canvas(formats=["pdf"])

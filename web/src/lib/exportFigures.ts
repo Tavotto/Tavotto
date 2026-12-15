@@ -112,10 +112,12 @@ export function listExportableFigures(): ExportableFigure[] {
   const out: ExportableFigure[] = []
   const seen = new Set<string>()
 
+  // 同一文件只列一次，位置不变。预览、命名和请求都取当前选中的实例（与 findExportPanel 同源）。
+  const selected = contextPanel()
   const pushPanel = (p: PanelObject) => {
     if (seen.has(p.fileId)) return
     seen.add(p.fileId)
-    out.push(figureOfPanel(p))
+    out.push(figureOfPanel(selected?.fileId === p.fileId ? selected : p))
   }
   doc.doc.objects.filter(isPanel).forEach(pushPanel)
   for (const c of doc.canvases) {

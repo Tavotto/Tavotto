@@ -127,6 +127,15 @@ def test_a_tall_formula_widens_only_its_own_column_and_short_ones_change_nothing
     assert [c.cx for c in plain.columns] == pytest.approx(want)
 
 
+def test_an_inside_border_reduces_the_vertical_line_length_and_offsets_the_ink():
+    obj = _obj(HAN[:3], h_mm=31 / MM, border_pt=1.5)
+    plain = vertical.layout_text(obj, _fake_faces())
+    framed = vertical.layout_text(dict(obj, border_color="#777777"), _fake_faces())
+    assert (len(plain.columns), len(framed.columns)) == (1, 2)
+    assert framed.columns[0].cx == pytest.approx(plain.columns[0].cx - 1.5)
+    assert framed.columns[0].top == pytest.approx(plain.columns[0].top + 1.5)
+
+
 def test_padding_shrinks_the_column_length_and_insets_the_first_column():
     faces = _fake_faces()
     block = vertical.layout_text(_obj(HAN, h_mm=30.0, padding_mm=10.0), faces)
@@ -418,7 +427,10 @@ def test_background_and_border_follow_the_box_not_the_columns(provider, tmp_path
     group = compiled.page.children[0]
     path = group.children[0]
     xs = [s[1] for s in path.segments if len(s) > 1]
-    assert min(xs) == pytest.approx(20.0 * MM) and max(xs) == pytest.approx(60.0 * MM)
+    # 画布框对应的是描边外缘。路径是描边中心线，左右各距框边半个线宽。
+    assert path.fill is not None and path.stroke.width == pytest.approx(1.0)
+    assert min(xs) - path.stroke.width / 2 == pytest.approx(20.0 * MM)
+    assert max(xs) + path.stroke.width / 2 == pytest.approx(60.0 * MM)
 
 
 def test_formula_is_a_sideways_block_in_the_column(provider, tmp_path):

@@ -201,7 +201,7 @@ function Bar() {
           ? { left: `calc((100% - ${coveredRight}px) / 2)`, maxWidth: `calc(100% - ${coveredRight}px - 1.5rem)` }
           : undefined
       }
-      className="pointer-events-auto absolute bottom-3 left-1/2 z-canvas-chrome flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-surface p-1 shadow-pop"
+      className="pointer-events-auto absolute bottom-3 left-1/2 z-canvas-chrome flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-0.5 rounded-full glass-chrome p-1 shadow-pop"
     >
       {/* 工具（模式）：32 圆形图标钮，名字在气泡与读屏里；激活 = 墨色实底 + 实心图标 + aria-pressed
           （2026-10-07 设计审计 §10.1）。此前与一次性动作同为 28 的带字钮、激活只是一层 10% 灰 */}

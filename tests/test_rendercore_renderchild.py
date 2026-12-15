@@ -711,6 +711,56 @@ def test_real_child_renders_by_width_and_by_dpi_with_round_sizes(real_host):
 
 
 @real
+def test_native_grid_cannot_override_page_geometry_or_pixel_budgets(real_host, tmp_path):
+    """先在父侧挡住不合理的尺寸，再直接请求 child，确保它也独立核对真实页框和分配预算。"""
+    pdf = FIXTURE / "page.pdf"  # 实际 270 × 160 pt
+    before = real_host.requests
+    real_host.max_pixels = 270 * 160
+    for grid, code in (
+        ((272, 160), "bad_request"),
+        ((270, -1), "bad_request"),
+        ((270, 161), "pixel_budget_exceeded"),
+    ):
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.render(
+                pdf,
+                dpi=72,
+                page_size_pt=(270, 160),
+                native_grid=rc.NativeGrid(size_px=grid, sampling=None),
+            )
+        assert exc.value.code == code and real_host.requests == before
+    target = tmp_path / "bad.rgba"
+    for grid, code in (((272, 160), "bad_request"), ((270, 161), "pixel_budget_exceeded")):
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.request(
+                "render",
+                pdf=str(pdf),
+                out=str(target),
+                dpi=72,
+                native_grid=rc.NativeGrid(size_px=grid, sampling=None),
+                max_pixels=real_host.max_pixels,
+            )
+        assert exc.value.code == code
+        assert not target.exists()
+    for axes in ((72, 72.1), (71.9, 71.9), (72, 36), (72, 0), (72, "x"), (72,)):
+        native = {"size_px": (270, 160), "dpi_xy": axes}
+        before = real_host.requests
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.render(pdf, dpi=72, page_size_pt=(270, 160), native_grid=native)
+        assert exc.value.code == "bad_request" and real_host.requests == before
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.request("render", pdf=str(pdf), out=str(target), dpi=72, native_grid=native)
+        assert exc.value.code == "bad_request"
+        assert not target.exists()
+    for sampling in ((1, 1, 1.5, 0), (1, -1, 0, 0), (2, 1, 0, 0), (1, 1, 0, "x")):
+        native = {"size_px": (270, 160), "sampling": sampling}
+        with pytest.raises(rc.RenderChildError) as exc:
+            real_host.request("render", pdf=str(pdf), out=str(target), dpi=72, native_grid=native)
+        assert exc.value.code == "bad_request"
+        assert not target.exists()
+
+
+@real
 def test_real_child_transparent_render_has_straight_alpha_and_white_render_is_opaque(real_host):
     """透明：没画到的地方 alpha 0；page.pdf 里 α=0.5 的红矩形单独落在透明底上时 alpha≈128 且颜色是**straight**
     的红 (255,0,0)——预乘会给 (128,0,0)。白底：RGB 三通道，同一点是红以 0.5 合成到白 (255,128,128)。"""

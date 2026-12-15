@@ -1699,13 +1699,26 @@ def _bbox(t, prop, value):
         patch = t.get_bbox_patch()
     if prop in ("pad", "rounded"):
         style = patch.get_boxstyle()
+        # Always derive from the script's own box style (a custom subclass, larrow, ...), kept on the patch
+        # with the style we last wrote; a style that is neither means the script set a new one since.
+        base, written = getattr(patch, "_tv_script_boxstyle", None) or (None, None)
+        if base is None or (style is not base and style is not written):
+            base = style
         pad = float(getattr(style, "pad", 0.3))
         rounded = isinstance(style, BoxStyle.Round)
         if prop == "pad":
             pad = max(0.0, float(value))
         else:
             rounded = bool(value)
-        patch.set_boxstyle(("round" if rounded else "square") + ",pad=%s" % pad)
+        if rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+            import copy
+
+            kept = copy.copy(base)
+            kept.pad = pad
+            patch.set_boxstyle(kept)
+        else:
+            patch.set_boxstyle(("round" if rounded else "square") + ",pad=%s" % pad)
+        patch._tv_script_boxstyle = (base, patch.get_boxstyle())
     elif prop == "visible":
         patch.set_visible(bool(value))
     elif prop == "linewidth":

@@ -26,6 +26,7 @@ import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
 import { exportImageKinds } from '@/lib/exportImageKinds'
 import { buildExportRequest } from '@/lib/exportRequest'
+import { captureExportSources } from '@/lib/exportSources'
 import type { RasterKind } from '@/lib/rasterKind'
 import { journalSources } from '@/lib/journals'
 import {
@@ -318,7 +319,7 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
       ppi: v.ppi,
       overwrite,
       documentId,
-      doc,
+      ...captureExportSources(doc),
     })
     let job: ExportJob | null = null
     try {

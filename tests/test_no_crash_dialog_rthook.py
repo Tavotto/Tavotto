@@ -101,3 +101,55 @@ def test_the_spec_runs_this_hook_first():
     assert len(hooks) == 1 and isinstance(hooks[0], ast.List) and hooks[0].elts
     assert HOOK.name in ast.unparse(hooks[0].elts[0])
     assert HOOK.is_file()
+
+
+ERROR_GOLDEN = __import__("json").loads(
+    (ROOT / "tests" / "golden" / "desktop_startup_error.json").read_text("utf-8")
+)
+
+
+def test_the_desktop_sidecar_writes_the_error_kind_to_fd_2_before_the_traceback(monkeypatch):
+    """TVD-3HE6：堆栈进 app.log，壳只看得到 fd 2 上这行闭集标记；它要先于堆栈写出。"""
+    import os
+
+    _run_hook(monkeypatch, platform="win32", frozen=True)
+    order: list[str] = []
+    monkeypatch.setattr(sys, "argv", ["Tavotto.exe", "--desktop-sidecar"])
+    monkeypatch.setattr(
+        os, "write", lambda fd, b: order.append(f"fd{fd}:" + b.decode().strip()) or len(b)
+    )
+
+    class _Err(io.StringIO):
+        def write(self, text):
+            order.append("stderr")
+            return len(text)
+
+    monkeypatch.setattr(sys, "stderr", _Err())
+    with pytest.raises(_Exited):
+        sys.excepthook(ModuleNotFoundError, ModuleNotFoundError("No module named 'x'"), None)
+    assert order[0] == "fd2:" + ERROR_GOLDEN["marker_prefix"] + "module_missing"
+    assert "stderr" in order[1:]
+
+
+def test_if_the_classifier_cannot_load_the_hook_still_writes_other(monkeypatch):
+    import os
+
+    _run_hook(monkeypatch, platform="win32", frozen=True)
+    written: list[bytes] = []
+    monkeypatch.setattr(sys, "argv", ["Tavotto.exe", "--desktop-sidecar"])
+    import tavotto.engine
+
+    monkeypatch.setitem(sys.modules, "tavotto.engine.startupphase", None)  # import 即 ImportError
+    monkeypatch.delattr(tavotto.engine, "startupphase", raising=False)
+    monkeypatch.setattr(os, "write", lambda fd, b: written.append(b) or len(b))
+    monkeypatch.setattr(sys, "stderr", None)
+    with pytest.raises(_Exited):
+        sys.excepthook(ValueError, ValueError("boom"), None)
+    assert written[0].strip() == (ERROR_GOLDEN["marker_prefix"] + "other").encode()
+    assert "other" in ERROR_GOLDEN["kinds"]
+
+
+def test_fallback_marker_is_in_the_golden_closed_set():
+    ns = runpy.run_path(str(HOOK), run_name="not_main")
+    prefix, _, kind = ns["FALLBACK_MARKER"].decode("ascii").partition("=")
+    assert prefix + "=" == ERROR_GOLDEN["marker_prefix"] and kind in ERROR_GOLDEN["kinds"]

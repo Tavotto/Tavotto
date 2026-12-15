@@ -185,6 +185,14 @@
         {
           "spec": "guarded-png-activation.spec.ts",
           "title": "source-backed PNG: saved-moment snapshot → edits the figure as it was saved and says so (no compare dialog when the fixture and the engine share one interpreter)"
+        },
+        {
+          "spec": "guarded-png-activation.spec.ts",
+          "title": "source-backed PNG: keeping the original survives adding EPS to a PNG export"
+        },
+        {
+          "spec": "guarded-png-activation.spec.ts",
+          "title": "source-backed PNG: menu redraw of a cropped original is reviewed, exported and undone as one change"
         }
       ],
       "desktop_manual": [

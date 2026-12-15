@@ -9,7 +9,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearVariantPngCache, useVariantPng, variantNeedsRender } from './useVariantPng'
+import { clearVariantPngCache, discardFailedVariant, useVariantPng, variantNeedsRender } from './useVariantPng'
+import { SCRIPT_BACKED_SOURCE_POLICY, type AdoptionGuard } from '@/lib/artifactValidation'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from '@/store/documentStore'
 
@@ -23,6 +24,7 @@ const previewPng = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  enginePreviewPngSnapshot: async () => ({ url: 'blob:guarded' }),
   enginePreviewPng: (id: string, patches: unknown[], bucket: number, signal?: AbortSignal, options?: unknown, pj?: string | null) =>
     previewPng(id, patches, bucket, signal, options, pj),
 }))
@@ -41,13 +43,15 @@ function Probe({
   overrides,
   bucket = 200,
   rev = 0,
+  guard,
 }: {
   fileId: string
   overrides: unknown[]
   bucket?: number
   rev?: number
+  guard?: AdoptionGuard
 }) {
-  last = useVariantPng(fileId, overrides, bucket, true, rev)
+  last = useVariantPng(fileId, overrides, bucket, true, rev, guard)
   return null
 }
 
@@ -98,6 +102,18 @@ describe('缓存键：项目 + 素材版本 + 变体，少一个都会串图', (
     expect(a).toBe(b)
     expect(a).not.toBeNull()
     expect(previewPng).toHaveBeenCalledTimes(1)
+  })
+
+  it('解码失败后重取这一张，不提前回收仍被引用的地址或清除其他图', async () => {
+    const other = await fetchOnce('other.pdf', OV)
+    const broken = await fetchOnce('fig1.pdf', OV)
+    discardFailedVariant(broken!)
+    expect(revoked).not.toContain(broken)
+    await act(async () => root.render(null))
+    expect(revoked).toContain(broken)
+    expect(await fetchOnce('fig1.pdf', OV)).not.toBe(broken)
+    expect(await fetchOnce('other.pdf', OV)).toBe(other)
+    expect(previewPng).toHaveBeenCalledTimes(3)
   })
 
   it('换项目之后同名同 overrides 不得命中旧项目的图', async () => {
@@ -158,6 +174,39 @@ describe('缓存键：项目 + 素材版本 + 变体，少一个都会串图', (
 })
 
 describe('回收：blob 不许泄漏', () => {
+  it('整版同时显示超过 24 张图时，不能在浏览器解码前撤销还在屏幕上的图', async () => {
+    const photos = Array.from({ length: 28 }, (_, i) => <Probe key={i} fileId={`fig${i}.pdf`} overrides={OV} />)
+    await act(async () => root.render(photos))
+    expect(created).toBe(28)
+    expect(revoked).toEqual([])
+    await act(async () => root.render(null))
+    expect(revoked).toHaveLength(4)
+    clearVariantPngCache()
+    expect(new Set(revoked).size).toBe(28)
+  })
+
+  it('页签与大预览同时请求同一变体，两处关闭后都能回收', async () => {
+    await act(async () => root.render(<><Probe fileId="p.pdf" overrides={OV} /><Probe fileId="p.pdf" overrides={OV} /></>))
+    expect(revoked).toEqual([])
+    await act(async () => root.render(null))
+    clearVariantPngCache()
+    expect(created).toBeGreaterThan(0)
+    expect(new Set(revoked).size).toBe(created)
+  })
+
+  it('采用脚本的 PNG 不能跨次复用，关预览即释放', async () => {
+    const guard = {
+      version: 1, policy: SCRIPT_BACKED_SOURCE_POLICY, sourceId: 'p.png', bytesSha256: 'a'.repeat(64),
+      sizeBytes: 123, status: 'exact', reconstructionSha256: 'b'.repeat(64),
+    } as const
+    const patches = [{ gid: 'figure', prop: 'frame', value: 'figsize' }, ...OV]
+    await act(async () => root.render(<Probe fileId="p.png" overrides={patches} guard={guard} />))
+    expect(last.url).toBe('blob:guarded')
+    expect(revoked).toEqual([])
+    await act(async () => root.render(null))
+    expect(revoked).toEqual(['blob:guarded'])
+  })
+
   it('超出上限的老条目当场 revoke', async () => {
     for (let i = 0; i < 30; i++) {
       await fetchOnce('fig1.pdf', [{ gid: 't', prop: 'p', value: i }])

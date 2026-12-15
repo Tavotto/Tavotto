@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetMathForTests, mathBoxOf, mathPathData, subscribeMath } from './mathtext'
+import { __resetMathForTests, mathBoxOf, mathInterrupted, mathPathData, retryInterruptedMath, subscribeMath } from './mathtext'
 
 const BOX = { ok: true, width: 2, ascent: 0.8, descent: 0.2, segments: [['M', 0, -0.2], ['L', 2, 0.8], ['Z']] }
 
@@ -39,13 +39,24 @@ describe('公式排版结果的前端缓存（ADR 0152 PR 4）', () => {
 })
 
 describe('回答形状不对也不抛（未处理的拒绝会让整个测试进程判败）', () => {
-  it('fetch 回的 JSON 没有 results：不记结果、下次再排', async () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('fetch 回的 JSON 没有 results：不记结果，重试只取中断的公式', async () => {
     __resetMathForTests()
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true, results: [BOX] }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ ok: true, results: [BOX] }))
+    vi.stubGlobal('fetch', fetch)
+    mathBoxOf('x', 'serif')
+    await vi.waitFor(() => expect(mathBoxOf('x', 'serif')).toEqual(BOX))
     expect(mathBoxOf('z', 'serif')).toBeUndefined()
-    await new Promise((r) => setTimeout(r, 0))
-    await new Promise((r) => setTimeout(r, 0))
-    expect(mathBoxOf('z', 'serif')).toBeUndefined() // 又排进去了，没有卡在「在途」
-    vi.unstubAllGlobals()
+    await vi.waitFor(() => expect(mathInterrupted('z', 'serif')).toBe(true))
+    expect(mathBoxOf('z', 'serif')).toBeUndefined()
+    retryInterruptedMath(['x', 'z', 'z'], 'serif')
+    retryInterruptedMath(['z'], 'serif')
+    await vi.waitFor(() => expect(mathBoxOf('z', 'serif')).toEqual(BOX))
+    expect(mathInterrupted('z', 'serif')).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(fetch.mock.calls[2][1].body).items).toEqual([{ src: 'z', family: 'serif' }])
   })
 })

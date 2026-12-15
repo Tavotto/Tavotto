@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<!-- 声明 App 支持的语言：AppKit 自己加在「文件」菜单里的系统项（如「Close All / 全部关闭」）按这里选系统语言，
+	     不声明就一律落回英文（#2868）。菜单文案本身仍是壳自带的 i18n.rs，这里不管 -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
+</dict>
+</plist>

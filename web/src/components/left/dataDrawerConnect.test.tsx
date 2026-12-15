@@ -119,6 +119,76 @@ describe('脚本入口的项目也有「数据」', () => {
     expect(document.body.textContent).not.toContain('@data')
   })
 
+  it('选文件夹的对话框标题是「选择数据文件夹」，不是项目文件夹的标题（#2859）', async () => {
+    pick.mockResolvedValue(null)
+    await mount()
+    await act(async () => q('[data-studio-connect-folder]')!.click())
+    await settle()
+    expect(pick).toHaveBeenCalledWith('选择数据文件夹')
+  })
+
+  it('选的是项目自己的目录：后端不再报错、清单里直接出现项目里的数据文件（#2859）', async () => {
+    pick.mockResolvedValue('/proj')
+    setLink.mockResolvedValue(NONE)
+    await mount()
+    files.mockResolvedValue({ files: [own], truncated: false, link: NONE })
+    await act(async () => q('[data-studio-connect-folder]')!.click())
+    await settle()
+    await settle()
+    expect(setLink.mock.calls.map((c) => c[0])).toEqual(['/proj'])
+    expect(q('[data-studio-no-files]')).toBeNull()
+    expect(document.body.textContent).toContain('mine.csv')
+  })
+
+  it('用户在外面把文件放进项目文件夹：回到窗口时清单自己更新，不用换文件夹（#2859）', async () => {
+    await mount()
+    expect(q('[data-studio-no-files]')).not.toBeNull()
+    files.mockResolvedValue({ files: [own], truncated: false, link: NONE })
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await settle()
+    await settle()
+    expect(q('[data-studio-no-files]')).toBeNull()
+    expect(document.body.textContent).toContain('mine.csv')
+  })
+
+  it('清单还是空的时每几秒自己读一次：同屏摆着两个窗口也能等到新文件；有文件之后不再轮询', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await mount()
+      const before = files.mock.calls.length
+      files.mockResolvedValue({ files: [own], truncated: false, link: NONE })
+      await act(async () => {
+        vi.advanceTimersByTime(5100)
+      })
+      await settle()
+      await settle()
+      expect(files.mock.calls.length).toBeGreaterThan(before)
+      expect(document.body.textContent).toContain('mine.csv')
+      const after = files.mock.calls.length
+      await act(async () => {
+        vi.advanceTimersByTime(20000)
+      })
+      expect(files.mock.calls.length).toBe(after)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('进入数据流程时清单还在读、抽屉这时才挂上：不触发尾随重读，单表项目照样自动选中（#2859）', async () => {
+    let release!: (v: Awaited<ReturnType<typeof aiDataFilesAll>>) => void
+    files.mockImplementation(() => new Promise((r) => (release = r)))
+    useDataFigureStore.getState().enter()
+    await mount() // 抽屉在读取进行中挂上
+    expect(files).toHaveBeenCalledTimes(1)
+    await act(async () => release({ files: [own], truncated: false, link: NONE }))
+    await settle()
+    await settle()
+    expect(files).toHaveBeenCalledTimes(1)
+    expect(useDataFigureStore.getState().selected?.path).toBe('mine.csv')
+  })
+
   it('选择器取消：什么都不发生，空态还在', async () => {
     pick.mockResolvedValue(null)
     await mount()

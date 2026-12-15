@@ -970,8 +970,12 @@ export const saveProjectAs = (parent: string, pj?: string | null) =>
  */
 const stamp = (mtime?: number) => (mtime ? `&m=${mtime}` : '')
 
-export const renderUrl = (id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId()) =>
-  apiUrlFor(`/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}`, pj)
+export const renderUrl = (
+  id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId(),
+  background: 'white' | 'transparent' = 'white',
+) => apiUrlFor(
+  `/api/render?id=${encodeURIComponent(id)}&w=${Math.ceil(bucket)}${stamp(mtime)}${background === 'transparent' ? '&transparent=1' : ''}`, pj,
+)
 
 export const fileUrl = (id: string, mtime?: number, pj: string | null = currentProjectId()) =>
   apiUrlFor(`/api/file?id=${encodeURIComponent(id)}${stamp(mtime)}`, pj)
@@ -1036,10 +1040,15 @@ export const panelSrc = (
   mtime?: number,
   pj: string | null = currentProjectId(),
 ): string | null => {
-  if (kind === 'raster')
-    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj)
+  if (kind === 'raster') {
+    const ext = extOf(id)
+    if (!BROWSER_RASTER_EXTS.has(ext)) return renderUrl(id, bucket, mtime, pj, 'transparent')
+    // 显示时可能要后端解码（`rasterio.needs_color_preview`）：CMYK JPEG 两个画布引擎呈色不同；带 eXIf
+    // 方向的 PNG 不是每个 WebKit 都摆正。后端判定不需要时回原字节，下载仍取 `fileUrl` 的原件。
+    return fileUrl(id, mtime, pj) + '&display=1'
+  }
   if (kind === 'svg') return fileUrl(id, mtime, pj)
-  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj)
+  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj, 'transparent')
   if (kind === 'runtime') return runtimePreviewUrl(id, mtime, pj)
   return null
 }
@@ -3111,6 +3120,27 @@ export function importAsset(file: Blob, name: string, pj?: string | null): Promi
   )
 }
 
+/**
+ * 把拖进助手输入框的、项目外的数据文件**复制**进当前项目的 `data/` 目录（ADR 0178 修订 2026-12-14，`POST /api/data/import`）。
+ * 后端按**内容**判是不是数据文件（不认后缀）、同名不覆盖（`名 (2).ext`）、同名同内容复用；`path` 是项目相对 POSIX 路径，与数据文件清单里的同一种写法。
+ * 只做本地复制，不经过 AI、不上传。`pj` = 发起那一刻的项目。
+ */
+export interface ImportedDataFile {
+  path: string
+  file: string
+  reused: boolean
+  renamed: boolean
+  bytes: number
+}
+
+export function importDataFile(file: Blob, name: string, pj?: string | null): Promise<ImportedDataFile> {
+  return jsonFetch<ImportedDataFile>(
+    `/api/data/import?name=${encodeURIComponent(name)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    pj,
+  )
+}
+
 /** `.ipynb` 抽成同名 `.py` 的结果（ADR 0179）：`script` 是项目相对路径；`status` 见后端 `notebookscript.Placed` */
 export interface NotebookScript {
   notebook: string
@@ -3708,6 +3738,11 @@ export interface ManifestElement {
    * （写了 position）钉在图幅上，拖宿主时要作为随行元素一起写（`axesCompanions`，ADR 0100）。
    */
   inset_of?: string
+  /**
+   * 坐标轴的只读事实（产生者 `engine/manifest`）：范围此刻是不是自动缩放算出的，以及共享该方向范围的其他轴 `peers`
+   * （空列表 = 实际观测到没有共享，缺键 = 没取得证据）。预检的「坐标轴缺标题」按它把共享轴合成一组。
+   */
+  autoscale?: { x?: boolean; y?: boolean; peers?: { x?: string[]; y?: string[] } }
   /**
    * 框（`AnnotationBbox` / `AnchoredText` …）里的文字：外框的 gid。文字自己的落位归打包器、不可拖，
    * 按住它拖起来时改拖外框（`inFigureMoveOf`）；点一下仍是选中这段字。
@@ -5094,20 +5129,25 @@ export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
 }
 
 /**
- * 一键排版方案卡的整版预览（状态中立，走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
+ * 矢量编辑方案卡和透明导出预览（走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
  * 失败抛带稳定 code 的 `EngineError`（`change_plan_render_failed` 等）；调用方一律兜底，不卡住。
  */
 export async function fetchLayoutPreviewPng(
   canvas: { page_w_mm: number; page_h_mm: number; objects: unknown[] },
   signal?: AbortSignal,
+  options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
+  const pj = options ? options.pj : currentProjectId()
   const res = await fetch(
-    apiUrl('/api/change-plans/layout-preview'),
-    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvas }), signal }),
+    apiUrlFor('/api/change-plans/layout-preview', pj),
+    withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canvas, background: options?.background }), signal,
+    }, pj),
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, pj)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()
@@ -11064,6 +11104,17 @@ export interface RuntimeAssetInfo {
 export const runtimeAssetName = (asset: Pick<RuntimeAssetInfo, 'stem' | 'display_name'>): string =>
   asset.display_name || asset.stem
 
+/**
+ * 捕获进画布的图叫什么：R 图（`capture_source: 'ggplot2'`）的 `stem` 是 `ggplot2-<哈希>` 的内部身份，
+ * 不给用户看，改用脚本名（去目录去扩展名，与 Python 图「用脚本名」一致）；其余捕获仍用 `stem`（#2891）。
+ */
+export const descriptorName = (d: Pick<CapturedFigureDescriptor, 'capture_source' | 'script' | 'stem'>): string => {
+  if (d.capture_source !== 'ggplot2') return d.stem
+  const base = d.script.split(/[/\\]/).pop() ?? d.script
+  const dot = base.lastIndexOf('.')
+  return (dot > 0 ? base.slice(0, dot) : base) || d.stem
+}
+
 /** runtime 素材清单。**只读**：后端绝不因此执行脚本。 */
 export const fetchRuntimeAssets = () =>
   jsonFetch<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
@@ -11581,7 +11632,14 @@ export type LicenseStatus =
       email_hint: string
       needs_refresh: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
-      founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
+      founding?: {
+        no: number
+        since: number
+        /** 刻在铭牌上的名字（默认只存本机；没刻 = 空串） */
+        name: string
+        /** 是否勾选了「在官网支持页展示此名字」（默认假；引擎旧版本没有这个键） */
+        public?: boolean
+      }
       /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */
       perpetual?: { features: string[]; maint_until: number }
     }
@@ -11597,6 +11655,8 @@ export const activateLicense = (code: string) =>
   jsonFetch<LicenseStatus>('/api/license/activate', licenseBody({ code }))
 export const setLicensePlateName = (name: string) =>
   jsonFetch<LicenseStatus>('/api/license/plate-name', licenseBody({ name }))
+export const setLicensePlatePublic = (isPublic: boolean) =>
+  jsonFetch<LicenseStatus>('/api/license/plate-public', licenseBody({ public: isPublic }))
 export const refreshLicense = () => jsonFetch<LicenseStatus>('/api/license/refresh', licenseBody())
 export const releaseLicense = () => jsonFetch<LicenseStatus>('/api/license/release', licenseBody())
 export const licenseCheckout = (lookupKey: string, locale: string, renew = false) =>

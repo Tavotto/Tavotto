@@ -67,6 +67,7 @@ import {
   fitPanels,
   groupSelected,
   rebuildPanel,
+  redrawWithScript,
   resetOverridesConfirmed,
   selectedUnits,
   selectionHasGroupIn,
@@ -108,6 +109,7 @@ import { PATH_COMMAND_ICONS } from '@/components/pathCommandIcons'
 import type { CanvasObject, PanelObject } from '@/types/document'
 import { objectLabel, panelRotation } from '@/types/document'
 import { isAdoptedPanel } from '@/lib/artifactValidation'
+import { needsPngAdmission } from '@/lib/scriptedBitmaps'
 import { useCanEditPanel } from '@/lib/panelEditability'
 
 /**
@@ -121,6 +123,7 @@ import { useCanEditPanel } from '@/lib/panelEditability'
  *   排列 / 成组   alignSelectedTo / groupSelected / ungroupSelected（ADR 0036，T-91）
  *   转为路径      convertToPath（形状 / 箭头 → 自由路径，ADR 0185；判据 `lib/convertToPath`）
  *   重新构建      rebuildPanel（作废热会话 + 按当前 overrides 重画；不进历史）
+ *   PNG 原件      和画布角标共用 redrawWithScript（核对后采用，可撤销）
  *   恢复图内修改  resetOverridesConfirmed（同属性页「重置到脚本原始」；先问一句）
  *   同步修改      openSyncOverrides（打开 `SyncOverridesHost` 那扇窗；有修改且有同脚本兄弟图才摆）
  *   为什么不能编辑 / 连接源脚本   projectReadinessStore.focusPanel（接入中心才是动作面）
@@ -295,14 +298,16 @@ function EditablePanelItems({
 }) {
   const rotated = panelRotation(panel) !== 0
   const edits = userEditCount(panel.overrides)
+  const redraw = needsPngAdmission(panel)
   const hasSiblings = useHasSyncSiblings(panel)
   return (
     <>
       <MenuItem icon={Pencil} data-quick-item="edit-elements" onSelect={run(() => enterElementEdit(panel.id))}>
         {qe('editElements')}
       </MenuItem>
-      {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild" onSelect={runAsync(() => rebuildPanel(panel.id))}>
-        {qe('rebuild')}
+      {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild"
+        onSelect={runAsync(async () => redraw ? redrawWithScript(panel.id) : rebuildPanel(panel.id))}>
+        {redraw ? translate('panelBadge.redraw', { ns: 'workspace' }) : qe('rebuild')}
       </MenuItem>}
       <CropItem panelId={panel.id} rotated={rotated} run={run} />
       <FitItem panelId={panel.id} run={run} />

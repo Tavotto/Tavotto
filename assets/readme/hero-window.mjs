@@ -9,7 +9,10 @@
  *    real saved layout session, not a staged picture), then stops it.
  * 2. Starts the desktop shell (`TAVOTTO_DESKTOP_BIN`, a debug build of src-tauri/
  *    made with a throwaway bundle identifier so it shares no WebKit storage with an
- *    installed Tavotto) with the sidecar pointed at this worktree's engine, on
+ *    installed Tavotto: `TAURI_CONFIG='{"identifier":"com.tavotto.readmeshots"}' cargo build`
+ *    in src-tauri/. A plain `cargo build` keeps the production identifier, and the debug
+ *    shell then writes into the installed app's session-state.json and logs) with the
+ *    sidecar pointed at this worktree's engine, on
  *    the same directories.
  *    The page is driven by `hero-driver.js`, which is added to the built frontend
  *    (src/tavotto/web/, git-ignored) for the run and removed again: it dismisses

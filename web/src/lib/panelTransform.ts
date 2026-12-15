@@ -1,4 +1,5 @@
-import { panelRotation, rotateVec, unrotateVec, type PanelObject, type PanelRotation } from '@/types/document'
+import { artifactValidationIssue, isAdoptedPanel, originalArtifactOverrides } from './artifactValidation'
+import { originalExportCrop, panelContentSize, panelFullSize, panelRotation, rotateVec, unrotateVec, type PanelObject, type PanelRotation } from '@/types/document'
 
 /**
  * 面板内容的变换（绕内容中心）：**先在内容空间翻转，再旋转落位**。
@@ -14,12 +15,36 @@ export interface PanelContentTransform {
 }
 
 export function panelContentTransform(
-  o: Pick<PanelObject, 'rotation' | 'flipH' | 'flipV'>,
+  o: Pick<PanelObject, 'flipH' | 'flipV'> & { rotation?: number },
 ): PanelContentTransform {
   return {
-    rotate: panelRotation(o as PanelObject),
+    rotate: panelRotation(o),
     scaleX: o.flipH ? -1 : 1,
     scaleY: o.flipV ? -1 : 1,
+  }
+}
+
+/** 磁盘照片用同一组源像素边界显示和导出。不改文档中的手势值，脚本重绘的图保留连续坐标。 */
+export function canvasPanelCrop(panel: PanelObject) {
+  if (!panel.crop || panel.fileKind !== 'raster' || panel.figureOrigin !== undefined ||
+    (panel.figureSnapshot !== undefined && !isAdoptedPanel(panel)) || panel.chart || panel.chartSource !== undefined) return panel.crop
+  // 进入图内编辑只加结构性 FRAME 时仍是原像素。采用前后要用同一扇裁剪窗。
+  if (panel.overrides?.length && (artifactValidationIssue(panel) || originalArtifactOverrides(panel).length)) return panel.crop
+  return originalExportCrop(panel, { sourceKind: 'raster', pixelWidth: panel.pxW, pixelHeight: panel.pxH })
+}
+
+/** 画布、整版 SVG 与单图预览共用：裁后内容框在外框中居中，完整原图相对于内容框落位，再绕中心翻转、旋转。 */
+export function panelContentLayout(o: Pick<PanelObject, 'w' | 'h' | 'crop'> & { rotation?: number }) {
+  const { w, h } = panelContentSize(o)
+  const full = panelFullSize(o)
+  return {
+    content: { width: w, height: h, left: (o.w - w) / 2, top: (o.h - h) / 2 },
+    image: {
+      width: full.w,
+      height: full.h,
+      left: o.crop ? -o.crop.x * full.w : 0,
+      top: o.crop ? -o.crop.y * full.h : 0,
+    },
   }
 }
 

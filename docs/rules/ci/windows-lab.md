@@ -79,6 +79,14 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   结果：`counts`（expected / unexpected / flaky / skipped）、`failures`（project、文件、标题、去 ANSI 的错误信息、附件路径）；有失败或抖动 = `failed`，一条没跑 / 没报告 / 超时 = `error`，
   有 skip = `skipped`，全过才是 `passed`。失败用例的 trace / 截图 / error-context（不含 video，≤ 48 MB）打成证据里的 `e2e-failures.zip`，`winlab shot --id <run> --name e2e-failures.zip --out <本机路径>` 取回
   （`shot` 只认 PNG 与这一个固定文件名）。**包与 spec 要同源**：`--ref` 指向包的构建提交（报告的 `package_commit` 与 `commit` 不同会写进 `notes`）。
+- `startup-fault`（冻结包启动故障注入，TVD-3HE6）：对象同 `e2e-exe` 的打包产物 zip（`--package` 只收 `E2E_PACKAGE_RE`，同一份解包缓存，**只读**）。
+  驱动 `scripts/winlab/startup_fault_driver.py` 随被验提交走：把包整份拷进 run 目录、只在拷贝上动手，照壳的样子起 `Tavotto.exe --desktop-sidecar`
+  （stdin 管道、stdout / stderr 一起进 `sidecar.log`、一次性配置 / 数据目录，遥测 / 期刊同步 / 诊断上传 / 联系作者硬关）。先跑 `baseline`：原样的包要起到
+  `serving`，否则整次 `error`。`--mode` 闭集（`STARTUP_FAULT_MODES`，与驱动的 `MODES` 对拍）：`dll-corrupt` 改坏 `_lzma.pyd` 的 PE 头 → 期望 `dll_load`；
+  `kill-mid-import` 看到 `interpreter`、还没到 `imports_done` 时 TerminateProcess（退出码 1）→ 期望没有出错类别标记（`none`）、最后阶段 `interpreter`，
+  三次都没抓到导入窗口记 `skipped`；`deny-load` 给本账户在同一个 `.pyd` 上加拒绝读取 / 执行的 ACL → 期望 `dll_load`；`all` 依次三个。故障场景都要退出码 1。
+  日志按壳的同一条规则读（整行、闭集、取最后一个；闭集读 `tests/golden/desktop_startup_*.json`）。每个场景结束还原（ACL 先撤再删），拷贝在驱动 `finally` 与执行器两处删。
+  壳把标记写进诊断包、救援页给哪句话由 `cargo test` 覆盖，不在冻结包上验；`os_policy` 要改系统配置，不模拟。新任务要先 `admin deploy-agent` 才生效。
 - 结果用 ADR 0131 的闭集，**任何非 passed 都不聚合成 passed**：skip 让结论降为 `skipped`；
   前置不满足（venv 缺、代理入口不在、宿主未登录）是 `environment_unavailable`。
   对外的验收表映射为：passed → PASS、failed / error → FAIL、environment_unavailable → BLOCKED、

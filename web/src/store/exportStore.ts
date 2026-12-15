@@ -40,6 +40,7 @@ import {
   type ExportValidation,
 } from '@/lib/api'
 import { buildExportRequest, type ExportRequestInput } from '@/lib/exportRequest'
+import { captureExportSources } from '@/lib/exportSources'
 import { getOriginalOutputSpec } from '@/lib/originalSpec'
 import { findFigurePanel, useDocumentStore } from '@/store/documentStore'
 import type { FilenameReason } from '@/lib/exportName'
@@ -413,7 +414,7 @@ export function liveRevision(input: ExportRequestInput | null): string | null {
       : null
     if (input.scope === 'original' && input.panel && !panel) return null
     const spec = figureId ? getOriginalOutputSpec(figureId, panel) : null
-    return buildExportRequest({ ...input, doc, panel, spec }).revision
+    return buildExportRequest({ ...input, ...captureExportSources(doc, panel), spec }).revision
   } catch {
     return null
   }

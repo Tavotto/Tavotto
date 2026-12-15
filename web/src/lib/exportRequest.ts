@@ -31,12 +31,14 @@ import type { ExportClipPath, ExportObject, ExportOriginalSource, ExportRequest 
 import { checkFilename, stripOutputExtension, type FilenameReason } from './exportName'
 import { epsFromOffers, epsFromRoute, scriptFromRoute, type ExportOffers, type ExportRoute } from './exportRoute'
 import { getOriginalOutputSpec, type OriginalOutputSpec } from './originalSpec'
-import { isZeroPad } from './framePad'
+import { isZeroPad, roundedFramePad } from './framePad'
 import { originalSourceFacts, useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { newerObjectCount, toExportObjects } from './exportPayload'
-import type { CanvasObject, CropRect, FigureDocument, FramePad, PanelObject } from '@/types/document'
-import { cropInBounds, panelRotation } from '@/types/document'
+import type { CanvasObject, FigureDocument, FramePad, PanelObject } from '@/types/document'
+import { mmToPt } from './units'
+import { pyRound } from './interference'
+import { originalExportCrop, panelRotation, rotationSwaps } from '@/types/document'
 import type { WorkspaceMode } from '@/store/workspace'
 
 export type ExportScope = 'original' | 'canvas'
@@ -179,7 +181,7 @@ function canValidateOriginalSource(figureId: string, panel?: PanelObject | null)
  * * `figure_not_ready`：单图档（没有范围选择）里这张图此刻按原图导不出（还没运行过 / 源文件不在），
  *   于是静默按画布导，而画布没有 EPS——此时再说「选每张图单独导出」是指向一个不存在的选项，改说「先运行这张图」。
  *
- * 旧脚本退路只判「有没有脚本」；未绑定 SVG 素材的 EPS 另需后端的字节绑定证明（`_produce_svg_asset_eps`，#1185），
+ * 旧脚本退路只判「有没有脚本」。磁盘原件另需后端核验图幅与像素，SVG 素材另核字节绑定（#1185）。
  * 前端拿不到这个事实，**不预先禁用**——后端逐项失败并给真实原因（`eps_source_unverified` /
  * `eps_needs_live_figure`），界面显示逐项失败。
  *
@@ -273,7 +275,12 @@ export interface ExportRequestInput {
    * 合成一个多页 PDF（#1370）：按页序的每一页来源。给了它请求就是 `merge_pdf: {pages}`、没有 `original`；
    * `figureId` / `panel` / `spec` 仍是第一页的（检查与预览按它读）。格式必须恰为 `pdf`。
    */
-  mergePages?: readonly { figureId: string; panel: PanelObject | null; spec: OriginalOutputSpec | null }[]
+  mergePages?: readonly {
+    figureId: string
+    panel: PanelObject | null
+    spec: OriginalOutputSpec | null
+    figureClip?: readonly ExportClipPath[]
+  }[]
   panel?: PanelObject | null
   spec?: OriginalOutputSpec | null
   /** 单图带标注（QA-WIN-20）：已换算到原图图幅的标注对象（`lib/singleExportDoc.annotationsOf`）；进 `original.objects` */
@@ -390,6 +397,7 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
       figureId: string,
       panel: PanelObject | null,
       spec: OriginalOutputSpec | null,
+      figureClip?: readonly ExportClipPath[],
       framePad: FramePad | null = null,
     ): ExportOriginalSource => {
       const chart = panel?.fileId === figureId && panel.chart ? panel.chart : null
@@ -415,19 +423,19 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
         ...lookFields(panel?.fileId === figureId ? panel : null, spec),
         // 单图留白（ADR 0161）：页面 = 图在页面上的框 + 留白；全 0 时不带这个键
         ...padField(framePad),
+        ...(figureClip?.length ? { clip: structuredClone([...figureClip]) } : {}),
       }
     }
     if (input.mergePages?.length) {
-      request.merge_pdf = { pages: input.mergePages.map((p) => sourceOf(p.figureId, p.panel, p.spec)) }
+      request.merge_pdf = { pages: input.mergePages.map((p) => sourceOf(p.figureId, p.panel, p.spec, p.figureClip)) }
     } else {
-      request.original = sourceOf(input.figureId ?? '', input.panel ?? null, input.spec ?? null, input.framePad ?? null)
+      request.original = sourceOf(input.figureId ?? '', input.panel ?? null, input.spec ?? null, input.figureClip, input.framePad ?? null)
       const objects = input.annotations?.length ? toExportObjects([...input.annotations]) : []
       if (objects.length) {
         request.original.objects = objects
         const below = Math.min(Math.max(input.annotationsBelow ?? 0, 0), objects.length)
         if (below > 0) request.original.objects_below = below
       }
-      if (input.figureClip?.length) request.original.clip = [...input.figureClip]
     }
   }
   // 「EPS 按不透明导出」：这次真会发 EPS 且单图带标注才带；不带时请求与从前逐字节相同
@@ -510,6 +518,25 @@ function fnv1a(text: string, seed: number): string {
   return h.toString(16).padStart(8, '0')
 }
 
+/** 与 RenderCore 及原图网格的 Python round 一致，恰好半像素取偶数，最小一像素。 */
+const rasterCount = (value: number) => Math.max(1, pyRound(value, 0))
+
+/** 位图原件合成后的两轴像素数。与 raster.original_grid 一样按源图密度算，90° 对调。 */
+export function originalRasterGrid(
+  box: { w: number; h: number },
+  spec: Pick<OriginalOutputSpec, 'sourceKind' | 'widthMm' | 'heightMm' | 'pixelWidth' | 'pixelHeight'>,
+  panel: Pick<PanelObject, 'rotation'> | null,
+) {
+  if (spec.sourceKind !== 'raster' || !spec.pixelWidth || !spec.pixelHeight) return undefined
+  const dx = spec.pixelWidth * 25.4 / spec.widthMm
+  const dy = spec.pixelHeight * 25.4 / spec.heightMm
+  const swaps = panel && rotationSwaps(panelRotation(panel))
+  return {
+    w: rasterCount(box.w * (swaps ? dy : dx) / 25.4),
+    h: rasterCount(box.h * (swaps ? dx : dy) / 25.4),
+  }
+}
+
 /**
  * 「出来多少像素」——**按这次的范围算**。
  *
@@ -534,7 +561,8 @@ export function pixelPreview(
   copiesVerbatim = false,
   look?: { box?: { w: number; h: number }; sourcePixels?: { w: number; h: number } },
 ): string {
-  const px = (mm: number) => Math.round((mm / 25.4) * ppi)
+  // renderchild 按 PDFium 读到的单精度页面 pt 决定像素。半像素附近直接用双精度 mm 会错一列。
+  const px = (mm: number) => rasterCount(Math.fround(mmToPt(mm)) * ppi / 72)
   if (scope === 'canvas') {
     return translate('measure.pxSize', { w: px(page.w), h: px(page.h) })
   }
@@ -556,8 +584,8 @@ function lookFields(panel: PanelObject | null, spec: OriginalOutputSpec | null):
 > {
   if (!panel || !spec || !(spec.widthMm > 0) || !(spec.heightMm > 0)) return {}
   const out: Pick<ExportOriginalSource, 'crop' | 'rotation' | 'flip_h' | 'flip_v' | 'opacity'> = {}
-  const c = panel.crop && cropInBounds(panel.crop) ? snapCrop(panel.crop, spec) : null
-  if (c && !(c.x === 0 && c.y === 0 && c.w === 1 && c.h === 1)) out.crop = c
+  const c = originalExportCrop(panel, spec)
+  if (c) out.crop = c
   const rot = panelRotation(panel)
   if (rot) out.rotation = rot
   if (panel.flipH) out.flip_h = true
@@ -566,23 +594,8 @@ function lookFields(panel: PanelObject | null, spec: OriginalOutputSpec | null):
   return out
 }
 
-/** 位图源：裁剪四边吸附到源像素网格（至少留 1 px）；不知道像素网格就原样 */
-function snapCrop(c: CropRect, spec: OriginalOutputSpec): CropRect {
-  const pw = spec.sourceKind === 'raster' ? spec.pixelWidth : null
-  const ph = spec.sourceKind === 'raster' ? spec.pixelHeight : null
-  const axis = (start: number, len: number, n: number | null): [number, number] => {
-    if (!n || n <= 0) return [start, len]
-    const a = Math.min(n - 1, Math.max(0, Math.round(start * n)))
-    const b = Math.max(a + 1, Math.min(n, Math.round((start + len) * n)))
-    return [a / n, (b - a) / n]
-  }
-  const [x, w] = axis(c.x, c.w, pw)
-  const [y, h] = axis(c.y, c.h, ph)
-  return { x, y, w, h }
-}
-
 function padField(pad: FramePad | null): { pad_mm?: [number, number, number, number] } {
   if (!pad || isZeroPad(pad)) return {}
-  const r2 = (v: number) => Math.round(v * 100) / 100
-  return { pad_mm: [r2(pad.l), r2(pad.t), r2(pad.r), r2(pad.b)] }
+  const { l, t, r, b } = roundedFramePad(pad)
+  return { pad_mm: [l, t, r, b] }
 }

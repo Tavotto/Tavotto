@@ -57,6 +57,8 @@ def render_identity(
     fonts_version: str | None = None,
     px: list[int] | tuple[int, int] | None = None,
     ppi: float | None = None,
+    ppi_y: float | None = None,
+    sampling: tuple[float, float, float, float] | None = None,
     transparent: bool | None = None,
 ) -> str:
     """render fingerprint：所有**已知**会影响输出的资源身份（RC-076）。矢量输出没有栅格器与像素参数
@@ -74,6 +76,9 @@ def render_identity(
         "ppi": float(ppi) if ppi is not None else None,
         "transparent": transparent,
     }
+    # 普通网格沿用原来的指纹。原图有独立的纵向密度或像素对齐平移时，两者也决定成品。
+    if ppi_y is not None or sampling is not None:
+        payload["native_grid"] = {"ppi_y": ppi_y, "sampling": sampling}
     return _sha(payload)
 
 

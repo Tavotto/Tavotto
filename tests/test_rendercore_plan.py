@@ -133,6 +133,26 @@ def test_text_baseline_and_shape_box_are_flipped_once_and_rotation_is_negated(pr
     assert rect.segments[0] == ("M", 0.5, 0.5)
 
 
+def test_text_border_sits_inside_the_box_and_takes_space_before_line_breaks(project: Path):
+    # The fake face sets "MM MM" in 27 pt. It fits in 28 pt until the two
+    # default 0.75 pt borders take up space, just as in TextView's border-box.
+    text = _text("MM MM", w=28 / MM, h=30 / MM)
+    plain = _compile(project, [text]).page.children[0]
+    group = _compile(project, [dict(text, border_color="#007700")]).page.children[0]
+    assert isinstance(plain, ir.Group) and isinstance(group, ir.Group)
+    unframed = [n for n in plain.children if isinstance(n, ir.ShapedText)]
+    framed = [n for n in group.children if isinstance(n, ir.ShapedText)]
+    assert (len(unframed), len(framed)) == (1, 2)
+    assert framed[0].x == pytest.approx(unframed[0].x + 0.75)
+    assert framed[0].y == pytest.approx(unframed[0].y - 0.75)
+    frame = group.children[0]
+    assert isinstance(frame, ir.Path) and frame.stroke is not None
+    assert frame.stroke.width == pytest.approx(0.75)
+    x, top = 5 * MM, 115 * MM
+    assert frame.segments[0][1:] == pytest.approx((x + 0.375, top - 30 + 0.375))
+    assert frame.segments[2][1:] == pytest.approx((x + 28 - 0.375, top - 0.375))
+
+
 def test_no_rotation_means_identity_for_text_and_pure_flip_for_shapes(project: Path):
     compiled = _compile(project, [_text(), _shape()])
     assert compiled.page.children[0].transform == ir.IDENTITY

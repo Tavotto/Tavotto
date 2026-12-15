@@ -6,8 +6,10 @@ import {
   FALLBACK_MIN_FONT_SIZE_PT,
   FONT_FLOOR_TOL_PT,
   derivePageColumns,
+  isSerifFontName,
   profileStamp,
   severityOf,
+  type Advisory,
   type PublicationProfile,
   type Severity,
 } from './profile'
@@ -33,6 +35,7 @@ import { panelFullRect } from './elementGeom'
 import { strokeOpacityOf } from './shapeGeometry'
 import { effectiveStrokeGradient } from './gradient'
 import type { Manifest, ManifestElement } from './api'
+import { hasFigureSnapshotPreview } from './figureSnapshotPreview'
 import { needsFigureArchiveSource, figureSnapshotSourceKey, type PanelSourceEvidence } from './panelSourceEvidence'
 
 /**
@@ -640,7 +643,7 @@ function adviseFont(
   const body = adv.find((a) => a.role === 'body_min')
   const script = adv.find((a) => a.role === 'script_min')
   const lead = body ?? script
-  if (!lead) return
+  if (!lead || lead.value_pt == null) return
   if (!(eff < lead.value_pt - FONT_FLOOR_TOL_PT)) return
   const quote = [body, script]
     .filter((a) => !!a)
@@ -651,20 +654,45 @@ function adviseFont(
     'font-size-recommended',
     pf(key, {
       journal: lead.journal,
-      body: body ? g(body.value_pt) : '',
-      script: script ? g(script.value_pt) : '',
+      body: body?.value_pt != null ? g(body.value_pt) : '',
+      script: script?.value_pt != null ? g(script.value_pt) : '',
       quote,
     }),
     {
       ...ids,
       detail: {
         effective_pt: r2(eff),
-        body_min_pt: body ? body.value_pt : null,
-        script_min_pt: script ? script.value_pt : null,
+        body_min_pt: body?.value_pt ?? null,
+        script_min_pt: script?.value_pt ?? null,
       },
       worse: -eff,
       prop,
     },
+  )
+}
+
+/** 期刊要求无衬线字体的提示（`advisories` 里 `font-family-serif`，只产生 suggestion 级提示，不是判据）。同源对：`preflight.py` 的 `_sans_advice`。 */
+function sansAdvice(profile: PublicationProfile): Advisory | undefined {
+  return (profile.advisories ?? []).find((a) => a.check === 'font-family-serif')
+}
+
+/** 图里用了衬线字体而期刊要求无衬线：suggestion，引用期刊原文。同源对：`preflight.py` 的 `_add_serif_advice`。 */
+function addSerifAdvice(
+  advice: Advisory,
+  family: string,
+  sink: Sink,
+  ids: { objectIds: string[]; gids?: string[] },
+  canvas: boolean,
+  prop: string,
+): void {
+  sink.add(
+    'font-family-serif',
+    pf(canvas ? 'textFontFamilySerifAdvised' : 'fontFamilySerifAdvised', {
+      family,
+      journal: advice.journal,
+      quote: advice.quote,
+    }),
+    { ...ids, detail: { family }, prop },
   )
 }
 
@@ -686,6 +714,8 @@ function checkPanelFonts(
   const cjk = profile.cjk_fallback
   const cjkOk = new Set((cjk.accepted ?? []).map((s) => s.toLowerCase()))
   const weights = profile.text_weight_policy ?? {}
+  const sans = sansAdvice(profile)
+  const serifGids = new Map<string, { family: string; gids: string[] }>() // 小写族名 → 原样族名 + 用它的元素 gid
 
   const hidden = hiddenLegends(manifest)
   for (const [el, size, sizeProp] of fontElements(manifest, hidden)) {
@@ -721,6 +751,11 @@ function checkPanelFonts(
     const text = field(el, 'text')
     if (typeof family === 'string' && family) {
       const low = family.toLowerCase()
+      if (sans && isSerifFontName(family)) {
+        const hit = serifGids.get(low) ?? { family, gids: [] }
+        hit.gids.push(gid)
+        serifGids.set(low, hit)
+      }
       if (accepted.size && !accepted.has(low)) {
         sink.add(
           'font-family-substituted',
@@ -786,6 +821,12 @@ function checkPanelFonts(
           prop: 'weight',
         })
       }
+    }
+  }
+  // 期刊要求无衬线、图里用了衬线：每个（面板，字体）一条，gids 列出用它的全部文字。同源对：`preflight.py` `_check_panel_fonts` 的收尾。
+  if (sans) {
+    for (const { family, gids } of serifGids.values()) {
+      addSerifAdvice(sans, family, sink, { objectIds: [pid], gids }, false, 'fontfamily')
     }
   }
 }
@@ -873,6 +914,93 @@ export function axisNum(v: number): string {
   let text = v.toFixed(idx < 0 ? AXIS_NUM_EDGES.length : idx)
   if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
   return text === '-0' ? '0' : text
+}
+
+/** 「画了数据」的元素角色：坐标轴标题缺失只对画着这些的坐标轴判（与 engine/preflight.py `_AXIS_LABEL_DATA_ROLES` 同源） */
+const AXIS_LABEL_DATA_ROLES = new Set(['line', 'scatter', 'bar_series', 'errorbar'])
+/** 刻度文字是不是数字（与 engine/preflight.py `_NUMERIC_TICK` / `_YEAR_TICK` 逐字同源） */
+const NUMERIC_TICK =
+  /^[+\-\u2212]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)?(?:\.[0-9]+)?(?:[eE][+\-\u2212]?[0-9]+)?%?$|^\$?(?:\\mathdefault\{)?10\^\{?[+\-\u2212]?[0-9]+\}?\}?\$?$/
+const YEAR_TICK = /^(?:1[89]|2[01])[0-9]{2}$/
+const HAS_DIGIT = /[0-9]/
+
+function numericTicks(texts: string[]): boolean {
+  const shown = texts.map((t) => t.trim()).filter((t) => t)
+  if (shown.length < 2 || !shown.every((t) => NUMERIC_TICK.test(t) && HAS_DIGIT.test(t))) return false
+  return !shown.every((t) => YEAR_TICK.test(t))
+}
+
+function categoricalTicks(texts: string[]): boolean {
+  const shown = texts.map((t) => t.trim()).filter((t) => t)
+  return shown.length > 0 && !shown.every((t) => NUMERIC_TICK.test(t) && HAS_DIGIT.test(t))
+}
+
+/**
+ * V-018：画着数据、刻度是数字的坐标轴没有标题（G-032）。主语、事实与例外见 `engine/preflight.py` 的
+ * `_check_axis_label_missing`（golden `axis-label-missing-*`）；这里逐条同源。
+ */
+function checkAxisLabelMissing(
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  const elements = manifest.elements ?? []
+  const labelled = new Set<string>()
+  const ticks = new Map<string, string[]>()
+  const hasData = new Set<string>()
+  for (const el of elements) {
+    const ax = axesOf(el.gid)
+    if (!ax || !isDrawn(el, hidden)) continue
+    if (el.role === 'axis_label') {
+      const text = field(el, 'text')
+      if ((el.gid === `${ax}.xlabel` || el.gid === `${ax}.ylabel`) && typeof text === 'string' && text.trim()) {
+        labelled.add(el.gid)
+      }
+    } else if (el.role === 'ticklabel') {
+      const m = /^([^.]+)\.([xy])ticklabels_/.exec(el.gid)
+      const text = field(el, 'text')
+      if (m && m[1] === ax && typeof text === 'string') {
+        const key = `${ax}|${m[2]}`
+        if (!ticks.has(key)) ticks.set(key, [])
+        ticks.get(key)!.push(text)
+      }
+    } else if (AXIS_LABEL_DATA_ROLES.has(el.role) && el.gid.includes('.')) {
+      hasData.add(ax)
+    }
+  }
+  // 先筛出「满足本检查条件」的（axes, 维）：画出来、非内嵌、有数据、非分组图、这一维刻度全是数字
+  const eligible = { x: new Set<string>(), y: new Set<string>() }
+  const axesEls: Array<{ ax: string; el: (typeof elements)[number] }> = []
+  for (const el of elements) {
+    if (el.role !== 'axes' || !isDrawn(el, hidden) || el.inset_of) continue
+    const ax = el.gid
+    if (!hasData.has(ax)) continue
+    // 分组的图整张不判：任意一根轴是类别 / 组别轴，两根轴都不报
+    if (categoricalTicks(ticks.get(`${ax}|x`) ?? []) || categoricalTicks(ticks.get(`${ax}|y`) ?? [])) continue
+    axesEls.push({ ax, el })
+    for (const dim of ['x', 'y'] as const) {
+      if (numericTicks(ticks.get(`${ax}|${dim}`) ?? [])) eligible[dim].add(ax)
+    }
+  }
+  for (const { ax, el } of axesEls) {
+    const peers = el.autoscale && typeof el.autoscale === 'object' ? el.autoscale.peers : undefined
+    for (const dim of ['y', 'x'] as const) {
+      if (!eligible[dim].has(ax)) continue
+      const group = new Set<string>([ax])
+      const shared = peers && typeof peers === 'object' ? peers[dim] : undefined
+      if (Array.isArray(shared)) for (const g of shared) group.add(String(g))
+      // 有标题看整组；代表只从组里满足条件的成员里挑（sharex 时只有底下一格画刻度）
+      if ([...group].some((g) => labelled.has(`${g}.${dim}label`))) continue
+      const first = [...group].filter((g) => eligible[dim].has(g)).sort()[0]
+      if (ax !== first) continue
+      sink.add(
+        'axis-label-missing',
+        pf(dim === 'y' ? 'axisLabelMissingY' : 'axisLabelMissingX'),
+        { objectIds: [pid], gids: [ax] },
+      )
+    }
+  }
 }
 
 /**
@@ -1373,6 +1501,8 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkLegendStyleMismatch(manifest, pid, hidden, sink)
   // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
   checkFigureRelations(panel, manifest, pid, hidden, sink)
+  // V-018 画着数据、刻度是数字的坐标轴没有标题（G-032）：只给建议，不替用户起标题
+  checkAxisLabelMissing(manifest, pid, hidden, sink)
 
   // --- 数据语义：只给建议，绝不替用户裁决 ---
   for (const ax of [...rolesByAxes.keys()].sort()) {
@@ -1517,6 +1647,7 @@ function checkTexts(spec: PreflightSpec, profile: PublicationProfile, sink: Sink
   const fam = profile.font_family
   const accepted = new Set((fam?.latin_accepted ?? []).map((s) => s.toLowerCase()))
   const flagged = new Set((fam?.latin_substitutes_flagged ?? []).map((s) => s.toLowerCase()))
+  const sans = sansAdvice(profile)
   for (const t of spec.texts) {
     if (t.hidden) continue
     const size = num(t.size_pt) ?? 0
@@ -1540,6 +1671,7 @@ function checkTexts(spec: PreflightSpec, profile: PublicationProfile, sink: Sink
     // 字体族：画布文字现在也能各设各的，规范里那条族约束必须看得见它们
     // ——**新增一条能违反规则的路，就要同时把检查的范围扩到那条路上**。
     const family = String(t.font_family ?? '')
+    if (family && sans && isSerifFontName(family)) addSerifAdvice(sans, family, sink, { objectIds: [t.id] }, true, 'fontFamily')
     if (family && accepted.size && !accepted.has(family.toLowerCase())) {
       const known = flagged.has(family.toLowerCase())
       sink.add(
@@ -2011,6 +2143,7 @@ function panelSpec(
   const archived = needsFigureArchiveSource(o)
   const archiveKey = archived ? figureSnapshotSourceKey(o) : null
   const verifiedArchive = archiveKey !== null && sources?.figureSnapshots[archiveKey] === true
+  const snapshotProvesOverrides = verifiedArchive && o.figureOrigin === undefined && hasFigureSnapshotPreview(o)
   const verifiedDisk = !o.chart && o.chartSource === undefined && sources?.originalSources[o.fileId]?.id === o.fileId
   // manifest 是借来的：自己那份还没画出（或没有 manifest），显示回退给了别的变体 / 面板的那份。
   // 与 unapplied_overrides 互补——后者在面板没有 override 时恒为 0（ADR 0017）
@@ -2038,8 +2171,15 @@ function panelSpec(
     // 有 override 但引擎那边还没画出这一版：成图会与画布不一致。
     // 比的是完整请求身份（matchesRequestIdentity）：chart / chartSource / figureOrigin /
     // renderProfile 都参与，裸比 overrides 会把已画好的 chart 面板永远报成未应用
+    //
+    // 例外：存档配对**已被后端验证**且证明的正是面板此刻的整张 overrides（1.0.0 真机：全部添加 + 一键排版
+    // 后退出重开，渲染态是空的，`lastPatches` 缺席，5 条「修改还没应用」不消）。存档预览端点要求
+    // 引用的 patchHash == hash(面板当前 overrides)，对不上就 422；`verifiedArchive` 的键又含 overrides 内容，
+    // 改一下就换键、证据落空、回到照报。所以「画布显示的存档图」本来就是带这些修改画的，
+    // 重开不自动执行脚本（ADR 0013 §6），也就不存在要等的渲染。figureOrigin 面板不适用：它验的是
+    // 历史执行输入（origin.patches），不是当前整张 overrides。
     unapplied_overrides:
-      o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches)
+      o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches) && !snapshotProvesOverrides
         ? o.overrides.length
         : 0,
     // 只在为真时写键：旧输入 / golden 形状不变
@@ -2182,7 +2322,7 @@ export function buildOriginalSpec(
   assets: Record<string, PanelInfo>,
   render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
   size: { widthMm: number; heightMm: number },
-  /** 本次所选格式：要 EPS 且不要 SVG 时有脚本的图会被重画成矢量（`exportRoute.originalRerenders`） */
+  /** 本次所选格式用于匹配后端 route。勾选 EPS 仍须按用户选择的原位图预检。 */
   formats: readonly string[],
   route?: ExportRoute | null,
   /** 单图画布留白（ADR 0161，导出 mm）：页面 = 图幅 + 留白、图落在 (左, 上)——栏宽等页面规则按导出的页面判 */

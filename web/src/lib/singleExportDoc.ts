@@ -1,11 +1,12 @@
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
-import { originalExportBox } from '@/types/document'
+import { originalExportBox, originalExportCrop } from '@/types/document'
 import type { OriginalOutputSpec } from './originalSpec'
-import { isZeroPad, ZERO_PAD } from './framePad'
+import { isZeroPad, roundedFramePad, ZERO_PAD } from './framePad'
 import type { FramePad } from '@/types/document'
 import type { ExportClipPath } from './api'
 import { toExportClip } from './exportPayload'
 import { clipChainOf, groupMasks, isActiveMask } from './groupTree'
+import { DEFAULT_TEXT_BORDER_PT } from './typography'
 
 /**
  * 单图编辑（原图口径）带入画布上的标注（QA-WIN-20）。
@@ -35,9 +36,10 @@ export function singleAnnotatedDocument(
   doc: FigureDocument,
   panel: PanelObject | null,
   spec: OriginalOutputSpec | null,
-  pad: FramePad = ZERO_PAD,
+  framePad: FramePad = ZERO_PAD,
 ): FigureDocument | null {
   if (!panel || panel.hidden) return null
+  const pad = roundedFramePad(framePad)
   const visible = doc.objects.filter((o) => !o.hidden)
   if (visible.filter((o) => o.type === 'panel').length !== 1) return null
   // 图被剪切蒙版裁着（ADR 0191）：蒙版本身是隐藏的，但这一张图要裁，同样走合成路径
@@ -58,7 +60,7 @@ export function singleAnnotatedDocument(
 
   const mapped: CanvasObject[] = doc.objects.map((o) => {
     // 图保留它在画布上的裁剪 / 旋转 / 翻转 / 透明度，只换落位（与请求里同一组字段）
-    if (o.id === panel.id) return { ...panel, x: pad.l, y: pad.t, w: box.w, h: box.h }
+    if (o.id === panel.id) return { ...panel, crop: originalExportCrop(panel, spec), x: pad.l, y: pad.t, w: box.w, h: box.h }
     return scaleLengths(
       { ...o, x: (o.x - panel.x) * sx + pad.l, y: (o.y - panel.y) * sy + pad.t, w: o.w * sx, h: o.h * sy },
       (sx + sy) / 2,
@@ -66,6 +68,21 @@ export function singleAnnotatedDocument(
   })
   const page = { w: box.w + pad.l + pad.r, h: box.h + pad.t + pad.b }
   return { ...doc, page: { ...doc.page, ...page }, objects: mapped }
+}
+
+/** 每张图单独导出时只取这张图和裁它的蒙版。仍按单图那份映射换算，页面上的其它标注不跟走。 */
+export function clippedFigureDocument(
+  doc: FigureDocument,
+  panel: PanelObject | null,
+  spec: OriginalOutputSpec | null,
+  masks = groupMasks(doc.objects),
+): FigureDocument | null {
+  if (!panel || !spec) return null
+  const chain = clipChainOf(panel, masks)
+  if (!chain.length) return null
+  // 每张图单独导出也包括画布上隐藏的面板。
+  const visible = panel.hidden ? { ...panel, hidden: false } : panel
+  return singleAnnotatedDocument({ ...doc, objects: [visible, ...chain] }, visible, spec)
 }
 
 /** 标注里与框一起缩放的各向同性长度量（pt / mm）：字号、线宽、内边距、描边、圆角 */
@@ -78,18 +95,22 @@ function scaleLengths(o: CanvasObject, k: number): CanvasObject {
         sizePt: o.sizePt * k,
         ...(o.padding != null ? { padding: o.padding * k } : {}),
         // 有描边却没写 borderPt = 缺省 0.75 pt（`exportPayload` / `TextView` 同一缺省）：缺省值也要跟着缩
-        ...(o.borderColor ? { borderPt: (o.borderPt ?? 0.75) * k } : o.borderPt != null ? { borderPt: o.borderPt * k } : {}),
+        ...(o.borderColor ? { borderPt: (o.borderPt ?? DEFAULT_TEXT_BORDER_PT) * k } : o.borderPt != null ? { borderPt: o.borderPt * k } : {}),
       }
     case 'arrow':
     case 'path':
-      return { ...o, strokePt: o.strokePt * k }
-    case 'pathText':
-      return { ...o, sizePt: o.sizePt * k }
     case 'shape':
       return {
         ...o,
         strokePt: o.strokePt * k,
-        ...(o.cornerRadius != null ? { cornerRadius: o.cornerRadius * k } : {}),
+        ...(o.dashPattern ? { dashPattern: o.dashPattern.map((v) => v * k) } : {}),
+        ...(o.type === 'shape' && o.cornerRadius != null ? { cornerRadius: o.cornerRadius * k } : {}),
+      }
+    case 'pathText':
+      return {
+        ...o,
+        sizePt: o.sizePt * k,
+        ...(o.baselineOffsetPt != null ? { baselineOffsetPt: o.baselineOffsetPt * k } : {}),
       }
     default:
       return o
@@ -112,9 +133,10 @@ export function figureClipOf(annotated: FigureDocument): ExportClipPath[] {
 
 /** `annotationsOf` 里有几个在图的**下面**（z 序里排在面板前面）：请求的 `original.objects_below` */
 export function annotationsBelow(annotated: FigureDocument): number {
+  const masks = groupMasks(annotated.objects)
   let below = 0
   for (const o of annotated.objects) {
-    if (o.hidden) continue
+    if (o.hidden || isActiveMask(o, masks)) continue
     if (o.type === 'panel') break
     below += 1
   }

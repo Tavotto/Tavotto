@@ -89,6 +89,11 @@ def _reopen_child_pipes() -> None:
 #: render child 的自起标志（`tavotto.rendercore.renderchild.child_argv()` 在冻结产物里给的形状，ADR 0066 / 0072）。
 RENDER_CHILD_FLAG = "--render-child"
 
+#: Windows 离线 R 的 AppContainer 子进程自起标志（`engine/fixtools/winappcontainer.CHILD_FLAG` 的镜像，
+#: `tests/test_entry_appcontainer_flag.py` 钉住两者相等）。**先比参数、命中才 import**：`fixtools` 包的 `__init__`
+#: 会带进整个修复工具箱，普通启动在 `interpreter` 阶段、日志改道之前不该为一个常量付这份导入（TVD-3HE6）。
+WIN_APPCONTAINER_CHILD_FLAG = "--win-offline-r-child"
+
 
 def _journal_selftest(index_path: str | None = None) -> None:
     """离线验证成品的 Ed25519 闭包；可额外读取一份正式签名目录，不写用户缓存。"""
@@ -132,12 +137,11 @@ def main() -> None:
         from tavotto.rendercore import renderchild
 
         sys.exit(renderchild.child_main(sys.argv[2:]))
-    if sys.platform == "win32":
+    if sys.platform == "win32" and sys.argv[1:2] == [WIN_APPCONTAINER_CHILD_FLAG]:
+        _reopen_child_pipes()
         from tavotto.engine.fixtools import winappcontainer
 
-        if sys.argv[1:2] == [winappcontainer.CHILD_FLAG]:
-            _reopen_child_pipes()
-            sys.exit(winappcontainer.child_main())
+        sys.exit(winappcontainer.child_main())
     if sys.argv[1:2] == ["--ssl-selftest"]:
         # 构建后闸门（#1051）：冻结产物里 ssl / hashlib 的 OpenSSL 必须能加载。打出来的 exe 在 import 阶段就崩时，
         # 这条比整套冒烟更早、更直白地失败。

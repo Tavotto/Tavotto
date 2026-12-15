@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PanelView } from './PanelView'
 import { exactPanelManifest, usePanelDisplayManifest, renderKeyOf, renderRequestIdentity, useRenderStore, type PanelRender } from '@/store/renderStore'
 import { useMountedPngStore } from '@/store/mountedPngStore'
+import { useDocumentStore } from '@/store/documentStore'
+import { seedExactRender } from '@/test/renderFixtures'
 import { useViewportStore } from '@/store/viewportStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
@@ -493,6 +495,49 @@ describe('非编辑态：画布不许静默挂磁盘原图', () => {
 
   afterEach(() => {
     useAssetStore.setState({ byId: {}, panels: [] })
+  })
+
+  it('打开画布时先画好的副本不能替换仍在等待的另一张图', async () => {
+    const doc = useDocumentStore.getState().doc
+    const sibling = { ...PANEL, id: 'sibling', overrides: [{ gid: 'title', prop: 'fontsize', value: 30 }] }
+    try {
+      useDocumentStore.setState({ doc: { ...doc, objects: [PANEL, sibling] } })
+      seedExactRender(sibling, MANIFEST, { svg: '<svg id="sibling"/>' })
+      useRenderStore.getState().patch(renderKeyOf(PANEL), {
+        fileId: PANEL.fileId, wantPatches: JSON.stringify(PANEL.overrides),
+      })
+      await mount()
+      expect(inlineSvg()).toBeNull()
+      expect(container.textContent).toContain('近似预览')
+      expect(previewPng).not.toHaveBeenCalled()
+      await act(async () => seedExactRender(PANEL, MANIFEST, { rev: 2 }))
+      expect(previewPng).toHaveBeenCalledTimes(1)
+      expect(latestPng().getAttribute('src')).toBe('blob:mock/1')
+    } finally {
+      await act(async () => useDocumentStore.setState({ doc }))
+    }
+  })
+
+  it('退路变化时不重复取当前面板的 PNG，也不能把借来的几何当作配对清单', async () => {
+    const other = (rev: number) => seedExactRender({
+      ...PANEL, id: 'other-' + rev, overrides: [{ gid: 'title', prop: 'fontsize', value: rev + 20 }],
+    }, { ...MANIFEST, stem: 'other-' + rev }, { rev })
+    useRenderStore.getState().patch(renderKeyOf(PANEL), {
+      fileId: PANEL.fileId, wantPatches: JSON.stringify(PANEL.overrides),
+    })
+    other(1)
+    await mount()
+    const before = previewPng.mock.calls.length
+    expect(before).toBe(1)
+    for (const rev of [2, 3, 4]) await act(async () => other(rev))
+    expect(previewPng).toHaveBeenCalledTimes(before)
+    expect(useMountedPngStore.getState().byPanel[PANEL.id]?.source ?? null).toBeNull()
+
+    await act(async () => seedExactRender(PANEL, MANIFEST, { rev: 5 }))
+    await loadCurrentPng()
+    expect(previewPng).toHaveBeenCalledTimes(before + 1)
+    expect(previewPng).toHaveBeenLastCalledWith(PANEL.fileId, PANEL.overrides, expect.any(Number))
+    expect(useMountedPngStore.getState().byPanel[PANEL.id]).toMatchObject({ source: MANIFEST, rev: 5 })
   })
 
   it('baked 基线在会话中被判失效（mtime 同秒不变）：面板必须切到引擎产物', async () => {

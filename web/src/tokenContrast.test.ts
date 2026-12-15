@@ -19,8 +19,11 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { PIN_COLORS } from './canvas/issuePinColors'
+import { PageSheet } from './canvas/PageSheet'
 import { DESK_FIELD_SCOPE } from './components/ui/fieldBox'
 import { canvasSelectionFor, PAPER_INK_RGB, PAPER_RGB, SEL_RGB, SELECTION_RGB } from './lib/canvasSelection'
 
@@ -356,7 +359,6 @@ const TEXT_VIEW = readFileSync(path.resolve(HERE, 'canvas/TextView.tsx'), 'utf8'
 /** 两套主题都不变的不透明 token：纸与纸上的墨是文档内容；sel 是画在纸上的那一种彩色线（对纸白与两种画布灰都 ≥3） */
 // spotlight-shade：定位舞台灯压在画布内容（纸）上的暗幕，与纸一样不跟主题走（`canvas/IssueSpotlight`）
 const THEME_INVARIANT = ['paper', 'paper-ink', 'paper-highlight', 'sel', 'spotlight-shade']
-const PAGE_SHEET = readFileSync(path.resolve(HERE, 'canvas/PageSheet.tsx'), 'utf8')
 /**
  * 透明页面棋盘格的深格 `--color-paper-checker`：`color-mix(in srgb, var(--color-paper-ink) N%, var(--color-paper))`
  * → 合成后的不透明颜色。第二个参数必须是纸（不透明）——写成 transparent 就会透出纸下面的画布色（Codex P2）。
@@ -405,12 +407,14 @@ describe('暗色主题的值表（宪法第二十八节）', () => {
   })
 
   it('透明页面的棋盘格是不透明的纸色（Codex P2）：PageSheet 的两种格子都是不透明的纸 token，深格两套主题同值、浅色观感不变', () => {
-    // 棋盘格那一行只用 --color-paper-checker 与 --color-paper，不再用半透明的 GRID_INK / transparent
-    const conic = PAGE_SHEET.match(/repeating-conic-gradient\(([^\n]*)\)/)?.[1] ?? ''
-    expect(conic, 'PageSheet 里找不到棋盘格').not.toBe('')
-    expect(conic).toBe('${CHECKER} 0% 25%, ${PAPER} 0% 50%')
-    expect(PAGE_SHEET).toMatch(/const CHECKER = 'var\(--color-paper-checker\)'/)
-    expect(PAGE_SHEET).toMatch(/const PAPER = 'var\(--color-paper\)'/)
+    // 读取实际纸面的底色，避免依赖共享常量声明在哪个源码文件里。
+    const sheet = (transparent: boolean) => renderToStaticMarkup(createElement(PageSheet, {
+      w: 80, h: 60, showGrid: false, gridSize: 5, zoom: 1, transparent,
+    }))
+    expect(sheet(false)).toContain('background:var(--color-paper)')
+    expect(sheet(true)).toContain(
+      'background:repeating-conic-gradient(var(--color-paper-checker) 0% 25%, var(--color-paper) 0% 50%)',
+    )
     // 纸上的东西不跟主题走：暗色表里不重写它
     expect(DARK_VARS['color-paper-checker']).toBeUndefined()
     expect(paperCheckerIn('dark')).toBe(paperCheckerIn('light'))
@@ -459,6 +463,17 @@ for (const theme of THEMES) {
         }
         expect(contrast(fg, ground), `${cls} on paper-tint`).toBeGreaterThanOrEqual(4.5)
       }
+    })
+
+    it('画布浮层玻璃（glass-chrome，宪法第二十二节）：底按最坏背景合成（浅色压在纯黑的照片 / 热图上、暗色压在纸白上）后，ink ≥7:1、ink-2 ≥4.5:1、ink-3 ≥3:1（只给图标）', () => {
+      // 主语：玻璃底（surface N% 半透明）合成到「最坏的那块背景」上之后的颜色——模糊把背景平均掉，真实情况比纯色温和，这里按纯色兜底
+      const [base, alpha] = srgbAlphaOf(theme, 'glass-chrome')
+      expect(base).toBe('surface')
+      const worst = theme === 'light' ? '#000000' : t('paper')
+      const ground = mixOver(t('surface'), alpha, worst)
+      expect(contrast(t('ink'), ground), 'ink on glass').toBeGreaterThanOrEqual(7)
+      expect(contrast(t('ink-2'), ground), 'ink-2 on glass').toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t('ink-3'), ground), 'ink-3 (icons) on glass').toBeGreaterThanOrEqual(3)
     })
 
     it('透明棋盘格的深格与纸的差别两套主题一样（看得出、但不抢图）：合成后对纸 1.05–1.2:1', () => {

@@ -9,6 +9,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { FIGSIZE_SOURCE_POLICY } from '@/lib/artifactValidation'
 import type { EngineRenderOptions, PanelCapability, PanelInfo } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ChartBindDialog } from '@/components/chart/ChartBindDialog'
@@ -376,6 +377,33 @@ describe('可编辑面板', () => {
       'delete',
     ])
     expect(document.querySelector('[data-quick-heading]')?.textContent).toBe('Fig1')
+  })
+
+  it('脚本关联的 PNG 原件经核对再重画，不能只刷新画布', async () => {
+    const original = panel('image', {
+      fileKind: 'raster', fileId: 'test.png', flipH: true, rotation: 90,
+      crop: { x: .2, y: .1, w: .6, h: .8 },
+    })
+    await act(async () => seed([original]))
+    engineRender.mockResolvedValueOnce({
+      rev: 1, manifest: { elements: [], size_mm: [100, 80] },
+      artifact_source: {
+        render_policy: FIGSIZE_SOURCE_POLICY, source_id: original.fileId, origin: 'static',
+        kind: 'png', bytes_sha256: 'b'.repeat(64), size_bytes: 123,
+      },
+    })
+    await openOn(original.id)
+    await click(item('rebuild'))
+    expect(engineRender).toHaveBeenCalledWith(original.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+    expect(engineInvalidate).not.toHaveBeenCalled()
+    expect(useRenderStore.getState().tracked[original.fileId]).toBeUndefined()
+    expect(objs()[0]).toMatchObject({
+      crop: original.crop, flipH: true, rotation: 90,
+      artifactValidation: { sourceId: original.fileId, bytesSha256: 'b'.repeat(64) },
+    })
+    expect(past()).toHaveLength(1)
+    await act(async () => { useDocumentStore.getState().undo() })
+    expect(objs()).toEqual([original])
   })
 
   it('没有 override 就没有「恢复图内修改」', async () => {

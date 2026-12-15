@@ -3,6 +3,7 @@ import type { Manifest } from '@/lib/api'
 import {
   effectiveFramePad,
   frameCanvasBox,
+  frameCanvasOf,
   inkInsetMm,
   isZeroPad,
   planFigureCorner,
@@ -10,6 +11,7 @@ import {
   planPadEdge,
   ZERO_PAD,
 } from './framePad'
+import type { PanelObject } from '@/types/document'
 import type { PageColumn } from './pageColumns'
 
 const COLS: PageColumn[] = [
@@ -26,6 +28,13 @@ describe('inkInsetMm', () => {
     expect(i.t).toBeCloseTo(6)
     expect(i.r).toBeCloseTo(8)
     expect(i.b).toBeCloseTo(3)
+  })
+  it('贴合内容时左、右和上、下的墨迹边随面板一起翻转', () => {
+    const inset = inkInsetMm(manifestWithInk([0.05, 0.1, 0.9, 0.95]), [80, 60], { flipH: true, flipV: true })!
+    expect(inset.l).toBeCloseTo(8)
+    expect(inset.r).toBeCloseTo(4)
+    expect(inset.t).toBeCloseTo(3)
+    expect(inset.b).toBeCloseTo(6)
   })
   it('旧后端没有 ink_bbox → null（没有紧凑停靠点）', () => {
     expect(inkInsetMm(manifestWithInk(undefined), [80, 60])).toBeNull()
@@ -241,4 +250,16 @@ describe('planFigureEdge：拖边改这一维的图幅（ADR 0161 修订 2026-11
     expect(p.sizeMm).toEqual([45, 55])
     expect(p.square).toBe(true)
   })
+})
+
+it('裁剪和旋转后，纸边的比例按图在导出页面上的框算', () => {
+  const panel: PanelObject = {
+    id: 'photo', type: 'panel', fileKind: 'raster', fileId: 'lab.png', overrides: [],
+    x: 5, y: 10, w: 30, h: 20, nativeW: 80, nativeH: 60,
+    crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, rotation: 90,
+  }
+  const canvas = frameCanvasOf({ framePad: { l: 4, t: 2, r: 6, b: 8 } }, panel, null)
+  expect(canvas.sizeMm).toEqual([60, 40])
+  expect(canvas.k).toBe(0.5)
+  expect(canvas.box).toEqual({ x: 3, y: 9, w: 35, h: 25 })
 })

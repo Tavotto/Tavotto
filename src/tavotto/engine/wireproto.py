@@ -301,6 +301,20 @@ class V1Handler:
         if not isinstance(require_built, bool) or not isinstance(snapshot_only, bool):
             raise ProtocolError("bad_request", "require_built 与 snapshot_only 必须是布尔值")
         require_built = existing or require_built
+        saved_background_from = payload.get("saved_background_from") if cmd == "export" else None
+        # Reject malformed requests before ensure_built() can run a script.
+        # Only the source format crosses the wire, never arbitrary savefig arguments.
+        if saved_background_from is not None and (
+            not require_built
+            or patches
+            or payload.get("transparent")
+            or (payload.get("svg_path") is not None and not snapshot_only)
+            or saved_background_from not in ("png", "jpg", "jpeg", "tif", "tiff", "pdf")
+            or str(payload.get("format", "pdf")).lower() not in ("png", "jpeg", "pdf", "eps")
+        ):
+            raise ProtocolError(
+                "bad_request", "saved_background_from requires the unedited source Figure"
+            )
 
         # 阶段计时（毫秒）。**只在 v1 出现**，legacy 信封的形状一字不改。
         timings: dict[str, float] = {}
@@ -470,12 +484,19 @@ class V1Handler:
                     **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                     **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
                     **({"transparent": True} if transparent else {}),
+                    **(
+                        {"saved_background_from": saved_background_from}
+                        if saved_background_from is not None
+                        else {}
+                    ),
                     **({"data_points": data_points} if data_points is not None else {}),
                 )
         except ProtocolError:
             raise
         except figcapture.ArtifactContextError as exc:
             raise ProtocolError(exc.code, str(exc), extra=exc.params) from exc
+        except figcapture.EpsBackgroundUnsupported as exc:
+            raise ProtocolError(exc.code, str(exc)) from exc
         except figcapture.ExportRasterTooLarge as exc:
             # 调用方的请求太大，重试多少次都一样：不重试，也不是 internal
             raise ProtocolError(exc.code, str(exc), extra=exc.params) from exc

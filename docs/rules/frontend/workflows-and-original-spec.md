@@ -84,9 +84,9 @@ writer、第二份对象模型：一张图在文档里只有**一个**面板对�
   ① 渲染回来的 manifest `size_mm` → ② 文档里的 `nativeW/nativeH` →
   ③ `/api/panels` 的 `original_spec` → ④ 明确 fallback（必带 `fallback: true`）。
   ① 在 ② 之前正是因为**图幅不是派生字段**（见 `docs/rules/frontend/project-document-and-autosave.md` 的派生字段表）。
-  画布上的缩放 / 裁剪 / 旋转 / 翻转 / 透明度只进 `spec.ignored`，**绝不套进
-  原图导出**——跟着缩的话字号会一起缩。`getOriginalOutputSpec()` 对不认识的
-  id 回 `null`，不发明一张不存在的图。
+  原图导出按 ADR 0028 §6 套用裁剪、翻转、旋转和透明度。仅排版缩放进 `spec.ignored`，
+  防止字号跟着面板一起缩小。缩放比较使用裁剪前、转回原方向的整图尺寸。
+  `getOriginalOutputSpec()` 对不认识的 id 回 `null`，不发明一张不存在的图。
 - 清单让位隐藏不等于文件不存在。缺清单事实的精确磁盘 id，可由原 `/api/panel-stem?original_spec=1` 取得只读 `original_spec`，与清单消费同一后端事实层；不把该文件重新加入素材清单。
   精确事实复用 assetStore 的项目/代际/刷新生命周期，迟到正负结果不跨项目落地；批量准备等待查询后再冻结输入。原规格优先级不变，文档缺像素数时可补同源资产像素事实；这些事实不授予执行或几何写入资格。
 - 看护：`store/workspace.test.ts`、`lib/originalSpec.test.ts`、
@@ -101,4 +101,4 @@ writer、第二份对象模型：一张图在文档里只有**一个**面板对�
 - 模式是工作区状态不进文档
 - 快速编辑一个字不写 x/y/w/h，但视口必须还原（带画布 id）
 - 四个稳定动作是唯一出口、`findFigurePanel()` 唯一
-- 原图规格优先级 ① manifest `size_mm` → ② `nativeW/H` → ③ `original_spec` → ④ fallback，画布变换只进 `ignored`
+- 原图规格优先级 ① manifest `size_mm` → ② `nativeW/H` → ③ `original_spec` → ④ fallback，仅排版缩放进 `ignored`

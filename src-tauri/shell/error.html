@@ -133,6 +133,9 @@
         hint: 'Tavotto 完全在本机运行；只有你点击“重新安装”“检查修复版本”或“发送”时，这个页面才会联网。',
         bodyMissing: 'Tavotto 的部分文件丢失，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。',
         bodyBlocked: 'Tavotto 的渲染服务被系统阻止运行，重新安装通常可以恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。',
+        bodyDamaged: 'Tavotto 的部分文件损坏，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。',
+        bodyPolicy: 'Windows 的应用程序控制策略阻止了 Tavotto 组件的加载，因此无法启动。如电脑由单位统一管理，请联系管理员；否则请在「其他选项」中发送启动诊断。',
+        bodyKilled: 'Tavotto 的渲染服务在启动时被终止，可能是杀毒软件所致。请把 Tavotto 加入杀毒软件的信任列表，然后重新启动。',
         reinstall: '重新安装 Tavotto',
         retry: '重新启动 Tavotto',
         retrying: '正在重新启动…',
@@ -172,6 +175,9 @@
         hint: 'Tavotto runs entirely on this machine; this page only goes online when you click Reinstall, Check for a fix or Send.',
         bodyMissing: 'Some Tavotto files are missing. Reinstalling will restore them. If this keeps happening, add Tavotto to your antivirus trust list.',
         bodyBlocked: 'Your system blocked the Tavotto render service from running. Reinstalling usually fixes it. If this keeps happening, add Tavotto to your antivirus trust list.',
+        bodyDamaged: 'Some Tavotto files are damaged. Reinstalling will restore them. If this keeps happening, add Tavotto to your antivirus trust list.',
+        bodyPolicy: 'A Windows application control policy blocked a Tavotto component from loading, so Tavotto cannot start. If your organization manages this computer, contact your administrator; otherwise, send startup diagnostics from More options.',
+        bodyKilled: 'The Tavotto render service was terminated during startup, possibly by antivirus software. Add Tavotto to your antivirus trust list, then restart.',
         reinstall: 'Reinstall Tavotto',
         retry: 'Restart Tavotto',
         retrying: 'Restarting...',
@@ -299,11 +305,14 @@
       if (status.reinstall) {
         // 文件丢失 / 被系统阻止（含引擎没握手、核对出安装文件缺或读不了，TVD-MHQJ）：重启修不好，主按钮换成「重新安装」；
         // 重启退到「其他选项」。能不能重装、说哪一种都由壳回答（status.reinstall / reinstall_reason），页面不自己猜
-        say('body', status.reinstall_reason === 'blocked' ? s.bodyBlocked : s.bodyMissing)
+        say('body', { blocked: s.bodyBlocked, damaged: s.bodyDamaged }[status.reinstall_reason] || s.bodyMissing)
         $('reinstall').hidden = false
         $('retry').classList.remove('primary')
         $('moreRow').prepend($('retry'))
       }
+      // 不重装时按出错类别换正文（TVD-3HE6）：策略拦截 / 被外部结束。挑哪句由壳回答（status.hint），页面不自己猜
+      if (!status.reinstall && status.hint === 'policy') say('body', s.bodyPolicy)
+      if (!status.reinstall && status.hint === 'killed') say('body', s.bodyKilled)
       if (!status.update) {
         // 没配置的能力如实说，不放空按钮
         $('check').hidden = true

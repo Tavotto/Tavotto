@@ -429,12 +429,6 @@
     },
     {
       "file": "components/ai/AiPanel.tsx",
-      "key": "AssistantPanelBody :: <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "components/ai/AiPanel.tsx",
       "key": "AssistantPanelBody :: <Button disabled={!canSend || (error.source === 'composer' && tooLarge)}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `!canSend || (error.source === 'composer' && tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
@@ -1092,6 +1086,18 @@
       "key": "McpApp :: <IconButton disabled={!canUndo}>",
       "count": 1,
       "reason": "撤销 / 重做：没有可撤销（可重做）的步骤时置灰，是编辑器通例，图标与位置已经说明这是哪一个动作。"
+    },
+    {
+      "file": "components/datastudio/DataList.tsx",
+      "key": "rowMenu :: <MenuItem disabled={!canAdd}>",
+      "count": 1,
+      "reason": "右键菜单就开在被点的那一行旁边，置灰的原因都写在这一行上：已选（行尾 ✓）、读不了（行尾「读不了」）、正在作图（行尾「排队中 / 作图中 / 已完成」）。"
+    },
+    {
+      "file": "components/datastudio/DataList.tsx",
+      "key": "rowMenu :: <MenuItem disabled={!inSel || locked(r)}>",
+      "count": 1,
+      "reason": "右键菜单就开在被点的那一行旁边：没选上的行行尾没有 ✓（谈不上移出），正在作图的行行尾写着「排队中 / 作图中 / 已完成」。"
     }
   ]
 }

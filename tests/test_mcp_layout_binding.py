@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
+from tavotto.engine import figcapture, patchspec  # noqa: E402
 from tavotto_mcp import bridge  # noqa: E402
 from test_mcp_server import (  # noqa: E402, F401
     _body,
@@ -399,3 +400,138 @@ def test_batch_open_never_binds(project, worker):
     assert session.binding is None
     assert session.patches == []
     assert not session.locked_gids
+
+
+# ---- #2914：桌面从素材栏拖进排版的脚本图（前端真实保存的形状）能绑 ----------------------------------------------------
+
+
+def _runtime_panel(pid="o_rt0001", overrides=None, script="fig1.py", stem="Fig1", **extra):
+    """桌面保存的脚本图子图：`runtime:` 的 fileId + `fileKind: "runtime"` + `source` 描述 + 输出归档收据 `figureSnapshot`
+    （`patchHash` = 子图 `overrides` 的指纹、`sourceId` = `fileId`；形状取自 1.0.0 验收的真实排版）。"""
+    fid = figcapture.runtime_asset_id(script, stem)
+    ovr = overrides or []
+    return _panel(
+        pid,
+        ovr,
+        fileId=fid,
+        fileKind="runtime",
+        source={
+            "script": script,
+            "entry": "main",
+            "stem": stem,
+            "captureSource": "savefig",
+            "fingerprint": "sha256:" + "c" * 64,
+            "sizeMm": [80, 60],
+        },
+        figureSnapshot={
+            "version": 1,
+            "sourceId": fid,
+            "patchHash": patchspec.patch_hash(ovr),
+            "receiptId": "sha256:" + "a" * 64,
+            "snapshotId": "b" * 64,
+            "executionOwner": {"script": script, "run_config": None},
+        },
+        **extra,
+    )
+
+
+def test_runtime_script_panel_with_a_receipt_binds_automatically(project, worker):
+    _write_layout(project, "组图", [_runtime_panel(overrides=[FONT, DIRECTION])])
+    out = _open(project)
+    assert out["binding"]["state"] == "bound"
+    assert out["binding"]["panel_id"] == "o_rt0001"
+    assert {(p["gid"], p["prop"]) for p in bridge.get_session(out["session_id"]).patches} == {
+        ("axes_0.xticks", "fontsize"),
+        ("axes_0.xticks", "direction"),
+    }
+
+
+def test_runtime_script_panel_binds_explicitly_and_stays_bound(project, worker):
+    _write_layout(project, "组图", [_runtime_panel(overrides=[FONT])])
+    out = _open(project, layout="组图", panel="o_rt0001")
+    assert out["binding"]["state"] == "bound"
+    state = _state(out["session_id"])  # 每次调用前重新核仍能绑：没有 lost
+    assert "binding" not in state and bridge.get_session(out["session_id"]).binding is not None
+
+
+def test_runtime_panel_without_a_receipt_binds_too(project, worker):
+    panel = _runtime_panel()
+    del panel["figureSnapshot"]
+    _write_layout(project, "组图", [panel])
+    assert _open(project)["binding"]["state"] == "bound"
+
+
+@pytest.mark.parametrize(
+    ("make", "reason"),
+    [
+        # 真正冻结：显式的历史输入
+        (
+            lambda p: {
+                **p,
+                "figureOrigin": {"version": 1, "snapshot": p["figureSnapshot"], "patches": []},
+            },
+            "composed_from_snapshot",
+        ),
+        # 收据对不上子图此刻的输入 / 不属于这张图 / 形状不对 = 不是这张图现在的样子
+        (lambda p: {**p, "overrides": [FONT]}, "composed_from_snapshot"),
+        (
+            lambda p: {
+                **p,
+                "figureSnapshot": {**p["figureSnapshot"], "sourceId": "runtime:x.py#X"},
+            },
+            "composed_from_snapshot",
+        ),
+        (lambda p: {**p, "figureSnapshot": {"svg": "<svg/>"}}, "composed_from_snapshot"),
+        # 三个运行时标记不一致
+        (lambda p: {**p, "fileKind": "pdf"}, "runtime_panel"),
+        (lambda p: {k: v for k, v in p.items() if k != "source"}, "runtime_panel"),
+        # 注册表里没有这个脚本 / 这张图
+        (lambda p: {**p, "fileId": "runtime:ghost.py#Ghost", "figureSnapshot": None}, "no_script"),
+    ],
+)
+def test_frozen_or_unregistered_runtime_panels_stay_unbound(project, worker, make, reason):
+    panel = make(_runtime_panel())
+    if panel.get("figureSnapshot") is None:
+        panel.pop("figureSnapshot", None)
+    _write_layout(project, "组图", [panel])
+    assert _open(project)["binding"] == {"state": "none"}
+    with pytest.raises(bridge.BridgeError) as exc:
+        _open(project, layout="组图", panel="o_rt0001")
+    assert exc.value.extra["reason"] == reason
+
+
+def test_runtime_panel_of_another_run_config_is_not_this_session(project, worker):
+    fid = figcapture.runtime_asset_id("fig1.py", "Fig1", run_config="rc_0123456789ab")
+    panel = _runtime_panel()
+    panel["fileId"] = fid
+    panel["figureSnapshot"]["sourceId"] = fid
+    _write_layout(project, "组图", [panel])
+    # 会话没带这份运行配置：画出来是另一张图，不绑
+    with pytest.raises(bridge.BridgeError) as exc:
+        _open(project, layout="组图", panel="o_rt0001")
+    assert exc.value.extra["reason"] == "other_figure"
+
+
+def test_runtime_id_never_reaches_the_disk_artifact_fallback(project, worker):
+    """`runtime:sub/Fig1.py#Other` 的文件名 stem 兜底会读成别的图：登记的脚本没有这个 stem 就是 no_script，绝不绑到 Fig1。"""
+    fid = "runtime:sub/Fig1.py#Fig1"
+    panel = _runtime_panel()
+    panel["fileId"] = fid
+    panel["figureSnapshot"]["sourceId"] = fid
+    _write_layout(project, "组图", [panel])
+    assert _open(project)["binding"] == {"state": "none"}
+
+
+def test_opening_a_runtime_panel_pins_its_own_run_config(project, worker):
+    """Codex #2917 P1：无参数的那张图要显式 `argv=[]`（否则 `_choose_run` 沿用脚本的默认配置，量到另一次运行的图）；有配置的带 `run_config`。"""
+    panel = _runtime_panel()
+    info = {"run_config": "", "script": "fig1.py", "stem": "Fig1"}
+    target, extra = bridge._panel_open_target(str(project), panel, info)
+    assert target.endswith("fig1.py") and extra == {"argv": []}
+    info = {**info, "run_config": "rc_0123456789ab"}
+    assert bridge._panel_open_target(str(project), panel, info)[1] == {
+        "run_config": "rc_0123456789ab"
+    }
+    # 磁盘素材照旧：取 fileId 路径、不加参数
+    disk = bridge._panel_open_target(str(project), _panel(), {"stem": "Fig1"})
+    assert disk[0].endswith("Fig1.pdf") and disk[1] == {}

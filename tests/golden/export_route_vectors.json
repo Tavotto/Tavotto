@@ -1,5 +1,5 @@
 {
- "_doc": "面板在本次导出里嵌入的是不是磁盘位图（embeds_disk_bitmap）。前端 web/src/lib/exportRoute.ts embedsDiskBitmap ↔ 后端真实代码：原图范围 app._resolve_panel_source、画布范围 rendercore.sources.needs_execution。backend_overrides 是该范围实际发给后端的 overrides（原图范围已过守卫：受守卫 PNG 仅 FRAME = []；守卫无效 = null，导出本身被拒，后端判不出，约定按位图 true，只由前端侧断言）。has_script 在画布范围不影响结论（后端无脚本报 source_needs_execution，不退回磁盘文件）。 formats 是本次所选格式：原图范围里「要 EPS 且不要 SVG」让后端 _resolve_panel_source(rerender=True) 有脚本就重画（app._original_rerender），预检不能再把它当磁盘位图；画布范围与格式无关。",
+ "_doc": "面板在本次导出里嵌入的是不是磁盘位图（embeds_disk_bitmap）。前端 web/src/lib/exportRoute.ts embedsDiskBitmap ↔ 后端真实代码：原图范围 app._resolve_panel_source、画布范围 rendercore.sources.needs_execution。backend_overrides 是该范围实际发给后端的 overrides。画布范围 guard-source 且只有 FRAME 时，根据 shows_redraw 选择保留原像素或按脚本重画（原图范围已过守卫：受守卫 PNG 仅 FRAME = []；守卫无效 = null，导出本身被拒，后端判不出，约定按位图 true，只由前端侧断言）。has_script 在画布范围不影响结论（后端无脚本报 source_needs_execution，不退回磁盘文件）。 同选 EPS 不能将未编辑的磁盘位图换成另一次脚本运行的结果。",
  "vectors": [
   {
    "name": "canvas/raster/script/guard-none/none",
@@ -557,7 +557,7 @@
    "guard": "none",
    "overrides": [],
    "backend_overrides": [],
-   "embeds_disk_bitmap": false,
+   "embeds_disk_bitmap": true,
    "formats": [
     "eps",
     "pdf"
@@ -585,7 +585,7 @@
    "guard": "none",
    "overrides": [],
    "backend_overrides": [],
-   "embeds_disk_bitmap": false,
+   "embeds_disk_bitmap": true,
    "formats": [
     "eps"
    ]
@@ -722,7 +722,7 @@
     }
    ],
    "backend_overrides": [],
-   "embeds_disk_bitmap": false,
+   "embeds_disk_bitmap": true,
    "formats": [
     "eps",
     "pdf"
@@ -762,7 +762,7 @@
     }
    ],
    "backend_overrides": [],
-   "embeds_disk_bitmap": false,
+   "embeds_disk_bitmap": true,
    "formats": [
     "eps"
    ]
@@ -1235,6 +1235,52 @@
    "formats": [
     "pdf"
    ]
+  },
+  {
+   "name": "canvas/raster/script/guard-source/frame_only",
+   "scope": "canvas",
+   "file_kind": "raster",
+   "has_script": true,
+   "guard": "source",
+   "overrides": [
+    {
+     "gid": "figure",
+     "prop": "frame",
+     "value": "figsize"
+    }
+   ],
+   "backend_overrides": [],
+   "embeds_disk_bitmap": true,
+   "formats": [
+    "pdf"
+   ],
+   "shows_redraw": false
+  },
+  {
+   "name": "canvas/raster/script/guard-source/frame_only/redraw",
+   "scope": "canvas",
+   "file_kind": "raster",
+   "has_script": true,
+   "guard": "source",
+   "overrides": [
+    {
+     "gid": "figure",
+     "prop": "frame",
+     "value": "figsize"
+    }
+   ],
+   "backend_overrides": [
+    {
+     "gid": "figure",
+     "prop": "frame",
+     "value": "figsize"
+    }
+   ],
+   "embeds_disk_bitmap": false,
+   "formats": [
+    "pdf"
+   ],
+   "shows_redraw": true
   }
  ]
 }

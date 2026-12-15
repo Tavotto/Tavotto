@@ -53,20 +53,20 @@ pub fn log_len(path: &Path) -> u64 {
 /// 读 `path` 里 `start` 之后新增的部分（末尾至多 [`TAIL_MAX`] 字节），取最后一个合法阶段。
 /// 文件比 `start` 还短（被截断 / 轮转）→ 整个文件都是新的，从头算。读不了 → [`NONE`]。
 pub fn from_log(path: &Path, start: u64) -> &'static str {
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return NONE;
-    };
+    new_tail(path, start).map_or(NONE, |text| last_phase(&text))
+}
+
+/// `path` 里 `start` 之后新增的部分（末尾至多 [`TAIL_MAX`] 字节，按 UTF-8 宽松解码）。文件比 `start` 还短 → 从头算；
+/// 读不了 → `None`。启动阶段与出错类别（`startup_error`）两种标记共用这一份读法。
+pub(crate) fn new_tail(path: &Path, start: u64) -> Option<String> {
+    let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let start = if len < start { 0 } else { start };
     let from = start.max(len.saturating_sub(TAIL_MAX));
-    if f.seek(SeekFrom::Start(from)).is_err() {
-        return NONE;
-    }
+    f.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
-    if f.take(TAIL_MAX).read_to_end(&mut bytes).is_err() {
-        return NONE;
-    }
-    last_phase(&String::from_utf8_lossy(&bytes))
+    f.take(TAIL_MAX).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]

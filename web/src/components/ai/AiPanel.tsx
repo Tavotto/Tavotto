@@ -68,9 +68,9 @@ import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
-import { aiDataChatRoute, deleteAiDraftIf } from '@/lib/api'
+import { aiDataChatRoute, deleteAiDraftIf, importDataFile } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
-import { insertMention, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
+import { appendMentions, insertMention, matchFiles, mentionAt, namedDataFiles } from '@/lib/dataMention'
 import { useDataChatStore } from '@/store/dataChatStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { holdAssistantTabForNextSelection } from '@/hooks/useSelectionRouting'
@@ -641,9 +641,62 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
+  // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
+  const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
+  const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
+  // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余复制进项目的 data/ 后 `@` 它；收不下的说一句——不静默丢弃（#2918）
+  const [dropNote, setDropNote] = useState<'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null>(null)
+  const dropSeq = useRef(0)
+  const composerTextRef = useRef('')
+  composerTextRef.current = composerText
+  const setComposerTextRef = useRef(setComposerText)
+  setComposerTextRef.current = setComposerText
+  const addLooseFiles = (files: File[]) => {
+    if (files.length === 0) return
+    const ticket = ++dropSeq.current
+    const pj = currentProjectId() // 在任何异步之前定下这次拖入属于哪个项目：中途切项目，这批文件不会写进别的项目
+    setDropNote(null)
+    void (async () => {
+      const rasters: File[] = []
+      const others: File[] = []
+      for (const f of files) (await isReferenceRaster(f) ? rasters : others).push(f)
+      if (ticket !== dropSeq.current || currentProjectId() !== pj) return
+      let note: 'notProjectData' | 'notImage' | 'imageNeedsFigure' | 'copied' | null = null
+      if (rasters.length > 0) {
+        if (vectorAssistantOn) addVectorRef(rasters)
+        else note = 'imageNeedsFigure'
+      }
+      if (others.length > 0) {
+        if (!dataEntry) note = 'notImage'
+        else {
+          // 拖入的 `File` 没有路径，没法断定项目里哪一份「就是它」（同名同大小也可能内容不同）：一律交给后端按内容判、复制进项目的
+          // data/（内容相同的复用已有那份、不同的改名不覆盖），再 `@` 复制后的路径。只在本机，不经过 AI。复制不成的说一句
+          const copied: string[] = []
+          let failed = false
+          for (const file of others) {
+            try {
+              copied.push((await importDataFile(file, file.name, pj)).path)
+            } catch {
+              failed = true
+            }
+            if (ticket !== dropSeq.current || currentProjectId() !== pj) return // 换了项目 / 又拖了新的：这批结果不属于现在的输入框
+          }
+          if (copied.length > 0) await useDataFigureStore.getState().loadFiles()
+          if (ticket !== dropSeq.current || currentProjectId() !== pj) return
+          if (copied.length > 0) {
+            setComposerTextRef.current(appendMentions(composerTextRef.current, copied))
+            inputRef.current?.focus()
+          }
+          if (failed) note = 'notProjectData'
+          else if (copied.length > 0) note = 'copied'
+        }
+      }
+      setDropNote(note)
+    })()
+  }
   // 拖文件靠近输入框时的弹性边（ADR 0175 修订）：收不收文件的条件与下面 onDragOver 同一个
   const inputBoxRef = useRef<HTMLDivElement>(null)
-  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: (!!panel || vectorAssistantOn) && !noAgent, accepting: dropping })
+  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: !dropBlocked, accepting: dropping })
   // 老用户升级（维护者 2026-11-26 选 a）：本机装了 Codex、ChatGPT 登录默认开、还没用它登录 → 这一行的按钮直接是「Continue with ChatGPT」
   const siwcUpgradeVendor = noAgent ? siwcUpgradeVendorOf(caps) : undefined
   // 有一条提交还没落定（在路上 / 未确认 / 没收到待重发）= 不许再发新的：未确认时后端可能已经在执行它
@@ -1434,6 +1487,11 @@ function AssistantPanelBody() {
               {cp('vector.referenceUnreadable')}
             </p>
           )}
+          {!panel && dropNote && (
+            <p data-ai-drop-note={dropNote} className={cn('mx-[15px] mb-1.5 text-xs', dropNote === 'copied' ? 'text-ink-3' : 'text-ink-2')}>
+              {ai(DROP_NOTE_KEY[dropNote])}
+            </p>
+          )}
           {panel && refItems.length > 0 && (
             <div data-ai-attach-row className="mx-3 mb-1 flex flex-wrap items-end gap-y-3 px-2 pb-1.5 pt-2">
               {refItems.map((it, i) => (
@@ -1460,7 +1518,7 @@ function AssistantPanelBody() {
             data-ai-composer
             data-elastic={elastic.active || undefined}
             onDragOver={(e) => {
-              if ((!panel && (!vectorAssistantOn || cmode)) || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
+              if (dropBlocked || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
               e.preventDefault()
               e.stopPropagation() // 拖进输入框的图只归输入框，不让外层的拖放处理接走
               setDropping(true)
@@ -1469,14 +1527,14 @@ function AssistantPanelBody() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
             }}
             onDrop={(e) => {
-              if ((!panel && (!vectorAssistantOn || cmode)) || noAgent) return
+              if (dropBlocked) return
               const files = Array.from(e.dataTransfer?.files ?? [])
               if (files.length === 0) return
               e.preventDefault()
               e.stopPropagation()
               setDropping(false)
               if (panel) addRefFiles(files)
-              else addVectorRef(files)
+              else addLooseFiles(files)
             }}
             className={cn(
               dropZoneClass(dropping && !elastic.active),
@@ -1544,6 +1602,7 @@ function AssistantPanelBody() {
               onSelect={(e) => syncMention(e.currentTarget)}
               onBlur={() => setMention(null)}
               onChange={(e) => {
+                setDropNote(null)
                 setComposerText(e.target.value)
                 syncMention(e.target)
               }}
@@ -1558,7 +1617,7 @@ function AssistantPanelBody() {
                 e.preventDefault()
                 e.stopPropagation()
                 if (panel) addRefFiles(files)
-                else addVectorRef(files)
+                else addLooseFiles(files)
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
@@ -1593,7 +1652,11 @@ function AssistantPanelBody() {
               )}
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
-              <AttachButton disabled={(!panel && (!vectorAssistantOn || cmode)) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
+              <AttachButton
+                disabled={attachOff}
+                title={attachOff ? (noAgent ? ai('panel.attachOffNoAgent') : panel ? ai('panel.attachOffFull', { max: ATTACH_MAX }) : ai('panel.attachOffNoTarget')) : undefined}
+                onFiles={panel ? addRefFiles : addLooseFiles}
+              />
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
@@ -1665,6 +1728,14 @@ function SendStopGlyph({ stop, busy }: { stop: boolean; busy: boolean }) {
 
 const NO_REFS: readonly AttachItem[] = []
 
+/** 拖入文件之后输入框上方那一句说明的文案键（`dropNote` 的闭集） */
+const DROP_NOTE_KEY = {
+  notProjectData: 'dataChat.dropNotProjectData',
+  notImage: 'dataChat.dropNotImage',
+  imageNeedsFigure: 'dataChat.dropImageNeedsFigure',
+  copied: 'dataChat.dropCopied',
+} as const
+
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
 /** 参考图只收位图（后端 `referenceimage` 认 PNG / JPEG / WebP 位图）：按文件头判，不看 `File.type` / 后缀 */
 async function isReferenceRaster(file: File): Promise<boolean> {
@@ -1692,7 +1763,7 @@ function noteRefAdd(r: AddSummary): void {
 }
 
 /** 输入框工具行里的回形针：点开选文件（任意格式）。粘贴 / 拖入由输入框自己接，走同一个 `onFiles`；已附的文件在输入框上方的预览行里 */
-function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+function AttachButton({ disabled, title, onFiles }: { disabled: boolean; title?: string; onFiles: (files: File[]) => void }) {
   useTranslation('ai')
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -1713,6 +1784,7 @@ function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (file
           type="button"
           data-ai-attach-btn
           disabled={disabled}
+          title={title}
           aria-label={ai('panel.attachAria')}
           onClick={() => input.current?.click()}
           className={cn(

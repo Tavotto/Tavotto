@@ -7,6 +7,7 @@ import { perfCount, perfRenderPainted } from '@/perf/core'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { listJoin } from '@/i18n/format'
+import { useLocale } from '@/i18n/react'
 import { enginePreviewPngSnapshot, EngineError, panelSrc, type Manifest, type ManifestElement } from '@/lib/api'
 import { useDecodedSvg } from '@/lib/useDecodedSvg'
 import { useHtmlMarkup } from '@/lib/useHtmlMarkup'
@@ -43,9 +44,10 @@ import {
 } from '@/lib/tickSides'
 import { diagnosticHash } from '@/diagnostics'
 import { applyTickSidePlan, isJustBakedBaseline, redrawWithScript } from '@/store/actions'
-import { redrawOffered } from '@/lib/scriptedBitmaps'
+import { needsPngAdmission, redrawOffered } from '@/lib/scriptedBitmaps'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useAssetStore } from '@/store/assetStore'
+import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import {
   nativePanelState,
@@ -55,9 +57,11 @@ import {
 import {
   renderKeyOf,
   activeRenderKey,
+  hasRenderVariant,
   previewRenderForProject,
   rejectArtifactRenders,
   useExactPanelManifest,
+  useExactPanelRender,
   usePanelDisplayView,
   usePanelRender,
   useRenderStore,
@@ -83,7 +87,6 @@ import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import type { FigureOrigin, PanelObject, PanelRotation } from '@/types/document'
 import {
-  panelFullSize,
   panelKind,
   panelRotation,
   rotationSwaps,
@@ -103,7 +106,7 @@ import {
   trackPointer,
 } from './interactions'
 import { openQuickEdit } from './quickEditStore'
-import { pageToContentVec, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
+import { canvasPanelCrop, pageToContentVec, panelContentLayout, panelContentTransform, panelTransformCss } from '@/lib/panelTransform'
 import { Info, RefreshCw, Square } from '@/components/ui/icons'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -124,6 +127,8 @@ const badge = (key: string) => translate(`panelBadge.${key}`, { ns: 'workspace' 
 
 export function PanelView({ obj }: { obj: PanelObject }) {
   perfCount('render.PanelView')
+  // 订阅界面语言：本组件被 memo 的 ObjectView 包着，切语言时父级不会重渲染它（#2920）
+  useLocale()
   const zoom = useViewportStore((s) => s.zoom)
   // 「写回原始文件」后 mtime 变化 → URL 变化 → 画布上已放置的同源面板自动重取
   const mtime = useAssetStore((s) => s.byId[obj.fileId]?.mtime)
@@ -148,28 +153,22 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const render = usePanelRender(obj)
   const displayRender = previewRenderForProject(render, owner.pj)
   const displayView = usePanelDisplayView(obj, owner.pj)
+  // 同一面板改值时可接着显示上一版。整版初开时，另一个副本刚完成的 SVG
+  // 却不是这张图的上一版，不能把整页都临时换成第一个副本的样子。
+  const siblingFallback = useDocumentStore(s =>
+    !editing && displayView?.kind === 'fallback' && displayView.sourceKey !== displayView.currentKey &&
+    hasRenderVariant(s.doc.objects, obj.fileId, displayView.sourceKey),
+  )
   const bucketRef = useRef(0)
 
-  const crop = obj.crop
   const rot = panelRotation(obj)
-  const boxW = mmToWorld(obj.w)
-  const boxH = mmToWorld(obj.h)
-  // 内容（未旋转）占的世界像素；90/270 与包围盒互换
-  const contentW = rotationSwaps(rot) ? boxH : boxW
-  const contentH = rotationSwaps(rot) ? boxW : boxH
-  // 裁剪后画布上只露一部分，整图仍按未裁剪尺寸摆放
-  const layout = crop
-    ? {
-        width: contentW / crop.w,
-        height: contentH / crop.h,
-        left: -(crop.x / crop.w) * contentW,
-        top: -(crop.y / crop.h) * contentH,
-      }
-    : { width: contentW, height: contentH, left: 0, top: 0 }
+  const { content, image: layout } = panelContentLayout({
+    w: mmToWorld(obj.w), h: mmToWorld(obj.h), rotation: rot, crop: canvasPanelCrop(obj),
+  })
 
   const dpr = window.devicePixelRatio || 1
   // 取图档位按整图（未裁剪、未旋转）的显示宽度算
-  const needed = panelFullSize(obj).w * mmToWorld(1) * zoom * dpr
+  const needed = layout.width * zoom * dpr
   const bucket = Math.max(bucketRef.current, pickBucket(needed))
   bucketRef.current = bucket
 
@@ -226,7 +225,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 超大图（raster / evicted 档）同理：只有编辑态才用引擎位图，编辑外一律原像素。
   const origin = figureOriginFor(obj)
   const currentArtifactIssue = origin === undefined ? artifactValidationIssue(obj) : null
-  const originalPixels = origin === undefined && isSourceBackedZeroEdit(obj) && !editing
+  const originalPixels = !editing && origin === undefined && (isSourceBackedZeroEdit(obj) || needsPngAdmission(obj))
   const needsEngine = !archiveDisplay && !originalPixels &&
     (obj.figureOrigin !== undefined || !!obj.chart || (obj.overrides.length > 0 && !isJustBakedBaseline(obj)) || tracked || runtime)
   // raster 档下**编辑态也要位图**——否则画布上什么都没有。复用的是同一条
@@ -235,19 +234,22 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const useEnginePng = !archiveDisplay && !currentArtifactIssue && !originalPixels &&
     (origin !== undefined || !isAdoptedPanel(obj) || (render?.status !== 'error' && !render?.stale && !!render?.manifest)) &&
     (bitmapOnly ? editing || needsEngine : !editing && needsEngine) && (render?.rev ?? 0) > 0
-  const renderRev = render?.rev ?? 0
-  const pngSource = render?.manifest ?? null
-  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng, renderRev, pngSource)
-  const variantNow = renderKeyOf(obj)
+  // latest 可以暂时显示，却不属于这个副本。把它的 rev / manifest 作为取图依赖，
+  // 会让每个还在等候的副本随别人完成再取一遍 PNG，还把别人的清单登记为配对来源。
+  // 自己的渲染落地前仍可按当前 overrides 取图显示，不能据此开放几何操作。
+  const pngRender = previewRenderForProject(useExactPanelRender(obj), owner.pj)
+  const pngSource = pngRender?.manifest ?? null
+  const renderRev = pngRender?.rev ?? 0
+  const pngBlob = useEnginePngBlob(obj, bucket, useEnginePng && !siblingFallback, renderRev, pngSource)
   // 位图与配对 SVG 渲染必须在同一项目里（document owner ≠ 活动项目时，PNG 按文档归属
   // 项目取、渲染按活动项目落账——不一致就不收，退 SVG / 近似角标）
-  const pngIsCurrent = pngBlob.source === pngSource && pngBlob.fileId === obj.fileId &&
-    pngBlob.variant === variantNow && pngBlob.rev === renderRev && pngBlob.pj === (render?.projectId ?? null)
+  const pngIsCurrent = pngSource !== null && pngBlob.source === pngSource && pngBlob.fileId === obj.fileId &&
+    pngBlob.variant === docKey && pngBlob.rev === renderRev && pngBlob.pj === (pngRender?.projectId ?? null)
   // 位图这一格挂什么：当前变体的那张最好；**上一变体的那张只在新图还在路上时
   // 暂挂**（与 Phase F 的 latest 显示退路同一条纪律）。取图一旦失败，就不能再
   // 拿上一变体的位图冒充当前变体——那正是「预览 ≠ 当前 overrides 且不吵」。
   const enginePng =
-    pngBlob.url && !(isAdoptedPanel(obj) && pngBlob.failed) && !currentArtifactIssue &&
+    pngBlob.url && pngBlob.fileId === obj.fileId && !(isAdoptedPanel(obj) && pngBlob.failed) && !currentArtifactIssue &&
     (pngIsCurrent || (pngBlob.chartRequest === (chartRequestIdentity(obj.chart, obj.chartSource, obj.chartFrame?.renderProfile) ?? null) && sameFigureOrigin(origin, pngBlob.figureOrigin) && !isAdoptedPanel(obj) && !pngBlob.failed && pngBlob.pj === (render?.projectId ?? null))) ? pngBlob.url : null
   // 性能探针（ADR 0075）：位图这一格（raster / evicted / 非编辑态的引擎位图）没有
   // 「SVG 换进 DOM」那一刻，松手 → 图落定要一直量到**这一版自己的位图**加载完
@@ -306,7 +308,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // runtime 面板不在图内编辑时例外（QA-WIN-30）：自己这一版没画过、`render` 退回同文件 `latest` 的另一版
   // （恢复的草稿、刚关掉的排版）时，那份 SVG 是**别的状态的图**——挂上去既压过按此刻 overrides 取的 cache 预览，
   // 又让「近似预览」角标不出声。此时让位给 `fileSrc`（取到之前是占位，取到不是这个状态的图时带角标）。
-  const foreignStandby = runtime && !editing && displayView?.kind === 'fallback'
+  const foreignStandby = siblingFallback || (runtime && !editing && displayView?.kind === 'fallback')
   const engineSvgStandby =
     needsEngine && !bitmapOnly && !foreignStandby && !(useEnginePng && enginePng) ? (displayRender?.svg ?? null) : null
   // 一个可寻址地址都拿不到时**退回这一版的权威 SVG**，绝不留一个空 src。
@@ -425,10 +427,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const figureFramePending = useInteractionStore((s) => s.figureFramePending?.id === panelId)
   // The canvas feedback portal consumes this same transform/opacity chain.
   const contentStyle: CSSProperties = {
-    width: contentW,
-    height: contentH,
-    left: (boxW - contentW) / 2,
-    top: (boxH - contentH) / 2,
+    ...content,
     transform: panelTransformCss(panelContentTransform(obj)),
     opacity: obj.opacity ?? undefined,
   }
@@ -758,6 +757,7 @@ type Layout = { width: number; height: number; left: number; top: number }
  * 还没在本机跑」，双击进入编辑即触发 lazy build（现有交互，不另设按钮）。
  */
 function RuntimePlaceholder({ obj, layout }: { obj: PanelObject; layout: Layout }) {
+  useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
   const rp = (key: string, values?: Record<string, unknown>) =>
     translate(`runtimePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -1237,6 +1237,7 @@ function SpineZoneFeedback({
   rot: PanelRotation
   contentStyle: CSSProperties
 }) {
+  useLocale()
   const labelRef = useRef<HTMLDivElement>(null)
   const [feedbackRoot, setFeedbackRoot] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -1434,6 +1435,8 @@ function useCompactBadge(shown: BadgeInfo | null, zoom: number) {
 }
 
 function RenderStatusBadge({ obj, approx = false, framePending = false, retainedAfterFailure = false, showsDiskOriginal = true }: { obj: PanelObject; approx?: boolean; framePending?: boolean; retainedAfterFailure?: boolean; showsDiskOriginal?: boolean }) {
+  // 角标文字在 useMemo 里成文：语言必须进依赖，否则切语言后停在旧语言（#2920）
+  const locale = useLocale()
   const render = usePanelRender(obj)
   // 冷启动/构建中是**文件级**的事实（一个 stem 一份 live figure），由 SSE 写；
   // 「这一份变体正在渲染」才是变体级的
@@ -1599,7 +1602,7 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
       return { tone: 'info', cold: false, text: badge('bitmapOriginal'), hint: badge('redrawHint'), redraw: true }
     }
     return null
-  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw])
+  }, [render, relevant, building, stoppedBuild, runtimeBadge, nativeState, rerunScript, rasterEditing, approx, sourceMissing, retainedAfterFailure, quietBusy, slowBusy, frameLegacy, frameBlocked, framePending, offerRedraw, locale])
 
   // 退场那 90ms 里 info 已经是 null 了，留住最后一版才播得完
   const last = useRef(info)

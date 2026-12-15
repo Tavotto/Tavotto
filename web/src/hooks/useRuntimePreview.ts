@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePreviewOwner } from './usePreviewOwner'
 import { fetchFigureSnapshotPreview, fetchRuntimePreviewForState } from '@/lib/api'
 import { figureSnapshotPreviewIdentity } from '@/lib/figureSnapshotPreview'
+import type { PreviewOwner } from '@/lib/previewOwner'
 import type { FigureSnapshot } from '@/types/document'
 
 /**
@@ -18,12 +19,14 @@ import type { FigureSnapshot } from '@/types/document'
  */
 export interface RuntimePreview {
   url: string | null
-  /** 这张图是不是按此刻 overrides 画的；`null` = 还没取到 */
+  /** 这张图是不是按此刻 overrides 画的；`null` 表示没有图 */
   exact: boolean | null
   failed: boolean
+  loading: boolean
 }
 
-const IDLE: RuntimePreview = { url: null, exact: null, failed: false }
+const IDLE: RuntimePreview = { url: null, exact: null, failed: false, loading: false }
+const LOADING: RuntimePreview = { ...IDLE, loading: true }
 
 export function useRuntimePreview(
   fileId: string,
@@ -31,9 +34,11 @@ export function useRuntimePreview(
   enabled: boolean,
   nonce = 0,
   snapshot?: FigureSnapshot,
+  captured?: PreviewOwner,
 ): RuntimePreview {
   // 变体串（文件 + overrides 内容），与 `renderKeyOf` 同口径：runtime 面板没有来源驱动的 guard 后缀
-  const owner = usePreviewOwner()
+  const current = usePreviewOwner()
+  const owner = captured ?? current
   const snapshotKey = snapshot ? figureSnapshotPreviewIdentity(snapshot) : null
   const variant = JSON.stringify([owner.key, nonce, fileId, overrides, snapshotKey])
   const [state, setState] = useState<RuntimePreview & { key: string | null }>({ ...IDLE, key: null })
@@ -51,10 +56,10 @@ export function useRuntimePreview(
         if (ctrl.signal.aborted || !owner.still()) return
         if (urlRef.current) URL.revokeObjectURL(urlRef.current)
         urlRef.current = got ? URL.createObjectURL(got.blob) : null
-        setState({ key: variant, url: urlRef.current, exact: got ? got.exact : null, failed: false })
+        setState({ ...IDLE, key: variant, url: urlRef.current, exact: got ? got.exact : null })
       })
       .catch(() => {
-        if (!ctrl.signal.aborted && owner.still()) setState({ key: variant, url: null, exact: null, failed: true })
+        if (!ctrl.signal.aborted && owner.still()) setState({ ...IDLE, key: variant, failed: true })
       })
     return () => ctrl.abort()
     // overrides 的内容变化由 variant 表达（数组引用每次 commit 都变）
@@ -67,6 +72,7 @@ export function useRuntimePreview(
   }, [])
 
   // 别的状态的图不冒充当前状态：key 对不上就当还没取到
-  if (!enabled || state.key !== variant) return IDLE
-  return state
+  // 404 也会落下一条 state（没有这个状态的缓存图）。导出预览要能区别它和请求还没返回。
+  if (!enabled) return IDLE
+  return state.key === variant ? state : LOADING
 }

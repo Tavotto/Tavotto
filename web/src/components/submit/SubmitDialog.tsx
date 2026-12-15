@@ -35,6 +35,9 @@ import { Select } from '@/components/ui/Select'
 import { SummaryRow } from '@/components/ui/SummaryRow'
 import { DirBrowser } from '@/components/DirBrowser'
 import { CanvasThumb } from '@/components/CanvasThumb'
+import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
+import type { PanelObject } from '@/types/document'
+import type { ThumbObject } from '@/types/thumb'
 import { JournalPicker, type JournalPickTarget } from '@/components/journal/JournalPicker'
 import { SourceButton } from '@/components/journal/SourceButton'
 import { cn } from '@/lib/utils'
@@ -108,6 +111,15 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
   return <span className="w-14 shrink-0 pt-1 text-sm text-ink-3">{children}</span>
 }
 
+/**
+ * 缩略图里重开后只挂着存档预览的图（没真渲染过，runtime 的「最近一次渲染」缓存地址取不到，会显示成破图「?」）按存档取图。
+ * 只认存档预览：核对途中后端占着这些图的 worker，缩略图不再另发一次引擎往返。
+ */
+function archivedPanelOf(o: ThumbObject): PanelObject | null {
+  const panel = o as PanelObject
+  return panel.type === 'panel' && hasFigureSnapshotPreview(panel) ? panel : null
+}
+
 // ───────────────────────────── 起步 / 核对中 ─────────────────────────────
 
 function Setup({ running }: { running: boolean }) {
@@ -138,7 +150,7 @@ function Setup({ running }: { running: boolean }) {
             return (
               <li key={c.id} className="flex min-w-0 flex-col gap-1.5" data-submit-figure={c.id}>
                 <div className="relative">
-                  <CanvasThumb page={live.page} objects={live.objects} className={cn('aspect-[4/3] h-auto w-full', running && 'opacity-60')} />
+                  <CanvasThumb page={live.page} objects={live.objects} editedPanel={archivedPanelOf} className={cn('aspect-[4/3] h-auto w-full', running && 'opacity-60')} />
                 </div>
                 <div className="flex min-w-0 items-baseline gap-1.5 px-0.5">
                   <span className="text-sm font-medium text-ink">{st('figure', { n: i + 1 })}</span>
@@ -241,7 +253,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
   return (
     <li className="flex flex-col gap-2 rounded-lg px-2 py-2" data-submit-result-figure={c.id}>
       <div className="flex items-center gap-3">
-        <CanvasThumb page={canvas.page} objects={canvas.objects} className={cn('h-12 w-16 shrink-0', c.skipped && 'opacity-40 grayscale')} />
+        <CanvasThumb page={canvas.page} objects={canvas.objects} editedPanel={archivedPanelOf} className={cn('h-12 w-16 shrink-0', c.skipped && 'opacity-40 grayscale')} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-baseline gap-1.5">
             <span className="shrink-0 text-sm font-medium text-ink">{st('figure', { n })}</span>
@@ -573,7 +585,7 @@ function Saved() {
                 i % 2 ? 'translate-y-1' : '-translate-y-0.5',
               )}
             >
-              <CanvasThumb page={live.page} objects={live.objects} className="max-h-full max-w-full" />
+              <CanvasThumb page={live.page} objects={live.objects} editedPanel={archivedPanelOf} className="max-h-full max-w-full" />
             </span>
           )
         })}

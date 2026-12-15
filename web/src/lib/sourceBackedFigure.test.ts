@@ -6,6 +6,7 @@ import {
   type SourceBackedFigure,
 } from './artifactValidation'
 import { migrateToProject, emptyProject, type PanelObject } from '@/types/document'
+import { canvasPanelCrop } from './panelTransform'
 
 const FRAME = { gid: 'figure', prop: 'frame', value: 'figsize' }
 const TITLE = { gid: 'axes_0.title', prop: 'fontsize', value: 14 }
@@ -86,6 +87,24 @@ describe('request fields and the original/edit split', () => {
     })
     expect(artifactRequestFields(strictPanel({ overrides: [FRAME, TITLE] })))
       .toEqual({ source_policy: FIGSIZE_SOURCE_POLICY, expected_source: { bytes_sha256: 'a'.repeat(64), size_bytes: 10 } })
+  })
+  it('an explicit redraw carries the reviewed digest even with only the structural frame', async () => {
+    const { toExportObjects } = await import('./exportPayload')
+    const redraw = panel({ showsRedraw: true })
+    expect(originalArtifactOverrides(redraw)).toEqual([FRAME])
+    expect(artifactRequestFields(redraw).confirmed_reconstruction_sha256).toBe(SHA)
+    expect(toExportObjects([redraw])[0]).toMatchObject({
+      overrides: [FRAME], confirmed_reconstruction_sha256: SHA,
+    })
+  })
+  it('a saved pair for a strictly matching PNG cannot move a cropped edge on admission', () => {
+    const crop = { x: 0.025, y: 0.015, w: 0.95, h: 0.95 }
+    const photo = { ...base, pxW: 288, pxH: 216, crop, overrides: [] }
+    const figureSnapshot = { version: 1 as const, sourceId: base.fileId, patchHash: SHA, receiptId: SHA, snapshotId: SHA }
+    const guarded = strictPanel({ ...photo, overrides: [FRAME], figureSnapshot })
+    expect(canvasPanelCrop(guarded)).toEqual(canvasPanelCrop(photo))
+    expect(canvasPanelCrop(guarded)?.x).toBe(7 / 288)
+    expect(canvasPanelCrop({ ...guarded, overrides: [FRAME, TITLE] })).toEqual(crop)
   })
   it('exact status confirms with the admitted digest too', () => {
     expect(artifactRequestFields(panel({ sourceBackedFigure: exact, overrides: [FRAME, TITLE] })).confirmed_reconstruction_sha256).toBe(SHA)

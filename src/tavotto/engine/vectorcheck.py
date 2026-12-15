@@ -610,7 +610,28 @@ def check(
                 and b[2] <= page["w"] + 1e-9
                 and b[3] <= page["h"] + 1e-9
             )
-            facts.add("page", "pass" if inside else "fail", name)
+            if inside:
+                facts.add("page", "pass", name)
+            else:
+                # 说清是哪一边超出多少（`at` 取的是中心还是左上角这类误会，Agent 只看检查名与对象 id 看不出来）
+                over = {
+                    side: round(v, 2)
+                    for side, v in (
+                        ("left", -b[0]),
+                        ("top", -b[1]),
+                        ("right", b[2] - page["w"]),
+                        ("bottom", b[3] - page["h"]),
+                    )
+                    if v > 1e-9
+                }
+                facts.add(
+                    "page",
+                    "fail",
+                    name,
+                    page_mm=[page["w"], page["h"]],
+                    bounds_mm=[round(v, 2) for v in b],
+                    overflow_mm=over,
+                )
 
     # ---- journal：期刊字号 / 线宽（预检同一套判据）
     if profile is not None:

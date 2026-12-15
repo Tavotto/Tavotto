@@ -126,7 +126,7 @@ export function WorkspaceContextBar() {
         // 浮动外观三档（2026-10-07 设计审计 §10.1）：只有一行时是单行浮动条 = 胶囊；带「进不了图内编辑」那第二行时
         // 是多行浮动面板 = 圆角 12
         className={cn(
-          'pointer-events-auto flex w-max min-w-0 max-w-full flex-col gap-1 bg-surface p-1 text-sm text-ink shadow-pop',
+          'pointer-events-auto flex w-max min-w-0 max-w-full flex-col gap-1 glass-chrome p-1 text-sm text-ink shadow-pop',
           fastEdit && !editable && !isolating ? 'rounded-lg' : 'rounded-full',
         )}
       >

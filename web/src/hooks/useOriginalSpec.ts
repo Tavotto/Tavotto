@@ -34,14 +34,14 @@ function useSpecSignals() {
 }
 
 /** 这张图的原图规格；文档与清单都不认识它时为 `null` */
-export function useOriginalSpec(figureId: string | null): OriginalOutputSpec | null {
+export function useOriginalSpec(figureId: string | null, panel?: PanelObject | null): OriginalOutputSpec | null {
   const signals = useSpecSignals()
   return useMemo(
-    () => (figureId ? getOriginalOutputSpec(figureId) : null),
+    () => (figureId ? getOriginalOutputSpec(figureId, panel) : null),
     // signals 是**触发重算的信号**，不是入参：`getOriginalOutputSpec()` 读的是
     // store 的当前快照，linter 看不见那一层
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [figureId, ...signals],
+    [figureId, panel, ...signals],
   )
 }
 

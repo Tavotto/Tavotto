@@ -10,6 +10,10 @@
   （`/api/engine/png` 从 live figure 直接 savefig，那是「谁最后渲染谁说了算」）。
 """
 
+import io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pymupdf
 import pytest
 
@@ -209,7 +213,7 @@ def test_preview_png_is_rendered_from_the_given_patches(client, tmp_path, monkey
 
 
 def test_preview_png_tags_are_per_variant_and_filename_safe(client, tmp_path, monkeypatch):
-    """不同变体落不同文件名，同一变体永远同一个——否则并发取图会互相覆盖。
+    """同一变体保留相同的哈希前缀，每个请求独占自己的文件名。
 
     文件名里**不能有冒号**：`patch_hash` 带 `sha256:` 前缀，直接拿来当文件名
     在 Windows 上会失败（而那台机器上没人跑这套测试）。
@@ -226,10 +230,81 @@ def test_preview_png_tags_are_per_variant_and_filename_safe(client, tmp_path, mo
         client.post("/api/engine/preview_png", json={"id": "p1.pdf", "patches": patches, "w": 400})
 
     tags = [p["tag"] for p in worker.previews]
-    assert tags[0] == tags[2] and tags[0] != tags[1]
+    assert len(set(tags)) == 3
     assert all(":" not in t and "/" not in t and "\\" not in t for t in tags)
     # 与权威哈希同源，不是另起一套
-    assert tags[0] == "v" + patchspec.patch_hash(a).split(":")[-1][:12]
+    for tag, patches in zip(tags, (a, b, a), strict=True):
+        assert tag.startswith("v" + patchspec.patch_hash(patches).split(":")[-1][:12] + "-")
+    assert png.read_bytes() == b"\x89PNG\r\n\x1a\n"  # 其它文件不回收
+
+
+def test_simultaneous_thumbnail_and_preview_keep_their_own_pixels(client, tmp_path, monkeypatch):
+    """同一变体：页签画完，故意让大预览也画完，再让页签读文件。"""
+    from PIL import Image
+
+    _open(client, tmp_path, "preview-width")
+    small_done, large_done = Event(), Event()
+
+    class InterleavedWorker(_FakeWorker):
+        out_dir = tmp_path / "out"
+
+        def preview_png(self, stem, patches, width_px, tag):
+            path = self.out_dir / f"{stem}__{tag}.png"
+            Image.new("RGB", (width_px, 1)).save(path)
+            if width_px == 200:
+                small_done.set()
+                assert large_done.wait(timeout=10)
+            else:
+                large_done.set()
+            return path
+
+    worker = InterleavedWorker()
+    worker.out_dir.mkdir()
+    _stub_engine(monkeypatch, worker)
+
+    def get(width):
+        response = m.app.test_client().post(
+            "/api/engine/preview_png", json={"id": "p1.pdf", "patches": [], "w": width}
+        )
+        assert response.status_code == 200
+        return response.data
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tab = pool.submit(get, 200)
+        assert small_done.wait(timeout=10)
+        stage = pool.submit(get, 800)
+        for future, width in ((tab, 200), (stage, 800)):
+            with Image.open(io.BytesIO(future.result(timeout=15))) as png:
+                assert png.size == (width, 1)
+    assert not list(worker.out_dir.glob("*.png"))
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_preview_only_removes_its_own_file_through_a_directory_alias(
+    client, tmp_path, monkeypatch, inside
+):
+    """会话可用别名目录，worker 回规范路径。仅文件名相同、目录不同的文件绝不能删。"""
+    _open(client, tmp_path, "preview-dir")
+    folder = tmp_path / "cache"
+    folder.mkdir()
+    (folder / "alias").mkdir()
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+
+    class ResolvedWorker(_FakeWorker):
+        out_dir = folder / "alias" / ".."
+
+        def preview_png(self, stem, patches, width_px, tag):
+            self.result = (folder if inside else elsewhere) / f"{stem}__{tag}.png"
+            self.result.write_bytes(b"preview")
+            return self.result.resolve()
+
+    worker = ResolvedWorker()
+    _stub_engine(monkeypatch, worker)
+    response = client.post("/api/engine/preview_png", json={"id": "p1.pdf", "patches": []})
+    assert response.status_code == 200
+    assert response.data == b"preview"
+    assert worker.result.exists() is not inside
 
 
 def test_preview_png_rejects_a_bogus_patch_list(client, tmp_path, monkeypatch):

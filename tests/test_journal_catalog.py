@@ -418,6 +418,9 @@ def test_env_override_points_at_another_catalog(tmp_path, monkeypatch):
         "fx-delta",
         "fx-epsilon",
         "fx-gamma",
+        "fx-sans-exact-list",
+        "fx-sans-serif-list",
+        "fx-sans-text",
         "fx-zeta",
         "fx-zulu",
     ]
@@ -576,3 +579,15 @@ def test_kind_dpi_floors_are_optional_numbers_in_the_profile_shape():
     assert not any(k in base for k in profiles.RASTER_DPI_KIND_KEYS)
     for pid in ("lab-publication-v1", "free-form-v1", journals.BASE_PROFILE_ID):
         assert profiles.load(pid)["severity"]["raster-dpi-kind-hint"] == "suggestion"
+
+
+def test_nature_seed_records_helvetica_arial_as_recommended_font_family():
+    """Nature 原文「sans-serif typeface, preferably Helvetica or Arial」记成 `font_family.latin_accepted`（建议级，
+    与 `info.font_names_raw` 同一句、同一张快照）：作为参考信息展示，不折进 override，预检不因它报警（#2870）。"""
+    rules = journals.load_catalog()["journals"]["nature"]["rules"]
+    rule = rules["font_family.latin_accepted"]
+    assert rule["value"] == ["Helvetica", "Arial"]
+    assert rule["qualifier"] == "recommended"
+    assert rule["quote"] == rules["info.font_names_raw"]["quote"]
+    assert rule["snapshot"] == rules["info.font_names_raw"]["snapshot"]
+    assert "font_family" not in journals.journal_override("nature")

@@ -489,6 +489,77 @@ def cases() -> list[dict]:
             }
         )
 
+    # 9i-2. 期刊要求无衬线字体、图里用了衬线（`font-family-serif`，用户 2026-12-14 同意）：suggestion、引用期刊原文，
+    #       不是判据。每个（面板，字体）一条、gids 列出用它的全部文字；画布文字每个对象一条；没有这条提示的期刊不报
+    def _sans_adv(fonts: list[str], journal: str = "Nature") -> dict:
+        return {
+            "check": "font-family-serif",
+            "role": "sans_required",
+            "fonts": fonts,
+            "qualifier": "recommended",
+            "journal": journal,
+            "quote": "Lettering should be in a sans-serif typeface, preferably Helvetica or Arial, "
+            "the same font throughout all figures in the paper.",
+        }
+
+    def _with_family(manifest: dict, **by_gid: str) -> dict:
+        for el in manifest["elements"]:
+            if el["gid"] in by_gid:
+                el["editable"] = [e for e in el["editable"] if e["prop"] != "fontfamily"] + [
+                    {"prop": "fontfamily", "type": "string", "value": by_gid[el["gid"]]}
+                ]
+        return manifest
+
+    nature_adv = [_sans_adv(["Helvetica", "Arial"])]
+    arial_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "Arial", "axes_0.ylabel": "Arial"}
+    )
+    mixed_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "Liberation Serif", "axes_0.ylabel": "Arial"}
+    )
+    generic_m = _with_family(
+        _clean_manifest(), **{"axes_0.xlabel": "serif", "axes_0.ylabel": "sans-serif"}
+    )
+    for name, adv, manifest in (
+        ("font-serif-advice-times-reported", nature_adv, _clean_manifest()),
+        ("font-serif-advice-arial-silent", nature_adv, arial_m),
+        ("font-serif-advice-per-family-one-issue", nature_adv, mixed_m),
+        ("font-serif-advice-generic-families", nature_adv, generic_m),
+        ("font-serif-advice-from-original-text-only", [_sans_adv([])], _clean_manifest()),
+        ("font-serif-no-advice-times-silent", [], _clean_manifest()),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": {"advisories": adv} if adv else {},
+                "spec": _spec([_panel("p1", manifest=manifest)]),
+            }
+        )
+    for name, family in (
+        ("font-serif-advice-canvas-text-serif", "Times New Roman"),
+        ("font-serif-advice-canvas-text-sans", "Arial"),
+    ):
+        out.append(
+            {
+                "name": name,
+                "profile_id": "journal-base-v1",
+                "journal": {"advisories": nature_adv},
+                "spec": _spec(
+                    [
+                        _panel(
+                            "p1",
+                            manifest=_with_family(
+                                _clean_manifest(),
+                                **{"axes_0.xlabel": "Arial", "axes_0.ylabel": "Arial"},
+                            ),
+                        )
+                    ],
+                    texts=[_text("t1", 9.0, font_family=family)],
+                ),
+            }
+        )
+
     # 9j. 数据线线宽下限（`min_line_width_pt`，ADR 0155 §14 修订）：只判数据线——折线 / 线集 / 误差棒 /
     #     有可见描边的柱；坐标轴脊线、刻度、图例示意线、只画点的线、散点 / 填充（manifest 分不出有没有描边）不判。
     #     按最终有效值（线宽 × 面板缩放）比，等于下限不报
@@ -1632,6 +1703,207 @@ def cases() -> list[dict]:
     for i, el in enumerate(other_axes):
         el["gid"] = f"axes_1.scatter_{i}"
     out.append(_pair("line-markers-scatter-on-another-axes-reports", other_axes))
+
+    # 12d. V-018 坐标轴缺标题（#2861）：主语是某个 axes 的某个方向；每个「不报」的边界都配了一个会报的对照
+    def _ticks(ax: str, dim: str, texts: list[str]) -> list[dict]:
+        return [
+            _el(f"{ax}.{dim}ticklabels_{i + 1}", "ticklabel", text=t) for i, t in enumerate(texts)
+        ]
+
+    def _axes_el(gid: str, peers: dict | None = None, **props) -> dict:
+        el = _el(gid, "axes", **props)
+        if peers is not None:
+            el["autoscale"] = {"x": True, "y": True, "peers": peers}
+        return el
+
+    def _label_case(name: str, elements: list[dict]) -> dict:
+        m = _clean_manifest()
+        m["elements"] = elements
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m)]),
+        }
+
+    NUM = ["0", "5", "10", "15"]
+    LINE0 = _el("axes_0.lines_0", "line", linewidth=1.0, marker="o", label="a")
+    XL = _el("axes_0.xlabel", "axis_label", text="time (h)")
+    YL = _el("axes_0.ylabel", "axis_label", text="OD600 (a.u.)")
+    base_axes = _axes_el("axes_0", peers={"x": [], "y": []})
+    out.append(
+        _label_case(
+            "axis-label-missing-y",
+            [base_axes, LINE0, XL, *_ticks("axes_0", "x", NUM), *_ticks("axes_0", "y", NUM)],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-missing-x",
+            [base_axes, LINE0, YL, *_ticks("axes_0", "x", NUM), *_ticks("axes_0", "y", NUM)],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-missing-both-y-first",
+            [base_axes, LINE0, *_ticks("axes_0", "x", NUM), *_ticks("axes_0", "y", NUM)],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-present-no-report",
+            [base_axes, LINE0, XL, YL, *_ticks("axes_0", "x", NUM), *_ticks("axes_0", "y", NUM)],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-blank-title-counts-as-missing",
+            [
+                base_axes,
+                LINE0,
+                XL,
+                _el("axes_0.ylabel", "axis_label", text="  "),
+                *_ticks("axes_0", "x", NUM),
+                *_ticks("axes_0", "y", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-categorical-ticks-no-report",
+            [base_axes, LINE0, YL, *_ticks("axes_0", "x", ["WT", "KO", "OE"])],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-grouped-x-numeric-y-no-report",
+            [
+                base_axes,
+                LINE0,
+                *_ticks("axes_0", "x", ["WT", "KO", "OE"]),
+                *_ticks("axes_0", "y", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-grouped-y-numeric-x-no-report",
+            [
+                base_axes,
+                LINE0,
+                *_ticks("axes_0", "y", ["WT", "KO", "OE"]),
+                *_ticks("axes_0", "x", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-year-ticks-no-report",
+            [base_axes, LINE0, YL, *_ticks("axes_0", "x", ["2018", "2019", "2020"])],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-numeric-formats-report",
+            [
+                base_axes,
+                LINE0,
+                XL,
+                *_ticks(
+                    "axes_0",
+                    "y",
+                    ["\u22122", "0", "2.5", "1e3", "50%", "1,000", "$\\mathdefault{10^{2}}$"],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-one-tick-no-report", [base_axes, LINE0, XL, *_ticks("axes_0", "y", ["0"])]
+        )
+    )
+    out.append(_label_case("axis-label-no-ticklabels-not-judged", [base_axes, LINE0, XL]))
+    out.append(
+        _label_case("axis-label-no-data-no-report", [base_axes, XL, *_ticks("axes_0", "y", NUM)])
+    )
+    out.append(
+        _label_case(
+            "axis-label-hidden-axes-no-report",
+            [
+                _axes_el("axes_0", peers={"x": [], "y": []}, visible=False),
+                LINE0,
+                XL,
+                *_ticks("axes_0", "y", NUM),
+            ],
+        )
+    )
+    inset = _axes_el("axes_1", peers={"x": [], "y": []})
+    inset["inset_of"] = "axes_0"
+    out.append(
+        _label_case(
+            "axis-label-inset-no-report",
+            [
+                _axes_el("axes_0", peers={"x": [], "y": []}),
+                LINE0,
+                XL,
+                YL,
+                *_ticks("axes_0", "x", NUM),
+                inset,
+                _el("axes_1.lines_0", "line", linewidth=1.0, marker="o", label="b"),
+                *_ticks("axes_1", "y", NUM),
+            ],
+        )
+    )
+    shared = {"x": [], "y": ["axes_1"]}
+    shared1 = {"x": [], "y": ["axes_0"]}
+    two = lambda l0, l1: [  # noqa: E731
+        _axes_el("axes_0", peers=shared),
+        _axes_el("axes_1", peers=shared1),
+        _el("axes_0.lines_0", "line", linewidth=1.0, marker="o", label="a"),
+        _el("axes_1.lines_0", "line", linewidth=1.0, marker="o", label="b"),
+        *l0,
+        *l1,
+        *_ticks("axes_0", "y", NUM),
+        *_ticks("axes_1", "y", NUM),
+    ]
+    out.append(_label_case("axis-label-shared-y-one-titled-no-report", two([YL], [])))
+    out.append(_label_case("axis-label-shared-y-none-titled-reports-once", two([], [])))
+    # Codex P2：sharex 上下两格，只有下格画 x 刻度；两格都没有 x 标题 → 在下格（唯一满足条件的成员）上报
+    out.append(
+        _label_case(
+            "axis-label-shared-x-only-bottom-ticks-reports",
+            [
+                _axes_el("axes_0", peers={"x": ["axes_1"], "y": []}),
+                _axes_el("axes_1", peers={"x": ["axes_0"], "y": []}),
+                _el("axes_0.lines_0", "line", linewidth=1.0, marker="o", label="a"),
+                _el("axes_1.lines_0", "line", linewidth=1.0, marker="o", label="b"),
+                YL,
+                _el("axes_1.ylabel", "axis_label", text="b (a.u.)"),
+                *_ticks("axes_0", "y", NUM),
+                *_ticks("axes_1", "y", NUM),
+                *_ticks("axes_1", "x", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-unshared-second-axes-reports",
+            [
+                _axes_el("axes_0", peers={"x": [], "y": []}),
+                _axes_el("axes_1", peers={"x": [], "y": []}),
+                _el("axes_0.lines_0", "line", linewidth=1.0, marker="o", label="a"),
+                _el("axes_1.lines_0", "line", linewidth=1.0, marker="o", label="b"),
+                YL,
+                *_ticks("axes_0", "y", NUM),
+                *_ticks("axes_1", "y", NUM),
+            ],
+        )
+    )
+    out.append(
+        _label_case(
+            "axis-label-peers-missing-judged-alone",
+            [_axes_el("axes_0"), LINE0, *_ticks("axes_0", "y", NUM)],
+        )
+    )
 
     # 13. 面板状态：缺素材 / 渲染失败 / 过期 / override 没画上 / 位图嵌入
     out.append(

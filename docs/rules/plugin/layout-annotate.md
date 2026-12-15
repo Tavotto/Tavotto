@@ -17,9 +17,12 @@ order: 135
 - **只翻译**：读排版、求解、核对、复述、写入、撤销全在 `engine/layoutannotate.py`（加）与 `engine/vectoredit.py`（改）。桥只做三件 MCP 才有的事：授权范围
   （`check_scope`）、每张子图的「量」、把结果压成工具结果。不许在桥里求解或改坐标。
 - **量子图与成品合成同一个判定**（`bridge._layout_measure`）：带它在排版里的改动（`panel.overrides`）现跑一次导出、
-  `data_points` 实测、拿这次绘制的 manifest；排版里按冻结快照合成的（`figureSnapshot` / `figureOrigin`）、运行时素材、
-  没有登记脚本的子图**在成品里不是现画的，这里也不量**（`composed_from_snapshot` / `runtime_panel` / `no_script`），只给外框。
-  拿现跑的结果冒充快照里的那张图 = 对齐到一张用户看不到的图。
+  `data_points` 实测、拿这次绘制的 manifest；排版里真正冻结的（`figureOrigin`，或与子图输入对不上的 `figureSnapshot`）、
+  三个运行时标记不一致或 R 脚本的、没有登记脚本的子图**在成品里不是现画的，这里也不量**（`composed_from_snapshot` / `runtime_panel` / `no_script`），只给外框。
+  拿现跑的结果冒充快照里的那张图 = 对齐到一张用户看不到的图。**判据只有引擎 `layoutannotate.panel_script` 一份**（桥的 `_panel_script` 与桌面 `_vector_measure_precheck` 都调它），
+  细则见 `layout-binding.md`：脚本图常规带的 `figureSnapshot` 引用 + `fileKind: "runtime"` 是活图的标记，不是冻结（#2914）。
+- **`layout_edit_plan` / 写入的核对失败要说原因（#2914 F27）**：`page` 失败的 `detail` 带 `page_mm` / `bounds_mm` / `overflow_mm`（哪一边多出多少），`server._failed_text` 把它写进文字；
+  方案 / 写入工具缺 `base_revision` 回 `bad_arguments`（`missing: "base_revision"`，F28），不再落成 `layout_changed`。
 - 量用的是 `open_figure` + `Session.acquire()`（唯一 worker 入口不变）；量时打开的会话 id 回在 `opened_sessions` 里，
   受会话预算约束，Agent 用完可以关。
 - **写入必须带方案的 `echo_digest`**：服务端重新求解、重新核对，描述变了（哪怕复述不变）就 `echo_mismatch`。

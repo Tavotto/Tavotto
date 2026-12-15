@@ -17,7 +17,7 @@
     "annotation_writeback": "写回原图携带画布标注（PDF 矢量 + 由同一份 PDF 栅格化的 PNG）",
     "compare_png": "写回像素门的比较器（逐 RGBA 通道）",
     "identity": "后端身份 / 单位换算 / 闭集常量（进缓存键、严格同源对）",
-    "worker_direct": "**不经 facade**：worker 的 matplotlib 直接序列化（SVG / EPS，及要了 EPS 时的 PDF/PNG/TIFF）",
+    "worker_direct": "worker 的 matplotlib 直接序列化 SVG / EPS。磁盘原件另核成图与同次执行回执",
     "cancel_partial": "**不经 facade**：导出作业的取消 / partial / 终局字段顺序（engine/exportjob.py）"
   },
   "test_classes": {
@@ -802,12 +802,17 @@
       "name": "original_png",
       "kind": "function",
       "category": "original_png_byte_copy",
-      "signature": "original_png(src, out, ppi, transparent=False) -> {px_w, px_h, resampled, transcoded}",
+      "signature": "original_png(src, out, ppi, transparent=False, *, dpi_meta=None) -> {px_w, px_h, resampled, transcoded}",
       "callers": [
         {
           "file": "src/tavotto/app.py",
           "symbol": "_export_produce_original",
           "role": "scope=original 的 PNG：PNG 源逐字节复制；JPEG 换容器不换像素；矢量源按 ppi 栅格化（transparent 带 alpha）"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_verify_disk_figure",
+          "role": "为原件 EPS 核验转码未裁剪的 JPEG / TIFF，保留源网格、方向和原件声明的密度"
         }
       ],
       "tests": [
@@ -983,8 +988,18 @@
         },
         {
           "file": "src/tavotto/app.py",
-          "symbol": "_declared_density",
-          "role": "TIFF 分辨率标签的来源判据（只认 dpi_source == metadata）"
+          "symbol": "_export_produce_original",
+          "role": "从实际导出的 PDF 读取页面尺寸，确保历史快照与位图导出按同一图幅计量"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_export_inspect",
+          "role": "导出验收将探针传给成品检查器，缺少 pikepdf 时仍能读取页面尺寸"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_figure_preview_source",
+          "role": "预览存档 Figure 时校验 PDF 只有一页并读取图幅"
         },
         {
           "file": "src/tavotto/app.py",
@@ -1074,8 +1089,34 @@
       "name": "render_preview_png",
       "kind": "function",
       "category": "preview_cache",
-      "signature": "render_preview_png(path, width_px, out) -> None",
-      "callers": [],
+      "signature": "render_preview_png(path, width_px, out, *, transparent=False) -> None",
+      "callers": [
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_api_chart_render_body",
+          "role": "图表位图预览保留源页透明度"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_figure_snapshot_png_preview",
+          "role": "文档中保存的 Figure 在叠放时保留透明区域"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_verify_replayed_figure_pair",
+          "role": "重放时比对原页与候选页的 RGBA"
+        },
+        {
+          "file": "src/tavotto/app.py",
+          "symbol": "_baseline_probe",
+          "role": "改图计划读取磁盘 PDF 的白底对照图"
+        },
+        {
+          "file": "src/tavotto/engine/artifactcontext.py",
+          "symbol": "_compare_candidate",
+          "role": "核验静态 PDF 与候选页的 RGBA，区分不透明白色与透明区域"
+        }
+      ],
       "tests": [
         {
           "file": "tests/test_mcp_normalize.py",
@@ -1092,7 +1133,7 @@
           "note": "U10：干净新进程装 pymupdf 阻断器后这一项仍跑通（scripts/ci/retirement_scan.py 的 block 尺子）"
         }
       ],
-      "status": "contract_kept_no_product_caller_after_u10",
+      "status": "public_contract",
       "known_issues": [],
       "migration_criterion": "U07/U08：新栅格运行时（PDFium 候选）按同一宽度出 PNG；缓存层不动；跨 renderer 的抗锯齿差异按 03 §6「需要校准」记录阈值，不全局放大。",
       "migration_evidence": [
@@ -1324,7 +1365,7 @@
       {
         "path": "src/tavotto/app.py::_serialize_figure",
         "category": "worker_direct",
-        "detail": "worker 的 matplotlib savefig：SVG / EPS 只从这里出；要了 EPS 时 PDF/PNG/TIFF 也让 worker 现画（_resolve_panel_source(rerender=True)），四个格式出自同一次脚本运行。"
+        "detail": "脚本图由 worker 的 matplotlib savefig 序列化。选择磁盘原件时，EPS 只接受与冻结原件图幅和像素一致的活 Figure。重画与历史快照按原有执行回执核对。"
       },
       {
         "path": "src/tavotto/app.py::_produce_original_eps",

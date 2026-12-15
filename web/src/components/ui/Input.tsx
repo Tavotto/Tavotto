@@ -12,6 +12,8 @@ import {
 } from 'react'
 import { t } from '@/i18n'
 import { normalizeHex, pushRecentColor, useColorFieldHost, useRecentColors } from './colorPalette'
+import { ChevronRight } from './icons'
+import { ICON_SIZE } from './Icon'
 import { Popover } from './Popover'
 import { DURATION } from '@/lib/motion'
 import { cn } from '@/lib/utils'
@@ -504,9 +506,12 @@ export function ColorField({
   disabled,
   swatchOnly,
   popoverAlign = 'start',
+  onPalette,
 }: {
   value: string
   onChange: (v: string) => void
+  /** 取色面板底部的「配色 ›」：给了才出现（数据系列的颜色字段），点了关面板再调用 */
+  onPalette?: () => void
   /**
    * 多选且颜色不一致（2026-10-07 审计 §9.2 P0）：色块**不画任何一个颜色**——画成中性底 +
    * 居中一道短横（与开关的「多个值」同一个记号），title 与可达描述都说「多个值」。
@@ -605,6 +610,8 @@ export function ColorField({
           // （2026-10-13 用户：「左侧的颜色可以改成圆形了」；输入框同一条规则在 fieldBox）
           'in-data-capsule:size-7 in-data-capsule:rounded-full',
           disabled ? 'cursor-not-allowed' : 'hover:border-border-strong',
+          // 取色面板开着时焦点在面板里：色块留着同一道环，一行好几个色块时看得出改的是哪一个（agy 审，2026-12-14）
+          open && 'focus-ring',
         )}
       >
         {swatchFill}
@@ -651,6 +658,14 @@ export function ColorField({
                 pick(c)
                 setOpen(false)
               }}
+              onPalette={
+                onPalette
+                  ? () => {
+                      setOpen(false)
+                      onPalette()
+                    }
+                  : undefined
+              }
               onSystem={() => {
                 setOpen(false)
                 const el = nativeRef.current
@@ -770,6 +785,7 @@ function ColorPanel({
   recommended,
   onPick,
   onSystem,
+  onPalette,
 }: {
   value: string | null
   documentColors: readonly string[]
@@ -777,6 +793,8 @@ function ColorPanel({
   recommended: { colors: readonly string[]; journal: string | null } | null
   onPick: (c: string) => void
   onSystem: () => void
+  /** 有 = 面板底部多一行「配色 ›」，跳到整张画布的配色方案（只给数据系列的颜色字段） */
+  onPalette?: () => void
 }) {
   const recentColors = useRecentColors()
   const cur = value == null ? null : value === NO_COLOR ? NO_COLOR : normalizeHex(value)
@@ -837,6 +855,20 @@ function ColorPanel({
       >
         {t('colorField.system')}
       </button>
+      {onPalette && (
+        <>
+          <div aria-hidden className="-mx-1 border-t border-border" />
+          <button
+            type="button"
+            data-color-palette-link
+            onClick={onPalette}
+            className="-mx-1 flex h-7 items-center justify-between rounded-md px-1 text-left text-sm text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring"
+          >
+            {t('colorField.palette')}
+            <ChevronRight size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
+          </button>
+        </>
+      )}
     </div>
   )
 }
