@@ -331,6 +331,8 @@ async function openOriginalExport(page: Page, id: string, snapshot = false) {
   await only(dialog.locator('[data-export-target]'))
   // 左栏大预览（对象头不再重复缩略图）：图带着图内修改（或在引擎里）时是引擎 SVG（`data-export-thumb="svg"`，
   // 身份由引擎渲染与下面的导出请求认），否则是磁盘原图的 <img>（身份认它 src 里的 id）。两种都只有一个、不能是占位
+  // 引擎重画 / 取图期间预览位置是占位（`none`），「正在加载预览…」标记在场；等它退场才读形态（Windows 冻结包上渲染更慢）
+  await expect(dialog.locator('[data-export-preview-status]')).toHaveCount(0)
   const thumb = await only(dialog.locator('[data-export-preview-stage] [data-export-thumb]'))
   const kind = await thumb.getAttribute('data-export-thumb')
   expect(['file', 'svg'], `缩略图形态 ${kind}`).toContain(kind)
