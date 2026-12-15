@@ -399,14 +399,17 @@ export async function waitForDocumentReady(page: Page): Promise<void> {
 
 /** 同一浏览器任务中选取并测量屏幕上唯一的当前节点。两步之间若恰好重挂 SVG，
  * 先拿到的旧句柄会脱离文档，返回全零矩形，伪装成整幅图移动了一次。 */
-export function liveElementBox(page: Page, gid: string) {
-  return page.evaluate((id) => {
-    const nodes = document.querySelectorAll(`[data-element-svg] [id="${CSS.escape(id)}"]`)
-    if (nodes.length !== 1) throw new Error(`${id} 应只有一个挂载节点，实际 ${nodes.length}`)
+export function liveElementBox(page: Page, target: string | { selector: string }) {
+  return page.evaluate((current) => {
+    const selector = typeof current === 'string'
+      ? `[data-element-svg] [id="${CSS.escape(current)}"]`
+      : current.selector
+    const nodes = document.querySelectorAll(selector)
+    if (nodes.length !== 1) throw new Error(`${selector} 应只有一个挂载节点，实际 ${nodes.length}`)
     const { x, y, width, height } = nodes[0].getBoundingClientRect()
-    if (!(width > 0 && height > 0)) throw new Error(`${id} 的屏幕矩形为空`)
+    if (!(width > 0 && height > 0)) throw new Error(`${selector} 的屏幕矩形为空`)
     return { x, y, width, height }
-  }, gid)
+  }, target)
 }
 
 /** 素材预览 PNG 可早于快速编辑与引擎正文到达，不能拿它当图内编辑已就绪。 */
