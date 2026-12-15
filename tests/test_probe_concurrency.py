@@ -301,7 +301,68 @@ def test_no_prefetch_when_a_live_worker_exists_or_nothing_registered(acq, monkey
     assert started == []
 
 
+@pytest.mark.parametrize("source", ["env", "configured"])
+@pytest.mark.parametrize("mode", ["detect", "confirm"])
+def test_pinned_start_does_not_plan_unused_install_or_prefetch(tmp_path, monkeypatch, source, mode):
+    """有全局显式选择时，起会话不需要安装计划；显式查询计划仍要给出锁定原因。"""
+    python = tmp_path / "python"
+    python.touch()
+    path = str(python)
+    monkeypatch.setattr(pool, "worker_python_env", lambda: path if source == "env" else "")
+    monkeypatch.setattr(
+        pool.config, "worker_python", lambda: path if source == "configured" else ""
+    )
+    monkeypatch.setattr(pool, "_bootstrap_venv_python", lambda: None)
+    monkeypatch.setattr(deprepair.projectenv, "adoption_mode", lambda: mode)
+    monkeypatch.setattr(deprepair, "_gate_open", lambda *args: True)
+    monkeypatch.setattr(depplan, "facts_cached", lambda py: False)
+    monkeypatch.setattr(launcher, "launcher_for_interpreter", lambda py: None)
+    calls = []
+
+    def plan(*args):
+        calls.append(args)
+        return {"pinned": deprepair.pinned_payload(), "plan": {"status": depplan.STATUS_READY}}, []
+
+    monkeypatch.setattr(deprepair, "_preparation_offer", plan)
+    assert pool.explicit_worker_python()[0] == path
+    assert deprepair.gate(tmp_path, "a.py") is None
+    assert calls == []
+    assert deprepair._prefetch_facts(str(tmp_path), "a.py") is None
+    assert deprepair.preparation_offer(tmp_path, "a.py")["pinned"]["python"] == path
+    assert len(calls) == 1
+    # 文件不在了就不是生效的显式解释器，不能把上次的判断跨调用缓存。
+    python.unlink()
+    assert deprepair.gate(tmp_path, "a.py")["plan"]["status"] == depplan.STATUS_READY
+    assert len(calls) == 2
+
+
+def test_managed_python_still_plans_and_late_pin_still_blocks_offer(tmp_path, monkeypatch):
+    """自建的解释器不算全局显式，出计划时才被锁定也要放行。"""
+    python = tmp_path / "python"
+    python.touch()
+    path = str(python)
+    monkeypatch.setattr(pool, "worker_python_env", lambda: "")
+    monkeypatch.setattr(pool.config, "worker_python", lambda: path)
+    monkeypatch.setattr(pool, "_bootstrap_venv_python", lambda: path)
+    monkeypatch.setattr(deprepair, "_gate_open", lambda *args: True)
+    assert pool.explicit_worker_python() is None
+    offer = {"plan": {"status": depplan.STATUS_READY}}
+    monkeypatch.setattr(deprepair, "_preparation_offer", lambda *args: (offer, []))
+    assert deprepair.gate(tmp_path, "a.py") is offer
+    offer["pinned"] = {"source": pool.SOURCE_ENV}
+    assert deprepair.gate(tmp_path, "a.py") is None
+
+
+def test_legacy_decision_still_uses_facts_with_global_pin(monkeypatch):
+    monkeypatch.setattr(pool, "explicit_worker_python", lambda: ("/chosen", pool.SOURCE_ENV))
+    monkeypatch.setattr(deprepair.projectenv, "adoption_mode", lambda: "legacy")
+    monkeypatch.setattr(depplan, "facts_cached", lambda py: False)
+    monkeypatch.setattr(launcher, "launcher_for_interpreter", lambda py: None)
+    assert callable(deprepair._prefetch_facts("/p", "a.py"))
+
+
 def test_prefetch_facts_skips_cached_and_conda(monkeypatch):
+    monkeypatch.setattr(pool, "explicit_worker_python", lambda: None)
     monkeypatch.setattr(pool, "likely_worker_python", lambda fd: "/py")
     monkeypatch.setattr(depplan, "facts_cached", lambda py: True)
     assert deprepair._prefetch_facts("/p", "a.py") is None
@@ -314,6 +375,7 @@ def test_prefetch_facts_skips_cached_and_conda(monkeypatch):
 
 
 def test_prefetch_facts_swallows_probe_failure_and_records_segment(monkeypatch):
+    monkeypatch.setattr(pool, "explicit_worker_python", lambda: None)
     monkeypatch.setattr(pool, "likely_worker_python", lambda fd: "/py")
     monkeypatch.setattr(depplan, "facts_cached", lambda py: False)
     monkeypatch.setattr(deprepair.launcher, "launcher_for_interpreter", lambda py: None)

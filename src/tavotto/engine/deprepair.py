@@ -7682,12 +7682,16 @@ def gate(project: str | Path, script: str) -> dict | None:
     root = str(Path(project))
     if not _gate_open(root, script):
         return None
+    # E05：生效的全局显式解释器让项目安装目标全部无效，起会话时不必为此
+    # 枚举包、探测候选环境。显式查询准备计划仍走完整的 preparation_offer。
+    if pool.explicit_worker_python() is not None:
+        return None
     got = _preparation_offer(root, script)
     if got is None:
         return None
     offer, _user_envs = got
     if offer.get("pinned"):
-        # 全局显式解释器压着：授权安装没有意义（装进去不会被用）。门放行，脚本缺包时以 `missing_dependency` + 带 `pinned`
+        # 探测期间也可能刚锁定。全局显式解释器压着：授权安装没有意义（装进去不会被用）。门放行，脚本缺包时以 `missing_dependency` + 带 `pinned`
         # 的修复 offer 收场——告诉用户怎么解开锁，而不是先让他确认一次必败的安装（E05）
         return None
     if offer["plan"]["status"] == depplan.STATUS_READY:
@@ -7721,6 +7725,10 @@ def _prefetch_facts(project: str, script: str):
     而解析里的 `import matplotlib` 体检与它互不依赖——猜它们是同一条解释器（`pool.likely_worker_python`），
     重叠起来跑。只填 `depplan` 的事实缓存；猜错 / 探测失败都只是白做，之后的真调用照常重来并抛自己的错。
     已缓存、需要 Conda 激活（两处会各自去捕获激活环境）的不预热。"""
+    # gate 不需要安装计划且决策也不需要时，连投机的事实子进程也不用起。
+    # 旧采用模式仍会查计划；仅有项目级选择时门仍可能需要授权。
+    if pool.explicit_worker_python() is not None and environment_decision_is_noop(project, script):
+        return None
     python = pool.likely_worker_python(project)
     if not python or depplan.facts_cached(python) or launcher.launcher_for_interpreter(python):
         return None
