@@ -1,0 +1,3 @@
+## A new change plan no longer shows "The original figure has changed" the moment it arrives
+
+Generating a change plan from the assistant takes a while. If the figure file was refreshed elsewhere during that time (for example the script was re-run outside Tavotto, or a cloud-sync tool touched the file) while the figure's script and your edits stayed the same, the first version of the plan could already read "The original figure has changed, so this version no longer matches" and could not be applied. The plan now takes the figure's state when it arrives, so it shows as ready to apply. If you replace the figure, change the script, or edit the figure's properties, the card still marks the plan as no longer matching.
