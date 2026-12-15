@@ -289,7 +289,7 @@ export function LicenseRow({
                       body: st('contact.body', { pro: PRO_NAME, code: failure }),
                     })
                   }
-                  className="mt-1.5 block rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] outline-none hover:text-ink hover:decoration-current focus-visible:focus-ring"
+                  className="ml-2 inline rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] outline-none hover:text-ink hover:decoration-current focus-visible:focus-ring"
                 >
                   {st('contact.action')}
                 </button>

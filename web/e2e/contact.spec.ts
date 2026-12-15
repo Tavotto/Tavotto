@@ -144,9 +144,13 @@ test(
     await page.route(/\/api\/license\/activate/, (r) => r.fulfill({ status: 500, json: { ok: false, error: 'local_storage' } }))
     await page.setViewportSize({ width: 1280, height: 860 })
     await page.goto(a.baseURL)
-    const rail = page.locator('[data-rail="pro"]')
-    await expect(rail).toBeVisible({ timeout: 30_000 })
-    await rail.click()
+    // 授权入口在 设置 → 关于与更新 → Pro 一行链接 → Pro 页
+    await page.locator('[data-rail="settings"]').click()
+    const shell = page.locator('[data-settings-shell]')
+    await expect(shell).toBeVisible({ timeout: 30_000 })
+    await shell.locator('[data-section="about"]').click()
+    await page.locator('[data-license-open]').click()
+    await page.locator('[data-license-action="enter"]').click()
     await expect(page.locator('[data-license-contact]')).toHaveCount(0) // 还没失败：不出现
     const input = page.locator('[data-license-input]')
     await expect(input).toBeVisible()
