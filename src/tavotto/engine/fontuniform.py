@@ -12,6 +12,8 @@
 * 有全称词（所有 / 全部 / 全图 / 整张图 / 统一 / 一律 / all / every / uniform / unify），并且有字体词（字体 / 字号 / 文字 / font / text）；
 * 没有限定范围的词：只 / 仅 / 除 / 不含 / 不包括 / except / only / excluding，也没有点名某一类文字
   （标题 / 轴 / 刻度 / 图例 / 色条 / 注释 / 标注 / 面板标签 / title / label / tick / legend / colorbar / annotation）；
+* 数值直接修饰字号（「字体 / 字号 / 文字 / font / text」后紧跟至多 12 个连接字的「改为 / 设为 / 统一成 / to … X pt」，或「X pt 的字体」）；
+  有否定 / 保持不变（不要、别、保持、不变、don't、keep、unchanged、not）或其他度量名词（间距、线宽、边距、spacing、linewidth、margin、padding 等）一律不认；
 * 没有相对量：放大 / 缩小 / 增大 / 减小 / 加大 / 调大 / 调小 / 倍 / 比…大 / 比…小 / increase / decrease / larger / smaller /
   bigger / by；也没有范围或下限（至少 / 不小于 / 不大于 / 以上 / 以下 / 之间 / between / at least / at most / min / max）。
 """
@@ -49,12 +51,34 @@ _RELATIVE = re.compile(
 )
 
 
+#: 否定 / 保持不变 / 例外：指令里出现任何一个就不认（「不要把所有字体改成 7pt」「所有字体保持不变，间距改为 7pt」）
+_NEGATION = re.compile(
+    r"不要|不用|不必|不需|无需|别|勿|不得|不能|不可|没有|保持|维持|不变|原样|"
+    r"don'?t|do not|never|\bnot\b|\bno\b|keep|unchanged|leave|without|instead",
+    re.IGNORECASE,
+)
+#: 其他度量名词：出现就不认（数值可能修饰的是它们，不是字号）
+_OTHER_MEASURE = re.compile(
+    r"间距|线宽|线条|边距|边框|宽度|高度|长度|粗细|点大小|标记|留白|\bpadding|\bmargin|spacing|line ?width|"
+    r"line ?weight|marker|tick ?length|\bpad\b|\bwidth|\bheight|\blength|\bgap\b|\bsize of (?!the )(?!text|font)",
+    re.IGNORECASE,
+)
+_NUM = r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)"
+_FONT = r"(?:字体|字号|文字|fonts?|font ?size|text)"
+#: 紧邻结构：字体词 + 至多 12 个非数字非标点字符（只许夹连接 / 动词）+ 数值；或 数值 + 「的」+ 字体词
+_ADJACENT = (
+    re.compile(_FONT + r"[^\d,，。;；.!！?？]{0,12}?" + _NUM, re.IGNORECASE),
+    re.compile(_NUM + r"\s*(?:的|大小的)?\s*" + _FONT, re.IGNORECASE),
+)
+
+
 def target_pt(instruction: object) -> float | None:
-    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。"""
+    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。
+    数值必须**直接修饰字号**（上面的紧邻结构），出现否定 / 保持不变 / 其他度量名词一律不认：宁可漏认，不可误认。"""
     if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
         return None
     text = instruction.strip()
-    values = {float(m.group(1)) for m in _SIZE.finditer(text)}
+    values = {float(m.group(1)) for m in re.finditer(_NUM, text, re.IGNORECASE)}
     if len(values) != 1:
         return None
     value = next(iter(values))
@@ -63,6 +87,12 @@ def target_pt(instruction: object) -> float | None:
     if not (_SCOPE_ALL.search(text) and _FONT_WORD.search(text)):
         return None
     if _RESTRICT.search(text) or _RELATIVE.search(text):
+        return None
+    if _NEGATION.search(text) or _OTHER_MEASURE.search(text):
+        return None
+    # 每一处带单位的数值都得是字号的紧邻修饰；任何一处游离的数值（修饰别的东西）就整句不认
+    covered = {m.start(1) for rx in _ADJACENT for m in rx.finditer(text)}
+    if any(m.start(1) not in covered for m in re.finditer(_NUM, text, re.IGNORECASE)):
         return None
     return value
 

@@ -67,9 +67,11 @@ ALL_CHANGED = (
     [
         ("所有字体改为7pt", 7.0),
         ("把图中全部文字统一成 6.5 磅", 6.5),
-        ("请统一字号为7pt，7 pt 即可", 7.0),
+        ("请统一字号为7pt", 7.0),
         ("Make all fonts 7 pt", 7.0),
         ("set every text to 8pt", 8.0),
+        ("所有文字设为 7 pt", 7.0),
+        ("统一把全部 7pt 的字体", 7.0),
     ],
 )
 def test_clear_uniform_size_instructions_are_recognised(text, want):
@@ -95,6 +97,16 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "所有字体改为7号",
         "all fonts bigger by 2 pt",
         "所有字体改为0.5pt",  # 离谱值不认
+        # 数值修饰的不是字号 / 否定（Codex P1）
+        "所有字体保持不变，间距改为7pt",
+        "不要把所有字体改成7pt",
+        "线宽改为1pt，所有字体不变",
+        "所有字体不变，线宽设为 1 pt",
+        "Don't change all fonts to 7 pt",
+        "keep all fonts unchanged and set the spacing to 7 pt",
+        "make all fonts not 7 pt",
+        "所有字体改为7pt，边距 7pt",
+        "把所有图的间距统一成7pt，字体不动",
     ],
 )
 def test_anything_ambiguous_is_not_recognised(text):
@@ -227,6 +239,26 @@ def test_final_render_still_gives_a_plan_with_coverage_when_sizes_are_uneven(
     ]
     # 没有目标字号就不核
     assert _real_render(m, state, monkeypatch, tmp_path, bad, bad)[3] is None
+
+
+def test_coverage_is_measured_on_the_card_after_figure_with_the_users_b0_override(
+    sc, monkeypatch, tmp_path
+):
+    """B0 把标题设成 10 pt、候选脚本里其余全是 7：影子运行的 manifest（不带 override）全是 7，但卡片上的「改后」图标题是 10，不能报全部达到。"""
+    m, _client, _figs, state = sc
+    shadow = {"fig": _man_fonts(title=7.0, a=7.0, b=7.0)}  # 候选脚本自己的构建产物：全 7
+    card = _man_fonts(title=10.0, a=7.0, b=7.0)  # 套了 B0 的快照
+    _png, _confirm, _after, cov = _real_render(
+        m, state, monkeypatch, tmp_path, shadow, shadow, font_pt=7.0, snap_man=card
+    )
+    assert cov == [
+        {"comment_id": "a1", "prop": "fontsize", "value": 7.0, "matched": 3, "reached": 2}
+    ]
+    # 对照：快照里也全是 7 才算全部达到
+    _png, _confirm, _after, cov = _real_render(
+        m, state, monkeypatch, tmp_path, shadow, shadow, font_pt=7.0, snap_man=shadow["fig"]
+    )
+    assert cov[0]["matched"] == cov[0]["reached"] == 3
 
 
 def test_hidden_and_empty_texts_count_neither_as_matched_nor_as_reached():

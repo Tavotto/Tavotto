@@ -17079,7 +17079,12 @@ def _change_plan_script_render(
         coverage = None
         if font_pt:
             # 有界修正之后仍有没统一的字号：做过统一字号核对就总是带覆盖率（画出来的文字里已达到目标字号的个数；全达到时 reached == matched 也带），没识别出指令才不带；没统一也照常出方案，不报成功也不丢方案
-            matched, reached = engine_fontuniform.coverage(after, font_pt)
+            # 覆盖率量的是卡片上的「改后」图：同一次快照（套了用户已有的 B0 override）返回的 manifest，不是影子运行的构建产物
+            # （后者不带 override，会把用户自己设的字号当成已达到 / 没达到）。提交前核对量的是 Agent 改的脚本本身，故意不套 override：
+            # override 在方案之外，Agent 改不了它，拿它去催 Agent 只会白费一轮修正
+            matched, reached = engine_fontuniform.coverage(
+                {stem: after_man} if isinstance(after_man, dict) else {}, font_pt
+            )
             coverage = [
                 {
                     "comment_id": ec.ASSISTANT_COMMENT_ID,

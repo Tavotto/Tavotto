@@ -778,7 +778,7 @@ def test_data_findings_are_structured_short_and_split_missing_figures_from_chang
     assert len(capped["items"]) == cp.MAX_DATA_CONFIRM_ITEMS and capped["total"] == 30
 
 
-def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None):
+def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None, snap_man=None):
     """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。"""
     cand = type("C", (), {"dir": tmp_path, "new_bytes": None})()
     monkeypatch.setattr(ai_figure_edit, "create_candidate", lambda *a, **k: cand)
@@ -790,7 +790,11 @@ def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None):
         lambda c, r: {"status": "ok", "manifests": after, "snapshot": object()},
     )
     monkeypatch.setattr(m, "_convert_runner", lambda *a, **k: None)
-    monkeypatch.setattr(m, "_change_plan_snapshot", lambda snap: (PNG, {}))
+    monkeypatch.setattr(
+        m,
+        "_change_plan_snapshot",
+        lambda snap: (PNG, snap_man if snap_man is not None else after.get("fig", {})),
+    )
     task = type("T", (), {"id": "t"})()
     return state["real_render"](
         None,
