@@ -8,7 +8,7 @@ import { DURATION } from '@/lib/motion'
 import { useContactStore } from '@/store/contactStore'
 import { contactOffered, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { burstFrom } from '../license/burst'
-import { CODE_LEN, CodeCapsule, formatCode, type CapsulePhase } from '../license/CodeCapsule'
+import { CODE_LEN, CodeCapsule, formatCode, normalizeCode, type CapsulePhase } from '../license/CodeCapsule'
 import { FoundingPlate } from '../license/FoundingPlate'
 import { Button } from '../ui/Button'
 import { Reveal } from '../ui/Field'
@@ -72,6 +72,7 @@ export function LicenseRow({
   const failCount = useLicenseStore((s) => s.failCount)
   const busy = useLicenseStore((s) => s.busy)
   const contactOn = useContactStore((s) => s.capability !== null)
+  const prefill = useLicenseStore((s) => s.prefill)
   const { load, activate, refresh, release, buy, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
   const [entering, setEntering] = useState(false)
   /** 12 位码本体（不带 TVK 与短横）；提交时 `formatCode` 成 `TVK-XXXX-XXXX-XXXX` */
@@ -83,6 +84,9 @@ export function LicenseRow({
   /** 庆祝结束、胶囊正在收起（Reveal 的退场那一下） */
   const [folding, setFolding] = useState(false)
   const [shakeKey, setShakeKey] = useState(0)
+  /** 码是激活链接预填的（ADR 0242）：不自动提交，焦点落在「激活」上；用户改了任何一格就恢复常规 */
+  const [prefilled, setPrefilled] = useState(false)
+  const activateBox = useRef<HTMLSpanElement>(null)
   const capsuleBox = useRef<HTMLDivElement>(null)
   const timers = useRef<number[]>([])
   const burst = useRef<(() => void) | null>(null)
@@ -106,6 +110,30 @@ export function LicenseRow({
     const t = window.setTimeout(() => setEntering(true), AUTO_ENTER_MS)
     timers.current.push(t)
   }, [autoEnter, canEnter, failure])
+
+  // 官网激活链接带来的码（只有 Pro 页那一份认领）：填进格子、展开、不提交；认领后立刻清掉，码不在 store 里久留
+  useEffect(() => {
+    if (!autoEnter || !prefill || !canEnter) return
+    useLicenseStore.setState({ prefill: null })
+    clearFailure()
+    setCode(normalizeCode(prefill))
+    setPrefilled(true)
+    setEntering(true)
+  }, [autoEnter, prefill, canEnter, clearFailure])
+  // 预填之后焦点落在「激活」上：胶囊自己的 effect 先把焦点给了输入框、对话框刚打开时也会抢一下焦点，
+  // 所以立刻落一次、等它们都过去再落一次（第二次只在焦点还在 body / 输入框时才动，不抢用户已经去了别处的焦点）
+  useEffect(() => {
+    if (!prefilled || !entering || code.length !== CODE_LEN) return
+    const go = (guard: boolean) => {
+      const btn = activateBox.current?.querySelector<HTMLButtonElement>('[data-license-action="activate"]')
+      const at = document.activeElement
+      if (!btn || (guard && at && at !== document.body && !at.hasAttribute('data-license-input'))) return
+      btn.focus({ preventScroll: true })
+    }
+    go(false)
+    const t = window.setTimeout(() => go(true), AUTO_ENTER_MS + 80)
+    return () => window.clearTimeout(t)
+  }, [prefilled, entering, code])
 
   // 输入着的时候别处把授权弄成了 active（不是这一次提交）：收起输入，不放庆祝
   const activeNow = status?.enabled === true && status.state === 'active'
@@ -199,6 +227,7 @@ export function LicenseRow({
 
   // 右边的那一颗按钮
   const cancel = () => {
+    setPrefilled(false)
     setEntering(false)
     setCode('')
     clearFailure()
@@ -218,6 +247,12 @@ export function LicenseRow({
       <Button variant="secondary" loading={busy} onClick={() => act(kind)} data-license-action={kind}>
         {st(`action.${kind}`)}
       </Button>
+    ) : prefilled && code.length === CODE_LEN && !busy ? (
+      <span ref={activateBox}>
+        <Button variant="primary" onClick={() => void submit()} data-license-action="activate">
+          {st('action.activate')}
+        </Button>
+      </span>
     ) : (
       buyButton
     )
@@ -303,7 +338,9 @@ export function LicenseRow({
                   <CodeCapsule
                     phase={phase}
                     value={code}
+                    holdSubmit={prefilled}
                     onValueChange={(v) => {
+                      setPrefilled(false)
                       setCode(v)
                       if (failure) clearFailure()
                     }}

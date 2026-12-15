@@ -76,6 +76,7 @@ import { enterContested, startDocWindow } from '@/store/docWindow'
 import { reportAutosaveFailure } from '@/store/saveFailureActions'
 import { startValidation } from '@/store/validationStore'
 import { startWorkspaceModeSync } from '@/store/workspace'
+import { listenActivateLinks } from '@/lib/activateLink'
 import { dragRegionProps, onDesktopMenu, onDesktopOpen } from '@/lib/desktop'
 import { applyOpenRequest, claimUrlOpenRequest } from '@/lib/openRequest'
 import { hydrateExportDefaults } from '@/lib/exportDefaults'
@@ -129,6 +130,7 @@ export function App() {
   }, [])
   useDesktopMenu()
   useHandoff()
+  useActivateLinks()
   usePickerHistory()
 
   // 启动探测中不闪 Picker；探测完没有项目 → Picker 接管整个界面
@@ -372,6 +374,11 @@ function useHandoff() {
       unlisten?.()
     }
   }, [])
+}
+
+/** 官网「在 Tavotto 中激活」链接（`tavotto://activate`）到达：打开 Pro 页并预填激活码（ADR 0242）。只预填、不提交。 */
+function useActivateLinks() {
+  useEffect(() => listenActivateLinks(), [])
 }
 
 /**

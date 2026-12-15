@@ -195,6 +195,42 @@ export async function onDesktopOpen(
 }
 
 /* -------------------------------------------------------------------------- */
+/*  激活链接：tavotto://activate?code=…（ADR 0242）                                */
+/* -------------------------------------------------------------------------- */
+
+/** 壳发给主窗口的提醒：「有激活码在等」。**不带载荷**——码只经 `take_pending_activate` 交出一次。
+ *  与 `src-tauri/src/main.rs` 的 `ACTIVATE_PENDING_EVENT` 严格同源 */
+export const ACTIVATE_PENDING_EVENT = 'tavotto:activate-pending'
+
+/** 取走壳里等着的激活码（读一次即清空）。非桌面 / 远程窗口 / 老壳 / 出错一律 null——不抛 */
+export async function takePendingActivate(): Promise<string | null> {
+  if (!isDesktop()) return null
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const v = await invoke('take_pending_activate')
+    return typeof v === 'string' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 订阅「用户点了官网的激活链接」。订阅成功后先取一次（冷启动：链接早于页面到达），之后每收到提醒再取一次。
+ * 浏览器模式 / 远程窗口是空订阅。码在这里不落日志。
+ */
+export async function onDesktopActivate(handler: (code: string) => void): Promise<() => void> {
+  if (!isDesktop()) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  const pull = () =>
+    void takePendingActivate().then((code) => {
+      if (code) handler(code)
+    })
+  const unlisten = await listen(ACTIVATE_PENDING_EVENT, pull)
+  pull()
+  return unlisten
+}
+
+/* -------------------------------------------------------------------------- */
 /*  主页拖放：系统交来的真实路径（ADR 0092）                                        */
 /* -------------------------------------------------------------------------- */
 

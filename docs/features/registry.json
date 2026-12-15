@@ -403,10 +403,10 @@
         {
           "spec": "figure-edge-resize.spec.ts",
           "title": "单图编辑按住 ⌥ 拖右边往外：画纸变宽、图纹丝不动，拖动中胶囊说「扩充画布」，撤销一步回到原样"
-  },
-  {
-   "spec": "figure-edge-resize.spec.ts",
-   "title": "单图编辑拖右边（不按键）：只改宽、高不变，松手重新出图后左边不动，图与画纸同框"
+        },
+        {
+          "spec": "figure-edge-resize.spec.ts",
+          "title": "单图编辑拖右边（不按键）：只改宽、高不变，松手重新出图后左边不动，图与画纸同框"
         }
       ]
     },
@@ -2278,6 +2278,27 @@
         "用有效的付费版授权打开「连接 AI」：第一行是「Tavotto Agent」，点选后改图助手可直接发一条指令改图，没有要求填 Key",
         "把当日额度用到上限（或让网关返回额度用完）：助手面板出现一行灰字「今日额度已用尽，请明天再试」与「改用我自己的 Key」；AI 修复改用自己的 Key 并留一行「已经切换到您的 … Key」",
         "设 TAVOTTO_NO_HOSTED_AI=1 重启：「连接 AI」里没有 Tavotto Agent，也没有对 ai.tavotto.cn 的请求"
+      ]
+    },
+    {
+      "id": "license.activate-link",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "官网激活码页的「在 Tavotto 中激活」链接：打开 Pro 页并把激活码填好，点「激活」才联网",
+        "en-US": "The website's \"Activate in Tavotto\" link opens the Pro page with the activation code pre-filled; nothing goes online until you click Activate"
+      },
+      "entry": "官网激活码页 → 在 Tavotto 中激活（tavotto://activate?code=…）",
+      "e2e": [
+        {
+          "spec": "activate-link.spec.ts",
+          "title": "激活链接到达：打开 Pro 页、激活码已填好、焦点在「激活」上，点「激活」才联网；非法码与已激活都不预填"
+        }
+      ],
+      "desktop_manual": [
+        "Windows：装好后在浏览器地址栏贴 tavotto://activate?code=TVK-ABCD-EFGH-JKMN 回车（应用没开 / 已开两种）：Tavotto 被叫起来，Pro 页打开，格子里已是这串码，焦点在「激活」上，没有自动联网",
+        "macOS：同上（应用没开 / 已开）；点官网激活码页的「在 Tavotto 中激活」按钮效果一致",
+        "已激活的机器点同样的链接：Pro 页打开、显示已激活，不出现输入格子；格式不对的链接（少一段 / 别的动作）点了没有任何变化"
       ]
     }
   ]
