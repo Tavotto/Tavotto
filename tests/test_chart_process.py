@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import subprocess
@@ -131,6 +132,138 @@ def test_real_render_profiles_and_patches_preserve_results(task, profile):
     assert not task.get().built
 
 
+def test_interrupted_draw_recovers_identical_chart_without_a_script(task, monkeypatch):
+    from test_chart_native import setup_chart
+
+    _, model, _, frame = setup_chart()
+    payload = {
+        "model": model,
+        "frame": frame,
+        "render_profile": chartprofile.NATIVE_PROFILE,
+        "patches": [],
+    }
+    (task.project / "plot.py").write_text("raise RuntimeError('USER CODE RAN')", encoding="utf-8")
+    expected = task.run(payload)
+    assert expected["ok"] and expected["facts"] and expected["fragment_b64"]
+    pool.shutdown_all(wait=True)
+    with monkeypatch.context() as fault:
+        fault.setattr(pool, "WORKER_PY", ROOT / "tests/support/interrupt_chart_worker.py")
+        interrupted = task.get()
+
+    try:
+        recovered = task.run(payload)
+    finally:
+        assert b"test interrupted chart draw " in interrupted.log_path.read_bytes()
+    assert recovered == expected
+    assert not interrupted.alive()
+    replacement = task.get()
+    assert replacement is not interrupted and replacement.last_build_execution_id is None
+    assert pool.alive_count() == 1
+
+
+def test_repeated_crash_never_starts_a_third_attempt(task):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "session_dead"
+    assert task.workers[0].log_path.read_bytes().count(b"chart crash attempt") == 2
+
+
+@pytest.mark.parametrize("task", ["workerd"], indirect=True)
+def test_worker_lost_then_supervisor_restart_shares_retry_budget(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    worker = task.get()
+    call = worker._client.call
+    attempts = []
+
+    def restart_after_first_crash(op, **kwargs):
+        if op == "chart":
+            attempts.append(kwargs["session_id"])
+            if len(attempts) == 2:
+                raise workerd_client.WorkerdError("lost session", code="unknown_session")
+        return call(op, **kwargs)
+
+    monkeypatch.setattr(worker._client, "call", restart_after_first_crash)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "unknown_session"
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("task", ["workerd"], indirect=True)
+def test_missing_supervisor_session_recovers_fixed_chart_once(task):
+    worker = task.get()
+    reply = worker._client.call(
+        "close_session", session_id=worker._session_id, payload={"force": True}, timeout=5
+    )
+    assert reply["closed"]
+    assert task.run()["ok"]
+
+
+def _fail_at_spawn(monkeypatch, reason, times):
+    popen = subprocess.Popen
+    logs = []
+
+    def launch(command, *args, **kwargs):
+        if str(pool.WORKER_PY) in command and len(logs) < times:
+            logs.append(kwargs["stderr"])
+            raise OSError(reason, "injected at spawn")
+        return popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    return logs
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+def test_transient_spawn_failure_closes_log_and_retries_once(task, monkeypatch):
+    logs = _fail_at_spawn(monkeypatch, errno.EAGAIN, 1)
+    assert chartprocess.run_request(task.project, {"probe": True}, timeout=20)["ok"]
+    assert len(logs) == 1 and logs[0].closed
+    assert pool.alive_count() == 1
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+@pytest.mark.parametrize(("reason", "attempts"), [(errno.EAGAIN, 2), (errno.EACCES, 1)])
+def test_spawn_failure_is_diagnostic_and_bounded(task, monkeypatch, reason, attempts):
+    logs = _fail_at_spawn(monkeypatch, reason, 10)
+    with pytest.raises(pool.WorkerError) as error:
+        chartprocess.run_request(task.project, {"probe": True}, timeout=20)
+    assert error.value.code == "spawn_failed"
+    assert error.value.extra["errno"] == reason
+    assert error.value.extra["request_sent"] is False
+    assert len(logs) == attempts and all(log.closed for log in logs)
+    assert pool.alive_count() == 0
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+def test_transient_spawn_failure_followed_by_crash_shares_budget(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    logs = _fail_at_spawn(monkeypatch, errno.EAGAIN, 1)
+    with pytest.raises(pool.WorkerError) as error:
+        chartprocess.run_request(task.project, {"probe": True}, timeout=20)
+    assert error.value.code == "session_dead"
+    assert len(logs) == 1 and logs[0].closed
+    assert Path(logs[0].name).read_bytes().count(b"chart crash attempt") == 1
+
+
+def test_replacement_must_use_the_same_environment(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    old = task.get()
+    acquire = pool.acquire_chart
+
+    def replace(directory):
+        worker = acquire(directory)
+        if worker is not old:
+            monkeypatch.setattr(worker, "env_overlay_key", "changed", raising=False)
+        return worker
+
+    monkeypatch.setattr(pool, "acquire_chart", replace)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == pool.ENVIRONMENT_CHANGED
+    assert old.log_path.read_bytes().count(b"chart crash attempt") == 1
+
+
 def test_task_rejects_build_and_does_not_touch_a_real_script(task):
     script = task.project / "plot.py"
     script.write_text("raise RuntimeError('USER CODE RAN')", encoding="utf-8")
@@ -208,7 +341,7 @@ def test_deadline_covers_a_child_that_stops_reading_stdin(task):
 
 def test_explicit_cancel_retires_a_running_chart(task):
     marker = task.root / "running"
-    task.fake(f"open({str(marker)!r},'w').close(); time.sleep(15)")
+    task.fake(f"open({str(marker)!r},'a').write('1'); time.sleep(15)")
     w = task.get()
     errors = []
 
@@ -229,6 +362,7 @@ def test_explicit_cancel_retires_a_running_chart(task):
     finally:
         thread.join(15)
     assert not thread.is_alive() and errors and not w.alive()
+    assert marker.read_text() == "1"
 
 
 def test_domain_error_retains_old_result_shape_and_worker_remains_usable(task):

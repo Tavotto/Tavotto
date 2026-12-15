@@ -14,6 +14,7 @@ import collections
 import contextlib
 import contextvars
 import copy
+import errno
 import functools
 import hashlib
 import json
@@ -3471,7 +3472,6 @@ class EngineWorker:
         self.last_used = time.time()
         # 这一代从日志的哪个字节开始（append 模式，目录跨代复用）
         self._log_offset = start_log_generation(self.log_path)
-        self._log = open(self.log_path, "ab", buffering=0)
         # **项目级**解释器决策：同一台机器上 A 项目可能用内置 runtime，
         # B 项目用它自己的 .venv（ADR 0018）。两条控制面都从这一个出处取。
         with _seg("resolve_python_ms"):
@@ -3553,24 +3553,35 @@ class EngineWorker:
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
         spawn_t0 = time.perf_counter()
-        self.proc = subprocess.Popen(
-            execspec.worker_argv(
-                self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
-            ),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=self._log,
-            # Conda 激活增量只进这一次 Popen 的 env，不进 `self.spec`（spec 会进回执 / 调试载荷）
-            env=popen_env,
-            text=True,
-            bufsize=1,
-            # 显式 UTF-8：text=True 默认跟随系统区域编码，Windows 上是 cp1252/
-            # cp936，读 worker 回来的中文/µ/⁻¹ 会解码失败。worker 侧同样钉死。
-            # `surrogateescape` 不是 `replace`：坏字节要看得出来，见 `_BAD_BYTES`。
-            encoding="utf-8",
-            errors="surrogateescape",
-            creationflags=runtime.CREATE_NO_WINDOW,
+        argv = execspec.worker_argv(
+            self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
         )
+        self._log = open(self.log_path, "ab", buffering=0)
+        try:
+            self.proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._log,
+                # Conda 激活增量只进这一次 Popen 的 env，不进 `self.spec`（spec 会进回执 / 调试载荷）
+                env=popen_env,
+                text=True,
+                bufsize=1,
+                # 显式 UTF-8：text=True 默认跟随系统区域编码，Windows 上是 cp1252/
+                # cp936，读 worker 回来的中文/µ/⁻¹ 会解码失败。worker 侧同样钉死。
+                # `surrogateescape` 不是 `replace`：坏字节要看得出来，见 `_BAD_BYTES`。
+                encoding="utf-8",
+                errors="surrogateescape",
+                creationflags=runtime.CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            self._log.close()
+            error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
+            error.extra = {"request_sent": False, "errno": exc.errno}
+            raise error from exc
+        except BaseException:
+            self._log.close()
+            raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
             cur["spawn_ms"] = cur.get("spawn_ms", 0.0) + (time.perf_counter() - spawn_t0) * 1000
@@ -4387,6 +4398,7 @@ class EngineWorker:
         恒假。整条路径一次 `proc.wait()` 都没有，Windows 上后脚的
         `rmtree` 必然撞 sharing violation（run 32937999297）。
         """
+        self._retirement_requested = True
         confirmed = self._terminate_and_reap(graceful=True)
         _stopped_execution(self)
         return confirmed
@@ -4397,6 +4409,7 @@ class EngineWorker:
         只发 kill 不 reap 会让 `wait=True` 名不副实：函数返回了，用户机器上
         python.exe 还在，Popen 没回收，句柄还占着目录。
         """
+        self._retirement_requested = True
         confirmed = self._terminate_and_reap(graceful=False)
         _stopped_execution(self)
         return confirmed
@@ -4940,6 +4953,11 @@ class WorkerdWorker:
                 # 这不是 workerd 重启，不许透明重开（重开 = 把刚取消的脚本再跑一遍；Windows 打包产物上实测撞到）
                 if exc.code == "unknown_session" and getattr(self, "_force_closing", False):
                     raise self._to_worker_error(exc, is_build=op == "build") from exc
+                if exc.code == "unknown_session" and op == "chart":
+                    # chartprocess owns the single retry and its deadline, even
+                    # if an earlier attempt ended in a different failure mode.
+                    self._dead = True
+                    raise self._to_worker_error(exc) from exc
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
                     self._open()
@@ -5234,6 +5252,8 @@ class WorkerdWorker:
         """Graceful release; report whether the supervisor actually retired it."""
         from . import workerd_client
 
+        self._retirement_requested = True
+
         if not self._session_id:
             return True
         try:
@@ -5255,6 +5275,7 @@ class WorkerdWorker:
         if not self._session_id:
             return True
         # 先落标记再发关闭：在飞的 `_call` 可能先于这次回应收到 unknown_session，它据此不重开
+        self._retirement_requested = True
         self._force_closing = True
         try:
             response = self._client.call(
@@ -5580,6 +5601,27 @@ def _workdir_gate(figures_dir: str, script_name: str) -> None:
         raise err from None
 
 
+_chart_retry = contextvars.ContextVar("chart_retry", default=None)
+
+
+@contextlib.contextmanager
+def chart_recovery_budget():
+    """A chart operation shares one fallback across startup and dispatch."""
+    token = _chart_retry.set(True)
+    try:
+        yield
+    finally:
+        _chart_retry.reset(token)
+
+
+def take_recovery() -> bool:
+    remaining = _chart_retry.get()
+    if remaining is None:
+        return True  # outside a chart request only the single startup fallback applies
+    _chart_retry.set(False)
+    return remaining
+
+
 def _new_worker(
     script_name: str,
     figures_dir: str,
@@ -5640,8 +5682,32 @@ def _new_worker(
         except (WorkerdUnavailable, WorkerError, OSError) as exc:
             if getattr(exc, "code", "") == ENVIRONMENT_CHANGED:
                 raise  # 钉下的环境变了：回退到 Python 池也一样，不静默换
+            if not take_recovery():
+                if isinstance(exc, WorkerError):
+                    raise
+                raise WorkerError(str(exc), code="spawn_failed") from exc
             LOG.warning("workerd 会话建立失败，回退到 Python 渲染池: %s", exc)
-    return EngineWorker(script_name, figures_dir, entry, **context)
+            return EngineWorker(script_name, figures_dir, entry, **context)
+    try:
+        return EngineWorker(script_name, figures_dir, entry, **context)
+    except WorkerError as exc:
+        # Only an OS rejection at Popen itself can be retried before dispatch.
+        # Never loop on a missing interpreter, access denial or resource limit.
+        cause = exc.__cause__
+        if (
+            exc.code != "spawn_failed"
+            or not isinstance(cause, OSError)
+            or not (
+                cause.errno in (errno.EAGAIN, getattr(errno, "ETXTBSY", -1))
+                or getattr(cause, "winerror", None) == 32  # ERROR_SHARING_VIOLATION
+            )
+            or not take_recovery()
+        ):
+            raise
+        LOG.warning(
+            "Transient failure starting Python worker (errno %s). Retrying once.", cause.errno
+        )
+        return EngineWorker(script_name, figures_dir, entry, **context)
 
 
 def one_shot(
@@ -5944,6 +6010,32 @@ def safe_workers_using(python: str) -> int:
     """池里有几个 worker 在用这条解释器（`envlease.state_of` 的输入）。"""
     with _lock:
         return sum(1 for w in _workers.values() if same_python(w.python, python))
+
+
+def chart_session_lost(worker, error: WorkerError) -> bool:
+    """Confirm an unexpected fixed-chart exit or a missing supervisor session.
+
+    A closed pipe alone does not establish an exit. A stop, retirement or
+    fence must never start another attempt.
+    """
+    report = error.extra.get("exit")
+    exited = (
+        error.code == "session_dead"
+        and isinstance(report, dict)
+        and not report.get("lingered")
+        and any(type(report.get(k)) is int for k in ("code", "signal"))
+    )
+    missing = isinstance(worker, WorkerdWorker) and error.code == "unknown_session"
+    if error.extra.get("chart_error") or not (exited or missing):
+        return False
+    with _lock:
+        return (
+            getattr(worker, "task_kind", None) == "chart"
+            and not getattr(worker, "_retirement_requested", False)
+            and not _is_fence_holder(worker)
+            and any(w is worker for w in _workers.values())
+            and not worker.alive()
+        )
 
 
 def acquire_chart(figures_dir):
