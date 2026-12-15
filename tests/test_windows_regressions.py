@@ -4982,14 +4982,16 @@ def test_pro_activation_works_when_install_dir_ships_LICENSE(tmp_path, monkeypat
     data.mkdir()
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(data))
     (data / "LICENSE").write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    # 写密钥之前判断：不分大小写的文件系统（Windows / 默认 macOS）上 `license` 此刻已被 `LICENSE` 占着
+    case_insensitive = (data / "license").exists()
     lic.reset_for_tests()
     try:
         key = lic._signing_key(create=True)
         assert key is not None and len(lic._key_path().read_bytes()) == 32
-        if (
-            data / "license"
-        ).exists():  # 不分大小写的文件系统（Windows / 默认 macOS）：必须换了目录
+        if case_insensitive:
             assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+        else:
+            assert lic._key_path().parent.name == lic.DIR_NAME
         assert (data / "LICENSE").read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
     finally:
         lic.reset_for_tests()
