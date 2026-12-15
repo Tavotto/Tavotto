@@ -74,7 +74,7 @@
   1. 传给 `fontuniform.target_pt(...)` 的 `instruction` 是**用户原话**；续做说明另起一段，不替换、不拼接进原话，否则识别不出目标、核对不做；
   2. 新建候选时把 `cand.extras["uniform_font_pt"]` 带过去（复用同一候选则保留 extras）；
   3. 提示词里保留用户原话，使 `fontuniform.mentions_font(...)` 附上的「写死字号一起改」照常出现。
-* 接力结束后照常进 `_change_plan_script_render`，`coverage` 照算；部分完成的灰字与 `coverage` 那一行不同时出现时以 `coverage` 为准（卡片不加第二行）。
+* 接力结束后照常进 `_change_plan_script_render`，`coverage` 照算；卡片有 `coverage` 那一行时不再加「部分要求可能尚未完成」灰字，只留一行。
 * 看护：一条「统一字号」指令在第一次运行 budget 停下后接力完成，断言核对仍执行、`coverage` 存在。
 
 图内修改方案（单轮结构化调用）、矢量编辑方案、数据出图不在范围内：它们没有「运行到一半」的状态。
