@@ -3586,7 +3586,7 @@ def _composition_label(parts, summary) -> str:
 
 
 def _render_share(entry, recipe, data_rel, stem, style) -> str:
-    """占比图（`whole` / `one_whole`，ADR 0178 修订 2026-12-15）：各段换算成百分比后叠成 100% 的柱；图例按段上色，纵轴标题「计数列名 (%)」。"""
+    """占比图（`whole` / `one_whole`，ADR 0178 修订 2026-12-15）：各段换算成百分比后叠成 100% 的柱；图例按段上色，纵轴标题「计数列名 (%)」/「整体列名 (%)」。"""
     is_xlsx = _is_xlsx(entry)
     lw = style["line_widths_pt"]
     L = _header(entry, recipe, data_rel, "看各部分占整体的比例", is_xlsx)
@@ -3598,7 +3598,8 @@ def _render_share(entry, recipe, data_rel, stem, style) -> str:
         f"WHOLE = {recipe.whole!r}",
         f"ONE_WHOLE = {recipe.one_whole!r}",
         f"XLABEL = {('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary))!r}",
-        f"YLABEL = {recipe.y[0] + ' (%)'!r}",
+        # 纵轴是「占整体的百分比」：一根柱时整体就是计数列的合计，用计数列名；部分 + 整体时用整体列名
+        f"YLABEL = {(recipe.whole or recipe.y[0]) + ' (%)'!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
     L += ["", "", "def main():"]
@@ -3625,6 +3626,8 @@ def _render_share(entry, recipe, data_rel, stem, style) -> str:
         "    ax.set_xlabel(XLABEL)",
         "    ax.set_ylabel(YLABEL)",
         "    ax.set_ylim(0, 100)",
+        "    if ONE_WHOLE:",
+        "        ax.set_xlim(-1.0, 1.0)  # 只有一根柱：不让它撑满整个横轴",
         "    ax.legend(",
         "        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=seg) for j, seg in enumerate(segs)],",
         f"        frameon={bool(style['legend_frame'])!r},",
