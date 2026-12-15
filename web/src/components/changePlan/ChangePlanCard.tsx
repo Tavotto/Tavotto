@@ -359,7 +359,8 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
     else if (action === 'dismiss') store().dismiss(entry.key)
     else if (action === 'restore') void store().restoreScript(entry.key)
     // 单次额度用完：直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案
-    else if (action === 'script') void store().runScript(entry.key, code === 'change_plan_script_agent_budget' ? { legacyOnly: true } : undefined)
+    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true })
+    else if (action === 'script') void store().runScript(entry.key)
     else void store().regenerate(entry.key)
   }
   // 助手来源：用户的指令不能掉在地上——方案没出来时，另给一条「改脚本做」的路（现有改脚本路径）
