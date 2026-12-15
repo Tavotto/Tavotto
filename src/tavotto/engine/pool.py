@@ -2496,6 +2496,14 @@ def select_worker_python() -> tuple[str, str]:
         if cand in seen:
             continue
         seen.add(cand)  # 同一个解释器不重复探测（每次探测最多 30s）
+        # 枚举候选时另一路可能已经完成体检，离开了单飞表。只认走到当前
+        # 候选才命中的同路径、同来源、同启动上下文，不能借缓存跳过前面的显式选择。
+        if _worker_python == cand and (cand, source, launcher_mod.context_key(cand)) == (
+            _worker_python,
+            _worker_source,
+            _worker_ctx,
+        ):
+            return cand, source
         try:
             has_mpl = _has_matplotlib_once(cand, bundled=source == SOURCE_BUNDLED)
         except launcher_mod.CaptureDeferred:
@@ -2509,8 +2517,11 @@ def select_worker_python() -> tuple[str, str]:
             launcher_failure = launcher_failure or err
             continue
         if has_mpl:
-            _worker_python, _worker_source = cand, source
-            _worker_ctx = launcher_mod.context_key(cand)
+            _worker_python, _worker_source, _worker_ctx = (
+                cand,
+                source,
+                launcher_mod.context_key(cand),
+            )
             LOG.info("渲染解释器: %s（来源 %s）", cand, logsafe.known(source, SOURCE_LABELS))
             return cand, source
         if source in _EXPLICIT_SOURCES:
