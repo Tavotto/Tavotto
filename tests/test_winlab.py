@@ -5691,3 +5691,160 @@ def test_pro_license_smoke_check_calls_never_repeat_the_ok_parameter():
     assert calls
     for c in calls:
         assert "ok" not in {k.arg for k in c.keywords}, ast.unparse(c)[:120]
+
+
+# --------------------------------------------------------------------------- startup-fault（TVD-3HE6）
+import startup_fault_driver as SF  # noqa: E402
+
+GOLDEN_SF = SF.load_goldens(ROOT)
+
+
+def test_startup_fault_modes_are_the_drivers_modes():
+    assert A.STARTUP_FAULT_MODES == SF.MODES
+    assert set(SF.EXPECT) == set(SF.FAULTS) == set(SF.MODES) - {"all"}
+    assert (ROOT / A.STARTUP_FAULT_DRIVER).is_file()
+
+
+def test_startup_fault_takes_only_a_staged_frozen_package_and_a_registered_mode():
+    t = A.TASKS["startup-fault"]
+    ok = "tavotto-e2e-163aa2b79f-r49421204215.zip"
+    assert A.validate_test_args(t, [], None, "direct", ok, None, "all") is None
+    assert "requires --package" in A.validate_test_args(t, [], None, "direct")
+    assert "bad package name" in A.validate_test_args(t, [], None, "direct", "Tavotto-setup.exe")
+    assert "--from" in A.validate_test_args(t, [], None, "direct", ok, ok)
+    assert "--mode" in A.validate_test_args(t, [], None, "direct", ok, None, "rm-rf")
+    assert "network" in A.validate_test_args(t, [], None, "trojan", ok)
+
+
+def _log(*lines: str) -> str:
+    # 真实 sidecar.log：标记前后各有一个换行，夹在引擎自己的输出与堆栈之间，Windows 上是 CRLF
+    return "\r\n".join(lines) + "\r\n"
+
+
+def test_driver_reads_the_log_the_way_the_shell_does():
+    text = _log(
+        "",
+        "TAVOTTO_STARTUP_PHASE=interpreter",
+        "",
+        "TAVOTTO_STARTUP_ERROR=dll_load",
+        "Traceback (most recent call last):",
+        "ImportError: DLL load failed while importing _lzma: TAVOTTO_STARTUP_ERROR=other",
+        "TAVOTTO_STARTUP_ERROR=not-a-kind",
+        "  TAVOTTO_STARTUP_ERROR=other",
+        "TAVOTTO_STARTUP_PHASE=warp-drive",
+    )
+    m = SF.read_markers(text, GOLDEN_SF)
+    assert m == {"phases": ["interpreter"], "last_phase": "interpreter", "kind": "dll_load"}
+    assert (
+        SF.read_markers(_log("x", "TAVOTTO_STARTUP_PHASE=interpreter"), GOLDEN_SF)["kind"] == "none"
+    )
+    assert SF.read_markers("", GOLDEN_SF)["last_phase"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "markers", "exit_code", "want"),
+    [
+        ("dll-corrupt", {"kind": "dll_load", "last_phase": "interpreter"}, 1, "passed"),
+        ("dll-corrupt", {"kind": "other", "last_phase": "interpreter"}, 1, "failed"),
+        ("dll-corrupt", {"kind": "dll_load", "last_phase": "interpreter"}, 0, "failed"),
+        ("deny-load", {"kind": "dll_load", "last_phase": "interpreter"}, 1, "passed"),
+        ("deny-load", {"kind": "permission", "last_phase": "interpreter"}, 1, "failed"),
+        ("kill-mid-import", {"kind": "none", "last_phase": "interpreter"}, 1, "passed"),
+        ("kill-mid-import", {"kind": "none", "last_phase": "imports_done"}, 1, "failed"),
+        ("kill-mid-import", {"kind": "other", "last_phase": "interpreter"}, 1, "failed"),
+    ],
+)
+def test_driver_judges_each_fault_on_kind_exit_code_and_phase(scenario, markers, exit_code, want):
+    assert SF.judge(scenario, markers, exit_code)[0] == want
+
+
+def test_driver_never_aggregates_a_non_pass_into_passed():
+    p = {"id": "baseline", "status": "passed"}
+    assert SF.aggregate([p, {"id": "a", "status": "passed"}])[0] == "passed"
+    assert SF.aggregate([p, {"id": "a", "status": "skipped"}])[0] == "skipped"
+    assert (
+        SF.aggregate([p, {"id": "a", "status": "skipped"}, {"id": "b", "status": "failed"}])[0]
+        == "failed"
+    )
+    assert SF.aggregate([{"id": "baseline", "status": "error"}])[0] == "error"
+    assert SF.aggregate([])[0] == "error"
+
+
+def test_agent_rejects_a_driver_report_that_does_not_add_up():
+    sc = [{"id": "baseline", "status": "passed"}, {"id": "dll-corrupt", "status": "failed"}]
+    assert A.startup_fault_result({"result": "failed", "scenarios": sc})[0] == "failed"
+    assert A.startup_fault_result({"result": "passed", "scenarios": sc})[0] == "error"
+    assert A.startup_fault_result({"result": "passed", "scenarios": []})[0] == "error"
+    bad = [{"id": "baseline", "status": "great"}]
+    assert A.startup_fault_result({"result": "passed", "scenarios": bad})[0] == "error"
+
+
+def test_startup_fault_without_a_staged_package_or_driver_does_not_run(tmp_path):
+    lab = A.Lab(tmp_path)
+    body = A.run_startup_fault_task(lab, tmp_path, {}, "tavotto-e2e-x.zip", "all")
+    assert body["result"] == "environment_unavailable"
+    pk = lab.cache / "packages"
+    pk.mkdir(parents=True)
+    (pk / "tavotto-e2e-x.zip").write_bytes(b"zip")
+    import hashlib
+
+    (pk / "tavotto-e2e-x.zip.sha256").write_text(
+        hashlib.sha256(b"zip").hexdigest(), encoding="ascii"
+    )
+    body = A.run_startup_fault_task(lab, tmp_path, {}, "tavotto-e2e-x.zip", "all")
+    assert body["result"] == "not_run"
+    assert (
+        A.run_startup_fault_task(lab, tmp_path, {}, "tavotto-e2e-x.zip", "nope")["result"]
+        == "error"
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="假 sidecar 用 POSIX 脚本")
+def test_driver_baseline_reaches_serving_and_restores_nothing_it_did_not_touch(tmp_path):
+    """端到端走一遍驱动（只到 baseline）：假 sidecar 照壳的读法写阶段标记，驱动要认出 serving、收掉进程、删掉拷贝。"""
+    dist = tmp_path / "dist"
+    (dist / "_internal").mkdir(parents=True)
+    (dist / "_internal" / SF.VICTIM).write_bytes(b"MZ")
+    exe = dist / "Tavotto.exe"
+    exe.write_text(
+        "#!/bin/sh\n"
+        "printf '\\nTAVOTTO_STARTUP_PHASE=interpreter\\n' >&2\n"
+        "printf '\\nTAVOTTO_STARTUP_PHASE=serving\\n' >&2\n"
+        "sleep 30\n",
+        encoding="utf-8",
+    )
+    exe.chmod(0o755)
+    out = tmp_path / "out"
+    work = tmp_path / "work"
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        # 只跑 baseline：故障场景要 Windows（icacls / LoadLibrary），这里把它们换成空
+        orig = SF.FAULTS
+        SF.FAULTS = ()
+        try:
+            SF.main(
+                [
+                    "--dist",
+                    str(dist),
+                    "--repo",
+                    str(ROOT),
+                    "--work",
+                    str(work),
+                    "--out",
+                    str(out),
+                    "--mode",
+                    "all",
+                ]
+            )
+        finally:
+            SF.FAULTS = orig
+    report = json.loads(buf.getvalue().strip().splitlines()[-1])
+    assert report["scenarios"][0]["id"] == "baseline"
+    assert report["scenarios"][0]["status"] == "passed", report
+    assert report["result"] == "passed"
+    assert not (work / "Tavotto").exists()
+    assert (dist / "_internal" / SF.VICTIM).read_bytes() == b"MZ"
+    assert (out / "baseline-sidecar.log").is_file()
