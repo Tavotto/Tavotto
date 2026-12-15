@@ -32,6 +32,7 @@ order: 260
 内部是 `autoRedrawPdfOriginals` → `prepareScriptedPdfOriginalsForRedraw(ids, { auto: true })`，不另写一套。程序化进入（`openFastEdit` 的 `guard`、`liveSync` 补进的进入）传 `redraw: false`；
 **不许把它挂到 `requestRender` / `syncEngine` 上**（绑了样式的画布打开项目就会渲染，邻居 / 脚本变更也渲染——打开零执行，ADR 0013 §6）。只读窗口、手势 / 事务进行中、撤销栈有可重做的步 → 不问事实、不跑脚本、不写文档；
 试画失败或缺字 → 无任何提示并记定论（`pdfFontFacts.settled` / `held`），同一份文件同一项目代际不再自动重试；新建面板那一步的重画并进加图那条历史（⌘Z 一次撤干净、redo 保留，#2736）。
+自动试画与预览按文件串行，先发待画的画布。试画不发布画布结果。只允许正在排队的单面板试画续接本面板首图的那一次原生图幅校正，详见 ADR 0139。
 用户自己写 override 的动作提交后面板已不是零编辑，本来就由引擎画 / 导出，不经这条路。看护：`store/pdfRedrawOnEditEntry.test.ts`「静默转换的守则」一组。
 
 **单图编辑的舞台画这张画布上的全部对象（2026-10-21，用户拍板，取代 Codex #833 的「快编只画那张图」）**：图 + 标注 / 文字 /

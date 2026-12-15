@@ -1177,7 +1177,7 @@ PR 的 pytest 和 Vitest 覆盖调度、撤销、取消、关闭、无效输出�
 PR 在临时 Runner 上检验双曲线图。受信实验室的 `_lab-qualification.yml` 另执行上述故障试验和下列性能检查。
 
 ```sh
-python scripts/ci/benchmark.py --mode release --check-render-budget --check-render-matrix --repeat 60
+python scripts/ci/benchmark.py --mode release --check-render-budget --check-render-matrix --check-cold-start --repeat 60
 ```
 
 | 固定语料 | 改动 | HTTP P95 上限 |
@@ -1192,3 +1192,65 @@ P50、P95、P99，任一图超预算或相对基线退化超过 25% 都会失败
 `benchmark.json` 的 `render_samples` 和 `matrix_evidence`。此处看的是同图热编辑的一致性，独立的科学正确性
 由 CompatBench 等验证。早期 HTTP 对照组采用渲染后另取 SVG 的协议，单独记录。资格检查通过仍需补齐桌面端到端、
 长稳及支持矩阵的独立证据。
+
+### 服务冷启动与桌面反馈（2026-12-15 UTC）
+
+`--check-cold-start` 每次新启服务和 Python 渲染进程。固定 `scripts/winlab/fixtures/renderbench/fig1_line.py`，
+计时从启动到收到含 SVG 的首个完整响应，包含列图时间。逐次扣除回包的脚本执行时间，再求分位数。
+依赖和字体已装好，沿用现有缓存。这一段不含 WebView、应用窗口及物理显示。单独进程跑原生 Matplotlib 参考，
+核对标题、双曲线形状和每个数据点的指纹、规范化 SVG。任一失败、缺样本或缺可靠计时均失败。
+PR 做一次正确性检查，固定机每版本至少 60 次并要求 P95 ≤ 3000 ms。
+`benchmark.json` 的 `cold_evidence` 保留各次尝试、失败位置、语料哈希和解释器选择方式，
+`cold_budget` 给出各阶段的分位数。
+
+本地对照采用同一版测量脚本，自动选择解释器。A 为主线，B 为本分支。按 ABBABAAB 交错，每组 15 次。
+macOS 为上面的 M4 Pro，Linux 为 arm64 隔离容器，2 核配额、4 GiB、Python 3.13.15。
+
+| 观测范围 | 版本 | 样本数 | P50 / P95 / P99，ms |
+| --- | --- | ---: | ---: |
+| macOS 启动至首图响应扣脚本 | `62f1c0499` | 60 | 2678.9 / 3618.4 / 4358.2 |
+| macOS 启动至首图响应扣脚本 | `870ffcc55` | 60 | 2037.2 / 3086.8 / 4078.5 |
+| Linux 启动至首图响应扣脚本 | `62f1c0499` | 60 | 1289.8 / 1851.3 / 2218.0 |
+| Linux 启动至首图响应扣脚本 | `870ffcc55` | 60 | 1226.1 / 1762.7 / 1878.0 |
+
+两平台的正确性检查各 120/120。macOS 的 P95 仍超预算，Linux 只代表该容器的服务端场景。
+
+Windows Lab 在同一台 Server 2025 上用 `python scripts/winlab/winlab.py test render-bench --mode cold`。
+两轮顺序分别为 ABBA 和 BAAB。每组 3 次调用，每次 5 个新进程，保留切换版本后首次建立字节码缓存的样本。
+此处 HTTP 包含脚本。启动加 HTTP 将同一次的两段相加，不含中间列图等步骤，不能与上表直接比较。
+
+| 观测范围 | 版本 | 样本数 | P50 / P95 / P99，ms |
+| --- | --- | ---: | ---: |
+| 首图 HTTP | `41afb3ead` | 60 | 5735.5 / 6077.7 / 16757.3 |
+| 服务启动加首图 HTTP | `41afb3ead` | 60 | 7734.2 / 11530.1 / 19008.3 |
+| 脚本执行 | `41afb3ead` | 60 | 134.6 / 162.3 / 177.0 |
+| 首图 HTTP | `c7ffb05fa` | 60 | 4685.0 / 4875.8 / 5266.6 |
+| 服务启动加首图 HTTP | `c7ffb05fa` | 60 | 6577.5 / 7309.9 / 13742.8 |
+| 脚本执行 | `c7ffb05fa` | 60 | 136.2 / 173.8 / 203.5 |
+
+Windows Lab 冷启动仍超预算。另在托管 Windows 上安装打包版，由真实回车确认字号。
+以 WebView2 中第一次实际几何变化、正确字形和两条曲线都就绪、再等两个动画帧分别计时。
+这是 DOM 几何证据，仍须另测实际上屏。两次运行的机器负载不同，不能把整次耗时差归因于一处修改。
+
+| 观测范围 | 版本 | 样本数 | P50 / P95 / P99，ms |
+| --- | --- | ---: | ---: |
+| [首次几何变化](https://github.com/Tavotto/Tavotto/actions/runs/49575025939) | `7c9a24e5c` | 60 | 339.9 / 359.5 / 398.6 |
+| [正确 SVG](https://github.com/Tavotto/Tavotto/actions/runs/49575025939) | `7c9a24e5c` | 60 | 340.0 / 364.7 / 496.9 |
+| [再两帧](https://github.com/Tavotto/Tavotto/actions/runs/49575025939) | `7c9a24e5c` | 60 | 342.3 / 366.8 / 498.7 |
+| [首次几何变化](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 18.4 / 22.2 / 28.6 |
+| [正确 SVG](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 241.6 / 270.8 / 282.4 |
+| [再两帧](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 243.4 / 272.7 / 284.4 |
+
+前一版安装测试未记录系统动画设置。另用本地 Chromium 明确开启减弱动态效果复现，第一次 DOM 变更后预览的字号还未变。限定画布内关闭过渡后，第一次变更已能量到宽度改变。
+固定位置标题以外的几何、拖动和屏幕反馈仍需分别验收。
+
+### 竞争与恢复的反证
+
+- 在同一文件首图未返回时触发 Type 3 原件的后台试画。先后次序由屏障控制，核对请求峰值、执行证据开关、最终标题和曲线是否存在。
+  `web/src/store/pdfRedrawOnEditEntry.test.ts` 还覆盖反向次序、缺字、超时、关图、项目切换和校正期间的编辑。
+  `web/src/store/renderSchedulerVariants.test.ts` 在第一次发布绘制状态时同步请求另一副本，旧版副本抢先抵达。
+- 在渲染、写盘都未结束时退出。恢复本机副本，再在对应版本写成前退出一次。旧版第二次已无副本可恢复。
+  `web/src/store/slowSnapshotSave.test.ts` 检查写盘回执与内容身份，`web/e2e/fake-realtime.spec.ts` 关页后重开核对主版本与本机编辑。
+  这两个用例不能覆盖所有系统级崩溃或断电。
+- 前端验证在 `web/` 运行 `pnpm test src/store/pdfRedrawOnEditEntry.test.ts src/store/renderSchedulerVariants.test.ts src/store/slowSnapshotSave.test.ts`
+  和 `pnpm exec playwright test e2e/fake-realtime.spec.ts --project=chromium --workers=1`。
