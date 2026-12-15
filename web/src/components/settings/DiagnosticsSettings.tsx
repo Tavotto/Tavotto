@@ -143,11 +143,14 @@ export function DiagnosticsSettings() {
           </SettingRow>
           {/* 第二行始终在：取数中说一句「正在检测」，取完是「N 项检查通过 + 取数时刻 ›」，展开即逐项明细 */}
           {checks === null ? (
-            <div className="min-h-7 text-base text-ink-2" data-diagnostics-loading>
-              {st('about.detecting')}
+            // 组里每行有 12px 上下内边距：min-h-7 放在**里层**，与展开行的 28px 按钮同高——放外层会少 10px，回包时下面的入口跟着挪
+            <div data-diagnostics-loading>
+              <div className="flex min-h-7 items-center text-base text-ink-2">{st('about.detecting')}</div>
             </div>
           ) : failed ? (
-            <div className="min-h-7 text-base text-ink-2">{st('diagnostics.fetchFailed')}</div>
+            <div>
+              <div className="flex min-h-7 items-center text-base text-ink-2">{st('diagnostics.fetchFailed')}</div>
+            </div>
           ) : passing.length > 0 ? (
             <DiagnosticDisclosure
               variant="row"
@@ -166,8 +169,10 @@ export function DiagnosticsSettings() {
               </ul>
             </DiagnosticDisclosure>
           ) : (
-            <div className="min-h-7 text-base text-ink-2">
-              {fetchedAt !== null ? formatDateTime(fetchedAt) : null}
+            <div>
+              <div className="flex min-h-7 items-center text-base text-ink-2">
+                {fetchedAt !== null ? formatDateTime(fetchedAt) : null}
+              </div>
             </div>
           )}
         </FieldGroup>
