@@ -331,6 +331,8 @@ def _check_environment(
         print("✓ 内置 runtime: expected=True valid=True")
 
     if expect_packages:
+        if error := env.get("imports_error"):
+            raise SmokeError(f"科学包版本检查未完成：{error.get('code')}")
         imports = env.get("imports") or {}
         missing = [n for n in expect_packages if not imports.get(n)]
         if missing:

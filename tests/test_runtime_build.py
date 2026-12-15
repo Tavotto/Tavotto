@@ -1770,7 +1770,9 @@ def test_built_runtime_is_usable_by_the_engine_and_really_renders():
     assert st["valid"] is True, f"engine 认为这份 runtime 不可用: {st}"
     py = st["python"]
 
-    got = runtime.probe_packages(py, ["numpy", "matplotlib", "pandas", "scipy", "seaborn", "PIL"])
+    got = runtime.probe_packages(
+        py, ["numpy", "matplotlib", "pandas", "scipy", "seaborn", "PIL"], bundled=True
+    )
     missing = [n for n, v in got.items() if not v]
     assert not missing, f"这些包 import 不到: {missing}"
 

@@ -563,6 +563,32 @@ def test_environment_endpoint_exposes_source_and_runtime(client, tmp_path, monke
     assert body["runtime"]["python"] == "3.13.15"
 
 
+def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
+    client, tmp_path, monkeypatch
+):
+    from tavotto.engine import diagnostics
+
+    py = _bundled(tmp_path, monkeypatch)
+    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
+    calls = []
+
+    def timed_out(cmd, **kwargs):
+        assert cmd[0] == py and "-B" in cmd
+        calls.append(kwargs["timeout"])
+        raise runtime.subprocess.TimeoutExpired(cmd, kwargs["timeout"], stderr=b"private-path")
+
+    monkeypatch.setattr(runtime.subprocess, "run", timed_out)
+    body = client.get("/api/engine/environment?probe=numpy,PIL").get_json()
+    assert "imports" not in body
+    assert body["imports_error"]["code"] == "package_probe_timeout"
+    assert "private-path" not in str(body)
+    report = diagnostics._runtime_section()
+    assert report["valid"] and report["imports"] == {}
+    assert report["code"] == "package_probe_timeout"
+    assert len(calls) == 2 and all(0 < t <= runtime.PROBE_TIMEOUT_S for t in calls)
+
+
 def test_environment_probe_reports_each_package(client, tmp_path, monkeypatch):
     """「内置环境能导入并报告所有固定科学包版本」——冒烟就是断言这一条。"""
     py = _bundled(tmp_path, monkeypatch)

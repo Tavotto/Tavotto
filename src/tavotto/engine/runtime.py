@@ -484,6 +484,12 @@ class ActivationUnavailable(RuntimeError):
     code = "conda_launcher_unavailable"
 
 
+class PackageProbeTimeout(RuntimeError):
+    """版本探测超过了总预算。进程被终止，不能推断任意一个包是否缺失。"""
+
+    code = "package_probe_timeout"
+
+
 def probe_packages(
     python: str, names: list[str] | None = None, *, bundled: bool = False, env_for=None
 ) -> dict[str, str | None]:
@@ -508,6 +514,17 @@ def probe_packages(
         "        out[n] = None\n"
         "sys.stdout.write(json.dumps(out))\n"
     )
+    if bundled and sys.platform == "darwin":
+        # seaborn 等包导入时就会触发字体清单。与内置 worker 共用同一份查询，
+        # 只读安装包内的标准库辅助模块，不向 sys.path 添加源码目录或采集字面信息。
+        import textwrap
+
+        helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facemetadata.py")
+        expr = (
+            "import runpy\n"
+            f"with runpy.run_path({helper!r})['macos_font_probe']():\n"
+            + textwrap.indent(expr, "    ")
+        )
     # `env_for`（`launcher.activate_env`）由调用方注入：launcher 依赖本模块，本模块不能反过来 import 它。
     # 激活捕获与探测子进程共用一个预算；捕获把它用完就是瞬时的激活不可用（调用方报稳定码），不是“包都 import 不到”
     deadline = time.monotonic() + PROBE_TIMEOUT_S
@@ -532,6 +549,8 @@ def probe_packages(
         )
     # 注入的 `env_for` 激活取环境失败（`launcher.LauncherUnavailable`）**原样抛出**：那是瞬时的启动方式问题，
     # 不能折成“这些包都 import 不到”，调用方报稳定码
+    except subprocess.TimeoutExpired:
+        raise PackageProbeTimeout("科学包版本检查超时，请稍后重试") from None
     except (OSError, subprocess.SubprocessError):
         return {n: None for n in names}
     if proc.returncode != 0:

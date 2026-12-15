@@ -1585,7 +1585,11 @@ def _runtime_section() -> dict:
         "imports": {},
     }
     if st["valid"] and st["python"]:
-        section["imports"] = runtime.probe_packages(st["python"], bundled=True)
+        try:
+            section["imports"] = runtime.probe_packages(st["python"], bundled=True)
+        except runtime.PackageProbeTimeout as exc:
+            # 保留清单的 valid 和空 imports，只记录稳定码，不带子进程输出。
+            section["code"] = exc.code
     return section
 
 

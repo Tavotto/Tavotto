@@ -7,6 +7,7 @@ when they open a face for the manifest.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from bisect import bisect_left
 from collections.abc import Iterable
@@ -204,3 +205,145 @@ def measure(face, *, require_complete: bool = False) -> tuple[bool, dict[str, st
         if require_complete:
             raise
         return False, labels
+
+
+def _coretext_font_paths() -> list[str] | None:
+    """Read installed font URLs from Core Text. Reject a partial or unreadable result."""
+    import ctypes as c
+
+    core = c.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
+    cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    ptr, idx = c.c_void_p, c.c_long
+    core.CTFontManagerCopyAvailableFontURLs.argtypes = []
+    core.CTFontManagerCopyAvailableFontURLs.restype = ptr
+    cf.CFArrayGetCount.argtypes = [ptr]
+    cf.CFArrayGetCount.restype = idx
+    cf.CFArrayGetValueAtIndex.argtypes = [ptr, idx]
+    cf.CFArrayGetValueAtIndex.restype = ptr
+    cf.CFURLGetFileSystemRepresentation.argtypes = [ptr, c.c_bool, ptr, idx]
+    cf.CFURLGetFileSystemRepresentation.restype = c.c_bool
+    cf.CFRelease.argtypes = [ptr]
+    cf.CFRelease.restype = None
+    urls = core.CTFontManagerCopyAvailableFontURLs()
+    if not urls:
+        return None
+    try:
+        paths: dict[str, None] = {}
+        buf = c.create_string_buffer(4096)
+        for i in range(cf.CFArrayGetCount(urls)):
+            url = cf.CFArrayGetValueAtIndex(urls, i)
+            if not url or not cf.CFURLGetFileSystemRepresentation(url, True, buf, len(buf)):
+                return None
+            paths[os.fsdecode(buf.value)] = None
+        if not paths or not all(os.path.isabs(p) and os.path.isfile(p) for p in paths):
+            return None
+        return list(paths)
+    finally:
+        cf.CFRelease(urls)
+
+
+@contextlib.contextmanager
+def _observe_system_faces(fm, paths):
+    """Measure already open faces of unchanged system files, for this import only."""
+    import sys
+    import threading
+
+    original = getattr(fm, "ttfFontProperty", None)
+    add = getattr(getattr(fm, "FontManager", None), "addfont", None)
+    if (
+        getattr(original, "__globals__", None) is not vars(fm)
+        or getattr(add, "__globals__", None) is not vars(fm)
+        or not hasattr(add, "__code__")
+    ):
+        yield
+        return
+
+    owner = threading.get_ident()
+    stamps = {}
+    for path in paths:
+        font_file_key(path, 0, stamps=stamps)
+
+    def observe(*args, **kwargs):
+        entry = original(*args, **kwargs)
+        try:
+            if (
+                len(args) == 1
+                and not kwargs
+                and threading.get_ident() == owner
+                and sys._getframe(1).f_code is add.__code__
+                and len(imported) < 4096
+            ):
+                face = args[0]
+                index = entry_face_index(entry)
+                key = font_file_key(entry.fname, index)
+                if (
+                    len(key) == 6
+                    and stamps.get(key[0]) == key[1:-1]
+                    and index == getattr(face, "face_index", 0)
+                    and os.fspath(face.fname) == os.fspath(entry.fname)
+                ):
+                    imported[key] = measure(face, require_complete=True)
+        except Exception:
+            # Failure of the optional observation must never remove a Matplotlib entry.
+            pass
+        return entry
+
+    fm.ttfFontProperty = observe
+    try:
+        yield
+    finally:
+        fm.ttfFontProperty = original
+
+
+@contextlib.contextmanager
+def macos_font_probe(*, observe_faces: bool = False):
+    """Only during the initial font_manager import. No changes to saved dependencies or PATH."""
+    import shutil
+    import subprocess
+    import sys
+    import threading
+
+    check_output = subprocess.check_output
+    observers = contextlib.ExitStack()
+    owner = threading.get_ident()
+
+    def query(*args, **kwargs):
+        # A cache hit makes no call. Leave custom tools, other threads and every other
+        # command (including fc-list) alone. An upstream change keeps the regular path.
+        if (
+            len(args) == 1
+            and not kwargs
+            and type(args[0]) is list
+            and args[0] == ["system_profiler", "-xml", "SPFontsDataType"]
+            and threading.get_ident() == owner
+        ):
+            try:
+                caller = sys._getframe(1)
+                fm = sys.modules.get("matplotlib.font_manager")
+                if (
+                    fm is not None
+                    and caller.f_globals is vars(fm)
+                    and caller.f_code.co_name == "_get_macos_fonts"
+                    and shutil.which("system_profiler") == "/usr/sbin/system_profiler"
+                ):
+                    import plistlib
+
+                    paths = _coretext_font_paths()
+                    if paths:
+                        if observe_faces:
+                            with contextlib.suppress(Exception):
+                                observers.enter_context(_observe_system_faces(fm, paths))
+                        return plistlib.dumps(
+                            [{"_items": [{"path": p} for p in paths]}], fmt=plistlib.FMT_BINARY
+                        )
+            except Exception:
+                # An audit hook may deny frame access. Keep normal discovery on any failure.
+                pass
+        return check_output(*args, **kwargs)
+
+    subprocess.check_output = query
+    try:
+        yield
+    finally:
+        subprocess.check_output = check_output
+        observers.close()

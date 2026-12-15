@@ -290,7 +290,7 @@ latin, other_face = face(path, 0), face(path, 1)
 class Stop(Exception):
     pass
 try:
-    with worker._observe_system_faces(fm, [str(path)]):
+    with catalog._observe_system_faces(fm, [str(path)]):
         assert fm.ttfFontProperty(latin) is latin.entry
         thread = threading.Thread(target=manager.addfont, args=(latin,))
         thread.start()
@@ -332,6 +332,52 @@ assert new != keys[0] and manifest._face_metadata(new) == (False, {})
     )
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Core Text is macOS only")
+def test_bundled_inventory_uses_native_font_discovery_only_for_the_bundled_interpreter(
+    tmp_path, monkeypatch
+):
+    """Same real import, two empty caches. Observe only the OS inventory request, not fc-list."""
+    import json
+
+    probe = """\
+import subprocess, sys
+original = subprocess.check_output
+def observed(*args, **kwargs):
+    if args and args[0] == ["system_profiler", "-xml", "SPFontsDataType"]:
+        print("native-inventory", file=sys.stderr)
+        return b'<?xml version="1.0"?><plist version="1.0"><array><dict><key>_items</key><array/></dict></array></plist>'
+    return original(*args, **kwargs)
+subprocess.check_output = observed
+"""
+    check = """\nassert subprocess.check_output is observed
+print('query-supported', hasattr(sys.modules["matplotlib.font_manager"], "_get_macos_fonts"), file=sys.stderr)
+"""
+    monkeypatch.setenv("PATH", "/usr/bin:/usr/sbin:/bin:/sbin")
+    monkeypatch.delenv("MPL_IGNORE_SYSTEM_FONTS", raising=False)
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "app"))
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "user"))
+    run = subprocess.run
+    results = []
+
+    def track(command, **kwargs):
+        assert command[0] == WORKER_PY and command[-2] == "-c" and "-B" in command
+        proc = run([*command[:-1], probe + command[-1] + check], **kwargs)
+        assert proc.returncode == 0, proc.stderr
+        results.append((proc.stderr.splitlines(), json.loads(proc.stdout)))
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", track)
+    for bundled in [False, True]:
+        found = runtime.probe_packages(
+            WORKER_PY, ["matplotlib.font_manager", "tavotto_no_such_pkg"], bundled=bundled
+        )
+        assert found["matplotlib.font_manager"] and found["tavotto_no_such_pkg"] is None
+    (native, a), (shipped, b) = results
+    assert a == b
+    assert native.count("native-inventory") == int("query-supported True" in native)
+    assert "native-inventory" not in shipped
+
+
 def test_native_font_probe_is_scoped_and_uses_original_query_on_failure(tmp_path):
     """Only the importing thread's real font_manager query is eligible. Always undo on failure."""
     check = """\
@@ -355,7 +401,7 @@ def original(*args, **kwargs):
 subprocess.check_output = original
 shutil.which = lambda name: "/usr/sbin/system_profiler"
 sys.platform = "darwin"
-worker._coretext_font_paths = lambda: ["/test/字体.ttc"]
+worker._PKG.facemetadata._coretext_font_paths = lambda: ["/test/字体.ttc"]
 # An ordinary interpreter never opts in, even on Darwin.
 with worker._macos_font_probe():
     assert subprocess.check_output is original
@@ -385,11 +431,11 @@ try:
             assert fm._get_macos_fonts(cmd) == b"original"
         finally:
             sys._getframe = original_frame
-        worker._coretext_font_paths = lambda: None
+        worker._PKG.facemetadata._coretext_font_paths = lambda: None
         assert fm._get_macos_fonts(cmd) == b"original"
         def broken():
             raise OSError("Core Text unavailable")
-        worker._coretext_font_paths = broken
+        worker._PKG.facemetadata._coretext_font_paths = broken
         assert fm._get_macos_fonts(cmd) == b"original"
         raise ImportFailed()
 except ImportFailed:
