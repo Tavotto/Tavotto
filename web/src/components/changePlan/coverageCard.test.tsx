@@ -134,6 +134,8 @@ it('部分达到且已应用：同一句后面接「剩下的改脚本来做 ›
   await put(entry('a', applied))
   await render(<ChangePlanTranscript panelId="p1" />)
   const link = q('[data-change-plan-card="applied"] [data-change-plan-run-script]')!
+  // 部分达到：不用表示成功的绿勾
+  expect(q('[data-change-plan-card="applied"] svg.text-ok')).toBeNull()
   expect(link.closest('p')!.textContent).toBe('62 处文字中，已改为 7 pt 的有 11 处；其余 51 处需修改脚本。 剩下的改脚本来做 ›')
   await act(async () => link.click())
   expect(run).toHaveBeenCalledWith('a')
@@ -145,6 +147,7 @@ it('全部达到：说「全部已改」，没有改脚本的链接', async () =
   await put(entry('a', { ...applied, plan: PLAN_C([COV({ reached: 62 })]) }))
   await render(<ChangePlanTranscript panelId="p1" />)
   expect(q('[data-change-plan-card="applied"] p')!.textContent).toContain('62 处文字已全部改为 7 pt。')
+  expect(q('[data-change-plan-card="applied"] svg.text-ok')).toBeTruthy() // 全部达到才是绿勾
   expect(q('[data-change-plan-run-script]')).toBeNull()
 })
 
