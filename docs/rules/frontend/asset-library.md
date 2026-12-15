@@ -456,6 +456,7 @@ RenderCore，必须明确报 `svg_asset_export_unsupported`，不能交付空图
   「成功出图不能证明…」那句放清单的 title；缺的文件行内「我来指定」（桌面走 `pickAnyFile`，只登记文件名、文件不动）与「不需要」，
   有没处理的行时点采用先问一句；有「不同」时采用钮改「照样采用」，「让 AI 再对一次」（`realignConvert`）在底部「放弃」左边。看护 `PreparationCard.test.tsx`。
 
+- **没选图时拖 / 粘贴 / 附件钮选文件进助手输入框（ADR 0178 修订 2026-12-14）**：位图进矢量助手参考图；其余一律经 `importDataFile`（`POST /api/data/import`，只做本地复制进项目 `data/`、按内容判、同名不覆盖、不经 AI）复制后重读清单再 `@`；复制不成 / 收不下一律说一句，不静默丢弃。看护 `assistantDataChat.test.tsx`、`tests/test_data_import.py`。
 - **拖 / 粘贴文件进画布（ADR 0176，2026-11-10）**：系统文件拖到画布、⌘V 粘贴图片，**每一样东西按类型接住**，全文在 ADR 0176 的终态表。
   * 图片（PNG / JPG / TIFF / PDF / SVG，后缀表 `ASSET_EXTENSIONS` 与后端 `engine/assetimport.EXTENSIONS` 同源，`tests/golden/asset_import_extensions.json`）一律 `lib/canvasFileIntake.importAndPlace`：
     逐个 `importAsset`（`POST /api/assets/import`，字节上传、发起项目随请求带走）→ `assetStore.load({ force: true })` 重扫（不合并在途那份）→ **经 `addPanelToCanvas`** 放置（恢复门的 `deferUserEntry` 因此自动生效；排队时落点丢掉）。

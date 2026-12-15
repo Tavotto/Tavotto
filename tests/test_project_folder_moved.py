@@ -278,6 +278,12 @@ def test_http_write_entries_refuse_a_moved_project_and_never_recreate_it(env):
             content_type="application/octet-stream",
             headers=h,
         ),
+        "data": client.post(
+            "/api/data/import?name=a.csv",
+            data=b"a,b\n1,2\n3,4\n5,6\n7,8\n",
+            content_type="application/octet-stream",
+            headers=h,
+        ),
         "registry": client.put(
             "/api/registry", json={"script": "plot.py", "stems": ["a"], "entry": "main"}, headers=h
         ),

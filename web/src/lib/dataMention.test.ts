@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertMention, matchFiles, mentionAt, mentionsDataFile, namedDataFiles } from './dataMention'
+import { appendMentions, insertMention, matchFiles, mentionAt, mentionsDataFile, namedDataFiles } from './dataMention'
 
 const FILES = ['data/patch_clamp.csv', 'data/growth.csv', 'raw/2024/Growth-curve.xlsx']
 
@@ -54,5 +54,13 @@ describe('namedDataFiles：点到了哪些文件、是不是用 @ 点的', () =>
     ['把图例移到左上角', []],
   ])('%s', (text, want) => {
     expect(namedDataFiles(text, FILES)).toEqual(want)
+  })
+})
+
+describe('拖入文件复制后 @', () => {
+  it('接在已有文字后面，已 @ 过的不重复', () => {
+    expect(appendMentions('', ['a.csv'])).toBe('@a.csv ')
+    expect(appendMentions('画图', ['a.csv'])).toBe('画图 @a.csv ')
+    expect(appendMentions('画图 @a.csv ', ['a.csv', 'b.csv'])).toBe('画图 @a.csv @b.csv ')
   })
 })
