@@ -114,7 +114,7 @@ import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './s
 import { useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -3137,8 +3137,13 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   })
   if (candidates.length === 0) return out
   const initial = useDocumentStore.getState()
-  const epoch = renderEpoch()
-  const pj = currentProjectId()
+  const project = captureProjectEpoch(renderEpoch)
+  // 首图返回后按它的实际图幅校正一次，才轮到后台试画。续接这一笔的确切
+  // 前后版本，不按属性名猜测写入来源。其它编辑、切项目和撤销栈守卫不变。
+  let expectedDoc = initial.doc
+  const resized = (before: FigureDocument, after: FigureDocument) => {
+    if (candidates.length === 1 && before === initial.doc) expectedDoc = after
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     Promise.all([...new Set(candidates.map((p) => p.fileId))].map((f) => usePdfFontFacts.getState().ensure(f))),
@@ -3150,9 +3155,9 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     const now = useDocumentStore.getState()
     // 静默路径多两条让位：只读窗口不写；用户这时又开始了手势（拖动 / 缩放……），不去收他的手势
     if (auto && (writesBlocked(false) || useInteractionStore.getState().kind !== 'none')) return false
-    return renderEpoch() === epoch && currentProjectId() === pj &&
+    return project.still() &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
-      now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
+      now.activeCanvasId === initial.activeCanvasId && now.doc === expectedDoc &&
       now.past === initial.past && now.future === initial.future && !now.txn
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
@@ -3163,7 +3168,11 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (!current()) break
     if (!tried.has(p.fileId)) {
       try {
-        const res = await engineRender(p.fileId, [{ ...REDRAW_FRAME_OVERRIDE }])
+        const patches = [{ ...REDRAW_FRAME_OVERRIDE }]
+        const res = auto
+          ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized)
+          : await engineRender(p.fileId, patches)
+        if (!res) continue
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {

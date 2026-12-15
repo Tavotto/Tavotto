@@ -647,6 +647,55 @@ test('减少动态效果时标题缩放在首次变更就可见', async ({ app, 
   await expect(node.locator(':scope > g')).toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/)
 })
 
+test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async ({ app, page }) => {
+  const a = await app()
+  const id = 'Fig1_kinetics.pdf'
+  const calls: { patches: unknown[], proof: boolean, status?: number }[] = []
+  let active = 0
+  let peak = 0
+  let admit!: () => void
+  let delivered!: () => void
+  const firstStarted = new Promise<void>(resolve => { admit = resolve })
+  const factsSent = new Promise<void>(resolve => { delivered = resolve })
+  // 只控制字体事实与交错次序。原件、试画和最终画面都是同一个真实引擎的结果。
+  await page.route('**/api/panel-font-facts**', async route => {
+    if (new URL(route.request().url()).searchParams.get('id') !== id) return route.continue()
+    await firstStarted
+    await route.fulfill({ json: { id, readable: true, type3: true, missing_glyphs: false } })
+    delivered()
+  })
+  await page.route('**/api/engine/render**', async route => {
+    const body = route.request().postDataJSON()
+    if (body.id !== id) return route.continue()
+    const call: typeof calls[number] = { patches: body.patches, proof: body.include_figure_execution === true }
+    calls.push(call)
+    peak = Math.max(peak, ++active)
+    if (calls.length === 1) {
+      admit()
+      await factsSent
+    }
+    const response = await route.fetch()
+    call.status = response.status()
+    active--
+    await route.fulfill({ response })
+  })
+  await page.goto(a.baseURL)
+  await page.locator(`[data-card="${id}"]`).dblclick({ timeout: 30_000 })
+  await expectSingleElementSvg(page)
+  await expect.poll(() => calls.filter(c => c.status !== undefined).length, { timeout: 60_000 }).toBe(3)
+  const frame = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
+  expect(peak).toBe(1)
+  expect(calls).toEqual([
+    { patches: [], proof: true, status: 200 },
+    { patches: frame, proof: false, status: 200 },
+    { patches: frame, proof: true, status: 200 },
+  ])
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  const display = page.locator('[data-element-svg]')
+  await expect(display.locator('[id="axes_0.title"]')).toHaveCount(1)
+  for (const i of [0, 1]) await expect(display.locator(`[id="axes_0.lines_${i}"] > path`)).toHaveCount(1)
+})
+
 // 让 V1 真实发出再屏住响应。随后连续提交，最后一次自动保存是释放屏障。
 // 共享 CI 的墙钟只作记录；按请求、保存内容和实际换图序列判定，慢机器也能复现竞争。
 test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接渲染终值', async ({ app, page }, testInfo) => {

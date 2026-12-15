@@ -16,7 +16,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { hasRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore } from '@/store/renderStore'
 import type { CanvasObject, PanelChartState, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
-import { cancelPreviewTasks, cancelScheduledRender, deferPreview, sendVariant } from './previewQueue'
+import { cancelPreviewTasks, cancelScheduledRender, deferPreview, previewGroup, sendVariant } from './previewQueue'
 
 export { cancelScheduledRender, hasScheduledRender } from './previewQueue'
 
@@ -158,7 +158,7 @@ export function requestRender(
       ? render(fileId, patches, dpi, policy, epoch, guard)
       : render(fileId, patches, dpi, policy, epoch, guard, purpose))
     // 同一脚本按文件轮转；计算图表独立执行，但同一面板也只需最新一版。
-    void sendVariant(JSON.stringify(chart ? [fileId, panel.id] : [fileId]), {
+    void sendVariant(previewGroup(fileId, chart ? panel.id : undefined), {
       ...ticket, owner, purpose, release, loadSeq,
       needed: () => {
         const state = useRenderStore.getState()

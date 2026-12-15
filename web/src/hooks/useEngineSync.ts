@@ -17,6 +17,7 @@ import {
   type TxnAnchor,
 } from '@/store/documentStore'
 import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
+import { notePreviewSize } from '@/store/previewQueue'
 import { hasScheduledRender, renderCanvases, requestRender } from '@/store/renderScheduler'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { sampleDisplayState } from '@/diagnostics'
@@ -372,7 +373,9 @@ function useEngineRenderSync() {
     const store = useDocumentStore.getState()
     // 尺寸 / 原点这类纯派生同步保持不进历史（撤销靠 sizeBasis 换基）。
     const plain = fixes.filter((f) => f.renderFrame === undefined)
-    if (plain.length) store.silent((d) => applyNativeSizeFixes(d, plain))
+    if (plain.length) store.silent((d) => applyNativeSizeFixes(d, plain), (before, after) => {
+      if (plain.length === 1) notePreviewSize(plain[0].id, before, after)
+    })
     // /2 帧同步例外：显示框变小时 crop 会被裁到与新 F 的交集，静默写会让撤销
     // 只退回标签、留下裁窄后的 crop（丢掉的条带再也回不来）。能补进上一条历史
     // 就补进去——撤销时 crop 与那次编辑一起退；补不进去（用户已接着编辑）才静默。

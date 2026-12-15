@@ -1,5 +1,6 @@
 import type { ProjectEpochGuard } from '@/lib/projectEpoch'
 import type { RenderPurpose } from '@/lib/renderPurpose'
+import type { FigureDocument } from '@/types/document'
 
 // 只管理尚未发出的工作。已发送请求的取消、错误和结果一律归 renderStore。
 // 独立于两个 store，切项目、换环境及源失效都能同步释放闭包和定时器。
@@ -12,7 +13,17 @@ type Job = Ticket & {
   release: () => void
   send: () => Promise<void> | undefined
 }
-type Queue = { active: Job; waiting: Map<string, Job> }
+type Trial = Pick<Job, 'owner' | 'fileId' | 'loadSeq' | 'release' | 'send'> & {
+  sourceKey: string
+  panelId: string
+  resized: (before: FigureDocument, after: FigureDocument) => void
+  key?: never
+}
+type Queue = { active: Job | Trial; waiting: Map<string, Job>; trial?: Trial }
+
+export function previewGroup(fileId: string, chartPanelId?: string) {
+  return JSON.stringify(chartPanelId === undefined ? [fileId] : [fileId, chartPanelId])
+}
 const sending = new Map<string, Queue>()
 const timers = new Map<string, Ticket & { handle: number }>()
 
@@ -62,15 +73,32 @@ export function cancelPreviewTasks(fileId?: string) {
   for (const [group, queue] of sending) {
     if (fileId !== undefined && queue.active.fileId !== fileId) continue
     queue.waiting.clear()
+    releaseTrials(queue)
     sending.delete(group)
   }
 }
 
 export function pruneScheduledRenders(live: Set<string>) {
   for (const [id, timer] of timers) if (!live.has(timer.key)) cancelTimer(id)
-  for (const { waiting } of sending.values()) {
-    for (const key of waiting.keys()) if (!live.has(key)) waiting.delete(key)
+  for (const queue of sending.values()) {
+    for (const key of queue.waiting.keys()) if (!live.has(key)) queue.waiting.delete(key)
+    releaseTrials(queue, live)
   }
+}
+
+// 只交给首图后面排队的试画。已经发出的试画仍按出发时的文档判定。
+export function notePreviewSize(panelId: string, before: FigureDocument, after: FigureDocument) {
+  for (const { trial } of sending.values()) {
+    if (trial?.panelId === panelId && trial.owner.still()) trial.resized(before, after)
+  }
+}
+
+function releaseTrials(queue: Queue, live?: Set<string>) {
+  if (queue.trial && !live?.has(queue.trial.sourceKey)) {
+    queue.trial.release()
+    queue.trial = undefined
+  }
+  if ('sourceKey' in queue.active && !live?.has(queue.active.sourceKey)) queue.active.release()
 }
 
 // 每个文件轮流送往 worker（ADR 0004）。按完整变体去重，优先取前台，同优先级 FIFO。
@@ -108,19 +136,60 @@ export async function sendVariant(group: string, job: Job) {
     if (prev?.purpose !== 'foreground' || job.purpose === 'foreground') current.waiting.set(job.key, job)
     return
   }
+  return drain(group, job)
+}
+
+// 进编辑时的 PDF 试画也向同一个 worker 发 render，同一 stem 的在途请求会互相
+// 顶掉。每个文件只留一个待试画任务，先交付真正的预览。试画结果只给缺字闸。
+export function trialAfterPreviews<T>(
+  subject: Pick<Trial, 'owner' | 'fileId' | 'loadSeq' | 'sourceKey' | 'panelId' | 'resized'>,
+  run: (controller: AbortController) => Promise<T>,
+): Promise<T | undefined> {
+  const group = previewGroup(subject.fileId)
+  return new Promise((resolve, reject) => {
+    const controller = new AbortController()
+    const trial: Trial = {
+      ...subject,
+      release: () => {
+        controller.abort()
+        resolve(undefined)
+      },
+      send: async () => {
+        try {
+          resolve(await run(controller))
+        } catch (err) {
+          reject(err)
+        }
+      },
+    }
+    const current = sending.get(group)
+    if (current?.active.owner.still() && current.active.loadSeq === subject.loadSeq) {
+      current.trial?.release()
+      current.trial = trial
+    } else {
+      void drain(group, trial)
+    }
+  })
+}
+
+async function drain(group: string, job: Job | Trial) {
+  const previous = sending.get(group)
+  if (previous) releaseTrials(previous)
   const first = job.send()
   if (!first) return
-  const queue = { active: job, waiting: new Map<string, Job>() }
+  const queue: Queue = { active: job, waiting: new Map() }
   sending.set(group, queue)
   try {
     await first
     while (job.owner.still() && sending.get(group) === queue) {
-      const next = takeNext(queue.waiting)
+      const next = takeNext(queue.waiting) ?? queue.trial
       if (!next) break
+      if (next === queue.trial) queue.trial = undefined
       queue.active = next
       await next.send()
     }
   } finally {
+    queue.trial?.release()
     if (sending.get(group) === queue) sending.delete(group)
   }
 }

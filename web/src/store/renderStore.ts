@@ -41,7 +41,7 @@ import { observeFigureExecution, observeFigureOriginAdoption } from '@/lib/figur
 import { recordFigureExecutionProof } from '@/lib/figureExecutionProof'
 import { resolvePreview, VECTOR_PREVIEW, type PreviewMetadata } from '@/lib/previewBudget'
 import { useAssetStore } from '@/store/assetStore'
-import { cancelPreviewTasks, pruneScheduledRenders } from '@/store/previewQueue'
+import { cancelPreviewTasks, pruneScheduledRenders, trialAfterPreviews } from '@/store/previewQueue'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
@@ -766,6 +766,26 @@ function armRenderWatchdog(fileId: string, windowMs: number, abort: () => void) 
     minutes: () => Math.round((cause === 'cap' ? RENDER_HARD_CAP_MS : windowMs) / 60_000),
     timedOut: () => cause !== null,
   }
+}
+
+/** 静默试画不对画布发布 manifest，也不替换这一版的执行证据。 */
+export function tryPdfRedraw(
+  panel: PanelObject, patches: unknown[], loadSeq: number, current: () => boolean,
+  resized: (before: FigureDocument, after: FigureDocument) => void,
+) {
+  const owner = captureProjectEpoch(renderEpoch)
+  const fileId = panel.fileId
+  const sourceKey = renderKeyOf(panel)
+  return trialAfterPreviews({ owner, fileId, sourceKey, loadSeq, panelId: panel.id, resized }, async (ctrl) => {
+    const state = useRenderStore.getState()
+    if (!owner.still() || !current() || state.stopped[fileId] || state.get(sourceKey).status === 'error') return
+    const watchdog = armRenderWatchdog(fileId, watchdogMs(fileId), () => ctrl.abort())
+    try {
+      return await untilAbort(engineRender(fileId, patches, { signal: ctrl.signal }), ctrl.signal)
+    } finally {
+      watchdog.clear()
+    }
+  })
 }
 
 export const useRenderStore = create<RenderState>((set, get) => ({

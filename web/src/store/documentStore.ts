@@ -698,7 +698,7 @@ interface DocumentState {
   canRedo: () => boolean
 
   /** 不进历史的写入：用于文字自适应高度这类由渲染反推的派生值 */
-  silent: (recipe: Recipe) => void
+  silent: (recipe: Recipe, applied?: (before: FigureDocument, after: FigureDocument) => void) => void
 
   /**
    * 把一笔改动**补进 `entry` 那条历史**（撤销时两笔一起退）。只在 `entry` 仍是最后
@@ -1158,12 +1158,16 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   canUndo: () => get().past.length > 0,
   canRedo: () => get().future.length > 0,
 
-  silent: (recipe) => {
+  silent: (recipe, applied) => {
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
     const [clean] = produceWithPatches(next, (d) => clearChangedDocumentSources(d, base))
-    if (patches.length) set({ doc: clean })
+    if (patches.length) {
+      set({ doc: clean })
+      // 只回传这一笔实际产生的两个版本。订阅者若又有写入，新的 get().doc 不属于这一笔。
+      applied?.(base, clean)
+    }
   },
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
