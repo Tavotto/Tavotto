@@ -40,6 +40,7 @@ sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_HERE.parent))
 
 import bench_render  # noqa: E402
+import cold_render  # noqa: E402
 from _common import (  # noqa: E402
     CiError,
     ensure_layout,
@@ -325,6 +326,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--check-render-matrix", action="store_true", help="固定机追加六条曲线与四个子图的独立门禁"
     )
+    ap.add_argument(
+        "--check-cold-start",
+        action="store_true",
+        help="每轮新进程核验首张图。PR 做一次正确性检查，固定机按 --repeat 检查 P95",
+    )
     ap.add_argument("--no-update", action="store_true", help="只比不写。release 模式下强制生效")
     ap.add_argument(
         "--gate", default=None, help="true/false 覆盖 LAB_PERF_GATE；不传时读环境变量，默认不阻断"
@@ -336,6 +342,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     hosted = args.mode == "pr"
+    if args.check_cold_start and (
+        not args.check_render_budget or args.repeat < cold_render.MIN_RUNS
+    ):
+        ap.error("冷启动检查需要 --check-render-budget 和至少 60 次热渲染")
     if args.check_render_matrix and (hosted or not args.check_render_budget):
         ap.error("扩展语料用于固定机，需要 --check-render-budget")
     if hosted and (not args.check_render_budget or args.repeat < 60):
@@ -346,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     gate = str(gate_raw).lower() == "true"
 
     clean, env_facts = check_environment()
-    # PR 的一次性 hosted VM 只检查这 60 次请求本身，负载也记入报告。
+    # PR 的一次性 hosted VM 检查热请求和首张图正确性，负载也记入报告。
     # 即使 VM 忙也执行绝对上限。固定机的可比性检查和滚动基线与之隔离。
     if not hosted and not clean and (args.check_render_budget or not args.allow_contaminated):
         msg = "；".join(env_facts["reasons"])
@@ -387,7 +397,16 @@ def main(argv: list[str] | None = None) -> int:
             }
         budgets = {SIMPLE_PANEL: budget, **matrix} if budget else {}
         hot_metrics = {f"{panel}::hot_wall_p95_ms": b["p95"] for panel, b in budgets.items()}
-        metrics.update(hot_metrics)
+        required_metrics = dict(hot_metrics)
+        cold = None
+        if args.check_cold_start:
+            runs = 1 if hosted else args.repeat
+            evidence["cold_evidence"] = {}
+            cold_render.measure(args.python, runs, tmp / "cold", evidence["cold_evidence"])
+            cold = cold_render.budget(evidence["cold_evidence"], runs, smoke=hosted)
+            if not hosted:
+                required_metrics[cold_render.METRIC] = cold["p95"]
+        metrics.update(required_metrics)
         if not metrics:
             raise CiError(
                 "no_metrics", "bench_render 没产出任何可比指标（示例项目里没有可参数化面板？）"
@@ -412,8 +431,10 @@ def main(argv: list[str] | None = None) -> int:
 
     baseline = None if hosted else load_baseline(root)
     ok, findings = compare(metrics, baseline)
-    budget_failed = any(b["p95"] > b["limit_ms"] for b in budgets.values()) or any(
-        f["metric"] in hot_metrics and f["verdict"] == "regression" for f in findings
+    budget_failed = (
+        any(b["p95"] > b["limit_ms"] for b in budgets.values())
+        or (cold is not None and not hosted and cold["p95"] > cold["limit_ms"])
+        or any(f["metric"] in required_metrics and f["verdict"] == "regression" for f in findings)
     )
     ok = ok and not budget_failed
 
@@ -427,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "metrics": metrics,
                 "render_budget": budget,
+                "cold_budget": cold,
                 "matrix_budgets": matrix,
                 "metadata": run_metadata(args.mode),
                 "environment": env_facts,
@@ -441,6 +463,8 @@ def main(argv: list[str] | None = None) -> int:
         "render_budget_enforced": args.check_render_budget,
         "render_budget": budget,
         "matrix_budgets": matrix,
+        "cold_budget": cold,
+        "baseline_cold_budget": (baseline or {}).get("cold_budget"),
         "baseline_matrix_budgets": (baseline or {}).get("matrix_budgets", {}),
         "baseline_render_budget": (baseline or {}).get("render_budget"),
         "baseline_metadata": (baseline or {}).get("metadata"),
@@ -475,15 +499,29 @@ def main(argv: list[str] | None = None) -> int:
                 f"\n基线 `{payload['baseline_sha'][:12]}` · n={previous['n']} · "
                 f"P50 {previous['p50']} ms · P95 {previous['p95']} ms · P99 {previous['p99']} ms\n"
             )
+    if cold:
+        line = (
+            f"{cold['panel']} 新进程启动至首张正确 HTTP 响应（扣本次脚本执行，不含画布） · "
+            f"n={cold['n']} · "
+        )
+        if hosted:
+            line += f"单次 {cold['p50']:.1f} ms · 仅检查正确性"
+        else:
+            line += (
+                f"P50 {cold['p50']:.1f} ms · P95 {cold['p95']:.1f} ms · "
+                f"P99 {cold['p99']:.1f} ms · P95 上限 {cold['limit_ms']} ms"
+            )
+        summary(f"\n### {line}\n")
+        print(line)
     if budget_failed:
         print(
-            f"::error::热编辑 HTTP P95 超过对应上限或相对基线退化超过 {REGRESSION_PCT}%",
+            f"::error::渲染 P95 超过对应上限或相对基线退化超过 {REGRESSION_PCT}%",
             file=sys.stderr,
         )
         return 1
 
     if hosted:
-        summary("\nPR 快检仅验证 HTTP 绝对预算和返回内容，跨版本对照由固定实验机执行。\n")
+        summary("\nPR 快检仅验证热编辑 HTTP 绝对预算和返回内容，跨版本对照由固定实验机执行。\n")
         return 0
 
     if baseline is None:

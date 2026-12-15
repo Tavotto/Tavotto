@@ -1518,7 +1518,7 @@ jobs:
           cp -R examples/figures "$RUNNER_TEMP/pr-figures"
           worker=$(command -v python)
           TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
-            --mode pr --check-render-budget --repeat 60 \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
             --figures "$RUNNER_TEMP/pr-figures"
           test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
       - name: 上传渲染采样记录

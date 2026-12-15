@@ -48,6 +48,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -168,7 +169,9 @@ def _patch(url: str, payload: dict, timeout: float = 30) -> dict:
     return _req(url, payload, "PATCH", timeout)
 
 
-def _wait_ready(base: str, proc: subprocess.Popen, timeout: float) -> dict:
+def _wait_ready(
+    base: str, proc: subprocess.Popen, timeout: float, *, interval: float = 0.5
+) -> dict:
     deadline = time.time() + timeout
     last: Exception | None = None
     while time.time() < deadline:
@@ -178,7 +181,7 @@ def _wait_ready(base: str, proc: subprocess.Popen, timeout: float) -> dict:
             return _get(f"{base}/api/version", timeout=5)
         except (urllib.error.URLError, OSError, TimeoutError) as exc:
             last = exc
-            time.sleep(0.5)
+            time.sleep(interval)
     raise BenchError(f"{timeout:.0f}s 内 /api/version 仍不可访问: {last}")
 
 
@@ -411,25 +414,18 @@ def bench_panel(
     return rec
 
 
-def run_plane(
+@contextmanager
+def running_backend(
     launch: list[str],
     figures: Path,
     workdir: Path,
     plane: str,
     workerd: str | None,
-    repeat: int,
     fresh_home: bool = False,
-    preview_dpi: int | None = None,
-    inline_svg: bool = False,
-) -> list[dict]:
-    """起一次服务，测完整个图库，干净退出。`plane` 只用于命名与报告。
-
-    **默认沿用真实的 HOME**（与 `smoke_app.py` 刻意不同）：matplotlib 的字体
-    缓存放在用户目录里，重置 HOME 就等于每次冷启动都要重建一次字体缓存——
-    实测在这台机器上是 **9 秒**，它会盖过所有别的数字，而真实用户一台机器
-    只付一次。要量「新机器上的第一次」用 `--fresh-home`，那是另一个问题
-    （首次体验），不该混进稳态基线里。
-    """
+    *,
+    poll_interval: float = 0.5,
+):
+    """One process per trial, including failure during the readiness check."""
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
     data_dir = workdir / "data"
@@ -460,7 +456,6 @@ def run_plane(
 
     cmd = [*launch, "--port", str(port), "--no-browser", "--figures", str(figures)]
     print(f"\n=== 控制面 {plane} ===\n$ {' '.join(cmd)}", flush=True)
-    _child_log = (workdir / "server-stdout.log").open("w", encoding="utf-8")
     # **绝不用 PIPE**：这四个脚本一次都不读子进程的 stdout（诊断走
     # 数据目录里的 app.log）。开了不读的管道，64 KiB 缓冲写满之后
     # 应用**下一次写日志就永久阻塞**——而它握着 logging 的全局 handler
@@ -469,9 +464,49 @@ def run_plane(
     # （日志量正好填满缓冲），py-spy 的栈是 emit→pipe_write +
     # 八个线程 acquire。改成落文件：既没有这个失败模式，又比 DEVNULL
     # 多留一份启动期 traceback（那些进不了 app.log）。
-    proc = subprocess.Popen(cmd, env=env, stdout=_child_log, stderr=subprocess.STDOUT)
+    with (workdir / "server-stdout.log").open("w", encoding="utf-8") as log:
+        started = time.perf_counter()
+        proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
-        _wait_ready(base, proc, BOOT_TIMEOUT_S)
+        _wait_ready(base, proc, BOOT_TIMEOUT_S, interval=poll_interval)
+        yield base, started, time.perf_counter()
+    finally:
+        if proc.poll() is None:
+            try:
+                _post(f"{base}/api/shutdown", {}, timeout=10)
+                proc.wait(timeout=30)
+            except (urllib.error.URLError, OSError, TimeoutError, subprocess.TimeoutExpired):
+                pass
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def run_plane(
+    launch: list[str],
+    figures: Path,
+    workdir: Path,
+    plane: str,
+    workerd: str | None,
+    repeat: int,
+    fresh_home: bool = False,
+    preview_dpi: int | None = None,
+    inline_svg: bool = False,
+) -> list[dict]:
+    """起一次服务，测完整个图库，干净退出。`plane` 只用于命名与报告。
+
+    **默认沿用真实的 HOME**（与 `smoke_app.py` 刻意不同）：matplotlib 的字体
+    缓存放在用户目录里，重置 HOME 就等于每次冷启动都要重建一次字体缓存——
+    实测在这台机器上是 **9 秒**，它会盖过所有别的数字，而真实用户一台机器
+    只付一次。要量「新机器上的第一次」用 `--fresh-home`，那是另一个问题
+    （首次体验），不该混进稳态基线里。
+    """
+    with running_backend(launch, figures, workdir, plane, workerd, fresh_home) as (base, _, _):
+        export_dir = workdir / "exports"
         # 导出落到临时目录：默认是项目内的 tavottofile/export/，
         # 跑一次基线就往用户（或仓库的 examples/）图库里塞一堆成图
         _patch(f"{base}/api/project/settings", {"export_dir": str(export_dir)})
@@ -492,19 +527,6 @@ def run_plane(
                 flush=True,
             )
         return rows
-    finally:
-        if proc.poll() is None:
-            try:
-                _post(f"{base}/api/shutdown", {}, timeout=10)
-                proc.wait(timeout=30)
-            except (urllib.error.URLError, OSError, TimeoutError, subprocess.TimeoutExpired):
-                pass
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                proc.kill()
 
 
 # ------------------------------- 报告 ---------------------------------------

@@ -245,6 +245,182 @@ def test_lab_runs_benchmark_on_every_mode_including_scheduled_main():
     assert "scripts/ci/benchmark.py" in step["run"]
     assert "--check-render-budget" in step["run"]
     assert "--check-render-matrix" in step["run"]
+    assert "--check-cold-start" in step["run"]
+    pr = yaml.safe_load(wf.with_name("ci.yml").read_text(encoding="utf-8"))
+    (smoke,) = [
+        s
+        for j in pr["jobs"].values()
+        for s in j.get("steps", [])
+        if "scripts/ci/benchmark.py" in s.get("run", "")
+    ]
+    assert "--check-cold-start" in smoke["run"]
+    assert smoke.get("continue-on-error", False) is False
+
+
+def cold_rows(n=60):
+    return [
+        {
+            "attempt": i + 1,
+            "boot_ms": 700.0,
+            "http_ms": 1200.0,
+            "launch_ms": 2100.0,
+            "script_exec_ms": 100.0,
+            "script_build_ms": 500.0,
+            "manifest_ok": True,
+            "preview_ok": True,
+        }
+        for i in range(n)
+    ]
+
+
+def test_cold_budget_subtracts_per_request_and_requires_every_attempt():
+    import cold_render as cold
+
+    rows = cold_rows()
+    # Different trials at P95 of launch and script. Subtract before sorting.
+    for row in rows[-3:]:
+        row.update(launch_ms=3400, script_exec_ms=200)
+    rows[-4].update(launch_ms=3100)
+    rows[0].update(script_exec_ms=400)
+    record = {"samples": rows}
+    checked = cold.budget(record, 60, smoke=False)
+    assert (checked["p95"], checked["p99"]) == (3000, 3200)
+    assert checked["stages"]["launch_ms"]["p95"] == 3100
+    assert record["confirmed"] == 60
+    for bad in (
+        {"attempt": 2},
+        {"failure": "TimeoutExpired"},
+        {"preview_ok": False},
+        {"manifest_ok": False},
+        {"script_exec_ms": None},
+        {"script_exec_ms": 600},
+        {"script_build_ms": 1300},
+        {"launch_ms": 1899},
+        {"http_ms": math.nan},
+        {"boot_ms": True},
+    ):
+        changed = {"samples": [rows[0] | bad, *rows[1:]]}
+        with pytest.raises(cold.CiError):
+            cold.budget(changed, 60, smoke=False)
+        assert changed["confirmed"] == 59 and changed["failed_attempts"] == [1]
+    with pytest.raises(cold.CiError):
+        cold.budget({"samples": rows[:-1]}, 59, smoke=False)
+    with pytest.raises(cold.CiError):
+        cold.budget({"samples": rows[:-1]}, 60, smoke=False)
+
+
+def test_cold_reference_checks_both_arrays_visible_paths_and_title():
+    import cold_render as cold
+
+    svg = """<svg xmlns="http://www.w3.org/2000/svg">
+    <defs><path id="ref" d="M 1 1 L 3 4"/></defs>
+    <g id="axes_0.lines_0"><path d="M 1 2 L 3 5" style="stroke: red" /></g>
+    <g id="axes_0.lines_1"><path d="M 1 2 L 9 6" /></g>
+    <g id="axes_0.title"><g transform="translate(14 15) scale(0.12 -0.12)">
+    <use href="#ref"/><use href="#ref" transform="translate(10)"/>
+    <use href="#ref"/><use href="#ref"/></g></g></svg>"""
+    signature = cold.preview_signature(svg)
+    for before, after in (
+        ("3 4", "3 0"),
+        ("9 6", "9 7"),
+        ("red", "blue"),
+        ('id="axes_0.lines_0"', 'opacity="0" id="axes_0.lines_0"'),
+        ('id="axes_0.title"', 'visibility="hidden" id="axes_0.title"'),
+        ("</svg>", '<rect width="200" height="200" fill="white"/></svg>'),
+        ("14 15", "14 16"),
+        ("translate(10)", "translate(11)"),
+    ):
+        assert cold.preview_signature(svg.replace(before, after)) != signature
+    with pytest.raises(ValueError):
+        cold.preview_signature(svg.replace('<use href="#ref"/>', "", 1))
+
+    expected = {f"axes_0.lines_{i}": {"sha256": str(i) * 64, "shape": [200, 2]} for i in range(2)}
+    title = {
+        "gid": "axes_0.title",
+        "editable": [
+            {"type": "number", "prop": "fontsize", "value": 12},
+            {"type": "text", "prop": "text", "value": "Line"},
+        ],
+    }
+    elements = [title]
+    for gid, data in expected.items():
+        elements.append(
+            {
+                "gid": gid,
+                "role": "line",
+                "data_fingerprint": {"status": "ok", "parts": {"xy": data | {"finite": 400}}},
+            }
+        )
+    reply = {"manifest": {"elements": elements}}
+    assert cold.correct_manifest(reply, expected)
+    for i in range(1, 3):
+        xy = elements[i]["data_fingerprint"]["parts"]["xy"]
+        for name, bad in (("sha256", "0" * 63), ("finite", 399), ("shape", [2, 200])):
+            saved, xy[name] = xy[name], bad
+            assert not cold.correct_manifest(reply, expected)
+            xy[name] = saved
+    title["editable"][1]["value"] = "Wrong"
+    assert not cold.correct_manifest(reply, expected)
+
+
+def test_cold_gate_modes_and_baseline(tmp_path, monkeypatch):
+    import benchmark as bm
+    import cold_render as cold
+
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(bm, "ensure_layout", lambda: tmp_path)
+    monkeypatch.setattr(bm, "run_metadata", lambda mode: {"sha": "abc"})
+    monkeypatch.setattr(bm, "check_environment", lambda: (True, {}))
+    monkeypatch.setattr(bm, "summary", lambda *_: None)
+    row = {
+        "id": bm.SIMPLE_PANEL,
+        "hot_n": 60,
+        "confirmed_hot_edits": 60,
+        "paired_previews": 60,
+        "distinct_hot_edits": 60,
+        "patch": "axes_0.title.fontsize",
+        "svg_bytes": 42,
+        "export_ok": True,
+        "hot_samples": [{"wall_ms": 100} for _ in range(60)],
+    }
+    monkeypatch.setattr(bm, "measure", lambda *_: {"rows": [row]})
+    rows = cold_rows()
+    monkeypatch.setattr(cold, "measure", lambda python, n, tmp, ev: ev.update(samples=rows[:n]))
+    args = [
+        "--check-cold-start",
+        "--repeat",
+        "60",
+        "--check-render-budget",
+        "--gate",
+        "false",
+        "--mode",
+    ]
+    report = tmp_path / "reports/benchmark.json"
+    for r in rows[-4:]:
+        r["launch_ms"] = 3100.1
+    # A failed first run cannot create a passing baseline.
+    assert bm.main([*args, "main"]) == 1
+    assert bm.load_baseline(tmp_path) is None
+    rows[-4]["launch_ms"] = 2100
+    assert bm.main([*args, "main"]) == 0
+    prior = bm.load_baseline(tmp_path)
+    assert prior["cold_budget"]["p95"] == prior["metrics"][cold.METRIC] == 2000
+    rows[-4]["launch_ms"] = 2700
+    assert bm.main([*args, "release"]) == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["baseline_cold_budget"] == prior["cold_budget"]
+    assert data["cold_budget"]["p95"] == 2600
+    rows[0]["launch_ms"] = 8000
+    assert bm.main([*args, "pr"]) == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["cold_budget"]["n"] == 1 and data["cold_budget"]["limit_ms"] is None
+    assert cold.METRIC not in data["metrics"]
+    rows[0]["preview_ok"] = False
+    assert bm.main([*args, "pr"]) == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["code"] == "cold_invalid"
+    assert data["cold_evidence"]["failed_attempts"] == [1]
+    assert bm.load_baseline(tmp_path) == prior
 
 
 def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, monkeypatch):
