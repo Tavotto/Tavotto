@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { syncEngine } from '@/hooks/useEngineSync'
 import type { EngineRenderOptions } from '@/lib/api'
+import { currentProjectId, setCurrentProjectId } from '@/lib/session'
 import type { PanelObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { hasScheduledRender, requestRender, stopBuildOf } from './renderScheduler'
@@ -103,6 +104,51 @@ describe('渲染租期与生命周期', () => {
     expect(exactPanelRender(store(), p)?.rev).toBe(2)
   })
 
+  it('100 张不同的图编辑 1000 次，最后一个使用者关掉后不留 SVG、历史索引和待办', async () => {
+    let peak = 0
+    for (let i = 0; i < 100; i++) {
+      const file = `file ${i}.pdf`
+      for (let j = 0; j < 10; j++) {
+        const p = panel(10 + j, 'same-slot', file)
+        display(p)
+        requestRender(p, 'immediate')
+        syncEngine([p], p.id)
+        expect(requests.at(-1)?.value).toBe(10 + j)
+        requests.at(-1)!.complete(reply(10 + j))
+        await tick()
+        expect(exactPanelRender(store(), p)?.rev).toBe(10 + j)
+        peak = Math.max(peak, Object.keys(store().byKey).length)
+      }
+      display()
+      syncEngine([], null)
+      expect(hasScheduledRender('same-slot')).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+    }
+    expect(requests).toHaveLength(1000)
+    expect(peak).toBeLessThanOrEqual(5)
+    for (const map of [store().byKey, store().latest, store().latestSeq, store().recent, store().inconsistent]) {
+      expect(Object.keys(map)).toHaveLength(0)
+    }
+  })
+
+  it('另一页还有使用者时保留精确图，等最后一页关掉再释放', async () => {
+    const p = panel(12)
+    display(p)
+    requestRender(p, 'immediate')
+    syncEngine([p], p.id)
+    requests[0].complete(reply(12))
+    await tick()
+    display()
+    useDocumentStore.setState((s) => ({
+      canvases: [{ ...s.doc, id: 'other-canvas', objects: [p] }],
+    }))
+    syncEngine([], null)
+    expect(exactPanelRender(store(), p)?.rev).toBe(12)
+    display()
+    syncEngine([], null)
+    expect(store().byKey).toEqual({})
+  })
+
   it('项目关闭主动中止，晚回包不再分配资源', async () => {
     const p = panel(12)
     display(p)
@@ -163,6 +209,139 @@ describe('渲染租期与生命周期', () => {
     expect(requests[0].signal?.aborted).toBe(true)
     expect(store().byKey).toEqual({})
     expect(store().latest).toEqual({})
+  })
+
+  it.each(['clear', 'invalidateInflight', 'markStale', 'reset'] as const)('%s 在到点前清掉排期和引用', async (action) => {
+    const p = panel(11)
+    display(p)
+    requestRender(p, 'defer')
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    if (action === 'markStale') store().markStale([p.fileId])
+    else if (action === 'reset') store().reset(p.fileId)
+    else store()[action]()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(hasScheduledRender(p.id)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(requests).toHaveLength(0)
+  })
+
+  it('取消环境代际的所有预览后不留忙态、构建角标或未兑现的占位', async () => {
+    const p = panel(18)
+    display(p)
+    requestRender(p, 'immediate')
+    store().noteBuilding(p.fileId, { cold: true, cost: 'expensive', phase: 'rendering' })
+    store().invalidateInflight()
+    await tick()
+    expect(store().building).toEqual({})
+    expect(store().get(renderKeyOf(p))).toMatchObject({ status: 'idle', wantPatches: null })
+    expect(requests[0].signal?.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('同项目重新加载后，在途结果不能提交到新文档', async () => {
+    const p = panel(18)
+    const { loadSeq } = useDocumentStore.getState()
+    try {
+      display(p)
+      requestRender(p, 'immediate')
+      useDocumentStore.setState({ loadSeq: loadSeq + 1 })
+      requests[0].complete(reply(1))
+      await tick()
+      expect(exactPanelRender(store(), p)).toBeNull()
+      expect(store().get(renderKeyOf(p)).wantPatches).toBeNull()
+    } finally {
+      useDocumentStore.setState({ loadSeq })
+    }
+  })
+
+  it('项目 A → B → A，清理 effect 还未运行，旧成功也不得落画布', async () => {
+    const p = panel(12)
+    const project = currentProjectId()
+    try {
+      display(p)
+      requestRender(p, 'immediate')
+      setCurrentProjectId('second')
+      setCurrentProjectId(project)
+      requests[0].complete(reply(1))
+      await tick()
+      expect(exactPanelRender(store(), p)).toBeNull()
+      expect(store().latest).toEqual({})
+    } finally {
+      setCurrentProjectId(project)
+    }
+  })
+
+  it('已提交新编辑、React 同步 effect 尚未执行时旧回包也不能成为退路', async () => {
+    const p = panel(11)
+    const latest = panel(13)
+    display(p)
+    requestRender(p, 'immediate')
+    display(latest)
+    requestRender(latest, 'immediate')
+    requests[0].complete(reply(11))
+    await tick()
+    expect(panelRender(store(), latest)?.rev).not.toBe(11)
+    expect(requests.map(r => r.value)).toEqual([11, 13])
+    requests[1].complete(reply(13))
+    await tick()
+    expect(exactPanelRender(store(), latest)?.rev).toBe(13)
+  })
+
+  it('排队前台先于后台，同优先级按原顺序，所有仍在使用的副本都能完成', async () => {
+    const ps = [11, 12, 13, 14].map(value => panel(value, String(value)))
+    display(...ps)
+    for (const p of ps) requestRender(p, 'immediate', p === ps[3] ? 'foreground' : 'neighbour')
+    for (const value of [11, 14, 12, 13]) {
+      const r = requests.at(-1)!
+      expect(r.value).toBe(value)
+      r.complete(reply(value))
+      await tick()
+    }
+    expect(requests).toHaveLength(4)
+    expect(ps.map(p => exactPanelRender(store(), p)?.rev)).toEqual([11, 12, 13, 14])
+  })
+
+  it('防抖发起者改值后，原变体由仍在使用它的副本接管', async () => {
+    const p = panel(11)
+    const other = panel(11, 'copy')
+    const latest = panel(14)
+    display(p, other)
+    requestRender(p, 'defer')
+    display(latest, other)
+    requestRender(latest, 'immediate')
+    syncEngine([latest, other], other.id)
+    requests[0].complete(reply(14))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(requests.map(r => r.value)).toEqual([14, 11])
+    requests[1].complete(reply(11))
+    await tick()
+    expect(exactPanelRender(store(), other)?.rev).toBe(11)
+  })
+
+  it('完全相同的 SVG 只解析一次，等长损坏仍被拒绝，新变体各自校验清单', async () => {
+    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    const raw = '<svg width="20" height="40"><text>A</text></svg>'
+    const versions = [raw, raw, raw.replace('>A<', '>B<'), raw.replace('</text>', '</texT>')]
+    try {
+      for (const [i, svg] of versions.entries()) {
+        const p = panel(10 + i)
+        display(p)
+        const promise = store().render(p.fileId, p.overrides)
+        requests[i].complete({ ...reply(i + 1), svg })
+        await promise
+        if (i < 3) {
+          expect(exactPanelRender(store(), p)?.manifest).toMatchObject({ version: i + 1 })
+          expect(exactPanelRender(store(), p)?.svg).toContain(i === 2 ? '>B<' : '>A<')
+        } else {
+          expect(exactPanelRender(store(), p)).toBeNull()
+          expect(store().get(renderKeyOf(p)).code).toBe('render_preview_invalid')
+          expect(panelRender(store(), p)?.svg).toContain('>B<')
+        }
+      }
+      expect(parse).toHaveBeenCalledTimes(3)
+    } finally {
+      parse.mockRestore()
+    }
   })
 
   it('损坏的 SVG 不得和新几何配对，旧画面仍可见', async () => {

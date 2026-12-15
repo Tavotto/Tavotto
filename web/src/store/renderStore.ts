@@ -41,6 +41,8 @@ import { observeFigureExecution, observeFigureOriginAdoption } from '@/lib/figur
 import { recordFigureExecutionProof } from '@/lib/figureExecutionProof'
 import { resolvePreview, VECTOR_PREVIEW, type PreviewMetadata } from '@/lib/previewBudget'
 import { useAssetStore } from '@/store/assetStore'
+import { useDocumentStore } from '@/store/documentStore'
+import { cancelPreviewTasks, pruneScheduledRenders } from '@/store/previewQueue'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, PanelChartState, PanelObject } from '@/types/document'
@@ -282,6 +284,16 @@ export function hasRenderVariant(objects: readonly CanvasObject[], fileId: strin
   return objects.some(o => o.type === 'panel' && o.fileId === fileId && renderKeyOf(o) === key)
 }
 
+/** 当前画布的权威是 doc；canvases 中当前页的镜像可能仍是上一次保存时的值。 */
+export function renderCanvases(active?: readonly CanvasObject[]): readonly (readonly CanvasObject[])[] {
+  const { doc, canvases, activeCanvasId } = useDocumentStore.getState()
+  return [active ?? doc.objects, ...canvases.filter(c => c.id !== activeCanvasId).map(c => c.objects)]
+}
+
+export function isLiveRenderVariant(fileId: string, key: string): boolean {
+  return renderCanvases().some(objects => hasRenderVariant(objects, fileId, key))
+}
+
 /** Display history is confined to one historical input; ordinary Python keeps its original index. */
 export function renderSourceKey(panel: PanelObject): string {
   return sourceKey(panel.fileId, figureOriginFor(panel))
@@ -293,11 +305,21 @@ function sourceKey(fileId: string, origin?: FigureOrigin): string {
 
 function renderSourceOf(render: PanelRender): string { return sourceKey(render.fileId, render.figureOrigin) }
 
+// 只为已校验且仍驻留的结果记下原始开头。正文与已处理的 SVG 共享，不缓存第二份大字符串。
+type SvgPrefix = { original: string; offset: number }
+const svgPrefixes = new WeakMap<PanelRender, SvgPrefix>()
+
 /**
  * matplotlib 的 SVG 自带 pt 单位的 width/height，去掉后配合
  * preserveAspectRatio=none 才能精确铺满面板框（面板宽高由文档决定）。
  */
-function prepareSvg(text: string): string {
+function prepareSvg(text: string, previous?: PanelRender): { svg: string; prefix?: SvgPrefix } {
+  const known = previous && svgPrefixes.get(previous)
+  if (known && previous?.svg && text.startsWith(known.original) &&
+      text.slice(known.original.length) === previous.svg.slice(known.offset)) {
+    // 完整输入逐字相等。只复用 SVG；几何、编辑版本、来源、执行凭证仍逐次验证。
+    return { svg: previous.svg, prefix: known }
+  }
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
   const root = doc.documentElement
   if (root?.nodeName !== 'svg' || (root.namespaceURI && root.namespaceURI !== 'http://www.w3.org/2000/svg') ||
@@ -308,7 +330,15 @@ function prepareSvg(text: string): string {
   root.removeAttribute('height')
   root.setAttribute('preserveAspectRatio', 'none')
   root.setAttribute('style', 'width:100%;height:100%;display:block')
-  return new XMLSerializer().serializeToString(root)
+  const svg = new XMLSerializer().serializeToString(root)
+  // 不猜 XML 结构：序列化可能改写整个正文。只有两份尾部逐字相等，才可以
+  // 由已存的字符串精确还原原文。开头过大就放弃复用；拷出小串避免切片钉住原文。
+  const offset = svg.indexOf('>') + 1
+  const end = text.length - (svg.length - offset)
+  if (end > 0 && end <= 4096 && text.slice(end) === svg.slice(offset)) {
+    return { svg, prefix: { original: Array.from(text.slice(0, end)).join(''), offset } }
+  }
+  return { svg }
 }
 
 /** 通知轨提醒（`lib/workdirHintNotice`）要的两个 store 句柄：由持有它们的这一层递进去，lib 不 import store */
@@ -431,10 +461,10 @@ export interface RenderState {
    * 丢掉没人再引用的变体：`live` 是文档里现存面板的键集合。
    * 编辑期每改一个值就多一个变体条目（每条带一整份 SVG，imshow 面板能到
    * 几百 KB）——不清理的话一次长时间编辑就能把几百 MB 留在内存里。
-   * 每个文件最近成功的那份、最近 RECENT_VARIANTS 档与在途的那份永远保留
+   * 每个仍有面板的文件保留最近成功的那份、最近 RECENT_VARIANTS 档与在途的那份
    * （前者是 panelRender 的退路，后者是撤销的落点）。
    */
-  prune: (live: Set<string>) => void
+  prune: (live: Set<string>, files?: ReadonlySet<string>) => void
   /**
    * 让驻留的 SVG payload 回到预算之内（`SVG_RECENT_BUDGET_*`）。
    * **只丢 payload，不丢条目**——语义状态一个字都不动，见 `dropSvgPayload`。
@@ -463,6 +493,8 @@ const inflight = new Map<
     fileId: string
     /** 只有调度器的画布预览才随消费者离开而失效；显式请求（写回等）有自己的所有者。 */
     previewOnly: boolean
+    loadSeq: number
+    project: ReturnType<typeof captureProjectEpoch>
     unused?: boolean
     /** 同键排在后面的调用方也要等整条链落定，不能把「已经排队」当成渲染完成。 */
     settled?: Promise<void>
@@ -574,6 +606,8 @@ export function residentSvgBytes(state: Pick<RenderState, 'byKey'>): {
  * 那份 SVG 就是**唯一**能显示的东西，清掉 = 画布空白。
  */
 const liveKeys = new Set<string>()
+// 只回收曾经挂上画布、如今最后一个使用者也离开的文件。显式渲染可能先于插入面板。
+let mountedFiles: ReadonlySet<string> = new Set()
 
 /**
  * 这份 payload 能不能被驱逐。**三条 pin**，每条都对应一种「清了就没画面」：
@@ -787,6 +821,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   },
 
   stopBuild: (fileId) => {
+    cancelPreviewTasks(fileId)
     for (const [key, v] of Object.entries(get().byKey)) {
       if (v.fileId !== fileId) continue
       const slot = inflight.get(key)
@@ -823,7 +858,14 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 而显得最新，把 latest 拽回去（撤销之后画面弹回对齐后的样子）。
     let seq = ++requestSeq
     const epochAtStart = projectEpoch
-    const slot = inflight.get(key) ?? { fileId, busy: false, previewOnly: epoch !== undefined, queued: null }
+    const loadSeq = useDocumentStore.getState().loadSeq
+    const previous = inflight.get(key)
+    if (previous && (!previous.project.still() || (previous.previewOnly && previous.loadSeq !== loadSeq))) {
+      discardRender(key)
+    }
+    const slot = inflight.get(key) ?? {
+      fileId, busy: false, previewOnly: epoch !== undefined, loadSeq, project: captureProjectEpoch(), queued: null,
+    }
     const ownsSlot = () => epochAtStart === projectEpoch && inflight.get(key) === slot
     inflight.set(key, slot)
     if (epoch === undefined) slot.previewOnly = false
@@ -846,7 +888,22 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 发请求那一刻的项目：失败回来时它决定「首开确认框」能不能弹（切了项目就不弹，
     // A 的问题不摆到 B 上）。同一条纪律：请求序号挡旧响应、发请求那一刻的 pj 挡串项目。
     const projectAtStart = currentProjectId()
-    const executionOwner = captureProjectEpoch()
+    const executionOwner = slot.project
+    const observed = slot.previewOnly && isLiveRenderVariant(fileId, key)
+    // React 的清理 effect 可能晚于回包。提交前重读文档，不能只依赖上一轮 prune。
+    const canAdopt = (allowHistory = false) => {
+      if (!ownsSlot()) return false
+      if (!executionOwner.still() || (slot.previewOnly && loadSeq !== useDocumentStore.getState().loadSeq)) {
+        slot.unused = true
+        return false
+      }
+      if (slot.previewOnly && observed) slot.unused = !isLiveRenderVariant(fileId, key)
+      if (!slot.unused) return true
+      // 撤销到已缓存的版本：飞回来的普通预览仍可供重做。只进自己的历史键，
+      // 不更新显示退路、执行凭证或文件级状态。最后一张面板关闭后也不再留存。
+      return allowHistory && !artifactValidation && !chart && !figureOrigin &&
+        renderCanvases().some(objects => objects.some(o => o.type === 'panel' && o.fileId === fileId))
+    }
 
     try {
       let current = patches
@@ -903,7 +960,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           const res = await untilAbort(transport
             ? transport.render(fileId, current, opts)
             : engineRender(fileId, current, opts), ctrl.signal)
-          if (!ownsSlot() || slot.unused) return
+          if (!canAdopt(true)) {
+            perfRenderResponse(perfHandle, false, res.timings, res.svg?.length)
+            return
+          }
           // 回包与「停止」赛跑、回包先到（传输层不认 abort 时也走这里）：用户已经说停，这一版不上屏，按停止收尾
           if (slot.stopped || watchdog.timedOut()) throw new RenderStoppedError()
           const sentOrigin = figureOrigin
@@ -923,11 +983,11 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           }
           // 先过字节闸（ADR 0022），再验 XML。损坏的图不能推进几何、历史来源或执行凭证。
           const guarded = resolvePreview(res)
-          const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg)
+          const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg, get().byKey[get().latest[family]])
           perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏
-          if (!ownsSlot() || ctrl.signal.aborted) return
+          if (!canAdopt(true) || ctrl.signal.aborted) return
           if (executionOwner.still()) observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart)
           if (adoptedOrigin !== undefined && sentOrigin !== undefined && executionOwner.still()) {
             // The cold replay adopted the replayed receipt: re-point the
@@ -935,7 +995,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             observeFigureOriginAdoption(sentOrigin, adoptedOrigin, projectAtStart)
           }
           // 正证只对「这次请求的这份 P」有效；它是首次编辑冻结基准 P 的唯一凭据。
-          if (wantProof && executionOwner.still()) {
+          if (wantProof && !slot.unused && executionOwner.still()) {
             recordFigureExecutionProof(res.figure_execution, { pj: projectAtStart, fileId, overrides: current })
           }
           if (res.environment_switched) {
@@ -988,7 +1048,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           // ——留着 true 会让同步器一轮一轮地重排渲染（老后端从不返回 svg）。
           next.svgEvicted = false
           if (guarded.svg != null) {
-            next.svg = prepared
+            next.svg = prepared!.svg
             // 记账用**原文**的字节数：`prepareSvg` 只改了 <svg> 头上那几十字节，
             // 而后端给的 `preview.svg_bytes` 与硬闸量的是同一个东西
             next.svgBytes = svgPayloadBytes(guarded.svg, guarded.preview)
@@ -1013,18 +1073,20 @@ export const useRenderStore = create<RenderState>((set, get) => ({
                 ...(suffix && next.manifest ? { adoptedManifest: { ...s.adoptedManifest, [`${fileId}${suffix}`]: next.manifest } } : {}),
               }
             }
-            const fresher = seq >= (s.latestSeq[family] ?? 0)
+            const entry = { ...(s.byKey[key] ?? EMPTY), ...next }
+            if (prepared?.prefix) svgPrefixes.set(entry, prepared.prefix)
+            const fresher = !slot.unused && seq >= (s.latestSeq[family] ?? 0)
             const recent = [
               key,
               ...(s.recent[family] ?? []).filter((k) => k !== key),
             ].slice(0, RECENT_VARIANTS)
             return {
-              byKey: { ...s.byKey, [key]: { ...(s.byKey[key] ?? EMPTY), ...next } },
+              byKey: { ...s.byKey, [key]: entry },
               latest: fresher ? { ...s.latest, [family]: key } : s.latest,
               latestSeq: fresher ? { ...s.latestSeq, [family]: seq } : s.latestSeq,
               recent: { ...s.recent, [family]: recent },
               // 按响应到达的顺序记：会话对一张图串行执行，最后回来的就是它此刻的账
-              inconsistent: { ...s.inconsistent, [fileId]: (res.unrestored ?? 0) > 0 },
+              inconsistent: slot.unused ? s.inconsistent : { ...s.inconsistent, [fileId]: (res.unrestored ?? 0) > 0 },
             }
           })
           // 刚往堆里加了一份 payload：立刻把驻留字节收回预算之内。
@@ -1037,7 +1099,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           // 最新那一版是 latest，本来就该 pin；但**晚到的旧变体**不是——它
           // 既不在画布上也不是 latest，却同样被自己的 busy 挡住。收尾那一趟
           // （外层 finally）才是让它收敛的那一次。
-          perfRenderApplied(perfHandle)
+          if (!slot.unused) perfRenderApplied(perfHandle)
           get().evictSvgBudget()
           recordDiagnosticEvent({
             type: 'render.success',
@@ -1065,7 +1127,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             code: watchdog.timedOut() ? 'timeout' : slot.stopped ? 'stopped' : err instanceof EngineError ? err.code : 'unknown',
           })
           // 换过项目：旧项目的失败同样不落进当前项目（条目、确认框、排队的重试都不要）
-          if (!ownsSlot() || slot.unused) return
+          if (!canAdopt()) return
           // 用户点了「停止」：不是失败，不留错误块、不弹提示。变体条目回到发请求之前的样子（有过一版就仍是那一版，没有就 idle），
           // `wantPatches` 记成这一版——同步器据此不会立刻把它又发出去。停止之后才排进来的新请求照常往下跑
           if (slot.stopped) {
@@ -1172,7 +1234,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         } finally {
           watchdog.clear()
         }
-        if (!ownsSlot() || slot.queued == null) break
+        if (!ownsSlot() || slot.unused || slot.queued == null) break
         current = slot.queued.patches
         dpi = slot.queued.previewDpi
         seq = slot.queued.seq
@@ -1185,7 +1247,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       if (ownsSlot()) {
         inflight.delete(key)
         // 无人再要的中间值既不推进 latest，也不能永远钉在 rendering。
-        if (slot.unused) {
+        if (slot.unused && get().byKey[key]?.status === 'rendering') {
           patch(key, { status: get().byKey[key]?.lastPatches != null ? 'ready' : 'idle', wantPatches: null })
         }
       }
@@ -1239,6 +1301,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   },
 
   markStale: (fileIds) => {
+    for (const id of fileIds) cancelPreviewTasks(id)
     invalidateArtifactEntry(fileIds)
     const review = useSourceBackedReview.getState()
     if (review.request && fileIds.includes(review.request.fileId)) review.clear()
@@ -1276,7 +1339,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     })
   },
 
-  reset: (fileId) =>
+  reset: (fileId) => {
+    cancelPreviewTasks(fileId)
     set((s) => {
       const byKey = { ...s.byKey }
       for (const [k, v] of Object.entries(byKey)) {
@@ -1304,20 +1368,21 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       delete inconsistent[fileId]
       const adoptedManifest = Object.fromEntries(Object.entries(s.adoptedManifest).filter(([k]) => !k.startsWith(`${fileId}\u0000`)))
       return { byKey, tracked, latest, latestSeq, adoptedManifest, recent, inconsistent, stopped }
-    }),
+    })
+  },
 
-  prune: (live) => {
+  prune: (live, files) => {
+    pruneScheduledRenders(live)
     // pin 名单先刷新，**在早退之前**：这一轮没得清不代表画布上挂的还是上一轮
     // 那几个变体，而驱逐正是靠它认「哪份 payload 现在有人在看」
     liveKeys.clear()
     for (const k of live) liveKeys.add(k)
     // 正在改同一个文件时让当前请求收尾，避免 abort HTTP 后服务端仍在画，
     // 前端却误以为可以一直送新任务。最后一个面板关掉才主动取消本地等待。
-    const consumers = new Set<string>()
-    for (const key of live) {
-      const entry = get().byKey[key]
-      if (entry) consumers.add(entry.fileId)
-    }
+    // 变体还没排期时 byKey 里可能没有条目，不能据此断定文件已关闭。
+    const consumers = files ?? new Set(Array.from(live, k => get().byKey[k]?.fileId).filter(Boolean))
+    const closed = new Set([...mountedFiles].filter(file => !consumers.has(file)))
+    mountedFiles = consumers
     for (const [key, slot] of inflight) {
       if (!slot.previewOnly) continue
       slot.unused = !live.has(key)
@@ -1331,9 +1396,11 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     const s = get()
     const keep = (key: string, v: PanelRender) =>
       live.has(key) ||
-      s.latest[renderSourceOf(v)] === key ||
-      // 撤销的落点：最近几档精确变体留着，回退时当场换回精确图与 manifest
-      s.recent[renderSourceOf(v)]?.includes(key) === true ||
+      // 撤销的落点：仍在使用的文件留几档精确变体，回退时当场换回精确图与 manifest
+      (!closed.has(v.fileId) && (
+        s.latest[renderSourceOf(v)] === key ||
+        s.recent[renderSourceOf(v)]?.includes(key) === true
+      )) ||
       v.status === 'rendering' ||
       inflight.get(key)?.busy === true
     const drop = Object.entries(s.byKey).filter(([k, v]) => !keep(k, v))
@@ -1351,7 +1418,29 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       const alive = keys.filter((k) => k in byKey)
       if (alive.length !== keys.length) recent[fileId] = alive
     }
-    set({ byKey, recent })
+    if (!closed.size) {
+      set({ byKey, recent })
+      return
+    }
+    const latest = { ...s.latest }
+    const latestSeq = { ...s.latestSeq }
+    const inconsistent = { ...s.inconsistent }
+    const adoptedManifest = { ...s.adoptedManifest }
+    for (const [key, entry] of drop) {
+      if (!closed.has(entry.fileId)) continue
+      const family = renderSourceOf(entry)
+      if (latest[family] === key) {
+        delete latest[family]
+        delete latestSeq[family]
+      }
+      if (!recent[family]?.length) delete recent[family]
+      // 不一致、脚本领先磁盘和用户停止是文件事实，不能被移除面板抹掉。
+      if (inconsistent[entry.fileId] === false) delete inconsistent[entry.fileId]
+    }
+    for (const key of Object.keys(adoptedManifest)) {
+      if (closed.has(key.split('\u0000', 1)[0])) delete adoptedManifest[key]
+    }
+    set({ byKey, recent, latest, latestSeq, inconsistent, adoptedManifest })
   },
 
   evictSvgBudget: () => {
@@ -1393,15 +1482,25 @@ export const useRenderStore = create<RenderState>((set, get) => ({
 
   invalidateInflight: () => {
     projectEpoch += 1
+    cancelPreviewTasks()
     for (const key of inflight.keys()) discardRender(key)
     lastRenderProgress.clear()
+    const byKey = { ...get().byKey }
+    for (const [key, v] of Object.entries(byKey)) {
+      if (v.status === 'rendering' || (v.status === 'idle' && v.wantPatches != null)) {
+        byKey[key] = { ...v, status: v.lastPatches != null ? 'ready' : 'idle', wantPatches: null }
+      }
+    }
+    set({ byKey, building: {} })
   },
 
   clear: () => {
     projectEpoch += 1
+    cancelPreviewTasks()
     lastRenderProgress.clear()
     for (const key of inflight.keys()) discardRender(key)
     liveKeys.clear()
+    mountedFiles = new Set()
     set({
       byKey: {},
       tracked: {},

@@ -16,8 +16,8 @@ import {
   useDocumentStore,
   type TxnAnchor,
 } from '@/store/documentStore'
-import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
-import { hasScheduledRender, pruneScheduledRenders, requestRender } from '@/store/renderScheduler'
+import { exactPanelRender, panelRender, renderCanvases, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
+import { hasScheduledRender, requestRender } from '@/store/renderScheduler'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
@@ -205,16 +205,16 @@ export function foregroundRenderKeys(
 }
 
 /** 文档里现存（含其它画布）的全部面板变体键——prune 的保留名单 */
-function liveRenderKeys(objects: readonly CanvasObject[]): Set<string> {
+function pruneRenderKeys(objects: readonly CanvasObject[]) {
   const keys = new Set<string>()
-  const add = (objs: readonly CanvasObject[]) => {
-    for (const o of objs) if (o.type === 'panel') keys.add(renderKeyOf(o))
+  const files = new Set<string>()
+  for (const canvas of renderCanvases(objects)) {
+    for (const o of canvas) if (o.type === 'panel') {
+      keys.add(renderKeyOf(o))
+      files.add(o.fileId)
+    }
   }
-  add(objects)
-  // 非激活画布的面板也在渲染（常驻图层），它们的条目同样不能被清掉
-  const { canvases, activeCanvasId } = useDocumentStore.getState()
-  for (const c of canvases) if (c.id !== activeCanvasId) add(c.objects)
-  return keys
+  useRenderStore.getState().prune(keys, files)
 }
 
 /**
@@ -288,9 +288,7 @@ export function syncEngine(objects: readonly CanvasObject[], editingId: string |
     else requestRender(panel, !state)
   }
   // 编辑期每改一个值就多一条变体（各带一份 SVG）：没人再引用的当场清掉
-  const live = liveRenderKeys(objects)
-  pruneScheduledRenders(live)
-  useRenderStore.getState().prune(live)
+  pruneRenderKeys(objects)
   // 诊断：三个变体身份的采样点就挂在这里——同步这一轮**本来就只在真状态
   // 变化时跑**，而 sampleDisplayState 载荷没变就不记，于是稳态下它一条都不写。
   // 不挂在 React render 里：那会在每一帧算一遍 JSON（ADR 0016 §15）
