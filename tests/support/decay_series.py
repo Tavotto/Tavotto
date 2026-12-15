@@ -1,5 +1,7 @@
 """Six fixed, separately identifiable decay series for the hot edit budget."""
 
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -16,4 +18,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Standalone Windows pipes use the locale codec. Inside the renderer this
+    # is the worker's in-memory text capture, which has no byte encoding.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     main()
