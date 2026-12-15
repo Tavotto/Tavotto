@@ -406,16 +406,31 @@ def run_task(
     }
 
 
+#: 「出了一张图」的三条路：脚本图重画（``/api/engine/render``）、准备会话跑完后取运行时图（``GET /api/runtime/preview``，
+#: 「添加所选图」那条路不经过 render）、数据出图的候选缩略图（``GET …/thumbnail/:id``，不含 ``/facts``）
+_FIGURE_PATHS = {
+    ("POST", "/api/engine/render"): "render",
+    ("GET", "/api/runtime/preview"): "runtime",
+    ("GET", "/api/ai/data-figure/thumbnail/:id"): "data_figure",
+}
+
+
+def _figure_source(n: dict) -> str | None:
+    return _FIGURE_PATHS.get((n.get("method"), n.get("path")))
+
+
 def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[dict]) -> dict:
     """机器记的数（ADR 0239 P0），报警只看这些：模型的点击数会被它自己点错放大，不作数。
 
+    * ``render_ok`` / ``render_failed`` / ``figure_via``：出图请求的成败与走的哪条路（见 ``_FIGURE_PATHS``）；
     * ``first_figure_s``：任务开始到第一次渲染成功（含模型思考时间，所以只和自己前几晚比）；
     * ``run_to_figure_s``：第一次渲染成功之前**最后一次**认领准备动作（点了运行 / 作答）到这次出图——中间被问、被拦时模型的思考与操作
       都在那次动作之前，所以不算进来，最接近用户点下最后一下之后的等待；
     * ``executions`` / ``native`` / ``fallbacks``：准备会话账本里的真实执行尝试、其中原样运行几次、执行语义换了几次；
     * ``dialogs``：先后出现过的对话框标题（同一个连着出现只算一次）。
     """
-    ok = [n["t"] / 1000 for n in net if n["path"] == "/api/engine/render" and n["status"] < 400]
+    shown = [n for n in net if _figure_source(n)]
+    ok = [n["t"] / 1000 for n in shown if n["status"] < 400]
     acts = [
         n["t"] / 1000
         for n in net
@@ -432,9 +447,8 @@ def metrics(t0_epoch: float, net: list[dict], attempts: list[dict], log: list[di
         "first_figure_s": None if first is None else round(first - t0_epoch, 1),
         "run_to_figure_s": round(first - max(before), 1) if before else None,
         "render_ok": len(ok),
-        "render_failed": sum(
-            1 for n in net if n["path"] == "/api/engine/render" and n["status"] >= 400
-        ),
+        "render_failed": sum(1 for n in shown if n["status"] >= 400),
+        "figure_via": sorted({_figure_source(n) for n in shown if n["status"] < 400}),
         "prep_actions": len(acts),
         "executions": len(attempts),
         "native": sum(1 for a in attempts if a.get("profile") == "native"),
