@@ -131,9 +131,92 @@ window.__editResult = new Promise(resolve => {
 """
 
 
+_STARTUP_TIMINGS = r"""
+function startupTimings(first) {
+  // Keep only timings of known startup operations. Resource names can
+  // include project IDs, paths or session credentials in the query.
+  const nav = performance.getEntriesByType('navigation')[0];
+  const phases = {
+    '/api/session/bootstrap': 'bootstrap', '/api/project': 'project',
+    '/api/projects': 'opened', '/api/projects/recent': 'recent',
+    '/api/engine/render': 'engine',
+    '/api/layout-session/last': 'last', '/api/layout-session/candidates': 'candidates',
+    '/api/panels': 'panels', '/api/registry': 'registry',
+    '/api/panel-font-facts': 'fonts', '/api/engine/environment': 'environment',
+    '/api/runtime/assets': 'assets', '/api/project/readiness': 'readiness',
+  };
+  const startup = {navigationEnd:nav?.responseEnd, interactive:nav?.domInteractive,
+    contentLoaded:nav?.domContentLoadedEventEnd, requests:[], responses:[]};
+  for (const r of performance.getEntriesByType('resource')) {
+    const key = phases[new URL(r.name).pathname];
+    if (!key || r.startTime > first) continue;
+    startup.responses.push([key, r.responseStatus ?? null]);
+    if (r.responseEnd > 0 && r.responseEnd <= first)
+      startup.requests.push([key, r.startTime, r.responseEnd]);
+  }
+  return startup;
+}
+"""
+
+# Only inspect the loopback test session after a failed start, without reloading,
+# retrying the open, forwarding URLs or storing any response text.
+_STARTUP_FAILURE = (
+    _STARTUP_TIMINGS
+    + r"""
+const done = arguments[arguments.length - 1];
+if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') {
+  done({loopback:false});
+  return;
+}
+const result = {loopback:true, hidden:document.hidden,
+  home:!!document.querySelector('[data-home-variant]'),
+  workspace:!!document.querySelector('[data-project-switcher]'),
+  startup:startupTimings(performance.now())};
+fetch('/api/project', {cache:'no-store', mode:'same-origin', redirect:'error',
+    signal:AbortSignal.timeout(2000)})
+  .then(async response => {
+    result.status = response.status;
+    if (response.ok) {
+      const info = await response.json();
+      result.open = info.open === true;
+      result.hasScripts = Number.isInteger(info.scripts) && info.scripts > 0;
+    }
+  })
+  .catch(() => {result.unavailable = true;})
+  .finally(() => done(result));
+"""
+)
+
+
+def _startup_failure(app) -> dict:
+    """Failure diagnostics must never replace the original error."""
+    state = {}
+    if app.driver is not None:
+        try:
+            state["page"] = app.driver.js_async(_STARTUP_FAILURE)
+        except Exception:  # noqa: BLE001 - the window may already be gone
+            state["driver_unavailable"] = True
+    try:
+        log = (app.data_dir / "cache" / "app.log").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        state["log_unavailable"] = True
+    else:
+        # Includes the script-free isolation launch in this test's fresh data dir.
+        state["both_launches"] = {
+            "opens": log.count("项目已打开: "),
+            "open_errors": log.count("启动时打开项目失败"),
+            "tracebacks": log.count("Traceback (most recent call last)"),
+            "denied": log.count("PermissionError:"),
+            "sharing_violation": log.count("[WinError 32]"),
+        }
+    return state
+
+
 # Record the first ready frame observed after driver attachment. Keep the time
 # to receive the observation separately. No reload in this measured process.
-COLD_DOM = r"""
+COLD_DOM = (
+    _STARTUP_TIMINGS
+    + r"""
 if (!window.__dwColdOpen) {
   const state = window.__dwColdOpen = {attached: performance.now()};
   const inspect = (frameTime) => {
@@ -164,23 +247,7 @@ if (!window.__dwColdOpen) {
     const requests = performance.getEntriesByType('resource').filter(r =>
       new URL(r.name).pathname === '/api/engine/render' && r.responseEnd > 0 &&
       r.responseEnd <= first);
-    // Keep only timings of known startup operations. Resource names can
-    // include project IDs, paths or session credentials in the query.
-    const nav = performance.getEntriesByType('navigation')[0];
-    const phases = {
-      '/api/session/bootstrap': 'bootstrap', '/api/project': 'project',
-      '/api/layout-session/last': 'last', '/api/layout-session/candidates': 'candidates',
-      '/api/panels': 'panels', '/api/registry': 'registry',
-      '/api/panel-font-facts': 'fonts', '/api/engine/environment': 'environment',
-      '/api/runtime/assets': 'assets', '/api/project/readiness': 'readiness',
-    };
-    const startup = {navigationEnd:nav?.responseEnd, interactive:nav?.domInteractive,
-      contentLoaded:nav?.domContentLoadedEventEnd, requests:[]};
-    for (const r of performance.getEntriesByType('resource')) {
-      const key = phases[new URL(r.name).pathname];
-      if (key && r.responseEnd > 0 && r.responseEnd <= first)
-        startup.requests.push([key, r.startTime, r.responseEnd]);
-    }
+    const startup = startupTimings(first);
     state.seen = {
       startup, first, readyOnAttach:frameTime === undefined, glyphs:glyphs.length, resolved,
       distinct:paths[0] !== paths[1], vertices:paths.map(d => d.split('L').length),
@@ -192,6 +259,7 @@ if (!window.__dwColdOpen) {
 const {attached, seen} = window.__dwColdOpen;
 return seen ? {attached, ...seen, age:performance.now() - seen.first} : null;
 """
+)
 
 
 def _copy_scripts(project_dir):
@@ -268,6 +336,8 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
         row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
         row.update(stage="complete", ok=True)
     finally:
+        if target and row["stage"] in {"isolate", "start", "canvas"}:
+            row["failure"] = _startup_failure(desktop_app)
         if target:
             out = Path(target)
             out.mkdir(exist_ok=True, parents=True)
