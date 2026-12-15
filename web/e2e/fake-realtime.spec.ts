@@ -608,6 +608,45 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
+// 缩放属性已经写入也可能仍显示旧几何。屏住真实响应，在第一次变更回调里读画布。
+// 不能用重试断言等到 CSS 过渡走完，否则又会把后端返回的结果当作首个反馈。
+test('减少动态效果时标题缩放在首次变更就可见', async ({ app, page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const title = await openKineticsTitle(page, (await app()).baseURL)
+  await page.mouse.click(title.x, title.y)
+  const input = page.locator('[data-inspector-prop="fontsize"]')
+  await expect(input).toBeVisible()
+  const before = Number(await input.inputValue())
+  const size = 13.4
+  expect(before).toBeGreaterThan(0)
+  expect(before).toBeLessThan(size)
+  const node = page.locator('[data-element-svg] [id="axes_0.title"]')
+  const held: Route[] = []
+  await page.route('**/api/engine/render**', route => { held.push(route) })
+  await input.fill(String(size))
+  const first = await node.evaluateHandle(el => {
+    const width = el.getBoundingClientRect().width
+    if (width <= 0 || !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      throw new Error('预览测量前提不成立')
+    const state = { ratio: 0, connected: false }
+    const observer = new MutationObserver(() => {
+      observer.disconnect()
+      state.connected = el.isConnected
+      state.ratio = el.getBoundingClientRect().width / width
+    })
+    observer.observe(el, { attributes: true, attributeFilter: ['transform'] })
+    return state
+  })
+  await input.press('Enter')
+  await expect.poll(() => held.length).toBe(1)
+  const sample = await first.jsonValue()
+  expect(sample.connected).toBe(true)
+  expect(sample.ratio).toBeCloseTo(size / before, 3)
+  await held[0].continue()
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  await expect(node.locator(':scope > g')).toHaveAttribute('transform', /scale\(0\.134 -0\.134\)/)
+})
+
 // 让 V1 真实发出再屏住响应。随后连续提交，最后一次自动保存是释放屏障。
 // 共享 CI 的墙钟只作记录；按请求、保存内容和实际换图序列判定，慢机器也能复现竞争。
 test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接渲染终值', async ({ app, page }, testInfo) => {

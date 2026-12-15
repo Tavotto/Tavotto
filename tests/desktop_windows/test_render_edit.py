@@ -32,6 +32,7 @@ const input = one('[data-inspector-prop="fontsize"]');
 const before = title();
 const width = before.getBoundingClientRect().width;
 const previous = curves();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!(width > 0) || !previous.every(d => d?.includes('L'))) throw new Error('missing title or series');
 input.focus();
 input.select();
@@ -104,7 +105,7 @@ window.__editResult = new Promise(resolve => {
           new URL(entry.name, location.href).pathname === '/api/engine/render');
         const resource = entries.length === 1 ? entries[0] : null;
         resolve({
-          size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame, checkpoints,
+          size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame, checkpoints, reducedMotion,
           requestStart: resource ? resource.startTime - start : null,
           responseEnd: resource ? resource.responseEnd - start : null,
           stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
@@ -179,6 +180,19 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 "rows": rows,
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
+    # A transform attribute alone can leave geometry unchanged for several
+    # frames under reduced motion. Require a visible change on the original
+    # SVG at the mutation itself, before a successful replacement can mask it.
+    # Check after saving the entire run so failures retain all 60 samples.
+    missed = []
+    for i, row in enumerate(rows):
+        checkpoint = row["checkpoints"].get("mutation", {})
+        if not (
+            row["preview"] is not None
+            and all(checkpoint.get(k) for k in ("visible", "mounted", "same", "transformed"))
+            and abs(checkpoint["delta"]) > 1
+        ):
+            missed.append(i)
     print("SVG transform before replacement", sum(row["preview"] is not None for row in rows))
     print(
         "Title already transformed at blur", sum(row["transformedAtBlur"] is True for row in rows)
@@ -186,3 +200,4 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
     for key in ("delivery", "first", "exact", "afterFrames"):
         times = sorted(row[key] for row in rows)
         print(key, {f"p{p}": times[math.ceil(p * len(times) / 100) - 1] for p in [50, 95, 99]})
+    assert not missed, f"No immediate geometry feedback at rows {missed}"
