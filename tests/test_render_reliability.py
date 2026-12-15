@@ -666,13 +666,20 @@ def test_installed_drag_keeps_stalls_separate_from_tasks_and_between_gesture_gap
             "up": start + 300,
             "selectionMs": 8,
             "dragMs": 12,
+            "feedbackMs": 12,
+            "feedback": "motion",
             "moves": [[start + 80], [start + 201]],
-            "frames": [[0, start + t] for t in (0, 77, 90, 195, 210, 290)],
+            "frames": [[start + t - 1, start + t] for t in (0, 77, 90, 195, 210, 290)],
             "tasks": [[start - 100, 99], [start - 1, 64], [start + 301, 90]],
         }
 
     rows = [movement(200), movement(5200), dict(movement(7200), frames=[], tasks=None)]
+    rows[1].update(feedback="guide", feedbackMs=6, dragMs=52)
+    rows[1]["frames"][3][0] += 4
     report = panel_drag_summary(rows)
+    assert report["first_feedback"] == {"guide": 1, "motion": 2}
+    assert report["feedback_ms"]["p95"] == 12 and report["drag_ms"]["p95"] == 52
+    assert report["animation_gaps_ms"]["p95"] == 109
     assert report["callback_gaps_ms"] == {"n": 6, "p50": 15, "p95": 105, "p99": 105, "max": 105}
     assert report["long_tasks_ms"]["n"] == 2 and report["long_tasks_ms"]["max"] == 64
     assert report["without_frame_interval"] == report["without_long_task_api"] == 1
@@ -683,3 +690,11 @@ def test_installed_drag_keeps_stalls_separate_from_tasks_and_between_gesture_gap
     for invalid in (-1, True, float("nan")):
         with pytest.raises(ValueError):
             panel_drag_summary([dict(rows[0], dragMs=invalid)])
+    for changes in (
+        {"feedback": None},
+        {"feedbackMs": None},
+        {"feedbackMs": 8},
+        {"feedback": "guide", "feedbackMs": 14},
+    ):
+        with pytest.raises(ValueError):
+            panel_drag_summary([dict(rows[0], **changes)])

@@ -73,12 +73,29 @@ def test_drag_then_undo_and_redo_in_the_real_webview(desktop_app, project_dir):
 
 # Keep per-frame data for drift checks on a fixed runner. CI checks selection,
 # movement and undo on every repetition without imposing a shared-host time budget.
+AWAIT_PANEL_FIT = r"""
+// Wait for the initial fit after placement. A new viewport transform must not
+// count as panel movement. This check runs before the first measured input.
+const el = document.querySelector('[data-object-id]');
+let last, count = 0;
+window.__panelFit = false;
+function check() {
+  if (!el?.isConnected) return;
+  const r = el.getBoundingClientRect();
+  count = r.width > 20 && last && ['x','y','width','height'].every(k => r[k] === last[k]) ? count + 1 : 0;
+  last = r;
+  if (count >= 3) window.__panelFit = true;
+  else requestAnimationFrame(check);
+}
+requestAnimationFrame(check);
+"""
+
 ARM_DRAG = r"""
 // The single-figure editor paints an outline even when it hides resize handles.
 // An outline from hovering is a different visual state and must not count here.
 const panels = document.querySelectorAll('[data-object-id]');
 const panel = panels[0];
-if (panels.length !== 1 || panel.dataset.objectId !== arguments[0] || document.querySelector('[data-selected-panel-outline]'))
+if (panels.length !== 1 || panel.dataset.objectId !== arguments[0] || document.querySelector('[data-selected-panel-outline], [data-snap-line]'))
   throw new Error('expected one deselected panel');
 const box = panel.getBoundingClientRect();
 const stats = {moves: [], frames: [], tasks: null};
@@ -117,6 +134,19 @@ function selected() {
     r.x < innerWidth && r.y < innerHeight && color.stroke !== 'none' &&
     parseFloat(color.strokeWidth) > 0 && parseFloat(color.strokeOpacity) > 0;
 }
+// At the page centre a short first move can legitimately keep the panel
+// snapped in place. Record a newly visible guide separately from displacement.
+function visibleGuide() {
+  for (const line of document.querySelectorAll('[data-snap-line] > line')) {
+    const r = line.getBoundingClientRect();
+    if (Math.max(r.width, r.height) <= 1 || r.right <= 0 || r.bottom <= 0 ||
+        r.x >= innerWidth || r.y >= innerHeight) continue;
+    const s = getComputedStyle(line);
+    if (s.stroke !== 'none' && parseFloat(s.strokeWidth) > 0 && parseFloat(s.strokeOpacity) > 0 &&
+        line.checkVisibility({opacityProperty:true,visibilityProperty:true})) return true;
+  }
+  return false;
+}
 function frame(ts) {
   if (document.visibilityState !== 'visible' || !panel.isConnected)
     return finish('panel or document disappeared');
@@ -125,9 +155,21 @@ function frame(ts) {
   if (stats.selectionMs == null && selected()) stats.selectionMs = performance.now() - down;
   const r = panel.getBoundingClientRect();
   const dx = r.x - box.x, dy = r.y - box.y;
+  if (Math.abs(r.width-box.width) > 1 || Math.abs(r.height-box.height) > 1 ||
+      (firstMove == null && (Math.abs(dx) > 1 || Math.abs(dy) > 1)))
+    return finish('viewport changed during drag');
   const observed = performance.now();
   if (firstMove != null && stats.dragMs == null && dx > 1 && dy > 1)
     stats.dragMs = observed - firstMove;
+  if (firstMove != null && stats.feedbackMs == null) {
+    if (stats.dragMs != null) {
+      stats.feedbackMs = stats.dragMs;
+      stats.feedback = 'motion';
+    } else if (visibleGuide()) {
+      stats.feedbackMs = performance.now() - firstMove;
+      stats.feedback = 'guide';
+    }
+  }
   stats.frames.push([ts, observed, dx, dy]);
   if (up != null) {
     frameId = requestAnimationFrame(() => finish(null));
@@ -165,6 +207,8 @@ def test_select_and_move_a_panel_in_webview(desktop_app, project_dir):
         "return el?.getBoundingClientRect().width > 20 && !!document.querySelector('[data-selected-panel-outline]')",
         what="placed panel and selection outline",
     )
+    d.js(AWAIT_PANEL_FIT)
+    d.wait_js("return window.__panelFit", what="initial panel fit")
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
     count = 60 if os.environ.get("TAVOTTO_DW_GESTURES") == "1" else 3
     samples = []
@@ -175,7 +219,7 @@ def test_select_and_move_a_panel_in_webview(desktop_app, project_dir):
             "dpr:devicePixelRatio, cores:navigator.hardwareConcurrency,"
             "reduced:matchMedia('(prefers-reduced-motion: reduce)').matches}"
         ),
-        "clock": "trusted down / first move to observed geometry at rAF, ms, excludes display",
+        "clock": "trusted down / first move to visible guide or geometry at rAF, ms, excludes display",
         "frames": ["animation_ms", "observed_ms", "panel_dx_px", "panel_dy_px"],
         "moves": ["event_ms", "delivery_ms", "x_px", "y_px"],
         "expected": count,
@@ -198,6 +242,7 @@ def test_select_and_move_a_panel_in_webview(desktop_app, project_dir):
             assert row["moves"] and row.get("firstMove") is not None, "no trusted pointer movement"
             assert row["down"] <= row["firstMove"] <= row["up"]
             assert row.get("selectionMs") is not None and row.get("dragMs") is not None, row
+            assert row.get("feedbackMs") is not None and row["feedback"] in ("motion", "guide")
             end = rect(d, oid)
             assert end["x"] - start["x"] > 90 and end["y"] - start["y"] > 55, end
             d.chord(KEY_CONTROL, "z")

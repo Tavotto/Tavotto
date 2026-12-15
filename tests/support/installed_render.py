@@ -88,7 +88,8 @@ def timing_distribution(values) -> dict:
 
 def panel_drag_summary(rows: list[dict]) -> dict:
     """Count only consecutive callback intervals overlapping movement in the same drag."""
-    gaps, tasks = [], []
+    gaps, animation_gaps, tasks = [], [], []
+    by_feedback = {"guide": 0, "motion": 0}
     missing_tasks = missing_frames = 0
     for row in rows:
         first, last = row["firstMove"], row["moves"][-1][0]
@@ -96,9 +97,18 @@ def panel_drag_summary(rows: list[dict]) -> dict:
             raise ValueError("Inconsistent pointer timestamps")
         # The input driver holds still before and after the movement. A long frame
         # straddling either boundary still affects the user and must count in full.
-        observed = [frame[1] for frame in row["frames"]]
-        intervals = [b - a for a, b in zip(observed, observed[1:]) if a < last and b > first]
-        gaps.extend(intervals)
+        frames = row["frames"]
+        intervals = [(a, b) for a, b in zip(frames, frames[1:]) if a[1] < last and b[1] > first]
+        gaps.extend(b[1] - a[1] for a, b in intervals)
+        animation_gaps.extend(b[0] - a[0] for a, b in intervals)
+        kind = row.get("feedback")
+        if kind not in by_feedback or row.get("feedbackMs") is None:
+            raise ValueError("Missing drag feedback observation")
+        if row["feedbackMs"] > row["dragMs"] or (
+            kind == "motion" and row["feedbackMs"] != row["dragMs"]
+        ):
+            raise ValueError("Inconsistent drag feedback")
+        by_feedback[kind] += 1
         missing_frames += not intervals
         if row["tasks"] is None:
             missing_tasks += 1
@@ -108,7 +118,10 @@ def panel_drag_summary(rows: list[dict]) -> dict:
             )
     return {
         "selection_ms": timing_distribution(row["selectionMs"] for row in rows),
+        "feedback_ms": timing_distribution(row["feedbackMs"] for row in rows),
+        "first_feedback": by_feedback,
         "drag_ms": timing_distribution(row["dragMs"] for row in rows),
+        "animation_gaps_ms": timing_distribution(animation_gaps),
         "callback_gaps_ms": timing_distribution(gaps),
         "without_frame_interval": missing_frames,
         "long_tasks_ms": timing_distribution(tasks),
