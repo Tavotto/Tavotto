@@ -232,16 +232,22 @@ def test_the_startup_marker_is_one_name_on_both_sides():
     import ast
 
     tree = ast.parse((SRC_PKG / "engine" / "worker.py").read_text(encoding="utf-8"))
-    values = [
-        node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(getattr(t, "id", None) == "_STARTUP_BYTECODE_XOPTION" for t in node.targets)
-        and isinstance(node.value, ast.Constant)
-    ]
-    assert values == [runtime.WORKER_BYTECODE_XOPTION]
+    for name, expected in (
+        ("_STARTUP_BYTECODE_XOPTION", runtime.WORKER_BYTECODE_XOPTION),
+        ("_CORETEXT_XOPTION", runtime.WORKER_CORETEXT_XOPTION),
+    ):
+        values = [
+            node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(getattr(t, "id", None) == name for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+        ]
+        assert values == [expected]
     assert runtime.worker_args(bundled=False) == ["-B", "-X", runtime.WORKER_BYTECODE_XOPTION]
-    assert runtime.worker_args(bundled=True) == runtime.child_args()
+    extra = ["-X", runtime.WORKER_CORETEXT_XOPTION] if sys.platform == "darwin" else []
+    assert runtime.worker_args(bundled=True) == runtime.child_args() + extra
+    assert runtime.WORKER_CORETEXT_XOPTION not in runtime.child_args()
     assert runtime.WORKER_BYTECODE_XOPTION not in runtime.child_args()
 
 

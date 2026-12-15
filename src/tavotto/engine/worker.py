@@ -314,6 +314,94 @@ bridgeboot.install_unreadable_import_skipper(_log_import_skip)
 #: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 native bridge 同一个装配点，在用户脚本之前
 bridgeboot.install_run_dll_directories()
 
+# 空缓存时 Matplotlib 在模块装载期间调用 _get_macos_fonts，再用自己的目录、fc-list、
+# FreeType、选脸及缓存逻辑。这里只给内置 macOS worker 省掉全机硬件报告中的字体元数据。
+# runtime.worker_args 的启动标记不进入环境变量，不传给用户脚本起的进程。
+_CORETEXT_XOPTION = "tavotto_coretext"
+
+
+def _coretext_font_paths() -> list[str] | None:
+    """Read installed font URLs from Core Text. Reject a partial or unreadable result."""
+    import ctypes as c
+
+    core = c.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
+    cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    ptr, idx = c.c_void_p, c.c_long
+    core.CTFontManagerCopyAvailableFontURLs.argtypes = []
+    core.CTFontManagerCopyAvailableFontURLs.restype = ptr
+    cf.CFArrayGetCount.argtypes = [ptr]
+    cf.CFArrayGetCount.restype = idx
+    cf.CFArrayGetValueAtIndex.argtypes = [ptr, idx]
+    cf.CFArrayGetValueAtIndex.restype = ptr
+    cf.CFURLGetFileSystemRepresentation.argtypes = [ptr, c.c_bool, ptr, idx]
+    cf.CFURLGetFileSystemRepresentation.restype = c.c_bool
+    cf.CFRelease.argtypes = [ptr]
+    cf.CFRelease.restype = None
+    urls = core.CTFontManagerCopyAvailableFontURLs()
+    if not urls:
+        return None
+    try:
+        paths: dict[str, None] = {}
+        buf = c.create_string_buffer(4096)
+        for i in range(cf.CFArrayGetCount(urls)):
+            url = cf.CFArrayGetValueAtIndex(urls, i)
+            if not url or not cf.CFURLGetFileSystemRepresentation(url, True, buf, len(buf)):
+                return None
+            paths[os.fsdecode(buf.value)] = None
+        if not paths or not all(os.path.isabs(p) and os.path.isfile(p) for p in paths):
+            return None
+        return list(paths)
+    finally:
+        cf.CFRelease(urls)
+
+
+@contextlib.contextmanager
+def _macos_font_probe():
+    """Only during the initial font_manager import. No changes to saved dependencies or PATH."""
+    if sys.platform != "darwin" or _CORETEXT_XOPTION not in sys._xoptions:
+        yield
+        return
+    check_output = subprocess.check_output
+    owner = threading.get_ident()
+
+    def query(*args, **kwargs):
+        # A cache hit makes no call. Leave custom tools, other threads and every other
+        # command (including fc-list) alone. An upstream change keeps the regular path.
+        if (
+            len(args) == 1
+            and not kwargs
+            and type(args[0]) is list
+            and args[0] == ["system_profiler", "-xml", "SPFontsDataType"]
+            and threading.get_ident() == owner
+        ):
+            try:
+                caller = sys._getframe(1)
+                fm = sys.modules.get("matplotlib.font_manager")
+                if (
+                    fm is not None
+                    and caller.f_globals is vars(fm)
+                    and caller.f_code.co_name == "_get_macos_fonts"
+                    and shutil.which("system_profiler") == "/usr/sbin/system_profiler"
+                ):
+                    import plistlib
+
+                    paths = _coretext_font_paths()
+                    if paths:
+                        return plistlib.dumps(
+                            [{"_items": [{"path": p} for p in paths]}], fmt=plistlib.FMT_BINARY
+                        )
+            except Exception:
+                # An audit hook may deny frame access. Keep normal discovery on any failure.
+                pass
+        return check_output(*args, **kwargs)
+
+    subprocess.check_output = query
+    try:
+        yield
+    finally:
+        subprocess.check_output = check_output
+
+
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 
 matplotlib.use("Agg")
@@ -321,7 +409,8 @@ matplotlib.use("Agg")
 # 必须在可信方法面基线冻结（`figcapture.freeze_trusted_surface`）之前装，包装才算基线的一部分、不被判成脚本 patch 了 matplotlib
 GUI_BACKENDS = bridgeboot.install_gui_backend_neutralizer(_log_gui_backend)
 GUI_BACKENDS.patch_matplotlib(matplotlib)
-import matplotlib.backends.backend_agg as backend_agg  # noqa: E402
+with _macos_font_probe():
+    import matplotlib.backends.backend_agg as backend_agg
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
 

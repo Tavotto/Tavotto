@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 
 import pytest
 
-from tavotto.engine import pool
+from tavotto.engine import pool, runtime
 
 try:
     WORKER_PY = pool.find_worker_python()
@@ -174,4 +176,130 @@ assert worker._repair_incomplete_font_registry() is False
         text=True,
         encoding="utf-8",
         timeout=180,
+    )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Core Text is macOS only")
+def test_first_bundled_import_preserves_the_real_system_faces_without_running_a_report(tmp_path):
+    """Match the same host's Matplotlib inventory, including TTC faces, in two empty caches."""
+    import json
+
+    code = """\
+import hashlib, json, subprocess, sys
+from pathlib import Path
+
+real = subprocess.check_output
+seen = []
+
+def record(*a, **kw):
+    if a and a[0] == ["system_profiler", "-xml", "SPFontsDataType"]:
+        seen.append(True)
+    return real(*a, **kw)
+
+subprocess.check_output = record
+if sys.argv[1] == "worker":
+    from tavotto.engine import worker
+    assert subprocess.check_output is record
+from matplotlib import font_manager as fm
+entries = sorted(
+    (str(e.fname), str(getattr(e, "index", None)), e.name, str(e.style), str(e.weight),
+     str(e.variant), str(e.stretch)) for e in fm.fontManager.ttflist
+)
+assert entries and any(str(Path(p).resolve()).startswith("/System/Library/Fonts/") for p, *_ in entries)
+print(json.dumps({"reports": len(seen), "faces": len(entries),
+                  "digest": hashlib.sha256(json.dumps(entries).encode()).hexdigest()}))
+"""
+
+    def measure(arm):
+        env = {**os.environ, "MPLCONFIGDIR": str(tmp_path / arm), "PYTHONIOENCODING": "utf-8"}
+        env.pop("MPL_IGNORE_SYSTEM_FONTS", None)
+        # No extra fc-list (as in a Finder launch). Keep the session's genuine profiler
+        # output cache on the reference arm. Production must resolve Apple's executable.
+        profiler = shutil.which("system_profiler")
+        assert profiler
+        env["PATH"] = "/usr/bin:/usr/sbin:/bin:/sbin"
+        if arm == "native":
+            env["PATH"] = os.path.dirname(profiler) + os.pathsep + env["PATH"]
+        args = runtime.worker_args(bundled=True) if arm == "worker" else ["-B"]
+        return json.loads(
+            subprocess.check_output([WORKER_PY, *args, "-c", code, arm], env=env, timeout=180)
+        )
+
+    native, worker = measure("native"), measure("worker")
+    assert native.pop("reports") == 1
+    assert worker.pop("reports") == 0
+    assert native == worker
+
+
+def test_native_font_probe_is_scoped_and_uses_original_query_on_failure(tmp_path):
+    """Only the importing thread's real font_manager query is eligible. Always undo on failure."""
+    check = """\
+import plistlib, shutil, subprocess, sys, threading
+from types import ModuleType
+from tavotto.engine import worker
+fm = ModuleType("matplotlib.font_manager")
+sys.modules[fm.__name__] = fm
+exec('''
+import subprocess
+def _get_macos_fonts(*args, **kwargs):
+    return subprocess.check_output(*args, **kwargs)
+def other(*args):
+    return subprocess.check_output(*args)
+''', vars(fm))
+
+cmd = ["system_profiler", "-xml", "SPFontsDataType"]
+def original(*args, **kwargs):
+    return b"original"
+
+subprocess.check_output = original
+shutil.which = lambda name: "/usr/sbin/system_profiler"
+sys.platform = "darwin"
+worker._coretext_font_paths = lambda: ["/test/字体.ttc"]
+# An ordinary interpreter never opts in, even on Darwin.
+with worker._macos_font_probe():
+    assert subprocess.check_output is original
+sys._xoptions[worker._CORETEXT_XOPTION] = True
+class ImportFailed(Exception):
+    pass
+try:
+    with worker._macos_font_probe():
+        assert fm.other(cmd) == subprocess.check_output(cmd) == b"original"
+        assert fm._get_macos_fonts(cmd, timeout=3) == b"original"
+        assert fm._get_macos_fonts(["fc-list", "--help"]) == b"original"
+        assert fm._get_macos_fonts(cmd + ["-detailLevel", "mini"]) == b"original"
+        values = []
+        thread = threading.Thread(target=lambda: values.append(fm._get_macos_fonts(cmd)))
+        thread.start()
+        thread.join(10)
+        assert values == [b"original"]
+        assert plistlib.loads(fm._get_macos_fonts(cmd)) == [{"_items": [{"path": "/test/字体.ttc"}]}]
+        shutil.which = lambda name: "/custom/system_profiler"
+        assert fm._get_macos_fonts(cmd) == b"original"
+        shutil.which = lambda name: "/usr/sbin/system_profiler"
+        original_frame = sys._getframe
+        def denied(*args):
+            raise PermissionError("no frame access")
+        sys._getframe = denied
+        try:
+            assert fm._get_macos_fonts(cmd) == b"original"
+        finally:
+            sys._getframe = original_frame
+        worker._coretext_font_paths = lambda: None
+        assert fm._get_macos_fonts(cmd) == b"original"
+        def broken():
+            raise OSError("Core Text unavailable")
+        worker._coretext_font_paths = broken
+        assert fm._get_macos_fonts(cmd) == b"original"
+        raise ImportFailed()
+except ImportFailed:
+    assert subprocess.check_output is original
+else:
+    raise AssertionError("swallowed import failure")
+"""
+    # Use a child to isolate Matplotlib, sys.modules and sys.platform from the test process.
+    subprocess.run(
+        [WORKER_PY, "-c", check],
+        env={**os.environ, "MPLCONFIGDIR": str(tmp_path / "mpl"), "PYTHONIOENCODING": "utf-8"},
+        timeout=180,
+        check=True,
     )
