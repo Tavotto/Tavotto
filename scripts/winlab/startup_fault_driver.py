@@ -123,6 +123,22 @@ def _long(p: Path) -> str:
     return s
 
 
+#: 刚解出来的包会被 Defender 实时扫描占住（WinError 32，Lab 实测）：逐个文件等一会儿再拷
+COPY_RETRIES = 20
+COPY_RETRY_S = 1.5
+
+
+def copy_retrying(src: str, dst: str) -> str:
+    for i in range(COPY_RETRIES):
+        try:
+            return shutil.copy2(src, dst)
+        except PermissionError:
+            if i == COPY_RETRIES - 1:
+                raise
+            time.sleep(COPY_RETRY_S)
+    return dst
+
+
 def find_victim(dist: Path) -> Path | None:
     hits = sorted(dist.rglob(VICTIM))
     return hits[0] if hits else None
@@ -388,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(_long(copy))
         a.work.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
-        shutil.copytree(_long(a.dist), _long(copy))
+        shutil.copytree(_long(a.dist), _long(copy), copy_function=copy_retrying)
         report["copy_seconds"] = round(time.monotonic() - t0, 1)
         exe = copy / "Tavotto.exe"
         victim = find_victim(copy)
@@ -405,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
                     report["scenarios"].append(
                         run_fault(scenario, exe, victim, a.work, a.out, golden, base_env)
                     )
+    except Exception as exc:  # noqa: BLE001 — 驱动自己出错也要交一份报告，不让执行器只看到退出码
+        report["error"] = f"driver failed: {type(exc).__name__}: {exc}"[:500]
     finally:
         with contextlib.suppress(OSError):
             shutil.rmtree(_long(copy))

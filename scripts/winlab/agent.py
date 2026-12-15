@@ -7732,6 +7732,8 @@ def startup_fault_result(report: dict) -> tuple[str, str]:
     allowed = ("passed", "failed", "skipped", "error")
     scenarios = [s for s in report.get("scenarios") or [] if isinstance(s, dict)]
     result = report.get("result")
+    if result == "error" and not scenarios and report.get("summary"):
+        return "error", str(report["summary"])[:300]
     if result not in allowed or not scenarios:
         return "error", "driver report has no result / scenarios"
     statuses = [s.get("status") for s in scenarios]
