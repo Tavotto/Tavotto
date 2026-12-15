@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 import sys
 from pathlib import Path
@@ -177,6 +178,17 @@ def test_inline_preview_checks_visible_glyphs_and_both_curves():
         assert not bench_render.paired_preview({"svg": bad}, patch, paths)
 
 
+def test_sweep_changes_size_every_time_even_with_a_two_revision_stale_reply():
+    import bench_render
+
+    patch = {"gid": "axes_0.title", "prop": "fontsize", "value": 9}
+    values = [bench_render._variant(patch, i, sweep=True)[0]["value"] for i in range(60)]
+    assert len(set(values)) == 60 and 9 not in values
+    assert min(values) == 8.5 and max(values) == 9.5
+    # Keep the previous repeated two-step workload for non-inline baselines and soak.
+    assert [bench_render._variant(patch, i)[0]["value"] for i in range(3)] == [8.5, 9.5, 8.5]
+
+
 def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
     import bench_render
     import benchmark as bm
@@ -194,6 +206,7 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
         "hot_n": 60,
         "confirmed_hot_edits": 60,
         "paired_previews": 60,
+        "distinct_hot_edits": 60,
         "svg_bytes": 42,
         "export_ok": True,
         "patch": "axes_0.title.fontsize",
@@ -203,6 +216,9 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
     for bad in [
         {"confirmed_hot_edits": 59},
         {"paired_previews": 59},
+        {"distinct_hot_edits": 2},
+        {"distinct_hot_edits": None},
+        {"distinct_hot_edits": 61},
         {"svg_bytes": 0},
         {"export_ok": False},
         {"id": "other.pdf"},
@@ -215,6 +231,55 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
             bm.hot_budget({"rows": [{**row, **bad}]}, 60)
     with pytest.raises(bm.CiError):
         bm.hot_budget({"rows": [row, row]}, 60)
+
+
+def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, monkeypatch):
+    import benchmark as bm
+
+    monkeypatch.setattr(bm, "ensure_layout", lambda: tmp_path)
+    monkeypatch.setattr(bm, "run_metadata", lambda mode: {"mode": mode})
+    monkeypatch.setattr(bm, "check_environment", lambda: (True, {"reasons": []}))
+    monkeypatch.setattr(bm, "summary", lambda *_: None)
+    monkeypatch.setattr(bm, "load_baseline", lambda *_: pytest.fail("read lab baseline"))
+    monkeypatch.setattr(bm, "save_baseline", lambda *_: pytest.fail("overwrote lab baseline"))
+    (tmp_path / "tmp").mkdir()
+    row = {
+        "id": "Fig1_kinetics.pdf",
+        "hot_n": 60,
+        "confirmed_hot_edits": 60,
+        "paired_previews": 60,
+        "distinct_hot_edits": 60,
+        "patch": "axes_0.title.fontsize",
+        "svg_bytes": 42,
+        "export_ok": True,
+        "hot_samples": [{"wall_ms": 55} for _ in range(60)],
+    }
+
+    def measure(python, figures, repeat, dest, inline):
+        assert inline and repeat == 60
+        return {"rows": [row]}
+
+    monkeypatch.setattr(bm, "measure", measure)
+    args = ["--mode", "pr", "--repeat", "60", "--check-render-budget"]
+    with pytest.raises(SystemExit) as exc:
+        bm.main(args[:-1])
+    assert exc.value.code != 0
+    row["hot_samples"][0]["wall_ms"] = 700
+    assert bm.main(args) == 0  # one isolated slow request
+    report = tmp_path / "reports" / "benchmark.json"
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["render_budget"]["p95"] == 55
+    assert payload["render_budget"]["p99"] == 700
+    assert len(payload["render_budget"]["wall_ms"]) == 60
+    assert payload["render_budget_enforced"] and not payload["baseline_updated"]
+    for sample in row["hot_samples"][1:4]:
+        sample["wall_ms"] = 300.1
+    assert bm.main(args) == 1
+    assert not json.loads(report.read_text(encoding="utf-8"))["ok"]
+    row["hot_samples"][1]["wall_ms"] = 300
+    row["paired_previews"] -= 1
+    assert bm.main(args) == 1
+    assert json.loads(report.read_text(encoding="utf-8"))["code"] == "unverified_render"
 
 
 def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, monkeypatch):
@@ -230,6 +295,7 @@ def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, mo
         "hot_n": 60,
         "confirmed_hot_edits": 60,
         "paired_previews": 60,
+        "distinct_hot_edits": 60,
         "patch": "axes_0.title.fontsize",
         "svg_bytes": 42,
         "export_ok": True,

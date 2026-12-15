@@ -202,12 +202,14 @@ def _pick_patch(manifest: dict) -> dict | None:
     return None
 
 
-def _variant(patch: dict | None, i: int) -> list:
+def _variant(patch: dict | None, i: int, *, sweep: bool = False) -> list:
     """第 i 次热渲染要发的全量 patch 列表（值每次都不同）。"""
     if patch is None:
         return []
-    # ±0.5pt 之间来回，永远落在 manifest 给的 min/max 里
-    return [{**patch, "value": round(patch["value"] + (0.5 if i % 2 else -0.5), 2)}]
+    # 原基线和耐久测量仍在 ±0.5pt 之间来回。内联预览逐对改变幅度，
+    # 在同一区间覆盖 100 个值，防止隔一版的旧图碰巧与请求的字号相同。
+    delta = (50 - i // 2 % 50) / 100 if sweep and patch["prop"] == "fontsize" else 0.5
+    return [{**patch, "value": round(patch["value"] + (delta if i % 2 else -delta), 2)}]
 
 
 def confirmed_edit(response: dict, patches: list[dict]) -> bool:
@@ -323,8 +325,9 @@ def bench_panel(
         except ET.ParseError as exc:
             raise BenchError("无效的首绘 SVG") from exc
     confirmed = paired = 0
+    distinct = set()
     for i in range(repeat):
-        patches = _variant(patch, i)
+        patches = _variant(patch, i, sweep=inline_svg)
         t = time.perf_counter()
         r = _post(
             f"{base}/api/engine/render",
@@ -336,6 +339,7 @@ def bench_panel(
         samples.append(s)
         if "script_build_ms" not in s and confirmed_edit(r, patches):
             confirmed += 1
+            distinct.add(patches[0]["value"])
             if inline_svg and paired_preview(r, patches[0], paths):
                 paired += 1
         rev = r["rev"]  # 取 SVG 要带上（服务端拿它做缓存穿透）
@@ -345,6 +349,7 @@ def bench_panel(
     if inline_svg:
         # The paired curve check is defined only for the two-line fixture.
         rec["paired_previews"] = paired if paths else None
+        rec["distinct_hot_edits"] = len(distinct)
     # 过去只保存中位数，Agent 无法识别偶发 P95 卡顿，也无法证明样本足够。
     # 仅保留固定数字键，不包含用户脚本、路径、文字、异常细节。
     rec["hot_samples"] = [numeric_hot_sample(s) for s in samples]

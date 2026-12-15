@@ -171,11 +171,14 @@ def hot_budget(raw: dict, repeat: int) -> dict:
         raise CiError("invalid_render_corpus", "需要唯一的双曲线样图和至少 60 次热渲染")
     row = rows[0]
     samples = row.get("hot_samples") or []
+    distinct = row.get("distinct_hot_edits")
     if (
         row.get("patch") != "axes_0.title.fontsize"
         or row.get("hot_n") != repeat
         or row.get("confirmed_hot_edits") != repeat
         or row.get("paired_previews") != repeat
+        or type(distinct) is not int
+        or not 60 <= distinct <= repeat
         or row.get("export_ok") is not True
         or not row.get("svg_bytes", 0) > 0
         or len(samples) != repeat
@@ -187,6 +190,10 @@ def hot_budget(raw: dict, repeat: int) -> dict:
     return {
         "panel": SIMPLE_PANEL,
         "limit_ms": HOT_P95_LIMIT_MS,
+        "confirmed_hot_edits": row["confirmed_hot_edits"],
+        "distinct_hot_edits": row["distinct_hot_edits"],
+        "paired_previews": row["paired_previews"],
+        "export_ok": row["export_ok"],
         **percentiles(wall),
         "wall_ms": wall,
     }
@@ -263,7 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES))
     ap.add_argument("--repeat", type=int, default=7, help="热渲染采样次数（含 warmup）")
-    ap.add_argument("--mode", default="main", choices=["main", "nightly", "release", "weekly"])
+    ap.add_argument(
+        "--mode", default="main", choices=["main", "nightly", "release", "weekly", "pr"]
+    )
     ap.add_argument(
         "--check-render-budget",
         action="store_true",
@@ -279,13 +288,18 @@ def main(argv: list[str] | None = None) -> int:
         help="机器忙时仍然测量（数字仅供参考，不参与门禁）",
     )
     args = ap.parse_args(argv)
+    hosted = args.mode == "pr"
+    if hosted and (not args.check_render_budget or args.repeat < 60):
+        ap.error("PR 快检要求 --check-render-budget 和至少 60 次热渲染")
 
     root = ensure_layout()
     gate_raw = args.gate if args.gate is not None else os.environ.get("LAB_PERF_GATE", "false")
     gate = str(gate_raw).lower() == "true"
 
     clean, env_facts = check_environment()
-    if not clean and (args.check_render_budget or not args.allow_contaminated):
+    # PR 的一次性 hosted VM 只检查这 60 次请求本身，负载也记入报告。
+    # 即使 VM 忙也执行绝对上限。固定机的可比性检查和滚动基线与之隔离。
+    if not hosted and not clean and (args.check_render_budget or not args.allow_contaminated):
         msg = "；".join(env_facts["reasons"])
         print(f"::error::benchmark 环境被污染：{msg}", file=sys.stderr)
         summary(
@@ -335,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    baseline = load_baseline(root)
+    baseline = None if hosted else load_baseline(root)
     ok, findings = compare(metrics, baseline)
     budget_failed = budget is not None and (
         budget["p95"] > HOT_P95_LIMIT_MS
@@ -389,6 +403,10 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+
+    if hosted:
+        summary("\nPR 快检仅验证 HTTP 绝对预算和返回内容，跨版本对照由固定实验机执行。\n")
+        return 0
 
     if baseline is None:
         summary(
