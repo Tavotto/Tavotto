@@ -717,6 +717,101 @@ class TestTargetFacts:
         }
         assert reads == distributions
 
+        # 精简分支不枚举 base 里装过的包，即使包元数据不可读也能得到解释器自身的事实。
+        def inaccessible():
+            pytest.fail("base package inventory should not be read for a fresh venv")
+
+        monkeypatch.setattr(metadata, "distributions", inaccessible)
+        exec(depplan._BASE_FACTS_SRC, {})
+        assert set(json.loads(capsys.readouterr().out)) == {
+            "marker_env",
+            "stdlib",
+            "builtin",
+            "ext_suffixes",
+        }
+
+    def test_fresh_venv_probe_preserves_interpreter_facts_without_indexing_the_base(
+        self, monkeypatch
+    ):
+        """新 venv 不继承 base 的包。冷启动时精简探测，随后仍能量到当前环境真实的包与路径。"""
+        python = sys.executable
+        real_index = depplan.static_index
+        indexed = []
+
+        def observe(facts):
+            indexed.append(facts)
+            return real_index(facts)
+
+        monkeypatch.setattr(depplan, "static_index", observe)
+        depplan.reset_cache(python)
+        try:
+            fresh = depplan.fresh_venv_facts(python, provided=("numpy",))
+            assert fresh is not None and fresh.installed == {"numpy": ""}
+            assert not depplan.facts_cached(python)
+            assert not indexed
+            full = depplan.target_facts(python)
+            assert full is not None and full.installed.get("packaging") and full.site_roots
+            assert indexed == [full] and depplan.facts_cached(python)
+            assert full.marker_env == fresh.marker_env
+            assert full.stdlib == fresh.stdlib and full.builtin == fresh.builtin
+            assert full.ext_suffixes == fresh.ext_suffixes
+            assert fresh == depplan.fresh_venv_facts(python, provided=("numpy",))
+            # 安装事务显式要求重算时仍整份重测，包括同一时刻的静态索引。
+            assert fresh == depplan.fresh_venv_facts(python, use_cache=False, provided=("numpy",))
+            assert len(indexed) == 2 and indexed[-1] is not full
+        finally:
+            depplan.reset_cache(python)
+
+    def test_fresh_venv_cache_respects_launcher_and_both_kinds_of_reset(self, monkeypatch):
+        python = sys.executable
+        context = "direct"
+        probes = []
+        original = depplan.subprocess.run
+
+        def record(argv, **kwargs):
+            if argv[-1] == depplan._BASE_FACTS_SRC:
+                probes.append(context)
+            return original(argv, **kwargs)
+
+        monkeypatch.setattr(depplan.launcher, "context_key", lambda _: context)
+        monkeypatch.setattr(depplan.subprocess, "run", record)
+        depplan.reset_cache(python)
+        try:
+            for context in ("direct", "direct", "activated", "direct"):
+                facts = depplan.fresh_venv_facts(python)
+                assert facts and facts.context == context and not depplan.facts_cached(python)
+            assert probes == ["direct", "activated"]
+            depplan.reset_cache(python)
+            for context in ("direct", "activated"):
+                assert depplan.fresh_venv_facts(python)
+            depplan.reset_cache()
+            assert depplan.fresh_venv_facts(python)
+            assert probes == ["direct", "activated", "direct", "activated", "activated"]
+        finally:
+            depplan.reset_cache(python)
+
+    def test_reset_during_a_base_probe_does_not_repopulate_the_cache(self, monkeypatch):
+        python = sys.executable
+        probes = []
+        original = depplan.subprocess.run
+
+        def invalidate(argv, **kwargs):
+            proc = original(argv, **kwargs)
+            if argv[-1] == depplan._BASE_FACTS_SRC:
+                probes.append(proc.returncode)
+                if len(probes) == 1:
+                    depplan.reset_cache(python)
+            return proc
+
+        monkeypatch.setattr(depplan.subprocess, "run", invalidate)
+        depplan.reset_cache(python)
+        try:
+            for _ in range(3):
+                assert depplan.fresh_venv_facts(python)
+            assert probes == [0, 0]
+        finally:
+            depplan.reset_cache(python)
+
     def test_real_interpreter_facts(self):
         depplan.reset_cache()
         facts = depplan.target_facts(sys.executable)
@@ -988,16 +1083,14 @@ class TestPlan:
 
     def test_fresh_venv_facts_provide_the_adapter_and_nothing_else(self, monkeypatch):
         assert depplan.adapter_distributions() == ("matplotlib", "numpy")
-        monkeypatch.setattr(
-            depplan, "target_facts", lambda python, use_cache=True: _facts({"six": "1"})
-        )
+        monkeypatch.setattr(depplan, "_probe_facts", lambda python, **kwargs: _facts({"six": "1"}))
         fresh = depplan.fresh_venv_facts("/base", provided=depplan.adapter_distributions())
         assert fresh.installed == {
             "matplotlib": "",
             "numpy": "",
         }  # base 里的 six 不算：新 venv 是空的
         assert fresh.marker_env == _facts().marker_env and fresh.prefix == ""
-        monkeypatch.setattr(depplan, "target_facts", lambda python, use_cache=True: None)
+        monkeypatch.setattr(depplan, "_probe_facts", lambda python, **kwargs: None)
         assert depplan.fresh_venv_facts("/base") is None
 
     def test_no_target_facts_is_blocked(self, tmp_path):
