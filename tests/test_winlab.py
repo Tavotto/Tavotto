@@ -5777,6 +5777,8 @@ def test_agent_rejects_a_driver_report_that_does_not_add_up():
     assert A.startup_fault_result({"result": "passed", "scenarios": []})[0] == "error"
     crashed = {"result": "error", "summary": "driver failed: Error: copy", "scenarios": []}
     assert A.startup_fault_result(crashed) == ("error", "driver failed: Error: copy")
+    midway = {"result": "error", "error": "driver failed: PermissionError", "scenarios": sc[:1]}
+    assert A.startup_fault_result(midway) == ("error", "driver failed: PermissionError")
     bad = [{"id": "baseline", "status": "great"}]
     assert A.startup_fault_result({"result": "passed", "scenarios": bad})[0] == "error"
 

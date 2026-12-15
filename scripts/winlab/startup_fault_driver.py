@@ -32,6 +32,7 @@ import os
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -130,15 +131,31 @@ COPY_RETRIES = 20
 COPY_RETRY_S = 1.5
 
 
-def copy_retrying(src: str, dst: str) -> str:
+def retrying(fn):
+    """Defender 扫描、刚被结束的进程还没放开句柄：PermissionError 一律等一会儿再试，最后一次照抛。"""
     for i in range(COPY_RETRIES):
         try:
-            return shutil.copy2(src, dst)
+            return fn()
         except PermissionError:
             if i == COPY_RETRIES - 1:
                 raise
             time.sleep(COPY_RETRY_S)
-    return dst
+    return None
+
+
+def copy_retrying(src: str, dst: str) -> str:
+    return retrying(lambda: shutil.copy2(src, dst))
+
+
+def corrupt_header(victim: Path) -> None:
+    """改掉 PE 头的 "MZ"：LoadLibrary 报「不是有效的 Win32 应用程序」。"""
+
+    def write() -> None:
+        os.chmod(victim, stat.S_IREAD | stat.S_IWRITE)
+        with open(victim, "r+b") as fh:
+            fh.write(b"XX")
+
+    retrying(write)
 
 
 def find_victim(dist: Path) -> Path | None:
@@ -324,9 +341,8 @@ def run_fault(
     sid = None
     try:
         if scenario == "dll-corrupt":
-            shutil.copyfile(victim, backup)
-            with open(victim, "r+b") as fh:
-                fh.write(b"XX")  # 改掉 PE 头的 "MZ"：LoadLibrary 报「不是有效的 Win32 应用程序」
+            retrying(lambda: shutil.copyfile(victim, backup))
+            corrupt_header(victim)
             run = run_until_exit(exe, log_path, env, FAULT_TIMEOUT_S)
         elif scenario == "deny-load":
             sid = _whoami_sid()
@@ -348,7 +364,7 @@ def run_fault(
         ):
             sc["restore_error"] = "icacls /remove:d failed"
         if scenario == "dll-corrupt" and backup.is_file():
-            shutil.copyfile(backup, victim)
+            retrying(lambda: shutil.copyfile(backup, victim))
         _keep_log(log_path, out, scenario)
     markers = read_markers(_read(log_path), golden)
     sc.update(run)
