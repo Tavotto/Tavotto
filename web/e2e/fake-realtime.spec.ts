@@ -384,44 +384,105 @@ test('STATE-02 取消入口：pointercancel / lostpointercapture 还原 DOM 且�
   expect(net.log.renders, '松开之后的移动不许再触发渲染').toHaveLength(1)
 })
 
-test('STATE-05 乱序回包：旧变体晚于新变体返回，不把画布拽回旧版', async ({ app, page }) => {
-  const a = await app()
+// 同一文件只发送一个预览。普通编辑在队列中等 V1 收尾；源文件变化会作废整代，
+// V2 可以立即开始。两种顺序都让真实 worker 画出 V1，在 HTTP 回包处设屏障。
+async function verifySupersededRender(page: Page, baseURL: string, sourceChanged: boolean) {
+  if (sourceChanged) {
+    await page.addInitScript(() => {
+      // 走实际的文件变更监听器，无需依赖文件系统 watcher 的合并窗口。
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init)
+          window.addEventListener('test-source-changed', () => {
+            if (this.readyState === EventSource.CLOSED) return
+            this.dispatchEvent(new MessageEvent('panel.file_changed', {
+              data: JSON.stringify({ stems: ['Fig1_kinetics'], reason: 'watcher' }),
+            }))
+          })
+        }
+      }
+    })
+  }
   const net = netLog(page)
-  const t = await openKineticsTitle(page, a.baseURL)
-
-  // 扣住下一次渲染（V1 = 拖动标题）；之后的请求照常放行
+  const t = await openKineticsTitle(page, baseURL)
+  const display = page.locator('[data-display-key]:has([data-element-svg])')
+  const initialKey = await display.getAttribute('data-display-key')
+  expect(initialKey).toBeTruthy()
+  if (sourceChanged) {
+    await page.evaluate(() => {
+      // 只让 V1 的传输不理会 abort，确保它在 V2 上屏之后仍真正到达浏览器。
+      const send = window.fetch
+      window.fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (new URL(url, location.href).pathname !== '/api/engine/render') return send(input, init)
+        window.fetch = send
+        return send(input, { ...init, signal: null })
+      }
+    })
+  }
   const held: Route[] = []
-  let holdNext = 0
-  await page.route('**/api/engine/render**', async (route) => {
-    if (holdNext > 0) {
-      holdNext--
-      held.push(route)
-      return
-    }
-    await route.continue()
-  })
+  await page.route('**/api/engine/render**', (route) => { held.push(route) })
   net.reset()
-  holdNext = 1
   await page.mouse.move(t.x, t.y)
   await page.mouse.down()
   for (let i = 1; i <= 20; i++) await page.mouse.move(t.x + i * 3, t.y)
   await page.mouse.up()
   await expect.poll(() => held.length, { timeout: 15_000 }).toBe(1)
+  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toHaveLength(1)
+  const v1 = await held[0].fetch()
+  expect(v1.ok()).toBe(true)
+  expect((await v1.json()).svg).toContain(`id="${t.id}"`)
 
-  // V2 = 在 V1 之上把标题隐藏（Delete 写 visible:false，不读几何），它先回来
+  // 等持久化的 V2 提交作为屏障，不能把“按过 Delete”当作“已提交隐藏”。
   await page.keyboard.press('Delete')
-  await expect.poll(() => net.log.renders.length, { timeout: 15_000 }).toBe(2)
-  const v2Body = net.log.renders[1]
-  expect(overridesOf(v2Body, t.id, 'visible')).toEqual([false])
-  await expect
-    .poll(() => locateGid(page, t.id), { timeout: 60_000, message: 'V2 上屏后标题应当不再画出' })
-    .toBeNull()
-
-  // V1 姗姗来迟：可以入库，但画布停在 V2
-  await held[0].continue()
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, t.id, 'visible').includes(false),
+  )).toBe(true)
+  expect(net.log.renders).toHaveLength(1)
+  const changes = await display.evaluateHandle(node => {
+    const keys: (string | null)[] = []
+    const observer = new MutationObserver(records => {
+      for (const record of records) keys.push(record.oldValue)
+    })
+    observer.observe(node, { attributes: true, attributeFilter: ['data-display-key'], attributeOldValue: true })
+    return { keys, observer, node }
+  })
+  if (sourceChanged) {
+    await page.evaluate(() => window.dispatchEvent(new Event('test-source-changed')))
+  } else {
+    await held[0].fulfill({ response: v1 })
+  }
+  await expect.poll(() => held.length, { timeout: 15_000 }).toBe(2)
+  expect(overridesOf(net.log.renders[1], t.id, 'visible')).toEqual([false])
+  expect(overridesOf(net.log.renders[1], t.id, 'pos_frac')).toEqual(overridesOf(net.log.renders[0], t.id, 'pos_frac'))
+  await expect(display).toHaveAttribute('data-display-key', initialKey!)
+  await held[1].continue()
+  await expect(display).toHaveAttribute('data-display', 'exact', { timeout: 60_000 })
+  await expect.poll(() => locateGid(page, t.id), { message: 'V2 上屏后标题应当不再画出' }).toBeNull()
+  const latestKey = await display.getAttribute('data-display-key')
+  expect(latestKey).not.toBe(initialKey)
+  if (sourceChanged) {
+    const late = page.waitForResponse(r => r.request() === held[0].request())
+    await held[0].fulfill({ response: v1 })
+    expect(await (await late).finished()).toBeNull()
+  }
   await page.waitForTimeout(3000)
   expect(await locateGid(page, t.id), '晚到的 V1 把画布拽回了旧变体').toBeNull()
   expect(net.log.renders, 'V1 到达不应再引出新的渲染').toHaveLength(2)
+  // MutationObserver 同时捕捉一帧内的短暂回退。唯一的换图应当是 V0 → V2。
+  expect(await changes.evaluate(({ keys, observer, node }) => {
+    observer.disconnect()
+    return { keys, mounted: node.isConnected, final: node.getAttribute('data-display-key') }
+  })).toEqual({ keys: [initialKey], mounted: true, final: latestKey })
+  await changes.dispose()
+}
+
+test('STATE-05 乱序回包：旧变体晚于新变体返回，不把画布拽回旧版', async ({ app, page }) => {
+  await verifySupersededRender(page, (await app()).baseURL, true)
+})
+
+test('STATE-05 同一文件串行：旧变体先回，画布只换到最新变体', async ({ app, page }) => {
+  await verifySupersededRender(page, (await app()).baseURL, false)
 })
 
 /** 标题中心在整张图 SVG 里的相对位置（与视口 / 缩放无关，重开前后可比） */

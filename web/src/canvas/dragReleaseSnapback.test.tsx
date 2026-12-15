@@ -149,7 +149,7 @@ describe('松手之后、新图到达之前', () => {
     if (code === 'render_preview_invalid') {
       await act(async () => finish({ rev: 2, manifest, svg: '<svg><g></svg>' }))
     } else {
-      await act(async () => useRenderStore.getState().patch(key, { status: 'error', code, error: 'worker exited' }))
+      await act(async () => useRenderStore.getState().patch(key, { status: 'error', code, error: literal('worker exited') }))
     }
     await show()
     expect(useRenderStore.getState().get(key)).toMatchObject({ status: 'error', code })
