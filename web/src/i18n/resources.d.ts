@@ -681,7 +681,7 @@ export default interface Resources {
         },
         "heatmap": {
           "title": "热图",
-          "why": "每行表示一个对象，每列表示一个样本，以颜色深浅表示数值大小。"
+          "why": "每行表示一个对象，每列表示一个样本，以颜色表示数值大小。"
         },
         "hist": {
           "title": "直方图",
