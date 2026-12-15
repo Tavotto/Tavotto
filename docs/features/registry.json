@@ -1766,6 +1766,10 @@
         {
           "spec": "contact.spec.ts",
           "title": "我的来信：收到 HTML 回信显示成白色信纸（沙盒 iframe、无 allow-scripts、附图本机内联），上面是自己写的原文"
+        },
+        {
+          "spec": "contact.spec.ts",
+          "title": "授权激活失败（本机写不下授权文件）：那一句话下面有「联系作者」，点开预填标题与失败码、预先勾选诊断信息、不含激活码"
         }
       ],
       "desktop_manual": [

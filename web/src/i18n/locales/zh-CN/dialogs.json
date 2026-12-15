@@ -2361,6 +2361,11 @@
         "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
         "client_error": "没能完成，请稍后再试"
       },
+      "contact": {
+        "action": "联系作者",
+        "subject": "激活未成功",
+        "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。"
+      },
       "lock": {
         "tip": "{{pro}} 功能，点一下了解",
         "aria": "{{pro}} 功能，了解 {{pro}}"

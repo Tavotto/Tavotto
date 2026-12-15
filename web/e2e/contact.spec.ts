@@ -127,6 +127,53 @@ test('编辑器顶栏：入口在撤销重做与导出之间；窄于 900 只剩
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'topbar-narrow.png') })
 })
 
+test(
+  '授权激活失败（本机写不下授权文件）：那一句话下面有「联系作者」，点开预填标题与失败码、预先勾选诊断信息、不含激活码',
+  { tag: '@feature:contact.maker' },
+  async ({ app, page }) => {
+    test.setTimeout(240_000)
+    const a = await app({
+      env: {
+        TAVOTTO_NO_CONTACT: '0',
+        TAVOTTO_DIAG_DEV_LOOPBACK: '1',
+        TAVOTTO_CONTACT_ENDPOINT: 'https://127.0.0.1:9', // 不会被连：这个用例不点发送
+      },
+    })
+    const none = { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false }
+    await page.route(/\/api\/license\/status/, (r) => r.fulfill({ json: none }))
+    await page.route(/\/api\/license\/activate/, (r) => r.fulfill({ status: 500, json: { ok: false, error: 'local_storage' } }))
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(a.baseURL)
+    const rail = page.locator('[data-rail="pro"]')
+    await expect(rail).toBeVisible({ timeout: 30_000 })
+    await rail.click()
+    await expect(page.locator('[data-license-contact]')).toHaveCount(0) // 还没失败：不出现
+    const input = page.locator('[data-license-input]')
+    await expect(input).toBeVisible()
+    await input.fill('TVK-AAAA-BBBB-CCCC')
+    await expect(page.locator('[data-license-state="failed:local_storage"]')).toBeVisible({ timeout: 30_000 })
+    const link = page.locator('[data-license-contact]')
+    await expect(link).toBeVisible()
+    if (SHOTS) {
+      await page.screenshot({ path: path.join(SHOTS, 'license-contact-link-light.png') })
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+      await page.waitForTimeout(600) // 等主题过渡落定再截
+      await page.screenshot({ path: path.join(SHOTS, 'license-contact-link-dark.png') })
+      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+    }
+    await link.click()
+    const dialog = page.locator('[data-dialog="contact"]')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('[data-contact-subject]')).not.toHaveValue('')
+    const body = await dialog.locator('[data-contact-text]').inputValue()
+    expect(body).toContain('local_storage')
+    expect(body).not.toContain('AAAA')
+    expect(await dialog.locator('[data-contact-subject]').inputValue()).not.toContain('AAAA')
+    await expect(dialog.locator('[data-contact-diag]')).toBeChecked()
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'license-contact-dialog-light.png') })
+  },
+)
+
 test('窄窗口：从已打开项目回到主页，「返回当前项目」与「联系作者」不相交、都点得到', async ({ app, page }) => {
   test.setTimeout(240_000)
   const a = await app({

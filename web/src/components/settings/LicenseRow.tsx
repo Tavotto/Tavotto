@@ -5,7 +5,8 @@ import { formatDate } from '@/i18n/format'
 import { PRO_NAME } from '@/lib/brand'
 import type { LicenseFailureCode } from '@/lib/api'
 import { DURATION } from '@/lib/motion'
-import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { useContactStore } from '@/store/contactStore'
+import { contactOffered, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { burstFrom } from '../license/burst'
 import { CODE_LEN, CodeCapsule, formatCode, type CapsulePhase } from '../license/CodeCapsule'
 import { FoundingPlate } from '../license/FoundingPlate'
@@ -68,7 +69,9 @@ export function LicenseRow({
   useTranslation('dialogs')
   const status = useLicenseStore((s) => s.status)
   const failure = useLicenseStore((s) => s.failure)
+  const failCount = useLicenseStore((s) => s.failCount)
   const busy = useLicenseStore((s) => s.busy)
+  const contactOn = useContactStore((s) => s.capability !== null)
   const { load, activate, refresh, release, buy, setPlateName, setPlatePublic, clearFailure } = useLicenseStore.getState()
   const [entering, setEntering] = useState(false)
   /** 12 位码本体（不带 TVK 与短横）；提交时 `formatCode` 成 `TVK-XXXX-XXXX-XXXX` */
@@ -161,6 +164,8 @@ export function LicenseRow({
   const showCapsule = celebrating || entering || (!active && (state === 'none' || state === 'revoked'))
   const phase: CapsulePhase =
     celebrating || (entering && active) ? 'done' : !entering ? 'pill' : busy && lastOp === 'activate' ? 'verifying' : 'entry'
+  // 失败且重试大概率不会好：那一句话下面多一个很轻的「联系作者」，预填标题 / 失败码并预先勾选诊断信息（不带激活码）
+  const showContact = !!failure && !celebrating && contactOn && contactOffered(failure, failCount)
   const date = dateOf(status.exp)
   const hint = status.email_hint
 
@@ -271,7 +276,26 @@ export function LicenseRow({
       <FieldGroup>
         <SettingRow
           label={label ?? st('label', { pro: PRO_NAME })}
-          description={<span data-license-line>{line}</span>}
+          description={
+            <>
+              <span data-license-line>{line}</span>
+              {showContact && (
+                <button
+                  type="button"
+                  data-license-contact
+                  onClick={() =>
+                    useContactStore.getState().openPrefilled({
+                      subject: st('contact.subject'),
+                      body: st('contact.body', { pro: PRO_NAME, code: failure }),
+                    })
+                  }
+                  className="mt-1.5 block rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] outline-none hover:text-ink hover:decoration-current focus-visible:focus-ring"
+                >
+                  {st('contact.action')}
+                </button>
+              )}
+            </>
+          }
           below={
             showCapsule ? (
               <Reveal open={!folding}>
