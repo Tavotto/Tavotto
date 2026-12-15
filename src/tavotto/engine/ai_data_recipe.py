@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_figure as adf
+from . import ai_data_figure as adf, ai_data_said as said_mod
 
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
@@ -1399,17 +1399,15 @@ def _share_pick_ok(picks: dict, key: str, allowed: set) -> bool:
 def share_default(
     values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> tuple[str, str, str, str | None] | None:
-    """话里明说看占比（`ai_data_purpose.said_share`）时，表能不能换算成占比画（ADR 0178 修订 2026-12-15）→
+    """话里明说看占比（`ai_data_said.said_share`）时，表能不能换算成占比画（ADR 0178 修订 2026-12-15）→
     `("long", 类别列, 计数列, None)`：一列名字（每行唯一）+ 一列非负数，几行是同一个整体的几个部分（流式分选各类细胞计数），画一根 100% 的柱；
     `("whole", 类别列, 部分列, 整体列)`：一列名字 + 两列非负数、每行「部分 ≤ 整体」且整体 > 0（阳性数与样本总数），每行一根柱、分「部分」与「整体 − 部分」两段；
     认不准 / 话里没说 = None。**只看取值，不看列名**；右栏点了别的列 / 分组 = None（照他点的画）。"""
-    from . import ai_data_purpose as purpose_mod  # noqa: PLC0415 - 目的模块引用本模块
-
     if (
         values is None
         or values.large is not None
         or not values.rows
-        or not purpose_mod.said_share(hint)
+        or not said_mod.said_share(hint)
     ):
         return None
     s = values

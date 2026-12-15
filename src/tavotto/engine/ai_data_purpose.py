@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from .ai_data_recipe import Candidate
+from .ai_data_said import _CLAUSE, _SAID_NOT, said_share  # noqa: F401 - said_share 照旧可从本模块取
 
 #: 界面这一期只让用户在这四个里选；与框架 §2 / 推荐考卷（`recommend_cases.json` 的 `task`）同一套词
 PURPOSES = ("compare_groups", "trend", "relationship", "distribution")
@@ -128,11 +129,6 @@ _SAID_DISTRIBUTION = re.compile(
     r"(?<![平空]面)(?<!空间)分布|\bdistributions?\b|\bhistograms?\b|直方图", re.I
 )
 #: 只认真正的否定说法（「不同」「分别」「非正态」不是否定，Codex #2845 P2）
-_SAID_NOT = re.compile(
-    r"不(?:用|要|想|需|必|看|画)|没(?:有|必要)|(?<!分)别(?:看|画|用)|勿|无[需须]|是否|\b(?:no|not|without)\b|n['’]t\b",
-    re.I,
-)
-_CLAUSE = re.compile(r"[，,。.;；!！?？\n]")
 
 
 def said_purpose(hint: str | None) -> str | None:
@@ -147,25 +143,6 @@ def said_purpose(hint: str | None) -> str | None:
     if _SAID_NOT.search(before):
         return None
     return "distribution"
-
-
-#: 「看占比」的明说（ADR 0178 修订 2026-12-15，维护者裁决）：只在话里出现这些词时，才把计数换算成占比画（`ai_data_recipe.share_default`）。
-#: 不是 `PURPOSES` 里的一项（不加界面选项），只给规则当闸门。
-_SAID_SHARE = re.compile(
-    r"占比|所占|比例|构成|组成|\bproportions?\b|\bshares?\b|\bfractions?\b|\bcompositions?\b",
-    re.I,
-)
-
-
-def said_share(hint: str | None) -> bool:
-    """那句话里明说要看占比 / 构成（否定与「是否」的判法同 `said_purpose`）。"""
-    if not isinstance(hint, str):
-        return False
-    for m in _SAID_SHARE.finditer(hint):
-        before = _CLAUSE.split(hint[: m.start()])[-1]
-        if not _SAID_NOT.search(before):
-            return True
-    return False
 
 
 def resolve(items: Sequence[Candidate], requested: str | None) -> Resolved:
