@@ -628,8 +628,11 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
   await size.focus()
   const start = await page.evaluate(() => performance.now())
   await size.fill(String(amounts[0]))
-  await size.press('Enter')
-  await expect.poll(() => held.length).toBe(1)
+  // 第一笔已发出再压入后 19 笔。直接等请求事件，避免把轮询间隔计入输入序列。
+  await Promise.all([
+    page.waitForRequest('**/api/engine/render**', { timeout: 15_000 }),
+    size.press('Enter'),
+  ])
   const end = await page.evaluate(async values => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     const epoch = performance.now()
@@ -638,25 +641,40 @@ test('STATE-09 连续 20 次字号提交只呈现最后一次，等价于直接�
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
       const nodes = document.querySelectorAll<HTMLInputElement>('[data-inspector-prop="fontsize"]')
       if (nodes.length !== 1) throw new Error('字号控件不唯一或在等待渲染时消失')
+      // 回车会触发 blur。下一次输入必须先重新聚焦，否则 React 可能把未聚焦控件的
+      // 文本同步回旧值，把连续两个同一任务内的输入合成一次。
+      nodes[0].focus()
+      if (document.activeElement !== nodes[0]) throw new Error('字号控件未获得焦点')
       set.call(nodes[0], String(value))
       nodes[0].dispatchEvent(new InputEvent('input', { bubbles: true, data: String(value), inputType: 'insertText' }))
       nodes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+      if (Number(nodes[0].value) !== value || document.activeElement === nodes[0]) {
+        throw new Error(`字号提交异常，输入 ${value}，控件显示 ${nodes[0].value}`)
+      }
     }
     return performance.now()
   }, amounts.slice(1))
+  const elapsed = end - start
   await testInfo.attach('font-burst.json', {
-    body: JSON.stringify({ values: amounts, elapsed_ms: end - start }), contentType: 'application/json',
+    body: JSON.stringify({ values: amounts, elapsed_ms: elapsed, within_500ms: elapsed <= 500 }),
+    contentType: 'application/json',
   })
   await expect.poll(() => net.log.autosaves.some(body =>
     overridesOf(body, title.id, 'fontsize').includes(final),
   )).toBe(true)
   expect(held).toHaveLength(1)
   expect(overridesOf(net.log.renders[0], title.id, 'fontsize')).toEqual([amounts[0]])
+  // 进编辑时可能已按 ADR 0139 采用了脚本重画的原始图幅。用第一笔请求核定起点，
+  // 终值和直接渲染都必须原样保留该图幅，不能从待验证的最终请求反推期望。
+  const first = held[0].request().postDataJSON().patches
+  const frame = first.length === 2 ? [{ gid: 'figure', prop: 'frame', value: 'savefig' }] : []
+  const edits = (value: number) => [...frame, { gid: title.id, prop: 'fontsize', value }]
+  expect(first).toEqual(edits(amounts[0]))
   await held[0].continue()
   await expect.poll(() => held.length).toBe(2)
   await expect(display).toHaveAttribute('data-display-key', initial!)
   const last = held[1].request().postDataJSON()
-  const patches = [{ gid: title.id, prop: 'fontsize', value: final }]
+  const patches = edits(final)
   expect(last.patches).toEqual(patches)
   const queued = await held[1].fetch()
   expect(queued.ok()).toBe(true)
