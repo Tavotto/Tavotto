@@ -15,7 +15,8 @@ order: 60
 -->
 
 预览平面（`web/src/store/svgPreviewStore.ts` + `lib/svgStyle.ts`）只活在内存与
-SVG DOM 里，rAF 合并成一帧，**不 commit、不进历史、不发后端**；历史平面照旧
+SVG DOM 里，**不 commit、不进历史、不发后端**。图内平移首次越过起拖阈值时，
+先按吸附和约束排好整组目标，再立即写入这一帧，后续移动仍由 rAF 合帧。历史平面照旧
 是 `documentStore.commit / beginTxn / endTxn`，**没有任何一条路径绕开它**。
 数据流：`pointerdown → beginPreview`（只记账）→ `pointermove → previewTransform /
 previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElementPreview`

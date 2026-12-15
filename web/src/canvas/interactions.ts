@@ -1972,8 +1972,12 @@ function trackInFigureMove(
       if (ev.shiftKey) [dfx, dfy] = contentAxisLock(layout, dfx, dfy)
       raw = [dfx, dfy]
       rawShift = ev.shiftKey
+      const first = !started
       started = true
       frame(ev)
+      // 首次越过起拖阈值时，整组目标都已按吸附后的同一位移排好。先画这一帧，
+      // 后续高频输入仍由原来的 rAF 合帧。松手、取消和撤销共用原来的预览账本。
+      if (first) flushPreviewFrame()
     },
     onEnd: (moved, ev, end) => {
       window.removeEventListener('keydown', onKey)

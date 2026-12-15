@@ -186,6 +186,33 @@ afterEach(() => {
 /* ============================ 1. 拖动期间零后端 ============================ */
 
 describe('pointermove 不触发 Matplotlib', () => {
+  it('过阈值的第一下立即画，后续合帧，取消清空排队中的位移', () => {
+    const gid = 'axes_0.title'
+    const original = tf(gid)
+    startElementDrag(down(), livePanel(), textEl, layout)
+    try {
+      fire('pointermove', 1, 0)
+      expect(tf(gid)).toBe(original)
+      fire('pointermove', 12, 6)
+      const first = tf(gid)
+      expect(first).not.toBe(original)
+      expect(first).toMatch(/^translate\(/)
+      for (let i = 13; i <= 60; i++) fire('pointermove', i, 6)
+      expect(tf(gid)).toBe(first)
+      flushPreviewFrame()
+      expect(tf(gid)).not.toBe(first)
+      expect(previewSession()?.timing.preview_frame_count).toBe(2)
+      fire('pointermove', 80, 6)
+    } finally {
+      fire('pointercancel', 80, 6)
+    }
+    flushPreviewFrame()
+    expect(tf(gid)).toBe(original)
+    expect(previewSession()).toBeNull()
+    expect(useDocumentStore.getState().past).toHaveLength(0)
+    expect(engineRender).not.toHaveBeenCalled()
+  })
+
   it('一百次 pointermove：engineRender 一次都没被叫到', () => {
     startElementDrag(down(0, 0), livePanel(), textEl, layout)
     dragTo(120, 60, 100)
