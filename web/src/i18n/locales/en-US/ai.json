@@ -1212,6 +1212,7 @@
       "reviseAgainTip": "Mark a few spots on the result and revise again",
       "discarded": "Discarded this version",
       "stale": "The figure changed, so this plan no longer fits",
+      "superseded": "A later plan has been applied, so this version no longer applies.",
       "regenerate": "Regenerate",
       "thumbAlt": "Figure after changes",
       "beforeAlt": "Current figure",

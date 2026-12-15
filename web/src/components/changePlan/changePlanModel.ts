@@ -2,7 +2,7 @@ import type { TaskStep } from '../ui/TaskChecklist'
 import { formatMessage, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
 import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason } from '@/lib/api'
-import { DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
+import { useChangePlanStore, DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
 import { failedChecks, touchedCount } from '@/lib/vectorEdit'
 import type { ChangeLine, ChangeValue } from '@/lib/vectorChanges'
 import { optionLabel, propLabel } from '../inspector/roles/registry'
@@ -20,6 +20,36 @@ export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { v
     return e.status === 'applied' && e.vector.landed() ? 'applied' : 'stale'
   }
   return effectiveStatusOf(e, current, source)
+}
+
+/**
+ * 这张卡判成「图已改过」，原因是不是同一张图上**后面**另一张方案卡已应用、图此刻正是它写下的样子：
+ * 是 → 卡片说「已应用后面的方案」且不给「重新生成」（重新生成基于已改过的图，没有意义）。
+ * 全从此刻文档事实推：后面那张卡的有效状态仍是 applied（⌘Z 撤回 / 之后又手改属性就不是了，这张卡自动回到原来的判定），不存标记。
+ */
+export function supersededBy(
+  entry: PlanEntry,
+  entries: Readonly<Record<string, PlanEntry>>,
+  order: readonly string[],
+  current: readonly unknown[] | null,
+  source: PlanSource | null,
+): boolean {
+  if (!current || entry.kind === 'vector' || entry.plan?.kind === 'script') return false
+  const i = order.indexOf(entry.key)
+  if (i < 0) return false
+  for (const k of order.slice(i + 1)) {
+    const o = entries[k]
+    if (!o || o.key === entry.key || o.panelId !== entry.panelId || o.kind === 'vector' || o.plan?.kind === 'script' || !o.appliedPatches) continue
+    if (effectiveStatusOf(o, current, source) === 'applied') return true
+  }
+  return false
+}
+
+/** 卡片 / 待办卡用：此刻是不是「被后面已应用的方案顶掉」（订阅条目表与排序，状态变了跟着重画） */
+export function useSuperseded(entry: PlanEntry, status: string, current: readonly unknown[] | null, source: PlanSource | null): boolean {
+  const entries = useChangePlanStore((s) => s.entries)
+  const order = useChangePlanStore((s) => s.order)
+  return status === 'stale' && supersededBy(entry, entries, order, current, source)
 }
 
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
