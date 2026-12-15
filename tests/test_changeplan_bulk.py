@@ -541,3 +541,43 @@ def test_a_few_bad_changes_inside_a_big_bulk_group_are_shed_within_the_trial_bud
     assert cp.warning_trial_budget(out) > cp.MAX_WARNING_TRIALS  # 大组给的预算比基础值多
     small = {"groups": [{"comment_id": "a1", "changes": group["changes"][:12]}], "unhandled": []}
     assert cp.warning_trial_budget(small) == cp.MAX_WARNING_TRIALS  # 逐条给的小组不变
+
+
+def _twin_manifest():
+    """真 worker 对「子图 1 + twinx 右轴 + 子图 2 带色条」产出的随行关系（`follow_gids`）：孪生轴**双向**、色条**单向**。"""
+
+    def lab(gid):
+        return text_el(gid, "axis_label", 9.0)
+
+    return {
+        "elements": [
+            axes_el("axes_0", "子图 1", follow=["axes_2"]),
+            lab("axes_0.ylabel"),
+            axes_el("axes_1", "子图 2", follow=["axes_3"]),
+            lab("axes_1.ylabel"),
+            axes_el("axes_2", "子图 1（右轴）", follow=["axes_0"]),
+            lab("axes_2.ylabel"),
+            axes_el("axes_3", "色条轴"),
+            lab("axes_3.ylabel"),
+        ]
+    }
+
+
+def _selected(man, axes):
+    rule = cp.clean_bulk([bulk(roles=["axis_label"], axes=axes)])[0]
+    return {e["gid"] for e, _p in cp.bulk_targets(man, rule)}
+
+
+def test_twin_axes_follow_is_bidirectional_not_ownership():
+    """孪生轴随行是双向的：不能把它当宿主归属反转——选 axes_0 时 axes_0 自己的元素一定在内，孪生轴一并纳入，色条仍并入宿主。"""
+    man = _twin_manifest()
+    assert cp._axes_hosts(man) == {"axes_3": "axes_1"}  # 只有色条并入宿主
+    assert _selected(man, ["axes_0"]) == {"axes_0.ylabel", "axes_2.ylabel"}
+    assert _selected(man, ["axes_2"]) == {"axes_0.ylabel", "axes_2.ylabel"}  # 选孪生轴也带上主轴
+    assert _selected(man, ["axes_1"]) == {"axes_1.ylabel", "axes_3.ylabel"}  # 色条并入宿主
+    assert _selected(man, ["axes_0", "axes_1"]) == {
+        "axes_0.ylabel",
+        "axes_1.ylabel",
+        "axes_2.ylabel",
+        "axes_3.ylabel",
+    }

@@ -482,15 +482,38 @@ _SLIM_GENERIC_MAX = 10
 _OPTIONS_REF_MIN_CHARS = 60
 
 
+def _follows(manifest: object) -> dict[str, set[str]]:
+    """子图 gid → 它的 `follow_gids`（只收字符串）。"""
+    return {
+        e["gid"]: {g for g in e.get("follow_gids") or [] if isinstance(g, str)}
+        for e in _elements(manifest)
+        if e.get("role") == "axes"
+    }
+
+
 def _axes_hosts(manifest: object) -> dict[str, str]:
-    """色条这类跟着宿主子图走的 axes（`follow_gids`）→ 宿主子图 gid；「第 N 个子图的全部文字」包含它的色条。"""
+    """色条这类**单向**跟着宿主子图走的 axes（`follow_gids`）→ 宿主子图 gid；「第 N 个子图的全部文字」包含它的色条。
+
+    孪生轴（twinx / twiny）在 manifest 里是**双向**随行（`axes_0 ↔ axes_2`）：它们各是各的子图，不能并入对方
+    （反转当归属会让 axes_0 被算进 axes_2、选 axes_0 时漏掉自己）；选子图时孪生轴一并纳入见 `_axes_twins`。"""
+    follows = _follows(manifest)
     out: dict[str, str] = {}
-    for e in _elements(manifest):
-        if e.get("role") == "axes":
-            for g in e.get("follow_gids") or []:
-                if isinstance(g, str):
-                    out.setdefault(g, e["gid"])
+    for host, gids in follows.items():
+        for g in sorted(gids):
+            if host in follows.get(g, ()):  # 对方也随行自己 = 孪生轴，不是归属关系
+                continue
+            out.setdefault(g, host)
     return out
+
+
+def _axes_twins(manifest: object) -> dict[str, set[str]]:
+    """孪生轴（双向随行）→ 互为伙伴的子图 gid；选中一个就连同它的孪生轴（画面重合）一起选。"""
+    follows = _follows(manifest)
+    return {
+        a: {b for b in gids if a in follows.get(b, ())}
+        for a, gids in follows.items()
+        if any(a in follows.get(b, ()) for b in gids)
+    }
 
 
 def _axes_key(gid: str, hosts: dict[str, str]) -> str:
@@ -762,8 +785,10 @@ def bulk_targets(manifest: object, rule: dict) -> list[tuple[dict, str]]:
     （批量把所有文字改成同一句没有意义）。manifest 顺序。`validate_proposal` 展开用、`effective_changes` 算覆盖率用，同一份。"""
     sel = rule["select"]
     roles = sel["roles"]
-    axes = set(sel.get("axes") or ())
     hosts = _axes_hosts(manifest)
+    axes = set(sel.get("axes") or ())
+    twins = _axes_twins(manifest)
+    axes |= {t for a in tuple(axes) for t in twins.get(a, ())}
     out: list[tuple[dict, str]] = []
     for e in _elements(manifest):
         if _hidden(e) or (roles != "all" and e.get("role") not in roles):

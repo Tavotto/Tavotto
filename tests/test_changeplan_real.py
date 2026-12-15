@@ -248,3 +248,57 @@ def test_real_worker_bulk_sets_every_font_to_7_across_all_six_subplots(env, tmp_
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=10)
+
+
+TWIN_SCRIPT = r"""
+from pathlib import Path
+import matplotlib
+matplotlib.use('Agg')
+import numpy as np, matplotlib.pyplot as plt
+OUT = Path(__file__).resolve().parent
+def main():
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7, 3), layout='constrained')
+    x = np.linspace(0, 10, 20)
+    a.plot(x, x); a.set_ylabel('Left A'); a.set_xlabel('x')
+    t = a.twinx(); t.plot(x, x**2, color='r'); t.set_ylabel('Right A')
+    sc = b.scatter(x, x, c=x); cb = fig.colorbar(sc, ax=b); cb.set_label('cb')
+    b.set_ylabel('Left B')
+    fig.savefig(OUT / 'fig.pdf')
+
+if __name__ == '__main__':
+    main()
+"""
+
+
+def test_real_worker_twinx_select_axes_keeps_own_elements_and_colorbar_host(tmp_path):
+    """真 manifest 里 twinx 的 `follow_gids` 是双向（axes_0 ↔ axes_2）、色条单向（axes_1 → axes_3）：
+    选 axes_0 时 axes_0 的轴标签一定在内（含孪生轴），选 axes_1 带上它的色条。（Codex P1）"""
+    real_dir = tmp_path / "real_twin"
+    real_dir.mkdir()
+    proc, render = _spawn_render(real_dir, TWIN_SCRIPT, "fig")
+    try:
+        manifest = render([])["manifest"]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+    follows = {e["gid"]: e.get("follow_gids") for e in manifest["elements"] if e["role"] == "axes"}
+    assert follows["axes_0"] == ["axes_2"] and follows["axes_2"] == ["axes_0"]  # 真实上游：双向
+    assert follows["axes_1"] == ["axes_3"] and not follows.get("axes_3")  # 色条：单向
+
+    def picked(axes):
+        rule = cp.clean_bulk(
+            [
+                {
+                    "comment_id": "a1",
+                    "select": {"roles": ["axis_label"], "axes": axes},
+                    "prop": "fontsize",
+                    "value": 7,
+                }
+            ]
+        )[0]
+        return {e["gid"] for e, _p in cp.bulk_targets(manifest, rule)}
+
+    assert {"axes_0.ylabel", "axes_2.ylabel"} <= picked(["axes_0"])
+    assert "axes_1.ylabel" not in picked(["axes_0"])
+    assert {"axes_1.ylabel", "axes_3.ylabel"} <= picked(["axes_1"])
