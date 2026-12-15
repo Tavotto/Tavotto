@@ -4243,6 +4243,7 @@ export default interface Resources {
           "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
           "expired": "这份授权已经到期",
           "invalid_code": "激活码不对，核对一下再试",
+          "local_storage": "授权文件未能保存到本机，可能已被安全软件拦截。请将 {{product}} 设为信任后重试",
           "network": "连不上授权服务器，检查网络后再试",
           "price_unavailable": "现在还不能购买，请稍后再试",
           "rate_limited": "试得太频繁了，过一会儿再试",

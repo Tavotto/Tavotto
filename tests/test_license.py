@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import stat
 import time
@@ -210,6 +211,42 @@ def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     first = p.read_bytes()
     lic.sign_body({"op": "refresh", "ts": 2})
     assert p.read_bytes() == first  # 第二次不换密钥
+
+
+@pytest.mark.parametrize("winerror", [None, 5])
+def test_device_key_write_failure_is_local_storage_and_logs_the_reason_without_path(
+    server, monkeypatch, caplog, winerror
+):
+    """TVM-VCKA：Windows 上设备密钥写不下去，以前回 client_error（界面「请稍后再试」，重试永远不会好）、日志也不说原因。
+    现在回 local_storage（界面提示安全软件拦截），日志带阶段码与 errno / winerror，不带路径；一个字节都没发出去。"""
+    cause = PermissionError(13, "Access is denied", str(lic._key_path()))
+    if winerror is not None:
+        cause.winerror = winerror
+
+    def deny(path, data, *, mode=None):
+        raise lic.atomicio.AtomicWriteError("replace_failed", "替换失败", path) from cause
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", deny)
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "activate", "ts": 1})
+    assert e.value.code == "local_storage"
+    assert server.calls == []
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "设备密钥写入失败 replace_failed EACCES" in text
+    assert ("winerror=5" in text) == (winerror is not None)
+    with pytest.raises(
+        lic.LicenseError
+    ) as e2:  # 用户点「激活」走的那条路：本机 500 + local_storage，不联网
+        lic.activate(CODE)
+    assert (e2.value.code, e2.value.status) == ("local_storage", 500)
+    assert server.calls == []
+    assert str(lic._key_path().parent) not in text and "Access is denied" not in text
+
+
+def test_server_cannot_claim_local_storage():
+    assert lic.classify(500, "local_storage") == "server"
+    assert lic.classify(400, "local_storage") == "client_error"
 
 
 # ---------------------------------------------------------------------------
@@ -753,7 +790,7 @@ def test_checkout_url_with_stripe_fragment_is_accepted(server):
 def test_failure_codes_are_the_adr_closed_set():
     assert set(lic.FAILURES) == {
         "invalid_code", "device_limit", "device_cooldown", "revoked", "expired", "price_unavailable",
-        "rate_limited", "network", "server", "client_error",
+        "rate_limited", "network", "server", "local_storage", "client_error",
     }  # fmt: skip
     assert set(lic.HTTP_STATUS) == set(lic.FAILURES)
     assert lic.OPS == {

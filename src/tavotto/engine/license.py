@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import errno
 import hashlib
 import json
 import logging
@@ -83,6 +84,7 @@ FAILURES: dict[str, bool] = {
     "rate_limited": True,
     "network": True,
     "server": True,
+    "local_storage": False,
     "client_error": False,
 }
 #: 失败码 → 本机 HTTP 状态（`/api/license/*` 用）
@@ -96,6 +98,7 @@ HTTP_STATUS: dict[str, int] = {
     "rate_limited": 429,
     "network": 502,
     "server": 502,
+    "local_storage": 500,
     "client_error": 400,
 }
 #: 设备签名的 op 闭集（服务端核对与端点一致）。`ai_task` 是内置 AI 网关开任务的那一次签名（ADR 0200 §四之一 A1，`hosted_ai.py` 用）
@@ -299,9 +302,27 @@ def _token_path():
     return config.data_path(DIR_NAME, TOKEN_FILE)
 
 
+def _write_reason(exc: BaseException) -> str:
+    """写失败的原因摘要给日志：AtomicWriteError 的阶段码 + errno 名 + Windows 错误号，**不含路径与系统说明原文**。"""
+    cause = (
+        exc.__cause__
+        if isinstance(exc, atomicio.AtomicWriteError) and exc.__cause__ is not None
+        else exc
+    )
+    stage = exc.code if isinstance(exc, atomicio.AtomicWriteError) else type(exc).__name__
+    num, win = getattr(cause, "errno", None), getattr(cause, "winerror", None)
+    parts = [
+        stage,
+        errno.errorcode.get(num, "") if isinstance(num, int) else "",
+        f"winerror={win}" if isinstance(win, int) else "",
+    ]
+    return " ".join(x for x in parts if x)
+
+
 def _signing_key(*, create: bool):
     """本机设备密钥。`create=False`（`has` / `status` 用）只读、不存在返回 None；`create=True` 首次使用时生成（32 字节种子，0600，目录 0700）。
-    PyNaCl 缺失 / 写不下去 → `client_error`（不用一次性密钥：那等于每次新设备）。"""
+    PyNaCl 缺失 → `client_error`；写不下去 → `local_storage`（重试也不会好，界面说「可能被安全软件拦截」，不说「稍后再试」；
+    TVM-VCKA）。不用一次性密钥：那等于每次新设备。"""
     try:
         from nacl.signing import SigningKey
     except ImportError:
@@ -326,9 +347,9 @@ def _signing_key(*, create: bool):
             except OSError:
                 pass
             atomicio.write_bytes(p, bytes(key), mode=0o600)
-        except OSError:
-            LOG.warning("高级版授权: 设备密钥写入失败")
-            raise _Failure("client_error") from None
+        except OSError as exc:
+            LOG.warning("高级版授权: 设备密钥写入失败 %s", _write_reason(exc))
+            raise _Failure("local_storage") from None
         return key
 
 
@@ -789,7 +810,7 @@ def _server_code(resp: diagsend._Response) -> str:
 
 def classify(status: int, server_code: str) -> str:
     """服务端错误 → `FAILURES` 的键。服务端 code 在闭集里直通（`network` 是客户端自己判的，服务端发了也不认）。"""
-    if server_code in FAILURES and server_code != "network":
+    if server_code in FAILURES and server_code not in ("network", "local_storage"):
         return server_code
     if status == 429:
         return "rate_limited"

@@ -32,6 +32,7 @@ const FAILURE_CODES: ReadonlySet<string> = new Set([
   'rate_limited',
   'network',
   'server',
+  'local_storage',
   'client_error',
 ])
 

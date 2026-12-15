@@ -11606,6 +11606,7 @@ export type LicenseFailureCode =
   | 'rate_limited'
   | 'network'
   | 'server'
+  | 'local_storage'
   | 'client_error'
 
 /** `perpetual` = 买断：在线服务已到期、本地功能永久可用（ADR 0230） */
