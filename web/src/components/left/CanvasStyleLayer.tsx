@@ -75,8 +75,8 @@ export function CanvasStyleLayer() {
   // 说得出的文字项优先；只剩已结束运行的 R 图时，直接说这一句
   const gapLine = !gaps
     ? ''
-    : gaps.entries.length
-      ? sp('nativeGaps', { count: gaps.entries.length })
+    : gaps.count
+      ? sp('nativeGaps', { count: gaps.count })
       : sp('nativeGapOffline', { count: gaps.offline })
   const gapDetail = gaps
     ? [...gaps.entries, ...(gaps.offline ? [sp('nativeGapOffline', { count: gaps.offline })] : [])].join('\n')

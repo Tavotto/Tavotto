@@ -79,7 +79,7 @@ import { useDocumentStore } from './documentStore'
 import { finishActiveGesture } from './gestureCoordinator'
 import { useInteractionStore } from './interactionStore'
 import { useMountedPngStore } from './mountedPngStore'
-import { nativePanelState, useNativeSessionStore } from './nativeSessionStore'
+import { nativePanelState, useNativeSessionStore, type NativePanelState } from './nativeSessionStore'
 import { useProfileStore } from './profileStore'
 import { exactPanelManifest, renderKeyOf, useRenderStore } from './renderStore'
 import { requestRender } from './renderScheduler'
@@ -112,13 +112,17 @@ const docNow = () => useDocumentStore.getState().doc
  */
 function manifestOf(p: PanelObject): Manifest | null {
   const renders = useRenderStore.getState()
-  if (p.fileKind === 'runtime') {
-    const profile = p.source?.captureSource === 'ggplot2' ? 'native' : useRuntimeAssetStore.getState().byId[p.fileId]?.profile
-    const sessions = useNativeSessionStore.getState().sessions
-    // 已结束或暂不可编辑的 native 图仍可以显示原来的预览，不能用它写新编辑。
-    if (nativePanelState(sessions, p.fileId, profile, !!renders.inconsistent[p.fileId])) return null
-  }
+  // 已结束或暂不可编辑的 native 图仍可以显示原来的预览，不能用它写新编辑。
+  if (nativeStateOf(p)) return null
   return exactPanelManifest(renders, p)
+}
+
+/** runtime 面板的 R 会话状态（非 runtime = null）；「会话是否结束」只问它，不从渲染可用性反推 */
+function nativeStateOf(p: PanelObject): NativePanelState {
+  if (p.fileKind !== 'runtime') return null
+  const profile = p.source?.captureSource === 'ggplot2' ? 'native' : useRuntimeAssetStore.getState().byId[p.fileId]?.profile
+  const sessions = useNativeSessionStore.getState().sessions
+  return nativePanelState(sessions, p.fileId, profile, !!useRenderStore.getState().inconsistent[p.fileId])
 }
 
 const recordOf = (id: string): ProfileRecord | undefined =>
@@ -435,6 +439,7 @@ function mergePlans(a: StylePlan, b: StylePlan): StylePlan {
       patches: [...have.patches, ...extra],
       overwrites: have.overwrites + pp.overwrites,
       unmappable: [...new Set([...have.unmappable, ...pp.unmappable])],
+      unmappableEls: [...new Set([...have.unmappableEls, ...pp.unmappableEls])],
     }
   }
   return {
@@ -1134,19 +1139,23 @@ const isNativeR = (p: PanelObject): boolean => p.fileKind === 'runtime' && p.sou
 
 /**
  * 画布样式没能作用到的 R 图内容（ADR 0224 修订，#2902）：`entries` 是样式里写了、但 R 图的这个元素没有对应入口的那些
- * （与 `planStyle` 的 `unmappable` 同一份）；`offline` 是 R 会话已结束、拿不到精确 manifest 的 R 图张数。
+ * （与 `planStyle` 的 `unmappable` 同一份）；`count` 是受影响的「面板 × 元素」处数（同名图例项在两张图里算两处、一个元素缺多个属性算一处）；
+ * `offline` 是 R 会话已结束（`nativePanelState` = 'offline'）的 R 图张数——会话还在跑、
+ * 刚收到新覆盖、还在等首次渲染的图只是暂时没有精确渲染，不算已结束。
  * 没绑 / 已脱离 / 没有 R 图 = null。界面只用它说一句话，不改任何东西。
  */
-export function nativeStyleGaps(doc: FigureDocument = docNow()): { entries: string[]; offline: number } | null {
+export function nativeStyleGaps(doc: FigureDocument = docNow()): { entries: string[]; count: number; offline: number } | null {
   const binding = canvasStyle(doc)
   if (!binding) return null
   const natives = panelsOf(doc).filter(isNativeR)
   if (!natives.length) return null
   const live = natives.filter((p) => manifestOf(p))
   const plan = planStyle(presetDelta(null, resolvedStyle(binding)), live, manifestOf, doc, false)
+  // 悬停明细按文字去重；显示的处数按 面板 + 元素 身份数（文字只是「元素标签 + 属性」，不是身份）
   const entries = [...new Set(plan.panels.flatMap((pp) => pp.unmappable))]
-  const offline = natives.length - live.length
-  return entries.length || offline ? { entries, offline } : null
+  const count = new Set(plan.panels.flatMap((pp) => pp.unmappableEls.map((e) => `${pp.panel.id}\u0000${e}`))).size
+  const offline = natives.filter((p) => nativeStateOf(p) === 'offline').length
+  return count || offline ? { entries, count, offline } : null
 }
 
 /**
