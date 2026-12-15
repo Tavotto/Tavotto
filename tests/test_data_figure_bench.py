@@ -556,3 +556,55 @@ def test_suite_recommend_refuses_key_file_at_parse_time(tmp_path):
     )
     assert done.returncode == 2 and "--suite recommend" in done.stderr
     assert "读不到" not in done.stderr  # 解析阶段就拒绝，没有去读那个文件
+
+
+def test_cli_flag_combinations_are_refused_without_any_request(tmp_path):
+    """`--cli`（订阅登录：本机 Codex / Claude Code CLI）只在 --real 且 --suite roles / layout 下、给了 --model 时可用；
+    别的组合在解析时就拒绝，`--max-calls` 不够也在发任何请求之前拒绝。"""
+    kf = key_file(tmp_path)
+    for args in (
+        ["--cli", "codex", "--model", "m", "--suite", "layout"],  # 没有 --real
+        ["--real", "--cli", "codex", "--suite", "layout", "--max-calls", "500"],  # 没有 --model
+        ["--real", "--cli", "codex", "--model", "m", "--max-calls", "500"],  # recipes 套件不支持
+        [
+            "--real",
+            "--cli",
+            "codex",
+            "--model",
+            "m",
+            "--suite",
+            "layout",
+            "--key-file",
+            str(kf),
+            "--max-calls",
+            "500",
+        ],
+        [
+            "--real",
+            "--cli",
+            "codex",
+            "--model",
+            "m",
+            "--suite",
+            "layout",
+            "--effort",
+            "low",
+            "--max-calls",
+            "500",
+        ],
+        ["--real", "--cli", "nope", "--model", "m", "--suite", "layout", "--max-calls", "500"],
+        [
+            "--real",
+            "--cli",
+            "codex",
+            "--model",
+            "m",
+            "--suite",
+            "layout",
+            "--max-calls",
+            "1",
+        ],  # 上限不够
+    ):
+        done = bench(tmp_path, *args)
+        assert done.returncode == 2, (args, done.stderr[-300:])
+        assert "真实模式" not in done.stderr, args
