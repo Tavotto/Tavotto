@@ -567,15 +567,17 @@ jobs:
       - name: Soak 与泄漏检测
         run: |
           set -euo pipefail
+          checks=()
           case "$LAB_MODE" in
             main)    N=100 ;;
             nightly) N=500 ;;
-            release) N=800 ;;
-            weekly)  N=800 ;;
+            # 三张图各有首尾两个 100 次窗口。这里只测后端，桌面 8 小时另验。
+            release|weekly) N=1000; checks=(--warmup 50 --check-stability) ;;
+            *) echo "::error::Unknown qualification mode"; exit 1 ;;
           esac
           ${{ steps.venv.outputs.python }} scripts/ci/soak.py \
             --python ${{ steps.venv.outputs.python }} \
-            --iterations "$N" --json "$RUNNER_TEMP/soak-metrics.json"
+            --iterations "$N" "${checks[@]}" --json "$RUNNER_TEMP/soak-metrics.json"
 
       # ── 性能 ─────────────────────────────────────────────────
       - name: 性能回归

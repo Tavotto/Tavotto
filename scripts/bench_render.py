@@ -233,13 +233,18 @@ def confirmed_edit(response: dict, patches: list[dict]) -> bool:
 def paired_preview(response: dict, patch: dict, paths: tuple[str, ...]) -> bool:
     """Check the actual path-font glyphs and both unchanged curves in this reply."""
     svg = response.get("svg")
-    if not paths or not isinstance(svg, str) or patch.get("prop") != "fontsize":
+    if not paths or not isinstance(svg, str):
         return False
     try:
         root = ET.fromstring(svg)
     except ET.ParseError:
         return False
-    if root.tag != "{http://www.w3.org/2000/svg}svg" or curve_paths(root) != paths:
+    return curve_paths(root) == paths and matching_glyphs(root, patch)
+
+
+def matching_glyphs(root: ET.Element, patch: dict) -> bool:
+    """Check the edited text group's scale and every referenced glyph in this SVG."""
+    if root.tag != "{http://www.w3.org/2000/svg}svg" or patch.get("prop") != "fontsize":
         return False
     titles = [g for g in root.findall(".//{*}g") if g.get("id") == patch.get("gid")]
     if len(titles) != 1:
