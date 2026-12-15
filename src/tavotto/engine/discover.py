@@ -1942,14 +1942,10 @@ def _register_locked(
     stem_aliases: dict[str, str] | None = None,
     on_written: Callable[[str], None] | None = None,
 ) -> dict:
-    path = registry.existing_registry_path(figures_dir)
-    try:
-        cfg = json.loads(path.read_text(encoding="utf-8")) if path else {}
-    except (OSError, ValueError):
-        cfg = {}
-    if not cfg:
-        cfg = {"version": 1, "scripts": {}}
-    scripts = cfg.setdefault("scripts", {})
+    # 读失败不代表空项目：此时写回会抹掉其它脚本的归属和用户的手工裁决。
+    found = registry.read_document(figures_dir)
+    cfg = found[1] if found is not None else {"version": 1, "scripts": {}}
+    scripts = cfg["scripts"]
     prev_entry = scripts.get(script) if isinstance(scripts.get(script), dict) else {}
     claimed = set(stems)
     if append:

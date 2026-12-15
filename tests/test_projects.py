@@ -294,6 +294,28 @@ def test_open_missing_dir_keeps_current(client, tmp_path, monkeypatch):
     assert m.default_project_path() == figs  # 当前项目不变
 
 
+def test_open_does_not_redraft_a_temporarily_unreadable_registry(client, tmp_path, monkeypatch):
+    current = _make_figs(tmp_path, "current")
+    m.open_project(str(current))
+    other = _make_figs(tmp_path, "other")
+    path = engine_registry.registry_path(other)
+    original = b'{"scripts":{"old.py":{"stems":["p1"],"notes":"manual"}}}'
+    path.write_bytes(original)
+    read = Path.read_text
+
+    def denied(p, *args, **kwargs):
+        if p == path:
+            raise PermissionError("denied")
+        return read(p, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    response = client.post("/api/projects/open", json={"path": str(other)})
+    assert path.read_bytes() == original
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "open_project_failed"
+    assert m.default_project_path() == current
+
+
 def test_create_project(client, tmp_path):
     target = tmp_path / "new_proj"
     resp = client.post("/api/projects/open", json={"path": str(target), "create": True})
