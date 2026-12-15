@@ -1,0 +1,251 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_1.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_1.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_1.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_2.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_2.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_2.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_2.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_2.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.legend.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.legend.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_3.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.legend.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.legend.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_4.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.title",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.xlabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.legend.texts_0",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.legend.texts_1",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.xticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_5.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_6.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_6.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_7.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_7.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_8.ylabel",
+     "prop": "fontfamily",
+     "value": "Arial"
+    },
+    {
+     "gid": "axes_8.yticks",
+     "prop": "fontfamily",
+     "value": "Arial"
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

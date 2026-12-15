@@ -1,0 +1,486 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_4.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_5.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_6.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_7.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_8.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_9.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_10.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.title",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.xlabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.ylabel",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.legend.texts_0",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.legend.texts_1",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_11.xticks",
+     "prop": "fontsize",
+     "value": 7
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

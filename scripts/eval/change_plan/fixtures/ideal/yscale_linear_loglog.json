@@ -1,0 +1,16 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0",
+     "prop": "yscale",
+     "value": "linear"
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}
