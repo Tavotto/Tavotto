@@ -228,6 +228,26 @@ describe('resetOverridesConfirmed：先问再清，同属性页的 resetOverride
     expect(past()).toHaveLength(0)
   })
 
+  it('写回之后又改了一笔（overrides ≠ 基线）：文件里仍有写回的修改，照样先确认（Codex #2967 P2）', async () => {
+    bake()
+    useDocumentStore.getState().commit(literal('再改一笔'), (d) => {
+      const o = d.objects.find((x) => x.id === 'p1') as PanelObject
+      o.overrides = [...o.overrides, { gid: 'axes_0.title', prop: 'color', value: '#ff0000' }]
+    })
+    const p = resetOverridesConfirmed('p1')
+    await flush()
+    expect(useUiStore.getState().confirm!.body.key).toBe('confirm.resetOverridesBodyBaked')
+    answerConfirm(false)
+    expect(await p).toBe(false)
+  })
+
+  it('文件写回后被外部改过（baked_current=false）：不再算写回，直接还原', async () => {
+    bake()
+    useAssetStore.setState((s) => ({ byId: { ...s.byId, 'Fig1.pdf': { ...s.byId['Fig1.pdf']!, baked_current: false } } }))
+    expect(await resetOverridesConfirmed('p1')).toBe(true)
+    expect(useUiStore.getState().confirm).toBeNull()
+  })
+
   it('普通修改：不弹确认直接还原，状态行给撤销，点撤销走 runUndoRedo 把修改请回来', async () => {
     const p = resetOverridesConfirmed('p1')
     expect(await p).toBe(true)

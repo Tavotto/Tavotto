@@ -7,7 +7,7 @@ import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
-import { isJustBakedBaselineOf } from '@/lib/bakedBaseline'
+import { hasCurrentBakedBaseline, isJustBakedBaselineOf } from '@/lib/bakedBaseline'
 import { engineTransport } from '@/lib/engineTransport'
 import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
@@ -2134,7 +2134,8 @@ function announceReset(panel: PanelObject, entry: HistoryEntry | undefined, sour
 export async function resetOverridesConfirmed(panelId: string): Promise<boolean> {
   const panel = findObject(panelId)
   if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return false
-  if (isJustBakedBaseline(panel)) {
+  // 文件里有写回的修改（写回后又改了几笔也算）就先确认：只看文件事实，不要求 overrides 与基线逐字相等
+  if (hasCurrentBakedBaseline(useAssetStore.getState().byId[panel.fileId])) {
     const ok = await askConfirm({
       title: msg('confirm.resetOverridesTitle', undefined, 'workspace'),
       body: msg('confirm.resetOverridesBodyBaked', undefined, 'workspace'),
