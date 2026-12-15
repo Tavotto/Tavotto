@@ -29,7 +29,9 @@ from support import (
 # import 就位，否则测试会写到真实的用户数据目录。单个用例仍各自 monkeypatch
 # 具体常量，这里只是兜底护栏。
 _DATA_DIR = tempfile.mkdtemp(prefix="tavotto-data-")
-os.environ.setdefault("TAVOTTO_DATA_DIR", _DATA_DIR)
+# **无条件**覆盖，不用 setdefault：开发者 / 会话自己 export 过 TAVOTTO_DATA_DIR（指向日常数据）时，
+# setdefault 会让整个会话写进那份真实数据（#2869）。与下面的 TAVOTTO_CONFIG_DIR 同一道理。
+os.environ["TAVOTTO_DATA_DIR"] = _DATA_DIR
 
 # 用户配置同理，而且**必须在 collection 之前**：`_isolated_user_config` 是 fixture，
 # 管不到 collection 时求值的模块级常量——`WORKER_PY = pool.find_worker_python()`
