@@ -189,6 +189,82 @@ def _standard_methods(value, known, names):
     )
 
 
+def _fixed_title_preview(state, manifest):
+    """Allow a temporary glyph scale only where resizing cannot reflow the axes.
+
+    The title is still rendered on every commit. Its SVG and manifest are never
+    synthesized here. The measured clearance bounds the automatic title lift
+    performed by Matplotlib when the descent would cross the axes.
+    """
+    fig = state.fig
+    if (
+        type(fig) is not Figure
+        or len(fig.axes) != 1
+        or fig.subfigs
+        or not _standard_methods(fig, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or not _standard_methods(fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS)
+        or type(fig.get_layout_engine()) not in (type(None), PlaceHolderLayoutEngine)
+        or fig.canvas.callbacks.callbacks.get("draw_event")
+    ):
+        return None
+    ax = fig.axes[0]
+    if (
+        type(ax) is not Axes
+        or ax.child_axes
+        or ax.callbacks.callbacks
+        or not _standard_methods(ax, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or type(ax.xaxis) is not XAxis
+        or type(ax.yaxis) is not YAxis
+        or "outline" in ax.spines
+        or ax.get_axes_locator() is not None
+        or ax.xaxis.get_ticks_position() not in ("bottom", "none")
+        or ax.xaxis.get_label_position() != "bottom"
+        or ax.yaxis.offsetText.get_text()
+        or ax._left_title.get_text()
+        or ax._right_title.get_text()
+    ):
+        return None
+    title = ax.title
+    if type(title) is not Text or not _standard_methods(title, _ARTIFACT_ARTISTS, _ARTIST_METHODS):
+        return None
+    gid = title.get_gid()
+    if (
+        not isinstance(gid, str)
+        or not gid
+        or state.index.get(gid) is not title
+        or not title.get_visible()
+        or not title.get_text()
+        or title.get_ha() != "center"
+        or title.get_va() != "baseline"
+        or title.get_rotation()
+        or title.get_usetex()
+        or title.get_wrap()
+        or title.get_path_effects()
+        or title.get_clip_path() is not None
+        or title.get_clip_box() is not None
+        or not _static_transform(title.get_transform())
+        or title.get_bbox_patch() is not None
+        or any(c in title.get_text() for c in ("\n", "\r", "$"))
+    ):
+        return None
+    elements = {e["gid"]: e for e in manifest["elements"] if e["gid"] in (gid, ax.get_gid())}
+    axes = elements.get(ax.get_gid(), {}).get("bbox")
+    meta = elements.get(gid, {})
+    box = meta.get("bbox")
+    anchor = meta.get("anchor")
+    if not (axes and box and anchor):
+        return None
+    clearance = axes[1] - anchor[1]
+    descent = box[1] + box[3] - anchor[1]
+    size = float(title.get_fontsize())
+    if not (clearance > descent > 0 and size > 0):
+        return None
+    limit = float(size * clearance / descent)
+    if math.isfinite(limit) and math.isfinite(size):
+        return {"gid": gid, "size_pt": size, "max_pt": limit}
+    return None
+
+
 def _static_transform(transform):
     pending, seen = [transform], set()
     while pending:
@@ -2114,6 +2190,14 @@ class LiveFigureSession:
             result["future_props"] = list(self.states[stem].future_props)
         if preview is not None:
             preview.update(verdict)
+            preview.pop("fixed_title", None)
+            if inline_svg and verdict["mode"] == previewbudget.MODE_VECTOR:
+                try:
+                    title = _fixed_title_preview(self.states[stem], result["manifest"])
+                except Exception:  # noqa: BLE001 — optional hint only, a custom artist may refuse introspection
+                    title = None
+                if title is not None:
+                    preview["fixed_title"] = title
         if inline_svg and verdict["mode"] != previewbudget.MODE_RASTER:
             # 读回磁盘那一份而不是另存一个内存缓冲：调用方拿到的与刚发布的那一代
             # `<stem>.svg` 逐字节相同，排障时不必怀疑「是不是两份」

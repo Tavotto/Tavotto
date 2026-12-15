@@ -763,9 +763,30 @@ export function retargetPreview(
   return true
 }
 
+/** 标题原始分组必须无变换。只容许同一节点上由我们写入的上一帧缩放。 */
+export function plainScaleBase(panelId: string, gid: string, node: Element): boolean {
+  const p = panels.get(panelId)
+  if (p?.transforms.has(gid)) {
+    return p.scales.has(gid) && p.baseNodes.get(gid) === node && p.baseTransforms.get(gid) === null
+  }
+  return !node.hasAttribute('transform')
+}
+
+/** 字号越过固定锚点范围时撤掉该项（包括还没写入 DOM 的那帧），其他预览不动。 */
+export function clearPreviewScale(panelId: string, gid: string): void {
+  const key = `t:${gid}`
+  const queued = pending.get(key)
+  if (queued?.kind === 'transform' && queued.panelId === panelId && queued.scale) pending.delete(key)
+  const p = panels.get(panelId)
+  if (!p?.scales.delete(gid)) return
+  p.transforms.delete(gid)
+  const node = p.baseNodes.get(gid)
+  if (node && findPanelSvg(panelId)?.contains(node)) restoreTransform(node, p.baseTransforms.get(gid) ?? null)
+}
+
 /**
- * 等比缩放预览：绕不动点 (ox, oy)（figure 分数、y 向下）放大 s 倍。只给图例整体
- * 缩放用——图例的字号、边距、行距、示意线长度按同一个倍数走（见
+ * 等比缩放预览：绕不动点 (ox, oy)（figure 分数、y 向下）放大 s 倍。供后端确认
+ * 锚点不动的单行标题和图例整体缩放用。图例的字号、边距、行距、示意线长度按同一个倍数走（见
  * `lib/legendScale`），画出来几乎就是线性缩放；子图缩放**不**用它（matplotlib
  * 重排后刻度和字号不跟着线性缩放，假预览会骗人）。
  */

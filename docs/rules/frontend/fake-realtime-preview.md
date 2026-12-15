@@ -43,8 +43,10 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
   看护：`canvas/dragReleaseSnapback.test.tsx`（**真渲染 PanelView**；`fakeRealtimeDrag.test` 手写
   innerHTML 摆 SVG，看不见这一层）。
 * **缩放预览只有一处**：`previewScale`（绕不动点的 `matrix(s,0,0,s,e,f) <原始>`，同样从 base
-  现算、同样前置于原始变换、`reattachPreview` 连同倍数一起重放）只给图例整体缩放用——
-  那里字号与间距同乘一个倍数，线性预览是准的；子图缩放仍然只给线框（matplotlib 重排后刻度与字号不跟着线性缩放，
+  现算、同样前置于原始变换、`reattachPreview` 连同倍数一起重放）。图例整体缩放时字号与间距同乘一个倍数。
+  单行标题仅在同次响应的 `preview.fixed_title` 确认布局和基线固定、字号处于可用范围内，且当前挂载的
+  SVG 变体与字形分组都一致时，才允许围绕 manifest 锚点预览。字号以外的待决修改、自动布局、旋转、
+  多行和数学文本等都走原有渲染。业务几何与导出仍只认正式结果。子图缩放仍然只给线框（matplotlib 重排后刻度与字号不跟着线性缩放，
   假预览会骗人，见 `startAxesDrag` 的注释）。
 * **改挂只有一处**：`retargetPreview` 把已提交、还在等权威渲染的预览改挂到另一版上（账本换版、
   只留平移、换等待目标），只在渲染 store 的同步回调里调用（早于 React 换 DOM）。现在只有图例
@@ -123,5 +125,5 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
 - `'none'` 策略仍写 `wantPatches`
 - `reattachPreview` 只在 DOM 真被换过时重放、认真正挂进 DOM 的那一版，几何交互同样只认已挂上的那一版（`useDisplayedExactManifest`）
 - 换一版 SVG 先解码它嵌的位图（`useDecodedSvg`）
-- 缩放预览只给图例（`previewScale`）
+- 缩放预览只给图例和由引擎确认锚点不动的单行标题（`previewScale`）
 - 「渲染中」普通重渲染过 700ms 才亮、只有 `cold` 算冷启动

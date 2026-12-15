@@ -5,7 +5,8 @@ import { pageValueOf } from '@/lib/stylePanelModel'
 import { pageField, pagePtLens } from '@/lib/stylePresets'
 import { canPreviewStyle } from '@/lib/svgStyle'
 import { clearOverride, clearOverrides, setOverride, setOverrides } from '@/store/actions'
-import { previewStyle } from '@/store/svgPreviewStore'
+import { fixedTitleScale } from '@/canvas/elementPreview'
+import { clearPreviewScale, flushPreviewFrame, previewScale, previewSession, previewStyle } from '@/store/svgPreviewStore'
 import type { PanelObject } from '@/types/document'
 import { useFieldGesture } from './elementWrite'
 import { propLabel } from './roles/registry'
@@ -87,7 +88,9 @@ export function useTextStyleAdapter(
     if (!fields.has(prop) || !count) return
     const value = lens.toScript(prop, pageValue)
     const previewables = elements.filter((e) => canPreviewStyle(e.role, prop))
-    if (previewables.length && !gesture.isOpen()) {
+    const titleSize = count === 1 && elements[0].role === 'title' && prop === 'fontsize'
+    const scale = titleSize ? fixedTitleScale(panel.id, elements[0].gid, value) : null
+    if ((previewables.length || scale) && !gesture.isOpen()) {
       gesture.start(
         translate('element.editProp', {
           ns: 'inspector',
@@ -98,6 +101,15 @@ export function useTextStyleAdapter(
     let previewed = previewables.length === count
     for (const e of previewables) {
       if (!previewStyle(e.gid, e.role, prop, value)) previewed = false
+    }
+    if (titleSize) {
+      const session = previewSession()
+      if (scale && session?.panelId === panel.id && !session.settled && !session.move) {
+        previewScale(elements[0].gid, scale.s, scale.ox, scale.oy)
+        // 键入后按回车 / 失焦只有一次定稿。先贴到当前帧，连续 scrub 仍逐帧合并。
+        if (immediate) flushPreviewFrame()
+        previewed = true
+      } else clearPreviewScale(panel.id, elements[0].gid)
     }
     const policy = previewed ? ('none' as const) : immediate
     if (count === 1) {
