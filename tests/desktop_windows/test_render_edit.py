@@ -1,6 +1,6 @@
 """Installed NSIS application, bundled runtime, real WebView2 and the example curves.
 
-Timings are Enter -> visible SVG geometry in the DOM. The subsequent frame is an
+Cold timings start at process launch. Edit timings start at Enter. A frame is an
 opportunity to paint, not confirmation by the display compositor. The nightly
 gate checks every edit, including the actual mounted SVG, independent of load.
 """
@@ -12,8 +12,12 @@ import math
 import os
 import platform
 import shutil
+import time
 from pathlib import Path
 
+import pytest
+
+from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
 
 # One observer per edit. Register before the trusted key event, so the first
@@ -123,7 +127,53 @@ window.__editResult = new Promise(resolve => {
 """
 
 
-def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
+# Record the first ready frame observed after driver attachment. Keep the time
+# to receive the observation separately. No reload in this measured process.
+COLD_DOM = r"""
+if (!window.__dwColdOpen) {
+  const state = window.__dwColdOpen = {attached: performance.now()};
+  const inspect = (frameTime) => {
+    const roots = document.querySelectorAll('[data-element-svg] > svg');
+    if (document.hidden || roots.length !== 1 ||
+        document.querySelectorAll('[data-authority="ready"]').length !== 1) {
+      requestAnimationFrame(inspect);
+      return;
+    }
+    const svg = roots[0];
+    const title = svg.querySelector('[id="axes_0.title"]');
+    if (!title?.getBoundingClientRect().width ||
+        !title.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) {
+      requestAnimationFrame(inspect);
+      return;
+    }
+    const first = performance.now();
+    const glyphs = [...title.querySelectorAll('use')];
+    const resolved = glyphs.length > 0 && glyphs.every(g => {
+      const id = g.getAttribute('xlink:href') || g.getAttribute('href');
+      return id?.startsWith('#') && svg.querySelector('#' + CSS.escape(id.slice(1)));
+    });
+    const paths = [0, 1].map(i => {
+      const matches = svg.querySelectorAll('[id="axes_0.lines_' + i + '"] > path');
+      if (matches.length !== 1 || !matches[0].getBoundingClientRect().width) return '';
+      return matches[0].getAttribute('d') || '';
+    });
+    const requests = performance.getEntriesByType('resource').filter(r =>
+      new URL(r.name).pathname === '/api/engine/render' && r.responseEnd > 0 &&
+      r.responseEnd <= first);
+    state.seen = {
+      first, readyOnAttach:frameTime === undefined, glyphs:glyphs.length, resolved,
+      distinct:paths[0] !== paths[1], vertices:paths.map(d => d.split('L').length),
+      renders:requests.map(r => [r.startTime, r.responseEnd]),
+    };
+  };
+  inspect();
+}
+const {attached, seen} = window.__dwColdOpen;
+return seen ? {attached, ...seen, age:performance.now() - seen.first} : null;
+"""
+
+
+def _copy_scripts(project_dir):
     source = Path(__file__).resolve().parents[2] / "examples" / "figures"
     for name in (
         "fig1_kinetics.py",
@@ -132,6 +182,66 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
         "tavotto_registry.json",
     ):
         shutil.copy2(source / name, project_dir / name)
+
+
+_COLD_COUNT = 60 if os.environ.get("TAVOTTO_DW_COLD_SERIES") == "1" else 1
+
+
+@pytest.mark.parametrize("ordinal", range(_COLD_COUNT))
+def test_installed_cold_open(desktop_app, project_dir, ordinal):
+    """Process launch to mounted, editable example. Includes script and WebDriver overhead."""
+    target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
+    row = {
+        "sha": os.environ.get("GITHUB_SHA"),
+        "os": platform.platform(),
+        "ordinal": ordinal,
+        "requested": _COLD_COUNT,
+        "clock": "process to observed WebView2 DOM, ms, includes script, excludes display",
+        "ok": False,
+    }
+    try:
+        # The harness resets WebView2 storage on the first launch by reloading.
+        # Do this on a different, script-free project before starting the clock.
+        row["stage"] = "isolate"
+        setup = project_dir.parent / "setup"
+        setup.mkdir()
+        shutil.copy2(project_dir / "Fig1_kinetics.pdf", setup)
+        desktop_app.launch("--open", str(setup))
+        assert desktop_app.close_window() == 0
+        assert not desktop_app.leftovers()
+        _copy_scripts(project_dir)
+        row["stage"] = "start"
+        d = desktop_app.launch("--open", str(project_dir), "--stem", "Fig1_kinetics")
+        start = desktop_app.started_ns
+        row["window_observed_ms"] = (desktop_app.window_seen_ns - start) / 1e6
+        row["driver_ready_ms"] = (time.perf_counter_ns() - start) / 1e6
+        row["stage"] = "canvas"
+        observed = d.wait_js(COLD_DOM, timeout=90, what="editable title and two curves")
+        total = (time.perf_counter_ns() - start) / 1e6
+        row.update(dom=observed, received_ms=total, observed_ms=total - observed["age"])
+        assert observed["resolved"] and observed["distinct"]
+        assert len(observed["vertices"]) == 2 and min(observed["vertices"]) > 2
+        assert observed["renders"], "no engine response for the newly opened project"
+        assert 0 <= observed["attached"] <= observed["first"]
+        assert 0 < row["window_observed_ms"] <= row["observed_ms"] <= total
+        row["stage"] = "autosave"
+        panel = d.js("return document.querySelector('[data-element-svg]')?.dataset.elementSvg")
+        assert panel
+        wait_on_disk(desktop_app.data_dir, panel)
+        row["stage"] = "close"
+        assert desktop_app.close_window() == 0
+        assert not desktop_app.leftovers()
+        row.update(stage="complete", ok=True)
+    finally:
+        if target:
+            out = Path(target)
+            out.mkdir(exist_ok=True, parents=True)
+            name = f"cold-open-{_COLD_COUNT}-{ordinal:02}.json"
+            (out / name).write_text(json.dumps(row), encoding="utf-8")
+
+
+def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
+    _copy_scripts(project_dir)
     d = desktop_app.launch("--open", str(project_dir))
     d.wait_js(
         """const card = document.querySelector('[data-card="Fig1_kinetics.pdf"]');

@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: "0 18 * * *"     # UTC 18:00 = 北京时间次日 02:00
   workflow_dispatch:
+    inputs:
+      cold_opens:
+        description: "Collect 60 extra process-cold WebView2 opens on the installed Windows app"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -1075,11 +1080,12 @@ jobs:
       # 全程不注入全局输入（SendInput 之类）：键鼠经 CDP 进渲染进程，窗口级动作按句柄投消息。
       - name: 真窗口用例（WebView2 + msedgedriver 附着，issue #542）
         if: matrix.python == 'none'
-        # 12 条实测约 4 分钟；每条另有 300 s 的看门狗（conftest.CASE_BUDGET_S）。这里的上限
+        # 常规套件每条有 300 s 的看门狗（conftest.CASE_BUDGET_S）。手动加测的 60 次也各自受限。这里的上限
         # 只为让卡死时后面的取证步骤还有机会跑，别把整条 job 拖到 timeout-minutes
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.cold_opens && 40 || 25 }}
         shell: pwsh
         env:
+          COLLECT_COLD_OPENS: ${{ inputs.cold_opens && 'true' || 'false' }}
           TAVOTTO_DESKTOP_WINDOW_REQUIRED: "1"
           TAVOTTO_WEBVIEW2_DEBUG_PORT: "9222"
           TAVOTTO_DW_ARTIFACTS: ${{ runner.temp }}\desktop-window
@@ -1129,6 +1135,18 @@ jobs:
             $env:TAVOTTO_MSEDGEDRIVER = $drv
             python -m pytest tests/desktop_windows -p no:cacheprovider -v -rA --junitxml $junit
             $rc = $LASTEXITCODE
+            if ($rc -eq 0 -and $env:COLLECT_COLD_OPENS -eq 'true') {
+              # 不让额外样本冲抵常规测试。单独收集、核对这 60 个进程和各自的清理结果。
+              $extra = Join-Path $env:RUNNER_TEMP "cold-opens.xml"
+              $env:TAVOTTO_DW_COLD_SERIES = "1"
+              python -m pytest tests/desktop_windows/test_render_edit.py::test_installed_cold_open -p no:cacheprovider -v -rA --junitxml $extra
+              if ($LASTEXITCODE -ne 0) { throw "安装版冷启动系列失败" }
+              $profile = [xml](Get-Content $extra -Raw -Encoding utf8)
+              $samples = @($profile.SelectNodes('//testcase'))
+              if ($samples.Count -ne 60 -or $profile.SelectSingleNode('//testcase/skipped')) {
+                throw "冷启动系列必须执行 60 个样本，不得跳过"
+              }
+            }
           } finally {
             Remove-ItemProperty $pol -Name (Split-Path $exe -Leaf) -ErrorAction SilentlyContinue
             Get-Process Tavotto -ErrorAction SilentlyContinue |
@@ -1145,7 +1163,16 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 26) { throw "真窗口用例执行了 $($cases.Count) 条，预期 26 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 27) { throw "真窗口用例执行了 $($cases.Count) 条，预期 27 条（加减用例时同步这里）" }
+
+      - name: 真窗口冷启动记录
+        if: always() && matrix.python == 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-cold-open-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-window/cold-open-*.json
+          if-no-files-found: error
+          retention-days: 14
 
       # 只上传固定样图每次按 Enter 后的几何和 SVG DOM 计时。截图等只在下方失败取证时上传。
       - name: 真窗口渲染记录

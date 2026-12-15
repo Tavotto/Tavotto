@@ -111,7 +111,9 @@ class DesktopApp:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self._release_tree()
-        self.proc = subprocess.Popen([str(self.exe), *args], env=self.env(), cwd=str(self.data_dir))
+        env = self.env()
+        self.started_ns = time.perf_counter_ns()
+        self.proc = subprocess.Popen([str(self.exe), *args], env=env, cwd=str(self.data_dir))
         deadline = time.monotonic() + timeout
 
         # ① 壳的主窗口（按 pid 过滤：只认这次起的这个进程）
@@ -121,6 +123,8 @@ class DesktopApp:
             if time.monotonic() > deadline:
                 raise TimeoutError("壳的主窗口一直没出现")
             time.sleep(0.25)
+
+        self.window_seen_ns = time.perf_counter_ns()
 
         # ② WebView2 的调试端点（策略打开的那个端口）
         while cdp_version(self.port) is None:

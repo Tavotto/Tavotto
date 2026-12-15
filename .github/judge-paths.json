@@ -30,6 +30,7 @@
     {"path": "scripts/bench_render.py", "why": "热编辑测量与字形、曲线验证"},
     {"path": "tests/test_render_reliability.py", "why": "渲染故障、HTTP 性能预算和主线测量的看护"},
     {"path": "tests/test_ci_qualification.py", "why": "实验室门禁、耐久、基线和泄漏的看护"},
+    {"path": "tests/desktop_windows/_app.py", "why": "安装版进程启动时间和窗口观测边界"},
     {"path": "tests/desktop_windows/test_render_edit.py", "why": "安装版真窗口渲染验收"},
     {"path": "tests/test_judge_guard.py", "why": "本分类器的看护"},
     {"path": "tests/test_third_party_notices.py", "why": "第三方许可证 / copyleft 门禁的看护"},
