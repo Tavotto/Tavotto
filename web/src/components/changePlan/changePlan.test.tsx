@@ -217,6 +217,10 @@ it('失败卡：一句灰字 + 一个下一步（没连 AI → 连接 AI；额�
   expect(q('[data-change-plan-run-script]')).toBeNull()
   expect(q('[data-change-plan-card]')!.textContent).toContain('超出单次额度')
   expect(q('[data-change-plan-card]')!.textContent).not.toContain('可以再试一次')
+  const runScript = vi.fn(async () => true)
+  useChangePlanStore.setState({ runScript })
+  act(() => act1().click())
+  expect(runScript).toHaveBeenCalledWith('a', { legacyOnly: true })
 
   put(fail('change_plan_native_unsupported'))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
