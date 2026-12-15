@@ -162,6 +162,8 @@ for chart_source in (
 from build_worker_runtime import (  # noqa: E402
     BuildError,
     check_runtime_dir,
+    engine_bytecode,
+    interpreter,
     runtime_source_dir,
     runtime_toc_problems,
 )
@@ -463,6 +465,10 @@ a = Analysis(
     module_collection_mode={name: "pyz+py" for name in RUNTIME_SOURCE_MODULES},
 )
 if _RUNTIME_AFTER_ANALYSIS is not None:
+    # 编译实际随包的引擎源码，缓存只在本次构建的 workpath 里生成，不进入 runtime。
+    a.datas += engine_bytecode(
+        interpreter(_RUNTIME_AFTER_ANALYSIS, _info), Path(workpath) / "engine-cache", a.datas,
+    )
     a.datas += Tree(str(_RUNTIME_AFTER_ANALYSIS), prefix="runtime")  # noqa: F821 — spec 作用域里的 PyInstaller 内置
 
 # 构建期闸门：来源在 runtime 下的 TOC 条目只许以 DATA 原样落进 runtime/——被依赖分析复制到 `_internal/`

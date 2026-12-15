@@ -974,6 +974,74 @@ def _engine_source_datas(*, include_chart=False):
     return datas
 
 
+def test_frozen_engine_bytecode_is_checked_and_read_only(tmp_path):
+    """Use the actual spec addition, load without compiling, then replace equal-sized source."""
+    from types import SimpleNamespace
+
+    spec = REPO / "packaging" / "tavotto.spec"
+    tree = ast.parse(spec.read_text(encoding="utf-8"))
+    (block,) = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name)
+        and node.test.left.id == "_RUNTIME_AFTER_ANALYSIS"
+    ]
+    source = tmp_path / "设计 root" / "sample.py"
+    source.parent.mkdir()
+    source.write_bytes(b"value = 12\n")
+    package = tmp_path / "dist" / "tavotto" / "engine"
+    package.mkdir(parents=True)
+    installed = package / source.name
+    shutil.copyfile(source, installed)
+    analysis = SimpleNamespace(
+        datas=[
+            (str(installed.relative_to(tmp_path / "dist")), str(source), "DATA"),
+            ("tavotto/resources/sample.py", str(source), "DATA"),
+        ]
+    )
+    namespace = {
+        **vars(brt),
+        "_RUNTIME_AFTER_ANALYSIS": tmp_path,
+        "_info": {},
+        "a": analysis,
+        "Tree": lambda *args, **kwargs: [],
+        "workpath": str(tmp_path / "build"),
+        "interpreter": lambda *args: Path(sys.executable),
+    }
+    exec(compile(ast.Module(body=[block], type_ignores=[]), str(spec), "exec"), namespace)
+    [(relative, cache_file, kind)] = [item for item in analysis.datas if item[0].endswith(".pyc")]
+    assert kind == "DATA"
+    cache = tmp_path / "dist" / relative
+    assert cache.parent == package / "__pycache__"
+    cache.parent.mkdir()
+    shutil.copyfile(cache_file, cache)
+    assert list(source.parent.iterdir()) == [source]
+    original = cache.read_bytes()
+    code = dedent("""
+        import importlib.machinery, sys
+        if sys.argv[2] == "12":
+            def fail(*args, **kwargs):
+                raise AssertionError("worker recompiled the packaged source")
+            importlib.machinery.SourceFileLoader.source_to_code = fail
+        sys.path.insert(0, sys.argv[1])
+        import sample
+        assert str(sample.value) == sys.argv[2]
+    """)
+    for value in (12, 34):
+        if value == 34:
+            stamp = installed.stat()
+            installed.write_bytes(b"value = 34\n")
+            os.utime(installed, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-c", code, str(package), str(value)],
+            check=True,
+            timeout=30,
+        )
+        assert cache.read_bytes() == original
+
+
 def _stage_engine_sources(internal, *, include_chart=False):
     """Copy the engine sources and the palette data from the spec into an isolated tree."""
     spec = REPO / "packaging" / "tavotto.spec"

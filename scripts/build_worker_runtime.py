@@ -838,6 +838,41 @@ def can_execute(python: Path) -> bool:
     return proc.returncode == 0
 
 
+def engine_bytecode(python: Path, work: Path, toc) -> list[tuple[str, str, str]]:
+    """为本次冻结包的引擎源码生成可搬迁的只读缓存，绝不改动源码树或 runtime。
+
+    外部 worker 看不到父进程的 PYZ。用内置解释器定魔数和缓存名，源码仍原样保留，
+    连同版本用户 Python 也要核对源码哈希后才能使用（安装时不依赖 mtime）。
+    """
+    sources = [
+        (name, str(src))
+        for name, src, kind in toc
+        if kind == "DATA" and Path(name).parent == Path("tavotto/engine") and name.endswith(".py")
+    ]
+    if not sources:
+        raise BuildError("冻结包没有可供 worker 加载的引擎源码")
+    code = """
+import importlib.util, json, os, py_compile, sys
+entries = []
+for name, src in json.load(sys.stdin.buffer):
+    cache = importlib.util.cache_from_source(name)
+    path = os.path.join(sys.argv[1], cache)
+    py_compile.compile(src, cfile=path, dfile=name, doraise=True,
+                       invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+    entries.append((cache, path))
+sys.stdout.buffer.write(json.dumps(entries).encode("ascii"))
+"""
+    proc = subprocess.run(
+        [str(python), "-I", "-B", "-S", "-c", code, str(work)],
+        input=json.dumps(sources).encode("ascii"),
+        capture_output=True,
+        timeout=120,
+    )
+    if proc.returncode:
+        raise BuildError(f"引擎预编译失败：{proc.stderr.decode('utf-8', 'replace')}")
+    return [(name, src, "DATA") for name, src in json.loads(proc.stdout)]
+
+
 def precompile(out: Path, target: dict) -> str:
     """把 site-packages 的 .py 预编译成 .pyc 随包发出。
 
