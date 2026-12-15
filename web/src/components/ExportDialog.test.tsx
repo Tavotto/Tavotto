@@ -4181,10 +4181,8 @@ describe('导出终局通知：关窗期间的结果不能无声', () => {
     jobWarnings = []
     await startThenClose()
     await finish({ status: 'done', outputs: [doneOut] })
-    // 全部成功：回执说「已导出 N 个文件」，带「查看文件 · 再次导出」，自己消失
-    expect(JSON.stringify(status().status)).toContain('exportedCount')
-    expect(status().statusAction).not.toBeNull()
-    expect(status().statusSecondaryAction).not.toBeNull()
+    expect(JSON.stringify(status().status)).toContain('export.exported')
+    expect(status().statusAction).toBeNull()
   })
 
   it('重复的终态快照只通知一次：用户关掉后同一结果不会再冒出来', async () => {
@@ -4677,16 +4675,12 @@ describe('预览信息完善（PR3）：结果块', () => {
     }
   })
 
-  it('浏览器里干净地全部成功：对话框同样收起；没有文件管理器，「查看文件」回到对话框里的结果（打开 / 下载链接只在那里，Codex #1466 P1）', async () => {
+  it('浏览器里干净地全部成功：对话框不自动收起，结果块照旧在里面——产物的打开 / 下载链接只在那里（Codex #1466 P1）', async () => {
     jobWarnings = []
     reveal.can = false
     try {
       await setup(9)
       await click(q('[data-export-start]')!)
-      expect(useUiStore.getState().exportOpen).toBe(false)
-      await act(async () => {
-        useUiStore.getState().statusAction!.run()
-      })
       expect(useUiStore.getState().exportOpen).toBe(true)
       expect(q('[data-export-result]')).toBeTruthy()
     } finally {
@@ -5209,13 +5203,8 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
     await click(button('开始导出')!)
-    // 全部成功：对话框自己收起，印记不再出现；从回执的「查看文件」回来，结果与详情仍在
-    expect(useUiStore.getState().exportOpen).toBe(false)
-    await act(async () => {
-      useUiStore.getState().statusAction!.run()
-    })
-    expect(useUiStore.getState().exportOpen).toBe(true)
-    expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
+    // 浏览器版不自动收起：印记照旧在，结果与详情在对话框里
+    expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
     expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')

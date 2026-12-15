@@ -17,7 +17,6 @@ import path from 'node:path'
 import type { Locator, Page, Request } from '@playwright/test'
 import { expect, openElementsTab, startApp, test } from './fixtures'
 import { card, expectPageNotShifted, openScanResultsFromPalette, pill, primary, workPanelRect } from './prepCard'
-import { showExportResult } from './exportResult'
 
 /**
  * 真实首跑资格（T11：C23 / C24 / C27）——真后端、真 worker、真浏览器，经产品的正式入口。
@@ -551,7 +550,7 @@ test(
     await exp.getByRole('button', { name: /开始导出/ }).click()
     const job = (await (await started).json()) as { export_dir?: string }
     expect(job.export_dir, 'start 回包里应当有导出目录').toBeTruthy()
-    await showExportResult(page, 240_000)
+    await expect(exp.locator('[data-export-result]')).toBeVisible({ timeout: 240_000 })
     const exportDir = job.export_dir!
     const pdfs = () =>
       (existsSync(exportDir) ? readdirSync(exportDir) : []).filter(

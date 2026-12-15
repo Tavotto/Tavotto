@@ -347,12 +347,7 @@ test('纯键盘走完核心闭环：开项目 → 编辑元素 → undo/redo →
   // 不能只找 `/\.pdf/`——文件名那一行在按导出**之前**就把 `Figure 1.pdf` 摆在
   // 那里当预览了，拿它当判据的话这一步不按也绿（空门禁）。
   // （结果现在是一句摘要；逐个文件折在「详情」里，展开才有文件链接）
-  // 全部成功时对话框自己收起、画布底部给回执；浏览器版「查看文件」= 重新打开对话框看结果。全程走键盘：Tab 到那颗按钮按回车
-  const receiptAction = page.locator('[data-toast-layout="pill"][data-status-tone="done"] [data-toast-action]')
-  await expect(receiptAction).toBeVisible({ timeout: 120_000 })
-  await tabTo(page, 'css=[data-toast-layout="pill"][data-status-tone="done"] [data-toast-action]')
-  await page.keyboard.press('Enter')
-  await expect(dialog.locator('[data-export-result]')).toBeVisible()
+  await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
   // 展开「详情」也走键盘：Tab 聚焦到折叠按钮，Space 展开（不用 locator.click()，
   // 否则「全程无鼠标」就是一句空话）
   const detailToggle = '[data-export-result] [data-notice-detail-toggle]'

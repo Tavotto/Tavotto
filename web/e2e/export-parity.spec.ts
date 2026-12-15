@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { showExportResult } from './exportResult'
 
 const python = process.env.TAVOTTO_WORKER_PYTHON || process.env.TAVOTTO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
 // At 127 dpi this width falls on a half pixel. The dialog must show the actual output dimensions.
@@ -358,7 +357,7 @@ for (const [scope, fileId] of [
       expect(copy.crop.x + copy.crop.w).toBeCloseTo(1, 8)
     }
     const job = await response.json()
-    await showExportResult(page, 120_000)
+    await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
     const result = await (await page.request.get(`${baseURL}/api/export/state${query}&job_id=${encodeURIComponent(job.job_id)}`)).json()
     expect(result.status).toBe('done')
     for (const format of ['png', 'svg']) {
@@ -446,7 +445,7 @@ test('transparent PNG preview reveals annotations below both the saved plot and 
   const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
   await dialog.locator('[data-export-start]').click()
   const job = await (await started).json()
-  await showExportResult(page, 120_000)
+  await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
   const result = await (await page.request.get(`${baseURL}/api/export/state${query}&job_id=${encodeURIComponent(job.job_id)}`)).json()
   expect(result.status).toBe('done')
   const out = result.outputs.find((o: { format: string }) => o.format === 'png')
@@ -542,7 +541,7 @@ test('a camera photo cropped on all four sides after flipping and rotating survi
   const started = page.waitForResponse(r => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST')
   await dialog.locator('[data-export-start]').click()
   const job = await (await started).json()
-  await showExportResult(page, 120_000)
+  await expect(dialog.locator('[data-export-result]')).toBeVisible({ timeout: 120_000 })
   const result = await (await page.request.get(baseURL + '/api/export/state' + query + '&job_id=' + encodeURIComponent(job.job_id))).json()
   const out = result.outputs.find((o: { format: string }) => o.format === 'png')
   expect(out?.status).toBe('done')

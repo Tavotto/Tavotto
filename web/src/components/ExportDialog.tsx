@@ -1807,11 +1807,11 @@ export function ExportDialog() {
     // 对话框开着：结果块就在眼前，不弹第二份——例外是**全部成功**：那一块不插进对话框（不位移），改由浮在
     // 对话框上面的胶囊说一声（见 `exportResultClean`）
     const clean = exportResultClean(job, editedDuringExport);
-    // 全部成功（不看能不能在文件管理器里显示）：对话框自己收起，画布底部一条回执说「已导出 N 个文件」。
+    // 桌面版全部成功：对话框自己收起（浏览器版产物要靠结果块里的打开 / 下载链接取，不收，见 `exportResultClean`），画布底部一条回执说「已导出 N 个文件」。
     // 有修改没写进 .py 的不收（那句话要留给结果块 / 胶囊，ADR 0171）
     const skippedInScript = job.outputs.reduce((n, o) => n + (o.script_report?.skipped.length ?? 0), 0);
     const collapse =
-      exportAllSucceeded(job, editedDuringExport) && skippedInScript === 0 && job.job_id !== jobAtMount.current;
+      clean && !!job.export_dir && skippedInScript === 0 && job.job_id !== jobAtMount.current;
     if (resultVisible && !clean && !collapse) return;
     const ui = useUiStore.getState();
     const view = {
@@ -1824,24 +1824,21 @@ export function ExportDialog() {
     const owner = { owner: EXPORT_STATUS_OWNER, action: view };
     const done = job.outputs.filter((o) => o.status === "done" && o.name);
     if (collapse && done.length) {
-      // 「查看文件」：桌面在文件夹中显示第一件；没有文件管理器（浏览器版）就回到对话框里的结果，那里有打开 / 下载链接
-      const dir = job.export_dir;
+      // 「查看文件」：在文件夹中显示第一件
+      const dir = job.export_dir!; // collapse 已保证有目录
       const first = done[0]!.name!;
-      const viewFiles =
-        dir && canRevealInFileManager()
-          ? {
-              label: msg("export.viewFiles", undefined, "dialogs"),
-              run: () => {
-                void revealExportedFile(dir, first).then((ok) => {
-                  if (!ok)
-                    useUiStore.getState().setStatus(
-                      literal(ex("revealFailed", { path: `${dir}/${first}` })),
-                      "error",
-                    );
-                });
-              },
-            }
-          : { ...view, label: msg("export.viewFiles", undefined, "dialogs") };
+      const viewFiles = {
+        label: msg("export.viewFiles", undefined, "dialogs"),
+        run: () => {
+          void revealExportedFile(dir, first).then((ok) => {
+            if (!ok)
+              useUiStore.getState().setStatus(
+                literal(ex("revealFailed", { path: `${dir}/${first}` })),
+                "error",
+              );
+          });
+        },
+      };
       ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
         owner: EXPORT_STATUS_OWNER,
         action: viewFiles,
@@ -3924,18 +3921,10 @@ const svgTextOutlined = (o: ExportOutput) =>
  * （`ResultBlock` 的摘要行与这里是同一个判据：`clean = failedCount === 0 && !note`）。
  */
 export function exportResultClean(job: ExportJob, edited: boolean): boolean {
-  // 只有桌面壳里胶囊才带得出「在文件夹中显示」：浏览器 / 远程服务器上，产物的打开 / 下载链接只在结果块的
-  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块
-  if (!canRevealInFileManager()) return false;
-  return exportAllSucceeded(job, edited);
-}
-
-/**
- * 全部成功的判据（不看环境）：作业 done、没被编辑过、每件产物都写出、没有警告 / 核验未通过 / 留意 / 文字转轮廓。
- * 核验的解读仍只有 `inspectionState()`。对话框收起去画布底部回执用它；`exportResultClean` 在它之上再加「桌面能显示」。
- */
-export function exportAllSucceeded(job: ExportJob, edited: boolean): boolean {
   if (job.status !== "done" || edited) return false;
+  // 只有桌面壳里胶囊才带得出「在文件夹中显示」：浏览器 / 远程服务器上，产物的打开 / 下载链接只在结果块的
+  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块、对话框也不自动收起
+  if (!canRevealInFileManager()) return false;
   const saved = job.outputs.filter(outputSaved);
   if (saved.length === 0 || saved.length !== job.outputs.length) return false;
   if ((job.warnings?.length ?? 0) > 0) return false;

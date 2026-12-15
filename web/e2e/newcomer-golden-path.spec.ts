@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { addSecondFigure, expect, test } from './fixtures'
-import { showExportResult } from './exportResult'
 
 /**
  * 新手黄金路径（渐进式编辑 P06）：普通编辑 → 排版往返 → 出版规范检查，三条各走一遍真实界面，
@@ -123,7 +122,7 @@ async function exportWith(page: Page, formats: string[], filename: string) {
     canvas?: { page_w_mm: number; page_h_mm: number }
   }
   const job = (await response.json()) as { export_dir: string }
-  await showExportResult(page, 240_000)
+  await expect(page.locator('[data-export-result]')).toBeVisible({ timeout: 240_000 })
   await expect(page.locator('[data-export-failed]')).toHaveCount(0)
   return { dir: job.export_dir, request, dialog }
 }
@@ -332,7 +331,7 @@ test('B：快编 → 回排版（图不重复）→ 加第二张图 → 选两�
   const ppi = out.request.ppi!
   expect(Math.abs(png.w - (out.request.canvas!.page_w_mm / 25.4) * ppi)).toBeLessThanOrEqual(1.5)
   expect(Math.abs(png.h - (out.request.canvas!.page_h_mm / 25.4) * ppi)).toBeLessThanOrEqual(1.5)
-  await page.keyboard.press('Escape')
+  await page.locator('[data-export-finish]').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // 快照 S1（磁盘上的自动保存）：两个对象，id 唯一
