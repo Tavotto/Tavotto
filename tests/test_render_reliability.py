@@ -233,6 +233,19 @@ def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
         bm.hot_budget({"rows": [row, row]}, 60)
 
 
+def test_lab_runs_benchmark_on_every_mode_including_scheduled_main():
+    import yaml
+
+    wf = Path(__file__).resolve().parents[1] / ".github/workflows/_lab-qualification.yml"
+    steps = yaml.safe_load(wf.read_text(encoding="utf-8"))["jobs"]["qualify"]["steps"]
+    (step,) = [s for s in steps if s.get("name") == "性能回归"]
+    # The caller in ci-infra dispatches main on a schedule. Its event is not a push.
+    assert "if" not in step
+    assert step.get("continue-on-error", False) is False
+    assert "scripts/ci/benchmark.py" in step["run"]
+    assert "--check-render-budget" in step["run"]
+
+
 def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, monkeypatch):
     import benchmark as bm
 
@@ -278,8 +291,13 @@ def test_quick_check_enforces_exact_edits_and_p95_without_lab_history(tmp_path, 
     assert not json.loads(report.read_text(encoding="utf-8"))["ok"]
     row["hot_samples"][1]["wall_ms"] = 300
     row["paired_previews"] -= 1
+    row["hot_samples"][9].update(manifest_layout_ms=4.5, path="sensitive", title="secret")
     assert bm.main(args) == 1
-    assert json.loads(report.read_text(encoding="utf-8"))["code"] == "unverified_render"
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["code"] == "unverified_render"
+    assert payload["render_samples"][9] == {"wall_ms": 55, "manifest_layout_ms": 4.5}
+    assert payload["render_samples"][2]["wall_ms"] == 300.1
+    assert payload["render_counts"]["paired_previews"] == 59
 
 
 def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, monkeypatch):
@@ -311,6 +329,16 @@ def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, mo
     row["hot_samples"][-4]["wall_ms"] = 300
     assert bm.main(args) == 0
     assert bm.load_baseline(tmp_path)["metrics"]["Fig1_kinetics.pdf::hot_wall_p95_ms"] == 300
+    previous = bm.load_baseline(tmp_path)
+    assert previous["render_budget"]["p95"] == 300
+    row["hot_samples"][-4]["wall_ms"] = 29
+    assert bm.main(["--mode", "release", "--check-render-budget", "--repeat", "60"]) == 0
+    result = json.loads((tmp_path / "reports/benchmark.json").read_text(encoding="utf-8"))
+    assert result["baseline_render_budget"] == previous["render_budget"]
+    assert result["render_budget"]["p95"] == 56
+    assert result["render_budget"]["p99"] == 301
+    assert result["baseline_metadata"] == {"sha": "abc"}
+    assert bm.load_baseline(tmp_path) == previous
     monkeypatch.setattr(bm, "check_environment", lambda: (False, {"reasons": ["busy"]}))
     row["hot_samples"][-4]["wall_ms"] = 29
     assert bm.main([*args, "--allow-contaminated"]) == 1

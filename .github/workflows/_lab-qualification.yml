@@ -581,15 +581,23 @@ jobs:
 
       # ── 性能 ─────────────────────────────────────────────────
       - name: 性能回归
-        if: env.LAB_MODE != 'main' || github.event_name == 'push'
         run: |
-          # **发行档不写基线**：候选版把基线覆盖掉的话，「和基线比」就变成了
-          # 「和自己比」，永远不会红。
+          set -euo pipefail
+          # main 已改为定时派发，ci-infra 的事件名无从判别被验的源码。每档都测。
+          # 只有当前主线可滚动基线。release、手动回放历史版本及过时的排队任务只比不写。
+          flags=(--mode "$LAB_MODE" --no-update)
+          if [[ "$LAB_MODE" == main ]]; then
+            ref=$(git ls-remote --exit-code --refs origin refs/heads/main)
+            if [[ "${ref%%[[:space:]]*}" == "$(git rev-parse HEAD)" ]]; then
+              flags=(--mode "$LAB_MODE")
+            else
+              echo "::notice::被验的提交并非当前主线，仅比较性能，不更新基线。"
+            fi
+          fi
           ${{ steps.venv.outputs.python }} scripts/ci/benchmark.py \
             --check-render-budget --repeat 60 \
             --python ${{ steps.venv.outputs.python }} \
-            --mode "$LAB_MODE" \
-            ${{ inputs.mode == 'release' && '--no-update' || '' }}
+            "${flags[@]}"
 
       # ── mutation（只在 weekly）──────────────────────────────────
       - name: Mutation testing
@@ -653,4 +661,3 @@ jobs:
       - name: 回收一次性环境
         if: always()
         run: rm -rf "$TAVOTTO_CI_STATE_ROOT/tmp/venv-run-${GITHUB_RUN_ID}"
-

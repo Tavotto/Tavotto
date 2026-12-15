@@ -37,6 +37,9 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
+sys.path.insert(0, str(_HERE.parent))
+
+import bench_render  # noqa: E402
 from _common import (  # noqa: E402
     CiError,
     ensure_layout,
@@ -164,6 +167,22 @@ HOT_P95_LIMIT_MS = 300
 HOT_METRIC = f"{SIMPLE_PANEL}::hot_wall_p95_ms"
 
 
+def render_evidence(raw: dict) -> dict:
+    """Keep the original order, including incomplete timings on failures. No source metadata."""
+    rows = [r for r in raw.get("rows", []) if r.get("id") == SIMPLE_PANEL]
+    if len(rows) != 1:
+        return {"render_panel_count": len(rows)}
+    row = rows[0]
+    counts = ("hot_n", "confirmed_hot_edits", "distinct_hot_edits", "paired_previews")
+    return {
+        "render_counts": {k: row[k] for k in counts if type(row.get(k)) is int},
+        "render_samples": [
+            bench_render.numeric_hot_sample(s) if isinstance(s, dict) else {}
+            for s in row.get("hot_samples") or []
+        ],
+    }
+
+
 def hot_budget(raw: dict, repeat: int) -> dict:
     """Necessary HTTP budget for the fixed two-curve fixture. This excludes WebView paint."""
     rows = [r for r in raw.get("rows", []) if r.get("id") == SIMPLE_PANEL]
@@ -181,7 +200,9 @@ def hot_budget(raw: dict, repeat: int) -> dict:
         or not 60 <= distinct <= repeat
         or row.get("export_ok") is not True
         or not row.get("svg_bytes", 0) > 0
+        or not isinstance(samples, list)
         or len(samples) != repeat
+        or not all(isinstance(s, dict) for s in samples)
     ):
         raise CiError("unverified_render", "样本数、热态字号、预览或导出未通过核对")
     wall = [sample.get("wall_ms") for sample in samples]
@@ -320,10 +341,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     tmp = Path(tempfile.mkdtemp(prefix="artifact-bench-", dir=str(root / "tmp")))
+    evidence = {}
     try:
         raw = measure(
             args.python, Path(args.figures), args.repeat, tmp / "raw.json", args.check_render_budget
         )
+        if args.check_render_budget:
+            evidence = render_evidence(raw)
         metrics = extract_metrics(raw)
         budget = hot_budget(raw, args.repeat) if args.check_render_budget else None
         if budget:
@@ -340,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "ok": False,
                 "code": exc.code,
+                **evidence,
                 "metadata": run_metadata(args.mode),
                 "environment": env_facts,
             },
@@ -366,6 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             root,
             {
                 "metrics": metrics,
+                "render_budget": budget,
                 "metadata": run_metadata(args.mode),
                 "environment": env_facts,
                 "regression_pct_threshold": REGRESSION_PCT,
@@ -378,6 +404,9 @@ def main(argv: list[str] | None = None) -> int:
         "gate_enforced": gate,
         "render_budget_enforced": args.check_render_budget,
         "render_budget": budget,
+        "baseline_render_budget": (baseline or {}).get("render_budget"),
+        "baseline_metadata": (baseline or {}).get("metadata"),
+        **evidence,
         "mode": args.mode,
         "environment": env_facts,
         "environment_clean": clean,
@@ -395,6 +424,12 @@ def main(argv: list[str] | None = None) -> int:
             f"双曲线图热编辑 HTTP（不含画布显示） · n={budget['n']} · "
             f"P50 {budget['p50']} ms · P95 {budget['p95']} ms · P99 {budget['p99']} ms"
         )
+        previous = payload["baseline_render_budget"]
+        if previous:
+            summary(
+                f"\n基线 `{payload['baseline_sha'][:12]}` · n={previous['n']} · "
+                f"P50 {previous['p50']} ms · P95 {previous['p95']} ms · P99 {previous['p99']} ms\n"
+            )
         summary(f"\n### {line}\n")
         print(line)
         if budget_failed:
