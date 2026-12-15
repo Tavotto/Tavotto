@@ -94,6 +94,7 @@ _TEXT_LOOK = {
     **{f"bbox_{p}": None for p in ("visible", "facecolor", "edgecolor", "linewidth", "alpha")},
     "bbox_pad": None,
     "bbox_rounded": None,
+    "bbox_centering": None,
 }
 _SHAPE = {
     "facecolor": "{o}.set_facecolor({v})",
@@ -1678,6 +1679,102 @@ def _stroke(t, enabled, color, width):
     t.set_path_effects(rest)
 
 
+def _tv_glyph_kind(ch):
+    # "cjk" / "west" / "other" (a script we cannot center); spaces, punctuation and symbols do not count.
+    import re
+
+    if re.match("[\\u2e80-\\u2eff\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]", ch):
+        return "cjk" if ch.isalnum() else None
+    if ch.isdigit():
+        return "west"
+    if ch.isalpha():
+        o = ord(ch)
+        return "west" if o < 0x0530 or 0x1E00 <= o <= 0x1FFF else "other"
+    return None
+
+
+def _tv_glyph_probe(text, s, fig):
+    # matplotlib's own layout box, in pixels, relative to the baseline of the last line.
+    from matplotlib.text import Text
+    from matplotlib.transforms import IdentityTransform
+
+    p = Text(0, 0, s)
+    p.update_from(text)  # font, line spacing, math parsing: the public way to carry them over on 3.8-3.11
+    p.set_parse_math(text.get_parse_math())  # update_from does not copy it
+    p.set_rotation(0)
+    p.set_horizontalalignment("left")
+    p.set_verticalalignment("baseline")
+    p.set_transform(IdentityTransform())
+    p.set_figure(fig)
+    return Text.get_window_extent(p)
+
+
+def _tv_glyph_gap(fp, dpi):
+    # linespacing="normal" (matplotlib 3.11+): multi-line text gets half the font's line gap above each line.
+    from matplotlib.font_manager import findfont, get_font
+
+    font = get_font(findfont(fp))
+    scale = fp.get_size_in_points() * dpi / 72 / font.get_sfnt_table("head")["unitsPerEm"]
+    for table, key in (("OS/2", "sTypoLineGap"), ("hhea", "lineGap")):
+        found = font.get_sfnt_table(table)
+        if found is not None:
+            return found[key] * scale
+    return 0.0
+
+
+def _tv_glyph_span(text, y0, height):
+    # The box centred on the letters: H for Latin and digits, the ink of the CJK ideograph for CJK, both for mixed.
+    # Anything we cannot measure keeps matplotlib's own box.
+    try:
+        from matplotlib.textpath import TextToPath
+
+        if text is None or text.get_usetex() or text.get_wrap():
+            return y0, height
+        s = text.get_text()
+        kinds = [k for k in map(_tv_glyph_kind, s) if k]
+        if not s or "other" in kinds:
+            return y0, height
+        fig = text.get_figure()
+        while fig is not None and getattr(fig, "figure", None) not in (None, fig):
+            fig = fig.figure
+        if fig is None or height <= 0:
+            return y0, height
+        ls = getattr(text, "get_linespacing", None)
+        ls = ls() if callable(ls) else None
+        lines = s.split("\\n")
+        below = -_tv_glyph_probe(text, s, fig).y0
+        above = _tv_glyph_probe(text, lines[0], fig).y1
+        if len(lines) > 1 and ls == "normal":
+            above += _tv_glyph_gap(text.get_fontproperties(), fig.dpi) / 2
+        refs = [r for r, k in (("H", "west"), ("\\u4e2d", "cjk")) if k in kinds] or ["H"]
+        fp = text.get_fontproperties().copy()
+        px = fig.dpi / 72
+        ink = [TextToPath().get_text_width_height_descent(r, fp, ismath=False)[1:] for r in refs]
+        top = y0 + height - above + max(h - d for h, d in ink) * px
+        bottom = y0 + below - max(d for _, d in ink) * px
+        mid = 0.5 * (top + bottom)
+        half = max(y0 + height - mid, mid - y0)
+        return mid - half, 2.0 * half
+    except Exception:
+        return y0, height
+
+
+def _tv_glyph_style(rounded, pad, text):
+    # Box style centred on the letters (see _tv_glyph_span).
+    from matplotlib.patches import BoxStyle
+
+    parent = BoxStyle.Round if rounded else BoxStyle.Square
+
+    class Glyph(parent):
+        _tv_glyph = True
+
+        def __call__(self, x0, y0, width, height, mutation_size):
+            y0, height = _tv_glyph_span(text, y0, height)
+            return parent.__call__(self, x0, y0, width, height, mutation_size)
+
+    return Glyph(pad=pad)
+
+
 def _bbox(t, prop, value):
     # Same as the editor: a box made here starts out invisible, only "visible" shows it.
     from matplotlib.patches import BoxStyle
@@ -1697,7 +1794,7 @@ def _bbox(t, prop, value):
             )
         )
         patch = t.get_bbox_patch()
-    if prop in ("pad", "rounded"):
+    if prop in ("pad", "rounded", "centering"):
         style = patch.get_boxstyle()
         # Always derive from the script's own box style (a custom subclass, larrow, ...), kept on the patch
         # with the style we last wrote; a style that is neither means the script set a new one since.
@@ -1706,11 +1803,16 @@ def _bbox(t, prop, value):
             base = style
         pad = float(getattr(style, "pad", 0.3))
         rounded = isinstance(style, BoxStyle.Round)
+        centering = "glyph" if getattr(style, "_tv_glyph", False) else "layout"
         if prop == "pad":
             pad = max(0.0, float(value))
-        else:
+        elif prop == "rounded":
             rounded = bool(value)
-        if rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
+        else:
+            centering = value
+        if centering == "glyph":
+            patch.set_boxstyle(_tv_glyph_style(rounded, pad, t))
+        elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
             import copy
 
             kept = copy.copy(base)
