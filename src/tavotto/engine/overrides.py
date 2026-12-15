@@ -928,12 +928,28 @@ def font_display_names(families, *, read_labels=None) -> dict[str, str]:
     """
     from matplotlib import font_manager
 
+    # ttflist 来自无序的系统文件集合。同一个族的多个字重可能有不同的中文
+    # name 记录。只为下拉取一张直立、接近常规字重的代表脸，平局按文件与
+    # 集合索引稳定选取。绝不重排真实注册表或改变绘制时的 Matplotlib 匹配。
+    def display_order(entry):
+        try:
+            weight = font_manager.fontManager.score_weight("normal", entry.weight)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            weight = 1.0
+        return (
+            getattr(entry, "style", None) != "normal",
+            weight,
+            str(entry.fname),
+            entry_face_index(entry),
+        )
+
     wanted = set(families)
+    entries = (e for e in font_manager.fontManager.ttflist if str(e.name) in wanted)
     out: dict[str, str] = {}
     done: set[str] = set()
-    for entry in font_manager.fontManager.ttflist:
+    for entry in sorted(entries, key=display_order):
         name = str(entry.name)
-        if name not in wanted or name in done:
+        if name in done:
             continue
         done.add(name)
         try:

@@ -229,6 +229,49 @@ def _run(code: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+def test_display_label_uses_a_stable_representative_without_reordering_font_matching(tmp_path):
+    """Two faces can report different translations for the same family, even in one TTC."""
+    probe = r"""
+import dataclasses
+import sys
+sys.path.insert(0, sys.argv[1])
+from matplotlib import font_manager as fm
+import overrides
+
+family = "Example translated family"
+plain = next(e for e in fm.fontManager.ttflist if e.name == "DejaVu Sans")
+regular = dataclasses.replace(plain, name=family, weight=400, style="normal", fname="z-Regular.ttf")
+bold = dataclasses.replace(regular, weight=700, fname="a-Bold.ttf")
+def label(entry):
+    return {family: "测试族" if entry is regular else "测试族粗体"}
+for order in ([bold, regular], [regular, bold]):
+    fm.fontManager.ttflist = order.copy()
+    reads = []
+    def read(entry):
+        reads.append(entry)
+        return label(entry)
+    assert overrides.font_display_names([family], read_labels=read) == {family: "测试族"}
+    assert reads == [regular]
+    assert fm.fontManager.ttflist == order
+
+# Equal weights. Distinguish faces by file and collection index even on older Matplotlib.
+from types import SimpleNamespace
+def face(path, index):
+    return SimpleNamespace(name=family, weight=400, style="normal", fname=path, index=index)
+def read_index(entry):
+    return {family: str((entry.fname, entry.index))}
+faces = [face("b.ttc", 1), face("a.ttc", 3), face("a.ttc", 2)]
+for order in [faces, list(reversed(faces))]:
+    fm.fontManager.ttflist = order.copy()
+    assert overrides.font_display_names([family], read_labels=read_index) == read_index(faces[2])
+    assert fm.fontManager.ttflist == order
+print("OK")
+"""
+    out = _run(probe, str(tmp_path))
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().endswith("OK")
+
+
 def test_manifest_reads_a_face_once_across_coverage_aliases_and_display_names(tmp_path):
     probe = (
         """
