@@ -51,13 +51,30 @@ window.__editResult = new Promise(resolve => {
       blur = performance.now() - start;
       transformedAtBlur = before.isConnected && before.hasAttribute('transform');
     }, {once:true, capture:true});
-    requestAnimationFrame(() => { frame = performance.now() - start; });
+    // A transform at blur is not necessarily still present at the next paint.
+    // Sample the original and replacement nodes separately, retaining the same
+    // mutation-based latency metric even when the frame sample differs.
+    const checkpoints = {};
+    const observe = (name, node) => {
+      const visible = !!node?.getClientRects().length;
+      const delta = visible ? node.getBoundingClientRect().width - width : null;
+      checkpoints[name] = {
+        elapsed: performance.now() - start, visible, delta, same: node === before,
+        transformed: !!node?.hasAttribute('transform'), mounted: before.isConnected,
+      };
+    };
+    requestAnimationFrame(() => {
+      frame = performance.now() - start;
+      observe('frame', title());
+      requestAnimationFrame(() => observe('nextFrame', title()));
+    });
     let first = null;
     let preview = null;
     const observer = new MutationObserver(records => {
       if (mutation === null && records.some(r => r.target === before && r.attributeName === 'transform'))
         mutation = performance.now() - start;
       const current = title();
+      if (mutation !== null && !checkpoints.mutation) observe('mutation', current);
       if (!current || !current.getClientRects().length) return;
       if (first === null && Math.abs(current.getBoundingClientRect().width - width) > 1)
         first = performance.now() - start;
@@ -87,7 +104,7 @@ window.__editResult = new Promise(resolve => {
           new URL(entry.name, location.href).pathname === '/api/engine/render');
         const resource = entries.length === 1 ? entries[0] : null;
         resolve({
-          size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame,
+          size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame, checkpoints,
           requestStart: resource ? resource.startTime - start : null,
           responseEnd: resource ? resource.responseEnd - start : null,
           stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')

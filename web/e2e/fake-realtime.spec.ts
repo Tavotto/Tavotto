@@ -727,20 +727,38 @@ test('渲染和写盘都在途时关闭页面，重开保留主版本并允许�
   await expect(page.locator('[data-authority="ready"]')).toBeVisible()
   expect(await readSizes(page)).toEqual([12.7])
 
-  // 两个屏障都消费到这次修改。旧版写盘已成功，这次 PUT 和 render 都不交给后端。
-  const held: Route[] = []
-  const holdEdit = async (route: Route) => {
-    if (hasSize(route.request().postData(), 13.4)) held.push(route)
-    else await route.continue()
-  }
-  await page.route('**/api/engine/render**', holdEdit)
-  await page.route('**/api/autosave/**', holdEdit)
+  // 关页时 Chromium 可以把 page.route 暂停的请求放行，导致 PUT 已经成功，
+  // 重开当然没有恢复提示。把屏障放在本页 fetch 交给网络之前，两个调用一直在等，
+  // 关掉这页就连同它们一起销毁。下次打开仍走真实网络。
+  const held: string[] = []
+  await page.exposeFunction('holdTitleEdit', (method: string, body: string) => {
+    if (!hasSize(body, 13.4)) return false
+    held.push(method)
+    return true
+  })
+  await page.evaluate((slot) => {
+    const { holdTitleEdit } = window as typeof window & {
+      holdTitleEdit: (method: string, body: string) => Promise<boolean>
+    }
+    const send = window.fetch
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      const path = new URL(url, location.href).pathname
+      if (((path === slot && init?.method === 'PUT') ||
+        (path === '/api/engine/render' && init?.method === 'POST')) &&
+        typeof init.body === 'string' && await holdTitleEdit(init.method, init.body)) {
+        return new Promise<Response>(() => {})
+      }
+      return send(input, init)
+    }
+  }, slot)
   await setSize(13.4)
-  await expect.poll(() => held.map(r => r.request().method()).sort()).toEqual(['POST', 'PUT'])
+  await expect.poll(() => [...held].sort()).toEqual(['POST', 'PUT'])
   const copy = await page.evaluate(id => localStorage.getItem('tavotto.autosave.' + id), docId)
   expect(hasSize(copy, 13.4)).toBe(true)
   const context = page.context()
   await page.close({ runBeforeUnload: false })
+  expect(await readSizes(page)).toEqual([12.7])
 
   // 第一次只恢复到内存，模拟确认保存前再次退出。第二次仍须有同一份可恢复的编辑。
   for (const confirm of [false, true]) {
