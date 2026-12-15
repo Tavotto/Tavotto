@@ -168,6 +168,7 @@ from overrides import (
     entry_face_index,
     errorbar_linewidth_members,
     fallback_tail,
+    font_display_labels,
     font_display_names,
     font_face_index,
     font_file_key,
@@ -2126,17 +2127,24 @@ def _has_chinese_font_codepoint(codepoints: Iterable[int]) -> bool:
 
 
 @lru_cache(maxsize=4096)
-def _face_is_latin_only(key: tuple) -> bool:
+def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
     try:
         # Coverage scans touch every installed face; do not retain FT2Font objects
-        # in the rendering cache. Only the boolean result is cached here.
+        # in the rendering cache. Cache only the decision and localized labels.
         face = open_font_face(key[0], key[-1])
+    except (RuntimeError, ValueError, OSError):
+        return False, {}
+    try:
+        labels = font_display_labels(face)
+    except (RuntimeError, ValueError, OSError):
+        labels = {}
+    try:
         # Common CJK fonts can be rejected before allocating their huge cmaps.
         if any(face.get_char_index(cp) for cp in (0x4E2D, 0x6587, 0x3001, 0x3002, 0xFF0C, 0x20000)):
-            return False
-        return not _has_chinese_font_codepoint(face.get_charmap())
+            return False, labels
+        return not _has_chinese_font_codepoint(face.get_charmap()), labels
     except (RuntimeError, ValueError, OSError):
-        return False
+        return False, labels
 
 
 def installed_latin_only_families() -> tuple[str, ...]:
@@ -2147,8 +2155,9 @@ def installed_latin_only_families() -> tuple[str, ...]:
     """
     installed_font_families()
     chains = tuple(tuple(mpl.rcParams[f"font.{g}"]) for g in _GENERIC_FAMILIES)
+    stamps: dict = {}
     faces = tuple(
-        (str(e.name), font_file_key(e.fname, entry_face_index(e)))
+        (str(e.name), font_file_key(e.fname, entry_face_index(e), stamps=stamps))
         for e in font_manager.fontManager.ttflist
     )
     return _installed_latin_only_families(sync_font_caches(), chains, faces)
@@ -2163,7 +2172,7 @@ def _installed_latin_only_families(
         grouped.setdefault(family, []).append(key)
     safe = set()
     for family, entries in grouped.items():
-        if all(_face_is_latin_only(key) for key in entries):
+        if all(_face_metadata(key)[0] for key in entries):
             safe.add(family)
     for generic, chain in zip(_GENERIC_FAMILIES, chains):
         # A generic can resolve to any registered member as style/weight changes.
@@ -2186,7 +2195,11 @@ def installed_font_display_names() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def _installed_font_display_names(_generation: tuple) -> dict[str, str]:
-    return font_display_names(installed_font_families())
+    def read_labels(entry):
+        key = font_file_key(entry.fname, entry_face_index(entry))
+        return _face_metadata(key)[1]
+
+    return font_display_names(installed_font_families(), read_labels=read_labels)
 
 
 def _family_faces_attr() -> dict:

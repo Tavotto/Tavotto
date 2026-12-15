@@ -910,7 +910,16 @@ def register_font_name_aliases() -> int:
     return len(added)
 
 
-def font_display_names(families) -> dict[str, str]:
+def font_display_labels(face) -> dict[str, str]:
+    """同一张脸可能登记了多个族名，各自取同一 nameID 下的中文显示名。"""
+    records = _family_records(face)
+    if not any(_zh_rank(plat, lang) is not None for _, plat, lang, _, _ in records):
+        return {}
+    names = {r[3] for r in records}
+    return {name: label for name in names if (label := _zh_display_name(name, records))}
+
+
+def font_display_names(families, *, read_labels=None) -> dict[str, str]:
     """{matplotlib 认的族名: 中文显示名}——只收有中文名且与原名不同的。
 
     只用于**显示**：写进 override、交给 `set_fontfamily` 的仍是原名（英文名才是
@@ -928,7 +937,12 @@ def font_display_names(families) -> dict[str, str]:
             continue
         done.add(name)
         try:
-            zh = _zh_display_name(name, _family_records(_font_face(entry)))
+            labels = (
+                read_labels(entry)
+                if read_labels is not None
+                else font_display_labels(_font_face(entry))
+            )
+            zh = labels.get(name)
         except (OSError, RuntimeError, ValueError):
             continue
         if zh:
@@ -1287,7 +1301,7 @@ def font_face_index(path) -> int:
     return int(getattr(path, "face_index", 0) or 0)
 
 
-def font_file_key(path, face_index: int | None = None) -> tuple:
+def font_file_key(path, face_index: int | None = None, *, stamps: dict | None = None) -> tuple:
     """按字体（文件, 面）缓存的**唯一**键：文件本身，不是脚本写的那串路径。native 会话里
     两次 `plt.show()` 之间脚本可以换 cwd，同一个相对 fname（`fonts/main.ttf`）指的就是另一个
     文件；同一个文件被原地换掉（字节变了）也要重新读。字体集（`.ttc` / `.otc`）里不同的脸
@@ -1297,11 +1311,18 @@ def font_file_key(path, face_index: int | None = None) -> tuple:
     本模块的 `_FILE_FACE`、`manifest._FT_FONTS`。"""
     index = font_face_index(path) if face_index is None else int(face_index)
     path = os.path.abspath(os.fspath(path))
-    try:
-        st = os.stat(path)
-    except OSError:
-        return (path, index)
-    return (path, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size, index)
+    # A collection or an alias can contribute many entries to a single scan.
+    # The caller owns this snapshot and must discard it after that scan.
+    stamp = stamps.get(path) if stamps is not None else None
+    if stamp is None:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return (path, index)
+        stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+        if stamps is not None:
+            stamps[path] = stamp
+    return (path, *stamp, index)
 
 
 def open_font_face(path: str, index: int):
