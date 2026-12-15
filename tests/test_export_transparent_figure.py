@@ -571,3 +571,136 @@ def test_archive_background_strip_does_nothing_it_cannot_confirm():
     plt.close(fig2)
     # 配对 SVG 的几何对不上 PDF：一个也不摘
     assert archivebg.strip_backgrounds(pdf.getvalue(), other.getvalue())[:2] == (None, 0)
+
+
+def _archive_pair(build):
+    """用 `build(fig)` 画一张图，回 (pdf 字节, svg 字节)。"""
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure(figsize=(3, 2))
+    build(fig)
+    pdf, svg = io.BytesIO(), io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    fig.savefig(svg, format="svg")
+    plt.close(fig)
+    return pdf.getvalue(), svg.getvalue()
+
+
+def _filled_rects(data):
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    try:
+        return [
+            tuple(round(v, 1) for v in d["rect"])
+            for d in doc[0].get_drawings()
+            if d.get("fill") is not None and d.get("fill_opacity", 1) > 0
+        ]
+    finally:
+        doc.close()
+
+
+def test_archive_strip_keeps_a_data_bar_that_is_the_first_patch_of_an_axis_off_axes():
+    """`set_axis_off()` 的轴里第一个 patch_* 是 `clip_on=False` 的柱子不是图区底：保留它，并如实报「应摘」多于「摘掉」。"""
+    from matplotlib.patches import Rectangle
+
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.set_axis_off()
+        ax.add_patch(
+            Rectangle(
+                (0.1, 0.0), 0.3, 0.7, facecolor="#cc3311", clip_on=False, transform=ax.transAxes
+            )
+        )
+
+    pdf, svg = _archive_pair(build)
+    before = _filled_rects(pdf)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1  # 页面底摘了；那根柱子不能证明是图区底，保留并计入「应摘」
+    after = _filled_rects(stripped)
+    assert len(after) == len(before) - 1
+    # 红柱仍在
+    doc = pymupdf.open(stream=stripped, filetype="pdf")
+    try:
+        reds = [
+            d for d in doc[0].get_drawings() if d.get("fill") and abs(d["fill"][0] - 0.8) < 0.01
+        ]
+    finally:
+        doc.close()
+    assert len(reds) == 1
+
+
+def test_archive_strip_keeps_a_clip_off_bar_when_the_axes_patch_is_hidden():
+    """图区底被隐藏、轴与刻度仍在：第一个 patch_* 是柱子，刻度锚点不会都落在它的边上，保留。"""
+    from matplotlib.patches import Rectangle
+
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.patch.set_visible(False)
+        ax.set_xlim(0, 3)
+        ax.set_ylim(0, 3)
+        ax.add_patch(Rectangle((0.5, 0), 1.0, 2.0, facecolor="#cc3311", clip_on=False))
+
+    pdf, svg = _archive_pair(build)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1
+    doc = pymupdf.open(stream=stripped, filetype="pdf")
+    try:
+        reds = [
+            d for d in doc[0].get_drawings() if d.get("fill") and abs(d["fill"][0] - 0.8) < 0.01
+        ]
+    finally:
+        doc.close()
+    assert len(reds) == 1
+
+
+def test_archive_strip_still_removes_the_axes_patch_of_a_despined_plot():
+    """去掉边框线但刻度还在的常见图（despine）：刻度锚点仍挨着图区边界，图区底照常摘。"""
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.plot([0, 1], [0, 1])
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+
+    pdf, svg = _archive_pair(build)
+    _, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert (removed, wanted) == (2, 2)
+
+
+def test_archive_strip_reports_a_polar_axes_background_it_cannot_handle():
+    """极坐标等非矩形图区底认不出：不能算「完整成功」，应摘 > 摘掉，由调用方保留提示。"""
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6), projection="polar")
+        ax.plot([0, 1, 2], [1, 2, 1])
+
+    pdf, svg = _archive_pair(build)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1 and removed < wanted
+    assert stripped is not None
+
+
+def test_archive_strip_goes_through_the_pdfbackend_contract_not_pikepdf():
+    """engine 侧不 import pikepdf：PDF 改写经 `pdfbackend`（实现在 rendercore 适配层）。"""
+    import ast
+
+    from tavotto.engine import archivebg
+
+    tree = ast.parse(Path(archivebg.__file__).read_text(encoding="utf-8"))
+    imported = {
+        (n.module if isinstance(n, ast.ImportFrom) else a.name).split(".")[0]
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
+        for a in (n.names if isinstance(n, ast.Import) else [None])
+    }
+    assert "pikepdf" not in imported

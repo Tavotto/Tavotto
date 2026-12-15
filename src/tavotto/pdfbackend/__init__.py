@@ -192,6 +192,14 @@ def raster_kind_stats(path):
     return _impl().raster_kind_stats(path)
 
 
+def strip_pdf_background_rects(pdf_bytes, rects):
+    """摘掉存档 PDF 里与 `rects` 同一几何、没有剪裁的矩形填充，回 `(新字节 | None, 摘掉几个)`（#2863）。
+
+    只做内容流改写；**哪些矩形是页面底 / 图区底**由 `engine/archivebg` 读配对 SVG 判定。**不在 `__all__`**
+    （与 `raster_kind_stats` 同属契约外的工具，迁移契约与 U00 清单不动）。"""
+    return _impl().strip_pdf_background_rects(pdf_bytes, rects)
+
+
 def pdf_fonts(path):
     return _impl().pdf_fonts(path)
 
