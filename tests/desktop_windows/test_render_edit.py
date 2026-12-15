@@ -19,6 +19,7 @@ import pytest
 
 from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
+from support.installed_render import installed_render_stages
 
 # One observer per edit. Register before the trusted key event, so the first
 # synchronous transform cannot be missed by a WebDriver round trip.
@@ -240,6 +241,12 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
             obj for canvas in doc["canvases"] for obj in canvas["objects"] if obj["id"] == panel
         ]
         assert saved["type"] == "panel" and saved["fileId"] == "Fig1_kinetics.pdf"
+        row["saved_override_count"] = len(saved.get("overrides") or ())
+        # Read only this test's isolated app log, after the process and children exit.
+        # The script-free setup launch cannot supply a render for this stem.
+        row["stage"] = "timings"
+        stages = installed_render_stages(desktop_app.data_dir, "Fig1_kinetics", row["observed_ms"])
+        row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
         row.update(stage="complete", ok=True)
     finally:
         if target:

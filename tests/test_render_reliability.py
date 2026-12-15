@@ -587,3 +587,36 @@ def test_lab_cannot_average_away_missing_or_over_budget_panels(tmp_path, monkeyp
     rows.pop()
     assert bm.main(args) == 1
     assert bm.load_baseline(tmp_path) == snapshot
+
+
+def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path):
+    from support.installed_render import installed_render_stages
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    log = cache / "app.log"
+    timings = {"script_exec_ms": 12, "script_build_ms": 152, "server_ms": 730}
+
+    def line(stem, values):
+        return f"INFO app: 引擎渲染: {stem} 800ms（冷启动） timings={json.dumps(values)}\n"
+
+    other = line("line2", dict(timings, script_exec_ms=77))
+    good = line("line", dict(timings, unreported="excluded", handshake_ms=333.4))
+    log.write_text(other + good + line("line", {"server_ms": 29}), encoding="utf-8")
+    assert installed_render_stages(tmp_path, "line", 901) == dict(timings, handshake_ms=333.4)
+    for invalid in (
+        {"server_ms": 25},
+        dict(timings, script_exec_ms=True),
+        dict(timings, script_exec_ms=-8),
+        dict(timings, script_exec_ms=153),
+        dict(timings, script_build_ms=800),
+        dict(timings, server_ms=999),
+        dict(timings, server_ms=math.nan),
+        dict(timings, handshake_ms=math.inf),
+    ):
+        log.write_text(other + line("line", invalid) + good, encoding="utf-8")
+        with pytest.raises(ValueError):
+            installed_render_stages(tmp_path, "line", 901)
+    log.write_text(other, encoding="utf-8")
+    with pytest.raises(ValueError):
+        installed_render_stages(tmp_path, "line", 901)
