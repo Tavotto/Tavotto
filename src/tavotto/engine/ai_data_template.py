@@ -672,6 +672,39 @@ def composition_data(header, rows, x, ys):
     return {"cats": cats, "parts": parts}
 
 
+def share_data(header, rows, x, y, whole, one_whole):
+    """占比图的数据（ADR 0178 修订 2026-12-15）：换算成百分比，形状同 `composition_data`，另带 `order`（各段的名字，按叠的顺序）。
+    `one_whole`：只有一根柱（名字 = 计数列名），每个类别（行序）一段 = 计数 / 合计 × 100；`whole`：每行一根柱，两段 = 部分 / 整体 × 100 与
+    （整体 − 部分）/ 整体 × 100，第二段的名字是「整体列名 − 部分列名」。类别那一格为空、取值不是数、整体不是正数的行不画（校验通过的表里没有这种行）。"""
+    xi, yi = header.index(x), header.index(y)
+    wi = header.index(whole) if whole else None
+    good = []
+    for r in rows:
+        name = r[xi].strip()
+        kind, v = parse_cell(r[yi])
+        if not name or kind != "numeric" or v != v:
+            continue
+        w = None
+        if wi is not None:
+            kw, w = parse_cell(r[wi])
+            if kw != "numeric" or w != w or w <= 0:
+                continue
+        good.append((name, v, w))
+    if one_whole:
+        total = sum(v for _n, v, _w in good)
+        parts = {n: [100.0 * v / total if total > 0 else 0.0] for n, v, _w in good}
+        return {"cats": [y], "parts": parts, "order": [n for n, _v, _w in good]}
+    rest = f"{whole} \u2212 {y}"
+    return {
+        "cats": [n for n, _v, _w in good],
+        "parts": {
+            y: [100.0 * v / w for _n, v, w in good],
+            rest: [100.0 * (w - v) / w for _n, v, w in good],
+        },
+        "order": [y, rest],
+    }
+
+
 def composition_bars(d, ys, stacked):
     """每个部分一组柱 `(位置, 底, 高, 宽)`：堆叠 = 同一位置按部分的顺序依次往上叠；并排 = 每个位置里各部分左右排开、底都是 0。"""
     n, k = len(d["cats"]), len(ys)
@@ -1936,6 +1969,7 @@ RUNTIME_FUNCTIONS = (
     relationship_pairs,
     identity_limits,
     composition_data,
+    share_data,
     composition_bars,
     paired_data,
     paired_points,
@@ -2265,9 +2299,21 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         raise TemplateError("template_option_unsupported", "color")
     if recipe.coord != "cartesian":
         raise TemplateError("template_option_unsupported", "coord")
+    share = recipe.whole is not None or recipe.one_whole
+    if (
+        share
+        and (
+            recipe.family != "composition"
+            or recipe.layers[0].mark != "stacked_bar"
+            or len(recipe.y) != 1
+            or recipe.x is None
+            or (recipe.whole is not None and recipe.one_whole)
+        )
+    ):  # 占比图只有「类别列 + 一个计数 / 部分列（+ 整体列）」叠成 100% 柱这一种写法（`validate_recipe` 同一口径）
+        raise TemplateError("template_option_unsupported", "composition")
     if recipe.family == "composition" and (
         len(recipe.layers) != 1
-        or len(recipe.y) < 2
+        or len(recipe.y) < (1 if share else 2)
         or recipe.scale != "linear"
         or recipe.group
         or recipe.facet
@@ -3539,8 +3585,60 @@ def _composition_label(parts, summary) -> str:
     return _shared_label(parts, summary)
 
 
+def _render_share(entry, recipe, data_rel, stem, style) -> str:
+    """占比图（`whole` / `one_whole`，ADR 0178 修订 2026-12-15）：各段换算成百分比后叠成 100% 的柱；图例按段上色，纵轴标题「计数列名 (%)」。"""
+    is_xlsx = _is_xlsx(entry)
+    lw = style["line_widths_pt"]
+    L = _header(entry, recipe, data_rel, "看各部分占整体的比例", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    L += [
+        f"X = {recipe.x!r}",
+        f"Y = {recipe.y[0]!r}",
+        f"WHOLE = {recipe.whole!r}",
+        f"ONE_WHOLE = {recipe.one_whole!r}",
+        f"XLABEL = {('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary))!r}",
+        f"YLABEL = {recipe.y[0] + ' (%)'!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += [
+        "    d = share_data(header, rows, X, Y, WHOLE, ONE_WHOLE)",
+        "    segs = d['order']",
+        "    bars = composition_bars(d, segs, True)",
+    ]
+    L += _rc_lines(style, False)
+    L += [
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    for j, seg in enumerate(segs):",
+        "        xs, bottoms, heights, width = bars[seg]",
+        "        drawn = ax.bar(",
+        "            xs, heights, width, bottom=bottoms, color=PALETTE[j % len(PALETTE)],",
+        f"            edgecolor='white', linewidth={lw[0]!r}, label=make_label('stacked_bar', seg),",
+        "        )",
+        "        for bar, h in zip(drawn, heights):",
+        "            bar.set_height(h)",
+        "    ax.set_xticks(range(len(d['cats'])))",
+        "    ax.set_xticklabels(d['cats'])",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel(YLABEL)",
+        "    ax.set_ylim(0, 100)",
+        "    ax.legend(",
+        "        handles=[Patch(facecolor=PALETTE[j % len(PALETTE)], label=seg) for j, seg in enumerate(segs)],",
+        f"        frameon={bool(style['legend_frame'])!r},",
+        "    )",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 def _render_composition(entry, recipe, data_rel, stem, style) -> str:
     """构成图：横轴每个类别一根柱，各部分按列的顺序叠起来（`stacked_bar`）或并排（`bar`）；图例按部分上色。"""
+    if recipe.whole is not None or recipe.one_whole:
+        return _render_share(entry, recipe, data_rel, stem, style)
     is_xlsx = _is_xlsx(entry)
     lw = style["line_widths_pt"]
     mark = recipe.layers[0].mark
@@ -4033,9 +4131,16 @@ def _expected_paired(values, recipe) -> list[dict]:
 
 def _expected_composition(values, recipe) -> list[dict]:
     """构成图每个部分一组柱：`(底, 高)`，与脚本调用同一批函数。"""
-    ys = list(recipe.y)
-    d = composition_data(values.columns, values.rows, recipe.x, ys)
-    bars = composition_bars(d, ys, recipe.layers[0].mark == "stacked_bar")
+    if recipe.whole is not None or recipe.one_whole:
+        d = share_data(
+            values.columns, values.rows, recipe.x, recipe.y[0], recipe.whole, recipe.one_whole
+        )
+        ys = list(d["order"])
+        bars = composition_bars(d, ys, True)
+    else:
+        ys = list(recipe.y)
+        d = composition_data(values.columns, values.rows, recipe.x, ys)
+        bars = composition_bars(d, ys, recipe.layers[0].mark == "stacked_bar")
     tag = _layer_tags(recipe)[0]
     out = []
     for part in ys:

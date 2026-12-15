@@ -149,6 +149,25 @@ def said_purpose(hint: str | None) -> str | None:
     return "distribution"
 
 
+#: 「看占比」的明说（ADR 0178 修订 2026-12-15，维护者裁决）：只在话里出现这些词时，才把计数换算成占比画（`ai_data_recipe.share_default`）。
+#: 不是 `PURPOSES` 里的一项（不加界面选项），只给规则当闸门。
+_SAID_SHARE = re.compile(
+    r"占比|所占|比例|构成|组成|\bproportions?\b|\bshares?\b|\bfractions?\b|\bcompositions?\b",
+    re.I,
+)
+
+
+def said_share(hint: str | None) -> bool:
+    """那句话里明说要看占比 / 构成（否定与「是否」的判法同 `said_purpose`）。"""
+    if not isinstance(hint, str):
+        return False
+    for m in _SAID_SHARE.finditer(hint):
+        before = _CLAUSE.split(hint[: m.start()])[-1]
+        if not _SAID_NOT.search(before):
+            return True
+    return False
+
+
 def resolve(items: Sequence[Candidate], requested: str | None) -> Resolved:
     """`requested` 是 `answers.purpose`（已按闭集校过 / 没给 = None）。用户点的目的要这批备选里有它的族才生效，否则当没点（仍报假设的）。"""
     items = tuple(items)
