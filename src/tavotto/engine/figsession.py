@@ -71,7 +71,7 @@ from matplotlib import (
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis, XAxis, XTick, YAxis, YTick
 from matplotlib.backend_bases import FigureCanvasBase
-from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
 from matplotlib.figure import Figure
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from matplotlib.lines import Line2D
@@ -187,6 +187,26 @@ def _standard_methods(value, known, names):
         and not any(name in vars(value) for name in names)
         and all(method is getattr(cls, name, None) for method, name in zip(known[cls], names))
     )
+
+
+def _layout_paint(fig):
+    """Keep the full Agg layout draw but omit writes to a disposable pixel buffer.
+
+    Only the isolated script worker opts in. Live canvases, draw observers,
+    custom artists and layout engines may consume pixels or depend on previous
+    draws. Use the existing fixed-layout checks and keep those paths intact.
+    """
+    if type(fig.canvas) is not FigureCanvasAgg:
+        return nullcontext()
+    try:
+        _require_editable_artifact_figure(fig)
+        renderer = fig.canvas.get_renderer()
+        if type(renderer) is RendererAgg:
+            # As in Figure.draw_without_rendering, still run every artist's draw().
+            return renderer._draw_disabled()  # noqa: SLF001
+    except Exception:  # noqa: BLE001 — introspection is optional, the real draw must still run
+        pass
+    return nullcontext()
 
 
 def _fixed_title_preview(state, manifest):
@@ -1207,6 +1227,8 @@ class LiveFigureSession:
     `preview_dpi` 只影响预览 SVG 里**嵌入位图**的分辨率。
     """
 
+    _discard_layout_pixels = False
+
     def __init__(self, out_dir: str | Path, preview_dpi: int = 200):
         self.out_dir = Path(out_dir)
         self.preview_dpi = int(preview_dpi)
@@ -1952,7 +1974,8 @@ class LiveFigureSession:
         state = self.states[stem]
         self.out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
-        manifest_mod.prepare_preview(state, timings=timings)
+        with _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext():
+            manifest_mod.prepare_preview(state, timings=timings)
         t1 = time.perf_counter()
         # **传文件对象、且 `newline=""`，不许传路径。** matplotlib 拿到路径时走
         # `cbook.to_filehandle` → `open(fname, "w", encoding=…)`——**没有

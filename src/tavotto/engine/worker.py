@@ -745,6 +745,9 @@ class SafeSession(figsession.LiveFigureSession):
     的 savefig 本来就是透传，它用基类那个什么都不做的上下文。
     """
 
+    # The script finished and the Agg canvas is private to this worker.
+    _discard_layout_pixels = True
+
     def real_output(self):
         return _real_output()
 
