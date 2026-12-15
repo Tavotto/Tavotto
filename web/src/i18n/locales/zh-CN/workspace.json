@@ -150,10 +150,9 @@
     "replaceAssetBody_other": "这张图有 {{count}} 项图内修改，换素材后会清空（可撤销）。位置、尺寸、裁剪与层级保留。",
     "replaceAssetConfirm": "替换并清空修改",
     "replaceAssetTitle": "替换为「{{name}}」？",
-    "resetOverridesTitle": "恢复图内修改？",
-    "resetOverridesBody_other": "这张图会回到源脚本当前生成的状态，{{count}} 项图内修改将清除（可撤销）。源脚本与原始文件不变。",
-    "resetOverridesBodyBaked": "这些修改已写回原始文件。恢复后，这张图回到源脚本当前生成的状态（可撤销），原始文件与源脚本保持现状，同一文件的其他图不受影响。",
-    "resetOverridesConfirm": "恢复"
+    "resetOverridesTitle": "仅还原画布？",
+    "resetOverridesBodyBaked": "这些修改已写入原始文件。还原只影响画布上的这张图（可撤销），已写入的文件保持不变。",
+    "resetOverridesConfirm": "还原"
   },
   "contextBar": {
     "alignMenu": "对齐",
@@ -674,7 +673,7 @@
     "zUp": "上移一层",
     "menuAria": "对象菜单",
     "rebuild": "重新构建",
-    "resetOverridesCount_other": "恢复图内修改（{{count}} 项）",
+    "resetOverrides": "还原为脚本效果",
     "connectSource": "连接源脚本",
     "editText": "编辑文字",
     "arrange": "对齐与分布",
@@ -1085,7 +1084,8 @@
     "elementNotCopyableGeneric": "这个元素还不能复制",
     "objectCopied": "已复制 {{name}}",
     "objectsCopied": "已复制 {{count}} 个对象",
-    "overridesCleared": "已清空这张图的图内修改",
+    "overridesCleared": "已还原 {{name}}",
+    "overridesClearedRedraw": "已还原 {{name}}，并取消了用脚本重画",
     "packageDrift_other": "已打开项目包。{{count}} 个素材与打包时不一致，请核对。",
     "packageFailed": "无法打包。{{error}}",
     "packageOpenFailed": "无法打开项目包。{{error}}",

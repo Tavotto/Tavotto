@@ -184,7 +184,7 @@ const commit = (label: UiMessage, recipe: (d: FigureDocument) => void, opts?: Co
   useDocumentStore.getState().commit(label, recipe, opts)
 const select = (ids: string[]) => useSelectionStore.getState().set(ids)
 /** 语气必填（Codex #821 P1）：可选会让包装层把 undefined 透传下去，静默落回 info */
-const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction }) =>
+const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number }) =>
   useUiStore.getState().setStatus(message, tone, opts)
 
 /** 失败提示上「再试一次」的次数（按动作 + 对象记）：重放途中又失败时，下一条提示据此换成「发给我们看看」；重放一结束就忘 */
@@ -2084,19 +2084,43 @@ export function resetOverrides(panelId: string) {
     o.overrides = []
     clearAdoption(o)
   })
+  const at = useDocumentStore.getState()
+  const entry = at.past.at(-1)
+  const sourceDoc = at.documentId
   if (isAdoptedPanel(panel)) {
     useUiStore.getState().setElementPanel(null)
-    status(note('overridesCleared'), 'done')
+    announceReset(panel, entry, sourceDoc)
     return
   }
   // 清空之后的那个面板才是要渲染的变体（overrides 已经是空表）
   const cleared = findObject(panelId)
   if (cleared?.type === 'panel') requestRender(cleared, true)
-  status(note('overridesCleared'), 'done')
+  announceReset(panel, entry, sourceDoc)
 }
 
 /**
- * 「恢复图内修改」（右键菜单，Prompt 18）：先问一句再清。
+ * 「已还原 Fig1 · 撤销」：撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里，由 `useKeyboard` 交进来），
+ * 只在同一份文档、栈顶仍是这一步时才撤——之后又改了别的，撤的就是别的了，这时点了只收起提示。
+ */
+function announceReset(panel: PanelObject, entry: HistoryEntry | undefined, sourceDoc: string | null | undefined) {
+  // 同时清掉了「用脚本重画」记号（PDF / 位图回到原件）：另说一句，不让用户以为只是还原了修改
+  const key = panel.overrides.some(isRedrawFrameOverride) ? 'overridesClearedRedraw' : 'overridesCleared'
+  status(note(key, { name: objectLabel(panel) }), 'done', {
+    dismissMs: 10_000,
+    action: {
+      label: msg('topbar.undo', undefined, 'workspace'),
+      run: () => {
+        const now = useDocumentStore.getState()
+        if (now.documentId !== sourceDoc || entry === undefined || now.past.at(-1) !== entry) return
+        redrawUndoRunner?.()
+      },
+    },
+  })
+}
+
+/**
+ * 「还原为脚本效果」（右键菜单，Prompt 18；界面精简提案 5971 第 7 条）：普通可撤销操作，**直接执行**，
+ * 状态行给「已还原 X · 撤销」；只有写回过的面板才先确认一句「仅还原画布？」。
  *
  * 语义与属性页那颗「重置到脚本原始」按钮**完全相同**（同一个 `resetOverrides`）：
  * 清掉**这个面板实例**的全部 override → 回到源脚本**当前**生成的状态。源脚本不动、
@@ -2105,22 +2129,20 @@ export function resetOverrides(panelId: string) {
  * 写回过的面板要分开说：那份 override 已经烙在磁盘文件上（`isJustBakedBaseline`），
  * 清掉之后画布上这个面板显示的是脚本原样，而文件仍是写回后的样子——两者从此不同，
  * 确认框必须把这一句说出来，否则用户会以为文件被改回去了。
+ * 数量不在界面上出现：菜单与属性页的数字统一取 `lib/overrideCounts`（用户修改数，不数重画记号）。
  */
 export async function resetOverridesConfirmed(panelId: string): Promise<boolean> {
   const panel = findObject(panelId)
   if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return false
-  const baked = isJustBakedBaseline(panel)
-  const ok = await askConfirm({
-    title: msg('confirm.resetOverridesTitle', undefined, 'workspace'),
-    body: msg(
-      baked ? 'confirm.resetOverridesBodyBaked' : 'confirm.resetOverridesBody',
-      { count: panel.overrides.length },
-      'workspace',
-    ),
-    confirmLabel: msg('confirm.resetOverridesConfirm', undefined, 'workspace'),
-    danger: true,
-  })
-  if (!ok) return false
+  if (isJustBakedBaseline(panel)) {
+    const ok = await askConfirm({
+      title: msg('confirm.resetOverridesTitle', undefined, 'workspace'),
+      body: msg('confirm.resetOverridesBodyBaked', undefined, 'workspace'),
+      confirmLabel: msg('confirm.resetOverridesConfirm', undefined, 'workspace'),
+      danger: true,
+    })
+    if (!ok) return false
+  }
   // 等用户点头的这段时间里面板可能已经没了 / 已经空了：以那一刻为准
   resetOverrides(panelId)
   return true
