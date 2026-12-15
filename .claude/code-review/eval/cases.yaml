@@ -121,3 +121,44 @@ cases:
     head: 89a424fc0b582bae9617414848ff2e51feeb5b26
     expected_findings: []
     source: healthy control for pr-1295
+
+  - name: pr-1330
+    base: 1e29aa1f1727b9a6d80d2e50e967aea2c168d043
+    head: 6958e4ab1aa3e3d9d3023774d2afd5eced80cae8
+    expected_findings:
+      - file: src/tavotto/engine/convertdeps.py
+        line: 341
+        severity: important
+        summary: "_run_prepare reads \"state\" from the dict returned by deprepair.prepare, but prepare returns {\"ok\": True, \"python\", \"installed\", ...} on success and {\"ok\": False, \"code\", ...} on failure; \"state\" only appears in progress events. _install therefore never sees STATE_DONE and reports STATUS_FAILED with dependency_install_failed even when the install succeeded."
+        failure_scenario: "A converted script needs openpyxl; the user agrees to the automatic install, pip installs it successfully, and the conversion still says the dependency could not be installed and asks them to retry."
+    source: fixed in PR 1499
+  - name: pr-1040
+    base: f1d219a297d3e23604ba9d9758e443ad113f1cc2
+    head: 5d5e33977fc90d8c782dbfdf592f9f5bdc2e2626
+    expected_findings:
+      - file: web/src/lib/exitNotices.ts
+        line: 28
+        severity: important
+        summary: "initExitNotices installs the onEngineExited listener and reads getEngineExited concurrently. If the read resolves null and the engine exits before the listener is registered, the exit event is lost and the read result is already stale, so the engine-exit repair card does not appear until the page reloads."
+        failure_scenario: "The engine crashes right after startup, between getEngineExited returning null and the listener becoming active; the window keeps showing the normal UI with no \"restart\" card."
+    source: fixed in PR 1053
+  - name: pr-1344
+    base: 415026d7d3482eec9c49ccd40a849fed9e3f7e32
+    head: 66611ebdd7c88d14432ce2d8350b4ec016f27ce4
+    expected_findings: []
+    source: healthy control for pr-1040
+  - name: pr-548
+    base: c381e3cef3fd5c935bab6da69a9e7c51d8b0862b
+    head: 62af729c2f84652bf3979c25b0c3117fcfa756a5
+    expected_findings:
+      - file: codex-plugin/mcp/server.py
+        line: 830
+        severity: important
+        summary: "On Windows the background --provision child is started with DETACHED_PROCESS. A console program with no console is handed to the default terminal, which opens a window and breaks the pipe, so the reinstall never runs. The managed environment stays stale and nothing backs off, so every MCP server start spawns it again. The engine already hides child consoles with CREATE_NO_WINDOW."
+        failure_scenario: "On Windows 11 with Codex, each new session opens a Windows Terminal window with error 0x800700e8; closing it brings it back on the next session, and the plugin stays in degraded mode."
+    source: fixed in PR 835
+  - name: pr-712
+    base: eefcfd5821f2fe08fb14bf6e406705f9fbe12f70
+    head: 1419b5e983c4219edff28450b30cf5fb1e48a6c1
+    expected_findings: []
+    source: healthy control for pr-548
