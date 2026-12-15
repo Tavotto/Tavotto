@@ -17,6 +17,8 @@ import re
 import sys
 import threading
 import time
+from bisect import bisect_left
+from collections.abc import Iterable
 from contextlib import contextmanager
 from functools import lru_cache, wraps
 
@@ -2112,8 +2114,15 @@ _CHINESE_FONT_RANGES = (
 )
 
 
-def _chinese_font_codepoint(codepoint: int) -> bool:
-    return any(start <= codepoint <= end for start, end in _CHINESE_FONT_RANGES)
+def _has_chinese_font_codepoint(codepoints: Iterable[int]) -> bool:
+    # FT2Font doesn't promise a sorted cmap. Check the first key at or above
+    # each lower bound instead of testing every glyph against all ranges.
+    points = sorted(codepoints)
+    for start, end in _CHINESE_FONT_RANGES:
+        i = bisect_left(points, start)
+        if i < len(points) and points[i] <= end:
+            return True
+    return False
 
 
 @lru_cache(maxsize=4096)
@@ -2125,7 +2134,7 @@ def _face_is_latin_only(key: tuple) -> bool:
         # Common CJK fonts can be rejected before allocating their huge cmaps.
         if any(face.get_char_index(cp) for cp in (0x4E2D, 0x6587, 0x3001, 0x3002, 0xFF0C, 0x20000)):
             return False
-        return not any(_chinese_font_codepoint(codepoint) for codepoint in face.get_charmap())
+        return not _has_chinese_font_codepoint(face.get_charmap())
     except (RuntimeError, ValueError, OSError):
         return False
 
