@@ -1381,6 +1381,10 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
 
 #: 占比图最多几根柱 / 几段（再多一张图里看不清）
 SHARE_MAX_BARS = 30
+#: 列名在说「我已经是比例 / 百分比 / 比率」的：这样的列不是计数，不再换算（`share_default`；Codex #2953）
+_ALREADY_SHARE_NAME = re.compile(
+    r"%|‰|pct|percent|ratio|rate|frac|proportion|share|比例|占比|百分|比率|率", re.I
+)
 
 
 def _share_pick_ok(picks: dict, key: str, allowed: set) -> bool:
@@ -1413,6 +1417,14 @@ def share_default(
     nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
     if len(text) != 1 or len(text) + len(nums) != len(s.columns) or not 1 <= len(nums) <= 2:
         return None
+    # 已经是构成（每行合计 100 / 1）的表按构成图画（`composition_default`），不把其中一个部分当整体（Codex #2953 P1）；
+    # 误差列（均值 + SD）、名字说自己已是比例 / 比率的列都不是计数（Codex #2953）
+    if (
+        composition_columns(s) is not None
+        or any(c in error_columns(s) for c in nums)
+        or any(_ALREADY_SHARE_NAME.search(c) for c in nums)
+    ):
+        return None
     name = text[0]
     v = _Values(s)
     names = [c.strip() for c in v.cells(name)]
@@ -1421,7 +1433,8 @@ def share_default(
     if not 2 <= len(names) <= SHARE_MAX_BARS:
         return None
     cols = {c: v.nums(c) for c in nums}
-    if any(x is None or x != x or x < 0 for col in cols.values() for x in col):
+    # 计数：非负整数（`0.32`、`5.2` 这样的不是计数）
+    if any(x is None or x != x or x < 0 or x != int(x) for col in cols.values() for x in col):
         return None
     if not _share_pick_ok(picks, "x", {"none", name}) or not _share_pick_ok(
         picks, "group", {"none", name}

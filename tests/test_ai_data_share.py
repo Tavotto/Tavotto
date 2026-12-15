@@ -168,3 +168,32 @@ def test_an_explicit_veto_of_the_whole_is_respected(tmp_path):
     roles = {**POS_ROLES, "total": "other"}
     a = _answers(tmp_path, POSITIVE, "阳性所占的比例", roles, {"y": ["positive"], "x": "none"})
     assert a.get("y") in ("positive", ["positive"]) and a.get("x") == "none"  # 照旧采纳
+
+
+@pytest.mark.parametrize(
+    ("text", "hint"),
+    [
+        ("group,pct_viable\nA,62\nB,48\nC,71\nD,55\n", "各组活细胞比例"),  # 已是百分比
+        ("group,viable_%\nA,62\nB,48\nC,71\nD,55\n", "各组活细胞比例"),
+        ("sample,ratio\nS1,0.32\nS2,0.45\nS3,0.28\n", "比例"),  # 比值，不是计数
+        ("group,mean,sd\nA,5.2,0.8\nB,6.1,1.1\nC,4.9,0.6\n", "各组比例"),  # 均值 + SD
+        ("group,mean,sd\nA,52,8\nB,61,11\nC,49,6\n", "各组比例"),  # 整数也不行：sd 是误差列
+        ("sample,phase_a,phase_b\ns1,70,30\ns2,80,20\ns3,60,40\n", "看各样品的组成"),  # 已是构成
+    ],
+    ids=["pct_name", "pct_sign", "ratio", "mean_sd", "mean_sd_int", "two_part_composition"],
+)
+def test_columns_that_are_not_counts_are_not_rescaled(tmp_path, text, hint):
+    """话里说了比例、列却不是计数（Codex #2953）：不换算。"""
+    from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
+
+    p = tmp_path / "t.csv"
+    p.write_text(text, encoding="utf-8")
+    assert R.share_default(adf.inspect_data_source(p, v2=True), hint, {}) is None
+
+
+def test_a_two_part_composition_keeps_its_own_percentages(project):
+    """Codex #2953 P1：每行合计 100 的两列仍按构成图画（原值），不把大的那列当整体。"""
+    out = run(project, "sample,phase_a,phase_b\ns1,70,30\ns2,80,20\ns3,60,40\n", "看各样品的组成")
+    first = out["items"][0]
+    assert first["title_code"] == "stacked_bar"
+    assert "whole" not in first["values"] and first["values"]["y"] == ["phase_a", "phase_b"]
