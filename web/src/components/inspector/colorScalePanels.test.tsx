@@ -20,6 +20,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
+import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { useUiStore } from '@/store/uiStore'
 import { resetPreview, setHistoryMode } from '@/store/svgPreviewStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -215,6 +216,8 @@ beforeEach(() => {
   resetPreview()
   setHistoryMode('gesture')
   localStorage.clear()
+  // 展开状态也在内存中按角色共用。上一例展开后，再点击会关掉面板，动画结束前仍能读到行。
+  useInspectorPrefs.setState({ moreOpen: {} })
   document.body.innerHTML = ''
   useSelectionStore.getState().clear()
   useRenderStore.getState().clear()
@@ -242,13 +245,15 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
       ],
     }
     await mount(gid, { manifest: manifestOf(cb) })
-    await click(host.querySelector('[data-fold="more"] > button'))
+    const more = host.querySelector('[data-fold="more"] > button')
+    expect(more?.getAttribute('aria-expanded')).toBe('false')
+    await click(more)
+    expect(more?.getAttribute('aria-expanded')).toBe('true')
     const toggle = rowOf('outline_visible')?.querySelector('[role="switch"]')
     expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await click(toggle)
     expect(overrideOf(gid, 'outline_visible')).toBe(true)
-    // 线宽行跟着「显示外框」打开才出现，渲染可能晚一拍（CI 上偶发拿到 undefined）：等它出现再读
-    await vi.waitFor(() => expect(input('outline_width')).toBeTruthy())
+    expect(more?.getAttribute('aria-expanded')).toBe('true')
     const width = input('outline_width')
     expect(width?.value).toBe('1.2')
     await typeInto(width!, '2.4')

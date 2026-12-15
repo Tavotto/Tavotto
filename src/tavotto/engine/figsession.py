@@ -219,7 +219,6 @@ def _fixed_title_preview(state, manifest):
     fig = state.fig
     if (
         type(fig) is not Figure
-        or len(fig.axes) != 1
         or fig.subfigs
         or not _standard_methods(fig, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
         or not _standard_methods(fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS)
@@ -227,10 +226,12 @@ def _fixed_title_preview(state, manifest):
         or fig.canvas.callbacks.callbacks.get("draw_event")
     ):
         return None
-    ax = fig.axes[0]
+    axes, children, parasites = ordered_axes(fig)
+    if len(axes) != 1 or children or parasites:
+        return None
+    ax = axes[0]
     if (
         type(ax) is not Axes
-        or ax.child_axes
         or ax.callbacks.callbacks
         or not _standard_methods(ax, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
         or type(ax.xaxis) is not XAxis

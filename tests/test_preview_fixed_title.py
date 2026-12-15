@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 
 def main():
     for name in ("Fixed", "Rotated", "Multiline", "Math", "Box", "Top", "Layout",
-                 "Paired", "Custom", "Linewrap", "Side", "TickOffset"):
+                 "Paired", "Inset", "Secondary", "Custom", "Linewrap", "Side", "TickOffset"):
         fig, ax = plt.subplots(figsize=(5, 3), layout="constrained" if name=="Layout" else None)
         ax.plot([0, 1, 2], [0, 1, 0])
         title = ax.set_title("A line", fontsize=9)
@@ -24,6 +24,8 @@ def main():
         if name=="Box": title.set_bbox({"facecolor":"yellow"})
         if name=="Top": ax.xaxis.tick_top()
         if name=="Paired": ax.twinx()
+        if name=="Inset": ax.inset_axes([0.6, 0.6, 0.2, 0.2])
+        if name=="Secondary": ax.secondary_xaxis("top")
         if name=="Custom": fig.canvas.mpl_connect("draw_event", lambda event: None)
         if name=="Linewrap": title.set_wrap(True)
         if name=="Side": ax.set_title("Left", loc="left")
@@ -102,6 +104,8 @@ def test_each_glyph_follows_the_advertised_scale_without_moving_the_axes(worker)
         "Top",
         "Layout",
         "Paired",
+        "Inset",
+        "Secondary",
         "Custom",
         "Linewrap",
         "Side",
