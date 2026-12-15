@@ -1189,6 +1189,52 @@ def ensure_bundled_cjk() -> None:
     cjk_fallback_tail()
 
 
+def _installed_cjk_candidates() -> tuple[str, ...]:
+    """先排除注册表中不存在的具体族名，剩下的逐一经 findfont 最终确认。"""
+    from matplotlib import font_manager as fm
+
+    register_font_name_aliases()
+    candidates = cjk_fallback_candidates()
+    manager = fm.fontManager
+    aliases = getattr(fm, "font_family_aliases", None)
+
+    # 自定义解析器或没有公开族名清单的旧版本仍逐个问。具体名字来自
+    # FontProperties(family=[name])，通用族还要查 rcParams，不能排除。
+    def stock(method: str) -> bool:
+        fn = getattr(manager, method, None)
+        return (
+            getattr(fn, "__self__", None) is manager
+            and getattr(fn, "__module__", None) == fm.__name__
+            and getattr(fn, "__qualname__", None) == f"FontManager.{method}"
+        )
+
+    if not (
+        type(manager) is fm.FontManager
+        and fm.findfont == manager.findfont
+        and aliases is not None
+        and all(
+            stock(method)
+            for method in ("findfont", "_findfont_cached", "score_family", "get_font_names")
+        )
+    ):
+        return tuple(n for n in candidates if font_installed(n))
+
+    registry = manager.ttflist
+    generation = font_generation()
+    names = {name.lower() for name in manager.get_font_names()}
+    names.update(aliases)
+    # findfont 遇到已移走的字体文件时可能原地重建管理器、替换整个
+    # ttflist。此后不再用这份名单，也不跨调用缓存任何未命中。
+    return tuple(
+        n
+        for n in candidates
+        if (
+            n.lower() in names or registry is not manager.ttflist or generation != font_generation()
+        )
+        and font_installed(n)
+    )
+
+
 def cjk_fallback_tail() -> tuple[str, ...]:
     """这台机器上**画得出**的中日韩候选，按偏好顺序：系统候选在前，随包的 Noto Sans / Serif SC（若注册了）在最后。
 
@@ -1206,14 +1252,14 @@ def cjk_fallback_tail() -> tuple[str, ...]:
         else:
             if _BUNDLED_CJK is None:
                 # 先看**真正的**系统字体：随包的族名也在候选表里（用户自己装了 Noto SC 的情形），注册之后再问就分不出来了
-                _decide_bundled(tuple(n for n in cjk_fallback_candidates() if font_installed(n)))
+                _decide_bundled(_installed_cjk_candidates())
             bundled = _BUNDLED_CJK or ()
             # 注册进来的随包族名不按候选表的位置排（Linux 组在候选表最前，会跳到别的系统字体前面）：
             # 本来就是系统字体的照旧按候选顺序，随包的一律在最后
             system = tuple(
                 n
-                for n in cjk_fallback_candidates()
-                if font_installed(n) and (n not in bundled or n in _SYSTEM_AT_DECISION)
+                for n in _installed_cjk_candidates()
+                if n not in bundled or n in _SYSTEM_AT_DECISION
             )
             _CJK_TAIL = (*system, *(n for n in bundled if n not in system))
     return _CJK_TAIL

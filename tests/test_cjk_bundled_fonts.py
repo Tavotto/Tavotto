@@ -499,3 +499,81 @@ def test_the_decision_is_made_once_before_the_first_registry_read_in_every_order
             run_in_worker(body, tmp_path / str(len(seen)), fake_files=(fake_fonts["partial"],))
         )
     assert seen[0] == seen[1] == seen[2]
+
+
+def test_cjk_candidate_lookup_tracks_registration_and_aliases(tmp_path, fake_fonts):
+    """从空的系统列表开始，精确解析已登记的候选与通用族。后装的系统字体要生效。"""
+    result = run_in_worker(
+        f"FILE = {str(fake_fonts['partial'])!r}\n"
+        + r"""
+imported = []
+names = ("Absent 12345", "dEjAVU sANS", "Malgun Gothic", "sans-serif")
+overrides.cjk_fallback_candidates = lambda: names
+original = overrides.font_installed
+def record(family):
+    imported.append(family)
+    return original(family)
+overrides.font_installed = record
+start = overrides.cjk_fallback_tail()
+first = imported.copy()
+imported.clear()
+fm.fontManager.addfont(FILE)
+end = overrides.cjk_fallback_tail()
+print(json.dumps([start, end, first, imported, hasattr(fm.fontManager, 'get_font_names')]))
+""",
+        tmp_path,
+        fonts_dir=tmp_path / "none",
+    )
+    before, after, calls_before, calls_after, indexed = result
+    assert before == ["dEjAVU sANS", "sans-serif"]
+    assert after == ["dEjAVU sANS", "Malgun Gothic", "sans-serif"]
+    if indexed:
+        assert set(calls_before) == set(before)
+        assert set(calls_after) == set(after)
+
+
+def test_cjk_candidate_lookup_preserves_custom_findfont(tmp_path):
+    """脚本自带解析器可以解析登记表里没有的族名，其结果仍有效。"""
+    result = run_in_worker(
+        r"""
+        names = ("Private Font", "Absent 12345", "DejaVu Sans")
+        overrides.cjk_fallback_candidates = lambda: names
+        saved = fm.findfont
+        def find(prop, **kw):
+            if prop.get_family() == ["Private Font"]:
+                prop = fm.FontProperties(family=["DejaVu Sans"])
+            return saved(prop, **kw)
+        fm.findfont = find
+        print(json.dumps(overrides.cjk_fallback_tail()))
+        """,
+        tmp_path,
+        fonts_dir=tmp_path / "none",
+    )
+    assert result == ["Private Font", "DejaVu Sans"]
+
+
+def test_cjk_candidate_lookup_takes_rebuilt_registry_into_account(tmp_path):
+    """第一张脸触发同容量列表重建，后面新出现的字体也必须参与补字决定。"""
+    result = run_in_worker(
+        r"""
+        import dataclasses
+        names = ("DejaVu Sans", "Replacement Face")
+        overrides.cjk_fallback_candidates = lambda: names
+        real = overrides.font_installed
+        def replace_registry(family):
+            available = real(family)
+            if family == names[0]:
+                faces = list(fm.fontManager.ttflist)
+                old = next(e for e in faces if e.name != names[0])
+                faces[faces.index(old)] = dataclasses.replace(old, name=names[1])
+                fm.fontManager.ttflist = faces
+                fm.fontManager._findfont_cached.cache_clear()
+            return available
+        overrides.font_installed = replace_registry
+        overrides.ensure_bundled_cjk()
+        print(json.dumps([sorted(overrides._SYSTEM_AT_DECISION), overrides.cjk_fallback_tail()]))
+        """,
+        tmp_path,
+        fonts_dir=tmp_path / "none",
+    )
+    assert result == [["DejaVu Sans", "Replacement Face"]] * 2
