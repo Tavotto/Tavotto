@@ -139,7 +139,7 @@ import { CHECK_PROFILE_ID, type PublicationProfile } from "@/lib/profile";
 import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { journalCatalogUi } from "@/lib/journalUi";
-import { applyJournalExport, journalExportAdvice } from "@/lib/journalExport";
+import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
@@ -842,7 +842,13 @@ export function ExportDialog() {
   const journalDpiNote = journalAdvice?.dpi != null
     ? ex("journalDpi", {
         journal: journalAdvice.journal,
-        detail: journalAdvice.dpiParts.map(([k, v]) => (k ? `${k} ${v}` : String(v))).join("\n"),
+        detail: journalAdvice.dpiParts
+          .map(([k, v]) => {
+            if (!k) return String(v);
+            const kind = dpiKindOf(k);
+            return `${kind ? translate(`panel.rasterKindName.${kind}`, { ns: "inspector" }) : k} ${v}`;
+          })
+          .join("\n"),
       })
     : null;
   // 只出 PDF 时这条规则自己就不出场（`exportContextRaw()` 先看格式里有没有
