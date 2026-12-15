@@ -282,19 +282,15 @@ def _broken_siblings(directory):
     return sorted(x.name for x in directory.iterdir() if ".broken-" in x.name)
 
 
-def test_device_key_heals_when_license_is_a_plain_file(server, caplog):
-    """`license` 被同名文件顶替：挪开成 license.broken-*（不删），重建目录、生成密钥；日志只有动作名、没有路径。"""
-    key_path = lic._key_path()
-    key_path.parent.parent.mkdir(parents=True, exist_ok=True)
-    key_path.parent.write_bytes(b"not a dir")
-    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+def test_license_name_taken_by_a_file_uses_pro_license_and_leaves_the_file_alone(server):
+    """`license` 被同名文件（安装目录里的 LICENSE）占着：改用 pro-license/，文件原样、不改名。"""
+    legacy = lic.config.data_path(lic.DIR_NAME)
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"not a dir")
     lic.sign_body({"op": "activate", "ts": 1})
-    assert len(key_path.read_bytes()) == 32
-    moved = _broken_siblings(key_path.parent.parent)
-    assert len(moved) == 1 and moved[0].startswith("license.broken-")
-    assert (key_path.parent.parent / moved[0]).read_bytes() == b"not a dir"
-    text = " ".join(r.getMessage() for r in caplog.records)
-    assert "license_file_moved" in text and str(key_path.parent) not in text
+    key_path = lic._key_path()
+    assert key_path.parent.name == lic.ALT_DIR_NAME and len(key_path.read_bytes()) == 32
+    assert legacy.read_bytes() == b"not a dir" and _broken_siblings(legacy.parent) == []
 
 
 def test_device_key_heals_when_key_slot_is_a_directory(server):

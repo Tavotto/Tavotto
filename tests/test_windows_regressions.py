@@ -4995,7 +4995,8 @@ def test_pro_activation_works_when_install_dir_ships_LICENSE(tmp_path, monkeypat
         assert (data / "LICENSE").read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
     finally:
         lic.reset_for_tests()
-=======
+
+
 # ---------------------------------------------------------------------------
 # 设备密钥写不下去（TVM-VCKA）：真 Windows 上哪些本机状态会让 license/device.key 写失败，
 # 其中确定无效的自愈、有效 / 读不出来的一律不碰。实测的阶段码 / errno / winerror 写在各用例注释里（Lab 2026-12-15）。
@@ -5041,13 +5042,15 @@ def _broken(directory):
 @pytest.mark.skipif(os.name != "nt", reason="只有 Windows 有这些文件属性 / 共享语义")
 class TestDeviceKeyWriteStates:
     def test_license_is_a_plain_file(self, tmp_path, monkeypatch):
-        # 实测：mkdir 抛 FileExistsError（errno 17 / winerror 183），不是 AtomicWriteError
+        # 实测：mkdir 抛 FileExistsError（errno 17 / winerror 183）；这是安装目录里的 LICENSE 占名：改用 pro-license/，文件原样
         lic, key = _key_slot(tmp_path, monkeypatch)
-        key.parent.parent.mkdir(parents=True)
-        key.parent.write_bytes(b"x")
+        legacy = lic.config.data_path(lic.DIR_NAME)
+        legacy.parent.mkdir(parents=True)
+        legacy.write_bytes(b"x")
         lic.sign_body({"op": "activate", "ts": 1})
-        assert len(key.read_bytes()) == 32
-        assert [n for n in _broken(key.parent.parent) if n.startswith("license.broken-")]
+        key = lic._key_path()
+        assert key.parent.name == lic.ALT_DIR_NAME and len(key.read_bytes()) == 32
+        assert legacy.read_bytes() == b"x" and _broken(legacy.parent) == []
 
     @pytest.mark.parametrize("junk", [b"", b"abc"])
     def test_readonly_bad_length_key(self, tmp_path, monkeypatch, junk):
@@ -5128,4 +5131,3 @@ class TestDeviceKeyWriteStates:
         finally:
             subprocess.run(["icacls", str(key.parent), "/remove:d", user], capture_output=True)
         assert not key.exists() and _broken(key.parent) == []
->>>>>>> 7e85f2b97 (fix(license): 设备密钥写不下去时的自愈——同名文件 / 目录、长度不对的旧密钥改名挪开后重试一次；读不出来的密钥一律不碰（TVM-VCKA）)

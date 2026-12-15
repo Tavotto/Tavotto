@@ -399,10 +399,9 @@ def _set_aside(path, action: str) -> bool:
 
 
 def _prepare_key_slot(p) -> None:
-    """建好 `license/` 目录。目录位置被同名文件、密钥位置被同名目录占着时（都不可能是有效数据）改名挪开。"""
+    """建好授权目录（`license` 被同名文件占着的情况已由 `_store_dir` 改用 `pro-license/`，那个文件是安装文件，绝不挪）。
+    密钥位置被同名目录占着时（不可能是有效数据）改名挪开。"""
     d = p.parent
-    if d.exists() and not d.is_dir() and not _set_aside(d, "license_file_moved"):
-        raise PermissionError(13, "license is a file")
     d.mkdir(parents=True, exist_ok=True)
     try:
         d.chmod(0o700)
