@@ -329,6 +329,7 @@ assert new != keys[0] and manifest._face_metadata(new) == (False, {})
         timeout=180,
         check=True,
         text=True,
+        encoding="utf-8",
     )
 
 
