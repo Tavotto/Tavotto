@@ -27,6 +27,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useReviewStore } from './reviewStore'
+import { useAssetStore } from './assetStore'
 import { nextPhase, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
 import { effectiveStatus, failureAction, supersededBy } from '@/components/changePlan/changePlanModel'
@@ -406,6 +407,17 @@ describe('同一张图上后面的方案已应用：前一张卡说「已应用�
       ;(d.objects.find((x) => x.id === 'p1') as PanelObject).overrides = [{ gid: 'ax.title', prop: 'fontsize', value: 20 }]
     })
     expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+  })
+
+  it('应用第 2 张后素材被重出（mtime 变、overrides 不变）：第 1 张是普通 stale，不算被顶掉', async () => {
+    const setMtime = (m: number) => useAssetStore.setState((st) => ({ byId: { ...st.byId, f_p1: { ...(st.byId.f_p1 ?? {}), id: 'f_p1', mtime: m } as never } }))
+    setMtime(100)
+    const { k1, k2 } = await two()
+    expect(cps().apply(k2)).toBe('applied')
+    expect(sup(k1)).toEqual({ st: 'stale', sup: true })
+    setMtime(500)
+    expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+    expect(sup(k2).st).toBe('applied') // 已应用的卡不看 mtime
   })
 
   it('前面的卡不会被「更早」应用的后者以外的卡顶掉：先应用第 1 张，第 2 张是普通 stale 的话只看后面的卡', async () => {

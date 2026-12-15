@@ -9,7 +9,7 @@ import { optionLabel, propLabel } from '../inspector/roles/registry'
 import type { PlotStage } from './PlotSketch'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 
-import { effectiveStatus as effectiveStatusOf, type PlanSource } from '@/lib/changePlanApply'
+import { effectiveStatus as effectiveStatusOf, sameSource, type PlanSource } from '@/lib/changePlanApply'
 
 /** 卡片此刻的状态（`lib/changePlanApply.effectiveStatus`）；矢量编辑卡待确认时点名的对象变了 = 图已改过 */
 export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { vector?: { holds: () => boolean; landed: () => boolean; result?: unknown } }, current: readonly unknown[] | null, source?: PlanSource | null) {
@@ -34,7 +34,11 @@ export function supersededBy(
   current: readonly unknown[] | null,
   source: PlanSource | null,
 ): boolean {
-  if (!current || entry.kind === 'vector' || entry.plan?.kind === 'script') return false
+  if (!current || !source || entry.kind === 'vector' || entry.plan?.kind === 'script') return false
+  // 前一张卡自己的图源身份也得与此刻一致（含素材修订）：后一张已应用的卡刻意不看 mtime，
+  // 但图源（脚本重出素材 / 换素材）变了，前一张就是普通的「图已改过」，要留着「重新生成」
+  if (entry.source && !sameSource(entry.source, source)) return false
+  if (entry.plan?.base && entry.plan.base.target !== source.fileId) return false
   const i = order.indexOf(entry.key)
   if (i < 0) return false
   for (const k of order.slice(i + 1)) {
