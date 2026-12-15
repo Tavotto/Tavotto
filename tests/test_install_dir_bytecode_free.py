@@ -77,9 +77,16 @@ def install(tmp_path, request) -> Path:
         # 应用内的图快照文件名会超过 MAX_PATH。照搬完整资源，只缩短安装前缀。
         import tempfile
 
-        folder = tempfile.TemporaryDirectory(prefix="ti")
-        request.addfinalizer(folder.cleanup)
-        root = Path(folder.name).resolve() / "_internal"
+        from tavotto.engine import atomicio
+
+        folder = Path(tempfile.mkdtemp(prefix="ti")).resolve()
+
+        def cleanup() -> None:
+            # 等系统在进程退出后释放读句柄。用同一份有限的重试预算，仍占用则上报。
+            atomicio.retry_windows_replace(lambda: shutil.rmtree(folder))
+
+        request.addfinalizer(cleanup)
+        root = folder / "_internal"
     else:
         root = tmp_path / "Fake.app" / "Contents" / "Resources" / "_internal"
     root.mkdir(parents=True)
