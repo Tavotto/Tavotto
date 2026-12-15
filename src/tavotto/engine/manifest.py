@@ -15,9 +15,10 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 from contextlib import contextmanager
-from functools import lru_cache
+from functools import lru_cache, wraps
 
 import matplotlib as mpl
 from matplotlib import (
@@ -5665,6 +5666,102 @@ def _measure_like_vector(renderer) -> None:
         return w * k, h * k, d * k
 
     renderer.get_text_width_height_descent = measure
+
+
+# 同一张预览内，布局、SVG draw 和几何测量会逐次解析同一条回退链。
+# Matplotlib 的 findfont 只缓存单张脸，逐族复制属性和读 rcParams 都在缓存之外。
+_FONT_LOOKUP_SCOPE = threading.Lock()
+_FONT_RC_KEYS = tuple(
+    "font." + field
+    for field in (
+        "family",
+        "style",
+        "variant",
+        "weight",
+        "stretch",
+        "size",
+        "serif",
+        "sans-serif",
+        "cursive",
+        "fantasy",
+        "monospace",
+    )
+)
+
+
+@contextmanager
+def preview_font_paths():
+    """只复用本次绘制中相同的完整字体路径序列（含 TTC 面序号，ADR 0045 / 0164）。
+
+    不在 FontManager 实例里塞函数（它会被 JSON 序列化）。仅当前绘制线程、
+    原装 manager 的默认 TTF 查询走缓存；自定义解析、指定文件、缺族告警等照旧。
+    预览在不同线程并发时不能互相等锁，也不能共享查询表。
+    """
+    cls = font_manager.FontManager
+    manager = font_manager.fontManager
+    original = getattr(cls, "_find_fonts_by_props", None)
+    if (
+        type(manager) is not cls
+        or getattr(original, "__module__", None) != font_manager.__name__
+        or getattr(cls.findfont, "__module__", None) != font_manager.__name__
+        or not _FONT_LOOKUP_SCOPE.acquire(blocking=False)
+    ):
+        yield
+        return
+
+    thread = threading.get_ident()
+    memo = {}
+
+    @wraps(original)
+    def lookup(self, prop, *args, **kwargs):
+        if (
+            self is not manager
+            or self is not font_manager.fontManager
+            or threading.get_ident() != thread
+            or args
+            or kwargs
+            or type(prop) is not font_manager.FontProperties
+            or prop.get_file() is not None
+            or len(prop.get_family()) < 2
+            or "findfont" in vars(self)
+            or cls.findfont is not findfont
+        ):
+            return original(self, prop, *args, **kwargs)
+        # 属性对象和 rcParams 列表都可原地修改，不能用引用或仅用 hash 作键。
+        key = (
+            sync_font_caches(),
+            tuple(prop.get_family()),
+            prop.get_style(),
+            prop.get_variant(),
+            prop.get_weight(),
+            prop.get_stretch(),
+            prop.get_size(),
+            prop.get_math_fontfamily(),
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            *(
+                tuple(v) if isinstance(v, list) else v
+                for v in (mpl.rcParams[k] for k in _FONT_RC_KEYS)
+            ),
+        )
+        if key in memo:
+            return list(memo[key])
+        paths = original(self, prop)
+        # 有族找不到时每次都让 matplotlib 自己报告；不缓存失败或不完整的链。
+        if len(memo) < 256 and len(paths) == len(prop.get_family()):
+            memo[key] = tuple(paths)
+        return paths
+
+    try:
+        findfont = cls.findfont
+        cls._find_fonts_by_props = lookup
+        yield
+    finally:
+        # 脚本回调若保留了临时的绑定方法，出作用域后也必须回到原始解析。
+        thread = None
+        memo.clear()
+        if cls._find_fonts_by_props is lookup:
+            cls._find_fonts_by_props = original
+        _FONT_LOOKUP_SCOPE.release()
 
 
 @contextmanager

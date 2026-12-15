@@ -1,0 +1,54 @@
+"""Preview font matching must not multiply by the number of ticks and layout passes."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tavotto.engine import pool
+
+
+@pytest.fixture(scope="module")
+def counts():
+    try:
+        python = pool.find_worker_python()
+    except pool.WorkerError:
+        pytest.skip("No Matplotlib worker interpreter")
+    probe = Path(__file__).parent / "support" / "preview_font_paths_probe.py"
+    result = subprocess.run(
+        [python, str(probe)], capture_output=True, text=True, encoding="utf-8", timeout=60
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_repeated_render_uses_an_independent_copy_of_the_resolved_chain(counts):
+    assert counts["control"] >= 2
+    assert counts["first"] == counts["control"]
+    assert counts["repeat"] == 0
+    assert counts["same"]
+    assert counts["faces"] == counts["control_faces"]
+
+
+def test_every_property_and_font_registration_invalidates_the_lookup(counts):
+    for field in ("family", "size", "weight", "style", "stretch", "variant", "math_fontfamily"):
+        assert counts[field] >= 2, field
+        assert counts[field + "_same"], field
+    assert counts["alias"] >= 2
+    assert counts["resolved_alias"]
+    assert counts["after_alias"] == 0
+    assert counts["registered"] >= 2
+
+
+def test_explicit_requests_missing_fonts_and_other_threads_use_original_lookup(counts):
+    for field in ("locked", "explicit", "missing", "other_thread"):
+        assert counts[field] >= 2, field
+
+
+def test_cleanup_after_failure_and_next_render(counts):
+    assert counts["restored"] and counts["retained"]
+    assert counts["outside"] >= 2 and counts["next_frame"] >= 2
+    assert counts["next_hit"] == 0

@@ -1865,6 +1865,7 @@ class LiveFigureSession:
         staged = self._stage_preview(stem, timings, preview_dpi, preview)
         return self._publish_staged(stem, staged)
 
+    @manifest_mod.preview_font_paths()
     def _stage_preview(self, stem, timings=None, preview_dpi=None, preview=None):
         """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, svg_part, man_part, svg_bytes)`。
 
