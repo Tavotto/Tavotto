@@ -162,3 +162,19 @@ cases:
     head: 1419b5e983c4219edff28450b30cf5fb1e48a6c1
     expected_findings: []
     source: healthy control for pr-548
+
+  - name: pr-2646
+    base: 074b81f0ff297420ef36d938eaad558d5651cf91
+    head: 2a70c224ee22d2930a10e3c5c37d4ca546a1e8f2
+    expected_findings:
+      - file: src/tavotto/app.py
+        line: 9998
+        severity: important
+        summary: "After the user picks \"use the script's current output\" on the source-differs choice, the shared image for that panel is rendered from the script (_review_source_check feeds rerender into _review_render). The review dialog's large preview, ShareThumb in web/src/components/review/ReviewDialog.tsx, still draws the canvas objects, which show the old figure file, so the dialog shows a different image from the one that is actually uploaded."
+        failure_scenario: "The figure file is last week's PNG and the script now plots new data. The user chooses the script's output on the choice card; the dialog keeps showing the old PNG, and reviewers who open the link see the new data."
+    source: fixed in PR 2678
+  - name: pr-1246
+    base: aef6cc6f0efc431c5fa84631e87a87893cc96270
+    head: 6b5718c0cc65b3fefa96540148a20a4892978926
+    expected_findings: []
+    source: healthy control for pr-2646
