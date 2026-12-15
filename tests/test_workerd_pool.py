@@ -734,7 +734,9 @@ def _acquire_env(monkeypatch):
 
     def new_worker(*a, **kw):
         spawned.append(a)
-        return Fresh()
+        worker = Fresh()
+        worker.script_name = a[0]
+        return worker
 
     monkeypatch.setattr(pool, "ENVIRONMENT_DECIDERS", [])
     monkeypatch.setattr(
@@ -795,6 +797,72 @@ def test_explicit_invalidation_retains_a_fenced_worker_that_acquire_refuses(monk
     with pytest.raises(pool.WorkerError):
         pool.acquire("fig.py", str(tmp_path), "main")
     assert spawned == []
+
+
+def test_workerd_first_dispatch_releases_only_the_acquire_lease(monkeypatch, tmp_path):
+    """The same 30s lease as EngineWorker must end under hold, before the RPC."""
+    worker, client = _worker(monkeypatch, tmp_path, [{"ok": True, "session_id": "hot"}])
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    monkeypatch.setattr(pool, "_new_worker", lambda *a, **kw: worker)
+    assert pool.get("fig.py", str(tmp_path), "main") is worker
+    assert pool._is_leased(worker)
+
+    during = []
+
+    def record(op, **kw):
+        during.append((op, worker._lease_until, pool._is_leased(worker)))
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "call", record)
+    worker._call("render", 3, stem="plot")
+    assert during == [("render", 0.0, True)]
+    assert not pool._is_leased(worker)
+
+
+def test_workerd_evicted_reference_never_reopens_a_script(monkeypatch, tmp_path):
+    worker, client = _worker(
+        monkeypatch,
+        tmp_path,
+        [
+            {"ok": True, "session_id": "retired"},
+            workerd_client.WorkerdError("gone", code="unknown_session", retryable=True),
+            {"ok": True, "session_id": "unexpected"},
+        ],
+    )
+    worker._evicted = True
+    with pytest.raises(pool.WorkerError) as err:
+        worker._call("build", 3)
+    assert err.value.code == "session_dead" and err.value.extra["evicted"]
+    assert [op for op, _ in client.calls] == ["open_session"]
+
+
+def test_lru_skips_a_busy_oldest_and_reclaims_the_next_idle_session(monkeypatch, tmp_path):
+    """Do not accumulate an arbitrary number of idle sessions behind one long build."""
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 2)
+    monkeypatch.setattr(pool, "ACQUIRE_LEASE", 0.0)
+    first, idle = [pool.get(f"plot{i}.py", str(tmp_path), "main") for i in range(2)]
+    first.last_used, idle.last_used = 1.0, 2.0
+    with pool.hold(first):
+        fresh = pool.get("foreground.py", str(tmp_path), "main")
+        assert set(pool._workers.values()) == {first, fresh}
+        assert idle._evicted and pool.alive_count() == 2
+
+
+def test_hot_neighbour_does_not_reclaim_user_sessions_when_capacity_drops(monkeypatch, tmp_path):
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 2)
+    monkeypatch.setattr(pool, "ACQUIRE_LEASE", 0.0)
+    first, other = [pool.get(f"plot{i}.py", str(tmp_path), "main") for i in range(2)]
+    first.last_used, other.last_used = 1.0, 2.0
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    with pool.acquire_purpose(pool.PURPOSE_NEIGHBOUR):
+        assert pool.get("plot1.py", str(tmp_path), "main") is other
+    assert set(pool._workers.values()) == {first, other}
 
 
 def _force_cancel_blocked_on_close(monkeypatch, tmp_path, close_outcome):

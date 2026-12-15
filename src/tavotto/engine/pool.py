@@ -1159,6 +1159,15 @@ class WorkerError(RuntimeError):
         self.engine_module = ""
 
 
+def _check_lru_ownership(worker) -> None:
+    # Only an LRU eviction before dispatch is safe to repeat. A stale supervisor
+    # id must never go through unknown_session and start a detached worker.
+    if getattr(worker, "_evicted", False) is True:
+        err = WorkerError("同时在画的图太多，这张还没开始画，再试一次就好。", code="session_dead")
+        err.extra = {"evicted": True}
+        raise err
+
+
 #: 「用户能据此做点什么」的两类 worker 错误码：脚本要输入而没人能答 / 等到超时（ADR 0099）；
 #: 脚本自己的参数解析器退出了（T03）。
 INPUT_ERROR_CODES = ("script_needs_input", "script_input_timeout")
@@ -3986,18 +3995,8 @@ class EngineWorker:
             if getattr(self, "task_kind", None):
                 timeout = max(0.0, timeout - (t_lock - t_req))
             self._lease_until = 0.0  # 调用方的请求已经到手：租约（`ACQUIRE_LEASE`）完成使命
-            if self._evicted and obj.get("cmd") != "shutdown":
-                # 池在这个调用方取到会话之后、拿到锁之前把它 LRU 淘汰了：
-                # 请求一个字节都没写出去。这不是 worker 自己退出——**别去解释它的退出码**
-                # （优雅关停的退出码恒为 0，曾被读成「渲染进程自己以退出码 0 结束了」）。
-                # 带 `extra["evicted"]`，调用方重新取会话再来一次是安全的（什么都没执行过）。
-                err = WorkerError(
-                    "同时在画的图太多，这张还没开始画，再试一次就好。",
-                    "",
-                    code="session_dead",
-                )
-                err.extra = {"evicted": True}
-                raise err
+            if obj.get("cmd") != "shutdown":
+                _check_lru_ownership(self)
             # worker 在两次请求之间死掉（被杀、OOM）是**同一个故障**，不许按时间窗落进不同的分类
             # （QA LONG-03-B1）：拿锁时已看得见它死了、写管道时撞上 BrokenPipe、写进去之后读到 EOF，
             # 三处都走同一条 `session_dead`（带退出状态与 worker.log 指引）。
@@ -4872,6 +4871,10 @@ class WorkerdWorker:
         input_declaration: dict | None = None,
     ) -> dict:
         with hold(self), _ExecutionWatch(self, op) as watch:
+            # The supervisor serializes RPCs. From here through the response
+            # hold() protects the worker, including the wait in its queue.
+            self._lease_until = 0.0
+            _check_lru_ownership(self)
             if watch.key is not None:
                 payload = {**(payload or {}), "execution_watch": watch.key}
             return self._call_observed(
@@ -6405,20 +6408,26 @@ def _acquire(
                             kv[1].last_used,
                         ),
                     )
-                    for vkey, victim in stale[: len(alive) - available]:
-                        if (
-                            victim is not w
-                            and not _is_fence_holder(victim)
-                            and not _is_leased(victim)
-                        ):
-                            LOG.info("worker LRU 淘汰: %s", victim.script_name)
-                            victims = _detach_for_retirement([vkey])
-                            _remember_retirements(victims)
-                            victim._evicted = True  # 先于 shutdown 命令（见类属性注释）
-                            threading.Thread(
-                                target=_shutdown_retired, args=(vkey, victim), daemon=True
-                            ).start()
-                            evicted += 1
+                    for vkey, victim in stale:
+                        if evicted >= len(alive) - available:
+                            break
+                        if victim is w or _is_fence_holder(victim):
+                            continue
+                        if background and not getattr(victim, "_background_only", False):
+                            continue
+                        # A busy oldest worker must not shield the entire idle
+                        # tail. Make the claim atomic with hold() registration.
+                        with _holds_lock:
+                            if _is_leased(victim):
+                                continue
+                            victim._evicted = True
+                        LOG.info("worker LRU 淘汰: %s", victim.script_name)
+                        victims = _detach_for_retirement([vkey])
+                        _remember_retirements(victims)
+                        threading.Thread(
+                            target=_shutdown_retired, args=(vkey, victim), daemon=True
+                        ).start()
+                        evicted += 1
         break
     if not evicted:
         segments.pop("evict_ms", None)  # 没淘汰就不是这一段：热路径上不出现
