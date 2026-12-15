@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """按真实 manifest 生成离线 fixture（预存的「模型回答」）。重跑：`python make_fixtures.py`，结果提交进仓库。
 
-四套，都是**手工构造的回答模式**，不是某个真模型的录音（真模型的数字只能用 `harness.py run --model-from real` 测）：
+五套，都是**手工构造的回答模式**，不是某个真模型的录音（真模型的数字只能用 `harness.py run --model-from real` 测）：
 
 * `ideal`：当前回答格式下能写出的最好答案——逐条列出需要改的元素与属性。
 * `partial`：「只处理了一部分」：多处改动的任务只给前一半（典型：标题和坐标轴标题改了、刻度文字 / 图例 / 图内文字漏了）；
   单个目标的任务改到同角色的另一个元素上（改错对象）。
 * `near_miss`：理想回答差一点——多处改动少最后一条、单条改动把值改错。用来证明断言不会放过「差一点」。
+* `hides_text`：理想回答之外多把一个坐标轴标题藏起来（模型误伤）。证明「文字还得看得见」的检查有牙齿。
 * `needs_script`：整条交给脚本（`unhandled: needs_script`、不给任何改动）——「所有字体改 7pt，方案一处没改」的症状。
 
 fixture 的格式就是模型回答的 JSON 原样（`{groups: [...], unhandled: [...]}`），harness 直接透传给提议校验。
@@ -140,6 +141,17 @@ def near_miss(changes: list[dict], manifest: dict) -> list[dict]:
     return [only]
 
 
+def hides_a_label(changes: list[dict], manifest: dict) -> list[dict]:
+    """理想回答之外**多藏起一个坐标轴标题**（模型误伤）。没有任何任务允许这样做，断言必须因此变红。"""
+    label = next(
+        e["gid"]
+        for e in checks.elements(manifest)
+        if e.get("role") == "axis_label"
+        and checks.in_scope({"gid": e["gid"], "role": "axis_label"}, None)
+    )
+    return [*changes, {"gid": label, "prop": "visible", "value": False}]
+
+
 def main() -> int:
     tasks = harness.load_tasks()
     root = HERE / "fixtures"
@@ -160,6 +172,7 @@ def main() -> int:
                 "ideal": answer(ideal),
                 "partial": answer(partial(t, manifest, ideal)),
                 "near_miss": answer(near_miss(ideal, manifest)),
+                "hides_text": answer(hides_a_label(ideal, manifest)),
                 "needs_script": answer([]),
             }
             for name, ans in sets.items():

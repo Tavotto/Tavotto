@@ -239,25 +239,38 @@ def _lim_positive(spec: dict, before: dict, after: dict) -> dict:
 
 
 def preserved_text(task: dict, before: dict, after: dict) -> dict:
-    """隐含检查：改前看得见的文字内容一个字不许变（任务显式允许的除外）。"""
+    """隐含检查：改前看得见的文字，内容一个字不许变、也必须仍然看得见。
+
+    例外只有任务在 `tasks.json` 里明说的：`allow_text_change`（允许改内容）、`allowed_hidden`（允许藏起来，
+    比如「去掉图例」「去掉所有标题」）——都是 gid 通配。刻度文字的内容由刻度定位器按字号 / 坐标轴类型重算，
+    不算用户的文字，只看它所属的刻度组还在不在。"""
     allow = task.get("allow_text_change") or []
+    allow_hidden = task.get("allowed_hidden") or []
     a = {t["gid"]: t["text"] for t in visible_texts(after) if t["role"] != "ticklabel"}
+    a_groups = {_key(t["gid"]) for t in visible_texts(after) if t["role"] == "ticklabel"}
     all_after = {e["gid"] for e in elements(after)}
     bad = []
+    seen_groups: set[str] = set()
     for t in visible_texts(before):
-        if (
-            t["role"] == "ticklabel"
-        ):  # 刻度内容由刻度定位器按字号 / 坐标轴类型重算，不属于「用户的文字」
+        gid = t["gid"]
+        hidden_ok = any(fnmatch.fnmatchcase(gid, g) for g in allow_hidden)
+        if t["role"] == "ticklabel":
+            group = _key(gid)
+            if group not in seen_groups:
+                seen_groups.add(group)
+                if group not in a_groups and not hidden_ok:
+                    bad.append(f"{group} 被藏起来了")
             continue
-        if any(fnmatch.fnmatchcase(t["gid"], g) for g in allow):
-            continue
-        if t["gid"] in a:
-            if a[t["gid"]] != t["text"]:
-                bad.append(f"{t['gid']}: {t['text']!r} → {a[t['gid']]!r}")
-        elif t["gid"] not in all_after:
-            bad.append(f"{t['gid']} 不见了")
-        # 元素在、只是被隐藏：留给任务自己的断言（有的任务本来就是「去掉标题」）
-    return _verdict("texts_preserved", not bad, "文字内容没变" if not bad else _offenders(bad))
+        if gid in a:
+            if a[gid] != t["text"] and not any(fnmatch.fnmatchcase(gid, g) for g in allow):
+                bad.append(f"{gid}: {t['text']!r} → {a[gid]!r}")
+        elif gid not in all_after:
+            bad.append(f"{gid} 不见了")
+        elif not hidden_ok:
+            bad.append(f"{gid} 被藏起来了")
+    return _verdict(
+        "texts_preserved", not bad, "文字内容没变、都还看得见" if not bad else _offenders(bad)
+    )
 
 
 _TEXT_KINDS = ("text_size", "text_size_delta", "text_face", "text_weight", "text_unchanged")

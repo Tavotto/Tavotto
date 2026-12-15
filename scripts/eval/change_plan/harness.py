@@ -264,6 +264,21 @@ def run_all(args) -> int:
     m._resolve_engine_worker = lambda rel_id, **kw: (adapter_box["adapter"], adapter_box["stem"])
     m.engine_pool.invalidate = lambda *a, **kw: None
     real_call = cp._CALL
+    if args.model_from == "real":
+        # 真连模型也不许碰用户的项目记录：`open_project` 会把临时项目写进真实的「最近项目」（只留 20 条，会挤掉用户的）。
+        # AI 连接配置照常读真实目录；这里只把项目记录这个副作用掐掉。
+        m.engine_config.touch_recent = lambda *a, **kw: None
+        if os.environ.get("CPE_FAKE_REAL_MODEL"):
+            # 测试缝：不真调模型，只走 real 模式的其余路径（连接解析换成假的，回答读 fixture:ideal）
+            fake = ModelSource("fixture:ideal", {})
+            fake.current_task = None
+            cp._PRECHECK = lambda cid=None: (True, "")
+            cp._RESOLVE = lambda budget=None, **kw: ({"kind": "fake"}, "", "")
+
+            def real_call(**kw):  # noqa: F811
+                fake.current_task = src.current_task
+                return fake.call()(**kw)
+
     cp._CALL = src.call(real_call)
     if args.model_from != "real":
         cp._PRECHECK = lambda cid=None: (True, "")

@@ -154,7 +154,9 @@ def test_task_list_is_well_formed():
     } <= scripts
 
 
-@pytest.mark.parametrize("fixture_set", ["ideal", "near_miss", "partial", "needs_script"])
+@pytest.mark.parametrize(
+    "fixture_set", ["ideal", "near_miss", "partial", "needs_script", "hides_text"]
+)
 def test_every_fixture_set_covers_every_task(fixture_set):
     for t in TASKS:
         path = EVAL / "fixtures" / fixture_set / f"{t['id']}.json"
@@ -210,7 +212,7 @@ def test_offline_smoke_ideal_passes_and_every_wrong_answer_fails(tmp_path):
     assert [r["task"] for r in ideal] and all(r["passed"] for r in ideal), [
         (r["task"], r.get("state"), r.get("error")) for r in ideal if not r["passed"]
     ]
-    for wrong in ("near_miss", "needs_script"):
+    for wrong in ("near_miss", "needs_script", "hides_text"):
         rows = _run(wrong, tmp_path)
         assert len(rows) == len(ideal) and not any(r["passed"] for r in rows), (
             wrong,
@@ -240,3 +242,62 @@ def test_real_model_needs_an_explicit_spend_flag(tmp_path):
     )
     assert proc.returncode != 0 and "--confirm-spend" in (proc.stdout + proc.stderr)
     assert not (tmp_path / "x.jsonl").exists()
+
+
+def test_hiding_a_text_that_was_visible_fails_unless_the_task_allows_it():
+    before = _manifest(_el("t", "title", "T", 12), _el("x", "axis_label", "X", 10))
+    hid = _manifest(_el("t", "title", "T", 12), _el("x", "axis_label", "X", 10, visible=False))
+    task = {"checks": []}
+    assert not checks.preserved_text(task, before, hid)["ok"]
+    assert checks.preserved_text({**task, "allowed_hidden": ["x"]}, before, hid)["ok"]
+    assert not checks.preserved_text({**task, "allowed_hidden": ["t"]}, before, hid)["ok"]
+
+
+@pytest.mark.skipif(not _worker_available(), reason="没有带科学栈的解释器，跳过真链路冒烟")
+def test_real_mode_leaves_the_users_config_and_recent_projects_untouched(tmp_path):
+    """real 模式（这里用测试缝换成假模型、不真调）跑完，真实 config / data 目录里一个字节都不许变（M-14）。"""
+    cfg = tmp_path / "real_config"
+    cfg.mkdir()
+    recent = [{"path": f"/keep/{i}", "name": f"p{i}", "last_opened": i} for i in range(20)]
+    (cfg / "config.json").write_text(json.dumps({"recent_projects": recent}), encoding="utf-8")
+
+    def snapshot():
+        return {
+            p.relative_to(cfg).as_posix(): p.read_bytes()
+            for p in sorted(cfg.rglob("*"))
+            if p.is_file()
+        }
+
+    before = snapshot()
+    env = {
+        **os.environ,
+        "TAVOTTO_CONFIG_DIR": str(cfg),
+        "TAVOTTO_DATA_DIR": str(cfg),
+        "CPE_FAKE_REAL_MODEL": "1",
+    }
+    out = tmp_path / "real.jsonl"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(EVAL / "harness.py"),
+            "run",
+            "--model-from",
+            "real",
+            "--confirm-spend",
+            "--tasks",
+            "legend_topleft_single",
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+        env=env,
+        cwd=str(tmp_path),
+    )
+    assert proc.returncode == 0, proc.stdout[-1500:] + proc.stderr[-1500:]
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert rows and rows[0]["passed"], rows
+    assert snapshot() == before

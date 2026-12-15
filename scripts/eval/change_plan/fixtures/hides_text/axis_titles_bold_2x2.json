@@ -1,0 +1,136 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_2.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_2.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_3.xlabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_3.ylabel",
+     "prop": "fontsize",
+     "value": 9
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_0.ylabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_1.xlabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_1.ylabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_2.xlabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_2.ylabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_3.xlabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_3.ylabel",
+     "prop": "weight",
+     "value": "bold"
+    },
+    {
+     "gid": "axes_0.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_1.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_2.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.xticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_3.yticks",
+     "prop": "fontsize",
+     "value": 7
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "visible",
+     "value": false
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}

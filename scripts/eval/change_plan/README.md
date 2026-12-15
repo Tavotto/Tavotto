@@ -33,7 +33,7 @@
 | text | 3 | 「把第二个子图的 x 轴标题改成 Category」、「把右边那张图的纵轴标题改成 PSD (a.u.)」、「去掉所有子图的标题」 |
 | axis | 2 | 「左边那张图的纵轴改回线性坐标」、「纵轴改成对数坐标」（改后下限必须是正数） |
 
-每题都附一条隐含检查：改前看得见的文字内容一个字不许变（任务显式允许的除外；刻度数字由刻度定位器重算，不算用户的文字）。
+每题都附一条隐含检查：改前看得见的文字内容一个字不许变、也必须仍然看得见（任务在 `tasks.json` 里用 `allow_text_change` / `allowed_hidden` 明说允许的除外，如「去掉图例」「去掉所有标题」；刻度数字由刻度定位器重算，不算用户的文字）。
 范围里一个元素也量不到、或改后看得见的文字比改前少（藏起来蒙混），都判不过。
 
 `fontsize7_3x4_dense` 带 `known_gap`：12 个子图逐条列改动要 60 条以上，超过单次提议的上限，理想回答在**现格式**下也写不下；批量改动合入后应转绿。
@@ -49,11 +49,12 @@ python scripts/eval/change_plan/harness.py run --model-from fixture:needs_script
 python scripts/eval/change_plan/harness.py report scripts/eval/change_plan/results/*.jsonl
 ```
 
-四套 fixture 都是**手工构造的回答模式**，不是某个真模型的录音：
+五套 fixture 都是**手工构造的回答模式**，不是某个真模型的录音：
 
 - `ideal`：当前回答格式下能写出的最好答案（逐条列出要改的元素与属性）。
 - `near_miss`：理想回答差一点——多处改动少最后一条有效改动、单条改动把值改错。证明断言不放过「差一点」。
 - `partial`：只处理一部分（前一半；单目标的改到同角色的另一个元素上）。
+- `hides_text`：理想回答之外多把一个坐标轴标题藏起来。证明「改前看得见的文字必须仍看得见」有牙齿。
 - `needs_script`：整条交给脚本，不给任何改动——「方案一处没改」的症状。
 
 真连模型（**会花钱**，只有显式传 `--confirm-spend` 才会调；默认任何情况下都不会真调）：
@@ -63,7 +64,7 @@ python scripts/eval/change_plan/harness.py run --model-from real --confirm-spend
     [--connection <连接 id> --model <型号> --effort <强度>] [--tasks id1,id2] [--out results/real-xxx.jsonl]
 ```
 
-真跑用你本机真实的 AI 连接配置（同界面输入框选的那条）；方案落盘仍指向临时目录。每行结果里的 `model_raw` 是模型回答，
+真跑用你本机真实的 AI 连接配置（同界面输入框选的那条）；方案落盘指向临时目录，「最近项目」等项目记录不写（有用例看护真实 config 目录一个字节不变）。每行结果里的 `model_raw` 是模型回答，
 `model_usage` 是用量，想把某次真回答固定成 fixture，把 `model_raw` 存成 `fixtures/<新集>/<任务 id>.json` 即可。
 
 ## 离线结果（main 078ef0ac0，2026-12-15）
@@ -72,6 +73,7 @@ python scripts/eval/change_plan/harness.py run --model-from real --confirm-spend
 |---|---|
 | `ideal` | 32/33（唯一没过的是 `fontsize7_3x4_dense`，见下） |
 | `near_miss` | 0/33 |
+| `hides_text` | 0/33 |
 | `partial` | 0/33 |
 | `needs_script`（「方案一处没改」） | 0/33 |
 

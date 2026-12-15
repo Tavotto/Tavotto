@@ -1,0 +1,56 @@
+{
+ "intent": "edit",
+ "groups": [
+  {
+   "comment_id": "a1",
+   "changes": [
+    {
+     "gid": "axes_0",
+     "prop": "grid_x",
+     "value": true
+    },
+    {
+     "gid": "axes_1",
+     "prop": "grid_x",
+     "value": true
+    },
+    {
+     "gid": "axes_2",
+     "prop": "grid_x",
+     "value": true
+    },
+    {
+     "gid": "axes_3",
+     "prop": "grid_x",
+     "value": true
+    },
+    {
+     "gid": "axes_0",
+     "prop": "grid_y",
+     "value": true
+    },
+    {
+     "gid": "axes_1",
+     "prop": "grid_y",
+     "value": true
+    },
+    {
+     "gid": "axes_2",
+     "prop": "grid_y",
+     "value": true
+    },
+    {
+     "gid": "axes_3",
+     "prop": "grid_y",
+     "value": true
+    },
+    {
+     "gid": "axes_0.xlabel",
+     "prop": "visible",
+     "value": false
+    }
+   ]
+  }
+ ],
+ "unhandled": []
+}
