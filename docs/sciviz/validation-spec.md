@@ -24,6 +24,12 @@
 | `annotation-target-outside` | encoding | —（V-017，ADR 0219 第 3 期） |
 | `axis-label-missing` | visual | G-032（V-018） |
 
+`palette-line-markers` 的「没有 marker」：曲线自己的 `marker` 为空，**并且**同一坐标轴里没有一个散点系列画的是这条线的点。
+数据出图的「点 + 折线」把线和点画成两个元素，点算这条线的 marker。判据三条同时成立才抵消：散点画得出来（`visible` 不为假、`alpha` 大于 0）；
+散点填充色与曲线同色（颜色写成文字才比较，逐点着色不比）；两者是同一批数据（`data_fingerprint` 摘要相同，或有限坐标数相同——曲线遇缺失值会断开，
+摘要里留着 NaN 行而散点没有，所以退一步认有限点数；不比较数值）。指纹缺席或状态不是 `ok` = 判不了，保持报告。看护 `tests/test_preflight_line_markers_scatter.py`
+与 golden 向量 `line-markers-*`（两侧求值器 `_scatter_marks_line` / `scatterMarksLine`）。
+
 ### V-001 对数轴上有画不出来的数据
 
 - **预检 id**：`log-axis-nonpositive` · **basis**：encoding · **状态**：已实现（#2111；维护者 2026-11-21 给豁免、定 warn）。看护：`tests/test_preflight_log_axis.py`。

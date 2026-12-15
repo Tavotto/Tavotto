@@ -1607,6 +1607,103 @@ def cases() -> list[dict]:
         }
     )
 
+    # 12c. 点单独画成散点系列（数据出图的「点 + 折线」）：同色同数据的散点就是这条线的 marker（#2862）。
+    #      每个「不抵消」的边界都配了一个会抵消的对照，去掉对应守卫它就会误报 / 漏报
+    def _fp(sha: str, finite: int, part: str) -> dict:
+        return {
+            "status": "ok",
+            "parts": {part: {"sha256": sha, "shape": [finite // 2, 2], "finite": finite}},
+        }
+
+    def _pair(name: str, scatters: list[dict], lines: list[dict] | None = None) -> dict:
+        m = _clean_manifest()
+        if lines is None:
+            lines = [
+                _el(
+                    "axes_0.lines_0",
+                    "line",
+                    linewidth=1.0,
+                    marker="None",
+                    linestyle="-",
+                    color="#0072b2",
+                    label="a",
+                ),
+                _el(
+                    "axes_0.lines_1",
+                    "line",
+                    linewidth=1.0,
+                    marker="None",
+                    linestyle="-",
+                    color="#d55e00",
+                    label="b",
+                ),
+            ]
+            lines[0]["data_fingerprint"] = _fp("aa", 26, "xy")
+            lines[1]["data_fingerprint"] = _fp("bb", 26, "xy")
+        m["elements"] = [m["elements"][0], m["elements"][1], m["elements"][2], *lines, *scatters]
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec([_panel("p1", manifest=m)]),
+        }
+
+    def _dots(i: int, color: str, sha: str, finite: int = 26, **props) -> dict:
+        el = _el(
+            f"axes_0.scatter_{i}",
+            "scatter",
+            **{"facecolor": color, "visible": True, "alpha": 1.0, **props},
+        )
+        el["data_fingerprint"] = _fp(sha, finite, "offsets")
+        return el
+
+    out.append(
+        _pair(
+            "line-markers-companion-scatter-silences",
+            [_dots(0, "#0072b2", "aa"), _dots(1, "#D55E00", "bb")],
+        )
+    )
+    out.append(
+        _pair("line-markers-companion-on-one-line-only-silences", [_dots(0, "#0072b2", "aa")])
+    )
+    out.append(
+        _pair(
+            "line-markers-scatter-other-color-reports",
+            [_dots(0, "#009e73", "aa"), _dots(1, "#cc79a7", "bb")],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-scatter-other-data-reports",
+            [_dots(0, "#0072b2", "xx", 20), _dots(1, "#d55e00", "yy", 20)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-hidden-scatter-reports",
+            [_dots(0, "#0072b2", "aa", visible=False), _dots(1, "#d55e00", "bb", visible=False)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-transparent-scatter-reports",
+            [_dots(0, "#0072b2", "aa", alpha=0.0), _dots(1, "#d55e00", "bb", alpha=0.0)],
+        )
+    )
+    out.append(
+        _pair(
+            "line-markers-broken-line-finite-count-silences",
+            [_dots(0, "#0072b2", "zz"), _dots(1, "#d55e00", "ww")],
+        )
+    )
+    nofp = [_dots(0, "#0072b2", "aa"), _dots(1, "#d55e00", "bb")]
+    for el in nofp:
+        del el["data_fingerprint"]
+    out.append(_pair("line-markers-scatter-without-fingerprint-reports", nofp))
+    other_axes = [_dots(0, "#0072b2", "aa"), _dots(1, "#d55e00", "bb")]
+    for i, el in enumerate(other_axes):
+        el["gid"] = f"axes_1.scatter_{i}"
+    out.append(_pair("line-markers-scatter-on-another-axes-reports", other_axes))
+
     # 12d. V-018 坐标轴缺标题（#2861）：主语是某个 axes 的某个方向；每个「不报」的边界都配了一个会报的对照
     def _ticks(ax: str, dim: str, texts: list[str]) -> list[dict]:
         return [

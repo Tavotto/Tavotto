@@ -159,6 +159,32 @@ function field(el: ManifestElement, prop: string): unknown {
   return undefined
 }
 
+/** 元素 `data_fingerprint` 里唯一的那一份数据（曲线 `xy` / 散点 `offsets`）；状态不是 ok、缺席、多份都回 null（与 engine/preflight.py `_fp_part` 同一条判据） */
+function fpPart(el: ManifestElement): { sha256?: string; finite?: number } | null {
+  const fp = el.data_fingerprint
+  if (!fp || typeof fp !== 'object' || fp.status !== 'ok') return null
+  const parts = fp.parts
+  if (!parts || typeof parts !== 'object') return null
+  const all = Object.values(parts)
+  return all.length === 1 && all[0] && typeof all[0] === 'object' ? all[0] : null
+}
+
+/** 这个散点系列是不是这条曲线的 marker（与 engine/preflight.py `_scatter_marks_line` 同一条判据，注释见那边） */
+function scatterMarksLine(line: ManifestElement, scatter: ManifestElement): boolean {
+  if (field(scatter, 'visible') === false) return false
+  const alpha = num(field(scatter, 'alpha'))
+  if (alpha != null && alpha <= 0) return false
+  const lineColor = field(line, 'color')
+  const dotColor = field(scatter, 'facecolor')
+  if (typeof lineColor !== 'string' || typeof dotColor !== 'string' || !lineColor) return false
+  if (lineColor.trim().toLowerCase() !== dotColor.trim().toLowerCase()) return false
+  const a = fpPart(line)
+  const b = fpPart(scatter)
+  if (!a || !b) return false
+  if (a.sha256 && a.sha256 === b.sha256) return true
+  return Number.isInteger(a.finite) && (a.finite as number) > 0 && a.finite === b.finite
+}
+
 /** 元素 gid → 它所属的 axes 前缀（figure 级元素回空串） */
 const axesOf = (gid: string): string => (gid.startsWith('axes_') ? gid.split('.')[0] : '')
 
@@ -1281,6 +1307,7 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
 
   const tickLabels = new Map<string, number>()
   const linesByAxes = new Map<string, ManifestElement[]>()
+  const scattersByAxes = new Map<string, ManifestElement[]>()
   const rolesByAxes = new Map<string, Set<string>>()
 
   for (const el of manifest.elements ?? []) {
@@ -1429,6 +1456,10 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
       if (!linesByAxes.has(ax)) linesByAxes.set(ax, [])
       linesByAxes.get(ax)!.push(el)
     }
+    if (role === 'scatter') {
+      if (!scattersByAxes.has(ax)) scattersByAxes.set(ax, [])
+      scattersByAxes.get(ax)!.push(el)
+    }
 
     if (role === 'image' || role === 'colorbar') {
       const cmap = field(el, 'cmap')
@@ -1493,9 +1524,15 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
     }
     // 没有 marker 又共用同一种线型的曲线才分不开：实线 + 虚线本来就是这条建议
     // 给出的解法之一，线型各不相同时不响（与 engine/preflight.py 同一条判据）
+    // 点单独画成同色同数据的散点系列（数据出图的「点 + 折线」）也算这条线的 marker
+    const scatters = scattersByAxes.get(ax) ?? []
     const noMarkers =
       lines.length >= 2 &&
-      lines.every((l) => ['None', 'none', ''].includes(String(field(l, 'marker') ?? 'None')))
+      lines.every(
+        (l) =>
+          ['None', 'none', ''].includes(String(field(l, 'marker') ?? 'None')) &&
+          !scatters.some((sc) => scatterMarksLine(l, sc)),
+      )
     const styles = new Set(lines.map((l) => String(field(l, 'linestyle') ?? '-')))
     if (noMarkers && styles.size < lines.length) {
       sink.add(

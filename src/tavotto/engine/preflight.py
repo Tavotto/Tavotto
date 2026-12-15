@@ -128,6 +128,49 @@ def _field(element: dict, prop: str):
     return None
 
 
+def _fp_part(element: dict) -> dict | None:
+    """元素 `data_fingerprint` 里唯一的那一份数据（曲线 `xy` / 散点 `offsets`）；状态不是 ok、缺席、多份都回 None。"""
+    fp = element.get("data_fingerprint")
+    if not isinstance(fp, dict) or fp.get("status") != "ok":
+        return None
+    parts = fp.get("parts")
+    if not isinstance(parts, dict) or len(parts) != 1:
+        return None
+    part = next(iter(parts.values()))
+    return part if isinstance(part, dict) else None
+
+
+def _scatter_marks_line(line: dict, scatter: dict) -> bool:
+    """这个散点系列是不是这条曲线的 marker：数据点单独画成了一个散点集合（数据出图的「点 + 折线」就是这样画的）。
+
+    三条同时成立才算：散点画得出来（`visible` 不为假、`alpha` 不为 0）；散点的填充色与曲线同色（颜色写成文字才比，逐点着色不比）；
+    散点与曲线是同一批数据——指纹的摘要相同，或有限坐标数相同（曲线遇缺失值会断开，摘要里留着 NaN 行，散点没有那几行）。
+    指纹缺席 / 状态不是 ok = 判不了，不算 marker（保持原来的结论，不替它判过）。
+    """
+    if _field(scatter, "visible") is False:
+        return False
+    alpha = _num(_field(scatter, "alpha"))
+    if alpha is not None and alpha <= 0:
+        return False
+    line_color, dot_color = _field(line, "color"), _field(scatter, "facecolor")
+    if not (isinstance(line_color, str) and isinstance(dot_color, str) and line_color):
+        return False
+    if line_color.strip().lower() != dot_color.strip().lower():
+        return False
+    a, b = _fp_part(line), _fp_part(scatter)
+    if a is None or b is None:
+        return False
+    if a.get("sha256") and a.get("sha256") == b.get("sha256"):
+        return True
+    finite = a.get("finite")
+    return (
+        isinstance(finite, int)
+        and not isinstance(finite, bool)
+        and finite > 0
+        and finite == b.get("finite")
+    )
+
+
 def _axes_of(gid: str) -> str:
     """元素 gid → 它所属的 axes 前缀（figure 级元素回空串）。"""
     return gid.split(".", 1)[0] if gid.startswith("axes_") else ""
@@ -1324,6 +1367,7 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
 
     tick_labels: dict[str, int] = {}
     lines_by_axes: dict[str, list[dict]] = {}
+    scatters_by_axes: dict[str, list[dict]] = {}
     roles_by_axes: dict[str, set[str]] = {}
 
     for el in manifest.get("elements") or []:
@@ -1516,6 +1560,8 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
                     )
         if role == "line":
             lines_by_axes.setdefault(ax, []).append(el)
+        if role == "scatter":
+            scatters_by_axes.setdefault(ax, []).append(el)
 
         if role in ("image", "colorbar"):
             cmap = _field(el, "cmap")
@@ -1592,8 +1638,12 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
             )
         # 没有 marker 又共用同一种线型的曲线才分不开：实线 + 虚线本来就是这条
         # 建议给出的解法之一，两条线型各不相同时不响（教程 Fig1 就是这种图）
+        # 点单独画成同色同数据的散点系列（数据出图的「点 + 折线」）也算这条线的 marker
+        scatters = scatters_by_axes.get(ax) or []
         no_markers = len(lines) >= 2 and all(
-            str(_field(ln, "marker") or "None") in ("None", "none", "") for ln in lines
+            str(_field(ln, "marker") or "None") in ("None", "none", "")
+            and not any(_scatter_marks_line(ln, sc) for sc in scatters)
+            for ln in lines
         )
         styles = {str(_field(ln, "linestyle") or "-") for ln in lines}
         if no_markers and len(styles) < len(lines):
