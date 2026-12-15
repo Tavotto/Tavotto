@@ -1,0 +1,219 @@
+"""Counterexamples for the seeded chart oracle and its CI exit status."""
+
+from __future__ import annotations
+
+import base64
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ci"))
+import render_reliability as rr  # noqa: E402
+
+
+def test_nearest_rank_and_distinct_seeded_inputs():
+    assert rr.percentiles([*range(100, 0, -1)]) == {"n": 100, "p50": 50, "p95": 95, "p99": 99}
+    assert rr.chart(rr.SEED) == rr.chart(rr.SEED)
+    assert len({rr.digest(rr.chart(rr.SEED + i)) for i in range(300)}) == 300
+
+
+def _drawing():
+    # Deliberately hand-authored coordinates. (0, 0) is the bottom-left in
+    # the source, and (10, 90) in the SVG frame. Do not use the production renderer.
+    data = {"x": [0, 0.5, 1], "y1": [0, 1, 0], "y2": [1, 0.5, 0]}
+    payload = rr.chart(rr.SEED)
+    payload["model"]["dataset"]["columns"] = data
+    payload["patches"][0]["value"] = 5
+    fragment = (
+        '<svg><g id="axes_0.lines_0"><path style="stroke: #ff0000; stroke-width: 5" '
+        'd="M 10 90 L 50 10 L 90 90"/></g>'
+        '<g id="axes_0.lines_1"><path style="stroke: #0000ff; stroke-width: 3" '
+        'd="M 10 10 L 50 50 L 90 90"/></g></svg>'
+    )
+    reply = {
+        "ok": True,
+        "roles": {},
+        "manifest": {"elements": []},
+        "facts": {"series_points": {}},
+        "fragment_b64": base64.b64encode(fragment.encode()),
+    }
+    for i, (color, width) in enumerate([("#ff0000", 5), ("#0000ff", 3)]):
+        gid = f"axes_0.lines_{i}"
+        reply["roles"][f"series:s{i + 1}"] = {"primary_gid": gid}
+        reply["facts"]["series_points"][f"s{i + 1}"] = [
+            {"x": x, "y": y} for x, y in zip(data["x"], data[f"y{i + 1}"], strict=True)
+        ]
+        reply["manifest"]["elements"].append(
+            {
+                "gid": gid,
+                "role": "line",
+                "editable": [
+                    {"prop": "color", "value": color},
+                    {"prop": "linewidth", "value": width},
+                ],
+            }
+        )
+    return payload, reply
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "failure"),
+    [
+        (b"L 50 10", b"L 50 11", "svg_y"),
+        (b"L 50 10", b"L 60 10", "svg_x"),
+        (b"L 50 50", b"", "point_count"),
+        (b"#0000ff", b"#ff0000", "svg_style"),
+        (b"width: 5", b"width: 3", "svg_style"),
+    ],
+)
+def test_rejects_visually_or_scientifically_wrong_svgs(before, after, failure):
+    payload, reply = _drawing()
+    rr.check_chart(payload, reply)
+    raw = base64.b64decode(reply["fragment_b64"])
+    assert before in raw
+    reply["fragment_b64"] = base64.b64encode(raw.replace(before, after))
+    with pytest.raises(rr.CheckError, match=failure):
+        rr.check_chart(payload, reply)
+
+
+def test_valid_svg_alone_cannot_certify_edited_data_or_binding():
+    payload, reply = _drawing()
+    rr.check_chart(payload, reply)
+    reply["facts"]["series_points"]["s2"][0]["x"] = 0.1
+    with pytest.raises(rr.CheckError, match="display_fraction"):
+        rr.check_chart(payload, reply)
+    payload, reply = _drawing()
+    reply["roles"]["series:s1"]["primary_gid"] = "axes_0.lines_1"
+    with pytest.raises(rr.CheckError, match="binding"):
+        rr.check_chart(payload, reply)
+    payload, reply = _drawing()
+    reply["manifest"]["elements"][0]["editable"][1]["value"] = 3
+    with pytest.raises(rr.CheckError, match="series_edit"):
+        rr.check_chart(payload, reply)
+
+
+def trials():
+    return [
+        dict(
+            index=i,
+            input_sha256=rr.digest(i),
+            first_ok=True,
+            first_ms=3,
+            injections=1,
+            recovered=True,
+            detect_ms=5,
+            begin_recovery_ms=6,
+            recovery_ms=34,
+            phase=("draw_start", "first_series", "draw_end")[i % 3],
+        )
+        for i in range(100)
+    ]
+
+
+def test_gate_cannot_ignore_missing_repeated_or_invalid_trials():
+    rows = trials()
+    assert not rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
+    assert rr.failures(rr.summarize(rows[:-1], "draw"), "draw", len(rows))
+    for key, bad in [
+        ("input_sha256", rows[1]["input_sha256"]),
+        ("injections", 0),
+        ("first_ok", False),
+        ("recovered", False),
+        ("first_ms", -1),
+        ("begin_recovery_ms", math.nan),
+        ("detect_ms", math.inf),
+        ("recovery_ms", None),
+    ]:
+        altered = [dict(rows[0], **{key: bad}), *rows[1:]]
+        assert rr.failures(rr.summarize(altered, "draw"), "draw", len(rows)), key
+    del rows[0]["detect_ms"]
+    assert rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
+
+
+@pytest.mark.parametrize("metric", ["begin_recovery_ms", "detect_ms"])
+def test_recovery_speed_gates_the_tail_not_a_single_slow_frame(metric):
+    rows = trials()
+    for row in rows[:5]:
+        row[metric] = 1001
+    assert not rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
+    rows[5][metric] = 1001
+    assert rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
+
+
+def test_repeated_fault_at_one_phase_invalidates_a_large_draw_run():
+    rows = [dict(r, phase="draw_start") for r in trials()]
+    assert rr.failures(rr.summarize(rows, "draw"), "draw", len(rows))
+
+
+def test_fast_blank_or_stale_edit_cannot_satisfy_the_hot_budget():
+    import bench_render
+    import benchmark as bm
+
+    edit = {"gid": "axes_0.title", "prop": "fontsize", "value": 9.5}
+    field = {"prop": "fontsize", "type": "number", "value": 9.5}
+    response = {"manifest": {"elements": [{"gid": edit["gid"], "editable": [field]}]}}
+    assert bench_render.confirmed_edit(response, [edit])
+    assert not bench_render.confirmed_edit(response, [])
+    assert not bench_render.confirmed_edit({}, [edit])
+    field["value"] = 8.5
+    assert not bench_render.confirmed_edit(response, [edit])
+    row = {
+        "id": "Fig1_kinetics.pdf",
+        "hot_n": 60,
+        "confirmed_hot_edits": 60,
+        "svg_bytes": 42,
+        "export_ok": True,
+        "patch": "axes_0.title.fontsize",
+        "hot_samples": [{"wall_ms": n} for n in range(1, 61)],
+    }
+    assert bm.hot_budget({"rows": [row]}, 60)["p95"] == 57
+    for bad in [
+        {"confirmed_hot_edits": 59},
+        {"svg_bytes": 0},
+        {"export_ok": False},
+        {"id": "other.pdf"},
+        {"hot_n": 61},
+        {"patch": "(空列表)"},
+        {"hot_samples": row["hot_samples"][:-1]},
+        {"hot_samples": [*row["hot_samples"][:-1], {"wall_ms": math.inf}]},
+    ]:
+        with pytest.raises(bm.CiError):
+            bm.hot_budget({"rows": [{**row, **bad}]}, 60)
+    with pytest.raises(bm.CiError):
+        bm.hot_budget({"rows": [row, row]}, 60)
+
+
+def test_budget_stops_bad_first_run_and_does_not_pollute_a_baseline(tmp_path, monkeypatch):
+    import benchmark as bm
+
+    monkeypatch.setattr(bm, "ensure_layout", lambda: tmp_path)
+    monkeypatch.setattr(bm, "run_metadata", lambda mode: {"sha": "abc"})
+    monkeypatch.setattr(bm, "check_environment", lambda: (True, {"reasons": []}))
+    monkeypatch.setattr(bm, "summary", lambda *_: None)
+    (tmp_path / "tmp").mkdir()
+    row = {
+        "id": "Fig1_kinetics.pdf",
+        "hot_n": 60,
+        "confirmed_hot_edits": 60,
+        "patch": "axes_0.title.fontsize",
+        "svg_bytes": 42,
+        "export_ok": True,
+        "hot": {"total_ms": 50},
+        "hot_samples": [{"wall_ms": n} for n in range(1, 61)],
+    }
+    monkeypatch.setattr(bm, "measure", lambda *_: {"rows": [row]})
+    args = ["--mode", "main", "--repeat", "60", "--check-render-budget", "--gate", "false"]
+    for sample in row["hot_samples"][-4:]:
+        sample["wall_ms"] = 301
+    assert bm.main(args) == 1
+    assert bm.load_baseline(tmp_path) is None
+    row["hot_samples"][-4]["wall_ms"] = 300
+    assert bm.main(args) == 0
+    assert bm.load_baseline(tmp_path)["metrics"]["Fig1_kinetics.pdf::hot_wall_p95_ms"] == 300
+    monkeypatch.setattr(bm, "check_environment", lambda: (False, {"reasons": ["busy"]}))
+    row["hot_samples"][-4]["wall_ms"] = 29
+    assert bm.main([*args, "--allow-contaminated"]) == 1
+    assert bm.load_baseline(tmp_path)["metrics"]["Fig1_kinetics.pdf::hot_wall_p95_ms"] == 300

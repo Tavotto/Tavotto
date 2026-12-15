@@ -536,6 +536,33 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      # 每种故障独立取样。测试仅启动自己的固定图表进程，不会重跑用户脚本。
+      - name: 固定图表的首绘、绘制中断与进程启动恢复
+        id: render-reliability
+        run: |
+          set -euo pipefail
+          variants=(python-draw python-spawn)
+          case "$LAB_MODE" in
+            main) N=4 ;;
+            nightly|weekly|release)
+              N=300
+              cargo build --release --locked --manifest-path workerd/Cargo.toml
+              variants+=(workerd-draw)
+              ;;
+            *) echo "::error::Unknown qualification mode"; exit 1 ;;
+          esac
+          d="$RUNNER_TEMP/render-reliability"
+          mkdir -p "$d"
+          failed=0
+          for variant in "${variants[@]}"; do
+            echo "::group::$variant ($N)"
+            ${{ steps.venv.outputs.python }} scripts/ci/render_reliability.py \
+              --plane "${variant%-*}" --fault "${variant#*-}" --trials "$N" \
+              --json "$d/$variant.json" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
       # ── soak / 泄漏 ───────────────────────────────────────────
       - name: Soak 与泄漏检测
         run: |
@@ -557,6 +584,7 @@ jobs:
           # **发行档不写基线**：候选版把基线覆盖掉的话，「和基线比」就变成了
           # 「和自己比」，永远不会红。
           ${{ steps.venv.outputs.python }} scripts/ci/benchmark.py \
+            --check-render-budget --repeat 60 \
             --python ${{ steps.venv.outputs.python }} \
             --mode "$LAB_MODE" \
             ${{ inputs.mode == 'release' && '--no-update' || '' }}
@@ -615,6 +643,8 @@ jobs:
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/benchmark.json
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/soak.json
             ${{ env.TAVOTTO_CI_STATE_ROOT }}/reports/compat.json
+            ${{ runner.temp }}/render-reliability/*.json
+            ${{ runner.temp }}/render-reliability/*.jsonl
           retention-days: 30
           if-no-files-found: ignore
 

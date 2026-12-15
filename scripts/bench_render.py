@@ -208,6 +208,26 @@ def _variant(patch: dict | None, i: int) -> list:
     return [{**patch, "value": round(patch["value"] + (0.5 if i % 2 else -0.5), 2)}]
 
 
+def confirmed_edit(response: dict, patches: list[dict]) -> bool:
+    """Only count the requested numeric edit returned by the named element."""
+    if len(patches) != 1:
+        return False
+    patch = patches[0]
+    fields = [
+        field
+        for element in (response.get("manifest") or {}).get("elements", [])
+        if element.get("gid") == patch["gid"]
+        for field in element.get("editable", [])
+        if field.get("prop") == patch["prop"]
+    ]
+    return (
+        len(fields) == 1
+        and fields[0].get("type") == "number"
+        and type(fields[0].get("value")) in (int, float)
+        and fields[0]["value"] == patch["value"]
+    )
+
+
 def _median(samples: list[dict], key: str) -> float | None:
     vals = [s[key] for s in samples if isinstance(s.get(key), (int, float))]
     return round(statistics.median(vals), 1) if vals else None
@@ -239,19 +259,24 @@ def bench_panel(
     rec["patch"] = f"{patch['gid']}.{patch['prop']}" if patch else "(空列表)"
     rev = res["rev"]  # --repeat 0 时下面的循环一次都不跑
     samples: list[dict] = []
+    confirmed = 0
     for i in range(repeat):
+        patches = _variant(patch, i)
         t = time.perf_counter()
         r = _post(
             f"{base}/api/engine/render",
-            {"id": pid, "patches": _variant(patch, i), **extra},
+            {"id": pid, "patches": patches, **extra},
             timeout=RENDER_TIMEOUT_S,
         )
         s = dict(r.get("timings") or {})
         s["wall_ms"] = round((time.perf_counter() - t) * 1000, 1)
         samples.append(s)
+        if "script_build_ms" not in s and confirmed_edit(r, patches):
+            confirmed += 1
         rev = r["rev"]  # 取 SVG 要带上（服务端拿它做缓存穿透）
     rec["hot"] = {k: _median(samples, k) for k in [*TIMING_KEYS, "wall_ms"]}
     rec["hot_n"] = repeat
+    rec["confirmed_hot_edits"] = confirmed
     # 过去只保存中位数，Agent 无法识别偶发 P95 卡顿，也无法证明样本足够。
     # 仅保留固定数字键，不包含用户脚本、路径、文字、异常细节。
     rec["hot_samples"] = [numeric_hot_sample(s) for s in samples]

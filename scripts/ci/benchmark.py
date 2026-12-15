@@ -45,6 +45,7 @@ from _common import (  # noqa: E402
     summary_table,
     write_report,
 )
+from render_reliability import percentiles  # noqa: E402
 
 REPO = _HERE.parents[1]
 DEFAULT_FIGURES = REPO / "examples" / "figures"
@@ -154,6 +155,38 @@ def extract_metrics(raw: dict) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------- 基线
+SIMPLE_PANEL = "Fig1_kinetics.pdf"
+HOT_P95_LIMIT_MS = 300
+HOT_METRIC = f"{SIMPLE_PANEL}::hot_wall_p95_ms"
+
+
+def hot_budget(raw: dict, repeat: int) -> dict:
+    """Necessary HTTP budget for the fixed two-curve fixture. This excludes WebView paint."""
+    rows = [r for r in raw.get("rows", []) if r.get("id") == SIMPLE_PANEL]
+    if len(rows) != 1 or repeat < 60:
+        raise CiError("invalid_render_corpus", "需要唯一的双曲线样图和至少 60 次热渲染")
+    row = rows[0]
+    samples = row.get("hot_samples") or []
+    if (
+        row.get("patch") != "axes_0.title.fontsize"
+        or row.get("hot_n") != repeat
+        or row.get("confirmed_hot_edits") != repeat
+        or row.get("export_ok") is not True
+        or not row.get("svg_bytes", 0) > 0
+        or len(samples) != repeat
+    ):
+        raise CiError("unverified_render", "样本数、热态字号、预览或导出未通过核对")
+    wall = [sample.get("wall_ms") for sample in samples]
+    if not all(type(t) in (int, float) and 0 < t < 120_000 for t in wall):
+        raise CiError("missing_render_latency", "热渲染缺少有效的完整 HTTP 计时")
+    return {
+        "panel": SIMPLE_PANEL,
+        "limit_ms": HOT_P95_LIMIT_MS,
+        **percentiles(wall),
+        "wall_ms": wall,
+    }
+
+
 def baseline_path(root: Path) -> Path:
     return root / "baselines" / "perf" / "rolling.json"
 
@@ -226,6 +259,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES))
     ap.add_argument("--repeat", type=int, default=7, help="热渲染采样次数（含 warmup）")
     ap.add_argument("--mode", default="main", choices=["main", "nightly", "release", "weekly"])
+    ap.add_argument(
+        "--check-render-budget",
+        action="store_true",
+        help="校验固定双曲线图的编辑与 HTTP P95（最少 60 次）",
+    )
     ap.add_argument("--no-update", action="store_true", help="只比不写。release 模式下强制生效")
     ap.add_argument(
         "--gate", default=None, help="true/false 覆盖 LAB_PERF_GATE；不传时读环境变量，默认不阻断"
@@ -242,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     gate = str(gate_raw).lower() == "true"
 
     clean, env_facts = check_environment()
-    if not clean and not args.allow_contaminated:
+    if not clean and (args.check_render_budget or not args.allow_contaminated):
         msg = "；".join(env_facts["reasons"])
         print(f"::error::benchmark 环境被污染：{msg}", file=sys.stderr)
         summary(
@@ -266,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         raw = measure(args.python, Path(args.figures), args.repeat, tmp / "raw.json")
         metrics = extract_metrics(raw)
+        budget = hot_budget(raw, args.repeat) if args.check_render_budget else None
+        if budget:
+            metrics[HOT_METRIC] = budget["p95"]
         if not metrics:
             raise CiError(
                 "no_metrics", "bench_render 没产出任何可比指标（示例项目里没有可参数化面板？）"
@@ -273,17 +314,31 @@ def main(argv: list[str] | None = None) -> int:
     except CiError as exc:
         print(f"::error::{exc.message}", file=sys.stderr)
         summary(f"\n> **benchmark 失败** `{exc.code}` — {exc.message}\n")
-        shutil.rmtree(tmp, ignore_errors=True)
+        write_report(
+            "benchmark.json",
+            {
+                "ok": False,
+                "code": exc.code,
+                "metadata": run_metadata(args.mode),
+                "environment": env_facts,
+            },
+            root,
+        )
         return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     baseline = load_baseline(root)
     ok, findings = compare(metrics, baseline)
+    budget_failed = budget is not None and (
+        budget["p95"] > HOT_P95_LIMIT_MS
+        or any(f["metric"] == HOT_METRIC and f["verdict"] == "regression" for f in findings)
+    )
+    ok = ok and not budget_failed
 
     # 候选版永不写基线。写了的话「和基线比」就变成「和自己比」，
     # 这条门禁从此再也不会红。
-    may_update = (args.mode == "main") and not args.no_update and ok
+    may_update = (args.mode == "main") and not args.no_update and clean and ok
     updated = False
     if may_update:
         save_baseline(
@@ -300,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
     payload = {
         "ok": ok,
         "gate_enforced": gate,
+        "render_budget_enforced": args.check_render_budget,
+        "render_budget": budget,
         "mode": args.mode,
         "environment": env_facts,
         "environment_clean": clean,
@@ -312,23 +369,26 @@ def main(argv: list[str] | None = None) -> int:
     }
     write_report("benchmark.json", payload, root)
 
+    if budget:
+        line = (
+            f"双曲线图热编辑 HTTP（不含画布显示） · n={budget['n']} · "
+            f"P50 {budget['p50']} ms · P95 {budget['p95']} ms · P99 {budget['p99']} ms"
+        )
+        summary(f"\n### {line}\n")
+        print(line)
+        if budget_failed:
+            print(
+                f"::error::双曲线 HTTP P95 超过 {HOT_P95_LIMIT_MS} ms 或相对基线退化超过 {REGRESSION_PCT}%",
+                file=sys.stderr,
+            )
+            return 1
+
     if baseline is None:
         summary(
             "\n### 性能基线\n\n> 尚无历史基线，本次只记录不比较。"
             "（基线在 main 模式跑绿后滚动建立）\n"
         )
         print("尚无历史基线，已记录本次结果" + ("并写入基线" if updated else ""))
-        if args.mode == "main" and not args.no_update:
-            save_baseline(
-                root,
-                {
-                    "metrics": metrics,
-                    "metadata": run_metadata(args.mode),
-                    "environment": env_facts,
-                    "regression_pct_threshold": REGRESSION_PCT,
-                },
-            )
-            print("已建立首个基线")
         return 0
 
     rows = []

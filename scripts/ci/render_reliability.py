@@ -25,6 +25,8 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from subprocess import Popen
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from _common import run_metadata
@@ -93,7 +95,7 @@ def chart(seed):
             "dataset": data,
             "data_digest": chartmodel.digest_of(data),
             "scene_digest": digest("seeded-two-lines-v1"),
-            "engine": {"matplotlib": "test", "numpy": "test", "tavotto": "test"},
+            "engine": chartmodel.engine_identity("test", "test", "test"),
         },
         "frame": {"view_box": [0, 0, 100, 100], "w_pt": 100, "h_pt": 100, "preserve": "none"},
         "render_profile": chartprofile.NATIVE_PROFILE,
@@ -189,7 +191,6 @@ def exercise(project, plane, fault, row):
     workers.clear()
     rejected = []
     launches = []
-    popen = subprocess.Popen
 
     def launch(argv, *args, **kwargs):
         if str(CLEAN) in argv:
@@ -197,8 +198,14 @@ def exercise(project, plane, fault, row):
             if not rejected:
                 rejected.append(launches[0])
                 raise OSError(errno.EAGAIN, "test transient spawn failure")
-        return popen(argv, *args, **kwargs)
+        return Popen(argv, *args, **kwargs)
 
+    # Restrict injection to this pool. Leave the process-wide subprocess module
+    # (including the supervisor and environment probes) completely untouched.
+    spawner = subprocess
+    if fault == "spawn":
+        spawner = SimpleNamespace(**vars(subprocess))
+        spawner.Popen = launch
     if fault == "draw":
         with patch.object(pool, "WORKER_PY", INTERRUPT):
             victim = acquire(project)
@@ -209,7 +216,7 @@ def exercise(project, plane, fault, row):
         with (
             patch.object(pool, "acquire_chart", observe_acquire),
             patch.object(cls, "chart_request", observe_dispatch),
-            patch.object(subprocess, "Popen", launch if fault == "spawn" else popen),
+            patch.object(pool, "subprocess", spawner),
         ):
             recovered = chartprocess.run_request(project, payload, timeout=20)
         done = time.monotonic_ns()
@@ -267,14 +274,55 @@ def summarize(rows, fault):
         keys.extend(("recovery_ms", "begin_recovery_ms"))
     if fault == "draw":
         keys.append("detect_ms")
+    valid = {
+        key: percentiles(
+            [
+                v
+                for r in rows
+                if type(v := r.get(key)) in (int, float) and math.isfinite(v) and v >= 0
+            ]
+        )
+        for key in keys
+    }
     return {
         "trials": len(rows),
-        "first_correct": sum(r.get("first_ok", False) for r in rows),
+        "distinct_inputs": len({r["input_sha256"] for r in rows if r.get("input_sha256")}),
+        "first_correct": sum(r.get("first_ok") is True for r in rows),
         "injected": sum(r.get("injections") == 1 for r in rows),
-        "recovered": sum(r.get("recovered", False) for r in rows),
+        "recovered": sum(r.get("recovered") is True for r in rows),
         "errors": sum("error" in r for r in rows),
-        **{k: percentiles([r[k] for r in rows if k in r]) for k in keys},
+        "phases": {
+            p: sum(r.get("phase") == p for r in rows)
+            for p in ("draw_start", "first_series", "draw_end")
+        },
+        **valid,
     }
+
+
+def failures(stats, fault, requested):
+    """No partial denominators. Cold process replacement has no spare-worker SLA."""
+    checks = ["trials", "distinct_inputs", "first_correct"]
+    timings = ["first_ms"]
+    if fault != "none":
+        checks.extend(("injected", "recovered"))
+        timings.extend(("begin_recovery_ms", "recovery_ms"))
+    if fault == "draw":
+        timings.append("detect_ms")
+    failed = [key for key in checks if stats[key] != requested]
+    if stats["errors"]:
+        failed.append("errors")
+    for key in timings:
+        if stats[key]["n"] != requested:
+            failed.append(key + ".incomplete")
+        elif (
+            requested >= 100
+            and key in ("begin_recovery_ms", "detect_ms")
+            and stats[key]["p95"] > 1000
+        ):
+            failed.append(key + ".p95")
+    if fault == "draw" and requested >= 100 and not all(stats["phases"].values()):
+        failed.append("draw_phase_missing")
+    return failed
 
 
 def run(args, tmp):
@@ -347,23 +395,13 @@ def run(args, tmp):
             pool.shutdown_all(wait=True)
             workerd_client.reset_client()
     stats = summarize(rows, args.fault)
-    report = {**meta, "summary": stats, "samples": rows}
+    failed = failures(stats, args.fault, args.trials)
+    report = {**meta, "summary": stats, "failed": failed, "samples": rows}
     args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(stats))
-    # Deterministic errors always fail. Latency needs enough samples on a
-    # dedicated machine. A small smoke run makes no reliability claim.
-    if stats["errors"] or stats["first_correct"] != args.trials:
-        return 1
-    if args.fault != "none" and not (stats["injected"] == stats["recovered"] == args.trials):
-        return 1
-    if args.trials >= 100 and args.fault != "none":
-        metrics = ["begin_recovery_ms"]
-        if args.fault == "draw":
-            metrics.append("detect_ms")
-        for key in metrics:
-            if stats[key]["n"] != args.trials or stats[key]["p95"] > 1000:
-                return 1
-    return 0
+    if failed:
+        print("Failed checks", ", ".join(failed), file=sys.stderr)
+    return int(bool(failed))
 
 
 def main():
