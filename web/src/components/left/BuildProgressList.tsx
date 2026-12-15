@@ -63,25 +63,28 @@ export function BuildProgressList() {
   const [open, setOpen] = useState(false)
   if (files.length === 0) return null
   return (
-    <section data-build-progress className="shrink-0 pb-2">
+    // 封顶抽屉高度的 45%、内部自己滚：同时准备的图多、又展开了运行详情时，下面的「停止」仍够得着，元素树也不被挤出视野（Codex #2966 P2）
+    <section data-build-progress className="flex max-h-[45%] min-h-0 flex-col pb-2">
       <div className="flex items-baseline justify-between gap-2 px-3 pb-1 pt-1">
         <h3 className="type-section">{t('buildList.title')}</h3>
         <span className="text-xs text-ink-3">{t('buildList.count', { count: files.length })}</span>
       </div>
-      <ul className="flex flex-col">
-        {files.map((id) => <BuildRow key={id} fileId={id} />)}
-      </ul>
-      <SummaryRow
-        className="mt-1"
-        data-build-details
-        label={t('buildList.details')}
-        open={open}
-        onToggle={() => setOpen((v) => !v)}
-      >
-        <ul className="flex flex-col gap-1 pb-1">
-          {files.map((id) => <DetailLine key={id} fileId={id} />)}
+      <div data-build-progress-scroll className="min-h-0 overflow-y-auto overscroll-contain">
+        <ul className="flex flex-col">
+          {files.map((id) => <BuildRow key={id} fileId={id} />)}
         </ul>
-      </SummaryRow>
+        <SummaryRow
+          className="mt-1"
+          data-build-details
+          label={t('buildList.details')}
+          open={open}
+          onToggle={() => setOpen((v) => !v)}
+        >
+          <ul className="flex flex-col gap-1 pb-1">
+            {files.map((id) => <DetailLine key={id} fileId={id} />)}
+          </ul>
+        </SummaryRow>
+      </div>
     </section>
   )
 }

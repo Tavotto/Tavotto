@@ -66,6 +66,19 @@ describe('正在准备图', () => {
     expect(host.querySelectorAll('[data-build-row]')).toHaveLength(1)
   })
 
+  it('列表封顶、行与运行详情在自己的滚动区里（多张图同时准备时停止仍够得着，Codex #2966 P2）', async () => {
+    await mount(<BuildProgressList />)
+    act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' }))
+    const section = q('[data-build-progress]')!
+    expect(section.className).toMatch(/max-h-\[45%\]/)
+    expect(section.className).toMatch(/min-h-0/)
+    expect(section.className).not.toMatch(/shrink-0/)
+    const scroll = q('[data-build-progress-scroll]')!
+    expect(scroll.className).toMatch(/overflow-y-auto/)
+    expect(scroll.querySelector('[data-build-row="Fig1.pdf"] [data-build-stop]')).not.toBeNull()
+    expect(scroll.querySelector('[data-build-details]')).not.toBeNull()
+  })
+
   it('「运行详情」默认收起，展开后才有阶段与用时', async () => {
     await mount(<BuildProgressList />)
     act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' }))
