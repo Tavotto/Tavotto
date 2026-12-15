@@ -2657,9 +2657,9 @@
     "zoomOut": "Zoom out",
     "zoomFit": "Fit",
     "diffTitle": "Compared with the current canvas",
-    "quickNameHint": "Named versions are kept, so you can always come back to them.",
-    "quickNameTitle": "Name this version",
-    "quickSave": "Save",
+    "quickNamePlaceholder": "Version name, e.g. “Before submission”",
+    "quickNameTitle": "Keep current version",
+    "quickSave": "Keep",
     "scrubberLabel": "Version strip: ←/→ to step through, Enter to open"
   },
   "onboarding": {
