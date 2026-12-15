@@ -8289,6 +8289,14 @@ export default interface Resources {
       "loadFailed": "界面未能完整加载。",
       "sessionUnauthenticated": "此页面没有 Tavotto 会话。请从终端或应用重新启动 Tavotto，从它打开的带凭据链接进入。"
     },
+    "buildList": {
+      "building": "正在构建…",
+      "count_other": "{{count}} 张",
+      "details": "运行详情",
+      "stop": "停止",
+      "stopHint": "停止准备这张图，之后可在画布上重新运行",
+      "title": "正在准备图表"
+    },
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
       "cannotRun": "「{{name}}」的文件名首尾有空格，暂时不能直接运行。",
@@ -9847,6 +9855,7 @@ export default interface Resources {
       "assets": "素材",
       "data": "数据",
       "elements": "图内元素",
+      "elementsPreparing_other": "图内元素 · 正在准备 {{count}} 张图表",
       "navLabel": "工作区侧栏",
       "outline": "大纲",
       "pro": "{{pro}}",
@@ -10158,8 +10167,6 @@ export default interface Resources {
       "blankCreated": "已新建空白排版，原来的排版可从「本机最近的排版」取回",
       "blockedGroupsAll": "组内有锁定对象，先解锁才能移动整组",
       "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
-      "building": "正在构建 {{name}}…",
-      "buildingWithHint": "正在构建 {{name}}（{{hint}}）",
       "chartFrameStale": "这张计算图表的配对渲染还没就绪，刚才的修改没有写入；等渲染完成后重试。",
       "clipMade": "已建立剪切蒙版",
       "clipNeedPathOnTop": "最上面的对象要是路径或封闭形状，才能当剪切蒙版",
@@ -10167,10 +10174,6 @@ export default interface Resources {
       "clipboardReadDenied": "无法读取剪贴板。浏览器未授权。",
       "clipboardReadUnsupported": "浏览器不支持读取剪贴板，无法粘贴对象",
       "clipboardWriteDenied": "无法访问剪贴板。浏览器未授权。",
-      "coldHint": {
-        "heavy": "冷启动可能需要几分钟",
-        "medium": "首次运行可能需要更久"
-      },
       "copiedDetails": "已复制",
       "copyDeleted": "已删除副本",
       "copyDetails": "复制详情",

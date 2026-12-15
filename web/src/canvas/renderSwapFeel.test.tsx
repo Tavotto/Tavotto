@@ -127,12 +127,12 @@ describe('「渲染中」角标：普通重渲染过了阈值才说', () => {
     expect(text()).toContain('渲染中')
   })
 
-  it('冷启动：立刻说（本来就要等很久）', async () => {
+  it('冷启动：图面不压角标（进度在左栏「正在准备图表」，界面精简提案 4）', async () => {
     seedExact(BEFORE)
     await mount(BEFORE)
     release({ cold: true })
     await mount(AFTER)
-    expect(text()).toMatch(/首次构建|冷启动/)
+    expect(text()).not.toMatch(/首次构建|冷启动|渲染中/)
   })
 })
 

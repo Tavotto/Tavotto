@@ -585,12 +585,13 @@ describe('渲染通知的语气（2026-10-07 审计 P0）', () => {
     }
   })
 
-  it('冷启动「正在构建…」是 progress，随后渲染完成：不再说「渲染完成」，只收掉构建中', () => {
+  it('冷启动不再挂顶栏「正在构建…」胶囊（进度在左栏「正在准备图表」）；渲染完成只收掉文件级构建中', () => {
     handleServerEvent(ev({ kind: 'render.started', pj: 'p1', id: 'Fig1.pdf', cold: true }))
-    expect(statusKey()).toBe('status.building')
-    expect(useUiStore.getState().statusTone).toBe('progress')
+    expect(useUiStore.getState().status).toBeNull()
+    expect(useRenderStore.getState().building['Fig1.pdf']?.cold).toBe(true)
     handleServerEvent(ev({ kind: 'render.done', pj: 'p1', id: 'Fig1.pdf' }))
     expect(useUiStore.getState().status).toBeNull()
+    expect(useRenderStore.getState().building['Fig1.pdf']).toBeUndefined()
   })
 })
 
@@ -629,7 +630,7 @@ describe('图渲染失败不再挂底部胶囊（右下角失败卡读渲染态�
     expect(useUiStore.getState().status).toBeNull()
   })
 
-  it('渲染完成只收被动的冷启动「正在构建…」，用户触发的 progress（problems.fixing / 带主人的重建）不被清', () => {
+  it('渲染完成不碰任何 progress 提示（problems.fixing / 带主人的重建都留着）', () => {
     const ui = useUiStore.getState()
     ui.setStatus({ key: 'problems.fixing', ns: 'errors' }, 'progress')
     done('Fig_ok.pdf')
@@ -640,11 +641,6 @@ describe('图渲染失败不再挂底部胶囊（右下角失败卡读渲染态�
     expect(statusKey(), '带主人的 progress 仍在').toBe('artifact.rebuilding')
 
     ui.setStatus(null)
-    ui.setStatus({ key: 'status.building', ns: 'workspace', values: { name: 'Fig_ok', hint: '' } }, 'progress', {
-      passive: true,
-    })
-    done('Fig_ok.pdf')
-    expect(useUiStore.getState().status, '被动的冷启动提示被收掉').toBeNull()
   })
 
   it('用户已经关掉的不会被重新挂回来', () => {

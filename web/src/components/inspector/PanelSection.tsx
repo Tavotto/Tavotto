@@ -788,7 +788,7 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
   useTranslation('inspector')
   const render = usePanelRender(panel)
   const editing = useUiStore((s) => s.elementPanelId === panel.id)
-  // 构建中不说「脚本已更新」：这次构建正在把它刷新掉（进度本身由画布角标与元素树说，这里不重复）
+  // 构建中不说「脚本已更新」：这次构建正在把它刷新掉（首次构建的进度在左栏「正在准备图表」里说，这里不重复）
   const { active: building } = useRenderProgress(panel.fileId, render?.status === 'rendering', pn('building'))
   const staleShown = !!render?.stale && !(building && !editing)
   // 图源脚本缺失时重建必然失败：此时说「脚本已更新」是错的，改说找不到脚本（短句，只说文件名，QA-WIN-48）

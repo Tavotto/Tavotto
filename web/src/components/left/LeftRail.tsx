@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { RAIL_ICON_ONLY, RAIL_W, useUiStore, type LeftTab } from '@/store/uiStore'
 import { useValidationStore } from '@/store/validationStore'
 import { useHasDataFiles } from '@/components/datastudio/useHasDataFiles'
+import { useFirstBuildFiles } from '@/hooks/useRenderProgress'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { ProRailMark } from '@/components/license/ProRailMark'
@@ -75,6 +76,8 @@ export function LeftRail() {
   const railClick = useUiStore((s) => s.railClick)
   const problems = useValidationStore((s) => s.issues.length)
   const iconOnly = useRailIconOnly()
+  // 首次构建在跑：「图内」图标上亮一个点，点开就是「正在准备图表」（界面精简提案 4；不挤页面、不另加横条）
+  const preparing = useFirstBuildFiles().length
   // 「数据」：只看开关——开着就常驻，从脚本入口进来、还没有数据文件的项目也有；点开是空态，里面给「连接数据文件夹」。
   // 开关关着时这一整段什么都不渲染、不请求。`useHasDataFiles` 照旧挂着：它顺手刷新开关的权威值、并预读清单（抽屉开得快）
   const taf = useTafFlagStore((s) => s.enabled)
@@ -103,11 +106,13 @@ export function LeftRail() {
         const active = open && tab === id
         // 角标只写进无障碍名，不再单独挂一个 aria-live——轨道是导航，不是播报区
         const label =
-          id !== 'problems' || problems === 0
-            ? t(`rail.${id}`)
-            : blocking > 0
-              ? t('rail.problemsBlocking', { count: blocking, total: problems })
-              : t('rail.problemsCount', { count: problems })
+          id === 'elements' && preparing > 0
+            ? t('rail.elementsPreparing', { count: preparing })
+            : id !== 'problems' || problems === 0
+              ? t(`rail.${id}`)
+              : blocking > 0
+                ? t('rail.problemsBlocking', { count: blocking, total: problems })
+                : t('rail.problemsCount', { count: problems })
         const button = (
           <button
             onClick={() => railClick(id)}
@@ -123,6 +128,16 @@ export function LeftRail() {
               <span aria-hidden className="max-w-full truncate px-0.5 text-xs leading-none">
                 {t(`rail.short.${id}`)}
               </span>
+            )}
+            {id === 'elements' && preparing > 0 && (
+              <span
+                aria-hidden
+                data-rail-building
+                className={cn(
+                  'absolute left-1/2 top-1.5 ml-1 h-1.5 w-1.5 rounded-full bg-accent ring-2',
+                  active ? 'ring-surface' : 'ring-bg',
+                )}
+              />
             )}
             {id === 'problems' && blocking > 0 && (
               /* 折叠时唯一的提示，而且**只为阻断项亮**（2026-09-28 用户反馈：红底数字

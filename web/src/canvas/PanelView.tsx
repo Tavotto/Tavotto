@@ -58,6 +58,7 @@ import {
   renderKeyOf,
   activeRenderKey,
   hasRenderVariant,
+  isFirstBuild,
   previewRenderForProject,
   rejectArtifactRenders,
   useExactPanelManifest,
@@ -1518,17 +1519,13 @@ function RenderStatusBadge({ obj, approx = false, framePending = false, retained
     // 图幅占位没有画面，不能像普通重绘一样等 700ms 才解释空白。
     if (framePending) return { tone: 'busy', cold: false, text: badge('rendering') }
     if (quietBusy && !slowBusy) return null
+    // 首次构建（冷启动 / 准备环境）不在图面上压标签：保留纸面预览，进度与「停止」在左栏「图内」的「正在准备图表」里
+    if (isFirstBuild(building)) return null
     if (render?.status === 'rendering' || building) {
       return {
         tone: 'busy',
-        cold: !!building?.cold,
-        text: badge(
-          building?.cold
-            ? building.cost === 'heavy'
-              ? 'cold'
-              : 'firstBuild'
-            : 'rendering',
-        ),
+        cold: false,
+        text: badge('rendering'),
         stop: true,
       }
     }

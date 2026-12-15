@@ -751,7 +751,9 @@
     "problemsBlocking_one": "Problems · {{count}} to fix (of {{total}})",
     "problemsBlocking_other": "Problems · {{count}} to fix (of {{total}})",
     "data": "Data",
-    "pro": "{{pro}}"
+    "pro": "{{pro}}",
+    "elementsPreparing_one": "Figure elements · preparing {{count}} figure",
+    "elementsPreparing_other": "Figure elements · preparing {{count}} figures"
   },
   "readiness": {
     "foreign": {
@@ -1091,15 +1093,9 @@
     "blockedGroupsAll": "This group contains locked objects; unlock them to move the group",
     "blockedGroupsSkipped_one": "Skipped {{count}} group with locked objects.",
     "blockedGroupsSkipped_other": "Groups contain locked objects — {{count}} groups skipped",
-    "building": "Building {{name}}…",
-    "buildingWithHint": "Building {{name}} ({{hint}})",
     "clipboardReadDenied": "Can’t read the clipboard. The browser denied permission.",
     "clipboardReadUnsupported": "This browser can’t read the clipboard, so you can’t paste objects.",
     "clipboardWriteDenied": "Can’t access the clipboard. The browser denied permission.",
-    "coldHint": {
-      "heavy": "a cold start can take a few minutes",
-      "medium": "the first run may take longer"
-    },
     "dismissError": "Dismiss error",
     "documentLoaded_one": "Loaded {{name}} ({{count}} canvas)",
     "documentLoaded_other": "Loaded {{name}} ({{count}} canvases)",
@@ -2450,5 +2446,14 @@
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
     "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}"
+  },
+  "buildList": {
+    "title": "Preparing figures",
+    "count_one": "{{count}} figure",
+    "count_other": "{{count}} figures",
+    "stop": "Stop",
+    "stopHint": "Stop preparing this figure; you can run it again from the canvas",
+    "details": "Run details",
+    "building": "Building…"
   }
 }
