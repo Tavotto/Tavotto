@@ -620,3 +620,37 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
     log.write_text(other, encoding="utf-8")
     with pytest.raises(ValueError):
         installed_render_stages(tmp_path, "line", 901)
+
+
+def test_installed_saved_title_belongs_to_one_panel_on_disk(tmp_path):
+    from support.installed_render import installed_panel_edits
+
+    slot = tmp_path / "slot.json"
+    title = dict(gid="axes_0.title", prop="fontsize", value=14)
+    frame = dict(gid="figure", prop="frame", value="savefig")
+    panel = dict(id="p", type="panel", fileId="Fig1_kinetics.pdf", overrides=[frame, title])
+
+    def save(*objects):
+        doc = {"canvases": [{"objects": [dict(panel, id="other")]}, {"objects": list(objects)}]}
+        slot.write_text(json.dumps(doc), encoding="utf-8")
+
+    save(panel)
+    assert installed_panel_edits(slot, "p", title_size=14) == [frame, title]
+    save(dict(panel, overrides=[]))
+    assert installed_panel_edits(slot, "p") == []
+    for edits in (
+        [],
+        [frame],
+        [dict(title, gid="axes_1.title")],
+        [dict(title, value=13)],
+        [dict(title, value="14")],
+        [title, title],
+        [title, dict(title, value=13)],
+    ):
+        save(dict(panel, overrides=edits))
+        with pytest.raises(ValueError):
+            installed_panel_edits(slot, "p", title_size=14)
+    for objects in ([], [panel, panel], [dict(panel, fileId="some_other.pdf")]):
+        save(*objects)
+        with pytest.raises(ValueError):
+            installed_panel_edits(slot, "p", title_size=14)

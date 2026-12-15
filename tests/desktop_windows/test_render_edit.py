@@ -19,7 +19,7 @@ import pytest
 
 from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
-from support.installed_render import installed_render_stages
+from support.installed_render import installed_panel_edits, installed_render_stages
 
 # One observer per edit. Register before the trusted key event, so the first
 # synchronous transform cannot be missed by a WebDriver round trip.
@@ -161,8 +161,25 @@ if (!window.__dwColdOpen) {
     const requests = performance.getEntriesByType('resource').filter(r =>
       new URL(r.name).pathname === '/api/engine/render' && r.responseEnd > 0 &&
       r.responseEnd <= first);
+    // Keep only timings of known startup operations. Resource names can
+    // include project IDs, paths or session credentials in the query.
+    const nav = performance.getEntriesByType('navigation')[0];
+    const phases = {
+      '/api/session/bootstrap': 'bootstrap', '/api/project': 'project',
+      '/api/layout-session/last': 'last', '/api/layout-session/candidates': 'candidates',
+      '/api/panels': 'panels', '/api/registry': 'registry',
+      '/api/panel-font-facts': 'fonts', '/api/engine/environment': 'environment',
+      '/api/runtime/assets': 'assets', '/api/project/readiness': 'readiness',
+    };
+    const startup = {navigationEnd:nav?.responseEnd, interactive:nav?.domInteractive,
+      contentLoaded:nav?.domContentLoadedEventEnd, requests:[]};
+    for (const r of performance.getEntriesByType('resource')) {
+      const key = phases[new URL(r.name).pathname];
+      if (key && r.responseEnd > 0 && r.responseEnd <= first)
+        startup.requests.push([key, r.startTime, r.responseEnd]);
+    }
     state.seen = {
-      first, readyOnAttach:frameTime === undefined, glyphs:glyphs.length, resolved,
+      startup, first, readyOnAttach:frameTime === undefined, glyphs:glyphs.length, resolved,
       distinct:paths[0] !== paths[1], vertices:paths.map(d => d.split('L').length),
       renders:requests.map(r => [r.startTime, r.responseEnd]),
     };
@@ -236,12 +253,11 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
             row["save_clicked"] = desktop_app.close_save_clicked
         assert not desktop_app.leftovers()
         row["stage"] = "saved_panel"
-        doc = json.loads(slot.read_text(encoding="utf-8"))
-        (saved,) = [
-            obj for canvas in doc["canvases"] for obj in canvas["objects"] if obj["id"] == panel
-        ]
-        assert saved["type"] == "panel" and saved["fileId"] == "Fig1_kinetics.pdf"
-        row["saved_override_count"] = len(saved.get("overrides") or ())
+        saved = installed_panel_edits(slot, panel)
+        row["saved_override_count"] = len(saved)
+        # No manual edits in this case. Automatic font repair can finish
+        # before the close or still be pending. Check the actual edit when present.
+        assert saved in ([], [{"gid": "figure", "prop": "frame", "value": "savefig"}])
         # Read only this test's isolated app log, after the process and children exit.
         # The script-free setup launch cannot supply a render for this stem.
         row["stage"] = "timings"
@@ -254,6 +270,61 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
             out.mkdir(exist_ok=True, parents=True)
             name = f"cold-open-{_COLD_COUNT}-{ordinal:02}.json"
             (out / name).write_text(json.dumps(row), encoding="utf-8")
+
+
+# The restore check compares the same panel, title glyphs and both complete
+# curve paths. Do not export paths, DOM identifiers or any text to CI artifacts.
+READY_TITLE = r"""
+const panels = document.querySelectorAll('[data-element-svg]');
+if (panels.length !== 1 || document.hidden ||
+    document.querySelectorAll('[data-authority="ready"]').length !== 1) return null;
+const panel = panels[0], svg = panel.querySelector(':scope > svg');
+const title = svg?.querySelector('[id="axes_0.title"]');
+if (!title?.getBoundingClientRect().width ||
+    !title.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return null;
+const transform = title.querySelector(':scope > g[transform]')?.getAttribute('transform');
+const scale = /scale\(([\d.]+)\s+(-[\d.]+)\)/.exec(transform || '');
+const glyphs = [...title.querySelectorAll('use')].map(g => {
+  const id = g.getAttribute('xlink:href') || g.getAttribute('href');
+  if (!id?.startsWith('#')) return null;
+  const path = svg.querySelector('#' + CSS.escape(id.slice(1)));
+  // The space in the title resolves to a glyph with no outline.
+  if (!path) return null;
+  return {d:path.getAttribute('d'), x:g.getAttribute('x'), y:g.getAttribute('y'),
+    transform:g.getAttribute('transform')};
+});
+const curves = [0, 1].map(i => {
+  const matches = svg.querySelectorAll('[id="axes_0.lines_' + i + '"] > path');
+  return matches.length === 1 && matches[0].getBoundingClientRect().width
+    ? matches[0].getAttribute('d') : null;
+});
+if (!scale || +scale[1] !== -scale[2] || glyphs.length !== 17 ||
+    !glyphs.every((g, i) => g && (i === 8 || g.d)) ||
+    !curves.every(d => d?.includes('L'))) return null;
+return {panel:panel.dataset.elementSvg, size:+scale[1]*100, glyphs, curves};
+"""
+
+
+def _check_title_replay(desktop_app, project_dir, d, size, replay):
+    replay["stage"] = "edited"
+    edited = d.js(READY_TITLE)
+    assert edited and edited["panel"] and abs(edited["size"] - size) <= 1e-6
+    assert edited["curves"][0] != edited["curves"][1]
+    slot = wait_on_disk(desktop_app.data_dir, edited["panel"])
+    replay["stage"] = "close"
+    assert desktop_app.close_window(save_if_prompted=True) == 0
+    assert not desktop_app.leftovers()
+    replay["save_clicked"] = desktop_app.close_save_clicked
+    replay["stage"] = "disk"
+    installed_panel_edits(slot, edited["panel"], title_size=size)
+    replay["saved_size"] = size
+    replay["stage"] = "reopen"
+    reopened = desktop_app.launch("--open", str(project_dir), "--stem", "Fig1_kinetics")
+    current = reopened.wait_js(READY_TITLE, timeout=90, what="restored title and curves")
+    for field in ("panel", "size", "glyphs", "curves"):
+        replay[f"{field}_matches"] = current[field] == edited[field]
+    assert all(replay[f"{field}_matches"] for field in ("panel", "size", "glyphs", "curves"))
+    replay["stage"] = "complete"
 
 
 def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
@@ -280,6 +351,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
         what="title inspector",
     )
     rows = []
+    replay = {}
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
     try:
         for i in range(60):
@@ -294,6 +366,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 row["first"] is not None
                 and 0 <= row["delivery"] <= row["first"] <= row["exact"] <= row["afterFrames"]
             )
+        _check_title_replay(desktop_app, project_dir, d, rows[-1]["size"], replay)
     finally:
         if target:
             out = Path(target)
@@ -304,6 +377,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 "clock": "trusted Enter to SVG DOM and two animation frames, excludes display",
                 "requested": 60,
                 "rows": rows,
+                "replay": replay,
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
     # A transform attribute alone can leave geometry unchanged for several
