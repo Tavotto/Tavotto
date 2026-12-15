@@ -85,6 +85,22 @@ def _why(exc: BaseException) -> str:
     return f"{name} {text}".strip()
 
 
+def log_reason(exc: BaseException) -> str:
+    """给日志用的写失败原因：`AtomicWriteError` 的阶段码（其它异常用类名）+ errno 名 + Windows 错误号。
+    **不含路径与系统说明原文**——诊断包里的日志靠它分辨「被拦 / 被占 / 只读」，又不泄露用户目录。"""
+    cause = (
+        exc.__cause__ if isinstance(exc, AtomicWriteError) and exc.__cause__ is not None else exc
+    )
+    stage = exc.code if isinstance(exc, AtomicWriteError) else type(exc).__name__
+    num, win = getattr(cause, "errno", None), getattr(cause, "winerror", None)
+    parts = [
+        stage,
+        errno.errorcode.get(num, "") if isinstance(num, int) else "",
+        f"winerror={win}" if isinstance(win, int) else "",
+    ]
+    return " ".join(x for x in parts if x)
+
+
 def classify_oserror(stage: str, cause: BaseException | None) -> str:
     """阶段 + 真实原因 → 对外的稳定 code（`AtomicWriteError.public_code` 与不经它的少数端点共用）。"""
     if stage not in _CLASSIFIED_STAGES or not isinstance(cause, OSError):

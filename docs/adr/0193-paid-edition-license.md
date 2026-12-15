@@ -70,7 +70,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - **激活码**：每份一个，`TVK-XXXX-XXXX-XXXX`，Crockford base32、60 位随机。服务端只存 HMAC-SHA256（服务端密钥），常数时间比较。明文只存在两处、都有期限：待发邮件记录（发出即删，最多保留 24 小时）、`claim` 用的显示槽（付款后 24 小时删除）——两处都用服务端密钥 AES-GCM 加密保存。之后谁也拿不回明文：`recover` 给这个邮箱名下每一份**换发新码**，旧码随即失效，已激活的设备不受影响。
 - **发信异步**：开通时写一条待发邮件记录，由定时函数 `license-mailer`（每分钟）发出，失败指数退避重试，最多 24 小时；超时只删明文，用户可用 `claim` 或 `recover` 拿码。webhook 本身不等发信。
 - **设备名额**：每份授权最多 2 台设备（维护者 2026-11-18 定；服务端配置项，改它不用发版），满了以后 `activate` 回 `device_limit`。**修订（2026-12-03）**：上限改为按授权计，取台账里有效购买的 `devices` 最大值，缺省仍是这里的配置值；买断档 = 1，并有换机冷却（[ADR 0230](0230-pro-perpetual-license.md) §五）。在用的电脑上可以直接解绑（`devices/release`）；**电脑丢了或重装了**，就用 `recover`：邮件里除了新码，再附一个「清空这份授权的所有设备」链接 `GET /v1/devices/reset?t=<令牌>`（令牌由服务端密钥派生，24 小时有效、一次性）。打开链接只看到一个确认页，什么都不写（邮件扫描器会自动打开链接）；点页面上的按钮（`POST` 同一地址）才真正清空。
-- 失败码闭集：`invalid_code`、`device_limit`、`device_cooldown`（买断授权换机冷却，[ADR 0230](0230-pro-perpetual-license.md) §五）、`revoked`、`expired`、`price_unavailable`、`rate_limited`、`network`、`server`、`client_error`（与前端 `license.failure.*` 对拍）。
+- 失败码闭集：`invalid_code`、`device_limit`、`device_cooldown`（买断授权换机冷却，[ADR 0230](0230-pro-perpetual-license.md) §五）、`revoked`、`expired`、`price_unavailable`、`rate_limited`、`network`、`server`、`local_storage`（本机授权文件写不下去，多半是安全软件拦截；只由客户端判，服务端发了不认；TVM-VCKA 补充）、`client_error`（与前端 `license.failure.*` 对拍）。
 - 限流：`activate` / `recover` / `claim` 按来源 IP 每小时 20 次、按激活码 / Session 每小时 10 次；`checkout` 按来源 IP 每小时 30 次。
 
 ### 四、授权令牌

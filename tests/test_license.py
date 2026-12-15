@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import stat
 import time
@@ -198,6 +199,40 @@ def test_sign_body_is_verifiable_and_op_is_closed(server):
         lic.sign_body({"op": "recover", "ts": 1})
 
 
+def test_license_name_taken_by_a_file_uses_pro_license_and_never_touches_the_file(server):
+    """TVM-VCKA 真因：Windows 默认安装时数据目录 = 安装目录，里面有许可证全文文件 `LICENSE`（不分大小写 = `license`），
+    `license/` 永远建不出来。现在改用 `pro-license/` 激活成功，那个文件一个字节都不动。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    taken = data / "license"  # 用小写名，大小写敏感的文件系统上也能复现同一占名
+    taken.write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    lic.activate(CODE)
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert len(lic._key_path().read_bytes()) == 32
+    assert lic._token_path().is_file() and lic._token_path().parent.name == lic.ALT_DIR_NAME
+    assert taken.is_file() and taken.read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
+    assert lic.status()["state"] == "active"
+
+
+def test_store_dir_is_sticky_so_the_device_key_never_changes(server):
+    """一旦用过 `pro-license/`，之后那个文件被删（升级清理）也不切回 `license/`；反之已有 `license/` 目录的老用户照旧用它。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "license").write_bytes(b"text")
+    first = bytes(lic._signing_key(create=True).verify_key)
+    (data / "license").unlink()
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert bytes(lic._signing_key(create=True).verify_key) == first
+
+
+def test_existing_license_dir_keeps_its_key(server):
+    lic.sign_body({"op": "refresh", "ts": 1})
+    before = lic._key_path().read_bytes()
+    assert lic._key_path().parent.name == "license"
+    lic.reset_for_tests()
+    assert lic._key_path().parent.name == "license" and lic._key_path().read_bytes() == before
+
+
 def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     lic.sign_body({"op": "refresh", "ts": 1})
     p = lic._key_path()
@@ -210,6 +245,42 @@ def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     first = p.read_bytes()
     lic.sign_body({"op": "refresh", "ts": 2})
     assert p.read_bytes() == first  # 第二次不换密钥
+
+
+@pytest.mark.parametrize("winerror", [None, 5])
+def test_device_key_write_failure_is_local_storage_and_logs_the_reason_without_path(
+    server, monkeypatch, caplog, winerror
+):
+    """TVM-VCKA：Windows 上设备密钥写不下去，以前回 client_error（界面「请稍后再试」，重试永远不会好）、日志也不说原因。
+    现在回 local_storage（界面提示安全软件拦截），日志带阶段码与 errno / winerror，不带路径；一个字节都没发出去。"""
+    cause = PermissionError(13, "Access is denied", str(lic._key_path()))
+    if winerror is not None:
+        cause.winerror = winerror
+
+    def deny(path, data, *, mode=None):
+        raise lic.atomicio.AtomicWriteError("replace_failed", "替换失败", path) from cause
+
+    monkeypatch.setattr(lic.atomicio, "write_bytes", deny)
+    caplog.set_level(logging.WARNING, logger=lic.LOG.name)
+    with pytest.raises(diagsend._Failure) as e:
+        lic.sign_body({"op": "activate", "ts": 1})
+    assert e.value.code == "local_storage"
+    assert server.calls == []
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "设备密钥写入失败 replace_failed EACCES" in text
+    assert ("winerror=5" in text) == (winerror is not None)
+    with pytest.raises(
+        lic.LicenseError
+    ) as e2:  # 用户点「激活」走的那条路：本机 500 + local_storage，不联网
+        lic.activate(CODE)
+    assert (e2.value.code, e2.value.status) == ("local_storage", 500)
+    assert server.calls == []
+    assert str(lic._key_path().parent) not in text and "Access is denied" not in text
+
+
+def test_server_cannot_claim_local_storage():
+    assert lic.classify(500, "local_storage") == "server"
+    assert lic.classify(400, "local_storage") == "client_error"
 
 
 # ---------------------------------------------------------------------------
@@ -753,7 +824,7 @@ def test_checkout_url_with_stripe_fragment_is_accepted(server):
 def test_failure_codes_are_the_adr_closed_set():
     assert set(lic.FAILURES) == {
         "invalid_code", "device_limit", "device_cooldown", "revoked", "expired", "price_unavailable",
-        "rate_limited", "network", "server", "client_error",
+        "rate_limited", "network", "server", "local_storage", "client_error",
     }  # fmt: skip
     assert set(lic.HTTP_STATUS) == set(lic.FAILURES)
     assert lic.OPS == {

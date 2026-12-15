@@ -247,3 +247,20 @@ def test_project_save_failure_payload_is_stable_and_path_free(env, monkeypatch, 
     assert "params" not in body
     assert "private-proj" not in json.dumps(body, ensure_ascii=False)
     assert str(tmp_path) not in json.dumps(body, ensure_ascii=False)
+
+
+def test_log_reason_has_stage_errno_winerror_but_no_path_or_os_text():
+    """设备密钥等写失败的日志原因（TVM-VCKA）：阶段码 + errno 名 + winerror，不含路径与系统说明原文。"""
+    from tavotto.engine import atomicio as _aio
+
+    cause = PermissionError(13, "Access is denied", "/home/someone/secret/device.key")
+    cause.winerror = 5
+    try:
+        raise _aio.AtomicWriteError(
+            "replace_failed", "替换失败", Path("/home/someone/secret/device.key")
+        ) from cause
+    except _aio.AtomicWriteError as exc:
+        text = _aio.log_reason(exc)
+    assert text == "replace_failed EACCES winerror=5"
+    assert _aio.log_reason(FileNotFoundError(2, "nope", "/x/y")) == "FileNotFoundError ENOENT"
+    assert _aio.log_reason(OSError("bare")) == "OSError"

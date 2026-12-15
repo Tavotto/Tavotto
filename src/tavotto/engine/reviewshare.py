@@ -974,8 +974,8 @@ def _signing_key():
                     pass
                 atomicio.write_bytes(p, bytes(key), mode=0o600)
                 return key
-        except OSError:
-            LOG.warning("外部审阅: 设备密钥写入失败")
+        except OSError as exc:
+            LOG.warning("外部审阅: 设备密钥写入失败 %s", atomicio.log_reason(exc))
             raise _Failure("client_error") from None
 
 

@@ -30,6 +30,7 @@ const FAILURE_ACTION: Record<LicenseFailureCode, 'retry' | 'buy' | 'renew'> = {
   rate_limited: 'retry',
   network: 'retry',
   server: 'retry',
+  local_storage: 'retry',
   client_error: 'retry',
 }
 
