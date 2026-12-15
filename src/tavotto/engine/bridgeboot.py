@@ -141,7 +141,7 @@ _TOPLEVEL_TO_RESTORE = (
     "preview_complexity",
     "preview_hybrid",
     "teedraw",
-    "fontmetadata",
+    "facemetadata",
     "mixedtext",
     "figrelations",
     "seriesrole",

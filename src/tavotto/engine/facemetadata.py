@@ -137,7 +137,7 @@ def font_file_key(path, face_index: int | None = None, *, stamps: dict | None = 
     是不同的键——`face_index` 不给就取路径自带的（`font_face_index`）。
 
     第 0 项是绝对路径、最后一项是面索引，打开字体用这两项。以字体路径作键的缓存都走这里：
-    本模块的 `_FILE_FACE`、`manifest._FT_FONTS`。"""
+    `overrides._FILE_FACE`、`manifest._FT_FONTS`。"""
     index = font_face_index(path) if face_index is None else int(face_index)
     path = os.path.abspath(os.fspath(path))
     # A collection or an alias can contribute many entries to a single scan.

@@ -210,9 +210,9 @@ assert entries and any(str(Path(p).resolve()).startswith("/System/Library/Fonts/
 import matplotlib as mpl
 observed = 0
 if sys.argv[1] == "worker":
-    catalog = worker._PKG.fontmetadata
+    catalog = worker._PKG.facemetadata
     assert fm.ttfFontProperty.__name__ == "ttfFontProperty"
-    assert "fontmetadata" not in sys.modules
+    assert "facemetadata" not in sys.modules
     for key, earlier in catalog.imported.items():
         fresh = worker._PKG.overrides.open_font_face(key[0], key[-1])
         assert earlier == catalog.measure(fresh)
@@ -264,9 +264,9 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from tavotto.engine import worker
 
-catalog = worker._PKG.fontmetadata
+catalog = worker._PKG.facemetadata
 manifest = worker._PKG.manifest
-assert "fontmetadata" not in sys.modules
+assert "facemetadata" not in sys.modules
 catalog.imported.clear()
 path = Path(sys.argv[1]).resolve() / "family.ttc"
 path.write_bytes(b"old")

@@ -52,8 +52,8 @@ from matplotlib.text import Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
+import facemetadata
 import figrelations
-import fontmetadata
 import mixedtext
 import pathgeom
 import seriesrole
@@ -2092,13 +2092,13 @@ def _installed_font_families(_generation: tuple) -> tuple[str, ...]:
 
 
 # The same rule is used while collecting metadata at import and on later file opens.
-_CHINESE_FONT_RANGES = fontmetadata._CHINESE_FONT_RANGES
-_has_chinese_font_codepoint = fontmetadata._has_chinese_font_codepoint
+_CHINESE_FONT_RANGES = facemetadata._CHINESE_FONT_RANGES
+_has_chinese_font_codepoint = facemetadata._has_chinese_font_codepoint
 
 
 @lru_cache(maxsize=4096)
 def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
-    earlier = fontmetadata.imported.pop(key, None)
+    earlier = facemetadata.imported.pop(key, None)
     if earlier is not None:
         return earlier
     try:
@@ -2107,7 +2107,7 @@ def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
         face = open_font_face(key[0], key[-1])
     except (RuntimeError, ValueError, OSError):
         return False, {}
-    return fontmetadata.measure(face)
+    return facemetadata.measure(face)
 
 
 def installed_latin_only_families() -> tuple[str, ...]:

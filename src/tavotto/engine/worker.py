@@ -370,7 +370,7 @@ def _observe_system_faces(fm, paths):
 
     # The complete engine load below reuses this stdlib-only module. Keep user modules
     # with the same name out of this import, and the private copy out of their namespace.
-    catalog = bridgeboot.load_engine_modules(str(HERE), ("fontmetadata",)).fontmetadata
+    catalog = bridgeboot.load_engine_modules(str(HERE), ("facemetadata",)).facemetadata
     owner = threading.get_ident()
     stamps = {}
     for path in paths:
@@ -565,7 +565,7 @@ def _bundled_ttf_entries(font_manager) -> list:
 
 
 #: 完整的平铺 import 闭包。首次扫描可能已经在这个私有包中装了纯标准库的
-#: fontmetadata；load_engine_modules 会复用它，不会装两份。
+#: facemetadata；load_engine_modules 会复用它，不会装两份。
 _ENGINE_MODULES = (
     "executionfact",
     "inputdeclaration",
@@ -579,7 +579,7 @@ _ENGINE_MODULES = (
     "colorbarmodel",
     "legendmodel",
     "manifest_fields",
-    "fontmetadata",
+    "facemetadata",
     "mixedtext",
     "overrides",
     "seriesrole",

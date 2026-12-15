@@ -57,7 +57,7 @@ import spinemodel
 import tickmodel
 from axestraversal import ordered_axes
 from colorbarmodel import ColorbarProxy
-from fontmetadata import (
+from facemetadata import (
     _decode_sfnt_name as _decode_sfnt_name,
     _family_records,
     _freetype_ascii as _freetype_ascii,
