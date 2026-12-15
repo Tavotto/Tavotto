@@ -85,6 +85,29 @@ describe('singleAnnotatedDocument（QA-WIN-20）', () => {
     expect([out.objects[1].x, out.objects[1].y]).toEqual([15, 10])
   })
 
+  it('按原图导出时先把裁剪四边对齐源像素，再转向、加留白和映射标注', () => {
+    const photo: PanelObject = {
+      ...panel, fileId: 'lab.png', fileKind: 'raster', rotation: 90, flipV: true,
+      crop: { x: 0.16, y: 0.12, w: 0.57, h: 0.66 }, w: 25, h: 25,
+    }
+    // 横轴 [1.6, 7.3] → [2, 7]，纵轴 [0.96, 6.24] → [1, 6]。每像素 10 mm。
+    const raster: OriginalOutputSpec = { ...spec(100, 80), sourceKind: 'raster', pixelWidth: 10, pixelHeight: 8 }
+    const out = singleAnnotatedDocument(docOf([photo, text()]), photo, raster, { l: 3, t: 2, r: 0, b: 1 })!
+    expect(out.page).toMatchObject({ w: 53, h: 53 })
+    expect(out.objects[0]).toMatchObject({ x: 3, y: 2, w: 50, h: 50, crop: { x: 0.2, y: 0.125, w: 0.5, h: 0.625 } })
+    expect(out.objects[1]).toMatchObject({ x: 23, y: 22, w: 40, h: 12, sizePt: 18 })
+    expect(photo.crop?.x).toBe(0.16)
+  })
+
+  it('虚线节距和沿路径文字的基线偏移与图、线宽一起缩放', () => {
+    const small = { ...panel, w: 40, h: 30 }
+    const line = { id: 'a', type: 'arrow', x: 40, y: 30, w: 12, h: 6, strokePt: 1, dashPattern: [2, 4] } as CanvasObject
+    const label = { ...text(), id: 'pt', type: 'pathText', baselineOffsetPt: -2 } as CanvasObject
+    const out = singleAnnotatedDocument(docOf([small, line, label]), small, spec())!
+    expect(out.objects[1]).toMatchObject({ strokePt: 2, dashPattern: [4, 8] })
+    expect(out.objects[2]).toMatchObject({ sizePt: 18, baselineOffsetPt: -4 })
+  })
+
   it('只有裁剪 / 旋转、没有标注与留白：不合成（预览走单图预览按画布几何画，请求里照样带呈现）', () => {
     const cropped = { ...panel, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, rotation: 90, w: 60, h: 40 } as PanelObject
     expect(singleAnnotatedDocument(docOf([cropped]), cropped, spec())).toBeNull()

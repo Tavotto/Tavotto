@@ -181,6 +181,8 @@
     "resultWarnings_other": "有 {{count}} 条提示，见详情",
     "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
     "previewFit": "适合大小",
+    "previewLoading": "正在加载预览…",
+    "previewIncomplete": "预览不完整",
     "previewModeLabel": "预览方式",
     "previewModeFigure": "原图预览",
     "previewModeLayout": "版面预览",

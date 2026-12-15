@@ -134,6 +134,19 @@ describe('prepareScriptedBitmapsForRedraw', () => {
     expect(render).not.toHaveBeenCalled()
   })
 
+  it('脚本变过但 PNG 仍是原件，按下导出不能把它换成旧 PDF', async () => {
+    await seed(panel({ fileId: 'fig1.png' }), [
+      info('pdf/fig1.pdf', { kind: 'pdf', figure_key: 'script:fig1', primary: true }),
+      info('fig1.png', { figure_key: 'script:fig1', primary: false }),
+    ])
+    useRenderStore.getState().markStale(['fig1.png'])
+    const before = structuredClone(P())
+    expect(await prepareScriptedBitmapsForRedraw(['p'])).toEqual({ p: 'kept' })
+    expect(P()).toEqual(before)
+    expect(render).not.toHaveBeenCalled()
+    expect(S().past).toHaveLength(0)
+  })
+
   it('等回应期间文档变了：这次结果不提交', async () => {
     let resolve!: (v: unknown) => void
     render.mockReturnValue(new Promise((r) => { resolve = r }))

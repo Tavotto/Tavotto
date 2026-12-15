@@ -44,6 +44,21 @@ function seed(p: PanelObject, svg = '<svg id="engine"/>') {
 const visibleImg = () => el.querySelector('img:not([aria-hidden="true"])') as HTMLImageElement | null
 
 describe('zero edits show the pixels on disk', () => {
+  it('a tracked unadopted PNG still shows the original even with a script render in memory', async () => {
+    const p: PanelObject = { ...zero, overrides: [] }
+    delete p.sourceBackedFigure
+    useRenderStore.getState().markStale([p.fileId])
+    useRenderStore.getState().patch(renderKeyOf(p), {
+      fileId: p.fileId, rev: 1, svg: '<svg id="rewritten"/>', manifest, status: 'ready',
+      lastPatches: '[]', wantPatches: '[]', preview: VECTOR_PREVIEW,
+    })
+    preview.mockResolvedValue({ url: 'blob:rewritten', manifest })
+    await act(async () => root.render(<PanelView obj={p} />))
+    expect(preview).not.toHaveBeenCalled()
+    expect(visibleImg()!.getAttribute('src')).toMatch(/\/api\/file\?.*plot\.png/)
+    expect(el.querySelector('[data-element-svg]')).toBeNull()
+  })
+
   it('outside edit mode: the original file, no engine request', async () => {
     seed(zero)
     await act(async () => root.render(<PanelView obj={zero} />))

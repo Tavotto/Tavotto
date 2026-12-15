@@ -59,14 +59,34 @@ def test_original_scope_unedited_pdf_is_copied_and_png_converted():
     }
 
 
-def test_eps_makes_every_format_come_from_one_redraw():
-    r = route("original", ["eps", "pdf", "png"], er.KIND_PDF)
-    assert r["source"] == er.SOURCE_REDRAW
-    assert {v["how"] for v in r["formats"].values()} == {"redraw"}
-    # 同一作业还要 svg：eps 只取已有的活 Figure，不再重画换来源；pdf 不跟着重画
-    r = route("original", ["eps", "svg", "pdf"], er.KIND_PDF)
-    assert r["source"] == er.SOURCE_DISK
-    assert r["formats"]["eps"] == {"how": "redraw", "conditions": [er.COND_LIVE_FIGURE]}
+def test_eps_needs_evidence_of_the_disk_bitmap_and_cannot_change_other_formats():
+    for formats in (["eps"], ["eps", "png"], ["eps", "pdf", "svg"]):
+        r = route("original", formats, er.KIND_RASTER)
+        assert r["source"] == er.SOURCE_DISK
+        assert r["embeds_disk_bitmap"]
+        assert r["formats"]["eps"] == {
+            "how": "redraw",
+            "conditions": [er.COND_LIVE_FIGURE, "disk_source_match"],
+        }
+        for fmt in set(formats) - {"eps"}:
+            assert r["formats"][fmt]["how"] == "convert"
+    edited = route("original", ["eps", "png"], er.KIND_RASTER, overrides=[{"p": 1}])
+    assert edited["source"] == er.SOURCE_REDRAW
+    assert edited["formats"]["eps"]["conditions"] == [er.COND_LIVE_FIGURE]
+
+
+def test_eps_keeps_the_same_pdf_with_and_without_svg():
+    for formats in (["eps", "pdf", "png"], ["eps", "svg", "pdf"]):
+        r = route("original", formats, er.KIND_PDF)
+        assert r["source"] == er.SOURCE_DISK
+        assert r["formats"]["pdf"] == {"how": "copy"}
+        assert r["formats"]["eps"] == {
+            "how": "redraw",
+            "conditions": [er.COND_LIVE_FIGURE, "disk_source_match"],
+        }
+    edited = route("original", ["eps", "pdf", "png"], er.KIND_PDF, overrides=[{"p": 1}])
+    assert edited["source"] == er.SOURCE_REDRAW
+    assert {v["how"] for v in edited["formats"].values()} == {"redraw"}
 
 
 def test_unavailable_reasons_are_the_codes_the_export_reports():
@@ -112,8 +132,10 @@ def test_the_execution_predicate_is_shared_with_the_real_code():
         for ov in ([], [{"p": 1}]):
             expect = er.wants_execution(runtime=runtimeasset.is_runtime_id(rid), overrides=ov)
             assert rc_sources.needs_execution({"id": rid, "overrides": ov}) is expect
-    for fmts in (("eps",), ("eps", "svg"), ("pdf",), ("eps", "pdf")):
-        assert m._original_rerender(fmts) is er.original_rerender(fmts)
+            for fmts in (["eps"], ["eps", "svg"], ["pdf"], ["eps", "pdf"]):
+                kind = er.KIND_RUNTIME if runtimeasset.is_runtime_id(rid) else er.KIND_RASTER
+                actual = route("original", fmts, kind, overrides=ov)["source"]
+                assert actual == (er.SOURCE_REDRAW if expect else er.SOURCE_DISK)
 
 
 def test_equal_instances_merge_and_different_ones_are_kept_apart():

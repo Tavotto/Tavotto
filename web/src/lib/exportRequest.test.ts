@@ -15,6 +15,7 @@ import {
   FORMATS,
   originalAvailability,
   pixelPreview,
+  originalRasterGrid,
   RASTER_FORMATS,
   snapshotRevision,
   VECTOR_FORMATS,
@@ -24,8 +25,9 @@ import type { ExportRoute } from './exportRoute'
 import { useDocumentStore } from '@/store/documentStore'
 import { useAssetStore } from '@/store/assetStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
-import { renderKey, useRenderStore } from '@/store/renderStore'
-import { emptyProject, type FigureDocument, type PanelObject } from '@/types/document'
+import { seedExactRender } from '@/test/renderFixtures'
+import { canvasPanelCrop, panelContentLayout } from './panelTransform'
+import { emptyProject, originalExportBox, type FigureDocument, type PanelObject } from '@/types/document'
 import { literal } from '@/i18n'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import type { PanelChartState } from '@/types/document'
@@ -301,6 +303,22 @@ describe('scope', () => {
       expect([c.x * 800, c.w * 800, c.y * 600, c.h * 600].map((v) => Math.abs(v - Math.round(v)) < 1e-9)).toEqual([true, true, true, true])
     })
 
+    it('照片的四条边各自对齐，不按宽高取整，画布、整版、原图、带旋转的预览共用同一块像素', () => {
+      const crop = { x: 0.16, y: 0.12, w: 0.57, h: 0.66 }
+      const p = looked({ fileKind: 'raster', pxW: 10, pxH: 8, crop, w: 50, h: 50, rotation: 270 })
+      const spec = { ...specOf(p.fileId), widthMm: 100, heightMm: 80, pixelWidth: 10, pixelHeight: 8 }
+      const expected = { x: 2 / 10, y: 1 / 8, w: 5 / 10, h: 5 / 8 }
+      expect(canvasPanelCrop(p)).toEqual(expected)
+      expect(panelContentLayout({ ...p, crop: canvasPanelCrop(p) }).image).toEqual({ width: 100, height: 80, left: -20, top: -10 })
+      expect(buildExportRequest(inputOf()).request.canvas!.objects[0]).toMatchObject({ crop: expected, rotation: 270 })
+      expect(buildExportRequest(inputOf({ scope: 'original', figureId: p.fileId, panel: p, spec })).request.original!.crop).toEqual(expected)
+      expect(originalExportBox(p, spec)).toEqual({ w: 50, h: 50 })
+      expect(p.crop).toEqual(crop)
+      expect(canvasPanelCrop({ ...p, fileKind: 'pdf' })).toEqual(crop)
+      expect(canvasPanelCrop({ ...p, overrides: [{ gid: 'a', prop: 'fontsize', value: 12 }] })).toEqual(crop)
+      expect(canvasPanelCrop({ ...p, pxW: undefined, pxH: undefined })).toEqual(crop)
+    })
+
     it('单图留白照旧进 pad_mm；多页 PDF 的每一页同样带呈现', () => {
       const p = looked({ rotation: 270 })
       const one = buildExportRequest(
@@ -384,18 +402,7 @@ describe('scope', () => {
   it('判据是「够不够得着」而不是 `spec.stale`', () => {
     // 刚渲染过的图：manifest 还在手上，`stale` 是 false，而磁盘文件可能早没了。
     // 拿 `stale` 当判据的话这张图会拿到一个按下去必然失败的按钮
-    useRenderStore.setState({
-      byKey: {
-        [renderKey('Fig1.pdf', [])]: {
-          fileId: 'Fig1.pdf',
-          manifest: { stem: 'Fig1', size_mm: [80, 60], elements: [] },
-          status: 'ready',
-        },
-      },
-      latest: { 'Fig1.pdf': renderKey('Fig1.pdf', []) },
-      tracked: {},
-      building: {},
-    } as never)
+    seedExactRender(panel, { stem: 'Fig1', size_mm: [80, 60], elements: [] } as never)
     useAssetStore.setState({ byId: {} } as never)
     const a = originalAvailability('Fig1.pdf')
     expect(a.spec?.stale, '这张图的规格是新鲜的（origin=render_metadata）').toBe(false)
@@ -488,6 +495,28 @@ describe('像素预览：照抄源文件才报源像素网格', () => {
     pixelHeight: 80,
     sourceKind: 'raster',
   } as never
+
+  it('按渲染器读到的物理页面与取整规则报像素，半像素不总是进一', () => {
+    // 实际导出：前者为精确半像素，后者的两轴分别略小于、略大于半像素。
+    expect(pixelPreview('canvas', 100, { w: 15.875, h: 28.575 }, null)).toContain('62 × 112')
+    expect(pixelPreview('canvas', 127, { w: 150.5, h: 112.5 }, null)).toContain('752 × 563')
+    expect(pixelPreview('canvas', 100, { w: 0.01, h: 0.01 }, null)).toContain('1 × 1')
+  })
+
+  it('原图留白换算到半个像素时，两轴按同一套原图网格取整', () => {
+    const spec = { widthMm: 10.1, heightMm: 20.9, pixelWidth: 101, pixelHeight: 209, sourceKind: 'raster' } as const
+    for (const [pad, w, h] of [[0.05, 102, 210], [0.35, 104, 212]]) {
+      const width = spec.widthMm + pad, height = spec.heightMm + pad
+      expect(originalRasterGrid({ w: width, h: height }, spec, null)).toEqual({ w, h })
+      expect(originalRasterGrid({ w: height, h: width }, spec, { rotation: 90 })).toEqual({ w: h, h: w })
+    }
+  })
+
+  it('合成页按转向后的源像素密度换算留白', () => {
+    const spec = { widthMm: 25.4, heightMm: 25.4, pixelWidth: 100, pixelHeight: 200, sourceKind: 'raster' } as const
+    expect(originalRasterGrid({ w: 15.875, h: 15.875 }, spec, { rotation: 90 }))
+      .toEqual({ w: 125, h: 62 })
+  })
 
   it('照抄源位图时报源像素网格，与 ppi 无关', () => {
     expect(pixelPreview('original', 600, page, raster, true)).toContain('120')
@@ -690,6 +719,17 @@ describe('修改后的 .py（ADR 0171）', () => {
 
 describe('剪切蒙版裁这张图：original.clip（ADR 0191）', () => {
   const clip = [{ type: 'path' as const, x_mm: 0, y_mm: 0, w_mm: 10, h_mm: 10, subpaths: [] }]
+  it('同一源的两页保留各自的蒙版，换掉一页的轮廓改变导出指纹', () => {
+    const page = { figureId: panel.fileId, panel, spec: null }
+    const request = (mask: typeof clip) => buildExportRequest(inputOf({
+      scope: 'original', formats: ['pdf'], mergePages: [page, { ...page, figureClip: mask }],
+    }))
+    const built = request(clip)
+    expect(built.request.merge_pdf?.pages[0]).not.toHaveProperty('clip')
+    expect(built.request.merge_pdf?.pages[1].clip).toEqual(clip)
+    expect(request([]).revision).not.toBe(built.revision)
+  })
+
   it('有就发、没有就不发（载荷与从前逐字节相同）', () => {
     const base = { scope: 'original' as const, figureId: 'Fig1.pdf' }
     const plain = buildExportRequest(inputOf(base)).request

@@ -2624,7 +2624,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
   const pj = currentProjectId()
   const snapshot = JSON.stringify(panel)
   const selection = useSelectionStore.getState().ids
-  const attempt = beginArtifactEntry(panel.id)
+  const attempt = beginArtifactEntry(panel)
   let awaitingEnvironment = false
   const ownsRenderContext = () => renderEpoch() === epoch && currentProjectId() === pj
   const current = () => {
@@ -2638,8 +2638,10 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
   try {
     const eligible = () => {
       const style = useDocumentStore.getState().doc.style
+      // 只在用户明确要求重新生成时核对更新过的脚本。进编辑、自动补画、导出前
+      // 的精确采用仍不能把已跟踪的文件当成原件。途中再变更由 markStale 撤销这次核对。
       return (!style || style.detached) && !hasPendingStyleWork(panel) &&
-        !useRenderStore.getState().tracked[panel.fileId] &&
+        (redraw || !useRenderStore.getState().tracked[panel.fileId]) &&
         !(useAssetStore.getState().byId[panel.fileId]?.baked_overrides?.length) && !engineTransport()
     }
     if (!current()) return false
@@ -2687,8 +2689,9 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
         if (verdict.status === 'needs_confirmation') {
           // 差异要用户亲眼对照过才算数；取消 = 什么都不写，回到 PR1 的失败出路
           const review = await reviewReconstruction({ mode: 'adopt', panel, fileId: panel.fileId, source, verdict, still: current })
+          if (!current() || !eligible()) return false
           if (!review.confirmed) {
-            if (current()) reportAdmissionFailure(panel, strictRefusal)
+            reportAdmissionFailure(panel, strictRefusal)
             return false
           }
           confirmedAt = new Date().toISOString()
@@ -3006,7 +3009,8 @@ export function redrawWithScript(panelId: string): Promise<boolean> | boolean {
     status(engineErrorMsg(new ArtifactValidationError(issue)), 'error', { action: feedbackStatusAction() })
     return false
   }
-  if (!isAdoptedPanel(panel) && swapToVectorPrimary(panel)) {
+  // 脚本已经变过，磁盘上的同名矢量主文件也可能还是旧图。
+  if (!isAdoptedPanel(panel) && !useRenderStore.getState().tracked[panel.fileId] && swapToVectorPrimary(panel)) {
     status(msg('artifact.redrawn', undefined, 'errors'), 'done')
     return true
   }
@@ -3316,6 +3320,8 @@ async function adoptBitmapForRedraw(panel: PanelObject): Promise<BitmapRedrawOut
   if (!useAssetStore.getState().byId[panel.fileId]?.script) return 'kept'
   if (pngRefusalOf(panel.fileId)) return 'kept'
   if (exactOnlyRefusedForExport.get(panel.fileId) === exportRefusalKey(panel.fileId)) return 'kept'
+  // 必须在替换主文件之前判断，不能将预览中的 PNG 静默换成脚本更新前的 PDF。
+  if (useRenderStore.getState().tracked[panel.fileId]) return 'kept'
   if (swapToVectorPrimary(panel)) return 'vector'
   const initial = useDocumentStore.getState()
   const epoch = renderEpoch()

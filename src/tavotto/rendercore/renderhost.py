@@ -36,9 +36,12 @@ from .renderchild import (
     DEFAULT_MAX_PIXELS,
     DEFAULT_MAX_TOTAL_PIXELS,
     ERROR_CODES,
+    NativeGrid,
     RenderChildError,
     band_rows_for,
     child_argv,
+    dpi_grid,
+    grid_density,
 )
 
 __all__ = [
@@ -323,6 +326,7 @@ class RenderHost:
         page_size_pt: tuple[float, float] | None = None,
         timeout: float | None = None,
         band: tuple[int, int] | None = None,
+        native_grid: NativeGrid | None = None,
     ) -> RasterBuffer:
         """页 → `RasterBuffer`（RGBA，straight alpha，父进程自己的字节）。
 
@@ -330,6 +334,8 @@ class RenderHost:
         调用）：`page_size_pt` 已知时精确判；未知时只能粗判（按宽的方形上界），精确的那一次由 child 在
         打开页面之后再判——两侧都判，父侧判不了的 child 兜底。
         """
+        if native_grid is not None and (dpi is None or not page_size_pt):
+            raise RenderChildError("bad_request", "原图像素网格需要图幅和 dpi")
         if (width_px is None) == (dpi is None):
             raise RenderChildError("bad_request", "width_px 与 dpi 二选一")
         if width_px is not None:
@@ -350,10 +356,7 @@ class RenderHost:
                 raise RenderChildError("bad_request", "dpi must be positive")
             if page_size_pt:
                 w_pt, h_pt = page_size_pt
-                full = (
-                    max(1, int(round(w_pt * dpi / 72.0))),
-                    max(1, int(round(h_pt * dpi / 72.0))),
-                )
+                full = dpi_grid(w_pt, h_pt, dpi, native_grid)
                 if band is None:
                     self._budget(*full)
                 else:
@@ -398,6 +401,12 @@ class RenderHost:
                     "render_child_protocol",
                     f"像素文件 {len(samples)} 字节与响应说的 {declared} 不符",
                 )
+            if (
+                band is None
+                and native_grid is not None
+                and (resp.get("width"), resp.get("height")) != full
+            ):
+                raise RenderChildError("render_child_protocol", "child 响应与原图像素网格不符")
             if band is not None and (resp.get("band_y0"), resp.get("height")) != (
                 int(band[0]),
                 int(band[1]),
@@ -423,13 +432,15 @@ class RenderHost:
                     f"{band_full[0]}×{band_full[1]}",
                 )
             try:
+                dx, dy = grid_density(dpi, native_grid) if dpi is not None else (None, None)
                 got["buf"] = RasterBuffer(
                     width=int(resp["width"]),
                     height=int(resp["height"]),
                     channels=int(resp["channels"]),
                     samples=samples,
                     stride=int(resp["stride"]),
-                    dpi=float(dpi) if dpi is not None else None,
+                    dpi=dx,
+                    dpi_y=dy,
                 )
             except (RasterError, KeyError, TypeError, ValueError) as exc:
                 raise RenderChildError(
@@ -448,6 +459,7 @@ class RenderHost:
                 dpi=dpi,
                 transparent=bool(transparent),
                 max_pixels=self.max_pixels,
+                **({"native_grid": native_grid} if native_grid is not None else {}),
                 **(
                     {
                         "band_y0": int(band[0]),

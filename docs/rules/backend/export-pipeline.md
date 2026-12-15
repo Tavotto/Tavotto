@@ -64,7 +64,9 @@ order: 210
     重开产物并核对计划中的文字。看护 `tests/test_export_endpoint.py` 与 `web/e2e/chart-document.spec.ts`。
   * **透明背景（QA 1207 P1-5）**：`background=transparent` 且有 PNG / TIFF 且有带可运行脚本的图时，作业分两遍（`_export_produce_transparent_pass`）：矢量格式与修改后的 .py 走原路，
     位图格式在 `_transparent_figure_pass` 里让 worker 序列化带透明 figure / axes 底色的中间 PDF（有脚本的面板零编辑也现画）。PDF / SVG / EPS 与不透明路径的产物不变（用例比对 PDF 里的白色填充数）；零编辑的磁盘位图不在内（采用闸，ADR 0139）；这是对「一次作业里同一张图的所有格式出自同一个基准」的**明确例外**（经用户勾选才发生、同一活 Figure 再序列化一份，ADR 0139 修订 2026-12-08）；
-    没有脚本的图仍只去页面底；现画不成退回页面底 + warning `transparent figure background unavailable`。worker 侧字段见 `worker-protocol-and-lifecycle.md`。
+    两遍共用一次冻结的磁盘原件。保留原件的 PDF 只有在同一次脚本执行也能复现未裁剪的原件（含原有底色和透明度）时，才采用那一版去底色的输出。
+    没有脚本的图只去页面底。现画不成、执行中途变更或原件核对失败时保留原件、只去页面底，提示 `transparent figure background unavailable`。
+    已编辑和用户明确要求重画的实例仍按其选择导出。worker 侧字段见 `worker-protocol-and-lifecycle.md`。
     看护 `tests/test_export_transparent_figure.py`。
   * **PPI 只在有位图格式时是数字**，否则 `None`；`partial` 是独立一档
     （成功的照常交付，失败的带自己的 `error.code`）；覆盖策略闭集
@@ -86,7 +88,7 @@ order: 210
     `files[]`/`export_dir`/`warnings`，报告照旧叫 `_proof.json`。
     新路径的报告叫 `<基名>_style-check.json`（v3，`kind` 不变）。
     报告里「交付了什么」只认真正落盘的文件（`app._style_check_delivery`）：`formats` = 实际交付的格式、`failed_formats` = 请求了没交付的；
-    `background` = 实际生效的背景（`white` / `figure_transparent` 位图「透明那一遍」里有脚本的图由脚本连 figure / axes 底色一起去掉〔worker 回了 `transparent: True`；没去掉的图另有警告〕 / `page_transparent` 只去掉页面底、图里脚本自己画的底色保留 / `as_source` 请求了透明但交付的格式都没法应用），
+    `background` = 实际生效的背景（`white` / `figure_transparent` 位图「透明那一遍」里有脚本的图由脚本连 figure / axes 底色一起去掉〔worker 回了 `transparent: True`；没去掉的图另有警告〕 / `page_transparent` 只去掉页面底、图里脚本自己画的底色保留 / `as_source` 文件沿用来源底色），
     `background_requested` 才是请求值。**`background` 由各生产路径通过 `Produced.background` → `Output.background` 如实声明，不许按请求 + 格式推断**
     （位图源逐字节复制 = `as_source`；矢量源栅格化与走 RenderCore 合成的路径〔画布、带留白 / 标注的原图〕= `page_transparent`；没声明 = `as_source`，如 EPS、合并 PDF、原样复制的 PDF / SVG）；
     `files[]` 每项带自己的 `background`。新增会处理透明的生产路径必须同时声明它。前端不读这份报告。
@@ -97,31 +99,46 @@ order: 210
     新格式追加在后。TIFF 与 PNG 出自**同一次栅格化**（`Canvas.save_tiff` /
     `pdfbackend.original_tiff`），编码器是纯标准库的 `tavotto/tiffwrite.py`
     （Deflate 无损；父进程没有 Pillow，**别为它引进 Pillow**；条带经 `tavotto/deflate.py` 并行压、产物逐字节同串行，ADR 0077）；位图源的分辨率
-    标签只写源文件自己声明过的密度。EPS **只有 worker 的 matplotlib 写得出**
+    标签只写源文件自己声明过的密度。原样导出位图时，`_declared_density` 从冻结源读取 `originalspec.raster_dpi` 摆正后的横纵密度。
+    PNG 原件仍逐字节复制。检查器用成品自身的 eXIf 把 IHDR 尺寸和 pHYs 密度一起换到显示轴。
+    转码 PNG / TIFF 及检查计划共用这两个数，缺失时保持未知，不能把解码器补出的 72 dpi 或矢量栅格化的 ppi 当作照片声明。
+    EPS **只有 worker 的 matplotlib 写得出**
     （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
     没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF
     按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
-    **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape，坐标已由前端换算到原图图幅、
-    图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 图幅、面板在 (0,0) + 标注」的
+    **选中的磁盘位图和 PDF** 以冻结的原件为准。勾选 EPS 不替用户采用脚本，不改变 PNG / PDF / TIFF / SVG。
+    `_disk_eps_execution_id` 在冻结文件前锁定已有的活 Figure，冷会话不接纳稍后才出现的运行。
+    `_verify_disk_figure` 按原件密度画出未裁剪的候选位图（JPEG 先按 JPEG 编码），
+    两边都保留原像素网格。PDF 沿用原始保存策略（`snapshot_only`），避免强制嵌入 Type 42 字体改变对照。
+    `artifactcontext.validate_candidate` 核对图幅与像素，再绑定同一执行回执序列化矢量 EPS。
+    核对失败或中途重跑只让 EPS 报 `eps_source_unverified`。带裁剪 / 蒙版 / 标注也按这一顺序。
+    **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape / path / pathText，坐标已由前端换算到导出页面、
+    图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 面板框 + 留白，面板在左、上留白处，标注按层叠顺序摆放」的
     画布请求交给 `_export_produce_rendercore`——标注绘制只有 RenderCore 一份。PDF / SVG / PNG / TIFF 直接出自这份合成（SVG 能力与整版一致：同一个源整版给不出 SVG 时这里给同一个稳定码）；
-    位图源取有效 ppi = `px_w` × 25.4 / `w_mm`，页面像素数 = 源像素网格（尺寸一致，不保证逐像素）。**EPS**（自写叠加，ADR 0046 补记；**不用 Ghostscript / 任何外部程序**）：
+    位图由 `raster.original_grid` 按各轴的源像素数与图幅反推密度。等密度时优先取长边减小图幅读数取整误差。按裁后图幅与留白确定两轴的原图网格，
+    整页与分带均直接按这个网格渲染。**EPS**（自写叠加，ADR 0046 补记；**不用 Ghostscript / 任何外部程序**）：
     worker 的 matplotlib 照旧出原图 EPS，`engine/epsoverlay.compose` 把它按 EPSF 嵌入惯例（保存状态 + `/showpage {} def` + `%%BeginDocument`…`%%EndDocument` 原样嵌入 + 恢复）
     放进外层 EPS（BoundingBox = 图幅），再叠 `rendercore/epswriter.overlay_ps` 把 `plan.compile_page` 为同一组标注编出的 IR 写成的 PostScript 运算符（路径 / 填充 / 描边 / 线型 / 裁剪 / 变换；
     文字是批准字体的字形轮廓路径）。PostScript 没有透明：标注含 alpha<1、透明组、位图、外来页时这一项逐项失败 `eps_annotations_unsupported`（params `operation`），
     其余格式照常交付，**不静默丢标注**；用户在导出前选了「EPS 按不透明导出」时请求带 `eps_opaque: true`（`ExportRequest.eps_opaque`，只认严格的 `true`、只对 `scope=original`、缺省不进请求 / 计划身份 / 产物，逐字节不变），`_produce_annotated_eps` 在写 EPS 前用 `epswriter.flatten_alpha` 把这一页 IR 的常量 alpha 与组不透明度压成 1（只压 EPS 这一份，其它格式用的页面不动；位图 / 外来页仍拒绝）；原图 EPS 本身给不出（没有脚本等）沿用 `eps_needs_script` 等原码。没有标注（缺键 / 空）时走旧分支，请求语义与输出逐字节不变。
-    **单一来源 / 图层次序 / 横纵密度**（#1551 评审）：要 EPS 且不要 SVG 时（`exportroute.original_rerender`），有脚本的磁盘图在合成路径里也由 worker 现画（`_export_produce_rendercore(rerender_ids=…)`），PDF / PNG / TIFF 与 EPS 内层出自同一次运行，
-    与无标注的 `_resolve_panel_source(rerender=True)` 同一判定；`original.objects_below` = `objects` 里前几个画在图下面（z 序保留；EPS 里写在嵌入段之前）；位图源横纵密度不同（逻辑 mm 宽高比 ≠ 像素宽高比）时，
-    PNG / TIFF 先按逻辑图幅各向同性合成（ppi 取两轴中较大的密度，文字 / 行距 / 描边不被压扁），再由 `raster.resample_area`（纯标准库面积平均，RGBA 按预乘权重）整张缩到恰好 `px_w × px_h`，pHYs / TIFF 分辨率写源的 x / y 密度（`RasterBuffer.dpi_y`）；等密度位图不重采样；PDF / SVG 仍按逻辑 mm。
-    看护 `tests/test_export_original_annotations.py`。
+    **单一来源 / 图层次序 / 横纵密度**（#1551 评审）：标注与未加标注的原图共享上面的来源判定。
+    `original.objects_below` = `objects` 里前几个画在图下面（z 序保留，EPS 里写在嵌入段之前）。位图源横纵密度不同（逻辑 mm 宽高比 ≠ 像素宽高比）时，
+    文字、行距、描边和照片统一按逻辑图幅合成，PNG / TIFF 按两轴密度一次栅格化，避免把照片拉伸后再缩小。pHYs / TIFF 分辨率写源的 x / y 密度（`RasterBuffer.dpi_y`），成品检查分别核对两轴。PDF / SVG 仍按逻辑 mm。
+    看护 `tests/test_export_original_annotations.py`、`tests/test_export_original_look.py`、`tests/test_rendercore_inspector.py`。
     **单图留白 `original.pad_mm`**（ADR 0161 §3）：`[l, t, r, b]` mm，可为负，缺席或全 0 = 解析为 `()`，请求 / 计划身份 / 输出与从前逐字节相同。非零时
-    （没有标注也）走 `_export_produce_original_annotated`：页面 = `w_mm + l + r` × `h_mm + t + b`（`OriginalSource.page_mm`），面板落在 `(l, t)`，`objects` 坐标以**页面**左上为原点；
+    （没有标注也）走 `_export_produce_original_annotated`：页面 = `box_w + l + r` × `box_h + t + b`（`OriginalSource.page_mm`），面板落在 `(l, t)`，`objects` 坐标以**页面**左上为原点；
     位图源的有效 ppi 仍按**图幅**（源像素网格与图幅一一对应），横纵密度不同时 `raster_target` 取整个页面的像素数；EPS 经 `epsoverlay.compose(offset_pt=…, clip_page=True)` 把原图 EPS 嵌在 `(l, b)`、整页裁到 BoundingBox。
     非零时 `w_mm` / `h_mm` 必填；四元组不合法或页面 ≤ 0 → `bad_pad`（碰磁盘之前拒绝，`web/src/i18n` errors 中英两份）。看护 `tests/test_export_original_pad.py`。
     **画布上的呈现 `original.crop / rotation / flip_h / flip_v / opacity`**（ADR 0028 §6，2026-12-13，所见即所得）：只带非缺省的，全缺省 = 请求 / 身份 / 输出与从前逐字节相同。
     任一存在时走同一条 `_export_produce_original_annotated`：面板节点原样带这五个字段（`plan._panel_node` → `placement.place`，几何唯一出处），
     面板框 = `OriginalSource.box_mm`（图幅 × 裁剪，90°/270° 对调；前端同源 `originalExportBox`），页面 = 框 + 留白；位图横纵密度不同且转 90° 时 `raster_target` 的两轴密度对调；
     EPS 经 `epsoverlay.compose(placement=(matrix, clip))` 用同一个 placement 矩阵嵌原图；`opacity < 1` 的 EPS 不带 `eps_opaque` 时逐项失败 `eps_annotations_unsupported`（`group_opacity`）。
-    不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（原图导出 == 页面恰为框的整版导出，逐像素）。
+    PDF 图像变换、裁剪路径与页面框保留十位小数。与页面轴平行的图像和裁剪框各为 PDFium 的向外取整留出至多 1/64 源像素的舍入余量。
+    原图位图带正负留白时，按源像素间距采样整页，面板原点对齐像素边界，标注与面板一起移动。页面取整不拉伸照片。
+    合并 PDF 的计划身份逐页包含 `clip`，变化一页的蒙版也会改变计划。
+    单图合成（`original_page`）用无额外底色的场景生成 PDF 与 SVG。PNG / TIFF 栅格化时应用请求的背景，
+    整页、分带和渲染身份共用这个值。防止单图裁剪、翻转后透明处被临时页面的白底填满。整版按页面设置铺底。
+    不合法 → `bad_look`（crop 判据即 `ir._crop`）。判别看护 `tests/test_export_original_look.py`（分别比对已知源像素与等尺寸整版导出）。
     「谁来渲染」在导出路上的唯一调用点是 `_serialize_figure()`。
   * **SVG（X03，2026-10-15）**：追加为 `FORMATS = (pdf, png, eps, tiff, svg)`，前后端请求闭集同步；
     `original` 与 `canvas` 都走既有作业，不另开发布通道。SVG 是矢量格式，PPI 规则不变，文字**默认保留为 `<text>`**（ADR 0144，取代 X03 起的「一律转轮廓」；
@@ -175,10 +192,9 @@ order: 210
     摘要相同（`svgcheck.canonical_digest`）才写；文件名只提名候选、不构成证明；不同就不写。
   * **来源成为值：`engine/exportroute.py`（#1209 / A2a）**：「这次导出这张图用哪份来源」只在这一个纯标准库模块里回答
     （不执行、不读文件、只收调用方给的事实）。`wants_execution()` 是 `_resolve_panel_source`、原图范围的
-    `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词，`original_rerender()` 是
-    `app._original_rerender` 的本体——**不许在这三处之外再写一遍「有 override / runtime / 要 EPS 就现画」**。
+    `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词。仅加选格式不能改变来源。
     `/api/export/validate` 在响应里带 `route`（`panels[id].source / embeds_disk_bitmap / formats[fmt] = {how: copy|convert|redraw|unavailable, reason?, conditions?}`），
-    只回事实、不拦导出；`conditions`（`live_figure` / `svg_asset_binding` / `figure_snapshot`）是 route 给不出、导出时才核的前提。
+    只回事实、不拦导出；`conditions`（`live_figure` / `disk_source_match` / `svg_asset_binding` / `figure_snapshot`）是 route 给不出、导出时才核的前提。
     route 算不出时响应不带 `route`（附加事实，validate 不因此失败）。原图范围里嵌入磁盘原件的 PDF / PNG / TIFF，
     产物 manifest 的 `provenance.sources` 记那份原件的 SourceArtifact（现画的临时 PDF 没有可独立核对的回执，不编）。
     与前端 `exportRoute.ts` 的 `embedsDiskBitmap` 同源对：`tests/golden/export_route_vectors.json`；看护 `tests/test_export_route.py`、

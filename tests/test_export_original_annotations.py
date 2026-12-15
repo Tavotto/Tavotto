@@ -466,10 +466,10 @@ def _pixel(path: Path, x_mm: float, y_mm: float, ppi: float):
     return tuple(pix.samples[off : off + 3])
 
 
-def test_all_formats_come_from_one_source_when_eps_is_requested(
+def test_all_formats_follow_the_canvas_choice_when_eps_is_requested(
     env, inner_eps, tmp_path, monkeypatch
 ):
-    """要 EPS 时 EPS 的内层是活 Figure 现画的；PDF 不许取磁盘旧文件——两者必须出自同一个来源（与无标注的原图导出同一判定）。"""
+    """选了重新生成的帧才用活 Figure。勾选 EPS 不能把叠在原件上的标注挪到另一张图上。"""
     import hashlib
 
     from tavotto.engine import figcapture
@@ -499,16 +499,21 @@ def test_all_formats_come_from_one_source_when_eps_is_requested(
     monkeypatch.setattr(m, "_execution_source", fake_execution_source)
     monkeypatch.setattr(m, "_has_runnable_script", lambda rel: True)
     client, _ = env
-    status, body = _post(client, _vector(["pdf", "eps"], [_label()]))
+    spec = _vector(["pdf", "eps"], [_label()])
+    spec["original"]["overrides"] = [{"gid": "figure", "prop": "frame", "value": "figsize"}]
+    status, body = _post(client, spec)
     assert status == 200, body
     assert _out(body, "pdf")["status"] == "done", body
     assert "LivePanel" in _pdf_text(_path(body, "pdf")) and "PanelText" not in _pdf_text(
         _path(body, "pdf")
     )
     assert calls
-    # 不要 EPS：照旧取磁盘文件，不去跑脚本
+    # 这次没有重画帧。即使脚本清单报有脚本、解析 worker 时已找不到它，
+    # 也只让 EPS 报无法取得 Figure，仍按磁盘原件合成带标注的 PDF。
     calls.clear()
-    _, plain = _post(client, _vector(["pdf"], [_label()], filename="disk"))
+    status, plain = _post(client, _vector(["pdf", "eps"], [_label()], filename="disk"))
+    assert status == 200 and plain["status"] == "partial", plain
+    assert _out(plain, "eps")["error"]["code"] == "eps_needs_live_figure"
     assert "PanelText" in _pdf_text(_path(plain, "pdf")) and not calls
 
 
@@ -595,9 +600,9 @@ def _raster_spec(fid: str, w: int, h: int, formats):
     }
 
 
-def test_unequal_axis_densities_draw_right_then_scale_to_source_pixels(env):
-    """300 × 150 px、25.4 × 25.4 mm（横纵密度 300 / 150 dpi）：先按逻辑图幅各向同性画对（文字不被压扁、基线不错位），
-    再整张缩到 300 × 150。标注墨迹的相对位置 / 相对高度与等密度（300 × 300）参照一致。"""
+def test_unequal_axis_densities_keep_annotation_geometry_on_source_pixels(env):
+    """300 × 150 px、25.4 × 25.4 mm（横纵密度 300 / 150 dpi）。按物理图幅比较时，
+    标注墨迹的相对位置 / 相对高度与等密度（300 × 300）参照一致。"""
     client, figs = env
     _white_png(figs / "wide.png", 300, 150)
     _white_png(figs / "square.png", 300, 300)

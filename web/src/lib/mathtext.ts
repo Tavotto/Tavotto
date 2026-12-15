@@ -5,13 +5,16 @@
  * 所以画布上的公式与 PDF 里的逐点相同。这里只做三件事：按 (族, 源码) 记住结果、把同一拍里要的
  * 合成一次请求、在结果到达时通知订阅者。键与内容一一对应，与项目无关——不需要项目代际。
  */
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { MATHTEXT_MAX_ITEMS, typesetMath, type MathBox } from './api'
 
 export type { MathBox }
 
 const results = new Map<string, MathBox>()
 const pending = new Set<string>()
+// 网络和解释器中断不是公式的属性。只保留本次失败的状态，等新视图或手动重试再请求。
+// 通知订阅者会触发画布和预检重读，不能让这些重读反复发送同一批。
+const interrupted = new Map<string, MathBox | undefined>()
 let queued: { src: string; family: string }[] = []
 let flushScheduled = false
 const listeners = new Set<() => void>()
@@ -32,31 +35,35 @@ async function flush() {
     const chunk = batch.slice(i, i + MATHTEXT_MAX_ITEMS)
     let got: MathBox[] | undefined
     try {
-      got = (await typesetMath(chunk))?.results
+      const reply = await typesetMath(chunk)
+      if (reply?.ok && Array.isArray(reply.results) && reply.results.length === chunk.length) got = reply.results
     } catch {
       got = undefined
     }
-    if (!Array.isArray(got)) {
-      // 请求失败（后端没起来等）或回答形状不对：不记结果，下次有人要时再试。
-      // 不许在这里抛——这是排进微任务的异步函数，抛出去就是一个没人接的拒绝
-      for (const it of chunk) pending.delete(keyOf(it.src, it.family))
-      continue
-    }
-    const answers = got
     chunk.forEach((it, k) => {
       const key = keyOf(it.src, it.family)
       pending.delete(key)
-      results.set(key, answers[k] ?? { ok: false, error: 'missing' })
+      const box = got?.[k]
+      if (box?.ok === true && Number.isFinite(box.width) && Array.isArray(box.segments)) {
+        results.set(key, box)
+      } else if (box?.ok === false && typeof box.error === 'string') {
+        // 和 engine.mathtypeset.typeset_many 一样，只有稳定的语法错误才按源码长期复用。
+        if (box.error === 'no_runtime' || box.error.startsWith('child_failed')) interrupted.set(key, box)
+        else results.set(key, box)
+      } else {
+        interrupted.set(key, undefined)
+      }
     })
     notify()
   }
 }
 
-/** 取一个公式的结果；还没有就排进下一次请求，先回 undefined。 */
+/** 读缓存，首次读取时发请求。排版失败后只在视图重新需要这条公式时重试。 */
 export function mathBoxOf(src: string, family: string): MathBox | undefined {
   const key = keyOf(src, family)
   const hit = results.get(key)
   if (hit || pending.has(key)) return hit
+  if (interrupted.has(key)) return interrupted.get(key)
   pending.add(key)
   queued.push({ src, family })
   if (!flushScheduled) {
@@ -71,15 +78,33 @@ export function subscribeMath(l: () => void): () => void {
   return () => listeners.delete(l)
 }
 
-/** React：公式结果到达时重渲染（`undefined` = 还在排） */
+/** React：公式结果到达时重渲染。未取得结果时，画布先保留源码。 */
 export function useMathBox(src: string, family: string): MathBox | undefined {
-  useSyncExternalStore(subscribeMath, () => version)
-  return mathBoxOf(src, family)
+  return useMathBoxes([src], family)[0]
+}
+
+export function mathInterrupted(src: string, family: string): boolean {
+  return interrupted.has(keyOf(src, family))
+}
+
+/** 新视图（包括重试重挂的预览）只补排这次需要且曾中断的公式。 */
+export function retryInterruptedMath(srcs: readonly string[], family: string) {
+  let retry = false
+  for (const src of srcs) {
+    if (!interrupted.delete(keyOf(src, family))) continue
+    mathBoxOf(src, family)
+    retry = true
+  }
+  if (retry) notify()
 }
 
 /** React：一批公式（同一个族）的结果，按入参顺序；订阅只一次——缩略图的一行里公式个数不定，不能逐个调 hook */
 export function useMathBoxes(srcs: readonly string[], family: string): (MathBox | undefined)[] {
   useSyncExternalStore(subscribeMath, () => version)
+  // 每次渲染都有新数组，按实际内容识别一次新的请求。
+  const signature = JSON.stringify(srcs)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => retryInterruptedMath(srcs, family), [signature, family])
   return srcs.map((s) => mathBoxOf(s, family))
 }
 
@@ -101,6 +126,7 @@ export function mathPathData(box: MathBox): string {
 /** 测试用：清掉缓存与在途状态 */
 export function __resetMathForTests() {
   results.clear()
+  interrupted.clear()
   pending.clear()
   queued = []
   flushScheduled = false

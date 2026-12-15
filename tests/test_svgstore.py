@@ -211,6 +211,8 @@ def test_save_rejects_mismatched_or_private_receipt(store, change):
         ("pdf_artifact", {}),
         ("svg_artifact", {}),
         ("receipt", []),
+        ("png_redraw", {"bytes_sha256": "a" * 64, "reconstruction_sha256": "invalid"}),
+        ("png_redraw", {"bytes_sha256": "a" * 64, "reconstruction_sha256": "b" * 64, "extra": 1}),
     ],
 )
 def test_malformed_metadata_is_a_cache_miss(store, field, value):
@@ -519,6 +521,24 @@ def _tree_bytes(root):
     return {
         str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()
     }
+
+
+def test_snapshot_identity_binds_admitted_png_and_redraw_without_relabeling_older_pairs(
+    store, durable
+):
+    versions = set()
+    source = "chart.png"
+    for sha, redraw in [(None, None), ("a", "b"), ("c", "b"), ("a", "d")]:
+        binding = {"bytes_sha256": sha * 64, "reconstruction_sha256": redraw * 64} if sha else None
+        record = _save(store, source=source, storage_root=durable, png_redraw=binding)
+        ref = record["snapshot_ref"]
+        versions.add(ref["snapshotId"])
+        saved = svgstore.load_document_snapshot(
+            store[0], ref, storage_root=durable, source_id=source, patch_hash=PATCH
+        )
+        assert saved["snapshot_ref"] == ref
+        assert saved.get("png_redraw") == binding
+    assert len(versions) == 4
 
 
 def test_durable_snapshot_moves_with_project_and_ignores_cleared_cache(

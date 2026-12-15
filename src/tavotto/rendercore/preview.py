@@ -75,7 +75,10 @@ class PreviewError(RuntimeError):
 
 #: 位图素材解码口径的版本（进缓存键）：同一份字节、同一个后端版本，`rasterio` 解出来的像素变了就加一，旧预览自然
 #: 失效、不必动 `BACKEND_VERSION`（它还进导出身份与证据）。2 = 照办 JPEG / TIFF 的方向标记（TVM-22EE）
-RASTER_DECODE_REVISION = 2
+#: 3 = 和画布一样应用 PNG 首个 IDAT 前的 eXIf。
+#: 4 = 按 PNG 原始位深判断透明色，识别大端灰度 TIFF。
+#: 5 = 从来源 ICC / PNG gAMA 转到合成用的 sRGB。
+RASTER_DECODE_REVISION = 5
 
 #: 字体政策版本：与 `identity.render_identity` 同一份（U09）——缓存键与 render fingerprint 认的是同一个数
 fonts_policy_version = _fonts_policy_version
@@ -84,7 +87,7 @@ fonts_policy_version = _fonts_policy_version
 def cache_key(
     source_id: str,
     content_sha256: str,
-    width_px: int,
+    width_px: int | None,
     *,
     transparent: bool,
     renderer_version: str,
@@ -95,7 +98,7 @@ def cache_key(
         source_id,
         content_sha256,
         f"page{int(page)}",  # 多页源：不同页是不同的预览（Codex #471 P2）
-        str(int(width_px)),
+        "native" if width_px is None else str(int(width_px)),
         "transparent" if transparent else "white",
         f"{BACKEND_NAME}-{BACKEND_VERSION}",
         f"pdfium-{renderer_version}",
@@ -181,7 +184,7 @@ class PreviewCache:
         return staged, digest.hexdigest()
 
     def key_for(
-        self, source_id: str, path: Path, width_px: int, *, transparent: bool, page: int = 0
+        self, source_id: str, path: Path, width_px: int | None, *, transparent: bool, page: int = 0
     ) -> str:
         return cache_key(
             source_id,
@@ -238,7 +241,7 @@ class PreviewCache:
         self,
         source_id: str,
         path: Path,
-        width_px: int,
+        width_px: int | None,
         *,
         transparent: bool = False,
         page: int = 0,
@@ -246,6 +249,7 @@ class PreviewCache:
     ) -> Path:
         """命中就回缓存文件；否则渲染、临时发布、回最终文件。任何失败抛 `PreviewError`。
 
+        `width_px=None`：位图按原生网格显示，仅统一颜色，不随画布缩放反复传图。
         `hold=True`：交出的文件**仍然钉着**，调用方用完（比如 `send_file` 已经打开它）必须 `release(path)`。
         不钉的话，从 `get()` 返回到调用方打开文件之间，别的请求发布新预览触发的 `prune()` 可以把它删掉，
         那次请求就 404 / 500（Codex #539）。额外那一层钉在自身那层放掉之前加上，中间没有空窗。
@@ -352,7 +356,7 @@ class PreviewCache:
     def _write(
         self,
         staged: Path,
-        width_px: int,
+        width_px: int | None,
         cached: Path,
         *,
         transparent: bool,
@@ -378,6 +382,8 @@ class PreviewCache:
                 except RasterDecodeError as exc:
                     raise PreviewError(exc.code, str(exc)) from exc
             else:
+                if width_px is None:
+                    raise PreviewError("invalid_width", "PDF previews require an explicit width")
                 try:
                     buf = self.host.render(
                         staged, width_px=width_px, page=page, transparent=transparent

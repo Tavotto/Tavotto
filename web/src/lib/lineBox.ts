@@ -13,6 +13,11 @@ import { TEXT_BASELINE_BELOW_CENTER_PER_MILLE } from '@/lib/typography'
 
 const cache = new Map<string, number>()
 
+/** 普通横排行的字母基线。画布用 px，导出预览的字和公式用页面 mm。 */
+export function horizontalBaseline(center: number, size: number): number {
+  return center + size * (TEXT_BASELINE_BELOW_CENTER_PER_MILLE / 1000)
+}
+
 /**
  * 要往下挪多少 px（负 = 往上）。`stack` / 粗斜体 / 字号 / 行距与 `TextView` 外层那一份相同；
  * 没有排版引擎（jsdom）时为零。字体还没载入时量到的是回退字体：不缓存，下次渲染再量。
@@ -30,7 +35,7 @@ export function horizontalBaselineFixPx(
   if (hit !== undefined) return hit
   const browser = browserBaselinePx(stack, sizePx, lineHeight, weight, slant)
   if (browser === null) return 0
-  const fix = sizePx * (lineHeight / 2 + TEXT_BASELINE_BELOW_CENTER_PER_MILLE / 1000) - browser
+  const fix = horizontalBaseline(sizePx * lineHeight / 2, sizePx) - browser
   let loaded = true
   try {
     loaded = document.fonts?.check?.(`${slant} ${weight} ${sizePx}px ${stack}`) ?? true

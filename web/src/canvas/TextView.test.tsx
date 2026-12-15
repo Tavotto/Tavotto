@@ -59,6 +59,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('带小数线宽的文字框按实际线宽留出空间，避免 CSS 边框取整把两行挤回一行', () => {
+  const label = textObj({ text: 'MMM MMM', padding: 1, borderColor: '#004bff', borderPt: 1.45 })
+  act(() => root.render(<TextView obj={label} preview />))
+  const box = container.querySelector<HTMLElement>('[data-text-body]')!
+  expect(parseFloat(box.style.paddingLeft)).toBeCloseTo(96 / 25.4 + 1.45 * 96 / 72, 4)
+})
+
 describe('字体族落到画布上', () => {
   const renderOne = (over: Partial<TextObject>) => {
     useDocumentStore.getState().silent((d) => {

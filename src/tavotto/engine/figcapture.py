@@ -190,6 +190,7 @@ __all__ = [
     "SavefigObservations",
     "savefig_metadata_reader",
     "frame_call",
+    "savefig_background",
     "frame_extra_artists",
     "FRAME_ATTR",
     "MAX_SAVEFIG_CALLS",
@@ -1201,6 +1202,12 @@ MAX_EXPORT_RASTER_PIXELS = 100_000_000
 RASTER_EXPORT_FORMATS = frozenset(
     {"png", "tif", "tiff", "jpg", "jpeg", "webp", "bmp", "gif", "raw", "rgba"}
 )
+
+
+class EpsBackgroundUnsupported(ValueError):
+    """PostScript would replace a partially transparent background with solid paint."""
+
+    code = "eps_background_unsupported"
 
 
 class ExportRasterTooLarge(ValueError):
@@ -4064,16 +4071,30 @@ def _norm_format(fmt) -> str:
     return {"jpeg": "jpg", "tif": "tiff"}.get(fmt, fmt)
 
 
+def _matching_save_call(calls, fmt: str):
+    """First observed save for this format. Never adopt a different format's settings."""
+    fmt = _norm_format(fmt)
+    return next((call for call in calls or () if _norm_format(call.get("format")) == fmt), None)
+
+
+def savefig_background(calls, fmt: str) -> dict:
+    """Background of the chosen on-disk format. Do not reuse another format's colors."""
+    call = _matching_save_call(calls, fmt)
+    if call is None:
+        return {}
+    return {key: call[key] for key in ("transparent", "facecolor", "edgecolor") if key in call}
+
+
 def frame_call(calls, original_artifact: str | None):
     """哪一次 savefig 定义这张图的图幅（ADR 0098 §一）：与写回原件同格式的第一次调用；
     没有原件（或没有同格式的调用）取第一次。没有调用 / 没观察到回 None。"""
     if not calls:
         return None
     if original_artifact:
-        ext = _norm_format(os.path.splitext(original_artifact)[1].lstrip("."))
-        for call in calls:
-            if _norm_format(call.get("format")) == ext:
-                return call
+        ext = os.path.splitext(original_artifact)[1].lstrip(".")
+        match = _matching_save_call(calls, ext)
+        if match is not None:
+            return match
     return calls[0]
 
 

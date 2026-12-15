@@ -4,8 +4,7 @@
 发给后端的 overrides）收齐传进来。两个层面的使用者读同一份判据：
 
 * **执行路径**：`wants_execution()` 是 `app._resolve_panel_source`、`app._export_produce_original` 的
-  `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词（原先三处各写一遍）；
-  `original_rerender()` 是 `app._original_rerender` 的本体。
+  `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词。加选格式不改变来源。
 * **发布**：`build_route()` 给 `/api/export/validate` 的 `route`——每个面板、每种所选格式的做法
   （`copy` 原件逐字复制 / `convert` 同一份原件转换 / `redraw` 脚本重画）或逐项不可用及原因码。
 
@@ -47,36 +46,22 @@ REASON_SVG_ASSET_UNSUPPORTED = "svg_asset_export_unsupported"
 
 #: `conditions`：route 给不出、要导出时才核的前提。
 COND_LIVE_FIGURE = "live_figure"
+COND_DISK_SOURCE_MATCH = "disk_source_match"
 COND_SVG_ASSET_BINDING = "svg_asset_binding"
 COND_FIGURE_SNAPSHOT = "figure_snapshot"
 
 
-def original_rerender(formats: Iterable[str]) -> bool:
-    """原图范围：所选格式要不要让有脚本的图现画（哪怕没有 override）——要 EPS 且不要 SVG。
-
-    SVG 走快照那条路；EPS 只有 worker 写得出，PDF / PNG / TIFF 就得和它出自同一次脚本运行。
-    """
-    fmts = tuple(formats)
-    return "eps" in fmts and "svg" not in fmts
-
-
-def wants_execution(
-    *, runtime: bool, overrides: Sequence[Any] | None, rerender: bool = False
-) -> bool:
-    """这个面板这次要不要 worker 现画：runtime 素材永远要；带 override 的要；`rerender` 时有脚本就要。
+def wants_execution(*, runtime: bool, overrides: Sequence[Any] | None) -> bool:
+    """runtime 素材与带 override（含用户选中的重画帧）的面板需要 worker 现画。
 
     与有没有脚本无关——脚本是否存在由调用方的处置决定（原图范围退回磁盘文件、画布范围报
     `source_needs_execution`）。
     """
-    return bool(runtime) or bool(overrides) or bool(rerender)
+    return bool(runtime) or bool(overrides)
 
 
 def executes_from_snapshot(*, has_reference: bool) -> bool:
-    """要现画的面板带了快照引用时，`app._execution_source` 先查引用、加载快照，不跑脚本、不看有无脚本。
-
-    （调用方只在 `wants_execution` 成立后才问这一句；`rerender` 不算——它走 `_resolve_panel_source`，
-    不经 `_execution_source`。）
-    """
+    """面板带了快照引用时优先加载快照，不跑脚本、不看有无脚本。"""
     return bool(has_reference)
 
 
@@ -97,8 +82,7 @@ def panel_route(
     runtime = file_kind == KIND_RUNTIME
     canvas = scope == SCOPE_CANVAS
     svg_asset = file_kind == KIND_SVG
-    rerender = (not canvas) and original_rerender(formats)
-    executes = wants_execution(runtime=runtime, overrides=overrides, rerender=rerender)
+    executes = wants_execution(runtime=runtime, overrides=overrides)
     # 计算图表由声明式模型出图，不提供「改后脚本」（与 main 的语义一致）
     can_draw = (runtime or has_script) and not has_chart
     if has_chart:
@@ -130,7 +114,6 @@ def panel_route(
             unedited_svg_asset=unedited_svg_asset,
             has_script=can_draw,
             has_snapshot=has_snapshot,
-            wants_svg="svg" in formats,
         )
     if source == SOURCE_SNAPSHOT or (
         source == SOURCE_DISK and file_kind == KIND_PDF and has_snapshot
@@ -155,7 +138,6 @@ def panel_route(
             unedited_svg_asset=unedited_svg_asset,
             has_script=can_draw,
             has_snapshot=has_snapshot,
-            wants_svg="svg" in formats,
         ),
         # 修改后的脚本（ADR 0171）：与格式无关，只看是不是单张图、有没有脚本
         "script": (
@@ -186,7 +168,6 @@ def _format_route(
     unedited_svg_asset: bool,
     has_script: bool,
     has_snapshot: bool,
-    wants_svg: bool,
 ) -> dict:
     if source == SOURCE_DECLARATIVE:
         if fmt == "eps" and canvas:
@@ -206,7 +187,10 @@ def _format_route(
                 "conditions": [COND_SVG_ASSET_BINDING, COND_LIVE_FIGURE],
             }
         # EPS 只取已有的活 Figure（`existing_only`），所有格式组合都不启动 worker。
-        return {"how": HOW_REDRAW, "conditions": [COND_LIVE_FIGURE]}
+        conditions = [COND_LIVE_FIGURE]
+        if source == SOURCE_DISK and file_kind in (KIND_RASTER, KIND_PDF):
+            conditions.append(COND_DISK_SOURCE_MATCH)
+        return {"how": HOW_REDRAW, "conditions": conditions}
     if static_svg_asset and canvas:
         # Raw static SVG is its own representation; the producer decides
         # which paints/layouts it can express, independently per format.

@@ -1,8 +1,15 @@
 import type { PanelFontFacts, PanelInfo } from './api'
-import { isAdoptedPanel, isSourceBackedZeroEdit, isUnadoptedPngSource } from './artifactValidation'
+import { artifactValidationIssue, isAdoptedPanel, isSourceBackedZeroEdit, isUnadoptedPngSource } from './artifactValidation'
+import { engineTransport } from './engineTransport'
 import { embedsDiskBitmap, type ExportRoute } from './exportRoute'
 import { figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import type { CanvasObject, PanelObject, PanelOverride } from '@/types/document'
+
+/** 磁盘 PNG 仍是原件。脚本变动或同文件的其他副本出过图，都没有核对过这张图。 */
+export function needsPngAdmission(o: PanelObject): boolean {
+  return isUnadoptedPngSource(o) && !isAdoptedPanel(o) && !engineTransport() &&
+    figureOriginFor(o) === undefined && o.figureSnapshot === undefined && !o.chart && o.chartSource === undefined
+}
 
 /**
  * 画布导出里，哪些面板会把磁盘上的整张位图嵌进去、却其实有脚本能把它重画成矢量（T-005）。
@@ -90,8 +97,16 @@ export function transparentFillRedrawable(o: PanelObject, assets: Record<string,
   if (o.hidden || o.chart || o.fileKind === 'svg') return false
   if (figureOriginFor(o) !== undefined || figureSnapshotFor(o) !== undefined) return false
   // 零编辑的位图原件不算：它换不换成脚本重画归 ADR 0139 的采用闸管，导出不绕过；采用过的位图带着编辑，由脚本现画
-  if (o.fileKind === 'raster' && o.overrides.length === 0) return false
+  if (o.fileKind === 'raster' && (o.overrides.length === 0 || isSourceBackedZeroEdit(o))) return false
   return o.fileKind === 'runtime' || !!assets[o.fileId]?.script
+}
+
+/** 大预览向导出管线要一张去底色的图。显式快照只可携原引用交给导出器，禁止改用当前脚本。 */
+export function needsTransparentPreview(o: PanelObject, assets: Record<string, PanelInfo>): boolean {
+  if (engineTransport() || o.hidden || o.chart || o.chartSource !== undefined || o.figureOrigin !== undefined ||
+      artifactValidationIssue(o)) return false
+  if (o.figureSnapshot !== undefined) return !!figureSnapshotFor(o) && (o.fileKind === 'runtime' || !!assets[o.fileId]?.script)
+  return transparentFillRedrawable(o, assets)
 }
 
 /**

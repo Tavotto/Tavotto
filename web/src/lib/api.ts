@@ -970,8 +970,12 @@ export const saveProjectAs = (parent: string, pj?: string | null) =>
  */
 const stamp = (mtime?: number) => (mtime ? `&m=${mtime}` : '')
 
-export const renderUrl = (id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId()) =>
-  apiUrlFor(`/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}`, pj)
+export const renderUrl = (
+  id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId(),
+  background: 'white' | 'transparent' = 'white',
+) => apiUrlFor(
+  `/api/render?id=${encodeURIComponent(id)}&w=${Math.ceil(bucket)}${stamp(mtime)}${background === 'transparent' ? '&transparent=1' : ''}`, pj,
+)
 
 export const fileUrl = (id: string, mtime?: number, pj: string | null = currentProjectId()) =>
   apiUrlFor(`/api/file?id=${encodeURIComponent(id)}${stamp(mtime)}`, pj)
@@ -1036,10 +1040,15 @@ export const panelSrc = (
   mtime?: number,
   pj: string | null = currentProjectId(),
 ): string | null => {
-  if (kind === 'raster')
-    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj)
+  if (kind === 'raster') {
+    const ext = extOf(id)
+    if (!BROWSER_RASTER_EXTS.has(ext)) return renderUrl(id, bucket, mtime, pj, 'transparent')
+    // 显示时可能要后端解码（`rasterio.needs_color_preview`）：CMYK JPEG 两个画布引擎呈色不同；带 eXIf
+    // 方向的 PNG 不是每个 WebKit 都摆正。后端判定不需要时回原字节，下载仍取 `fileUrl` 的原件。
+    return fileUrl(id, mtime, pj) + '&display=1'
+  }
   if (kind === 'svg') return fileUrl(id, mtime, pj)
-  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj)
+  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj, 'transparent')
   if (kind === 'runtime') return runtimePreviewUrl(id, mtime, pj)
   return null
 }
@@ -5112,20 +5121,25 @@ export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
 }
 
 /**
- * 一键排版方案卡的整版预览（状态中立，走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
+ * 矢量编辑方案卡和透明导出预览（走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
  * 失败抛带稳定 code 的 `EngineError`（`change_plan_render_failed` 等）；调用方一律兜底，不卡住。
  */
 export async function fetchLayoutPreviewPng(
   canvas: { page_w_mm: number; page_h_mm: number; objects: unknown[] },
   signal?: AbortSignal,
+  options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
+  const pj = options ? options.pj : currentProjectId()
   const res = await fetch(
-    apiUrl('/api/change-plans/layout-preview'),
-    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvas }), signal }),
+    apiUrlFor('/api/change-plans/layout-preview', pj),
+    withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ canvas, background: options?.background }), signal,
+    }, pj),
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, pj)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()

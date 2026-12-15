@@ -11,7 +11,7 @@
  */
 import { create } from 'zustand'
 import { validateExport } from '@/lib/api'
-import { artifactRequestFields, originalArtifactOverrides } from '@/lib/artifactValidation'
+import { artifactRequestFields, canvasArtifactOverrides, originalArtifactOverrides } from '@/lib/artifactValidation'
 import { figureOriginFields } from '@/lib/figureSnapshot'
 import { chartRequestIdentity } from '@/lib/chartSource'
 import { buildExportRequest, type ExportRequestInput } from '@/lib/exportRequest'
@@ -41,7 +41,7 @@ function sourceFactsOf(input: SourceFactsInput) {
   if (input.scope === 'canvas') {
     facts = input.doc.objects
       .filter((o): o is PanelObject => o.type === 'panel')
-      .map((p) => panelFacts(p, p.overrides))
+      .map((p) => panelFacts(p, canvasArtifactOverrides(p)))
   } else {
     let sent: unknown = 'invalid'
     const panel = input.panel

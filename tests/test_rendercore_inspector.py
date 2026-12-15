@@ -92,6 +92,24 @@ def test_tiff_observation_reads_size_alpha_and_resolution_and_catches_out_of_fil
     assert I.observe_tiff(tmp_path / "junk.tiff")["integrity"] == "failed"
 
 
+@pytest.mark.parametrize("fmt", ["png", "tiff"])
+def test_raster_density_tags_are_checked_on_both_axes(tmp_path, fmt):
+    """裁剪转向后较低的密度可能在 x，也可能在 y。只读横向标签会放过错误的纵向尺寸。"""
+    from tavotto.rendercore import raster
+
+    path = tmp_path / f"crop.{fmt}"
+    buf = raster.RasterBuffer(30, 20, 3, bytes(30 * 20 * 3), 90, dpi=150, dpi_y=300)
+    if fmt == "png":
+        path.write_bytes(raster.encode_png(buf))
+    else:
+        raster.write_tiff(buf, path)
+    plan = {"px": [30, 20], "ppi": 150, "ppi_y": 300}
+    assert I.inspect(path, fmt, plan=plan, policy="standard")["checks"]["dpi_tag"] == "verified"
+    for wrong in ({"ppi": 300}, {"ppi_y": 150}):
+        bad = I.inspect(path, fmt, plan={**plan, **wrong}, policy="standard")
+        assert bad["checks"]["dpi_tag"] == "failed"
+
+
 def test_raster_policy_size_is_required_and_density_only_under_strict(tmp_path):
     p = tmp_path / "a.png"
     p.write_bytes(_png(30, 20, dpi=150))

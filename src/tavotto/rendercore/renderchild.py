@@ -35,10 +35,12 @@ Windows 上 stdout / stderr 被重定向成管道时会退回系统区域编码�
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
 from pathlib import Path
+from typing import TypedDict
 
 #: 默认像素预算：约 8000×8000 RGBA = 256 MiB。超过的请求父进程直接拒绝，child 再判一次。
 DEFAULT_MAX_PIXELS = 64_000_000
@@ -170,9 +172,64 @@ def _size(pdfium, req: dict) -> dict:
     return {"pages": n, "page": page_index, "width_pt": w_pt * uu, "height_pt": h_pt * uu}
 
 
+class _GridSize(TypedDict):
+    size_px: tuple[int, int]
+
+
+class NativeGrid(_GridSize, total=False):
+    """原图的整页网格。dpi_xy 仅在两轴密度不同时指定，sampling 是两轴 px/pt 和像素对齐平移量。"""
+
+    dpi_xy: tuple[float, float] | None
+    sampling: tuple[float, float, float, float] | None
+
+
+def grid_density(dpi: float, native_grid: NativeGrid | None) -> tuple[float, float | None]:
+    """实际要写入图像的横、纵密度。单密度沿用原约定，纵向留空。"""
+    axes = native_grid.get("dpi_xy") if isinstance(native_grid, dict) else None
+    if axes is None:
+        return dpi, None
+    if (
+        not isinstance(axes, (tuple, list))
+        or len(axes) != 2
+        or not all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in axes)
+        or max(axes) != dpi
+    ):
+        raise RenderChildError("bad_request", "原图两轴密度与渲染密度不符")
+    return axes[0], axes[1]
+
+
+def dpi_grid(
+    width_pt: float, height_pt: float, dpi: float, native_grid: NativeGrid | None = None
+) -> tuple[int, int]:
+    """父侧按计划图幅、child 按实际页框分别校验。原图网格只允许消除一像素内的取整分歧。"""
+    dx, dy = grid_density(dpi, native_grid)
+    nominal = (max(1, round(width_pt * dx / 72)), max(1, round(height_pt * (dy or dx) / 72)))
+    if native_grid is None:
+        return nominal
+    size = native_grid.get("size_px") if isinstance(native_grid, dict) else None
+    if (
+        not isinstance(size, (tuple, list))
+        or len(size) != 2
+        or any(type(n) is not int or n < 1 or abs(n - ref) > 1 for n, ref in zip(size, nominal))
+    ):
+        raise RenderChildError("bad_request", "原图像素网格与页面尺寸不符")
+    sampling = native_grid.get("sampling")
+    if sampling is not None and (
+        not isinstance(sampling, (tuple, list))
+        or len(sampling) != 4
+        or not all(type(v) in (float, int) and math.isfinite(v) for v in sampling)
+        or min(sampling[:2]) <= 0
+        or abs(sampling[0] * width_pt - size[0]) > 1
+        or abs(sampling[1] * height_pt - size[1]) > 1
+        or max(abs(sampling[2]), abs(sampling[3])) > 0.5
+    ):
+        raise RenderChildError("bad_request", "原图像素采样与页面尺寸不符")
+    return size[0], size[1]
+
+
 def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
     """页 → RGBA 原样字节写进 `out`。尺寸规则只有一条：`width_px` 给了就按宽定比例（画布预览的桶），
-    否则按 `dpi`（导出）——两者都是 `round()`，产物尺寸就是响应里报的尺寸。"""
+    否则按 `dpi`（导出）。原图可带 `native_grid` 消除单精度页框的取整误差，像素预算按实际分配判。"""
     pdf_path = Path(req["pdf"])
     out_path = Path(req["out"])
     page_index = int(req.get("page", 0))
@@ -186,6 +243,8 @@ def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
         try:
             w_pt, h_pt = page.get_size()
             if req.get("width_px") is not None:
+                if req.get("native_grid") is not None:
+                    raise RenderChildError("bad_request", "按宽预览不能指定原图网格")
                 width_px = int(req["width_px"])
                 scale = width_px / w_pt
                 height_px = max(1, int(round(h_pt * scale)))
@@ -194,8 +253,7 @@ def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
                 # Codex #471 第三轮 P2），位图按物理尺寸定，PDFium 把页拉伸到这块位图上
                 dpi = float(req["dpi"])
                 uu = _user_unit(pdf_path, page_index)
-                width_px = max(1, int(round(w_pt * uu * dpi / 72.0)))
-                height_px = max(1, int(round(h_pt * uu * dpi / 72.0)))
+                width_px, height_px = dpi_grid(w_pt * uu, h_pt * uu, dpi, req.get("native_grid"))
             if width_px <= 0 or height_px <= 0:
                 raise RenderChildError("bad_request", "尺寸必须为正")
             # 条带（ADR 0077 P2）：整页尺寸照上面算，位图只有 [band_y0, band_y0 + band_rows) 这几行；预算按**这一带**判，
@@ -251,16 +309,26 @@ def _render(pdfium, req: dict, default_max_pixels: int) -> dict:
                 )
                 # 不画注释（导出 / 预览不认注释）；REVERSE_BYTE_ORDER 让缓冲成 RGBA。条带：页按**整页**尺寸铺开、
                 # 向上挪 band_y0 - top 行，位图接住这一带连同上下重叠（整数像素平移，PDFium 在位图边界外裁掉）
-                raw.FPDF_RenderPageBitmap(
-                    bitmap,
-                    page,
-                    0,
-                    -(band_y0 - top),
-                    width_px,
-                    full_height,
-                    0,
-                    raw.FPDF_REVERSE_BYTE_ORDER,
-                )
+                sampling = (req.get("native_grid") or {}).get("sampling")
+                if sampling is None:
+                    raw.FPDF_RenderPageBitmap(
+                        bitmap,
+                        page,
+                        0,
+                        -(band_y0 - top),
+                        width_px,
+                        full_height,
+                        0,
+                        raw.FPDF_REVERSE_BYTE_ORDER,
+                    )
+                else:
+                    # 带留白的原图按源像素间距采样同一份 PDF。整页（含标注）只平移一次。
+                    sx, sy, tx, ty = sampling
+                    matrix = raw.FS_MATRIX(sx * uu, 0, 0, sy * uu, tx, ty - (band_y0 - top))
+                    clip = raw.FS_RECTF(0, 0, width_px, height_px)
+                    raw.FPDF_RenderPageBitmapWithMatrix(
+                        bitmap, page, matrix, clip, raw.FPDF_REVERSE_BYTE_ORDER
+                    )
                 stride = bitmap.stride
                 # 像素在关位图**之前**直接从 native 缓冲写进文件，不再先复制成一份 bytes——600 ppi A4 的 RGB 就是
                 # 104 MB，child 峰值因此少一整份（ADR 0077 P1）。父进程读回的是文件里它自己的字节：RasterBuffer 仍

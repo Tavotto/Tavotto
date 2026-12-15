@@ -14,7 +14,7 @@ export function canFitFrameToContent(panelId: string): boolean {
   if (!p || p.type !== 'panel') return false
   const m = exactPanelManifest(useRenderStore.getState(), p)
   const facts = figureFrameFacts(p, m)
-  return !!facts && inkInsetMm(m, facts.sizeMm) != null
+  return !!facts && inkInsetMm(m, facts.sizeMm, p) != null
 }
 
 /** 「贴合内容」：四边都落在紧凑停靠点上（图幅以后再变，四边跟着新的内容边缘走） */
@@ -23,7 +23,7 @@ export function fitFrameToContent(panelId: string): void {
   if (!p || p.type !== 'panel') return
   const m = exactPanelManifest(useRenderStore.getState(), p)
   const facts = figureFrameFacts(p, m)
-  const inset = facts ? inkInsetMm(m, facts.sizeMm) : null
+  const inset = facts ? inkInsetMm(m, facts.sizeMm, p) : null
   if (!inset) return
   finishActiveGesture()
   useDocumentStore.getState().commit(HIST, (d) => {

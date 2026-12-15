@@ -26,11 +26,13 @@ U08 起 `app._export_produce` 把 `scope=canvas` 交给这里（U08 时只在候
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from ..engine import artifactinspect, exportjob, exportreq
 from . import BACKEND_NAME, banded, identity, ir, pdfwriter, plan, raster, svgwriter
 from .hbshaper import HbFaceProvider
+from .renderchild import NativeGrid, grid_density
 from .renderhost import RenderChildError, RenderHost
 from .sources import SourceError, SourceResolver, read_frozen
 
@@ -50,13 +52,17 @@ def produce(
     provider: HbFaceProvider,
     host: RenderHost | None = None,
     math: dict | None = None,
-    raster_target: tuple[int, int, float, float] | None = None,
+    raster_target: raster.OriginalGrid | None = None,
+    original_page: bool = False,
 ) -> list[exportjob.Produced]:
     req = job.request
     job.check_cancelled()
     job.trace.mark("compile")
     try:
-        rp = plan.compile_plan(req, sources=sources, faces=provider, math=math)
+        # 原图裁剪、翻转等只借用画布的排版。给这张临时页面铺白会永久遮住
+        # 来源的 alpha。保留一份无额外底色的矢量场景，位图在栅格化时再按请求铺底。
+        scene = replace(req, background=exportreq.BACKGROUND_TRANSPARENT) if original_page else req
+        rp = plan.compile_plan(scene, sources=sources, faces=provider, math=math)
     except plan.PlanError as exc:
         # reason 里带上里层的 code（source_* / font_*）：读者据它分类，不必解析文案
         inner = exc.params.get("source_code") or exc.params.get("font_code") or ""
@@ -256,21 +262,21 @@ def produce(
             max(1, int(round(rp.page.width_pt * dpi / 72.0))),
             max(1, int(round(rp.page.height_pt * dpi / 72.0))),
         ]
+        render_grid = (planned_px[0], planned_px[1])
+        native_grid = None
         if raster_target is not None:
-            # 先按逻辑图幅各向同性画对，再整张面积平均缩到源像素宽高（横纵密度不同的位图，QA-WIN-20）；
-            # 计划里的期望像素就是目标尺寸
-            planned_px = [raster_target[0], raster_target[1]]
+            # 源图像素与留白已确定最终网格。PDFium 读到的页框只有单精度，半像素处
+            # 重新推算会偏一行。即使两轴密度不同，也直接按最终网格渲染。
+            render_grid = raster_target.size_px
+            native_grid = NativeGrid(
+                size_px=render_grid, dpi_xy=raster_target.dpi_xy, sampling=raster_target.sampling
+            )
+            planned_px = list(render_grid)
         h = host if host is not None else _shared_host()
+        transparent = req.background == exportreq.BACKGROUND_TRANSPARENT
         try:
-            if raster_target is not None and banded.needs_bands(
-                h,
-                [
-                    max(1, int(round(rp.page.width_pt * dpi / 72.0))),
-                    max(1, int(round(rp.page.height_pt * dpi / 72.0))),
-                ],
-            ):
-                raise ValueError("resampled raster export is not supported for banded sizes")
-            if raster_target is None and banded.needs_bands(h, planned_px):
+            dpi_x, dpi_y = grid_density(float(dpi), native_grid)
+            if banded.needs_bands(h, render_grid):
                 # 超出单张预算：按行带渲染、边收边写（ADR 0077 P2）；预算以内的照旧整页一次（逐字节同从前）
                 banded_files = {
                     fmt: tmp_dir / f"out.{fmt}"
@@ -281,9 +287,10 @@ def produce(
                     h,
                     pdf_tmp,
                     dpi=float(dpi),
-                    size_px=(planned_px[0], planned_px[1]),
+                    size_px=render_grid,
+                    native_grid=native_grid,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
-                    transparent=rp.page.background is None,
+                    transparent=transparent,
                     png=banded_files.get(exportreq.FORMAT_PNG),
                     tiff=banded_files.get(exportreq.FORMAT_TIFF),
                 )
@@ -291,24 +298,17 @@ def produce(
                     "renderer": "pdfium",
                     "px": facts["px"],
                     "channels": facts["channels"],
-                    "dpi": float(dpi),
+                    "dpi": dpi_x,
                     "bands": facts["bands"],
                 }
             else:
                 buf = h.render(
                     pdf_tmp,
                     dpi=float(dpi),
-                    transparent=rp.page.background is None,
+                    transparent=transparent,
                     page_size_pt=(rp.page.width_pt, rp.page.height_pt),
+                    **({"native_grid": native_grid} if native_grid is not None else {}),
                 )
-                if raster_target is not None:
-                    buf = raster.resample_area(
-                        buf,
-                        raster_target[0],
-                        raster_target[1],
-                        dpi=raster_target[2],
-                        dpi_y=raster_target[3],
-                    )
                 raster_facts = {
                     "renderer": "pdfium",
                     "px": [buf.width, buf.height],
@@ -321,8 +321,10 @@ def produce(
                 renderer_version=_renderer_version(h),
                 fonts_version=fonts_version,
                 px=planned_px,  # 与计划半张同一对数（独立于 child 的输出；Codex #476 第二轮）
-                ppi=float(dpi),
-                transparent=rp.page.background is None,
+                ppi=dpi_x,
+                ppi_y=dpi_y,
+                sampling=raster_target.sampling if raster_target is not None else None,
+                transparent=transparent,
             )
         except RenderChildError as exc:
             raster_error = exc
@@ -449,7 +451,8 @@ def produce(
                                 **plan_half,
                                 "vector": False,
                                 "px": planned_px,
-                                "ppi": float(dpi),
+                                "ppi": dpi_x,
+                                **({"ppi_y": dpi_y} if dpi_y is not None else {}),
                                 "render_identity": raster_render_identity,
                             }
                         },

@@ -32,6 +32,9 @@ order: 130
   选中的是元素树里的真实组（`Manifest.groups`，gid 不在元素表里）时，弹层说的是这个组（组名 + 「全部属性」，`data-quick-target="group"`），
   不拿一个不存在的元素当目标、开了又自己关掉。
   看护 `canvas/overlayHandleContextMenu.test.tsx`。
+* **脚本关联的 PNG 原件**（`needsPngAdmission`）右键与角标都发「重新生成」（`redrawWithScript`，ADR 0139）。
+  先核对再换图，差异由用户确认，取消保留原件。普通「重新构建」只刷新内存，不能用它绕过 PNG 的核对。
+  看护 `canvas/objectContextMenu.test.tsx`、`store/redrawWithScript.test.ts`。
 * **`rebuildPanel`** = `POST /api/engine/invalidate`（与 `panel.file_changed` 同一个
   `pool.invalidate`）→ `markStale` → immediate 渲染；不改文档、不进历史；`invalidated: false`
   （native / 内嵌画布）照常重画但 toast 说「源脚本没有重跑」。**`resetOverridesConfirmed`** 就是
