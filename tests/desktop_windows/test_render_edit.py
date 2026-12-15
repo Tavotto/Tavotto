@@ -42,13 +42,20 @@ window.__editResult = new Promise(resolve => {
       return;
     }
     const start = event.timeStamp;
+    const delivery = performance.now() - start;
     let first = null;
+    let preview = null;
     const observer = new MutationObserver(() => {
       const current = title();
       if (!current || !current.getClientRects().length) return;
       if (first === null && Math.abs(current.getBoundingClientRect().width - width) > 1)
         first = performance.now() - start;
-      if (current === before || !one('[data-authority="ready"]')) return;
+      if (current === before) {
+        if (first !== null && preview === null && current.hasAttribute('transform'))
+          preview = performance.now() - start;
+        return;
+      }
+      if (!one('[data-authority="ready"]')) return;
       observer.disconnect();
       clearTimeout(timer);
       const transform = one(':scope > g[transform]', current)?.getAttribute('transform');
@@ -60,10 +67,21 @@ window.__editResult = new Promise(resolve => {
         return;
       }
       const exact = performance.now() - start;
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve({
-        size, first, exact, afterFrames: performance.now() - start,
-        stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
-      })));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const afterFrames = performance.now() - start;
+        // Retain only relative times for the matching render. Never record the URL or
+        // guess which request was ours if the buffer was full or several matched.
+        const entries = performance.getEntriesByType('resource').filter(entry =>
+          entry.startTime >= start && entry.responseEnd > 0 && entry.responseEnd <= start + exact &&
+          new URL(entry.name, location.href).pathname === '/api/engine/render');
+        const resource = entries.length === 1 ? entries[0] : null;
+        resolve({
+          size, delivery, first, preview, exact, afterFrames,
+          requestStart: resource ? resource.startTime - start : null,
+          responseEnd: resource ? resource.responseEnd - start : null,
+          stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
+        });
+      }));
     });
     observer.observe(document.body, {subtree:true, childList:true, attributes:true,
       attributeFilter:['transform', 'data-authority']});
@@ -118,7 +136,8 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             rows.append(row)
             assert row.get("size") == size and row.get("stable"), (i, row)
             assert (
-                row["first"] is not None and 0 <= row["first"] <= row["exact"] <= row["afterFrames"]
+                row["first"] is not None
+                and 0 <= row["delivery"] <= row["first"] <= row["exact"] <= row["afterFrames"]
             )
     finally:
         if target:
@@ -132,6 +151,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
                 "rows": rows,
             }
             (out / "render-edit.json").write_text(json.dumps(report), encoding="utf-8")
-    for key in ("first", "exact", "afterFrames"):
+    print("SVG transform before replacement", sum(row["preview"] is not None for row in rows))
+    for key in ("delivery", "first", "exact", "afterFrames"):
         times = sorted(row[key] for row in rows)
         print(key, {f"p{p}": times[math.ceil(p * len(times) / 100) - 1] for p in [50, 95, 99]})
