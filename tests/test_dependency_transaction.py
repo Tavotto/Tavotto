@@ -1355,7 +1355,7 @@ def test_stale_plan_is_refused_when_the_environment_changed(tmp_path, monkeypatc
     facts = depplan.TargetFacts(
         python=sys.executable, marker_env={}, stdlib=frozenset(), installed={}
     )
-    monkeypatch.setattr(depplan, "target_facts", lambda python, use_cache=True: facts)
+    monkeypatch.setattr(depplan, "_probe_facts", lambda python, *, use_cache, base_only: facts)
     plan = deprepair.create_joint_plan(project, "figure.py")
     managedenv.register_generation(
         project, "gx", requirements=[], constraints=[], identity="x", base_python="/x"
@@ -1385,12 +1385,15 @@ def test_stale_plan_is_refused_when_the_target_packages_changed(tmp_path, monkey
     installed: dict = {}
     monkeypatch.setattr(
         depplan,
-        "target_facts",
-        lambda python, use_cache=True: depplan.TargetFacts(
+        "_probe_facts",
+        lambda python, *, use_cache, base_only: depplan.TargetFacts(
             python=python, marker_env={}, stdlib=frozenset(), installed=dict(installed)
         ),
     )
     plan = deprepair.create_joint_plan(project, "figure.py")
+    # 先证复测在无变更时一致，避免其它差异也能触发同一 stale 错误码。
+    run, target = deprepair._facts_for_plan(plan, use_cache=False)
+    assert run.digest() == plan.facts_digest and target.digest() == plan.install_facts_digest
     installed["tabulate"] = "0.9.0"  # 确认期间目标里多了一个包
     with pytest.raises(deprepair.RepairError) as err:
         deprepair.prepare(plan.plan_id, confirmed_impact=plan.impact_digest)
@@ -1411,7 +1414,7 @@ def test_plan_is_bound_to_the_project_and_expires(tmp_path, monkeypatch):
     facts = depplan.TargetFacts(
         python=sys.executable, marker_env={}, stdlib=frozenset(), installed={}
     )
-    monkeypatch.setattr(depplan, "target_facts", lambda python, use_cache=True: facts)
+    monkeypatch.setattr(depplan, "_probe_facts", lambda python, *, use_cache, base_only: facts)
     plan = deprepair.create_joint_plan(project, "figure.py")
     assert plan.project_id == managedenv.project_fingerprint(project)
     payload = plan.to_payload()

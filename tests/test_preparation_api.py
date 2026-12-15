@@ -964,7 +964,7 @@ def test_the_dependency_door_projection_carries_no_machine_paths(
     _open(client, root)
     # 这组用例的解释器是隔离出来的假路径（conftest），目标事实由替身给：这里量的是投影的形状
     monkeypatch.setattr(
-        deprepair.depplan, "target_facts", lambda python, use_cache=True: _facts_of(python)
+        deprepair.depplan, "_probe_facts", lambda python, *, use_cache, base_only: _facts_of(python)
     )
     needles = {**_machine_paths(root), "tmp": str(tmp_path)}
     body = client.post("/api/engine/preparation", json={"id": "fig.pdf"}).get_json()
