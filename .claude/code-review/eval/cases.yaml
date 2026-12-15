@@ -23,9 +23,45 @@ cases:
         severity: important
         summary: "runSubmitCheck calls landPanelResult for figures on every returned canvas, including ones that are not the active canvas. landPanelResult writes a transitional box (w = new full box width x old nativeW / new size_mm) that only becomes correct after the re-rendered figure returns and native size syncs. Non-active canvases are not re-rendered, so the box stays transitional and export places the resized figure by it, overflowing the page."
         failure_scenario: "Canvas 2 is not open; its figure has nativeW 120 mm and the check resizes it to an 85 mm column. After landing, the box width is 85 x 120 / 85 = 120 mm on an 85 mm wide page, so the exported figure runs off the page."
-    source: fixed in PR 2431
+      - file: web/src/store/submissionCheckActions.ts
+        line: 239
+        severity: important
+        summary: "The 'canvas changed while checking' guard compares the JSON of every object and the page before and after the request. That JSON includes the autosave receipts (figureSnapshot / chartSource) that the save chain merges into panel objects when a save response returns, so an autosave landing while the check request is in flight makes the comparison fail and the result is discarded as stale even though the user changed nothing."
+        failure_scenario: "The top bar still shows 'saving' when the user runs the submission check; the save receipt is merged into a panel while the request is in flight, the first run reports that the canvas was changed and writes nothing, and only a second click succeeds."
+    source: fixed in PR 2431 and PR 2922 (issue 2919)
   - name: pr-1838
     base: e59068b76cef4f6afa79c98e268116af704268f0
     head: 3afbae5bfe7fa7f9594cde052e1efd76f5beae69
     expected_findings: []
     source: healthy control for pr-2409
+
+  - name: pr-2762
+    base: e9bc40ab1182d34a571b62d9bc451bd7e93afa3f
+    head: adc22f043996ae28e9879c99d6ba8597e1334051
+    expected_findings:
+      - file: web/src/store/batchPrepareStore.ts
+        line: 277
+        severity: important
+        summary: "The batch \"add all to canvas\" reserves one grid cell per script, but place() only puts a script's first figure into its cell; the script's other figures fall back to regular avoid-overlap placement. Cells reserved for scripts that have not landed yet are still empty, so regular placement can drop an extra figure into another script's cell, and when that script lands its figure overlaps it."
+        failure_scenario: "Script A draws 2 figures and script B draws 1. A finishes first; its second figure avoids existing objects and lands in B's still-empty reserved cell. B then lands in the same cell and the two figures are stacked on top of each other."
+    source: fixed in PR 2871 (issue 2858)
+  - name: pr-1314
+    base: 21f7ac2315a82c499297a8efe8f241a2a2f3763e
+    head: fa26f18fc8a590f35856ff0a22ef225739297e8a
+    expected_findings: []
+    source: healthy control for pr-2762
+  - name: pr-2163
+    base: 2cda853b743c6eb3095ed53ada5b24e668d49af6
+    head: 122d29ebd257f28e48c8f9944b25bc28c14a586c
+    expected_findings:
+      - file: web/src/store/figureCopySelect.ts
+        line: 64
+        severity: important
+        summary: "After an in-figure copy/paste or duplicate, the code selects the new copies programmatically with setSelectedGids. The inspector's FieldRow focuses and selects its content input whenever the selection switches to a new element, so focus lands in the \"content\" text box; the next Cmd+Z is consumed by the input instead of the global undo, and the created copy cannot be undone from the keyboard."
+        failure_scenario: "The user selects a text element inside a figure and presses Cmd+D. The copy appears and is selected, focus jumps into the right panel's content box, and pressing Cmd+Z only undoes text in that box while the duplicate stays on the canvas."
+    source: fixed in PR 2876 (issue 2864)
+  - name: pr-1775
+    base: f1d58bcc99d98cb5223362ec23f625b797015517
+    head: e5cc76ad388041bc3924a429beb539778ddabc56
+    expected_findings: []
+    source: healthy control for pr-2163
