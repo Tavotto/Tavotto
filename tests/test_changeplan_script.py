@@ -180,7 +180,7 @@ def sc(plan_env, monkeypatch):  # noqa: F811
     )
 
     def fake_render(*a, **k):
-        state["render_entry"] = a[-1] if len(a) > 9 else k.get("entry", "main")
+        state["render_entry"] = a[9] if len(a) > 9 else k.get("entry", "main")
         if state.get("render_error"):
             raise cp.PlanFailure(state["render_error"])
         return state["render"], state.get("data_confirm"), state.get("manifest")
@@ -773,7 +773,7 @@ def test_data_findings_are_structured_short_and_split_missing_figures_from_chang
     assert len(capped["items"]) == cp.MAX_DATA_CONFIRM_ITEMS and capped["total"] == 30
 
 
-def _real_render(m, state, monkeypatch, tmp_path, before, after):
+def _real_render(m, state, monkeypatch, tmp_path, before, after, font_pt=None):
     """真走 `_change_plan_script_render`：只把影子脚本 / worker 换成假的，数据判定是真的。"""
     cand = type("C", (), {"dir": tmp_path, "new_bytes": None})()
     monkeypatch.setattr(ai_figure_edit, "create_candidate", lambda *a, **k: cand)
@@ -798,6 +798,7 @@ def _real_render(m, state, monkeypatch, tmp_path, before, after):
         b"x",
         {"check_before": lambda: before},
         "main",
+        font_pt,
     )
 
 

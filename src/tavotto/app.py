@@ -138,6 +138,7 @@ from .engine import (
     figuregroup as engine_figuregroup,
     fixsession as engine_fixsession,
     folderrepair as engine_folderrepair,
+    fontuniform as engine_fontuniform,
     foreignoutputs as engine_foreignoutputs,
     foreignsource as engine_foreignsource,
     handoff as engine_handoff,
@@ -16919,6 +16920,12 @@ def _change_plan_script_compute(
     except (NotFound, OSError):
         pass
     hooks = _ai_task_hooks(ctx, script, entry)
+    # 「所有字体改为 X pt」这类全图统一字号的指令：提交前与改后渲染都核一遍画出来的字号（`fontuniform`，识别不了 / 选中了元素 / 审阅来源就不核）
+    font_pt = (
+        engine_fontuniform.target_pt(instruction) if origin == "assistant" and not target else None
+    )
+    if font_pt:
+        hooks["uniform_font_pt"] = font_pt
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     try:
         sid = engine_ai.run(
@@ -17006,7 +17013,7 @@ def _change_plan_script_compute(
         raise ec.PlanFailure("change_plan_too_large")
     task.phase = "render_after"
     after_png, data_confirm, after_man = _change_plan_script_render(
-        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry
+        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry, font_pt
     )
     if on_applied:
         # 上一版已应用：数据指纹的基线是上一版（不是 B0），上一版相对 B0 改过的数据要带过来，应用前照样问
@@ -17037,7 +17044,7 @@ def _change_plan_script_compute(
 
 
 def _change_plan_script_render(
-    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main"
+    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main", font_pt=None
 ):
     """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest)`。
     改后 manifest 与改后 PNG 是同一次渲染（`preview_png_snapshot`）：存进方案目录，批注点选用它（ADR 0206 修订 2026-11-28）。
@@ -17068,6 +17075,10 @@ def _change_plan_script_render(
             raise ec.PlanFailure("change_plan_script_no_preview", "snapshot") from None
         baseline = engine_ai_figure_edit._call_hook(hooks.get("check_before"))
         after = engine_ai_figure_edit._with_original_names(res.get("manifests"), cand)
+        if font_pt:
+            # 有界修正之后仍有没统一的字号：如实当作没做完（不报成功），不给半成品方案
+            if engine_fontuniform.uneven(after, font_pt):
+                raise ec.PlanFailure("change_plan_script_check_failed", "font_size_uneven")
         data_confirm = None
         if baseline and isinstance(after, dict) and after:
             findings, missing = ec.script_data_findings(after, baseline)

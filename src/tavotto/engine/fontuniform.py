@@ -1,0 +1,121 @@
+"""「统一字号」指令的确定性核对（改脚本做的修改方案用，不碰模型）。
+
+付费用户的真实事故：Agent 只改了脚本开头的 `rcParams`，脚本里十几处写死的 `fontsize=5.6` / `labelsize=6` /
+`legend(fontsize=5.8)` 原样不动，于是「所有字体改为 7 pt」之后图上字号大小不一。这里只做两件事：
+
+1. `target_pt(指令)`：从用户的一句话里**保守地**认出「全图文字统一成 X pt」。认不出就回 None（= 不核）。
+2. `uneven(各图 manifest, X)`：改后画出来的可见文字里，字号不是 X 的元素按「角色 + 当前字号」归并，给 Agent 的反馈一行
+   （不带图内文字原文；元素只给 gid，gid 里没有文字内容）。
+
+识别规则（全部满足才认；任何一条存疑就不认——漏核只是退回原状，误核会逼 Agent 去违背用户的本意）：
+* 指令里恰有**一个**带单位（pt / 磅 / point）的数值，且同一数值反复出现也算一个；
+* 有全称词（所有 / 全部 / 全图 / 整张图 / 统一 / 一律 / all / every / uniform / unify），并且有字体词（字体 / 字号 / 文字 / font / text）；
+* 没有限定范围的词：只 / 仅 / 除 / 不含 / 不包括 / except / only / excluding，也没有点名某一类文字
+  （标题 / 轴 / 刻度 / 图例 / 色条 / 注释 / 标注 / 面板标签 / title / label / tick / legend / colorbar / annotation）；
+* 没有相对量：放大 / 缩小 / 增大 / 减小 / 加大 / 调大 / 调小 / 倍 / 比…大 / 比…小 / increase / decrease / larger / smaller /
+  bigger / by；也没有范围或下限（至少 / 不小于 / 不大于 / 以上 / 以下 / 之间 / between / at least / at most / min / max）。
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import preflight
+
+#: 字号相等的容差（pt）。manifest 的字号取到 0.01，7 与 7.0 / 7.004 视为同一个
+TOLERANCE_PT = 0.06
+
+#: 同一行反馈里每种「角色 + 字号」最多列几个 gid
+_GIDS_PER_GROUP = 3
+#: 一份反馈最多列几组（再多只报还有几组）
+_MAX_GROUPS = 8
+
+_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)", re.IGNORECASE)
+_SCOPE_ALL = re.compile(
+    r"所有|全部|全图|整张图|整个图|整体|统一|一律|\ball\b|\bevery\b|uniform|unify|unified",
+    re.IGNORECASE,
+)
+_FONT_WORD = re.compile(r"字体|字号|文字|\bfonts?\b|\btexts?\b", re.IGNORECASE)
+_RESTRICT = re.compile(
+    r"只|仅|除|不含|不包括|不包含|except|\bonly\b|excluding|other than|without"
+    r"|标题|轴|刻度|图例|色条|颜色条|注释|标注|面板标签|子图标签|\btitle|\blabel|\btick|legend|colorbar|annotation",
+    re.IGNORECASE,
+)
+_RELATIVE = re.compile(
+    r"放大|缩小|增大|减小|加大|调大|调小|变大|变小|大一点|小一点|倍|比.{0,6}[大小]|"
+    r"increase|decrease|larger|smaller|bigger|\bby\b|至少|不小于|不大于|不低于|不超过|以上|以下|之间|"
+    r"between|at least|at most|\bmin\b|\bmax\b|[-+]\s*\d",
+    re.IGNORECASE,
+)
+
+
+def target_pt(instruction: object) -> float | None:
+    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。"""
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
+        return None
+    text = instruction.strip()
+    values = {float(m.group(1)) for m in _SIZE.finditer(text)}
+    if len(values) != 1:
+        return None
+    value = next(iter(values))
+    if not 1 <= value <= 100:
+        return None
+    if not (_SCOPE_ALL.search(text) and _FONT_WORD.search(text)):
+        return None
+    if _RESTRICT.search(text) or _RELATIVE.search(text):
+        return None
+    return value
+
+
+def _empty_text(el: dict) -> bool:
+    """文字元素的字是空的（空标题 / 没写标签的轴 / 色条）：画不出东西，字号多少都不算。"""
+    for f in el.get("editable") or []:
+        if f.get("prop") in ("text", "label") and isinstance(f.get("value"), str):
+            if not f["value"].strip():
+                return True
+    return False
+
+
+def uneven(manifests: object, pt: float) -> list[dict]:
+    """改后各图 manifest（`{stem: manifest}`）里，**画出来的**文字字号不等于 `pt` 的元素，按 `(role, size)` 归并：
+    `[{role, size, count, gids}]`（字号小到大、同字号按角色排）。量的是 `preflight._iter_font_elements` 同一批元素
+    （图例 / 色条里画出来的字各自带真实字号，容器上的字号设置器不重复量）。manifest 不是预期形状 = 空（不核）。"""
+    if not isinstance(manifests, dict):
+        return []
+    groups: dict[tuple[str, float], dict] = {}
+    for stem, man in sorted(manifests.items()):
+        if not isinstance(man, dict):
+            continue
+        hidden = preflight._hidden_legends(man)
+        for el, size in preflight._iter_font_elements(man, hidden):
+            if _empty_text(el) or abs(size - pt) <= TOLERANCE_PT:
+                continue
+            role = str(el.get("role") or "")
+            g = groups.setdefault((role, round(size, 2)), {"count": 0, "gids": []})
+            g["count"] += 1
+            if len(g["gids"]) < _GIDS_PER_GROUP:
+                prefix = f"{stem}:" if len(manifests) > 1 else ""
+                g["gids"].append(prefix + str(el.get("gid") or ""))
+    return [
+        {"role": role, "size": size, "count": g["count"], "gids": g["gids"]}
+        for (role, size), g in sorted(groups.items(), key=lambda kv: (kv[0][1], kv[0][0]))
+    ]
+
+
+def report(items: list[dict], pt: float) -> str:
+    """`uneven` 的结果 → 给 Agent 的一段话（英文，与内置执行器 `check` 的其余报告同一语言）；没有不一致 = 空串。
+    只有角色、字号、个数与 gid，没有图内文字。"""
+    if not items:
+        return ""
+    parts = [
+        f"{it['role']} {it['size']:g} pt x{it['count']} ({', '.join(it['gids'])})"
+        for it in items[:_MAX_GROUPS]
+    ]
+    more = f"; (+{len(items) - _MAX_GROUPS} more groups)" if len(items) > _MAX_GROUPS else ""
+    return (
+        f"font_size_not_uniform: the user asked for every text to be {pt:g} pt, but these drawn texts still differ: "
+        + "; ".join(parts)
+        + more
+        + ". Changing rcParams alone is not enough: also edit the explicit fontsize / labelsize / size / "
+        "prop={'size': ...} literals in the script that produce them, then check again."
+    )

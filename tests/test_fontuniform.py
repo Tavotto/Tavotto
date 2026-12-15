@@ -1,0 +1,228 @@
+"""「所有字体改为 X pt」的确定性核对（`fontuniform` + 提交前 / `check` / 改后渲染三处接线）。
+
+典型事故：Agent 只改了脚本开头的 rcParams，脚本里写死的 fontsize / labelsize 原样不动 → 图上字号大小不一。
+合成脚本（2×2 子图 + rcParams + 多处写死字号 + 色条 + 图例 + 图内文字）走**真 worker 的真 manifest**，
+Agent 用假的（直接给候选字节），永不调模型。"""
+
+from __future__ import annotations
+
+import pytest
+
+from tavotto.engine import ai_bridge, ai_convert, ai_figure_edit, ai_prompt_pack, fontuniform
+from tests.test_ai_edit_check_app import world  # noqa: F401
+from tests.test_changeplan_script import _real_render, cp as changeplan, plan_env, sc  # noqa: F401
+
+# 用户的真实脚本不进仓库：这份是结构相同的合成脚本
+SCRIPT = """import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+
+mpl.rcParams.update({'font.size': 8, 'axes.labelsize': 8, 'xtick.labelsize': 7, 'ytick.labelsize': 7,
+                     'legend.fontsize': 6.3})
+
+
+def main():
+    x = np.linspace(0, 1, 20)
+    fig, axs = plt.subplots(2, 2, figsize=(6, 5))
+    for i, ax in enumerate(axs.flat):
+        ax.plot(x, x * (i + 1), label='s%d' % i)
+        ax.set_xlabel('time')
+        ax.set_ylabel('signal')
+        ax.set_title('panel %d' % i, fontsize=8)
+        ax.text(0.1, 0.8, 'SECRETNOTE', fontsize=5.6, transform=ax.transAxes)
+        ax.legend(fontsize=5.8)
+    im = axs[0, 0].imshow(np.random.RandomState(0).rand(5, 5))
+    cb = fig.colorbar(im, ax=axs[0, 0])
+    cb.ax.tick_params(labelsize=6)
+    plt.show()
+
+
+if __name__ == '__main__':
+    main()
+"""
+# 假 Agent 的两种结果：只改 rcParams / 连写死的一起改
+ONLY_RCPARAMS = (
+    SCRIPT.replace("'font.size': 8", "'font.size': 7")
+    .replace("'axes.labelsize': 8", "'axes.labelsize': 7")
+    .replace("'legend.fontsize': 6.3", "'legend.fontsize': 7")
+)
+ALL_CHANGED = (
+    ONLY_RCPARAMS.replace("fontsize=8", "fontsize=7")
+    .replace("fontsize=5.6", "fontsize=7")
+    .replace("fontsize=5.8", "fontsize=7")
+    .replace("labelsize=6", "labelsize=7")
+)
+
+
+# --------------------------------------------------------------------------- 识别规则（保守）
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("所有字体改为7pt", 7.0),
+        ("把图中全部文字统一成 6.5 磅", 6.5),
+        ("请统一字号为7pt，7 pt 即可", 7.0),
+        ("Make all fonts 7 pt", 7.0),
+        ("set every text to 8pt", 8.0),
+    ],
+)
+def test_clear_uniform_size_instructions_are_recognised(text, want):
+    assert fontuniform.target_pt(text) == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        None,
+        "把标题改成 new",
+        "字体改为7pt",  # 没有全称词
+        "所有字体放大 2pt",  # 相对量
+        "所有字体加大一点",
+        "所有字体改为7pt，线宽改为2pt",  # 两个数值
+        "所有字体至少7pt",  # 下限
+        "所有字体在6到8pt之间",
+        "所有字体改为7pt，除了标题",  # 例外
+        "只把标题改成7pt，所有其他不变",
+        "所有刻度文字改为7pt",  # 点名某一类
+        "所有字体改为7",  # 没有单位
+        "所有字体改为7号",
+        "all fonts bigger by 2 pt",
+        "所有字体改为0.5pt",  # 离谱值不认
+    ],
+)
+def test_anything_ambiguous_is_not_recognised(text):
+    assert fontuniform.target_pt(text) is None
+
+
+# --------------------------------------------------------------------------- 真 manifest：内置执行器的 check
+def _check(m, figs, new_src, pt):
+    script = figs / "plot.py"
+    script.write_text(SCRIPT, encoding="utf-8")
+    ctx = next(iter(m.PROJECTS.values()))
+    runner = m._convert_runner(ctx, "plot.py", with_manifests=True)
+    baseline = runner(str(figs), "plot.py", None).get("manifests")
+    assert baseline and "plot" in baseline
+    cand = ai_figure_edit.create_candidate("fu1", script, figs, "plot.py")
+    cand.target.write_text(new_src, encoding="utf-8")
+    cand.extras.update({"runner": runner, "check_before": lambda: baseline})
+    if pt:
+        cand.extras["uniform_font_pt"] = pt
+    return cand, ai_figure_edit.agent_check(
+        cand, ai_convert.run_validation, data_change_allowed=True
+    )
+
+
+def test_check_catches_an_rcparams_only_edit_and_names_role_and_size(world):  # noqa: F811
+    m, figs = world
+    cand, (ok, report) = _check(m, figs, ONLY_RCPARAMS, 7.0)
+    try:
+        assert not ok and "font_size_not_uniform" in report, report
+        # 写死的 5.6 / 5.8 / 6 / 8 都被点名：角色 + 当前字号 + 个数
+        for needle in ("text 5.6 pt x4", "legend_text 5.8 pt x4", "title 8 pt x4"):
+            assert needle in report, report
+        assert "6 pt" in report  # 色条刻度
+        assert "SECRETNOTE" not in report and "panel" not in report, "不带图内文字原文"
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+def test_check_lets_a_complete_edit_through(world):  # noqa: F811
+    m, figs = world
+    cand, (ok, report) = _check(m, figs, ALL_CHANGED, 7.0)
+    try:
+        assert ok, report
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+def test_without_a_recognised_size_the_check_does_not_look_at_fonts(world):  # noqa: F811
+    m, figs = world
+    cand, (ok, report) = _check(m, figs, ONLY_RCPARAMS, None)
+    try:
+        assert ok and "font_size_not_uniform" not in report, report
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+# --------------------------------------------------------------------------- 真 manifest：提交前检查 + 有界修正文字（CLI 连接也走这条）
+def _precommit(m, figs, new_src):
+    script = figs / "plot.py"
+    script.write_text(SCRIPT, encoding="utf-8")
+    ctx = next(iter(m.PROJECTS.values()))
+    runner = m._convert_runner(ctx, "plot.py", with_manifests=True)
+    cand = ai_figure_edit.create_candidate("fu2", script, figs, "plot.py")
+    cand.target.write_text(new_src, encoding="utf-8")
+    cand.extras.update(
+        {
+            "runner": runner,
+            "dependency_validation": ai_convert.run_validation,
+            "uniform_font_pt": 7.0,
+        }
+    )
+    run = type("R", (), {"cancel_event": None})()
+    return run, cand, ai_figure_edit.ADAPTER.verify("precommit", run, cand)
+
+
+def test_precommit_fails_an_rcparams_only_edit_and_the_correction_carries_the_report(world):  # noqa: F811
+    m, figs = world
+    run, cand, checks = _precommit(m, figs, ONLY_RCPARAMS)
+    try:
+        failed = [c for c in checks if c.verdict == "failed"]
+        assert [(c.id, c.reason_code) for c in failed] == [("font.uniform", "size_uneven")]
+        fix = ai_figure_edit.ADAPTER.correction(run, failed)
+        assert fix is not None and "text 5.6 pt" in fix["prompt"], fix
+        assert "SECRETNOTE" not in fix["prompt"]
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+def test_precommit_passes_a_complete_edit(world):  # noqa: F811
+    m, figs = world
+    _run, cand, checks = _precommit(m, figs, ALL_CHANGED)
+    try:
+        assert all(c.verdict in ("verified", "not_applicable") for c in checks), checks
+        assert any(c.id == "font.uniform" and c.verdict == "verified" for c in checks)
+    finally:
+        ai_figure_edit.remove_candidate(cand.dir)
+
+
+# --------------------------------------------------------------------------- app 接线：目标值进 hooks、改后渲染仍不齐就如实失败
+def _man_fonts(**sizes):
+    return {
+        "elements": [
+            {"gid": g, "role": "text", "editable": [{"prop": "fontsize", "value": v}]}
+            for g, v in sizes.items()
+        ]
+    }
+
+
+def test_final_render_fails_honestly_when_sizes_are_still_uneven(sc, monkeypatch, tmp_path):  # noqa: F811
+    m, _client, _figs, state = sc
+    ok = {"fig": _man_fonts(a=7.0, b=7.0)}
+    png, _confirm, _after = _real_render(m, state, monkeypatch, tmp_path, ok, ok, font_pt=7.0)
+    assert png
+    bad = {"fig": _man_fonts(a=7.0, b=5.6)}
+    with pytest.raises(changeplan.PlanFailure) as err:
+        _real_render(m, state, monkeypatch, tmp_path, bad, bad, font_pt=7.0)
+    assert err.value.code == "change_plan_script_check_failed"
+    # 没有目标字号就不核
+    _real_render(m, state, monkeypatch, tmp_path, bad, bad)
+
+
+@pytest.mark.parametrize(
+    "instruction, want",
+    [("所有字体改为7pt", 7.0), ("把标题改成 new", None), ("所有字体放大 2pt", None)],
+)
+def test_only_a_clear_instruction_puts_the_target_into_the_task_hooks(sc, instruction, want):  # noqa: F811
+    from tests.test_changeplan_script import _make
+
+    _m, client, _figs, state = sc
+    _make(client, instruction=instruction)
+    hooks = state["runs"][0][3]["task_hooks"]
+    assert hooks.get("uniform_font_pt") == want
+
+
+def test_every_edit_prompt_tells_the_agent_to_change_hardcoded_font_literals():
+    note = ai_prompt_pack.font_literals_note()
+    assert "rcParams" in note and "fontsize" in note and "labelsize" in note
+    assert ai_bridge  # 追加位置见 `ai_bridge.run`；提示词由 sciviz_note 同一处拼接
