@@ -718,6 +718,66 @@ def _multi_y_without_x(
     return not (isinstance(res, recipe_mod.Roles) and res.x_ord is not None)
 
 
+def _rule_default(entry: adf.TableEntry, hint: str | None, loop: dict):
+    """规则问到的项都按「拿不准」走规则默认——即不连 AI 时用户什么都不点看到的那张。→ `Roles` / `NeedsChoice` / 原因码。"""
+    trial = dict(loop)
+    res = recipe_mod.resolve_roles(entry, hint, trial)
+    for _round in range(len(_QUESTION_KEY) + 3):
+        key = _QUESTION_KEY.get(getattr(res, "question_code", None))
+        if not isinstance(res, recipe_mod.NeedsChoice) or key is None or key in trial:
+            break
+        trial[key] = "unsure"
+        res = recipe_mod.resolve_roles(entry, hint, trial)
+    return res
+
+
+def _drops_own_measures(
+    entry: adf.TableEntry, hint: str | None, loop: dict, roles: dict[str, str], y: list
+) -> bool:
+    """模型点的多列纵轴比规则默认的少，而少掉的那几列模型自己也判成测量值、话里也没点名（真机评测 LC-14：loss + acc 四列只点了两列 loss，
+    acc 被丢掉，2026-12-15）——自相矛盾，不采纳这个子集、按规则默认。少掉的列被判成别的角色（误差 / 编号……）= 有理由，照旧采纳。"""
+    if adf._mentioned(hint or "", entry.summary.columns):
+        return False
+    res = _rule_default(entry, hint, loop)
+    if not isinstance(res, recipe_mod.Roles) or res.stack:
+        return False
+    gone = set(res.ys) - set(y)
+    return bool(gone) and set(y) < set(res.ys) and all(roles.get(c) == "measure" for c in gone)
+
+
+def _objective_layout(
+    entry: adf.TableEntry,
+    values: adf.DataSummary | None,
+    hint: str | None,
+    loop: dict,
+    y_pick: list | None = None,
+    roles: dict[str, str] | None = None,
+) -> bool:
+    """规则此刻按**取值**认出了一种结构（每行合计 100 的构成 `composition_default`；两列是同一个量的两次测量 `same_quantity`）：
+    模型「几列都是测量值、没有横轴」的笼统说法不推翻它——按列比较会丢掉这层关系（真机评测 LC-15 / LC-13 被改成 points_mean，
+    2026-12-15）。模型明确否决某一列的照旧走下面的逐项判断。"""
+    if values is None:
+        return False
+    roles = roles or {}
+    comp = recipe_mod.composition_default(values, hint, loop)
+    if comp is not None:
+        # 模型明确否决了某个组成部分（判成误差 / 备注……）= 它看出了别的结构，交给下面逐项的否决判断（Codex #2947 P1）
+        return not any(_vetoed("y", roles.get(c)) for c in comp[1])
+    res = _rule_default(entry, hint, loop)
+    return (
+        isinstance(res, recipe_mod.Roles)
+        and bool(res.x_ord)
+        and len(res.ys) == 1
+        and not res.cats
+        and recipe_mod.same_quantity(values, res.x_ord, res.ys[0])
+        # 模型点的纵轴正好就是这一对（两列的表）；点了更多列（rep1 / rep2 / rep3 三次重复，HO-17）= 把列当分组更合适，照旧采纳
+        and (y_pick is None or set(y_pick) <= {res.x_ord, res.ys[0]})
+        # 模型明确否决了这一对里的某一列（横轴判成备注 / 编号，纵轴判成非测量值）：不保护，照旧走逐项否决（Codex #2947 P1）
+        and not _vetoed("x", roles.get(res.x_ord))
+        and not _vetoed("y", roles.get(res.ys[0]))
+    )
+
+
 def suggest(
     entry: adf.TableEntry,
     hint: str | None,
@@ -725,6 +785,7 @@ def suggest(
     model_picks: dict,
     fixed: dict | None = None,
     continuous: frozenset[str] = frozenset(),
+    values: adf.DataSummary | None = None,
 ) -> tuple[dict, int]:
     """规则此刻会怎么选 / 问什么，再决定采纳模型的哪几个选择 → `(要交给规则的 picks, 丢弃个数)`。**规则无歧义且没被明确否决的，保持规则结果。**
 
@@ -759,6 +820,18 @@ def suggest(
         valid[key] = v
     loop: dict = dict(fixed or {})  # 喂给规则的（含占位的 unsure）
     emit: dict = {}
+    y_pick = valid.get("y") if isinstance(valid.get("y"), list) else None
+    if _objective_layout(entry, values, hint, loop, y_pick, roles):
+        # 规则按取值认出了构成 / 同一个量两次测量：模型笼统的「没有横轴」「几列都当纵轴」不采纳（按列比较会丢掉这层关系），
+        # 这两项按规则默认；模型明确否决某一列的照旧走下面的逐项判断
+        if valid.get("x") == "none":
+            valid.pop("x")
+        if isinstance(valid.get("y"), list):
+            valid.pop("y")
+    if isinstance(valid.get("y"), list) and _drops_own_measures(
+        entry, hint, loop, roles, valid["y"]
+    ):
+        valid.pop("y")
     # 「把列当分组」：模型把几列都判成测量值、且说没有有序横轴（或没提横轴而这几列之外没有横轴候选）——规则即使已落定了别的默认（如宽表第一列当横轴）也采纳；
     # 条件各一处实现（`stack_ok` / `_stack_roles`），不满足 = 不采纳、回规则结果
     y_stack = valid.get("y")
@@ -895,7 +968,7 @@ def interpret(
     s = entry.summary
     roles, dropped = valid_roles(s, shape)
     picks, d2 = suggest(
-        entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values)
+        entry, hint, roles, shape.get("picks", {}), fixed, continuous_columns(values), values
     )
     dropped += d2
     if (

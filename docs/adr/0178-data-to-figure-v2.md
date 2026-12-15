@@ -1457,3 +1457,11 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 6. **原子落盘**：先写隐藏临时文件（`atomicio`）、验证，再用硬链接放到最终名（目标已存在由内核拒绝）；不支持硬链接的文件系统退到 `atomicio.publish_file`。失败路径不留临时文件。
 7. **前端**（`AiPanel.addLooseFiles`）：位图进矢量助手的参考图；其余**一律**调本端点（不按「同名 + 同字节数」猜项目里哪一份是它——浏览器的 `File` 没有路径，同名同大小也可能内容不同；内容相同的由后端复用已有那份），成功后重读清单、把 `@<相对路径>` 接进输入框并说一句「文件已复制到项目的 data 文件夹。」；复制不成才说「未能复制到项目文件夹，请手动放入后用 @ 选入。」。拖入那一刻就定下项目（`currentProjectId()`，先于任何 `await`），中途切项目则整批作废、一个字节都不写。JSON Lines（`.jsonl` / `.ndjson`）按后缀 + 读得出表收（嗅探刻意不认 `{` 开头）。
 8. 错误码：`data_import_too_large`(413，`limit_mb`) / `_not_data`(415) / `_empty`(400) / `_not_writable`(403) / `_disk_full`(507) / `_write_failed`(500) / `_name_exhausted`(409)，中英文案齐全（`tests/test_error_codes.py` 看护）。看护用例：`tests/test_data_import.py`、`tests/test_project_folder_moved.py`、`web/src/components/ai/assistantDataChat.test.tsx`。
+
+## 修订（2026-12-15）：读懂数据笼统的选列不推翻规则按取值认出的结构，也不丢自己判成测量值的列
+
+真机评测（ChatGPT 登录 = 产品 `sub:codex` 路径，luna / sol 各 68 表 × 3）里，连了 AI 反而比规则臂差的三条都出在 `ai_data_roles.suggest` 采纳模型选列这一步：
+
+1. **按取值认出的结构不被笼统说法推翻**（`_objective_layout`）：规则默认（问到的项都按「拿不准」）认出了每行合计 100 的构成（`composition_default`），或两列是同一个量的两次测量（`same_quantity`，且模型点的纵轴不多于这一对）时，模型的 `x = "none"` 与多列 `y` 不采纳——按列比较会丢掉这层关系（LC-15 物相组成、LC-13 实测 vs 预测被改成 points_mean）。三列以上的重复（HO-17 rep1 / rep2 / rep3）照旧采纳「把列当分组」。
+2. **不丢模型自己判成测量值的列**（`_drops_own_measures`）：模型点的多列纵轴比规则默认少，而少掉的列模型自己也判成 `measure`、话里也没点名——自相矛盾，不采纳这个子集（LC-14 loss + acc 四列，sol 只点两列 loss）。少掉的列被判成误差 / 其它 / 备注等别的角色 = 有理由，照旧采纳。
+3. **度量**：规则臂三套基准（roles / layout / recommend）与基线逐字相同；真模型版式集 luna 72 → 78 / 81、sol 69 → 78 / 81，判错 0（剩下 3 次是按裁决待用户确认的 LC-12），推荐集误套用 0 / 123。看护 `tests/test_ai_data_roles_keep_structure.py`。
