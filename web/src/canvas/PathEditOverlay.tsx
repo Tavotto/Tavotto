@@ -5,9 +5,9 @@ import { useInteractionStore } from '@/store/interactionStore'
 import { useActivePathEdit } from '@/store/pathEditStore'
 import { usePreviewPathDraft } from '@/store/svgPreviewStore'
 import { mmToPx, mmToViewX, mmToViewY, type ViewTransform } from '@/store/viewportStore'
-import { objectRotation } from '@/types/document'
+import { objectRotation, type PathObject } from '@/types/document'
 import { DRAW_COLOR } from './interactions'
-import { startAnchorDrag, startHandleDrag } from './pathEditDrag'
+import { startAnchorDrag, startHandleDrag, startSegmentEndpointDrag } from './pathEditDrag'
 
 /**
  * 自由路径的两层覆盖（ADR 0185 M1），都画在 `OverlaySvg` 的屏幕坐标里：
@@ -77,6 +77,77 @@ export function PenDraft({ t }: { t: ViewTransform }) {
   )
 }
 
+/** 锚点方块（画法唯一一份：锚点编辑与线段端点手柄共用）；`on` = 选中的实心 */
+function AnchorSquare({ x, y, on, hook }: { x: number; y: number; on: boolean; hook: Record<`data-${string}`, string> }) {
+  return (
+    <rect
+      {...hook}
+      data-selected={on || undefined}
+      x={x - ANCHOR / 2}
+      y={y - ANCHOR / 2}
+      width={ANCHOR}
+      height={ANCHOR}
+      stroke={SEL}
+      strokeWidth={1}
+      style={{ fill: on ? SEL : 'var(--handle-fill)', pointerEvents: 'none' }}
+    />
+  )
+}
+
+/** 锚点的命中区（透明方块，盖在方块上） */
+function AnchorHit({
+  x,
+  y,
+  hook,
+  onPointerDown,
+}: {
+  x: number
+  y: number
+  hook: Record<`data-${string}`, string>
+  onPointerDown: (e: React.PointerEvent) => void
+}) {
+  return (
+    <rect
+      {...hook}
+      x={x - ANCHOR_HIT / 2}
+      y={y - ANCHOR_HIT / 2}
+      width={ANCHOR_HIT}
+      height={ANCHOR_HIT}
+      fill="transparent"
+      style={{ pointerEvents: 'all', cursor: 'move' }}
+      onPointerDown={onPointerDown}
+    />
+  )
+}
+
+/**
+ * 线段路径（单个开放子路径、两个锚点，`isSegmentPath`）选中时的两个端点手柄，代替 8 点缩放选框：
+ * 画法与锚点编辑的锚点方块一致，拖 = 只移动这一个锚点（`startSegmentEndpointDrag`）。
+ * 必须画在 `OverlaySvg` 那个绕包围盒中心转到对象朝向的组里（锚点在未旋转空间）。
+ */
+export function SegmentEndpoints({ path, t }: { path: PathObject; t: ViewTransform }) {
+  const v = toView(t)
+  const nodes = pathToMm(path)[0]?.nodes ?? []
+  return (
+    <>
+      {nodes.map((n, i) => {
+        const [x, y] = v(n.p)
+        return (
+          <g key={i}>
+            <AnchorSquare hook={{ 'data-segment-endpoint': String(i) }} x={x} y={y} on={false} />
+            <AnchorHit
+              hook={{ 'data-segment-endpoint-hit': String(i) }}
+              x={x}
+              y={y}
+              onPointerDown={(e) => startSegmentEndpointDrag(e, path, i)}
+            />
+          </g>
+        )
+      })}
+    </>
+  )
+}
+
 /** 直接选择：锚点与手柄。锚点在对象的未旋转空间里，整组绕框中心转到对象朝向 */
 export function AnchorEdit({ t }: { t: ViewTransform }) {
   const ed = useActivePathEdit()
@@ -124,27 +195,8 @@ export function AnchorEdit({ t }: { t: ViewTransform }) {
           const on = selected.has(key)
           return (
             <g key={key}>
-              <rect
-                data-path-anchor={key}
-                data-selected={on || undefined}
-                x={x - ANCHOR / 2}
-                y={y - ANCHOR / 2}
-                width={ANCHOR}
-                height={ANCHOR}
-                stroke={SEL}
-                strokeWidth={1}
-                style={{ fill: on ? SEL : 'var(--handle-fill)', pointerEvents: 'none' }}
-              />
-              <rect
-                data-path-anchor-hit={key}
-                x={x - ANCHOR_HIT / 2}
-                y={y - ANCHOR_HIT / 2}
-                width={ANCHOR_HIT}
-                height={ANCHOR_HIT}
-                fill="transparent"
-                style={{ pointerEvents: 'all', cursor: 'move' }}
-                onPointerDown={(e) => startAnchorDrag(e, path, { sp: si, i })}
-              />
+              <AnchorSquare hook={{ 'data-path-anchor': key }} x={x} y={y} on={on} />
+              <AnchorHit hook={{ 'data-path-anchor-hit': key }} x={x} y={y} onPointerDown={(e) => startAnchorDrag(e, path, { sp: si, i })} />
             </g>
           )
         }),

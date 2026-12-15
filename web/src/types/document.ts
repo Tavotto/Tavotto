@@ -791,6 +791,14 @@ export const isLinear = (o: CanvasObject): o is LinearObject =>
   o.type === 'arrow' || (o.type === 'shape' && o.shape === 'line')
 
 /**
+ * 「线段」路径：恰好一个开放子路径、恰好两个锚点（钢笔点两下、拆分出的单段等）。
+ * 选中时与箭头 / 直线一样只给两个端点手柄、不给 8 点缩放选框（`lib/geometry.dirsFor` ↔ `OverlaySvg` 唯一判据）；
+ * 多锚点 / 闭合 / 多子路径一律不算，仍是选框。
+ */
+export const isSegmentPath = (o: CanvasObject): o is PathObject =>
+  o.type === 'path' && o.subpaths.length === 1 && !o.subpaths[0].closed && o.subpaths[0].nodes.length === 2
+
+/**
  * 线状对象的端点统一读取：直线的 start/end 是可选字段（旧文档没有），
  * 缺省兜底为包围盒水平中线 (0,0.5)→(1,0.5)；箭头两个字段必填，原样返回。
  * 渲染 / 拖拽 / 导出的每个读取点都走这里，缺省值只此一份。

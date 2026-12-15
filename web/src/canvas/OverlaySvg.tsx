@@ -33,7 +33,7 @@ import {
 } from '@/store/viewportStore'
 import { useDisplayedExactManifest } from '@/store/mountedSvgStore'
 import type { CanvasObject, LinearObject, PanelObject } from '@/types/document'
-import { isLinear, lineEndpoints, objectRotation } from '@/types/document'
+import { isLinear, isSegmentPath, lineEndpoints, objectRotation } from '@/types/document'
 import {
   guardStale,
   removeLineBend,
@@ -55,7 +55,7 @@ import { openQuickEdit } from './quickEditStore'
 import { IssueElementHighlight, IssueOverlay } from './IssueOverlay'
 import { ReviewOverlay } from './ReviewOverlay'
 import { GeometryOutline } from './GeometryOutline'
-import { AnchorEdit, AnchorMarquee, PenDraft } from './PathEditOverlay'
+import { AnchorEdit, AnchorMarquee, PenDraft, SegmentEndpoints } from './PathEditOverlay'
 import { GradientHandles } from './GradientHandles'
 import { pathTextFrame, usePathTextGlyphStore } from '@/store/pathTextGlyphStore'
 import { PathTextHandles } from './PathTextHandles'
@@ -373,6 +373,7 @@ export function OverlaySvg() {
             />
           ))}
           {isLinear(single) && <LinearEndpoints obj={single} t={t} />}
+          {isSegmentPath(single) && <SegmentEndpoints path={single} t={t} />}
         </g>
       )}
 
