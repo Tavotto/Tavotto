@@ -146,5 +146,17 @@ def test_title_names_units_sheet_is_drawn_and_committed(project):
     (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
     text = script.read_text(encoding="utf-8")
     assert "read_xlsx(DATA, SHEET, 2, True)" in text
-    assert "'Time (min)'" in text and "YLABEL = '(a.u.)'" in text
-    assert f"YLABELS = {NAMES[1:]!r}" in text  # 共同单位写在轴上，图例不重复
+    # 只有共同单位、没有共同量名：轴标题留空（#2944，不再写成只有单位的 `(a.u.)`），单位留在图例里不丢
+    assert "'Time (min)'" in text and "YLABEL = ''" in text and "YLABEL = '(a.u.)'" not in text
+    assert f"YLABELS = {[f'{n} (a.u.)' for n in NAMES[1:]]!r}" in text
+
+
+def test_shared_unit_without_shared_name_leaves_the_axis_title_empty(tmp_path):
+    """#2944：轴标题不能只写一个单位——单位行里共同的 a.u. 仍判得出能同轴，但标题留空；有共同量名才「量名 (单位)」。"""
+    s = read(book(tmp_path, NAMES, UNITS))
+    ys = NAMES[1:]
+    assert adf.shared_row_unit(ys, s) == "a.u."  # 单位仍用来判能否同轴（#2766）
+    assert tpl._shared_label(ys, s) == ""
+    named = ["temperature_K", "carbon_temperature_K", "titanium_temperature_K"]
+    assert tpl._shared_label(named, s) == "temperature (K)"
+    assert tpl._composition_label(["A (%)", "B (%)", "C (%)"], s) == ""

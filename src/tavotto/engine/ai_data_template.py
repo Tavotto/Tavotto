@@ -3013,10 +3013,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             recipe, entry.summary
         )  # 合并的重复测量：值列是合成的，单位取那几列在单位行里共同的
     )
-    # 单位行里的共同单位已经写在纵轴标题上：图例只留名字，不逐条重复
+    # 单位行里的共同单位已经写在纵轴标题上（「量名 (单位)」）：图例只留名字，不逐条重复；轴标题留空（只有单位没有量名）时单位留在图例里，不丢
     legend_units = (
         replace(entry.summary, col_units={})
-        if len(recipe.y) > 1 and adf.shared_row_unit(recipe.y, entry.summary)
+        if len(recipe.y) > 1 and ylabel and adf.shared_row_unit(recipe.y, entry.summary)
         else entry.summary
     )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
@@ -3440,12 +3440,9 @@ def _merged_reader_expr(merge) -> str:
 
 
 def _shared_label(ys, summary) -> str:
-    """几个数值列共用一根值轴时的轴标题：共同的量名 + 单位；没有共同量名、但单位行里写的是同一个单位 → `(a.u.)`（说得出单位就别留空）；都没有 = 空。"""
-    shared = adf.shared_axis_label(ys)
-    if shared:
-        return shared
-    unit = adf.shared_row_unit(ys, summary)
-    return f"({unit})" if unit else ""
+    """几个数值列共用一根值轴时的轴标题：共同的量名（带共同单位）；没有共同量名 = 空——轴标题不能只写一个单位（#2944），
+    单位仍用来判几列能否同轴（`shared_row_unit`，#2766），没有标题的数值轴由 `axis-label-missing` 预检提醒补。"""
+    return adf.shared_axis_label(ys) or ""
 
 
 def _value_label(recipe, summary) -> str:
@@ -3527,8 +3524,8 @@ def _tail(stem: str) -> list[str]:
 
 # --------------------------------------------------------------------------- composition
 def _composition_label(parts, summary) -> str:
-    """构成图的纵轴标题：几列共同的量名 / 单位（同 `_shared_label`）；没有、而每个部分的列名都写着 % → `(%)`；都没有 = 空。"""
-    return _shared_label(parts, summary) or ("(%)" if all("%" in p for p in parts) else "")
+    """构成图的纵轴标题：几列共同的量名 / 单位（同 `_shared_label`）；没有共同量名 = 空（不再只写 `(%)`，#2944）。"""
+    return _shared_label(parts, summary)
 
 
 def _render_composition(entry, recipe, data_rel, stem, style) -> str:
