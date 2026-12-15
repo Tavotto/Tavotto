@@ -1043,8 +1043,9 @@ export const panelSrc = (
   if (kind === 'raster') {
     const ext = extOf(id)
     if (!BROWSER_RASTER_EXTS.has(ext)) return renderUrl(id, bucket, mtime, pj, 'transparent')
-    // CMYK JPEG 在两个画布引擎中呈色不同。仅显示时允许后端转为原分辨率的 sRGB。
-    return fileUrl(id, mtime, pj) + (ext === 'jpg' || ext === 'jpeg' ? '&display=1' : '')
+    // 显示时可能要后端解码（`rasterio.needs_color_preview`）：CMYK JPEG 两个画布引擎呈色不同；带 eXIf
+    // 方向的 PNG 不是每个 WebKit 都摆正。后端判定不需要时回原字节，下载仍取 `fileUrl` 的原件。
+    return fileUrl(id, mtime, pj) + '&display=1'
   }
   if (kind === 'svg') return fileUrl(id, mtime, pj)
   if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj, 'transparent')

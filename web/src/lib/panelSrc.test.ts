@@ -14,7 +14,7 @@ describe('panelSrc 的位图分支', () => {
     expect(panelSrc(id, 'raster', 800, 5)).toContain('/api/file?id=')
   })
 
-  it.each(['b.jpg', 'sub/c.JPEG'])('只有 %s 显示时要核对 CMYK，下载仍取原件，缩放不重读照片', id => {
+  it.each(['a.png', 'b.jpg', 'sub/c.JPEG', 'd.PNG'])('%s 显示时交后端核对 CMYK / PNG 方向，下载仍取原件，缩放不重读照片', id => {
     const url = panelSrc(id, 'raster', 800, 5)
     expect(url).toContain('&display=1')
     expect(panelSrc(id, 'raster', 1600, 5)).toBe(url)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import struct
 import subprocess
 import sys
 import time
@@ -301,6 +302,45 @@ def test_jpeg_panel_display_handles_cmyk_without_changing_the_download(client, t
         assert (w, h, channels) == (48, 32, 3)
         with Image.open(path) as im:
             assert pixels == im.convert("RGB").tobytes()
+    else:
+        assert display.get_data() == original
+    assert client.get(url).get_data() == original
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("tagged", ["before_idat", "after_idat", "none"])
+def test_png_panel_display_is_upright_without_relying_on_the_browser(client, tmp_path, tagged):
+    """Windows 版 WebKit 不照办 PNG 的 eXIf：带方向的 PNG 显示时由后端摆正，其余回原字节。"""
+    import zlib
+
+    from PIL import Image
+
+    path = _project(tmp_path) / "Mirrored.PNG"
+    stored = Image.new("RGB", (4, 2), (0, 0, 255))
+    stored.putpixel((0, 0), (255, 0, 0))
+    exif = Image.Exif()
+    exif[0x0112] = 2  # 左右镜像
+    stored.save(path, exif=exif.tobytes() if tagged == "before_idat" else None)
+    if tagged == "after_idat":
+        # 浏览器与导出都只认首个 IDAT 前的 eXIf；IDAT 之后的标记不改变显示。
+        data = path.read_bytes()
+        body = exif.tobytes()[6:] if exif.tobytes().startswith(b"Exif") else exif.tobytes()
+        chunk = struct.pack(">I", len(body)) + b"eXIf" + body
+        chunk += struct.pack(">I", zlib.crc32(b"eXIf" + body) & 0xFFFFFFFF)
+        iend = data.rindex(b"IEND") - 4
+        path.write_bytes(data[:iend] + chunk + data[iend:])
+    original = path.read_bytes()
+    url = f"/api/file?id={path.name}"
+    display = client.get(url + "&display=1")
+    assert display.status_code == 200
+    if tagged == "before_idat":
+        assert display.mimetype == "image/png"
+        w, h, channels, pixels = pdfread.decode_png_any(display.get_data())
+        assert (w, h) == (4, 2)
+        step = channels
+        # 镜像后红点在右上角，左上角是蓝色。
+        assert tuple(pixels[(w - 1) * step : (w - 1) * step + 3]) == (255, 0, 0)
+        assert tuple(pixels[0:3]) == (0, 0, 255)
     else:
         assert display.get_data() == original
     assert client.get(url).get_data() == original

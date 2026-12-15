@@ -29,6 +29,7 @@ native 适配层：**Pillow 只在这里 import，且在函数里按需 import**
 from __future__ import annotations
 
 import io
+import os
 import struct
 
 from .raster import PNG_SIGNATURE, RasterBuffer
@@ -305,8 +306,16 @@ def decode(data: bytes, kind: str, *, max_pixels: int | None = None) -> RasterBu
 
 
 def needs_color_preview(path) -> bool:
-    """两个浏览器对 CMYK JPEG 的 RGB 换算不同。只读文件头，不解码像素。"""
-    if kind_of(path) != "jpg":
+    """显示时改由后端解码的位图。只读文件头，不解码像素。
+
+    * CMYK JPEG：两个浏览器的 RGB 换算不同。
+    * 首个 IDAT 前带 eXIf 方向（≠1）的 PNG：不是每个 WebKit 构建都照办这个标记（Windows 版 WebKit 显示存储像素），
+      画布改用后端按导出同一口径摆正的像素，不依赖浏览器解码器。
+    """
+    kind = kind_of(path)
+    if kind == "png":
+        return _png_file_orientation(path) != 1
+    if kind != "jpg":
         return False
     require()
     from PIL import Image
@@ -432,6 +441,29 @@ def orientation(data: bytes, kind: str) -> int:
     if kind in ("tif", "tiff"):
         return _tiff_tag_orientation(_open(data, kind))
     return 1
+
+
+def _png_file_orientation(path) -> int:
+    """与 `orientation(data, "png")` 同一口径，但只按块头在文件里跳读，不把整张 PNG 读进内存。"""
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                return 1
+            while True:
+                head = fh.read(8)
+                if len(head) < 8:
+                    return 1
+                size, name = struct.unpack(">I4s", head)
+                if name in (b"IDAT", b"IEND"):
+                    return 1
+                if name == b"eXIf":
+                    body = fh.read(size)
+                    if len(body) < size:
+                        return 1
+                    return _tiff_orientation(memoryview(body))
+                fh.seek(size + 4, os.SEEK_CUR)
+    except OSError:
+        return 1
 
 
 def _tiff_tag_orientation(im) -> int:
