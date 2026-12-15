@@ -460,8 +460,9 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=2,
             y_max=MAX_Y,
-            marks=("heatmap", "dot_matrix"),
-            primary=("heatmap", "dot_matrix"),
+            # 点阵（`dot_matrix`）没有模板，不列（允许的图元都要画得出，`tests/test_ai_data_template.py` 看护）
+            marks=("heatmap",),
+            primary=("heatmap",),
             group=False,
             facet=False,
             rejects=("matrix_too_large",),
