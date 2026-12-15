@@ -15,6 +15,7 @@ import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSo
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { rescueFocus } from '@/lib/focusRescue'
+import { noteAutomaticPdfRedraw } from '@/lib/closeGuard'
 import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
@@ -3060,13 +3061,15 @@ export function redrawPdfOriginalsWithScript(
   }
   // 自动重画落在「进单图编辑时新建面板」那一步之上：并进那一条历史（⌘Z 一次撤掉加图 + 重画，不先撤重画；#2736）。
   // 只在那一条仍是栈顶时成立；不成立（或图本来就在画布上）就照旧单独一步
-  const amended = !!(opts?.auto && opts.openedEntry && useDocumentStore.getState().amendLast(opts.openedEntry, recipe))
+  const before = useDocumentStore.getState()
+  const amended = !!(opts?.auto && opts.openedEntry && before.amendLast(opts.openedEntry, recipe))
   if (!amended) commit(label, recipe)
   if (opts?.auto) {
     // 进单图编辑后台自动换的（用户没点任何按钮）：说一声，并给一步撤销。
     // 身份 = 来源文档 + 撤销栈顶那一条历史记录：只在两者都还是我们那一步时才撤（切了文档 / 用户又改了别的都不替他撤）；
     // 撤销走唯一入口 `runUndoRedo`（手势进行中的守卫在那里），由 `useKeyboard` 在模块加载时交进来
     const at = useDocumentStore.getState()
+    noteAutomaticPdfRedraw(before, at)
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {

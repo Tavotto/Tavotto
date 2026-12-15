@@ -12,8 +12,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject } from '@/types/document'
-import type { ProjectDocument, TextObject } from '@/types/document'
-import { useDocumentStore } from '@/store/documentStore'
+import type { PanelObject, ProjectDocument, TextObject } from '@/types/document'
+import { literal } from '@/i18n'
+import type { PanelInfo } from '@/lib/api'
+import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
+import { redrawPdfOriginalsWithScript } from '@/store/actions'
+import { useAssetStore } from '@/store/assetStore'
+import { pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
+import { startAutosave, useDocumentStore } from '@/store/documentStore'
 import { answerCloseRequest, beginCloseRequest } from './closeGuard'
 
 /** 前端答给壳的每一句都记在这里 */
@@ -156,4 +162,57 @@ describe('三选一的答复', () => {
     expect(puts).toEqual([])
     expect(said).toEqual(['cancel'])
   })
+})
+
+describe('保存并关闭遇到后台 PDF 重画', () => {
+  it.each(['amend', 'commit', 'firstError', 'secondError', 'newEdit', 'duringSecond', 'manual'] as const)(
+    '原始 PUT 已经发出时重画落地（%s）',
+    async (mode) => {
+      const fileId = 'late.pdf'
+      const panel: PanelObject = {
+        id: 'late', fileId, fileKind: 'pdf', script: 'figure.py', type: 'panel', figureFrame: 1,
+        nativeW: 120, nativeH: 80, x: 10, y: 10, w: 60, h: 40, overrides: [],
+      }
+      useAssetStore.setState({ byId: { [fileId]: { id: fileId, kind: 'pdf', mtime: 1, script: 'figure.py' } as PanelInfo } })
+      const key = pdfFactsKey(fileId)!
+      usePdfFontFacts.setState({ byKey: { [key]: { id: fileId, readable: true, type3: true, missing_glyphs: false } } })
+      const stop = startAutosave()
+      const payloads: PanelObject[] = []
+      const name = s().doc.name
+      const edit = () => s().commit(literal('edit'), (d) => { d.name = name + ' edited' })
+      s().commit(literal('panel'), (d) => { d.objects.push(panel) })
+      const openedEntry = mode === 'commit' ? undefined : s().past.at(-1)
+      globalThis.fetch = (async (url, init) => {
+        if (init?.method !== 'PUT') return fakeFetch(url, init)
+        const body: ProjectDocument = JSON.parse(String(init.body))
+        payloads.push(body.canvases[0].objects.find(o => o.id === 'late') as PanelObject)
+        if (payloads.length === 1) {
+          redrawPdfOriginalsWithScript(['late'], { auto: mode !== 'manual', openedEntry })
+          if (mode === 'newEdit') edit()
+        }
+        if (payloads.length === 2 && mode === 'duringSecond') edit()
+        putOk = !(mode === 'firstError' && payloads.length === 1 || mode === 'secondError' && payloads.length === 2)
+        return fakeFetch(url, init)
+      }) as typeof fetch
+      try {
+        const result = await answerCloseRequest('save')
+        const closes = mode === 'amend' || mode === 'commit'
+        const followup = closes || mode === 'secondError' || mode === 'duringSecond'
+        expect((s().doc.objects.find(o => o.id === 'late') as PanelObject).overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+        expect(payloads[0].overrides).toEqual([])
+        expect(payloads).toHaveLength(followup ? 2 : 1)
+        if (followup) expect(payloads[1].overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+        expect(result).toBe(closes ? 'closing' : 'stay')
+        expect(said).toEqual([closes ? 'close' : 'cancel'])
+        if (mode.endsWith('Error')) expect(s().saveState).toBe('save_error')
+        if (mode === 'newEdit' || mode === 'duringSecond') {
+          expect(s().doc.name).toBe(name + ' edited')
+          expect(s().saveState).toBe('dirty')
+        }
+      } finally {
+        globalThis.fetch = fakeFetch
+        stop()
+      }
+    },
+  )
 })
