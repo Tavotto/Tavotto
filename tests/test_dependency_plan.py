@@ -682,6 +682,41 @@ def _facts(installed: dict | None = None, **env) -> depplan.TargetFacts:
 
 
 class TestTargetFacts:
+    def test_probe_reads_one_metadata_snapshot_per_distribution(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """名称和版本取自同一份 METADATA；自定义发行包提供者仍有自己的 version 语义。"""
+        import importlib.metadata as metadata
+
+        class Provider(metadata.PathDistribution):
+            @property
+            def version(self):
+                return "7.1"
+
+        distributions = []
+        for i, name in enumerate(("My_Demo", "my-demo", "external")):
+            folder = tmp_path / f"demo{i}.dist-info"
+            folder.mkdir()
+            (folder / "METADATA").write_text(f"Name: {name}\nVersion: 1.{i}\n", encoding="utf-8")
+            cls = Provider if name == "external" else metadata.PathDistribution
+            distributions.append(cls(folder))
+        reads = []
+        read_text = metadata.PathDistribution.read_text
+
+        def counted(dist, filename):
+            if filename == "METADATA":
+                reads.append(dist)
+            return read_text(dist, filename)
+
+        monkeypatch.setattr(metadata.PathDistribution, "read_text", counted)
+        monkeypatch.setattr(metadata, "distributions", lambda: iter(distributions))
+        exec(depplan._FACTS_SRC, {})
+        assert json.loads(capsys.readouterr().out)["installed"] == {
+            "my-demo": "1.0",
+            "external": "7.1",
+        }
+        assert reads == distributions
+
     def test_real_interpreter_facts(self):
         depplan.reset_cache()
         facts = depplan.target_facts(sys.executable)
