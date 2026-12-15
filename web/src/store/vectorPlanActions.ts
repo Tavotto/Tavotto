@@ -15,7 +15,7 @@ import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { engineTransport } from '@/lib/engineTransport'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { currentProjectId } from '@/lib/session'
-import { changeGroups, type ChangeGroup } from '@/lib/vectorChanges'
+import { changeGroups, unhandledSubjects, type ChangeGroup } from '@/lib/vectorChanges'
 import { cropToFrame, previewFrame, baselineHolds, hasEdits, landedHolds, landVector, sameJson, snapshotOf, touchedCount, vectorSelectionOf, type VectorSnapshot } from '@/lib/vectorEdit'
 import type { CanvasObject } from '@/types/document'
 import { currentLocale, msg, t as translate } from '@/i18n'
@@ -239,6 +239,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
     result,
     confirm,
     groups,
+    skipped: unhandledSubjects(snap, result),
     // 每一步都有对应的改动行才能按步勾选（老后端没有 `op`、或补丁与行对不上 = 整批要或不要）
     ...(groups.length > 0 && groups.every((g) => g.op !== undefined) && allOps.length > 0 ? { ops: allOps } : {}),
     count: touchedCount(result),

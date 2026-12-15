@@ -355,6 +355,7 @@ const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'ba
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
   // 一行一句原因（没有「谁说的」那一层，也不重复整条指令）
+  const subjects = e.vector?.skipped ?? []
   return (e.vector?.result?.unhandled ?? []).map((u, i) => {
     // 统计标注：没核到原话 = 一句话 + 「按我说的加」；来源写成「数据」本期不收（一句话、没有按钮）
     const said = ((u.op as { items?: { name?: string; text?: string }[] } | null | undefined)?.items ?? []).find((x) => x?.name === u.field)?.text
@@ -369,9 +370,12 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
         ...(u.code === 'needs_confirmation' && u.field && u.op ? { action: { kind: 'confirm' as const, item: u.field, op: u.op } } : {}),
       }
     }
+    const said1 = (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason')
+    // 点名了对象的写上是谁（与改动清单同一个叫法、同一句式「对象：说明」）
+    const who = subjects[i]
     return {
       id: `u${i}`,
-      text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.no_reason'),
+      text: who ? cp('vector.lineOf', { subject: who, label: said1 }) : said1,
       reviewer: '',
       reason: '',
       ...(u.code === 'pro_required' ? { learn: true } : {}),
