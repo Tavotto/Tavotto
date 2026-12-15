@@ -1507,7 +1507,7 @@ jobs:
             --gate pr --out "$RUNNER_TEMP/compat"
       # 同一份锁文件与字体，另起服务，仅对固定示例检查正确性与 60 次热请求的 HTTP P95。
       # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
-      - name: 双曲线热渲染与导出
+      - name: 断言双曲线热渲染与导出预算
         timeout-minutes: 6
         env:
           TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
@@ -1521,7 +1521,7 @@ jobs:
             --mode pr --check-render-budget --repeat 60 \
             --figures "$RUNNER_TEMP/pr-figures"
           test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
-      - name: 保留渲染采样记录
+      - name: 上传渲染采样记录
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v6
