@@ -8295,7 +8295,7 @@ export default interface Resources {
       "details": "运行详情",
       "stop": "停止",
       "stopHint": "停止准备这张图，之后可在画布上重新运行",
-      "title": "正在准备图表"
+      "title": "正在准备图"
     },
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
@@ -9853,7 +9853,7 @@ export default interface Resources {
       "assets": "素材",
       "data": "数据",
       "elements": "图内元素",
-      "elementsPreparing_other": "图内元素 · 正在准备 {{count}} 张图表",
+      "elementsPreparing_other": "图内元素 · 正在准备 {{count}} 张图",
       "navLabel": "工作区侧栏",
       "outline": "大纲",
       "pro": "{{pro}}",

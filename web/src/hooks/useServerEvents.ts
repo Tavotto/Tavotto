@@ -115,7 +115,7 @@ export function handleServerEvent(ev: ServerEvent) {
     case 'render.done':
       render.noteBuilding(ev.id, null)
       // 渲染成功没有失败提示要替换（右下角的失败卡读渲染态里的条目，成功后自己撤），所以不说「渲染完成」；
-      // 首次构建的进度也不再有顶栏胶囊（左栏「正在准备图表」读文件级 building 表，收掉它就够）
+      // 首次构建的进度也不再有顶栏胶囊（左栏「正在准备图」读文件级 building 表，收掉它就够）
       break
     case 'render.failed':
       // 失败本身由右下角的失败卡说（`components/RenderFailureCard`，读渲染态里的条目：原因、修复入口都在那）；

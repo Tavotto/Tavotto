@@ -216,7 +216,7 @@ const elMsg = (key: string, values?: Record<string, unknown>) =>
 
 function ElementBuildMessage({ fileId, rendering }: { fileId: string; rendering: boolean }) {
   const progress = useRenderProgress(fileId, rendering, el('building'))
-  // 首次构建的进度在左栏「正在准备图表」里说一次，属性栏只留下面的「源文件」一行，不重复长句
+  // 首次构建的进度在左栏「正在准备图」里说一次，属性栏只留下面的「源文件」一行，不重复长句
   if (progress.active && progress.first) return null
   return <p
     data-element-building={progress.active || undefined}

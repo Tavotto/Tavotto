@@ -362,7 +362,7 @@ function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: bool
       </EmptyLine>
     )
   }
-  // 首次构建的进度由抽屉顶部的「正在准备图表」说（`BuildProgressList`），这里不再重复长句
+  // 首次构建的进度由抽屉顶部的「正在准备图」说（`BuildProgressList`），这里不再重复长句
   if (progress.active && progress.first) return null
   return (
     <EmptyLine

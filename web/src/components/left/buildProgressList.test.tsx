@@ -1,4 +1,4 @@
-/** 界面精简提案 4：首次构建的进度只在左栏「正在准备图表」说一次；停止复用 stopBuildOf；轨道图标上有进度标记。 */
+/** 界面精简提案 4：首次构建的进度只在左栏「正在准备图」说一次；停止复用 stopBuildOf；轨道图标上有进度标记。 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +42,7 @@ afterEach(() => {
   host.remove()
 })
 
-describe('正在准备图表', () => {
+describe('正在准备图', () => {
   it('没有首次构建：不渲染；热路径的普通重画也不算', async () => {
     await mount(<BuildProgressList />)
     expect(q('[data-build-progress]')).toBeNull()

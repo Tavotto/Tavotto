@@ -76,7 +76,7 @@ export function LeftRail() {
   const railClick = useUiStore((s) => s.railClick)
   const problems = useValidationStore((s) => s.issues.length)
   const iconOnly = useRailIconOnly()
-  // 首次构建在跑：「图内」图标上亮一个点，点开就是「正在准备图表」（界面精简提案 4；不挤页面、不另加横条）
+  // 首次构建在跑：「图内」图标上亮一个点，点开就是「正在准备图」（界面精简提案 4；不挤页面、不另加横条）
   const preparing = useFirstBuildFiles().length
   // 「数据」：只看开关——开着就常驻，从脚本入口进来、还没有数据文件的项目也有；点开是空态，里面给「连接数据文件夹」。
   // 开关关着时这一整段什么都不渲染、不请求。`useHasDataFiles` 照旧挂着：它顺手刷新开关的权威值、并预读清单（抽屉开得快）

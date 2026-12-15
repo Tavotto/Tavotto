@@ -23,7 +23,7 @@ const panel = {
 } as PanelObject
 let root: Root
 let host: HTMLDivElement
-// 首次构建的进度只在左栏「正在准备图表」的「运行详情」里说一次（界面精简提案 4）；热路径重画仍是元素树 / 属性页各一处
+// 首次构建的进度只在左栏「正在准备图」的「运行详情」里说一次（界面精简提案 4）；热路径重画仍是元素树 / 属性页各一处
 const progress = () => [...host.querySelectorAll<HTMLElement>('[data-render-progress], [data-build-detail]')]
 const expand = async () => act(async () => {
   host.querySelector<HTMLButtonElement>('[data-build-details] button[aria-expanded="false"]')?.click()

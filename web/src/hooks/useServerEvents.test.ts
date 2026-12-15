@@ -585,7 +585,7 @@ describe('渲染通知的语气（2026-10-07 审计 P0）', () => {
     }
   })
 
-  it('冷启动不再挂顶栏「正在构建…」胶囊（进度在左栏「正在准备图表」）；渲染完成只收掉文件级构建中', () => {
+  it('冷启动不再挂顶栏「正在构建…」胶囊（进度在左栏「正在准备图」）；渲染完成只收掉文件级构建中', () => {
     handleServerEvent(ev({ kind: 'render.started', pj: 'p1', id: 'Fig1.pdf', cold: true }))
     expect(useUiStore.getState().status).toBeNull()
     expect(useRenderStore.getState().building['Fig1.pdf']?.cold).toBe(true)
