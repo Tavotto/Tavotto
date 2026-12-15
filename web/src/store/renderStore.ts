@@ -306,6 +306,23 @@ function renderSourceOf(render: PanelRender): string { return sourceKey(render.f
 type SvgPrefix = { original: string; offset: number }
 const svgPrefixes = new WeakMap<PanelRender, SvgPrefix>()
 
+// DOMParser 会把属性里的换行换成空格。只在整份 XML 已通过验证、且能在
+// 有界的开头内无歧义地切出根标签时保留原正文。注释、内部声明、空根等
+// 其它形状走整份序列化。根属性始终由 XMLSerializer 生成。
+const SVG_HEAD_LIMIT = 4096
+const SVG_HEAD = /^\s*(?:<\?xml\s[^<>]*\?>\s*)?(?:<!DOCTYPE\s+svg\s(?:[^"'<>[\]]|"[^"<>]*"|'[^'<>]*')*>\s*)?<svg(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/
+
+function panelSvg(root: Element, text: string) {
+  const serializer = new XMLSerializer()
+  const head = SVG_HEAD.exec(text.slice(0, SVG_HEAD_LIMIT))
+  if (head && !head[0].endsWith('/>') && text.trimEnd().endsWith('</svg>')) {
+    const empty = serializer.serializeToString(root.cloneNode(false))
+    const start = empty.replace(/(?:\/>|><\/svg>)$/, '>')
+    if (start !== empty) return start + text.slice(head[0].length)
+  }
+  return serializer.serializeToString(root)
+}
+
 /**
  * matplotlib 的 SVG 自带 pt 单位的 width/height，去掉后配合
  * preserveAspectRatio=none 才能精确铺满面板框（面板宽高由文档决定）。
@@ -327,12 +344,12 @@ function prepareSvg(text: string, previous?: PanelRender): { svg: string; prefix
   root.removeAttribute('height')
   root.setAttribute('preserveAspectRatio', 'none')
   root.setAttribute('style', 'width:100%;height:100%;display:block')
-  const svg = new XMLSerializer().serializeToString(root)
+  const svg = panelSvg(root, text)
   // 不猜 XML 结构：序列化可能改写整个正文。只有两份尾部逐字相等，才可以
   // 由已存的字符串精确还原原文。开头过大就放弃复用；拷出小串避免切片钉住原文。
   const offset = svg.indexOf('>') + 1
   const end = text.length - (svg.length - offset)
-  if (end > 0 && end <= 4096 && text.slice(end) === svg.slice(offset)) {
+  if (end > 0 && end <= SVG_HEAD_LIMIT && text.slice(end) === svg.slice(offset)) {
     return { svg, prefix: { original: Array.from(text.slice(0, end)).join(''), offset } }
   }
   return { svg }
@@ -802,9 +819,14 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   get: (key) => get().byKey[key] ?? EMPTY,
 
   patch: (key, next) =>
-    set((s) => ({
-      byKey: { ...s.byKey, [key]: { ...(s.byKey[key] ?? EMPTY), ...next } },
-    })),
+    set((s) => {
+      const previous = s.byKey[key]
+      const entry = { ...(previous ?? EMPTY), ...next }
+      // 状态更新也会换对象。只给持有同一份已验证 SVG 的新条目续上原始开头。
+      const prefix = previous && svgPrefixes.get(previous)
+      if (prefix && entry.svg && entry.svg === previous.svg) svgPrefixes.set(entry, prefix)
+      return { byKey: { ...s.byKey, [key]: entry } }
+    }),
 
   noteBuilding: (fileId, info) =>
     set((s) => {

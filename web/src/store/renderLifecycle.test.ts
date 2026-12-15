@@ -318,6 +318,53 @@ describe('渲染租期与生命周期', () => {
     expect(exactPanelRender(store(), other)?.rev).toBe(11)
   })
 
+  it('校验完整输入后只重写根标签，Matplotlib 的路径、换行和元数据保持原样', async () => {
+    const p = panel(18)
+    display(p)
+    const preamble = '<?xml version="1.0" encoding="utf-8" standalone="no"?>\n' +
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"\n  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n'
+    const open = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40pt" height="20pt" viewBox="0 0 40 20">'
+    const contents = '\n <defs><path id="s" d="M 1 2 \nL 3 4 \n" /></defs>\n' +
+      '<use xlink:href="#s" />\n<text xml:space="preserve"> A  &amp; B </text></svg>\n'
+    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    try {
+      for (let i = 0; i < 2; i++) {
+        const pending = store().render(p.fileId, p.overrides)
+        requests[i].complete({ ...reply(i + 1), svg: preamble + open + contents })
+        await pending
+        const out = exactPanelRender(store(), p)?.svg
+        expect(out?.slice(out.indexOf('>') + 1)).toEqual(contents)
+        expect(out).toContain('preserveAspectRatio="none"')
+        expect(out).not.toMatch(/ (width|height)=/)
+        expect(out).toContain('viewBox="0 0 40 20"')
+        expect(out).toContain('xmlns:xlink=')
+      }
+      expect(parse).toHaveBeenCalledTimes(1)
+    } finally {
+      parse.mockRestore()
+    }
+  })
+
+  it.each([
+    '<!DOCTYPE svg SYSTEM "test><svg >"><svg data-v="x &gt; y" width="100"><path d="M1 2"/></svg>',
+    '<!-- <svg width="7"> --><svg width="100" data-v="x > y"><path d="M1 2"/></svg>',
+    '<svg data-v=\'x > y\' width=\'100\'><g><path d="M1 2"/></g></svg>',
+    '<svg data-v="x > y" width="100"><path d="M1 2"/></svg><!--end-->',
+    '<svg data-v="x > y" width="100" />',
+  ])('根标签边界不能由注释或属性中的尖括号决定 %s', async (svg) => {
+    const p = panel(18)
+    display(p)
+    const request = store().render(p.fileId, p.overrides)
+    requests[0].complete({ ...reply(1), svg })
+    await request
+    const raw = exactPanelRender(store(), p)?.svg
+    const doc = new DOMParser().parseFromString(raw!, 'image/svg+xml')
+    expect(doc.documentElement.nodeName).toBe('svg')
+    expect(doc.documentElement.getAttribute('data-v')).toBe('x > y')
+    expect(doc.documentElement.hasAttribute('width')).toBe(false)
+    expect(doc.getElementsByTagName('path').length).toBe(svg.includes('<path') ? 1 : 0)
+  })
+
   it('完全相同的 SVG 只解析一次，等长损坏仍被拒绝，新变体各自校验清单', async () => {
     const parse = vi.spyOn(DOMParser.prototype, 'parseFromString')
     const raw = '<svg width="20" height="40"><text>A</text></svg>'
