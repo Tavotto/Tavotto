@@ -1,3 +1,3 @@
 ## Quick Layout no longer leaves a legend on top of your data or tick labels
 
-After Quick Layout raised font sizes to the journal rules, a widened legend could be pushed out of the axes and cover the y-axis tick labels, or sit on top of data points, and the layout was still reported as done. Quick Layout now treats a legend covering data, tick labels or axis titles as a failure it must resolve: it first moves the legend to a free spot inside the axes, then above the axes if there is no room, and only if neither works does it stop, change nothing and name the figure. Figures whose legends never overlapped anything are untouched.
+After Quick Layout enlarges fonts to the journal rules, a legend that would cover data, tick labels or axis titles is now moved to a free spot inside the axes, or above them. If neither works, Quick Layout changes nothing and names the figure. Previously the legend could be left covering the data while the layout was reported as done.
