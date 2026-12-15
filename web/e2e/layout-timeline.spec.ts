@@ -296,12 +296,13 @@ test('排版时间线：自动节点 → 命名 → 预览不改排版 → 恢�
     await expect
       .poll(async () => {
         const kb = (await keepButton.boundingBox())!
-        const qb = (await q.boundingBox())!
+        // 量弹层的面（`[data-popover]`），不是里面带内边距的命名框本体
+        const qb = (await q.locator('xpath=ancestor::*[@data-popover][1]').boundingBox())!
         const current = JSON.stringify([kb, qb])
         const settled = current === previous
         previous = current
         if (!settled) return Infinity
-        // 框在按钮下方（不盖住按钮）、左缘与按钮左缘对齐（弹层动画落定后 ≤ 2px）
+        // 弹层在按钮下方（不盖住按钮）、左缘与按钮左缘对齐（弹层动画落定后 ≤ 2px）
         return qb.y >= kb.y + kb.height - 1 ? Math.abs(qb.x - kb.x) : Infinity
       })
       .toBeLessThanOrEqual(2)
