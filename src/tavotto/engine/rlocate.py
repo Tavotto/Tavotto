@@ -125,7 +125,7 @@ def stable_rscript(path: str) -> str:
         return path
     link = Path(m.group("prefix")) / "bin" / "Rscript"
     try:
-        if _usable(link) and link.resolve() == Path(path).resolve():
+        if _usable(link) and os.path.samefile(link, path):
             return str(link)
     except OSError:
         pass

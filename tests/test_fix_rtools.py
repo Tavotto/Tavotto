@@ -836,7 +836,6 @@ def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkey
     assert ctx.r_runtime["rscript"] == first and "changed" not in ctx.r_runtime
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
 def test_set_r_runtime_remembers_the_stable_link_not_the_cellar_path(tmp_path, monkeypatch):
     from tavotto.engine import rruntime
 
@@ -847,7 +846,7 @@ def test_set_r_runtime_remembers_the_stable_link_not_the_cellar_path(tmp_path, m
     real.chmod(0o755)
     link = tmp_path / "brew" / "bin" / "Rscript"
     link.parent.mkdir()
-    link.symlink_to(real)
+    os.link(real, link)  # 硬链接：同一个文件、不要符号链接权限（Windows 上也能建）
     result = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": str(real)})
     assert not result.is_error, result.content
     assert rruntime.remembered(ctx.project_root, "plot.R")["rscript"] == str(link)
@@ -1342,7 +1341,6 @@ def test_r_platform_note_gives_examples_for_the_users_system_only():
     assert "/usr/bin/Rscript" in fixsession.r_platform_note("linux")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
 def test_stable_rscript_prefers_the_path_link_over_the_versioned_cellar_path(tmp_path):
     from tavotto.engine import rlocate
 
@@ -1352,7 +1350,7 @@ def test_stable_rscript_prefers_the_path_link_over_the_versioned_cellar_path(tmp
     real.chmod(0o755)
     link = tmp_path / "opt" / "bin" / "Rscript"
     link.parent.mkdir()
-    link.symlink_to(real)
+    os.link(real, link)  # 硬链接：同一个文件、不要符号链接权限（Windows 上也能建）
     assert rlocate.stable_rscript(str(real)) == str(link)
     # 链接指向别的 R：不替用户换
     other = tmp_path / "opt" / "Cellar" / "r" / "4.5.0" / "bin" / "Rscript"

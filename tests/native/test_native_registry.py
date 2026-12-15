@@ -320,22 +320,25 @@ class _FakeOwned:
         return {"confirmed": True}
 
 
-def _desktop(session, target="figure.py"):
+def _desktop(session, target="figure.py", seq=1):
     from types import SimpleNamespace
 
     session.owned = _FakeOwned()
     session.spec = SimpleNamespace(target=target)
+    session.start_seq = seq
     return session
 
 
-def _two_built(runner, *, first_desktop, second_desktop, second_target="figure.py"):
+def _two_built(
+    runner, *, first_desktop, second_desktop, second_target="figure.py", first_seq=1, second_seq=2
+):
     first = nativesession.REGISTRY.attach(descriptor("a" * 32), connect=runner.connect)
     other = FakeRunner()
     second = nativesession.REGISTRY.attach(descriptor("b" * 32), connect=other.connect)
     if first_desktop:
-        _desktop(first)
+        _desktop(first, seq=first_seq)
     if second_desktop:
-        _desktop(second, second_target)
+        _desktop(second, second_target, second_seq)
     _built(runner, first)
     assert nativesession.REGISTRY.bind_assets(first) == []
     _built(other, second)
@@ -386,6 +389,22 @@ def test_takeover_never_applies_to_foreign_or_other_script_sessions(
         assert nativesession.REGISTRY.bind_assets(second) == ["Fig1"]
     finally:
         _cleanup(first, second, other)
+
+
+def test_a_run_that_started_first_but_finished_last_never_takes_over_the_later_one(runner):
+    """#2981 Codex P1：两次桌面运行重叠、逆序完成——后启动的 B 已发布停在屏障，先启动的 A 才 build 完，
+    A 不得把 B 当旧会话接管（路由不许换回旧结果）；A 照旧得到冲突。"""
+    # holder = B（后启动，seq 2，先到屏障、先绑路由）；second = A（先启动，seq 1，后到屏障）
+    b, a, other = _two_built(
+        runner, first_desktop=True, second_desktop=True, first_seq=2, second_seq=1
+    )
+    try:
+        assert nativesession.REGISTRY.takeover_candidates(a) == []
+        assert nativesession.REGISTRY.bind_assets(a) == ["Fig1"]
+        assert nativesession.REGISTRY.route_for("/p", "figure.py", "Fig1") is b
+        assert not b.owned.finished
+    finally:
+        _cleanup(b, a, other)
 
 
 def test_takeover_skips_a_session_that_is_still_running(runner):
