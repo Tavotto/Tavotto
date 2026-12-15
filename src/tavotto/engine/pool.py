@@ -6104,6 +6104,59 @@ def acquire(
         _TRACE.count = getattr(_TRACE, "count", 0) + 1
 
 
+def _foreground_visits(worker, key, alive):
+    """同项目的活脚本会话共用一条有界的前台访问记录。只在池锁内用。
+
+    不保存路径、脚本、运行参数或 worker 引用。进程内散列只影响淘汰顺序，
+    绝不用于会话查找、身份确认或重放。最后一条会话退役后没有全局记录。
+    """
+    if len(key) < 2 or not key[1]:  # 固定 chart 任务
+        return ()
+    visits = getattr(worker, "_foreground_visits", None)
+    if not isinstance(visits, collections.deque):
+        for other, peer in alive:
+            if other[0] == key[0]:
+                visits = getattr(peer, "_foreground_visits", None)
+                if isinstance(visits, collections.deque):
+                    break
+        else:
+            # 只识别两轮，每轮至多是默认容量上界的两倍。
+            visits = collections.deque(maxlen=4 * MAX_ALIVE_CEILING)
+        worker._foreground_visits = visits
+    token = hash(key)
+    if not visits or visits[-1] != token:
+        visits.append(token)
+    return visits
+
+
+def _eviction_order(candidates, visits):
+    """默认后台先走、其余 LRU。只有两次完整的相同轮转才推断下一张图。"""
+    ordered = sorted(
+        candidates,
+        key=lambda kv: (getattr(kv[1], "_background_only", False) is not True, kv[1].last_used),
+    )
+    if (
+        len(ordered) < 3
+        or len(visits) < 2 * (len(ordered) + 1)
+        or getattr(ordered[0][1], "_background_only", False) is True
+    ):
+        return ordered
+    history = list(visits)
+    # 每轮只计不同脚本。同一图连续调用（如 build → override）已折成一次。
+    period = next((i for i in range(1, len(history) // 2 + 1) if history[-1 - i] == history[-1]), 0)
+    if period <= len(ordered):
+        return ordered
+    cycle = history[-period:]
+    if len(set(cycle)) != period or history[-2 * period : -period] != cycle:
+        return ordered
+    # 中途另一个项目、后台或一次实际派发改变了顺序，就不再猜。保护刚离开的
+    # 会话（用户可能立即切回），其余先回收预计最晚才会再用的，留下即将要用的。
+    live = [hash(k) for k, _ in ordered]
+    if live[-1] != cycle[-2] or live != [k for k in cycle if k in live]:
+        return ordered
+    return [*reversed(ordered[:-1]), ordered[-1]]
+
+
 def _acquire(
     script_name: str,
     figures_dir: str,
@@ -6398,20 +6451,18 @@ def _acquire(
                 alive = [
                     (k, x) for k, x in _workers.items() if id(x) not in unconfirmed and x.alive()
                 ]
+                visits = () if background else _foreground_visits(w, key, alive)
                 available = max(0, cap - len(unconfirmed))
                 if len(alive) > available:
-                    # 仅后台用过的会话先走，其余按 LRU
-                    stale = sorted(
-                        alive,
-                        key=lambda kv: (
-                            0 if getattr(kv[1], "_background_only", False) is True else 1,
-                            kv[1].last_used,
-                        ),
+                    # 多收几条的内存压力、未确认的关闭和后台补图都不按轮转推断。
+                    rotating = created and not unconfirmed and len(alive) == available + 1
+                    stale = _eviction_order(
+                        [(k, x) for k, x in alive if x is not w], visits if rotating else ()
                     )
                     for vkey, victim in stale:
                         if evicted >= len(alive) - available:
                             break
-                        if victim is w or _is_fence_holder(victim):
+                        if _is_fence_holder(victim):
                             continue
                         if background and not getattr(victim, "_background_only", False):
                             continue

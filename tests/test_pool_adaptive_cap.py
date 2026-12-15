@@ -200,12 +200,72 @@ def test_few_scripts_never_cold_start_twice(rig, monkeypatch, scripts):
     assert len(rig.cold) == scripts
 
 
-@pytest.mark.parametrize("scripts", [4, 6])
-def test_fixed_cap_three_cold_starts_on_every_rotation(rig, monkeypatch, scripts):
-    """复现悬崖：4~6 个脚本轮流，上限 3 时每一次取会话都是冷启动。"""
+@pytest.mark.parametrize(
+    ("cap", "scripts", "cold_five", "cold_total"),
+    [(3, 4, 14, 46), (3, 6, 26, 98), (4, 6, 21, 69), (5, 6, 16, 40)],
+)
+def test_rotation_preserves_hot_sessions_without_raising_the_cap(
+    rig, monkeypatch, cap, scripts, cold_five, cold_total
+):
+    """同一批 5 轮回归语料，另测到 Windows Lab 的 1 轮预热 + 20 轮正式采样。"""
+    monkeypatch.setattr(pool, "MAX_ALIVE", cap)
+    names = [f"s{i}.py" for i in range(scripts)]
+    reference = []
+    previous = None
+    for turn in range(21):
+        for name in names:
+            # 旧的纯 LRU 每次都重建，包括前 5 轮。
+            assert name not in reference
+            reference = [*reference, name][-cap:]
+            current = rig.take(name)
+            assert current.alive() and current.script_name == name
+            assert previous is None or not getattr(previous, "_evicted", False)
+            assert len(rig.alive()) <= cap
+            previous = current
+        if turn == 4:
+            assert len(rig.cold) <= cold_five
+    assert len(rig.cold) <= cold_total
+
+
+def test_rotation_ends_on_changed_order_and_never_overrides_a_lease(rig, monkeypatch):
     monkeypatch.setattr(pool, "MAX_ALIVE", 3)
-    _rotate(rig, [f"s{i}.py" for i in range(scripts)], rounds=5)
-    assert len(rig.cold) == scripts * 5
+    scripts = ["a.py", "b.py", "c.py", "d.py"]
+    _rotate(rig, scripts, rounds=1)
+    a, b, c = [rig.take(name) for name in scripts[:3]]
+    b._lease_until = float("inf")
+    rig.take("d.py")
+    assert a._evicted and rig.alive() == ["b.py", "c.py", "d.py"]
+    b._lease_until = 0
+    rig.take("new.py")
+    assert b._evicted and c.alive()
+    assert rig.alive() == ["c.py", "d.py", "new.py"]
+
+
+def test_irregular_foreground_and_neighbours_still_follow_lru(rig, monkeypatch):
+    monkeypatch.setattr(pool, "MAX_ALIVE", 3)
+    _rotate(rig, ["a.py", "b.py", "c.py", "d.py", "b.py", "a.py"], rounds=1)
+    rig.take("b.py", pool.PURPOSE_NEIGHBOUR)
+    rig.take("c.py")
+    assert rig.alive() == ["a.py", "b.py", "c.py"]
+
+
+def test_visit_history_is_bounded_and_does_not_follow_the_user_to_another_project(
+    rig, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(pool, "MAX_ALIVE", 3)
+    scripts = ["a.py", "b.py", "c.py", "d.py"]
+    _rotate(rig, scripts, rounds=12)
+    visits = rig.take("d.py")._foreground_visits
+    old = list(visits)
+    assert len(old) == 4 * pool.MAX_ALIVE_CEILING
+    assert all(isinstance(v, int) for v in old)
+    rig.take("d.py", pool.PURPOSE_NEIGHBOUR)
+    other = tmp_path / "second"
+    other.mkdir()
+    rig.project = str(other)
+    w = rig.take("a.py")
+    assert len(w._foreground_visits) == 1
+    assert list(visits) == old
 
 
 @pytest.mark.parametrize("scripts", [4, 6])
