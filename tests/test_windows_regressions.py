@@ -4971,3 +4971,25 @@ def test_onboarding_stage_snapshot_blobs_match_their_records():
         for rel, entry in reg["scripts"].items():
             digest = hashlib.sha256((reg_path.parent / rel).read_bytes()).hexdigest()
             assert digest == entry["sha256"], f"{reg_path.parent.name}/{rel} 散列与登记不符"
+
+
+def test_pro_activation_works_when_install_dir_ships_LICENSE(tmp_path, monkeypatch):
+    """TVM-VCKA：Windows 按用户安装时 `%LOCALAPPDATA%\\Tavotto` 既是安装目录也是数据目录，安装包放了 `LICENSE` 文件；
+    NTFS 不分大小写，`license\\` 目录建不出来，激活卡在「设备密钥写入失败」。在真 Windows 上用大写 `LICENSE` 钉死。"""
+    from tavotto.engine import license as lic
+
+    data = tmp_path / "Tavotto"
+    data.mkdir()
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(data))
+    (data / "LICENSE").write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    lic.reset_for_tests()
+    try:
+        key = lic._signing_key(create=True)
+        assert key is not None and len(lic._key_path().read_bytes()) == 32
+        if (
+            data / "license"
+        ).exists():  # 不分大小写的文件系统（Windows / 默认 macOS）：必须换了目录
+            assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+        assert (data / "LICENSE").read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
+    finally:
+        lic.reset_for_tests()

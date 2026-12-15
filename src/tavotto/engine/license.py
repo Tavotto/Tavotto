@@ -129,6 +129,9 @@ DAY_S = 86_400
 EXPIRED_BACKGROUND_REFRESH_S = 30 * DAY_S
 
 DIR_NAME = "license"
+#: Windows 默认按用户安装时，安装目录就是数据目录（`%LOCALAPPDATA%\Tavotto`），安装包在那里放了许可证全文文件 `LICENSE`；
+#: Windows 文件名不分大小写，`license\` 目录永远建不出来，激活卡在本机（TVM-VCKA）。这时改用这个目录名。
+ALT_DIR_NAME = "pro-license"
 KEY_FILE = "device.key"
 TOKEN_FILE = "token.json"
 
@@ -293,18 +296,31 @@ def _now() -> float:
     return float(_time())
 
 
+def _store_dir():
+    """授权文件（设备密钥、令牌、铭牌）所在目录。一旦用过就不再换（换目录 = 换设备密钥 = 多占一个设备名额）：
+    `pro-license/` 已在 → 用它；`license/` 是目录或还不存在 → 用 `license/`；`license` 被同名**文件**占着
+    （Windows 安装目录里的许可证全文 `LICENSE`，不分大小写）→ 用 `pro-license/`。绝不动那个文件。"""
+    alt = config.data_path(ALT_DIR_NAME)
+    if alt.is_dir():
+        return alt
+    legacy = config.data_path(DIR_NAME)
+    if legacy.is_dir() or not legacy.exists():
+        return legacy
+    return alt
+
+
 def _key_path():
-    return config.data_path(DIR_NAME, KEY_FILE)
+    return _store_dir() / KEY_FILE
 
 
 def _token_path():
-    return config.data_path(DIR_NAME, TOKEN_FILE)
+    return _store_dir() / TOKEN_FILE
 
 
 def _signing_key(*, create: bool):
     """本机设备密钥。`create=False`（`has` / `status` 用）只读、不存在返回 None；`create=True` 首次使用时生成（32 字节种子，0600，目录 0700）。
-    PyNaCl 缺失 → `client_error`；写不下去 → `local_storage`（重试也不会好，界面说「可能被安全软件拦截」，不说「稍后再试」；
-    TVM-VCKA）。不用一次性密钥：那等于每次新设备。"""
+    PyNaCl 缺失 → `client_error`；写不下去 → `local_storage`（重试也不会好，界面说「可能被安全软件拦截」，不说「稍后再试」）。
+    目录选择见 `_store_dir`（TVM-VCKA 的真因是 `license` 被安装目录里的 `LICENSE` 文件占名）。不用一次性密钥：那等于每次新设备。"""
     try:
         from nacl.signing import SigningKey
     except ImportError:
@@ -573,7 +589,7 @@ PLATE_NAME_MAX = 24
 
 def _plate_path():
     # 放在 `license/` 里：这个目录整个不进诊断包 / 遥测；名字只在用户勾选公开后经授权服务出机
-    return config.data_path(DIR_NAME, PLATE_FILE)
+    return _store_dir() / PLATE_FILE
 
 
 def _clean_plate_name(raw: object) -> str:

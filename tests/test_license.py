@@ -199,6 +199,40 @@ def test_sign_body_is_verifiable_and_op_is_closed(server):
         lic.sign_body({"op": "recover", "ts": 1})
 
 
+def test_license_name_taken_by_a_file_uses_pro_license_and_never_touches_the_file(server):
+    """TVM-VCKA 真因：Windows 默认安装时数据目录 = 安装目录，里面有许可证全文文件 `LICENSE`（不分大小写 = `license`），
+    `license/` 永远建不出来。现在改用 `pro-license/` 激活成功，那个文件一个字节都不动。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    taken = data / "license"  # 用小写名，大小写敏感的文件系统上也能复现同一占名
+    taken.write_bytes(b"GNU AFFERO GENERAL PUBLIC LICENSE")
+    lic.activate(CODE)
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert len(lic._key_path().read_bytes()) == 32
+    assert lic._token_path().is_file() and lic._token_path().parent.name == lic.ALT_DIR_NAME
+    assert taken.is_file() and taken.read_bytes() == b"GNU AFFERO GENERAL PUBLIC LICENSE"
+    assert lic.status()["state"] == "active"
+
+
+def test_store_dir_is_sticky_so_the_device_key_never_changes(server):
+    """一旦用过 `pro-license/`，之后那个文件被删（升级清理）也不切回 `license/`；反之已有 `license/` 目录的老用户照旧用它。"""
+    data = lic.config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "license").write_bytes(b"text")
+    first = bytes(lic._signing_key(create=True).verify_key)
+    (data / "license").unlink()
+    assert lic._key_path().parent.name == lic.ALT_DIR_NAME
+    assert bytes(lic._signing_key(create=True).verify_key) == first
+
+
+def test_existing_license_dir_keeps_its_key(server):
+    lic.sign_body({"op": "refresh", "ts": 1})
+    before = lic._key_path().read_bytes()
+    assert lic._key_path().parent.name == "license"
+    lic.reset_for_tests()
+    assert lic._key_path().parent.name == "license" and lic._key_path().read_bytes() == before
+
+
 def test_device_key_is_0600_in_0700_dir_and_not_the_review_key(server):
     lic.sign_body({"op": "refresh", "ts": 1})
     p = lic._key_path()
