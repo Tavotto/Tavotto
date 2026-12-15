@@ -3855,28 +3855,17 @@ def test_unavailable_font_name_keeps_the_element_and_does_not_fail_the_render(tm
             if f["prop"] == "fontfamily"
         )
         # Export is a second entry for the same edit: the PDF is drawn without the face too,
-        # so the export result has to say so (not only the render response).
-        w, h = changed["manifest"]["size_mm"]
-        panel = {**_panel("r", figure, 5, edits, native_width=w), "h": h, "nativeH": h}
-        doc = {
-            "schema": 3,
-            "project": {"id": "missing-font", "name": "Missing"},
-            "activeCanvasId": "main",
-            "canvases": [
-                {
-                    "id": "main",
-                    "name": "Main",
-                    "schema": 2,
-                    "page": {"w": w + 10, "h": h + 10},
-                    "objects": [panel],
-                    "guides": [],
-                }
-            ],
-        }
-        route = "/api/layouts/Missing"
-        assert app.call(route + "?target=project", doc)[1]["ok"]
-        saved = app.call(route)[1]
-        _, exported = app.call("/api/export", _canvas_export_request(saved, "Missing"))
+        # so the export result has to say so (not only the render response). The original-scope
+        # export re-executes through the worker (a saved canvas replays its stored snapshot).
+        _, exported = app.call(
+            "/api/export",
+            {
+                "scope": "original",
+                "filename": "Missing",
+                "formats": ["pdf"],
+                "original": {"figure_id": figure, "source_kind": "vector", "overrides": edits},
+            },
+        )
         assert exported["status"] == "done", exported
         assert any(
             "native_font_unavailable: Tavotto Missing Face 9000" in note
