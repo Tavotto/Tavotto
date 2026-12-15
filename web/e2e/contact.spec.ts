@@ -150,10 +150,11 @@ test(
     await expect(shell).toBeVisible({ timeout: 30_000 })
     await shell.locator('[data-section="about"]').click()
     await page.locator('[data-license-open]').click()
-    await page.locator('[data-license-action="enter"]').click()
-    await expect(page.locator('[data-license-contact]')).toHaveCount(0) // 还没失败：不出现
+    // 从 Pro 入口进来还没激活：输入框自己展开（LicenseRow 的 autoEnter），不再点「输入激活码」——
+    // 展开动画里那颗按钮会被输入框盖住，点它会一直等到超时
     const input = page.locator('[data-license-input]')
-    await expect(input).toBeVisible()
+    await expect(input).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('[data-license-contact]')).toHaveCount(0) // 还没失败：不出现
     await input.fill('TVK-AAAA-BBBB-CCCC')
     await expect(page.locator('[data-license-state="failed:local_storage"]')).toBeVisible({ timeout: 30_000 })
     const link = page.locator('[data-license-contact]')
