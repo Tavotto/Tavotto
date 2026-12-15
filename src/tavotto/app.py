@@ -9506,17 +9506,26 @@ def _open_project(path: Path, make_default: bool) -> dict:
         try:
             if not os.access(path, os.W_OK):
                 raise PermissionError(errno.EACCES, "项目文件夹没有写入权限")
-            engine_discover.write_config(path, cfg, static_discovery=True)
+            engine_discover.write_config(path, cfg, static_discovery=True, create_only=True)
+        except FileExistsError:
+            # 首次扫描期间另一个入口已登记。按现在的文件校验和打开，不能用老草稿遮掉它。
             reg = engine_registry.open_registry(path)
-        except (OSError, engine_atomicio.AtomicWriteError) as exc:
-            cause = exc if isinstance(exc, OSError) else exc.__cause__
+        except OSError as exc:
+            cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
             if not (isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS):
                 raise
-            # 从没打开过、又没有写入权限的文件夹（共享盘 / 只读卷）：照样打开，静态扫描的草稿只留在内存里，
-            # 一个字节都不写进去。前端据 `writable=false` 问一次要不要另存一份；另存出来的副本里注册表照常落盘
-            reg = engine_registry.Registry()
-            reg.load_data(cfg, source="<memory>")
-        drafted, conflicts = True, sorted(rep["conflicts"])
+            # 只有确认仍无注册表的只读文件夹才用内存草稿。读不出已有文件要照常报错。
+            try:
+                reg = engine_registry.open_registry(path)
+            except FileNotFoundError:
+                reg = engine_registry.Registry()
+                reg.load_data(cfg, source="<memory>")
+                drafted = True
+        else:
+            reg = engine_registry.open_registry(path)
+            drafted = True
+        if drafted:
+            conflicts = sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
     # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
     engine_projectroot.register(
