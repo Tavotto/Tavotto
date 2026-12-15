@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import errno
 import hashlib
 import json
 import logging
@@ -302,23 +301,6 @@ def _token_path():
     return config.data_path(DIR_NAME, TOKEN_FILE)
 
 
-def _write_reason(exc: BaseException) -> str:
-    """写失败的原因摘要给日志：AtomicWriteError 的阶段码 + errno 名 + Windows 错误号，**不含路径与系统说明原文**。"""
-    cause = (
-        exc.__cause__
-        if isinstance(exc, atomicio.AtomicWriteError) and exc.__cause__ is not None
-        else exc
-    )
-    stage = exc.code if isinstance(exc, atomicio.AtomicWriteError) else type(exc).__name__
-    num, win = getattr(cause, "errno", None), getattr(cause, "winerror", None)
-    parts = [
-        stage,
-        errno.errorcode.get(num, "") if isinstance(num, int) else "",
-        f"winerror={win}" if isinstance(win, int) else "",
-    ]
-    return " ".join(x for x in parts if x)
-
-
 def _signing_key(*, create: bool):
     """本机设备密钥。`create=False`（`has` / `status` 用）只读、不存在返回 None；`create=True` 首次使用时生成（32 字节种子，0600，目录 0700）。
     PyNaCl 缺失 → `client_error`；写不下去 → `local_storage`（重试也不会好，界面说「可能被安全软件拦截」，不说「稍后再试」；
@@ -348,7 +330,7 @@ def _signing_key(*, create: bool):
                 pass
             atomicio.write_bytes(p, bytes(key), mode=0o600)
         except OSError as exc:
-            LOG.warning("高级版授权: 设备密钥写入失败 %s", _write_reason(exc))
+            LOG.warning("高级版授权: 设备密钥写入失败 %s", atomicio.log_reason(exc))
             raise _Failure("local_storage") from None
         return key
 
