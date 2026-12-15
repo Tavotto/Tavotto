@@ -16814,6 +16814,8 @@ def _change_plan_script_thread(
 
 
 _PLAN_SCRIPT_DEADLINE_S = 25 * 60
+#: 脚本方案里 Agent「单次额度用完」的结局（内置执行器 `runner_error`；内置 AI 网关到顶也归 `agent_budget`）
+_PLAN_SCRIPT_BUDGET_ERRORS = frozenset({"agent_budget", "agent_max_turns"})
 
 
 def _script_revise_start(ctx, prev: dict) -> tuple[bytes, bytes, bool]:
@@ -16986,11 +16988,15 @@ def _change_plan_script_compute(
     if new_bytes:
         new_bytes = ec.match_newlines(b0_bytes or outcome["base_bytes"], new_bytes)
     if outcome["status"] != "done" or outcome["outcome"] not in ("completed", "partial"):
-        precheck = outcome.get("error") == "precommit_not_verified"
-        raise ec.PlanFailure(
-            "change_plan_script_check_failed" if precheck else "change_plan_script_agent_failed",
-            str(outcome.get("error") or ""),
-        )
+        err = str(outcome.get("error") or "")
+        if err == "precommit_not_verified":
+            code = "change_plan_script_check_failed"
+        elif err in _PLAN_SCRIPT_BUDGET_ERRORS:
+            # 单次任务的额度 / 轮数用完：原样再试一次多半同样用完，不说「可以再试一次」，主动作换成「改脚本来做」
+            code = "change_plan_script_agent_budget"
+        else:
+            code = "change_plan_script_agent_failed"
+        raise ec.PlanFailure(code, err)
     if (
         not new_bytes
         or new_bytes == outcome["base_bytes"]

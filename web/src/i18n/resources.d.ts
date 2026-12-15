@@ -5154,6 +5154,7 @@ export default interface Resources {
       "change_plan_no_connection": "还没有连接 AI，连接后才能按意见生成修改方案。",
       "change_plan_not_editable": "这张图没有可改的脚本，暂时不能出修改方案。",
       "change_plan_render_failed": "渲染修改后的图时出了问题，没有生成修改方案，图没有改动。",
+      "change_plan_script_agent_budget": "本次修改所需的处理量超出单次额度，脚本未作改动。可将要求拆分后分别发送。",
       "change_plan_script_agent_failed": "Agent 未能完成运行，你的脚本未被改动。可以再试一次。",
       "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改。",
       "change_plan_script_check_failed": "改后的脚本没能通过检查，你的脚本没有被改动。可以再试一次。",

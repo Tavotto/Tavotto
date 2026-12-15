@@ -402,6 +402,7 @@ USER_VISIBLE_CODES = {
     "change_plan_script_no_preview": set(),
     "change_plan_script_overreach": set(),
     "change_plan_script_agent_failed": set(),
+    "change_plan_script_agent_budget": set(),
     "change_plan_script_unsupported": set(),
     "change_plan_script_apply_failed": set(),
     "change_plan_script_undo_conflict": set(),

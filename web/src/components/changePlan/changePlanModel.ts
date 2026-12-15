@@ -526,6 +526,8 @@ export function failureAction(code: string, params?: Record<string, unknown>): F
     case 'change_plan_model_auth':
       return 'connect'
     case 'change_plan_script_failed':
+    // 单次额度用完：原样重试多半同样用完，主动作直接走改脚本
+    case 'change_plan_script_agent_budget':
       return 'script'
     case 'change_plan_figure_changed':
     case 'change_plan_unknown':

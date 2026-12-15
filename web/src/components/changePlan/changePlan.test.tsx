@@ -209,6 +209,15 @@ it('失败卡：一句灰字 + 一个下一步（没连 AI → 连接 AI；额�
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   expect(act1().dataset.changePlanFailedAction).toBe('retry')
 
+  // 单次额度用完：不给必然再失败的「重试」，主动作是「改脚本来做」，也不再另出一个同名按钮
+  put(fail('change_plan_script_agent_budget'))
+  render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
+  expect(act1().dataset.changePlanFailedAction).toBe('script')
+  expect(act1().textContent).toBe('改脚本来做')
+  expect(q('[data-change-plan-run-script]')).toBeNull()
+  expect(q('[data-change-plan-card]')!.textContent).toContain('超出单次额度')
+  expect(q('[data-change-plan-card]')!.textContent).not.toContain('可以再试一次')
+
   put(fail('change_plan_native_unsupported'))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   expect(act1().dataset.changePlanFailedAction).toBe('dismiss')
