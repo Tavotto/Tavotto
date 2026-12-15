@@ -657,7 +657,10 @@ test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async 
   let delivered!: () => void
   const firstStarted = new Promise<void>(resolve => { admit = resolve })
   const factsSent = new Promise<void>(resolve => { delivered = resolve })
-  // 只控制字体事实与交错次序。原件、试画和最终画面都是同一个真实引擎的结果。
+  let releaseRedraw!: () => void
+  const responseForUserAction = new Promise<void>(resolve => { releaseRedraw = resolve })
+  const net = netLog(page)
+  // 只控制字体事实与交错次序，首图和重画都来自真实引擎。
   await page.route('**/api/panel-font-facts**', async route => {
     if (new URL(route.request().url()).searchParams.get('id') !== id) return route.continue()
     await firstStarted
@@ -674,7 +677,9 @@ test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async 
       admit()
       await factsSent
     }
+    const ordinal = calls.length
     const response = await route.fetch()
+    if (ordinal === 2) await responseForUserAction
     call.status = response.status()
     active--
     await route.fulfill({ response })
@@ -682,12 +687,41 @@ test('首图渲染与 PDF 缺字试画不会在同一会话顶掉彼此', async 
   await page.goto(a.baseURL)
   await page.locator(`[data-card="${id}"]`).dblclick({ timeout: 30_000 })
   await expectSingleElementSvg(page)
-  await expect.poll(() => calls.filter(c => c.status !== undefined).length, { timeout: 60_000 }).toBe(3)
+  await expect(page.locator('[data-authority="ready"]')).toBeVisible()
+  const samples = await page.evaluateHandle(() => {
+    let total = 0, lost = 0, handle = 0
+    const read = () => {
+      total++
+      const axes = document.querySelectorAll('[data-element-svg] [id="axes_0"]')
+      if (axes.length !== 1 || axes[0].getBoundingClientRect().width <= 0 ||
+          document.querySelectorAll('[data-authority="ready"]').length !== 1) lost++
+      handle = requestAnimationFrame(read)
+    }
+    read()
+    return () => { cancelAnimationFrame(handle); return { total, lost } }
+  })
+  try {
+    await expect.poll(() => calls.length, { timeout: 60_000 }).toBe(2)
+    // 故意让重画回包悬着：用户刚看到首图就要能操作。
+    const xLabel = await locateGid(page, 'axes_0.xlabel')
+    expect(xLabel).not.toBeNull()
+    await page.mouse.click(xLabel!.x, xLabel!.y, { button: 'right' })
+    await expect(page.locator('[data-quick-item="select-same-kind"]')).toContainText('2')
+    await page.keyboard.press('Escape')
+  } finally {
+    releaseRedraw()
+  }
+  // 自动保存带上记号才算真正转换，防止只看请求数而没发现转换被跳过。
+  await expect.poll(() => net.log.autosaves.some(body =>
+    overridesOf(body, 'figure', 'frame').includes('savefig'),
+  ), { timeout: 60_000 }).toBe(true)
+  const { total, lost } = await samples.evaluate(stop => stop())
+  expect(total).toBeGreaterThan(1)
+  expect(lost).toBe(0)
   const frame = [{ gid: 'figure', prop: 'frame', value: 'savefig' }]
   expect(peak).toBe(1)
   expect(calls).toEqual([
     { patches: [], proof: true, status: 200 },
-    { patches: frame, proof: false, status: 200 },
     { patches: frame, proof: true, status: 200 },
   ])
   await expect(page.locator('[data-authority="ready"]')).toBeVisible()

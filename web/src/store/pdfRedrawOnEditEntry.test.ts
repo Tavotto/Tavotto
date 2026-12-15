@@ -11,6 +11,7 @@ vi.mock('@/lib/api', async (orig) => ({
   engineStop: vi.fn(async () => {}),
 }))
 
+import { clearFigureExecutionProofs, figureExecutionProofFor } from '@/lib/figureExecutionProof'
 import { msg } from '@/i18n'
 import { REDRAW_FRAME_OVERRIDE } from '@/lib/scriptedBitmaps'
 import { setCurrentProjectId } from '@/lib/session'
@@ -238,12 +239,14 @@ describe('首图与静默字体试画共用一个脚本会话', () => {
   }
 
   beforeEach(async () => {
+    clearFigureExecutionProofs()
     store().clear()
     await seedLayoutPanel()
     vi.useFakeTimers()
   })
 
   afterEach(() => {
+    clearFigureExecutionProofs()
     store().clear()
     vi.useRealTimers()
   })
@@ -261,6 +264,61 @@ describe('首图与静默字体试画共用一个脚本会话', () => {
     expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
     act_undo()
     expect(lp().overrides).toEqual([])
+  })
+
+  const proof = {
+    version: 1, sourceId: 'a.pdf', receiptId: 'frame-render', patchHash: 'frame-patches',
+    executionOwner: { script: 'fig.py', run_config: null },
+  }
+
+  it('首图之后的完整重画一旦提交，当场提供这一版的 SVG、命中几何与执行凭据，不再空等第三次请求', async () => {
+    const frame = { ...good, rev: 7, svg: '<svg><g id="new"/></svg>', figure_execution: proof }
+    render.mockResolvedValueOnce(good).mockResolvedValueOnce(frame)
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
+    const key = renderKeyOf(lp())
+    expect(store().get(key)).toMatchObject({
+      status: 'ready', rev: 7, manifest: frame.manifest, lastPatches: JSON.stringify(lp().overrides),
+    })
+    expect(store().get(key).svg).toContain('id="new"')
+    expect(store().latest[lp().fileId]).toBe(key)
+    expect(render.mock.calls.map(c => [c[1], c[2].includeFigureExecution])).toEqual([
+      [[], true], [[REDRAW_FRAME_OVERRIDE], true],
+    ])
+    expect(figureExecutionProofFor('P', 'a.pdf', lp().overrides)).toEqual(proof)
+    expect(figureExecutionProofFor('P', 'a.pdf', [])).toBeUndefined()
+    act_undo()
+    expect(store().get(renderKeyOf(lp())).rev).toBe(1)
+  })
+
+  it.each(['missing', 'malformed', 'empty', 'geometry', 'superseded', 'newer'] as const)('重画 %s 不替换可用首图、不留下凭据', async change => {
+    const result = change === 'missing' ? boxed : change === 'malformed' ? { ...good, svg: '<svg>' }
+      : change === 'empty' ? { ...good, svg: '' } : good
+    render.mockResolvedValueOnce(good)
+    const finish = blockOne()
+    enterElementEdit('lp')
+    requestRender(lp(), true)
+    await tick()
+    const source = renderKeyOf(lp())
+    const frameKey = renderKeyOf({ ...lp(), overrides: [{ ...REDRAW_FRAME_OVERRIDE }] })
+    expect(store().get(source).status).toBe('ready')
+    expect(store().byKey[frameKey]).toBeUndefined()
+    if (change === 'superseded') store().markStale(['a.pdf'])
+    if (change === 'newer') await store().render('a.pdf', [{ gid: 't', prop: 'fontsize', value: 16 }])
+    const reply = { ...result, rev: 7, figure_execution: proof }
+    if (change === 'geometry') {
+      reply.manifest = { ...reply.manifest }
+      Reflect.deleteProperty(reply.manifest, 'elements')
+    }
+    finish(reply)
+    await tick()
+    expect(lp().overrides).toEqual([])
+    expect(store().byKey[frameKey]).toBeUndefined()
+    expect(figureExecutionProofFor('P', 'a.pdf', [REDRAW_FRAME_OVERRIDE])).toBeUndefined()
+    if (change !== 'superseded') expect(store().get(source)).toMatchObject({ status: 'ready', rev: 1 })
+    expect(pdfRedrawHeld('a.pdf')).toBe(change === 'missing')
   })
 
   it('试画先到，首图也不能顶掉它。试画缺字只保留原件，首图仍正常上画布', async () => {

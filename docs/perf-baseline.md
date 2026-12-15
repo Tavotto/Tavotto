@@ -1240,6 +1240,11 @@ Windows Lab 冷启动仍超预算。另在托管 Windows 上安装打包版，�
 | [首次几何变化](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 18.4 / 22.2 / 28.6 |
 | [正确 SVG](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 241.6 / 270.8 / 282.4 |
 | [再两帧](https://github.com/Tavotto/Tavotto/actions/runs/49586164965) | `9290efbcb` | 60 | 243.4 / 272.7 / 284.4 |
+| [首次几何变化](https://github.com/Tavotto/Tavotto/actions/runs/49605667297) | `47f239788` | 60 | 25.4 / 30.9 / 43.4 |
+| [正确 SVG](https://github.com/Tavotto/Tavotto/actions/runs/49605667297) | `47f239788` | 60 | 355.1 / 379.7 / 479.3 |
+| [再两帧](https://github.com/Tavotto/Tavotto/actions/runs/49605667297) | `47f239788` | 60 | 357.8 / 382.5 / 481.8 |
+
+`47f239788` 安装测试完成且 60 轮均稳定，热图 P95 仍超过 300 ms。按键到请求开始、响应结束分别为 4.0、347.4 ms（各自 P95）。不能从一次较快的运行推断已经稳定达标。
 
 前一版安装测试未记录系统动画设置。另用本地 Chromium 明确开启减弱动态效果复现，第一次 DOM 变更后预览的字号还未变。限定画布内关闭过渡后，第一次变更已能量到宽度改变。
 固定位置标题以外的几何、拖动和屏幕反馈仍需分别验收。
@@ -1263,7 +1268,10 @@ Windows Lab 冷启动仍超预算。另在托管 Windows 上安装打包版，�
 ### 竞争与恢复的反证
 
 - 在同一文件首图未返回时触发 Type 3 原件的后台试画。先后次序由屏障控制，核对请求峰值、执行证据开关、最终标题和曲线是否存在。
-  `web/src/store/pdfRedrawOnEditEntry.test.ts` 还覆盖反向次序、缺字、超时、关图、项目切换和校正期间的编辑。
+  [旧版 CI](https://github.com/Tavotto/Tavotto/actions/runs/49605145895) 中，先有首图，再有缺字试画和同版重画。第三次请求在首图请求发出后 3104 至 3424 ms 执行，3185 ms 的右键丢失。
+  测试扣住第二个响应，立即右键选择同类，再放回响应。要求逐帧存在唯一可命中的坐标轴、两次完整请求串行、没有第三次请求、自动保存含重画记号。
+  位移测量在同一浏览器任务中找唯一节点并读矩形，拒绝零尺寸。跨任务持有的旧节点在 SVG 切换后会报零位置。
+  `web/src/store/pdfRedrawOnEditEntry.test.ts` 还覆盖反向次序、缺字、坏图、缺几何、超时、关图、项目切换和校正期间的编辑。
   `web/src/store/renderSchedulerVariants.test.ts` 在第一次发布绘制状态时同步请求另一副本，旧版副本抢先抵达。
 - 在渲染、写盘都未结束时退出。恢复本机副本，再在对应版本写成前退出一次。旧版第二次已无副本可恢复。
   `web/src/store/slowSnapshotSave.test.ts` 检查写盘回执与内容身份，`web/e2e/fake-realtime.spec.ts` 关页后重开核对主版本与本机编辑。

@@ -140,7 +140,7 @@ export async function sendVariant(group: string, job: Job) {
 }
 
 // 进编辑时的 PDF 试画也向同一个 worker 发 render，同一 stem 的在途请求会互相
-// 顶掉。每个文件只留一个待试画任务，先交付真正的预览。试画结果只给缺字闸。
+// 顶掉。每个文件只留一个待试画任务，先交付真正的预览。是否在提交时采用同一份完整回包，由 renderStore 与文档共同核对。
 export function trialAfterPreviews<T>(
   subject: Pick<Trial, 'owner' | 'fileId' | 'loadSeq' | 'sourceKey' | 'panelId' | 'resized'>,
   run: (controller: AbortController) => Promise<T>,

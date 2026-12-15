@@ -3162,6 +3162,7 @@ export async function prepareScriptedPdfOriginalsForRedraw(
   }
   const problem = candidates.filter((p) => redrawOffered(p, pdfFontFactsOf(p.fileId)))
   const rendered: string[] = []
+  let adopt: ((live: PanelObject) => void) | undefined
   // 同一份文件摆了几张就只试画一次（结果对这几张都一样）
   const tried = new Map<string, boolean>()
   for (const p of problem) {
@@ -3170,16 +3171,19 @@ export async function prepareScriptedPdfOriginalsForRedraw(
       try {
         const patches = [{ ...REDRAW_FRAME_OVERRIDE }]
         const res = auto
-          ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized)
+          ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
           : await engineRender(p.fileId, patches)
-        if (!res) continue
+        if (!res || ('fresh' in res && res.fresh && !res.fresh())) continue
         // 缺字闸（体验报告 v3.1 2A）：试画「没抛错」不等于画对了——此刻的执行环境缺脚本要的字体时，
         // 重画出来是方框；把一张字形正确的原件换成它，比保留 Type 3 更糟。保留原件，角标说明原因
         if (manifestLosesGlyphs(res.manifest)) {
           // 先核这次结果还算数（项目 / 文档 / 撤销栈没变）再记 hold：否则切项目后同 fileId + mtime 会把旧项目的结果记到新项目上
           if (current()) usePdfFontFacts.getState().hold(p.fileId)
           tried.set(p.fileId, false)
-        } else tried.set(p.fileId, true)
+        } else {
+          tried.set(p.fileId, true)
+          if ('adopt' in res) adopt = res.adopt
+        }
       } catch {
         tried.set(p.fileId, false)
         // 静默路径：脚本跑不通就记下，同一份文件不再自动重跑（导出前那条每次导出都照旧试）
@@ -3189,6 +3193,10 @@ export async function prepareScriptedPdfOriginalsForRedraw(
     if (tried.get(p.fileId)) rendered.push(p.id)
   }
   const redrawn = current() ? redrawPdfOriginalsWithScript(rendered, opts) : []
+  if (adopt && redrawn.length === 1 && useDocumentStore.getState().loadSeq === initial.loadSeq) {
+    const live = findObject(redrawn[0])
+    if (live?.type === 'panel') adopt(live)
+  }
   for (const p of problem) out[p.id] = redrawn.includes(p.id) ? 'redrawn' : 'kept'
   return out
 }

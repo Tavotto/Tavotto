@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { expect, openElementsTab, test, waitForDocumentReady } from './fixtures'
+import { expect, liveElementBox as box, openElementsTab, test, waitForDocumentReady } from './fixtures'
 import type { Page, Route } from '@playwright/test'
 
 /** ⌘S：先冲刷自动保存写进项目、再就地起名字（ADR 0211 第二期，取代旧的「存进项目」对话框） */
@@ -30,13 +30,6 @@ async function openFigure(page: Page, baseURL: string) {
   await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
   await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 90_000 })
   await expect(page.locator('[data-display]')).toHaveAttribute('data-display', 'exact', { timeout: 90_000 })
-}
-
-async function box(page: Page, gid: string) {
-  return page.locator(`[data-element-svg] [id="${gid}"]`).evaluate((node) => {
-    const r = node.getBoundingClientRect()
-    return { x: r.x, y: r.y, width: r.width, height: r.height }
-  })
 }
 
 async function figureGeometry(page: Page) {

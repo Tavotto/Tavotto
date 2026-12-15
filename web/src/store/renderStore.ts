@@ -23,6 +23,7 @@ import {
   type DependencyPreparationOffer,
   type DependencyRepairOffer,
   type Manifest,
+  type EngineRenderResponse,
   MISSING_INPUT_CODE,
   type MissingInputOffer,
   type ProjectEnvFailure,
@@ -285,6 +286,7 @@ export function hasRenderVariant(objects: readonly CanvasObject[], fileId: strin
 
 /** 只有调度器知道请求来自哪份文档。回包先核对这份文档与仍在使用的变体。 */
 interface PreviewOwner {
+  [completedRedraw]?: FullRedraw
   epoch: number
   sameDocument: () => boolean
   live?: () => boolean
@@ -785,20 +787,94 @@ function armRenderWatchdog(fileId: string, windowMs: number, abort: () => void) 
   }
 }
 
-/** 静默试画不对画布发布 manifest，也不替换这一版的执行证据。 */
+// 只有本模块能把单次完整请求交还给 render。不能按文件名或渲染键缓存，
+// 同名文件、同一组覆盖项也可能来自较早的一次执行。
+const completedRedraw = Symbol('completedRedraw')
+type FullRedraw = {
+  key: string
+  seq: number
+  startedAt: number
+  perfHandle: number
+  response: EngineRenderResponse
+  preview: ReturnType<typeof preparePreview>
+}
+
+function preparePreview(response: EngineRenderResponse, previous?: PanelRender) {
+  const guarded = resolvePreview(response)
+  const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg, previous)
+  return { guarded, prepared }
+}
+
+function noteRenderRequest(fileId: string, key: string, policy?: RenderRequestPolicy, dpi?: number) {
+  recordDiagnosticEvent({
+    type: 'render.request',
+    file: fileHash(fileId),
+    variant: variantHash(key),
+    policy: policy ?? 'immediate',
+    preview_dpi: dpi ?? null,
+  })
+}
+
+/** 先验缺字。若首图已经可用，单图自动重画直接发含执行证据的完整请求，
+ * 仅在文档实际写入相同记号后同步交给常规发布路径，避免先撤掉命中权威再等第三次请求。 */
 export function tryPdfRedraw(
   panel: PanelObject, patches: unknown[], loadSeq: number, current: () => boolean,
-  resized: (before: FigureDocument, after: FigureDocument) => void,
+  resized: (before: FigureDocument, after: FigureDocument) => void, single: boolean,
 ) {
   const owner = captureProjectEpoch(renderEpoch)
   const fileId = panel.fileId
   const sourceKey = renderKeyOf(panel)
   return trialAfterPreviews({ owner, fileId, sourceKey, loadSeq, panelId: panel.id, resized }, async (ctrl) => {
     const state = useRenderStore.getState()
-    if (!owner.still() || !current() || state.stopped[fileId] || state.get(sourceKey).status === 'error') return
+    const source = state.get(sourceKey)
+    if (!owner.still() || !current() || state.stopped[fileId] || source.status === 'error') return
     const watchdog = armRenderWatchdog(fileId, watchdogMs(fileId), () => ctrl.abort())
+    let perfHandle = -1
     try {
-      return await untilAbort(engineRender(fileId, patches, { signal: ctrl.signal }), ctrl.signal)
+      if (!single || source.status !== 'ready' || source.stale || engineTransport() ||
+          artifactValidationIssue(panel) || adoptionGuardOf(panel) !== undefined ||
+          sourceKey !== renderKey(fileId, [])) {
+        const response = await untilAbort(engineRender(fileId, patches, { signal: ctrl.signal }), ctrl.signal)
+        return { manifest: response.manifest }
+      }
+      const key = renderKey(fileId, patches)
+      const seq = ++requestSeq
+      const fresh = () => {
+        const now = useRenderStore.getState()
+        return !ctrl.signal.aborted && owner.still() && !now.stopped[fileId] &&
+          now.byKey[sourceKey] === source && now.byKey[key] === state.byKey[key] &&
+          !inflight.has(key) && (now.latestSeq[fileId] ?? 0) < seq
+      }
+      const startedAt = Date.now()
+      noteRenderRequest(fileId, key)
+      perfHandle = perfRenderBegin(key, patches.length)
+      const response = await untilAbort(engineRender(fileId, patches, {
+        signal: ctrl.signal, includeFigureExecution: true,
+      }), ctrl.signal)
+      if (!fresh() || !current()) {
+        perfRenderResponse(perfHandle, false, response.timings, response.svg?.length)
+        return
+      }
+      const preview = preparePreview(response, source)
+      const size = response.manifest?.size_mm
+      if (!Array.isArray(response.manifest?.elements) || !Array.isArray(size) || size.length !== 2 ||
+          !size.every(value => Number.isFinite(value) && value > 0) ||
+          (!preview.prepared && preview.guarded.preview.mode !== 'raster')) {
+        throw new EngineError('The rendered SVG preview is invalid.', '', 'render_preview_invalid')
+      }
+      perfRenderResponse(perfHandle, true, response.timings, response.svg?.length)
+      const adopt = (live: PanelObject) => {
+        if (!fresh() || live.id !== panel.id || live.script !== panel.script || renderKeyOf(live) !== key ||
+            artifactValidationIssue(live) || adoptionGuardOf(live) !== undefined || engineTransport()) return
+        void useRenderStore.getState().render(fileId, patches, undefined, 'immediate', {
+          epoch: renderEpoch(), sameDocument: owner.still, hasFile: () => false,
+          [completedRedraw]: { key, seq, startedAt, perfHandle, response, preview },
+        })
+      }
+      return { manifest: response.manifest, fresh, adopt }
+    } catch (error) {
+      perfRenderResponse(perfHandle, false)
+      throw error
     } finally {
       watchdog.clear()
     }
@@ -897,7 +973,9 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 序号在**请求进来的那一刻**取，不是发出的那一刻：忙时排队的那次要带着
     // 自己的序号走完全程，否则一个早就该被覆盖的旧变体会因为「重试发得晚」
     // 而显得最新，把 latest 拽回去（撤销之后画面弹回对齐后的样子）。
-    let seq = ++requestSeq
+    let completed = preview?.[completedRedraw]
+    if (completed && (completed.key !== key || inflight.has(key))) return
+    let seq = completed?.seq ?? ++requestSeq
     const epochAtStart = projectEpoch
     const previous = inflight.get(key)
     if (previous && (!previous.project.still() || (previous.preview && !previous.preview.sameDocument()))) {
@@ -951,7 +1029,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       for (;;) {
         // 起跑新的一次：「已停止」到此为止（它只回答「停掉之后有没有人再叫它动过」）
         if (get().stopped[fileId]) set((s) => ({ stopped: { ...s.stopped, [fileId]: false } }))
-        patch(key, {
+        // 已经核验完整的重画只发布一次 ready，中间没有丢失点击目标的 rendering。
+        const redraw = completed
+        completed = undefined
+        if (!redraw) patch(key, {
           fileId,
           ...(figureOrigin !== undefined ? { figureOrigin } : {}),
           artifactValidation: artifactValidation ?? undefined,
@@ -964,14 +1045,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
         })
         // 诊断：**每一次真正发出去的尝试**各记一条。重试循环里也记——
         // 「同一个变体连发了三次」正是竞态类问题最直接的证据
-        const startedAt = Date.now()
-        recordDiagnosticEvent({
-          type: 'render.request',
-          file: fileHash(fileId),
-          variant: variantHash(key),
-          policy: policy ?? 'immediate',
-          preview_dpi: dpi ?? null,
-        })
+        const startedAt = redraw?.startedAt ?? Date.now()
+        if (!redraw) noteRenderRequest(fileId, key, policy, dpi)
         let perfHandle = -1
         const ctrl = new AbortController()
         slot.abort = () => ctrl.abort()
@@ -995,8 +1070,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             throw new EngineError('This host does not support computational chart rendering.', '', 'chart_render_unsupported')
           }
           // 性能探针（ADR 0075）：松手 → 图落定那段时间的第一个时刻
-          perfHandle = perfRenderBegin(key, current.length)
-          const res = await untilAbort(transport
+          perfHandle = redraw?.perfHandle ?? perfRenderBegin(key, current.length)
+          const res = redraw?.response ?? await untilAbort(transport
             ? transport.render(fileId, current, opts)
             : engineRender(fileId, current, opts), ctrl.signal)
           if (!canAdopt(true)) {
@@ -1021,9 +1096,8 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             }
           }
           // 先过字节闸（ADR 0022），再验 XML。损坏的图不能推进几何、历史来源或执行凭证。
-          const guarded = resolvePreview(res)
-          const prepared = guarded.svg == null ? null : prepareSvg(guarded.svg, get().byKey[get().latest[family]])
-          perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
+          const { guarded, prepared } = redraw?.preview ?? preparePreview(res, get().byKey[get().latest[family]])
+          if (!redraw) perfRenderResponse(perfHandle, true, res.timings, res.svg?.length)
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏
           if (!canAdopt(true) || ctrl.signal.aborted) return
@@ -1059,6 +1133,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
             projectId: projectAtStart,
             artifactValidation: artifactValidation ?? undefined,
             ...(chart ? { chartRequest: chartRequestIdentity(chart, chartSource, renderProfile), chartRevision: res.chart_revision } : {}),
+            ...(redraw ? { wantPatches: renderRequestIdentity(current), code: '', module: '' } : {}),
             rev: res.rev,
             manifest: res.manifest,
             renderFrame,
