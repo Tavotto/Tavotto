@@ -489,7 +489,7 @@ def _relabel(registered: str, text: str) -> str:
     return f"{head}“{_snippet(text)}”{tail}"
 
 
-def _svg_group(art) -> None:
+def _svg_group(art, *, image: bool = False) -> None:
     """让一个自己不开 SVG 组的 artist 按 gid 开一个（幂等）。
 
     `AnchoredOffsetbox.draw` 直接画外框与孩子、不 `open_group`，于是预览 SVG 里没有
@@ -507,7 +507,15 @@ def _svg_group(art) -> None:
             return native(renderer, *args, **kwargs)
         renderer.open_group(type(art).__name__, gid=gid)
         try:
-            return native(renderer, *args, **kwargs)
+            if not image:
+                return native(renderer, *args, **kwargs)
+            # 部分 matplotlib 把 artist 的 gid 也写在内层 <image> 上。拖动目标是
+            # 外组，把位图自己的 id 与它分开。两张内容相同的贴图也不能共用 id。
+            art.set_gid(f"raster-{gid}")
+            try:
+                return native(renderer, *args, **kwargs)
+            finally:
+                art.set_gid(gid)
         finally:
             renderer.close_group(type(art).__name__)
 
@@ -518,11 +526,11 @@ def _svg_group(art) -> None:
 def _own_svg_image(im) -> None:
     """可拖的位图（贴在子图框里的图片）在预览 SVG 里要有自己的 `<g id=gid>`：拖动时前端平移的是它。
 
-    两件事：`_svg_group` 包一层 draw（matplotlib 的 SVG 后端不给 `<image>` 写 gid）；
+    两件事：`_svg_group` 包一层 draw（内层 `<image>` 可能已有 id，平移要连同裁剪一起移）；
     不参与合成——矢量后端把同一子图里相邻的位图合成一张、根本不调各自的 draw（底图也是位图时，
     比如地图上贴照片，就是这样），组包了也开不出来。不合成时每张照原样各画各的，画面相同；
     矢量文件里是两张图而不是合成的一张。Agg（PNG）本来就不合成。"""
-    _svg_group(im)
+    _svg_group(im, image=True)
     if not im.__dict__.get("_mm_no_composite"):
         im.can_composite = lambda: False
         im._mm_no_composite = True  # noqa: SLF001
