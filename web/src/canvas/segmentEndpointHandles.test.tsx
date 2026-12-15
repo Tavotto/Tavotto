@@ -99,11 +99,11 @@ describe('线段路径选中：只有两个端点手柄', () => {
   it('选中线段：两个端点手柄、没有 8 点缩放手柄与边带', async () => {
     await select([seg()], ['p1'])
     expect(q('[data-segment-endpoint]')).toHaveLength(2)
-    expect(q('[data-segment-endpoint-hit]')).toHaveLength(2)
     expect(q('[data-handle]')).toHaveLength(0)
     expect(q('[data-edge-strip]')).toHaveLength(0)
-    // 画法同锚点方块：填 --handle-fill、选区色描边
-    const mark = q('[data-segment-endpoint]')[0] as SVGRectElement
+    // 画法同直线 / 箭头的端点：圆形、填 --handle-fill、选区色描边（方块留给锚点编辑）
+    const mark = q('[data-segment-endpoint]')[0] as SVGCircleElement
+    expect(mark.tagName.toLowerCase()).toBe('circle')
     expect(mark.style.fill).toBe('var(--handle-fill)')
     expect(mark.getAttribute('stroke')).toBe('var(--color-sel)')
   })
