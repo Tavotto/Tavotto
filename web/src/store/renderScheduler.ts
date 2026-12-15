@@ -13,12 +13,22 @@ import { captureProjectEpoch } from '@/lib/projectEpoch'
  * 两节点环换成三节点环）。`hooks/useEngineSync` 只剩订阅与生命周期装配。
  */
 import { useDocumentStore } from '@/store/documentStore'
-import { isLiveRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore } from '@/store/renderStore'
-import type { PanelChartState, PanelObject } from '@/types/document'
+import { hasRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore } from '@/store/renderStore'
+import type { CanvasObject, PanelChartState, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { cancelPreviewTasks, cancelScheduledRender, deferPreview, sendVariant } from './previewQueue'
 
 export { cancelScheduledRender, hasScheduledRender } from './previewQueue'
+
+/** 当前画布的权威是 doc；canvases 中当前页的镜像可能仍是上一次保存时的值。 */
+export function renderCanvases(active?: readonly CanvasObject[]): readonly (readonly CanvasObject[])[] {
+  const { doc, canvases, activeCanvasId } = useDocumentStore.getState()
+  return [active ?? doc.objects, ...canvases.filter(c => c.id !== activeCanvasId).map(c => c.objects)]
+}
+
+function isLiveRenderVariant(fileId: string, key: string): boolean {
+  return renderCanvases().some(objects => hasRenderVariant(objects, fileId, key))
+}
 
 /** 文字/数值输入合并成一次渲染的窗口；颜色、开关、拖动结束走 immediate */
 export const DEBOUNCE_MS = 300
@@ -115,19 +125,23 @@ export function requestRender(
   // 计算图表的坐标合同随面板走（/1 面板 undefined，身份与请求形状不变）
   const renderProfile = panel.chartFrame?.renderProfile
   // 项目代际在**排渲染这一刻**取：防抖窗口里切了项目的话，到点那一次整个作废
-  const epoch = renderEpoch()
   const owner = captureProjectEpoch(renderEpoch)
   const loadSeq = useDocumentStore.getState().loadSeq
   const reservation = store.get(key)
   const render = store.render
   const ticket = { key, fileId, panelId: panel.id }
-  const observed = isLiveRenderVariant(fileId, key)
+  const live = () => isLiveRenderVariant(fileId, key)
+  const epoch = {
+    epoch: renderEpoch(),
+    sameDocument: () => loadSeq === useDocumentStore.getState().loadSeq,
+    live: live() ? live : undefined,
+    hasFile: () => renderCanvases().some(objects => objects.some(o => o.type === 'panel' && o.fileId === fileId)),
+  }
   const release = () => {
     const state = useRenderStore.getState()
     if (state.byKey[key] === reservation && !state.stopped[fileId]) state.patch(key, { wantPatches: null })
   }
-  const wanted = () => loadSeq === useDocumentStore.getState().loadSeq &&
-    (!observed || isLiveRenderVariant(fileId, key))
+  const wanted = () => epoch.sameDocument() && (epoch.live?.() ?? true)
   const fire = () => {
     if (!owner.still()) return
     if (!wanted()) return release()

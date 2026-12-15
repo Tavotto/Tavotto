@@ -41,7 +41,6 @@ import { observeFigureExecution, observeFigureOriginAdoption } from '@/lib/figur
 import { recordFigureExecutionProof } from '@/lib/figureExecutionProof'
 import { resolvePreview, VECTOR_PREVIEW, type PreviewMetadata } from '@/lib/previewBudget'
 import { useAssetStore } from '@/store/assetStore'
-import { useDocumentStore } from '@/store/documentStore'
 import { cancelPreviewTasks, pruneScheduledRenders } from '@/store/previewQueue'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
@@ -284,14 +283,12 @@ export function hasRenderVariant(objects: readonly CanvasObject[], fileId: strin
   return objects.some(o => o.type === 'panel' && o.fileId === fileId && renderKeyOf(o) === key)
 }
 
-/** 当前画布的权威是 doc；canvases 中当前页的镜像可能仍是上一次保存时的值。 */
-export function renderCanvases(active?: readonly CanvasObject[]): readonly (readonly CanvasObject[])[] {
-  const { doc, canvases, activeCanvasId } = useDocumentStore.getState()
-  return [active ?? doc.objects, ...canvases.filter(c => c.id !== activeCanvasId).map(c => c.objects)]
-}
-
-export function isLiveRenderVariant(fileId: string, key: string): boolean {
-  return renderCanvases().some(objects => hasRenderVariant(objects, fileId, key))
+/** 只有调度器知道请求来自哪份文档。回包先核对这份文档与仍在使用的变体。 */
+interface PreviewOwner {
+  epoch: number
+  sameDocument: () => boolean
+  live?: () => boolean
+  hasFile: () => boolean
 }
 
 /** Display history is confined to one historical input; ordinary Python keeps its original index. */
@@ -430,7 +427,7 @@ export interface RenderState {
     patches: unknown[],
     previewDpi?: number,
     policy?: RenderRequestPolicy,
-    epoch?: number,
+    epoch?: number | PreviewOwner,
     artifactValidation?: AdoptionGuard | null,
     /** 缺省 foreground；`neighbour` 见 `lib/renderPurpose`（调度只住 `renderScheduler`，别处不要传）。 */
     purpose?: RenderPurpose,
@@ -492,8 +489,7 @@ const inflight = new Map<
     busy: boolean
     fileId: string
     /** 只有调度器的画布预览才随消费者离开而失效；显式请求（写回等）有自己的所有者。 */
-    previewOnly: boolean
-    loadSeq: number
+    preview?: PreviewOwner
     project: ReturnType<typeof captureProjectEpoch>
     unused?: boolean
     /** 同键排在后面的调用方也要等整条链落定，不能把「已经排队」当成渲染完成。 */
@@ -842,7 +838,10 @@ export const useRenderStore = create<RenderState>((set, get) => ({
   render: async (fileId, patches, previewDpi, policy, epoch, artifactValidation, purpose = 'foreground', chart, chartSource, figureOrigin, renderProfile) => {
     // 排渲染时的项目已经不是当前项目：连请求都不发（发出去 pj 是新项目的，
     // 渲染的却是旧项目的 fileId 与 patches）
-    if (epoch !== undefined && epoch !== projectEpoch) return
+    const preview = typeof epoch === 'object' ? epoch : undefined
+    const expectedEpoch = typeof epoch === 'number' ? epoch : preview?.epoch
+    if (expectedEpoch !== undefined && expectedEpoch !== projectEpoch) return
+    if (preview && !preview.sameDocument()) return
     // 完整 JSON 请求身份在入队时冻结；调用方后续换模型不能改写在途请求。
     if (chart || chartSource !== undefined || figureOrigin !== undefined) {
       const snapshot = JSON.parse(renderRequestIdentity(patches, chart, chartSource, figureOrigin, renderProfile)) as { patches: unknown[]; chart?: PanelChartState; chart_source?: ChartSourceRef; figure_origin?: FigureOrigin }
@@ -858,17 +857,16 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // 而显得最新，把 latest 拽回去（撤销之后画面弹回对齐后的样子）。
     let seq = ++requestSeq
     const epochAtStart = projectEpoch
-    const loadSeq = useDocumentStore.getState().loadSeq
     const previous = inflight.get(key)
-    if (previous && (!previous.project.still() || (previous.previewOnly && previous.loadSeq !== loadSeq))) {
+    if (previous && (!previous.project.still() || (previous.preview && !previous.preview.sameDocument()))) {
       discardRender(key)
     }
     const slot = inflight.get(key) ?? {
-      fileId, busy: false, previewOnly: epoch !== undefined, loadSeq, project: captureProjectEpoch(), queued: null,
+      fileId, busy: false, preview, project: captureProjectEpoch(), queued: null,
     }
     const ownsSlot = () => epochAtStart === projectEpoch && inflight.get(key) === slot
     inflight.set(key, slot)
-    if (epoch === undefined) slot.previewOnly = false
+    if (!preview) slot.preview = undefined
     slot.unused = false
     if (slot.busy) {
       // 同一变体的重复请求：只有 dpi 可能不同（patches 相同才是同一个键），
@@ -889,20 +887,19 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     // A 的问题不摆到 B 上）。同一条纪律：请求序号挡旧响应、发请求那一刻的 pj 挡串项目。
     const projectAtStart = currentProjectId()
     const executionOwner = slot.project
-    const observed = slot.previewOnly && isLiveRenderVariant(fileId, key)
     // React 的清理 effect 可能晚于回包。提交前重读文档，不能只依赖上一轮 prune。
     const canAdopt = (allowHistory = false) => {
       if (!ownsSlot()) return false
-      if (!executionOwner.still() || (slot.previewOnly && loadSeq !== useDocumentStore.getState().loadSeq)) {
+      if (!executionOwner.still() || (slot.preview && !slot.preview.sameDocument())) {
         slot.unused = true
         return false
       }
-      if (slot.previewOnly && observed) slot.unused = !isLiveRenderVariant(fileId, key)
+      if (slot.preview?.live) slot.unused = !slot.preview.live()
       if (!slot.unused) return true
       // 撤销到已缓存的版本：飞回来的普通预览仍可供重做。只进自己的历史键，
       // 不更新显示退路、执行凭证或文件级状态。最后一张面板关闭后也不再留存。
       return allowHistory && !artifactValidation && !chart && !figureOrigin &&
-        renderCanvases().some(objects => objects.some(o => o.type === 'panel' && o.fileId === fileId))
+        slot.preview?.hasFile() === true
     }
 
     try {
@@ -1384,7 +1381,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
     const closed = new Set([...mountedFiles].filter(file => !consumers.has(file)))
     mountedFiles = consumers
     for (const [key, slot] of inflight) {
-      if (!slot.previewOnly) continue
+      if (!slot.preview) continue
       slot.unused = !live.has(key)
       if (!slot.unused) continue
       slot.queued = null

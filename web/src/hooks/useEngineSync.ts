@@ -16,8 +16,8 @@ import {
   useDocumentStore,
   type TxnAnchor,
 } from '@/store/documentStore'
-import { exactPanelRender, panelRender, renderCanvases, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
-import { hasScheduledRender, requestRender } from '@/store/renderScheduler'
+import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
+import { hasScheduledRender, renderCanvases, requestRender } from '@/store/renderScheduler'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
