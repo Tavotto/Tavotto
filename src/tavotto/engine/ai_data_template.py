@@ -817,6 +817,28 @@ def field_limits(cs):
     return lo, hi, False
 
 
+def matrix_data(header, rows, x, ys):
+    """热图的数据（ADR 0178 修订 2026-12-15）：每行一个对象（名字在 `x` 列）、每列一个样本，格子里是原值——不聚类、不标准化、不改行列次序。
+    不是数的格子记 NaN（规则只对完整的矩阵给热图）。→ `{"names": 行名, "cols": 列名, "z": 行 × 列, "lo" / "hi": 色阶两端}`；
+    色阶取数据的最小 / 最大（sciviz G-023：不凭有负数就用发散色图），全部相同时两端各拉开一点。"""
+    xi = header.index(x)
+    idx = [header.index(c) for c in ys]
+    names, z = [], []
+    for r in rows:
+        names.append(r[xi].strip())
+        line = []
+        for i in idx:
+            kind, v = parse_cell(r[i])
+            line.append(v if kind == "numeric" else float("nan"))
+        z.append(line)
+    flat = [v for line in z for v in line if v == v]
+    lo, hi = (min(flat), max(flat)) if flat else (0.0, 1.0)
+    if lo == hi:
+        pad = abs(lo) * 0.5 or 1.0
+        lo, hi = lo - pad, hi + pad
+    return {"names": names, "cols": list(ys), "z": z, "lo": lo, "hi": hi}
+
+
 def field_spacing(xs, ys, w, h, xlim, ylim):
     """点与它最近的邻点的距离的中位数，量的是**画出来的**尺寸（pt）：坐标区 `w` × `h` pt、范围 `xlim` / `ylim`。用格子哈希找最近邻，近线性；
     重合的点（距离 0）不算；点太多时只抽一部分点当「查询点」（邻点仍从全部点里找）。不到两个有效点回 0。"""
@@ -1976,6 +1998,7 @@ RUNTIME_FUNCTIONS = (
     paired_segments,
     paired_cells,
     field_data,
+    matrix_data,
     field_key,
     field_grid,
     field_limits,
@@ -2325,6 +2348,24 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or recipe.orient == "h"
     ):  # 构成图只有宽表这一种写法：一层、一个类别列 + 几个部分列（`validate_recipe` 同一口径）
         raise TemplateError("template_option_unsupported", "composition")
+    if recipe.family == "matrix" and (
+        len(recipe.layers) != 1
+        or recipe.layers[0].mark != "heatmap"
+        or recipe.x is None
+        or len(recipe.y) < 2
+        or recipe.scale != "linear"
+        or recipe.group
+        or recipe.facet
+        or recipe.unit
+        or recipe.stack
+        or recipe.err is not None
+        or recipe.numcat
+        or recipe.keep_levels
+        or recipe.cells
+        or recipe.orient == "h"
+        or _merge_of(entry) is not None
+    ):  # 热图只有「名字列 + 几个数值列、原值上色」这一种写法（`heatmap_columns` 同一口径）
+        raise TemplateError("template_option_unsupported", "matrix")
     if recipe.paired != (
         recipe.family == "paired"
     ):  # 配对标记只属于配对族（`validate_recipe` 同一口径）
@@ -2693,6 +2734,7 @@ MARKS_RELATIONSHIP = ("points", "fit_line", "identity_line", "field_map")
 MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "points")
 MARKS_COMPOSITION = ("stacked_bar", "bar")
 MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
+MARKS_MATRIX = ("heatmap",)
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2702,6 +2744,7 @@ MARKS_RENDERED = {
     "distribution": MARKS_DISTRIBUTION,
     "composition": MARKS_COMPOSITION,
     "paired": MARKS_PAIRED,
+    "matrix": MARKS_MATRIX,
 }
 
 
@@ -3309,6 +3352,48 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
 
+def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
+    """热图（ADR 0178 修订 2026-12-15）：每行一个对象、每列一个样本，颜色表示原值，带色条；第一行在最上面。
+    亮度单调的顺序色图（sciviz G-022）、色阶取数据的最小 / 最大（G-023：中点要有语义，不凭有负数就发散）；不聚类、不标准化。"""
+    is_xlsx = _is_xlsx(entry)
+    L = _header(entry, recipe, data_rel, "热图", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    tag = _layer_tags(recipe)[0]
+    units = {u for u in (adf.column_unit(c, entry.summary) for c in recipe.y) if u}
+    L += [
+        f"X = {recipe.x!r}",
+        f"COLS = {list(recipe.y)!r}",
+        f"CLABEL = {(next(iter(units)) if len(units) == 1 else '')!r}",
+        f"CMAP = {FIELD_SEQUENTIAL_CMAP!r}",
+    ]
+    L += ["", "", "def main():"]
+    main_at = len(L)
+    L += ["    from mpl_toolkits.axes_grid1 import make_axes_locatable", ""]
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += ["    d = matrix_data(header, rows, X, COLS)"]
+    L += _rc_lines(style, False)
+    L += [
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    art = ax.pcolormesh(",
+        '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,',
+        f"        label=make_label({tag!r}),",
+        "    )",
+        "    ax.set_xticks([i + 0.5 for i in range(len(d['cols']))])",
+        "    ax.set_xticklabels(d['cols'])",
+        "    ax.set_yticks([i + 0.5 for i in range(len(d['names']))])",
+        "    ax.set_yticklabels(d['names'])",
+        "    ax.tick_params(length=0)",
+        "    ax.invert_yaxis()",
+        "    bar = fig.colorbar(art, cax=make_axes_locatable(ax).append_axes('right', size='4%', pad=0.08))",
+        "    if CLABEL:",
+        "        bar.set_label(CLABEL)",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     if recipe_mod.is_field_recipe(recipe):
         return _render_field(entry, recipe, data_rel, stem, style)
@@ -3751,6 +3836,7 @@ RENDERERS = {
     "distribution": _render_distribution,
     "composition": _render_composition,
     "paired": _render_paired,
+    "matrix": _render_matrix,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4110,7 +4196,20 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_composition(values, recipe)
     if recipe.family == "paired":
         return _expected_paired(values, recipe)
+    if recipe.family == "matrix":
+        return _expected_matrix(values, recipe)
     return _expected_trend(values, recipe)
+
+
+def _expected_matrix(values, recipe) -> list[dict]:
+    """热图的色阵：行 × 列、原值，与脚本调用同一个 `matrix_data`（`pcolormesh` 的数组按行展开，第一行画在最上面靠反转纵轴，不翻数据）。"""
+    d = matrix_data(values.columns, values.rows, recipe.x, list(recipe.y))
+    flat = [v for line in d["z"] for v in line]
+    if not flat:
+        return []
+    return [
+        _entry(make_label(_layer_tags(recipe)[0]), "array", flat, (len(d["z"]), len(d["cols"])))
+    ]
 
 
 def _expected_paired(values, recipe) -> list[dict]:
