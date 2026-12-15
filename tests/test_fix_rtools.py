@@ -836,6 +836,23 @@ def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkey
     assert ctx.r_runtime["rscript"] == first and "changed" not in ctx.r_runtime
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+def test_set_r_runtime_remembers_the_stable_link_not_the_cellar_path(tmp_path, monkeypatch):
+    from tavotto.engine import rruntime
+
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
+    real = tmp_path / "brew" / "Cellar" / "r" / "4.6.2" / "bin" / "Rscript"
+    real.parent.mkdir(parents=True)
+    real.write_text("", encoding="utf-8")
+    real.chmod(0o755)
+    link = tmp_path / "brew" / "bin" / "Rscript"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    result = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": str(real)})
+    assert not result.is_error, result.content
+    assert rruntime.remembered(ctx.project_root, "plot.R")["rscript"] == str(link)
+
+
 @pytest.mark.parametrize(
     "args,code",
     [
@@ -1315,3 +1332,33 @@ def test_without_any_rscript_the_tools_point_to_asking_for_r(tmp_path, monkeypat
     result = run_tool(REGISTRY["read_r_environment"], ctx, {})
     assert result.code == "interpreter_not_executable"
     assert "ask_user_to_install with id `r_runtime`" in result.content
+
+
+def test_r_platform_note_gives_examples_for_the_users_system_only():
+    mac = fixsession.r_platform_note("darwin")
+    assert "/opt/homebrew/bin/Rscript" in mac and "Cellar" in mac and "Program Files" not in mac
+    win = fixsession.r_platform_note("win32")
+    assert r"C:\Program Files\R\R-4.4.1\bin\Rscript.exe" in win and "homebrew" not in win
+    assert "/usr/bin/Rscript" in fixsession.r_platform_note("linux")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+def test_stable_rscript_prefers_the_path_link_over_the_versioned_cellar_path(tmp_path):
+    from tavotto.engine import rlocate
+
+    real = tmp_path / "opt" / "Cellar" / "r" / "4.6.2" / "bin" / "Rscript"
+    real.parent.mkdir(parents=True)
+    real.write_text("#!/bin/sh\n")
+    real.chmod(0o755)
+    link = tmp_path / "opt" / "bin" / "Rscript"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    assert rlocate.stable_rscript(str(real)) == str(link)
+    # 链接指向别的 R：不替用户换
+    other = tmp_path / "opt" / "Cellar" / "r" / "4.5.0" / "bin" / "Rscript"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/bin/sh\n")
+    other.chmod(0o755)
+    assert rlocate.stable_rscript(str(other)) == str(other)
+    # 不是 Cellar 路径：原样
+    assert rlocate.stable_rscript(str(link)) == str(link)

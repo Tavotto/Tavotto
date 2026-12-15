@@ -1939,6 +1939,45 @@ class NativeSessionRegistry:
                     self._routes[key] = session.session_id
         return rejected
 
+    def takeover_candidates(self, session: NativeSession) -> list[NativeSession]:
+        """桌面端新运行可以接管的旧会话（ADR 0021 §9.2 修订，#2981）。
+
+        只在**三件事同时成立**时才算：旧会话与新会话同为桌面拥有（`owned` 与启动身份 `spec` 都在——终端 /
+        外部会话永远不接管）、是**同一个脚本**（路由键相同且 `spec.target` 一致）、
+        并且旧会话**停在屏障上**（`barrier`：脚本已跑到取图点停下、等人编辑，用户看到的是
+        「已停下，N 张图可以编辑」）。仍在跑（running_script / continuing 等）的不接管，照旧
+        报 `native_asset_conflict`；已终态的本来就不占路由。
+        """
+        if session.owned is None or session.spec is None:
+            return []
+        out: list[NativeSession] = []
+        with self._lock:
+            for desc in session.descriptors:
+                if not isinstance(desc, dict):
+                    continue
+                key = self.route_key(
+                    session.project_root, desc.get("script", ""), desc.get("stem", "")
+                )
+                holder = self._routes.get(key)
+                if holder is None or holder == session.session_id:
+                    continue
+                other = self._sessions.get(holder)
+                if (
+                    other is not None
+                    and other not in out
+                    and other.owned is not None
+                    and other.spec is not None
+                    and other.spec.target == session.spec.target
+                    and other.state == BARRIER
+                    and other.alive()
+                ):
+                    out.append(other)
+        return out
+
+    def evict(self, session_id: str) -> None:
+        """旧会话已被结束 / 接管：立刻放掉它占的路由（不等它的终态事件走到 `_changed`）。"""
+        self._drop_routes(session_id)
+
     def route_for(self, project_root: str, script: str, stem: str) -> NativeSession | None:
         """logical asset → **还活着的**那条会话；没有就 None（= offline）。
 

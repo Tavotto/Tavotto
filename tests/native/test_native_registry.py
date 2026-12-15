@@ -311,6 +311,93 @@ def test_route_binds_and_resolves(runner, session):
     assert nativesession.REGISTRY.route_for("/p", "figure.py", "Fig2") is None
 
 
+class _FakeOwned:
+    finished = False
+    confirmed = True
+
+    def cancel(self):
+        self.finished = True
+        return {"confirmed": True}
+
+
+def _desktop(session, target="figure.py"):
+    from types import SimpleNamespace
+
+    session.owned = _FakeOwned()
+    session.spec = SimpleNamespace(target=target)
+    return session
+
+
+def _two_built(runner, *, first_desktop, second_desktop, second_target="figure.py"):
+    first = nativesession.REGISTRY.attach(descriptor("a" * 32), connect=runner.connect)
+    other = FakeRunner()
+    second = nativesession.REGISTRY.attach(descriptor("b" * 32), connect=other.connect)
+    if first_desktop:
+        _desktop(first)
+    if second_desktop:
+        _desktop(second, second_target)
+    _built(runner, first)
+    assert nativesession.REGISTRY.bind_assets(first) == []
+    _built(other, second)
+    return first, second, other
+
+
+def _cleanup(first, second, other):
+    first.shutdown()
+    second.shutdown()
+    nativesession.REGISTRY.forget(first.session_id)
+    nativesession.REGISTRY.forget(second.session_id)
+    other.close()
+
+
+def test_desktop_rerun_takes_over_a_desktop_session_stopped_at_the_barrier(runner):
+    """#2981：同一脚本、同为桌面拥有、旧的停在屏障上——新运行接管，不报 asset conflict。"""
+    first, second, other = _two_built(runner, first_desktop=True, second_desktop=True)
+    try:
+        cands = nativesession.REGISTRY.takeover_candidates(second)
+        assert cands == [first]
+        first.cancel_owned()
+        nativesession.REGISTRY.evict(first.session_id)
+        assert nativesession.REGISTRY.bind_assets(second) == []
+        assert nativesession.REGISTRY.route_for("/p", "figure.py", "Fig1") is second
+    finally:
+        _cleanup(first, second, other)
+
+
+@pytest.mark.parametrize(
+    ("first_desktop", "second_desktop", "second_target"),
+    [
+        (False, True, "figure.py"),  # 旧的是终端 / 外部会话
+        (True, False, "figure.py"),  # 新的不是桌面运行
+        (True, True, "other.py"),  # 不是同一个脚本
+    ],
+)
+def test_takeover_never_applies_to_foreign_or_other_script_sessions(
+    runner, first_desktop, second_desktop, second_target
+):
+    first, second, other = _two_built(
+        runner,
+        first_desktop=first_desktop,
+        second_desktop=second_desktop,
+        second_target=second_target,
+    )
+    try:
+        assert nativesession.REGISTRY.takeover_candidates(second) == []
+        assert nativesession.REGISTRY.bind_assets(second) == ["Fig1"]
+    finally:
+        _cleanup(first, second, other)
+
+
+def test_takeover_skips_a_session_that_is_still_running(runner):
+    first, second, other = _two_built(runner, first_desktop=True, second_desktop=True)
+    try:
+        first.state = nativesession.RUNNING_SCRIPT
+        assert nativesession.REGISTRY.takeover_candidates(second) == []
+        assert nativesession.REGISTRY.bind_assets(second) == ["Fig1"]
+    finally:
+        _cleanup(first, second, other)
+
+
 def test_native_asset_conflict_is_reported_not_silently_taken(runner):
     """两个终端跑同一个脚本：**后来的不抢现有面板**（ADR 0021 §9.2）。
 
