@@ -80,6 +80,17 @@ def test_echoing_the_heatmap_roles_back_keeps_the_heatmap(project):
     assert "heatmap" not in codes(other)
 
 
+def test_confirming_independent_samples_keeps_the_heatmap(project):
+    out = run(project, GENES, "画个热图", design="independent")
+    assert codes(out)[0] == "heatmap"
+
+
+def test_a_heatmap_request_stays_first_when_the_words_also_imply_a_purpose(project):
+    cols = ["s1", "s2", "s3", "s4", "s5", "s6"]
+    out = run(project, GENES, "用热图看分布", x="none", y=cols, group="none")
+    assert codes(out)[0] == "heatmap" and out["items"][0]["recommended"], codes(out)
+
+
 @pytest.mark.parametrize(
     "text",
     [

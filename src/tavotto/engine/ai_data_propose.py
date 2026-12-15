@@ -2338,6 +2338,12 @@ def _propose(
     purpose = purpose_mod.resolve(res.items, asked_purpose) if res.items else None
     if purpose is not None:
         res = replace(res, items=purpose.items)
+    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
+    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
+    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
+        heat = [c for c in res.items if c.code == "heatmap"]
+        if heat:
+            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
 
     gl = _group_levels_of(
         res,

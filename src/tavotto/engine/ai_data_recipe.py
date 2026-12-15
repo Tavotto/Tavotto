@@ -4813,7 +4813,8 @@ def _with_heatmap(
     found = heatmap_columns(values)
     if (
         found is None
-        or confirmed.design is not None
+        # 只有确认成配对 / 重复测量才不给（那是同一对象的前后，热图读不出配对）；确认「彼此独立」不影响（Codex #2963）
+        or confirmed.design in ("paired", "repeated")
         or any(c.recipe.family == "matrix" for c in cands.items)
         or not _heatmap_picks_ok(picks, *found)
     ):
