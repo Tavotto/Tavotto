@@ -19,7 +19,7 @@ import threading
 import time
 from bisect import bisect_left
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import lru_cache, wraps
 
 import matplotlib as mpl
@@ -6241,7 +6241,7 @@ def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -
         return _build_manifest(state, stem, arm, timings=timings)
 
 
-def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
+def prepare_preview(state: FigState, *, timings: dict | None = None, frame_paint=None) -> None:
     """Prepare the same layout prerequisites without measuring a discarded manifest.
 
     The final preview manifest is measured from the SVG renderer by
@@ -6254,7 +6254,11 @@ def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
         renderer = _ensure_agg_canvas(fig)
         with pathgeom.in_frame(fig, renderer) as frame:
             if frame.active:
-                with fig._cm_set(layout_engine="none"), image_pixels_skipped(fig):  # noqa: SLF001
+                with (
+                    fig._cm_set(layout_engine="none"),  # noqa: SLF001
+                    image_pixels_skipped(fig),
+                    frame_paint() if frame_paint is not None else nullcontext(),
+                ):
                     fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             measured = time.perf_counter() if timings is not None else 0.0

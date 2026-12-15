@@ -189,6 +189,23 @@ def _standard_methods(value, known, names):
     )
 
 
+@contextmanager
+def _disposable_layout(fig, renderer):
+    canvas = fig.canvas
+
+    def frame_paint():
+        # adjust_bbox can change the dimensions and replace the Agg renderer.
+        # Disable only that new scratch buffer, never nest on the same instance.
+        if fig.canvas is canvas and not canvas.callbacks.callbacks.get("draw_event"):
+            framed = canvas.get_renderer()
+            if framed is not renderer and type(framed) is RendererAgg:
+                return framed._draw_disabled()  # noqa: SLF001
+        return nullcontext()
+
+    with renderer._draw_disabled():  # noqa: SLF001
+        yield frame_paint
+
+
 def _layout_paint(fig):
     """Keep the full Agg layout draw but omit writes to a disposable pixel buffer.
 
@@ -203,7 +220,7 @@ def _layout_paint(fig):
         renderer = fig.canvas.get_renderer()
         if type(renderer) is RendererAgg:
             # As in Figure.draw_without_rendering, still run every artist's draw().
-            return renderer._draw_disabled()  # noqa: SLF001
+            return _disposable_layout(fig, renderer)
     except Exception:  # noqa: BLE001 — introspection is optional, the real draw must still run
         pass
     return nullcontext()
@@ -1981,9 +1998,10 @@ class LiveFigureSession:
         state = self.states[stem]
         self.out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
-        with _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext():
+        paint = _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext()
+        with paint as frame_paint:
             layout_entered = time.perf_counter()
-            manifest_mod.prepare_preview(state, timings=timings)
+            manifest_mod.prepare_preview(state, timings=timings, frame_paint=frame_paint)
             layout_leaving = time.perf_counter()
         t1 = time.perf_counter()
         if timings is not None:

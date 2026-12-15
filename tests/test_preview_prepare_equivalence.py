@@ -121,18 +121,22 @@ def run(kind, session_type):
     ax.legend(loc='lower right')
     ax.set_title('An editable title')
     events = []
-    if kind=='callback':
+    if kind in ('callback','frame-callback'):
         def observe(evt):
             if type(evt.renderer) is RendererAgg:
                 pixels = memoryview(evt.renderer.buffer_rgba()).cast('B')
                 events.append(min(pixels[::4]))
         fig.canvas.mpl_connect('draw_event', observe)
-    if kind=='custom':
+    if kind in ('custom', 'frame-custom'):
         line = ax.lines[0]
         original = line.draw
         line.draw = lambda renderer: original(renderer)
     session.add_figure('f', fig, worker.figsession.figcapture.SOURCE_SAVEFIG)
     session.instrument_all()
+    if kind.startswith('frame'):
+        from matplotlib.transforms import Bbox
+        width, height = (5., 3.) if kind=='frame-same' else (5.25, 3.125)
+        worker.figsession.pathgeom.set_frame(fig, Bbox.from_bounds(-.1, -.05, width, height))
     events.clear()
     paints = []
     draw = RendererAgg.draw_text
@@ -145,17 +149,17 @@ def run(kind, session_type):
         preview = len(paints)
         fig.canvas.draw()
         assert len(paints) > preview, 'Agg drawing remained disabled after the preview'
-    if kind=='callback':
+    if kind in ('callback','frame-callback'):
         assert len(events) >= 2 and all(p<255 for p in events)
     assert res['svg'] and res['manifest'] and not res.get('warnings')
     return preview, (res['svg'], res['manifest'])
 
-for kind in ['normal','callback','custom','constrained']:
+for kind in ['normal','callback','custom','constrained','frame-callback','frame-custom','frame-same','frame']:
     count, expected = run(kind, live)
     observed, actual = run(kind, worker.SafeSession)
     assert count > 0, (kind, 'live surface')
     assert actual == expected, (kind, 'SVG or manifest changed')
-    assert (observed == 0) == (kind=='normal'), (kind, observed)
+    assert (observed == 0) == (kind in ('normal','frame-same','frame')), (kind, observed)
 
 # Distinct artists share the same composite and clip transforms. A layout
 # check may visit one identity once, but never trust it on the next call.
