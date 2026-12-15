@@ -16040,7 +16040,13 @@ def api_pro_quick_layout_plan():
         LOG.info("一键排版没有排好: %s", exc)
         retired = rollback()
         return jsonify(
-            {"ok": False, "code": exc.code, "refs": list(exc.refs), "replay_required": retired}
+            {
+                "ok": False,
+                "code": exc.code,
+                "refs": list(exc.refs),
+                **({"why": exc.why} if exc.why else {}),
+                "replay_required": retired,
+            }
         )
     except (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError) as exc:
         LOG.warning("一键排版途中渲染失败: %s", exc)

@@ -4471,6 +4471,8 @@ export interface QuickLayoutGrid {
   row_ratios: number[]
   /** 主图跨格（ADR 0235，组件 pro_api 2）：`{图: [占几行, 占几列]}`；没有跨格 = 缺席 */
   spans?: Record<string, [number, number]>
+  /** 每行撑满栏宽的网格（组件 2026-12-14 起）：每行几张；`cols` 是各行张数的最小公倍数拆出的刻度，说版面用 `max(per_row)` */
+  per_row?: number[]
 }
 
 /** 意图的处置：`applied` 排成了没有；`tier` 1 = 开源侧骨架、2 = 组件原生、0 = 核对不过；`dropped` 档 1 做不到而略去的；`reason` 没排成的原因码 */
@@ -4517,8 +4519,8 @@ export type QuickLayoutResponse =
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
-  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席 */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -4562,8 +4564,10 @@ function isQuickLayoutGrid(g: unknown): boolean {
         (rc) =>
           Array.isArray(rc) && rc.length === 2 && Number.isInteger(rc[0]) && rc[0] >= 1 && rc[0] <= rows && Number.isInteger(rc[1]) && rc[1] >= 1 && rc[1] <= cols,
       ))
+  const perRowOk = g.per_row === undefined || (Array.isArray(g.per_row) && g.per_row.length === rows && g.per_row.every(isCount))
   return (
     spansOk &&
+    perRowOk &&
     isWeights(g.col_ratios, cols) &&
     isWeights(g.row_ratios, rows) &&
     Object.values(g.cells).every(
@@ -4580,7 +4584,12 @@ function isQuickLayoutGrid(g: unknown): boolean {
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
   if (body.ok === false)
-    return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code) && (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr)))
+    return (
+      isStr(body.code) &&
+      QUICK_LAYOUT_FAILURES.has(body.code) &&
+      (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
+      (body.why === undefined || body.why === 'legend_overlap')
+    )
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
