@@ -6,12 +6,12 @@
  * 被测应用里的引擎环境两种——正常（有中文回退链）与 `TAVOTTO_CJK_FALLBACK=0`（一张中文字体都没有）。
  * 真浏览器、真后端、真 matplotlib。截图存 TAVOTTO_E2E_SHOTS（给了才存）。
  */
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { startApp, test, waitForDocumentReady, type RunningApp } from './fixtures'
+import { liveElementBox, startApp, test, waitForDocumentReady, type RunningApp } from './fixtures'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 const NOTO = path.join(REPO, 'src', 'tavotto', 'resources', 'fonts', 'noto', 'NotoSansSC-Regular.otf')
@@ -172,21 +172,14 @@ test.describe('自动重画落地前后的点击（#2736）', () => {
   })
   test.afterAll(async () => app?.stop())
 
-  test('重画写入 figure.frame 之后那次渲染在飞时点曲线：不落空，渲染落定后选中它', async ({ page }) => {
-    // 把带 savefig 的渲染都拖慢 2.5 s：试画一次、写入文档后的再渲染一次，后一次在飞的那段就是命中层的 syncing 空档，
-    // 这样空档的长短不看机器快慢（真实空档约 170 ms）。不是把重画关掉——重画照常落地
+  test('自动重画前后都可立即点曲线，字号定稿期间的点击也不落空', async ({ page }) => {
+    const held: Route[] = []
     await page.route('**/api/engine/render*', async (route) => {
-      if ((route.request().postData() ?? '').includes('"savefig"')) await new Promise((r) => setTimeout(r, 2_500))
-      await route.fallback()
+      const { patches } = route.request().postDataJSON()
+      if (patches?.some((p: { prop: string }) => p.prop === 'frame')) held.push(route)
+      else await route.fallback()
     })
-    await openProject(app, page)
-    await page.locator(CARD).dblclick()
-    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
-    // 重画已写进文档（状态行出现），随后再渲染一次：命中层进入 syncing
-    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
-    await expect(page.locator('[data-authority="syncing"]')).toHaveCount(1)
-    // 点击目标从画面上的 SVG 里算（旧图仍挂在画布上）：曲线中点
-    const hit = await page.evaluate(() => {
+    const midpoint = () => page.evaluate(() => {
       const svg = document.querySelector('[data-element-svg] svg')
       const g = [...(svg?.querySelectorAll('g[id]') ?? [])].find((n) => /\.lines_\d+$/.test(n.id))
       const path = g?.querySelector('path') as SVGPathElement | null
@@ -195,21 +188,45 @@ test.describe('自动重画落地前后的点击（#2736）', () => {
       const p = path.getPointAtLength(path.getTotalLength() / 2)
       return { gid: g.id, x: p.x * ctm.a + p.y * ctm.c + ctm.e, y: p.x * ctm.b + p.y * ctm.d + ctm.f }
     })
-    expect(hit, 'syncing 期间画布上仍挂着旧图，应能算出曲线上的点').not.toBeNull()
+    const selected = (gid: string) => expect(page.locator(`[data-inspector-panel] [data-prop][data-gid="${gid}"]`).first())
+      .toBeVisible({ timeout: 15_000 })
+    const ready = page.locator('[data-authority="ready"]')
+    await openProject(app, page)
+    await page.locator(CARD).dblclick()
+    await expect(page.locator(OBJECT)).toBeAttached({ timeout: 30_000 })
+    // 阻塞后台转换，直接点击首图。回包前就应有属性，提交后选区不变。
+    await expect.poll(() => held.length, { timeout: 90_000 }).toBe(1)
+    expect(held[0].request().postDataJSON().include_figure_execution).toBe(true)
+    await expect(ready).toHaveCount(1)
+    const first = await midpoint()
+    expect(first).not.toBeNull()
+    await page.mouse.click(first!.x, first!.y)
+    await selected(first!.gid)
+    await held.shift()!.continue()
+    await expect(page.getByText(REDRAWN).last()).toBeVisible({ timeout: 90_000 })
+    await expect(ready).toHaveCount(1)
+    await selected(first!.gid)
+    expect(held).toHaveLength(0)
+
+    // #2736 的补选仍要覆盖。用户确实改变字号时，新几何尚未到达。
+    const title = await liveElementBox(page, 'axes_0.title')
+    await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
+    await selected('axes_0.title')
+    const input = page.locator('[data-inspector-prop="fontsize"]')
+    await input.fill('16')
+    await input.press('Enter')
+    await expect.poll(() => held.length, { timeout: 30_000 }).toBe(1)
+    expect(held[0].request().postDataJSON().patches).toContainEqual(
+      expect.objectContaining({ gid: 'axes_0.title', prop: 'fontsize', value: 16 }),
+    )
+    await expect(page.locator('[data-authority="syncing"]')).toHaveCount(1)
+    const hit = await midpoint()
+    expect(hit, '等待新图时仍应能从画布算出曲线上的点').not.toBeNull()
     await page.mouse.click(hit!.x, hit!.y)
-    // 渲染落定：命中层就绪，之前落空的那一下补做选中——属性页里有这条曲线自己的属性行
-    await expect(page.locator('[data-authority="ready"]')).toHaveCount(1, { timeout: 30_000 })
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => [
-            ...new Set(
-              [...document.querySelectorAll('[data-inspector-panel] [data-prop][data-gid]')].map((n) => n.getAttribute('data-gid')),
-            ),
-          ]),
-        { timeout: 15_000, message: '渲染落定后，syncing 期间点的那条曲线应被选中（属性页出现它的属性行）' },
-      )
-      .toContain(hit!.gid)
+    await held.shift()!.continue()
+    await expect(ready).toHaveCount(1, { timeout: 30_000 })
+    await selected(hit!.gid)
+    expect(held).toHaveLength(0)
   })
 })
 
