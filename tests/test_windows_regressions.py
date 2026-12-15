@@ -5077,19 +5077,30 @@ class TestDeviceKeyWriteStates:
         lic.sign_body({"op": "activate", "ts": 1})
         assert len(key.read_bytes()) == 32 and len(_broken(key.parent)) == 1
 
-    @pytest.mark.parametrize("share", [0, 1], ids=["no-share", "share-read"])
-    def test_held_open_key_is_never_replaced(self, tmp_path, monkeypatch, share):
-        # 实测：被别的句柄占着（不共享 / 只共享读），读与 replace 都失败（replace_failed，EACCES / winerror 5）。
+    def test_exclusively_held_key_is_never_replaced(self, tmp_path, monkeypatch):
+        # 实测：被别的句柄不共享占着，读与 replace 都失败（replace_failed，EACCES / winerror 5）。
         # 占着的可能是有效密钥：不覆盖、不改名，回 local_storage；释放后原密钥仍可用。
         lic, key = _key_slot(tmp_path, monkeypatch)
         key.parent.mkdir(parents=True)
         key.write_bytes(bytes(range(32)))
         monkeypatch.setattr(lic.time, "sleep", lambda s: None)
-        release = _held_open(key, access=0x80000000, share=share)
+        release = _held_open(key, access=0x80000000, share=0)
         try:
             with pytest.raises(lic.diagsend._Failure) as e:
                 lic.sign_body({"op": "activate", "ts": 1})
             assert e.value.code == "local_storage"
+        finally:
+            release()
+        assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
+
+    def test_key_held_open_for_read_sharing_is_used_as_is(self, tmp_path, monkeypatch):
+        # 实测：别的句柄只读且共享读时，读得出来：直接用原密钥，不写、不改名
+        lic, key = _key_slot(tmp_path, monkeypatch)
+        key.parent.mkdir(parents=True)
+        key.write_bytes(bytes(range(32)))
+        release = _held_open(key, access=0x80000000, share=1)
+        try:
+            lic.sign_body({"op": "activate", "ts": 1})
         finally:
             release()
         assert key.read_bytes() == bytes(range(32)) and _broken(key.parent) == []
