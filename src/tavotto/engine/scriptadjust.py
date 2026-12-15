@@ -2184,11 +2184,6 @@ def _translate(
             steps.append((p, stmt))
         except (_Unsupported, KeyError, TypeError, ValueError, IndexError):
             residual.append(p)
-    # 单个框的居中留作重放了：项目级居中也留下，由引擎在同一轮里一起定（脚本里先带上项目默认、重放再按单个框改，
-    # 落的不是同一个框样式——单个框的那条在引擎里认不出块写下的居中样式）
-    if any(r["prop"] == "bbox_centering" for r in residual):
-        residual += [p for p, _ in steps if tags.get(id(p)) == "default_centering"]
-        steps = [(p, st) for p, st in steps if tags.get(id(p)) != "default_centering"]
     # 整页 / 子图大小留给重放时，靠落笔那一刻的刻度算的几条跟着留下（`_RESHAPES_AXES`）；轴的大小要到
     # 画出来才定的（`_sized_at_draw`）也一样
     reshaped = any(r["prop"] in _RESHAPES_AXES for r in residual)
@@ -2302,6 +2297,12 @@ def _translate(
         ):
             kept.remove((p, stmt))
             residual.append(p)
+    # 单个框的居中留作重放了：项目级居中也留下，由引擎在同一轮里一起定（脚本里先带上项目默认、重放再按单个框改，
+    # 落的不是同一个框样式——单个框的那条在引擎里认不出块写下的居中样式）。**放在一切「跟着留下」之后**：
+    # 副本 / 按几何定位等规则会在上面把单个框的居中拉进 residual（Codex #2992 P2）
+    if any(r["prop"] == "bbox_centering" for r in residual):
+        residual += [p for p, _ in kept if tags.get(id(p)) == "default_centering"]
+        kept = [(p, st) for p, st in kept if tags.get(id(p)) != "default_centering"]
     # 同一张图上的所有改名合成一条：先把每个对象都按原 label / 位置认出来，再统一改。分开写的话第一条改完，
     # 后一条按原 label 找（A→B、B→C）就会撞上刚改好的那个。语句从 patch 和选择器现拼，不从语句文本里切
     renames = [(p, stmt) for p, stmt in kept if tags.get(id(p)) == "rename"]

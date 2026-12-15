@@ -207,3 +207,34 @@ def test_a_figure_without_visible_boxes_exports_the_script_unchanged(tmp_path):
     adjusted, _, _ = _edited_matches_hot(tmp_path, [DEFAULT], script=BARE)
     assert not adjusted.written
     assert not adjusted.residual
+
+
+def test_the_default_stays_with_a_box_held_back_late(monkeypatch):
+    """单个框的居中在 `_translate` 很晚才被拉进重放（副本 / 按几何定位一类的连带规则）：项目默认也得一起留下，
+    不许脚本里先带上默认、重放再改那一个框（Codex #2992 P2）。连带规则用替身模拟「最后一轮才挪」。"""
+    own = _p(ROUND, "bbox_centering", "layout")
+    els = {
+        ROUND: {
+            "gid": ROUND,
+            "role": "text",
+            "editable": [{"prop": "bbox_visible", "type": "bool", "value": True}],
+        }
+    }
+    real = scriptadjust._hold_copies
+
+    def late(live, residual, patches):
+        moved = [(p, st) for p, st in live if p is own]
+        for item in moved:
+            live.remove(item)
+            residual.append(item[0])
+        return real(live, residual, patches) or bool(moved)
+
+    monkeypatch.setattr(scriptadjust, "_hold_copies", late)
+    steps, residual = scriptadjust._translate(
+        [DEFAULT, own], {"elements": list(els.values())}, "utf-8"
+    )
+    assert {(r["gid"], r["prop"]) for r in residual} == {
+        ("figure", "text_box_centering"),
+        (ROUND, "bbox_centering"),
+    }
+    assert not steps
