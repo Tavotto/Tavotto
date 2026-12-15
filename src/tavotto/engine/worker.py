@@ -356,12 +356,66 @@ def _coretext_font_paths() -> list[str] | None:
 
 
 @contextlib.contextmanager
+def _observe_system_faces(fm, paths):
+    """Measure already open faces of unchanged system files, for this import only."""
+    original = getattr(fm, "ttfFontProperty", None)
+    add = getattr(getattr(fm, "FontManager", None), "addfont", None)
+    if (
+        getattr(original, "__globals__", None) is not vars(fm)
+        or getattr(add, "__globals__", None) is not vars(fm)
+        or not hasattr(add, "__code__")
+    ):
+        yield
+        return
+
+    # The complete engine load below reuses this stdlib-only module. Keep user modules
+    # with the same name out of this import, and the private copy out of their namespace.
+    catalog = bridgeboot.load_engine_modules(str(HERE), ("fontmetadata",)).fontmetadata
+    owner = threading.get_ident()
+    stamps = {}
+    for path in paths:
+        catalog.font_file_key(path, 0, stamps=stamps)
+
+    def observe(*args, **kwargs):
+        entry = original(*args, **kwargs)
+        try:
+            if (
+                len(args) == 1
+                and not kwargs
+                and threading.get_ident() == owner
+                and sys._getframe(1).f_code is add.__code__
+                and len(catalog.imported) < 4096
+            ):
+                face = args[0]
+                index = catalog.entry_face_index(entry)
+                key = catalog.font_file_key(entry.fname, index)
+                if (
+                    len(key) == 6
+                    and stamps.get(key[0]) == key[1:-1]
+                    and index == getattr(face, "face_index", 0)
+                    and os.fspath(face.fname) == os.fspath(entry.fname)
+                ):
+                    catalog.imported[key] = catalog.measure(face, require_complete=True)
+        except Exception:
+            # Failure of the optional observation must never remove a Matplotlib entry.
+            pass
+        return entry
+
+    fm.ttfFontProperty = observe
+    try:
+        yield
+    finally:
+        fm.ttfFontProperty = original
+
+
+@contextlib.contextmanager
 def _macos_font_probe():
     """Only during the initial font_manager import. No changes to saved dependencies or PATH."""
     if sys.platform != "darwin" or _CORETEXT_XOPTION not in sys._xoptions:
         yield
         return
     check_output = subprocess.check_output
+    observers = contextlib.ExitStack()
     owner = threading.get_ident()
 
     def query(*args, **kwargs):
@@ -387,6 +441,8 @@ def _macos_font_probe():
 
                     paths = _coretext_font_paths()
                     if paths:
+                        with contextlib.suppress(Exception):
+                            observers.enter_context(_observe_system_faces(fm, paths))
                         return plistlib.dumps(
                             [{"_items": [{"path": p} for p in paths]}], fmt=plistlib.FMT_BINARY
                         )
@@ -400,6 +456,7 @@ def _macos_font_probe():
         yield
     finally:
         subprocess.check_output = check_output
+        observers.close()
 
 
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
@@ -507,8 +564,8 @@ def _bundled_ttf_entries(font_manager) -> list:
     return out
 
 
-#: safe worker 要装进私有包的引擎模块——**整条平铺 import 闭包**，一次装完
-#: （safe 档不像 native 那样要分两阶段避开 matplotlib：这里 matplotlib 本来就先 import）。
+#: 完整的平铺 import 闭包。首次扫描可能已经在这个私有包中装了纯标准库的
+#: fontmetadata；load_engine_modules 会复用它，不会装两份。
 _ENGINE_MODULES = (
     "executionfact",
     "inputdeclaration",
@@ -522,6 +579,7 @@ _ENGINE_MODULES = (
     "colorbarmodel",
     "legendmodel",
     "manifest_fields",
+    "fontmetadata",
     "mixedtext",
     "overrides",
     "seriesrole",

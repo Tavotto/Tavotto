@@ -208,7 +208,17 @@ entries = sorted(
 )
 assert entries and any(str(Path(p).resolve()).startswith("/System/Library/Fonts/") for p, *_ in entries)
 import matplotlib as mpl
-print(json.dumps({"reports": len(seen), "has_probe": hasattr(fm, "_get_macos_fonts"),
+observed = 0
+if sys.argv[1] == "worker":
+    catalog = worker._PKG.fontmetadata
+    assert fm.ttfFontProperty.__name__ == "ttfFontProperty"
+    assert "fontmetadata" not in sys.modules
+    for key, earlier in catalog.imported.items():
+        fresh = worker._PKG.overrides.open_font_face(key[0], key[-1])
+        assert earlier == catalog.measure(fresh)
+        observed += 1
+print(json.dumps({"reports": len(seen), "observed": observed,
+                  "has_probe": hasattr(fm, "_get_macos_fonts"),
                   "version": mpl.__version__, "faces": len(entries),
                   "digest": hashlib.sha256(json.dumps(entries).encode()).hexdigest()}))
 """
@@ -239,7 +249,87 @@ print(json.dumps({"reports": len(seen), "has_probe": hasattr(fm, "_get_macos_fon
     expected = native["version"] in shipped or native["has_probe"]
     assert native.pop("reports") == int(expected)
     assert worker.pop("reports") == 0
+    assert native.pop("observed") == 0
+    observed = worker.pop("observed")
+    if native["version"] in shipped:
+        assert observed > 0
     assert native == worker
+
+
+def test_imported_font_measurements_are_bound_to_file_face_and_thread(tmp_path):
+    """A TTC's other face, an unrelated call or later replacement cannot inherit old coverage."""
+    check = """\
+import sys, threading
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from tavotto.engine import worker
+
+catalog = worker._PKG.fontmetadata
+manifest = worker._PKG.manifest
+assert "fontmetadata" not in sys.modules
+catalog.imported.clear()
+path = Path(sys.argv[1]).resolve() / "family.ttc"
+path.write_bytes(b"old")
+other = path.with_name("other.ttc")
+other.write_bytes(b"other")
+fm = ModuleType("matplotlib.font_manager")
+exec('''
+def ttfFontProperty(font):
+    return font.entry
+class FontManager:
+    def addfont(self, font):
+        return ttfFontProperty(font)
+''', fm.__dict__)
+original = fm.ttfFontProperty
+manager = fm.FontManager()
+def face(p, i):
+    item = SimpleNamespace(fname=str(p), index=i)
+    return SimpleNamespace(entry=item, fname=str(p), face_index=i, get_sfnt=lambda: {},
+        get_charmap=lambda: {65: 1}, get_char_index=lambda cp: int(i == 1 and cp == 0x4E2D))
+latin, other_face = face(path, 0), face(path, 1)
+class Stop(Exception):
+    pass
+try:
+    with worker._observe_system_faces(fm, [str(path)]):
+        assert fm.ttfFontProperty(latin) is latin.entry
+        thread = threading.Thread(target=manager.addfont, args=(latin,))
+        thread.start()
+        thread.join(10)
+        assert not thread.is_alive()
+        unrelated = face(other, 0)
+        assert manager.addfont(unrelated) is unrelated.entry
+        def denied():
+            raise OSError("transient")
+        for operation in ("get_sfnt", "get_charmap"):
+            broken = face(path, 0)
+            setattr(broken, operation, denied)
+            assert manager.addfont(broken) is broken.entry
+        assert not catalog.imported
+        assert manager.addfont(latin) is latin.entry
+        assert manager.addfont(other_face) is other_face.entry
+        assert len(catalog.imported) == 2
+        path.write_bytes(b"replacement")
+        assert manager.addfont(latin) is latin.entry
+        assert len(catalog.imported) == 2
+        raise Stop
+except Stop:
+    pass
+assert fm.ttfFontProperty is original
+keys = sorted(catalog.imported)
+assert len(keys)==2
+assert manifest._face_metadata(keys[0]) == (True, {})
+assert manifest._face_metadata(keys[1]) == (False, {})
+assert not catalog.imported
+new = catalog.font_file_key(path, 0)
+assert new != keys[0] and manifest._face_metadata(new) == (False, {})
+"""
+    subprocess.run(
+        [WORKER_PY, *runtime.worker_args(bundled=True), "-c", check, str(tmp_path)],
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        timeout=180,
+        check=True,
+        text=True,
+    )
 
 
 def test_native_font_probe_is_scoped_and_uses_original_query_on_failure(tmp_path):

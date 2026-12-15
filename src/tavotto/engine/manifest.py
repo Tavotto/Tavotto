@@ -17,8 +17,6 @@ import re
 import sys
 import threading
 import time
-from bisect import bisect_left
-from collections.abc import Iterable
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache, wraps
 
@@ -55,6 +53,7 @@ from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
 import figrelations
+import fontmetadata
 import mixedtext
 import pathgeom
 import seriesrole
@@ -168,7 +167,6 @@ from overrides import (
     entry_face_index,
     errorbar_linewidth_members,
     fallback_tail,
-    font_display_labels,
     font_display_names,
     font_face_index,
     font_file_key,
@@ -2093,58 +2091,23 @@ def _installed_font_families(_generation: tuple) -> tuple[str, ...]:
     return tuple(sorted(names, key=lambda n: (n.casefold(), n)))
 
 
-# Script ranges for the explicit Chinese-font choice. Fullwidth ASCII letters and
-# digits are deliberately excluded; they follow the primary face when present.
-_CHINESE_FONT_RANGES = (
-    (0x2E80, 0x2FFF),
-    (0x3000, 0x303F),
-    (0x3100, 0x312F),
-    (0x31A0, 0x31EF),
-    (0x3400, 0x4DBF),
-    (0x4E00, 0x9FFF),
-    (0xF900, 0xFAFF),
-    (0xFE30, 0xFE4F),
-    (0xFF01, 0xFF0F),
-    (0xFF1A, 0xFF20),
-    (0xFF3B, 0xFF40),
-    (0xFF5B, 0xFF60),
-    (0xFFE0, 0xFFE6),
-    (0x20000, 0x2EE5F),
-    (0x2F800, 0x2FA1F),
-    (0x30000, 0x3347F),
-)
-
-
-def _has_chinese_font_codepoint(codepoints: Iterable[int]) -> bool:
-    # FT2Font doesn't promise a sorted cmap. Check the first key at or above
-    # each lower bound instead of testing every glyph against all ranges.
-    points = sorted(codepoints)
-    for start, end in _CHINESE_FONT_RANGES:
-        i = bisect_left(points, start)
-        if i < len(points) and points[i] <= end:
-            return True
-    return False
+# The same rule is used while collecting metadata at import and on later file opens.
+_CHINESE_FONT_RANGES = fontmetadata._CHINESE_FONT_RANGES
+_has_chinese_font_codepoint = fontmetadata._has_chinese_font_codepoint
 
 
 @lru_cache(maxsize=4096)
 def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
+    earlier = fontmetadata.imported.pop(key, None)
+    if earlier is not None:
+        return earlier
     try:
         # Coverage scans touch every installed face; do not retain FT2Font objects
         # in the rendering cache. Cache only the decision and localized labels.
         face = open_font_face(key[0], key[-1])
     except (RuntimeError, ValueError, OSError):
         return False, {}
-    try:
-        labels = font_display_labels(face)
-    except (RuntimeError, ValueError, OSError):
-        labels = {}
-    try:
-        # Common CJK fonts can be rejected before allocating their huge cmaps.
-        if any(face.get_char_index(cp) for cp in (0x4E2D, 0x6587, 0x3001, 0x3002, 0xFF0C, 0x20000)):
-            return False, labels
-        return not _has_chinese_font_codepoint(face.get_charmap()), labels
-    except (RuntimeError, ValueError, OSError):
-        return False, labels
+    return fontmetadata.measure(face)
 
 
 def installed_latin_only_families() -> tuple[str, ...]:
