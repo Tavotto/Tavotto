@@ -156,6 +156,46 @@ for kind in ['normal','callback','custom','constrained']:
     assert count > 0, (kind, 'live surface')
     assert actual == expected, (kind, 'SVG or manifest changed')
     assert (observed == 0) == (kind=='normal'), (kind, observed)
+
+# Distinct artists share the same composite and clip transforms. A layout
+# check may visit one identity once, but never trust it on the next call.
+from matplotlib.transforms import Affine2D, CompositeGenericTransform
+
+fs = worker.figsession
+fig = Figure(figsize=(4, 3))
+FigureCanvasAgg(fig)
+ax = fig.subplots()
+leaf = Affine2D()
+shared = CompositeGenericTransform(leaf, ax.transData)
+for i in range(12):
+    ax.plot([0, 1], [i, 1], transform=shared)
+renderer = fig.canvas.get_renderer()
+original = fs._standard_methods
+seen = []
+def check(item, known, methods):
+    if item is leaf:
+        seen.append(item)
+    return original(item, known, methods)
+
+with patch.object(fs, '_standard_methods', check):
+    with fs._layout_paint(fig):
+        assert 'draw_text' in vars(renderer)
+    assert seen == [leaf], len(seen)
+    leaf.get_affine = lambda: leaf
+    try:
+        with fs._layout_paint(fig):
+            assert 'draw_text' not in vars(renderer), 'changed transform was reused'
+        for prove in (fs._require_editable_artifact_figure, fs._require_static_artifact_figure):
+            try:
+                prove(fig)
+            except fs.ArtifactSourceUnavailable as exc:
+                assert exc.reason == 'unsupported_render_state'
+            else:
+                raise AssertionError('accepted a user transform')
+    finally:
+        del leaf.get_affine
+    with fs._layout_paint(fig):
+        assert 'draw_text' in vars(renderer)
 """
     engine = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
     subprocess.run(

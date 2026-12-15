@@ -199,7 +199,7 @@ def _layout_paint(fig):
     if type(fig.canvas) is not FigureCanvasAgg:
         return nullcontext()
     try:
-        _require_editable_artifact_figure(fig)
+        _require_artifact_figure(fig, _edit_artist_profile, layout_only=True)
         renderer = fig.canvas.get_renderer()
         if type(renderer) is RendererAgg:
             # As in Figure.draw_without_rendering, still run every artist's draw().
@@ -287,7 +287,11 @@ def _fixed_title_preview(state, manifest):
 
 
 def _static_transform(transform):
-    pending, seen = [transform], set()
+    return _static_transforms([transform])
+
+
+def _static_transforms(roots):
+    pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
         if item is None or id(item) in seen:
@@ -403,7 +407,7 @@ def _require_editable_artifact_figure(fig):
     _require_artifact_figure(fig, _edit_artist_profile)
 
 
-def _require_artifact_figure(fig, artist_profile):
+def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     if type(fig) is not Figure or not _standard_methods(
         fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS
     ):
@@ -439,6 +443,10 @@ def _require_artifact_figure(fig, artist_profile):
                     isinstance(item, ScalarFormatter) and item.get_useLocale()
                 ):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
+    # Only the preliminary layout paint may batch this walk. Axes, ticks and
+    # labels share transform subgraphs. Hold ephemeral roots alive and inspect
+    # their final contents once, discarding all identities before the draw.
+    roots = []
     pending, seen, outside_profile = [fig], set(), False
     while pending:
         art = pending.pop()
@@ -450,18 +458,16 @@ def _require_artifact_figure(fig, artist_profile):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if not _standard_stale_callback(art.stale_callback) or art._callbacks.callbacks:
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if not all(
-            _static_transform(value)
-            for value in (
-                art.get_transform(),
-                art.get_clip_box(),
-                art.get_clip_path(),
-            )
-        ):
+        transforms_used = (art.get_transform(), art.get_clip_box(), art.get_clip_path())
+        if layout_only:
+            roots.extend(transforms_used)
+        elif not all(_static_transform(value) for value in transforms_used):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
+    if layout_only and not _static_transforms(roots):
+        raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")
 
