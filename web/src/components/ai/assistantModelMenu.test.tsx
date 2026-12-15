@@ -55,10 +55,20 @@ const mount = async () => {
   await act(async () => root!.render(<TooltipProvider><AssistantPanel /></TooltipProvider>))
   await settle()
 }
-const q = <T extends Element = HTMLElement>(sel: string) => host.querySelector<T>(sel)
-const input = () => q<HTMLTextAreaElement>('[data-ai-input]')!
-const pill = () => q<HTMLElement>('[data-ai-pill="model"]')!
-const menu = () => document.body.querySelector<HTMLElement>('[data-popover]')
+/** 单例选择器：恰好一个才返回，0 个或多个都让测试当场失败（不静默取第一个） */
+const one = <T extends Element>(root: ParentNode, sel: string): T => {
+  const all = root.querySelectorAll<T>(sel)
+  expect(all, `${sel} 应恰好一个`).toHaveLength(1)
+  return all[0]!
+}
+const q = <T extends Element = HTMLElement>(sel: string) => one<T>(host, sel)
+const input = () => q<HTMLTextAreaElement>('[data-ai-input]')
+const pill = () => q<HTMLElement>('[data-ai-pill="model"]')
+const menu = () => {
+  const all = document.body.querySelectorAll<HTMLElement>('[data-popover]')
+  expect(all.length).toBeLessThanOrEqual(1)
+  return all[0] ?? null
+}
 const openMenu = async () => {
   await act(async () => {
     pill().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }))
@@ -74,7 +84,7 @@ const typeText = async (text: string) => {
   })
 }
 const pick = async (model: string) => {
-  const item = document.body.querySelector<HTMLElement>(`[data-ai-model-item="${model}"]`)!
+  const item = one<HTMLElement>(document.body, `[data-ai-model-item="${model}"]`)
   await act(async () => item.click())
   await settle()
 }
@@ -135,13 +145,33 @@ describe('模型菜单（#2900）', () => {
   })
 })
 
+describe('模型菜单打开时切到目标 / 范围', () => {
+  it('点「目标」芯片：模型菜单收起，目标弹层保持打开，焦点不被抢回输入框', async () => {
+    await mount()
+    await openMenu()
+    expect(menu()).toBeTruthy()
+    const chip = q<HTMLElement>('[data-ai-target]')
+    await act(async () => {
+      chip.focus()
+      chip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }))
+      chip.click()
+    })
+    await settle()
+    await new Promise((r) => setTimeout(r, 50))
+    await settle()
+    expect(chip.getAttribute('data-state')).toBe('open')
+    expect(menu()).toBeTruthy()
+    expect(document.activeElement).not.toBe(input())
+  })
+})
+
 describe('开关一次模型菜单之后发送（#2899）', () => {
   it('选好型号、输入、单击发送：一次点击就发出一次请求', async () => {
     await mount()
     await openMenu()
     await pick('ds-reason')
     await typeText('把线条加粗')
-    await act(async () => q('[data-ai-send="send"]')!.click())
+    await act(async () => q('[data-ai-send="send"]').click())
     await settle()
     expect(aiRun).toHaveBeenCalledOnce()
     expect(input().value).toBe('')

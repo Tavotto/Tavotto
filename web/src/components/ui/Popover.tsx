@@ -109,15 +109,15 @@ export function Popover({
             // 与 Dialog 相同：焦点已交给层外有效元素就不抢回，否则保留 Radix 的正常归还。
             const content = e.currentTarget
             if (!(content instanceof HTMLElement)) return
+            const now = content.ownerDocument.activeElement
+            if (now instanceof HTMLElement && now !== content.ownerDocument.body && now.isConnected && !content.contains(now)) {
+              e.preventDefault()
+              return
+            }
             const target = returnFocusTo?.()
             if (target) {
               e.preventDefault()
               target.focus()
-              return
-            }
-            const now = content.ownerDocument.activeElement
-            if (now instanceof HTMLElement && now !== content.ownerDocument.body && now.isConnected && !content.contains(now)) {
-              e.preventDefault()
             }
           }}
           onKeyDown={(e) => e.stopPropagation()}
