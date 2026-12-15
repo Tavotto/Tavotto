@@ -183,6 +183,7 @@ assert worker._repair_incomplete_font_registry() is False
 def test_first_bundled_import_preserves_the_real_system_faces_without_running_a_report(tmp_path):
     """Match the same host's Matplotlib inventory, including TTC faces, in two empty caches."""
     import json
+    from pathlib import Path
 
     code = """\
 import hashlib, json, subprocess, sys
@@ -206,7 +207,9 @@ entries = sorted(
      str(e.variant), str(e.stretch)) for e in fm.fontManager.ttflist
 )
 assert entries and any(str(Path(p).resolve()).startswith("/System/Library/Fonts/") for p, *_ in entries)
-print(json.dumps({"reports": len(seen), "faces": len(entries),
+import matplotlib as mpl
+print(json.dumps({"reports": len(seen), "has_probe": hasattr(fm, "_get_macos_fonts"),
+                  "version": mpl.__version__, "faces": len(entries),
                   "digest": hashlib.sha256(json.dumps(entries).encode()).hexdigest()}))
 """
 
@@ -226,7 +229,15 @@ print(json.dumps({"reports": len(seen), "faces": len(entries),
         )
 
     native, worker = measure("native"), measure("worker")
-    assert native.pop("reports") == 1
+    # Older user installations (including our minimum 3.8) already use just the
+    # system directories. Never claim a speedup there. In the shipped versions
+    # require positive evidence of the original query before testing its removal.
+    lock = Path(__file__).resolve().parents[1] / "packaging" / "runtime-lock.json"
+    targets = json.loads(lock.read_text(encoding="utf-8"))["targets"]
+    shipped = {v["packages"]["matplotlib"] for k, v in targets.items() if k.startswith("macos-")}
+    assert shipped
+    expected = native["version"] in shipped or native["has_probe"]
+    assert native.pop("reports") == int(expected)
     assert worker.pop("reports") == 0
     assert native == worker
 
