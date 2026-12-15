@@ -6294,6 +6294,19 @@ _FIG_CENTERING = "_mm_text_box_centering"
 _IMPLICIT_CENTERING = "_mm_implicit_centering"
 #: 项目默认只管脚本原样就是这两种的框（**确切类型**：子类、larrow 等自定义样式是用户自己处理过的，不动）。
 _DEFAULT_CENTERED_STYLES = (BoxStyle.Round, BoxStyle.Square)
+#: 图上的记号：上一轮项目默认带上过至少一个框（没有就不必遍历去撤）。
+_IMPLICIT_ANY = "_mm_implicit_centering_any"
+
+
+def _figure_texts(fig) -> list:
+    """图里全部 `Text`（`findobj` 与块同一种遍历）。**只在用到项目默认时才走**：遍历会调用脚本可能改写过的
+    `get_children`（ADR 0150 的配对判定要求零 override 时不碰它们）；改写坏了的遍历会抛——那就当没有可管的框，
+    块里同样退回（`scriptadjust._bbox_default`）。"""
+    try:
+        return fig.findobj(Text)
+    except Exception:  # noqa: BLE001 — 脚本的 Artist 子类坏了不该让整张图画不出来
+        return []
+
 
 HANDLERS[("figure", "text_box_centering")] = (
     lambda f: getattr(f, _FIG_CENTERING, "layout"),
@@ -6303,7 +6316,10 @@ HANDLERS[("figure", "text_box_centering")] = (
 
 def _default_centering_clear(fig) -> None:
     """撤回上一轮项目默认带上的居中（框回到脚本原样的样式类型，内边距 / 圆角不动）。"""
-    for t in fig.findobj(Text):
+    if not getattr(fig, _IMPLICIT_ANY, False):
+        return
+    setattr(fig, _IMPLICIT_ANY, False)
+    for t in _figure_texts(fig):
         p = t.get_bbox_patch()
         if p is not None and getattr(p, _IMPLICIT_CENTERING, False):
             setattr(p, _IMPLICIT_CENTERING, False)
@@ -6320,7 +6336,7 @@ def _default_centering_apply(state, new: dict) -> None:
         for gid, prop in new
         if prop == "bbox_centering" and (a := state.resolve(gid)) is not None
     }
-    for t in fig.findobj(Text):
+    for t in _figure_texts(fig):
         p = t.get_bbox_patch()
         if p is None or id(t) in own:
             continue
@@ -6329,6 +6345,7 @@ def _default_centering_apply(state, new: dict) -> None:
         setattr(p, _BBOX_TEXT, t)
         _boxstyle_set(p, centering="glyph")
         setattr(p, _IMPLICIT_CENTERING, True)
+        setattr(fig, _IMPLICIT_ANY, True)
 
 
 # ---------------------------------------------------------------------------

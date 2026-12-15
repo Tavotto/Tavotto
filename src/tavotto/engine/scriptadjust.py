@@ -1852,7 +1852,11 @@ def _bbox_default(fig):
     from matplotlib.patches import BoxStyle
     from matplotlib.text import Text
 
-    for t in fig.findobj(Text):
+    try:
+        texts = fig.findobj(Text)
+    except Exception:  # a broken Artist subclass in the script: leave every box as it is, like the editor
+        texts = []
+    for t in texts:
         patch = t.get_bbox_patch()
         if patch is None or getattr(patch, "_tv_centering_own", False):
             continue
