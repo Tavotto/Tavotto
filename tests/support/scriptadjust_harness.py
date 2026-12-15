@@ -351,6 +351,7 @@ TEST_MODULES = (
     "test_script_adjust_heldout_a",
     "test_script_adjust_heldout_b",
     "test_script_adjust_copy",
+    "test_text_box_project_default",
 )
 
 

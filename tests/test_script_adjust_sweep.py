@@ -55,6 +55,8 @@ _DEDICATED: dict[tuple[str, str], str] = {
         (cls, "bbox_centering"): "test_block_bbox_matches_the_engine"
         for cls in ("text", "legend_text")
     },
+    # 分期 3 的项目默认：manifest 里没有它（前端按项目字段落），扫描采不到；修改后的 .py 在全新 worker 里与热态逐像素比
+    ("figure", "text_box_centering"): "test_the_edited_script_draws_what_the_editor_shows",
 }
 
 

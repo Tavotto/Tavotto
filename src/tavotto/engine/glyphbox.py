@@ -106,8 +106,10 @@ def _span(text, y0: float, height: float) -> tuple[float, float]:
     ls = getattr(text, "get_linespacing", None)
     ls = ls() if callable(ls) else None
     lines = s.split("\n")
-    below = -_probe(text, s, fig).y0  # 末行基线到框底
-    above = _probe(text, lines[0], fig).y1  # 首行基线到框顶（单行的排法）
+    full = _probe(text, s, fig)
+    below = -full.y0  # 末行基线到框底
+    # 首行基线到框顶（单行的排法）；单行时就是同一个框，省一次排版（每次绘制每个框都要量）
+    above = (full if len(lines) == 1 else _probe(text, lines[0], fig)).y1
     if len(lines) > 1 and ls == "normal":
         above += _line_gap(text.get_fontproperties(), fig.dpi) / 2
     refs = [r for r, k in (("H", "west"), ("中", "cjk")) if k in kinds] or ["H"]

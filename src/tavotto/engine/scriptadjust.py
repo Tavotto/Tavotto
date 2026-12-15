@@ -283,6 +283,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
     ("figure", "facecolor"): "{o}.set_facecolor({v})",
+    # 项目级「文字上下居中」（ADR 0241 分期 3）：块末尾一句 `_bbox_default(fig)`，见 `_statement` / `_translate`
+    ("figure", "text_box_centering"): None,
     **{("collection", p): t for p, t in _SHAPE.items()},
     **{("collection", p): t for p, t in _KEYED.items()},
     ("collection", "label"): "{o}.set_label({v})",
@@ -923,6 +925,12 @@ def _statement(
         obj = _mappable({e["gid"]: e for e in manifest.get("elements", [])}, gid, prop)
     if cls in ("text", "legend_text") and prop.startswith("stroke_"):
         return _stroke_statement(el, gid, obj, patches, encoding)
+    if (cls, prop) == ("figure", "text_box_centering"):
+        if value != "glyph":
+            raise _Unsupported(
+                prop
+            )  # `layout` 等于没有这一条，`_translate` 已经略过；别的值引擎也不认
+        return "_bbox_default(fig)"
     if cls in ("text", "legend_text") and prop.startswith("bbox_"):
         return f"_bbox({obj}, {prop[len('bbox_') :]!r}, {_literal(value, encoding)})"
     if cls == "arrowpatch" and prop == "arrowstyle" and value == "custom":
@@ -964,6 +972,7 @@ def _rank(prop: str, kind: str | None) -> float:
     6. 单条刻度文字：引擎的第 8 档（`_RANK_TICK_TEXT`），把整条轴冻成固定刻度，必须在定位之后；
     7. 示意线样式：写在「脚本原样 + 这几条」上；
     8. 改名（`label`）：最后落。
+    9. 项目级文字上下居中（`_bbox_default`）：在一切之后，按此刻的图现算（图例重建、副本、现建的框都已落定）。
 
     图内副本（`copy_of`，ADR 0207）的创建语句排在**全部**属性语句之前（档位 -1，`kind == "copy"`）：先建出对象，
     后面的修改才有地方落，副本也才拿得到脚本原样的源。引擎的 `_RANK_COPY` 在几何组之后、其余之前；脚本侧写得进的
@@ -977,6 +986,10 @@ def _rank(prop: str, kind: str | None) -> float:
     if kind == "copy":
         # 图内副本的创建语句：先于一切属性语句（含它自己的源上的修改），副本才拿到脚本原样的样式
         return -1
+    if kind == "default_centering":
+        # 项目级居中（ADR 0241 分期 3）：引擎在整轮落定之后才带上（`overrides._default_centering_apply`），
+        # 跳过单个框写了 `centering` 的——那些语句得先落
+        return 9
     if kind == "rename":
         return 8  # 曲线靠原 label 认（`_line`）、图例色块靠 label 对（`_with_legend`、重排）：改名要在所有别的语句之后
     if prop in ("xscale", "yscale"):
@@ -1000,6 +1013,8 @@ def _kind(cls: str, prop: str) -> str | None:
     """这条 override 的语句属于哪一档（按 (cls, prop) 定，见 `_rank`）。"""
     if cls == "text" and prop == COPY_PROP:
         return "copy"
+    if (cls, prop) == ("figure", "text_box_centering"):
+        return "default_centering"
     if prop == "label" and cls in ("line", "collection", "bar_series", "stem_series"):
         return "rename"  # 色条的标签是 set_ylabel，不在此列
     if cls == "legend" and prop in _LEGEND_REBUILD:
@@ -1742,8 +1757,9 @@ def _tv_glyph_span(text, y0, height):
         ls = getattr(text, "get_linespacing", None)
         ls = ls() if callable(ls) else None
         lines = s.split("\\n")
-        below = -_tv_glyph_probe(text, s, fig).y0
-        above = _tv_glyph_probe(text, lines[0], fig).y1
+        full = _tv_glyph_probe(text, s, fig)
+        below = -full.y0
+        above = (full if len(lines) == 1 else _tv_glyph_probe(text, lines[0], fig)).y1
         if len(lines) > 1 and ls == "normal":
             above += _tv_glyph_gap(text.get_fontproperties(), fig.dpi) / 2
         refs = [r for r, k in (("H", "west"), ("\\u4e2d", "cjk")) if k in kinds] or ["H"]
@@ -1810,6 +1826,7 @@ def _bbox(t, prop, value):
             rounded = bool(value)
         else:
             centering = value
+            patch._tv_centering_own = True  # this box says for itself; the project default leaves it alone
         if centering == "glyph":
             patch.set_boxstyle(_tv_glyph_style(rounded, pad, t))
         elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
@@ -1827,6 +1844,25 @@ def _bbox(t, prop, value):
         patch.set_linewidth(float(value))
     else:
         getattr(patch, "set_" + prop)(value)
+
+
+def _bbox_default(fig):
+    # Project default (new Tavotto projects): every text box whose script style is a plain round / square box
+    # is centred on its letters, unless the box set "centering" itself above. Custom styles are left alone.
+    from matplotlib.patches import BoxStyle
+    from matplotlib.text import Text
+
+    for t in fig.findobj(Text):
+        patch = t.get_bbox_patch()
+        if patch is None or getattr(patch, "_tv_centering_own", False):
+            continue
+        style = patch.get_boxstyle()
+        base, written = getattr(patch, "_tv_script_boxstyle", None) or (None, None)
+        if base is None or (style is not base and style is not written):
+            base = style
+        if type(base) in (BoxStyle.Round, BoxStyle.Square):
+            _bbox(t, "centering", "glyph")
+            patch._tv_centering_own = False
 
 
 class _SolidHead:
@@ -2102,6 +2138,21 @@ def _cmap_group(p: dict, els: dict) -> str:
     return (els.get(p["gid"]) or {}).get("mappable_gid") or p["gid"]
 
 
+def _default_centering_is_noop(p: dict, els: dict) -> bool:
+    """项目级居中这一条对画面没有作用：值是 `layout`（= 没有这一条），或图里没有一个看得见的文字底框。
+
+    新建项目的每张图都带着它（ADR 0241 分期 3）：一张没有底框的图什么都没改，导出的脚本应当就是原样。"""
+    if (str(p["gid"]), p["prop"]) != ("figure", "text_box_centering"):
+        return False
+    if p["value"] != "glyph":
+        return True
+    return not any(
+        f.get("prop") == "bbox_visible" and f.get("value") is True
+        for e in els.values()
+        for f in e.get("editable") or ()
+    )
+
+
 def _translate(
     patches: list[dict], manifest: dict, encoding: str
 ) -> tuple[list[tuple[str, str]], list[dict]]:
@@ -2113,6 +2164,8 @@ def _translate(
     tags: dict[int, str | None] = {}
     made = {str(p["gid"]) for p in patches if p["prop"] == COPY_PROP}
     for p in patches:
+        if _default_centering_is_noop(p, els):
+            continue  # 写不写画面都一样：不为它给脚本加一段块，也不留作重放
         try:
             el = els.get(p["gid"])
             if _COPY_GID.match(str(p["gid"])) and p["gid"] not in made:
@@ -2127,6 +2180,11 @@ def _translate(
             steps.append((p, stmt))
         except (_Unsupported, KeyError, TypeError, ValueError, IndexError):
             residual.append(p)
+    # 单个框的居中留作重放了：项目级居中也留下，由引擎在同一轮里一起定（脚本里先带上项目默认、重放再按单个框改，
+    # 落的不是同一个框样式——单个框的那条在引擎里认不出块写下的居中样式）
+    if any(r["prop"] == "bbox_centering" for r in residual):
+        residual += [p for p, _ in steps if tags.get(id(p)) == "default_centering"]
+        steps = [(p, st) for p, st in steps if tags.get(id(p)) != "default_centering"]
     # 整页 / 子图大小留给重放时，靠落笔那一刻的刻度算的几条跟着留下（`_RESHAPES_AXES`）；轴的大小要到
     # 画出来才定的（`_sized_at_draw`）也一样
     reshaped = any(r["prop"] in _RESHAPES_AXES for r in residual)
