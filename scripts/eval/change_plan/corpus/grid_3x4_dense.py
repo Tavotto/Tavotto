@@ -26,7 +26,3 @@ def main():
         ax.text(0.05, 0.08, f"n = {i + 3}", transform=ax.transAxes, fontsize=8)
     fig.tight_layout(pad=0.6)
     fig.savefig(OUT / "grid_3x4_dense.pdf")
-
-
-if __name__ == "__main__":
-    main()

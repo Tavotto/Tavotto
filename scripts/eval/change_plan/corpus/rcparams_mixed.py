@@ -40,7 +40,3 @@ def main():
     ax2.text(2.5, 0.6, "t$_{1/2}$ = 0.69", fontsize=10)
     fig.tight_layout(pad=0.8)
     fig.savefig(OUT / "rcparams_mixed.pdf")
-
-
-if __name__ == "__main__":
-    main()

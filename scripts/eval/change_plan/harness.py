@@ -27,6 +27,11 @@ CORPUS = HERE / "corpus"
 FIXTURES = HERE / "fixtures"
 RESULTS = HERE / "results"
 
+# 仓库守卫：入口脚本要把 stdout / stderr 钉成 UTF-8（Windows 被重定向时才不丢中文）
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 sys.path.insert(0, str(HERE))
 import cpe_checks as checks  # noqa: E402
 

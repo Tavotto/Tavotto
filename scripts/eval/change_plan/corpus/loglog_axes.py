@@ -32,7 +32,3 @@ def main():
         a.tick_params(labelsize=8)
     fig.tight_layout(pad=0.8)
     fig.savefig(OUT / "loglog_axes.pdf")
-
-
-if __name__ == "__main__":
-    main()

@@ -22,6 +22,11 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# 仓库守卫：入口脚本要把 stdout / stderr 钉成 UTF-8（Windows 被重定向时才不丢中文）
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("TAVOTTO_CONFIG_DIR", tempfile.mkdtemp(prefix="cp-eval-cfg-"))
 os.environ.setdefault("TAVOTTO_DATA_DIR", tempfile.mkdtemp(prefix="cp-eval-data-"))

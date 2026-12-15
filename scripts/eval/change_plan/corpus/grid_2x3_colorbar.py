@@ -45,7 +45,3 @@ def main():
         )
     fig.tight_layout(pad=0.8)
     fig.savefig(OUT / "grid_2x3_colorbar.pdf")
-
-
-if __name__ == "__main__":
-    main()

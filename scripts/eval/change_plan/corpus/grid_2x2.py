@@ -44,7 +44,3 @@ def main():
         a.text(-0.2, 1.08, f"({tag})", transform=a.transAxes, fontsize=12, fontweight="bold")
     fig.tight_layout(pad=0.8)
     fig.savefig(OUT / "grid_2x2.pdf")
-
-
-if __name__ == "__main__":
-    main()

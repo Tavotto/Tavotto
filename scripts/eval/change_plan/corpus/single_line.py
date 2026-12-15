@@ -25,7 +25,3 @@ def main():
     ax.legend(fontsize=8, loc="lower right")
     fig.tight_layout(pad=0.6)
     fig.savefig(OUT / "single_line.pdf")
-
-
-if __name__ == "__main__":
-    main()

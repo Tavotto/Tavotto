@@ -30,7 +30,3 @@ def main():
     ax.legend(fontsize=8, loc="upper left")
     fig.tight_layout(pad=0.6)
     fig.savefig(OUT / "bar_grouped.pdf")
-
-
-if __name__ == "__main__":
-    main()
