@@ -77,6 +77,12 @@ ALL_CHANGED = (
         ("把所有字体改为7pt大小", 7.0),
         ("所有font改为7pt", 7.0),
         ("所有字体改为7磅大小", 7.0),
+        # 几件互不相干的要求写在一句里：按小句判，其余小句与文字无关就放过（来信 TVM-JR9W 的写法）
+        ("字号统一 7 pt、坐标从 4.5 起、图例与注释框换位", 7.0),
+        ("所有字体改为 7 pt，图例与注释框换位", 7.0),
+        ("所有字体改为7pt，线宽改为2pt", 7.0),  # 另一小句是别的度量
+        ("线宽 1 pt，所有字号 7 pt", 7.0),
+        ("所有字体改为7pt，边距 7pt", 7.0),
     ],
 )
 def test_clear_uniform_size_instructions_are_recognised(text, want):
@@ -92,7 +98,6 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "字体改为7pt",  # 没有全称词
         "所有字体放大 2pt",  # 相对量
         "所有字体加大一点",
-        "所有字体改为7pt，线宽改为2pt",  # 两个数值
         "所有字体至少7pt",  # 下限
         "所有字体在6到8pt之间",
         "所有字体改为7pt，除了标题",  # 例外
@@ -110,8 +115,14 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "Don't change all fonts to 7 pt",
         "keep all fonts unchanged and set the spacing to 7 pt",
         "make all fonts not 7 pt",
-        "所有字体改为7pt，边距 7pt",
         "把所有图的间距统一成7pt，字体不动",
+        # 别的小句可能是给「全图统一」开的口子：一律不认
+        "全图字号统一 7 pt，图例保持不变",
+        "所有字体改为7pt，图例保持原字号",
+        "所有字体改为7pt，标题 9 pt",
+        "标题、轴标签和图例统一改为7pt",
+        "所有字体改为7pt，把图放大一点",
+        "所有字体改为7pt，统一8pt",
     ],
 )
 def test_anything_ambiguous_is_not_recognised(text):

@@ -75,12 +75,19 @@ _ADJACENT = (
 )
 
 
-def target_pt(instruction: object) -> float | None:
-    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。
-    数值必须**直接修饰字号**（上面的紧邻结构），出现否定 / 保持不变 / 其他度量名词一律不认：宁可漏认，不可误认。"""
-    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
-        return None
-    text = instruction.strip()
+#: 小句分隔：用户常把几件互不相干的要求写在一句里（「字号统一 7 pt、坐标从 4.5 起、图例与注释框换位」），按小句分开判
+_CLAUSES = re.compile(r"[，,；;。！!？?、\n]+")
+#: 例外 / 限定词：出现在任何一个小句里，都可能是给「全图统一」开的口子，整句不认
+_EXCEPT = re.compile(r"除|不含|不包括|不包含|只|仅|except|\bonly\b|excluding|other than", _FLAGS)
+#: 点名某一类文字（与 `_RESTRICT` 的后半同一批）
+_CATEGORY = re.compile(
+    r"标题|轴|刻度|图例|色条|颜色条|注释|标注|面板标签|子图标签|\btitle|\blabel|\btick|legend|colorbar|annotation",
+    _FLAGS,
+)
+
+
+def _clause_pt(text: str) -> float | None:
+    """单个小句：是不是「全图文字统一成 X pt」。规则见模块说明（同一小句里任何存疑一律不认）。"""
     values = {float(m.group(1)) for m in re.finditer(_NUM, text, _FLAGS)}
     if len(values) != 1:
         return None
@@ -93,11 +100,42 @@ def target_pt(instruction: object) -> float | None:
         return None
     if _NEGATION.search(text) or _OTHER_MEASURE.search(text):
         return None
-    # 每一处带单位的数值都得是字号的紧邻修饰；任何一处游离的数值（修饰别的东西）就整句不认
+    # 每一处带单位的数值都得是字号的紧邻修饰；任何一处游离的数值（修饰别的东西）就不认
     covered = {m.start(1) for rx in _ADJACENT for m in rx.finditer(text)}
     if any(m.start(1) not in covered for m in re.finditer(_NUM, text, _FLAGS)):
         return None
     return value
+
+
+def _side_clause_ok(text: str) -> bool:
+    """统一字号那一小句之外的小句，是不是**与文字无关的另一件事**（可以放过）：
+    提到字体 / 字号、有例外 / 否定 / 保持不变 / 相对量的都不是（「图例保持原字号」「除了标题」可能就是给统一开的口子）；
+    带 pt 数值的只放过「别的度量 + 不点名文字类别」（「线宽 1 pt」），点名了类别的（「标题 9 pt」）不放过。"""
+    if _FONT_WORD.search(text) or _EXCEPT.search(text) or _NEGATION.search(text):
+        return False
+    if _RELATIVE.search(text):
+        return False
+    if re.search(_NUM, text, _FLAGS):
+        return bool(_OTHER_MEASURE.search(text)) and not _CATEGORY.search(text)
+    return True
+
+
+def target_pt(instruction: object) -> float | None:
+    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。
+    按小句判：恰有统一字号的小句（同一个值），其余小句都得是与文字无关的另一件事（`_side_clause_ok`）；
+    数值必须**直接修饰字号**，出现否定 / 保持不变 / 例外 / 点名某类文字的字号一律不认：宁可漏认，不可误认。"""
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
+        return None
+    found = set()
+    for clause in (c.strip() for c in _CLAUSES.split(instruction.strip())):
+        if not clause:
+            continue
+        value = _clause_pt(clause)
+        if value is not None:
+            found.add(value)
+        elif not _side_clause_ok(clause):
+            return None
+    return next(iter(found)) if len(found) == 1 else None
 
 
 _MENTIONS = re.compile(
