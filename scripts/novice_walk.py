@@ -584,6 +584,40 @@ def report(out: Path, target: str, rows: list[dict], model: Model) -> str:
     return total
 
 
+#: 导出留存单个文件的上限；超过的只记名字与大小，不复制
+EXPORT_KEEP_MAX = 20 * 1024 * 1024
+
+
+def snapshot_files(project: Path) -> set[str]:
+    """任务开始前项目里已有的文件（相对路径）；之后新出现的才算这个任务产出的。"""
+    return {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()}
+
+
+def keep_exports(project: Path, before: set[str], dest: Path) -> list[dict]:
+    """把任务期间新写进项目、路径里带 ``export`` 目录的文件（导出的 PDF / PNG / 报告）留到运行目录。
+
+    隔离环境随任务一起删，导出文件只在里面；不留的话「导出是否完整」之后没有任何东西可核。只留存，不参与判定。
+    返回写进 results.json 的 ``artifacts``：``path`` 相对运行目录，超限的没有 ``path``（旧报告没有这个键）。
+    """
+    kept: list[dict] = []
+    for p in sorted(project.rglob("*")):
+        rel = p.relative_to(project)
+        if not p.is_file() or rel.as_posix() in before or "export" not in rel.parts[:-1]:
+            continue
+        row: dict = {"name": p.name, "size": p.stat().st_size}
+        if row["size"] <= EXPORT_KEEP_MAX:
+            dest.mkdir(parents=True, exist_ok=True)
+            target = dest / p.name
+            n = 1
+            while target.exists():  # 同名（例如两次导出）不互相覆盖
+                n += 1
+                target = dest / f"{p.stem}-{n}{p.suffix}"
+            shutil.copyfile(p, target)
+            row["path"] = f"{dest.parent.name}/{dest.name}/{target.name}"
+        kept.append(row)
+    return kept
+
+
 def keep_worker_logs(work: Path, dest: Path) -> None:
     """渲染进程自己的日志在隔离目录里，随任务一起删；「没画出来」的原因只写在那里，所以先留一份。"""
     parts = [
@@ -623,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         # 每个任务一份全新的隔离环境：上一个任务留下的状态不能帮忙，也不能添乱
         work = Path(tempfile.mkdtemp(prefix="tavotto-novice-"))
         backend = None
+        before: set[str] = set()
         try:
             (work / "project").mkdir()
             gen.build_kit(work / "project")
@@ -632,12 +667,20 @@ def main(argv: list[str] | None = None) -> int:
             (work / "bin").mkdir()
             backend = bw.Backend(cmd, extra, work, work / "project", bw.free_port(), work / "bin")
             backend.wait_ready()
+            before = snapshot_files(work / "project")
             rows.append(
                 run_task(tid, model, backend.base, out, args.max_steps, args.effort, args.first_run)
             )
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             rows.append({"id": tid, "failure": str(e)[:500]})
         finally:
+            # 导出文件在隔离环境里，随它一起删之前先留一份（只留存、不参与判定）；失败的任务也留
+            if rows and rows[-1].get("id") == tid and (work / "project").is_dir():
+                with contextlib.suppress(OSError):
+                    # 空列表也写：有这个键 = 这一晚是带留存的格式，监督（scripts/qa/health.py）才能分清「没导出」与「旧格式」
+                    rows[-1]["artifacts"] = keep_exports(
+                        work / "project", before, out / "exports" / tid
+                    )
             if backend is not None:
                 backend.stop()
                 shutil.copyfile(backend.log_path, out / f"{tid}-backend.log")
