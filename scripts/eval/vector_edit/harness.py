@@ -126,6 +126,15 @@ def a_expectation(task: dict) -> str:
 def judge_a(task: dict, before: list[dict], after: list[dict], rec: dict) -> dict:
     if a_expectation(task) == "change":
         got = predicates.evaluate(task, before, after)
+        # 方案还得过产品自己的核对（桌面里「能点应用」的口径；2026-12-16 维护者定进主指标）
+        plan_ok = rec.get("plan_ok") is True or not (rec.get("ops") or [])
+        got = {
+            "ok": got["ok"] and plan_ok,
+            "checks": [
+                *got["checks"],
+                {"t": "plan_ok", "ok": plan_ok, "detail": f"核对 plan_ok = {rec.get('plan_ok')}"},
+            ],
+        }
     else:
         unchanged = before == after
         said = bool(rec.get("unhandled"))
@@ -172,6 +181,9 @@ def classify_a(rec: dict, task: dict) -> str:
         if "kernel_unavailable" in codes:
             return "工具报错:kernel_unavailable"
         return "该做的进了 unhandled" if unh else "没给任何补丁"
+    bad = [d.get("t") for d in rec.get("predicate_detail") or [] if not d.get("ok")]
+    if bad == ["plan_ok"]:
+        return "结果对但没过核对（plan_ok）"
     return "用错操作或值不对（判据未过）"
 
 
