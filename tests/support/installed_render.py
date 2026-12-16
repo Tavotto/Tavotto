@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 _BUILD_PHASES = ("build_prepare_ms", "build_capture_ms", "build_instrument_ms", "build_record_ms")
@@ -23,7 +26,74 @@ _STAGES = (
 )
 
 
-def installed_render_stages(data_dir: Path, stem: str, observed_ms: float) -> dict[str, float]:
+class _ModuleEntry(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "script" and attrs.get("type") == "module" and attrs.get("src"):
+            self.sources.append(attrs["src"])
+
+
+def _digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def installed_build_proof(checkout: Path, exe: Path, loaded: list[str]) -> dict:
+    """Compare the actual install and page against this job's build, after measurement.
+
+    Only use fixed paths and the validated entry of the *build* as file names. Never
+    use a URL supplied by WebView2 to read the filesystem or include it in artifacts.
+    """
+    built = checkout / "dist" / "Tavotto"
+    installed = exe.parent / "sidecar" / "Tavotto"
+    web = Path("_internal/tavotto/web")
+    entry = _ModuleEntry()
+    entry.feed((built / web / "index.html").read_text(encoding="utf-8"))
+    entry.close()
+    if len(entry.sources) != 1 or not re.fullmatch(r"/assets/index-[\w-]+\.js", entry.sources[0]):
+        raise ValueError("Expected one local module entry in the built page")
+    module = entry.sources[0]
+    if loaded != [module]:
+        raise ValueError("WebView2 loaded a different module entry")
+    files = {
+        "shell": (checkout / "src-tauri/target/release/Tavotto.exe", exe),
+    }
+    for key, rel in {
+        "sidecar": Path("Tavotto.exe"),
+        "supervisor": Path("_internal/tavotto-workerd.exe"),
+        "worker": Path("_internal/tavotto/engine/worker.py"),
+        "html": web / "index.html",
+        "entry": web / module[1:],
+    }.items():
+        files[key] = (built / rel, installed / rel)
+    proof = {}
+    for key, (reference, actual) in files.items():
+        if reference.samefile(actual) or not reference.stat().st_size:
+            raise ValueError(f"Missing independent build for {key}")
+        expected, observed = _digest(reference), _digest(actual)
+        if observed != expected:
+            raise ValueError(f"Installed {key} changed: {observed} != {expected}")
+        proof[key] = observed
+    return proof
+
+
+def prepare_desktop_profile(config: Path) -> None:
+    """Only for a fresh test directory. No update may replace the binaries between launches."""
+    config.mkdir()
+    with (config / "config.json").open("x", encoding="utf-8") as f:
+        json.dump({"updates": {"auto_download": False}}, f)
+
+
+def installed_render_stages(
+    data_dir: Path, stem: str, observed_ms: float, *, require_phases: bool = False
+) -> dict[str, float]:
     """The first render must itself have executed the script. Never borrow a later timing."""
     log = data_dir / "cache" / "app.log"
     for line in log.read_text(encoding="utf-8").splitlines():
@@ -51,7 +121,7 @@ def installed_render_stages(data_dir: Path, stem: str, observed_ms: float) -> di
             <= observed_ms
         ):
             raise ValueError("First render has no consistent cold timing")
-        if any(k in stages for k in _BUILD_PHASES):
+        if require_phases or any(k in stages for k in _BUILD_PHASES):
             if not all(k in stages for k in _BUILD_PHASES):
                 raise ValueError("Incomplete build timings")
             total = stages["script_exec_ms"] + sum(stages[k] for k in _BUILD_PHASES)

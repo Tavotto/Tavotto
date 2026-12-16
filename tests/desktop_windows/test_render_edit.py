@@ -19,11 +19,33 @@ import pytest
 from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
 from support.installed_render import (
+    installed_build_proof,
     installed_cold_summary,
     installed_panel_edits,
     installed_render_stages,
     timing_distribution,
 )
+
+# The lab also tests archived distributions without a build tree. In Actions
+# the NSIS job builds on the same runner, so a mismatch must fail the sample.
+_CI_BUILD = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def _prove_install(desktop_app, driver, record):
+    if _CI_BUILD:
+        modules = driver.js("""
+            const modules = Array.from(document.scripts).filter(
+              node => node.type === 'module' && node.src);
+            return modules.map(node => {
+                const url = new URL(node.src);
+                if (url.origin !== location.origin || url.search || url.hash) return null;
+                return url.pathname;
+            });
+        """)
+        record["build_proof"] = installed_build_proof(
+            Path(__file__).resolve().parents[2], desktop_app.exe, modules
+        )
+
 
 # One observer per edit. Register before the trusted key event, so the first
 # synchronous transform cannot be missed by a WebDriver round trip.
@@ -342,6 +364,8 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         assert observed["renders"], "no engine response for the newly opened project"
         assert 0 <= observed["attached"] <= observed["first"]
         assert 0 < row["window_observed_ms"] <= row["observed_ms"] <= total
+        row["stage"] = "verify build"
+        _prove_install(desktop_app, d, row)
         row["stage"] = "autosave"
         panel = d.js("return document.querySelector('[data-element-svg]')?.dataset.elementSvg")
         assert panel
@@ -361,7 +385,9 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         # Read only this test's isolated app log, after the process and children exit.
         # The script-free setup launch cannot supply a render for this stem.
         row["stage"] = "timings"
-        stages = installed_render_stages(desktop_app.data_dir, "Fig1_kinetics", row["observed_ms"])
+        stages = installed_render_stages(
+            desktop_app.data_dir, "Fig1_kinetics", row["observed_ms"], require_phases=_CI_BUILD
+        )
         row.update(stages=stages, excluding_script_ms=row["observed_ms"] - stages["script_exec_ms"])
         row.update(stage="complete", ok=True)
     finally:
@@ -409,6 +435,8 @@ return {panel:panel.dataset.elementSvg, size:+scale[1]*100, glyphs, curves};
 
 
 def _check_title_replay(desktop_app, project_dir, d, size, replay):
+    replay["stage"] = "verify build"
+    _prove_install(desktop_app, d, replay)
     replay["stage"] = "edited"
     edited = d.js(READY_TITLE)
     assert edited and edited["panel"] and abs(edited["size"] - size) <= 1e-6
@@ -427,6 +455,10 @@ def _check_title_replay(desktop_app, project_dir, d, size, replay):
     for field in ("panel", "size", "glyphs", "curves"):
         replay[f"{field}_matches"] = current[field] == edited[field]
     assert all(replay[f"{field}_matches"] for field in ("panel", "size", "glyphs", "curves"))
+    reopened_proof = {}
+    _prove_install(desktop_app, reopened, reopened_proof)
+    if _CI_BUILD:
+        assert reopened_proof["build_proof"] == replay["build_proof"]
     replay["stage"] = "complete"
 
 

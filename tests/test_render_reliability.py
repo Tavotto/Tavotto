@@ -589,6 +589,59 @@ def test_lab_cannot_average_away_missing_or_over_budget_panels(tmp_path, monkeyp
     assert bm.load_baseline(tmp_path) == snapshot
 
 
+def test_installed_build_proof_checks_each_artifact_and_the_running_page(tmp_path):
+    from support.installed_render import installed_build_proof
+
+    checkout = tmp_path / "src"
+    shell = checkout / "src-tauri/target/release/Tavotto.exe"
+    exe = tmp_path / "自选 目录/Tavotto/Tavotto.exe"
+    entry = "/assets/index-Ab_3-19.js"
+    built = checkout / "dist/Tavotto"
+    installed = exe.parent / "sidecar/Tavotto"
+    targets = [(shell, exe, b"shell")]
+    for rel, content in {
+        "Tavotto.exe": b"sidecar",
+        "_internal/tavotto-workerd.exe": b"supervisor",
+        "_internal/tavotto/engine/worker.py": b"worker",
+        "_internal/tavotto/web/index.html": f'<script type="module" crossorigin src="{entry}"></script>'.encode(),
+        "_internal/tavotto/web" + entry: b"entry",
+    }.items():
+        targets.append((built / rel, installed / rel, content))
+    for reference, actual, content in targets:
+        for p in (reference, actual):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(content)
+    proof = installed_build_proof(checkout, exe, [entry])
+    assert set(proof) == {"shell", "sidecar", "supervisor", "worker", "html", "entry"}
+    assert all(len(value) == 64 for value in proof.values())
+    for _, actual, content in targets:
+        actual.write_bytes(b"replaced")
+        with pytest.raises(ValueError, match="changed"):
+            installed_build_proof(checkout, exe, [entry])
+        actual.write_bytes(content)
+    for modules in [[], [entry, entry], ["/assets/index-older.js"], ["../outside"]]:
+        with pytest.raises(ValueError, match="WebView2"):
+            installed_build_proof(checkout, exe, modules)
+    (built / "_internal/tavotto/web/index.html").write_text(
+        '<script type="module" src="/assets/../../outside"></script>', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="local module"):
+        installed_build_proof(checkout, exe, [entry])
+
+
+def test_installed_profile_blocks_background_install_without_touching_existing_config(tmp_path):
+    from support.installed_render import prepare_desktop_profile
+
+    cfg = tmp_path / "new"
+    prepare_desktop_profile(cfg)
+    path = cfg / "config.json"
+    assert json.loads(path.read_text("utf-8")) == {"updates": {"auto_download": False}}
+    path.write_bytes(b"existing")
+    with pytest.raises(FileExistsError):
+        prepare_desktop_profile(cfg)
+    assert path.read_bytes() == b"existing"
+
+
 def test_installed_cold_summary_uses_each_launch_and_keeps_failures():
     from support.installed_render import installed_cold_summary
 
@@ -680,6 +733,8 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
     # Archived installations still report just the two original build readings.
     log.write_text(line("line", core), encoding="utf-8")
     assert installed_render_stages(tmp_path, "line", 901) == core
+    with pytest.raises(ValueError, match="Incomplete build timings"):
+        installed_render_stages(tmp_path, "line", 901, require_phases=True)
     other = line("line2", dict(core, script_exec_ms=77))
     good = line(
         "line",
