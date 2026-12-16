@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { Markdown } from '../ai/Markdown'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
-import { Check, Lock, Pencil, RefreshCw } from '../ui/icons'
+import { Check, CircleDashed, Lock, Pencil, RefreshCw } from '../ui/icons'
 import { PremiumLock } from '../license/PremiumLock'
 import { LearnPremiumLink } from './LearnPremiumLink'
 import { ICON_SIZE } from '../ui/Icon'
@@ -16,7 +16,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
-import { useSuperseded, CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { useSuperseded, CHANGE_PLAN_FEATURE, canRevise, coverageLine, coverageShort, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { SourceDiffersChoice } from './SourceDiffersChoice'
 import { SuggestionCard } from './SuggestionCard'
@@ -98,7 +98,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const freshFlow = !!steps || (status === 'ready' && !isCanvasPlan(entry))
   // 「改脚本做剩下的」只在已应用之后出现（维护者 2026-11-28：待确认时点了会先替用户应用图内修改，不再给），并进摘要那句做行内链接，不占按钮行
   const scriptRest =
-    status === 'applied' && !generating && !entry.scriptStarted && (entry.from === 'assistant' ? (plan?.unhandled ?? []).some((u) => u.reason === 'needs_script') : reviewScriptIds(entry).length > 0)
+    status === 'applied' && !generating && !entry.scriptStarted && (entry.from === 'assistant' ? (plan?.unhandled ?? []).some((u) => u.reason === 'needs_script') || (!script && coverageShort(entry)) : reviewScriptIds(entry).length > 0)
 
   return (
     <Card
@@ -157,8 +157,9 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             <span>{busyText}</span>
           </p>
         ) : (
-          <p className={cn('flex items-center gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
-            {status === 'applied' && <Check size={ICON_SIZE.sm} className="shrink-0 text-ok" />}
+          <p className={cn('flex items-start gap-1.5 text-sm', status === 'discarded' ? 'text-ink-3' : 'text-ink-2')}>
+            {/* 部分达到不用表示成功的绿勾（与待办行「没做完」同一个点状圈） */}
+            {status === 'applied' && (coverageShort(entry) ? <CircleDashed size={ICON_SIZE.sm} className="shrink-0 text-ink-faint" /> : <Check size={ICON_SIZE.sm} className="shrink-0 text-ok" />)}
             {/* 文字与行内链接在同一个 span 里：窄栏下一起折行，不另占按钮位 */}
             <span className="min-w-0">
             {status === 'applied'
@@ -167,7 +168,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                 : entry.kind === 'vector'
                   ? cp('card.appliedVector', { count: entry.vector?.count ?? 0 })
                 : entry.from === 'assistant'
-                  ? cp('card.appliedAssistant', { places: placesPhrase(planTally(entry).places) })
+                  ? (coverageLine(entry) ?? cp('card.appliedAssistant', { places: placesPhrase(planTally(entry).places) }))
                   : cp('card.applied', { count: handled })
               : status === 'discarded'
                 ? cp('card.discarded')
@@ -180,7 +181,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                       : summaryLine(entry)}
             {scriptRest && (
               <>
-                {cp('card.restJoin')}
+                {coverageShort(entry) ? ' ' : cp('card.restJoin')}
                 <button type="button" className={SUBTLE_LINK_CLASS} onClick={() => void store().runScript(entry.key)} data-change-plan-run-script>
                   {cp('card.runScriptRest')}
                 </button>
