@@ -45,8 +45,10 @@ const VARIANTS: Record<Variant, string> = {
 
 export const BUTTON_SIZES: Record<Size, string> = {
   // 28px 紧凑工具钮与输入框 / 列表行对齐 md 栅格；32px 页面级 / 对话框主动作保持胶囊，图标钮是圆
-  sm: 'h-7 px-2.5 gap-1 text-sm rounded-md',
-  md: 'h-7 px-3 gap-1.5 text-sm rounded-md',
+  // in-data-capsule：坐在胶囊（浮动工具条，祖先带 `data-capsule`）里取全圆——外壳半径 = 内钮半径 + p-1，
+  // 与 fieldBox / IconButton 同一份机制，填色主钮和 hover 底色才与胶囊外沿同心（#3003）
+  sm: 'h-7 px-2.5 gap-1 text-sm rounded-md in-data-capsule:rounded-full',
+  md: 'h-7 px-3 gap-1.5 text-sm rounded-md in-data-capsule:rounded-full',
   lg: 'h-8 px-3.5 gap-1.5 text-base rounded-full',
   icon: 'h-7 w-7 rounded-full',
   // 图标点击区不小于 28px；两档只差图标字号
