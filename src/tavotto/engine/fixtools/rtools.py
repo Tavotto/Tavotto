@@ -517,7 +517,7 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
 
 # --------------------------------------------------------------------------- set_r_runtime
 def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
-    from .. import nativeggplot, rruntime, runcodes
+    from .. import nativeggplot, rlocate, rruntime, runcodes
     from . import snapshots
     from .change import approve
 
@@ -527,7 +527,7 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
         return err("bad_arguments", "`rscript` must be the absolute path of an Rscript executable.")
     if raw_library is not None and not isinstance(raw_library, str):
         return err("bad_arguments", "`library` must be a folder path, or omitted for R's default.")
-    expanded = os.path.expanduser(raw_rscript.strip())
+    expanded = rlocate.stable_rscript(os.path.expanduser(raw_rscript.strip()))
     try:
         rscript = nativeggplot.resolve_rscript(expanded)
     except runcodes.RunError:

@@ -110,3 +110,23 @@ def find_rscript() -> str | None:
         if _usable(path):
             return str(path)
     return None
+
+
+_CELLAR = re.compile(r"^(?P<prefix>.+?)[/\\]Cellar[/\\][^/\\]+[/\\][^/\\]+[/\\]bin[/\\]Rscript$")
+
+
+def stable_rscript(path: str) -> str:
+    """Homebrew 带版本号的真实路径（`…/Cellar/r/4.6.2/bin/Rscript`）换成同一个 R 的稳定符号链接（`<前缀>/bin/Rscript`）。
+
+    `brew upgrade r` 之后 Cellar 里的版本目录会被删掉，记下去的路径就失效了；`<前缀>/bin/Rscript` 一直指向当前版本。
+    只在那个链接存在、能执行、且**解析后正是同一个文件**时才换（不同的 R 不替用户换）；不是 Cellar 路径原样返回。"""
+    m = _CELLAR.match(path)
+    if not m:
+        return path
+    link = Path(m.group("prefix")) / "bin" / "Rscript"
+    try:
+        if _usable(link) and os.path.samefile(link, path):
+            return str(link)
+    except OSError:
+        pass
+    return path
