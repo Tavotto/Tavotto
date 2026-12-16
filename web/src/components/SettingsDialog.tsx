@@ -138,17 +138,6 @@ export const CONTENT_MODE: Record<SectionId, 'normal' | 'wide'> = {
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.${key}`, { ns: 'dialogs', ...(values ?? {}) })
 
-/** 页头那句说明：键写成字面量表（i18n 死键门禁按「源码里出现过这个串」判活）。通用、帮助与诊断两页不再有导语（界面精简 5971） */
-const PAGE_DESC: Partial<Record<SectionId, () => string>> = {
-  project: () => st('pageDesc.project'),
-  style: () => st('pageDesc.style'),
-  spec: () => st('pageDesc.spec'),
-  export: () => st('pageDesc.export'),
-  ai: () => st('pageDesc.ai'),
-  packages: () => st('pageDesc.packages'),
-  about: () => st('pageDesc.about'),
-}
-
 /** 点了搜索结果之后，那一行亮多久（ms）——只是「在这儿」的提示，不是状态 */
 const SEARCH_HIT_MS = 1600
 
@@ -454,10 +443,7 @@ export function SettingsDialog() {
                     <span className="min-w-0 truncate">{crumb.current}</span>
                   </h2>
                 ) : (
-                  <>
-                    <h2 className="type-heading">{label(section)}</h2>
-                    {PAGE_DESC[section] && <p className="type-caption">{PAGE_DESC[section]!()}</p>}
-                  </>
+                  <h2 className="type-heading">{label(section)}</h2>
                 )}
               </header>
               {section === 'general' && <GeneralSettings close={() => void close()} />}
