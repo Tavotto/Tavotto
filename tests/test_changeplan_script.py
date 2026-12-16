@@ -131,6 +131,47 @@ def test_successful_run_also_reports_the_last_partial(bridge):
     assert out["status"] == "done" and out["partial_bytes"] == out["new_bytes"]
 
 
+def _cancel_midway(state, *, keep: bool):
+    """Agent 改了一半（候选里已是 NEW）还在跑时取消；`keep` = 先设「取消时仍收半成品」。→ `plan_outcome`。"""
+    state["code"] = EDIT + "; import time; time.sleep(60)"
+    sid = ai_bridge.run("codex", "fig1.py", "把标题改成 new", str(state["figs"]), plan_only=True)
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        if state["cwd"] and (Path(state["cwd"][0]) / "fig1.py").read_bytes().decode() == NEW:
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("假 Agent 没有改出半成品")
+    if keep:
+        assert ai_bridge.keep_partial_on_cancel(sid) is True
+    assert ai_bridge.cancel(sid, str(state["figs"]))
+    pump = next((t for t in threading.enumerate() if t.name == f"ai-{sid}"), None)
+    if pump is not None:
+        pump.join(30)
+        assert not pump.is_alive()
+    out = ai_bridge.plan_outcome(sid, str(state["figs"]))
+    assert out is not None
+    return out
+
+
+def test_cancel_with_keep_partial_still_collects_the_half_finished_bytes(bridge):
+    """被新一代替代的旧代次（`keep_partial_on_cancel` 先于 `cancel`）：取消了也收下半成品，交给新一代；用户脚本不动。"""
+    out = _cancel_midway(bridge, keep=True)
+    assert out["status"] == "cancelled" and out["new_bytes"] is None
+    assert out["partial_bytes"] is not None and out["partial_bytes"].decode() == NEW
+    assert _script(bridge) == SCRIPT
+
+
+def test_plain_cancel_does_not_collect_a_partial(bridge):
+    """用户点停止 / 放弃方案（没设标记）：取消照旧不收半成品。"""
+    out = _cancel_midway(bridge, keep=False)
+    assert out["status"] == "cancelled" and out["partial_bytes"] is None
+
+
+def test_keep_partial_on_cancel_only_applies_to_plan_only_sessions(bridge):
+    assert ai_bridge.keep_partial_on_cancel("no-such-session") is False
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX 链接")
 def test_partial_refuses_a_target_swapped_for_a_link(bridge, tmp_path):
     outside = tmp_path / "outside.py"
