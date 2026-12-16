@@ -2804,6 +2804,169 @@ def cases() -> list[dict]:
             ),
         }
     )
+
+    # 各图字体不一致（ADR 0224 修订，#2902）：每张面板取画出来的文字里多数的族（R 图取 drawn_family），折叠后不同才报
+    def _font_manifest(families: list[tuple]) -> dict:
+        m = _clean_manifest()
+        els = []
+        for i, (family, drawn, *rest) in enumerate(families):
+            el = _el(f"axes_0.t{i}", "axis_label", fontsize=9.0)
+            if rest:  # 第三项 = 引擎解析出的真脸 `face`（manifest.font_faces）
+                el["face"] = rest[0]
+            field = {"prop": "fontfamily", "type": "enum", "value": family}
+            if drawn is not None:
+                field["drawn_family"] = drawn
+            el["editable"].append(field)
+            els.append(el)
+        m["elements"] = [m["elements"][0], *els]
+        return m
+
+    def _font_case(name: str, panels: list[dict]) -> dict:
+        return {
+            "name": name,
+            "profile_id": "lab-publication-v1",
+            "spec": _spec(panels, page=(200.0, 60.0)),
+        }
+
+    tnr = _font_manifest([("Times New Roman", None)] * 2)
+    out.append(
+        _font_case(
+            "figure-font-same-family-no-claim",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("times new roman", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-postscript-name-folds",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("TimesNewRomanPSMT", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-differs",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("sans-serif", "Helvetica")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-drawn-family-wins",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("sans-serif", "Times New Roman")]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    # 通用族名 `serif` 在两张图里解析成不同字体：只看请求的族名会漏报
+    out.append(
+        _font_case(
+            "figure-font-generic-family-resolves-differently",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("serif", None, "DejaVu Serif")] * 2),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("serif", None, "Times New Roman")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    # `serif` 解析成 Times New Roman、另一张明写 Times New Roman：同一个字体，不报
+    out.append(
+        _font_case(
+            "figure-font-generic-family-resolves-to-same-font",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("serif", None, "Times New Roman")] * 2),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("Times New Roman", None, "Times New Roman")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-majority-decides-panel-font",
+            [
+                _panel(
+                    "p1",
+                    manifest=_font_manifest([("Times New Roman", None)] * 3 + [("Arial", None)]),
+                    rect_mm=[0, 0, 80.0, 60.0],
+                ),
+                _panel("p2", manifest=tnr, rect_mm=[100, 0, 80.0, 60.0]),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-three-panels-one-claim",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 60.0, 60.0]),
+                _panel(
+                    "p2", manifest=_font_manifest([("Arial", None)]), rect_mm=[70, 0, 60.0, 60.0]
+                ),
+                _panel(
+                    "p3",
+                    manifest=_font_manifest([("DejaVu Sans", None)]),
+                    rect_mm=[140, 0, 55.0, 60.0],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _font_case(
+            "figure-font-unjudgeable-panels-excluded",
+            [
+                _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
+                _panel("p2", kind="raster", px_w=2400, manifest=None, rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p3",
+                    manifest=_font_manifest([("Arial", None)]),
+                    manifest_borrowed=True,
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+                _panel(
+                    "p4",
+                    manifest=_font_manifest([("Arial", None)]),
+                    hidden=True,
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
+            ],
+        )
+    )
     return out
 
 
