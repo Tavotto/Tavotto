@@ -136,6 +136,7 @@ function Toast({
   text,
   copyDetail,
   action,
+  secondaryAction,
   onClose,
   closeLabel,
   state,
@@ -152,6 +153,8 @@ function Toast({
   /** 错误胶囊「复制详情」在句子后多带的一行 */
   copyDetail?: string
   action?: { label: string; onClick: () => void; loading?: boolean }
+  /** 排在 action 后面的第二个动作（同一种幽灵按钮） */
+  secondaryAction?: { label: string; onClick: () => void }
   onClose?: () => void
   closeLabel?: string
   state: 'open' | 'closed'
@@ -234,6 +237,17 @@ function Toast({
           loading={action.loading}
         >
           {action.label}
+        </Button>
+      )}
+      {action && secondaryAction && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 text-ink"
+          data-toast-action-secondary=""
+          onClick={secondaryAction.onClick}
+        >
+          {secondaryAction.label}
         </Button>
       )}
       {onClose && (
@@ -367,24 +381,26 @@ export function NotificationRail({
   const status = useUiStore((s) => s.status)
   const tone = useUiStore((s) => s.statusTone)
   const statusAction = useUiStore((s) => s.statusAction)
+  const statusSecondary = useUiStore((s) => s.statusSecondaryAction)
   const statusCopyDetail = useUiStore((s) => s.statusCopyDetail)
   const statusSubline = useUiStore((s) => s.statusSubline)
   const statusModalEpoch = useUiStore((s) => s.statusModalEpoch)
   // 退场那 90ms 里 status 已经是 null 了，得把最后一条文案留着播完，
   // 否则会看到一个空壳滑下去。留的是**描述符**，不是翻好的字符串：
   // 退场期间切语言也跟着换。
-  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; modalEpoch: number; detail: string | null; subline: UiMessage | null }>({
+  const last = useRef<{ status: UiMessage | null; tone: typeof tone; action: typeof statusAction; secondary: typeof statusSecondary; modalEpoch: number; detail: string | null; subline: UiMessage | null }>({
     status: null,
     tone: 'info',
     action: null,
+    secondary: null,
     modalEpoch: 0,
     detail: null,
     subline: null,
   })
   useEffect(() => {
-    if (status) last.current = { status, tone, action: statusAction, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline }
-  }, [status, tone, statusAction, statusModalEpoch, statusCopyDetail, statusSubline])
-  const shown = status ? { status, tone, action: statusAction, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline } : last.current
+    if (status) last.current = { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline }
+  }, [status, tone, statusAction, statusSecondary, statusModalEpoch, statusCopyDetail, statusSubline])
+  const shown = status ? { status, tone, action: statusAction, secondary: statusSecondary, modalEpoch: statusModalEpoch, detail: statusCopyDetail, subline: statusSubline } : last.current
   // 弹窗打开之前画布上遗留的普通 done/info 提示（modalEpoch 落后于当前模态代际）留在画布层（遮罩之下），
   // 只有弹窗期间新触发的提示或 error 级告警才升进 z-toast 压在弹窗之上
   const statusInModalLayer = !overModal || shown.tone === 'error' || shown.modalEpoch >= modalEpoch
@@ -562,6 +578,7 @@ export function NotificationRail({
       copyDetail={shown.detail ?? undefined}
       subline={shown.subline && shown.tone !== 'error' ? fmt(shown.subline) : undefined}
       action={shown.action ? { label: fmt(shown.action.label), onClick: shown.action.run } : undefined}
+      secondaryAction={shown.secondary ? { label: fmt(shown.secondary.label), onClick: shown.secondary.run } : undefined}
       onClose={shown.tone === 'error' || shown.action ? () => useUiStore.getState().setStatus(null) : undefined}
       closeLabel={t('status.dismissError')}
     />

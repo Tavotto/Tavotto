@@ -410,7 +410,8 @@ beforeEach(() => {
   routeDelayMs = 0
   routeGate = null
   jobOutputs = null
-  jobWarnings = []
+  // 默认带一条警告：全部成功且无警告时对话框会自己收起（第 11 条），其余用例要在对话框里看结果 / 点脚部按钮
+  jobWarnings = ['预览与画布略有出入']
   fontFacts = null
   usePdfFontFacts.getState().clear()
   vi.mocked(engineRender).mockClear()
@@ -911,6 +912,7 @@ describe('阻断不拦导出：无警告句 + 自动记录未处理的项', () =
 
 describe('未处理的项随每次导出自动记录', () => {
   it('问题集合变了，下一次导出的报告记的是现在这一批（没有确认状态可以过期）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(7.5) // 7.5pt 刻度 → 一条阻断项
     await keepInLayout()
     await click(button('开始导出')!)
@@ -954,6 +956,7 @@ describe('未处理的项随每次导出自动记录', () => {
   })
 
   it('导出之后下一次仍然带着未处理的项（不靠任何点头状态）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(7.5)
     await click(button('开始导出')!)
     expect(exportBodies).toHaveLength(1)
@@ -3664,6 +3667,7 @@ describe('EPS 与 TIFF（ADR 0046）', () => {
   })
 
   it('勾着 EPS 切回画布：请求里自动不带它，界面把原因摆出来；只勾 EPS 时按钮变灰', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
     await act(async () => {
@@ -3699,6 +3703,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   const bodiesFigureIds = () => exportBodies.map((b) => (b.original as { figure_id: string }).figure_id)
 
   it('一次点击，每张图各发一个作业；进度说第几张；全部成功是一份汇总，脚部换成「再次导出 · 完成」', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     jobStatusSeq = ['running', 'done']
     await setupTwo({ select: [] })
     await click(originalRadio())
@@ -3729,6 +3734,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('QA-WIN-24：store 里留着上一回（整版）的终局，逐张导出的汇总只含本批实际写出的文件，且每张都发出去', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     const oldDone = { format: 'pdf', name: 'old.pdf', url: '/exports/old.pdf', bytes: 1, dimensions: { px: null, mm: null }, vector: true, status: 'done', replaced: false, error: null }
     useExportStore.setState({
       job: { job_id: 'old', status: 'done', outputs: [oldDone], warnings: [], conflicts: [], export_dir: '/old', error: null } as never,
@@ -3746,6 +3752,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('QA-WIN-24：批收尾后再单张导出，结果块不再读上一批的汇总', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setupTwo({ select: [] })
     await click(originalRadio())
     await start()
@@ -3940,6 +3947,7 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
   })
 
   it('画布上裁过、转过的图：每张图单独导出也按画布那样出（与单张导出同一组字段），缩略图同样（所见即所得）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setupTwo({ select: [] })
     useDocumentStore.getState().commit(literal('裁剪'), (d) => {
       const p1 = d.objects.find((o) => o.id === 'p1') as PanelObject
@@ -4216,6 +4224,7 @@ describe('导出终局通知：关窗期间的结果不能无声', () => {
   })
 
   it('对照：关着对话框时成功 / 取消仍有一句话（不带动作、自己消失）', async () => {
+    jobWarnings = []
     await startThenClose()
     await finish({ status: 'done', outputs: [doneOut] })
     expect(JSON.stringify(status().status)).toContain('export.exported')
@@ -4290,6 +4299,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('导完：脚部换成「再次导出 · 完成」，没有第二颗「开始导出」', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-start]')).toBeNull()
@@ -4305,6 +4315,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('键盘在「开始导出」上按下去：那颗按钮卸掉后焦点接到「完成」，不摔到 body', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     const start = q('[data-export-start]')!
     start.focus()
@@ -4314,6 +4325,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('「完成」关掉对话框，不发第二次导出', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     await click(q('[data-export-finish]')!)
@@ -4322,6 +4334,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('「再次导出」是显式的新一次导出（同名照样先问）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     jobStatus = 'conflict'
@@ -4332,6 +4345,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('重新打开对话框：上一回的完成态不留在脚部', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-finish]')).toBeTruthy()
@@ -4346,6 +4360,7 @@ describe('状态区与完成态脚部', () => {
   })
 
   it('桌面里有「在文件夹中显示」，定位的是刚写出的那个文件；失败时说出完整路径', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     w.__TAURI_INTERNALS__ = {}
     await setup(9)
     await click(q('[data-export-start]')!)
@@ -4363,6 +4378,7 @@ describe('状态区与完成态脚部', () => {
     )
   })
   it('连点两次「在文件夹中显示」：先发的那次迟到失败，不覆盖后一次的成功（Codex #821 P2）', async () => {
+    jobWarnings = ['预览与画布略有出入'] // 有警告的成功不自动收起，对话框留着
     w.__TAURI_INTERNALS__ = {}
     await setup(9)
     await click(q('[data-export-start]')!)
@@ -4654,22 +4670,30 @@ describe('预览信息完善（PR3）：结果块', () => {
     expect(q('[data-export-partial-summary]')).toBeNull()
   })
 
-  it('干净地全部成功（桌面壳）：结果块不插进对话框（状态区不出现），脚部是「再次导出 · 完成」，胶囊说「已导出」', async () => {
+  it('干净地全部成功（桌面壳）：对话框自己收起，画布底部回执「已导出 N 个文件 · 查看文件 · 再次导出」；再次导出重开对话框并带出上次结果', async () => {
+    jobWarnings = []
     reveal.can = true
     try {
       await setup(9)
       await click(q('[data-export-start]')!)
-      expect(q('[data-export-result]')).toBeNull()
-      expect(q('[data-dialog-status]')).toBeNull()
-      expect(q('[data-export-again]')).toBeTruthy()
-      expect(q('[data-export-finish]')).toBeTruthy()
-      expect(JSON.stringify(useUiStore.getState().status)).toContain('export.exported')
+      const ui = useUiStore.getState()
+      expect(ui.exportOpen).toBe(false)
+      expect(JSON.stringify(ui.status)).toContain('exportedCount')
+      expect(JSON.stringify(ui.statusAction)).toContain('viewFiles')
+      expect(JSON.stringify(ui.statusSecondaryAction)).toContain('exportAgain')
+      await act(async () => {
+        ui.statusSecondaryAction!.run()
+      })
+      expect(useUiStore.getState().exportOpen).toBe(true)
+      expect(q('[data-export-start]'), '重开后回到「开始导出」').toBeTruthy()
+      expect(q('[data-export-result]'), '上次的结果仍可查').toBeTruthy()
     } finally {
       reveal.can = null
     }
   })
 
   it('修改后的 .py 有修改没写进去（桌面壳）：还是胶囊，不开结果块，胶囊说条数', async () => {
+    jobWarnings = []
     reveal.can = true
     jobOutputs = [
       {
@@ -4697,11 +4721,13 @@ describe('预览信息完善（PR3）：结果块', () => {
     }
   })
 
-  it('浏览器里干净地全部成功：结果块照旧在对话框里——产物的打开 / 下载链接只在那里（Codex #1466 P1）', async () => {
+  it('浏览器里干净地全部成功：对话框不自动收起，结果块照旧在里面——产物的打开 / 下载链接只在那里（Codex #1466 P1）', async () => {
+    jobWarnings = []
     reveal.can = false
     try {
       await setup(9)
       await click(q('[data-export-start]')!)
+      expect(useUiStore.getState().exportOpen).toBe(true)
       expect(q('[data-export-result]')).toBeTruthy()
     } finally {
       reveal.can = null
@@ -4868,18 +4894,19 @@ describe('导出页改版（beta 0.19.0b3 反馈）', () => {
     expect(q('[data-export-preview] > div')!.className).not.toMatch(/\brounded/)
   })
 
-  it('全部成功：对话框里没有结果块；「在文件夹中显示」落在脚部，胶囊带同一个动作并 6 秒后自己走', async () => {
+  it('全部成功：对话框收起；回执的「查看文件」在文件夹中显示，并带「再次导出」，6 秒后自己走', async () => {
+    jobWarnings = []
     const w = window as unknown as Record<string, unknown>
     w.__TAURI_INTERNALS__ = { invoke: vi.fn() }
     try {
       jobOutputs = [out('pdf', 'a.pdf', 'done'), out('png', 'a.png', 'done')]
       await setup(9)
       await click(q('[data-export-start]')!)
-      expect(q('[data-export-result]'), '干净成功不插结果块').toBeNull()
-      expect(q('[data-dialog-footer] [data-export-reveal]'), '动作落在脚部').toBeTruthy()
       const ui = useUiStore.getState()
-      expect(JSON.stringify(ui.status)).toContain('export.exported')
+      expect(ui.exportOpen).toBe(false)
+      expect(JSON.stringify(ui.status)).toContain('exportedCount')
       expect(ui.statusAction).not.toBeNull()
+      expect(ui.statusSecondaryAction).not.toBeNull()
       expect(statusDismissTimer.running).toBe(true)
     } finally {
       delete w.__TAURI_INTERNALS__
@@ -5218,13 +5245,12 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
   })
 
   it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带格式标签与体积且不带日志复制钮', async () => {
+    jobWarnings = []
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
     await click(button('开始导出')!)
-    const signoff = document.body.querySelector('[data-export-signoff]')
-    expect(signoff).not.toBeNull()
-    expect(signoff!.textContent).toContain('已导出 ·')
-    expect(signoff!.className).not.toContain('text-ok')
+    // 浏览器版不自动收起：印记照旧在，结果与详情在对话框里
+    expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
     expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')

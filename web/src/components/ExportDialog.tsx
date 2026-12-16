@@ -420,6 +420,8 @@ export function ExportDialog() {
    * 脚部回到「开始导出」——用户打开导出就是要导，不该先面对一个「完成」。
    */
   const [settledJobId, setSettledJobId] = useState<string | null>(null);
+  /** 全部成功后对话框自己收起的那次作业：再打开时结果块照常摆出，不再按「干净」藏起来 */
+  const [autoClosedJobId, setAutoClosedJobId] = useState<string | null>(null);
   /** 完成态「在文件夹中显示」失败时的完整路径（不静默） */
   const [revealError, setRevealError] = useState<string | null>(null);
 
@@ -1790,6 +1792,8 @@ export function ExportDialog() {
    * 否则用户以为已经导出了）。
    */
   const announced = useRef<string | null>(null);
+  /** 挂载时 store 里就留着的上一回作业：它不是「刚导完」，不触发自动收起 */
+  const jobAtMount = useRef(useExportStore.getState().job?.job_id ?? null);
   const resultVisible = open && !covered;
   useEffect(() => {
     if (!job) return;
@@ -1803,7 +1807,12 @@ export function ExportDialog() {
     // 对话框开着：结果块就在眼前，不弹第二份——例外是**全部成功**：那一块不插进对话框（不位移），改由浮在
     // 对话框上面的胶囊说一声（见 `exportResultClean`）
     const clean = exportResultClean(job, editedDuringExport);
-    if (resultVisible && !clean) return;
+    // 桌面版全部成功：对话框自己收起（浏览器版产物要靠结果块里的打开 / 下载链接取，不收，见 `exportResultClean`），画布底部一条回执说「已导出 N 个文件」。
+    // 有修改没写进 .py 的不收（那句话要留给结果块 / 胶囊，ADR 0171）
+    const skippedInScript = job.outputs.reduce((n, o) => n + (o.script_report?.skipped.length ?? 0), 0);
+    const collapse =
+      clean && !!job.export_dir && skippedInScript === 0 && job.job_id !== jobAtMount.current;
+    if (resultVisible && !clean && !collapse) return;
     const ui = useUiStore.getState();
     const view = {
       label: msg("export.viewResult", undefined, "dialogs"),
@@ -1814,7 +1823,32 @@ export function ExportDialog() {
     };
     const owner = { owner: EXPORT_STATUS_OWNER, action: view };
     const done = job.outputs.filter((o) => o.status === "done" && o.name);
-    if (job.status === "done" && done.length) {
+    if (collapse && done.length) {
+      // 「查看文件」：在文件夹中显示第一件
+      const dir = job.export_dir!; // collapse 已保证有目录
+      const first = done[0]!.name!;
+      const viewFiles = {
+        label: msg("export.viewFiles", undefined, "dialogs"),
+        run: () => {
+          void revealExportedFile(dir, first).then((ok) => {
+            if (!ok)
+              useUiStore.getState().setStatus(
+                literal(ex("revealFailed", { path: `${dir}/${first}` })),
+                "error",
+              );
+          });
+        },
+      };
+      ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
+        owner: EXPORT_STATUS_OWNER,
+        action: viewFiles,
+        secondaryAction: { label: msg("export.exportAgain", undefined, "dialogs"), run: view.run },
+        dismissMs: EXPORT_DONE_DISMISS_MS,
+      });
+      // 重新打开时结果块照常摆出（上一次的详情仍可查），不再按「干净」藏起来
+      setAutoClosedJobId(job.job_id);
+      if (resultVisible) useUiStore.getState().setExportOpen(false);
+    } else if (job.status === "done" && done.length) {
       // 带「在文件夹中显示」（能显示时）：用 job 里的目录与第一件文件，不依赖渲染期闭包
       const dir = job.export_dir;
       const first = done[0]!.name!;
@@ -1947,7 +1981,8 @@ export function ExportDialog() {
   /** 「在文件夹中显示」失败的标题里是完整路径，要能在任意处折行 */
   const failureIsPath = failure?.kind === "reveal-error";
   // 干净地全部成功：结果块不插进对话框（不位移），胶囊在对话框上面说「已导出 …」
-  const cleanDone = !!job && !busy && exportResultClean(job, editedDuringExport);
+  const cleanDone =
+    !!job && !busy && job.job_id !== autoClosedJobId && exportResultClean(job, editedDuringExport);
   // 预览台底栏的终稿就绪印记（不推挤，零位移）：不区分桌面 / 浏览器，只要本次全部写出且零警告 / 零核验失败 / 零中途编辑才亮出
   const signoffClean =
     finished &&
@@ -3903,7 +3938,7 @@ const svgTextOutlined = (o: ExportOutput) =>
 export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   if (job.status !== "done" || edited) return false;
   // 只有桌面壳里胶囊才带得出「在文件夹中显示」：浏览器 / 远程服务器上，产物的打开 / 下载链接只在结果块的
-  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块
+  // `OutputRow` 里——拿掉它用户就取不到文件了（Codex #1466 P1），所以浏览器里照旧显示结果块、对话框也不自动收起
   if (!canRevealInFileManager()) return false;
   const saved = job.outputs.filter(outputSaved);
   if (saved.length === 0 || saved.length !== job.outputs.length) return false;
