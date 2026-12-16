@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AiDataOverview } from '@/lib/api'
-import { compactCount } from '@/lib/dataFigure'
 import { cn } from '@/lib/utils'
 import { TablePreview } from './TablePreview'
 
@@ -26,18 +25,15 @@ export function DataStrip({
   /** 合画：标题行里「数据」后面的文件切换标签（单份流程不给，数据条一点不变） */
   tabs?: ReactNode
 }) {
-  const { t, i18n } = useTranslation('ai')
+  const { t } = useTranslation('ai')
   const [open, setOpen] = useState(false)
   const expanded = open || forceOpen
   const raw = ov != null && (ov.status === 'unsure' || ov.status === 'unreadable') && ov.raw_lines.length > 0
   const rows = expanded ? 20 : 3
-  const shown = ov ? Math.min(rows, ov.preview_rows.length) : 0
   let info: string | null = null
   if (ov && raw) {
     const n = guessRow ?? ov.header_row
     info = n != null && n > 0 ? t('dataFigureV2.draft.guessRow', { n }) : t('dataFigureV2.preview.pickHint')
-  } else if (ov?.status === 'ok' && ov.rows != null) {
-    info = t('dataFigureV2.draft.stripInfo', { shown, total: compactCount(ov.rows, i18n.language), columns: ov.columns ?? ov.fields.length })
   }
   return (
     <section

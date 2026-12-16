@@ -542,7 +542,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await start()
     await open(0)
     expect(qa('[data-data-strip] tbody tr')).toHaveLength(3)
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 3 行，共 144 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
     await click(q('[data-data-strip-toggle]'))
     expect(qa('[data-data-strip] tbody tr')).toHaveLength(20)
     expect(q('[data-data-strip-toggle]')!.textContent).toBe('收起')
@@ -699,7 +699,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     // 标题行不撑高、文件名不进 data-*
     expect(q('[data-data-strip-tabs]')!.className).toContain('overflow-x-auto')
     for (const b of tabs()) for (const a of b.getAttributeNames()) if (a.startsWith('data-')) expect(b.getAttribute(a)).not.toMatch(/growth|names|csv/)
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 144 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
     // 单份流程
     act(() => useDataFigureStore.getState().closeDraft())
     await click(qa('[data-studio-file]')[0]!)
@@ -720,13 +720,13 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await flush()
     expect(reads()).toContain('names.csv')
     expect(tabs()[1]!.getAttribute('aria-checked')).toBe('true')
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 7 行 · 2 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
     const n = overview.mock.calls.length
     await click(tabs()[0]!)
     await click(tabs()[1]!)
     await flush()
     expect(overview.mock.calls.length).toBe(n) // 读过的不重读
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 7 行 · 2 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
   })
 
   it('合画的数据条：展开的是当前选中的文件；在某个文件的预览里点一行指表头，只影响这个文件，重新出候选时 header_rows 只带它', async () => {
@@ -779,7 +779,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     const reads = (p: string) => overview.mock.calls.filter((c) => c[0].path === p).length
     await click(tabs()[1]!)
     await flush()
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 7 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
     const n1 = reads('names.csv')
     await click(tabs()[0]!)
     await click(tabs()[1]!)
@@ -798,7 +798,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await click(tabs()[1]!)
     await flush()
     expect(reads('names.csv')).toBeGreaterThan(n1) // 重新请求了
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 99 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
   })
 
   it('合并标签里磁盘事件（invalidateFiles）之后，当前显示的那个文件的概览重读', async () => {
@@ -814,7 +814,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await flush()
     await flush()
     expect(reads()).toBeGreaterThan(before)
-    expect(q('[data-data-strip-info]')!.textContent).toBe('前 2 行，共 5 行 · 3 列')
+    expect(q('[data-data-strip-info]')).toBeNull()
   })
 
   it('tables_labels_collide：同一条出路——后端那一句 + 「分别作图」，不给「再试一次」', async () => {
