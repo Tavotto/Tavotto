@@ -138,6 +138,7 @@ from .engine import (
     figuregroup as engine_figuregroup,
     fixsession as engine_fixsession,
     folderrepair as engine_folderrepair,
+    fontuniform as engine_fontuniform,
     foreignoutputs as engine_foreignoutputs,
     foreignsource as engine_foreignsource,
     handoff as engine_handoff,
@@ -16988,6 +16989,12 @@ def _change_plan_script_compute(
     except (NotFound, OSError):
         pass
     hooks = _ai_task_hooks(ctx, script, entry)
+    # 「所有字体改为 X pt」这类全图统一字号的指令：提交前与改后渲染都核一遍画出来的字号（`fontuniform`，识别不了 / 选中了元素 / 审阅来源就不核）
+    font_pt = (
+        engine_fontuniform.target_pt(instruction) if origin == "assistant" and not target else None
+    )
+    if font_pt:
+        hooks["uniform_font_pt"] = font_pt
     context = {"stem": stem, "gid": target, "scope": "element" if target else "figure"}
     try:
         sid = engine_ai.run(
@@ -17078,8 +17085,8 @@ def _change_plan_script_compute(
     if len(new_bytes) > ec.SCRIPT_MAX_BYTES:
         raise ec.PlanFailure("change_plan_too_large")
     task.phase = "render_after"
-    after_png, data_confirm, after_man = _change_plan_script_render(
-        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry
+    after_png, data_confirm, after_man, font_coverage = _change_plan_script_render(
+        ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry, font_pt
     )
     if on_applied:
         # 上一版已应用：数据指纹的基线是上一版（不是 B0），上一版相对 B0 改过的数据要带过来，应用前照样问
@@ -17100,6 +17107,7 @@ def _change_plan_script_compute(
         base_patches=base,
         source=origin,
         confirm=data_confirm,
+        coverage=font_coverage,
         **(
             {"version": int(prev.get("version") or 1) + 1, "parent": prev["id"]}
             if prev is not None
@@ -17110,9 +17118,9 @@ def _change_plan_script_compute(
 
 
 def _change_plan_script_render(
-    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main"
+    ctx, task, script, script_path, root, stem, base, new_bytes, hooks, entry="main", font_pt=None
 ):
-    """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest)`。
+    """候选字节在影子脚本里按用户同一路由跑一遍，并在那个 worker 上套 B0 出「改后」图。→ `(改后 PNG, 数据确认 | None, 改后 manifest, 字号覆盖率 | None)`。
     改后 manifest 与改后 PNG 是同一次渲染（`preview_png_snapshot`）：存进方案目录，批注点选用它（ADR 0206 修订 2026-11-28）。
     数据指纹变了不再失败（ADR 0206 修订 2026-11-27「先问一句再出卡」）：返回脚本组的 `confirm`，卡片先问、应用端点要显式确认；
     改前有的图改后整张不再产出 = 坏了、不是改数据，仍失败 `change_plan_script_figure_missing`。"""
@@ -17141,13 +17149,31 @@ def _change_plan_script_render(
             raise ec.PlanFailure("change_plan_script_no_preview", "snapshot") from None
         baseline = engine_ai_figure_edit._call_hook(hooks.get("check_before"))
         after = engine_ai_figure_edit._with_original_names(res.get("manifests"), cand)
+        coverage = None
+        if font_pt:
+            # 有界修正之后仍有没统一的字号：做过统一字号核对就总是带覆盖率（画出来的文字里已达到目标字号的个数；全达到时 reached == matched 也带），没识别出指令才不带；没统一也照常出方案，不报成功也不丢方案
+            # 覆盖率量的是卡片上的「改后」图：同一次快照（套了用户已有的 B0 override）返回的 manifest，不是影子运行的构建产物
+            # （后者不带 override，会把用户自己设的字号当成已达到 / 没达到）。提交前核对量的是 Agent 改的脚本本身，故意不套 override：
+            # override 在方案之外，Agent 改不了它，拿它去催 Agent 只会白费一轮修正
+            matched, reached = engine_fontuniform.coverage(
+                {stem: after_man} if isinstance(after_man, dict) else {}, font_pt
+            )
+            coverage = [
+                {
+                    "comment_id": ec.ASSISTANT_COMMENT_ID,
+                    "prop": "fontsize",
+                    "value": font_pt,
+                    "matched": matched,
+                    "reached": reached,
+                }
+            ]
         data_confirm = None
         if baseline and isinstance(after, dict) and after:
             findings, missing = ec.script_data_findings(after, baseline)
             if missing:
                 raise ec.PlanFailure("change_plan_script_figure_missing")
             data_confirm = ec.data_confirm(findings)
-        return after_png, data_confirm, after_man
+        return after_png, data_confirm, after_man, coverage
     finally:
         if cand is not None:
             engine_ai_figure_edit.remove_candidate(cand.dir)

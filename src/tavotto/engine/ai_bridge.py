@@ -44,6 +44,7 @@ from . import (
     config,
     convertwrite,
     exectrace,
+    fontuniform,
     hosted_ai,
     logsafe,
     managedcli,
@@ -2161,6 +2162,9 @@ def _run(
             # 科学图形准则（docs/sciviz/）：只给改图，转换任务（ADR 0143）不加
             from . import ai_prompt_pack
 
+            # 指令提到字体 / 字号才附（其余指令的提示词与冻结基准逐字一致）
+            if fontuniform.mentions_font(user_prompt):
+                prompt += "\n\n" + ai_prompt_pack.font_literals_note()
             prompt += "\n\n" + ai_prompt_pack.sciviz_note()
         # 用户附的参考图（ADR 0175）：不附图时这一段一行都不执行
         ref_note, ref_dirs, attachment_count = _attach_attachments(
