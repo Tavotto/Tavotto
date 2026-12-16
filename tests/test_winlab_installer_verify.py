@@ -312,7 +312,8 @@ def test_report_carries_packages_shas_versions_cleanup_and_unverified(tmp_path, 
     assert got["target_version"] == "1.0.1" and "-ExpectVersion" in calls[0]
     assert calls[0][calls[0].index("-RunId") + 1] == run_dir.name
     assert (
-        got["cleanup"]["installs_left"] == [] and got["cleanup"]["steps"]["uninstall:after"] is True
+        got["cleanup"]["installs_left"] == []
+        and got["cleanup"]["steps"]["registry-clean:after"] is True
     )
     assert got["steps"] and "step_status" in got and "unverified_steps" in got
 
@@ -399,3 +400,18 @@ def test_script_is_ascii_and_parses_when_powershell_is_available():
         timeout=60,
     )
     assert out.stdout.strip() == "0", out.stdout + out.stderr
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_no_required_step_depends_on_an_entry_check_hosts_already_removed(upgrade):
+    """Codex #3045 P1：成功的运行里 Check-Hosts 已经跑了卸载程序，之后的 Uninstall-All 'after' 只剩
+    registry-clean:after，不会发 uninstall:after。把它列为必需会让每一次真跑都判 failed。
+
+    good_run 由必需步骤生成，抓不到这类「脚本实际不发」的必需步骤，所以这里对着脚本本身核：
+    脚本在 Uninstall-All 'after' 之前先 Check-Hosts（卸载），uninstall:<label> 只在还有卸载项时才发。
+    """
+    text = (WINLAB / "installer-check.ps1").read_text(encoding="utf-8")
+    assert text.index("Check-Hosts $paths.side") < text.index("Uninstall-All 'after'")
+    req = A.installer_required_steps(upgrade)
+    assert "uninstall:after" not in req
+    assert {"hosts-removed:uninstall", "registry-clean:after"} <= set(req)

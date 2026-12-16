@@ -3274,8 +3274,9 @@ def installer_required_steps(upgrade: bool) -> list[str]:
         "smoke:reinstall",
         "hosts-connected",
         "hosts-kept:manual-upgrade",
+        # 成功的运行里卸载由 Check-Hosts 完成（hosts-removed:uninstall 已核 uninstall.exe 消失），之后的
+        # Uninstall-All 'after' 找不到卸载项、只发 registry-clean:after，不会有 uninstall:after——不能把它列为必需
         "hosts-removed:uninstall",
-        "uninstall:after",
         "registry-clean:after",
     ]
     return req
