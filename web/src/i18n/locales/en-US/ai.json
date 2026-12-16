@@ -706,7 +706,7 @@
       },
       "heatmap": {
         "title": "Heatmap",
-        "why": "Each row is an item and each column a sample; color shows the value."
+        "why": "Each row is an item and each column a sample; colour shows the value."
       },
       "hist": {
         "title": "Histogram",
