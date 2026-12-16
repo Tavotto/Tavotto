@@ -329,26 +329,86 @@ def _signing_key(*, create: bool):
         return None
     p = _key_path()
     with _STORE_LOCK:
-        try:
-            seed = p.read_bytes()
-        except OSError:
-            seed = b""
-        if len(seed) == 32:
+        seed = _read_key_seed(p)
+        if seed is _UNREADABLE:
+            # 读不出来多半是被安全软件 / 同步盘临时占着，里面可能是有效密钥（换密钥 = 换设备、占设备名额）：不覆盖、不改名
+            LOG.warning("高级版授权: 设备密钥读不出来，保持原样 %s", "key_unreadable")
+            if create:
+                raise _Failure("local_storage")
+            return None
+        if isinstance(seed, bytes) and len(seed) == 32:
             return SigningKey(seed)
         if not create:
             return None
         key = SigningKey.generate()
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
+            _prepare_key_slot(p)
             try:
-                p.parent.chmod(0o700)
-            except OSError:
-                pass
-            atomicio.write_bytes(p, bytes(key), mode=0o600)
+                atomicio.write_bytes(p, bytes(key), mode=0o600)
+            except OSError as exc:
+                LOG.warning("高级版授权: 设备密钥写入失败 %s", atomicio.log_reason(exc))
+                # 只修「确定无效」的残留：长度不是 32 的旧文件（只读属性会挡住替换）改名挪开后，最多再试一次
+                again = _read_key_seed(p)
+                if isinstance(again, bytes) and len(again) == 32:
+                    return SigningKey(again)  # 写的间隙里别处已经写好了有效密钥
+                if again is _UNREADABLE or again is None or not _set_aside(p, "bad_key_moved"):
+                    raise
+                atomicio.write_bytes(p, bytes(key), mode=0o600)
         except OSError as exc:
             LOG.warning("高级版授权: 设备密钥写入失败 %s", atomicio.log_reason(exc))
             raise _Failure("local_storage") from None
         return key
+
+
+_UNREADABLE = object()
+
+
+def _read_key_seed(p):
+    """读设备密钥：不存在（含上级是文件 / 本身是目录）→ None；读不出来（被占用等）等一下再读一次，仍不行 → `_UNREADABLE`。"""
+    for attempt in range(2):
+        try:
+            return p.read_bytes()
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            return None
+        except OSError:
+            try:
+                if p.is_dir():  # Windows 上打开目录是「拒绝访问」
+                    return None
+            except OSError:
+                pass
+            if attempt == 0:
+                time.sleep(0.3)
+    return _UNREADABLE
+
+
+def _set_aside(path, action: str) -> bool:
+    """把挡路的东西改名成 `<名>.broken-<时间>`（绝不删）。日志只写动作名，不含路径。"""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        dest = path.with_name(f"{path.name}.broken-{stamp}" + (f"-{n}" if n else ""))
+        if dest.exists():
+            continue
+        try:
+            os.replace(path, dest)
+        except OSError as exc:
+            LOG.warning("高级版授权: 设备密钥自愈失败 %s %s", action, atomicio.log_reason(exc))
+            return False
+        LOG.warning("高级版授权: 设备密钥自愈 %s", action)
+        return True
+    return False
+
+
+def _prepare_key_slot(p) -> None:
+    """建好授权目录（`license` 被同名文件占着的情况已由 `_store_dir` 改用 `pro-license/`，那个文件是安装文件，绝不挪）。
+    密钥位置被同名目录占着时（不可能是有效数据）改名挪开。"""
+    d = p.parent
+    d.mkdir(parents=True, exist_ok=True)
+    try:
+        d.chmod(0o700)
+    except OSError:
+        pass
+    if p.is_dir() and not _set_aside(p, "key_dir_moved"):
+        raise PermissionError(13, "key slot is a directory")
 
 
 def _device_hash() -> str | None:

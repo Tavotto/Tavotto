@@ -938,7 +938,17 @@ export async function runManualSave(): Promise<void> {
   // 应急回退（后端把「自动保存写进项目」关了、却开着项目）：保持改造前的 ⌘S（写回绑定的项目文件 / 弹「存进项目」）。
   // 其余一切情形——开关开着、没开项目、playground、内嵌画布、只读文件夹——⌘S 都是「给这一版起名字」
   if (currentProjectId() !== null && !alwaysSavedEnabled()) return runLegacyManualSave()
-  return runNameVersion()
+  return runNameVersion(true)
+}
+
+/**
+ * 顶栏保存状态被点（「保留版本」拆出去之后，状态只报告保存位置）：该写的先写完、没写成就把话说完
+ * （冲突 / 失败 / 写进项目撞上外部修改，与 ⌘S 同一套出口），**不**再弹命名框——命名框归「保留版本」按钮。
+ * 应急回退（后端关了「自动保存写进项目」）保持改造前的 ⌘S。
+ */
+export async function runStatusSave(): Promise<void> {
+  if (currentProjectId() !== null && !alwaysSavedEnabled()) return runLegacyManualSave()
+  return runNameVersion(false)
 }
 
 /**
@@ -949,8 +959,8 @@ export async function runManualSave(): Promise<void> {
  * 没写成就不开小框，把话说完：本机那份跟别的窗口撞了 → 先裁决；写失败 → 带重试；写进项目撞上外部修改 → 进 ⌘S 同一个
  * 冲突岔口（`writeBoundProjectFile`，用户按 ⌘S 就是在要这个裁决）。
  */
-async function runNameVersion(): Promise<void> {
-  if (deferWhileWindowHeld(() => void runManualSave())) return
+async function runNameVersion(openNaming: boolean): Promise<void> {
+  if (deferWhileWindowHeld(() => void (openNaming ? runManualSave() : runStatusSave()))) return
   finishFocusedRichText()
   finishActiveGesture()
   const ctx = captureSaveContext()
@@ -970,7 +980,7 @@ async function runNameVersion(): Promise<void> {
       return
     }
   }
-  startNamedNode()
+  if (openNaming) startNamedNode()
 }
 
 /** 保存没成时按结果说一句话（⌘S 的两条路共用）；回 true = 有事，调用方不再往下做 */

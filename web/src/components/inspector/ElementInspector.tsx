@@ -206,6 +206,7 @@ import { figureFontChoice, figurePrimaryValue } from '@/lib/figureFontChoice'
 import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
 import { useRenderProgress } from '@/hooks/useRenderProgress'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 
 /** 本文件的文案都在 inspector:element.* 下 */
 const el = (key: string, values?: Record<string, unknown>) =>
@@ -215,6 +216,8 @@ const elMsg = (key: string, values?: Record<string, unknown>) =>
 
 function ElementBuildMessage({ fileId, rendering }: { fileId: string; rendering: boolean }) {
   const progress = useRenderProgress(fileId, rendering, el('building'))
+  // 首次构建的进度在左栏「正在准备图」里说一次，属性栏只留下面的「源文件」一行，不重复长句
+  if (progress.active && progress.first) return null
   return <p
     data-element-building={progress.active || undefined}
     data-render-progress={progress.active ? progress.phase : undefined}
@@ -3310,6 +3313,7 @@ function SourceAdvancedSection({
   const open = useInspectorPrefs((s) => s.advancedOpen[role] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
   const gid = element?.gid
+  const script = panel.source?.script ?? panel.script ?? ''
 
   return (
     /* `data-source-advanced` 是能力提示那个按钮的滚动落点——它要把用户
@@ -3319,6 +3323,14 @@ function SourceAdvancedSection({
       label={el('sourceAdvanced')}
       open={open}
       onToggle={() => setOpen(role, !open)}
+      value={
+        // 整张图（没选元素）收起时写脚本文件名，与面板页同一写法
+        !element && script ? (
+          <span data-source-script title={script} className="min-w-0 font-mono text-xs">
+            <MiddleEllipsis text={script.split(/[\\/]/).pop() ?? script} title={false} />
+          </span>
+        ) : undefined
+      }
     >
       <div className="flex flex-col gap-1.5">
         {advanced.length > 0 && (

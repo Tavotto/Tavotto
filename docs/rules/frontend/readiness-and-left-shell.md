@@ -153,6 +153,10 @@ order: 240
   `clear()`（换项目）、关框、新载荷都丢；绑定回来时已换项目的响应整个丢弃（`projectEpoch` + `busy` 单飞，没有第二套判据）。
   看护 `lib/importOrigin.test.ts`、`lib/importOrigin.structure.test.ts`、`components/ImportOriginDialog.test.tsx`、`components/PreparationCard.test.tsx`（五态矩阵）、
   `components/DependencyPrepareDialog.test.tsx`（unknown 区读 `origins`、备选提示、核验失败）、`tests/test_import_origin_ui_facts.py`。
+- **首次构建的进度只在左栏「图内」抽屉说一次（界面精简提案 4）**：判据 `renderStore.isFirstBuild`（冷启动或还在准备环境），文件级 `building` 表是唯一来源；
+  `components/left/BuildProgressList`（每张图一行：转圈 + 图名 + 「停止」= `stopBuildOf`，下面一行「运行详情」按需展开阶段与用时，句子只来自 `useRenderProgress`）；
+  「图内」轨钮上一颗 accent 小点（`data-rail-building`，不挤页面）。画布角标、属性栏、顶栏胶囊对首次构建一律不说；热路径普通重画仍走原角标。
+  停止后图面角标「已停止 · 重新运行」是重试入口；失败只由右下角失败卡说并带重试。看护 `components/left/buildProgressList.test.tsx`。
 - **元素树的行只在自己显示的东西变了时重画（2026-09-24，松手卡顿剖析）**：
   `ElementTree` 的 `ElementRow` / `ClusterRow` 是 `React.memo`，props 全是这一行显示与
   交互实际用到的值（`gid` / `label` / `role` / 行名 `name` / `canHide` / `readonly` /

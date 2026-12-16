@@ -641,9 +641,7 @@
   "panelBadge": {
     "approxPreview": "Approximate preview",
     "approxPreviewHint": "Showing the on-disk original for now — your figure edits aren’t reflected yet.",
-    "cold": "Cold start — this can take a few minutes",
     "error": "Render failed",
-    "firstBuild": "First build…",
     "memoryEfficientPreview": "Memory-efficient preview",
     "memoryEfficientPreviewHint": "This figure is complex, so Tavotto switched to a memory-efficient editing preview. Export quality is unaffected.",
     "nativeInconsistent": "Some edits couldn’t be undone — re-run the original command to keep editing",
@@ -748,7 +746,9 @@
     "problemsBlocking_one": "Problems · {{count}} to fix (of {{total}})",
     "problemsBlocking_other": "Problems · {{count}} to fix (of {{total}})",
     "data": "Data",
-    "pro": "{{pro}}"
+    "pro": "{{pro}}",
+    "elementsPreparing_one": "Figure elements · preparing {{count}} figure",
+    "elementsPreparing_other": "Figure elements · preparing {{count}} figures"
   },
   "readiness": {
     "foreign": {
@@ -1093,15 +1093,9 @@
     "blockedGroupsAll": "This group contains locked objects; unlock them to move the group",
     "blockedGroupsSkipped_one": "Skipped {{count}} group with locked objects.",
     "blockedGroupsSkipped_other": "Groups contain locked objects — {{count}} groups skipped",
-    "building": "Building {{name}}…",
-    "buildingWithHint": "Building {{name}} ({{hint}})",
     "clipboardReadDenied": "Can’t read the clipboard. The browser denied permission.",
     "clipboardReadUnsupported": "This browser can’t read the clipboard, so you can’t paste objects.",
     "clipboardWriteDenied": "Can’t access the clipboard. The browser denied permission.",
-    "coldHint": {
-      "heavy": "a cold start can take a few minutes",
-      "medium": "the first run may take longer"
-    },
     "dismissError": "Dismiss error",
     "documentLoaded_one": "Loaded {{name}} ({{count}} canvas)",
     "documentLoaded_other": "Loaded {{name}} ({{count}} canvases)",
@@ -1348,12 +1342,12 @@
     "saveLocalAt": "Saved on this computer at {{time}}",
     "saveProjectPending": "Not saved to project",
     "saveProjectReadOnly": "Folder is read-only · changes kept on this computer",
-    "saveProjectSaved": "Saved to project folder",
+    "saveProjectSaved": "Saved to project",
     "saveSaving": "Saving…",
-    "saveTitleLocalAlways": "Saved on this computer. {{mod}}S names this version; ⇧{{mod}}S saves as a new layout",
+    "saveTitleLocalAlways": "Saved on this computer. {{mod}}S keeps this version; ⇧{{mod}}S saves as a new layout",
     "saveTitleLocalInProject": "This layout is only on this computer, not in the project yet. {{mod}}S saves it to the project",
     "saveTitleProject": "Saved to project: {{file}}. {{mod}}S saves to this file; ⇧{{mod}}S saves as a new layout",
-    "saveTitleProjectAlways": "Saved to project: {{file}}. {{mod}}S names this version; ⇧{{mod}}S saves as a new layout",
+    "saveTitleProjectAlways": "Saved to project: {{file}}. {{mod}}S keeps this version; ⇧{{mod}}S saves as a new layout",
     "saveTitleProjectPending": "{{file}} in the project has unsaved changes (they’re kept on this computer). {{mod}}S saves to this file",
     "shortcutHelp": "Keyboard shortcuts",
     "subLabelsTip": "Add (a)(b)(c) labels in reading order",
@@ -1371,6 +1365,8 @@
     "issueFolderMissing": "Project folder not found",
     "issueLastDoc": "Last layout not reached",
     "issueTooNew": "Newer layout",
+    "keepVersion": "Keep version",
+    "keepVersionMenu": "Keep version…",
     "issueAria": "Layout status: {{status}}. Show details",
     "documentRenameHint": "Click for layout actions; double-click or F2 to rename",
     "zoomValueInput": "Zoom (%)",
@@ -2454,5 +2450,14 @@
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
     "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}"
+  },
+  "buildList": {
+    "title": "Preparing figures",
+    "count_one": "{{count}} figure",
+    "count_other": "{{count}} figures",
+    "stop": "Stop",
+    "stopHint": "Stop preparing this figure; you can run it again from the canvas",
+    "details": "Run details",
+    "building": "Building…"
   }
 }

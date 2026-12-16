@@ -13,7 +13,7 @@
  */
 import type { JournalFieldSource } from './journals'
 import { PPI_MAX, RASTER_FORMATS, type ExportFormat } from './exportRequest'
-import type { RasterKind } from './rasterKind'
+import { isRasterKind, type RasterKind } from './rasterKind'
 
 export interface JournalExportAdvice {
   /** 期刊名（气泡里说「X 未列出 PNG」） */
@@ -53,6 +53,15 @@ const KIND_PATHS: Record<RasterKind, string> = {
   combination: 'min_raster_dpi_combination',
 }
 
+/**
+ * `dpiParts` 的键（图类本身 / `info.dpi_by_kind` 的原始键）→ 图类。认得出的（`photo` / `line_art` / `line art`）
+ * 由界面按检查器同一套名称翻译；认不出的（`halftone`、`combination art` 等）返回 null，原样显示、不编新词。
+ */
+export const dpiKindOf = (key: string): RasterKind | null => {
+  const k = key.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return isRasterKind(k) ? k : null
+}
+
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
 
 export function journalExportAdvice(
@@ -78,7 +87,7 @@ export function journalExportAdvice(
   // 按图类的路径也是期刊的一档（v2 事实折出来的，没有 `info.dpi_by_kind`），一并进「最高一档」
   for (const k of Object.keys(KIND_PATHS) as RasterKind[]) {
     const v = kindFloor(k)
-    if (v !== null) dpiParts.push([k.replace('_', ' '), v])
+    if (v !== null) dpiParts.push([k, v])
   }
   if (!dpiParts.length && positive(floor)) dpiParts.push(['', floor])
   let top = Math.max(0, ...dpiParts.map(([, v]) => v), typeof floor === 'number' ? floor : 0)
@@ -88,7 +97,7 @@ export function journalExportAdvice(
     if (need.every((v): v is number => v !== null)) {
       top = Math.max(...need)
       dpiParts.length = 0
-      for (const k of kinds) dpiParts.push([k.replace('_', ' '), kindFloor(k) ?? (floor as number)])
+      for (const k of kinds) dpiParts.push([k, kindFloor(k) ?? (floor as number)])
     }
   }
   const dpi = top > 0 ? Math.min(top, PPI_MAX) : null
