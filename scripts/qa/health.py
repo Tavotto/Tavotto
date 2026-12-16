@@ -152,8 +152,15 @@ def check_novice(
         )
     for r in ran:
         if r.get("id") == EXPORT_TASK and "artifacts" in r:
-            names = [str(a.get("name", "")).lower() for a in r["artifacts"] or []]
-            if not any(n.endswith(".pdf") for n in names):
+            # 只认真留下来的 PDF：超过留存上限的只记了名字和大小、没有 path；留存后又被删的文件也不算
+            kept = [
+                a
+                for a in r["artifacts"] or []
+                if str(a.get("name", "")).lower().endswith(".pdf")
+                and a.get("path")
+                and (last_ok.path / str(a["path"])).is_file()
+            ]
+            if not kept:
                 findings.append(
                     _f("degraded", "export_not_kept", "edit-and-export 没有留存导出的 PDF")
                 )

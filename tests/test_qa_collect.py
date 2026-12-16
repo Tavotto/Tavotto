@@ -351,8 +351,20 @@ def test_health_export_pdf_not_kept_only_judged_for_the_new_format(tmp_path):
     _run(tmp_path, "20261216-060000", new)
     r = _check(tmp_path)
     assert r["status"] == "degraded" and any(f["code"] == "export_not_kept" for f in r["findings"])
-    new[-1]["artifacts"] = [{"name": "x.pdf", "size": 3, "path": "exports/x.pdf"}]
-    (tmp_path / "20261216-060000" / "results.json").write_text(json.dumps(new), encoding="utf-8")
+    run = tmp_path / "20261216-060000"
+
+    def write(arts):
+        new[-1]["artifacts"] = arts
+        (run / "results.json").write_text(json.dumps(new), encoding="utf-8")
+        return _check(tmp_path)
+
+    # Codex #3043 P2：超过留存上限（只有名字和大小、没有 path）或留存文件已不在，都不算有证据
+    r = write([{"name": "x.pdf", "size": 3 * 2**30}])
+    assert r["status"] == "degraded" and any(f["code"] == "export_not_kept" for f in r["findings"])
+    r = write([{"name": "x.pdf", "size": 3, "path": "exports/edit-and-export/x.pdf"}])
+    assert r["status"] == "degraded", "path 指向的文件不存在"
+    (run / "exports" / "edit-and-export").mkdir(parents=True)
+    (run / "exports" / "edit-and-export" / "x.pdf").write_bytes(b"%PD")
     assert _check(tmp_path)["status"] == "ok"
 
 
