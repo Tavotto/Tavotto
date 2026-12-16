@@ -113,6 +113,32 @@ def test_auto_check_off_means_no_network(monkeypatch):
     assert calls == [1]  # 手动「立即检查」仍然可用
 
 
+def test_browser_startup_obeys_process_opt_out_without_changing_settings(monkeypatch):
+    from tavotto import app as appmod
+
+    monkeypatch.setitem(appmod.app.config, "TAVOTTO_DESKTOP_MODE", False)
+    calls = []
+    monkeypatch.setattr(updater, "_fetch_latest_release", lambda: calls.append(1) or _release())
+    before = updater.set_settings({"auto_check": True, "last_check_ms": 0, "last_result": None})
+    client = appmod.app.test_client()
+    monkeypatch.setenv("TAVOTTO_NO_UPDATE_CHECK", "1")
+    # The web app requests status independently of the startup thread.
+    updater.check_in_background()
+    status = client.get("/api/update/check").get_json()
+    assert calls == []
+    assert status["cached"] and status["auto_check"] and not status["update_available"]
+    assert updater.settings() == before
+    manual = client.get("/api/update/check?force=1").get_json()
+    assert calls == [1] and manual["latest"] == "9.9.9"
+    assert client.get("/api/update/check").get_json()["latest"] == manual["latest"]
+    assert calls == [1]
+
+    monkeypatch.delenv("TAVOTTO_NO_UPDATE_CHECK")
+    updater.set_settings(before)
+    normal = client.get("/api/update/check").get_json()
+    assert calls == [1, 1] and normal["latest"] == "9.9.9" and not normal["cached"]
+
+
 def test_check_is_throttled(monkeypatch):
     calls = []
     monkeypatch.setattr(updater, "_fetch_latest_release", lambda: calls.append(1) or _release())
