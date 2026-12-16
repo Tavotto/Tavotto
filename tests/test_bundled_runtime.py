@@ -566,10 +566,14 @@ def test_environment_endpoint_exposes_source_and_runtime(client, tmp_path, monke
 def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
     client, tmp_path, monkeypatch
 ):
+    from tavotto import app
     from tavotto.engine import diagnostics
 
     py = _bundled(tmp_path, monkeypatch)
-    monkeypatch.setattr(pool, "find_worker_python", lambda: py)
+    monkeypatch.setattr(app, "require_project", lambda: tmp_path)
+    # 状态页和已打开项目都经同一选择器取解释器。只替换 find_worker_python
+    # 会让项目分支探测测试机的 Python，被下面的盘点超时桩误拦。
+    monkeypatch.setattr(pool, "select_worker_python", lambda: (py, pool.SOURCE_BUNDLED))
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     calls = []
 
@@ -579,7 +583,11 @@ def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
         raise runtime.subprocess.TimeoutExpired(cmd, kwargs["timeout"], stderr=b"private-path")
 
     monkeypatch.setattr(runtime.subprocess, "run", timed_out)
-    body = client.get("/api/engine/environment?probe=numpy,PIL").get_json()
+    response = client.get("/api/engine/environment?probe=numpy,PIL")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["bundled"] and body["project"]["open"]
+    assert body["project"]["source"] == pool.SOURCE_BUNDLED
     assert "imports" not in body
     assert body["imports_error"]["code"] == "package_probe_timeout"
     assert "private-path" not in str(body)
