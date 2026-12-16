@@ -36,7 +36,9 @@ def _run(panels, profile_id="lab-publication-v1"):
     profile = profiles.load(profile_id, None)
     return [
         i
-        for i in preflight.run({"panels": panels, "texts": [], "page": {"w_mm": 200, "h_mm": 60}}, profile)
+        for i in preflight.run(
+            {"panels": panels, "texts": [], "page": {"w_mm": 200, "h_mm": 60}}, profile
+        )
         if i["id"] == "figure-font-inconsistent"
     ]
 
@@ -52,7 +54,12 @@ def test_same_family_in_any_spelling_is_not_reported():
 
 def test_default_is_a_suggestion_and_a_font_requirement_lifts_it():
     # 课题组规范要求 Times New Roman：同级升到 warn；无字体要求的底仍是 suggestion
-    assert profiles.severity_of(profiles.load("lab-publication-v1", None), "figure-font-inconsistent") == "warn"
+    assert (
+        profiles.severity_of(profiles.load("lab-publication-v1", None), "figure-font-inconsistent")
+        == "warn"
+    )
     old = {**profiles.load("lab-publication-v1", None), "severity": {}}
     assert profiles.severity_of(old, "figure-font-inconsistent") == "suggestion"
-    assert journals.SEVERITY_BUMP_COMPANIONS == {"font-family-substituted": ("figure-font-inconsistent",)}
+    assert journals.SEVERITY_BUMP_COMPANIONS == {
+        "font-family-substituted": ("figure-font-inconsistent",)
+    }

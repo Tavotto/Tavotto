@@ -2746,6 +2746,7 @@ def cases() -> list[dict]:
             ),
         }
     )
+
     # 各图字体不一致（ADR 0224 修订，#2902）：每张面板取画出来的文字里多数的族（R 图取 drawn_family），折叠后不同才报
     def _font_manifest(families: list[tuple[str, str | None]]) -> dict:
         m = _clean_manifest()
@@ -2773,7 +2774,11 @@ def cases() -> list[dict]:
             "figure-font-same-family-no-claim",
             [
                 _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
-                _panel("p2", manifest=_font_manifest([("times new roman", None)]), rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("times new roman", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
             ],
         )
     )
@@ -2782,7 +2787,11 @@ def cases() -> list[dict]:
             "figure-font-postscript-name-folds",
             [
                 _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
-                _panel("p2", manifest=_font_manifest([("TimesNewRomanPSMT", None)]), rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("TimesNewRomanPSMT", None)]),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
             ],
         )
     )
@@ -2791,7 +2800,11 @@ def cases() -> list[dict]:
             "figure-font-differs",
             [
                 _panel("p1", manifest=tnr, rect_mm=[0, 0, 80.0, 60.0]),
-                _panel("p2", manifest=_font_manifest([("sans-serif", "Helvetica")] * 2), rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p2",
+                    manifest=_font_manifest([("sans-serif", "Helvetica")] * 2),
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
             ],
         )
     )
@@ -2826,8 +2839,14 @@ def cases() -> list[dict]:
             "figure-font-three-panels-one-claim",
             [
                 _panel("p1", manifest=tnr, rect_mm=[0, 0, 60.0, 60.0]),
-                _panel("p2", manifest=_font_manifest([("Arial", None)]), rect_mm=[70, 0, 60.0, 60.0]),
-                _panel("p3", manifest=_font_manifest([("DejaVu Sans", None)]), rect_mm=[140, 0, 55.0, 60.0]),
+                _panel(
+                    "p2", manifest=_font_manifest([("Arial", None)]), rect_mm=[70, 0, 60.0, 60.0]
+                ),
+                _panel(
+                    "p3",
+                    manifest=_font_manifest([("DejaVu Sans", None)]),
+                    rect_mm=[140, 0, 55.0, 60.0],
+                ),
             ],
         )
     )
@@ -2843,7 +2862,12 @@ def cases() -> list[dict]:
                     manifest_borrowed=True,
                     rect_mm=[100, 0, 80.0, 60.0],
                 ),
-                _panel("p4", manifest=_font_manifest([("Arial", None)]), hidden=True, rect_mm=[100, 0, 80.0, 60.0]),
+                _panel(
+                    "p4",
+                    manifest=_font_manifest([("Arial", None)]),
+                    hidden=True,
+                    rect_mm=[100, 0, 80.0, 60.0],
+                ),
             ],
         )
     )
