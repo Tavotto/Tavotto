@@ -65,30 +65,32 @@ export function Toggle({
       data-mixed={mixed || undefined}
       disabled={disabled}
       onClick={() => onChange(mixed ? true : !checked)}
-      // 视觉轨道 16px（28×16，thumb 12；2026-09-15 全面审计 B03：24×14 在 48px 设置行里像角标，
-      // OpenAI 32×19、Claude 30×18），点击区拉到 28px 高，符合最小可点面积
-      className="group flex h-7 shrink-0 items-center rounded-sm px-0.5 outline-none focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-40"
+      // 视觉轨道 32×18、胶囊钮 19×14（2026-12-15 用户选定 A1「主色胶囊钮」；此前 28×16 黑轨 + 空心描边，用户嫌不精致），
+      // 点击区拉到 28px 高，符合最小可点面积
+      className="group flex h-7 shrink-0 items-center rounded-full px-0.5 outline-none focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-40"
     >
       <span
         className={cn(
-          'relative h-4 w-7 rounded-full transition-colors duration-base',
-          // 关态：透明轨道 + 1.5px 内描边（border-control，对白 3.48:1；border-strong 的 1.57:1 让关着的开关几乎看不见）
-          // 内描边与关态滑块同色，实心轨道的「灰块」感去掉，开关读起来是「空 / 满」而不是「灰 / 黑」
-          mixed || checked ? 'bg-ink' : 'bg-transparent ring-[1.5px] ring-inset ring-border-control',
+          'relative h-4.5 w-8 rounded-full transition-[background-color,box-shadow] duration-base ease-[var(--ease-pop)]',
+          // 开 / mixed：主色实轨 + 顶部高光；关：暖灰实轨 + 柔边 + 顶部内阴影（不再是空心描边）
+          mixed || checked ? 'bg-switch-on shadow-switch-on' : 'bg-switch-off shadow-switch-off',
         )}
       >
-        {/* 滑块动 transform 不动 left：布局属性每帧重排（二审 E4）；开关的来回用对称曲线。
-            白钮带 shadow-thumb（与分段选择器的 thumb 同一份）：两家的 thumb 都有 0 1px 2px 的投影，白钮才浮得起来 */}
+        {/* 滑块动 transform 不动 left：布局属性每帧重排（二审 E4）。强 ease-out、不过冲；
+            按住时钮朝行进方向拉长 2px（宽度与位移一起补，钮的远端不动），松手回到胶囊 */}
         <span
           className={cn(
-            'absolute left-0.5 top-0.5 flex h-3 w-3 items-center justify-center rounded-full transition-transform duration-base',
-            // 开 / mixed：白钮 + 投影；关：缩到 .75 的 border-control 实心点（与描边同色，无投影）
-            mixed || checked ? 'bg-thumb shadow-thumb' : 'scale-75 bg-border-control',
+            'absolute left-0.5 top-0.5 flex h-3.5 w-4.75 items-center justify-center rounded-full bg-switch-knob shadow-switch-knob',
+            'transition-[translate,width] duration-base ease-[var(--ease-pop)] group-enabled:group-active:w-5.25',
             // mixed：停在正中（开 / 关两端的中点），里面一道短横
-            mixed ? 'translate-x-1.5' : checked ? 'translate-x-3' : 'translate-x-0',
+            mixed
+              ? 'translate-x-1.125'
+              : checked
+                ? 'translate-x-2.25 group-enabled:group-active:translate-x-1.75'
+                : 'translate-x-0',
           )}
         >
-          {mixed && <span className="h-0.5 w-1.5 rounded-full bg-ink" />}
+          {mixed && <span className="h-0.5 w-1.5 rounded-full bg-switch-on" />}
         </span>
       </span>
       {mixed && (

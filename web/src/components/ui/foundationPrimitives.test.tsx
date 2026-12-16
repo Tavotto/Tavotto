@@ -401,24 +401,23 @@ describe('RowMenu：⋯ / 右键 / ⇧F10 同一份菜单', () => {
   })
 })
 
-describe('Toggle：关态是空心描边轨道 + 缩小的同色滑块（精致感审计第二批 #3）', () => {
-  it('关：透明轨道 + 1.5px 内描边 border-control，滑块 scale-75 同色无投影；开：黑轨 + 白钮 + 投影', async () => {
+describe('Toggle：主色胶囊钮（2026-12-15 用户选定 A1）', () => {
+  it('关：暖灰实轨 + 柔边（不是空心描边）；开：主色实轨；两态都是同一颗带投影的胶囊钮', async () => {
     await render(<Toggle checked={false} onChange={() => {}} aria-label="x" />)
     const track = q('[role=switch] > span')!
     const thumb = track.firstElementChild!
-    expect(track.className).toContain('bg-transparent')
-    expect(track.className).toContain('ring-[1.5px]')
-    expect(track.className).toContain('ring-border-control')
-    expect(track.className).not.toContain('bg-ink')
-    expect(thumb.className).toContain('scale-75')
-    expect(thumb.className).toContain('bg-border-control')
-    expect(thumb.className).not.toContain('shadow-thumb')
+    expect(track.className).toContain('bg-switch-off')
+    expect(track.className).toContain('shadow-switch-off')
+    expect(track.className).not.toContain('bg-transparent')
+    expect(track.className).not.toContain('bg-switch-on')
+    expect(thumb.className).toContain('bg-switch-knob')
+    expect(thumb.className).toContain('shadow-switch-knob')
+    expect(thumb.className).toContain('translate-x-0')
     await render(<Toggle checked onChange={() => {}} aria-label="x" />)
     const on = q('[role=switch] > span')!
-    expect(on.className).toContain('bg-ink')
-    expect(on.className).not.toContain('ring-')
-    expect(on.firstElementChild!.className).toContain('bg-thumb')
-    expect(on.firstElementChild!.className).not.toContain('scale-75')
+    expect(on.className).toContain('bg-switch-on')
+    expect(on.className).not.toContain('bg-switch-off')
+    expect(on.firstElementChild!.className).toContain('translate-x-2.25')
   })
 })
 

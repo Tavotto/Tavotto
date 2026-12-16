@@ -135,6 +135,13 @@
   /* 选项格里放的是**白底缩略图**时，选中那一格的 1px 描边（`OptionGrid framed`）：浅色里不要（浮起的白块已经够明显），暗色里是随主题的浅墨——
      暗灰 thumb 托着白图卡，与暗灰槽的反差弱，靠这一圈把「选的是谁」用形状再说一遍。只此一种用法；`Segmented` 与别的 OptionGrid 不用它 */
   --color-thumb-frame: transparent;
+  /* 滑动开关（ui/Toggle，2026-12-15 用户选定 A1「主色胶囊钮」，参考视频经 agy 审阅）：开 = 主色实轨；关 = 暖灰实轨 + 一圈柔边；
+     钮 = 暖白胶囊。关态那圈柔边与白底约 1.7:1——用户明确选了柔边而不是 border-control 的 3:1 描边：
+     开 / 关靠「整条轨道蓝 / 灰 + 钮在哪一头」两条线索区分，不靠那圈边（宪法「Toggle」一节）。 */
+  --color-switch-on: #2c73de;
+  --color-switch-off: #e4e2dc;
+  --color-switch-edge: #c4c1ba;
+  --color-switch-knob: #fcfbf9;
   /* 文字选区（::selection）：accent 28% 的浅底，**选中的字一律换成 ink**（下面 @layer base 的 ::selection）——
      保留原色的话 ink-3 的说明 / 元数据落在选区上只剩 3.65:1（浅色白面板）/ 3.70:1（暗色面板），任何不透明度都救不回所有底色
      （Codex P2）。ink 落在合成后的选区上：浅色最低 10.55（field-hover）、暗色最低 6.63（thumb）。画布上改字的那块（canvas/TextView）
@@ -240,6 +247,17 @@
   --shadow-thumb:
     0 0 0 1px color-mix(in srgb, var(--color-shadow-edge) 6%, transparent),
     0 1px 2px color-mix(in srgb, var(--color-shadow) 8%, transparent);
+  /* 滑动开关：钮的悬浮影比 thumb 重一档（钮要从实心轨道上浮起来）；关态轨道 = 柔边 + 顶部一道内阴影（凹槽感）；
+     开态轨道 = 顶部 1px 高光（体积感）+ 极淡的暗边 */
+  --shadow-switch-knob:
+    0 0 0 0.5px color-mix(in srgb, var(--color-shadow) 6%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-shadow) 18%, transparent);
+  --shadow-switch-off:
+    inset 0 0 0 1px var(--color-switch-edge),
+    inset 0 1px 2px color-mix(in srgb, var(--color-shadow) 10%, transparent);
+  --shadow-switch-on:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-shadow) 8%, transparent);
   /* 改图助手输入框：浮在对话流上的玻璃（2026-09-15 参考 Codex 的 _ComposerLayoutBody，用户拍板）。
      底 = field 90% 不透明 + backdrop-filter blur、无边、三层投影；内容从它底下滚过时被糊掉——玻璃只在它浮着的时候成立。 */
   --color-glass: color-mix(in srgb, var(--color-field) 90%, transparent);
@@ -1575,6 +1593,10 @@
     --color-syntax-builtin: #e3a457;
     --color-thumb: #3c3a35;
     --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
+    --color-switch-on: #3478db;
+    --color-switch-off: #585652;
+    --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);
+    --color-switch-knob: #ededeb;
     --color-shadow: #000000;
     --color-shadow-edge: #ffffff;
     --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
@@ -1619,6 +1641,10 @@
   --color-syntax-builtin: #e3a457;
   --color-thumb: #3c3a35;
   --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
+  --color-switch-on: #3478db;
+  --color-switch-off: #585652;
+  --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);
+  --color-switch-knob: #ededeb;
   --color-shadow: #000000;
   --color-shadow-edge: #ffffff;
   --color-scrim: color-mix(in srgb, var(--color-shadow) 50%, transparent);
