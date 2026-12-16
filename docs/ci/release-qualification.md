@@ -76,8 +76,8 @@
 |---|---|---|---|
 | `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
 | `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
-| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`** | — |
-| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
+| `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`** + 浏览器混合耐久 | 至少 8 小时 |
+| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | 至少 8 小时 |
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
 2~4 分钟）——nightly 那份 150 case × 多运行时的东西绝不塞进每个 PR。
@@ -313,6 +313,27 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 
 产出 `soak-metrics.json`，含逐轮的 iteration / rss / fds / processes / latency。
 
+### 浏览器混合耐久测试 `browser_soak.py`
+
+每周和发行验证在 `qualify` 成功后，再用同一 SHA 的源码构建一次带测试入口的前端。
+只在独立测试进程中挂本地路由，沿用应用认证和常规渲染路径。Chromium 不接调试器。
+这个作业测 Linux 源码版在浏览器中的表现。安装包、原生窗口、拖拽和显示器的实测仍需单独验收。
+
+预热 8 轮后，每 4 分钟完成一轮，连续 120 轮。每轮在真实输入框改标题字号 10 次，
+检查图形语义、曲线、实际渲染请求和更新后的画面，再开关图形、保存项目、注入绘图进程退出、
+检查恢复结果与对照图一致，最后切到另一个项目核对上次保存的编辑。缺轮、时钟不足 8 小时、
+资源采样缺口、检查点进程数量越界、残留进程和证据版本不符都阻断资格验证。
+
+- 从派发输入到画布标题首次可见变化的 P95 上限为 50 ms，到精确图后下一帧的上限为 300 ms。
+  前后各 100 次操作分别计算 P95，比较前述两项、精确图、HTTP 和每次编辑的最大帧间隔，退化上限 10%。
+  这里用动画帧回调核对 DOM，长任务另记，不能据此推算拖拽帧率或屏幕扫描时刻。
+- 每轮末尾取 60 秒的稳定窗口，按轮取中位数。前后各 10 轮再取中位数，比较总 RSS、总 PSS、
+  宿主、应用子进程和浏览器各自的 PSS，以及文件描述符、线程和进程数，增长上限 10%。
+  PSS 每连续 10 轮取一组中位数，12 组始终递增同样失败。
+- 常驻机上一个作业分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
+  最后检查进程退出码、受测 SHA 和正式报告。短测 `--smoke` 只检查接线，不能取得资格。
+  作业退出或取消时按本轮独立目录请求停止，上传 `browser-soak-*` 中的报告和两份逐次记录。
+
 ### 性能回归 `benchmark.py`
 
 **测量本身复用 `scripts/bench_render.py`**——那份脚本已经解决过「怎么量才有
@@ -504,6 +525,7 @@ macOS 的同等验证（`.app.tar.gz` 通道）尚未自动化——后做，见
 | `reports/upgrade.json` | N-1 tag、逐条升级核对 |
 | `reports/visual.json` + `visual/*.png` | 每张的三个指标 + baseline/candidate/diff |
 | `reports/soak.json` / `soak-metrics.json` | 逐轮资源时间序列、孤儿清单 |
+| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，每周和发行档 |
 | `reports/benchmark.json` | 逐指标对比、基线元数据、环境状态 |
 | `reports/mutation.json` | 各类计数与 survived 清单 |
 

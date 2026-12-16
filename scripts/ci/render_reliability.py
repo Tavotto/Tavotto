@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -144,9 +145,12 @@ def ms(start, end):
     return (end - start) / 1e6
 
 
-def exercise(project, plane, fault, row):
+def exercise(project, plane, fault, row, *, shared_pool=False):
     from tavotto.engine import chartprocess, pool
 
+    # The mixed workload keeps ordinary script workers alive during an isolated chart fault.
+    require(not shared_pool or fault == "draw", "shared_fault_kind")
+    owner = threading.get_ident()
     payload = chart(row["seed"])
     row["input_sha256"] = digest(payload)
     cls = pool.EngineWorker if plane == "python" else pool.WorkerdWorker
@@ -155,6 +159,8 @@ def exercise(project, plane, fault, row):
     starts, calls, detected, workers = [], [], [], []
 
     def observe_acquire(directory):
+        if threading.get_ident() != owner:
+            return acquire(directory)
         starts.append(time.monotonic_ns())
         worker = acquire(directory)
         require(isinstance(worker, cls), "control_plane_changed")
@@ -162,6 +168,8 @@ def exercise(project, plane, fault, row):
         return worker
 
     def observe_dispatch(worker, *args, **kw):
+        if threading.get_ident() != owner:
+            return dispatch(worker, *args, **kw)
         calls.append(time.monotonic_ns())
         try:
             return dispatch(worker, *args, **kw)
@@ -185,7 +193,7 @@ def exercise(project, plane, fault, row):
     if fault == "none":
         return
 
-    pool.shutdown_all(wait=True)
+    pool.shutdown_all(figures_dir=str(project) if shared_pool else None, wait=True)
     starts.clear()
     calls.clear()
     workers.clear()
@@ -207,7 +215,20 @@ def exercise(project, plane, fault, row):
         spawner = SimpleNamespace(**vars(subprocess))
         spawner.Popen = launch
     if fault == "draw":
-        with patch.object(pool, "WORKER_PY", INTERRUPT):
+        build = pool.execspec.worker_argv
+
+        def chart_argv(spec, **kw):
+            if (
+                threading.get_ident() == owner
+                and spec.target_kind == pool.execspec.TARGET_MODULE
+                and spec.target == pool.execspec.CHART_MODULE
+                and Path(spec.project_root).resolve() == project.resolve()
+                and kw.get("worker_py") == CLEAN
+            ):
+                kw["worker_py"] = INTERRUPT
+            return build(spec, **kw)
+
+        with patch.object(pool.execspec, "worker_argv", chart_argv):
             victim = acquire(project)
             require(isinstance(victim, cls), "injection_plane_changed")
             offset = victim.log_path.stat().st_size if victim.log_path.exists() else 0
@@ -254,7 +275,12 @@ def exercise(project, plane, fault, row):
     row["recovered_sha256"] = digest(recovered)
     require(clean == recovered, "recovery_output_changed")
     require(digest(payload) == row["input_sha256"], "recovery_input_changed")
-    require(pool.alive_count() == 1, "worker_count")
+    if shared_pool:
+        require(acquire(project) is workers[1] and workers[1].alive(), "replacement_lost")
+        row.update(live=pool.alive_count(), capacity=pool.max_alive())
+        require(0 < row["live"] <= row["capacity"], "worker_count")
+    else:
+        require(pool.alive_count() == 1, "worker_count")
     row["recovered"] = True
 
 
