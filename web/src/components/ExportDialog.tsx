@@ -101,7 +101,7 @@ import {
 } from "@/lib/exportFigures";
 import { openProblems } from "@/lib/issueFocus";
 import type { Severity } from "@/lib/profile";
-import type { OriginalOutputSpec } from "@/lib/originalSpec";
+import { ignoredTransforms, type OriginalOutputSpec } from "@/lib/originalSpec";
 import {
   exportContextIssues,
   exportContextRaw,
@@ -192,7 +192,7 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
+import { originalExportCrop, isRuntimePanel, objectLabel, originalExportBox, panelFullSize, panelRotation, type CanvasObject, type FigureDocument, type PanelObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
@@ -2869,6 +2869,18 @@ function ExportPreviewPane({
   const { fade } = useScrollFade(strip, "x");
   const fitted = stageRatio !== null && stageRatio > 0 && Number.isFinite(stageRatio);
   const hasTabs = !single && figures.length > 0;
+  // 单图原图导出按原尺寸（缩放不套用，12-13 决定）：画布上缩放过的图，用一句小字说清缩放比例
+  const canvasScalePercent = (() => {
+    const p = single && !showPage ? shownFigure?.panel : undefined;
+    if (!p || !(p.nativeW > 0)) return null;
+    // 「是否缩放」只认 ignoredTransforms 的判据（同一判据一个出处）；比例按未裁剪的完整尺寸算，
+    // 只裁剪 / 旋转的面板 `w` 不是完整内容宽度，直接除会误报
+    if (!ignoredTransforms(p).includes("scale")) return null;
+    const full = panelFullSize(p);
+    return full.w > 0 ? Math.round((full.w / p.nativeW) * 100) : null;
+  })();
+  const canvasScaleNote =
+    canvasScalePercent === null ? null : ex("canvasScaleNote", { percent: canvasScalePercent });
   const sizeLabel = (() => {
     if (!sizeMm) return ex("sizeUnknownShort");
     const w = round1(sizeMm[0]);
@@ -3057,8 +3069,11 @@ function ExportPreviewPane({
       </div>
       {/* 尺寸标在预览框外、左对齐的灰色小字；干净导完时右侧并排亮出中性墨色导出印记（遵守 ADR 0068 未核验不画绿、不叠图、不推挤） */}
       <p data-export-preview-size className="type-meta mt-1.5 flex shrink-0 items-center justify-between gap-2 tabular-nums text-ink-3">
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 truncate" title={canvasScaleNote ? `${sizeLabel} · ${canvasScaleNote}` : undefined}>
           {sizeLabel}
+          {canvasScaleNote && (
+            <span data-export-canvas-scale-note> · {canvasScaleNote}</span>
+          )}
         </span>
         <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
         {signoffFormats && (

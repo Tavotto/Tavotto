@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import {
@@ -12,6 +12,10 @@ import {
 } from '@/lib/api'
 import { pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { t as translate } from '@/i18n'
+import { resolvePageColumns } from '@/lib/pageColumns'
+import { rRunDefaultSizeMm } from '@/lib/rRunSize'
+import { useDocumentStore } from '@/store/documentStore'
+import { toCatalog, useProfileStore } from '@/store/profileStore'
 import { rInstallCommand, useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useAiFixStore, type AiFixEntry, type AiFixRef } from '@/store/aiFixStore'
 import { aiFixFlow } from '../AiFixFlow'
@@ -42,8 +46,18 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const [object, setObject] = useState('')
   const [rscript, setRscript] = useState('')
   const [library, setLibrary] = useState('')
-  const [width, setWidth] = useState('152.4')
-  const [height, setHeight] = useState('101.6')
+  // 初值跟当前画布规范的单栏宽走（抓进来就是 100%）；用户手填的值（非 null）照旧优先
+  const binding = useDocumentStore((s) => s.doc.profile)
+  const specs = useProfileStore((s) => s.specs)
+  const specsLoaded = useProfileStore((s) => s.loaded)
+  const suggested = useMemo(
+    () => rRunDefaultSizeMm(resolvePageColumns(binding, toCatalog(specs), specsLoaded).columns),
+    [binding, specs, specsLoaded],
+  )
+  const [typedWidth, setWidth] = useState<string | null>(null)
+  const [typedHeight, setHeight] = useState<string | null>(null)
+  const width = typedWidth ?? String(suggested?.width ?? 152.4)
+  const height = typedHeight ?? String(suggested?.height ?? 101.6)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'run' | 'connect'>('run')

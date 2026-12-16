@@ -1828,6 +1828,7 @@ export default interface Resources {
       "cancelled": "已取消导出",
       "cancelledNote": "已取消，没有写出任何文件。",
       "canvasObjects_other": "{{count}} 个对象",
+      "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
       "changeLocationExport": "换个位置导出",
       "checkLabel": "检查",
       "checkScopeCanvasNamed": "查整个画布「{{name}}」",

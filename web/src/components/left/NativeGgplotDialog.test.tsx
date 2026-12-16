@@ -321,3 +321,29 @@ describe('NativeGgplotDialog 起不来 R：对话框里的「让 AI 修复」（
     expect(useAiFixStore.getState().rDialogResults, '结果被对话框取走').toEqual({})
   })
 })
+
+describe('默认图幅跟规范的单栏宽走', () => {
+  const mm = (pt: number) => Math.round((pt * 25.4) / 72 * 10) / 10
+
+  it('没手填时按规范单栏宽、3:2 抓图，不再是 R 的 152.4 × 101.6', async () => {
+    finds([{ name: 'p', line: 3 }])
+    await click('运行并捕获')
+    const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
+    expect(mm(w)).toBe(80)
+    expect(mm(h)).toBe(53.3)
+  })
+
+  it('手填的宽高照旧优先', async () => {
+    const inputs = document.body.querySelectorAll('input[inputmode="decimal"]')
+    const set = (el: Element, v: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await act(async () => { set(inputs[0]!, '120'); set(inputs[1]!, '70') })
+    finds([{ name: 'p', line: 3 }])
+    await click('运行并捕获')
+    const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
+    expect([mm(w), mm(h)]).toEqual([120, 70])
+  })
+})

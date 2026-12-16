@@ -518,9 +518,9 @@ describe('输出范围', () => {
     expect(radios[1].getAttribute('aria-checked')).toBe('true')
   })
 
-  it('单图编辑固定按原图，没有「输出范围」；画布上的缩放不另起一行说明', async () => {
+  it('单图编辑固定按原图，没有「输出范围」；画布上的缩放只在尺寸灰字行里补一句小字（#2904）', async () => {
     await setup(9)
-    // 面板在画布上被缩小过 → 原图导出不套用这个缩放；用户不要这句说明（beta 0.19.0b4 反馈）
+    // 面板在画布上被缩小过 → 原图导出不套用这个缩放。0.19.0b4 反馈不要另起一行说明；#2904 改为并进尺寸灰字行的一句小字
     useDocumentStore.getState().commit(literal('缩小'), (d) => {
       const p0 = d.objects[0] as PanelObject
       p0.w = 40
@@ -538,6 +538,52 @@ describe('输出范围', () => {
     expect(scopeRadios()).toHaveLength(0)
     expect(text()).toContain('80 × 60 mm')
     expect(text()).not.toContain('不会带进导出')
+    // 40 / 80 = 50%：一句小字，写在已有的尺寸行里，不另起一行
+    const sizeLine = document.body.querySelector('[data-export-preview-size]')!
+    expect(sizeLine.textContent).toContain('画布上已缩放至 50%，导出仍保持原始尺寸')
+    expect(sizeLine.querySelector('[data-export-canvas-scale-note]')).not.toBeNull()
+  })
+
+  it('画布缩放小字只认真缩放：只旋转 / 只裁剪不提示，裁剪 + 缩放按完整尺寸算比例', async () => {
+    await setup(9)
+    const reopen = async (mut: (p0: PanelObject) => void) => {
+      useDocumentStore.getState().commit(literal('变换'), (d) => {
+        const p0 = d.objects[0] as PanelObject
+        p0.w = 80
+        p0.h = 60
+        p0.crop = undefined
+        p0.rotation = 0
+        mut(p0)
+      })
+      useWorkspaceStore.setState({ mode: 'fast_edit', activePanelId: 'p1' })
+      await act(async () => {
+        useUiStore.getState().setExportOpen(false)
+      })
+      await act(async () => {
+        useUiStore.getState().setExportOpen(true)
+      })
+      return document.body.querySelector('[data-export-preview-size]')!
+    }
+    // 只旋转 90°：w/h 对调成 60 × 80，完整内容仍是 80 × 60 → 不提示
+    let line = await reopen((p0) => {
+      p0.rotation = 90
+      p0.w = 60
+      p0.h = 80
+    })
+    expect(line.querySelector('[data-export-canvas-scale-note]')).toBeNull()
+    // 只裁掉一半宽：w = 40，完整宽仍 80 → 不提示
+    line = await reopen((p0) => {
+      p0.crop = { x: 0, y: 0, w: 0.5, h: 1 }
+      p0.w = 40
+    })
+    expect(line.querySelector('[data-export-canvas-scale-note]')).toBeNull()
+    // 裁掉一半宽又缩到 50%：完整宽 40 / 80 = 50%
+    line = await reopen((p0) => {
+      p0.crop = { x: 0, y: 0, w: 0.5, h: 1 }
+      p0.w = 20
+      p0.h = 30
+    })
+    expect(line.textContent).toContain('画布上已缩放至 50%')
   })
 
   it('渲染回来之后尺寸跟着变：对话框开着时 manifest 到位，说的必须是渲染回来的图幅', async () => {

@@ -289,6 +289,7 @@
     "formatLabel": "Format",
     "jobLost": "This export was interrupted. Some files may already be saved — check the export folder or export again.",
     "mmSize": "{{w}} × {{h}} mm",
+    "canvasScaleNote": "Scaled to {{percent}}% on the canvas; exported at original size",
     "openProblems": "Open problems panel",
     "operationFailed": "Couldn’t finish: {{error}}",
     "outputFailed": "{{format}} couldn’t be produced: {{reason}}",
