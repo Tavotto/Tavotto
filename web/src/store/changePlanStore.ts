@@ -137,6 +137,8 @@ export interface VectorHandle extends LayoutHandle {
   result?: VectorEditResult
   /** 按对象分组、翻成界面语言的改动清单（`lib/vectorChanges`）；空 = 退回显示后端的复述原文 */
   groups?: ChangeGroup[]
+  /** 没能照做的各条点名的对象叫法（与 `result.unhandled` 同序，null = 没点名）：那一行前面带上是谁 */
+  skipped?: (string | null)[]
   /** 模型给的全部补丁（第 6c 期：卡片按步勾选，取消某几步后用剩下的重算） */
   ops?: unknown[]
   /** 取消勾选后正在重算：「应用」先不可点、对比图跟着更新 */

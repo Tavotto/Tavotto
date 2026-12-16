@@ -101,8 +101,18 @@ order: 210
   预设在分隔线下，没有「插入形状」那一段。
   续画：钢笔点在开放路径的端点上就从那里接着画（同一个对象、一次 commit，从起点接时落盘倒回原方向）；钢笔与拖锚点按 ⇧ 锁 45°，
   不按时吸到画布那套候选（`interactions.candidatesFor`：页面、对象、参考线、网格、图内元素中心线）与同一条路径的锚点（`pathEdit.anchorSnapLines`）。
+  铅笔近似直线（#2983）：开放的一笔，整笔所有原始点到首尾弦的最大距离不超过 `STRAIGHT_PX` = 1.5 屏幕像素（`pencilController`，按缩放换成 mm 传
+  `PencilOptions.straightTolMm`）就直接落成首尾两个尖角锚点的直线段（`lib/pencil.pencilSubpath`，在内核拟合与 RDP 退路之前拦下）。1.5 px 的理由：
+  手抖约 0.6 px、白噪声峰值在 1 px 内，要拉直；有意画的弧线 3 px 弓形（300 px 长）肉眼可见，必须留成曲线（3 px 就是不拉直的取舍：宁少拉直不压平弧线）。
+  量原始轨迹不量平滑后的；弦 < 4 倍阈值、闭合的一笔、⌥ 原样折线都不判。`anchorExtrema(sp, minGap, flatTol)`：两个手柄离弦都不超过 `flatTol`
+  （`tidyAnchors` 传整理那份容差）的近直线段不在 x / y 极值处切锚点（那是浮点噪声造出来的假极值），真曲线照旧。看护 `lib/pencil.test.ts`「近似直线」。
   剪刀 / 连接 ⌘J / 平均 ⌥⌘J 进 `PATH_COMMANDS`（几何 `pathEdit.cutAtAnchors` / `joinSubpaths` / `closeSubpath` / `averageAnchors`）；
   剪刀断出来的第一段留在原对象、其余成新对象。锚点编辑时不出单选浮动栏（`ContextBar` 认 `useActivePathEdit`）。
+  **线段路径选中只出两个端点手柄（2026-12-15，issue #2978）**：单个开放子路径、恰好两个锚点的 `path`（判据只有 `types/document.isSegmentPath`，
+  `lib/geometry.dirsFor` 据此返回 `[]`）单选（非图内编辑、非锚点编辑）时，`OverlaySvg` 不画 8 点缩放手柄与边带，只画两个端点圆形手柄 `OverlaySvg.SegmentEndpoints`
+  （与箭头 / 直线共用 `EndpointDot`，同一画法、不新造样式、无文案；方块手柄留给进锚点编辑以后）；与箭头 / 直线（`isLinear`）同族。
+  拖端点 = 只移动这一个锚点、另一端在页面上不动：`pathEditDrag.startSegmentEndpointDrag` 与拖锚点共用一份 `dragAnchors`（⇧ 锁 45°、吸附照常），
+  一次拖动一条历史。三锚点及以上、闭合、多子路径、多选、组仍是选框；属性栏 W/H / 旋转数值编辑不变。看护 `canvas/segmentEndpointHandles.test.tsx`。
   星形 / 弧线是两种新形状（`ShapeKind`）：星形 `sides` = 角数（缺省 5）、`starRatio` 内径比（缺省 0.382，等于缺省不写）；
   弧线只有描边（「只有描边的形状」判据唯一出处 `types/document.STROKE_ONLY_SHAPES`，后端 `geometry.STROKE_ONLY_SHAPES` 同表）。
 - **填充与描边补齐（2026-11-14，ADR 0185 第二批）**：形状 / 路径 / 箭头加 `miterLimit`（缺省 10）、`dashPattern`（pt 绝对值，有它就不看 `dash`，

@@ -460,7 +460,7 @@ describe('诊断页（Session 19 起渲染环境从 About 搬到这里）', () =
 
   it('首屏是健康状态 + 复制 / 导出诊断，不是环境路径', async () => {
     await open('diagnostics')
-    expect(bodyText()).toContain(st('diagnostics.healthTitle'))
+    expect(bodyText()).toContain(st('diagnostics.summaryOk'))
     expect(bodyText()).toContain(st('diagnostics.copyReport'))
     expect(bodyText()).toContain(st('about.exportBundle'))
     // 解释器来源与 matplotlib 版本是技术详情，不在首屏

@@ -9,6 +9,11 @@ import type { VecopsKernel } from './vecops/kernel'
  * - 闭合：终点回到起点附近（`closeTolMm`，屏幕上几个像素）、而且这一笔够长（不是原地点一下）= 闭合，末尾落在闭合圈里的点丢掉；
  * - 简化：交给内核的拟合（`vecops.simplify`，与路径查找器「简化路径」同一个入口）——把折线拟合成贝塞尔，偏离原轨迹不超过
  *   容差；容差按屏幕像素换算（`tolMm`），缩放不同手感一样。内核拿不到（内嵌画布）时退回 RDP 抽稀成折线，不画不出来；
+ * - 近似直线：开放的一笔，所有采样点到首尾弦（有限线段）的最大距离不超过 `straightTolMm`（屏幕 1.5 px，见 `pencilController.STRAIGHT_PX`），
+ *   直接落成首尾两个尖角锚点的直线段，不走拟合（内核拟合与 RDP 退路都在这一步之前拦下）。取 1.5 px 的理由：手抖的锯齿在 1 px 内
+ *   （实测 0.6 px），要拉直；而有意画的弧线 3 px 起就肉眼可见，必须留成曲线——阈值夹在两者之间、偏保守，宁可少拉直也不把弧线压平。
+ *   量的是原始轨迹（不是平滑后的），平滑只会让偏离变小，不会掩盖真实的弓形；弦太短（< 4 倍阈值）不判，小钩 / 小涂抹走正常拟合。
+ *   闭合的一笔不判（闭合圈首尾重合，没有弦）。
  * - 不简化（⌥）：原样的折线。
  */
 
@@ -24,6 +29,8 @@ export interface PencilOptions {
   smoothHalfMm?: number
   /** 拟合后相邻锚点至少隔多远（mm；更近的合并；不给 = 不合并） */
   minGapMm?: number
+  /** 近似直线的阈值（mm）：整笔离首尾弦不超过它就拟成两锚点直线段；不给 = 不判 */
+  straightTolMm?: number
 }
 
 const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -48,6 +55,21 @@ export function trimClosing(pts: readonly XY[], closeTolMm: number): XY[] {
   let n = pts.length
   while (n > 3 && dist(pts[n - 1], pts[0]) <= closeTolMm) n--
   return pts.slice(0, n)
+}
+
+/** 整笔所有点到首尾弦（有限线段）的最大距离；弦太短（< 4 倍 tol）= null（不判） */
+export function straightDeviation(pts: readonly XY[], tol: number): number | null {
+  if (pts.length < 2) return null
+  const a = pts[0]
+  const b = pts[pts.length - 1]
+  const len = dist(a, b)
+  if (!(len >= 4 * tol)) return null
+  let worst = 0
+  for (const p of pts) {
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (len * len)))
+    worst = Math.max(worst, dist(p, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]))
+  }
+  return worst
 }
 
 /* ------------------------------ 拟合前：平滑 ------------------------------ */
@@ -268,6 +290,18 @@ function extremaT(s: Seg, axis: 0 | 1): number[] {
   return out.filter((t) => t > 1e-6 && t < 1 - 1e-6)
 }
 
+/** 这段三次贝塞尔的两个手柄点到弦（p0 → p3，有限线段）都不超过 tol（曲线必在手柄凸包内，所以整段也不超过） */
+function isFlat(s: Seg, tol: number): boolean {
+  if (!(tol > 0)) return false
+  const [p0, p1, p2, p3] = s
+  const l2 = (p3[0] - p0[0]) ** 2 + (p3[1] - p0[1]) ** 2
+  if (!(l2 > 0)) return false
+  return [p1, p2].every((q) => {
+    const t = Math.max(0, Math.min(1, ((q[0] - p0[0]) * (p3[0] - p0[0]) + (q[1] - p0[1]) * (p3[1] - p0[1])) / l2))
+    return dist(q, [p0[0] + t * (p3[0] - p0[0]), p0[1] + t * (p3[1] - p0[1])]) <= tol
+  })
+}
+
 /** 在 t 处把 a → b 这一段切成两段（de Casteljau）：a 的新出手柄、中间的新锚点、b 的新入手柄 */
 function splitAt(a: MmNode, b: MmNode, t: number): { aOut: XY; mid: MmNode; bIn: XY } {
   const L = (p: XY, q: XY): XY => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
@@ -283,7 +317,7 @@ function splitAt(a: MmNode, b: MmNode, t: number): { aOut: XY; mid: MmNode; bIn:
  * 在每段曲线的极值处（最高 / 最低、最左 / 最右的点）切出一个锚点——只切不重拟合，曲线形状一点不变。离两端锚点不到 `minGap` 的不切，
  * 那个锚点就算峰谷上的。回切好的子路径和峰谷上的那些锚点（科研图里的峰、谷就是要拖的地方）。
  */
-export function anchorExtrema(sp: MmSubpath, minGap: number): { sp: MmSubpath; extrema: Set<MmNode> } {
+export function anchorExtrema(sp: MmSubpath, minGap: number, flatTol = 0): { sp: MmSubpath; extrema: Set<MmNode> } {
   const nodes = sp.nodes.map((q) => ({ ...q }))
   const n = nodes.length
   const extrema = new Set<MmNode>()
@@ -294,7 +328,8 @@ export function anchorExtrema(sp: MmSubpath, minGap: number): { sp: MmSubpath; e
     out.push(a)
     if (i >= segs) continue
     const b = nodes[(i + 1) % n] // 闭合路径最后一段的 b 就是 out[0]，同一个对象
-    const ts = [...extremaT(segOf(a, b), 0), ...extremaT(segOf(a, b), 1)].sort((x, y) => x - y)
+    // 近似直线的一段（两个手柄离弦都不超过 flatTol）：x / y 的极值是浮点噪声造出来的，不在上面切锚点
+    const ts = isFlat(segOf(a, b), flatTol) ? [] : [...extremaT(segOf(a, b), 0), ...extremaT(segOf(a, b), 1)].sort((x, y) => x - y)
     let from = 0 // 已经切掉的那一截在原参数上到哪儿了
     for (const t of ts) {
       if (t - from < 1e-4) continue
@@ -321,7 +356,7 @@ export function anchorExtrema(sp: MmSubpath, minGap: number): { sp: MmSubpath; e
  * 一段仍贴得住（`tol`）就去掉。结果：锚点落在峰谷上、彼此隔得开，形状偏离拟合结果不超过 `tol`。
  */
 export function tidyAnchors(sp: MmSubpath, minGap: number, tol: number): MmSubpath {
-  const { sp: cut, extrema } = anchorExtrema(sp, minGap)
+  const { sp: cut, extrema } = anchorExtrema(sp, minGap, tol)
   const keep = new Set([...extrema].map(posKey))
   return dropAnchors(cut, tol, (nodes) => {
     const n = nodes.length
@@ -409,6 +444,10 @@ export function pencilSubpath(
   const closed = isClosed(pts, opts.closeTolMm)
   const body = closed ? trimClosing(pts, opts.closeTolMm) : pts.slice()
   if (mode.raw) return { closed, nodes: body.map(corner) }
+  if (!closed && opts.straightTolMm) {
+    const dev = straightDeviation(body, opts.straightTolMm)
+    if (dev !== null && dev <= opts.straightTolMm) return { closed: false, nodes: [corner(body[0]), corner(body[body.length - 1])] }
+  }
   const smooth = smoothStroke(body, closed, opts)
   if (mode.kernel) {
     // 容差分两份：拟合用大头，拟合后的整理（并锚点）用剩下的——合起来偏离不超过 tolMm

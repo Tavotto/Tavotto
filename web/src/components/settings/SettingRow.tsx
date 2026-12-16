@@ -470,6 +470,7 @@ export function DiagnosticDisclosure({
   children,
   defaultOpen = false,
   variant = 'inline',
+  onOpenChange,
   ...rest
 }: {
   title: string
@@ -480,15 +481,22 @@ export function DiagnosticDisclosure({
   children: ReactNode
   defaultOpen?: boolean
   variant?: 'inline' | 'row'
+  /** 展开状态变了通知一声（展开才挂的内容用它判断；不给就不管） */
+  onOpenChange?: (open: boolean) => void
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const [open, setOpen] = useState(defaultOpen)
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   const row = variant === 'row'
   return (
     <div {...rest} data-disclosure={variant} className={cn('flex min-w-0 flex-col', row ? 'gap-0' : 'gap-1.5')}>
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           aria-expanded={open}
           className={cn(
             'flex min-w-0 flex-1 items-center text-left outline-none focus-visible:focus-ring',

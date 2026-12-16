@@ -109,7 +109,6 @@ describe('取数失败', () => {
   ])('%s → 「未能检测」而不是「检查通过」', async (_name, response) => {
     await mount(CHECKS, response())
     const summary = document.querySelector('[data-diagnostics-summary]')!
-    expect(summary.getAttribute('data-status-pill')).toBe('warn')
     expect(summary.textContent).toContain(st('diagnostics.summaryUnavailable'))
     expect(text()).not.toContain(st('diagnostics.summaryOk'))
     expect(text()).toContain(st('diagnostics.fetchFailed'))
@@ -137,8 +136,9 @@ describe('首屏', () => {
     expect(report.compareDocumentPosition(dev) & FOLLOWING).toBeTruthy()
     const loading = page.querySelector('[data-diagnostics-loading]')!
     expect(loading.textContent).toBe(st('about.detecting'))
-    const verdictRow = loading.closest('[data-setting-row]')!
-    expect(health.contains(verdictRow)).toBe(true)
+    // 取数中：结论行（运行环境 + 重新检查）与「正在检测」那一行都已在位，取完不增行
+    const verdictRow = health.querySelector('[data-setting-row]')!
+    expect(health.contains(loading)).toBe(true)
     await act(async () => { toggle.click() })
     const start = page.querySelector('[data-perf-probe-start]')!
     expect(start).not.toBeNull()
@@ -166,14 +166,26 @@ describe('首屏', () => {
     expect(card.closest('[data-diagnostics-dev]')).toBeNull() // 错误与恢复入口不藏进技术详情
   })
 
-  it('结论是一枚带字的状态胶囊，不是行标签（2026-10-07 设计审计 §9.1）', async () => {
+  it('结论是顶行一句带图标的话：异常 N 项 / 运行环境正常（界面精简 5971 第 13 条）', async () => {
     await mount()
     const summary = document.querySelector('[data-diagnostics-summary]')!
-    expect(summary.getAttribute('data-status-pill')).toBe('danger')
+    expect(summary.textContent).toContain(st('diagnostics.summaryFailing', { count: 1 }))
+    expect(summary.querySelector('svg')).not.toBeNull()
     await act(async () => root.unmount())
     host.remove()
     await mount(CHECKS.filter((c) => c.ok))
-    expect(document.querySelector('[data-diagnostics-summary]')!.getAttribute('data-status-pill')).toBe('ok')
+    expect(document.querySelector('[data-diagnostics-summary]')!.textContent).toBe(st('diagnostics.summaryOk'))
+  })
+
+  it('检查摘要与时间同一行：「N 项检查通过 · 取数时刻」，点开是逐项明细；说明性导语与散文都不再有', async () => {
+    await mount(CHECKS.filter((c) => c.ok))
+    const row = document.querySelector('[data-diagnostics-ok-details]')!
+    const head = row.querySelector('button')!
+    expect(head.textContent).toContain(st('diagnostics.okSummary', { count: 2 }))
+    expect(head.textContent).toMatch(/\d{1,2}:\d{2}/)
+    expect(head.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => head.click())
+    expect(row.textContent).toContain(st('about.check.matplotlib'))
   })
 
   it('异常项在首屏并说原因；正常项默认折叠（审计 T47）', async () => {
@@ -192,7 +204,7 @@ describe('首屏', () => {
     expect(text()).toContain('/tmp/figs') // 全路径不许消失
     // 正常项不铺首屏——它们在「技术详情」里还有一份带取值的
     expect(text()).not.toContain(st('about.check.matplotlib'))
-    await act(async () => byName(st('diagnostics.okDetails'))!.click())
+    await act(async () => byName(st('diagnostics.okSummary', { count: 2 }))!.click())
     expect(text()).toContain(st('about.check.matplotlib'))
     expect(text()).not.toContain(PYTHON_PATH) // 好的不摆路径
   })
@@ -206,7 +218,7 @@ describe('首屏', () => {
 
   it('说清本页数据什么时候取的，并且重取一次真的再发一次请求（审计 T47）', async () => {
     await mount()
-    expect(text()).toContain(st('diagnostics.fetchedAt', { time: '' }).replace(/\s*$/, ''))
+    expect(document.querySelector('[data-diagnostics-ok-details]')!.textContent).toMatch(/\d{1,2}:\d{2}/)
     const calls = () => (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length
     const before = calls()
     await act(async () => byName(st('diagnostics.refetch'))!.click())
@@ -301,7 +313,7 @@ describe('异常项给下一步（审计 T47）', () => {
     // **挑一条登记过下一步的检查，让它是好的**：拿 worker_python 那种本来就
     // 没登记的来量，「没有下一步」在任何实现下都成立（判据恒真）
     await mount([{ id: 'project_writable', ok: true, label: '项目目录可写', detail: '/tmp/figs' }])
-    await act(async () => byName(st('diagnostics.okDetails'))!.click())
+    await act(async () => byName(st('diagnostics.okSummary', { count: 1 }))!.click())
     expect(text()).toContain(st('about.check.project_writable'))
     expect(document.querySelectorAll('[data-next-step]')).toHaveLength(0)
   })

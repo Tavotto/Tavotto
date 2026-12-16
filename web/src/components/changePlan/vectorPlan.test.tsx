@@ -388,6 +388,46 @@ it('没有高级版时画语义图元：没能照做的一行人话（pro_requir
   }
 })
 
+it('没能照做的一行点名了对象就带上对象叫法（与改动清单同一叫法），没点名的照旧只写原因（#2976）', async () => {
+  const key = await runToReady({
+    ...RESULT,
+    unhandled: [
+      { reason: '第 1 条（set）·dash_x：这一类对象没有这个字段', code: 'bad_field', field: 'dash_x', op: { op: 'set', id: 't1', set: { dash_x: 'dashed' } } },
+      { reason: '第 2 条（set）：这一条的写法不对', code: 'bad_op', op: { op: 'set', set: {} } },
+    ],
+  })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
+  expect(rows).toHaveLength(2)
+  expect(rows[0]).toContain('文字「标题」')
+  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
+  expect(rows[1]).toContain('这一条的写法不对，这次没动')
+  expect(rows[1]).not.toContain('：这一条') // 没点名对象：不带前缀
+})
+
+it('全部被跳过（空方案卡）时没能照做的一行也点名对象（#2976，Codex P2）', async () => {
+  const key = await runToReady({
+    ok: true,
+    errors: [],
+    objects: [],
+    deleted: [],
+    echo: [],
+    unhandled: [{ reason: '第 1 条（set）·dash_x：这一类对象没有这个字段', code: 'bad_field', field: 'dash_x', op: { op: 'set', id: 't1', set: { dash_x: 'dashed' } } }],
+  })
+  render(<Live k={key} />)
+  expect(q('[data-change-plan-card]')!.dataset.changePlanCode).toBe('change_plan_empty')
+  const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toContain('文字「标题」')
+  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
+})
+
 it('not_editable：普通改图方案显示通用句，矢量编辑（机理图）方案显示机理图那一句——两个键互不串', () => {
   const base = { comments: [], instruction: '加粗', from: 'assistant' }
   const ordinary = { ...base, kind: 'figure', plan: { unhandled: [{ reason: 'not_editable' }] } } as unknown as PlanEntry

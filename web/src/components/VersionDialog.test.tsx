@@ -931,7 +931,7 @@ describe('命名与改名', () => {
       await flush()
     }
 
-    it('小框出现并聚焦、带说明；抽屉不打开；回车保存后关闭', async () => {
+    it('小框出现并聚焦、没有说明行；抽屉不打开；回车保存后关闭', async () => {
       mockCreate.mockResolvedValueOnce({ version: meta({ id: 'v_named' }) })
       await mount([meta()], undefined, false)
       await openQuick()
@@ -939,8 +939,10 @@ describe('命名与改名', () => {
       expect($('[data-timeline-panel]')).toBeNull()
       const input = $<HTMLInputElement>('[data-timeline-quick-name-input]')!
       expect(document.activeElement).toBe(input)
-      expect($('[data-timeline-quick-name]')?.textContent).toContain('起名后这版会一直留着，随时能找回。')
-      expect($('[data-timeline-quick-name-save]')?.textContent).toBe('保存')
+      expect($('[data-timeline-quick-name]')?.textContent).toContain('保留当前版本')
+      expect($('[data-timeline-quick-name]')?.textContent).not.toContain('起名后')
+      expect($<HTMLInputElement>('[data-timeline-quick-name-input]')!.placeholder).toBe('版本名，如「投稿前」')
+      expect($('[data-timeline-quick-name-save]')?.textContent).toBe('保留')
       await typeName('投稿前')
       await act(async () => {
         input.form!.requestSubmit()

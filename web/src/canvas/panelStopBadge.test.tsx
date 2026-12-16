@@ -1,6 +1,6 @@
 /**
- * 构建中的角标上有「停止」；点下去 → 后端收到停止、角标变成「已停止 · 重新运行」；点「重新运行」→ 回到可渲染。
- * 「停止」只出现在真有一次引擎渲染在等的那一档，别的档（过期 / 近似预览…）不给。
+ * 首次构建（冷启动 / 准备环境）图面上不压角标，进度与「停止」在左栏「正在准备图」（`BuildProgressList`，界面精简提案 4）；
+ * 停止（`stopBuildOf`）→ 后端收到停止、图面角标变成「已停止 · 重新运行」；点「重新运行」→ 回到可渲染。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -20,7 +20,7 @@ vi.mock('@/lib/api', async (orig) => {
 import { t } from '@/i18n'
 import { PanelView } from '@/canvas/PanelView'
 import { useRenderStore } from '@/store/renderStore'
-import { hasScheduledRender, requestRender } from '@/store/renderScheduler'
+import { hasScheduledRender, requestRender, stopBuildOf } from '@/store/renderScheduler'
 import type { PanelObject } from '@/types/document'
 
 declare global {
@@ -67,20 +67,17 @@ afterEach(() => {
 })
 
 describe('构建中的「停止」', () => {
-  it('冷启动构建中：角标上有「停止」，点它 → 后端停止 + 角标变「已停止」并给「重新运行」', () => {
+  it('冷启动构建中：图面不压角标；停止后角标变「已停止」并给「重新运行」', () => {
     useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' })
     draw()
-    expect(q('[data-panel-badge="busy"]')!.textContent).toContain(label('firstBuild'))
-    const stop = q('[data-badge-stop]')!
-    expect(stop.textContent).toBe(label('stop'))
-    expect(stop.getAttribute('title')).toBe(label('stopHint'))
+    expect(q('[data-panel-badge]')).toBeNull()
+    expect(q('[data-badge-stop]')).toBeNull()
 
-    act(() => stop.click())
+    act(() => stopBuildOf('Fig1.pdf'))
 
     expect(engineStop).toHaveBeenCalledWith('Fig1.pdf')
     const badge = q('[data-panel-badge]')!
     expect(badge.textContent).toContain(label('stopped'))
-    expect(badge.textContent).not.toContain(label('firstBuild'))
     expect(q('[data-badge-stop]')).toBeNull()
     expect(q('[data-badge-resume]')!.textContent).toBe(label('resume'))
   })
@@ -88,7 +85,7 @@ describe('构建中的「停止」', () => {
   it('点「重新运行」：已停止的角标消失（交给同步器重新渲染），文件重新进入跟踪', () => {
     useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' })
     draw()
-    act(() => q('[data-badge-stop]')!.click())
+    act(() => stopBuildOf('Fig1.pdf'))
     act(() => q('[data-badge-resume]')!.click())
 
     expect(useRenderStore.getState().stopped['Fig1.pdf']).toBeFalsy()
@@ -102,26 +99,9 @@ describe('构建中的「停止」', () => {
     expect(q('[data-badge-resume]')).toBeNull()
   })
 
-  it('点「停止」不冒到画布（不选中、不起拖）', () => {
-    const onDown = vi.fn()
-    // React 的根监听挂在 host 上：画布的监听在它外面，冒不到那里才算不冒到画布
-    document.body.addEventListener('pointerdown', onDown)
-    useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' })
-    draw()
-    act(() => {
-      q('[data-badge-stop]')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-    })
-    document.body.removeEventListener('pointerdown', onDown)
-    expect(onDown).not.toHaveBeenCalled()
-  })
-
-  it('没编辑、没覆盖的面板：文件冷构建中也有「停止」（退出编辑后仍够得着）；空闲时没有', async () => {
+  it('没编辑、没覆盖的面板：文件冷构建中图面同样没有角标', () => {
     draw(panel([]))
-    expect(q('[data-panel-badge]')).toBeNull()
     act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', { cold: true, cost: 'medium' }))
-    expect(q('[data-badge-stop]')!.textContent).toBe(label('stop'))
-    act(() => useRenderStore.getState().noteBuilding('Fig1.pdf', null))
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)) }) // 角标有退场动画
     expect(q('[data-panel-badge]')).toBeNull()
   })
 
@@ -139,7 +119,7 @@ describe('构建中的「停止」', () => {
     draw(p)
     requestRender(p, 'defer') // 构建在跑时又改了值：排了一次延时渲染
     expect(hasScheduledRender('p1')).toBe(true)
-    act(() => q('[data-badge-stop]')!.click())
+    act(() => stopBuildOf('Fig1.pdf'))
     expect(hasScheduledRender('p1')).toBe(false)
     await act(async () => { await new Promise((r) => setTimeout(r, 450)) })
     expect(render).not.toHaveBeenCalled()

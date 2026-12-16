@@ -254,6 +254,13 @@ describe('页头、导航与内容列（2026-10-07 设计审计 §9.1）', () =>
     expect(wrap.className).toMatch(/\bmx-auto\b/)
   })
 
+  it.each(['general', 'diagnostics'] as const)('%s 页只有页名，没有目录式导语（界面精简 5971 第 12、13 条）', async (id) => {
+    await open(id)
+    const header = document.querySelector('[data-settings-page-header]')!
+    expect(header.querySelector('h2')!.textContent).toBe(st(`section.${id}`))
+    expect(header.querySelector('p')).toBeNull()
+  })
+
   it('导航项 30px / 13px / 8 圆角，选中 600；组名 12 / 500 / ink-3', async () => {
     await open('project')
     const item = current()!

@@ -49,7 +49,8 @@ import {
   saveNow,
   useDocumentStore,
 } from '@/store/documentStore'
-import { runManualSave } from '@/store/actions'
+import { runStatusSave } from '@/store/actions'
+import { KeepVersionButton, keepVersionFromMenu, useKeepVersionButtonShown } from '@/components/KeepVersionButton'
 import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
@@ -128,6 +129,7 @@ export function TopBar() {
         </span>
         <DocumentMenu />
         <SaveStateLabel />
+        <KeepVersionButton />
         <JournalChip />
       </div>
 
@@ -316,7 +318,7 @@ function useDocIssue(): DocIssue | null {
  * 绑定的项目文件说「项目里那份是不是最新」。
  *
  *   - **落定**：图标 + 一句短字（≥ 900 宽；更窄只留图标，字进读屏与气泡）——✓ 已保存到项目、硬盘 = 存在本机 /
- *     未存进项目（项目里那份落后时，文档名旁另有一枚空心环）。整枚芯片是按钮，点击 = ⌘S；已存进项目且最新时空操作；
+ *     未存进项目（项目里那份落后时，文档名旁另有一枚空心环）。整枚芯片是按钮，点击 = 冲刷未写完的、没写成就把话说完（`runStatusSave`，不弹命名框：命名归旁边的「保留版本」）；落定时空操作；
  *   - **进行中**：持续满 `SAVE_PENDING_REVEAL_MS` 才出字（快的一轮里一直是那枚落定图标），字的格宽按会轮到的
  *     那几句里最宽的那句占位（同格叠放、只有当前那句可见），换字不推邻居；
  *   - **出事**（冲突 / 保存失败 / 未恢复的编辑 / 上次的排版没打开 / 版本过新）：锚点色 24px 胶囊，点开是一块
@@ -418,7 +420,7 @@ export function SaveStateLabel() {
           data-tone="warn"
           aria-label={t('topbar.issueAria', { status: t('topbar.saveConflict') })}
           title={`${t('topbar.saveConflict')} · ${title}`}
-          onClick={() => void runManualSave()}
+          onClick={() => void runStatusSave()}
           className={cn(
             'inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
             'focus-visible:focus-ring',
@@ -466,10 +468,11 @@ export function SaveStateLabel() {
     (r) => r !== text,
   )
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
-  const nothingToSave = legacySaveUi && !!bound && !bound.dirty && settled && !revealPending
+  // 「始终保存」下状态只报告保存位置：落定了就没有事可做，只有还没写完 / 写失败时点它才有处理（冲刷 + 把话说完）
+  const nothingToSave = legacySaveUi ? !!bound && !bound.dirty && settled && !revealPending : settled && !revealPending
   return (
     // 根仍是 span（与出事分支同种元素：播报区 `live` 是早已挂着的同一个节点，Codex #947），里面一颗整枚芯片大的按钮：
-    // 点击 = ⌘S（`runManualSave`：本机那份先写、绑了项目文件就写回、开着项目没文件就弹「存进项目」命名框）。
+    // 点击 = `runStatusSave`（本机那份先写、绑了项目文件就写回；应急回退时开着项目没文件才弹「存进项目」命名框）。
     // 窄于 900 只留图标，字进 sr-only 当可达名；悬停气泡说全（2026-10-22 用户裁决：落定时也常驻短字 + 可点）
     <span
       data-save-state
@@ -483,7 +486,7 @@ export function SaveStateLabel() {
         data-save-button
         aria-disabled={nothingToSave || undefined}
         onClick={() => {
-          if (!nothingToSave) void runManualSave()
+          if (!nothingToSave) void runStatusSave()
         }}
         className={cn(
           'group/save relative flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full pl-2.5 max-[899px]:px-1.5 text-xs text-ink-3 outline-none focus-visible:focus-ring',
@@ -783,6 +786,8 @@ export function DocumentMenu() {
   const projectFile = useActiveProjectFile()
   // 「始终保存」时文档名旁没有「项目里那份落后」的空心环（ADR 0211 第二期 PR 3）；只有应急回退才保留
   const alwaysSavedUi = useProjectStore((s) => !!s.project?.open && s.project.autosave_into_project === true)
+  // 顶栏「保留版本」按钮收起（窄窗口）时，排版菜单里补一条同样的入口
+  const keepVersionInBar = useKeepVersionButtonShown()
   const [editing, setEditing] = useState(false)
   const [packageSelectionOpen, setPackageSelectionOpen] = useState(false)
   const [draft, setDraft] = useState(name)
@@ -868,6 +873,11 @@ export function DocumentMenu() {
 
       <MenuSeparator />
       <MenuLabel>{t('topbar.projectDocuments')}</MenuLabel>
+      {!keepVersionInBar && (
+        <MenuItem data-keep-version-item onSelect={() => void keepVersionFromMenu()} shortcut={keyOf('save')}>
+          {t('topbar.keepVersionMenu')}
+        </MenuItem>
+      )}
       <MenuItem
         onSelect={() => useUiStore.getState().setLayoutOpen(true, 'save')}
         shortcut={keyOf('saveAs')}
