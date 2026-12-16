@@ -485,6 +485,13 @@ jobs:
           cargo test --manifest-path src-tauri\Cargo.toml crash_dump -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "crash_dump 测试失败（$LASTEXITCODE）" }
 
+      - name: Windows 渲染服务启动（独占文件、解锁与重试边界）
+        if: matrix.python == 'none'
+        shell: pwsh
+        run: |
+          cargo test --manifest-path src-tauri\Cargo.toml spawn_ -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw "sidecar 启动测试失败（$LASTEXITCODE）" }
+
       # 仓库模板只是原料：真正喂给 makensis 的是 Tauri 把 {{...}} 展开后的
       # 那份中间脚本。installMode / license / startMenuFolder / 语言表都是
       # 打包器那一刻才落定的——「没配许可证所以没有许可证页」这种话，只有

@@ -159,7 +159,7 @@ def test_every_status_field_and_value_the_page_reads_comes_from_the_shell():
     assert read and read <= fields, sorted(read - fields)
     consts = dict(re.findall(r'pub const (REASON_\w+|HINT_\w+): &str = "(\w+)";', rust))
     hints = set(re.findall(r"status\.hint === '(\w+)'", page))
-    assert hints == {consts["HINT_POLICY"], consts["HINT_KILLED"]}, hints
+    assert hints and hints == {v for k, v in consts.items() if k.startswith("HINT_")}, hints
     reasons = re.search(r"\{ blocked: s\.bodyBlocked, damaged: s\.bodyDamaged \}", page)
     assert reasons and {"blocked", "damaged"} <= {
         consts["REASON_BLOCKED"],

@@ -38,8 +38,7 @@ ACL 之外 Rust 端再查一道（`rescue::decide`）：窗口 label 必须是 `
 
 ### 三之二、文件丢失时的「重新安装」（TVD-QMDV 增补）
 
-失败码是 `sidecar_not_found`（`resource_dir/sidecar/Tavotto/Tavotto(.exe)` 不在：杀软隔离或安装不完整）或 `sidecar_spawn_failed`
-（文件在、系统拒绝运行：杀软拦截、文件损坏、权限不对；TVD-JNZE 增补，正文换成「被系统阻止运行」那一句）时，重启修不好，页面主按钮换成
+失败码是 `sidecar_not_found`，或 `sidecar_spawn_failed` 且文件缺失、格式不对或错误暂时无法归因时，页面主按钮换成
 「重新安装 Tavotto」（`rescue_status.reinstall`，判据只有 `rescue::reinstall_reason`），「重新启动」退到「其他选项」。
 `rescue_reinstall` 走同一个协调器（同一把锁、内置公钥、`run_install_expecting`），区别只有一处：**允许同版本**——`app_update::reinstall_builder`
 在 `UpdaterBuilder` 上设 `version_comparator(remote >= current)`，仅 `run_reinstall` 使用（回退来源重新 check 用的也是这个放宽过的工厂，仍须报同一版本）；
@@ -53,17 +52,23 @@ PyInstaller 在入口之前就导入失败，日志没有任何启动阶段标�
 `tests/golden/desktop_install_manifest.json`）；② `sidecar_exited` / `sidecar_timeout`（`rescue::install_check_applies`）后壳逐项核对
 （`sidecar/install_check.rs`，有缺 = `missing` 优先于打不开 = `unreadable`，清单不在 / 写坏 / 超过 10 秒 = `unknown`），结论进 `FailureInfo.install_check`
 与 shell 报告 `failure.install_check`；③ `reinstall_reason`：`missing` 同 `sidecar_not_found`（正文「文件丢失」），`unreadable` 同 `sidecar_spawn_failed`
-（正文「被系统阻止」），`intact` / `unknown` 不放行；`rescue_status.reinstall_reason` 告诉页面挑哪一句，页面不按码自己猜；④ `packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py`
-排在 `runtime_hooks` 第一个，Windows 冻结产物里未处理的异常写日志后 `os._exit(1)`，不再弹框白等 60 秒。文案与按钮不变（复用两句已有正文）。
+（正文只说无法启动或读取文件），`intact` / `unknown` 不放行；`rescue_status.reinstall_reason` 告诉页面挑哪一句，页面不按码自己猜；④ `packaging/rthooks/pyi_rth_tavotto_no_crash_dialog.py`
+排在 `runtime_hooks` 第一个，Windows 冻结产物里未处理的异常写日志后 `os._exit(1)`，不再弹框白等 60 秒。
 清单比当前旧或拿不到：`reinstall_unavailable` / `all_sources_failed`，不降级；清单比当前新则装新版（同样修好）。无论成败，结束时清掉候选句柄，
-同版本候选不会留给 `rescue_update_install`。正文一句话：「Tavotto 的部分文件丢失，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」
+同版本候选不会留给 `rescue_update_install`。
 
 **按出错类别给出路（TVD-3HE6 增补，2026-12-14）**：握手前提前退出时壳在 Windows 上收集未处理异常的类别（`failure.startup_error`，见下「报告」）。
 ① 文件完好（`intact`）却以 `module_missing` / `dll_load` 退出 → `reinstall_reason` 为 `damaged`（内容坏了：核对只看在不在、读不读得了），主按钮「重新安装」，
-正文「Tavotto 的部分文件损坏，重新安装即可恢复。若反复出现，请把 Tavotto 加入杀毒软件的信任列表。」；② 不重装时 `rescue::startup_hint` 给 `rescue_status.hint`，
-页面只按它挑正文：`os_policy` → `policy`（「Windows 的应用程序控制策略阻止了 Tavotto 组件的加载，因此无法启动。如电脑由单位统一管理，请联系管理员；否则请在「其他选项」中发送启动诊断。」——
-重启、重装都修不好，不引导用户改系统安全设置：智能应用控制关掉后无法再开）；`none` + 退出码 1 + `intact` → `killed`（「Tavotto 的渲染服务在启动时被终止，可能是杀毒软件所致。请把 Tavotto 加入杀毒软件的信任列表，然后重新启动。」，
-主按钮仍是「重新启动」）；别的类别（`permission` / `other`）与不收集的平台用默认正文。按钮与布局不变。
+正文提示检查系统兼容性。② 不重装时 `rescue::startup_hint` 给 `rescue_status.hint`，页面只按它挑正文。
+`os_policy` → `policy`（请管理员核查策略），`none` + 退出码 1 + `intact` → `killed`（只能确认提前退出，不能归因于杀毒软件）。
+其他类别（`permission` / `other`）与不收集的平台用默认正文。
+
+**创建进程时的文件占用（2026-12-16）**：安装版关窗重开实测 `os error 32`。仅当操作系统明确拒绝创建进程并报告
+`file_in_use`，在同一条命令上等待 50、150、300、500、1000 ms 后重试，一旦创建成功就不再尝试。
+不重复握手、写入凭据、打开项目或运行脚本。其他错误立即停止，保留最后一次失败的分类。
+`spawn_hint` 对占用、访问拒绝、安全软件标记和策略限制分别给出 `busy`、`denied`、`flagged`、`policy`，
+这四类不再允许同版本重装。仅文件缺失、损坏及未能归因的失败保留原有重装入口。更新通道不可用也显示对应原因。
+未经用户操作不下载、不发送诊断，不建议用户关闭安全软件或添加信任例外。
 
 ### 四、重新尝试 = 重启整个应用
 

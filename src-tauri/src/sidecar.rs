@@ -312,6 +312,28 @@ fn append_open_args(cmd: &mut Command, open: Option<&crate::OpenRequest>, safe: 
     }
 }
 
+/// 只在系统明确返回「文件占用」、尚未创建 sidecar 时重试同一个命令。
+/// 正常启动不等待。等待预算 2 s，最后一次失败照常交给启动救援。
+/// 凭据、握手和脚本都在创建成功之后，绝不因握手慢或进程退出而重复执行。
+fn spawn_when_available<T>(
+    mut spawn: impl FnMut() -> std::io::Result<T>,
+    windows: bool,
+    mut wait: impl FnMut(Duration),
+) -> std::io::Result<T> {
+    for delay in [50, 150, 300, 500, 1000] {
+        match spawn() {
+            Err(e)
+                if crate::rescue::spawn_error_kind(e.raw_os_error(), e.kind(), windows)
+                    == "file_in_use" =>
+            {
+                wait(Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    spawn()
+}
+
 impl Sidecar {
     /// 启动 sidecar 并等到握手完成，返回 (Sidecar, 端口)。
     /// `project` 是首启交接（`Tavotto --open <目录>`），项目目录原样转成
@@ -468,22 +490,23 @@ impl Sidecar {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let mut child = cmd.spawn().map_err(|e| {
-            StartError::new(
-                stage::LAUNCH,
-                code::SIDECAR_SPAWN_FAILED,
-                fill2(
-                    m.sidecar_spawn_failed,
-                    &exe.display().to_string(),
-                    &e.to_string(),
-                ),
-            )
-            .with_spawn_error(crate::rescue::spawn_error_kind(
-                e.raw_os_error(),
-                e.kind(),
-                cfg!(windows),
-            ))
-        })?;
+        let mut child = spawn_when_available(|| cmd.spawn(), cfg!(windows), std::thread::sleep)
+            .map_err(|e| {
+                StartError::new(
+                    stage::LAUNCH,
+                    code::SIDECAR_SPAWN_FAILED,
+                    fill2(
+                        m.sidecar_spawn_failed,
+                        &exe.display().to_string(),
+                        &e.to_string(),
+                    ),
+                )
+                .with_spawn_error(crate::rescue::spawn_error_kind(
+                    e.raw_os_error(),
+                    e.kind(),
+                    cfg!(windows),
+                ))
+            })?;
 
         // 凭据走 stdin 首行；这条管道随后保持打开作为「父进程还活着」的信号。
         // 同一行带上建议端口：sidecar 占得到就用它，占不到自己退回系统分配（desktop.py）
@@ -741,6 +764,128 @@ mod tests {
         assert_eq!(sc.poll_exit(), None);
     }
     // ---- 启动失败的结构化事实（阶段 / 稳定码 / 退出码）：shell 最小报告只读这些，不读错误原文 ----
+    #[test]
+    fn spawn_retries_only_a_busy_executable_before_process_creation() {
+        use std::io::Error;
+        for (windows, code) in [(true, 32), (true, 33), (false, 26)] {
+            for locked in 0..=5 {
+                let mut attempts = 0;
+                let mut sleeps = vec![];
+                let child = spawn_when_available(
+                    || {
+                        attempts += 1;
+                        if attempts <= locked {
+                            Err(Error::from_raw_os_error(code))
+                        } else {
+                            Ok(42)
+                        }
+                    },
+                    windows,
+                    |d| sleeps.push(d.as_millis()),
+                );
+                assert_eq!(child.unwrap(), 42);
+                assert_eq!(attempts, locked + 1);
+                assert_eq!(sleeps, &[50, 150, 300, 500, 1000][..locked]);
+            }
+        }
+        // A policy denial on the second attempt must stop retries and remain the reported error.
+        for (windows, hard) in [
+            (true, 5),
+            (true, 225),
+            (true, 226),
+            (true, 1260),
+            (true, 4551),
+            (true, 2),
+            (true, 193),
+            (true, 26),
+            (false, 13),
+            (false, 32),
+            (false, 33),
+        ] {
+            for locked in 0..=1 {
+                let mut waits = 0;
+                let mut attempts = 0;
+                let err = spawn_when_available(
+                    || {
+                        attempts += 1;
+                        let code = if attempts > locked {
+                            hard
+                        } else if windows {
+                            32
+                        } else {
+                            26
+                        };
+                        Err::<(), _>(Error::from_raw_os_error(code))
+                    },
+                    windows,
+                    |_| waits += 1,
+                )
+                .unwrap_err();
+                assert_eq!((attempts, waits), (locked + 1, locked));
+                assert_eq!(err.raw_os_error(), Some(hard));
+            }
+        }
+    }
+
+    #[test]
+    fn spawn_permanent_lock_ends_after_two_seconds_of_backoff() {
+        let mut attempts = 0;
+        let mut total = Duration::ZERO;
+        let err = spawn_when_available(
+            || {
+                attempts += 1;
+                assert!(attempts <= 6);
+                Err::<(), _>(std::io::Error::from_raw_os_error(if attempts == 6 {
+                    33
+                } else {
+                    32
+                }))
+            },
+            true,
+            |wait| total += wait,
+        )
+        .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(33));
+        assert_eq!((attempts, total), (6, Duration::from_secs(2)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn spawn_survives_a_real_windows_sharing_violation() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = scratch("locked-exe");
+        let exe = temp.join("locked.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        let mut lock = Some(
+            OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&exe)
+                .unwrap(),
+        );
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--list")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut waits = vec![];
+        let mut child = spawn_when_available(
+            || cmd.spawn(),
+            cfg!(windows),
+            |d| {
+                waits.push(d.as_millis());
+                drop(lock.take());
+            },
+        )
+        .unwrap();
+        let piped = child.stdin.is_some();
+        let result = child.wait().unwrap();
+        drop(lock);
+        std::fs::remove_dir_all(temp).unwrap();
+        assert!(piped && result.success());
+        assert_eq!(waits, [50]);
+    }
+
     fn scratch(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
             "tavotto-sidecar-test-{tag}-{}-{:08x}",
