@@ -172,6 +172,8 @@ class TaskGrant:
     base_url: str
     expires_idle_ms: int = 1_800_000
     model: str = MODEL
+    #: 网关给这次调用的请求预算（人民币微元；ADR 0243 §五）。缺省 / 旧网关没有 = 0（调用方据此不设上限）
+    request_budget_micro: int = 0
 
 
 class Lease:

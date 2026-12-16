@@ -227,6 +227,33 @@ _TRACE_END = {
 }
 
 
+def _spend_cap(task_hooks: dict | None, endpoint: dict | None) -> int | None:
+    """调用方（`task_hooks["spend_cap_micro"]`）给的本次花费上限（人民币微元）。**只对内置 AI 连接生效**：
+    别的连接网关不结算、没有人民币可言，一律忽略。非法值（负数 / 布尔 / 非整数）= 不设。"""
+    cap = (task_hooks or {}).get("spend_cap_micro")
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+        return None
+    return cap if hosted_ai.is_hosted(endpoint) else None
+
+
+def _note_spend(sess: dict, line: str, endpoint: dict | None) -> None:
+    """执行器 `usage` 事件 → 本会话的结算累计。内置 AI 连接下某轮没回结算（`charged_micro` 缺失）= 花费未知。"""
+    try:
+        if '"usage"' not in line or not line.startswith("{") or not hosted_ai.is_hosted(endpoint):
+            return
+        ev = json.loads(line)
+        if not isinstance(ev, dict) or ev.get("type") != "usage":
+            return
+        charged = ev.get("charged_micro")
+        spend = sess["spend"]
+        if isinstance(charged, int) and not isinstance(charged, bool) and charged >= 0:
+            spend["micro"] += charged
+        else:
+            spend["unknown"] = True
+    except Exception:  # noqa: BLE001 —— 观察失败不影响会话
+        pass
+
+
 def _trace_runner_event(trace, parent, line: str, model, endpoint) -> None:
     """内置执行器 stdout 的一行结构化事件 → 模型请求 / 工具调用观察。CLI 的原始文本一个字都不进 Trace。"""
     try:
@@ -1535,6 +1562,7 @@ def _cmd(
     convert_task: bool = False,
     convert_unsandboxed: bool = False,
     read_dirs: tuple[str, ...] = (),
+    max_spend_micro: int | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """→ (命令行, 需要追加到环境的变量)。第三方接口全部走这两样注入，
     绝不改写用户自己的 ~/.claude 或 ~/.codex 配置。
@@ -1559,6 +1587,7 @@ def _cmd(
                 resume_output_sha256=resume_output_sha256,
                 checks_used=checks_used,
                 check_ipc=check_ipc,
+                max_spend_micro=max_spend_micro,
                 model=model,
                 endpoint_args=list(extra_args),
                 endpoint_env=dict(extra_env),
@@ -2200,6 +2229,9 @@ def _run(
             cmd_kw = {"target": cand.target_name if cand is not None else script} if builtin else {}
             if builtin_ipc:
                 cmd_kw["check_ipc"] = True
+        spend_cap = _spend_cap(task_hooks, endpoint) if builtin else None
+        if spend_cap is not None:
+            cmd_kw["max_spend_micro"] = spend_cap
 
         def stdin_for(text: str) -> str | None:
             if not builtin:
@@ -2351,6 +2383,16 @@ def _run(
             "final": False,
             #: 执行追踪（只观察；`SESSION_INTERNAL_KEYS`，不进任何响应）。终局在 `_finish_session` 冻结
             "trace": trace,
+            #: 本会话的内置 AI 结算（执行器 usage 事件里的 `charged_micro` 累计；`SESSION_INTERNAL_KEYS`，只给 `plan_outcome`）
+            "spend": {
+                "micro": 0,
+                "unknown": False,
+                "request_budget_micro": (
+                    hosted.grant.request_budget_micro
+                    if hosted is not None and hosted.grant
+                    else None
+                ),
+            },
         }
         if convert is not None:
             sess["kind"] = "convert"
@@ -2485,6 +2527,7 @@ def _run(
                     continue
                 if agent == ai_agents.BUILTIN_ID:
                     _trace_runner_event(trace, run_span, line, model, endpoint)
+                    _note_spend(sess, line, endpoint)
                 elif run_facts is not None:
                     run_facts.observe(line)
                 for kind, text in _classify(agent, line, st):
@@ -2571,6 +2614,12 @@ def _run(
         )
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
+        if correction_kw.get("max_spend_micro") is not None:
+            # 修正轮是同一个任务的新进程：上限是整任务的，这里只给剩下的（花费未知 = 不再放行）
+            sp = sess["spend"]
+            correction_kw["max_spend_micro"] = (
+                0 if sp["unknown"] else max(0, int(spend_cap or 0) - int(sp["micro"]))
+            )
         if builtin_convert:
             correction_kw.update(
                 resume_output_sha256=(
@@ -3461,6 +3510,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "owner_pid",
         "taf",
         "trace",
+        "spend",
         "cli_runs",
         "cli_live",
     }
@@ -3926,4 +3976,8 @@ def plan_outcome(sid: str, project: str) -> dict | None:
         "base_bytes": cand.base_bytes,
         "base_sha256": cand.base_sha256,
         "overreach": taf.get("overreach") or {},
+        # 内置 AI 的结算（ADR 0243 §五）：本会话各轮网关结算之和（微元）/ 有没有哪一轮没回结算 / 网关给的请求预算（没有 lease = None）
+        "spent_micro": (sess.get("spend") or {}).get("micro", 0),
+        "spent_unknown": bool((sess.get("spend") or {}).get("unknown", False)),
+        "request_budget_micro": (sess.get("spend") or {}).get("request_budget_micro"),
     }

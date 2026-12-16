@@ -184,6 +184,7 @@ def _parse_grant(resp, base_url: str) -> hosted_ai.TaskGrant:
         else None
     )
     idle = obj.get("expires_idle_ms")
+    budget = obj.get("request_budget_micro")  # 旧网关没有这个字段：当 0，不报错
     return hosted_ai.TaskGrant(
         task_id=task_id,
         task_token=token,
@@ -192,6 +193,7 @@ def _parse_grant(resp, base_url: str) -> hosted_ai.TaskGrant:
         remaining=rem,
         base_url=base_url,
         expires_idle_ms=idle if _is_int(idle) and idle > 0 else 1_800_000,
+        request_budget_micro=budget if _is_int(budget) and budget >= 0 else 0,
     )
 
 
