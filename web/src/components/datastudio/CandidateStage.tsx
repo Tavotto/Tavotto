@@ -220,8 +220,8 @@ export function CandidateStage({
     : undefined
 
   const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
-  // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的
-  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
+  // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的；「横轴采用…」这类说明照收
+  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
 
   const createButton = (
     <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
