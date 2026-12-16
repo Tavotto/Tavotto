@@ -872,14 +872,12 @@
       "failedData": "That didn't draw.",
       "cancelled": "Cancelled. This file wasn't fully read.",
       "readAgain": "Read again",
-      "stripInfo": "First {{shown}} rows of {{total}} · {{columns}} columns",
       "expand": "Expand",
       "collapse": "Collapse"
     },
     "panel": {
       "mixed_one": "{{count}} cell is not a number",
       "mixed_other": "{{count}} cells are not numbers",
-      "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
@@ -943,6 +941,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "toggle": "Basis",
       "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "replicates": "Sequentially numbered columns sharing a prefix are combined as replicates.",
       "replicatesSplit": "Draw columns separately",

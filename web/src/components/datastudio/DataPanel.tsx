@@ -64,7 +64,7 @@ const CAPSULE = 'h-6 shrink-0 rounded-full border border-border bg-surface-hover
 /**
  * 右侧面板在临时标签激活时显示的这份数据：文件名、行列数；横轴 / 纵轴 / 分组三个下拉（值与可选的列来自响应的 `roles`，
  * 某个角色没有可选的列就不显示那一行；横轴多一项「不要横轴」，分组多一项「不分组」）；有非数字格时一行「N 格不是数字」+ 下拉
- * （不画这 N 行 / 只用里面的数字，多列时对每一列都带上同一个处理方式）；底部一行「原文件不会改。」。
+ * （不画这 N 行 / 只用里面的数字，多列时对每一列都带上同一个处理方式）。
  * 改任何一项都带着 `answers` 重新出候选；这些下拉始终挂在这里（重新出候选期间 `roles` / `mixed` 不清），不会闪。
  */
 /** 一张图上纵轴最多选几列：= 后端 `ai_data_recipe.MULTI_Y_MAX`（趋势图多条纵轴）= `STACK_MAX_COLUMNS`（把列当分组），都是 `MAX_GROUP_LEVELS`（颜色分得清的上限）。排序点图只取 3 列（`RANK_MULTI_MAX`）、单位不同的不共轴，超出的由后端按「不合格当没给」处理、响应的 `roles.y` 如实回报 */
@@ -351,7 +351,6 @@ export function DataPanel() {
           </Row>
         </>
       )}
-      <p className="mt-auto pt-4 text-xs text-ink-3">{t('dataFigureV2.panel.note')}</p>
     </div>
   )
 }

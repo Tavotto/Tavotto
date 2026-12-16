@@ -603,6 +603,7 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "toggle": "依据",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"
@@ -801,7 +802,6 @@ export default interface Resources {
         "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
         "pickLead": "点一张，放进画布接着改。",
         "readAgain": "重新读取",
-        "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
         "switchLabel": "候选画法",
         "unreadable": "非表格文件，暂无法分析。"
       },
@@ -879,7 +879,6 @@ export default interface Resources {
         "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
-        "note": "原文件不会改。",
         "wide": {
           "groups": "每列是一组",
           "heading": "数据排布",
