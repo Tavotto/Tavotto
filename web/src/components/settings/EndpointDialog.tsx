@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { FormRow } from '../FormRow'
 import { Button } from '../ui/Button'
 import { buttonClass } from '../ui/buttonClass'
-import { FIELD_BOX, FIELD_FOCUS_WITHIN } from '../ui/fieldBox'
+import { FIELD_ACTION, FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION } from '../ui/fieldBox'
 import { Dialog } from '../ui/Dialog'
 import { TextInput } from '../ui/Input'
 import { Select } from '../ui/Select'
@@ -276,14 +276,8 @@ export function EndpointDialog({
         {/* 一个框装下全部：条目是 chip，输入紧跟在最后一个 chip 之后，回车即添加 */}
         {/* 框走全站唯一那一副（全面打磨 D22，§5）：此前它自己描了一圈 18% 的
             `border-strong`，比同一屏里别的可编辑框重一档 */}
-        <span
-          className={cn(
-            FIELD_BOX,
-            FIELD_FOCUS_WITHIN,
-            'flex min-h-7 w-full flex-wrap items-center gap-1.5 px-2 py-0.5',
-          )}
-          data-model-list
-        >
+        <span className={cn(FIELD_BOX, FIELD_FOCUS_WITHIN, FIELD_WITH_ACTION, 'min-h-7 w-full')}>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-2 py-0.5" data-model-list>
           {models.map((m, i) => (
             /* chip 是状态标签的形状，不是一颗 28 高的小按钮（全面打磨 D22）：20 高、
                无边、surface-2 底——与 `Badge` 同一种读法（这里不能直接用 `Badge`：
@@ -324,8 +318,16 @@ export function EndpointDialog({
             spellCheck={false}
             data-endpoint-field="model"
           />
-          {/* 一直摆着（没打字时置灰）：以前打了字才冒出一颗幽灵钮，很多人不知道要按回车或点它（来信 TVM-3W7D） */}
-          <Button variant="secondary" size="sm" disabled={!modelDraft.trim()} onClick={addModel} data-endpoint-model-add>
+        </span>
+          {/* 框右端一整截就是「添加」（来信 TVM-3W7D：以前打了字才冒出一颗框内小钮，很多人不知道要按回车或点它）；没打字时置灰 */}
+          <Button
+            variant="secondary"
+            size="sm"
+            className={FIELD_ACTION}
+            disabled={!modelDraft.trim()}
+            onClick={addModel}
+            data-endpoint-model-add
+          >
             {ag('endpoint.modelAdd')}
           </Button>
         </span>

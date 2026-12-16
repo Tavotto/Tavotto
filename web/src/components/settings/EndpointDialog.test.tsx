@@ -222,6 +222,9 @@ describe('模型是一串条目，不是一行逗号分隔的字符串', () => {
     await mount({ presets: [] })
     const add = () => document.body.querySelector<HTMLButtonElement>('[data-endpoint-model-add]')!
     expect(add()).not.toBeNull()
+    // 框右端一整截是按钮，不是套在输入区里的小钮（2026-12-16 用户）
+    expect(add().closest('[data-model-list]')).toBeNull()
+    expect(add().className).toContain('border-l')
     expect(add().disabled).toBe(true)
     await type(ag('endpoint.modelDraftAria'), 'llama3:8b')
     expect(add().disabled).toBe(false)
