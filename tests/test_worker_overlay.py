@@ -371,7 +371,8 @@ fig.savefig("complete.svg")
 
 
 @needs_worker
-def test_retry_reloads_project_plot_and_its_observed_inputs(world):
+@pytest.mark.parametrize("entry", ["__main__", "draw"])
+def test_retry_reloads_project_plot_and_its_observed_inputs(world, entry):
     """The first, uncommitted plot was created by a project import before the script failed."""
     root, out = world
     (root / "lines_for_retry.py").write_text(
@@ -390,24 +391,28 @@ import json, os
 from pathlib import Path
 import lines_for_retry as plot
 
-marker = Path({str(out)!r})
-if not marker.exists():
-    marker.write_text(str(os.getpid()))
-    plot.ax.set_title("abandoned")
-    plot.fig.savefig("partial.pdf")
-    raise ValueError("controlled")
-marker.write_text(json.dumps(dict(
-    before=int(marker.read_text()), after=os.getpid(),
-    abandoned=plot.ax.get_title(), width=plot.ax.plot([1, 2])[0].get_linewidth()
-)))
-plot.fig.savefig("complete.pdf")
+def draw():
+    marker = Path({str(out)!r})
+    if not marker.exists():
+        marker.write_text(str(os.getpid()))
+        plot.ax.set_title("abandoned")
+        plot.fig.savefig("partial.pdf")
+        raise ValueError("controlled")
+    marker.write_text(json.dumps(dict(
+        before=int(marker.read_text()), after=os.getpid(),
+        abandoned=plot.ax.get_title(), width=plot.ax.plot([1, 2])[0].get_linewidth()
+    )))
+    plot.fig.savefig("complete.pdf")
+
+if __name__ == "__main__":
+    draw()
 """
     (root / "script.py").write_text(source, encoding="utf-8")
     before = _snapshot(root)
     with pytest.raises(engine_pool.WorkerError) as exc:
-        engine_pool.build("script.py", str(root), "__main__")
+        engine_pool.build("script.py", str(root), entry)
     assert exc.value.code == "script_error"
-    _, result = engine_pool.build("script.py", str(root), "__main__")
+    _, result = engine_pool.build("script.py", str(root), entry)
     assert _snapshot(root) == before
     observed = json.loads(out.read_text())
     assert observed["before"] == observed["after"]

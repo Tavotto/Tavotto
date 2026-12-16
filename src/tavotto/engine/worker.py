@@ -2707,7 +2707,8 @@ class Worker(wireproto.V1Handler):
                         # 文件名带点号（`4-51.名称.py` / `fig.v2.py`，TVD-6ZMX）：`import_module` 会把点号当包分隔符
                         # 先找 `4-51` 包 → ModuleNotFoundError，而 `python 脚本.py` 跑得好好的。按文件路径装，模块名仍是
                         # stem（`__name__` 与无点号的入口脚本同一口径）；影子 loader 在 source == display 时就是原件。
-                        if self.script_source != self.script or "." in self.script.stem:
+                        shadow = self.script_source != self.script or "." in self.script.stem
+                        if shadow:
                             module = _import_shadow_entry(
                                 self.script, self.script_source, self.script.stem
                             )
@@ -2715,6 +2716,10 @@ class Worker(wireproto.V1Handler):
                             module = importlib.import_module(self.script.stem)
                     entry_fn = getattr(module, self.entry, None)
                     if entry_fn is None:
+                        if not shadow:
+                            # import 已完成，只缺登记的名字。再次查找要保留模块缓存，
+                            # 不能重复执行顶层代码。真正调用入口后失败仍须丢弃半成品。
+                            self._module_baseline = frozenset()
                         raise ProtocolError(
                             SCRIPT_ENTRY_MISSING,
                             f"脚本里没有登记的入口函数 {self.entry}（脚本可能被改写过），Tavotto 没有运行它。",
