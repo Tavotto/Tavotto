@@ -220,6 +220,8 @@ export function CandidateStage({
     : undefined
 
   const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
+  // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的
+  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
 
   const createButton = (
     <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
@@ -252,7 +254,7 @@ export function CandidateStage({
         <div className="flex items-baseline gap-3.5">
           <p className="min-w-0 flex-1 text-sm text-ink-2">
             <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</span>
-            {hasBasisLine && (
+            {hasBasisLine && !basisMustShow && (
               <button
                 type="button"
                 data-candidate-basis-toggle
@@ -270,7 +272,7 @@ export function CandidateStage({
         {hasBasisLine && (
           <p
             data-candidate-basis
-            hidden={!basisOpen}
+            hidden={!basisOpen && !basisMustShow}
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
             className="mt-1 text-xs text-ink-3"
             title={[prepared ? t('dataFigureV2.prepare.facts', { read: prepared.rows_read, written: prepared.rows_written, dropped: prepared.rows_dropped }) : null, missingTip].filter(Boolean).join('\n') || undefined}
