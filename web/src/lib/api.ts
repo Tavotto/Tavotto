@@ -5028,6 +5028,8 @@ export interface ChangePlan {
   base: { target: string; fingerprint: string; script_sha256?: string }
   /** `script` = 脚本修改方案（一张卡只含一类）；缺省 = 图内修改 */
   kind?: 'script'
+  /** 接力停下时只做完了一部分（ADR 0243 §四 14）：半成品当候选出的方案；`reason` = 最后一轮停下的原因（如 `agent_budget`）。没有 = 完整方案 */
+  incomplete?: { reason: string }
   /** 脚本方案已应用时：那份备份的 id 与应用之后的脚本摘要（后端记，重启后仍认）；没应用 / 已撤销 = null */
   applied?: { backup: string; after_sha256: string } | null
   /** 请求时的 B0 全量 override（规范化后） */
@@ -5378,12 +5380,12 @@ export interface ChangePlanNoteBody {
 
 /**
  * 按批注重改（ADR 0206 §五）：在 `planId` 那一版的「修改后」上写的批注 → 同一张卡的下一版（新的 `plan_id`，轮询同 `getChangePlan`）。
- * 没解锁回 `{ ok: false, code: 'not_licensed' }`（与一键排版同口径）；其余失败抛带稳定 code 的 `EngineError`。
+ * `continue: true` 的「继续完成」不要求高级版。没解锁回 `{ ok: false, code: 'not_licensed' }`（与一键排版同口径）；其余失败抛带稳定 code 的 `EngineError`。
  */
 export async function reviseChangePlan(
   planId: string,
   /** 脚本方案的重改必须带 `connection`（改脚本 Agent 走哪条路由，与创建脚本方案同一条）；图内方案可不带 */
-  body: { notes: ChangePlanNoteBody[]; client_request_id?: string; connection?: string; model?: string; effort?: string; standard?: ChangePlanStandard },
+  body: { notes?: ChangePlanNoteBody[]; /** 未完成脚本方案上的「继续完成」：不带批注，后端按上一版存着的原话再跑（ADR 0243 §四 15） */ continue?: true; client_request_id?: string; connection?: string; model?: string; effort?: string; standard?: ChangePlanStandard },
 ): Promise<ChangePlanTask | { ok: false; code: 'not_licensed' }> {
   const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/revise`, {
     method: 'POST',

@@ -3082,11 +3082,15 @@ def build_script_plan(
     version: int = 1,
     parent: str | None = None,
     coverage: list[dict] | None = None,
+    incomplete: dict | None = None,
+    resume_comments: list[dict] | None = None,
 ) -> dict:
     """脚本修改方案：一个 `atomic` 的脚本组，没有图内改动。候选字节另存（`CANDIDATE_FILE`），应用只认它。
     `confirm`：数据指纹变了时挂在脚本组上（`data_confirm`），卡片先问、应用端点要显式确认。
     批注重改出的下一版（ADR 0206 修订 2026-11-28）：`version` = 上一版 + 1、`parent` = 上一版 id；`base_bytes` 仍是原始脚本 B0
-    （diff 与应用都相对 B0）。"""
+    （diff 与应用都相对 B0）。
+    `incomplete`（`{reason}`，ADR 0243 §四 14）：接力停下时只做完了一部分，半成品当候选出的「未完成」方案；`resume_comments` 是产出这一版的那条
+    指令（原话），「继续完成」照它再跑（存在方案里的 `resume`，不随 `GET` 给前端）。"""
     diff, added, removed = script_diff(script_rel, base_bytes, new_bytes)
     c = comments[0] if comments else None
     base_canon = patchspec.canonicalize(base_patches or [])
@@ -3097,6 +3101,12 @@ def build_script_plan(
         **({"parent": parent} if parent else {}),
         # 没全达到的覆盖率事实（与图内方案的批量规则同形状 `{comment_id, prop, value, matched, reached}`；全达到 / 没有 = 不带这个键）
         **({"coverage": coverage} if coverage else {}),
+        **({"incomplete": {"reason": str(incomplete.get("reason") or "")}} if incomplete else {}),
+        **(
+            {"resume": {"comments": [dict(c) for c in resume_comments]}}
+            if incomplete and resume_comments
+            else {}
+        ),
         "kind": "script",
         "source": source,
         "base": {
@@ -4001,3 +4011,23 @@ def sweep(project: str | None = None, now: float | None = None) -> None:
                 live.append((mtime, c))
         for _m, c in sorted(live)[: max(0, len(live) - MAX_PLANS_PER_PROJECT)]:
             _rmtree(c)
+
+
+def resume_comments_of(plan: object) -> list[dict] | None:
+    """「继续完成」用的指令：未完成脚本方案里存的那条原话（形状同 `assistant_comments`）；不是未完成方案 / 存档坏了 → None。"""
+    if not isinstance(plan, dict) or plan.get("kind") != "script":
+        return None
+    inc, res = plan.get("incomplete"), plan.get("resume")
+    raw = res.get("comments") if isinstance(res, dict) else None
+    if not isinstance(inc, dict) or not isinstance(raw, list) or len(raw) != 1:
+        return None
+    c = raw[0]
+    if (
+        not isinstance(c, dict)
+        or not isinstance(c.get("id"), str)
+        or not isinstance(c.get("text"), str)
+        or not c["text"].strip()
+        or not isinstance(c.get("anchor"), dict)
+    ):
+        return None
+    return [dict(c)]

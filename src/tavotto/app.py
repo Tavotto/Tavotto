@@ -16746,7 +16746,11 @@ def api_change_plans_revise(plan_id: str):
     if not isinstance(body, dict):
         return _change_plan_error("invalid_change_plan")
     rid = body.get("client_request_id")
-    notes = engine_changeplan.clean_notes(body.get("notes"))
+    # 「继续完成」（ADR 0243 §四 15）：未完成方案上用户主动点；不带批注，用上一版里存的原话，其余同批注重改
+    resume = body.get("continue") is True
+    if resume and "notes" in body:
+        return _change_plan_error("invalid_change_plan")
+    notes = [] if resume else engine_changeplan.clean_notes(body.get("notes"))
     if (
         engine_changeplan.PLAN_ID.match(plan_id) is None
         or notes is None
@@ -16756,12 +16760,15 @@ def api_change_plans_revise(plan_id: str):
         )
     ):
         return _change_plan_error("invalid_change_plan")
-    if not engine_changeplan.licensed():
+    if not resume and not engine_changeplan.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
     ctx = current_ctx()
     prev = engine_changeplan.load(ctx.id, plan_id)
     if prev is None:
         return _change_plan_error("change_plan_unknown")
+    resume_comments = engine_changeplan.resume_comments_of(prev) if resume else None
+    if resume and resume_comments is None:
+        return _change_plan_error("invalid_change_plan")
     if prev["version"] >= engine_changeplan.MAX_VERSIONS:
         return _change_plan_error("invalid_change_plan")
     rel_id, base = prev["base"]["target"], prev["base_patches"]
@@ -16787,6 +16794,8 @@ def api_change_plans_revise(plan_id: str):
     except ValueError:
         return _change_plan_error("invalid_change_plan")
     script_plan = prev.get("kind") == "script"
+    if resume and not script_plan:
+        return _change_plan_error("invalid_change_plan")
     if script_plan:
         # 改脚本要明确的连接（决定 Agent 走哪条路由），与创建脚本方案同一条
         if "connection" not in selection:
@@ -16803,7 +16812,7 @@ def api_change_plans_revise(plan_id: str):
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
     if created and script_plan:
-        comments = engine_changeplan.script_revise_comments(
+        comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
         )
         threading.Thread(
@@ -17151,11 +17160,25 @@ def _change_plan_script_compute(
         )
         task.phase = "agent"
         run_start = nxt
+    # 接力停下（预算 / 起点没变 / 结算不明 / 时限）但留下了半成品（ADR 0243 §四 14）：半成品当候选走与成功完全相同的后续，方案带 `incomplete`；
+    # 接力没打开（`budget` 为空）= 与今天一致照旧失败。半成品与任何一轮的起点、原始脚本相同 = 没有进展，不出「未完成」卡
+    incomplete: dict | None = None
+    partial = _plan_relay_next(outcome) if budget else None
+    if (
+        partial is not None
+        and not task.cancelled
+        and ec.sha256_bytes(partial) not in seen
+        and partial != outcome["base_bytes"]
+        and partial != b0_bytes
+    ):
+        incomplete = {"reason": str(outcome.get("error") or "")}
     # 换行风格归一到原脚本的（Windows 上文本模式写回会把整份换成 CRLF / LF）：diff、渲染、应用写入的都是归一后的字节
-    new_bytes = outcome["new_bytes"]
+    new_bytes = partial if incomplete is not None else outcome["new_bytes"]
     if new_bytes:
         new_bytes = ec.match_newlines(b0_bytes or outcome["base_bytes"], new_bytes)
-    if outcome["status"] != "done" or outcome["outcome"] not in ("completed", "partial"):
+    if incomplete is None and (
+        outcome["status"] != "done" or outcome["outcome"] not in ("completed", "partial")
+    ):
         err = str(outcome.get("error") or "")
         if err == "precommit_not_verified":
             code = "change_plan_script_check_failed"
@@ -17202,6 +17225,8 @@ def _change_plan_script_compute(
         source=origin,
         confirm=data_confirm,
         coverage=font_coverage,
+        incomplete=incomplete,
+        resume_comments=comments if incomplete is not None else None,
         **(
             {"version": int(prev.get("version") or 1) + 1, "parent": prev["id"]}
             if prev is not None
@@ -17803,7 +17828,7 @@ def _change_plan_view(ctx, plan_id: str):
         "state": "ready",
         "replay_required": plan.get("replay_required") is True,
         "plan": {
-            **plan,
+            **{k: v for k, v in plan.items() if k != "resume"},
             "preview": {
                 **{
                     name: f"/api/change-plans/{plan_id}/{name}.png"

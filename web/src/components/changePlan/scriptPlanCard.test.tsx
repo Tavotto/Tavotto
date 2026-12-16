@@ -208,3 +208,27 @@ it('会话里的 diff 卡不变：正文仍是最高 max-h-52 的紧凑卡', asy
   await render(<DiffView diff={'--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n'} script="fig.py" />)
   expect(q('[data-ai-diff-body]')!.className).toContain('max-h-52')
 })
+
+// ---- 接力停下的「未完成」方案（ADR 0243 §四 14–15）
+it('未完成的脚本方案卡：一句灰字 + 主按钮「继续完成」+ 次按钮「应用已完成部分」；点继续只调一次', async () => {
+  const continueScript = vi.fn().mockResolvedValue('started')
+  act(() => useChangePlanStore.setState({ continueScript: continueScript as never }))
+  await put(entry('a', { plan: { ...PLAN, incomplete: { reason: 'agent_budget' } } }))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-incomplete]')!.textContent).toBe('已完成部分修改，其余尚未完成。')
+  expect(q('[data-change-plan-continue]')!.textContent).toBe('继续完成')
+  expect(q('[data-change-plan-apply]')!.textContent).toBe('应用已完成部分')
+  expect(q('[data-change-plan-view]')).toBeTruthy()
+  await act(async () => q('[data-change-plan-continue]')!.click())
+  expect(continueScript).toHaveBeenCalledWith('a')
+  await act(async () => q('[data-change-plan-apply]')!.click())
+  expect(applyScript).toHaveBeenCalledWith('a')
+})
+
+it('完整的脚本方案卡没有「继续完成」、没有说明句、按钮文字照旧', async () => {
+  await put(entry('a'))
+  await render(<ChangePlanTranscript panelId="p1" />)
+  expect(q('[data-change-plan-incomplete]')).toBeNull()
+  expect(q('[data-change-plan-continue]')).toBeNull()
+  expect(q('[data-change-plan-apply]')!.textContent).toBe('直接应用')
+})

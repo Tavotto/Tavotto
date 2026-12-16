@@ -425,3 +425,62 @@ def test_revise_endpoint_hands_standard_to_the_script_agent(sc, licensed, monkey
     out = _run_revise(client, out["plan"]["id"])
     assert "<standard>" not in state["runs"][-1][2]
     assert _revise(client, v1["id"], standard="x").status_code == 400
+
+
+# --------------------------------------------------------------------------- 「继续完成」（ADR 0243 §四 15）
+def _incomplete_v1(client, monkeypatch, m, figs):
+    half = f"# half\n{SCRIPT}".encode()
+    calls = {"n": 0}
+
+    def outcome(sid, project):
+        calls["n"] += 1
+        out = _outcome(figs, NEW)
+        out.update(spent_micro=1_000_000, spent_unknown=False, request_budget_micro=1_000_000)
+        if calls["n"] == 1:
+            out.update(
+                status="failed",
+                outcome="failed",
+                error="agent_budget",
+                new_bytes=None,
+                partial_bytes=half,
+            )
+        return out
+
+    monkeypatch.setattr(m.engine_ai, "plan_outcome", outcome)
+    out = _make(client)
+    assert out["state"] == "ready" and out["plan"]["incomplete"]["reason"] == "agent_budget", out
+    return out["plan"], half
+
+
+def test_continue_reruns_with_the_original_words_from_the_candidate_and_clears_incomplete(
+    sc, monkeypatch
+):
+    m, client, figs, state = sc  # 注意：没有 licensed fixture，继续完成不要求高级版
+    v1, half = _incomplete_v1(client, monkeypatch, m, figs)
+    resp = client.post(
+        f"/api/change-plans/{v1['id']}/revise", json={"continue": True, "connection": "conn1"}
+    )
+    assert resp.status_code == 202, resp.get_json()
+    out = wait(client, resp.get_json()["plan_id"])
+    assert out["state"] == "ready", out
+    v2 = out["plan"]
+    assert v2["version"] == 2 and v2["parent"] == v1["id"] and "incomplete" not in v2
+    assert v2["base"]["script_sha256"] == v1["base"]["script_sha256"], "基线仍是 B0"
+    _agent, _script, prompt, kw = state["runs"][-1]
+    assert kw["plan_start"] == half, "以上一版候选为起点"
+    assert prompt == "把标题改成 new", "指令用原话，不另加文字"
+    assert (figs / "fig.py").read_text() == SCRIPT
+
+
+def test_continue_is_refused_on_a_complete_plan_and_with_notes(sc, licensed):
+    m, client, figs, state = sc
+    v1 = _v1(client, state)
+    r = client.post(
+        f"/api/change-plans/{v1['id']}/revise", json={"continue": True, "connection": "conn1"}
+    )
+    assert r.get_json()["code"] == "invalid_change_plan"
+    r = client.post(
+        f"/api/change-plans/{v1['id']}/revise",
+        json={"continue": True, "notes": NOTES, "connection": "conn1"},
+    )
+    assert r.get_json()["code"] == "invalid_change_plan"
