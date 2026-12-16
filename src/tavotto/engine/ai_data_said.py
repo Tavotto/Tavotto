@@ -34,7 +34,7 @@ def said_share(hint: str | None) -> bool:
 
 
 #: 「画热图」的明说（ADR 0178 修订 2026-12-15，维护者裁决）：只决定热图这张备选排不排第一（`ai_data_recipe._with_heatmap`），不是看图目的。
-_SAID_HEATMAP = re.compile(r"热图|热力图|heat\s*-?\s*maps?|矩阵|\bmatri(?:x|ces)\b", re.I)
+_SAID_HEATMAP = re.compile(r"热图|热力图|heat[\s-]{0,3}maps?|矩阵|\bmatri(?:x|ces)\b", re.I)
 
 
 def said_heatmap(hint: str | None) -> bool:
