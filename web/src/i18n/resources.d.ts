@@ -625,7 +625,11 @@ export default interface Resources {
         "xToLinear": "改用线性刻度",
         "xToLog": "改用对数刻度",
         "yDefault_other": "共有 {{count}} 个数值列，已绘制前 {{shown}} 列。其余列可在「纵轴」中添加。",
-        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
+        "yLog": "纵轴已采用对数刻度。",
+        "yNonPositive": "纵轴含 0 或负值，无法使用对数刻度，已按线性刻度绘制。",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
+        "yToLinear": "纵轴改用线性刻度",
+        "yToLog": "纵轴改用对数刻度"
       },
       "batch": {
         "done": "已完成",

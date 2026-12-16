@@ -27,5 +27,5 @@ export function useStageNotes() {
     roles?.yDefault && !('y' in answers) ? t('dataFigureV2.basis.yDefault', { count: roles.yDefault.total, shown: roles.yDefault.shown }) : null,
   ].filter((x): x is string => x != null)
   const split = answers.replicates === 'off'
-  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
+  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, yScale: roles?.yScale ?? null, yScaleNote: roles?.yScaleNote ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, groupLevels }
 }

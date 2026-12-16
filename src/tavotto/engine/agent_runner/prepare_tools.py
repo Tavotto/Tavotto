@@ -128,7 +128,7 @@ How to work:
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes), fix errors, then call check. check runs the script on the whole file
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
-   language of the user's request (what the table contains, what was dropped and why) and with `plot`: which columns
+   language of the user's request (what the table contains, what was dropped and why; say only what the table and `plot` really deliver) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
    "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). When the two
    columns you draw against each other are positions (a surface grid, a map, a two-parameter scan) and each position has one value,
@@ -152,7 +152,11 @@ How to analyse (this decides what table you make; do it before writing any code)
    compute it: a table that merely copies raw columns is the last resort, not the default.
 3. State the computation in the script: the formula, the reference (for example the mean plane), the units, the
    binning, which rows were excluded. Put the essentials in the summary of finish, so the researcher can check it.
-4. Keep the table small enough to read: one row per frame / time step / group / bin, not per atom or raw record.
+4. Axes: Tavotto draws every axis linear unless `plot.y_scale` is "log" in finish. For a logarithmic vertical axis,
+   keep the original column(s) in `y` and set `y_scale` to "log"; do not add log-transformed columns for that purpose.
+   If a plotting request cannot be met through `plot` (any other axis or style option), say so in the summary.
+   Never claim in the summary that something is drawn on a log axis (or in any other way) unless `plot` makes it so.
+5. Keep the table small enough to read: one row per frame / time step / group / bin, not per atom or raw record.
    Never invent a value: every number comes from the data or from a calculation written in the script.
 
 Per kind of data (pick what fits, do not do all of it):
@@ -969,13 +973,17 @@ class DataPrepareToolset:
                             "value as `color` (for example the surface height): it is drawn as a colour map with a colour "
                             "bar. Never give a spatial coordinate as `x` with the height or another value as `y`: that "
                             "would be drawn as a scatter with a fit line, which means nothing for positions. Leave it out "
-                            "when unsure. A suggestion only; the user can change it.",
+                            'when unsure. `y_scale` (optional): "log" when the request asks for a logarithmic vertical axis; Tavotto then draws '
+                            "the `y` column(s) themselves on a log axis (do not take the logarithm of the data yourself for this), and "
+                            "falls back to a linear axis when any plotted value is zero or negative. Leave it out for a linear axis. "
+                            "A suggestion only; the user can change it.",
                             "properties": {
                                 "y": {"type": "array", "items": {"type": "string"}},
                                 "x": {"type": ["string", "null"]},
                                 "group": {"type": ["string", "null"]},
                                 "x_kind": {"type": "string", "enum": ["ordered", "measure"]},
                                 "color": {"type": ["string", "null"]},
+                                "y_scale": {"type": "string", "enum": ["linear", "log"]},
                             },
                         },
                     },

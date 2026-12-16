@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
-import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
+import { basisOf, groupBasisOf, joinBasisSentences, isTrendCode, xScaleOf, yScaleOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
@@ -110,6 +110,8 @@ export function CandidateStage({
   yNote,
   roleNotes,
   xScale,
+  yScale,
+  yScaleNote,
   replicates,
   wideAuto,
   ai,
@@ -152,6 +154,9 @@ export function CandidateStage({
   roleNotes?: string[]
   /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
   xScale?: 'log' | 'linear' | null
+  /** 纵轴刻度（`roles.y_scale`，AI 按分析需求建议对数或用户改过）：对数时依据行末尾一句说明 + 行内切换；含 0 / 负数退回线性时只说明原因 */
+  yScale?: 'log' | 'linear' | null
+  yScaleNote?: 'nonpositive' | null
   /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
   replicates?: 'merged' | 'split' | null
   /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为手动选列」；没有 = null */
@@ -211,6 +216,8 @@ export function CandidateStage({
   const groupBasis = groupBasisOf(groupLevels)
   const groupSentence = groupBasis && (groupLevels!.status === 'rejected' || Array.isArray(sel.values?.group_keep)) ? t(groupBasis.key, groupBasis.params) : null
   const scale = xScaleOf({ xScale }, sel.title_code)
+  const yScl = yScaleOf({ yScale }, sel.title_code)
+  const yNonPositive = yScaleNote === 'nonpositive' && isTrendCode(sel.title_code)
   // 算出来的误差线缺了哪几处：只放在整句的 title 里（最多 8 个，多了加「等」），灰字本身仍是一行
   // 只有一处时句子里已经点了名，不再用 title 重复一遍
   const missingTip = basis && basis.missingFor.length > 1
@@ -249,7 +256,7 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || (yScl && !yNonPositive) || yNonPositive || replicates || wideAuto) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -277,6 +284,8 @@ export function CandidateStage({
                 ...(roleNotes ?? []),
                 groupSentence,
                 scale === 'log' ? t('dataFigureV2.basis.xLog') : null,
+                yScl === 'log' ? t('dataFigureV2.basis.yLog') : null,
+                yNonPositive ? t('dataFigureV2.basis.yNonPositive') : null,
               ],
               i18n.language,
             )}
@@ -311,6 +320,17 @@ export function CandidateStage({
                 className={BASIS_SWITCH}
               >
                 {t(scale === 'log' ? 'dataFigureV2.basis.xToLinear' : 'dataFigureV2.basis.xToLog')}
+              </button>
+            )}
+            {yScl && !yNonPositive && (
+              <button
+                type="button"
+                data-candidate-y-scale={yScl}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().setYScale(yScl === 'log' ? 'linear' : 'log')}
+                className={BASIS_SWITCH}
+              >
+                {t(yScl === 'log' ? 'dataFigureV2.basis.yToLinear' : 'dataFigureV2.basis.yToLog')}
               </button>
             )}
           </p>

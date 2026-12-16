@@ -4150,6 +4150,31 @@ def _label_columns(
     return labels
 
 
+Y_SCALE_PICKS = ("log", "linear")
+
+
+def _ys_positive(
+    values: adf.DataSummary | None,
+    roles: _Roles,
+    cells: dict[str, CellRule] | None,
+    entry: adf.TableEntry,
+) -> bool | None:
+    """画出来的纵轴值是不是全部 > 0（对数纵轴的前提，与 `validate_recipe` 的 `log_nonpositive` 同一口径）。True / False；读不到取值（没有行数据又不是大表）= None。
+    夹着文字的格子先套上用户定的处理规则（与 `_geometric_x` 同理）；大表只看概览扫描留下的每列最小值。"""
+    if values is not None and values.rows:
+        rules = [cells[c].args() for c in roles.ys if c in (cells or {})]
+        if rules:
+            rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
+            values = replace(values, rows=rows)
+        v = _Values(values)
+        return all(y > 0 for c in roles.ys for y in v.nums(c) if y is not None)
+    large = entry.summary.large
+    if large is not None:
+        los = [large.stats[c].lo if c in large.stats else None for c in roles.ys]
+        return None if any(lo is None for lo in los) else all(lo > 0 for lo in los)
+    return None
+
+
 def _geometric_x(
     values: adf.DataSummary | None, roles: _Roles, cells: dict[str, CellRule] | None = None
 ) -> bool:
@@ -5144,6 +5169,20 @@ def default_candidates(
         role_info["x_scale"] = "linear" if picks.get("x_scale") == "linear" else "log"
         if role_info["x_scale"] == "log":
             log_x = {"scale": "log_x"}
+    # 纵轴刻度（ADR 0215 修订 2026-12-16）：`picks.y_scale` = 模型在 `finish(plot.y_scale)` 里给的、或用户在依据行上改的（`log` / `linear`）。
+    # 趋势类才有；画出来的纵轴值全部 > 0 才真画对数（含 0 / 负数的整张保持线性、一个点不丢，与 `log_x` 同理），并如实报 `y_scale_note: "nonpositive"`
+    log_y_on = False
+    y_pref = picks.get("y_scale")
+    if y_pref in Y_SCALE_PICKS and view_entry is entry and "trend" in ok_families:
+        positive = _ys_positive(values, roles, cells, entry)
+        if y_pref == "log" and positive is True:
+            log_y_on, role_info["y_scale"] = True, "log"
+        elif y_pref == "log" and positive is False:
+            role_info["y_scale"], role_info["y_scale_note"] = "linear", "nonpositive"
+        elif y_pref == "linear" and positive is True:  # 用户改回线性：留着「改用对数刻度」的入口
+            role_info["y_scale"] = "linear"
+    if log_y_on:
+        log_x = {"scale": "log_xy" if log_x else "log_y"}
     # 已汇总的表（每个位置一行 + 现成误差列）：先给「按现成误差列画误差线」的那一张；下面对值再算汇总 / 分布的备选一律不给（G-053）
     summ = _summarised_shape(entry, values, roles, unit) if view_entry is entry else None
     if summ is not None:
