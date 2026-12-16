@@ -8,7 +8,7 @@ import { backendCodeMsg, type EngineSource, type ProjectEnvFailure } from '@/lib
 import { PRODUCT_NAME } from '@/lib/brand'
 import { currentProjectId } from '@/lib/session'
 import { InputRemapRows, ScriptBackupRows, WorkdirRow } from './WorkdirRow'
-import { GroupNotice, SettingMenuSpacer, SettingRow } from './settings/SettingRow'
+import { GroupNotice, SettingRow } from './settings/SettingRow'
 import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { Ellipsis, RotateCcw } from './ui/icons'
 import { ICON_SIZE } from './ui/Icon'
@@ -320,7 +320,6 @@ function InterpreterRow() {
       >
         {en('changeInterpreter')}
       </Button>
-      <SettingMenuSpacer />
     </SettingRow>
   )
 }

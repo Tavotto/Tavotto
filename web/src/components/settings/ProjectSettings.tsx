@@ -15,7 +15,7 @@ import { FieldGroup, FormSection } from '../ui/FormSection'
 import { TextInput } from '../ui/Input'
 import { Menu, MenuItem } from '../ui/Menu'
 import { Toggle } from '../ui/Toggle'
-import { GroupNotice, SettingMenuSpacer, SettingRow, settingRowLabelId } from './SettingRow'
+import { GroupNotice, SettingRow, settingRowLabelId } from './SettingRow'
 
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.${key}`, { ns: 'dialogs', ...(values ?? {}) })
@@ -112,7 +112,6 @@ export function ProjectSettings() {
             >
               {st('project.registry')}
             </Button>
-            <SettingMenuSpacer />
           </SettingRow>
         </FieldGroup>
       </FormSection>
