@@ -129,6 +129,24 @@ async function renderDuringSave(reason: string) {
 }
 
 describe('immutable Figure snapshot association', () => {
+  it('keeps the matching render when a static SVG in the same project has no edit list', async () => {
+    const { p, active, complete } = await renderDuringSave('static sibling')
+    try {
+      const svg = { ...panel('art', 'art.svg'), fileKind: 'svg' as const }
+      // Static input can reach a save during import before defaults have been filled in.
+      Reflect.deleteProperty(svg, 'overrides')
+      const doc = s().buildProject()
+      const first = doc.canvases[0]
+      const mixed = { ...doc, canvases: [{ ...first, objects: [svg, ...first.objects] }, ...doc.canvases.slice(1)] }
+      const captured = captureFigureSnapshotSave(mixed)
+      expect([...captured.pendingRenders!.keys()]).toEqual([p.id])
+      expect(captured.pendingRenders!.get(p.id)).toBe(active)
+      expect(Object.hasOwn(svg, 'overrides')).toBe(false)
+    } finally {
+      await complete()
+    }
+  })
+
   it.each(['save first', 'render first', 'storage still full'] as const)(
     'repairs a missing pair once when the matching live render settles (%s)', async (order) => {
       const { store, disk, p, active, complete, renderKeyOf } = await renderDuringSave(order)

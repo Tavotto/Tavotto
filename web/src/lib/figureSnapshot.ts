@@ -25,7 +25,9 @@ export function registerPendingFigureRender(lookup: PendingRender): void {
 export function pendingFigureRenders(panels: readonly PanelObject[]): Map<string, Promise<boolean>> {
   const renders = new Map<string, Promise<boolean>>()
   for (const panel of panels) {
-    if (panel.figureSnapshot || panel.chart || panel.figureOrigin || !panel.overrides.length) continue
+    if (panel.figureSnapshot || panel.chart || panel.figureOrigin) continue
+    // Imported static panels can reach a save before editor defaults are present.
+    if (!Array.isArray(panel.overrides) || panel.overrides.length === 0) continue
     const render = pendingRender?.(panel)
     if (render) renders.set(panel.id, render)
   }
