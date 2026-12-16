@@ -339,3 +339,55 @@ describe('创始会员铭牌', () => {
     expect((q('[data-founding-public]') as HTMLInputElement).checked).toBe(true)
   })
 })
+
+describe('激活链接预填（ADR 0242）', () => {
+  const CODE = 'TVK-ABCD-EFGH-JKMN'
+  const slept = () => act(async () => void (await new Promise((r) => setTimeout(r, 450))))
+
+  it('码填进格子、展开、焦点在「激活」上；填满也不自动提交，点「激活」才联网', async () => {
+    const fetchMock = vi.fn((u: string, _init?: RequestInit) => (u.includes('/activate') ? json(ACTIVE) : json(NONE)))
+    vi.stubGlobal('fetch', fetchMock)
+    await render(<LicenseRow autoEnter />)
+    await act(async () => void useLicenseStore.setState({ prefill: CODE }))
+    await slept() // 越过自动提交的 settle（260 ms）与第二次落焦点
+    expect((q('[data-license-input]') as HTMLInputElement).value).toBe('ABCDEFGHJKMN')
+    expect(useLicenseStore.getState().prefill).toBeNull()
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/activate'))).toBe(false)
+    const btn = q('[data-license-action="activate"]')!
+    expect(document.activeElement).toBe(btn)
+    await act(async () => btn.click())
+    const call = fetchMock.mock.calls.find(([u]) => String(u).includes('/activate'))!
+    expect(String(call[1]?.body)).toContain(CODE)
+  })
+
+  it('用户改了一格就恢复常规：填满自动提交，「激活」按钮收回', async () => {
+    const fetchMock = vi.fn((u: string, _init?: RequestInit) => (u.includes('/activate') ? json(ACTIVE) : json(NONE)))
+    vi.stubGlobal('fetch', fetchMock)
+    await render(<LicenseRow autoEnter />)
+    await act(async () => void useLicenseStore.setState({ prefill: CODE }))
+    await slept()
+    await typeCode('ABCDEFGHJKM') // 删掉最后一格
+    expect(q('[data-license-action="activate"]')).toBeNull()
+    await typeCode('ABCDEFGHJKMP') // 再填满：这一次是用户自己输入的，照常自动提交
+    await slept()
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/activate'))).toBe(true)
+  })
+
+  it('不是 Pro 页那一份（没有 autoEnter）不认领预填', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json(NONE)))
+    await render(<LicenseRow />)
+    await act(async () => void useLicenseStore.setState({ prefill: CODE }))
+    await slept()
+    expect(useLicenseStore.getState().prefill).toBe(CODE)
+    expect(q('[data-license-input]')).toBeNull()
+  })
+
+  it('已激活：预填不会出现（入口都没有）', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json(ACTIVE)))
+    await render(<LicenseRow autoEnter />)
+    await act(async () => void useLicenseStore.setState({ prefill: CODE }))
+    await slept()
+    expect(q('[data-license-input]')).toBeNull()
+    expect(q('[data-license-action="activate"]')).toBeNull()
+  })
+})

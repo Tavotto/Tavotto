@@ -18,6 +18,8 @@ import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { runMenuAction } from '@/hooks/menuActions'
+import { useLicenseStore } from '@/store/licenseStore'
+import { receiveActivateCode } from '@/lib/activateLink'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -65,6 +67,25 @@ describe('项目选择页的通知轨（#1040 B1）', () => {
     expect(rail.querySelectorAll('[aria-live="assertive"]').length).toBeGreaterThanOrEqual(2)
     await act(async () => useExitNoticeStore.getState().setEngineExit('nonzero'))
     expect(rail.querySelectorAll('[role="alert"]')).toHaveLength(0)
+  })
+
+  it('没打开项目时收到激活链接：Pro 对话框出现，激活码已预填，且只有一份（ADR 0242）', async () => {
+    useLicenseStore.setState({
+      status: { enabled: true, licensed: false, state: 'none', features: [], needs_refresh: false } as never,
+      load: vi.fn(() => Promise.resolve()),
+    } as never)
+    await act(async () => {
+      root.render(<App />)
+    })
+    expect(document.querySelector('[data-pro-page]')).toBeNull()
+    await act(async () => {
+      await receiveActivateCode('TVK-ABCD-EFGH-JKMN')
+    })
+    expect(useUiStore.getState().proOpen).toBe(true)
+    expect(document.querySelectorAll('[data-pro-page]')).toHaveLength(1)
+    expect((document.querySelector('[data-license-input]') as HTMLInputElement).value).toBe('ABCDEFGHJKMN')
+    act(() => useUiStore.getState().setProOpen(false))
+    useLicenseStore.setState({ prefill: null } as never)
   })
 })
 
