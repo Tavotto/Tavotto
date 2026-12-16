@@ -181,6 +181,21 @@ describe('主页（还没打开项目）上的设置（来信 TVM-3W7D）', () =
     expect(navButtons().map((b) => b.dataset.section)).not.toContain('packages')
   })
 
+  it('方向键只在摆着的分区里走，走不到项目分区（Codex #3036）', async () => {
+    useProjectStore.setState({ phase: 'none' })
+    // 从「诊断」起步（AI 分区在这个测试环境里没有 caps 假数据，不走进去）
+    await open('diagnostics')
+    const key = async (k: string) => {
+      await act(async () => {
+        nav().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+      })
+      return current()!.dataset.section
+    }
+    // 项目里 general 之后是「项目」；主页上要直接到「导出」
+    expect([await key('ArrowDown'), await key('ArrowDown'), await key('ArrowDown')]).toEqual(['about', 'general', 'export'])
+    expect([await key('ArrowUp'), await key('ArrowUp')]).toEqual(['general', 'about'])
+  })
+
   it('诊断页不摆「记录拖动性能」（探针面板落在画布上）', async () => {
     useProjectStore.setState({ phase: 'none' })
     await open('diagnostics')

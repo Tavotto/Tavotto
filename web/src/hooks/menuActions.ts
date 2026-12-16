@@ -89,6 +89,7 @@ const PICKER_ACTIONS: ReadonlySet<MenuAction> = new Set([
   'menu-settings',
   'menu-check-updates',
   'menu-diagnostics',
+  'menu-shortcut-help',
 ])
 
 /**

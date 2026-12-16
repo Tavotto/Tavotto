@@ -349,7 +349,7 @@ describe('不带加速键的几条', () => {
 
   it('项目没开时只认「打开项目」、撤销/重做、报告问题与开设置的三条', () => {
     useProjectStore.setState({ phase: 'none' })
-    const pickerOk = new Set(['menu-open-project', 'menu-undo', 'menu-redo', 'menu-contact-author', 'menu-settings', 'menu-check-updates', 'menu-diagnostics'])
+    const pickerOk = new Set(['menu-open-project', 'menu-undo', 'menu-redo', 'menu-contact-author', 'menu-settings', 'menu-check-updates', 'menu-diagnostics', 'menu-shortcut-help'])
     for (const a of MENU_ACTIONS) {
       if (pickerOk.has(a)) continue
       act(() => runMenuAction(a))
@@ -379,14 +379,18 @@ describe('不带加速键的几条', () => {
     for (const a of MENU_ACTIONS) {
       if (silentOk.has(a)) continue
       useProjectStore.setState({ phase: 'none', showPicker })
-      useUiStore.setState({ settingsOpen: false, settingsSection: null, status: null })
+      useUiStore.setState({ settingsOpen: false, settingsSection: null, shortcutHelpOpen: false, status: null })
       contactOpen.mockClear()
       showPicker.mockClear()
       const traceBefore = readDiagnosticTrace().length
       act(() => runMenuAction(a))
       const ui = useUiStore.getState()
       const responded =
-        ui.settingsOpen || contactOpen.mock.calls.length > 0 || showPicker.mock.calls.length > 0 || isNeedProject()
+        ui.settingsOpen ||
+        ui.shortcutHelpOpen ||
+        contactOpen.mock.calls.length > 0 ||
+        showPicker.mock.calls.length > 0 ||
+        isNeedProject()
       expect(responded, `${a} 在主页上点了没有任何回应`).toBe(true)
       if (isNeedProject()) {
         const last = readDiagnosticTrace().at(-1)

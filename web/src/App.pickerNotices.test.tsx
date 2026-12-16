@@ -83,4 +83,13 @@ describe('项目选择页的设置（来信 TVM-3W7D）', () => {
     expect(document.querySelectorAll('[data-settings-shell]')).toHaveLength(1)
     expect(document.querySelector('[data-section="packages"]')).toBeNull()
   })
+
+  it('phase === none：「快捷键帮助」也开得出来（设置「通用」里那颗按钮、菜单都走它；Codex #3036）', async () => {
+    await act(async () => {
+      root.render(<App />)
+    })
+    await act(async () => runMenuAction('menu-shortcut-help'))
+    expect(document.querySelectorAll('[data-dialog="shortcut-help"]')).toHaveLength(1)
+    act(() => useUiStore.setState({ shortcutHelpOpen: false }))
+  })
 })

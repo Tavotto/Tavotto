@@ -152,6 +152,8 @@ export function App() {
             只摆不依赖项目的分区（`sectionsFor`）；关于页的「高级版」入口要能落地，ProDialog 跟着挂 */}
         <SettingsDialog />
         <ProDialog />
+        {/* 设置「通用」里的「快捷键」按钮、菜单「快捷键帮助」在主页也要能打开（Codex #3036） */}
+        <ShortcutHelp />
         {/* 「有新版本」也在这一层问：还没开项目的人一样该知道 */}
         <UpdateNoticeDialog />
         {/* 还没打开项目也可能收到一条 `tavotto run` 交接：那个终端正阻塞着，

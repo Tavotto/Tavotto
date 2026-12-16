@@ -274,7 +274,7 @@ export function SettingsDialog() {
   // 无匹配时导航整个空掉（Codex #828 P2）。搜索词留着，宽回来原样接着搜
   const searching = searchShown && query.trim() !== ''
   /** 导航里此刻摆着的分区（搜索时只剩命中的）：方向键只在它们之间走 */
-  const visible: SectionId[] = searching ? results.map((r) => r.section) : SECTIONS
+  const visible: SectionId[] = searching ? results.map((r) => r.section) : sections
 
   if (!open) return null
   /** 当前页有没存的草稿时先问；「继续编辑」= false，什么都不动 */
