@@ -79,17 +79,17 @@ describe('项目改用的系统 Python：缘由按 automatic 分', () => {
   it('自动采用的：说「已自动改用这台机器上装着它的 Python」，不说「你选择的」', async () => {
     useEnvStore.setState({ env: envWith(true) })
     await render(<EngineEnvironmentCard />)
-    expect(text()).toContain(en('projectEnvUsingSystem', { path: 'C:\\Python312\\python.exe' }))
-    expect(text()).toContain(en('projectEnvWhySystemAuto', { module: 'adjustText' }))
-    expect(text()).not.toContain(en('projectEnvWhySystem', { module: 'adjustText' }))
+    expect(host.querySelector('[data-env-use-builtin]')!.getAttribute('title')).toBe(en('projectEnvWhySystemAuto', { module: 'adjustText' }))
+    expect(text()).not.toContain(en('projectEnvLabel'))
+    // 解释器那一行里：「改回内置环境」与「更换…」同一行
+    expect(host.querySelector('[data-engine-interpreter] [data-env-use-builtin]')).not.toBeNull()
     expect(text()).toContain(en('projectEnvUseBuiltIn', { product: PRODUCT_NAME }))
   })
 
   it('用户挑的：仍说「已改用你为项目选择的现有环境」', async () => {
     useEnvStore.setState({ env: envWith(false) })
     await render(<EngineEnvironmentCard />)
-    expect(text()).toContain(en('projectEnvWhySystem', { module: 'adjustText' }))
-    expect(text()).not.toContain(en('projectEnvWhySystemAuto', { module: 'adjustText' }))
+    expect(host.querySelector('[data-env-use-builtin]')!.getAttribute('title')).toBe(en('projectEnvWhySystem', { module: 'adjustText' }))
     expect(text()).toContain(en('projectEnvUseBuiltIn', { product: PRODUCT_NAME }))
   })
 })

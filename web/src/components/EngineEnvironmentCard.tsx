@@ -27,7 +27,7 @@ import { Notice } from './ui/Notice'
  *
  *  1. **一切正常**（多数用户，尤其 Windows 桌面版——安装包自带内置环境）。
  *     `compact` 时什么都不显示：正常工作流里不该有一个常驻卡片提醒你「环境没问题」。
- *     设置页 / 「渲染环境」对话框里是一组行（解释器 / 项目环境 / 运行目录 / 记住的数据位置 / 脚本备份）。
+ *     设置页 / 「渲染环境」对话框里是一组行（解释器 / 运行目录 / 记住的数据位置 / 脚本备份）。
  *  2. **缺环境**（源码 / pip 安装，机器上没有科学栈）：给「自动安装」按钮。
  *  3. **内置环境缺失或损坏**（桌面版）：这不是用户的环境问题，是我们的安装包
  *     不完整——只能让他重装，绝不假装能现场修（embeddable 里连 pip 都没有）。
@@ -122,7 +122,7 @@ export function EngineEnvironmentCard({ compact }: { compact?: boolean }) {
   /**
    * 设置页 / 「渲染环境」对话框：**一组行**（2026-10-07 设计审计 §9.1，P0「Python 与运行」组）。
    * 此前是重复标题 + 段落 + 三段 `border-t` 碎片 + 左对齐按钮——读起来是一篇说明，不是设置。
-   * 现在：解释器 / 项目环境 / 运行目录 / 记住的数据位置 / 脚本备份各一行，缺件是组内一条 danger Notice。
+   * 现在：解释器 / 运行目录 / 记住的数据位置 / 脚本备份各一行，缺件是组内一条 danger Notice。
    * 这一组的根就是 `data-engine-env-card`（判「这里只有一份环境界面」认它）。
    */
   return (
@@ -169,7 +169,7 @@ export function EngineEnvironmentCard({ compact }: { compact?: boolean }) {
       <div className="empty:hidden">
         <EnvironmentAdviceRow />
       </div>
-      {env.ok && <ProjectEnvironmentRow />}
+      {env.ok && env.project?.open && env.project.source === 'managed_project_env' && <ManagedEnvironmentRow />}
       {env.ok && <WorkdirRow />}
       {env.ok && <InputRemapRows />}
       <ScriptBackupRows />
@@ -297,6 +297,7 @@ function InterpreterRow() {
         ) : undefined
       }
     >
+      <ProjectEnvironmentRevert />
       <Button
         variant="secondary"
         size="sm"
@@ -390,48 +391,31 @@ function EnvironmentAdviceRow() {
 }
 
 /**
- * 当前项目用的是哪个渲染环境（ADR 0018）。
+ * 项目改用了自己的 / 项目之外的解释器时，「改回内置环境」那颗钮（ADR 0018）。
  *
- * 用内置环境时**什么都不显示**：那是默认，说一遍等于噪音。项目自己的
- * `.venv` 接手了才显示——那一刻用户需要知道「跑我脚本的不是 Tavotto 自带的
- * 那个 Python」，否则版本对不上时无从查起。
+ * 它不再自成一行（路径与解释器行重复）：并进 `InterpreterRow` 的控件列，条件不变——
+ * 项目打开、不是 Tavotto 替项目建的环境、来源是项目 `.venv` 或项目之外的系统解释器。
+ * 缘由（缺包时自动采用 / 用户挑的，ADR 0044 / 0107）放进按钮的 title。
  */
-function ProjectEnvironmentRow() {
-  useTranslation('errors')
+function ProjectEnvironmentRevert() {
   const { env, setProjectPython } = useEnvStore()
   const project = env?.project
-  if (!project?.open) return null
-  // Tavotto 替这个项目建的环境是另一种局面：它归我们管，所以那一行还带
-  // 「装了什么」与「重建」（ADR 0019）
-  if (project.source === 'managed_project_env') return <ManagedEnvironmentRow />
-  // 项目之外的解释器（用户为这个项目挑的，或从依赖修复面板采用的系统 Python，
-  // ADR 0044）与项目自带的 `.venv` 是两种局面：前者显示绝对路径、措辞是
-  // 「你选了」，不能套「项目环境：…」那句——`/usr/bin/python3` 不是项目环境。
+  if (!env?.ok || !project?.open) return null
+  if (project.source === 'managed_project_env') return null
   const system = project.source === 'system'
   if (project.source !== 'project_venv' && !system) return null
+  const why =
+    project.module && (project.automatic || system)
+      ? system
+        ? project.automatic
+          ? en('projectEnvWhySystemAuto', { module: project.module })
+          : en('projectEnvWhySystem', { module: project.module })
+        : en('projectEnvWhy', { module: project.module })
+      : undefined
   return (
-    <SettingRow
-      label={en('projectEnvLabel')}
-      status={
-        system
-          ? en('projectEnvUsingSystem', { path: project.python || '' })
-          : en('projectEnvUsing', { path: project.python || '.venv' })
-      }
-      description={
-        project.module && (project.automatic || system)
-          ? // 缺包时无提示自动采用的（ADR 0107）不是「你选的」：措辞按 automatic 分
-            system
-            ? project.automatic
-              ? en('projectEnvWhySystemAuto', { module: project.module })
-              : en('projectEnvWhySystem', { module: project.module })
-            : en('projectEnvWhy', { module: project.module })
-          : undefined
-      }
-    >
-      <Button variant="ghost" size="sm" onClick={() => void setProjectPython(null)}>
-        {en('projectEnvUseBuiltIn', { product: PRODUCT_NAME })}
-      </Button>
-    </SettingRow>
+    <Button variant="ghost" size="sm" title={why} data-env-use-builtin onClick={() => void setProjectPython(null)}>
+      {en('projectEnvUseBuiltIn', { product: PRODUCT_NAME })}
+    </Button>
   )
 }
 

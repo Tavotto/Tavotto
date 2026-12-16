@@ -5794,8 +5794,6 @@ export default interface Resources {
       "projectEnvUnsupported": "项目环境 {{venv}} 的 Python {{version}} 版本不受支持。",
       "projectEnvUnusable": "项目环境 {{venv}} 中的 Python 无法启动，完整报错见诊断信息。",
       "projectEnvUseBuiltIn": "改回 {{product}} 内置环境",
-      "projectEnvUsing": "项目环境：{{path}}",
-      "projectEnvUsingSystem": "项目已改用：{{path}}",
       "projectEnvWhy": "内置环境没有 {{module}}，已自动改用项目环境。",
       "projectEnvWhySystem": "内置环境没有 {{module}}，已改用你为项目选择的现有环境。",
       "projectEnvWhySystemAuto": "内置环境没有 {{module}}，已自动改用这台机器上装着它的 Python。",

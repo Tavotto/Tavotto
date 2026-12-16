@@ -721,8 +721,6 @@
     "projectEnvUnusable": "The project environment {{venv}} can’t start its Python. Diagnostics has the full error output.",
     "projectEnvWorkerImport": "The project environment {{venv}} has matplotlib, but rendering can’t start in it, usually because of mismatched package versions. See Diagnostics for details.",
     "projectEnvUseBuiltIn": "Switch back to {{product}}'s bundled environment",
-    "projectEnvUsing": "Project environment: {{path}}",
-    "projectEnvUsingSystem": "This project now uses: {{path}}",
     "projectEnvWhy": "The bundled environment has no {{module}}, so this project's own environment took over.",
     "projectEnvWhySystem": "Bundled environment has no {{module}}. Using the environment you chose for this project.",
     "projectEnvWhySystemAuto": "The bundled environment has no {{module}}, so this project switched to a Python on this computer that has it.",
