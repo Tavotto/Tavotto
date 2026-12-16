@@ -1642,34 +1642,31 @@
     "copied": "已复制",
     "copy": "复制",
     "diagnostics": {
-      "copyReport": "复制诊断",
+      "copyReport": "复制摘要",
       "envNote": "「{{product}} 自带的渲染环境」随安装包附带，只读。装包会另建「本项目的 {{product}} 环境」，两者状态各自独立。",
-      "fetchedAt": "本页数据取自 {{time}}",
-      "fetchFailed": "没能取到检查结果，可点「重新获取」再试",
-      "healthTitle": "健康状态",
+      "fetchFailed": "没能取到检查结果，可点「重新检查」再试",
       "hidePreview": "收起",
       "nextStep": {
         "engine": "渲染引擎未能启动。可在下方的渲染环境卡片中安装或切换 Python 环境。",
         "project_open": "先打开一个项目，才能检查项目。",
         "project_readable": "这个目录暂时读不到。重新打开这个项目，或在「全部项目」里换一个。",
-        "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新获取」。"
+        "project_writable": "「写回原始文件」需要这个目录可写。调整权限后，回来点「重新检查」。"
       },
-      "okDetails": "各项检查结果",
       "prepareFailed": "无法生成诊断报告。请重试。",
       "preparing": "正在生成…",
       "previewNote": "以下是将要复制的内容，密钥与个人路径已脱敏。确认后再复制。",
-      "refetch": "重新获取",
+      "refetch": "重新检查",
       "reportTitle": "诊断报告",
       "summaryFailing_other": "{{count}} 项异常",
-      "summaryOk": "运行环境检查通过",
+      "summaryOk": "运行环境正常",
       "summaryUnavailable": "未能检测",
       "perfRow": "记录拖动性能",
       "perfStart": "开始",
-      "devTitle": "给开发者",
+      "devTitle": "开发者选项",
       "verdictLabel": "运行环境",
       "resultsTitle": "检查结果",
-      "okCount_other": "{{count}} 项正常",
-      "bundleLabel": "诊断包",
+      "okSummary_other": "{{count}} 项检查通过",
+      "bundleLabel": "本地诊断包",
       "summaryLabel": "诊断摘要",
       "send": {
         "row": "发送问题反馈",
@@ -1827,10 +1824,9 @@
         "contact": {
           "hintNoId": "想直接沟通？",
           "link": "加企业微信联系我们",
-          "showQr": "显示二维码",
           "qrAlt": "Tavotto 维护者的企业微信二维码，用手机微信扫码添加",
           "row": "联系维护者",
-          "rowHint": "想直接沟通，可以加企业微信。"
+          "channel": "企业微信"
         },
         "attachmentTitle": "附带诊断包",
         "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
@@ -1851,9 +1847,7 @@
       "groupSidebars": "侧栏",
       "groupCanvas": "画布",
       "groupLearning": "学习",
-      "layoutDesc": "侧栏宽度、开合与画布偏好回到默认，当场生效",
       "theme": "外观",
-      "themeDesc": "深色模式下画布纸面仍为白色，与导出一致",
       "themeSystem": "跟随系统",
       "themeLight": "浅色",
       "themeDark": "深色"
@@ -2118,14 +2112,12 @@
       "system": "系统"
     },
     "pageDesc": {
-      "general": "语言、侧栏、画布与教程。",
       "project": "当前项目的位置、运行环境与写回。",
       "style": "图长什么样：字体、字号与线宽。",
       "spec": "图要满足什么：投稿前检查用的规则。",
       "export": "导出对话框打开时的默认选择。",
       "ai": "连接一个 AI，就能用它改图和修复脚本。",
       "packages": "这个项目的 Python 环境里装了什么。",
-      "diagnostics": "运行环境是否正常，以及给我们的诊断报告。",
       "about": "版本、更新与隐私。"
     },
     "search": {
@@ -2135,7 +2127,7 @@
       "noResults": "没有匹配的设置",
       "kw": {
         "language": "语言 中文 英文 locale",
-        "layout": "布局 重置 恢复 侧栏宽度 界面",
+        "layout": "布局 重置 恢复 侧栏宽度 开合 画布偏好 默认 界面",
         "shortcuts": "快捷键 键盘 速查表",
         "tutorial": "教程 新手 提示 引导",
         "scripts": "脚本 来源 注册",
@@ -2147,11 +2139,13 @@
         "agents": "助手 codex claude agent 默认",
         "packages": "包 安装 pip pypi 库",
         "diagnostics": "诊断 报告 日志 导出 问题",
+        "health": "运行环境 健康 状态 检查 正常 诊断",
+        "dev": "开发者 开发者选项 性能 拖动 技术详情",
         "support": "支持 捐赠 赞助 爱发电 ko-fi",
         "contact": "企业微信 微信 联系我们 联系维护者 反馈",
         "updates": "更新 版本 升级",
         "telemetry": "隐私 统计 遥测 数据",
-        "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色"
+        "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色 画布纸面 白色"
       }
     },
     "connectAi": {
