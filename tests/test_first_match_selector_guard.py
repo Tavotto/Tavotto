@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import warnings
@@ -782,6 +783,11 @@ def test_helper_layer_sees_the_debt():
 def test_helper_first_match_observation():
     """新增「帮手 / 变量里取第一个」：观察档只输出报告；ENFORCE_HELPERS = True 才判红（需维护者批准）。"""
     over, report = helper_observation_report()
+    # 观察报告进 CI 汇总页（维护者 2026-12-17）：每个 PR 都能看到新增几处，不必翻 pytest 输出
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write("\n### M-10 取第一个匹配（观察档）\n\n```text\n" + report + "\n```\n")
     if over:
         msg = (
             "测试 / e2e 新增了自写帮手或局部变量里「取第一个匹配」的写法（M-10：多渲染一份时断言照样绿）。"
