@@ -66,11 +66,10 @@ export const useScriptLibraryStore = create<ScriptLibraryStore>((set, get) => ({
         // 补问已排队：忙碌态一直交到它结束，不在两个请求之间闪一下。
         if (!trailing) set({ loading: false })
       })
-    const request = { epoch: started, promise, trailing: null }
-    inflight = request
+    inflight = { epoch: started, promise, trailing: null }
     set({ loading: true })
-    // 首次等待者与发起补问者一样，等到最后一份清单落地。
-    return promise.then(() => request.trailing ?? undefined)
+    // 原请求独立结束。变更通知等补问，订阅方只会看到仍有效的清单。
+    return promise
   },
 
   clear: () => {

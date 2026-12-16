@@ -65,9 +65,9 @@ describe('scriptLibraryStore', () => {
       const st = useScriptLibraryStore.getState()
       const first = st.load()
       const changed = st.load()
-      await first
+      await Promise.all([first, changed])
       expect(useScriptLibraryStore.getState().view?.all_scripts[0].script).toBe('new.py')
-      await changed
+      expect(observed).toContain('new.py')
       expect(observed).not.toContain('old.py')
       expect(mockFetch).toHaveBeenCalledTimes(2)
     } finally {
