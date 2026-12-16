@@ -329,9 +329,11 @@ def _waiting_for_startup_argv() -> bool:
 
 def _macos_font_probe():
     bundled = _CORETEXT_XOPTION in sys._xoptions
-    # 外部解释器只覆盖 worker_argv 的 safe 脚本入口，单独 import worker 不改查询。
+    # 体检通过文件路径加载整条 worker 导入链（projectenv._PROBE_SRC），同样要经过
+    # font_manager。仅覆盖这个专用模块实例和 safe 脚本入口，普通 import 不改查询。
+    health_check = __name__ == "tavotto_probe_worker"
     script = _STARTUP_BYTECODE_XOPTION in sys._xoptions and sys.argv[1:2] == ["--script"]
-    if sys.platform != "darwin" or not (bundled or _FIXED_CHART_TASK or script):
+    if sys.platform != "darwin" or not (bundled or _FIXED_CHART_TASK or script or health_check):
         return contextlib.nullcontext()
     # 非内置解释器只取可用字体路径，不采集字体菜单信息。
     catalog = bridgeboot.load_engine_modules(str(HERE), ("facemetadata",)).facemetadata

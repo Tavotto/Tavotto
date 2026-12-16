@@ -389,6 +389,52 @@ print('query-supported', hasattr(sys.modules["matplotlib.font_manager"], "_get_m
     assert "native-inventory" not in shipped
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Core Text is macOS only")
+@pytest.mark.parametrize("bundled", [False, True])
+def test_missing_package_health_check_uses_the_worker_font_query(tmp_path, monkeypatch, bundled):
+    """A real worker import with an empty font cache still reports the missing dependency."""
+    from tavotto.engine import projectenv
+
+    monkeypatch.setenv("PATH", "/usr/bin:/usr/sbin:/bin:/sbin")
+    monkeypatch.delenv("MPL_IGNORE_SYSTEM_FONTS", raising=False)
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "external"))
+    before = """\
+import subprocess, sys
+original = subprocess.check_output
+def observe(*args, **kwargs):
+    if args and args[0] == ["system_profiler", "-xml", "SPFontsDataType"]:
+        print("full-font-report", file=sys.stderr)
+        return b'<?xml version="1.0"?><plist version="1.0"><array><dict><key>_items</key><array/></dict></array></plist>'
+    return original(*args, **kwargs)
+subprocess.check_output = observe
+"""
+    after = """
+assert subprocess.check_output is observe
+assert sys.modules["matplotlib.font_manager"].fontManager.ttflist
+print("checked-fonts", file=sys.stderr)
+"""
+    run = subprocess.run
+    seen = []
+
+    def track(command, **kwargs):
+        assert command[0] == WORKER_PY and "-B" in command
+        i = command.index("-c") + 1
+        args = list(command)
+        args[i] = before + args[i] + after
+        proc = run(args, **kwargs)
+        assert proc.returncode == 0, proc.stderr
+        seen.extend(proc.stderr.splitlines())
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", track)
+    info = projectenv.probe_environment(WORKER_PY, "tavotto_no_such_pkg", bundled=bundled)
+    assert info["code"] == projectenv.ERROR_MODULE_MISSING
+    assert not info["ok"] and not info["requested_module_ok"]
+    assert "checked-fonts" in seen
+    assert "full-font-report" not in seen
+
+
 def test_native_font_probe_is_scoped_and_uses_original_query_on_failure(tmp_path):
     """Only the importing thread's real font_manager query is eligible. Always undo on failure."""
     check = """\
