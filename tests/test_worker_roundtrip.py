@@ -2471,6 +2471,80 @@ def test_v1_bad_payload_args_are_bad_request_not_internal(worker):
     assert proc.poll() is None
 
 
+def test_cold_timing_charges_engine_cleanup_to_the_app(tmp_path):
+    """Advance only the worker clock at known steps. No sleep or speed assumption."""
+    script = tmp_path / "clock_figure.py"
+    script.write_text(
+        "import builtins, matplotlib.pyplot as plt\n"
+        "def main():\n"
+        "    builtins.advance(2)\n"
+        "    plt.plot([0, 1])\n"
+        "    plt.savefig('line.pdf')\n"
+        "    raise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+    harness = """
+import builtins, runpy, sys, time
+sys.argv = sys.argv[1:]
+ns = runpy.run_path(sys.argv[0])
+worker = ns['Worker']
+class Clock:
+    t = 0
+    def perf_counter(self):
+        return self.t
+    def __getattr__(self, key):
+        return getattr(time, key)
+clock = Clock()
+def advance(seconds):
+    clock.t += seconds
+builtins.advance = advance
+worker.build.__globals__['time'] = clock
+ns['figsession'].ms_since.__globals__['time'] = clock
+def step(owner, key, seconds):
+    original = getattr(owner, key)
+    def wrapped(*a, **kw):
+        advance(seconds)
+        return original(*a, **kw)
+    setattr(owner, key, wrapped)
+step(ns['figcapture'], 'freeze_trusted_surface', 1)
+step(worker, '_observe_external_modules', 4)
+step(ns['figsession'].LiveFigureSession, 'instrument_all', 8)
+step(worker, '_build_descriptors', 16)
+ns['main']()
+"""
+    resp = subprocess.run(
+        [
+            WORKER_PY,
+            "-B",
+            "-c",
+            harness,
+            str(pool.WORKER_PY),
+            "--script",
+            str(script),
+            "--figures-dir",
+            str(tmp_path),
+            "--out-dir",
+            str(tmp_path / "out"),
+            "--sandbox",
+            str(tmp_path / "sandbox"),
+        ],
+        cwd=tmp_path,
+        input=(json.dumps(_v1("build")) + "\n").encode(),
+        capture_output=True,
+        timeout=120,
+        check=True,
+    )
+    result = json.loads(resp.stdout)
+    assert result["ok"], result
+    t = result["timings"]
+    assert t["script_exec_ms"] == 2000
+    assert t["build_prepare_ms"] == 1000
+    assert t["build_capture_ms"] == 4000
+    assert t["build_instrument_ms"] == 8000
+    assert t["build_record_ms"] == 16000
+    assert t["script_build_ms"] == 31000
+
+
 def test_v1_timings_have_the_documented_shape(worker):
     """真 worker 的阶段计时：键齐、都是数、量级说得通。
 
@@ -2484,7 +2558,17 @@ def test_v1_timings_have_the_documented_shape(worker):
 
     resp = _ok(proc, _v1("build", rid="r-t1"))
     t = resp["timings"]
-    assert set(t) == {"script_exec_ms", "script_build_ms"}
+    assert set(t) == {
+        "script_exec_ms",
+        "script_build_ms",
+        "build_prepare_ms",
+        "build_capture_ms",
+        "build_instrument_ms",
+        "build_record_ms",
+    }
+    components = [v for k, v in t.items() if k != "script_build_ms"]
+    assert all(v >= 0 for v in components)
+    assert sum(components) == pytest.approx(t["script_build_ms"], abs=0.003)
     assert all(isinstance(v, float) for v in t.values())
     # build = 跑脚本 + instrument + 每个 stem 的首次预览，必然 ≥ 脚本本身
     assert 0 < t["script_exec_ms"] <= t["script_build_ms"]

@@ -6,7 +6,9 @@ import json
 import math
 from pathlib import Path
 
+_BUILD_PHASES = ("build_prepare_ms", "build_capture_ms", "build_instrument_ms", "build_record_ms")
 _STAGES = (
+    *_BUILD_PHASES,
     "script_exec_ms",
     "script_build_ms",
     "server_ms",
@@ -49,6 +51,13 @@ def installed_render_stages(data_dir: Path, stem: str, observed_ms: float) -> di
             <= observed_ms
         ):
             raise ValueError("First render has no consistent cold timing")
+        if any(k in stages for k in _BUILD_PHASES):
+            if not all(k in stages for k in _BUILD_PHASES):
+                raise ValueError("Incomplete build timings")
+            total = stages["script_exec_ms"] + sum(stages[k] for k in _BUILD_PHASES)
+            # Five components and the total are independently rounded to 0.001 ms.
+            if round(abs(total - stages["script_build_ms"]), 6) > 0.003:
+                raise ValueError("Inconsistent build timings")
         return stages
     raise ValueError("Missing measured render")
 

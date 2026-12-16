@@ -513,7 +513,10 @@ BLOCKED_OPS: "figcapture.BlockedFileOps | None" = None
 PROTOCOL_VERSION = wireproto.PROTOCOL_VERSION
 V1_COMMANDS = wireproto.V1_COMMANDS
 ProtocolError = wireproto.ProtocolError
-_ms = figsession.ms_since
+
+
+def _elapsed_ms(start: float, end: float) -> float:
+    return round((end - start) * 1000, 3)
 
 
 def _source_stamp(path: Path) -> tuple[int, int, int, str] | None:
@@ -2282,10 +2285,8 @@ class Worker(wireproto.V1Handler):
     def build(self, timings: dict | None = None) -> dict:
         """跑一次用户脚本，把产出的 Figure 全部收进内存。
 
-        `timings` 非空时填两个数：`script_build_ms` 是整个 build（脚本 +
-        instrument + 每个 stem 的首次预览），`script_exec_ms` 只是用户脚本
-        自己那一段。两者分开是因为它们的改法完全不同——前者大头在用户的
-        计算里（我们无能为力），差额才是引擎自己的开销。
+        `script_build_ms` 覆盖准备、执行、捕获、初次预览与输入记录。
+        仅 `script_exec_ms`（项目 import + entry）从应用首开计时中扣除。
         """
         if self.task_kind is not None:
             raise ProtocolError("unknown_cmd", "Fixed tasks cannot build user scripts")
@@ -2477,7 +2478,6 @@ class Worker(wireproto.V1Handler):
         # 可信方法面指纹：用户代码（含 paper_style）跑之前、Tavotto 自己的 patch 都装完之后拍一次（进程内只拍一次）
         figcapture.freeze_trusted_surface()
         capture_threads = set(threading.enumerate())
-        t_script = time.perf_counter()
         # `source_sha256`（TAF 改图验证的判据：这次 build 执行的是哪一版源码）。两条路径各自成立的理由不同：
         # - entry != "__main__"（`import_module`）：由**实际加载源码的 loader 报摘要**。`_capture_entry_sha` 在这次
         #   import 期间临时包 `SourceFileLoader.get_code`：入口脚本一律 `get_data` 读源码字节、记 sha256、
@@ -2523,6 +2523,7 @@ class Worker(wireproto.V1Handler):
                         f"脚本文件不存在: {self.script.name}（可能被移动或删除）",
                         extra={"script": self.script.name, "missing_source": True},
                     )
+                t_script = time.perf_counter()
                 # paper_style 是某些图库的私有方言，不是引擎的依赖：没有就跳过，
                 # 靠 _patched_savefig 这条通用兜底捕获。曾经这里是无保护的 import，
                 # 任何不带 paper_style.py 的图库都会以 ModuleNotFoundError 开局。
@@ -2648,6 +2649,7 @@ class Worker(wireproto.V1Handler):
                     ) from exc
                 raise
             finally:
+                t_capture = time.perf_counter()
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
                 self._external_modules = self._observe_external_modules(sys.exc_info()[1])
                 # 脚本跑完了：之后再有谁读 stdin 一律 EOF，绝不再发问（也绝不再碰协议管道）
@@ -2674,7 +2676,6 @@ class Worker(wireproto.V1Handler):
                     # 这次不算成功（取代原本的异常，原异常留在 `__context__`；traceback 指向越界的那一行）
                     if writetripwire.violations():
                         raise _write_outside_roots_error(writetripwire.violations())
-        script_ms = _ms(t_script)
         # 脚本跑到了末尾，但被守卫拦下的关键操作之后它观察过受影响的路径（用户 `except Exception`
         # 吞掉什么都不影响这条带外事实）：结果可能与直接 Python 不同，不记成完整成功（P01a，AC-02）
         if ledger.material():
@@ -2749,12 +2750,14 @@ class Worker(wireproto.V1Handler):
             ):
                 raise figsession.ArtifactSourceUnavailable("unsupported_render_state")
             self.session.prepare_artifact()
+            t_instrument = time.perf_counter()
             self.session.instrument_all(suppressed_savefig=True, raise_if_none_live=True)
             self.session.finish_artifact()
         except figsession.ArtifactSourceUnavailable as exc:
             raise ProtocolError(
                 "artifact_source_unavailable", str(exc), extra={"reason": exc.reason}
             ) from exc
+        t_record = time.perf_counter()
         self._descriptor_cache = self._build_descriptors()
         # 回执的 `inputs` 在**这一刻**定格：脚本已经跑完，之后进程里再读什么（导出时的字体缓存）都不是它的输入
         self._inputs_report = self._input_observer.report(
@@ -2790,8 +2793,13 @@ class Worker(wireproto.V1Handler):
                 }
         self.built = True
         if timings is not None:
-            timings["script_exec_ms"] = script_ms
-            timings["script_build_ms"] = _ms(t_build)
+            t_end = time.perf_counter()
+            timings["build_prepare_ms"] = _elapsed_ms(t_build, t_script)
+            timings["script_exec_ms"] = _elapsed_ms(t_script, t_capture)
+            timings["build_capture_ms"] = _elapsed_ms(t_capture, t_instrument)
+            timings["build_instrument_ms"] = _elapsed_ms(t_instrument, t_record)
+            timings["build_record_ms"] = _elapsed_ms(t_record, t_end)
+            timings["script_build_ms"] = _elapsed_ms(t_build, t_end)
         return self._stems_summary()
 
     def _build_descriptors(self) -> list[dict]:

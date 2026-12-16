@@ -1042,7 +1042,14 @@ def _fold_build_timings(resp: dict, build: dict | None) -> dict:
     if not build:
         return resp
     timings = resp.setdefault("timings", {})
-    for key in ("script_exec_ms", "script_build_ms"):
+    for key in (
+        "script_exec_ms",
+        "script_build_ms",
+        "build_prepare_ms",
+        "build_capture_ms",
+        "build_instrument_ms",
+        "build_record_ms",
+    ):
         if key in build:
             timings[key] = build[key]
     if "total_ms" in build:

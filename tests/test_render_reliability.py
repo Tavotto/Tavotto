@@ -595,12 +595,18 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
     cache = tmp_path / "cache"
     cache.mkdir()
     log = cache / "app.log"
-    timings = {"script_exec_ms": 12, "script_build_ms": 152, "server_ms": 730}
+    core = {"script_exec_ms": 12, "script_build_ms": 152, "server_ms": 730}
+    timings = dict(
+        core, build_prepare_ms=12, build_capture_ms=16, build_instrument_ms=105, build_record_ms=7
+    )
 
     def line(stem, values):
         return f"INFO app: 引擎渲染: {stem} 800ms（冷启动） timings={json.dumps(values)}\n"
 
-    other = line("line2", dict(timings, script_exec_ms=77))
+    # Archived installations still report just the two original build readings.
+    log.write_text(line("line", core), encoding="utf-8")
+    assert installed_render_stages(tmp_path, "line", 901) == core
+    other = line("line2", dict(core, script_exec_ms=77))
     good = line(
         "line",
         dict(timings, unreported="excluded", handshake_ms=333.4, preloaded_handshake_ms=331.2),
@@ -618,6 +624,10 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
         dict(timings, server_ms=999),
         dict(timings, server_ms=math.nan),
         dict(timings, handshake_ms=math.inf),
+        dict(core, build_prepare_ms=12),
+        dict(timings, build_capture_ms=17),
+        dict(timings, build_instrument_ms=math.nan),
+        dict(timings, build_record_ms=-1),
         dict(timings, preloaded_handshake_ms=True),
         dict(timings, preloaded_handshake_ms=12.0),
         dict(timings, handshake_ms=20, preloaded_handshake_ms=21),
