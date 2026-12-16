@@ -348,3 +348,17 @@ def test_supersede_comments_shape_and_escaping():
     for i in range(cp.MAX_SUPERSEDE_REQUESTS - 1):
         chain = cp.supersede_comments(chain, f"补 {i}")
     assert cp.supersede_comments(chain, "多一条") is None, "条数封顶"
+
+
+def test_supersede_after_the_budget_is_spent_keeps_the_partial_as_an_incomplete_plan(
+    sc, monkeypatch
+):
+    """继承来的额度已用完（§六 26）：不再起计费运行，旧代次的半成品直接出「未完成」卡，由用户点「继续完成」。"""
+    _m, client, _figs, state = sc
+    spent_all = {**BLOCK, "spent": 1_000_000}
+    st = _install(sc, monkeypatch, [spent_all, {}])
+    old_id = _start_old(sc, st)
+    out = wait(client, _supersede(client, old_id).get_json()["plan_id"])
+    assert len(state["runs"]) == 1, "额度已用完：新代次不再起 Agent"
+    assert out["state"] == "ready", out
+    assert out["plan"]["incomplete"] == {"reason": "agent_budget"}

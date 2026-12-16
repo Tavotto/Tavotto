@@ -17360,6 +17360,7 @@ def _change_plan_script_compute(
     spent = 0
     run_start = start_bytes
     no_relay = False
+    exhausted: dict | None = None
     if inherit:
         # 替代旧代次：起点 / 已花 / 预算都接着旧代次的，预算不重置；旧代次结算不明 = 本次只跑一轮
         if inherit.get("start") is not None:
@@ -17369,7 +17370,23 @@ def _change_plan_script_compute(
         no_relay = bool(inherit.get("spent_unknown"))
         task.spent, task.budget, task.spent_unknown = spent, budget, no_relay
         if budget and spent >= budget:
-            raise ec.PlanFailure("change_plan_script_agent_budget", "budget_spent")
+            # 继承来的额度已经用完（§六 26：预算用完后的继续由用户点「继续完成」触发）：不再起计费运行；
+            # 旧代次留下了半成品就把它当作这一轮的结局，走下面同一条「未完成」出卡路径，没有半成品才照旧失败
+            if run_start is None or run_start == start_bytes:
+                raise ec.PlanFailure("change_plan_script_agent_budget", "budget_spent")
+            try:
+                disk_bytes = b0_bytes if b0_bytes is not None else script_path.read_bytes()
+            except OSError:
+                raise ec.PlanFailure("change_plan_figure_changed") from None
+            exhausted = {
+                "status": "error",
+                "error": "agent_budget",
+                "outcome": None,
+                "new_bytes": None,
+                "partial_bytes": run_start,
+                "base_bytes": disk_bytes,
+                "reply": "",
+            }
         # 旧会话的进程（连同进程组）退出之前这份脚本还算忙：等它放行再起新一代
         old_sid = inherit.get("old_sid")
         wait_until = time.monotonic() + 10
@@ -17378,7 +17395,8 @@ def _change_plan_script_compute(
                 break
             time.sleep(0.2)
     seen: set[str] = set()
-    while True:
+    outcome = exhausted
+    while exhausted is None:
         # 接力间隙（上一轮已结束、下一轮还没起）：已取消 / 已被替代就不再起（§六 23）
         _refuse_if_stale(run_start)
         run_hooks = hooks if not budget else {**hooks, "spend_cap_micro": max(0, budget - spent)}
