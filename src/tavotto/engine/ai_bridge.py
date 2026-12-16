@@ -2833,6 +2833,10 @@ def _drive_task(sess: dict, task_run, cand, consume, on_changed, script: str, re
     def wait() -> None:
         consumed.append(True)
         consume()
+        if sess["taf"].get("plan_only") and not task_run.cancelled():
+            # 每次 Agent 进程退出都记下它留在候选里的字节（ADR 0243 §四 13）：额度 / 轮数用完、截断、非零退出时编排器随后会
+            # 丢弃候选目录，这份字节是脚本方案接力的起点；首次执行与有界修正共用这个 wait，两条路都覆盖
+            _capture_plan_partial(cand)
         if sess["status"] == "timeout":
             raise ai_tasks.TaskError("timeout", "agent")
         if task_run.cancelled() or sess["status"] in ("cancelled", "interrupted"):
@@ -3949,8 +3953,44 @@ def _plan_guard(cand, snap: Path) -> dict:
     return out
 
 
+#: 半成品字节的上限：与 `changeplan.SCRIPT_MAX_BYTES`（方案能装下的脚本大小）同值；超过的方案端点本来也出不了卡
+PLAN_PARTIAL_MAX_BYTES = 1024 * 1024
+
+
+def _capture_plan_partial(cand) -> None:
+    """把候选里目标脚本此刻的字节记进 `cand.extras["plan_partial_bytes"]`（只覆盖、不清空：读不到就留上一次的）。
+
+    只认候选目录里的**普通文件**：链接（Agent 可能把目标换成指向别处的链接）、目录、超过上限的一律不收；POSIX 上用 `O_NOFOLLOW`
+    打开并对打开的句柄 `fstat`，判断与读取之间换不成链接。与起跑时的字节相同的不收（没有半成品）。这份字节**只是接力的起点**，
+    方案端点仍要做完整的候选与越界核对才用；不写用户脚本、不出卡。"""
+    from . import ai_figure_edit
+
+    if not isinstance(cand, ai_figure_edit.Candidate):
+        return
+    path = cand.target
+    try:
+        if Path(os.path.realpath(path.parent)) != Path(os.path.realpath(cand.dir)):
+            return
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > PLAN_PARTIAL_MAX_BYTES:
+                return
+            with os.fdopen(fd, "rb", closefd=False) as fh:
+                data = fh.read(PLAN_PARTIAL_MAX_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return
+    if len(data) > PLAN_PARTIAL_MAX_BYTES or data == cand.base_bytes:
+        return
+    cand.extras["plan_partial_bytes"] = data
+
+
 def plan_outcome(sid: str, project: str) -> dict | None:
-    """方案任务的结局（会话终态之后才有；没有 / 别的项目的 → None）：`{status, error, outcome, unmet, new_bytes, base_bytes, overreach}`。"""
+    """方案任务的结局（会话终态之后才有；没有 / 别的项目的 → None）：`{status, error, outcome, unmet, new_bytes, partial_bytes, base_bytes, overreach}`。"""
     sess = SESSIONS.get(sid)
     if sess is None or sess.get("project") != str(Path(project).resolve()) or not sess.get("final"):
         return None
@@ -3973,6 +4013,8 @@ def plan_outcome(sid: str, project: str) -> dict | None:
         "outcome": task.get("outcome"),
         "unmet": task.get("unmet") or [],
         "new_bytes": cand.extras.get("plan_bytes"),
+        # Agent 最后一次退出时留在候选里的字节（`_capture_plan_partial`）：失败时也有，只作接力起点（ADR 0243 §四 13）
+        "partial_bytes": cand.extras.get("plan_partial_bytes"),
         "base_bytes": cand.base_bytes,
         "base_sha256": cand.base_sha256,
         "overreach": taf.get("overreach") or {},

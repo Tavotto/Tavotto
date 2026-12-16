@@ -112,6 +112,42 @@ def test_plan_only_session_is_audited_but_not_listed_in_history_or_changes(bridg
 def test_plan_only_without_a_change_has_no_bytes(bridge):
     _sid, out = _plan_run(bridge, "pass")
     assert out["new_bytes"] is None
+    assert out["partial_bytes"] is None, "与起跑时相同的字节不算半成品"
+
+
+# --------------------------------------------------------------------------- 半成品（ADR 0243 §四 13）
+def test_failed_run_keeps_the_bytes_the_agent_left_as_partial(bridge):
+    """额度 / 轮数用完、截断、非零退出：编排器丢弃候选目录，但 Agent 改了一半的字节留作接力起点；用户脚本一个字节不动。"""
+    sid, out = _plan_run(bridge, EDIT + "; sys.exit(3)")
+    assert out["status"] != "done" and out["new_bytes"] is None, out
+    assert out["partial_bytes"] is not None and out["partial_bytes"].decode() == NEW
+    assert _script(bridge) == SCRIPT
+    assert not Path(bridge["cwd"][0]).exists(), "候选目录照常清理"
+
+
+def test_successful_run_also_reports_the_last_partial(bridge):
+    _sid, out = _plan_run(bridge, EDIT)
+    assert out["status"] == "done" and out["partial_bytes"] == out["new_bytes"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 链接")
+def test_partial_refuses_a_target_swapped_for_a_link(bridge, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(b"# secret elsewhere\n")
+    code = f"p = d / 'fig1.py'; p.unlink(); p.symlink_to({str(outside)!r}); sys.exit(3)"
+    _sid, out = _plan_run(bridge, code)
+    assert out["partial_bytes"] is None, "链接不跟随"
+    assert outside.read_bytes() == b"# secret elsewhere\n"
+
+
+def test_partial_refuses_an_oversized_target(bridge):
+    big = ai_bridge.PLAN_PARTIAL_MAX_BYTES + 1
+    _sid, out = _plan_run(bridge, f"(d / 'fig1.py').write_bytes(b'#' * {big}); sys.exit(3)")
+    assert out["partial_bytes"] is None
+
+
+def test_partial_cap_mirrors_the_plan_script_cap():
+    assert ai_bridge.PLAN_PARTIAL_MAX_BYTES == cp.SCRIPT_MAX_BYTES
 
 
 def test_target_changed_during_the_run_is_a_conflict_and_is_never_auto_restored(bridge):
