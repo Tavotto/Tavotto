@@ -123,6 +123,64 @@ def test_set_fields_echo_before_and_after_and_only_touch_named_fields(project):
 
 
 @pytest.mark.parametrize(
+    "fields,key,value",
+    [
+        ({"dash": "dashed"}, "dash", "dashed"),
+        ({"dashPattern": [4, 2]}, "dashPattern", [4, 2]),
+        ({"dash_pattern": [4, 2]}, "dashPattern", [4, 2]),  # 对象描述 / 条目里的下划线写法（#2976）
+        ({"line_style": "dashed"}, "dash", "dashed"),  # 界面上叫「线型」
+        ({"lineStyle": "dotted"}, "dash", "dotted"),
+        ({"line_cap": "round"}, "lineCap", "round"),
+        ({"stroke_pt": 3}, "strokePt", 3),
+    ],
+)
+def test_set_dash_on_an_open_path_accepts_the_names_the_model_is_shown(project, fields, key, value):
+    """#2976：「改成虚线」对用户手画的开放路径必须能写回；模型常用下划线写法，认成字段表里的驼峰名，复述 / 改动记账都用规范名。"""
+    objs = json.loads(_path(project).read_text(encoding="utf-8"))
+    objs["canvases"][0]["objects"].append(_line("p_l1", [(30, 10), (50, 20), (70, 10)]))
+    atomicio.write_json(_path(project), objs, indent=1)
+    ops = [{"op": "set", "id": "p_l1", "set": fields}]
+    plan = ve.propose(project, "组图", ops, measure, base_revision=_base(project))
+    assert plan["ok"], plan
+    assert [c["field"] for c in plan["changes"]] == [key]
+    ve.commit(
+        project,
+        "组图",
+        ops,
+        measure,
+        base_revision=plan["base_revision"],
+        echo_digest_seen=plan["echo_digest"],
+    )
+    assert _objs(project)["p_l1"][key] == value
+    assert all(k not in _objs(project)["p_l1"] for k in fields if k != key)
+
+
+def test_set_unknown_or_ambiguous_field_names_still_refuse(project):
+    objs = json.loads(_path(project).read_text(encoding="utf-8"))
+    objs["canvases"][0]["objects"].append(_line("p_l1", [(30, 10), (50, 20), (70, 10)]))
+    atomicio.write_json(_path(project), objs, indent=1)
+    for fields, code, field in [
+        ({"dashed": True}, "bad_field", "dashed"),
+        ({"size_pt": 8}, "bad_field", "size_pt"),  # 路径没有字号：转成驼峰也不在这一类的表里
+        ({"dash": "dashed", "line_style": "dotted"}, "bad_op", "line_style"),  # 同一项写两遍不猜
+        ({"dash": "--"}, "bad_value", "dash"),
+    ]:
+        plan = ve.propose(
+            project,
+            "组图",
+            [{"op": "set", "id": "p_l1", "set": fields}],
+            measure,
+            base_revision=_base(project),
+        )
+        assert not plan["ok"] and plan["errors"][0]["code"] == code, (fields, plan)
+        assert plan["errors"][0]["field"] == field
+
+
+def test_ops_doc_names_the_dash_fields():
+    assert "dash" in ve.OPS_DOC and "dashPattern" in ve.OPS_DOC and "dashed" in ve.OPS_DOC
+
+
+@pytest.mark.parametrize(
     "op,code,field",
     [
         ({"op": "set", "id": "a_user0001", "set": {"strokePt": 99}}, "out_of_range", "strokePt"),
