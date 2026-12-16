@@ -77,6 +77,37 @@ def test_accept_is_vetoed_by_a_holdout_drop():
     assert got["holdout_diff"] < 0 and got["accept"] is False
 
 
+def test_unequal_repetition_counts_are_not_compared_and_block_accept():
+    """Codex #3041 P2：旧 1/1、新 2/3 的题不能因原始次数 +1 算成改进；次数不齐的题列出来、否决 accept。"""
+    names = [f"z{i}" for i in range(6)]
+    got = loop.compare(_rows({t: 1 for t in names}, reps=1), _rows({t: 2 for t in names}))
+    assert got["rep_mismatch"] == sorted(names) and got["tasks_compared"] == 0
+    assert got["verdict"] == "no_change" and got["accept"] is False
+    # 只要有一题次数不齐，其余题再显著也不 accept（重跑补齐再比）
+    ids = [f"w{i}" for i in range(60)]
+    old = _rows({t: 2 for t in ids})
+    new = _rows({t: 3 for t in ids})
+    assert loop.compare(old, new)["accept"] is True
+    short = [r for r in new if not (r["id"] == ids[0] and r["rep"] == 3)]
+    got = loop.compare(old, short)
+    assert got["rep_mismatch"] == [ids[0]] and got["accept"] is False
+
+
+def test_accept_ignores_split_so_a_dev_view_keeps_the_holdout_veto():
+    """Codex #3041 P2（M-07）：`--split dev` 时 holdout 没被量过，不能当「没变差」——accept 永远按全部题算。"""
+    ids = [f"y{i}" for i in range(60)]
+    hold = [t for t in ids if loop.split_of(t) == "holdout"]
+    dev = [t for t in ids if loop.split_of(t) == "dev"]
+    old = {t: 3 for t in ids}
+    new = dict({t: 2 for t in dev}, **{t: 3 for t in hold})
+    old = dict(old, **{t: 2 for t in dev})
+    new = dict(new, **{t: 3 for t in dev})
+    new[hold[0]] = 0
+    got = loop.compare(_rows(old), _rows(new), "dev")
+    assert got["verdict"] == "improved"
+    assert got["holdout_diff"] < 0 and got["accept"] is False
+
+
 def test_record_writes_summary_failures_and_history(tmp_path):
     run = tmp_path / "run"
     (run / "traces" / "A").mkdir(parents=True)

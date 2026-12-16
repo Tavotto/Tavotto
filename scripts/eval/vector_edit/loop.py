@@ -89,8 +89,17 @@ def _p_one_sided(diffs: list[int], observed: int, greater: bool) -> float:
 
 
 def compare(old: list[dict], new: list[dict], split: str = "all") -> dict:
+    """逐题配对比较。
+
+    * 只比两边都有、且**运行次数相同**的题：次数不同（例如 harness 遇基础设施错误跳过了几行）时原始通过次数
+      不可比，这些题列进 ``rep_mismatch``，不参与检验，并且一票否决 ``accept``（重跑补齐再比）。
+    * ``accept`` 永远按**全部**共有题算（全部题 ``improved``、holdout 不变差、没有次数不齐），与 ``split`` 无关：
+      只看 dev 时 holdout 没被量过，不能当作「没有变差」（M-07）。
+    """
     a, b = per_task(old), per_task(new)
-    ids = [t for t in b if t in a and (split == "all" or split_of(t) == split)]
+    shared = [t for t in b if t in a]
+    mismatch = sorted(t for t in shared if a[t][1] != b[t][1])
+    ids = [t for t in shared if t not in mismatch and (split == "all" or split_of(t) == split)]
     tasks = {t: {"old": list(a[t]), "new": list(b[t]), "diff": b[t][0] - a[t][0]} for t in ids}
     diffs = [v["diff"] for v in tasks.values()]
     total = sum(diffs)
@@ -103,13 +112,23 @@ def compare(old: list[dict], new: list[dict], split: str = "all") -> dict:
         verdict = "improved"
     else:
         verdict = "no_change"
-    holdout_diff = sum(v["diff"] for t, v in tasks.items() if split_of(t) == "holdout")
+    full = compare(old, new) if split != "all" else None
+    holdout_diff = (
+        full["holdout_diff"]
+        if full
+        else sum(v["diff"] for t, v in tasks.items() if split_of(t) == "holdout")
+    )
+    if full:
+        accept = full["accept"]
+    else:
+        # 验收一个改动：全部题上 `improved`，且 holdout 上没有变差（holdout 题太少，单独算不出显著，只当否决）
+        accept = verdict == "improved" and holdout_diff >= 0 and not mismatch
     return {
         "split": split,
-        # 验收一个改动：全部题上 `improved`，且 holdout 上没有变差（holdout 题太少，单独算不出显著，只当否决）
-        "accept": verdict == "improved" and holdout_diff >= 0,
+        "accept": accept,
         "holdout_diff": holdout_diff,
         "tasks_compared": len(ids),
+        "rep_mismatch": mismatch,
         "old": [sum(a[t][0] for t in ids), sum(a[t][1] for t in ids)],
         "new": [sum(b[t][0] for t in ids), sum(b[t][1] for t in ids)],
         "diff": total,
