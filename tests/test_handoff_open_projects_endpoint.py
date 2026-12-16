@@ -35,7 +35,11 @@ def guarded():
 @pytest.fixture
 def opened(tmp_path):
     """两个真项目 + 它们在 PROJECTS 里；用例结束还原。"""
+    # PROJECTS / DEFAULT_PROJECT 是进程级全局：同一进程里先跑的用例若没清掉自己开的项目，会漏进列表
+    # （CI 分片 9 上 `…/figs` 的来源）。先清空，用例结束整体还原。
     saved = (dict(m.PROJECTS), m.DEFAULT_PROJECT)
+    m.PROJECTS.clear()
+    m.DEFAULT_PROJECT = None
     client = m.app.test_client()
     made = []
     for name in ("alpha", "beta"):
@@ -46,8 +50,8 @@ def opened(tmp_path):
         ).get_json()
         made.append((d.resolve(), body["id"]))
     yield made
-    for pid in [pid for _, pid in made]:
-        m.PROJECTS.pop(pid, None)
+    m.PROJECTS.clear()
+    m.PROJECTS.update(saved[0])
     m.DEFAULT_PROJECT = saved[1]
 
 

@@ -411,14 +411,18 @@ def test_bad_json_is_silent_degradation(world, raw):
     _assert_degraded(world)
 
 
-def test_a_slow_desktop_times_out_within_a_second_or_so(world, monkeypatch):
+def test_a_slow_desktop_is_asked_with_a_short_timeout_and_degrades_silently(world, monkeypatch):
     monkeypatch.setattr(roots, "DESKTOP_QUERY_TTL_S", 60.0)  # 失败也缓存：一次工具调用里只等一次
+    seen: list[float] = []
+
+    def timed_out(timeout=None):
+        seen.append(timeout)  # 桌面慢到超时 = 客户端返回 None（真超时路径见 client_helper 一条）
+        return None
+
+    monkeypatch.setattr(session_client, "query_open_projects", timed_out)
     bridge._ROOT_AUTHORITY.observe_client("2025-11-25", {}, {"name": "workbuddy"})
-    world.desktop.delay = 3.0
-    started = time.monotonic()
     _assert_degraded(world)
-    assert time.monotonic() - started < 2.5
-    assert len(world.desktop.requests) == 1
+    assert len(seen) == 1 and seen[0] is not None and 0 < seen[0] <= 2.0  # 只问一次，且等待上限是秒级
 
 
 def test_a_provider_that_raises_is_silent_degradation(world):
