@@ -7,6 +7,7 @@
  *     不进历史；作废不了 / 失败都要说出来。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@/hooks/useKeyboard'
 import { literal } from '@/i18n'
 import { EngineError, type EngineRenderOptions, type PanelInfo } from '@/lib/api'
 import { setEngineTransport } from '@/lib/engineTransport'
@@ -200,19 +201,87 @@ describe('resetOverridesConfirmed：先问再清，同属性页的 resetOverride
     engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [] }, warnings: [] })
   })
 
-  it('取消：一个字不动、不进历史', async () => {
+  const bake = () =>
+    useAssetStore.setState({
+      byId: {
+        'Fig1.pdf': {
+          id: 'Fig1.pdf',
+          name: 'Fig1',
+          folder: '.',
+          kind: 'pdf',
+          native_w_mm: 40,
+          native_h_mm: 30,
+          mtime: 1,
+          baked_overrides: [...ov],
+        } as PanelInfo,
+      },
+    })
+
+  it('写回过的面板取消：一个字不动、不进历史', async () => {
+    bake()
     const p = resetOverridesConfirmed('p1')
     await flush()
     expect(useUiStore.getState().confirm).not.toBeNull()
-    expect(useUiStore.getState().confirm!.body.key).toBe('confirm.resetOverridesBody')
-    expect(useUiStore.getState().confirm!.body.values).toEqual({ count: 1 })
     answerConfirm(false)
     expect(await p).toBe(false)
     expect(byId<PanelObject>('p1').overrides).toEqual(ov)
     expect(past()).toHaveLength(0)
   })
 
+  it('写回之后又改了一笔（overrides ≠ 基线）：文件里仍有写回的修改，照样先确认（Codex #2967 P2）', async () => {
+    bake()
+    useDocumentStore.getState().commit(literal('再改一笔'), (d) => {
+      const o = d.objects.find((x) => x.id === 'p1') as PanelObject
+      o.overrides = [...o.overrides, { gid: 'axes_0.title', prop: 'color', value: '#ff0000' }]
+    })
+    const p = resetOverridesConfirmed('p1')
+    await flush()
+    expect(useUiStore.getState().confirm!.body.key).toBe('confirm.resetOverridesBodyBaked')
+    answerConfirm(false)
+    expect(await p).toBe(false)
+  })
+
+  it('文件写回后被外部改过（baked_current=false）：不再算写回，直接还原', async () => {
+    bake()
+    useAssetStore.setState((s) => ({ byId: { ...s.byId, 'Fig1.pdf': { ...s.byId['Fig1.pdf']!, baked_current: false } } }))
+    expect(await resetOverridesConfirmed('p1')).toBe(true)
+    expect(useUiStore.getState().confirm).toBeNull()
+  })
+
+  it('普通修改：不弹确认直接还原，状态行给撤销，点撤销走 runUndoRedo 把修改请回来', async () => {
+    const p = resetOverridesConfirmed('p1')
+    expect(await p).toBe(true)
+    expect(useUiStore.getState().confirm).toBeNull()
+    expect(byId<PanelObject>('p1').overrides).toEqual([])
+    expect(byId<PanelObject>('p2').overrides).toHaveLength(1)
+    const st = useUiStore.getState()
+    expect(st.status).toMatchObject({ key: 'status.overridesCleared', values: { name: 'Fig1' } })
+    st.statusAction!.run()
+    expect(byId<PanelObject>('p1').overrides).toEqual(ov)
+  })
+
+  it('同时清掉重画记号：提示换成「并取消了用脚本重画」', async () => {
+    useDocumentStore.getState().commit(literal('重画'), (d) => {
+      const o = d.objects.find((x) => x.id === 'p1') as PanelObject
+      o.overrides = [...ov, { gid: 'figure', prop: 'frame', value: 'savefig' }]
+    })
+    await resetOverridesConfirmed('p1')
+    expect(useUiStore.getState().status).toMatchObject({ key: 'status.overridesClearedRedraw', values: { name: 'Fig1' } })
+  })
+
+  it('撤销提示：栈顶已不是这一步（之后又改了别的）就不替他撤', async () => {
+    await resetOverridesConfirmed('p1')
+    const st = useUiStore.getState()
+    useDocumentStore.getState().commit(literal('又改'), (d) => {
+      const o = d.objects.find((x) => x.id === 'p2') as PanelObject
+      o.overrides = []
+    })
+    st.statusAction!.run()
+    expect(byId<PanelObject>('p1').overrides).toEqual([])
+  })
+
   it('确认：只清这个实例、一条历史、可撤销、触发重渲染', async () => {
+    bake()
     const p = resetOverridesConfirmed('p1')
     await flush()
     answerConfirm(true)
@@ -245,6 +314,7 @@ describe('resetOverridesConfirmed：先问再清，同属性页的 resetOverride
     })
     const p = resetOverridesConfirmed('p1')
     await flush()
+    expect(useUiStore.getState().confirm!.title.key).toBe('confirm.resetOverridesTitle')
     expect(useUiStore.getState().confirm!.body.key).toBe('confirm.resetOverridesBodyBaked')
     answerConfirm(true)
     expect(await p).toBe(true)

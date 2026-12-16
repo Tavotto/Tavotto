@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { userEditCount } from '@/lib/overrideCounts'
 import {
   Check,
   Download,
@@ -589,7 +590,7 @@ function EditorView({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const overrideCount = panel?.overrides.length ?? 0
+  const overrideCount = panel ? userEditCount(panel.overrides) : 0
   // 抽屉标题旁的元素计数：与桌面版左抽屉同一个数（manifest 元素减去 figure 本身）
   const elementCount = Math.max(0, (usePanelDisplayManifest(panel ?? null)?.elements.length ?? 0) - 1)
 
