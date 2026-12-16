@@ -1960,7 +1960,6 @@
       "uninstallAria": "卸载 {{name}}",
       "update": "升级",
       "updateAria": "升级 {{name}}",
-      "userEmpty": "还没有安装过包。",
       "userTitle": "用户安装",
       "envSection": "环境",
       "builtinCountMeta": "{{count}} 个 · 只读",
@@ -1968,8 +1967,6 @@
       "moreAria": "{{name}} 的更多操作",
       "autoInstall": {
         "title": "已允许自动装包的环境",
-        "empty": "还没有环境被允许自动装包。",
-        "loading": "正在读取…",
         "revoke": "撤销"
       },
       "python": {

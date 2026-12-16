@@ -1991,7 +1991,6 @@
       "uninstallAria": "Uninstall {{name}}",
       "update": "Upgrade",
       "updateAria": "Upgrade {{name}}",
-      "userEmpty": "No packages installed yet.",
       "userTitle": "Installed by you",
       "envSection": "Environment",
       "builtinCountMeta": "{{count}} · read-only",
@@ -1999,8 +1998,6 @@
       "moreAria": "More actions for {{name}}",
       "autoInstall": {
         "title": "Environments allowed to install packages automatically",
-        "empty": "No environment is allowed to install packages automatically yet.",
-        "loading": "Loading…",
         "revoke": "Revoke"
       },
       "python": {

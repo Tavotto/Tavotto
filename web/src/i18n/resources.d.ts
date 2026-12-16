@@ -4287,8 +4287,6 @@ export default interface Resources {
       "navLabel": "设置分区",
       "packages": {
         "autoInstall": {
-          "empty": "还没有环境被允许自动装包。",
-          "loading": "正在读取…",
           "revoke": "撤销",
           "title": "已允许自动装包的环境"
         },
@@ -4411,7 +4409,6 @@ export default interface Resources {
         "uninstallAria": "卸载 {{name}}",
         "update": "升级",
         "updateAria": "升级 {{name}}",
-        "userEmpty": "还没有安装过包。",
         "userTitle": "用户安装"
       },
       "project": {
