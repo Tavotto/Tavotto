@@ -31,6 +31,15 @@ export function isJustBakedBaselineOf(
 }
 
 /**
+ * 「这份素材的磁盘文件此刻带着写回的修改」：有基线、且文件自写回之后没被外部改过（`baked_current`
+ * 三档同上，`undefined` 当有效）。**不看**面板 overrides 是否与基线逐字相等——写回之后再改一笔，
+ * 文件里仍是写回的那份修改。消费点：「还原为脚本效果」决定要不要先确认「仅还原画布？」（Codex #2967 P2）。
+ */
+export function hasCurrentBakedBaseline(facts: BakedBaselineFacts | undefined): boolean {
+  return !!facts?.baked_overrides?.length && facts.baked_current !== false
+}
+
+/**
  * 「这个面板的 overrides 就是从素材基线原样抄来的」：只比内容，**不看** `baked_current`。
  *
  * 与 `isJustBakedBaselineOf` 回答的是两个问题：那个问「磁盘文件是否已经带着这些 override」

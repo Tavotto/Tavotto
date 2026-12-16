@@ -124,7 +124,7 @@ import { useCanEditPanel } from '@/lib/panelEditability'
  *   转为路径      convertToPath（形状 / 箭头 → 自由路径，ADR 0185；判据 `lib/convertToPath`）
  *   重新构建      rebuildPanel（作废热会话 + 按当前 overrides 重画；不进历史）
  *   PNG 原件      和画布角标共用 redrawWithScript（核对后采用，可撤销）
- *   恢复图内修改  resetOverridesConfirmed（同属性页「重置到脚本原始」；先问一句）
+ *   还原为脚本效果  resetOverridesConfirmed（同属性页「重置到脚本原始」；直接执行 + 撤销提示，写回过的才先问一句）
  *   同步修改      openSyncOverrides（打开 `SyncOverridesHost` 那扇窗；有修改且有同脚本兄弟图才摆）
  *   为什么不能编辑 / 连接源脚本   projectReadinessStore.focusPanel（接入中心才是动作面）
  *   锁定 / 隐藏   单个走既有 toggle；多选走批量 action（一条历史）
@@ -317,7 +317,7 @@ function EditablePanelItems({
           data-quick-item="reset-overrides"
           onSelect={runAsync(() => resetOverridesConfirmed(panel.id))}
         >
-          {qe('resetOverridesCount', { count: edits })}
+          {qe('resetOverrides')}
         </MenuItem>
       )}
       {/* 同步修改（2026-10-01 设计稿 C5 / C11：原在属性栏「源文件与高级」里）：

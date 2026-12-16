@@ -8464,10 +8464,9 @@ export default interface Resources {
       "replaceAssetBody_other": "这张图有 {{count}} 项图内修改，换素材后会清空（可撤销）。位置、尺寸、裁剪与层级保留。",
       "replaceAssetConfirm": "替换并清空修改",
       "replaceAssetTitle": "替换为「{{name}}」？",
-      "resetOverridesBodyBaked": "这些修改已写回原始文件。恢复后，这张图回到源脚本当前生成的状态（可撤销），原始文件与源脚本保持现状，同一文件的其他图不受影响。",
-      "resetOverridesBody_other": "这张图会回到源脚本当前生成的状态，{{count}} 项图内修改将清除（可撤销）。源脚本与原始文件不变。",
-      "resetOverridesConfirm": "恢复",
-      "resetOverridesTitle": "恢复图内修改？"
+      "resetOverridesBodyBaked": "这些修改已写入原始文件。还原只影响画布上的这张图（可撤销），已写入的文件保持不变。",
+      "resetOverridesConfirm": "还原",
+      "resetOverridesTitle": "仅还原画布？"
     },
     "contextBar": {
       "alignMenu": "对齐",
@@ -9801,7 +9800,7 @@ export default interface Resources {
       "pasteAsAnnotation": "粘贴为标注",
       "pathfinder": "路径查找器",
       "rebuild": "重新构建",
-      "resetOverridesCount_other": "恢复图内修改（{{count}} 项）",
+      "resetOverrides": "还原为脚本效果",
       "scale": "缩放",
       "scaleDown": "缩小 5%",
       "scaleProxiedTip": "位置和大小属于宿主子图「{{label}}」，缩放改的是它",
@@ -10226,7 +10225,8 @@ export default interface Resources {
       "outlineFailed_other": "{{count}} 个文字没转成轮廓（字体不可用）",
       "outlinePartial_other": "有 {{count}} 个文字没转成（字体不可用）",
       "outlined_other": "{{count}} 个文字已转成轮廓",
-      "overridesCleared": "已清空这张图的图内修改",
+      "overridesCleared": "已还原 {{name}}",
+      "overridesClearedRedraw": "已还原 {{name}}，并取消了用脚本重画",
       "packageDrift_other": "已打开项目包。{{count}} 个素材与打包时不一致，请核对。",
       "packageFailed": "无法打包。{{error}}",
       "packageIncomplete_other": "项目包有 {{count}} 份计算图表来源缺失或损坏，请补齐后重试。",
