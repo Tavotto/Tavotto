@@ -119,11 +119,15 @@ def _column_width(fact: dict) -> tuple[str, float] | None:
     conditions = fact.get("conditions")
     if not isinstance(conditions, dict) or set(conditions) != {V2_COLUMN_FOLD_CONDITION_KEY}:
         return None
-    path = V2_COLUMN_FOLD_PATHS.get(conditions[V2_COLUMN_FOLD_CONDITION_KEY])
-    if not isinstance(conditions[V2_COLUMN_FOLD_CONDITION_KEY], str) or path is None:
+    column = conditions[V2_COLUMN_FOLD_CONDITION_KEY]
+    if not isinstance(column, str):  # 结构化条件（{relation, value} / 列表）不折，也不能拿去查表（不可哈希）
         return None
-    mm = fact["value"] * factor
-    return path, (round(mm, 1) if factor != 1 else fact["value"])
+    path = V2_COLUMN_FOLD_PATHS.get(column)
+    if path is None:
+        return None
+    # 统一保留 1 位、整数写成 int：182 mm 与 7.165 in（= 182.0 mm）是同一个值，不能因 repr 不同判成冲突
+    mm = round(fact["value"] * factor, 1)
+    return path, (int(mm) if mm == int(mm) else mm)
 
 
 def _font_interval_floor(fact: dict) -> float | int | None:

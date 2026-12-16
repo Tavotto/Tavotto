@@ -526,6 +526,18 @@ def test_column_width_fold_is_narrow(name):
     assert out["rules"] == {} and len(out["confirm"]) == 1
 
 
+def test_column_fold_tolerates_structured_conditions_and_unit_spellings():
+    assert _case("column-structured-condition-does-not-fold")["rules"] == {}
+    same = _case("column-width-mm-and-in-same-width-fold-once")
+    assert {k: v["value"] for k, v in same["rules"].items()} == {"widths_mm.double": 182}
+    assert same["confirm"] == []
+
+
+def test_kind_floor_folds_unspecified_strength():
+    out = _case("kind-unspecified-strength-folds")
+    assert {k: v["value"] for k, v in out["rules"].items()} == {"min_raster_dpi_line_art": 600}
+
+
 def test_font_interval_lower_bound_is_only_a_recommendation():
     out = _case("font-interval-lower-bound-is-a-recommendation")
     rule = out["rules"]["min_effective_font_size_pt"]
@@ -555,4 +567,11 @@ def test_new_folds_reach_the_override_as_warn_at_most_and_font_only_advises():
     assert "min_effective_font_size_pt" not in font
     assert [(a["role"], a["value_pt"]) for a in font["advisories"]] == [("body_min", 9)]
     dpi = _override_of(_case("unspecified-strength-folds"))
-    assert dpi["min_raster_dpi"] == 300 and dpi.get("severity", {}).get("raster-dpi") != "error"  # 底里本来就是 warn
+    assert dpi["min_raster_dpi"] == 300 and "raster-dpi" not in dpi.get("severity", {})
+    base = json.loads((Path(appmod.__file__).parent / "profiles" / "publication.json").read_text(encoding="utf-8"))
+    sev = base["profiles"][journals.BASE_PROFILE_ID]["severity"]  # 期刊一律叠在中性底上
+    # 新折出的几项在底里的严重度都不拦导出（只有 error 拦）
+    assert {sev[k] for k in ("raster-dpi", "page-width", "font-size-recommended", "line-width-below-min")} <= {
+        "warn",
+        "suggestion",
+    }
