@@ -364,6 +364,7 @@ describe('可编辑面板', () => {
     expect(menu()?.dataset.quickMenu).toBe('panel')
     expect(itemKeys()).toEqual([
       'edit-elements',
+      'edit-alone',
       'rebuild',
       'crop',
       'fit',
@@ -405,6 +406,15 @@ describe('可编辑面板', () => {
     expect(past()).toHaveLength(1)
     await act(async () => { useDocumentStore.getState().undo() })
     expect(objs()).toEqual([original])
+  })
+
+  it('单独编辑这张图 → 切到它自己的单图画布（模式变单图编辑）、菜单关掉；排版里的两张图不动（#3004）', async () => {
+    await openOn('p2')
+    const layout = useDocumentStore.getState().activeCanvasId
+    await click(item('edit-alone'))
+    expect(useDocumentStore.getState().activeCanvasId).not.toBe(layout)
+    expect(useDocumentStore.getState().doc.objects.filter((o) => o.type === 'panel')).toHaveLength(1)
+    expect(useQuickEdit.getState().target).toBeNull()
   })
 
   it('没有 override 就没有「恢复图内修改」', async () => {

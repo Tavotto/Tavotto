@@ -20,6 +20,7 @@ import {
   Link2,
   Lock,
   LockOpen,
+  FigureSolo,
   Minimize2,
   Pencil,
   RefreshCw,
@@ -91,6 +92,8 @@ import { useArrangeStore } from '@/store/arrangeStore'
 import { useAssetStore } from '@/store/assetStore'
 import { openSyncOverrides } from '@/store/syncOverridesStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { figuresOf } from '@/lib/figuresOf'
+import { openFigureAlone } from '@/store/workspace'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -305,6 +308,7 @@ function EditablePanelItems({
       <MenuItem icon={Pencil} data-quick-item="edit-elements" onSelect={run(() => enterElementEdit(panel.id))}>
         {qe('editElements')}
       </MenuItem>
+      <EditAloneItem panelId={panel.id} run={run} />
       {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild"
         onSelect={runAsync(async () => redraw ? redrawWithScript(panel.id) : rebuildPanel(panel.id))}>
         {redraw ? translate('panelBadge.redraw', { ns: 'workspace' }) : qe('rebuild')}
@@ -368,9 +372,24 @@ function LayoutOnlyPanelItems({
           {qe('connectSource')}
         </MenuItem>
       )}
+      <EditAloneItem panelId={panel.id} run={run} />
       <CropItem panelId={panel.id} rotated={rotated} run={run} />
       <FitItem panelId={panel.id} run={run} />
     </>
+  )
+}
+
+/**
+ * 「单独编辑这张图」（#3004）：多图排版里把这张图拿到它自己的单图画布去改（`openFigureAlone`）。
+ * 只在画布上有两张以上的图时摆——单图编辑里它已经是单独的了（不做置灰）。
+ */
+function EditAloneItem({ panelId, run }: { panelId: string; run: (fn: () => void) => () => void }) {
+  const several = useDocumentStore((s) => figuresOf(s.doc.objects).length >= 2)
+  if (!several) return null
+  return (
+    <MenuItem icon={FigureSolo} data-quick-item="edit-alone" onSelect={run(() => void openFigureAlone(panelId))}>
+      {translate('stage.editAloneItem', { ns: 'workspace' })}
+    </MenuItem>
   )
 }
 

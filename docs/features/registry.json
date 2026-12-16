@@ -463,6 +463,22 @@
       ]
     },
     {
+      "id": "canvas.layout-edit-figure-alone",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "多图排版里图内编辑时，浮条右端的「单独编辑」（及面板右键菜单的同名一项）把这张图带到自己的单图画布，可在那里拖边改图幅、⌥ 拖边改导出留白",
+        "en-US": "While editing inside a figure in a multi-figure layout, “Edit separately” on the context bar (and the same item in the panel right-click menu) moves that figure to its own single-figure canvas, where dragging an edge resizes it and ⌥-dragging an edge sets the export margin"
+      },
+      "entry": "画布 → 多图排版 → 双击进入图内编辑 → 顶部浮条「单独编辑」；或右键图 → 单独编辑这张图",
+      "e2e": [
+        {
+          "spec": "layout-panel-edge-crop.spec.ts",
+          "title": "排版里图内编辑时点「单独编辑」：这张图落到自己的单图画布，⌥ 拖右边真的加留白（#3004）"
+        }
+      ]
+    },
+    {
       "id": "canvas.single-context-bar",
       "status": "active",
       "platform": "both",
