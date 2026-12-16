@@ -169,6 +169,75 @@ class DesktopApp:
         self._capture_tree()
         return self.driver
 
+    def check_rescue_restart(self, project: Path) -> None:
+        """点救援页的重新启动。只接受原壳起的替代窗口，用同一个项目核对参数传递。"""
+        from scripts.ci import proctree
+
+        assert self.proc is not None and self.driver is not None
+        retry = self.driver.find("#retry")
+        # 在点击之前约束新起的整棵树，含原壳退出后才启动的进程。失败也不遗留替代实例。
+        # 点击之前已有的 WebView2 子进程仍在 self.tree，最后两组都要验空。
+        job = proctree.adopt(self.proc)
+        assert job is not None, "无法跟踪重启后的进程，未触发重启"
+        try:
+            try:
+                self.driver.click(retry)
+            except (WebDriverError, OSError):
+                # 原窗口可能在驱动回复前消失。以下仍要求原壳正常退出、同一项目在新壳打开。
+                pass
+            self._detach()
+            assert self.proc.wait(timeout=30) == 0
+            # Popen 保留原壳的进程句柄，父 PID 在这段时间不能被复用。
+            deadline = time.monotonic() + 60
+            while True:
+                children = {
+                    p.pid
+                    for p in w.processes()
+                    if p.ppid == self.proc.pid and p.name.casefold() == self.exe.name.casefold()
+                }
+                windows = [
+                    win
+                    for win in w.top_windows(children)
+                    if win.visible and win.cls == SHELL_WINDOW_CLASS
+                ]
+                if len(windows) == 1 and cdp_version(self.port):
+                    break
+                if time.monotonic() >= deadline or job.active_count() == 0:
+                    raise AssertionError("点击重新启动后未出现替代窗口")
+                time.sleep(0.25)
+            window = windows[0]
+            assert job.active_count()
+            self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
+            self.ready()
+            self.driver.wait_js(
+                "return document.querySelector('[data-project-switcher]')?.innerText.trim() === arguments[0]",
+                project.name,
+                what="重新启动后回到原来的项目",
+            )
+            # 用例目录同名，单看切换器无法排除启动时误恢复了上次的项目。
+            opened = self.driver.js_async("""
+                const done = arguments[arguments.length - 1];
+                const url = new URL('/api/project', location.origin);
+                const pj = new URL(location.href).searchParams.get('pj');
+                if (pj) url.searchParams.set('pj', pj);
+                fetch(url, {cache:'no-store', mode:'same-origin', redirect:'error',
+                  signal:AbortSignal.timeout(5000)})
+                  .then(r => r.ok ? r.json() : null)
+                  .then(info => done(info?.open ? info.figures_dir : null), () => done(null));
+            """)
+            assert opened and project.samefile(opened), "重启后项目目录不一致"
+            self._detach()
+            assert any(win.hwnd == window.hwnd for win in w.top_windows({window.pid}))
+            w.post_close(window.hwnd)
+            deadline = time.monotonic() + 30
+            while job.active_count() != 0:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("重启后的实例关窗后仍有残留")
+                time.sleep(0.25)
+            assert not self.leftovers()
+        finally:
+            job.close()
+
     def _capture_tree(self) -> None:
         root = w.open_process(self.proc.pid, self.exe.name)  # Popen 自己也持着句柄：PID 此刻可信
         assert root is not None, "壳刚起来就没了"

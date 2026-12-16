@@ -327,8 +327,7 @@ def _copy_scripts(project_dir):
 def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
     """Distinguish a persistent sharing violation from a slow fresh installation."""
     # The only fault is a read handle with sharing denied. It outlasts all retries.
-    # Do not force a reload, dump the rescue URL, or press a button that spawns a
-    # replacement process outside the lifetime of the supervised test window.
+    # Keep the original rescue window intact until the exclusive handle is gone.
     with win32.exclusive_service_file(desktop_app.exe):
         driver = desktop_app.launch_to_window("--open", str(project_dir))
         driver.wait_js(
@@ -364,6 +363,10 @@ def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
             assert observed["hint"] == "busy" and observed["busy"]
             assert not observed["reinstall"] and observed["reason"] is None
             assert observed["restart"] and not observed["reinstallVisible"]
+    if _CI_BUILD:
+        desktop_app.check_rescue_restart(project_dir)
+    else:
+        # The lab may run an older distribution with a different recovery action.
         assert desktop_app.close_window() == 0
         assert not desktop_app.leftovers()
 
