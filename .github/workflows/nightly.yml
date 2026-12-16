@@ -538,16 +538,29 @@ jobs:
           $earlyShell = "$env:LOCALAPPDATA\Tavotto\Tavotto.exe"
           $guard = Join-Path (Split-Path $earlyShell) ".tavotto-installing"
           if ((Test-Path $earlyShell) -or (Test-Path $guard)) { throw "需要干净的首次安装目录" }
-          $reference = Get-Item "src-tauri\target\release\Tavotto.exe"
+          # Tauri 在打 NSIS 包时写入安装类型，随后恢复 release 下的原始程序。
+          # 从这次实际要安装的包中只解出顶层壳。后面真窗口测试也用这份独立样本。
+          $refDir = Join-Path $PWD "src-tauri\target\release\nsis\packaged-shell"
+          $null = New-Item -ItemType Directory -Path $refDir
+          7z x $setup "-o$refDir" -y -r- "Tavotto.exe" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "无法提取安装包内的壳" }
+          $reference = Get-Item -LiteralPath (Join-Path $refDir "Tavotto.exe")
+          if ($reference.Length -le 0) { throw "安装包内的壳为空" }
           $shellHash = (Get-FileHash $reference.FullName).Hash
           $shellOut = Join-Path $env:RUNNER_TEMP "shell-stdout.log"
           $shellErr = Join-Path $env:RUNNER_TEMP "shell-stderr.log"
           $p = $null
+          $sawGuard = $false
+          $sawShell = $false
+          $matched = $false
           $install = Start-Process -PassThru $setup -ArgumentList "/S"
           $limit = [DateTime]::UtcNow.AddMinutes(3)
           while (-not $install.HasExited -and [DateTime]::UtcNow -lt $limit) {
             Start-Sleep -Milliseconds 30
-            if (-not [IO.File]::Exists($guard) -or -not [IO.File]::Exists($earlyShell)) { continue }
+            if (-not [IO.File]::Exists($guard)) { continue }
+            $sawGuard = $true
+            if (-not [IO.File]::Exists($earlyShell)) { continue }
+            $sawShell = $true
             if ((Get-Item -LiteralPath $earlyShell).Length -ne $reference.Length) { continue }
             try {
               $stream = [IO.File]::Open($earlyShell, 'Open', 'Read', 'ReadWrite, Delete')
@@ -555,6 +568,7 @@ jobs:
               finally { $stream.Dispose() }
             } catch [IO.IOException] { continue }
             if ($digest -ne $shellHash) { continue }
+            $matched = $true
             try {
               $p = Start-Process -FilePath $earlyShell -PassThru -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
               break
@@ -564,7 +578,7 @@ jobs:
           }
           if (-not $install.WaitForExit(180000) -or $install.ExitCode -ne 0) { throw "首次安装未成功" }
           if (Test-Path $guard) { throw "复制结束后安装标记仍然存在" }
-          if (-not $p) { throw "未在复制期间启动已核对的壳" }
+          if (-not $p) { throw "复制期间未启动已核对的壳（标记=$sawGuard，文件=$sawShell，摘要一致=$matched）" }
 
           # 安装位置以**注册表为准**（模板把 InstallLocation 写进 UNINSTKEY，
           # 值带引号），读不到才退回 currentUser 模式的默认落点。顺带验了一件

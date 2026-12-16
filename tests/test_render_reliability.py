@@ -593,7 +593,11 @@ def test_installed_build_proof_checks_each_artifact_and_the_running_page(tmp_pat
     from support.installed_render import installed_build_proof
 
     checkout = tmp_path / "src"
-    shell = checkout / "src-tauri/target/release/Tavotto.exe"
+    shell = checkout / "src-tauri/target/release/nsis/packaged-shell/Tavotto.exe"
+    # Tauri restores the unpatched release binary after the NSIS build.
+    unpatched = checkout / "src-tauri/target/release/Tavotto.exe"
+    unpatched.parent.mkdir(parents=True)
+    unpatched.write_bytes(b"before-bundling")
     exe = tmp_path / "自选 目录/Tavotto/Tavotto.exe"
     entry = "/assets/index-Ab_3-19.js"
     built = checkout / "dist/Tavotto"

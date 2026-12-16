@@ -63,7 +63,9 @@ def installed_build_proof(checkout: Path, exe: Path, loaded: list[str]) -> dict:
     if loaded != [module]:
         raise ValueError("WebView2 loaded a different module entry")
     files = {
-        "shell": (checkout / "src-tauri/target/release/Tavotto.exe", exe),
+        # The NSIS job extracts only the top-level executable from this build's
+        # installer. Tauri restores the unpatched release binary after bundling.
+        "shell": (checkout / "src-tauri/target/release/nsis/packaged-shell/Tavotto.exe", exe),
     }
     for key, rel in {
         "sidecar": Path("Tavotto.exe"),
