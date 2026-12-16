@@ -314,6 +314,63 @@ export function openFastEdit(
   return 'layout_only'
 }
 
+export type OpenAloneOutcome = 'opened' | 'switched' | 'missing' | 'deferred'
+
+/**
+ * 「单独编辑这张图」（2026-12-16，#3004，维护者批准乙）：多图排版里的一张图，在它**自己的单图画布**里改。
+ *
+ * 为什么不是 `openFastEdit`：它按整份文档找图、**激活画布优先**——对着排版里的图调它只会留在排版、再进一次图内编辑，
+ * 什么也没换。单图编辑才有的东西（拖边改图幅 / ⌥ 拖边改导出留白，ADR 0161）只在「画布上恰好一张图」时存在。
+ *
+ * - 这张图已有自己的单图画布（打开 / 运行过的图自占一张，`carrySourceFor` 同一判据）→ 切过去，不再复制；
+ * - 否则新建一张以图名命名的画布，把这一张带着改动复制进去（`copyFigureToActiveCanvas`，与「加到画布」反方向的同一条路：
+ *   新 id、overrides / 裁剪原样带过去、一步撤销拿掉，排版画布一个字节不动）。**两份实例此后各改各的**；
+ *   留白（`framePad`）本来就只在单图导出时生效，排版不读它。
+ * 复制那一步沿用 `addedForEdit`，让「已在新画布「X」里打开 · 撤销」那条通知照常出现，不另造文案。
+ */
+export function openFigureAlone(panelId: string): OpenAloneOutcome {
+  if (deferUserEntry(() => void openFigureAlone(panelId)) !== 'run') return 'deferred'
+  const st = useDocumentStore.getState()
+  const source = st.doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.id === panelId)
+  if (!source) return 'missing'
+  const sourceCanvasId = st.activeCanvasId
+  const own = st.canvases.find(
+    (c) =>
+      c.id !== sourceCanvasId &&
+      figuresOf(c.objects).length === 1 &&
+      c.objects.some((o) => o.type === 'panel' && o.fileId === source.fileId),
+  )
+  let panel: PanelObject | null
+  let created = false
+  if (own) {
+    activateCanvas(own.id)
+    panel =
+      useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === source.fileId) ??
+      null
+  } else {
+    createCanvasAndActivate(source.name ?? source.fileId)
+    panel = placeCarriedPanel({ panel: source, canvasId: sourceCanvasId })
+    created = !!panel
+    if (!panel) activateCanvas(sourceCanvasId) // 复制没成功：回到原画布，不留用户在一张空画布上
+  }
+  if (!panel) return 'missing'
+  settleMode()
+  useWorkspaceStore.setState({
+    addedForEdit: created ? panel.id : null,
+    addedForEditDepth: useDocumentStore.getState().past.length,
+  })
+  useUiStore.getState().setTool('select')
+  useSelectionStore.getState().set([panel.id])
+  if (panel.script) {
+    useWorkspaceStore.getState().setPendingElementEdit(null)
+    enterElementEdit(panel.id, { openedEntry: created ? useDocumentStore.getState().past.at(-1) : undefined })
+  } else {
+    useUiStore.getState().setElementPanel(null)
+  }
+  emitActivity({ kind: 'figure.opened_fast_edit', outcome: panel.script ? 'editing' : 'layout_only' })
+  return created ? 'opened' : 'switched'
+}
+
 export type AddToLayoutOutcome = 'added' | 'focused' | 'missing' | 'deferred'
 
 /**

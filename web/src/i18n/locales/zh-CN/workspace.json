@@ -917,6 +917,9 @@
   "stage": {
     "addFigure": "添加图",
     "backToCanvas": "返回画布",
+    "editAlone": "单独编辑",
+    "editAloneItem": "单独编辑这张图",
+    "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
     "exitElementEdit": "退出图内编辑",
     "contextBarLabel": "工作区位置",
     "crumbsLabel": "当前对象",

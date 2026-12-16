@@ -953,6 +953,9 @@
   "stage": {
     "addFigure": "Add a figure",
     "backToCanvas": "Back to canvas",
+    "editAlone": "Edit separately",
+    "editAloneItem": "Edit this figure separately",
+    "editAloneTip": "Open this figure in single-figure editing to adjust its size and export margins (hold {{alt}} and drag an edge)",
     "exitElementEdit": "Leave figure editing",
     "contextBarLabel": "Where you are",
     "crumbsLabel": "Current object",

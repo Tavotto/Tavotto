@@ -12,6 +12,7 @@ import {
   addFigureToLayout,
   findFigurePanel,
   openFastEdit,
+  openFigureAlone,
   startWorkspaceModeSync,
   useWorkspaceStore,
 } from './workspace'
@@ -870,5 +871,80 @@ describe('切模式的取景', () => {
     expect(view()).toEqual(before)
     await reset()
     expect(ws().mode).toBe('layout')
+  })
+})
+
+describe('「单独编辑这张图」（#3004，openFigureAlone）', () => {
+  beforeEach(reset)
+
+  /** 排版画布上有 a、b 两张，a 正在图内编辑（用户在排版里点进图内编辑的状态） */
+  const layoutWithAEditing = () => {
+    addFigureToLayout('a.pdf')
+    addFigureToLayout('b.pdf')
+    const layoutId = s().activeCanvasId
+    enterElementEdit(panelOf('a.pdf').id)
+    expect(ws().mode).toBe('layout')
+    return layoutId
+  }
+
+  it('openFastEdit 对排版里的图不会离开排版（所以需要这个动作）', () => {
+    const layoutId = layoutWithAEditing()
+    openFastEdit('a.pdf')
+    expect(s().activeCanvasId).toBe(layoutId)
+    expect(ws().mode).toBe('layout')
+  })
+
+  it('新建一张以图名命名的单图画布放一份带改动的副本，排版画布一个字节不动', () => {
+    const layoutId = layoutWithAEditing()
+    const src = panelOf('a.pdf')
+    s().commit(literal('改一处'), (d) => {
+      const o = d.objects.find((x) => x.id === src.id) as PanelObject
+      o.overrides = [{ gid: 'g1', prop: 'x', value: 1 } as never]
+    })
+    const layoutBefore = JSON.stringify(s().doc.objects)
+    const canvases = s().canvases.length
+    expect(openFigureAlone(src.id)).toBe('opened')
+    expect(s().canvases).toHaveLength(canvases + 1)
+    expect(s().activeCanvasId).not.toBe(layoutId)
+    expect(ws().mode).toBe('fast_edit')
+    const copy = s().doc.objects.find((o) => o.type === 'panel') as PanelObject
+    expect(copy.id).not.toBe(src.id)
+    expect(copy.fileId).toBe('a.pdf')
+    expect(copy.overrides).toHaveLength(1) // 带着图内的改动
+    expect(ws().activePanelId).toBe(copy.id)
+    expect(useUiStore.getState().elementPanelId).toBe(copy.id)
+    expect(ws().addedForEdit).toBe(copy.id) // 沿用「已在新画布里打开 · 撤销」那条通知
+    activateCanvas(layoutId)
+    expect(JSON.stringify(s().doc.objects)).toBe(layoutBefore)
+  })
+
+  it('再点一次切回那张单图画布，不再多建一张', () => {
+    const layoutId = layoutWithAEditing()
+    const srcId = panelOf('a.pdf').id
+    openFigureAlone(srcId)
+    const aloneId = s().activeCanvasId
+    activateCanvas(layoutId)
+    const n = s().canvases.length
+    expect(openFigureAlone(srcId)).toBe('switched')
+    expect(s().canvases).toHaveLength(n)
+    expect(s().activeCanvasId).toBe(aloneId)
+    expect(ws().mode).toBe('fast_edit')
+  })
+
+  it('撤销只撤掉放进去的那一份，排版里的图还在', () => {
+    const layoutId = layoutWithAEditing()
+    openFigureAlone(panelOf('a.pdf').id)
+    s().undo()
+    expect(s().doc.objects.filter((o) => o.type === 'panel')).toHaveLength(0)
+    activateCanvas(layoutId)
+    expect(s().doc.objects.filter((o) => o.type === 'panel')).toHaveLength(2)
+  })
+
+  it('不存在的对象 id 什么都不做', () => {
+    const layoutId = layoutWithAEditing()
+    const n = s().canvases.length
+    expect(openFigureAlone('nope')).toBe('missing')
+    expect(s().canvases).toHaveLength(n)
+    expect(s().activeCanvasId).toBe(layoutId)
   })
 })

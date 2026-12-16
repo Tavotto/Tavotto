@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { ArrowLeft } from '@/components/ui/icons'
+import { ArrowLeft, Maximize2 } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import { Button } from '@/components/ui/Button'
@@ -17,7 +17,8 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { isRightOverlay, useUiStore } from '@/store/uiStore'
-import { useWorkspaceStore } from '@/store/workspace'
+import { openFigureAlone, useWorkspaceStore } from '@/store/workspace'
+import { ALT } from '@/lib/utils'
 import { useIsolationStore, validPath } from '@/store/isolationStore'
 import { groupNameOf } from '@/lib/groupTree'
 import { exitAllGroups } from '@/store/groupActions'
@@ -35,6 +36,7 @@ import type { PanelObject } from '@/types/document'
  * 单图编辑由「画布上恰好一张图」推出（`workspaceStore.settleMode`），不是用户进来的一个模式：没有
  * 「回排版」这一步——第二张图进来自然就是多图排版。出口按钮因此只剩「退出图内编辑」（Esc 同一个动作），
  * 两种模式里做的是同一件事：退出图内编辑并选中该面板。面包屑从大到小：图 / 当前对象；
+ * 多图排版 + 图内编辑时右端另有一颗次要的「单独编辑」（#3004，`openFigureAlone`）：它不是出口，只是去单图编辑的入口；
  * 模式不画成标签，机器读取走 `data-workspace-mode`。
  *
  * **说什么话不在这里判**：状态标签与那句原因取自 `lib/readinessText.ts`，对象名过
@@ -194,6 +196,24 @@ export function WorkspaceContextBar() {
               )}
             </ol>
           </div>
+          {/* 多图排版里的图内编辑：拖边改图幅 / ⌥ 拖边改导出留白只在单图编辑里有（ADR 0161），这里给一个去处（#3004）。
+              不是出口（出口仍只有左端那一颗），所以是次要的 ghost 钮，右端、不进面包屑 */}
+          {editingHere && !fastEdit && !isolating && panel && (
+            <>
+              <Sep />
+              <Button
+                size="md"
+                variant="ghost"
+                className="shrink-0 whitespace-nowrap text-ink-2 hover:text-ink"
+                data-edit-alone
+                title={t('stage.editAloneTip', { alt: ALT })}
+                onClick={() => void openFigureAlone(panel.id)}
+              >
+                <Maximize2 size={ICON_SIZE.sm} />
+                {t('stage.editAlone')}
+              </Button>
+            </>
+          )}
         </div>
 
         {/* 进不了图内编辑时诚实说明，并给出下一步——**不画成错误** */}
