@@ -602,6 +602,7 @@ export default interface Resources {
         "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
         "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
+        "toggle": "依据",
         "wideAuto": {
           "groups": "已由 AI 识别为每列一组。",
           "xy_pairs": "已由 AI 识别为每两列一组 x / y。"

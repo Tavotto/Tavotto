@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Check, Sparkles } from '@/components/ui/icons'
+import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
@@ -158,6 +158,8 @@ export function CandidateStage({
   wideAuto?: AiDataWide | null
 }) {
   const { t, i18n } = useTranslation('ai')
+  // 「依据」一行默认收起，点说明末尾的「依据 ›」展开（内容不变，只是默认不占位）
+  const [basisOpen, setBasisOpen] = useState(false)
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
   // 依据里的一句：多个误差列各加引号（写法随语言，在 `basis.colQuote`），两列用「和」（`basis.colAnd`）、更多用顿号（`basis.colJoin`）相连；多个系列的数量用 `basis.countJoin` 相连
   const sentenceText = (b: BasisSentence) =>
@@ -217,6 +219,8 @@ export function CandidateStage({
     ? basis.missingFor.slice(0, 8).join(t('dataFigureV2.basis.listJoin')) + (basis.missingFor.length > 8 ? t('dataFigureV2.basis.etc') : '')
     : undefined
 
+  const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
+
   const createButton = (
     <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
       {t('dataFigureV2.draft.create')}
@@ -246,12 +250,27 @@ export function CandidateStage({
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine || ai === 'thinking' || ai === 'scripting'} maxH={compact ? COMPACT_MAX_H : sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <div className="flex items-baseline gap-3.5">
-          <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
+          <p className="min-w-0 flex-1 text-sm text-ink-2">
+            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</span>
+            {hasBasisLine && (
+              <button
+                type="button"
+                data-candidate-basis-toggle
+                aria-expanded={basisOpen}
+                onClick={() => setBasisOpen((v) => !v)}
+                className="ml-2 inline-flex items-center gap-0.5 whitespace-nowrap rounded-sm align-baseline text-xs text-ink-3 outline-none hover:text-ink focus-visible:focus-ring"
+              >
+                {t('dataFigureV2.basis.toggle')}
+                <ChevronRight size={ICON_SIZE.xs} aria-hidden className={cn('transition-transform duration-base ease-standard', basisOpen && 'rotate-90')} />
+              </button>
+            )}
+          </p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto) && (
+        {hasBasisLine && (
           <p
             data-candidate-basis
+            hidden={!basisOpen}
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
             className="mt-1 text-xs text-ink-3"
             title={[prepared ? t('dataFigureV2.prepare.facts', { read: prepared.rows_read, written: prepared.rows_written, dropped: prepared.rows_dropped }) : null, missingTip].filter(Boolean).join('\n') || undefined}
