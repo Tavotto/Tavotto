@@ -242,19 +242,19 @@ describe('深链的返回：主对话框栈（审计 T35）', () => {
 })
 
 describe('页头、导航与内容列（2026-10-07 设计审计 §9.1）', () => {
-  it('每页一个页头：type-heading 的页名 + 一句说明；内容列 680 居中', async () => {
+  it('每页一个页头：type-heading 的页名，无导语；内容列 680 居中', async () => {
     await open('export')
     const header = document.querySelector('[data-settings-page-header]')!
     const h2 = header.querySelector('h2')!
     expect(h2.className).toContain('type-heading')
     expect(h2.textContent).toBe(st('section.export'))
-    expect(header.querySelector('p')!.textContent).toBe(st('pageDesc.export'))
+    expect(header.querySelector('p')).toBeNull()
     const wrap = document.querySelector('[data-content-mode]') as HTMLElement
     expect(wrap.style.maxWidth).toBe('680px')
     expect(wrap.className).toMatch(/\bmx-auto\b/)
   })
 
-  it.each(['general', 'diagnostics'] as const)('%s 页只有页名，没有目录式导语（界面精简 5971 第 12、13 条）', async (id) => {
+  it.each(['general', 'diagnostics', 'project', 'style', 'spec', 'export', 'packages', 'about'] as const)('%s 页只有页名，没有目录式导语（界面精简 5971 第 12、13 条）', async (id) => {
     await open(id)
     const header = document.querySelector('[data-settings-page-header]')!
     expect(header.querySelector('h2')!.textContent).toBe(st(`section.${id}`))

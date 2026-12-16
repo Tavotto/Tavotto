@@ -4414,15 +4414,6 @@ export default interface Resources {
         "userEmpty": "还没有安装过包。",
         "userTitle": "用户安装"
       },
-      "pageDesc": {
-        "about": "版本、更新与隐私。",
-        "ai": "连接一个 AI，就能用它改图和修复脚本。",
-        "export": "导出对话框打开时的默认选择。",
-        "packages": "这个项目的 Python 环境里装了什么。",
-        "project": "当前项目的位置、运行环境与写回。",
-        "spec": "图要满足什么：投稿前检查用的规则。",
-        "style": "图长什么样：字体、字号与线宽。"
-      },
       "project": {
         "allowWriteBack": "允许写回原始文件",
         "alreadyDefault": "正在使用默认位置",

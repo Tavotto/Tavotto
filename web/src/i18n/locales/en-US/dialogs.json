@@ -2143,15 +2143,6 @@
       "integrations": "Integrations",
       "system": "System"
     },
-    "pageDesc": {
-      "project": "Where this project lives, how it runs, and write-back.",
-      "style": "How figures look: fonts, sizes and line widths.",
-      "spec": "What figures must meet: the rules checked before you submit.",
-      "export": "What the export dialog starts with.",
-      "ai": "Connect an AI to edit figures and fix scripts with it.",
-      "packages": "What is installed in this project’s Python environment.",
-      "about": "Version, updates and privacy."
-    },
     "search": {
       "placeholder": "Search settings",
       "label": "Search settings",
