@@ -533,7 +533,38 @@ jobs:
 
           # /S = 静默；模板的 installMode 是 currentUser，全程不需要管理员。
           # **不给 /R**——那才是装完自动启动，启动时机这里要自己控制。
-          Start-Process -Wait $setup -ArgumentList "/S"
+          # 在全新目录里等主程序写完就打开它。安装器还在复制第一批资源时才算命中。
+          # 只看本次构建的主程序与临时标记。装完仍按注册表核对真实安装位置和进程。
+          $earlyShell = "$env:LOCALAPPDATA\Tavotto\Tavotto.exe"
+          $guard = Join-Path (Split-Path $earlyShell) ".tavotto-installing"
+          if ((Test-Path $earlyShell) -or (Test-Path $guard)) { throw "需要干净的首次安装目录" }
+          $reference = Get-Item "src-tauri\target\release\Tavotto.exe"
+          $shellHash = (Get-FileHash $reference.FullName).Hash
+          $shellOut = Join-Path $env:RUNNER_TEMP "shell-stdout.log"
+          $shellErr = Join-Path $env:RUNNER_TEMP "shell-stderr.log"
+          $p = $null
+          $install = Start-Process -PassThru $setup -ArgumentList "/S"
+          $limit = [DateTime]::UtcNow.AddMinutes(3)
+          while (-not $install.HasExited -and [DateTime]::UtcNow -lt $limit) {
+            Start-Sleep -Milliseconds 30
+            if (-not [IO.File]::Exists($guard) -or -not [IO.File]::Exists($earlyShell)) { continue }
+            if ((Get-Item -LiteralPath $earlyShell).Length -ne $reference.Length) { continue }
+            try {
+              $stream = [IO.File]::Open($earlyShell, 'Open', 'Read', 'ReadWrite, Delete')
+              try { $digest = (Get-FileHash -InputStream $stream).Hash }
+              finally { $stream.Dispose() }
+            } catch [IO.IOException] { continue }
+            if ($digest -ne $shellHash) { continue }
+            try {
+              $p = Start-Process -FilePath $earlyShell -PassThru -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
+              break
+            } catch [System.ComponentModel.Win32Exception] {
+              if ($_.Exception.NativeErrorCode -ne 32) { throw }
+            }
+          }
+          if (-not $install.WaitForExit(180000) -or $install.ExitCode -ne 0) { throw "首次安装未成功" }
+          if (Test-Path $guard) { throw "复制结束后安装标记仍然存在" }
+          if (-not $p) { throw "未在复制期间启动已核对的壳" }
 
           # 安装位置以**注册表为准**（模板把 InstallLocation 写进 UNINSTKEY，
           # 值带引号），读不到才退回 currentUser 模式的默认落点。顺带验了一件
@@ -590,10 +621,7 @@ jobs:
           # 无效句柄，Rust 的 panic 信息（`.expect("Tavotto 桌面壳初始化失败")`
           # 那条）就此消失得无影无踪——2026-08-18 起这条腿一直红着，而唯一的
           # 线索只有「壳退了」。重定向给了它一个有效句柄，panic 会落进文件。
-          $shellOut = Join-Path $env:RUNNER_TEMP "shell-stdout.log"
-          $shellErr = Join-Path $env:RUNNER_TEMP "shell-stderr.log"
-          $p = Start-Process -FilePath $shell -PassThru `
-               -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
+          if ($earlyShell -ne $shell) { throw "首开路径不等于已注册的安装位置" }
           $child = $null
           foreach ($i in 1..60) {
             Start-Sleep -Milliseconds 500
@@ -637,7 +665,10 @@ jobs:
           if (Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue) {
             throw "壳被杀后 sidecar 未退出（孤儿进程）"
           }
-          Write-Host "✓ 壳 → sidecar → 跟随退出"
+          if (-not (Select-String -LiteralPath $shellErr -SimpleMatch 'TAVOTTO_WAITING_FOR_INSTALL_FILES' -Quiet)) {
+            throw "未证明壳在安装文件仍被占用时等待过"
+          }
+          Write-Host "✓ 复制期间首开 → 解除占用 → sidecar → 跟随退出"
 
           # 装出来的东西真能渲染。**不设 TAVOTTO_WORKER_PYTHON**：这台机器上要么
           # 没有科学栈、要么与内置的无关，渲染必须落到装进来的那份 runtime；

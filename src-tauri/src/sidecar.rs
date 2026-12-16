@@ -10,6 +10,8 @@
 //!   origin（进而 localStorage）跨重启稳定；记忆策略在 [`port_memory`]（ADR 0108）。
 
 pub mod install_check;
+#[cfg(any(windows, test))]
+mod installation;
 mod port_memory;
 pub mod safe_start;
 pub mod startup_error;
@@ -415,6 +417,28 @@ impl Sidecar {
     ) -> Result<(Sidecar, u16), StartError> {
         use crate::rescue::{code, stage};
         let m = crate::i18n::text(locale);
+        let launch_error = |target: &Path, e: std::io::Error| {
+            StartError::new(
+                stage::LAUNCH,
+                code::SIDECAR_SPAWN_FAILED,
+                fill2(
+                    m.sidecar_spawn_failed,
+                    &target.display().to_string(),
+                    &e.to_string(),
+                ),
+            )
+            .with_spawn_error(crate::rescue::spawn_error_kind(
+                e.raw_os_error(),
+                e.kind(),
+                cfg!(windows),
+            ))
+        };
+        // NSIS writes the shell first. Wait on the boot thread before resolving
+        // an incomplete sidecar directory or falling back to a development CLI.
+        #[cfg(windows)]
+        if let Some(dir) = &resource_dir {
+            installation::wait(dir).map_err(|e| launch_error(dir, e))?;
+        }
         let (exe, extra_args) = resolve_command(resource_dir.as_deref(), locale).map_err(|e| {
             StartError::new(stage::LOCATE, code::SIDECAR_NOT_FOUND, e)
                 .with_install_files(probe_install_files(resource_dir.as_deref()))
@@ -491,22 +515,7 @@ impl Sidecar {
         }
 
         let mut child = spawn_when_available(|| cmd.spawn(), cfg!(windows), std::thread::sleep)
-            .map_err(|e| {
-                StartError::new(
-                    stage::LAUNCH,
-                    code::SIDECAR_SPAWN_FAILED,
-                    fill2(
-                        m.sidecar_spawn_failed,
-                        &exe.display().to_string(),
-                        &e.to_string(),
-                    ),
-                )
-                .with_spawn_error(crate::rescue::spawn_error_kind(
-                    e.raw_os_error(),
-                    e.kind(),
-                    cfg!(windows),
-                ))
-            })?;
+            .map_err(|e| launch_error(&exe, e))?;
 
         // 凭据走 stdin 首行；这条管道随后保持打开作为「父进程还活着」的信号。
         // 同一行带上建议端口：sidecar 占得到就用它，占不到自己退回系统分配（desktop.py）
