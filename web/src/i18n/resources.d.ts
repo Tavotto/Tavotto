@@ -4238,6 +4238,11 @@ export default interface Resources {
         "activated": "已激活 {{pro}}",
         "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
+        "contact": {
+          "action": "联系作者",
+          "body": "我在激活 {{pro}} 时没有成功（提示码：{{code}}）。",
+          "subject": "激活未成功"
+        },
         "failure": {
           "client_error": "没能完成，请稍后再试",
           "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
