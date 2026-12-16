@@ -16,6 +16,7 @@
  * 不散在几十个写 override 的地方：撤销 / 重做按同一条补丁走，所以永远自洽。
  */
 import { hasRealEdits, isAdoptedPanel } from '@/lib/artifactValidation'
+import { isJustBakedBaselineOf, type BakedBaselineFacts } from '@/lib/bakedBaseline'
 import type { CanvasObject, PanelObject, PanelOverride } from '@/types/document'
 
 export type TextBoxCentering = 'glyph' | 'layout'
@@ -37,24 +38,35 @@ export const isProjectCenteringOverride = (o: Pick<PanelOverride, 'gid' | 'prop'
 const overridesOf = (panel: PanelObject): readonly PanelOverride[] =>
   Array.isArray(panel.overrides) ? panel.overrides : []
 
-/** 不看项目默认那条时，这张图是不是本来就由引擎画（乙：只有这些图跟项目默认） */
-export function drawnByEngineWithout(panel: PanelObject): boolean {
+/** 素材的写回基线事实（`assetStore.byId[fileId]`）；取不到 = 没有基线 */
+export type BakedFactsOf = (fileId: string) => BakedBaselineFacts | undefined
+
+/**
+ * 不看项目默认那条时，这张图是不是本来就由引擎画（乙：只有这些图跟项目默认）。
+ * 写回过的 PDF 放上来时 overrides 是抄来的基线，与磁盘文件里烙好的一致：画布显示原件、不重画
+ * （`isJustBakedBaselineOf`，`useEngineSync.renderTargets` 同一条判据），所以也不算（Codex #3022 P2）。
+ */
+export function drawnByEngineWithout(panel: PanelObject, factsOf?: BakedFactsOf): boolean {
   if (panel.chart || panel.chartSource !== undefined) return false
   if (panel.fileKind === 'runtime') return true
   const rest = overridesOf(panel).filter((o) => !isProjectCenteringOverride(o))
   if (isAdoptedPanel(panel)) return panel.showsRedraw === true || hasRealEdits(rest)
-  return rest.length > 0
+  return rest.length > 0 && !isJustBakedBaselineOf(rest, factsOf?.(panel.fileId))
 }
 
 /**
  * 按项目字段把每张图的那一条补上 / 撤掉（就地改 immer draft）。只动这一条，别的 override 顺序不变；
  * 补在末尾。值不是 `glyph` 时一张图都不留这条（旧项目从来没有它，什么都不发生）。
  */
-export function syncProjectCentering(draft: { objects: CanvasObject[] }, centering: TextBoxCentering): void {
+export function syncProjectCentering(
+  draft: { objects: CanvasObject[] },
+  centering: TextBoxCentering,
+  factsOf?: BakedFactsOf,
+): void {
   for (const o of draft.objects) {
     if (o.type !== 'panel') continue
     const at = overridesOf(o).findIndex(isProjectCenteringOverride)
-    const want = centering === 'glyph' && drawnByEngineWithout(o)
+    const want = centering === 'glyph' && drawnByEngineWithout(o, factsOf)
     if (want) {
       if (at < 0) o.overrides = [...overridesOf(o), { ...PROJECT_CENTERING_OVERRIDE }]
       else if (o.overrides[at].value !== PROJECT_CENTERING_OVERRIDE.value) o.overrides[at].value = PROJECT_CENTERING_OVERRIDE.value

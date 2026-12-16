@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { emptyProject, projectMetaOf, type PanelObject, type PanelOverride, type ProjectDocument } from '@/types/document'
 import { applyDerivedUpdate, projectFromState, useDocumentStore } from './documentStore'
 import { resetRestoreStateForTests } from './documentRestore'
+import { useAssetStore } from './assetStore'
 import { isProjectCenteringOverride, PROJECT_CENTERING_OVERRIDE } from '@/lib/textBoxCentering'
 import { overrideCounts, userEditCount } from '@/lib/overrideCounts'
 import { hasRealEdits } from '@/lib/artifactValidation'
@@ -82,6 +83,22 @@ describe('glyph 项目：只跟着本来就由引擎画的图走', () => {
     setOverrides('rt', [COLOR, { ...PROJECT_CENTERING_OVERRIDE }, { gid: 'text_2', prop: 'color', value: '#222222' }])
     expect(stamped('rt')).toHaveLength(1)
     expect(find('rt').overrides.map((o) => o.gid)).toEqual(['text_1', 'figure', 'text_2'])
+  })
+
+  it('写回过的 PDF 带着与原件一致的基线放上来：仍显示原件，不带；基线之外再改一笔才带（Codex #3022 P2）', () => {
+    const before = useAssetStore.getState().byId
+    useAssetStore.setState({ byId: { ...before, 'wb.pdf': { baked_overrides: [COLOR], baked_current: true } as never } })
+    try {
+      add({ ...panel('wb', 'pdf', [COLOR]) })
+      expect(find('wb').overrides).toEqual([COLOR])
+      const more: PanelOverride = { gid: 'text_2', prop: 'color', value: '#222222' }
+      setOverrides('wb', [COLOR, more])
+      expect(find('wb').overrides).toEqual([COLOR, more, PROJECT_CENTERING_OVERRIDE])
+      setOverrides('wb', [COLOR, PROJECT_CENTERING_OVERRIDE])
+      expect(find('wb').overrides).toEqual([COLOR])
+    } finally {
+      useAssetStore.setState({ byId: before })
+    }
   })
 
   it('计算图表不带', () => {
