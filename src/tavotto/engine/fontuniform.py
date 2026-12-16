@@ -86,6 +86,15 @@ _CATEGORY = re.compile(
 )
 
 
+#: 大小 / 字号的说法（不带单位也算）：数字、大、小、号、粗细、size / bigger / smaller …
+_SIZE_HINT = re.compile(
+    r"\d|大|小|号|粗|细|\bsize|\bbig|\bsmall|\blarge|\bbold|\bpt\b|\bpoints?\b", _FLAGS
+)
+
+
+_SIZE_WORD = re.compile(r"号|大一|小一|大些|小些|\bsize|bigger|smaller|larger", _FLAGS)
+
+
 def _clause_pt(text: str) -> float | None:
     """单个小句：是不是「全图文字统一成 X pt」。规则见模块说明（同一小句里任何存疑一律不认）。"""
     values = {float(m.group(1)) for m in re.finditer(_NUM, text, _FLAGS)}
@@ -117,6 +126,12 @@ def _side_clause_ok(text: str) -> bool:
         return False
     if re.search(_NUM, text, _FLAGS):
         return bool(_OTHER_MEASURE.search(text)) and not _CATEGORY.search(text)
+    # 点名了某类文字、又带数字或大小 / 字号的说法（「标题大一号」「title size 12」，单位省略了也算）：可能是给统一开的口子
+    if _CATEGORY.search(text) and _SIZE_HINT.search(text):
+        return False
+    # 不点名类别、单说大小的（「再大一号」「size 9」）同样不放过
+    if _SIZE_WORD.search(text):
+        return False
     return True
 
 

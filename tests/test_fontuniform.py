@@ -123,6 +123,13 @@ def test_clear_uniform_size_instructions_are_recognised(text, want):
         "标题、轴标签和图例统一改为7pt",
         "所有字体改为7pt，把图放大一点",
         "所有字体改为7pt，统一8pt",
+        # 点名某类文字、单位省略或说相对大小的小句（Codex P1）
+        "all fonts 7pt, title size 12",
+        "所有字体改为7pt，标题大一号",
+        "所有字体改为7pt，图例字小一点",
+        "所有字体改为7pt，标题12",
+        "所有字体改为7pt，再大一号",
+        "all fonts 7pt, size 9 for the rest",
     ],
 )
 def test_anything_ambiguous_is_not_recognised(text):
