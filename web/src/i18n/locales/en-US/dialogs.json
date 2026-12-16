@@ -1036,6 +1036,7 @@
     "snapshotHint": "The project keeps a snapshot of the rules as selected. Later edits to the global profile don’t apply unless “Follow updates” is on.",
     "snapshotTitle": "Rules this project actually checks against",
     "unspecified": "Not specified",
+    "typicalHint": "about {{pt}} pt",
     "adviceTag": "recommended",
     "lineArtHint": "line art {{value}} dpi",
     "defaultHint": "Default {{value}} {{unit}}",
