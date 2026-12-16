@@ -506,7 +506,16 @@ _facts_lock = threading.Lock()
 _facts_cache: dict[str, TargetFacts] = {}
 # 精简的 base 事实不能供实际运行环境使用，尤其不能给 facts_cached / static_index 当成全量命中。
 _base_facts_cache: dict[str, TargetFacts] = {}
-_base_epoch = 0  # reset 与精简探测并发时，不把换代前的结论存回去。
+_facts_epoch = 0  # reset 与探测并发时，不把换代前的结论存回去。
+
+
+def _probe_context(python: str) -> tuple[str, bool]:
+    """内置环境和用户指定的同路径解释器可能看到不同的包，探测与缓存共用启动条件。"""
+    from . import pool
+
+    ctx = launcher.context_key(python)
+    bundled = pool.source_of(python) == pool.SOURCE_BUNDLED
+    return (f"bundled|{ctx}" if bundled else ctx), bundled
 
 
 def _facts_key(python: str, ctx: str) -> str:
@@ -516,8 +525,9 @@ def _facts_key(python: str, ctx: str) -> str:
 
 def facts_cached(python: str) -> bool:
     """`target_facts(python)` 会不会直接命中缓存（纯读，不起进程）。调用方据此决定要不要为它并发预取。"""
+    ctx, _ = _probe_context(python)
     with _facts_lock:
-        return _facts_key(python, launcher.context_key(python)) in _facts_cache
+        return _facts_key(python, ctx) in _facts_cache
 
 
 def target_facts(python: str, *, use_cache: bool = True) -> TargetFacts | None:
@@ -530,10 +540,10 @@ def target_facts(python: str, *, use_cache: bool = True) -> TargetFacts | None:
 
 
 def _probe_facts(python: str, *, use_cache: bool, base_only: bool) -> TargetFacts | None:
-    ctx = launcher.context_key(python)
+    ctx, bundled = _probe_context(python)
     key = _facts_key(python, ctx)
     with _facts_lock:
-        epoch = _base_epoch
+        epoch = _facts_epoch
         if use_cache:
             hit = _facts_cache.get(key)
             if hit is None and base_only:
@@ -541,20 +551,20 @@ def _probe_facts(python: str, *, use_cache: bool, base_only: bool) -> TargetFact
             if hit is not None:
                 return hit
     # **启动条件与 worker 对齐**（`projectenv.probe_environment` 同一条纪律）：不带 `-I`、
-    # env 原样继承——`pip install --user` 装的包 worker 看得见，事实表就得看得见；cwd 换成
+    # 用户环境继承 env，内置环境同步排除用户 site 和外部 PYTHONPATH。cwd 换成
     # 空目录挡住父进程 cwd 进 `sys.path[0]`；`-B`（`runtime.probe_args`）不往目标解释器写 .pyc；
-    # 目标是 Tavotto 自己的环境时带 `runtime.owned_env`（启动路径上的 sitecustomize 若 import matplotlib，
+    # 目标是 Tavotto 自己的环境时用 `runtime.probe_env`（启动路径上的 sitecustomize 若 import matplotlib，
     # 缓存落回数据目录，与真正的 worker 同一份环境）。
     scratch = ""
     try:
         scratch = projectenv._probe_scratch_dir()
         # 激活捕获与事实探测共用 `FACTS_TIMEOUT_S` 一个预算
         env, remaining = launcher.activate_within(
-            python, runtime.owned_env(python), FACTS_TIMEOUT_S
+            python, runtime.probe_env(python, bundled=bundled), FACTS_TIMEOUT_S
         )
         source = _BASE_FACTS_SRC if base_only else _FACTS_SRC
         proc = subprocess.run(
-            [str(python), *runtime.probe_args(), "-c", source],
+            [str(python), *runtime.probe_args(bundled=bundled), "-c", source],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -606,11 +616,13 @@ def _probe_facts(python: str, *, use_cache: bool, base_only: bool) -> TargetFact
     if base_only:
         facts = dataclasses.replace(facts, context=ctx)
         with _facts_lock:
-            if epoch == _base_epoch and key not in _facts_cache:
+            if epoch == _facts_epoch and key not in _facts_cache:
                 _base_facts_cache[key] = facts
         return facts
     facts = dataclasses.replace(facts, layers=_measure_layers(facts), context=ctx)
     with _facts_lock:
+        if epoch != _facts_epoch:
+            return facts
         _base_facts_cache.pop(key, None)
         _facts_cache[key] = facts
         _index_cache.pop(key, None)  # 重新量了事实 = 环境可能变了：旧的元数据索引一起作废
@@ -623,9 +635,9 @@ def _key(python: str) -> str:
 
 
 def reset_cache(python: str | None = None) -> None:
-    global _base_epoch
+    global _facts_epoch
     with _facts_lock:
-        _base_epoch += 1
+        _facts_epoch += 1
         if python is None:
             _facts_cache.clear()
             _base_facts_cache.clear()
@@ -655,8 +667,10 @@ def static_index(facts: TargetFacts | None) -> distmeta.Index | None:
     不增加任何暴露面；默认扫描不走这里（它自己带项目根调 `distmeta`）。"""
     if facts is None or not facts.prefix:
         return None
-    key = f"{_key(facts.python or facts.prefix)}|{facts.context}"
+    key = _facts_key(facts.python or facts.prefix, facts.context)
     with _facts_lock:
+        epoch = _facts_epoch
+        measured = _facts_cache.get(key)
         hit = _index_cache.get(key)
     if hit is not None:
         return hit
@@ -677,7 +691,10 @@ def static_index(facts: TargetFacts | None) -> distmeta.Index | None:
     if facts.opaque_roots > 0:  # zip / egg 里的名字读不到：名字层不完整
         index.names_complete = False
     with _facts_lock:
-        _index_cache[key] = index
+        # 索引也服务于直接构造的事实和核验副本。建索引期间若重置或被新测量取代，
+        # 本次调用可用自己的读数，但不能再把它写回缓存。
+        if epoch == _facts_epoch and _facts_cache.get(key) is measured:
+            _index_cache[key] = index
     return index
 
 

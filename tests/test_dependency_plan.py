@@ -812,6 +812,79 @@ class TestTargetFacts:
         finally:
             depplan.reset_cache(python)
 
+    def test_same_path_uses_the_selected_worker_environment(self, monkeypatch, tmp_path):
+        """同一解释器，内置启动不继承外部搜索路径。用户选定的环境仍按自己的路径探测。"""
+        from tavotto.engine import pool
+
+        python = sys.executable
+        external = tmp_path / "extra"
+        dist = external / "extra_tavotto_probe-2.0.dist-info"
+        dist.mkdir(parents=True)
+        (dist / "METADATA").write_text(
+            "Metadata-Version: 2.1\nName: extra-tavotto-probe\nVersion: 2.0\n\n", encoding="utf-8"
+        )
+        monkeypatch.setenv("PYTHONPATH", str(external))
+        source = pool.SOURCE_ENV
+        monkeypatch.setattr(pool, "source_of", lambda _: source)
+        monkeypatch.setattr(depplan.runtime, "bundled_python", lambda: python)
+        depplan.reset_cache(python)
+        try:
+            user = depplan.target_facts(python)
+            assert user and user.installed.get("extra-tavotto-probe") == "2.0"
+            source = pool.SOURCE_BUNDLED
+            assert not depplan.facts_cached(python)
+            bundled = depplan.target_facts(python)
+            assert bundled and "extra-tavotto-probe" not in bundled.installed
+            assert depplan.target_facts(python) is bundled
+            assert user.context != bundled.context
+            source = pool.SOURCE_ENV
+            assert depplan.target_facts(python) is user
+        finally:
+            depplan.reset_cache(python)
+
+    @pytest.mark.parametrize("during", ["probe", "index"])
+    def test_reset_during_a_full_probe_never_republishes_old_facts_or_metadata(
+        self, monkeypatch, during
+    ):
+        python = sys.executable
+        affected = []
+        run = depplan.subprocess.run
+        index_environment = depplan.distmeta.index_environment
+
+        def invalidate():
+            affected.append(during)
+            if len(affected) == 1:
+                depplan.reset_cache(python)
+
+        def probe(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if during == "probe" and argv[-1] == depplan._FACTS_SRC:
+                invalidate()
+            return result
+
+        def index(*args, **kwargs):
+            result = index_environment(*args, **kwargs)
+            if during == "index":
+                assert result.checked
+                invalidate()
+            return result
+
+        monkeypatch.setattr(depplan.subprocess, "run", probe)
+        monkeypatch.setattr(depplan.distmeta, "index_environment", index)
+        depplan.reset_cache(python)
+        try:
+            first = depplan.target_facts(python)
+            assert first and affected == [during]
+            assert not depplan.facts_cached(python)
+            key = depplan._facts_key(python, first.context)
+            assert key not in depplan._index_cache
+            latest = depplan.target_facts(python)
+            assert latest and latest is not first
+            assert depplan.target_facts(python) is latest
+            assert affected == [during, during]
+        finally:
+            depplan.reset_cache(python)
+
     def test_real_interpreter_facts(self):
         depplan.reset_cache()
         facts = depplan.target_facts(sys.executable)
