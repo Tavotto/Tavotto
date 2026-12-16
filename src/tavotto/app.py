@@ -21236,8 +21236,8 @@ def api_engine_environment():
                 if py
                 else {}
             )
-        except (engine_runtime.ActivationUnavailable, engine_runtime.PackageProbeTimeout) as exc:
-            # 激活失败或整批体检超时均未取得包级结论。只回错误码与说明。
+        except engine_runtime.ActivationUnavailable as exc:
+            # 探测超时和激活失败只回各自的错误码与说明，保留已取得的环境信息。
             st["imports_error"] = {"code": exc.code, "detail": str(exc)[:400]}
     st["project"] = _project_environment_state()
     resp = jsonify(st)

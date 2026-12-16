@@ -589,12 +589,40 @@ def test_inventory_timeout_is_not_evidence_that_every_package_is_missing(
     assert body["bundled"] and body["project"]["open"]
     assert body["project"]["source"] == pool.SOURCE_BUNDLED
     assert "imports" not in body
-    assert body["imports_error"]["code"] == "package_probe_timeout"
+    assert body["imports_error"]["code"] == "probe_timeout"
     assert "private-path" not in str(body)
     report = diagnostics._runtime_section()
     assert report["valid"] and report["imports"] == {}
-    assert report["code"] == "package_probe_timeout"
+    assert report["code"] == runtime.status()["code"]
+    assert report["imports_error"] == {"code": "probe_timeout"}
+    assert "private-path" not in str(report)
     assert len(calls) == 2 and all(0 < t <= runtime.PROBE_TIMEOUT_S for t in calls)
+
+
+def test_bundle_marks_an_inconclusive_inventory_without_disclosing_probe_output(
+    client, tmp_path, monkeypatch
+):
+    import io
+    import zipfile
+
+    from tavotto.engine import diagnostics
+
+    _bundled(tmp_path, monkeypatch)
+
+    def timeout(*args, **kwargs):
+        raise runtime.ProbeTimeout("private-probe-output")
+
+    monkeypatch.setattr(runtime, "probe_packages", timeout)
+    response = client.get("/api/diagnostics/bundle")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        report = archive.read("report.json")
+        section = json.loads(report)["render"]["bundled_runtime"]
+        assert section["valid"] and section["imports"] == {}
+        assert section["imports_error"] == {"code": "probe_timeout"}
+        assert b"private-probe-output" not in report
+        schema = json.loads(archive.read("manifest.json"))["schema_version"]
+        assert schema == diagnostics.BUNDLE_SCHEMA_VERSION >= 22
 
 
 def test_environment_probe_reports_each_package(client, tmp_path, monkeypatch):

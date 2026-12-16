@@ -295,6 +295,9 @@ def _check_environment(
     """
     query = "?probe=" + (",".join(expect_packages) if expect_packages else "1")
     env = _get(f"{base}/api/engine/environment{query}", timeout=180)
+    if isinstance(issue := env.get("imports_error"), dict) and issue:
+        # CI 只展示稳定码，保留完整说明的接口响应不进日志。
+        env = {**env, "imports_error": {"code": issue.get("code")}}
     src = env.get("source") or "(无)"
     print(f"✓ 渲染环境: python={env.get('python')} 来源={src} matplotlib={env.get('matplotlib')}")
 
@@ -331,8 +334,9 @@ def _check_environment(
         print("✓ 内置 runtime: expected=True valid=True")
 
     if expect_packages:
-        if error := env.get("imports_error"):
-            raise SmokeError(f"科学包版本检查未完成：{error.get('code')}")
+        if env.get("imports_error"):
+            # 探测没问到（超时 / 激活失败）≠ 包缺：如实报，别让人去查「缺包」
+            raise SmokeError(f"版本探测没有给出结论: {env['imports_error']}（不是包缺失）")
         imports = env.get("imports") or {}
         missing = [n for n in expect_packages if not imports.get(n)]
         if missing:
