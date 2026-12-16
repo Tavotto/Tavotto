@@ -398,6 +398,10 @@ def test_the_font_note_is_attached_only_when_the_instruction_mentions_fonts():
         ("所有字体改为 Times New Roman，7pt", "Times New Roman"),
         ("所有字体改为 DejaVu Sans Mono", "DejaVu Sans Mono"),  # 长名字不被短名字截短
         ("所有字体改为 Times New Roman、图例与注释框换位", "Times New Roman"),  # 另一小句与文字无关
+        (
+            "所有字体改为 Times New Roman\n线宽改为1pt",
+            "Times New Roman",
+        ),  # 多行输入（Codex P2：曾 KeyError）
     ],
 )
 def test_clear_uniform_family_instructions_are_recognised(text, want):
@@ -414,6 +418,8 @@ def test_clear_uniform_family_instructions_are_recognised(text, want):
         "所有字体不要用 Arial",  # 否定
         "所有标题字体改为 Arial",  # 点名某一类
         "所有字体改为 Comic Neue",  # 闭集外的名字不认
+        "change all fonts to Arial Black",  # 闭集外的全名不认成前缀 Arial（Codex P2）
+        "所有字体改为 Arial Narrow",
         "所有字体改为7pt",  # 没有字体名
         "所有字体改为 Times New Roman，标题用 Arial",
         "所有字体改为 Times New Roman，图例保持不变",
@@ -462,12 +468,19 @@ def test_family_check_flags_only_what_is_certainly_another_font():
         _fam_el("f", "Arial", role="title"),
         _fam_el("g", "serif", role="axis_label", text="$\\eta_c$", math="STIXGeneral"),  # 公式不核
         _fam_el("h", "sans-serif", text="  "),  # 空文字不算
+        _fam_el(
+            "i", "sans-serif", text="$x$", math="STIXGeneral"
+        ),  # 纯公式：不同大类也不核（Codex P2）
+        _fam_el("j", "sans-serif", role="ticks", text="$10^{2}$ $10^{3}$", math="STIXGeneral"),
     )
     items = fontuniform.uneven_family(man, "Times New Roman")
     assert items == [
         {"role": "text", "family": "monospace", "count": 2, "gids": ["d", "e"]},
         {"role": "title", "family": "Arial", "count": 1, "gids": ["f"]},
     ]
+    # 正文与公式混排的照常核：正文部分用的是正文字体
+    mixed = _fam_man(_fam_el("m", "sans-serif", text="Speed $v$ (m/s)", math="STIXGeneral"))
+    assert fontuniform.uneven_family(mixed, "Times New Roman")[0]["gids"] == ["m"]
     text = fontuniform.report_family(items, "Times New Roman")
     assert "font_family_not_uniform" in text and "monospace" in text and "eta_c" not in text
     assert "x2" in text

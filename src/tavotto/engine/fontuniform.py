@@ -150,9 +150,10 @@ _FAMILY_GROUPS: tuple[tuple[str, ...], ...] = (
 _GROUP_OF = {name.lower(): i for i, g in enumerate(_FAMILY_GROUPS) for name in g}
 #: 长名字先试（「Times New Roman」不被「Times」截短；「DejaVu Sans Mono」不被「DejaVu Sans」截短）
 _FAMILY_NAMES = re.compile(
-    r"(?<![a-z])(?:"
+    r"(?<![a-z])("
     + "|".join(re.escape(n) for n in sorted(_GROUP_OF, key=len, reverse=True))
-    + r")(?![a-z])\s*[,，、]?\s*",
+    # 后面紧跟（同一行里）另一个英文单词的不算：「Arial Black」「Arial Narrow」是闭集外的另一种字体，不能认成前缀「Arial」
+    + r")(?![a-z]|[ \t]+[a-z])\s*[,，、]?\s*",
     _FLAGS,
 )
 _SERIF_GROUPS = {0, 3, 4, 5, 6, 13}
@@ -175,7 +176,7 @@ def target_family(instruction: object) -> str | None:
     if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
         return None
     text = instruction.strip()
-    groups = {_GROUP_OF[m.group(0).strip(" ,，、").lower()] for m in _FAMILY_NAMES.finditer(text)}
+    groups = {_GROUP_OF[m.group(1).lower()] for m in _FAMILY_NAMES.finditer(text)}
     if len(groups) != 1:
         return None
     named = False
@@ -252,7 +253,7 @@ def uneven_family(manifests: object, family: str) -> list[dict]:
         if not isinstance(man, dict):
             continue
         for el, _size in preflight._iter_font_elements(man, preflight._hidden_legends(man)):
-            if _empty_text(el):
+            if _empty_text(el) or _pure_math(el):
                 continue
             requested = _first_family(preflight._field(el, "fontfamily"))
             if not _family_differs(requested, family):
@@ -334,6 +335,21 @@ _MENTIONS = re.compile(
 def mentions_font(instruction: object) -> bool:
     """指令里提到了字体 / 字号（宽口径，只用来决定要不要附「写死字号一起改」那句提示；不提就不附，其余指令的提示词逐字不变）。"""
     return isinstance(instruction, str) and bool(_MENTIONS.search(instruction))
+
+
+_MATH_ONLY = re.compile(r"\s*(?:\$[^$]*\$\s*)+")
+
+
+def _pure_math(el: dict) -> bool:
+    """整段都是公式（`$x$`、对数刻度的 `$10^{2}$`）：画它的是公式字体（`math_face`），不是正文字体，统一字体不核它
+    （用户 12-16 裁决：公式字体不算没改到）。正文与公式混排的照常核（正文部分用的是正文字体）；
+    带 `math_face` 却拿不到文字的（刻度）按纯公式算。"""
+    if not el.get("math_face"):
+        return False
+    for f in el.get("editable") or []:
+        if f.get("prop") in ("text", "label") and isinstance(f.get("value"), str):
+            return _MATH_ONLY.fullmatch(f["value"]) is not None
+    return True
 
 
 def _empty_text(el: dict) -> bool:
