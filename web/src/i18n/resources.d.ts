@@ -680,6 +680,10 @@ export default interface Resources {
           "title": "分组柱",
           "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
         },
+        "heatmap": {
+          "title": "热图",
+          "why": "每行表示一个对象，每列表示一个样本，以颜色表示数值大小。"
+        },
         "hist": {
           "title": "直方图",
           "why": "看这个量集中在哪、散得多开。"

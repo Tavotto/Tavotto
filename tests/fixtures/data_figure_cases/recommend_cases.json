@@ -2689,17 +2689,19 @@
      "points_mean",
      "box_points",
      "ecdf_groups",
-     "bar_error"
+     "heatmap"
     ],
     "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 10,
+    "acceptable_in_candidates": {
+     "heatmap": 4
+    },
+    "acceptable_in_universe": [
+     "heatmap"
+    ],
+    "universe_size": 11,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "heatmap": "no_template"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },

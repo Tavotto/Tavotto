@@ -18,6 +18,10 @@ describe('basisOf：主句', () => {
     expect(basisOf({ title_code: 'grouped_bar', values, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsBars', values: { n: 5, k: 3 } }])
   })
 
+  it('热图：不给依据行', () => {
+    expect(basisOf({ title_code: 'heatmap', values: { y: ['s1', 's2', 's3', 's4'] }, facts: facts({ rows: 7, drawn: 7 }) })).toBeNull()
+  })
+
   it('占比图：一根 100% 的柱按数值个数写；部分 + 整体仍是每行一根柱', () => {
     const one = { y: ['count'], one_whole: true }
     expect(basisOf({ title_code: 'stacked_bar', values: one, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'plain', values: { drawn: 5 } }])

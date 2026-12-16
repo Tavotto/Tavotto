@@ -122,6 +122,8 @@ export function DataPanel() {
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
   const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
+  // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
+  const heatmapShown = shownCand?.title_code === 'heatmap'
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
   const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign, designTopic, designOptions } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
   const usedKinds = kindsDiffer && !mixedUnsure
@@ -212,7 +214,7 @@ export function DataPanel() {
       )}
       {roles && (
         <div data-data-roles className="flex flex-col gap-1">
-          {(roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
+          {!heatmapShown && (roles.options.x.length > 0 || (roles.wideOptions?.length ?? 0) > 0) && (
             <div data-data-role="x" className="contents">
               <Row label={rowLabel(t('dataFigureV2.panel.x'))} labelWidth={LABEL_W}>
                 {/* 「数据排布」两项（外部评审 P7）放在横轴下拉的末尾一组：只由用户点选，不加新行；选了别的横轴 = 回到按列选 */}
@@ -229,7 +231,7 @@ export function DataPanel() {
               </Row>
             </div>
           )}
-          {roles.options.y.length > 0 && (
+          {!heatmapShown && roles.options.y.length > 0 && (
             <div data-data-role="y" className="contents">
               <Row label={rowLabel(t(yLabelKey))} labelWidth={LABEL_W}>
                 {roles.options.y.length > 1 && !roles.field ? (

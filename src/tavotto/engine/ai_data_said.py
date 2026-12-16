@@ -31,3 +31,18 @@ def said_share(hint: str | None) -> bool:
         if not _SAID_NOT.search(before):
             return True
     return False
+
+
+#: 「画热图」的明说（ADR 0178 修订 2026-12-15，维护者裁决）：只决定热图这张备选排不排第一（`ai_data_recipe._with_heatmap`），不是看图目的。
+_SAID_HEATMAP = re.compile(r"热图|热力图|heat[\s-]{0,3}maps?|矩阵|\bmatri(?:x|ces)\b", re.I)
+
+
+def said_heatmap(hint: str | None) -> bool:
+    """那句话里明说要热图 / 矩阵（否定与「是否」的判法同 `said_share`）。"""
+    if not isinstance(hint, str):
+        return False
+    for m in _SAID_HEATMAP.finditer(hint):
+        before = _CLAUSE.split(hint[: m.start()])[-1]
+        if not _SAID_NOT.search(before):
+            return True
+    return False

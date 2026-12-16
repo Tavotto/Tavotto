@@ -24,7 +24,12 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from .ai_data_recipe import Candidate
-from .ai_data_said import _CLAUSE, _SAID_NOT, said_share  # noqa: F401 - said_share 照旧可从本模块取
+from .ai_data_said import (  # noqa: F401 - 照旧可从本模块取
+    _CLAUSE,
+    _SAID_NOT,
+    said_heatmap,
+    said_share,
+)
 
 #: 界面这一期只让用户在这四个里选；与框架 §2 / 推荐考卷（`recommend_cases.json` 的 `task`）同一套词
 PURPOSES = ("compare_groups", "trend", "relationship", "distribution")

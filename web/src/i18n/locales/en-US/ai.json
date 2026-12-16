@@ -704,6 +704,10 @@
         "title": "Field map",
         "why": "Colors each position by its value to show how the quantity varies across the plane."
       },
+      "heatmap": {
+        "title": "Heatmap",
+        "why": "Each row is an item and each column a sample; colour shows the value."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."

@@ -742,7 +742,8 @@ def data_figure_guidance() -> str:
         "",
         f"按科学问题（`family`）选画法；一张图由 {r.MIN_LAYERS}–{r.MAX_LAYERS} 个图元层（`layers`）叠成。图上只放描述性汇总，不做显著性检验、不下统计结论。",
     ]
-    can = [k for k in r.FAMILY_KEYS if r.renderable(k)]
+    # 只由规则写的族（热图，`RULE_ONLY_FAMILIES`）不告诉模型能画：模型写了也会被丢掉
+    can = [k for k in r.FAMILY_KEYS if r.renderable(k) and k not in r.RULE_ONLY_FAMILIES]
     out.append(
         "现在能出图的只有："
         + "、".join(f"`{k}`" for k in can)

@@ -460,8 +460,9 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=2,
             y_max=MAX_Y,
-            marks=("heatmap", "dot_matrix"),
-            primary=("heatmap", "dot_matrix"),
+            # 点阵（`dot_matrix`）没有模板，不列（允许的图元都要画得出，`tests/test_ai_data_template.py` 看护）
+            marks=("heatmap",),
+            primary=("heatmap",),
             group=False,
             facet=False,
             rejects=("matrix_too_large",),
@@ -579,7 +580,11 @@ RENDERABLE: tuple[str, ...] = (
     "distribution",
     "composition",
     "paired",
+    "matrix",
 )
+#: 只由规则写的族（ADR 0178 修订 2026-12-15）：热图只作规则给的备选，模型写的这一族的配方在解析时丢掉（`ai_data_model`），
+#: 告诉模型「哪些族能画」时也不列它（`family_eligibility` 的 `renderable`）
+RULE_ONLY_FAMILIES = frozenset({"matrix"})
 
 
 def renderable(family: str) -> bool:
@@ -1377,6 +1382,51 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
     ):
         return [Problem("roles_invalid", "panels")]
     return []
+
+
+#: 热图备选（ADR 0178 修订 2026-12-15）的形状下限：至少几行、几个数值列（再少用柱 / 点看得更清楚）
+HEATMAP_MIN_ROWS = 6
+HEATMAP_MIN_COLS = 4
+
+
+def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
+    """「每行一个对象、每列一个样本、格子里是同一种量」的数值矩阵（基因 × 样本）→ `(名字列, (数值列…))`；认不准 = None。
+    **全部满足才认**（只看取值与列名后缀里的单位）：带行数据的小宽表；恰好一列文字、每行一个不同的名字；其余 `HEATMAP_MIN_COLS`–`MAX_MATRIX_COLS` 列全是数值、
+    每一格都有限；`HEATMAP_MIN_ROWS`–`MAX_MATRIX_ROWS` 行；不是每行合计 100 的构成（`composition_columns`）；没有误差列；列名后缀里的单位至多一种
+    （共用一条色阶才有意义）。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "wide":
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns):
+        return None
+    if not HEATMAP_MIN_COLS <= len(nums) <= MAX_MATRIX_COLS:
+        return None
+    if not HEATMAP_MIN_ROWS <= len(s.rows) <= MAX_MATRIX_ROWS:
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    if any(x is None or x != x or x in (math.inf, -math.inf) for c in nums for x in v.nums(c)):
+        return None
+    if composition_columns(s) is not None or any(c in error_columns(s) for c in nums):
+        return None
+    if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
+        return None
+    return text[0], tuple(nums)
+
+
+def _heatmap_picks_ok(picks: dict, name: str, cols: tuple[str, ...]) -> bool:
+    """右栏的选择与热图不冲突：什么都没点 / 点了「拿不准」/ 正是热图回传的那一组（横轴 = 名字列、纵轴 = 全部数值列、不分组）。"""
+    x, y, g = picks.get("x"), picks.get("y"), picks.get("group")
+    return (
+        x in (None, "unsure", "none", name)
+        and (y in (None, "unsure") or (isinstance(y, list) and set(y) == set(cols)))
+        and g in (None, "unsure", "none")
+        and not any(picks.get(k) not in (None, "unsure", "none") for k in ("facet", "unit"))
+    )
 
 
 #: 占比图最多几根柱 / 几段（再多一张图里看不清）
@@ -2843,7 +2893,14 @@ def eligible(
     for spec in FAMILIES.values():
         reasons = _structure_reasons(spec, s, confirmed)
         if reasons:
-            out.append(Eligibility(spec.key, "no", tuple(reasons), renderable=renderable(spec.key)))
+            out.append(
+                Eligibility(
+                    spec.key,
+                    "no",
+                    tuple(reasons),
+                    renderable=renderable(spec.key) and spec.key not in RULE_ONLY_FAMILIES,
+                )
+            )
             continue
         rejected: dict[str, str] = {}
         unchecked: tuple[str, ...] = ()
@@ -2863,7 +2920,7 @@ def eligible(
                 rejected,
                 unchecked,
                 order_rules,
-                renderable(spec.key),
+                renderable(spec.key) and spec.key not in RULE_ONLY_FAMILIES,
             )
         )
     return out
@@ -3146,6 +3203,7 @@ CANDIDATE_CODES = (
     "ecdf",
     "density",
     "box_points_single",
+    "heatmap",
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -3790,7 +3848,7 @@ def _resolve_roles_raw(
     （`picks.group == "none"` / `picks.x == "none"`：用户在右侧面板明确不要分组 / 不要有序横轴——当没有这个角色，不问。）
     （读懂数据的三处例外，条件各一处实现：`picks.y` 可以是 2–`MULTI_Y_MAX` 个列名的数组（`multi_y_ok`，不合格当没给）；`picks.group` 点名一个名字像编号、但文字且有重复
     取值的列（`id_group_ok`）时它进分组列；`picks.x` 在有分组列时本来就认。没有这些 `picks` 时与上面逐字相同。）
-    4. layout 是 `matrix`（对称矩阵）→ 画不了（`matrix_unsupported`）：模板没有热图。"""
+    4. layout 是 `matrix`（对称矩阵）→ 画不了（`matrix_unsupported`）：热图模板只接「名字列 + 数值列」的宽表（`heatmap_columns`），对称矩阵还没做。"""
     s = entry.summary
     cols = s.columns
     ids = set(s.id_like)
@@ -4716,6 +4774,77 @@ def _field_candidates(
 
 
 def default_candidates(
+    profile: adf.FolderProfile,
+    *,
+    table: str | None = None,
+    sheet: str | None = None,
+    confirmed: Confirmed,
+    hint: str | None = None,
+    values: adf.DataSummary | None = None,
+    picks: dict | None = None,
+    cells: dict[str, CellRule] | None = None,
+) -> Candidates | NeedsChoice | MixedCells:
+    """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
+    out = _default_candidates_core(
+        profile,
+        table=table,
+        sheet=sheet,
+        confirmed=confirmed,
+        hint=hint,
+        values=values,
+        picks=picks,
+        cells=cells,
+    )
+    if isinstance(out, Candidates) and out.items and not cells:
+        return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
+    return out
+
+
+def _with_heatmap(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    hint: str | None,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """热图只作备选（ADR 0178 修订 2026-12-15，维护者裁决）：表是数值矩阵、右栏的选择不冲突、还没给过热图时，追加在常规备选之后
+    （已满 `MAX_CANDIDATES` 张就顶替最后一张）；话里明说热图 / 矩阵（`said_heatmap`）才排第一。热图过不了校验 = 原样返回。"""
+    found = heatmap_columns(values)
+    if (
+        found is None
+        # 只有确认成配对 / 重复测量才不给（那是同一对象的前后，热图读不出配对）；确认「彼此独立」不影响（Codex #2963）
+        or confirmed.design in ("paired", "repeated")
+        or any(c.recipe.family == "matrix" for c in cands.items)
+        or not _heatmap_picks_ok(picks, *found)
+    ):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    name, cols = found
+    rec = _recipe(entry, "heatmap", "matrix", [("heatmap", "none", "main")], list(cols), x=name)
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    heat = Candidate("heatmap", rec)
+    rest = list(cands.items)
+    if said_mod.said_heatmap(hint):
+        items = [heat, *rest][:MAX_CANDIDATES]
+    else:
+        items = [*rest[: MAX_CANDIDATES - 1], heat]
+    return replace(cands, items=tuple(items))
+
+
+def _default_candidates_core(
     profile: adf.FolderProfile,
     *,
     table: str | None = None,
