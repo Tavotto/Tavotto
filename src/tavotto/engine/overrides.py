@@ -2609,7 +2609,8 @@ BBOX_DEFAULTS = {
     "bbox_alpha": 1.0,
     "bbox_pad": 0.3,
     "bbox_rounded": False,
-    # ADR 0241：`glyph` 按字形上下居中 / `layout` matplotlib 原样。缺省 = 脚本原样（项目级默认在分期 3）
+    # ADR 0241：`glyph` 按字形上下居中 / `layout` matplotlib 原样。缺省 = 脚本原样；项目级默认是图级的
+    # `figure.text_box_centering`（`_default_centering_apply`），单个框的这一条盖它
     "bbox_centering": "layout",
 }
 
@@ -6279,6 +6280,75 @@ for _bp, (_bread, _bwrite) in _BBOX_PROPS.items():
 HANDLERS[("text", "bbox_visible")] = (HANDLERS[("text", "bbox_visible")][0], _set_bbox_visible)
 
 # ---------------------------------------------------------------------------
+# 项目级「文字上下居中」（ADR 0241 分期 3）：图级 override `figure.text_box_centering`。新建项目的前端给每张图
+# 落一条 `glyph`；没有这条 = 旧项目，什么都不变。它不是别名组：要管的是「此刻图里所有脚本原样是 round / square
+# 的框」，组员随文字、图例重建、图内副本、现建的框而变，按此刻的图现算最直接。
+#
+# **每轮 apply 都从「没有项目默认」的样子起算**：开头把上一轮默认带上的框撤回（`_default_centering_clear`），
+# 整轮落定之后再按此刻的图与这一轮的 patch 表重新带上（`_default_centering_apply`）。于是单个框的
+# `bbox_centering` 采原样时永远采到脚本原样（与冷重放同一个值），撤掉它也自然回到项目默认——热态 == 全量重放。
+# 同源：块 `scriptadjust._bbox_default`。
+# ---------------------------------------------------------------------------
+_FIG_CENTERING = "_mm_text_box_centering"
+#: 框上的记号：这一份居中是项目默认带上的（不是单个框的 override）。
+_IMPLICIT_CENTERING = "_mm_implicit_centering"
+#: 项目默认只管脚本原样就是这两种的框（**确切类型**：子类、larrow 等自定义样式是用户自己处理过的，不动）。
+_DEFAULT_CENTERED_STYLES = (BoxStyle.Round, BoxStyle.Square)
+#: 图上的记号：上一轮项目默认带上过至少一个框（没有就不必遍历去撤）。
+_IMPLICIT_ANY = "_mm_implicit_centering_any"
+
+
+def _figure_texts(fig) -> list:
+    """图里全部 `Text`（`findobj` 与块同一种遍历）。**只在用到项目默认时才走**：遍历会调用脚本可能改写过的
+    `get_children`（ADR 0150 的配对判定要求零 override 时不碰它们）；改写坏了的遍历会抛——那就当没有可管的框，
+    块里同样退回（`scriptadjust._bbox_default`）。"""
+    try:
+        return fig.findobj(Text)
+    except Exception:  # noqa: BLE001 — 脚本的 Artist 子类坏了不该让整张图画不出来
+        return []
+
+
+HANDLERS[("figure", "text_box_centering")] = (
+    lambda f: getattr(f, _FIG_CENTERING, "layout"),
+    lambda f, v: setattr(f, _FIG_CENTERING, _centering_value(v)),
+)
+
+
+def _default_centering_clear(fig) -> None:
+    """撤回上一轮项目默认带上的居中（框回到脚本原样的样式类型，内边距 / 圆角不动）。"""
+    if not getattr(fig, _IMPLICIT_ANY, False):
+        return
+    setattr(fig, _IMPLICIT_ANY, False)
+    for t in _figure_texts(fig):
+        p = t.get_bbox_patch()
+        if p is not None and getattr(p, _IMPLICIT_CENTERING, False):
+            setattr(p, _IMPLICIT_CENTERING, False)
+            _boxstyle_set(p, centering="layout")
+
+
+def _default_centering_apply(state, new: dict) -> None:
+    """项目默认是 `glyph` 时，给图里每个脚本原样是 round / square、且这一轮没有单个框 `bbox_centering` 的框带上居中。"""
+    fig = state.fig
+    if getattr(fig, _FIG_CENTERING, "layout") != "glyph":
+        return
+    own = {
+        id(a)
+        for gid, prop in new
+        if prop == "bbox_centering" and (a := state.resolve(gid)) is not None
+    }
+    for t in _figure_texts(fig):
+        p = t.get_bbox_patch()
+        if p is None or id(t) in own:
+            continue
+        if type(_script_boxstyle(p)) not in _DEFAULT_CENTERED_STYLES:
+            continue
+        setattr(p, _BBOX_TEXT, t)
+        _boxstyle_set(p, centering="glyph")
+        setattr(p, _IMPLICIT_CENTERING, True)
+        setattr(fig, _IMPLICIT_ANY, True)
+
+
+# ---------------------------------------------------------------------------
 # 图例项（legend_text）= 一段文字 + 一个条目。文字那半**逐条镜像** text 的
 # handler / restore（同一份实现，不抄第二遍）；条目那半是自己的：示意线
 # 样式、绑定、隐藏。`visible` 被条目级的实现盖掉——隐藏一个图例项是把整项
@@ -7184,6 +7254,9 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                 for _nk in _members:
                     dirty_groups.update(owner.get(_nk, ()))
 
+    # 项目默认的居中先撤回，整轮落定后再按这一轮重新带上（见 `_default_centering_apply`）
+    _default_centering_clear(state.fig)
+
     # 上次应用、这次不在 → 恢复原值（originals 存的是本地坐标，与几何无关）。
     # 上一轮还原失败的键（`state.unrestored`）还在 applied 里，于是这里天然重试
     for key in list(state.applied):
@@ -7499,6 +7572,8 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
     # 改动与还原都已落定，此刻派生出来的才是「这一次改完之后」的样子。
     _sync_standalone_colorbars(state)
     legendmodel.sync_legends(state)
+    # 图例重建换掉了文字对象：项目默认的居中要在它之后带上
+    _default_centering_apply(state, new)
 
     # 矩形尺寸和位置是同一个几何模型。xlim / invert 与它们同档、顺序可能在后：
     # 在整轮落定后按当前轴重算一次，避免热态留着上一轮的宽高。布局引擎每次 draw

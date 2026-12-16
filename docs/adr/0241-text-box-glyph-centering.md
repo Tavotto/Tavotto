@@ -46,6 +46,18 @@ descent 至少取 `"lp"` 的下沿，mathtext 下标、括号还会更深。大�
 新旧项目靠文档里一个项目级字段区分：`text_box_centering: "glyph" | "layout"`，新建项目写 `"glyph"`；字段缺失 = `"layout"`
 （旧项目）。按 ADR 0238，旧版本读到这个未知字段原样保留、不报错。
 
+**到引擎的路**（分期 3 实测后定）：引擎看不见文档，它只认每张图的 override 列表——热态、全量重放、缓存身份、
+修改后的 .py 与它的自检都以这份列表为准。所以项目字段由前端展开成每张图一条图级 override
+`figure.text_box_centering = "glyph"`（与 ADR 0098 的 `figure.frame` 同一种做法），不另开请求字段：
+
+* 引擎每轮 apply 先撤回上一轮项目默认带上的居中，整轮落定（含图例重建）后再按此刻的图重新带上：图里脚本原样是
+  **普通** `round` / `square` 的框（确切类型；在 Tavotto 里现建的框也是），且这一轮没有单个框 `bbox_centering` 的。
+  单个框采原样时永远采到脚本原样，撤掉它就回到项目默认——热态 == 全量重放。
+* 修改后的 .py：块末尾一句 `_bbox_default(fig)`，同一个判据（块里另记「这个框自己写过居中」）。值是 `layout`、
+  或图上没有看得见的底框时这一条不写——新项目里一张没有底框的图，导出的脚本仍是原样。
+* 零 override 时引擎不碰图：原生对比（Compatibility Guardian 的 `stage_fidelity`、夜跑像素基线）照旧逐像素比原生
+  matplotlib，**不需要豁免**（初稿 §五 的「按项目字段跳过背景框 patch」作废）。
+
 ### 三、单个框的开关
 
 背景框一节加一个开关「文字上下居中」（override `bbox_centering`，取值 `glyph` / `layout`，缺省跟项目字段）。文案、位置先过
@@ -69,8 +81,8 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 
 ### 五、对比与看护
 
-* Compatibility Guardian 与「和 matplotlib 原样输出逐像素比」的夜跑：新项目的背景框本来就与原生 matplotlib 不同，比对时按
-  `text_box_centering` 跳过背景框 patch（只这一类，文字本身照比）。
+* Compatibility Guardian 与「和 matplotlib 原样输出逐像素比」的夜跑：比的是**零 override** 的渲染
+  （`scripts/ci/compat_matrix.py::stage_fidelity`），项目默认是一条 override、不在其中，不需要豁免（见「二」）。
 * 用例（分期 2 落地的样子）：西文 / 多行 / 公式下标的几何——框中线与大写字母中线差 ≤ 1.1 px（含墨迹取整），墨迹全在框内，
   框只长不缩；阿拉伯文退回原样；PNG（72 / 300 dpi）/ SVG / PDF 真存一次框的挪动量一致（±0.4 pt：3.8 / 3.10 的 SVG
   按自己的量字排排版框，比 Agg 差 0.38 pt）；引擎 ↔ 块画出来的框逐像素对拍，含中文、自定义样式开关、三条任意先后、
@@ -85,7 +97,7 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 * 修改后的 .py：`scriptadjust.WRITES` 表态（`test_every_override_key_has_taken_a_side`）、`_RUNTIME` 块与 `_bbox` 对拍。
 * 前端：`web/src/lib/textEffects.ts` 的 `bbox_visible` 组、`inspector/presentation/roleProfiles.ts` / `foldSummary.ts`、
   i18n 两份 `inspector.json`。
-* 比对：Compatibility Guardian、夜跑像素基线（只豁免背景框 patch）。
+* 比对：Compatibility Guardian、夜跑像素基线（零 override 比对，不需要豁免，见「二」）。
 
 ## 待维护者裁决（2026-12-15 已按推荐定）
 
@@ -109,6 +121,9 @@ agy 再给维护者看真页面；不撑大现有卡片，塞进背景框已有�
 1. 单独先修（与本 ADR 无关、不等它）：`_boxstyle_set` / 块 `_bbox` 改内边距保留原框样式类型。
 2. 引擎框样式类 + `bbox_centering` override + 块写回 + 同源对拍 + 用例（`engine/glyphbox.py`；manifest 行与属性栏在分期 4，
    此前没有入口写这个 override，用户看不到变化）。
-3. 项目字段 `text_box_centering` + 新建项目默认 + Guardian 比对豁免。
+3. 项目默认：3a 引擎图级 override `figure.text_box_centering` + 块 `_bbox_default` + 用例（`tests/test_text_box_project_default.py`，
+   无入口、用户看不到）；3b 前端项目字段读写与按字段给每张图落 override（新建项目仍不写 `glyph`）。
+   **新建项目写 `glyph` 这一处翻转与分期 4 的开关同一个 PR 上**：默认居中要和「能关」一起到用户手里，那个 PR 带发版说明。
+   性能（本机 3.11，最小值）：每个居中的框每次绘制约多 0.1–0.6 ms（单行文字只量一次排版框），50 个框约多 4–25 ms。
 4. 属性栏开关（agy 审 → 维护者看真页面）。
 5. 发版后回信 TVM-R4SA。
