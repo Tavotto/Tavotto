@@ -1,6 +1,8 @@
 """逐段解析的性质测试（用户 2026-11-05 裁决「逐段解析」，ADR 0009 §1b；Codex #1757 三轮绕过的那一类）。
 
-主语：**桥放行的路径，系统真正走过的那条路上没有凭据类对象、且（显式根一档）落点在根内**。不是只钉 Codex 给的几个
+主语：**桥放行的路径，系统真正走过的那条路上没有凭据类对象、且（显式根一档）落点在根内**；
+第三档 `desktop_union`（ADR 0009 §1c，宿主给了空文件夹 + 桌面项目）：放行的路径落点只能在宿主空文件夹或桌面项目之内
+（不凭空多出第三处），落在桌面项目里的还要沿途无凭据对象；宿主空文件夹里的路径一律放行（并集不收回原有范围）。不是只钉 Codex 给的几个
 构造：固定种子随机生成含目录 / 文件 / 符号链接（链接名是凭据名、凭据名本身是目录、`..` 跨链接、指进 `~/.ssh`、
 成环）的小目录树与随机路径，逐组断言。参照解析器（`_reference_walk`）与桥的实现分开写，并且每组先拿内核核对
 它：参照的落点必须与 `os.path.realpath` 一致、文件存在时 inode 相同——参照错了这条测试自己先红，不会替桥作证。
@@ -102,7 +104,7 @@ def _gen_case(rng: random.Random):
 
 
 def _build(base: Path, home: Path, ops) -> None:
-    base.mkdir(parents=True)
+    base.mkdir(parents=True, exist_ok=True)
     for op in ops:
         kind, rel = op[0], op[1]
         if kind == "ssh":
@@ -185,6 +187,13 @@ def _check_case(case, workdir: Path, home: Path, mode: str, monkeypatch) -> tupl
     """返回 (违例描述 | None, 这组的类别)。类别用来证明生成器真的造出了该拦的形状（反空）：
     `refused_bad` = 桥拒了、而参照确认那条路确实碰凭据 / 越根。"""
     ops, parts, absolute = case
+    if mode == "desktop_union":
+        # 宿主给的是一个**空**文件夹 b（初始化时冻结为空），桌面项目是 a；树在初始化之后才建出来（冻结的意义）
+        (workdir / "b").mkdir(parents=True)
+        monkeypatch.setenv(WORKSPACE_ENVS[0], str(workdir / "b"))
+        bridge._ROOT_AUTHORITY.reset()
+        bridge._ROOT_AUTHORITY.set_desktop_provider(lambda: [str(workdir / "a")])
+        bridge._ROOT_AUTHORITY.observe_client("2025-11-25", {}, {"name": "wb"})
     _build(workdir, home, ops)
     if mode == "explicit_roots":
         monkeypatch.setenv(ROOTS_ENV, str(workdir / "a"))
@@ -200,6 +209,14 @@ def _check_case(case, workdir: Path, home: Path, mode: str, monkeypatch) -> tupl
     real = os.path.realpath(raw)
     if mode == "local":
         bad = [p for p in [*visited, real] if _denied(home, p)]
+    elif mode == "desktop_union":
+        a_root, b_root = os.path.realpath(str(workdir / "a")), os.path.realpath(str(workdir / "b"))
+        if bridge._within(real, b_root):
+            bad = []
+        elif bridge._within(real, a_root):
+            bad = [p for p in [*visited, real] if _denied(home, p)]
+        else:
+            bad = [real]  # 既不在宿主空文件夹、也不在桌面项目：放行就是凭空多出了第三处
     else:
         root = os.path.realpath(str(workdir / "a"))
         bad = [] if bridge._within(real, root) else [real]
@@ -208,6 +225,8 @@ def _check_case(case, workdir: Path, home: Path, mode: str, monkeypatch) -> tupl
         allowed = bridge._argv_path_escapes(raw, roots_now, None) is None
     else:
         allowed = bridge._argv_path_escapes(rel, roots_now, [str(workdir)]) is None
+    if mode == "desktop_union" and bridge._within(real, b_root) and not allowed:
+        return f"并集收回了原有范围：宿主空文件夹里的路径 {rel!r} 被拒", ""
     if allowed and bad:
         what = "经过凭据对象" if mode == "local" else "越出根"
         return f"放行了{what}的路径 {rel!r}（绝对={absolute}）：{bad}", ""
@@ -234,8 +253,12 @@ def _shrink(case, fails):
     return ops, parts, absolute
 
 
-@pytest.mark.parametrize("mode", ["local", "explicit_roots"])
+@pytest.mark.parametrize("mode", ["local", "explicit_roots", "desktop_union"])
 def test_allowed_paths_never_pass_through_a_credential_or_leave_the_root(home, monkeypatch, mode):
+    monkeypatch.setattr(roots, "DESKTOP_QUERY_TTL_S", 0.0)
+    if mode == "desktop_union":
+        # 本组用例会换掉授权对象的桌面回调；先登记一次还原
+        monkeypatch.setattr(bridge._ROOT_AUTHORITY, "_desktop_provider", None, raising=True)
     if mode == "local":
         monkeypatch.setenv(SCOPE_ENV, SCOPE_LOCAL)
         bridge._ROOT_AUTHORITY.reset()
