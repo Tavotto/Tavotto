@@ -137,12 +137,13 @@ describe('触发', () => {
     expect(current()).toBeNull()
   })
 
-  it('第一次多选 → multi_select；第一次进快速编辑 → fast_edit_entered', () => {
+  it('第一次多选 → multi_select；进快速编辑不再出 fast_edit_entered（保存位置由顶部状态说）', () => {
     useSelectionStore.getState().set(['a', 'b'])
     expect(current()).toBe('multi_select')
     useHintStore.getState().dismiss()
     emitActivity({ kind: 'workspace.mode_changed', mode: 'fast_edit' })
-    expect(current()).toBe('fast_edit_entered')
+    expect(current()).toBeNull()
+    expect(hintSeen('fast_edit_entered')).toBe(false)
   })
 
   it('第一次出现问题 → problem_found（盯的是检查结果，不是动作）', () => {
@@ -279,10 +280,11 @@ describe('layout_page_bounds：第一次进入多图排版', () => {
   })
 
   it('同一时刻只一条：轨上的提示占着槽位时它让位；两个事件相邻只显示一条', () => {
-    useWorkspaceStore.getState().enterFastEdit('a') // fast_edit_entered 占着槽位
-    expect(current()).toBe('fast_edit_entered')
+    useWorkspaceStore.getState().enterFastEdit('a')
+    showHint('multi_select') // 先占着槽位
+    expect(current()).toBe('multi_select')
     enteredLayout()
-    expect(current()).toBe('fast_edit_entered')
+    expect(current()).toBe('multi_select')
     expect(seen()).toBe(false)
   })
 
