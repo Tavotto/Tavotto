@@ -236,7 +236,7 @@ describe('按批注重改', () => {
 
     getChangePlan.mockResolvedValue({ plan_id: 'p2', state: 'running', phase: 'model' })
     await cps().revise(key)
-    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000 + 5000)
     expect(cps().entries[key].reviseError?.code).toBe(POLL_TIMEOUT)
     expect(cps().entries[key].revising).toBeUndefined()
   })
