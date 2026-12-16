@@ -405,8 +405,7 @@ test('legend, font and figure size survive writing the original and reopening it
   expect(Math.abs(after.aspect - before.aspect)).toBeLessThan(.005)
 
   // 几何相同不保证公式与周围文字的顺序相同：重开后也核对图例文本本身。
-  const label = page.locator('[data-element-svg] [id="axes_0.legend.texts_0"]')
-  const labelRect = (await label.boundingBox())!
+  const labelRect = await box(page, 'axes_0.legend.texts_0')
   await page.mouse.click(labelRect.x + labelRect.width / 2, labelRect.y + labelRect.height / 2)
   const field = page.locator('[data-prop="text"] [data-rich-text="field"]')
   await expect(field.locator('[data-rt-math] [data-math-state="ok"]')).toHaveCount(1, { timeout: 60_000 })
@@ -424,8 +423,8 @@ test('selecting a legend formula and leaving it without typing does not edit its
   await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
   await expect(page.locator('[data-element-svg] > svg')).toBeVisible({ timeout: 90_000 })
   await expect(page.locator('[data-display]')).toHaveAttribute('data-display', 'exact', { timeout: 90_000 })
-  const label = page.locator('[data-element-svg] [id="axes_0.legend.texts_0"]')
-  const rect = (await label.boundingBox())!
+  // 自动重画的图幅提交可能更换 SVG，在同一帧取当前唯一节点与非空矩形。
+  const rect = await box(page, 'axes_0.legend.texts_0')
   await page.mouse.click(rect.x + rect.width * .5, rect.y + rect.height * .5)
   const field = page.locator('[data-prop="text"] [data-rich-text="field"]')
   await expect(field).toBeVisible({ timeout: 15_000 })
