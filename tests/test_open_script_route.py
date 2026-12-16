@@ -524,3 +524,30 @@ def test_registry_probe_runs_the_exact_script_name(tmp_path):
         assert "plot.py" not in registry["scripts"]
     finally:
         m.close_project(project_id, wait=True)
+
+
+
+def test_dependency_endpoints_preserve_the_exact_script_name(tmp_path):
+    from tavotto import app as m
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": "pass\n"})
+    client = m.app.test_client()
+    opened = client.post("/api/projects/open", json={"path": str(figs)})
+    assert opened.status_code == 200
+    project_id = opened.get_json()["id"]
+    try:
+        resp = client.get(
+            "/api/engine/dependencies",
+            query_string={"pj": project_id, "script": " plot.py"},
+        )
+        assert resp.status_code == 200
+
+        skip_resp = client.post(
+            "/api/engine/dependencies/skip",
+            query_string={"pj": project_id},
+            json={"script": " plot.py"},
+        )
+        assert skip_resp.status_code == 200
+        assert skip_resp.get_json() == {"ok": True, "script": " plot.py", "skipped": True}
+    finally:
+        m.close_project(project_id, wait=True)

@@ -23278,7 +23278,7 @@ def _project_script(raw: str) -> str:
     （CodeQL #470 三条 py/path-injection 的处置：不再拿原串重拼）。
     """
     ctx = current_ctx()
-    raw = str(raw or "").strip()
+    raw = _raw_script_name(raw)
     if not raw:
         raise _ScriptRejected("script_not_found", 404, raw)
     real = engine_projectenv.contained_path(ctx.path, raw)
