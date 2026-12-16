@@ -631,29 +631,28 @@
     }
    },
    "expected": {
-    "confirm": [
-     {
-      "condition": "",
-      "id": "a",
+    "confirm": [],
+    "rules": {
+     "min_line_width_pt": {
+      "fact_id": "a",
+      "qualifier": "min",
       "quote": "Quote a",
-      "relation": "gte",
-      "source": {
-       "coverage": "journal_specific",
-       "kind": "html",
-       "retrieved": "2026-11-15",
-       "url": "https://example.invalid/guide"
-      },
+      "src": "v2:s1:journal",
       "stage": "any",
       "strength": "unspecified",
-      "subject": "min_line_width",
-      "unit": "pt",
       "value": 2
      }
-    ],
-    "rules": {},
-    "sources": {}
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
    },
-   "id": "line-width-unspecified-listed-not-folded"
+   "id": "line-width-unspecified-folds"
   },
   {
    "bundle": {
@@ -948,29 +947,28 @@
     }
    },
    "expected": {
-    "confirm": [
-     {
-      "condition": "",
-      "id": "a",
+    "confirm": [],
+    "rules": {
+     "min_raster_dpi": {
+      "fact_id": "a",
+      "qualifier": "min",
       "quote": "Quote a",
-      "relation": "gte",
-      "source": {
-       "coverage": "journal_specific",
-       "kind": "html",
-       "retrieved": "2026-11-15",
-       "url": "https://example.invalid/guide"
-      },
+      "src": "v2:s1:journal",
       "stage": "any",
       "strength": "unspecified",
-      "subject": "raster_dpi",
-      "unit": "dpi",
       "value": 300
      }
-    ],
-    "rules": {},
-    "sources": {}
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
    },
-   "id": "unspecified-strength-is-listed-not-folded"
+   "id": "unspecified-strength-folds"
   },
   {
    "bundle": {
@@ -2102,7 +2100,7 @@
       "relation": "gte",
       "source": "s1",
       "stage": "unknown",
-      "strength": "unspecified",
+      "strength": "example",
       "subject": "raster_dpi",
       "unit": "dpi",
       "value": 300
@@ -2132,12 +2130,122 @@
     }
    },
    "expected": {
+    "confirm": [],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "kind-strength-gates-the-fold"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "conditions": {
+       "column": "single"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 88.9
+     },
+     {
+      "conditions": {
+       "column": "double"
+      },
+      "id": "b",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "in",
+      "value": 7.16
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "rules": {
+     "widths_mm.double": {
+      "fact_id": "b",
+      "qualifier": "exact",
+      "quote": "Quote b",
+      "src": "v2:s1:journal",
+      "stage": "any",
+      "strength": "unspecified",
+      "value": 181.9
+     },
+     "widths_mm.single": {
+      "fact_id": "a",
+      "qualifier": "exact",
+      "quote": "Quote a",
+      "src": "v2:s1:journal",
+      "stage": "any",
+      "strength": "unspecified",
+      "value": 88.9
+     }
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "id": "column-width-folds-per-column"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "condition_text": "Quote a",
+      "conditions": {
+       "column": "single"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 88.9
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
     "confirm": [
      {
-      "condition": "",
-      "id": "b",
-      "quote": "Quote b",
-      "relation": "gte",
+      "condition": "Quote a",
+      "id": "a",
+      "quote": "Quote a",
+      "relation": "eq",
       "source": {
        "coverage": "journal_specific",
        "kind": "html",
@@ -2146,15 +2254,298 @@
       },
       "stage": "any",
       "strength": "unspecified",
-      "subject": "raster_dpi",
-      "unit": "dpi",
-      "value": 300
+      "subject": "width",
+      "unit": "mm",
+      "value": 88.9
      }
     ],
     "rules": {},
     "sources": {}
    },
-   "id": "kind-strength-gates-the-fold"
+   "id": "column-width-with-condition-text-confirms"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "conditions": {
+       "article_type": "Letters",
+       "column": "single"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 85
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "condition": "",
+      "id": "a",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-11-15",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 85
+     }
+    ],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "column-width-with-extra-condition-confirms"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "conditions": {
+       "column": "one_half"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 120
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "condition": "",
+      "id": "a",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-11-15",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 120
+     }
+    ],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "column-width-one-half-does-not-fold"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "conditions": {
+       "column": "double"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "lte",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 182
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [
+     {
+      "condition": "",
+      "id": "a",
+      "quote": "Quote a",
+      "relation": "lte",
+      "source": {
+       "coverage": "journal_specific",
+       "kind": "html",
+       "retrieved": "2026-11-15",
+       "url": "https://example.invalid/guide"
+      },
+      "stage": "any",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 182
+     }
+    ],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "column-width-max-does-not-fold"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "interval",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "recommended",
+      "subject": "font_size",
+      "unit": "pt",
+      "value": {
+       "lower": 9,
+       "lower_inclusive": true,
+       "upper": 10,
+       "upper_inclusive": true
+      }
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "rules": {
+     "min_effective_font_size_pt": {
+      "fact_id": "a",
+      "qualifier": "recommended",
+      "quote": "Quote a",
+      "src": "v2:s1:journal",
+      "stage": "any",
+      "strength": "recommended",
+      "value": 9
+     }
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "id": "font-interval-lower-bound-is-a-recommendation"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "condition_text": "Quote a",
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "interval",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "recommended",
+      "subject": "font_size",
+      "unit": "pt",
+      "value": {
+       "lower": 9,
+       "lower_inclusive": true,
+       "upper": 10,
+       "upper_inclusive": true
+      }
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "font-interval-with-condition-text-does-not-fold"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "interval",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "recommended",
+      "subject": "font_size",
+      "unit": "pt",
+      "value": {
+       "lower": 9,
+       "lower_inclusive": false,
+       "upper": 10,
+       "upper_inclusive": true
+      }
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "rules": {},
+    "sources": {}
+   },
+   "id": "font-interval-open-lower-does-not-fold"
   }
  ]
 }

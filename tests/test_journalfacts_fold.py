@@ -54,9 +54,7 @@ def test_unconditional_minimum_line_width_folds_into_a_v1_shaped_rule():
         "dpi-eq-is-not-a-minimum",
         "line-width-with-condition-text-confirms",
         "line-width-eq-is-not-a-minimum",
-        "line-width-unspecified-listed-not-folded",
         "width-in-with-text-condition-confirms",
-        "unspecified-strength-is-listed-not-folded",
     ],
 )
 def test_conditional_or_unjudgeable_never_folds_but_is_listed_for_confirmation(name):
@@ -410,9 +408,8 @@ def test_kind_floor_coexists_with_the_unconditional_floor_and_strength_gates_it(
         "min_raster_dpi_line_art": 600,
     }
     gated = _case("kind-strength-gates-the-fold")
-    assert gated["rules"] == {} and [r["id"] for r in gated["confirm"]] == [
-        "b"
-    ]  # unspecified 只进确认
+    # 举例 / 通常 / 允许都不折；分辨率的举例也不进确认（unspecified 2026-12-16 起折叠，见 test_unspecified_strength_folds）
+    assert gated["rules"] == {} and gated["confirm"] == []
 
 
 def test_kind_floors_pass_the_v1_validator_and_reach_the_preflight_per_kind():
@@ -489,3 +486,73 @@ def test_submission_check_lists_the_new_paths_as_unmapped_rows_without_error():
     rows = submissioncheck._v1_rows("j", cat)
     kinds = [r for r in rows if r["origin"]["path"].startswith("min_raster_dpi_")]
     assert len(kinds) == 3 and all(r["check"] is None for r in kinds)
+
+
+# ---- 维护者 2026-12-16「按你说的办」：没说语气的也折、按栏的宽度、字号区间的下界作建议 ----
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "value"),
+    [
+        ("unspecified-strength-folds", "min_raster_dpi", 300),
+        ("line-width-unspecified-folds", "min_line_width_pt", 2),
+    ],
+)
+def test_unspecified_strength_folds(name, path, value):
+    out = _case(name)
+    assert {k: v["value"] for k, v in out["rules"].items()} == {path: value} and out["confirm"] == []
+    assert out["rules"][path]["strength"] == "unspecified"  # 语气照原文记，界面不标成「建议」
+
+
+def test_column_widths_fold_per_column_and_inches_become_mm():
+    out = _case("column-width-folds-per-column")
+    assert {k: (v["value"], v["qualifier"]) for k, v in out["rules"].items()} == {
+        "widths_mm.single": (88.9, "exact"),
+        "widths_mm.double": (181.9, "exact"),  # 7.16 in
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "column-width-with-condition-text-confirms",
+        "column-width-with-extra-condition-confirms",
+        "column-width-one-half-does-not-fold",
+        "column-width-max-does-not-fold",
+    ],
+)
+def test_column_width_fold_is_narrow(name):
+    out = _case(name)
+    assert out["rules"] == {} and len(out["confirm"]) == 1
+
+
+def test_font_interval_lower_bound_is_only_a_recommendation():
+    out = _case("font-interval-lower-bound-is-a-recommendation")
+    rule = out["rules"]["min_effective_font_size_pt"]
+    assert (rule["value"], rule["qualifier"]) == (9, "recommended")
+    for name in ("font-interval-with-condition-text-does-not-fold", "font-interval-open-lower-does-not-fold"):
+        assert _case(name)["rules"] == {}
+
+
+def _override_of(out):
+    cat = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"v2": {"label": "v2"}},
+        "journals": {"v2": {"label": "v2", "publisher": "v2", "sources": out["sources"], "rules": out["rules"]}},
+    }
+    journals.validate_catalog(cat)
+    return journals.journal_override("v2", cat)
+
+
+def test_new_folds_reach_the_override_as_warn_at_most_and_font_only_advises():
+    """栏宽进 widths_mm（page-width 抬到 warn）、字号下界只成建议性提示（不进 min_effective_font_size_pt 判据）。
+    最多 warn：不拦导出（只有 error 拦）。"""
+    cols = _override_of(_case("column-width-folds-per-column"))
+    assert cols["widths_mm"] == {"single": 88.9, "double": 181.9}
+    assert cols["severity"]["page-width"] == "warn"
+    font = _override_of(_case("font-interval-lower-bound-is-a-recommendation"))
+    assert "min_effective_font_size_pt" not in font
+    assert [(a["role"], a["value_pt"]) for a in font["advisories"]] == [("body_min", 9)]
+    dpi = _override_of(_case("unspecified-strength-folds"))
+    assert dpi["min_raster_dpi"] == 300 and dpi.get("severity", {}).get("raster-dpi") != "error"  # 底里本来就是 warn
