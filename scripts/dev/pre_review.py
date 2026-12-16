@@ -322,19 +322,35 @@ def load_pairs(path: Path) -> list[dict]:
 
 
 _TOKEN = re.compile(r"`([^`\s]+)`")
-_PATHISH = re.compile(r"^[\w./@\-]+\.(?:py|ts|tsx|js|rs|json|yaml|yml|md)$")
+# 总表里的文件写法：带扩展名的路径（含 pyproject.toml / requirements.txt / .mjs 等），或「目录/模块.符号」
+# （如 engine/changeplan.MAX_INSTRUCTION_CHARS → 按模块 engine/changeplan 匹配任意扩展名的源文件）
+_EXTS = "py|pyi|ts|tsx|js|mjs|cjs|rs|json|yaml|yml|md|toml|txt|cfg|ini|css|html|ps1|sh|lock|R|r"
+_PATHISH = re.compile(rf"^[\w./@\-]+\.(?:{_EXTS})$")
+_MODULE_QUALIFIED = re.compile(r"^((?:[\w@\-]+/)+[\w\-]+)\.[A-Za-z_]\w*$")
 
 
 def _path_tokens(cell: str) -> list[str]:
+    """反引号里的文件写法统一成可匹配的 token：路径原样；「目录/模块.符号」记成 ``模块路径.*``（任意扩展名）。"""
     toks = []
     for t in _TOKEN.findall(cell):
         t = t.split("::")[0].split("(")[0].rstrip(",;。")
-        if _PATHISH.match(t) and t not in toks:
-            toks.append(t)
+        if _PATHISH.match(t):
+            tok = t
+        else:
+            m = _MODULE_QUALIFIED.match(t)
+            if not m:
+                continue
+            tok = m.group(1) + ".*"
+        if tok not in toks:
+            toks.append(tok)
     return toks
 
 
 def _token_hits(token: str, path: str) -> bool:
+    if token.endswith(".*"):
+        stem = token[:-2]
+        base = path.rsplit(".", 1)[0] if "." in path.rsplit("/", 1)[-1] else path
+        return base == stem or base.endswith("/" + stem)
     return path == token or path.endswith("/" + token)
 
 
