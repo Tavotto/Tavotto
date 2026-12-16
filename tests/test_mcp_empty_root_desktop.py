@@ -422,7 +422,8 @@ def test_a_slow_desktop_is_asked_with_a_short_timeout_and_degrades_silently(worl
     monkeypatch.setattr(session_client, "query_open_projects", timed_out)
     bridge._ROOT_AUTHORITY.observe_client("2025-11-25", {}, {"name": "workbuddy"})
     _assert_degraded(world)
-    assert len(seen) == 1 and seen[0] is not None and 0 < seen[0] <= 2.0  # 只问一次，且等待上限是秒级
+    # 只问一次，且等待上限是秒级
+    assert len(seen) == 1 and seen[0] is not None and 0 < seen[0] <= 2.0
 
 
 def test_a_provider_that_raises_is_silent_degradation(world):
