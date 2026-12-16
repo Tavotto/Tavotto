@@ -3175,8 +3175,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
         if x_is_date:
             L.append("        ax.xaxis_date()")
-        if recipe.scale == "log_x":
+        if recipe.scale in ("log_x", "log_xy"):
             L.append('        ax.set_xscale("log")')
+        if recipe.scale in ("log_y", "log_xy"):
+            L.append('        ax.set_yscale("log")')
         L += [
             "        mine = [i for i in range(len(YS)) if PANELS[i] == k]",
             "        if len(mine) > 1:",

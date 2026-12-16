@@ -77,3 +77,60 @@ def test_prepared_table_suggestion_reaches_the_recommended_chart(project):
     """端到端的一半：整理好的表 + 模型建议 `y_scale=log` → 推荐图是对数纵轴（与 `answers.y_scale` 同一条路）。"""
     out = out_of(project, GROWTH, **P.merge_suggested({}, {"y": "control", "y_scale": "log"}))
     assert scales(out)[out["items"][0]["title_code"]] == "log_y"
+
+
+WIDE = "time_s,temp_C,pressure_kPa\n" + "".join(
+    f"{t},{20 + 3 * t:.1f},{100 + 7 * t:.1f}\n" for t in range(1, 9)
+)
+
+
+def test_faceted_trend_honours_log_y_request(project):
+    """宽表分格趋势（`trend_facets`）也照 `y_scale` 画对数纵轴（Codex P1，PR #3014）。"""
+    out = out_of(project, WIDE, y_scale="log")
+    first = out["items"][0]
+    assert first["title_code"] == "trend_facets"
+    assert first["values"]["scale"] == "log_y"
+    assert out["roles"]["y_scale"] == "log" and "y_scale_note" not in out["roles"]
+
+
+def test_faceted_trend_nonpositive_falls_back_to_linear(project):
+    text = "time_s,temp_C,pressure_kPa\n" + "".join(
+        f"{t},{(t - 3) * 2.0:.1f},{100 + 7 * t:.1f}\n" for t in range(1, 9)
+    )
+    out = out_of(project, text, y_scale="log")
+    first = out["items"][0]
+    assert first["title_code"] == "trend_facets"
+    assert first["values"].get("scale", "linear") == "linear"
+    assert out["roles"]["y_scale"] == "linear" and out["roles"]["y_scale_note"] == "nonpositive"
+
+
+def test_faceted_trend_without_request_stays_linear(project):
+    out = out_of(project, WIDE)
+    assert out["items"][0]["values"].get("scale", "linear") == "linear"
+    assert "y_scale" not in out["roles"]
+
+
+def _long(neg_group):
+    rows = []
+    for g in range(13):
+        for t in range(1, 7):
+            y = -1.0 if (g == neg_group and t == 3) else 2.0**t + g
+            rows.append(f"{t},cond{g},{y}")
+    return "time_h,condition,od\n" + "\n".join(rows) + "\n"
+
+
+def _long_out(project, text, **answers):
+    out = out_of(project, text, y_scale="log", **answers)
+    return out
+
+
+def test_excluded_nonpositive_group_does_not_block_log(project):
+    """被选水平里全 > 0，没画的 cond12 有负数：照画对数（Codex P2，PR #3014）。"""
+    out = _long_out(project, _long(12), group="condition", group_keep=["cond0", "cond1"])
+    assert out["roles"]["y_scale"] == "log" and "y_scale_note" not in out["roles"]
+    assert {s for c, s in scales(out).items() if c in TREND} == {"log_y"}
+
+
+def test_selected_nonpositive_group_still_falls_back(project):
+    out = _long_out(project, _long(1), group="condition", group_keep=["cond0", "cond1"])
+    assert out["roles"]["y_scale"] == "linear" and out["roles"]["y_scale_note"] == "nonpositive"

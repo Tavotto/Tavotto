@@ -1373,7 +1373,7 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
         )
         or recipe.stack
         or recipe.numcat
-        or recipe.scale not in ("linear", "log_x")
+        or recipe.scale not in ("linear", "log_x", "log_y", "log_xy")
     ):
         return [Problem("roles_invalid", "panels")]
     return []
@@ -4155,22 +4155,26 @@ Y_SCALE_PICKS = ("log", "linear")
 
 def _ys_positive(
     values: adf.DataSummary | None,
-    roles: _Roles,
+    ys: tuple[str, ...] | list[str],
     cells: dict[str, CellRule] | None,
     entry: adf.TableEntry,
+    keep: tuple[str, ...] = (),
+    keep_column: str | None = None,
 ) -> bool | None:
     """画出来的纵轴值是不是全部 > 0（对数纵轴的前提，与 `validate_recipe` 的 `log_nonpositive` 同一口径）。True / False；读不到取值（没有行数据又不是大表）= None。
-    夹着文字的格子先套上用户定的处理规则（与 `_geometric_x` 同理）；大表只看概览扫描留下的每列最小值。"""
+    夹着文字的格子先套上用户定的处理规则（与 `_geometric_x` 同理）；只画分组列的几个水平（`keep`）时只看被选水平的行（没画的水平里的 0 / 负数不挡对数）；大表只看概览扫描留下的每列最小值。"""
     if values is not None and values.rows:
-        rules = [cells[c].args() for c in roles.ys if c in (cells or {})]
+        if keep and keep_column is not None and keep_column in values.columns:
+            values = levels_kept(values, keep_column, keep)
+        rules = [cells[c].args() for c in ys if c in (cells or {})]
         if rules:
             rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
             values = replace(values, rows=rows)
         v = _Values(values)
-        return all(y > 0 for c in roles.ys for y in v.nums(c) if y is not None)
+        return all(y > 0 for c in ys for y in v.nums(c) if y is not None)
     large = entry.summary.large
     if large is not None:
-        los = [large.stats[c].lo if c in large.stats else None for c in roles.ys]
+        los = [large.stats[c].lo if c in large.stats else None for c in ys]
         return None if any(lo is None for lo in los) else all(lo > 0 for lo in los)
     return None
 
@@ -4643,6 +4647,8 @@ def _panel_candidates(
     confirmed: Confirmed,
     values: adf.DataSummary,
     rest: tuple[str, ...],
+    cells: dict[str, CellRule] | None = None,
+    y_scale: str | None = None,
 ) -> Candidates | None:
     """上下分格的点 + 折线（与 `line_points` 同一套图元）；经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则）。"""
     x, ys, panels = found
@@ -4665,6 +4671,16 @@ def _panel_candidates(
         ),
         panels=panels,
     )
+    # 纵轴刻度（与 `candidates_for` 趋势类同一口径）：每格各自对数纵轴；画出来的值全部 > 0 才真画，否则线性并报 `y_scale_note`
+    if y_scale in Y_SCALE_PICKS:
+        positive = _ys_positive(values, ys, cells, entry)
+        if y_scale == "log" and positive is True:
+            rec = replace(rec, scale="log_y")
+            roles["y_scale"] = "log"
+        elif y_scale == "log" and positive is False:
+            roles["y_scale"], roles["y_scale_note"] = "linear", "nonpositive"
+        elif y_scale == "linear" and positive is True:
+            roles["y_scale"] = "linear"
     problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
     if problems:
         return None
@@ -4828,6 +4844,8 @@ def default_candidates(
             confirmed=confirmed,
             values=values,
             rest=tuple(values.columns[1:]),
+            cells=cells,
+            y_scale=picks.get("y_scale"),
         )
         if as_panels:
             return as_panels
@@ -5174,7 +5192,7 @@ def default_candidates(
     log_y_on = False
     y_pref = picks.get("y_scale")
     if y_pref in Y_SCALE_PICKS and view_entry is entry and "trend" in ok_families:
-        positive = _ys_positive(values, roles, cells, entry)
+        positive = _ys_positive(values, roles.ys, cells, entry, keep, roles.subset)
         if y_pref == "log" and positive is True:
             log_y_on, role_info["y_scale"] = True, "log"
         elif y_pref == "log" and positive is False:
