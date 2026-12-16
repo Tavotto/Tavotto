@@ -3156,13 +3156,29 @@ def _serialize_figure_with_worker(
             companion_args.update(_supported_export_kwargs(worker, svg_fonttype="none"))
         elif text_svg is not None:
             companion_args.update(_supported_export_kwargs(worker, svg_text_path=str(text_svg)))
-    native_receipt = (
+    pinned_receipt = (
         origin_session.receipt
         if origin_session is not None
         else (
             _execution_receipt(worker, script) if engine_enginesession.is_native(worker) else None
         )
     )
+    if (
+        snapshot_only
+        and include_svg
+        and pinned_receipt is None
+        and engine_executionfact.valid_id(getattr(worker, "last_build_execution_id", None))
+    ):
+        # A document can follow a normal disk-figure edit without an explicit
+        # registry run. Pin the pair to this build in the child as well as the
+        # parent. A transparent restart is not evidence of the same execution.
+        pinned_receipt = _execution_receipt(worker, script)
+        if (
+            pinned_receipt.runtime_rejected
+            or pinned_receipt.instance != worker.last_build_execution_id
+        ):
+            raise FigureIdentityChanged(rel_id)
+        companion_args["expected_execution_id"] = pinned_receipt.instance
 
     def dispatch(args: dict) -> dict:
         nonlocal worker, stem
@@ -3215,8 +3231,8 @@ def _serialize_figure_with_worker(
     ):
         raise FigureIdentityChanged(rel_id)
     if (
-        native_receipt is not None
-        and _execution_receipt(worker, script).receipt_id != native_receipt.receipt_id
+        pinned_receipt is not None
+        and _execution_receipt(worker, script).receipt_id != pinned_receipt.receipt_id
     ):
         raise engine_exportreq.ExportRequestError(
             "export_render_failed",
@@ -3278,8 +3294,8 @@ def _serialize_figure_with_worker(
             msg = f"{rel_id}: {w}"
             if msg not in sink:
                 sink.append(msg)
-    if native_receipt is not None:
-        return _FigureSerialization(tmp, worker, script, native_receipt)
+    if pinned_receipt is not None:
+        return _FigureSerialization(tmp, worker, script, pinned_receipt)
     return tmp, worker, script
 
 
@@ -3364,6 +3380,7 @@ def _execution_source(
     with_text_svg: bool = False,
     execution_profile: str | None = None,
     existing_only: bool = False,
+    document_ref: dict | None = None,
 ):
     """候选后端的执行侧源：带 override / runtime 素材的面板 → 当次权威 worker 现画的 PDF +
     **回执**（`origin=execution`，`receipt_id` / `receipt_identity` / `patch_hash` 进 RenderPlan 的
@@ -3374,6 +3391,7 @@ def _execution_source(
 
     `execution_profile` 只由归档出处的冷回放传：重放后的第二次取会话（`include_svg` 那条）
     也必须按回执的档位解析，不能退回磁盘面板默认的 safe。
+    文档冻结传入空的 `document_ref`。只有本次成功归档的配对才能填入这个引用。
     """
     from .rendercore import sources as rc_sources
 
@@ -3498,14 +3516,43 @@ def _execution_source(
             raise engine_artifactcontext.ArtifactContextError(
                 "capture_incomplete", "The admitted Figure is no longer current."
             )
+        archive_only = False
+        if (
+            document_ref is not None
+            and snapshot_only
+            and origin is None
+            and not redraw
+            and not engine_runtimeasset.is_runtime_id(rel_id)
+            and not engine_enginesession.is_native(worker)
+            and getattr(rendered, "receipt", None) is not None
+        ):
+            ctx = _request_ctx()
+            if ctx is not None and ctx.svg_snapshot_receipts.get(rel_id) != rcpt.receipt_id:
+                # The editor, unlike an explicit script run, has not activated
+                # a current source. Admit only the execution actually observed
+                # for this worker. A document save may archive this exact pair,
+                # never advance or revoke another run's current marker.
+                if (
+                    owner is None
+                    or _svg_worker_ctx(worker) is not ctx
+                    or ctx.svg_executions.get(owner) is None
+                    or not _admit_svg_receipt(ctx, owner, worker, rcpt)
+                ):
+                    raise FigureIdentityChanged(rel_id)
+                archive_only = True
         try:
-            _save_svg_snapshot(
+            saved = _save_svg_snapshot(
                 frozen,
                 execution_owner=owner,
                 **redraw,
+                **({"archive_only": True} if archive_only else {}),
                 **_svg_input_archive_kwargs(getattr(rcpt, "captured_input_archive", None)),
             )
+            if document_ref is not None and saved is not None and saved.get("snapshot_ref"):
+                document_ref.update(saved["snapshot_ref"])
         except (ValueError, OSError):
+            if document_ref is not None:
+                raise  # The document writer preserves edits and reports the missing pair.
             LOG.info("Cannot persist export-grade SVG snapshot", exc_info=True)
     return frozen
 
@@ -3536,6 +3583,7 @@ def _save_svg_snapshot(
     execution_owner=None,
     captured_input_archive=None,
     activate: bool = False,
+    archive_only: bool = False,
 ):
     """Persist a full-quality, verified pair separately from preview caches."""
     from .engine import svgstore
@@ -3564,6 +3612,7 @@ def _save_svg_snapshot(
             storage_root=_svg_storage_root(root),
             # 缺省调用形状逐字不变（看护：test_svg_input_capture_handoff 的精确 kwargs）
             **({"activate": True} if activate else {}),
+            **({"archive_only": True} if archive_only else {}),
             **_svg_input_archive_kwargs(captured_input_archive),
         )
 
@@ -4707,19 +4756,34 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                             },
                             patches,
                         )
-                    _execution_source(
+                    # Only the immutable reference returned by this write can
+                    # identify the new pair. A concurrent current marker may
+                    # name another execution, or survive a failed save.
+                    document_ref = {}
+                    frozen = _execution_source(
                         {"id": source_id, "overrides": patches},
                         engine_exportreq.PPI_DEFAULT,
                         [],
                         Path(temporary),
                         include_svg=True,
                         snapshot_only=True,
+                        document_ref=document_ref,
                         **_artifact_kwargs(context),
                     )
-                    saved = svgstore.load(root, source_id, patch_hash, **kwargs)
+                    if document_ref and document_ref.get("receiptId") == frozen.receipt.get(
+                        "receipt_id"
+                    ):
+                        saved = svgstore.load_document_snapshot(
+                            root,
+                            document_ref,
+                            source_id=source_id,
+                            patch_hash=patch_hash,
+                            remap_fingerprint=kwargs["remap_fingerprint"],
+                            storage_root=kwargs["storage_root"],
+                        )
                     if not _snapshot_matches_redraw(
                         saved, **redraw
-                    ) or not _svg_snapshot_matches_current(root, source_id, saved):
+                    ) or not _svg_snapshot_matches_current(root, source_id, saved, exporting=True):
                         saved = None
                 if saved is not None and saved.get("snapshot_ref"):
                     obj["figureSnapshot"] = saved["snapshot_ref"]
