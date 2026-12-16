@@ -2456,5 +2456,8 @@
     "stopHint": "Stop preparing this figure; you can run it again from the canvas",
     "details": "Run details",
     "building": "Building…"
+  },
+  "menu": {
+    "needProject": "This is available once a project is open."
   }
 }

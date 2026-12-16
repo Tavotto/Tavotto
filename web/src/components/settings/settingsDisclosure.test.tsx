@@ -87,6 +87,8 @@ const proseCount = () =>
   [...body().querySelectorAll('p')].filter((p) => (p.textContent ?? '').trim().length >= 30).length
 
 beforeEach(() => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   document.body.innerHTML = ''
   vi.stubGlobal(
     'fetch',
