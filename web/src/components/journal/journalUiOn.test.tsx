@@ -83,7 +83,7 @@ describe('期刊入口已打开', () => {
     expect(document.body.querySelector('[data-spec-key-rules]')).not.toBeNull()
   })
 
-  it('期刊只给了建议字号（没有硬性最小字号）：规范页大数字写「未规定」，建议值在名字后小字，不露出底层的 0', async () => {
+  it('期刊只给了建议字号（没有硬性最小字号）：规范页大数字直接写建议值、名字后小字「建议」（维护者 2026-12-16），不露出底层的 0', async () => {
     useDocumentStore.getState().commit(literal('换期刊'), (d) => {
       d.profile = pickJournal('fx-zeta', loadCatalog(vectors.catalog), { pageW: 150 }).binding
     })
@@ -96,8 +96,8 @@ describe('期刊入口已打开', () => {
     })
     const rules = document.body.querySelector('[data-spec-key-rules]')!
     const first = rules.querySelector('div')!
-    expect(first.querySelector('dd')?.textContent).toBe('未规定')
-    expect(first.querySelector('[data-key-rule-advice]')?.textContent).toMatch(/建议 [\d.]+ pt/)
+    expect(first.querySelector('dd')?.textContent).toMatch(/^[\d.]+ pt$/)
+    expect(first.querySelector('[data-key-rule-advice]')?.textContent).toBe(' · 建议')
     // 期刊没写栏宽：显示「未规定」，不是 null
     expect(rules.textContent).not.toContain('null')
   })

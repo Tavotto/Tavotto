@@ -304,6 +304,14 @@ describe('v2-only 期刊（选刊列表，ADR 0155 §14）', () => {
     expect(JSON.stringify(binding)).not.toContain('Line art')
   })
 
+  it('v2 折出了栏宽（维护者 2026-12-16 起按栏折）：选刊时页宽跟到最近一栏；没折出栏宽 = 页宽不动', () => {
+    const rule = (value: number) => ({ value, src: 'v2:s1:journal', quote: 'One column width', qualifier: 'exact', strength: 'unspecified', stage: 'any' })
+    const cols = patch({ rules: { 'widths_mm.single': rule(88.9), 'widths_mm.double': rule(182) } })
+    expect(pickV2OnlyJournal(entry('zz-only'), cols, { pageW: 85 }).pageW).toBe(88.9)
+    expect(pickV2OnlyJournal(entry('zz-only'), cols, { pageW: 170 }).pageW).toBe(182)
+    expect(pickV2OnlyJournal(entry('zz-only'), patch(), { pageW: 85 }).pageW).toBeNull()
+  })
+
   it('v2 没有任何无条件事实：绑定照样建（只有中性底），不编造规则', () => {
     const { binding } = pickV2OnlyJournal(entry('zz-only'), patch({ rules: {}, sources: {}, confirm: [] }), { pageW: 85 })
     expect(binding.journalRef?.id).toBe('zz-only')

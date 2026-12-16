@@ -3011,7 +3011,7 @@ export default interface Resources {
       }
     },
     "profiles": {
-      "adviceHint": "建议 {{pt}} pt",
+      "adviceTag": "建议",
       "binding": {
         "builtinDefault": "通用可读性",
         "current": "当前项目使用",
@@ -3105,6 +3105,7 @@ export default interface Resources {
         "spec": "规范库",
         "style": "样式库"
       },
+      "lineArtHint": "线稿 {{value}} dpi",
       "more": "更多操作",
       "name": "名称",
       "new": "新建",

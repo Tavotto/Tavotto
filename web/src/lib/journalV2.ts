@@ -27,6 +27,8 @@ import {
   type JournalSummary,
 } from '@/lib/journals'
 import { cleanCredit } from '@/lib/journalCredit'
+import { nearestColumnWidth } from '@/lib/journalPick'
+import { derivePageColumns } from '@/lib/profile'
 import { bindingFor, builtinEntryById, type JournalPrev, type JournalRef, type SpecBinding } from '@/lib/specBinding'
 import { currentLocale, t as translate } from '@/i18n'
 import type { FigureDocument } from '@/types/document'
@@ -211,13 +213,15 @@ export function v2OnlySummaries(entries: readonly V2IndexEntry[] | null, v1Catal
 /**
  * 选一本只在 v2 里有的刊：中性底 `journal-base-v1` + v2 无条件事实折出的规则（`applyV2`，与 v1 刊同一条路径）。
  * v1 没有这本刊，所以没有任何 v1 项可沿用，也**不补默认**（「未规定不补」）；带条件的事实只在「需要你确认」。
- * 页宽不动（v2 不折栏宽）。绑定存规则与出处全文，离线重开照这份判。
+ * 页宽：v2 折出了栏宽（`widths_mm`，维护者 2026-12-16 起按栏折）就跟到离当前页宽最近的一栏（同 v1 `pickJournal`）；
+ * 没折出栏宽 = 页宽不动。只在**这次选刊**时跟；已绑定的旧项目打开时 `applyV2` 只叠规则、不动页宽。
+ * 绑定存规则与出处全文，离线重开照这份判。
  */
 export function pickV2OnlyJournal(
   entry: Pick<V2IndexEntry, 'id' | 'label'>,
   patch: V2Patch,
   ctx: { pageW: number; follow?: boolean; prev?: JournalPrev },
-): { binding: SpecBinding; pageW: null; label: string } {
+): { binding: SpecBinding; pageW: number | null; label: string } {
   const base = builtinEntryById(JOURNAL_BASE_PROFILE_ID)
   if (!base) throw new Error(`journal: ${entry.id}`)
   const retrieved =
@@ -227,7 +231,9 @@ export function pickV2OnlyJournal(
       .at(-1) ?? ''
   const ref: JournalRef = { id: entry.id, catalogRev: patch.catalog_rev, retrieved, label: entry.label }
   const bare = bindingFor(base, { journalRef: ref, journalSources: {}, journalPrev: ctx.prev, follow: ctx.follow })
-  return { binding: applyV2(bare, patch), pageW: null, label: entry.label }
+  const binding = applyV2(bare, patch)
+  const pageW = nearestColumnWidth(derivePageColumns((binding.journal ?? {}) as never), ctx.pageW)
+  return { binding, pageW, label: entry.label }
 }
 
 /** 本地端点：已验签的原文截图（只回该刊事实引用过的图） */

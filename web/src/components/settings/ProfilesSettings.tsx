@@ -196,7 +196,8 @@ function journalFieldValue(
   if (fromJournal || PLAIN_WHEN_SILENT.has(f.path)) return formatValue(raw, f.unit)
   if (f.path === 'min_effective_font_size_pt') {
     const advice = (profile.advisories as { role?: string; value_pt?: number }[] | undefined)?.find((a) => a.role === 'body_min')
-    if (advice?.value_pt != null) return `${st('unspecified')} · ${st('adviceHint', { pt: advice.value_pt })}`
+    // 期刊只给了建议值：直接写数，后面标「建议」（维护者 2026-12-16：有规定就不写「未规定」）
+    if (advice?.value_pt != null) return `${formatValue(advice.value_pt, 'pt')} · ${st('adviceTag')}`
   }
   // 底里是 null（栏宽）或 0（字号下限）= 根本不检查，只说「未规定」
   if (raw === null || raw === undefined || raw === 0) return st('unspecified')
@@ -237,15 +238,23 @@ function KeyRules({
         // 分辨率由中性底兜底（期刊没规定、或只给了建议值）：大数字「未规定」，小字写实际按多少检查
         const dpiFallback =
           journal && key === 'minDpi' && typeof raw === 'number' && journalSources?.min_raster_dpi?.affects !== 'preflight'
+        // 期刊另给了线稿的分辨率下限（ADR 0227）：小字补「线稿 N dpi」
+        const lineArtRaw = key === 'minDpi' && journal ? readPath(profile, 'min_raster_dpi_line_art') : null
+        const lineArt = typeof lineArtRaw === 'number' && lineArtRaw > 0 ? lineArtRaw : null
         return (
           <div key={key} className="flex min-w-0 flex-col-reverse gap-0.5">
             <dt className="type-caption truncate">
               {st(`field.${f.labelKey}`)}
-              {advice?.value_pt != null && <span data-key-rule-advice> · {st('adviceHint', { pt: advice.value_pt })}</span>}
+              {advice?.value_pt != null && <span data-key-rule-advice> · {st('adviceTag')}</span>}
               {dpiFallback && <span data-key-rule-default> · {st('defaultHint', { value: raw, unit: f.unit ?? '' })}</span>}
+              {lineArt != null && <span data-key-rule-line-art> · {st('lineArtHint', { value: lineArt })}</span>}
             </dt>
             <dd className="type-heading truncate tabular-nums">
-              {noFloor || dpiFallback ? st('unspecified') : formatValue(raw, f.unit)}
+              {advice?.value_pt != null
+                ? formatValue(advice.value_pt, 'pt')
+                : noFloor || dpiFallback
+                  ? st('unspecified')
+                  : formatValue(raw, f.unit)}
             </dd>
           </div>
         )
