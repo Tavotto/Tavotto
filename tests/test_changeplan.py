@@ -115,7 +115,7 @@ def test_element_table_gives_options_and_bounds_but_drops_unsupported_types():
                 "g",
                 fields=[
                     field("linestyle", "enum", "-", options=["-", "--"]),
-                    field("w", "number", 1, min=0, max=9),
+                    field("linewidth", "number", 1, min=0, max=9),
                     field("grad", "gradient", {"stops": []}),
                 ],
             )
@@ -123,7 +123,7 @@ def test_element_table_gives_options_and_bounds_but_drops_unsupported_types():
     )
     props = {p["prop"]: p for p in table[0]["props"]}
     assert props["linestyle"]["options"] == ["-", "--"]
-    assert (props["w"]["min"], props["w"]["max"]) == (0, 9)
+    assert (props["linewidth"]["min"], props["linewidth"]["max"]) == (0, 9)
     assert "grad" not in props
 
 

@@ -15,7 +15,7 @@ import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { engineTransport } from '@/lib/engineTransport'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { currentProjectId } from '@/lib/session'
-import { changeGroups, type ChangeGroup } from '@/lib/vectorChanges'
+import { changeGroups, unhandledSubjects, type ChangeGroup } from '@/lib/vectorChanges'
 import { cropToFrame, previewFrame, baselineHolds, hasEdits, landedHolds, landVector, sameJson, snapshotOf, touchedCount, vectorSelectionOf, type VectorSnapshot } from '@/lib/vectorEdit'
 import type { CanvasObject } from '@/types/document'
 import { currentLocale, msg, t as translate } from '@/i18n'
@@ -219,7 +219,8 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
 
   // 没有任何改动：补丁里的操作全被丢了（几何内核没装好 / 点名的对象不存在……），或模型说做不到
   if (!hasEdits(result)) {
-    patch(key, { vector: handle({}) })
+    // 全部跳过时失败卡也要点名对象（与下面 `make` 同一个 `unhandledSubjects`）
+    patch(key, { vector: handle({ skipped: unhandledSubjects(snap, result) }) })
     // 只因几何内核没装好而一条都做不了：一句人话（其余编辑照常，只是这一步这台电脑做不了）；别的原因列在失败卡下面
     const un = result.unhandled ?? []
     const kernelOnly = (result.errors ?? []).some((e) => e.code === 'kernel_unavailable') || (un.length > 0 && un.every((u) => u.code === 'kernel_unavailable'))
@@ -239,6 +240,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
     result,
     confirm,
     groups,
+    skipped: unhandledSubjects(snap, result),
     // 每一步都有对应的改动行才能按步勾选（老后端没有 `op`、或补丁与行对不上 = 整批要或不要）
     ...(groups.length > 0 && groups.every((g) => g.op !== undefined) && allOps.length > 0 ? { ops: allOps } : {}),
     count: touchedCount(result),

@@ -109,7 +109,7 @@ export const ADVISORY_PATHS: Record<string, 'body_min' | 'script_min'> = {
   min_effective_font_size_pt: 'body_min',
 }
 const ADVISORY_QUALIFIERS = ['recommended', 'typical']
-const ADVISORY_CHECK = 'font-size-recommended'
+export const ADVISORY_CHECK = 'font-size-recommended'
 /** 期刊要求无衬线字体的提示从这两条规则里认。同源对：`journals.py` 的 `SANS_ADVISORY_PATHS` / `FAMILY_ADVISORY_CHECK`。 */
 const SANS_ADVISORY_PATHS = ['font_family.latin_accepted', 'info.font_names_raw']
 const FAMILY_ADVISORY_CHECK = 'font-family-serif'

@@ -105,6 +105,7 @@ export default interface Resources {
         "summaryVectorRest_other": "改了 {{count}} 个对象，另有 {{rest}} 条没改",
         "summaryVector_other": "改了 {{count}} 个对象",
         "summary_other": "按 {{done}}改了 {{places}}，{{count}} 条要改脚本",
+        "superseded": "已应用后面的方案，这一版不再适用。",
         "thinking": "想一想…",
         "thumbAlt": "修改后的图",
         "title": "修改方案",
@@ -3012,7 +3013,7 @@ export default interface Resources {
       }
     },
     "profiles": {
-      "adviceHint": "建议 {{pt}} pt",
+      "adviceTag": "建议",
       "binding": {
         "builtinDefault": "通用可读性",
         "current": "当前项目使用",
@@ -3106,6 +3107,7 @@ export default interface Resources {
         "spec": "规范库",
         "style": "样式库"
       },
+      "lineArtHint": "线条图 {{value}}",
       "more": "更多操作",
       "name": "名称",
       "new": "新建",
@@ -3131,6 +3133,7 @@ export default interface Resources {
       "saved": "已保存「{{name}}」",
       "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
       "snapshotTitle": "本项目实际检查的规则",
+      "typicalHint": "约 {{pt}} pt",
       "unnamed": "未命名",
       "unset": "未设置",
       "unspecified": "未规定",

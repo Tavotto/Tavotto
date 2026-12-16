@@ -27,9 +27,10 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from './documentStore'
 import { useReviewStore } from './reviewStore'
-import { nextPhase, POLL_TIMEOUT, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
+import { useAssetStore } from './assetStore'
+import { nextPhase, POLL_TIMEOUT, sourceOf, setChangePlanUndoRunner, useChangePlanStore } from './changePlanStore'
 import { registerOverrideStamper } from './documentStore'
-import { effectiveStatus, failureAction } from '@/components/changePlan/changePlanModel'
+import { effectiveStatus, failureAction, supersededBy } from '@/components/changePlan/changePlanModel'
 
 const ds = () => useDocumentStore.getState()
 const cps = () => useChangePlanStore.getState()
@@ -372,5 +373,56 @@ describe('应用 / 撤销', () => {
     expect(cps().dialogKey).toBeNull()
     expect(discardChangePlan).toHaveBeenCalledTimes(1)
     expect(cps().apply(key)).toBe('failed')
+  })
+})
+
+describe('同一张图上后面的方案已应用：前一张卡说「已应用后面的方案」', () => {
+  const two = async () => {
+    const p2 = plan({ id: 'p2', version: 1, candidate_patches: [{ gid: 'ax.title', prop: 'fontsize', value: 7 }], groups: [g('h1', { gid: 'ax.title', prop: 'fontsize', value: 7 })] })
+    getChangePlan.mockImplementation(async (id: string) => (id === 'p2' ? ({ plan_id: 'p2', state: 'ready', plan: p2 } as ChangePlanView) : ready()))
+    createChangePlan.mockResolvedValueOnce({ plan_id: 'p1', state: 'running' }).mockResolvedValueOnce({ plan_id: 'p2', state: 'running' })
+    const k1 = (await cps().requestFromReview('p1', { comments: [{ id: 'c1', text: 'a', author: 'x', anchor: { kind: 'overall' } } as never] }))!
+    await tick()
+    const k2 = (await cps().requestFromReview('p1', { comments: [{ id: 'c2', text: 'b', author: 'x', anchor: { kind: 'overall' } } as never] }))!
+    await tick()
+    return { k1, k2 }
+  }
+  const sup = (k: string) => {
+    const e = cps().entries[k]
+    const panel = ds().doc.objects.find((o) => o.id === 'p1') as PanelObject
+    const st = effectiveStatus(e, panel.overrides, sourceOf(panel))
+    return { st, sup: supersededBy(e, cps().entries, cps().order, panel.overrides, sourceOf(panel)) }
+  }
+
+  it('应用第 2 张 → 第 1 张是 stale 且被顶掉；撤销 → 回到待确认；应用后又手改属性 → 普通 stale', async () => {
+    const { k1, k2 } = await two()
+    expect(sup(k1)).toEqual({ st: 'ready', sup: false })
+    expect(cps().apply(k2)).toBe('applied')
+    expect(sup(k1)).toEqual({ st: 'stale', sup: true })
+    expect(sup(k2).sup).toBe(false)
+    ds().undo()
+    expect(sup(k1)).toEqual({ st: 'ready', sup: false })
+    expect(cps().apply(k2)).toBe('applied')
+    ds().commit(literal('手改'), (d) => {
+      ;(d.objects.find((x) => x.id === 'p1') as PanelObject).overrides = [{ gid: 'ax.title', prop: 'fontsize', value: 20 }]
+    })
+    expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+  })
+
+  it('应用第 2 张后素材被重出（mtime 变、overrides 不变）：第 1 张是普通 stale，不算被顶掉', async () => {
+    const setMtime = (m: number) => useAssetStore.setState((st) => ({ byId: { ...st.byId, f_p1: { ...(st.byId.f_p1 ?? {}), id: 'f_p1', mtime: m } as never } }))
+    setMtime(100)
+    const { k1, k2 } = await two()
+    expect(cps().apply(k2)).toBe('applied')
+    expect(sup(k1)).toEqual({ st: 'stale', sup: true })
+    setMtime(500)
+    expect(sup(k1)).toEqual({ st: 'stale', sup: false })
+    expect(sup(k2).st).toBe('applied') // 已应用的卡不看 mtime
+  })
+
+  it('前面的卡不会被「更早」应用的后者以外的卡顶掉：先应用第 1 张，第 2 张是普通 stale 的话只看后面的卡', async () => {
+    const { k1, k2 } = await two()
+    expect(cps().apply(k1)).toBe('applied')
+    expect(sup(k2)).toEqual({ st: 'stale', sup: false }) // k1 在 k2 前面：不算「后面的方案」
   })
 })

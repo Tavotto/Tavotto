@@ -108,6 +108,11 @@ order: 210
   （`tidyAnchors` 传整理那份容差）的近直线段不在 x / y 极值处切锚点（那是浮点噪声造出来的假极值），真曲线照旧。看护 `lib/pencil.test.ts`「近似直线」。
   剪刀 / 连接 ⌘J / 平均 ⌥⌘J 进 `PATH_COMMANDS`（几何 `pathEdit.cutAtAnchors` / `joinSubpaths` / `closeSubpath` / `averageAnchors`）；
   剪刀断出来的第一段留在原对象、其余成新对象。锚点编辑时不出单选浮动栏（`ContextBar` 认 `useActivePathEdit`）。
+  **线段路径选中只出两个端点手柄（2026-12-15，issue #2978）**：单个开放子路径、恰好两个锚点的 `path`（判据只有 `types/document.isSegmentPath`，
+  `lib/geometry.dirsFor` 据此返回 `[]`）单选（非图内编辑、非锚点编辑）时，`OverlaySvg` 不画 8 点缩放手柄与边带，只画两个端点圆形手柄 `OverlaySvg.SegmentEndpoints`
+  （与箭头 / 直线共用 `EndpointDot`，同一画法、不新造样式、无文案；方块手柄留给进锚点编辑以后）；与箭头 / 直线（`isLinear`）同族。
+  拖端点 = 只移动这一个锚点、另一端在页面上不动：`pathEditDrag.startSegmentEndpointDrag` 与拖锚点共用一份 `dragAnchors`（⇧ 锁 45°、吸附照常），
+  一次拖动一条历史。三锚点及以上、闭合、多子路径、多选、组仍是选框；属性栏 W/H / 旋转数值编辑不变。看护 `canvas/segmentEndpointHandles.test.tsx`。
   星形 / 弧线是两种新形状（`ShapeKind`）：星形 `sides` = 角数（缺省 5）、`starRatio` 内径比（缺省 0.382，等于缺省不写）；
   弧线只有描边（「只有描边的形状」判据唯一出处 `types/document.STROKE_ONLY_SHAPES`，后端 `geometry.STROKE_ONLY_SHAPES` 同表）。
 - **填充与描边补齐（2026-11-14，ADR 0185 第二批）**：形状 / 路径 / 箭头加 `miterLimit`（缺省 10）、`dashPattern`（pt 绝对值，有它就不看 `dash`，
