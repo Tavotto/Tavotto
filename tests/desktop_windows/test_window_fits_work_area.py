@@ -49,7 +49,7 @@ def _settled_rect(win32, hwnd, timeout=15.0):
 def test_main_window_fits_the_work_area_and_its_minimum_does_too(desktop_app, window_state, win32):
     win32.make_dpi_aware()
     window_state(None)  # 没有保存的状态：走建窗时的 1280×860 / 1024×680
-    desktop_app.launch(expect="home")  # 全新配置目录、不带 --open：落在主页
+    driver = desktop_app.launch(expect="home")  # 全新配置目录、不带 --open：落在主页
     hwnd = desktop_app.hwnd()
     work = win32.work_area_of(hwnd)
     assert not win32.is_maximized(hwnd), "新装状态下主窗口不该是最大化的"
@@ -57,13 +57,21 @@ def test_main_window_fits_the_work_area_and_its_minimum_does_too(desktop_app, wi
     bad = _inside(rect, work)
     assert not bad, f"窗口外框 {rect} 超出工作区 {work}：{'；'.join(bad)}"
 
-    # 往小拖：系统按窗口的最小尺寸限制夹住它，量出来的最小外框也得在工作区以内
+    # SetWindowPos 可以绕过系统拖边时的最小尺寸限制。外框要装得下，视口也不能缩得过小。
     win32.resize_window(hwnd, 200, 200)
-    time.sleep(1.0)
-    left, top, right, bottom = win32.window_rect(hwnd)
+    left, top, right, bottom = _settled_rect(win32, hwnd)
     wl, wt, wr, wb = work
     assert right - left <= (wr - wl) + SLACK, f"最小宽度 {right - left} > 工作区宽 {wr - wl}"
     assert bottom - top <= (wb - wt) + SLACK, f"最小高度 {bottom - top} > 工作区高 {wb - wt}"
+
+    # 视口用逻辑像素，工作区用物理像素。仅高度扣掉标题栏预留，换算取整容许差 1 像素。
+    width, height, dpr = driver.js(
+        "return [window.innerWidth, window.innerHeight, window.devicePixelRatio]"
+    )
+    min_width = min(1024, (wr - wl) / dpr)
+    min_height = min(680, (wb - wt) / dpr - 32)
+    assert width >= min_width - 1, f"视口宽 {width} < 最小宽度 {min_width}（DPR {dpr}）"
+    assert height >= min_height - 1, f"视口高 {height} < 最小高度 {min_height}（DPR {dpr}）"
 
 
 def test_oversized_saved_window_state_is_clamped_to_the_work_area(desktop_app, window_state, win32):

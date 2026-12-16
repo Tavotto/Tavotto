@@ -45,6 +45,47 @@ pub fn fit_to_primary(app: &tauri::AppHandle, desired: Size, min: Size) -> (Size
     }
 }
 
+/// 只抬高不足的那一维。最小尺寸取整到物理像素再比较，修正触发的下一次 Resized 就不会再改。
+#[cfg(any(windows, test))]
+fn raise_to_minimum(
+    inner: (u32, u32),
+    min: Size,
+    work_px: (u32, u32),
+    scale: f64,
+) -> Option<(u32, u32)> {
+    let avail = avail_logical(work_px, scale)?;
+    let (_, fitted) = fit(min, min, avail);
+    let next = (
+        inner.0.max((fitted.0 * scale).round() as u32),
+        inner.1.max((fitted.1 * scale).round() as u32),
+    );
+    (next != inner).then_some(next)
+}
+
+/// SetWindowPos 可能绕过拖边时的 min_inner_size 限制。事件到达时尺寸可能已变，以实时客户区为准。
+#[cfg(windows)]
+pub fn enforce_minimum(win: &tauri::Window, min: Size) {
+    if win.is_minimized().unwrap_or(true)
+        || win.is_maximized().unwrap_or(true)
+        || win.is_fullscreen().unwrap_or(true)
+    {
+        return;
+    }
+    let Ok(Some(mon)) = win.current_monitor() else {
+        return;
+    };
+    let wa = mon.work_area().size;
+    let Ok(inner) = win.inner_size() else { return };
+    if let Some((w, h)) = raise_to_minimum(
+        (inner.width, inner.height),
+        min,
+        (wa.width, wa.height),
+        mon.scale_factor(),
+    ) {
+        let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+    }
+}
+
 /// 恢复上次窗口状态之后的二次夹取：`inner` 是此刻的内尺寸（逻辑像素）。超出可用区才返回要设的新尺寸，
 /// 没超出返回 None（不动用户保存的大小）。插件的 `restore_state` 用 `set_size` 原样设回保存过的
 /// 物理尺寸、不看工作区，换了显示器 / 缩放 / 任务栏之后旧值可能比屏幕还大。
@@ -125,7 +166,30 @@ mod tests {
     use super::*;
 
     const DESIRED: Size = (1280.0, 860.0);
-    const MIN: Size = (1024.0, 680.0);
+    const MIN: Size = crate::MAIN_MIN_SIZE;
+
+    #[test]
+    fn undersized_client_is_corrected_once_in_physical_pixels() {
+        let work = (1024, 728);
+        for (scale, expected) in [(1.0, (1024, 680)), (1.25, (1024, 688))] {
+            let corrected = raise_to_minimum((184, 191), MIN, work, scale).unwrap();
+            assert_eq!(corrected, expected);
+            assert_eq!(raise_to_minimum(corrected, MIN, work, scale), None);
+        }
+    }
+
+    #[test]
+    fn resize_only_raises_the_undersized_axis_even_if_the_other_exceeds_the_work_area() {
+        let work = (1024, 728);
+        assert_eq!(
+            raise_to_minimum((184, 800), MIN, work, 1.0),
+            Some((1024, 800))
+        );
+        assert_eq!(
+            raise_to_minimum((1200, 191), MIN, work, 1.25),
+            Some((1200, 688))
+        );
+    }
 
     #[test]
     fn small_screen_with_125_percent_scale_gets_min_below_work_area() {
