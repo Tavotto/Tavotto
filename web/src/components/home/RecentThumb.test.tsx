@@ -20,9 +20,9 @@ vi.mock('@/lib/api', async (orig) => ({ ...(await orig<Record<string, unknown>>(
 let host: HTMLDivElement
 let root: Root
 
-async function mount(path = '/p/a', lastOpened = 1) {
+async function mount(path = '/p/a', lastOpened = 1, size?: 'card' | 'detail') {
   await act(async () => {
-    root.render(<RecentThumb path={path} lastOpened={lastOpened} />)
+    root.render(<RecentThumb path={path} lastOpened={lastOpened} size={size} />)
   })
   await act(async () => {})
 }
@@ -50,6 +50,19 @@ describe('RecentThumb', () => {
     expect(host.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
     expect(host.querySelector('[data-home-thumb="sketch"]')!.className).toContain('px-9')
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
+  })
+
+  it('详情卡尺寸：盒子高一号、不留 ⋯ 的边距；主页卡片尺寸不变', async () => {
+    api.fetchRecentThumb.mockResolvedValue({
+      kind: 'sketch',
+      rev: 'r1',
+      sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'rect', x: 1, y: 1, w: 5, h: 5 }] },
+    })
+    await mount('/p/d', 1, 'detail')
+    const cls = host.querySelector('[data-home-thumb="sketch"]')!.className
+    expect(cls).toContain('h-37')
+    expect(cls).toContain('px-3')
+    expect(cls).not.toContain('px-9')
   })
 
   it('图面板：按序号取真实的图（带修订标识），超过上限的保留空框，图缺失时空框仍在', async () => {

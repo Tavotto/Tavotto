@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CanvasThumb } from '@/components/CanvasThumb'
+import { cn } from '@/lib/utils'
 import { RetryImg } from '@/components/ui/RetryImg'
 import {
   fetchRecentThumb,
@@ -62,7 +63,25 @@ function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
  * 其余、取不到或排版已变的保留空框）或项目里第一张图（`<img>`，object-contain，细描边与排版草图的页面同款，底色与卡片一致；左右留出 ⋯ 按钮的安全边距）。
  * 取不到 / 没内容 / 图加载失败 → 一直是斜线，不报错、不加文案。
  */
-export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: number }) {
+/**
+ * 两处用到它，只差盒子尺寸（类名写成字面量：Tailwind 按源码扫描）：
+ * `card` 主页卡片（高 20，左右留出 ⋯ 按钮的安全边距）；`detail` 「全部项目」右栏的详情卡（高 37，没有 ⋯）。
+ */
+const SIZE = {
+  card: { box: 'h-20', pad: 'px-9' },
+  detail: { box: 'h-37', pad: 'px-3' },
+} as const
+
+export function RecentThumb({
+  path,
+  lastOpened,
+  size = 'card',
+}: {
+  path: string
+  lastOpened: number
+  size?: keyof typeof SIZE
+}) {
+  const { box: h, pad } = SIZE[size]
   const box = useRef<HTMLSpanElement>(null)
   const visible = useVisible(box)
   const [facts, setFacts] = useState<ThumbFacts | null>(null)
@@ -85,16 +104,16 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
     }
   }, [path, lastOpened, visible])
 
-  let body = <span aria-hidden data-home-thumb-placeholder className="hatch-box h-20 w-full shrink-0 rounded-md" />
+  let body = <span aria-hidden data-home-thumb-placeholder className={cn('hatch-box', h, 'w-full shrink-0 rounded-md')} />
   if (facts?.kind === 'sketch') {
     const rev = facts.rev
     body = (
-      <span aria-hidden data-home-thumb="sketch" className="flex h-20 w-full shrink-0 items-center justify-center px-9">
+      <span aria-hidden data-home-thumb="sketch" className={cn('flex', h, 'w-full shrink-0 items-center justify-center', pad)}>
         <CanvasThumb
           page={facts.sketch.page}
           objects={facts.sketch.objects}
           media={false}
-          className="h-20 w-full"
+          className={cn(h, 'w-full')}
           panelHref={(_o, index) =>
             rev && index < RECENT_THUMB_MAX_PANELS ? recentThumbPanelUrl(path, rev, index) : null
           }
@@ -103,7 +122,7 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
     )
   } else if (facts?.kind === 'image' && !imgFailed) {
     body = (
-      <span aria-hidden data-home-thumb="image" className="flex h-20 w-full shrink-0 items-center justify-center px-9 py-1">
+      <span aria-hidden data-home-thumb="image" className={cn('flex', h, 'w-full shrink-0 items-center justify-center', pad, 'py-1')}>
         <RetryImg
           src={recentThumbImageUrl(path, facts.mtime)}
           alt=""
@@ -115,7 +134,7 @@ export function RecentThumb({ path, lastOpened }: { path: string; lastOpened: nu
     )
   }
   return (
-    <span ref={box} className="block h-20 w-full shrink-0">
+    <span ref={box} className={cn('block', h, 'w-full shrink-0')}>
       {body}
     </span>
   )
