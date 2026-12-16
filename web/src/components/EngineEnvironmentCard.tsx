@@ -413,7 +413,7 @@ function ProjectEnvironmentRevert() {
         : en('projectEnvWhy', { module: project.module })
       : undefined
   return (
-    <Button variant="ghost" size="sm" title={why} data-env-use-builtin onClick={() => void setProjectPython(null)}>
+    <Button variant="secondary" size="sm" title={why} data-env-use-builtin onClick={() => void setProjectPython(null)}>
       {en('projectEnvUseBuiltIn', { product: PRODUCT_NAME })}
     </Button>
   )
