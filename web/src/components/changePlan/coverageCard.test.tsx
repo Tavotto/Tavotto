@@ -185,13 +185,25 @@ it('英文：自然的说法与单复数', async () => {
 })
 
 it('追问：上一轮多一行「核对：」，只有属性名与数字，不含图内文字', () => {
-  expect(checkLines(PLAN_C([COV()]))).toEqual(['核对：fontsize → 7：共 62 处，已达到 11 处'])
-  expect(checkLines(PLAN_C())).toEqual(['核对：共改了 1 处'])
+  expect(checkLines(PLAN_C([COV()]))).toEqual(['核对（已应用）：fontsize → 7：共 62 处，已达到 11 处'])
+  expect(checkLines(PLAN_C())).toEqual(['核对（已应用）：共改了 1 处'])
   expect(checkLines({ ...PLAN_C(), groups: [] })).toEqual([])
-  const text = planReply({ plan: PLAN_C([COV()]) })
-  expect(text).toContain('核对：fontsize → 7：共 62 处，已达到 11 处')
+  const text = planReply({ plan: PLAN_C([COV()]), status: 'applied' })
+  expect(text).toContain('核对（已应用）：fontsize → 7：共 62 处，已达到 11 处')
   // 字体名这类字符串目标值不进核对行
-  expect(checkLines(PLAN_C([COV({ prop: 'fontfamily', value: 'Arial' })]))[0]).toBe('核对：fontfamily：共 62 处，已达到 11 处')
+  expect(checkLines(PLAN_C([COV({ prop: 'fontfamily', value: 'Arial' })]))[0]).toBe('核对（已应用）：fontfamily：共 62 处，已达到 11 处')
+})
+
+it('追问：核对行先写方案此刻的状态，没应用 / 撤销过的不说成图上的结果（Codex P2）', () => {
+  const p = PLAN_C([COV()])
+  expect(checkLines(p, 'ready')[0]).toMatch(/^核对（方案还没有应用，图还没有改；以下是方案预览中的结果）：fontsize → 7：共 62 处/)
+  expect(checkLines(p, 'discarded')).toEqual(['核对：这版方案已放弃或已撤销，图没有按它改。'])
+  expect(checkLines(p, 'stale')).toEqual(['核对：这版方案已不适用（原图改过了），图没有按它改。'])
+  // 只应用了部分组：整份方案的覆盖率不适用
+  expect(checkLines(p, 'applied', true)).toEqual(['核对（已应用）：只应用了方案中的部分修改'])
+  // 存着的是「已应用」，但有效状态（⌘Z 撤回过）是待确认：按调用方给的有效状态写
+  expect(planReply({ plan: p, status: 'applied' }, 'ready')).toContain('方案还没有应用')
+  expect(planReply({ plan: p, status: 'applied', unchecked: { g1: true } })).toContain('只应用了方案中的部分修改')
 })
 
 it('几百条改动：清单只列前几行、其余折成「还有 N 处」；卡片只多一句话', async () => {

@@ -27,29 +27,48 @@ export function sessionReply(s: Pick<AiSession, 'entries'>): string {
   return tail.join('\n\n').trim()
 }
 
+/** 方案此刻是否在图上生效（卡片同一个有效状态；⌘Z 撤回过的「已应用」又算待确认）。只有 `applied` 的核对数字是图上的实际结果 */
+export type PlanState = 'applied' | 'ready' | 'discarded' | 'stale' | 'other'
+
+const STATE_OF: Record<string, PlanState> = { applied: 'applied', ready: 'ready', discarded: 'discarded', stale: 'stale' }
+
 /** 一张已落定的方案卡对应的「助手说的话」：回答 + 待办标签（一行一条）；没有待办就列各组的标签 */
-export function planReply(e: Pick<PlanEntry, 'plan'>): string {
+export function planReply(e: Pick<PlanEntry, 'plan'> & Partial<Pick<PlanEntry, 'status' | 'unchecked' | 'appliedPartial'>>, status?: PlanEntry['status']): string {
   const p = e.plan
   if (!p) return ''
   const rows = p.todos?.length ? p.todos.map((t) => t.label) : p.groups.map((g) => g.label)
-  return [p.reply ?? '', ...rows, ...checkLines(p)].filter(Boolean).join('\n')
+  const state = STATE_OF[status ?? e.status ?? ''] ?? 'other'
+  const partial = !!e.appliedPartial || Object.values(e.unchecked ?? {}).some(Boolean)
+  return [p.reply ?? '', ...rows, ...checkLines(p, state, partial)].filter(Boolean).join('\n')
 }
 
 /**
- * 上一版方案的实际结果（后端核对出的数字）：用户追问「你确定改了吗」时模型按它如实回答，不再出一张相同的方案。
- * 只有属性名与数字——不含图内文字；系统提示认「核对：」开头的行。批量改动给 `共 N 处，已达到 M 处`，其余给改动总数。
+ * 上一版方案的核对行：用户追问「你确定改了吗」时模型按它如实回答，不再出一张相同的方案。只有属性名与数字——不含图内文字；系统提示认「核对」开头的行。
+ * **先写方案此刻的状态**：只有已应用的才是图上的实际结果；还没应用 / 已放弃或撤销 / 已不适用的，图没有按它改，数字只是方案预览里的。
+ * 只应用了部分组时，整份方案的覆盖率不适用，只给实际应用的改动数。
  */
-export function checkLines(p: Pick<ChangePlan, 'groups' | 'coverage'>): string[] {
+export function checkLines(p: Pick<ChangePlan, 'groups' | 'coverage'>, state: PlanState = 'applied', partial = false): string[] {
+  if (state === 'discarded') return ['核对：这版方案已放弃或已撤销，图没有按它改。']
+  if (state === 'stale') return ['核对：这版方案已不适用（原图改过了），图没有按它改。']
+  if (state === 'other') return []
+  const head = state === 'applied' ? '核对（已应用）' : '核对（方案还没有应用，图还没有改；以下是方案预览中的结果）'
   const rows = p.coverage ?? []
-  if (rows.length) return rows.map((r) => `核对：${r.prop}${typeof r.value === 'number' ? ` → ${r.value}` : ''}：共 ${r.matched} 处，已达到 ${Math.min(r.reached, r.matched)} 处`)
+  if (rows.length && !partial) return rows.map((r) => `${head}：${r.prop}${typeof r.value === 'number' ? ` → ${r.value}` : ''}：共 ${r.matched} 处，已达到 ${Math.min(r.reached, r.matched)} 处`)
   const n = p.groups.reduce((a, g) => a + g.changes.length, 0)
-  return n > 0 ? [`核对：共改了 ${n} 处`] : []
+  if (n <= 0) return []
+  return [partial && state === 'applied' ? `${head}：只应用了方案中的部分修改` : `${head}：共改了 ${n} 处`]
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s)
 
 /** 这张图上最近一次完成的对话轮；一轮都没有 = undefined（请求里不带这个字段） */
-export function previousTurnOf(panelId: string, sessions: readonly AiSession[], plans: readonly PlanEntry[]): PreviousTurn | undefined {
+export function previousTurnOf(
+  panelId: string,
+  sessions: readonly AiSession[],
+  plans: readonly PlanEntry[],
+  /** 方案此刻的有效状态（与卡片同一个 `effectiveStatus`）；不给 = 用存着的 `status` */
+  statusOf?: (e: PlanEntry) => PlanEntry['status'],
+): PreviousTurn | undefined {
   type Cand = { at: number; user: string; assistant: string }
   const cands: Cand[] = []
   for (const s of sessions) {
@@ -60,7 +79,7 @@ export function previousTurnOf(panelId: string, sessions: readonly AiSession[], 
   for (const e of plans) {
     if (e.panelId !== panelId || e.from !== 'assistant' || !e.instruction) continue
     if (e.status === 'generating' || e.status === 'failed' || e.status === 'handoff') continue
-    const assistant = planReply(e)
+    const assistant = planReply(e, statusOf?.(e))
     if (assistant) cands.push({ at: e.createdAt, user: e.instruction, assistant })
   }
   const last = cands.sort((a, b) => b.at - a.at)[0]

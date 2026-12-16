@@ -433,6 +433,21 @@ def test_coverage_reports_every_rule_with_matched_and_reached_from_the_real_mani
     out2 = propose([bulk()], man2)
     (row2,) = cp.bulk_coverage(man2, after_manifest(man2, changed(out2)), out2["bulk"])
     assert row2["reached"] == row2["matched"] - 1
+    # 没达到的分布按规则自己的选择范围记（role / 子图 → 个数）；全达到的不带
+    assert row2["gaps"] == {"roles": {"title": 1}, "axes": {"axes_0": 1}}
+    assert "gaps" not in full_row
+
+
+def test_coverage_gaps_stay_inside_the_rule_selection():
+    """只要求改第一个子图（`select.axes`）：第二个子图没改的元素不进分布（Codex P2：前端曾按全图另判）。"""
+    man = grid_manifest(n_axes=2, per_axes=4)
+    rule = bulk(roles=["title"], axes=["axes_0"])
+    out = propose([rule], man)
+    after = after_manifest(man, {})  # 一处都没改到
+    (row,) = cp.bulk_coverage(man, after, out["bulk"])
+    assert row["reached"] < row["matched"]
+    assert set(row["gaps"]["axes"]) == {"axes_0"} and set(row["gaps"]["roles"]) == {"title"}
+    assert sum(row["gaps"]["roles"].values()) == row["matched"] - row["reached"]
 
 
 def test_the_plan_carries_coverage_for_bulk_rules_and_nothing_without_bulk():
@@ -465,7 +480,7 @@ def test_the_plan_carries_coverage_for_bulk_rules_and_nothing_without_bulk():
     miss = next(iter(got))
     short = plan_for({**got, miss: 8.0})
     (row,) = short["coverage"]
-    assert set(row) == {"comment_id", "prop", "value", "matched", "reached"}
+    assert set(row) == {"comment_id", "prop", "value", "matched", "reached", "gaps"}
     assert row["matched"] - row["reached"] == 1
 
 
@@ -589,7 +604,7 @@ def test_twin_axes_follow_is_bidirectional_not_ownership():
 
 def test_a_followup_about_the_result_gets_the_check_line_and_a_rule_to_answer_from_it():
     man = grid_manifest(n_axes=1, per_axes=4)
-    check = "核对：fontsize → 7：共 62 处，已达到 11 处"
+    check = "核对（已应用）：fontsize → 7：共 62 处，已达到 11 处"
     turn = {"user": "所有的字体都改为7pt大小", "assistant": check}
     comments = [{"id": "a1", "anchor": {"kind": "overall"}, "text": "你确定改成 7pt 了吗"}]
     system, user = cp.build_review_prompt(
@@ -597,5 +612,6 @@ def test_a_followup_about_the_result_gets_the_check_line_and_a_rule_to_answer_fr
     )
     block = user.split("\n<previous_turn>\n")[1].split("\n</previous_turn>")[0]
     assert check in block  # 只有属性名与数字，进上一轮的数据块
-    assert "核对：" in system and "question" in system.split("核对：")[1][:400]
-    assert "核对：" not in cp.build_review_prompt(comments, cp.element_table(man), "review")[0]
+    assert "核对（已应用）" in system and "question" in system.split("核对（已应用）")[1][:400]
+    assert "还没有应用" in system  # 没应用 / 撤销过的方案不当成图上的实际结果
+    assert "核对（已应用）" not in cp.build_review_prompt(comments, cp.element_table(man), "review")[0]

@@ -5009,6 +5009,8 @@ export interface ChangePlanCoverage {
   value: unknown
   matched: number
   reached: number
+  /** 没全达到时：没达到的那些在规则自己的选择范围里的分布（role 名 / 子图 gid（图级 = ''）→ 个数）；脚本核对的覆盖率不带 */
+  gaps?: { roles: Record<string, number>; axes: Record<string, number> }
 }
 
 export interface ChangePlan {
