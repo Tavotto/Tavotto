@@ -43,6 +43,14 @@ export function isDesktop(): boolean {
   return hasDesktopShell() && !isRemoteEngineWindow()
 }
 
+/** 只约束壳启动时的联网更新。它独立于后台下载偏好和手动检查，旧壳没有标记时照常检查。 */
+export function desktopStartupCheckDisabled(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window as unknown as Record<string, unknown>).__TAVOTTO_NO_UPDATE_CHECK__ === true
+  )
+}
+
 export type BootstrapResult = 'ok' | 'failed' | 'skipped' | 'unauthenticated'
 
 /**

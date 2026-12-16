@@ -33,6 +33,15 @@ _CI_BUILD = os.environ.get("GITHUB_ACTIONS") == "true"
 
 def _prove_install(desktop_app, driver, record):
     if _CI_BUILD:
+        # This shell comes from the same checkout. Exercise its startup opt-out
+        # after navigation, independently of whether a newer release exists.
+        record["startup_check_disabled"] = driver.js(
+            "return window.__TAVOTTO_NO_UPDATE_CHECK__ === true"
+        )
+        assert record["startup_check_disabled"], "shell ignored the startup update opt-out"
+        assert not driver.js("return !!document.querySelector('[data-update-dismiss]')"), (
+            "update prompt obscured this sample"
+        )
         modules = driver.js("""
             const modules = Array.from(document.scripts).filter(
               node => node.type === 'module' && node.src);
@@ -290,6 +299,8 @@ if (!window.__dwColdOpen) {
     const startup = startupTimings(first);
     state.seen = {
       startup, first, readyOnAttach:frameTime === undefined, glyphs:glyphs.length, resolved,
+      modalAtFirst:[...document.querySelectorAll('dialog[open],[aria-modal="true"],[data-update-dismiss]')]
+        .some(node => node.getClientRects().length > 0),
       distinct:paths[0] !== paths[1], vertices:paths.map(d => d.split('L').length),
       renders:requests.map(r => [r.startTime, r.responseEnd]),
     };
@@ -359,6 +370,7 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         observed = d.wait_js(COLD_DOM, timeout=90, what="editable title and two curves")
         total = (time.perf_counter_ns() - start) / 1e6
         row.update(dom=observed, received_ms=total, observed_ms=total - observed["age"])
+        assert not observed["modalAtFirst"], "a modal obscured the first rendered canvas"
         assert observed["resolved"] and observed["distinct"]
         assert len(observed["vertices"]) == 2 and min(observed["vertices"]) > 2
         assert observed["renders"], "no engine response for the newly opened project"

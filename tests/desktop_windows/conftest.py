@@ -161,9 +161,8 @@ def desktop_app(request, msedgedriver):
     # 上限，被预检挡下、整程离线——那是测试目录太深，不是产品数据目录（`%LOCALAPPDATA%\Tavotto`）的样子
     home = Path(tempfile.mkdtemp(prefix="tvdw"))
     app = DesktopApp(Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), home)
-    # TAVOTTO_NO_UPDATE_CHECK only suppresses the Python background check.
-    # The desktop updater can replace this installation on exit between two tests.
-    # Seed its existing preference in this new, throwaway profile, never a user's.
+    # Older installers in the lab lack the shell startup opt-out. Also guard
+    # against exit-time replacement in these new, throwaway profiles.
     from support.installed_render import prepare_desktop_profile
 
     prepare_desktop_profile(app.config_dir)
