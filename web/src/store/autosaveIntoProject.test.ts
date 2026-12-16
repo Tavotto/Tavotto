@@ -11,6 +11,7 @@ import type { CanvasData, PanelObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import {
   flushAutosave,
+  setProjectFile,
   startAutosave,
   useDocumentStore,
 } from './documentStore'
@@ -21,8 +22,10 @@ let reply: Record<string, unknown> = {}
 /** 按 PUT 的先后各自的回复（用完退回 `reply`）；`gateNext` 非空时下一笔 PUT 挂起到它落定 */
 let replyQueue: Record<string, unknown>[] = []
 let gateNext: Promise<void> | null = null
+let renderResponse: Promise<Response> | undefined
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const u = String(url)
+  if (renderResponse && u.includes('/api/engine/render')) return renderResponse
   if (!/\/api\/autosave\//.test(u)) return new Response('{}', { status: 404 })
   if (init?.method === 'PUT') {
     const q = new URL(u, 'http://x').searchParams.get('project_write')
@@ -89,6 +92,7 @@ beforeEach(() => {
   reply = {}
   replyQueue = []
   gateNext = null
+  renderResponse = undefined
   setCurrentProjectId('pj1')
   seed()
   stop = startAutosave()
@@ -113,6 +117,41 @@ describe('开关关着：与改造前一字不差', () => {
 
 describe('开关开着：节奏', () => {
   beforeEach(() => setProjectWriteCapability(true))
+
+  it.each(['same', 'save as', 'new revision'] as const)('补写快照只能跟随原文件和原修订（%s）', async (change) => {
+    const { useRenderStore } = await import('./renderStore')
+    const { invalidateFigureExecution } = await import('./figureSnapshotInvalidation')
+    useRenderStore.getState().clear()
+    const fact = { scope: 'owner' as const, script: 'fig.py', run_config: null,
+      source_ids: ['Fig1.pdf'], execution_id: `bound-${change}` }
+    let finish!: (response: Response) => void
+    renderResponse = new Promise(resolve => { finish = resolve })
+    s().commit(literal('edit'), d => {
+      (d.objects[0] as PanelObject).overrides.push({ gid: 'g', prop: 'color', value: 'red' })
+    })
+    const drawing = useRenderStore.getState().render('Fig1.pdf', (s().doc.objects[0] as PanelObject).overrides)
+    invalidateFigureExecution(fact, 'pj1')
+    const missing = { figure_snapshots: {}, svg_snapshot_warnings: ['Fig1.pdf'] }
+    replyQueue = [missing, { ...missing, project_layout: {
+      state: 'saved', name: 'draft', file: 'tavottofile/draft.json', revision: 'r1',
+    } }]
+    await vi.advanceTimersByTimeAsync(PROJECT_QUIET_MS)
+    await settle()
+    expect(puts).toHaveLength(2)
+    const original = s().projectFile!
+    expect(original).toMatchObject({ name: 'draft', revision: 'r1' })
+    if (change === 'save as') setProjectFile({ ...original, name: 'copy', file: 'tavottofile/copy.json' })
+    if (change === 'new revision') setProjectFile({ ...original, revision: 'r2' })
+    finish(new Response(JSON.stringify({
+      rev: 1, manifest: { stem: 'Fig1', size_mm: [80, 60], elements: [] },
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" />', warnings: [],
+      figure_snapshot_invalidation: fact,
+    }), { headers: { 'Content-Type': 'application/json' } }))
+    await drawing
+    await vi.advanceTimersByTimeAsync(PROJECT_MAX_MS)
+    expect(puts.slice(2).map(p => p.spec)).toEqual(change === 'same' ? [{ name: 'draft', base: 'r1' }] : [])
+    useRenderStore.getState().clear()
+  })
 
   it('1 s 的那一笔只写本机；停手满 5 s 才顺带写项目', async () => {
     edit()

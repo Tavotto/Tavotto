@@ -189,6 +189,10 @@ order: 200
   同 runtime asset 的新捕获只覆盖 descriptor；每次明确观察到的 original artifact 另按精确 source 累计，复用 `capturedFigureSources` 的路径规范化，不扩大配置图的 stem 匹配。
   已接受但未消费的 A 项目事实跨 A → B → A 暂留，B 文档不得消费；恢复重试 / 等待超过 readiness 超时也不丢。
   真正 ready 且正文安装完成后，才用恢复文档的全部画布与历史重算静态同 stem / 不同格式的来源，退役旧引用并走正常 dirty / 自动保存。
+  如果自动保存排队时同一变体正在渲染，正文照常先存。只有保存回执带该来源的 `svg_snapshot_warnings` 且对应面板缺引用，
+  才等原请求有执行证据并成功落定。队列排空后核对项目、文档安装代、来源代和面板输入，仍然缺引用才补写一次。
+  本机槽位的警告不能带出项目写入。项目文件也缺引用时只补原文件、原修订，另存为或换版后不跟写。
+  不触发新渲染，不加撤销记录。看护见 `figureSnapshot.test.ts`、`autosaveIntoProject.test.ts`。
   `supersedeRestore` 先宣布 ready 后安装正文，因此在稳定微任务点核对 gate 的 docId；`installingUnderToken` 不算恢复完成。
   首次真实恢复消费后即删除，不永久重放到用户之后主动打开的历史文档。临时登记随应用生命周期释放；不以静默容量淘汰丢失执行事实。
   native 图放置的旧回调仍守其原项目代际，不能因保留执行事实而在另一个项目插图；执行事实只登记一次。

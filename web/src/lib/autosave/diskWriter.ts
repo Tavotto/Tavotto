@@ -95,6 +95,7 @@ export interface WrittenInfo {
   pj: string | null
   metadata: WrittenMetadata
   figureSnapshots?: Record<string, FigureSnapshot>
+  missingSnapshots?: { sources: string[]; project?: Extract<ProjectLayoutResult, { state: 'saved' }> }
   chartSources?: ChartSourceReceipt[]
   snapshotContext?: FigureSnapshotSaveContext
   bindingWrite?: BindingWrite
@@ -112,7 +113,7 @@ export interface DiskApi {
     pj: string | null,
     projectWrite?: ProjectWriteSpec,
     bindingWrite?: BindingWrite,
-  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'chart_sources' | 'project_layout' | 'project_file'> & {
+  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'svg_snapshot_warnings' | 'chart_sources' | 'project_layout' | 'project_file'> & {
     saved_at?: number
     revision?: string | null
   }>
@@ -341,6 +342,12 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
           ...(bindingWrite ? { bindingWrite, projectFile: res.project_file, revision: res.revision } : {}),
           ...(res.figure_snapshots !== undefined || res.chart_sources !== undefined ? { snapshotContext } : {}),
           ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots } : {}),
+          ...(Array.isArray(res.svg_snapshot_warnings) && res.svg_snapshot_warnings.length ? {
+            missingSnapshots: {
+              sources: res.svg_snapshot_warnings,
+              ...(res.project_layout?.state === 'saved' ? { project: res.project_layout } : {}),
+            },
+          } : {}),
           ...(res.chart_sources !== undefined ? { chartSources: res.chart_sources } : {}),
         })
         ports.outcome(trigger, 'ok')

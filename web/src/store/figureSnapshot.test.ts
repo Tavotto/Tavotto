@@ -45,13 +45,15 @@ afterEach(async () => {
 })
 
 /** Real autosave API/queue boundaries with a controllable in-memory disk, not a mocked store callback. */
-function autosaveDisk() {
+function autosaveDisk(render?: () => Promise<Response>) {
   const slots = new Map<string, ProjectDocument>()
   const puts: { id: string; doc: ProjectDocument }[] = []
   let snapshots: Record<string, FigureSnapshot> = { p1: ref() }
+  let missing: string[] = []
   let hold: Promise<void> | undefined
   let completed = 0
   fetchMock.mockImplementation(async (url: unknown, init?: RequestInit) => {
+    if (render && String(url).includes('/api/engine/render')) return render()
     const id = String(url).match(/\/api\/autosave\/([^/?]+)/)?.[1]
     if (!id) return new Response('{}', { status: 404 })
     if (init?.method !== 'PUT') {
@@ -62,6 +64,7 @@ function autosaveDisk() {
     }
     const doc = JSON.parse(String(init.body)) as ProjectDocument
     const captured = snapshots
+    const warnings = missing
     const pending = hold
     hold = undefined
     puts.push({ id, doc: structuredClone(doc) })
@@ -75,11 +78,15 @@ function autosaveDisk() {
     completed += 1
     return new Response(JSON.stringify({
       ok: true, saved_at: Date.now(), revision: `disk-${puts.length}`, figure_snapshots: captured,
+      ...(warnings.length ? { svg_snapshot_warnings: warnings } : {}),
     }))
   })
   return {
     slots, puts, completed: () => completed,
-    snapshots: (next: Record<string, FigureSnapshot>) => { snapshots = next },
+    snapshots: (next: Record<string, FigureSnapshot>, warnings: string[] = []) => {
+      snapshots = next
+      missing = warnings
+    },
     holdNext: () => {
       let release!: () => void
       hold = new Promise<void>((resolve) => { release = resolve })
@@ -88,7 +95,96 @@ function autosaveDisk() {
   }
 }
 
+async function renderDuringSave(reason: string) {
+  const { useRenderStore, renderKeyOf } = await import('./renderStore')
+  const store = useRenderStore.getState()
+  store.clear()
+  let finish!: (response: Response) => void
+  const disk = autosaveDisk(() => new Promise(resolve => { finish = resolve }))
+  s().commit(literal('edit'), (d) => {
+    (d.objects[0] as PanelObject).overrides.push({ gid: 'g', prop: 'color', value: 'red' })
+  })
+  const p = currentPanel()
+  const drawing = store.render(p.fileId, p.overrides)
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+  // SSE retires the previous execution before the worker's render returns.
+  const fact = { script: 'plot.py', run_config: null, source_ids: [p.fileId],
+    scope: 'owner' as const, execution_id: `repair-${reason}` }
+  const { invalidateFigureExecution } = await import('./figureSnapshotInvalidation')
+  invalidateFigureExecution(fact, null)
+  const active = saved().pendingRenders?.get(p.id)
+  expect(active).toBeDefined()
+  disk.snapshots({}, [reason === 'other source' ? 'other.pdf' : p.fileId])
+  const complete = async () => {
+    finish(reason === 'failure'
+      ? new Response(JSON.stringify({ error: 'failed', code: 'script_error' }), { status: 400 })
+      : new Response(JSON.stringify({
+        rev: 1, manifest: { stem: 'one', size_mm: [80, 60], elements: [] },
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" />', warnings: [],
+        ...(reason === 'no evidence' ? {} : { figure_snapshot_invalidation: fact }),
+      }), { headers: { 'Content-Type': 'application/json' } }))
+    await drawing
+  }
+  return { store, disk, p, active, complete, renderKeyOf }
+}
+
 describe('immutable Figure snapshot association', () => {
+  it.each(['save first', 'render first', 'storage still full'] as const)(
+    'repairs a missing pair once when the matching live render settles (%s)', async (order) => {
+      const { store, disk, p, active, complete, renderKeyOf } = await renderDuringSave(order)
+      const before = s().past
+      const release = order === 'render first' ? disk.holdNext() : undefined
+      flushAutosave()
+      await vi.waitFor(() => expect(disk.puts).toHaveLength(1))
+      if (!release) {
+        await vi.waitFor(() => expect(disk.completed()).toBe(1))
+        flushAutosave()
+        await vi.waitFor(() => expect(disk.completed()).toBe(2))
+      }
+      expect(currentPanel().figureSnapshot).toBeUndefined()
+      const attempts = disk.puts.length
+      const full = order === 'storage still full'
+      if (!full) disk.snapshots({ p1: ref() })
+      await complete()
+      release?.()
+      expect(store.get(renderKeyOf(p)).status).toBe('ready')
+      expect(await active).toBe(true)
+      await vi.waitFor(() => expect(disk.completed()).toBe(attempts + 1))
+      expect(disk.puts).toHaveLength(attempts + 1)
+      expect(currentPanel().figureSnapshot).toEqual(full ? undefined : ref())
+      expect((disk.slots.get(s().documentId)!.canvases[0].objects[0] as PanelObject).figureSnapshot)
+        .toEqual(currentPanel().figureSnapshot)
+      expect(s().past).toBe(before)
+      store.clear()
+    },
+  )
+
+  it.each(['new patches', 'new execution', 'reopen', 'cancel', 'already saved', 'no evidence', 'failure', 'other source'] as const)(
+    'does not save again after %s', async (reason) => {
+      const { store, disk, p, complete } = await renderDuringSave(reason)
+      flushAutosave()
+      await vi.waitFor(() => expect(disk.completed()).toBe(1))
+      if (reason === 'new patches') s().commit(literal('edit'), (d) => {
+        (d.objects[0] as PanelObject).overrides[0].value = 'green'
+      })
+      if (reason === 'new execution') invalidateFigureSnapshots([p.fileId], null)
+      if (reason === 'reopen') {
+        await s().switchDocument(s().buildProject(), s().documentId)
+        await saveNow()
+      }
+      if (reason === 'cancel') store.invalidateInflight()
+      if (reason === 'already saved') mergeSavedFigureSnapshots(saved(), { p1: ref() })
+      const count = disk.puts.length
+      const state = s()
+      await complete()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(disk.puts).toHaveLength(count)
+      expect(s().doc).toBe(state.doc)
+      expect(s().past).toBe(state.past)
+      store.clear()
+    },
+  )
+
   it('verified snapshot owners isolate shared static sources and survive serialization', () => {
     const ownerA = { script: 'plot.py', run_config: 'A' }
     const ownerB = { script: 'plot.py', run_config: 'B' }

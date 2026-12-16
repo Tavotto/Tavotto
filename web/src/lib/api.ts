@@ -1221,6 +1221,8 @@ export const REVISION_ABSENT = 'absent'
  * `owner_unknown` = 这次请求的项目身份已失效，归属没记。旧后端不发 = `undefined`（不知道，不当 `ok`）。
  */
 export interface PutAutosaveResult {
+  /** Source IDs whose edited document was saved without a verified export pair. */
+  svg_snapshot_warnings?: string[]
   /** 带了 `project_write` 且后端开着开关时：这次写进项目的结局 */
   project_layout?: ProjectLayoutResult
   project_file?: ProjectFileResult

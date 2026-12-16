@@ -1,7 +1,7 @@
 import { createProjectFileCoordinator, type BindingSession, type BindingWrite, type BindingIntent } from '@/lib/projectFileCoordinator'
 import type { ProjectFileResult } from '@/lib/projectFileSession'
 import { create } from 'zustand'
-import { sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
+import { pendingFigureRenders, sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
@@ -1778,6 +1778,9 @@ function afterWriteOk(
   if (meta?.snapshotContext) mergeSavedDocumentSources(meta.snapshotContext, {
     figure_snapshots: meta.figureSnapshots, chart_sources: meta.chartSources,
   })
+  if (meta?.snapshotContext && meta.missingSnapshots && meta.figureSnapshots) {
+    retryMissingSnapshots(meta.snapshotContext, meta.missingSnapshots, meta.figureSnapshots)
+  }
   const pj = meta?.pj ?? null
   for (const fn of [...persistedListeners]) {
     try {
@@ -2959,9 +2962,73 @@ export function captureFigureSnapshotSave(
   const panels = document.canvases.flatMap((c) => c.objects).filter((o) => o.type === 'panel')
   return {
     documentId: state.documentId, loadSeq: state.loadSeq, pj, document,
+    pendingRenders: pendingFigureRenders(panels),
     sourceGenerations: new Map(panels.map((p) => [p.fileId, figureRunGeneration(pj, p.fileId)])),
     ownerGenerations: new Map(figureOwnerGenerations),
     receiptGeneration: figureReceiptGeneration,
+  }
+}
+
+function currentFigureSave({ documentId, loadSeq, pj }: Pick<FigureSnapshotSaveContext, 'documentId' | 'loadSeq' | 'pj'>): boolean {
+  const state = useDocumentStore.getState()
+  return !writesBlocked(false) && state.documentId === documentId && state.loadSeq === loadSeq &&
+    currentProjectId() === pj && (projectOfDoc().id ?? currentProjectId()) === pj
+}
+
+// A cold render can outlast both the local and the project debounce. Join
+// only the attempt that was running when this edit was queued. Never wait to
+// persist edits, replay a script, or keep retrying a storage/validation error.
+type MissingSnapshots = NonNullable<WrittenInfo['missingSnapshots']>
+interface PairRetry {
+  panels: Map<string, PanelObject>
+  project: MissingSnapshots['project']
+}
+const pairRetries = new WeakMap<Promise<boolean>, PairRetry>()
+
+function retryMissingSnapshots(
+  context: FigureSnapshotSaveContext,
+  missing: MissingSnapshots,
+  refs: Record<string, FigureSnapshot>,
+): void {
+  if (!context.pendingRenders?.size || !currentFigureSave(context)) return
+  const { documentId, loadSeq, pj } = context
+  const sources = new Set(missing.sources)
+  for (const canvas of context.document.canvases) for (const panel of canvas.objects) {
+    if (panel.type !== 'panel' || !sources.has(panel.fileId) || refs[panel.id]) continue
+    const render = context.pendingRenders.get(panel.id)
+    if (!render) continue
+    const pending = pairRetries.get(render)
+    if (pending) {
+      pending.panels.set(panel.id, panel)
+      if (missing.project) pending.project = missing.project
+      continue
+    }
+    const fileId = panel.fileId
+    const generation = context.sourceGenerations.get(fileId)
+    const retry: PairRetry = { panels: new Map([[panel.id, panel]]), project: missing.project }
+    pairRetries.set(render, retry)
+    void render.then(async (ready) => {
+      if (!ready) return
+      // A later project write may still be in flight behind the local slot.
+      // Observe its outcome before choosing whether the project needs repair.
+      await disk.whenIdle()
+      if (!currentFigureSave({ documentId, loadSeq, pj }) ||
+          figureRunGeneration(pj, fileId) !== generation) return
+      const state = useDocumentStore.getState()
+      if (state.txn || state.dirty || blocksDiskWrite(state.saveState)) return
+      const stillMissing = state.buildProject().canvases.some(c => c.objects.some((object) => {
+        const sent = retry.panels.get(object.id)
+        return sent && object.type === 'panel' && !object.figureSnapshot && sameFigureInputs(object, sent)
+      }))
+      if (!stillMissing) return
+      if (retry.project) {
+        // Saving as a copy or advancing a named file changes its write target.
+        // The old attempt has no authority over the replacement.
+        const target = activeProjectFile()
+        if (!target || target.file !== retry.project.file || target.revision !== retry.project.revision) return
+      }
+      flushAutosave(false, !!retry.project)
+    })
   }
 }
 
@@ -2970,10 +3037,8 @@ export function mergeSavedFigureSnapshots(
   context: FigureSnapshotSaveContext,
   refs: Record<string, FigureSnapshot> | undefined,
 ): void {
-  if (refs === undefined || writesBlocked(false)) return
+  if (refs === undefined || !currentFigureSave(context)) return
   const state = useDocumentStore.getState()
-  if (state.documentId !== context.documentId || state.loadSeq !== context.loadSeq ||
-      currentProjectId() !== context.pj || (projectOfDoc().id ?? currentProjectId()) !== context.pj) return
   const sent = new Map(context.document.canvases.flatMap((c) => c.objects)
     .filter((o) => o.type === 'panel').map((p) => [p.id, p]))
   const corrective = new Set<string>()

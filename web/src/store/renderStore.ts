@@ -2,7 +2,7 @@ import { installMomentSources, TIMELINE_THUMB_PX, type PanelSource, type ThumbSo
 import { validComputedFrame, type ComputedRenderFrame } from '@/lib/chartFrame'
 import { chartRequestIdentity, chartSourceFields, type ChartRenderProfile } from '@/lib/chartSource'
 import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
-import { figureOriginFor, figureOriginIdentity, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
+import { figureOriginFor, figureOriginIdentity, registerPendingFigureRender, sameFigureOrigin, validFigureOrigin } from '@/lib/figureSnapshot'
 import { artifactKeySuffix, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, verifiedSource, verdictFromResponse, policyOfGuard, retryArtifactEntry, subjectOf, type AdoptionGuard, isAdoptedPanel, adoptionGuardOf, invalidateArtifactEntry } from '@/lib/artifactValidation'
 import { useMemo } from 'react'
 import { perfRenderApplied, perfRenderBegin, perfRenderResponse } from '@/perf/core'
@@ -514,6 +514,8 @@ const inflight = new Map<
     /** 同键排在后面的调用方也要等整条链落定，不能把「已经排队」当成渲染完成。 */
     settled?: Promise<void>
     finish?: () => void
+    snapshotReady?: boolean
+    snapshotResult?: Promise<boolean>
     queued: { patches: unknown[]; previewDpi?: number; seq: number; purpose: RenderPurpose } | null
     /** 此刻那次尝试的 abort（`invalidateInflight` 用；看门狗用的是同一个） */
     abort?: () => void
@@ -521,6 +523,19 @@ const inflight = new Map<
     stopped?: boolean
   }
 >()
+
+registerPendingFigureRender((panel) => {
+  if (!inflight.size) return
+  const key = renderKeyOf(panel)
+  const slot = inflight.get(key)
+  if (!slot?.busy || slot.unused || slot.stopped || !slot.project.still()) return
+  const epoch = projectEpoch
+  slot.settled ??= new Promise<void>((resolve) => { slot.finish = resolve })
+  slot.snapshotResult ??= slot.settled.then(() =>
+    slot.snapshotReady === true && !slot.unused && !slot.stopped && epoch === projectEpoch &&
+    slot.project.still() && !inflight.has(key) && !!exactPanelRender(useRenderStore.getState(), panel))
+  return slot.snapshotResult
+})
 
 /** 先撤销回包资格，再中止传输。同键立即重建时，旧请求的 finally 不得释放新的槽位。 */
 function discardRender(key: string) {
@@ -1027,6 +1042,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
       let dpi = previewDpi
       let currentPurpose = purpose
       for (;;) {
+        slot.snapshotReady = false
         // 起跑新的一次：「已停止」到此为止（它只回答「停掉之后有没有人再叫它动过」）
         if (get().stopped[fileId]) set((s) => ({ stopped: { ...s.stopped, [fileId]: false } }))
         // 已经核验完整的重画只发布一次 ready，中间没有丢失点击目标的 rendering。
@@ -1101,7 +1117,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           // 在途期间换过项目：这份图属于旧项目，一个字都不落进当前项目（STATE-06）。
           // 性能探针照记「回包到了」，`applied` 留空——它确实没上屏
           if (!canAdopt(true) || ctrl.signal.aborted) return
-          if (executionOwner.still()) observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart)
+          const observed = executionOwner.still() && observeFigureExecution(res.figure_snapshot_invalidation, projectAtStart)
           if (adoptedOrigin !== undefined && sentOrigin !== undefined && executionOwner.still()) {
             // The cold replay adopted the replayed receipt: re-point the
             // persisted input through the document coordinator's transaction.
@@ -1213,6 +1229,7 @@ export const useRenderStore = create<RenderState>((set, get) => ({
           // 最新那一版是 latest，本来就该 pin；但**晚到的旧变体**不是——它
           // 既不在画布上也不是 latest，却同样被自己的 busy 挡住。收尾那一趟
           // （外层 finally）才是让它收敛的那一次。
+          slot.snapshotReady = observed && !slot.unused && ownsSlot()
           if (!slot.unused) perfRenderApplied(perfHandle)
           get().evictSvgBudget()
           recordDiagnosticEvent({
