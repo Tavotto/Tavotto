@@ -105,6 +105,7 @@ export default interface Resources {
         "summaryVectorRest_other": "改了 {{count}} 个对象，另有 {{rest}} 条没改",
         "summaryVector_other": "改了 {{count}} 个对象",
         "summary_other": "按 {{done}}改了 {{places}}，{{count}} 条要改脚本",
+        "superseded": "已应用后面的方案，这一版不再适用。",
         "thinking": "想一想…",
         "thumbAlt": "修改后的图",
         "title": "修改方案",
