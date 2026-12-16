@@ -116,6 +116,177 @@ def _clause_pt(text: str) -> float | None:
     return value
 
 
+# --------------------------------------------------------------------------- 统一字体（族）
+#: 认得出的字体名（闭集；不在这里的名字一律不认 = 不核）。同一组里的名字视为同一种字体：
+#: 度量兼容的替身（Nimbus Roman / Liberation Serif / TeX Gyre Termes 之于 Times New Roman 等）画出来就是那个样子
+_FAMILY_GROUPS: tuple[tuple[str, ...], ...] = (
+    (
+        "Times New Roman",
+        "Times",
+        "Nimbus Roman",
+        "Nimbus Roman No9 L",
+        "Liberation Serif",
+        "TeX Gyre Termes",
+        "STIX Two Text",
+        "STIXGeneral",
+    ),
+    ("Arial", "Helvetica", "Liberation Sans", "Nimbus Sans", "TeX Gyre Heros", "Arimo"),
+    ("Calibri", "Carlito"),
+    ("Cambria", "Caladea"),
+    ("Georgia",),
+    ("Garamond", "EB Garamond"),
+    ("Palatino", "Palatino Linotype", "TeX Gyre Pagella", "URW Palladio L"),
+    ("Verdana",),
+    ("Tahoma",),
+    ("Segoe UI",),
+    ("Roboto",),
+    ("Source Sans Pro", "Source Sans 3"),
+    ("DejaVu Sans",),
+    ("DejaVu Serif",),
+    ("Courier New", "Courier", "Liberation Mono", "Nimbus Mono PS", "Cousine"),
+    ("Consolas",),
+    ("DejaVu Sans Mono",),
+)
+_GROUP_OF = {name.lower(): i for i, g in enumerate(_FAMILY_GROUPS) for name in g}
+#: 长名字先试（「Times New Roman」不被「Times」截短；「DejaVu Sans Mono」不被「DejaVu Sans」截短）
+_FAMILY_NAMES = re.compile(
+    r"(?<![a-z])(?:"
+    + "|".join(re.escape(n) for n in sorted(_GROUP_OF, key=len, reverse=True))
+    + r")(?![a-z])\s*[,，、]?\s*",
+    _FLAGS,
+)
+_SERIF_GROUPS = {0, 3, 4, 5, 6, 13}
+_MONO_GROUPS = {14, 15, 16}
+#: 泛称族名（脚本里写的 `font.family='serif'` 这类）：manifest 记的是脚本**请求**的族，不是解析后的字体，
+#: 泛称只能按大类比——与目标同一大类的看不出对错（不算不一致），不同大类的才确定没改到
+_GENERIC_CLASS = {"serif": "serif", "sans-serif": "sans", "sans": "sans", "monospace": "mono"}
+_FAMILY_WORD = re.compile(r"字体|\bfonts?\b|typeface", _FLAGS)
+
+
+def _class_of_group(i: int) -> str:
+    return "mono" if i in _MONO_GROUPS else "serif" if i in _SERIF_GROUPS else "sans"
+
+
+def target_family(instruction: object) -> str | None:
+    """用户指令 → 「全图文字统一成这种字体」的目标字体名（闭集里的规范写法）；认不出回 None。
+    与 `target_pt` 同样按小句、同样保守：点名字体的那一小句要有全称词与「字体」词、不许有限定范围 / 否定 / 例外；
+    整句点名的字体只能是**一种**（同组的替身算一种；「把 Arial 改成 Times」不认）；其余小句须是统一字号的小句、
+    单写的字号（「7pt」）或与文字无关的另一件事。"""
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
+        return None
+    text = instruction.strip()
+    groups = {_GROUP_OF[m.group(0).strip(" ,，、").lower()] for m in _FAMILY_NAMES.finditer(text)}
+    if len(groups) != 1:
+        return None
+    named = False
+    for clause in (c.strip() for c in _CLAUSES.split(text)):
+        if not clause:
+            continue
+        if _FAMILY_NAMES.search(clause):
+            if not (_SCOPE_ALL.search(clause) and _FAMILY_WORD.search(clause)):
+                return None
+            if _RESTRICT.search(clause) or _NEGATION.search(clause):
+                return None
+            named = True
+        elif not (
+            _clause_pt(clause) is not None
+            or _BARE_SIZE.fullmatch(clause)
+            or _side_clause_ok(clause)
+        ):
+            return None
+    return _FAMILY_GROUPS[next(iter(groups))][0] if named else None
+
+
+#: 单独写的字号小句（「所有字体改为 Times New Roman，7pt」里的「7pt」）
+_BARE_SIZE = re.compile(r"(?:字号\s*)?" + _NUM + r"\s*(?:大小)?", _FLAGS)
+
+
+def _first_family(value: object) -> str:
+    """manifest 的 `fontfamily` 可能是列表或逗号分隔：取第一个（matplotlib 也按它优先）。"""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else ""
+    if not isinstance(value, str):
+        return ""
+    return value.split(",")[0].strip().strip("'\"")
+
+
+def _family_differs(requested: str, target: str) -> bool | None:
+    """`requested`（manifest 里脚本请求的族）与目标字体是不是确定不同：True = 不同、False = 相同、None = 看不出（泛称同大类 / 认不得的名字）。"""
+    want = _GROUP_OF.get(target.lower())
+    if want is None or not requested:
+        return None
+    low = requested.lower()
+    if low in _GENERIC_CLASS:
+        return True if _GENERIC_CLASS[low] != _class_of_group(want) else None
+    got = _GROUP_OF.get(low)
+    if got is not None:
+        return got != want
+    # 闭集外的具体字体名（某个装在本机的字体）：只要不是目标组的前缀写法，就是确定不同
+    return not any(
+        low == n or n.startswith(low + " ") for n in (x.lower() for x in _FAMILY_GROUPS[want])
+    )
+
+
+def target_installed(manifests: object, target: str) -> bool:
+    """目标字体（或它的替身）在出图的那台机器上装着吗（manifest 的 `font_families`）。看不出来按没装算：
+    没装的字体 Agent 怎么改脚本都画不出来，拿它去催只会白费那一轮修正。"""
+    want = _GROUP_OF.get(target.lower())
+    if want is None or not isinstance(manifests, dict):
+        return False
+    names = {n.lower() for n in _FAMILY_GROUPS[want]}
+    for man in manifests.values():
+        fams = man.get("font_families") if isinstance(man, dict) else None
+        if isinstance(fams, list) and any(isinstance(f, str) and f.lower() in names for f in fams):
+            return True
+    return False
+
+
+def uneven_family(manifests: object, family: str) -> list[dict]:
+    """改后各图里**画出来的**文字中，请求的字体确定不是 `family` 的，按 `(role, 请求的族)` 归并：`[{role, family, count, gids}]`。
+    公式（mathtext）的字体不核（用户 12-16 裁决：公式用 STIX 一类不算没改到）；泛称与目标同一大类的看不出对错，不算；
+    目标字体在那台机器上没装 = 整条不核（空）。"""
+    if not isinstance(manifests, dict) or not target_installed(manifests, family):
+        return []
+    groups: dict[tuple[str, str], dict] = {}
+    for stem, man in sorted(manifests.items()):
+        if not isinstance(man, dict):
+            continue
+        for el, _size in preflight._iter_font_elements(man, preflight._hidden_legends(man)):
+            if _empty_text(el):
+                continue
+            requested = _first_family(preflight._field(el, "fontfamily"))
+            if not _family_differs(requested, family):
+                continue
+            role = str(el.get("role") or "")
+            g = groups.setdefault((role, requested), {"count": 0, "gids": []})
+            g["count"] += 1
+            if len(g["gids"]) < _GIDS_PER_GROUP:
+                prefix = f"{stem}:" if len(manifests) > 1 else ""
+                g["gids"].append(prefix + str(el.get("gid") or ""))
+    return [
+        {"role": role, "family": fam, "count": g["count"], "gids": g["gids"]}
+        for (role, fam), g in sorted(groups.items())
+    ]
+
+
+def report_family(items: list[dict], family: str) -> str:
+    """`uneven_family` 的结果 → 给 Agent 的一段话（英文，与 `report` 同一语言）；没有不一致 = 空串。只有角色、请求的族、个数与 gid。"""
+    if not items:
+        return ""
+    parts = [
+        f"{it['role']} '{it['family']}' x{it['count']} ({', '.join(it['gids'])})"
+        for it in items[:_MAX_GROUPS]
+    ]
+    more = f"; (+{len(items) - _MAX_GROUPS} more groups)" if len(items) > _MAX_GROUPS else ""
+    return (
+        f"font_family_not_uniform: the user asked for every text to use {family}, but these drawn texts request another font: "
+        + "; ".join(parts)
+        + more
+        + ". Changing rcParams alone is not enough: also edit the explicit family= / fontfamily= / fontname= / "
+        "fontproperties literals in the script that produce them (math in $...$ may keep its math font), then check again."
+    )
+
+
 def _side_clause_ok(text: str) -> bool:
     """统一字号那一小句之外的小句，是不是**与文字无关的另一件事**（可以放过）：
     提到字体 / 字号、有例外 / 否定 / 保持不变 / 相对量的都不是（「图例保持原字号」「除了标题」可能就是给统一开的口子）；
@@ -141,8 +312,10 @@ def target_pt(instruction: object) -> float | None:
     数值必须**直接修饰字号**，出现否定 / 保持不变 / 例外 / 点名某类文字的字号一律不认：宁可漏认，不可误认。"""
     if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
         return None
+    # 句中点名的字体名（连同后面的逗号）先拿掉：「所有字体改为 Times New Roman，7pt」→「所有字体改为7pt」
+    text = _FAMILY_NAMES.sub("", instruction.strip())
     found = set()
-    for clause in (c.strip() for c in _CLAUSES.split(instruction.strip())):
+    for clause in (c.strip() for c in _CLAUSES.split(text)):
         if not clause:
             continue
         value = _clause_pt(clause)

@@ -459,7 +459,8 @@ class FigureEditAdapter:
         同一份候选字节只渲染一次（内置执行器的 `check` 已量过的直接用它的结论）；没有渲染入口 / 渲染没成 = 不核（其余检查与
         提交后的渲染照旧兜底）。"""
         pt = cand.extras.get("uniform_font_pt")
-        if not pt or cand.new_bytes is None or cand.new_bytes == cand.base_bytes:
+        family = cand.extras.get("uniform_font_family")
+        if not (pt or family) or cand.new_bytes is None or cand.new_bytes == cand.base_bytes:
             return []
         digest = _sha256(cand.new_bytes)
         cache = cand.extras.setdefault("font_uniform_report", {})
@@ -492,9 +493,9 @@ class FigureEditAdapter:
                 )
             ]
         cand.extras["font_uniform_tried"] = True
-        return [
-            _check("font.uniform", "precommit", "integrity", FAILED, "size_uneven", report=text)
-        ]
+        # 字号有不齐的记 size_uneven；只有字体没统一记 family_uneven（两者的反馈并在同一段、同一轮修正里）
+        reason = cand.extras.get("font_uniform_reason", {}).get(digest) or "size_uneven"
+        return [_check("font.uniform", "precommit", "integrity", FAILED, reason, report=text)]
 
     def hold(self, cand: Candidate):
         if cand.hold is None:
@@ -738,7 +739,7 @@ class FigureEditAdapter:
         pack = ai_prompt_pack.DEFAULT
         lines = []
         for c in failed:
-            if (c.id, c.reason_code) == ("font.uniform", "size_uneven"):
+            if c.id == "font.uniform" and c.reason_code in ("size_uneven", "family_uneven"):
                 # 不进 `CORRECTABLE`（那一份与冻结旧实现对拍），字号核对的修正文字由 `ai_prompt_pack.font_uneven_fix_text` 给
                 lines.append(
                     ai_prompt_pack.font_uneven_fix_text(str(c.observed.get("report") or ""))
@@ -1178,12 +1179,23 @@ def _can_correct(run) -> bool:
 
 def _font_uniform_report(cand: Candidate, after: object) -> str | None:
     """统一字号核对的结论（`""` = 都一致；非空 = 给 Agent 的反馈），按候选字节摘要缓存在 `cand.extras`。
-    没有目标字号（`uniform_font_pt` 没设）或量不了 → `None`，调用方当作不核。"""
+    没有目标字号与目标字体（`uniform_font_pt` / `uniform_font_family` 都没设）或量不了 → `None`，调用方当作不核。"""
     pt = cand.extras.get("uniform_font_pt")
-    if not pt or cand.new_bytes is None or not isinstance(after, dict) or not after:
+    family = cand.extras.get("uniform_font_family")
+    if not (pt or family) or cand.new_bytes is None or not isinstance(after, dict) or not after:
         return None
-    text = fontuniform.report(fontuniform.uneven(after, float(pt)), float(pt))
-    cand.extras.setdefault("font_uniform_report", {})[_sha256(cand.new_bytes)] = text
+    size_text = fontuniform.report(fontuniform.uneven(after, float(pt)), float(pt)) if pt else ""
+    family_text = (
+        fontuniform.report_family(fontuniform.uneven_family(after, str(family)), str(family))
+        if family
+        else ""
+    )
+    text = " ".join(t for t in (size_text, family_text) if t)
+    digest = _sha256(cand.new_bytes)
+    cand.extras.setdefault("font_uniform_report", {})[digest] = text
+    cand.extras.setdefault("font_uniform_reason", {})[digest] = (
+        "size_uneven" if size_text else "family_uneven" if family_text else ""
+    )
     return text
 
 

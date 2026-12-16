@@ -1,0 +1,3 @@
+## Unifying the font through a script edit now checks every piece of text
+
+When you asked the assistant to edit the script so that all text used one font (for example "change all fonts to Times New Roman"), text whose font was set directly in the script, such as a table drawn in a monospaced font, could keep its old font. The drawn figure is now checked after the edit, and text that still asks for a different font is sent back to the assistant for one more correction. Mathematical expressions keep their math font, and the check is skipped when the requested font is not installed on your computer.
