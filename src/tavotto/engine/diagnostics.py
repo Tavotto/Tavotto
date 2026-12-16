@@ -1585,7 +1585,11 @@ def _runtime_section() -> dict:
         "imports": {},
     }
     if st["valid"] and st["python"]:
-        section["imports"] = runtime.probe_packages(st["python"], bundled=True)
+        try:
+            section["imports"] = runtime.probe_packages(st["python"], bundled=True)
+        except runtime.ProbeTimeout as exc:
+            # 没问到 ≠ 全缺：不写 imports（空 = 没数据），把稳定码留在报告里
+            section["imports_error"] = {"code": exc.code}
     return section
 
 

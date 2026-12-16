@@ -43,7 +43,7 @@ NONCE = "smoke-" + os.urandom(16).hex()
 sys.path.insert(0, str(ROOT / "scripts"))
 # 「按命令行内容找残留 worker」两个冒烟脚本共用**同一把尺**，别再写第二份。
 # 这里另有一条更精确的判据（`_descendants` 的 pid 快照），两条互补。
-from smoke_app import _leftover_workers  # noqa: E402
+from smoke_app import _leftover_workers, warm_font_cache  # noqa: E402
 
 
 def _descendants(pid: int) -> set[int]:
@@ -125,6 +125,33 @@ def is_packaged(exe: Path) -> bool:
     有」，那时缺失只警告；真产物缺失一律判失败。
     """
     return (exe.parent / "_internal").is_dir()
+
+
+def dump_render_stall(data_dir: Path) -> None:
+    """首渲染读超时时把现场留在日志里（CI 数据目录跑完即删）：workerd 日志尾部 + 此刻的相关进程。
+
+    #2517 三次都只留下一行 `TimeoutError`，看不出是 system_profiler 在等、worker 没起来、还是 workerd 没应答。"""
+    log = data_dir / "cache" / "workerd.log"
+    if log.is_file():
+        tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+        print(f"--- {log}（最后 {len(tail)} 行）---\n" + "\n".join(tail) + "\n--- end ---")
+    else:
+        print(f"（没有 {log}）")
+    if os.name != "nt":
+        ps = subprocess.run(
+            ["ps", "-axo", "pid,ppid,etime,pcpu,command"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+        ).stdout.splitlines()
+        keep = [
+            ln[:240]
+            for ln in ps
+            if any(k in ln for k in ("system_profiler", "python", "workerd", "Tavotto"))
+        ]
+        print("--- 相关进程 ---\n" + "\n".join(keep[:40]) + "\n--- end ---")
 
 
 def check_control_plane(
@@ -340,13 +367,23 @@ def main() -> None:
             print("⚠ 示例项目里没有可参数化面板：跳过渲染验证")
         else:
             rendered = True
-            st, body = request(
-                port,
-                "POST",
-                "/api/engine/render",
-                {"id": script_panel["id"], "patches": []},
-                cookie=cookie,
-            )
+            if envst.get("bundled") and envst.get("python"):
+                # 冷机首次 import matplotlib 的字体缓存成本放在判据之外（见 smoke_app.warm_font_cache）；
+                # 首渲染的 120 s 读超时一个字没动
+                warm_font_cache(envst["python"], tmp / "data", env)
+            t_render = time.monotonic()
+            try:
+                st, body = request(
+                    port,
+                    "POST",
+                    "/api/engine/render",
+                    {"id": script_panel["id"], "patches": []},
+                    cookie=cookie,
+                )
+            except (TimeoutError, OSError):
+                dump_render_stall(tmp / "data")
+                raise
+            print(f"· 首渲染用时 {time.monotonic() - t_render:.1f}s", flush=True)
             assert st == 200 and body.get("manifest"), f"渲染失败: {st} {body}"
             ok(
                 f"参数化渲染: {script_panel['id']}（manifest "
