@@ -20,16 +20,14 @@ def test_family_key_folds_case_spacing_and_postscript_suffix(name, key):
     assert preflight._family_key(name) == key
 
 
-def _panel(pid, family, drawn=None):
+def _panel(pid, family, drawn=None, face=None):
     field = {"prop": "fontfamily", "type": "enum", "value": family}
     if drawn:
         field["drawn_family"] = drawn
-    return {
-        "id": pid,
-        "kind": "pdf",
-        "hidden": False,
-        "manifest": {"elements": [{"gid": "t", "role": "axis_label", "editable": [field]}]},
-    }
+    el = {"gid": "t", "role": "axis_label", "editable": [field]}
+    if face:
+        el["face"] = face
+    return {"id": pid, "kind": "pdf", "hidden": False, "manifest": {"elements": [el]}}
 
 
 def _run(panels, profile_id="lab-publication-v1"):
@@ -46,6 +44,30 @@ def _run(panels, profile_id="lab-publication-v1"):
 def test_two_panels_with_different_body_fonts_are_reported_once():
     hits = _run([_panel("a", "Times New Roman"), _panel("b", "sans-serif", "Helvetica")])
     assert len(hits) == 1 and set(hits[0]["object_ids"]) == {"a", "b"}
+
+
+def test_generic_family_resolving_to_different_fonts_is_reported():
+    # 两张图都请求 serif，但 rcParams['font.serif'] 不同：按解析出的真脸比（Codex P2）
+    hits = _run(
+        [_panel("a", "serif", face="DejaVu Serif"), _panel("b", "serif", face="Times New Roman")]
+    )
+    assert len(hits) == 1 and set(hits[0]["object_ids"]) == {"a", "b"}
+
+
+def test_generic_family_resolving_to_same_font_as_explicit_name_is_silent():
+    assert (
+        _run(
+            [
+                _panel("a", "serif", face="Times New Roman"),
+                _panel("b", "Times New Roman", face="Times New Roman"),
+            ]
+        )
+        == []
+    )
+
+
+def test_drawn_family_beats_face():
+    assert _run([_panel("a", "x", "Arial", face="DejaVu Sans"), _panel("b", "y", "Arial")]) == []
 
 
 def test_same_family_in_any_spelling_is_not_reported():

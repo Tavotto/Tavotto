@@ -2257,7 +2257,8 @@ def _check_canvas_text_over_figure(spec: dict, sink: _Sink) -> None:
 
 #: 各图字体不一致（ADR 0224 修订，#2902）：同一份排版里每张可判的面板有一个「正文字体」，两张以上不同就提示。
 #: 面板的正文字体 = 它画出来的文字元素（这些角色）里按元素数取多数的实际族；R 图取 `drawn_family`（字体字段里引擎
-#: 解析出的真实族），matplotlib 取有效 `fontfamily`。族名按 `_family_key` 折叠（大小写、空格 / 连字符、PostScript 后缀）。
+#: 解析出的真实族），matplotlib 取元素的 `face`（`manifest.font_faces` 写入的实际解析族，`serif` 之类通用族名因此按真字体比），
+#: 都没有才退回请求的 `fontfamily`。族名按 `_family_key` 折叠（大小写、空格 / 连字符、PostScript 后缀）。
 #: 与 `web/src/lib/preflight.ts` 的 `FONT_CONSISTENCY_ROLES` / `familyKey` 同值（golden `figure-font-*`）。
 FONT_CONSISTENCY_ROLES = ("title", "axis_label", "ticks", "ticklabel", "legend_text", "text")
 
@@ -2284,8 +2285,16 @@ def _panel_body_font(panel: dict) -> tuple[str, str] | None:
         family = None
         for f in el.get("editable") or []:
             if f.get("prop") == "fontfamily":
+                # 实际族优先级：R 的 `drawn_family` > 引擎解析出的真脸 `face`（matplotlib，`manifest.font_faces`）>
+                # 请求的族名 `value`（`serif` 这类通用族名在不同图里可以解析成不同字体，不能当真身）
                 drawn = f.get("drawn_family")
-                family = drawn if isinstance(drawn, str) and drawn else f.get("value")
+                face = el.get("face")
+                if isinstance(drawn, str) and drawn:
+                    family = drawn
+                elif isinstance(face, str) and face:
+                    family = face
+                else:
+                    family = f.get("value")
                 break
         if not isinstance(family, str) or not family.strip():
             continue

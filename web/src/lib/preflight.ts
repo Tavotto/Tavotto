@@ -2012,7 +2012,7 @@ function checkCanvasTextOverFigure(spec: PreflightSpec, sink: Sink): void {
 /**
  * 各图字体不一致（ADR 0224 修订，#2902）：同一份排版里每张可判的面板有一个「正文字体」，两张以上不同就提示。
  * 面板的正文字体 = 画出来的文字元素（`FONT_CONSISTENCY_ROLES`）里按元素数取多数的实际族；R 图取字体字段的
- * `drawn_family`，matplotlib 取有效 `fontfamily`。严格同源对：`engine/preflight.py` 的 `_check_figure_font_consistency`。
+ * `drawn_family`，matplotlib 取元素的 `face`（引擎解析出的实际族，`serif` 之类通用族名按真字体比），都没有才退回 `fontfamily`。严格同源对：`engine/preflight.py` 的 `_check_figure_font_consistency`。
  */
 export const FONT_CONSISTENCY_ROLES = ['title', 'axis_label', 'ticks', 'ticklabel', 'legend_text', 'text']
 
@@ -2035,7 +2035,14 @@ function panelBodyFont(panel: PreflightPanelSpec): { key: string; name: string }
       | { value?: unknown; drawn_family?: unknown }
       | undefined
     if (!f) continue
-    const family = typeof f.drawn_family === 'string' && f.drawn_family ? f.drawn_family : f.value
+    // 实际族优先级：R 的 drawn_family > 引擎解析出的真脸 face（manifest.font_faces）> 请求的族名 value。同源：`_panel_body_font`
+    const face = (el as { face?: unknown }).face
+    const family =
+      typeof f.drawn_family === 'string' && f.drawn_family
+        ? f.drawn_family
+        : typeof face === 'string' && face
+          ? face
+          : f.value
     if (typeof family !== 'string' || !family.trim()) continue
     const key = familyKey(family)
     if (!key) continue
