@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Locator, Page, Route } from '@playwright/test'
 import { expect, freePort, test } from './fixtures'
+import { reopenSavedFigure, saveFigureAfter } from './reopenSavedFigure'
 
 // 这里量的是「位移严格等于鼠标位移 Δs」（独立模型）。图内拖动吸附（#575）会有意把落点
 // 拽到别的元素的对齐线上，与这把尺子正交——吸附自己的行为由 #575 的用例看护。所以本文件
@@ -520,11 +521,6 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   const env = { TAVOTTO_DATA_DIR: path.join(root, 'data'), TAVOTTO_CONFIG_DIR: path.join(root, 'config') }
   const port = await freePort()
   const net = netLog(page)
-  const saveUrls: string[] = []
-  page.on('request', (r) => {
-    if (r.url().includes('/api/autosave/') && r.method() === 'PUT') saveUrls.push(r.url())
-  })
-
   const a1 = await app({ figures, port, env })
   const t = await openKineticsTitle(page, a1.baseURL)
   const rel0 = await relTitle(page)
@@ -537,14 +533,22 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   const relCommitted = (await relTitle(page))!
   await page.keyboard.press('Control+z')
   await expect.poll(() => relTitle(page).then((r) => r && Math.abs(r.rx - rel0!.rx)), { timeout: 60_000 }).toBeLessThan(1e-3)
-  await page.keyboard.press('Control+Shift+z')
+  const ack = await saveFigureAfter(page, 'Fig1_kinetics.pdf', () => page.keyboard.press('Control+Shift+z'))
   await expect.poll(() => relTitle(page).then((r) => r && Math.abs(r.rx - relCommitted.rx)), { timeout: 60_000 }).toBeLessThan(1e-3)
-  await page.waitForTimeout(2000) // 自动保存 1s 防抖
-  const saved = net.log.autosaves.at(-1)!
+  const saved = ack.request.postData()!
+  expect(saved).toBe(net.log.autosaves.at(-1))
   const committed = overridesOf(saved, t.id, 'pos_frac')
   expect(committed, '最后一次自动保存里恰好一条标题位置 override').toHaveLength(1)
   expect(saved.includes('translate('), '预览 transform 进了持久化文档').toBe(false)
-  const docId = decodeURIComponent(saveUrls.at(-1)!.split('/api/autosave/')[1].split('?')[0])
+  const docId = decodeURIComponent(new URL(ack.request.url()).pathname.split('/api/autosave/')[1])
+
+  // 保存请求里可以还没有快照。服务端在落盘时补齐它，其余字段必须逐项保持。
+  const requested = JSON.parse(saved).canvases[0].objects
+  expect(requested).toHaveLength(1)
+  const response = await page.request.get(ack.request.url())
+  expect(response.ok()).toBe(true)
+  const persisted = (await response.json()).canvases[0].objects
+  expect(persisted).toEqual([{ ...requested[0], figureSnapshot: ack.ref }])
 
   // 整个后端退出（worker 是它的子进程）
   await fetch(`${a1.baseURL}/api/shutdown`, { method: 'POST' }).catch(() => {})
@@ -573,23 +577,22 @@ test('STATE-08 保存重开：提交→撤销→重做→自动保存→整个�
   net.reset()
   const a2 = await app({ figures, port, env })
   expect(a2.baseURL).toBe(a1.baseURL)
-  await page.goto(a2.baseURL)
-  // 重开后第一次权威渲染带的就是最后提交那一份 patches
-  await expect.poll(() => net.log.renders.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
-  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toEqual(committed)
-  // 磁盘上那份文档逐字节回得来：身份、绑定、override 顺序都在
+  const { panel, input } = await reopenSavedFigure(page, ack, () => page.goto(a2.baseURL))
+  expect(overridesOf(JSON.stringify(input), t.id, 'pos_frac')).toEqual(committed)
+  // 重开后与关停前落盘的面板逐字段一致，包括身份、绑定和 override 顺序。
   const reread = await (await page.request.get(`${a2.baseURL}/api/autosave/${encodeURIComponent(docId)}`)).json()
   const panels = (reread.canvases as { objects: { type: string }[] }[]).flatMap((c) => c.objects).filter((o) => o.type === 'panel')
   expect(panels).toHaveLength(1)
-  expect(JSON.parse(saved).canvases[0].objects).toEqual(reread.canvases[0].objects)
+  expect(persisted).toEqual(reread.canvases[0].objects)
 
   // 画面：重开后进图内编辑，标题停在最后提交的位置（相对整张图，独立于视口）
   // 画布上恰好这一个面板（上面已从磁盘文档核过 panels 只有一个），单例先断言
-  const panel = page.locator('[data-canvas-stage] [data-object-id]')
-  await expect(panel).toHaveCount(1, { timeout: 60_000 })
-  await expect(panel).toBeVisible({ timeout: 60_000 })
+  expect(panels[0]).toMatchObject({ figureSnapshot: input.figure_snapshot })
   await panel.click()
   await page.keyboard.press('Enter')
+  // Only explicit entry may start the worker. Verify its first request and the resulting geometry.
+  await expect.poll(() => net.log.renders.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
+  expect(overridesOf(net.log.renders[0], t.id, 'pos_frac')).toEqual(committed)
   await expectSingleElementSvg(page)
   await expect
     .poll(() => relTitle(page).then((r) => r && Math.hypot(r.rx - relCommitted.rx, r.ry - relCommitted.ry)), {
