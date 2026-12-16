@@ -52,7 +52,7 @@ const details = () => {
   const b = one<HTMLButtonElement>('[data-prepare-privacy]')
   return {
     get open() { return b.getAttribute('aria-expanded') === 'true' },
-    get textContent() { return document.querySelector('[data-prepare-privacy-text]')?.textContent ?? '' },
+    get textContent() { return one('[data-prepare-privacy-text]').textContent ?? '' },
   }
 }
 const mount = async () => {
