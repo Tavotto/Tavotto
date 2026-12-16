@@ -7,9 +7,9 @@
 <!-- agents-route
 sheet: src-tauri/AGENTS.md
 order: 50
-改到: `capabilities/remote-*.json`、`REMOTE_WINDOW_MARKER`、`main.rs::parse_open_args()`、`handoff.desktop_argv()`、`activate_link.rs`、`web/src/lib/activateLink.ts`、`take_pending_activate`
-主题: 远程实例窗口（ADR 0105）、`--open` 交接契约与 `tavotto://activate` 激活链接（ADR 0242） → `remote-window-and-handoff.md`
-必守要点: 远程窗口权限是闭集，不许加本机文件类权限、不装 native_drop；`--open <目录> [--stem]` 改一边同步另一边；激活链接只预填不提交、只认 `activate` 一个动作、码不进日志与事件载荷
+改到: `capabilities/remote-*.json`、`REMOTE_WINDOW_MARKER`、`main.rs::parse_open_args()`、`handoff.desktop_argv()`、`activate_link.rs`
+主题: 远程窗口、`--open` 交接、`tavotto://activate`（ADR 0105 / 0242） → `remote-window-and-handoff.md`
+必守要点: 远程窗口权限闭集、不装 native_drop；`--open` 两侧同步；激活链接只预填不提交
 -->
 
 - **远程实例窗口**（ADR 0105）：label `remote`，加载 `ssh -L` 转发过来的服务器引擎。
