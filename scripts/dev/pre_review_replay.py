@@ -7,7 +7,7 @@
     C  B + prepare 生成的自查包（M-xx 正文清洗后只留通用规则与自查问题）
 
 回放版本 = 第一次完整 Codex 评审（review 或「没发现问题」评论）对应的 commit_id，基础 = 该提交与 main 的
-merge-base；本地只按 SHA 取快照，不 checkout，不给模型任何 git 工具。命中由另一个模型（Opus）裁判，
+merge-base；本地只按 SHA 取快照，不 checkout，不给模型任何 git 工具。命中由另一次模型调用（第二轮起同为 Sonnet 5.5）裁判，
 裁判看不出发现来自 B 还是 C、样本是 P1 样本还是对照。
 
 用法::
@@ -23,15 +23,21 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import contextlib
 import datetime as dt
+import fnmatch
 import hashlib
 import importlib.util
 import json
 import math
+import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -44,9 +50,27 @@ REPLAY = QA / "replay"
 REPO_SLUG = "Tavotto/Tavotto"
 
 MODEL_FINDER = "claude-sonnet-5-5"
-MODEL_JUDGE = "claude-opus-5-5"
+#: 第二轮起裁判也用 Sonnet 5.5（维护者限定：任何环节都不用更高档模型）；唯一允许的模型名。
+MODEL_JUDGE = "claude-sonnet-5-5"
+JUDGE_EFFORT = "high"
+#: B / C 找问题的 effort：普通模式沿用第一轮的 medium，agentic 模式 high。
+FINDER_EFFORT = {"plain": "medium", "agentic": "high"}
 #: $/百万 token（claude-api skill 的价目表，2026-11-03 缓存）；费用用响应 usage 算。
-PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0)}
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0)}
+#: 提示缓存：写 1.25 倍、读 0.1 倍输入价。
+CACHE_WRITE_X = 1.25
+CACHE_READ_X = 0.1
+
+# agentic 模式（B/C 能读被评提交快照的源码）的限额
+AGENT_MAX_TOOL_CALLS = 25  # 每个样本、每组（B 或 C）最多执行的工具调用
+AGENT_MAX_CONTEXT_TOKENS = 200_000  # 单次请求的输入 token（含缓存命中）超过它就收尾
+AGENT_MAX_COST_USD = 2.5  # 单次找问题运行的费用保险丝
+AGENT_WRAP_ROUNDS = 2  # 额度用完后最多再容忍几轮它仍想调工具
+TOOL_RESULT_CAP = 14_000  # 单次工具返回的字符上限
+READ_MAX_LINES = 400
+GREP_MAX_MATCHES = 60
+LIST_MAX_ENTRIES = 200
+GREP_MAX_FILE_BYTES = 1_000_000
 MAX_TOKENS = 16000
 CLASSES = ("F", "C", "M", "T", "U")
 M10_PRS = (2636, 2639, 2693, 2729, 2732, 2875, 2877, 2888, 2903)
@@ -332,7 +356,12 @@ def truncate_diff(
 
 def cost_usd(model: str, usage: dict) -> float:
     pin, pout = PRICES[model]
-    return (usage.get("input_tokens", 0) * pin + usage.get("output_tokens", 0) * pout) / 1e6
+    return (
+        usage.get("input_tokens", 0) * pin
+        + usage.get("cache_creation_input_tokens", 0) * pin * CACHE_WRITE_X
+        + usage.get("cache_read_input_tokens", 0) * pin * CACHE_READ_X
+        + usage.get("output_tokens", 0) * pout
+    ) / 1e6
 
 
 def _rate(a: int, b: int) -> float | None:
@@ -517,6 +546,310 @@ def get_key() -> str:
     return r.stdout.strip()
 
 
+# --------------------------------------------------------------------------- agentic：只读源码快照 + 手写工具循环
+
+
+class ToolError(Exception):
+    """工具参数不合法 / 越界：把消息原样回给模型，不抛出进程。"""
+
+
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+class Snapshot:
+    """被评提交的只读源码快照（目录里没有 .git）。所有路径必须落在根目录内。
+
+    拒绝：绝对路径、盘符、``..`` 段、NUL、解析后（含符号链接）跑出根目录的路径。
+    """
+
+    def __init__(self, root: Path):
+        self.root = Path(root).resolve()
+        self.touched: list[str] = []
+
+    # -- 路径限制
+    def resolve(self, rel) -> Path:
+        if rel is None or rel == "":
+            rel = "."
+        if not isinstance(rel, str) or "\0" in rel:
+            raise ToolError("路径不合法")
+        norm = rel.replace("\\", "/")
+        if norm.startswith("/") or _DRIVE_RE.match(norm) or norm.startswith("~"):
+            raise ToolError("只允许相对于快照根目录的相对路径")
+        if ".." in norm.split("/"):
+            raise ToolError("路径里不能有 ..")
+        real = (self.root / norm).resolve()
+        if real != self.root and not real.is_relative_to(self.root):
+            raise ToolError("路径跑出了快照根目录")
+        return real
+
+    def _rel(self, p: Path) -> str:
+        return p.relative_to(self.root).as_posix() if p != self.root else "."
+
+    # -- 三个只读工具
+    def read_file(self, path, start=1, end=None) -> str:
+        p = self.resolve(path)
+        if not p.is_file():
+            raise ToolError(f"不是文件或不存在：{path}")
+        try:
+            start = max(1, int(start or 1))
+            end = int(end) if end not in (None, "") else None
+        except (TypeError, ValueError):
+            raise ToolError("start / end 必须是整数") from None
+        data = p.read_bytes()
+        if b"\0" in data[:4096]:
+            raise ToolError("二进制文件，不读")
+        lines = data.decode("utf-8", errors="replace").splitlines()
+        hi = min(len(lines), end if end is not None else start + READ_MAX_LINES - 1)
+        hi = min(hi, start + READ_MAX_LINES - 1)
+        if start > len(lines):
+            return f"（文件共 {len(lines)} 行，start 超出）"
+        self.touched.append(self._rel(p))
+        body = "\n".join(f"{i}: {lines[i - 1]}" for i in range(start, hi + 1))
+        tail = "" if hi >= len(lines) else f"\n…（共 {len(lines)} 行，已显示 {start}-{hi}）"
+        return body + tail
+
+    def grep(self, pattern, path_glob="") -> str:
+        if not isinstance(pattern, str) or not pattern:
+            raise ToolError("pattern 不能为空")
+        try:
+            rx = re.compile(pattern)
+        except re.error as e:
+            raise ToolError(f"正则不合法：{e}") from None
+        glob = path_glob or ""
+        if not isinstance(glob, str) or "\0" in glob:
+            raise ToolError("path_glob 不合法")
+        gn = glob.replace("\\", "/")
+        if gn.startswith(("/", "~")) or _DRIVE_RE.match(gn) or ".." in gn.split("/"):
+            raise ToolError("path_glob 必须是相对 glob，且不含 ..")
+        out: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
+            dirnames.sort()
+            for fn in sorted(filenames):
+                fp = Path(dirpath) / fn
+                if fp.is_symlink():
+                    continue
+                rel = fp.relative_to(self.root).as_posix()
+                if glob and not (
+                    fnmatch.fnmatch(rel, glob) or ("/" not in glob and fnmatch.fnmatch(fn, glob))
+                ):
+                    continue
+                try:
+                    if fp.stat().st_size > GREP_MAX_FILE_BYTES:
+                        continue
+                    data = fp.read_bytes()
+                except OSError:
+                    continue
+                if b"\0" in data[:4096]:
+                    continue
+                for i, ln in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+                    if rx.search(ln[:2000]):
+                        out.append(f"{rel}:{i}: {ln[:240]}")
+                        if len(out) >= GREP_MAX_MATCHES:
+                            return "\n".join(out) + f"\n…（已达 {GREP_MAX_MATCHES} 条上限，请收窄）"
+        return "\n".join(out) or "（无匹配）"
+
+    def list_dir(self, path=".") -> str:
+        p = self.resolve(path)
+        if not p.is_dir():
+            raise ToolError(f"不是目录或不存在：{path}")
+        ents = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))
+        names = [e.name + ("/" if e.is_dir() and not e.is_symlink() else "") for e in ents]
+        more = "" if len(names) <= LIST_MAX_ENTRIES else f"\n…（共 {len(names)} 项）"
+        return "\n".join(names[:LIST_MAX_ENTRIES]) + more
+
+    def dispatch(self, name: str, args) -> str:
+        """执行一次工具调用；任何参数错误都变成给模型的文本，结果统一截到 TOOL_RESULT_CAP。"""
+        if not isinstance(args, dict):
+            return "错误：参数必须是对象"
+        try:
+            if name == "read_file":
+                r = self.read_file(args.get("path"), args.get("start", 1), args.get("end"))
+            elif name == "grep":
+                r = self.grep(args.get("pattern"), args.get("path_glob", ""))
+            elif name == "list_dir":
+                r = self.list_dir(args.get("path", "."))
+            else:
+                return f"错误：没有这个工具：{name}"
+        except ToolError as e:
+            return f"错误：{e}"
+        if len(r) > TOOL_RESULT_CAP:
+            r = r[:TOOL_RESULT_CAP] + "\n…（输出过长已截断）"
+        return r
+
+
+TOOLS = [
+    {
+        "name": "read_file",
+        "description": "读被评提交快照里的一个文件（行号从 1 起，单次最多 400 行）。路径相对快照根目录。",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "start": {"type": "integer"},
+                "end": {"type": "integer"},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "grep",
+        "description": "在快照里按正则搜索（逐行），可用 path_glob 限定文件，如 src/**/*.py。最多 60 条。",
+        "input_schema": {
+            "type": "object",
+            "properties": {"pattern": {"type": "string"}, "path_glob": {"type": "string"}},
+            "required": ["pattern"],
+        },
+    },
+    {
+        "name": "list_dir",
+        "description": "列快照里一个目录的内容（目录以 / 结尾）。path 缺省为根目录。",
+        "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}},
+    },
+]
+
+
+def _safe_member_filter(member, dest):
+    """解包过滤：data_filter 拒绝的成员（越界链接等）直接跳过，不中止。"""
+    try:
+        return tarfile.data_filter(member, dest)
+    except tarfile.FilterError:
+        return None
+
+
+@contextlib.contextmanager
+def make_snapshot(sha: str):
+    """``git archive`` 把被评提交的树展开到临时目录（无 .git、无历史），退出即删。"""
+    tmp = Path(tempfile.mkdtemp(prefix="replay-snap-"))
+    try:
+        tar = tmp / "snap.tar"
+        r = run(["git", "archive", "--format=tar", "-o", str(tar), sha], ROOT, timeout=600)
+        if r.returncode != 0:
+            raise RuntimeError(f"git archive 失败：{r.stderr[:160]}")
+        root = tmp / "src"
+        root.mkdir()
+        with tarfile.open(tar) as tf:
+            tf.extractall(root, filter=_safe_member_filter)
+        tar.unlink()
+        yield Snapshot(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+AGENT_NOTE = (
+    "\n你还可以用 read_file / grep / list_dir 读被评提交的完整源码快照（只读，没有 git 历史，"
+    "也没有网络）：用来核对被改函数的其它调用方 / 消费点、测试是否真的覆盖了改动、守卫是否会被绕过。"
+    f"工具调用最多 {AGENT_MAX_TOOL_CALLS} 次，查够了就停；额度用完或我说收尾时，立刻只输出最终 JSON。"
+    "最终回答只能是那个 JSON，不要夹别的文字。"
+)
+LIMIT_MSG = "工具额度（调用次数 / 上下文 / 费用）已用完，不再执行任何工具。请立即基于已有信息只输出最终 JSON。"
+
+
+def _usage_dict(u) -> dict:
+    return {
+        "input_tokens": getattr(u, "input_tokens", 0) or 0,
+        "output_tokens": getattr(u, "output_tokens", 0) or 0,
+        "cache_creation_input_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
+        "cache_read_input_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
+    }
+
+
+def run_agent(client, model: str, system: str, user: str, snap: Snapshot, effort: str) -> dict:
+    """手写工具循环（messages.create + tools）。额度用完就让它基于已有信息作答。
+
+    thinking 省略（5.5 默认自适应）；不强制 tool_choice、不传 temperature。client 只需 ``.messages.create``。
+    """
+    messages: list[dict] = [
+        {
+            "role": "user",
+            "content": [{"type": "text", "text": user, "cache_control": {"type": "ephemeral"}}],
+        }
+    ]
+    tot = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0,
+           "cache_read_input_tokens": 0}  # fmt: skip
+    cost = 0.0
+    calls = 0
+    tool_log: list[dict] = []
+    limit_hit = False
+    wrap = 0
+    turns = 0
+    text = ""
+    error = None
+    marked: dict | None = None
+    while True:
+        turns += 1
+        resp = None
+        for attempt in range(3):
+            try:
+                resp = client.messages.create(
+                    model=model,
+                    max_tokens=MAX_TOKENS,
+                    system=system,
+                    messages=messages,
+                    tools=TOOLS,
+                    output_config={"effort": effort},
+                )
+                break
+            except Exception as e:  # SDK 的 APIError 与连接错误；不打印请求头 / key
+                error = f"{type(e).__name__}: {str(e)[:200]}"
+                time.sleep(5 * (attempt + 1))
+        if resp is None:
+            break
+        error = None
+        u = _usage_dict(resp.usage)
+        for k, v in u.items():
+            tot[k] += v
+        cost += cost_usd(model, u)
+        ctx = u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        uses = [b for b in resp.content if b.type == "tool_use"]
+        if resp.stop_reason == "max_tokens":
+            error = "max_tokens"
+            break
+        if resp.stop_reason != "tool_use" or not uses:
+            break
+        if limit_hit:
+            wrap += 1
+            if wrap > AGENT_WRAP_ROUNDS:
+                error = "limit_no_answer"
+                break
+        messages.append({"role": "assistant", "content": resp.content})
+        results: list[dict] = []
+        for b in uses:
+            if limit_hit or calls >= AGENT_MAX_TOOL_CALLS:
+                limit_hit = True
+                out = LIMIT_MSG
+            else:
+                calls += 1
+                out = snap.dispatch(b.name, b.input)
+                tool_log.append({"tool": b.name, "args": b.input, "chars": len(out)})
+            results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
+        if (
+            calls >= AGENT_MAX_TOOL_CALLS
+            or ctx > AGENT_MAX_CONTEXT_TOKENS
+            or cost > AGENT_MAX_COST_USD
+        ):
+            limit_hit = True
+        if limit_hit:
+            results.append({"type": "text", "text": LIMIT_MSG})
+        # 缓存断点：首条 user + 最新一条结果（只保留两个）
+        if marked is not None:
+            marked.pop("cache_control", None)
+        results[-1]["cache_control"] = {"type": "ephemeral"}
+        marked = results[-1]
+        messages.append({"role": "user", "content": results})
+    return {
+        "text": text,
+        "usage": tot,
+        "cost": cost,
+        "tool_calls": calls,
+        "tool_log": tool_log,
+        "limit_hit": limit_hit,
+        "turns": turns,
+        "error": error,
+        "touched": sorted(set(snap.touched)),
+    }
+
+
 class Llm:
     """Anthropic SDK 薄封装：按（模型, 参数, 提示）哈希缓存响应，费用按 usage 算。"""
 
@@ -571,6 +904,25 @@ class Llm:
                 time.sleep(5 * (attempt + 1))
         return {"text": "", "usage": {}, "cost": 0.0, "error": last, "model": model, "tag": tag}
 
+    def agent_call(
+        self, model: str, system: str, user: str, sha: str, effort: str, tag: str
+    ) -> dict:
+        """agentic 找问题：整段多轮运行按（模型, 提示, 提交, effort）缓存；快照临时展开、用完即删。"""
+        h = hashlib.sha256(
+            json.dumps([model, system, user, sha, effort, MAX_TOKENS, "agentic-v1"]).encode()
+        ).hexdigest()
+        f = self.cache / f"{h}.json"
+        if f.exists():
+            d = json.loads(f.read_text(encoding="utf-8"))
+            d["cached"] = True
+            return d
+        with make_snapshot(sha) as snap:
+            d = run_agent(self.client, model, system, user, snap, effort)
+        d["model"], d["tag"] = model, tag
+        if not d["error"]:
+            f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        return d
+
 
 def as_dict(x) -> dict:
     return x if isinstance(x, dict) else {}
@@ -598,6 +950,8 @@ FINDER_SYSTEM = (
     '"trigger":"触发条件","severity":"P1"}]}\n'
     "最多 8 条，没有把握就少报，没有就给空数组。"
 )
+
+AGENTIC_FINDER_SYSTEM = FINDER_SYSTEM + AGENT_NOTE
 
 CLUSTER_SYSTEM = (
     "把下面同一个 PR 的评审条目按「根因」分组：同一个错误状态变化、同一个缺失的保护，换了写法或换了位置也算一组；"
@@ -844,8 +1198,94 @@ def snippet(sha: str, path: str, line: int | None, radius: int = 40) -> str:
     return "\n".join(f"{i + 1}: {ls[i]}" for i in range(lo, hi))
 
 
+def apply_judge(rec: dict, llm: Llm, diff: str) -> None:
+    """裁判：X/Y 随机映射，不告诉它来源与样本类型。读 rec 里的 rcs / answer / b / c / judge_map，写回判定。
+
+    供首次评判与「只重判」共用；重判前调用方先清掉旧的 verdict / matches_rc / B / C。
+    """
+    sha = rec["commit"]
+    title = rec["input"]["title"]
+    rcs = rec["rcs"]
+    by_id = {it["id"]: it for it in rec["answer"]["items"]}
+    mp = rec["judge_map"]
+    res = {"b": rec["b"], "c": rec["c"]}
+    X, Y = res[mp["X"]], res[mp["Y"]]
+    snips = []
+    for rc in rcs:
+        for iid in rc["item_ids"]:
+            it = by_id[iid]
+            if it["path"]:
+                snips.append(
+                    f"### {it['path']}（历史 P1 所指，快照片段）\n{snippet(sha, it['path'], it['line'])}"
+                )
+    jd, _ = truncate_diff(diff, JUDGE_DIFF_CAP, DIFF_FILE_CAP)
+    hist = (
+        "\n\n".join(
+            f"### {rc['rc_id']} {rc['title']}\n"
+            + "\n---\n".join(by_id[i]["body"] for i in rc["item_ids"])
+            for rc in rcs
+        )
+        or "（本 PR 无历史 P1：只判发现是否成立）"
+    )
+
+    def fl(g: dict) -> str:
+        keep = ("file", "location", "root_cause", "trigger", "severity")
+        return json.dumps(
+            [{"idx": i, **{k: x[k] for k in keep if k in x}} for i, x in enumerate(g["findings"])],
+            ensure_ascii=False,
+            indent=1,
+        )
+
+    juser = (
+        f"## PR 标题\n{title}\n\n## 历史 P1 根因\n{hist}\n\n## 发现 X\n{fl(X)}\n\n## 发现 Y\n{fl(Y)}\n\n## 快照片段\n"
+        + "\n\n".join(snips[:6])
+        + f"\n\n## diff\n```diff\n{jd}\n```"
+    )
+    jr = llm.call(MODEL_JUDGE, JUDGE_SYSTEM, juser, effort=JUDGE_EFFORT, tag="judge")
+    rec["judge_cost"] = jr["cost"]
+    jj = as_dict(parse_json(jr["text"]))
+    rec["judge"] = {"raw": jj, "error": jr.get("error")}
+    for rc in rcs:
+        rc["B"] = rc["C"] = "miss"
+    for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
+        rc = next((q for q in rcs if q["rc_id"] == x.get("rc")), None)
+        if not rc:
+            continue
+        for side in ("X", "Y"):
+            v = (x.get(side) or {}).get("verdict", "miss")
+            rc["B" if mp[side] == "b" else "C"] = v if v in ("hit", "partial", "miss") else "miss"
+            rc["reason_" + mp[side]] = (x.get(side) or {}).get("reason", "")
+    jf = (jj.get("findings") or {}) if isinstance(jj, dict) else {}
+    for side in ("X", "Y"):
+        grp = rec[mp[side]]
+        verd = {v.get("idx"): v for v in jf.get(side, []) if isinstance(v, dict)}
+        for i, fd in enumerate(grp["findings"]):
+            v = verd.get(i, {})
+            fd["verdict"] = (
+                v.get("verdict") if v.get("verdict") in ("成立", "不成立", "拿不准") else "拿不准"
+            )
+            m = v.get("matches_rc")
+            fd["matches_rc"] = m if isinstance(m, str) and m.startswith("R") else None
+            fd["judge_reason"] = v.get("reason", "")
+    # 命中的发现不算「额外」：以 hit 的发现序号为准补标
+    for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
+        for side in ("X", "Y"):
+            e = x.get(side) or {}
+            if e.get("verdict") == "hit" and isinstance(e.get("finding"), int):
+                g = rec[mp[side]]["findings"]
+                if 0 <= e["finding"] < len(g):
+                    g[e["finding"]]["matches_rc"] = x.get("rc")
+
+
 def process_sample(
-    s: dict, data: dict, llm: Llm, pre_review, out_dir: Path, in_patterns_nums: set[int], log
+    s: dict,
+    data: dict,
+    llm: Llm,
+    pre_review,
+    out_dir: Path,
+    in_patterns_nums: set[int],
+    log,
+    agentic: bool = False,
 ) -> dict:
     f = out_dir / "samples" / f"{s['pr']}.json"
     if f.exists():
@@ -855,6 +1295,7 @@ def process_sample(
     sha, mb = a["first"]["sha"], s["merge_base"]
     rec: dict = {
         "pr": n,
+        "config": "agentic" if agentic else "plain",
         "kind": s["kind"],
         "stratum": s["stratum"],
         "replayable": True,
@@ -952,13 +1393,13 @@ def process_sample(
     pmd = packet_md_for_c(pre_review, packet) if packet else "（自查包生成失败）"
     res = {}
     for grp, pm in (("b", None), ("c", pmd)):
-        d = llm.call(
-            MODEL_FINDER,
-            FINDER_SYSTEM,
-            finder_user(title, body1, dtext, pm),
-            effort="medium",
-            tag=grp,
-        )
+        user = finder_user(title, body1, dtext, pm)
+        if agentic:
+            d = llm.agent_call(
+                MODEL_FINDER, AGENTIC_FINDER_SYSTEM, user, sha, FINDER_EFFORT["agentic"], grp
+            )
+        else:
+            d = llm.call(MODEL_FINDER, FINDER_SYSTEM, user, effort=FINDER_EFFORT["plain"], tag=grp)
         js = as_dict(parse_json(d["text"]))
         fl = js.get("findings", []) if isinstance(js, dict) else []
         res[grp] = {
@@ -968,78 +1409,17 @@ def process_sample(
             "error": d.get("error"),
             "parse_ok": bool(js) or d["text"].strip().startswith("{"),
         }
+        if agentic:
+            res[grp] |= {
+                k: d.get(k) for k in ("tool_calls", "tool_log", "limit_hit", "turns", "touched")
+            }
     rec["b"], rec["c"] = res["b"], res["c"]
 
-    # 裁判：X/Y 随机映射，不告诉它来源与样本类型
     rng = random.Random(n)
     swap = rng.random() < 0.5
-    X, Y = (res["c"], res["b"]) if swap else (res["b"], res["c"])
     rec["judge_map"] = {"X": "c" if swap else "b", "Y": "b" if swap else "c"}
-    snips = []
-    for rc in rcs:
-        for iid in rc["item_ids"]:
-            it = by_id[iid]
-            if it["path"]:
-                snips.append(
-                    f"### {it['path']}（历史 P1 所指，快照片段）\n{snippet(sha, it['path'], it['line'])}"
-                )
-    jd, _ = truncate_diff(diff, JUDGE_DIFF_CAP, DIFF_FILE_CAP)
-    hist = (
-        "\n\n".join(
-            f"### {rc['rc_id']} {rc['title']}\n"
-            + "\n---\n".join(by_id[i]["body"] for i in rc["item_ids"])
-            for rc in rcs
-        )
-        or "（本 PR 无历史 P1：只判发现是否成立）"
-    )
-
-    def fl(g: dict) -> str:
-        return json.dumps(
-            [{"idx": i, **x} for i, x in enumerate(g["findings"])], ensure_ascii=False, indent=1
-        )
-
-    juser = (
-        f"## PR 标题\n{title}\n\n## 历史 P1 根因\n{hist}\n\n## 发现 X\n{fl(X)}\n\n## 发现 Y\n{fl(Y)}\n\n## 快照片段\n"
-        + "\n\n".join(snips[:6])
-        + f"\n\n## diff\n```diff\n{jd}\n```"
-    )
-    jr = llm.call(MODEL_JUDGE, JUDGE_SYSTEM, juser, effort="medium", tag="judge")
-    rec["judge_cost"] = jr["cost"]
-    jj = as_dict(parse_json(jr["text"]))
-    rec["judge"] = {"raw": jj, "error": jr.get("error")}
-    for rc in rcs:
-        rc["B"] = rc["C"] = "miss"
-    for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
-        rc = next((q for q in rcs if q["rc_id"] == x.get("rc")), None)
-        if not rc:
-            continue
-        for side in ("X", "Y"):
-            v = (x.get(side) or {}).get("verdict", "miss")
-            rc["B" if rec["judge_map"][side] == "b" else "C"] = (
-                v if v in ("hit", "partial", "miss") else "miss"
-            )
-            rc["reason_" + rec["judge_map"][side]] = (x.get(side) or {}).get("reason", "")
-    jf = (jj.get("findings") or {}) if isinstance(jj, dict) else {}
-    for side in ("X", "Y"):
-        grp = rec[rec["judge_map"][side]]
-        verd = {v.get("idx"): v for v in jf.get(side, []) if isinstance(v, dict)}
-        for i, fd in enumerate(grp["findings"]):
-            v = verd.get(i, {})
-            fd["verdict"] = (
-                v.get("verdict") if v.get("verdict") in ("成立", "不成立", "拿不准") else "拿不准"
-            )
-            m = v.get("matches_rc")
-            fd["matches_rc"] = m if isinstance(m, str) and m.startswith("R") else None
-            fd["judge_reason"] = v.get("reason", "")
-    # 命中的发现不算「额外」：以 hit 的发现序号为准补标
-    for x in jj.get("root_causes", []) if isinstance(jj, dict) else []:
-        for side in ("X", "Y"):
-            e = x.get(side) or {}
-            if e.get("verdict") == "hit" and isinstance(e.get("finding"), int):
-                g = rec[rec["judge_map"][side]]["findings"]
-                if 0 <= e["finding"] < len(g):
-                    g[e["finding"]]["matches_rc"] = x.get("rc")
     rec["rcs"] = rcs
+    apply_judge(rec, llm, diff)
     rec["items"] = [{"rc": rc["rc_id"], "cls": rc["cls"]} for rc in rcs for _ in rc["item_ids"]]
     rec["cost"] = rec["b"]["cost"] + rec["c"]["cost"] + rec["judge_cost"] + rec["other_cost"]
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -1219,6 +1599,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if plan.exists():
         pl = json.loads(plan.read_text(encoding="utf-8"))
         chosen, skipped = pl["chosen"], pl["skipped"]
+        if args.only:
+            keep = {int(x) for x in args.only.split(",")}
+            chosen = [c for c in chosen if c["pr"] in keep]
     else:
         log(
             f"选样：种子 {args.seed}，每类 {args.per_class}，对照 {args.controls}，排除 {len(exclude)} 个"
@@ -1266,7 +1649,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     records: list[dict] = []
     with cf.ThreadPoolExecutor(max_workers=args.workers) as ex:
         futs = {
-            ex.submit(process_sample, s, data, llm, pre_review, out_dir, nums, log): s
+            ex.submit(process_sample, s, data, llm, pre_review, out_dir, nums, log, args.agentic): s
             for s in chosen
         }
         for fu in cf.as_completed(futs):
@@ -1294,6 +1677,172 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_identity() -> bool:
+    if run(["git", "config", "user.name"], ROOT).stdout.strip() != "erwanjun":
+        print("git user.name 不是 erwanjun，先改身份", file=sys.stderr)
+        return False
+    return True
+
+
+def rejudge_record(old: dict, llm: Llm) -> dict:
+    """把旧记录里 B / C 的发现原样留下，清掉旧判定，用当前裁判重判（不重跑 B / C）。"""
+    rec = json.loads(json.dumps(old))
+    for g in ("b", "c"):
+        for fd in rec[g]["findings"]:
+            for k in ("verdict", "matches_rc", "judge_reason"):
+                fd.pop(k, None)
+    for rc in rec["rcs"]:
+        for k in ("B", "C", "reason_b", "reason_c"):
+            rc.pop(k, None)
+    diff = git_text(
+        "diff", "-U10", "--no-ext-diff", "--no-color", "-M", rec["merge_base"], rec["commit"]
+    )
+    apply_judge(rec, llm, diff)
+    rec["rejudged_from"] = True
+    rec["cost"] = rec["b"]["cost"] + rec["c"]["cost"] + rec["judge_cost"] + rec.get("other_cost", 0)
+    return rec
+
+
+def cmd_rejudge(args: argparse.Namespace) -> int:
+    if not _check_identity():
+        return 2
+    src, out = REPLAY / args.src, REPLAY / args.out
+    (out / "samples").mkdir(parents=True, exist_ok=True)
+    run(["git", "fetch", "-q", "--no-tags", "origin", "main"], ROOT)
+    llm = Llm(REPLAY / "cache" / "llm")
+    olds = []
+    for f in sorted((src / "samples").glob("*.json")):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if r.get("replayable", True) and r.get("b") and r.get("c") and r["kind"] != "m10":
+            olds.append(r)
+
+    def one(r: dict) -> dict:
+        f = out / "samples" / f"{r['pr']}.json"
+        if f.exists():
+            return json.loads(f.read_text(encoding="utf-8"))
+        rec = rejudge_record(r, llm)
+        f.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"重判 #{r['pr']} 费用 ${rec['judge_cost']:.3f}", flush=True)
+        return rec
+
+    with cf.ThreadPoolExecutor(max_workers=args.workers) as ex:
+        recs = list(ex.map(one, olds))
+    print(f"重判 {len(recs)} 个样本，裁判费用 ${sum(r['judge_cost'] for r in recs):.2f}")
+    return 0
+
+
+def _load_records(d: Path) -> list[dict]:
+    recs = []
+    for f in sorted((d / "samples").glob("*.json")):
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if r.get("replayable", True) and r.get("b") and r.get("c") and r["kind"] != "m10":
+            recs.append(r)
+    return recs
+
+
+def _pct(a: int, n: int) -> str:
+    return f"{a} ({_fmt(_rate(a, n))})"
+
+
+def render_compare(cols: list[tuple[str, list[dict]]]) -> str:
+    """并排对比（纯函数）。只比所有列都有的样本；超大 PR 不进主表（与 summarize 口径一致）。"""
+    common = set.intersection(*[{r["pr"] for r in recs} for _, recs in cols])
+    cols = [(lab, [r for r in recs if r["pr"] in common]) for lab, recs in cols]
+    sms = [(lab, summarize(recs), recs) for lab, recs in cols]
+    L = [
+        "# 评审前自查·历史盲测第二轮：并排对比",
+        "",
+        f"共同样本 {len(common)} 个（超大 PR 不进主表）。每列里 B/C 的命中 = 裁判三条标准全满足（hit）。",
+        "",
+        "## 1. 根因级召回（hit，按类；每格 B / C）",
+        "",
+        "| 类 | 根因数 | " + " | ".join(lab for lab, _, _ in sms) + " |",
+        "|---|---|" + "---|" * len(sms),
+    ]
+    for k in [*CLASSES, "O", "ALL"]:
+        rows = [sm["recall_main"].get(k) for _, sm, _ in sms]
+        if not rows[0]:
+            continue
+        cells = [f"B {_pct(r['B_hit'], r['n'])} / C {_pct(r['C_hit'], r['n'])}" for r in rows]
+        L.append(f"| {k} | {rows[0]['n']} | " + " | ".join(cells) + " |")
+    L += ["", "hit+partial（ALL）：", ""]
+    for lab, sm, _ in sms:
+        r = sm["recall_main"]["ALL"]
+        L.append(
+            f"- {lab}：B {_pct(r['B_hit_partial'], r['n'])}，C {_pct(r['C_hit_partial'], r['n'])}"
+        )
+    L += ["", "## 2. C − B 增量（根因级 hit）", ""]
+    for lab, sm, _ in sms:
+        r, inc = sm["recall_main"]["ALL"], sm["incremental"]
+        L.append(
+            f"- {lab}：{_fmt(inc['C_minus_B_recall'])}（仅 C 命中 {r['only_C']}、仅 B 命中 {r['only_B']}）；"
+            f"增量费用 ${inc['delta_cost']:.2f}"
+        )
+    L += [
+        "",
+        "## 3. 确认精度（成立 /（成立+不成立）；裁判是模型，agentic 的发现常指向 diff 之外，裁判只看 diff，拿不准会偏多）",
+        "",
+        "| 范围 | 列 | B 发现 | B 成立 | B 不成立 | B 拿不准 | B 精度 | C 发现 | C 成立 | C 不成立 | C 拿不准 | C 精度 | B/C 每 PR 发现数 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for scope, key in (("P1 样本·全部发现", "precision_main"), ("对照组", "precision_control")):
+        for lab, sm, _ in sms:
+            b, c = sm[key]["b"], sm[key]["c"]
+            L.append(
+                f"| {scope} | {lab} | {b['all']['n']} | {b['all']['成立']} | {b['all']['不成立']} | {b['all']['拿不准']} | {_fmt(b['all']['precision'])}"
+                f" | {c['all']['n']} | {c['all']['成立']} | {c['all']['不成立']} | {c['all']['拿不准']} | {_fmt(c['all']['precision'])}"
+                f" | {b['per_pr']:.1f} / {c['per_pr']:.1f} |"
+            )
+    L += ["", "## 4. 工具调用（agentic 列）", ""]
+    for lab, _, recs in sms:
+        tc = {
+            g: [r[g].get("tool_calls") for r in recs if r[g].get("tool_calls") is not None]
+            for g in "bc"
+        }
+        if not tc["b"]:
+            continue
+        lim = sum(bool(r[g].get("limit_hit")) for r in recs for g in "bc")
+        L.append(
+            f"- {lab}：每次运行平均工具调用 B {sum(tc['b']) / len(tc['b']):.1f} / C {sum(tc['c']) / len(tc['c']):.1f}；"
+            f"触顶 {lim} / {len(tc['b']) * 2} 次运行；"
+            f"读过 patterns.md 的运行 "
+            f"{sum(any('lessons/patterns' in t for t in r[g].get('touched', [])) for r in recs for g in 'bc')}"
+        )
+    L += ["", "## 5. 费用", ""]
+    for lab, sm, _ in sms:
+        c = sm["cost"]
+        L.append(
+            f"- {lab}：B ${c['B']:.2f}，C ${c['C']:.2f}，裁判 ${c['judge']:.2f}，其它 ${c['other']:.2f}；"
+            f"合计 ${sum(c.values()):.2f}"
+        )
+    L += ["", "## 6. 逐 PR 命中变化（新配置相对第二列：Sonnet 重判的旧配置）", ""]
+    if len(sms) >= 3:
+        base = {r["pr"]: r for r in sms[1][2] if r["kind"] == "p1" and not r.get("mega")}
+        for r in sms[2][2]:
+            o = base.get(r["pr"])
+            if not o:
+                continue
+            for g, key in (("B", "B"), ("C", "C")):
+                gained = sum(x[key] == "hit" for x in r["rcs"]) - sum(
+                    x[key] == "hit" for x in o["rcs"]
+                )
+                if gained:
+                    L.append(f"- #{r['pr']} {g} 命中变化 {gained:+d}")
+    return "\n".join(L) + "\n"
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    cols = []
+    for spec in args.col:
+        lab, _, d = spec.partition("=")
+        cols.append((lab, _load_records(REPLAY / d)))
+    out = REPLAY / args.out
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.md").write_text(render_compare(cols), encoding="utf-8")
+    print(f"写入 {out}/summary.md")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1306,11 +1855,30 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--workers", type=int, default=4)
     r.add_argument("--resume", default="")
     r.add_argument(
+        "--agentic",
+        action="store_true",
+        help="B/C 改为带只读工具（read_file / grep / list_dir，限被评提交快照）的多轮调用，effort=high",
+    )
+    r.add_argument("--only", default="", help="逗号分隔的 PR 号：只跑计划里的这几个（试跑用）")
+    r.add_argument(
         "--exclude-from",
         action="append",
         help="已跑过的运行目录：其中的 PR 不再入样（试跑样本与评分样本分开）",
     )
+    rj = sub.add_parser("rejudge", help="不重跑 B/C，只用当前裁判把旧运行的输出重新判一遍")
+    rj.add_argument("--src", required=True, help="旧运行目录名（replay/ 下，如 full1）")
+    rj.add_argument(
+        "--out", required=True, help="新运行目录名（replay/ 下，如 full2/old_rejudged）"
+    )
+    rj.add_argument("--workers", type=int, default=4)
+    cp = sub.add_parser("compare", help="并排出对比报告")
+    cp.add_argument("--out", required=True, help="报告目录名（replay/ 下，如 full2）")
+    cp.add_argument("--col", action="append", required=True, help="标签=运行目录名，可多次")
     args = ap.parse_args(argv)
+    if args.cmd == "rejudge":
+        return cmd_rejudge(args)
+    if args.cmd == "compare":
+        return cmd_compare(args)
     return cmd_run(args)
 
 

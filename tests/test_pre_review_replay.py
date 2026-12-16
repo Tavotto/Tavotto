@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -286,5 +287,215 @@ def test_parse_json_tolerates_fences_and_prose():
 
 def test_cost_usd_uses_price_table():
     assert R.cost_usd(
-        "claude-opus-5-5", {"input_tokens": 1_000_000, "output_tokens": 100_000}
-    ) == pytest.approx(6.0)
+        "claude-sonnet-5-5", {"input_tokens": 1_000_000, "output_tokens": 100_000}
+    ) == pytest.approx(3.0)
+
+
+# ---------------------------------------------------------------- agentic：只读快照与工具循环
+
+
+def _snap(tmp_path):
+    root = tmp_path / "snap"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "a.py").write_text("x = 1\ndef f():\n    return x\n", encoding="utf-8")
+    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    return root, R.Snapshot(root)
+
+
+def test_snapshot_reads_inside_root(tmp_path):
+    _root, s = _snap(tmp_path)
+    assert "2: def f():" in s.dispatch("read_file", {"path": "src/a.py", "start": 2, "end": 3})
+    assert "src/a.py:3:" in s.dispatch("grep", {"pattern": "return", "path_glob": "*.py"})
+    assert "src/" in s.dispatch("list_dir", {})
+    assert s.dispatch("grep", {"pattern": "zzzz"}) == "（无匹配）"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["../x", "src/../../x", "/etc/passwd", "C:/Windows", "C:\\x", "~/x", "src\\..\\..\\x", "a\0b"],
+)
+def test_snapshot_rejects_escaping_paths(tmp_path, bad):
+    _root, s = _snap(tmp_path)
+    for tool, args in (
+        ("read_file", {"path": bad}),
+        ("list_dir", {"path": bad}),
+        ("grep", {"pattern": "x", "path_glob": bad}),
+    ):
+        out = s.dispatch(tool, args)
+        assert out.startswith("错误"), (tool, bad, out)
+
+
+def test_snapshot_rejects_symlink_escape(tmp_path):
+    root, s = _snap(tmp_path)
+    secret = tmp_path / "outside"
+    secret.mkdir()
+    (secret / "key.txt").write_text("TOPSECRET\n", encoding="utf-8")
+    try:
+        (root / "link_dir").symlink_to(secret, target_is_directory=True)
+        (root / "link_file").symlink_to(secret / "key.txt")
+    except (OSError, NotImplementedError):
+        pytest.skip("本机不能建符号链接")
+    assert s.dispatch("read_file", {"path": "link_file"}).startswith("错误")
+    assert s.dispatch("read_file", {"path": "link_dir/key.txt"}).startswith("错误")
+    assert s.dispatch("list_dir", {"path": "link_dir"}).startswith("错误")
+    # grep 不跟符号链接：外面的内容搜不到
+    assert "TOPSECRET" not in s.dispatch("grep", {"pattern": "TOPSECRET"})
+
+
+def test_snapshot_tool_errors_are_text_and_caps_apply(tmp_path):
+    root, s = _snap(tmp_path)
+    (root / "big.txt").write_text("\n".join("line %d" % i for i in range(5000)), encoding="utf-8")
+    assert s.dispatch("nope", {}).startswith("错误")
+    assert s.dispatch("read_file", {"path": "missing"}).startswith("错误")
+    assert s.dispatch("grep", {"pattern": "("}).startswith("错误")
+    assert s.dispatch("read_file", "not-a-dict").startswith("错误")
+    out = s.dispatch("read_file", {"path": "big.txt"})
+    assert out.count("\n") <= R.READ_MAX_LINES + 1 and "共 5000 行" in out
+    many = s.dispatch("grep", {"pattern": "line"})
+    assert many.count("\n") <= R.GREP_MAX_MATCHES + 1 and "上限" in many
+
+
+def test_make_snapshot_has_no_git_history_and_is_removed():
+    with R.make_snapshot("HEAD") as snap:
+        root = snap.root
+        assert (root / "scripts" / "dev" / "pre_review_replay.py").is_file()
+        assert not (root / ".git").exists()
+        assert snap.dispatch("list_dir", {"path": ".git"}).startswith("错误")
+    assert not root.exists()
+
+
+def test_tools_are_exactly_three_read_only_ones():
+    assert [t["name"] for t in R.TOOLS] == ["read_file", "grep", "list_dir"]
+    assert "git log" in R.AGENTIC_FINDER_SYSTEM or "没有 git 历史" in R.AGENTIC_FINDER_SYSTEM
+
+
+class _Blk:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _FakeClient:
+    """按脚本回放响应；记下每次请求的参数。"""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.requests = []
+        self.messages = self
+
+    def create(self, **kw):
+        self.requests.append(kw)
+        return self.script.pop(0) if len(self.script) > 1 else self.script[0]
+
+
+def _resp(kind, n=0):
+    usage = _Blk(
+        input_tokens=1000,
+        output_tokens=100,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=0,
+    )
+    if kind == "tool":
+        return _Blk(
+            content=[_Blk(type="tool_use", id=f"t{n}", name="grep", input={"pattern": "x"})],
+            stop_reason="tool_use",
+            usage=usage,
+        )
+    return _Blk(
+        content=[_Blk(type="text", text='{"findings":[]}')], stop_reason="end_turn", usage=usage
+    )
+
+
+def test_agent_loop_stops_at_tool_limit_and_answers(tmp_path, monkeypatch):
+    _root, s = _snap(tmp_path)
+    monkeypatch.setattr(R, "AGENT_MAX_TOOL_CALLS", 3)
+    # 前 5 轮一直要工具，之后给答案：第 3 次之后的调用必须被拒绝
+    client = _FakeClient([_resp("tool", i) for i in range(5)] + [_resp("end")])
+    out = R.run_agent(client, R.MODEL_FINDER, "sys", "user", s, "high")
+    assert out["tool_calls"] == 3 and out["limit_hit"] and out["error"] is None
+    assert out["text"] == '{"findings":[]}'
+    last = client.requests[-1]["messages"][-1]["content"]
+    assert any(b.get("type") == "text" and "已用完" in b["text"] for b in last)
+    assert len(out["tool_log"]) == 3
+
+
+def test_agent_loop_gives_up_if_model_ignores_limit(tmp_path, monkeypatch):
+    _root, s = _snap(tmp_path)
+    monkeypatch.setattr(R, "AGENT_MAX_TOOL_CALLS", 1)
+    client = _FakeClient([_resp("tool", 0)])  # 永远要工具
+    out = R.run_agent(client, R.MODEL_FINDER, "sys", "user", s, "high")
+    assert out["tool_calls"] == 1 and out["error"] == "limit_no_answer"
+    assert len(client.requests) <= 1 + 1 + R.AGENT_WRAP_ROUNDS + 1
+
+
+def test_agent_loop_context_limit_triggers_wrap_up(tmp_path, monkeypatch):
+    _root, s = _snap(tmp_path)
+    monkeypatch.setattr(R, "AGENT_MAX_CONTEXT_TOKENS", 500)  # 每轮 1000 > 500
+    client = _FakeClient([_resp("tool", 0), _resp("end")])
+    out = R.run_agent(client, R.MODEL_FINDER, "sys", "user", s, "high")
+    assert out["tool_calls"] == 1 and out["limit_hit"] and out["error"] is None
+
+
+def test_agent_request_shape_follows_sonnet_5_5_rules(tmp_path):
+    _root, s = _snap(tmp_path)
+    client = _FakeClient([_resp("end")])
+    R.run_agent(client, R.MODEL_FINDER, "sys", "user", s, "high")
+    kw = client.requests[0]
+    assert kw["model"] == "claude-sonnet-5-5" and kw["output_config"] == {"effort": "high"}
+    for banned in ("thinking", "tool_choice", "temperature"):
+        assert banned not in kw
+
+
+def test_cost_counts_cache_tokens():
+    u = {
+        "input_tokens": 1_000_000,
+        "cache_creation_input_tokens": 1_000_000,
+        "cache_read_input_tokens": 1_000_000,
+        "output_tokens": 0,
+    }
+    assert R.cost_usd("claude-sonnet-5-5", u) == pytest.approx(2.0 + 2.5 + 0.2)
+
+
+def test_only_sonnet_5_5_is_ever_named():
+    """维护者限定：任何环节只许 claude-sonnet-5-5（含裁判）。脚本里不得出现别的模型名。"""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert R.MODEL_FINDER == R.MODEL_JUDGE == "claude-sonnet-5-5"
+    assert set(R.PRICES) == {"claude-sonnet-5-5"}
+    assert "opus" not in text.lower()
+    assert set(re.findall(r"claude-[a-z0-9.-]*\d[a-z0-9.-]*", text)) == {"claude-sonnet-5-5"}
+
+
+def test_rejudge_clears_old_verdicts_and_uses_new_judge(monkeypatch):
+    rec = {
+        "pr": 1,
+        "kind": "p1",
+        "commit": "c",
+        "merge_base": "m",
+        "input": {"title": "t"},
+        "judge_map": {"X": "b", "Y": "c"},
+        "answer": {"items": [{"id": 9, "path": "a.py", "line": 1, "body": "P1 正文"}]},
+        "rcs": [{"rc_id": "R1", "item_ids": [9], "title": "x", "cls": "T", "B": "hit", "C": "hit"}],
+        "b": {"findings": [{"file": "a.py", "verdict": "成立", "matches_rc": "R1"}], "cost": 0.1},
+        "c": {"findings": [], "cost": 0.2},
+        "other_cost": 0,
+    }
+    seen = {}
+
+    class J:
+        def call(self, model, system, user, effort="medium", tag=""):
+            seen.update(model=model, effort=effort, user=user)
+            js = (
+                '{"root_causes":[{"rc":"R1","X":{"verdict":"miss"},"Y":{"verdict":"partial"}}],'
+                '"findings":{"X":[{"idx":0,"verdict":"不成立"}],"Y":[]}}'
+            )
+            return {"text": js, "cost": 0.05}
+
+    monkeypatch.setattr(R, "git_text", lambda *a: "")
+    monkeypatch.setattr(R, "snippet", lambda *a, **k: "")
+    out = R.rejudge_record(rec, J())
+    assert seen["model"] == "claude-sonnet-5-5" and seen["effort"] == "high"
+    assert "成立" not in seen["user"] and "matches_rc" not in seen["user"]
+    assert out["rcs"][0]["B"] == "miss" and out["rcs"][0]["C"] == "partial"
+    assert out["b"]["findings"][0]["verdict"] == "不成立"
+    assert out["b"]["findings"][0]["matches_rc"] is None
+    assert rec["rcs"][0]["B"] == "hit"  # 原记录不被改动
+    assert out["cost"] == pytest.approx(0.1 + 0.2 + 0.05)
