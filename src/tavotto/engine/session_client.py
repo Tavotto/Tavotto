@@ -26,9 +26,9 @@
     {"port": ..., "pid": ..., "token": "<256-bit 随机，与 nonce / secret 无关>",
      "scope": "handoff_render_status", "created": ...}
 
-这个 token **只**在 `GET /api/handoff/render-status` 上有效（security.py 的 guard 按路径 + 方法限定），
-换不到 relaunch nonce，调任何其它端点都是 401。它的唯一用途是让 `tavotto open` 查「某项目某 stem 最近一次
-渲染成功与否」。
+这个 token **只**在 `GET /api/handoff/render-status` 与 `GET /api/handoff/open-projects` 上有效
+（security.py 的 guard 按路径 + 方法限定），换不到 relaunch nonce，调任何其它端点都是 401。用途：让 `tavotto open`
+查「某项目某 stem 最近一次渲染成功与否」；让 MCP 进程在宿主给了空文件夹时问「桌面此刻开着哪些项目」（ADR 0009 §1c）。
 """
 
 from __future__ import annotations
@@ -45,6 +45,12 @@ AUTH_HEADER = "X-Tavotto-Auth"
 RELAUNCH_PATH = "/api/session/relaunch"
 #: 交接状态查询端点——scoped token 唯一能打的路径（security.py 的 guard 与此同源）
 HANDOFF_STATUS_PATH = "/api/handoff/render-status"
+#: 此刻在桌面里打开着的项目（只读，scoped token 的第二个可用端点；ADR 0009 §1c）。
+#: 回 `{"projects": [绝对路径…], "default": 路径 | null}`，没有别的字段。
+OPEN_PROJECTS_PATH = "/api/handoff/open-projects"
+#: scoped token 能打的 GET 端点（security.py 的 guard 与此同源）
+STATUS_SCOPED_PATHS = (HANDOFF_STATUS_PATH, OPEN_PROJECTS_PATH)
+OPEN_PROJECTS_MAX_RESPONSE_BYTES = 256 * 1024
 STATUS_SCOPE = "handoff_render_status"
 _STATUS_PREFIX = "handoff-status-"
 _STALE_AFTER_S = 30 * 24 * 3600  # 陈旧文件清理阈值（正常退出会删，这是兜底）
@@ -259,6 +265,38 @@ def status_credentials() -> list[tuple[int, str]]:
             continue
         out.append((port, token))
     return out
+
+
+def query_open_projects(timeout: float = 1.0) -> list[str] | None:
+    """问桌面 sidecar「此刻打开着哪些项目」（`OPEN_PROJECTS_PATH`，scoped 只读 token）。
+
+    返回绝对路径列表（可以是空表：桌面开着但没有项目）；**桌面不可用一律 None**——没有凭据文件、pid 已死、
+    连接被拒、超时、非 200（401 / 404 旧桌面）、响应读不懂。永不抛异常；`timeout` 是整次查询的总上限。
+    直连回环 socket（`loopback_request`，不走任何代理，token 不外泄）。"""
+    deadline = time.monotonic() + max(0.05, float(timeout))
+    found: list[str] | None = None
+    for port, token in status_credentials():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            status, raw = loopback_request(
+                port,
+                OPEN_PROJECTS_PATH,
+                headers={AUTH_HEADER: token},
+                timeout=left,
+                max_bytes=OPEN_PROJECTS_MAX_RESPONSE_BYTES,
+            )
+            if status != 200:
+                continue
+            data = json.loads(raw.decode("utf-8", "replace"))
+        except (http.client.HTTPException, OSError, ValueError):
+            continue
+        items = data.get("projects") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            continue
+        found = [*(found or []), *(x for x in items if isinstance(x, str) and x)]
+    return found
 
 
 def _prune_stale(d: str) -> None:
