@@ -116,3 +116,16 @@ A 组（桌面改图助手，真模型）首轮因缺密钥**未跑**。维护�
 95% 区间约 ±5.7 个百分点。剩下的失败：text-and-color 3 次是模型做对、style 核对不让过；反复出现的模型错是**补丁形状写错整批被拒**
 （`style` 包一层、`offset_mm` 放错层、文字写 `fill`）；其余单次。模型可归因的失败约 5%，与噪声同量级，这套题已不适合按提示词迭代爬分。
 
+
+## 每周循环（ADR 0244）
+
+维护者本机 launchd 每周一跑一次：origin/main 上 A 组 31 题 × 3（被测 `deepseek-v4.1-flash`），再由 `claude-sonnet-5-5` 无头会话（skill `eval-loop`）
+入库、归因、修产品缺陷、提新题候选；要拍板的发 Desk 卡。工具在 `loop.py`：
+
+- `loop.py split`：按题号 SHA-1 定约 1/4 为 holdout，找原因只看 dev。
+- `loop.py compare OLD NEW`：逐题配对、对差值非零的题做精确符号翻转置换检验；单侧 p < 0.05 才算 `improved`，单题掉 ≥2 次或显著变差算
+  `regressed`；`accept` = 全部题 `improved` 且 holdout 总差值不为负。OLD / NEW 可以是 `A.jsonl` 或已入库的 `summary.json`。
+- `loop.py record RUN --label <日期>`：只把汇总、失败记录与失败轨迹写进 `results/weekly/<日期>/`，追加 `history.jsonl`。
+
+现有 31 题冻结为回归集；新题须有来源、完全合成、能证明错误答案会失败，每批由维护者批。`results/weekly/2026-12-16/` 是 #3015 #3016 合入后
+main `5edb2fe` 的 92/93，作为第一次比较的基线。
