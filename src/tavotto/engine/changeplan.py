@@ -3151,16 +3151,40 @@ def ask_vector_edits(
         user = f"{user}\n{vectorplan.reference_block()}"
     if review:
         user = f"{user}\n{review}"
+
+    def validate(obj):
+        return _validate_vector_ops(obj, canvas, instruction, measure, locale, reference)
+
     out = _structured(
         system,
         user,
-        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure, locale, reference),
+        validate,
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
         images=images,
         images_sent=images_sent,
         images_unseen=images_unseen,
     )
+    # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、
+    # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
+    rejected = vectorplan.repairable(out.get("unhandled") or [])
+    if rejected and review is None and not images:
+        try:
+            again = _structured(
+                system,
+                f"{user}\n{vectorplan.repair_block(out.get('ops') or [], rejected)}",
+                validate,
+                selection,
+                max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            )
+        except PlanFailure as exc:
+            LOG.info("改图助手改正写法那次没有回来，用第一版: %s", exc.code)
+        else:
+            still = vectorplan.repairable(again.get("unhandled") or [])
+            if len(still) < len(rejected) and len(again.get("ops") or []) >= len(
+                out.get("ops") or []
+            ):
+                out = again
     return out
 
 

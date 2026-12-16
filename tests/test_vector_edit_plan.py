@@ -450,13 +450,80 @@ def test_instruction_mode_runs_the_model_then_plans_without_writing(env, monkeyp
     # 坏 op 进 unhandled、模型自己说的一句也在；好的照出方案
     assert [u.get("code") for u in plan["unhandled"]] == ["unknown_object", None]
     assert plan["ops"] == [{"op": "set", "id": "t_user0001", "set": {"sizePt": 10}}]
-    # 模型看到的是快照（含选区）、系统提示里有补丁词汇
-    assert len(model.calls) == 1
+    # 模型看到的是快照（含选区）、系统提示里有补丁词汇；点错 id 那条被丢，再问一次请它改正（假模型照旧回同一份 → 沿用第一版）
+    assert len(model.calls) == 2
+    assert "<repair>" in model.calls[1]["user"] and "没有这个" in model.calls[1]["user"]
     call = model.calls[0]
     assert "t_user0001" in call["user"] and '"selection":["t_user0001"]' in call["user"]
     assert ve.OPS_DOC in call["system"]
     assert _tree(proj) == snap
     assert not list((tmp / "data").rglob("*")) if (tmp / "data").exists() else True
+
+
+class Scripted:
+    """按调用次序回不同的模型 JSON；元素是 `StructuredResult` 时原样回（模拟失败）。"""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, **kw):
+        self.calls.append(kw)
+        ans = self.answers[min(len(self.calls), len(self.answers)) - 1]
+        if isinstance(ans, ai_structured.StructuredResult):
+            return ans
+        return ai_structured.StructuredResult(True, value=kw["validate"](ans))
+
+
+_BAD_SHAPE = {
+    "op": "set",
+    "id": "t_user0001",
+    "set": {"style": {"sizePt": 10}},
+}  # 包了一层 style：bad_field
+_GOOD = {"op": "set", "id": "t_user0001", "set": {"sizePt": 10}}
+
+
+def _ask(monkeypatch, model):
+    monkeypatch.setattr(cp, "_CALL", model)
+    return cp.ask_vector_edits("把字号改成 10", vp.check_canvas(_canvas()), ["t_user0001"])
+
+
+def test_rejected_op_shape_is_repaired_once(env, monkeypatch):
+    """写错形状被丢的那条：带着原写法与原因再问一次，改对了用新的一版（主语：最终方案里的 ops，与模型第二次看到的用户内容）。"""
+    model = Scripted({"ops": [_BAD_SHAPE], "unhandled": []}, {"ops": [_GOOD], "unhandled": []})
+    out = _ask(monkeypatch, model)
+    assert out["ops"] == [_GOOD] and not vp.repairable(out["unhandled"])
+    assert len(model.calls) == 2
+    second = model.calls[1]["user"]
+    assert (
+        second.startswith(model.calls[0]["user"]) and "<repair>" in second and '"style"' in second
+    )
+
+
+def test_repair_that_is_not_better_or_fails_keeps_the_first(env, monkeypatch):
+    first = {"ops": [_GOOD, _BAD_SHAPE], "unhandled": []}
+    # 改正那次丢了已通过的操作：不换
+    out = _ask(monkeypatch, Scripted(first, {"ops": [], "unhandled": []}))
+    assert out["ops"] == [_GOOD] and [u["code"] for u in out["unhandled"]] == ["bad_field"]
+    # 改正那次失败：不报错，照用第一版
+    failed = ai_structured.StructuredResult(False, reason="timeout")
+    model = Scripted(first, failed)
+    out = _ask(monkeypatch, model)
+    assert out["ops"] == [_GOOD] and len(model.calls) == 2
+
+
+def test_no_repair_when_nothing_repairable_or_in_the_review_round(env, monkeypatch):
+    model = Scripted({"ops": [_GOOD], "unhandled": [{"reason": "曲线在图内"}]})
+    _ask(monkeypatch, model)
+    assert len(model.calls) == 1
+    # 看图修正那一轮不再加问
+    model = Scripted({"ops": [_BAD_SHAPE], "unhandled": []})
+    monkeypatch.setattr(cp, "_CALL", model)
+    cp.ask_vector_edits(
+        "把字号改成 10", vp.check_canvas(_canvas()), ["t_user0001"], review="<review>x</review>"
+    )
+    assert len(model.calls) == 1
+    # 改写法也过不了的码（要量子图）不问
+    assert not vp.repairable([{"code": "needs_measurement", "op": {"op": "add"}, "reason": "x"}])
 
 
 def test_unhandled_reason_language_follows_the_ui_locale(env):
@@ -506,7 +573,8 @@ def test_instruction_mode_dedupes_by_request_id_and_one_at_a_time(env):
     b = client.post("/api/vector-edit/plan", json=body).get_json()
     assert a["plan_id"] == b["plan_id"]
     _poll(client, a["plan_id"])
-    assert len(model.calls) == 1
+    # 同一请求只跑一次任务：第一轮只问一次（另一次是同一任务里请模型改正点错 id 的那条）
+    assert len([c for c in model.calls if "<repair>" not in c["user"]]) == 1
 
 
 def test_polling_an_unknown_plan_id_is_a_stable_404(env):
@@ -776,5 +844,6 @@ def test_the_vector_turn_uses_the_connection_and_model_picked_in_the_composer(en
     )
     assert r.status_code == 202
     assert _poll(client, r.get_json()["plan_id"])["state"] == "ready"
-    assert seen == [{"conn_id": "key:abc", "model": "m-pick"}]
-    assert model.calls[0]["conn"]["model"] == "m-pick" and model.calls[0]["effort"] == "high"
+    # 两次调用（第一轮 + 请它改正点错 id 的那条）都用输入框选的那条连接与型号
+    assert seen and all(s == {"conn_id": "key:abc", "model": "m-pick"} for s in seen)
+    assert all(c["conn"]["model"] == "m-pick" and c["effort"] == "high" for c in model.calls)

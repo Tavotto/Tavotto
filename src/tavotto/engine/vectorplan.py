@@ -320,6 +320,57 @@ def _dropped(i: int, op: object, exc: ve.EditError) -> dict:
     return out
 
 
+#: 模型把补丁**写错形状**的错误码：照错误说明改写法就能过（字段名、值的写法、条目键、对象 id、名字引用）。
+#: 不在里面的（要量子图、要确认、要授权、内核不可用、贴不下……）改写法也过不了，不值得再问一次
+REPAIRABLE_CODES = frozenset(
+    {
+        "bad_op",
+        "unknown_object",
+        "bad_field",
+        "bad_value",
+        "out_of_range",
+        "duplicate_target",
+        "bad_item",
+        "duplicate_name",
+        "unknown_ref",
+        "bad_point",
+        "unknown_token",
+        "unknown_role",
+        "bad_ref",
+    }
+)
+MAX_REPAIR_OP_CHARS = 1500
+
+
+def repairable(unhandled: list) -> list[dict]:
+    """`validate_ops` 丢掉的条目里，改写法就能过的那几条（带着原操作）。"""
+    return [
+        u
+        for u in unhandled or []
+        if isinstance(u, dict)
+        and isinstance(u.get("op"), dict)
+        and u.get("code") in REPAIRABLE_CODES
+    ]
+
+
+def repair_block(kept: list, rejected: list[dict]) -> str:
+    """接在用户内容后的一段：上一版哪几条操作写法不对被丢掉、为什么，请改正后重给**完整**回包（含已通过的）。
+    只回显模型自己写的操作（不含用户数据以外的东西：画布内容本来就在提示里）。"""
+    lines = [
+        "<repair>",
+        f"上一版回包里有 {len(rejected)} 条操作写法不对、没有通过检查，已被丢掉。请对照操作说明与字段表改正写法，"
+        "重新给出完整回包：`ops` 写全这次要做的全部操作（包括下面「已通过」的那些），确实做不到的写进 `unhandled`。",
+        "已通过的操作：" + _clip(_dumps(kept), MAX_REPAIR_OP_CHARS * 4),
+        "没通过的操作：",
+    ]
+    for u in rejected:
+        hint = ve.error_hint({"code": u.get("code"), "field": u.get("field")})
+        lines.append(f"- {u.get('reason')}" + (f" {hint}" if hint else ""))
+        lines.append("  原写法：" + _clip(_dumps(u["op"]), MAX_REPAIR_OP_CHARS))
+    lines.append("</repair>")
+    return "\n".join(lines)
+
+
 def _drop_nulls(op: object) -> object:
     """操作本身与 `add` 的每个条目里值为 null 的键去掉（只去最外两层：操作、条目；条目里更深的结构原样）。"""
     if not isinstance(op, dict):
