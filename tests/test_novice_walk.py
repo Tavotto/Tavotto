@@ -185,3 +185,25 @@ def test_task_files_stay_out_of_the_shared_kit():
         for rel, text in files.items():
             if rel.endswith(".py"):
                 compile(text, rel, "exec")
+
+
+def test_exports_are_kept_out_of_the_isolated_directory(tmp_path):
+    """导出文件只写在随任务删掉的隔离环境里；留存只认任务期间新出现、路径带 export 的文件，不动判定。"""
+    project = tmp_path / "project"
+    (project / "tavottofile" / "export").mkdir(parents=True)
+    (project / "bars.py").write_text("x", encoding="utf-8")
+    old = project / "tavottofile" / "export" / "old.pdf"
+    old.write_bytes(b"old")
+    before = nw.snapshot_files(project)
+    (project / "tavottofile" / "export" / "bars.pdf").write_bytes(b"%PDF")
+    (project / "tavottofile" / "export" / "bars.png").write_bytes(b"png")
+    (project / "growth_curve.pdf").write_bytes(b"script output, not an export")
+    dest = tmp_path / "out" / "exports" / "edit-and-export"
+    kept = nw.keep_exports(project, before, dest)
+    assert sorted(a["name"] for a in kept) == ["bars.pdf", "bars.png"]
+    assert (dest / "bars.pdf").read_bytes() == b"%PDF"
+    assert (
+        next(a for a in kept if a["name"] == "bars.pdf")["path"]
+        == "exports/edit-and-export/bars.pdf"
+    )
+    assert nw.keep_exports(project, nw.snapshot_files(project), dest) == []

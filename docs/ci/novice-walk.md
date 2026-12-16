@@ -43,3 +43,11 @@ uv run --no-project --with anthropic python scripts/novice_walk.py --source --py
 ## 与交付前走查的分工
 
 [`beta-walkthrough.md`](beta-walkthrough.md) 是固定步骤、机器判定、必须全过才交包；这里没有固定步骤，看的是人会不会迷路。前者能说「坏了」，后者只能说「这里可能难懂」。
+
+## 证据留存、问题聚合与独立监督（影子，质量体系第一期）
+
+只加观察，**不改上面任何判定**；新判据都是影子运行，转正式要维护者拍板。
+
+- **导出留存**：任务期间新写进项目、路径带 `export` 目录的文件（`edit-and-export` 的 PDF / PNG / 报告）在隔离环境删除前复制到运行目录 `exports/<任务>/`，并在 `results.json` 该任务行记 `artifacts`（`name` / `size` / `path`；空列表也写，表示这一晚是带留存的格式，旧报告没有这个键）。
+- **`scripts/qa/collect.py`**：读若干运行目录的 `results.json`，按「引用的界面原文（主锚点）/ 机器错误类型」聚成问题，写 `issues.json` + `digest.md`。分流：机器确认的错误首次出现即 `repro`；只有模型看到的卡点在最近 5 个有效运行日出现 ≥3 天才 `escalate`；跨任务同一处算一项；「模型自己点错」单列、不升级；没跑起来的任务是 `infra`。**不开 issue、不发通知**。指纹的取法与局限写在脚本头注释里。
+- **`scripts/qa/health.py novice <根目录>`**：独立于夜跑检查它有没有「失明」——最近一次有效报告是否超过「周期 + 宽限」、任务数是否不足、部分任务没跑起来（`novice_walk.py` 只有全部失败才非零退出，所以必须看逐任务结果）、截图与导出证据是否缺失。输出 `ok / degraded / blind / unknown`（退出码 0 / 1 / 2 / 3）与一句人话；`--json` 给机器读。
