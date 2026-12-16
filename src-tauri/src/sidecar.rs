@@ -865,34 +865,71 @@ mod tests {
         let temp = scratch("locked-exe");
         let exe = temp.join("locked.exe");
         std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
-        let mut lock = Some(
-            OpenOptions::new()
-                .read(true)
-                .share_mode(0)
-                .open(&exe)
-                .unwrap(),
-        );
-        let mut cmd = Command::new(&exe);
-        cmd.arg("--list")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut waits = vec![];
-        let mut child = spawn_when_available(
-            || cmd.spawn(),
-            cfg!(windows),
-            |d| {
-                waits.push(d.as_millis());
-                drop(lock.take());
-            },
-        )
-        .unwrap();
-        let piped = child.stdin.is_some();
-        let result = child.wait().unwrap();
-        drop(lock);
+        // One real CreateProcess failure per held lock, including every
+        // permitted release point and an unrecoverable sixth attempt. Use the
+        // real delays once in nightly and virtual time for repeated samples.
+        let soak = std::env::var_os("TAVOTTO_TEST_WINDOWS_LOCK_SOAK").is_some();
+        let delays = [50_u128, 150, 300, 500, 1000];
+        let cases = if soak { 300 } else { delays.len() };
+        let mut recovered = 0;
+        for trial in 0..=cases {
+            let release_at = if trial == cases {
+                delays.len() + 1
+            } else {
+                trial % delays.len() + 1
+            };
+            let mut lock = Some(
+                OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(&exe)
+                    .unwrap(),
+            );
+            let mut cmd = Command::new(&exe);
+            cmd.arg("--list")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let mut waits = vec![];
+            let mut attempts = 0;
+            let result = spawn_when_available(
+                || {
+                    attempts += 1;
+                    cmd.spawn()
+                },
+                true,
+                |d| {
+                    waits.push(d.as_millis());
+                    if soak && trial < delays.len() {
+                        std::thread::sleep(d);
+                    }
+                    if waits.len() == release_at {
+                        drop(lock.take());
+                    }
+                },
+            );
+            drop(lock);
+            match result {
+                Ok(mut child) => {
+                    let piped = child.stdin.is_some();
+                    let status = child.wait().unwrap();
+                    assert!(piped && status.success());
+                    assert!(trial < cases);
+                    assert_eq!(attempts, release_at + 1);
+                    assert_eq!(waits, delays[..release_at]);
+                    recovered += 1;
+                }
+                Err(err) => {
+                    assert_eq!(trial, cases, "trial {trial}: {err}");
+                    assert_eq!(err.raw_os_error(), Some(32));
+                    assert_eq!(attempts, delays.len() + 1);
+                    assert_eq!(waits, delays);
+                }
+            }
+        }
         std::fs::remove_dir_all(temp).unwrap();
-        assert!(piped && result.success());
-        assert_eq!(waits, [50]);
+        assert_eq!(recovered, cases);
+        println!("TAVOTTO_TEST_BUSY_RECOVERED={recovered}/{cases}");
     }
 
     fn scratch(tag: &str) -> PathBuf {
