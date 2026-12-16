@@ -8911,7 +8911,7 @@ export default interface Resources {
       "row": "行布局"
     },
     "menu": {
-      "needProject": "这一项要在打开项目后才能使用。"
+      "needProject": "此功能需要先打开项目。"
     },
     "nativeSession": {
       "aiFix": "让 AI 修复",
