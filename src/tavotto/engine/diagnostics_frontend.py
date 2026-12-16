@@ -228,6 +228,8 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
         }
     ),
     "ui.unexpected_error": frozenset({"error_name", "message_hash", "source"}),
+    # 系统菜单命令在还没打开项目时被忽略（来信 TVM-3W7D）：operation 是菜单 action id（小写操作键）
+    "menu.ignored": frozenset({"operation", "project_phase"}),
     "undo.request": frozenset({"future_count", "past_count", "txn_open"}),
 }
 
@@ -251,6 +253,8 @@ _ENUM_FIELDS: dict[str, frozenset[str]] = {
     # `ui.unexpected_error`（ADR 0118 补充 2026-10-14）：来源与内建错误名都是闭集，
     # 与前端 `UNEXPECTED_ERROR_SOURCES` / `UNEXPECTED_ERROR_NAMES` 严格同源（test_unexpected_error_enums_match_frontend）
     "source": frozenset({"boundary", "window_error", "unhandled_rejection", "engine_500"}),
+    # `menu.ignored` 的项目阶段：与前端 `MENU_IGNORED_PHASES` 严格同源（test_menu_ignored_phases_match_frontend）
+    "project_phase": frozenset({"none", "loading"}),
     "error_name": frozenset(
         {
             "TypeError",

@@ -8916,6 +8916,9 @@ export default interface Resources {
       "grid": "网格布局",
       "row": "行布局"
     },
+    "menu": {
+      "needProject": "这一项要在打开项目后才能使用。"
+    },
     "nativeSession": {
       "aiFix": "让 AI 修复",
       "allowMcpEditing": "允许 MCP 编辑",

@@ -14,7 +14,6 @@ vi.mock('@/components/NativeConfirmDialog', () => ({ NativeConfirmDialog: () => 
 vi.mock('@/components/CloseGuardDialog', () => ({ CloseGuardDialog: () => null }))
 
 import { App } from '@/App'
-import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
@@ -48,11 +47,7 @@ afterEach(() => {
 describe('项目选择页的通知轨（#1040 B1）', () => {
   it('phase === none：引擎退出的修复卡出现，且只有一份', async () => {
     await act(async () => {
-      root.render(
-        <TooltipProvider>
-          <App />
-        </TooltipProvider>,
-      )
+      root.render(<App />)
     })
     expect(host.querySelector('[data-fake-picker]')).not.toBeNull()
     expect(host.querySelector('[data-engine-exited-card]')).toBeNull()
@@ -63,11 +58,7 @@ describe('项目选择页的通知轨（#1040 B1）', () => {
 
   it('选择页那份通知轨不贡献 role=alert（选择页自己的报错是唯一的 alert），assertive 播报区仍在', async () => {
     await act(async () => {
-      root.render(
-        <TooltipProvider>
-          <App />
-        </TooltipProvider>,
-      )
+      root.render(<App />)
     })
     const rail = host.querySelector('[data-picker-notification-host]')!
     expect(rail.querySelectorAll('[role="alert"]')).toHaveLength(0)

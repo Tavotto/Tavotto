@@ -1,3 +1,4 @@
+import { recordDiagnosticEvent } from '@/diagnostics'
 import { msg } from '@/i18n'
 import { isCanvasCovered } from '@/store/canvasCover'
 import type { MenuAction } from '@/lib/desktop'
@@ -104,7 +105,14 @@ const PICKER_ACTIONS: ReadonlySet<MenuAction> = new Set([
  * Project Picker 上只认 `PICKER_ACTIONS`。
  */
 export function runMenuAction(action: MenuAction) {
-  if (!PICKER_ACTIONS.has(action) && useProjectStore.getState().phase !== 'open') return
+  const phase = useProjectStore.getState().phase
+  if (!PICKER_ACTIONS.has(action) && phase !== 'open') {
+    // 点了必须有回应（来信 TVM-3W7D：主页上「设置…」点了毫无反应）：主页上说一句为什么不行；
+    // 启动探测那一瞬（loading）界面还没出来，不说。两种都在本机诊断轨迹里记一笔，用户发诊断包时看得见
+    recordDiagnosticEvent({ type: 'menu.ignored', operation: action, project_phase: phase })
+    if (phase === 'none') useUiStore.getState().setStatus(msg('menu.needProject', undefined, 'workspace'), 'info')
+    return
+  }
   // 对齐是「应用级」（焦点在输入框里也照做），但它改的是画布上选中的对象：画布被「数据」临时标签盖住时不许碰看不见的文档
   if (isCanvasCovered() && action.startsWith('menu-align-')) return
   if (action === 'menu-save' || action === 'menu-save-layout') finishFocusedRichText()

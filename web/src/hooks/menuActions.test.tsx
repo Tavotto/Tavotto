@@ -16,6 +16,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { readDiagnosticTrace } from '@/diagnostics'
 import { literal } from '@/i18n'
 import type { Manifest, ManifestElement } from '@/lib/api'
 import { MENU_ACTIONS, type MenuAction } from '@/lib/desktop'
@@ -362,6 +363,45 @@ describe('不带加速键的几条', () => {
     focusAt('input')
     act(() => runMenuAction('menu-undo'))
     expect(exec).toHaveBeenCalledWith('undo')
+  })
+
+  /**
+   * 矩阵（来信 TVM-3W7D 的复盘）：菜单里**每一条**在主页上都必须有看得见的回应——要么做事（开对话框 / 改状态），
+   * 要么在状态区说一句为什么不行。加一条新菜单不用回来改这里：它自动进矩阵。
+   * 撤销 / 重做例外：主页上没有可撤销的东西，系统菜单本来就是这样（文本框里交给原生编辑）。
+   */
+  it('主页上每一条菜单都有回应：能用的做事，不能用的说一句「打开项目后才能使用」，并在诊断轨迹里记一笔', () => {
+    const silentOk = new Set<MenuAction>(['menu-undo', 'menu-redo'])
+    const contactOpen = vi.fn()
+    useContactStore.setState({ capability: { enabled: true, unread: 0 } as never, unread: 0, setOpen: contactOpen })
+    const showPicker = vi.fn()
+    const isNeedProject = () => useUiStore.getState().status?.key === 'menu.needProject'
+    for (const a of MENU_ACTIONS) {
+      if (silentOk.has(a)) continue
+      useProjectStore.setState({ phase: 'none', showPicker })
+      useUiStore.setState({ settingsOpen: false, settingsSection: null, status: null })
+      contactOpen.mockClear()
+      showPicker.mockClear()
+      const traceBefore = readDiagnosticTrace().length
+      act(() => runMenuAction(a))
+      const ui = useUiStore.getState()
+      const responded =
+        ui.settingsOpen || contactOpen.mock.calls.length > 0 || showPicker.mock.calls.length > 0 || isNeedProject()
+      expect(responded, `${a} 在主页上点了没有任何回应`).toBe(true)
+      if (isNeedProject()) {
+        const last = readDiagnosticTrace().at(-1)
+        expect(readDiagnosticTrace().length, a).toBe(traceBefore + 1)
+        expect(last, a).toMatchObject({ type: 'menu.ignored', operation: a, project_phase: 'none' })
+      }
+    }
+  })
+
+  it('启动探测那一瞬（loading）被忽略的菜单不弹提示，只在诊断轨迹里记一笔', () => {
+    useProjectStore.setState({ phase: 'loading' })
+    useUiStore.setState({ status: null })
+    act(() => runMenuAction('menu-save'))
+    expect(useUiStore.getState().status).toBeNull()
+    expect(readDiagnosticTrace().at(-1)).toMatchObject({ type: 'menu.ignored', operation: 'menu-save', project_phase: 'loading' })
   })
 
   it('设置 / 快捷键帮助 / 左右栏落到 uiStore 既有的 action', () => {
