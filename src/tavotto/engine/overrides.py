@@ -5831,9 +5831,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("ticks", "fontfamily"): (_get_ticks_fontfamily, _set_ticks_fontfamily),
     # 值是**这张图对外的尺寸**：脚本按 `bbox_inches` 存盘的图是图幅（frame）的尺寸，改它 = G
     # 按同样的差值变、四边外伸不变（ADR 0098 §二）；没有 frame 时与 `set_size_inches` 逐位相同。
-    # getter 记的原样仍是 figsize 本身（`_RESTORE` 按它原样写回，与图幅开没开无关）
+    # 撤销按原生英寸恢复 figsize。即使没有裁切框，英寸转毫米再转回来也可能改变末位，
+    # 进而影响后续自动布局。对外编辑值仍用毫米，原值由 manifest 独立采集。
     ("figure", "size_mm"): (
-        lambda f: [x * 25.4 for x in f.get_size_inches()],
+        lambda f: tuple(f.get_size_inches()),
         lambda f, v: pathgeom.set_frame_size_inches(f, float(v[0]) / 25.4, float(v[1]) / 25.4),
     ),
     # 图幅用哪一个（ADR 0098 §三）：`"savefig"` = 脚本存盘时的裁切框（有的话），`"figsize"` =
@@ -6157,7 +6158,7 @@ _RESTORE: dict[tuple[str, str], object] = {
     ("axes", "position"): _restore_axes_position,
     ("axes", "xscale"): _RESTORE_X_SCALE,
     ("axes", "yscale"): _RESTORE_Y_SCALE,
-    ("figure", "size_mm"): lambda f, v: f.set_size_inches(v[0] / 25.4, v[1] / 25.4, forward=False),
+    ("figure", "size_mm"): lambda f, v: f.set_size_inches(v, forward=False),
 }
 _RESTORE.update(tickmodel.RESTORE)
 _RESTORE.update(colorbarmodel.RESTORE)
