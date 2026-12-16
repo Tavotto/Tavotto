@@ -13,7 +13,7 @@ order: 280
 必守要点: 先脱敏再交出；report.json 换形必升 bundle schema；不写盘不进 telemetry；不自动上传（唯一例外是用户逐次确认）
 -->
 
-## 外部审阅（[ADR 0187](../../adr/0187-external-review-share.md)；1.0 纪律下已由维护者豁免的新能力）
+## 外部审阅（[ADR 0187](../../adr/0187-external-review-share.md)）
 
 `engine/reviewshare.py`（出站、设备签名、分享 / 更新 / 停止 / 回复 / 标记已处理、feed 轮询）与 `engine/reviewinbox.py`（本机分享记录）是 `contactsend` / `contactinbox` 的同形状兄弟：
 把当前这张图 / 这份排版的**画面**分享成链接。线上格式 v1 的唯一出处是 ADR 0187 §六；本机接口 `/api/review/*` 全部在会话认证之内（ADR 0008，`test_browser_auth` 从 url_map 枚举）。
@@ -522,7 +522,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 - **整理失败 / 取消的会话（二期后续二）**：登记里没有这张表时，`datafigattach._failed_prepare_only` 只认 `{prepared: 会话号}` 形状，按内存会话表核对「本项目 scope + 状态 failed / cancelled」（`SESSIONS.state_of`），只给 `prepare_log`；数据文件一律 `none`；成功态仍只走登记路径，不放宽；任何不符都是空 `Attach()`，不区分原因、不抛。看护 `tests/test_data_figure_feedback_failed_prepare.py`。
 - 看护：`tests/test_data_figure_feedback_attach.py`（勾选才附、默认不附、全选不含、开关关着 / 无上下文 / 别的表不出现、符号链接 / 上级目录是链接 / 换内容同体积 / 变大 / 删除 / 登记指向项目外 → 不出现、超 32 MiB 不可选且不被哈希、合画附全或全不附、xlsx 真文件、包内无原文件名 / 路径 / 工作表名、默认一节金丝雀、整份移除不留半份、用户原文件字节与 mtime 不变）。
 
-## 联系作者（ADR 0145；1.0 纪律下待维护者豁免的新能力）
+## 联系作者（ADR 0145）
 
 `engine/contactsend.py`（发信 + 取回回信）与 `engine/contactinbox.py`（本机收件记录）是 `diagsend.py` 的同形状兄弟：用户在应用里写信，本机引擎经 Tavotto 服务器代发。
 契约 `Tavotto/infra` 的 diagnostics-api `/v1/messages/*`（init → 附件直传 COS → complete；`GET /v1/messages/{id}/replies` 凭 `reply_token`）。

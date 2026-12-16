@@ -335,7 +335,7 @@ def test_smoke_reads_the_canvas_section_of_the_health_result(result, available):
 
 
 # ---------------------------------------------------------------------------
-# pip / pipx / uvx 装的 wheel 自带 tavotto_mcp（用户 2026-11-11 同意；1.0 豁免 §1.8）
+# pip / pipx / uvx 装的 wheel 自带 tavotto_mcp（用户 2026-11-11 同意）
 # ---------------------------------------------------------------------------
 
 
