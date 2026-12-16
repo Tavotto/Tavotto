@@ -361,6 +361,8 @@ export function openFigureAlone(panelId: string): OpenAloneOutcome {
   })
   useUiStore.getState().setTool('select')
   useSelectionStore.getState().set([panel.id])
+  // 切到已有的单图画布会还原它上次存的视口（可能平移到图在视野外）：与 `openFastEdit` 同一做法，把图滚进视野；新建的画布取景是新的
+  if (!created) revealPanel(panel)
   if (panel.script) {
     useWorkspaceStore.getState().setPendingElementEdit(null)
     enterElementEdit(panel.id, { openedEntry: created ? useDocumentStore.getState().past.at(-1) : undefined })

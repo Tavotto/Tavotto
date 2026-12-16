@@ -931,6 +931,25 @@ describe('「单独编辑这张图」（#3004，openFigureAlone）', () => {
     expect(ws().mode).toBe('fast_edit')
   })
 
+  it('切回已有的单图画布：把图滚进视野（画布还原的视口可能已把图平移到视野外）', () => {
+    const layoutId = layoutWithAEditing()
+    const srcId = panelOf('a.pdf').id
+    openFigureAlone(srcId)
+    const aloneId = s().activeCanvasId
+    const alone = panelOf('a.pdf')
+    activateCanvas(layoutId)
+    const orig = useViewportStore.getState().revealRect
+    const reveal = vi.fn(orig)
+    useViewportStore.setState({ revealRect: reveal })
+    try {
+      expect(openFigureAlone(srcId)).toBe('switched')
+      expect(s().activeCanvasId).toBe(aloneId)
+      expect(reveal).toHaveBeenCalledWith({ x: alone.x, y: alone.y, w: alone.w, h: alone.h })
+    } finally {
+      useViewportStore.setState({ revealRect: orig })
+    }
+  })
+
   it('撤销只撤掉放进去的那一份，排版里的图还在', () => {
     const layoutId = layoutWithAEditing()
     openFigureAlone(panelOf('a.pdf').id)
