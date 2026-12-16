@@ -874,7 +874,6 @@ export default interface Resources {
         "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
-        "note": "原文件不会改。",
         "wide": {
           "groups": "每列是一组",
           "heading": "数据排布",

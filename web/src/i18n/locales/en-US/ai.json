@@ -875,7 +875,6 @@
     "panel": {
       "mixed_one": "{{count}} cell is not a number",
       "mixed_other": "{{count}} cells are not numbers",
-      "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
       "group": "Group",
