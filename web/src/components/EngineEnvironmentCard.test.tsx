@@ -86,6 +86,18 @@ describe('项目改用的系统 Python：缘由按 automatic 分', () => {
     expect(text()).toContain(en('projectEnvUseBuiltIn', { product: PRODUCT_NAME }))
   })
 
+  it('项目采用自带 .venv、全局是内置环境：解释器行显示项目那份的来源与路径，不显示全局内置（Codex #3027 P2）', async () => {
+    const base = envWith(false)
+    useEnvStore.setState({
+      env: { ...base, source: 'bundled', bundled: true, python: '/Applications/Tavotto.app/py/bin/python3', project: { ...base.project!, source: 'project_venv', python: '/proj/.venv/bin/python' } },
+    })
+    await render(<EngineEnvironmentCard />)
+    const row = host.querySelector('[data-engine-interpreter]')!
+    expect(row.textContent).toContain(en('sourceLabel.project_venv', { product: PRODUCT_NAME }))
+    expect(row.querySelector('[data-path-tail]')!.getAttribute('title')).toBe('/proj/.venv/bin/python')
+    expect(row.textContent).not.toContain(en('sourceLabel.bundled', { product: PRODUCT_NAME }))
+  })
+
   it('用户挑的：仍说「已改用你为项目选择的现有环境」', async () => {
     useEnvStore.setState({ env: envWith(false) })
     await render(<EngineEnvironmentCard />)

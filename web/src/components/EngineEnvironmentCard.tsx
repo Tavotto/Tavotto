@@ -256,8 +256,14 @@ function InterpreterRow() {
     }
   }
   const editorId = 'engine-interpreter-editor'
+  // 「项目环境」一行并进来之后（S2），这一行显示**这个项目实际在用的**解释器：项目采用了自带的 `.venv`
+  // 或为它选的外部 Python 时，`env.source / env.python` 是全局那份，项目那份在 `env.project`（Codex #3027 P2）
+  const proj = env.project
+  const projActive = !!proj?.open && (proj.source === 'project_venv' || proj.source === 'system')
+  const shownSource = projActive ? (proj!.source as EngineSource) : env.source
+  const shownPython = projActive ? proj!.python || '.venv' : env.python
   // 内置环境不再重复说明自带科学栈；只有外部解释器才需要露出具体路径
-  const showPath = env.ok && !env.bundled
+  const showPath = env.ok && (projActive || !env.bundled)
   return (
     <SettingRow
       label={en('interpreterLabel')}
@@ -265,11 +271,11 @@ function InterpreterRow() {
       status={
         env.ok ? (
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span>{sourceLabel(env.source)}</span>
+            <span>{sourceLabel(shownSource)}</span>
             {/* 路径与设置页其他路径行同一款：等宽、中间省略保头尾、悬停给全文 */}
-            {showPath && env.python && (
-              <span data-path-tail className="min-w-0 font-mono" title={env.python}>
-                <MiddleEllipsis text={env.python} kind="path" title={false} />
+            {showPath && shownPython && (
+              <span data-path-tail className="min-w-0 font-mono" title={shownPython}>
+                <MiddleEllipsis text={shownPython} kind="path" title={false} />
               </span>
             )}
           </span>
