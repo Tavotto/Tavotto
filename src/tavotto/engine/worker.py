@@ -315,7 +315,7 @@ bridgeboot.install_unreadable_import_skipper(_log_import_skip)
 bridgeboot.install_run_dll_directories()
 
 # 空缓存时 Matplotlib 在模块装载期间调用 _get_macos_fonts，再用自己的目录、fc-list、
-# FreeType、选脸及缓存逻辑。内置 macOS worker 和固定 chart 任务都不需要整份系统字体报告。
+# FreeType、选脸及缓存逻辑。macOS safe worker 只需要字体路径。
 # runtime.worker_args 的启动标记不进入环境变量，不传给用户脚本起的进程。
 _CORETEXT_XOPTION = "tavotto_coretext"
 
@@ -329,9 +329,11 @@ def _waiting_for_startup_argv() -> bool:
 
 def _macos_font_probe():
     bundled = _CORETEXT_XOPTION in sys._xoptions
-    if sys.platform != "darwin" or not (bundled or _FIXED_CHART_TASK):
+    # 外部解释器只覆盖 worker_argv 的 safe 脚本入口，单独 import worker 不改查询。
+    script = _STARTUP_BYTECODE_XOPTION in sys._xoptions and sys.argv[1:2] == ["--script"]
+    if sys.platform != "darwin" or not (bundled or _FIXED_CHART_TASK or script):
         return contextlib.nullcontext()
-    # 固定 chart 不读用户脚本。非内置解释器只取可用字体路径，不采集字体菜单信息。
+    # 非内置解释器只取可用字体路径，不采集字体菜单信息。
     catalog = bridgeboot.load_engine_modules(str(HERE), ("facemetadata",)).facemetadata
     return catalog.macos_font_probe(observe_faces=bundled)
 

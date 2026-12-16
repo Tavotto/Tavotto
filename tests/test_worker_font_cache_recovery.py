@@ -181,7 +181,7 @@ assert worker._repair_incomplete_font_registry() is False
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Core Text is macOS only")
 def test_first_worker_and_chart_imports_preserve_real_system_faces_without_a_report(tmp_path):
-    """Compare the bundled worker and a fixed chart to this host's own cold Matplotlib."""
+    """Compare each worker's full font inventory to this host's own cold Matplotlib."""
     import json
     from pathlib import Path
 
@@ -201,6 +201,8 @@ subprocess.check_output = record
 arm = sys.argv[1]
 if arm == "chart":
     sys.argv[1:] = ["--task", "chart"]
+elif arm == "script":
+    sys.argv[1:] = ["--script", "/test.py", "--figures-dir", "/test", "--entry", "main"]
 if arm != "native":
     from tavotto.engine import worker
     assert worker._FIXED_CHART_TASK == (arm == "chart")
@@ -242,7 +244,7 @@ print(json.dumps({"reports": len(seen), "observed": observed,
             subprocess.check_output([WORKER_PY, *args, "-c", code, arm], env=env, timeout=180)
         )
 
-    native, worker, chart = measure("native"), measure("worker"), measure("chart")
+    native, worker, chart, script = map(measure, ("native", "worker", "chart", "script"))
     # Older user installations (including our minimum 3.8) already use just the
     # system directories. Never claim a speedup there. In the shipped versions
     # require positive evidence of the original query before testing its removal.
@@ -254,12 +256,14 @@ print(json.dumps({"reports": len(seen), "observed": observed,
     assert native.pop("reports") == int(expected)
     assert worker.pop("reports") == 0
     assert chart.pop("reports") == 0
+    assert script.pop("reports") == 0
     assert native.pop("observed") == 0
     assert chart.pop("observed") == 0
+    assert script.pop("observed") == 0
     observed = worker.pop("observed")
     if native["version"] in shipped:
         assert observed > 0
-    assert native == worker == chart
+    assert native == worker == chart == script
 
 
 def test_imported_font_measurements_are_bound_to_file_face_and_thread(tmp_path):
@@ -409,12 +413,25 @@ subprocess.check_output = original
 shutil.which = lambda name: "/usr/sbin/system_profiler"
 sys.platform = "darwin"
 worker._PKG.facemetadata._coretext_font_paths = lambda: ["/test/字体.ttc"]
-# A user script keeps native discovery, including the actual safe-worker bytecode guard.
+# Neither an ordinary import nor the script option or bytecode guard alone opts in.
 with worker._macos_font_probe():
     assert subprocess.check_output is original
+script = ["--script", "/test.py", "--figures-dir", "/test", "--entry", "main"]
+sys.argv[1:] = script
+with worker._macos_font_probe():
+    assert subprocess.check_output is original
+sys.argv[1:] = []
 sys._xoptions[worker._STARTUP_BYTECODE_XOPTION] = True
 with worker._macos_font_probe():
     assert subprocess.check_output is original
+sys.argv[1:] = script
+with worker._macos_font_probe():
+    assert plistlib.loads(fm._get_macos_fonts(cmd)) == [{"_items": [{"path": "/test/字体.ttc"}]}]
+    shutil.which = lambda name: "/custom/system_profiler"
+    assert fm._get_macos_fonts(cmd) == b"original"
+    shutil.which = lambda name: "/usr/sbin/system_profiler"
+assert subprocess.check_output is original
+sys.argv[1:] = []
 worker._FIXED_CHART_TASK = True
 with worker._macos_font_probe():
     assert plistlib.loads(fm._get_macos_fonts(cmd)) == [{"_items": [{"path": "/test/字体.ttc"}]}]
