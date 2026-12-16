@@ -180,8 +180,8 @@ assert worker._repair_incomplete_font_registry() is False
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Core Text is macOS only")
-def test_first_bundled_import_preserves_the_real_system_faces_without_running_a_report(tmp_path):
-    """Match the same host's Matplotlib inventory, including TTC faces, in two empty caches."""
+def test_first_worker_and_chart_imports_preserve_real_system_faces_without_a_report(tmp_path):
+    """Compare the bundled worker and a fixed chart to this host's own cold Matplotlib."""
     import json
     from pathlib import Path
 
@@ -198,8 +198,12 @@ def record(*a, **kw):
     return real(*a, **kw)
 
 subprocess.check_output = record
-if sys.argv[1] == "worker":
+arm = sys.argv[1]
+if arm == "chart":
+    sys.argv[1:] = ["--task", "chart"]
+if arm != "native":
     from tavotto.engine import worker
+    assert worker._FIXED_CHART_TASK == (arm == "chart")
     assert subprocess.check_output is record
 from matplotlib import font_manager as fm
 entries = sorted(
@@ -209,7 +213,7 @@ entries = sorted(
 assert entries and any(str(Path(p).resolve()).startswith("/System/Library/Fonts/") for p, *_ in entries)
 import matplotlib as mpl
 observed = 0
-if sys.argv[1] == "worker":
+if arm != "native":
     catalog = worker._PKG.facemetadata
     assert fm.ttfFontProperty.__name__ == "ttfFontProperty"
     assert "facemetadata" not in sys.modules
@@ -233,12 +237,12 @@ print(json.dumps({"reports": len(seen), "observed": observed,
         env["PATH"] = "/usr/bin:/usr/sbin:/bin:/sbin"
         if arm == "native":
             env["PATH"] = os.path.dirname(profiler) + os.pathsep + env["PATH"]
-        args = runtime.worker_args(bundled=True) if arm == "worker" else ["-B"]
+        args = ["-B"] if arm == "native" else runtime.worker_args(bundled=arm == "worker")
         return json.loads(
             subprocess.check_output([WORKER_PY, *args, "-c", code, arm], env=env, timeout=180)
         )
 
-    native, worker = measure("native"), measure("worker")
+    native, worker, chart = measure("native"), measure("worker"), measure("chart")
     # Older user installations (including our minimum 3.8) already use just the
     # system directories. Never claim a speedup there. In the shipped versions
     # require positive evidence of the original query before testing its removal.
@@ -249,11 +253,13 @@ print(json.dumps({"reports": len(seen), "observed": observed,
     expected = native["version"] in shipped or native["has_probe"]
     assert native.pop("reports") == int(expected)
     assert worker.pop("reports") == 0
+    assert chart.pop("reports") == 0
     assert native.pop("observed") == 0
+    assert chart.pop("observed") == 0
     observed = worker.pop("observed")
     if native["version"] in shipped:
         assert observed > 0
-    assert native == worker
+    assert native == worker == chart
 
 
 def test_imported_font_measurements_are_bound_to_file_face_and_thread(tmp_path):
@@ -403,9 +409,21 @@ subprocess.check_output = original
 shutil.which = lambda name: "/usr/sbin/system_profiler"
 sys.platform = "darwin"
 worker._PKG.facemetadata._coretext_font_paths = lambda: ["/test/字体.ttc"]
-# An ordinary interpreter never opts in, even on Darwin.
+# A user script keeps native discovery, including the actual safe-worker bytecode guard.
 with worker._macos_font_probe():
     assert subprocess.check_output is original
+sys._xoptions[worker._STARTUP_BYTECODE_XOPTION] = True
+with worker._macos_font_probe():
+    assert subprocess.check_output is original
+worker._FIXED_CHART_TASK = True
+with worker._macos_font_probe():
+    assert plistlib.loads(fm._get_macos_fonts(cmd)) == [{"_items": [{"path": "/test/字体.ttc"}]}]
+    shutil.which = lambda name: "/custom/system_profiler"
+    assert fm._get_macos_fonts(cmd) == b"original"
+    shutil.which = lambda name: "/usr/sbin/system_profiler"
+assert subprocess.check_output is original
+worker._FIXED_CHART_TASK = False
+del sys._xoptions[worker._STARTUP_BYTECODE_XOPTION]
 sys._xoptions[worker._CORETEXT_XOPTION] = True
 class ImportFailed(Exception):
     pass
