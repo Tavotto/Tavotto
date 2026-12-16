@@ -276,3 +276,24 @@ def test_a_b_run_only_counts_when_the_agent_finished():
         # 超时 / 报错的运行：归类先看它，不会因为画布没动被当成「对照题成功」
         assert harness.classify_b({**broken, "success": True}, ctrl) in ("超时", "模型/运行报错")
     assert harness.classify_b(done, ctrl) == "none"
+
+
+def test_gaps_equal_vertical_and_fixed_gap():
+    def box(i, x, y):
+        return {"id": i, "x": x, "y": y, "w": 8, "h": 4}
+
+    col = [box("a", 0, 0), box("b", 0, 10), box("c", 0, 20)]  # 竖直间距都是 6
+    ok, _ = predicates.p_gaps_equal({"ids": ["a", "b", "c"], "axis": "v"}, [], col)
+    assert ok
+    skew = [box("a", 0, 0), box("b", 0, 10), box("c", 0, 22)]
+    assert not predicates.p_gaps_equal({"ids": ["a", "b", "c"], "axis": "v"}, [], skew)[0]
+    row = [box("a", 0, 0), box("b", 12, 0), box("c", 24, 0)]  # 水平间距都是 4
+    assert predicates.p_gaps_equal({"ids": ["a", "b", "c"], "eq": 4}, [], row)[0]
+    assert not predicates.p_gaps_equal({"ids": ["a", "b", "c"], "eq": 5}, [], row)[0]
+
+
+def test_left_between():
+    o = [{"id": "a", "x": 91.0, "y": 0, "w": 1, "h": 1}]
+    assert predicates.p_left_between({"id": "a", "between": [90, 93]}, [], o)[0]
+    assert not predicates.p_left_between({"id": "a", "between": [92, 93]}, [], o)[0]
+    assert not predicates.p_left_between({"id": "missing", "between": [90, 93]}, [], o)[0]
