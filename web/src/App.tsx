@@ -144,6 +144,8 @@ export function App() {
       <TooltipProvider>
         <ProjectPicker />
         <ProjectPackageInstallDialog />
+        {/* 激活链接冷启动：还没开项目时到达也要看到 Pro 对话框（两个 phase 分支互斥，只会挂一份） */}
+        <ProDialog />
         {/* 新手引导也挂在这一层：首启就出现在还没打开项目的主页上（ADR 0229） */}
         <StoryHost />
         <TelemetryConsentDialog />
