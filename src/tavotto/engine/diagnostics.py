@@ -113,7 +113,7 @@ WORKER_LOG_SENSITIVE_SCAN_BYTES = 16 * 1024 * 1024
 #: 「用你的脚本在里面跑出了图」后点头采用了它；ADR 0221 §四，只有真假值，没有路径与原文）。
 #: 20 = 发送包新增 `detail-data-figure.json`（数据出图最近一次尝试：列名、类型与计数、分档、闭集码；没有单元格内容、文件名、路径，ADR 0231 一期）。
 #: 21 = 发送包新增两个可选附件 `optional-prepare-log.zip`（整理会话的对话与脚本）与 `optional-data.zip`（数据文件整份原样），manifest 的 `detail_options` 多 `prepare_log` / `data_files` 两键（ADR 0231 二期）。
-BUNDLE_SCHEMA_VERSION = 21
+BUNDLE_SCHEMA_VERSION = 22
 #: 两个子 schema 各自独立演进（ADR 0016 §20）。读取方**忽略不认识的字段**。
 FRONTEND_SNAPSHOT_SCHEMA = 1
 TRACE_SCHEMA = 1

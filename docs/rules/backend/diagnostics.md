@@ -564,3 +564,9 @@ spawn 失败是哪一种（#1520），分不出卡在哪个启动阶段（#1550�
 状态码（#1901，2026-11-14）。受管环境装完自检没过的终局码只带错误码，detail 只给界面、出门时整段丢弃，一份用户反馈里
 十次失败全是同一个码、根因查不出；会让用户反复重试的终局码，在加它的同一个 PR 里就带上阶段 / 退出码 / 异常类型并断言
 进得了 `report.json`（#1932，2026-11-15）。写回几何门挡下时的分歧明细只进 409 响应体，像素门有日志、几何门没有，用例只断言响应体；提示里叫用户「报告给开发者」的失败分支，一份用户反馈的包里却查不到是哪个元素分岔（#2164，2026-11-24）。叫用户报告的失败分支，同一个 PR 里把定位明细写进日志并断言日志里有它。看护：只靠人记。
+
+## `bundled_runtime.imports_error`（#2517；bundle schema 22）
+
+内置 runtime 版本盘点（`runtime.probe_packages`）用满预算时抛 `ProbeTimeout`（code `probe_timeout`），报告的 `bundled_runtime` 段**不写 `imports`**（空 = 没数据，不是「全缺」），改带 `imports_error: {code}`。
+report.json 形状多一个键 → 按本文「换形必升号」升到 22：`diagnostics.BUNDLE_SCHEMA_VERSION`、`web/src/diagnostics/types.ts`、`src-tauri/src/shell_report.rs` 的 `BUNDLE_SCHEMA`、`tests/golden/diag_shell_report.json`（`schema_version` 与 `zip_base64`，后者取 `cargo test shell_report` 的输出）一起改。
+infra 侧（diagnostics-api）若按 schema 版本白名单收包，需同步放行 22——本仓库不动 infra，见 PR 说明。
