@@ -249,7 +249,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-12 构成图（ADR 0178 修订）：公共模块多了 `composition_data` / `composition_bars`（只有构成图脚本才调它们；别的图一个像素不变）→ 这一个
 #: 2026-12-13 配对连线（ADR 0178 修订）：公共模块多了 `paired_data` / `paired_points` / `paired_segments` / `paired_cells`（只有配对图脚本才调它们；别的图一个像素不变）→ 这一个
 #: 2026-12-13 数据排布（ADR 0178 修订，P7）：`apply_stack` 多一种按对转换的写法（`x` 给列表时；原有写法逐字不变）→ 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_207761fd.py"
+#: 2026-12-15 占比图（ADR 0178 修订）：公共模块多了 `share_data`（只有占比图脚本才调它；别的图一个像素不变）→ 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_2118c502.py"
 
 
 # =========================================================================== 接口

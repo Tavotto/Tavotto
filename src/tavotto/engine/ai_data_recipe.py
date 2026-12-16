@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_figure as adf
+from . import ai_data_figure as adf, ai_data_said as said_mod
 
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
@@ -807,6 +807,13 @@ class FigureRecipe:
     #: 上下分格（ADR 0178 修订 2026-12-12，`panel_columns`）：与 `y` 等长，每个纵轴列画在第几格（0 起、自上而下，共 2–`MAX_PANELS` 格、共用横轴，
     #: 各格各有自己的纵轴）。只有趋势类、只有规则自己写（模型写不出这个键，与 `stack_labels` 同理）；空 = 与从前逐字相同。
     panels: tuple[int, ...] = ()
+    #: 占比图里的「整体」列（ADR 0178 修订 2026-12-15，维护者裁决）：构成族、`y` 只有一个「部分」列、`x` 是类别列时，每根柱画「部分 / 整体」与
+    #: 「整体 − 部分」两段（换算成占整体的百分比）。只有规则写（话里明说看占比 + `share_default` 认出「部分 ≤ 整体」）；模型写不出这个键。
+    #: 空 = 与从前逐字相同（`to_dict` 不出这个键，脚本文本不变）。
+    whole: str | None = None
+    #: 占比图「这几行是同一个整体的几个部分」（同一修订）：构成族、`x` 是每行一个名字的类别列、`y` 只有一个计数列时，画**一根** 100% 的柱，
+    #: 每行一段（换算成占合计的百分比）。只有规则写；False = 与从前逐字相同。与 `whole` 互斥。
+    one_whole: bool = False
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -927,6 +934,8 @@ class FigureRecipe:
             **({"keep_levels": list(self.keep_levels)} if self.keep_levels else {}),
             **({"color": self.color} if self.color is not None else {}),
             **({"panels": list(self.panels)} if self.panels else {}),
+            **({"whole": self.whole} if self.whole is not None else {}),
+            **({"one_whole": True} if self.one_whole else {}),
         }
 
 
@@ -1368,6 +1377,86 @@ def _panel_problems(recipe: FigureRecipe) -> list[Problem]:
     ):
         return [Problem("roles_invalid", "panels")]
     return []
+
+
+#: 占比图最多几根柱 / 几段（再多一张图里看不清）
+SHARE_MAX_BARS = 30
+#: 列名在说「我已经是比例 / 百分比 / 比率」的：这样的列不是计数，不再换算（`share_default`；Codex #2953）
+_ALREADY_SHARE_NAME = re.compile(
+    r"%|‰|pct|percent|ratio|rate|frac|proportion|share|比例|占比|百分|比率|率", re.I
+)
+
+
+def _share_pick_ok(picks: dict, key: str, allowed: set) -> bool:
+    v = picks.get(key)
+    if v in (None, "unsure"):
+        return True
+    if isinstance(v, list):
+        return len(v) == 1 and v[0] in allowed
+    return v in allowed
+
+
+def share_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[str, str, str, str | None] | None:
+    """话里明说看占比（`ai_data_said.said_share`）时，表能不能换算成占比画（ADR 0178 修订 2026-12-15）→
+    `("long", 类别列, 计数列, None)`：一列名字（每行唯一）+ 一列非负数，几行是同一个整体的几个部分（流式分选各类细胞计数），画一根 100% 的柱；
+    `("whole", 类别列, 部分列, 整体列)`：一列名字 + 两列非负数、每行「部分 ≤ 整体」且整体 > 0（阳性数与样本总数），每行一根柱、分「部分」与「整体 − 部分」两段；
+    认不准 / 话里没说 = None。**只看取值，不看列名**；右栏点了别的列 / 分组 = None（照他点的画）。"""
+    if (
+        values is None
+        or values.large is not None
+        or not values.rows
+        or not said_mod.said_share(hint)
+    ):
+        return None
+    s = values
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns) or not 1 <= len(nums) <= 2:
+        return None
+    # 已经是构成（每行合计 100 / 1）的表按构成图画（`composition_default`），不把其中一个部分当整体（Codex #2953 P1）；
+    # 误差列（均值 + SD）、名字说自己已是比例 / 比率的列都不是计数（Codex #2953）
+    if (
+        composition_columns(s) is not None
+        or any(c in error_columns(s) for c in nums)
+        or any(_ALREADY_SHARE_NAME.search(c) for c in nums)
+    ):
+        return None
+    name = text[0]
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(name)]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    if not 2 <= len(names) <= SHARE_MAX_BARS:
+        return None
+    cols = {c: v.nums(c) for c in nums}
+    # 计数：非负整数（`0.32`、`5.2` 这样的不是计数）
+    if any(x is None or x != x or x < 0 or x != int(x) for col in cols.values() for x in col):
+        return None
+    if not _share_pick_ok(picks, "x", {"none", name}) or not _share_pick_ok(
+        picks, "group", {"none", name}
+    ):
+        return None
+    if len(nums) == 1:
+        (col,) = nums
+        if len(names) > MAX_COMPOSITION_PARTS or sum(cols[col]) <= 0:
+            return None
+        if not _share_pick_ok(picks, "y", {col}):
+            return None
+        return ("long", name, col, None)
+    a, b = nums
+    if all(x <= y for x, y in zip(cols[a], cols[b])):
+        part, whole = a, b
+    elif all(y <= x for x, y in zip(cols[a], cols[b])):
+        part, whole = b, a
+    else:
+        return None
+    if cols[part] == cols[whole] or any(w <= 0 for w in cols[whole]):
+        return None
+    if not _share_pick_ok(picks, "y", {part}):
+        return None
+    return ("whole", name, part, whole)
 
 
 def composition_default(
@@ -2149,7 +2238,19 @@ def _value_problems(
         )
         if not ok or not per_unit:
             P.append(Problem("paired_incomplete", "unit"))
-    if spec.key == "composition":
+    if spec.key == "composition" and r.one_whole:
+        # 一个整体的几个部分：每行都有非负计数，合计 > 0（`share_default` 同一口径）
+        counts = v.nums(y0)
+        if any(a is None or a < 0 for a in counts):
+            P.append(Problem("composition_negative", "y"))
+        elif sum(counts) <= 0:
+            P.append(Problem("composition_total_not_positive", "y"))
+    elif spec.key == "composition" and r.whole is not None:
+        # 占比图「部分 / 整体」：每行部分、整体都是非负数，部分 ≤ 整体，整体 > 0（`share_default` 同一口径）
+        parts, wholes = v.nums(y0), v.nums(r.whole)
+        if any(a is None or w is None or a < 0 or w <= 0 or a > w for a, w in zip(parts, wholes)):
+            P.append(Problem("roles_invalid", "whole"))
+    elif spec.key == "composition":
         if any(y < 0 for y in finite_y):
             P.append(Problem("composition_negative", "y"))
         totals: dict[tuple, float] = {}
@@ -2465,7 +2566,33 @@ def validate_recipe(
             )
         )
         cols_ok = False
-    if spec.key == "composition" and (recipe.group is None) == (len(recipe.y) == 1):
+    if recipe.whole is not None and (
+        spec.key != "composition"
+        or len(recipe.y) != 1
+        or recipe.x is None
+        or recipe.group is not None
+        or recipe.whole in (recipe.x, recipe.y[0])
+        or recipe.whole not in s.per_column
+        or not numeric_like(s.per_column[recipe.whole])
+    ):
+        # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
+        P.append(Problem("roles_invalid", "whole"))
+        cols_ok = False
+    elif recipe.one_whole and (
+        spec.key != "composition"
+        or len(recipe.y) != 1
+        or recipe.x is None
+        or recipe.group is not None
+        or recipe.whole is not None
+    ):
+        P.append(Problem("roles_invalid", "one_whole"))
+        cols_ok = False
+    elif (
+        spec.key == "composition"
+        and recipe.whole is None
+        and not recipe.one_whole
+        and (recipe.group is None) == (len(recipe.y) == 1)
+    ):
         # 长格式：一个值列 + 部分列（group）；宽格式：多个值列、不给 group
         P.append(Problem("roles_invalid", "group"))
         cols_ok = False
@@ -4455,6 +4582,34 @@ def _composition_candidates(
     )
 
 
+def _share_candidates(
+    profile: adf.FolderProfile,
+    entry: adf.TableEntry,
+    found: tuple[str, str, str, str | None],
+    *,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+) -> Candidates | None:
+    """占比图（`share_default`）：一张堆叠柱，经 `validate_recipe` + `enforce_order`。不合格 = None（回到原有规则，不出空备选）。"""
+    mode, name, col, whole = found
+    layers = [("stacked_bar", "none", "main")]
+    if mode == "long":
+        rec = _recipe(entry, "stacked_bar", "composition", layers, [col], x=name, one_whole=True)
+        roles = {"x": name, "y": [col], "group": None}
+    else:
+        rec = _recipe(entry, "stacked_bar", "composition", layers, [col], x=name, whole=whole)
+        roles = {"x": name, "y": [col], "group": None}
+    roles.update({"facet": None, "unit": None, "options": {"x": [name], "y": [col], "group": []}})
+    problems = validate_recipe(profile, rec, confirmed=confirmed, values=values)
+    if problems:
+        return None
+    res = enforce_order(profile, [rec], confirmed=confirmed, values=values)
+    items = tuple(Candidate("stacked_bar", r) for r in res.kept)
+    if not items:
+        return None
+    return Candidates(entry.path, entry.sheet, items, tuple(res.dropped), (), confirmed, roles)
+
+
 def _panel_candidates(
     profile: adf.FolderProfile,
     entry: adf.TableEntry,
@@ -4628,6 +4783,12 @@ def default_candidates(
         )
         if as_replicates:
             return as_replicates
+        share = share_default(values, hint, picks)
+        as_share = share and _share_candidates(
+            profile, entry, share, confirmed=confirmed, values=values
+        )
+        if as_share:
+            return as_share
         parts = composition_default(values, hint, picks)
         as_parts = parts and _composition_candidates(
             profile, entry, parts, confirmed=confirmed, values=values

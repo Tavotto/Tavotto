@@ -70,7 +70,7 @@
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {
-     "paired_lines": "no_template"
+     "paired_lines": "coded"
     },
     "extra_gaps": []
    },
@@ -439,22 +439,22 @@
     "t.csv": "method_a_mgL,method_b_mgL\n38.7,39.4\n22.5,22.8\n23.0,23.5\n20.0,20.9\n9.2,10.7\n3.4,3.3\n17.1,15.8\n21.1,20.9\n31.5,33.0\n14.9,14.9\n38.9,40.2\n6.3,5.9\n"
    },
    "expressible": {
-    "rules_top": "line_points",
+    "rules_top": "scatter_identity",
     "rules_candidates": [
-     "line_points",
+     "scatter_identity",
      "scatter_fit"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 13,
-    "forbidden_present": [
-     "line_points"
-    ],
-    "forbidden_recommended": true,
-    "needs": {
-     "scatter_identity": "missing"
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "scatter_identity": 1
     },
+    "acceptable_in_universe": [
+     "scatter_identity"
+    ],
+    "universe_size": 12,
+    "forbidden_present": [],
+    "forbidden_recommended": false,
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -505,17 +505,19 @@
     "t.csv": "conc_uM,viability_pct\n0.01,95.5\n0.01,99.8\n0.01,102.9\n0.1,91.7\n0.1,99.2\n0.1,94.3\n1,89.1\n1,85.9\n1,88.2\n10,39.2\n10,48.7\n10,53.9\n100,8.6\n100,7.9\n100,9.5\n1000,0.0\n1000,0.7\n1000,1.2\n"
    },
    "expressible": {
-    "rules_top": "line_band",
+    "rules_top": "line_band_logx",
     "rules_candidates": [
-     "line_band",
+     "line_band_logx",
      "scatter_fit"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "line_band_logx": 1
+    },
     "acceptable_in_universe": [
      "line_band_logx"
     ],
-    "universe_size": 9,
+    "universe_size": 10,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -578,24 +580,21 @@
     "t.csv": "grain_size_um,yield_MPa\n50.2,370\n27.3,288\n35.2,271\n42.5,330\n51.2,364\n39.2,343\n31.3,265\n43.0,278\n31.7,301\n31.3,242\n13.3,217\n25.6,281\n55.4,388\n36.1,323\n20.5,236\n17.5,214\n40.9,289\n28.3,233\n"
    },
    "expressible": {
-    "rules_top": "line_band",
+    "rules_top": "scatter_fit",
     "rules_candidates": [
-     "line_band",
      "scatter_fit"
     ],
-    "rules_top_ok": false,
+    "rules_top_ok": true,
     "acceptable_in_candidates": {
-     "scatter_fit": 2
+     "scatter_fit": 1
     },
     "acceptable_in_universe": [
      "scatter",
      "scatter_fit"
     ],
-    "universe_size": 10,
-    "forbidden_present": [
-     "line_band"
-    ],
-    "forbidden_recommended": true,
+    "universe_size": 9,
+    "forbidden_present": [],
+    "forbidden_recommended": false,
     "needs": {},
     "extra_gaps": []
    }
@@ -647,20 +646,21 @@
     "t.csv": "cell_type,count\nT cell,412\nB cell,168\nNK,95\nmonocyte,231\nother,94\n"
    },
    "expressible": {
-    "rules_top": "ecdf",
+    "rules_top": "stacked_bar",
     "rules_candidates": [
-     "ecdf",
-     "box_points_single"
+     "stacked_bar"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 2,
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "stacked_bar": 1
+    },
+    "acceptable_in_universe": [
+     "stacked_bar"
+    ],
+    "universe_size": 3,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "stacked_bar": "no_template"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -717,21 +717,26 @@
     "t.csv": "strain,colony_count\nE. coli,412\nB. subtilis,168\nS. aureus,95\nP. putida,231\nL. lactis,94\n"
    },
    "expressible": {
-    "rules_top": "ecdf",
+    "rules_top": "ranking_points",
     "rules_candidates": [
+     "ranking_points",
      "ecdf",
-     "box_points_single"
+     "box_points_single",
+     "ranking_bar"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 2,
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "ranking_bar": 4,
+     "ranking_points": 1
+    },
+    "acceptable_in_universe": [
+     "ranking_bar",
+     "ranking_points"
+    ],
+    "universe_size": 4,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "ranking_bar": "no_template",
-     "ranking_points": "no_template"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -1092,7 +1097,7 @@
     "acceptable_in_universe": [
      "line_band"
     ],
-    "universe_size": 10,
+    "universe_size": 11,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1236,7 +1241,7 @@
     "acceptable_in_universe": [
      "line_points"
     ],
-    "universe_size": 13,
+    "universe_size": 12,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1301,7 +1306,7 @@
     "acceptable_in_universe": [
      "line_band"
     ],
-    "universe_size": 10,
+    "universe_size": 11,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1374,7 +1379,7 @@
     "acceptable_in_universe": [
      "line_units"
     ],
-    "universe_size": 11,
+    "universe_size": 12,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1449,7 +1454,7 @@
     "acceptable_in_universe": [
      "line_band"
     ],
-    "universe_size": 10,
+    "universe_size": 11,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1665,7 +1670,7 @@
     "acceptable_in_universe": [
      "line_err"
     ],
-    "universe_size": 12,
+    "universe_size": 11,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1731,7 +1736,7 @@
     "acceptable_in_universe": [
      "line_points"
     ],
-    "universe_size": 11,
+    "universe_size": 10,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -1903,20 +1908,19 @@
     "t.csv": "strain_pct,stress_MPa\n0.89,15.8\n1.49,14.7\n2.84,23.2\n3.47,21.5\n2.97,24.0\n1.52,16.4\n3.22,23.1\n1.91,18.4\n2.53,20.3\n2.79,22.4\n2.50,20.1\n0.75,14.0\n3.39,22.4\n2.73,22.8\n0.79,10.9\n0.86,14.6\n1.04,14.5\n2.25,20.5\n0.55,7.8\n2.79,21.0\n"
    },
    "expressible": {
-    "rules_top": "line_band",
+    "rules_top": "scatter_fit",
     "rules_candidates": [
-     "line_band",
      "scatter_fit"
     ],
-    "rules_top_ok": false,
+    "rules_top_ok": true,
     "acceptable_in_candidates": {
-     "scatter_fit": 2
+     "scatter_fit": 1
     },
     "acceptable_in_universe": [
      "scatter",
      "scatter_fit"
     ],
-    "universe_size": 10,
+    "universe_size": 9,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -2041,7 +2045,7 @@
     "acceptable_in_universe": [
      "line_band"
     ],
-    "universe_size": 14,
+    "universe_size": 15,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},
@@ -2290,23 +2294,22 @@
     "t.csv": "before_mmHg,after_mmHg\n139,123\n138,124\n139,121\n151,143\n161,153\n135,127\n156,154\n141,131\n141,131\n116,100\n147,137\n124,107\n"
    },
    "expressible": {
-    "rules_top": "line_band",
+    "rules_top": "scatter_identity",
     "rules_candidates": [
-     "line_band",
+     "scatter_identity",
      "scatter_fit"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 10,
-    "forbidden_present": [
-     "line_band"
-    ],
-    "forbidden_recommended": true,
-    "needs": {
-     "paired_lines": "no_template",
-     "scatter_identity": "missing"
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "scatter_identity": 1
     },
+    "acceptable_in_universe": [
+     "scatter_identity"
+    ],
+    "universe_size": 9,
+    "forbidden_present": [],
+    "forbidden_recommended": false,
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -2366,7 +2369,6 @@
      "line_points": 1
     },
     "acceptable_in_universe": [
-     "line_band",
      "line_points"
     ],
     "universe_size": 13,
@@ -2494,19 +2496,21 @@
     "t.csv": "treatment,positive,total\ncontrol,38,400\ndrug_1,61,380\ndrug_2,22,410\ndrug_3,75,395\n"
    },
    "expressible": {
-    "rules_top": "ecdf",
+    "rules_top": "stacked_bar",
     "rules_candidates": [
-     "ecdf"
+     "stacked_bar"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 1,
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "stacked_bar": 1
+    },
+    "acceptable_in_universe": [
+     "stacked_bar"
+    ],
+    "universe_size": 2,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "stacked_bar": "no_template"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -2613,19 +2617,21 @@
     "t.csv": "time_h,glucose_mM,insulin_pM\n0,5.08,37.0\n3,6.17,39.6\n6,6.37,45.0\n9,7.49,43.3\n12,8.11,37.7\n15,8.61,36.5\n18,10.20,36.5\n21,10.31,37.4\n"
    },
    "expressible": {
-    "rules_top": "line_points",
+    "rules_top": "trend_facets",
     "rules_candidates": [
-     "line_points"
+     "trend_facets"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 7,
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "trend_facets": 1
+    },
+    "acceptable_in_universe": [
+     "trend_facets"
+    ],
+    "universe_size": 6,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "trend_facets": "missing"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -2742,21 +2748,26 @@
     "t.csv": "symptom,pct_patients\nfatigue,62\nheadache,41\nnausea,27\ncough,33\nfever,18\nrash,6\n"
    },
    "expressible": {
-    "rules_top": "ecdf",
+    "rules_top": "ranking_points",
     "rules_candidates": [
+     "ranking_points",
      "ecdf",
-     "box_points_single"
+     "box_points_single",
+     "ranking_bar"
     ],
-    "rules_top_ok": false,
-    "acceptable_in_candidates": {},
-    "acceptable_in_universe": [],
-    "universe_size": 2,
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "ranking_bar": 4,
+     "ranking_points": 1
+    },
+    "acceptable_in_universe": [
+     "ranking_bar",
+     "ranking_points"
+    ],
+    "universe_size": 4,
     "forbidden_present": [],
     "forbidden_recommended": false,
-    "needs": {
-     "ranking_bar": "no_template",
-     "ranking_points": "no_template"
-    },
+    "needs": {},
     "extra_gaps": []
    }
   },
@@ -2822,7 +2833,7 @@
     "acceptable_in_universe": [
      "line_band"
     ],
-    "universe_size": 7,
+    "universe_size": 8,
     "forbidden_present": [],
     "forbidden_recommended": false,
     "needs": {},

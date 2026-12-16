@@ -76,7 +76,9 @@ export function basisOf(c: {
     const trend = TREND.includes(c.title_code)
     if (COMPOSITION.includes(c.title_code)) {
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
-      main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
+      // 占比图「一根 100% 的柱」：每行是这根柱里的一段，不是「每行一根柱」
+      if (c.values?.one_whole === true) main.push({ key: 'plain', values: { drawn: f.drawn } })
+      else main.push(c.title_code === 'grouped_bar' && ys > 1 ? { key: 'rowsBars', values: { n: f.drawn, k: ys } } : { key: 'rowsBar', values: { drawn: f.drawn } })
     } else if (viaColumn || RANKED.includes(c.title_code)) {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0

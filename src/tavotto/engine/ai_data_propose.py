@@ -1710,6 +1710,9 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
             **({"panels": list(r.panels)} if r.panels else {}),
+            # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
+            **({"whole": r.whole} if r.whole is not None else {}),
+            **({"one_whole": True} if r.one_whole else {}),
         },
         "recommended": recommended,
         "coverage": item.coverage,

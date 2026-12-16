@@ -635,6 +635,8 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
         except tpl.TemplateError:
             continue
         out.add(method)
+    # 占比图（`whole` / `one_whole`）的「整体」也是规则按那句话配出来的（`share_default`），与现成误差列同理：取规则给出的那份（已过校验与模板检查）
+    out |= {classify(c.recipe) for c in cands.items if c.recipe.whole or c.recipe.one_whole}
     return out, role
 
 
