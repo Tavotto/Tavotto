@@ -43,8 +43,8 @@ interface RuntimeAssetStore {
   assetsError: string | null
   /** cache 预览的换代计数：重跑刷新了 cache 后 +1，<img> 据此换 src */
   previewNonce: Record<string, number>
-  /** 重取清单（只读端点，绝不触发脚本执行）；幂等去重 */
-  loadAssets: () => Promise<void>
+  /** 挂载和首开共用在途请求。发生变更传 refresh，等变更后的那份清单。 */
+  loadAssets: (mode?: 'refresh') => Promise<void>
   /** 「从素材中移除」孤儿 runtime 素材（后端摘登记 + 删 cache），成功后重取清单；失败抛 ApiError */
   removeAsset: (id: string, usedIds: string[]) => Promise<void>
   bumpPreview: (ids: string[]) => void
@@ -59,6 +59,7 @@ interface RuntimeAssetStore {
 
 const inflight = new Set<string>()
 let assetsInflight: Promise<void> | null = null
+let assetsInvalidated = false
 /** 项目代际：`clear()`（切项目）加一。模块级的 in-flight 请求活得比一次
  *  Zustand reset 长——A 项目的响应落进 B 项目的清单就是靠这个挡的
  *  （与 scriptRunStore 的 epoch 同一条纪律）。 */
@@ -101,35 +102,49 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   assetsError: null,
   previewNonce: {},
 
-  loadAssets: () => {
-    if (assetsInflight) return assetsInflight
+  loadAssets: (mode) => {
+    if (assetsInflight) {
+      if (mode === 'refresh') assetsInvalidated = true
+      return assetsInflight
+    }
     const started = epoch
-    // 请求发出那一刻各 id 的代次：期间 markFresh / invalidate 过的，清单里的判定比它旧，不许覆盖
-    const gens = new Map(generation)
+    const load = async () => {
+      try {
+        do {
+          // 在途期间的变更合并成一次补问。所有等清单的调用方（尤其是 URL 交接）
+          // 都等到补问结束。已知过期的成功和失败均不发布。
+          assetsInvalidated = false
+          const gens = new Map(generation)
+          try {
+            const r = await fetchRuntimeAssets()
+            if (epoch !== started) return
+            if (assetsInvalidated) continue
+            set((s) => ({ assets: r.assets, assetsError: null, byId: reconcileStatus(s.byId, r.assets, gens) }))
+          } catch (e) {
+            if (epoch !== started) return
+            if (assetsInvalidated) continue
+            // 取不到（旧后端 404 / 网络）：给空清单 + 错误，不留 null 骨架
+            set({ assets: [], assetsError: e instanceof Error ? e.message : String(e) })
+          }
+        } while (epoch === started && assetsInvalidated)
+      } finally {
+        if (epoch === started) {
+          assetsInflight = null
+          set({ assetsLoading: false })
+        }
+      }
+    }
+    const promise = load()
+    assetsInflight = promise
     set({ assetsLoading: true })
-    assetsInflight = fetchRuntimeAssets()
-      .then((r) => {
-        if (epoch !== started) return // 切过项目：旧项目的清单作废
-        set((s) => ({ assets: r.assets, assetsError: null, byId: reconcileStatus(s.byId, r.assets, gens) }))
-      })
-      .catch((e) => {
-        if (epoch !== started) return
-        // 清单取不到（旧后端 404 / 网络）：给空清单 + 错误，不留 null 骨架
-        set({ assets: [], assetsError: e instanceof Error ? e.message : String(e) })
-      })
-      .finally(() => {
-        if (epoch !== started) return // 新项目自己的 inflight 不归旧响应管
-        assetsInflight = null
-        set({ assetsLoading: false })
-      })
-    return assetsInflight
+    return promise
   },
 
   removeAsset: async (id, usedIds) => {
     const started = epoch
     await removeRuntimeAsset(id, usedIds)
     if (epoch !== started) return
-    await get().loadAssets()
+    await get().loadAssets('refresh')
   },
 
   bumpPreview: (ids) =>
@@ -234,6 +249,7 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   clear: () => {
     // 换代：在途请求（清单 / 逐面板 status）从此落不进新项目
     epoch += 1
+    assetsInvalidated = false
     assetsInflight = null
     inflight.clear()
     generation.clear()

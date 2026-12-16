@@ -55,6 +55,26 @@ describe('scriptLibraryStore', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('首次清单尚在路上就有变更时，订阅方只看到最新一次', async () => {
+    mockFetch.mockResolvedValueOnce(view(['old.py'])).mockResolvedValueOnce(view(['new.py']))
+    const observed: string[] = []
+    const stop = useScriptLibraryStore.subscribe(({ view }) => {
+      if (view) observed.push(...view.all_scripts.map((s) => s.script))
+    })
+    try {
+      const st = useScriptLibraryStore.getState()
+      const first = st.load()
+      const changed = st.load()
+      await first
+      expect(useScriptLibraryStore.getState().view?.all_scripts[0].script).toBe('new.py')
+      await changed
+      expect(observed).not.toContain('old.py')
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      stop()
+    }
+  })
+
   it('同代内并发刷新共用一次补问，不吞掉旧请求发出后的改动', async () => {
     mockFetch.mockResolvedValue(view(['x.py']))
     const st = useScriptLibraryStore.getState()

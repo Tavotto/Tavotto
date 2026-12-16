@@ -16,6 +16,7 @@ interface ScriptLibraryStore {
   error: string | null
   /** 项目代际：`clear()`（切项目）加一。依赖它的 effect 在换项目后重跑（`loaded` 在 A 失败、B 清空时都是 false，不会变） */
   generation: number
+  ensureLoaded: () => void
   load: () => Promise<void>
   clear: () => void
 }
@@ -33,6 +34,13 @@ export const useScriptLibraryStore = create<ScriptLibraryStore>((set, get) => ({
   error: null,
   generation: 0,
 
+  // 同一项目挂载抽屉、脚本区只是要看到清单，不是变更通知。取最新状态，
+  // 包括两个 effect 都从 loading=false 的同一次 React 渲染出发的情形。
+  ensureLoaded: () => {
+    const state = get()
+    if (!state.loaded && !state.loading) void state.load()
+  },
+
   load: () => {
     if (inflight) {
       const cur = inflight
@@ -42,14 +50,13 @@ export const useScriptLibraryStore = create<ScriptLibraryStore>((set, get) => ({
     }
     const started = epoch
     const requestedAt = Date.now()
-    set({ loading: true })
     const promise = fetchRegistry()
       .then((view) => {
-        if (epoch !== started) return // 切过项目：旧清单作废
+        if (epoch !== started || inflight?.trailing) return // 项目已换或已经知道快照过期
         set({ view, error: null, loaded: true, loadedAt: requestedAt })
       })
       .catch((e) => {
-        if (epoch !== started) return
+        if (epoch !== started || inflight?.trailing) return
         set({ error: e instanceof Error ? e.message : String(e) })
       })
       .finally(() => {
@@ -59,8 +66,11 @@ export const useScriptLibraryStore = create<ScriptLibraryStore>((set, get) => ({
         // 补问已排队：忙碌态一直交到它结束，不在两个请求之间闪一下。
         if (!trailing) set({ loading: false })
       })
-    inflight = { epoch: started, promise, trailing: null }
-    return promise
+    const request = { epoch: started, promise, trailing: null }
+    inflight = request
+    set({ loading: true })
+    // 首次等待者与发起补问者一样，等到最后一份清单落地。
+    return promise.then(() => request.trailing ?? undefined)
   },
 
   clear: () => {
