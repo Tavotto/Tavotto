@@ -18,6 +18,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { gotoHome } from './home-settle'
+import { tabKey } from './keyboardNavigation'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 
@@ -80,10 +81,6 @@ async function focusInfo(page: Page, needle: string): Promise<FocusInfo> {
     }
   }, needle)
 }
-
-/** WebKit 默认 Tab 跳过按钮（Safari 的「按 Tab 高亮每一项」关着），
- *  Option+Tab 才遍历全部控件——这是 Safari 用户的真实键盘习惯。 */
-const tabKey = () => (test.info().project.name.includes('webkit') ? 'Alt+Tab' : 'Tab')
 
 /**
  * 等到文档里出现**普通 Tab 进得去的元素**（input / textarea / select / 链接）。
