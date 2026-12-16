@@ -1163,11 +1163,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
     const [clean] = produceWithPatches(next, (d) => clearChangedDocumentSources(d, base))
-    if (patches.length) {
-      set({ doc: clean })
-      // 只回传这一笔实际产生的两个版本。订阅者若又有写入，新的 get().doc 不属于这一笔。
-      applied?.(base, clean)
-    }
+    if (patches.length) set({ doc: clean })
+    // 给请求回执的调用方这一笔实际产生的两个版本。订阅者若又有写入，
+    // 新的 get().doc 不属于这一笔。空操作不发回执。
+    if (applied && patches.length) applied(base, clean)
   },
 
   /* ---------------- 画布（Canvas）操作 ---------------- */
