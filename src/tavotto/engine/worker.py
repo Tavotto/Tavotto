@@ -39,11 +39,13 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import builtins
 import contextlib
 import copy
 import dis
 import errno
 import faulthandler
+import glob
 import hashlib
 import importlib
 import importlib.util
@@ -59,6 +61,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from types import FunctionType, ModuleType
 
 HERE = Path(__file__).resolve().parent
 
@@ -799,6 +802,9 @@ def _reset_pdf_pages() -> None:
     _PDF_PAGES = figcapture.PdfPagesLedger()
 
 
+_SHOW_FINDER = None
+
+
 def _install_show_capture() -> None:
     """脚本里的 `plt.show()` 先把此刻开着的 Figure 记账，再照原样调原来的 show。
 
@@ -809,7 +815,7 @@ def _install_show_capture() -> None:
     """
     import importlib.abc  # noqa: PLC0415
 
-    global _SHOWN
+    global _SHOWN, _SHOW_FINDER
     _SHOWN = figcapture.ShownFigures()
 
     def wrap(plt) -> None:
@@ -851,7 +857,9 @@ def _install_show_capture() -> None:
             loader.exec_module = exec_module
             return spec
 
-    sys.meta_path.insert(0, _Finder())
+    if _SHOW_FINDER is None or not any(f is _SHOW_FINDER for f in sys.meta_path):
+        _SHOW_FINDER = _Finder()
+        sys.meta_path.insert(0, _SHOW_FINDER)
 
 
 def _patched_savefig(self, fname, *args, **kwargs):
@@ -1825,6 +1833,25 @@ def _suppress_sensitive_output():
     return proc
 
 
+def _installed_file_hooks():
+    """Keep only the worker's own installed file wrappers, never an unguarded original.
+
+    A failed script may replace a public function. The next attempt must enter
+    through the same guarded surface, including Path.unlink and the input readers.
+    """
+    owners = (builtins, io, os, os.path, glob, Path, shutil)
+    datasource = getattr(sys.modules.get("numpy.lib._datasource"), "DataSource", None)
+    if datasource is not None:
+        owners += (datasource,)
+    sources = (globals(), vars(figcapture), vars(writetripwire))
+    return tuple(
+        (owner, name, fn)
+        for owner in owners
+        for name, fn in vars(owner).items()
+        if isinstance(fn, FunctionType) and any(fn.__globals__ is source for source in sources)
+    )
+
+
 class Worker(wireproto.V1Handler):
     """safe 档执行侧：**怎么把用户脚本跑起来**（沙盒 / 守卫 / argv / 拦截）。
 
@@ -1833,7 +1860,6 @@ class Worker(wireproto.V1Handler):
     """
 
     def __init__(self, args):
-        global SESSION
         self.task_kind = getattr(args, "task", None)
         self.script = Path(args.script).resolve() if args.script else None
         #: 影子脚本（`--script-source`）：用户项目里**没有**这个文件（校验运行不往用户项目写任何东西），
@@ -1902,17 +1928,90 @@ class Worker(wireproto.V1Handler):
         self._run_loaded = False
         self._input_misses = figcapture.InputMisses()
         self._probe_misses = figcapture.ProbeMisses()
-        #: 守卫拦下的关键文件操作账本（P01a）：`build()` 里换成这一轮的那本，模块级 `BLOCKED_OPS` 指向同一本。
+        #: 守卫拦下的关键文件操作账本（P01a）：每轮清空，模块级 `BLOCKED_OPS` 指向同一本。
         self._blocked_ops: "figcapture.BlockedFileOps | None" = None
+        self._file_hooks = None
         #: build 载荷带 `selftest_probe: true`（只有修复会话的环境自检探针会发，ADR 0221 §五）才为真：
         #: 之后成功与失败的回复都带账本的位置类别与摘要。不带就一字不变。
         self._selftest_probe = False
-        SESSION = SafeSession(self.out_dir, self.preview_dpi)
-        SESSION.frame_project_root = str(self.figures_dir)
-        SESSION.savefig_observations = figcapture.SavefigObservations(
+        self._module_baseline = frozenset()
+        self._initial_path = None
+        self._initial_rc = None
+        self._script_import = None
+        self._paper_save = object()
+        super().__init__(self._new_session())
+
+    def _new_session(self):
+        global SESSION
+        session = SafeSession(self.out_dir, self.preview_dpi)
+        session.frame_project_root = str(self.figures_dir)
+        session.savefig_observations = figcapture.SavefigObservations(
             project_root=self.figures_dir, execution_root=self.sandbox, metadata=_SAVEFIG_METADATA
         )
-        super().__init__(SESSION)
+        SESSION = session
+        return session
+
+    def _forget_failed_imports(self) -> None:
+        if not self._module_baseline:
+            return
+        # 失败脚本可能从本地帮手模块导入了图和数据。只撤销本轮导入的项目源码：
+        # 进程启动时就有的模块、引擎模块、环境包和扩展库不能随重试重新初始化。
+        added = {
+            name: module
+            for name, module in sys.modules.copy().items()
+            if name not in self._module_baseline
+            and isinstance(name, str)
+            and type(module) is ModuleType
+            and isinstance(file := vars(module).get("__file__"), str)
+            and file.endswith((".py", ".pyw"))
+        }
+        if not added:
+            return
+        files = figcapture.local_module_files(str(self.figures_dir), added, exclude_dir=str(HERE))
+        for name, _ in files:
+            module = added[name]
+            if sys.modules.get(name) is not module:
+                continue
+            parent_name, _, child = name.rpartition(".")
+            parent = sys.modules.get(parent_name)
+            if type(parent) is ModuleType and vars(parent).get(child) is module:
+                del vars(parent)[child]
+            del sys.modules[name]
+
+    def _begin_script_attempt(self) -> bool:
+        """Only an unbuilt safe worker gets here. Keep the protocol identity across retries.
+
+        The previous script may have saved figures or left pyplot windows open before
+        failing. None of those are inputs to capture, descriptors or export on a retry.
+        The request's artifact identity was checked before entering build().
+        """
+        retry = self._initial_path is not None
+        if not retry:
+            self._initial_path = list(sys.path)
+            self._initial_rc = dict(matplotlib.rcParams.copy())
+            self._initial_rc.pop("backend", None)  # 与 matplotlib.rc_context 一样保留 Agg
+            return False
+
+        for owner, name, fn in self._file_hooks or ():
+            if vars(owner).get(name) is not fn:
+                setattr(owner, name, fn)
+        if self._script_import is not None:
+            builtins.__import__ = self._script_import
+        self._forget_failed_imports()
+        sys.path[:] = self._initial_path
+        # 回到本进程启动时的配置（包括用户的 matplotlibrc），不能改用库默认值。
+        dict.update(matplotlib.rcParams, self._initial_rc)
+        previous = self.session
+        previous.release_save_moments()
+        self.session = self._new_session()
+        self.session.artifact_source = previous.artifact_source
+        self.dropped_figures = 0
+        self.pdf_pages = []
+        self._descriptor_cache = []
+        self._inputs_report = None
+        self._external_modules = []
+        self._source_sha256 = None
+        return True
 
     def configure_run(self, payload: dict) -> None:
         watch = payload.get("execution_watch")
@@ -2315,6 +2414,7 @@ class Worker(wireproto.V1Handler):
         t_build = time.perf_counter()
         if self.built:
             return self._stems_summary()
+        retry = self._begin_script_attempt()
         self._captured_inputs = None
         self._captured_build = None
         self._captured_input_archive = None
@@ -2370,46 +2470,55 @@ class Worker(wireproto.V1Handler):
         # 必须在第一次 import 用户代码（paper_style / 脚本）之前装好。
         _suppress_project_bytecode((self.figures_dir, self.script.parent))
 
-        ledger = self._install_file_guards()
-
-        # 相对路径**只读**回退：cwd 在沙盒里，而 `pd.read_csv("data.csv")` 这类
-        # 写法在 `python figure.py` 下是天经地义的。只读、只在沙盒里确实没有
-        # 这个文件时、且换算后仍落在图库内才生效——写/删/改一个字节都不经过
-        # 它，沙盒作为**写入**边界完全没有松动（语义与理由见 figcapture）。
-        # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
-        # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
-        # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
-        self._input_observer = figcapture.InputObserver(str(self.figures_dir))
-        self._input_observer.install()
-        # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
-        # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。
-        self._input_misses = figcapture.InputMisses()
-        # 沙盒 cwd 下落空的相对探路调用（#1254）：只记不改，build 失败 / 没出图时随错误带给父进程判
-        # 「脚本目录里找得到」。cwd 已经是脚本目录 / 项目根时不装——那时没有沙盒盲区可言。
-        self._probe_misses = figcapture.ProbeMisses()
         # 脚本源码给改指当证据：落在 cwd 里的绝对路径是不是相对路径规范化来的（证不出就保留绝对身份）
         try:
             script_source = self.script_source.read_text(encoding="utf-8", errors="replace")
         except OSError:
             script_source = ""
-        figcapture.install_input_remap(
-            self.input_remap,
-            self._input_misses,
-            str(self.workdir or self.sandbox),
-            script_source=script_source,
-            # 沙盒 cwd 下的相对探路落空走 `_probe_misses`（出口是「在脚本目录里运行」），不当缺数据
-            record_relative_probes=self.workdir is not None,
-        )
-        if self.workdir is None:
-            figcapture.install_probe_observer(self._probe_misses, str(self.sandbox))
-            ledger.read_redirect = figcapture.install_relative_read_fallback(
-                str(self.script.parent), str(self.figures_dir)
-            ).resolve
-        # cwd 已经是脚本目录时不装回退：相对路径本来就指向项目，回退只会在
-        # 「沙盒里有同名文件」这种不可能的前提上多一层看不见的改道。
-        # 账本的 open / stat 观察装在**最外层**（回退之外）：看到的必须是脚本交出的那条路径。
-        # 装在回退之下，沙盒里 `savefig("stage.png")` 记下的 `<沙盒>/stage.png` 永远等不到
-        # 被回退改指成 `<项目>/stage.png` 的读，旧图就被静默读走了（#952 Codex P1）。
+        # 失败后同一进程允许用户再次运行。入口只装一次：旧改指层若先接住了读，
+        # 新观察器会漏掉实际输入；嵌套的 lstat 还会为彼此的 realpath 再查一遍改指表。
+        if self._file_hooks is None:
+            ledger = self._install_file_guards()
+
+            # 相对路径**只读**回退：cwd 在沙盒里，而 `pd.read_csv("data.csv")` 这类
+            # 写法在 `python figure.py` 下是天经地义的。只读、只在沙盒里确实没有
+            # 这个文件时、且换算后仍落在图库内才生效——写/删/改一个字节都不经过
+            # 它，沙盒作为**写入**边界完全没有松动（语义与理由见 figcapture）。
+            # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
+            # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
+            # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
+            self._input_observer = figcapture.InputObserver(str(self.figures_dir))
+            self._input_observer.install()
+            # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
+            # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。
+            self._input_misses = figcapture.InputMisses()
+            # 沙盒 cwd 下落空的相对探路调用（#1254）：只记不改，build 失败 / 没出图时随错误带给父进程判
+            # 「脚本目录里找得到」。cwd 已经是脚本目录 / 项目根时不装——那时没有沙盒盲区可言。
+            self._probe_misses = figcapture.ProbeMisses()
+            figcapture.install_input_remap(
+                self.input_remap,
+                self._input_misses,
+                str(self.workdir or self.sandbox),
+                script_source=script_source,
+                # 沙盒 cwd 下的相对探路落空走 `_probe_misses`（出口是「在脚本目录里运行」），不当缺数据
+                record_relative_probes=self.workdir is not None,
+            )
+            if self.workdir is None:
+                figcapture.install_probe_observer(self._probe_misses, str(self.sandbox))
+                ledger.read_redirect = figcapture.install_relative_read_fallback(
+                    str(self.script.parent), str(self.figures_dir)
+                ).resolve
+            # cwd 已经是脚本目录时不装回退：相对路径本来就指向项目，回退只会在
+            # 「沙盒里有同名文件」这种不可能的前提上多一层看不见的改道。
+            # 账本的 open / stat 观察装在**最外层**（回退之外）：看到的必须是脚本交出的那条路径。
+            # 装在回退之下，沙盒里 `savefig("stage.png")` 记下的 `<沙盒>/stage.png` 永远等不到
+            # 被回退改指成 `<项目>/stage.png` 的读，旧图就被静默读走了（#952 Codex P1）。
+        else:
+            ledger = self._blocked_ops
+            self._input_observer.reset_for_build()
+            self._input_misses.reset_for_build(script_source)
+            self._probe_misses.items = []
+
         overlay_root = self.out_dir.parent / "overlay"
         # 每次运行一个新目录：上一次还被脚本句柄占着、没删掉的暂存文件不会被这一次读到（Windows，#1824 Codex P2）
         overlay_dir = overlay_root / f"run-{os.getpid()}-{time.monotonic_ns()}"
@@ -2417,7 +2526,12 @@ class Worker(wireproto.V1Handler):
         if use_overlay:
             # 清掉之前留下的（句柄已关的那些）：在账本装上之前做，引擎自己的清理不进账
             writetripwire.discard_overlay(str(overlay_root))
-        ledger.install()
+        if self._file_hooks is None:
+            ledger.install()
+            # The overlay's directory creation can fail before the script ever runs.
+            self._file_hooks = _installed_file_hooks()
+        else:
+            ledger.reset_for_build()
         if self.write_roots is not None:
             self._install_write_tripwire()
         # 暂存覆盖层（#1813）：装在账本与绊线之后（最外层）——先把脚本对项目内文件的写 / 改名 / 删除与读回换进本次运行的
@@ -2435,6 +2549,7 @@ class Worker(wireproto.V1Handler):
                 suspended=lambda: ledger._busy,
             )
             ledger.quiet_if = writetripwire.in_internal
+        self._file_hooks = _installed_file_hooks()
 
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
         mfigure.Figure.savefig = _patched_savefig
@@ -2473,6 +2588,8 @@ class Worker(wireproto.V1Handler):
             unused = figcapture.unused_imports(ast.parse(source_bytes))
         except (OSError, SyntaxError, ValueError):
             unused = frozenset()
+        self._module_baseline = frozenset(sys.modules)
+        self._script_import = builtins.__import__
         figcapture.install_unused_import_placeholders(str(self.script), unused)
 
         # 脚本里的 input() / sys.stdin / getpass（ADR 0099）：sys.stdin 此刻是协议管道，不换的话脚本会
@@ -2539,6 +2656,10 @@ class Worker(wireproto.V1Handler):
             if use_overlay:
                 writetripwire.arm_overlay(True)
             try:
+                # 只关这个专用 Agg 进程上次失败留下的图。清理同样受删除守卫 / 写入绊线约束。
+                helpers = sys.modules.get("matplotlib._pylab_helpers") if retry else None
+                if helpers is not None:
+                    helpers.Gcf.destroy_all()
                 if not self.script_source.is_file():
                     raise ProtocolError(
                         SCRIPT_SOURCE_MISSING,
@@ -2554,7 +2675,10 @@ class Worker(wireproto.V1Handler):
                 except ImportError:
                     pass
                 else:
-                    paper_style.save = _wrap_paper_style_save(paper_style.save)
+                    if paper_style.save is not self._paper_save:
+                        self._paper_save = paper_style.save = _wrap_paper_style_save(
+                            paper_style.save
+                        )
                 if package_module is not None:
                     import runpy  # noqa: PLC0415 — 包里的脚本（相对导入）按模块运行
 

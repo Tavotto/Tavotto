@@ -289,6 +289,12 @@ manifest / overrides / 撤销重做不分叉）。
   `restore_failed`，现在拍摄阶段就是 `unpicklable`——都是退回最终态，数量不变。
 - 拍快照临时摘掉 `canvas.manager`（matplotlib 据此写 `_restore_to_pylab`，否则还原会把复制品登记进 pyplot），`finally` 放回。
 
+- 还原后、第一次变更 DPI 前，核对复制品中每个 `TransformNode` 的弱父引用。
+  Matplotlib 3.11 的 pickle 保留了旧对象的地址。地址被别的变换复用时，新注册的父节点会覆盖旧键，
+  使标题间距等缓存漏掉 DPI 变化。只在受限解码器自己的对象图上按新地址重新登记失效的连接，
+  由 Matplotlib 自己维护弱引用释放。遇到不认识的结构按还原失败处理，原图、选图规则和写回验证不变。
+  `tests/test_save_moment.py` 主动制造重复地址，验证 100 → 72 DPI 后标题仍留 6 pt 间距，并反证未知引用不会被调用。
+
 ### 7. 失败即退回现状、可回滚
 
 任何一步失败（不可 pickle、超预算、还原失败、结构不符、选定保存不是最后一次……）→ 可编辑基础仍是脚本跑完的最终态，
