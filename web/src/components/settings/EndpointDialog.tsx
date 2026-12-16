@@ -220,13 +220,20 @@ export function EndpointDialog({
       setNameError(ag('endpoint.nameRequired'))
       return
     }
+    // 输入框里打了却没加进列表的型号名：保存时一并带上，不静默丢掉
+    const draft = modelDraft.trim()
+    const finalModels = draft && !models.includes(draft) ? [...models, draft] : models
+    if (finalModels !== models) {
+      setModels(finalModels)
+      setModelDraft('')
+    }
     onSave({
       id: existing?.id,
       label: name,
       agent,
       base_url: baseUrl.trim(),
       api_key: apiKey.trim() || undefined,
-      models,
+      models: finalModels,
       ...(wireApi ? { wire_api: 'responses' as const } : {}),
     })
   }
@@ -317,11 +324,10 @@ export function EndpointDialog({
             spellCheck={false}
             data-endpoint-field="model"
           />
-          {modelDraft.trim() && (
-            <Button variant="ghost" size="sm" onClick={addModel}>
-              {ag('endpoint.modelAdd')}
-            </Button>
-          )}
+          {/* 一直摆着（没打字时置灰）：以前打了字才冒出一颗幽灵钮，很多人不知道要按回车或点它（来信 TVM-3W7D） */}
+          <Button variant="secondary" size="sm" disabled={!modelDraft.trim()} onClick={addModel} data-endpoint-model-add>
+            {ag('endpoint.modelAdd')}
+          </Button>
         </span>
         {noteFor('model')}
         {/* 型号以服务商实时列表为准（预设里的会过时）。只在点按钮时才联网，设置页渲染不碰网络 */}
