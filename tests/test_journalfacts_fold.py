@@ -500,7 +500,9 @@ def test_submission_check_lists_the_new_paths_as_unmapped_rows_without_error():
 )
 def test_unspecified_strength_folds(name, path, value):
     out = _case(name)
-    assert {k: v["value"] for k, v in out["rules"].items()} == {path: value} and out["confirm"] == []
+    assert {k: v["value"] for k, v in out["rules"].items()} == {path: value} and out[
+        "confirm"
+    ] == []
     assert out["rules"][path]["strength"] == "unspecified"  # 语气照原文记，界面不标成「建议」
 
 
@@ -542,7 +544,10 @@ def test_font_interval_lower_bound_is_only_a_recommendation():
     out = _case("font-interval-lower-bound-is-a-recommendation")
     rule = out["rules"]["min_effective_font_size_pt"]
     assert (rule["value"], rule["qualifier"]) == (9, "recommended")
-    for name in ("font-interval-with-condition-text-does-not-fold", "font-interval-open-lower-does-not-fold"):
+    for name in (
+        "font-interval-with-condition-text-does-not-fold",
+        "font-interval-open-lower-does-not-fold",
+    ):
         assert _case(name)["rules"] == {}
 
 
@@ -551,7 +556,14 @@ def _override_of(out):
         "schema": journals.SCHEMA,
         "catalog_rev": 1,
         "publishers": {"v2": {"label": "v2"}},
-        "journals": {"v2": {"label": "v2", "publisher": "v2", "sources": out["sources"], "rules": out["rules"]}},
+        "journals": {
+            "v2": {
+                "label": "v2",
+                "publisher": "v2",
+                "sources": out["sources"],
+                "rules": out["rules"],
+            }
+        },
     }
     journals.validate_catalog(cat)
     return journals.journal_override("v2", cat)
@@ -568,10 +580,15 @@ def test_new_folds_reach_the_override_as_warn_at_most_and_font_only_advises():
     assert [(a["role"], a["value_pt"]) for a in font["advisories"]] == [("body_min", 9)]
     dpi = _override_of(_case("unspecified-strength-folds"))
     assert dpi["min_raster_dpi"] == 300 and "raster-dpi" not in dpi.get("severity", {})
-    base = json.loads((Path(appmod.__file__).parent / "profiles" / "publication.json").read_text(encoding="utf-8"))
+    base = json.loads(
+        (Path(appmod.__file__).parent / "profiles" / "publication.json").read_text(encoding="utf-8")
+    )
     sev = base["profiles"][journals.BASE_PROFILE_ID]["severity"]  # 期刊一律叠在中性底上
     # 新折出的几项在底里的严重度都不拦导出（只有 error 拦）
-    assert {sev[k] for k in ("raster-dpi", "page-width", "font-size-recommended", "line-width-below-min")} <= {
+    assert {
+        sev[k]
+        for k in ("raster-dpi", "page-width", "font-size-recommended", "line-width-below-min")
+    } <= {
         "warn",
         "suggestion",
     }

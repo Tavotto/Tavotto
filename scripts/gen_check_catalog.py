@@ -148,7 +148,9 @@ def model(schema: dict) -> dict:
         "v2": {
             "prescriptive": prescriptive,
             # 去重保序：unspecified 2026-12-16 起也在 prescriptive 里
-            "listable": list(dict.fromkeys([*prescriptive, *_strs(b["listable_extra"], "listable_extra")])),
+            "listable": list(
+                dict.fromkeys([*prescriptive, *_strs(b["listable_extra"], "listable_extra")])
+            ),
             "extra_listable": {
                 k: _strs(v, f"extra_listable.{k}") for k, v in b["extra_listable"].items()
             },
@@ -164,12 +166,16 @@ def model(schema: dict) -> dict:
                 "paths": kinds,
             },
             "foldable_by_column": {
-                **{k: by_col[k] for k in ("subject", "relation", "condition_key", "qualifier", "check_item")},
+                **{
+                    k: by_col[k]
+                    for k in ("subject", "relation", "condition_key", "qualifier", "check_item")
+                },
                 "units": {str(k): float(v) for k, v in by_col["units"].items()},
                 "paths": cols,
             },
             "foldable_font_interval": {
-                k: font_iv[k] for k in ("subject", "relation", "unit", "path", "qualifier", "check_item")
+                k: font_iv[k]
+                for k in ("subject", "relation", "unit", "path", "qualifier", "check_item")
             },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}

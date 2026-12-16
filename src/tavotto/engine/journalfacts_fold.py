@@ -26,14 +26,14 @@ from .check_catalog import (
     V2_COLUMN_FOLD_RELATION,
     V2_COLUMN_FOLD_SUBJECT,
     V2_COLUMN_FOLD_UNITS,
-    V2_FONT_INTERVAL_FOLD,
-    V2_FONT_INTERVAL_TARGET,
     V2_CONFIRM_LISTS,
     V2_CONFIRM_RELATIONS,
     V2_CONFIRM_UNITS,
     V2_EXTRA_LISTABLE,
     V2_FOLDABLE,
     V2_FONT_FAMILY_FOLD_STRENGTHS,
+    V2_FONT_INTERVAL_FOLD,
+    V2_FONT_INTERVAL_TARGET,
     V2_KIND_FOLD_CONDITION_KEY,
     V2_KIND_FOLD_PATHS,
     V2_KIND_FOLD_QUALIFIER,
@@ -111,7 +111,10 @@ def _column_width(fact: dict) -> tuple[str, float] | None:
 
     只认：主语 / 比较对（width eq）、单位在换算表里（mm / in，in × 25.4、保留 1 位）、没有 `condition_text`、
     `conditions` **只有**一个键 column 且值是 single / double（1.5 栏、带文章类型等别的条件一律不折）。"""
-    if fact.get("subject") != V2_COLUMN_FOLD_SUBJECT or fact.get("relation") != V2_COLUMN_FOLD_RELATION:
+    if (
+        fact.get("subject") != V2_COLUMN_FOLD_SUBJECT
+        or fact.get("relation") != V2_COLUMN_FOLD_RELATION
+    ):
         return None
     factor = V2_COLUMN_FOLD_UNITS.get(fact.get("unit"))
     if factor is None or fact.get("condition_text") or not _number(fact["value"]):
@@ -120,7 +123,9 @@ def _column_width(fact: dict) -> tuple[str, float] | None:
     if not isinstance(conditions, dict) or set(conditions) != {V2_COLUMN_FOLD_CONDITION_KEY}:
         return None
     column = conditions[V2_COLUMN_FOLD_CONDITION_KEY]
-    if not isinstance(column, str):  # 结构化条件（{relation, value} / 列表）不折，也不能拿去查表（不可哈希）
+    if not isinstance(
+        column, str
+    ):  # 结构化条件（{relation, value} / 列表）不折，也不能拿去查表（不可哈希）
         return None
     path = V2_COLUMN_FOLD_PATHS.get(column)
     if path is None:
@@ -137,7 +142,11 @@ def _font_interval_floor(fact: dict) -> float | int | None:
     if not _unconditional(fact):
         return None
     value = fact["value"]
-    if not (isinstance(value, dict) and value.get("lower_inclusive") is True and _number(value.get("lower"))):
+    if not (
+        isinstance(value, dict)
+        and value.get("lower_inclusive") is True
+        and _number(value.get("lower"))
+    ):
         return None
     return value["lower"]
 
