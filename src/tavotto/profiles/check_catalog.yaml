@@ -34,7 +34,9 @@ annotations:
   adr_revision: "0218"
   engine_v2_binding:
     # 只有这几种语气是「对作者的要求」，才可能折叠；示例 / 允许 / 通常既不折叠也不进确认。
-    prescriptive: "required recommended preferred"
+    # unspecified（原文没说必须 / 建议，但写成规定）也折：维护者 2026-12-16「按你说的办」（IEEE「>300 dpi」这类）。
+    # 折出来的检查最多 warn（SEVERITY_BUMP 只抬到 warn），不拦导出。
+    prescriptive: "required recommended preferred unspecified"
     # 「需要你确认」另收原文没说清语气的（unspecified）：仍是写在指南里的数值要求，只是不拿它报警。
     listable_extra: "unspecified"
     # 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决：进「需要你确认」，不进预检报警）。
@@ -60,6 +62,25 @@ annotations:
       raw_condition_keys: "artifact_type figure_type object figure_kind"
       relations: "gte interval"
       paths: {line_art: min_raster_dpi_line_art, photo: min_raster_dpi_photo, combination: min_raster_dpi_combination}
+    # 按栏的成图宽度（维护者 2026-12-16）：width eq、单位 mm / in（in 换算成 mm，保留 1 位）、条件**只有**单值 column
+    # （single / double），没有 condition_text → 折成 widths_mm.single / .double（exact，同 v1 栏宽）。
+    foldable_by_column:
+      subject: width
+      relation: eq
+      units: {mm: 1, in: 25.4}
+      condition_key: column
+      qualifier: exact
+      check_item: width_final
+      paths: {single: widths_mm.single, double: widths_mm.double}
+    # 字号区间（维护者 2026-12-16：「约 9–10 pt」按「建议 9 pt」提示）：font_size interval、单位 pt、无条件、含下界
+    # → 下界折成 min_effective_font_size_pt，qualifier recommended = 只生成建议性提示（advisories body_min），不是判据。
+    foldable_font_interval:
+      subject: font_size
+      relation: interval
+      unit: pt
+      path: min_effective_font_size_pt
+      qualifier: recommended
+      check_item: font_size_min
     # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
     confirm_units:
       raster_dpi: dpi

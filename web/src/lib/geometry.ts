@@ -1,5 +1,5 @@
 import type { CanvasObject, PanelRotation } from '@/types/document'
-import { isLinear, objectRotation, rotateVec } from '@/types/document'
+import { isLinear, isSegmentPath, objectRotation, rotateVec } from '@/types/document'
 
 export interface Rect {
   x: number
@@ -405,6 +405,8 @@ export function dirsFor(obj: CanvasObject): ResizeDir[] {
   // 箭头与直线走端点手柄，不给包围盒缩放柄：侧边手柄丢弃竖直位移（掰不斜），
   // 还会把 0.01mm 的包围盒撑到 minH=2mm，凭空多出一个与线对不上的外框
   if (isLinear(obj)) return []
+  // 线段路径（单个开放子路径、两个锚点）同理：只画两个端点手柄（`OverlaySvg.SegmentEndpoints`）
+  if (isSegmentPath(obj)) return []
   return ALL_DIRS
 }
 

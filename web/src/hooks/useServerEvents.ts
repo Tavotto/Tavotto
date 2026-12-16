@@ -32,15 +32,8 @@ import { useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { stemOf } from '@/lib/panelStem'
 
-const short = (id: string) => id.split('/').pop()?.replace(/\.[^.]+$/, '') ?? id
 /** 后端稳定错误码 → 当前语言的一句话（参数为空的那些） */
 const translateBackend = (code: string) => t(`backend.${code}`, { ns: 'errors' })
-
-/** 冷启动耗时提示；light 没有提示（本来就快） */
-const costHint = (cost: string): string =>
-  cost === 'heavy' || cost === 'medium'
-    ? t(`status.coldHint.${cost}`, { ns: 'workspace' })
-    : ''
 
 /** 每个项目已见过的 `project.error` 最大 seq。seq 是后端进程内计数，后端重启会从头计：SSE 重连时清空（见 `resetProjectErrorSeq`），否则新进程的事件全被当成旧的 */
 const lastProjectErrorSeq = new Map<string, number>()
@@ -117,32 +110,12 @@ export function handleServerEvent(ev: ServerEvent) {
       // building 表里，不写进任何一个变体条目——同文件另一个副本被盖成
       // 「渲染中」之后没人会来收掉它（它自己根本没在渲染）。
       render.noteBuilding(ev.id, { cold: !!ev.cold, cost: ev.cost ?? '', phase: 'rendering' })
-      if (ev.cold) {
-        const hint = costHint(ev.cost ?? '')
-        setStatus(
-          msg(
-            hint ? 'status.buildingWithHint' : 'status.building',
-            { name: short(ev.id), hint },
-            'workspace',
-          ),
-          'progress',
-          { passive: true },
-        )
-      }
       break
     }
     case 'render.done':
       render.noteBuilding(ev.id, null)
-      // 渲染成功没有失败提示要替换（右下角的失败卡读渲染态，成功后自己撤），所以不说「渲染完成」；
-      // 只收掉冷启动那条被动的「正在构建…」，免得它挂着
-      if (
-        useUiStore.getState().statusTone === 'progress' &&
-        useUiStore.getState().statusPassive &&
-        useUiStore.getState().statusOwner === null
-      ) {
-        // 只收被动的（冷启动「正在构建…」）；用户触发的 progress（problems.fixing、artifact.rebuilding）不是渲染的
-        setStatus(null)
-      }
+      // 渲染成功没有失败提示要替换（右下角的失败卡读渲染态里的条目，成功后自己撤），所以不说「渲染完成」；
+      // 首次构建的进度也不再有顶栏胶囊（左栏「正在准备图」读文件级 building 表，收掉它就够）
       break
     case 'render.failed':
       // 失败本身由右下角的失败卡说（`components/RenderFailureCard`，读渲染态里的条目：原因、修复入口都在那）；

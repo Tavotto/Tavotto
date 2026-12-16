@@ -38,7 +38,8 @@ def test_runtime_module_is_plain_literals_without_yaml_or_linkml():
 
 #: 折叠常量的现行值（第 1 期从手写值逐字搬来，之后每改一处都是判据改动、要维护者对那个 PR 当面点头）。
 BEFORE = {
-    "PRESCRIPTIVE": ("required", "recommended", "preferred"),
+    # unspecified 由维护者 2026-12-16「按你说的办」加入（IEEE「>300 dpi」这类没说语气的规定也进预检）
+    "PRESCRIPTIVE": ("required", "recommended", "preferred", "unspecified"),
     "LISTABLE": ("required", "recommended", "preferred", "unspecified"),
     "EXTRA_LISTABLE": {"font_family": ("example", "typical"), "font_size": ("example", "typical")},
     "FONT_FAMILY_FOLD_STRENGTHS": ("required", "recommended"),
@@ -104,8 +105,11 @@ def test_catalog_shape_matches_adr_0218():
     assert check_catalog.VALUE_SETS["stage"] == ("any", "submission", "production")
     assert check_catalog.V2_STAGE["accepted"] == check_catalog.V2_STAGE["revision"] == "production"
     for path, item in check_catalog.V2_FOLDABLE_CHECK_ITEM.items():
-        folded = {p for p, _ in check_catalog.V2_FOLDABLE.values()} | set(
-            check_catalog.V2_KIND_FOLD_PATHS.values()
+        folded = (
+            {p for p, _ in check_catalog.V2_FOLDABLE.values()}
+            | set(check_catalog.V2_KIND_FOLD_PATHS.values())
+            | set(check_catalog.V2_COLUMN_FOLD_PATHS.values())
+            | {check_catalog.V2_FONT_INTERVAL_TARGET[0]}
         )
         assert item in items and path in folded
 

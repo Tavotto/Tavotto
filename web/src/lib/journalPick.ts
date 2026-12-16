@@ -178,6 +178,12 @@ const QUOTED_QUALIFIERS = ['typical', 'recommended', 'range']
 export function valueText(path: string, s: JournalFieldSource): string {
   if (s.unset) return jt('unset')
   // 只有原句、没有可标的数（色彩模式、字体名、1.5 栏这类）：值这一栏只说「有要求」，原话留给「出处」卡
+  // 「建议」的单个数（如 v2 字号区间折出的「建议 9 pt」）：直接写数，语气由旁边的「建议」标签说（维护者 2026-12-16：
+  // 有规定就别只写「有要求」）。「通常 / 约」（typical）与区间照旧只写「有要求」，原话在出处卡
+  if (s.qualifier === 'recommended' && typeof s.value === 'number') {
+    const unit = unitOf(path)
+    return `${fmt(s.value)}${unit ? ` ${unit}` : ''}`
+  }
   if (QUOTED_QUALIFIERS.includes(s.qualifier)) return s.mark || jt('hasRequirement')
   const v = s.value
   if (path === 'page_columns' && Array.isArray(v)) {

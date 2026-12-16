@@ -118,3 +118,5 @@ v2 刊包里图类写在 `conditions.artifact_type`，是原文写法（`line ar
 ## 1.0 收敛纪律
 
 新能力，不在 ADR 0218 的豁免范围内。维护者 2026-11-30 16:39 给豁免（「给」），登记在 `docs/1.0-release-readiness.md` §1.8。接判据那一期（§八 第 5 期）仍须维护者对每个 PR 当面点头。
+
+**修订（2026-12-16，ADR 0155 §14 同日修订）**：上面「语气 required / recommended / preferred」的门槛加上 `unspecified`（没写语气的规定也折，维护者「按你说的办」）；示例 / 允许 / 通常照旧不折。看护向量 `kind-unspecified-strength-folds`、`kind-strength-gates-the-fold`。

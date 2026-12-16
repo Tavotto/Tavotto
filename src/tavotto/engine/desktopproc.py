@@ -818,6 +818,7 @@ def start(
         session.owned = owner
         session.spec = spec
         session.launch_order = launch.launch_order
+        session.start_seq = ticket.seq
         owner.start()
         registry.attach_owner(ticket, owner)  # 关停已开始则拒绝：下面的失败收尾会收掉这个子进程
         try:

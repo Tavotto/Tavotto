@@ -12,14 +12,14 @@ import { useEnvStore } from '@/store/envStore'
 import { useContactStore } from '@/store/contactStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { EngineEnvironmentCard } from '../EngineEnvironmentCard'
-import { RefreshCw } from '@/components/ui/icons'
+import { Check, RefreshCw, TriangleAlert } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Button } from '../ui/Button'
 import { FieldGroup, FormSection } from '../ui/FormSection'
 import { StatusPill } from '../ui/StatusPill'
 import { CopyButton } from './CopyButton'
 import { saveDiagnosticsZip } from './diagnosticsSave'
-import { useWeComContactVisible, WeComLink, WeComQr } from './WeComContact'
+import { useWeComContactVisible, WeComContactRow } from './WeComContact'
 import { PathValue } from './PathValue'
 import { DiagnosticDisclosure, DiagnosticItem, SettingRow } from './SettingRow'
 
@@ -97,34 +97,39 @@ export function DiagnosticsSettings() {
   const passing = (checks ?? []).filter((c) => c.ok)
   /** 恢复入口此刻在不在这一屏上——「下一步」指得着它才说得出口 */
   const repairCard = !!env && !env.ok
-  const showResults = checks !== null && (failing.length > 0 || passing.length > 0)
+  /** 联系维护者一行只在中文界面出现；顶栏「联系作者」开着时企业微信收进那个对话框（审计 A2） */
+  const showContact = useWeComContactVisible()
+  const contactOn = useContactStore((s) => s.capability !== null)
 
   return (
     <div className="contents" data-diagnostics-page>
-      {/* ---------------- 健康：一行结论（高度不随结果变） ---------------- */}
-      <FormSection title={st('diagnostics.healthTitle')} data-settings-anchor="diagnostics.health" data-diagnostics-health>
+      {/* ---------------- 健康：结论一行 + 检查摘要一行（两行高度不随结果变） ---------------- */}
+      <FormSection data-settings-anchor="diagnostics.health" data-diagnostics-health>
         <FieldGroup>
           <SettingRow
-            label={st('diagnostics.verdictLabel')}
-            status={
+            label={
               checks === null ? (
-                <span data-diagnostics-loading>{st('about.detecting')}</span>
-              ) : failed ? (
-                st('diagnostics.fetchFailed')
-              ) : fetchedAt !== null ? (
-                st('diagnostics.fetchedAt', { time: formatDateTime(fetchedAt) })
-              ) : undefined
+                st('diagnostics.verdictLabel')
+              ) : (
+                <span data-diagnostics-summary className="flex items-center gap-1.5 font-medium">
+                  {failed || failing.length ? (
+                    <TriangleAlert
+                      size={ICON_SIZE.md}
+                      aria-hidden
+                      className={failed ? 'text-warn-content' : 'text-danger-content'}
+                    />
+                  ) : (
+                    <Check size={ICON_SIZE.md} aria-hidden className="text-ok" />
+                  )}
+                  {failed
+                    ? st('diagnostics.summaryUnavailable')
+                    : failing.length
+                    ? st('diagnostics.summaryFailing', { count: failing.length })
+                    : st('diagnostics.summaryOk')}
+                </span>
+              )
             }
           >
-            {checks !== null && (
-              <StatusPill data-diagnostics-summary tone={failed ? 'warn' : failing.length ? 'danger' : 'ok'} dot>
-                {failed
-                  ? st('diagnostics.summaryUnavailable')
-                  : failing.length
-                  ? st('diagnostics.summaryFailing', { count: failing.length })
-                  : st('diagnostics.summaryOk')}
-              </StatusPill>
-            )}
             <Button
               data-diagnostics-refetch
               variant="ghost"
@@ -136,13 +141,48 @@ export function DiagnosticsSettings() {
               {st('diagnostics.refetch')}
             </Button>
           </SettingRow>
+          {/* 第二行始终在：取数中说一句「正在检测」，取完是「N 项检查通过 + 取数时刻 ›」，展开即逐项明细 */}
+          {checks === null ? (
+            // 组里每行有 12px 上下内边距：min-h-7 放在**里层**，与展开行的 28px 按钮同高——放外层会少 10px，回包时下面的入口跟着挪
+            <div data-diagnostics-loading>
+              <div className="flex min-h-7 items-center text-base text-ink-2">{st('about.detecting')}</div>
+            </div>
+          ) : failed ? (
+            <div>
+              <div className="flex min-h-7 items-center text-base text-ink-2">{st('diagnostics.fetchFailed')}</div>
+            </div>
+          ) : passing.length > 0 ? (
+            <DiagnosticDisclosure
+              variant="row"
+              title={st('diagnostics.okSummary', { count: passing.length })}
+              value={fetchedAt !== null ? formatDateTime(fetchedAt) : undefined}
+              data-diagnostics-ok-details
+            >
+              <ul className="flex flex-col gap-1">
+                {passing.map((c) => (
+                  <li key={c.id} className="flex items-center gap-1.5 text-sm">
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-ok" />
+                    <span className="sr-only">{st('about.checkOk')}</span>
+                    <span className="text-ink-2">{checkLabel(c)}</span>
+                  </li>
+                ))}
+              </ul>
+            </DiagnosticDisclosure>
+          ) : (
+            <div>
+              <div className="flex min-h-7 items-center text-base text-ink-2">
+                {fetchedAt !== null ? formatDateTime(fetchedAt) : null}
+              </div>
+            </div>
+          )}
         </FieldGroup>
       </FormSection>
 
       <DiagnosticsReportSection />
 
-      {/* ---------------- 给开发者：记录拖动性能 + 技术详情（默认折叠） ---------------- */}
+      {/* ---------------- 联系维护者（仅中文）+ 开发者选项：记录拖动性能 + 技术详情（默认折叠） ---------------- */}
       <FieldGroup data-settings-anchor="diagnostics.dev">
+        {showContact && !contactOn && <WeComContactRow />}
         <DiagnosticDisclosure variant="row" title={st('diagnostics.devTitle')} data-diagnostics-dev>
           <PerfProbeRow />
           {env?.ok && (
@@ -169,31 +209,13 @@ export function DiagnosticsSettings() {
       </FieldGroup>
 
       {/* ---------------- 检查结果：会随结果长高的都在这里（最后一组） ---------------- */}
-      {(showResults || repairCard) && (
+      {(failing.length > 0 || repairCard) && (
         <FormSection title={st('diagnostics.resultsTitle')}>
-          {showResults && (
-            <FieldGroup data-diagnostics-failures={failing.length ? '' : undefined}>
-              {/* 异常项一条一行、常驻；正常项收成一行原地展开——它们在「给开发者」里还有一份带取值的 */}
+          {failing.length > 0 && (
+            <FieldGroup data-diagnostics-failures="">
               {failing.map((c) => (
                 <FailingCheckRow key={c.id} check={c} repairCard={repairCard} />
               ))}
-              {passing.length > 0 && (
-                <DiagnosticDisclosure
-                  variant="row"
-                  title={st('diagnostics.okDetails')}
-                  value={st('diagnostics.okCount', { count: passing.length })}
-                >
-                  <ul className="flex flex-col gap-1">
-                    {passing.map((c) => (
-                      <li key={c.id} className="flex items-center gap-1.5 text-sm">
-                        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-ok" />
-                        <span className="sr-only">{st('about.checkOk')}</span>
-                        <span className="text-ink-2">{checkLabel(c)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </DiagnosticDisclosure>
-              )}
             </FieldGroup>
           )}
           {/* 缺件 / 损坏：恢复入口整组常驻（那时它给的是「自动安装 / 换解释器」） */}
@@ -304,7 +326,6 @@ function DiagnosticsReportSection() {
   const [bundle, setBundle] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
   /** 「发送问题反馈」此刻可不可用（本机判断，不联网；App 启动时取一次）。前端侧失败即关（没取到 / 关着）：没有就不画那一行。 */
   const sendCap = useDiagSendStore((s) => s.capability)
-  const showContact = useWeComContactVisible()
   /**
    * 顶栏「联系作者」开着（引擎说开）：企业微信行收进那个对话框（审计 A2）。「发送问题反馈」**仍开自己的确认框**——
    * 只有它有「额外内容」（源文件 / 崩溃报告 / 损坏的会话）的勾选框，联系作者附带的诊断包永远不带这些（0.20.0 用户反馈
@@ -390,20 +411,6 @@ function DiagnosticsReportSection() {
             </>
           )}
         </SettingRow>
-        {/* 联系方式不依赖上传通道：发送功能关着也在；仅中文界面 */}
-        {showContact && !contactOn && (
-          <SettingRow
-            label={st('diagnostics.send.contact.row')}
-            description={st('diagnostics.send.contact.rowHint')}
-            below={<WeComQr />}
-            data-diagnostics-contact
-            data-settings-anchor="diagnostics.contact"
-          >
-            <span className="text-sm">
-              <WeComLink />
-            </span>
-          </SettingRow>
-        )}
         <SettingRow
           label={st('diagnostics.bundleLabel')}
           help={

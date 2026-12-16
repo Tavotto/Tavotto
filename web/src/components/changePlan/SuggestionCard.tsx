@@ -14,7 +14,7 @@ import { ICON_SIZE } from '../ui/Icon'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { Plus } from '../ui/icons'
 import type { ChangePlanTodo } from '@/lib/api'
-import { cp, effectiveStatus, todoFailReason, todoPhase, todoScriptCardShown, todosDone } from './changePlanModel'
+import { cp, effectiveStatus, useSuperseded, todoFailReason, todoPhase, todoScriptCardShown, todosDone } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { TodoMark } from './TodoMark'
 import { useImageAspect, usePanelThumbSrc, usePlanPanel, usePlanSource, useSelectionPreview } from './usePlanFigure'
@@ -150,7 +150,9 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
   useTranslation('ai')
   const plan = entry.plan
   const panel = usePlanPanel(entry)
-  const status = effectiveStatus(entry, panel?.overrides ?? null, usePlanSource(panel))
+  const planSource = usePlanSource(panel)
+  const status = effectiveStatus(entry, panel?.overrides ?? null, planSource)
+  const superseded = useSuperseded(entry, status, panel?.overrides ?? null, planSource)
   useDocumentStore((s) => s.past.at(-1))
   useDocumentStore((s) => s.future.at(-1))
   // 已经开始做的脚本待办的方案卡（按开始顺序）；`useShallow`：每次取出的是新数组，按元素比较
@@ -313,8 +315,8 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
         )}
       </div>
       <div className="mx-auto w-full" style={{ maxWidth: `${Math.round(THUMB_MAX_H * Math.min(aspect, MAX_THUMB_ASPECT)) + 12}px` }}>
-        <FigureThumb src={null} alt={cp('card.thumbAlt')} aspect={Math.min(aspect, MAX_THUMB_ASPECT)}>
-          <span className={cn('absolute inset-0', stale && 'opacity-50')} data-suggestion-thumb={shown ?? undefined}>
+        <FigureThumb src={null} alt={cp('card.thumbAlt')} aspect={Math.min(aspect, MAX_THUMB_ASPECT)} dim={stale}>
+          <span className="absolute inset-0" data-suggestion-thumb={shown ?? undefined}>
             <FadeSwap src={shown} />
           </span>
         </FigureThumb>
@@ -372,12 +374,12 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
         <div className="flex min-h-7 items-center gap-2 pt-0.5" data-suggestion-actions>
           {stale ? (
             <>
-              <span className="text-sm text-ink-3">{cp('card.stale')}</span>
+              <span className="text-sm text-ink-3">{cp(superseded ? 'card.superseded' : 'card.stale')}</span>
               {entry.agent ? (
                 <Button variant="secondary" size="md" className="rounded-full" onClick={() => store().dismiss(entry.key)} data-suggestion-dismiss>
                   {cp('card.dismiss')}
                 </Button>
-              ) : (
+              ) : superseded ? null : (
                 <Button variant="secondary" size="md" className="rounded-full" onClick={() => void store().regenerate(entry.key)} data-change-plan-regenerate>
                   {cp('card.regenerate')}
                 </Button>

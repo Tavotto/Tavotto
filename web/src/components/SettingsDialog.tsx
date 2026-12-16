@@ -126,16 +126,14 @@ export const CONTENT_MODE: Record<SectionId, 'normal' | 'wide'> = {
 const st = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.${key}`, { ns: 'dialogs', ...(values ?? {}) })
 
-/** 页头那句说明：键写成字面量表（i18n 死键门禁按「源码里出现过这个串」判活） */
-const PAGE_DESC: Record<SectionId, () => string> = {
-  general: () => st('pageDesc.general'),
+/** 页头那句说明：键写成字面量表（i18n 死键门禁按「源码里出现过这个串」判活）。通用、帮助与诊断两页不再有导语（界面精简 5971） */
+const PAGE_DESC: Partial<Record<SectionId, () => string>> = {
   project: () => st('pageDesc.project'),
   style: () => st('pageDesc.style'),
   spec: () => st('pageDesc.spec'),
   export: () => st('pageDesc.export'),
   ai: () => st('pageDesc.ai'),
   packages: () => st('pageDesc.packages'),
-  diagnostics: () => st('pageDesc.diagnostics'),
   about: () => st('pageDesc.about'),
 }
 
@@ -438,7 +436,7 @@ export function SettingsDialog() {
                 ) : (
                   <>
                     <h2 className="type-heading">{label(section)}</h2>
-                    <p className="type-caption">{PAGE_DESC[section]()}</p>
+                    {PAGE_DESC[section] && <p className="type-caption">{PAGE_DESC[section]!()}</p>}
                   </>
                 )}
               </header>

@@ -14335,6 +14335,7 @@ def _build_native_session(session, *, register_ggplot=False):
         # （issue #191），现在由 `test_native_api.py` 逐个端点钉着。
         return jsonify(_worker_error_payload(exc)), 500
     _note_native_inputs(session)
+    _takeover_stale_native_holders(session)
     rejected = engine_nativesession.REGISTRY.bind_assets(session)
     # 发布决定只有这一处,且全有或全无:任一张图的路由被另一条活会话占着,这一轮 build 的图一张都不物化、不回给前端、
     # 不绑路由——否则预览是这次运行的、编辑 / 导出却仍落在旧会话上（静默错图,ADR 0021 §9.2），而准备 runner 对同一结果
@@ -22666,6 +22667,7 @@ def _native_preparation_runner(pl, before_retry=None):
         # 没有谁会替它清理——这里收掉
         _end_native_session(session)
         return session, resp, True
+    _takeover_stale_native_holders(session)
     rejected = engine_nativesession.REGISTRY.bind_assets(session)
     if not rejected:
         _svg_native_execution_update(session)
@@ -22679,6 +22681,21 @@ def _native_preparation_runner(pl, before_retry=None):
             code=engine_runcodes.NATIVE_ASSET_CONFLICT,
         )
     return session, resp, True
+
+
+def _takeover_stale_native_holders(session) -> None:
+    """桌面端重跑同一个脚本：先结束自己上一次停在屏障上的会话，再去 `bind_assets`（#2981，ADR 0021 §9.2 修订）。
+
+    判据全在 `REGISTRY.takeover_candidates`（同为桌面拥有 + 同一脚本 + 旧的停在屏障上）；
+    终端 / 外部会话、仍在跑的会话不在其中，照旧由 `bind_assets` 报 `native_asset_conflict`。
+    """
+    for old in engine_nativesession.REGISTRY.takeover_candidates(session):
+        # 是「重新出这张图」：旧的一条直接结束，不放行让脚本把剩下的跑完（那会再写一遍用户的输出文件）
+        try:
+            old.cancel_owned()
+        except Exception:  # noqa: BLE001 — 收尾路径：结束失败不挡新运行，路由照样让出
+            LOG.warning("接管旧会话时结束失败: %s", old.session_id, exc_info=True)
+        engine_nativesession.REGISTRY.evict(old.session_id)
 
 
 def _end_native_session(session) -> None:

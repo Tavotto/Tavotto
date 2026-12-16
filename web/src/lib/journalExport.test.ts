@@ -3,7 +3,7 @@
  * 期刊列了格式时没列出的那种换成同类里列出的，同类一个都没列就留着。
  */
 import { describe, expect, it } from 'vitest'
-import { applyJournalExport, journalExportAdvice } from './journalExport'
+import { applyJournalExport, dpiKindOf, journalExportAdvice } from './journalExport'
 import type { JournalFieldSource } from './journals'
 import { submitExportDefaults } from './submitReport'
 
@@ -101,6 +101,15 @@ describe('journalExportAdvice：按图类的路径与实际图类（ADR 0227 §�
     expect(journalExportAdvice(WILEY, new Set(['line_art']))!.dpi).toBe(600)
     expect(journalExportAdvice(WILEY, new Set(['photo', 'line_art']))!.dpi).toBe(600)
     expect(journalExportAdvice(WILEY, new Set(['photo']))!.dpiParts).toEqual([['photo', 300]])
+  })
+
+  it('dpiKindOf：认得出的图类键归到图类，认不出的不编新词', () => {
+    expect(dpiKindOf('photo')).toBe('photo')
+    expect(dpiKindOf('line_art')).toBe('line_art')
+    expect(dpiKindOf('line art')).toBe('line_art')
+    expect(dpiKindOf('halftone')).toBeNull()
+    expect(dpiKindOf('combination art')).toBeNull()
+    expect(dpiKindOf('')).toBeNull()
   })
 
   it('某类没有按图类的路径：用 min_raster_dpi；两个都没有就整体回到最高一档', () => {

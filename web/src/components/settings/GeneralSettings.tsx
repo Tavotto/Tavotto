@@ -74,11 +74,7 @@ function LanguageAndLayout() {
   return (
     <FormSection title={st('general.groupLanguage')}>
       <FieldGroup>
-        <SettingRow
-          label={st('general.theme')}
-          description={st('general.themeDesc')}
-          data-settings-anchor="general.theme"
-        >
+        <SettingRow label={st('general.theme')} data-settings-anchor="general.theme">
           <Segmented
             ariaLabel={st('general.theme')}
             data-testid="settings-theme"
@@ -100,11 +96,7 @@ function LanguageAndLayout() {
             options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
           />
         </SettingRow>
-        <SettingRow
-          label={st('general.layout')}
-          description={st('general.layoutDesc')}
-          data-settings-anchor="general.layout"
-        >
+        <SettingRow label={st('general.layout')} data-settings-anchor="general.layout">
           <Button
             variant="secondary"
             size="sm"

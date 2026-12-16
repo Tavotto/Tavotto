@@ -118,7 +118,7 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   错误 toast 不自动消失，所以它可以带**主人**（`setStatus(…, { owner })`，`project.error` 挂 `projectErrorOwner(pj)` 之类）。
   **图渲染失败不再是胶囊**（2026-12，用户：「这个弹窗都显示不全」、修复入口还要先选中图再开属性栏）：SSE 的 `render.failed`
   只收掉文件级「构建中」，失败本身由窗口右下角的 **`components/RenderFailureCard`** 说；`render.done` 在没有失败提示可替换时什么都不说
-  （只收冷启动那条被动的「正在构建…」）。卡是**渲染态与文档的一份投影**（`lib/renderFailureCard.collectFailureGroups`：画布上还有面板指着
+  （冷启动不再挂顶栏「正在构建…」胶囊，进度在左栏「正在准备图表」）。卡是**渲染态与文档的一份投影**（`lib/renderFailureCard.collectFailureGroups`：画布上还有面板指着
   一个落成 `error` 的变体就在），不是一条要被「撤掉」的通知——渲染成功 / 图被删 / 切项目（渲染态与文档一起换）它自己没了，
   没有主人也没有第二份账。唯一的本地状态在 `store/renderFailureCardStore`：`dismissed`（原因组 key → 关掉那刻的失败发生序号
   `PanelRender.failSeq`，之后同一次失败不重弹、重新失败序号变大才再弹）与 `dialogGroup`；`clear()` 在 `resetForNewProject` 里调（项目代际）。

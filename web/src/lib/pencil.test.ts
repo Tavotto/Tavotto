@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { MmSubpath, XY } from './pathEdit'
-import { addPoint, fitWithKernel, isClosed, joinSegments, pencilSubpath, rdp, smoothStroke, strokeLength, tidyAnchors, trimClosing } from './pencil'
+import { addPoint, anchorExtrema, fitWithKernel, isClosed, joinSegments, pencilSubpath, rdp, smoothStroke, straightDeviation, strokeLength, tidyAnchors, trimClosing } from './pencil'
 import { loadVecops, setVecopsSource, type VecopsKernel } from './vecops/kernel'
 
 const WASM = path.resolve(process.cwd(), 'src/lib/vecops/vecops.wasm')
@@ -179,5 +179,89 @@ describe('锚点不挤：拟合前平滑、拟合后在峰谷切锚点并去掉�
     const pts: XY[] = [[0, 0], [1, 1], [2, 2], [3, 1], [4, 0]]
     expect(joinSegments(a, c, pts, 0.1)).toBeNull()
     expect(joinSegments(a, c, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]], 0.1)).not.toBeNull()
+  })
+})
+
+describe('近似直线拟成两锚点直线段（#2983）', () => {
+  // 参数与 pencilController 一致（屏幕像素 × 每像素多少 mm）；zoomMm = 一个屏幕像素折多少 mm，换缩放就是换它
+  const optsAt = (px: number) => ({
+    minStepMm: 0.75 * px,
+    closeTolMm: 8 * px,
+    tolMm: 2 * px,
+    smoothStepMm: px,
+    smoothHalfMm: 3 * px,
+    minGapMm: 6 * px,
+    straightTolMm: 1.5 * px,
+  })
+  /** 300 px 长的一笔：弓形 bow px（正弦半拱）+ 总幅度 jitter px 的白噪声手抖 */
+  const stroke = (px: number, bow: number, jitter: number): XY[] => {
+    let seed = 1 // 确定性的白噪声（与真实手抖同一类：相邻点互不相关，平滑抹不干净）
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
+    return Array.from({ length: 150 }, (_, i) => {
+      const x = (i / 149) * 300
+      return [x * px, (bow * Math.sin((x / 300) * Math.PI) + jitter * rnd()) * px] as XY
+    })
+  }
+  const isSegment = (sp: MmSubpath | null) =>
+    !!sp && !sp.closed && sp.nodes.length === 2 && sp.nodes.every((q) => !q.smooth && q.in === q.p && q.out === q.p)
+
+  for (const [label, px] of [['25%', 1], ['100%', 0.25], ['400%', 0.0625]] as const) {
+    for (const useKernel of [true, false]) {
+      // kernel 在 beforeAll 里才有值，不能在收集阶段取
+      const route = useKernel ? '内核' : 'RDP 退路'
+      const kern = () => (useKernel ? kernel : null)
+      it(`${label} 缩放、${route}：完全笔直 / 手抖 0.6 px 拉直成两个尖角锚点，端点就是首尾`, () => {
+        for (const jitter of [0, 0.6]) {
+          const pts = stroke(px, 0, jitter)
+          const sp = pencilSubpath(pts, optsAt(px), { raw: false, kernel: kern() })
+          expect(isSegment(sp)).toBe(true)
+          expect(sp!.nodes[0].p).toEqual(pts[0])
+          expect(sp!.nodes[1].p).toEqual(pts[pts.length - 1])
+        }
+      })
+      it(`${label} 缩放、${route}：8 px 弓形保留为曲线（不是两锚点直线）`, () => {
+        const sp = pencilSubpath(stroke(px, 8, 0), optsAt(px), { raw: false, kernel: kern() })
+        expect(isSegment(sp)).toBe(false)
+        expect(sp!.nodes.length).toBeGreaterThan(2)
+      })
+      it(`${label} 缩放、${route}：3 px 弓形也保留为曲线（阈值 1.5 px 偏保守）`, () => {
+        const sp = pencilSubpath(stroke(px, 3, 0), optsAt(px), { raw: false, kernel: kern() })
+        expect(isSegment(sp)).toBe(false)
+      })
+    }
+  }
+  it('阈值是屏幕像素：同一条 1.2 px 的弓形，各缩放下的结论一致（都拉直）；2 px 都不拉直', () => {
+    for (const px of [1, 0.25, 0.0625]) {
+      expect(isSegment(pencilSubpath(stroke(px, 1.2, 0), optsAt(px), { raw: false, kernel }))).toBe(true)
+      expect(isSegment(pencilSubpath(stroke(px, 2, 0), optsAt(px), { raw: false, kernel }))).toBe(false)
+    }
+  })
+  it('不给 straightTolMm = 不判（旧行为）；⌥ 原样折线不受影响；闭合的一笔不判；太短的弦不判', () => {
+    const o = optsAt(0.25)
+    const { straightTolMm: _omit, ...legacy } = o
+    expect(pencilSubpath(stroke(0.25, 0, 0.6), legacy, { raw: false, kernel })!.nodes.length).toBeGreaterThan(0)
+    expect(pencilSubpath(stroke(0.25, 0, 0), o, { raw: true, kernel })!.nodes.length).toBe(150)
+    const ring: XY[] = Array.from({ length: 120 }, (_, i) => [90 * Math.cos((i / 118) * 2 * Math.PI) * 0.25, 70 * Math.sin((i / 118) * 2 * Math.PI) * 0.25])
+    expect(pencilSubpath(ring, o, { raw: false, kernel })!.closed).toBe(true)
+    expect(straightDeviation([[0, 0], [1, 0.5], [2, 0]], 1.5)).toBeNull()
+  })
+  it('anchorExtrema：近似直线的一段不因浮点噪声在 x / y 极值处多切锚点；真曲线照旧切', () => {
+    const noisy: MmSubpath = {
+      closed: false,
+      nodes: [
+        { p: [0, 0], in: [0, 0], out: [30, 1e-7], smooth: false },
+        { p: [100, 0], in: [70, -1e-7], out: [100, 0], smooth: false },
+      ],
+    }
+    expect(anchorExtrema(noisy, 1, 0.1).sp.nodes.length).toBe(2)
+    expect(anchorExtrema(noisy, 1).sp.nodes.length).toBeGreaterThan(2) // 不给容差 = 旧行为（对照）
+    const arc: MmSubpath = {
+      closed: false,
+      nodes: [
+        { p: [0, 0], in: [0, 0], out: [0, 40], smooth: true },
+        { p: [100, 0], in: [100, 40], out: [100, 0], smooth: true },
+      ],
+    }
+    expect(anchorExtrema(arc, 1, 0.1).sp.nodes.length).toBe(3)
   })
 })
