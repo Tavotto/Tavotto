@@ -1060,6 +1060,11 @@ export interface ProjectDocument {
   /** 数组序 = 画布显示顺序 */
   canvases: CanvasData[]
   activeCanvasId: string
+  /**
+   * 文字背景框的项目默认（ADR 0241 §二）：`glyph` = 按字形上下居中；缺失 / 其它值 = `layout`（本版之前的项目）。
+   * 原样保留不认识的值；由 `lib/textBoxCentering.syncProjectCentering` 展开成每张图一条图级 override。
+   */
+  textBoxCentering?: string
   createdAt: number
   updatedAt: number
 }
@@ -1111,7 +1116,8 @@ const DOC_KEYS = {
   style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
 } as const satisfies Record<keyof FigureDocument, true>
 const PROJECT_KEYS = {
-  schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, createdAt: true, updatedAt: true,
+  schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, textBoxCentering: true,
+  createdAt: true, updatedAt: true,
 } as const satisfies Record<keyof ProjectDocument, true>
 /** `project` 子对象：只认 id / name */
 const PROJECT_INFO_KEYS: Readonly<Record<string, true>> = { id: true, name: true }
@@ -1141,6 +1147,8 @@ export interface ProjectMeta {
   id: string
   name: string
   createdAt: number
+  /** 文字背景框的项目默认，原样（见 `ProjectDocument.textBoxCentering`）；缺失 = 字段不在 */
+  textBoxCentering?: string
   /** 顶层不认识的键，连同 `requires`（已知键，单独搬运） */
   extras?: Record<string, unknown>
   /** `project` 对象里不认识的键 */
@@ -1157,6 +1165,7 @@ export function projectMetaOf(pd: ProjectDocument): ProjectMeta {
     id: pd.project.id,
     name: pd.project.name,
     createdAt: pd.createdAt,
+    ...(typeof pd.textBoxCentering === 'string' ? { textBoxCentering: pd.textBoxCentering } : {}),
     ...(extras ? { extras } : {}),
     ...(infoExtras ? { infoExtras } : {}),
   }

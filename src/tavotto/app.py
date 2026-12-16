@@ -14654,12 +14654,17 @@ _CONFIRMATION = re.compile(r"[0-9a-f]{64}")
 _CONFIRMATION_REASONS = ("confirmation_required", "reconstruction_changed")
 
 
+_STRUCTURAL_PATCHES = frozenset({("figure", "frame"), ("figure", "text_box_centering")})
+
+
 def _real_edits(patches) -> bool:
-    """patches 里有没有「结构性 FRAME 以外」的编辑——与前端 `originalArtifactOverrides` 同源（零编辑 = 原像素）。"""
+    """patches 里有没有「结构性 FRAME 与项目默认文字居中（ADR 0241）以外」的编辑——与前端
+    `artifactValidation.hasRealEdits` 同源（零编辑 = 原像素）。"""
     if not patches:
         return False
     return any(
-        (p["gid"], p["prop"]) != ("figure", "frame") for p in engine_patchspec.canonicalize(patches)
+        (p["gid"], p["prop"]) not in _STRUCTURAL_PATCHES
+        for p in engine_patchspec.canonicalize(patches)
     )
 
 

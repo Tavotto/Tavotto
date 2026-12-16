@@ -153,9 +153,13 @@ export function isSourceBackedZeroEdit(panel: Subject): boolean {
   return adoptionOf(panel).kind === 'source' && !artifactValidationIssue(panel) && !hasRealEdits(panel.overrides)
 }
 
-/** 真实编辑 = 结构性 `figure.frame` 以外的任何 override（与后端 `_real_edits` 同源） */
+/**
+ * 真实编辑 = 结构性 `figure.frame` 与项目默认的文字居中（`figure.text_box_centering`，ADR 0241）以外的任何 override
+ * （与后端 `_real_edits` 同源）。名单写字面量、不 import `textBoxCentering`：那边要 import 这里。
+ */
+const STRUCTURAL_FIGURE_PROPS: ReadonlySet<string> = new Set(['frame', 'text_box_centering'])
 export const hasRealEdits = (overrides: readonly { gid: string; prop: string }[]): boolean =>
-  overrides.some((p) => !(p.gid === 'figure' && p.prop === 'frame'))
+  overrides.some((p) => !(p.gid === 'figure' && STRUCTURAL_FIGURE_PROPS.has(p.prop)))
 
 /**
  * 未采用的 PNG 源图：磁盘上的 PNG + 脚本，没动过（无 override）、还没经 `admitPngEntry` 验过字节身份。
