@@ -5,6 +5,8 @@ import { sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext }
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
 import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
+import { centeringOf, syncProjectCentering, type BakedFactsOf, type TextBoxCentering } from '@/lib/textBoxCentering'
+import { useAssetStore } from '@/store/assetStore'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
 import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
@@ -166,6 +168,14 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  */
 export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
+/** 素材的写回基线事实：项目默认居中判「这张图是不是显示原件」要看它（`lib/textBoxCentering.drawnByEngineWithout`） */
+const bakedFactsOf: BakedFactsOf = (fileId) => useAssetStore.getState().byId[fileId]
+
+/** 此刻项目的文字居中默认（字段缺失 = layout）。在调用时取，模块求值时 store 还没建好 */
+function currentCentering(): TextBoxCentering {
+  return centeringOf(useDocumentStore.getState().projectMeta.textBoxCentering)
+}
+
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
   base: FigureDocument,
@@ -175,7 +185,10 @@ function produceStamped(
   const [next, patches, inverse] = produceWithPatches(base, recipe)
   if (!patches.length) return [next, patches, inverse]
   const stamp = opts?.overrides === 'restored' ? null : overrideStamper
+  const centering = currentCentering()
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
+    // 项目默认的文字居中（ADR 0241 §二）：先于身份抄写与来源清理，让它们看到的是落定后的 overrides
+    syncProjectCentering(d, centering, bakedFactsOf)
     stamp?.(d, base, next)
     clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
@@ -853,6 +866,7 @@ export function projectFromState(
       c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c,
     ),
     activeCanvasId: s.activeCanvasId,
+    ...(s.projectMeta.textBoxCentering !== undefined ? { textBoxCentering: s.projectMeta.textBoxCentering } : {}),
     createdAt: s.projectMeta.createdAt,
     updatedAt: Date.now(),
   }
@@ -1162,7 +1176,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
-    const [clean] = produceWithPatches(next, (d) => clearChangedDocumentSources(d, base))
+    const centering = currentCentering()
+    const [clean] = produceWithPatches(next, (d) => {
+      syncProjectCentering(d, centering, bakedFactsOf)
+      clearChangedDocumentSources(d, base)
+    })
     if (patches.length) set({ doc: clean })
   },
 
@@ -3092,9 +3110,15 @@ export function applyDerivedUpdate(next: {
   // 派生同步也要看门：占位文档上落一次派生更新会排队写盘（照样把占位写成了「用户的文档」）
   if (writesBlocked(false)) return
   useDocumentStore.setState((s) => {
-    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => clearChangedDocumentSources(d, s.doc))
+    // 派生同步会改 fileKind（runtime ↔ 磁盘原件），项目默认的文字居中跟着重算（ADR 0241 §二）
+    const centering = centeringOf(s.projectMeta.textBoxCentering)
+    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => {
+      syncProjectCentering(d, centering, bakedFactsOf)
+      clearChangedDocumentSources(d, s.doc)
+    })
     const [canvases] = produceWithPatches(next.canvases ?? s.canvases, (cs) => {
       for (const canvas of cs) {
+        syncProjectCentering(canvas, centering, bakedFactsOf)
         const before = s.canvases.find((c) => c.id === canvas.id)
         if (before) clearChangedDocumentSources(canvasToDoc(canvas), canvasToDoc(before))
       }

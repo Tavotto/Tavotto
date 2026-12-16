@@ -69,7 +69,8 @@ export function ProjectSettings() {
   return (
     <>
       {/* 「只影响这个项目」删了（全面打磨 D37）：页名与分区标题都已经叫「项目」 */}
-      <FormSection title={st('project.sectionProject')}>
+      {/* 页标题已是「项目」，第一组不再重复同名组标题 */}
+      <FormSection>
         <FieldGroup>
           <PathRow
             label={st('project.current')}

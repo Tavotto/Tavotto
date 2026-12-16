@@ -70,6 +70,44 @@
 **代价**：没报项目的宿主里，模型能让 Tavotto 打开、运行的脚本从「一个文件夹里的」变成「本机任意位置的」；
 维护者判断宿主模型本身足够安全，凭据类文件照拦。看护 `tests/test_mcp_local_scope.py`、`tests/test_mcp_path_walk_property.py`（随机目录树的性质测试）、`tests/test_hosts_connect.py`。
 
+### 1c. 宿主交来空文件夹时并入桌面当前项目（2026-12-16 修订，维护者裁决）
+
+**背景**：1.0.0 验收（WorkBuddy 5.6.2 真机）发现：用户没选工作目录时，WorkBuddy 给每个任务新建一个空文件夹
+（`~/WorkBuddy/<时间戳>`）当 cwd。该目录没有任何用户数据，却按来源 5 成了唯一授权根，桌面里打开的项目全部
+`path_out_of_scope`。真机量到：这个文件夹在整个任务期间始终为空，没有任何隐藏文件。维护者把它归为兼容性 / 正确性修复
+（不占 1.0 豁免、不进功能登记表），但它改了授权边界、新增一个只读端点，所以走 ADR 修订 + risk:high。
+
+**决策**：
+
+* **并集，不是替换**。对来源 2（`roots/list`）、4（工作区变量）、5（cwd）给出的宿主根，目录里没有任何有意义的条目即为「空」
+  （只看一层；忽略点开头的条目、`Thumbs.db`、`desktop.ini`、`~$*`；只含空子目录按不空；读目录失败按不空）。**每个**宿主根
+  都为空时，允许范围 = 宿主根 ∪ Tavotto 桌面版此刻打开着的项目。空文件夹本身仍是根。不适用：来源 1（显式
+  `TAVOTTO_MCP_ROOTS`，一字不动）、来源 3（用户确认的精确目录）、§1b 本机兜底。**按观察到的条件生效，不按宿主名单**。
+* **判一次冻结**。每个宿主根第一次被看到时（连接初始化时的 cwd / 工作区变量；`roots/list` 的根在第一次工具调用里到达时）判空，
+  结论冻结到连接结束，重新 initialize 才清零；不逐次重判（对话中途 Agent 写出第一个脚本，授权不会消失）。已放行的桌面
+  项目本连接内只增不减。不加「文件修改时间晚于连接建立」之类的启发式（真机已证：WorkBuddy 的任务文件夹始终为空）。
+* **桌面项目的来源**是桌面 sidecar 的只读端点 `GET /api/handoff/open-projects`：与 `render-status` 同一枚 scoped 交接状态
+  token（ADR 0008 修订 2026-10-16、ADR 0131 第六节），guard 按路径 + `GET` 限定，其它路径 / 方法 / token 一律 401。响应
+  只有 `projects`（绝对路径）与 `default`，不含项目名与设置；教程副本、新手引导示例副本、数据目录之下、已不是目录的路径不列。
+  MCP 侧经 `session_client.query_open_projects`：回环直连、不走代理、总超时 1 秒、结果缓存 2 秒（失败也缓存）；
+  没有凭据文件、pid 已死、拒连、超时、401 / 404（旧桌面）、坏 JSON、旧引擎一律**静默**等同「没有桌面项目」，**不扩范围**。
+  不读「最近项目」等历史文件：那是历史而不是此刻，桌面没开时它也在。
+* **全部放行此刻开着的项目**，不替模型挑「当前」那一个；工具没传 `project_path` 时不默认用桌面项目（本期不扩能力）。
+* **桌面项目这一档比普通根更严**：主目录及其上级、文件系统根、插件目录丢弃（ADR 0109 同一判据）；落在其中的路径沿
+  `_lookup_chain` 逐段（含每一跳符号链接）过 §1b 的凭据黑名单（`path_denied`），仍只经 `bridge._judge_path`；落点逃出项目根的
+  符号链接照旧越界。宿主空文件夹那一档保持原判。写入根绊线与 `allowed_roots()` 同一份（桌面项目进入绊线根集合；根集合变了
+  池键也变）。快照 `source` 记 `<来源>+desktop_project`；`tavotto_health.root_authority.desktop_project` 报
+  `{state: applied | desktop_off | no_project | not_empty | not_applicable, count}`，不进遥测。
+* **失败分档新增两条**（`roots.WORKSPACE_FAILURES`，各带 `next`：`ask_user`）：`workspace_empty_desktop_off`（处置
+  `configure_roots`：桌面未运行或没有打开项目，请用户在桌面里打开该项目，或在宿主里把项目文件夹选为工作区）、
+  `workspace_empty_desktop_other`（处置 `narrow_the_path`：已并入桌面项目，但这条路径不在其中）。英文对照随错误回包以
+  `message_en` / `recovery_en` 带出。
+
+**代价**：宿主指了个空目录时，模型能让 Tavotto 打开的范围从「那个空目录」变成「那个空目录 + 用户在桌面里打开的项目」，
+不扩大到桌面项目之外。残余风险：「空」被误判（后果只是多放行桌面已开项目）；项目在桌面关掉后本连接内仍可访问（连接结束清零）；
+桌面项目的绝对路径会出现在失败回包的 `roots` 里（与越界回包列出允许根同一量级）。新端点只读、只回路径列表，不绕过 ADR 0008 的会话认证。
+看护 `tests/test_mcp_empty_root_desktop.py`、`tests/test_handoff_open_projects_endpoint.py`、`tests/test_mcp_path_walk_property.py`（`desktop_union` 一档）。
+
 ### 2. 模型给候选，用户给权限
 
 当没有更高优先级的根、host 不支持 Roots 但声明 `elicitation`，且第一次

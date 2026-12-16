@@ -11,5 +11,18 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 	</array>
+	<!-- tavotto:// 链接（官网「在 Tavotto 中激活」，ADR 0242）：系统把链接交给应用，壳在 RunEvent::Opened 里取码。
+	     scheme 与 src-tauri/src/activate_link.rs::SCHEME、windows/installer.nsi 的注册表项同值 -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.tavotto.tavotto</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tavotto</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

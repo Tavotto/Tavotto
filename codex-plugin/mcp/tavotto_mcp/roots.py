@@ -17,6 +17,8 @@ from __future__ import annotations
 import ntpath
 import os
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -56,6 +58,43 @@ WORKSPACE_ENVS = (
     "CODEX_PROJECT_ROOT",
     "CODEX_WORKSPACE_DIR",
 )
+
+#: 宿主给了空文件夹时并入桌面当前项目（ADR 0009 §1c）。来源后缀、桌面状态闭集、查询缓存时长。
+SOURCE_DESKTOP_SUFFIX = "+desktop_project"
+DESKTOP_APPLIED = "applied"
+DESKTOP_OFF = (
+    "desktop_off"  # 桌面没运行 / 不可用（没凭据、pid 已死、拒连、超时、401 / 404、坏 JSON）
+)
+DESKTOP_NO_PROJECT = "no_project"  # 桌面开着但没有可并入的项目
+DESKTOP_NOT_EMPTY = "not_empty"
+DESKTOP_NOT_APPLICABLE = "not_applicable"
+DESKTOP_QUERY_TTL_S = 2.0
+#: 判「空」时忽略的名字：点开头的条目另算；这些只用于判空，不影响它作为根的资格。
+_EMPTY_IGNORED_NAMES = frozenset({"thumbs.db", "desktop.ini"})
+
+
+def desktop_union_source(source: str) -> bool:
+    """并入桌面项目只对这几档宿主来源生效；显式配置、用户确认的目录、本机兜底都不适用（ADR 0009 §1c）。"""
+    return source in {"mcp_roots", "cwd"} or source.startswith("workspace_env:")
+
+
+def is_effectively_empty(path: str) -> bool:
+    """目录里没有任何有意义的条目（只看一层）。
+
+    忽略点开头的条目（`.DS_Store`、`.git`、宿主元数据）、`Thumbs.db`、`desktop.ini`、`~$*`；
+    只含空子目录按「不空」；读目录失败按「不空」（失败封闭，不扩范围）。"""
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith(".") or name.startswith("~$"):
+                    continue
+                if name.lower() in _EMPTY_IGNORED_NAMES:
+                    continue
+                return False
+    except OSError:
+        return False
+    return True
 
 
 # --------------------------- 工作区授权失败的分档 ---------------------------
@@ -102,6 +141,8 @@ CODE_PATH_OUT_OF_SCOPE = "path_out_of_scope"
 CODE_AMBIGUOUS_ROOT = "ambiguous_workspace_root"
 CODE_ROOT_TOO_BROAD = "workspace_root_too_broad"
 CODE_PATH_DENIED = "path_denied"
+CODE_EMPTY_DESKTOP_OFF = "workspace_empty_desktop_off"
+CODE_EMPTY_DESKTOP_OTHER = "workspace_empty_desktop_other"
 
 
 @dataclass(frozen=True)
@@ -124,6 +165,23 @@ class WorkspaceFailure:
 def _failure(code: str, disposition: str, summary: str, next_step: str) -> WorkspaceFailure:
     assert disposition in DISPOSITIONS, disposition
     return WorkspaceFailure(code, disposition, summary, next_step)
+
+
+#: 两条「空文件夹 + 桌面」失败话术的英文对照（给英文宿主 / 日志；`bridge.check_scope` 以 `message_en` / `recovery_en` 带出）。
+EMPTY_DESKTOP_EN: dict[str, tuple[str, str]] = {
+    CODE_EMPTY_DESKTOP_OFF: (
+        "This workspace is a new empty folder, and the Tavotto desktop app is not running or has no project open, "
+        "so the project to work on cannot be determined.",
+        "Ask the user to open the project in the Tavotto desktop app and retry, or to choose the project folder "
+        "as the workspace in the host. Do not retry the same path with a different spelling.",
+    ),
+    CODE_EMPTY_DESKTOP_OTHER: (
+        "This workspace is a new empty folder, so Tavotto allows the projects open in the desktop app instead; "
+        "this path is not inside any of them.",
+        "Ask the user to open this project in the Tavotto desktop app and retry, or use a path inside an open "
+        "project (see roots).",
+    ),
+}
 
 
 WORKSPACE_FAILURES: dict[str, WorkspaceFailure] = {
@@ -226,6 +284,19 @@ WORKSPACE_FAILURES: dict[str, WorkspaceFailure] = {
             "给出的工作区是整个用户主目录（或它的上级目录），Tavotto 不接受这么宽的授权范围。",
             "在具体的项目目录里启动宿主（或在宿主里打开项目目录），或把 "
             f"{ROOTS_ENV} 设成项目目录后{RESTART_HOST}。",
+        ),
+        _failure(
+            CODE_EMPTY_DESKTOP_OFF,
+            CONFIGURE_ROOTS,
+            "此工作区是新建的空文件夹，且 Tavotto 桌面版未运行或尚未打开项目，无法确定要处理的项目。",
+            "请用户先在 Tavotto 桌面版中打开该项目后重试，或在宿主中将项目所在文件夹选为工作区；"
+            "不要换写法重试同一路径。",
+        ),
+        _failure(
+            CODE_EMPTY_DESKTOP_OTHER,
+            NARROW_THE_PATH,
+            "此工作区是新建的空文件夹，Tavotto 因此改用桌面版中已打开的项目；该路径不在其中。",
+            "请用户先在 Tavotto 桌面版中打开该项目后重试；若路径本应属于已打开的项目，请改用其中的路径（见 roots）。",
         ),
         _failure(
             CODE_AMBIGUOUS_ROOT,
@@ -395,7 +466,14 @@ class RootAuthority:
     def __init__(self, plugin_dir: str) -> None:
         self.plugin_dir = canonical_path(plugin_dir)
         self._lock = threading.RLock()
+        #: 问桌面「此刻打开着哪些项目」的回调（桥注入；`None` = 不启用）。返回路径列表，桌面不可用返回 `None`；
+        #: 不随 `reset()` 清掉——它是接线，不是连接状态。
+        self._desktop_provider: Callable[[], list[str] | None] | None = None
         self.reset()
+
+    def set_desktop_provider(self, provider: Callable[[], list[str] | None] | None) -> None:
+        with self._lock:
+            self._desktop_provider = provider
 
     def reset(self) -> None:
         """清掉当前 MCP 连接的状态（公开给测试，也用于重复 initialize）。"""
@@ -417,6 +495,16 @@ class RootAuthority:
             self._protocol_warnings: tuple[str, ...] = ()
             self._generation = 0
             self._last_identity: tuple[str, tuple[str, ...], tuple[str, ...]] | None = None
+            self._clear_desktop_unlocked()
+
+    def _clear_desktop_unlocked(self) -> None:
+        #: 宿主根 → 第一次看到它时是不是空的；之后冻结（ADR 0009 §1c），重新 initialize 才清零
+        self._empty_frozen: dict[str, bool] = {}
+        #: 本连接内放行过的桌面项目（单调只增、已验证）与查询结果
+        self._desktop_projects: tuple[str, ...] = ()
+        self._desktop_warnings: tuple[str, ...] = ()
+        self._desktop_query: str = DESKTOP_OFF
+        self._desktop_checked_at: float | None = None
 
     def observe_client(
         self, protocol_version: str | None, capabilities: Any, client_info: Any
@@ -442,6 +530,12 @@ class RootAuthority:
             self._protocol_roots = ()
             self._protocol_error = None
             self._protocol_warnings = ()
+            self._clear_desktop_unlocked()
+        # 初始化时立刻取一次根快照并冻结「是不是空的」：Agent 往往在第一次调用 Tavotto 之前就已往文件夹里写了东西
+        # （roots/list 给的根要到第一次调用才知道，届时才冻结）。
+        with self._lock:
+            host, source, _ = self._select_host_unlocked()
+            self._applicable_unlocked(host, source)
 
     def mark_protocol_stale(self) -> None:
         with self._lock:
@@ -589,6 +683,7 @@ class RootAuthority:
             self._protocol_error = str(message)
 
     def snapshot(self) -> RootSnapshot:
+        self._refresh_desktop()
         with self._lock:
             roots, source, warnings = self._select_unlocked()
             identity = (source, roots, warnings)
@@ -655,11 +750,125 @@ class RootAuthority:
                 "error": self._user_binding_error,
                 "lifetime": "mcp_connection",
             }
+        state = self.desktop_state()
+        out["desktop_project"] = {"state": state, "count": len(self.desktop_roots())}
         # 锁外调用：failure() 自己要拿锁。有根时不是失败，如实报 None。
         out["authorization"] = None if snap.roots else self.failure().payload()
         return out
 
+    # ------------------- 宿主给了空文件夹：并入桌面当前项目（ADR 0009 §1c） -------------------
+    def _applicable_unlocked(self, host: tuple[str, ...], source: str) -> bool:
+        """这一刻要不要考虑并入桌面项目：宿主根来自可并入的来源、且**每一个**宿主根在第一次看到时都是空的。
+
+        「空」按根冻结：第一次观察时记下，之后文件夹里写了东西也不变（对话中途授权不会消失）。"""
+        if not host or not desktop_union_source(source):
+            return False
+        for root in host:
+            if root not in self._empty_frozen:
+                self._empty_frozen[root] = is_effectively_empty(root)
+        return all(self._empty_frozen[root] for root in host)
+
+    def _desktop_view_unlocked(
+        self, host: tuple[str, ...], source: str
+    ) -> tuple[str, tuple[str, ...]]:
+        """(桌面项目状态, 要并入的桌面根)。已在某个宿主根之内的桌面项目不重复并入。"""
+        if not host or not desktop_union_source(source):
+            return DESKTOP_NOT_APPLICABLE, ()
+        if not self._applicable_unlocked(host, source):
+            return DESKTOP_NOT_EMPTY, ()
+        extra = tuple(p for p in self._desktop_projects if not any(_within(p, r) for r in host))
+        if extra or self._desktop_projects:  # 桌面项目都已在宿主根之内：仍算已并入（count = 0）
+            return DESKTOP_APPLIED, extra
+        return (
+            DESKTOP_NO_PROJECT if self._desktop_query == DESKTOP_NO_PROJECT else DESKTOP_OFF
+        ), ()
+
+    def desktop_roots(self) -> tuple[str, ...]:
+        """此刻并入的桌面项目根（不含宿主根；没并入就是空）。"""
+        with self._lock:
+            host, source, _ = self._select_host_unlocked()
+            return self._desktop_view_unlocked(host, source)[1]
+
+    def desktop_state(self) -> str:
+        with self._lock:
+            host, source, _ = self._select_host_unlocked()
+            return self._desktop_view_unlocked(host, source)[0]
+
+    def out_of_scope_code(self) -> str:
+        """路径越界时的失败档：宿主给的是空文件夹 → 说清桌面这一头怎么了；否则照旧 `path_out_of_scope`。"""
+        state = self.desktop_state()
+        if state == DESKTOP_APPLIED:
+            return CODE_EMPTY_DESKTOP_OTHER
+        if state in {DESKTOP_OFF, DESKTOP_NO_PROJECT}:
+            return CODE_EMPTY_DESKTOP_OFF
+        return CODE_PATH_OUT_OF_SCOPE
+
+    def _refresh_desktop(self) -> None:
+        """需要时（宿主根是冻结为空的）问一次桌面；查询在锁外，结果缓存 `DESKTOP_QUERY_TTL_S` 秒。
+
+        任何失败静默：等同「桌面不可用」，不扩范围、不抛。已放行的项目只增不减。"""
+        with self._lock:
+            provider = self._desktop_provider
+            if provider is None:
+                return
+            host, source, _ = self._select_host_unlocked()
+            if not self._applicable_unlocked(host, source):
+                return
+            now = time.monotonic()
+            if (
+                self._desktop_checked_at is not None
+                and now - self._desktop_checked_at < DESKTOP_QUERY_TTL_S
+            ):
+                return
+            self._desktop_checked_at = now  # 先占位：并发的第二次调用不再重复问
+        try:
+            raw = provider()
+        except Exception:  # noqa: BLE001 —— 桌面这一头任何故障都等于「不可用」
+            raw = None
+        accepted, warnings = self._accept_desktop(raw) if isinstance(raw, list) else (None, ())
+        with self._lock:
+            self._desktop_checked_at = time.monotonic()
+            if accepted is None:
+                self._desktop_query = DESKTOP_OFF
+                return
+            merged = list(self._desktop_projects)
+            merged.extend(p for p in accepted if p not in merged)
+            self._desktop_projects = tuple(merged)
+            self._desktop_warnings = tuple(dict.fromkeys([*self._desktop_warnings, *warnings]))
+            self._desktop_query = DESKTOP_APPLIED if merged else DESKTOP_NO_PROJECT
+
+    def _accept_desktop(self, items: list) -> tuple[list[str], tuple[str, ...]]:
+        """桌面报来的项目路径逐个过：必须是绝对的、存在的目录；丢文件系统根、插件目录、主目录及其上级（ADR 0109）。"""
+        accepted: list[str] = []
+        warnings: list[str] = []
+        for item in items:
+            if not isinstance(item, str) or not os.path.isabs(item):
+                continue
+            try:
+                real = self._normalise_dir(item)
+            except (OSError, ValueError):
+                continue
+            if is_filesystem_root(real) or _within(real, self.plugin_dir):
+                continue
+            if contains_home(real):
+                warnings.append(f"桌面项目 {real} 是用户主目录或它的上级，已忽略")
+                continue
+            if real not in accepted:
+                accepted.append(real)
+        return accepted, tuple(warnings)
+
     def _select_unlocked(self) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
+        host, source, warnings = self._select_host_unlocked()
+        state, extra = self._desktop_view_unlocked(host, source)
+        if state == DESKTOP_APPLIED and extra:
+            return (
+                (*host, *extra),
+                source + SOURCE_DESKTOP_SUFFIX,
+                (*warnings, *self._desktop_warnings),
+            )
+        return host, source, warnings
+
+    def _select_host_unlocked(self) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
         raw = (os.environ.get(ROOTS_ENV) or "").strip()
         if raw:
             roots, warnings = self._paths_from_config(raw, reject_plugin=True, reject_fs_root=True)

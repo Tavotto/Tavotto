@@ -818,6 +818,14 @@ Section Install
     {{/each}}
   {{/each}}
 
+  ; TAVOTTO PATCH: 注册 tavotto:// 链接协议（ADR 0242，官网「在 Tavotto 中激活」）。不用 tauri-plugin-deep-link：
+  ; 取链接靠单实例 argv 转发（macOS 靠 RunEvent::Opened），这里只需要把协议指到本次安装的可执行文件。
+  ; 每次安装 / 覆盖安装 / 应用内更新都重写，安装目录变了也跟着变；卸载段只在它仍指向本安装目录时才删。
+  WriteRegStr SHCTX "Software\Classes\tavotto" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\tavotto" "" "URL:${BUNDLEID} protocol"
+  WriteRegStr SHCTX "Software\Classes\tavotto\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\tavotto\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+
   ; Register deep links
   {{#each deep_link_protocols as |protocol| ~}}
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}" "URL Protocol" ""
@@ -1039,6 +1047,12 @@ Section Uninstall
       !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
     {{/each}}
   {{/each}}
+
+  ; TAVOTTO PATCH: 删 tavotto:// 协议（只在它仍指向本安装目录时；别的安装接管了就不动）
+  ReadRegStr $R7 SHCTX "Software\Classes\tavotto\shell\open\command" ""
+  ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    DeleteRegKey SHCTX "Software\Classes\tavotto"
+  ${EndIf}
 
   ; Delete deep links
   {{#each deep_link_protocols as |protocol| ~}}

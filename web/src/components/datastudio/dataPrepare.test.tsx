@@ -396,9 +396,8 @@ describe('两句隐私说明（逐字）', () => {
     await mount()
     const entry = q('[data-prepare-privacy-entry]')!
     expect(entry.textContent).toBe('发送给 AI 的内容')
-    const details = q<HTMLDetailsElement>('[data-prepare-privacy]')!
-    expect(details.open).toBe(true)
-    expect(details.querySelector('p')!.textContent).toBe(PRIVACY_SEND)
+    expect(entry.getAttribute('aria-expanded')).toBe('true')
+    expect(q('[data-prepare-privacy-text]')!.textContent).toBe(PRIVACY_SEND)
   })
   const choiceMenu = async () => {
     useAiStore.setState({ caps: null })

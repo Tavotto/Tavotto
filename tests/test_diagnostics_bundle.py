@@ -629,6 +629,16 @@ def test_unexpected_error_enums_match_frontend():
     assert values("UNEXPECTED_ERROR_NAMES") == set(dfe._ENUM_FIELDS["error_name"])
 
 
+def test_menu_ignored_phases_match_frontend():
+    """`menu.ignored` 的项目阶段是闭集：前端 types.ts 的 `MENU_IGNORED_PHASES` == 后端 `_ENUM_FIELDS`。"""
+    import re
+
+    ts = (REPO_ROOT / "web/src/diagnostics/types.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const MENU_IGNORED_PHASES = \[(.*?)\] as const", ts, re.S)
+    assert m
+    assert set(re.findall(r"'([a-z_]+)'", m.group(1))) == set(dfe._ENUM_FIELDS["project_phase"])
+
+
 def test_onboarding_closed_sets_match_frontend():
     """新手教程摘要两个列表的元素闭集：前端 `STEP_IDS` / `HINT_KINDS` == 后端 `_CLOSED_LISTS`。"""
     import re

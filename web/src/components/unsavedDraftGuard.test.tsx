@@ -8,6 +8,7 @@
  * 确认框是全局的（`ConfirmDialog` 挂在 App 上），这里不渲染它，直接读 / 答
  * `uiStore.confirm`——问没问、问的是什么、答了之后发生什么，才是这里的主语。
  */
+import { useProjectStore } from '@/store/projectStore'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -89,6 +90,8 @@ async function mount(node: React.ReactNode) {
 }
 
 beforeEach(async () => {
+  // 设置里离不开项目的分区（样式 / 规范 / Python 库 / 项目）与性能探针只在项目开着时摆：按「项目开着」量
+  useProjectStore.setState({ phase: 'open' })
   globalThis.fetch = vi.fn(
     async (input: RequestInfo | URL) =>
       new Response(

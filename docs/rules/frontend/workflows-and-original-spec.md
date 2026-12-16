@@ -73,6 +73,12 @@ writer、第二份对象模型：一张图在文档里只有**一个**面板对�
   `openFastEdit(figureId)` / `addFigureToLayout(figureId)` / `focusLayoutPanel(panelId)`
   （`returnToLayout` 随「单图编辑没有排版可回」已删）。「文档里有没有这张图」的判据也只有一处：
   `documentStore.findFigurePanel()`（工作区重导出）；指定对象 id 时不退到同素材的另一个实例。
+- **第五个稳定动作 `openFigureAlone(panelId)`（2026-12-16，#3004，维护者批准「乙」）**：多图排版里把一张图拿到**它自己的单图画布**去改——拖边改图幅、⌥ 拖边改导出留白（ADR 0161）只在单图编辑里。
+  不能用 `openFastEdit`：它**激活画布优先**找图，对排版里的图只会留在排版。已有自己的单图画布（`carrySourceFor` 同一判据）就切过去；没有就新建以图名命名的画布，
+  经 `copyFigureToActiveCanvas`（「加到画布」反方向的同一条路）带改动复制一份（新 id、一步撤销拿掉、排版画布一个字节不动），并置 `addedForEdit` 复用「已在新画布里打开」那条通知。
+  **两份实例此后各改各的；`framePad` 只在单图导出生效，文案不得承诺它影响排版。** 入口只两处：`WorkspaceContextBar` 排版里图内编辑时右端的次要钮 `data-edit-alone`（不是出口，出口仍只一颗）、
+  面板右键菜单 `data-quick-item="edit-alone"`（画布上 ≥2 张图时才摆）。不做 ⌥ 拖边的瞬时提示：排版里图内编辑没有面板边命中区可挂，按钮的 title 已写明做法。
+  看护：`store/workspace.test.ts`「单独编辑这张图」、`canvas/workspaceContextBar.test.tsx`、`canvas/objectContextMenu.test.tsx`、`e2e/layout-panel-edge-crop.spec.ts`（`canvas.layout-edit-figure-alone`）。
 - **「添加到画布」不复制对象**：已经在文档里就只是聚焦它（`focused`），
   重复点不会叠出第二个面板，overrides 一直在同一个对象 id 上。
 - **能不能进图内编辑用既有判据**（`panel.script`，与 `ObjectView` 双击、
