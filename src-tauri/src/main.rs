@@ -1961,7 +1961,6 @@ fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bo
         .app_log_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("tavotto-logs"));
 
-    let project = open.as_ref().map(|o| o.project.as_str());
     let config_dir = app.path().app_config_dir().ok();
     // 握手超时后救援页「重新启动」留下的一次性标记：读到即删，这一次启动不恢复上次项目（sidecar/safe_start.rs）。
     // 只有进程首次启动读（`first`）；引擎崩溃后的 `restart_engine` 不是那条路径
@@ -1974,7 +1973,7 @@ fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bo
         resource_dir,
         &log_dir,
         &nonce,
-        project,
+        open.as_ref(),
         config_dir.as_deref(),
         menu_locale,
         safe,

@@ -298,9 +298,23 @@ fn log_tail(path: &Path, max: u64) -> String {
     buf
 }
 
+// Only pass a stem as a startup hint for an unambiguous direct open. Native
+// handoffs stay behind their confirmation UI. The actual landing selection
+// still travels in the URL (including the multi-figure picker).
+fn append_open_args(cmd: &mut Command, open: Option<&crate::OpenRequest>, safe: bool) {
+    if let Some(open) = open {
+        cmd.arg("--figures").arg(&open.project);
+        if !safe && open.native.is_none() && open.pick.is_none() {
+            if let Some(stem) = &open.stem {
+                cmd.arg(format!("--open-stem={stem}"));
+            }
+        }
+    }
+}
+
 impl Sidecar {
     /// 启动 sidecar 并等到握手完成，返回 (Sidecar, 端口)。
-    /// `project` 是首启交接（`Tavotto --open <目录>`）带来的项目目录：原样转成
+    /// `project` 是首启交接（`Tavotto --open <目录>`），项目目录原样转成
     /// sidecar 的 `--figures`。**不做任何存在性判断**——目录有没有、注册表长
     /// 什么样，是 Python 那边（app.open_project）唯一说了算的事，壳里再判一次
     /// 只会制造第二个权威，还会在两边给出不一样的错误。
@@ -308,7 +322,7 @@ impl Sidecar {
         resource_dir: Option<PathBuf>,
         log_dir: &Path,
         nonce: &str,
-        project: Option<&str>,
+        project: Option<&crate::OpenRequest>,
         // `app_config_dir()`：端口记忆文件放这里（与 `menu-locale` 同一处）；拿不到就不记
         config_dir: Option<&Path>,
         // 起不来时这些话会显示在 error.html 上，得说用户选的那门语言
@@ -335,7 +349,7 @@ impl Sidecar {
         resource_dir: Option<PathBuf>,
         log_dir: &Path,
         nonce: &str,
-        project: Option<&str>,
+        project: Option<&crate::OpenRequest>,
         config_dir: Option<&Path>,
         locale: crate::i18n::Locale,
         safe: bool,
@@ -371,7 +385,7 @@ impl Sidecar {
         resource_dir: Option<PathBuf>,
         log_dir: &Path,
         nonce: &str,
-        project: Option<&str>,
+        project: Option<&crate::OpenRequest>,
         config_dir: Option<&Path>,
         locale: crate::i18n::Locale,
         safe: bool,
@@ -430,9 +444,7 @@ impl Sidecar {
 
         let mut cmd = Command::new(&exe);
         cmd.args(&extra_args);
-        if let Some(dir) = project {
-            cmd.arg("--figures").arg(dir);
-        }
+        append_open_args(&mut cmd, project, safe);
         // 「联系作者」（ADR 0145）选线路要用“大陆环境”的结论；判据只有一处（`app_update::source_order`，ADR 0121），
         // 引擎读这个环境变量，不在 Python 里再抄一份时区 / 语言表。界面语言此刻还不知道——引擎侧另有 zh-CN 兜底。
         let region = match crate::app_update::detect_order(None).first() {
@@ -601,6 +613,40 @@ impl Sidecar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_only_forwards_unambiguous_stem_hints() {
+        let args = |open: Option<&crate::OpenRequest>, safe| {
+            let mut cmd = Command::new("unused");
+            append_open_args(&mut cmd, open, safe);
+            cmd.get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let mut req = crate::OpenRequest {
+            project: "/project with spaces".into(),
+            stem: Some("-my figure".into()),
+            native: None,
+            pick: None,
+        };
+        let project = ["--figures", "/project with spaces"];
+        assert!(args(None, false).is_empty());
+        assert_eq!(
+            args(Some(&req), false),
+            [
+                "--figures",
+                "/project with spaces",
+                "--open-stem=-my figure"
+            ]
+        );
+        assert_eq!(args(Some(&req), true), project);
+        req.native = Some("private-handoff".into());
+        assert_eq!(args(Some(&req), false), project);
+        req.native = None;
+        req.stem = None;
+        req.pick = Some("choose.py".into());
+        assert_eq!(args(Some(&req), false), project);
+    }
     use crate::exit_marker::EngineExit;
 
     fn fake(args: &[&str]) -> Sidecar {

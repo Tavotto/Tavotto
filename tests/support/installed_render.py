@@ -15,6 +15,7 @@ _STAGES = (
     "env_decide_ms",
     "resolve_python_ms",
     "handshake_ms",
+    "preloaded_handshake_ms",
     "manifest_ms",
     "canvas_draw_ms",
 )
@@ -38,6 +39,8 @@ def installed_render_stages(data_dir: Path, stem: str, observed_ms: float) -> di
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                 raise ValueError(f"Invalid {key}")
             stages[key] = value
+        if stages.get("preloaded_handshake_ms", -1) > stages.get("handshake_ms", -1):
+            raise ValueError("Invalid preloaded handshake timing")
         if (
             not 0
             < stages.get("script_exec_ms", 0)

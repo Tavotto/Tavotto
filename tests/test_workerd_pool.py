@@ -1072,3 +1072,77 @@ def test_force_cancel_input_keeps_an_already_fenced_worker_in_the_table(monkeypa
         pool.acquire("fig.py", str(tmp_path), "main")
     assert caught.value.code == "session_dead"
     assert spawned == []
+
+
+@pytest.mark.parametrize(
+    "key", ["PYTHONPATH", "MPLBACKEND", "TAVOTTO_WORKERD", "TAVOTTO_RUNTIME_DIR", "MATPLOTLIBRC"]
+)
+def test_startup_rejects_external_import_contexts(monkeypatch, tmp_path, key):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runtime, "is_frozen", lambda: True)
+    monkeypatch.setattr("os.environ", {})
+    assert runtime.can_preload_bundled()
+    monkeypatch.setenv(key, "override")
+    assert not runtime.can_preload_bundled()
+    monkeypatch.delenv(key)
+    (tmp_path / "matplotlibrc").touch()
+    assert not runtime.can_preload_bundled()
+
+
+@pytest.mark.parametrize(
+    "skip", ["", "worker", "project", "gate", "capacity", "config", "rc", "missing"]
+)
+def test_startup_imports_never_resolve_user_environment_or_open_script(monkeypatch, tmp_path, skip):
+    from types import SimpleNamespace
+
+    calls = []
+    client = SimpleNamespace(session_cap=0, preload=lambda *a, **k: calls.append((a, k)))
+    python = str(tmp_path / "runtime" / "python")
+    env = {"MPLCONFIGDIR": str(tmp_path)}
+    monkeypatch.setattr(runtime, "can_preload_bundled", lambda: True)
+    monkeypatch.setattr(runtime, "bundled_python", lambda: None if skip == "missing" else python)
+    monkeypatch.setattr(pool, "worker_python_env", lambda: skip == "worker")
+    monkeypatch.setattr(pool.config, "worker_python", lambda: skip == "config")
+    monkeypatch.setattr(pool.projectenv, "remembered_record", lambda p: skip == "project")
+    monkeypatch.setattr(pool, "_workdir_needs_confirmation", lambda *_: skip == "gate")
+    monkeypatch.setattr(pool, "max_alive", lambda: 1 if skip == "capacity" else 2)
+    monkeypatch.setattr(
+        pool, "resolve_worker_python", lambda *a, **kw: pytest.fail("user interpreter probe")
+    )
+    monkeypatch.setattr(runtime, "child_env", lambda base: env)
+    if skip == "rc":
+        (tmp_path / "matplotlibrc").touch()
+    pool._prepare_bundled_imports(client, str(tmp_path / "figures"), "private.py")
+    if skip:
+        assert not calls
+        return
+    (((argv, passed), kwargs),) = calls
+    assert argv == [python, *runtime.worker_args(bundled=True), str(pool.WORKER_PY), "--wait-argv"]
+    assert "-B" in argv and passed == env
+    assert 0 < kwargs["ttl_ms"] < pool.HANDSHAKE_TIMEOUT * 1000
+    assert client.session_cap == pool.workerd_session_cap()
+
+
+@pytest.mark.parametrize(
+    "mode", ["direct", "miss", "old", "external", "shadow", "overlay", "neighbour", "prewarm"]
+)
+def test_startup_handoff_requires_foreground_bundled_open(monkeypatch, tmp_path, mode):
+    monkeypatch.setattr(pool._TRACE, "cur", {}, raising=False)
+    client = _FakeClient([{"ok": True, "session_id": "s-1", "preloaded": mode == "direct"}])
+    client.hello = {"capabilities": [] if mode == "old" else ["preload_once"]}
+    source = pool.SOURCE_SYSTEM if mode == "external" else pool.SOURCE_BUNDLED
+    monkeypatch.setattr(pool, "_resolve_for_worker", lambda *a: (sys.executable, source))
+    kwargs = {}
+    if mode == "shadow":
+        kwargs["base_dir"] = tmp_path / "shadow"
+    if mode == "overlay":
+        kwargs["extra_env"] = {"TEST": "yes"}
+    purpose = mode if mode in ("neighbour", "prewarm") else pool.PURPOSE_FOREGROUND
+    with pool.acquire_purpose(purpose):
+        pool.WorkerdWorker("fig.py", str(tmp_path), "main", client=client, **kwargs)
+    ((op, request),) = client.calls
+    assert op == "open_session"
+    assert request["payload"].get("accept_preload", False) is (mode in ("direct", "miss"))
+    assert ("preloaded_handshake_ms" in pool._TRACE.cur) is (mode == "direct")
+    if mode == "direct":
+        assert 0 <= pool._TRACE.cur["preloaded_handshake_ms"] <= pool._TRACE.cur["handshake_ms"]

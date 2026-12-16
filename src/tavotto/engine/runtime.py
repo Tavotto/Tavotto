@@ -653,6 +653,30 @@ _HOSTILE_ENV = (
 )
 
 
+def can_preload_bundled() -> bool:
+    """Only speculate on a packaged, unmodified runtime. No user Python,
+    local matplotlibrc or supervisor override is eligible before a render.
+    """
+    return (
+        is_frozen()
+        and not any(
+            os.environ.get(key)
+            for key in (
+                *_HOSTILE_ENV,
+                "PYTHONPYCACHEPREFIX",
+                "PYTHONINSPECT",
+                "TAVOTTO_RUNTIME_DIR",
+                "TAVOTTO_WORKERD",
+                "TAVOTTO_ROOT_DLL_DIR",
+                "TAVOTTO_ROOT_CPPYY_DIR",
+                "MATPLOTLIBRC",
+                "MPLBACKEND",
+            )
+        )
+        and not os.path.lexists("matplotlibrc")
+    )
+
+
 def child_env(base: dict[str, str] | None = None) -> dict[str, str]:
     """用内置 runtime 起子进程时要额外注入的环境变量。
 

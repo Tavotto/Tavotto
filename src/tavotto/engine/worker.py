@@ -3426,6 +3426,50 @@ def _parse_remap(raw) -> list[dict]:
         return []
 
 
+def _accept_startup_argv() -> None:
+    """Only the packaged worker waits for its argv. Read one private line
+    before starting the ordinary v1 handshake. Never consume a worker frame.
+    """
+    if sys.argv[1:] != ["--wait-argv"]:
+        return
+    if not sys.dont_write_bytecode:
+        raise SystemExit(2)
+    raw = sys.stdin.buffer.readline(1_048_577)
+    if not raw.endswith(b"\n") or len(raw) > 1_048_576:
+        raise SystemExit(2)
+    try:
+        header = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise SystemExit(2) from None
+    if not isinstance(header, dict):
+        raise SystemExit(2)
+    argv, log = header.get("argv"), header.get("log_path")
+    if (
+        not isinstance(argv, list)
+        or argv[:1] != ["--script"]
+        or any(not isinstance(a, str) or "\0" in a for a in argv)
+        or "--task" in argv
+        or not isinstance(log, str)
+        or "\0" in log
+        or not os.path.isabs(log)
+    ):
+        raise SystemExit(2)
+    # The initial process had only workerd's startup log. Switch before any
+    # project action and before enabling the crash handler, like a direct spawn.
+    sys.stderr.flush()
+    try:
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    except OSError:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(fd, sys.stderr.fileno())
+    finally:
+        os.close(fd)
+    sys.argv[1:] = argv
+    if getattr(sys, "orig_argv", [])[-1:] == ["--wait-argv"]:
+        sys.orig_argv[-1:] = argv
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     target = ap.add_mutually_exclusive_group(required=True)
@@ -3460,6 +3504,7 @@ def main() -> None:
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    _accept_startup_argv()
 
     # 硬崩溃（access violation / segfault / abort：DLL 冲突、C 扩展里的越界）不经过
     # Python 的异常机制，进程当场消失，worker.log 里一个字都没有——父进程只看得到

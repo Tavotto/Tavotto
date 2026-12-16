@@ -718,6 +718,7 @@ ACQUIRE_SEGMENTS = (
     "fingerprint_ms",  # 脚本指纹 + 改指表快照
     "spawn_ms",  # Python 池：子进程 Popen（含 Conda 激活环境拼装）
     "handshake_ms",  # workerd：open_session 握手（解释器冷启动 + import）
+    "preloaded_handshake_ms",  # 上一段里实际接手启动预加载进程的那次往返；未命中就没有
     "evict_ms",  # LRU 淘汰段
 )
 _TRACE = threading.local()
@@ -4499,6 +4500,60 @@ _FATAL_CODES = frozenset(
 )
 
 
+# A first launch can spend several seconds loading the UI and inspecting
+# environments. The blank interpreter may wait for that work, never for user input.
+_STARTUP_IMPORT_TTL_MS = 12_000
+
+
+def _prepare_bundled_imports(client, figures_dir: str, script: str) -> None:
+    """Start one blank packaged interpreter. No project, environment decision,
+    user interpreter, activation probe or session is passed to the child.
+    """
+    if (
+        not runtime.can_preload_bundled()
+        or worker_python_env()
+        or config.worker_python()
+        or projectenv.remembered_record(figures_dir)
+        or _workdir_needs_confirmation(figures_dir, script)
+        or max_alive() < 2
+    ):
+        return
+    python = runtime.bundled_python()
+    if not python:
+        return
+    env = worker_env(python, SOURCE_BUNDLED, base={})
+    if os.path.lexists(Path(env["MPLCONFIGDIR"]) / "matplotlibrc"):
+        return
+    client.session_cap = max(client.session_cap or 0, workerd_session_cap())
+    prefix = execspec.worker_prefix(python, WORKER_PY, runtime.worker_args(bundled=True))
+    client.preload([*prefix, "--wait-argv"], env, ttl_ms=_STARTUP_IMPORT_TTL_MS)
+
+
+def preload_bundled_worker(figures_dir: str, script: str) -> None:
+    """Best effort on explicit single-figure startup only (ADR 0160)."""
+
+    from . import workerd_client
+
+    # Capture this client before starting the thread. A late hint must not
+    # create a new singleton after shutdown_all(wait=True) has reset it.
+    if not runtime.can_preload_bundled():
+        return
+    client = workerd_client.client()
+    if client is None:
+        return
+
+    def start() -> None:
+        try:
+            _prepare_bundled_imports(client, figures_dir, script)
+        except Exception as exc:
+            LOG.debug("跳过内置解释器预加载 (%s)", type(exc).__name__)
+
+    try:
+        threading.Thread(target=start, name="startup-imports", daemon=True).start()
+    except RuntimeError:
+        LOG.debug("无法启动预加载线程")
+
+
 def _spawn_spec(
     script_name: str,
     figures_dir: str,
@@ -4817,9 +4872,21 @@ class WorkerdWorker:
         self._log_offset = start_log_generation(self.log_path)
         try:
             with _seg("handshake_ms"):
-                resp = self._client.call(
-                    "open_session", payload=self._spec(), timeout=HANDSHAKE_TIMEOUT
-                )
+                payload = self._spec()
+                if (
+                    self.python_source == SOURCE_BUNDLED
+                    and self.execution_replaces_current
+                    and not self._extra_env
+                    and not getattr(self, "task_kind", None)
+                    and current_purpose() == PURPOSE_FOREGROUND
+                    and "preload_once" in getattr(self._client, "hello", {}).get("capabilities", [])
+                ):
+                    payload["accept_preload"] = True
+                started = time.perf_counter()
+                resp = self._client.call("open_session", payload=payload, timeout=HANDSHAKE_TIMEOUT)
+                cur = getattr(_TRACE, "cur", None)
+                if cur is not None and resp.get("preloaded") is True:
+                    cur["preloaded_handshake_ms"] = (time.perf_counter() - started) * 1000
         except workerd_client.WorkerdError as exc:
             self._dead = True
             # **失败也要认领 session_id 并把它关掉。**

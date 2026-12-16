@@ -601,9 +601,14 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
         return f"INFO app: 引擎渲染: {stem} 800ms（冷启动） timings={json.dumps(values)}\n"
 
     other = line("line2", dict(timings, script_exec_ms=77))
-    good = line("line", dict(timings, unreported="excluded", handshake_ms=333.4))
+    good = line(
+        "line",
+        dict(timings, unreported="excluded", handshake_ms=333.4, preloaded_handshake_ms=331.2),
+    )
     log.write_text(other + good + line("line", {"server_ms": 29}), encoding="utf-8")
-    assert installed_render_stages(tmp_path, "line", 901) == dict(timings, handshake_ms=333.4)
+    assert installed_render_stages(tmp_path, "line", 901) == dict(
+        timings, handshake_ms=333.4, preloaded_handshake_ms=331.2
+    )
     for invalid in (
         {"server_ms": 25},
         dict(timings, script_exec_ms=True),
@@ -613,6 +618,9 @@ def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path)
         dict(timings, server_ms=999),
         dict(timings, server_ms=math.nan),
         dict(timings, handshake_ms=math.inf),
+        dict(timings, preloaded_handshake_ms=True),
+        dict(timings, preloaded_handshake_ms=12.0),
+        dict(timings, handshake_ms=20, preloaded_handshake_ms=21),
     ):
         log.write_text(other + line("line", invalid) + good, encoding="utf-8")
         with pytest.raises(ValueError):

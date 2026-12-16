@@ -4570,3 +4570,65 @@ def test_external_swap_of_an_untouched_target_still_409s_when_the_replay_self_wr
     assert resp.status_code == 409, resp.get_json()
     assert resp.get_json()["code"] == "source_changed"
     assert pdf_path.read_bytes() == b"EXTERNAL"
+
+
+def test_startup_argv_keeps_following_ping_and_defers_build_to_request(tmp_path):
+    figs = tmp_path / "figures"
+    figs.mkdir()
+    (figs / "paper_style.py").write_text(PAPER_STYLE_STUB, encoding="utf-8")
+    script = figs / "测试 1.py"
+    script.write_text(FIG_SCRIPT, encoding="utf-8")
+    log = tmp_path / "worker 日志.log"
+    out = tmp_path / "out"
+    proc = subprocess.Popen(
+        [WORKER_PY, "-B", str(pool.WORKER_PY), "--wait-argv"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    proc.stderr_drain = StderrDrain(proc)
+    try:
+        argv = [
+            "--script",
+            str(script),
+            "--figures-dir",
+            str(figs),
+            "--out-dir",
+            str(out),
+            "--sandbox",
+            str(tmp_path / "sandbox"),
+        ]
+        # Buffer an activation and ping back to back, as in the supervisor.
+        proc.stdin.write(
+            json.dumps({"argv": argv, "log_path": str(log)}, ensure_ascii=False) + "\n"
+        )
+        assert _rpc(proc, {"cmd": "ping"})["ok"]
+        assert log.exists() and not list(out.glob("**/*.json"))
+        assert "TestFig_a" in _rpc(proc, {"cmd": "build"})["stems"]
+        assert preview_file(out, "TestFig_a", ".svg").exists()
+        assert not list(figs.rglob("*.pyc"))
+        assert not list(figs.glob("*.pdf"))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [b"", b'{"argv":["--task","chart"]}\n', b" " * 1_048_576 + b"\n"],
+    ids=["eof", "task", "too-long"],
+)
+def test_startup_argv_rejects_eof_invalid_or_overlong_input(header, tmp_path):
+    proc = subprocess.run(
+        [WORKER_PY, "-B", str(pool.WORKER_PY), "--wait-argv"],
+        input=header,
+        capture_output=True,
+        timeout=120,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert proc.returncode == 2 and not proc.stdout

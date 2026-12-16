@@ -30718,6 +30718,20 @@ def claim_port(preferred: int, tries: int = 20) -> tuple[int, socket.socket | No
     return port, None
 
 
+def _preload_open_stem(args, safe_start: bool) -> None:
+    """An optional import must never turn a successful open into a startup error."""
+    if not args.figures or not args.open_stem or args.open_pick or safe_start:
+        return
+    try:
+        if engine_runtime.is_frozen():
+            ctx = current_ctx()
+            info = ctx.registry.for_stem(args.open_stem)
+            if info:
+                engine_pool.preload_bundled_worker(str(ctx.path), info["script"])
+    except Exception as exc:
+        LOG.debug("跳过启动预加载 (%s)", type(exc).__name__)
+
+
 def main():
     # 启动信息里有中文。Windows 上 stdout 一旦不是真控制台（被重定向到文件、
     # 由启动器接管管道）就退回系统区域编码，print 会 UnicodeEncodeError 直接
@@ -30895,6 +30909,7 @@ def main():
     if candidate:
         try:
             st = open_project(candidate)
+            _preload_open_stem(args, safe_start)
             print(f"* 项目: {st['figures_dir']}（{st['scripts']} 个脚本）")
             if st.get("drafted"):
                 print("* 未找到注册表，已静态扫描生成草稿（cost 默认 medium，请按需修正）")
