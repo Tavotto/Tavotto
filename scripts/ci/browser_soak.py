@@ -26,6 +26,7 @@ from pathlib import Path
 
 import render_reliability as rr
 import soak
+from _common import run_metadata
 from benchmark import HOT_P95_LIMIT_MS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -529,7 +530,7 @@ def main():
     browser = args.browser.resolve()
     status = {}
     report = {
-        **soak.run_metadata(),
+        **run_metadata(),
         "sources": {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest()
             for p in (
