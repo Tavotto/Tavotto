@@ -1104,6 +1104,64 @@ def cases() -> list[dict]:
         )
     )
 
+    # 9m'. 代理图例句柄与它按文字唯一对上的线不一致（`legend-handle-style-mismatch`，ADR 0219 修订 2026-12-14）：事实只读图例项元素的
+    #      `legend_proxy_source`（worker 按文字唯一对上的线；对不上 / 对上多条时缺席）与 `legend_proxy_mismatch`（颜色 / 线型）。
+    #      有 `legend_style_source`（来源确证）的项归 `legend-style-mismatch`、不在这里报；线宽等不在闭集的 prop 略过；文案复用 `legendStyle*`
+    def _proxy_el(
+        gid: str = "axes_0.legend.texts_1", *, source="axes_0.lines_1", diffs=None, verified=None
+    ) -> dict:
+        el = _entry_el(gid, source=None, guessed=None)
+        if source is not None:
+            el["legend_proxy_source"] = source
+        if diffs is not None:
+            el["legend_proxy_mismatch"] = diffs
+        if verified is not None:
+            el["legend_style_source"] = verified
+        return el
+
+    out.append(
+        _legend_case(
+            "legend-handle-unique-match-color-mismatch",
+            [_proxy_el(diffs=[_d("color", "#d62728", "#1f77b4")])],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-unique-match-many",
+            [_proxy_el(diffs=[_d("color", "#d62728", "#1f77b4"), _d("linestyle", "--", "-")])],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-no-report",
+            [
+                _proxy_el("axes_0.legend.texts_1", diffs=[]),  # 唯一对上、样式一致
+                _proxy_el(
+                    "axes_0.legend.texts_2", source=None, diffs=[_d("color")]
+                ),  # 对不上 / 对上多条：没有来源
+                _proxy_el("axes_0.legend.texts_3", diffs=[_d("linewidth", 1.0, 2.5)]),  # 不在闭集
+                _proxy_el(
+                    "axes_0.legend.texts_4", diffs=[_d("color")], verified="axes_0.lines_1"
+                ),  # 来源已确证
+                _proxy_el("axes_0.legend.texts_5", diffs={"prop": "color"}),  # 形状不对
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-hidden-legend-no-report",
+            [_proxy_el(diffs=[_d("color")])],
+            hide=True,
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-handle-free-form",
+            [_proxy_el(diffs=[_d("color")])],
+            profile_id="free-form-v1",
+        )
+    )
+
     # 9n. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
     #     `status == "ok"`、`check` 在 RELATION_CHECKS 里、`confidence == "certain"`、主语在这张 manifest 里画出来的；
     #     面板过期 / override 没画进这份 manifest（ADR 0017）整段不判。props 只收闭集里、带 `[这一方, 另一方]` 两个字符串的。

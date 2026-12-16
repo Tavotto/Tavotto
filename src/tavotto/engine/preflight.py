@@ -1073,7 +1073,7 @@ def _check_bar_baseline_truncated(
 #: 改动事务（按规范修图、改图验收）的「这次新增 / 加重的问题」**不拿来挡改动**的规则：改曲线（颜色、线宽）
 #: 本身是对的，图例项不跟随（脚本自己画的示意、或用户断开过）没跟上是图例那边的事——挡掉曲线的改动
 #: 只会让用户要的那一处改不成。它们照常进问题面板与改图助手的事实。
-NON_BLOCKING_RULES = ("legend-style-mismatch",)
+NON_BLOCKING_RULES = ("legend-style-mismatch", "legend-handle-style-mismatch")
 
 #: `legend_style_mismatch` 事实里的 `prop` → 问题文案 key（多于一种 → `legendStyleMismatchMany`）。
 #: 标记的填充 / 描边合成「标记颜色」，形状 / 柱的面色 / 边色合成「颜色」：读者看到的是这一层区别。
@@ -1088,6 +1088,8 @@ LEGEND_STYLE_MESSAGE = {
     "facecolor": "legendStyleMismatchFill",
     "edgecolor": "legendStyleMismatchFill",
 }
+#: 代理图例句柄只比这两项（与 `engine/legendmodel.PROXY_MISMATCH_PROPS`、`preflight.ts` 的 `PROXY_MISMATCH_PROPS` 同值）
+PROXY_MISMATCH_PROPS = ("color", "linestyle")
 _LEGEND_STYLE_WORD = {
     "legendStyleMismatchColor": "线条颜色",
     "legendStyleMismatchLinestyle": "线型",
@@ -1162,6 +1164,46 @@ def _check_legend_style_mismatch(
             gids=[str(el.get("gid", ""))],
             detail={"props": [d["prop"] for d in diffs], "source_gid": source},
             worse=float(len(diffs)),
+        )
+
+
+def _check_legend_handle_style_mismatch(
+    manifest: dict, pid: str, hidden_legends: set[str], sink: _Sink
+) -> None:
+    """代理图例句柄（脚本自己画的 `plt.Line2D`，没确证来源）的颜色 / 线型与它按文字**唯一**对上的那条线不一致
+    （ADR 0219 修订 2026-12-14）。
+
+    事实读图例项元素的 `legend_proxy_source`（worker 按文字唯一对上的线）与 `legend_proxy_mismatch`（颜色 / 线型对不上的几处，
+    产生者只有 `engine/legendmodel.proxy_series_match`）。有 `legend_style_source`（来源已确证）的项归 `legend-style-mismatch`，
+    不在这里重复报；对不上 / 对上多条的项 worker 不给事实，这里自然不报。文案复用 `legend-style-mismatch` 的那套
+    （`LEGEND_STYLE_MESSAGE`）。与 `preflight.ts` 的 `checkLegendHandleStyleMismatch` 同源。"""
+    for el in manifest.get("elements") or []:
+        if el.get("role") != "legend_text" or not _is_drawn(el, hidden_legends):
+            continue
+        if legend_style_source(el) is not None:
+            continue
+        source = el.get("legend_proxy_source")
+        raw = el.get("legend_proxy_mismatch")
+        if not isinstance(source, str) or not source or not isinstance(raw, list):
+            continue
+        props: list[str] = []
+        for d in raw:
+            prop = d.get("prop") if isinstance(d, dict) else None
+            if prop in PROXY_MISMATCH_PROPS and prop not in props:
+                props.append(prop)
+        if not props:
+            continue
+        keys = {LEGEND_STYLE_MESSAGE[p] for p in props}
+        key = keys.pop() if len(keys) == 1 else "legendStyleMismatchMany"
+        label = legend_entry_text(el)
+        sink.add(
+            "legend-handle-style-mismatch",
+            f"图例「{label}」的{_LEGEND_STYLE_WORD[key]}与曲线不一致",
+            message=(key, {"label": label}),
+            object_ids=[pid],
+            gids=[str(el.get("gid", ""))],
+            detail={"props": props, "source_gid": source},
+            worse=float(len(props)),
         )
 
 
@@ -1609,6 +1651,7 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
     _check_bar_baseline_truncated(manifest, pid, hidden_legends, sink)
     # 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修（见 `legend_style_diffs`）
     _check_legend_style_mismatch(manifest, pid, hidden_legends, sink)
+    _check_legend_handle_style_mismatch(manifest, pid, hidden_legends, sink)
     # ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
     _check_figure_relations(panel, manifest, pid, hidden_legends, sink)
     # V-018 画着数据、刻度是数字的坐标轴没有标题（G-032）：只给建议，不替用户起标题

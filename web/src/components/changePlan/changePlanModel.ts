@@ -301,14 +301,14 @@ function unhandledViewsOf(e: PlanEntry): UnhandledView[] {
   return (e.plan?.unhandled ?? []).map((u, i) => {
     const c = u.comment_id ? e.comments.find((x) => x.id === u.comment_id) : undefined
     if (e.from === 'assistant') {
-      const reason = u.reason === 'unclear' ? cp('unhandled.unclearAssistant') : unhandledReason(u.reason)
+      const reason = u.reason === 'unclear' ? cp('unhandled.unclearAssistant') : u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason)
       return { id: u.comment_id ?? `u${i}`, text: clip(e.instruction ?? ''), reviewer: '', reason }
     }
     return {
       id: u.comment_id ?? `u${i}`,
       text: clip(c?.text ?? (u.comment_id ? e.noteTexts?.[u.comment_id] : '') ?? '') || cp('dialog.groupN', { n: i + 1 }),
       reviewer: c?.author ?? '',
-      reason: unhandledReason(u.reason),
+      reason: u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason),
     }
   })
 }

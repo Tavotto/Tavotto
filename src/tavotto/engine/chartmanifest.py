@@ -216,7 +216,14 @@ def _filtered_manifest(manifest, gid_roles):
         "arrow_of",
         "drag_host",
     )
-    plural = ("follow_gids", "scale_gids", "cmap_group_gids", "alias_covers", "owner_gids")
+    plural = (
+        "follow_gids",
+        "scale_gids",
+        "cmap_group_gids",
+        "alias_covers",
+        "owner_gids",
+        "same_label_gids",
+    )
     for el in out["elements"]:
         for key in singular:
             if el.get(key) and el[key] not in live:
@@ -236,6 +243,11 @@ def _filtered_manifest(manifest, gid_roles):
             # 确证的那条系列不在这份清单里，就没有「与谁不一致」
             el.pop("legend_style_mismatch", None)
             el.pop("legend_style_source", None)
+        if el.get("legend_proxy_source") not in live:
+            el.pop("legend_proxy_source", None)
+            el.pop("legend_proxy_mismatch", None)
+        if not el.get("same_label_gids"):
+            el.pop("same_label_gids", None)
         if not el.get("alias_covers"):
             el.pop("alias_pure", None)
     # 组节点的成立条件涉及所有宿主；只保留完整拥有的原生组，不重建部分组。

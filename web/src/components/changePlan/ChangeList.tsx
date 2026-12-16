@@ -112,7 +112,7 @@ export function ChangeList({
                       </>
                     )}
                   </span>
-                  {(u.reviewer || u.reason) && <span className="type-meta">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
+                  {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                   {u.action && onAction && (
                     <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => onAction(u)} data-change-plan-confirm-item>
                       {cp('vector.confirmButton')}
