@@ -10,6 +10,8 @@
  */
 import { V1_STAGES } from './checkCatalog'
 import {
+  ADVISORY_CHECK,
+  ADVISORY_PATHS,
   JOURNAL_BASE_PROFILE_ID,
   SCHEMA,
   SEVERITY_BUMP,
@@ -271,9 +273,31 @@ function unsetLeaf(path: string, into: Obj): void {
 }
 
 /** 去掉绑定里此前叠上去的 v2 项；那一项原来有 v1 值（记在 `overrides`）就退回 v1。 */
-function stripV2(journal: Obj, sources: Record<string, JournalFieldSource>): void {
+/** 建议性字号（`advisories`，不是 override 字段）：按角色删掉 / 换上一条。同一角色只留一条。 */
+function setAdvisory(journal: Obj, role: string, advisory: Obj | null, check: unknown = ADVISORY_CHECK): void {
+  const list = (Array.isArray(journal.advisories) ? (journal.advisories as Obj[]) : []).filter(
+    (a) => !(a.check === check && a.role === role),
+  )
+  if (advisory) list.push(advisory)
+  if (list.length) journal.advisories = list
+  else delete journal.advisories
+}
+
+function stripV2(journal: Obj, sources: Record<string, JournalFieldSource>, label: string): void {
   for (const [path, entry] of Object.entries(sources)) {
     if (!isV2Source(entry)) continue
+    // 建议性字号的效果在 advisories 里（不在 path 上）：撤 v2 时一并撤；之前有 v1 的同一项就换回 v1 那条
+    const role = ADVISORY_PATHS[path]
+    if (role) {
+      const prev = entry.overrides
+      setAdvisory(
+        journal,
+        role,
+        prev && typeof prev.value === 'number'
+          ? { check: ADVISORY_CHECK, role, value_pt: prev.value, qualifier: prev.qualifier ?? 'exact', journal: label, quote: prev.quote }
+          : null,
+      )
+    }
     // 这一项当初抬出来的严重级别（不是用户写的）一并撤掉
     const bumped = entry.v2Severity?.check
     if (bumped && isObj(journal.severity)) {
@@ -300,10 +324,15 @@ export function applyV2(binding: Binding, patch: V2Patch | null): Binding {
   if (!patch || !binding.journalRef) return binding
   const journal = structuredClone((binding.journal ?? {}) as Obj)
   const sources = structuredClone(binding.journalSources ?? {}) as Record<string, JournalFieldSource>
-  stripV2(journal, sources)
+  const label = binding.journalRef.label ?? ''
+  stripV2(journal, sources, label)
   if (Object.keys(patch.rules).length) {
     const mini = miniCatalog(patch)
     const fragment = journalOverride('v2', mini) as unknown as Obj
+    // 建议性字号：按角色换掉同一角色的旧条目（别的角色、字体建议保留），期刊名写所选期刊（不是合成目录的「v2」）
+    const v2Advisories = Array.isArray(fragment.advisories) ? (fragment.advisories as Obj[]) : []
+    delete fragment.advisories
+    for (const a of v2Advisories) setAdvisory(journal, String(a.role ?? ''), { ...a, journal: label }, a.check)
     const fresh = journalSources('v2', mini)
     // 绑定里已显式写的严重级别（含降级）优先：v2 只在用户没写过时才抬，与 `journals.overrideOf` 同一口径
     const sev = isObj(fragment.severity) ? (fragment.severity as Obj) : null
