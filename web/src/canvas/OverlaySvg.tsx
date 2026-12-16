@@ -32,8 +32,9 @@ import {
   type ViewTransform,
 } from '@/store/viewportStore'
 import { useDisplayedExactManifest } from '@/store/mountedSvgStore'
-import type { CanvasObject, LinearObject, PanelObject } from '@/types/document'
-import { isLinear, lineEndpoints, objectRotation } from '@/types/document'
+import type { CanvasObject, LinearObject, PanelObject, PathObject } from '@/types/document'
+import { pathToMm } from '@/lib/pathEdit'
+import { isLinear, isSegmentPath, lineEndpoints, objectRotation } from '@/types/document'
 import {
   guardStale,
   removeLineBend,
@@ -56,6 +57,7 @@ import { IssueElementHighlight, IssueOverlay } from './IssueOverlay'
 import { ReviewOverlay } from './ReviewOverlay'
 import { GeometryOutline } from './GeometryOutline'
 import { AnchorEdit, AnchorMarquee, PenDraft } from './PathEditOverlay'
+import { startSegmentEndpointDrag } from './pathEditDrag'
 import { GradientHandles } from './GradientHandles'
 import { pathTextFrame, usePathTextGlyphStore } from '@/store/pathTextGlyphStore'
 import { PathTextHandles } from './PathTextHandles'
@@ -373,6 +375,7 @@ export function OverlaySvg() {
             />
           ))}
           {isLinear(single) && <LinearEndpoints obj={single} t={t} />}
+          {isSegmentPath(single) && <SegmentEndpoints path={single} t={t} />}
         </g>
       )}
 
@@ -666,16 +669,53 @@ function LinearEndpoints({ obj, t }: { obj: LinearObject; t: ViewTransform }) {
   return (
     <>
       {pts.map((p) => (
-        <circle
-          key={p.key}
-          data-endpoint={p.key}
-          cx={p.x}
-          cy={p.y}
-          r={4.5}
-          stroke={SEL}
-          strokeWidth={1}
-          style={{ fill: 'var(--handle-fill)', pointerEvents: 'all', cursor: 'crosshair' }}
-          onPointerDown={(e) => startEndpointDrag(e, obj.id, p.key)}
+        <EndpointDot key={p.key} hook={{ 'data-endpoint': p.key }} x={p.x} y={p.y} onPointerDown={(e) => startEndpointDrag(e, obj.id, p.key)} />
+      ))}
+    </>
+  )
+}
+
+/** 端点圆形手柄（画法唯一一份：箭头 / 直线与线段路径共用） */
+function EndpointDot({
+  x,
+  y,
+  hook,
+  onPointerDown,
+}: {
+  x: number
+  y: number
+  hook: Record<`data-${string}`, string>
+  onPointerDown: (e: React.PointerEvent) => void
+}) {
+  return (
+    <circle
+      {...hook}
+      cx={x}
+      cy={y}
+      r={4.5}
+      stroke={SEL}
+      strokeWidth={1}
+      style={{ fill: 'var(--handle-fill)', pointerEvents: 'all', cursor: 'crosshair' }}
+      onPointerDown={onPointerDown}
+    />
+  )
+}
+
+/**
+ * 线段路径（单个开放子路径、两个锚点，`isSegmentPath`）的两个端点圆圈：与箭头 / 直线同一套（`EndpointDot`），
+ * 拖 = 只移动这一个锚点（`startSegmentEndpointDrag`）。方块手柄留给锚点编辑。在外层 spin 组里（锚点在未旋转空间）。
+ */
+function SegmentEndpoints({ path, t }: { path: PathObject; t: ViewTransform }) {
+  const nodes = pathToMm(path)[0]?.nodes ?? []
+  return (
+    <>
+      {nodes.map((n, i) => (
+        <EndpointDot
+          key={i}
+          hook={{ 'data-segment-endpoint': String(i) }}
+          x={mmToViewX(n.p[0], t)}
+          y={mmToViewY(n.p[1], t)}
+          onPointerDown={(e) => startSegmentEndpointDrag(e, path, i)}
         />
       ))}
     </>
