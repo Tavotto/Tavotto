@@ -427,13 +427,23 @@ document.addEventListener('pointerdown', e => {
   const now = performance.now();
   state.hit = e.isTrusted && hit(e.target) && !blocked() && 0 < e.timeStamp && e.timeStamp <= now;
   if (!state.hit) return;
+  // Keep the full event-to-field clock. The split distinguishes a delayed
+  // input, a busy first frame and an inspector that mounts several frames later.
+  state.deliveryMs = now - e.timeStamp;
+  state.frames = 0;
+  document.addEventListener('pointerup', up => {
+    if (up.isTrusted && up.pointerId === e.pointerId) state.upMs = performance.now() - e.timeStamp;
+  }, {capture:true, once:true});
   const sample = () => {
+    state.frames++;
+    if (state.frames === 1) state.firstFrameMs = performance.now() - e.timeStamp;
     const field = document.querySelector(prop);
     if (blocked()) {
       state.hit = false;
     } else if (field?.getBoundingClientRect().width && field.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) {
       state.at = performance.now();
       state.responseMs = state.at - e.timeStamp;
+      requestAnimationFrame(() => { state.nextFrameMs = performance.now() - e.timeStamp; });
     } else if (performance.now() - now < 5000) {
       requestAnimationFrame(sample);
     } else {
@@ -503,12 +513,20 @@ def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
         d.click_at(*point)
         selection = d.wait_js(
             """const s = window.__dwFirstSelection;
-            return s?.hit === false || s?.at ? s : null""",
+            return s?.hit === false || s?.nextFrameMs != null ? s : null""",
             timeout=10,
             what="first pointer down to visible title inspector",
         )
         row["selection"] = selection
         assert selection["hit"] and selection["at"] >= observed["first"]
+        assert selection["frames"] >= 1
+        assert (
+            0
+            <= selection["deliveryMs"]
+            <= selection["firstFrameMs"]
+            <= selection["responseMs"]
+            <= selection["nextFrameMs"]
+        )
         row["stage"] = "verify build"
         _prove_install(desktop_app, d, row)
         row["stage"] = "autosave"
