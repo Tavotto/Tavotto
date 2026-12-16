@@ -623,6 +623,7 @@
     "change_plan_script_no_preview": "修改后的脚本无法在副本中预览，因此未给出方案，你的脚本未被改动。",
     "change_plan_script_overreach": "Agent 越界改了项目里的文件，没有给出方案。",
     "change_plan_script_agent_failed": "Agent 未能完成运行，你的脚本未被改动。可以再试一次。",
+    "change_plan_script_agent_budget": "本次修改所需的处理量超出单次额度，脚本未作改动。可将要求拆分后分别发送。",
     "change_plan_script_unsupported": "当前连接暂时不能用来改脚本。",
     "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改。",
     "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",

@@ -242,6 +242,14 @@ def test_script_plan_carries_diff_and_images_and_never_touches_the_script(sc):
             {"status": "timeout", "outcome": "failed", "error": "timeout"},
             "change_plan_script_agent_failed",
         ),
+        (
+            {"status": "failed", "outcome": "failed", "error": "agent_budget"},
+            "change_plan_script_agent_budget",
+        ),
+        (
+            {"status": "failed", "outcome": "failed", "error": "agent_max_turns"},
+            "change_plan_script_agent_budget",
+        ),
     ],
 )
 def test_script_plan_failures_have_stable_codes_and_leave_the_script_alone(sc, outcome, code):
