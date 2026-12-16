@@ -212,11 +212,6 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
           </p>
         )}
         {entry.notice && <p className="text-xs text-ink-3" data-change-plan-notice={entry.notice}>{cp(entry.notice === 'revise_stale' ? 'card.reviseStale' : entry.notice === 'apply_failed' ? (script ? 'card.applyFailedScript' : 'card.applyFailed') : script ? 'card.undoFailedScript' : 'card.undoFailed')}</p>}
-        {status === 'ready' && !generating && !ask && incomplete && (
-          <p className="text-xs leading-[1.55] text-ink-3 [text-wrap:pretty]" data-change-plan-incomplete={plan?.incomplete?.reason}>
-            {cp('card.incomplete')}
-          </p>
-        )}
         {status === 'ready' && !generating && incomplete && entry.reviseError && (
           <p className="text-xs text-ink-3" data-change-plan-continue-error={entry.reviseError.code}>
             {failureText(entry.reviseError.code, entry.reviseError.params)}
@@ -253,14 +248,19 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                     {cp('card.continue')}
                   </Button>
                 )}
-                {!!entry.afterSrc && (
-                  <Button variant={incomplete ? 'secondary' : primary} size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
+                {!!entry.afterSrc && !incomplete && (
+                  <Button variant={primary} size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
                     {cp('card.view')}
                   </Button>
                 )}
                 <Button variant="secondary" size="md" className={btn} onClick={() => void store().apply(entry.key)} disabled={entry.scriptBusy || vectorCannotApply(entry)} data-change-plan-apply>
                   {cp(incomplete ? 'card.applyDone' : 'card.applyNow')}
                 </Button>
+                {!!entry.afterSrc && incomplete && (
+                  <Button variant="ghost" size="md" className={btn} onClick={() => store().openDialog(entry.key)} data-change-plan-view>
+                    {cp('card.view')}
+                  </Button>
+                )}
                 {reviseEntry && !!entry.afterSrc && (
                   <ReviseLock>
                     <Button variant="ghost" size="md" className={reviseBtn} title={cp('card.markRevise')} onClick={() => store().openDialog(entry.key, { view: 'annotate' })} data-change-plan-mark>

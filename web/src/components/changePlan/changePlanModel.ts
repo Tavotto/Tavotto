@@ -565,7 +565,8 @@ export function summaryLine(e: PlanEntry): string {
   const covered = coverageLine(e)
   if (covered && e.kind !== 'vector') return covered
   const script = scriptInfo(e)
-  if (script) return cp('card.summaryScript', { added: script.added, removed: script.removed })
+  // 接力停下、只做完一部分（ADR 0243 §六 25）：同一行改说「已完成部分」，不另加第二行
+  if (script) return cp(e.plan?.incomplete ? 'card.summaryScriptIncomplete' : 'card.summaryScript', { added: script.added, removed: script.removed })
   const t = planTally(e)
   // 数量带单位的短语（「5 处」「1 place」）由各自的复数键出，句子里只放短语
   const places = placesPhrase(t.places)
