@@ -20,12 +20,12 @@ const q = (sel: string) => document.querySelector<HTMLElement>(sel)
 const item = (facts: AiDataFacts | null) => ({
   id: 'a', title_code: 'ranking_points', why_code: 'ranking_points', recommended: false, unplotted: { count: 0, code: null }, thumbnail_url: '/t/a', thumbnail_status: 'pending' as const, ...(facts ? { facts } : {}),
 })
-const show = async (facts: AiDataFacts | null) => {
+const show = async (facts: AiDataFacts | null, extra: { replicates?: 'merged' | 'split' | null } = {}) => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
   const items = candidatesFromResponse([item(facts)], 'pa')
-  await act(async () => root.render(<TooltipProvider><CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} /></TooltipProvider>))
+  await act(async () => root.render(<TooltipProvider><CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} {...extra} /></TooltipProvider>))
 }
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -47,6 +47,13 @@ describe('依据默认收起', () => {
     expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 6 行绘制，每行一个点。')
     await act(async () => toggle.click())
     expect(q('[data-candidate-basis]')!.hidden).toBe(true)
+  })
+
+  it('依据行里有行内操作（如「分别绘制」）：照常展开、不出「依据」按钮——要点的东西不能藏', async () => {
+    await show({ rows: 6, drawn: 6, groups: null, n_min: null, n_max: null, x_values: null }, { replicates: 'merged' })
+    expect(q('[data-candidate-basis-toggle]')).toBeNull()
+    expect(q('[data-candidate-basis]')!.hidden).toBe(false)
+    expect(q('[data-candidate-replicates]')).not.toBeNull()
   })
 
   it('没有依据（没有 facts）：不出「依据」按钮', async () => {
