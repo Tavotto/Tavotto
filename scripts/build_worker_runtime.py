@@ -851,6 +851,12 @@ def engine_bytecode(python: Path, work: Path, toc) -> list[tuple[str, str, str]]
     ]
     if not sources:
         raise BuildError("冻结包没有可供 worker 加载的引擎源码")
+    return _checked_bytecode(python, work, sources, "引擎")
+
+
+def _checked_bytecode(
+    python: Path, work: Path, sources: list[tuple[str, str]], label: str
+) -> list[tuple[str, str, str]]:
     code = """
 import importlib.util, json, os, py_compile, sys
 entries = []
@@ -869,12 +875,58 @@ sys.stdout.buffer.write(json.dumps(entries).encode("ascii"))
         timeout=120,
     )
     if proc.returncode:
-        raise BuildError(f"引擎预编译失败：{proc.stderr.decode('utf-8', 'replace')}")
+        raise BuildError(f"{label}预编译失败：{proc.stderr.decode('utf-8', 'replace')}")
     return [(name, src, "DATA") for name, src in json.loads(proc.stdout)]
 
 
+def _startup_stdlib_modules(python: Path) -> list[Path]:
+    """用目标解释器量出 Matplotlib 体检实际加载的标准库文件。"""
+    code = """
+import json, sys
+import matplotlib
+print(json.dumps(sorted({
+    mod.__file__ for name, mod in tuple(sys.modules.items())
+    if name.partition('.')[0] in sys.stdlib_module_names
+    and getattr(mod, '__file__', None)
+})))
+"""
+    # 空工作目录、隔离搜索路径与字体缓存，避开构建机项目和用户 site。
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "MPLCONFIGDIR": tmp, "MPLBACKEND": "Agg"}
+        env.pop("MATPLOTLIBRC", None)
+        proc = subprocess.run(
+            [str(python.absolute()), "-I", "-B", "-c", code],
+            cwd=tmp,
+            env=env,
+            capture_output=True,
+            timeout=300,
+        )
+    if proc.returncode:
+        raise BuildError(f"标准库启动探测失败：{proc.stderr.decode('utf-8', 'replace')[-800:]}")
+    return [Path(p) for p in json.loads(proc.stdout)]
+
+
+def _precompile_stdlib(python: Path, out: Path, site: Path) -> int:
+    root = out.resolve()
+    stdlib = site.parent.resolve()
+    packages = site.resolve()
+    sources = []
+    for path in sorted({p.resolve() for p in _startup_stdlib_modules(python)}):
+        if (
+            path.is_relative_to(root)
+            and path.is_relative_to(stdlib)
+            and not path.is_relative_to(packages)
+            and path.suffix == ".py"
+            and path.is_file()
+        ):
+            sources.append((str(path.relative_to(root)), str(path)))
+    if not sources:
+        raise BuildError("内置解释器没有从自己的标准库加载任何启动模块")
+    return len(_checked_bytecode(python, root, sources, "标准库"))
+
+
 def precompile(out: Path, target: dict) -> str:
-    """把 site-packages 的 .py 预编译成 .pyc 随包发出。
+    """把 site-packages 和 macOS 首开用到的标准库源码预编译成 .pyc 随包发出。
 
     运行时 worker 是带 `-B` 起的（安装目录一个字节都不写，见
     engine/runtime.child_args）；`-B` 只禁止**写** .pyc，读现成的不受影响。
@@ -884,7 +936,8 @@ def precompile(out: Path, target: dict) -> str:
     macOS 上还多一层：`.app` 是签过名的，运行时往里写 `__pycache__` 会
     **当场破坏代码签名**，用户下次启动看到的是「应用已损坏」。
 
-    invalidation_mode 用 **UNCHECKED_HASH**：默认的时间戳模式依赖源文件的
+    第三方包沿用 **UNCHECKED_HASH**。标准库和引擎采用 **CHECKED_HASH**。
+    默认的时间戳模式依赖源文件的
     mtime，而安装程序解压、杀毒软件扫描、dmg 拷贝都可能改动它——一旦对不上，
     .pyc 会被判为过期，`-B` 又不让重写，于是每次启动都白编译一遍。
     哈希模式与 mtime 无关。
@@ -921,6 +974,11 @@ def precompile(out: Path, target: dict) -> str:
         raise BuildError("预编译失败：\n" + (proc.stdout or "") + (proc.stderr or ""))
     n = sum(1 for _ in site.rglob("*.pyc"))
     log(f"✓ 预编译 {n} 个 .pyc（{proc.stdout.strip()}）——运行时可以带 -B 起，安装目录零写入")
+    if target["kind"] == KIND_MACOS:
+        # Windows 的标准库在嵌入式解释器的 zip 内，只有 macOS 随包带源码。
+        count = _precompile_stdlib(python, out, site)
+        log(f"✓ 预编译 {count} 个启动时使用的标准库模块")
+        return f"unchecked-hash:{n},stdlib-checked-hash:{count}"
     return f"unchecked-hash:{n}"
 
 
