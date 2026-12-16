@@ -75,11 +75,7 @@ describe('项目选择页的通知轨（#1040 B1）', () => {
       load: vi.fn(() => Promise.resolve()),
     } as never)
     await act(async () => {
-      root.render(
-        <TooltipProvider>
-          <App />
-        </TooltipProvider>,
-      )
+      root.render(<App />)
     })
     expect(document.querySelector('[data-pro-page]')).toBeNull()
     await act(async () => {
