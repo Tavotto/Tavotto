@@ -353,7 +353,7 @@ export function PrepareThread() {
           )}
         </p>
       )}
-      <div className="mt-1 pl-[18px]"><PrivacyNote kind="send" auto={sess?.auto === true} /></div>
+      <div className="mt-0.5"><PrivacyNote kind="send" auto={sess?.auto === true} /></div>
     </div>
   )
 }

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Details, Summary } from '@/components/ui/Details'
+import { Popover } from '@/components/ui/Popover'
+import { ChevronRight, Lock } from '@/components/ui/icons'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 
@@ -23,20 +25,43 @@ export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boole
   useEffect(() => {
     if (auto) setOpen(true)
   }, [auto])
+  // 输入框下只留一行入口（锁 + 「发送给 AI 的内容」，与输入框文字同一条左缘）；原文在小浮层里，一字不改。
+  // 第一次看到 / 自动启动时浮层自己打开（ADR 0215 「第一次自动展开」的条件照旧），不抢输入框焦点；点外面或再点入口收起 = 看过
+  // 浮层与输入框同宽、同一条左缘：盖住下面整行表单，不把「期刊 / 横轴」的标签切成半个字
+  const wrap = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState(320)
+  useEffect(() => {
+    if (open && wrap.current) setW(wrap.current.clientWidth)
+  }, [open])
   return (
-    <Details
-      data-prepare-privacy={kind}
+    <div ref={wrap} className="w-full">
+    <Popover
       open={open}
-      onToggle={(e) => {
-        const now = e.currentTarget.open
+      onOpenChange={(now) => {
         setOpen(now)
         if (!now) usePrepareNoticeStore.getState().markSeen()
       }}
+      align="start"
+      side="bottom"
+      width={w}
+      keepFocus
+      className="px-4 py-3.5"
+      trigger={
+        <button
+          type="button"
+          data-prepare-privacy={kind}
+          data-prepare-privacy-entry
+          aria-expanded={open}
+          className="inline-flex h-6 items-center gap-1 rounded text-xs text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
+        >
+          <Lock size={ICON_SIZE.xs} aria-hidden />
+          {t('dataFigureV2.privacy.entry')}
+          <ChevronRight size={ICON_SIZE.xs} aria-hidden className={open ? 'rotate-90 transition-transform duration-base ease-standard' : 'transition-transform duration-base ease-standard'} />
+        </button>
+      }
     >
-      <Summary data-prepare-privacy-entry className="-ml-1 w-fit text-xs text-ink-3 hover:text-ink-2">
-        {t('dataFigureV2.privacy.entry')}
-      </Summary>
-      <p className="mt-1 text-xs leading-[1.5] text-ink-3">{t(`dataFigureV2.privacy.${key}`)}</p>
-    </Details>
+      <p data-prepare-privacy-text className="text-sm leading-[1.6] text-ink-2">{t(`dataFigureV2.privacy.${key}`)}</p>
+    </Popover>
+    </div>
   )
 }
