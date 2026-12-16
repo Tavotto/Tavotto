@@ -6084,9 +6084,9 @@ export default interface Resources {
       "workdirRootConfirmTitle": "改为在项目根目录里运行？",
       "workdirSuggest": "如果脚本先检查文件在不在，或用专门的读取库读数据，这些在沙盒里找不到项目数据；可以改在脚本所在的目录运行。",
       "workdirSuggestButton": "改为在脚本目录里运行",
-      "workdirTip_project": "在脚本所在目录运行；相对路径写出的文件会落进项目目录。",
-      "workdirTip_project_root": "在项目根目录运行；相对路径写出的文件会落进项目目录。",
-      "workdirTip_sandbox": "写出的文件不会碰项目；读相对路径的数据时回退到脚本目录。",
+      "workdirTip_project": "在脚本所在目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_project_root": "在项目根目录运行；相对路径写出的文件会保存到项目目录。",
+      "workdirTip_sandbox": "写出的文件不会影响项目；读取相对路径的数据时回退到脚本目录。",
       "writeBackFutureNotice": "这张图里有用更新版本做的修改，这一版写不回去，原文件没动。",
       "writeBackMultipagePdfExport": "导出",
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
