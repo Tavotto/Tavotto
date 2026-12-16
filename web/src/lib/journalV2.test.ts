@@ -304,6 +304,26 @@ describe('v2-only 期刊（选刊列表，ADR 0155 §14）', () => {
     expect(JSON.stringify(binding)).not.toContain('Line art')
   })
 
+  it('v2 折出了栏宽（维护者 2026-12-16 起按栏折）：选刊时页宽跟到最近一栏；没折出栏宽 = 页宽不动', () => {
+    const rule = (value: number) => ({ value, src: 'v2:s1:journal', quote: 'One column width', qualifier: 'exact', strength: 'unspecified', stage: 'any' }) as unknown as V2Patch['rules'][string]
+    const cols = patch({ rules: { 'widths_mm.single': rule(88.9), 'widths_mm.double': rule(182) } })
+    expect(pickV2OnlyJournal(entry('zz-only'), cols, { pageW: 85 }).pageW).toBe(88.9)
+    expect(pickV2OnlyJournal(entry('zz-only'), cols, { pageW: 170 }).pageW).toBe(182)
+    expect(pickV2OnlyJournal(entry('zz-only'), patch(), { pageW: 85 }).pageW).toBeNull()
+  })
+
+  it('建议字号（advisories）：期刊名写所选期刊；v2 撤掉这条后重开项目，建议一并撤掉；重复叠加幂等（Codex #3008 P2）', () => {
+    const font = { value: 9, src: 'v2:s1:journal', quote: 'about 9-10 points', qualifier: 'recommended', strength: 'recommended', stage: 'any' } as unknown as V2Patch['rules'][string]
+    const withFont = patch({ rules: { ...patch().rules, min_effective_font_size_pt: font } })
+    const { binding } = pickV2OnlyJournal(entry('zz-only'), withFont, { pageW: 85 })
+    const adv = (binding.journal as { advisories?: { role: string; value_pt: number; journal: string }[] }).advisories
+    expect(adv?.map((a) => [a.role, a.value_pt, a.journal])).toEqual([['body_min', 9, 'Label zz-only']])
+    expect(applyV2(binding, withFont)).toBe(binding)
+    const withdrawn = applyV2(binding, patch())
+    expect((withdrawn.journal as { advisories?: unknown }).advisories).toBeUndefined()
+    expect(Object.keys(withdrawn.journalSources!)).toEqual(['min_raster_dpi'])
+  })
+
   it('v2 没有任何无条件事实：绑定照样建（只有中性底），不编造规则', () => {
     const { binding } = pickV2OnlyJournal(entry('zz-only'), patch({ rules: {}, sources: {}, confirm: [] }), { pageW: 85 })
     expect(binding.journalRef?.id).toBe('zz-only')

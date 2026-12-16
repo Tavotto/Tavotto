@@ -20,12 +20,20 @@ from __future__ import annotations
 from typing import Any
 
 from .check_catalog import (
+    V2_COLUMN_FOLD_CONDITION_KEY,
+    V2_COLUMN_FOLD_PATHS,
+    V2_COLUMN_FOLD_QUALIFIER,
+    V2_COLUMN_FOLD_RELATION,
+    V2_COLUMN_FOLD_SUBJECT,
+    V2_COLUMN_FOLD_UNITS,
     V2_CONFIRM_LISTS,
     V2_CONFIRM_RELATIONS,
     V2_CONFIRM_UNITS,
     V2_EXTRA_LISTABLE,
     V2_FOLDABLE,
     V2_FONT_FAMILY_FOLD_STRENGTHS,
+    V2_FONT_INTERVAL_FOLD,
+    V2_FONT_INTERVAL_TARGET,
     V2_KIND_FOLD_CONDITION_KEY,
     V2_KIND_FOLD_PATHS,
     V2_KIND_FOLD_QUALIFIER,
@@ -96,6 +104,51 @@ def _kind_floor(fact: dict) -> tuple[str, float | int] | None:
     if not _number(value):
         return None
     return V2_KIND_FOLD_PATHS[kind], value
+
+
+def _column_width(fact: dict) -> tuple[str, float] | None:
+    """按栏的成图宽度（维护者 2026-12-16）→ (widths_mm.single / .double, 毫米数)；不符合就是 None。
+
+    只认：主语 / 比较对（width eq）、单位在换算表里（mm / in，in × 25.4、保留 1 位）、没有 `condition_text`、
+    `conditions` **只有**一个键 column 且值是 single / double（1.5 栏、带文章类型等别的条件一律不折）。"""
+    if (
+        fact.get("subject") != V2_COLUMN_FOLD_SUBJECT
+        or fact.get("relation") != V2_COLUMN_FOLD_RELATION
+    ):
+        return None
+    factor = V2_COLUMN_FOLD_UNITS.get(fact.get("unit"))
+    if factor is None or fact.get("condition_text") or not _number(fact["value"]):
+        return None
+    conditions = fact.get("conditions")
+    if not isinstance(conditions, dict) or set(conditions) != {V2_COLUMN_FOLD_CONDITION_KEY}:
+        return None
+    column = conditions[V2_COLUMN_FOLD_CONDITION_KEY]
+    if not isinstance(
+        column, str
+    ):  # 结构化条件（{relation, value} / 列表）不折，也不能拿去查表（不可哈希）
+        return None
+    path = V2_COLUMN_FOLD_PATHS.get(column)
+    if path is None:
+        return None
+    # 统一保留 1 位、整数写成 int：182 mm 与 7.165 in（= 182.0 mm）是同一个值，不能因 repr 不同判成冲突
+    mm = round(fact["value"] * factor, 1)
+    return path, (int(mm) if mm == int(mm) else mm)
+
+
+def _font_interval_floor(fact: dict) -> float | int | None:
+    """字号区间的下界（维护者 2026-12-16「约 9–10 pt」按「建议 9 pt」）：font_size interval、pt、无条件、含下界。"""
+    if (fact.get("subject"), fact.get("relation"), fact.get("unit")) != V2_FONT_INTERVAL_FOLD:
+        return None
+    if not _unconditional(fact):
+        return None
+    value = fact["value"]
+    if not (
+        isinstance(value, dict)
+        and value.get("lower_inclusive") is True
+        and _number(value.get("lower"))
+    ):
+        return None
+    return value["lower"]
 
 
 def _listable(fact: dict) -> bool:
@@ -193,6 +246,17 @@ def fold(bundle: dict) -> dict:
         floor = _kind_floor(fact)
         if floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
             candidates.setdefault(floor[0], []).append((fact, V2_KIND_FOLD_QUALIFIER, floor[1]))
+            continue
+        column = _column_width(fact)
+        if column is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            candidates.setdefault(column[0], []).append((fact, V2_COLUMN_FOLD_QUALIFIER, column[1]))
+            continue
+        font_floor = _font_interval_floor(fact)
+        if font_floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            # 只作建议（qualifier recommended → advisories body_min），不是判据
+            candidates.setdefault(V2_FONT_INTERVAL_TARGET[0], []).append(
+                (fact, V2_FONT_INTERVAL_TARGET[1], font_floor)
+            )
             continue
         key = (fact["subject"], fact["relation"], fact.get("unit"))
         target = FOLDABLE.get(key)

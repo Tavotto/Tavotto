@@ -195,12 +195,20 @@ function journalFieldValue(
   // 宽度容差是工具的判据参数、推荐导出分辨率期刊没写就按 600 推荐（用户 2026-11-11 裁决）：都只写数，不说「未规定」
   if (fromJournal || PLAIN_WHEN_SILENT.has(f.path)) return formatValue(raw, f.unit)
   if (f.path === 'min_effective_font_size_pt') {
-    const advice = (profile.advisories as { role?: string; value_pt?: number }[] | undefined)?.find((a) => a.role === 'body_min')
-    if (advice?.value_pt != null) return `${st('unspecified')} · ${st('adviceHint', { pt: advice.value_pt })}`
+    const advice = bodyAdvice(profile)
+    // 期刊只给了建议值：直接写数，后面标「建议」（维护者 2026-12-16：有规定就不写「未规定」）；
+    // 「约 / 通常」（typical）不是建议，照旧「未规定 · 约 N pt」，与要求清单的「有要求」一致
+    if (advice?.value_pt != null && advice.qualifier === 'recommended') return `${formatValue(advice.value_pt, 'pt')} · ${st('adviceTag')}`
+    if (advice?.value_pt != null) return `${st('unspecified')} · ${st('typicalHint', { pt: advice.value_pt })}`
   }
   // 底里是 null（栏宽）或 0（字号下限）= 根本不检查，只说「未规定」
   if (raw === null || raw === undefined || raw === 0) return st('unspecified')
   return `${st('unspecified')} · ${st('defaultHint', { value: raw, unit: f.unit ?? '' }).trim()}`
+}
+
+/** 期刊的正文字号建议（advisories 的 body_min）；qualifier 区分「建议」与「约 / 通常」 */
+function bodyAdvice(profile: Record<string, unknown>): { value_pt?: number; qualifier?: string } | undefined {
+  return (profile.advisories as { role?: string; value_pt?: number; qualifier?: string }[] | undefined)?.find((a) => a.role === 'body_min')
 }
 
 function KeyRules({
@@ -231,21 +239,31 @@ function KeyRules({
         const raw = readPath(profile, f.path)
         // 最小字号 0 = 底规范（期刊底）没有硬性下限：说「未规定」，不露出底层的 0；期刊只给了建议值时在名字后小字提示
         const noFloor = key === 'minFont' && typeof raw === 'number' && raw <= 0
-        const advice = noFloor
-          ? (profile.advisories as { role?: string; value_pt?: number }[] | undefined)?.find((a) => a.role === 'body_min')
-          : undefined
+        const advice = noFloor ? bodyAdvice(profile) : undefined
+        // 「建议」直接写数（维护者 2026-12-16）；「约 / 通常」大数字照旧「未规定」，小字「约 N pt」
+        const recommended = advice?.value_pt != null && advice.qualifier === 'recommended'
         // 分辨率由中性底兜底（期刊没规定、或只给了建议值）：大数字「未规定」，小字写实际按多少检查
         const dpiFallback =
           journal && key === 'minDpi' && typeof raw === 'number' && journalSources?.min_raster_dpi?.affects !== 'preflight'
+        // 期刊另给了线稿的分辨率下限（ADR 0227）：小字补「线条图 N dpi」（与要求清单同词）
+        const lineArtRaw = key === 'minDpi' && journal ? readPath(profile, 'min_raster_dpi_line_art') : null
+        const lineArt = typeof lineArtRaw === 'number' && lineArtRaw > 0 ? lineArtRaw : null
         return (
-          <div key={key} className="flex min-w-0 flex-col-reverse gap-0.5">
-            <dt className="type-caption truncate">
+          <div key={key} className="flex min-w-0 flex-col-reverse justify-end gap-0.5">
+            <dt className="type-caption truncate whitespace-nowrap">
               {st(`field.${f.labelKey}`)}
-              {advice?.value_pt != null && <span data-key-rule-advice> · {st('adviceHint', { pt: advice.value_pt })}</span>}
+              {advice?.value_pt != null && (
+                <span data-key-rule-advice> · {recommended ? st('adviceTag') : st('typicalHint', { pt: advice.value_pt })}</span>
+              )}
               {dpiFallback && <span data-key-rule-default> · {st('defaultHint', { value: raw, unit: f.unit ?? '' })}</span>}
+              {lineArt != null && <span data-key-rule-line-art> · {st('lineArtHint', { value: lineArt })}</span>}
             </dt>
             <dd className="type-heading truncate tabular-nums">
-              {noFloor || dpiFallback ? st('unspecified') : formatValue(raw, f.unit)}
+              {recommended
+                ? formatValue(advice.value_pt!, 'pt')
+                : noFloor || dpiFallback
+                  ? st('unspecified')
+                  : formatValue(raw, f.unit)}
             </dd>
           </div>
         )

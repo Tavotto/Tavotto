@@ -3012,7 +3012,7 @@ export default interface Resources {
       }
     },
     "profiles": {
-      "adviceHint": "建议 {{pt}} pt",
+      "adviceTag": "建议",
       "binding": {
         "builtinDefault": "通用可读性",
         "current": "当前项目使用",
@@ -3106,6 +3106,7 @@ export default interface Resources {
         "spec": "规范库",
         "style": "样式库"
       },
+      "lineArtHint": "线条图 {{value}}",
       "more": "更多操作",
       "name": "名称",
       "new": "新建",
@@ -3131,6 +3132,7 @@ export default interface Resources {
       "saved": "已保存「{{name}}」",
       "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
       "snapshotTitle": "本项目实际检查的规则",
+      "typicalHint": "约 {{pt}} pt",
       "unnamed": "未命名",
       "unset": "未设置",
       "unspecified": "未规定",

@@ -311,3 +311,21 @@ Agent 宿主（Codex / Claude Code 插件、MCP 等）与 app 走**同一套接�
 （页面绝对 pt，不乘缩放；没有描边的对象不带这个字段、不判；等于下限不报），严重级别与期刊抬级照旧，文案另一句（`canvasLineWidthBelowMin`）；检查标题由「数据线太细」改为「线条太细」。
 两侧同源：`engine/preflight.py` `CANVAS_STROKE_TYPES` / `_check_canvas_strokes` ↔ `web/src/lib/preflight.ts` `CANVAS_STROKE_TYPES` / `checkCanvasStrokes`，golden `canvas-line-width-*`。
 已绑定期刊、画布上有细线条的旧排版会多出这类提示。
+
+**修订（2026-12-16，维护者拍板「按你说的办」）：没写语气的规定也折、按栏宽度折成栏宽、字号区间下界作建议。** 起因：IEEE 刊上线后设置页四个大数字全是「未规定」——
+IEEE 原文是「彩色/灰度 >300 dpi」「线稿 >600 dpi」「One column width: 88.9 mm」「约 9–10 pt」，按 §14 第 1 条要么带条件、要么没有语气，一条都折不进预检。
+维护者四条裁决（原话「按你说的办」，针对下面四条）：
+1. IEEE「彩色/灰度 >300」当作所有位图的下限 300，另加「线稿 ≥600」（数据侧 rev32 去掉这条事实的色彩模式条件，派生说明里记裁决；只影响 IEEE 这类把位图只分成彩色/灰度与黑白线稿两类的出版社）。
+2. 「black and white line art」认作线稿（`image_kind: line_art`），「one column / two columns」认作单栏 / 双栏（`column: single / double`）。
+3. 字号「约 9–10 pt」按「建议 9 pt」提示：大数字直接写「9 pt」、旁标小字「建议」，不再「未规定 · 建议 N pt」；只有原文语气是「约 / 通常」（typical）的照旧「未规定 · 约 N pt」。
+4. 新选 IEEE 时页宽跟到单栏 / 双栏；已选过 IEEE 的旧项目只是检查生效（§14 第 4 条自动叠加），不自动改页宽。
+
+引擎侧（常量出自 `check_catalog.yaml` 的 `engine_v2_binding`，判据改动）：
+- `prescriptive` 加 `unspecified`：原文没说必须 / 建议、但写成规定的，也按 §14 第 1 条折（无条件、方向相符）；按图类的下限（ADR 0227 §五）同样。示例 / 允许 / 通常照旧不折。全库只多 6 本 Wiley 刊的 `min_raster_dpi`（rev31 数据量）。
+- 新增 `foldable_by_column`：`width eq`、单位 mm / in（in × 25.4，保留 1 位）、`conditions` **只有**单值 `column`（single / double）、没有 `condition_text` → `widths_mm.single / .double`（exact，同 v1 栏宽）。1.5 栏、带别的条件、上限（`lte`）照旧进「需要你确认」。
+- 新增 `foldable_font_interval`：`font_size interval pt`、无条件、含下界 → 下界折成 `min_effective_font_size_pt`，qualifier `recommended`——按 §3b 只生成建议性提示（`advisories` body_min），不是判据。
+- 前端：v2-only 刊选刊时按折出的栏宽跟页宽（同 v1 `pickJournal` 的最近一栏），没折出栏宽 = 页宽不动。
+
+全部检查仍叠在 `journal-base-v1` 上，严重级别最多 warn（`SEVERITY_BUMP`），不拦导出。影响（rev32 数据、正式 fold 逐本对比）：164 / 1,182 本刊多出规则（IEEE 133 + IEEE Computer Society 25 + Wiley 6），没有规则消失或变值；IEEE 刊「需要你确认」里 505 行改由预检判。
+**旧客户端（1.0.0 / 1.0.1）**不认这几种折叠；rev32 数据去掉了这些事实的 `condition_text`，旧客户端的「需要你确认」行里不再写「单栏 / 双栏 / 线稿」（点开出处卡仍有原文）——rev32 的上线时机由维护者定。
+看护：`tests/golden/journal_v2_fold_vectors.json`（`unspecified-strength-folds`、`column-*`、`font-interval-*`、`kind-unspecified-strength-folds`）、`tests/test_journalfacts_fold.py`、`tests/test_check_catalog.py` 钉值。
