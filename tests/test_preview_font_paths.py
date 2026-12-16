@@ -69,3 +69,20 @@ def test_hidden_legend_still_repositions_without_painting_scratch_pixels(counts)
     facts = counts["legend"]
     assert facts["control"] > 0 and facts["moved"]
     assert facts["painted"] == 0 and facts["same"]
+
+
+def test_covered_latin_text_does_not_open_unused_fallback_faces(counts):
+    facts = counts["primary_only"]
+    assert facts["candidates"] >= 3
+    assert facts["names"] == {"face": "DejaVu Sans"}
+    assert facts["source"] == "DejaVu Sans" and not facts["cjk"]
+    assert facts["scan"] == [[], [], []]
+    assert facts["primary"] > 0
+    assert facts["other"] == 0
+
+
+def test_each_missing_character_starts_at_the_first_readable_fallback(counts):
+    facts = counts["fallback"]
+    assert facts["name"] == {"face": "Latin"}
+    assert facts["scan"] == [["丙"], [], ["B", "A"]]
+    assert facts["sources"] == {"face_src": ["Latin", 0], "cjk_src": ["B", 2]}

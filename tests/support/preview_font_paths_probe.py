@@ -6,6 +6,8 @@ import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/tavotto/engine"))
 
@@ -139,6 +141,56 @@ def size_resolution():
     return facts
 
 
+def primary_only():
+    """Count real face lookups, including cache hits that stat a file."""
+    family = ["DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono"]
+    paths = manifest._resolved_font_paths(family)
+    visited = []
+
+    def trace(frame, event, arg):
+        if event == "call" and frame.f_code is manifest._ft_font.__code__:
+            visited.append((frame.f_locals["path"], frame.f_locals["face_index"]))
+
+    previous = sys.getprofile()
+    sys.setprofile(trace)
+    try:
+        names = manifest.font_faces("Rate", family, None)
+        scan = manifest._glyph_scan("Rate", family)
+        sources = manifest.face_sources("Rate", family)
+    finally:
+        sys.setprofile(previous)
+    return {
+        "candidates": len(set(paths)),
+        "primary": visited.count(paths[0]),
+        "other": sum(pair != paths[0] for pair in visited),
+        "names": names,
+        "scan": scan,
+        "source": sources["face_src"]["family"],
+        "cjk": "cjk_src" in sources,
+    }
+
+
+def fallback_order():
+    """An unreadable first face, then two faces in a collection used out of order."""
+    paths = [("bad.ttf", 0), ("main.ttf", 0), ("other.ttc", 1), ("other.ttc", 2)]
+
+    def face(name, chars):
+        return SimpleNamespace(family_name=name, get_char_index=lambda cp: int(chr(cp) in chars))
+
+    faces = [None, face("Latin", "R"), face("A", "甲"), face("B", "乙")]
+    by_path = dict(zip(paths, faces))
+    with (
+        patch.object(manifest, "_resolved_font_paths", return_value=paths),
+        patch.object(manifest, "_ft_font", lambda path, index: by_path[path, index]),
+        patch.object(manifest, "_face_source", lambda path, index, ft: [ft.family_name, index]),
+    ):
+        return {
+            "name": manifest.font_faces("R", [], None),
+            "scan": manifest._glyph_scan("R乙甲丙", []),
+            "sources": manifest.face_sources("R乙甲丙", []),
+        }
+
+
 def main():
     original = fm.FontManager._find_fonts_by_props
     family = ["sans-serif", "DejaVu Serif"]
@@ -196,6 +248,8 @@ def main():
     facts["retained"] = retained(prop) == original(manager, prop)
     facts["legend"] = legend_layout()
     facts["resolution"] = size_resolution()
+    facts["primary_only"] = primary_only()
+    facts["fallback"] = fallback_order()
     try:
         with manifest.preview_font_paths():
             del fm.FontManager._find_fonts_by_props

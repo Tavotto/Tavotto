@@ -1688,6 +1688,14 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
     return [(str(f), font_face_index(f)) for f in found]
 
 
+def _readable_faces(families, file=None, props=None):
+    """按 Matplotlib 的顺序取可读的脸。只有真的要回退，才检查后面的字体文件。"""
+    for path, index in _resolved_font_paths(families, file, props):
+        font = _ft_font(path, index)
+        if font is not None:
+            yield path, index, font
+
+
 #: 「这个字符是不是中日韩」——码位判据，**与 `engine/preflight.py` 的 `_CJK`
 #: 同一个字符类**（那边是 Flask 侧、这边是 worker 侧，两个进程各持一份；
 #: `tests/test_cjk_figure_text.py` 看住两份字面相同）。它回答的是「这个字
@@ -1745,14 +1753,12 @@ def _glyph_scan(
     """
     if not isinstance(text, str) or not text.strip():
         return [], [], []
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if not fonts:
+    fonts = _readable_faces(families, file)
+    first = next(fonts, None)
+    if first is None:
         return [], [], []
-    primary, rest = fonts[0], fonts[1:]
+    primary = first[2]
+    rest = None
     gone: dict[str, None] = {}
     subst: dict[str, None] = {}
     cjk_faces: dict[str, None] = {}
@@ -1764,6 +1770,10 @@ def _glyph_scan(
             continue
         if primary.get_char_index(ord(ch)):
             continue
+        # 每个缺字都要从链头重新找。只在第一个缺字时读一次，不能把前一个字
+        # 已经问过的脸从下一个字的候选里删掉。
+        if rest is None:
+            rest = [face for _, _, face in fonts]
         face = next((f for f in rest if f.get_char_index(ord(ch))), None)
         if face is None:
             if len(gone) < MAX_MISSING_GLYPHS:
@@ -1836,28 +1846,25 @@ def face_sources(text: str, families, file=None, props=None, *, mathtext: bool =
 
     `props` = 文字的完整 `FontProperties`（带粗细 / 斜体等）：`fontweight='bold'` 的普通文字画的是 Bold 文件，
     身份必须是它。manifest 里调用方一律传；不传 = 只按族列表。"""
-    resolved = [
-        (p, i, ft)
-        for p, i in _resolved_font_paths(families, file, props)
-        if (ft := _ft_font(p, i)) is not None
-    ]
-    if not resolved:
+    resolved = _readable_faces(families, file, props)
+    first = next(resolved, None)
+    if first is None:
         return {}
     out: dict = {}
-    src = _face_source(*resolved[0])
+    src = _face_source(*first)
     if src is not None:
         out["face_src"] = src
     # mathtext 排的行不走回退链（见 `_glyph_scan`，逐行）：那几行里链尾的中文脸没画任何字；
     # 只看普通文字的行，那里画了汉字的脸才是真身份
     if isinstance(text, str) and text.strip():
-        primary, rest = resolved[0][2], resolved[1:]
+        primary = first[2]
         plain = "".join(
             line for line, math in (_math_lines(text) if mathtext else [(text, False)]) if not math
         )
         for ch in _MATH_SPAN.sub("", plain):
             if not _CJK_CHAR.match(ch) or primary.get_char_index(ord(ch)):
                 continue
-            hit = next((r for r in rest if r[2].get_char_index(ord(ch))), None)
+            hit = next((r for r in resolved if r[2].get_char_index(ord(ch))), None)
             if hit is not None:
                 cjk = _face_source(*hit)
                 if cjk is not None:
@@ -1987,23 +1994,15 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     `math_face` 没跟上，这一格就是最终产物里仍然混着 DejaVu 的原因。
     """
     out: dict = {}
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if fonts:
-        out["face"] = str(fonts[0].family_name)
+    first = next(_readable_faces(families, file), None)
+    if first is not None:
+        out["face"] = str(first[2].family_name)
     if isinstance(text, str) and _MATH_SPAN.search(text):
         if math_family == "custom":
             rm = str(mpl.rcParams.get("mathtext.rm") or "")
-            rm_fonts = [
-                f
-                for f in (_ft_font(p, i) for p, i in _resolved_font_paths(_pattern_families(rm)))
-                if f is not None
-            ]
-            if rm_fonts:
-                out["math_face"] = str(rm_fonts[0].family_name)
+            roman = next(_readable_faces(_pattern_families(rm)), None)
+            if roman is not None:
+                out["math_face"] = str(roman[2].family_name)
         else:
             face = _MATHTEXT_SET_FACES.get(str(math_family))
             if face:
