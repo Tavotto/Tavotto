@@ -4656,6 +4656,41 @@ def test_external_swap_of_an_untouched_target_still_409s_when_the_replay_self_wr
     assert pdf_path.read_bytes() == b"EXTERNAL"
 
 
+@pytest.mark.parametrize(
+    "bundled, args",
+    [(True, ["--wait-argv"]), (False, ["--wait-argv"]), (True, ["--script", "test.py"])],
+)
+def test_startup_import_order_is_limited_to_bundled_mac_handoff(tmp_path, bundled, args):
+    """Stop the actual worker at its first request for either native dependency."""
+    import sys
+
+    from tavotto.engine import runtime
+
+    probe = """
+import runpy, sys
+class Observe:
+    def find_spec(self, fullname, path, target=None):
+        if fullname in ("PIL.Image", "matplotlib"):
+            print(fullname)
+            raise SystemExit(0)
+
+sys.meta_path.insert(0, Observe())
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+raise RuntimeError("worker never requested either dependency")
+"""
+    flags = runtime.worker_args(bundled=bundled)
+    proc = subprocess.run(
+        [WORKER_PY, *flags, "-c", probe, str(pool.WORKER_PY), *args],
+        cwd=tmp_path,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    preload = sys.platform == "darwin" and bundled and args == ["--wait-argv"]
+    assert proc.stdout.strip() == (b"PIL.Image" if preload else b"matplotlib")
+
+
 def test_startup_argv_keeps_following_ping_and_defers_build_to_request(tmp_path):
     figs = tmp_path / "figures"
     figs.mkdir()

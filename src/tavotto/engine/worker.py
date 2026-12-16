@@ -320,6 +320,13 @@ bridgeboot.install_run_dll_directories()
 _CORETEXT_XOPTION = "tavotto_coretext"
 
 
+_WAIT_ARGV = "--wait-argv"
+
+
+def _waiting_for_startup_argv() -> bool:
+    return sys.argv[1:] == [_WAIT_ARGV]
+
+
 def _macos_font_probe():
     if sys.platform != "darwin" or _CORETEXT_XOPTION not in sys._xoptions:
         return contextlib.nullcontext()
@@ -327,6 +334,16 @@ def _macos_font_probe():
     catalog = bridgeboot.load_engine_modules(str(HERE), ("facemetadata",)).facemetadata
     return catalog.macos_font_probe(observe_faces=True)
 
+
+# 新拷贝的 macOS 包首次加载扩展库耗时较长。让空白进程先加载绘图库必需的
+# Pillow，和同时进行的环境体检（先加载 NumPy）错开。普通 worker 保持原顺序。
+if (
+    sys.platform == "darwin"
+    and sys.dont_write_bytecode
+    and _CORETEXT_XOPTION in sys._xoptions
+    and _waiting_for_startup_argv()
+):
+    importlib.import_module("PIL.Image")
 
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 
@@ -3438,7 +3455,7 @@ def _accept_startup_argv() -> None:
     """Only the packaged worker waits for its argv. Read one private line
     before starting the ordinary v1 handshake. Never consume a worker frame.
     """
-    if sys.argv[1:] != ["--wait-argv"]:
+    if not _waiting_for_startup_argv():
         return
     if not sys.dont_write_bytecode:
         raise SystemExit(2)
@@ -3474,7 +3491,7 @@ def _accept_startup_argv() -> None:
     finally:
         os.close(fd)
     sys.argv[1:] = argv
-    if getattr(sys, "orig_argv", [])[-1:] == ["--wait-argv"]:
+    if getattr(sys, "orig_argv", [])[-1:] == [_WAIT_ARGV]:
         sys.orig_argv[-1:] = argv
 
 
