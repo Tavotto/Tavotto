@@ -4,12 +4,12 @@
   "branch": "plugin-stable",
   "plugin": "tavotto",
   "kind": "promote",
-  "version": "1.0.0",
-  "content_digest": "d92695d331692b1be687f0184d87c460703e4d9f2a3c89801c39a813f073c3e7",
-  "source_sha": "9059750207341e354d1a5bf2fd550ae605c9acae",
-  "release_tag": "v1.0.0",
+  "version": "1.0.1",
+  "content_digest": "145b7be27903c68e0d7f9d34e45a9565c637bbd12df7d4afe5cc6df206f4d2ae",
+  "source_sha": "41afb3ead9289b0bedd14aeafbd8638d70f1cc71",
+  "release_tag": "v1.0.1",
   "plugin_build": {
-    "build_inputs_fingerprint": "c334b6c3d0143714",
+    "build_inputs_fingerprint": "76e2038b2b3e97dc",
     "lockfile_sha256": "09e585c7b8aa61432a9ddcf690e5c4a09cf6a962aaac76c3c1924355fe2470a5",
     "toolchain": {
       "python": "3.13.18",
@@ -22,24 +22,24 @@
   "engine_check": {
     "checks": {
       "github-release": {
-        "url": "https://api.github.com/repos/Tavotto/Tavotto/releases/tags/v1.0.0",
+        "url": "https://api.github.com/repos/Tavotto/Tavotto/releases/tags/v1.0.1",
         "ok": true,
         "detail": "HTTP 200"
       },
       "pypi": {
-        "url": "https://pypi.org/pypi/tavotto/1.0.0/json",
+        "url": "https://pypi.org/pypi/tavotto/1.0.1/json",
         "ok": true,
         "detail": "HTTP 200"
       }
     },
     "skipped_reason": null
   },
-  "previous": "32d76cb74c80b69d8e095d87600db5c733141642",
+  "previous": "6b5171b43c1541761e6e944bd9e208393b902334",
   "restores": null,
   "authorization": null,
-  "published_at": "2026-12-13T16:24:13Z",
+  "published_at": "2026-12-16T08:41:58Z",
   "audit": {
-    "run_id": "49133153260",
+    "run_id": "49754925239",
     "workflow": "release"
   }
 }
