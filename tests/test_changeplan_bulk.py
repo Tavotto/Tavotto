@@ -614,4 +614,6 @@ def test_a_followup_about_the_result_gets_the_check_line_and_a_rule_to_answer_fr
     assert check in block  # 只有属性名与数字，进上一轮的数据块
     assert "核对（已应用）" in system and "question" in system.split("核对（已应用）")[1][:400]
     assert "还没有应用" in system  # 没应用 / 撤销过的方案不当成图上的实际结果
-    assert "核对（已应用）" not in cp.build_review_prompt(comments, cp.element_table(man), "review")[0]
+    assert (
+        "核对（已应用）" not in cp.build_review_prompt(comments, cp.element_table(man), "review")[0]
+    )
