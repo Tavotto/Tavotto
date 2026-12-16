@@ -2,7 +2,7 @@
 """看图目的（`answers.purpose`）：按目的重排规则已给出的备选 + 非推荐备选的结构化「为什么不是它」（ADR 0178 修订 2026-11-25）。
 
 判据的主语：**候选的集合与顺序、响应里除新增键以外的一切**——
-* 重排是纯排列：不新增、不复活被规则拿掉的备选（41 条考卷，带任一目的与不带时画法集合相同）；没有 `answers.purpose` 时顺序与从前逐项相同；
+* 重排是纯排列：不新增、不复活被规则拿掉的备选（推荐考卷，带任一目的与不带时画法集合相同）；没有 `answers.purpose` 时顺序与从前逐项相同；
 * 原因码是闭集，每个码引用的 G 编号在 `sciviz_guidance` 里存在且不是品味条目；`answers_other_purpose` 只在用户点的目的下才出；
 * `purpose` 进 `_ANSWER_KEYS`、不进 `_user_took_over`、进幂等键；合画成对的两张重排后仍相邻、`variants` 标记不丢。
 """
@@ -269,7 +269,7 @@ def test_merged_pairs_keep_their_variant_marks_after_the_reorder(project):
                 assert items[k + 1]["title_code"] == it["title_code"]
 
 
-# ---------------------------------------------------------------- 41 条考卷
+# ---------------------------------------------------------------- 推荐考卷
 @pytest.fixture(scope="module")
 def sweep():
     """每条用例：不带目的 / 带四个目的各跑一遍（懒模式，不调模型）。"""
@@ -381,7 +381,7 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     # 35 / 36 → 36 / 37：RC-H06（单位不同的两列）规则现在上下分格（ADR 0178 修订 2026-12-12）
     # 36 / 37 → 37 / 37：RC-P02B 见上
     # 37 / 37 → 39 / 39：RC-P05A、RC-H04 话里明说看占比，规则现在画占比图（ADR 0178 修订 2026-12-15）
-    assert (len(ok_plain), len(ok_arm)) == (39, 39)
+    assert (len(ok_plain), len(ok_arm)) == (41, 41)  # 2026-12-17 加两条方阵用例，规则臂都对
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30
 
 

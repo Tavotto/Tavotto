@@ -819,6 +819,10 @@ class FigureRecipe:
     #: 占比图「这几行是同一个整体的几个部分」（同一修订）：构成族、`x` 是每行一个名字的类别列、`y` 只有一个计数列时，画**一根** 100% 的柱，
     #: 每行一段（换算成占合计的百分比）。只有规则写；False = 与从前逐字相同。与 `whole` 互斥。
     one_whole: bool = False
+    #: 方阵热图（ADR 0178 修订 2026-12-17，维护者裁决）：行与列是同一组变量 / 对象（`square_matrix`）。`corr` = 相关系数矩阵（对角线全 1、值都在
+    #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
+    #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
+    matrix_kind: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -941,6 +945,7 @@ class FigureRecipe:
             **({"panels": list(self.panels)} if self.panels else {}),
             **({"whole": self.whole} if self.whole is not None else {}),
             **({"one_whole": True} if self.one_whole else {}),
+            **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
         }
 
 
@@ -1416,6 +1421,44 @@ def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...
     if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
         return None
     return text[0], tuple(nums)
+
+
+#: 方阵热图的两种（`FigureRecipe.matrix_kind`）
+MATRIX_KINDS = ("corr", "square")
+#: 方阵至少几个变量（两个变量的相关矩阵只有一个数）
+SQUARE_MIN_VARS = 3
+#: 判相关矩阵时的容差：对角线与 1、对称两格之差、超出 [−1, 1] 的量（表里常见保留 2–3 位小数）
+_CORR_TOL = 5e-3
+
+
+def square_matrix(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...], str] | None:
+    """行与列是同一组变量 / 对象的方阵（`layout == "matrix"`：首列的名字正是其余列的表头）→ `(名字列, (按行顺序排的数值列…), "corr" | "square")`；
+    认不准 = None。要求：带行数据、不是大表；恰好一列文字、每行一个不同的名字、行数 = 列数；`SQUARE_MIN_VARS`–`MAX_MATRIX_COLS` 个变量；每一格都有限。
+    **相关系数矩阵**只认取值：对角线全是 1、所有值在 [−1, 1]、关于对角线对称（容差 `_CORR_TOL`）——这时 0 有确定的含义（不相关），才用发散色（G-023）。"""
+    s = values
+    if s is None or s.large is not None or not s.rows or s.layout != "matrix":
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    nums = [c for c in s.columns if s.per_column[c].kind == "numeric"]
+    if len(text) != 1 or len(text) + len(nums) != len(s.columns):
+        return None
+    if not SQUARE_MIN_VARS <= len(nums) <= MAX_MATRIX_COLS or len(s.rows) != len(nums):
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if len(set(names)) != len(names) or set(names) != set(nums):
+        return None
+    cols = tuple(names)  # 列按行的顺序排：对角线落在对角线上
+    grid = [v.nums(c) for c in cols]  # grid[j][i] = 第 i 行、第 j 列
+    if any(x is None or x != x or x in (math.inf, -math.inf) for col in grid for x in col):
+        return None
+    n = len(cols)
+    corr = all(abs(grid[i][i] - 1.0) <= _CORR_TOL for i in range(n)) and all(
+        abs(grid[j][i]) <= 1.0 + _CORR_TOL and abs(grid[j][i] - grid[i][j]) <= _CORR_TOL
+        for i in range(n)
+        for j in range(n)
+    )
+    return text[0], cols, "corr" if corr else "square"
 
 
 def _heatmap_picks_ok(picks: dict, name: str, cols: tuple[str, ...]) -> bool:
@@ -2628,6 +2671,11 @@ def validate_recipe(
         # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
         P.append(Problem("roles_invalid", "whole"))
         cols_ok = False
+    elif recipe.matrix_kind is not None and (
+        spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
+    ):
+        P.append(Problem("roles_invalid", "matrix_kind"))
+        cols_ok = False
     elif recipe.one_whole and (
         spec.key != "composition"
         or len(recipe.y) != 1
@@ -3204,6 +3252,8 @@ CANDIDATE_CODES = (
     "density",
     "box_points_single",
     "heatmap",
+    "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
+    "heatmap_square",  # 其他方阵
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -4838,7 +4888,49 @@ def default_candidates(
     )
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
+    if (
+        isinstance(out, Candidates)
+        and not out.items
+        and out.reasons == ("matrix_unsupported",)
+        and not cells
+    ):
+        return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
     return out
+
+
+def _square_heatmap(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """方阵（`square_matrix`）唯一能画的就是热图（ADR 0178 修订 2026-12-17）：画得出就给这一张（第一张即推荐），否则原样回「方阵画不了」。"""
+    found = square_matrix(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    name, cols, kind = found
+    if not _heatmap_picks_ok(picks, name, cols):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    code = f"heatmap_{kind}"
+    rec = _recipe(
+        entry, code, "matrix", [("heatmap", "none", "main")], list(cols), x=name, matrix_kind=kind
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    return replace(cands, items=(Candidate(code, rec),), reasons=())
 
 
 def _with_heatmap(

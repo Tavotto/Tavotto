@@ -2841,6 +2841,138 @@
     "needs": {},
     "extra_gaps": []
    }
+  },
+  {
+   "id": "RC-H10",
+   "tier": "hard",
+   "theme": "医学",
+   "lang": "en",
+   "title": "6 个临床指标的相关系数矩阵",
+   "roles": {
+    "var": "row_id",
+    "age": "measure",
+    "bmi": "measure",
+    "sbp": "measure",
+    "dbp": "measure",
+    "hdl": "measure",
+    "ldl": "measure"
+   },
+   "picks": {
+    "y": [
+     "age",
+     "bmi",
+     "sbp",
+     "dbp",
+     "hdl",
+     "ldl"
+    ],
+    "x": "none",
+    "group": "none"
+   },
+   "identity": "raw",
+   "task": "pattern_in_matrix",
+   "task_source": "from_data",
+   "acceptable_top": [
+    "heatmap_corr"
+   ],
+   "guidance": [
+    "G-022",
+    "G-023"
+   ],
+   "reason": {
+    "data_fact": "行与列是同一组变量，对角线为 1、值在 −1 到 1 之间且对称：相关系数矩阵。",
+    "perceptual": "相关系数的 0 有确定含义（不相关），用以 0 为中点的发散色、色阶固定 −1..1。",
+    "user_purpose": null
+   },
+   "hint": null,
+   "derive": [],
+   "forbidden": [],
+   "tables": {
+    "t.csv": "var,age,bmi,sbp,dbp,hdl,ldl\nage,1.00,0.59,0.04,-0.08,0.05,0.15\nbmi,0.59,1.00,-0.23,0.07,0.10,0.26\nsbp,0.04,-0.23,1.00,-0.57,0.00,0.01\ndbp,-0.08,0.07,-0.57,1.00,-0.02,0.06\nhdl,0.05,0.10,0.00,-0.02,1.00,0.43\nldl,0.15,0.26,0.01,0.06,0.43,1.00\n"
+   },
+   "expressible": {
+    "rules_top": "heatmap_corr",
+    "rules_candidates": [
+     "heatmap_corr"
+    ],
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "heatmap_corr": 1
+    },
+    "acceptable_in_universe": [
+     "heatmap_corr"
+    ],
+    "universe_size": 3,
+    "forbidden_present": [],
+    "forbidden_recommended": false,
+    "needs": {},
+    "extra_gaps": []
+   }
+  },
+  {
+   "id": "RC-H11",
+   "tier": "hard",
+   "theme": "生态",
+   "lang": "zh",
+   "title": "5 个样地两两之间的距离矩阵",
+   "roles": {
+    "site": "row_id",
+    "A": "measure",
+    "B": "measure",
+    "C": "measure",
+    "D": "measure",
+    "E": "measure"
+   },
+   "picks": {
+    "y": [
+     "A",
+     "B",
+     "C",
+     "D",
+     "E"
+    ],
+    "x": "none",
+    "group": "none"
+   },
+   "identity": "raw",
+   "task": "pattern_in_matrix",
+   "task_source": "from_data",
+   "acceptable_top": [
+    "heatmap_square"
+   ],
+   "guidance": [
+    "G-022",
+    "G-023"
+   ],
+   "reason": {
+    "data_fact": "行与列是同一组样地，格子是两两之间的距离（对角线为 0）。",
+    "perceptual": "没有有语义的中点，用亮度单调的顺序色、色阶取最小 / 最大。",
+    "user_purpose": null
+   },
+   "hint": null,
+   "derive": [],
+   "forbidden": [],
+   "tables": {
+    "t.csv": "site,A,B,C,D,E\nA,0.0,80.3,50.1,95.1,58.8\nB,80.3,0.0,30.2,19.4,39.3\nC,50.1,30.2,0.0,45.8,26.3\nD,95.1,19.4,45.8,0.0,44.3\nE,58.8,39.3,26.3,44.3,0.0\n"
+   },
+   "expressible": {
+    "rules_top": "heatmap_square",
+    "rules_candidates": [
+     "heatmap_square"
+    ],
+    "rules_top_ok": true,
+    "acceptable_in_candidates": {
+     "heatmap_square": 1
+    },
+    "acceptable_in_universe": [
+     "heatmap_square"
+    ],
+    "universe_size": 3,
+    "forbidden_present": [],
+    "forbidden_recommended": false,
+    "needs": {},
+    "extra_gaps": []
+   }
   }
  ]
 }

@@ -1721,6 +1721,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
             **({"whole": r.whole} if r.whole is not None else {}),
             **({"one_whole": True} if r.one_whole else {}),
+            **({"matrix_kind": r.matrix_kind} if r.matrix_kind is not None else {}),
         },
         "recommended": recommended,
         "coverage": item.coverage,
