@@ -1,7 +1,9 @@
 import json
 import math
+import os
 import re
 import subprocess
+import sys
 from collections import Counter
 from xml.etree import ElementTree
 
@@ -3724,3 +3726,148 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, script.name, rscript)
         assert _render(app, asset, [])["svg"] == edited["svg"]
+
+
+# ---- canvas style font names reach native R figures (ADR 0224 revision, #2902) ----
+
+TNR = "Times New Roman"
+FONT_R_PLOT = """
+rows <- data.frame(x = 1:5, y = c(1, 2, 4, 3, 5), g = rep(c("a", "b"), c(3, 2)))
+plot <- ggplot2::ggplot(rows, ggplot2::aes(x, y)) + ggplot2::geom_line() +
+  ggplot2::labs(title = "Growth", x = "time (h)", y = "OD600") + ggplot2::theme_classic(base_size = 7)
+"""
+FONT_MPL_SCRIPT = MPL_SCRIPT.replace(
+    'plt.rcParams["pdf.fonttype"] = 42',
+    'plt.rcParams["pdf.fonttype"] = 42\n    plt.rcParams["font.family"] = "Times New Roman"',
+)
+FONT_ROLES = {"title", "axis_label", "ticks"}
+
+
+def _library():
+    return os.environ.get("TAVOTTO_TEST_R_LIBRARY") or None
+
+
+def _font_overrides(manifest, family):
+    return [
+        {"gid": el["gid"], "identity": el.get("identity"), "prop": "fontfamily", "value": family}
+        for el in manifest["elements"]
+        if el["role"] in FONT_ROLES and any(f["prop"] == "fontfamily" for f in el["editable"])
+    ]
+
+
+def _pdf_font_names(path):
+    with pymupdf.open(path) as pdf:
+        return {re.sub(r"^[A-Z]{6}\+", "", font[3]) for page in pdf for font in page.get_fonts()}
+
+
+@pytest.mark.skipif(
+    sys.platform not in {"darwin", "win32"}, reason="needs a system Times New Roman"
+)
+def test_canvas_font_name_gives_one_font_in_the_mixed_pdf(tmp_path):
+    project = tmp_path / "Fonts"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_R_PLOT, encoding="utf-8")
+    (project / "mpl_response.py").write_text(FONT_MPL_SCRIPT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [item for item in registry["descriptors"] if item["stem"] == "Signal"]
+        baseline = _render(app, figure, [])
+        family_field = next(
+            f
+            for el in baseline["manifest"]["elements"]
+            if el["role"] == "title"
+            for f in el["editable"]
+            if f["prop"] == "fontfamily"
+        )
+        assert family_field["installed_family"] is True
+        edits = _font_overrides(baseline["manifest"], TNR)
+        assert len(edits) == 5  # title, two axis titles, two tick groups
+        styled = _render(app, figure, edits)
+        assert styled["warnings"] == []
+        field = next(
+            f
+            for el in styled["manifest"]["elements"]
+            if el["role"] == "title"
+            for f in el["editable"]
+            if f["prop"] == "fontfamily"
+        )
+        assert field["value"] == TNR and field["resolved_family"] == TNR
+        assert field["drawn_family"] == TNR
+        assert (
+            family_field["drawn_family"] != TNR
+        )  # the generic default resolves to the system's own family
+        assert "Times New Roman" in styled["svg"]
+        w, h = styled["manifest"]["size_mm"]
+        mpl_original = _render(app, mpl["asset_id"], [])
+        mw, mh = mpl_original["manifest"]["size_mm"]
+        r_panel = {**_panel("r", figure, 10 + mw, edits, native_width=w), "h": h, "nativeH": h}
+        mpl_panel = {
+            **_panel("mpl", mpl["asset_id"], 5, [], native_width=mw),
+            "h": mh,
+            "nativeH": mh,
+        }
+        doc = {
+            "schema": 3,
+            "project": {"id": "font-names", "name": "Fonts"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "schema": 2,
+                    "page": {"w": mw + w + 15, "h": max(h, mh) + 10},
+                    "objects": [r_panel, mpl_panel],
+                    "guides": [],
+                }
+            ],
+        }
+        assert app.call("/api/layouts/Fonts?target=project", doc)[1]["ok"]
+        saved = app.call("/api/layouts/Fonts")[1]
+        pdf = _export_files(app, _canvas_export_request(saved, "Fonts"))["pdf"]
+        names = _pdf_font_names(pdf)
+        assert names == {"TimesNewRomanPSMT"}, names
+        # same document with no font override: the R figure still draws Helvetica / Times,
+        # so the single-font result above is produced by the mapping, not by the page.
+        r_panel["overrides"] = []
+        assert app.call("/api/layouts/Fonts?target=project", doc)[1]["ok"]
+        plain = _export_files(
+            app, _canvas_export_request(app.call("/api/layouts/Fonts")[1], "Plain")
+        )["pdf"]
+        assert len(_pdf_font_names(plain)) > 1
+
+
+def test_unavailable_font_name_keeps_the_element_and_does_not_fail_the_render(tmp_path):
+    project = tmp_path / "Missing font"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        baseline = _render(app, figure, [])
+        edits = _font_overrides(baseline["manifest"], "Tavotto Missing Face 9000")
+        changed = _render(app, figure, edits)
+        assert changed["svg"] == baseline["svg"]
+        assert changed["warnings"] == ["native_font_unavailable: Tavotto Missing Face 9000"]
+        assert all(
+            f["value"] != "Tavotto Missing Face 9000"
+            for el in changed["manifest"]["elements"]
+            for f in el["editable"]
+            if f["prop"] == "fontfamily"
+        )
+        # Export is a second entry for the same edit: the PDF is drawn without the face too,
+        # so the export result has to say so (not only the render response). The original-scope
+        # export re-executes through the worker (a saved canvas replays its stored snapshot).
+        _, exported = app.call(
+            "/api/export",
+            {
+                "scope": "original",
+                "filename": "Missing",
+                "formats": ["pdf"],
+                "original": {"figure_id": figure, "source_kind": "vector", "overrides": edits},
+            },
+        )
+        assert exported["status"] == "done", exported
+        assert any(
+            "native_font_unavailable: Tavotto Missing Face 9000" in note
+            for note in exported["warnings"]
+        ), exported["warnings"]

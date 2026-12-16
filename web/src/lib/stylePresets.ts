@@ -448,16 +448,25 @@ export function planStyle(
       for (const el of els) {
         for (const [prop, value] of Object.entries(props)) {
           const field = el.editable.find((f) => f.prop === prop)
+          // 原生 R 图的字体族接受本机已安装的具体名（引擎核对）；样式里的「主字体 + 备选」只取主字体，备选不传
+          const named = prop === 'fontfamily' && !!field?.installed_family
+          let written = value
+          if (named) {
+            const choice = figureFontChoice(value)
+            if (choice) written = Array.isArray(choice.primary) ? choice.primary[0] : choice.primary
+            else if (Array.isArray(value)) written = value[0]
+          }
           if (!field
-              || (field.strict_options && (typeof value !== 'string' || !field.options?.includes(value)))
-              || (prop === 'fontfamily' && figureFontChoice(value) && !field.font_fallback_selection)) {
+              || (named && (typeof written !== 'string' || !written))
+              || (!named && field.strict_options && (typeof value !== 'string' || !field.options?.includes(value)))
+              || (!named && prop === 'fontfamily' && figureFontChoice(value) && !field.font_fallback_selection)) {
             unmappable.push(
               t('style.unmappableEntry', { ns: 'dialogs', label: el.label, prop }),
             )
             unmappableEls.push(el.gid)
             continue
           }
-          patches.push({ gid: el.gid, prop, value: lens.toScript(prop, value) })
+          patches.push({ gid: el.gid, prop, value: lens.toScript(prop, written) })
         }
       }
     }
