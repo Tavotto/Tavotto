@@ -38,6 +38,7 @@ def _git(repo: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout.strip()
 
 
@@ -532,6 +533,7 @@ def test_cli_runs_under_isolated_python(repo, tmp_path):
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert r.returncode == 0, r.stderr
     assert (out / "packet.json").is_file() and (out / "packet.md").is_file()
