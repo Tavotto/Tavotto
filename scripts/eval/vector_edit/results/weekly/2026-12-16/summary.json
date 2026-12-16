@@ -1,0 +1,170 @@
+{
+ "label": "2026-12-16",
+ "commit": "5edb2fe2d412fa862aa3f79b6ba927a08e0e562c",
+ "models": [
+  "deepseek-v4.1-flash"
+ ],
+ "totals": {
+  "all": [
+   92,
+   93
+  ],
+  "add": [
+   17,
+   18
+  ],
+  "edit": [
+   69,
+   69
+  ],
+  "hard": [
+   30,
+   30
+  ],
+  "control": [
+   6,
+   6
+  ]
+ },
+ "per_task": {
+  "add-arrow-peak": [
+   2,
+   3
+  ],
+  "add-box": [
+   3,
+   3
+  ],
+  "add-box-and-title": [
+   3,
+   3
+  ],
+  "add-bracket": [
+   3,
+   3
+  ],
+  "add-label-a": [
+   3,
+   3
+  ],
+  "add-text-at-peak": [
+   3,
+   3
+  ],
+  "align-left-and-width": [
+   3,
+   3
+  ],
+  "ctrl-curve-color": [
+   3,
+   3
+  ],
+  "ctrl-vague": [
+   3,
+   3
+  ],
+  "delete-note": [
+   3,
+   3
+  ],
+  "distribute-h": [
+   3,
+   3
+  ],
+  "font-double": [
+   3,
+   3
+  ],
+  "group-two": [
+   3,
+   3
+  ],
+  "hard-align-then-distribute": [
+   3,
+   3
+  ],
+  "hard-all-text-7pt": [
+   3,
+   3
+  ],
+  "hard-caption-like-title": [
+   3,
+   3
+  ],
+  "hard-copy-style": [
+   3,
+   3
+  ],
+  "hard-delete-rightmost": [
+   3,
+   3
+  ],
+  "hard-double-arrow-width": [
+   3,
+   3
+  ],
+  "hard-min-8pt": [
+   3,
+   3
+  ],
+  "hard-move-by-content": [
+   3,
+   3
+  ],
+  "hard-red-arrows-black": [
+   3,
+   3
+  ],
+  "hard-row-gap-4mm": [
+   3,
+   3
+  ],
+  "merge-circles": [
+   3,
+   3
+  ],
+  "move-below-panel": [
+   3,
+   3
+  ],
+  "offset-out": [
+   3,
+   3
+  ],
+  "order-front": [
+   3,
+   3
+  ],
+  "outline-stroke": [
+   3,
+   3
+  ],
+  "rotate-arrow": [
+   3,
+   3
+  ],
+  "text-and-color": [
+   3,
+   3
+  ],
+  "unify-color": [
+   3,
+   3
+  ]
+ },
+ "calls": 114,
+ "usage": {
+  "input_tokens": 703008,
+  "output_tokens": 52392,
+  "cached_input_tokens": 544128,
+  "usage_reported": 93
+ },
+ "call_failures": [],
+ "failures": [
+  {
+   "id": "add-arrow-peak",
+   "rep": 3,
+   "stuck": "用错操作或值不对（判据未过）"
+  }
+ ]
+}
