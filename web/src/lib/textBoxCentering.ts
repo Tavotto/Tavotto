@@ -33,11 +33,15 @@ export const PROJECT_CENTERING_OVERRIDE: Readonly<PanelOverride> = Object.freeze
 export const isProjectCenteringOverride = (o: Pick<PanelOverride, 'gid' | 'prop'>): boolean =>
   o.gid === PROJECT_CENTERING_OVERRIDE.gid && o.prop === PROJECT_CENTERING_OVERRIDE.prop
 
+/** 面板的 overrides；缺了这个数组（极旧 / 手写的文档）按空表看，不在这里补一个出来 */
+const overridesOf = (panel: PanelObject): readonly PanelOverride[] =>
+  Array.isArray(panel.overrides) ? panel.overrides : []
+
 /** 不看项目默认那条时，这张图是不是本来就由引擎画（乙：只有这些图跟项目默认） */
 export function drawnByEngineWithout(panel: PanelObject): boolean {
   if (panel.chart || panel.chartSource !== undefined) return false
   if (panel.fileKind === 'runtime') return true
-  const rest = panel.overrides.filter((o) => !isProjectCenteringOverride(o))
+  const rest = overridesOf(panel).filter((o) => !isProjectCenteringOverride(o))
   if (isAdoptedPanel(panel)) return panel.showsRedraw === true || hasRealEdits(rest)
   return rest.length > 0
 }
@@ -49,10 +53,10 @@ export function drawnByEngineWithout(panel: PanelObject): boolean {
 export function syncProjectCentering(draft: { objects: CanvasObject[] }, centering: TextBoxCentering): void {
   for (const o of draft.objects) {
     if (o.type !== 'panel') continue
-    const at = o.overrides.findIndex(isProjectCenteringOverride)
+    const at = overridesOf(o).findIndex(isProjectCenteringOverride)
     const want = centering === 'glyph' && drawnByEngineWithout(o)
     if (want) {
-      if (at < 0) o.overrides.push({ ...PROJECT_CENTERING_OVERRIDE })
+      if (at < 0) o.overrides = [...overridesOf(o), { ...PROJECT_CENTERING_OVERRIDE }]
       else if (o.overrides[at].value !== PROJECT_CENTERING_OVERRIDE.value) o.overrides[at].value = PROJECT_CENTERING_OVERRIDE.value
     } else if (at >= 0) {
       o.overrides = o.overrides.filter((p) => !isProjectCenteringOverride(p))

@@ -106,6 +106,18 @@ describe('glyph 项目：只跟着本来就由引擎画的图走', () => {
   })
 })
 
+describe('缺 overrides 数组的面板（极旧 / 手写文档）', () => {
+  it('字段缺失时不碰它；glyph 项目里 runtime 图补成一条', async () => {
+    const bare = () => ({ ...panel('b', 'runtime'), overrides: undefined }) as unknown as PanelObject
+    add(bare())
+    expect(find('b').overrides).toBeUndefined()
+    await s().switchDocument(project('glyph'), 'd_glyph_bare')
+    add(bare(), { ...panel('p', 'pdf'), overrides: undefined } as unknown as PanelObject)
+    expect(find('b').overrides).toEqual([PROJECT_CENTERING_OVERRIDE])
+    expect(find('p').overrides).toBeUndefined()
+  })
+})
+
 describe('旧项目（字段缺失）与其它值', () => {
   it('字段缺失：一条都不加', () => {
     add(panel('rt', 'runtime'), panel('pdf', 'pdf', [COLOR]))
