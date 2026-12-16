@@ -960,3 +960,95 @@ def test_script_plan_with_no_change_carries_the_agent_reply(sc):
     assert again["code"] == "change_plan_script_no_change" and "agent_reply" not in (
         again.get("params") or {}
     )
+
+
+# --------------------------------------------------------------------------- 自动接力（ADR 0243 §三）
+def _relay(sc, monkeypatch, seq):
+    """`seq`：每轮 Agent 的结局补丁（叠在成功结局上）；第 n 次 `plan_outcome` 回第 n 个。"""
+    m, client, figs, state = sc
+    calls = {"n": 0}
+
+    def outcome(sid, project):
+        base = (figs / "fig.py").read_bytes()
+        out = {
+            "status": "done",
+            "error": None,
+            "outcome": "completed",
+            "unmet": [],
+            "new_bytes": NEW.encode(),
+            "partial_bytes": NEW.encode(),
+            "base_bytes": base,
+            "base_sha256": "",
+            "overreach": {},
+            "spent_micro": 0,
+            "spent_unknown": False,
+            "request_budget_micro": None,
+        }
+        out.update(seq[min(calls["n"], len(seq) - 1)])
+        calls["n"] += 1
+        return out
+
+    monkeypatch.setattr(m.engine_ai, "plan_outcome", outcome)
+    resp = _script_post(client)
+    assert resp.status_code == 202, resp.get_json()
+    return wait(client, resp.get_json()["plan_id"]), state["runs"]
+
+
+def _cut(i: int, **kw) -> dict:
+    """第 i 轮额度用完，留下第 i 份半成品。"""
+    return {
+        "status": "failed",
+        "outcome": "failed",
+        "error": "agent_budget",
+        "new_bytes": None,
+        "partial_bytes": f"# half {i}\n".encode() + SCRIPT.encode(),
+        "spent_micro": 100_000,
+        "request_budget_micro": 1_000_000,
+        **kw,
+    }
+
+
+def test_relay_continues_from_the_partial_until_done(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1), {"request_budget_micro": 1_000_000}])
+    assert out["state"] == "ready", out
+    assert len(runs) == 2
+    assert "plan_start" not in runs[0][3] or runs[0][3]["plan_start"] is None
+    assert runs[1][3]["plan_start"].startswith(b"# half 1\n"), "第二轮从半成品接着做"
+    assert runs[1][3]["task_hooks"]["spend_cap_micro"] == 900_000, "只给剩下的预算"
+    assert runs[1][2] == runs[0][2], "用户原话原样传，不加字"
+
+
+def test_relay_has_no_fixed_count_limit(sc, monkeypatch):
+    seq = [_cut(i, spent_micro=10_000) for i in range(1, 6)] + [{}]
+    out, runs = _relay(sc, monkeypatch, seq)
+    assert out["state"] == "ready" and len(runs) == 6, "不再限 3 次"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"request_budget_micro": 0},  # 服务器没打开
+        {"request_budget_micro": None},  # 旧网关 / 非内置 AI
+        {"partial_bytes": None},  # 没有半成品（只读了脚本）
+        {"error": "agent_exit_nonzero"},  # 不是额度类失败
+        {"spent_unknown": True},  # 结算不明，不按零元放行
+        {"spent_micro": 1_000_000},  # 预算到了
+    ],
+)
+def test_relay_does_not_start(sc, monkeypatch, patch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1, **patch), {}])
+    assert len(runs) == 1, patch
+    assert out["state"] == "failed"
+
+
+def test_relay_stops_when_the_partial_repeats(sc, monkeypatch):
+    out, runs = _relay(sc, monkeypatch, [_cut(1), _cut(1), {}])
+    assert len(runs) == 2, "起点没变就不再接（不重复付费）"
+    assert out["state"] == "failed" and out["code"] == "change_plan_script_agent_budget"
+
+
+def test_relay_budget_only_tightens(sc, monkeypatch):
+    out, runs = _relay(
+        sc, monkeypatch, [_cut(1), _cut(2, request_budget_micro=150_000), _cut(3), {}]
+    )
+    assert len(runs) == 2, "第二轮后预算收紧到 0.15 元，已花 0.2 元，停"
