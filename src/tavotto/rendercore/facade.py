@@ -302,6 +302,13 @@ def raster_kind_stats(path) -> dict | None:
     return rasterstats.raster_kind_stats(path)
 
 
+def strip_pdf_background_rects(pdf_bytes: bytes, rects) -> tuple[bytes | None, int]:
+    """摘掉存档 PDF 里与 `rects`（PDF 坐标）同一几何、没有剪裁的矩形填充（#2863；内容流改写在 `pdfbgstrip`）。"""
+    from . import pdfbgstrip
+
+    return pdfbgstrip.strip_rects(pdf_bytes, rects)
+
+
 def _strip_subset(base: str) -> str:
     if "+" in base and len(base.split("+", 1)[0]) == 6:
         return base.split("+", 1)[1]

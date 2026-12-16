@@ -569,3 +569,301 @@ def test_an_edited_panel_and_an_opaque_bitmap_on_one_canvas(project):
     assert "transparent figure background unavailable" not in " ".join(
         items["png"].get("warnings", [])
     )
+
+
+# ---- 带保存快照（figureSnapshot）的面板（#2863）-----------------------------------------------
+# 排版保存时每个有脚本的面板都会铸一份快照；之后画布里的导出走「按快照出」，快照里的 PDF 是不透明的存档。
+# 以前「透明那一遍」把带快照的面板整个排除在外，PNG 仍是满屏不透明白。
+
+
+def _snapshot_document(source, patches):
+    return {
+        "schema": 3,
+        "project": {"id": "p", "name": "Saved figure"},
+        "canvases": [
+            {
+                "id": "c",
+                "name": "Figure 1",
+                "page": {"w": 120, "h": 90},
+                "objects": [
+                    {"id": "panel", "type": "panel", "fileId": source, "overrides": patches}
+                ],
+                "guides": [],
+            }
+        ],
+        "activeCanvasId": "c",
+        "createdAt": 0,
+        "updatedAt": 1,
+    }
+
+
+def _mint_snapshot(client, source, *, edited):
+    """走真实的保存路径铸一份快照；返回 `(patches, reference)`。`edited` 时带一条真实编辑（线色）。"""
+    patches = []
+    if edited:
+        manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+            "manifest"
+        ]
+        gid = next(
+            el["gid"]
+            for el in manifest["elements"]
+            if el.get("role") == "line"
+            and any(p["prop"] == "color" for p in el.get("editable", []))
+        )
+        patches = [{"gid": gid, "prop": "color", "value": "#005585"}]
+    rendered = client.post("/api/engine/render", json={"id": source, "patches": patches})
+    assert rendered.status_code == 200, rendered.get_json()
+    saved = client.post(
+        "/api/layouts/first?target=project", json=_snapshot_document(source, patches)
+    )
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    assert reference and reference["receiptId"], saved.get_json()
+    return patches, reference
+
+
+def _snapshot_spec(source, scope, patches, reference, background):
+    spec = _spec(source, scope, ["png"], background)
+    target = spec["original"] if scope == "original" else spec["canvas"]["objects"][0]
+    target["overrides"] = patches
+    target["figure_snapshot"] = reference
+    return spec
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["zero-edit", "with-overrides"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_transparent_png_of_a_panel_with_a_saved_snapshot_drops_the_figure_fills(
+    project, scope, edited
+):
+    client, _ = project
+    source = _run_script(client)
+    patches, reference = _mint_snapshot(client, source, edited=edited)
+    out, items = _export(client, _snapshot_spec(source, scope, patches, reference, "transparent"))
+    assert _alpha_share(out / items["png"]["name"]) > 0.5
+    if scope == "canvas":
+        assert _alpha_at(out / items["png"]["name"], 8 / 120, 8 / 90) == 0
+    # 白底照旧不透明：只有勾了透明背景才变
+    out, items = _export(client, _snapshot_spec(source, scope, patches, reference, "white"))
+    assert _alpha_share(out / items["png"]["name"]) == 0.0
+
+
+def test_transparent_png_with_a_snapshot_is_transparent_when_the_live_figure_is_gone(project):
+    """活 Figure 不在了（重开项目 / 会话被回收）：不重跑脚本，直接去掉存档图的页面底与图区底（用户 12-14 选 A）。"""
+    client, root = project
+    source = _run_script(client)
+    patches, reference = _mint_snapshot(client, source, edited=True)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    spec = _snapshot_spec(source, "canvas", patches, reference, "transparent")
+    # 面板铺满整页，四角就是图的四角
+    spec["canvas"]["page_w_mm"], spec["canvas"]["page_h_mm"] = 76.2, 50.8
+    obj = spec["canvas"]["objects"][0]
+    obj["x_mm"], obj["y_mm"] = 0, 0
+    out, items = _export(client, spec)
+    assert items["png"]["status"] == "done"
+    png = out / items["png"]["name"]
+    for fx, fy in ((0.002, 0.002), (0.998, 0.002), (0.002, 0.998), (0.998, 0.998)):
+        assert _alpha_at(png, fx, fy) == 0, (fx, fy)
+    # 图区底也去掉了：绘图区里远离曲线的空白处同样透明
+    assert _alpha_at(png, 0.6, 0.2) == 0
+    # 曲线 / 文字仍在
+    assert _alpha_share(png) < 1.0
+
+
+def test_archive_background_strip_keeps_other_white_elements():
+    """只摘 SVG 确认的页面底 / 图区底；图里白色的柱与图例框保留。"""
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from tavotto.engine import archivebg
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(4, 2))
+    a1.bar([0, 1], [3, 4], color="white", edgecolor="black")
+    a2.plot([0, 1], [0, 1], label="x")
+    a2.legend()
+    pdf, svg = io.BytesIO(), io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    fig.savefig(svg, format="svg")
+    plt.close(fig)
+
+    def white_rects(data):
+        doc = pymupdf.open(stream=data, filetype="pdf")
+        try:
+            return len(
+                [
+                    d
+                    for d in doc[0].get_drawings()
+                    if d.get("fill") == (1.0, 1.0, 1.0) and d.get("fill_opacity", 1) > 0
+                ]
+            )
+        finally:
+            doc.close()
+
+    before = white_rects(pdf.getvalue())
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf.getvalue(), svg.getvalue())
+    assert wanted == 3 and removed == 3  # 页面底 + 两个图区底
+    after = white_rects(stripped)
+    assert after == before - 3  # 白柱（2 根）与图例框原样在
+    assert after >= 3
+
+
+def test_archive_background_strip_does_nothing_it_cannot_confirm():
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from tavotto.engine import archivebg
+
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1], [0, 1])
+    pdf = io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    plt.close(fig)
+    assert archivebg.strip_backgrounds(pdf.getvalue(), b"<svg/>") == (None, 0, 0)
+    other = io.BytesIO()
+    fig2, ax2 = plt.subplots(figsize=(5, 4))
+    fig2.savefig(other, format="svg")
+    plt.close(fig2)
+    # 配对 SVG 的几何对不上 PDF：一个也不摘
+    assert archivebg.strip_backgrounds(pdf.getvalue(), other.getvalue())[:2] == (None, 0)
+
+
+def _archive_pair(build):
+    """用 `build(fig)` 画一张图，回 (pdf 字节, svg 字节)。"""
+    import io
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure(figsize=(3, 2))
+    build(fig)
+    pdf, svg = io.BytesIO(), io.BytesIO()
+    fig.savefig(pdf, format="pdf")
+    fig.savefig(svg, format="svg")
+    plt.close(fig)
+    return pdf.getvalue(), svg.getvalue()
+
+
+def _filled_rects(data):
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    try:
+        return [
+            tuple(round(v, 1) for v in d["rect"])
+            for d in doc[0].get_drawings()
+            if d.get("fill") is not None and d.get("fill_opacity", 1) > 0
+        ]
+    finally:
+        doc.close()
+
+
+def test_archive_strip_keeps_a_data_bar_that_is_the_first_patch_of_an_axis_off_axes():
+    """`set_axis_off()` 的轴里第一个 patch_* 是 `clip_on=False` 的柱子不是图区底：保留它，并如实报「应摘」多于「摘掉」。"""
+    from matplotlib.patches import Rectangle
+
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.set_axis_off()
+        ax.add_patch(
+            Rectangle(
+                (0.1, 0.0), 0.3, 0.7, facecolor="#cc3311", clip_on=False, transform=ax.transAxes
+            )
+        )
+
+    pdf, svg = _archive_pair(build)
+    before = _filled_rects(pdf)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1  # 页面底摘了；那根柱子不能证明是图区底，保留并计入「应摘」
+    after = _filled_rects(stripped)
+    assert len(after) == len(before) - 1
+    # 红柱仍在
+    doc = pymupdf.open(stream=stripped, filetype="pdf")
+    try:
+        reds = [
+            d for d in doc[0].get_drawings() if d.get("fill") and abs(d["fill"][0] - 0.8) < 0.01
+        ]
+    finally:
+        doc.close()
+    assert len(reds) == 1
+
+
+def test_archive_strip_keeps_a_clip_off_bar_when_the_axes_patch_is_hidden():
+    """图区底被隐藏、轴与刻度仍在：第一个 patch_* 是柱子，刻度锚点不会都落在它的边上，保留。"""
+    from matplotlib.patches import Rectangle
+
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.patch.set_visible(False)
+        ax.set_xlim(0, 3)
+        ax.set_ylim(0, 3)
+        ax.add_patch(Rectangle((0.5, 0), 1.0, 2.0, facecolor="#cc3311", clip_on=False))
+
+    pdf, svg = _archive_pair(build)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1
+    doc = pymupdf.open(stream=stripped, filetype="pdf")
+    try:
+        reds = [
+            d for d in doc[0].get_drawings() if d.get("fill") and abs(d["fill"][0] - 0.8) < 0.01
+        ]
+    finally:
+        doc.close()
+    assert len(reds) == 1
+
+
+def test_archive_strip_still_removes_the_axes_patch_of_a_despined_plot():
+    """去掉边框线但刻度还在的常见图（despine）：刻度锚点仍挨着图区边界，图区底照常摘。"""
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6))
+        ax.plot([0, 1], [0, 1])
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+
+    pdf, svg = _archive_pair(build)
+    _, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert (removed, wanted) == (2, 2)
+
+
+def test_archive_strip_reports_a_polar_axes_background_it_cannot_handle():
+    """极坐标等非矩形图区底认不出：不能算「完整成功」，应摘 > 摘掉，由调用方保留提示。"""
+    from tavotto.engine import archivebg
+
+    def build(fig):
+        ax = fig.add_axes((0.2, 0.2, 0.6, 0.6), projection="polar")
+        ax.plot([0, 1, 2], [1, 2, 1])
+
+    pdf, svg = _archive_pair(build)
+    stripped, removed, wanted = archivebg.strip_backgrounds(pdf, svg)
+    assert wanted == 2 and removed == 1 and removed < wanted
+    assert stripped is not None
+
+
+def test_archive_strip_goes_through_the_pdfbackend_contract_not_pikepdf():
+    """engine 侧不 import pikepdf：PDF 改写经 `pdfbackend`（实现在 rendercore 适配层）。"""
+    import ast
+
+    from tavotto.engine import archivebg
+
+    tree = ast.parse(Path(archivebg.__file__).read_text(encoding="utf-8"))
+    imported = {
+        (n.module if isinstance(n, ast.ImportFrom) else a.name).split(".")[0]
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
+        for a in (n.names if isinstance(n, ast.Import) else [None])
+    }
+    assert "pikepdf" not in imported
