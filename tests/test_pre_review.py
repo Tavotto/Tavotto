@@ -537,3 +537,34 @@ def test_cli_runs_under_isolated_python(repo, tmp_path):
     )
     assert r.returncode == 0, r.stderr
     assert (out / "packet.json").is_file() and (out / "packet.md").is_file()
+
+
+def test_pair_tokens_cover_toml_txt_and_module_qualified_forms():
+    """Codex #3044 P2：总表里的 `pyproject.toml` / `requirements.txt` 与「目录/模块.符号」写法都要能匹配到真文件。"""
+    rows = PR._path_tokens(
+        "`pyproject.toml` ↔ `requirements.txt`；`engine/changeplan.MAX_INSTRUCTION_CHARS` ↔ "
+        "`web/src/lib/x.ts::fn` · `_private_helper` · `--index-url`"
+    )
+    assert rows == [
+        "pyproject.toml",
+        "requirements.txt",
+        "engine/changeplan.*",
+        "web/src/lib/x.ts",
+    ]
+    pairs = [{"label": "p", "sides": rows, "guard": []}]
+    hit = PR.match_pairs(pairs, ["src/tavotto/engine/changeplan.py"])
+    assert hit and hit[0]["changed_sides"] == ["engine/changeplan.*"]
+    assert PR.match_pairs(pairs, ["requirements.txt"])[0]["changed_sides"] == ["requirements.txt"]
+    # 模块名只按整段匹配：changeplan_extra.py 不算 changeplan
+    assert not PR.match_pairs(pairs, ["src/tavotto/engine/changeplan_extra.py"])
+
+
+def test_real_registry_resolves_module_qualified_sides():
+    """对着仓库真实的同源对总表：改 engine/changeplan.py / deprepair.py 都能点名到对应的行。"""
+    pairs = PR.load_pairs(PR.ROOT / "docs/rules/repo/same-origin-pairs.md")
+    for f in (
+        "src/tavotto/engine/changeplan.py",
+        "src/tavotto/engine/deprepair.py",
+        "pyproject.toml",
+    ):
+        assert PR.match_pairs(pairs, [f]), f
