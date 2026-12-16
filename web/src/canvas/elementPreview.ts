@@ -26,6 +26,7 @@ import { svgPreviewTargets } from '@/lib/svgPreviewTargets'
 import { currentProjectId } from '@/lib/session'
 import { displayedExactManifest, useMountedSvgStore } from '@/store/mountedSvgStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 
 /** 开一个预览会话。渲染键取「画布上此刻挂的那一版」——预览贴在哪份 DOM 上，
@@ -82,7 +83,9 @@ export function commitElementPreview(panelId: string): void {
 export function fixedTitleScale(panelId: string, gid: string, value: unknown): PreviewScale | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null
   const panel = useDocumentStore.getState().doc.objects.find(o => o.id === panelId)
-  if (panel?.type !== 'panel' || panel.chart || panel.figureOrigin || panel.figureSnapshot || isAdoptedPanel(panel)) return null
+  if (panel?.type !== 'panel' || panel.chart || panel.figureOrigin || isAdoptedPanel(panel)) return null
+  // 保存可以给编辑中的图补快照。只有当前图内编辑、下方已核对的精确 SVG 能预览，归档图不能。
+  if (panel.figureSnapshot && useUiStore.getState().elementPanelId !== panelId) return null
   const rs = useRenderStore.getState()
   const key = activeRenderKey(rs, panel)
   const render = previewRenderForProject(rs.byKey[key], currentProjectId())

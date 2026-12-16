@@ -46,7 +46,8 @@ previewStyle`（只改 DOM）→ `pointerup → setOverride(…) + commitElement
 * **缩放预览只有一处**：`previewScale`（绕不动点的 `matrix(s,0,0,s,e,f) <原始>`，同样从 base
   现算、同样前置于原始变换、`reattachPreview` 连同倍数一起重放）。图例整体缩放时字号与间距同乘一个倍数。
   单行标题仅在同次响应的 `preview.fixed_title` 确认布局和基线固定、字号处于可用范围内，且当前挂载的
-  SVG 变体与字形分组都一致时，才允许围绕 manifest 锚点预览。字号以外的待决修改、自动布局、旋转、
+  SVG 变体与字形分组都一致时，才允许围绕 manifest 锚点预览。给当前正在编辑的图补上保存引用
+  不改变挂载的精确 SVG；只显示归档预览时仍禁止即时缩放。字号以外的待决修改、自动布局、旋转、
   多行和数学文本等都走原有渲染。业务几何与导出仍只认正式结果。子图缩放仍然只给线框（matplotlib 重排后刻度与字号不跟着线性缩放，
   假预览会骗人，见 `startAxesDrag` 的注释）。
 * **改挂只有一处**：`retargetPreview` 把已提交、还在等权威渲染的预览改挂到另一版上（账本换版、

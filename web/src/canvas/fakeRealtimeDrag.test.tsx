@@ -695,6 +695,20 @@ describe('Inspector 的固定标题字号预览', () => {
     useMountedSvgStore.getState().set('p1', null)
   })
 
+  it('自动保存补上快照后，仍只给正在编辑、挂着精确 SVG 的这个面板缩放', () => {
+    const panel: PanelObject = { ...livePanel(), figureSnapshot: {
+      version: 1, sourceId: 'Fig1.pdf', patchHash: 'patch', receiptId: 'receipt', snapshotId: 'snapshot',
+    } }
+    useDocumentStore.setState(({ doc }) => ({ doc: { ...doc, objects: [panel] } }))
+    useUiStore.setState({ elementPanelId: 'p1' })
+    expect(fixedTitleScale('p1', gid, 18)).toEqual({ s: 2, ox: 0.5125, oy: 0.08325 })
+    useUiStore.setState({ elementPanelId: 'p2' })
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+    useUiStore.setState({ elementPanelId: 'p1' })
+    useMountedSvgStore.getState().set('p1', null)
+    expect(fixedTitleScale('p1', gid, 18)).toBeNull()
+  })
+
   it('连续改字号绕同一锚点现算，一次定稿只提交最后的值', () => {
     act(() => writer.write('fontsize', 13.5))
     flushPreviewFrame()
