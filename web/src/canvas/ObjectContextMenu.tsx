@@ -20,7 +20,7 @@ import {
   Link2,
   Lock,
   LockOpen,
-  Maximize2,
+  FigureSolo,
   Minimize2,
   Pencil,
   RefreshCw,
@@ -387,7 +387,7 @@ function EditAloneItem({ panelId, run }: { panelId: string; run: (fn: () => void
   const several = useDocumentStore((s) => figuresOf(s.doc.objects).length >= 2)
   if (!several) return null
   return (
-    <MenuItem icon={Maximize2} data-quick-item="edit-alone" onSelect={run(() => void openFigureAlone(panelId))}>
+    <MenuItem icon={FigureSolo} data-quick-item="edit-alone" onSelect={run(() => void openFigureAlone(panelId))}>
       {translate('stage.editAloneItem', { ns: 'workspace' })}
     </MenuItem>
   )

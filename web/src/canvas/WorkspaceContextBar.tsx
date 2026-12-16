@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { ArrowLeft, Maximize2 } from '@/components/ui/icons'
+import { ArrowLeft, FigureSolo } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import { Button } from '@/components/ui/Button'
@@ -204,12 +204,12 @@ export function WorkspaceContextBar() {
               <Button
                 size="md"
                 variant="ghost"
-                className="shrink-0 whitespace-nowrap text-ink-2 hover:text-ink"
+                className="shrink-0 whitespace-nowrap rounded-full text-ink-2 hover:text-ink"
                 data-edit-alone
                 title={t('stage.editAloneTip', { alt: ALT })}
                 onClick={() => void openFigureAlone(panel.id)}
               >
-                <Maximize2 size={ICON_SIZE.sm} />
+                <FigureSolo size={ICON_SIZE.sm} />
                 {t('stage.editAlone')}
               </Button>
             </>
