@@ -1,5 +1,6 @@
 import { COPY_PROP, isCopyGid } from '@/lib/figureElementCopy'
 import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
+import { isProjectCenteringOverride } from '@/lib/textBoxCentering'
 import type { PanelOverride } from '@/types/document'
 
 /**
@@ -17,9 +18,12 @@ export interface OverrideCounts {
   figure: number
 }
 
-/** 用户改了几项（不数「用脚本重画」那条记号，见 `isRedrawFrameOverride`） */
+/** 不是用户改的那几条记号：「用脚本重画」（`isRedrawFrameOverride`）、项目默认的文字居中（`isProjectCenteringOverride`） */
+const isMarker = (o: PanelOverride): boolean => isRedrawFrameOverride(o) || isProjectCenteringOverride(o)
+
+/** 用户改了几项（不数记号，见 `isMarker`） */
 export function userEditCount(overrides: readonly PanelOverride[]): number {
-  return overrides.filter((o) => !isRedrawFrameOverride(o)).length
+  return overrides.filter((o) => !isMarker(o)).length
 }
 
 export function overrideCounts(
@@ -28,7 +32,7 @@ export function overrideCounts(
 ): OverrideCounts {
   const figure = userEditCount(overrides)
   const element = gid
-    ? overrides.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid)) && !isRedrawFrameOverride(o)).length
+    ? overrides.filter((o) => o.gid === gid && !(o.prop === COPY_PROP && isCopyGid(gid)) && !isMarker(o)).length
     : 0
   return { element, figure }
 }
