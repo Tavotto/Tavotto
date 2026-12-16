@@ -276,6 +276,86 @@ def _make_disk_pdf(root):
     )
 
 
+@pytest.mark.parametrize("edited", [False, True])
+def test_selected_png_requires_its_byte_guard_after_save(tmp_path, monkeypatch, edited):
+    import test_selected_figsize_policy as strict
+
+    monkeypatch.setattr(strict, "WORKER_PY", sys.executable)
+    monkeypatch.setitem(m.app.config, "TESTING", True)
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", sys.executable)
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    source = strict._project(tmp_path)
+    expected = {k: source[k] for k in ("bytes_sha256", "size_bytes")}
+    patches = [strict.FRAME]
+    if edited:
+        patches.append({"gid": "axes_0.title", "prop": "fontsize", "value": 17})
+    doc = document("same.png", patches)
+    panel = doc["canvases"][0]["objects"][0]
+    panel["artifactValidation"] = {
+        "version": 1,
+        "requiredFrame": "figsize",
+        "sourceId": "same.png",
+        "bytesSha256": expected["bytes_sha256"],
+        "sizeBytes": expected["size_bytes"],
+    }
+    m.reset_projects()
+    m.open_project(str(tmp_path))
+    try:
+        client = m.app.test_client()
+        draw = client.post(
+            "/api/engine/render",
+            json={
+                "id": "same.png",
+                "source_policy": strict.STRICT,
+                "expected_source": expected,
+                "patches": patches,
+                "inline_svg": True,
+            },
+        )
+        assert draw.status_code == 200, draw.get_json()
+
+        def unexpected(*args, **kwargs):
+            pytest.fail("ordinary disk archiving would bypass selected PNG byte validation")
+
+        monkeypatch.setattr(m, "_execution_source", unexpected)
+        saved = client.put("/api/autosave/d_guard", json=doc)
+        assert saved.status_code == 200, saved.get_json()
+        assert not saved.get_json().get("figure_snapshots")
+        if edited:
+            assert saved.get_json()["svg_snapshot_warnings"] == ["same.png"]
+        restored = client.get("/api/autosave/d_guard").get_json()
+        assert restored["canvases"][0]["objects"] == [panel]
+    finally:
+        pool.shutdown_all(figures_dir=str(tmp_path), wait=True)
+        m.reset_projects()
+        project_watch.stop()
+
+
+def test_automatic_frame_without_an_edit_does_not_archive_a_live_disk_source(project, monkeypatch):
+    client, root = project
+    _make_disk_pdf(root)
+    patches = [{"gid": "figure", "prop": "frame", "value": "savefig"}]
+    # Applying the canvas default on open is not an edit. A document save
+    # must not promote it to an executed archive or change the current marker.
+    draw = client.post("/api/engine/render", json={"id": "F.pdf", "patches": patches})
+    assert draw.status_code == 200, draw.get_json()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("automatic frame caused an unnecessary PDF/SVG export or publication")
+
+    monkeypatch.setattr(m, "_execution_source", unexpected)
+    monkeypatch.setattr(svgstore, "save", unexpected)
+    doc = document("F.pdf", patches)
+    saved = client.put("/api/autosave/d_frame", json=doc)
+    assert saved.status_code == 200, saved.get_json()
+    assert not saved.get_json().get("svg_snapshot_warnings")
+    assert not saved.get_json().get("figure_snapshots")
+    restored = client.get("/api/autosave/d_frame").get_json()
+    assert restored["canvases"][0]["objects"] == doc["canvases"][0]["objects"]
+
+
 def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, monkeypatch):
     client, root = project
     _make_disk_pdf(root)

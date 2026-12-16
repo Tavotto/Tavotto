@@ -3521,7 +3521,8 @@ def _execution_source(
             document_ref is not None
             and snapshot_only
             and origin is None
-            and not redraw
+            and artifact_source is None
+            and _real_edits(overrides)
             and not engine_runtimeasset.is_runtime_id(rel_id)
             and not engine_enginesession.is_native(worker)
             and getattr(rendered, "receipt", None) is not None
@@ -4756,6 +4757,21 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                             },
                             patches,
                         )
+                    # Without a prior explicit run the canvas default FRAME is
+                    # not an edited source. Strict selected PNGs must keep using
+                    # their original-byte guard: an ordinary archive has no
+                    # binding for it. Preserve warnings for missing edited pairs.
+                    if (
+                        reference is None
+                        and not selection
+                        and not engine_runtimeasset.is_runtime_id(source_id)
+                        and _svg_expected_receipt(root, source_id) is None
+                    ):
+                        if not _real_edits(patches):
+                            continue
+                        if guard is not None:
+                            warnings.add(source_id)
+                            continue
                     # Only the immutable reference returned by this write can
                     # identify the new pair. A concurrent current marker may
                     # name another execution, or survive a failed save.
