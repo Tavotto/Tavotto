@@ -2155,6 +2155,7 @@
         "tutorial": "tutorial onboarding hints tips",
         "scripts": "scripts sources registry",
         "python": "python interpreter environment conda venv",
+        "workdir": "working directory run directory sandbox script directory project root relative path cwd",
         "writeBack": "write back original files overwrite backup",
         "spec": "spec journal checks font size column width",
         "formats": "formats pdf png svg tiff eps",

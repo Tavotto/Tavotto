@@ -68,7 +68,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   { id: 'project.current', section: 'project', label: () => st('project.current') },
   { id: 'project.scripts', section: 'project', label: () => st('project.scripts'), keywords: () => st('search.kw.scripts') },
   { id: 'project.python', section: 'project', label: () => st('project.python'), keywords: () => st('search.kw.python'), anchors: ['project.python', 'project.runtime'] },
-  { id: 'project.workdir', section: 'project', label: () => en('workdirLabel'), anchors: ['project.workdir', 'project.runtime'] },
+  { id: 'project.workdir', section: 'project', label: () => en('workdirLabel'), keywords: () => st('search.kw.workdir'), anchors: ['project.workdir', 'project.runtime'] },
   { id: 'project.exportDir', section: 'project', label: () => st('project.exportDir') },
   { id: 'project.backupDir', section: 'project', label: () => st('project.backupDir') },
   { id: 'project.writeBack', section: 'project', label: () => st('project.allowWriteBack'), keywords: () => st('search.kw.writeBack') },
