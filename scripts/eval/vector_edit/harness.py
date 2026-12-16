@@ -427,6 +427,13 @@ def cmd_run_a(args, mode: str) -> None:
         env["PYTHONPATH"] = os.pathsep.join([str(TRACE_HOOK), env["PYTHONPATH"]])
     with fa.sidecar_app(project, work, env_overrides=env) as app:
         conn = connect_builtin(app) if mode == "instruction" else None
+        if mode == "instruction":
+            # 预热：先量一次子图（冷 worker 第一次量常超 20 s 时限）。桌面里画布通常已渲染过，第一题不该替冷启动背锅
+            warm = next(t for t in corpus["tasks"] if t["reference"]["kind"] == "ops")
+            try:
+                land_via_sidecar(app, _canvas_of(corpus, warm), warm["reference"]["ops"])
+            except Exception as exc:  # noqa: BLE001
+                print("预热失败（照常继续）:", type(exc).__name__, flush=True)
         try:
             for task in tasks:
                 for rep in range(1, args.reps + 1):
