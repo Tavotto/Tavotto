@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover } from '@/components/ui/Popover'
-import { Lock } from '@/components/ui/icons'
+import { ChevronRight, Lock } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
@@ -27,7 +27,14 @@ export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boole
   }, [auto])
   // 输入框下只留一行入口（锁 + 「发送给 AI 的内容」，与输入框文字同一条左缘）；原文在小浮层里，一字不改。
   // 第一次看到 / 自动启动时浮层自己打开（ADR 0215 「第一次自动展开」的条件照旧），不抢输入框焦点；点外面或再点入口收起 = 看过
+  // 浮层与输入框同宽、同一条左缘：盖住下面整行表单，不把「期刊 / 横轴」的标签切成半个字
+  const wrap = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState(320)
+  useEffect(() => {
+    if (open && wrap.current) setW(wrap.current.clientWidth)
+  }, [open])
   return (
+    <div ref={wrap} className="w-full">
     <Popover
       open={open}
       onOpenChange={(now) => {
@@ -36,9 +43,9 @@ export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boole
       }}
       align="start"
       side="bottom"
-      width={300}
+      width={w}
       keepFocus
-      className="p-3"
+      className="px-4 py-3.5"
       trigger={
         <button
           type="button"
@@ -49,10 +56,12 @@ export function PrivacyNote({ kind, auto = false }: { kind: 'send'; auto?: boole
         >
           <Lock size={ICON_SIZE.xs} aria-hidden />
           {t('dataFigureV2.privacy.entry')}
+          <ChevronRight size={ICON_SIZE.xs} aria-hidden className={open ? 'rotate-90 transition-transform duration-base ease-standard' : 'transition-transform duration-base ease-standard'} />
         </button>
       }
     >
       <p data-prepare-privacy-text className="text-sm leading-[1.6] text-ink-2">{t(`dataFigureV2.privacy.${key}`)}</p>
     </Popover>
+    </div>
   )
 }
