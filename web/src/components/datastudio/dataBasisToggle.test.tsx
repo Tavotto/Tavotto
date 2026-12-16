@@ -20,7 +20,7 @@ const q = (sel: string) => document.querySelector<HTMLElement>(sel)
 const item = (facts: AiDataFacts | null) => ({
   id: 'a', title_code: 'ranking_points', why_code: 'ranking_points', recommended: false, unplotted: { count: 0, code: null }, thumbnail_url: '/t/a', thumbnail_status: 'pending' as const, ...(facts ? { facts } : {}),
 })
-const show = async (facts: AiDataFacts | null, extra: { replicates?: 'merged' | 'split' | null } = {}) => {
+const show = async (facts: AiDataFacts | null, extra: { replicates?: 'merged' | 'split' | null; yDefaultShown?: boolean; roleNotes?: string[] } = {}) => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -54,6 +54,19 @@ describe('依据默认收起', () => {
     expect(q('[data-candidate-basis-toggle]')).toBeNull()
     expect(q('[data-candidate-basis]')!.hidden).toBe(false)
     expect(q('[data-candidate-replicates]')).not.toBeNull()
+  })
+
+  it('有数据没画上（跳过了缺失行）：依据照常展开、不出「依据」按钮（Codex #3025 P1）', async () => {
+    await show({ rows: 6, drawn: 4, groups: null, n_min: null, n_max: null, x_values: null, skipped_missing: 2 } as AiDataFacts)
+    expect(q('[data-candidate-basis-toggle]')).toBeNull()
+    expect(q('[data-candidate-basis]')!.hidden).toBe(false)
+    expect(q('[data-candidate-basis]')!.textContent).toContain('2')
+  })
+
+  it('宽表只画了前几列：依据照常展开', async () => {
+    await show({ rows: 6, drawn: 6, groups: null, n_min: null, n_max: null, x_values: null }, { yDefaultShown: true, roleNotes: ['共 5 列数值，先画了前 3 列。'] })
+    expect(q('[data-candidate-basis-toggle]')).toBeNull()
+    expect(q('[data-candidate-basis]')!.hidden).toBe(false)
   })
 
   it('没有依据（没有 facts）：不出「依据」按钮', async () => {

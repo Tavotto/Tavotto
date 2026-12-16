@@ -109,6 +109,7 @@ export function CandidateStage({
   xNotes,
   yNote,
   roleNotes,
+  yDefaultShown,
   xScale,
   replicates,
   wideAuto,
@@ -150,6 +151,8 @@ export function CandidateStage({
   yNote?: string[] | null
   /** 依据行末尾的两句：横轴凭什么定下（`x_basis`）、宽表系列多于默认列数时只画了前几列；已翻译好，没有 = 空 */
   roleNotes?: string[]
+  /** 宽表只画了前几列（`roleNotes` 里那句）：有数据没画上，依据不收起 */
+  yDefaultShown?: boolean
   /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
   xScale?: 'log' | 'linear' | null
   /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
@@ -221,7 +224,9 @@ export function CandidateStage({
 
   const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
   // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的；「横轴采用…」这类说明照收
-  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
+  // 常显：行内操作，以及一切「有数据没画上」的提示——跳过的行、误差缺口 / 缺失、没采用的列、只画了前几列（Codex #3025 P1）
+  const omits = !!(basis && (basis.skipped || basis.errGap || basis.errMissing))
+  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || replicates || wideAuto || omits || groupSentence || yDefaultShown)
 
   const createButton = (
     <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
