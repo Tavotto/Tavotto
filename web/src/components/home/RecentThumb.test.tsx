@@ -52,17 +52,19 @@ describe('RecentThumb', () => {
     expect(host.querySelector('[data-home-thumb-placeholder]')).toBeNull()
   })
 
-  it('详情卡尺寸：盒子高一号、不留 ⋯ 的边距；主页卡片尺寸不变', async () => {
+  it('详情卡：外框与斜线占位同尺寸，缩略图在框里居中', async () => {
     api.fetchRecentThumb.mockResolvedValue({
       kind: 'sketch',
       rev: 'r1',
       sketch: { page: { w: 80, h: 60 }, objects: [{ type: 'rect', x: 1, y: 1, w: 5, h: 5 }] },
     })
     await mount('/p/d', 1, 'detail')
-    const cls = host.querySelector('[data-home-thumb="sketch"]')!.className
-    expect(cls).toContain('h-37')
-    expect(cls).toContain('px-3')
-    expect(cls).not.toContain('px-9')
+    // 外框就是斜线占位那个框（同尺寸），装上缩略图后只是不画排线；缩略图在框里居中
+    const frame = host.querySelector<HTMLElement>('.hatch-box')!
+    expect(frame.className).toContain('h-37')
+    expect(frame.hasAttribute('data-filled')).toBe(true)
+    expect(frame.querySelector('[data-home-thumb="sketch"] [data-canvas-thumb]')).not.toBeNull()
+    expect(frame.querySelector('[data-home-thumb="sketch"]')!.className).toContain('justify-center')
   })
 
   it('图面板：按序号取真实的图（带修订标识），超过上限的保留空框，图缺失时空框仍在', async () => {

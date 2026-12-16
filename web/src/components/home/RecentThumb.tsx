@@ -64,12 +64,14 @@ function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
  * 取不到 / 没内容 / 图加载失败 → 一直是斜线，不报错、不加文案。
  */
 /**
- * 两处用到它，只差盒子尺寸（类名写成字面量：Tailwind 按源码扫描）：
- * `card` 主页卡片（高 20，左右留出 ⋯ 按钮的安全边距）；`detail` 「全部项目」右栏的详情卡（高 37，没有 ⋯）。
+ * 两处用到它（类名写成字面量：Tailwind 按源码扫描）：
+ * `card` 主页卡片（高 20，左右留出 ⋯ 按钮的安全边距，缩略图直接铺在卡片上）；
+ * `detail` 「全部项目」右栏的详情卡：外框就是斜线占位那个框（满宽、高 37），取到缩略图后框不变、
+ * 排线去掉（`data-filled`），缩略图在框里居中、四周留白。
  */
 const SIZE = {
   card: { box: 'h-20', pad: 'px-9' },
-  detail: { box: 'h-37', pad: 'px-3' },
+  detail: { box: 'h-37', pad: 'p-4' },
 } as const
 
 export function RecentThumb({
@@ -130,6 +132,49 @@ export function RecentThumb({
           onGiveUp={() => setImgFailed(true)}
           className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
         />
+      </span>
+    )
+  }
+  if (size === 'detail') {
+    const sketch = facts?.kind === 'sketch' ? facts : null
+    const image = facts?.kind === 'image' && !imgFailed ? facts : null
+    const filled = !!(sketch || image)
+    return (
+      <span
+        ref={box}
+        aria-hidden
+        data-filled={filled || undefined}
+        data-home-thumb-placeholder={filled ? undefined : ''}
+        className="hatch-box h-37 w-full shrink-0 rounded-md"
+      >
+        {filled && (
+          // .hatch-box 是未分层样式（display:block、position:relative 压过工具类）：居中放在里面这一层
+          <span className="absolute inset-0 flex items-center justify-center p-4">
+            {sketch ? (
+              <span data-home-thumb="sketch" className="flex size-full items-center justify-center">
+                <CanvasThumb
+                  page={sketch.sketch.page}
+                  objects={sketch.sketch.objects}
+                  media={false}
+                  className="size-full"
+                  panelHref={(_o, index) =>
+                    sketch.rev && index < RECENT_THUMB_MAX_PANELS ? recentThumbPanelUrl(path, sketch.rev, index) : null
+                  }
+                />
+              </span>
+            ) : image ? (
+              <span data-home-thumb="image" className="flex size-full items-center justify-center">
+                <RetryImg
+                  src={recentThumbImageUrl(path, image.mtime)}
+                  alt=""
+                  draggable={false}
+                  onGiveUp={() => setImgFailed(true)}
+                  className="max-h-full max-w-full rounded-xs border border-border-strong object-contain"
+                />
+              </span>
+            ) : null}
+          </span>
+        )}
       </span>
     )
   }
