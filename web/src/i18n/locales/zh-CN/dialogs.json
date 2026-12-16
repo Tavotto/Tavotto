@@ -1992,7 +1992,6 @@
       "scripts": "可编辑来源",
       "switch": "切换项目…",
       "dirPlaceholder": "留空使用默认位置",
-      "effectivePath": "实际位置",
       "chooseFolder": "选择…",
       "useDefault": "恢复默认",
       "showFullPath": "显示 {{name}} 的完整路径",

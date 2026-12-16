@@ -191,7 +191,9 @@ export function SettingRow({
     >
       <div className="flex min-w-0 flex-col">
         {/* 标题行是一个与控件同高的 28px 盒：控件对齐它，不对齐整行中线 */}
-        <span className="flex min-h-7 items-center gap-1">
+        {/* auto 行（控件与标题块整体垂直居中）带说明 / 现状时：标题盒不再撑到 28px、下面一段不再负边距贴回，
+            整块上下对称，控件的中线才落在文字块的视觉中线上（此前多行时文字比按钮低约 3px） */}
+        <span className={cn('flex items-center gap-1', auto && (description != null || status != null || illustration != null) ? 'min-h-5' : 'min-h-7')}>
           {leading != null && (
             <IconSlot data-setting-leading className="mr-1.5">
               {leading}
@@ -212,7 +214,7 @@ export function SettingRow({
             带 `leading` 图标时整段缩进 26（图标 16 + 间距 10），与标题文字同一条左缘；段内各行之间是正的 gap。此前三段各自 `-mt-1`，说明一折成两行，现状那一段就被拽进
             说明的最后一行里——关于页「匿名用量统计」的两句话曾经重叠 4px（全面打磨 D02） */}
         {(description != null || status != null || illustration != null) && (
-          <span className={cn('-mt-1 flex min-w-0 flex-col gap-0.5', leading != null && 'pl-[26px]')}>
+          <span className={cn(!auto && '-mt-1', 'flex min-w-0 flex-col gap-0.5', leading != null && 'pl-[26px]')}>
             {description != null && <span className="type-caption break-words">{description}</span>}
             {/* 现状 12 / ink-2 / 等宽数字：比说明深一档——它说的是「此刻」，说明说的是「一向」 */}
             {status != null && (

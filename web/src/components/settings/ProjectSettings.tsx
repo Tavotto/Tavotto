@@ -93,6 +93,7 @@ export function ProjectSettings() {
               注册表对话框自己的事。这一行只报结果：有几个可编辑来源 */}
           <SettingRow
             label={st('project.scripts')}
+            control="auto"
             data-settings-anchor="project.scripts"
             status={
               <>
@@ -151,6 +152,7 @@ export function ProjectSettings() {
             label={st('project.allowWriteBack')}
             description={st('project.writeBackDesc')}
             controlId="setting-allow-write-back"
+            control="auto"
             data-settings-anchor="project.writeBack"
           >
             <Toggle
@@ -192,7 +194,7 @@ function PathRow({
   /** 控件列里 ⋯ 之前的那一颗（「切换项目…」「更改…」） */
   action?: ReactNode
   extraMenu?: ReactNode
-  /** 现状前缀（「实际位置」）；缺省只写目录名 */
+  /** 现状前缀；缺省只写路径 */
   status?: ReactNode
   below?: ReactNode
 }) {
@@ -200,6 +202,7 @@ function PathRow({
   return (
     <SettingRow
       label={label}
+      control="auto"
       data-settings-anchor={anchor}
       status={
         <span className="flex min-w-0 items-center gap-1.5">
@@ -213,7 +216,7 @@ function PathRow({
         showFull || below ? (
           <div className="flex min-w-0 flex-col gap-2">
             {showFull && path && (
-              <p data-path-full className="break-all font-mono text-xs leading-snug text-ink-3">
+              <p data-path-full className="break-all font-mono text-sm text-ink-2">
                 {path}
               </p>
             )}
@@ -278,7 +281,6 @@ function DirectoryRow({
       label={label}
       path={effective}
       anchor={anchor}
-      status={<span className="shrink-0">{st('project.effectivePath')}</span>}
       action={
         <Button
           variant="secondary"
