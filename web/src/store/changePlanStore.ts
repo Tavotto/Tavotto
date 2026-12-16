@@ -524,8 +524,12 @@ interface ChangePlanState {
 }
 
 const POLL_MS = 1200
-const POLL_MAX_MS = 4 * 60 * 1000
-const POLL_ERRORS_MAX = 3
+/** 轮询出错（断线、代理页）= 暂时不知道结果：从 1 s 起翻倍退避、上限 30 s，一直重连同一个任务（ADR 0243 §六 22） */
+const POLL_RETRY_MIN_MS = 1000
+const POLL_RETRY_MAX_MS = 30 * 1000
+export const pollRetryDelay = (errors: number) => Math.min(POLL_RETRY_MAX_MS, POLL_RETRY_MIN_MS * 2 ** Math.max(0, errors - 1))
+/** 绝对安全上限（防无限轮询，不是等待上限）：后端任务仍在跑就一直等，只有它回终态才结束；到这个上限才落成本地超时码 */
+const POLL_MAX_MS = 2 * 60 * 60 * 1000
 /** 本地的轮询超时码：文案复用「生成失败」 */
 export const POLL_TIMEOUT = 'change_plan_poll_timeout'
 
@@ -732,7 +736,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     const failAdd = (code: string) => patch(key, { adding: undefined, addingText: undefined, addError: { code } })
     const failed = (code: string, params?: Record<string, unknown>) => (adding ? failAdd(code) : revising ? failRevise(code, params) : fail(key, code, params))
     while (alive()) {
-      await sleep(POLL_MS)
+      await sleep(errors ? pollRetryDelay(errors) : POLL_MS)
       if (!alive()) return
       if (Date.now() - t0 > POLL_MAX_MS) return failed(POLL_TIMEOUT)
       let view
@@ -742,9 +746,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       } catch (err) {
         if (!alive()) return
         const code = err instanceof EngineError ? err.code : ''
-        // 方案没了（过期 / 被放弃）是终态；其余（断线、代理页）容忍几次再说失败
+        // 方案没了（后端 404 `change_plan_unknown`：过期 / 被放弃）是终态；其余（断线、代理页、5xx）只表示暂时不知道，
+        // 退避后重连同一个任务 id——后端任务还在跑、在计费，绝不重新发起，也不判失败
         if (code === 'change_plan_unknown') return failed(code)
-        if (++errors >= POLL_ERRORS_MAX) return failed('change_plan_failed')
+        errors++
         continue
       }
       if (!alive()) return
