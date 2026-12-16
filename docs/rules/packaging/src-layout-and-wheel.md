@@ -28,7 +28,7 @@ order: 10
 - 打包卫生：wheel/sdist 不含 `src-tauri/`、`workerd/`、`codex-plugin/`、
   `.agents/`、`services/telemetry_proxy/`、仓库根 `runtime/`（pyproject 的
   exclude 是权威，多处 pytest 看护）。
-  **唯一的口子（2026-11-11，用户「同意打进 wheel」，1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+  **唯一的口子（2026-11-11，用户「同意打进 wheel」）**：
   `codex-plugin/mcp/tavotto_mcp/` 这**一个** Python 包，经 wheel 的
   `[tool.hatch.build.targets.wheel.force-include]` 映射成 wheel 顶层包 `tavotto_mcp`，让 pip / pipx / uvx 装的
   `tavotto mcp` 直接起服务（`engine/mcpserve.py` 先源码树、后已安装）。用 `force-include` 而不是
