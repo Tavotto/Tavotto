@@ -589,6 +589,80 @@ def test_lab_cannot_average_away_missing_or_over_budget_panels(tmp_path, monkeyp
     assert bm.load_baseline(tmp_path) == snapshot
 
 
+def test_installed_cold_summary_uses_each_launch_and_keeps_failures():
+    from support.installed_render import installed_cold_summary
+
+    def attempt(i, total, script):
+        return {
+            "ordinal": i,
+            "requested": 4,
+            "sha": "same",
+            "os": "windows",
+            "ok": True,
+            "stage": "complete",
+            "observed_ms": total,
+            "excluding_script_ms": total - script,
+            "stages": {"script_exec_ms": script, "private": 13},
+            "dom": {
+                "first": 3000,
+                "readyOnAttach": False,
+                "renders": [[500, 2900]],
+                "startup": {"responses": [["engine", 200]]},
+            },
+        }
+
+    fast = attempt(1, 3300, 100)
+    slow = attempt(3, 4100, 1200)
+    slow["dom"]["readyOnAttach"] = True
+    slow["stages"]["preloaded_handshake_ms"] = 17
+    retry = attempt(2, 3900, 200)
+    retry["dom"]["renders"].insert(0, [100, 200])
+    retry["dom"]["startup"]["responses"].insert(0, ["engine", 500])
+    failed = dict(fast, ordinal=0, ok=False, stage="close")
+    rows = [slow, retry, fast, failed]
+    s = installed_cold_summary(rows, 4)
+    assert s["requested"] == 4 and s["complete"] == 3 and s["failed"] == [0]
+    assert s["ready_on_attach"] == [3]
+    assert s["unconfirmed_first_response"] == [2]
+    assert s["ms"]["observed_ms"]["p95"] == 4100
+    assert s["ms"]["excluding_script_ms"]["p95"] == 3700  # 3900 - 200, not 4100 - 1200
+    assert s["ms"]["excluding_script_ms"]["n"] == 3
+    # Never pair a later successful response with an earlier failed request.
+    assert s["ms"]["launch_to_request_ms"] == {
+        "n": 2,
+        "p50": 800,
+        "p95": 1600,
+        "p99": 1600,
+        "max": 1600,
+    }
+    assert s["ms"]["request_to_ready_excluding_script_ms"]["p95"] == 2400
+    assert s["ms"]["preloaded_handshake_ms"]["n"] == 1
+    assert "private" not in json.dumps(s)
+    for bad in (
+        [slow, retry, fast, fast],
+        rows[:-1],
+        [*rows[:-1], dict(failed, sha="other")],
+        [dict(slow, excluding_script_ms=1), *rows[1:]],
+        [dict(slow, requested=60), *rows[1:]],
+        [dict(slow, observed_ms=math.inf), *rows[1:]],
+        [dict(slow, dom=dict(slow["dom"], renders=[[200, 3100]])), *rows[1:]],
+    ):
+        with pytest.raises(ValueError):
+            installed_cold_summary(bad, 4)
+    fast["dom"]["startup"]["responses"] = [["engine", None]]
+    assert installed_cold_summary(rows, 4)["unconfirmed_first_response"] == [1, 2]
+    # Older WebView2 traces have no responseStatus or no startup block.
+    del fast["dom"]["startup"]
+    del slow["dom"]["startup"]["responses"]
+    archived = installed_cold_summary(rows, 4)
+    assert archived["unconfirmed_first_response"] == [1, 2, 3]
+    assert archived["ms"]["launch_to_request_ms"] == {"n": 0}
+    assert archived["ms"]["observed_ms"]["n"] == 3
+    all_failed = installed_cold_summary([dict(failed, ordinal=i) for i in range(4)], 4)
+    assert all_failed["ms"]["observed_ms"] == {"n": 0}
+    assert all_failed["complete"] == 0 and all_failed["failed"] == list(range(4))
+
+
 def test_installed_cold_timing_is_from_the_first_render_of_this_figure(tmp_path):
     from support.installed_render import installed_render_stages
 

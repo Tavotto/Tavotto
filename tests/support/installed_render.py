@@ -98,6 +98,78 @@ def timing_distribution(values) -> dict:
     }
 
 
+def installed_cold_summary(rows: list[dict], requested: int) -> dict:
+    """One process per ordinal. The WebView clock starts after process launch.
+
+    Keep failed trials in the denominator. A late observer gives an upper bound.
+    Multiple responses or an unknown HTTP status cannot identify the request that
+    produced the first valid picture, even if the final view is correct.
+    """
+    if (
+        requested <= 0
+        or len(rows) != requested
+        or any(type(r["ordinal"]) is not int or r["requested"] != requested for r in rows)
+        or {r["ordinal"] for r in rows} != set(range(requested))
+        or len({(r["sha"], r["os"]) for r in rows}) != 1
+    ):
+        raise ValueError("Incomplete or mixed cold launch series")
+    keys = (
+        "observed_ms",
+        "excluding_script_ms",
+        "launch_to_request_ms",
+        "request_to_ready_excluding_script_ms",
+        "request_ms",
+        "response_to_ready_ms",
+        *_STAGES,
+    )
+    samples: dict[str, list] = {key: [] for key in keys}
+    failed, late, unconfirmed = [], [], []
+    for r in sorted(rows, key=lambda row: row["ordinal"]):
+        i = r["ordinal"]
+        if r.get("ok") is not True or r.get("stage") != "complete":
+            failed.append(i)
+            continue
+        total = r["observed_ms"]
+        script = r["stages"]["script_exec_ms"]
+        dom = r["dom"]
+        first = dom["first"]
+        if (
+            not 0 < script <= total
+            or not 0 < first <= total
+            or total - script != r["excluding_script_ms"]
+        ):
+            raise ValueError("Invalid launch clocks")
+        samples["observed_ms"].append(total)
+        samples["excluding_script_ms"].append(total - script)
+        for k in _STAGES:
+            if k in r["stages"]:
+                samples[k].append(r["stages"][k])
+        if dom["readyOnAttach"]:
+            late.append(i)
+        responses = dom.get("startup", {}).get("responses", [])
+        statuses = [s for name, s in responses if name == "engine"]
+        if len(dom["renders"]) != 1 or statuses != [200]:
+            unconfirmed.append(i)
+            continue
+        start, end = dom["renders"][0]
+        if not 0 <= start <= end <= first:
+            raise ValueError("Invalid first render interval")
+        samples["launch_to_request_ms"].append(total - first + start)
+        samples["request_to_ready_excluding_script_ms"].append(first - start - script)
+        samples["request_ms"].append(end - start)
+        samples["response_to_ready_ms"].append(first - end)
+    return {
+        "sha": rows[0]["sha"],
+        "os": rows[0]["os"],
+        "requested": requested,
+        "complete": requested - len(failed),
+        "failed": failed,
+        "ready_on_attach": late,
+        "unconfirmed_first_response": unconfirmed,
+        "ms": {k: timing_distribution(v) for k, v in samples.items()},
+    }
+
+
 def panel_drag_summary(rows: list[dict]) -> dict:
     """Count only consecutive callback intervals overlapping movement in the same drag."""
     gaps, animation_gaps, tasks = [], [], []

@@ -19,6 +19,7 @@ import pytest
 from _canvas import wait_on_disk
 from _webdriver import KEY_ENTER
 from support.installed_render import (
+    installed_cold_summary,
     installed_panel_edits,
     installed_render_stages,
     timing_distribution,
@@ -293,8 +294,19 @@ def _copy_scripts(project_dir):
 _COLD_COUNT = 60 if os.environ.get("TAVOTTO_DW_COLD_SERIES") == "1" else 1
 
 
+@pytest.fixture(scope="module")
+def cold_launches():
+    rows = []
+    yield rows
+    target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
+    if target and rows:
+        summary = installed_cold_summary(rows, _COLD_COUNT)
+        out = Path(target) / f"cold-open-summary-{_COLD_COUNT}.json"
+        out.write_text(json.dumps(summary, allow_nan=False, indent=2), encoding="utf-8")
+
+
 @pytest.mark.parametrize("ordinal", range(_COLD_COUNT))
-def test_installed_cold_open(desktop_app, project_dir, ordinal):
+def test_installed_cold_open(cold_launches, desktop_app, project_dir, ordinal):
     """Process launch to mounted, editable example. Includes script and WebDriver overhead."""
     target = os.environ.get("TAVOTTO_DW_ARTIFACTS")
     row = {
@@ -358,6 +370,7 @@ def test_installed_cold_open(desktop_app, project_dir, ordinal):
         if target:
             out = Path(target)
             out.mkdir(exist_ok=True, parents=True)
+            cold_launches.append(row)
             name = f"cold-open-{_COLD_COUNT}-{ordinal:02}.json"
             (out / name).write_text(json.dumps(row), encoding="utf-8")
 
