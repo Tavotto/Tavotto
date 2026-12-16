@@ -1018,7 +1018,7 @@
     "snapshotTitle": "本项目实际检查的规则",
     "unspecified": "未规定",
     "adviceTag": "建议",
-    "lineArtHint": "线稿 {{value}} dpi",
+    "lineArtHint": "线条图 {{value}} dpi",
     "defaultHint": "默认 {{value}} {{unit}}",
     "unset": "未设置",
     "useForProject": "本项目用这套规范",

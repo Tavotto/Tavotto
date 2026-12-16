@@ -238,7 +238,7 @@ function KeyRules({
         // 分辨率由中性底兜底（期刊没规定、或只给了建议值）：大数字「未规定」，小字写实际按多少检查
         const dpiFallback =
           journal && key === 'minDpi' && typeof raw === 'number' && journalSources?.min_raster_dpi?.affects !== 'preflight'
-        // 期刊另给了线稿的分辨率下限（ADR 0227）：小字补「线稿 N dpi」
+        // 期刊另给了线稿的分辨率下限（ADR 0227）：小字补「线条图 N dpi」（与要求清单同词）
         const lineArtRaw = key === 'minDpi' && journal ? readPath(profile, 'min_raster_dpi_line_art') : null
         const lineArt = typeof lineArtRaw === 'number' && lineArtRaw > 0 ? lineArtRaw : null
         return (
