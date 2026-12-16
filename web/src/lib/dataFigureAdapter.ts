@@ -64,6 +64,9 @@ export interface ColumnRoles {
   replicates?: { label: string; columns: string[] }[] | null
   /** 横轴按倍数取值时趋势图用的刻度（后端 `x_scale`）；别的表 = null */
   xScale?: 'log' | 'linear' | null
+  /** 纵轴刻度（后端 `y_scale` / `y_scale_note`）；别的表 = null */
+  yScale?: 'log' | 'linear' | null
+  yScaleNote?: 'nonpositive' | null
   /** 宽表系列多于默认列数、纵轴由后端默认只画前几列（`defaults` 里有 `pick_value` 的「不确定」）：`{shown, total}`（total 不含横轴那一列）；没有 = null */
   yDefault?: { shown: number; total: number } | null
   /** 右栏「数据排布」：此刻能选的几种与生效的那一种（只由用户点选）；没有 = 空数组 / null */
@@ -90,6 +93,8 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     ...(r.field === true ? { field: true, color: typeof r.color === 'string' ? r.color : null } : {}),
     replicates: r.replicates ? r.replicates.groups.map(([label, columns]) => ({ label, columns })) : null,
     xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
+    yScale: r.y_scale === 'log' || r.y_scale === 'linear' ? r.y_scale : null,
+    yScaleNote: r.y_scale_note === 'nonpositive' ? r.y_scale_note : null,
     yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
     wideOptions: (r.wide_options ?? []).filter((w): w is AiDataWide => w === 'groups' || w === 'xy_pairs'),
     wide: r.wide === 'groups' || r.wide === 'xy_pairs' ? r.wide : null,

@@ -954,6 +954,10 @@
       "xLog": "The x values increase geometrically and are shown on a log scale.",
       "xToLinear": "Use linear scale",
       "xToLog": "Use log scale",
+      "yLog": "The y axis uses a log scale.",
+      "yNonPositive": "The y values include zero or negative values; the axis stays linear.",
+      "yToLinear": "Use linear y scale",
+      "yToLog": "Use log y scale",
       "xBasis": {
         "wide_first": "“{{column}}” is used as the horizontal axis because it is the first column of the table.",
         "grid": "“{{column}}” is used as the horizontal axis because it increases at a fixed interval.",

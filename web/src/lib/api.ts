@@ -7190,6 +7190,9 @@ export interface AiDataRoles {
   replicates?: { groups: [string, string[]][] }
   /** 横轴按倍数取值（剂量、稀释倍数）时才有：趋势图此刻用的刻度；`linear` = 用户点了「改用线性刻度」（`answers.x_scale`） */
   x_scale?: 'log' | 'linear'
+  /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
+  y_scale?: 'log' | 'linear'
+  y_scale_note?: 'nonpositive'
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */

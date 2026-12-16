@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
-import { basisOf, groupBasisOf, joinBasisSentences, xScaleOf, type BasisSentence } from '@/lib/dataBasis'
+import { basisOf, groupBasisOf, joinBasisSentences, isTrendCode, xScaleOf, yScaleOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
@@ -111,6 +111,8 @@ export function CandidateStage({
   roleNotes,
   yDefaultShown,
   xScale,
+  yScale,
+  yScaleNote,
   replicates,
   wideAuto,
   ai,
@@ -155,6 +157,9 @@ export function CandidateStage({
   yDefaultShown?: boolean
   /** 横轴按倍数取值时趋势图此刻的刻度（`roles.x_scale`）：依据行末尾一句说明 + 行内「改用……刻度」；别的表 = null */
   xScale?: 'log' | 'linear' | null
+  /** 纵轴刻度（`roles.y_scale`，AI 按分析需求建议对数或用户改过）：对数时依据行末尾一句说明 + 行内切换；含 0 / 负数退回线性时只说明原因 */
+  yScale?: 'log' | 'linear' | null
+  yScaleNote?: 'nonpositive' | null
   /** 几列被认成重复测量：此刻合并画（`merged`）还是用户点了分别绘制（`split`）；别的表 = null */
   replicates?: 'merged' | 'split' | null
   /** 「读懂数据」自动套用了数据排布：依据行里已有一句说明（在 `roleNotes`），这里给行内「改为手动选列」；没有 = null */
@@ -216,17 +221,19 @@ export function CandidateStage({
   const groupBasis = groupBasisOf(groupLevels)
   const groupSentence = groupBasis && (groupLevels!.status === 'rejected' || Array.isArray(sel.values?.group_keep)) ? t(groupBasis.key, groupBasis.params) : null
   const scale = xScaleOf({ xScale }, sel.title_code)
+  const yScl = yScaleOf({ yScale }, sel.title_code)
+  const yNonPositive = yScaleNote === 'nonpositive' && isTrendCode(sel.title_code)
   // 算出来的误差线缺了哪几处：只放在整句的 title 里（最多 8 个，多了加「等」），灰字本身仍是一行
   // 只有一处时句子里已经点了名，不再用 title 重复一遍
   const missingTip = basis && basis.missingFor.length > 1
     ? basis.missingFor.slice(0, 8).join(t('dataFigureV2.basis.listJoin')) + (basis.missingFor.length > 8 ? t('dataFigureV2.basis.etc') : '')
     : undefined
 
-  const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || replicates || wideAuto)
+  const hasBasisLine = !!(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0 || (roleNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto)
   // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的；「横轴采用…」这类说明照收
   // 常显：行内操作，以及一切「有数据没画上」的提示——跳过的行、误差缺口 / 缺失、没采用的列、只画了前几列（Codex #3025 P1）
   const omits = !!(basis && (basis.skipped || basis.errGap || basis.errMissing))
-  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || replicates || wideAuto || omits || groupSentence || yDefaultShown)
+  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto || omits || groupSentence || yDefaultShown)
 
   const createButton = (
     <Button variant="primary" size={compact ? 'sm' : 'md'} data-candidate-create disabled={busy || !ready} className={cn('shrink-0', compact && 'self-start')} onClick={() => onCreate(sel.id)}>
@@ -303,6 +310,8 @@ export function CandidateStage({
                 ...(roleNotes ?? []),
                 groupSentence,
                 scale === 'log' ? t('dataFigureV2.basis.xLog') : null,
+                yScl === 'log' ? t('dataFigureV2.basis.yLog') : null,
+                yNonPositive ? t('dataFigureV2.basis.yNonPositive') : null,
               ],
               i18n.language,
             )}
@@ -337,6 +346,17 @@ export function CandidateStage({
                 className={BASIS_SWITCH}
               >
                 {t(scale === 'log' ? 'dataFigureV2.basis.xToLinear' : 'dataFigureV2.basis.xToLog')}
+              </button>
+            )}
+            {yScl && !yNonPositive && (
+              <button
+                type="button"
+                data-candidate-y-scale={yScl}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().setYScale(yScl === 'log' ? 'linear' : 'log')}
+                className={BASIS_SWITCH}
+              >
+                {t(yScl === 'log' ? 'dataFigureV2.basis.yToLinear' : 'dataFigureV2.basis.yToLog')}
               </button>
             )}
           </p>

@@ -29,5 +29,5 @@ export function useStageNotes() {
   // 数值列只画了前几列：是「有东西没画上」的提示，依据收起时也要常显（Codex #3025 P1）
   const yDefaultShown = !!(roles?.yDefault && !('y' in answers))
   const split = answers.replicates === 'off'
-  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, yDefaultShown, groupLevels }
+  return { wideAuto, replicates: split ? ('split' as const) : roles?.replicates ? ('merged' as const) : null, xScale: roles?.xScale ?? null, yScale: roles?.yScale ?? null, yScaleNote: roles?.yScaleNote ?? null, xNotes, yNote: yNotAdopted(askedY, roles?.yAll ?? null), roleNotes, yDefaultShown, groupLevels }
 }
