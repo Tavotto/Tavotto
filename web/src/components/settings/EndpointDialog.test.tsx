@@ -218,6 +218,33 @@ describe('模型是一串条目，不是一行逗号分隔的字符串', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ models: ['b-model'] }))
   })
 
+  it('「添加」一直摆着：没打字时置灰，打了字可点（来信 TVM-3W7D：以前打了字才冒出来，很多人看不见）', async () => {
+    await mount({ presets: [] })
+    // 单例控件先核「恰好一颗」再操作（web/AGENTS.md、错题本 M-10）：多渲染一颗时不能悄悄取第一颗过关
+    const add = () => {
+      const all = document.body.querySelectorAll<HTMLButtonElement>('[data-endpoint-model-add]')
+      expect(all).toHaveLength(1)
+      return all[0]
+    }
+    // 框右端一整截是按钮，不是套在输入区里的小钮（2026-12-16 用户）
+    expect(add().closest('[data-model-list]')).toBeNull()
+    expect(add().className).toContain('border-l')
+    expect(add().disabled).toBe(true)
+    await type(ag('endpoint.modelDraftAria'), 'llama3:8b')
+    expect(add().disabled).toBe(false)
+    await act(async () => add().click())
+    expect(document.body.querySelectorAll('[data-model-list] > span')).toHaveLength(1)
+    expect(add().disabled).toBe(true)
+  })
+
+  it('打了型号名没按回车也没点添加就保存：一并保存，不静默丢掉', async () => {
+    await mount({ presets: [] })
+    await type(ag('endpoint.name'), 'Ollama')
+    await type(ag('endpoint.modelDraftAria'), 'llama3:8b')
+    await act(async () => byText(t('actions.save', { ns: 'common' }))!.click())
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ models: ['llama3:8b'] }))
+  })
+
   it('重复的模型名不会加进去两遍', async () => {
     await mount({ existing: EXISTING })
     await type(ag('endpoint.modelDraftAria'), 'a-model')
