@@ -46,7 +46,7 @@
 <body data-tauri-drag-region="deep">
   <main>
     <h1>Tavotto</h1>
-    <p><span id="booting">正在启动渲染服务</span><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>
+    <p role="status"><span id="booting">正在启动渲染服务</span><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>
   </main>
   <div id="winctl" hidden>
     <button type="button" data-act="minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
@@ -58,8 +58,8 @@
     // localStorage——文案只能内联两份。语言由壳经 ?lang= 带过来（它记着上次
     // 的选择），拿不到再退回系统语言，最后才是中文。
     const STRINGS = {
-      'zh-CN': { booting: '正在启动渲染服务' },
-      'en-US': { booting: 'Starting the render service' },
+      'zh-CN': { booting: '正在启动渲染服务', installing: '正在安装文件，完成后会自动打开' },
+      'en-US': { booting: 'Starting the render service', installing: 'Installing files. The app will open automatically' },
     }
     // 与 web/src/i18n/locale.ts 的 normalizeLocale 同一条规则：只看主子标签
     const pick = (tag) => {
@@ -102,7 +102,12 @@
       box.hidden = false
       sync()
     }
-    document.getElementById('booting').textContent = STRINGS[locale].booting
+    window.setInstallWait = (waiting) => {
+      const label = document.getElementById('booting')
+      const text = waiting ? STRINGS[locale].installing : STRINGS[locale].booting
+      if (label.textContent !== text) label.textContent = text
+    }
+    window.setInstallWait(false)
   </script>
 </body>
 </html>

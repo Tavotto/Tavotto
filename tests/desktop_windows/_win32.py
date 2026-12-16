@@ -22,6 +22,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import time
+from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
 
@@ -140,12 +141,47 @@ kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
 kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
+kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [
     wintypes.HANDLE,
     wintypes.DWORD,
     wintypes.LPWSTR,
     ctypes.POINTER(wintypes.DWORD),
 ]
+
+
+@contextmanager
+def exclusive_service_file(shell, *, installing=False):
+    """Only the disposable install under test. Never replace an existing marker."""
+    if installing:
+        path = shell.parent / ".tavotto-installing"
+        # Same CREATE_NEW / DELETE_ON_CLOSE / OPEN_REPARSE_POINT as NSIS.
+        access, create, flags = 0x40000000, 1, 0x04200100
+    else:
+        path = shell.parent / "sidecar" / "Tavotto" / shell.name
+        assert path.is_file() and not path.samefile(shell)
+        assert path.resolve().is_relative_to(shell.parent.resolve())
+        # GENERIC_READ / OPEN_EXISTING. Do not edit, rename or replace the executable.
+        access, create, flags = 0x80000000, 3, 0
+    handle = kernel32.CreateFileW(str(path), access, 0, None, create, flags, None)
+    if handle in (None, INVALID_HANDLE_VALUE):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        if not kernel32.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if installing:
+            assert not path.exists()
 
 
 @dataclass(frozen=True)

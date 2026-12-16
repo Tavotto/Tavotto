@@ -559,6 +559,7 @@ jobs:
           $sawGuard = $false
           $sawShell = $false
           $matched = $false
+          $copyClock = [Diagnostics.Stopwatch]::StartNew()
           $install = Start-Process -PassThru $setup -ArgumentList "/S"
           $limit = [DateTime]::UtcNow.AddMinutes(3)
           while (-not $install.HasExited -and [DateTime]::UtcNow -lt $limit) {
@@ -576,6 +577,7 @@ jobs:
             if ($digest -ne $shellHash) { continue }
             $matched = $true
             try {
+              $launchAt = $copyClock.ElapsedMilliseconds
               $p = Start-Process -FilePath $earlyShell -PassThru -RedirectStandardOutput $shellOut -RedirectStandardError $shellErr
               break
             } catch [System.ComponentModel.Win32Exception] {
@@ -585,6 +587,7 @@ jobs:
           if (-not $install.WaitForExit(180000) -or $install.ExitCode -ne 0) { throw "首次安装未成功" }
           if (Test-Path $guard) { throw "复制结束后安装标记仍然存在" }
           if (-not $p) { throw "复制期间未启动已核对的壳（标记=$sawGuard，文件=$sawShell，摘要一致=$matched）" }
+          Write-Host "Installer exit at $($copyClock.ElapsedMilliseconds) ms, shell launch at $launchAt ms"
 
           # 安装位置以**注册表为准**（模板把 InstallLocation 写进 UNINSTKEY，
           # 值带引号），读不到才退回 currentUser 模式的默认落点。顺带验了一件
@@ -688,6 +691,9 @@ jobs:
           if (-not (Select-String -LiteralPath $shellErr -SimpleMatch 'TAVOTTO_WAITING_FOR_INSTALL_FILES' -Quiet)) {
             throw "未证明壳在安装文件仍被占用时等待过"
           }
+          $released = @(Select-String -LiteralPath $shellErr -Pattern '^TAVOTTO_INSTALL_WAIT=released ms=[0-9]+$')
+          if ($released.Count -ne 1) { throw "没有观测到本次首开的安装占用解除记录" }
+          Write-Host $released[0].Line
           Write-Host "✓ 复制期间首开 → 解除占用 → sidecar → 跟随退出"
 
           # 装出来的东西真能渲染。**不设 TAVOTTO_WORKER_PYTHON**：这台机器上要么
@@ -1224,7 +1230,7 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 28) { throw "真窗口用例执行了 $($cases.Count) 条，预期 28 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 29) { throw "真窗口用例执行了 $($cases.Count) 条，预期 29 条（加减用例时同步这里）" }
 
       - name: 真窗口冷启动记录
         if: always() && matrix.python == 'none'

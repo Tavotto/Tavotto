@@ -1936,6 +1936,19 @@ fn main_after_setup<T>(
     win
 }
 
+/// Progress may precede setup. Consume only a positive signal and let
+/// main_after_setup observe any outstanding setup failure or closed window.
+#[cfg(any(windows, test))]
+fn splash_ready(window: &mut Option<mpsc::Receiver<()>>) -> bool {
+    if let Some(signal) = window {
+        if signal.try_recv().is_err() {
+            return false;
+        }
+        *window = None;
+    }
+    true
+}
+
 /// 启动（或重启）本机引擎并把主窗口导向它；成功后挂上监视线程。**同步阻塞**（握手最长 60 s），
 /// 只在后台线程里调。返回是否成功。启动与重启走这同一份，没有第二份导航。
 ///
@@ -1969,6 +1982,8 @@ fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bo
             sidecar::safe_start::path(config_dir.as_deref()).as_deref(),
             sidecar::safe_start::now_secs(),
         );
+    #[cfg(windows)]
+    let mut window = window;
     let result = sidecar::Sidecar::start(
         resource_dir,
         &log_dir,
@@ -1977,6 +1992,14 @@ fn boot_engine(app: &tauri::AppHandle, window: Option<mpsc::Receiver<()>>) -> bo
         config_dir.as_deref(),
         menu_locale,
         safe,
+        #[cfg(windows)]
+        |waiting| {
+            if first && splash_ready(&mut window) {
+                if let Some(win) = app.get_webview_window(MAIN_WINDOW) {
+                    let _ = win.eval(format!("window.setInstallWait?.({waiting})"));
+                }
+            }
+        },
     );
     let started = result.as_ref().ok().map(|(sc, _)| sc);
     let Some(win) = main_after_setup(window, || app.get_webview_window("main"), started) else {
@@ -2805,6 +2828,26 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_progress_never_skips_window_setup() {
+        let (sender, receiver) = mpsc::channel();
+        let mut window = Some(receiver);
+        assert!(!splash_ready(&mut window));
+        sender.send(()).unwrap();
+        assert!(splash_ready(&mut window));
+        assert!(splash_ready(&mut window));
+        assert_eq!(main_after_setup(window, || Some(1), None), Some(1));
+
+        let (sender, receiver) = mpsc::channel();
+        let mut window = Some(receiver);
+        drop(sender);
+        assert!(!splash_ready(&mut window));
+        assert_eq!(
+            main_after_setup::<usize>(window, || panic!("setup failed"), None),
+            None
+        );
+    }
 
     #[test]
     fn first_boot_requires_setup_success_and_a_still_open_window() {

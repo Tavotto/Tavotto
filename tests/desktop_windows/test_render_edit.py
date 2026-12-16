@@ -324,6 +324,87 @@ def _copy_scripts(project_dir):
         shutil.copy2(source / name, project_dir / name)
 
 
+def test_installed_service_busy_then_reopen(desktop_app, project_dir, win32):
+    """Distinguish a persistent sharing violation from a slow fresh installation."""
+    # The only fault is a read handle with sharing denied. It outlasts all retries.
+    # Do not force a reload, dump the rescue URL, or press a button that spawns a
+    # replacement process outside the lifetime of the supervised test window.
+    with win32.exclusive_service_file(desktop_app.exe):
+        driver = desktop_app.launch_to_window("--open", str(project_dir))
+        driver.wait_js(
+            """
+            return ['http://tauri.localhost', 'https://tauri.localhost'].includes(location.origin)
+              && location.pathname === '/error.html'
+              && document.getElementById('retryRow')?.checkVisibility()
+        """,
+            what="trusted rescue page with startup actions",
+        )
+        desktop_app._capture_tree()
+        observed = driver.js_async("""
+            const done = arguments[arguments.length-1];
+            const call = name => window.__TAURI_INTERNALS__.invoke(name);
+            Promise.all([call('rescue_status'), call('rescue_diag_preview')])
+              .then(([status, preview]) => {
+                const {stage, code, spawn_error} = JSON.parse(preview.report).failure;
+                const retry = document.getElementById('retry');
+                const body = document.getElementById('body');
+                done({stage, code, spawn_error, eligible:status.eligible, hint:status.hint,
+                  reinstall:status.reinstall, reason:status.reinstall_reason,
+                  restart: retry.checkVisibility() && !retry.disabled
+                    && retry.classList.contains('primary'),
+                  reinstallVisible: document.getElementById('reinstall').checkVisibility(),
+                  busy: body.checkVisibility() && /占用|still in use/.test(body.textContent)});
+              }).catch(() => done({unavailable:true}));
+        """)
+        assert observed["stage"] == "launch" and observed["code"] == "sidecar_spawn_failed"
+        assert observed["spawn_error"] == "file_in_use"
+        assert observed["eligible"]
+        # The independent lab can run older, unmodified distributions.
+        if _CI_BUILD:
+            assert observed["hint"] == "busy" and observed["busy"]
+            assert not observed["reinstall"] and observed["reason"] is None
+            assert observed["restart"] and not observed["reinstallVisible"]
+        assert desktop_app.close_window() == 0
+        assert not desktop_app.leftovers()
+
+    # Reopen the same project with the same profile after releasing the file.
+    # Isolate web storage on a PDF-only launch, then request the actual scientific figure.
+    desktop_app.launch("--open", str(project_dir))
+    assert desktop_app.close_window() == 0
+    assert not desktop_app.leftovers()
+    figures = project_dir.parent / "fresh"
+    figures.mkdir()
+    shutil.copy2(project_dir / "Fig1_kinetics.pdf", figures)
+    _copy_scripts(figures)
+    args = ("--open", str(figures), "--stem", "Fig1_kinetics")
+    if _CI_BUILD:
+        # Only the freshly installed CI build. Exercise the old 30 s cliff
+        # independently of the runner's unzip speed. Never time this as a cold open.
+        with win32.exclusive_service_file(desktop_app.exe, installing=True):
+            driver = desktop_app.launch_to_window(*args)
+            waiting = """
+                const label = document.getElementById('booting');
+                return ['http://tauri.localhost', 'https://tauri.localhost'].includes(location.origin)
+                  && location.pathname === '/splash.html' && label?.checkVisibility()
+                  && /正在安装文件|Installing files/.test(label.textContent)
+            """
+            driver.wait_js(waiting, what="splash explains the active file copy")
+            time.sleep(31)
+            assert driver.js(waiting), "shell gave up before the installer released its files"
+            assert desktop_app.proc.poll() is None
+        desktop_app.ready()
+    else:
+        driver = desktop_app.launch(*args)
+    dom = driver.wait_js(COLD_DOM, timeout=90, what="editable curves after unlocking")
+    assert dom["resolved"] and dom["distinct"] and dom["renders"]
+    assert dom["vertices"] == [36, 32] and dom["glyphs"] == 17
+    if _CI_BUILD:
+        assert not dom["modalAtFirst"]
+        _prove_install(desktop_app, driver, {})
+    assert desktop_app.close_window(save_if_prompted=True) == 0
+    assert not desktop_app.leftovers()
+
+
 _COLD_COUNT = 60 if os.environ.get("TAVOTTO_DW_COLD_SERIES") == "1" else 1
 
 

@@ -336,12 +336,31 @@ fn spawn_when_available<T>(
     spawn()
 }
 
+fn launch_error(target: &Path, e: std::io::Error, locale: crate::i18n::Locale) -> StartError {
+    use crate::rescue::{code, stage};
+    StartError::new(
+        stage::LAUNCH,
+        code::SIDECAR_SPAWN_FAILED,
+        fill2(
+            crate::i18n::text(locale).sidecar_spawn_failed,
+            &target.display().to_string(),
+            &e.to_string(),
+        ),
+    )
+    .with_spawn_error(crate::rescue::spawn_error_kind(
+        e.raw_os_error(),
+        e.kind(),
+        cfg!(windows),
+    ))
+}
+
 impl Sidecar {
     /// 启动 sidecar 并等到握手完成，返回 (Sidecar, 端口)。
     /// `project` 是首启交接（`Tavotto --open <目录>`），项目目录原样转成
     /// sidecar 的 `--figures`。**不做任何存在性判断**——目录有没有、注册表长
     /// 什么样，是 Python 那边（app.open_project）唯一说了算的事，壳里再判一次
     /// 只会制造第二个权威，还会在两边给出不一样的错误。
+    #[cfg_attr(windows, allow(clippy::too_many_arguments))]
     pub fn start(
         resource_dir: Option<PathBuf>,
         log_dir: &Path,
@@ -353,7 +372,14 @@ impl Sidecar {
         locale: crate::i18n::Locale,
         // 安全启动（握手超时后的「重新启动」，[`safe_start`]）：hello 里带 `safe_start`，这次不恢复上次项目
         safe: bool,
+        #[cfg(windows)] install_progress: impl FnMut(bool),
     ) -> Result<(Sidecar, u16), StartError> {
+        // NSIS writes the shell first. Wait on the boot thread before resolving
+        // an incomplete sidecar directory or falling back to a development CLI.
+        #[cfg(windows)]
+        if let Some(dir) = &resource_dir {
+            installation::wait(dir, install_progress).map_err(|e| launch_error(dir, e, locale))?;
+        }
         Self::start_with(
             resource_dir,
             log_dir,
@@ -417,28 +443,6 @@ impl Sidecar {
     ) -> Result<(Sidecar, u16), StartError> {
         use crate::rescue::{code, stage};
         let m = crate::i18n::text(locale);
-        let launch_error = |target: &Path, e: std::io::Error| {
-            StartError::new(
-                stage::LAUNCH,
-                code::SIDECAR_SPAWN_FAILED,
-                fill2(
-                    m.sidecar_spawn_failed,
-                    &target.display().to_string(),
-                    &e.to_string(),
-                ),
-            )
-            .with_spawn_error(crate::rescue::spawn_error_kind(
-                e.raw_os_error(),
-                e.kind(),
-                cfg!(windows),
-            ))
-        };
-        // NSIS writes the shell first. Wait on the boot thread before resolving
-        // an incomplete sidecar directory or falling back to a development CLI.
-        #[cfg(windows)]
-        if let Some(dir) = &resource_dir {
-            installation::wait(dir).map_err(|e| launch_error(dir, e))?;
-        }
         let (exe, extra_args) = resolve_command(resource_dir.as_deref(), locale).map_err(|e| {
             StartError::new(stage::LOCATE, code::SIDECAR_NOT_FOUND, e)
                 .with_install_files(probe_install_files(resource_dir.as_deref()))
@@ -515,7 +519,7 @@ impl Sidecar {
         }
 
         let mut child = spawn_when_available(|| cmd.spawn(), cfg!(windows), std::thread::sleep)
-            .map_err(|e| launch_error(&exe, e))?;
+            .map_err(|e| launch_error(&exe, e, locale))?;
 
         // 凭据走 stdin 首行；这条管道随后保持打开作为「父进程还活着」的信号。
         // 同一行带上建议端口：sidecar 占得到就用它，占不到自己退回系统分配（desktop.py）
@@ -985,6 +989,8 @@ mod tests {
                 None,
                 crate::i18n::DEFAULT_LOCALE,
                 false,
+                #[cfg(windows)]
+                |_| {},
             )
         });
         match started {

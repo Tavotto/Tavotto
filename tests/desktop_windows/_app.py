@@ -102,7 +102,8 @@ class DesktopApp:
 
     # ---------------------------------------------------------------- 起
 
-    def launch(self, *args: str, expect: str = "project", timeout: float = 120.0) -> Driver:
+    def launch_to_window(self, *args: str, timeout: float = 120.0) -> Driver:
+        """Attach to our new shell even if it has not reached the editor yet."""
         assert self.proc is None or self.proc.poll() is not None, "上一个实例还活着"
         others = self.foreign_shells()
         assert not others, f"已有别的 Tavotto 窗口在跑（单实例会吞掉这次启动）：{others}"
@@ -135,8 +136,13 @@ class DesktopApp:
                 raise TimeoutError(f"{self.port} 上一直没有 WebView2 调试端点（HKLM 策略没生效？）")
             time.sleep(0.25)
 
-        # ③ 附着并等页面换到 sidecar 的源上
+        # ③ 只附着。安装或救援页没有 sidecar 源，不要清它的存储或刷新它。
         self.driver = Driver(self.driver_url, f"127.0.0.1:{self.port}")
+        return self.driver
+
+    def launch(self, *args: str, expect: str = "project", timeout: float = 120.0) -> Driver:
+        deadline = time.monotonic() + timeout
+        self.launch_to_window(*args, timeout=timeout)
         self.ready(expect, timeout=max(5.0, deadline - time.monotonic()))
         # ④ 用例之间的隔离：壳把端口记在 Tauri 的 app_config_dir（#718，ADR 0108——这正是 #715 要的
         # 「origin 跨启动不变」），WebView2 的用户数据目录也是全机一份。于是本 job 里所有启动（前面装机
