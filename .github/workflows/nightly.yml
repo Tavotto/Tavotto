@@ -1136,7 +1136,9 @@ jobs:
             $env:TAVOTTO_MSEDGEDRIVER = $drv
             python -m pytest tests/desktop_windows -p no:cacheprovider -v -rA --junitxml $junit
             $rc = $LASTEXITCODE
-            if ($rc -eq 0 -and $env:COLLECT_COLD_OPENS -eq 'true') {
+            # pytest 1 表示常规用例有失败。照样留首开的证据，保留原退出码到最后检查。
+            # 中断、收集或环境错误时不再启动下一批窗口。
+            if (($rc -in 0, 1) -and $env:COLLECT_COLD_OPENS -eq 'true') {
               # 不让额外样本冲抵常规测试。单独收集、核对这 60 个进程和各自的清理结果。
               $extra = Join-Path $env:RUNNER_TEMP "cold-opens.xml"
               $env:TAVOTTO_DW_COLD_SERIES = "1"

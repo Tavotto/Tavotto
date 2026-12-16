@@ -37,8 +37,11 @@ const title = () => one('[data-element-svg] [id="axes_0.title"]');
 const curves = () => [0, 1].map(i =>
   one('[data-element-svg] [id="axes_0.lines_' + i + '"] > path')?.getAttribute('d'));
 const input = one('[data-inspector-prop="fontsize"]');
-const before = title();
-const width = before.getBoundingClientRect().width;
+const armed = title();
+const panel = armed.closest('[data-element-svg]').dataset.elementSvg;
+const width = armed.getBoundingClientRect().width;
+const titleGeometry = node => node?.querySelector(':scope > g[transform]')?.getAttribute('transform');
+const initialGeometry = titleGeometry(armed);
 const previous = curves();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!(width > 0) || !previous.every(d => d?.includes('L'))) throw new Error('missing title or series');
@@ -52,6 +55,19 @@ window.__editResult = new Promise(resolve => {
     }
     const start = event.timeStamp;
     const delivery = performance.now() - start;
+    // The automatic PDF font redraw may replace the unedited SVG between
+    // focus and Enter. Follow the node present when the edit actually starts.
+    // A different panel, baseline or curve is a failure even before the edit.
+    const before = title();
+    const replacedBeforeKey = before !== armed;
+    if (!before?.isConnected || !before.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) ||
+        before.closest('[data-element-svg]').dataset.elementSvg !== panel ||
+        !initialGeometry || titleGeometry(before) !== initialGeometry ||
+        Math.abs(before.getBoundingClientRect().width - width) > 0.25 ||
+        !curves().every((p,i) => p === previous[i])) {
+      resolve({problem:'changed geometry before Enter', replacedBeforeKey});
+      return;
+    }
     // Chrome and WebView2 can dispatch the same key promptly but present
     // very different frames. A blur happens inside the Enter handler, after
     // submit. Observe the transform there without forcing a synchronous layout.
@@ -114,6 +130,7 @@ window.__editResult = new Promise(resolve => {
         const resource = entries.length === 1 ? entries[0] : null;
         resolve({
           size, delivery, first, preview, exact, afterFrames, blur, transformedAtBlur, mutation, frame, checkpoints, reducedMotion,
+          replacedBeforeKey,
           requestStart: resource ? resource.startTime - start : null,
           responseEnd: resource ? resource.responseEnd - start : null,
           stable: !document.hidden && title() === current && !!one('[data-authority="ready"]')
@@ -472,6 +489,7 @@ def test_installed_title_edits_preserve_both_curves(desktop_app, project_dir):
             and abs(checkpoint["delta"]) > 1
         ):
             missed.append(i)
+    print("SVG replaced before Enter", sum(row["replacedBeforeKey"] for row in rows))
     print("SVG transform before replacement", sum(row["preview"] is not None for row in rows))
     print(
         "Title already transformed at blur", sum(row["transformedAtBlur"] is True for row in rows)
