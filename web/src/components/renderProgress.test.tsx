@@ -23,7 +23,11 @@ const panel = {
 } as PanelObject
 let root: Root
 let host: HTMLDivElement
-const progress = () => [...host.querySelectorAll<HTMLElement>('[data-render-progress]')]
+// 首次构建的进度只在左栏「正在准备图」的「运行详情」里说一次（界面精简提案 4）；热路径重画仍是元素树 / 属性页各一处
+const progress = () => [...host.querySelectorAll<HTMLElement>('[data-render-progress], [data-build-detail]')]
+const expand = async () => act(async () => {
+  host.querySelector<HTMLButtonElement>('[data-build-details] button[aria-expanded="false"]')?.click()
+})
 const event = (kind: string, extra: Record<string, unknown> = {}) =>
   handleServerEvent({ kind, pj: 'p_progress', id: panel.fileId, ...extra } as ServerEvent)
 
@@ -58,10 +62,12 @@ describe('跨过冷启动取会话与脚本执行的持久进度', () => {
         <ElementTree />
       </TooltipProvider></Profiler>,
     ))
-    // 属性页「改图里的内容」下不再出进度（2026-11-27：画布角标与元素树已在说）：panel 面只剩元素树那一处
-    const shown = surface === 'panel' ? 1 : 2
+    // 首次构建：属性页、元素树都不再说，只剩左栏列表「运行详情」里那一处
+    const shown = 1
     await act(async () => event('render.preparing'))
+    await expand()
     expect(progress()).toHaveLength(shown)
+    expect(host.querySelectorAll('[data-render-progress]')).toHaveLength(0)
     if (surface === 'panel') expect(host.querySelector('[data-panel-engine-status]')?.textContent).not.toContain('正在准备图')
     for (const node of progress()) expect(node.textContent).toContain('正在准备图')
     await act(async () => vi.advanceTimersByTime(15000))
@@ -88,13 +94,15 @@ describe('跨过冷启动取会话与脚本执行的持久进度', () => {
   it('旧后端只有 started 时仍显示冷启动进度，失败或项目清理后立即撤下', async () => {
     await act(async () => root.render(<TooltipProvider><ElementInspector panel={panel} /><ElementTree /></TooltipProvider>))
     await act(async () => event('render.started', { cold: true, cost: 'medium' }))
-    expect(progress()).toHaveLength(2)
+    await expand()
+    expect(progress()).toHaveLength(1)
     await act(async () => vi.advanceTimersByTime(6000))
     for (const node of progress()) expect(node.textContent).toContain('已用时 6 秒')
     await act(async () => event('render.failed', { error: 'worker unavailable' }))
     expect(progress()).toHaveLength(0)
     await act(async () => event('render.preparing'))
-    expect(progress()).toHaveLength(2)
+    await expand()
+    expect(progress()).toHaveLength(1)
     await act(async () => useRenderStore.getState().clear())
     expect(progress()).toHaveLength(0)
   })
@@ -102,6 +110,7 @@ describe('跨过冷启动取会话与脚本执行的持久进度', () => {
   it('冷启动按三步走：找运行环境 → 启动 Python → 运行脚本并生成可编辑元素；乱序的早一步不倒回去', async () => {
     await act(async () => root.render(<TooltipProvider><ElementInspector panel={panel} /><ElementTree /></TooltipProvider>))
     await act(async () => event('render.preparing'))
+    await expand()
     for (const node of progress()) expect(node.textContent).toContain('正在准备图')
     await act(async () => event('render.preparing', { stage: 'environment' }))
     for (const node of progress()) expect(node.textContent).toContain('正在找运行环境（1/3）')

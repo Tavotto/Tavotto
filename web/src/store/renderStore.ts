@@ -72,6 +72,14 @@ export interface BuildingInfo {
   startedAt?: number
 }
 
+/**
+ * 「首次构建」= 冷启动、或还在准备运行环境：这一档等待很长，由左栏「图内」抽屉的「正在准备图」一处说
+ * （`components/left/BuildProgressList`），画布角标、属性栏、顶栏胶囊都不再各说一遍。
+ * 判据只有这一处；热路径的普通重画（一两秒）不算，仍走原来的角标。
+ */
+export const isFirstBuild = (info: BuildingInfo | undefined | null): boolean =>
+  !!info && (info.cold || info.phase === 'preparing')
+
 export interface PanelRender {
   figureOrigin?: FigureOrigin
   /** 真正产生这份 SVG/manifest 的请求项目；旧宿主种子缺省时只在当前项目内使用。 */

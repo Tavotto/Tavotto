@@ -617,9 +617,7 @@
   "panelBadge": {
     "approxPreview": "近似预览",
     "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
-    "cold": "冷启动中，可能需要几分钟…",
     "error": "渲染失败",
-    "firstBuild": "首次构建中…",
     "memoryEfficientPreview": "低内存编辑预览",
     "memoryEfficientPreviewHint": "图形较复杂，Tavotto 已改用低内存编辑预览。导出质量不受影响。",
     "nativeInconsistent": "有改动没能还原，重新运行原命令可继续编辑",
@@ -720,7 +718,8 @@
     "workspace": "项目",
     "problemsBlocking_other": "问题 · {{count}} 项要改（共 {{total}}）",
     "data": "数据",
-    "pro": "{{pro}}"
+    "pro": "{{pro}}",
+    "elementsPreparing_other": "图内元素 · 正在准备 {{count}} 张图"
   },
   "readiness": {
     "foreign": {
@@ -1041,15 +1040,9 @@
     "blankCreated": "已新建空白排版，原来的排版可从「本机最近的排版」取回",
     "blockedGroupsAll": "组内有锁定对象，先解锁才能移动整组",
     "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
-    "building": "正在构建 {{name}}…",
-    "buildingWithHint": "正在构建 {{name}}（{{hint}}）",
     "clipboardReadDenied": "无法读取剪贴板。浏览器未授权。",
     "clipboardReadUnsupported": "浏览器不支持读取剪贴板，无法粘贴对象",
     "clipboardWriteDenied": "无法访问剪贴板。浏览器未授权。",
-    "coldHint": {
-      "heavy": "冷启动可能需要几分钟",
-      "medium": "首次运行可能需要更久"
-    },
     "dismissError": "关闭错误提示",
     "documentLoaded_other": "已载入：{{name}}（{{count}} 张画布）",
     "documentReopened_other": "已切回：{{name}}（{{count}} 张画布）",
@@ -2343,5 +2336,13 @@
     "groups": "组",
     "groupCount_other": "{{count}} 组",
     "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}"
+  },
+  "buildList": {
+    "title": "正在准备图",
+    "count_other": "{{count}} 张",
+    "stop": "停止",
+    "stopHint": "停止准备这张图，之后可在画布上重新运行",
+    "details": "运行详情",
+    "building": "正在构建…"
   }
 }

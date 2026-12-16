@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t } from '@/i18n'
-import { useRenderStore } from '@/store/renderStore'
+import { isFirstBuild, useRenderStore } from '@/store/renderStore'
 
 /** 所有属性页/元素树消费同一份文件级等待，不靠会自动消失的 toast 维持进度。 */
 export function useRenderProgress(fileId: string, rendering: boolean, buildingLabel: string) {
@@ -36,5 +36,12 @@ export function useRenderProgress(fileId: string, rendering: boolean, buildingLa
       seconds: Math.max(0, Math.floor((now - startedAt) / 1000)),
     })
     : label
-  return { active, cold: !!info?.cold, phase, text }
+  return { active, cold: !!info?.cold, first: isFirstBuild(info), phase, text }
+}
+
+/** 正在首次构建的文件（文件级 building 表里过得了 `isFirstBuild` 的那些），按文件 id 排序；左栏列表与轨道标记共用 */
+export function useFirstBuildFiles(): string[] {
+  const key = useRenderStore((s) => Object.entries(s.building)
+    .filter(([, info]) => isFirstBuild(info)).map(([id]) => id).sort().join('\n'))
+  return useMemo(() => (key ? key.split('\n') : []), [key])
 }
