@@ -146,6 +146,20 @@ python3 scripts/winlab/winlab.py test installer --package <新包>.exe [--from <
 调旧 sidecar 不认识的参数（0.18.0 不认 `--ssl-selftest`，2026-10-24 实测）。源码在不可信分支（如带他人
 cherry-pick 的 beta 分支）上时用 main 的冒烟脚本，报告的 `commit` 如实记下。
 
+安装验收的判定规则（质量体系升级第一期 ③，`agent.py` 的 `judge_installer_steps`，PowerShell 只如实逐步输出）：
+
+- **身份不明就停**：开跑前把 HKCU 里一切名字带 tavotto 的卸载项（含 Beta）对 `state\installer-ledger.json`（本执行器装过的键名 + 位置 + 显示名）；
+  对不上的整个任务停下（`environment_unavailable`），什么都不卸、不改。账本丢了或首次部署时机器上已有 Tavotto 安装也会停：由维护者在场清掉后再跑。
+- **记录不完整不算通过**：必需步骤集合（`installer_required_steps`）缺一项、没有 `finished` 哨兵（它带 `steps=N`，要与解析到的行数吻合）、有读不出的行、
+  脚本退出码非 0，都是 `failed`，不论已收到的步骤是否全绿。
+- **数据目录只认精确名字**：`%APPDATA%\Tavotto`（配置）与 `%LOCALAPPDATA%\Tavotto`（数据），由执行器按 `engine/config.py` 的规则解出，不按通配取第一个；
+  与安装目录重叠的目录不放标记，记 `noted`（未核实）。合成状态是两份带本次运行号与 SHA-256 的文件标记，只声明「文件保留」，
+  **不声明旧版读回、不声明项目迁移成功**（找不到两版共同的读写接口前）。
+- **验证器兼容 ≠ 升级失败**：`smoke:from` 的输出里是旧包拒绝新 `smoke_app.py` 参数（`unrecognized arguments` 等）时记 `environment_unavailable`，
+  不记 `failed`；新包上的同样报错照常算失败。
+- 报告留下：run id、被验提交（`commit`）、两个包的名字 / 版本 / SHA-256（`packages`）、目标版本（取自被验提交的 `tauri.conf.json`，读不到记 unverified）、
+  逐步结果（`step_status`）、清理结果（`cleanup`）、未核实项（`unverified_steps`）。
+
 ### 桌面宿主 L2
 
 ```sh

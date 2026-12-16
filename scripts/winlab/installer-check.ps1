@@ -13,6 +13,15 @@ param(
   [Parameter(Mandatory = $true)][string]$Repo,
   [Parameter(Mandatory = $true)][string]$Python,
   [Parameter(Mandatory = $true)][string]$Evidence,
+  # Registry key names (HKCU Uninstall child names) the agent's ownership ledger vouches for: only these may be
+  # uninstalled before the run. Any other Tavotto* entry = unknown identity = the task stops without touching it.
+  [string]$OwnedKeys = '',
+  # Resolved by the agent (agent.pick_user_data_dir), never by wildcard: exact %APPDATA%\Tavotto and %LOCALAPPDATA%\Tavotto.
+  [string]$ConfigDir = '',
+  [string]$DataDir = '',
+  # Version the new package must report (agent reads it from the checked-out tauri.conf.json); empty = not checked.
+  [string]$ExpectVersion = '',
+  [string]$RunId = 'norun',
   [switch]$KeepInstalled
 )
 $ErrorActionPreference = 'Stop'
@@ -20,8 +29,21 @@ $Uninst = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 
 # Write straight to the console stream: functions below also return values, and anything
 # put on the pipeline inside them would be swallowed into those return values.
-function Emit($step, $ok, $detail) {
-  [Console]::Out.WriteLine(([pscustomobject]@{ step = $step; ok = [bool]$ok; detail = "$detail" } | ConvertTo-Json -Compress))
+# Every step line is counted: the final 'finished' step carries steps=N so the agent can tell a complete record from
+# one cut short (stdout truncated, script killed after the last success). A run without it never counts as passed.
+$script:EmitCount = 0
+function Emit($step, $ok, $detail, $cause = '') {
+  $script:EmitCount++
+  [Console]::Out.WriteLine(([pscustomobject]@{ step = $step; ok = [bool]$ok; detail = "$detail"; cause = "$cause" } | ConvertTo-Json -Compress))
+}
+
+# Last lines of a log, ASCII only and short, so the agent can classify a failure from the step line alone.
+function Log-Tail([string]$path) {
+  if (-not (Test-Path $path)) { return 'no-log' }
+  $t = (Get-Content $path -Tail 12 -EA SilentlyContinue) -join ' / '
+  $t = $t -replace '[^\x20-\x7E]', '?'
+  if ($t.Length -gt 500) { $t = $t.Substring($t.Length - 500) }
+  return $t
 }
 
 # Child processes without WMI: Win32_Process (CIM) is denied to a non-admin SSH session;
@@ -69,7 +91,7 @@ function Check-Layout($inst, [string]$label) {
   if (-not $side) { throw 'no sidecar' }
   $internal = Join-Path $side.Directory.FullName '_internal'
   foreach ($rel in 'runtime\python.exe', 'runtime\runtime-manifest.json', 'tavotto-workerd.exe') {
-    Emit "bundled:$rel" (Test-Path (Join-Path $internal $rel)) $label
+    Emit "bundled:${rel}:$label" (Test-Path (Join-Path $internal $rel)) $label
   }
   $lic = Join-Path $inst.loc 'LICENSE'
   Emit "license:$label" ((Test-Path $lic) -and (Select-String -Path $lic -Pattern 'GNU AFFERO' -Quiet)) 'AGPL full text in install root'
@@ -110,11 +132,15 @@ function Smoke($paths, [string]$label, [string[]]$extra) {
     & $Python scripts\smoke_app.py --exe $paths.side --figures examples\runtime_check --expect-source bundled --expect-control-plane workerd @extra *> $log
     $code = $LASTEXITCODE
   } finally { Pop-Location }
-  Emit "smoke:$label" ($code -eq 0) "exit=$code"
+  Emit "smoke:$label" ($code -eq 0) "exit=$code$(if ($code -ne 0) { ' log_tail=' + (Log-Tail $log) })"
 }
 
-function Uninstall-All([string]$label) {
+# $onlyOwned: the 'before' pass removes only entries the ledger vouches for; the 'after' pass removes what this run installed
+# (anything still there then was put there by this run, because the identity check stopped the run otherwise).
+function Uninstall-All([string]$label, [bool]$onlyOwned = $false) {
+  $owned = @($OwnedKeys -split ',' | Where-Object { $_ })
   foreach ($h in Get-Installs) {
+    if ($onlyOwned -and ($owned -notcontains $h.PSChildName)) { continue }
     $loc = ($h.InstallLocation -replace '^"|"$', '')
     $u = Join-Path $loc 'uninstall.exe'
     if (Test-Path $u) {
@@ -164,8 +190,40 @@ function Check-Hosts([string]$side, [string]$loc) {
 }
 
 New-Item -ItemType Directory -Force $Evidence | Out-Null
+# Identity gate (before anything is changed): an existing Tavotto* install the agent's ledger does not vouch for, or a
+# Tavotto process we did not start, means the machine is not in a state this run owns. Stop; touch nothing.
+function Test-Identity {
+  $owned = @($OwnedKeys -split ',' | Where-Object { $_ })
+  $unknown = @(Get-Installs | Where-Object { $owned -notcontains $_.PSChildName })
+  $procs = @(Get-Process -EA SilentlyContinue | Where-Object { $_.Name -like 'Tavotto*' -or $_.Name -like 'tavotto*' })
+  $ok = ($unknown.Count -eq 0) -and ($procs.Count -eq 0)
+  Emit 'preflight:identity' $ok "unknown_installs=$($unknown.Count) running_tavotto_processes=$($procs.Count) owned_keys=$($owned.Count) $(@($unknown | ForEach-Object { "$($_.DisplayName) [$($_.PSChildName)]" }) -join '; ')"
+  if (-not $ok) { throw 'unknown install identity: stopped before any change' }
+}
+
+# Real user-data dirs come from the agent (exact names derived from engine/config.py rules). They must not sit inside
+# the install dir: by default the install dir IS %LOCALAPPDATA%\Tavotto, and a marker there proves nothing about user data.
+$states = @()
+function Place-State([string]$dir, [string]$name, [string]$installLoc) {
+  $inside = $installLoc -and ($dir.TrimEnd('\') -ieq $installLoc.TrimEnd('\') -or $dir.StartsWith($installLoc.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))
+  if (-not $dir -or $inside) {
+    # cause 'noted': recorded in the report as unverified, but does not by itself stop a pass (the default install dir IS
+    # %LOCALAPPDATA%\Tavotto, so the data-dir marker is routinely impossible; the config-dir marker still has to hold)
+    Emit "user-data-dir:$name" $false "dir=$dir overlaps the install dir or is unresolved: no marker placed (state stays unverified)" 'noted'
+    return $null
+  }
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $file = Join-Path $dir 'winlab-upgrade-marker.txt'
+  $content = "kept-across-upgrade:${RunId}:${name}"
+  Set-Content $file $content -Encoding ascii
+  $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+  Emit "user-data-dir:$name" $true "marker placed run=$RunId sha256=$hash (file-level state; NOT proof the old version used this dir)"
+  return @{ name = $name; file = $file; hash = $hash }
+}
+
 try {
-  Uninstall-All 'before'
+  Test-Identity
+  Uninstall-All 'before' $true
   # the installer remembers the last directory even after an uninstall: a test's deep temp directory would push
   # files past MAX_PATH, which a windowed install reports in a dialog nobody can see here
   $mem = 'HKCU:\Software\tavotto\Tavotto'
@@ -178,18 +236,23 @@ try {
     $old = Install-Package $From 'from'
     $oldPaths = Check-Layout $old 'from'
     Smoke $oldPaths 'from' @('--expect-packages', $pkgs)
-    $dataDirs = @(Get-ChildItem $env:LOCALAPPDATA, $env:APPDATA -Directory -EA SilentlyContinue | Where-Object { $_.Name -like 'com.tavotto*' -or $_.Name -like 'Tavotto*' })
-    $marker = $null
-    if ($dataDirs) { $marker = Join-Path $dataDirs[0].FullName 'winlab-upgrade-marker.txt'; Set-Content $marker 'kept-across-upgrade' -Encoding ascii }
-    Emit 'user-data-before-upgrade' ([bool]$dataDirs) "$($dataDirs.Count) app data dir(s)"
+    # Two synthetic states (file-level): one in the config dir, one in the data dir (each only if it is outside the install dir).
+    foreach ($pair in @(@('config', $ConfigDir), @('data', $DataDir))) {
+      $st = Place-State $pair[1] $pair[0] $old.loc
+      if ($st) { $states += ,$st }
+    }
+    Emit 'user-data-before-upgrade' ($states.Count -gt 0) "$($states.Count) marker(s) placed"
   }
   $new = Install-Package $Setup 'new'
   $paths = Check-Layout $new 'new'
   if ($From) {
     Emit 'version-changed' ($new.reg.DisplayVersion -ne $old.reg.DisplayVersion) "$($old.reg.DisplayVersion) -> $($new.reg.DisplayVersion)"
+    if ($ExpectVersion) { Emit 'target-version' ($new.reg.DisplayVersion -eq $ExpectVersion) "expected=$ExpectVersion registry=$($new.reg.DisplayVersion)" }
+    else { Emit 'target-version' $false 'no expected version supplied: target version NOT verified' 'unverified' }
     # The upgrade must take over the old install, not sit beside it: exactly one Tavotto* uninstall entry.
     $entries = @(Get-Installs)
-    Emit 'uninstall-entry-single' ($entries.Count -eq 1) "$($entries.Count) Tavotto* entr(y/ies): $(($entries | ForEach-Object { $_.DisplayName }) -join ', ')"
+    $sameLoc = ($entries.Count -eq 1) -and ((($entries[0].InstallLocation -replace '^"|"$', '').TrimEnd('\')) -ieq $new.loc.TrimEnd('\'))
+    Emit 'uninstall-entry-single' (($entries.Count -eq 1) -and $sameLoc) "$($entries.Count) Tavotto* entr(y/ies): $(($entries | ForEach-Object { $_.DisplayName }) -join ', ')"
     # The installer state key HKCU\Software\<publisher>\<product> keeps working across a publisher change
     # (bundle.publisher was unset = 'tavotto' before 1.0, 'Tavotto' after; registry keys ignore case).
     # Its default value is the install folder (installer.nsi: WriteRegStr SHCTX MANUPRODUCTKEY "" INSTDIR).
@@ -198,7 +261,12 @@ try {
     if (Test-Path $stateKey) { $stateLoc = (Get-Item $stateKey).GetValue('') }
     $stateOk = $stateLoc -and ((($stateLoc -replace '^"|"$', '').TrimEnd('\')) -ieq ($new.loc.TrimEnd('\')))
     Emit 'state-key-kept' ([bool]$stateOk) "$stateKey default=$stateLoc install=$($new.loc)"
-    if ($marker) { Emit 'user-data-kept' ((Test-Path $marker) -and ((Get-Content $marker) -eq 'kept-across-upgrade')) 'marker in app data survived the upgrade' }
+    foreach ($st in $states) {
+      $kept = (Test-Path $st.file) -and ((Get-FileHash $st.file -Algorithm SHA256).Hash -eq $st.hash)
+      Emit "user-data-kept:$($st.name)" $kept "marker survived the upgrade with the same sha256 (file-level; old-version read-back and product-interface state NOT verified)"
+      Remove-Item $st.file -Force -EA SilentlyContinue
+      Emit "cleanup:marker:$($st.name)" (-not (Test-Path $st.file)) $st.file.Replace($env:USERPROFILE, '<profile>')
+    }
   }
   Probe-Shell $paths 'new'
   Smoke $paths 'new' @('--expect-packages', $pkgs)
@@ -210,4 +278,6 @@ try {
 } catch {
   Emit 'aborted' $false $_.Exception.Message
 }
+# The record is complete only if this line is the last one and its count matches what the agent parsed.
+Emit 'finished' $true "steps=$($script:EmitCount)"
 exit 0
