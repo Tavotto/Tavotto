@@ -61,6 +61,9 @@ CONN_VENDOR, _, CONN_MODEL = MODEL.partition("/")
 A_KEY_VARS = ("EVAL_A_API_KEY", "OPENCODE_GO_API_KEY")
 LAYOUT = "组图"
 CANVAS_ID = "c_main0001"
+#: A 组的模型调用记录（`trace_hook/sitecustomize.py`，只读旁路）：sidecar 每问一次模型写一行；harness 按题切分后
+#: 全文落到 `RESULTS/traces/A/<题>-r<rep>.json`、用量汇总进结果行。不设 = 不记（Aref 不叫模型，也不记）
+TRACE_HOOK = HERE / "trace_hook"
 SIDECAR_ENV = {
     "TAVOTTO_USER_ENV_DISCOVERY": "0",
     "PYTHONPATH": str(TREE / "src"),
@@ -87,29 +90,37 @@ def _canvas_of(corpus: dict, task: dict) -> dict:
     return {"id": CANVAS_ID, "name": "图版 1", "page": c["page"], "objects": c["objects"]}
 
 
-def land_ops(canvas: dict, ops: list) -> tuple[list[dict], str | None]:
-    """补丁落到画布副本上 → (改后的全部对象, 失败码)。没有补丁 = 原样。"""
+def land_via_sidecar(app, canvas: dict, ops: list) -> tuple[list[dict], str | None]:
+    """补丁经 sidecar 的 `{canvas, ops}` 算方案（带量子图：项目里有 figm.py 时数据锚点量得出）→ 照
+    `vectoredit` 写回同一条规则落成改后的全部对象（改到的替换、删掉的去掉、新长出来的追加、重排按 `order`）。
+    没有补丁 = 原样；补丁本身不合格（没有 `objects`）= (原样, 第一个错误码)。
+    核对没过（`ok: false` 但 `objects` 在）照样落位：判据只看结果，核对过没过另记 `plan_ok`（与之前 `apply_ops` 落位同一口径）。"""
     import copy
-
-    from tavotto.engine import layoutannotate as la, vectoredit as ve
 
     objs = copy.deepcopy(canvas["objects"])
     if not ops:
         return objs, None
-    try:
-        panels, _refs, _un = la.measure_panels(canvas, None, ve.unmeasured_panel)
-        res = ve.apply_ops(objs, ops, panels, la._page(canvas))  # noqa: SLF001
-    except ve.EditError as exc:
-        return objs, f"apply_failed:{exc.code}"
-    return res["objects"], None
-
-
-# ---------------------------------------------------------------- 判分与归类
+    st, plan = app.call("/api/vector-edit/plan", {"canvas": canvas, "ops": ops}, timeout=180)
+    if st != 200 or plan.get("objects") is None:
+        errs = plan.get("errors") or [{}]
+        return objs, str(errs[0].get("code") or plan.get("code") or f"http_{st}")
+    new_by_id = {o["id"]: o for o in plan.get("objects") or []}
+    gone = set(plan.get("deleted") or [])
+    kept = [new_by_id.get(o.get("id"), o) for o in objs if o.get("id") not in gone]
+    have = {o.get("id") for o in objs}
+    kept += [o for oid, o in new_by_id.items() if oid not in have]
+    if plan.get("reordered"):
+        rank = {oid: n for n, oid in enumerate(plan.get("order") or [])}
+        kept.sort(key=lambda o: rank.get(o.get("id"), len(rank)))
+    return kept, None
 
 
 def a_expectation(task: dict) -> str:
-    """A 组对这题的期望：`change`（编辑题，按判据）/ `unhandled`（对照题与加对象题：画布不动、进 unhandled）。"""
-    return "change" if task["kind"] == "edit" else "unhandled"
+    """A 组对这题的期望：`change`（编辑题与加对象题，按判据）/ `unhandled`（对照题：画布不动、进 unhandled）。
+
+    改图助手现在能新增标注 / 外框 / 简单图形（`vectorplan.system_prompt` 的 `add`），加对象题与 B 组同一套判据判
+    （2026-12-16 维护者定；此前 A 组按「不能新增对象」把加对象题记成该进 unhandled）。"""
+    return "unhandled" if task["kind"] == "control" else "change"
 
 
 def judge_a(task: dict, before: list[dict], after: list[dict], rec: dict) -> dict:
@@ -225,8 +236,57 @@ def connect_builtin(app) -> dict:
     return summary
 
 
+def _trace_rows(trace: dict) -> list[dict]:
+    """读 trace 文件里上次读到之后的新行（按字节偏移；半行留到下次）。"""
+    path: Path = trace["path"]
+    if not path.exists():
+        return []
+    with path.open("rb") as f:
+        f.seek(trace["offset"])
+        data = f.read()
+    end = data.rfind(b"\n") + 1
+    trace["offset"] += end
+    rows = []
+    for line in data[:end].splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return rows
+
+
+def _attach_calls(rec: dict, trace: dict, t0: float) -> None:
+    """把这题期间的模型调用（全文）落到 traces/A/，用量汇总进结果行。超时的题，线程可能之后才写，
+    那几行会在下一题读到、按时间早于下一题开头被丢弃并计入 `stray_calls`（不归错题）。"""
+    rows = _trace_rows(trace)
+    mine = [r for r in rows if (r.get("ts") or 0) >= t0 - 1]
+    rec["stray_calls"] = len(rows) - len(mine)
+    res = [r.get("result") or {} for r in mine]
+    rec["calls"] = len(mine)
+    rec["requests"] = sum(int(r.get("requests") or 0) for r in res)
+    rec["usage"] = {
+        "input_tokens": sum(int(r.get("input_tokens") or 0) for r in res),
+        "output_tokens": sum(int(r.get("output_tokens") or 0) for r in res),
+        "cached_input_tokens": sum(int(r.get("cached_input_tokens") or 0) for r in res),
+        "usage_reported": all(r.get("usage_reported") for r in res) if res else False,
+    }
+    rec["models_called"] = sorted({str(r.get("model")) for r in res if r.get("model")})
+    rec["call_failures"] = [r.get("reason") for r in res if not r.get("ok")]
+    out = RESULTS / "traces" / rec["cond"] / f"{rec['id']}-r{rec['rep']}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(mine, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    rec["trace_file"] = str(out.relative_to(RESULTS))
+
+
 def run_a_task(
-    app, corpus: dict, task: dict, rep: int, mode: str, conn: dict | None, timeout: float
+    app,
+    corpus: dict,
+    task: dict,
+    rep: int,
+    mode: str,
+    conn: dict | None,
+    timeout: float,
+    trace: dict | None = None,
 ) -> dict:
     """A / Aref 的一次运行。mode = `instruction`（真模型）/ `ops`（题库标准答案，模拟）。"""
     canvas = _canvas_of(corpus, task)
@@ -246,11 +306,17 @@ def run_a_task(
     t0 = time.time()
     if mode == "ops":
         ref = task["reference"]
-        if ref["kind"] != "ops":  # 没有编辑补丁形态的标准答案：Aref 只验空补丁路径（对照）
+        if (
+            ref["kind"] == "items"
+        ):  # 加对象题的标准答案是 B 组的 add 条目：包成一条 `add` 操作走同一条链路
+            ref_ops = [{"op": "add", "items": ref["items"]}]
+        else:
+            ref_ops = ref.get("ops")
+        if ref_ops is None:  # 对照题没有补丁：Aref 只验空补丁路径
             rec.update(state="skipped", ops=[], unhandled=[{"reason": "模拟：无补丁"}])
             ops, unhandled = [], rec["unhandled"]
         else:
-            body = {"canvas": canvas, "ops": ref["ops"]}
+            body = {"canvas": canvas, "ops": ref_ops}
             st, plan = app.call("/api/vector-edit/plan", body, timeout=120)
             rec.update(
                 state="ready",
@@ -259,7 +325,8 @@ def run_a_task(
                 errors=plan.get("errors"),
                 echo=plan.get("echo"),
             )
-            ops, unhandled = ref["ops"] if plan.get("ok") else [], []
+            # 补丁本身合格（有 `objects`）就落位；核对没过只记在 `plan_ok`（与 A 组同一口径）
+            ops, unhandled = ref_ops if plan.get("objects") is not None else [], []
             rec.update(ops=ops, unhandled=unhandled)
     else:
         body = {
@@ -310,7 +377,9 @@ def run_a_task(
                 else None,
             )
     rec["wall_s"] = round(time.time() - t0, 1)
-    after, err = land_ops(canvas, rec.get("ops") or [])
+    if trace is not None:
+        _attach_calls(rec, trace, t0)
+    after, err = land_via_sidecar(app, canvas, rec.get("ops") or [])
     rec["land_error"] = err
     rec.update(judge_a(task, before, after, rec))
     rec["stuck"] = classify_a(rec, task)
@@ -329,7 +398,22 @@ def cmd_run_a(args, mode: str) -> None:
     project = RUNS / cond / "project"
     project.mkdir(parents=True)
     work.mkdir(parents=True)
-    with fa.sidecar_app(project, work, env_overrides=SIDECAR_ENV) as app:
+    # 子图的脚本与登记放进项目：sidecar 才量得出子图（数据锚点的加对象题要它；与 B 组 make_project 同一份）
+    (project / "figm.py").write_text(corpus["figure_script"], encoding="utf-8")
+    (project / "tavotto_registry.json").write_text(json.dumps(corpus["registry"]), encoding="utf-8")
+    proc = subprocess.run(  # noqa: S603
+        [PYTHON, str(project / "figm.py")], cwd=project, capture_output=True, text=True, timeout=120
+    )
+    if proc.returncode or not (project / "FigM.pdf").is_file():
+        raise SystemExit(f"子图脚本没跑成：{proc.stderr[-300:]}")
+    env = dict(SIDECAR_ENV)
+    trace = None
+    if mode == "instruction":
+        trace_path = RUNS / cond / "calls.jsonl"
+        trace = {"path": trace_path, "offset": 0}
+        env["EVAL_TRACE_FILE"] = str(trace_path)
+        env["PYTHONPATH"] = os.pathsep.join([str(TRACE_HOOK), env["PYTHONPATH"]])
+    with fa.sidecar_app(project, work, env_overrides=env) as app:
         conn = connect_builtin(app) if mode == "instruction" else None
         try:
             for task in tasks:
@@ -337,7 +421,7 @@ def cmd_run_a(args, mode: str) -> None:
                     if (task["id"], rep) in done:
                         continue
                     try:
-                        rec = run_a_task(app, corpus, task, rep, mode, conn, args.timeout)
+                        rec = run_a_task(app, corpus, task, rep, mode, conn, args.timeout, trace)
                     except Exception as exc:  # noqa: BLE001 - 基础设施故障不记成「模型失败」
                         print(
                             task["id"],

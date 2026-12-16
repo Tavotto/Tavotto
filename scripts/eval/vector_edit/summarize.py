@@ -34,7 +34,7 @@ def _cell(rs: list[dict] | None, rec_kind: str, cond: str) -> str:
     if not rs:
         return "-"
     mark = ""
-    if cond in ("A", "Aref") and rec_kind != "edit":
+    if cond in ("A", "Aref") and rec_kind == "control":
         mark = "*"  # 期望是进 unhandled、画布不动
     return f"{sum(bool(r['success']) for r in rs)}/{len(rs)}{mark}"
 
@@ -57,7 +57,9 @@ def table(data: dict[str, list[dict]]) -> str:
             + " |"
         )
     lines.append("")
-    lines.append("`*` = A 组按设计不能新增对象，期望是进 `unhandled` 且画布不动；不进 A 的合计。")
+    lines.append(
+        "`*` = A 组的对照题：期望是进 `unhandled` 且画布不动。加对象题自 2026-12-16 起与 B 组同一套判据判。"
+    )
     lines.append("")
     lines.append("| 合计 | " + " | ".join(conds) + " |")
     lines.append("|---|" + "---|" * len(conds))
