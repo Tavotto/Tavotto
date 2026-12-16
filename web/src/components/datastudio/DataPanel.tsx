@@ -123,7 +123,7 @@ export function DataPanel() {
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
   const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
-  const heatmapShown = shownCand?.title_code === 'heatmap'
+  const heatmapShown = shownCand?.title_code.startsWith('heatmap') ?? false
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
   const { errKind, colFacts, kindsDiffer, mixedUnsure, errorDone, designDone, pendingError, errorNow, errorLocked, pendingDesign, designTopic, designOptions } = confirmStateOf(shownCand, answers, errorConfirmed, designAsked)
   const usedKinds = kindsDiffer && !mixedUnsure

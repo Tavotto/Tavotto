@@ -708,6 +708,14 @@
         "title": "Heatmap",
         "why": "Each row is an item and each column a sample; colour shows the value."
       },
+      "heatmap_corr": {
+        "title": "Heatmap",
+        "why": "Rows and columns are the same variables; each cell's colour shows their correlation, red positive and blue negative."
+      },
+      "heatmap_square": {
+        "title": "Heatmap",
+        "why": "Rows and columns are the same items; each cell's colour shows the value between them."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
