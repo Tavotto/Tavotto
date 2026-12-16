@@ -1,0 +1,178 @@
+"""「统一字号」指令的确定性核对（改脚本做的修改方案用，不碰模型）。
+
+付费用户的真实事故：Agent 只改了脚本开头的 `rcParams`，脚本里十几处写死的 `fontsize=5.6` / `labelsize=6` /
+`legend(fontsize=5.8)` 原样不动，于是「所有字体改为 7 pt」之后图上字号大小不一。这里只做两件事：
+
+1. `target_pt(指令)`：从用户的一句话里**保守地**认出「全图文字统一成 X pt」。认不出就回 None（= 不核）。
+2. `uneven(各图 manifest, X)`：改后画出来的可见文字里，字号不是 X 的元素按「角色 + 当前字号」归并，给 Agent 的反馈一行
+   （不带图内文字原文；元素只给 gid，gid 里没有文字内容）。
+
+识别规则（全部满足才认；任何一条存疑就不认——漏核只是退回原状，误核会逼 Agent 去违背用户的本意）：
+* 指令里恰有**一个**带单位（pt / 磅 / point）的数值，且同一数值反复出现也算一个；
+* 有全称词（所有 / 全部 / 全图 / 整张图 / 统一 / 一律 / all / every / uniform / unify），并且有字体词（字体 / 字号 / 文字 / font / text）；
+* 没有限定范围的词：只 / 仅 / 除 / 不含 / 不包括 / except / only / excluding，也没有点名某一类文字
+  （标题 / 轴 / 刻度 / 图例 / 色条 / 注释 / 标注 / 面板标签 / title / label / tick / legend / colorbar / annotation）；
+* 数值直接修饰字号（「字体 / 字号 / 文字 / font / text」后紧跟至多 12 个连接字的「改为 / 设为 / 统一成 / to … X pt」，或「X pt 的字体」）；
+  有否定 / 保持不变（不要、别、保持、不变、don't、keep、unchanged、not）或其他度量名词（间距、线宽、边距、spacing、linewidth、margin、padding 等）一律不认；
+* 没有相对量：放大 / 缩小 / 增大 / 减小 / 加大 / 调大 / 调小 / 倍 / 比…大 / 比…小 / increase / decrease / larger / smaller /
+  bigger / by；也没有范围或下限（至少 / 不小于 / 不大于 / 以上 / 以下 / 之间 / between / at least / at most / min / max）。
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import preflight
+
+#: 字号相等的容差（pt）。manifest 的字号取到 0.01，7 与 7.0 / 7.004 视为同一个
+TOLERANCE_PT = 0.06
+
+#: 同一行反馈里每种「角色 + 字号」最多列几个 gid
+_GIDS_PER_GROUP = 3
+#: 一份反馈最多列几组（再多只报还有几组）
+_MAX_GROUPS = 8
+
+_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)", re.IGNORECASE)
+_SCOPE_ALL = re.compile(
+    r"所有|全部|全图|整张图|整个图|整体|统一|一律|\ball\b|\bevery\b|uniform|unify|unified",
+    re.IGNORECASE,
+)
+_FONT_WORD = re.compile(r"字体|字号|文字|\bfonts?\b|\btexts?\b", re.IGNORECASE)
+_RESTRICT = re.compile(
+    r"只|仅|除|不含|不包括|不包含|except|\bonly\b|excluding|other than|without"
+    r"|标题|轴|刻度|图例|色条|颜色条|注释|标注|面板标签|子图标签|\btitle|\blabel|\btick|legend|colorbar|annotation",
+    re.IGNORECASE,
+)
+_RELATIVE = re.compile(
+    r"放大|缩小|增大|减小|加大|调大|调小|变大|变小|大一点|小一点|倍|比.{0,6}[大小]|"
+    r"increase|decrease|larger|smaller|bigger|\bby\b|至少|不小于|不大于|不低于|不超过|以上|以下|之间|"
+    r"between|at least|at most|\bmin\b|\bmax\b|[-+]\s*\d",
+    re.IGNORECASE,
+)
+
+
+#: 否定 / 保持不变 / 例外：指令里出现任何一个就不认（「不要把所有字体改成 7pt」「所有字体保持不变，间距改为 7pt」）
+_NEGATION = re.compile(
+    r"不要|不用|不必|不需|无需|别|勿|不得|不能|不可|没有|保持|维持|不变|原样|"
+    r"don'?t|do not|never|\bnot\b|\bno\b|keep|unchanged|leave|without|instead",
+    re.IGNORECASE,
+)
+#: 其他度量名词：出现就不认（数值可能修饰的是它们，不是字号）
+_OTHER_MEASURE = re.compile(
+    r"间距|线宽|线条|边距|边框|宽度|高度|长度|粗细|点大小|标记|留白|\bpadding|\bmargin|spacing|line ?width|"
+    r"line ?weight|marker|tick ?length|\bpad\b|\bwidth|\bheight|\blength|\bgap\b|\bsize of (?!the )(?!text|font)",
+    re.IGNORECASE,
+)
+_NUM = r"(\d+(?:\.\d+)?)\s*(?:pt\b|磅|points?\b)"
+_FONT = r"(?:字体|字号|文字|fonts?|font ?size|text)"
+#: 紧邻结构：字体词 + 至多 12 个非数字非标点字符（只许夹连接 / 动词）+ 数值；或 数值 + 「的」+ 字体词
+_ADJACENT = (
+    re.compile(_FONT + r"[^\d,，。;；.!！?？]{0,12}?" + _NUM, re.IGNORECASE),
+    re.compile(_NUM + r"\s*(?:的|大小的)?\s*" + _FONT, re.IGNORECASE),
+)
+
+
+def target_pt(instruction: object) -> float | None:
+    """用户指令 → 「全图文字统一成这个 pt」的目标值；认不出回 None。规则见模块说明。
+    数值必须**直接修饰字号**（上面的紧邻结构），出现否定 / 保持不变 / 其他度量名词一律不认：宁可漏认，不可误认。"""
+    if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
+        return None
+    text = instruction.strip()
+    values = {float(m.group(1)) for m in re.finditer(_NUM, text, re.IGNORECASE)}
+    if len(values) != 1:
+        return None
+    value = next(iter(values))
+    if not 1 <= value <= 100:
+        return None
+    if not (_SCOPE_ALL.search(text) and _FONT_WORD.search(text)):
+        return None
+    if _RESTRICT.search(text) or _RELATIVE.search(text):
+        return None
+    if _NEGATION.search(text) or _OTHER_MEASURE.search(text):
+        return None
+    # 每一处带单位的数值都得是字号的紧邻修饰；任何一处游离的数值（修饰别的东西）就整句不认
+    covered = {m.start(1) for rx in _ADJACENT for m in rx.finditer(text)}
+    if any(m.start(1) not in covered for m in re.finditer(_NUM, text, re.IGNORECASE)):
+        return None
+    return value
+
+
+_MENTIONS = re.compile(
+    r"字体|字号|文字|磅|\bpt\b|\bfonts?\b|fontsize|font size|typeface", re.IGNORECASE
+)
+
+
+def mentions_font(instruction: object) -> bool:
+    """指令里提到了字体 / 字号（宽口径，只用来决定要不要附「写死字号一起改」那句提示；不提就不附，其余指令的提示词逐字不变）。"""
+    return isinstance(instruction, str) and bool(_MENTIONS.search(instruction))
+
+
+def _empty_text(el: dict) -> bool:
+    """文字元素的字是空的（空标题 / 没写标签的轴 / 色条）：画不出东西，字号多少都不算。"""
+    for f in el.get("editable") or []:
+        if f.get("prop") in ("text", "label") and isinstance(f.get("value"), str):
+            if not f["value"].strip():
+                return True
+    return False
+
+
+def uneven(manifests: object, pt: float) -> list[dict]:
+    """改后各图 manifest（`{stem: manifest}`）里，**画出来的**文字字号不等于 `pt` 的元素，按 `(role, size)` 归并：
+    `[{role, size, count, gids}]`（字号小到大、同字号按角色排）。量的是 `preflight._iter_font_elements` 同一批元素
+    （图例 / 色条里画出来的字各自带真实字号，容器上的字号设置器不重复量）。manifest 不是预期形状 = 空（不核）。"""
+    if not isinstance(manifests, dict):
+        return []
+    groups: dict[tuple[str, float], dict] = {}
+    for stem, man in sorted(manifests.items()):
+        if not isinstance(man, dict):
+            continue
+        hidden = preflight._hidden_legends(man)
+        for el, size in preflight._iter_font_elements(man, hidden):
+            if _empty_text(el) or abs(size - pt) <= TOLERANCE_PT:
+                continue
+            role = str(el.get("role") or "")
+            g = groups.setdefault((role, round(size, 2)), {"count": 0, "gids": []})
+            g["count"] += 1
+            if len(g["gids"]) < _GIDS_PER_GROUP:
+                prefix = f"{stem}:" if len(manifests) > 1 else ""
+                g["gids"].append(prefix + str(el.get("gid") or ""))
+    return [
+        {"role": role, "size": size, "count": g["count"], "gids": g["gids"]}
+        for (role, size), g in sorted(groups.items(), key=lambda kv: (kv[0][1], kv[0][0]))
+    ]
+
+
+def coverage(manifests: object, pt: float) -> tuple[int, int]:
+    """`(matched, reached)`：画出来的可见文字元素总数，以及其中字号已等于 `pt` 的个数。
+    隐藏的（`visible=false`、图例整体藏起来、刻度文字关了显示）与空文字不计入两者——它们画不出东西，既不算没做到，也不触发修正。"""
+    if not isinstance(manifests, dict):
+        return 0, 0
+    matched = reached = 0
+    for man in manifests.values():
+        if not isinstance(man, dict):
+            continue
+        for el, size in preflight._iter_font_elements(man, preflight._hidden_legends(man)):
+            if _empty_text(el):
+                continue
+            matched += 1
+            reached += abs(size - pt) <= TOLERANCE_PT
+    return matched, reached
+
+
+def report(items: list[dict], pt: float) -> str:
+    """`uneven` 的结果 → 给 Agent 的一段话（英文，与内置执行器 `check` 的其余报告同一语言）；没有不一致 = 空串。
+    只有角色、字号、个数与 gid，没有图内文字。"""
+    if not items:
+        return ""
+    parts = [
+        f"{it['role']} {it['size']:g} pt x{it['count']} ({', '.join(it['gids'])})"
+        for it in items[:_MAX_GROUPS]
+    ]
+    more = f"; (+{len(items) - _MAX_GROUPS} more groups)" if len(items) > _MAX_GROUPS else ""
+    return (
+        f"font_size_not_uniform: the user asked for every text to be {pt:g} pt, but these drawn texts still differ: "
+        + "; ".join(parts)
+        + more
+        + ". Changing rcParams alone is not enough: also edit the explicit fontsize / labelsize / size / "
+        "prop={'size': ...} literals in the script that produce them, then check again."
+    )

@@ -36,6 +36,17 @@ const FAILURE_CODES: ReadonlySet<string> = new Set([
   'client_error',
 ])
 
+/**
+ * 失败那一句话下面要不要多一个「联系作者」：只在**重试不会好**，或**重试过一次仍失败**时出现。
+ *  - 一上来就出现：`local_storage`（本机写不下授权文件）、`client_error`（客户端 / 未识别的错误）；
+ *  - 第二次起出现：`network`、`server`（偶发的先让用户重试）；`failCount` = 连续失败的联网操作数；
+ *  - 其余（码不对、名额满、冷却期、限流、已失效 / 到期、价格暂不可用）都有明确的下一步，不出现。
+ */
+export function contactOffered(failure: LicenseFailureCode | null, failCount: number): boolean {
+  if (failure === 'local_storage' || failure === 'client_error') return true
+  return (failure === 'network' || failure === 'server') && failCount >= 2
+}
+
 function failureOf(e: unknown): LicenseFailureCode {
   const code = e instanceof ApiError ? e.message : ''
   return FAILURE_CODES.has(code) ? (code as LicenseFailureCode) : 'client_error'
@@ -44,6 +55,8 @@ function failureOf(e: unknown): LicenseFailureCode {
 interface LicenseState {
   status: LicenseStatus | null
   failure: LicenseFailureCode | null
+  /** 连续失败的联网操作数（成功清零；清掉失败提示不清零）：「重试过一次仍失败」的判据 */
+  failCount: number
   busy: boolean
   /** 账户详情（类型 / 设备名额）：null = 还没取 / 取不到（那几行不画） */
   account: Extract<LicenseAccount, { ok: true }> | null
@@ -72,20 +85,21 @@ export const useLicenseStore = create<LicenseState>((set, get) => {
     try {
       const before = licenseHas(get().status, 'hosted-ai')
       const next = await fn()
-      set(next ? { status: next, busy: false } : { busy: false })
+      set(next ? { status: next, busy: false, failCount: 0 } : { busy: false, failCount: 0 })
       // 「Tavotto Agent」那一行 / 连接随授权出现或消失：授权变了就重读连接视图（动态引入，免得与 aiStore 连成环）
       if (next && licenseHas(next, 'hosted-ai') !== before) {
         void import('./aiStore').then((m) => m.useAiStore.getState().loadCaps(true))
       }
       return true
     } catch (e) {
-      set({ busy: false, failure: failureOf(e) })
+      set((s) => ({ busy: false, failure: failureOf(e), failCount: s.failCount + 1 }))
       return false
     }
   }
   return {
     status: null,
     failure: null,
+    failCount: 0,
     busy: false,
     account: null,
     usage: null,

@@ -156,6 +156,8 @@ interface ContactState {
   /** 周期性刷新本机未读数；返回停止函数 */
   watch: () => () => void
   setOpen: (open: boolean, view?: ContactView) => void
+  /** 带着预填打开写信窗（授权激活失败的「联系作者」）：标题 / 正文只补进**空着**的位置，不盖掉用户写到一半的内容；同时预先勾选「附上诊断信息」 */
+  openPrefilled: (prefill: { subject: string; body: string }) => void
   /** 从出处卡 / 选择器进来：同一个窗，带上线索上下文 */
   openJournalTip: (ctx: JournalTipContext) => void
   setView: (view: ContactView) => void
@@ -368,6 +370,20 @@ export const useContactStore = create<ContactState>((set, get) => {
       set({ open: true, view: view ?? 'write', formError: null })
       if (view === 'letters') void get().loadMessages()
       if (get().draft.attachDiag && get().diag.state === 'off') void prepareDiag()
+    },
+
+    openPrefilled: ({ subject, body }) => {
+      const busy = ['sending', 'cancelling', 'diag'].includes(get().phase)
+      if (busy) {
+        set({ open: true, view: 'write' })
+        return
+      }
+      if (get().phase === 'done') get().reset()
+      if (get().journalTip) endJournalTip()
+      const cur = get().draft
+      set({ draft: { ...cur, subject: cur.subject.trim() ? cur.subject : subject, body: cur.body.trim() ? cur.body : body } })
+      get().setOpen(true, 'write')
+      if (!get().draft.attachDiag) get().setAttachDiag(true)
     },
 
     openJournalTip: (ctx) => {

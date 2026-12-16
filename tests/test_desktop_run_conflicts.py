@@ -82,6 +82,47 @@ def _holder_and_second(tmp_path):
     return proj, holder, second
 
 
+def test_desktop_rerun_of_the_same_script_takes_over_the_stopped_desktop_session(
+    tmp_path, monkeypatch
+):
+    """#2981：自己上一次桌面运行停在屏障上，同一脚本再跑一次——新的接管、旧的被结束，不报 asset conflict。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    proj, holder, second = _holder_and_second(tmp_path)
+    # 与真实重跑一致：旧会话仍带着启动身份（`_holder_and_second` 为扮演终端会话把它清了）
+    holder.spec = second.spec
+    m.app.config["TESTING"] = True
+    body = m.app.test_client().post(f"/api/native/sessions/{second.session_id}/build").get_json()
+    assert "conflicts" not in body
+    assert [d["stem"] for d in body["descriptors"]] == [holder.stems[0]]
+    dk.wait_until(lambda: holder.owned.finished, what="旧会话被结束")
+    assert nativesession.REGISTRY.route_for(str(proj), "fig.py", holder.stems[0]) is second
+    second.cancel_owned()
+
+
+def test_earlier_started_run_finishing_last_does_not_take_over_the_later_one(tmp_path, monkeypatch):
+    """#2981 Codex P1（真实会话）：A 先启动、B 后启动；B 先发布并停在屏障，A 之后才 build——A 报冲突，B 不被结束。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "fig.py").write_text(SCRIPT, encoding="utf-8")
+    a = dk.desktopproc.start(dk.launch_for(tmp_path, SCRIPT, name="fig.py", launch_id="a1"))
+    nativekit.wait_state(a, [nativesession.BARRIER])
+    b = dk.desktopproc.start(dk.launch_for(tmp_path, SCRIPT, name="fig.py", launch_id="b1"))
+    nativekit.wait_state(b, [nativesession.BARRIER])
+    assert a.start_seq < b.start_seq
+    m.app.config["TESTING"] = True
+    client = m.app.test_client()
+    first = client.post(f"/api/native/sessions/{b.session_id}/build").get_json()
+    assert "conflicts" not in first  # 后启动的 b 先发布
+    body = client.post(f"/api/native/sessions/{a.session_id}/build").get_json()
+    stem = b.stems[0]
+    assert body["conflicts"]["stems"] == [stem]
+    assert not b.owned.finished
+    assert nativesession.REGISTRY.route_for(str(proj), "fig.py", stem) is b
+    b.cancel_owned()
+    a.cancel_owned()
+
+
 def test_ui_build_endpoint_never_publishes_a_route_conflict(tmp_path, monkeypatch):
     """SSE 触发的 `/build` 与准备 runner 是两条发布路径:冲突的 stem 在 build 端点上也不许物化 / 回给前端
     (否则预览是这次运行的、编辑与导出却仍落在旧会话上;Codex #1022 P1)。"""

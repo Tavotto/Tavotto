@@ -355,12 +355,14 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
   const store = useChangePlanStore.getState
   const un = code === 'change_plan_empty' ? unhandledViews(entry) : []
   const assistant = entry.from === 'assistant'
-  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: cp('card.retry'), restore: cp('card.restoreScript') }[action]
+  const label = { connect: cp('card.connect'), retry: cp('card.retry'), regenerate: cp('card.regenerate'), dismiss: cp('card.dismiss'), script: code === 'change_plan_script_agent_budget' ? cp('card.runScriptAll') : cp('card.retry'), restore: cp('card.restoreScript') }[action]
   const run = () => {
     // 连上 AI 之后接着生成（同一份请求），不用再回来点一次
     if (action === 'connect') requestConnectAi({ onConnected: () => void store().regenerate(entry.key) })
     else if (action === 'dismiss') store().dismiss(entry.key)
     else if (action === 'restore') void store().restoreScript(entry.key)
+    // 单次额度用完：直接改脚本（与自动续走同一条 legacyOnly 路），不再起一张同样会撞额度的脚本方案
+    else if (action === 'script' && code === 'change_plan_script_agent_budget') void store().runScript(entry.key, { legacyOnly: true })
     else if (action === 'script') void store().runScript(entry.key)
     else void store().regenerate(entry.key)
   }

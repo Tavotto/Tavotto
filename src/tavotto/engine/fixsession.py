@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -394,10 +395,36 @@ R_CLI_ADDENDUM = CLI_ADDENDUM.replace(
 )
 
 
+def r_platform_note(platform: str | None = None) -> str:
+    """R 修复提示的平台句（#2981）：问用户「R 装在哪」时举的 Rscript 路径例子按用户的系统给，不给别的系统的路径。
+
+    模型自己不知道这台电脑是什么系统，缺了这句就会拿训练里最常见的 Windows 路径当例子。"""
+    plat = platform or sys.platform
+    if plat == "win32":
+        example = r"C:\Program Files\R\R-4.4.1\bin\Rscript.exe"
+        system = "Windows"
+        stable = ""
+    elif plat == "darwin":
+        example = "/opt/homebrew/bin/Rscript (Homebrew) or /Library/Frameworks/R.framework/Resources/bin/Rscript (CRAN)"
+        system = "macOS"
+        stable = (
+            " Prefer the stable link on PATH (what `which Rscript` prints, such as /opt/homebrew/bin/Rscript) over a "
+            "versioned real path under Homebrew's Cellar folder, which stops working after `brew upgrade r`."
+        )
+    else:
+        example = "/usr/bin/Rscript or /usr/local/bin/Rscript"
+        system = "Linux"
+        stable = ""
+    return (
+        f"\nThis computer runs {system}. When you ask the user where R is, give example Rscript paths for {system} "
+        f"only, such as {example}; never give a path from another system.{stable}\n"
+    )
+
+
 def cli_prompt(ctx: fixtools.FixContext, script: str, language: str = "") -> str:
     # 只截准备报告：规则、语言那一段与 CLI 说明一个字都不丢（规则变长时截断也不会落进规则里）
     if ctx.r_runtime is not None:
-        head = R_SYSTEM_PROMPT + language + R_CLI_ADDENDUM + "\n"
+        head = R_SYSTEM_PROMPT + r_platform_note() + language + R_CLI_ADDENDUM + "\n"
     else:
         head = SYSTEM_PROMPT + language + CLI_ADDENDUM + "\n"
     report = _first_message(ctx, script)
@@ -478,7 +505,7 @@ class FixToolset:
 
     def system_prompt(self, envelope: RunEnvelope) -> str:
         if self.ctx.r_runtime is not None:
-            return R_SYSTEM_PROMPT + self.language
+            return R_SYSTEM_PROMPT + r_platform_note() + self.language
         return SYSTEM_PROMPT + self.language + self.web_search_rule
 
     def budget(self, envelope: RunEnvelope) -> Limits:

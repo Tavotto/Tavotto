@@ -2298,6 +2298,79 @@ def _check_canvas_text_over_figure(spec: dict, sink: _Sink) -> None:
                 )
 
 
+#: 各图字体不一致（ADR 0224 修订，#2902）：同一份排版里每张可判的面板有一个「正文字体」，两张以上不同就提示。
+#: 面板的正文字体 = 它画出来的文字元素（这些角色）里按元素数取多数的实际族；R 图取 `drawn_family`（字体字段里引擎
+#: 解析出的真实族），matplotlib 取元素的 `face`（`manifest.font_faces` 写入的实际解析族，`serif` 之类通用族名因此按真字体比），
+#: 都没有才退回请求的 `fontfamily`。族名按 `_family_key` 折叠（大小写、空格 / 连字符、PostScript 后缀）。
+#: 与 `web/src/lib/preflight.ts` 的 `FONT_CONSISTENCY_ROLES` / `familyKey` 同值（golden `figure-font-*`）。
+FONT_CONSISTENCY_ROLES = ("title", "axis_label", "ticks", "ticklabel", "legend_text", "text")
+
+
+def _family_key(name: str) -> str:
+    """族名折叠键：小写、只留字母数字、去掉 PostScript 的 `psmt` 后缀（TimesNewRomanPSMT == Times New Roman）。"""
+    key = "".join(c for c in name.lower() if c.isalnum())
+    return key[: -len("psmt")] if key.endswith("psmt") and len(key) > 4 else key
+
+
+def _panel_body_font(panel: dict) -> tuple[str, str] | None:
+    """面板的正文字体 `(折叠键, 显示名)`；判不了（位图 / 无精确 manifest / 借来的 / 没有带字体的文字）回 None。"""
+    if panel.get("hidden") or panel.get("kind") == "raster" or panel.get("manifest_borrowed"):
+        return None
+    manifest = panel.get("manifest")
+    if not isinstance(manifest, dict):
+        return None
+    hidden = _hidden_legends(manifest)
+    counts: dict[str, int] = {}
+    shown: dict[str, str] = {}
+    for el in manifest.get("elements") or []:
+        if el.get("role") not in FONT_CONSISTENCY_ROLES or not _is_drawn(el, hidden):
+            continue
+        family = None
+        for f in el.get("editable") or []:
+            if f.get("prop") == "fontfamily":
+                # 实际族优先级：R 的 `drawn_family` > 引擎解析出的真脸 `face`（matplotlib，`manifest.font_faces`）>
+                # 请求的族名 `value`（`serif` 这类通用族名在不同图里可以解析成不同字体，不能当真身）
+                drawn = f.get("drawn_family")
+                face = el.get("face")
+                if isinstance(drawn, str) and drawn:
+                    family = drawn
+                elif isinstance(face, str) and face:
+                    family = face
+                else:
+                    family = f.get("value")
+                break
+        if not isinstance(family, str) or not family.strip():
+            continue
+        key = _family_key(family)
+        if not key:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        shown.setdefault(key, family)
+    if not counts:
+        return None
+    best = sorted(counts, key=lambda k: (-counts[k], k))[0]
+    return best, shown[best]
+
+
+def _check_figure_font_consistency(spec: dict, sink: _Sink) -> None:
+    """同一份排版里各图正文字体不同：一条命中，带上所有相关面板。严格同源对：`preflight.ts` `checkFigureFontConsistency`。"""
+    fonts: list[tuple[str, str, str]] = []
+    for panel in spec.get("panels") or []:
+        body = _panel_body_font(panel)
+        if body is not None:
+            fonts.append((panel.get("id", ""), body[0], body[1]))
+    if len({key for _pid, key, _name in fonts}) < 2:
+        return
+    names = sorted({name for _pid, _key, name in fonts})
+    sink.add(
+        "figure-font-inconsistent",
+        f"排版里各图的正文字体不一致：{'、'.join(names)}",
+        message=("figureFontInconsistent", {"families": "、".join(names)}),
+        object_ids=[pid for pid, _key, _name in fonts],
+        detail={"families": names},
+    )
+
+
 def _check_missing_manifest(panel: dict, sink: _Sink) -> None:
     sink.add(
         "panel-text-not-verifiable",
@@ -2335,6 +2408,7 @@ def run(spec: dict, profile: dict, *, with_interference: bool = False) -> list[d
     _check_texts(spec, profile, sink)
     _check_canvas_strokes(spec, profile, sink)
     _check_canvas_text_over_figure(spec, sink)
+    _check_figure_font_consistency(spec, sink)
     _check_geometry(spec, sink)
     return sink.result()
 

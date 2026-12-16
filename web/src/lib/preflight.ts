@@ -2051,6 +2051,65 @@ function checkCanvasTextOverFigure(spec: PreflightSpec, sink: Sink): void {
   }
 }
 
+/**
+ * 各图字体不一致（ADR 0224 修订，#2902）：同一份排版里每张可判的面板有一个「正文字体」，两张以上不同就提示。
+ * 面板的正文字体 = 画出来的文字元素（`FONT_CONSISTENCY_ROLES`）里按元素数取多数的实际族；R 图取字体字段的
+ * `drawn_family`，matplotlib 取元素的 `face`（引擎解析出的实际族，`serif` 之类通用族名按真字体比），都没有才退回 `fontfamily`。严格同源对：`engine/preflight.py` 的 `_check_figure_font_consistency`。
+ */
+export const FONT_CONSISTENCY_ROLES = ['title', 'axis_label', 'ticks', 'ticklabel', 'legend_text', 'text']
+
+/** 族名折叠键：小写、只留字母数字、去掉 PostScript 的 `psmt` 后缀（TimesNewRomanPSMT == Times New Roman）。同源：`_family_key` */
+export function familyKey(name: string): string {
+  const key = Array.from(name.toLowerCase())
+    .filter((c) => /[\p{L}\p{N}]/u.test(c))
+    .join('')
+  return key.endsWith('psmt') && key.length > 4 ? key.slice(0, -4) : key
+}
+
+function panelBodyFont(panel: PreflightPanelSpec): { key: string; name: string } | null {
+  if (panel.hidden || panel.kind === 'raster' || panel.manifest_borrowed || !panel.manifest) return null
+  const hidden = hiddenLegends(panel.manifest)
+  const counts = new Map<string, number>()
+  const shown = new Map<string, string>()
+  for (const el of panel.manifest.elements ?? []) {
+    if (!FONT_CONSISTENCY_ROLES.includes(el.role) || !isDrawn(el, hidden)) continue
+    const f = (el.editable ?? []).find((x) => x.prop === 'fontfamily') as
+      | { value?: unknown; drawn_family?: unknown }
+      | undefined
+    if (!f) continue
+    // 实际族优先级：R 的 drawn_family > 引擎解析出的真脸 face（manifest.font_faces）> 请求的族名 value。同源：`_panel_body_font`
+    const face = (el as { face?: unknown }).face
+    const family =
+      typeof f.drawn_family === 'string' && f.drawn_family
+        ? f.drawn_family
+        : typeof face === 'string' && face
+          ? face
+          : f.value
+    if (typeof family !== 'string' || !family.trim()) continue
+    const key = familyKey(family)
+    if (!key) continue
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    if (!shown.has(key)) shown.set(key, family)
+  }
+  if (!counts.size) return null
+  const best = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || (a < b ? -1 : a > b ? 1 : 0))[0]!
+  return { key: best, name: shown.get(best)! }
+}
+
+function checkFigureFontConsistency(spec: PreflightSpec, sink: Sink): void {
+  const fonts: { id: string; key: string; name: string }[] = []
+  for (const panel of spec.panels) {
+    const body = panelBodyFont(panel)
+    if (body) fonts.push({ id: panel.id, ...body })
+  }
+  if (new Set(fonts.map((f) => f.key)).size < 2) return
+  const names = [...new Set(fonts.map((f) => f.name))].sort()
+  sink.add('figure-font-inconsistent', pf('figureFontInconsistent', { families: names.join('、') }), {
+    objectIds: fonts.map((f) => f.id),
+    detail: { families: names },
+  })
+}
+
 function checkMissingManifest(panel: PreflightPanelSpec, sink: Sink): void {
   sink.add(
     'panel-text-not-verifiable',
@@ -2078,6 +2137,7 @@ export function runSpec(spec: PreflightSpec, profile: PublicationProfile): Prefl
   checkTexts(spec, profile, sink)
   checkCanvasStrokes(spec, profile, sink)
   checkCanvasTextOverFigure(spec, sink)
+  checkFigureFontConsistency(spec, sink)
   checkGeometry(spec, sink)
   return sink.result()
 }

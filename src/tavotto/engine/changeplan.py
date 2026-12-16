@@ -100,6 +100,7 @@ ERROR_CODES = (
     "change_plan_script_no_preview",
     "change_plan_script_overreach",
     "change_plan_script_agent_failed",
+    "change_plan_script_agent_budget",
     "change_plan_script_unsupported",
     "change_plan_script_apply_failed",
     "change_plan_script_undo_conflict",
@@ -186,6 +187,7 @@ MESSAGES = {
     "change_plan_script_no_preview": "改后的脚本没法在副本里预览，没有动你的脚本",
     "change_plan_script_overreach": "Agent 越界改了项目里的文件",
     "change_plan_script_agent_failed": "Agent 没有跑完，没有动你的脚本",
+    "change_plan_script_agent_budget": "这次修改超出单次额度，没有动你的脚本",
     "change_plan_script_unsupported": "这张图暂不支持出脚本修改方案",
     "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改",
     "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销",
@@ -3079,6 +3081,7 @@ def build_script_plan(
     confirm: dict | None = None,
     version: int = 1,
     parent: str | None = None,
+    coverage: list[dict] | None = None,
 ) -> dict:
     """脚本修改方案：一个 `atomic` 的脚本组，没有图内改动。候选字节另存（`CANDIDATE_FILE`），应用只认它。
     `confirm`：数据指纹变了时挂在脚本组上（`data_confirm`），卡片先问、应用端点要显式确认。
@@ -3092,6 +3095,8 @@ def build_script_plan(
         "id": plan_id,
         "version": version,
         **({"parent": parent} if parent else {}),
+        # 没全达到的覆盖率事实（与图内方案的批量规则同形状 `{comment_id, prop, value, matched, reached}`；全达到 / 没有 = 不带这个键）
+        **({"coverage": coverage} if coverage else {}),
         "kind": "script",
         "source": source,
         "base": {
@@ -3646,16 +3651,40 @@ def ask_vector_edits(
         user = f"{user}\n{vectorplan.reference_block()}"
     if review:
         user = f"{user}\n{review}"
+
+    def validate(obj):
+        return _validate_vector_ops(obj, canvas, instruction, measure, locale, reference)
+
     out = _structured(
         system,
         user,
-        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure, locale, reference),
+        validate,
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
         images=images,
         images_sent=images_sent,
         images_unseen=images_unseen,
     )
+    # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、
+    # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
+    rejected = vectorplan.repairable(out.get("unhandled") or [])
+    if rejected and review is None and not images:
+        try:
+            again = _structured(
+                system,
+                f"{user}\n{vectorplan.repair_block(out.get('ops') or [], rejected)}",
+                validate,
+                selection,
+                max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            )
+        except PlanFailure as exc:
+            LOG.info("改图助手改正写法那次没有回来，用第一版: %s", exc.code)
+        else:
+            still = vectorplan.repairable(again.get("unhandled") or [])
+            if len(still) < len(rejected) and len(again.get("ops") or []) >= len(
+                out.get("ops") or []
+            ):
+                out = again
     return out
 
 
