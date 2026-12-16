@@ -41,6 +41,10 @@ order: 140
   `_DISPATCHERS` 两个、发布判据主语扩到第二段、七条两段链专属用例，变异 49 + 15 条打红）、
   `test_merge_queue_workflows.py::TestRunnerTrustZones`（`uses` reusable 的 workflow 集合 == ∅、
   派发的 == {lab-ci, release}）、`test_update_chain_gates.py`（pattern 点名的 universe 学会跨 run）。
+- **发版期间 main 不冻结（维护者 2026-12-16）**：`trust` / `trust2` 只要求发布 SHA 可达 origin/main、
+  待发片段闸只读该 SHA 的树，所以截止点 = 发版 PR 的合并提交，演练、资格验证、正式 tag 都用它；
+  发版 PR 合入后 main 立即照常合并，之后的片段归下一版。只挑修复的发版分支要改 main 可达性判据，
+  另立 ADR。流程全文在 `docs/RELEASING.md`「发版期间 main 不冻结」。
 - release.yml 的插件版本清单（`codex-plugin.json`）由 `build` job 生成（不再在没有 Node 的
   `validate_artifacts`——现在在第二段——里从源码目录打包），**不能挪进 desktop-tauri.yml 的 updater-manifest**
   （那个 job 没配 minisign 私钥就整个跳过，插件更新通道会悄悄停而且全绿）。
